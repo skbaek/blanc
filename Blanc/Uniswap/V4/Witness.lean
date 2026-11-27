@@ -47,17 +47,19 @@ def createdHistory : History where
   blocks := []
   now := createdChain
   kept := .refl
-  covered := by simp
+  covered := by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true]
 
 /-- Its one place, the tip. -/
-def createdPlace : createdHistory.Place := ⟨0, by simp [History.points]⟩
+def createdPlace : createdHistory.Place := ⟨0, by simp only [History.points, List.length_cons,
+  List.length_flatMap, List.length_append, List.length_nil, zero_add, lt_add_iff_pos_left,
+  add_pos_iff, zero_lt_one, or_true]⟩
 
 theorem createdHistory_world : createdHistory.world createdPlace = stateWorld createdState := rfl
 
 theorem createdHistory_pt : createdHistory.pt createdPlace = tipPoint 0 createdState := rfl
 
 theorem createdState_get : createdState.get manager = createdAccount := by
-  simp [createdState, State.get, Std.TreeMap.getD_insert_self]
+  simp only [State.get, createdState, Std.TreeMap.empty_eq_emptyc, Std.TreeMap.getD_insert_self]
 
 theorem createdStorage_get (k : Nat) (hk : k < 2 ^ 256) :
     (createdStorage.get k.toU256).toNat = if k = 0 then mainnetOwner.toU256.toNat else 0 := by
@@ -65,8 +67,8 @@ theorem createdStorage_get (k : Nat) (hk : k < 2 ^ 256) :
   rw [Std.TreeMap.getD_insert]
   by_cases h0 : k = 0
   · subst h0
-    have : (Nat.toU256 0) = 0 := U256.toNat_inj _ _ (by rw [U256.toNat_toU256_of_lt (by norm_num)]; rfl)
-    simp [this]
+    have : (Nat.toU256 0) = 0 := U256.toNat_inj _ _ (by rw [U256.toNat_toU256_of_lt (by norm_num only)]; rfl)
+    simp only [this, Std.compare_self, ↓reduceIte]
   · have hne : (0 : U256) ≠ k.toU256 := by
       intro e
       have := congrArg U256.toNat e
@@ -94,8 +96,8 @@ theorem createdHistory_rooted : Rooted createdHistory createdPlace := by
     rw [Std.TreeMap.getD_of_isEmpty (by rfl)]
     rfl
   · rfl
-  · intro ctx h; simp [createdHistory_pt, tipPoint] at h
-  · simp [createdHistory_pt, tipPoint]
+  · intro ctx h; simp only [createdHistory_pt, tipPoint, List.not_mem_nil] at h
+  · simp only [createdHistory_pt, tipPoint, List.not_mem_nil, not_false_eq_true]
 
 /-- The owner word is not zero. -/
 theorem mainnetOwner_ne_zero : mainnetOwner.toU256.toNat ≠ 0 := by decide
@@ -107,7 +109,7 @@ theorem rooted_not_imp_owner_zero :
   intro h
   have h0 := h createdHistory createdPlace createdHistory_rooted
   obtain ⟨⟨_, ⟨owner, hs⟩, _⟩, _⟩ := createdHistory_rooted
-  have := createdStorage_get 0 (by norm_num)
+  have := createdStorage_get 0 (by norm_num only)
   rw [createdHistory_world] at h0
   unfold sload at h0
   rw [show (stateWorld createdState).state = createdState from rfl, createdState_get] at h0
@@ -119,6 +121,6 @@ solvency statement reads at can be the root itself. -/
 theorem createdPlace_observed : createdHistory.Observed createdPlace := Or.inl rfl
 
 theorem createdPlace_locked : Locked (createdHistory.world createdPlace) :=
-  createdHistory_rooted.1.2.2 _ (by unfold unlockedSlot stringSlot; exact Nat.mod_lt _ (by norm_num))
+  createdHistory_rooted.1.2.2 _ (by unfold unlockedSlot stringSlot; exact Nat.mod_lt _ (by norm_num only))
 
 end Blanc.V4

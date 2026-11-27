@@ -221,13 +221,13 @@ theorem beforeSwapAmount_inI {x d a : Int} (hx : Blanc.CL.InI 256 x)
 theorem swapParams_amount_inI {cd : Bytes} {k : PoolKey} {before : Option Spawn}
     {q : Blanc.CL.SwapParams} (h : swapParams cd k before = some q) :
     Blanc.CL.InI 256 q.amountSpecified := by
-  have hw := Blanc.CL.wrapI_inI (n := 256) (by norm_num) (calldataWord cd 6)
+  have hw := Blanc.CL.wrapI_inI (n := 256) (by norm_num only) (calldataWord cd 6)
   rcases before with _ | sp
   · simp only [swapParams, Option.some.injEq] at h
     rw [← h]; dsimp only; exact hw
   · simp only [swapParams] at h
     rcases hr : replyBytes? sp.result with _ | out
-    · simp [hr] at h
+    · simp only [hr, reduceCtorEq] at h
     · simp only [hr] at h
       obtain ⟨a, ha, he⟩ := Option.map_eq_some_iff.mp h
       have hq : q.amountSpecified = a := by rw [← he]
@@ -247,6 +247,6 @@ theorem swapCredits_ne_outOfFuel {v : Blanc.CL.PoolView} {q : Blanc.CL.SwapParam
     Blanc.CL.swapCredits v q ≠ .outOfFuel := by
   have h := Blanc.CL.swap_ne_outOfFuel hs1 hs2 ht1 ht2 ha1 ha2 hfee
   unfold Blanc.CL.swapCredits
-  cases e : Blanc.CL.swap v q <;> simp_all [Blanc.CL.Outcome.map]
+  cases e : Blanc.CL.swap v q <;> simp_all only [Int.reduceNeg, Int.reducePow, ne_eq, reduceCtorEq, not_false_eq_true, CL.Outcome.map, not_true_eq_false]
 
 end Blanc.V4
