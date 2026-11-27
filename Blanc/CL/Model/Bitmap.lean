@@ -214,7 +214,7 @@ theorem nextInit_lte_spec (hs1 : 1 ≤ sp) (hs2 : sp ≤ 32767)
     simp only [hb, ite_true]
     have hmb := Nat.testBit_log2 hM0
     have hgt : ∀ j, Nat.log2 M < j → M.testBit j = false := fun j hj =>
-      Nat.testBit_lt_two_pow (lt_of_lt_of_le Nat.lt_log2_self (Nat.pow_le_pow_right (by norm_num) hj))
+      Nat.testBit_lt_two_pow (lt_of_lt_of_le Nat.lt_log2_self (Nat.pow_le_pow_right (by norm_num only) hj))
     have hmle : Nat.log2 M ≤ bp := by
       by_contra hc
       have hx : M.testBit (Nat.log2 M)
