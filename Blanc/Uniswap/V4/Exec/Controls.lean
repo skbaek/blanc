@@ -64,7 +64,7 @@ def v3StepExactIn (p L absRem feePips : Nat) (zeroForOne : Bool) : Option (Nat �
     (-(balanceDeltaPart cd 1)) (principalDown 1 L1 lo1 hi1 sqrtP1 t0 : Int)]
   -- 3. layout: slot0 at mapping base 7
   rows := rows ++ [row "CONTROL slot0 at base keccak(id ‖ 7)"
-    (sload s.post (hashSlot (mapPre (wordOf key1.id) 7) 0)) (sload s.post (poolBase key1))]
+    (sload manager s.post (hashSlot (mapPre (wordOf key1.id) 7) 0)) (sload manager s.post (poolBase key1))]
   -- 4. credits keyed by the tick after each step
   let (w, w', _) ← IO.ofExcept (runPrefix caseEndOnTick 4 |>.mapError IO.userError)
   match swap (poolView w key60) ⟨-(10 ^ 30), true, P 0, 0⟩ with

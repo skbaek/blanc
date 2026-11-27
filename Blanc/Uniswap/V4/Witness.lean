@@ -79,16 +79,20 @@ theorem createdStorage_get (k : Nat) (hk : k < 2 ^ 256) :
     rfl
 
 /-- **The witness**: the tip of `createdHistory` is rooted. -/
-theorem createdHistory_rooted : Rooted createdHistory createdPlace := by
-  refine ⟨⟨?_, ⟨mainnetOwner.toU256.toNat, fun k hk => ?_⟩, fun k _ => ?_⟩, ?_, ?_, ?_⟩
+theorem createdHistory_rooted : Rooted manager managerCode OwnerOnly createdHistory createdPlace := by
+  refine ⟨⟨?_, fun k hk => ?_, fun k _ => ?_⟩, ?_, ?_, ?_⟩
   · rw [createdHistory_world]
     show (createdState.get manager).code = managerCode
     rw [createdState_get]; rfl
   · rw [createdHistory_world]
-    unfold sload
-    show ((createdState.get manager).storage.get k.toU256).toNat = _
+    unfold OwnerOnly ownerSlot sload
+    show k = 0 ∨ ((createdState.get manager).storage.get k.toU256).toNat = 0
     rw [createdState_get]
-    exact createdStorage_get k hk
+    by_cases h0 : k = 0
+    · exact Or.inl h0
+    · refine Or.inr ?_
+      rw [show createdAccount.storage = createdStorage from rfl, createdStorage_get k hk]
+      simp only [h0, ↓reduceIte]
   · rw [createdHistory_world]
     show (((Std.TreeMap.empty : TransientStorage).getD manager Storage.empty).get k.toU256).toNat = 0
     rw [Std.TreeMap.getD_of_isEmpty (by rfl)]
@@ -105,10 +109,10 @@ theorem mainnetOwner_ne_zero : mainnetOwner.toU256.toNat ≠ 0 := by decide
 /-- **The review's check, negative form**: the rooting premise does not imply that the manager's
 slot 0 reads zero (so it admits mainnet's owner). -/
 theorem rooted_not_imp_owner_zero :
-    ¬ ∀ (tr : History) (p : tr.Place), Rooted tr p → sload (tr.world p) 0 = 0 := by
+    ¬ ∀ (tr : History) (p : tr.Place), Rooted manager managerCode OwnerOnly tr p →
+      sload manager (tr.world p) 0 = 0 := by
   intro h
   have h0 := h createdHistory createdPlace createdHistory_rooted
-  obtain ⟨⟨_, ⟨owner, hs⟩, _⟩, _⟩ := createdHistory_rooted
   have := createdStorage_get 0 (by norm_num only)
   rw [createdHistory_world] at h0
   unfold sload at h0

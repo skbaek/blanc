@@ -31,7 +31,7 @@ def burnToken : Nat := 2 * 10 ^ 15
 def plainSession (w : World) (ops : List Op) : Except String World :=
   match runCall w sender router 0 (callUnlock (script ops false)) with
   | .success _ _ post _ =>
-    if tload post unlockedSlot = 0 ∧ deltaCount post = 0 then .ok post
+    if tload manager post unlockedSlot = 0 ∧ deltaCount post = 0 then .ok post
     else .error "session left the manager unlocked or a delta open"
   | .revert out _ => .error s!"reverted {Bytes.toHex out}"
   | .halt r => .error r

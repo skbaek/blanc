@@ -313,7 +313,7 @@ def runHCase (c : HCase) (prelude : World → World := id) : IO Unit := do
         row "posted token: router + hook = model charges + ledger" (posted[1]! + posted[3]!) t,
         row "protocol fees accrued (ether) = model" (protocolFeesAccrued post 0 - protocolFeesAccrued w 0) pe,
         row "protocol fees accrued (token) = model" (protocolFeesAccrued post token - protocolFeesAccrued w token) pt,
-        row "locked at the end" (tload post unlockedSlot, deltaCount post) (0, 0)] ++ s.extra w post rets
+        row "locked at the end" (tload manager post unlockedSlot, deltaCount post) (0, 0)] ++ s.extra w post rets
       if let some (he, ht) := s.hookPosted then
         rows := rows ++ [row "posted to the hook (ether, token)" (posted[2]!, posted[3]!) (he, ht)]
       for (sel, n) in s.counts do
@@ -331,7 +331,7 @@ def runHCase (c : HCase) (prelude : World → World := id) : IO Unit := do
       for en in es do
         let s0 := slackAt en.world c.hook ms'.keys 0
         let s1 := slackAt en.world c.hook ms'.keys token
-        if tload en.world unlockedSlot = 0 then
+        if tload manager en.world unlockedSlot = 0 then
           let fails := mo.instanceFails + (if s0 < 0 ∨ s1 < 0 then 1 else 0)
           let mins : Int × Int := match mo.minInstanceSlack with
             | none => (s0, s1)

@@ -101,7 +101,7 @@ def frameCredits (pts : List Point) (key : PoolKey) (i : Fin 2) (j : Nat) (pt : 
     let ctx := v.node.start.context
     let cd := ctx.calldata
     let k := calldataKey cd 0
-    if v.frameStart = true ∧ v.kept = true ∧ pt.rootCommits = true ∧ InManager ctx = true ∧ k.id = key.id then
+    if v.frameStart = true ∧ v.kept = true ∧ pt.rootCommits = true ∧ RunsAs manager ctx = true ∧ k.id = key.id then
       if calldataSelector cd = selSwap then
         let before := (beforeCallback pts j v.path selBeforeSwap).map (·.1)
         let u := updatePlace pts j v.path selBeforeSwap
@@ -182,10 +182,12 @@ that update strictly between `r₁` and `r₂` are an outcome `ok cs`, and
 No token premise and no ether premise: the counters are the manager's own books. -/
 def v4_fees_accrue : Prop :=
   ∀ (tr : History) (key : PoolKey) (lo hi : Int) (i : Fin 2) (p r₁ r₂ : tr.Place),
-    Rooted tr p → p ≤ r₁ → r₁ ≤ r₂ → tr.Observed r₁ → tr.Observed r₂ →
+    Rooted manager managerCode OwnerOnly tr p → p ≤ r₁ → r₁ ≤ r₂ →
+    tr.Observed r₁ → tr.Observed r₂ →
     key.InRange → IsTick lo → IsTick hi → lo < hi →
     TicksInitialisedBetween tr key lo hi r₁ r₂ →
-    SlotsApart tr p r₂ [key.idPre, poolPre key, tickPre key lo, tickPre key hi] →
+    SlotsApart manager constantPres plainSlots tr p r₂
+      [key.idPre, poolPre key, tickPre key lo, tickPre key hi] →
     ∃ cs, credits tr key i p r₁ r₂ = .ok cs ∧
       feeGrowthInside (tr.world r₂) key i lo hi =
         (feeGrowthInside (tr.world r₁) key i lo hi +
