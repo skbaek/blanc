@@ -141,10 +141,11 @@ theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some s
     obtain ⟨_, args, rest, hs, -, hout, -⟩ := WordRow.step_ok hm
     refine pops_of hs (words_length _ _) ?_
     cases hr : row.result with
-    | none => rw [withMachine_stack]; simpa [hr] using hout
+    | none => rw [withMachine_stack]; simpa only [Option.isSome_none, Bool.false_eq_true,
+      ↓reduceIte, hr] using hout
     | some g =>
       simp only [hr, Option.isSome_some, ↓reduceIte]
-      exact ⟨_, by rw [withMachine_stack]; simpa [hr] using hout⟩
+      exact ⟨_, by rw [withMachine_stack]; simpa only [hr] using hout⟩
   | shuffle row =>
     obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
     obtain ⟨_, _, sh', stack, hrow, happ, -, rfl⟩ := ShuffleRow.step_ok hm
@@ -161,10 +162,11 @@ theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some s
     cases pushed with
     | none =>
       rw [← hp, withMachine_stack]
-      simpa [MemoryEffect.stackAfter] using hout
+      simpa only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, MemoryEffect.stackAfter] using
+        hout
     | some w =>
       rw [← hp]
-      exact ⟨w, by rw [withMachine_stack]; simpa [MemoryEffect.stackAfter] using hout⟩
+      exact ⟨w, by rw [withMachine_stack]; simpa only [MemoryEffect.stackAfter] using hout⟩
   | log row =>
     simp only [familyShape, Option.some.injEq] at hsh
     subst hsh
@@ -174,7 +176,8 @@ theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some s
     · rename_i m log hm
       cases h
       obtain ⟨-, offset, size, topics, rest, hs, hlen, -, -, rfl⟩ := LogRow.step_ok hm
-      refine pops_of (args := offset :: size :: topics) (by simpa using hs) (by simp [hlen]) ?_
+      refine pops_of (args := offset :: size :: topics) (by simpa only [List.cons_append] using hs) (by simp only [List.length_cons,
+        hlen]) ?_
       simp only [Bool.false_eq_true, ↓reduceIte]; rfl
   | read row =>
     simp only [familyShape, Option.some.injEq] at hsh
@@ -221,7 +224,7 @@ theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some s
           obtain ⟨rest', hs', rfl⟩ := InstructionStep.pop_eq_ok hpop
           refine pops_of (args := [w, d, o, n]) ?_ rfl rfl
           simp only at hs
-          simp [hs', hs]
+          simp only [hs', hs, List.cons_append, List.nil_append]
   | store kind =>
     simp only [familyShape, Option.some.injEq] at hsh
     subst hsh
@@ -233,8 +236,10 @@ theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some s
       · rename_i m t hm
         cases h
         obtain ⟨key, newVal, rest, -, hs, -, -, hout, -⟩ := SstoreRow.step_ok hm
-        refine pops_of (args := [key, newVal]) (by simpa using hs) rfl ?_
-        simp [Frame.State.stack, Frame.State.applyStoreTouch_machine, hout]
+        refine pops_of (args := [key, newVal]) (by simpa only [List.cons_append,
+          List.nil_append] using hs) rfl ?_
+        simp only [Bool.false_eq_true, ↓reduceIte, Frame.State.stack,
+          Frame.State.applyStoreTouch_machine, Frame.State.withMachine_machine, hout]
     | transient =>
       simp only [Family.run, Frame.State.liftStore] at h
       split at h
@@ -242,8 +247,10 @@ theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some s
       · rename_i m t hm
         cases h
         obtain ⟨key, newVal, rest, -, -, hs, -, rfl, -⟩ := TstoreRow.step_ok hm
-        refine pops_of (args := [key, newVal]) (by simpa using hs) rfl ?_
-        simp [Frame.State.stack, Frame.State.applyStoreTouch_machine]
+        refine pops_of (args := [key, newVal]) (by simpa only [List.cons_append,
+          List.nil_append] using hs) rfl ?_
+        simp only [Bool.false_eq_true, ↓reduceIte, Frame.State.stack,
+          Frame.State.applyStoreTouch_machine, Frame.State.withMachine_machine]
 
 /-! ### Message operations -/
 
@@ -300,7 +307,7 @@ theorem ofHalt_next {pc pc' : Nat} {x : Except (ExceptionalHalt × Frame.State) 
 theorem ofHalt_ne_spawn {pc pc' : Nat} {x : Except (ExceptionalHalt × Frame.State) Frame.State}
     {child : Frame} {pending : Pending} : Step.ofHalt pc x ≠ .spawn child pending pc' := by
   unfold Step.ofHalt
-  split <;> simp
+  split <;> simp only [ne_eq, reduceCtorEq, not_false_eq_true]
 
 /-- A non-message operation runs its family's step. -/
 theorem NextOp.step_family {n : NextOp} (hn : ∀ x, n ≠ .message x) (r : Frame.Running) :
@@ -365,7 +372,7 @@ theorem nodeRun_shape {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {sh 
       rw [heq] at h
       obtain ⟨hrun, -⟩ := ofHalt_next h
       have hsh' : familyShape f = some sh := by
-        cases n <;> simp_all [nextShape]
+        cases n <;> simp_all only [nextShape, Option.bind_some, ne_eq, not_false_eq_true, implies_true, or_true, exists_false, reduceCtorEq, Option.some.injEq, exists_eq_left', NextOp.message.injEq, forall_eq']
       exact family_run_shape hsh' hrun
     | callDone pc hs =>
       obtain ⟨f, hf, heq⟩ := hfam pc

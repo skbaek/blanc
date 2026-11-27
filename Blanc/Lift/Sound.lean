@@ -44,16 +44,22 @@ def ownSteps : {r : Frame.Running} → {e : Frame.Run.End} → Frame.Run r e →
 theorem forall₂_getElem? {α β : Type} {R : α → β → Prop} :
     ∀ {l₁ : List α} {l₂ : List β} {k : Nat} {a : α}, List.Forall₂ R l₁ l₂ → l₁[k]? = some a →
       ∃ b, l₂[k]? = some b ∧ R a b
-  | _, _, _, _, .nil, h => by simp at h
-  | _, _, 0, _, .cons hab _, h => by simp at h; subst h; exact ⟨_, rfl, hab⟩
-  | _, _, k + 1, _, .cons _ rest, h => by simpa using forall₂_getElem? rest (by simpa using h)
+  | _, _, _, _, .nil, h => by simp only [List.length_nil, not_lt_zero, not_false_eq_true,
+    getElem?_neg, reduceCtorEq] at h
+  | _, _, 0, _, .cons hab _, h => by simp only [List.length_cons, lt_add_iff_pos_left, add_pos_iff,
+    zero_lt_one, or_true, getElem?_pos, List.getElem_cons_zero, Option.some.injEq] at h; subst h; exact ⟨_, rfl, hab⟩
+  | _, _, k + 1, _, .cons _ rest, h => by
+    simp only [List.getElem?_cons_succ] at h ⊢
+    exact forall₂_getElem? rest h
 
 theorem forall₂_set {α β : Type} {R : α → β → Prop} {a : α} {b : β} (hab : R a b) :
     ∀ {l₁ : List α} {l₂ : List β} (k : Nat), List.Forall₂ R l₁ l₂ →
       List.Forall₂ R (l₁.set k a) (l₂.set k b)
-  | _, _, _, .nil => by simp
-  | _, _, 0, .cons _ rest => by simpa using List.Forall₂.cons hab rest
-  | _, _, k + 1, .cons h rest => by simpa using List.Forall₂.cons h (forall₂_set hab k rest)
+  | _, _, _, .nil => by simp only [List.set_nil]; exact .nil
+  | _, _, 0, .cons _ rest => by simp only [List.set_cons_zero]; exact .cons hab rest
+  | _, _, k + 1, .cons h rest => by
+    simp only [List.set_cons_succ]
+    exact .cons h (forall₂_set hab k rest)
 
 theorem FrameMatches.length {ρ : U256} {a : List AVal} {S : List U256} (h : FrameMatches ρ a S) :
     a.length = S.length := List.Forall₂.length_eq h
@@ -80,7 +86,8 @@ theorem absShape_sound {ρ : U256} {sh : Shape} {a a' : List AVal} {S base after
       cases push with
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte] at ha
-        exact ⟨S.drop n, by rw [ha, hrest], by simpa using hdrop⟩
+        exact ⟨S.drop n, by rw [ha, hrest], by simpa only [Bool.false_eq_true, ↓reduceIte,
+          List.nil_append] using hdrop⟩
       | true =>
         simp only [↓reduceIte] at ha
         obtain ⟨w, hw⟩ := ha
@@ -102,11 +109,11 @@ theorem absShape_sound {ρ : U256} {sh : Shape} {a a' : List AVal} {S base after
       simp only [absShape] at habs
       simp only [Shape.Holds, Shuffle.apply] at hold
       cases hm with
-      | nil => simp [Jaune.List.swap] at habs
+      | nil => simp only [Jaune.List.swap, reduceCtorEq] at habs
       | @cons x w xs ws hxw rest =>
         simp only [Jaune.List.swap, Option.bind_eq_bind] at habs hold
         cases hk : xs[i]? with
-        | none => simp [hk] at habs
+        | none => simp only [hk, Option.bind_none, reduceCtorEq] at habs
         | some y =>
           rw [hk] at habs
           simp only [Option.bind_some, Option.some.injEq] at habs
@@ -119,7 +126,7 @@ theorem absShape_sound {ρ : U256} {sh : Shape} {a a' : List AVal} {S base after
           simp only [Option.bind_some, Option.some.injEq] at hold
           refine ⟨z :: ws.set i w, ?_, List.Forall₂.cons hyz (forall₂_set hxw i rest)⟩
           rw [← hold, List.set_append_left _ _ hi]; rfl
-    | exchange i j => simp [absShape] at habs
+    | exchange i j => simp only [absShape, reduceCtorEq] at habs
 
 /-! ### Gas-weakened relations -/
 
@@ -176,7 +183,7 @@ theorem jumpdest_run {r r' : Frame.Running} (h : JumpOp.run r .jumpdest = .ok r'
   · simp only [hg, ↓reduceIte, Except.ok.injEq] at h
     subst h
     exact ⟨rfl, rfl, burn_intro (Nat.sub_le _ _)⟩
-  · simp [hg] at h
+  · simp only [hg, ↓reduceIte, reduceCtorEq] at h
 
 theorem jump_run {r r' : Frame.Running} {d : U256} {rest : List U256}
     (hs : r.state.stack = d :: rest) (h : JumpOp.run r .jump = .ok r') :
@@ -190,9 +197,9 @@ theorem jump_run {r r' : Frame.Running} {d : U256} {rest : List U256}
     by_cases hj : jumpable r.context.code d.toNat = true
     · simp only [hj, ↓reduceIte, Except.ok.injEq] at h
       subst h
-      exact ⟨rfl, rfl, popBurn_intro (by simpa using hs') (Nat.sub_le _ _)⟩
-    · simp [hj] at h
-  · simp [hg] at h
+      exact ⟨rfl, rfl, popBurn_intro (by simpa only [List.cons_append, List.nil_append] using hs') (Nat.sub_le _ _)⟩
+    · simp only [hj, Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at h
+  · simp only [hg, ↓reduceIte, reduceCtorEq] at h
 
 theorem jumpi_run {r r' : Frame.Running} {d w : U256} {rest : List U256}
     (hs : r.state.stack = d :: w :: rest) (h : JumpOp.run r .jumpi = .ok r') :
@@ -204,18 +211,18 @@ theorem jumpi_run {r r' : Frame.Running} {d w : U256} {rest : List U256}
     hs', Frame.State.withMachine, bind, Except.bind] at h
   by_cases hg : Gas.high ≤ r.state.machine.gasLeft
   · have pb : PopBurn [d, w] r.state { r.state with machine := { r.state.machine with stack := rest, gasLeft := r.state.machine.gasLeft - Gas.high } } :=
-      popBurn_intro (by simpa using hs') (Nat.sub_le _ _)
+      popBurn_intro (by simpa only [List.cons_append, List.nil_append] using hs') (Nat.sub_le _ _)
     by_cases hw : w = 0
     · simp only [hg, hw, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at h
       subst h
-      exact ⟨by simp [hw], rfl, by simpa [hw] using pb⟩
+      exact ⟨by simp only [hw, ↓reduceIte], rfl, by simpa only [hw] using pb⟩
     · simp only [hg, hw, ↓reduceIte, Except.assert, pure, Except.pure] at h
       by_cases hj : jumpable r.context.code d.toNat = true
       · simp only [hj, ↓reduceIte, Except.ok.injEq] at h
         subst h
-        exact ⟨by simp [hw], rfl, pb⟩
-      · simp [hj] at h
-  · simp [hg] at h
+        exact ⟨by simp only [hw, ↓reduceIte], rfl, pb⟩
+      · simp only [hj, Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at h
+  · simp only [hg, ↓reduceIte, reduceCtorEq] at h
 
 /-! ### One non-jump step: its value and its abstract effect -/
 
@@ -331,7 +338,7 @@ theorem absNext_sound {ρ : U256} {n : NextOp} {a a' : List AVal} {S base : List
     rw [hs] at hold
     obtain ⟨S0, hS0, hm0⟩ := absShape_sound ha0 hm hold
     cases hfc : foldConst n a with
-    | none => exact ⟨S0, hS0, by simpa [foldTop] using hm0⟩
+    | none => exact ⟨S0, hS0, by simpa only [foldTop] using hm0⟩
     | some c =>
       obtain ⟨rest, hrest⟩ := foldConst_sound hfc hm hs run
       cases hm0 with
@@ -411,7 +418,8 @@ theorem run_of_nextOp {r : Frame.Running} {n : NextOp} {ex : Frame.Exit} (hstops
     rcases nextOp_step_cases ⟨pc0, ctx, st⟩ n with ⟨s, h'⟩ | ⟨c, p, h'⟩ | ⟨e, s, h'⟩
     · rw [h'] at h
       cases h
-      exact ⟨_, .next pc0 h', .inl h', rest, by simp [ownSteps]⟩
+      exact ⟨_, .next pc0 h', .inl h', rest, by simp only [ownSteps, lt_add_iff_pos_right,
+        zero_lt_one]⟩
     · rw [h'] at h; cases h
     · rw [h'] at h; cases h
   | callDone h he hr rest =>
@@ -421,7 +429,8 @@ theorem run_of_nextOp {r : Frame.Running} {n : NextOp} {ex : Frame.Exit} (hstops
     · rw [h'] at h; cases h
     · rw [h'] at h
       cases h
-      exact ⟨_, .callDone pc0 h' he hr, .inr ⟨_, _, h'⟩, rest, by simp [ownSteps]⟩
+      exact ⟨_, .callDone pc0 h' he hr, .inr ⟨_, _, h'⟩, rest, by simp only [ownSteps,
+        lt_add_iff_pos_right, zero_lt_one]⟩
     · rw [h'] at h; cases h
   | callRan h he child hr rest =>
     rw [hs] at h
@@ -430,7 +439,8 @@ theorem run_of_nextOp {r : Frame.Running} {n : NextOp} {ex : Frame.Exit} (hstops
     · rw [h'] at h; cases h
     · rw [h'] at h
       cases h
-      exact ⟨_, .callRan pc0 h' he ⟨child⟩ hr, .inr ⟨_, _, h'⟩, rest, by simp [ownSteps]⟩
+      exact ⟨_, .callRan pc0 h' he ⟨child⟩ hr, .inr ⟨_, _, h'⟩, rest, by simp only [ownSteps,
+        lt_add_iff_pos_right, zero_lt_one]⟩
     · rw [h'] at h; cases h
   | callDoneEnd h he hr => exact absurd hstops (resumeCaller_error_not_stops hr ex rfl)
   | callRanEnd h he child hr => exact absurd hstops (resumeCaller_error_not_stops hr ex rfl)
@@ -457,7 +467,7 @@ theorem run_of_jump {r : Frame.Running} {j : JumpOp} {ex : Frame.Exit} (hstops :
     · cases h
     · rename_i r' hj
       cases h
-      exact ⟨r', hj, rest, by simp [ownSteps]⟩
+      exact ⟨r', hj, rest, by simp only [ownSteps, lt_add_iff_pos_right, zero_lt_one]⟩
   | callDone h =>
     rw [hs] at h; simp only [Except.ok.injEq] at h; unfold Step.ofJump at h; split at h <;> cases h
   | callRan h =>
@@ -508,7 +518,8 @@ theorem run_not_undefined {r : Frame.Running} {ex : Frame.Exit} (hstops : Stops 
 
 lemma cert_pair_mem : ∀ (c : Cert) (k : Nat) (e : Entry) (f : SFunc),
     c.entries[k]? = some e → c.prog[k]? = some f → List.Mem (e, f) c
-  | [], _, _, _, he, _ => by simp [Cert.entries] at he
+  | [], _, _, _, he, _ => by simp only [Cert.entries, List.map_nil, List.length_nil, not_lt_zero,
+    not_false_eq_true, getElem?_neg, reduceCtorEq] at he
   | (e0, f0) :: c, 0, e, f, he, hf => by
       simp only [Cert.entries, Cert.prog, List.map_cons,
         List.getElem?_cons_zero, Option.some.injEq] at he hf
@@ -516,16 +527,24 @@ lemma cert_pair_mem : ∀ (c : Cert) (k : Nat) (e : Entry) (f : SFunc),
   | (e0, f0) :: c, k + 1, e, f, he, hf => by
       apply List.mem_cons_of_mem
       apply cert_pair_mem c k e f
-      · simpa [Cert.entries] using he
-      · simpa [Cert.prog] using hf
+      · simpa only [Cert.entries, List.getElem?_map, Option.map_eq_some_iff, Prod.exists,
+        exists_and_right, exists_eq_right, List.map_cons, List.getElem?_cons_succ] using he
+      · simpa only [Cert.prog, List.getElem?_map, Option.map_eq_some_iff, Prod.exists,
+        exists_eq_right, List.map_cons, List.getElem?_cons_succ] using hf
 
 lemma cert_prog_of_entry : ∀ (c : Cert) (k : Nat) (e : Entry),
     c.entries[k]? = some e → ∃ f, c.prog[k]? = some f
-  | [], _, _, he => by simp [Cert.entries] at he
-  | (e0, f0) :: c, 0, e, he => ⟨f0, by simp [Cert.prog]⟩
+  | [], _, _, he => by simp only [Cert.entries, List.map_nil, List.length_nil, not_lt_zero,
+    not_false_eq_true, getElem?_neg, reduceCtorEq] at he
+  | (e0, f0) :: c, 0, e, he => ⟨f0, by simp only [Cert.prog, List.map_cons, List.length_cons,
+    List.length_map, lt_add_iff_pos_left, add_pos_iff, zero_lt_one, or_true, getElem?_pos,
+    List.getElem_cons_zero]⟩
   | (e0, f0) :: c, k + 1, e, he => by
-      obtain ⟨f, hf⟩ := cert_prog_of_entry c k e (by simpa [Cert.entries] using he)
-      exact ⟨f, by simpa [Cert.prog] using hf⟩
+      obtain ⟨f, hf⟩ := cert_prog_of_entry c k e (by simpa only [Cert.entries,
+        List.getElem?_map, Option.map_eq_some_iff, Prod.exists, exists_and_right, exists_eq_right,
+        List.map_cons, List.getElem?_cons_succ] using he)
+      exact ⟨f, by simpa only [Cert.prog, List.map_cons, List.getElem?_cons_succ,
+        List.getElem?_map, Option.map_eq_some_iff, Prod.exists, exists_eq_right] using hf⟩
 
 /-- Every entry's tree checks. -/
 def Cert.Checked (code : ByteArray) (c : Cert) : Prop :=
@@ -548,11 +567,11 @@ lemma frameMatches_gotoCompat {ρ : U256} :
     intro e s hg hm
     cases e with
     | nil => exact hm
-    | cons e es => simp [gotoCompat] at hg
+    | cons e es => simp only [gotoCompat, Bool.false_eq_true] at hg
   | cons av a ih =>
     intro e s hg hm
     cases e with
-    | nil => simp [gotoCompat] at hg
+    | nil => simp only [gotoCompat, Bool.false_eq_true] at hg
     | cons ev es =>
       cases hm with
       | cons hhead htail =>
@@ -567,12 +586,12 @@ lemma ret_mem_of_gotoCompat : ∀ {a e : List AVal},
   | nil =>
     intro e hg hm
     cases e with
-    | nil => simp at hm
-    | cons e es => simp [gotoCompat] at hg
+    | nil => simp only [List.not_mem_nil] at hm
+    | cons e es => simp only [gotoCompat, Bool.false_eq_true] at hg
   | cons av a ih =>
     intro e hg hm
     cases e with
-    | nil => simp [gotoCompat] at hg
+    | nil => simp only [gotoCompat, Bool.false_eq_true] at hg
     | cons ev es =>
       cases av <;> cases ev <;>
         simp_all only [List.mem_cons, reduceCtorEq, false_or, gotoCompat, Bool.and_eq_true,
@@ -589,12 +608,13 @@ lemma frameMatches_callCompat {r ρ : U256} :
   | nil =>
     intro e s hc hm
     cases e with
-    | nil => exact ⟨[], s, by simp, .nil, by simpa using hm⟩
-    | cons ev es => simp [callCompat] at hc
+    | nil => exact ⟨[], s, by simp only [List.nil_append], .nil, by simpa only [List.length_nil, List.drop_nil] using hm⟩
+    | cons ev es => simp only [callCompat, Bool.false_eq_true] at hc
   | cons av a ih =>
     intro e s hc hm
     cases e with
-    | nil => exact ⟨[], s, by simp, .nil, by simpa using hm⟩
+    | nil => exact ⟨[], s, by simp only [List.nil_append], .nil, by simpa only [List.length_nil, List.drop_zero] using
+      hm⟩
     | cons ev es =>
       cases s with
       | nil => cases hm
@@ -620,7 +640,7 @@ lemma ret_not_mem_of_findIdx_none {xs : List AVal}
     (h : xs.findIdx? (· == .ret) = none) : AVal.ret ∉ xs := by
   intro hx
   have hf := (List.findIdx?_eq_none_iff.mp h) _ hx
-  simp at hf
+  simp only [BEq.rfl, Bool.true_eq_false] at hf
 
 lemma frameMatches_unk_length {ρ : U256} : ∀ s : List U256,
     FrameMatches ρ (List.replicate s.length .unk) s
@@ -634,24 +654,24 @@ lemma ret_mem_of_absNext {n : NextOp} {a a' : List AVal} (h : absNext n a = some
   · obtain ⟨bs, hb, rfl⟩ := hp
     simp only [absNext, Option.some.injEq] at h
     subst h
-    simpa using hr
+    simpa only [List.mem_cons, reduceCtorEq, false_or] using hr
   · rw [absNext_nonpush (fun bs h e => hp ⟨bs, h, e⟩)] at h
     simp only [Option.bind_eq_some_iff, Option.some.injEq] at h
     obtain ⟨sh, -, a0, ha0, rfl⟩ := h
     have hr0 : AVal.ret ∈ a0 := by
       cases hf : foldConst n a with
-      | none => simpa [hf, foldTop] using hr
+      | none => simpa only [foldTop, hf] using hr
       | some c =>
         rw [hf] at hr
         cases a0 with
-        | nil => simpa [foldTop] using hr
-        | cons v a0 => simp [foldTop] at hr; exact List.mem_cons_of_mem _ hr
+        | nil => simpa only [List.not_mem_nil, foldTop] using hr
+        | cons v a0 => simp only [foldTop, List.mem_cons, reduceCtorEq, false_or] at hr; exact List.mem_cons_of_mem _ hr
     cases sh with
     | pops k push =>
       simp only [absShape] at ha0
       split at ha0
       · cases ha0
-        cases push <;> simp at hr0
+        cases push <;> simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append, List.cons_append, List.mem_cons, reduceCtorEq, false_or] at hr0
         · exact List.mem_of_mem_drop hr0
         · exact List.mem_of_mem_drop hr0
       · cases ha0
@@ -666,11 +686,11 @@ lemma ret_mem_of_absNext {n : NextOp} {a a' : List AVal} (h : absNext n a = some
       | swap i =>
         simp only [absShape] at ha0
         cases a with
-        | nil => simp [Jaune.List.swap] at ha0
+        | nil => simp only [Jaune.List.swap, reduceCtorEq] at ha0
         | cons x xs =>
           simp only [Jaune.List.swap, Option.bind_eq_bind] at ha0
           cases hk : xs[i]? with
-          | none => simp [hk] at ha0
+          | none => simp only [hk, Option.bind_none, reduceCtorEq] at ha0
           | some y =>
             rw [hk] at ha0
             simp only [Option.bind_some, Option.some.injEq] at ha0
@@ -680,11 +700,11 @@ lemma ret_mem_of_absNext {n : NextOp} {a a' : List AVal} (h : absNext n a = some
             · rcases List.mem_or_eq_of_mem_set h with h | h
               · exact List.mem_cons_of_mem _ h
               · subst h; exact List.mem_cons_self
-      | exchange i j => simp [absShape] at ha0
+      | exchange i j => simp only [absShape, reduceCtorEq] at ha0
 
 theorem treeNoMessage_next {n : NextOp} {f : SFunc} (h : treeNoMessage (.next n f) = true) :
     (∀ x, n ≠ .message x) ∧ treeNoMessage f = true := by
-  cases n <;> simp_all [treeNoMessage]
+  cases n <;> simp_all only [treeNoMessage, ne_eq, reduceCtorEq, not_false_eq_true, implies_true, and_self, Bool.false_eq_true]
 
 /-- `PC` pushes the program counter it runs at. -/
 theorem pc_step_stack {pc : Nat} {ctx : CallContext} {s s' : Frame.State} {pc' : Nat}
@@ -696,7 +716,7 @@ theorem pc_step_stack {pc : Nat} {ctx : CallContext} {s s' : Frame.State} {pc' :
   change s.machine.stack = [] ++ rest at hs
   change m.stack = pc.toU256 :: rest at hout
   rw [withMachine_stack, hout]
-  simpa using hs.symm
+  simpa only [List.cons.injEq, true_and, List.nil_append] using hs.symm
 
 /-! ### The recursion -/
 
@@ -794,39 +814,40 @@ theorem node_sound {code : ByteArray} {c : Cert} {ex : Frame.Exit} (hc : Cert.Ch
             have hs' : r'.state.stack = S0 ++ base := by
               have := popBurn_stack pb
               rw [hs] at this
-              simpa using this.symm
+              simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using
+                this.symm
             have hlf : MessageStackLaw ∨ treeNoMessage f = true :=
-              hlane.imp id fun h => by simp [treeNoMessage] at h; exact h.1
+              hlane.imp id fun h => by simp only [treeNoMessage, Bool.and_eq_true] at h; exact h.1
             have hlg : MessageStackLaw ∨ treeNoMessage g = true :=
-              hlane.imp id fun h => by simp [treeNoMessage] at h; exact h.2
+              hlane.imp id fun h => by simp only [treeNoMessage, Bool.and_eq_true] at h; exact h.2
             by_cases hw : w2 = 0
             · subst hw
               have hf' : checkNode code c.entries m (r.pc + 1) a' f = true := by
                 rcases hf with h | h
-                · cases v <;> simp_all [AVal.jumps?, AVal.Matches]
+                · cases v <;> simp_all only [AVal.jumps?, Bool.true_and, List.cons_append, ↓reduceIte, Option.some.injEq, bne_eq_false_iff_eq, AVal.Matches, bne_self_eq_false, Bool.false_eq_true, reduceCtorEq, false_or]
                 · exact h
               simp only [↓reduceIte] at hpc
               rw [← hpc] at hf'
               rcases IH rest hlt hcode m a' f ρ S0 base hlf hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
               · exact .inl (.zero tv pb h)
-              · exact .inr ⟨by simp [hret], s'', S'', t', by omega, .zero tv pb hr, hs'', hlen⟩
+              · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, .zero tv pb hr, hs'', hlen⟩
             · have hg' : checkNode code c.entries m tv.toNat a' g = true := by
                 rcases hg with h | h
-                · cases v <;> simp_all [AVal.jumps?, AVal.Matches]
+                · cases v <;> simp_all only [AVal.jumps?, Bool.true_and, List.cons_append, ↓reduceIte, Option.some.injEq, bne_iff_ne, ne_eq, AVal.Matches, bne_eq_false_iff_eq, not_true_eq_false, reduceCtorEq, false_or]
                 · exact h
               simp only [hw, ↓reduceIte] at hpc
               rw [← hpc] at hg'
               rcases IH rest hlt hcode m a' g ρ S0 base hlg hg' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
               · exact .inl (.succ tv w2 hw pb h)
-              · exact .inr ⟨by simp [hret], s'', S'', t', by omega, .succ tv w2 hw pb hr, hs'', hlen⟩
-      | [], _, hcheck => simp at hcheck
-      | [_], _, hcheck => simp at hcheck
-      | .ret :: _ :: _, _, hcheck => simp at hcheck
-      | .unk :: _ :: _, _, hcheck => simp at hcheck
+              · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, .succ tv w2 hw pb hr, hs'', hlen⟩
+      | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
+      | [_], _, hcheck => simp only [Bool.false_eq_true] at hcheck
+      | .ret :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+      | .unk :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | branchTo f k =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
-      | none => rw [hes] at hcheck; split at hcheck <;> simp_all
+      | none => rw [hes] at hcheck; split at hcheck <;> simp_all only [reduceCtorEq, getElem?_eq_none_iff, not_lt, implies_true, Bool.false_eq_true]
       | some e =>
         rw [hes] at hcheck
         match a, hm, hcheck with
@@ -846,19 +867,20 @@ theorem node_sound {code : ByteArray} {c : Cert} {ex : Frame.Exit} (hc : Cert.Ch
               have hs' : r'.state.stack = S0 ++ base := by
                 have := popBurn_stack pb
                 rw [hs] at this
-                simpa using this.symm
+                simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using
+                  this.symm
               by_cases hw : w2 = 0
               · subst hw
                 have hf' : checkNode code c.entries m (r.pc + 1) a' f = true := by
                   rcases hf with h | h
-                  · cases v <;> simp_all [AVal.jumps?, AVal.Matches]
+                  · cases v <;> simp_all only [Bool.true_and, AVal.jumps?, List.cons_append, ↓reduceIte, AVal.Matches, bne_self_eq_false, Option.some.injEq, Bool.false_eq_true, reduceCtorEq]
                   · exact h
                 simp only [↓reduceIte] at hpc
                 rw [← hpc] at hf'
                 have hlf : MessageStackLaw ∨ treeNoMessage f = true := hlane
                 rcases IH rest hlt hcode m a' f ρ S0 base hlf hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
                 · exact .inl (.toZero tv pb h)
-                · exact .inr ⟨by simp [hret], s'', S'', t', by omega, .toZero tv pb hr, hs'', hlen⟩
+                · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, .toZero tv pb hr, hs'', hlen⟩
               · simp only [hw, ↓reduceIte] at hpc
                 obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
                 have hcg := hc k e g hes hg
@@ -866,16 +888,17 @@ theorem node_sound {code : ByteArray} {c : Cert} {ex : Frame.Exit} (hc : Cert.Ch
                 rcases IH rest hlt hcode m e.frame g ρ S0 base (lane_prog hlaw hg) hcg hs'
                     (frameMatches_gotoCompat hgoto hm0) with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
                 · exact .inl (.toSucc tv w2 hw hg pb h)
-                · exact .inr ⟨by simp [ret_mem_of_gotoCompat hgoto hret], s'', S'', t', by omega,
+                · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq,
+                  ret_mem_of_gotoCompat hgoto hret, or_true], s'', S'', t', by omega,
                     .toSucc tv w2 hw hg pb hr, hs'', hlen⟩
-        | [], _, hcheck => simp at hcheck
-        | [_], _, hcheck => simp at hcheck
-        | .ret :: _ :: _, _, hcheck => simp at hcheck
-        | .unk :: _ :: _, _, hcheck => simp at hcheck
+        | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
+        | [_], _, hcheck => simp only [Bool.false_eq_true] at hcheck
+        | .ret :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+        | .unk :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | jump k =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
-      | none => rw [hes] at hcheck; split at hcheck <;> simp_all
+      | none => rw [hes] at hcheck; split at hcheck <;> simp_all only [reduceCtorEq, getElem?_eq_none_iff, not_lt, implies_true, Bool.false_eq_true]
       | some e =>
         rw [hes] at hcheck
         match a, hm, hcheck with
@@ -893,22 +916,24 @@ theorem node_sound {code : ByteArray} {c : Cert} {ex : Frame.Exit} (hc : Cert.Ch
             have hs' : r'.state.stack = S0 ++ base := by
               have := popBurn_stack pb
               rw [hs] at this
-              simpa using this.symm
+              simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using
+                this.symm
             obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
             have hcg := hc k e g hes hg
             rw [herets, hepc, ← hpc] at hcg
             rcases IH rest hlt hcode m e.frame g ρ S0 base (lane_prog hlaw hg) hcg hs'
                 (frameMatches_gotoCompat hgoto hm0) with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
             · exact .inl (.jump tv hg pb h)
-            · exact .inr ⟨by simp [ret_mem_of_gotoCompat hgoto hret], s'', S'', t', by omega,
+            · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq,
+              ret_mem_of_gotoCompat hgoto hret, or_true], s'', S'', t', by omega,
                 .jump tv hg pb hr, hs'', hlen⟩
-        | [], _, hcheck => simp at hcheck
-        | .ret :: _, _, hcheck => simp at hcheck
-        | .unk :: _, _, hcheck => simp at hcheck
+        | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
+        | .ret :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+        | .unk :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | callNext k f =>
       simp only [checkNode] at hcheck
       cases hes : c.entries[k]? with
-      | none => rw [hes] at hcheck; split at hcheck <;> simp_all
+      | none => rw [hes] at hcheck; split at hcheck <;> simp_all only [reduceCtorEq, getElem?_eq_none_iff, not_lt, implies_true, Bool.false_eq_true]
       | some e =>
         rw [hes] at hcheck
         match a, f, hm, hcheck, hlane with
@@ -926,7 +951,8 @@ theorem node_sound {code : ByteArray} {c : Cert} {ex : Frame.Exit} (hc : Cert.Ch
             have hs' : r'.state.stack = S0 ++ base := by
               have := popBurn_stack pb
               rw [hs] at this
-              simpa using this.symm
+              simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using
+                this.symm
             obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
             have hcg := hc k e g hes hg
             rw [hepc, ← hpc] at hcg
@@ -936,7 +962,7 @@ theorem node_sound {code : ByteArray} {c : Cert} {ex : Frame.Exit} (hc : Cert.Ch
               rw [hidx] at hcall
               obtain ⟨sf, sr, rfl, hmf, -⟩ := frameMatches_callCompat hcall hm0
               rcases IH rest hlt hcode e.rets e.frame g 0 sf (sr ++ base) (lane_prog hlaw hg) hcg
-                  (by rw [hs']; simp) hmf with h | ⟨hret, -⟩
+                  (by rw [hs']; simp only [List.append_assoc]) hmf with h | ⟨hret, -⟩
               · exact .inl (.callHalt tv hg pb h)
               · exact absurd hret (ret_not_mem_of_findIdx_none hidx)
             | some i =>
@@ -948,32 +974,32 @@ theorem node_sound {code : ByteArray} {c : Cert} {ex : Frame.Exit} (hc : Cert.Ch
                 obtain ⟨hcc, hcont⟩ := hcall
                 obtain ⟨sf, sr, rfl, hmf, hmr⟩ := frameMatches_callCompat hcc hm0
                 rcases IH rest hlt hcode e.rets e.frame g rr sf (sr ++ base) (lane_prog hlaw hg) hcg
-                    (by rw [hs']; simp) hmf with h | ⟨-, s1, S1, t1, hlt1, hr1, hs1, hlen1⟩
+                    (by rw [hs']; simp only [List.append_assoc]) hmf with h | ⟨-, s1, S1, t1, hlt1, hr1, hs1, hlen1⟩
                 · exact .inl (.callHalt tv hg pb h)
                 · have hm2 : FrameMatches ρ (List.replicate e.rets .unk ++ a'.drop e.frame.length)
                       (S1 ++ sr) := by
                     rw [← hlen1]
                     exact List.rel_append (frameMatches_unk_length S1) hmr
                   rcases IH t1 (by omega) hcode m _ (.dest f0) ρ (S1 ++ sr) base hlf hcont
-                      (by rw [hs1]; simp) hm2 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+                      (by rw [hs1]; simp only [List.append_assoc]) hm2 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
                   · exact .inl (.callRet tv hg pb hr1 h)
                   · refine .inr ⟨?_, s'', S'', t', by omega, .callRet tv hg pb hr1 hr, hs'', hlen⟩
                     rcases List.mem_append.mp hret with h | h
-                    · simp at h
+                    · simp only [List.mem_replicate, ne_eq, reduceCtorEq, and_false] at h
                     · exact List.mem_cons_of_mem _ (List.mem_of_mem_drop h)
-              · simp at hcall
-        | [], _, _, hcheck, _ => simp at hcheck
-        | .ret :: _, _, _, hcheck, _ => simp at hcheck
-        | .unk :: _, _, _, hcheck, _ => simp at hcheck
-        | .const _ :: _, .branch _ _, _, hcheck, _ => simp at hcheck
-        | .const _ :: _, .branchTo _ _, _, hcheck, _ => simp at hcheck
-        | .const _ :: _, .last _, _, hcheck, _ => simp at hcheck
-        | .const _ :: _, .next _ _, _, hcheck, _ => simp at hcheck
-        | .const _ :: _, .jump _, _, hcheck, _ => simp at hcheck
-        | .const _ :: _, .callNext _ _, _, hcheck, _ => simp at hcheck
-        | .const _ :: _, .ret, _, hcheck, _ => simp at hcheck
-        | .const _ :: _, .pcAt _ _, _, hcheck, _ => simp at hcheck
-        | .const _ :: _, .undefined, _, hcheck, _ => simp at hcheck
+              · simp only [Bool.false_eq_true] at hcall
+        | [], _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .ret :: _, _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .unk :: _, _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .const _ :: _, .branch _ _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .const _ :: _, .branchTo _ _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .const _ :: _, .last _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .const _ :: _, .next _ _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .const _ :: _, .jump _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .const _ :: _, .callNext _ _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .const _ :: _, .ret, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .const _ :: _, .pcAt _ _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
+        | .const _ :: _, .undefined, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
     | ret =>
       simp only [checkNode] at hcheck
       match a, hm, hcheck with
@@ -994,12 +1020,13 @@ theorem node_sound {code : ByteArray} {c : Cert} {ex : Frame.Exit} (hc : Cert.Ch
           have hs' : st'.stack = S0 ++ base := by
             have := popBurn_stack pb
             rw [hs] at this
-            simpa using this.symm
+            simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using
+              this.symm
           refine .inr ⟨List.mem_cons_self, st', S0, rest, hlt, .ret ρ pb, hs', ?_⟩
           rw [← hlen]; exact (FrameMatches.length hm0).symm
-      | [], _, hcheck => simp at hcheck
-      | .const _ :: _, _, hcheck => simp at hcheck
-      | .unk :: _, _, hcheck => simp at hcheck
+      | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
+      | .const _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
+      | .unk :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | pcAt p f =>
       simp only [checkNode, Bool.and_eq_true, beq_iff_eq] at hcheck
       obtain ⟨⟨hat, rfl⟩, hrest⟩ := hcheck
@@ -1016,7 +1043,7 @@ theorem node_sound {code : ByteArray} {c : Cert} {ex : Frame.Exit} (hc : Cert.Ch
           (List.Forall₂.cons rfl hm) with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
       · exact .inl (.pcAt hrun hstep' h)
       · refine .inr ⟨?_, s'', S'', t', by omega, .pcAt hrun hstep' hr, hs'', hlen⟩
-        simpa using hret
+        simpa only [List.mem_cons, reduceCtorEq, false_or] using hret
     | undefined =>
       simp only [checkNode, Option.isNone_iff_eq_none] at hcheck
       exact (run_not_undefined hstops t
@@ -1039,7 +1066,7 @@ theorem lift_sound {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
     (hstops : Stops ex) (t : Frame.Run r (.exit (.ok ex))) :
     SProg.Run c.prog r.context r.state ex := by
   cases c with
-  | nil => simp [Cert.check] at hc
+  | nil => simp only [Cert.check, List.all_nil, Bool.and_true, Bool.false_eq_true] at hc
   | cons p c' =>
     rcases p with ⟨e, f⟩
     have hstart : e.pc = 0 ∧ e.frame = [] := by
@@ -1052,7 +1079,7 @@ theorem lift_sound {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
     rcases node_sound (Cert.checked_of_check hc) hstops hlaw (ownSteps t + 1) t (by omega) hcode
         e.rets [] f 0 [] r.state.stack hlane hck rfl .nil with h | ⟨hret, -⟩
     · exact ⟨f, rfl, h⟩
-    · simp at hret
+    · simp only [List.not_mem_nil] at hret
 
 /-- `lift_sound` for a certificate with no message node, on every fork, with no premise. -/
 theorem lift_sound_noMessage {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
