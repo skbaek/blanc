@@ -429,8 +429,16 @@ def run_registry(args: argparse.Namespace) -> int:
                 argv += ["--header", row["header"]]
             check = row.get("check")
             if check:
-                argv += ["--check-out", str(out / "Check.lean"), "--check-header", check["header"],
-                         "--check-split-nodes", str(check.get("split_nodes", 0))]
+                argv += ["--check-out", str(out / "Check.lean"), "--check-header", check["header"]]
+                if "batch_nodes" in check:
+                    batch_nodes = check["batch_nodes"]
+                    if type(batch_nodes) is not int or batch_nodes < 0:
+                        print(f"FAIL {ident}: check.batch_nodes must be a non-negative integer")
+                        failures += 1
+                        continue
+                    argv += ["--check-batch-nodes", str(batch_nodes)]
+                if "split_nodes" in check or "batch_nodes" not in check:
+                    argv += ["--check-split-nodes", str(check.get("split_nodes", 0))]
                 if "parts" in check:
                     argv += ["--check-parts", str(check["parts"])]
                 if check.get("literal_tries") is True:
@@ -472,9 +480,9 @@ def run_registry(args: argparse.Namespace) -> int:
                 pairs.append((out / "CheckTries.lean", root / tries["path"]))
             if check:
                 pairs.append((out / "Check.lean", root / check["path"]))
+                check_dir = (root / check["path"]).parent
                 if "parts" in check:
                     # split memory-mode Check: CheckTries and CheckPart<i> beside Check.lean
-                    check_dir = (root / check["path"]).parent
                     produced_parts = sorted(out.glob("CheckTries.lean")) + sorted(
                         out.glob("CheckPart*.lean"), key=lambda q: int(q.stem[len("CheckPart"):]))
                     pairs += [(q, check_dir / q.name) for q in produced_parts]
@@ -483,6 +491,18 @@ def run_registry(args: argparse.Namespace) -> int:
                         if extra.name not in names:
                             print(f"FAIL {ident}: {extra.relative_to(root)} is not produced by the registered generator")
                             failures += 1
+                elif (out / "CheckTrie.lean").exists():
+                    # fast-checker Check: CheckTrie and CheckBatch<i> beside Check.lean
+                    produced_batches = sorted(
+                        out.glob("CheckBatch*.lean"), key=lambda q: int(q.stem[len("CheckBatch"):]))
+                    fast_files = [out / "CheckTrie.lean"] + produced_batches
+                    pairs += [(q, check_dir / q.name) for q in fast_files]
+                    names = {q.name for q in produced_batches}
+                    if check_dir.exists():
+                        for extra in sorted(check_dir.glob("CheckBatch*.lean")):
+                            if extra.name not in names:
+                                print(f"FAIL {ident}: {extra.relative_to(root)} is not produced by the registered generator")
+                                failures += 1
             if jumps:
                 pairs.append((out / "Jumps.lean", root / jumps["path"]))
             if lock:
@@ -3117,11 +3137,67 @@ def fast_check_files() -> Dict[Path, str]:
     for c in range(1 << (depth - chunk)):
         trie.append(f"def bytesTrie_{c} : LTrie UInt8 :=\n  {sub(c << chunk, chunk)}")
         trie.append("")
-    trie += [f"def bytesTrie : LTrie UInt8 :=\n  {top(0, depth - chunk)}", "",
-             f"theorem bytesTrie_build : LTrie.build {depth} code.data.toList = (bytesTrie, []) := by",
-             "  decide +kernel", "",
-             f"def codeTrie : CodeTrie code {depth} := CodeTrie.ofBuild code {depth} bytesTrie bytesTrie_build",
-             "", f"end {ns}", ""]
+    if args.code_ref is None and len(code) > CODE_LITERAL_MAX and depth >= 12:
+        chunk12_count = 1 << (depth - 12)
+        m = (len(code) + CODE_CHUNK - 1) // CODE_CHUNK
+
+        def top12(lo: int, d: int) -> str:
+            return f"bytesTrie12_{lo}" if d == 0 else f"(.node {top12(lo, d - 1)} {top12(lo + (1 << (d - 1)), d - 1)})"
+
+        for j in range(chunk12_count):
+            trie.append(f"def bytesTrie12_{j} : LTrie UInt8 :=\n  {top(j << (12 - chunk), 12 - chunk)}")
+            trie.append("")
+        trie += [f"def bytesTrie : LTrie UInt8 :=\n  {top12(0, depth - 12)}", ""]
+
+        def tail_expr(j: int) -> str:
+            if j >= m:
+                return "([] : List UInt8)"
+            if j == m - 1:
+                return f"codeChunk{j}"
+            return f"codeChunk{j} ++ ({tail_expr(j + 1)})"
+
+        for j in range(m):
+            trie += [f"private theorem bytesTrie12_build_{j} : LTrie.build 12 codeChunk{j} = (bytesTrie12_{j}, []) := by",
+                     "  decide +kernel", ""]
+            if j < m - 1:
+                trie += [f"private theorem codeChunk{j}_len : codeChunk{j}.length = 2 ^ 12 := by",
+                         "  decide +kernel", ""]
+        for j in range(m, chunk12_count):
+            trie += [f"private theorem bytesTrie12_build_{j} : LTrie.build 12 ([] : List UInt8) = (bytesTrie12_{j}, []) := by",
+                     "  decide +kernel", ""]
+        trie += [f"private theorem code_list_eq : code.data.toList = {tail_expr(0)} := by",
+                 "  simp only [code, List.toList_toArray, List.append_assoc]", "",
+                 f"theorem bytesTrie_build : LTrie.build {depth} code.data.toList = (bytesTrie, []) := by",
+                 "  rw [code_list_eq]"]
+        for j in range(chunk12_count):
+            if j < m - 1:
+                trie.append(f"  have h12_{j} : LTrie.build 12 ({tail_expr(j)}) = (bytesTrie12_{j}, {tail_expr(j + 1)}) :=")
+                trie.append(f"    LTrie.build_append_exact codeChunk{j}_len bytesTrie12_build_{j}")
+            elif j == m - 1:
+                trie.append(f"  have h12_{j} := bytesTrie12_build_{j}")
+            else:
+                trie.append(f"  have h12_{j} := bytesTrie12_build_{j}")
+        for lvl in range(13, depth + 1):
+            step = 1 << (lvl - 12)
+            cnt = 1 << (depth - lvl)
+            for k in range(cnt):
+                lo_j = k * step
+                mid_j = lo_j + (step // 2)
+                hi_j = lo_j + step
+                if lvl == depth:
+                    trie.append(f"  exact LTrie.build_succ_of h{lvl - 1}_{2 * k} h{lvl - 1}_{2 * k + 1}")
+                else:
+                    tree_k = top12(lo_j, lvl - 12)
+                    trie.append(f"  have h{lvl}_{k} : LTrie.build {lvl} ({tail_expr(lo_j)}) = ({tree_k}, {tail_expr(hi_j)}) :=")
+                    trie.append(f"    LTrie.build_succ_of h{lvl - 1}_{2 * k} h{lvl - 1}_{2 * k + 1}")
+        trie += ["", f"def codeTrie : CodeTrie code {depth} := CodeTrie.ofBuild code {depth} bytesTrie bytesTrie_build",
+                 "", f"end {ns}", ""]
+    else:
+        trie += [f"def bytesTrie : LTrie UInt8 :=\n  {top(0, depth - chunk)}", "",
+                 f"theorem bytesTrie_build : LTrie.build {depth} code.data.toList = (bytesTrie, []) := by",
+                 "  decide +kernel", "",
+                 f"def codeTrie : CodeTrie code {depth} := CodeTrie.ofBuild code {depth} bytesTrie bytesTrie_build",
+                 "", f"end {ns}", ""]
     files: Dict[Path, str] = {out_dir / "CheckTrie.lean": "\n".join(trie)}
 
     decisions = []

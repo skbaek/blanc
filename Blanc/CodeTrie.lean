@@ -103,6 +103,23 @@ theorem LTrie.build_eq {α : Type} (d : Nat) (l : List α) :
     simp only [LTrie.build, ih, LTrie.ofList, LTrie.ofList_take, List.drop_drop]
     rw [show 2 ^ d + 2 ^ d = 2 ^ (d + 1) by rw [Nat.pow_succ]; omega]
 
+/-- Combining two consecutive `LTrie.build` steps at depth `d` gives depth `d + 1`. -/
+theorem LTrie.build_succ_of {α : Type} {d : Nat} {l r₁ r₂ : List α} {t₁ t₂ : LTrie α}
+    (h₁ : LTrie.build d l = (t₁, r₁)) (h₂ : LTrie.build d r₁ = (t₂, r₂)) :
+    LTrie.build (d + 1) l = (.node t₁ t₂, r₂) := by
+  simp only [LTrie.build, h₁, h₂]
+
+/-- A chunk of exact length `2 ^ d` builds identically at the front of `a ++ b`, leaving `b`. -/
+theorem LTrie.build_append_exact {α : Type} {d : Nat} {a b : List α} {t : LTrie α}
+    (hlen : a.length = 2 ^ d) (ha : LTrie.build d a = (t, [])) :
+    LTrie.build d (a ++ b) = (t, b) := by
+  rw [LTrie.build_eq] at ha ⊢
+  have ht : t = LTrie.ofList d a := (Prod.mk.inj ha).1.symm
+  rw [← LTrie.ofList_take, List.take_append, List.take_of_length_le (by omega),
+      hlen, Nat.sub_self, List.take_zero, List.append_nil, ← ht,
+      List.drop_append, List.drop_of_length_le (by omega),
+      hlen, Nat.sub_self, List.drop_zero, List.nil_append]
+
 /-- A trie `LTrie.build` produces is the trie `LTrie.ofList` produces. -/
 theorem LTrie.eq_ofList_of_build {α : Type} {d : Nat} {l : List α} {t : LTrie α} {r : List α}
     (h : LTrie.build d l = (t, r)) : t = LTrie.ofList d l := by
