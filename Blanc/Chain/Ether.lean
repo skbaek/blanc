@@ -29,6 +29,10 @@ creates ether except by a block's validator withdrawals:
   below `2^256` at every place of a block from `p`'s on, so every credit made there adds exactly
   (`totalEther_move`, `transfer_credit_exact`, `TxBound.refund`, `TxBound.tip`,
   `withdrawal_credit_exact`).
+* **From `p ≤ q`** (`History.block_mono`, `History.totalEther_lt_of_le`): the points of a history
+  are in block order (`History.points_pairwise_block`), so an earlier place is in an earlier or the
+  same block, and the corollary applies from `p ≤ q` to every place that is not a tip in `p`'s own
+  block.
 
 `totalEther`, `withdrawalTotal` and `History.EtherBelowFrom` moved here from
 `Blanc/Uniswap/V4/Ledger.lean`; the module names no contract: it imports `Blanc.Chain.History` (the
@@ -2229,6 +2233,59 @@ theorem opsPoints_block {b : Nat} :
       | checkAccessListLimit => cases hpt
     · exact opsPoints_block rs _ pt hpt
 
+/-- The points of the blocks from index `k` on, in order, have nondecreasing block numbers, all at
+least `k`: the points of block `i` all carry `i`, its tip carries `i + 1`. -/
+theorem blocks_flatMap_block (bs : List KeptBlock) :
+    ∀ k : Nat,
+      ((bs.zipIdx k).flatMap fun (kb, i) =>
+          opsPoints i kb.parent.state kb.run.operationRuns ++ [tipPoint (i + 1) kb.post.state]).Pairwise
+        (fun a b => a.block ≤ b.block) ∧
+      ∀ pt ∈ (bs.zipIdx k).flatMap (fun (kb, i) =>
+          opsPoints i kb.parent.state kb.run.operationRuns ++ [tipPoint (i + 1) kb.post.state]), k ≤ pt.block := by
+  induction bs with
+  | nil => intro k; exact ⟨List.Pairwise.nil, fun pt h => by cases h⟩
+  | cons kb bs ih =>
+    intro k
+    obtain ⟨ihp, ihb⟩ := ih (k + 1)
+    rw [List.zipIdx_cons, List.flatMap_cons]
+    have hseg : ∀ pt ∈ opsPoints k kb.parent.state kb.run.operationRuns ++ [tipPoint (k + 1) kb.post.state],
+        k ≤ pt.block ∧ pt.block ≤ k + 1 := by
+      intro pt hpt
+      rcases List.mem_append.mp hpt with hpt | hpt
+      · rw [opsPoints_block _ _ pt hpt]; exact ⟨Nat.le_refl k, Nat.le_succ k⟩
+      · rcases List.mem_singleton.mp hpt with rfl
+        exact ⟨Nat.le_succ k, Nat.le_refl _⟩
+    refine ⟨List.pairwise_append.mpr ⟨?_, ihp, ?_⟩, ?_⟩
+    · refine List.pairwise_append.mpr ⟨?_, List.pairwise_singleton _ _, ?_⟩
+      · exact List.pairwise_of_forall_mem_list fun a ha b hb => by
+          rw [opsPoints_block _ _ a ha, opsPoints_block _ _ b hb]
+      · intro a ha b hb
+        rcases List.mem_singleton.mp hb with rfl
+        rw [opsPoints_block _ _ a ha]
+        exact Nat.le_succ k
+    · intro a ha b hb
+      exact Nat.le_trans (hseg a ha).2 (ihb b hb)
+    · intro pt hpt
+      rcases List.mem_append.mp hpt with hpt | hpt
+      · exact (hseg pt hpt).1
+      · exact Nat.le_trans (Nat.le_succ k) (ihb pt hpt)
+
+/-- **The points of a history are in block order**: their block numbers never decrease. -/
+theorem History.points_pairwise_block (tr : History) :
+    tr.points.Pairwise (fun a b => a.block ≤ b.block) := by
+  unfold History.points
+  refine List.Pairwise.cons (fun b hb => ?_) (blocks_flatMap_block tr.blocks 0).1
+  exact Nat.zero_le _
+
+/-- **An earlier place of a history is in an earlier or the same block** (the lemma that lets
+`History.totalEther_lt` apply from `p ≤ q`). -/
+theorem History.block_mono (tr : History) {p q : tr.Place} (h : p ≤ q) :
+    (tr.pt p).block ≤ (tr.pt q).block := by
+  rcases Nat.lt_or_ge p.val q.val with hlt | hge
+  · exact List.pairwise_iff_getElem.mp tr.points_pairwise_block p.val q.val p.isLt q.isLt hlt
+  · have : p = q := Fin.ext (Nat.le_antisymm h hge)
+    rw [this]
+
 /-- **The corollary for `v4_solvent_ether`.** Under the per-block ether premise from `p` on,
 the total ether is below `2^256` at every place `q` of a block from `p`'s on: every point of the
 block's execution (a point that is not a tip, in block `(tr.pt p).block` or later) and every tip
@@ -2272,6 +2329,17 @@ theorem History.totalEther_lt (tr : History) (p : tr.Place) (h : tr.EtherBelowFr
     have hW := h i hi hpi
     rw [hkb] at hW
     exact Nat.lt_of_le_of_lt (keptBlock_bound kb hf i hW).2 hW
+
+/-- **The ether corollary from `p ≤ q`**: under the per-block ether premise from `p` on, the total
+ether at every place `q` at or after `p` is below `2^256`, unless `q` is a tip in the block of
+`p` itself (that tip is `p`'s own; see `History.totalEther_lt`). -/
+theorem History.totalEther_lt_of_le (tr : History) {p q : tr.Place} (h : tr.EtherBelowFrom p)
+    (hpq : p ≤ q) (hq : (tr.pt q).tip = false ∨ (tr.pt p).block < (tr.pt q).block) :
+    totalEther (tr.world q).state < 2 ^ 256 :=
+  History.totalEther_lt tr p h q (by
+    rcases hq with ht | hl
+    · exact Or.inl ⟨ht, tr.block_mono hpq⟩
+    · exact Or.inr hl)
 
 /-- Every balance at such a place is at most the total, hence below `2^256` with the total. -/
 theorem History.bal_le_total (tr : History) (q : tr.Place) (a : Address) :
