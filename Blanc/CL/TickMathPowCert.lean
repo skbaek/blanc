@@ -24,10 +24,10 @@ open Jaune
 /-- `c = 1.0001`, the tick base. -/
 def cQ : ℚ := 10001 / 10000
 
-theorem cQ_pos : (0 : ℚ) < cQ := by unfold cQ; norm_num
-theorem one_le_cQ : (1 : ℚ) ≤ cQ := by unfold cQ; norm_num
+theorem cQ_pos : (0 : ℚ) < cQ := by unfold cQ; norm_num only
+theorem one_le_cQ : (1 : ℚ) ≤ cQ := by unfold cQ; norm_num only
 
-theorem two_zpow_pos (k : ℤ) : (0 : ℚ) < 2 ^ k := zpow_pos (by norm_num) k
+theorem two_zpow_pos (k : ℤ) : (0 : ℚ) < 2 ^ k := zpow_pos (by norm_num only) k
 
 /-- The normalising shift of a squared mantissa, keeping it in `[2^255, 2^257)`. -/
 def shiftOf (n : Nat) : Nat := if 2 ^ 511 ≤ n then 256 else 255
@@ -52,7 +52,7 @@ def upChain : Nat → Nat × Int
 
 private theorem zpow_two_mul_add (k : ℤ) (j : Nat) :
     (2 : ℚ) ^ (2 * k + (j : ℤ)) = 2 ^ j * (2 ^ k) ^ 2 := by
-  rw [zpow_add₀ (by norm_num), zpow_natCast, mul_comm (2 : ℤ) k, zpow_mul, zpow_two, pow_two,
+  rw [zpow_add₀ (by norm_num only), zpow_natCast, mul_comm (2 : ℤ) k, zpow_mul, zpow_two, pow_two,
     mul_comm]
 
 theorem lowStep_spec {v : ℚ} {p : Nat × Int} (hv : (p.1 : ℚ) * 2 ^ p.2 ≤ v) :
@@ -92,7 +92,7 @@ theorem lowChain_spec : ∀ n : Nat, ((lowChain n).1 : ℚ) * 2 ^ (lowChain n).2
       have := Nat.div_mul_le_self (10001 * 2 ^ 255) 10000; exact_mod_cast this
     unfold cQ
     rw [show ((-255 : Int)) = -((255 : Nat) : Int) by rfl, zpow_neg, zpow_natCast]
-    rw [← div_eq_mul_inv, div_le_div_iff₀ (by norm_num) (by norm_num)]
+    rw [← div_eq_mul_inv, div_le_div_iff₀ (by norm_num only) (by norm_num only)]
     linarith
   | n + 1 => by
     rw [lowChain, pow_succ, pow_mul]
@@ -102,10 +102,10 @@ theorem lowChain_spec : ∀ n : Nat, ((lowChain n).1 : ℚ) * 2 ^ (lowChain n).2
 theorem upChain_spec : ∀ n : Nat, cQ ^ (2 ^ n) ≤ ((upChain n).1 : ℚ) * 2 ^ (upChain n).2
   | 0 => by
     simp only [upChain, pow_zero, pow_one]
-    have h := le_ceilDiv_mul (by norm_num : (10000 : Nat) ≠ 0) (10001 * 2 ^ 255)
+    have h := le_ceilDiv_mul (by norm_num only : (10000 : Nat) ≠ 0) (10001 * 2 ^ 255)
     unfold cQ
     rw [show ((-255 : Int)) = -((255 : Nat) : Int) by rfl, zpow_neg, zpow_natCast]
-    rw [← div_eq_mul_inv, div_le_div_iff₀ (by norm_num) (by norm_num)]
+    rw [← div_eq_mul_inv, div_le_div_iff₀ (by norm_num only) (by norm_num only)]
     exact_mod_cast h
   | n + 1 => by
     rw [upChain, pow_succ, pow_mul]
@@ -115,7 +115,7 @@ theorem upChain_spec : ∀ n : Nat, cQ ^ (2 ^ n) ≤ ((upChain n).1 : ℚ) * 2 ^
 
 /-- `(1 − x)^n ≥ 1 − n·x` for `0 ≤ x ≤ 1`. -/
 theorem one_sub_pow_ge {x : ℚ} (h0 : 0 ≤ x) (h1 : x ≤ 1) : ∀ n : Nat, 1 - n * x ≤ (1 - x) ^ n
-  | 0 => by simp
+  | 0 => by simp only [Nat.cast_zero, zero_mul, sub_zero, pow_zero, Std.le_refl]
   | n + 1 => by
     have ih := one_sub_pow_ge h0 h1 n
     have hx : 0 ≤ 1 - x := by linarith
@@ -128,7 +128,7 @@ theorem one_sub_pow_ge {x : ℚ} (h0 : 0 ≤ x) (h1 : x ≤ 1) : ∀ n : Nat, 1 
 theorem one_add_pow_le {x : ℚ} (h0 : 0 ≤ x) (n : Nat) (hn : n * x < 1) :
     (1 + x) ^ n * (1 - n * x) ≤ 1 := by
   rcases Nat.eq_zero_or_pos n with rfl | hpos'
-  · simp
+  · simp only [pow_zero, Nat.cast_zero, zero_mul, sub_zero, mul_one, Std.le_refl]
   have hx1 : x ≤ 1 := by
     have : (1 : ℚ) ≤ n := by exact_mod_cast hpos'
     nlinarith

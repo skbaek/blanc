@@ -50,16 +50,16 @@ theorem constOK_spec {i c : Nat} (h : constOK i c = true) : ConstBound i c := by
   have hlo' : ((2 ^ 80 - 1 : Nat) : ℚ) * 2 ^ 256 * 2 ^ s ≤ 2 ^ 80 * ((c : ℚ) * c) * m := by
     exact_mod_cast hlo
   have hup' : 2 ^ 80 * ((c : ℚ) * c) * M ≤ (2 ^ 80 + 1) * 2 ^ 256 * 2 ^ S := by exact_mod_cast hup
-  have h80 : ((2 ^ 80 - 1 : Nat) : ℚ) = 2 ^ 80 - 1 := by norm_num
+  have h80 : ((2 ^ 80 - 1 : Nat) : ℚ) = 2 ^ 80 - 1 := by norm_num only
   rw [h80] at hlo'
-  have hs : (0 : ℚ) < 2 ^ s := pow_pos (by norm_num) _
-  have hS : (0 : ℚ) < 2 ^ S := pow_pos (by norm_num) _
+  have hs : (0 : ℚ) < 2 ^ s := pow_pos (by norm_num only) _
+  have hS : (0 : ℚ) < 2 ^ S := pow_pos (by norm_num only) _
   have hc2 : (0 : ℚ) ≤ (c : ℚ) ^ 2 := sq_nonneg _
   constructor
   · calc (1 - 1 / 2 ^ 80 : ℚ) * 2 ^ 256 ≤ (c : ℚ) ^ 2 * (m * (1 / 2 ^ s)) := by
           have e1 : (1 - 1 / 2 ^ 80 : ℚ) * 2 ^ 256 = (2 ^ 80 - 1) * 2 ^ 256 / 2 ^ 80 := by ring
           have e2 : (c : ℚ) ^ 2 * (m * (1 / 2 ^ s)) = ((c : ℚ) * c * m) / 2 ^ s := by ring
-          rw [e1, e2, div_le_div_iff₀ (by norm_num) hs]
+          rw [e1, e2, div_le_div_iff₀ (by norm_num only) hs]
           linarith
       _ ≤ (c : ℚ) ^ 2 * cQ ^ (2 ^ i) := mul_le_mul_of_nonneg_left hl hc2
   · calc (c : ℚ) ^ 2 * cQ ^ (2 ^ i) ≤ (c : ℚ) ^ 2 * (M * (1 / 2 ^ S)) :=
@@ -67,7 +67,7 @@ theorem constOK_spec {i c : Nat} (h : constOK i c = true) : ConstBound i c := by
       _ ≤ (1 + 1 / 2 ^ 80 : ℚ) * 2 ^ 256 := by
           have e1 : (1 + 1 / 2 ^ 80 : ℚ) * 2 ^ 256 = (2 ^ 80 + 1) * 2 ^ 256 / 2 ^ 80 := by ring
           have e2 : (c : ℚ) ^ 2 * (M * (1 / 2 ^ S)) = ((c : ℚ) * c * M) / 2 ^ S := by ring
-          rw [e1, e2, div_le_div_iff₀ hS (by norm_num)]
+          rw [e1, e2, div_le_div_iff₀ hS (by norm_num only)]
           linarith
 
 /-- The certificates of all twenty constants. -/
@@ -90,13 +90,13 @@ def lowF : ℚ := (1 - 1 / 2 ^ 80) * (1 - 1 / 2 ^ 63) ^ 2
 /-- The per-constant factor of the upper bound. -/
 def upF : ℚ := 1 + 1 / 2 ^ 80
 
-theorem lowF_nonneg : 0 ≤ lowF := by unfold lowF; norm_num
-theorem lowF_le_one : lowF ≤ 1 := by unfold lowF; norm_num
-theorem one_le_upF : 1 ≤ upF := by unfold upF; norm_num
+theorem lowF_nonneg : 0 ≤ lowF := by unfold lowF; norm_num only
+theorem lowF_le_one : lowF ≤ 1 := by unfold lowF; norm_num only
+theorem one_le_upF : 1 ≤ upF := by unfold upF; norm_num only
 
 theorem mulShr_upper (x c : Nat) : (mulShr x c : ℚ) ≤ (x : ℚ) * c / 2 ^ 128 := by
   unfold mulShr q128
-  rw [le_div_iff₀ (by norm_num)]
+  rw [le_div_iff₀ (by norm_num only)]
   have := Nat.div_mul_le_self (x * c) (2 ^ 128)
   exact_mod_cast this
 
@@ -107,15 +107,15 @@ theorem mulShr_lower {x c : Nat} (hy : 2 ^ 64 ≤ mulShr x c) :
     have := Nat.lt_div_mul_add (a := x * c) (Nat.two_pow_pos 128)
     rw [Nat.add_mul, Nat.one_mul]; exact this
   have hlt' : (x : ℚ) * c / 2 ^ 128 < mulShr x c + 1 := by
-    rw [div_lt_iff₀ (by norm_num)]; exact_mod_cast hlt
+    rw [div_lt_iff₀ (by norm_num only)]; exact_mod_cast hlt
   have hy' : (2 : ℚ) ^ 64 ≤ mulShr x c := by exact_mod_cast hy
-  have hf : (0 : ℚ) ≤ 1 - 1 / 2 ^ 63 := by norm_num
+  have hf : (0 : ℚ) ≤ 1 - 1 / 2 ^ 63 := by norm_num only
   calc (x : ℚ) * c / 2 ^ 128 * (1 - 1 / 2 ^ 63) ≤ (mulShr x c + 1) * (1 - 1 / 2 ^ 63) :=
         mul_le_mul_of_nonneg_right hlt'.le hf
     _ ≤ mulShr x c := by nlinarith
 
 theorem mulShr_nonneg_q (x c : Nat) : (0 : ℚ) ≤ (x : ℚ) * c / 2 ^ 128 :=
-  div_nonneg (mul_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)) (by norm_num)
+  div_nonneg (mul_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)) (by norm_num only)
 
 /-- **The register invariant through `ratioGo`.** -/
 theorem fold_bounds : ∀ (cs : List Nat) (n a x b j : Nat),
@@ -135,14 +135,15 @@ theorem fold_bounds : ∀ (cs : List Nat) (n a x b j : Nat),
     have hcs' : ∀ c' ∈ cs, c' ≤ q128 := fun c' h => hcs c' (List.mem_cons_of_mem _ h)
     have hcb' : ∀ i < cs.length, ConstBound (n + 1 + i) (cs.getD i 0) := by
       intro i hi
-      have := hcb (i + 1) (by simp; omega)
-      simpa [Nat.add_assoc, Nat.add_comm 1 i] using this
+      have := hcb (i + 1) (by simp only [List.length_cons, add_lt_add_iff_right]; omega)
+      simpa only [Nat.add_assoc, Nat.add_comm 1 i, List.getD_eq_getElem?_getD,
+        List.getElem?_cons_succ] using this
     have hexp : b + 2 ^ n * (a % 2 ^ (c :: cs).length)
         = (b + 2 ^ n * (a % 2)) + 2 ^ (n + 1) * (a / 2 % 2 ^ cs.length) := by
       simp only [List.length_cons, Nat.pow_succ]
       rw [Nat.mul_comm (2 ^ cs.length) 2, Nat.mod_mul]
       ring
-    rw [hexp, show j + (c :: cs).length = (j + 1) + cs.length by simp; omega]
+    rw [hexp, show j + (c :: cs).length = (j + 1) + cs.length by simp only [List.length_cons]; omega]
     have hlF := lowF_nonneg
     have hX0 : (0 : ℚ) ≤ (x : ℚ) ^ 2 * cQ ^ b := mul_nonneg (sq_nonneg _) (pow_nonneg cQ_pos.le _)
     apply fold_bounds cs (n + 1) (a / 2) _ _ (j + 1) hcb' hcs' hge
@@ -153,10 +154,11 @@ theorem fold_bounds : ∀ (cs : List Nat) (n a x b j : Nat),
         rw [if_pos hbit] at hge
         have hy : 2 ^ 64 ≤ mulShr x c := Nat.le_trans hge (ratioGo_le cs hcs' _ _)
         have hlow := mulShr_lower hy
-        have hcB := (hcb 0 (by simp)).1
+        have hcB := (hcb 0 (by simp only [List.length_cons, lt_add_iff_pos_left, add_pos_iff,
+          zero_lt_one, or_true])).1
         simp only [Nat.add_zero, List.getD_cons_zero] at hcB
         have h0 : (0 : ℚ) ≤ (x : ℚ) * c / 2 ^ 128 * (1 - 1 / 2 ^ 63) :=
-          mul_nonneg (mulShr_nonneg_q x c) (by norm_num)
+          mul_nonneg (mulShr_nonneg_q x c) (by norm_num only)
         have hsq : ((x : ℚ) * c / 2 ^ 128 * (1 - 1 / 2 ^ 63)) ^ 2 ≤ (mulShr x c : ℚ) ^ 2 :=
           pow_le_pow_left₀ h0 hlow 2
         have key : ((x : ℚ) * c / 2 ^ 128 * (1 - 1 / 2 ^ 63)) ^ 2 * cQ ^ (b + 2 ^ n)
@@ -166,9 +168,9 @@ theorem fold_bounds : ∀ (cs : List Nat) (n a x b j : Nat),
             = (lowF ^ j * 2 ^ 256) * ((1 - 1 / 2 ^ 80) * 2 ^ 256) * (1 - 1 / 2 ^ 63) ^ 2 / 2 ^ 256 := by
               unfold lowF; ring
           _ ≤ ((x : ℚ) ^ 2 * cQ ^ b) * ((c : ℚ) ^ 2 * cQ ^ (2 ^ n)) * (1 - 1 / 2 ^ 63) ^ 2 / 2 ^ 256 := by
-              apply div_le_div_of_nonneg_right _ (by norm_num)
+              apply div_le_div_of_nonneg_right _ (by norm_num only)
               apply mul_le_mul_of_nonneg_right _ (sq_nonneg _)
-              apply mul_le_mul hl hcB (by norm_num) hX0
+              apply mul_le_mul hl hcB (by norm_num only) hX0
           _ = ((x : ℚ) * c / 2 ^ 128 * (1 - 1 / 2 ^ 63)) ^ 2 * cQ ^ (b + 2 ^ n) := key.symm
           _ ≤ (mulShr x c : ℚ) ^ 2 * cQ ^ (b + 2 ^ n) :=
               mul_le_mul_of_nonneg_right hsq (pow_nonneg cQ_pos.le _)
@@ -183,7 +185,8 @@ theorem fold_bounds : ∀ (cs : List Nat) (n a x b j : Nat),
       split
       · rename_i hbit
         rw [hbit, Nat.mul_one]
-        have hcB := (hcb 0 (by simp)).2
+        have hcB := (hcb 0 (by simp only [List.length_cons, lt_add_iff_pos_left, add_pos_iff,
+          zero_lt_one, or_true])).2
         simp only [Nat.add_zero, List.getD_cons_zero] at hcB
         have hsq : (mulShr x c : ℚ) ^ 2 ≤ ((x : ℚ) * c / 2 ^ 128) ^ 2 :=
           pow_le_pow_left₀ (Nat.cast_nonneg _) (mulShr_upper x c) 2
@@ -193,7 +196,7 @@ theorem fold_bounds : ∀ (cs : List Nat) (n a x b j : Nat),
               mul_le_mul_of_nonneg_right hsq (pow_nonneg cQ_pos.le _)
           _ = ((x : ℚ) ^ 2 * cQ ^ b) * ((c : ℚ) ^ 2 * cQ ^ (2 ^ n)) / 2 ^ 256 := by rw [pow_add]; ring
           _ ≤ (upF ^ j * 2 ^ 256) * ((1 + 1 / 2 ^ 80) * 2 ^ 256) / 2 ^ 256 := by
-              apply div_le_div_of_nonneg_right _ (by norm_num)
+              apply div_le_div_of_nonneg_right _ (by norm_num only)
               exact mul_le_mul hu hcB hY0 (le_trans hX0 hu)
           _ = upF ^ (j + 1) * 2 ^ 256 := by unfold upF; ring
       · rename_i hbit
@@ -225,7 +228,8 @@ theorem ratio_bounds {a : Nat} (ha : a ≤ 887272) :
   have hcb : ∀ i < tickConsts.length, ConstBound (0 + i) (tickConsts.getD i 0) := by
     intro i hi; rw [Nat.zero_add]; exact tickConst_bounds i (by rw [tickConsts_length] at hi; exact hi)
   have h := fold_bounds tickConsts 0 a q128 0 0 hcb tickConsts_le (two_pow_64_le_ratioAtAbs ha)
-    (by unfold q128; norm_num) (by unfold q128; norm_num)
+    (by unfold q128; norm_num only [pow_zero, one_mul, mul_one])
+    (by unfold q128; norm_num only [pow_zero, one_mul, mul_one])
   rw [tickConsts_length, Nat.pow_zero, Nat.one_mul, Nat.zero_add, Nat.zero_add,
     Nat.mod_eq_of_lt (by omega : a < 2 ^ 20)] at h
   exact h
@@ -235,19 +239,19 @@ theorem ratio_bounds {a : Nat} (ha : a ≤ 887272) :
 /-- The forward bound's factor, `θ = 1 − 2^-56`. -/
 def theta : ℚ := 1 - 1 / 2 ^ 56
 
-theorem theta_pos : 0 < theta := by unfold theta; norm_num
+theorem theta_pos : 0 < theta := by unfold theta; norm_num only
 
 theorem theta_le_lowF20 : theta ≤ lowF ^ 20 := by
-  have hy : (1 - (1 / 2 ^ 80 + 2 / 2 ^ 63) : ℚ) ≤ lowF := by unfold lowF; norm_num
-  have h0 : (0 : ℚ) ≤ 1 - (1 / 2 ^ 80 + 2 / 2 ^ 63) := by norm_num
+  have hy : (1 - (1 / 2 ^ 80 + 2 / 2 ^ 63) : ℚ) ≤ lowF := by unfold lowF; norm_num only
+  have h0 : (0 : ℚ) ≤ 1 - (1 / 2 ^ 80 + 2 / 2 ^ 63) := by norm_num only
   have h1 := pow_le_pow_left₀ h0 hy 20
-  have h2 := one_sub_pow_ge (x := 1 / 2 ^ 80 + 2 / 2 ^ 63) (by norm_num) (by norm_num) 20
+  have h2 := one_sub_pow_ge (x := 1 / 2 ^ 80 + 2 / 2 ^ 63) (by norm_num only) (by norm_num only) 20
   unfold theta
   push_cast at h2
-  linarith [show (1 : ℚ) - 1 / 2 ^ 56 ≤ 1 - 20 * (1 / 2 ^ 80 + 2 / 2 ^ 63) by norm_num]
+  linarith [show (1 : ℚ) - 1 / 2 ^ 56 ≤ 1 - 20 * (1 / 2 ^ 80 + 2 / 2 ^ 63) by norm_num only]
 
 theorem upF20_mul_le : upF ^ 20 * (1 - 20 * (1 / 2 ^ 80)) ≤ 1 := by
-  have := one_add_pow_le (x := 1 / 2 ^ 80) (by norm_num) 20 (by norm_num)
+  have := one_add_pow_le (x := 1 / 2 ^ 80) (by norm_num only) 20 (by norm_num only)
   unfold upF; push_cast at this; exact this
 
 theorem upF20_theta_le (r : ℚ) (hr : theta ≤ r * (1 - 20 * (1 / 2 ^ 80))) (hr0 : 0 ≤ r) :
@@ -259,17 +263,17 @@ theorem upF20_theta_le (r : ℚ) (hr : theta ≤ r * (1 - 20 * (1 / 2 ^ 80))) (h
     _ = r := mul_one r
 
 private theorem ceil32_ge (n : Nat) : n ≤ (n + 4294967295) / 4294967296 * 2 ^ 32 := by
-  have := le_ceilDiv_mul (by norm_num : (4294967296 : Nat) ≠ 0) n
-  rw [ceilDiv_eq_add_sub_one_div (by norm_num),
+  have := le_ceilDiv_mul (by norm_num only : (4294967296 : Nat) ≠ 0) n
+  rw [ceilDiv_eq_add_sub_one_div (by norm_num only),
     show n + 4294967296 - 1 = n + 4294967295 by omega] at this
-  rw [show (2 : Nat) ^ 32 = 4294967296 by norm_num]
+  rw [show (2 : Nat) ^ 32 = 4294967296 by norm_num only]
   exact this
 
 private theorem ceil32_lt (n : Nat) : (n + 4294967295) / 4294967296 * 2 ^ 32 < n + 2 ^ 32 := by
-  have := ceilDiv_mul_lt (by norm_num : (4294967296 : Nat) ≠ 0) n
-  rw [ceilDiv_eq_add_sub_one_div (by norm_num),
+  have := ceilDiv_mul_lt (by norm_num only : (4294967296 : Nat) ≠ 0) n
+  rw [ceilDiv_eq_add_sub_one_div (by norm_num only),
     show n + 4294967296 - 1 = n + 4294967295 by omega] at this
-  rw [show (2 : Nat) ^ 32 = 4294967296 by norm_num]
+  rw [show (2 : Nat) ^ 32 = 4294967296 by norm_num only]
   exact this
 
 private theorem cQ_zpow_neg (a : Nat) : cQ ^ (-(a : Int)) * cQ ^ a = 1 := by
@@ -324,18 +328,18 @@ theorem forward_lower {t : Int} (h1 : -887272 ≤ t) (h2 : t ≤ 887272) :
     have hPQn : 2 ^ 128 * 2 ^ 128 ≤ P * 2 ^ 32 * R + 2 ^ 128 := by unfold u256Max at hn; omega
     have hPQ : ((2 : ℚ) ^ 128) * 2 ^ 128 ≤ (P : ℚ) * 2 ^ 32 * R + 2 ^ 128 := by exact_mod_cast hPQn
     have hut0 := upF20_theta_le (((2 : ℚ) ^ 128 - 1) ^ 2 / ((2 : ℚ) ^ 128 * 2 ^ 128))
-      (by unfold theta; norm_num) (by norm_num)
+      (by unfold theta; norm_num only) (by norm_num only)
     have hut : upF ^ 20 * theta * ((2 : ℚ) ^ 128 * 2 ^ 128) ≤ ((2 : ℚ) ^ 128 - 1) ^ 2 := by
-      have hpos : (0 : ℚ) < (2 : ℚ) ^ 128 * 2 ^ 128 := by norm_num
+      have hpos : (0 : ℚ) < (2 : ℚ) ^ 128 * 2 ^ 128 := by norm_num only
       rw [le_div_iff₀ hpos] at hut0; exact hut0
     have hu' : (R : ℚ) ^ 2 * C ≤ upF ^ 20 * ((2 : ℚ) ^ 128 * 2 ^ 128) := by
-      rw [show ((2 : ℚ) ^ 128 * 2 ^ 128) = 2 ^ 256 by norm_num]; exact hu
-    have key := recip_lower_alg (A := 2 ^ 128) (B := 2 ^ 32) (P := P) (R := R) (by norm_num)
-      (by norm_num) hC (pow_pos (by linarith [one_le_upF]) 20) (Nat.cast_nonneg _)
+      rw [show ((2 : ℚ) ^ 128 * 2 ^ 128) = 2 ^ 256 by norm_num only]; exact hu
+    have key := recip_lower_alg (A := 2 ^ 128) (B := 2 ^ 32) (P := P) (R := R) (by norm_num only)
+      (by norm_num only) hC (pow_pos (by linarith [one_le_upF]) 20) (Nat.cast_nonneg _)
       (Nat.cast_nonneg _) hPQ hu' hut
     have e : (2 : ℚ) ^ 192 * C * theta * ((2 : ℚ) ^ 32 * 2 ^ 32)
-        = theta * ((2 : ℚ) ^ 128 * 2 ^ 128) * C := by norm_num; ring
-    apply le_of_mul_le_mul_right _ (by norm_num : (0 : ℚ) < (2 : ℚ) ^ 32 * 2 ^ 32)
+        = theta * ((2 : ℚ) ^ 128 * 2 ^ 128) * C := by norm_num only; ring
+    apply le_of_mul_le_mul_right _ (by norm_num only : (0 : ℚ) < (2 : ℚ) ^ 32 * 2 ^ 32)
     rw [e]; exact key
   · rename_i hneg
     have hzt : cQ ^ t * C = 1 := by
@@ -347,11 +351,11 @@ theorem forward_lower {t : Int} (h1 : -887272 ≤ t) (h2 : t ≤ 887272) :
     have hzt0 : 0 < cQ ^ t := zpow_pos cQ_pos t
     -- `2^192 · c^t · θ · (2^64 · C) ≤ θ · 2^256 ≤ R^2 C ≤ P^2 2^64 C`
     have hA : theta * 2 ^ 256 ≤ ((P : ℚ) * 2 ^ 32) ^ 2 * C := by
-      calc theta * 2 ^ 256 ≤ lowF ^ 20 * 2 ^ 256 := mul_le_mul_of_nonneg_right ht (by norm_num)
+      calc theta * 2 ^ 256 ≤ lowF ^ 20 * 2 ^ 256 := mul_le_mul_of_nonneg_right ht (by norm_num only)
         _ ≤ (R : ℚ) ^ 2 * C := hl
         _ ≤ ((P : ℚ) * 2 ^ 32) ^ 2 * C := mul_le_mul_of_nonneg_right hsq hC.le
     have : 2 ^ 192 * cQ ^ t * theta = (theta * 2 ^ 256) * cQ ^ t / 2 ^ 64 := by ring
-    rw [this, div_le_iff₀ (by norm_num)]
+    rw [this, div_le_iff₀ (by norm_num only)]
     calc theta * 2 ^ 256 * cQ ^ t ≤ ((P : ℚ) * 2 ^ 32) ^ 2 * C * cQ ^ t :=
           mul_le_mul_of_nonneg_right hA hzt0.le
       _ = (P : ℚ) ^ 2 * 2 ^ 64 * (cQ ^ t * C) := by ring
@@ -402,12 +406,12 @@ theorem forward_upper {t : Int} (h1 : -887272 ≤ t) (h2 : t ≤ 887272) :
       unfold u256Max at hQR; omega
     have hXq : ((P - 1 : Nat) : ℚ) * 2 ^ 32 * R ≤ (2 : ℚ) ^ 128 * 2 ^ 128 := by exact_mod_cast hX
     have hl' : lowF ^ 20 * ((2 : ℚ) ^ 128 * 2 ^ 128) ≤ (R : ℚ) ^ 2 * C := by
-      rw [show ((2 : ℚ) ^ 128 * 2 ^ 128) = 2 ^ 256 by norm_num]; exact hl
-    have key := recip_upper_alg (A := 2 ^ 128) (B := 2 ^ 32) (by norm_num) (by norm_num) hC
+      rw [show ((2 : ℚ) ^ 128 * 2 ^ 128) = 2 ^ 256 by norm_num only]; exact hl
+    have key := recip_upper_alg (A := 2 ^ 128) (B := 2 ^ 32) (by norm_num only) (by norm_num only) hC
       (Nat.cast_nonneg _) (Nat.cast_nonneg _) hXq hl' ht hth.le
-    apply le_of_mul_le_mul_right _ (by norm_num : (0 : ℚ) < (2 : ℚ) ^ 32 * 2 ^ 32)
+    apply le_of_mul_le_mul_right _ (by norm_num only : (0 : ℚ) < (2 : ℚ) ^ 32 * 2 ^ 32)
     have e : (2 : ℚ) ^ 192 * C * ((2 : ℚ) ^ 32 * 2 ^ 32) = (2 : ℚ) ^ 128 * 2 ^ 128 * C := by
-      norm_num; ring
+      norm_num only; ring
     rw [e]; exact key
   · rename_i hneg
     have hzt : cQ ^ t * C = 1 := by
@@ -417,21 +421,21 @@ theorem forward_upper {t : Int} (h1 : -887272 ≤ t) (h2 : t ≤ 887272) :
     have hX : (P - 1) * 2 ^ 32 ≤ R := by omega
     have hXq : ((P - 1 : Nat) : ℚ) * 2 ^ 32 ≤ R := by exact_mod_cast hX
     have hsq : (((P - 1 : Nat) : ℚ) * 2 ^ 32) ^ 2 ≤ (R : ℚ) ^ 2 :=
-      pow_le_pow_left₀ (mul_nonneg (Nat.cast_nonneg _) (by norm_num)) hXq 2
-    have hut := upF20_theta_le 1 (by unfold theta; norm_num) (by norm_num)
+      pow_le_pow_left₀ (mul_nonneg (Nat.cast_nonneg _) (by norm_num only)) hXq 2
+    have hut := upF20_theta_le 1 (by unfold theta; norm_num only) (by norm_num only)
     have hzt0 : 0 < cQ ^ t := zpow_pos cQ_pos t
     have hPC : ((P - 1 : Nat) : ℚ) ^ 2 * C * 2 ^ 64 ≤ upF ^ 20 * 2 ^ 256 := by
       calc ((P - 1 : Nat) : ℚ) ^ 2 * C * 2 ^ 64 = (((P - 1 : Nat) : ℚ) * 2 ^ 32) ^ 2 * C := by ring
         _ ≤ (R : ℚ) ^ 2 * C := mul_le_mul_of_nonneg_right hsq hC.le
         _ ≤ upF ^ 20 * 2 ^ 256 := hu
     -- multiply the goal by `C · 2^64`
-    apply le_of_mul_le_mul_right _ (mul_pos hC (by norm_num : (0 : ℚ) < 2 ^ 64))
+    apply le_of_mul_le_mul_right _ (mul_pos hC (by norm_num only : (0 : ℚ) < 2 ^ 64))
     calc ((P - 1 : Nat) : ℚ) ^ 2 * theta * (C * 2 ^ 64)
         = (((P - 1 : Nat) : ℚ) ^ 2 * C * 2 ^ 64) * theta := by ring
       _ ≤ (upF ^ 20 * 2 ^ 256) * theta := mul_le_mul_of_nonneg_right hPC hth.le
       _ = (upF ^ 20 * theta) * 2 ^ 256 := by ring
-      _ ≤ 1 * 2 ^ 256 := mul_le_mul_of_nonneg_right hut (by norm_num)
-      _ = 2 ^ 192 * (cQ ^ t * C) * 2 ^ 64 := by rw [hzt]; norm_num
+      _ ≤ 1 * 2 ^ 256 := mul_le_mul_of_nonneg_right hut (by norm_num only)
+      _ = 2 ^ 192 * (cQ ^ t * C) * 2 ^ 64 := by rw [hzt]; norm_num only
       _ = 2 ^ 192 * cQ ^ t * (C * 2 ^ 64) := by ring
 
 end Blanc.CL.TickMath

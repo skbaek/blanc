@@ -49,8 +49,8 @@ theorem cert_low : (2 : ℚ) ^ certA ≤ cQ ^ (2 ^ 43) := by
   have hm' : (2 : ℚ) ^ (255 : Nat) ≤ ((lowChain 43).1 : ℚ) := by exact_mod_cast hm
   calc (2 : ℚ) ^ certA = 2 ^ (255 : Nat) * 2 ^ (1268944277 : Int) := by
         unfold certA
-        rw [show (1268944532 : Int) = ((255 : Nat) : Int) + 1268944277 by norm_num,
-          zpow_add₀ (by norm_num), zpow_natCast]
+        rw [show (1268944532 : Int) = ((255 : Nat) : Int) + 1268944277 by norm_num only,
+          zpow_add₀ (by norm_num only), zpow_natCast]
     _ ≤ ((lowChain 43).1 : ℚ) * 2 ^ (1268944277 : Int) :=
         mul_le_mul_of_nonneg_right hm' (two_zpow_pos _).le
     _ ≤ cQ ^ (2 ^ 43) := h
@@ -65,29 +65,29 @@ theorem cert_up : cQ ^ (2 ^ 43) ≤ (2 : ℚ) ^ (certA + 2) := by
         mul_le_mul_of_nonneg_right hm' (two_zpow_pos _).le
     _ = (2 : ℚ) ^ (certA + 2) := by
         unfold certA
-        rw [show (1268944532 + 2 : Int) = ((257 : Nat) : Int) + 1268944277 by norm_num,
-          zpow_add₀ (by norm_num), zpow_natCast]
+        rw [show (1268944532 + 2 : Int) = ((257 : Nat) : Int) + 1268944277 by norm_num only,
+          zpow_add₀ (by norm_num only), zpow_natCast]
 
 /-! ### Small facts -/
 
 theorem theta_pow_ge : (1 / 2 : ℚ) ≤ theta ^ (2 ^ 43) := by
-  have h := one_sub_pow_ge (x := 1 / 2 ^ 56) (by norm_num) (by norm_num) (2 ^ 43)
-  have hb : (1 / 2 : ℚ) ≤ 1 - ((2 ^ 43 : Nat) : ℚ) * (1 / 2 ^ 56) := by norm_num
+  have h := one_sub_pow_ge (x := 1 / 2 ^ 56) (by norm_num only) (by norm_num only) (2 ^ 43)
+  have hb : (1 / 2 : ℚ) ≤ 1 - ((2 ^ 43 : Nat) : ℚ) * (1 / 2 ^ 56) := by norm_num only
   unfold theta
   generalize (1 - 1 / 2 ^ 56 : ℚ) ^ (2 ^ 43) = Y at h ⊢
   generalize (1 - ((2 ^ 43 : Nat) : ℚ) * (1 / 2 ^ 56)) = Z at h hb
   exact le_trans hb h
 
 theorem one_add_pow_B_le : (1 + 1 / 2 ^ 95 : ℚ) ^ (2 ^ 30) ≤ 2 := by
-  have h := one_add_pow_le (x := 1 / 2 ^ 95) (by norm_num) (2 ^ 30) (by norm_num)
-  have hpos : (0 : ℚ) ≤ (1 + 1 / 2 ^ 95) ^ (2 ^ 30) := pow_nonneg (by norm_num) _
-  have hb : (1 / 2 : ℚ) ≤ 1 - ((2 ^ 30 : Nat) : ℚ) * (1 / 2 ^ 95) := by norm_num
+  have h := one_add_pow_le (x := 1 / 2 ^ 95) (by norm_num only) (2 ^ 30) (by norm_num only)
+  have hpos : (0 : ℚ) ≤ (1 + 1 / 2 ^ 95) ^ (2 ^ 30) := pow_nonneg (by norm_num only) _
+  have hb : (1 / 2 : ℚ) ≤ 1 - ((2 ^ 30 : Nat) : ℚ) * (1 / 2 ^ 95) := by norm_num only
   generalize (1 + 1 / 2 ^ 95 : ℚ) ^ (2 ^ 30) = Y at h hpos ⊢
   generalize (1 - ((2 ^ 30 : Nat) : ℚ) * (1 / 2 ^ 95)) = Z at h hb
   nlinarith
 
 theorem zpow_two_le_iff {m n : Int} : (2 : ℚ) ^ m ≤ 2 ^ n ↔ m ≤ n :=
-  zpow_le_zpow_iff_right₀ (by norm_num)
+  zpow_le_zpow_iff_right₀ (by norm_num only)
 
 /-- `(a^t)^n = (a^n)^t`. -/
 theorem zpow_pow_comm (a : ℚ) (t : Int) (n : Nat) : (a ^ t) ^ n = (a ^ n) ^ t := by
@@ -136,12 +136,12 @@ theorem log2Q64_eq_logE (p : Nat) : log2Q64 p = logE p * 2 ^ 50 := by
 
 private theorem pow_identity (p : Nat) :
     ((p : ℚ) ^ 2 / 2 ^ 192) ^ (2 ^ 13) = (((p * 2 ^ 32 : Nat) : ℚ) ^ (2 ^ 14)) / 2 ^ (2 ^ 21) := by
-  have hexp : (2 : Nat) ^ 21 = 32 * 2 ^ 14 + 192 * 2 ^ 13 := by norm_num
+  have hexp : (2 : Nat) ^ 21 = 32 * 2 ^ 14 + 192 * 2 ^ 13 := by norm_num only
   have e1 : (2 : ℚ) ^ (2 ^ 21) = 2 ^ (32 * 2 ^ 14) * 2 ^ (192 * 2 ^ 13) := by
     rw [hexp, pow_add]
   have e2 : ((p : ℚ) ^ 2) ^ (2 ^ 13) = (p : ℚ) ^ (2 ^ 14) := by
-    rw [← pow_mul, show 2 * 2 ^ 13 = 2 ^ 14 by norm_num]
-  have h1 : (0 : ℚ) < 2 ^ (32 * 2 ^ 14) := pow_pos (by norm_num) _
+    rw [← pow_mul, show 2 * 2 ^ 13 = 2 ^ 14 by norm_num only]
+  have h1 : (0 : ℚ) < 2 ^ (32 * 2 ^ 14) := pow_pos (by norm_num only) _
   rw [Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat, div_pow, mul_pow, e1, e2, ← pow_mul, ← pow_mul,
     mul_comm ((2 : ℚ) ^ (32 * 2 ^ 14)), mul_div_mul_right _ _ h1.ne']
 
@@ -154,13 +154,13 @@ private theorem sandwich_alg {U V Y T : ℚ} (hT : 0 < T) (h1 : U ≤ Y)
     apply div_le_div_of_nonneg_right _ hT.le
     have e : V * (2 ^ 128 + 2 ^ 33) = V * (1 + 1 / 2 ^ 95) * 2 ^ 128 := by ring
     rw [e] at h2
-    exact le_of_mul_le_mul_right h2 (by norm_num)
+    exact le_of_mul_le_mul_right h2 (by norm_num only)
 
 /-- `2^e ≤ X^(2^13) ≤ 2^(e+1)·(1 + 2^-95)` with `X = p^2 / 2^192`. -/
 theorem sandwichQ {p : Nat} (hp : p ≠ 0) :
     (2 : ℚ) ^ logE p ≤ ((p : ℚ) ^ 2 / 2 ^ 192) ^ (2 ^ 13) ∧
       ((p : ℚ) ^ 2 / 2 ^ 192) ^ (2 ^ 13) ≤ 2 ^ (logE p + 1) * (1 + 1 / 2 ^ 95) := by
-  have hx : p * 2 ^ 32 ≠ 0 := Nat.mul_ne_zero hp (by norm_num)
+  have hx : p * 2 ^ 32 ≠ 0 := Nat.mul_ne_zero hp (by norm_num only)
   obtain ⟨h1, h2⟩ := price_sandwich hx
   generalize hE : ebits 14 (normReg (p * 2 ^ 32) (Nat.log2 (p * 2 ^ 32))) +
     Nat.log2 (p * 2 ^ 32) * 2 ^ 14 = E at h1 h2
@@ -175,12 +175,12 @@ theorem sandwichQ {p : Nat} (hp : p ≠ 0) :
   rw [Nat.cast_pow (2 : Nat) (E + 1), Nat.cast_pow (2 : Nat) 128, Nat.cast_add,
     Nat.cast_pow (2 : Nat) 128, Nat.cast_pow (2 : Nat) 33, Nat.cast_ofNat] at h2q
   have hz : (2 : ℚ) ^ logE p = 2 ^ E / 2 ^ (2 ^ 21) := by
-    rw [hlog, zpow_sub₀ (by norm_num), zpow_natCast, zpow_natCast]
+    rw [hlog, zpow_sub₀ (by norm_num only), zpow_natCast, zpow_natCast]
   have hz1 : (2 : ℚ) ^ (logE p + 1) = 2 ^ (E + 1) / 2 ^ (2 ^ 21) := by
     rw [hlog, show (E : Int) - ((2 ^ 21 : Nat) : Int) + 1 = ((E + 1 : Nat) : Int) - ((2 ^ 21 : Nat) : Int)
-      by push_cast; ring, zpow_sub₀ (by norm_num), zpow_natCast, zpow_natCast]
+      by push_cast; ring, zpow_sub₀ (by norm_num only), zpow_natCast, zpow_natCast]
   rw [pow_identity, hz, hz1, ← Nat.cast_pow]
-  exact sandwich_alg (pow_pos (by norm_num) _) h1q h2q
+  exact sandwich_alg (pow_pos (by norm_num only) _) h1q h2q
 
 /-! ### The two sides of the bracket -/
 
@@ -210,13 +210,13 @@ theorem bracket_high {t : Int} (h1 : -887272 ≤ t) (h2 : t < 887272) :
   obtain ⟨-, hsu⟩ := sandwichQ hp
   generalize sqrtPriceAtTick t = p at hp hfl hsu ⊢
   have hX : cQ ^ t * theta ≤ (p : ℚ) ^ 2 / 2 ^ 192 := by
-    rw [le_div_iff₀ (by norm_num)]; linarith [hfl]
+    rw [le_div_iff₀ (by norm_num only)]; linarith [hfl]
   have h0 : (0 : ℚ) ≤ cQ ^ t * theta := mul_nonneg (zpow_pos cQ_pos t).le theta_pos.le
   have h3 : (cQ ^ t * theta) ^ (2 ^ 13) ≤ 2 ^ (logE p + 1) * (1 + 1 / 2 ^ 95) :=
     le_trans (pow_le_pow_left₀ h0 hX _) hsu
   have h4 := pow_le_pow_left₀ (pow_nonneg h0 _) h3 (2 ^ 30)
   rw [← pow_mul, mul_pow, mul_pow, two_zpow_pow] at h4
-  have e43 : (2 : Nat) ^ 13 * 2 ^ 30 = 2 ^ 43 := by norm_num
+  have e43 : (2 : Nat) ^ 13 * 2 ^ 30 = 2 ^ 43 := by norm_num only
   rw [e43, zpow_pow_comm] at h4
   have hc := cpow_lower t
   have hθ := theta_pow_ge
@@ -228,7 +228,7 @@ theorem bracket_high {t : Int} (h1 : -887272 ≤ t) (h2 : t < 887272) :
   have hz : (2 : ℚ) ^ ((if 0 ≤ t then certA else certA + 2) * t)
       ≤ 2 ^ ((logE p + 1) * ((2 ^ 30 : Nat) : Int)) * 4 := by
     have hlhs : (2 : ℚ) ^ ((if 0 ≤ t then certA else certA + 2) * t) * (1 / 2) ≤ CT * T :=
-      mul_le_mul hc hθ (by norm_num) hpos1.le
+      mul_le_mul hc hθ (by norm_num only) hpos1.le
     have hrhs : 2 ^ ((logE p + 1) * ((2 ^ 30 : Nat) : Int)) * PB
         ≤ 2 ^ ((logE p + 1) * ((2 ^ 30 : Nat) : Int)) * 2 :=
       mul_le_mul_of_nonneg_left hB (two_zpow_pos _).le
@@ -237,12 +237,12 @@ theorem bracket_high {t : Int} (h1 : -887272 ≤ t) (h2 : t < 887272) :
     linarith
   have e4 : (2 : ℚ) ^ ((logE p + 1) * ((2 ^ 30 : Nat) : Int)) * 4
       = 2 ^ ((logE p + 1) * ((2 ^ 30 : Nat) : Int) + 2) := by
-    rw [zpow_add₀ (by norm_num)]; norm_num
+    rw [zpow_add₀ (by norm_num only)]; norm_num only
   rw [e4, zpow_two_le_iff] at hz
   have hA : (if 0 ≤ t then certA else certA + 2) * t ≤ 2 ^ 30 * (logE p + 1) + 2 := by
     push_cast at hz; linarith
   unfold tickHigh
-  rw [log2Q64_eq_logE, shiftRight128_eq, Int.le_ediv_iff_mul_le (by norm_num)]
+  rw [log2Q64_eq_logE, shiftRight128_eq, Int.le_ediv_iff_mul_le (by norm_num only)]
   exact high_linear h1 h2 hA
 
 /-- **The lower side of the bracket at every tick**: `tickLow (P (t + 1) − 1) ≤ t`. -/
@@ -251,7 +251,7 @@ theorem bracket_low {t : Int} (h1 : -887272 ≤ t) (h2 : t < 887272) :
   have hs1 : -887271 ≤ t + 1 := by omega
   have hs2 : t + 1 ≤ 887272 := by omega
   have hgt : sqrtPriceAtTick (-887272) < sqrtPriceAtTick (t + 1) :=
-    sqrtPriceAtTick_lt (by norm_num) (by omega) hs2
+    sqrtPriceAtTick_lt (by norm_num only) (by omega) hs2
   have hpos0 := sqrtPriceAtTick_pos (-887272)
   have hp : sqrtPriceAtTick (t + 1) - 1 ≠ 0 := by omega
   have hfu := forward_upper (t := t + 1) (by omega) hs2
@@ -259,8 +259,8 @@ theorem bracket_low {t : Int} (h1 : -887272 ≤ t) (h2 : t < 887272) :
   generalize sqrtPriceAtTick (t + 1) - 1 = p at hp hfu hsl ⊢
   have hX : (p : ℚ) ^ 2 / 2 ^ 192 * theta ≤ cQ ^ (t + 1) := by
     have : (p : ℚ) ^ 2 / 2 ^ 192 * theta = (p : ℚ) ^ 2 * theta / 2 ^ 192 := by ring
-    rw [this, div_le_iff₀ (by norm_num)]; linarith [hfu]
-  have hX0 : (0 : ℚ) ≤ (p : ℚ) ^ 2 / 2 ^ 192 := div_nonneg (sq_nonneg _) (by norm_num)
+    rw [this, div_le_iff₀ (by norm_num only)]; linarith [hfu]
+  have hX0 : (0 : ℚ) ≤ (p : ℚ) ^ 2 / 2 ^ 192 := div_nonneg (sq_nonneg _) (by norm_num only)
   have h3 : 2 ^ logE p * theta ^ (2 ^ 13) ≤ (cQ ^ (t + 1)) ^ (2 ^ 13) := by
     calc 2 ^ logE p * theta ^ (2 ^ 13) ≤ ((p : ℚ) ^ 2 / 2 ^ 192) ^ (2 ^ 13) * theta ^ (2 ^ 13) :=
           mul_le_mul_of_nonneg_right hsl (pow_nonneg theta_pos.le _)
@@ -271,7 +271,7 @@ theorem bracket_low {t : Int} (h1 : -887272 ≤ t) (h2 : t < 887272) :
     mul_nonneg (two_zpow_pos _).le (pow_nonneg theta_pos.le _)
   have h4 := pow_le_pow_left₀ h0 h3 (2 ^ 30)
   rw [mul_pow, two_zpow_pow, ← pow_mul, ← pow_mul] at h4
-  have e43 : (2 : Nat) ^ 13 * 2 ^ 30 = 2 ^ 43 := by norm_num
+  have e43 : (2 : Nat) ^ 13 * 2 ^ 30 = 2 ^ 43 := by norm_num only
   rw [e43, zpow_pow_comm] at h4
   have hc := cpow_upper (t + 1)
   have hθ := theta_pow_ge
@@ -286,7 +286,7 @@ theorem bracket_low {t : Int} (h1 : -887272 ≤ t) (h2 : t < 887272) :
     linarith
   have e2 : (2 : ℚ) ^ ((if 0 ≤ t + 1 then certA + 2 else certA) * (t + 1)) * 2
       = 2 ^ ((if 0 ≤ t + 1 then certA + 2 else certA) * (t + 1) + 1) := by
-    rw [zpow_add₀ (by norm_num)]; norm_num
+    rw [zpow_add₀ (by norm_num only)]; norm_num only
   rw [e2, zpow_two_le_iff] at hz
   have hA : 2 ^ 30 * logE p ≤ (if 0 ≤ t + 1 then certA + 2 else certA) * (t + 1) + 1 := by
     push_cast at hz; linarith
@@ -294,7 +294,7 @@ theorem bracket_low {t : Int} (h1 : -887272 ≤ t) (h2 : t < 887272) :
   rw [log2Q64_eq_logE, shiftRight128_eq]
   have key := low_linear hs1 hs2 hA
   have : (logE p * 2 ^ 50 * logScale - lowOffset) / 2 ^ 128 < t + 1 := by
-    rw [Int.ediv_lt_iff_lt_mul (by norm_num)]; exact key
+    rw [Int.ediv_lt_iff_lt_mul (by norm_num only)]; exact key
   omega
 
 /-! ### The inverse, with no bracket hypothesis -/
@@ -313,12 +313,12 @@ theorem getTickAtSqrtPriceW_correct {t : Int} (h1 : -887272 ≤ t) (h2 : t < 887
     getTickAtSqrtPriceW p = some t := by
   have hmin : minSqrtPrice ≤ p := by
     rcases Int.lt_or_eq_of_le h1 with hlt | heq
-    · have := sqrtPriceAtTick_lt (by norm_num) hlt (by omega)
+    · have := sqrtPriceAtTick_lt (by norm_num only) hlt (by omega)
       rw [sqrtPriceAtTick_minTick] at this; omega
     · rw [← heq, sqrtPriceAtTick_minTick] at hp1; exact hp1
   have hmax : p < maxSqrtPrice := by
     rcases Int.lt_or_eq_of_le (show t + 1 ≤ 887272 by omega) with hlt | heq
-    · have := sqrtPriceAtTick_lt (by omega) hlt (by norm_num)
+    · have := sqrtPriceAtTick_lt (by omega) hlt (by norm_num only)
       rw [sqrtPriceAtTick_maxTick] at this; omega
     · rw [heq, sqrtPriceAtTick_maxTick] at hp2; exact hp2
   rw [getTickAtSqrtPriceW_eq hmin hmax, tickAtSqrtPrice_eq h1 h2 hp1 hp2]

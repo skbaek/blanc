@@ -27,7 +27,10 @@ the stored tick the step starts in and the growth it adds (zero when no liquidit
 reached. Here the loop takes fuel, and running out is the outcome `outOfFuel`, distinct from a
 revert and from a swap that made no steps (appendix K22). `swapFuel = 2^21` exceeds the number of
 ticks (`2 · 887272 + 1`), and each step that does not end the loop moves the stored tick strictly
-in the swap's direction; that this fuel always suffices is not proved here.
+in the swap's direction: `Blanc/CL/SwapFuel.lean` proves that this fuel suffices
+(`swap_ne_outOfFuel`, for a tick spacing in `[1, 32767]`, a stored tick in
+`[MIN_TICK − 1, MAX_TICK]`, an `int256` amount and fees of at most 100%), and `swapWith_mono`
+below that an outcome `ok` or `revert` is the same for every larger fuel.
 
 The before-callback's effect on the amount is `beforeSwapAmount` (`Hooks.beforeSwap`): it may
 leave nothing to swap; a change of the swap's kind (exact input to output or back) reverts.
@@ -147,7 +150,7 @@ def swapStep (v : PoolView) (q : SwapParams) (protocolFee swapFee : Nat) (s : Sw
       pure (wrapI 256 (s.remaining + paid), calcd)            -- `+=` unchecked
   -- the protocol's part, then the positions' credit
   let delta := protocolPart protocolFee swapFee r.amountIn r.feeAmount
-  let fee := subW r.feeAmount delta
+  let fee := lpPart protocolFee swapFee r.amountIn r.feeAmount   -- `feeAmount -= delta`
   let growth := if 0 < s.liquidity then growthCredit fee s.liquidity else 0
   let feeGrowth := if 0 < s.liquidity then addW s.feeGrowth growth else s.feeGrowth
   let credit : StepCredit := ⟨s.tick, growth⟩
@@ -229,6 +232,66 @@ def swapWith (fuel : Nat) (v : PoolView) (q : SwapParams) : Outcome SwapResult :
         | none => .revert
         | some d => .ok ⟨view, d, s.amountToProtocol, swapFee, s.credits.reverse⟩
 
+/-! ### The fuel
+
+A run of the loop that returns, or reverts, is a property of the contract's loop and not of the
+fuel: more fuel gives the same outcome (`swapLoop_mono`, `swapWith_mono`). Only `outOfFuel` can
+change with the fuel. -/
+
+/-- The loop's outcome is stable in the fuel once it is `ok` or `revert`. -/
+theorem swapLoop_mono {v : PoolView} {q : SwapParams} {pf sf : Nat} :
+    ∀ {n m : Nat} {s : SwapState}, n ≤ m → swapLoop v q pf sf n s ≠ .outOfFuel →
+      swapLoop v q pf sf m s = swapLoop v q pf sf n s
+  | 0, 0, _, _, _ => rfl
+  | 0, m + 1, s, _, h => by
+    unfold swapLoop at h ⊢
+    by_cases hc : s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit
+    · simp only [hc, ite_true]
+    · simp only [hc, ite_false] at h
+      exact absurd rfl h
+  | n + 1, 0, _, hle, _ => absurd hle (Nat.not_succ_le_zero n)
+  | n + 1, m + 1, s, hle, h => by
+    unfold swapLoop at h ⊢
+    by_cases hc : s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit
+    · simp only [hc, ite_true]
+    · simp only [hc, ite_false] at h ⊢
+      cases hs : swapStep v q pf sf s with
+      | none => rfl
+      | some s' =>
+        simp only [hs] at h ⊢
+        exact swapLoop_mono (Nat.le_of_succ_le_succ hle) h
+
+/-- `Pool.swap`'s outcome is stable in the fuel once it is `ok` or `revert`. -/
+theorem swapWith_mono {v : PoolView} {q : SwapParams} {n m : Nat} (hle : n ≤ m)
+    (h : swapWith n v q ≠ .outOfFuel) : swapWith m v q = swapWith n v q := by
+  unfold swapWith at h ⊢
+  split
+  · rfl
+  · rename_i pf lp sf hf
+    simp only [hf] at h
+    split
+    · rfl
+    · rename_i h1
+      simp only [h1, ite_false] at h
+      split
+      · rfl
+      · rename_i h2
+        simp only [h2, ite_false] at h
+        split
+        · rfl
+        · rename_i h3
+          simp only [h3, ite_false] at h
+          split
+          · rfl
+          · rename_i h4
+            simp only [h4, ite_false] at h ⊢
+            generalize SwapState.mk q.amountSpecified 0 v.sqrtPrice v.tick v.liquidity
+              (if q.zeroForOne then v.feeGrowthGlobal0 else v.feeGrowthGlobal1) 0 v.ticks [] = s0
+              at h ⊢
+            have hl : swapLoop v q pf sf n s0 ≠ .outOfFuel := by
+              intro e; rw [e] at h; exact h rfl
+            rw [swapLoop_mono hle hl]
+
 /-- `Pool.swap` with the default fuel. -/
 def swap (v : PoolView) (q : SwapParams) : Outcome SwapResult := swapWith swapFuel v q
 
@@ -273,40 +336,43 @@ theorem swapCredits_zero {v : PoolView} {q : SwapParams} (h0 : q.amountSpecified
     swapCredits v q = .ok [] := by
   unfold swapCredits swap swapWith
   rw [hf]
-  simp [h0, Outcome.map]
+  simp only [Outcome.map, h0, lt_self_iff_false, and_false, ↓reduceIte]
 
 /-- The kind of a swap never changes across the before-callback. -/
 theorem beforeSwapAmount_kind {a d a' : Int} (h : beforeSwapAmount a d = some a') :
     (a < 0 → a' ≤ 0) ∧ (0 ≤ a → 0 ≤ a') := by
   unfold beforeSwapAmount at h
   split at h
-  · simp at h; omega
+  · simp only [Option.some.injEq] at h; omega
   · split at h
-    · simp at h
-    · split_ifs at h <;> simp at h <;> omega
+    · simp only [reduceCtorEq] at h
+    · split_ifs at h <;> simp only [Option.some.injEq] at h <;> omega
 
 /-- An exact output at a fee of 100% or more reverts. -/
 theorem swap_exactOut_fullFee {v : PoolView} {q : SwapParams} (hpos : 0 < q.amountSpecified)
     {pf lp sf : Nat} (hf : swapFees v.protocolFee q.zeroForOne v.lpFee q.lpFeeOverride
       = some (pf, lp, sf)) (hfee : maxSwapFee ≤ sf) :
     swapWith n v q = .revert := by
-  unfold swapWith; rw [hf]; simp [hfee, hpos]
+  unfold swapWith; rw [hf]; simp only [hfee, hpos, and_self, ↓reduceIte]
 
-/-- At a fee of 100% an exact-input step that does not reach its target takes the whole budget
-as fee and moves no price: its input is zero. -/
+/-- At a fee of 100% an exact-input step has input zero or reaches its target
+(`computeSwapStep_fullFee_exactIn_spec` says more: the input is always zero, and a step that does
+not reach its target takes the whole budget as fee and leaves the price where it was). -/
 theorem computeSwapStep_fullFee_exactIn {p target L : Nat} {a : Int} (ha : a < 0)
     {r : StepResult} (h : computeSwapStep p target L a maxSwapFee = some r) :
     r.amountIn = 0 ∨ r.sqrtPriceNext = target := by
   unfold computeSwapStep at h
   have hz : subW maxSwapFee maxSwapFee = 0 := by
-    rw [subW_of_le (le_refl _) (by unfold maxSwapFee; norm_num)]; simp
+    rw [subW_of_le (le_refl _) (by unfold maxSwapFee; norm_num only)]; simp only [tsub_self]
   have hm : FullMath.mulDiv (wrapU 256 (-a)) 0 maxSwapFee = some 0 := by
-    rw [FullMath.mulDiv_of_cond (by unfold maxSwapFee; norm_num) (by simp)]; simp
+    rw [FullMath.mulDiv_of_cond (by unfold maxSwapFee; norm_num only) (by simp only [mul_zero,
+      Nat.zero_div, Nat.reducePow, Nat.ofNat_pos])]; simp only [mul_zero,
+      Nat.zero_div]
   simp only [ha, ite_true, hz, hm] at h
   generalize (if decide (target ≤ p) = true then getAmount0Delta target p L true
     else getAmount1Delta p target L true) = T at h
   cases T with
-  | none => simp at h
+  | none => simp only [reduceCtorEq] at h
   | some ainT =>
     simp only at h
     by_cases hle : ainT ≤ 0
@@ -314,18 +380,88 @@ theorem computeSwapStep_fullFee_exactIn {p target L : Nat} {a : Int} (ha : a < 0
       generalize (if decide (target ≤ p) = true then getAmount1Delta target p L false
         else getAmount0Delta p target L false) = O at h
       cases O with
-      | none => simp at h
+      | none => simp only [Option.map_none, reduceCtorEq] at h
       | some o => simp only [Option.map_some, Option.some.injEq] at h; subst h; right; rfl
     · simp only [hle, ite_false] at h
       generalize getNextSqrtPriceFromInput p L 0 (decide (target ≤ p)) = N at h
       cases N with
-      | none => simp at h
+      | none => simp only [Option.map_none, reduceCtorEq] at h
       | some nx =>
         simp only [Option.map_some] at h
         generalize (if decide (target ≤ p) = true then getAmount1Delta nx p L false
           else getAmount0Delta p nx L false) = O at h
         cases O with
-        | none => simp at h
+        | none => simp only [Option.map_none, reduceCtorEq] at h
         | some o => simp only [Option.map_some, Option.some.injEq] at h; subst h; left; rfl
+
+/-- A step's next price from an input of zero is the price itself. -/
+theorem getNextSqrtPriceFromInput_zero {p L nx : Nat} {zf : Bool}
+    (h : getNextSqrtPriceFromInput p L 0 zf = some nx) : nx = p := by
+  unfold getNextSqrtPriceFromInput at h
+  split at h
+  · cases h
+  · rename_i h0
+    split at h
+    · unfold getNextSqrtPriceFromAmount0RoundingUp at h
+      simp only [ite_true, Option.some.injEq] at h
+      exact h.symm
+    · unfold getNextSqrtPriceFromAmount1RoundingDown at h
+      simp only [ite_true, Nat.zero_mul, Nat.zero_le, solDiv, checkedAddW, toUint160,
+        Nat.zero_div] at h
+      rw [ite_eq_right (by omega)] at h
+      dsimp only at h
+      split at h
+      · cases h
+      · rename_i den hden
+        split at hden
+        · have e := Option.some.inj hden
+          split at h
+          · rw [← Option.some.inj h, ← e, Nat.add_zero]
+          · cases h
+        · cases hden
+
+/-- At a fee of 100%, an exact-input step takes no input, and either reaches its target or takes
+the whole budget as fee and leaves the price where it was. -/
+theorem computeSwapStep_fullFee_exactIn_spec {p target L : Nat} {a : Int} (ha : a < 0)
+    {r : StepResult} (h : computeSwapStep p target L a maxSwapFee = some r) :
+    r.amountIn = 0 ∧
+      (r.sqrtPriceNext = target ∨ (r.sqrtPriceNext = p ∧ r.feeAmount = wrapU 256 (-a))) := by
+  unfold computeSwapStep at h
+  have hz : subW maxSwapFee maxSwapFee = 0 := by
+    rw [subW_of_le (le_refl _) (by unfold maxSwapFee; norm_num only)]; exact Nat.sub_self _
+  have hm : FullMath.mulDiv (wrapU 256 (-a)) 0 maxSwapFee = some 0 := by
+    rw [FullMath.mulDiv_of_cond (by unfold maxSwapFee; norm_num only)
+      (by rw [Nat.mul_zero, Nat.zero_div]; norm_num only), Nat.mul_zero, Nat.zero_div]
+  simp only [ha, ite_true, hz, hm] at h
+  generalize (if decide (target ≤ p) = true then getAmount0Delta target p L true
+    else getAmount1Delta p target L true) = T at h
+  cases T with
+  | none => cases h
+  | some ainT =>
+    simp only at h
+    by_cases hle : ainT ≤ 0
+    · simp only [hle, ite_true] at h
+      generalize (if decide (target ≤ p) = true then getAmount1Delta target p L false
+        else getAmount0Delta p target L false) = O at h
+      cases O with
+      | none => cases h
+      | some o =>
+        simp only [Option.map_some, Option.some.injEq] at h; subst h
+        exact ⟨by show ainT = 0; omega, Or.inl rfl⟩
+    · simp only [hle, ite_false] at h
+      generalize hN : getNextSqrtPriceFromInput p L 0 (decide (target ≤ p)) = N at h
+      cases N with
+      | none => cases h
+      | some nx =>
+        simp only [Option.map_some] at h
+        generalize (if decide (target ≤ p) = true then getAmount1Delta nx p L false
+          else getAmount0Delta p nx L false) = O at h
+        cases O with
+        | none => cases h
+        | some o =>
+          simp only [Option.map_some, Option.some.injEq] at h; subst h
+          refine ⟨rfl, Or.inr ⟨getNextSqrtPriceFromInput_zero hN, ?_⟩⟩
+          show subW (wrapU 256 (-a)) 0 = wrapU 256 (-a)
+          rw [subW_of_le (Nat.zero_le _) (wrapU_lt 256 _), Nat.sub_zero]
 
 end Blanc.CL

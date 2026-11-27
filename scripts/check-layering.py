@@ -888,6 +888,50 @@ COMPOSITION.update({
     ),
 })
 
+# Rebased kernel bridge/control and CL definitions/tick arithmetic on the uniswap branch.
+SHARED += [
+    "Lift.FrameBridge",
+    "Lift.CallReturnControl",
+    "CL.FeeGrowth",
+    "CL.FullMath",
+    "CL.Principal",
+    "CL.SqrtPriceMath",
+    "CL.Swap",
+    "CL.SwapMath",
+    "CL.TickBitmap",
+    "CL.TickMath",
+    "CL.TickMathBracket",
+    "CL.TickMathChunkProbe",
+    "CL.TickMathForward",
+    "CL.TickMathInverse",
+    "CL.TickMathLogSandwich",
+    "CL.TickMathMono",
+    "CL.TickMathPowCert",
+    "CL.TickMathRevert",
+    "CL.TickMathWord",
+    "CL.Width",
+]
+
+# Uniswap v4 PoolManager deployed bytecode lift and kernel checks.
+CONTRACTS["uniswap-v4"] = [
+    "Lift.UniswapV4.PoolManager.Cert",
+    "Lift.UniswapV4.PoolManager.CheckTrie",
+    "Lift.UniswapV4.PoolManager.CheckBatch0",
+    "Lift.UniswapV4.PoolManager.CheckBatch1",
+    "Lift.UniswapV4.PoolManager.CheckBatch2",
+    "Lift.UniswapV4.PoolManager.CheckBatch3",
+    "Lift.UniswapV4.PoolManager.CheckBatch4",
+    "Lift.UniswapV4.PoolManager.CheckBatch5",
+    "Lift.UniswapV4.PoolManager.CheckBatch6",
+    "Lift.UniswapV4.PoolManager.CheckBatch7",
+    "Lift.UniswapV4.PoolManager.CheckBatch8",
+    "Lift.UniswapV4.PoolManager.CheckBatch9",
+    "Lift.UniswapV4.PoolManager.CheckBatch10",
+    "Lift.UniswapV4.PoolManager.CheckBatch11",
+    "Lift.UniswapV4.PoolManager.Check",
+    "Lift.UniswapV4.PoolManager.Lift",
+]
+
 ROOTS = ["Blanc", "Main"]
 
 def composition_declaration_failures(declarations, contracts):

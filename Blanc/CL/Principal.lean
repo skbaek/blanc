@@ -40,7 +40,7 @@ theorem addDelta_eq {x : Nat} {y : Int} {z : Nat} (h : addDelta x y = some z) :
   unfold addDelta at h
   split at h
   · rename_i hc; simp only [Option.some.injEq] at h; subst h; omega
-  · simp at h
+  · simp only [reduceCtorEq] at h
 
 end LiquidityMath
 
@@ -89,8 +89,11 @@ def amount1Down (L a b : Nat) : Nat := amount1Floor L (min a b) (max a b)
 def amount1Up (L a b : Nat) : Nat := amount1Ceil L (min a b) (max a b)
 
 /-- **The principal a position of liquidity `L` over `[lo, hi)` is credited on side `i`, rounded
-down**, at stored price `sqrtP` and stored tick `tick`: what removing all of `L` credits. This is
-the principal of `V4.claim`. -/
+down**, at stored price `sqrtP` and stored tick `tick`: what removing all of `L` credits, where
+the removal returns. This is the principal of `V4.claim`. A full removal returns only if, on each
+side, the principal, the uncollected fees (`feesOwed`) and their sum are each below `2^127`: the
+first two are cast by `toInt128` in `Pool.modifyLiquidity` (`modifyLiquidityDelta`, `feeDelta`),
+the sum by `PoolManager.modifyLiquidity`'s `BalanceDelta` addition, which is not transcribed here. -/
 def principalDown (i : Fin 2) (L : Nat) (lo hi : Int) (sqrtP : Nat) (tick : Int) : Nat :=
   let pl := sqrtPriceAtTick lo
   let ph := sqrtPriceAtTick hi
@@ -119,23 +122,23 @@ def principalSigned (i : Fin 2) (d : Int) (lo hi : Int) (sqrtP : Nat) (tick : In
 
 private theorem both_some {x y : Option Int} {a b : Int} (h : both x y = some (a, b)) :
     x = some a ∧ y = some b := by
-  unfold both at h; split at h <;> simp_all
+  unfold both at h; split at h <;> simp_all only [Option.some.injEq, Prod.mk.injEq, and_self, imp_false, reduceCtorEq]
 
 private theorem bind_toInt128_some {x : Option Int} {a : Int} (h : x.bind toInt128 = some a) :
     x = some a := by
   cases x with
-  | none => simp at h
-  | some v => simp only [Option.bind_some, toInt128] at h; split at h <;> simp_all
+  | none => simp only [Option.bind_none, reduceCtorEq] at h
+  | some v => simp only [Option.bind_some, toInt128] at h; split at h <;> simp_all only [Option.some.injEq, reduceCtorEq]
 
 private theorem bind_toInt256_some {x : Option Nat} {a : Int} (h : x.bind toInt256 = some a) :
     ∃ n, x = some n ∧ a = n := by
   cases x with
-  | none => simp at h
+  | none => simp only [Option.bind_none, reduceCtorEq] at h
   | some v =>
     simp only [Option.bind_some, toInt256] at h
     split at h
-    · exact ⟨v, rfl, by simp_all⟩
-    · simp at h
+    · exact ⟨v, rfl, by simp_all only [Nat.reducePow, Option.some.injEq]⟩
+    · simp only [reduceCtorEq] at h
 
 theorem getAmount0DeltaSigned_eq {a b : Nat} {d r : Int} (hA : 0 < min a b)
     (hd : d.natAbs < 2 ^ 128) (h : getAmount0DeltaSigned a b d = some r) :
@@ -149,7 +152,7 @@ theorem getAmount0DeltaSigned_eq {a b : Nat} {d r : Int} (hA : 0 < min a b)
     rw [if_pos hneg, ← hn]; rfl
   · rename_i hneg
     cases hx : (getAmount0Delta a b d.natAbs true).bind toInt256 with
-    | none => rw [hx] at h; simp at h
+    | none => rw [hx] at h; simp only [Option.map_none, reduceCtorEq] at h
     | some v =>
       rw [hx] at h
       obtain ⟨n, hn, rfl⟩ := bind_toInt256_some hx
@@ -169,7 +172,7 @@ theorem getAmount1DeltaSigned_eq {a b : Nat} {d r : Int} (ha : a < 2 ^ 160) (hb 
     rw [if_pos hneg, ← hn]; rfl
   · rename_i hneg
     cases hx : (getAmount1Delta a b d.natAbs true).bind toInt256 with
-    | none => rw [hx] at h; simp at h
+    | none => rw [hx] at h; simp only [Option.map_none, reduceCtorEq] at h
     | some v =>
       rw [hx] at h
       obtain ⟨n, hn, rfl⟩ := bind_toInt256_some hx
@@ -185,9 +188,9 @@ theorem modifyLiquidityDelta_eq {tick lo hi : Int} {sqrtP : Nat} {d : Int} {δ0 
     δ0 = principalSigned 0 d lo hi sqrtP tick ∧ δ1 = principalSigned 1 d lo hi sqrtP tick := by
   unfold modifyLiquidityDelta at h
   split at h
-  · simp at h
+  · simp only [reduceCtorEq] at h
   rename_i hck
-  have hck' : checkTicks lo hi := by simpa using hck
+  have hck' : checkTicks lo hi := by simpa only [Decidable.not_not] using hck
   obtain ⟨hlh, hlo, hhi⟩ := hck'
   rw [getSqrtPriceAtTick_some hlo (by omega), getSqrtPriceAtTick_some (by omega) hhi] at h
   have hpl := sqrtPriceAtTick_pos lo
@@ -199,7 +202,9 @@ theorem modifyLiquidityDelta_eq {tick lo hi : Int} {sqrtP : Nat} {d : Int} {δ0 
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     subst hd0
-    simp [principalSigned, principalUp, amount0Up, amount1Up, amount0Ceil, amount1Ceil, ceilDiv]
+    simp only [principalSigned, lt_self_iff_false, ↓reduceIte, principalUp, Fin.isValue, amount0Up,
+      amount0Ceil, ceilDiv, Int.natAbs_zero, Nat.reducePow, zero_mul, Nat.zero_div, Nat.zero_mod,
+      add_zero, ite_self, Nat.cast_zero, neg_zero, one_ne_zero, amount1Up, amount1Ceil, and_self]
   simp only at h
   unfold principalSigned principalDown principalUp
   simp only [Fin.isValue, ite_true, show ((1 : Fin 2) = 0) = False by decide, ite_false]
@@ -211,7 +216,7 @@ theorem modifyLiquidityDelta_eq {tick lo hi : Int} {sqrtP : Nat} {d : Int} {δ0 
     rw [if_pos htl, if_pos htl, this, ← h1]
     constructor
     · split <;> rfl
-    · split <;> simp
+    · split <;> simp only [Nat.cast_zero, neg_zero]
   split at h
   · rename_i htl htu
     obtain ⟨h0, h1⟩ := both_some h
@@ -225,7 +230,7 @@ theorem modifyLiquidityDelta_eq {tick lo hi : Int} {sqrtP : Nat} {d : Int} {δ0 
     simp only [Option.some.injEq] at h0
     rw [if_neg htl, if_neg htu, if_neg htl, if_neg htu, this, ← h0]
     constructor
-    · split <;> simp
+    · split <;> simp only [Nat.cast_zero, neg_zero]
     · split <;> rfl
 
 /-! ### The exact principal and the rounding directions -/
@@ -267,12 +272,12 @@ theorem exact_le_amount0Up {L a b : Nat} (ha : 0 < a) (hb : 0 < b) :
 
 theorem amount1Down_le_exact (L a b : Nat) : (amount1Down L a b : ℚ) ≤ amount1Exact L a b := by
   unfold amount1Down amount1Exact
-  rw [le_div_iff₀ (by norm_num)]
+  rw [le_div_iff₀ (by norm_num only)]
   exact_mod_cast amount1Floor_mul_le L (min a b) (max a b)
 
 theorem exact_le_amount1Up (L a b : Nat) : amount1Exact L a b ≤ (amount1Up L a b : ℚ) := by
   unfold amount1Up amount1Exact
-  rw [div_le_iff₀ (by norm_num)]
+  rw [div_le_iff₀ (by norm_num only)]
   exact_mod_cast le_amount1Ceil_mul L (min a b) (max a b)
 
 /-- **Rounded down, the principal is at most the exact principal** (a positive stored price). -/
@@ -288,9 +293,9 @@ theorem principalDown_le_exact (i : Fin 2) (L : Nat) (lo hi : Int) {sqrtP : Nat}
     · exact amount0Down_le_exact hl hh
     · split
       · exact amount0Down_le_exact hp hh
-      · simp
+      · simp only [Nat.cast_zero, Std.le_refl]
   · split
-    · simp
+    · simp only [Nat.cast_zero, Std.le_refl]
     · split
       · exact amount1Down_le_exact _ _ _
       · exact amount1Down_le_exact _ _ _
@@ -308,9 +313,9 @@ theorem exact_le_principalUp (i : Fin 2) (L : Nat) (lo hi : Int) {sqrtP : Nat} (
     · exact exact_le_amount0Up hl hh
     · split
       · exact exact_le_amount0Up hp hh
-      · simp
+      · simp only [Nat.cast_zero, Std.le_refl]
   · split
-    · simp
+    · simp only [Nat.cast_zero, Std.le_refl]
     · split
       · exact exact_le_amount1Up _ _ _
       · exact exact_le_amount1Up _ _ _

@@ -52,7 +52,7 @@ theorem mulDiv_feesOwed {inside last L : Nat} (hL : L < 2 ^ 128) :
   have h1 := subW_lt inside last
   have h2 : subW inside last * L < 2 ^ 256 * 2 ^ 128 :=
     Nat.mul_lt_mul_of_lt_of_le h1 (Nat.le_of_lt hL) (by omega)
-  apply FullMath.mulDiv_of_cond (by norm_num)
+  apply FullMath.mulDiv_of_cond (by norm_num only)
   exact Nat.div_lt_of_lt_mul (by omega)
 
 /-- `Position.update(liquidityDelta, inside0, inside1)` on a position with liquidity `L` and
@@ -102,7 +102,7 @@ theorem growthCredit_eq {amount L : Nat} (hL : L ≠ 0) (ha : amount < 2 ^ 128) 
     growthCredit amount L = amount * 2 ^ 128 / L := by
   unfold growthCredit
   apply UnsafeMath.simpleMulDiv_eq hL
-  have : amount * 2 ^ 128 < 2 ^ 128 * 2 ^ 128 := Nat.mul_lt_mul_of_pos_right ha (by norm_num)
+  have : amount * 2 ^ 128 < 2 ^ 128 * 2 ^ 128 := Nat.mul_lt_mul_of_pos_right ha (by norm_num only)
   omega
 
 /-! ### Unwrapped and rational -/
@@ -157,7 +157,7 @@ theorem feesOwed_le_exact {inside last : Nat} {insideU lastU : Int} (L : Nat)
     (feesOwed inside last L : ℚ) ≤ feesExact insideU lastU L := by
   rw [feesOwed_eq_floor L hi hl h0 h1]
   unfold feesExact
-  rw [le_div_iff₀ (by norm_num)]
+  rw [le_div_iff₀ (by norm_num only)]
   have h := Nat.div_mul_le_self ((insideU - lastU).toNat * L) (2 ^ 128)
   have hc : (((insideU - lastU).toNat : Nat) : ℚ) = ((insideU - lastU : Int) : ℚ) := by
     rw [← Int.cast_natCast, Int.toNat_of_nonneg (by omega)]
