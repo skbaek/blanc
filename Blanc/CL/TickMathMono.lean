@@ -143,7 +143,7 @@ theorem ratioGo_succ_add_worstGap_le :
       · -- bit 0 of `m` clear: `m + 1` sets it, the bits above agree
         have h1 : (m + 1) % 2 = 1 := by omega
         have h2 : (m + 1) / 2 = m / 2 := by omega
-        rw [if_pos h1, if_neg (by omega), h2]
+        rw [ite_eq_left h1, ite_eq_right (by omega), h2]
         have hpos : 1 ≤ ratioAll cs (x - mulShr y c) := Nat.le_trans hw (Nat.min_le_left _ _)
         have hle : mulShr y c ≤ x := by
           by_contra hlt
@@ -157,7 +157,7 @@ theorem ratioGo_succ_add_worstGap_le :
       · -- bit 0 of `m` set: the carry moves up
         have h1 : ¬ (m + 1) % 2 = 1 := by omega
         have h2 : (m + 1) / 2 = m / 2 + 1 := by omega
-        rw [if_neg h1, if_pos hm2, h2]
+        rw [ite_eq_right h1, ite_eq_left hm2, h2]
         have hm' : m / 2 + 1 < 2 ^ cs.length := by omega
         have hpos : 1 ≤ worstGap cs (mulShr x c) y := Nat.le_trans hw (Nat.min_le_right _ _)
         have key := ratioGo_succ_add_worstGap_le cs ht (m / 2) (mulShr x c) y hm' hpos
@@ -246,7 +246,7 @@ theorem sqrtPriceAtTick_strictMono_step {t : Int} (h1 : -887272 ≤ t) (h2 : t <
   unfold sqrtPriceAtTick
   rcases lt_trichotomy t 0 with ht | ht | ht
   · -- both non-positive: `|t| = |t + 1| + 1`
-    rw [if_neg (by omega), if_neg (by omega)]
+    rw [ite_eq_right (by omega), ite_eq_right (by omega)]
     have ha : t.natAbs = (t + 1).natAbs + 1 := by omega
     rw [ha]
     exact ceilDiv32_lt (by
@@ -256,7 +256,7 @@ theorem sqrtPriceAtTick_strictMono_step {t : Int} (h1 : -887272 ≤ t) (h2 : t <
     subst ht
     decide
   · -- both positive: `|t + 1| = |t| + 1`
-    rw [if_pos ht, if_pos (by omega)]
+    rw [ite_eq_left ht, ite_eq_left (by omega)]
     have ha : (t + 1).natAbs = t.natAbs + 1 := by omega
     rw [ha]
     apply ceilDiv32_lt

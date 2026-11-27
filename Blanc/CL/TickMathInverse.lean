@@ -100,7 +100,7 @@ theorem logBits_mono :
 
 /-! ## Normalisation -/
 
-theorem normReg_lt {x : Nat} (hx : x ≠ 0) : normReg x (Nat.log2 x) < 2 ^ 128 := by
+theorem normReg_lt {x : Nat} (_hx : x ≠ 0) : normReg x (Nat.log2 x) < 2 ^ 128 := by
   have hlt : x < 2 ^ (Nat.log2 x + 1) := Nat.lt_log2_self
   unfold normReg
   split
