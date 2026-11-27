@@ -12,7 +12,7 @@ signature or hash fails the module.
 
 namespace Blanc.V4
 
-open Jaune
+open Jaune Blanc.Chain
 
 -- The runtime has its recorded length.
 #guard managerCode.size = 24009

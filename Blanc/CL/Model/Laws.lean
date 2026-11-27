@@ -1,5 +1,5 @@
 import Blanc.CL.Model.Ops
-import Blanc.CL.Model.FeeLaws
+import Blanc.CL.FeeLaws
 import Blanc.CL.Model.Bridge
 
 /-!

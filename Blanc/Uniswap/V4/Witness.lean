@@ -23,7 +23,7 @@ mainnet's own post-creation account, and that the point clauses are met by a qui
 
 namespace Blanc.V4
 
-open Jaune
+open Jaune Blanc.Chain
 
 /-- Mainnet's owner of the manager (the constructor's argument word, `w1b/manager-creation.md`). -/
 def mainnetOwner : Address := 0x1a9c8182c09f50c8318d769245bea52c32be35bc
@@ -47,17 +47,19 @@ def createdHistory : History where
   blocks := []
   now := createdChain
   kept := .refl
-  covered := by simp
+  covered := by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true]
 
 /-- Its one place, the tip. -/
-def createdPlace : createdHistory.Place := ⟨0, by simp [History.points]⟩
+def createdPlace : createdHistory.Place := ⟨0, by simp only [History.points, List.length_cons,
+  List.length_flatMap, List.length_append, List.length_nil, zero_add, lt_add_iff_pos_left,
+  add_pos_iff, zero_lt_one, or_true]⟩
 
 theorem createdHistory_world : createdHistory.world createdPlace = stateWorld createdState := rfl
 
 theorem createdHistory_pt : createdHistory.pt createdPlace = tipPoint 0 createdState := rfl
 
 theorem createdState_get : createdState.get manager = createdAccount := by
-  simp [createdState, State.get, Std.TreeMap.getD_insert_self]
+  simp only [State.get, createdState, Std.TreeMap.empty_eq_emptyc, Std.TreeMap.getD_insert_self]
 
 theorem createdStorage_get (k : Nat) (hk : k < 2 ^ 256) :
     (createdStorage.get k.toU256).toNat = if k = 0 then mainnetOwner.toU256.toNat else 0 := by
@@ -65,8 +67,8 @@ theorem createdStorage_get (k : Nat) (hk : k < 2 ^ 256) :
   rw [Std.TreeMap.getD_insert]
   by_cases h0 : k = 0
   · subst h0
-    have : (Nat.toU256 0) = 0 := U256.toNat_inj _ _ (by rw [U256.toNat_toU256_of_lt (by norm_num)]; rfl)
-    simp [this]
+    have : (Nat.toU256 0) = 0 := U256.toNat_inj _ _ (by rw [U256.toNat_toU256_of_lt (by norm_num only)]; rfl)
+    simp only [this, Std.compare_self, ↓reduceIte]
   · have hne : (0 : U256) ≠ k.toU256 := by
       intro e
       have := congrArg U256.toNat e
@@ -77,7 +79,7 @@ theorem createdStorage_get (k : Nat) (hk : k < 2 ^ 256) :
     rfl
 
 /-- **The witness**: the tip of `createdHistory` is rooted. -/
-theorem createdHistory_rooted : createdHistory.Rooted createdPlace := by
+theorem createdHistory_rooted : Rooted createdHistory createdPlace := by
   refine ⟨⟨?_, ⟨mainnetOwner.toU256.toNat, fun k hk => ?_⟩, fun k _ => ?_⟩, ?_, ?_, ?_⟩
   · rw [createdHistory_world]
     show (createdState.get manager).code = managerCode
@@ -94,8 +96,8 @@ theorem createdHistory_rooted : createdHistory.Rooted createdPlace := by
     rw [Std.TreeMap.getD_of_isEmpty (by rfl)]
     rfl
   · rfl
-  · intro ctx h; simp [createdHistory_pt, tipPoint] at h
-  · simp [createdHistory_pt, tipPoint]
+  · intro ctx h; simp only [createdHistory_pt, tipPoint, List.not_mem_nil] at h
+  · simp only [createdHistory_pt, tipPoint, List.not_mem_nil, not_false_eq_true]
 
 /-- The owner word is not zero. -/
 theorem mainnetOwner_ne_zero : mainnetOwner.toU256.toNat ≠ 0 := by decide
@@ -103,11 +105,11 @@ theorem mainnetOwner_ne_zero : mainnetOwner.toU256.toNat ≠ 0 := by decide
 /-- **The review's check, negative form**: the rooting premise does not imply that the manager's
 slot 0 reads zero (so it admits mainnet's owner). -/
 theorem rooted_not_imp_owner_zero :
-    ¬ ∀ (tr : History) (p : tr.Place), tr.Rooted p → sload (tr.world p) 0 = 0 := by
+    ¬ ∀ (tr : History) (p : tr.Place), Rooted tr p → sload (tr.world p) 0 = 0 := by
   intro h
   have h0 := h createdHistory createdPlace createdHistory_rooted
   obtain ⟨⟨_, ⟨owner, hs⟩, _⟩, _⟩ := createdHistory_rooted
-  have := createdStorage_get 0 (by norm_num)
+  have := createdStorage_get 0 (by norm_num only)
   rw [createdHistory_world] at h0
   unfold sload at h0
   rw [show (stateWorld createdState).state = createdState from rfl, createdState_get] at h0
@@ -119,6 +121,6 @@ solvency statement reads at can be the root itself. -/
 theorem createdPlace_observed : createdHistory.Observed createdPlace := Or.inl rfl
 
 theorem createdPlace_locked : Locked (createdHistory.world createdPlace) :=
-  createdHistory_rooted.1.2.2 _ (by unfold unlockedSlot stringSlot; exact Nat.mod_lt _ (by norm_num))
+  createdHistory_rooted.1.2.2 _ (by unfold unlockedSlot stringSlot; exact Nat.mod_lt _ (by norm_num only))
 
 end Blanc.V4

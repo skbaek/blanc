@@ -25,17 +25,6 @@ open TickMath SqrtPriceMath PositionKey
 
 variable {K : Type} [PositionKey K] [DecidableEq K]
 
-theorem ceilDiv_zero_left (n : Nat) : Jaune.ceilDiv 0 n = 0 := by
-  unfold Jaune.ceilDiv
-  rw [Nat.zero_div, Nat.zero_mod, if_pos rfl]
-
-/-- A zero change is charged and credited nothing. -/
-theorem principalSigned_zero (i : Fin 2) (lo hi : Int) (p : Nat) (t : Int) :
-    principalSigned i 0 lo hi p t = 0 := by
-  unfold principalSigned principalUp amount0Up amount1Up amount0Ceil amount1Ceil
-  simp only [Int.lt_irrefl, ite_false, Int.natAbs_zero, Nat.zero_mul, ceilDiv_zero_left]
-  split_ifs <;> rfl
-
 /-- A position with no liquidity has a zero term. -/
 theorem Pool.value_zero {s : Pool K} {k : K} (i : Fin 2) (h : (s.pos k).liquidity = 0) :
     s.value i k = 0 := by

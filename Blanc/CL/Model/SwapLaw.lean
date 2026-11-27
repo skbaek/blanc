@@ -23,37 +23,6 @@ most `1000` pips, the LP fee at most `100%`. -/
 def FeesValid (s : Pool K) : Prop :=
   s.protocolFee % 4096 ≤ 1000 ∧ s.protocolFee / 4096 ≤ 1000 ∧ s.lpFee ≤ LPFeeLibrary.maxLPFee
 
-theorem swapFees_bounds {s : Pool K} (hv : FeesValid s) {zf : Bool} {ov pf lp sf : Nat}
-    (h : swapFees s.protocolFee zf s.lpFee ov = some (pf, lp, sf)) :
-    pf ≤ sf ∧ pf ≤ 1000 ∧ sf ≤ maxSwapFee := by
-  obtain ⟨h1, h2, h3⟩ := hv
-  unfold swapFees at h
-  obtain ⟨l, hl, he⟩ := Option.map_eq_some_iff.mp h
-  simp only [Prod.mk.injEq] at he
-  obtain ⟨rfl, rfl, rfl⟩ := he
-  have hl' : l ≤ 1000000 := by
-    split at hl
-    · unfold LPFeeLibrary.removeOverrideFlagAndValidate at hl
-      dsimp only at hl
-      split at hl
-      · rename_i hc; rw [Option.some.injEq] at hl; rw [← hl]; exact hc
-      · cases hl
-    · rw [Option.some.injEq] at hl; rw [← hl]; exact h3
-  have hp : (if zf then ProtocolFeeLibrary.getZeroForOneFee s.protocolFee
-      else ProtocolFeeLibrary.getOneForZeroFee s.protocolFee) ≤ 1000 := by
-    unfold ProtocolFeeLibrary.getZeroForOneFee ProtocolFeeLibrary.getOneForZeroFee
-    split
-    · exact h1
-    · exact le_trans (Nat.mod_le _ _) h2
-  generalize (if zf then ProtocolFeeLibrary.getZeroForOneFee s.protocolFee
-      else ProtocolFeeLibrary.getOneForZeroFee s.protocolFee) = p at hp ⊢
-  have hmax : maxSwapFee = 1000000 := rfl
-  by_cases h0 : p = 0
-  · rw [if_pos h0]; exact ⟨by omega, hp, by omega⟩
-  · rw [if_neg h0]
-    obtain ⟨c1, c2⟩ := calculateSwapFee_bounds hp hl'
-    exact ⟨c1, hp, by omega⟩
-
 /-- The steps of a returning loop extend the steps it started from. -/
 theorem swapLoop_steps {s : Pool K} {q : SwapParams} {pf sf : Nat} :
     ∀ (n : Nat) (r rf : SwapRun), swapLoop s q pf sf n r = .ok rf → ∃ l, rf.steps = l ++ r.steps
@@ -200,7 +169,7 @@ theorem swapWith_law {s : Pool K} {q : SwapParams} {fuel : Nat} {o : SwapOut K}
     unfold Charge.protocol Charge.amount
     split <;> simp only [Nat.cast_zero, Int.cast_zero, add_zero, le_refl]
   obtain ⟨pf, lp, sf, rf, hf, hlim2, hl, hpool, hI1, hI2, hp1, hp2, hc1, hc2⟩ := swapWith_ok h0 h
-  obtain ⟨hpf, hpf1, hsf⟩ := swapFees_bounds hv hf
+  obtain ⟨hpf, hpf1, hsf⟩ := swapFees_bounds hv.1 hv.2.1 hv.2.2 hf
   have hlim : if q.zeroForOne then minSqrtPrice < q.sqrtPriceLimit
       else q.sqrtPriceLimit < maxSqrtPrice := by
     cases hz : q.zeroForOne

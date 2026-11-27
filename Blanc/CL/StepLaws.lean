@@ -1,4 +1,4 @@
-import Blanc.CL.Model.NextPrice
+import Blanc.CL.NextPrice
 
 /-!
 # The laws of v4's swap step that the solvency argument uses (goal row C1, appendix E8)
@@ -15,7 +15,7 @@ positive and below `2^160` and `L` a `uint128`, in integer cross-multiplied form
   leftward `amountOut·2^96 ≤ L·(p − n)`; rightward `amountOut·(n·p) ≤ N·(n − p)`.
 
 The fee is not constrained here: the step charges `amountIn + feeAmount`, and the argument
-credits the fee to the positions and the protocol separately (`Blanc.CL.Model.FeeLaws`).
+credits the fee to the positions and the protocol separately (`Blanc.CL.FeeLaws`).
 These are laws both versions meet: v3's step (E8) differs only in how an unreached exact-input
 budget is split between `amountIn` and the fee, and both splits keep `amountIn` at least the
 exact amount the price moved by.
