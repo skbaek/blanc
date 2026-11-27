@@ -251,9 +251,8 @@ def TreeLaw (rules : ForkRules) (f : SFunc) : Prop :=
 
 /-- **The call premise of the lifting theorem**: under the frame's rules, the stack law of every
 message operation the program contains, and of no other. A program with no message node needs
-nothing (`ProgMessageLaw.of_noMessage`); one with only `STATICCALL` needs nothing either
-(`messageStackLaw_staticcall`); one with `CALL` and `STATICCALL` needs `MessageStackLaw rules
-.call` only. -/
+nothing (`ProgMessageLaw.of_noMessage`); one whose message operations are among `CALL` and
+`STATICCALL` needs nothing either (`ProgMessageLaw.of_call_staticcall`). -/
 def ProgMessageLaw (rules : ForkRules) (fs : List SFunc) : Prop :=
   ∀ (j : Nat) (g : SFunc), fs[j]? = some g → TreeLaw rules g
 
@@ -291,6 +290,20 @@ theorem ProgMessageLaw.of_ops {rules : ForkRules} {fs : List SFunc} {ops : List 
   have hmem : x ∈ fs.flatMap treeMessages :=
     List.mem_flatMap.mpr ⟨g, List.mem_of_getElem? hg, hx⟩
   simpa only [decide_eq_true_eq] using List.all_eq_true.mp hops x hmem
+
+/-- **The call premise of a program whose message operations are among `CALL` and
+`STATICCALL`, on every fork, with no hypothesis**: Jaune proves both laws
+(`messageStackLaw_call`, `messageStackLaw_staticcall`). `hops` is decided by kernel
+evaluation. -/
+theorem ProgMessageLaw.of_call_staticcall {rules : ForkRules} {fs : List SFunc}
+    (hops : (fs.flatMap treeMessages).all
+      (fun x => decide (x ∈ [MessageOp.call, MessageOp.staticcall])) = true) :
+    ProgMessageLaw rules fs :=
+  ProgMessageLaw.of_ops hops fun x hx => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · exact messageStackLaw_call rules
+    · exact messageStackLaw_staticcall rules
 
 /-- The earlier, unindexed premise (every operation's step-level law on every rule set, or no
 message node) gives the indexed one: the premise was narrowed, not changed in kind. -/

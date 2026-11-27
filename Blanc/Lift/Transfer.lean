@@ -21,11 +21,12 @@ data, and `Family.run_shape` is its soundness, read off the families' effect law
 `ReadRow.step_ok`, `SstoreRow.step_ok`, `TstoreRow.step_ok`).
 
 The message operations open a frame and are outside the table (S4). Their stack shape is the
-operation's arity with one status word pushed. Jaune states it for `STATICCALL` on every fork
-(`NextOp.staticcall_run_effects`), so `messageStackLaw_staticcall` holds outright; for the other
-five operations it is the premise `MessageStackLaw rules x`, indexed by the fork's rules and the
-operation, owed by Jaune (reported to the master). A theorem asks for it only for the operations
-its certificate contains, under the rules of the frame it is about.
+operation's arity with one status word pushed. Jaune states it for `STATICCALL` and `CALL` on
+every fork (`NextOp.staticcall_run_effects`, `NextOp.call_run_stack`), so
+`messageStackLaw_staticcall` and `messageStackLaw_call` hold outright; for the other four
+operations it is the premise `MessageStackLaw rules x`, indexed by the fork's rules and the
+operation, owed by Jaune. A theorem asks for it only for the operations its certificate
+contains, under the rules of the frame it is about.
 
 No fork is assumed: every law below holds for every `ForkRules`.
 -/
@@ -259,9 +260,9 @@ theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some s
 /-- **The stack law of the message operation `x` under the rules `rules`**: a successful run of
 `x` in a frame of those rules (in place, or through a child that returned and a resumed caller:
 Jaune's `NextOp.Run`), from a stack whose top `MessageOp.arity x` words are `args`, leaves one
-status word on the rest. Jaune proves it for `STATICCALL` (`messageStackLaw_staticcall`); for
-the others it is owed by Jaune, and every theorem that needs it takes it as a premise, for the
-operations its certificate contains only. -/
+status word on the rest. Jaune proves it for `STATICCALL` (`messageStackLaw_staticcall`) and
+`CALL` (`messageStackLaw_call`); for the others it is owed by Jaune, and every theorem that
+needs it takes it as a premise, for the operations its certificate contains only. -/
 def MessageStackLaw (rules : ForkRules) (x : MessageOp) : Prop :=
   ∀ {ctx : CallContext} {s s' : Frame.State} {args rest : List U256},
     ctx.block.rules = rules → s.stack = args ++ rest → args.length = MessageOp.arity x →
@@ -275,6 +276,14 @@ theorem messageStackLaw_staticcall (rules : ForkRules) : MessageStackLaw rules .
   | [g, t, ii, sz, oi, os], _ =>
     exact (NextOp.staticcall_run_effects (gas := g) (target := t) (ii := ii) (size := sz)
       (oi := oi) (os := os) (rest := rest) (by rw [hs]; rfl) run).1
+
+/-- **`CALL`'s stack law holds on every fork**, from Jaune's `NextOp.call_run_stack`. -/
+theorem messageStackLaw_call (rules : ForkRules) : MessageStackLaw rules .call := by
+  intro ctx s s' args rest _ hs hlen run
+  match args, hlen with
+  | [g, t, v, ii, sz, oi, os], _ =>
+    exact NextOp.call_run_stack (gas := g) (target := t) (value := v) (ii := ii) (size := sz)
+      (oi := oi) (os := os) (rest := rest) (by rw [hs]; rfl) run
 
 /-- The step-level form of the law: an operation that finishes without a frame pops its arity
 and pushes one word, and one that opens a frame saves the caller's stack below its arity's
