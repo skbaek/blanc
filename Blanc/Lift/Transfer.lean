@@ -82,13 +82,13 @@ def nextShape : NextOp → Option Shape
 
 /-! ### Soundness of the family shapes -/
 
-private theorem words_length : ∀ (n : Fin 4) (args : Words n), (Words.toList n args).length = n.val
+theorem words_length : ∀ (n : Fin 4) (args : Words n), (Words.toList n args).length = n.val
   | 0, _ => rfl
   | 1, _ => rfl
   | 2, _ => rfl
   | 3, _ => rfl
 
-private theorem liftMachine_ok {core : Machine → Except (ExceptionalHalt × Machine) Machine}
+theorem liftMachine_ok {core : Machine → Except (ExceptionalHalt × Machine) Machine}
     {s s' : Frame.State} (h : s.liftMachine core = .ok s') :
     ∃ m, core s.machine = .ok m ∧ s' = s.withMachine m := by
   unfold Frame.State.liftMachine at h
@@ -125,7 +125,7 @@ theorem memoryPushes_apply {a : Fin 4} (e : MemoryEffect a) {calldata : Bytes}
   | load => intro h; simp only [MemoryEffect.apply] at h; cases h; rfl
   | digest => rcases args with ⟨i, n⟩; intro h; simp only [MemoryEffect.apply] at h; cases h; rfl
 
-private theorem withMachine_stack (s : Frame.State) (m : Machine) :
+theorem withMachine_stack (s : Frame.State) (m : Machine) :
     (s.withMachine m).stack = m.stack := rfl
 
 /-- **The family shapes are sound.** A successful step of a family whose row has a shape changes
@@ -290,14 +290,14 @@ theorem resumeCaller_stack {rules : ForkRules} {child : Frame} {pending : Pendin
 
 /-! ### Non-jump operations -/
 
-private theorem ofHalt_next {pc pc' : Nat} {x : Except (ExceptionalHalt × Frame.State) Frame.State}
+theorem ofHalt_next {pc pc' : Nat} {x : Except (ExceptionalHalt × Frame.State) Frame.State}
     {s' : Frame.State} (h : Step.ofHalt pc x = .next pc' s') : x = .ok s' ∧ pc' = pc := by
   unfold Step.ofHalt at h
   split at h
   · cases h
   · cases h; exact ⟨rfl, rfl⟩
 
-private theorem ofHalt_ne_spawn {pc pc' : Nat} {x : Except (ExceptionalHalt × Frame.State) Frame.State}
+theorem ofHalt_ne_spawn {pc pc' : Nat} {x : Except (ExceptionalHalt × Frame.State) Frame.State}
     {child : Frame} {pending : Pending} : Step.ofHalt pc x ≠ .spawn child pending pc' := by
   unfold Step.ofHalt
   split <;> simp

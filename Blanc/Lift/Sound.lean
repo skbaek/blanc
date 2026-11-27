@@ -1,0 +1,1065 @@
+import Blanc.Lift.Check
+
+/-!
+# The lifting theorem (safety direction)
+
+`lift_sound`: if a certificate checks against the bytes, every run of those bytes from pc `0`
+that stops (Jaune's `Frame.Run` ending in a finished or reverted exit) is a synthetic run of the
+certificate's program. It is stated over arbitrary bytes and certificates, on every fork; a
+contract instantiates it with one kernel-checked `Cert.check … = true`.
+
+The proof is one strong recursion over the frame's own steps in Jaune's `Frame.Run`
+(`ownSteps`). Its invariant relates the concrete operand stack to an abstract frame:
+the stack is `S ++ base`, where `S` matches the frame word by word (`FrameMatches ρ`, with `.ret`
+read as the current function's return address `ρ`) and `base` belongs to the callers and is left
+untouched. A node either stops, or returns: the current function jumps to `ρ` leaving exactly `m`
+words above `base`, and the rest of the run from `ρ` has strictly fewer own steps, which is what
+lets the caller's `callNext` continue by recursion.
+-/
+
+namespace Blanc.Lift
+
+open Jaune
+
+/-! ### Exits that stop the frame -/
+
+/-- The frame stopped by its own halting instruction: finished or reverted, not an exceptional
+halt. -/
+def Stops : Frame.Exit → Prop
+  | .halted .. => False
+  | _ => True
+
+/-- The frame's own steps in a run: children's steps are not counted. -/
+def ownSteps : {r : Frame.Running} → {e : Frame.Run.End} → Frame.Run r e → Nat
+  | _, _, .stop _ => 0
+  | _, _, .halt _ => 0
+  | _, _, .next _ rest => ownSteps rest + 1
+  | _, _, .callDone _ _ _ rest => ownSteps rest + 1
+  | _, _, .callRan _ _ _ _ rest => ownSteps rest + 1
+  | _, _, .callDoneEnd .. => 0
+  | _, _, .callRanEnd .. => 0
+
+/-! ### Frames -/
+
+theorem forall₂_getElem? {α β : Type} {R : α → β → Prop} :
+    ∀ {l₁ : List α} {l₂ : List β} {k : Nat} {a : α}, List.Forall₂ R l₁ l₂ → l₁[k]? = some a →
+      ∃ b, l₂[k]? = some b ∧ R a b
+  | _, _, _, _, .nil, h => by simp at h
+  | _, _, 0, _, .cons hab _, h => by simp at h; subst h; exact ⟨_, rfl, hab⟩
+  | _, _, k + 1, _, .cons _ rest, h => by simpa using forall₂_getElem? rest (by simpa using h)
+
+theorem forall₂_set {α β : Type} {R : α → β → Prop} {a : α} {b : β} (hab : R a b) :
+    ∀ {l₁ : List α} {l₂ : List β} (k : Nat), List.Forall₂ R l₁ l₂ →
+      List.Forall₂ R (l₁.set k a) (l₂.set k b)
+  | _, _, _, .nil => by simp
+  | _, _, 0, .cons _ rest => by simpa using List.Forall₂.cons hab rest
+  | _, _, k + 1, .cons h rest => by simpa using List.Forall₂.cons h (forall₂_set hab k rest)
+
+theorem FrameMatches.length {ρ : U256} {a : List AVal} {S : List U256} (h : FrameMatches ρ a S) :
+    a.length = S.length := List.Forall₂.length_eq h
+
+/-- **The abstract shapes are sound** for the words above the base. -/
+theorem absShape_sound {ρ : U256} {sh : Shape} {a a' : List AVal} {S base after : List U256}
+    (habs : absShape sh a = some a') (hm : FrameMatches ρ a S)
+    (hold : sh.Holds (S ++ base) after) :
+    ∃ S', after = S' ++ base ∧ FrameMatches ρ a' S' := by
+  have hlen := hm.length
+  cases sh with
+  | pops n push =>
+    simp only [absShape] at habs
+    split at habs
+    · rename_i hn
+      cases habs
+      obtain ⟨args, rest, hb, hl, ha⟩ := hold
+      have hrest : rest = S.drop n ++ base := by
+        have := congrArg (List.drop n) hb
+        rw [List.drop_append_of_le_length (by omega), ← hl, List.drop_left] at this
+        rw [hl] at this
+        exact this.symm
+      have hdrop : FrameMatches ρ (a.drop n) (S.drop n) := List.forall₂_drop n hm
+      cases push with
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte] at ha
+        exact ⟨S.drop n, by rw [ha, hrest], by simpa using hdrop⟩
+      | true =>
+        simp only [↓reduceIte] at ha
+        obtain ⟨w, hw⟩ := ha
+        exact ⟨w :: S.drop n, by rw [hw, hrest]; rfl, List.Forall₂.cons (show AVal.Matches ρ .unk w from trivial) hdrop⟩
+    · cases habs
+  | shuffle sh =>
+    cases sh with
+    | dup i =>
+      simp only [absShape, Option.map_eq_some_iff] at habs
+      obtain ⟨v, hv, rfl⟩ := habs
+      obtain ⟨w, hw, hvw⟩ := forall₂_getElem? hm hv
+      have hi : i < S.length := by
+        have := (List.getElem?_eq_some_iff.mp hw).1; exact this
+      simp only [Shape.Holds, Shuffle.apply] at hold
+      rw [List.getElem?_append_left hi, hw] at hold
+      simp only [Option.map_some, Option.some.injEq] at hold
+      exact ⟨w :: S, by rw [← hold]; rfl, List.Forall₂.cons hvw hm⟩
+    | swap i =>
+      simp only [absShape] at habs
+      simp only [Shape.Holds, Shuffle.apply] at hold
+      cases hm with
+      | nil => simp [Jaune.List.swap] at habs
+      | @cons x w xs ws hxw rest =>
+        simp only [Jaune.List.swap, Option.bind_eq_bind] at habs hold
+        cases hk : xs[i]? with
+        | none => simp [hk] at habs
+        | some y =>
+          rw [hk] at habs
+          simp only [Option.bind_some, Option.some.injEq] at habs
+          subst habs
+          obtain ⟨z, hz, hyz⟩ := forall₂_getElem? rest hk
+          have hi : i < ws.length := (List.getElem?_eq_some_iff.mp hz).1
+          rw [List.cons_append] at hold
+          dsimp only at hold
+          rw [List.getElem?_append_left hi, hz] at hold
+          simp only [Option.bind_some, Option.some.injEq] at hold
+          refine ⟨z :: ws.set i w, ?_, List.Forall₂.cons hyz (forall₂_set hxw i rest)⟩
+          rw [← hold, List.set_append_left _ _ hi]; rfl
+    | exchange i j => simp [absShape] at habs
+
+/-! ### Gas-weakened relations -/
+
+theorem popBurn_intro {s : Frame.State} {xs rest : List U256} {g : Nat}
+    (hs : s.stack = xs ++ rest) (hg : g ≤ s.gasLeft) :
+    PopBurn xs s { s with machine := { s.machine with stack := rest, gasLeft := g } } :=
+  ⟨⟨hs, rfl, hg, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩⟩
+
+theorem burn_intro {s : Frame.State} {g : Nat} (hg : g ≤ s.gasLeft) :
+    Burn s { s with machine := { s.machine with gasLeft := g } } :=
+  ⟨⟨rfl, rfl, hg, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩⟩
+
+/-! ### Decoding -/
+
+theorem getOp_of_nextAt {code : ByteArray} {pc : Nat} {n : NextOp} (h : nextAt code pc n = true) :
+    code.getOp pc = some (.next n) := by
+  unfold nextAt at h
+  split at h
+  · rename_i n' hop; simp only [decide_eq_true_eq] at h; subst h; exact hop
+  · cases h
+
+theorem getOp_of_haltAt {code : ByteArray} {pc : Nat} {l : HaltOp} (h : haltAt code pc l = true) :
+    code.getOp pc = some (.halt l) := by
+  unfold haltAt at h
+  split at h
+  · rename_i l' hop; simp only [decide_eq_true_eq] at h; subst h; exact hop
+  · cases h
+
+theorem getOp_of_jumpAt {code : ByteArray} {pc : Nat} {j : JumpOp} (h : jumpAt code pc j = true) :
+    code.getOp pc = some (.jump j) := by
+  unfold jumpAt at h
+  split at h
+  · rename_i j' hop; simp only [decide_eq_true_eq] at h; subst h; exact hop
+  · cases h
+
+theorem step_of_jumpOp {r : Frame.Running} {j : JumpOp}
+    (h : r.context.code.getOp r.pc = some (.jump j)) :
+    step r = .ok (Step.ofJump (JumpOp.run r j)) := by
+  unfold step
+  rw [show r.getOp = some (.jump j) from h]
+
+theorem step_of_getOp_none {r : Frame.Running} (h : r.context.code.getOp r.pc = none) :
+    step r = .ok (.exit (.halted (.invalidOpcode .none) r.state)) := by
+  unfold step
+  rw [show r.getOp = none from h]
+
+/-! ### Jumps -/
+
+theorem jumpdest_run {r r' : Frame.Running} (h : JumpOp.run r .jumpdest = .ok r') :
+    r'.pc = r.pc + 1 ∧ r'.context = r.context ∧ Burn r.state r'.state := by
+  simp only [JumpOp.run, JumpOp.runCore, Frame.State.chargeGas, Frame.State.liftMachine,
+    Machine.chargeGas, safeSub, bind, Except.bind] at h
+  by_cases hg : Gas.jumpdest ≤ r.state.machine.gasLeft
+  · simp only [hg, ↓reduceIte, Except.ok.injEq] at h
+    subst h
+    exact ⟨rfl, rfl, burn_intro (Nat.sub_le _ _)⟩
+  · simp [hg] at h
+
+theorem jump_run {r r' : Frame.Running} {d : U256} {rest : List U256}
+    (hs : r.state.stack = d :: rest) (h : JumpOp.run r .jump = .ok r') :
+    r'.pc = d.toNat ∧ r'.context = r.context ∧ PopBurn [d] r.state r'.state := by
+  have hs' : r.state.machine.stack = d :: rest := hs
+  simp only [JumpOp.run, JumpOp.runCore, Frame.State.pop, Frame.State.liftMachineValue,
+    Frame.State.chargeGas, Frame.State.liftMachine, Machine.pop, Machine.chargeGas, safeSub,
+    hs', Frame.State.withMachine, bind, Except.bind] at h
+  by_cases hg : Gas.mid ≤ r.state.machine.gasLeft
+  · simp only [hg, ↓reduceIte, Except.assert, pure, Except.pure] at h
+    by_cases hj : jumpable r.context.code d.toNat = true
+    · simp only [hj, ↓reduceIte, Except.ok.injEq] at h
+      subst h
+      exact ⟨rfl, rfl, popBurn_intro (by simpa using hs') (Nat.sub_le _ _)⟩
+    · simp [hj] at h
+  · simp [hg] at h
+
+theorem jumpi_run {r r' : Frame.Running} {d w : U256} {rest : List U256}
+    (hs : r.state.stack = d :: w :: rest) (h : JumpOp.run r .jumpi = .ok r') :
+    r'.pc = (if w = 0 then r.pc + 1 else d.toNat) ∧ r'.context = r.context ∧
+      PopBurn [d, w] r.state r'.state := by
+  have hs' : r.state.machine.stack = d :: w :: rest := hs
+  simp only [JumpOp.run, JumpOp.runCore, Frame.State.pop, Frame.State.liftMachineValue,
+    Frame.State.chargeGas, Frame.State.liftMachine, Machine.pop, Machine.chargeGas, safeSub,
+    hs', Frame.State.withMachine, bind, Except.bind] at h
+  by_cases hg : Gas.high ≤ r.state.machine.gasLeft
+  · have pb : PopBurn [d, w] r.state { r.state with machine := { r.state.machine with stack := rest, gasLeft := r.state.machine.gasLeft - Gas.high } } :=
+      popBurn_intro (by simpa using hs') (Nat.sub_le _ _)
+    by_cases hw : w = 0
+    · simp only [hg, hw, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at h
+      subst h
+      exact ⟨by simp [hw], rfl, by simpa [hw] using pb⟩
+    · simp only [hg, hw, ↓reduceIte, Except.assert, pure, Except.pure] at h
+      by_cases hj : jumpable r.context.code d.toNat = true
+      · simp only [hj, ↓reduceIte, Except.ok.injEq] at h
+        subst h
+        exact ⟨by simp [hw], rfl, pb⟩
+      · simp [hj] at h
+  · simp [hg] at h
+
+/-! ### One non-jump step: its value and its abstract effect -/
+
+theorem nodeRun_plain {ctx : CallContext} {s s' : Frame.State} {op : PlainOp}
+    (run : NodeRun ctx s (.plain op) s') : ∃ pc, PlainOp.run ⟨pc, ctx, s⟩ op = .ok s' := by
+  cases run with
+  | next pc h => exact ⟨pc, (ofHalt_next h).1⟩
+  | callDone pc h => exact absurd h ofHalt_ne_spawn
+  | callRan pc h => exact absurd h ofHalt_ne_spawn
+
+theorem nodeRun_push {ctx : CallContext} {s s' : Frame.State} {bs : Bytes} {hb : bs.length ≤ 32}
+    (run : NodeRun ctx s (.push bs hb) s') : s'.stack = bs.toU256 :: s.stack := by
+  cases run with
+  | next pc h =>
+    have hrun := (ofHalt_next h).1
+    obtain ⟨m, hm, rfl⟩ := liftMachine_ok hrun
+    obtain ⟨_, args, rest, hs, -, hout, -⟩ := WordRow.step_ok hm
+    simp only [Words.toList, List.nil_append, NextOp.pushRow] at hs hout
+    rw [withMachine_stack, hout, ← hs]
+  | callDone pc h => exact absurd h ofHalt_ne_spawn
+  | callRan pc h => exact absurd h ofHalt_ne_spawn
+
+theorem nodeRun_binary {ctx : CallContext} {s s' : Frame.State} {op : PlainOp}
+    {f : U256 → U256 → U256} {cost : Nat} (hf : PlainOp.family op = .word (.binary f cost))
+    {x y : U256} {rest : List U256} (hs : s.stack = x :: y :: rest)
+    (run : NodeRun ctx s (.plain op) s') : s'.stack = f x y :: rest := by
+  obtain ⟨pc, h⟩ := nodeRun_plain run
+  simp only [PlainOp.run, PlainOp.runCore, hf, Family.run] at h
+  obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
+  obtain ⟨_, args, rest', hs', -, hout, -⟩ := WordRow.step_ok hm
+  rcases args with ⟨a, b⟩
+  simp only [WordRow.binary, Words.toList, List.cons_append, List.nil_append] at hs' hout
+  have hs'' : s.machine.stack = x :: y :: rest := hs
+  rw [hs''] at hs'
+  simp only [List.cons.injEq] at hs'
+  obtain ⟨rfl, rfl, rfl⟩ := hs'
+  rw [withMachine_stack, hout]
+
+theorem nodeRun_unary {ctx : CallContext} {s s' : Frame.State} {op : PlainOp}
+    {f : U256 → U256} {cost : Nat} (hf : PlainOp.family op = .word (.unary f cost))
+    {x : U256} {rest : List U256} (hs : s.stack = x :: rest)
+    (run : NodeRun ctx s (.plain op) s') : s'.stack = f x :: rest := by
+  obtain ⟨pc, h⟩ := nodeRun_plain run
+  simp only [PlainOp.run, PlainOp.runCore, hf, Family.run] at h
+  obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
+  obtain ⟨_, a, rest', hs', -, hout, -⟩ := WordRow.step_ok hm
+  have hs'' : s.machine.stack = x :: rest := hs
+  rw [hs''] at hs'
+  change x :: rest = ([a] : List U256) ++ rest' at hs'
+  change m.stack = f a :: rest' at hout
+  obtain ⟨hxa, hrr⟩ := List.cons.inj hs'
+  subst hrr
+  rw [hxa]
+  rw [withMachine_stack, hout]
+
+private theorem fold2 {ρ : U256} {ctx : CallContext} {s s' : Frame.State} {op : PlainOp}
+    {f : U256 → U256 → U256} {cost : Nat} (hf : PlainOp.family op = .word (.binary f cost))
+    {x y : U256} {tail : List AVal} {S base : List U256}
+    (hm : FrameMatches ρ (.const x :: .const y :: tail) S) (hs : s.stack = S ++ base)
+    (run : NodeRun ctx s (.plain op) s') : ∃ rest, s'.stack = f x y :: rest := by
+  cases hm with
+  | cons hx hm =>
+    cases hm with
+    | cons hy _ =>
+      simp only [AVal.Matches] at hx hy
+      subst hx hy
+      exact ⟨_, nodeRun_binary hf (by rw [hs]; rfl) run⟩
+
+private theorem fold1 {ρ : U256} {ctx : CallContext} {s s' : Frame.State} {op : PlainOp}
+    {f : U256 → U256} {cost : Nat} (hf : PlainOp.family op = .word (.unary f cost))
+    {x : U256} {tail : List AVal} {S base : List U256}
+    (hm : FrameMatches ρ (.const x :: tail) S) (hs : s.stack = S ++ base)
+    (run : NodeRun ctx s (.plain op) s') : ∃ rest, s'.stack = f x :: rest := by
+  cases hm with
+  | cons hx _ =>
+    simp only [AVal.Matches] at hx
+    subst hx
+    exact ⟨_, nodeRun_unary hf (by rw [hs]; rfl) run⟩
+
+/-- A folded constant is the word the step leaves on top. -/
+theorem foldConst_sound {ρ : U256} {n : NextOp} {a : List AVal} {S base : List U256}
+    {ctx : CallContext} {s s' : Frame.State} {c : U256}
+    (hf : foldConst n a = some c) (hm : FrameMatches ρ a S) (hs : s.stack = S ++ base)
+    (run : NodeRun ctx s n s') : ∃ rest, s'.stack = c :: rest := by
+  unfold foldConst at hf
+  split at hf <;> (try cases hf) <;> first
+    | exact fold2 rfl hm hs run
+    | exact fold1 (f := fun x => U256.eqCheck x 0) rfl hm hs run
+
+theorem absNext_nonpush {n : NextOp} (hn : ∀ bs h, n ≠ .push bs h) (a : List AVal) :
+    absNext n a = (nextShape n).bind fun sh =>
+      (absShape sh a).bind fun a' => some (foldTop (foldConst n a) a') := by
+  cases n with
+  | push bs h => exact absurd rfl (hn bs h)
+  | _ => rfl
+
+/-- **One accepted step keeps the frame invariant.** -/
+theorem absNext_sound {ρ : U256} {n : NextOp} {a a' : List AVal} {S base : List U256}
+    {ctx : CallContext} {s s' : Frame.State}
+    (law : MessageStackLaw ∨ ∀ x, n ≠ .message x)
+    (habs : absNext n a = some a') (hm : FrameMatches ρ a S) (hs : s.stack = S ++ base)
+    (run : NodeRun ctx s n s') : ∃ S', s'.stack = S' ++ base ∧ FrameMatches ρ a' S' := by
+  by_cases hp : ∃ bs h, n = .push bs h
+  · obtain ⟨bs, h, rfl⟩ := hp
+    simp only [absNext, Option.some.injEq] at habs
+    subst habs
+    refine ⟨bs.toU256 :: S, by rw [nodeRun_push run, hs]; rfl, List.Forall₂.cons rfl hm⟩
+  · have hn : ∀ bs h, n ≠ .push bs h := fun bs h e => hp ⟨bs, h, e⟩
+    rw [absNext_nonpush hn] at habs
+    simp only [Option.bind_eq_some_iff, Option.some.injEq] at habs
+    obtain ⟨sh, hsh, a0, ha0, rfl⟩ := habs
+    have hold := nodeRun_shape hsh law run
+    rw [hs] at hold
+    obtain ⟨S0, hS0, hm0⟩ := absShape_sound ha0 hm hold
+    cases hfc : foldConst n a with
+    | none => exact ⟨S0, hS0, by simpa [foldTop] using hm0⟩
+    | some c =>
+      obtain ⟨rest, hrest⟩ := foldConst_sound hfc hm hs run
+      cases hm0 with
+      | nil => exact ⟨[], hS0, .nil⟩
+      | @cons v w a0' S0' _ hrest' =>
+        have hw : w = c := by
+          have := hS0.symm.trans hrest
+          simp only [List.cons_append, List.cons.injEq] at this
+          exact this.1
+        subst hw
+        exact ⟨w :: S0', hS0, List.Forall₂.cons rfl hrest'⟩
+
+/-! ### What a stopping run does at one instruction -/
+
+theorem ofHalt_cases {pc : Nat} {x : Except (ExceptionalHalt × Frame.State) Frame.State} {st : Step}
+    (h : Step.ofHalt pc x = st) :
+    (∃ s, st = .next pc s) ∨ ∃ reason s, st = .exit (.halted reason s) := by
+  unfold Step.ofHalt at h
+  split at h
+  · exact .inr ⟨_, _, h.symm⟩
+  · exact .inl ⟨_, h.symm⟩
+
+theorem nextOp_step_cases (r : Frame.Running) (n : NextOp) :
+    (∃ s, NextOp.step r n = .next (r.pc + n.size) s) ∨
+    (∃ c p, NextOp.step r n = .spawn c p (r.pc + n.size)) ∨
+    ∃ reason s, NextOp.step r n = .exit (.halted reason s) := by
+  have key : ∀ x, (∃ s, Step.ofHalt (r.pc + n.size) x = .next (r.pc + n.size) s) ∨
+      (∃ c p, Step.ofHalt (r.pc + n.size) x = .spawn c p (r.pc + n.size)) ∨
+      ∃ reason s, Step.ofHalt (r.pc + n.size) x = .exit (.halted reason s) := by
+    intro x
+    rcases ofHalt_cases (x := x) (pc := r.pc + n.size) rfl with ⟨s, h⟩ | ⟨e, s, h⟩
+    · exact .inl ⟨s, h⟩
+    · exact .inr (.inr ⟨e, s, h⟩)
+  cases n with
+  | message x =>
+    simp only [NextOp.step]
+    cases MessageOp.step r.context r.state x with
+    | done res => exact key res
+    | spawn c p => exact .inr (.inl ⟨c, p, rfl⟩)
+  | _ => exact key _
+
+theorem resumeCaller_error_not_stops {rules : ForkRules} {child : Frame} {pending : Pending}
+    {result : Except Fault Frame.Result} {out : Except Fault Frame.Exit}
+    (h : resumeCaller rules child pending result = .error out) :
+    ∀ e, out = .ok e → ¬ Stops e := by
+  intro e he
+  subst he
+  unfold resumeCaller at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · cases h; exact id
+    · cases h
+
+/-- A stopping run at a non-jump operation takes one lifted step and goes on with fewer own
+steps. -/
+theorem run_of_nextOp {r : Frame.Running} {n : NextOp} {ex : Frame.Exit} (hstops : Stops ex)
+    (t : Frame.Run r (.exit (.ok ex))) (hs : step r = .ok (NextOp.step r n)) :
+    ∃ s', NodeRun r.context r.state n s' ∧
+      (NextOp.step r n = .next (r.pc + n.size) s' ∨
+        ∃ c p, NextOp.step r n = .spawn c p (r.pc + n.size)) ∧
+      ∃ rest : Frame.Run ⟨r.pc + n.size, r.context, s'⟩ (.exit (.ok ex)),
+        ownSteps rest < ownSteps t := by
+  rcases r with ⟨pc0, ctx, st⟩
+  cases t with
+  | halt h =>
+    rw [hs] at h
+    simp only [Except.map, Except.ok.injEq] at h
+    rcases nextOp_step_cases ⟨pc0, ctx, st⟩ n with ⟨s, h'⟩ | ⟨c, p, h'⟩ | ⟨e, s, h'⟩
+    · rw [h'] at h; cases h
+    · rw [h'] at h; cases h
+    · rw [h'] at h; cases h; exact absurd hstops id
+  | next h rest =>
+    rw [hs] at h
+    simp only [Except.ok.injEq] at h
+    rcases nextOp_step_cases ⟨pc0, ctx, st⟩ n with ⟨s, h'⟩ | ⟨c, p, h'⟩ | ⟨e, s, h'⟩
+    · rw [h'] at h
+      cases h
+      exact ⟨_, .next pc0 h', .inl h', rest, by simp [ownSteps]⟩
+    · rw [h'] at h; cases h
+    · rw [h'] at h; cases h
+  | callDone h he hr rest =>
+    rw [hs] at h
+    simp only [Except.ok.injEq] at h
+    rcases nextOp_step_cases ⟨pc0, ctx, st⟩ n with ⟨s, h'⟩ | ⟨c, p, h'⟩ | ⟨e, s, h'⟩
+    · rw [h'] at h; cases h
+    · rw [h'] at h
+      cases h
+      exact ⟨_, .callDone pc0 h' he hr, .inr ⟨_, _, h'⟩, rest, by simp [ownSteps]⟩
+    · rw [h'] at h; cases h
+  | callRan h he child hr rest =>
+    rw [hs] at h
+    simp only [Except.ok.injEq] at h
+    rcases nextOp_step_cases ⟨pc0, ctx, st⟩ n with ⟨s, h'⟩ | ⟨c, p, h'⟩ | ⟨e, s, h'⟩
+    · rw [h'] at h; cases h
+    · rw [h'] at h
+      cases h
+      exact ⟨_, .callRan pc0 h' he ⟨child⟩ hr, .inr ⟨_, _, h'⟩, rest, by simp [ownSteps]⟩
+    · rw [h'] at h; cases h
+  | callDoneEnd h he hr => exact absurd hstops (resumeCaller_error_not_stops hr ex rfl)
+  | callRanEnd h he child hr => exact absurd hstops (resumeCaller_error_not_stops hr ex rfl)
+
+/-- A stopping run at a jump operation jumps and goes on with fewer own steps. -/
+theorem run_of_jump {r : Frame.Running} {j : JumpOp} {ex : Frame.Exit} (hstops : Stops ex)
+    (t : Frame.Run r (.exit (.ok ex))) (hs : step r = .ok (Step.ofJump (JumpOp.run r j))) :
+    ∃ r', JumpOp.run r j = .ok r' ∧
+      ∃ rest : Frame.Run ⟨r'.pc, r.context, r'.state⟩ (.exit (.ok ex)),
+        ownSteps rest < ownSteps t := by
+  cases t with
+  | halt h =>
+    rw [hs] at h
+    simp only [Except.map, Except.ok.injEq] at h
+    unfold Step.ofJump at h
+    split at h
+    · cases h; exact absurd hstops id
+    · cases h
+  | next h rest =>
+    rw [hs] at h
+    simp only [Except.ok.injEq] at h
+    unfold Step.ofJump at h
+    split at h
+    · cases h
+    · rename_i r' hj
+      cases h
+      exact ⟨r', hj, rest, by simp [ownSteps]⟩
+  | callDone h =>
+    rw [hs] at h; simp only [Except.ok.injEq] at h; unfold Step.ofJump at h; split at h <;> cases h
+  | callRan h =>
+    rw [hs] at h; simp only [Except.ok.injEq] at h; unfold Step.ofJump at h; split at h <;> cases h
+  | callDoneEnd h =>
+    rw [hs] at h; simp only [Except.ok.injEq] at h; unfold Step.ofJump at h; split at h <;> cases h
+  | callRanEnd h =>
+    rw [hs] at h; simp only [Except.ok.injEq] at h; unfold Step.ofJump at h; split at h <;> cases h
+
+/-- A stopping run at a halting operation is that operation's exit. -/
+theorem run_of_halt {r : Frame.Running} {l : HaltOp} {ex : Frame.Exit}
+    (t : Frame.Run r (.exit (.ok ex))) (hs : step r = (HaltOp.run r.context r.state l).map Step.exit) :
+    HaltOp.run r.context r.state l = .ok ex := by
+  cases t with
+  | halt h =>
+    rw [hs] at h
+    cases hh : HaltOp.run r.context r.state l with
+    | error e => rw [hh] at h; cases h
+    | ok e => rw [hh] at h; simp only [Except.map, Except.ok.injEq, Step.exit.injEq] at h; rw [h]
+  | next h =>
+    rw [hs] at h; cases hh : HaltOp.run r.context r.state l <;> rw [hh] at h <;> cases h
+  | callDone h =>
+    rw [hs] at h; cases hh : HaltOp.run r.context r.state l <;> rw [hh] at h <;> cases h
+  | callRan h =>
+    rw [hs] at h; cases hh : HaltOp.run r.context r.state l <;> rw [hh] at h <;> cases h
+  | callDoneEnd h =>
+    rw [hs] at h; cases hh : HaltOp.run r.context r.state l <;> rw [hh] at h <;> cases h
+  | callRanEnd h =>
+    rw [hs] at h; cases hh : HaltOp.run r.context r.state l <;> rw [hh] at h <;> cases h
+
+/-- A stopping run never reaches an undecodable byte. -/
+theorem run_not_undefined {r : Frame.Running} {ex : Frame.Exit} (hstops : Stops ex)
+    (t : Frame.Run r (.exit (.ok ex))) (hs : step r = .ok (.exit (.halted (.invalidOpcode .none) r.state))) :
+    False := by
+  cases t with
+  | halt h =>
+    rw [hs] at h
+    simp only [Except.map, Except.ok.injEq, Step.exit.injEq] at h
+    subst h
+    exact hstops
+  | next h => rw [hs] at h; cases h
+  | callDone h => rw [hs] at h; cases h
+  | callRan h => rw [hs] at h; cases h
+  | callDoneEnd h => rw [hs] at h; cases h
+  | callRanEnd h => rw [hs] at h; cases h
+
+/-! ### Frames at jumps and calls -/
+
+lemma cert_pair_mem : ∀ (c : Cert) (k : Nat) (e : Entry) (f : SFunc),
+    c.entries[k]? = some e → c.prog[k]? = some f → List.Mem (e, f) c
+  | [], _, _, _, he, _ => by simp [Cert.entries] at he
+  | (e0, f0) :: c, 0, e, f, he, hf => by
+      simp only [Cert.entries, Cert.prog, List.map_cons,
+        List.getElem?_cons_zero, Option.some.injEq] at he hf
+      cases he; cases hf; exact List.mem_cons_self
+  | (e0, f0) :: c, k + 1, e, f, he, hf => by
+      apply List.mem_cons_of_mem
+      apply cert_pair_mem c k e f
+      · simpa [Cert.entries] using he
+      · simpa [Cert.prog] using hf
+
+lemma cert_prog_of_entry : ∀ (c : Cert) (k : Nat) (e : Entry),
+    c.entries[k]? = some e → ∃ f, c.prog[k]? = some f
+  | [], _, _, he => by simp [Cert.entries] at he
+  | (e0, f0) :: c, 0, e, he => ⟨f0, by simp [Cert.prog]⟩
+  | (e0, f0) :: c, k + 1, e, he => by
+      obtain ⟨f, hf⟩ := cert_prog_of_entry c k e (by simpa [Cert.entries] using he)
+      exact ⟨f, by simpa [Cert.prog] using hf⟩
+
+/-- Every entry's tree checks. -/
+def Cert.Checked (code : ByteArray) (c : Cert) : Prop :=
+  ∀ (k : Nat) (e : Entry) (f : SFunc), c.entries[k]? = some e → c.prog[k]? = some f →
+    checkNode code c.entries e.rets e.pc e.frame f = true
+
+lemma Cert.checked_of_check {code : ByteArray} {c : Cert} (hc : Cert.check code c = true) :
+    Cert.Checked code c := by
+  intro k e f he hf
+  have hmem := cert_pair_mem c k e f he hf
+  simp only [Cert.check, Bool.and_eq_true] at hc
+  exact List.all_eq_true.mp hc.2 (e, f) hmem
+
+lemma frameMatches_gotoCompat {ρ : U256} :
+    ∀ {a e : List AVal} {s : List U256}, gotoCompat a e = true → FrameMatches ρ a s →
+      FrameMatches ρ e s := by
+  intro a
+  induction a with
+  | nil =>
+    intro e s hg hm
+    cases e with
+    | nil => exact hm
+    | cons e es => simp [gotoCompat] at hg
+  | cons av a ih =>
+    intro e s hg hm
+    cases e with
+    | nil => simp [gotoCompat] at hg
+    | cons ev es =>
+      cases hm with
+      | cons hhead htail =>
+        cases av <;> cases ev <;>
+          simp_all only [FrameMatches, AVal.Matches, gotoCompat, Bool.and_eq_true, beq_iff_eq,
+            List.forall₂_cons, and_self, Bool.false_eq_true, true_and]
+
+lemma ret_mem_of_gotoCompat : ∀ {a e : List AVal},
+    gotoCompat a e = true → AVal.ret ∈ e → AVal.ret ∈ a := by
+  intro a
+  induction a with
+  | nil =>
+    intro e hg hm
+    cases e with
+    | nil => simp at hm
+    | cons e es => simp [gotoCompat] at hg
+  | cons av a ih =>
+    intro e hg hm
+    cases e with
+    | nil => simp [gotoCompat] at hg
+    | cons ev es =>
+      cases av <;> cases ev <;>
+        simp_all only [List.mem_cons, reduceCtorEq, false_or, gotoCompat, Bool.and_eq_true,
+          beq_iff_eq, true_or, Bool.false_eq_true] <;>
+        first | exact ih hg.2 hm | exact ih hg hm
+
+lemma frameMatches_callCompat {r ρ : U256} :
+    ∀ {a e : List AVal} {s : List U256},
+      callCompat r a e = true → FrameMatches ρ a s →
+      ∃ sf sr, s = sf ++ sr ∧ FrameMatches r e sf ∧
+        FrameMatches ρ (a.drop e.length) sr := by
+  intro a
+  induction a with
+  | nil =>
+    intro e s hc hm
+    cases e with
+    | nil => exact ⟨[], s, by simp, .nil, by simpa using hm⟩
+    | cons ev es => simp [callCompat] at hc
+  | cons av a ih =>
+    intro e s hc hm
+    cases e with
+    | nil => exact ⟨[], s, by simp, .nil, by simpa using hm⟩
+    | cons ev es =>
+      cases s with
+      | nil => cases hm
+      | cons w s =>
+        cases hm with
+        | cons hhead htail =>
+          cases av <;> cases ev <;>
+            simp only [callCompat, Bool.and_eq_true, beq_iff_eq, Bool.false_eq_true] at hc
+          all_goals
+            have hcall : callCompat r a es = true := by
+              first | exact hc.2 | exact hc
+            rcases ih hcall htail with ⟨sf, sr, hs, hf, hr⟩
+            refine ⟨w :: sf, sr, ?_, ?_, ?_⟩
+            · simp only [hs, List.cons_append]
+            · apply List.Forall₂.cons
+              · first
+                | simpa only [AVal.Matches, hc.1] using hhead
+                | trivial
+              · exact hf
+            · simpa only [List.length_cons, List.drop_succ_cons] using hr
+
+lemma ret_not_mem_of_findIdx_none {xs : List AVal}
+    (h : xs.findIdx? (· == .ret) = none) : AVal.ret ∉ xs := by
+  intro hx
+  have hf := (List.findIdx?_eq_none_iff.mp h) _ hx
+  simp at hf
+
+lemma frameMatches_unk_length {ρ : U256} : ∀ s : List U256,
+    FrameMatches ρ (List.replicate s.length .unk) s
+  | [] => .nil
+  | _ :: s => List.Forall₂.cons trivial (frameMatches_unk_length s)
+
+/-- An abstract step introduces no return address. -/
+lemma ret_mem_of_absNext {n : NextOp} {a a' : List AVal} (h : absNext n a = some a')
+    (hr : AVal.ret ∈ a') : AVal.ret ∈ a := by
+  by_cases hp : ∃ bs h, n = .push bs h
+  · obtain ⟨bs, hb, rfl⟩ := hp
+    simp only [absNext, Option.some.injEq] at h
+    subst h
+    simpa using hr
+  · rw [absNext_nonpush (fun bs h e => hp ⟨bs, h, e⟩)] at h
+    simp only [Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨sh, -, a0, ha0, rfl⟩ := h
+    have hr0 : AVal.ret ∈ a0 := by
+      cases hf : foldConst n a with
+      | none => simpa [hf, foldTop] using hr
+      | some c =>
+        rw [hf] at hr
+        cases a0 with
+        | nil => simpa [foldTop] using hr
+        | cons v a0 => simp [foldTop] at hr; exact List.mem_cons_of_mem _ hr
+    cases sh with
+    | pops k push =>
+      simp only [absShape] at ha0
+      split at ha0
+      · cases ha0
+        cases push <;> simp at hr0
+        · exact List.mem_of_mem_drop hr0
+        · exact List.mem_of_mem_drop hr0
+      · cases ha0
+    | shuffle sh =>
+      cases sh with
+      | dup i =>
+        simp only [absShape, Option.map_eq_some_iff] at ha0
+        obtain ⟨v, hv, rfl⟩ := ha0
+        rcases List.mem_cons.mp hr0 with h | h
+        · subst h; exact List.mem_of_getElem? hv
+        · exact h
+      | swap i =>
+        simp only [absShape] at ha0
+        cases a with
+        | nil => simp [Jaune.List.swap] at ha0
+        | cons x xs =>
+          simp only [Jaune.List.swap, Option.bind_eq_bind] at ha0
+          cases hk : xs[i]? with
+          | none => simp [hk] at ha0
+          | some y =>
+            rw [hk] at ha0
+            simp only [Option.bind_some, Option.some.injEq] at ha0
+            subst ha0
+            rcases List.mem_cons.mp hr0 with h | h
+            · subst h; exact List.mem_cons_of_mem _ (List.mem_of_getElem? hk)
+            · rcases List.mem_or_eq_of_mem_set h with h | h
+              · exact List.mem_cons_of_mem _ h
+              · subst h; exact List.mem_cons_self
+      | exchange i j => simp [absShape] at ha0
+
+theorem treeNoMessage_next {n : NextOp} {f : SFunc} (h : treeNoMessage (.next n f) = true) :
+    (∀ x, n ≠ .message x) ∧ treeNoMessage f = true := by
+  cases n <;> simp_all [treeNoMessage]
+
+/-- `PC` pushes the program counter it runs at. -/
+theorem pc_step_stack {pc : Nat} {ctx : CallContext} {s s' : Frame.State} {pc' : Nat}
+    (h : NextOp.step ⟨pc, ctx, s⟩ (.plain .pc) = .next pc' s') :
+    s'.stack = pc.toU256 :: s.stack := by
+  have hrun := (ofHalt_next h).1
+  obtain ⟨m, hm, rfl⟩ := liftMachine_ok hrun
+  obtain ⟨_, args, rest, hs, -, hout, -⟩ := WordRow.step_ok hm
+  change s.machine.stack = [] ++ rest at hs
+  change m.stack = pc.toU256 :: rest at hout
+  rw [withMachine_stack, hout]
+  simpa using hs.symm
+
+/-! ### The recursion -/
+
+/-- The recursion invariant. For a stopping run at a node checked with frame `a` and return
+arity `m`: the node's synthetic run stops with the run's exit, or the current function returns:
+then `.ret` occurs in the frame, the synthetic run returns `s'` whose stack is `S' ++ base` with
+`S'.length = m`, and the rest of the run from `ρ` has strictly fewer own steps. -/
+def NodeClaim (code : ByteArray) (c : Cert) (ex : Frame.Exit) {r : Frame.Running}
+    (t : Frame.Run r (.exit (.ok ex))) : Prop :=
+  r.context.code = code →
+  ∀ (m : Nat) (a : List AVal) (f : SFunc) (ρ : U256) (S base : List U256),
+    (MessageStackLaw ∨ treeNoMessage f = true) →
+    checkNode code c.entries m r.pc a f = true →
+    r.state.stack = S ++ base → FrameMatches ρ a S →
+    SFunc.Run c.prog r.context r.state f (.halted ex) ∨
+    (AVal.ret ∈ a ∧ ∃ (s' : Frame.State) (S' : List U256)
+      (t' : Frame.Run ⟨ρ.toNat, r.context, s'⟩ (.exit (.ok ex))),
+      ownSteps t' < ownSteps t ∧ SFunc.Run c.prog r.context r.state f (.returned s') ∧
+      s'.stack = S' ++ base ∧ S'.length = m)
+
+private theorem popBurn_stack {xs : List U256} {s s' : Frame.State} (h : PopBurn xs s s') :
+    s.stack = xs ++ s'.stack := h.machine.stack
+
+private theorem burn_stack {s s' : Frame.State} (h : Burn s s') : s'.stack = s.stack :=
+  h.machine.stack.symm
+
+private theorem lane_prog {c : Cert} (hlaw : MessageStackLaw ∨ ProgNoMessage c.prog) {k : Nat}
+    {g : SFunc} (hg : c.prog[k]? = some g) : MessageStackLaw ∨ treeNoMessage g = true :=
+  hlaw.imp id fun h => h k g hg
+
+theorem node_sound {code : ByteArray} {c : Cert} {ex : Frame.Exit} (hc : Cert.Checked code c)
+    (hstops : Stops ex) (hlaw : MessageStackLaw ∨ ProgNoMessage c.prog) :
+    ∀ (N : Nat) {r : Frame.Running} (t : Frame.Run r (.exit (.ok ex))), ownSteps t < N →
+      NodeClaim code c ex t
+  | 0, _, _, hN => absurd hN (Nat.not_lt_zero _)
+  | N + 1, r, t, hN => by
+    have IH : ∀ {r' : Frame.Running} (t' : Frame.Run r' (.exit (.ok ex))),
+        ownSteps t' < ownSteps t → NodeClaim code c ex t' :=
+      fun t' h => node_sound hc hstops hlaw N t' (by omega)
+    intro hcode m a f ρ S base hlane hcheck hs hm
+    cases f with
+    | next n f =>
+      simp only [checkNode, Bool.and_eq_true] at hcheck
+      obtain ⟨⟨hat, -⟩, hrest⟩ := hcheck
+      cases ha : absNext n a with
+      | none => rw [ha] at hrest; cases hrest
+      | some a' =>
+        rw [ha] at hrest
+        have hop : NextOp.At r.context.code r.pc n := by
+          show r.context.code.getOp r.pc = _; rw [hcode]; exact getOp_of_nextAt hat
+        obtain ⟨s', hrun, -, rest, hlt⟩ := run_of_nextOp hstops t (step_of_next hop)
+        have hl : (MessageStackLaw ∨ ∀ x, n ≠ .message x) ∧
+            (MessageStackLaw ∨ treeNoMessage f = true) := by
+          rcases hlane with h | h
+          · exact ⟨.inl h, .inl h⟩
+          · exact ⟨.inr (treeNoMessage_next h).1, .inr (treeNoMessage_next h).2⟩
+        obtain ⟨S', hs', hm'⟩ := absNext_sound hl.1 ha hm hs hrun
+        rcases IH rest hlt hcode m a' f ρ S' base hl.2 hrest hs' hm' with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+        · exact .inl (.next hrun h)
+        · exact .inr ⟨ret_mem_of_absNext ha hret, s'', S'', t', by omega, .next hrun hr, hs'', hlen⟩
+    | last l =>
+      simp only [checkNode] at hcheck
+      have hop : HaltOp.At r.context.code r.pc l := by
+        show r.context.code.getOp r.pc = _; rw [hcode]; exact getOp_of_haltAt hcheck
+      exact .inl (.last (run_of_halt t (step_of_halt hop)))
+    | dest f =>
+      simp only [checkNode, Bool.and_eq_true] at hcheck
+      obtain ⟨hat, hrest⟩ := hcheck
+      have hop : r.context.code.getOp r.pc = some (.jump .jumpdest) := by
+        rw [hcode]; exact getOp_of_jumpAt hat
+      obtain ⟨r', hj, rest, hlt⟩ := run_of_jump hstops t (step_of_jumpOp hop)
+      obtain ⟨hpc, -, hb⟩ := jumpdest_run hj
+      have hs' : r'.state.stack = S ++ base := by rw [burn_stack hb, hs]
+      rw [← hpc] at hrest
+      have hlane' : MessageStackLaw ∨ treeNoMessage f = true := hlane
+      rcases IH rest hlt hcode m a f ρ S base hlane' hrest hs' hm with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+      · exact .inl (.dest hb h)
+      · exact .inr ⟨hret, s'', S'', t', by omega, .dest hb hr, hs'', hlen⟩
+    | branch f g =>
+      simp only [checkNode] at hcheck
+      match a, hm, hcheck with
+      | .const tv :: v :: a', hm, hcheck =>
+        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcheck
+        obtain ⟨⟨hat, hf⟩, hg⟩ := hcheck
+        cases hm with
+        | @cons _ w1 _ S1 hw1 hm1 =>
+          cases hm1 with
+          | @cons _ w2 _ S0 hw2 hm0 =>
+            simp only [AVal.Matches] at hw1
+            subst w1
+            have hop : r.context.code.getOp r.pc = some (.jump .jumpi) := by
+              rw [hcode]; exact getOp_of_jumpAt hat
+            obtain ⟨r', hj, rest, hlt⟩ := run_of_jump hstops t (step_of_jumpOp hop)
+            obtain ⟨hpc, -, pb⟩ := jumpi_run (by rw [hs]; rfl) hj
+            have hs' : r'.state.stack = S0 ++ base := by
+              have := popBurn_stack pb
+              rw [hs] at this
+              simpa using this.symm
+            have hlf : MessageStackLaw ∨ treeNoMessage f = true :=
+              hlane.imp id fun h => by simp [treeNoMessage] at h; exact h.1
+            have hlg : MessageStackLaw ∨ treeNoMessage g = true :=
+              hlane.imp id fun h => by simp [treeNoMessage] at h; exact h.2
+            by_cases hw : w2 = 0
+            · subst hw
+              have hf' : checkNode code c.entries m (r.pc + 1) a' f = true := by
+                rcases hf with h | h
+                · cases v <;> simp_all [AVal.jumps?, AVal.Matches]
+                · exact h
+              simp only [↓reduceIte] at hpc
+              rw [← hpc] at hf'
+              rcases IH rest hlt hcode m a' f ρ S0 base hlf hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+              · exact .inl (.zero tv pb h)
+              · exact .inr ⟨by simp [hret], s'', S'', t', by omega, .zero tv pb hr, hs'', hlen⟩
+            · have hg' : checkNode code c.entries m tv.toNat a' g = true := by
+                rcases hg with h | h
+                · cases v <;> simp_all [AVal.jumps?, AVal.Matches]
+                · exact h
+              simp only [hw, ↓reduceIte] at hpc
+              rw [← hpc] at hg'
+              rcases IH rest hlt hcode m a' g ρ S0 base hlg hg' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+              · exact .inl (.succ tv w2 hw pb h)
+              · exact .inr ⟨by simp [hret], s'', S'', t', by omega, .succ tv w2 hw pb hr, hs'', hlen⟩
+      | [], _, hcheck => simp at hcheck
+      | [_], _, hcheck => simp at hcheck
+      | .ret :: _ :: _, _, hcheck => simp at hcheck
+      | .unk :: _ :: _, _, hcheck => simp at hcheck
+    | branchTo f k =>
+      simp only [checkNode] at hcheck
+      cases hes : c.entries[k]? with
+      | none => rw [hes] at hcheck; split at hcheck <;> simp_all
+      | some e =>
+        rw [hes] at hcheck
+        match a, hm, hcheck with
+        | .const tv :: v :: a', hm, hcheck =>
+          simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcheck
+          obtain ⟨⟨⟨⟨hat, hepc⟩, herets⟩, hgoto⟩, hf⟩ := hcheck
+          cases hm with
+          | @cons _ w1 _ S1 hw1 hm1 =>
+            cases hm1 with
+            | @cons _ w2 _ S0 hw2 hm0 =>
+              simp only [AVal.Matches] at hw1
+              subst w1
+              have hop : r.context.code.getOp r.pc = some (.jump .jumpi) := by
+                rw [hcode]; exact getOp_of_jumpAt hat
+              obtain ⟨r', hj, rest, hlt⟩ := run_of_jump hstops t (step_of_jumpOp hop)
+              obtain ⟨hpc, -, pb⟩ := jumpi_run (by rw [hs]; rfl) hj
+              have hs' : r'.state.stack = S0 ++ base := by
+                have := popBurn_stack pb
+                rw [hs] at this
+                simpa using this.symm
+              by_cases hw : w2 = 0
+              · subst hw
+                have hf' : checkNode code c.entries m (r.pc + 1) a' f = true := by
+                  rcases hf with h | h
+                  · cases v <;> simp_all [AVal.jumps?, AVal.Matches]
+                  · exact h
+                simp only [↓reduceIte] at hpc
+                rw [← hpc] at hf'
+                have hlf : MessageStackLaw ∨ treeNoMessage f = true := hlane
+                rcases IH rest hlt hcode m a' f ρ S0 base hlf hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+                · exact .inl (.toZero tv pb h)
+                · exact .inr ⟨by simp [hret], s'', S'', t', by omega, .toZero tv pb hr, hs'', hlen⟩
+              · simp only [hw, ↓reduceIte] at hpc
+                obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
+                have hcg := hc k e g hes hg
+                rw [herets, hepc, ← hpc] at hcg
+                rcases IH rest hlt hcode m e.frame g ρ S0 base (lane_prog hlaw hg) hcg hs'
+                    (frameMatches_gotoCompat hgoto hm0) with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+                · exact .inl (.toSucc tv w2 hw hg pb h)
+                · exact .inr ⟨by simp [ret_mem_of_gotoCompat hgoto hret], s'', S'', t', by omega,
+                    .toSucc tv w2 hw hg pb hr, hs'', hlen⟩
+        | [], _, hcheck => simp at hcheck
+        | [_], _, hcheck => simp at hcheck
+        | .ret :: _ :: _, _, hcheck => simp at hcheck
+        | .unk :: _ :: _, _, hcheck => simp at hcheck
+    | jump k =>
+      simp only [checkNode] at hcheck
+      cases hes : c.entries[k]? with
+      | none => rw [hes] at hcheck; split at hcheck <;> simp_all
+      | some e =>
+        rw [hes] at hcheck
+        match a, hm, hcheck with
+        | .const tv :: a', hm, hcheck =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at hcheck
+          obtain ⟨⟨⟨hat, hepc⟩, herets⟩, hgoto⟩ := hcheck
+          cases hm with
+          | @cons _ w1 _ S0 hw1 hm0 =>
+            simp only [AVal.Matches] at hw1
+            subst w1
+            have hop : r.context.code.getOp r.pc = some (.jump .jump) := by
+              rw [hcode]; exact getOp_of_jumpAt hat
+            obtain ⟨r', hj, rest, hlt⟩ := run_of_jump hstops t (step_of_jumpOp hop)
+            obtain ⟨hpc, -, pb⟩ := jump_run (by rw [hs]; rfl) hj
+            have hs' : r'.state.stack = S0 ++ base := by
+              have := popBurn_stack pb
+              rw [hs] at this
+              simpa using this.symm
+            obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
+            have hcg := hc k e g hes hg
+            rw [herets, hepc, ← hpc] at hcg
+            rcases IH rest hlt hcode m e.frame g ρ S0 base (lane_prog hlaw hg) hcg hs'
+                (frameMatches_gotoCompat hgoto hm0) with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+            · exact .inl (.jump tv hg pb h)
+            · exact .inr ⟨by simp [ret_mem_of_gotoCompat hgoto hret], s'', S'', t', by omega,
+                .jump tv hg pb hr, hs'', hlen⟩
+        | [], _, hcheck => simp at hcheck
+        | .ret :: _, _, hcheck => simp at hcheck
+        | .unk :: _, _, hcheck => simp at hcheck
+    | callNext k f =>
+      simp only [checkNode] at hcheck
+      cases hes : c.entries[k]? with
+      | none => rw [hes] at hcheck; split at hcheck <;> simp_all
+      | some e =>
+        rw [hes] at hcheck
+        match a, f, hm, hcheck, hlane with
+        | .const tv :: a', .dest f0, hm, hcheck, hlane =>
+          simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcheck
+          obtain ⟨⟨⟨hat, hepc⟩, hlenle⟩, hcall⟩ := hcheck
+          cases hm with
+          | @cons _ w1 _ S0 hw1 hm0 =>
+            simp only [AVal.Matches] at hw1
+            subst w1
+            have hop : r.context.code.getOp r.pc = some (.jump .jump) := by
+              rw [hcode]; exact getOp_of_jumpAt hat
+            obtain ⟨r', hj, rest, hlt⟩ := run_of_jump hstops t (step_of_jumpOp hop)
+            obtain ⟨hpc, -, pb⟩ := jump_run (by rw [hs]; rfl) hj
+            have hs' : r'.state.stack = S0 ++ base := by
+              have := popBurn_stack pb
+              rw [hs] at this
+              simpa using this.symm
+            obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
+            have hcg := hc k e g hes hg
+            rw [hepc, ← hpc] at hcg
+            have hlf : MessageStackLaw ∨ treeNoMessage (.dest f0) = true := hlane
+            cases hidx : e.frame.findIdx? (· == .ret) with
+            | none =>
+              rw [hidx] at hcall
+              obtain ⟨sf, sr, rfl, hmf, -⟩ := frameMatches_callCompat hcall hm0
+              rcases IH rest hlt hcode e.rets e.frame g 0 sf (sr ++ base) (lane_prog hlaw hg) hcg
+                  (by rw [hs']; simp) hmf with h | ⟨hret, -⟩
+              · exact .inl (.callHalt tv hg pb h)
+              · exact absurd hret (ret_not_mem_of_findIdx_none hidx)
+            | some i =>
+              rw [hidx] at hcall
+              dsimp only at hcall
+              split at hcall
+              · rename_i rr _
+                simp only [Bool.and_eq_true] at hcall
+                obtain ⟨hcc, hcont⟩ := hcall
+                obtain ⟨sf, sr, rfl, hmf, hmr⟩ := frameMatches_callCompat hcc hm0
+                rcases IH rest hlt hcode e.rets e.frame g rr sf (sr ++ base) (lane_prog hlaw hg) hcg
+                    (by rw [hs']; simp) hmf with h | ⟨-, s1, S1, t1, hlt1, hr1, hs1, hlen1⟩
+                · exact .inl (.callHalt tv hg pb h)
+                · have hm2 : FrameMatches ρ (List.replicate e.rets .unk ++ a'.drop e.frame.length)
+                      (S1 ++ sr) := by
+                    rw [← hlen1]
+                    exact List.rel_append (frameMatches_unk_length S1) hmr
+                  rcases IH t1 (by omega) hcode m _ (.dest f0) ρ (S1 ++ sr) base hlf hcont
+                      (by rw [hs1]; simp) hm2 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+                  · exact .inl (.callRet tv hg pb hr1 h)
+                  · refine .inr ⟨?_, s'', S'', t', by omega, .callRet tv hg pb hr1 hr, hs'', hlen⟩
+                    rcases List.mem_append.mp hret with h | h
+                    · simp at h
+                    · exact List.mem_cons_of_mem _ (List.mem_of_mem_drop h)
+              · simp at hcall
+        | [], _, _, hcheck, _ => simp at hcheck
+        | .ret :: _, _, _, hcheck, _ => simp at hcheck
+        | .unk :: _, _, _, hcheck, _ => simp at hcheck
+        | .const _ :: _, .branch _ _, _, hcheck, _ => simp at hcheck
+        | .const _ :: _, .branchTo _ _, _, hcheck, _ => simp at hcheck
+        | .const _ :: _, .last _, _, hcheck, _ => simp at hcheck
+        | .const _ :: _, .next _ _, _, hcheck, _ => simp at hcheck
+        | .const _ :: _, .jump _, _, hcheck, _ => simp at hcheck
+        | .const _ :: _, .callNext _ _, _, hcheck, _ => simp at hcheck
+        | .const _ :: _, .ret, _, hcheck, _ => simp at hcheck
+        | .const _ :: _, .pcAt _ _, _, hcheck, _ => simp at hcheck
+        | .const _ :: _, .undefined, _, hcheck, _ => simp at hcheck
+    | ret =>
+      simp only [checkNode] at hcheck
+      match a, hm, hcheck with
+      | .ret :: a', hm, hcheck =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hcheck
+        obtain ⟨hat, hlen⟩ := hcheck
+        cases hm with
+        | @cons _ w _ S0 hw hm0 =>
+          simp only [AVal.Matches] at hw
+          subst w
+          have hop : r.context.code.getOp r.pc = some (.jump .jump) := by
+            rw [hcode]; exact getOp_of_jumpAt hat
+          obtain ⟨r', hj, rest, hlt⟩ := run_of_jump hstops t (step_of_jumpOp hop)
+          obtain ⟨hpc, -, pb⟩ := jump_run (by rw [hs]; rfl) hj
+          rcases r' with ⟨pc', ctx', st'⟩
+          simp only at hpc pb rest hlt
+          subst hpc
+          have hs' : st'.stack = S0 ++ base := by
+            have := popBurn_stack pb
+            rw [hs] at this
+            simpa using this.symm
+          refine .inr ⟨List.mem_cons_self, st', S0, rest, hlt, .ret ρ pb, hs', ?_⟩
+          rw [← hlen]; exact (FrameMatches.length hm0).symm
+      | [], _, hcheck => simp at hcheck
+      | .const _ :: _, _, hcheck => simp at hcheck
+      | .unk :: _, _, hcheck => simp at hcheck
+    | pcAt p f =>
+      simp only [checkNode, Bool.and_eq_true, beq_iff_eq] at hcheck
+      obtain ⟨⟨hat, rfl⟩, hrest⟩ := hcheck
+      have hop : NextOp.At r.context.code r.pc (.plain .pc) := by
+        show r.context.code.getOp r.pc = _; rw [hcode]; exact getOp_of_nextAt hat
+      obtain ⟨s', hrun, hstep, rest, hlt⟩ := run_of_nextOp hstops t (step_of_next hop)
+      have hstep' : NextOp.step ⟨r.pc, r.context, r.state⟩ (.plain .pc) = .next (r.pc + 1) s' := by
+        rcases hstep with h | ⟨c', p', h⟩
+        · exact h
+        · exact absurd h ofHalt_ne_spawn
+      have hs' : s'.stack = r.pc.toU256 :: S ++ base := by rw [pc_step_stack hstep', hs]; rfl
+      have hlane' : MessageStackLaw ∨ treeNoMessage f = true := hlane
+      rcases IH rest hlt hcode m _ f ρ (r.pc.toU256 :: S) base hlane' hrest hs'
+          (List.Forall₂.cons rfl hm) with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+      · exact .inl (.pcAt hrun hstep' h)
+      · refine .inr ⟨?_, s'', S'', t', by omega, .pcAt hrun hstep' hr, hs'', hlen⟩
+        simpa using hret
+    | undefined =>
+      simp only [checkNode, Option.isNone_iff_eq_none] at hcheck
+      exact (run_not_undefined hstops t
+        (step_of_getOp_none (by rw [hcode]; exact hcheck))).elim
+
+/-! ### The lifting theorem -/
+
+/-- A certificate decides `ProgNoMessage` by kernel evaluation of `fs.all treeNoMessage`. -/
+theorem progNoMessage_of_all {fs : List SFunc} (h : fs.all treeNoMessage = true) :
+    ProgNoMessage fs :=
+  fun _ _ hg => List.all_eq_true.mp h _ (List.mem_of_getElem? hg)
+
+/-- **The lifting theorem.** A run of certified bytes from pc `0` that stops (finishes or
+reverts) is a run of the certified program, on every fork. The frame's initial stack is the
+untouched base of the recursion, so it may be anything. A certificate with a message node also
+needs `MessageStackLaw`, the stack law of `MessageOp.step` owed by Jaune. -/
+theorem lift_sound {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
+    (hlaw : MessageStackLaw ∨ ProgNoMessage c.prog)
+    {r : Frame.Running} {ex : Frame.Exit} (hcode : r.context.code = code) (hpc : r.pc = 0)
+    (hstops : Stops ex) (t : Frame.Run r (.exit (.ok ex))) :
+    SProg.Run c.prog r.context r.state ex := by
+  cases c with
+  | nil => simp [Cert.check] at hc
+  | cons p c' =>
+    rcases p with ⟨e, f⟩
+    have hstart : e.pc = 0 ∧ e.frame = [] := by
+      simp only [Cert.check, Bool.and_eq_true, beq_iff_eq, List.beq_nil_eq,
+        List.isEmpty_iff] at hc
+      exact hc.1
+    have hck := Cert.checked_of_check hc 0 e f rfl rfl
+    rw [hstart.1, hstart.2, ← hpc] at hck
+    have hlane : MessageStackLaw ∨ treeNoMessage f = true := lane_prog hlaw (k := 0) rfl
+    rcases node_sound (Cert.checked_of_check hc) hstops hlaw (ownSteps t + 1) t (by omega) hcode
+        e.rets [] f 0 [] r.state.stack hlane hck rfl .nil with h | ⟨hret, -⟩
+    · exact ⟨f, rfl, h⟩
+    · simp at hret
+
+/-- `lift_sound` for a certificate with no message node, on every fork, with no premise. -/
+theorem lift_sound_noMessage {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
+    (hno : c.prog.all treeNoMessage = true)
+    {r : Frame.Running} {ex : Frame.Exit} (hcode : r.context.code = code) (hpc : r.pc = 0)
+    (hstops : Stops ex) (t : Frame.Run r (.exit (.ok ex))) :
+    SProg.Run c.prog r.context r.state ex :=
+  lift_sound hc (.inr (progNoMessage_of_all hno)) hcode hpc hstops t
+
+end Blanc.Lift
