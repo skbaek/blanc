@@ -214,16 +214,26 @@ mrev:
   PUSH1 0x40 PUSH2 0xff40 MLOAD SUB PUSH1 0x40 REVERT
 """
 
+# The swallower: forwards its calldata and value to the manager and succeeds whatever the call
+# did (a reverted subframe inside a successful run).
+SWALLOW = f"""
+  CALLDATASIZE PUSH0 PUSH0 CALLDATACOPY
+  PUSH0 PUSH0 CALLDATASIZE PUSH0 CALLVALUE PUSH20 {MANAGER:#x} GAS CALL
+  POP STOP
+"""
+
+FAILFILE = Path(__file__).resolve().parents[2] / "Blanc/Uniswap/V4/Exec/HookFail.lean"
 HOOKFILE = Path(__file__).resolve().parents[2] / "Blanc/Uniswap/V4/Exec/Hook.lean"
 HARNESS = Path(__file__).resolve().parents[2] / "Blanc/Uniswap/V4/Exec/Harness.lean"
 
 
 def main() -> int:
     router, token, hook = assemble(ROUTER).hex(), assemble(TOKEN).hex(), assemble(HOOK).hex()
+    swallow = assemble(SWALLOW).hex()
     if "--check" in sys.argv:
         ok = True
         for name, hx, f in (("routerCodeHex", router, HARNESS), ("tokenCodeHex", token, HARNESS),
-                            ("hookCodeHex", hook, HOOKFILE)):
+                            ("hookCodeHex", hook, HOOKFILE), ("swallowCodeHex", swallow, FAILFILE)):
             text = f.read_text() if f.exists() else ""
             m = re.search(name + r' : String :=\s*"([0-9a-f]*)"', text)
             same = bool(m) and m.group(1) == hx
@@ -233,6 +243,7 @@ def main() -> int:
     print("router", len(router) // 2, router)
     print("token", len(token) // 2, token)
     print("hook", len(hook) // 2, hook)
+    print("swallow", len(swallow) // 2, swallow)
     return 0
 
 

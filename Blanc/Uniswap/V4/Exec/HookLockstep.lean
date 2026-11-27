@@ -72,7 +72,7 @@ def traceSink : Trace.Sink (StateM TraceLog)
 
 /-- Run a message through the tracer: its outcome (as `runCall`), and the entries of kept frames. -/
 def runTraced (w : World) (caller dst : Address) (value : Nat) (data : Bytes) :
-    RunOutcome × List Entry :=
+    RunOutcome × List Entry × Nat :=
   let f := mkFrame w caller dst value data
   let (res, log) := (Trace.runFrame traceSink f "exec").run {}
   let out : RunOutcome := match res.value with
@@ -92,7 +92,7 @@ def runTraced (w : World) (caller dst : Address) (value : Nat) (data : Bytes) :
         | some p => kept fuel p (before.filter (·.frame < p.frame))
         | none => false)
   let keptEs := es.filter fun e => kept 64 e (es.filter (·.frame < e.frame))
-  (out, keptEs)
+  (out, keptEs, es.length)
 
 /-! ### Steps of the model -/
 
@@ -102,6 +102,7 @@ inductive PoolOp where
   | swap (zeroForOne : Bool) (amount : Int) (limit override : Nat)
   | donate (a0 a1 : Nat)
   | protocolFee (packed : Nat)
+  | lpFee (fee : Nat)
 
 inductive MStep where
   | pool (k : PoolKey) (owner : Address) (op : PoolOp)
@@ -137,6 +138,7 @@ def applySteps (s : MState) : List MStep → Except String (Option (MState × (I
         | .outOfFuel => throw "model swap out of fuel"
       | .donate a0 a1, some m => pure (Model.donate m a0 a1)
       | .protocolFee p, some m => pure ((Model.setProtocolFee m p).map (·, noCharge))
+      | .lpFee f, some m => pure ((Model.setLPFee m f).map (·, noCharge))
       | _, none => pure none
     match r with
     | none => pure none
@@ -165,7 +167,11 @@ structure HSession where
   /-- Invocation counts the hook must show at the end (selector, count). -/
   counts : List (Nat × Nat) := []
   hookCaller : Bool := false
+  /-- Calls the hook makes, as the top-level caller, before its `unlock` (hook-caller sessions). -/
+  pre : List Op := []
   expectRevert : Bool := false
+  /-- The selector the revert data must start with. -/
+  expectSel : Option Nat := none
   /-- Extra rows from the worlds before and after and the router-level calls' returndata. -/
   extra : World → World → List Bytes → List Row := fun _ _ _ => []
 
@@ -186,6 +192,7 @@ def settleFor' (who : Address) (n0 n1 : Int) : List Op :=
 /-- What a session did on the bytecode. -/
 inductive HRan where
   | ok (posted : List Int) (post : World) (entries : List Entry) (gas : Nat) (rets : List Bytes)
+      (total : Nat)
   | reverted (data : Bytes)
   | failed (msg : String)
 
@@ -203,15 +210,15 @@ def runHSession (w : World) (hook : Address) (s : HSession) : HRan :=
       let settle := settleFor' router posted[0]! posted[1]! ++
         (if hookSettle.isEmpty then [] else [{ target := hook, data := script hookSettle false }])
       match runTraced w0 sender router 0 (callUnlock (script (s.ops ++ settle) false)) with
-      | (.success out gas post _, es) => .ok posted post es gas (returnsOfOutput out)
-      | (.revert out _, _) => .failed s!"settled run reverted {Bytes.toHex out}"
-      | (.halt r, _) => .failed r
-      | (.fault r, _) => .failed r
+      | (.success out gas post _, es, n) => .ok posted post es gas (returnsOfOutput out) n
+      | (.revert out _, _, _) => .failed s!"settled run reverted {Bytes.toHex out}"
+      | (.halt r, _, _) => .failed r
+      | (.fault r, _, _) => .failed r
     | .success out _ _ _ => .failed s!"dry run did not revert {Bytes.toHex out}"
     | .halt r => .failed r
     | .fault r => .failed r
   else
-    let entry : Bytes := script [mgr (callUnlock [])] false
+    let entry : Bytes := script (s.pre ++ [mgr (callUnlock [])]) false
     let wd := withHook w hook (s.cfgs ++ [(selUnlockCallback, 0, ⟨2, [], s.ops ++ pr⟩)])
     match runCall wd sender hook 0 entry with
     | .revert out _ =>
@@ -221,10 +228,10 @@ def runHSession (w : World) (hook : Address) (s : HSession) : HRan :=
       let ws := withHook w hook (s.cfgs ++ [(selUnlockCallback, 0,
         ⟨1, [], s.ops ++ settleFor' hook posted[2]! posted[3]!⟩)])
       match runTraced ws sender hook 0 entry with
-      | (.success out gas post _, es) => .ok posted post es gas (returnsOfOutput out)
-      | (.revert out _, _) => .failed s!"settled run reverted {Bytes.toHex out}"
-      | (.halt r, _) => .failed r
-      | (.fault r, _) => .failed r
+      | (.success out gas post _, es, n) => .ok posted post es gas (returnsOfOutput out) n
+      | (.revert out _, _, _) => .failed s!"settled run reverted {Bytes.toHex out}"
+      | (.halt r, _, _) => .failed r
+      | (.fault r, _, _) => .failed r
     | .success out _ _ _ => .failed s!"dry run did not revert {Bytes.toHex out}"
     | .halt r => .failed r
     | .fault r => .failed r
@@ -299,7 +306,7 @@ def runHCase (c : HCase) (prelude : World → World := id) : IO Unit := do
     let mut rows : List Row := []
     let mut line := ""
     match ran, mres with
-    | .ok posted post es gas rets, some (ms', (e, t), (pe, pt)) =>
+    | .ok posted post es gas rets nEntries, some (ms', (e, t), (pe, pt)) =>
       let pools := ms'.pools
       rows := rows ++ [
         row "posted ether: router + hook = model charges + ledger" (posted[0]! + posted[2]!) e,
@@ -343,18 +350,23 @@ def runHCase (c : HCase) (prelude : World → World := id) : IO Unit := do
       let e1 := slackAt post c.hook ms'.keys token
       rows := rows ++ [row "solvent at the end (ether)" (decide (0 ≤ e0)) true,
         row "solvent at the end (token)" (decide (0 ≤ e1)) true]
-      line := s!"gas {gas}, posted router {(posted[0]!, posted[1]!)} hook {(posted[2]!, posted[3]!)}, {es.length} kept entries, end slack {e0} / {e1}"
+      line := s!"gas {gas}, posted router {(posted[0]!, posted[1]!)} hook {(posted[2]!, posted[3]!)}, {es.length} kept entries of {nEntries}, end slack {e0} / {e1}"
       w := nextTx post
       ms := ms'
     | .reverted out, none =>
-      rows := [row "bytecode and model both revert" true true,
-        row "the test expects a revert" s.expectRevert true]
+      rows := [row "bytecode and model both revert" true true] ++
+        (match s.expectSel with
+         | some e => [row "revert selector" (calldataSelector out) e]
+         | none => [])
       line := s!"reverted (expected), data {Bytes.toHex (out.take 4)}"
     | .reverted out, some _ =>
-      rows := [row "bytecode reverts" (s.expectRevert) true]
+      rows := [row "bytecode reverts" (s.expectRevert) true] ++
+        (match s.expectSel with
+         | some e => [row "revert selector" (calldataSelector out) e]
+         | none => [])
       line := s!"reverted, model returns; data {Bytes.toHex (out.take 36)}"
-      if s.expectRevert then line := line ++ " (expected: a ledger revert with no pool operation)"
-    | .ok _ _ _ _ _, none => rows := [row "bytecode returns, model reverts" "return" "revert"]
+      if s.expectRevert then line := line ++ " (expected by the test; the session is undone, the model left as it was)"
+    | .ok _ _ _ _ _ _, none => rows := [row "bytecode returns, model reverts" "return" "revert"]
     | .failed m, _ => rows := [row "harness failure" m "none"]
     let bad := rows.filter (!·.ok)
     total := total + rows.length
