@@ -1,6 +1,42 @@
 import Blanc.Uniswap.V4.History
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 
+/-!
+# Ether conservation over Jaune's execution (goal `blanc-uniswap-line-v1`, unit ether)
+
+Jaune has no notion of a sum of balances. This module defines it (`totalEther`, the sum of every
+account's balance as a natural number) and proves, from Jaune's definitions, that execution never
+creates ether except by a block's validator withdrawals:
+
+* **the frame invariant** (`step_fle`, `enterWith_fle`, `settle_fle`, `resume_fle`, `run_fle`,
+  `events_ok`): with `B < 2^256`, if a frame's state has total at most `B`, so does every state
+  of its run, children, restorations of failed frames and return boundaries included. Every fork
+  (the step proof covers the state-gas branches too).
+* **Lemma T** (`transaction_bound`, `TxBound`): an accepted transaction on a fork without state
+  gas (every fork but Amsterdam), from a state of total `B0 < 2^256`: the fee debit lowers the
+  total by the fee, which admission bounds by the sender's balance (`admit_facts`); every world of
+  the message run stays at most the debited total; the refund and the tip are credited exactly
+  and together are at most the fee (`gas_settle_le`: the calldata floor is within the gas limit);
+  self-destruct settlement and the sweep only lower the total; the transaction ends at most at
+  `B0` (`TxBound.final_le`).
+* **Lemma W** (`withdrawals_exact`, `withdrawal_credit_exact`): under the per-block premise each
+  withdrawal credit is exact and the fold ends at the start's total plus the withdrawals.
+* **Lemma B** (`keptBlock_bound`): under Cancun through BPO2 (no state gas, no proof-of-work
+  rewards), every point of a kept block's operations (system calls, transactions, withdrawals,
+  request calls, in Jaune's order) and its post-state are at most the parent's total plus the
+  block's withdrawals.
+* **The corollary** (`History.totalEther_lt`): under `History.EtherBelowFrom p`, the total is
+  below `2^256` at every place of a block from `p`'s on, so every credit made there adds exactly
+  (`totalEther_move`, `transfer_credit_exact`, `TxBound.refund`, `TxBound.tip`,
+  `withdrawal_credit_exact`).
+
+`totalEther`, `withdrawalTotal` and `History.EtherBelowFrom` moved here unchanged from
+`Blanc/Uniswap/V4/Ledger.lean`. Apart from `EtherBelowFrom` and the sections on `History.points`,
+the module depends on Jaune alone (and on two one-line definitions of
+`Blanc/Uniswap/V4/History.lean`, `opAfter` and `withdrawalStep`): that part is a candidate for
+Jaune's integrator. The import of `Blanc.Uniswap.V4.History` serves the rest.
+-/
+
 namespace Blanc.V4
 
 open Jaune
@@ -2097,5 +2133,179 @@ theorem keptBlock_bound (kb : KeptBlock) (hf : kb.fork ∈ forks) (i : Nat)
   exact ha.trans hle
 
 end Points
+
+
+/-! ### The corollary over a history -/
+
+section HistoryBound
+
+theorem eventPoint_block {b : Nat} {commits : Bool} {outer : List (List Address)}
+    (e : Frame.Run.Event) : (eventPoint b commits outer e).1.block = b := by
+  cases e with
+  | visit v => rfl
+  | exit caller =>
+    unfold eventPoint
+    dsimp only
+    split <;> rfl
+
+theorem eventPoints_block {b : Nat} {commits : Bool} :
+    ∀ (evs : List Frame.Run.Event) (outer : List (List Address)),
+      ∀ pt ∈ eventPoints b commits outer evs, pt.block = b
+  | [], _, pt, hpt => by cases hpt
+  | e :: es, outer, pt, hpt => by
+    unfold eventPoints at hpt
+    rcases List.mem_cons.mp hpt with rfl | hpt
+    · exact eventPoint_block e
+    · exact eventPoints_block es _ pt hpt
+
+theorem rootPoints_block {b : Nat} (root : Root) : ∀ pt ∈ rootPoints b root, pt.block = b := by
+  intro pt hpt
+  unfold rootPoints at hpt
+  rcases List.mem_append.mp hpt with hpt | hpt
+  · exact eventPoints_block _ _ pt hpt
+  · rcases List.mem_cons.mp hpt with rfl | hpt
+    · rfl
+    rcases List.mem_singleton.mp hpt with rfl
+    rfl
+
+theorem topPoints_block {b : Nat} (run : TopLevel.Run) : ∀ pt ∈ topPoints b run, pt.block = b := by
+  intro pt hpt
+  cases run with
+  | refused => cases hpt
+  | frame f refund top =>
+    unfold topPoints at hpt
+    rcases List.mem_cons.mp hpt with rfl | hpt
+    · rfl
+    revert hpt
+    cases top.root with
+    | some r => exact rootPoints_block _ pt
+    | none => intro hpt; rcases List.mem_singleton.mp hpt with rfl; rfl
+
+theorem txPoints_block {b : Nat} (run : TransactionRun) : ∀ pt ∈ txPoints b run, pt.block = b := by
+  intro pt hpt
+  unfold txPoints at hpt
+  dsimp only at hpt
+  rcases List.mem_cons.mp hpt with rfl | hpt
+  · rfl
+  rcases List.mem_cons.mp hpt with rfl | hpt
+  · rfl
+  rcases List.mem_append.mp hpt with hpt | hpt
+  rcases List.mem_append.mp hpt with hpt | hpt
+  rcases List.mem_append.mp hpt with hpt | hpt
+  · exact topPoints_block _ pt hpt
+  · rcases List.mem_cons.mp hpt with rfl | hpt
+    · rfl
+    rcases List.mem_singleton.mp hpt with rfl
+    rfl
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt; rfl
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt; rfl
+
+theorem opsPoints_block {b : Nat} :
+    ∀ (rs : List BodyOperationRun) (σ : State), ∀ pt ∈ opsPoints b σ rs, pt.block = b
+  | [], _, pt, hpt => by cases hpt
+  | r :: rs, σ, pt, hpt => by
+    unfold opsPoints at hpt
+    rcases List.mem_append.mp hpt with hpt | hpt
+    · cases r with
+      | systemCall _ _ sr =>
+        unfold opPoints sysPoints at hpt
+        rcases List.mem_cons.mp hpt with rfl | hpt
+        · rfl
+        · exact topPoints_block _ pt hpt
+      | requestCall _ _ _ sr =>
+        unfold opPoints sysPoints at hpt
+        rcases List.mem_cons.mp hpt with rfl | hpt
+        · rfl
+        · exact topPoints_block _ pt hpt
+      | transaction run => exact txPoints_block run pt hpt
+      | withdrawals _ ws =>
+        unfold opPoints at hpt
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt; rfl
+      | rewards =>
+        unfold opPoints at hpt
+        rcases List.mem_singleton.mp hpt with rfl; rfl
+      | depositRequests => cases hpt
+      | buildAccessList => cases hpt
+      | checkAccessListLimit => cases hpt
+    · exact opsPoints_block rs _ pt hpt
+
+/-- **The corollary for `v4_solvent_ether`.** Under the per-block ether premise from `p` on,
+the total ether is below `2^256` at every place `q` of a block from `p`'s on: every point of the
+block's execution (a point that is not a tip, in block `(tr.pt p).block` or later) and every tip
+after such a block. So every balance there is below `2^256` with room for the block's credits:
+a value transfer (`totalEther_move`, `totalEther_transfer`), a self-destruct's credit after its
+debit (`totalEther_move`), the refund and the tip (`TxBound.refund`, `TxBound.tip`) and each
+withdrawal (`withdrawal_credit_exact`) add exactly as natural numbers. -/
+theorem History.totalEther_lt (tr : History) (p : tr.Place) (h : tr.EtherBelowFrom p)
+    (q : tr.Place)
+    (hq : ((tr.pt q).tip = false ∧ (tr.pt p).block ≤ (tr.pt q).block) ∨
+      (tr.pt p).block < (tr.pt q).block) :
+    totalEther (tr.world q).state < 2 ^ 256 := by
+  have hmem : tr.pt q ∈ tr.points := List.get_mem _ _
+  unfold History.world
+  revert hq hmem
+  generalize tr.pt q = pt
+  intro hq hmem
+  unfold History.points at hmem
+  rcases List.mem_cons.mp hmem with rfl | hmem
+  · exfalso
+    rcases hq with ⟨ht, _⟩ | hl
+    · cases ht
+    · exact Nat.not_lt_zero _ hl
+  obtain ⟨⟨kb, i⟩, hki, hpt⟩ := List.mem_flatMap.mp hmem
+  have hget := List.mem_zipIdx_iff_getElem?.mp hki
+  have hi : i < tr.blocks.length := (List.getElem?_eq_some_iff.mp hget).1
+  have hkb : tr.blocks[i] = kb := (List.getElem?_eq_some_iff.mp hget).2
+  have hf : kb.fork ∈ forks := tr.covered kb (List.mem_of_getElem? hget)
+  rcases List.mem_append.mp hpt with hpt | hpt
+  · have hb : pt.block = i := opsPoints_block _ _ pt hpt
+    have hpi : (tr.pt p).block ≤ i := by
+      rcases hq with ⟨_, hl⟩ | hl <;> omega
+    have hW := h i hi hpi
+    rw [hkb] at hW
+    exact Nat.lt_of_le_of_lt ((keptBlock_bound kb hf i hW).1 pt hpt) hW
+  · rcases List.mem_singleton.mp hpt with rfl
+    have hpi : (tr.pt p).block ≤ i := by
+      rcases hq with ⟨ht, _⟩ | hl
+      · cases ht
+      · exact Nat.le_of_lt_succ hl
+    have hW := h i hi hpi
+    rw [hkb] at hW
+    exact Nat.lt_of_le_of_lt (keptBlock_bound kb hf i hW).2 hW
+
+/-- Every balance at such a place is at most the total, hence below `2^256` with the total. -/
+theorem History.bal_le_total (tr : History) (q : tr.Place) (a : Address) :
+    bal (tr.world q).state a ≤ totalEther (tr.world q).state := bal_le_totalEther _ _
+
+/-- **A value transfer's credit is exact** when the world's total is below `2^256` and the value
+moves between distinct accounts (`Message.transfer` at a frame's entry). -/
+theorem transfer_credit_exact {m : Message} {w w' : World} (h : m.transfer w = .ok w')
+    (hB : totalEther w.state < 2 ^ 256) (hmove : m.transfersValue = true ∧ m.context.value ≠ 0)
+    (hne : m.context.caller ≠ m.context.recipient) :
+    bal w'.state m.context.recipient = bal w.state m.context.recipient + m.context.value.toNat := by
+  unfold Message.transfer at h
+  rw [ite_eq_left_of_eq_true _ _ (eq_true hmove)] at h
+  split at h
+  · cases h
+  · rename_i w1 h1
+    cases h
+    unfold World.subtractBalance at h1
+    cases hs : w.state.subtractBalance m.context.caller m.context.value with
+    | none => rw [hs] at h1; cases h1
+    | some st =>
+      rw [hs] at h1
+      cases h1
+      have hm := (totalEther_move (b := m.context.recipient) hs hB).2
+      have hr : bal st m.context.recipient = bal w.state m.context.recipient := by
+        unfold State.subtractBalance at hs
+        split at hs
+        · cases hs
+        · cases hs
+          exact congrArg (fun ac => ac.balance.toNat)
+            (writeAccount_get_ne w.state .erase _ (Ne.symm hne))
+      show bal (st.addBalance _ _) _ = _
+      rw [hm, hr]
+
+end HistoryBound
 
 end Blanc.V4
