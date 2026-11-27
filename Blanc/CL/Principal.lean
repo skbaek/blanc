@@ -119,6 +119,14 @@ def principalSigned (i : Fin 2) (d : Int) (lo hi : Int) (sqrtP : Nat) (tick : In
   if d < 0 then (principalDown i d.natAbs lo hi sqrtP tick : Int)
   else -(principalUp i d.natAbs lo hi sqrtP tick : Int)
 
+/-- A position of liquidity `0` is credited no principal. -/
+theorem principalDown_zero_liquidity (i : Fin 2) (lo hi : Int) (sqrtP : Nat) (t : Int) :
+    principalDown i 0 lo hi sqrtP t = 0 := by
+  unfold principalDown amount0Down amount1Down SqrtPriceMath.amount0Floor
+    SqrtPriceMath.amount1Floor
+  dsimp only
+  split_ifs <;> simp only [Nat.zero_mul, Nat.zero_div]
+
 /-! ### The contract's amounts are the formulas -/
 
 private theorem both_some {x y : Option Int} {a b : Int} (h : both x y = some (a, b)) :

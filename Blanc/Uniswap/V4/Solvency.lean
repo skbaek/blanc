@@ -118,20 +118,6 @@ rooted place every word the obligations read is zero (persistent storage holds o
 slot 0, which the hash premise keeps apart from every listed word), so the obligations are zero and
 both inequalities of F4 hold there whatever the balance. -/
 
-/-- A position of liquidity `0` is credited no principal. (A candidate for
-`Blanc/CL/Principal.lean`.) -/
-theorem principalDown_zero_liquidity (i : Fin 2) (lo hi : Int) (sqrtP : Nat) (t : Int) :
-    Blanc.CL.principalDown i 0 lo hi sqrtP t = 0 := by
-  unfold Blanc.CL.principalDown Blanc.CL.amount0Down Blanc.CL.amount1Down
-    Blanc.CL.SqrtPriceMath.amount0Floor Blanc.CL.SqrtPriceMath.amount1Floor
-  dsimp only
-  split_ifs <;> simp only [Nat.zero_mul, Nat.zero_div]
-
-/-- A position of liquidity `0` is owed no fees. (A candidate for `Blanc/CL/FeeGrowth.lean`.) -/
-theorem feesOwed_zero_liquidity (inside last : Nat) : Blanc.CL.feesOwed inside last 0 = 0 := by
-  unfold Blanc.CL.feesOwed
-  rw [Nat.mul_zero, Nat.zero_div]
-
 /-- At a rooted place, the manager's word at offset `0` from any preimage the hash premise lists
 is zero. -/
 theorem rooted_listed_word_zero {tr : History} {p q : tr.Place} {L : List Bytes} {x : Bytes}
@@ -176,7 +162,7 @@ theorem obligations_rooted_zero {tr : History} {p q : tr.Place} {c : Address}
       rw [hz (positionPre x) hmem, Nat.zero_div, Nat.zero_mod]
     rcases hside : x.key.side c with _ | i
     · simp only [claim, hside]
-    · simp only [claim, fees, hside, hL, principalDown_zero_liquidity, feesOwed_zero_liquidity,
+    · simp only [claim, fees, hside, hL, Blanc.CL.principalDown_zero_liquidity, Blanc.CL.feesOwed_zero_liquidity,
         Nat.add_zero]
   unfold obligations
   rw [h1, h2, h3]

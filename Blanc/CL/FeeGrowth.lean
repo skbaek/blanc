@@ -45,6 +45,11 @@ def getFeeGrowthInside (tick lo hi : Int) (global outLo outHi : Nat) : Nat :=
 `FullMath.mulDiv(inside − last, liquidity, 2^128)`, the subtraction unchecked. -/
 def feesOwed (inside last L : Nat) : Nat := subW inside last * L / 2 ^ 128
 
+/-- A position of liquidity `0` is owed no fees. -/
+theorem feesOwed_zero_liquidity (inside last : Nat) : feesOwed inside last 0 = 0 := by
+  unfold feesOwed
+  rw [Nat.mul_zero, Nat.zero_div]
+
 /-- The `FullMath.mulDiv` the contract calls is `feesOwed` on a `uint128` liquidity: it never
 reverts there. -/
 theorem mulDiv_feesOwed {inside last L : Nat} (hL : L < 2 ^ 128) :
