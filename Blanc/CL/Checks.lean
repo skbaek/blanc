@@ -469,6 +469,12 @@ def rvSW : List (Nat × Int × Nat × Nat × Nat × Nat × Nat × Int × List (I
 #guard TickBitmap.nextInitializedTickWithinOneWord (fun _ => 0) (-5) 0 true = (0, false) &&
   TickBitmap.nextInitializedTickWithinOneWord (fun _ => 0) (-5) 0 false = (0, false)
 
+-- A step with no active liquidity reaches its target and charges no fee (exact input and output).
+#guard (computeSwapStep (2 ^ 96) (2 ^ 96 - 1000) 0 (-1000000) 3000).map
+  (fun r => (r.sqrtPriceNext, r.amountIn, r.feeAmount)) = some (2 ^ 96 - 1000, 0, 0)
+#guard (computeSwapStep (2 ^ 96) (2 ^ 96 + 1000) 0 1000000 3000).map
+  (fun r => (r.sqrtPriceNext, r.amountIn, r.feeAmount)) = some (2 ^ 96 + 1000, 0, 0)
+
 -- The family sizes.
 #guard rvG.length = 6 && rvM.length = 40 && rvST.length = 83 && rvN.length = 38 && rvF.length = 11 &&
   rvAD.length = 9 && rvB.length = 84 && rvSW.length = 22

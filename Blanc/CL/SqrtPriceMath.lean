@@ -15,7 +15,7 @@ where it uses EVM `div` (`UnsafeMath`), a zero divisor gives `0`; where it uses 
 checked `/` or `+`, `SafeCast`, or an explicit check, the definition reverts.
 
 The closed forms: `getAmount0Delta` is `⌊L·2^96·(B−A) / (B·A)⌋` rounded down and the ceiling of
-that quotient rounded up (`getAmount0Delta_down_eq`, `getAmount0Delta_up_bounds`);
+that quotient rounded up (`getAmount0Delta_down_eq`, `getAmount0Delta_up_eq`);
 `getAmount1Delta` is `⌊L·(B−A)/2^96⌋`, plus one when rounding up and inexact.
 -/
 

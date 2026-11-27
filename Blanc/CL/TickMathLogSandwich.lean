@@ -9,8 +9,8 @@ final register (`freg 14 r`), floor division gives, with no logarithm anywhere:
 
 * `2^e · F · 2^(127 (2^14 - 1)) ≤ r^(2^14)` (`pow_ge_ebits`), and with `F ≥ 2^127` the lower
   half of the sandwich `2^(e + 127 · 2^14) ≤ r^(2^14)`;
-* `(r + δ)^(2^14) < 2^e · (F + D) · 2^(127 (2^14 - 1))` for `D = slack 14 δ`
-  (`pow_lt_ebits`): each floor loses less than one unit, and the error grows by a factor
+* `(r + δ)^(2^14) ≤ 2^e · (F + D) · 2^(127 (2^14 - 1))` for `D = slack 14 δ`
+  (`pow_le_ebits_slack`): each floor loses less than one unit, and the error grows by a factor
   five per square.
 
 These are the two halves of the reviewer's "14-step squaring sandwich"; `logBits n r` is

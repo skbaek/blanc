@@ -89,8 +89,11 @@ def amount1Down (L a b : Nat) : Nat := amount1Floor L (min a b) (max a b)
 def amount1Up (L a b : Nat) : Nat := amount1Ceil L (min a b) (max a b)
 
 /-- **The principal a position of liquidity `L` over `[lo, hi)` is credited on side `i`, rounded
-down**, at stored price `sqrtP` and stored tick `tick`: what removing all of `L` credits. This is
-the principal of `V4.claim`. -/
+down**, at stored price `sqrtP` and stored tick `tick`: what removing all of `L` credits, where
+the removal returns. This is the principal of `V4.claim`. A full removal returns only if, on each
+side, the principal, the uncollected fees (`feesOwed`) and their sum are each below `2^127`: the
+first two are cast by `toInt128` in `Pool.modifyLiquidity` (`modifyLiquidityDelta`, `feeDelta`),
+the sum by `PoolManager.modifyLiquidity`'s `BalanceDelta` addition, which is not transcribed here. -/
 def principalDown (i : Fin 2) (L : Nat) (lo hi : Int) (sqrtP : Nat) (tick : Int) : Nat :=
   let pl := sqrtPriceAtTick lo
   let ph := sqrtPriceAtTick hi

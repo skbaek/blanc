@@ -150,7 +150,7 @@ def swapStep (v : PoolView) (q : SwapParams) (protocolFee swapFee : Nat) (s : Sw
       pure (wrapI 256 (s.remaining + paid), calcd)            -- `+=` unchecked
   -- the protocol's part, then the positions' credit
   let delta := protocolPart protocolFee swapFee r.amountIn r.feeAmount
-  let fee := subW r.feeAmount delta
+  let fee := lpPart protocolFee swapFee r.amountIn r.feeAmount   -- `feeAmount -= delta`
   let growth := if 0 < s.liquidity then growthCredit fee s.liquidity else 0
   let feeGrowth := if 0 < s.liquidity then addW s.feeGrowth growth else s.feeGrowth
   let credit : StepCredit := ⟨s.tick, growth⟩
@@ -355,8 +355,9 @@ theorem swap_exactOut_fullFee {v : PoolView} {q : SwapParams} (hpos : 0 < q.amou
     swapWith n v q = .revert := by
   unfold swapWith; rw [hf]; simp [hfee, hpos]
 
-/-- At a fee of 100% an exact-input step that does not reach its target takes the whole budget
-as fee and moves no price: its input is zero. -/
+/-- At a fee of 100% an exact-input step has input zero or reaches its target
+(`computeSwapStep_fullFee_exactIn_spec` says more: the input is always zero, and a step that does
+not reach its target takes the whole budget as fee and leaves the price where it was). -/
 theorem computeSwapStep_fullFee_exactIn {p target L : Nat} {a : Int} (ha : a < 0)
     {r : StepResult} (h : computeSwapStep p target L a maxSwapFee = some r) :
     r.amountIn = 0 ∨ r.sqrtPriceNext = target := by
@@ -390,5 +391,75 @@ theorem computeSwapStep_fullFee_exactIn {p target L : Nat} {a : Int} (ha : a < 0
         cases O with
         | none => simp at h
         | some o => simp only [Option.map_some, Option.some.injEq] at h; subst h; left; rfl
+
+/-- A step's next price from an input of zero is the price itself. -/
+theorem getNextSqrtPriceFromInput_zero {p L nx : Nat} {zf : Bool}
+    (h : getNextSqrtPriceFromInput p L 0 zf = some nx) : nx = p := by
+  unfold getNextSqrtPriceFromInput at h
+  split at h
+  · cases h
+  · rename_i h0
+    split at h
+    · unfold getNextSqrtPriceFromAmount0RoundingUp at h
+      simp only [ite_true, Option.some.injEq] at h
+      exact h.symm
+    · unfold getNextSqrtPriceFromAmount1RoundingDown at h
+      simp only [ite_true, Nat.zero_mul, Nat.zero_le, solDiv, checkedAddW, toUint160,
+        Nat.zero_div] at h
+      rw [ite_eq_right (by omega)] at h
+      dsimp only at h
+      split at h
+      · cases h
+      · rename_i den hden
+        split at hden
+        · have e := Option.some.inj hden
+          split at h
+          · rw [← Option.some.inj h, ← e, Nat.add_zero]
+          · cases h
+        · cases hden
+
+/-- At a fee of 100%, an exact-input step takes no input, and either reaches its target or takes
+the whole budget as fee and leaves the price where it was. -/
+theorem computeSwapStep_fullFee_exactIn_spec {p target L : Nat} {a : Int} (ha : a < 0)
+    {r : StepResult} (h : computeSwapStep p target L a maxSwapFee = some r) :
+    r.amountIn = 0 ∧
+      (r.sqrtPriceNext = target ∨ (r.sqrtPriceNext = p ∧ r.feeAmount = wrapU 256 (-a))) := by
+  unfold computeSwapStep at h
+  have hz : subW maxSwapFee maxSwapFee = 0 := by
+    rw [subW_of_le (le_refl _) (by unfold maxSwapFee; norm_num)]; exact Nat.sub_self _
+  have hm : FullMath.mulDiv (wrapU 256 (-a)) 0 maxSwapFee = some 0 := by
+    rw [FullMath.mulDiv_of_cond (by unfold maxSwapFee; norm_num)
+      (by rw [Nat.mul_zero, Nat.zero_div]; norm_num), Nat.mul_zero, Nat.zero_div]
+  simp only [ha, ite_true, hz, hm] at h
+  generalize (if decide (target ≤ p) = true then getAmount0Delta target p L true
+    else getAmount1Delta p target L true) = T at h
+  cases T with
+  | none => cases h
+  | some ainT =>
+    simp only at h
+    by_cases hle : ainT ≤ 0
+    · simp only [hle, ite_true] at h
+      generalize (if decide (target ≤ p) = true then getAmount1Delta target p L false
+        else getAmount0Delta p target L false) = O at h
+      cases O with
+      | none => cases h
+      | some o =>
+        simp only [Option.map_some, Option.some.injEq] at h; subst h
+        exact ⟨by show ainT = 0; omega, Or.inl rfl⟩
+    · simp only [hle, ite_false] at h
+      generalize hN : getNextSqrtPriceFromInput p L 0 (decide (target ≤ p)) = N at h
+      cases N with
+      | none => cases h
+      | some nx =>
+        simp only [Option.map_some] at h
+        generalize (if decide (target ≤ p) = true then getAmount1Delta nx p L false
+          else getAmount0Delta p nx L false) = O at h
+        cases O with
+        | none => cases h
+        | some o =>
+          simp only [Option.map_some, Option.some.injEq] at h; subst h
+          refine ⟨rfl, Or.inr ⟨getNextSqrtPriceFromInput_zero hN, ?_⟩⟩
+          show subW (wrapU 256 (-a)) 0 = wrapU 256 (-a)
+          rw [subW_of_le (Nat.zero_le _) (wrapU_lt 256 _), Nat.sub_zero]
 
 end Blanc.CL
