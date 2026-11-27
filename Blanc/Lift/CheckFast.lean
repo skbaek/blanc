@@ -170,6 +170,30 @@ theorem Cert.check_of_entries {code : ByteArray} {c : Cert}
   rw [Bool.and_eq_true, List.all_eq_true]
   exact ⟨hhead, fun ⟨e, f⟩ hp => hall _ hp⟩
 
+/-- Every entry of `c` checks, against the entry list `es`. -/
+def Cert.EntriesOk (code : ByteArray) (es : List Entry) (c : Cert) : Prop :=
+  ∀ p ∈ c, checkNode code es p.1.rets p.1.pc p.1.frame p.2 = true
+
+theorem Cert.EntriesOk.nil {code : ByteArray} {es : List Entry} : Cert.EntriesOk code es [] :=
+  fun _ hp => nomatch hp
+
+theorem Cert.EntriesOk.cons {code : ByteArray} {es : List Entry} {e : Entry} {f : SFunc}
+    {c : Cert} (h : checkNode code es e.rets e.pc e.frame f = true) (t : Cert.EntriesOk code es c) :
+    Cert.EntriesOk code es ((e, f) :: c) := by
+  intro p hp
+  rcases List.mem_cons.mp hp with rfl | hp
+  · exact h
+  · exact t p hp
+
+/-- `Cert.check` from its head condition and `EntriesOk`, which a generated module builds entry by
+entry over `List.drop`, with no membership case split over the whole certificate. -/
+theorem Cert.check_of_entriesOk {code : ByteArray} {c : Cert}
+    (hhead : (match c with
+      | (e, _) :: _ => e.pc == 0 && e.frame == []
+      | [] => false) = true)
+    (h : Cert.EntriesOk code c.entries c) : Cert.check code c = true :=
+  Cert.check_of_entries hhead h
+
 /-- `Cert.check` over the decoder `dec`: one kernel decision for a whole small certificate. -/
 def Cert.checkD (dec : Nat → Option Op) (c : Cert) : Bool :=
   (match c with

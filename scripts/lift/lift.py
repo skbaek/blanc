@@ -585,7 +585,7 @@ parser.add_argument("--jumps-out", type=Path, default=None,
                     help="optional regular Cert.jumpsOk per-entry proof module (requires --check-out)")
 parser.add_argument("--jumps-header", type=str, default=DEFAULT_HEADER, help="Jumps.lean generator comment")
 parser.add_argument("--check-batch-nodes", type=int, default=0,
-                    help="fast-checker Check: group the per-entry decisions in order into CheckBatch<i>.lean modules of at most this many summed tree nodes (0: all in Check.lean)")
+                    help="fast-checker Check: group the per-entry decisions in order into CheckBatch<i>.lean modules of at most this many summed checked nodes, join references expanded (0: all in Check.lean)")
 parser.add_argument("--check-split-nodes", type=int, default=0,
                     help="Check.lean: decide an entry above this many nodes block by block (0: never)")
 parser.add_argument("--check-parts", type=int, default=0,
@@ -3093,7 +3093,7 @@ def fast_check_files() -> Dict[Path, str]:
     by `checkNode_of_fast`; with `--check-batch-nodes N` the entries are grouped in order into
     `CheckBatch<i>.lean` modules of at most N summed tree nodes (a larger entry alone), so the
     kernel holds one batch at a time.  `Check.lean` assembles `cert_check : Cert.check code cert
-    = true` with `Cert.check_of_entries`."""
+    = true` with `Cert.check_of_entriesOk` over a chain of `List.drop` tails."""
     ns = args.namespace
     out_dir = args.check_out.parent
     depth = max(1, (len(code) - 1).bit_length())
@@ -3133,12 +3133,33 @@ def fast_check_files() -> Dict[Path, str]:
             f"theorem entry_{i} :",
             f"    checkNode code (Cert.entries cert) {m.group(3)} {m.group(1)} {m.group(2)} {m.group(4)} = true :=",
             f"  checkNode_of_fast codeTrie (by decide +kernel)", ""])
+    # A join reference is checked as the joined entry's whole tree at the current frame (it is
+    # rendered as that tree's name), so an entry's kernel cost is its tree with every join
+    # reference expanded; batches are priced on that count.
+    eff_memo: Dict[int, int] = {}
+
+    def eff_nodes(t: Any) -> int:
+        k = t[0]
+        if k == 'join_ref':
+            j = t[1]
+            if j not in eff_memo:
+                eff_memo[j] = eff_nodes(trees[j])
+            return eff_memo[j]
+        if k in ('next', 'callNext'):
+            return 1 + eff_nodes(t[2])
+        if k == 'branch':
+            return 1 + eff_nodes(t[1]) + eff_nodes(t[2])
+        if k in ('dest', 'branchTo', 'jumpiF', 'jumpiT'):
+            return 1 + eff_nodes(t[1])
+        return 1
+
+    check_nodes = {i: eff_nodes(trees[i]) for i in trees}
     groups: List[List[int]] = []
     budget = args.check_batch_nodes
     cur: List[int] = []
     cur_nodes = 0
     for i in range(len(decisions)):
-        n = entry_node_counts.get(i, 0)
+        n = check_nodes.get(i, 0)
         if budget and cur and cur_nodes + n > budget:
             groups.append(cur); cur, cur_nodes = [], 0
         cur.append(i); cur_nodes += n
@@ -3154,24 +3175,24 @@ def fast_check_files() -> Dict[Path, str]:
     if budget:
         for b, g in enumerate(groups):
             body = [l for i in g for l in decisions[i]]
-            nodes = sum(entry_node_counts.get(i, 0) for i in g)
+            nodes = sum(check_nodes.get(i, 0) for i in g)
             files[out_dir / f"CheckBatch{b}.lean"] = module(
                 [f"import {ns}.CheckTrie"],
-                f"Entries {g[0]}..{g[-1]} ({nodes} tree nodes), one kernel decision each.", body)
+                f"Entries {g[0]}..{g[-1]} ({nodes} checked nodes, join references expanded), "
+                "one kernel decision each.", body)
             assembly_imports.append(f"import {ns}.CheckBatch{b}")
     else:
         entry_body = [l for d in decisions for l in d]
-    names = [n for n in re.findall(r"^def (cert(?:Chunk\d+)?) : Cert", "\n".join(lean_lines), re.M)]
-    alts = " | ".join(["rfl"] * len(decisions))
-    assembly = entry_body + [
+    n_entries = len(decisions)
+    tails = [f"theorem tail_{n_entries} : Cert.EntriesOk code (Cert.entries cert) (cert.drop {n_entries}) :=",
+             "  Cert.EntriesOk.nil", ""]
+    for i in reversed(range(n_entries)):
+        tails += [f"theorem tail_{i} : Cert.EntriesOk code (Cert.entries cert) (cert.drop {i}) :=",
+                  f"  Cert.EntriesOk.cons entry_{i} tail_{i + 1}", ""]
+    assembly = entry_body + tails + [
         "/-- The certificate checks against the runtime bytes. -/",
-        "theorem cert_check : Cert.check code cert = true := by",
-        "  refine Cert.check_of_entries (by decide +kernel) ?_",
-        "  intro p hp",
-        f"  simp only [{', '.join(names)}, List.cons_append, List.nil_append, List.mem_cons,",
-        "    List.not_mem_nil, or_false] at hp",
-        f"  rcases hp with {alts}",
-    ] + [f"  · exact entry_{i}" for i in range(len(decisions))] + [""]
+        "theorem cert_check : Cert.check code cert = true :=",
+        "  Cert.check_of_entriesOk (by decide +kernel) tail_0", ""]
     files[args.check_out] = module(
         assembly_imports,
         f"Each of the {len(decisions)} entries is one kernel decision on the trie-reading twin "
