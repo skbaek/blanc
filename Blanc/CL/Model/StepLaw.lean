@@ -99,7 +99,7 @@ private theorem growth_le {lp L : Nat} (hlp : lp < 2 ^ 128) :
 /-- The fee split of a step: the positions' part is below `2^128` and, with the protocol's part,
 is the fee. -/
 private theorem split_facts {pf sf : Nat} {r : StepResult} (hpf : pf ≤ sf) (hpf1 : pf ≤ 1000)
-    (hsf : sf ≤ maxSwapFee) (hig : r.amountIn + r.feeAmount < 2 ^ 127)
+    (hsf : sf ≤ maxSwapFee) (hig : r.amountIn + r.feeAmount ≤ 2 ^ 127)
     (hrate : (r.amountIn + r.feeAmount) * sf ≤ r.feeAmount * maxSwapFee) :
     subW r.feeAmount (protocolPart pf sf r.amountIn r.feeAmount) < 2 ^ 128 ∧
     subW r.feeAmount (protocolPart pf sf r.amountIn r.feeAmount)
@@ -119,7 +119,7 @@ theorem step_law_left {s : Pool K} (wf : WellFormed s) {target : Nat} {a : Int} 
     (ht : 0 < target) (htp : target ≤ s.sqrtPrice)
     (hst : computeSwapStep s.sqrtPrice target s.liquidity a sf = some r)
     (hpf : pf ≤ sf) (hpf1 : pf ≤ 1000) (hsf : sf ≤ maxSwapFee)
-    (hig : r.amountIn + r.feeAmount < 2 ^ 127) (hS : Stretch s r.sqrtPriceNext t') :
+    (hig : r.amountIn + r.feeAmount ≤ 2 ^ 127) (hS : Stretch s r.sqrtPriceNext t') :
     let g := stepGrowth (subW r.feeAmount (protocolPart pf sf r.amountIn r.feeAmount)) s.liquidity
     let s' := s.afterStretch r.sqrtPriceNext t' g 0
     s'.potential 0 + protocolPart pf sf r.amountIn r.feeAmount
@@ -154,7 +154,7 @@ theorem step_law_right {s : Pool K} (wf : WellFormed s) {target : Nat} {a : Int}
     (hpt : s.sqrtPrice < target) (ht160 : target < 2 ^ 160)
     (hst : computeSwapStep s.sqrtPrice target s.liquidity a sf = some r)
     (hpf : pf ≤ sf) (hpf1 : pf ≤ 1000) (hsf : sf ≤ maxSwapFee)
-    (hig : r.amountIn + r.feeAmount < 2 ^ 127) (hS : Stretch s r.sqrtPriceNext t') :
+    (hig : r.amountIn + r.feeAmount ≤ 2 ^ 127) (hS : Stretch s r.sqrtPriceNext t') :
     let g := stepGrowth (subW r.feeAmount (protocolPart pf sf r.amountIn r.feeAmount)) s.liquidity
     let s' := s.afterStretch r.sqrtPriceNext t' 0 g
     s'.potential 1 + protocolPart pf sf r.amountIn r.feeAmount
