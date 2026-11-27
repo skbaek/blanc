@@ -233,6 +233,11 @@ structure WellFormed (s : Pool K) : Prop where
   range : ∀ k ∈ s.live, checkTicks (lower k) (upper k)
   /-- Every position's liquidity is a `uint128`. -/
   liquidityLt : ∀ k, (s.pos k).liquidity < 2 ^ 128
+  /-- The active liquidity is a `uint128`. -/
+  activeLt : s.liquidity < 2 ^ 128
+  /-- Each tick's gross liquidity is below `2^127` (the per-tick cap is, for every valid spacing;
+  so a tick's net liquidity negates without wrapping). -/
+  grossLt : ∀ t, (s.ticks t).gross < 2 ^ 127
   /-- **Active liquidity is the sum over the live positions in range** (by the stored tick). -/
   active : (s.liquidity : Int) = s.liqSum (fun k => lower k ≤ s.tick ∧ s.tick < upper k)
   /-- **Each tick's gross liquidity** is the liquidity of the positions that use it. -/
