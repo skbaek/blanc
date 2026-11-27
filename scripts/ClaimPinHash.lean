@@ -355,8 +355,9 @@ decision 2026-10-20: Jaune's EVM semantics are part of every claim's meaning).
 Every other package, and the toolchain, stays nominal.  The driver reports this
 list and `FULLY_HASHED` in `scripts/check-claim-hash.py` must equal it.
 The fixture pair "a Jaune constant is hashed by content" names
-`Jaune.gCallStipend`; a Jaune bump that removes or renames it fails the run
-closed ("unknown constant") until the fixture is edited. -/
+`Jaune.Gas.callStipend`; a Jaune bump that removes or renames it fails the run
+closed (the kernel rejects the fixture declaration that names it) until the
+fixture is edited. -/
 def fullyHashedPackages : List String := ["jaune"]
 
 /-- Walk the closure of `roots`, emitting one record per reached constant.
@@ -650,12 +651,12 @@ def fixturePairs : List Pair :=
       a := [thmTrue (fx "tp") (.const ``True.intro [])], rootA := fx "tp",
       b := [thmTrue (fx "tp") (.const ``trivial [])], rootB := fx "tp" },
     { label := "a Jaune constant is hashed by content", expect := "differ",
-      a := [natDef (fx "jr") nat (.const `Jaune.gCallStipend [])], rootA := fx "jr",
-      b := [natDef (fx "jr") nat (.const `Jaune.gCallStipend [])], rootB := fx "jr",
-      overrideB := ({} : Std.HashMap Name ConstantInfo).insert `Jaune.gCallStipend
-        (.defnInfo { name := `Jaune.gCallStipend, levelParams := [], type := nat,
+      a := [natDef (fx "jr") nat (.const `Jaune.Gas.callStipend [])], rootA := fx "jr",
+      b := [natDef (fx "jr") nat (.const `Jaune.Gas.callStipend [])], rootB := fx "jr",
+      overrideB := ({} : Std.HashMap Name ConstantInfo).insert `Jaune.Gas.callStipend
+        (.defnInfo { name := `Jaune.Gas.callStipend, levelParams := [], type := nat,
                      value := natLit 2301, hints := .abbrev, safety := .safe,
-                     all := [`Jaune.gCallStipend] }) },
+                     all := [`Jaune.Gas.callStipend] }) },
     { label := "binder name (must be equal)", expect := "equal",
       a := [natDef (fx "f") (.forallE `x nat nat .default) (.lam `x nat (.bvar 0) .default)],
       rootA := fx "f",
