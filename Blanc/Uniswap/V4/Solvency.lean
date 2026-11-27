@@ -54,12 +54,13 @@ def BackedEther (tr : History) (p q : tr.Place) (holders : List Address) (positi
 
 /-- **F3 for a token** (`v4_ledger_token`). For every history, token currency `c ≠ 0` with reader
 `R`, rooted place `p`, and named place `q` at or after `p`: if the token premise holds from `p` to
-`q`, then for any distinct holders and positions whose words are hash-separated from what the
-manager hashed from `p` to `q`, the backing inequality holds at `q`. -/
+`q`, then for any distinct holders and distinct positions in the contract's widths whose words are
+hash-separated from what the manager hashed from `p` to `q`, the backing inequality holds at `q`. -/
 def v4_ledger_token : Prop :=
   ∀ (tr : History) (c : Address) (R : Token.Reader c), c ≠ 0 →
     ∀ p q : tr.Place, tr.Rooted p → p ≤ q → tr.Named q → Token.HonestOn R tr p q →
-      ∀ holders : List Address, holders.Nodup → ∀ positions : List Pos, positions.Nodup →
+      ∀ holders : List Address, holders.Nodup →
+      ∀ positions : List Pos, (∀ x ∈ positions, x.InRange) → positions.Nodup →
         tr.SlotsApart p q (listedPre c holders positions) →
         BackedToken tr R p q holders positions
 
@@ -67,16 +68,19 @@ def v4_ledger_token : Prop :=
 in place of the token premise. -/
 def v4_ledger_ether : Prop :=
   ∀ (tr : History) (p q : tr.Place), tr.Rooted p → p ≤ q → tr.Named q → tr.EtherBelowFrom p →
-    ∀ holders : List Address, holders.Nodup → ∀ positions : List Pos, positions.Nodup →
+    ∀ holders : List Address, holders.Nodup →
+    ∀ positions : List Pos, (∀ x ∈ positions, x.InRange) → positions.Nodup →
       tr.SlotsApart p q (listedPre 0 holders positions) →
       BackedEther tr p q holders positions
 
 /-- **F4, v4 solvency under arbitrary hooks** (`v4_solvent`). For every history (Cancun through
 BPO2), every token currency `c ≠ 0` and reader `R` of its storage, every place `p` at which the
-manager is rooted (the deployed runtime, a storage holding the owner alone, empty transient
-storage), and every observed place `q` at or after `p` at which the manager is locked: if the token
-premise holds from `p` to `q`, then for any distinct holders and any distinct positions, in any
-pools, whose words are hash-separated from what the manager hashed from `p` to `q`,
+manager is rooted ("the manager has just been deployed and nothing has used it yet": the deployed
+runtime, a storage holding the owner alone, empty transient storage, at a point never undone, with
+no manager frame open and the manager not scheduled for deletion), and every observed place `q` at
+or after `p` at which the manager is locked: if the token premise holds from `p` to `q`, then for
+any distinct holders and any distinct positions, in any pools, with every field in the contract's
+widths, whose words are hash-separated from what the manager hashed from `p` to `q`,
 
   their claim tokens of `c` + the accrued protocol fees of `c` + their claims in `c`
     ≤ the manager's balance of `c` under `R`.
@@ -86,7 +90,8 @@ def v4_solvent : Prop :=
   ∀ (tr : History) (c : Address) (R : Token.Reader c), c ≠ 0 →
     ∀ p q : tr.Place, tr.Rooted p → p ≤ q → tr.Observed q → Locked (tr.world q) →
       Token.HonestOn R tr p q →
-      ∀ holders : List Address, holders.Nodup → ∀ positions : List Pos, positions.Nodup →
+      ∀ holders : List Address, holders.Nodup →
+      ∀ positions : List Pos, (∀ x ∈ positions, x.InRange) → positions.Nodup →
         tr.SlotsApart p q (listedPre c holders positions) →
         obligations (tr.world q) c holders positions ≤ R.bal (tr.world q) manager
 
@@ -96,7 +101,8 @@ token premise. No token reader. -/
 def v4_solvent_ether : Prop :=
   ∀ (tr : History) (p q : tr.Place), tr.Rooted p → p ≤ q → tr.Observed q → Locked (tr.world q) →
     tr.EtherBelowFrom p →
-    ∀ holders : List Address, holders.Nodup → ∀ positions : List Pos, positions.Nodup →
+    ∀ holders : List Address, holders.Nodup →
+    ∀ positions : List Pos, (∀ x ∈ positions, x.InRange) → positions.Nodup →
       tr.SlotsApart p q (listedPre 0 holders positions) →
       obligations (tr.world q) 0 holders positions ≤ etherBalance (tr.world q)
 

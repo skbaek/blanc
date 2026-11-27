@@ -33,7 +33,11 @@ block, in the order of the block's operations (`BlockRun.operationRuns`, `Body.r
 Each point carries its world, whether it is reached from the point before by an **undoing** (the
 restoration of a failed frame at its return boundary, or a failed root's rollback to its
 checkpoint), whether it **closes** the innermost open call (a return boundary), its visit when it
-is one, the call context of the frame it lies in, and whether its root's own settlement commits.
+is one, the call context of the frame it lies in, whether its root's own settlement commits,
+whether it is never undone (its frames and its root commit), the frames open at it, and the
+accounts scheduled for deletion at it (the self-destruct sets of its frame and of every open call
+site, which a frame's world does not hold). The last three let the root say "nothing is using the
+manager here and nothing here will be undone" (`Point.Quiet`).
 
 Transient storage at a point outside a top-level run is empty, as Jaune builds every top-level
 world (`Transaction.prepare`, `systemInput`).
@@ -78,6 +82,20 @@ structure Point where
   /-- The point's root's own settlement commits (`Frame.settlementCommits root.frame
   root.outcome`, the test `Root.frames` and `Root.keptCalls` apply). -/
   rootCommits : Bool := false
+  /-- **Never undone**: in a root's run, the frame the point lies in and every frame enclosing it
+  commit (Jaune's `Visit.kept`, of the visit or, at a return boundary, of the resumed caller), and
+  the root's own settlement commits; at the root's raw outcome, the root's settlement commits.
+  Every point outside a root's run is never undone (a kept history's operations all stand). -/
+  kept : Bool := true
+  /-- The call contexts of the frames **open** at the point, innermost first: at a visit, its own
+  frame's and the enclosing ones (`Visit.enclosing`); at a return boundary, the resumed caller's
+  and those enclosing it. Empty outside every frame run. -/
+  openFrames : List CallContext := []
+  /-- The accounts **scheduled for deletion** at the point: in a root's run, the self-destruct set
+  of the frame the point lies in together with each open call site's (the caller's substate at the
+  call, which a child entered under a refund of zero does not inherit, `Frame.startState`); after
+  the root, its settled self-destruct set until `settleSelfDestructs` erases each account. -/
+  deleting : List Address := []
 
 /-- A world with a state and empty transient storage, as Jaune builds a top-level world. -/
 def stateWorld (s : State) : World := ⟨s, .empty, .emptyWithCapacity⟩
@@ -89,26 +107,62 @@ def exitWorld? : Except Fault Frame.Exit → Option World
   | .ok (.halted _ s) => some s.world
   | .error _ => none
 
-/-- The point of one event of a root's run. At a return boundary the world is the caller's
-resumed world, reached by an undoing when the child's settlement does not commit. A fault leaves
-no world; that point keeps the caller's (a fault is unreachable in a kept history: the
-transaction, system call or block fails; the lemma is owed, see the sheets). -/
-def eventPoint (b : Nat) (commits : Bool) : Frame.Run.Event → Point
+/-- The world a raw frame outcome holds; none for a fault. -/
+def exitState? : Except Fault Frame.Exit → Option Frame.State
+  | .ok (.finished _ s) => some s
+  | .ok (.reverted _ s) => some s
+  | .ok (.halted _ s) => some s
+  | .error _ => none
+
+/-- The self-destruct set of a frame state, as a list. -/
+def selfDestructsOf (s : Frame.State) : List Address := s.substate.selfDestructs.toList
+
+/-- The point of one event of a root's run, and the stack of the open call sites' self-destruct
+sets after it (innermost first). At a return boundary the world is the caller's resumed world,
+reached by an undoing when the child's settlement does not commit. A fault leaves no world; that
+point keeps the caller's (a fault is unreachable in a kept history: the transaction, system call
+or block fails; the lemma is owed, see the sheets).
+
+The last arm (an exit whose caller's step spawned nothing) is unreachable: `Frame.Run.eventsFrom`
+emits `.exit here` only in its `callRan` and `callRanEnd` arms, where `here.node.head` is
+`callRan` or `callRanEnd`. Lean's match must be total; that arm is marked never kept, so it can
+never be a root, and it is named on the sheet as a lemma owed (`Frame.Run.events_exit_head`). -/
+def eventPoint (b : Nat) (commits : Bool) (outer : List (List Address)) :
+    Frame.Run.Event → Point × List (List Address)
   | .visit v =>
-    { world := v.node.start.state.world, block := b, visit := some v,
-      frame := some v.node.start.context, path := some v.path, rootCommits := commits }
+    ({ world := v.node.start.state.world, block := b, visit := some v,
+       frame := some v.node.start.context, path := some v.path, rootCommits := commits,
+       kept := v.kept && commits, openFrames := v.node.start.context :: v.enclosing,
+       deleting := selfDestructsOf v.node.start.state ++ outer.flatten },
+     match v.node.head with
+     | .callRan f .. => selfDestructsOf f.checkpoint :: outer
+     | .callRanEnd f .. => selfDestructsOf f.checkpoint :: outer
+     | _ => outer)
   | .exit caller =>
-    match caller.node.head with
-    | .callRan f _ raw _ s =>
-      { world := s.world, block := b, closes := true, restored := !Frame.settlementCommits f raw,
-        frame := some caller.node.start.context, path := some caller.path, rootCommits := commits }
-    | .callRanEnd f _ raw out =>
-      { world := (exitWorld? out).getD caller.node.start.state.world, block := b, closes := true,
-        restored := !Frame.settlementCommits f raw, frame := some caller.node.start.context,
-        path := some caller.path, rootCommits := commits }
-    | _ =>
-      { world := caller.node.start.state.world, block := b, closes := true,
-        frame := some caller.node.start.context, path := some caller.path, rootCommits := commits }
+    let outer' := outer.tail
+    let opens := caller.node.start.context :: caller.enclosing
+    (match caller.node.head with
+     | .callRan f _ raw _ s =>
+       { world := s.world, block := b, closes := true, restored := !Frame.settlementCommits f raw,
+         frame := some caller.node.start.context, path := some caller.path, rootCommits := commits,
+         kept := caller.kept && commits, openFrames := opens,
+         deleting := selfDestructsOf s ++ outer'.flatten }
+     | .callRanEnd f _ raw out =>
+       { world := (exitWorld? out).getD caller.node.start.state.world, block := b, closes := true,
+         restored := !Frame.settlementCommits f raw, frame := some caller.node.start.context,
+         path := some caller.path, rootCommits := commits, kept := caller.kept && commits,
+         openFrames := opens,
+         deleting := ((exitState? out).map selfDestructsOf).getD [] ++ outer'.flatten }
+     | _ =>
+       { world := caller.node.start.state.world, block := b, closes := true,
+         frame := some caller.node.start.context, path := some caller.path, rootCommits := commits,
+         kept := false, openFrames := opens },
+     outer')
+
+/-- The points of a root's events, in order, threading the open sites' self-destruct sets. -/
+def eventPoints (b : Nat) (commits : Bool) : List (List Address) → List Frame.Run.Event → List Point
+  | _, [] => []
+  | outer, e :: es => (eventPoint b commits outer e).1 :: eventPoints b commits (eventPoint b commits outer e).2 es
 
 /-- The world a root's settlement leaves: the success world, or its checkpoint's on failure
 (`TopLevel.Run.settlement`). -/
@@ -117,12 +171,19 @@ def settledWorld (root : Root) : World :=
   | .ok (.success _ _ _ w _ _) => w
   | _ => root.frame.checkpoint.world
 
+/-- The self-destruct set a root's settlement hands to the transaction (`accountsToDelete`). -/
+def settledDeleting (root : Root) : List Address :=
+  match root.settled with
+  | .ok (.success _ _ _ _ sub _) => sub.selfDestructs.toList
+  | _ => []
+
 /-- The points of a root: its events, its raw outcome, its settled world. -/
 def rootPoints (b : Nat) (root : Root) : List Point :=
   let commits := Frame.settlementCommits root.frame root.outcome
-  (Frame.Run.events root.run).map (eventPoint b commits) ++
-    [{ world := (exitWorld? root.outcome).getD root.running.state.world, block := b },
-     { world := settledWorld root, block := b, restored := !commits }]
+  eventPoints b commits [] (Frame.Run.events root.run) ++
+    [{ world := (exitWorld? root.outcome).getD root.running.state.world, block := b, kept := commits,
+       deleting := ((exitState? root.outcome).map selfDestructsOf).getD [] },
+     { world := settledWorld root, block := b, restored := !commits, deleting := settledDeleting root }]
 
 /-- The world a top-level frame that finished at entry leaves. -/
 def resultWorld (f : Frame) : Frame.Result → World
@@ -162,9 +223,12 @@ def txPoints (b : Nat) (run : TransactionRun) : List Point :=
   let destroyed := effects.accountsToDelete.toList.scanl (selfDestructStep block.rules) s2
   let s3 := destroyed.getLast?.getD s2
   let swept := effects.touchedAccounts.toList.scanl (sweepStep block.rules) s3
+  let dels := effects.accountsToDelete.toList
   let pt (s : State) : Point := { world := stateWorld s, block := b }
+  let ptD (s : State) (d : List Address) : Point := { world := stateWorld s, block := b, deleting := d }
   pt run.entry.message.context.tx.originalState :: { world := run.entry.checkpoint.world, block := b } ::
-    topPoints b run.message ++ ([s1, s2] ++ destroyed.tail ++ swept.tail).map pt
+    topPoints b run.message ++ [ptD s1 dels, ptD s2 dels] ++
+      (destroyed.tail.zipIdx.map fun (s, i) => ptD s (dels.drop (i + 1))) ++ swept.tail.map pt
 
 /-- The points of a system call or request call. -/
 def sysPoints (b : Nat) (sr : SystemRun) : List Point :=
@@ -221,14 +285,28 @@ def History.Observed (tr : History) (q : tr.Place) : Prop :=
   (tr.pt q).tip = true ∨
     ∃ v, (tr.pt q).visit = some v ∧ v.frameStart = true ∧ v.kept = true ∧ (tr.pt q).rootCommits = true
 
-/-- **Rooted at a place** (the user's decision of 2026-11-28, item F): at `p` the manager's
-account holds the deployed runtime, its persistent storage holds one word, the owner, at slot 0,
-and its transient storage is empty. The creation lemma (not this unit) shows the manager's creation
-ends in such a place. -/
+/-- **The manager's account as its creation leaves it**, in a world: the deployed runtime, a
+persistent storage whose only nonzero word is the owner's, at slot 0 (every one of the `2^256`
+slots read), and an empty transient storage. -/
+def FreshManager (w : World) : Prop :=
+  w.state.getCode manager = managerCode ∧
+    (∃ owner : Nat, ∀ k < 2 ^ 256, sload w k = if k = ownerSlot then owner else 0) ∧
+    ∀ k < 2 ^ 256, tload w k = 0
+
+/-- **Nothing is using the manager at a point, and nothing at it will be undone**: the point is
+never undone (`Point.kept`: its frames and its root commit), no frame whose storage account is the
+manager is open at it, and the manager is not scheduled for deletion at it. -/
+def Point.Quiet (pt : Point) : Prop :=
+  pt.kept = true ∧ (∀ ctx ∈ pt.openFrames, ctx.recipient ≠ manager) ∧ manager ∉ pt.deleting
+
+/-- **Rooted at a place**: "the manager has just been deployed and nothing has used it yet".
+The user's decision of 2026-11-28 (item F: rooted at the manager's creation, with a separate
+creation lemma) with the master's repair after the review (finding A): at `p` the manager's
+account is as its creation leaves it (`FreshManager`), and the point is quiet (`Point.Quiet`).
+The creation lemma (not this unit) shows that the return boundary of the manager's creation frame
+on mainnet is such a place. -/
 def History.Rooted (tr : History) (p : tr.Place) : Prop :=
-  (tr.world p).state.getCode manager = managerCode ∧
-    (∃ owner : Nat, ∀ k, sload (tr.world p) k = if k = ownerSlot then owner else 0) ∧
-    ∀ k, tload (tr.world p) k = 0
+  FreshManager (tr.world p) ∧ (tr.pt p).Quiet
 
 /-- The child a visit spawns, with what its caller resumes from, whether it ran code, and whether
 its settlement commits; none when the visit's step spawns nothing. -/

@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.History
+import Blanc.Chain.Ether
 import Mathlib.Data.Rat.Defs
 
 /-!
@@ -168,22 +169,6 @@ exempt. -/
 def Token.HonestOn {tok : Address} (R : Token.Reader tok) (tr : History) (p q : tr.Place) : Prop :=
   ∀ j : tr.Place, p < j → j ≤ q →
     HonestArrival R p.val (scanBefore tok (fun w => R.bal w manager) p.val tr.points j.val) (tr.pt j)
-
-/-! ### The ether premise -/
-
-/-- The ether in existence in a state, as a natural number: the sum of every account's balance.
-(Jaune has no total-ether notion.) -/
-def totalEther (s : State) : Nat := s.foldl (fun acc _ a => acc + a.balance.toNat) 0
-
-/-- The ether a list of validator withdrawals pays out, each amount times `10^9`, as naturals. -/
-def withdrawalTotal (ws : List Withdrawal) : Nat := (ws.map fun wd => wd.amount.toNat * 10 ^ 9).sum
-
-/-- **The ether premise, per block** (the user, 2026-11-28, item A): at every block from the one
-`p` lies in on, the ether in existence at its start (its parent tip), together with the validator
-withdrawals the block pays out, added as natural numbers, is below `2^256` wei. -/
-def History.EtherBelowFrom (tr : History) (p : tr.Place) : Prop :=
-  ∀ (i : Nat) (h : i < tr.blocks.length), (tr.pt p).block ≤ i →
-    totalEther (tr.blocks[i].parent.state) + withdrawalTotal tr.blocks[i].block.withdrawals < 2 ^ 256
 
 /-! ### The hash premise -/
 
