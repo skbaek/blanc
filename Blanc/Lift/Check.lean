@@ -208,7 +208,7 @@ def Cert.check (code : ByteArray) (c : Cert) : Bool :=
     c.all fun (e, f) => checkNode code c.entries e.rets e.pc e.frame f
 
 /-- No node of this tree is a message operation: the frame's own steps cannot reach the call
-machinery, the only part of the lift that needs `MessageStackLaw`. -/
+machinery, the only part of the lift that needs a `MessageStackLaw`. -/
 def treeNoMessage : SFunc → Bool
   | .branch f g => treeNoMessage f && treeNoMessage g
   | .branchTo f _ => treeNoMessage f
@@ -225,5 +225,79 @@ def treeNoMessage : SFunc → Bool
 /-- Every tree the program can jump to has no message node. -/
 abbrev ProgNoMessage (fs : List SFunc) : Prop :=
   ∀ (j : Nat) (g : SFunc), fs[j]? = some g → treeNoMessage g = true
+
+/-- The message operation of a node, if it is one. -/
+def nextMessages : NextOp → List MessageOp
+  | .message x => [x]
+  | _ => []
+
+/-- The message operations of a tree's nodes, with repetitions. -/
+def treeMessages : SFunc → List MessageOp
+  | .branch f g => treeMessages f ++ treeMessages g
+  | .branchTo f _ => treeMessages f
+  | .last _ => []
+  | .next n f => nextMessages n ++ treeMessages f
+  | .dest f => treeMessages f
+  | .jump _ => []
+  | .callNext _ f => treeMessages f
+  | .ret => []
+  | .pcAt _ f => treeMessages f
+  | .undefined => []
+
+/-- The message laws a tree needs under the rules `rules`: one for each message operation it
+contains. -/
+def TreeLaw (rules : ForkRules) (f : SFunc) : Prop :=
+  ∀ x ∈ treeMessages f, MessageStackLaw rules x
+
+/-- **The call premise of the lifting theorem**: under the frame's rules, the stack law of every
+message operation the program contains, and of no other. A program with no message node needs
+nothing (`ProgMessageLaw.of_noMessage`); one with only `STATICCALL` needs nothing either
+(`messageStackLaw_staticcall`); one with `CALL` and `STATICCALL` needs `MessageStackLaw rules
+.call` only. -/
+def ProgMessageLaw (rules : ForkRules) (fs : List SFunc) : Prop :=
+  ∀ (j : Nat) (g : SFunc), fs[j]? = some g → TreeLaw rules g
+
+theorem treeMessages_of_noMessage : ∀ {f : SFunc}, treeNoMessage f = true → treeMessages f = []
+  | .branch f g, h => by
+    simp only [treeNoMessage, Bool.and_eq_true] at h
+    simp only [treeMessages, treeMessages_of_noMessage h.1, treeMessages_of_noMessage h.2,
+      List.append_nil]
+  | .branchTo f _, h => by simp only [treeNoMessage] at h; simp only [treeMessages, treeMessages_of_noMessage h]
+  | .last _, _ => rfl
+  | .next n f, h => by
+    cases n <;> simp only [treeNoMessage, Bool.false_eq_true] at h <;>
+      simp only [treeMessages, nextMessages, List.nil_append, treeMessages_of_noMessage h]
+  | .dest f, h => by simp only [treeNoMessage] at h; simp only [treeMessages, treeMessages_of_noMessage h]
+  | .jump _, _ => rfl
+  | .callNext _ f, h => by simp only [treeNoMessage] at h; simp only [treeMessages, treeMessages_of_noMessage h]
+  | .ret, _ => rfl
+  | .pcAt _ f, h => by simp only [treeNoMessage] at h; simp only [treeMessages, treeMessages_of_noMessage h]
+  | .undefined, _ => rfl
+
+/-- A program with no message node needs no message law, on any rules. -/
+theorem ProgMessageLaw.of_noMessage {rules : ForkRules} {fs : List SFunc} (h : ProgNoMessage fs) :
+    ProgMessageLaw rules fs := by
+  intro j g hg x hx
+  rw [treeMessages_of_noMessage (h j g hg)] at hx
+  cases hx
+
+/-- A program's message premise from the laws of a list `ops` of operations that covers every
+message node: `(fs.flatMap treeMessages).all (· ∈ ops)` is decided by kernel evaluation. -/
+theorem ProgMessageLaw.of_ops {rules : ForkRules} {fs : List SFunc} {ops : List MessageOp}
+    (hops : (fs.flatMap treeMessages).all (fun x => decide (x ∈ ops)) = true)
+    (hlaw : ∀ x ∈ ops, MessageStackLaw rules x) : ProgMessageLaw rules fs := by
+  intro j g hg x hx
+  apply hlaw
+  have hmem : x ∈ fs.flatMap treeMessages :=
+    List.mem_flatMap.mpr ⟨g, List.mem_of_getElem? hg, hx⟩
+  simpa only [decide_eq_true_eq] using List.all_eq_true.mp hops x hmem
+
+/-- The earlier, unindexed premise (every operation's step-level law on every rule set, or no
+message node) gives the indexed one: the premise was narrowed, not changed in kind. -/
+theorem ProgMessageLaw.of_split {rules : ForkRules} {fs : List SFunc}
+    (h : (∀ x, MessageSplitLaw rules x) ∨ ProgNoMessage fs) : ProgMessageLaw rules fs := by
+  rcases h with h | h
+  · exact fun _ _ _ x _ => (h x).stackLaw
+  · exact ProgMessageLaw.of_noMessage h
 
 end Blanc.Lift

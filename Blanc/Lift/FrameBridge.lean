@@ -114,7 +114,7 @@ theorem kept_frame_lift_in {cfg : ChainConfig} {start post : BlockChain}
     (hb : block ∈ blocks) {root : Root} (hr : root ∈ block.run.roots) {n : Frame.Run.Node}
     (hn : n ∈ Frame.Run.frames root.run)
     {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
-    (hlaw : MessageStackLaw ∨ ProgNoMessage c.prog)
+    (hlaw : ProgMessageLaw n.start.context.block.rules c.prog)
     (hcode : n.start.context.code = code) {ex : Frame.Exit} (hex : n.exit = .ok ex)
     (hstops : Stops ex) :
     SProg.RunP (StepIn ⟨root.running, root.outcome, root.run⟩) c.prog n.start.context
@@ -122,7 +122,7 @@ theorem kept_frame_lift_in {cfg : ChainConfig} {start post : BlockChain}
   have entered := KeptHistory.frames_entered history hb hr hn
   have hloc : VisitOf ⟨root.running, root.outcome, root.run⟩ n := VisitOf.of_frames hn
   rcases n with ⟨st, out, t⟩
-  simp only at hex hcode entered hloc ⊢
+  simp only at hex hcode entered hloc hlaw ⊢
   subst hex
   exact lift_sound_in hc hlaw hcode entered.pc hstops t hloc
 
@@ -147,13 +147,13 @@ theorem kept_frame_lift {cfg : ChainConfig} {start post : BlockChain} {blocks : 
     {root : Root} (hr : root ∈ block.run.roots) {n : Frame.Run.Node}
     (hn : n ∈ Frame.Run.frames root.run)
     {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
-    (hlaw : MessageStackLaw ∨ ProgNoMessage c.prog)
+    (hlaw : ProgMessageLaw n.start.context.block.rules c.prog)
     (hcode : n.start.context.code = code) {ex : Frame.Exit} (hex : n.exit = .ok ex)
     (hstops : Stops ex) :
     SProg.Run c.prog n.start.context n.start.state ex ∧
       (n = ⟨root.running, root.outcome, root.run⟩ ∨
         ∃ call ∈ KeptHistory.calls blocks, call.ran = some n) := by
-  refine ⟨(kept_frame_lift_in history hb hr hn hc hlaw hcode hex hstops).mono StepIn.nodeRun, ?_⟩
+  refine ⟨(kept_frame_lift_in history hb hr hn hc hlaw hcode hex hstops).mono StepIn.run, ?_⟩
   rw [Frame.Run.frames_eq_calls] at hn
   rcases List.mem_cons.mp hn with h | h
   · exact .inl h

@@ -6,6 +6,7 @@ import Jaune.Instructions.LogFacts
 import Jaune.Instructions.ReadFacts
 import Jaune.Instructions.StoreFacts
 import Jaune.MessageCall.ResumeFacts
+import Jaune.MessageCall.StaticcallEffects
 
 /-!
 # Instruction stack transfer for lifted bytecode
@@ -20,10 +21,11 @@ data, and `Family.run_shape` is its soundness, read off the families' effect law
 `ReadRow.step_ok`, `SstoreRow.step_ok`, `TstoreRow.step_ok`).
 
 The message operations open a frame and are outside the table (S4). Their stack shape is the
-operation's arity with one status word pushed. The resume half is Jaune's
-(`resumeCaller`/`finishTarget` push the status onto the saved caller stack, `absorbMeters_stack`
-keeps it); the pop half is not stated by the landed Jaune for `MessageOp.step`, so it is the
-named premise `MessageStackLaw` here, owed by Jaune (reported to the master).
+operation's arity with one status word pushed. Jaune states it for `STATICCALL` on every fork
+(`NextOp.staticcall_run_effects`), so `messageStackLaw_staticcall` holds outright; for the other
+five operations it is the premise `MessageStackLaw rules x`, indexed by the fork's rules and the
+operation, owed by Jaune (reported to the master). A theorem asks for it only for the operations
+its certificate contains, under the rules of the frame it is about.
 
 No fork is assumed: every law below holds for every `ForkRules`.
 -/
@@ -254,13 +256,33 @@ theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some s
 
 /-! ### Message operations -/
 
-/-- The pop half of a message operation's stack shape, which the landed Jaune does not state for
-`MessageOp.step`: an operation that finishes without a frame pops its arity and pushes one word,
-and one that opens a frame saves the caller's stack below its arity's operands as the child's
-checkpoint. Owed by Jaune; every theorem that needs it takes it as a premise, and a certificate
-with no message node never needs it. -/
-def MessageStackLaw : Prop :=
-  ∀ (ctx : CallContext) (s : Frame.State) (x : MessageOp),
+/-- **The stack law of the message operation `x` under the rules `rules`**: a successful run of
+`x` in a frame of those rules (in place, or through a child that returned and a resumed caller:
+Jaune's `NextOp.Run`), from a stack whose top `MessageOp.arity x` words are `args`, leaves one
+status word on the rest. Jaune proves it for `STATICCALL` (`messageStackLaw_staticcall`); for
+the others it is owed by Jaune, and every theorem that needs it takes it as a premise, for the
+operations its certificate contains only. -/
+def MessageStackLaw (rules : ForkRules) (x : MessageOp) : Prop :=
+  ∀ {ctx : CallContext} {s s' : Frame.State} {args rest : List U256},
+    ctx.block.rules = rules → s.stack = args ++ rest → args.length = MessageOp.arity x →
+    NextOp.Run ctx s (.message x) s' → ∃ w, s'.stack = w :: rest
+
+/-- **`STATICCALL`'s stack law holds on every fork**, from Jaune's
+`NextOp.staticcall_run_effects` (ledger row H2). -/
+theorem messageStackLaw_staticcall (rules : ForkRules) : MessageStackLaw rules .staticcall := by
+  intro ctx s s' args rest _ hs hlen run
+  match args, hlen with
+  | [g, t, ii, sz, oi, os], _ =>
+    exact (NextOp.staticcall_run_effects (gas := g) (target := t) (ii := ii) (size := sz)
+      (oi := oi) (os := os) (rest := rest) (by rw [hs]; rfl) run).1
+
+/-- The step-level form of the law: an operation that finishes without a frame pops its arity
+and pushes one word, and one that opens a frame saves the caller's stack below its arity's
+operands as the child's checkpoint. It implies `MessageStackLaw` (`MessageSplitLaw.stackLaw`);
+it is the shape the earlier, unindexed premise had, kept as the second route a Jaune unit may
+take. -/
+def MessageSplitLaw (rules : ForkRules) (x : MessageOp) : Prop :=
+  ∀ (ctx : CallContext) (s : Frame.State), ctx.block.rules = rules →
     (∀ s', MessageOp.step ctx s x = .done (.ok s') →
       (Shape.pops (MessageOp.arity x) true).Holds s.stack s'.stack) ∧
     (∀ child pending, MessageOp.step ctx s x = .spawn child pending →
@@ -295,6 +317,44 @@ theorem resumeCaller_stack {rules : ForkRules} {child : Frame} {pending : Pendin
       cases h
       exact ⟨_, resume_stack hres⟩
 
+private theorem append_inj_left_len {a b c d : List U256} (h : a ++ b = c ++ d)
+    (hl : a.length = c.length) : b = d := (List.append_inj h hl).2
+
+/-- The step-level law gives the run-level one. -/
+theorem MessageSplitLaw.stackLaw {rules : ForkRules} {x : MessageOp}
+    (law : MessageSplitLaw rules x) : MessageStackLaw rules x := by
+  intro ctx s s' args rest hr hs hlen run
+  obtain ⟨pc, pc', h | ⟨child, p, v, h, -, hres⟩⟩ := run
+  · simp only [NextOp.step] at h
+    cases ho : MessageOp.step ctx s x with
+    | done res =>
+      rw [ho] at h
+      simp only [MessageOp.Outcome.toStep] at h
+      unfold Step.ofHalt at h
+      split at h
+      · cases h
+      · cases h
+        obtain ⟨args', rest', hb, hl, w, hw⟩ := (law ctx s hr).1 _ ho
+        have : rest = rest' := append_inj_left_len (hs.symm.trans hb) (by rw [hlen, hl])
+        exact ⟨w, by rw [hw, this]⟩
+    | spawn c p => rw [ho] at h; cases h
+  · simp only [NextOp.step] at h
+    cases ho : MessageOp.step ctx s x with
+    | done res =>
+      rw [ho] at h
+      simp only [MessageOp.Outcome.toStep] at h
+      unfold Step.ofHalt at h
+      split at h <;> cases h
+    | spawn c q =>
+      rw [ho] at h
+      simp only [MessageOp.Outcome.toStep, Step.spawn.injEq] at h
+      obtain ⟨hc, hq, -⟩ := h
+      subst hc hq
+      obtain ⟨args', hb, hl⟩ := (law ctx s hr).2 _ _ ho
+      have : rest = c.checkpoint.stack :=
+        append_inj_left_len (hs.symm.trans hb) (by rw [hlen, hl])
+      exact ⟨_, by rw [resume_stack hres, this]⟩
+
 /-! ### Non-jump operations -/
 
 theorem ofHalt_next {pc pc' : Nat} {x : Except (ExceptionalHalt × Frame.State) Frame.State}
@@ -320,65 +380,38 @@ theorem NextOp.step_family {n : NextOp} (hn : ∀ x, n ≠ .message x) (r : Fram
   | swapn i => exact ⟨_, rfl, rfl⟩
   | exchange i => exact ⟨_, rfl, rfl⟩
 
-/-- **Stack transfer of one lifted step.** A successful step of an operation with a shape
-changes the stack by that shape, on every fork; for a message operation, given
-`MessageStackLaw`. -/
+/-- **Stack transfer of one lifted message step**, given the operation's stack law under the
+frame's rules and enough words on the stack. -/
+theorem messageRun_shape {ctx : CallContext} {s s' : Frame.State} {x : MessageOp}
+    (law : MessageStackLaw ctx.block.rules x) (hlen : MessageOp.arity x ≤ s.stack.length)
+    (run : NodeRun ctx s (.message x) s') :
+    (Shape.pops (MessageOp.arity x) true).Holds s.stack s'.stack := by
+  have hsplit : s.stack = s.stack.take (MessageOp.arity x) ++ s.stack.drop (MessageOp.arity x) :=
+    (List.take_append_drop _ _).symm
+  obtain ⟨w, hw⟩ := law rfl hsplit (List.length_take_of_le hlen) run.toNextOpRun
+  exact ⟨_, _, hsplit, List.length_take_of_le hlen, by simp only [↓reduceIte]; exact ⟨w, hw⟩⟩
+
+/-- **Stack transfer of one lifted non-message step.** A successful step of an operation with a
+shape changes the stack by that shape, on every fork. -/
 theorem nodeRun_shape {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {sh : Shape}
-    (hsh : nextShape n = some sh) (law : MessageStackLaw ∨ ∀ x, n ≠ .message x)
+    (hsh : nextShape n = some sh) (hn : ∀ x, n ≠ .message x)
     (run : NodeRun ctx s n s') : sh.Holds s.stack s'.stack := by
-  by_cases hm : ∃ x, n = .message x
-  · obtain ⟨x, rfl⟩ := hm
-    have law' : MessageStackLaw := law.resolve_right (fun h => h x rfl)
-    simp only [nextShape, Option.some.injEq] at hsh
-    subst hsh
-    cases run with
-    | next pc h =>
-      simp only [NextOp.step] at h
-      cases ho : MessageOp.step ctx s x with
-      | done res =>
-        rw [ho] at h
-        obtain ⟨rfl, -⟩ := ofHalt_next h
-        exact (law' ctx s x).1 s' ho
-      | spawn c p => rw [ho] at h; cases h
-    | callDone pc hs he hr =>
-      simp only [NextOp.step] at hs
-      cases ho : MessageOp.step ctx s x with
-      | done res => rw [ho] at hs; exact absurd hs ofHalt_ne_spawn
-      | spawn c p =>
-        rw [ho] at hs
-        simp only [MessageOp.Outcome.toStep, Step.spawn.injEq] at hs
-        obtain ⟨rfl, rfl, -⟩ := hs
-        obtain ⟨args, hargs, hlen⟩ := (law' ctx s x).2 _ _ ho
-        obtain ⟨w, hw⟩ := resumeCaller_stack hr
-        exact ⟨args, _, hargs, hlen, w, hw⟩
-    | callRan pc hs he _ hr =>
-      simp only [NextOp.step] at hs
-      cases ho : MessageOp.step ctx s x with
-      | done res => rw [ho] at hs; exact absurd hs ofHalt_ne_spawn
-      | spawn c p =>
-        rw [ho] at hs
-        simp only [MessageOp.Outcome.toStep, Step.spawn.injEq] at hs
-        obtain ⟨rfl, rfl, -⟩ := hs
-        obtain ⟨args, hargs, hlen⟩ := (law' ctx s x).2 _ _ ho
-        obtain ⟨w, hw⟩ := resumeCaller_stack hr
-        exact ⟨args, _, hargs, hlen, w, hw⟩
-  · have hn : ∀ x, n ≠ .message x := fun x h => hm ⟨x, h⟩
-    have hfam : ∀ pc, ∃ f, NextOp.family? n = some f ∧
-        NextOp.step ⟨pc, ctx, s⟩ n = Step.ofHalt (pc + n.size) (f.run ⟨pc, ctx, s⟩) :=
-      fun pc => NextOp.step_family hn _
-    cases run with
-    | next pc h =>
-      obtain ⟨f, hf, heq⟩ := hfam pc
-      rw [heq] at h
-      obtain ⟨hrun, -⟩ := ofHalt_next h
-      have hsh' : familyShape f = some sh := by
-        cases n <;> simp_all only [nextShape, Option.bind_some, ne_eq, not_false_eq_true, implies_true, or_true, exists_false, reduceCtorEq, Option.some.injEq, exists_eq_left', NextOp.message.injEq, forall_eq']
-      exact family_run_shape hsh' hrun
-    | callDone pc hs =>
-      obtain ⟨f, hf, heq⟩ := hfam pc
-      rw [heq] at hs; exact absurd hs ofHalt_ne_spawn
-    | callRan pc hs =>
-      obtain ⟨f, hf, heq⟩ := hfam pc
-      rw [heq] at hs; exact absurd hs ofHalt_ne_spawn
+  have hfam : ∀ pc, ∃ f, NextOp.family? n = some f ∧
+      NextOp.step ⟨pc, ctx, s⟩ n = Step.ofHalt (pc + n.size) (f.run ⟨pc, ctx, s⟩) :=
+    fun pc => NextOp.step_family hn _
+  cases run with
+  | next pc h =>
+    obtain ⟨f, hf, heq⟩ := hfam pc
+    rw [heq] at h
+    obtain ⟨hrun, -⟩ := ofHalt_next h
+    have hsh' : familyShape f = some sh := by
+      cases n <;> simp_all only [nextShape, Option.bind_some, ne_eq, not_false_eq_true, implies_true, or_true, exists_false, reduceCtorEq, Option.some.injEq, exists_eq_left', NextOp.message.injEq, forall_eq']
+    exact family_run_shape hsh' hrun
+  | callDone pc hs =>
+    obtain ⟨f, hf, heq⟩ := hfam pc
+    rw [heq] at hs; exact absurd hs ofHalt_ne_spawn
+  | callRan pc hs =>
+    obtain ⟨f, hf, heq⟩ := hfam pc
+    rw [heq] at hs; exact absurd hs ofHalt_ne_spawn
 
 end Blanc.Lift

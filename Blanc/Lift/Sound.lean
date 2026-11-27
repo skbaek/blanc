@@ -323,7 +323,7 @@ theorem absNext_nonpush {n : NextOp} (hn : ∀ bs h, n ≠ .push bs h) (a : List
 /-- **One accepted step keeps the frame invariant.** -/
 theorem absNext_sound {ρ : U256} {n : NextOp} {a a' : List AVal} {S base : List U256}
     {ctx : CallContext} {s s' : Frame.State}
-    (law : MessageStackLaw ∨ ∀ x, n ≠ .message x)
+    (law : ∀ x, n = .message x → MessageStackLaw ctx.block.rules x)
     (habs : absNext n a = some a') (hm : FrameMatches ρ a S) (hs : s.stack = S ++ base)
     (run : NodeRun ctx s n s') : ∃ S', s'.stack = S' ++ base ∧ FrameMatches ρ a' S' := by
   by_cases hp : ∃ bs h, n = .push bs h
@@ -335,7 +335,20 @@ theorem absNext_sound {ρ : U256} {n : NextOp} {a a' : List AVal} {S base : List
     rw [absNext_nonpush hn] at habs
     simp only [Option.bind_eq_some_iff, Option.some.injEq] at habs
     obtain ⟨sh, hsh, a0, ha0, rfl⟩ := habs
-    have hold := nodeRun_shape hsh law run
+    have hold : sh.Holds s.stack s'.stack := by
+      by_cases hmsg : ∃ x, n = .message x
+      · obtain ⟨x, rfl⟩ := hmsg
+        simp only [nextShape, Option.some.injEq] at hsh
+        subst hsh
+        have hle : MessageOp.arity x ≤ s.stack.length := by
+          simp only [absShape] at ha0
+          split at ha0
+          · rename_i hle
+            rw [hs, List.length_append, ← hm.length]
+            omega
+          · cases ha0
+        exact messageRun_shape (law x rfl) hle run
+      · exact nodeRun_shape hsh (fun x h => hmsg ⟨x, h⟩) run
     rw [hs] at hold
     obtain ⟨S0, hS0, hm0⟩ := absShape_sound ha0 hm hold
     cases hfc : foldConst n a with
@@ -705,9 +718,11 @@ lemma ret_mem_of_absNext {n : NextOp} {a a' : List AVal} (h : absNext n a = some
               · subst h; exact List.mem_cons_self
       | exchange i j => simp only [absShape, reduceCtorEq] at ha0
 
-theorem treeNoMessage_next {n : NextOp} {f : SFunc} (h : treeNoMessage (.next n f) = true) :
-    (∀ x, n ≠ .message x) ∧ treeNoMessage f = true := by
-  cases n <;> simp_all only [treeNoMessage, ne_eq, reduceCtorEq, not_false_eq_true, implies_true, and_self, Bool.false_eq_true]
+theorem treeLaw_next {rules : ForkRules} {n : NextOp} {f : SFunc} (h : TreeLaw rules (.next n f)) :
+    (∀ x, n = .message x → MessageStackLaw rules x) ∧ TreeLaw rules f := by
+  refine ⟨fun x hx => h x (List.mem_append_left _ ?_), fun x hx => h x (List.mem_append_right _ hx)⟩
+  subst hx
+  exact List.mem_singleton_self x
 
 /-- `PC` pushes the program counter it runs at. -/
 theorem pc_step_stack {pc : Nat} {ctx : CallContext} {s s' : Frame.State} {pc' : Nat}
@@ -826,18 +841,18 @@ theorem VisitOf.next {T n nx : Frame.Run.Node} (h : VisitOf T n)
   obtain ⟨v, hv, rfl⟩ := h
   exact eventsFrom_parentNext T.run [] true true [] 0 v hv nx hp
 
-/-- **A lifted step located in the run `T`.** Jaune's step relation (`NodeRun`), and the step is
+/-- **A lifted step located in the run `T`.** Jaune's step relation (`NextOp.Run`), and the step is
 the first step of a visit `nd` of `T` running in `ctx` from `s`, whose instruction is `n` and
 whose continuation in its frame starts from `s'`. -/
 def StepIn (T : Frame.Run.Node) (ctx : CallContext) (s : Frame.State) (n : NextOp)
     (s' : Frame.State) : Prop :=
-  NodeRun ctx s n s' ∧
+  NextOp.Run ctx s n s' ∧
     ∃ nd : Frame.Run.Node, VisitOf T nd ∧ nd.start.context = ctx ∧ nd.start.state = s ∧
       step nd.start = .ok (NextOp.step nd.start n) ∧
       ∃ nx, nd.parentNext = some nx ∧ nx.start.state = s'
 
-theorem StepIn.nodeRun {T : Frame.Run.Node} {ctx : CallContext} {s s' : Frame.State} {n : NextOp}
-    (h : StepIn T ctx s n s') : NodeRun ctx s n s' := h.1
+theorem StepIn.run {T : Frame.Run.Node} {ctx : CallContext} {s s' : Frame.State} {n : NextOp}
+    (h : StepIn T ctx s n s') : NextOp.Run ctx s n s' := h.1
 
 /-! ### The recursion -/
 
@@ -847,11 +862,11 @@ then `.ret` occurs in the frame, the synthetic run returns `s'` whose stack is `
 `S'.length = m`, and the rest of the run from `ρ` has strictly fewer own steps. The run is a
 visit of the root run `T`, every lifted step is located in `T` (`StepIn T`), and so is the rest
 of the run after a return. -/
-def NodeClaim (T : Frame.Run.Node) (code : ByteArray) (c : Cert) (ex : Frame.Exit)
-    {r : Frame.Running} (t : Frame.Run r (.exit (.ok ex))) : Prop :=
-  r.context.code = code → VisitOf T ⟨r, .ok ex, t⟩ →
+def NodeClaim (T : Frame.Run.Node) (rules : ForkRules) (code : ByteArray) (c : Cert)
+    (ex : Frame.Exit) {r : Frame.Running} (t : Frame.Run r (.exit (.ok ex))) : Prop :=
+  r.context.code = code → r.context.block.rules = rules → VisitOf T ⟨r, .ok ex, t⟩ →
   ∀ (m : Nat) (a : List AVal) (f : SFunc) (ρ : U256) (S base : List U256),
-    (MessageStackLaw ∨ treeNoMessage f = true) →
+    TreeLaw rules f →
     checkNode code c.entries m r.pc a f = true →
     r.state.stack = S ++ base → FrameMatches ρ a S →
     SFunc.RunP (StepIn T) c.prog r.context r.state f (.halted ex) ∨
@@ -867,20 +882,20 @@ private theorem popBurn_stack {xs : List U256} {s s' : Frame.State} (h : PopBurn
 private theorem burn_stack {s s' : Frame.State} (h : Burn s s') : s'.stack = s.stack :=
   h.machine.stack.symm
 
-private theorem lane_prog {c : Cert} (hlaw : MessageStackLaw ∨ ProgNoMessage c.prog) {k : Nat}
-    {g : SFunc} (hg : c.prog[k]? = some g) : MessageStackLaw ∨ treeNoMessage g = true :=
-  hlaw.imp id fun h => h k g hg
+private theorem lane_prog {rules : ForkRules} {c : Cert} (hlaw : ProgMessageLaw rules c.prog)
+    {k : Nat} {g : SFunc} (hg : c.prog[k]? = some g) : TreeLaw rules g :=
+  hlaw k g hg
 
-theorem node_sound {T : Frame.Run.Node} {code : ByteArray} {c : Cert} {ex : Frame.Exit} (hc : Cert.Checked code c)
-    (hstops : Stops ex) (hlaw : MessageStackLaw ∨ ProgNoMessage c.prog) :
+theorem node_sound {T : Frame.Run.Node} {rules : ForkRules} {code : ByteArray} {c : Cert} {ex : Frame.Exit} (hc : Cert.Checked code c)
+    (hstops : Stops ex) (hlaw : ProgMessageLaw rules c.prog) :
     ∀ (N : Nat) {r : Frame.Running} (t : Frame.Run r (.exit (.ok ex))), ownSteps t < N →
-      NodeClaim T code c ex t
+      NodeClaim T rules code c ex t
   | 0, _, _, hN => absurd hN (Nat.not_lt_zero _)
   | N + 1, r, t, hN => by
     have IH : ∀ {r' : Frame.Running} (t' : Frame.Run r' (.exit (.ok ex))),
-        ownSteps t' < ownSteps t → NodeClaim T code c ex t' :=
+        ownSteps t' < ownSteps t → NodeClaim T rules code c ex t' :=
       fun t' h => node_sound hc hstops hlaw N t' (by omega)
-    intro hcode hloc m a f ρ S base hlane hcheck hs hm
+    intro hcode hrules hloc m a f ρ S base hlane hcheck hs hm
     cases f with
     | next n f =>
       simp only [checkNode, Bool.and_eq_true] at hcheck
@@ -892,15 +907,14 @@ theorem node_sound {T : Frame.Run.Node} {code : ByteArray} {c : Cert} {ex : Fram
         have hop : NextOp.At r.context.code r.pc n := by
           show r.context.code.getOp r.pc = _; rw [hcode]; exact getOp_of_nextAt hat
         obtain ⟨s', hrun, -, rest, hlt, hpn⟩ := run_of_nextOp hstops t (step_of_next hop)
-        have hl : (MessageStackLaw ∨ ∀ x, n ≠ .message x) ∧
-            (MessageStackLaw ∨ treeNoMessage f = true) := by
-          rcases hlane with h | h
-          · exact ⟨.inl h, .inl h⟩
-          · exact ⟨.inr (treeNoMessage_next h).1, .inr (treeNoMessage_next h).2⟩
+        have hl : (∀ x, n = .message x → MessageStackLaw r.context.block.rules x) ∧
+            TreeLaw rules f := by
+          rw [hrules]
+          exact treeLaw_next hlane
         obtain ⟨S', hs', hm'⟩ := absNext_sound hl.1 ha hm hs hrun
         have hin : StepIn T r.context r.state n s' :=
-          ⟨hrun, _, hloc, rfl, rfl, step_of_next hop, _, hpn, rfl⟩
-        rcases IH rest hlt hcode (hloc.next hpn) m a' f ρ S' base hl.2 hrest hs' hm' with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
+          ⟨hrun.toNextOpRun, _, hloc, rfl, rfl, step_of_next hop, _, hpn, rfl⟩
+        rcases IH rest hlt hcode hrules (hloc.next hpn) m a' f ρ S' base hl.2 hrest hs' hm' with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
         · exact .inl (.next hin h)
         · exact .inr ⟨ret_mem_of_absNext ha hret, s'', S'', t', by omega, hl', .next hin hr, hs'', hlen⟩
     | last l =>
@@ -917,8 +931,8 @@ theorem node_sound {T : Frame.Run.Node} {code : ByteArray} {c : Cert} {ex : Fram
       obtain ⟨hpc, -, hb⟩ := jumpdest_run hj
       have hs' : r'.state.stack = S ++ base := by rw [burn_stack hb, hs]
       rw [← hpc] at hrest
-      have hlane' : MessageStackLaw ∨ treeNoMessage f = true := hlane
-      rcases IH rest hlt hcode (hloc.next hpn) m a f ρ S base hlane' hrest hs' hm with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
+      have hlane' : TreeLaw rules f := hlane
+      rcases IH rest hlt hcode hrules (hloc.next hpn) m a f ρ S base hlane' hrest hs' hm with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
       · exact .inl (.dest hb h)
       · exact .inr ⟨hret, s'', S'', t', by omega, hl', .dest hb hr, hs'', hlen⟩
     | branch f g =>
@@ -942,10 +956,8 @@ theorem node_sound {T : Frame.Run.Node} {code : ByteArray} {c : Cert} {ex : Fram
               rw [hs] at this
               simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using
                 this.symm
-            have hlf : MessageStackLaw ∨ treeNoMessage f = true :=
-              hlane.imp id fun h => by simp only [treeNoMessage, Bool.and_eq_true] at h; exact h.1
-            have hlg : MessageStackLaw ∨ treeNoMessage g = true :=
-              hlane.imp id fun h => by simp only [treeNoMessage, Bool.and_eq_true] at h; exact h.2
+            have hlf : TreeLaw rules f := fun x hx => hlane x (List.mem_append_left _ hx)
+            have hlg : TreeLaw rules g := fun x hx => hlane x (List.mem_append_right _ hx)
             by_cases hw : w2 = 0
             · subst hw
               have hf' : checkNode code c.entries m (r.pc + 1) a' f = true := by
@@ -954,7 +966,7 @@ theorem node_sound {T : Frame.Run.Node} {code : ByteArray} {c : Cert} {ex : Fram
                 · exact h
               simp only [↓reduceIte] at hpc
               rw [← hpc] at hf'
-              rcases IH rest hlt hcode (hloc.next hpn) m a' f ρ S0 base hlf hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
+              rcases IH rest hlt hcode hrules (hloc.next hpn) m a' f ρ S0 base hlf hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
               · exact .inl (.zero tv pb h)
               · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, hl', .zero tv pb hr, hs'', hlen⟩
             · have hg' : checkNode code c.entries m tv.toNat a' g = true := by
@@ -963,7 +975,7 @@ theorem node_sound {T : Frame.Run.Node} {code : ByteArray} {c : Cert} {ex : Fram
                 · exact h
               simp only [hw, ↓reduceIte] at hpc
               rw [← hpc] at hg'
-              rcases IH rest hlt hcode (hloc.next hpn) m a' g ρ S0 base hlg hg' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
+              rcases IH rest hlt hcode hrules (hloc.next hpn) m a' g ρ S0 base hlg hg' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
               · exact .inl (.succ tv w2 hw pb h)
               · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, hl', .succ tv w2 hw pb hr, hs'', hlen⟩
       | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
@@ -1003,15 +1015,15 @@ theorem node_sound {T : Frame.Run.Node} {code : ByteArray} {c : Cert} {ex : Fram
                   · exact h
                 simp only [↓reduceIte] at hpc
                 rw [← hpc] at hf'
-                have hlf : MessageStackLaw ∨ treeNoMessage f = true := hlane
-                rcases IH rest hlt hcode (hloc.next hpn) m a' f ρ S0 base hlf hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
+                have hlf : TreeLaw rules f := hlane
+                rcases IH rest hlt hcode hrules (hloc.next hpn) m a' f ρ S0 base hlf hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
                 · exact .inl (.toZero tv pb h)
                 · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, hl', .toZero tv pb hr, hs'', hlen⟩
               · simp only [hw, ↓reduceIte] at hpc
                 obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
                 have hcg := hc k e g hes hg
                 rw [herets, hepc, ← hpc] at hcg
-                rcases IH rest hlt hcode (hloc.next hpn) m e.frame g ρ S0 base (lane_prog hlaw hg) hcg hs'
+                rcases IH rest hlt hcode hrules (hloc.next hpn) m e.frame g ρ S0 base (lane_prog hlaw hg) hcg hs'
                     (frameMatches_gotoCompat hgoto hm0) with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
                 · exact .inl (.toSucc tv w2 hw hg pb h)
                 · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq,
@@ -1047,7 +1059,7 @@ theorem node_sound {T : Frame.Run.Node} {code : ByteArray} {c : Cert} {ex : Fram
             obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
             have hcg := hc k e g hes hg
             rw [herets, hepc, ← hpc] at hcg
-            rcases IH rest hlt hcode (hloc.next hpn) m e.frame g ρ S0 base (lane_prog hlaw hg) hcg hs'
+            rcases IH rest hlt hcode hrules (hloc.next hpn) m e.frame g ρ S0 base (lane_prog hlaw hg) hcg hs'
                 (frameMatches_gotoCompat hgoto hm0) with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
             · exact .inl (.jump tv hg pb h)
             · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq,
@@ -1082,12 +1094,12 @@ theorem node_sound {T : Frame.Run.Node} {code : ByteArray} {c : Cert} {ex : Fram
             obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
             have hcg := hc k e g hes hg
             rw [hepc, ← hpc] at hcg
-            have hlf : MessageStackLaw ∨ treeNoMessage (.dest f0) = true := hlane
+            have hlf : TreeLaw rules (.dest f0) := hlane
             cases hidx : e.frame.findIdx? (· == .ret) with
             | none =>
               rw [hidx] at hcall
               obtain ⟨sf, sr, rfl, hmf, -⟩ := frameMatches_callCompat hcall hm0
-              rcases IH rest hlt hcode (hloc.next hpn) e.rets e.frame g 0 sf (sr ++ base) (lane_prog hlaw hg) hcg
+              rcases IH rest hlt hcode hrules (hloc.next hpn) e.rets e.frame g 0 sf (sr ++ base) (lane_prog hlaw hg) hcg
                   (by rw [hs']; simp only [List.append_assoc]) hmf with h | ⟨hret, -⟩
               · exact .inl (.callHalt tv hg pb h)
               · exact absurd hret (ret_not_mem_of_findIdx_none hidx)
@@ -1099,14 +1111,14 @@ theorem node_sound {T : Frame.Run.Node} {code : ByteArray} {c : Cert} {ex : Fram
                 simp only [Bool.and_eq_true] at hcall
                 obtain ⟨hcc, hcont⟩ := hcall
                 obtain ⟨sf, sr, rfl, hmf, hmr⟩ := frameMatches_callCompat hcc hm0
-                rcases IH rest hlt hcode (hloc.next hpn) e.rets e.frame g rr sf (sr ++ base) (lane_prog hlaw hg) hcg
+                rcases IH rest hlt hcode hrules (hloc.next hpn) e.rets e.frame g rr sf (sr ++ base) (lane_prog hlaw hg) hcg
                     (by rw [hs']; simp only [List.append_assoc]) hmf with h | ⟨-, s1, S1, t1, hlt1, hl1, hr1, hs1, hlen1⟩
                 · exact .inl (.callHalt tv hg pb h)
                 · have hm2 : FrameMatches ρ (List.replicate e.rets .unk ++ a'.drop e.frame.length)
                       (S1 ++ sr) := by
                     rw [← hlen1]
                     exact List.rel_append (frameMatches_unk_length S1) hmr
-                  rcases IH t1 (by omega) hcode hl1 m _ (.dest f0) ρ (S1 ++ sr) base hlf hcont
+                  rcases IH t1 (by omega) hcode hrules hl1 m _ (.dest f0) ρ (S1 ++ sr) base hlf hcont
                       (by rw [hs1]; simp only [List.append_assoc]) hm2 with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
                   · exact .inl (.callRet tv hg pb hr1 h)
                   · refine .inr ⟨?_, s'', S'', t', by omega, hl', .callRet tv hg pb hr1 hr, hs'', hlen⟩
@@ -1165,9 +1177,9 @@ theorem node_sound {T : Frame.Run.Node} {code : ByteArray} {c : Cert} {ex : Fram
         · exact absurd h ofHalt_ne_spawn
       have hs' : s'.stack = r.pc.toU256 :: S ++ base := by rw [pc_step_stack hstep', hs]; rfl
       have hin : StepIn T r.context r.state (.plain .pc) s' :=
-        ⟨hrun, _, hloc, rfl, rfl, step_of_next hop, _, hpn, rfl⟩
-      have hlane' : MessageStackLaw ∨ treeNoMessage f = true := hlane
-      rcases IH rest hlt hcode (hloc.next hpn) m _ f ρ (r.pc.toU256 :: S) base hlane' hrest hs'
+        ⟨hrun.toNextOpRun, _, hloc, rfl, rfl, step_of_next hop, _, hpn, rfl⟩
+      have hlane' : TreeLaw rules f := hlane
+      rcases IH rest hlt hcode hrules (hloc.next hpn) m _ f ρ (r.pc.toU256 :: S) base hlane' hrest hs'
           (List.Forall₂.cons rfl hm) with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
       · exact .inl (.pcAt hin hstep' h)
       · refine .inr ⟨?_, s'', S'', t', by omega, hl', .pcAt hin hstep' hr, hs'', hlen⟩
@@ -1190,10 +1202,11 @@ itself), is a run of the certified program in which every lifted step is located
 (`StepIn T`): it is the first step of one of `T`'s visits, so a call step's child is one of
 `T`'s calls (`Blanc/Lift/FrameBridge.lean`). On every fork; the frame's initial stack is the
 untouched base of the recursion, so it may be anything. A certificate with a message node also
-needs `MessageStackLaw`, the stack law of `MessageOp.step` owed by Jaune. -/
+needs, under the frame's rules, the stack law of each message operation it contains
+(`ProgMessageLaw`): `STATICCALL`'s is Jaune's, the others are owed by Jaune. -/
 theorem lift_sound_in {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
-    (hlaw : MessageStackLaw ∨ ProgNoMessage c.prog) {T : Frame.Run.Node}
-    {r : Frame.Running} {ex : Frame.Exit} (hcode : r.context.code = code) (hpc : r.pc = 0)
+    {r : Frame.Running} (hlaw : ProgMessageLaw r.context.block.rules c.prog) {T : Frame.Run.Node}
+    {ex : Frame.Exit} (hcode : r.context.code = code) (hpc : r.pc = 0)
     (hstops : Stops ex) (t : Frame.Run r (.exit (.ok ex))) (hloc : VisitOf T ⟨r, .ok ex, t⟩) :
     SProg.RunP (StepIn T) c.prog r.context r.state ex := by
   cases c with
@@ -1206,17 +1219,17 @@ theorem lift_sound_in {code : ByteArray} {c : Cert} (hc : Cert.check code c = tr
       exact hc.1
     have hck := Cert.checked_of_check hc 0 e f rfl rfl
     rw [hstart.1, hstart.2, ← hpc] at hck
-    have hlane : MessageStackLaw ∨ treeNoMessage f = true := lane_prog hlaw (k := 0) rfl
+    have hlane : TreeLaw r.context.block.rules f := lane_prog hlaw (k := 0) rfl
     rcases node_sound (Cert.checked_of_check hc) hstops hlaw (ownSteps t + 1) t (by omega) hcode
-        hloc e.rets [] f 0 [] r.state.stack hlane hck rfl .nil with h | ⟨hret, -⟩
+        rfl hloc e.rets [] f 0 [] r.state.stack hlane hck rfl .nil with h | ⟨hret, -⟩
     · exact ⟨f, rfl, h⟩
     · simp only [List.not_mem_nil] at hret
 
 /-- `lift_sound_in` with the run itself as the root: every lifted step is the first step of one
 of the run's own visits. -/
 theorem lift_sound_located {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
-    (hlaw : MessageStackLaw ∨ ProgNoMessage c.prog)
-    {r : Frame.Running} {ex : Frame.Exit} (hcode : r.context.code = code) (hpc : r.pc = 0)
+    {r : Frame.Running} (hlaw : ProgMessageLaw r.context.block.rules c.prog)
+    {ex : Frame.Exit} (hcode : r.context.code = code) (hpc : r.pc = 0)
     (hstops : Stops ex) (t : Frame.Run r (.exit (.ok ex))) :
     SProg.RunP (StepIn ⟨r, .ok ex, t⟩) c.prog r.context r.state ex :=
   lift_sound_in hc hlaw hcode hpc hstops t (VisitOf.self t)
@@ -1225,11 +1238,11 @@ theorem lift_sound_located {code : ByteArray} {c : Cert} (hc : Cert.check code c
 reverts) is a run of the certified program, on every fork: `lift_sound_located` with the
 location forgotten. -/
 theorem lift_sound {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
-    (hlaw : MessageStackLaw ∨ ProgNoMessage c.prog)
-    {r : Frame.Running} {ex : Frame.Exit} (hcode : r.context.code = code) (hpc : r.pc = 0)
+    {r : Frame.Running} (hlaw : ProgMessageLaw r.context.block.rules c.prog)
+    {ex : Frame.Exit} (hcode : r.context.code = code) (hpc : r.pc = 0)
     (hstops : Stops ex) (t : Frame.Run r (.exit (.ok ex))) :
     SProg.Run c.prog r.context r.state ex :=
-  (lift_sound_located hc hlaw hcode hpc hstops t).mono StepIn.nodeRun
+  (lift_sound_located hc hlaw hcode hpc hstops t).mono StepIn.run
 
 /-- `lift_sound` for a certificate with no message node, on every fork, with no premise. -/
 theorem lift_sound_noMessage {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
@@ -1237,6 +1250,6 @@ theorem lift_sound_noMessage {code : ByteArray} {c : Cert} (hc : Cert.check code
     {r : Frame.Running} {ex : Frame.Exit} (hcode : r.context.code = code) (hpc : r.pc = 0)
     (hstops : Stops ex) (t : Frame.Run r (.exit (.ok ex))) :
     SProg.Run c.prog r.context r.state ex :=
-  lift_sound hc (.inr (progNoMessage_of_all hno)) hcode hpc hstops t
+  lift_sound hc (ProgMessageLaw.of_noMessage (progNoMessage_of_all hno)) hcode hpc hstops t
 
 end Blanc.Lift

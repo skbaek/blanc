@@ -1,4 +1,5 @@
-import Jaune.FrameRun.Basic
+import Jaune.FrameRun.Adequacy
+import Jaune.MessageCall.DriverInvariants
 import Jaune.MessageCall.FrameRelations
 
 /-!
@@ -29,7 +30,9 @@ Every node except `callNext`'s continuation corresponds to exactly one instructi
 Return addresses stay on the stack: every jump rule pops exactly the words the instruction pops,
 whatever their values. The relation is the safety relation over the frame's own steps, with gas
 weakened to `(· ≥ ·)` (`Burn`, `PopBurn`: Jaune's `Frame.State.Related` with that one field
-relation, ledger row A6).
+relation, ledger row A6). A nonterminal step is Jaune's `NextOp.Run`; `NodeRun`, the three
+continuing constructors of `Frame.Run` read for one instruction, says the same
+(`NodeRun.iff_nextOpRun`) and is what the recursion builds.
 -/
 
 namespace Blanc.Lift
@@ -86,6 +89,86 @@ inductive NodeRun (ctx : CallContext) (s : Frame.State) (n : NextOp) (s' : Frame
       enter child = .run cr → Nonempty (Frame.Run cr (.exit raw)) →
       resumeCaller ctx.block.rules child pending (raw >>= settle child) = .ok s' →
       NodeRun ctx s n s'
+
+/-- A caller that resumes from a child's result had a result and a resumption that did not halt. -/
+theorem resumeCaller_ok {rules : ForkRules} {child : Frame} {pending : Pending}
+    {result : Except Fault Frame.Result} {state : Frame.State}
+    (h : resumeCaller rules child pending result = .ok state) :
+    ∃ v, result = .ok v ∧ resume rules pending child.checkpoint v = .ok (.ok state) := by
+  unfold resumeCaller at h
+  split at h
+  · cases h
+  · rename_i v
+    split at h
+    · cases h
+    · cases h
+    · rename_i hres
+      cases h
+      exact ⟨v, rfl, hres⟩
+
+/-- The pc a successful non-jump step goes on to is the step's own pc plus the instruction's
+size. -/
+theorem NextOp.step_pc {pc : Nat} {ctx : CallContext} {s : Frame.State} {n : NextOp}
+    {st : Step} (h : NextOp.step ⟨pc, ctx, s⟩ n = st) :
+    (∀ pc' s', st = .next pc' s' → pc' = pc + n.size) ∧
+      ∀ c p pc', st = .spawn c p pc' → pc' = pc + n.size := by
+  have key : ∀ x, (∀ pc' s', Step.ofHalt (pc + n.size) x = .next pc' s' → pc' = pc + n.size) ∧
+      ∀ c p pc', Step.ofHalt (pc + n.size) x = .spawn c p pc' → pc' = pc + n.size := by
+    intro x
+    unfold Step.ofHalt
+    split
+    · exact ⟨fun _ _ h => (by cases h), fun _ _ _ h => (by cases h)⟩
+    · exact ⟨fun _ _ h => (by cases h; rfl), fun _ _ _ h => (by cases h)⟩
+  subst h
+  cases n with
+  | message x =>
+    simp only [NextOp.step]
+    cases MessageOp.step ctx s x with
+    | done res => exact key res
+    | spawn c p =>
+      exact ⟨fun _ _ h => (by cases h), fun _ _ _ h => (by cases h; rfl)⟩
+  | _ => exact key _
+
+/-- **The node step is Jaune's `NextOp.Run`.** -/
+theorem NodeRun.toNextOpRun {ctx : CallContext} {s s' : Frame.State} {n : NextOp}
+    (run : NodeRun ctx s n s') : NextOp.Run ctx s n s' := by
+  cases run with
+  | next pc h => exact ⟨pc, _, .inl h⟩
+  | callDone pc hs he hr =>
+    obtain ⟨v, rfl, hres⟩ := resumeCaller_ok hr
+    exact ⟨pc, _, .inr ⟨_, _, v, hs, .done he, hres⟩⟩
+  | callRan pc hs he child hr =>
+    obtain ⟨v, hv, hres⟩ := resumeCaller_ok hr
+    obtain ⟨run⟩ := child
+    have hexec := (Frame.Run.exec_iff _ _).mp ⟨run⟩
+    exact ⟨pc, _, .inr ⟨_, _, v, hs, Frame.Returns.of_exec he (by rw [hexec]; exact hv), hres⟩⟩
+
+/-- **Jaune's `NextOp.Run` is the node step**: the two say the same thing. -/
+theorem NodeRun.of_nextOpRun {ctx : CallContext} {s s' : Frame.State} {n : NextOp}
+    (run : NextOp.Run ctx s n s') : NodeRun ctx s n s' := by
+  obtain ⟨pc, pc', h | ⟨child, p, r, h, hret, hres⟩⟩ := run
+  · have hpc := (NextOp.step_pc h).1 pc' s' rfl
+    subst hpc
+    exact .next pc h
+  · have hpc := (NextOp.step_pc h).2 child p pc' rfl
+    subst hpc
+    have hr : ∀ result, result = Except.ok r →
+        resumeCaller ctx.block.rules child p result = .ok s' := by
+      intro result hres'
+      subst hres'
+      simp only [resumeCaller, hres]
+    cases hret with
+    | done he => exact .callDone pc h he (hr _ rfl)
+    | @run cr fuel e he hx hs =>
+      have hexec : exec cr = .ok e :=
+        exec_eq_of_run (fuel := max fuel (cr.state.machine.gasMeasure + 1)) (by omega)
+          (execFueled_run_mono fuel cr (Nat.le_max_left _ _) hx)
+      have run : Frame.Run cr (.exit (.ok e)) := hexec ▸ Frame.Run.canonical cr
+      exact .callRan pc h he ⟨run⟩ (hr _ (by simp only [bind, Except.bind, hs]))
+
+theorem NodeRun.iff_nextOpRun {ctx : CallContext} {s s' : Frame.State} {n : NextOp} :
+    NodeRun ctx s n s' ↔ NextOp.Run ctx s n s' :=
+  ⟨NodeRun.toNextOpRun, NodeRun.of_nextOpRun⟩
 
 /-- The run relation of a synthetic tree, with the relation `P` for its nonterminal
 instructions. `SFunc.Run` is `P := NodeRun`; a stronger `P` records more about each step (e.g.
@@ -147,10 +230,11 @@ inductive SFunc.RunP (P : CallContext → Frame.State → NextOp → Frame.State
     SFunc.RunP P fs ctx s' f o →
     SFunc.RunP P fs ctx s (.pcAt p f) o
 
-/-- The run relation of a synthetic tree over Jaune's instruction steps. -/
+/-- The run relation of a synthetic tree over Jaune's instruction steps (`NextOp.Run`, equivalent
+to the node step `NodeRun` by `NodeRun.iff_nextOpRun`). -/
 abbrev SFunc.Run (fs : List SFunc) (ctx : CallContext) :
     Frame.State → SFunc → Outcome → Prop :=
-  SFunc.RunP NodeRun fs ctx
+  SFunc.RunP NextOp.Run fs ctx
 
 /-- A run under a step relation is a run under any weaker one. -/
 theorem SFunc.RunP.mono {P Q : CallContext → Frame.State → NextOp → Frame.State → Prop}
@@ -179,7 +263,7 @@ def SProg.RunP (P : CallContext → Frame.State → NextOp → Frame.State → P
 /-- A whole frame over Jaune's instruction steps. -/
 abbrev SProg.Run (fs : List SFunc) (ctx : CallContext) (s : Frame.State) (e : Frame.Exit) :
     Prop :=
-  SProg.RunP NodeRun fs ctx s e
+  SProg.RunP NextOp.Run fs ctx s e
 
 theorem SProg.RunP.mono {P Q : CallContext → Frame.State → NextOp → Frame.State → Prop}
     (hPQ : ∀ {c s n s'}, P c s n s' → Q c s n s')
