@@ -136,6 +136,29 @@ def Pos.keyPre (p : Pos) : Bytes :=
 /-- The position key. -/
 def Pos.key32 (p : Pos) : Nat := keccakN p.keyPre
 
+/-! ### The contract's widths
+
+The key and position fields are numbers here, and the encoders reduce them modulo the contract's
+widths, so a field out of its width aliases one in it (finding C of the review: a salt `s` and
+`s + 2^256` read the same words). The statements quantify only over values in the contract's
+widths: a fee is a `uint24`, a tick spacing and a tick an `int24`, a salt a `bytes32`. On these the
+encodings (`PoolKey.idPre`, `Pos.keyPre`, `tickPre`, `bitmapPre`) are injective, so two different
+keys or positions have different preimages, and under the hash premise different words. -/
+
+/-- A tick or a tick spacing is an `int24`. -/
+abbrev IsTick (t : Int) : Prop := Blanc.CL.InI 24 t
+
+/-- A pool key's fields are in the contract's widths: the fee a `uint24`, the spacing an `int24`. -/
+def PoolKey.InRange (k : PoolKey) : Prop := k.fee < 2 ^ 24 ∧ IsTick k.tickSpacing
+
+instance (k : PoolKey) : Decidable k.InRange := by unfold PoolKey.InRange; infer_instance
+
+/-- A position's fields are in the contract's widths: its key, both ticks `int24`, the salt a
+`bytes32`. -/
+def Pos.InRange (p : Pos) : Prop := p.key.InRange ∧ IsTick p.lo ∧ IsTick p.hi ∧ p.salt < 2 ^ 256
+
+instance (p : Pos) : Decidable p.InRange := by unfold Pos.InRange; infer_instance
+
 /-! ### The persistent layout -/
 
 /-- `owner`: slot 0. -/
