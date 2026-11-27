@@ -27,7 +27,10 @@ the stored tick the step starts in and the growth it adds (zero when no liquidit
 reached. Here the loop takes fuel, and running out is the outcome `outOfFuel`, distinct from a
 revert and from a swap that made no steps (appendix K22). `swapFuel = 2^21` exceeds the number of
 ticks (`2 · 887272 + 1`), and each step that does not end the loop moves the stored tick strictly
-in the swap's direction; that this fuel always suffices is not proved here.
+in the swap's direction: `Blanc/CL/SwapFuel.lean` proves that this fuel suffices
+(`swap_ne_outOfFuel`, for a tick spacing in `[1, 32767]`, a stored tick in
+`[MIN_TICK − 1, MAX_TICK]`, an `int256` amount and fees of at most 100%), and `swapWith_mono`
+below that an outcome `ok` or `revert` is the same for every larger fuel.
 
 The before-callback's effect on the amount is `beforeSwapAmount` (`Hooks.beforeSwap`): it may
 leave nothing to swap; a change of the swap's kind (exact input to output or back) reverts.
@@ -228,6 +231,66 @@ def swapWith (fuel : Nat) (v : PoolView) (q : SwapParams) : Outcome SwapResult :
         match pair with
         | none => .revert
         | some d => .ok ⟨view, d, s.amountToProtocol, swapFee, s.credits.reverse⟩
+
+/-! ### The fuel
+
+A run of the loop that returns, or reverts, is a property of the contract's loop and not of the
+fuel: more fuel gives the same outcome (`swapLoop_mono`, `swapWith_mono`). Only `outOfFuel` can
+change with the fuel. -/
+
+/-- The loop's outcome is stable in the fuel once it is `ok` or `revert`. -/
+theorem swapLoop_mono {v : PoolView} {q : SwapParams} {pf sf : Nat} :
+    ∀ {n m : Nat} {s : SwapState}, n ≤ m → swapLoop v q pf sf n s ≠ .outOfFuel →
+      swapLoop v q pf sf m s = swapLoop v q pf sf n s
+  | 0, 0, _, _, _ => rfl
+  | 0, m + 1, s, _, h => by
+    unfold swapLoop at h ⊢
+    by_cases hc : s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit
+    · simp only [hc, ite_true]
+    · simp only [hc, ite_false] at h
+      exact absurd rfl h
+  | n + 1, 0, _, hle, _ => absurd hle (Nat.not_succ_le_zero n)
+  | n + 1, m + 1, s, hle, h => by
+    unfold swapLoop at h ⊢
+    by_cases hc : s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit
+    · simp only [hc, ite_true]
+    · simp only [hc, ite_false] at h ⊢
+      cases hs : swapStep v q pf sf s with
+      | none => rfl
+      | some s' =>
+        simp only [hs] at h ⊢
+        exact swapLoop_mono (Nat.le_of_succ_le_succ hle) h
+
+/-- `Pool.swap`'s outcome is stable in the fuel once it is `ok` or `revert`. -/
+theorem swapWith_mono {v : PoolView} {q : SwapParams} {n m : Nat} (hle : n ≤ m)
+    (h : swapWith n v q ≠ .outOfFuel) : swapWith m v q = swapWith n v q := by
+  unfold swapWith at h ⊢
+  split
+  · rfl
+  · rename_i pf lp sf hf
+    simp only [hf] at h
+    split
+    · rfl
+    · rename_i h1
+      simp only [h1, ite_false] at h
+      split
+      · rfl
+      · rename_i h2
+        simp only [h2, ite_false] at h
+        split
+        · rfl
+        · rename_i h3
+          simp only [h3, ite_false] at h
+          split
+          · rfl
+          · rename_i h4
+            simp only [h4, ite_false] at h ⊢
+            generalize SwapState.mk q.amountSpecified 0 v.sqrtPrice v.tick v.liquidity
+              (if q.zeroForOne then v.feeGrowthGlobal0 else v.feeGrowthGlobal1) 0 v.ticks [] = s0
+              at h ⊢
+            have hl : swapLoop v q pf sf n s0 ≠ .outOfFuel := by
+              intro e; rw [e] at h; exact h rfl
+            rw [swapLoop_mono hle hl]
 
 /-- `Pool.swap` with the default fuel. -/
 def swap (v : PoolView) (q : SwapParams) : Outcome SwapResult := swapWith swapFuel v q

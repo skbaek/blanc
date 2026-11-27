@@ -42,24 +42,24 @@ def compress (tick spacing : Int) : Int :=
 give zero). The contract never reaches it: a pool's spacing is at least 1. -/
 theorem compress_zero (tick : Int) : compress tick 0 = 0 := by
   unfold compress evmSDiv evmSMod
-  simp only [if_pos rfl]
+  rw [ite_eq_left rfl, ite_eq_left rfl]
   rfl
 
 /-- For a positive spacing, `compress` is the floor of `tick / spacing`. -/
 theorem compress_of_pos (tick : Int) {spacing : Int} (h : 0 < spacing) :
     compress tick spacing = tick / spacing := by
   have hs : spacing ≠ 0 := ne_of_gt h
-  simp only [compress, evmSDiv, evmSMod, if_neg hs]
+  simp only [compress, evmSDiv, evmSMod, ite_eq_right hs]
   rw [Int.tdiv_eq_ediv, Int.tmod_eq_emod]
   have h1 := Int.emod_nonneg tick hs
   have h2 := Int.emod_lt_of_pos tick h
   by_cases ht : 0 ≤ tick
-  · simp only [ht, true_or, if_true]
+  · simp only [ht, true_or, ite_true]
     omega
   · by_cases hd : spacing ∣ tick
-    · simp only [ht, hd, or_true, if_true]
+    · simp only [ht, hd, or_true, ite_true]
       omega
-    · simp only [ht, hd, or_self, if_false, Int.sign_eq_one_of_pos h]
+    · simp only [ht, hd, or_self, ite_false, Int.sign_eq_one_of_pos h]
       have h3 : tick % spacing ≠ 0 := fun e => hd (Int.dvd_of_emod_eq_zero e)
       omega
 
