@@ -78,7 +78,7 @@ def block : BlockContext :=
     fork := .bpo2, chainId := 1, gasLimit := 60000000, number := 24000000,
     timestamp := (1770000000 : Nat).toU256 }
 
-def msgGas : Nat := 50000000
+def msgGas : Nat := 2000000000
 
 /-- What a top-level message leaves. -/
 inductive RunOutcome where
@@ -164,14 +164,20 @@ def script (ops : List Op) (dry : Bool) : Bytes :=
 
 def wordAt (b : Bytes) (off : Nat) : Nat := (Bytes.toU256 ((b.drop off ++ List.replicate 32 0).take 32)).toNat
 
-/-- Split the router's buffer (`len ‖ data padded` records) into returndatas. -/
-def splitBuffer : Nat → Bytes → List Bytes
-  | 0, _ => []
+/-- Split a well-formed router buffer (`len ‖ data padded` records, exactly filling it) into
+returndatas; `none` for anything else (such as a failing call's revert data). -/
+def splitBufferE : Nat → Bytes → Option (List Bytes)
+  | 0, _ => none
   | fuel + 1, b =>
-    if b.length < 32 then [] else
+    if b.isEmpty then some [] else
+    if b.length < 32 then none else
     let n := wordAt b 0
     let padded := (n + 31) / 32 * 32
-    (b.drop 32).take n :: splitBuffer fuel (b.drop (32 + padded))
+    if b.length < 32 + padded then none else
+    (splitBufferE fuel (b.drop (32 + padded))).map ((b.drop 32).take n :: ·)
+
+/-- The returndatas of a router buffer, empty when it is not well formed. -/
+def splitBuffer (fuel : Nat) (b : Bytes) : List Bytes := (splitBufferE fuel b).getD []
 
 /-- The returndatas of a settled session's output (`abi.encode(bytes buffer)`, as `unlock`
 returns it). -/
