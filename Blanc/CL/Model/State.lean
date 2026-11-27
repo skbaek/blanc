@@ -124,14 +124,6 @@ def Pool.bitmapWord (s : Pool K) (w : Int) : Nat :=
 
 /-! ### The potential -/
 
-/-- **A position's exact principal on side `i` at price `sqrtP`**, in `ℚ`: the price clamped to
-the range, then the unrounded amount formula. A function of the price alone. -/
-def principalAt (i : Fin 2) (L : Nat) (lo hi : Int) (sqrtP : Nat) : ℚ :=
-  let pl := sqrtPriceAtTick lo
-  let ph := sqrtPriceAtTick hi
-  let c := min (max sqrtP pl) ph
-  if i = 0 then amount0Exact L c ph else amount1Exact L pl c
-
 /-- A position's term of the potential on side `i`: exact principal plus exact uncollected fees
 over the unwrapped counters. -/
 def Pool.value (s : Pool K) (i : Fin 2) (k : K) : ℚ :=

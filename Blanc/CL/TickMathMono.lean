@@ -279,4 +279,19 @@ theorem sqrtPriceAtTick_lt {s t : Int} (hs : -887272 ≤ s) (hst : s < t) (ht : 
       rw [e]
       exact h1.trans h2
 
+/-! ### Monotonicity, non-strict -/
+
+theorem sqrtPriceAtTick_le {a b : Int} (ha : -887272 ≤ a) (hab : a ≤ b) (hb : b ≤ 887272) :
+    sqrtPriceAtTick a ≤ sqrtPriceAtTick b := by
+  rcases Int.lt_or_eq_of_le hab with h | h
+  · exact le_of_lt (sqrtPriceAtTick_lt ha h hb)
+  · rw [h]
+
+/-- Below a tick price, the tick is below. -/
+theorem lt_of_sqrtPriceAtTick_lt {a b : Int} (ha : a ≤ 887272) (hb : -887272 ≤ b)
+    (h : sqrtPriceAtTick a < sqrtPriceAtTick b) : a < b := by
+  by_contra hc
+  have := sqrtPriceAtTick_le hb (show b ≤ a by omega) ha
+  omega
+
 end Blanc.CL.TickMath

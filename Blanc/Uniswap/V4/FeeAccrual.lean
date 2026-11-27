@@ -201,24 +201,6 @@ the proof from the manager's invariants (`initialize` refuses a spacing outside 
 stored tick stays in range, the stored and overriding fees are validated). What remains owed beyond
 them is that a kept swap or donation does not `revert` in the specification: the refinement. -/
 
-/-- `wrapI n` lands in `intN`. -/
-theorem wrapI_inI {n : Nat} (hn : 0 < n) (x : Int) : Blanc.CL.InI n (Blanc.CL.wrapI n x) := by
-  unfold Blanc.CL.wrapI Blanc.CL.InI
-  have hpow : (2 : Int) ^ n = 2 * 2 ^ (n - 1) := by
-    conv_lhs => rw [show n = (n - 1) + 1 by omega]
-    rw [pow_succ]; ring
-  rw [hpow]
-  have hq : (0 : Int) < 2 ^ (n - 1) := pow_pos (by norm_num only) _
-  have h0 : 0 ≤ x % (2 * 2 ^ (n - 1)) := Int.emod_nonneg _ (by omega)
-  have h1 : x % (2 * 2 ^ (n - 1)) < 2 * 2 ^ (n - 1) := Int.emod_lt_of_pos _ (by omega)
-  split <;> omega
-
-theorem ite_none_some {c : Prop} [Decidable c] {x a : Int}
-    (h : (if c then none else some x) = some a) : a = x := by
-  split at h
-  · cases h
-  · exact (Option.some.inj h).symm
-
 /-- A before-callback's delta keeps an `int256` amount an `int256` (the sum is checked). -/
 theorem beforeSwapAmount_inI {x d a : Int} (hx : Blanc.CL.InI 256 x)
     (ha : Blanc.CL.beforeSwapAmount x d = some a) : Blanc.CL.InI 256 a := by
@@ -231,7 +213,7 @@ theorem beforeSwapAmount_inI {x d a : Int} (hx : Blanc.CL.InI 256 x)
     by_cases hin : Blanc.CL.InI 256 S
     · rw [if_pos hin] at ha
       simp only at ha
-      rw [ite_none_some ha]; exact hin
+      rw [(Option.some.inj (Option.ite_none_left_eq_some.mp ha).2).symm]; exact hin
     · rw [if_neg hin] at ha; cases ha
 
 /-- Every swap the statement computes has an `int256` amount: the calldata word read as an
@@ -239,7 +221,7 @@ theorem beforeSwapAmount_inI {x d a : Int} (hx : Blanc.CL.InI 256 x)
 theorem swapParams_amount_inI {cd : Bytes} {k : PoolKey} {before : Option Spawn}
     {q : Blanc.CL.SwapParams} (h : swapParams cd k before = some q) :
     Blanc.CL.InI 256 q.amountSpecified := by
-  have hw := wrapI_inI (n := 256) (by norm_num) (calldataWord cd 6)
+  have hw := Blanc.CL.wrapI_inI (n := 256) (by norm_num) (calldataWord cd 6)
   rcases before with _ | sp
   · simp only [swapParams, Option.some.injEq] at h
     rw [← h]; dsimp only; exact hw

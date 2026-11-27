@@ -1,4 +1,4 @@
-import Blanc.CL.Model.StepLaws
+import Blanc.CL.StepLaws
 import Blanc.CL.FeeGrowth
 
 /-!
@@ -162,6 +162,40 @@ theorem calculateSwapFee_bounds {p l : Nat} (hp : p ≤ 1000) (hl : l ≤ 100000
     omega
   rw [hv, wrapU_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   omega
+
+/-- **The fees of a swap**, from valid fee fields (each direction's protocol fee at most `1000` pips,
+the stored LP fee at most `100%`): the protocol's share is at most the swap fee, which is at most
+`100%`. -/
+theorem swapFees_bounds {pp : Nat} {zf : Bool} {lpf ov pf lp sf : Nat} (h1 : pp % 4096 ≤ 1000)
+    (h2 : pp / 4096 ≤ 1000) (h3 : lpf ≤ LPFeeLibrary.maxLPFee)
+    (h : swapFees pp zf lpf ov = some (pf, lp, sf)) :
+    pf ≤ sf ∧ pf ≤ 1000 ∧ sf ≤ SwapMath.maxSwapFee := by
+  unfold swapFees at h
+  obtain ⟨l, hl, he⟩ := Option.map_eq_some_iff.mp h
+  simp only [Prod.mk.injEq] at he
+  obtain ⟨rfl, rfl, rfl⟩ := he
+  have hl' : l ≤ 1000000 := by
+    split at hl
+    · unfold LPFeeLibrary.removeOverrideFlagAndValidate at hl
+      dsimp only at hl
+      split at hl
+      · rename_i hc; rw [Option.some.injEq] at hl; rw [← hl]; exact hc
+      · cases hl
+    · rw [Option.some.injEq] at hl; rw [← hl]; exact h3
+  have hp : (if zf then ProtocolFeeLibrary.getZeroForOneFee pp
+      else ProtocolFeeLibrary.getOneForZeroFee pp) ≤ 1000 := by
+    unfold ProtocolFeeLibrary.getZeroForOneFee ProtocolFeeLibrary.getOneForZeroFee
+    split
+    · exact h1
+    · exact le_trans (Nat.mod_le _ _) h2
+  generalize (if zf then ProtocolFeeLibrary.getZeroForOneFee pp
+      else ProtocolFeeLibrary.getOneForZeroFee pp) = p at hp ⊢
+  have hmax : SwapMath.maxSwapFee = 1000000 := rfl
+  by_cases h0 : p = 0
+  · rw [if_pos h0]; exact ⟨by omega, hp, by omega⟩
+  · rw [if_neg h0]
+    obtain ⟨c1, c2⟩ := calculateSwapFee_bounds hp hl'
+    exact ⟨c1, hp, by omega⟩
 
 /-- **The protocol's part is at most the step's fee**, given the step's rate law, a protocol fee
 at most the combined fee, and no wrap in `(in + fee)·protocolFee`. -/

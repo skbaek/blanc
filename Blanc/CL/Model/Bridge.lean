@@ -10,96 +10,16 @@ contract computes (`Store.claim`: principal rounded down at the stored price and
 rounded down on the wrapped counters), summed over **any** list of distinct positions, are at
 most the exact potential. A position outside the live set has no liquidity and claims nothing.
 
-Two lemmas here belong with the arithmetic in `Blanc/CL` and are hoisting candidates:
-`principalExact_eq_principalAt` (under the stored tick–price agreement, the contract's case split
-on the stored tick is the price-only clamp) and `feesOwed_le_feesExact` (the wrapped, floored
-fees are at most the exact unwrapped fees whenever the unwrapped difference is nonnegative, with
-no bound on its size: a wrapped difference is at most the unwrapped one).
+Two lemmas used here, `principalExact_eq_principalAt` (under the stored tick–price agreement, the
+contract's case split on the stored tick is the price-only clamp) and `feesOwed_le_feesExact` (the
+wrapped, floored fees are at most the exact unwrapped fees whenever the unwrapped difference is
+nonnegative), are arithmetic and live in `Blanc/CL/Principal.lean` and `FeeGrowth.lean`.
 -/
 
 namespace Blanc.CL.Model
 
 
 open TickMath SqrtPriceMath PositionKey
-
-/-! ### Hoisting candidates -/
-
-private theorem sqrtPriceAtTick_le {s t : Int} (hs : -887272 ≤ s) (hst : s ≤ t)
-    (ht : t ≤ 887272) : sqrtPriceAtTick s ≤ sqrtPriceAtTick t := by
-  rcases lt_or_eq_of_le hst with h | h
-  · exact Nat.le_of_lt (sqrtPriceAtTick_lt hs h ht)
-  · rw [h]
-
-private theorem amount0Exact_self (L a : Nat) : amount0Exact L a a = 0 := by
-  unfold amount0Exact
-  rw [Nat.max_self, Nat.min_self, Nat.sub_self, Nat.mul_zero, Nat.cast_zero, zero_div]
-
-private theorem amount1Exact_self (L a : Nat) : amount1Exact L a a = 0 := by
-  unfold amount1Exact
-  rw [Nat.max_self, Nat.min_self, Nat.sub_self, Nat.mul_zero, Nat.cast_zero, zero_div]
-
-/-- **The contract's principal case split is the price clamp**, when the stored tick and price
-agree (the upper end included) and the range is valid. -/
-theorem principalExact_eq_principalAt (i : Fin 2) (L : Nat) {lo hi tick : Int} {sqrtP : Nat}
-    (hck : checkTicks lo hi) (ht1 : -887272 ≤ tick) (ht2 : tick < 887272)
-    (hp1 : sqrtPriceAtTick tick ≤ sqrtP) (hp2 : sqrtP ≤ sqrtPriceAtTick (tick + 1)) :
-    principalExact i L lo hi sqrtP tick = principalAt i L lo hi sqrtP := by
-  obtain ⟨hlh, hlo, hhi⟩ := hck
-  have hlh' := sqrtPriceAtTick_le hlo (Int.le_of_lt hlh) hhi
-  unfold principalExact principalAt
-  dsimp only
-  by_cases h1 : tick < lo
-  · have : sqrtP ≤ sqrtPriceAtTick lo :=
-      hp2.trans (sqrtPriceAtTick_le (by omega) (by omega) (by omega))
-    have hc : min (max sqrtP (sqrtPriceAtTick lo)) (sqrtPriceAtTick hi) = sqrtPriceAtTick lo := by
-      rw [Nat.max_eq_right this, Nat.min_eq_left hlh']
-    rw [hc]
-    by_cases hi0 : i = 0
-    · rw [if_pos hi0, if_pos hi0, if_pos h1]
-    · rw [if_neg hi0, if_neg hi0, if_pos h1, amount1Exact_self]
-  by_cases h2 : tick < hi
-  · have a1 : sqrtPriceAtTick lo ≤ sqrtP :=
-      (sqrtPriceAtTick_le hlo (by omega) (by omega)).trans hp1
-    have a2 : sqrtP ≤ sqrtPriceAtTick hi :=
-      hp2.trans (sqrtPriceAtTick_le (by omega) (by omega) hhi)
-    have hc : min (max sqrtP (sqrtPriceAtTick lo)) (sqrtPriceAtTick hi) = sqrtP := by
-      rw [Nat.max_eq_left a1, Nat.min_eq_left a2]
-    rw [hc]
-    by_cases hi0 : i = 0
-    · rw [if_pos hi0, if_pos hi0, if_neg h1, if_pos h2]
-    · rw [if_neg hi0, if_neg hi0, if_neg h1, if_pos h2]
-  · have a1 : sqrtPriceAtTick hi ≤ sqrtP :=
-      (sqrtPriceAtTick_le (by omega) (by omega) (by omega)).trans hp1
-    have hc : min (max sqrtP (sqrtPriceAtTick lo)) (sqrtPriceAtTick hi) = sqrtPriceAtTick hi := by
-      rw [Nat.min_eq_right (a1.trans (Nat.le_max_left _ _))]
-    rw [hc]
-    by_cases hi0 : i = 0
-    · rw [if_pos hi0, if_pos hi0, if_neg h1, if_neg h2, amount0Exact_self]
-    · rw [if_neg hi0, if_neg hi0, if_neg h1, if_neg h2]
-
-/-- **Wrapped, floored fees are at most the exact fees**, whenever the unwrapped difference is
-nonnegative (no upper bound: more than a word of growth makes the contract under-pay). -/
-theorem feesOwed_le_feesExact {inside last : Nat} {insideU lastU : Int} (L : Nat)
-    (hi : (inside : Int) = insideU % 2 ^ 256) (hl : (last : Int) = lastU % 2 ^ 256)
-    (h0 : lastU ≤ insideU) :
-    (feesOwed inside last L : ℚ) ≤ feesExact insideU lastU L := by
-  have hw : subW inside last = (insideU - lastU).toNat % 2 ^ 256 := by
-    unfold subW wrapU
-    have : ((inside : Int) - last) % 2 ^ 256 = (insideU - lastU) % 2 ^ 256 := by
-      rw [hi, hl]; omega
-    rw [this]
-    omega
-  have hle : subW inside last ≤ (insideU - lastU).toNat := by rw [hw]; exact Nat.mod_le _ _
-  unfold feesOwed feesExact
-  rw [le_div_iff₀ (by positivity)]
-  have hc : (((insideU - lastU).toNat : Nat) : ℚ) = ((insideU - lastU : Int) : ℚ) := by
-    rw [← Int.cast_natCast, Int.toNat_of_nonneg (by omega)]
-  calc ((subW inside last * L / 2 ^ 128 : Nat) : ℚ) * 2 ^ 128
-      = ((subW inside last * L / 2 ^ 128 * 2 ^ 128 : Nat) : ℚ) := by push_cast; ring
-    _ ≤ ((subW inside last * L : Nat) : ℚ) := by exact_mod_cast Nat.div_mul_le_self _ _
-    _ ≤ (((insideU - lastU).toNat * L : Nat) : ℚ) := by
-        exact_mod_cast Nat.mul_le_mul_right L hle
-    _ = ((insideU - lastU : Int) : ℚ) * L := by rw [Nat.cast_mul, hc]
 
 /-! ### Each position's claim and term -/
 

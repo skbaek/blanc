@@ -1,4 +1,4 @@
-import Blanc.CL.Model.FeeLaws
+import Blanc.CL.FeeLaws
 
 
 /-!

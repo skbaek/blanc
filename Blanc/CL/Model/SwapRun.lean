@@ -1,7 +1,7 @@
 import Blanc.CL.Model.SwapSpec
 import Blanc.CL.Model.SwapStretch
 import Blanc.CL.Model.Bitmap
-import Blanc.CL.Model.StepAmounts
+import Blanc.CL.StepAmounts
 
 /-!
 # A swap run, its pool, and what one iteration keeps
@@ -79,35 +79,6 @@ structure RunLaw (s : Pool K) (q : SwapParams) (r : SwapRun) : Prop where
     ≤ s.potential (outSide q.zeroForOne) - (outSum r.steps : ℚ)
 
 /-! ### Small facts -/
-
-theorem toInt256_some {x : Nat} {y : Int} (h : toInt256 x = some y) : y = x ∧ x < 2 ^ 255 := by
-  unfold toInt256 at h
-  split at h
-  · rename_i hx; exact ⟨(Option.some.inj h).symm, hx⟩
-  · cases h
-
-theorem checkedAddW_some {a b c : Nat} (h : checkedAddW a b = some c) : c = a + b := by
-  unfold checkedAddW at h
-  split at h
-  · exact (Option.some.inj h).symm
-  · cases h
-
-theorem checkedI_some {n : Nat} {x y : Int} (h : checkedI n x = some y) : y = x := by
-  unfold checkedI at h
-  split at h
-  · exact (Option.some.inj h).symm
-  · cases h
-
-theorem toInt128_some {x y : Int} (h : toInt128 x = some y) : y = x ∧ InI 128 x := by
-  unfold toInt128 at h
-  split at h
-  · rename_i hx; exact ⟨(Option.some.inj h).symm, hx⟩
-  · cases h
-
-theorem wrapI256_of {x : Int} (h1 : -2 ^ 255 ≤ x) (h2 : x < 2 ^ 255) : wrapI 256 x = x :=
-  wrapI_of_inI (by norm_num only) (by unfold InI; norm_num only; omega)
-
-theorem addW_le (a b : Nat) : addW a b ≤ a + b := Nat.mod_le _ _
 
 /-- A tick's net liquidity is at most its gross in size. -/
 theorem net_abs_le {s : Pool K} (wf : WellFormed s) (t : Int) :

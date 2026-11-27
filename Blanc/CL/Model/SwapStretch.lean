@@ -1,6 +1,7 @@
 import Blanc.CL.Model.ModifyLiquidityLaw
 import Blanc.CL.Model.SwapWF
-import Blanc.CL.Model.TickBracket
+import Blanc.CL.TickMathMono
+import Blanc.CL.TickMathBracket
 
 /-!
 # A swap step stays inside a stretch

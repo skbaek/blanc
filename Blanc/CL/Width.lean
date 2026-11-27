@@ -121,4 +121,58 @@ theorem wrapI_of_inI {n : Nat} (hn : 0 < n) {x : Int} (h : InI n x) : wrapI n x 
     simp only [show ¬ (x + 2 * 2 ^ (n - 1) < 2 ^ (n - 1)) by omega, ite_false]
     ring
 
+/-! ### Facts about the width helpers, used by the model and the statements -/
+
+theorem wrapI24_of_bounds {x : Int} (h1 : -8388608 ≤ x) (h2 : x < 8388608) : wrapI 24 x = x :=
+  wrapI_of_inI (by norm_num only) (by unfold InI; norm_num only; omega)
+
+theorem toInt256_some {x : Nat} {y : Int} (h : toInt256 x = some y) : y = x ∧ x < 2 ^ 255 := by
+  unfold toInt256 at h
+  split at h
+  · rename_i hx; exact ⟨(Option.some.inj h).symm, hx⟩
+  · cases h
+
+theorem checkedAddW_some {a b c : Nat} (h : checkedAddW a b = some c) : c = a + b := by
+  unfold checkedAddW at h
+  split at h
+  · exact (Option.some.inj h).symm
+  · cases h
+
+theorem checkedI_some {n : Nat} {x y : Int} (h : checkedI n x = some y) : y = x := by
+  unfold checkedI at h
+  split at h
+  · exact (Option.some.inj h).symm
+  · cases h
+
+theorem toInt128_some {x y : Int} (h : toInt128 x = some y) : y = x ∧ InI 128 x := by
+  unfold toInt128 at h
+  split at h
+  · rename_i hx; exact ⟨(Option.some.inj h).symm, hx⟩
+  · cases h
+
+theorem wrapI256_of {x : Int} (h1 : -2 ^ 255 ≤ x) (h2 : x < 2 ^ 255) : wrapI 256 x = x :=
+  wrapI_of_inI (by norm_num only) (by unfold InI; norm_num only; omega)
+
+theorem addW_le (a b : Nat) : addW a b ≤ a + b := Nat.mod_le _ _
+
+theorem flip_iff {fl : Bool} {a b : Nat} (h : fl = (decide (a = 0) != decide (b = 0))) :
+    fl = true ↔ ¬ (a = 0 ↔ b = 0) := by
+  subst h
+  by_cases ha : a = 0 <;> by_cases hb : b = 0 <;>
+    simp only [ha, hb, decide_true, decide_false, bne_self_eq_false, Bool.false_eq_true,
+      Bool.bne_true, Bool.bne_false, Bool.not_false, Bool.not_true, iff_self, not_true_eq_false,
+      iff_false, true_iff, not_false_eq_true, false_iff, Bool.true_bne, Bool.false_bne]
+
+/-- `wrapI n` lands in `intN`. -/
+theorem wrapI_inI {n : Nat} (hn : 0 < n) (x : Int) : Blanc.CL.InI n (Blanc.CL.wrapI n x) := by
+  unfold Blanc.CL.wrapI Blanc.CL.InI
+  have hpow : (2 : Int) ^ n = 2 * 2 ^ (n - 1) := by
+    conv_lhs => rw [show n = (n - 1) + 1 by omega]
+    rw [pow_succ]; ring
+  rw [hpow]
+  have hq : (0 : Int) < 2 ^ (n - 1) := pow_pos (by norm_num only) _
+  have h0 : 0 ≤ x % (2 * 2 ^ (n - 1)) := Int.emod_nonneg _ (by omega)
+  have h1 : x % (2 * 2 ^ (n - 1)) < 2 * 2 ^ (n - 1) := Int.emod_lt_of_pos _ (by omega)
+  split <;> omega
+
 end Blanc.CL

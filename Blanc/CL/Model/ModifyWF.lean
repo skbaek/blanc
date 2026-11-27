@@ -35,14 +35,6 @@ theorem maxLiquidityPerTick_lt {sp : Int} (h1 : 1 ≤ sp) (h2 : sp ≤ 32767) :
   calc (2 ^ 128 - 1) / _ ≤ (2 ^ 128 - 1) / 2 := Nat.div_le_div_left c (by norm_num only)
     _ < 2 ^ 127 := by norm_num only
 
-theorem flip_iff {fl : Bool} {a b : Nat} (h : fl = (decide (a = 0) != decide (b = 0))) :
-    fl = true ↔ ¬ (a = 0 ↔ b = 0) := by
-  subst h
-  by_cases ha : a = 0 <;> by_cases hb : b = 0 <;>
-    simp only [ha, hb, decide_true, decide_false, bne_self_eq_false, Bool.false_eq_true,
-      Bool.bne_true, Bool.bne_false, Bool.not_false, Bool.not_true, iff_self, not_true_eq_false,
-      iff_false, true_iff, not_false_eq_true, false_iff, Bool.true_bne, Bool.false_bne]
-
 /-- **The sums over live positions after one position's liquidity changes.** -/
 theorem liqSum_shift {s s' : Pool K} (wf : WellFormed s) {k : K} {L' : Nat}
     (hpos : ∀ x, x ≠ k → (s'.pos x).liquidity = (s.pos x).liquidity)

@@ -20,14 +20,6 @@ open TickMath SqrtPriceMath SwapMath PositionKey
 
 variable {K : Type} [PositionKey K] [DecidableEq K]
 
-theorem target_left (x l : Nat) : getSqrtPriceTarget true x l = if x < l then l else x := by
-  unfold getSqrtPriceTarget
-  by_cases hc : x < l
-  · rw [if_pos hc, if_neg]
-    simp only [decide_eq_true hc, bne_self_eq_false, Bool.false_eq_true, not_false_eq_true]
-  · rw [if_neg hc, if_pos]
-    simp only [decide_eq_false hc, Bool.bne_true, Bool.not_false]
-
 theorem step_left {s : Pool K} {q : SwapParams} {pf sf : Nat} {r r' : SwapRun}
     (C : SwapCtx q pf sf) (hz : q.zeroForOne = true) (I : RunInv s q r)
     (hne : ¬(r.remaining = 0 ∨ r.sqrtPrice = q.sqrtPriceLimit))
