@@ -54,10 +54,10 @@ theorem mulDiv_cond_iff (a b d : Nat) : a * b / 2 ^ 256 < d ↔ d ≠ 0 ∧ a * 
 
 theorem mulDiv_isSome_iff (a b d : Nat) :
     (mulDiv a b d).isSome ↔ d ≠ 0 ∧ a * b / d < 2 ^ 256 := by
-  rw [← mulDiv_cond_iff]; unfold mulDiv; split <;> simp_all
+  rw [← mulDiv_cond_iff]; unfold mulDiv; split <;> simp_all only [Nat.reducePow, Option.isSome_some, not_lt, Option.isSome_none, Bool.false_eq_true, false_iff]
 
 theorem mulDiv_eq_some {a b d r : Nat} (h : mulDiv a b d = some r) : r = a * b / d := by
-  unfold mulDiv at h; split at h <;> simp_all
+  unfold mulDiv at h; split at h <;> simp_all only [Nat.reducePow, Option.some.injEq, not_lt, reduceCtorEq]
 
 theorem mulDiv_of_cond {a b d : Nat} (hd : d ≠ 0) (h : a * b / d < 2 ^ 256) :
     mulDiv a b d = some (a * b / d) := by
@@ -66,26 +66,26 @@ theorem mulDiv_of_cond {a b d : Nat} (hd : d ≠ 0) (h : a * b / d < 2 ^ 256) :
 theorem mulDiv_ne_zero {a b d r : Nat} (h : mulDiv a b d = some r) : d ≠ 0 := by
   unfold mulDiv at h; split at h
   · omega
-  · simp at h
+  · simp only [reduceCtorEq] at h
 
 /-- `mulDivRoundingUp` is Jaune's `ceilDiv` of the product, where it does not revert. -/
 theorem mulDivRoundingUp_eq_some {a b d r : Nat} (h : mulDivRoundingUp a b d = some r) :
     r = ceilDiv (a * b) d := by
   unfold mulDivRoundingUp at h
   split at h
-  · simp at h
+  · simp only [reduceCtorEq] at h
   · rename_i r0 h0
     have := mulDiv_eq_some h0
     rw [ceilDiv]
     split at h
-    · simp_all
-    · split at h <;> simp_all
+    · simp_all only [Option.some.injEq, ↓reduceIte, add_zero]
+    · split at h <;> simp_all only [Nat.reducePow, Option.some.injEq, ↓reduceIte, not_lt, Nat.reduceLeDiff, reduceCtorEq]
 
 theorem mulDivRoundingUp_ne_zero {a b d r : Nat} (h : mulDivRoundingUp a b d = some r) :
     d ≠ 0 := by
   unfold mulDivRoundingUp at h
   split at h
-  · simp at h
+  · simp only [reduceCtorEq] at h
   · exact mulDiv_ne_zero (by assumption)
 
 /-- When it reverts: exactly when the ceiling does not fit, or the divisor is zero. -/
@@ -96,7 +96,7 @@ theorem mulDivRoundingUp_of_cond {a b d : Nat} (hd : d ≠ 0) (h : ceilDiv (a * 
   rw [mulDiv_of_cond hd hf]
   simp only
   unfold ceilDiv at h ⊢
-  split <;> simp_all
+  split <;> simp_all only [ne_eq, ↓reduceIte, add_zero, Nat.reducePow]
 
 /-! ### Rounding direction (Jaune's laws) -/
 
@@ -137,7 +137,7 @@ theorem divRoundingUp_eq_ceilDiv {x y : Nat} (hy : y ≠ 0) : divRoundingUp x y 
   split <;> split <;> omega
 
 theorem divRoundingUp_zero (x : Nat) : divRoundingUp x 0 = 0 := by
-  simp [divRoundingUp, evmDiv, evmMod]
+  simp only [divRoundingUp, evmDiv, ↓reduceIte, evmMod, gt_iff_lt, lt_self_iff_false, add_zero]
 
 /-- Where the product does not wrap and the divisor is nonzero, `simpleMulDiv` is the floor. -/
 theorem simpleMulDiv_eq {a b d : Nat} (hd : d ≠ 0) (h : a * b < 2 ^ 256) :

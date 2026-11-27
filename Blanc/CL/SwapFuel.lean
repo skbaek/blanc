@@ -31,7 +31,7 @@ theorem lsbGo_le : ∀ n x, BitMath.lsbGo n x ≤ n
     · have := lsbGo_le n (x / 2); omega
 
 theorem wrapI24_of_bounds {x : Int} (h1 : -8388608 ≤ x) (h2 : x < 8388608) : wrapI 24 x = x :=
-  wrapI_of_inI (by norm_num) (by unfold InI; norm_num; omega)
+  wrapI_of_inI (by norm_num only) (by unfold InI; norm_num only; omega)
 
 theorem lte_core {t s off : Int} (hs1 : 1 ≤ s) (hs2 : s ≤ 32767) (ht1 : -887273 ≤ t)
     (ht2 : t ≤ 887272) (h0 : 0 ≤ off) (hb : off ≤ t / s % 256) :
@@ -43,8 +43,8 @@ theorem lte_core {t s off : Int} (hs1 : 1 ≤ s) (hs2 : s ≤ 32767) (ht1 : -887
   generalize t / s = c at *
   generalize t % s = m at *
   have f1 := Int.mul_ediv_add_emod c 256
-  have f2 := Int.emod_nonneg c (by norm_num : (256 : Int) ≠ 0)
-  have f3 := Int.emod_lt_of_pos c (by norm_num : (0 : Int) < 256)
+  have f2 := Int.emod_nonneg c (by norm_num only : (256 : Int) ≠ 0)
+  have f3 := Int.emod_lt_of_pos c (by norm_num only : (0 : Int) < 256)
   generalize c / 256 = k at *
   generalize c % 256 = r at *
   have hc1 : -887273 ≤ c := by nlinarith
@@ -69,7 +69,7 @@ theorem nextInit_lte_le (bm : Int → Nat) {t s : Int} (hs1 : 1 ≤ s) (hs2 : s 
   unfold TickBitmap.nextInitializedTickWithinOneWord TickBitmap.position
   rw [TickBitmap.compress_of_pos t (by omega)]
   simp only [ite_true]
-  have f2 := Int.emod_nonneg (t / s) (by norm_num : (256 : Int) ≠ 0)
+  have f2 := Int.emod_nonneg (t / s) (by norm_num only : (256 : Int) ≠ 0)
   apply lte_core hs1 hs2 ht1 ht2
   · split <;> omega
   · split <;> omega
@@ -84,8 +84,8 @@ theorem gt_core {t s off : Int} (hs1 : 1 ≤ s) (hs2 : s ≤ 32767) (ht1 : -8872
   generalize t / s = c at *
   generalize t % s = m at *
   have f1 := Int.mul_ediv_add_emod (c + 1) 256
-  have f2 := Int.emod_nonneg (c + 1) (by norm_num : (256 : Int) ≠ 0)
-  have f3 := Int.emod_lt_of_pos (c + 1) (by norm_num : (0 : Int) < 256)
+  have f2 := Int.emod_nonneg (c + 1) (by norm_num only : (256 : Int) ≠ 0)
+  have f3 := Int.emod_lt_of_pos (c + 1) (by norm_num only : (0 : Int) < 256)
   generalize (c + 1) / 256 = k at *
   generalize (c + 1) % 256 = r at *
   have hc1 : -887273 ≤ c := by nlinarith
@@ -116,8 +116,8 @@ theorem nextInit_gt_lt (bm : Int → Nat) {t s : Int} (hs1 : 1 ≤ s) (hs2 : s �
   have hc2 : t / s ≤ 887272 := by nlinarith
   simp only [Bool.false_eq_true, ite_false]
   rw [wrapI24_of_bounds (x := t / s + 1) (by omega) (by omega)]
-  have f2 := Int.emod_nonneg (t / s + 1) (by norm_num : (256 : Int) ≠ 0)
-  have f3 := Int.emod_lt_of_pos (t / s + 1) (by norm_num : (0 : Int) < 256)
+  have f2 := Int.emod_nonneg (t / s + 1) (by norm_num only : (256 : Int) ≠ 0)
+  have f3 := Int.emod_lt_of_pos (t / s + 1) (by norm_num only : (0 : Int) < 256)
   apply gt_core hs1 hs2 ht1 ht2
   · split <;> omega
   · split
@@ -136,7 +136,7 @@ theorem computeSwapStep_spec {p tg L fee : Nat} {a : Int} {r : StepResult}
         (r.sqrtPriceNext = tg ∨ r.amountIn + r.feeAmount = wrapU 256 (-a))) ∧
     (0 ≤ a → r.amountOut ≤ a.toNat ∧ (r.sqrtPriceNext = tg ∨ r.amountOut = a.toNat)) := by
   have hmax : maxSwapFee = 1000000 := rfl
-  have hsub : subW maxSwapFee fee = maxSwapFee - fee := subW_of_le hfee (by rw [hmax]; norm_num)
+  have hsub : subW maxSwapFee fee = maxSwapFee - fee := subW_of_le hfee (by rw [hmax]; norm_num only)
   have hA := wrapU_lt 256 (-a)
   unfold computeSwapStep at h
   by_cases ha : a < 0
@@ -332,7 +332,7 @@ theorem swapStep_progress {v : PoolView} {q : SwapParams} {pf sf : Nat} {s s' : 
         · exact (Option.some.inj ho).symm
         · cases ho
       subst hoe
-      rw [wrapI_of_inI (by norm_num) (by unfold InI; norm_num; omega)] at he
+      rw [wrapI_of_inI (by norm_num only) (by unfold InI; norm_num only; omega)] at he
       refine ⟨by omega, by omega, fun _ => by omega, fun h' => absurd hpos h', ?_⟩
       rcases hor with hor | hor
       · exact Or.inr hor
@@ -349,7 +349,7 @@ theorem swapStep_progress {v : PoolView} {q : SwapParams} {pf sf : Nat} {s s' : 
         · rw [hadd] at ho; exact (Option.some.inj ho).symm
         · cases ho
       subst hoe
-      rw [wrapI_of_inI (by norm_num) (by unfold InI; norm_num; omega)] at he
+      rw [wrapI_of_inI (by norm_num only) (by unfold InI; norm_num only; omega)] at he
       refine ⟨by omega, by omega, fun h' => absurd h' hpos, fun _ => by omega, ?_⟩
       rcases hor with hor | hor
       · exact Or.inr hor
@@ -394,14 +394,15 @@ theorem swapStep_progress {v : PoolView} {q : SwapParams} {pf sf : Nat} {s s' : 
       at hN hT
     simp only [ite_true] at hti hlim
     have hpl : q.sqrtPriceLimit < pNext := by
-      have : ¬pNext < q.sqrtPriceLimit := by simpa using hcond
+      have : ¬pNext < q.sqrtPriceLimit := by simpa only [not_lt, Bool.bne_true,
+        Bool.not_eq_eq_eq_not, Bool.not_true, decide_eq_false_iff_not] using hcond
       have : pNext ≠ q.sqrtPriceLimit := by rw [← hat]; exact hnl
       omega
     have hN1 : -887272 < N := by
       by_contra hc
       rw [ite_eq_left (by omega)] at hT
       subst hT
-      rw [getSqrtPriceAtTick_some (le_refl _) (by norm_num), hmin] at hp
+      rw [getSqrtPriceAtTick_some (le_refl _) (by norm_num only), hmin] at hp
       cases hp; omega
     have hTN : -887272 < T ∧ T ≤ s.tick := by
       rw [hT, ite_eq_right (by omega)]; split <;> omega
@@ -414,12 +415,13 @@ theorem swapStep_progress {v : PoolView} {q : SwapParams} {pf sf : Nat} {s s' : 
     generalize (TickBitmap.nextInitializedTickWithinOneWord v.bitmap s.tick v.tickSpacing false).1 = N
       at hN hT
     simp only [Bool.false_eq_true, ite_false] at hti hlim
-    have hpl : pNext < q.sqrtPriceLimit := by simpa using hcond
+    have hpl : pNext < q.sqrtPriceLimit := by simpa only [Bool.bne_false, decide_eq_true_eq] using
+      hcond
     have hN2 : N < 887272 := by
       by_contra hc
       rw [ite_eq_right (by omega), ite_eq_left (by omega)] at hT
       subst hT
-      rw [getSqrtPriceAtTick_some (by norm_num) (le_refl _), hmax] at hp
+      rw [getSqrtPriceAtTick_some (by norm_num only) (le_refl _), hmax] at hp
       cases hp; omega
     have hTN : s.tick < T ∧ T < 887272 := by
       rw [hT]; split

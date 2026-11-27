@@ -336,24 +336,24 @@ theorem swapCredits_zero {v : PoolView} {q : SwapParams} (h0 : q.amountSpecified
     swapCredits v q = .ok [] := by
   unfold swapCredits swap swapWith
   rw [hf]
-  simp [h0, Outcome.map]
+  simp only [Outcome.map, h0, lt_self_iff_false, and_false, ↓reduceIte]
 
 /-- The kind of a swap never changes across the before-callback. -/
 theorem beforeSwapAmount_kind {a d a' : Int} (h : beforeSwapAmount a d = some a') :
     (a < 0 → a' ≤ 0) ∧ (0 ≤ a → 0 ≤ a') := by
   unfold beforeSwapAmount at h
   split at h
-  · simp at h; omega
+  · simp only [Option.some.injEq] at h; omega
   · split at h
-    · simp at h
-    · split_ifs at h <;> simp at h <;> omega
+    · simp only [reduceCtorEq] at h
+    · split_ifs at h <;> simp only [Option.some.injEq] at h <;> omega
 
 /-- An exact output at a fee of 100% or more reverts. -/
 theorem swap_exactOut_fullFee {v : PoolView} {q : SwapParams} (hpos : 0 < q.amountSpecified)
     {pf lp sf : Nat} (hf : swapFees v.protocolFee q.zeroForOne v.lpFee q.lpFeeOverride
       = some (pf, lp, sf)) (hfee : maxSwapFee ≤ sf) :
     swapWith n v q = .revert := by
-  unfold swapWith; rw [hf]; simp [hfee, hpos]
+  unfold swapWith; rw [hf]; simp only [hfee, hpos, and_self, ↓reduceIte]
 
 /-- At a fee of 100% an exact-input step has input zero or reaches its target
 (`computeSwapStep_fullFee_exactIn_spec` says more: the input is always zero, and a step that does
@@ -363,14 +363,16 @@ theorem computeSwapStep_fullFee_exactIn {p target L : Nat} {a : Int} (ha : a < 0
     r.amountIn = 0 ∨ r.sqrtPriceNext = target := by
   unfold computeSwapStep at h
   have hz : subW maxSwapFee maxSwapFee = 0 := by
-    rw [subW_of_le (le_refl _) (by unfold maxSwapFee; norm_num)]; simp
+    rw [subW_of_le (le_refl _) (by unfold maxSwapFee; norm_num only)]; simp only [tsub_self]
   have hm : FullMath.mulDiv (wrapU 256 (-a)) 0 maxSwapFee = some 0 := by
-    rw [FullMath.mulDiv_of_cond (by unfold maxSwapFee; norm_num) (by simp)]; simp
+    rw [FullMath.mulDiv_of_cond (by unfold maxSwapFee; norm_num only) (by simp only [mul_zero,
+      Nat.zero_div, Nat.reducePow, Nat.ofNat_pos])]; simp only [mul_zero,
+      Nat.zero_div]
   simp only [ha, ite_true, hz, hm] at h
   generalize (if decide (target ≤ p) = true then getAmount0Delta target p L true
     else getAmount1Delta p target L true) = T at h
   cases T with
-  | none => simp at h
+  | none => simp only [reduceCtorEq] at h
   | some ainT =>
     simp only at h
     by_cases hle : ainT ≤ 0
@@ -378,18 +380,18 @@ theorem computeSwapStep_fullFee_exactIn {p target L : Nat} {a : Int} (ha : a < 0
       generalize (if decide (target ≤ p) = true then getAmount1Delta target p L false
         else getAmount0Delta p target L false) = O at h
       cases O with
-      | none => simp at h
+      | none => simp only [Option.map_none, reduceCtorEq] at h
       | some o => simp only [Option.map_some, Option.some.injEq] at h; subst h; right; rfl
     · simp only [hle, ite_false] at h
       generalize getNextSqrtPriceFromInput p L 0 (decide (target ≤ p)) = N at h
       cases N with
-      | none => simp at h
+      | none => simp only [Option.map_none, reduceCtorEq] at h
       | some nx =>
         simp only [Option.map_some] at h
         generalize (if decide (target ≤ p) = true then getAmount1Delta nx p L false
           else getAmount0Delta p nx L false) = O at h
         cases O with
-        | none => simp at h
+        | none => simp only [Option.map_none, reduceCtorEq] at h
         | some o => simp only [Option.map_some, Option.some.injEq] at h; subst h; left; rfl
 
 /-- A step's next price from an input of zero is the price itself. -/
@@ -426,10 +428,10 @@ theorem computeSwapStep_fullFee_exactIn_spec {p target L : Nat} {a : Int} (ha : 
       (r.sqrtPriceNext = target ∨ (r.sqrtPriceNext = p ∧ r.feeAmount = wrapU 256 (-a))) := by
   unfold computeSwapStep at h
   have hz : subW maxSwapFee maxSwapFee = 0 := by
-    rw [subW_of_le (le_refl _) (by unfold maxSwapFee; norm_num)]; exact Nat.sub_self _
+    rw [subW_of_le (le_refl _) (by unfold maxSwapFee; norm_num only)]; exact Nat.sub_self _
   have hm : FullMath.mulDiv (wrapU 256 (-a)) 0 maxSwapFee = some 0 := by
-    rw [FullMath.mulDiv_of_cond (by unfold maxSwapFee; norm_num)
-      (by rw [Nat.mul_zero, Nat.zero_div]; norm_num), Nat.mul_zero, Nat.zero_div]
+    rw [FullMath.mulDiv_of_cond (by unfold maxSwapFee; norm_num only)
+      (by rw [Nat.mul_zero, Nat.zero_div]; norm_num only), Nat.mul_zero, Nat.zero_div]
   simp only [ha, ite_true, hz, hm] at h
   generalize (if decide (target ≤ p) = true then getAmount0Delta target p L true
     else getAmount1Delta p target L true) = T at h

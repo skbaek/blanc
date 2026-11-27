@@ -154,7 +154,7 @@ theorem getAmount0Delta_down_eq {a b L : Nat} (hL : L < 2 ^ 128) (hA : 0 < min a
   unfold getAmount0Delta
   simp only [Nat.ne_of_gt hA, ite_false, Bool.false_eq_true]
   rw [FullMath.mulDiv_of_cond (Nat.ne_of_gt hB)
-    (Nat.lt_trans (amount0_quot_lt (A := min a b) (B := max a b) hL) (by norm_num))]
+    (Nat.lt_trans (amount0_quot_lt (A := min a b) (B := max a b) hL) (by norm_num only))]
   simp only [Option.map_some, amount0Floor, Nat.div_div_eq_div_mul]
 
 /-- Rounded up, `getAmount0Delta` is `amount0Ceil` and never reverts on a positive lower price. -/
@@ -230,7 +230,7 @@ theorem amount1Floor_mul_le (L A B : Nat) : amount1Floor L A B * 2 ^ 96 ≤ L * 
 
 /-- Ceiling above the exact amount: `L·(B−A) ≤ amount1Ceil · 2^96`. -/
 theorem le_amount1Ceil_mul (L A B : Nat) : L * (B - A) ≤ amount1Ceil L A B * 2 ^ 96 :=
-  le_ceilDiv_mul (by norm_num) _
+  le_ceilDiv_mul (by norm_num only) _
 
 theorem amount1Floor_le_amount1Ceil (L A B : Nat) : amount1Floor L A B ≤ amount1Ceil L A B :=
   Nat.div_le_ceilDiv _ _
