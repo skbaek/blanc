@@ -64,6 +64,14 @@ def evmDiv (a b : Nat) : Nat := if b = 0 then 0 else a / b
 /-- EVM `mod`: a zero divisor gives zero. -/
 def evmMod (a b : Nat) : Nat := if b = 0 then 0 else a % b
 
+/-- EVM `sdiv` on signed values: rounds toward zero; a zero divisor gives zero. (The EVM's one
+overflow, `sdiv(-2^255, -1) = -2^255`, is not modelled: callers pass narrower values.) -/
+def evmSDiv (a b : Int) : Int := if b = 0 then 0 else Int.tdiv a b
+
+/-- EVM `smod` on signed values: the remainder takes the dividend's sign; a zero divisor gives
+zero (where Lean's `Int.tmod a 0 = a`). -/
+def evmSMod (a b : Int) : Int := if b = 0 then 0 else Int.tmod a b
+
 /-- Solidity's checked `/` on unsigned values: a zero divisor reverts (panic `0x12`), even inside
 an `unchecked` block. -/
 def solDiv (a b : Nat) : Option Nat := if b = 0 then none else some (a / b)

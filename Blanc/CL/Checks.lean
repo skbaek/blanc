@@ -462,8 +462,12 @@ def rvSW : List (Nat × Int × Nat × Nat × Nat × Nat × Nat × Int × List (I
   rvFlat (tk.map (·.1)) (swap v ⟨amt, zf, lim, ov⟩) != e).length = 0
 
 -- Outside the contract's domain (a pool key's tick spacing is at least 1): the EVM gives 0 here.
--- The definition at Blanc 098cca80 gives -1 (Lean's `Int.tmod a 0 = a`); to be fixed.
-#guard TickBitmap.compress (-1) 0 = -1
+-- The definition at Blanc 098cca80 gave -1 (Lean's `Int.tmod a 0 = a`); it now uses the EVM's
+-- `smod` (`compress_zero` proves it for every tick).
+#guard TickBitmap.compress (-1) 0 = 0
+#guard TickBitmap.compress 5 0 = 0 && TickBitmap.compress (-887272) 0 = 0
+#guard TickBitmap.nextInitializedTickWithinOneWord (fun _ => 0) (-5) 0 true = (0, false) &&
+  TickBitmap.nextInitializedTickWithinOneWord (fun _ => 0) (-5) 0 false = (0, false)
 
 -- The family sizes.
 #guard rvG.length = 6 && rvM.length = 40 && rvST.length = 83 && rvN.length = 38 && rvF.length = 11 &&
