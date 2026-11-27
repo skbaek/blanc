@@ -183,4 +183,52 @@ theorem step_law_right {s : Pool K} (wf : WellFormed s) {target : Nat} {a : Int}
   · rw [e0]
     linarith
 
+theorem unitDelta_self (i : Fin 2) (p : Nat) : unitDelta i p p = 0 := by
+  unfold unitDelta
+  split <;> ring
+
+/-- **One step, price rising, target possibly at the price.** A rightward step whose target is
+the price itself (the price sits on the next tick's price, after a leftward crossing that ended
+there) moves nothing and pays out nothing; otherwise `step_law_right`. -/
+theorem step_law_right_le {s : Pool K} (wf : WellFormed s) {target : Nat} {a : Int} {pf sf : Nat}
+    {r : StepResult} {t' : Int}
+    (hpt : s.sqrtPrice ≤ target) (ht160 : target < 2 ^ 160)
+    (hst : computeSwapStep s.sqrtPrice target s.liquidity a sf = some r)
+    (hpf : pf ≤ sf) (hpf1 : pf ≤ 1000) (hsf : sf ≤ maxSwapFee)
+    (hig : r.amountIn + r.feeAmount ≤ 2 ^ 127) (hS : Stretch s r.sqrtPriceNext t') :
+    let g := stepGrowth (subW r.feeAmount (protocolPart pf sf r.amountIn r.feeAmount)) s.liquidity
+    let s' := s.afterStretch r.sqrtPriceNext t' 0 g
+    s'.potential 1 + protocolPart pf sf r.amountIn r.feeAmount
+        ≤ s.potential 1 + (r.amountIn + r.feeAmount) ∧
+      s'.potential 0 ≤ s.potential 0 - r.amountOut := by
+  rcases Nat.lt_or_eq_of_le hpt with hlt | heq
+  · exact step_law_right wf hlt ht160 hst hpf hpf1 hsf hig hS
+  intro g s'
+  have hp0 : 0 < s.sqrtPrice := by
+    have := wf.price.1; unfold minSqrtPrice at this; omega
+  have hp160 : s.sqrtPrice < 2 ^ 160 := by rw [heq]; exact ht160
+  rw [← heq] at hst
+  obtain ⟨h1, h2, -, h4⟩ := computeSwapStep_laws_left hp160 hp0 (le_refl _) wf.activeLt hst
+  have hpe : r.sqrtPriceNext = s.sqrtPrice := le_antisymm h2 h1
+  have hout : r.amountOut = 0 := by rw [hpe, Nat.sub_self, Nat.mul_zero] at h4; omega
+  obtain ⟨hlp, hadd⟩ := split_facts hpf hpf1 hsf hig (computeSwapStep_fee hsf hst)
+  have hp' : 0 < r.sqrtPriceNext := by omega
+  have e0 := stretch_potential (g0 := 0) (g1 := (g : Int)) wf hp' hS 0
+  have e1 := stretch_potential (g0 := 0) (g1 := (g : Int)) wf hp' hS 1
+  unfold pick at e0 e1
+  rw [if_neg (by decide)] at e1
+  rw [if_pos rfl, Int.cast_zero, zero_mul, zero_div, add_zero] at e0
+  have u0 : ∀ i, unitDelta i s.sqrtPrice r.sqrtPriceNext = 0 := fun i => by
+    rw [hpe, unitDelta_self]
+  rw [u0, mul_zero, add_zero] at e0 e1
+  have gq := growth_le (L := s.liquidity) hlp
+  have hadd' : ((subW r.feeAmount (protocolPart pf sf r.amountIn r.feeAmount) : Nat) : ℚ)
+      + (protocolPart pf sf r.amountIn r.feeAmount : ℚ) = r.feeAmount := by exact_mod_cast hadd
+  constructor
+  · rw [e1]
+    push_cast at gq ⊢
+    have : (0 : ℚ) ≤ r.amountIn := Nat.cast_nonneg _
+    linarith
+  · rw [e0, hout, Nat.cast_zero, sub_zero]
+
 end Blanc.CL.Model
