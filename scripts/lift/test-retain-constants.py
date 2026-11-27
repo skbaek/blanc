@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory(prefix="lift-retain-constants-") as directory:
                 f"CLI policy {index} rejects before replacing output", result)
 
     registry_root = scratch / "registry-root"
-    for relative in ("Blanc/Lift/Transfer.lean", "Blanc/AbstractStackTransfer.lean"):
+    for relative in ("Blanc/Lift/Transfer.lean",):
         target = registry_root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / relative, target)

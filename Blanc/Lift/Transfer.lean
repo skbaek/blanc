@@ -414,4 +414,88 @@ theorem nodeRun_shape {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {sh 
     obtain ⟨f, hf, heq⟩ := hfam pc
     rw [heq] at hs; exact absurd hs ofHalt_ne_spawn
 
+/-! ### The producer's operation table -/
+
+/-- The non-jump operations the lift producer (`scripts/lift/lift.py`, its `LEAN_REG` table) may
+emit, each with the stack shape the producer assumes for it: the words popped and whether one is
+pushed. The producer reads this table and refuses to run unless its own rows are exactly these;
+`producerShapes_ok` checks each row against the shape Jaune's instruction table gives
+(`nextShape`), so an opcode enters the producer only with the shape its Lean transfer
+(`family_run_shape`, `messageRun_shape`) proves. -/
+def producerShapes : List (NextOp × Nat × Bool) := [
+  (.plain .add, 2, true),  -- ADD (0x01)
+  (.plain .mul, 2, true),  -- MUL (0x02)
+  (.plain .sub, 2, true),  -- SUB (0x03)
+  (.plain .div, 2, true),  -- DIV (0x04)
+  (.plain .sdiv, 2, true),  -- SDIV (0x05)
+  (.plain .mod, 2, true),  -- MOD (0x06)
+  (.plain .smod, 2, true),  -- SMOD (0x07)
+  (.plain .mulmod, 3, true),  -- MULMOD (0x09)
+  (.plain .exp, 2, true),  -- EXP (0x0a)
+  (.plain .signextend, 2, true),  -- SIGNEXTEND (0x0b)
+  (.plain .lt, 2, true),  -- LT (0x10)
+  (.plain .gt, 2, true),  -- GT (0x11)
+  (.plain .slt, 2, true),  -- SLT (0x12)
+  (.plain .sgt, 2, true),  -- SGT (0x13)
+  (.plain .eq, 2, true),  -- EQ (0x14)
+  (.plain .iszero, 1, true),  -- ISZERO (0x15)
+  (.plain .and, 2, true),  -- AND (0x16)
+  (.plain .or, 2, true),  -- OR (0x17)
+  (.plain .xor, 2, true),  -- XOR (0x18)
+  (.plain .not, 1, true),  -- NOT (0x19)
+  (.plain .byte, 2, true),  -- BYTE (0x1a)
+  (.plain .shl, 2, true),  -- SHL (0x1b)
+  (.plain .shr, 2, true),  -- SHR (0x1c)
+  (.plain .sar, 2, true),  -- SAR (0x1d)
+  (.plain .keccak256, 2, true),  -- KECCAK256 (0x20)
+  (.plain .address, 0, true),  -- ADDRESS (0x30)
+  (.plain .balance, 1, true),  -- BALANCE (0x31)
+  (.plain .origin, 0, true),  -- ORIGIN (0x32)
+  (.plain .caller, 0, true),  -- CALLER (0x33)
+  (.plain .callvalue, 0, true),  -- CALLVALUE (0x34)
+  (.plain .calldataload, 1, true),  -- CALLDATALOAD (0x35)
+  (.plain .calldatasize, 0, true),  -- CALLDATASIZE (0x36)
+  (.plain .calldatacopy, 3, false),  -- CALLDATACOPY (0x37)
+  (.plain .codesize, 0, true),  -- CODESIZE (0x38)
+  (.plain .codecopy, 3, false),  -- CODECOPY (0x39)
+  (.plain .extcodesize, 1, true),  -- EXTCODESIZE (0x3b)
+  (.plain .extcodehash, 1, true),  -- EXTCODEHASH (0x3f)
+  (.plain .returndatasize, 0, true),  -- RETURNDATASIZE (0x3d)
+  (.plain .returndatacopy, 3, false),  -- RETURNDATACOPY (0x3e)
+  (.plain .timestamp, 0, true),  -- TIMESTAMP (0x42)
+  (.plain .number, 0, true),  -- NUMBER (0x43)
+  (.plain .chainid, 0, true),  -- CHAINID (0x46)
+  (.plain .selfbalance, 0, true),  -- SELFBALANCE (0x47)
+  (.plain .pop, 1, false),  -- POP (0x50)
+  (.plain .mload, 1, true),  -- MLOAD (0x51)
+  (.plain .mstore, 2, false),  -- MSTORE (0x52)
+  (.plain .mstore8, 2, false),  -- MSTORE8 (0x53)
+  (.plain .sload, 1, true),  -- SLOAD (0x54)
+  (.plain .sstore, 2, false),  -- SSTORE (0x55)
+  (.plain .msize, 0, true),  -- MSIZE (0x59)
+  (.plain .gas, 0, true),  -- GAS (0x5a)
+  (.plain .tload, 1, true),  -- TLOAD (0x5c)
+  (.plain .tstore, 2, false),  -- TSTORE (0x5d)
+  (.plain .mcopy, 3, false),  -- MCOPY (0x5e)
+  (.plain (.log 0), 2, false),  -- LOG0 (0xa0)
+  (.plain (.log 1), 3, false),  -- LOG1 (0xa1)
+  (.plain (.log 2), 4, false),  -- LOG2 (0xa2)
+  (.plain (.log 3), 5, false),  -- LOG3 (0xa3)
+  (.plain (.log 4), 6, false),  -- LOG4 (0xa4)
+  (.message .call, 7, true),  -- CALL (0xf1)
+  (.message .staticcall, 6, true),  -- STATICCALL (0xfa)
+  (.message .create2, 4, true),  -- CREATE2 (0xf5)
+  (.message .delegatecall, 6, true)  -- DELEGATECALL (0xf4)
+]
+
+/-- A shape is `.pops k p`. -/
+def shapeIsPops (k : Nat) (p : Bool) : Option Shape → Bool
+  | some (.pops k' p') => k' == k && p' == p
+  | _ => false
+
+/-- **Every producer row has its Lean shape.** -/
+theorem producerShapes_ok :
+    producerShapes.all (fun r => shapeIsPops r.2.1 r.2.2 (nextShape r.1)) = true := by
+  decide +kernel
+
 end Blanc.Lift

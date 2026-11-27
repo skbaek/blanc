@@ -90,7 +90,7 @@ with tempfile.TemporaryDirectory(prefix="lift-code-reference-") as directory:
     # Isolate registry transport using the exact real transfer sources. All
     # input and output paths remain inside a disposable registry root.
     registry_root = scratch / "registry-root"
-    for relative in ("Blanc/Lift/Transfer.lean", "Blanc/AbstractStackTransfer.lean"):
+    for relative in ("Blanc/Lift/Transfer.lean",):
         target = registry_root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / relative, target)

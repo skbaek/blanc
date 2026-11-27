@@ -428,7 +428,7 @@ def check_alignment(entries, cert_path: Path):
         cpc, cfr, crets = m.group(1), m.group(2), int(m.group(3))
         want = "[" + ", ".join(
             ".unk" if v[0] == 'unk' else ".ret" if v[0] == 'ret'
-            else f"(.const (Nat.toB256 0x{v[1]:x}))" for v in fr) + "]"
+            else f"(.const (Nat.toU256 0x{v[1]:x}))" for v in fr) + "]"
         if int(cpc, 16) != pc or cfr != want or crets != rets:
             raise Reject(f"entry {i} differs from committed certificate "
                          f"(pipeline {pc:#x} {fr} {rets} vs committed {line})")

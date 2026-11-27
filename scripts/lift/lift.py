@@ -56,12 +56,20 @@ state with at most K per control context (then widened to the constants all agre
 on), a `mems` list beside `cert`, and a generated Check proving `Cert.checkM` and
 `Cert.jumpsOkM` (what `lift_soundM`/`lift_exactM` consume).
 
-Supported opcodes.  `LEAN_REG` maps each regular opcode the producer may emit to
-its Lean `Ninst`; every row is checked, on each run, against the arms of
-`ninstTransfer`/`liftRegularTransfer` (`Blanc/Lift/Transfer.lean`) and
-`regularTransfer` (`Blanc/AbstractStackTransfer.lean`), including the arm's stack
-shape.  An opcode without a lifted transfer is reported and the run fails; there
-is no way to assume one.
+Supported opcodes.  `LEAN_REG` maps each non-jump opcode the producer may emit to its
+Lean `NextOp`; on each run the table, with its `OPCODE_EFFECTS` stack shapes, must be exactly
+the Lean table `producerShapes` (`Blanc/Lift/Transfer.lean`), whose rows `producerShapes_ok`
+checks against the shapes Jaune's instruction table gives (`nextShape`).  An opcode without a
+Lean row is reported and the run fails; there is no way to assume one.
+
+Rebased kernel (goal branch).  The certificate is written in the landed Jaune's names
+(`NextOp.plain`/`.message`, `HaltOp`, `Nat.toU256`).  In regular mode the self-check mirrors
+Lean's `checkNode` exactly (`jaune_decode` is Jaune's `ByteArray.getOp`, `lean_abs_next` is
+`absNext` with `foldConst`'s ten folds), and `--check-out` emits the fast-checker Check
+(`fast_check_files`: a literal byte trie, one kernel decision per entry on `checkNodeD`,
+optionally batched with `--check-batch-nodes`).  The pre-rebase Check forms (ranges, parts,
+split entries, instruction-start tries, jump checks) and the memory-tracking checker are not
+rebased and are refused.
 
 Modes.
   lift:      --hex FILE --sha256 DIGEST --namespace NS --cert-out FILE [--check-out FILE] ...
@@ -169,6 +177,7 @@ OPCODE_EFFECTS: Dict[int, Tuple[str, int, int]] = {
     0x5b: ("JUMPDEST", 0, 0),
     0x5c: ("TLOAD", 1, 1),
     0x5d: ("TSTORE", 2, 0),
+    0x5e: ("MCOPY", 3, 0),
     0x5f: ("PUSH0", 0, 1),
     0xf0: ("CREATE", 3, 1),
     0xf1: ("CALL", 7, 1),
@@ -194,25 +203,26 @@ for _i in range(0, 5):
 # their Lean `Ninst`.  Each row must have a lifted transfer of the same stack
 # shape (checked by `check_lean_transfers`).
 LEAN_REG: Dict[int, str] = {
-    0x01: ".reg .add", 0x02: ".reg .mul", 0x03: ".reg .sub", 0x04: ".reg .div",
-    0x05: ".reg .sdiv", 0x06: ".reg .mod", 0x0a: ".reg .exp", 0x0b: ".reg .signextend",
-    0x10: ".reg .lt", 0x11: ".reg .gt", 0x12: ".reg .slt", 0x13: ".reg .sgt",
-    0x14: ".reg .eq", 0x15: ".reg .iszero", 0x16: ".reg .and", 0x17: ".reg .or",
-    0x18: ".reg .xor", 0x19: ".reg .not", 0x1a: ".reg .byte", 0x1b: ".reg .shl",
-    0x1c: ".reg .shr", 0x20: ".reg .keccak256", 0x30: ".reg .address",
-    0x31: ".reg .balance", 0x32: ".reg .origin", 0x33: ".reg .caller",
-    0x34: ".reg .callvalue", 0x35: ".reg .calldataload", 0x36: ".reg .calldatasize",
-    0x37: ".reg .calldatacopy", 0x38: ".reg .codesize", 0x39: ".reg .codecopy", 0x3b: ".reg .extcodesize", 0x3f: ".reg .extcodehash",
-    0x3d: ".reg .returndatasize", 0x3e: ".reg .returndatacopy", 0x42: ".reg .timestamp",
-    0x43: ".reg .number",
-    0x46: ".reg .chainid", 0x47: ".reg .selfbalance", 0x50: ".reg .pop",
-    0x51: ".reg .mload", 0x52: ".reg .mstore", 0x53: ".reg .mstore8",
-    0x54: ".reg .sload", 0x55: ".reg .sstore", 0x59: ".reg .msize", 0x5a: ".reg .gas",
-    0x5c: ".reg .tload", 0x5d: ".reg .tstore",
-    0xa0: ".reg (.log 0)", 0xa1: ".reg (.log 1)", 0xa2: ".reg (.log 2)",
-    0xa3: ".reg (.log 3)", 0xa4: ".reg (.log 4)",
-    0xf1: ".exec .call", 0xfa: ".exec .staticcall", 0xf5: ".exec .create2",
-    0xf4: ".exec .delegatecall",
+    0x01: ".plain .add", 0x02: ".plain .mul", 0x03: ".plain .sub", 0x04: ".plain .div",
+    0x05: ".plain .sdiv", 0x06: ".plain .mod", 0x07: ".plain .smod", 0x09: ".plain .mulmod",
+    0x0a: ".plain .exp", 0x0b: ".plain .signextend",
+    0x10: ".plain .lt", 0x11: ".plain .gt", 0x12: ".plain .slt", 0x13: ".plain .sgt",
+    0x14: ".plain .eq", 0x15: ".plain .iszero", 0x16: ".plain .and", 0x17: ".plain .or",
+    0x18: ".plain .xor", 0x19: ".plain .not", 0x1a: ".plain .byte", 0x1b: ".plain .shl",
+    0x1c: ".plain .shr", 0x1d: ".plain .sar", 0x20: ".plain .keccak256", 0x30: ".plain .address",
+    0x31: ".plain .balance", 0x32: ".plain .origin", 0x33: ".plain .caller",
+    0x34: ".plain .callvalue", 0x35: ".plain .calldataload", 0x36: ".plain .calldatasize",
+    0x37: ".plain .calldatacopy", 0x38: ".plain .codesize", 0x39: ".plain .codecopy", 0x3b: ".plain .extcodesize", 0x3f: ".plain .extcodehash",
+    0x3d: ".plain .returndatasize", 0x3e: ".plain .returndatacopy", 0x42: ".plain .timestamp",
+    0x43: ".plain .number",
+    0x46: ".plain .chainid", 0x47: ".plain .selfbalance", 0x50: ".plain .pop",
+    0x51: ".plain .mload", 0x52: ".plain .mstore", 0x53: ".plain .mstore8",
+    0x54: ".plain .sload", 0x55: ".plain .sstore", 0x59: ".plain .msize", 0x5a: ".plain .gas",
+    0x5c: ".plain .tload", 0x5d: ".plain .tstore", 0x5e: ".plain .mcopy",
+    0xa0: ".plain (.log 0)", 0xa1: ".plain (.log 1)", 0xa2: ".plain (.log 2)",
+    0xa3: ".plain (.log 3)", 0xa4: ".plain (.log 4)",
+    0xf1: ".message .call", 0xfa: ".message .staticcall", 0xf5: ".message .create2",
+    0xf4: ".message .delegatecall",
 }
 
 # Opcodes the certificate grammar expresses directly: halts (`.last`), jumps
@@ -225,71 +235,36 @@ STRUCTURAL_OPS: Set[int] = {
 BASE_SUPPORTED_OPS: Set[int] = STRUCTURAL_OPS | set(LEAN_REG)
 
 
-def _def_arms(source: str, header: str, path: Path) -> List[Tuple[str, str]]:
-    """The one-line `| .ctor[ arg], words => rhs` arms of the Lean def starting at `header`."""
-    start = source.find(header)
-    if start < 0 or source.count(header) != 1:
-        raise SystemExit(f"lift: cannot locate `{header}` exactly once in {path}")
-    body = source[start + len(header):].split("\n\n", 1)[0]
-    arms = []
-    for line in body.splitlines():
-        m = re.match(r"^\s*\| (\.[\w .]+?), words =>\s*(.*)$", line)
-        if m:
-            arms.append((m.group(1).strip(), m.group(2).strip()))
-    return arms
-
-
-def _arm_shape(rhs: str, source: str) -> Optional[Tuple[int, int]]:
-    """Stack shape (pops, pushes) of a transfer right-hand side, None if unrecognized."""
-    fixed = {
-        "binaryTransfer words": (2, 1),
-        "unaryTransfer words": (1, 1),
-        "some (none :: words)": (0, 1),
-        "dropTwoTransfer words": (2, 0),
-        "dropOneTransfer words": (1, 0),
-    }
-    if rhs in fixed:
-        return fixed[rhs]
-    m = re.fullmatch(r"dropTransfer (\d+) words", rhs)
-    if m:
-        return (int(m.group(1)), 0)
-    m = re.fullmatch(r"(callTransfer|staticcallTransfer|create2Transfer|delegatecallTransfer) words", rhs)
-    if m:
-        dm = re.search(rf"def {m.group(1)} : Pattern → Option Pattern\n\s*\| ((?:_ :: )+)words => some \(none :: words\)", source)
-        if dm:
-            return (dm.group(1).count("_ ::"), 1)
-    return None
-
-
 def check_lean_transfers(root: Path) -> None:
-    """Fail unless every `LEAN_REG` row has a lifted Lean transfer of the producer's stack shape."""
+    """Fail unless `LEAN_REG` with its `OPCODE_EFFECTS` shapes is exactly the Lean table
+    `producerShapes` (`Blanc/Lift/Transfer.lean`), whose rows `producerShapes_ok` checks against
+    the shapes Jaune's instruction table gives (`nextShape`)."""
     transfer_path = root / "Blanc/Lift/Transfer.lean"
-    regular_path = root / "Blanc/AbstractStackTransfer.lean"
     transfer = transfer_path.read_text()
-    regular = regular_path.read_text()
-    ninst = dict(_def_arms(transfer, "def ninstTransfer : Ninst → Pattern → Option Pattern", transfer_path))
-    lift = dict(_def_arms(transfer, "def liftRegularTransfer : Rinst → Pattern → Option Pattern", transfer_path))
-    reg = dict(_def_arms(regular, "def regularTransfer : Rinst → Pattern → Option Pattern", regular_path))
-    if ninst.get(".reg r") != "liftRegularTransfer r words":
-        raise SystemExit("lift: ninstTransfer no longer routes `.reg r` through liftRegularTransfer")
+    header = "def producerShapes : List (NextOp × Nat × Bool) := ["
+    if transfer.count(header) != 1 or "theorem producerShapes_ok" not in transfer:
+        raise SystemExit(f"lift: cannot locate `producerShapes` and `producerShapes_ok` in {transfer_path}")
+    body = transfer[transfer.index(header) + len(header):].split("\n]\n", 1)[0]
+    lean_rows: Dict[str, Tuple[int, int]] = {}
+    for line in body.splitlines():
+        if not line.strip():
+            continue
+        m = re.match(r"^\s*\((.+), (\d+), (true|false)\),?\s*(--.*)?$", line)
+        if m is None:
+            raise SystemExit(f"lift: unreadable producerShapes row in {transfer_path}: {line!r}")
+        if m.group(1) in lean_rows:
+            raise SystemExit(f"lift: duplicate producerShapes row `{m.group(1)}`")
+        lean_rows[m.group(1)] = (int(m.group(2)), 1 if m.group(3) == "true" else 0)
     errors = []
     for op, lean in sorted(LEAN_REG.items()):
         name, pops, pushes = OPCODE_EFFECTS[op]
-        if lean.startswith(".exec "):
-            rhs = ninst.get(lean)
-        else:
-            ctor = lean[len(".reg "):]
-            m = re.fullmatch(r"\(\.log (\d)\)", ctor)
-            if m:
-                arm = lift.get(".log n")
-                rhs = None if arm != "dropTransfer (n.val + 2) words" else f"dropTransfer {int(m.group(1)) + 2} words"
-            else:
-                rhs = lift.get(ctor, reg.get(ctor))
-        shape = _arm_shape(rhs, transfer + "\n" + regular) if rhs is not None else None
+        shape = lean_rows.pop(lean, None)
         if shape is None:
-            errors.append(f"{name} (0x{op:02x}) `{lean}`: no lifted transfer arm")
+            errors.append(f"{name} (0x{op:02x}) `{lean}`: no producerShapes row")
         elif shape != (pops, pushes):
             errors.append(f"{name} (0x{op:02x}) `{lean}`: Lean shape {shape} != producer ({pops}, {pushes})")
+    for lean in lean_rows:
+        errors.append(f"`{lean}`: producerShapes row with no producer opcode")
     if errors:
         raise SystemExit("lift: producer opcode table disagrees with the Lean transfer set:\n  " + "\n  ".join(errors))
 
@@ -609,6 +584,8 @@ parser.add_argument("--tries-header", type=str, default=DEFAULT_HEADER, help="st
 parser.add_argument("--jumps-out", type=Path, default=None,
                     help="optional regular Cert.jumpsOk per-entry proof module (requires --check-out)")
 parser.add_argument("--jumps-header", type=str, default=DEFAULT_HEADER, help="Jumps.lean generator comment")
+parser.add_argument("--check-batch-nodes", type=int, default=0,
+                    help="fast-checker Check: group the per-entry decisions in order into CheckBatch<i>.lean modules of at most this many summed tree nodes (0: all in Check.lean)")
 parser.add_argument("--check-split-nodes", type=int, default=0,
                     help="Check.lean: decide an entry above this many nodes block by block (0: never)")
 parser.add_argument("--check-parts", type=int, default=0,
@@ -746,7 +723,8 @@ while pc < len(code):
     op = code[pc]
     if 0x5f <= op <= 0x7f:
         size = op - 0x5f
-        data = code[pc + 1 : pc + 1 + size]
+        # Jaune's decoder zero-fills an immediate that runs past the end of code.
+        data = code[pc + 1 : pc + 1 + size].ljust(size, b"\x00")
         pc += 1 + size
         inst_map[cur_pc] = (op, 1 + size, data)
     else:
@@ -1527,7 +1505,8 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
                 jsite(cur_pc, f"branchTo loop entry {k} (0x{tgt[1]:04x})")
                 fall = fall_tree()
                 return ('branchTo', fall, k, cur_pc)
-            elif tgt[1] in join_entries and goto_compat(rem, entries[join_entries[tgt[1]]][1]) and mem_compat(M, entries[join_entries[tgt[1]]][3]):
+            elif (tgt[1] in join_entries and cur_rets == entries[join_entries[tgt[1]]][2]
+                  and goto_compat(rem, entries[join_entries[tgt[1]]][1]) and mem_compat(M, entries[join_entries[tgt[1]]][3])):
                 k = join_entries[tgt[1]]
                 jsite(cur_pc, f"branchTo join entry {k} (0x{tgt[1]:04x})")
                 fall = fall_tree()
@@ -1594,7 +1573,8 @@ def build_tree(cur_pc: int, cur_st: List[Tuple[Any, ...]], cur_rets: int, path: 
                 })
                 jsite(cur_pc, f"jump loop entry {k} (0x{tgt[1]:04x})")
                 return ('jump', k, cur_pc)
-            elif tgt[1] in join_entries and goto_compat(rem, entries[join_entries[tgt[1]]][1]) and mem_compat(M, entries[join_entries[tgt[1]]][3]):
+            elif (tgt[1] in join_entries and cur_rets == entries[join_entries[tgt[1]]][2]
+                  and goto_compat(rem, entries[join_entries[tgt[1]]][1]) and mem_compat(M, entries[join_entries[tgt[1]]][3])):
                 k = join_entries[tgt[1]]
                 jsite(cur_pc, f"jump join entry {k} (0x{tgt[1]:04x})")
                 return ('jump', k, cur_pc)
@@ -1781,6 +1761,74 @@ if rejected_entries:
 # 7. Independent Python Mirror Checker
 debug_entry = False
 
+# The self-check mirrors Lean's `checkNode` (`Blanc/Lift/Check.lean`) exactly in regular mode:
+# it decodes every pc with Jaune's `ByteArray.getOp` (`jaune_decode`: zero fill past the end of
+# code, `STOP` past it) and steps the abstract frame by `absNext`, folding exactly `foldConst`'s
+# ten operations whatever the producer's own `--fold` choice (`lean_abs_next`).
+JAUNE_PLAIN: Set[int] = (
+    {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x10, 0x11, 0x12, 0x13,
+     0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x20}
+    | set(range(0x30, 0x4c)) | {0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x58, 0x59, 0x5a, 0x5c,
+                                 0x5d, 0x5e} | set(range(0x80, 0xa5)))
+JAUNE_MESSAGE: Set[int] = {0xf0, 0xf1, 0xf2, 0xf4, 0xf5, 0xfa}
+JAUNE_JUMP: Set[int] = {0x56, 0x57, 0x5b}
+JAUNE_HALT: Set[int] = {0x00, 0xf3, 0xfd, 0xff}
+
+
+def jaune_decode(code_bytes: bytes, pc: int) -> Optional[Tuple[str, int, bytes]]:
+    """Mirror of Jaune's `ByteArray.getOp`: (kind, opcode, immediate) or None."""
+    if pc >= len(code_bytes):
+        return ('halt', 0x00, b"")
+    b = code_bytes[pc]
+    if 0x5f <= b <= 0x7f:
+        n = b - 0x5f
+        return ('next', b, (code_bytes[pc + 1 : pc + 1 + n]).ljust(n, b"\x00"))
+    if b in (0xe6, 0xe7, 0xe8):
+        return ('next', b, (code_bytes[pc + 1 : pc + 2]).ljust(1, b"\x00"))
+    if b in JAUNE_HALT:
+        return ('halt', b, b"")
+    if b in JAUNE_JUMP:
+        return ('jump', b, b"")
+    if b in JAUNE_PLAIN or b in JAUNE_MESSAGE:
+        return ('next', b, b"")
+    return None
+
+
+LEAN_FOLD2 = {
+    0x01: lambda x, y: x + y, 0x02: lambda x, y: x * y, 0x03: lambda x, y: x - y,
+    0x04: lambda x, y: 0 if y == 0 else x // y,
+    0x10: lambda x, y: 1 if x < y else 0, 0x11: lambda x, y: 1 if x > y else 0,
+    0x14: lambda x, y: 1 if x == y else 0, 0x16: lambda x, y: x & y, 0x17: lambda x, y: x | y,
+}
+
+
+def lean_abs_next(op: int, data: bytes, a: List[Tuple[Any, ...]]) -> Optional[List[Tuple[Any, ...]]]:
+    """Mirror of `absNext` (`Blanc/Lift/Check.lean`) for the operations the producer emits."""
+    if 0x5f <= op <= 0x7f:
+        return [('const', int.from_bytes(data, 'big'))] + list(a)
+    if 0x80 <= op <= 0x8f:
+        i = op - 0x80
+        return [a[i]] + list(a) if i < len(a) else None
+    if 0x90 <= op <= 0x9f:
+        i = op - 0x8f
+        if i >= len(a):
+            return None
+        st = list(a)
+        st[0], st[i] = st[i], st[0]
+        return st
+    if op not in LEAN_REG:
+        return None
+    _, pops, pushes = OPCODE_EFFECTS[op]
+    if pops > len(a):
+        return None
+    st = ([('unk',)] if pushes else []) + list(a[pops:])
+    if op in LEAN_FOLD2 and len(a) >= 2 and a[0][0] == 'const' and a[1][0] == 'const':
+        st[0] = ('const', LEAN_FOLD2[op](a[0][1], a[1][1]) % W256)
+    elif op == 0x15 and a and a[0][0] == 'const':
+        st[0] = ('const', 1 if a[0][1] == 0 else 0)
+    return st
+
+
 def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]], tree: Any, mem=EMPTY_MEM) -> bool:
     kind = tree[0]
     def fail(reason: str) -> bool:
@@ -1803,24 +1851,30 @@ def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]],
     elif kind == 'next':
         op, d = tree[1]
         sz = 1 + len(d)
-        if pc >= len(code_bytes) or code_bytes[pc] != op: return fail(f"next opcode mismatch: code[{pc}] != {hex(op)}")
-        if d and code_bytes[pc+1 : pc+sz] != d: return fail("next data mismatch")
-        nxt = step_full(op, d, a, mem, pc)
-        if nxt is None: return fail(f"next step_inst returned None for {hex(op)}")
-        return check_node(code_bytes, es, m, pc + sz, nxt[0], tree[2], nxt[1])
+        if MEMRET:
+            if pc >= len(code_bytes) or code_bytes[pc] != op: return fail(f"next opcode mismatch: code[{pc}] != {hex(op)}")
+            if d and code_bytes[pc+1 : pc+sz] != d: return fail("next data mismatch")
+            nxt = step_full(op, d, a, mem, pc)
+            if nxt is None: return fail(f"next step_inst returned None for {hex(op)}")
+            return check_node(code_bytes, es, m, pc + sz, nxt[0], tree[2], nxt[1])
+        if jaune_decode(code_bytes, pc) != ('next', op, d): return fail(f"next: Jaune decodes {jaune_decode(code_bytes, pc)} at {pc}, not {hex(op)}")
+        if op == 0x58: return fail("next: PC under .next (nextPcFree)")
+        nxt_a = lean_abs_next(op, d, a)
+        if nxt_a is None: return fail(f"next: absNext refuses {hex(op)} on {a}")
+        return check_node(code_bytes, es, m, pc + sz, nxt_a, tree[2], mem)
     elif kind == 'last':
-        if not (pc < len(code_bytes) and code_bytes[pc] == tree[1]):
-            return fail(f"last opcode mismatch at {pc}: code={code_bytes[pc] if pc < len(code_bytes) else None} != {hex(tree[1])}")
+        if jaune_decode(code_bytes, pc) != ('halt', tree[1], b""):
+            return fail(f"last: Jaune decodes {jaune_decode(code_bytes, pc)} at {pc}, not {hex(tree[1])}")
         return True
     elif kind == 'dest':
-        if pc >= len(code_bytes) or code_bytes[pc] != 0x5b: return fail("dest not 0x5b")
+        if jaune_decode(code_bytes, pc) != ('jump', 0x5b, b""): return fail("dest not 0x5b")
         return check_node(code_bytes, es, m, pc + 1, a, tree[1], mem)
     elif kind == 'branch':
         fall, taken = tree[1], tree[2]
         if len(a) < 2: return fail("branch stack < 2")
         tgt, rem = a[0], a[2:]
         if tgt[0] != 'const': return fail("branch target not const")
-        if pc >= len(code_bytes) or code_bytes[pc] != 0x57: return fail("branch not 0x57")
+        if jaune_decode(code_bytes, pc) != ('jump', 0x57, b""): return fail("branch not 0x57")
         cond = a[1]  # mirror of AVal.jumps?: a constant condition skips the dead side
         jumps = (cond[1] != 0) if cond[0] == 'const' else None
         return ((jumps is True or check_node(code_bytes, es, m, pc + 1, rem, fall, mem)) and
@@ -1832,7 +1886,7 @@ def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]],
         if tgt[0] != 'const': return fail("branchTo target not const")
         if k >= len(es): return fail("branchTo k >= len(es)")
         e_pc, e_frame, e_rets, e_mem = es[k]
-        if pc >= len(code_bytes) or code_bytes[pc] != 0x57: return fail("branchTo not 0x57")
+        if jaune_decode(code_bytes, pc) != ('jump', 0x57, b""): return fail("branchTo not 0x57")
         if e_pc != tgt[1] or e_rets != m: return fail(f"branchTo epc {hex(e_pc)} != tgt {hex(tgt[1])} or erets {e_rets} != m {m}")
         if not goto_compat(rem, e_frame): return fail(f"branchTo goto_compat failed: rem={rem} != e_frame={e_frame}")
         if not mem_compat(mem, e_mem): return fail("branchTo memcompat")
@@ -1847,7 +1901,7 @@ def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]],
         if tgt[0] != 'const': return fail("jump target not const")
         if k >= len(es): return fail("jump k >= len(es)")
         e_pc, e_frame, e_rets, e_mem = es[k]
-        if pc >= len(code_bytes) or code_bytes[pc] != 0x56: return fail("jump not 0x56")
+        if jaune_decode(code_bytes, pc) != ('jump', 0x56, b""): return fail("jump not 0x56")
         if e_pc != tgt[1]: return fail(f"jump epc {hex(e_pc)} != tgt {hex(tgt[1])}")
         if e_rets != m: return fail(f"jump erets {e_rets} != m {m}")
         if not goto_compat(rem, e_frame): return fail(f"jump goto_compat failed: rem={rem} != e_frame={e_frame}")
@@ -1866,7 +1920,7 @@ def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]],
         if shape[0] != "dest": return fail("callNext cont not dest")
         if k >= len(es): return fail("callNext k >= len(es)")
         e_pc, e_frame, e_rets, e_mem = es[k]
-        if pc >= len(code_bytes) or code_bytes[pc] != 0x56: return fail("callNext not 0x56")
+        if jaune_decode(code_bytes, pc) != ('jump', 0x56, b""): return fail("callNext not 0x56")
         if e_pc != tgt[1]: return fail("callNext epc != tgt")
         if len(rem) < len(e_frame): return fail("callNext len(rem) < len(e_frame)")
         ret_idx = None
@@ -1910,10 +1964,10 @@ def check_node(code_bytes: bytes, es, m: int, pc: int, a: List[Tuple[Any, ...]],
         if len(a) < 1: return fail("ret stack < 1")
         if a[0][0] != 'ret': return fail("ret top not ret")
         rem = a[1:]
-        if pc >= len(code_bytes) or code_bytes[pc] != 0x56: return fail("ret not 0x56")
+        if jaune_decode(code_bytes, pc) != ('jump', 0x56, b""): return fail("ret not 0x56")
         return len(rem) == m
     elif kind == 'undefined':
-        return pc not in inst_map or inst_map[pc][0] == 0xfe
+        return jaune_decode(code_bytes, pc) is None
     else:
         return False
 
@@ -1940,11 +1994,11 @@ def op_to_lean_reg(op: int) -> str:
     if op in LEAN_REG:
         return LEAN_REG[op]
     elif 0x80 <= op <= 0x8f:
-        return f".reg (.dup {op - 0x80})"
+        return f".plain (.dup {op - 0x80})"
     elif 0x90 <= op <= 0x9f:
-        return f".reg (.swap {op - 0x90})"
+        return f".plain (.swap {op - 0x90})"
     elif op == 0x58 and MEMRET:
-        return ".reg .pc"
+        return ".plain .pc"
     else:
         raise ValueError(f"Unknown regular opcode 0x{op:02x}")
 
@@ -2074,7 +2128,7 @@ lean_lines.append(f"/-! {args.header} -/")
 lean_lines.append("")
 lean_lines.append(f"namespace {args.namespace}")
 lean_lines.append("")
-lean_lines.append("open Jaune")
+lean_lines.append("open Jaune Blanc.Lift")
 lean_lines.append("")
 lean_lines.append(f"-- Code: {len(code)} bytes, SHA-256: {actual_sha256}")
 
@@ -2165,7 +2219,7 @@ for i, (epc, eframe, erets, emem) in enumerate(entries):
         elif v[0] == 'ret':
             frame_vals.append(".ret")
         elif v[0] == 'const':
-            frame_vals.append(f"(.const (Nat.toB256 0x{v[1]:x}))")
+            frame_vals.append(f"(.const (Nat.toU256 0x{v[1]:x}))")
     frame_str = "[" + ", ".join(frame_vals) + "]"
     t_name = entry_def_names[i]
     cert_entries_lines.append(f"  (⟨0x{epc:x}, {frame_str}, {erets}⟩, {t_name})")
@@ -2189,7 +2243,7 @@ lean_lines += list_def("cert", "Cert", cert_entries_lines)
 if MEMRET:
     # The declared memory map of each entry, parallel to `cert` (`Cert.checkM`).
     def _mem_lean(emem):
-        return "[" + ", ".join(f"(0x{o:x}, " + (".ret" if v[0] == 'ret' else f"(.const (Nat.toB256 0x{v[1]:x}))") + ")" for o, v in emem) + "]"
+        return "[" + ", ".join(f"(0x{o:x}, " + (".ret" if v[0] == 'ret' else f"(.const (Nat.toU256 0x{v[1]:x}))") + ")" for o, v in emem) + "]"
     lean_lines += list_def("mems", "List MemMap", [f"  {_mem_lean(e[3])}" for e in entries])
 lean_lines.append(f"end {args.namespace}")
 lean_lines.append("")
@@ -2554,7 +2608,7 @@ def aval_lean(v: Tuple[Any, ...]) -> str:
     elif v[0] == 'ret':
         return ".ret"
     elif v[0] == 'const':
-        return f"(.const (Nat.toB256 0x{v[1]:x}))"
+        return f"(.const (Nat.toU256 0x{v[1]:x}))"
     raise ValueError(f"unknown AVal {v}")
 
 
@@ -2686,7 +2740,7 @@ def split_entry_plan(entry_idx: int, threshold: int) -> SplitNode:
         else:  # kind == 'branch', unknown condition (too_big_to_split already ruled out 'const')
             tgt = st[0]
             rem = st[2:]
-            toNat_hint = (f"show (Nat.toB256 0x{tgt[1]:x}).toNat = 0x{tgt[1]:x} "
+            toNat_hint = (f"show (Nat.toU256 0x{tgt[1]:x}).toNat = 0x{tgt[1]:x} "
                           f"from by decide")
             fall_child = open_named(tree[1], pc + 1, rem)
             taken_child = open_named(tree[2], tgt[1], rem)
@@ -3031,11 +3085,122 @@ def check_source_ranges(head: List[str]) -> Any:
     return files
 
 
+def fast_check_files() -> Dict[Path, str]:
+    """Regular mode on the rebased kernel: the generated Check over the fast checker
+    (`Blanc/Lift/CheckFast.lean`).  `CheckTrie.lean` states the code's byte trie as literal
+    data, checked once against the code by one `LTrie.build` evaluation (`CodeTrie.ofBuild`).
+    Each entry is one kernel decision of `checkNodeD (getOpT ...)`, rewritten to `checkNode`
+    by `checkNode_of_fast`; with `--check-batch-nodes N` the entries are grouped in order into
+    `CheckBatch<i>.lean` modules of at most N summed tree nodes (a larger entry alone), so the
+    kernel holds one batch at a time.  `Check.lean` assembles `cert_check : Cert.check code cert
+    = true` with `Cert.check_of_entries`."""
+    ns = args.namespace
+    out_dir = args.check_out.parent
+    depth = max(1, (len(code) - 1).bit_length())
+    chunk = min(8, depth)
+    hdr = args.check_header
+
+    def leaf(i: int) -> str:
+        return f"(.leaf (some {code[i]}))" if i < len(code) else "(.leaf none)"
+
+    def sub(lo: int, d: int) -> str:
+        return leaf(lo) if d == 0 else f"(.node {sub(lo, d - 1)} {sub(lo + (1 << (d - 1)), d - 1)})"
+
+    def top(lo: int, d: int) -> str:
+        return f"bytesTrie_{lo}" if d == 0 else f"(.node {top(lo, d - 1)} {top(lo + (1 << (d - 1)), d - 1)})"
+
+    trie = [f"import {ns}.Cert", "import Blanc.Lift.CheckFast", "",
+            f"/-! {hdr}",
+            f"The runtime's bytes as a depth-{depth} trie ({1 << depth} positions >= {len(code)} bytes), "
+            "checked once against the code. -/", "",
+            f"namespace {ns}", "", "open Jaune Blanc.Lift", ""]
+    for c in range(1 << (depth - chunk)):
+        trie.append(f"def bytesTrie_{c} : LTrie UInt8 :=\n  {sub(c << chunk, chunk)}")
+        trie.append("")
+    trie += [f"def bytesTrie : LTrie UInt8 :=\n  {top(0, depth - chunk)}", "",
+             f"theorem bytesTrie_build : LTrie.build {depth} code.data.toList = (bytesTrie, []) := by",
+             "  decide +kernel", "",
+             f"def codeTrie : CodeTrie code {depth} := CodeTrie.ofBuild code {depth} bytesTrie bytesTrie_build",
+             "", f"end {ns}", ""]
+    files: Dict[Path, str] = {out_dir / "CheckTrie.lean": "\n".join(trie)}
+
+    decisions = []
+    for i, line in enumerate(cert_entries_lines):
+        m = re.match(r"^  \(⟨(0x[0-9a-f]+), (\[[^\]]*\]), (\d+)⟩, (t_\w+)\)$", line)
+        if m is None:
+            raise RuntimeError(f"cannot read certificate entry {i}: {line}")
+        decisions.append([
+            f"theorem entry_{i} :",
+            f"    checkNode code (Cert.entries cert) {m.group(3)} {m.group(1)} {m.group(2)} {m.group(4)} = true :=",
+            f"  checkNode_of_fast codeTrie (by decide +kernel)", ""])
+    groups: List[List[int]] = []
+    budget = args.check_batch_nodes
+    cur: List[int] = []
+    cur_nodes = 0
+    for i in range(len(decisions)):
+        n = entry_node_counts.get(i, 0)
+        if budget and cur and cur_nodes + n > budget:
+            groups.append(cur); cur, cur_nodes = [], 0
+        cur.append(i); cur_nodes += n
+    if cur:
+        groups.append(cur)
+
+    def module(imports: List[str], doc: str, body: List[str]) -> str:
+        return "\n".join(imports + ["", f"/-! {hdr}", doc + " -/", "", f"namespace {ns}", "",
+                                    "open Jaune Blanc.Lift", ""] + body + [f"end {ns}", ""])
+
+    assembly_imports = [f"import {ns}.CheckTrie"]
+    entry_body: List[str] = []
+    if budget:
+        for b, g in enumerate(groups):
+            body = [l for i in g for l in decisions[i]]
+            nodes = sum(entry_node_counts.get(i, 0) for i in g)
+            files[out_dir / f"CheckBatch{b}.lean"] = module(
+                [f"import {ns}.CheckTrie"],
+                f"Entries {g[0]}..{g[-1]} ({nodes} tree nodes), one kernel decision each.", body)
+            assembly_imports.append(f"import {ns}.CheckBatch{b}")
+    else:
+        entry_body = [l for d in decisions for l in d]
+    names = [n for n in re.findall(r"^def (cert(?:Chunk\d+)?) : Cert", "\n".join(lean_lines), re.M)]
+    alts = " | ".join(["rfl"] * len(decisions))
+    assembly = entry_body + [
+        "/-- The certificate checks against the runtime bytes. -/",
+        "theorem cert_check : Cert.check code cert = true := by",
+        "  refine Cert.check_of_entries (by decide +kernel) ?_",
+        "  intro p hp",
+        f"  simp only [{', '.join(names)}, List.cons_append, List.nil_append, List.mem_cons,",
+        "    List.not_mem_nil, or_false] at hp",
+        f"  rcases hp with {alts}",
+    ] + [f"  · exact entry_{i}" for i in range(len(decisions))] + [""]
+    files[args.check_out] = module(
+        assembly_imports,
+        f"Each of the {len(decisions)} entries is one kernel decision on the trie-reading twin "
+        "`checkNodeD`, rewritten to `checkNode` (`checkNode_of_fast`), assembled into `Cert.check`.",
+        assembly)
+    return files
+
+
+if MEMRET and args.check_out is not None:
+    sys.exit("lift: the memory-tracking checker (Cert.checkM) is not rebased onto the landed Jaune; "
+             "no --memret Check can be emitted")
+FAST_CHECK = args.check_out is not None and not MEMRET
+if FAST_CHECK and (args.check_ranges or args.check_parts or args.check_split_nodes
+                   or args.check_literal_tries or args.check_trie_build or args.check_fuse_jumps
+                   or args.check_entries or args.jumps_out is not None or args.tries_out is not None):
+    sys.exit("lift: the rebased kernel's Check is the fast-checker form (--check-out with optional "
+             "--check-batch-nodes); --check-ranges/--check-parts/--check-split-nodes/"
+             "--check-literal-tries/--check-trie-build/--check-fuse-jumps/--check-entries/"
+             "--jumps-out/--tries-out target the pre-rebase kernel")
+if FAST_CHECK:
+    for _path, _text in fast_check_files().items():
+        _path.parent.mkdir(parents=True, exist_ok=True)
+        _path.write_text(_text)
+
 if args.tries_out is not None:
     args.tries_out.parent.mkdir(parents=True, exist_ok=True)
     args.tries_out.write_text(standalone_tries_source())
 
-if args.check_out is not None:
+if args.check_out is not None and not FAST_CHECK:
     args.check_out.parent.mkdir(parents=True, exist_ok=True)
     _check = check_source()
     if args.qualified_refs:
@@ -3121,7 +3286,7 @@ def lock_dispatch_proofs(checker, entry_idx: int) -> Tuple[List[str], Optional[s
                 cursor = cursor[2]
             elif kind == 'branch':
                 selector = (0x18 in ops or (0x36 in ops and 0x11 in ops) or
-                            (0x34 in ops and '.reg .xor' in render_sfunc(cursor[1], entry_idx)))
+                            (0x34 in ops and '.plain .xor' in render_sfunc(cursor[1], entry_idx)))
                 if not selector:
                     return None
                 if len(current_frame) < 2 or len(current_state.kv) < 2:
