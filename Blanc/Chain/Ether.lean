@@ -1030,6 +1030,520 @@ theorem events_ok (hB : B < 2 ^ 256) {r : Frame.Running} {out : Except Fault Fra
 
 end Walks
 
+/-! ### The top-level message (forks without state gas) -/
+
+section TopLevel
+
+variable {B : Nat}
+
+theorem totalEther_writeDelegation (s : Frame.State) (a t : Address) :
+    totalEther (s.writeDelegation a t).world.state = totalEther s.world.state := by
+  show totalEther ((s.world.state.setCode a _).incrementNonce a) = _
+  rw [totalEther_incrementNonce, totalEther_setCode]
+
+theorem authorizationStep_fle {auth : Authorization} {input input' : TopLevel.Input}
+    {refund refund' : U256} (hi : FLe B input.checkpoint)
+    (h : TopLevel.authorizationStep auth input refund = .ok (input', refund')) :
+    FLe B input'.checkpoint := by
+  unfold TopLevel.authorizationStep at h
+  dsimp only at h
+  cases c1 : (auth.chainId != input.message.context.block.chainId.toU256 && auth.chainId != 0)
+  · rw [c1] at h
+    simp only [Bool.false_eq_true, ↓reduceIte] at h
+    by_cases c2 : auth.nonce = UInt64.max
+    · simp only [c2, ↓reduceIte] at h
+      cases h; exact hi
+    · simp only [c2, ↓reduceIte] at h
+      split at h
+      · cases h; exact hi
+      · cases h
+      · rename_i authority _
+        have ha : FLe B (input.checkpoint.addAccessedAddress authority) := hi
+        split at h
+        · cases h; exact ha
+        · cases c3 : (((input.checkpoint.addAccessedAddress authority).world.state.get authority).nonce !=
+            auth.nonce)
+          · rw [c3] at h
+            simp only [Bool.false_eq_true, ↓reduceIte] at h
+            cases h
+            show totalEther ((input.checkpoint.addAccessedAddress authority).writeDelegation _ _).world.state ≤ B
+            rw [totalEther_writeDelegation]; exact ha
+          · rw [c3] at h
+            simp only [↓reduceIte] at h
+            cases h; exact ha
+  · rw [c1] at h
+    simp only [↓reduceIte] at h
+    cases h; exact hi
+
+theorem authorizationLoop_fle : ∀ (auths : List Authorization) {input input' : TopLevel.Input}
+    {refund refund' : U256}, FLe B input.checkpoint →
+    TopLevel.authorizationLoop auths input refund = .ok (input', refund') → FLe B input'.checkpoint
+  | [], _, _, _, _, hi, h => by cases h; exact hi
+  | auth :: rest, input, input', refund, refund', hi, h => by
+    unfold TopLevel.authorizationLoop at h
+    obtain ⟨⟨mid, r⟩, hm, h⟩ := Except.bind_eq_ok h
+    exact authorizationLoop_fle rest (authorizationStep_fle hi hm) h
+
+theorem applyAuthorizations_fle {input input' : TopLevel.Input} {refund : Nat}
+    (hi : FLe B input.checkpoint) (h : TopLevel.applyAuthorizations input = .ok (input', refund)) :
+    FLe B input'.checkpoint := by
+  unfold TopLevel.applyAuthorizations at h
+  split at h
+  · cases h; exact hi
+  · obtain ⟨⟨mid, r⟩, hm, h⟩ := Except.bind_eq_ok h
+    have hmid := authorizationLoop_fle _ hi hm
+    dsimp only at h
+    split at h
+    · cases h
+    · cases h; exact hmid
+
+/-- **Preparation keeps the bound** (no state gas): the authorization list writes codes and
+nonces only. -/
+theorem prepare_fle {input : TopLevel.Input} {m : Message} {cp : Frame.State} {refund : Nat}
+    (hs : input.message.context.block.rules.stateGas = none) (hi : FLe B input.checkpoint)
+    (h : TopLevel.prepare input = .ok (.frame m cp refund)) : FLe B cp := by
+  have hp : TopLevel.prepare input = TopLevel.prepareWithoutStateGas input := by
+    unfold TopLevel.prepare; rw [hs]
+  rw [hp] at h
+  unfold TopLevel.prepareWithoutStateGas at h
+  split at h
+  · cases c : accountHasCodeOrNonce input.checkpoint.world.state input.message.context.recipient
+    · rw [c] at h
+      simp only [Bool.false_eq_true, ↓reduceIte] at h
+      cases h; exact hi
+    · rw [c] at h
+      simp only [↓reduceIte] at h
+      cases h
+  · cases ha : TopLevel.applyAuthorizations input with
+    | error => rw [ha] at h; cases h
+    | ok v =>
+      rw [ha] at h
+      obtain ⟨mid, r⟩ := v
+      cases h
+      have hm := applyAuthorizations_fle hi ha
+      unfold TopLevel.resolveCodeDelegation
+      dsimp only
+      split
+      · exact hm
+      · exact hm
+
+/-- What a top-level run keeps: its frame's checkpoint, its settled result, and its root's start. -/
+def TopOk (B : Nat) : TopLevel.Run → Prop
+  | .refused _ => True
+  | .frame f _ top => FLe B f.checkpoint ∧ ResultFLe B top.result ∧
+      ∀ r, top.root = some r → FLe B r.state
+
+theorem runTopWithRoot_ok {f : Frame} {top : Frame.TopRun} (hB : B < 2 ^ 256)
+    (hf : FLe B f.checkpoint) (h : f.runTopWithRoot = .ok top) :
+    ResultFLe B top.result ∧ ∀ r, top.root = some r → FLe B r.state := by
+  have he := enterWith_fle hf hB f.checkpoint
+  unfold Frame.runTopWithRoot at h
+  revert he h
+  cases enterWith f f.checkpoint with
+  | done result =>
+    intro h he
+    dsimp only at h
+    cases result with
+    | error => cases h
+    | ok v => cases h; exact ⟨he, fun _ hr => by cases hr⟩
+  | run r =>
+    intro h he
+    dsimp only at h
+    cases hx : exec r >>= settle f with
+    | error => rw [hx] at h; cases h
+    | ok v =>
+      rw [hx] at h
+      cases h
+      refine ⟨?_, fun _ hr => by cases hr; exact he⟩
+      cases hex : exec r with
+      | error => rw [hex] at hx; cases hx
+      | ok ex =>
+        rw [hex] at hx
+        have hrun : ExitOk B (exec r) := run_fle hB (Frame.Run.canonical r) he
+        rw [hex] at hrun
+        exact settle_fle hrun hx
+
+/-- **A top-level message keeps the bound** (no state gas). -/
+theorem topLevel_ok {input : TopLevel.Input} {run : TopLevel.Run} (hB : B < 2 ^ 256)
+    (hs : input.message.context.block.rules.stateGas = none) (hi : FLe B input.checkpoint)
+    (h : TopLevel.run input = .ok run) : TopOk B run := by
+  unfold TopLevel.run at h
+  obtain ⟨prepared, hp, h⟩ := Except.bind_eq_ok h
+  cases prepared with
+  | refused => cases h; trivial
+  | frame m cp refund =>
+    have hcp := prepare_fle hs hi hp
+    simp only [TopLevel.Prepared.toPreparation, TopLevel.Preparation.run] at h
+    cases ht : Frame.runTopWithRoot ⟨m, cp⟩ with
+    | error => rw [ht] at h; cases h
+    | ok top =>
+      rw [ht] at h
+      cases h
+      exact ⟨hcp, runTopWithRoot_ok hB hcp ht⟩
+
+/-- The settled state of a top-level run keeps the bound. -/
+theorem settlement_le {input : TopLevel.Input} {run : TopLevel.Run}
+    (hi : FLe B input.checkpoint) (ho : TopOk B run) :
+    totalEther (run.settlement input).state ≤ B := by
+  cases run with
+  | refused reason => cases reason <;> exact hi
+  | frame f refund top =>
+    obtain ⟨hf, hr, _⟩ := ho
+    obtain ⟨root, result⟩ := top
+    unfold TopLevel.Run.settlement
+    cases hsg : input.message.context.block.rules.stateGas <;>
+      (cases result <;> first | exact hr | exact hf)
+
+end TopLevel
+
+/-! ### Admission: what the fee debit covers (forks without state gas) -/
+
+section Admission
+
+private theorem mapError_ok {ε δ α : Type} {f : ε → δ} {x : Except ε α} {a : α}
+    (h : x.mapError f = .ok a) : x = .ok a := by
+  cases x with
+  | error => cases h
+  | ok => cases h; rfl
+
+/-- Fact (b), its admission half: the calldata floor is within the gas limit. -/
+theorem validate_floor_le {rules : ForkRules} {tx : Jaune.Transaction} {sender : Address}
+    {ig floor : Nat} (hs : rules.stateGas = none)
+    (h : validateTransaction rules tx sender = .ok (ig, floor)) : floor ≤ tx.gasLimit := by
+  unfold validateTransaction at h
+  rw [hs] at h
+  dsimp only at h
+  generalize Transaction.intrinsicGas rules tx sender = p at h
+  obtain ⟨a, b⟩ := p
+  dsimp only at h
+  by_cases hc : max a b > tx.gasLimit
+  · simp only [hc, ↓reduceIte] at h
+    cases h
+  · simp only [hc, ↓reduceIte] at h
+    repeat' first
+      | (cases h; done)
+      | (split at h)
+      | (obtain ⟨_, _, h⟩ := Except.bind_eq_ok h)
+    all_goals (cases h; omega)
+
+/-- The gas-fee check bounds the execution fee by the maximum fee it returns. -/
+theorem gasFee_le {block : BlockContext} {tx : Jaune.Transaction} {price mgf : Nat}
+    (h : checkTransactionGasFee block tx = .ok (price, mgf)) : tx.gasLimit * price ≤ mgf := by
+  unfold checkTransactionGasFee at h
+  have legacy : ∀ {b g gp : Nat}, checkTransactionLegacyGasFee b g gp = .ok (price, mgf) →
+      g * price ≤ mgf := by
+    intro b g gp hl
+    unfold checkTransactionLegacyGasFee at hl
+    dsimp only at hl
+    split at hl
+    · cases hl
+    · split at hl
+      · cases hl
+      · cases hl; exact Nat.le_refl _
+  have dynamic : ∀ {b g mp mf : Nat}, checkTransactionDynamicGasFee b g mp mf = .ok (price, mgf) →
+      g * price ≤ mgf := by
+    intro b g mp mf hd
+    unfold checkTransactionDynamicGasFee at hd
+    split at hd
+    · cases hd
+    · split at hd
+      · cases hd
+      · rename_i h1 h2
+        dsimp only at hd
+        split at hd
+        · cases hd
+        · cases hd
+          apply Nat.mul_le_mul_left
+          omega
+  split at h
+  · exact legacy h
+  · exact legacy h
+  · exact dynamic h
+  · exact dynamic h
+  · exact dynamic h
+
+/-- The blob-data check adds the most the blob fee can be. -/
+theorem blobData_le {block : BlockContext} {tx : Jaune.Transaction} {mgf mgf' : Nat}
+    {hashes : List Hash32} (h : checkTransactionBlobData block tx mgf = .ok (mgf', hashes)) :
+    mgf + (if tx.isEip4844 then calculateDataFee block.rules.blob block.excessBlobGas tx else 0) ≤
+      mgf' := by
+  unfold checkTransactionBlobData at h
+  split at h
+  · rename_i ht
+    have he : tx.isEip4844 = true := by unfold Transaction.isEip4844; rw [ht]
+    rw [he]
+    simp only [↓reduceIte]
+    dsimp only at h
+    split at h
+    · obtain ⟨_, h0, _⟩ := Except.bind_eq_ok h
+      cases h0
+    · obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+      split at h
+      · cases h
+      · split at h
+        · cases h
+        · cases h
+          unfold calculateDataFee
+          apply Nat.add_le_add_left
+          apply Nat.mul_le_mul_left
+          omega
+  · rename_i ht
+    have he : tx.isEip4844 = false := by
+      unfold Transaction.isEip4844
+      split
+      · rename_i h4; exact absurd h4 (ht _ _ _ _ _ _ _)
+      · rfl
+    rw [he]
+    cases h
+    exact Nat.le_refl _
+
+/-- The sender check: the balance covers the maximum fee. -/
+theorem senderAccount_le {rules : ForkRules} {acct : Account} {tx : Jaune.Transaction} {mgf : Nat}
+    (h : checkTransactionSenderAccountFor rules acct tx mgf = .ok ()) : mgf ≤ acct.balance.toNat := by
+  unfold checkTransactionSenderAccountFor at h
+  obtain ⟨_, h1, _⟩ := Except.bind_eq_ok h
+  unfold checkTransactionSenderAccount at h1
+  split at h1
+  · cases h1
+  · split at h1
+    · cases h1
+    · split at h1
+      · cases h1
+      · omega
+
+/-- What admission establishes for the fee debit and the gas settlement. -/
+structure AdmitFacts (block : BlockContext) (state : State) (tx : Jaune.Transaction)
+    (a : Transaction.Admitted) : Prop where
+  floor : a.calldataFloorGasCost ≤ tx.gasLimit
+  fee : tx.gasLimit * a.effectiveGasPrice +
+      (if tx.isEip4844 then calculateDataFee block.rules.blob block.excessBlobGas tx else 0) ≤
+    bal state a.sender
+
+theorem admit_facts {block : BlockContext} {state : State} {bout : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {a : Transaction.Admitted}
+    (hs : block.rules.stateGas = none) (h : Transaction.admit block state bout tx index = .ok a) :
+    AdmitFacts block state tx a := by
+  unfold Transaction.admit at h
+  obtain ⟨bout', _, h⟩ := Except.bind_eq_ok h
+  obtain ⟨vs, _, h⟩ := Except.bind_eq_ok h
+  obtain ⟨⟨ig, floor⟩, hv, h⟩ := Except.bind_eq_ok h
+  dsimp only at h
+  obtain ⟨⟨sender, price, hashes, blob⟩, hc, h⟩ := Except.bind_eq_ok h
+  dsimp only at h
+  cases h
+  refine ⟨validate_floor_le hs (mapError_ok hv), ?_⟩
+  unfold checkTransaction at hc
+  obtain ⟨_, _, hc⟩ := Except.bind_eq_ok hc
+  obtain ⟨_, _, hc⟩ := Except.bind_eq_ok hc
+  obtain ⟨snd, _, hc⟩ := Except.bind_eq_ok hc
+  dsimp only at hc
+  obtain ⟨⟨p, m⟩, hfee, hc⟩ := Except.bind_eq_ok hc
+  dsimp only at hc
+  obtain ⟨⟨m', hs'⟩, hblob, hc⟩ := Except.bind_eq_ok hc
+  dsimp only at hc
+  obtain ⟨_, _, hc⟩ := Except.bind_eq_ok hc
+  obtain ⟨_, _, hc⟩ := Except.bind_eq_ok hc
+  obtain ⟨⟨⟩, hsend, hc⟩ := Except.bind_eq_ok hc
+  cases hc
+  have h1 := gasFee_le (mapError_ok hfee)
+  have h2 := blobData_le (mapError_ok hblob)
+  have h3 := senderAccount_le (mapError_ok hsend)
+  show tx.gasLimit * price + _ ≤ (state.get sender).balance.toNat
+  omega
+
+end Admission
+
+/-! ### Lemma T: one transaction (forks without state gas) -/
+
+section Transaction
+
+/-- The refund the sender is credited at settlement, as a natural number. -/
+def refundOf (run : TransactionRun) : Nat := run.gasSettlement.gasLeft * run.effectiveGasPrice
+
+/-- The priority fee the coinbase is credited at settlement, as a natural number. -/
+def tipOf (run : TransactionRun) : Nat :=
+  run.gasSettlement.gasUsed * (run.effectiveGasPrice - run.entry.message.context.block.baseFeePerGas)
+
+/-- The state after the refund credit (`Transaction.settleRun`'s first credit). -/
+def refundState (run : TransactionRun) : State :=
+  (run.message.settlement run.entry).state.addBalance run.sender (refundOf run).toU256
+
+/-- The state after the tip credit (`Transaction.settleRun`'s second credit). -/
+def tipState (run : TransactionRun) : State :=
+  (refundState run).addBalance run.entry.message.context.block.coinbase (tipOf run).toU256
+
+/-- **Lemma T's invariant for one transaction**, under the bound `B0 < 2^256` (the total of the
+state it starts from): the world after the fee debit, every world of its message run (`TopOk`),
+and the settled world are at most `B1`; `B1` plus the refund and the tip is at most `B0`; and the
+transaction's final state is the sweep of the self-destruct settlement of the tip state. -/
+structure TxBound (B0 : Nat) (run : TransactionRun) : Prop where
+  lt : B0 < 2 ^ 256
+  orig : totalEther run.entry.message.context.tx.originalState = B0
+  frames : ∃ B1, FLe B1 run.entry.checkpoint ∧ TopOk B1 run.message ∧
+    B1 + refundOf run + tipOf run ≤ B0
+  final : run.state = sweepTouchedAccounts run.entry.message.context.block.rules
+    (run.message.settlement run.entry).touchedAccounts.toList
+    (settleSelfDestructs run.entry.message.context.block.rules
+      (run.message.settlement run.entry).accountsToDelete.toList (tipState run))
+
+theorem gas_settle_le {rules : ForkRules} (hs : rules.stateGas = none) {txGas floor gl sgl rc : Nat}
+    {nsu : Int} (hf : floor ≤ txGas) :
+    (settleTransactionGas rules txGas floor gl sgl rc nsu).gasLeft +
+      (settleTransactionGas rules txGas floor gl sgl rc nsu).gasUsed = txGas := by
+  unfold settleTransactionGas
+  rw [hs]
+  dsimp only
+  generalize min ((txGas - gl) / rules.settlement.refundQuotient) rc = r
+  omega
+
+private theorem fee_cover {B1 B0 gl price base fee : Nat} (g : TransactionGasSettlement)
+    (hg : g.gasLeft + g.gasUsed = gl) (hfee : gl * price ≤ fee) (hd : B1 + fee = B0) :
+    B1 + g.gasLeft * price + g.gasUsed * (price - base) ≤ B0 := by
+  have h1 : g.gasUsed * (price - base) ≤ g.gasUsed * price := Nat.mul_le_mul_left _ (Nat.sub_le _ _)
+  have h2 : g.gasLeft * price + g.gasUsed * price = gl * price := by
+    rw [← Nat.add_mul, hg]
+  omega
+
+/-- **Lemma T** (the transaction part). An accepted transaction on a fork without state gas,
+from a state whose total is below `2^256`, satisfies `TxBound` with `B0` that total. -/
+theorem transaction_bound {block : BlockContext} {state : State} {bout : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {run : TransactionRun} {out : BlockOutput}
+    (hs : block.rules.stateGas = none) (hB : totalEther state < 2 ^ 256)
+    (h : Transaction.run block state bout tx index = .ok (run, out)) :
+    TxBound (totalEther state) run := by
+  unfold Transaction.run at h
+  obtain ⟨admitted, ha, h⟩ := Except.bind_eq_ok h
+  obtain ⟨prepared, hp, h⟩ := Except.bind_eq_ok h
+  obtain ⟨message, hm, h⟩ := Except.bind_eq_ok h
+  have facts := admit_facts hs ha
+  have hstate := Transaction.settleRun_state admitted prepared tx index message h
+  unfold Transaction.settleRun at h
+  obtain ⟨refund, _, h⟩ := Except.bind_eq_ok h
+  cases h
+  unfold Transaction.prepare at hp
+  obtain ⟨st1, hst1, hp⟩ := Except.bind_eq_ok hp
+  cases hp
+  -- the fee debit
+  have hsub : (state.incrementNonce admitted.sender).subtractBalance admitted.sender
+      (tx.gasLimit * admitted.effectiveGasPrice +
+        (if tx.isEip4844 then calculateDataFee block.rules.blob block.excessBlobGas tx else 0)).toU256 =
+      some st1 := by
+    revert hst1
+    cases hx : (state.incrementNonce admitted.sender).subtractBalance admitted.sender _ with
+    | none => intro h; cases h
+    | some w => intro h; cases h; rfl
+  have hbal : bal state admitted.sender < 2 ^ 256 :=
+    Nat.lt_of_le_of_lt (bal_le_totalEther _ _) hB
+  have hFlt := facts.fee
+  have hF : (tx.gasLimit * admitted.effectiveGasPrice +
+      (if tx.isEip4844 then calculateDataFee block.rules.blob block.excessBlobGas tx else 0)).toU256.toNat =
+      tx.gasLimit * admitted.effectiveGasPrice +
+        (if tx.isEip4844 then calculateDataFee block.rules.blob block.excessBlobGas tx else 0) :=
+    U256.toNat_toU256_of_lt (by omega)
+  have hdebit := (totalEther_subtractBalance hsub).1
+  rw [hF, totalEther_incrementNonce] at hdebit
+  -- the gas settlement
+  have hgas := fun gl sgl rc nsu =>
+    gas_settle_le (txGas := tx.gasLimit) (gl := gl) (sgl := sgl) (rc := rc) (nsu := nsu) hs facts.floor
+  refine ⟨hB, rfl, ⟨totalEther st1, le_refl _, ?_, ?_⟩, hstate⟩
+  · exact topLevel_ok (by omega) hs (le_refl _) (mapError_ok hm)
+  · unfold refundOf tipOf
+    exact fee_cover _ (hgas _ _ _ _) (Nat.le_add_right _ _) hdebit
+
+/-- A fold of total-lowering steps lowers the total, at every prefix. -/
+theorem scanl_le {α : Type} (f : State → α → State) (hf : ∀ s a, totalEther (f s a) ≤ totalEther s) :
+    ∀ (L : List α) (s t : State), t ∈ L.scanl f s → totalEther t ≤ totalEther s
+  | [], s, t, ht => by
+    rw [List.scanl_nil, List.mem_singleton] at ht
+    rw [ht]
+  | a :: L, s, t, ht => by
+    rw [List.scanl_cons, List.mem_cons] at ht
+    rcases ht with rfl | ht
+    · exact le_refl _
+    · exact (scanl_le f hf L (f s a) t ht).trans (hf s a)
+
+theorem foldl_le {α : Type} (f : State → α → State) (hf : ∀ s a, totalEther (f s a) ≤ totalEther s) :
+    ∀ (L : List α) (s : State), totalEther (L.foldl f s) ≤ totalEther s
+  | [], _ => le_refl _
+  | a :: L, s => (foldl_le f hf L (f s a)).trans (hf s a)
+
+theorem totalEther_destroyAccount_le (s : State) (a : Address) :
+    totalEther (destroyAccount s a) ≤ totalEther s := totalEther_erase_le s a
+
+theorem totalEther_sweepStep_le (s : State) (a : Address) :
+    totalEther (if accountExistsAndIsEmpty s a then destroyAccount s a else s) ≤ totalEther s := by
+  split
+  · exact totalEther_destroyAccount_le s a
+  · exact le_refl _
+
+theorem totalEther_settleSelfDestructs_le {rules : ForkRules} (hs : rules.stateGas = none)
+    (L : List Address) (s : State) : totalEther (settleSelfDestructs rules L s) ≤ totalEther s := by
+  unfold settleSelfDestructs
+  rw [hs]
+  exact foldl_le _ totalEther_destroyAccount_le L s
+
+theorem totalEther_sweep_le (rules : ForkRules) (L : List Address) (s : State) :
+    totalEther (sweepTouchedAccounts rules L s) ≤ totalEther s := by
+  unfold sweepTouchedAccounts
+  split
+  · exact foldl_le _ totalEther_sweepStep_le L s
+  · exact le_refl _
+
+namespace TxBound
+
+variable {B0 : Nat} {run : TransactionRun}
+
+/-- The settled world of the message is at most `B0` less the refund and the tip. -/
+theorem settled (hb : TxBound B0 run) :
+    totalEther (run.message.settlement run.entry).state + refundOf run + tipOf run ≤ B0 := by
+  obtain ⟨B1, h1, h2, h3⟩ := hb.frames
+  have := settlement_le h1 h2
+  omega
+
+/-- **The refund credit is exact and the total stays at most `B0`.** -/
+theorem refund (hb : TxBound B0 run) :
+    totalEther (refundState run) = totalEther (run.message.settlement run.entry).state + refundOf run ∧
+      bal (refundState run) run.sender =
+        bal (run.message.settlement run.entry).state run.sender + refundOf run := by
+  have hs := hb.settled
+  have hlt := hb.lt
+  have hv : (refundOf run).toU256.toNat = refundOf run := U256.toNat_toU256_of_lt (by omega)
+  have := totalEther_addBalance_of_lt (w := (run.message.settlement run.entry).state)
+    (a := run.sender) (v := (refundOf run).toU256) (by omega)
+  rw [hv] at this
+  exact this
+
+/-- **The tip credit is exact and the total stays at most `B0`.** -/
+theorem tip (hb : TxBound B0 run) :
+    totalEther (tipState run) = totalEther (refundState run) + tipOf run ∧
+      bal (tipState run) run.entry.message.context.block.coinbase =
+        bal (refundState run) run.entry.message.context.block.coinbase + tipOf run := by
+  have hs := hb.settled
+  have hlt := hb.lt
+  have hr := hb.refund.1
+  have hv : (tipOf run).toU256.toNat = tipOf run := U256.toNat_toU256_of_lt (by omega)
+  have := totalEther_addBalance_of_lt (w := refundState run)
+    (a := run.entry.message.context.block.coinbase) (v := (tipOf run).toU256) (by omega)
+  rw [hv] at this
+  exact this
+
+theorem refund_le (hb : TxBound B0 run) : totalEther (refundState run) ≤ B0 := by
+  have := hb.settled; have := hb.refund.1; omega
+
+theorem tip_le (hb : TxBound B0 run) : totalEther (tipState run) ≤ B0 := by
+  have := hb.settled; have := hb.refund.1; have := hb.tip.1; omega
+
+/-- **Lemma T, its conclusion**: the transaction ends at most where it began. -/
+theorem final_le (hb : TxBound B0 run)
+    (hs : run.entry.message.context.block.rules.stateGas = none) : totalEther run.state ≤ B0 := by
+  rw [hb.final]
+  exact (totalEther_sweep_le _ _ _).trans
+    ((totalEther_settleSelfDestructs_le hs _ _).trans hb.tip_le)
+
+end TxBound
+
+end Transaction
+
 /-! ### The ether premise -/
 
 /-- The ether a list of validator withdrawals pays out, each amount times `10^9`, as naturals. -/
