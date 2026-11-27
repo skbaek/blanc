@@ -45,7 +45,7 @@ the hash premise, since their ids agree), so neither behaviour of `compress` at 
 
 namespace Blanc.V4
 
-open Jaune
+open Jaune Blanc.Chain
 
 /-- A credit to one side of a pool: the place of its update, the stored tick it is earned in, and
 the growth it adds. -/
@@ -53,31 +53,6 @@ structure Credit where
   place : Nat
   tick : Int
   growth : Nat
-
-/-- The positions after `j` that lie in the frame entered at `j` (the visit at `j` has path `π`):
-the maximal run of points whose frame path extends `π`. -/
-def frameWindow (pts : List Point) (j : Nat) (π : List Nat) : List (Point × Nat) :=
-  ((pts.zipIdx).drop (j + 1)).takeWhile fun (pt, _) =>
-    match pt.path with
-    | some π' => π.isPrefixOf π'
-    | none => false
-
-/-- The frame's first call site (a visit at path `π` whose step spawns), with its position. -/
-def firstCall (pts : List Point) (j : Nat) (π : List Nat) : Option (Point × Nat) :=
-  (frameWindow pts j π).find? fun (pt, _) =>
-    match pt.visit with
-    | some v => v.path == π && (spawnOf v).isSome
-    | none => false
-
-/-- The position the call sited at `k` (at path `π`) returns to: its return boundary, or the next
-point when the child finished at entry. -/
-def returnPlace (pts : List Point) (j : Nat) (π : List Nat) (k : Nat) (sp : Spawn) : Nat :=
-  if sp.atEntry then k + 1
-  else
-    match ((frameWindow pts j π).filter fun (_, k') => k < k').find? fun (pt, _) =>
-        pt.closes && pt.path == some π with
-    | some (_, k') => k'
-    | none => k + 1
 
 /-- The before-callback of the frame entered at `j`, if its first call selects `sel`: its spawn
 and its return place. -/
@@ -96,17 +71,6 @@ def updatePlace (pts : List Point) (j : Nat) (π : List Nat) (sel : Nat) : Nat :
   match beforeCallback pts j π sel with
   | some (_, u) => u
   | none => j + 1
-
-/-- The world at a position (the last point's, past the end). -/
-def worldAt (pts : List Point) (k : Nat) : World :=
-  match pts[k]? with
-  | some pt => pt.world
-  | none => (pts.getLast?.map Point.world).getD (stateWorld .empty)
-
-/-- The reply bytes of a successful call. -/
-def replyBytes? : Except Fault Frame.Result → Option Bytes
-  | .ok (.success out ..) => some out
-  | _ => none
 
 /-- The effective swap parameters of a swap frame with calldata `cd` on key `k`, given its
 before-callback (if made): the amount after `Hooks.beforeSwap` (the hook's specified delta is
@@ -188,7 +152,7 @@ order (finding D: only the frames the equation uses, so the hash premise up to `
 word their computation reads; a frame entered at or after `r₂`, or updating after it, is not
 here). A frame entered before `r₁` that updates after it is here. No manager frame is open at a
 rooted `p`, so every swap or donation that updates after `p` is entered after it. -/
-def History.credits (tr : History) (key : PoolKey) (i : Fin 2) (p r₁ r₂ : tr.Place) :
+def credits (tr : History) (key : PoolKey) (i : Fin 2) (p r₁ r₂ : tr.Place) :
     Blanc.CL.Outcome (List Credit) :=
   seqOutcomes (((tr.points.zipIdx).filter fun (pt, j) =>
       decide (p.val ≤ j) && decide (UpdatesBetween tr.points r₁.val r₂.val j pt)).map fun (pt, j) =>
@@ -198,7 +162,7 @@ def History.credits (tr : History) (key : PoolKey) (i : Fin 2) (p r₁ r₂ : tr
 to `r₂` that is never undone (finding E: a place inside a frame or root that is later undone does
 not bear on the books at `r₂`; its world is replaced by the undoing), so neither is cleared and
 initialised again in between. -/
-def History.TicksInitialisedBetween (tr : History) (key : PoolKey) (lo hi : Int) (r₁ r₂ : tr.Place) :
+def TicksInitialisedBetween (tr : History) (key : PoolKey) (lo hi : Int) (r₁ r₂ : tr.Place) :
     Prop :=
   ∀ r : tr.Place, r₁ ≤ r → r ≤ r₂ → (tr.pt r).kept = true →
     0 < (tickInfo (tr.world r) key lo).liquidityGross ∧ 0 < (tickInfo (tr.world r) key hi).liquidityGross
@@ -218,11 +182,11 @@ that update strictly between `r₁` and `r₂` are an outcome `ok cs`, and
 No token premise and no ether premise: the counters are the manager's own books. -/
 def v4_fees_accrue : Prop :=
   ∀ (tr : History) (key : PoolKey) (lo hi : Int) (i : Fin 2) (p r₁ r₂ : tr.Place),
-    tr.Rooted p → p ≤ r₁ → r₁ ≤ r₂ → tr.Observed r₁ → tr.Observed r₂ →
+    Rooted tr p → p ≤ r₁ → r₁ ≤ r₂ → tr.Observed r₁ → tr.Observed r₂ →
     key.InRange → IsTick lo → IsTick hi → lo < hi →
-    tr.TicksInitialisedBetween key lo hi r₁ r₂ →
-    tr.SlotsApart p r₂ [key.idPre, poolPre key, tickPre key lo, tickPre key hi] →
-    ∃ cs, tr.credits key i p r₁ r₂ = .ok cs ∧
+    TicksInitialisedBetween tr key lo hi r₁ r₂ →
+    SlotsApart tr p r₂ [key.idPre, poolPre key, tickPre key lo, tickPre key hi] →
+    ∃ cs, credits tr key i p r₁ r₂ = .ok cs ∧
       feeGrowthInside (tr.world r₂) key i lo hi =
         (feeGrowthInside (tr.world r₁) key i lo hi +
           ((cs.filter fun c => decide (lo ≤ c.tick ∧ c.tick < hi)).map (·.growth)).sum) % 2 ^ 256

@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.History
+import Blanc.Chain.History
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 
 /-!
@@ -30,14 +30,14 @@ creates ether except by a block's validator withdrawals:
   (`totalEther_move`, `transfer_credit_exact`, `TxBound.refund`, `TxBound.tip`,
   `withdrawal_credit_exact`).
 
-`totalEther`, `withdrawalTotal` and `History.EtherBelowFrom` moved here unchanged from
-`Blanc/Uniswap/V4/Ledger.lean`. Apart from `EtherBelowFrom` and the sections on `History.points`,
-the module depends on Jaune alone (and on two one-line definitions of
-`Blanc/Uniswap/V4/History.lean`, `opAfter` and `withdrawalStep`): that part is a candidate for
-Jaune's integrator. The import of `Blanc.Uniswap.V4.History` serves the rest.
+`totalEther`, `withdrawalTotal` and `History.EtherBelowFrom` moved here from
+`Blanc/Uniswap/V4/Ledger.lean`; the module names no contract: it imports `Blanc.Chain.History` (the
+history view, with `opAfter` and `withdrawalStep`) and Jaune. Apart from `EtherBelowFrom` and the
+sections on `History.points`, it depends on Jaune alone: that part is a candidate for Jaune's
+integrator.
 -/
 
-namespace Blanc.V4
+namespace Blanc.Chain
 
 open Jaune
 
@@ -2308,4 +2308,4 @@ theorem transfer_credit_exact {m : Message} {w w' : World} (h : m.transfer w = .
 
 end HistoryBound
 
-end Blanc.V4
+end Blanc.Chain

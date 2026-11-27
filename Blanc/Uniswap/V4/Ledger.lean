@@ -1,9 +1,11 @@
 import Blanc.Uniswap.V4.History
 import Blanc.Chain.Ether
+import Blanc.Chain.TokenPremise
+import Blanc.Chain.HashPremise
 import Mathlib.Data.Rat.Defs
 
 /-!
-# The token reader, the token premise, the ether premise, the hash premise, and the ledger
+# The token premise, the hash premise, and the ledger
 
 **Transfers in progress** are read off the spawning visit, keyed by position, never off
 `Visit.enclosing` (paper exercise, `accounting.md` 5.1): a scan over the history's points keeps a
@@ -29,40 +31,12 @@ The rules, along the points from the starting place `start` on:
 
 namespace Blanc.V4
 
-open Jaune
+open Jaune Blanc.Chain
 
-/-! ### The token reader -/
+/-! ### The scan
 
-/-- A reading of token `tok`'s storage as balances, each below `2^256`, that looks at the
-persistent storage of the accounts it names and at nothing else of the world. -/
-structure Token.Reader (tok : Address) where
-  reads : List Address
-  bal : World → Address → Nat
-  lt : ∀ w a, bal w a < 2 ^ 256
-  loc : ∀ w w', (∀ a ∈ reads, ∀ k, (w.state.get a).storage.get k = (w'.state.get a).storage.get k) →
-    bal w = bal w'
-
-/-! ### The scan -/
-
-/-- An open call site. -/
-structure Open where
-  /-- The site's position. -/
-  site : Nat
-  /-- The call context of the frame the site runs in. -/
-  siteCtx : CallContext
-  sp : Spawn
-  /-- The remaining allowance, when the entry is a manager transfer opened at or after the start. -/
-  allow : Option Nat
-  /-- The allowances of the entries below, at the site (innermost first). -/
-  snapshot : List (Option Nat)
-
-/-- The scan's state before a point: its position, the world of the point before, the open
-sites (innermost first), and the entries the arrival at the last point closed. -/
-structure Scan where
-  pos : Nat := 0
-  prev : Option World := none
-  stack : List Open := []
-  closed : List Open := []
+(`Token.Reader`, `Open`, `Scan` and the allowance helpers are `Blanc.Chain`'s, in
+`Blanc/Chain/TokenPremise.lean`.) -/
 
 /-- The amount of a manager transfer of `tok`, if the spawn is one. -/
 def transferAmount? (tok : Address) (ctx : CallContext) (sp : Spawn) : Option Nat :=
@@ -81,33 +55,6 @@ def IsBalanceQuery (tok : Address) (ctx : CallContext) (sp : Spawn) : Prop :=
   InManager ctx = true ∧ sp.child.message.kind = .call ∧ sp.child.message.context.recipient = tok ∧
     calldataSelector sp.child.message.context.calldata = selBalanceOf ∧
     calldataWord sp.child.message.context.calldata 0 = manager.toU256.toNat
-
-/-- The reply of a call the manager decodes as one `uint256`: the call succeeded and returned at
-least 32 bytes; its first word. -/
-def decodedWord? : Except Fault Frame.Result → Option Nat
-  | .ok (.success out ..) => if 32 ≤ out.length then some (replyWord out 0) else none
-  | _ => none
-
-/-- The allowances of a stack. -/
-def allows (st : List Open) : List (Option Nat) := st.map (·.allow)
-
-/-- The innermost open allowance. -/
-def innermostAllow : List Open → Option Nat
-  | [] => none
-  | e :: es => match e.allow with
-    | some a => some a
-    | none => innermostAllow es
-
-/-- Charge a fall to the innermost open manager transfer (rule 2). -/
-def charge (f : Nat) : List Open → List Open
-  | [] => []
-  | e :: es => match e.allow with
-    | some a => { e with allow := some (a - f) } :: es
-    | none => e :: charge f es
-
-/-- Restore the allowances of a stack to a snapshot (rule 5). -/
-def restoreAllows (snap : List (Option Nat)) (st : List Open) : List Open :=
-  List.zipWith (fun e a => { e with allow := a }) st snap
 
 /-- The arrival at a point: charge the transition from the point before (from `start` on, unless
 it is an undoing), close what finished at entry, close the innermost site at a return boundary
@@ -172,24 +119,13 @@ def Token.HonestOn {tok : Address} (R : Token.Reader tok) (tr : History) (p q : 
 
 /-! ### The hash premise -/
 
-/-- The byte string a `KECCAK256` step hashes, when the visit's step is one. -/
-def hashedAt? (v : Frame.Run.Visit) : Option Bytes :=
-  match v.node.start.getOp, v.node.start.state.machine.stack with
-  | some (.next (.plain .keccak256)), off :: size :: _ =>
-    some (v.node.start.state.machine.memory.read off.toNat size.toNat).1
-  | _, _ => none
-
 /-- The preimages the manager's frames hash at the places from `p` to `q` (every executed step,
 kept or not). -/
-def History.spanPre (tr : History) (p q : tr.Place) : List Bytes :=
+def spanPre (tr : History) (p q : tr.Place) : List Bytes :=
   ((tr.points.zipIdx).filter fun (_, j) => p.val ≤ j ∧ j ≤ q.val).filterMap fun (pt, _) =>
     match pt.visit with
     | some v => if InManager v.node.start.context = true then hashedAt? v else none
     | none => none
-
-/-- The offsets a record's words lie at from its hash (`0` to `7`), and `−1` (the transient
-constants are `keccak(s) − 1`). -/
-def slotOffsets : List Nat := List.range 8 ++ [2 ^ 256 - 1]
 
 /-- **The hash premise** over logical keys (appendix K5): the preimages the manager hashes from `p`
 to `q`, the listed preimages of the words a statement reads, and the four transient constants'
@@ -198,8 +134,8 @@ strings have pairwise distinct words at every record offset, and none is a small
 across both, which is stronger than needed and is a collision assumption all the same. Two
 different pool keys the span or the statement uses then have different ids, and two different
 positions of one pool different keys. -/
-def History.SlotsApart (tr : History) (p q : tr.Place) (listed : List Bytes) : Prop :=
-  let P := tr.spanPre p q ++ listed ++ constantPres
+def SlotsApart (tr : History) (p q : tr.Place) (listed : List Bytes) : Prop :=
+  let P := spanPre tr p q ++ listed ++ constantPres
   (∀ x ∈ P, ∀ y ∈ P, ∀ i ∈ slotOffsets, ∀ j ∈ slotOffsets, hashSlot x i = hashSlot y j → x = y ∧ i = j) ∧
     ∀ x ∈ P, ∀ i ∈ slotOffsets, ∀ n < 7, hashSlot x i ≠ n
 
@@ -218,7 +154,7 @@ operation's start), a step that calls out (each call the manager makes), a retur
 resumption after one), and a step that finishes the frame (an operation's end). Excluded: the
 manager's steps between two writes of one operation, and the halting step of a manager frame that
 fails. -/
-def History.Named (tr : History) (q : tr.Place) : Prop :=
+def Named (tr : History) (q : tr.Place) : Prop :=
   match (tr.pt q).frame with
   | none => True
   | some ctx =>
@@ -231,14 +167,14 @@ def History.Named (tr : History) (q : tr.Place) : Prop :=
 the 64-byte preimages hashed there whose second word is `c` (`CurrencyDelta._computeSlot`). Every
 nonzero delta at `q` is among them, since transient storage is empty at a rooted place and at
 every transaction's start. -/
-def History.deltaAccounts (tr : History) (p q : tr.Place) (c : Address) : List Address :=
-  ((tr.spanPre p q).filterMap fun x =>
+def deltaAccounts (tr : History) (p q : tr.Place) (c : Address) : List Address :=
+  ((spanPre tr p q).filterMap fun x =>
     if x.length = 64 ∧ x.drop 32 = addrWord c then some (wordAddr (Bytes.toU256 (x.take 32)).toNat) else none).dedup
 
 /-- **The posted deltas** of `c` at `q`, summed over all accounts, signed (positive: the manager
 owes). -/
-def History.postedDeltas (tr : History) (p q : tr.Place) (c : Address) : Int :=
-  ((tr.deltaAccounts p q c).map fun a => delta (tr.world q) a c).sum
+def postedDeltas (tr : History) (p q : tr.Place) (c : Address) : Int :=
+  ((deltaAccounts tr p q c).map fun a => delta (tr.world q) a c).sum
 
 /-- An open or just-closed site is a manager **after-hook** that receives an amount computed and
 not yet posted (`afterSwap`, `afterAddLiquidity`, `afterRemoveLiquidity`; `donate` posts before its
@@ -257,24 +193,24 @@ def pendingAmount (c : Address) (e : Open) : Int :=
     else 0
 
 /-- The scan at a place, for the reader `bal` and the start `p`. -/
-def History.scan (tr : History) (tok : Address) (bal : World → Nat) (p q : tr.Place) : Scan :=
+def scan (tr : History) (tok : Address) (bal : World → Nat) (p q : tr.Place) : Scan :=
   scanAt tok bal p.val tr.points q.val
 
 /-- **The unposted amounts** of `c` at `q`: summed over the after-hooks open at `q` and those
 whose return boundary `q` is (the manager posts after it resumes). -/
-def History.unposted (tr : History) (tok : Address) (bal : World → Nat) (p q : tr.Place) (c : Address) : Int :=
-  let s := tr.scan tok bal p q
+def unposted (tr : History) (tok : Address) (bal : World → Nat) (p q : tr.Place) (c : Address) : Int :=
+  let s := scan tr tok bal p q
   ((s.stack ++ s.closed).map (pendingAmount c)).sum
 
 /-- **What manager transfers in progress at `q` may still take**: the sum of the open
 allowances. -/
-def History.inProgress (tr : History) (tok : Address) (bal : World → Nat) (p q : tr.Place) : Nat :=
-  ((tr.scan tok bal p q).stack.map fun e => e.allow.getD 0).sum
+def inProgress (tr : History) (tok : Address) (bal : World → Nat) (p q : tr.Place) : Nat :=
+  ((scan tr tok bal p q).stack.map fun e => e.allow.getD 0).sum
 
 /-- **The ether term at a paying call**: the value of the call the manager's step at `q` makes,
 when it carries value (it moves at the child's entry, after the debit is posted). An unfunded
 value call is no call (the opcode pushes 0), so it is not here. -/
-def History.etherInFlight (tr : History) (q : tr.Place) : Nat :=
+def etherInFlight (tr : History) (q : tr.Place) : Nat :=
   match (tr.pt q).visit with
   | some v =>
     if InManager v.node.start.context = true then

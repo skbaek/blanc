@@ -23,7 +23,7 @@ mainnet's own post-creation account, and that the point clauses are met by a qui
 
 namespace Blanc.V4
 
-open Jaune
+open Jaune Blanc.Chain
 
 /-- Mainnet's owner of the manager (the constructor's argument word, `w1b/manager-creation.md`). -/
 def mainnetOwner : Address := 0x1a9c8182c09f50c8318d769245bea52c32be35bc
@@ -77,7 +77,7 @@ theorem createdStorage_get (k : Nat) (hk : k < 2 ^ 256) :
     rfl
 
 /-- **The witness**: the tip of `createdHistory` is rooted. -/
-theorem createdHistory_rooted : createdHistory.Rooted createdPlace := by
+theorem createdHistory_rooted : Rooted createdHistory createdPlace := by
   refine ⟨⟨?_, ⟨mainnetOwner.toU256.toNat, fun k hk => ?_⟩, fun k _ => ?_⟩, ?_, ?_, ?_⟩
   · rw [createdHistory_world]
     show (createdState.get manager).code = managerCode
@@ -103,7 +103,7 @@ theorem mainnetOwner_ne_zero : mainnetOwner.toU256.toNat ≠ 0 := by decide
 /-- **The review's check, negative form**: the rooting premise does not imply that the manager's
 slot 0 reads zero (so it admits mainnet's owner). -/
 theorem rooted_not_imp_owner_zero :
-    ¬ ∀ (tr : History) (p : tr.Place), tr.Rooted p → sload (tr.world p) 0 = 0 := by
+    ¬ ∀ (tr : History) (p : tr.Place), Rooted tr p → sload (tr.world p) 0 = 0 := by
   intro h
   have h0 := h createdHistory createdPlace createdHistory_rooted
   obtain ⟨⟨_, ⟨owner, hs⟩, _⟩, _⟩ := createdHistory_rooted
