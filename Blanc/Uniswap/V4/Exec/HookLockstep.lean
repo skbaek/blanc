@@ -353,7 +353,7 @@ def runHCase (c : HCase) (prelude : World → World := id) : IO Unit := do
     | .reverted out, some _ =>
       rows := [row "bytecode reverts" (s.expectRevert) true]
       line := s!"reverted, model returns; data {Bytes.toHex (out.take 36)}"
-      if s.expectRevert then line := line ++ " (expected; the model has no hook, see the case)"
+      if s.expectRevert then line := line ++ " (expected: a ledger revert with no pool operation)"
     | .ok _ _ _ _ _, none => rows := [row "bytecode returns, model reverts" "return" "revert"]
     | .failed m, _ => rows := [row "harness failure" m "none"]
     let bad := rows.filter (!·.ok)
