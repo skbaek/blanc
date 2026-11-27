@@ -12,8 +12,9 @@ are used from `Blanc.V4` and `Blanc.Chain`. This module is deleted once the equi
 
 namespace Blanc.V4Ref
 
-open Jaune Blanc.Chain
-open Blanc.V4 hiding selTransfer selBalanceOf sload tload protocolFeesAccrued claimBalance slot0 sqrtPrice tick protocolFee lpFee feeGrowthGlobal liquidity tickInfo bitmapWord positionLiquidity positionLast poolView feeGrowthInside fees claim Unlocked Locked deltaCount delta syncedCurrency syncedReserve FreshManager Quiet Rooted InManager transferAmount? IsBalanceQuery arrive scanBefore scanAt HonestArrival Token.HonestOn spanPre SlotsApart Named deltaAccounts postedDeltas pendingAmount scan unposted inProgress etherInFlight obligations listedPre BackedToken BackedEther v4_ledger_token v4_ledger_ether v4_solvent v4_solvent_ether frameCredits credits TicksInitialisedBetween v4_fees_accrue
+open Jaune
+open Blanc.Chain hiding selTransfer selBalanceOf sload tload Quiet Rooted transferAmount? IsBalanceQuery arrive scanBefore scanAt HonestArrival Token.HonestOn spanPre SlotsApart
+open Blanc.V4 hiding protocolFeesAccrued claimBalance slot0 sqrtPrice tick protocolFee lpFee feeGrowthGlobal liquidity tickInfo bitmapWord positionLiquidity positionLast poolView feeGrowthInside fees claim Unlocked Locked deltaCount delta syncedCurrency syncedReserve Named deltaAccounts postedDeltas pendingAmount scan unposted inProgress etherInFlight obligations listedPre BackedToken BackedEther v4_ledger_token v4_ledger_ether v4_solvent v4_solvent_ether frameCredits credits TicksInitialisedBetween v4_fees_accrue
 
 def selTransfer : Nat := selector "transfer(address,uint256)"
 /-- `selBalanceOf` as it stood (Layout). -/

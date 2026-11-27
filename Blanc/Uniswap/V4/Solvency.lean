@@ -58,19 +58,21 @@ def BackedEther (tr : History) (p q : tr.Place) (holders : List Address) (positi
 hash-separated from what the manager hashed from `p` to `q`, the backing inequality holds at `q`. -/
 def v4_ledger_token : Prop :=
   ∀ (tr : History) (c : Address) (R : Token.Reader c), c ≠ 0 →
-    ∀ p q : tr.Place, Rooted tr p → p ≤ q → Named tr q → Token.HonestOn R tr p q →
+    ∀ p q : tr.Place, Rooted manager managerCode OwnerOnly tr p → p ≤ q → Named tr q →
+      Token.HonestOn manager R tr p q →
       ∀ holders : List Address, holders.Nodup →
       ∀ positions : List Pos, (∀ x ∈ positions, x.InRange) → positions.Nodup →
-        SlotsApart tr p q (listedPre c holders positions) →
+        SlotsApart manager constantPres plainSlots tr p q (listedPre c holders positions) →
         BackedToken tr R p q holders positions
 
 /-- **F3 for native ether** (`v4_ledger_ether`): the same, for currency `0`, with the ether premise
 in place of the token premise. -/
 def v4_ledger_ether : Prop :=
-  ∀ (tr : History) (p q : tr.Place), Rooted tr p → p ≤ q → Named tr q → tr.EtherBelowFrom p →
+  ∀ (tr : History) (p q : tr.Place), Rooted manager managerCode OwnerOnly tr p → p ≤ q →
+    Named tr q → tr.EtherBelowFrom p →
     ∀ holders : List Address, holders.Nodup →
     ∀ positions : List Pos, (∀ x ∈ positions, x.InRange) → positions.Nodup →
-      SlotsApart tr p q (listedPre 0 holders positions) →
+      SlotsApart manager constantPres plainSlots tr p q (listedPre 0 holders positions) →
       BackedEther tr p q holders positions
 
 /-- **F4, v4 solvency under arbitrary hooks** (`v4_solvent`). For every history (Cancun through
@@ -88,22 +90,106 @@ widths, whose words are hash-separated from what the manager hashed from `p` to 
 No premise is made about any hook, any caller, any other token, or the order of anything. -/
 def v4_solvent : Prop :=
   ∀ (tr : History) (c : Address) (R : Token.Reader c), c ≠ 0 →
-    ∀ p q : tr.Place, Rooted tr p → p ≤ q → tr.Observed q → Locked (tr.world q) →
-      Token.HonestOn R tr p q →
+    ∀ p q : tr.Place, Rooted manager managerCode OwnerOnly tr p → p ≤ q → tr.Observed q →
+      Locked (tr.world q) →
+      Token.HonestOn manager R tr p q →
       ∀ holders : List Address, holders.Nodup →
       ∀ positions : List Pos, (∀ x ∈ positions, x.InRange) → positions.Nodup →
-        SlotsApart tr p q (listedPre c holders positions) →
+        SlotsApart manager constantPres plainSlots tr p q (listedPre c holders positions) →
         obligations (tr.world q) c holders positions ≤ R.bal (tr.world q) manager
 
 /-- **F4 for native ether** (`v4_solvent_ether`, the corollary): the same for currency `0`, the
 balance the manager's ether, with the per-block ether premise from `p`'s block on in place of the
 token premise. No token reader. -/
 def v4_solvent_ether : Prop :=
-  ∀ (tr : History) (p q : tr.Place), Rooted tr p → p ≤ q → tr.Observed q → Locked (tr.world q) →
+  ∀ (tr : History) (p q : tr.Place), Rooted manager managerCode OwnerOnly tr p → p ≤ q →
+    tr.Observed q → Locked (tr.world q) →
     tr.EtherBelowFrom p →
     ∀ holders : List Address, holders.Nodup →
     ∀ positions : List Pos, (∀ x ∈ positions, x.InRange) → positions.Nodup →
-      SlotsApart tr p q (listedPre 0 holders positions) →
+      SlotsApart manager constantPres plainSlots tr p q (listedPre 0 holders positions) →
       obligations (tr.world q) 0 holders positions ≤ etherBalance (tr.world q)
+
+/-! ### At the root, the obligations are zero
+
+`History.totalEther_lt` does not reach an observed place equal to the root when the root is the
+history's final tip (the hoist's report, `hoist.md` §4). That corner needs no ether bound: at a
+rooted place every word the obligations read is zero (persistent storage holds only the owner's
+slot 0, which the hash premise keeps apart from every listed word), so the obligations are zero and
+both inequalities of F4 hold there whatever the balance. -/
+
+/-- A position of liquidity `0` is credited no principal. (A candidate for
+`Blanc/CL/Principal.lean`.) -/
+theorem principalDown_zero_liquidity (i : Fin 2) (lo hi : Int) (sqrtP : Nat) (t : Int) :
+    Blanc.CL.principalDown i 0 lo hi sqrtP t = 0 := by
+  unfold Blanc.CL.principalDown Blanc.CL.amount0Down Blanc.CL.amount1Down
+    Blanc.CL.SqrtPriceMath.amount0Floor Blanc.CL.SqrtPriceMath.amount1Floor
+  dsimp only
+  split_ifs <;> simp only [Nat.zero_mul, Nat.zero_div]
+
+/-- A position of liquidity `0` is owed no fees. (A candidate for `Blanc/CL/FeeGrowth.lean`.) -/
+theorem feesOwed_zero_liquidity (inside last : Nat) : Blanc.CL.feesOwed inside last 0 = 0 := by
+  unfold Blanc.CL.feesOwed
+  rw [Nat.mul_zero, Nat.zero_div]
+
+/-- At a rooted place, the manager's word at offset `0` from any preimage the hash premise lists
+is zero. -/
+theorem rooted_listed_word_zero {tr : History} {p q : tr.Place} {L : List Bytes} {x : Bytes}
+    (hr : Rooted manager managerCode OwnerOnly tr p)
+    (hs : SlotsApart manager constantPres plainSlots tr p q L) (hx : x ∈ L) :
+    sload manager (tr.world p) (hashSlot x 0) = 0 := by
+  have h0 : (0 : Nat) ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by norm_num only))
+  have hP : x ∈ spanPre manager tr p q ++ L ++ constantPres :=
+    List.mem_append_left _ (List.mem_append_right _ hx)
+  have hne : hashSlot x 0 ≠ 0 := hs.2 x hP 0 h0 0 (by unfold plainSlots; norm_num only)
+  have hlt : hashSlot x 0 < 2 ^ 256 := Nat.mod_lt _ (by norm_num only)
+  rcases hr.1.2.1 _ hlt with h | h
+  · exact absurd h hne
+  · exact h
+
+/-- **The corner lemma**: at a rooted place, under the hash premise for the listed words (over any
+span from it), the obligations of any listed holders and positions are zero. -/
+theorem obligations_rooted_zero {tr : History} {p q : tr.Place} {c : Address}
+    {holders : List Address} {positions : List Pos}
+    (hr : Rooted manager managerCode OwnerOnly tr p)
+    (hs : SlotsApart manager constantPres plainSlots tr p q (listedPre c holders positions)) :
+    obligations (tr.world p) c holders positions = 0 := by
+  have hz : ∀ x ∈ listedPre c holders positions, sload manager (tr.world p) (hashSlot x 0) = 0 :=
+    fun x hx => rooted_listed_word_zero hr hs hx
+  have h1 : (holders.map (claimBalance (tr.world p) c)).sum = 0 := by
+    apply List.sum_eq_zero
+    intro y hy
+    obtain ⟨h, hh, rfl⟩ := List.mem_map.mp hy
+    exact hz (claimOuterPre h c) (List.mem_cons_of_mem _ (List.mem_append_left _
+      (List.mem_flatMap.mpr ⟨h, hh, List.mem_cons_of_mem _ (List.mem_singleton_self _)⟩)))
+  have h2 : protocolFeesAccrued (tr.world p) c = 0 := hz (feesPre c) (List.mem_cons_self ..)
+  have h3 : (positions.map (claim (tr.world p) c)).sum = 0 := by
+    apply List.sum_eq_zero
+    intro y hy
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
+    have hmem : positionPre x ∈ listedPre c holders positions :=
+      List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨x, hx,
+        List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+          (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_singleton_self _)))))⟩))
+    have hL : positionLiquidity (tr.world p) x = 0 := by
+      unfold positionLiquidity bits
+      rw [hz (positionPre x) hmem, Nat.zero_div, Nat.zero_mod]
+    rcases hside : x.key.side c with _ | i
+    · simp only [claim, hside]
+    · simp only [claim, fees, hside, hL, principalDown_zero_liquidity, feesOwed_zero_liquidity,
+        Nat.add_zero]
+  unfold obligations
+  rw [h1, h2, h3]
+
+/-- At a rooted place the obligations are below any balance: the conclusion of `v4_solvent` and of
+`v4_solvent_ether` holds at `q = p` whatever the balance there. -/
+theorem obligations_rooted_le {tr : History} {p q : tr.Place} {c : Address}
+    {holders : List Address} {positions : List Pos}
+    (hr : Rooted manager managerCode OwnerOnly tr p)
+    (hs : SlotsApart manager constantPres plainSlots tr p q (listedPre c holders positions))
+    (b : Nat) :
+    obligations (tr.world p) c holders positions ≤ b := by
+  rw [obligations_rooted_zero hr hs]
+  exact Nat.zero_le b
 
 end Blanc.V4

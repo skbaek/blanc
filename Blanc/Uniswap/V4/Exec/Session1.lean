@@ -53,7 +53,7 @@ def bitOf (t spacing : Int) : Int × Nat := TickBitmap.position (TickBitmap.comp
   for (n, slot, b, a) in writes do
     IO.println s!"  write {n} @ {slot}: {b} -> {a}"
   IO.println s!"  returned: {ret.map Bytes.toHex}"
-  let slotWord (n : String) : Nat := sload w ((names.find? (·.1 = n)).map (·.2) |>.getD 0)
+  let slotWord (n : String) : Nat := sload manager w ((names.find? (·.1 = n)).map (·.2) |>.getD 0)
   let bitmapExpected (wp : Int) : Nat :=
     (if wpLo = wp then 2 ^ bLo else 0) + (if wpHi = wp ∧ (wpHi, bHi) ≠ (wpLo, bLo) then 2 ^ bHi else 0)
   report "session 1 (initialize, add liquidity, settle, lock)" [
@@ -99,7 +99,7 @@ def bitOf (t spacing : Int) : Int × Nat := TickBitmap.position (TickBitmap.comp
     row "claim (ether) = principalDown 0" (claim w 0 pos1) (principalDown 0 L1 lo1 hi1 sqrtP1 t0),
     row "claim (token) = principalDown 1" (claim w token pos1) (principalDown 1 L1 lo1 hi1 sqrtP1 t0),
     -- the end of the session
-    row "locked (unlocked slot 0)" (tload w unlockedSlot) 0,
+    row "locked (unlocked slot 0)" (tload manager w unlockedSlot) 0,
     row "nonzero delta count" (deltaCount w) 0,
     row "router's ether delta" (delta w router 0) 0,
     row "router's token delta" (delta w router token) 0,
