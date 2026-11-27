@@ -61,6 +61,24 @@ deriving DecidableEq, Repr
 
 instance : PositionKey V4Key := ⟨V4Key.lower, V4Key.upper⟩
 
+/-- A v4 key's fields are in the contract's widths: the owner an address (`uint160`), both ticks
+`int24`, the salt a `bytes32`. These are the position fields of `Blanc.V4.Pos.InRange`
+(`Blanc/Uniswap/V4/Layout.lean`); the pool-key part of that predicate (fee a `uint24`, spacing an
+`int24`) is the pool's, not the position's. -/
+def V4Key.InWidth (k : V4Key) : Prop :=
+  k.owner < 2 ^ 160 ∧ InI 24 k.lower ∧ InI 24 k.upper ∧ k.salt < 2 ^ 256
+
+instance (k : V4Key) : Decidable k.InWidth := by unfold V4Key.InWidth; infer_instance
+
+/-- **The key type the bytecode proof instantiates**: v4 keys in the contract's widths. The
+layout's encoders reduce each field modulo its width, so an out-of-width key aliases an in-width
+one and reads its words; over this type every key is its own reading, and `Refines`' position
+fields (which range over every key of the type) are satisfiable (`Blanc.CL.Model.witness` in
+`RefinesWitness.lean`). -/
+abbrev V4KeyW : Type := {k : V4Key // k.InWidth}
+
+instance : PositionKey V4KeyW := ⟨fun k => k.1.lower, fun k => k.1.upper⟩
+
 open PositionKey
 
 /-! ### State -/
@@ -185,9 +203,36 @@ def Pool.store (s : Pool K) : Store K :=
 
 /-! ### The relation and the storage facts -/
 
+/-- **The view part of the relation**: the words a swap reads (`PoolView`) are the model's fields,
+the fee counters modulo `2^256`; the tick records **at every `int24` tick** and the bitmap words
+**at every `int16` word position** are the model's. Only the contract's keys are constrained: the
+layout's readers reduce a tick or a word position modulo `2^256` (`Blanc.Chain.intWord`), so a
+reader at an out-of-width tick reads an in-width tick's record, which the model's record at the
+out-of-width tick (cleared, `WellFormed`) need not match. -/
+structure ViewRefines (v : PoolView) (s : Pool K) : Prop where
+  sqrtPrice : v.sqrtPrice = s.sqrtPrice
+  tick : v.tick = s.tick
+  protocolFee : v.protocolFee = s.protocolFee
+  lpFee : v.lpFee = s.lpFee
+  tickSpacing : v.tickSpacing = s.tickSpacing
+  liquidity : v.liquidity = s.liquidity
+  global : ∀ i, (v.feeGrowthGlobal i : Int) = s.global i % 2 ^ 256
+  gross : ∀ t, InI 24 t → (v.ticks t).liquidityGross = (s.ticks t).gross
+  net : ∀ t, InI 24 t → (v.ticks t).liquidityNet = (s.ticks t).net
+  outside : ∀ t, InI 24 t → ∀ i, ((v.ticks t).outside i : Int) = (s.ticks t).out i % 2 ^ 256
+  bitmap : ∀ w : Int, InI 16 w → v.bitmap w = s.bitmapWord w
+
 /-- **The relation the bytecode will be proved to keep**: the pool's stored words are the model's
-fields, the fee counters modulo `2^256`, the bitmap words (at every `int16` word position) the
-ones the tick records imply. Stated here; proved preserved by the bytecode proof (W8). -/
+fields, the fee counters modulo `2^256`, the tick records at every `int24` tick, the bitmap words
+at every `int16` word position (`ViewRefines`), and each position's record at every key of `K`.
+Stated here; proved preserved by the bytecode proof (W8).
+
+**The key type.** The position fields range over every key of `K`, so `K` must contain only the
+contract's keys: the bytecode proof instantiates `K := V4KeyW` (owner, range and salt in their
+widths, the position part of `Blanc.V4.Pos.InRange`). Over the unrestricted `V4Key` the relation
+is unsatisfiable for the layout's store with any live position, since an out-of-width key reads
+the live in-width key's record. `RefinesWitness.lean` proves `WellFormed s ∧ Refines st s` for a
+pool with a live position and initialised ticks and the store the layout's readers see. -/
 structure Refines (st : Store K) (s : Pool K) : Prop where
   sqrtPrice : st.view.sqrtPrice = s.sqrtPrice
   tick : st.view.tick = s.tick
@@ -196,12 +241,17 @@ structure Refines (st : Store K) (s : Pool K) : Prop where
   tickSpacing : st.view.tickSpacing = s.tickSpacing
   liquidity : st.view.liquidity = s.liquidity
   global : ∀ i, (st.view.feeGrowthGlobal i : Int) = s.global i % 2 ^ 256
-  gross : ∀ t, (st.view.ticks t).liquidityGross = (s.ticks t).gross
-  net : ∀ t, (st.view.ticks t).liquidityNet = (s.ticks t).net
-  outside : ∀ t i, ((st.view.ticks t).outside i : Int) = (s.ticks t).out i % 2 ^ 256
-  bitmap : ∀ w : Int, -2 ^ 15 ≤ w → w < 2 ^ 15 → st.view.bitmap w = s.bitmapWord w
+  gross : ∀ t, InI 24 t → (st.view.ticks t).liquidityGross = (s.ticks t).gross
+  net : ∀ t, InI 24 t → (st.view.ticks t).liquidityNet = (s.ticks t).net
+  outside : ∀ t, InI 24 t → ∀ i, ((st.view.ticks t).outside i : Int) = (s.ticks t).out i % 2 ^ 256
+  bitmap : ∀ w : Int, InI 16 w → st.view.bitmap w = s.bitmapWord w
   posLiquidity : ∀ k, (st.positions k).liquidity = (s.pos k).liquidity
   posLast : ∀ k i, ((st.positions k).last i : Int) = (s.pos k).last i % 2 ^ 256
+
+/-- The view part of `Refines`. -/
+theorem Refines.view {st : Store K} {s : Pool K} (R : Refines st s) : ViewRefines st.view s :=
+  ⟨R.sqrtPrice, R.tick, R.protocolFee, R.lpFee, R.tickSpacing, R.liquidity, R.global, R.gross,
+    R.net, R.outside, R.bitmap⟩
 
 /-- The sum of the live positions' liquidity satisfying `P`. -/
 def Pool.liqSum (s : Pool K) (P : K → Prop) [DecidablePred P] : Int :=
@@ -250,12 +300,12 @@ structure WellFormed (s : Pool K) : Prop where
 
 /-- The model's image refines the model, by construction. -/
 theorem Pool.store_refines (s : Pool K) : Refines s.store s := by
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_, fun _ => rfl, fun _ => rfl, ?_,
-    fun _ _ _ => by simp only [Pool.store, Pool.toView], fun _ => rfl, ?_⟩
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_,
+    fun _ _ => by simp only [Pool.store, Pool.toView], fun _ => rfl, ?_⟩
   · intro i
     simp only [Pool.store, Pool.toView, PoolView.feeGrowthGlobal, Pool.global]
     split <;> exact wrapU_emod 256 _
-  · intro t i
+  · intro t _ i
     simp only [Pool.store, Pool.toView, TickInfo.outside, Tick.out]
     split <;> exact wrapU_emod 256 _
   · intro k i

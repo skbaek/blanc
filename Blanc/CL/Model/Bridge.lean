@@ -45,19 +45,28 @@ theorem Pool.value_nonneg {s : Pool K} (wf : WellFormed s) {k : K} (hk : k ∈ s
   linarith
 
 /-- The stored growth inside a range is the ghost reduced. -/
-theorem Refines.inside {st : Store K} {s : Pool K} (R : Refines st s) (i : Fin 2) (lo hi : Int) :
+theorem Refines.inside {st : Store K} {s : Pool K} (R : Refines st s) (i : Fin 2) {lo hi : Int}
+    (hlo : InI 24 lo) (hhi : InI 24 hi) :
     getFeeGrowthInside st.view.tick lo hi (st.view.feeGrowthGlobal i)
         ((st.view.ticks lo).outside i) ((st.view.ticks hi).outside i)
       = wrapU 256 (s.insideU i lo hi) := by
   rw [R.tick]
-  exact getFeeGrowthInside_wrap s.tick lo hi (R.global i) (R.outside lo i) (R.outside hi i)
+  exact getFeeGrowthInside_wrap s.tick lo hi (R.global i) (R.outside lo hlo i)
+    (R.outside hi hhi i)
+
+/-- The two ends of a valid range are `int24` ticks. -/
+theorem checkTicks_inI {lo hi : Int} (h : checkTicks lo hi) : InI 24 lo ∧ InI 24 hi := by
+  unfold checkTicks at h
+  unfold InI
+  refine ⟨⟨?_, ?_⟩, ?_, ?_⟩ <;> norm_num only <;> omega
 
 /-- **A live position's claim is at most its term of the potential.** -/
 theorem claim_le_value {st : Store K} {s : Pool K} (wf : WellFormed s) (R : Refines st s)
     {k : K} (hk : k ∈ s.live) (i : Fin 2) : (st.claim i k : ℚ) ≤ s.value i k := by
   unfold Store.claim Pool.value
   dsimp only
-  rw [R.inside, R.sqrtPrice, R.tick, R.posLiquidity]
+  have hw := checkTicks_inI (wf.range k hk)
+  rw [R.inside i hw.1 hw.2, R.sqrtPrice, R.tick, R.posLiquidity]
   have hp0 : 0 < s.sqrtPrice := by
     have := wf.price.1; unfold minSqrtPrice at this; omega
   have e1 := principalDown_le_exact i (s.pos k).liquidity (lower k) (upper k) s.tick hp0
