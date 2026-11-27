@@ -1,22 +1,33 @@
 import Blanc.CL.Model.ModifyWF
 
 /-!
-# The two controls
+# The two lemma-level controls
 
-The laws depend on the contract's rounding direction at exactly two places, and each control
-shows that the step the proof takes there fails when that rounding is turned around.
+The laws depend on the contract's rounding direction at several places, not two: fact (i) uses
+that an addition charges the principal rounded up (`principalUp`, `own_principal_le`) and a
+removal credits it rounded down; that a swap step's input is rounded up and its output down
+(`computeSwapStep_laws_left`/`_right`), which rests on the next price's rounding
+(`getNextSqrtPriceFromAmount0RoundingUp` up, `…Amount1RoundingDown` down, `NextPrice.lean`); and
+that a step's or a donation's credit to the fee growth is floored (`growthCredit_mul_le`); fact
+(ii) uses that the fees the contract computes are floored (`feesOwed_le_feesExact`) and the
+principal it would credit is rounded down (`principalDown_le_exact`). The two controls below each
+turn one of these around on a lemma instance and show that the step the proof takes there fails.
+The operation-level control, a variant of the model's `modifyLiquidity` whose removal credits the
+principal rounded up, refutes the law itself at a well-formed state: `control_modify_up`
+(`ControlsOp.lean`).
 
 * **(i), removal rounded up.** Fact (i) for a removal (`own_principal_le`, through
   `modifyLiquidity_law`) uses that the principal credited, `principalDown`, is at most the exact
   principal removed. Rounded up instead, it is not: one unit of liquidity whose token-1 principal
   spans one unit of price is credited `⌈1/2^96⌉ = 1` while the exact principal removed is `1/2^96`
-  (`control_removal_up`). The operation-level counter-instance (the same rounding in the model's
-  `modifyLiquidity`, law slack `−0.004`) is the adversarial run's first control.
+  (`control_removal_up`). At operation level: `control_modify_up`. (The adversarial run's first
+  control row, law slack `−0.004`, mutated the checker's charge, not the operation.)
 * **(ii), fee credit rounded up.** Fact (ii) (`claims_le_potential`, through `claim_le_value`)
   uses that the fees the contract computes, `feesOwed`, are at most the exact fees
   (`feesOwed_le_feesExact`). Rounded up instead, they are not: one unit of growth on one unit of
   liquidity owes `⌈1/2^128⌉ = 1` against an exact `1/2^128` (`control_fee_up`). The
-  operation-level counter-instance (bridge slack `−2.000`) is the adversarial run's second.
+  adversarial run's second control row (bridge slack `−2.000`) mutated the checker's claim, not
+  an operation of the model.
 -/
 
 namespace Blanc.CL.Model
