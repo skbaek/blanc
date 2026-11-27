@@ -38,7 +38,8 @@ theorem next0_add_bounds {p L a n : Nat} (hp : 0 < p) (hp160 : p < 2 ^ 160) (hL 
   unfold getNextSqrtPriceFromAmount0RoundingUp at h
   by_cases ha : a = 0
   · simp only [ha, ite_true, Option.some.injEq] at h
-    subst h; subst ha; simp [Nat.mul_comm]
+    subst h; subst ha
+    exact ⟨le_refl _, by rw [Nat.zero_mul, Nat.add_zero, Nat.mul_comm]⟩
   simp only [ha, ite_false, ite_true] at h
   have hN : L * 2 ^ 96 < 2 ^ 224 := by
     calc L * 2 ^ 96 < 2 ^ 128 * 2 ^ 96 := Nat.mul_lt_mul_of_pos_right hL (Nat.two_pow_pos 96)
@@ -56,7 +57,7 @@ theorem next0_add_bounds {p L a n : Nat} (hp : 0 < p) (hp160 : p < 2 ^ 160) (hL 
       omega
     rw [hsum] at h
     cases hr : FullMath.mulDivRoundingUp (L * 2 ^ 96) p (L * 2 ^ 96 + a * p) with
-    | none => rw [hr] at h; simp at h
+    | none => rw [hr] at h; simp only [Option.map_none, reduceCtorEq] at h
     | some r =>
       rw [hr] at h
       simp only [Option.map_some, Option.some.injEq] at h
@@ -72,19 +73,23 @@ theorem next0_add_bounds {p L a n : Nat} (hp : 0 < p) (hp160 : p < 2 ^ 160) (hL 
       subst h
       exact ⟨hrp, by linarith⟩
   · cases hq : solDiv (L * 2 ^ 96) p with
-    | none => rw [hq] at h; simp at h
+    | none => rw [hq] at h; simp only [Option.map_none, reduceCtorEq] at h
     | some q =>
       rw [hq] at h
       simp only at h
       cases hd : checkedAddW q a with
-      | none => rw [hd] at h; simp at h
+      | none => rw [hd] at h; simp only [Option.map_none, reduceCtorEq] at h
       | some den =>
         rw [hd] at h
         simp only [Option.some.injEq] at h
         have hq' : q = L * 2 ^ 96 / p := by
-          unfold solDiv at hq; split at hq <;> simp_all
+          unfold solDiv at hq; split at hq <;> first
+          | simp only [Option.map_none, reduceCtorEq] at hq
+          | (simp only [Option.some.injEq] at hq; omega)
         have hd' : den = q + a := by
-          unfold checkedAddW at hd; split at hd <;> simp_all
+          unfold checkedAddW at hd; split at hd <;> first
+          | simp only [Option.map_none, reduceCtorEq] at hd
+          | (simp only [Option.some.injEq] at hd; omega)
         have hden : den ≠ 0 := by omega
         rw [UnsafeMath.divRoundingUp_eq_ceilDiv hden] at h
         have c1 := le_ceilDiv_mul hden (L * 2 ^ 96)
@@ -117,7 +122,7 @@ theorem next1_add_bounds {p L a n : Nat} (hL : 0 < L)
   generalize hQ : (if a ≤ 2 ^ 160 - 1 then solDiv (a * 2 ^ 96) L
     else FullMath.mulDiv a q96 L) = Q at h
   cases Q with
-  | none => simp at h
+  | none => simp only [Option.map_none, reduceCtorEq] at h
   | some q =>
     simp only at h
     have hqL : q * L ≤ a * 2 ^ 96 := by
@@ -128,12 +133,16 @@ theorem next1_add_bounds {p L a n : Nat} (hL : 0 < L)
         · simp only [Option.some.injEq] at hQ; subst hQ; exact Nat.div_mul_le_self _ _
       · have := (FullMath.mulDiv_bounds hQ).1; unfold q96 at this; linarith
     cases hs : checkedAddW p q with
-    | none => rw [hs] at h; simp at h
+    | none => rw [hs] at h; simp only [Option.map_none, reduceCtorEq] at h
     | some t =>
       rw [hs] at h
       simp only at h
-      have ht : t = p + q := by unfold checkedAddW at hs; split at hs <;> simp_all
-      have hn : n = t := by unfold toUint160 at h; split at h <;> simp_all
+      have ht : t = p + q := by unfold checkedAddW at hs; split at hs <;> first
+          | simp only [Option.map_none, reduceCtorEq] at hs
+          | (simp only [Option.some.injEq] at hs; omega)
+      have hn : n = t := by unfold toUint160 at h; split at h <;> first
+          | simp only [Option.map_none, reduceCtorEq] at h
+          | (simp only [Option.some.injEq] at h; omega)
       subst hn; subst ht
       refine ⟨by omega, ?_⟩
       rw [Nat.add_sub_cancel_left]; exact hqL
@@ -148,7 +157,7 @@ theorem next1_sub_bounds {p L a n : Nat} (hL : 0 < L)
   generalize hQ : (if a ≤ 2 ^ 160 - 1 then some (UnsafeMath.divRoundingUp (a * 2 ^ 96) L)
     else FullMath.mulDivRoundingUp a q96 L) = Q at h
   cases Q with
-  | none => simp at h
+  | none => simp only [Option.map_none, reduceCtorEq] at h
   | some q =>
     simp only at h
     have hb : a * 2 ^ 96 ≤ q * L ∧ q * L < a * 2 ^ 96 + L := by
@@ -164,7 +173,7 @@ theorem next1_sub_bounds {p L a n : Nat} (hL : 0 < L)
       subst h
       refine ⟨by omega, ?_⟩
       rw [Nat.sub_sub_self (by omega)]; exact hb
-    · simp at h
+    · simp only [Option.map_none, reduceCtorEq] at h
 
 /-- **To a token-0 output**, the price rises at least as far as the exact amount needs. -/
 theorem next0_sub_bounds {p L a n : Nat} (hL : 0 < L)
@@ -185,11 +194,13 @@ theorem next0_sub_bounds {p L a n : Nat} (hL : 0 < L)
     have hm := mulW_eq_of_div ha hdiv
     rw [hm] at hlt h
     cases hr : FullMath.mulDivRoundingUp (L * 2 ^ 96) p (L * 2 ^ 96 - a * p) with
-    | none => rw [hr] at h; simp at h
+    | none => rw [hr] at h; simp only [Option.map_none, reduceCtorEq] at h
     | some r =>
       rw [hr] at h
       simp only at h
-      have hn : n = r := by unfold toUint160 at h; split at h <;> simp_all
+      have hn : n = r := by unfold toUint160 at h; split at h <;> first
+          | simp only [Option.map_none, reduceCtorEq] at h
+          | (simp only [Option.some.injEq] at h; omega)
       subst hn
       obtain ⟨b1, b2⟩ := FullMath.mulDivRoundingUp_bounds hr
       refine ⟨?_, hlt, b1, b2⟩
@@ -197,6 +208,6 @@ theorem next0_sub_bounds {p L a n : Nat} (hL : 0 < L)
       have : n * (L * 2 ^ 96 - a * p) ≤ n * (L * 2 ^ 96) := Nat.mul_le_mul_left _ (Nat.sub_le _ _)
       have : n * (L * 2 ^ 96) < p * (L * 2 ^ 96) := Nat.mul_lt_mul_of_pos_right (by omega) hN
       nlinarith
-  · simp at h
+  · simp only [Option.map_none, reduceCtorEq] at h
 
 end Blanc.CL.SqrtPriceMath

@@ -23,8 +23,6 @@ exact amount the price moved by.
 
 namespace Blanc.CL.SwapMath
 
--- A low cap: a kernel check that unfolds `L * 2^96` runs away (see the C2 report).
-set_option maxHeartbeats 40000
 
 open Jaune SqrtPriceMath
 
@@ -49,21 +47,6 @@ theorem lt_of_lt_div {x X D : Nat} (hD : 0 < D) (h : x < X / D) : x * D < X := b
   have : x * D < X / D * D := Nat.mul_lt_mul_of_pos_right h hD
   omega
 
-/-- The tail of `computeSwapStep`: a reached triple and an amount out. -/
-theorem step_shape {X : Option (Nat × Nat × Nat)} {g : Nat → Option Nat} {r : StepResult}
-    (h : (match X with
-      | none => none
-      | some (next, amountIn, fee) =>
-        Option.map (fun amountOut => (⟨next, amountIn, amountOut, fee⟩ : StepResult)) (g next))
-      = some r) :
-    ∃ next amountIn fee amountOut, X = some (next, amountIn, fee) ∧ g next = some amountOut ∧
-      r = ⟨next, amountIn, amountOut, fee⟩ := by
-  rcases X with _ | ⟨next, amountIn, fee⟩
-  · simp at h
-  · cases hg : g next with
-    | none => simp [hg] at h
-    | some o => simp [hg] at h; exact ⟨next, amountIn, fee, o, rfl, hg, h.symm⟩
-
 /-- **Leftward step laws** (`target ≤ p`: token 0 in, token 1 out). -/
 theorem computeSwapStep_laws_left {p target L : Nat} {a : Int} {fee : Nat} {r : StepResult}
     (hp160 : p < 2 ^ 160) (ht : 0 < target) (htp : target ≤ p) (hL : L < 2 ^ 128)
@@ -82,11 +65,11 @@ theorem computeSwapStep_laws_left {p target L : Nat} {a : Int} {fee : Nat} {r : 
   · -- exact input
     generalize FullMath.mulDiv (wrapU 256 (-a)) (subW maxSwapFee fee) maxSwapFee = M at h
     cases M with
-    | none => simp at h
+    | none => simp only [Option.map_none, reduceCtorEq] at h
     | some lessFee =>
       generalize hT : getAmount0Delta target p L true = T at h
       cases T with
-      | none => simp at h
+      | none => simp only [Option.map_none, reduceCtorEq] at h
       | some A =>
         have hAc : L * 2 ^ 96 * (p - target) ≤ A * (p * target) := by
           rw [hin0, Option.some.injEq] at hT; rw [← hT]
@@ -104,7 +87,7 @@ theorem computeSwapStep_laws_left {p target L : Nat} {a : Int} {fee : Nat} {r : 
             intro f' hr
             generalize hO : getAmount1Delta target p L false = O at hr
             cases O with
-            | none => simp at hr
+            | none => simp only [Option.map_none, reduceCtorEq] at hr
             | some out =>
               simp only [Option.map_some, Option.some.injEq] at hr
               subst hr
@@ -118,7 +101,7 @@ theorem computeSwapStep_laws_left {p target L : Nat} {a : Int} {fee : Nat} {r : 
           · simp only [hf, ite_false] at h
             generalize FullMath.mulDivRoundingUp A fee (subW maxSwapFee fee) = F at h
             cases F with
-            | none => simp at h
+            | none => simp only [Option.map_none, reduceCtorEq] at h
             | some g =>
               simp only [Option.map_some] at h
               exact fin _ h
@@ -126,19 +109,19 @@ theorem computeSwapStep_laws_left {p target L : Nat} {a : Int} {fee : Nat} {r : 
           simp only [hle, ite_false] at h
           generalize hG : getNextSqrtPriceFromInput p L lessFee true = G at h
           cases G with
-          | none => simp at h
+          | none => simp only [Option.map_none, reduceCtorEq] at h
           | some n =>
             simp only [Option.map_some] at h
             generalize hO : getAmount1Delta n p L false = O at h
             cases O with
-            | none => simp at h
+            | none => simp only [Option.map_none, reduceCtorEq] at h
             | some out =>
               simp only [Option.map_some, Option.some.injEq] at h
               subst h
               simp only
               unfold getNextSqrtPriceFromInput at hG
               by_cases hpl : p = 0 ∨ L = 0
-              · simp only [hpl, ite_true] at hG; simp at hG
+              · simp only [hpl, ite_true] at hG; simp only [Option.map_none, reduceCtorEq] at hG
               simp only [hpl, ite_false, ite_true] at hG
               have hp : 0 < p := by omega
               have hLp : 0 < L := by omega
@@ -171,7 +154,7 @@ theorem computeSwapStep_laws_left {p target L : Nat} {a : Int} {fee : Nat} {r : 
     generalize a.toNat = rem at h
     generalize hT : getAmount1Delta target p L false = T at h
     cases T with
-    | none => simp at h
+    | none => simp only [Option.map_none, reduceCtorEq] at h
     | some outT =>
       rw [hout1, Option.some.injEq] at hT
       simp only at h
@@ -191,13 +174,13 @@ theorem computeSwapStep_laws_left {p target L : Nat} {a : Int} {fee : Nat} {r : 
         rw [Nat.min_eq_left hnp, Nat.max_eq_right hnp] at hI0
         generalize hI : getAmount0Delta n p L true = I at hr
         cases I with
-        | none => simp at hr
+        | none => simp only [Option.map_none, reduceCtorEq] at hr
         | some amountIn =>
           rw [hI0, Option.some.injEq] at hI
           simp only at hr
           generalize FullMath.mulDivRoundingUp amountIn fee (subW maxSwapFee fee) = F at hr
           cases F with
-          | none => simp at hr
+          | none => simp only [Option.map_none, reduceCtorEq] at hr
           | some g =>
             simp only [Option.map_some, Option.some.injEq] at hr
             subst hr
@@ -210,12 +193,12 @@ theorem computeSwapStep_laws_left {p target L : Nat} {a : Int} {fee : Nat} {r : 
       · simp only [hge, ite_false] at h
         generalize hG : getNextSqrtPriceFromOutput p L rem true = G at h
         cases G with
-        | none => simp at h
+        | none => simp only [Option.map_none, reduceCtorEq] at h
         | some n =>
           simp only [Option.map_some] at h
           unfold getNextSqrtPriceFromOutput at hG
           by_cases hpl : p = 0 ∨ L = 0
-          · simp only [hpl, ite_true] at hG; simp at hG
+          · simp only [hpl, ite_true] at hG; simp only [Option.map_none, reduceCtorEq] at hG
           simp only [hpl, ite_false, ite_true] at hG
           have hLp : 0 < L := by omega
           obtain ⟨hnp, hb1, hb2⟩ := next1_sub_bounds hLp hG
@@ -245,11 +228,11 @@ theorem computeSwapStep_laws_right {p target L : Nat} {a : Int} {fee : Nat} {r :
   · -- exact input
     generalize FullMath.mulDiv (wrapU 256 (-a)) (subW maxSwapFee fee) maxSwapFee = M at h
     cases M with
-    | none => simp at h
+    | none => simp only [Option.map_none, reduceCtorEq] at h
     | some lessFee =>
       generalize hT : getAmount1Delta p target L true = T at h
       cases T with
-      | none => simp at h
+      | none => simp only [Option.map_none, reduceCtorEq] at h
       | some A =>
         rw [hin1, Option.some.injEq] at hT
         have hAc : L * (target - p) ≤ A * 2 ^ 96 := by rw [← hT]; exact le_amount1Ceil_mul _ _ _
@@ -265,7 +248,7 @@ theorem computeSwapStep_laws_right {p target L : Nat} {a : Int} {fee : Nat} {r :
             intro f' hr
             generalize hO : getAmount0Delta p target L false = O at hr
             cases O with
-            | none => simp at hr
+            | none => simp only [Option.map_none, reduceCtorEq] at hr
             | some out =>
               simp only [Option.map_some, Option.some.injEq] at hr
               subst hr
@@ -279,31 +262,31 @@ theorem computeSwapStep_laws_right {p target L : Nat} {a : Int} {fee : Nat} {r :
           · simp only [hf, ite_false] at h
             generalize FullMath.mulDivRoundingUp A fee (subW maxSwapFee fee) = F at h
             cases F with
-            | none => simp at h
+            | none => simp only [Option.map_none, reduceCtorEq] at h
             | some g =>
               simp only [Option.map_some] at h
               exact fin _ h
         · simp only [hle, ite_false] at h
           generalize hG : getNextSqrtPriceFromInput p L lessFee false = G at h
           cases G with
-          | none => simp at h
+          | none => simp only [Option.map_none, reduceCtorEq] at h
           | some n =>
             simp only [Option.map_some] at h
             generalize hO : getAmount0Delta p n L false = O at h
             cases O with
-            | none => simp at h
+            | none => simp only [Option.map_none, reduceCtorEq] at h
             | some out =>
               simp only [Option.map_some, Option.some.injEq] at h
               subst h
               simp only
               unfold getNextSqrtPriceFromInput at hG
               by_cases hpl : p = 0 ∨ L = 0
-              · simp only [hpl, ite_true] at hG; simp at hG
+              · simp only [hpl, ite_true] at hG; simp only [Option.map_none, reduceCtorEq] at hG
               simp only [hpl, ite_false, Bool.false_eq_true] at hG
               have hLp : 0 < L := by omega
               obtain ⟨hpn, hb⟩ := next1_add_bounds hLp hG
               have hlt : lessFee * 2 ^ 96 < L * (target - p) :=
-                lt_of_lt_ceilDiv (by norm_num) (by rw [← amount1Ceil, hT]; omega)
+                lt_of_lt_ceilDiv (Nat.pos_iff_ne_zero.mp (Nat.two_pow_pos 96)) (by rw [← amount1Ceil, hT]; omega)
               have hnt : n ≤ target := by
                 by_contra hc
                 have : (target - p + 1) * L ≤ (n - p) * L := Nat.mul_le_mul_right _ (by omega)
@@ -317,7 +300,7 @@ theorem computeSwapStep_laws_right {p target L : Nat} {a : Int} {fee : Nat} {r :
     generalize a.toNat = rem at h
     generalize hT : getAmount0Delta p target L false = T at h
     cases T with
-    | none => simp at h
+    | none => simp only [Option.map_none, reduceCtorEq] at h
     | some outT =>
       rw [hout0, Option.some.injEq] at hT
       simp only at h
@@ -337,13 +320,13 @@ theorem computeSwapStep_laws_right {p target L : Nat} {a : Int} {fee : Nat} {r :
         rw [Nat.min_eq_left hpn, Nat.max_eq_right hpn] at hI0
         generalize hI : getAmount1Delta p n L true = I at hr
         cases I with
-        | none => simp at hr
+        | none => simp only [Option.map_none, reduceCtorEq] at hr
         | some amountIn =>
           rw [hI0, Option.some.injEq] at hI
           simp only at hr
           generalize FullMath.mulDivRoundingUp amountIn fee (subW maxSwapFee fee) = F at hr
           cases F with
-          | none => simp at hr
+          | none => simp only [Option.map_none, reduceCtorEq] at hr
           | some g =>
             simp only [Option.map_some, Option.some.injEq] at hr
             subst hr
@@ -357,12 +340,12 @@ theorem computeSwapStep_laws_right {p target L : Nat} {a : Int} {fee : Nat} {r :
       · simp only [hge, ite_false] at h
         generalize hG : getNextSqrtPriceFromOutput p L rem false = G at h
         cases G with
-        | none => simp at h
+        | none => simp only [Option.map_none, reduceCtorEq] at h
         | some n =>
           simp only [Option.map_some] at h
           unfold getNextSqrtPriceFromOutput at hG
           by_cases hpl : p = 0 ∨ L = 0
-          · simp only [hpl, ite_true] at hG; simp at hG
+          · simp only [hpl, ite_true] at hG; simp only [Option.map_none, reduceCtorEq] at hG
           simp only [hpl, ite_false, Bool.false_eq_true] at hG
           have hLp : 0 < L := by omega
           obtain ⟨hpn, hap, hb1, hb2⟩ := next0_sub_bounds hLp hG
