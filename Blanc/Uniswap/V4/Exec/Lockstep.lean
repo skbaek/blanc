@@ -31,7 +31,7 @@ are minted), with the slack.
 
 namespace Blanc.V4.Exec
 
-open Jaune Blanc.V4 Blanc.CL
+open Jaune Blanc.V4 Blanc.Chain Blanc.CL
 
 abbrev MPool := Model.Pool Model.V4Key
 

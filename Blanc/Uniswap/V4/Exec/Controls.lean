@@ -21,7 +21,7 @@ control agrees.
 
 namespace Blanc.V4.Exec
 
-open Jaune Blanc.V4 Blanc.CL
+open Jaune Blanc.V4 Blanc.Chain Blanc.CL
 
 /-- Run the first `n` actions of a case on the bytecode, returning the world before and after the
 `n`-th and its returns. -/

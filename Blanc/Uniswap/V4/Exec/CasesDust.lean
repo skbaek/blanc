@@ -11,7 +11,7 @@ the solvency check after each.
 
 namespace Blanc.V4.Exec
 
-open Jaune Blanc.V4 Blanc.CL
+open Jaune Blanc.V4 Blanc.Chain Blanc.CL
 
 def caseDust : Case := ⟨"dust x100", key60,
   [.init Q] ++ (List.range 100).map (fun s => Act.modify (-60) 60 1000 s) ++

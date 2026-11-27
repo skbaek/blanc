@@ -13,7 +13,7 @@ removed. After each step, on each currency: the manager's balance against every 
 
 namespace Blanc.V4.Exec
 
-open Jaune Blanc.V4 Blanc.CL
+open Jaune Blanc.V4 Blanc.Chain Blanc.CL
 
 def callMint (dst : Address) (id amount : Nat) : Bytes :=
   sel4 "mint(address,uint256,uint256)" ++ a32 dst ++ w32 id ++ w32 amount

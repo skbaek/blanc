@@ -15,7 +15,7 @@ import Blanc.Uniswap.V4.Exec.HookCases
 
 namespace Blanc.V4.Exec
 
-open Jaune Blanc.V4 Blanc.CL
+open Jaune Blanc.V4 Blanc.Chain Blanc.CL
 
 def caseOverflowPrincipal : Case := ⟨"int128 principal", key60, [
   .init (P (-880000)), .modify (-887220) 887220 (Model.maxLiquidityPerTick 60) 0,

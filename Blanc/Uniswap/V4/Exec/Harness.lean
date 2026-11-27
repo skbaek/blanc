@@ -28,7 +28,7 @@ world Jaune's interpreter leaves.
 
 namespace Blanc.V4.Exec
 
-open Jaune Blanc.V4
+open Jaune Blanc.V4 Blanc.Chain
 
 /-! ### The raw contracts (`scripts/uniswap-exec/asm.py`) -/
 

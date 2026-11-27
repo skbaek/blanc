@@ -10,7 +10,7 @@ Items 1 and 2 of the second run. Each session is settled and run in lockstep wit
 
 namespace Blanc.V4.Exec
 
-open Jaune Blanc.V4 Blanc.CL
+open Jaune Blanc.V4 Blanc.Chain Blanc.CL
 
 /-- A `BalanceDelta` (or `BeforeSwapDelta`) word: the first part in the high 128 bits. -/
 def bdWord (hi lo : Int) : Nat := wrapU 128 hi * 2 ^ 128 + wrapU 128 lo

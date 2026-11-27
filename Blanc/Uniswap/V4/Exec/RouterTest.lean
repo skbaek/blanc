@@ -11,7 +11,7 @@ the dry-run record that reverts with the buffer, and a failing call whose revert
 
 namespace Blanc.V4.Exec
 
-open Jaune Blanc.V4
+open Jaune Blanc.V4 Blanc.Chain
 
 /-- `unlockCallback(bytes)` with a script, as the manager sends it. -/
 def callCallback (data : Bytes) : Bytes :=

@@ -15,7 +15,7 @@ The module fails to build if any comparison differs.
 
 namespace Blanc.V4.Exec
 
-open Jaune Blanc.V4 Blanc.CL
+open Jaune Blanc.V4 Blanc.Chain Blanc.CL
 
 def key1 : PoolKey := ⟨0, token, 3000, 60, 0⟩
 def sqrtP1 : Nat := TickMath.sqrtPriceAtTick 1000 + 12345

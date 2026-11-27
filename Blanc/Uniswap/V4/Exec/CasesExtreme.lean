@@ -13,7 +13,7 @@ import Blanc.Uniswap.V4.Exec.Cases
 
 namespace Blanc.V4.Exec
 
-open Jaune Blanc.V4 Blanc.CL
+open Jaune Blanc.V4 Blanc.Chain Blanc.CL
 
 def key1s : PoolKey := ⟨0, token, 3000, 1, 0⟩
 

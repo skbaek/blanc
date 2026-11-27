@@ -33,7 +33,7 @@ non-instance (the books are updated, the caller's delta not yet posted).
 
 namespace Blanc.V4.Exec
 
-open Jaune Blanc.V4 Blanc.CL
+open Jaune Blanc.V4 Blanc.Chain Blanc.CL
 
 /-! ### The traced run -/
 

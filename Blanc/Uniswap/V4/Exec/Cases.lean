@@ -12,7 +12,7 @@ calls on the deployed bytes and run in lockstep with the C2 model and the C1 spe
 
 namespace Blanc.V4.Exec
 
-open Jaune Blanc.V4 Blanc.CL
+open Jaune Blanc.V4 Blanc.Chain Blanc.CL
 
 def P (t : Int) : Nat := TickMath.sqrtPriceAtTick t
 def Q : Nat := 2 ^ 96
