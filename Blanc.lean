@@ -174,6 +174,7 @@ import Blanc.Lift.UniswapV4.PoolManager.ClearDispatchSpine
 import Blanc.Lift.UniswapV4.PoolManager.ClearSpine
 import Blanc.Lift.UniswapV4.PoolManager.ClearSpineTail
 import Blanc.Lift.UniswapV4.PoolManager.CodeBridge
+import Blanc.Lift.UniswapV4.PoolManager.CollectFeesSpine
 import Blanc.Lift.UniswapV4.PoolManager.ConfigSpine
 import Blanc.Lift.UniswapV4.PoolManager.ConfigStore
 import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
@@ -338,6 +339,7 @@ import Blanc.Uniswap.V4.Proof.SegmentClaimPermissionTransient
 import Blanc.Uniswap.V4.Proof.SegmentClaimTransfer
 import Blanc.Uniswap.V4.Proof.SegmentClear
 import Blanc.Uniswap.V4.Proof.SegmentClearDeployed
+import Blanc.Uniswap.V4.Proof.SegmentCollectProtocolFees
 import Blanc.Uniswap.V4.Proof.SegmentConfig
 import Blanc.Uniswap.V4.Proof.SegmentCover
 import Blanc.Uniswap.V4.Proof.SegmentDispatch
