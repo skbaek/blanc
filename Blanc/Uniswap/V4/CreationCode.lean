@@ -22,7 +22,7 @@ The guards below fix the bytes: length, SHA-256 (`4fcf1f16…`, the hash of the 
 Keccak-256 (`0x94d11429…`, the init-code hash the factory compares the input with), the zero
 window, the owner word, and that the returned window (the copied runtime with the address written
 into its window) is the deployed runtime `managerCode` byte for byte. The last is also proved
-(`Creation.lean`, `managerCreation_returned`).
+(`CreationCodeEq.lean`, `managerCode_eq_returned`).
 -/
 
 namespace Blanc.V4

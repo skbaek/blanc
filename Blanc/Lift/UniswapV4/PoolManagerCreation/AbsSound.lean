@@ -7,9 +7,10 @@ Per-family step facts over Jaune's rows (`WordRow.step_ok`, `ShuffleRow.step_ok`
 `MemoryRow.step_ok`, `ReadRow.step_ok`, `LogRow.step_ok`, `SstoreRow.step_ok`), each stated with
 what the step keeps of the world and the substate; then `absStep_sound` and `absRun_sound`.
 Several of the stack facts restate the walk kit's `Blanc/Lift/StepFacts.lean` (`step_push`,
-`step_dup`, `step_swap`, `step_binary`, `step_sload`), which cannot be imported on this branch (its
-import `Blanc.Lift.MemFacts` is missing); the kit states no world or self-destruct fact for
-`SSTORE`, `LOG` or `SLOAD`, which these need.
+`step_dup`, `step_swap`, `step_binary`, `step_sload`) with world and self-destruct conjuncts added:
+they were written while the kit's import `Blanc.Lift.MemFacts` was missing, and now duplicate the
+kit (present since the merge), pending the other host's hoist. The kit states no world or
+self-destruct fact for `SSTORE`, `LOG` or `SLOAD`, which these need.
 -/
 
 namespace Blanc.Lift.Abs
