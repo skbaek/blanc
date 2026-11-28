@@ -270,8 +270,7 @@ theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko 
     have := R.gross r.hi r.hi.2
     rw [poolStoreOn_view, viewOn_ticks hhiS'] at this
     omega
-  have hsane : (poolView (nodeWorldN n) (frameKey F)).sqrtPrice ≠ 0 →
-      ViewSane (poolView (nodeWorldN n) (frameKey F)) := fun _ => by
+  have hsane : ViewSane (poolView (nodeWorldN n) (frameKey F)) := by
     have h := viewSane_toView I
     rw [hfk]
     unfold ViewSane at h ⊢

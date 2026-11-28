@@ -391,7 +391,7 @@ def ViewAgreesOn (S : List Bytes) (key : PoolKey) (v v' : Blanc.CL.PoolView) : P
 
 /-- **The swap hypothesis** (the walks' deliverable for F11). For every finished frame of the
 manager whose calldata selects `swap`, with the update segment `n … m` and the update node `u`:
-if the pool's stored words at the segment's start are sane whenever the pool is initialised there
+if the pool's stored words at the segment's start are sane
 (review item 2's view-sanity antecedent, `[antecedent]`), then the statement's effective parameters
 exist (`Blanc.V4.swapParams`, with the before-callback's reply), the specification's swap from the
 stored words at `u` returns some `res` (so `swapCredits` is `ok res.credits`), and
@@ -407,7 +407,7 @@ def SwapRefines : Prop :=
     IsUpdateStart F selBeforeSwap prev n → SegEndN n m → updateNode F selBeforeSwap = some u →
     PreApart (S ++ segPreN F m ++ constantPres) →
     FreshZero S (segPreN F m) (nodeWorldN F) →
-    ((poolView (nodeWorldN n) (frameKey F)).sqrtPrice ≠ 0 → ViewSane (poolView (nodeWorldN n) (frameKey F))) →
+    ViewSane (poolView (nodeWorldN n) (frameKey F)) →
     ∃ q, swapParams F.start.context.calldata (frameKey F) (beforeSpawn F selBeforeSwap) = some q ∧
       ∃ res, Blanc.CL.swap (poolView (nodeWorldN u) (frameKey F)) q = .ok res ∧
         ViewAgreesOn (S ++ segPreN F m) (frameKey F) (poolView (nodeWorldN m) (frameKey F)) res.view ∧
