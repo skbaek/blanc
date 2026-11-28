@@ -37,7 +37,7 @@ lowered by at least what the balance fell. -/
 theorem solvInvToken_transport_fall {hist : History} {c : Token} {p a b : hist.Place} {L : Finset Bytes}
     (hab : a ≤ b) (ha : SolvInvToken hist c p L a) (hw : WordsEq (hist.world a) (hist.world b))
     (hf : FreshIn (seeded hist p L a) (seeded hist p L b) (hist.world a))
-    (hc : ParseZero (seeded hist p L a) (hist.world a))
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a))
     (hlocks : StackLocks hist c.addr (fun w => c.balance w manager) p b)
     (hu : effUnposted hist c.addr (fun w => c.balance w manager) p b c.addr ≤
       effUnposted hist c.addr (fun w => c.balance w manager) p a c.addr)
@@ -63,7 +63,7 @@ theorem solvInvToken_transport_fall {hist : History} {c : Token} {p a b : hist.P
     unfold lhsToken
     rw [hbook]
     linarith
-  refine ⟨hcode, unattributedKept_words hab ha.kept hw, lockFacts_transport hab ha.lock hw hf, hlocks,
+  refine ⟨hcode, unattributedKept_words hab ha.kept hw, ha.origins.transport hab hw.1, lockFacts_transport hab ha.lock hw hf, hlocks,
     extendGhost (seeded hist p L a) G, relOn_words hw (relOn_extend hsub hf hc hrel), ?_, fun hs => ?_⟩
   · unfold lhsToken at hle ⊢
     rw [hbook]
@@ -129,7 +129,7 @@ amount. The fall, if any, is charged by the token premise. -/
 theorem stepNext_token {hist : History} {c : Token} {p q a b : hist.Place} {L : Finset Bytes}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hnx : b.val = a.val + 1) (hbq : b ≤ q)
     (hhon : Token.HonestOn manager c hist p q) (hs : HashesApart hist p q L)
-    (hpair : ParseClosed (spanPre manager hist p a)) (inv : SolvInvToken hist c p L a)
+    (inv : SolvInvToken hist c p L a)
     (hres : (hist.pt b).restored = false) (hw : WordsEq (hist.world a) (hist.world b))
     (hcode : ManagerCoded hist b)
     (hlocks : StackLocks hist c.addr (fun w => c.balance w manager) p b)
@@ -154,16 +154,16 @@ theorem stepNext_token {hist : History} {c : Token} {p q a b : hist.Place} {L : 
   rw [hpush, Nat.add_zero] at hA hB
   rw [← scan_next hnx, ← inProgress_eq_allowSum, ← inProgress_eq_allowSum] at hA hB
   exact solvInvToken_transport_fall hab inv hw (freshIn_seeded hr hpa hab hbq hs inv.kept)
-    (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept hpair) hlocks
+    (parseZero_seeded hab hbq hs inv.origins) hlocks
     (effUnposted_next hnx hres hq) hB hA hcode
 
 /-- **The ghost step to the next place**: the manager's words and code kept. -/
 theorem stepNext_ghost {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
-    (hpair : ParseClosed (spanPre manager hist p a)) (inv : GhostInv hist p L a)
+    (inv : GhostInv hist p L a)
     (hw : WordsEq (hist.world a) (hist.world b)) (hcode : ManagerCoded hist b) : GhostInv hist p L b :=
   ghostInv_transport hab inv hw (freshIn_seeded hr hpa hab hbq hs inv.kept)
-    (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept hpair) hcode
+    (parseZero_seeded hab hbq hs inv.origins) hcode
 
 /-- At a place that closes nothing, no non-marker entry was just closed (`DropsQuiet.closed`). -/
 theorem closedQuiet_of_not_closes {hist : History} {tok : Address} {bal : World → Nat} {p a : hist.Place}

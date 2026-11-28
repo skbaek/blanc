@@ -74,4 +74,50 @@ theorem keyOfPre_holds : KeyOfPreStatement := by
         simp only [TickIndex.ofInt, U256.toNat_toU256_of_lt (Blanc.CL.wrapU_lt 256 _)]
         exact htick
 
+/-- The pool parser requires both the canonical ID input and the pool base input. -/
+theorem mem_poolKeysOf_iff {S : List Bytes} {key : PoolKey} :
+    key ∈ poolKeysOf S ↔ key.idPre ∈ S ∧ poolPre key ∈ S := by
+  unfold poolKeysOf
+  rw [List.mem_dedup, List.mem_filterMap]
+  constructor
+  · rintro ⟨x, hx, he⟩
+    dsimp only at he
+    split at he
+    next hp =>
+      rw [Option.some.injEq] at he
+      rw [← he, hp.2.1]
+      exact ⟨hx, hp.2.2⟩
+    next => cases he
+  · rintro ⟨hi, hb⟩
+    obtain ⟨hl, hk⟩ := keyOfPre_holds key
+    refine ⟨key.idPre, hi, ?_⟩
+    dsimp only
+    rw [hk, ite_eq_left ⟨hl, rfl, hb⟩]
+
+theorem poolKeysOf_mono {S T : List Bytes} (hsub : ∀ x ∈ S, x ∈ T) :
+    ∀ key ∈ poolKeysOf S, key ∈ poolKeysOf T := by
+  intro key hkey
+  obtain ⟨hi, hb⟩ := mem_poolKeysOf_iff.mp hkey
+  exact mem_poolKeysOf_iff.mpr ⟨hsub _ hi, hsub _ hb⟩
+
+/-- The holder parser recognizes exactly the canonical inner claim inputs. -/
+theorem mem_claimHoldersOf_iff {S : List Bytes} {h : Address} :
+    h ∈ claimHoldersOf S ↔ claimInnerPre h ∈ S := by
+  unfold claimHoldersOf
+  rw [List.mem_dedup, List.mem_filterMap]
+  constructor
+  · rintro ⟨x, hx, he⟩
+    split at he
+    next hp =>
+      rw [Option.some.injEq] at he
+      rwa [← he, hp.2]
+    next => cases he
+  · intro hm
+    have hr : wordAddr (wordAt (claimInnerPre h) 0) = h := by
+      unfold claimInnerPre mapPre addrWord
+      exact wordAddr_word0 h _
+    have hl : (claimInnerPre h).length = 64 := by
+      simp only [claimInnerPre, mapPre, addrWord, wordOf, List.length_append, U256.length_toBytes]
+    exact ⟨claimInnerPre h, hm, by rw [hr, ite_eq_left ⟨hl, rfl⟩]⟩
+
 end Blanc.V4.Proof

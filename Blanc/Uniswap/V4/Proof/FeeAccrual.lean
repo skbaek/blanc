@@ -28,7 +28,8 @@ is to be proved from the walk side's `SwapRefines`, `DonateRefines` and `GrowthF
   premise and `KeyOfPreStatement` give equality). A donation needs no such fact: `donateCredit`
   reads only the tick and the liquidity, which depend on the key only through its id.
 * `KeyOfPreStatement` (encoding): a key's id preimage is 160 bytes and `keyOfPre` reads the key
-  back (so the seeded key is in `poolKeysOf`, and the id preimage is injective).
+  back. Together with the seeded base preimage it puts the key in `poolKeysOf`. The round trip
+  also makes the id preimage injective.
 * `UpdatePrefixStatement` (Jaune/bytecode): from the update segment's start to the update node the
   manager's persistent storage does not move (the start is the update node when the callback ran
   code; otherwise one step lies between: `managerCode`'s first instruction `PUSH1`, or a call whose

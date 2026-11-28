@@ -157,7 +157,7 @@ theorem unattributedKept_drop {hist : History} {p a b : hist.Place} (hr : Manage
 persistent words kept, every transient word zero after, the balance not lowered. -/
 theorem solvInvToken_drop {hist : History} {c : Token} {p q a b : hist.Place} {L : Finset Bytes}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
-    (hc : ParseZero (seeded hist p L a) (hist.world a)) (ha : SolvInvToken hist c p L a)
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a)) (ha : SolvInvToken hist c p L a)
     (hoa : Outside hist a) (hob : Outside hist b)
     (hsl : ∀ k, sload manager (hist.world b) k = sload manager (hist.world a) k)
     (ht : ∀ k, tload manager (hist.world b) k = 0)
@@ -176,7 +176,7 @@ theorem solvInvToken_drop {hist : History} {c : Token} {p q a b : hist.Place} {L
     rw [hbook, effUnposted_outside hob, effUnposted_outside hoa, inProgress_outside hob, inProgress_outside hoa]
   have hbal' : (c.balance (hist.world a) manager : ℚ) ≤ (c.balance (hist.world b) manager : ℚ) := by
     exact_mod_cast hbal
-  refine ⟨hcode, unattributedKept_drop hr hab ha.kept hsl ht, lockFacts_drop ht,
+  refine ⟨hcode, unattributedKept_drop hr hab ha.kept hsl ht, ha.origins.transport hab hsl, lockFacts_drop ht,
     stackLocks_outside hob _ _ p hlb, extendGhost (seeded hist p L a) G,
     relOn_sload hsl (relOn_extend hsub hf hc hrel), by rw [hlhs]; linarith, fun hsy => ?_⟩
   rw [syncedCurrency_drop ht] at hsy
@@ -185,7 +185,7 @@ theorem solvInvToken_drop {hist : History} {c : Token} {p q a b : hist.Place} {L
 /-- **The ether invariant across a transient drop.** -/
 theorem solvInvEther_drop {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
-    (hc : ParseZero (seeded hist p L a) (hist.world a)) (ha : SolvInvEther hist p L a)
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a)) (ha : SolvInvEther hist p L a)
     (hoa : Outside hist a) (hob : Outside hist b)
     (hsl : ∀ k, sload manager (hist.world b) k = sload manager (hist.world a) k)
     (ht : ∀ k, tload manager (hist.world b) k = 0)
@@ -205,7 +205,7 @@ theorem solvInvEther_drop {hist : History} {p q a b : hist.Place} {L : Finset By
       (hfl b hob).1, (hfl b hob).2, (hfl a hoa).1, (hfl a hoa).2]
   have hbal' : (etherBalance (hist.world a) : ℚ) ≤ (etherBalance (hist.world b) : ℚ) := by
     exact_mod_cast hbal
-  exact ⟨hcode, unattributedKept_drop hr hab ha.kept hsl ht, lockFacts_drop ht,
+  exact ⟨hcode, unattributedKept_drop hr hab ha.kept hsl ht, ha.origins.transport hab hsl, lockFacts_drop ht,
     stackLocks_outside hob _ _ p (ht _), extendGhost (seeded hist p L a) G,
     relOn_sload hsl (relOn_extend hsub hf hc hrel), by rw [hlhs]; linarith⟩
 
@@ -213,11 +213,11 @@ theorem solvInvEther_drop {hist : History} {p q a b : hist.Place} {L : Finset By
 persistent words only). -/
 theorem ghostInv_drop {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
-    (hc : ParseZero (seeded hist p L a) (hist.world a)) (ha : GhostInv hist p L a)
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a)) (ha : GhostInv hist p L a)
     (hsl : ∀ k, sload manager (hist.world b) k = sload manager (hist.world a) k)
     (ht : ∀ k, tload manager (hist.world b) k = 0) (hcode : ManagerCoded hist b) : GhostInv hist p L b := by
   obtain ⟨G, hrel⟩ := ha.ghost
-  exact ⟨hcode, unattributedKept_drop hr hab ha.kept hsl ht, extendGhost (seeded hist p L a) G,
+  exact ⟨hcode, unattributedKept_drop hr hab ha.kept hsl ht, ha.origins.transport hab hsl, extendGhost (seeded hist p L a) G,
     relOn_sload hsl (relOn_extend (seeded_mono L hab) (freshIn_seeded hr hpa hab hbq hs ha.kept) hc hrel)⟩
 
 end Blanc.V4.Proof

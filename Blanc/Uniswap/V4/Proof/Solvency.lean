@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.SolvencyStatements
+import Blanc.Uniswap.V4.Proof.OwedEncoding
 import Blanc.Uniswap.V4.CreationCodeEq
 import Blanc.Chain.SiteFacts
 import Mathlib.Order.Interval.Finset.Nat
@@ -256,7 +257,7 @@ theorem effUnposted_root {hist : History} {p : hist.Place} (hr : ManagerRooted h
 /-- **The base for a token** (`SolvBaseTokenStatement`). -/
 theorem solvBase_token : SolvBaseTokenStatement := by
   intro hist c p q L hr hs
-  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_, ?_⟩
+  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, .root hr, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_, ?_⟩
   · rw [seeded_root hr]; exact relOn_root hr hs
   · unfold lhsToken
     rw [seeded_root hr, book_root hr hs, effUnposted_root hr, inProgress_root hr]
@@ -283,7 +284,7 @@ theorem solvBase_ether : SolvBaseEtherStatement := by
     · dsimp only
       rw [root_not_manager hr hv]
       exact ite_eq_right (fun h => absurd h.2 Bool.false_ne_true)
-  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_⟩
+  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, .root hr, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_⟩
   · rw [seeded_root hr]; exact relOn_root hr hs
   · unfold lhsEther
     rw [seeded_root hr, book_root hr hs, effUnposted_root hr, hfl, hsl]
@@ -293,7 +294,7 @@ theorem solvBase_ether : SolvBaseEtherStatement := by
 /-- **The base for the ghost** (`GhostBaseStatement`). -/
 theorem ghostBase : GhostBaseStatement := by
   intro hist p q L hr hs
-  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, emptyGhost, ?_⟩
+  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, .root hr, emptyGhost, ?_⟩
   rw [seeded_root hr]
   exact relOn_root hr hs
 
@@ -371,9 +372,7 @@ theorem induction_ghost_of_step (hb : GhostBaseStatement) (hs : StepGhostStateme
 
 theorem mem_poolKeysOf_congr {S S' : List Bytes} (h : ∀ x, x ∈ S ↔ x ∈ S') (key : PoolKey) :
     key ∈ poolKeysOf S ↔ key ∈ poolKeysOf S' := by
-  unfold poolKeysOf
-  rw [List.mem_dedup, List.mem_dedup, List.mem_filterMap, List.mem_filterMap]
-  exact ⟨fun ⟨x, hx, he⟩ => ⟨x, (h x).mp hx, he⟩, fun ⟨x, hx, he⟩ => ⟨x, (h x).mpr hx, he⟩⟩
+  rw [mem_poolKeysOf_iff, mem_poolKeysOf_iff, h key.idPre, h (poolPre key)]
 
 /-- **The relation reads its preimages by membership only.** -/
 theorem relOn_congr {S S' : List Bytes} (h : ∀ x, x ∈ S ↔ x ∈ S') {w : World} {G : Ghost}

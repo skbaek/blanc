@@ -1899,6 +1899,19 @@ actual `ParentPrefix` decodes no execution instruction.
 differs from the selected address, retaining the child's descendants and the
 continuation in order.
 
+For a visit read at a place of `Blanc.Chain.History`, use
+[`Blanc/Chain/HistoryFrames.lean`](../Blanc/Chain/HistoryFrames.lean).
+`History.visit_mem_roots` locates a visit in a root of an accepted block.
+`History.frame_start_mem_roots` gives frame membership and the no-state-gas
+rule from the covered fork. `History.frame_start_sizes` applies Jaune's gas
+bounds to give calldata and successful replies on the frame's spine below
+`2 ^ 63` bytes, including for frames that later roll back.
+`History.kept_visit_finished` gives a successful finish at an entered frame whose
+visit is kept and whose root commits.
+`stepRun_root_with_block` in
+[`Blanc/Chain/RunFacts.lean`](../Blanc/Chain/RunFacts.lean) recovers a recorded
+root's top-level input with its original block context.
+
 ### E8. I need an exact ordered replay of world-state changes
 
 Start with [`Blanc/ExecutionStateTrace.lean`](../Blanc/ExecutionStateTrace.lean):

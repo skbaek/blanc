@@ -120,9 +120,7 @@ def AllStaticProtectedKept (F : Frame.Run.Node) : Prop :=
 
 /-- **The frame's sizes** (review item 10): the frame's calldata is below `2^128`, and every reply a
 call of the frame's own spine returns is below `2^63` bytes (the walks' `hcd_len`, `hout_lt`).
-`[antecedent]`. No Jaune fact gives these at this pin: `Frame.Running.Entered` bounds the calldata
-by `2^256` (and the gas by `2^63`), `MemoryAccounting`'s output bound is `2^160`; a gas bound is
-owed by the history side (or by Jaune). -/
+`[antecedent]`. The history supplies both bounds via `History.frame_start_sizes`. -/
 def FrameSized (F : Frame.Run.Node) : Prop :=
   F.start.context.calldata.length < 2 ^ 128 ∧
     ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → ∀ out, replyBytes? s.result = some out →
@@ -163,9 +161,11 @@ def keyOfPre (x : Bytes) : PoolKey where
   tickSpacing := TickIndex.ofInt (wordAt x 3 : Int)
   hooks := wordAddr (wordAt x 4)
 
-/-- **The pools touched**: the keys whose id preimage is in `S`. -/
+/-- **The pools touched**: the keys whose id and base preimages are both in `S`. -/
 def poolKeysOf (S : List Bytes) : List PoolKey :=
-  (S.filterMap fun x => if x.length = 160 ∧ (keyOfPre x).idPre = x then some (keyOfPre x) else none).dedup
+  (S.filterMap fun x =>
+    let key := keyOfPre x
+    if x.length = 160 ∧ key.idPre = x ∧ poolPre key ∈ S then some key else none).dedup
 
 /-- **The claim holders touched**: the holders whose inner claim preimage `h ‖ 4` is in `S`. -/
 def claimHoldersOf (S : List Bytes) : List Address :=

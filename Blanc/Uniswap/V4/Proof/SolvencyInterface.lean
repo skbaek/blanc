@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Proof.Interface
+import Blanc.Uniswap.V4.Proof.StoreOrigin
 
 /-!
 # The walk side's contract for the solvency statements (F4), consolidated
@@ -23,13 +23,12 @@ It corrects `Interface.lean`'s `SegmentRules` in three places, each accepted by 
    reply returns, so the reply would count them twice. The manager's `balanceOfSelf` is a
    `STATICCALL`.
 
-Everything else in `SegmentEffect` is unchanged.
+The persistent frame clause also records the typed origin of a changed storage word. The history
+uses this clause on an unseeded prefix to preserve the ancestry of every nonzero word.
 
-The bytecode facts (section 4): every frame running as the manager runs its code; its first step
-and its step after a call are not calls; and it hashes the preimages the book parses in pairs
-(`ManagerHashPairsStatement`, added by hist-d3: the book's holders and pools are parsed from the
-inner and id preimages, so an outer, base, tick or position preimage hashed without its partner
-would let an undone subtree raise the book).
+The bytecode facts in section 4 cover which code the manager runs, its first step, and the
+step after a call. Persistent store origins are carried by the history to justify newly parsed
+fields when the list grows.
 -/
 
 namespace Blanc.V4.Proof
@@ -122,6 +121,11 @@ structure SegmentEffectStatic (F : Frame.Run.Node) (S : List Bytes) (prev : Opti
     sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k ∧
       tload manager (nodeWorldN m) k = tload manager (nodeWorldN n) k
 
+  /-- A persistent word can change only at a typed store address, including the hash inputs of
+  its mapping ancestors. The history uses the instance with actual prior manager hashes. -/
+  persistentFrame : ∀ k < 2 ^ 256, ¬ StoreOrigin (S ++ segPreN n m) k →
+    sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k
+
 /-! ## 3. The hypotheses the walks discharge -/
 
 /-- **The segment hypothesis, corrected.** For every finished frame `F` of the manager whose static
@@ -176,30 +180,9 @@ def ManagerResumeNotCallStatement : Prop :=
   ∀ F : Frame.Run.Node, ManagerFrame F → ∀ c ∈ Frame.Run.spine F.run, IsCallNode c = true →
     ∀ n, c.parentNext = some n → IsCallNode n = false
 
-/-- **The parsed sets are closed in `S`**: a claim's outer preimage is in `S` only with its holder's
-inner preimage, and a pool's base, tick or position preimage only with the pool's id preimage. -/
-def ParseClosed (S : List Bytes) : Prop :=
-  (∀ (h c : Address), claimOuterPre h c ∈ S → claimInnerPre h ∈ S) ∧
-    ∀ key : PoolKey, (poolPre key ∈ S ∨ (∃ t, tickPre key t ∈ S) ∨
-      ∃ k, positionPre (posOf key k) ∈ S) → key.idPre ∈ S
-
-/-- **The manager hashes the parsed preimages in pairs**: from a rooted place on, among what the
-manager's frames hash, a claim's outer preimage comes with its holder's inner preimage, and a pool's
-base, tick or position preimage with the pool's id preimage (`ParseClosed`). In the bytecode,
-`balanceOf[h][id]` hashes `h ‖ 4` and then `id ‖ keccak(h ‖ 4)`; every entry reaching a pool's words
-computes the pool's id from its key (`keccak(key, 0xa0)`) before hashing `id ‖ 6`. The book reads
-holders and pools by parsing the inner and id preimages (`claimHoldersOf`, `poolKeysOf`), so
-without this an undone subtree that hashes a holder's inner preimage alone would add to the book a
-claim word read since `p` (history part D3's finding). It covers every manager frame, failing ones
-included, so no segment clause gives it. `[provenance]` -/
-def ManagerHashPairsStatement : Prop :=
-  ∀ (hist : History) (p a : hist.Place), ManagerRooted hist p → p ≤ a →
-    ParseClosed (spanPre manager hist p a)
-
 /-- The bytecode facts the walk side owes, together. -/
 def WalkOwedFacts : Prop :=
-  ManagerCodeStatement ∧ ManagerEntryNotCallStatement ∧ ManagerResumeNotCallStatement ∧
-    ManagerHashPairsStatement
+  ManagerCodeStatement ∧ ManagerEntryNotCallStatement ∧ ManagerResumeNotCallStatement
 
 end
 

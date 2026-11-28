@@ -17,25 +17,25 @@ open Jaune Blanc.Chain Blanc.V4
 open Classical
 
 /-- **The token step at an undone child of a manager frame's call**. -/
-theorem stepSameUndo_token (hO : OwedFacts) {hist : History} {c : Token} {p q a b : hist.Place}
+theorem stepSameUndo_token {hist : History} {c : Token} {p q a b : hist.Place}
     {L : Finset Bytes} (_hm : SameManagerFrame hist a b) (hres : (hist.pt b).restored = true) :
     TokenStepFrom hist c p q a b L := by
   cases hc : (hist.pt b).closes
-  · exact stepRollback_token hO hc hres
-  · exact stepUndoChild_token hO hc hres
+  · exact stepRollback_token hc hres
+  · exact stepUndoChild_token hc hres
 
 /-- **The ether step at an undone child of a manager frame's call.** -/
-theorem stepSameUndo_ether (hO : OwedFacts) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
+theorem stepSameUndo_ether {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (_hm : SameManagerFrame hist a b) (hres : (hist.pt b).restored = true) : EtherStepFrom hist p q a b L := by
   cases hc : (hist.pt b).closes
-  · exact stepRollback_ether hO hc hres
-  · exact stepUndoChild_ether hO hc hres
+  · exact stepRollback_ether hc hres
+  · exact stepUndoChild_ether hc hres
 
 /-- **The ghost step at an undone child of a manager frame's call.** -/
-theorem stepSameUndo_ghost (hO : OwedFacts) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
+theorem stepSameUndo_ghost {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (_hm : SameManagerFrame hist a b) (hres : (hist.pt b).restored = true) : GhostStepFrom hist p q a b L := by
   cases hc : (hist.pt b).closes
-  · exact stepRollback_ghost hO hc hres
-  · exact stepUndoChild_ghost hO hc hres
+  · exact stepRollback_ghost hc hres
+  · exact stepUndoChild_ghost hc hres
 
 end Blanc.V4.Proof

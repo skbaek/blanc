@@ -64,7 +64,7 @@ def EtherNextStatement : Prop :=
 theorem solvInvEther_transport_flight {hist : History} {p a b : hist.Place} {L : Finset Bytes}
     (hab : a ≤ b) (ha : SolvInvEther hist p L a) (hw : WordsEq (hist.world a) (hist.world b))
     (hf : FreshIn (seeded hist p L a) (seeded hist p L b) (hist.world a))
-    (hc : ParseZero (seeded hist p L a) (hist.world a))
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a))
     (hlocks : StackLocks hist 0 etherBalance p b)
     (hu : effUnposted hist 0 etherBalance p b 0 ≤ effUnposted hist 0 etherBalance p a 0)
     (hfl : etherInFlight hist b + etherSlack hist b + etherBalance (hist.world a) ≤
@@ -72,7 +72,7 @@ theorem solvInvEther_transport_flight {hist : History} {p a b : hist.Place} {L :
     (hcode : ManagerCoded hist b) : SolvInvEther hist p L b := by
   obtain ⟨G, hrel, hle⟩ := ha.backed
   have hsub := seeded_mono (p := p) L hab
-  refine ⟨hcode, unattributedKept_words hab ha.kept hw, lockFacts_transport hab ha.lock hw hf, hlocks,
+  refine ⟨hcode, unattributedKept_words hab ha.kept hw, ha.origins.transport hab hw.1, lockFacts_transport hab ha.lock hw hf, hlocks,
     extendGhost (seeded hist p L a) G, relOn_words hw (relOn_extend hsub hf hc hrel), ?_⟩
   unfold lhsEther at hle ⊢
   rw [book_words hw, book_extend G hsub hf hc]
@@ -157,14 +157,13 @@ theorem stepOther_token (hMF : ManagerFramesStatement) (hW : NextWorldsStatement
   intro _ hO hist c p q a b L hseg hres hr hpa hba hnb hbq hhon hs inv
   have hnx := next_boundary_succ hr hnb hres hseg
   have h : OtherConfig hist p a b := ⟨hr, hpa, hba, hnx, hres, hseg⟩
-  have hpair := hO.1.2.2.2 hist p a hr hpa
   have hab : a ≤ b := by show a.val ≤ b.val; omega
   rcases hW hist p a b h inv.code with ⟨hw, hcb⟩ | ⟨hoa, hob, hsl, htl, hcb⟩
-  · exact stepNext_token hr hpa hnx hbq hhon hs hpair inv hres hw hcb
+  · exact stepNext_token hr hpa hnx hbq hhon hs inv hres hw hcb
       (stackLocks_next hnx hres inv.locks (locked_words hw) (fun T e hP => h.pushed hO hMF hcb _ _ T e hP)
         (h.noFrame hRL inv.locks inv.code hw))
       (h.pushedAllow hO hMF _ _) (h.dropsQuiet hO hMF _ _ _)
-  · exact solvInvToken_drop hr hpa hab hbq hs (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept hpair) inv
+  · exact solvInvToken_drop hr hpa hab hbq hs (parseZero_seeded hab hbq hs inv.origins) inv
       hoa hob hsl htl (balance_not_lowered_outside hpa hnx hbq hhon hres hoa) hcb
 
 /-- **`StepOtherEtherStatement`**, from the facts not yet proved. -/
@@ -173,9 +172,8 @@ theorem stepOther_ether (hMF : ManagerFramesStatement) (hW : NextWorldsStatement
   intro _ hO hist p q a b L hseg hres hr hpa hba hnb hbq heth hs inv
   have hnx := next_boundary_succ hr hnb hres hseg
   have h : OtherConfig hist p a b := ⟨hr, hpa, hba, hnx, hres, hseg⟩
-  have hpair := hO.1.2.2.2 hist p a hr hpa
   have hab : a ≤ b := by show a.val ≤ b.val; omega
-  have hc := parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept hpair
+  have hc := parseZero_seeded hab hbq hs inv.origins
   have hfl := hE hist p a b h heth inv.code
   rcases hW hist p a b h inv.code with ⟨hw, hcb⟩ | ⟨hoa, hob, hsl, htl, hcb⟩
   · exact solvInvEther_transport_flight hab inv hw (freshIn_seeded hr hpa hab hbq hs inv.kept) hc
