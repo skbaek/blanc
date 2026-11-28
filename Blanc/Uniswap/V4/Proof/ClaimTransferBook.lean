@@ -1,4 +1,5 @@
-import Blanc.Uniswap.V4.Proof.ClaimPermissionSlot
+import Blanc.Uniswap.V4.Proof.ClaimPermissionSeparation
+import Blanc.Uniswap.V4.Proof.SegmentPlainStorage
 
 /-! A checked claim transfer preserves the total masked liability of each currency. -/
 
@@ -128,5 +129,196 @@ theorem ClaimTransferWorldEffect.claims_eq {T : List Bytes} {a b c : Address} {i
     · intro h hm na nb
       exact unchanged h hm (.inl na) (.inl nb)
   · exact Finset.sum_congr rfl fun h hm => unchanged h hm (.inr same) (.inr same)
+
+/-- A full-word claim balance slot is disjoint from every operator and allowance permission slot. -/
+theorem ClaimPermissionSlot.not_claimWord {S : List Bytes} (apart : PreApart (S ++ constantPres))
+    {h : Address} {id : U256} (holder : claimInnerPre h ∈ S) (record : claimWordPre h id ∈ S)
+    {j : Nat} (offset : j < 8) : ¬ ClaimPermissionSlot S (hashSlot (claimWordPre h id) j) := by
+  intro slot
+  have zeroMem : 0 ∈ slotOffsets := mem_slotOffsets (by decide)
+  have jMem : j ∈ slotOffsets := mem_slotOffsets offset
+  have wordShape : claimWordPre h id = mapPre id.toBytes (hashSlot (claimInnerPre h) 0) := by
+    rw [claimWordPre, hashSlot_zero_eq_keccakN]
+  generalize eq : hashSlot (claimWordPre h id) j = k at slot
+  cases slot with
+  | operator owner index ho hx =>
+    have same := (apart.1 _ (List.mem_append_left _ hx) _ (List.mem_append_left _ record)
+      0 zeroMem j jMem eq.symm).1
+    rw [wordShape] at same
+    have baseEq := mapPre_base_eq (U256.length_toBytes _) (U256.length_toBytes _)
+      (hashSlot_lt _ _) (hashSlot_lt _ _) same
+    have innerEq := (apart.1 _ (List.mem_append_left _ ho) _ (List.mem_append_left _ holder)
+      0 zeroMem 0 zeroMem baseEq).1
+    have bad := mapPre_base_eq (U256.length_toBytes _) (U256.length_toBytes _)
+      (by omega) (by omega) innerEq
+    omega
+  | allowance owner spender index ho hs hx =>
+    have same := (apart.1 _ (List.mem_append_left _ hx) _ (List.mem_append_left _ record)
+      0 zeroMem j jMem eq.symm).1
+    rw [wordShape] at same
+    have baseEq := mapPre_base_eq (U256.length_toBytes _) (U256.length_toBytes _)
+      (hashSlot_lt _ _) (hashSlot_lt _ _) same
+    have innerEq := (apart.1 _ (List.mem_append_left _ hs) _ (List.mem_append_left _ holder)
+      0 zeroMem 0 zeroMem baseEq).1
+    have bad := mapPre_base_eq (U256.length_toBytes _) (U256.length_toBytes _)
+      (hashSlot_lt _ _) (by omega) innerEq
+    exact apart.2 _ (List.mem_append_left _ ho) 0 zeroMem 4 (by decide) bad
+
+private theorem nonClaim_ne_claimWord {T : List Bytes} (apart : PreApart (T ++ constantPres))
+    {x : Bytes} (seen : x ∈ T) {j : Nat} (offset : j < 8) {h : Address} {id : U256}
+    (hi : claimInnerPre h ∈ T) (ho : claimWordPre h id ∈ T)
+    (shape : (∃ key, x = poolPre key) ∨ (∃ c, x = feesPre c) ∨
+      (∃ key lane, 4 ≤ lane ∧ lane ≤ 6 ∧ poolPre key ∈ T ∧ ∃ idx : Bytes,
+        idx.length = 32 ∧ x = mapPre idx ((poolBase key + lane) % 2 ^ 256))) :
+    hashSlot x j ≠ hashSlot (claimWordPre h id) 0 := by
+  intro eq
+  have zeroMem : 0 ∈ slotOffsets := mem_slotOffsets (by decide)
+  have jMem : j ∈ slotOffsets := mem_slotOffsets offset
+  have same := (apart.1 _ (List.mem_append_left _ seen) _ (List.mem_append_left _ ho)
+    j jMem 0 zeroMem eq).1
+  have wordShape : claimWordPre h id = mapPre id.toBytes (hashSlot (claimInnerPre h) 0) := by
+    rw [claimWordPre, hashSlot_zero_eq_keccakN]
+  rw [wordShape] at same
+  rcases shape with ⟨key, rfl⟩ | ⟨c, rfl⟩ | ⟨key, lane, hlo, hhi, base, idx, width, rfl⟩
+  · have bad := mapPre_base_eq (U256.length_toBytes _) (U256.length_toBytes _)
+      (by omega) (hashSlot_lt _ _) same
+    exact apart.2 _ (List.mem_append_left _ hi) 0 zeroMem 6 (by decide) bad.symm
+  · have bad := mapPre_base_eq (U256.length_toBytes _) (U256.length_toBytes _)
+      (by omega) (hashSlot_lt _ _) same
+    exact apart.2 _ (List.mem_append_left _ hi) 0 zeroMem 1 (by decide) bad.symm
+  · rw [poolBase_add] at same
+    have baseEq := mapPre_base_eq width (U256.length_toBytes _)
+      (hashSlot_lt _ _) (hashSlot_lt _ _) same
+    have laneEq := (apart.1 _ (List.mem_append_left _ base) _ (List.mem_append_left _ hi)
+      lane (mem_slotOffsets (by omega)) 0 zeroMem baseEq).2
+    omega
+
+private theorem ClaimTransferWorldEffect.slot_origin {T : List Bytes} {a : Address} {id : U256}
+    (ai : claimInnerPre a ∈ T) (ao : claimWordPre a id ∈ T) :
+    StoreOrigin T (hashSlot (claimWordPre a id) 0) := by
+  have wordShape : claimWordPre a id = mapPre id.toBytes (hashSlot (claimInnerPre a) 0) := by
+    rw [claimWordPre, hashSlot_zero_eq_keccakN]
+  refine Or.inr ⟨claimWordPre a id, ao, 0, by decide, rfl, ?_⟩
+  rw [wordShape]
+  exact .mapping id _ (.claim a ai)
+
+private theorem ClaimTransferWorldEffect.slot_attributed {T : List Bytes} {a : Address} {id : U256}
+    (ao : claimWordPre a id ∈ T) :
+    Attributed (T ++ constantPres) (hashSlot (claimWordPre a id) 0) :=
+  Or.inr ⟨claimWordPre a id, List.mem_append_left _ ao, 0, mem_slotOffsets (by decide), rfl⟩
+
+/-- A checked claim transfer preserves the pool ghost relation, currency books, transient state,
+and typed storage provenance for its entire segment. -/
+theorem ClaimTransferWorldEffect.segment {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
+    {S : List Bytes} {G : Ghost} {sender recipient : Address} {id : U256}
+    (effect : ClaimTransferWorldEffect (S ++ segPreN n m) sender recipient id
+      (nodeWorldN n) (nodeWorldN m))
+    (start : startSpawnN prev = none) (finish : nodeSpawn m = none)
+    (apart : PreApart (S ++ segPreN n m ++ constantPres))
+    (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
+    (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
+    (related : RelOn S (nodeWorldN n) G) :
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+  let T := S ++ segPreN n m
+  let w := nodeWorldN n
+  let w' := nodeWorldN m
+  have keepPlain {x : Bytes} (seen : x ∈ T) (j : Nat) (offset : j < 8)
+      (shape : (∃ key, x = poolPre key) ∨ (∃ c, x = feesPre c)) :
+      sload manager w' (hashSlot x j) = sload manager w (hashSlot x j) := by
+    apply effect.other _ (hashSlot_lt _ _)
+    · exact nonClaim_ne_claimWord apart seen offset effect.senderInner effect.senderOuter
+        (shape.elim Or.inl (Or.inr ∘ Or.inl))
+    · exact nonClaim_ne_claimWord apart seen offset effect.recipientInner effect.recipientOuter
+        (shape.elim Or.inl (Or.inr ∘ Or.inl))
+    · rcases shape with ⟨key, rfl⟩ | ⟨c, rfl⟩
+      · exact ClaimPermissionSlot.not_plain_mapping apart (U256.length_toBytes _) (by decide : 6 < plainSlots) seen offset
+      · exact ClaimPermissionSlot.not_plain_mapping apart (U256.length_toBytes _) (by decide : 1 < plainSlots) seen offset
+  have keepLane {x : Bytes} (seen : x ∈ T) (j : Nat) (offset : j < 8)
+      (key : PoolKey) (lane : Nat) (hlo : 0 < lane) (hlo4 : 4 ≤ lane) (hhi : lane ≤ 6)
+      (base : poolPre key ∈ T) (idx : Bytes) (width : idx.length = 32)
+      (hx : x = mapPre idx ((poolBase key + lane) % 2 ^ 256)) :
+      sload manager w' (hashSlot x j) = sload manager w (hashSlot x j) := by
+    apply effect.other _ (hashSlot_lt _ _)
+    · exact nonClaim_ne_claimWord apart seen offset effect.senderInner effect.senderOuter
+        (Or.inr (Or.inr ⟨key, lane, hlo4, hhi, base, idx, width, hx⟩))
+    · exact nonClaim_ne_claimWord apart seen offset effect.recipientInner effect.recipientOuter
+        (Or.inr (Or.inr ⟨key, lane, hlo4, hhi, base, idx, width, hx⟩))
+    · rw [hx] at seen ⊢
+      exact ClaimPermissionSlot.not_pool_mapping apart base hlo (by omega) width seen offset
+  have viewEq (key : PoolKey) (base : poolPre key ∈ T) : viewOn T w' key = viewOn T w key := by
+    have slot : slot0 w' key = slot0 w key := keepPlain base 0 (by decide) (Or.inl ⟨key, rfl⟩)
+    have liquid : liquidity w' key = liquidity w key := by
+      unfold liquidity
+      rw [poolBase_add]
+      exact congrArg (fun x => bits x 0 128) (keepPlain base 3 (by decide) (Or.inl ⟨key, rfl⟩))
+    have growth (i : Fin 2) : feeGrowthGlobal w' key i = feeGrowthGlobal w key i := by
+      unfold feeGrowthGlobal
+      rw [Nat.add_assoc, poolBase_add]
+      exact keepPlain base (1 + i.val) (by omega) (Or.inl ⟨key, rfl⟩)
+    have bmp (i : Int) : (if bitmapPre key i ∈ T then bitmapWord w' key i else 0) =
+        (if bitmapPre key i ∈ T then bitmapWord w key i else 0) := by
+      split <;> rename_i hx
+      · exact keepLane hx 0 (by decide) key 5 (by decide) (by decide) (by decide) base _ (U256.length_toBytes _) rfl
+      · rfl
+    have tcks (t : Int) : (if tickPre key t ∈ T then tickInfo w' key t else ⟨0, 0, 0, 0⟩) =
+        (if tickPre key t ∈ T then tickInfo w key t else ⟨0, 0, 0, 0⟩) := by
+      split <;> rename_i hx
+      · unfold tickInfo
+        rw [keepLane hx 0 (by decide) key 4 (by decide) (by decide) (by decide) base _ (U256.length_toBytes _) rfl,
+          keepLane hx 1 (by decide) key 4 (by decide) (by decide) (by decide) base _ (U256.length_toBytes _) rfl,
+          keepLane hx 2 (by decide) key 4 (by decide) (by decide) (by decide) base _ (U256.length_toBytes _) rfl]
+      · rfl
+    unfold viewOn
+    simp only [Blanc.CL.PoolView.mk.injEq, base, ↓reduceIte, sqrtPrice, tick, lpFee, protocolFee,
+      slot, liquid, growth, true_and]
+    exact ⟨funext bmp, funext tcks⟩
+  have storeEq (key : PoolKey) (base : poolPre key ∈ T) : poolStoreOn T w' key = poolStoreOn T w key := by
+    unfold poolStoreOn
+    rw [viewEq key base]
+    apply congrArg (Blanc.CL.Model.Store.mk _)
+    funext k
+    split <;> rename_i hx
+    · unfold positionLast positionLiquidity
+      rw [keepLane hx 0 (by decide) key 6 (by decide) (by decide) (by decide) base _ (U256.length_toBytes _) rfl,
+        keepLane hx (1 + (0 : Fin 2).val) (by decide) key 6 (by decide) (by decide) (by decide) base _ (U256.length_toBytes _) rfl,
+        keepLane hx (1 + (1 : Fin 2).val) (by decide) key 6 (by decide) (by decide) (by decide) base _ (U256.length_toBytes _) rfl]
+    · rfl
+  obtain ⟨rel, book0⟩ := extend_segment_book_of_words fresh parse related (WordsEq.refl _)
+  have rel' : RelOn T w' (extendGhost S G) := by
+    intro key hk
+    have base := (mem_poolKeysOf_iff.mp hk).2
+    rw [storeEq key base, viewEq key base]
+    exact rel key hk
+  have bookEq (c : Address) : book T w' (extendGhost S G) c = book T w (extendGhost S G) c := by
+    have fees : (if feesPre c ∈ T then (protocolFeesAccrued w' c : ℚ) else 0) =
+        (if feesPre c ∈ T then (protocolFeesAccrued w c : ℚ) else 0) := by
+      split <;> rename_i hx
+      · rw [protocolFeesAccrued, protocolFeesAccrued, keepPlain hx 0 (by decide) (Or.inr ⟨c, rfl⟩)]
+      · rfl
+    have claims := effect.claims_eq (c := c) apart fun h hi ho =>
+      ClaimPermissionSlot.not_claim apart hi ho (by decide)
+    have hd (a : Address) : delta w' a c = delta w a c := by
+      unfold delta
+      rw [effect.transient]
+    unfold book
+    rw [claims, fees, List.map_congr_left fun a _ => congrArg (fun x : Int => (x : ℚ)) (hd a)]
+  apply quiet_segment_of_book effect.transient
+  · intro k hk outside
+    exact effect.other k hk
+      (fun eq => outside (eq ▸ ClaimTransferWorldEffect.slot_attributed effect.senderOuter))
+      (fun eq => outside (eq ▸ ClaimTransferWorldEffect.slot_attributed effect.recipientOuter))
+      (fun perm => outside perm.attributed)
+  · intro k hk outside
+    exact effect.other k hk
+      (fun eq => outside (eq ▸ ClaimTransferWorldEffect.slot_origin effect.senderInner effect.senderOuter))
+      (fun eq => outside (eq ▸ ClaimTransferWorldEffect.slot_origin effect.recipientInner effect.recipientOuter))
+      (fun perm => outside perm.storeOrigin)
+  · exact rel'
+  · intro c
+    exact (bookEq c).trans (book0 c)
+  · intro c; rw [start]; exact le_refl (0 : Int)
+  · intro c; rw [finish]; rfl
+  · intro c; rw [finish]; rfl
+  · exact fresh
 
 end Blanc.V4.Proof
