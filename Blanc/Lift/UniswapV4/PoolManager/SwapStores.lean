@@ -88,53 +88,56 @@ private theorem tickWord_eq (pid t : U256) (off : Fin 3) :
 private theorem sext2_eq (t : U256) : U256.signextend (Nat.toU256 2) t = U256.signextend 2 t := rfl
 
 /-- The accepted `SSTORE` keys are the swap's write slots. -/
-theorem okS_writeSlot {pid w : U256} {v : SVal} (hv : okS v = true) (hm : v.Matches pid w) :
+theorem okS_writeSlot {pid w : U256} {H : List Bytes} {v : SVal} (hv : okS v = true)
+    (hm : v.Matches pid H w) :
     SwapWriteSlot pid w := by
   simp only [okS, okSList, List.contains_cons, List.contains_nil, Bool.or_false,
     Bool.or_eq_true, beq_iff_eq] at hv
   rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp only [SVal.Matches] at hm
-  · obtain ⟨x, y, ⟨z, ⟨u, -, rfl⟩, rfl⟩, rfl, rfl⟩ := hm
+  · obtain ⟨x, y, ⟨z, ⟨u, -, rfl⟩, rfl⟩, rfl, -, rfl⟩ := hm
     refine .inr (.inr (.inr (.inr (.inr ⟨u, ?_⟩))))
     have h := and_mask_idem u
     simp only [SwapWriteSlot.mask160'] at h ⊢
     rw [h, add_toU256_zero, protocolFeesSlot, one_eq]
-  · obtain ⟨x, y, rfl, rfl, rfl⟩ := hm
+  · obtain ⟨x, y, rfl, rfl, -, rfl⟩ := hm
     exact .inl (by rw [add_toU256_zero pid, add_toU256_zero, poolSlot_eq])
-  · obtain ⟨x, y, rfl, rfl, rfl⟩ := hm
+  · obtain ⟨x, y, rfl, rfl, -, rfl⟩ := hm
     exact .inr (.inl (by rw [add_toU256_zero pid, poolSlot_eq]))
-  · obtain ⟨x, y, rfl, rfl, rfl⟩ := hm
+  · obtain ⟨x, y, rfl, rfl, -, rfl⟩ := hm
     exact .inr (.inr (.inl (by rw [add_toU256_zero pid, poolSlot_eq])))
-  · obtain ⟨x, y, rfl, rfl, rfl⟩ := hm
+  · obtain ⟨x, y, rfl, rfl, -, rfl⟩ := hm
     exact .inr (.inr (.inr (.inl (by rw [add_toU256_zero pid, poolSlot_eq]))))
-  · obtain ⟨x, y, ⟨z, ⟨t, -, rfl⟩, rfl⟩, ⟨p, q, rfl, rfl, rfl⟩, rfl⟩ := hm
+  · obtain ⟨x, y, ⟨z, ⟨t, -, rfl⟩, rfl⟩, ⟨p, q, rfl, rfl, -, rfl⟩, -, rfl⟩ := hm
     exact .inr (.inr (.inr (.inr (.inl ⟨U256.signextend 2 t, 1, .inl rfl, by
       rw [add_toU256_zero pid, tickWord_eq, sext2_eq, sext2_eq]; rfl⟩))))
-  · obtain ⟨x, y, ⟨z, ⟨t, -, rfl⟩, rfl⟩, ⟨p, q, rfl, rfl, rfl⟩, rfl⟩ := hm
+  · obtain ⟨x, y, ⟨z, ⟨t, -, rfl⟩, rfl⟩, ⟨p, q, rfl, rfl, -, rfl⟩, -, rfl⟩ := hm
     exact .inr (.inr (.inr (.inr (.inl ⟨U256.signextend 2 t, 2, .inr rfl, by
       rw [add_toU256_zero pid, tickWord_eq, sext2_eq, sext2_eq]; rfl⟩))))
 
 /-- **Every store the swap run makes from the pool id on is attributed** (`SSTORE` to the pool's
 words, `TSTORE` to the delta slots), on the run's whole spine. -/
 theorem swapTail_storeKeysOk {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
-    {pid w1 w2 w3 w4 w5 w6 : U256} {rest : List U256}
+    {pid w1 w2 w3 w4 w5 w6 : U256} {rest : List U256} {H : List Bytes}
     (hs : SFunc.RunSpine cert nd swapTail endN)
     (hst : nd.start.state.stack = pid :: w1 :: w2 :: w3 :: w4 :: w5 :: w6 :: rest)
-    (hend : ∀ mid, endN = some mid → StoreKeysOk pid okS okT mid) :
-    StoreKeysOk pid okS okT nd :=
+    (hend : ∀ mid, endN = some mid → ∀ P, Frame.Run.spine nd.run = P ++ Frame.Run.spine mid.run →
+      StoreKeysOk pid (H ++ P.flatMap nodePre) okS okT mid) :
+    StoreKeysOk pid H okS okT nd :=
   SFunc.RunSpine.keys_of_tree swapAnn_ok hs swapTail_ok
     ⟨⟨[pid, w1, w2, w3, w4, w5, w6], rest, hst,
       .cons (add_toU256_zero pid).symm (.cons trivial (.cons trivial (.cons trivial (.cons trivial (.cons trivial
         (.cons trivial .nil))))))⟩, trivial, trivial⟩ hend
 
 /-- The accepted `TSTORE` keys are the swap's transient slots. -/
-theorem okT_transientSlot {pid w : U256} {v : SVal} (hv : okT v = true) (hm : v.Matches pid w) :
+theorem okT_transientSlot {pid w : U256} {H : List Bytes} {v : SVal} (hv : okT v = true)
+    (hm : v.Matches pid H w) :
     SwapTransientSlot w := by
   simp only [okT, okTList, List.contains_cons, List.contains_nil, Bool.or_false,
     Bool.or_eq_true, beq_iff_eq] at hv
   rcases hv with rfl | rfl <;> simp only [SVal.Matches] at hm
   · exact .inl hm
-  · obtain ⟨x, y, ⟨t, -, rfl⟩, ⟨z, ⟨u, -, rfl⟩, rfl⟩, rfl⟩ := hm
+  · obtain ⟨x, y, ⟨t, -, rfl⟩, ⟨z, ⟨u, -, rfl⟩, rfl⟩, -, rfl⟩ := hm
     refine .inr ⟨t, u, ?_⟩
     have h := and_mask_idem u
     simp only [SwapWriteSlot.mask160'] at h ⊢
@@ -147,9 +150,10 @@ theorem swapTail_spineSeg {nd : Frame.Run.Node} {Q : Frame.Run.Node → Prop}
     (hs : SFunc.RunSpine cert nd swapTail none)
     (hst : nd.start.state.stack = pid :: w1 :: w2 :: w3 :: w4 :: w5 :: w6 :: rest) :
     SpineSeg (fun w => SwapWriteSlot pid (SStoreKey w)) Q nd none := by
-  have hk := swapTail_storeKeysOk hs hst (fun _ h => by cases h)
+  have hk := swapTail_storeKeysOk (H := []) hs hst (fun _ h => by cases h)
   refine ⟨fun _ w hw hss => ?_, fun _ h => by cases h⟩
-  obtain ⟨v, hv, hm⟩ := (hk w hw).1 hss.1
+  obtain ⟨_, _, _, hkw⟩ := hk.keyOk_of_mem hw
+  obtain ⟨v, hv, hm⟩ := hkw.1 hss.1
   exact okS_writeSlot hv hm
 
 /-- Every `SSTORE` key is accepted by the transient-store run. -/
@@ -171,10 +175,11 @@ theorem swapEntry_transient_stores_attributed {nd : Frame.Run.Node}
     ∀ w ∈ Frame.Run.spine nd.run,
       w.start.context.code.getOp w.start.pc = some (.next (.plain .tstore)) →
         SwapTransientSlot (w.start.state.stack.headD 0) := by
-  have hk := SFunc.RunSpine.keys_of_tree (B := 0) swapEntryAnn_ok hs swapEntry_ok
+  have hk := SFunc.RunSpine.keys_of_tree (B := 0) (H := []) swapEntryAnn_ok hs swapEntry_ok
     ⟨⟨[sel], rest, hst, .cons trivial .nil⟩, trivial, trivial⟩ (fun _ h => by cases h)
   intro w hw hop
-  obtain ⟨v, hv, hm⟩ := (hk w hw).2 hop
+  obtain ⟨_, _, _, hkw⟩ := hk.keyOk_of_mem hw
+  obtain ⟨v, hv, hm⟩ := hkw.2 hop
   exact okT_transientSlot hv hm
 
 /-! ### The dispatcher with `swap`'s selector, for transient stores -/
@@ -190,9 +195,9 @@ theorem dispatchTail_ok :
 /-- Every transient store from the dispatcher's selector on, with `swap`'s selector, writes a
 currency-delta slot or the nonzero-delta count. -/
 theorem dispatchTail_transient {nd : Frame.Run.Node} {a : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd dispatchTail none)
+    {H : List Bytes} (hs : SFunc.RunSpine cert nd dispatchTail none)
     (hst : nd.start.state.stack = Nat.toU256 0xf3cd914c :: a :: rest) :
-    StoreKeysOk 0 anyKey okT nd :=
+    StoreKeysOk 0 H anyKey okT nd :=
   SFunc.RunSpine.keys_of_tree swapDispatchAnn_ok hs dispatchTail_ok
     ⟨⟨[Nat.toU256 0xf3cd914c, a], rest, hst, .cons rfl (.cons trivial .nil)⟩, trivial, trivial⟩
     (fun _ h => by cases h)
@@ -226,10 +231,11 @@ theorem loopHeader_ok : checkK cert.entries swapAnn okS okT loopHeaderAnn t_4ad3
 /-- **Every store made from the loop header on, through every further iteration and the exit,
 is attributed**, for any state the header invariant describes. -/
 theorem swapLoop_header_stores_attributed {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
-    {pid : U256} (hs : SFunc.RunSpine cert nd t_4ad3_c190 endN)
-    (hm : loopHeaderAnn.Matches pid nd.start.state)
-    (hend : ∀ mid, endN = some mid → StoreKeysOk pid okS okT mid) :
-    StoreKeysOk pid okS okT nd :=
+    {pid : U256} {H : List Bytes} (hs : SFunc.RunSpine cert nd t_4ad3_c190 endN)
+    (hm : loopHeaderAnn.Matches pid H nd.start.state)
+    (hend : ∀ mid, endN = some mid → ∀ P, Frame.Run.spine nd.run = P ++ Frame.Run.spine mid.run →
+      StoreKeysOk pid (H ++ P.flatMap nodePre) okS okT mid) :
+    StoreKeysOk pid H okS okT nd :=
   SFunc.RunSpine.keys_of_tree swapAnn_ok hs loopHeader_ok hm hend
 
 /-- The checked store-key state at `c91`, after the bitmap search: the pool base at word 21 of

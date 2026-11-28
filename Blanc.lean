@@ -113,6 +113,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapWords
 import Blanc.Lift.UniswapV4.PoolManager.SwapCallees
 import Blanc.Lift.UniswapV4.PoolManager.SwapEntrySlice
 import Blanc.Lift.UniswapV4.PoolManager.SwapKeyAnn
+import Blanc.Lift.UniswapV4.PoolManager.SwapKeyProvenance
 import Blanc.Lift.UniswapV4.PoolManager.SwapLoop
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickMath

@@ -406,25 +406,25 @@ theorem revert000f_ok :
   decide +kernel
 
 open Blanc.Lift.Keys SwapKeys in
-/-- **Every in-frame transient store of a stopping PoolManager `swap` frame writes a
-currency-delta slot or the nonzero-delta count**, whether or not it changes the slot. The
-dispatcher's prefix is walked by hand; from the selector on, the checked interpretation
-(`dispatchTail_transient`) covers the dispatcher's ladder, the `swap` entry and everything it
-calls. -/
-theorem swap_spine_transient_attributed {r : Frame.Running} {ex : Frame.Exit}
+/-- **The checked store keys of a stopping PoolManager `swap` frame**, for any `SSTORE` key test
+`okS` the dispatcher's annotation checks: the dispatcher's prefix is walked by hand; from the
+selector on, the checked interpretation covers the dispatcher's ladder, the `swap` entry and
+everything it calls. Every key is matched under the byte strings the frame hashed before it. -/
+theorem swap_frame_storeKeysOk {okS : SVal → Bool}
+    (hent : entriesK cert.prog cert.entries swapDispatchAnn okS okT = true)
+    (hrev : checkK cert.entries swapDispatchAnn okS okT ⟨[.top], .top, .top⟩ t_000f_c0 = true)
+    (htail : checkK cert.entries swapDispatchAnn okS okT dispatchStart dispatchTail = true)
+    {r : Frame.Running} {ex : Frame.Exit}
     (hcode : r.context.code = code) (hpc : r.pc = 0) (hstops : Stops ex)
     (hst0 : r.state.stack = [])
     (hsel : calldataWord r.context.calldata 0 >>> 0xe0 = Nat.toU256 0xf3cd914c)
     (t : Frame.Run r (.exit (.ok ex))) :
-    ∀ w ∈ Frame.Run.spine t,
-      w.start.context.code.getOp w.start.pc = some (.next (.plain .tstore)) →
-        SwapTransientSlot (w.start.state.stack.headD 0) := by
+    StoreKeysOk 0 [] okS okT ⟨r, .ok ex, t⟩ := by
   obtain ⟨f, hf, hsp⟩ := lift_sound_spine cert_check (cert_law _) hcode hpc hstops t
   have hprog0 : cert.prog[0]? = some t_0000_c0 := rfl
   rw [hprog0] at hf
   obtain ⟨rfl⟩ := Option.some.inj hf
-  have hk : StoreKeysOk 0 anyKey okT ⟨r, .ok ex, t⟩ := by
-    dsimp only [t_0000_c0] at hsp
+  · dsimp only [t_0000_c0] at hsp
     have hs0 : (⟨r, .ok ex, t⟩ : Frame.Run.Node).start.state.stack = [] := hst0
     have hc0 : (⟨r, .ok ex, t⟩ : Frame.Run.Node).start.context = r.context := rfl
     generalize (⟨r, .ok ex, t⟩ : Frame.Run.Node) = n0 at hsp hs0 hc0 ⊢
@@ -449,7 +449,7 @@ theorem swap_spine_transient_attributed {r : Frame.Running} {ex : Frame.Exit}
     refine StoreKeysOk.of_branch hs (fun nx d pb _ hs => ?_) (fun nx d w _ pb cx hs => ?_)
     · have sx := pb.stack_eq; rw [s9] at sx
       simp only [List.cons_append, List.nil_append, List.cons.injEq] at sx
-      exact SFunc.RunSpine.keys_of_tree swapDispatchAnn_ok hs revert000f_ok
+      exact SFunc.RunSpine.keys_of_tree hent hs hrev
         ⟨⟨[Bytes.toU256 [160]], [], by rw [← sx.2.2]; rfl, .cons trivial .nil⟩, trivial, trivial⟩
         (fun _ h => by cases h)
     · have sx := pb.stack_eq; rw [s9] at sx
@@ -473,9 +473,27 @@ theorem swap_spine_transient_attributed {r : Frame.Running} {ex : Frame.Exit}
           (Bytes.toU256 [0xe0]).toNat = Nat.toU256 0xf3cd914c := by
         rw [hcd]; exact hsel
       rw [hsel'] at t4
-      exact dispatchTail_transient hs t4
+      exact SFunc.RunSpine.keys_of_tree hent hs htail
+        ⟨⟨[Nat.toU256 0xf3cd914c, _], _, t4, .cons rfl (.cons trivial .nil)⟩, trivial, trivial⟩
+        (fun _ h => by cases h)
+
+open Blanc.Lift.Keys SwapKeys in
+/-- **Every in-frame transient store of a stopping PoolManager `swap` frame writes a
+currency-delta slot or the nonzero-delta count**, whether or not it changes the slot
+(`swap_frame_storeKeysOk` with every `SSTORE` key accepted). -/
+theorem swap_spine_transient_attributed {r : Frame.Running} {ex : Frame.Exit}
+    (hcode : r.context.code = code) (hpc : r.pc = 0) (hstops : Stops ex)
+    (hst0 : r.state.stack = [])
+    (hsel : calldataWord r.context.calldata 0 >>> 0xe0 = Nat.toU256 0xf3cd914c)
+    (t : Frame.Run r (.exit (.ok ex))) :
+    ∀ w ∈ Frame.Run.spine t,
+      w.start.context.code.getOp w.start.pc = some (.next (.plain .tstore)) →
+        SwapTransientSlot (w.start.state.stack.headD 0) := by
+  have hk := swap_frame_storeKeysOk swapDispatchAnn_ok revert000f_ok dispatchTail_ok hcode hpc
+    hstops hst0 hsel t
   intro w hw hop
-  obtain ⟨v, hv, hm⟩ := (hk w hw).2 hop
+  obtain ⟨_, _, _, hkw⟩ := hk.keyOk_of_mem hw
+  obtain ⟨v, hv, hm⟩ := hkw.2 hop
   exact okT_transientSlot hv hm
 
 end Blanc.Lift.UniswapV4.PoolManager
