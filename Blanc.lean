@@ -73,12 +73,14 @@ import Blanc.Lift.AbsSound
 import Blanc.Lift.Basic
 import Blanc.Lift.CallBoundary
 import Blanc.Lift.CallReturnControl
+import Blanc.Lift.CodeStarts
 import Blanc.Lift.Check
 import Blanc.Lift.CheckFast
 import Blanc.Lift.CreationCollision
 import Blanc.Lift.CreationSettle
 import Blanc.Lift.FrameBridge
 import Blanc.Lift.MemFacts
+import Blanc.Lift.NodeKinds
 import Blanc.Lift.Sound
 import Blanc.Lift.SpineOps
 import Blanc.Lift.StepFacts
@@ -125,6 +127,8 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapLoop
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickMath
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
+import Blanc.Lift.UniswapV4.PoolManager.WalkCore
+import Blanc.Lift.UniswapV4.PoolManager.WalkFacts
 import Blanc.Lift.UniswapV4.PoolManagerCreation.Cert
 import Blanc.Lift.UniswapV4.PoolManagerCreation.Check
 import Blanc.Lift.UniswapV4.PoolManagerCreation.CheckTrie

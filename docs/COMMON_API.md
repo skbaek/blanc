@@ -6008,6 +6008,19 @@ every shared module with its own summary and the branches that cite it.
   gives `NodeOpsP pm pl` at every node of the spine. `NoDelegateOrDestruct` (no `SELFDESTRUCT`,
   `DELEGATECALL`, `CALLCODE`) follows from the `CALL`/`STATICCALL`-only form by
   `noDelegateOrDestruct_of_nodeOps`.
+- [`Blanc/Lift/NodeKinds.lean`](../Blanc/Lift/NodeKinds.lean): a spine node's kind from the
+  operation at its program counter, for any frame: a node that calls out (`IsCallNode`) steps by a
+  spawn (`isCallNode_step`) of a message operation (`step_spawn_getOp`, `isCallNode_getOp`); a node
+  that finishes executes a halting operation (`isFinishNode_getOp`); an operation that is neither
+  (`OpQuiet`) neither calls out nor finishes (`isCallNode_of_opQuiet`, `isFinishNode_of_opQuiet`).
+- [`Blanc/Lift/CodeStarts.lean`](../Blanc/Lift/CodeStarts.lean): bound the operations of **every**
+  frame of some bytes, stopping or not, with no certificate. For start-closed code (`StartClosed`:
+  no `DUPN`/`SWAPN`/`EXCHANGE` at an instruction start, and Jaune's `opStarts` is the restated scan
+  `starts`, both by evaluation), every node of a frame entered at pc `0` runs at an instruction start
+  (`frame_spine_startAt`, `StartAt`), by the step lemmas `step_next_pc`, `step_spawn_pc`,
+  `parentNext_step`. A byte property at every start is one linear evaluation (`startsAll`,
+  `startsAll_spec`); `startOk`/`startOk_spec` give no `CALLCODE`, `DELEGATECALL` or `SELFDESTRUCT`
+  and no message operation directly after another. `getOp_spec` reads `getOp` back to the byte.
 
 #### C9.6. I need the calls, child frames and logs of a lifted frame
 
