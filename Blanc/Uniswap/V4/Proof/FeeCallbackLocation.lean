@@ -67,16 +67,16 @@ private theorem returnPlace_accepts {hist : History} {site ret : hist.Place} {j 
   rw [found]
 
 /-- A ran spawn in the window makes the observer select its own return, which is a closing place. -/
-theorem ran_callback_return {hist : History} {site : hist.Place} {j : Nat}
+theorem ran_callback_return_kept {hist : History} {site : hist.Place} {j : Nat}
     {v : Frame.Run.Visit} {sp : Spawn}
     (hsite : (hist.pt site, site.val) ∈ frameWindow hist.points j v.path)
     (hv : (hist.pt site).visit = some v) (hk : (hist.pt site).kept = true)
     (hspawn : spawnOf v = some sp) (hat : sp.atEntry = false) :
     ∃ ret : hist.Place, ret.val = returnPlace hist.points j v.path site.val sp ∧
-      (hist.pt ret).closes = true ∧
+      (hist.pt ret).closes = true ∧ (hist.pt ret).kept = true ∧
       (∀ n, v.node.parentNext = some n → (hist.pt ret).world = n.start.state.world) := by
   obtain ⟨f, cr, raw, pc, s, hhead⟩ := ran_head_of_spawn hspawn hat (kept_not_endsOnCall hist site hv hk)
-  obtain ⟨ret, later, closes, _, _, _, atPath, hworld, between⟩ := history_ran_return_paths hv hhead hk
+  obtain ⟨ret, later, closes, _, kept, _, atPath, hworld, between⟩ := history_ran_return_paths hv hhead hk
   have hret := frameWindow_extend hsite later fun p lo hi => by
     by_cases eq : p = ret
     · subst p
@@ -86,7 +86,19 @@ theorem ran_callback_return {hist : History} {site : hist.Place} {j : Nat}
   have atRet := returnPlace_accepts hat later hret closes atPath fun p lo hi => by
     obtain ⟨π, hπ, hlen, _⟩ := between p lo hi
     exact ⟨π, hπ, hlen⟩
-  exact ⟨ret, atRet.symm, closes, hworld⟩
+  exact ⟨ret, atRet.symm, closes, kept, hworld⟩
+
+/-- The return chosen by the history reader is a closing place with the caller's resumed world. -/
+theorem ran_callback_return {hist : History} {site : hist.Place} {j : Nat}
+    {v : Frame.Run.Visit} {sp : Spawn}
+    (hsite : (hist.pt site, site.val) ∈ frameWindow hist.points j v.path)
+    (hv : (hist.pt site).visit = some v) (hk : (hist.pt site).kept = true)
+    (hspawn : spawnOf v = some sp) (hat : sp.atEntry = false) :
+    ∃ ret : hist.Place, ret.val = returnPlace hist.points j v.path site.val sp ∧
+      (hist.pt ret).closes = true ∧
+      (∀ n, v.node.parentNext = some n → (hist.pt ret).world = n.start.state.world) := by
+  obtain ⟨ret, hret, hclose, _, hworld⟩ := ran_callback_return_kept hsite hv hk hspawn hat
+  exact ⟨ret, hret, hclose, hworld⟩
 
 /-- A before-callback reported for an entered manager frame is located at its real call and return. -/
 theorem beforeCallback_located : BeforeCallbackLocated := by
