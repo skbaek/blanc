@@ -1122,6 +1122,7 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.SyncBalanceQuery",
     "Lift.UniswapV4.PoolManager.SettleEntry",
     "Lift.UniswapV4.PoolManager.SettleFunding",
+    "Lift.UniswapV4.PoolManager.SettlePosting",
     "Lift.UniswapV4.PoolManager.DispatchEntry",
     "Lift.UniswapV4.PoolManager.DispatchSpine",
     "Lift.UniswapV4.PoolManager.ClearBody",

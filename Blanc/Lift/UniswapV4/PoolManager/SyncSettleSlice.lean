@@ -1948,7 +1948,7 @@ private theorem u64_and_mask64_self (a : UInt64) :
     Nat.and_two_pow_sub_one_eq_mod]
   exact Nat.mod_eq_of_lt a.toBitVec.isLt
 
-private theorem signextend_15_of_lt {x : U256} (hx : x.toNat < 2 ^ 127) :
+theorem signextend_15_of_lt {x : U256} (hx : x.toNat < 2 ^ 127) :
     (Bytes.toU256 [0x0f]).signextend x = x := by
   have h15lt : Bytes.toU256 [0x0f] < (31 : U256) := by decide
   unfold U256.signextend
