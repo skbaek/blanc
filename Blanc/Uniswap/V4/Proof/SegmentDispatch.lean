@@ -1,0 +1,71 @@
+import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
+import Blanc.Uniswap.V4.Proof.SegmentGetterGroup
+import Blanc.Uniswap.V4.Proof.SegmentClearDeployed
+import Blanc.Uniswap.V4.Proof.SegmentConfig
+import Blanc.Uniswap.V4.Proof.SegmentClaimPermission
+
+/-! Assemble manager accounting from the selectors permitted by the actual runtime. -/
+
+namespace Blanc.V4.Proof
+
+open Jaune Blanc.Lift.UniswapV4.PoolManager
+
+private theorem selector_bound (cd : Bytes) : Blanc.Chain.calldataSelector cd < 2 ^ 32 := by
+  unfold Blanc.Chain.calldataSelector
+  have len : ((cd ++ List.replicate 4 0).take 4).length = 4 := by
+    rw [List.length_take, List.length_append, List.length_replicate, Nat.min_eq_left (by omega)]
+  obtain ⟨a, b, c, d, bytes⟩ := List.length_eq_four.mp len
+  rw [bytes]
+  change (Bytes.toU256.go 0 0 0 0 [0, 0, 0, 0, a, b, c, d]).toNat < _
+  rw [Bytes.toU256_go_eight, UInt64.ofBytes_eq_halves]
+  have widen (z : UInt32) : z.toUInt64.toNat = z.toNat := rfl
+  simpa only [widen, show UInt32.ofBytes 0 0 0 0 = 0 from rfl, U256.toNat, U128.toNat,
+    show (0 : UInt32).toUInt64 <<< 32 = 0 from rfl, UInt64.zero_or, Nat.zero_shiftLeft, Nat.zero_or,
+    show (0 : UInt64).toNat = 0 from rfl] using (UInt32.toNat_lt (UInt32.ofBytes a b c d))
+
+/-- The deployed selector word and the selector used by the ABI-level statements agree on every input. -/
+theorem managerSelectorWord_toNat (ctx : CallContext) :
+    (managerSelectorWord ctx).toNat = Blanc.Chain.calldataSelector ctx.calldata := by
+  have bound := selector_bound ctx.calldata
+  have word : managerSelectorWord ctx = Nat.toU256 (Blanc.Chain.calldataSelector ctx.calldata) :=
+    calldataWord_shr_of_selector rfl bound
+  rw [word, U256.toNat_toU256_of_lt (by omega)]
+
+/-- Selectors already proved, including the read-only group, clear, configuration setters,
+and ERC-6909 claim permissions. -/
+private def selectorClosed (sel : U256) : Bool :=
+  decide (GetterSelector sel.toNat) || decide (ClaimPermissionSelector sel.toNat) ||
+    sel == Nat.toU256 0x80f0b44c || sel == Nat.toU256 0x2d771389 || sel == Nat.toU256 0xf2fde38b
+
+private theorem rules_of_closed {F : Frame.Run.Node} (closed : selectorClosed (managerSelectorWord F.start.context) = true) :
+    SegmentRulesAt F := by
+  simp only [selectorClosed, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at closed
+  rcases closed with (((getter | perm) | clear) | controller) | owner
+  · rw [managerSelectorWord_toNat] at getter
+    exact getterSelector_segmentRules getter
+  · rw [managerSelectorWord_toNat] at perm
+    exact segmentRulesAt_claimPermission perm
+  · exact segmentRulesAt_clear clear
+  · exact segmentRulesAt_setProtocolFeeController controller
+  · exact segmentRulesAt_transferOwnership owner
+
+/-- Selectors left to verify in the full segment-accounting theorem. -/
+def remainingSegmentSelectors : List U256 := managerSelectors.filter (fun sel => !selectorClosed sel)
+
+/-- Accounting for every remaining accepted selector suffices for every manager frame. -/
+theorem segmentRules_of_remaining
+    (remaining : ∀ F : Frame.Run.Node, ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
+      managerSelectorWord F.start.context ∈ remainingSegmentSelectors → SegmentRulesAt F) :
+    SegmentRulesDone := by
+  intro F S prev n m G frame ok static sized start stop prior code apart fresh parse related
+  have covered : SegmentRulesAt F := by
+    by_cases closed : selectorClosed (managerSelectorWord F.start.context) = true
+    · exact rules_of_closed closed
+    · apply remaining F frame ok sized
+      refine List.mem_filter.mpr ⟨(manager_frame_dispatch frame ok sized).2, ?_⟩
+      cases h : selectorClosed (managerSelectorWord F.start.context) with
+      | false => rfl
+      | true => exact (closed h).elim
+  exact covered S prev n m G frame ok static sized start stop prior code apart fresh parse related
+
+end Blanc.V4.Proof
