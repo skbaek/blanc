@@ -199,6 +199,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapBitmap
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapWords
 import Blanc.Lift.UniswapV4.PoolManager.SwapCallees
 import Blanc.Lift.UniswapV4.PoolManager.SwapEntry
+import Blanc.Lift.UniswapV4.PoolManager.SwapEntryGuards
 import Blanc.Lift.UniswapV4.PoolManager.SwapEntrySlice
 import Blanc.Lift.UniswapV4.PoolManager.SwapExit
 import Blanc.Lift.UniswapV4.PoolManager.SwapFullMath
@@ -317,10 +318,10 @@ import Blanc.Uniswap.V4.Proof.SegmentAssembly
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyPending
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyScan
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyValue
-import Blanc.Uniswap.V4.Proof.SegmentClear
-import Blanc.Uniswap.V4.Proof.SegmentClearDeployed
 import Blanc.Uniswap.V4.Proof.SegmentClaimPermission
 import Blanc.Uniswap.V4.Proof.SegmentClaimPermissionTransient
+import Blanc.Uniswap.V4.Proof.SegmentClear
+import Blanc.Uniswap.V4.Proof.SegmentClearDeployed
 import Blanc.Uniswap.V4.Proof.SegmentConfig
 import Blanc.Uniswap.V4.Proof.SegmentCover
 import Blanc.Uniswap.V4.Proof.SegmentDispatch
