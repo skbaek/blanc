@@ -15,11 +15,6 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 open Jaune Blanc.Lift Blanc.Lift.WordBits Jaune.WordRepresentation
 open Blanc.CL Blanc.CL.SwapMath
 
-theorem toNat_lt_of_toInt_nonneg {x : U256} (h : 0 ≤ x.toInt) : x.toNat < 2 ^ 255 := by
-  unfold U256.toInt at h
-  have := U256.toNat_lt x
-  split at h <;> omega
-
 theorem seg97 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {fee y1 y2 aout ain price y6 rem cal f0 f1 f2 f5 f6 f7 f8 f9 f10 f11 : U256}

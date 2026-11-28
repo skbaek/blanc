@@ -11,7 +11,7 @@ no `SSTORE` on the way (for any store predicate). `EntryRule1/2/3` are the one-,
 argument forms; `pre` restricts the arguments the caller supplies (clean widths).
 
 The callees the iteration proves on the bytes are restated as rules here (`c124_rule`,
-`c161_rule`, `c164_rule`, `c184_rule`, `c185_rule`). The others are **carried**: each `cNNNSpec`
+`c161_rule`, `c164_rule`, `c173_rule`, `c184_rule`, `c185_rule`). The others are **carried**: each `cNNNSpec`
 below is a `Prop`, and the iteration lemma takes it as an explicit hypothesis.
 -/
 

@@ -4,43 +4,13 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapTickMath
 /-!
 # Slice 3 (`swap`), the iteration: world-carrying stepping combinators
 
-`SSTORE` (`cpsW_sstore`), `branchTo`, three-argument word operations and calls of entries with a
-rule (`cpsW_call_rule`), each with the world carried, and the `step_w` tactics that walk a tree with
-exact memory writes. The world-keeping checker itself is in `SwapWorldKit`.
+Calls of entries with a rule (`cpsW_call_rule`), with the world carried, and the `step_w` tactics
+that walk a tree with exact memory writes. The world-keeping checker and generic `cpsW_*` helpers
+live in `Blanc.Lift.Store`, and `noWorldWriteMask` / `cpsW_callNext` live in `SwapWorldKit`.
 -/
 
 
 namespace Blanc.Lift.UniswapV4.PoolManager
-
-open Jaune Blanc.Lift in
-/-- `SSTORE` with the world carried: the stored word is read back at its key, every other key of the
-recipient and every other account keep their words. The store node itself must satisfy `P`. -/
-theorem cpsW_sstore {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
-    {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {slot val : U256} {rest : List U256}
-    {mem : Memory} {W : Jaune.World}
-    (hs : SFunc.RunSpine c nd (.next (.plain .sstore) f) endN)
-    (hctx : nd.start.context = ctx) (hst : nd.start.state.stack = slot :: val :: rest)
-    (hmem : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (hp : IsSStoreNode nd → P nd)
-    (k : ∀ nx (W' : Jaune.World), SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem → nx.start.state.world = W' →
-      (Jaune.State.get W'.state ctx.recipient).storage.get slot = val →
-      (∀ k', k' ≠ slot → (Jaune.State.get W'.state ctx.recipient).storage.get k' =
-        (Jaune.State.get W.state ctx.recipient).storage.get k') →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', -, hget, hother, -, -⟩ := step_sstore_world hst hrun
-    have hc' := (parentNext_context hpn).trans hctx
-    have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
-    subst hctx hw
-    have hnext := k _ _ hs' hc' hst' hm' rfl hget hother
-    refine ⟨fun hend w hw' hwst => ?_, hnext.2⟩
-    rw [spine_of_parentNext_some hpn, List.mem_cons] at hw'
-    rcases hw' with rfl | hw'
-    · exact hp hwst
-    · exact (hnext.1 hend) w hw' hwst
 
 open Jaune Blanc.Lift
 
@@ -74,60 +44,6 @@ theorem cpsW_call_rule {nd : Frame.Run.Node} {kIdx : Nat} {g f : SFunc}
     (fun _ mid _ _ _ _ _ _ hmctx hq hmw hs2 => by
       obtain ⟨r, hr, hstk, hmm⟩ := hq
       exact k mid r hr hs2 hmctx hstk hmm hmw)
-
-/-- `branchTo` (a conditional jump to an entry) with the world carried. -/
-theorem cpsW_branchTo {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {kIdx : Nat}
-    {endN : Option Frame.Run.Node} {P Q : Frame.Run.Node → Prop} {ctx : CallContext}
-    {d w : U256} {rest : List U256} {mem : Memory} {W : Jaune.World}
-    (hs : SFunc.RunSpine c nd (.branchTo f kIdx) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = d :: w :: rest) (hmem : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = W)
-    (kz : ∀ nx, w = 0 → SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → SpineSeg P Q nx endN)
-    (knz : ∀ nx g, w ≠ 0 → c.prog[kIdx]? = some g → SFunc.RunSpine c nx g endN →
-      nx.start.context = ctx → nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
-  cases hs with
-  | toZero d' hop hpn pb hs' =>
-    have hc' := (parentNext_context hpn).trans hctx
-    have hpb := pb.stack_eq
-    rw [hst] at hpb
-    obtain ⟨_, hwr⟩ := List.cons.inj hpb
-    obtain ⟨hw0, hst'⟩ := List.cons.inj hwr
-    have hm1 : _ := fun j => (congrArg (fun m => m.byteAt j) (PopBurn.memory_eq pb)).trans (hmem j)
-    exact spineSeg_step_non_sstore hop (by intro h; cases h) hpn
-      (kz _ hw0 hs' hc' hst'.symm hm1 ((PopBurn.world_eq pb).trans hw))
-  | toSucc d' w' hwnz hg hop hpn pb hs' =>
-    have hc' := (parentNext_context hpn).trans hctx
-    have hpb := pb.stack_eq
-    rw [hst] at hpb
-    obtain ⟨_, hwr⟩ := List.cons.inj hpb
-    obtain ⟨hweq, hst'⟩ := List.cons.inj hwr
-    have hm1 : _ := fun j => (congrArg (fun m => m.byteAt j) (PopBurn.memory_eq pb)).trans (hmem j)
-    exact spineSeg_step_non_sstore hop (by intro h; cases h) hpn
-      (knz _ _ (by rw [hweq]; exact hwnz) hg hs' hc' hst'.symm hm1 ((PopBurn.world_eq pb).trans hw))
-
-/-- A three-argument word operation (`addmod`, `mulmod`) with the world carried. -/
-theorem cpsW_ternary {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
-    {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {mem : Memory} {W : Jaune.World}
-    {op : PlainOp} {fn : U256 → U256 → U256 → U256} {cost : Nat} {x y z : U256}
-    {rest : List U256} (hne : op ≠ .sstore) (hf : PlainOp.family op = .word (.ternary fn cost))
-    (hs : SFunc.RunSpine c nd (.next (.plain op) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = x :: y :: z :: rest) (hmem : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = W)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = fn x y z :: rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', hw'⟩ := step_ternary hf hst hrun
-    have hc' := (parentNext_context hpn).trans hctx
-    have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
-    exact spineSeg_step_non_sstore hop (fun h => hne (by cases h; rfl)) hpn
-      (k _ hs' hc' hst' hm' (hw'.trans hw))
 
 /-- Membership of an entry in `noWorldWriteMask`, decided by the kernel. -/
 macro "nw_ok" : term => `((by decide +kernel : noWorldWriteMask.getD _ false = true))

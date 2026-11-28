@@ -16,12 +16,6 @@ open Blanc.CL Blanc.CL.SwapMath Blanc.CL.TickMath
 
 /-! ### `getSqrtPriceTarget` on the bytes: the `xor`-select -/
 
-theorem U256.eq_of_encode {x y : U256} (h : encode x = encode y) : x = y := by
-  rw [← decode_encode x, h, decode_encode]
-
-theorem U256.xor_xor_cancel (a b : U256) : (a.xor b).xor b = a :=
-  U256.eq_of_encode (by rw [encode_xor, encode_xor, BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero])
-
 theorem U256.mul_one_bytes (a : U256) : a * Bytes.toU256 [1] = a :=
   U256.eq_of_encode (by rw [encode_mul, show encode (Bytes.toU256 [1]) = 1#256 by decide, BitVec.mul_one])
 
@@ -30,15 +24,6 @@ theorem U256.mul_zero_bytes (a : U256) : a * Bytes.toU256 [] = Bytes.toU256 [] :
 
 theorem U256.zero_xor_bytes (b : U256) : (Bytes.toU256 []).xor b = b :=
   U256.eq_of_encode (by rw [encode_xor, show encode (Bytes.toU256 []) = 0#256 by decide, BitVec.zero_xor])
-
-theorem ltCheck_eq (a b : U256) : a.ltCheck b = if a.toNat < b.toNat then Bytes.toU256 [1] else Bytes.toU256 [] := by
-  by_cases h : a.toNat < b.toNat
-  · rw [if_pos h]
-    unfold U256.ltCheck
-    rw [if_pos (U256.lt_iff_toNat_lt_toNat.mpr h)]
-    rfl
-  · rw [if_neg h]
-    exact U256.ltCheck_eq_zero_iff.mpr (fun h' => h (U256.lt_iff_toNat_lt_toNat.mp h'))
 
 theorem zflag_eq (x : U256) : (x.eqCheck 0).and (Bytes.toU256 [1]) =
     if x = 0 then Bytes.toU256 [1] else Bytes.toU256 [] := by

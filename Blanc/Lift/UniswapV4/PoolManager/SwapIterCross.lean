@@ -44,10 +44,6 @@ theorem tickSlot_eq {X pSlot : U256} {t : Int} (h : X.toInt = t) (h1 : -2 ^ 23 �
   rw [sx2_sx2_eq h h1 h2, show Bytes.toU256 [4] = (4 : U256) by decide]
   rfl
 
-theorem U256.add_toU256_zero (x : U256) : x + Nat.toU256 0 = x := by
-  apply U256.toNat_inj
-  rw [U256.toNat_add_toU256_of_lt (by have := U256.toNat_lt x; omega), Nat.add_zero]
-
 theorem tickWord_zero (pSlot t : U256) : tickWord pSlot t 0 = tickSlot pSlot t :=
   U256.add_toU256_zero _
 
@@ -73,41 +69,45 @@ theorem toInt_sar128_bounds (x : U256) :
   have h2 := U256.le_toInt x
   constructor <;> norm_num only <;> omega
 
-/-- The storage after `crossTick`'s two stores holds the crossed record `info'` at `tn`. -/
-theorem StorageRel.cross {W W2 : Jaune.World} {a : Address} {pSlot : U256} {v : PoolView}
-    {ticks : Int → TickInfo} {tn : Int} {info' : TickInfo}
-    (hS : StorageRel W a pSlot v ticks) (hAp : SlotsApart pSlot) (h1 : -2 ^ 23 ≤ tn)
-    (h2 : tn < 2 ^ 23)
+/-- The storage after `crossTick`'s two stores holds the crossed record `info'` at `tn`, on the
+words with a preimage in `S`. -/
+theorem StorageRelOn.cross {S : List Bytes} {W W2 : Jaune.World} {a : Address} {pSlot : U256}
+    {v : PoolView} {ticks : Int → TickInfo} {tn : Int} {info' : TickInfo}
+    (hS : StorageRelOn S W a pSlot v ticks) (hX : CrossApart S pSlot tn)
     (hw1 : (sget W2 a (tickWord pSlot (wordOfInt tn) 1)).toNat = info'.feeGrowthOutside0)
     (hw2 : (sget W2 a (tickWord pSlot (wordOfInt tn) 2)).toNat = info'.feeGrowthOutside1)
     (hg : info'.liquidityGross = (ticks tn).liquidityGross)
     (hn : info'.liquidityNet = (ticks tn).liquidityNet)
     (hother : ∀ key, key ≠ tickWord pSlot (wordOfInt tn) 1 → key ≠ tickWord pSlot (wordOfInt tn) 2 →
       sget W2 a key = sget W a key) :
-    StorageRel W2 a pSlot v (fun t => if t = tn then info' else ticks t) := by
+    StorageRelOn S W2 a pSlot v (fun t => if t = tn then info' else ticks t) := by
   have n1 : (1 : Fin 3) ≠ 0 := by decide
   have n2 : (2 : Fin 3) ≠ 0 := by decide
+  have b1 : Bytes.toU256 [1] = Nat.toU256 1 := by decide
+  have b2 : Bytes.toU256 [2] = Nat.toU256 2 := by decide
   refine ⟨?_, ?_, ?_, ?_⟩
-  · funext w
-    rw [← hS.bitmap]
+  · intro w hw
+    rw [← hS.bitmap w hw]
     unfold bitmapAt
-    exact congrArg U256.toNat (hother _ (hAp.bitmap tn 1 _ n1).symm (hAp.bitmap tn 2 _ n2).symm)
-  · rw [hother _ (hAp.fg1 tn 1 n1).symm (hAp.fg1 tn 2 n2).symm]; exact hS.fg0
-  · rw [hother _ (hAp.fg2 tn 1 n1).symm (hAp.fg2 tn 2 n2).symm]; exact hS.fg1
-  · intro t ht1 ht2
-    have hT := hS.ticks t ht1 ht2
+    exact congrArg U256.toNat (hother _ (hX.bitmap 1 w n1 hw).symm (hX.bitmap 2 w n2 hw).symm)
+  · rw [hother _ (by rw [b1]; exact (hX.fg 1 1 n1 (by decide) (by decide)).symm)
+      (by rw [b1]; exact (hX.fg 2 1 n2 (by decide) (by decide)).symm)]
+    exact hS.fg0
+  · rw [hother _ (by rw [b2]; exact (hX.fg 1 2 n1 (by decide) (by decide)).symm)
+      (by rw [b2]; exact (hX.fg 2 2 n2 (by decide) (by decide)).symm)]
+    exact hS.fg1
+  · intro t ht1 ht2 htS
+    have hT := hS.ticks t ht1 ht2 htS
     by_cases ht : t = tn
     · subst ht
       rw [if_pos rfl]
       have e0 : sget W2 a (tickWord pSlot (wordOfInt t) 0) = sget W a (tickWord pSlot (wordOfInt t) 0) :=
-        hother _ (hAp.ticks t t 1 0 h1 h2 h1 h2 n1 (Or.inr (by decide))).symm
-          (hAp.ticks t t 2 0 h1 h2 h1 h2 n2 (Or.inr (by decide))).symm
+        hother _ (tickWord_ne (by decide)) (tickWord_ne (by decide))
       exact ⟨by rw [e0, hg]; exact hT.gross, by rw [e0, hn]; exact hT.net, hw1, hw2⟩
     · rw [if_neg ht]
       have e : ∀ j : Fin 3, sget W2 a (tickWord pSlot (wordOfInt t) j) =
           sget W a (tickWord pSlot (wordOfInt t) j) := fun j =>
-        hother _ (hAp.ticks tn t 1 j h1 h2 ht1 ht2 n1 (Or.inl (Ne.symm ht))).symm
-          (hAp.ticks tn t 2 j h1 h2 ht1 ht2 n2 (Or.inl (Ne.symm ht))).symm
+        hother _ (hX.ticks 1 j t ht1 ht2 htS ht).symm (hX.ticks 2 j t ht1 ht2 htS ht).symm
       exact ⟨by rw [e 0]; exact hT.gross, by rw [e 0]; exact hT.net, by rw [e 1]; exact hT.out0,
         by rw [e 2]; exact hT.out1⟩
 
@@ -185,6 +185,7 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {lq f0 f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 : U256} {rest : List U256} {mv : MemView}
     {v : PoolView} {zf : Bool} {tn : Int} {init : Bool} {pNext start : Nat} {base : SwapState}
+    {S : List Bytes}
     (hs : SFunc.RunSpine cert nd t_4d79_c100 endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack =
       lq :: f0 :: f1 :: f2 :: f3 :: f4 :: f5 :: f6 :: f7 :: f8 :: f9 :: f10 :: f11 :: rest)
@@ -198,7 +199,8 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     (hfg : mv.fg.toNat = base.feeGrowth) (htick : wrapI 24 mv.tick.toNat = base.tick)
     (hliq : mv.liq.toNat = base.liquidity) (hliqLt : base.liquidity < 2 ^ 128)
     (hzf : f8 = 0 ↔ zf = true)
-    (hS : StorageRel W ctx.recipient f10 v base.ticks) (hAp : SlotsApart f10)
+    (hS : StorageRelOn S W ctx.recipient f10 v base.ticks) (hAp : PoolHashes S f10)
+    (hInT : base.sqrtPrice = pNext → init = true → tickPreAt f10 tn ∈ S)
     (h158 : c158Spec)
     (hP : ∀ w, IsSStoreNode w → (SStoreKey w = tickWord f10 (wordOfInt tn) 1 ∨
       SStoreKey w = tickWord f10 (wordOfInt tn) 2) → P w)
@@ -209,7 +211,8 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       stepTail v zf tn init pNext start base = some s' →
       MemHas M' f2 f9 f11 { mv with tick := T', liq := Lq } →
       wrapI 24 T'.toNat = s'.tick → Lq.toNat = s'.liquidity → s'.liquidity < 2 ^ 128 →
-      StorageRel W' ctx.recipient f10 v s'.ticks →
+      StorageRelOn S W' ctx.recipient f10 v s'.ticks →
+      WorldKeeps ctx.recipient [tickWord f10 (wordOfInt tn) 1, tickWord f10 (wordOfInt tn) 2] W W' →
       SpineSeg P Q nx endN) :
     SpineSeg P Q nd endN := by
   have hA := L.addrs
@@ -236,7 +239,7 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
         · exact absurd hz0 (hinit.mpr h)
       refine seg101 hs hc hst hm hw L0 hM htn htn1 htn2 hzf fun nx M' T' hs hc hst hm hw hM' hT' => ?_
       refine k nx M' W { base with tick := if zf then wrapI 24 (tn - 1) else tn } T' mv.liq hs hc hst
-        hm hw ?_ hM' hT' hliq hliqLt hS
+        hm hw ?_ hM' hT' hliq hliqLt hS (WorldKeeps.refl _ _ _)
       unfold stepTail
       rw [if_pos hpeq, hi]
       rfl
@@ -254,24 +257,26 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
         have htn24a : -2 ^ 23 ≤ tn := by omega
         have htn24b : tn < 2 ^ 23 := by omega
         rw [keccak_two, tickSlot_eq htn htn24a htn24b, ← tickWord_one] at hst
-        have n1 : (1 : Fin 3) ≠ 0 := by decide
-        have n2 : (2 : Fin 3) ≠ 0 := by decide
+        have hX := hAp.cross (hInT hpeq hi) htn24a htn24b
         have k21 : tickWord f10 (wordOfInt tn) 2 ≠ tickWord f10 (wordOfInt tn) 1 :=
-          hAp.ticks tn tn 2 1 htn24a htn24b htn24a htn24b n2 (Or.inr (by decide))
+          tickWord_ne (by decide)
         have k01 : tickSlot f10 (wordOfInt tn) ≠ tickWord f10 (wordOfInt tn) 1 := by
-          rw [← tickWord_zero]
-          exact (hAp.ticks tn tn 1 0 htn24a htn24b htn24a htn24b n1 (Or.inr (by decide))).symm
+          rw [← tickWord_zero]; exact tickWord_ne (by decide)
         have k02 : tickSlot f10 (wordOfInt tn) ≠ tickWord f10 (wordOfInt tn) 2 := by
-          rw [← tickWord_zero]
-          exact (hAp.ticks tn tn 2 0 htn24a htn24b htn24a htn24b n2 (Or.inr (by decide))).symm
+          rw [← tickWord_zero]; exact tickWord_ne (by decide)
         refine cpsW_sstore hs hc hst hm hw
           (fun h => hP _ h (Or.inl (by unfold SStoreKey; rw [hst]; rfl))) ?_
-        intro nx W1 hs hc hst hm hw hget1 hoth1
+        intro nx W1 hs hc hst hm hw hget1 hoth1 htr1 hacc1
         step_w_all
         rw [← tickWord_two, hoth1 _ k21] at hst
         refine cpsW_sstore hs hc hst hm hw
           (fun h => hP _ h (Or.inr (by unfold SStoreKey; rw [hst]; rfl))) ?_
-        intro nx W2 hs hc hst hm hw hget2 hoth2
+        intro nx W2 hs hc hst hm hw hget2 hoth2 htr2 hacc2
+        have hWK : WorldKeeps ctx.recipient
+            [tickWord f10 (wordOfInt tn) 1, tickWord f10 (wordOfInt tn) 2] W W2 :=
+          ⟨htr2.trans htr1, fun a' ha => (hacc2 a' ha).trans (hacc1 a' ha), fun key hk => by
+            simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hk
+            unfold sget; rw [hoth2 _ hk.2, hoth1 _ hk.1]⟩
         step_w_all
         rw [hoth2 _ k02, hoth1 _ k01] at hst
         try norm_stack hst
@@ -303,7 +308,7 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
           refine seg101 hs hc hst hm hw L0 hM1 htn htn1 htn2 hzf
             fun nx M' T' hs hc hst hm hw hM' hT' => ?_
           -- the `Blanc/CL` side
-          have hTR := hS.ticks tn htn24a htn24b
+          have hTR := hS.ticks tn htn24a htn24b (hInT hpeq hi)
           have hnetB := toInt_sar128_bounds (sget W ctx.recipient (tickSlot f10 (wordOfInt tn)))
           have hnet : ((sget W ctx.recipient (tickSlot f10 (wordOfInt tn))).arithmeticShiftRight
               (Bytes.toU256 [128]).toNat).toInt = (base.ticks tn).liquidityNet := by
@@ -331,13 +336,13 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
                         ticks := fun t => if t = tn then info' else base.ticks t,
                         tick := wrapI 24 (tn - 1) }
             T' (r.and mask128W) hs hc hst hm hw ?_ hM' (by rw [hT', hz']; rfl)
-            (by rw [toNat_and_mask128, Nat.mod_eq_of_lt hrlt]) hrlt ?_
+            (by rw [toNat_and_mask128, Nat.mod_eq_of_lt hrlt]) hrlt ?_ hWK
           · unfold stepTail
             rw [if_pos hpeq, hi, hz']
             simp only [↓reduceIte]
             rw [hr']
             rfl
-          · refine StorageRel.cross hS hAp htn24a htn24b ?_ ?_ rfl rfl ?_
+          · refine StorageRelOn.cross hS hX ?_ ?_ rfl rfl ?_
             · show ((Jaune.State.get W2.state ctx.recipient).storage.get _).toNat = _
               rw [hoth2 _ k21.symm, hget1, toNat_sub_eq_subW, hfg]
               exact congrArg (subW base.feeGrowth) hTR.out0
@@ -369,24 +374,26 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
         have htn24a : -2 ^ 23 ≤ tn := by omega
         have htn24b : tn < 2 ^ 23 := by omega
         rw [keccak_two, tickSlot_eq htn htn24a htn24b, ← tickWord_one] at hst
-        have n1 : (1 : Fin 3) ≠ 0 := by decide
-        have n2 : (2 : Fin 3) ≠ 0 := by decide
+        have hX := hAp.cross (hInT hpeq hi) htn24a htn24b
         have k21 : tickWord f10 (wordOfInt tn) 2 ≠ tickWord f10 (wordOfInt tn) 1 :=
-          hAp.ticks tn tn 2 1 htn24a htn24b htn24a htn24b n2 (Or.inr (by decide))
+          tickWord_ne (by decide)
         have k01 : tickSlot f10 (wordOfInt tn) ≠ tickWord f10 (wordOfInt tn) 1 := by
-          rw [← tickWord_zero]
-          exact (hAp.ticks tn tn 1 0 htn24a htn24b htn24a htn24b n1 (Or.inr (by decide))).symm
+          rw [← tickWord_zero]; exact tickWord_ne (by decide)
         have k02 : tickSlot f10 (wordOfInt tn) ≠ tickWord f10 (wordOfInt tn) 2 := by
-          rw [← tickWord_zero]
-          exact (hAp.ticks tn tn 2 0 htn24a htn24b htn24a htn24b n2 (Or.inr (by decide))).symm
+          rw [← tickWord_zero]; exact tickWord_ne (by decide)
         refine cpsW_sstore hs hc hst hm hw
           (fun h => hP _ h (Or.inl (by unfold SStoreKey; rw [hst]; rfl))) ?_
-        intro nx W1 hs hc hst hm hw hget1 hoth1
+        intro nx W1 hs hc hst hm hw hget1 hoth1 htr1 hacc1
         step_w_all
         rw [← tickWord_two, hoth1 _ k21] at hst
         refine cpsW_sstore hs hc hst hm hw
           (fun h => hP _ h (Or.inr (by unfold SStoreKey; rw [hst]; rfl))) ?_
-        intro nx W2 hs hc hst hm hw hget2 hoth2
+        intro nx W2 hs hc hst hm hw hget2 hoth2 htr2 hacc2
+        have hWK : WorldKeeps ctx.recipient
+            [tickWord f10 (wordOfInt tn) 1, tickWord f10 (wordOfInt tn) 2] W W2 :=
+          ⟨htr2.trans htr1, fun a' ha => (hacc2 a' ha).trans (hacc1 a' ha), fun key hk => by
+            simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hk
+            unfold sget; rw [hoth2 _ hk.2, hoth1 _ hk.1]⟩
         step_w_all
         rw [hoth2 _ k02, hoth1 _ k01] at hst
         try norm_stack hst
@@ -411,7 +418,7 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
           refine seg101 hs hc hst hm hw L0 hM1 htn htn1 htn2 hzf
             fun nx M' T' hs hc hst hm hw hM' hT' => ?_
           -- the `Blanc/CL` side
-          have hTR := hS.ticks tn htn24a htn24b
+          have hTR := hS.ticks tn htn24a htn24b (hInT hpeq hi)
           have hnetB := toInt_sar128_bounds (sget W ctx.recipient (tickSlot f10 (wordOfInt tn)))
           have hnet : ((sget W ctx.recipient (tickSlot f10 (wordOfInt tn))).arithmeticShiftRight
               (Bytes.toU256 [128]).toNat).toInt = (base.ticks tn).liquidityNet := by
@@ -437,13 +444,13 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
                         ticks := fun t => if t = tn then info' else base.ticks t,
                         tick := tn }
             T' (r.and mask128W) hs hc hst hm hw ?_ hM' (by rw [hT', hz']; rfl)
-            (by rw [toNat_and_mask128, Nat.mod_eq_of_lt hrlt]) hrlt ?_
+            (by rw [toNat_and_mask128, Nat.mod_eq_of_lt hrlt]) hrlt ?_ hWK
           · unfold stepTail
             rw [if_pos hpeq, hi, hz']
             simp only [Bool.false_eq_true, ↓reduceIte]
             rw [hr']
             rfl
-          · refine StorageRel.cross hS hAp htn24a htn24b ?_ ?_ rfl rfl ?_
+          · refine StorageRelOn.cross hS hX ?_ ?_ rfl rfl ?_
             · show ((Jaune.State.get W2.state ctx.recipient).storage.get _).toNat = _
               rw [hoth2 _ k21.symm, hget1, toNat_sub_eq_subW]
               have := hS.fg0
@@ -486,6 +493,7 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       obtain ⟨rfl⟩ := Option.some.inj hg
       norm_stack hst
       refine k nx M W base mv.tick mv.liq hs hc hst hm hw ?_ hM htick hliq hliqLt hS
+        (WorldKeeps.refl _ _ _)
       unfold stepTail
       rw [if_neg hpne, if_neg (by rw [← hprice, ← hstart, hps]; exact not_not.mpr rfl)]
       rfl
@@ -517,7 +525,7 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       obtain ⟨rfl⟩ := Option.some.inj hg
       norm_stack hst
       refine k nx _ W { base with tick := (r.toInt).bmod (2 ^ 24) } _ mv.liq hs hc hst hm hw ?_ hM'
-        (wrapI24_sx2 r) hliq hliqLt hS
+        (wrapI24_sx2 r) hliq hliqLt hS (WorldKeeps.refl _ _ _)
       unfold stepTail
       have hps : base.sqrtPrice ≠ start := by
         intro h; apply hpst; apply U256.toNat_inj; omega

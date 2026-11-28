@@ -1,15 +1,17 @@
 import Jaune.WordBits
+import Jaune.WordFacts
 import Jaune.WordRepresentation
 
 /-!
-# What Jaune's word facts leave out: the `BitVec` reading of bit operations, and two laws
+# What Jaune's word facts leave out: the `BitVec` reading of bit operations, and word laws
 
 Jaune states the numeric reading of word `|||`, `&&&`, `^^^`, `~~~`, `>>>` and `<<<`
 (`Jaune.WordBits`: `U256.toNat_or`, ..., `U256.toNat_shiftRight`) and of the signed operations
 (`Jaune.SignedWord`). This module keeps only what Jaune does not state: the `BitVec 256` forms of
 `OR`, `AND`, `XOR` and `SHR` through `WordRepresentation.encode` (`encode_or`, `encode_and`,
-`encode_xor`, `encode_shiftRight`), so that a bytecode computation reads as a `BitVec`
-transcription, and `U256.add_assoc` and `U256.and_comm`, which Jaune does not state.
+`encode_xor`, `encode_shiftRight`), and basic `U256` word facts (`U256.add_assoc`,
+`U256.and_comm`, `U256.eq_of_encode`, `U256.xor_xor_cancel`, `U256.sub_eq_zero_iff'`,
+`toNat_add_lt`, `ltCheck_eq`, `U256.add_toU256_zero`), which Jaune does not state.
 -/
 
 namespace Blanc.Lift.WordBits
@@ -53,5 +55,45 @@ open WordRepresentation in
 theorem encode_shiftRight (x z : U256) : encode (x >>> z.toNat) = encode x >>> (encode z).toNat := by
   apply BitVec.eq_of_toNat_eq
   rw [encode_toNat, BitVec.toNat_ushiftRight, encode_toNat, encode_toNat, U256.toNat_shiftRight]
+
+open WordRepresentation in
+theorem U256.eq_of_encode {x y : U256} (h : encode x = encode y) : x = y := by
+  rw [← decode_encode x, h, decode_encode]
+
+open WordRepresentation in
+theorem U256.xor_xor_cancel (a b : U256) : (a.xor b).xor b = a :=
+  U256.eq_of_encode (by rw [encode_xor, encode_xor, BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero])
+
+open WordRepresentation in
+theorem U256.sub_eq_zero_iff' {x y : U256} : x - y = 0 ↔ x = y := by
+  constructor
+  · intro h
+    have h1 : encode x - encode y = 0 := by rw [← encode_sub, h]; rfl
+    have h2 : encode x = encode y := by
+      have := congrArg (· + encode y) h1
+      rw [BitVec.sub_add_cancel] at this
+      rw [this]; exact BitVec.zero_add _
+    apply U256.toNat_inj
+    rw [← encode_toNat, h2, encode_toNat]
+  · rintro rfl
+    apply U256.toNat_inj
+    rw [← encode_toNat, encode_sub, BitVec.sub_self]
+    rfl
+
+theorem toNat_add_lt (x y : U256) : (x + y).toNat = (x.toNat + y.toNat) % 2 ^ 256 := by
+  rw [U256.toNat_add, Nat.lowBits_eq]
+
+theorem ltCheck_eq (a b : U256) : a.ltCheck b = if a.toNat < b.toNat then Bytes.toU256 [1] else Bytes.toU256 [] := by
+  by_cases h : a.toNat < b.toNat
+  · rw [if_pos h]
+    unfold U256.ltCheck
+    rw [if_pos (U256.lt_iff_toNat_lt_toNat.mpr h)]
+    rfl
+  · rw [if_neg h]
+    exact U256.ltCheck_eq_zero_iff.mpr (fun h' => h (U256.lt_iff_toNat_lt_toNat.mp h'))
+
+theorem U256.add_toU256_zero (x : U256) : x + Nat.toU256 0 = x := by
+  apply U256.toNat_inj
+  rw [U256.toNat_add_toU256_of_lt (by have := U256.toNat_lt x; omega), Nat.add_zero]
 
 end Blanc.Lift.WordBits

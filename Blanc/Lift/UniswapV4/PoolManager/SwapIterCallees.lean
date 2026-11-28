@@ -32,23 +32,6 @@ theorem toInt_sx15 (w : U256) :
   rw [U256.toInt_signextend, show (Bytes.toU256 [15]).toNat = 15 by decide]
   exact bmod_toNat_eq w (by decide)
 
-theorem toNat_eq_toInt_of_nonneg {v : U256} (h : 0 ≤ v.toInt) : (v.toNat : Int) = v.toInt := by
-  unfold U256.toInt at h ⊢
-  have := U256.toNat_lt v
-  split at h
-  · rw [if_pos ‹_›]
-  · omega
-
-theorem toNat_ge_of_toInt_neg {v : U256} (h : v.toInt < 0) : 2 ^ 255 ≤ v.toNat := by
-  unfold U256.toInt at h
-  split at h <;> omega
-
-theorem bmod128_bounds (x : Int) : -2 ^ 127 ≤ x.bmod (2 ^ 128) ∧ x.bmod (2 ^ 128) < 2 ^ 127 := by
-  have h1 := Int.le_bmod (x := x) (m := 2 ^ 128) (by decide)
-  have h2 := Int.bmod_lt (x := x) (m := 2 ^ 128) (by decide)
-  norm_num only at h1 h2 ⊢
-  omega
-
 /-- **`LiquidityMath.addDelta` on the bytes** (`c161`): with the liquidity word `x` and the
 `liquidityNet` word `y` on the stack, the callee returns `addDelta(uint128(x), int128(y))` and
 reverts where `Blanc/CL` reverts. -/
@@ -117,24 +100,6 @@ theorem eqCheck_zero_eqCheck {x y : U256} : (Bytes.toU256 []).eqCheck (x.eqCheck
 theorem wrapI24_sx2 (X : U256) :
     Blanc.CL.wrapI 24 (U256.signextend (Bytes.toU256 [2]) X).toNat = (X.toInt).bmod (2 ^ 24) := by
   rw [wrapI_eq_bmod (by decide), bmod_toNat_eq _ (by decide), toInt_sx2, Int.bmod_bmod]
-
-theorem U256.sub_eq_zero_iff' {x y : U256} : x - y = 0 ↔ x = y := by
-  constructor
-  · intro h
-    have h1 : encode x - encode y = 0 := by rw [← encode_sub, h]; rfl
-    have h2 : encode x = encode y := by
-      have := congrArg (· + encode y) h1
-      rw [BitVec.sub_add_cancel] at this
-      rw [this]; exact BitVec.zero_add _
-    apply U256.toNat_inj
-    rw [← encode_toNat, h2, encode_toNat]
-  · rintro rfl
-    apply U256.toNat_inj
-    rw [← encode_toNat, encode_sub, BitVec.sub_self]
-    rfl
-
-theorem toNat_add_lt (x y : U256) : (x + y).toNat = (x.toNat + y.toNat) % 2 ^ 256 := by
-  rw [U256.toNat_add, Nat.lowBits_eq]
 
 /-- **Checked `uint256` addition on the bytes** (`c124`). -/
 theorem c124_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
@@ -229,23 +194,6 @@ theorem c185_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Fram
     rw [if_pos hlt, he]
   · intro nx _ hs _ _ _
     exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
-
-theorem sgtCheck_eq (x y : U256) : U256.sgtCheck x y = if y.toInt < x.toInt then 1 else 0 := by
-  by_cases h : y.toInt < x.toInt
-  · rw [if_pos h]
-    unfold U256.sgtCheck
-    rw [if_pos (U256.signedGt_iff_toInt_lt.mpr h)]
-  · rw [if_neg h]
-    exact U256.sgtCheck_eq_zero_iff.mpr h
-
-/-- `bmod 2^256` of a sum of two `int256` values, by the side it wraps. -/
-theorem bmod256_add {X Y : Int} (hx1 : -2 ^ 255 ≤ X) (hx2 : X < 2 ^ 255) (hy1 : -2 ^ 255 ≤ Y)
-    (hy2 : Y < 2 ^ 255) :
-    (X + Y).bmod (2 ^ 256) =
-      if 2 ^ 255 ≤ X + Y then X + Y - 2 ^ 256 else if X + Y < -2 ^ 255 then X + Y + 2 ^ 256 else X + Y := by
-  rw [Int.bmod_def]
-  norm_num only at hx1 hx2 hy1 hy2 ⊢
-  split_ifs <;> omega
 
 /-- **Checked `int256` addition on the bytes** (`c173`): `x + y`, reverting (`Panic(0x11)`) on a
 signed overflow. -/

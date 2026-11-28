@@ -429,11 +429,6 @@ theorem seg108 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       rw [if_neg (by omega), if_neg (fun h => hZ0 (hZb.mpr h)), hr]
       exact hfin
 
-theorem toInt_toNat_of_nonneg {s0 : U256} (h : ¬ s0.toInt < 0) : s0.toInt.toNat = s0.toNat := by
-  unfold U256.toInt at h ⊢
-  have := U256.toNat_lt s0
-  split at h <;> omega
-
 /-- **`computeSwapStep` for an exact output on the bytes** (`amountRemaining ≥ 0`), from pc `0x507f`
 to `c97`, against `Blanc/CL`'s `SwapMath.computeSwapStep`. -/
 theorem cssOut {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}

@@ -28,7 +28,14 @@ structure IterLayout (s2 s9 s11 : U256) : Prop where
   d9_2 : s9.toNat + 0x100 ≤ s2.toNat ∨ s2.toNat + 0xa0 ≤ s9.toNat
   d11_2 : s11.toNat + 0x60 ≤ s2.toNat ∨ s2.toNat + 0xa0 ≤ s11.toNat
 
-/-- The words of the three structs the iteration reads. -/
+/-- **The bytes the iteration keeps**: above the scratch words, outside the `StepComputations` at
+`s9` (eight words) and the `SwapResult` at `s11` (three words). This covers the free pointer at
+`0x40`, the whole `SwapParams` at `s2` (`zeroForOne` at `s2 + 0x40` included) and the caller's
+memory. -/
+def IterKept (s9 s11 : U256) (j : Nat) : Prop :=
+  0x40 ≤ j ∧ (j < s9.toNat ∨ s9.toNat + 0x100 ≤ j) ∧ (j < s11.toNat ∨ s11.toNat + 0x60 ≤ j)
+
+/-- The words of the three structs the iteration reads, and the bytes it keeps (`out`). -/
 structure MemView where
   price : U256
   tick : U256
@@ -44,6 +51,8 @@ structure MemView where
   amt : U256
   spacing : U256
   limit : U256
+  /-- The bytes the iteration keeps (`IterKept`). -/
+  out : Nat → UInt8
 
 /-- Memory `M` holds the view `v` of the structs at `s2`, `s9`, `s11`. -/
 structure MemHas (M : Memory) (s2 s9 s11 : U256) (v : MemView) : Prop where
@@ -61,18 +70,31 @@ structure MemHas (M : Memory) (s2 s9 s11 : U256) (v : MemView) : Prop where
   amt : M.wordAt s2.toNat = v.amt
   spacing : M.wordAt (s2.toNat + 32) = v.spacing
   limit : M.wordAt (s2.toNat + 96) = v.limit
+  out : ∀ j, IterKept s9 s11 j → M.byteAt j = v.out j
 
 variable {M M' : Memory} {s2 s9 s11 : U256} {v : MemView}
 
 theorem MemHas.congr (h : MemHas M s2 s9 s11 v) (hb : M'.ByteEq M) : MemHas M' s2 s9 s11 v := by
-  constructor <;> rw [Memory.wordAt_eq_of_byteEq hb]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun j hj => (hb j).trans (h.out j hj)⟩ <;>
+    rw [Memory.wordAt_eq_of_byteEq hb]
   exacts [h.price, h.tick, h.liq, h.start, h.tn, h.init, h.pNext, h.ain, h.aout, h.fee, h.fg,
     h.amt, h.spacing, h.limit]
+
+/-- A word store the iteration makes leaves the bytes it keeps. -/
+theorem keptWrite {o : Nat → UInt8} (h : ∀ j, IterKept s9 s11 j → M.byteAt j = o j) {a : Nat}
+    (ha : ∀ j, IterKept s9 s11 j → j < a ∨ a + 32 ≤ j) (x : U256) :
+    ∀ j, IterKept s9 s11 j → (M.write a x.toBytes).byteAt j = o j := by
+  intro j hj
+  rcases ha j hj with h1 | h1
+  · rw [Memory.byteAt_write_of_lt h1]; exact h j hj
+  · rw [Memory.byteAt_write_of_ge (by rw [U256.length_toBytes]; exact h1)]; exact h j hj
 
 theorem MemHas.write_scratch (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) {i : Nat}
     (hi : i + 32 ≤ 0x40) (x : U256) : MemHas (M.write i x.toBytes) s2 s9 s11 v := by
   have := L.lo2; have := L.lo9; have := L.lo11
-  constructor <;> rw [Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    keptWrite h.out (fun j hj => by unfold IterKept at hj; omega) x⟩ <;>
+    rw [Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)]
   exacts [h.price, h.tick, h.liq, h.start, h.tn, h.init, h.pNext, h.ain, h.aout, h.fee, h.fg,
     h.amt, h.spacing, h.limit]
 
@@ -94,7 +116,8 @@ theorem MemHas.write_price (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11)
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.fg,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.amt,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.spacing,
-    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit⟩
+    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit,
+    keptWrite h.out (fun j hj => by unfold IterKept at hj; omega) x⟩
 
 theorem MemHas.write_tick (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (x : U256) :
     MemHas (M.write (s11.toNat + 32) x.toBytes) s2 s9 s11 { v with tick := x } := by
@@ -114,7 +137,8 @@ theorem MemHas.write_tick (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) 
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.fg,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.amt,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.spacing,
-    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit⟩
+    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit,
+    keptWrite h.out (fun j hj => by unfold IterKept at hj; omega) x⟩
 
 theorem MemHas.write_liq (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (x : U256) :
     MemHas (M.write (s11.toNat + 64) x.toBytes) s2 s9 s11 { v with liq := x } := by
@@ -134,7 +158,8 @@ theorem MemHas.write_liq (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.fg,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.amt,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.spacing,
-    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit⟩
+    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit,
+    keptWrite h.out (fun j hj => by unfold IterKept at hj; omega) x⟩
 
 theorem MemHas.write_start (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (x : U256) :
     MemHas (M.write s9.toNat x.toBytes) s2 s9 s11 { v with start := x } := by
@@ -154,7 +179,8 @@ theorem MemHas.write_start (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11)
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.fg,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.amt,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.spacing,
-    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit⟩
+    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit,
+    keptWrite h.out (fun j hj => by unfold IterKept at hj; omega) x⟩
 
 theorem MemHas.write_tn (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (x : U256) :
     MemHas (M.write (s9.toNat + 32) x.toBytes) s2 s9 s11 { v with tn := x } := by
@@ -174,7 +200,8 @@ theorem MemHas.write_tn (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (x
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.fg,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.amt,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.spacing,
-    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit⟩
+    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit,
+    keptWrite h.out (fun j hj => by unfold IterKept at hj; omega) x⟩
 
 theorem MemHas.write_init (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (x : U256) :
     MemHas (M.write (s9.toNat + 64) x.toBytes) s2 s9 s11 { v with init := x } := by
@@ -194,7 +221,8 @@ theorem MemHas.write_init (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) 
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.fg,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.amt,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.spacing,
-    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit⟩
+    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit,
+    keptWrite h.out (fun j hj => by unfold IterKept at hj; omega) x⟩
 
 theorem MemHas.write_pNext (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (x : U256) :
     MemHas (M.write (s9.toNat + 96) x.toBytes) s2 s9 s11 { v with pNext := x } := by
@@ -214,7 +242,8 @@ theorem MemHas.write_pNext (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11)
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.fg,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.amt,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.spacing,
-    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit⟩
+    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit,
+    keptWrite h.out (fun j hj => by unfold IterKept at hj; omega) x⟩
 
 theorem MemHas.write_ain (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (x : U256) :
     MemHas (M.write (s9.toNat + 128) x.toBytes) s2 s9 s11 { v with ain := x } := by
@@ -234,7 +263,8 @@ theorem MemHas.write_ain (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.fg,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.amt,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.spacing,
-    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit⟩
+    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit,
+    keptWrite h.out (fun j hj => by unfold IterKept at hj; omega) x⟩
 
 theorem MemHas.write_aout (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (x : U256) :
     MemHas (M.write (s9.toNat + 160) x.toBytes) s2 s9 s11 { v with aout := x } := by
@@ -254,7 +284,8 @@ theorem MemHas.write_aout (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) 
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.fg,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.amt,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.spacing,
-    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit⟩
+    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit,
+    keptWrite h.out (fun j hj => by unfold IterKept at hj; omega) x⟩
 
 theorem MemHas.write_fee (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (x : U256) :
     MemHas (M.write (s9.toNat + 192) x.toBytes) s2 s9 s11 { v with fee := x } := by
@@ -274,7 +305,8 @@ theorem MemHas.write_fee (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.fg,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.amt,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.spacing,
-    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit⟩
+    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit,
+    keptWrite h.out (fun j hj => by unfold IterKept at hj; omega) x⟩
 
 theorem MemHas.write_fg (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (x : U256) :
     MemHas (M.write (s9.toNat + 224) x.toBytes) s2 s9 s11 { v with fg := x } := by
@@ -294,7 +326,8 @@ theorem MemHas.write_fg (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11) (x
     Memory.wordAt_write_self _ _ _,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.amt,
     (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.spacing,
-    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit⟩
+    (Memory.wordAt_write_disjoint _ _ _ _ (by rw [U256.length_toBytes]; omega)).trans h.limit,
+    keptWrite h.out (fun j hj => by unfold IterKept at hj; omega) x⟩
 
 /-- A pointer plus a small literal offset, without wrapping. -/
 theorem addrB {p : U256} {bs : Bytes} {n : Nat} (hb : (Bytes.toU256 bs).toNat = n)
@@ -307,7 +340,8 @@ theorem MemHas.of_agree (h : MemHas M s2 s9 s11 v) (L : IterLayout s2 s9 s11)
   have := L.lo2; have := L.lo9; have := L.lo11
   have e : ∀ a, 0x40 ≤ a → M'.wordAt a = M.wordAt a := fun a ha =>
     Memory.wordAt_eq_of_agreeOn (fun j hj1 _ => hag j (by omega))
-  constructor <;> rw [e _ (by omega)]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    fun j hj => (hag j hj.1).trans (h.out j hj)⟩ <;> rw [e _ (by omega)]
   exacts [h.price, h.tick, h.liq, h.start, h.tn, h.init, h.pNext, h.ain, h.aout, h.fee, h.fg,
     h.amt, h.spacing, h.limit]
 
