@@ -1,5 +1,5 @@
 import Blanc.Uniswap.V4.Proof.SolvencyUndo
-import Blanc.Chain.Recipients
+import Blanc.Chain.RecipientsFacts
 import Blanc.Chain.AddrWords
 
 /-!
@@ -87,5 +87,20 @@ theorem wordAt_addrWord : WordAtAddrWordStatement := fun a => by
 theorem wordAt_addrWord0 : WordAtAddrWord0Statement := fun a rest => wordAddr_word0 a rest
 
 theorem wordAt_addrWord1 : WordAtAddrWord1Statement := fun a c => wordAddr_word1 a c
+
+end Blanc.V4.Proof
+
+namespace Blanc.V4.Proof
+
+open Jaune Blanc.Chain Blanc.V4
+
+/-! ## Proofs: the accounts an undoing keeps -/
+
+/-- **`undo_accounts` for every account**, with no creator premise (H7 with the guard). -/
+theorem undo_accounts_all : UndoAccountsAllStatement := by
+  intro hist a b w f cr raw pc st _ hhead hcom _ hwa hwb
+  obtain ⟨h1, h2⟩ := undo_world_all w.node f cr raw pc st hhead hcom
+  rw [hwa, hwb]
+  exact ⟨h1, h2⟩
 
 end Blanc.V4.Proof
