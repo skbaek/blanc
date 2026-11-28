@@ -334,14 +334,15 @@ private theorem spine_two_of_ran {n : Frame.Run.Node} (h : IsRanCall n = true) :
 
 /-- The return belonging to the child opened at a given call visit. Every intervening place
 lies on a strictly deeper frame path. -/
-theorem history_ran_return {hist : History} {a : hist.Place} {v : Frame.Run.Visit}
+theorem history_ran_return_paths {hist : History} {a : hist.Place} {v : Frame.Run.Visit}
     {f : Frame} {cr : Frame.Running} {raw : Except Fault Frame.Exit} {pc : Nat} {s : Frame.State}
     (hv : (hist.pt a).visit = some v) (head : v.node.head = .callRan f cr raw pc s)
     (hkept : (hist.pt a).kept = true) :
     ∃ b : hist.Place, a < b ∧ (hist.pt b).closes = true ∧ (hist.pt b).visit = none ∧
       (hist.pt b).kept = true ∧ (hist.pt b).restored = !Frame.settlementCommits f raw ∧
+      (hist.pt b).path = some v.path ∧
       ∀ j : hist.Place, a < j → j < b →
-        ∃ path, (hist.pt j).path = some path ∧ v.path.length < path.length := by
+        ∃ path, (hist.pt j).path = some path ∧ v.path.length < path.length ∧ v.path <+: path := by
   obtain ⟨entryAt, entry, d, hloc, he, hs, i, hn, hd, vEq⟩ := visit_on_spine hist a v hv
   let sp := Frame.Run.spine entry.node.run
   let P := spinePos entry.node.run
@@ -364,20 +365,35 @@ theorem history_ran_return {hist : History} {a : hist.Place} {v : Frame.Run.Visi
   have hp : v.path = entry.path := by
     have h := congrArg Frame.Run.Visit.path vEq
     exact h
-  obtain ⟨spaced, ⟨ret, atRet, hclose, hnoVisit, _, _, _, hretKept, _, effect⟩, inside⟩ :=
+  obtain ⟨spaced, ⟨ret, atRet, hclose, hnoVisit, _, _, hretPath, hretKept, _, effect⟩, inside⟩ :=
     (following i v.node next d d' hn hn' hd hd').2 ran
   have bound := (List.getElem?_eq_some_iff.mp atRet).1
   have retPoint := pt_of_getElem? atRet bound
+  have pathAtRet : ret.path = some v.path := by rw [hp]; exact hretPath
   refine ⟨⟨_, bound⟩, ?_, retPoint ▸ hclose, retPoint ▸ hnoVisit, retPoint ▸ hretKept.trans heKept,
-    retPoint ▸ (effect f cr raw pc s head).1, fun j h1 h2 => ?_⟩
+    retPoint ▸ (effect f cr raw pc s head).1, retPoint ▸ pathAtRet, fun j h1 h2 => ?_⟩
   · change a.val < entryAt.val + d' - 1
     omega
   · have hj1 : entryAt.val + d < j.val := by rw [hloc]; exact h1
     have hj2 : j.val + 1 < entryAt.val + d' := by
       change j.val < entryAt.val + d' - 1 at h2
       omega
-    obtain ⟨atJ, path, atPlace, pathAt, deeper, _⟩ := inside j.val hj1 hj2
+    obtain ⟨atJ, path, atPlace, pathAt, deeper, hprefix⟩ := inside j.val hj1 hj2
     rw [getElem?_pt hist j, Option.some.injEq] at atPlace
-    exact ⟨path, atPlace ▸ pathAt, hp ▸ deeper⟩
+    exact ⟨path, atPlace ▸ pathAt, hp ▸ deeper, hp ▸ hprefix⟩
+
+/-- The matching return and the strict path depth of its intervening places. -/
+theorem history_ran_return {hist : History} {a : hist.Place} {v : Frame.Run.Visit}
+    {f : Frame} {cr : Frame.Running} {raw : Except Fault Frame.Exit} {pc : Nat} {s : Frame.State}
+    (hv : (hist.pt a).visit = some v) (head : v.node.head = .callRan f cr raw pc s)
+    (hkept : (hist.pt a).kept = true) :
+    ∃ b : hist.Place, a < b ∧ (hist.pt b).closes = true ∧ (hist.pt b).visit = none ∧
+      (hist.pt b).kept = true ∧ (hist.pt b).restored = !Frame.settlementCommits f raw ∧
+      ∀ j : hist.Place, a < j → j < b →
+        ∃ path, (hist.pt j).path = some path ∧ v.path.length < path.length := by
+  obtain ⟨b, later, closes, visit, kept, restored, _, between⟩ := history_ran_return_paths hv head hkept
+  refine ⟨b, later, closes, visit, kept, restored, fun j hj hret => ?_⟩
+  obtain ⟨path, atPath, deeper, _⟩ := between j hj hret
+  exact ⟨path, atPath, deeper⟩
 
 end Blanc.Chain
