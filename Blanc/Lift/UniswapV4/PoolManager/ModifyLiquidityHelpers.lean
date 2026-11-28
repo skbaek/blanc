@@ -1918,7 +1918,8 @@ private theorem c62_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
   · intro nx _ hs hc hst hm
     exact error_revert_spec hs hc hst hm
 
-private theorem c139_revert_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+/-- When the callback reports failure, c139 cannot return to its caller. -/
+theorem c139_revert_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {a0 a1 retAddr ptr20 : U256}
     {rest : List U256} {mem : Memory}
     (hs : SFunc.RunSpine cert nd t_3fc3_c139 endN) (hc : nd.start.context = ctx)

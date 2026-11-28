@@ -198,7 +198,8 @@ private theorem message_step_spawn_eq_of_staticcall {ctx : CallContext} {s : Fra
         exact congrArg (fun m : Memory => m.extends [(ii.toNat, size.toNat), (oi.toNat, os.toNat)])
           hm_v
 
-private theorem message_step_done_eq_of_call {ctx : CallContext} {s s' : Frame.State}
+/-- A CALL returning immediately without a child pushes the failure flag. -/
+theorem message_step_done_eq_of_call {ctx : CallContext} {s s' : Frame.State}
     {gas target value ii size oi os : U256} {rest : List U256}
     (hs : s.stack = gas :: target :: value :: ii :: size :: oi :: os :: rest)
     (hn : ctx.block.rules.stateGas = none)
@@ -322,7 +323,8 @@ theorem message_step_spawn_eq_of_call {ctx : CallContext} {s : Frame.State}
             exact congrArg (fun m : Memory => m.extends [(ii.toNat, size.toNat), (oi.toNat, os.toNat)])
               hm_v
 
-private theorem resume_call_result {rules : ForkRules} {pending : Pending} {cp s' : Frame.State}
+/-- The CALL status, world and returned bytes after resuming from the child. -/
+theorem resume_call_result {rules : ForkRules} {pending : Pending} {cp s' : Frame.State}
     {r : Frame.Result} {oi os : Nat}
     (hn : rules.stateGas = none) (htgt : pending.target = .call oi os)
     (hr : resume rules pending cp r = .ok (.ok s')) :

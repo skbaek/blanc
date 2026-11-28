@@ -14,12 +14,12 @@ open Jaune Blanc.Lift
 
 variable [origin : SpineOrigin]
 
-/-- The entries of the swap allocator, fee check and iteration callees, closed under their own calls: every
+/-- The entries of the swap allocator, hook reply decoder, fee check and iteration callees, closed under their own calls: every
 returning path keeps the world. -/
 def noWorldWriteEntries : List Nat :=
-  [63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 118, 119,
+  [54, 55, 56, 57, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 118, 119,
    120, 121, 124, 151, 153, 158, 160, 161, 164, 172, 173, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 187,
-   191, 192, 201]
+   191, 192, 195, 201]
 
 def noWorldWriteMask : List Bool :=
   maskOfList cert.prog.length noWorldWriteEntries
