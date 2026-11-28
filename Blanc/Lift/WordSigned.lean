@@ -57,6 +57,35 @@ theorem encode_not (x : U256) : encode (~~~x) = ~~~encode x := by
   apply BitVec.eq_of_toNat_eq
   rw [encode_toNat, BitVec.toNat_not, encode_toNat, U256.toNat_not]
 
+/-! ### `XOR` -/
+
+theorem U128.toNat_xor (x y : U128) : (x ^^^ y).toNat = x.toNat ^^^ y.toNat := by
+  rcases x with ⟨a, b⟩
+  rcases y with ⟨c, d⟩
+  change ((a ^^^ c).toNat <<< 64 ||| (b ^^^ d).toNat) =
+    ((a.toNat <<< 64) ||| b.toNat) ^^^ ((c.toNat <<< 64) ||| d.toNat)
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [testBit_join (UInt64.toNat_lt _), Nat.testBit_xor, testBit_join (UInt64.toNat_lt _),
+    testBit_join (UInt64.toNat_lt _), UInt64.toNat_xor, UInt64.toNat_xor]
+  split <;> simp only [Nat.testBit_xor]
+
+theorem U256.toNat_xor (x y : U256) : (x ^^^ y).toNat = x.toNat ^^^ y.toNat := by
+  rcases x with ⟨a, b⟩
+  rcases y with ⟨c, d⟩
+  change ((a ^^^ c).toNat <<< 128 ||| (b ^^^ d).toNat) =
+    ((a.toNat <<< 128) ||| b.toNat) ^^^ ((c.toNat <<< 128) ||| d.toNat)
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [testBit_join U128.toNat_lt, Nat.testBit_xor, testBit_join U128.toNat_lt,
+    testBit_join U128.toNat_lt, U128.toNat_xor, U128.toNat_xor]
+  split <;> simp only [Nat.testBit_xor]
+
+theorem encode_xor (x y : U256) : encode (U256.xor x y) = encode x ^^^ encode y := by
+  apply BitVec.eq_of_toNat_eq
+  rw [encode_toNat, BitVec.toNat_xor, encode_toNat, encode_toNat]
+  exact U256.toNat_xor x y
+
 /-! ### `SHL` -/
 
 theorem U256.shiftLeft_eq (a b : U128) (os : Nat) :
