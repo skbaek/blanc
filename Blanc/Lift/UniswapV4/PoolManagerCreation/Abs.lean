@@ -36,6 +36,8 @@ structure Env where
   recipient : Address
   value : Option U256
   code : ByteArray
+  /-- The code's size, given separately so that running the interpreter never reads the code. -/
+  codeSize : Nat
 
 def AWrite.len : AWrite → Nat
   | .bytes bs => bs.length
@@ -54,6 +56,13 @@ theorem AWrite.length_bytesOf (env : Env) (w : AWrite) : (w.bytesOf env).length 
 def readW (env : Env) : List (Nat × AWrite) → Nat → UInt8
   | [], _ => 0
   | (i, w) :: ws, k => if i ≤ k ∧ k < i + w.len then (w.bytesOf env).getD (k - i) 0 else readW env ws k
+
+/-- The byte at a position when the write covering it is literal (or none covers it): `none` when
+the newest covering write is a code copy, whose bytes the interpreter does not read. -/
+def readKnown : List (Nat × AWrite) → Nat → Option UInt8
+  | [], _ => some 0
+  | (i, .bytes bs) :: ws, k => if i ≤ k ∧ k < i + bs.length then some (bs.getD (k - i) 0) else readKnown ws k
+  | (i, .code _ n) :: ws, k => if i ≤ k ∧ k < i + n then none else readKnown ws k
 
 structure AState where
   stack : List (Option U256)
@@ -103,7 +112,7 @@ def absStep (env : Env) : NextOp → AState → Option AState
     | x :: rest => some ⟨x.map (~~~ ·) :: rest, a.writes⟩
     | [] => none
   | .plain .callvalue, a => some ⟨env.value :: a.stack, a.writes⟩
-  | .plain .codesize, a => some ⟨some env.code.size.toU256 :: a.stack, a.writes⟩
+  | .plain .codesize, a => some ⟨some env.codeSize.toU256 :: a.stack, a.writes⟩
   | .plain .address, a => some ⟨some env.recipient.toU256 :: a.stack, a.writes⟩
   | .plain .mstore, a =>
     match a.stack with
@@ -112,7 +121,7 @@ def absStep (env : Env) : NextOp → AState → Option AState
   | .plain .mload, a =>
     match a.stack with
     | some i :: rest =>
-      some ⟨some (Bytes.toU256 ((List.range 32).map fun t => readW env a.writes (i.toNat + t))) :: rest,
+      some ⟨(((List.range 32).mapM fun t => readKnown a.writes (i.toNat + t)).map Bytes.toU256) :: rest,
         a.writes⟩
     | _ => none
   | .plain .codecopy, a =>
@@ -142,11 +151,13 @@ inductive AOut where
   | rev
 deriving DecidableEq
 
-/-- Run a tree abstractly; `fuel` bounds the entries entered by jumps. -/
+/-- Run a tree abstractly; `fuel` bounds the nodes visited (structural, so the kernel evaluates
+it). -/
 def absRun (env : Env) (fs : List SFunc) : Nat → SFunc → AState → Option (List AOut)
-  | fuel, .next n f, a => (absStep env n a).bind (absRun env fs fuel f)
-  | fuel, .dest f, a => absRun env fs fuel f a
-  | fuel, .branch f g, a =>
+  | 0, _, _ => none
+  | fuel + 1, .next n f, a => (absStep env n a).bind (absRun env fs fuel f)
+  | fuel + 1, .dest f, a => absRun env fs fuel f a
+  | fuel + 1, .branch f g, a =>
     match a.stack with
     | _ :: some w :: rest =>
       if w = 0 then absRun env fs fuel f ⟨rest, a.writes⟩ else absRun env fs fuel g ⟨rest, a.writes⟩
@@ -157,23 +168,22 @@ def absRun (env : Env) (fs : List SFunc) : Nat → SFunc → AState → Option (
   | fuel + 1, .branchTo f k, a =>
     match a.stack with
     | _ :: some w :: rest =>
-      if w = 0 then absRun env fs (fuel + 1) f ⟨rest, a.writes⟩
+      if w = 0 then absRun env fs fuel f ⟨rest, a.writes⟩
       else (fs[k]?).bind fun g => absRun env fs fuel g ⟨rest, a.writes⟩
     | _ :: none :: rest =>
-      (absRun env fs (fuel + 1) f ⟨rest, a.writes⟩).bind fun x =>
+      (absRun env fs fuel f ⟨rest, a.writes⟩).bind fun x =>
         ((fs[k]?).bind fun g => absRun env fs fuel g ⟨rest, a.writes⟩).map fun y => x ++ y
     | _ => none
   | fuel + 1, .jump k, a =>
     match a.stack with
     | _ :: rest => (fs[k]?).bind fun g => absRun env fs fuel g ⟨rest, a.writes⟩
     | [] => none
-  | _, .last .return_, a =>
+  | _ + 1, .last .return_, a =>
     match a.stack with
     | some o :: some n :: _ => some [.ret o.toNat n.toNat a.writes]
     | _ => none
-  | _, .last .revert, _ => some [.rev]
-  | _, _, _ => none
-termination_by fuel f => (fuel, sizeOf f)
+  | _ + 1, .last .revert, _ => some [.rev]
+  | _ + 1, _, _ => none
 
 /-- What an abstract outcome says of a concrete exit. -/
 def OutMatch (env : Env) (T0 : TransientStorage) (D0 : AddressSet) : AOut → Frame.Exit → Prop

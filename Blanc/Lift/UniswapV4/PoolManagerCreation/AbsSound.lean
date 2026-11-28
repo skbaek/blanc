@@ -364,11 +364,50 @@ theorem mem_write {env : Env} {ws : List (Nat × AWrite)} {m : Memory}
     byteAt (m.write i (w.bytesOf env)) k = readW env ((i, w) :: ws) k := by
   rw [Blanc.Lift.Memory.byteAt_write, readW_cons, AWrite.length_bytesOf, hm]
 
+theorem readKnown_sound (env : Env) :
+    ∀ (ws : List (Nat × AWrite)) (k : Nat) (b : UInt8), readKnown ws k = some b → readW env ws k = b := by
+  intro ws
+  induction ws with
+  | nil => intro k b h; exact (Option.some.inj h)
+  | cons p ws ih =>
+    intro k b h
+    obtain ⟨i, w⟩ := p
+    cases w with
+    | bytes bs =>
+      simp only [readKnown] at h
+      rw [readW_cons]
+      split at h
+      · rename_i hk
+        exact (if_pos hk).trans (Option.some.inj h)
+      · rename_i hk
+        exact (if_neg hk).trans (ih k b h)
+    | code o n =>
+      simp only [readKnown] at h
+      rw [readW_cons]
+      split at h
+      · cases h
+      · rename_i hk
+        exact (if_neg hk).trans (ih k b h)
+
+theorem mapM_readKnown {env : Env} {ws : List (Nat × AWrite)} {f : Nat → Nat} :
+    ∀ {l : List Nat} {bs : List UInt8}, l.mapM (fun t => readKnown ws (f t)) = some bs →
+      bs = l.map (fun t => readW env ws (f t)) := by
+  intro l
+  induction l with
+  | nil => intro bs h; exact (Option.some.inj h).symm
+  | cons t l ih =>
+    intro bs h
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at h
+    obtain ⟨b, hb, bs', hbs', rfl⟩ := h
+    rw [List.map_cons, readKnown_sound env ws _ b hb, ih hbs']
+
 /-- What the context must agree with. -/
 structure EnvOk (env : Env) (ctx : CallContext) : Prop where
   recipient : ctx.recipient = env.recipient
   value : ∀ v, env.value = some v → ctx.value = v
   code : ctx.code = env.code
+  codeSize : ctx.code.size = env.codeSize
 
 theorem bin_sound {env : Env} {T0 : TransientStorage} {D0 : AddressSet} {ctx : CallContext}
     {s s' : Frame.State} {op : PlainOp} {f : U256 → U256 → U256} {cost : Nat}
@@ -480,7 +519,7 @@ theorem absStep_sound {env : Env} {T0 : TransientStorage} {D0 : AddressSet} {ctx
     cases ha
     obtain ⟨v, hv, hst, hmem, hk⟩ := step_word0 (op := .codesize) rfl run
     exact push_sound hr hst hmem hk _ fun x hx => by
-      rw [← Option.some.inj hx, hv, hctx.code]
+      rw [← Option.some.inj hx, hv, hctx.codeSize]
   · -- address
     cases ha
     obtain ⟨v, hv, hst, hmem, hk⟩ := step_word0 (op := .address) rfl run
@@ -527,7 +566,8 @@ theorem absStep_sound {env : Env} {T0 : TransientStorage} {D0 : AddressSet} {ctx
     · rw [hout]
       refine matches_cons ?_ hrest
       intro z hz
-      rw [← Option.some.inj hz, Blanc.Lift.Memory.read_fst, ← hi i rfl]
+      obtain ⟨bs, hbs, rfl⟩ := Option.map_eq_some_iff.mp hz
+      rw [Blanc.Lift.Memory.read_fst, ← hi i rfl, mapM_readKnown hbs]
       congr 1
       apply List.map_congr_left
       intro t _
@@ -677,36 +717,42 @@ theorem absRun_sound {env : Env} {T0 : TransientStorage} {D0 : AddressSet} {ctx 
   induction run with
   | zero d pop _ ih =>
     intro e he fuel a outs hr ha
-    unfold absRun at ha
-    split at ha
-    · rename_i od w rest hst
-      obtain ⟨hw, hr'⟩ := rel_pop2 hr pop hst
-      rw [if_pos (hw w rfl)] at ha
-      exact ih e he fuel _ outs hr' ha
-    · rename_i od rest hst
-      obtain ⟨-, hr'⟩ := rel_pop2 hr pop hst
-      obtain ⟨x, hx, ha⟩ := Option.bind_eq_some_iff.mp ha
-      obtain ⟨y, -, rfl⟩ := Option.map_eq_some_iff.mp ha
-      exact outs_append_left (ih e he fuel _ x hr' hx)
-    · cases ha
+    cases fuel with
+    | zero => simp only [absRun] at ha; cases ha
+    | succ fuel =>
+        unfold absRun at ha
+        split at ha
+        · rename_i od w rest hst
+          obtain ⟨hw, hr'⟩ := rel_pop2 hr pop hst
+          rw [if_pos (hw w rfl)] at ha
+          exact ih e he fuel _ outs hr' ha
+        · rename_i od rest hst
+          obtain ⟨-, hr'⟩ := rel_pop2 hr pop hst
+          obtain ⟨x, hx, ha⟩ := Option.bind_eq_some_iff.mp ha
+          obtain ⟨y, -, rfl⟩ := Option.map_eq_some_iff.mp ha
+          exact outs_append_left (ih e he fuel _ x hr' hx)
+        · cases ha
   | succ d w hnz pop _ ih =>
     intro e he fuel a outs hr ha
-    unfold absRun at ha
-    split at ha
-    · rename_i od w' rest hst
-      obtain ⟨hw, hr'⟩ := rel_pop2 hr pop hst
-      rw [if_neg (by rw [hw w' rfl]; exact hnz)] at ha
-      exact ih e he fuel _ outs hr' ha
-    · rename_i od rest hst
-      obtain ⟨-, hr'⟩ := rel_pop2 hr pop hst
-      obtain ⟨x, -, ha⟩ := Option.bind_eq_some_iff.mp ha
-      obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.mp ha
-      exact outs_append_right (ih e he fuel _ y hr' hy)
-    · cases ha
+    cases fuel with
+    | zero => simp only [absRun] at ha; cases ha
+    | succ fuel =>
+        unfold absRun at ha
+        split at ha
+        · rename_i od w' rest hst
+          obtain ⟨hw, hr'⟩ := rel_pop2 hr pop hst
+          rw [if_neg (by rw [hw w' rfl]; exact hnz)] at ha
+          exact ih e he fuel _ outs hr' ha
+        · rename_i od rest hst
+          obtain ⟨-, hr'⟩ := rel_pop2 hr pop hst
+          obtain ⟨x, -, ha⟩ := Option.bind_eq_some_iff.mp ha
+          obtain ⟨y, hy, rfl⟩ := Option.map_eq_some_iff.mp ha
+          exact outs_append_right (ih e he fuel _ y hr' hy)
+        · cases ha
   | toZero d pop _ ih =>
     intro e he fuel a outs hr ha
     cases fuel with
-    | zero => unfold absRun at ha; cases ha
+    | zero => simp only [absRun] at ha; cases ha
     | succ fuel =>
       unfold absRun at ha
       split at ha
@@ -723,7 +769,7 @@ theorem absRun_sound {env : Env} {T0 : TransientStorage} {D0 : AddressSet} {ctx 
   | toSucc d w hnz lookup pop _ ih =>
     intro e he fuel a outs hr ha
     cases fuel with
-    | zero => unfold absRun at ha; cases ha
+    | zero => simp only [absRun] at ha; cases ha
     | succ fuel =>
       unfold absRun at ha
       split at ha
@@ -740,46 +786,55 @@ theorem absRun_sound {env : Env} {T0 : TransientStorage} {D0 : AddressSet} {ctx 
       · cases ha
   | @last s l e' h =>
     intro e he fuel a outs hr ha
-    cases he
-    cases l
-    case return_ =>
-      unfold absRun at ha
-      split at ha
-      · rename_i oo on rest hst
-        cases ha
-        have hm := hr.stack
-        rw [hst] at hm
-        obtain ⟨ov, vs, hs, hov, hm1⟩ := matches_cons_inv hm
-        obtain ⟨nv, rv, rfl, hnv, -⟩ := matches_cons_inv hm1
-        refine ⟨_, List.mem_singleton_self _, ?_⟩
-        intro out s' hfin
-        obtain ⟨hout, hk⟩ := halt_return hs h out s' hfin
-        refine ⟨?_, hr.inv.of_keeps hk⟩
-        rw [hout, Blanc.Lift.Memory.read_fst, ← hov oo rfl, ← hnv on rfl]
-        apply List.map_congr_left
-        intro t _
-        exact hr.memory _
-      · cases ha
-    case revert =>
-      unfold absRun at ha
-      cases ha
-      exact ⟨_, List.mem_singleton_self _, halt_revert h⟩
-    all_goals (simp only [absRun] at ha; cases ha)
+    cases fuel with
+    | zero => simp only [absRun] at ha; cases ha
+    | succ fuel =>
+        cases he
+        cases l
+        case return_ =>
+          unfold absRun at ha
+          split at ha
+          · rename_i oo on rest hst
+            cases ha
+            have hm := hr.stack
+            rw [hst] at hm
+            obtain ⟨ov, vs, hs, hov, hm1⟩ := matches_cons_inv hm
+            obtain ⟨nv, rv, rfl, hnv, -⟩ := matches_cons_inv hm1
+            refine ⟨_, List.mem_singleton_self _, ?_⟩
+            intro out s' hfin
+            obtain ⟨hout, hk⟩ := halt_return hs h out s' hfin
+            refine ⟨?_, hr.inv.of_keeps hk⟩
+            rw [hout, Blanc.Lift.Memory.read_fst, ← hov oo rfl, ← hnv on rfl]
+            apply List.map_congr_left
+            intro t _
+            exact hr.memory _
+          · cases ha
+        case revert =>
+          unfold absRun at ha
+          cases ha
+          exact ⟨_, List.mem_singleton_self _, halt_revert h⟩
+        all_goals (simp only [absRun] at ha; cases ha)
   | next h _ ih =>
     intro e he fuel a outs hr ha
-    unfold absRun at ha
-    obtain ⟨a', ha', ha⟩ := Option.bind_eq_some_iff.mp ha
-    exact ih e he fuel a' outs (absStep_sound hctx (hP h) hr ha') ha
+    cases fuel with
+    | zero => simp only [absRun] at ha; cases ha
+    | succ fuel =>
+        unfold absRun at ha
+        obtain ⟨a', ha', ha⟩ := Option.bind_eq_some_iff.mp ha
+        exact ih e he fuel a' outs (absStep_sound hctx (hP h) hr ha') ha
   | dest burn _ ih =>
     intro e he fuel a outs hr ha
-    unfold absRun at ha
-    obtain ⟨hst, hmem, hk⟩ := burn_facts burn
-    exact ih e he fuel a outs ⟨by rw [hst]; exact hr.stack,
-      fun k => by rw [mem_of_eq hmem]; exact hr.memory k, hr.inv.of_keeps hk⟩ ha
+    cases fuel with
+    | zero => simp only [absRun] at ha; cases ha
+    | succ fuel =>
+        unfold absRun at ha
+        obtain ⟨hst, hmem, hk⟩ := burn_facts burn
+        exact ih e he fuel a outs ⟨by rw [hst]; exact hr.stack,
+          fun k => by rw [mem_of_eq hmem]; exact hr.memory k, hr.inv.of_keeps hk⟩ ha
   | jump d lookup pop _ ih =>
     intro e he fuel a outs hr ha
     cases fuel with
-    | zero => unfold absRun at ha; cases ha
+    | zero => simp only [absRun] at ha; cases ha
     | succ fuel =>
       unfold absRun at ha
       split at ha
@@ -793,15 +848,24 @@ theorem absRun_sound {env : Env} {T0 : TransientStorage} {D0 : AddressSet} {ctx 
     cases he
   | callHalt d lookup pop _ ih =>
     intro e he fuel a outs hr ha
-    unfold absRun at ha
-    cases ha
+    cases fuel with
+    | zero => simp only [absRun] at ha; cases ha
+    | succ fuel =>
+        unfold absRun at ha
+        cases ha
   | callRet d lookup pop _ _ ih1 ih2 =>
     intro e he fuel a outs hr ha
-    unfold absRun at ha
-    cases ha
+    cases fuel with
+    | zero => simp only [absRun] at ha; cases ha
+    | succ fuel =>
+        unfold absRun at ha
+        cases ha
   | pcAt h hpc _ ih =>
     intro e he fuel a outs hr ha
-    unfold absRun at ha
-    cases ha
+    cases fuel with
+    | zero => simp only [absRun] at ha; cases ha
+    | succ fuel =>
+        unfold absRun at ha
+        cases ha
 
 end Blanc.Lift.Abs

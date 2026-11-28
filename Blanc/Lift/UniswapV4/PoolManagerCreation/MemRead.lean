@@ -21,8 +21,8 @@ theorem array_getD_set {a : Array UInt8} {i : Nat} {y : UInt8} (h : i < a.size) 
     (a.set i y h).getD k 0 = if k = i then y else a.getD k 0 := by
   simp only [Array.getD_eq_getD_getElem?, Array.getElem?_set]
   by_cases hk : k = i
-  · subst hk; simp [h]
-  · simp [Ne.symm hk, hk]
+  · subst hk; simp only [↓reduceIte, Option.getD_some]
+  · simp only [Ne.symm hk, ↓reduceIte, hk]
 
 theorem array_getD_writeIfInBounds :
     ∀ (ys : List UInt8) (a : Array UInt8) (n k : Nat),
@@ -42,11 +42,11 @@ theorem array_getD_writeIfInBounds :
       by_cases hk : k = n
       · subst hk
         have h1 : ¬ (k + 1 ≤ k) := by omega
-        have h2 : k ≤ k ∧ k < k + (y :: ys).length ∧ k < a.size := by simp; omega
+        have h2 : k ≤ k ∧ k < k + (y :: ys).length ∧ k < a.size := by simp only [List.length_cons]; omega
         rw [if_neg (by omega), if_pos h2, Nat.sub_self, if_pos rfl]
         rfl
       · by_cases hr : n + 1 ≤ k ∧ k < n + 1 + ys.length ∧ k < a.size
-        · have h2 : n ≤ k ∧ k < n + (y :: ys).length ∧ k < a.size := by simp; omega
+        · have h2 : n ≤ k ∧ k < n + (y :: ys).length ∧ k < a.size := by simp only [List.length_cons]; omega
           rw [if_pos hr, if_pos h2]
           obtain ⟨j, rfl⟩ : ∃ j, k = n + 1 + j := ⟨k - (n + 1), by omega⟩
           rw [show n + 1 + j - n = j + 1 by omega, show n + 1 + j - (n + 1) = j by omega]
@@ -79,17 +79,23 @@ theorem array_getD_copyIfInBounds (xs ys : Array UInt8) (k : Nat) :
         simp only [Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds]
         by_cases hk : k = n
         · subst hk
-          by_cases ha : k < a.size <;> simp [ha]
-        · simp [Ne.symm hk, hk]
+          by_cases ha : k < a.size <;> simp only [↓reduceIte, ha, Option.getD_some, and_self, Option.getD_none, and_false, not_false_eq_true, getElem?_neg]
+        · simp only [Ne.symm hk, ↓reduceIte, hk, false_and]
       rw [hset]
       by_cases hk : k = n
       · subst hk
         have h1 : ¬ (k + 1 ≤ k) := by omega
         by_cases ha : k < a.size
-        · simp [ha]
-        · simp [ha]
+        · simp only [add_le_iff_nonpos_right, nonpos_iff_eq_zero, one_ne_zero, ha, and_true,
+            false_and, ↓reduceIte, and_self, Std.le_refl, List.length_cons, lt_add_iff_pos_right,
+            add_pos_iff, zero_lt_one, or_true, tsub_self, List.getD_eq_getElem?_getD, getElem?_pos,
+            List.getElem_cons_zero, Option.getD_some]
+        · simp only [add_le_iff_nonpos_right, nonpos_iff_eq_zero, one_ne_zero, ha, and_false,
+            and_self, ↓reduceIte, Array.getD_eq_getD_getElem?, not_false_eq_true, getElem?_neg,
+            Option.getD_none, Std.le_refl, List.length_cons, lt_add_iff_pos_right, add_pos_iff,
+            zero_lt_one, or_true]
       · by_cases hr : n + 1 ≤ k ∧ k < n + 1 + l.length ∧ k < a.size
-        · have h2 : n ≤ k ∧ k < n + (x :: l).length ∧ k < a.size := by simp; omega
+        · have h2 : n ≤ k ∧ k < n + (x :: l).length ∧ k < a.size := by simp only [List.length_cons]; omega
           rw [if_pos hr, if_pos h2]
           obtain ⟨j, rfl⟩ : ∃ j, k = n + 1 + j := ⟨k - (n + 1), by omega⟩
           rw [show n + 1 + j - n = j + 1 by omega, show n + 1 + j - (n + 1) = j by omega]
@@ -97,7 +103,7 @@ theorem array_getD_copyIfInBounds (xs ys : Array UInt8) (k : Nat) :
         · have h2 : ¬ (n ≤ k ∧ k < n + (x :: l).length ∧ k < a.size) := by
             simp only [List.length_cons]; omega
           rw [if_neg hr, if_neg h2]
-          simp [hk]
+          simp only [hk, false_and, ↓reduceIte, Array.getD_eq_getD_getElem?]
   unfold Array.copyIfInBounds
   dsimp only
   rw [← Array.foldl_toList, key]
