@@ -42,25 +42,25 @@ theorem startAt_zero (C : ByteArray) : StartAt C 0 := by
   unfold StartAt
   rcases h : C.data.toList with _ | ⟨b, bs⟩
   · left
-    rw [ByteArray.size_eq_length, h]; simp
-  · right; simp [starts]
+    rw [ByteArray.size_eq_length, h]; exact Nat.le_refl _
+  · right; rfl
 
 private theorem starts_skip : ∀ (bs : List UInt8) (k : Nat), k < bs.length → (starts bs k).getD k false = true
-  | [], _, h => by simp at h
-  | b :: bs, 0, _ => by simp [starts]
+  | [], _, h => absurd h (Nat.not_lt_zero _)
+  | b :: bs, 0, _ => rfl
   | b :: bs, k + 1, h => by
     simp only [starts, List.getD_cons_succ]
-    exact starts_skip bs k (by simp at h; omega)
+    exact starts_skip bs k (Nat.lt_of_succ_lt_succ h)
 
 theorem starts_next : ∀ (xs : List UInt8) (n p : Nat), (starts xs n).getD p false = true →
     ∃ h : p < xs.length, xs.length ≤ p + 1 + pushWidth xs[p] ∨
       (starts xs n).getD (p + 1 + pushWidth xs[p]) false = true
-  | [], _, p, h => by simp [starts] at h
-  | b :: bs, n + 1, 0, h => by simp [starts] at h
+  | [], _, p, h => by simp only [starts, List.getD_nil, Bool.false_eq_true] at h
+  | b :: bs, n + 1, 0, h => by simp only [starts, List.getD_cons_zero, Bool.false_eq_true] at h
   | b :: bs, n + 1, q + 1, h => by
     simp only [starts, List.getD_cons_succ] at h
     obtain ⟨hq, hr⟩ := starts_next bs n q h
-    refine ⟨by simp; omega, ?_⟩
+    refine ⟨Nat.succ_lt_succ hq, ?_⟩
     simp only [List.getElem_cons_succ, List.length_cons]
     rcases hr with hr | hr
     · left; omega
@@ -69,7 +69,7 @@ theorem starts_next : ∀ (xs : List UInt8) (n p : Nat), (starts xs n).getD p fa
       simp only [starts, List.getD_cons_succ]
       exact hr
   | b :: bs, 0, 0, _ => by
-    refine ⟨by simp, ?_⟩
+    refine ⟨Nat.zero_lt_succ _, ?_⟩
     simp only [List.getElem_cons_zero, List.length_cons]
     by_cases hk : pushWidth b < bs.length
     · right
@@ -80,7 +80,7 @@ theorem starts_next : ∀ (xs : List UInt8) (n p : Nat), (starts xs n).getD p fa
   | b :: bs, 0, q + 1, h => by
     simp only [starts, List.getD_cons_succ] at h
     obtain ⟨hq, hr⟩ := starts_next bs (pushWidth b) q h
-    refine ⟨by simp; omega, ?_⟩
+    refine ⟨Nat.succ_lt_succ hq, ?_⟩
     simp only [List.getElem_cons_succ, List.length_cons]
     rcases hr with hr | hr
     · left; omega
@@ -99,20 +99,20 @@ def startsAll (P : UInt8 → Option UInt8 → Bool) : List Bool → List UInt8 �
 theorem startsAll_spec {P : UInt8 → Option UInt8 → Bool} :
     ∀ (ss : List Bool) (xs : List UInt8), startsAll P ss xs = true →
       ∀ p (hp : p < xs.length), ss.getD p false = true → P xs[p] xs[p + 1]? = true
-  | [], _, _, p, _, hs => by simp at hs
-  | _ :: _, [], _, p, hp, _ => by simp at hp
+  | [], _, _, p, _, hs => by simp only [List.getD_nil, Bool.false_eq_true] at hs
+  | _ :: _, [], _, p, hp, _ => absurd hp (Nat.not_lt_zero _)
   | s :: ss, b :: bs, h, 0, _, hs => by
     simp only [startsAll, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
     simp only [List.getD_cons_zero] at hs
     rcases h.1 with h1 | h1
     · rw [hs] at h1; cases h1
     · simp only [List.getElem_cons_zero, zero_add, List.getElem?_cons_succ]
-      cases bs <;> simpa using h1
+      cases bs <;> exact h1
   | s :: ss, b :: bs, h, q + 1, hp, hs => by
     simp only [startsAll, Bool.and_eq_true] at h
     simp only [List.getD_cons_succ] at hs
     simp only [List.getElem_cons_succ, List.getElem?_cons_succ]
-    exact startsAll_spec ss bs h.2 q (by simp at hp; omega) hs
+    exact startsAll_spec ss bs h.2 q (Nat.lt_of_succ_lt_succ hp) hs
 
 /-! ## What `getOp` decodes at an in-range position -/
 
@@ -154,9 +154,9 @@ theorem getOp_spec (C : ByteArray) (p : Nat) (hp : p < C.size) :
     split at h
     · rename_i hc
       split at h
-      · cases h; exact .stack (by simp_all) ⟨_, .inl rfl⟩
-      · cases h; exact .stack (by simp_all) ⟨_, .inr (.inl rfl)⟩
-      · cases h; exact .stack (by simp_all) ⟨_, .inr (.inr rfl)⟩
+      · rename_i hb _; cases h; exact .stack (.inl hb) ⟨_, .inl rfl⟩
+      · rename_i hb _; cases h; exact .stack (.inr (.inl hb)) ⟨_, .inr (.inl rfl)⟩
+      · rename_i hb _; cases h; exact .stack (.inr (.inr hb)) ⟨_, .inr (.inr rfl)⟩
       · rename_i hne1 hne2 hne3
         rcases hpl : C[p].toPlainOp with _ | op <;> rw [hpl] at h <;> cases h
         exact .plain hc
@@ -171,7 +171,7 @@ theorem getOp_spec (C : ByteArray) (p : Nat) (hp : p < C.size) :
       exact .halt hm
     · rename_i hc
       cases h
-      exact .push hc (by simp [ByteArray.length_sliceD])
+      exact .push hc (by simp only [ByteArray.length_sliceD])
   refine ⟨fun x h => ?_, fun l h => ?_, fun n h => ?_, fun j h => ?_⟩
   · cases key _ h with
     | stack _ hi => obtain ⟨i, hi | hi | hi⟩ := hi <;> cases hi
@@ -227,11 +227,11 @@ theorem startOk_spec {C : ByteArray}
     obtain ⟨⟨⟨h2, h4⟩, hf⟩, hm⟩ := hP
     refine ⟨⟨fun h => hf (selfdestruct_byte _ (spec.2.1 _ h)), fun h => h4 (delegatecall_byte _ (spec.1 _ h)),
       fun h => h2 (callcode_byte _ (spec.1 _ h))⟩, fun x hx y hy => ?_⟩
-    have hmx : msgByte C[p] = true := by simp [msgByte, spec.1 _ hx]
+    have hmx : msgByte C[p] = true := by simp only [msgByte, spec.1 _ hx, Option.isSome_some]
     rcases hm with hm | hm
     · rw [hmx] at hm; cases hm
     · by_cases hq : p + 1 < C.size
-      · have hmy : msgByte C[p + 1] = true := by simp [msgByte, (getOp_spec C (p + 1) hq).1 _ hy]
+      · have hmy : msgByte C[p + 1] = true := by simp only [msgByte, (getOp_spec C (p + 1) hq).1 _ hy, Option.isSome_some]
         have hq' : p + 1 < C.data.toList.length := by rw [← ByteArray.size_eq_length]; exact hq
         rw [List.getElem?_eq_getElem hq', ← ByteArray.getElem_eq_toList C (p + 1) hq] at hm
         simp only [Option.map_some, Option.getD_some] at hm
@@ -244,7 +244,9 @@ theorem jumpOp_runCore_pc {pc : Nat} {ctx : CallContext} {s : Frame.State} {j : 
     {pc' : Nat} {s' : Frame.State} (h : JumpOp.runCore pc ctx s j = .ok (pc', s')) :
     pc' = pc + 1 ∨ jumpable ctx.code pc' = true := by
   cases j <;> simp only [JumpOp.runCore, bind, Except.bind, Except.assert] at h <;>
-    (repeat' split at h) <;> simp_all
+    (repeat' split at h) <;>
+    simp_all only [ite_eq_left_iff, Bool.not_eq_true, reduceCtorEq, imp_false, Bool.not_eq_false,
+      Except.ok.injEq, Prod.mk.injEq, or_true, true_or]
 
 /-- A step that goes on in the frame goes on after the operation, or at a jump's target. -/
 theorem step_next_pc {r : Frame.Running} {pc : Nat} {s : Frame.State}
@@ -316,8 +318,8 @@ theorem startAt_next {C : ByteArray} (hC : StartClosed C) {p : Nat} (hs : StartA
     rw [← ByteArray.getElem_eq_toList C p hp'] at hns hr
     rcases hb with hb | hb | hb | hb
     · rw [hb] at hns; cases hns
-    · rw [hb] at hns; simp at hns
-    · rw [hb] at hns; simp at hns
+    · rw [hb] at hns; exact absurd hns (by decide)
+    · rw [hb] at hns; exact absurd hns (by decide)
     · rw [hb, show p + (1 + pushWidth C[p]) = p + 1 + pushWidth C[p] by omega]
       rcases hr with hr | hr
       · left; rw [ByteArray.size_eq_length]; exact hr
