@@ -4,7 +4,7 @@ import Blanc.Uniswap.V4.FeeAccrual
 /-!
 # The freeze pins of the five v4 statements (rehearsal input)
 
-Read by `scripts/uniswap-freeze/freeze-digest.sh`, which runs the claim closure serializer
+Read by `scripts/statement-freeze/statement-freeze.sh`, which runs the claim closure serializer
 `scripts/ClaimPinHash.lean` (unmodified) on this file instead of `scripts/ClaimCheck.lean`.
 Not a library module: nothing imports it and no count moves.
 
@@ -12,8 +12,8 @@ The serializer hashes a pin's TYPE and the closure of the constants that type na
 reads a pin's value. Each statement `S : Prop` is a transparent definition, so a pin whose type is
 `S → S` names `S`, and the walk reaches `S`'s body and every definition beneath it (Blanc and
 Jaune in full, every other package by name at its pinned revision). The proof `id` contributes
-nothing. A pin written `example : Prop := S` would hash `Prop` alone (see
-`NegativeControl.lean`).
+nothing. A pin written `example : Prop := S` would hash `Prop` alone, and the check refuses
+it (its closure is empty and its key is not `stmt:<S>`).
 
 Each pin line starts with `example` (the serializer's pin regex) and is keyed `stmt:<S>`.
 -/
