@@ -1,16 +1,13 @@
-import Blanc.Lift.UniswapV4.PoolManagerCreation.Abs
+import Blanc.Lift.Abs
 
 /-!
 # Soundness of the abstract interpreter (`Abs.lean`)
 
 Per-family step facts over Jaune's rows (`WordRow.step_ok`, `ShuffleRow.step_ok`,
 `MemoryRow.step_ok`, `ReadRow.step_ok`, `LogRow.step_ok`, `SstoreRow.step_ok`), each stated with
-what the step keeps of the world and the substate; then `absStep_sound` and `absRun_sound`.
-Several of the stack facts restate the walk kit's `Blanc/Lift/StepFacts.lean` (`step_push`,
-`step_dup`, `step_swap`, `step_binary`, `step_sload`) with world and self-destruct conjuncts added:
-they were written while the kit's import `Blanc.Lift.MemFacts` was missing, and now duplicate the
-kit (present since the merge), pending the other host's hoist. The kit states no world or
-self-destruct fact for `SSTORE`, `LOG` or `SLOAD`, which these need.
+what the step keeps of the world and the substate (`Keeps s s'`, alongside `Blanc/Lift/StepFacts.lean`);
+then `absStep_sound` and `absRun_sound`, using `Blanc/Lift/MemFacts.lean` (`Memory.byteAt`,
+`Memory.byteAt_write`, `Memory.read_eq_map`).
 -/
 
 namespace Blanc.Lift.Abs
@@ -354,16 +351,16 @@ theorem Inv.of_keeps {env : Env} {T0 : TransientStorage} {D0 : AddressSet} {s s'
   storage := by rw [hk.1]; exact h.storage
 
 theorem mem_of_eq {s s' : Frame.State} (h : s'.memory = s.memory) (k : Nat) :
-    byteAt s'.memory k = byteAt s.memory k := by rw [h]
+    s'.memory.byteAt k = s.memory.byteAt k := by rw [h]
 
 theorem readW_cons (env : Env) (i : Nat) (w : AWrite) (ws : List (Nat × AWrite)) (k : Nat) :
     readW env ((i, w) :: ws) k =
       if i ≤ k ∧ k < i + w.len then (w.bytesOf env).getD (k - i) 0 else readW env ws k := rfl
 
 theorem mem_write {env : Env} {ws : List (Nat × AWrite)} {m : Memory}
-    (hm : ∀ k, byteAt m k = readW env ws k) (i : Nat) (w : AWrite) (k : Nat) :
-    byteAt (m.write i (w.bytesOf env)) k = readW env ((i, w) :: ws) k := by
-  rw [Blanc.Lift.Memory.byteAt_write, readW_cons, AWrite.length_bytesOf, hm]
+    (hm : ∀ k, m.byteAt k = readW env ws k) (i : Nat) (w : AWrite) (k : Nat) :
+    (m.write i (w.bytesOf env)).byteAt k = readW env ((i, w) :: ws) k := by
+  rw [Memory.byteAt_write, readW_cons, AWrite.length_bytesOf, hm]
 
 theorem readKnown_sound (env : Env) :
     ∀ (ws : List (Nat × AWrite)) (k : Nat) (b : UInt8), readKnown ws k = some b → readW env ws k = b := by
@@ -568,7 +565,7 @@ theorem absStep_sound {env : Env} {T0 : TransientStorage} {D0 : AddressSet} {ctx
       refine matches_cons ?_ hrest
       intro z hz
       obtain ⟨bs, hbs, rfl⟩ := Option.map_eq_some_iff.mp hz
-      rw [Blanc.Lift.Memory.read_fst, ← hi i rfl, mapM_readKnown hbs]
+      rw [Memory.read_eq_map, ← hi i rfl, mapM_readKnown hbs]
       congr 1
       apply List.map_congr_left
       intro t _
@@ -648,7 +645,7 @@ theorem absStep_sound {env : Env} {T0 : TransientStorage} {D0 : AddressSet} {ctx
           (by rw [h3]; rfl) run
         refine ⟨by rw [hst']; exact hrest, fun k => ?_, hr.inv.of_keeps hk⟩
         rw [← hr.memory k]
-        simp only [byteAt, hdata]
+        simp only [Memory.byteAt, hdata]
       · cases ha
     · cases ha
   · cases ha
@@ -805,7 +802,7 @@ theorem absRun_sound {env : Env} {T0 : TransientStorage} {D0 : AddressSet} {ctx 
             intro out s' hfin
             obtain ⟨hout, hk⟩ := halt_return hs h out s' hfin
             refine ⟨?_, hr.inv.of_keeps hk⟩
-            rw [hout, Blanc.Lift.Memory.read_fst, ← hov oo rfl, ← hnv on rfl]
+            rw [hout, Memory.read_eq_map, ← hov oo rfl, ← hnv on rfl]
             apply List.map_congr_left
             intro t _
             exact hr.memory _

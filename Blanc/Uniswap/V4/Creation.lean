@@ -1,8 +1,8 @@
 import Blanc.Uniswap.V4.CreationCode
 import Blanc.Uniswap.V4.History
 import Blanc.Uniswap.V4.CreationWalk
-import Blanc.Uniswap.V4.CreationSettle
-import Blanc.Uniswap.V4.CreationCollision
+import Blanc.Lift.CreationSettle
+import Blanc.Lift.CreationCollision
 
 /-!
 # The creation lemma: the manager's creation roots it

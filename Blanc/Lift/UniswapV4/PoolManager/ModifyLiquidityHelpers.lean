@@ -117,28 +117,6 @@ theorem Memory.read_eq_of_byteEq {m₁ m₂ : Memory} (h : m₁.ByteEq m₂) (i 
     (m₁.read i sz).1 = (m₂.read i sz).1 :=
   Memory.read_eq_of_agreeOn (Memory.agreeOn_of_byteEq h)
 
-theorem step_calldatacopy {ctx : CallContext} {s s' : Frame.State} {d o sz : U256}
-    {rest : List U256} (hs : s.stack = d :: o :: sz :: rest)
-    (run : NextOp.Run ctx s (.plain .calldatacopy) s') :
-    s'.stack = rest ∧
-      s'.memory = s.memory.write d.toNat (ctx.calldata.sliceD o.toNat sz.toNat 0) ∧
-      s'.world = s.world := by
-  obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run] at h
-  obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
-  obtain ⟨_, args, rest', pushed, hs', _, happ, hout, _⟩ := MemoryRow.step_ok hm
-  rcases args with ⟨a, b, c⟩
-  change s.stack = a :: b :: c :: rest' at hs'
-  rw [hs] at hs'
-  obtain ⟨rfl, hbc⟩ := List.cons.inj hs'
-  obtain ⟨rfl, hcr⟩ := List.cons.inj hbc
-  obtain ⟨rfl, rfl⟩ := List.cons.inj hcr
-  simp only [MemoryEffect.apply, Option.some.injEq, Prod.mk.injEq] at happ
-  obtain ⟨hmem, hp⟩ := happ
-  subst hp
-  exact ⟨by rw [withMachine_stack, hout]; rfl,
-    by simp only [Frame.State.memory, Frame.State.withMachine_machine, ← hmem], rfl⟩
-
 private theorem uint64_or_eq_zero {a b : UInt64} (h : a ||| b = 0) : a = 0 ∧ b = 0 := by
   have hn := congrArg UInt64.toNat h
   rw [UInt64.toNat_or] at hn

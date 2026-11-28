@@ -10,7 +10,7 @@ as `a` is never at `a`. Under state gas (`prepareCreateAmsterdam.step`) the test
 this local argument does not apply. Contract-neutral.
 -/
 
-namespace Blanc.V4.CreationCollision
+namespace Blanc.Lift.CreationCollision
 
 open Jaune
 
@@ -103,4 +103,4 @@ theorem step_create_not_self {r : Frame.Running} {f : Frame} {p : Pending} {pc :
   let ⟨_, hx⟩ := step_spawn_message h
   messageOp_create_not_self hx hk hsg
 
-end Blanc.V4.CreationCollision
+end Blanc.Lift.CreationCollision

@@ -463,32 +463,7 @@ private theorem code_list_eq : code.data.toList = codeChunk0 ++ (codeChunk1 ++ (
 
 theorem bytesTrie_build : LTrie.build 15 code.data.toList = (bytesTrie, []) := by
   rw [code_list_eq]
-  have h12_0 : LTrie.build 12 (codeChunk0 ++ (codeChunk1 ++ (codeChunk2 ++ (codeChunk3 ++ (codeChunk4 ++ (codeChunk5)))))) = (bytesTrie12_0, codeChunk1 ++ (codeChunk2 ++ (codeChunk3 ++ (codeChunk4 ++ (codeChunk5))))) :=
-    LTrie.build_append_exact codeChunk0_len bytesTrie12_build_0
-  have h12_1 : LTrie.build 12 (codeChunk1 ++ (codeChunk2 ++ (codeChunk3 ++ (codeChunk4 ++ (codeChunk5))))) = (bytesTrie12_1, codeChunk2 ++ (codeChunk3 ++ (codeChunk4 ++ (codeChunk5)))) :=
-    LTrie.build_append_exact codeChunk1_len bytesTrie12_build_1
-  have h12_2 : LTrie.build 12 (codeChunk2 ++ (codeChunk3 ++ (codeChunk4 ++ (codeChunk5)))) = (bytesTrie12_2, codeChunk3 ++ (codeChunk4 ++ (codeChunk5))) :=
-    LTrie.build_append_exact codeChunk2_len bytesTrie12_build_2
-  have h12_3 : LTrie.build 12 (codeChunk3 ++ (codeChunk4 ++ (codeChunk5))) = (bytesTrie12_3, codeChunk4 ++ (codeChunk5)) :=
-    LTrie.build_append_exact codeChunk3_len bytesTrie12_build_3
-  have h12_4 : LTrie.build 12 (codeChunk4 ++ (codeChunk5)) = (bytesTrie12_4, codeChunk5) :=
-    LTrie.build_append_exact codeChunk4_len bytesTrie12_build_4
-  have h12_5 := bytesTrie12_build_5
-  have h12_6 := bytesTrie12_build_6
-  have h12_7 := bytesTrie12_build_7
-  have h13_0 : LTrie.build 13 (codeChunk0 ++ (codeChunk1 ++ (codeChunk2 ++ (codeChunk3 ++ (codeChunk4 ++ (codeChunk5)))))) = ((.node bytesTrie12_0 bytesTrie12_1), codeChunk2 ++ (codeChunk3 ++ (codeChunk4 ++ (codeChunk5)))) :=
-    LTrie.build_succ_of h12_0 h12_1
-  have h13_1 : LTrie.build 13 (codeChunk2 ++ (codeChunk3 ++ (codeChunk4 ++ (codeChunk5)))) = ((.node bytesTrie12_2 bytesTrie12_3), codeChunk4 ++ (codeChunk5)) :=
-    LTrie.build_succ_of h12_2 h12_3
-  have h13_2 : LTrie.build 13 (codeChunk4 ++ (codeChunk5)) = ((.node bytesTrie12_4 bytesTrie12_5), ([] : List UInt8)) :=
-    LTrie.build_succ_of h12_4 h12_5
-  have h13_3 : LTrie.build 13 (([] : List UInt8)) = ((.node bytesTrie12_6 bytesTrie12_7), ([] : List UInt8)) :=
-    LTrie.build_succ_of h12_6 h12_7
-  have h14_0 : LTrie.build 14 (codeChunk0 ++ (codeChunk1 ++ (codeChunk2 ++ (codeChunk3 ++ (codeChunk4 ++ (codeChunk5)))))) = ((.node (.node bytesTrie12_0 bytesTrie12_1) (.node bytesTrie12_2 bytesTrie12_3)), codeChunk4 ++ (codeChunk5)) :=
-    LTrie.build_succ_of h13_0 h13_1
-  have h14_1 : LTrie.build 14 (codeChunk4 ++ (codeChunk5)) = ((.node (.node bytesTrie12_4 bytesTrie12_5) (.node bytesTrie12_6 bytesTrie12_7)), ([] : List UInt8)) :=
-    LTrie.build_succ_of h13_2 h13_3
-  exact LTrie.build_succ_of h14_0 h14_1
+  exact (LTrie.build_succ_of (LTrie.build_succ_of (LTrie.build_succ_of (LTrie.build_append_exact codeChunk0_len bytesTrie12_build_0) (LTrie.build_append_exact codeChunk1_len bytesTrie12_build_1)) (LTrie.build_succ_of (LTrie.build_append_exact codeChunk2_len bytesTrie12_build_2) (LTrie.build_append_exact codeChunk3_len bytesTrie12_build_3))) (LTrie.build_succ_of (LTrie.build_succ_of (LTrie.build_append_exact codeChunk4_len bytesTrie12_build_4) bytesTrie12_build_5) (LTrie.build_succ_of bytesTrie12_build_6 bytesTrie12_build_7)))
 
 def codeTrie : CodeTrie code 15 := CodeTrie.ofBuild code 15 bytesTrie bytesTrie_build
 
