@@ -151,6 +151,10 @@ theorem segTail97 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     limit := by rw [hM'.limit]; exact hlimit
     storage := hS' }
 
+/-- An iteration enters the body and crosses the next initialized tick. -/
+def CrossingIteration (v : PoolView) (q : SwapParams) (sf : Nat) (s : SwapState) : Prop :=
+  ¬ (s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit) ∧ StepCrosses v q sf s
+
 /-- **One iteration of the swap loop on the bytes, against `Blanc/CL`'s `swapLoop`.**
 
 From the header `c190` with `LoopRel S` for the loop state `s` (the storage related to the view on
@@ -182,8 +186,8 @@ theorem swapIter_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     (hsp : 1 ≤ v.tickSpacing) (hAp : PoolHashes S s10)
     (hInB : ¬ (s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit) →
       bitmapPreAt s10 (stepWordPos v q s) ∈ S)
-    (hInT : StepCrosses v q sf s → tickPreAt s10 (stepTickNext v q s) ∈ S)
-    (hP : StepCrosses v q sf s → ∀ w, IsSStoreNode w →
+    (hInT : CrossingIteration v q sf s → tickPreAt s10 (stepTickNext v q s) ∈ S)
+    (hP : CrossingIteration v q sf s → ∀ w, IsSStoreNode w →
       (SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q s)) 1 ∨
         SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q s)) 2) → P w)
     (kExit : ∀ nx, SFunc.RunSpine cert nx t_5420_c89 endN → nx.start.context = ctx →
@@ -268,10 +272,10 @@ theorem swapIter_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     have hCross : nxt.toNat = pN.toNat → stepInit v q s = true → StepCrosses v q sf s :=
       fun he hi => ⟨hi, pN.toNat, _, by rw [← hTN']; exact hpN, hcss, he⟩
     have hIn' : nxt.toNat = pN.toNat → stepInit v q s = true → tickPreAt s10 TN.toInt ∈ S :=
-      fun he hi => by rw [hTN']; exact hInT (hCross he hi)
+      fun he hi => by rw [hTN']; exact hInT ⟨hgo, hCross he hi⟩
     refine segTail97 (pN := pN.toNat) (tn := TN.toInt) hRules hs hc hst hm hw L hM3 hnxt hR.amt hpw hR.priceLt rfl hpNlt hinit' rfl
       htn1 htn2 hR.fg hR.tick hR.liq hR.liqLt hR.spacing hR.limit hR.remaining hR.calculated
-      hR.swapFee hR.protocolFee hR.atp hR.zf hR.storage hAp hIn' (fun he hi => by rw [hTN']; exact hP (hCross he hi))
+      hR.swapFee hR.protocolFee hR.atp hR.zf hR.storage hAp hIn' (fun he hi => by rw [hTN']; exact hP ⟨hgo, hCross he hi⟩)
       fun nx M' W' s' s0' s3' s7' hs hc hst hm hw hstep hR' hMo hWK => ?_
     refine kNext nx M' W' s' s0' s3' s7' hs hc hst hm hw hgo ?_ hR' (fun j hj => hMo j hj)
       ⟨by unfold stepWrites; rw [← hTN']; exact hWK.1, fun hnc => hWK.2 (fun h => hnc (hCross h.1 h.2))⟩

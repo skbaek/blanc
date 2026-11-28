@@ -38,7 +38,7 @@ structure LoopWorldFrame (a : Address) (s10 : U256) (v : PoolView) (q : SwapPara
     (s : SwapState) (W W' : Jaune.World) : Prop where
   transient : W'.transientStorage = W.transientStorage
   others : ∀ a', a' ≠ a → Jaune.State.get W'.state a' = Jaune.State.get W.state a'
-  storage : ∀ k, (∀ st, LoopReach v q pf sf s st → StepCrosses v q sf st →
+  storage : ∀ k, (∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st →
       k ∉ stepWrites s10 v q st) → sget W' a k = sget W a k
 
 theorem LoopWorldFrame.refl (a : Address) (s10 : U256) (v : PoolView) (q : SwapParams)
@@ -59,14 +59,14 @@ theorem LoopWorldFrame.step {a : Address} {s10 : U256} {v : PoolView} {q : SwapP
     hW'.storage k fun st hreach hcr => hk st (LoopReach.step hgo hstep hreach) hcr
   have hk0 : sget W1 a k = sget W a k := by
     by_cases hcr : StepCrosses v q sf s
-    · exact hW1.1.storage k (hk s (LoopReach.refl s) hcr)
+    · exact hW1.1.storage k (hk s (LoopReach.refl s) ⟨hgo, hcr⟩)
     · rw [hW1.2 hcr]
   exact hk1.trans hk0
 
 theorem LoopWorldFrame.storage_diff {a : Address} {s10 : U256} {v : PoolView} {q : SwapParams}
     {pf sf : Nat} {s : SwapState} {W W' : Jaune.World}
     (hWF : LoopWorldFrame a s10 v q pf sf s W W') {k : U256} (hne : sget W' a k ≠ sget W a k) :
-    ∃ st, LoopReach v q pf sf s st ∧ StepCrosses v q sf st ∧ k ∈ stepWrites s10 v q st := by
+    ∃ st, LoopReach v q pf sf s st ∧ CrossingIteration v q sf st ∧ k ∈ stepWrites s10 v q st := by
   by_contra hno
   apply hne
   refine hWF.storage k fun st hr hcr hk => hno ⟨st, hr, hcr, hk⟩
@@ -143,9 +143,9 @@ private theorem swapLoop_aux (m : Nat) :
       PoolHashes S s10 →
       (∀ st, LoopReach v q pf sf s st → ¬ (st.remaining = 0 ∨ st.sqrtPrice = q.sqrtPriceLimit) →
         bitmapPreAt s10 (stepWordPos v q st) ∈ S) →
-      (∀ st, LoopReach v q pf sf s st → StepCrosses v q sf st →
+      (∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st →
         tickPreAt s10 (stepTickNext v q st) ∈ S) →
-      (∀ st, LoopReach v q pf sf s st → StepCrosses v q sf st → ∀ w, IsSStoreNode w →
+      (∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st → ∀ w, IsSStoreNode w →
         (SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q st)) 1 ∨
           SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q st)) 2) → P w) →
       (∀ nx (M' : Memory) (W' : Jaune.World) (s' : SwapState) (n : Nat) (s0' s3' s7' : U256),
@@ -158,7 +158,7 @@ private theorem swapLoop_aux (m : Nat) :
         MemKeeps s9 s11 M M' →
         LoopWorldFrame ctx.recipient s10 v q pf sf s W W' →
         (∀ t, s'.ticks t ≠ s.ticks t →
-          ∃ st, LoopReach v q pf sf s st ∧ StepCrosses v q sf st ∧ stepTickNext v q st = t) →
+          ∃ st, LoopReach v q pf sf s st ∧ CrossingIteration v q sf st ∧ stepTickNext v q st = t) →
         (s'.remaining = 0 ∨ s'.sqrtPrice = q.sqrtPriceLimit) →
         SpineSeg P Q nx endN) →
       SpineSeg P Q nd endN := by
@@ -181,15 +181,15 @@ private theorem swapLoop_aux (m : Nat) :
     · rcases swapStep_progress hs1 hs2 hsf hlim hi hgo hstep with hend1 | ⟨hi1, hm1lt⟩
       · refine swapIter_spec iterRules_instance hs' hc' hst' hm' hw' hR1 (by omega) hAp
           (fun hnot => False.elim (hnot hend1))
-          (fun hcr => hInT s1' (LoopReach.step hgo hstep (LoopReach.refl s1')) hcr)
-          (fun hcr => hP s1' (LoopReach.step hgo hstep (LoopReach.refl s1')) hcr)
+          (fun hcr => False.elim (hcr.1 hend1))
+          (fun hcr => False.elim (hcr.1 hend1))
           (fun nx' hs'' hc'' hst'' hm'' hw'' hend' => ?_)
           (fun _ _ _ _ _ _ _ _ _ _ _ _ hnot _ _ _ _ => False.elim (hnot hend1))
         refine kExit nx' M1 W1 s1' 1 s0' s3' s7' hs'' hc'' hst'' hm'' hw'' ?_ hR1 hMo1
           (LoopWorldFrame.step hgo hstep hWK1 (LoopWorldFrame.refl _ _ _ _ _ _ _ _))
           (fun t ht => by
             obtain ⟨hcr, htn⟩ := swapStep_ticks_ne hstep ht
-            exact ⟨s, LoopReach.refl s, hcr, htn⟩)
+            exact ⟨s, LoopReach.refl s, ⟨hgo, hcr⟩, htn⟩)
           hend'
         unfold Blanc.CL.swapLoop
         rw [ite_eq_right hgo, hstep]
@@ -213,7 +213,7 @@ private theorem swapLoop_aux (m : Nat) :
         · by_cases ht1 : s''.ticks t = s1'.ticks t
           · rw [ht1] at ht
             obtain ⟨hcr, htn⟩ := swapStep_ticks_ne hstep ht
-            exact ⟨s, LoopReach.refl s, hcr, htn⟩
+            exact ⟨s, LoopReach.refl s, ⟨hgo, hcr⟩, htn⟩
           · obtain ⟨st, hr, hcr, htn⟩ := hticks' t ht1
             exact ⟨st, LoopReach.step hgo hstep hr, hcr, htn⟩
 
@@ -238,9 +238,9 @@ theorem swapLoop_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     (hi : FuelInv q s) (hAp : PoolHashes S s10)
     (hInB : ∀ st, LoopReach v q pf sf s st → ¬ (st.remaining = 0 ∨ st.sqrtPrice = q.sqrtPriceLimit) →
       bitmapPreAt s10 (stepWordPos v q st) ∈ S)
-    (hInT : ∀ st, LoopReach v q pf sf s st → StepCrosses v q sf st →
+    (hInT : ∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st →
       tickPreAt s10 (stepTickNext v q st) ∈ S)
-    (hP : ∀ st, LoopReach v q pf sf s st → StepCrosses v q sf st → ∀ w, IsSStoreNode w →
+    (hP : ∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st → ∀ w, IsSStoreNode w →
       (SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q st)) 1 ∨
         SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q st)) 2) → P w)
     (kExit : ∀ nx (M' : Memory) (W' : Jaune.World) (s' : SwapState) (n : Nat) (s0' s3' s7' : U256),
@@ -253,7 +253,7 @@ theorem swapLoop_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       MemKeeps s9 s11 M M' →
       LoopWorldFrame ctx.recipient s10 v q pf sf s W W' →
       (∀ t, s'.ticks t ≠ s.ticks t →
-        ∃ st, LoopReach v q pf sf s st ∧ StepCrosses v q sf st ∧ stepTickNext v q st = t) →
+        ∃ st, LoopReach v q pf sf s st ∧ CrossingIteration v q sf st ∧ stepTickNext v q st = t) →
       (s'.remaining = 0 ∨ s'.sqrtPrice = q.sqrtPriceLimit) →
       SpineSeg P Q nx endN) :
     SpineSeg P Q nd endN :=
@@ -277,9 +277,9 @@ theorem swapLoop_spec_fuel {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     (hi : FuelInv q s) (hAp : PoolHashes S s10)
     (hInB : ∀ st, LoopReach v q pf sf s st → ¬ (st.remaining = 0 ∨ st.sqrtPrice = q.sqrtPriceLimit) →
       bitmapPreAt s10 (stepWordPos v q st) ∈ S)
-    (hInT : ∀ st, LoopReach v q pf sf s st → StepCrosses v q sf st →
+    (hInT : ∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st →
       tickPreAt s10 (stepTickNext v q st) ∈ S)
-    (hP : ∀ st, LoopReach v q pf sf s st → StepCrosses v q sf st → ∀ w, IsSStoreNode w →
+    (hP : ∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st → ∀ w, IsSStoreNode w →
       (SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q st)) 1 ∨
         SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q st)) 2) → P w)
     (kExit : ∀ nx (M' : Memory) (W' : Jaune.World) (s' : SwapState) (s0' s3' s7' : U256),
@@ -292,7 +292,7 @@ theorem swapLoop_spec_fuel {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       MemKeeps s9 s11 M M' →
       LoopWorldFrame ctx.recipient s10 v q pf sf s W W' →
       (∀ t, s'.ticks t ≠ s.ticks t →
-        ∃ st, LoopReach v q pf sf s st ∧ StepCrosses v q sf st ∧ stepTickNext v q st = t) →
+        ∃ st, LoopReach v q pf sf s st ∧ CrossingIteration v q sf st ∧ stepTickNext v q st = t) →
       (s'.remaining = 0 ∨ s'.sqrtPrice = q.sqrtPriceLimit) →
       SpineSeg P Q nx endN) :
     SpineSeg P Q nd endN := by
