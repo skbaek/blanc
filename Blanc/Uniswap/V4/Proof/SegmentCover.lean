@@ -156,33 +156,33 @@ theorem segLink_of_same_manager {hist : History} {p a b : hist.Place}
     (entryNotCall : ManagerEntryNotCallStatement)
     (resumeNotCall : ManagerResumeNotCallStatement) :
     ∃ (j : hist.Place) (v : Frame.Run.Visit) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node),
-      p ≤ j ∧ (hist.pt j).visit = some v ∧ v.frameStart = true ∧
-      SegStartDone v.node prev n ∧ SegEndN n m ∧ SegLink hist p a b n m := by
+      LocatedSegment hist p a b j v prev n m := by
   have keptA := boundary_kept rooted hbound
   have casesA := segment_start_of_same_manager rooted hbound hnext hres same
   obtain ⟨ctx, hframe, hrun, hframeB, pathSame⟩ := same
   have managerFrame (j : hist.Place) (v : Frame.Run.Visit) (hp : p ≤ j)
       (hv : (hist.pt j).visit = some v) (hs : v.frameStart = true) (hk : (hist.pt j).kept = true)
       (hr : RunsAs manager v.node.start.context = true) :
-      ManagerFrame v.node ∧ Frame.rawFinished v.node.exit = true :=
-    ⟨managerFrames hist p j v rooted hp hv hs hr, history_kept_visit_finishes hv hk⟩
+      ManagerFrame v.node ∧ Frame.rawFinished v.node.exit = true := by
+    rw [(point_shape hist j).visitKept v hv, Bool.and_eq_true_iff] at hk
+    exact ⟨managerFrames hist p j v rooted hp hv hs hr, hist.kept_visit_finished hv hk.1 hk.2⟩
   rcases casesA with close | ⟨v, hv, entry | done⟩
-  · obtain ⟨j, v, _, _, prev, n, m, hp, hv, hvs, _, _, _, hstart, hend, hlink⟩ :=
+  · obtain ⟨j, v, prev, n, m, located⟩ :=
       segLink_from_return rooted hpa hnext close keptA ⟨ctx, hframe, hrun⟩ managerFrame resumeNotCall
-    exact ⟨j, v, some prev, n, m, hp, hv, hvs, hstart, hend, hlink⟩
+    exact ⟨j, v, some prev, n, m, located⟩
   · have contextEq := Option.some.inj (((point_shape hist a).visitFrame v hv).symm.trans hframe)
     have hrunV : RunsAs manager v.node.start.context = true := by rw [contextEq]; exact hrun
     obtain ⟨hframeV, finished⟩ := managerFrame a v hpa hv entry keptA hrunV
     have notFinish : IsFinishNode v.node = false := Bool.eq_false_iff.mpr fun fin =>
       finish_site_not_segment hv fin keptA hnext
         (by rw [hframeB]; exact Option.some_ne_none _) pathSame
-    obtain ⟨_, m, _, hstart, hend, hlink⟩ :=
+    obtain ⟨m, located⟩ :=
       segLink_from_entry hpa hnext hv entry keptA hframeV finished entryNotCall notFinish
-    exact ⟨a, v, none, v.node, m, hpa, hv, entry, hstart, hend, hlink⟩
+    exact ⟨a, v, none, v.node, m, located⟩
   · have contextEq := Option.some.inj (((point_shape hist a).visitFrame v hv).symm.trans hframe)
     have hrunV : RunsAs manager v.node.start.context = true := by rw [contextEq]; exact hrun
-    obtain ⟨j, w, _, _, m, hp, hw, hws, _, _, hstart, hend, hlink⟩ :=
+    obtain ⟨j, w, m, located⟩ :=
       segLink_from_callDone rooted hpa hnext hv keptA hrunV done managerFrame resumeNotCall
-    exact ⟨j, w, some v.node, v.node, m, hp, hw, hws, hstart, hend, hlink⟩
+    exact ⟨j, w, some v.node, v.node, m, located⟩
 
 end Blanc.V4.Proof
