@@ -309,6 +309,9 @@ def what_moved(run: dict, pin: dict, saved: dict[str, str], limit: int = 30) -> 
     gone = sorted(set(saved) - set(now))
     moved = set(changed) | set(added)
     origins = sorted(n for n in moved if all(r not in moved for r in records[n]["r"]))
+    if not moved and not gone:
+        return ["    no constant of this pin's closure moved against the listing: the recorded digest is "
+                "not what this closure gives (was the record edited?)"]
     out = [f"    content moved in {len(origins)} constant(s): " + ", ".join(
         f"{n} [{records[n]['m']}, {hasher_scope(records[n])}]" for n in origins[:limit])]
     further = sorted(moved - set(origins))
@@ -393,6 +396,7 @@ def check(args, hasher) -> int:
     rec = read_record(args.record)
     pins, pins_hash = rec["pins_file"]
     failures: list[str] = []
+    details: dict[int, list[str]] = {}
     state = tree_state(pins)
     if state["dirty"]:
         failures.append("uncommitted or untracked changes: " + "; ".join(state["dirty"]))
@@ -417,11 +421,14 @@ def check(args, hasher) -> int:
         if now != rec["pins"][key]:
             failures.append(f"pin {key}: digest {now[:16]}, recorded {rec['pins'][key][:16]}")
             if saved is not None and key in saved:
-                failures += what_moved(run, computed[key], saved[key])
+                details[len(failures) - 1] = what_moved(run, computed[key], saved[key])
     head = (f"record {args.record} (commit {(rec['commit'] or '?')[:12]}, now {state['commit'][:12]}"
             + (f"; {rec['note']}" if rec["note"] else "") + ")")
     if failures:
-        print("\n".join(failures))
+        for i, line in enumerate(failures):
+            print(line)
+            for detail in details.get(i, []):
+                print(detail)
         print(f"REGRESSION — statement freeze: {len(failures)} finding(s) against {head}")
         return 1
     print(f"OK — statement freeze: {len(rec['pins'])} pin(s) unchanged against {head}; pins and tool files "
