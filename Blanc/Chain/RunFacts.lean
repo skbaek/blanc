@@ -70,4 +70,354 @@ def SettleStepsStatement : Prop :=
   ∀ (kb : KeptBlock) (run : TransactionRun), BodyOperationRun.transaction run ∈ kb.run.operationRuns →
     txSettledState run = run.state
 
+/-! ## J8 -/
+
+theorem prepare_sender_price {block : BlockContext} {st : State} {admitted : Transaction.Admitted}
+    {tx : Jaune.Transaction} {prepared : Transaction.Prepared}
+    (h : Transaction.prepare block st admitted tx = .ok prepared) :
+    prepared.sender = admitted.sender ∧ prepared.effectiveGasPrice = admitted.effectiveGasPrice := by
+  unfold Transaction.prepare at h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+  cases h
+  exact ⟨rfl, rfl⟩
+
+theorem scanl_getLast? {α β : Type} (f : β → α → β) (b : β) (l : List α) :
+    (l.scanl f b).getLast? = some (l.foldl f b) := by
+  induction l generalizing b with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.scanl_cons, List.foldl_cons]
+    cases hs : xs.scanl f (f b x) with
+    | nil => exact absurd hs List.scanl_ne_nil
+    | cons y ys =>
+      rw [List.getLast?_cons_cons, ← hs, ih]
+
+theorem scanl_getLast {α β : Type} (f : β → α → β) (b : β) (l : List α) :
+    (l.scanl f b).getLast?.getD b = l.foldl f b := by
+  rw [scanl_getLast?]
+  rfl
+
+theorem settleSelfDestructs_eq (rules : ForkRules) (l : List Address) (st : State) :
+    l.foldl (selfDestructStep rules) st = settleSelfDestructs rules l st := by
+  unfold settleSelfDestructs selfDestructStep
+  cases rules.stateGas <;> rfl
+
+theorem sweepTouched_eq (rules : ForkRules) (l : List Address) (st : State) :
+    l.foldl (sweepStep rules) st = sweepTouchedAccounts rules l st := by
+  unfold sweepTouchedAccounts sweepStep
+  cases rules.settlement.touchedSweep
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    induction l generalizing st with
+    | nil => rfl
+    | cons x xs ih => exact ih st
+  · rfl
+
+/-- The settlement sub-steps of a transaction run end at its state. -/
+theorem txSettledState_of_run {block : BlockContext} {st : State} {bout : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {run : TransactionRun} {out : BlockOutput}
+    (h : Transaction.run block st bout tx index = .ok (run, out)) : txSettledState run = run.state := by
+  unfold Transaction.run at h
+  obtain ⟨admitted, -, h⟩ := Except.bind_eq_ok h
+  obtain ⟨prepared, hprep, h⟩ := Except.bind_eq_ok h
+  obtain ⟨message, -, h⟩ := Except.bind_eq_ok h
+  have hstate := Transaction.settleRun_state admitted prepared tx index message h
+  obtain ⟨hsender, hprice⟩ := prepare_sender_price hprep
+  have hrec : run.entry = prepared.input ∧ run.message = message ∧ run.sender = admitted.sender ∧
+      run.effectiveGasPrice = admitted.effectiveGasPrice := by
+    unfold Transaction.settleRun at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    cases h
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  obtain ⟨he, hm, hs, hp⟩ := hrec
+  rw [hstate]
+  unfold txSettledState
+  rw [he, hm, hs, hp, ← hsender, ← hprice]
+  dsimp only
+  rw [scanl_getLast, scanl_getLast, settleSelfDestructs_eq, sweepTouched_eq]
+
+theorem body_run_records {block : BlockContext} {p : Jaune.Body.Prefix} {ops : List BodyOperation}
+    {records : List BodyOperationRun} {final : Jaune.Body.Prefix}
+    (h : Body.run block p ops = .ok (records, final)) :
+    ∀ rec ∈ records, ∃ q op next, Body.stepRun block q op = .ok (rec, next) := by
+  induction ops generalizing p records with
+  | nil =>
+    unfold Body.run at h
+    cases h
+    intro rec hr
+    cases hr
+  | cons op ops ih =>
+    unfold Body.run at h
+    obtain ⟨⟨record, next⟩, hstep, h⟩ := Except.bind_eq_ok h
+    obtain ⟨⟨records', final'⟩, hrest, h⟩ := Except.bind_eq_ok h
+    cases h
+    intro rec hr
+    rcases List.mem_cons.mp hr with rfl | hr
+    · exact ⟨p, op, next, hstep⟩
+    · exact ih hrest rec hr
+
+theorem stepRun_transaction {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
+    {run : TransactionRun} {next : Jaune.Body.Prefix}
+    (h : Body.stepRun block q op = .ok (.transaction run, next)) :
+    ∃ st bout tx index out, Transaction.run block st bout tx index = .ok (run, out) := by
+  cases op with
+  | transaction tx index =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨⟨r, bo⟩, hr, h⟩ := Except.bind_eq_ok h
+    cases h
+    exact ⟨_, _, _, _, _, hr⟩
+  | systemCall address data index =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    cases h
+  | withdrawals ws index => simp only [Body.stepRun, Body.stepWith] at h; cases h
+  | depositRequests =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    cases h
+  | requestCall type address index =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    cases h
+  | rewards c m cr => simp only [Body.stepRun, Body.stepWith] at h; cases h
+  | buildAccessList => simp only [Body.stepRun, Body.stepWith] at h; cases h
+  | checkAccessListLimit =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    cases h
+
+/-- **J8.** -/
+theorem settle_steps : SettleStepsStatement := by
+  intro kb run hmem
+  have hex := kb.executed
+  unfold BlockRun.run at hex
+  obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
+  obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
+  rw [← Except.ok.inj hex] at hmem
+  obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hmem
+  obtain ⟨_, _, _, _, _, hrun⟩ := stepRun_transaction hstep
+  exact txSettledState_of_run hrun
+
+/-! ## J6 -/
+
+/-- The shape J6 asserts of a return boundary's caller. -/
+def ExitShape (c : Frame.Run.Visit) : Prop :=
+  (∃ f cr raw pc s, c.node.head = .callRan f cr raw pc s) ∨
+    (∃ f cr raw o, c.node.head = .callRanEnd f cr raw o)
+
+theorem eventsFrom_exit_head {r : Frame.Running} {out : Except Fault Frame.Exit}
+    (t : Frame.Run r (.exit out)) :
+    ∀ (path : List Nat) (kept fs : Bool) (enc : List CallContext) (counter : Nat) (c : Frame.Run.Visit),
+      Frame.Run.Event.exit c ∈ Frame.Run.eventsFrom t path kept fs enc counter → ExitShape c := by
+  suffices aux : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r e) (out : Except Fault Frame.Exit)
+      (he : e = .exit out), ∀ (path : List Nat) (kept fs : Bool) (enc : List CallContext) (counter : Nat)
+      (c : Frame.Run.Visit), Frame.Run.Event.exit c ∈ Frame.Run.eventsFrom (he ▸ t) path kept fs enc counter →
+      ExitShape c from aux t out rfl
+  intro r e t
+  induction t with
+  | stop => intro out he; cases he
+  | halt hs =>
+    intro out he path kept fs enc counter c hc
+    cases he
+    rw [Frame.Run.eventsFrom] at hc
+    simp only [List.mem_cons, reduceCtorEq, List.not_mem_nil, or_self] at hc
+  | next hs rest ih =>
+    intro out he path kept fs enc counter c hc
+    subst he
+    rw [Frame.Run.eventsFrom] at hc
+    rcases List.mem_cons.mp hc with hc | hc
+    · cases hc
+    · exact ih out rfl _ _ _ _ _ c hc
+  | callDone hs he' hr rest ih =>
+    intro out he path kept fs enc counter c hc
+    subst he
+    rw [Frame.Run.eventsFrom] at hc
+    rcases List.mem_cons.mp hc with hc | hc
+    · cases hc
+    · exact ih out rfl _ _ _ _ _ c hc
+  | callRan hs he' child hr rest ihc ih =>
+    intro out he path kept fs enc counter c hc
+    subst he
+    rw [Frame.Run.eventsFrom] at hc
+    rcases List.mem_cons.mp hc with hc | hc
+    · cases hc
+    · rcases List.mem_append.mp hc with hc | hc
+      · exact ihc _ rfl _ _ _ _ _ c hc
+      · rcases List.mem_cons.mp hc with hc | hc
+        · cases hc
+          exact .inl ⟨_, _, _, _, _, rfl⟩
+        · exact ih out rfl _ _ _ _ _ c hc
+  | callDoneEnd hs he' hr =>
+    intro out he path kept fs enc counter c hc
+    cases he
+    rw [Frame.Run.eventsFrom] at hc
+    simp only [List.mem_cons, reduceCtorEq, List.not_mem_nil, or_self] at hc
+  | callRanEnd hs he' child hr ihc =>
+    intro out he path kept fs enc counter c hc
+    cases he
+    rw [Frame.Run.eventsFrom] at hc
+    rcases List.mem_cons.mp hc with hc | hc
+    · cases hc
+    · rcases List.mem_append.mp hc with hc | hc
+      · exact ihc _ rfl _ _ _ _ _ c hc
+      · rcases List.mem_singleton.mp hc with hc
+        cases hc
+        exact .inr ⟨_, _, _, _, rfl⟩
+
+/-- **J6.** -/
+theorem exit_head : ExitHeadStatement :=
+  fun _ _ t c hc => eventsFrom_exit_head t [] true true [] 0 c hc
+
+/-! ## J7 -/
+
+/-- In a run whose outcome is not a fault, no node's outcome is a fault. -/
+theorem eventsFrom_visits_ok {r : Frame.Running} {out : Except Fault Frame.Exit}
+    (t : Frame.Run r (.exit out)) (hout : ∃ e, out = .ok e) :
+    ∀ (path : List Nat) (kept fs : Bool) (enc : List CallContext) (counter : Nat) (v : Frame.Run.Visit),
+      Frame.Run.Event.visit v ∈ Frame.Run.eventsFrom t path kept fs enc counter → ∃ e, v.node.exit = .ok e := by
+  suffices aux : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r e) (out : Except Fault Frame.Exit)
+      (he : e = .exit out), (∃ x, out = .ok x) → ∀ (path : List Nat) (kept fs : Bool) (enc : List CallContext)
+      (counter : Nat) (v : Frame.Run.Visit),
+      Frame.Run.Event.visit v ∈ Frame.Run.eventsFrom (he ▸ t) path kept fs enc counter →
+      ∃ x, v.node.exit = .ok x from aux t out rfl hout
+  have raw_ok : ∀ {rules : ForkRules} {f : Frame} {p : Pending} {raw : Except Fault Frame.Exit} {x},
+      resumeCaller rules f p (raw >>= settle f) = x → (∀ fault, x ≠ .error (.error fault)) →
+      ∃ e, raw = .ok e := by
+    intro rules f p raw x hx hne
+    cases raw with
+    | error fault => exact absurd hx.symm (hne fault)
+    | ok e => exact ⟨e, rfl⟩
+  intro r e t
+  induction t with
+  | stop => intro out he; cases he
+  | halt hs =>
+    intro out he hout path kept fs enc counter v hv
+    cases he
+    rw [Frame.Run.eventsFrom] at hv
+    rcases List.mem_singleton.mp hv with hv
+    cases hv
+    exact hout
+  | next hs rest ih =>
+    intro out he hout path kept fs enc counter v hv
+    subst he
+    rw [Frame.Run.eventsFrom] at hv
+    rcases List.mem_cons.mp hv with hv | hv
+    · cases hv; exact hout
+    · exact ih out rfl hout _ _ _ _ _ v hv
+  | callDone hs he' hr rest ih =>
+    intro out he hout path kept fs enc counter v hv
+    subst he
+    rw [Frame.Run.eventsFrom] at hv
+    rcases List.mem_cons.mp hv with hv | hv
+    · cases hv; exact hout
+    · exact ih out rfl hout _ _ _ _ _ v hv
+  | callRan hs he' child hr rest ihc ih =>
+    intro out he hout path kept fs enc counter v hv
+    subst he
+    rw [Frame.Run.eventsFrom] at hv
+    rcases List.mem_cons.mp hv with hv | hv
+    · cases hv; exact hout
+    · rcases List.mem_append.mp hv with hv | hv
+      · exact ihc _ rfl (raw_ok hr (fun _ h => nomatch h)) _ _ _ _ _ v hv
+      · rcases List.mem_cons.mp hv with hv | hv
+        · cases hv
+        · exact ih out rfl hout _ _ _ _ _ v hv
+  | callDoneEnd hs he' hr =>
+    intro out he hout path kept fs enc counter v hv
+    cases he
+    rw [Frame.Run.eventsFrom] at hv
+    rcases List.mem_singleton.mp hv with hv
+    cases hv
+    exact hout
+  | callRanEnd hs he' child hr ihc =>
+    intro out he hout path kept fs enc counter v hv
+    cases he
+    rw [Frame.Run.eventsFrom] at hv
+    rcases List.mem_cons.mp hv with hv | hv
+    · cases hv; exact hout
+    · rcases List.mem_append.mp hv with hv | hv
+      · refine ihc _ rfl (raw_ok hr ?_) _ _ _ _ _ v hv
+        intro fault hc
+        obtain ⟨x, hx⟩ := hout
+        cases hc
+        cases hx
+      · rcases List.mem_singleton.mp hv with hv
+        cases hv
+
+theorem stepRun_root {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
+    {rec : BodyOperationRun} {next : Jaune.Body.Prefix} {root : Root}
+    (h : Body.stepRun block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
+    ∃ input run, TopLevel.run input = .ok run ∧ run.enteredRoot = some root := by
+  cases op with
+  | transaction tx index =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨⟨trun, bo⟩, htr, h⟩ := Except.bind_eq_ok h
+    cases h
+    exact ⟨_, _, (Transaction.run_messageRoots htr).1, hr⟩
+  | systemCall address data index =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
+    cases h
+    have hsr' := Except.mapError_eq_ok_iff.mp hsr
+    unfold processSystemRun at hsr'
+    obtain ⟨run, hrun, hsr'⟩ := Except.bind_eq_ok hsr'
+    obtain ⟨_, _, hsr'⟩ := Except.bind_eq_ok hsr'
+    cases hsr'
+    exact ⟨_, _, hrun, hr⟩
+  | requestCall type address index =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
+    cases h
+    unfold processCheckedSystemRun at hsr
+    dsimp only at hsr
+    split at hsr
+    · cases hsr
+    · obtain ⟨sr2, hsr2, hfin⟩ := Except.bind_eq_ok hsr
+      have hsr3 := Except.mapError_eq_ok_iff.mp hsr2
+      unfold processSystemRun at hsr3
+      obtain ⟨run, hrun, hsr3⟩ := Except.bind_eq_ok hsr3
+      obtain ⟨_, _, hsr3⟩ := Except.bind_eq_ok hsr3
+      cases hsr3
+      split at hfin
+      · cases hfin
+      · cases hfin
+        exact ⟨_, _, hrun, hr⟩
+  | withdrawals ws index => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | depositRequests =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    cases h; cases hr
+  | rewards c m cr => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | buildAccessList => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | checkAccessListLimit =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    cases h; cases hr
+
+/-- **J7.** -/
+theorem kept_fault_free : KeptFaultFreeStatement := by
+  intro kb root hmem
+  have hex := kb.executed
+  unfold BlockRun.run at hex
+  obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
+  obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
+  unfold BlockRun.roots at hmem
+  rw [← Except.ok.inj hex] at hmem
+  obtain ⟨rec, hrec, hroot⟩ := List.mem_filterMap.mp hmem
+  obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec
+  obtain ⟨input, run, hrun, hentry⟩ := stepRun_root hstep hroot
+  obtain ⟨top, refund, -, hsettled⟩ := TopLevel.run_root_settled hrun hentry
+  have hout : ∃ e, root.outcome = .ok e := by
+    unfold Root.settled at hsettled
+    obtain ⟨e, he, -⟩ := Except.bind_eq_ok hsettled
+    exact ⟨e, he⟩
+  refine ⟨hout, fun v hv => ?_⟩
+  obtain ⟨ev, hev, hvis⟩ := List.mem_filterMap.mp hv
+  cases ev with
+  | visit w =>
+    cases hvis
+    exact eventsFrom_visits_ok root.run hout [] true true [] 0 v hev
+  | exit c => cases hvis
+
 end Blanc.Chain
