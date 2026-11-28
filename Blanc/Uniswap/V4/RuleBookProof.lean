@@ -1,0 +1,121 @@
+import Blanc.Uniswap.V4.RuleBook
+import Blanc.Chain.ScanAllow
+
+/-! The static rule-book argument and the reduction of F6 to frozen F4. -/
+
+namespace Blanc.V4
+
+open Jaune Blanc.Chain
+
+private theorem RuleBook.noSignedFor {B : RuleBook} {pts : List Point} {p q j : Nat}
+    {before : Point} {actor : Address} (applies : B.Applies pts p q) (facts : B.ManagerFacts pts p q)
+    (throughEnd : j ≤ q) : ¬ B.SignedFor pts p j before actor manager := by
+  rintro ⟨k, r, v, sp, _, hp, hkr, hrj, call, signed, -⟩
+  have hk : k < q := by omega
+  exact signed.elim (applies.noRecovery k v sp hp hk call) (facts.noValidation k v sp hp hk call)
+
+private theorem RuleBook.managerCallOfActor {B : RuleBook} {pts : List Point} {p q : Nat}
+    (facts : B.ManagerFacts pts p q) (scanFacts : B.ScanFacts pts p q)
+    (t : RuleBook.Arrival pts p q) (actor : B.Actor (B.scan pts p t.index manager) t.before manager) :
+    ∃ role, B.ManagerCall pts (B.scan pts p t.index manager) role := by
+  rcases actor with ⟨e, enters, inner, caller⟩ | ⟨_, root, rootAt, _, caller⟩
+  · have mem : e ∈ (B.scan pts p t.index manager).stack := by
+      obtain ⟨inner, outer, eq, _⟩ := inner
+      rw [eq]
+      exact List.mem_append_right _ List.mem_cons_self
+    obtain ⟨hp, hlt, v, call, ctx⟩ := scanFacts.managerSite t e mem caller.symm
+    have hq := t.throughEnd
+    have recipient : v.node.start.context.recipient = manager := ctx ▸ caller.symm
+    obtain ⟨role, classified⟩ := facts.classifies e.site v e.sp hp (by omega) call recipient
+    exact ⟨role, e, v, enters, inner, call, ctx, classified⟩
+  · have hp := t.afterStart
+    have hq := t.throughEnd
+    exact False.elim (facts.noRootCaller (t.index - 1) t.before root (by omega) (by omega)
+      t.priorPoint rootAt caller.symm)
+
+private theorem RuleBook.noApprovalAt {B : RuleBook} {pts : List Point} {p q : Nat}
+    (applies : B.Applies pts p q) (facts : B.ManagerFacts pts p q) (scanFacts : B.ScanFacts pts p q)
+    (spender : Address) (j : Nat) (pt : Point) (hp : p ≤ j) (hq : j ≤ q)
+    (point : pts[j]? = some pt) : B.allowance pt.world manager spender = 0 := by
+  induction j using Nat.strong_induction_on generalizing pt with
+  | h j ih =>
+    by_cases atStart : j = p
+    · subst j
+      have initial := applies.noApproval spender
+      simpa only [worldAt, point] using initial
+    · have beforeBound : j - 1 < pts.length := by
+        have := (List.getElem?_eq_some_iff.mp point).1
+        omega
+      let before := pts[j - 1]
+      let t : RuleBook.Arrival pts p q :=
+        ⟨j, before, pt, by omega, hq, List.getElem?_eq_getElem beforeBound, point⟩
+      cases restored : pt.restored
+      · have previous := ih (j - 1) (by omega) before (by omega) (by omega) t.priorPoint
+        by_contra nonzero
+        have growth : B.allowance before.world manager spender < B.allowance pt.world manager spender := by
+          omega
+        obtain ⟨actor, actorAt, eqOrSigned⟩ := applies.obeys.approveOwner t manager spender restored growth
+        rcases eqOrSigned with rfl | signed
+        · obtain ⟨role, roleAt⟩ := B.managerCallOfActor facts scanFacts t actorAt
+          exact (Nat.not_le_of_lt growth) (applies.obeys.noAllowRaise t role spender restored roleAt)
+        · exact B.noSignedFor applies facts hq signed
+      · obtain ⟨k, earlier, hk, hkj, earlierAt, eq⟩ := scanFacts.rollback t restored
+        rw [eq spender]
+        exact ih k hkj earlier hk (Nat.le_trans (Nat.le_of_lt hkj) t.throughEnd) earlierAt
+
+/-- Rules 1, 3, 4 and 5 exclude an unauthorized fall. Rule 2 then bounds the fall, and rule 6
+supplies each decoded answer. This argument works on any span with the execution facts above. -/
+theorem RuleBook.givesHonest {B : RuleBook} {pts : List Point} {p q : Nat}
+    (applies : B.Applies pts p q) (facts : B.ManagerFacts pts p q) (scanFacts : B.ScanFacts pts p q) :
+    B.HonestSpan pts p q := by
+  intro j pt hp hq point
+  have beforeBound : j - 1 < pts.length := by
+    have := (List.getElem?_eq_some_iff.mp point).1
+    omega
+  let before := pts[j - 1]
+  let t : RuleBook.Arrival pts p q :=
+    ⟨j, before, pt, hp, hq, List.getElem?_eq_getElem beforeBound, point⟩
+  have prev : (B.scan pts p j manager).prev = some before.world := by
+    have succ : j - 1 + 1 = j := by omega
+    unfold RuleBook.scan
+    rw [← succ]
+    exact scanBefore_prev manager B.token.addr (fun w => B.token.balance w manager) p pts
+      (j - 1) before t.priorPoint
+  refine ⟨?_, ?_⟩
+  · intro w hw restored fall
+    have same : w = before.world := Option.some.inj (hw.symm.trans prev)
+    subst w
+    obtain ⟨actor, actorAt, allowed⟩ := applies.obeys.debitBy t manager restored fall
+    rcases allowed with rfl | approved | signed
+    · obtain ⟨role, roleAt⟩ := B.managerCallOfActor facts scanFacts t actorAt
+      cases transfer : role.isTransfer
+      · exact False.elim ((Nat.not_le_of_lt fall) (applies.obeys.othersSafe t role restored roleAt transfer))
+      · rcases scanFacts.transfer t role restored roleAt transfer with ⟨remaining, left⟩ | safe
+        · exact ⟨remaining, left, applies.obeys.transferMost t manager remaining restored left⟩
+        · exact False.elim ((Nat.not_le_of_lt fall) safe)
+    · have zero := B.noApprovalAt applies facts scanFacts actor (j - 1) before (by omega) (by omega)
+        t.priorPoint
+      exact False.elim ((Nat.ne_of_gt approved) zero)
+    · exact False.elim (B.noSignedFor applies facts hq signed)
+  · intro e closed site query x decoded
+    have step : B.scan pts p (j + 1) manager =
+        arrive manager B.token.addr (fun w => B.token.balance w manager) p (B.scan pts p j manager) pt :=
+      scanAt_succ manager B.token.addr (fun w => B.token.balance w manager) p pts j pt point
+    rw [← step] at closed
+    exact applies.obeys.balanceTrue j pt manager e hp hq point closed site query x decoded
+
+/-- An executed-span rule book gives exactly the frozen F4 token premise on a history. -/
+theorem RuleBook.HonestSpan.onHistory {B : RuleBook} {hist : History} {p q : hist.Place}
+    (honest : B.HonestSpan hist.points p.val q.val) : Token.HonestOn manager B.token hist p q :=
+  fun j hp hq => honest j.val (hist.pt j) hp hq (List.getElem?_eq_getElem j.isLt)
+
+/-- The F6 reduction uses the F4 theorem and the obligations proved from the manager's code
+and execution structure. Neither is a premise of the F6 headline. -/
+theorem solvent_by_rules_of (solvent : v4_solvent) (execution : v4_rule_book_execution) :
+    v4_solvent_by_rules := by
+  intro hist B p q rooted ordered observed locked applies holders positions apart
+  obtain ⟨facts, scanFacts⟩ := execution hist B p q rooted ordered
+  exact solvent hist B.token p q rooted ordered observed locked
+    (B.givesHonest applies facts scanFacts).onHistory holders positions apart
+
+end Blanc.V4
