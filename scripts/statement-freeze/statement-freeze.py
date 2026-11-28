@@ -4,7 +4,7 @@
 The claim closure hash gate (`scripts/check-claim-hash.sh`) digests the pins of
 `scripts/ClaimCheck.lean` only, and binds their count to `scripts/check-claims.sh`.
 A statement awaiting its proof is frozen by a digest of the same kind, computed
-on a pin file of its own (`scripts/uniswap-freeze/Pins.lean`), so that freezing
+on a pin file of its own (`scripts/statement-freeze/uniswap-v4/Pins.lean`), so that freezing
 it adds nothing to ClaimCheck and moves no committed manifest.  This runner:
 
 1. loads `scripts/check-claim-hash.py` as a module, byte for byte as committed,
@@ -37,9 +37,9 @@ package and the toolchain by name and pinned revision.  Binder names, binder
 annotations and metadata are ignored.
 
 USE
-  scripts/uniswap-freeze/freeze-digest.sh --out DIR [--pins FILE] [--allow-uncertified]
-  scripts/uniswap-freeze/freeze-digest.sh --out DIR --control \
-      --pins scripts/uniswap-freeze/NegativeControl.lean --allow-uncertified
+  scripts/statement-freeze/statement-freeze.sh --out DIR [--pins FILE] [--allow-uncertified]
+  scripts/statement-freeze/statement-freeze.sh --out DIR --control \
+      --pins <pins file> --allow-uncertified
 """
 
 from __future__ import annotations
@@ -56,8 +56,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 HASHER = ROOT / "scripts" / "check-claim-hash.py"
-DEFAULT_PINS = "scripts/uniswap-freeze/Pins.lean"
-DRIVER_TIMEOUT_S = 900
+DEFAULT_PINS = "scripts/statement-freeze/uniswap-v4/Pins.lean"
 
 
 def load_hasher():
@@ -76,19 +75,13 @@ def load_hasher():
 
 
 def run_driver(pins: str, records: Path, fixture: Path, log: Path, hasher) -> float:
-    start = time.monotonic()
-    with log.open("wb") as handle:
-        try:
-            status = subprocess.run(
-                ["lake", "env", "lean", "--run", hasher.DRIVER, pins, str(records), str(fixture)],
-                cwd=ROOT, stdout=handle, stderr=subprocess.STDOUT,
-                timeout=DRIVER_TIMEOUT_S).returncode
-        except subprocess.TimeoutExpired:
-            raise hasher.GateError(f"closure driver exceeded {DRIVER_TIMEOUT_S} s")
-    if status != 0:
-        tail = log.read_text(errors="replace").splitlines()[-40:]
-        raise hasher.GateError("closure driver failed (exit %d); log tail:\n%s" % (status, "\n".join(tail)))
-    return time.monotonic() - start
+    """The tool's own `run_driver`, pointed at the pin file.  The tool's function
+    reads its module-level `CLAIMCHECK` when called, so setting that attribute on
+    this process's loaded copy of the module (never the file) runs the driver on
+    `pins` instead of `scripts/ClaimCheck.lean`.  The tool's function has no
+    timeout; `statement-freeze.sh` bounds the whole run."""
+    hasher.CLAIMCHECK = pins
+    return hasher.run_driver(ROOT, records, fixture, log)
 
 
 def closure_of(records: dict, start: str) -> list[str]:
