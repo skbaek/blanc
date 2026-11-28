@@ -103,7 +103,7 @@ def etherInFlight (hist : History) (q : hist.Place) : Nat :=
 /-- The obligations at a world, over a set of holders and a set of positions: their claim
 tokens, the accrued protocol fees as stored, and the positions' claims. -/
 def obligations (w : World) (c : Address) (holders : Finset Address) (positions : Finset Pos) : Nat :=
-  ∑ h ∈ holders, claimBalance w c h + protocolFeesAccrued w c + ∑ x ∈ positions, claim w c x
+  (∑ h ∈ holders, claimBalance w c h) + protocolFeesAccrued w c + (∑ x ∈ positions, claim w c x)
 
 /-- The preimages of the words the obligations read. -/
 def listedPre (c : Address) (holders : Finset Address) (positions : Finset Pos) : Finset Bytes :=
