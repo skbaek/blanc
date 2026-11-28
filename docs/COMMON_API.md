@@ -5978,7 +5978,8 @@ every shared module with its own summary and the branches that cite it.
 - [`Blanc/Lift/StoreKeys.lean`](../Blanc/Lift/StoreKeys.lean): attribute every `SSTORE` and
   `TSTORE` a lifted frame executes to a key shape, loops included, without a hand walk. Symbolic
   words (`SVal`: constant, ghost base plus constant, constant mask, `signextend`, mapping hash
-  `keccakTwoWords x y + d`) and the scratch words at `0x00`/`0x20` (`KState`); `checkK`/`entriesK`
+  `keccakTwoWords x y + d`, a word known to differ from listed constants `nein`, which folds a
+  selector ladder's `EQ`; `SVal.le` is structural under masks, `signextend` and hashes) and the scratch words at `0x00`/`0x20` (`KState`); `checkK`/`entriesK`
   check a per-entry annotation by `decide +kernel`; `SFunc.RunSpine.keys_of_tree` gives every
   store on the spine an accepted key. An untrusted producer writes the annotation.
   Its lock-flag companion `checkL`/`entriesL` (`LState`: the same abstraction with two bits about

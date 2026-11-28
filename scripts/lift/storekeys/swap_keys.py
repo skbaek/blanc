@@ -550,6 +550,9 @@ where
   /-- `Lock.IS_UNLOCKED_SLOT`. -/
   lockSlot' : U256 := Nat.toU256 0x%(lock)x
 
+/-- Every `SSTORE` key (`modifyLiquidity`'s are not checked). -/
+def anyKeyS (_ : SVal) : Bool := true
+
 /-- The dispatcher's start for every selector but `modifyLiquidity`'s and `unlock`'s. -/
 def mgrStart : KState := ⟨[(.nein [Nat.toU256 0x%(ml)x, Nat.toU256 0x%(un)x]), .top], .top, .top⟩
 
@@ -619,7 +622,7 @@ def render_manager(ns):
 
 def render_checks(cert_src, ns):
     """The `check_dir` modules, by file name (the certificate is loaded by `render`)."""
-    return {'CheckLock.lean': render_lock(ns)}
+    return {'CheckLock.lean': render_lock(ns), 'CheckManager.lean': render_manager(ns)}
 
 
 def reset():

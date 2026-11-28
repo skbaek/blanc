@@ -36,6 +36,7 @@ inductive SVal : Type
   | andc (a : SVal) (m : U256)
   | sext (a : SVal) (b : U256)
   | hash (a b : SVal) (d : U256)
+  | nein (cs : List U256)
 deriving DecidableEq
 
 /-- What a symbolic word says of a concrete word, `B` being the ghost base and `H` the byte
@@ -48,6 +49,7 @@ def SVal.Matches (B : U256) (H : List Bytes) : SVal → U256 → Prop
   | .sext a b, w => ∃ x, SVal.Matches B H a x ∧ w = U256.signextend b x
   | .hash a b d, w => ∃ x y, SVal.Matches B H a x ∧ SVal.Matches B H b y ∧
       x.toBytes ++ y.toBytes ∈ H ∧ w = keccakTwoWords x y + d
+  | .nein cs, w => w ∉ cs
 
 /-- A description stays true when more byte strings count as hashed. -/
 theorem SVal.Matches.mono {B : U256} {H H' : List Bytes} (hH : ∀ x ∈ H, x ∈ H') :
@@ -59,16 +61,48 @@ theorem SVal.Matches.mono {B : U256} {H H' : List Bytes} (hH : ∀ x ∈ H, x �
   | .sext _ _, _, ⟨x, hx, he⟩ => ⟨x, SVal.Matches.mono hH hx, he⟩
   | .hash _ _ _, _, ⟨x, y, hx, hy, hm, he⟩ =>
     ⟨x, y, SVal.Matches.mono hH hx, SVal.Matches.mono hH hy, hH _ hm, he⟩
+  | .nein _, _, h => h
 
-/-- `a` says at least what `b` says. -/
-def SVal.le (a b : SVal) : Bool := b == .top || a == b
+/-- `a` says at least what `b` says, below a mask, a `signextend` or a hash of the same constant
+(the structural part, for the arguments). -/
+def SVal.leS : SVal → SVal → Bool
+  | .andc a m, .andc b m' => m == m' && (b == .top || a == b || SVal.leS a b)
+  | .sext a c, .sext b c' => c == c' && (b == .top || a == b || SVal.leS a b)
+  | .hash a b d, .hash a' b' d' =>
+    d == d' && (a' == .top || a == a' || SVal.leS a a') && (b' == .top || b == b' || SVal.leS b b')
+  | _, _ => false
 
-theorem SVal.Matches.of_le {B w : U256} {H : List Bytes} {a b : SVal} (h : a.le b = true)
-    (hm : a.Matches B H w) : b.Matches B H w := by
-  unfold SVal.le at h
-  rcases Bool.or_eq_true_iff.mp h with h | h
-  · rw [beq_iff_eq.mp h]; trivial
-  · rw [← beq_iff_eq.mp h]; exact hm
+/-- `a` says at least what `b` says: `b` is unknown, or the same word, or (structurally) the same
+shape with less precise arguments. -/
+def SVal.le (a b : SVal) : Bool := b == .top || a == b || SVal.leS a b
+
+theorem SVal.Matches.of_le {B : U256} {H : List Bytes} :
+    ∀ {a b : SVal} {w : U256}, a.le b = true → a.Matches B H w → b.Matches B H w
+  | a, b, w, h, hm => by
+    unfold SVal.le at h
+    simp only [Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with (rfl | rfl) | h
+    · trivial
+    · exact hm
+    · cases a <;> cases b <;> simp only [SVal.leS, Bool.false_eq_true, Bool.and_eq_true,
+        beq_iff_eq] at h
+      case andc.andc a m b m' =>
+        obtain ⟨rfl, h⟩ := h
+        obtain ⟨x, hx, rfl⟩ := hm
+        exact ⟨x, SVal.Matches.of_le (by unfold SVal.le; simpa only [Bool.or_eq_true, beq_iff_eq]
+          using h) hx, rfl⟩
+      case sext.sext a c b c' =>
+        obtain ⟨rfl, h⟩ := h
+        obtain ⟨x, hx, rfl⟩ := hm
+        exact ⟨x, SVal.Matches.of_le (by unfold SVal.le; simpa only [Bool.or_eq_true, beq_iff_eq]
+          using h) hx, rfl⟩
+      case hash.hash a b d a' b' d' =>
+        obtain ⟨⟨rfl, h1⟩, h2⟩ := h
+        obtain ⟨x, y, hx, hy, hmem, rfl⟩ := hm
+        exact ⟨x, y,
+          SVal.Matches.of_le (by unfold SVal.le; simpa only [Bool.or_eq_true, beq_iff_eq] using h1) hx,
+          SVal.Matches.of_le (by unfold SVal.le; simpa only [Bool.or_eq_true, beq_iff_eq] using h2) hy,
+          hmem, rfl⟩
 
 /-- What a `JUMPI` condition decides when it is a known constant. -/
 def SVal.jumps? : SVal → Option Bool
@@ -113,16 +147,36 @@ theorem andV_sound {B u v : U256} {H : List Bytes} {x y : SVal} (hx : x.Matches 
   · simp only [SVal.Matches] at hy ⊢; exact ⟨u, hx, by rw [hy]⟩
   · trivial
 
-/-- `EQ` of the top two words: decided when both are known. -/
+/-- `EQ` of the top two words: decided when both are known, or when a constant meets a word known
+to differ from it (`nein`). -/
 def eqV : SVal → SVal → SVal
   | .const x, .const y => .const (U256.eqCheck x y)
+  | .const x, .nein cs => if x ∈ cs then .const 0 else .top
+  | .nein cs, .const y => if y ∈ cs then .const 0 else .top
   | _, _ => .top
+
+private theorem eqCheck_of_ne {u v : U256} (h : u ≠ v) : U256.eqCheck u v = 0 := by
+  unfold U256.eqCheck; rw [if_neg h]
 
 theorem eqV_sound {B u v : U256} {H : List Bytes} {x y : SVal} (hx : x.Matches B H u)
     (hy : y.Matches B H v) : (eqV x y).Matches B H (U256.eqCheck u v) := by
   unfold eqV
   split
   · simp only [SVal.Matches] at hx hy ⊢; rw [hx, hy]
+  · rename_i c cs
+    split
+    · rename_i hc
+      simp only [SVal.Matches] at hx hy ⊢
+      subst hx
+      exact eqCheck_of_ne fun h : u = v => hy (h ▸ hc)
+    · trivial
+  · rename_i cs c
+    split
+    · rename_i hc
+      simp only [SVal.Matches] at hx hy ⊢
+      subst hy
+      exact eqCheck_of_ne fun h : u = v => hx (h ▸ hc)
+    · trivial
   · trivial
 
 /-- `SIGNEXTEND` with the byte index `x` on top. -/
