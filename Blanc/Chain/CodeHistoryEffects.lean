@@ -60,7 +60,7 @@ theorem prepare_deletions_noStateGas {input : TopLevel.Input} {m : Message} {cp 
     split <;> change authorized.checkpoint.selfDestructs = input.checkpoint.selfDestructs <;>
       exact applyAuthorizations_deletions ha
 
-private theorem enterWith_done_code {f : Frame} {s : Frame.State} {a : Address} {code : ByteArray}
+theorem enterWith_done_code {f : Frame} {s : Frame.State} {a : Address} {code : ByteArray}
     {out gas meter world sub trail} (hsize : code.size ≠ 0)
     (hc : f.checkpoint.world.state.getCode a = code)
     (hdeposit : f.message.kind = .call ∨ f.message.context.recipient ≠ a)
@@ -88,7 +88,7 @@ private theorem enterWith_done_code {f : Frame} {s : Frame.State} {a : Address} 
         exact hcode.trans ((hSetup.trans (transfer_kept (hSetup.prot hprot) ht)).code.trans hc)
       · cases h
 
-private theorem map_ok_source {ε α β : Type} {x : Except ε α} {f : α → β} {y : β}
+theorem map_ok_source {ε α β : Type} {x : Except ε α} {f : α → β} {y : β}
     (h : x.map f = .ok y) : ∃ z, x = .ok z ∧ f z = y := by
   cases x with
   | error e => cases h
