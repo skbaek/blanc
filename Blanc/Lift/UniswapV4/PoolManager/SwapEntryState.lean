@@ -118,9 +118,9 @@ theorem swapStepReadGrowth {M : Memory} {stepPtr growth : U256}
   rw [swapStepLoad, addrB (by decide : (Bytes.toU256 [224]).toNat = 224) (by omega),
     Memory.wordAt_write_self]
 
-theorem swapStepReadBefore {M : Memory} {stepPtr growth : U256} {i : Nat}
-    (hi : stepPtr.toNat + 256 < 2^256) (hlo : 96 ≤ i) (hend : i + 32 ≤ stepPtr.toNat) :
-    (swapStepLoad M stepPtr growth).wordAt i = M.wordAt i := by
+theorem swapStepReadAllocated {M : Memory} {stepPtr growth : U256} {i : Nat}
+    (hi : stepPtr.toNat + 256 < 2^256) (hend : i + 32 ≤ stepPtr.toNat) :
+    (swapStepLoad M stepPtr growth).wordAt i = (M.write 64 (stepPtr + Bytes.toU256 [1,0]).toBytes).wordAt i := by
   unfold swapStepLoad swapStepClear
   rw [addrB (by decide : (Bytes.toU256 [224]).toNat = 224) (by omega),
     addrB (by decide : (Bytes.toU256 [192]).toNat = 192) (by omega),
@@ -130,6 +130,11 @@ theorem swapStepReadBefore {M : Memory} {stepPtr growth : U256} {i : Nat}
     addrB (by decide : (Bytes.toU256 [64]).toNat = 64) (by omega),
     addrB (by decide : (Bytes.toU256 [32]).toNat = 32) (by omega)]
   repeat rw [wordAt_write_ne _ _ (by omega)]
+
+theorem swapStepReadBefore {M : Memory} {stepPtr growth : U256} {i : Nat}
+    (hi : stepPtr.toNat + 256 < 2^256) (hlo : 96 ≤ i) (hend : i + 32 ≤ stepPtr.toNat) :
+    (swapStepLoad M stepPtr growth).wordAt i = M.wordAt i :=
+  (swapStepReadAllocated hi hend).trans (wordAt_write_ne _ _ (Or.inl hlo))
 
 /-- The result memory after the pool's slot0 and liquidity have been read. -/
 def swapPoolResultMem (M : Memory) (W : Jaune.World) (key : V4.PoolKey) (ptr : U256) : Memory :=

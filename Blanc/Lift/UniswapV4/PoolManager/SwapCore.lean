@@ -188,6 +188,34 @@ def SwapCoreMemory (M M' : Memory) (W : Jaune.World) (key : V4.PoolKey) (params 
   let growth := liftWord W (if dir = 0 then liftBase key + 1 else liftBase key + 2)
   M'.ByteEq N ∨ MemKeeps stepPtr ptr (swapStepLoad N stepPtr growth) M'
 
+/-- The result and the optional step record are the only allocations in Pool.swap.
+The caller can read its original key and parameter words below the result record. -/
+theorem SwapCoreMemory.callerWords {M M' : Memory} {W : Jaune.World} {key : V4.PoolKey} {params ptr : U256}
+    (mem : SwapCoreMemory M M' W key params ptr) (lo : 96 ≤ ptr.toNat) (hi : ptr.toNat + 96 < 2^64) :
+    let stepPtr := ptr + Nat.toU256 96
+    (M'.wordAt 64 = stepPtr ∨ M'.wordAt 64 = stepPtr + Bytes.toU256 [1,0]) ∧
+      ∀ i, 96 ≤ i → i + 32 ≤ ptr.toNat → M'.wordAt i = M.wordAt i := by
+  intro stepPtr
+  let N := swapPoolResultMem M W key ptr
+  have addr : stepPtr.toNat = ptr.toNat + 96 := by
+    rw [show stepPtr = ptr + Nat.toU256 96 from rfl, toNat_add_toU256 _ (by decide), Nat.mod_eq_of_lt (by omega)]
+  have oldFree : N.wordAt 64 = stepPtr := (swapResultReads M ptr _ _ lo hi).2.2.2
+  have oldWord (i : Nat) (lower : 96 ≤ i) (upper : i + 32 ≤ ptr.toNat) : N.wordAt i = M.wordAt i :=
+    (swapParamsRead hi lower upper).2
+  rcases mem with zero | loop
+  · exact ⟨Or.inl ((Memory.wordAt_eq_of_byteEq zero 64).trans oldFree),
+      fun i lower upper => (Memory.wordAt_eq_of_byteEq zero i).trans (oldWord i lower upper)⟩
+  · let dir := (M.wordAt (params.toNat + 64)).eqCheck 0
+    let growth := liftWord W (if dir = 0 then liftBase key + 1 else liftBase key + 2)
+    have unchanged (i : Nat) (low : 64 ≤ i) (upper : i + 32 ≤ ptr.toNat) :
+        M'.wordAt i = (swapStepLoad N stepPtr growth).wordAt i :=
+      Memory.wordAt_eq_of_agreeOn (fun j hj hj' => loop j ⟨by omega, Or.inl (show j < stepPtr.toNat by omega), Or.inl (by omega)⟩)
+    have stepBound : stepPtr.toNat + 256 < 2^256 := by omega
+    refine ⟨Or.inr ((unchanged 64 (by decide) lo).trans ((swapStepReadAllocated stepBound (by omega)).trans
+      (Memory.wordAt_write_self _ _ _))), ?_⟩
+    intro i lower upper
+    exact (unchanged i (by omega) upper).trans ((swapStepReadBefore stepBound lower (by omega)).trans (oldWord i lower upper))
+
 /-- The values and frame conditions available to the caller when the pool's internal swap returns. -/
 def SwapCoreReturn (S : List Bytes) (W : Jaune.World) (key : V4.PoolKey) (M : Memory)
     (params ptr : U256) (rest : List U256) (ctx : CallContext) (endN : Option Frame.Run.Node)
