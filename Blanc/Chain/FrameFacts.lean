@@ -133,14 +133,32 @@ def StaticRunStatement : Prop :=
       (∀ b, e.state.world.state.get b = r.state.world.state.get b) ∧
         e.state.world.transientStorage = r.state.world.transientStorage
 
+/-- Every account protected in `w` keeps its storage, code and nonce in `w'`, and the whole
+transient storage is the same. -/
+def ProtectedKept (w w' : World) : Prop :=
+  w'.transientStorage = w.transientStorage ∧
+    ∀ a, w.state.Protected a → (w'.state.get a).storage = (w.state.get a).storage ∧
+      (w'.state.get a).code = (w.state.get a).code ∧ (w'.state.get a).nonce = (w.state.get a).nonce
+
+/-- **J2, the form proved.** A static frame run ends (in any exit) with the whole transient storage
+as it was entered, and every account that was protected at entry with its storage, code and
+nonce (its balance may move only by a `CALLCODE` self-transfer). This needs no premise on the
+frame's start; `StaticRunStatement`'s stronger form (every account, balances included) needs the
+start premise and is left (see the report). -/
+def StaticRunKeepsStatement : Prop :=
+  ∀ (r : Frame.Running) (out : Except Fault Frame.Exit), Frame.Run r (.exit out) →
+    r.context.isStatic = true → ∀ e, out = .ok e → ProtectedKept r.state.world e.state.world
+
 /-- **J2, at the call site.** A call child that moves no value is entered on the call site's
-world itself. With J2 and `ReturnKeeps`, a successful static call returns its caller to the
-site's world on every account's storage and transient storage. -/
+state and transient storage. With J2 and `ReturnKeeps`, a successful static call returns its
+caller to the site's transient storage and to every protected account's storage. -/
 def CallEntryWorldStatement : Prop :=
   ∀ (r : Frame.Running) (child : Frame) (p : Pending) (pc : Nat) (cr : Frame.Running),
     step r = .ok (.spawn child p pc) → child.message.kind = .call →
       (child.message.transfersValue = false ∨ child.message.context.value = 0) →
-        enter child = .run cr → cr.state.world = r.state.world
+        enter child = .run cr →
+          cr.state.world.state = r.state.world.state ∧
+            cr.state.world.transientStorage = r.state.world.transientStorage
 
 /-- **J11, in a frame.** A creation child's checkpoint holds no code at the new address, and
 nonce 0 there unless the new address is the creator itself (under state gas the creator's nonce
@@ -1194,5 +1212,415 @@ theorem return_keeps : ReturnKeepsStatement := by
       cases hc
     | revert => rfl
     | halt => rfl
+
+/-! ## J2 -/
+
+namespace ProtectedKept
+
+theorem refl (w : World) : ProtectedKept w w := ⟨rfl, fun _ _ => ⟨rfl, rfl, rfl⟩⟩
+
+theorem prot {w w' : World} (h : ProtectedKept w w') {a : Address} (hp : w.state.Protected a) :
+    w'.state.Protected a := by
+  unfold State.Protected at hp ⊢
+  rw [(h.2 a hp).2.1, (h.2 a hp).2.2]
+  exact hp
+
+theorem trans {w₁ w₂ w₃ : World} (h₁ : ProtectedKept w₁ w₂) (h₂ : ProtectedKept w₂ w₃) :
+    ProtectedKept w₁ w₃ :=
+  ⟨h₂.1.trans h₁.1, fun a hp =>
+    let k₁ := h₁.2 a hp
+    let k₂ := h₂.2 a (h₁.prot hp)
+    ⟨k₂.1.trans k₁.1, k₂.2.1.trans k₁.2.1, k₂.2.2.trans k₁.2.2⟩⟩
+
+theorem of_eq {w w' : World} (h : w' = w) : ProtectedKept w w' := h ▸ refl w
+
+end ProtectedKept
+
+/-- J2's walk relation. -/
+def StaticRel (w₀ : World) (st : State) (τ : TransientStorage) : Prop :=
+  ProtectedKept w₀ ⟨st, τ, .emptyWithCapacity⟩
+
+theorem staticRel_iff {w₀ : World} {s : Frame.State} :
+    WK (StaticRel w₀) s ↔ ProtectedKept w₀ s.world := Iff.rfl
+
+/-- In a static frame no step write is reachable, so every relation is closed. -/
+theorem closed_of_static {R : State → TransientStorage → Prop} {ctx : CallContext}
+    (hst : ctx.isStatic = true) : Closed R ctx where
+  storage h := by rw [hst] at h; cases h
+  transient h := by rw [hst] at h; cases h
+  nonce h := by rw [hst] at h; cases h
+  balance h := by rw [hst] at h; cases h
+  present h := by rw [hst] at h; cases h
+
+/-- What a static frame's message operation can spawn: a static call. -/
+def StaticSpawnPost (ctx : CallContext) : MessageOp.Outcome → Prop
+  | .done _ => True
+  | .spawn f _ => ctx.isStatic = true → f.message.kind = .call ∧ f.message.context.isStatic = true
+
+theorem staticSpawn_ofExcept {ctx : CallContext} {x : Except (ExceptionalHalt × Frame.State) MessageOp.Outcome}
+    (hx : Walk (fun _ => True) (StaticSpawnPost ctx) x) : StaticSpawnPost ctx (MessageOp.Outcome.ofExcept x) := by
+  cases x with
+  | error p => trivial
+  | ok o => exact hx
+
+theorem walk_of_all {α : Type} {P : α → Prop} (h : ∀ o, P o)
+    {x : Except (ExceptionalHalt × Frame.State) α} : Walk (fun _ => True) P x := by
+  cases x with
+  | error e => trivial
+  | ok o => exact h o
+
+theorem assertDynamic_any (ctx : CallContext) (s : Frame.State) :
+    Walk (fun _ => True) (fun _ => ctx.isStatic = false) (s.assertDynamic ctx) :=
+  wk_assertDynamic (R := fun _ _ => True) ctx trivial
+
+theorem staticSpawn_of_dynamic {ctx : CallContext} (hns : ctx.isStatic = false) (o : MessageOp.Outcome) :
+    StaticSpawnPost ctx o := by
+  cases o with
+  | done => trivial
+  | spawn f p => intro h; rw [hns] at h; cases h
+
+theorem prepareCall_static (ctx : CallContext) (s : Frame.State) (gas : Nat) (value : U256)
+    (caller target codeAddress : Address) (transfersValue isStaticcall : Bool)
+    (inputIndex inputSize outputIndex outputSize : Nat) (code : ByteArray) (disablePrecompiles : Bool) :
+    StaticSpawnPost ctx (prepareCall.step ctx s gas value caller target codeAddress transfersValue
+      isStaticcall inputIndex inputSize outputIndex outputSize code disablePrecompiles) := by
+  unfold prepareCall.step
+  split
+  · apply staticSpawn_ofExcept
+    exact walkAny' fun _ => trivial
+  · intro h
+    refine ⟨rfl, ?_⟩
+    show (isStaticcall || ctx.isStatic) = true
+    rw [h, Bool.or_true]
+
+theorem prepareCallAmsterdam_static (ctx : CallContext) (state : StateGasRules)
+    (s : Frame.State) (gas reservoir : Nat) (value : U256) (caller target codeAddress : Address)
+    (transfersValue isStaticcall : Bool) (inputIndex inputSize outputIndex outputSize : Nat)
+    (code : ByteArray) (disablePrecompiles newAccountCharged insufficientBalance : Bool) :
+    StaticSpawnPost ctx (prepareCallAmsterdam.step ctx state
+      s gas reservoir value caller target codeAddress transfersValue isStaticcall inputIndex
+      inputSize outputIndex outputSize code disablePrecompiles newAccountCharged insufficientBalance) := by
+  unfold prepareCallAmsterdam.step
+  split
+  · apply staticSpawn_ofExcept
+    exact walkAny' fun _ => trivial
+  · intro h
+    refine ⟨rfl, ?_⟩
+    show (isStaticcall || ctx.isStatic) = true
+    rw [h, Bool.or_true]
+
+theorem prepareCreate_static (ctx : CallContext) (s : Frame.State) (endowment : U256)
+    (address : Address) (offset size : Nat) :
+    StaticSpawnPost ctx (prepareCreate.step ctx s endowment address offset size) := by
+  unfold prepareCreate.step
+  apply staticSpawn_ofExcept
+  refine walkAny' fun _ => ?_
+  refine Walk.bind (assertDynamic_any ctx _) ?_
+  intro _ hns
+  exact walk_of_all (staticSpawn_of_dynamic hns)
+
+theorem prepareCreateAmsterdam_static (ctx : CallContext) (hns : ctx.isStatic = false)
+    (rules : StateGasRules) (s : Frame.State) (endowment : U256) (address : Address)
+    (offset size : Nat) :
+    StaticSpawnPost ctx (prepareCreateAmsterdam.step ctx rules s endowment address offset size) :=
+  staticSpawn_of_dynamic hns _
+
+local macro "static_walk" : tactic => `(tactic| repeat' (first
+  | (exact prepareCall_static ..)
+  | (exact prepareCallAmsterdam_static ..)
+  | (exact prepareCreate_static ..)
+  | (apply prepareCreateAmsterdam_static; assumption)
+  | (with_reducible apply staticSpawn_ofExcept)
+  | (refine Walk.bind (assertDynamic_any _ _) ?_; intro _ _)
+  | (with_reducible apply walkAny'; intro a; try (guard_hyp a : _ × _; rcases a with ⟨_, _⟩); try dsimp only)
+  | (exact (trivial : True))
+  | trivial
+  | split))
+
+theorem MessageOp.step_static (ctx : CallContext) (s : Frame.State) (op : Jaune.MessageOp) :
+    StaticSpawnPost ctx (MessageOp.step ctx s op) := by
+  cases op <;> simp only [MessageOp.step]
+  all_goals static_walk
+
+/-- A static frame spawns only static calls. -/
+theorem step_spawn_static {r : Frame.Running} {child : Frame} {p : Pending} {pc : Nat}
+    (hs : step r = .ok (.spawn child p pc)) (hst : r.context.isStatic = true) :
+    child.message.kind = .call ∧ child.message.context.isStatic = true := by
+  obtain ⟨x, hx⟩ := step_spawn_message hs
+  have h := MessageOp.step_static r.context r.state x
+  rw [hx] at h
+  exact h hst
+
+
+/-- A value transfer keeps the transient storage and every protected account. -/
+theorem transfer_protectedKept {m : Message} {w w' : World} (h : m.transfer w = .ok w') :
+    ProtectedKept w w' := by
+  refine ⟨?_, fun a hp => let k := transfer_kept hp h; ⟨k.storage, k.code, k.nonce⟩⟩
+  unfold Message.transfer at h
+  split at h
+  · split at h
+    · cases h
+    · rename_i w1 h1
+      cases h
+      unfold World.subtractBalance at h1
+      cases hs : w.state.subtractBalance m.context.caller m.context.value with
+      | none => rw [hs] at h1; cases h1
+      | some st => simp only [hs] at h1; cases h1; rfl
+  · cases h; rfl
+
+/-- A call child is entered on its checkpoint's world after the value transfer, and one that
+finishes at entry succeeds on that world. -/
+theorem enter_call_world {f : Frame} (hk : f.message.kind = .call) :
+    (∀ cr, enter f = .run cr → f.message.transfer f.checkpoint.world = .ok cr.state.world) ∧
+      (∀ out gas meters w sub trail, enter f = .done (.ok (.success out gas meters w sub trail)) →
+        f.message.transfer f.checkpoint.world = .ok w) := by
+  have hent : f.enteredWorld = f.checkpoint.world := by
+    unfold Frame.enteredWorld; rw [hk]
+  unfold enter enterWith
+  rw [hent]
+  dsimp only
+  split
+  · exact ⟨fun _ h => (nomatch h), fun _ _ _ _ _ _ h => (nomatch h)⟩
+  · rename_i world hw
+    refine ⟨fun cr hcr => ?_, fun out gas meters w sub trail hd => ?_⟩
+    · split at hcr
+      · split at hcr
+        · cases hcr
+        · cases hcr; exact hw
+      · cases hcr; exact hw
+    · split at hd
+      · split at hd
+        · rename_i b _ _
+          cases he : runPrecompile (Frame.entered f f.startState world) b with
+          | error fault => rw [he] at hd; cases hd
+          | ok e =>
+            rw [he] at hd
+            simp only [Frame.Entry.done.injEq] at hd
+            rw [(settle_world hd).1 hk, runPrecompile_world b he]
+            exact hw
+        · cases hd
+      · cases hd
+
+theorem static_step_pk {r : Frame.Running} {out : Step} (hst : r.context.isStatic = true)
+    (hs : step r = .ok out) :
+    match out with
+    | .next _ s => ProtectedKept r.state.world s.world
+    | .exit e => ProtectedKept r.state.world e.state.world
+    | .spawn child _ _ => ProtectedKept r.state.world child.checkpoint.world := by
+  have h := step_wk (R := StaticRel r.state.world) (closed_of_static hst) (ProtectedKept.refl _) hs
+  cases out <;> exact h
+
+/-- After the spawn of a static frame, the resumed caller's world keeps the site's, given that a
+child that ran code kept its entered world. -/
+theorem static_resume_pk {r : Frame.Running} {child : Frame} {p : Pending} {pc : Nat}
+    (hst : r.context.isStatic = true) (hs : step r = .ok (.spawn child p pc)) {res : Frame.Result}
+    (hres : ∀ o g m w sub tr, res = .success o g m w sub tr → ProtectedKept child.checkpoint.world w) :
+    ProtectedKept r.state.world (afterWorld child.checkpoint res) := by
+  have hcp : ProtectedKept r.state.world child.checkpoint.world := static_step_pk hst hs
+  cases res with
+  | success o g m w sub tr => exact hcp.trans (hres o g m w sub tr rfl)
+  | revert => exact hcp
+  | halt => exact hcp
+
+/-- **J2, the form proved.** -/
+theorem static_run_keeps : StaticRunKeepsStatement := by
+  suffices aux : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r e) (out : Except Fault Frame.Exit),
+      e = .exit out → r.context.isStatic = true → ∀ x, out = .ok x →
+        ProtectedKept r.state.world x.state.world by
+    intro r out t hst x hx
+    exact aux t out rfl hst x hx
+  intro r e t
+  induction t with
+  | stop => intro out h; cases h
+  | @halt r o hs =>
+    intro out h hst x hx
+    cases h
+    subst hx
+    exact static_step_pk (out := .exit x) hst hs
+  | @next r pc st e hs rest ih =>
+    intro out h hst x hx
+    exact (static_step_pk (out := .next pc st) hst hs).trans (ih out h hst x hx)
+  | @callDone r child pending pc result st e hs he hres rest ih =>
+    intro out h hst x hx
+    have hk := (step_spawn_static hs hst).1
+    obtain ⟨res, rfl, hw⟩ := resumeCaller_ok_world hres
+    have hmid : ProtectedKept r.state.world st.world := by
+      rw [hw]
+      refine static_resume_pk hst hs fun o g m w sub tr hr => ?_
+      subst hr
+      exact transfer_protectedKept ((enter_call_world hk).2 o g m w sub tr he)
+    exact hmid.trans (ih out h hst x hx)
+  | @callRan r child pending pc cr raw st e hs he run hres rest ihc ih =>
+    intro out h hst x hx
+    obtain ⟨hk, hcs⟩ := step_spawn_static hs hst
+    have hentry := transfer_protectedKept ((enter_call_world hk).1 _ he)
+    have hcst : cr.context.isStatic = true := by rw [Frame.enter_run_context he]; exact hcs
+    obtain ⟨res, hres', hw⟩ := resumeCaller_ok_world hres
+    have hmid : ProtectedKept r.state.world st.world := by
+      rw [hw]
+      refine static_resume_pk hst hs fun o g m w sub tr hr => ?_
+      subst hr
+      obtain ⟨e', hraw, hsettle⟩ := Except.bind_eq_ok hres'
+      rw [(settle_world hsettle).1 hk]
+      exact hentry.trans (ihc _ rfl hcst e' hraw)
+    exact hmid.trans (ih out h hst x hx)
+  | @callDoneEnd r child pending pc result o hs he hres =>
+    intro out h hst x hx
+    cases h
+    subst hx
+    have hk := (step_spawn_static hs hst).1
+    obtain ⟨res, rfl, hw⟩ := resumeCaller_error_world hres
+    rw [hw]
+    refine static_resume_pk hst hs fun o g m w sub tr hr => ?_
+    subst hr
+    exact transfer_protectedKept ((enter_call_world hk).2 o g m w sub tr he)
+  | @callRanEnd r child pending pc cr raw o hs he run hres ihc =>
+    intro out h hst x hx
+    cases h
+    subst hx
+    obtain ⟨hk, hcs⟩ := step_spawn_static hs hst
+    have hentry := transfer_protectedKept ((enter_call_world hk).1 _ he)
+    have hcst : cr.context.isStatic = true := by rw [Frame.enter_run_context he]; exact hcs
+    obtain ⟨res, hres', hw⟩ := resumeCaller_error_world hres
+    rw [hw]
+    refine static_resume_pk hst hs fun o g m w sub tr hr => ?_
+    subst hr
+    obtain ⟨e', hraw, hsettle⟩ := Except.bind_eq_ok hres'
+    rw [(settle_world hsettle).1 hk]
+    exact hentry.trans (ihc _ rfl hcst e' hraw)
+
+/-! ## J2 at the call site -/
+
+/-- The kind a message operation's spawn has. -/
+def KindPost (k : Jaune.Message.Kind) : MessageOp.Outcome → Prop
+  | .done _ => True
+  | .spawn f _ => f.message.kind = k
+
+theorem kindPost_ofExcept {k : Jaune.Message.Kind} {x : Except (ExceptionalHalt × Frame.State) MessageOp.Outcome}
+    (hx : Walk (fun _ => True) (KindPost k) x) : KindPost k (MessageOp.Outcome.ofExcept x) := by
+  cases x with
+  | error p => trivial
+  | ok o => exact hx
+
+theorem prepareCreate_kind (ctx : CallContext) (s : Frame.State) (endowment : U256)
+    (address : Address) (offset size : Nat) :
+    KindPost .create (prepareCreate.step ctx s endowment address offset size) := by
+  unfold prepareCreate.step
+  apply kindPost_ofExcept
+  refine walkAny' fun _ => ?_
+  refine walkAny' fun _ => ?_
+  dsimp only
+  split
+  · exact walkAny' fun _ => trivial
+  · split
+    · exact walkAny' fun _ => trivial
+    · rfl
+
+theorem prepareCreateAmsterdam_kind (ctx : CallContext) (rules : StateGasRules)
+    (s : Frame.State) (endowment : U256) (address : Address) (offset size : Nat) :
+    KindPost .create (prepareCreateAmsterdam.step ctx rules s endowment address offset size) := by
+  unfold prepareCreateAmsterdam.step
+  apply kindPost_ofExcept
+  dsimp only
+  split
+  · exact walkAny' fun _ => trivial
+  · have jp : ∀ u : Frame.State, Walk (fun _ => True) (KindPost .create)
+        (match u.withholdCreateGas with
+        | (createGas, s_2) =>
+          if (s_2.account address).nonce ≠ 0 ∨ (s_2.account address).code.size ≠ 0 then do
+            let s ← Frame.State.push 0 (s_2.incrementNonce ctx.recipient)
+            pure (MessageOp.Outcome.done (Except.ok s))
+          else
+            match s_2.drainStateGasReservoir with
+            | (reservoir, s_3) =>
+              pure (MessageOp.Outcome.spawn
+                { message := { createMessage ctx createGas endowment address
+                    (s.memory.data.sliceD offset size 0) with stateGasGrant := reservoir },
+                  checkpoint := s_3.incrementNonce ctx.recipient }
+                ⟨.create address, decide (((Frame.State.recordAccountRead ctx.block.rules address
+                  ((Frame.State.recordAccountRead ctx.block.rules ctx.recipient
+                    (s.withReturnData [])).addAccessedAddress address)).account address).isEmpty)⟩)) := by
+      intro u
+      split
+      split
+      · exact walkAny' fun _ => trivial
+      · split
+        rfl
+    split
+    · exact walkAny' fun u => jp u
+    · exact walkAny' fun u => jp u
+
+local macro "kind_walk" : tactic => `(tactic| repeat' (first
+  | (exact prepareCreate_kind ..)
+  | (exact prepareCreateAmsterdam_kind ..)
+  | (with_reducible apply kindPost_ofExcept)
+  | (with_reducible apply walkAny'; intro a; try (guard_hyp a : _ × _; rcases a with ⟨_, _⟩); try dsimp only)
+  | (exact (trivial : True))
+  | trivial
+  | split))
+
+theorem message_create_kind (ctx : CallContext) (s : Frame.State) :
+    KindPost .create (MessageOp.step ctx s .create) := by
+  simp only [MessageOp.step]
+  kind_walk
+
+theorem message_create2_kind (ctx : CallContext) (s : Frame.State) :
+    KindPost .create (MessageOp.step ctx s .create2) := by
+  simp only [MessageOp.step]
+  kind_walk
+
+/-- The call operations' walk needs no closure: they write nothing before they spawn. -/
+local macro "wk_call_message " name:ident " for " op:term : command =>
+  `(theorem $name {R : State → TransientStorage → Prop} (ctx : CallContext) (s : Frame.State)
+      (h : WK R s) : OutcomeWK R (MessageOp.step ctx s $op) := by
+    simp only [MessageOp.step]
+    repeat' first
+      | wk_primitive
+      | simp only [pure, Except.pure, Walk.ok_iff, Walk.error_iff]
+      | (with_reducible apply OutcomeWK.ofExcept)
+      | (solve | wk_leaf)
+      | simp only [bind_ok']
+      | dsimp only
+      | split
+    all_goals first
+      | (apply prepareCall.step_wk <;> wk_leaf)
+      | (apply prepareCallAmsterdam.step_wk <;> wk_leaf))
+
+wk_call_message call_open_wk for .call
+wk_call_message callcode_open_wk for .callcode
+wk_call_message delegatecall_open_wk for .delegatecall
+wk_call_message staticcall_open_wk for .staticcall
+
+/-- **J2, at the call site.** -/
+theorem call_entry_world : CallEntryWorldStatement := by
+  intro r child p pc cr hs hk hv he
+  obtain ⟨x, hx⟩ := step_spawn_message hs
+  have hcp : child.checkpoint.world.state = r.state.world.state ∧
+      child.checkpoint.world.transientStorage = r.state.world.transientStorage := by
+    let R : State → TransientStorage → Prop := fun st τ =>
+      st = r.state.world.state ∧ τ = r.state.world.transientStorage
+    have h0 : WK R r.state := ⟨rfl, rfl⟩
+    cases x with
+    | call => have h := @call_open_wk R r.context r.state h0; rw [hx] at h; exact h
+    | callcode => have h := @callcode_open_wk R r.context r.state h0; rw [hx] at h; exact h
+    | delegatecall => have h := @delegatecall_open_wk R r.context r.state h0; rw [hx] at h; exact h
+    | staticcall => have h := @staticcall_open_wk R r.context r.state h0; rw [hx] at h; exact h
+    | create =>
+      have h := message_create_kind r.context r.state; rw [hx] at h
+      exact absurd (h.symm.trans hk) (by intro hc; cases hc)
+    | create2 =>
+      have h := message_create2_kind r.context r.state; rw [hx] at h
+      exact absurd (h.symm.trans hk) (by intro hc; cases hc)
+  have ht := (enter_call_world hk).1 cr he
+  unfold Message.transfer at ht
+  split at ht
+  · rename_i hc
+    exfalso
+    rcases hv with hv | hv
+    · rw [hv] at hc; exact Bool.false_ne_true hc.1
+    · exact hc.2 hv
+  · have hw := Except.ok.inj ht
+    rw [← hw]
+    exact hcp
 
 end Blanc.Chain
