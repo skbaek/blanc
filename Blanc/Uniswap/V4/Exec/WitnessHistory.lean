@@ -1,0 +1,235 @@
+import Blanc.Uniswap.V4.Exec.WitnessKit
+import Blanc.Uniswap.V4.Exec.WitnessData
+import Blanc.Uniswap.V4.Exec.Hook
+import Blanc.Uniswap.V4.Exec.Cases
+import Blanc.Uniswap.V4.Exec.Claims
+
+/-!
+# The witness history: the manager created by mainnet's own transaction, then used
+
+The blocks of the full witness (design note `witness/design.md` in the Plans evidence):
+
+1. the **creation block** (number 21,688,329, Cancun): mainnet's signed transaction
+   `0x747e…8528` from `0x6b93…82c1` to the factory `0x48e5…98cb`, run on a start state holding the
+   factory's real runtime and its slot-0 salt;
+2. the **pool block** (Cancun): one transaction from a throwaway test key to the harness's router:
+   `initialize` an ether/token pool with a hook, add `10^18` on `[-600, 1200)`, mint ether claims
+   to the router, settle;
+3. the **swap block** (Prague, at mainnet's activation timestamp): an exact-input ether-for-token
+   swap through the router, settled;
+
+and, for the controls, a **burn block** (all the position's liquidity removed) and a start state
+whose token lies in `balanceOf`.
+
+Nothing here runs at elaboration: the history is built by `witnessHistory?` when the checks
+module evaluates it. **The key `testKey` is test data**, generated for this fixture alone and
+used for nothing else.
+-/
+
+namespace Blanc.V4.Witness
+
+open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Exec
+
+/-! ### Signing with the test key -/
+
+/-- **TEST DATA**: a throwaway secp256k1 private key generated for this fixture alone
+(`secrets.randbits(256)`, 2026-11-28). It controls nothing on any chain. -/
+def testKey : Nat := 0x538367117cdabe1dec4ad56c192adf769f8df11c74af6665d0ccce6b0212f53a
+
+/-- The address of a private key: the last 20 bytes of the Keccak of its public point. -/
+def addressOfKey (d : Nat) : Address :=
+  let Q : secp256k1.Point := EllipticCurve.mulBy secp256k1.generator d
+  let h := Bytes.keccak (Q.x.val.toU256.toBytes ++ Q.y.val.toU256.toBytes)
+  (Bytes.toAddress? (h.toBytes.drop 12)).getD 0
+
+/-- The test key's account. -/
+def testEOA : Address := addressOfKey testKey
+
+/-- An ECDSA signature `(r, s, yParity)` of the 256-bit digest `z` with key `d`, low `s`, with a
+deterministic nonce (a Keccak of the key and the digest). -/
+def sign (d z : Nat) : Nat × Nat × Nat :=
+  let n := secp256k1.curveOrder
+  let k := keccakN (wordOf d ++ wordOf z) % (n - 1) + 1
+  let R : secp256k1.Point := EllipticCurve.mulBy secp256k1.generator k
+  let r := R.x.val % n
+  let kinv := (FieldElement.inv (FieldElement.ofNat k : FieldElement n)).val
+  let s := kinv * ((z + r * d) % n) % n
+  let par := R.y.val % 2
+  if n / 2 < s then (r, n - s, 1 - par) else (r, s, par)
+
+/-- A type-2 transaction type on chain 1 to `dst`, empty access list. -/
+def eip1559Of (maxPrio maxFee : Nat) (dst : Address) : TransactionType := .eip1559 1 maxPrio maxFee (some dst) []
+
+/-- A type-2 transaction on chain 1 to `dst`, signed with the test key. -/
+def signedTx (nonce gas : Nat) (dst : Address) (value : Nat) (data : Bytes) (maxPrio maxFee : Nat) :
+    Transaction :=
+  let u : Transaction := ⟨nonce.toUInt64, gas, value, data, 0, [], [], eip1559Of maxPrio maxFee dst⟩
+  let z := (u.signingHash.map (·.toNat)).getD 0
+  let (r, s, v) := sign testKey z
+  { u with v := v, r := wordOf r, s := wordOf s }
+
+/-! ### Mainnet's creation transaction and the factory -/
+
+def hexBytes (s : String) : Bytes := (Hex.toBytes s).getD []
+
+/-- The factory, `0x48e516b3…98cb`. -/
+def factory : Address := Data.txTo.toAddress
+/-- Mainnet's creation transaction's sender, `0x6b93e3bb…82c1`. -/
+def deployer : Address := Data.txFrom.toAddress
+/-- The factory's storage slot 0, the salt of its `CREATE2` (`w1b` §2). -/
+def factorySalt : Nat := 0x72bed203c9a5eff37e1f55be91f742def6e0e5c7bd40398de517b6047b87ee78
+def factoryRuntime : ByteArray := ⟨⟨hexBytes Data.factoryRuntimeHex⟩⟩
+
+/-- **Mainnet's signed creation transaction**, field for field (`w1b/data/mgr-tx.json`). -/
+def creationTx : Transaction :=
+  ⟨Data.txNonce.toUInt64, Data.txGas, Data.txValue, hexBytes Data.txInputHex, Data.txYParity,
+    wordOf Data.txR, wordOf Data.txS,
+    .eip1559 1 Data.txMaxPriorityFee Data.txMaxFee (some factory) []⟩
+
+/-- The address `CREATE2` derives from the factory, the salt and the init code, computed here. -/
+def derivedAddress : Address :=
+  ((Bytes.keccak ([0xff] ++ factory.toBytes ++ wordOf factorySalt ++
+    (Bytes.keccak managerCreation.toList).toBytes)).toBytes.drop 12 |> Bytes.toAddress?).getD 0
+
+/-! ### The start state -/
+
+/-- The pool's hook: the harness's hook with `afterAddLiquidity`, `beforeSwap`, `afterSwap`. -/
+def hookW : Address := hookAt (fAfterAdd + fBeforeSwap + fAfterSwap)
+
+/-- The pool: native ether and the harness token, fee 3000, spacing 60, the hook. -/
+def keyW : PoolKey := ⟨0, token, 3000, 60, hookW⟩
+def loW : Int := -600
+def hiW : Int := 1200
+def liqW : Nat := 10 ^ 18
+def posW : Pos := ⟨keyW, router, loW, hiW, 0⟩
+def sqrtW : Nat := Blanc.CL.TickMath.sqrtPriceAtTick 300 + 777
+def mintW : Nat := 3 * 10 ^ 15
+def swapInW : Nat := 10 ^ 16
+
+/-- The token with its `balanceOf` answering one more than it holds: **the lying token** of the
+controls (the harness token's bytes with `PUSH1 1 ADD` after the balance's `SLOAD`, jumps moved). -/
+def lyingTokenHex : String :=
+  "5f3560e01c806370a082311461001d5763a9059cbb1461002b575f5ffd5b60043554600101" ++
+  "5f5260205ff35b335460243580821061004f5780820333556004355401600435555060015f5260205ff35b5f5ffd"
+
+def acct (nonce bal : Nat) (st : List (Nat × Nat)) (code : ByteArray) : Account :=
+  ⟨nonce.toUInt64, bal.toU256, storageOf st, code⟩
+
+/-- The hook's storage: every callback's no-delta default. -/
+def hookEntries : List (Nat × Nat) :=
+  (hookSels.map fun s => cfgEntries s defaultCnt { ret := zeroResponse s }).flatten
+
+/-- The start state; `tokenCode'` is the token's code (the harness token, or the lying one). -/
+def startState (tokenCode' : ByteArray) : State :=
+  (((((((((Std.TreeMap.empty : State)
+    |>.insert factory (acct 1 0 [(0, factorySalt)] factoryRuntime))
+    |>.insert deployer (acct 1 (10 ^ 18) [] ByteArray.empty))
+    |>.insert testEOA (acct 0 (10 ^ 18) [] ByteArray.empty))
+    |>.insert router (acct 1 routerFunds [] routerCode))
+    |>.insert token (acct 1 0 [(router.toU256.toNat, routerFunds)] tokenCode'))
+    |>.insert hookW (acct 1 0 hookEntries hookCode))
+    |>.insert withdrawalRequestPredeployAddress (acct 1 0 [] ⟨#[0]⟩))
+    |>.insert consolidationRequestPredeployAddress (acct 1 0 [] ⟨#[0]⟩))
+
+/-! ### Headers and blocks -/
+
+/-- The fixture parent of the creation block. -/
+def parentHeader : Header :=
+  { parentHash := 0, ommersHash := emptyOmmerHash, coinbase := Data.blockCoinbase.toAddress,
+    stateRoot := 0, transactionsRoot := 0, receiptsRoot := 0, logsBloom := List.replicate 256 0,
+    difficulty := 0, number := Data.blockNumber - 1, gasLimit := Data.blockGasLimit,
+    gasUsed := Data.blockGasLimit / 2, timestamp := Data.blockTimestamp - 12, extraData := [],
+    prevRandao := 0, nonce := 0, baseFeePerGas := some Data.blockBaseFee, withdrawalsRoot := some 0,
+    blobGasUsed := some 0x60000, excessBlobGas := some Data.blockExcessBlobGas,
+    parentBeaconBlockRoot := some (0 : Nat).toU256, requestsHash := none, blockAccessListHash := none,
+    slotNumber := none }
+
+def startChain (tokenCode' : ByteArray) : BlockChain :=
+  ⟨[⟨parentHeader, [], [], []⟩], startState tokenCode', 1⟩
+
+/-- A block's header before its commitments, on its parent. -/
+def draftHeader (fork : Fork) (parent : Header) (ts : Nat) (beacon prevRandao : Nat) (extra : Bytes) :
+    Header :=
+  let rules := fork.ruleSet
+  let fee := (calculateBaseFeePerGas Data.blockGasLimit parent.gasLimit parent.gasUsed
+    (parent.baseFeePerGas.getD 0)).toOption.getD 0
+  { parentHash := parent.hash, ommersHash := emptyOmmerHash, coinbase := Data.blockCoinbase.toAddress,
+    stateRoot := 0, transactionsRoot := 0, receiptsRoot := 0, logsBloom := List.replicate 256 0,
+    difficulty := 0, number := parent.number + 1, gasLimit := Data.blockGasLimit, gasUsed := 0,
+    timestamp := ts, extraData := extra, prevRandao := prevRandao.toU256, nonce := 0,
+    baseFeePerGas := some fee, withdrawalsRoot := some 0, blobGasUsed := some 0,
+    excessBlobGas := some (calcExcessBlobGas rules.blob parent), parentBeaconBlockRoot := some beacon.toU256,
+    requestsHash := if rules.header.requestsHash then some 0 else none, blockAccessListHash := none,
+    slotNumber := none }
+
+/-- The block with its commitments filled in from a run of its draft on `chain`. -/
+def sealBlock (chain : BlockChain) (ts beacon prevRandao : Nat) (extra : Bytes) (txs : List Transaction) :
+    Except String Block := do
+  let parent ← (chain.blocks.getLast?).toExcept "no parent"
+  let fork ← (mainnetChainConfig.forkAt (parent.header.number + 1) ts).mapError fun _ => "fork"
+  let draft : Block := ⟨draftHeader fork parent.header ts beacon prevRandao extra, txs.map .inr, [], []⟩
+  let run ← (BlockRun.run fork chain draft).mapError fun e => s!"draft run: {repr e |>.pretty}"
+  let c := Block.Commitments.ofPrefix fork.ruleSet run.final
+  pure { draft with header := { draft.header with
+    gasUsed := c.gasUsed, transactionsRoot := c.transactionsRoot, stateRoot := c.stateRoot,
+    receiptsRoot := c.receiptsRoot, logsBloom := c.logsBloom, withdrawalsRoot := some c.withdrawalsRoot,
+    blobGasUsed := some c.blobGasUsed, requestsHash := c.requestsHash } }
+
+/-! ### The use transactions -/
+
+/-- The pool session's calls before the settlement the dry run fixes: the mint's ether is paid in the
+session itself (`settle` with value). -/
+def poolOps : List Exec.Op :=
+  [mgr (callInitialize keyW sqrtW), mgr (callModify keyW loW hiW liqW 0) (delta := true),
+   mgr (callMint router (currencyId 0) mintW), ({ target := manager, value := mintW, data := callSettle } : Exec.Op)]
+
+/-- The swap session's calls before settlement: exact input of `swapInW` wei for the token. -/
+def swapOps : List Exec.Op :=
+  [mgr (callSwap keyW true (-(swapInW : Int)) (Blanc.CL.TickMath.sqrtPriceAtTick (-600))) (delta := true)]
+
+/-- The burn session (control): all the position's liquidity removed. -/
+def burnOps : List Exec.Op := [mgr (callModify keyW loW hiW (-(liqW : Int)) 0) (delta := true)]
+
+/-- A settled session's calldata for the router: the dry run (the harness's `session`) on the
+world the transaction starts from fixes the settlement. -/
+def sessionData (σ : State) (ops : List Exec.Op) : Except String Bytes := do
+  let s ← session (stateWorld σ) ops
+  pure (callUnlock (script s.ops false))
+
+def useGas : Nat := 3000000
+def useMaxFee : Nat := 10 ^ 11
+def useTip : Nat := 10 ^ 9
+
+/-! ### The histories -/
+
+/-- The chain of blocks: creation, pool, swap, and `burn` the control block. -/
+def buildChain (tokenCode' : ByteArray) (burn : Bool) : Except String (Built mainnetChainConfig (startChain tokenCode')) := do
+  let c0 := Built.init mainnetChainConfig (startChain tokenCode')
+  let b1 ← sealBlock c0.now Data.blockTimestamp Data.blockBeaconRoot Data.blockPrevRandao
+    (hexBytes Data.blockExtraDataHex) [creationTx]
+  let c1 ← c0.extend? b1
+  let d2 ← sessionData c1.now.state poolOps
+  let t2 := signedTx 0 useGas router 0 d2 useTip useMaxFee
+  let b2 ← sealBlock c1.now (Data.blockTimestamp + 12) 2 2 [] [t2]
+  let c2 ← c1.extend? b2
+  let d3 ← sessionData c2.now.state swapOps
+  let t3 := signedTx 1 useGas router 0 d3 useTip useMaxFee
+  let b3 ← sealBlock c2.now mainnetPragueTimestamp 3 3 [] [t3]
+  let c3 ← c2.extend? b3
+  if burn then
+    let d4 ← sessionData c3.now.state burnOps
+    let t4 := signedTx 2 useGas router 0 d4 useTip useMaxFee
+    let b4 ← sealBlock c3.now (mainnetPragueTimestamp + 12) 4 4 [] [t4]
+    c3.extend? b4
+  else pure c3
+
+/-- **The witness history**. -/
+def witnessHistory? : Except String History := do (← buildChain tokenCode false).history?
+
+/-- The control with the position burned in a fourth block. -/
+def burnedHistory? : Except String History := do (← buildChain tokenCode true).history?
+
+/-- The control whose token lies in `balanceOf`. -/
+def lyingHistory? : Except String History := do (← buildChain ⟨⟨hexBytes lyingTokenHex⟩⟩ false).history?
+
+end Blanc.V4.Witness
