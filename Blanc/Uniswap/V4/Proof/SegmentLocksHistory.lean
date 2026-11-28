@@ -12,7 +12,8 @@ private theorem exit_open_frames (b : Nat) (c : Bool) (o : List (List Address)) 
   dsimp only
   split <;> rfl
 
-private theorem events_open_depth : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r e)
+/-- A frame and its enclosing calls stay open throughout all of its run's events. -/
+theorem events_open_depth : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r e)
     (out : Except Fault Frame.Exit) (he : e = .exit out) (path : List Nat) (kept starts : Bool)
     (enc : List CallContext) (counter : Nat) (ev : Frame.Run.Event),
     ev ∈ Frame.Run.eventsFrom (he ▸ t) path kept starts enc counter →
