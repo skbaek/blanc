@@ -383,11 +383,11 @@ def ViewSane (v : Blanc.CL.PoolView) : Prop :=
 instance (v : Blanc.CL.PoolView) : Decidable (ViewSane v) := by unfold ViewSane; infer_instance
 
 /-- Two views of a pool agree on what the fee-growth readers and the next swap read: price, tick,
-active liquidity, both global growths, and every tick record whose preimage is in `S`. -/
+active liquidity, both global growths, and every `int24` tick record whose preimage is in `S`. -/
 def ViewAgreesOn (S : List Bytes) (key : PoolKey) (v v' : Blanc.CL.PoolView) : Prop :=
   v.sqrtPrice = v'.sqrtPrice ∧ v.tick = v'.tick ∧ v.liquidity = v'.liquidity ∧
     v.feeGrowthGlobal0 = v'.feeGrowthGlobal0 ∧ v.feeGrowthGlobal1 = v'.feeGrowthGlobal1 ∧
-    ∀ t, tickPre key t ∈ S → v.ticks t = v'.ticks t
+    ∀ t, Blanc.CL.InI 24 t → tickPre key t ∈ S → v.ticks t = v'.ticks t
 
 /-- **The swap hypothesis** (the walks' deliverable for F11). For every finished frame of the
 manager whose calldata selects `swap`, with the update segment `n … m` and the update node `u`:
