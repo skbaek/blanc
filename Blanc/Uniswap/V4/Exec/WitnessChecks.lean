@@ -28,20 +28,17 @@ namespace Blanc.V4.Witness
 
 open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Exec
 
-/-- The reader of the harness token. -/
-def R : Token.Reader token := slotReader token
-
 /-! ### The instance bundles: one field per premise, and the conclusion -/
 
-structure TokenInstance (hist : History) (c : Token) (R : Token.Reader c.addr) (p q : hist.Place)
+structure TokenInstance (hist : History) (c : Token) (p q : hist.Place)
     (holders : Finset Address) (positions : Finset Pos) : Prop where
   rooted : ManagerRooted hist p
   le : p ≤ q
   observed : hist.Observed q
   locked : Locked (hist.world q)
-  honest : Token.HonestOn manager R hist p q
+  honest : Token.HonestOn manager c hist p q
   slots : HashesApart hist p q (listedPre c.addr holders positions)
-  conclusion : obligations (hist.world q) c.addr holders positions ≤ R.bal (hist.world q) manager
+  conclusion : obligations (hist.world q) c.addr holders positions ≤ c.balance (hist.world q) manager
 
 structure EtherInstance (hist : History) (p q : hist.Place) (holders : Finset Address) (positions : Finset Pos) :
     Prop where
@@ -67,14 +64,14 @@ structure FeeInstance (hist : History) (key : PoolKey) (r : TickRange) (side : S
         feeGrowthInside (hist.world r₁) key side r +
           Nat.toU256 ((cs.filter fun c => decide (r.Contains c.tick)).map (·.growth)).sum
 
-structure LedgerTokenInstance (hist : History) (c : Token) (R : Token.Reader c.addr) (p q : hist.Place)
+structure LedgerTokenInstance (hist : History) (c : Token) (p q : hist.Place)
     (holders : Finset Address) (positions : Finset Pos) : Prop where
   rooted : ManagerRooted hist p
   le : p ≤ q
   named : Named hist q
-  honest : Token.HonestOn manager R hist p q
+  honest : Token.HonestOn manager c hist p q
   slots : HashesApart hist p q (listedPre c.addr holders positions)
-  conclusion : BackedToken hist R p q holders positions
+  conclusion : BackedToken hist c p q holders positions
 
 structure LedgerEtherInstance (hist : History) (p q : hist.Place) (holders : Finset Address)
     (positions : Finset Pos) : Prop where
@@ -92,9 +89,9 @@ the result with the instance's conclusion field. It type-checks only while the s
 premises are exactly the fields, in order, and its conclusion is the field's type: a premise added
 to a statement, or a conclusion changed, breaks the build here. -/
 
-theorem tokenInstance_tie (h : v4_solvent) {hist : History} {c : Token} {R : Token.Reader c.addr}
-    {p q : hist.Place} {hs : Finset Address} {ps : Finset Pos} (i : TokenInstance hist c R p q hs ps) :
-    i.conclusion = h hist c R p q i.rooted i.le i.observed i.locked i.honest hs ps i.slots := rfl
+theorem tokenInstance_tie (h : v4_solvent) {hist : History} {c : Token}
+    {p q : hist.Place} {hs : Finset Address} {ps : Finset Pos} (i : TokenInstance hist c p q hs ps) :
+    i.conclusion = h hist c p q i.rooted i.le i.observed i.locked i.honest hs ps i.slots := rfl
 
 theorem etherInstance_tie (h : v4_solvent_ether) {hist : History} {p q : hist.Place} {hs : Finset Address}
     {ps : Finset Pos} (i : EtherInstance hist p q hs ps) :
@@ -104,9 +101,9 @@ theorem feeInstance_tie (h : v4_fees_accrue) {hist : History} {key : PoolKey} {r
     {p r₁ r₂ : hist.Place} (i : FeeInstance hist key r k p r₁ r₂) :
     i.conclusion = h hist key r k p r₁ r₂ i.rooted i.le₁ i.le₂ i.observed₁ i.observed₂ i.ticks i.slots := rfl
 
-theorem ledgerTokenInstance_tie (h : v4_ledger_token) {hist : History} {c : Token} {R : Token.Reader c.addr}
-    {p q : hist.Place} {hs : Finset Address} {ps : Finset Pos} (i : LedgerTokenInstance hist c R p q hs ps) :
-    i.conclusion = h hist c R p q i.rooted i.le i.named i.honest hs ps i.slots := rfl
+theorem ledgerTokenInstance_tie (h : v4_ledger_token) {hist : History} {c : Token}
+    {p q : hist.Place} {hs : Finset Address} {ps : Finset Pos} (i : LedgerTokenInstance hist c p q hs ps) :
+    i.conclusion = h hist c p q i.rooted i.le i.named i.honest hs ps i.slots := rfl
 
 theorem ledgerEtherInstance_tie (h : v4_ledger_ether) {hist : History} {p q : hist.Place}
     {hs : Finset Address} {ps : Finset Pos} (i : LedgerEtherInstance hist p q hs ps) :
@@ -224,11 +221,11 @@ def slotsAt {hist : History} {pts : List Point} (hpts : hist.points = pts) (p q 
     .ok ⟨hashesApart_of_check hm (by rw [spanPre_eq hpts]; exact h)⟩
   else .error "hash table: a collision or a plain slot"
 
-/-- The harness token, a token (its address is not `0`). -/
-def tokenT : Token := ⟨token, by decide⟩
+/-- The harness token: its address is not `0`, and it keeps the balance of `a` at slot `a`. -/
+def tokenT : Token := slotToken token (by decide)
 
-def honestAt {hist : History} {pts : List Point} (hpts : hist.points = pts) (p q : hist.Place) : Except String (PLift (Token.HonestOn manager R hist p q)) :=
-  if h : honestLoop manager R p.val q.val 0 {} pts = true then .ok ⟨honestOn_of_check hpts R p q h⟩
+def honestAt {hist : History} {pts : List Point} (hpts : hist.points = pts) (p q : hist.Place) : Except String (PLift (Token.HonestOn manager tokenT hist p q)) :=
+  if h : honestLoop manager tokenT p.val q.val 0 {} pts = true then .ok ⟨honestOn_of_check hpts tokenT p q h⟩
   else .error "token premise fails"
 
 def etherAt {hist : History} {pts : List Point} (hpts : hist.points = pts) (p : hist.Place) : Except String (PLift (hist.EtherBelowFrom p)) :=
@@ -241,14 +238,14 @@ def lePlace {hist : History} {pts : List Point} (_hpts : hist.points = pts) (p q
   if h : p ≤ q then .ok ⟨h⟩ else .error "order"
 
 def tokenInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (rt : RootOut hist) (q : hist.Place) (holder : Address) (position : Pos) :
-    Except String (PLift (TokenInstance hist tokenT R rt.p q {holder} {position})) := do
+    Except String (PLift (TokenInstance hist tokenT rt.p q {holder} {position})) := do
   let ⟨le⟩ ← lePlace hpts rt.p q
   let ⟨obs⟩ ← observedAt hpts q
   let ⟨lk⟩ ← lockedAt hpts q
   let ⟨hon⟩ ← honestAt hpts rt.p q
   let ⟨sl⟩ ← slotsAt hpts rt.p q (listedPreList token holder position) _ (mem_listedPreList token holder position)
   if hc : obligations (pts[q.val]'(hpts ▸ q.isLt)).world token {holder} {position} ≤
-      R.bal (pts[q.val]'(hpts ▸ q.isLt)).world manager then
+      tokenT.balance (pts[q.val]'(hpts ▸ q.isLt)).world manager then
     pure ⟨⟨rt.byLemma, le, obs, lk, hon, sl, by rw [world_eq hpts]; exact hc⟩⟩
   else throw "token conclusion fails"
 
@@ -288,14 +285,14 @@ def feeInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (
   else throw "ticks not initialised"
 
 def ledgerTokenInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (rt : RootOut hist) (q : hist.Place) (holder : Address) (position : Pos) :
-    Except String (PLift (LedgerTokenInstance hist tokenT R rt.p q {holder} {position})) := do
+    Except String (PLift (LedgerTokenInstance hist tokenT rt.p q {holder} {position})) := do
   let ⟨le⟩ ← lePlace hpts rt.p q
   let ⟨hon⟩ ← honestAt hpts rt.p q
   let ⟨sl⟩ ← slotsAt hpts rt.p q (listedPreList token holder position) _ (mem_listedPreList token holder position)
   if hnm : namedB (pts[q.val]'(hpts ▸ q.isLt)) = true then
-    if hc : BackedTokenOn pts R rt.p.val q.val (pts[q.val]'(hpts ▸ q.isLt)).world {holder} {position} then
+    if hc : BackedTokenOn pts tokenT rt.p.val q.val (pts[q.val]'(hpts ▸ q.isLt)).world {holder} {position} then
       pure ⟨⟨rt.byLemma, le, named_of hpts q hnm, hon, sl,
-        backedToken_of hpts R rt.p q {holder} {position} hc⟩⟩
+        backedToken_of hpts tokenT rt.p q {holder} {position} hc⟩⟩
     else throw "token backing fails"
   else throw "not named"
 
@@ -379,7 +376,7 @@ def tipOf (b : Nat) (pt : Point) : Bool := pt.tip && pt.block == b
 /-- The witness position's range, `[loW, hiW)`. -/
 def rangeW : TickRange := ⟨tickIx loW, tickIx hiW, by show loW < hiW; decide⟩
 
-def balOf (w : World) (c : Address) : Nat := if c = 0 then etherBalance w else R.bal w manager
+def balOf (w : World) (c : Address) : Nat := if c = 0 then etherBalance w else tokenT.balance w manager
 
 def termsAt (w : World) (c : Address) : String :=
   s!"claimBalance(router) {claimBalance w c router}, protocolFeesAccrued {protocolFeesAccrued w c}, claim(position) {claim w c posW} (principalDown {(match posW.key.side c with | some i => Blanc.CL.principalDown i (positionLiquidity w posW) posW.lo posW.hi (sqrtPrice w posW.key) (tick w posW.key) | none => 0)}, fees {fees w c posW}), obligations {obligations w c {router} {posW}}, balance {balOf w c}"
@@ -477,7 +474,7 @@ def lines (title : String) (ls : List String) : IO Unit := do
   let wH := (pts[qHook.val]'(hpts ▸ qHook.isLt)).world
   let _ ← ex (ledgerTokenInstance hpts rt qHook router posW)
   let _ ← ex (ledgerEtherInstance hpts rt qHook router posW)
-  let bal := fun w => R.bal w manager
+  let bal := fun w => tokenT.balance w manager
   need (decide (¬ Locked wH)) "the afterAddLiquidity entry is not locked"
   lines s!"v4_ledger_token and v4_ledger_ether at the afterAddLiquidity entry {qHook.val}: every premise and the conclusion hold" [
     s!"token: obligations {obligations wH token {router} {posW}}, posted {postedDeltasOn pts rt.p.val qHook.val wH token}, unposted {unpostedOn pts token bal rt.p.val qHook.val token}, in progress {inProgressOn pts token bal rt.p.val qHook.val}, balance {bal wH}",
@@ -533,19 +530,19 @@ def lines (title : String) (ls : List String) : IO Unit := do
   have hptsL : trL.points = ptsL := (pointsT_map trL).symm
   let qLp ← ex (lastPlace trL)
   let qL := qLp.val
-  let honest := honestLoop manager R rtL.p.val qL 0 {} ptsL
+  let honest := honestLoop manager tokenT rtL.p.val qL 0 {} ptsL
   -- a "no" of the scan is a disproof of the premise (`not_honestOn_of_check`, proved)
-  if hno : honestLoop manager R rtL.p.val qLp.val 0 {} ptsL = false then
-    have _notHonest : ¬ Token.HonestOn manager R trL rtL.p qLp := not_honestOn_of_check hptsL R rtL.p qLp hno
-    IO.println "   ¬ Token.HonestOn manager R trL p q obtained (not_honestOn_of_check)"
+  if hno : honestLoop manager tokenT rtL.p.val qLp.val 0 {} ptsL = false then
+    have _notHonest : ¬ Token.HonestOn manager tokenT trL rtL.p qLp := not_honestOn_of_check hptsL tokenT rtL.p qLp hno
+    IO.println "   ¬ Token.HonestOn manager tokenT trL p q obtained (not_honestOn_of_check)"
   else throw (IO.userError "control: lying token")
   -- the first failing arrival
-  let scans := ptsL.scanl (arrive manager token (fun w => R.bal w manager) rtL.p.val) {}
+  let scans := ptsL.scanl (arrive manager token (fun w => tokenT.balance w manager) rtL.p.val) {}
   let badAt := (scans.zip ptsL).zipIdx.find? fun ((s, pt), j) =>
-    rtL.p.val < j && j ≤ qL && !honestArrivalB manager R rtL.p.val s pt
+    rtL.p.val < j && j ≤ qL && !honestArrivalB manager tokenT rtL.p.val s pt
   let detail := match badAt with
     | some ((s, pt), _) =>
-      let bal := fun w => R.bal w manager
+      let bal := fun w => tokenT.balance w manager
       ((arrive manager token bal rtL.p.val s pt).closed.filter fun e =>
           decide (rtL.p.val ≤ e.site) && decide (IsBalanceQuery manager token e.siteCtx e.sp)).map fun e =>
         s!"balance query sited at {e.site}: decoded answer {decodedWord? e.sp.result}, the reader's balance in the entered world {bal e.sp.child.enteredWorld}"

@@ -221,11 +221,11 @@ theorem deltaSlotU256_eq_v4 (target currency : Address) :
   rw [mask160_and_toAddress_toU256, mask160_and_toAddress_toU256,
     toAddress_toU256, toAddress_toU256, toU256_toNat]
 
-theorem tokenReader_bal_eq_of_storage_eq {tok : Address} (R : Token.Reader tok)
+theorem token_balance_eq_of_storage_eq (tk : Token)
     {w₁ w₂ : World}
     (h : ∀ a k, (w₁.state.get a).storage.get k = (w₂.state.get a).storage.get k) :
-    R.bal w₁ manager = R.bal w₂ manager :=
-  congrFun (R.loc w₁ w₂ (fun a _ k => h a k)) manager
+    tk.balance w₁ manager = tk.balance w₂ manager :=
+  congrFun (tk.balance_local w₁ w₂ (fun a _ k => h a k)) manager
 
 /-! ### Part B: `Memory` helpers and `SFunc.RunP (StepIn T)` stepping combinators -/
 
@@ -2855,9 +2855,10 @@ on any stopping (`finished`) ERC-20 `sync`, under the token premise's balance-qu
 for the spawned `balanceOf(manager)` `STATICCALL`, **I1** & **I2** hold at `sf.world`. -/
 theorem sync_erc20_preserves_inv {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
     {w0 : World} {out : Bytes} {sf : Frame.State}
-    {R : Token.Reader (Bytes.toU256 (ctx.calldata.sliceD 0x04 32 0)).toAddress}
+    {tk : Token}
     {L : SliceLedger}
-    (hinv : L.Inv (Bytes.toU256 (ctx.calldata.sliceD 0x04 32 0)).toAddress R w0)
+    (htk : tk.addr = (Bytes.toU256 (ctx.calldata.sliceD 0x04 32 0)).toAddress)
+    (hinv : L.Inv tk w0)
     (hctx_mgr : ctx.recipient = manager)
     (hn : ctx.block.rules.stateGas = none)
     (hall : AllStaticWorldPreserved T)
@@ -2876,17 +2877,17 @@ theorem sync_erc20_preserves_inv {T : Frame.Run.Node} {ctx : CallContext} {s : F
       Blanc.Chain.calldataWord c.child.message.context.calldata 0 = manager.toU256.toNat →
       c.child.enteredWorld = w0 →
       ∀ bal : U256, Blanc.Chain.decodedWord? c.result = some bal.toNat →
-        bal.toNat = R.bal w0 manager) :
-    L.Inv (Bytes.toU256 (ctx.calldata.sliceD 0x04 32 0)).toAddress R sf.world := by
+        bal.toNat = tk.balance w0 manager) :
+    L.Inv tk sf.world := by
   have hspec :=
     sync_erc20_bytecode_spec hctx_mgr hn hall hcd_len hsel htok hs hst hm hw
   rcases hspec with ⟨_, _, c, hc, _, _, hist, hrec, hsel_cd, harg0, hew, bal, hdw, hstor,
     hcur, hres⟩
-  have hbal_sf : R.bal sf.world manager = R.bal w0 manager :=
-    tokenReader_bal_eq_of_storage_eq R hstor
-  have hbal_eq : bal.toNat = R.bal w0 manager :=
+  have hbal_sf : tk.balance sf.world manager = tk.balance w0 manager :=
+    token_balance_eq_of_storage_eq tk hstor
+  have hbal_eq : bal.toNat = tk.balance w0 manager :=
     hquery c hc hist hrec hsel_cd harg0 hew bal hdw
-  exact sync_preserves_inv hinv hbal_sf hcur (hres.trans hbal_eq)
+  exact sync_preserves_inv hinv hbal_sf (hcur.trans htk.symm) (hres.trans hbal_eq)
 
 /-- **Top-level `settle()` ERC-20 bytecode specification** (from entry `t_0000_c0`):
 for selector `0x11da60b4` with manager unlocked and ERC-20 `tok` synced, calls `c131`
@@ -2994,15 +2995,15 @@ theorem settle_erc20_bytecode_spec {T : Frame.Run.Node} {ctx : CallContext} {s :
     exact runp_revertOnly_fin rfl hs
 
 /-- Composes `settle_erc20_bytecode_spec` with `AccountingRule.settle_preserves_inv`:
-on any stopping (`finished`) ERC-20 `settle()`, adding `R.bal w0 manager - syncedReserve w0` to `D`
+on any stopping (`finished`) ERC-20 `settle()`, adding `tk.balance w0 manager - syncedReserve w0` to `D`
 and clearing `syncedCurrency` preserves **I1** & **I2** with arbitrary active transfer allowances
 (`allow`). -/
 theorem settle_erc20_preserves_inv {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
     {w0 : World} {out : Bytes} {sf : Frame.State}
-    {R : Token.Reader ((w0.transientStorage.getD manager .empty).get syncedCurrencySlotU256).toAddress}
+    {tk : Token}
     {L : SliceLedger}
-    (hinv : L.Inv
-      ((w0.transientStorage.getD manager .empty).get syncedCurrencySlotU256).toAddress R w0)
+    (htk : tk.addr = ((w0.transientStorage.getD manager .empty).get syncedCurrencySlotU256).toAddress)
+    (hinv : L.Inv tk w0)
     (hctx_mgr : ctx.recipient = manager)
     (hn : ctx.block.rules.stateGas = none)
     (hall : AllStaticWorldPreserved T)
@@ -3030,9 +3031,8 @@ theorem settle_erc20_preserves_inv {T : Frame.Run.Node} {ctx : CallContext} {s :
       Blanc.Chain.calldataWord c.child.message.context.calldata 0 = manager.toU256.toNat →
       c.child.enteredWorld = w0 →
       ∀ bal : U256, Blanc.Chain.decodedWord? c.result = some bal.toNat →
-        bal.toNat = R.bal w0 manager) :
-    { L with D := L.D + ((R.bal w0 manager : Int) - (V4.syncedReserve w0 : Int)) }.Inv
-      ((w0.transientStorage.getD manager .empty).get syncedCurrencySlotU256).toAddress R sf.world := by
+        bal.toNat = tk.balance w0 manager) :
+    { L with D := L.D + ((tk.balance w0 manager : Int) - (V4.syncedReserve w0 : Int)) }.Inv tk sf.world := by
   have hspec :=
     settle_erc20_bytecode_spec hctx_mgr hn hall hcd_len hsel hunl htok hslot_cnt hslot_sc
       hs hst hm hw
@@ -3041,11 +3041,11 @@ theorem settle_erc20_preserves_inv {T : Frame.Run.Node} {ctx : CallContext} {s :
   have hsync : V4.syncedCurrency w0 =
       ((w0.transientStorage.getD manager .empty).get syncedCurrencySlotU256).toAddress :=
     v4_syncedCurrency_eq_tload w0
-  have hbal_eq : bal.toNat = R.bal w0 manager := hquery c hc hist hrec hsel_cd harg0 hew bal hdw
-  have hres_le : V4.syncedReserve w0 ≤ R.bal w0 manager := by
+  have hbal_eq : bal.toNat = tk.balance w0 manager := hquery c hc hist hrec hsel_cd harg0 hew bal hdw
+  have hres_le : V4.syncedReserve w0 ≤ tk.balance w0 manager := by
     rw [v4_syncedReserve_eq_tload, ← hbal_eq]; exact hle
-  have hbal_sf : R.bal sf.world manager = R.bal w0 manager :=
-    tokenReader_bal_eq_of_storage_eq R hstor
+  have hbal_sf : tk.balance sf.world manager = tk.balance w0 manager :=
+    token_balance_eq_of_storage_eq tk hstor
   have hclr_ne : V4.syncedCurrency sf.world ≠
       ((w0.transientStorage.getD manager .empty).get syncedCurrencySlotU256).toAddress := by
     intro heq
@@ -3054,7 +3054,7 @@ theorem settle_erc20_preserves_inv {T : Frame.Run.Node} {ctx : CallContext} {s :
       show (0 : U256).toAddress.toU256 = 0 by decide,
       ← mask160_and_toAddress_toU256] at hu
     exact htok hu.symm
-  exact settle_preserves_inv hinv hsync hres_le hbal_sf hclr_ne
+  exact settle_preserves_inv hinv (hsync.trans htk.symm) hres_le hbal_sf fun h => hclr_ne (h.trans htk)
 
 /-- **Top-level `take(tokWord, toWord, amount)` ERC-20 bytecode specification** (from entry
 `t_0000_c0`):
@@ -3232,9 +3232,10 @@ theorem take_erc20_bytecode_spec {T : Frame.Run.Node} {ctx : CallContext} {s : F
    at `sf.world`. -/
 theorem take_erc20_j1_composition {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
     {w0 : World} {out : Bytes} {sf : Frame.State}
-    {R : Token.Reader (Bytes.toU256 (ctx.calldata.sliceD 0x04 32 0)).toAddress}
+    {tk : Token}
     {L : SliceLedger}
-    (hinv : L.Inv (Bytes.toU256 (ctx.calldata.sliceD 0x04 32 0)).toAddress R w0)
+    (htk : tk.addr = (Bytes.toU256 (ctx.calldata.sliceD 0x04 32 0)).toAddress)
+    (hinv : L.Inv tk w0)
     (hctx_mgr : ctx.recipient = manager)
     (hn : ctx.block.rules.stateGas = none)
     (hcd_len : 0x64 ≤ ctx.calldata.length ∧ ctx.calldata.length < 2 ^ 128)
@@ -3261,31 +3262,28 @@ theorem take_erc20_j1_composition {T : Frame.Run.Node} {ctx : CallContext} {s : 
       c.child.message.context.recipient =
         (Bytes.toU256 (ctx.calldata.sliceD 0x04 32 0)).toAddress →
       Blanc.Chain.calldataSelector c.child.message.context.calldata = Blanc.Chain.selTransfer →
-      ChildAccountingRule
-        (Bytes.toU256 (ctx.calldata.sliceD 0x04 32 0)).toAddress R c.child.enteredWorld
+      ChildAccountingRule tk c.child.enteredWorld
         { L with
           D := L.D - ((Bytes.toU256 (ctx.calldata.sliceD 0x44 32 0)).toNat : Int)
           allow := (path, (Bytes.toU256 (ctx.calldata.sliceD 0x44 32 0)).toNat) :: L.allow }
         c.result sf.world L_after)
     {rem : Nat} {tl : List (List Nat × Nat)}
     (hallow_after : L_after.allow = (path, rem) :: tl) :
-    let tokAddr := (Bytes.toU256 (ctx.calldata.sliceD 0x04 32 0)).toAddress
     let amountNat := (Bytes.toU256 (ctx.calldata.sliceD 0x44 32 0)).toNat
     let L_open := { L with D := L.D - (amountNat : Int), allow := (path, amountNat) :: L.allow }
-    (∃ c ∈ Frame.Run.calls T.run, L_open.Inv tokAddr R c.child.enteredWorld) ∧
-      L_after.Inv tokAddr R sf.world ∧
+    (∃ c ∈ Frame.Run.calls T.run, L_open.Inv tk c.child.enteredWorld) ∧
+      L_after.Inv tk sf.world ∧
       L_after.U = L.U ∧
-      { L_after with allow := tl }.Inv tokAddr R sf.world := by
+      { L_after with allow := tl }.Inv tk sf.world := by
   have hspec :=
     take_erc20_bytecode_spec hctx_mgr hn hcd_len hsel hunl htok hslot_cnt hslot_sc hslot_sr
       hs hst hm hw
   rcases hspec with ⟨_, _, _, c, hc, _, hk, _, hcal, hrec, _, hsel_cd, _, _, hw_st, hcur_mid,
     hres_mid, out_c, gasLeft, sg, w', sub, trail, hres, _, hwf⟩
-  have hbal_mid : R.bal c.child.enteredWorld manager = R.bal w0 manager :=
-    tokenReader_bal_eq_of_storage_eq R fun a k => by rw [hw_st]
-  have hsync_mid : V4.syncedCurrency c.child.enteredWorld =
-      (Bytes.toU256 (ctx.calldata.sliceD 0x04 32 0)).toAddress →
-      V4.syncedCurrency w0 = (Bytes.toU256 (ctx.calldata.sliceD 0x04 32 0)).toAddress ∧
+  have hbal_mid : tk.balance c.child.enteredWorld manager = tk.balance w0 manager :=
+    token_balance_eq_of_storage_eq tk fun a k => by rw [hw_st]
+  have hsync_mid : V4.syncedCurrency c.child.enteredWorld = tk.addr →
+      V4.syncedCurrency w0 = tk.addr ∧
         V4.syncedReserve c.child.enteredWorld = V4.syncedReserve w0 := by
     intro hc_eq
     exact ⟨hcur_mid.symm.trans hc_eq, hres_mid⟩
@@ -3306,9 +3304,10 @@ starting at entry pc `0` of deployed PoolManager `code` to **I1** & **I2** prese
 theorem frame_sync_erc20_preserves_inv {r : Frame.Running} {out : Bytes} {sf : Frame.State}
     (t : Frame.Run r (.exit (.ok (.finished out sf))))
     (hcode : r.context.code = code) (hpc : r.pc = 0)
-    {R : Token.Reader (Bytes.toU256 (r.context.calldata.sliceD 0x04 32 0)).toAddress}
+    {tk : Token}
     {L : SliceLedger}
-    (hinv : L.Inv (Bytes.toU256 (r.context.calldata.sliceD 0x04 32 0)).toAddress R r.state.world)
+    (htk : tk.addr = (Bytes.toU256 (r.context.calldata.sliceD 0x04 32 0)).toAddress)
+    (hinv : L.Inv tk r.state.world)
     (hctx_mgr : r.context.recipient = manager)
     (hn : r.context.block.rules.stateGas = none)
     (hall : AllStaticWorldPreserved ⟨r, .ok (.finished out sf), t⟩)
@@ -3326,24 +3325,22 @@ theorem frame_sync_erc20_preserves_inv {r : Frame.Running} {out : Bytes} {sf : F
       Blanc.Chain.calldataWord c.child.message.context.calldata 0 = manager.toU256.toNat →
       c.child.enteredWorld = r.state.world →
       ∀ bal : U256, Blanc.Chain.decodedWord? c.result = some bal.toNat →
-        bal.toNat = R.bal r.state.world manager) :
-    L.Inv (Bytes.toU256 (r.context.calldata.sliceD 0x04 32 0)).toAddress R sf.world := by
+        bal.toNat = tk.balance r.state.world manager) :
+    L.Inv tk sf.world := by
   obtain ⟨f, hf, hrun⟩ := PoolManager.lift hcode hpc (by simp only [Stops]) t
   rw [show cert.prog[0]? = some t_0000_c0 from rfl] at hf
   obtain ⟨rfl⟩ := Option.some.inj hf
-  exact sync_erc20_preserves_inv hinv hctx_mgr hn hall hcd_len hsel htok hrun hst hm rfl hquery
+  exact sync_erc20_preserves_inv htk hinv hctx_mgr hn hall hcd_len hsel htok hrun hst hm rfl hquery
 
 /-- `PoolManager.lift` entry corollary for ERC-20 `settle`: directly lifts a stopping `Frame.Run`
 starting at entry pc `0` of deployed PoolManager `code` to **I1** & **I2** preservation. -/
 theorem frame_settle_erc20_preserves_inv {r : Frame.Running} {out : Bytes} {sf : Frame.State}
     (t : Frame.Run r (.exit (.ok (.finished out sf))))
     (hcode : r.context.code = code) (hpc : r.pc = 0)
-    {R : Token.Reader
-      ((r.state.world.transientStorage.getD manager .empty).get syncedCurrencySlotU256).toAddress}
+    {tk : Token}
     {L : SliceLedger}
-    (hinv : L.Inv
-      ((r.state.world.transientStorage.getD manager .empty).get syncedCurrencySlotU256).toAddress
-      R r.state.world)
+    (htk : tk.addr = ((r.state.world.transientStorage.getD manager .empty).get syncedCurrencySlotU256).toAddress)
+    (hinv : L.Inv tk r.state.world)
     (hctx_mgr : r.context.recipient = manager)
     (hn : r.context.block.rules.stateGas = none)
     (hall : AllStaticWorldPreserved ⟨r, .ok (.finished out sf), t⟩)
@@ -3372,15 +3369,13 @@ theorem frame_settle_erc20_preserves_inv {r : Frame.Running} {out : Bytes} {sf :
       Blanc.Chain.calldataWord c.child.message.context.calldata 0 = manager.toU256.toNat →
       c.child.enteredWorld = r.state.world →
       ∀ bal : U256, Blanc.Chain.decodedWord? c.result = some bal.toNat →
-        bal.toNat = R.bal r.state.world manager) :
+        bal.toNat = tk.balance r.state.world manager) :
     { L with
-      D := L.D + ((R.bal r.state.world manager : Int) - (V4.syncedReserve r.state.world : Int)) }.Inv
-      ((r.state.world.transientStorage.getD manager .empty).get syncedCurrencySlotU256).toAddress
-      R sf.world := by
+      D := L.D + ((tk.balance r.state.world manager : Int) - (V4.syncedReserve r.state.world : Int)) }.Inv tk sf.world := by
   obtain ⟨f, hf, hrun⟩ := PoolManager.lift hcode hpc (by simp only [Stops]) t
   rw [show cert.prog[0]? = some t_0000_c0 from rfl] at hf
   obtain ⟨rfl⟩ := Option.some.inj hf
-  exact settle_erc20_preserves_inv hinv hctx_mgr hn hall hcd_len hsel hunl htok hslot_cnt hslot_sc
+  exact settle_erc20_preserves_inv htk hinv hctx_mgr hn hall hcd_len hsel hunl htok hslot_cnt hslot_sc
     hrun hst hm rfl hquery
 
 /-- `PoolManager.lift` entry corollary for ERC-20 `take`: directly lifts a stopping `Frame.Run`
@@ -3389,9 +3384,10 @@ starting at entry pc `0` of deployed PoolManager `code` to the Appendix J1 open/
 theorem frame_take_erc20_j1_composition {r : Frame.Running} {out : Bytes} {sf : Frame.State}
     (t : Frame.Run r (.exit (.ok (.finished out sf))))
     (hcode : r.context.code = code) (hpc : r.pc = 0)
-    {R : Token.Reader (Bytes.toU256 (r.context.calldata.sliceD 0x04 32 0)).toAddress}
+    {tk : Token}
     {L : SliceLedger}
-    (hinv : L.Inv (Bytes.toU256 (r.context.calldata.sliceD 0x04 32 0)).toAddress R r.state.world)
+    (htk : tk.addr = (Bytes.toU256 (r.context.calldata.sliceD 0x04 32 0)).toAddress)
+    (hinv : L.Inv tk r.state.world)
     (hctx_mgr : r.context.recipient = manager)
     (hn : r.context.block.rules.stateGas = none)
     (hcd_len : 0x64 ≤ r.context.calldata.length ∧ r.context.calldata.length < 2 ^ 128)
@@ -3417,25 +3413,23 @@ theorem frame_take_erc20_j1_composition {r : Frame.Running} {out : Bytes} {sf : 
       c.child.message.context.recipient =
         (Bytes.toU256 (r.context.calldata.sliceD 0x04 32 0)).toAddress →
       Blanc.Chain.calldataSelector c.child.message.context.calldata = Blanc.Chain.selTransfer →
-      ChildAccountingRule
-        (Bytes.toU256 (r.context.calldata.sliceD 0x04 32 0)).toAddress R c.child.enteredWorld
+      ChildAccountingRule tk c.child.enteredWorld
         { L with
           D := L.D - ((Bytes.toU256 (r.context.calldata.sliceD 0x44 32 0)).toNat : Int)
           allow := (path, (Bytes.toU256 (r.context.calldata.sliceD 0x44 32 0)).toNat) :: L.allow }
         c.result sf.world L_after)
     {rem : Nat} {tl : List (List Nat × Nat)}
     (hallow_after : L_after.allow = (path, rem) :: tl) :
-    let tokAddr := (Bytes.toU256 (r.context.calldata.sliceD 0x04 32 0)).toAddress
     let amountNat := (Bytes.toU256 (r.context.calldata.sliceD 0x44 32 0)).toNat
     let L_open := { L with D := L.D - (amountNat : Int), allow := (path, amountNat) :: L.allow }
-    (∃ c ∈ Frame.Run.calls t, L_open.Inv tokAddr R c.child.enteredWorld) ∧
-      L_after.Inv tokAddr R sf.world ∧
+    (∃ c ∈ Frame.Run.calls t, L_open.Inv tk c.child.enteredWorld) ∧
+      L_after.Inv tk sf.world ∧
       L_after.U = L.U ∧
-      { L_after with allow := tl }.Inv tokAddr R sf.world := by
+      { L_after with allow := tl }.Inv tk sf.world := by
   obtain ⟨f, hf, hrun⟩ := PoolManager.lift hcode hpc (by simp only [Stops]) t
   rw [show cert.prog[0]? = some t_0000_c0 from rfl] at hf
   obtain ⟨rfl⟩ := Option.some.inj hf
-  exact take_erc20_j1_composition hinv hctx_mgr hn hcd_len hsel hunl htok hslot_cnt hslot_sc
+  exact take_erc20_j1_composition htk hinv hctx_mgr hn hcd_len hsel hunl htok hslot_cnt hslot_sc
     hslot_sr hrun hst hm rfl path hchild hallow_after
 
 end Blanc.Lift.UniswapV4.PoolManager

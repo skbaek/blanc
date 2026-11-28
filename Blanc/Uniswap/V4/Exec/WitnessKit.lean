@@ -374,9 +374,9 @@ instance (m tok : Address) (ctx : CallContext) (sp : Spawn) : Decidable (IsBalan
   unfold IsBalanceQuery; infer_instance
 
 /-- The arrival test of `HonestArrival`, as a Boolean. -/
-def honestArrivalB (m : Address) {tok : Address} (R : Token.Reader tok) (start : Nat) (s : Scan)
+def honestArrivalB (m : Address) (tk : Token) (start : Nat) (s : Scan)
     (pt : Point) : Bool :=
-  let bal := fun w => R.bal w m
+  let bal := fun w => tk.balance w m
   (match s.prev with
    | some w =>
      !(decide (pt.restored = false) && decide (bal pt.world < bal w)) ||
@@ -384,14 +384,14 @@ def honestArrivalB (m : Address) {tok : Address} (R : Token.Reader tok) (start :
        | some a => decide (bal w - bal pt.world ≤ a)
        | none => false
    | none => true) &&
-  (arrive m tok bal start s pt).closed.all fun e =>
-    !(decide (start ≤ e.site) && decide (IsBalanceQuery m tok e.siteCtx e.sp)) ||
+  (arrive m tk.addr bal start s pt).closed.all fun e =>
+    !(decide (start ≤ e.site) && decide (IsBalanceQuery m tk.addr e.siteCtx e.sp)) ||
       match decodedWord? e.sp.result with
       | some x => decide (x = bal e.sp.child.enteredWorld)
       | none => true
 
-theorem honestArrival_of_check {m tok : Address} {R : Token.Reader tok} {start : Nat} {s : Scan}
-    {pt : Point} (h : honestArrivalB m R start s pt = true) : HonestArrival m R start s pt := by
+theorem honestArrival_of_check {m : Address} {tk : Token} {start : Nat} {s : Scan}
+    {pt : Point} (h : honestArrivalB m tk start s pt = true) : HonestArrival m tk start s pt := by
   unfold honestArrivalB at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨h1, h2⟩ := h
@@ -406,18 +406,18 @@ theorem honestArrival_of_check {m tok : Address} {R : Token.Reader tok} {start :
     exact of_decide_eq_true this
 
 /-- Check every arrival from position `j` on, the scan before `j` being `s`. -/
-def honestLoop (m : Address) {tok : Address} (R : Token.Reader tok) (start stop : Nat) :
+def honestLoop (m : Address) (tk : Token) (start stop : Nat) :
     Nat → Scan → List Point → Bool
   | _, _, [] => true
   | j, s, pt :: rest =>
-    (!(decide (start < j) && decide (j ≤ stop)) || honestArrivalB m R start s pt) &&
-      honestLoop m R start stop (j + 1) (arrive m tok (fun w => R.bal w m) start s pt) rest
+    (!(decide (start < j) && decide (j ≤ stop)) || honestArrivalB m tk start s pt) &&
+      honestLoop m tk start stop (j + 1) (arrive m tk.addr (fun w => tk.balance w m) start s pt) rest
 
-theorem honestLoop_sound {m tok : Address} {R : Token.Reader tok} {start stop : Nat} :
+theorem honestLoop_sound {m : Address} {tk : Token} {start stop : Nat} :
     ∀ (rest pre : List Point),
-      honestLoop m R start stop pre.length (pre.foldl (arrive m tok (fun w => R.bal w m) start) {}) rest = true →
+      honestLoop m tk start stop pre.length (pre.foldl (arrive m tk.addr (fun w => tk.balance w m) start) {}) rest = true →
       ∀ k (hk : k < (pre ++ rest).length), pre.length ≤ k → start < k → k ≤ stop →
-        HonestArrival m R start (scanBefore m tok (fun w => R.bal w m) start (pre ++ rest) k) ((pre ++ rest)[k]) := by
+        HonestArrival m tk start (scanBefore m tk.addr (fun w => tk.balance w m) start (pre ++ rest) k) ((pre ++ rest)[k]) := by
   intro rest
   induction rest with
   | nil => intro pre _ k hk hle; simp only [List.append_nil] at hk; omega
@@ -428,8 +428,8 @@ theorem honestLoop_sound {m tok : Address} {R : Token.Reader tok} {start stop : 
     rcases Nat.eq_or_lt_of_le hle with heq | hlt
     · subst heq
       simp only [hs, he, decide_true, Bool.and_self, Bool.not_true, Bool.false_or] at h1
-      have hscan : scanBefore m tok (fun w => R.bal w m) start (pre ++ pt :: rest) pre.length =
-          pre.foldl (arrive m tok (fun w => R.bal w m) start) {} := by
+      have hscan : scanBefore m tk.addr (fun w => tk.balance w m) start (pre ++ pt :: rest) pre.length =
+          pre.foldl (arrive m tk.addr (fun w => tk.balance w m) start) {} := by
         unfold scanBefore; rw [List.take_left']; rfl
       rw [hscan, List.getElem_append_right (Nat.le_refl _)]
       simpa only [Nat.sub_self, List.getElem_cons_zero] using honestArrival_of_check h1
@@ -439,16 +439,16 @@ theorem honestLoop_sound {m tok : Address} {R : Token.Reader tok} {start stop : 
         (by rw [List.length_append, List.length_singleton]; omega) hs he
       simpa only [List.append_assoc, List.singleton_append] using this
 
-theorem honestOn_of_check {hist : History} {pts : List Point} (hpts : hist.points = pts) {tok : Address}
-    (R : Token.Reader tok) (p q : hist.Place) (h : honestLoop manager R p.val q.val 0 {} pts = true) :
-    Token.HonestOn manager R hist p q := by
+theorem honestOn_of_check {hist : History} {pts : List Point} (hpts : hist.points = pts)
+    (tk : Token) (p q : hist.Place) (h : honestLoop manager tk p.val q.val 0 {} pts = true) :
+    Token.HonestOn manager tk hist p q := by
   intro j hpj hjq
-  have := honestLoop_sound (m := manager) (R := R) (start := p.val) (stop := q.val) pts [] h j.val
+  have := honestLoop_sound (m := manager) (tk := tk) (start := p.val) (stop := q.val) pts [] h j.val
     (by simpa only [List.nil_append, ← hpts] using j.isLt) (Nat.zero_le _) hpj hjq
   simp only [List.nil_append] at this
   rw [pt_eq hpts]
-  have e : ∀ a b, scanBefore manager tok (fun w => R.bal w manager) a hist.points b =
-      scanBefore manager tok (fun w => R.bal w manager) a pts b := by intro a b; rw [hpts]
+  have e : ∀ a b, scanBefore manager tk.addr (fun w => tk.balance w manager) a hist.points b =
+      scanBefore manager tk.addr (fun w => tk.balance w manager) a pts b := by intro a b; rw [hpts]
   rw [e]
   exact this
 
@@ -484,8 +484,8 @@ theorem not_slotsApart_of_check {m : Address} {consts : List Bytes} {fixed : Nat
     ¬ SlotsApart m consts fixed hist p q listed := fun hs => by
   rw [check_of_slotsApart hs] at h; cases h
 
-theorem check_of_honestArrival {m tok : Address} {R : Token.Reader tok} {start : Nat} {s : Scan}
-    {pt : Point} (h : HonestArrival m R start s pt) : honestArrivalB m R start s pt = true := by
+theorem check_of_honestArrival {m : Address} {tk : Token} {start : Nat} {s : Scan}
+    {pt : Point} (h : HonestArrival m tk start s pt) : honestArrivalB m tk start s pt = true := by
   obtain ⟨h1, h2⟩ := h
   unfold honestArrivalB
   simp only [Bool.and_eq_true, List.all_eq_true]
@@ -493,35 +493,35 @@ theorem check_of_honestArrival {m tok : Address} {R : Token.Reader tok} {start :
   · cases hw : s.prev with
     | none => rfl
     | some w =>
-      by_cases hc : pt.restored = false ∧ R.bal pt.world m < R.bal w m
+      by_cases hc : pt.restored = false ∧ tk.balance pt.world m < tk.balance w m
       · obtain ⟨a, ha, hle⟩ := h1 w hw hc.1 hc.2
         simp only [hc.1, hc.2, decide_true, Bool.and_self, Bool.not_true, Bool.false_or, ha,
           decide_eq_true_eq]
         exact hle
-      · have : (decide (pt.restored = false) && decide (R.bal pt.world m < R.bal w m)) = false := by
+      · have : (decide (pt.restored = false) && decide (tk.balance pt.world m < tk.balance w m)) = false := by
           simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
           by_cases h' : pt.restored = false
           · exact Or.inr fun h'' => hc ⟨h', h''⟩
           · exact Or.inl h'
         simp only [this, Bool.not_false, Bool.true_or]
-  · by_cases hc : start ≤ e.site ∧ IsBalanceQuery m tok e.siteCtx e.sp
+  · by_cases hc : start ≤ e.site ∧ IsBalanceQuery m tk.addr e.siteCtx e.sp
     · cases hd : decodedWord? e.sp.result with
       | none => simp only [Bool.or_true]
       | some x =>
         simp only [decide_eq_true_eq, Bool.or_eq_true]
         exact Or.inr (h2 e he hc.1 hc.2 x hd)
-    · have : (decide (start ≤ e.site) && decide (IsBalanceQuery m tok e.siteCtx e.sp)) = false := by
+    · have : (decide (start ≤ e.site) && decide (IsBalanceQuery m tk.addr e.siteCtx e.sp)) = false := by
         simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
         by_cases h' : start ≤ e.site
         · exact Or.inr fun h'' => hc ⟨h', h''⟩
         · exact Or.inl h'
       simp only [this, Bool.not_false, Bool.true_or]
 
-theorem honestLoop_complete {m tok : Address} {R : Token.Reader tok} {start stop : Nat} :
+theorem honestLoop_complete {m : Address} {tk : Token} {start stop : Nat} :
     ∀ (rest pre : List Point),
       (∀ k (hk : k < (pre ++ rest).length), pre.length ≤ k → start < k → k ≤ stop →
-        HonestArrival m R start (scanBefore m tok (fun w => R.bal w m) start (pre ++ rest) k) ((pre ++ rest)[k])) →
-      honestLoop m R start stop pre.length (pre.foldl (arrive m tok (fun w => R.bal w m) start) {}) rest = true := by
+        HonestArrival m tk start (scanBefore m tk.addr (fun w => tk.balance w m) start (pre ++ rest) k) ((pre ++ rest)[k])) →
+      honestLoop m tk start stop pre.length (pre.foldl (arrive m tk.addr (fun w => tk.balance w m) start) {}) rest = true := by
   intro rest
   induction rest with
   | nil => intro _ _; rfl
@@ -531,8 +531,8 @@ theorem honestLoop_complete {m tok : Address} {R : Token.Reader tok} {start stop
     refine ⟨?_, ?_⟩
     · by_cases hc : start < pre.length ∧ pre.length ≤ stop
       · have := h pre.length (by simp only [List.length_append, List.length_cons]; omega) (Nat.le_refl _) hc.1 hc.2
-        have hscan : scanBefore m tok (fun w => R.bal w m) start (pre ++ pt :: rest) pre.length =
-            pre.foldl (arrive m tok (fun w => R.bal w m) start) {} := by
+        have hscan : scanBefore m tk.addr (fun w => tk.balance w m) start (pre ++ pt :: rest) pre.length =
+            pre.foldl (arrive m tk.addr (fun w => tk.balance w m) start) {} := by
           unfold scanBefore; rw [List.take_left']; rfl
         rw [hscan, List.getElem_append_right (Nat.le_refl _)] at this
         simp only [Nat.sub_self, List.getElem_cons_zero] at this
@@ -551,13 +551,13 @@ theorem honestLoop_complete {m tok : Address} {R : Token.Reader tok} {start stop
         List.foldl_nil] at this
       exact this
 
-theorem not_honestOn_of_check {hist : History} {pts : List Point} (hpts : hist.points = pts) {tok : Address}
-    (R : Token.Reader tok) (p q : hist.Place) (h : honestLoop manager R p.val q.val 0 {} pts = false) :
-    ¬ Token.HonestOn manager R hist p q := by
+theorem not_honestOn_of_check {hist : History} {pts : List Point} (hpts : hist.points = pts)
+    (tk : Token) (p q : hist.Place) (h : honestLoop manager tk p.val q.val 0 {} pts = false) :
+    ¬ Token.HonestOn manager tk hist p q := by
   intro hon
-  have e : ∀ a b, scanBefore manager tok (fun w => R.bal w manager) a hist.points b =
-      scanBefore manager tok (fun w => R.bal w manager) a pts b := by intro a b; rw [hpts]
-  have := honestLoop_complete (m := manager) (R := R) (start := p.val) (stop := q.val) pts [] (fun k hk _ hs he => by
+  have e : ∀ a b, scanBefore manager tk.addr (fun w => tk.balance w manager) a hist.points b =
+      scanBefore manager tk.addr (fun w => tk.balance w manager) a pts b := by intro a b; rw [hpts]
+  have := honestLoop_complete (m := manager) (tk := tk) (start := p.val) (stop := q.val) pts [] (fun k hk _ hs he => by
     simp only [List.nil_append] at hk ⊢
     have hk' : k < hist.points.length := hpts ▸ hk
     have := hon ⟨k, hk'⟩ hs he
@@ -635,14 +635,16 @@ theorem credits_eq {hist : History} {pts : List Point} (hpts : hist.points = pts
   generalize p.val = a; generalize r₁.val = b; generalize r₂.val = c; rw [hpts]
 
 
-/-! ### A reader of a token whose balance of `a` is its slot `a` -/
+/-! ### A token whose balance of `a` is its slot `a` -/
 
-/-- The reader of a token that keeps the balance of `a` at storage slot `a` (the harness token). -/
-def slotReader (tok : Address) : Token.Reader tok where
+/-- The token at `tok` that keeps the balance of `a` at storage slot `a` (the harness token). -/
+def slotToken (tok : Address) (h : tok ≠ 0) : Token where
+  addr := tok
+  addr_ne_zero := h
   reads := [tok]
-  bal w a := ((w.state.get tok).storage.get a.toU256.toNat.toU256).toNat
-  lt _ _ := U256.toNat_lt _
-  loc w w' h := by
+  balance w a := ((w.state.get tok).storage.get a.toU256.toNat.toU256).toNat
+  balance_lt _ _ := U256.toNat_lt _
+  balance_local w w' h := by
     funext a
     rw [h tok (List.mem_singleton_self _)]
 
@@ -735,21 +737,21 @@ theorem etherInFlight_eq {hist : History} {pts : List Point} (hpts : hist.points
   unfold etherInFlight etherInFlightPt; rw [pt_eq hpts]; rfl
 
 /-- The backing inequality for a token over the computed points. -/
-def BackedTokenOn (pts : List Point) {c : Address} (R : Token.Reader c) (a b : Nat) (w : World)
+def BackedTokenOn (pts : List Point) (tk : Token) (a b : Nat) (w : World)
     (holders : Finset Address) (positions : Finset Pos) : Prop :=
-  let bal : World → Nat := fun w => R.bal w manager
-  let lhs : ℚ := (obligations w c holders positions : ℚ) + (postedDeltasOn pts a b w c : ℚ) +
-    (unpostedOn pts c bal a b c : ℚ) + (inProgressOn pts c bal a b : ℚ)
-  lhs ≤ (bal w : ℚ) ∧ (syncedCurrency w = c → lhs ≤ (syncedReserve w : ℚ))
+  let bal : World → Nat := fun w => tk.balance w manager
+  let lhs : ℚ := (obligations w tk.addr holders positions : ℚ) + (postedDeltasOn pts a b w tk.addr : ℚ) +
+    (unpostedOn pts tk.addr bal a b tk.addr : ℚ) + (inProgressOn pts tk.addr bal a b : ℚ)
+  lhs ≤ (bal w : ℚ) ∧ (syncedCurrency w = tk.addr → lhs ≤ (syncedReserve w : ℚ))
 
-instance (pts : List Point) {c : Address} (R : Token.Reader c) (a b : Nat) (w : World)
-    (holders : Finset Address) (positions : Finset Pos) : Decidable (BackedTokenOn pts R a b w holders positions) := by
+instance (pts : List Point) (tk : Token) (a b : Nat) (w : World)
+    (holders : Finset Address) (positions : Finset Pos) : Decidable (BackedTokenOn pts tk a b w holders positions) := by
   unfold BackedTokenOn; infer_instance
 
-theorem backedToken_of {hist : History} {pts : List Point} (hpts : hist.points = pts) {c : Address}
-    (R : Token.Reader c) (p q : hist.Place) (holders : Finset Address) (positions : Finset Pos)
-    (h : BackedTokenOn pts R p.val q.val (pts[q.val]'(hpts ▸ q.isLt)).world holders positions) :
-    BackedToken hist R p q holders positions := by
+theorem backedToken_of {hist : History} {pts : List Point} (hpts : hist.points = pts)
+    (tk : Token) (p q : hist.Place) (holders : Finset Address) (positions : Finset Pos)
+    (h : BackedTokenOn pts tk p.val q.val (pts[q.val]'(hpts ▸ q.isLt)).world holders positions) :
+    BackedToken hist tk p q holders positions := by
   dsimp only [BackedToken]
   rw [postedDeltas_eq hpts, unposted_eq hpts, inProgress_eq hpts, world_eq hpts]
   exact h

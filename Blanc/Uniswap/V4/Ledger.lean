@@ -10,7 +10,7 @@ import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 
 The token premise and the hash premise are `Blanc.Chain`'s, for a holder or contract address
 (`Blanc/Chain/TokenPremise.lean`, `Blanc/Chain/HashPremise.lean`); the statements apply them to
-`manager` (`Token.HonestOn manager R`, and `HashesApart`: `SlotsApart manager constantPres plainSlots`). What is here is
+`manager` (`Token.HonestOn manager c`, and `HashesApart`: `SlotsApart manager constantPres plainSlots`). What is here is
 the manager's own: the points the accounting names, the accounts whose deltas it posted, the
 after-hook amounts computed and not yet posted, what its transfers in progress may still take, its
 paying calls, and the obligations its storage records.
@@ -72,7 +72,7 @@ def pendingAmount (c : Address) (e : Open) : Int :=
     else if calldataSelector cd = selAfterAdd ∨ calldataSelector cd = selAfterRemove then part 10
     else 0
 
-/-- The scan at a place, for the reader `bal` and the start `p`. -/
+/-- The scan at a place, for the balance `bal` and the start `p`. -/
 def scan (hist : History) (tok : Address) (bal : World → Nat) (p q : hist.Place) : Scan :=
   scanAt manager tok bal p.val hist.points q.val
 
