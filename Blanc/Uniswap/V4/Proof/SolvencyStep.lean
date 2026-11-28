@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.SolvencyUndo
 import Blanc.Chain.ScanAllow
+import Blanc.Chain.SpineStep
 
 /-!
 # The step to the next place, for a token (history part D5, rows 2–4 reduced)
@@ -163,5 +164,59 @@ theorem stepNext_ghost {hist : History} {p q a b : hist.Place} {L : Finset Bytes
     (hw : WordsEq (hist.world a) (hist.world b)) (hcode : ManagerCoded hist b) : GhostInv hist p L b :=
   ghostInv_transport hab inv hw (freshIn_seeded hr hpa hab hbq hs inv.kept)
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept hpair) hcode
+
+/-! ## Row 2's world facts: a step of another frame, at the places -/
+
+theorem world_of_getElem? {hist : History} {a : hist.Place} {pt : Point} (h : hist.points[a.val]? = some pt) :
+    hist.world a = pt.world := by
+  unfold History.world
+  rw [pt_of_getElem? h a.isLt]
+
+/-- **A step of another frame keeps the manager's words and code** (row 2, J1 at the places): in a
+frame entered at `q` that does not run as the manager, the places of two consecutive spine nodes
+whose first is not a call whose child ran code are consecutive, and the manager's words and code
+are kept from the first to the second. -/
+theorem spine_next_words {hist : History} {q : Nat} {pt₀ : Point} {v : Frame.Run.Visit}
+    (hq : hist.points[q]? = some pt₀) (hv : pt₀.visit = some v) (hfs : v.frameStart = true)
+    (hne : RunsAs manager v.node.start.context = false) {m d d' : Nat} {n n' : Frame.Run.Node}
+    (hn : (Frame.Run.spine v.node.run)[m]? = some n) (hn' : (Frame.Run.spine v.node.run)[m + 1]? = some n')
+    (hd : (spinePos v.node.run)[m]? = some d) (hd' : (spinePos v.node.run)[m + 1]? = some d')
+    (hran : IsRanCall n = false) {a b : hist.Place} (ha : a.val = q + d) (hb : b.val = q + d')
+    (hcoded : ManagerCoded hist a) :
+    b.val = a.val + 1 ∧ WordsEq (hist.world a) (hist.world b) ∧ ManagerCoded hist b := by
+  obtain ⟨-, hpl, hsucc⟩ := spine_bridge hist q pt₀ v hq hv hfs
+  have hdd : d' = d + 1 := (hsucc m n n' d d' hn hn' hd hd').1 hran
+  obtain ⟨pa, hpa, -, hwa, -⟩ := hpl m n d hn hd
+  obtain ⟨pb, hpb, -, hwb, -⟩ := hpl (m + 1) n' d' hn' hd'
+  have hwa' : hist.world a = n.start.state.world := by
+    rw [world_of_getElem? (by rw [ha]; exact hpa), hwa]
+  have hwb' : hist.world b = n'.start.state.world := by
+    rw [world_of_getElem? (by rw [hb]; exact hpb), hwb]
+  have hr : v.node.start.context.recipient ≠ manager := fun h => by
+    unfold RunsAs at hne; rw [h, beq_self_eq_true] at hne; cases hne
+  have hp : n.start.state.world.state.Protected manager := by rw [← hwa']; exact hcoded.prot
+  have hk := spine_step_kept manager v.node.run hn hn' hran hr hp
+  rw [← hwa', ← hwb'] at hk
+  exact ⟨by omega, WordsEq.of_kept hk, hcoded.of_code hk.code⟩
+
+/-- **A frame's own step keeps the manager's code** (any frame, the manager's own included). -/
+theorem spine_next_code {hist : History} {q : Nat} {pt₀ : Point} {v : Frame.Run.Visit}
+    (hq : hist.points[q]? = some pt₀) (hv : pt₀.visit = some v) (hfs : v.frameStart = true)
+    {m d d' : Nat} {n n' : Frame.Run.Node}
+    (hn : (Frame.Run.spine v.node.run)[m]? = some n) (hn' : (Frame.Run.spine v.node.run)[m + 1]? = some n')
+    (hd : (spinePos v.node.run)[m]? = some d) (hd' : (spinePos v.node.run)[m + 1]? = some d')
+    (hran : IsRanCall n = false) {a b : hist.Place} (ha : a.val = q + d) (hb : b.val = q + d')
+    (hcoded : ManagerCoded hist a) : ManagerCoded hist b := by
+  obtain ⟨-, hpl, -⟩ := spine_bridge hist q pt₀ v hq hv hfs
+  obtain ⟨pa, hpa, -, hwa, -⟩ := hpl m n d hn hd
+  obtain ⟨pb, hpb, -, hwb, -⟩ := hpl (m + 1) n' d' hn' hd'
+  have hwa' : hist.world a = n.start.state.world := by
+    rw [world_of_getElem? (by rw [ha]; exact hpa), hwa]
+  have hwb' : hist.world b = n'.start.state.world := by
+    rw [world_of_getElem? (by rw [hb]; exact hpb), hwb]
+  have hc : (n.start.state.world.state.get manager).code.size ≠ 0 := by rw [← hwa']; exact hcoded.size_ne
+  refine hcoded.of_code ?_
+  rw [hwa', hwb']
+  exact spine_step_code v.node.run hn hn' hran hc
 
 end Blanc.V4.Proof
