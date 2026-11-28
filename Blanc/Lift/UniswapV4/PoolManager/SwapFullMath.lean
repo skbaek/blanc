@@ -19,11 +19,11 @@ open Jaune Blanc.Lift Blanc.Lift.WordBits Jaune.WordRepresentation Blanc.CL.Full
 
 /-! ### Constants, comparisons, `cps_ternary`, and `Q96` shift -/
 
-private def maxU256 : U256 :=
+def maxU256 : U256 :=
   Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
     255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
 
-private def q96W : U256 :=
+def q96W : U256 :=
   Bytes.toU256 [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
 private def e6W : U256 := Bytes.toU256 [15, 66, 64]
@@ -36,7 +36,9 @@ private theorem maxU256_ne_zero : maxU256 ≠ 0 := by decide
 
 private theorem maxU256_toNat : maxU256.toNat = 2 ^ 256 - 1 := by decide
 
-private theorem q96W_toNat : q96W.toNat = Blanc.CL.SqrtPriceMath.q96 := by decide
+theorem q96W_toNat : q96W.toNat = Blanc.CL.SqrtPriceMath.q96 := by decide
+
+theorem q96W_ne_zero : q96W ≠ 0 := by decide
 
 private theorem e6W_ne_zero : e6W ≠ 0 := by decide
 
@@ -44,11 +46,11 @@ private theorem e6W_toNat : e6W.toNat = 1000000 := by decide
 
 private theorem mul_inv15625W : (Nat.toU256 15625 * inv15625W).toNat = 1 := by decide
 
-private theorem maxU256_def :
+theorem maxU256_def :
     Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
       255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255] = maxU256 := rfl
 
-private theorem q96W_def :
+theorem q96W_def :
     Bytes.toU256 [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] = q96W := rfl
 
 private theorem e6W_def : Bytes.toU256 [15, 66, 64] = e6W := rfl
@@ -73,7 +75,7 @@ private theorem shiftLeft_q96 (x : U256) :
   rw [U256.toNat_shiftLeft, show (Bytes.toU256 [96]).toNat = 96 by decide, Nat.shiftLeft_eq,
     U256.toNat_mul, q96W_toNat, show Blanc.CL.SqrtPriceMath.q96 = 2 ^ 96 from rfl, Nat.lowBits_eq]
 
-private theorem cps_ternary {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
+theorem cps_ternary {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {mem : Memory}
     {op : PlainOp} {fn : U256 → U256 → U256 → U256} {cost : Nat} {x y z : U256}
     {rest : List U256} (hne : op ≠ .sstore) (hf : PlainOp.family op = .word (.ternary fn cost))
@@ -108,7 +110,7 @@ private theorem toNat_sub_eq_wrap (x y : U256) :
 
 /-! ### 512-bit multiplication and remainder subtraction -/
 
-private theorem mul512_hi (a b : U256) :
+theorem mul512_hi (a b : U256) :
     (U256.mulmod a b maxU256 - a * b - (U256.mulmod a b maxU256).ltCheck (a * b)).toNat =
       a.toNat * b.toNat / 2 ^ 256 := by
   have ha := U256.toNat_lt a
@@ -156,7 +158,7 @@ private theorem mul512_hi (a b : U256) :
     rw [toNat_sub_eq_wrap, hsub1, show (1 : U256).toNat = 1 by decide, ite_eq_left (by omega)]
     omega
 
-private theorem sub512_rem (a b d : U256) (hd : d ≠ 0)
+theorem sub512_rem (a b d : U256) (hd : d ≠ 0)
     (_hlt : a.toNat * b.toNat / 2 ^ 256 < d.toNat) :
     let p0 := a * b
     let p1 := U256.mulmod a b maxU256 - p0 - (U256.mulmod a b maxU256).ltCheck p0
@@ -244,7 +246,7 @@ private theorem div_two_pow_odd_of_testBit {n k : Nat} (hk : n.testBit k = true)
     rw [h0] at htb
     cases htb
 
-private theorem toNat_or_disjoint {a b : U256} {m : Nat}
+theorem toNat_or_disjoint {a b : U256} {m : Nat}
     (ha : a.toNat < 2 ^ m) (hb : 2 ^ m ∣ b.toNat) :
     (U256.or a b).toNat = a.toNat + b.toNat := by
   rw [U256.toNat_or]
@@ -544,7 +546,7 @@ private theorem mulDiv_e6_formula (x y : U256)
 
 /-! ### Bytecode walks for `c191`, `c177`, `c187`, `c182` -/
 
-private theorem mulDiv_eq_of_hi {x y d : U256} (hd : d ≠ 0)
+theorem mulDiv_eq_of_hi {x y d : U256} (hd : d ≠ 0)
     (hlt : x.toNat * y.toNat / 2 ^ 256 < d.toNat) :
     mulDiv x.toNat y.toNat d.toNat = some (x.toNat * y.toNat / d.toNat) := by
   have hdnat : d.toNat ≠ 0 := fun h => hd (U256.toNat_inj _ _ (by rw [h]; rfl))
@@ -553,7 +555,7 @@ private theorem mulDiv_eq_of_hi {x y d : U256} (hd : d ≠ 0)
     exact (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos 256)).mp hlt
   exact mulDiv_of_cond hdnat hq
 
-private theorem mulDiv_fast_of_p1_zero {x y d : U256} (hd : d ≠ 0)
+theorem mulDiv_fast_of_p1_zero {x y d : U256} (hd : d ≠ 0)
     (hzf : (U256.mulmod x y maxU256 - x * y).eqCheck ((U256.mulmod x y maxU256).ltCheck (x * y)) ≠ 0) :
     mulDiv x.toNat y.toNat d.toNat = some (x * y / d).toNat := by
   have hp1_0 : U256.mulmod x y maxU256 - x * y - (U256.mulmod x y maxU256).ltCheck (x * y) = 0 :=
