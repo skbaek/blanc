@@ -900,6 +900,8 @@ SHARED += [
     "Lift.MemFacts",
     "Lift.StepFacts",
     "Lift.Store",
+    "Lift.StoreKeys",
+    "Lift.WordBits",
     "CL.Checks",
     "CL.Compare",
     "CL.FeeGrowth",
@@ -963,8 +965,6 @@ SHARED += [
 
 # Uniswap v4 PoolManager deployed bytecode lift and kernel checks.
 CONTRACTS["uniswap-v4"] = [
-    "Lift.StoreKeys",
-    "Lift.WordBits",
     "Lift.UniswapV4.PoolManager.AccountingRule",
     "Lift.UniswapV4.PoolManager.Cert",
     "Lift.UniswapV4.PoolManager.CheckTrie",

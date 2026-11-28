@@ -14,13 +14,7 @@ open Jaune
 
 /-! ### Hashing and storage slots -/
 
-/-- Hash a byte sequence with EVM `KECCAK256` as a `U256`. -/
-def keccakBytes (bs : Bytes) : U256 :=
-  bs.keccak
-
-/-- Hash two contiguous 32-byte words `(a, b)` as in Solidity mapping-slot derivation. -/
-def keccakTwoWords (a b : U256) : U256 :=
-  keccakBytes (a.toBytes ++ b.toBytes)
+-- `keccakBytes` and `keccakTwoWords` are `Blanc.Lift`'s (`Blanc/Lift/MemFacts.lean`).
 
 /-- Read a big-endian 32-byte word at byte offset `off` from calldata (zero-padded past EOF). -/
 def calldataWord (cd : Bytes) (off : Nat) : U256 :=

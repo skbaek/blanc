@@ -5809,6 +5809,11 @@ every shared module with its own summary and the branches that cite it.
   [`Blanc/Lift/ReturnDataKeep.lean`](../Blanc/Lift/ReturnDataKeep.lean): `regular_returnData` and
   `Ninst.Run.reg_returnData` (every regular instruction keeps `returnData`).
 
+- [`Blanc/Lift/WordBits.lean`](../Blanc/Lift/WordBits.lean): the numeric reading of Jaune's limbed
+  `|||`, `&&&`, `>>>` (`U128`, `U256`) and `<<<` (`U128`) (`U256.toNat_or`,
+  `U256.toNat_shiftRight`, ...), their `WordRepresentation.encode` forms, `U256.add_assoc` and
+  `U256.and_comm`: reading a bytecode computation as a `BitVec 256` or `Nat` transcription.
+
 #### C9.5. I need hashed storage slots, write locality or demanded zero cells
 
 - Hashed storage slots: `mapSlot key base = keccak256(pad32 key ‖ pad32 base)`, solc's mapping
@@ -5931,6 +5936,13 @@ every shared module with its own summary and the branches that cite it.
   from `BodyStageCapabilities` alone. [`Blanc/ExecutionStagedSstoreAttribution.lean`](../Blanc/ExecutionStagedSstoreAttribution.lean)
   `StagedBodyTrace.rawFrames_closed` (with the stage forms) closes the raw
   frames under descent.
+
+- [`Blanc/Lift/StoreKeys.lean`](../Blanc/Lift/StoreKeys.lean): attribute every `SSTORE` and
+  `TSTORE` a lifted frame executes to a key shape, loops included, without a hand walk. Symbolic
+  words (`SVal`: constant, ghost base plus constant, constant mask, `signextend`, mapping hash
+  `keccakTwoWords x y + d`) and the scratch words at `0x00`/`0x20` (`KState`); `checkK`/`entriesK`
+  check a per-entry annotation by `decide +kernel`; `SFunc.RunSpine.keys_of_tree` gives every
+  store on the spine an accepted key. An untrusted producer writes the annotation.
 
 #### C9.6. I need the calls, child frames and logs of a lifted frame
 

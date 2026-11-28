@@ -384,17 +384,98 @@ theorem swap_nested_store_attributed {r : Frame.Running}
 
 /-- Any kept store (`s.Kept root`) executed directly inside a PoolManager `swap` frame of a root
 execution writes a word of the pool that frame's calldata names, or a `protocolFeesAccrued`
-word. -/
+word. The frame's stopping exit is not assumed: a kept store's frame committed
+(`FrameStore.kept_frame_stops`). -/
 theorem swap_kept_store_attributed (root : Root)
     {v₀ : Frame.Run.Visit} (hv₀ : v₀ ∈ Frame.Run.visits root.run) (hfs₀ : v₀.frameStart = true)
     (hcode : v₀.node.start.context.code = code) (hpc : v₀.node.start.pc = 0)
-    {ex : Frame.Exit} (hexit : v₀.node.exit = .ok ex) (hstops : Stops ex)
     (hst0 : v₀.node.start.state.stack = []) {key : PoolKey}
     (hsel : calldataWord v₀.node.start.context.calldata 0 >>> 0xe0 = Nat.toU256 0xf3cd914c)
     (hcall : SwapCall v₀.node.start.context.calldata key)
-    {target : Address} (s : FrameStore root.run target) (_hkept : s.Kept root)
+    {target : Address} (s : FrameStore root.run target) (hkept : s.Kept root)
     (hpath : s.path = v₀.path) :
-    SwapWriteSlot (poolId key) s.key :=
-  swap_nested_store_attributed root.run hv₀ hfs₀ hcode hpc hexit hstops hst0 hsel hcall s hpath
+    SwapWriteSlot (poolId key) s.key := by
+  obtain ⟨ex, hexit, hstops⟩ := FrameStore.kept_frame_stops root hv₀ s hkept hpath
+  exact swap_nested_store_attributed root.run hv₀ hfs₀ hcode hpc hexit hstops hst0 hsel hcall s hpath
+
+/-! ### The transient stores of a `swap` frame -/
+
+open Blanc.Lift.Keys SwapKeys in
+theorem revert000f_ok :
+    checkK cert.entries swapDispatchAnn anyKey okT ⟨[.top], .top, .top⟩ t_000f_c0 = true := by
+  decide +kernel
+
+open Blanc.Lift.Keys SwapKeys in
+/-- **Every in-frame transient store of a stopping PoolManager `swap` frame writes a
+currency-delta slot or the nonzero-delta count**, whether or not it changes the slot. The
+dispatcher's prefix is walked by hand; from the selector on, the checked interpretation
+(`dispatchTail_transient`) covers the dispatcher's ladder, the `swap` entry and everything it
+calls. -/
+theorem swap_spine_transient_attributed {r : Frame.Running} {ex : Frame.Exit}
+    (hcode : r.context.code = code) (hpc : r.pc = 0) (hstops : Stops ex)
+    (hst0 : r.state.stack = [])
+    (hsel : calldataWord r.context.calldata 0 >>> 0xe0 = Nat.toU256 0xf3cd914c)
+    (t : Frame.Run r (.exit (.ok ex))) :
+    ∀ w ∈ Frame.Run.spine t,
+      w.start.context.code.getOp w.start.pc = some (.next (.plain .tstore)) →
+        SwapTransientSlot (w.start.state.stack.headD 0) := by
+  obtain ⟨f, hf, hsp⟩ := lift_sound_spine cert_check (cert_law _) hcode hpc hstops t
+  have hprog0 : cert.prog[0]? = some t_0000_c0 := rfl
+  rw [hprog0] at hf
+  obtain ⟨rfl⟩ := Option.some.inj hf
+  have hk : StoreKeysOk 0 anyKey okT ⟨r, .ok ex, t⟩ := by
+    dsimp only [t_0000_c0] at hsp
+    have hs0 : (⟨r, .ok ex, t⟩ : Frame.Run.Node).start.state.stack = [] := hst0
+    have hc0 : (⟨r, .ok ex, t⟩ : Frame.Run.Node).start.context = r.context := rfl
+    generalize (⟨r, .ok ex, t⟩ : Frame.Run.Node) = n0 at hsp hs0 hc0 ⊢
+    refine StoreKeysOk.of_next hsp (by decide) (by decide) fun n1 h1 c1 hs => ?_
+    have s1 := (step_push h1).1; rw [hs0] at s1
+    refine StoreKeysOk.of_next hs (by decide) (by decide) fun n2 h2 c2 hs => ?_
+    have s2 := (step_dup (by rw [s1]; rfl) h2).1; rw [s1] at s2
+    refine StoreKeysOk.of_next hs (by decide) (by decide) fun n3 h3 c3 hs => ?_
+    have s3 := (step_push h3).1; rw [s2] at s3
+    refine StoreKeysOk.of_next hs (by decide) (by decide) fun n4 h4 c4 hs => ?_
+    have s4 := (step_mstore s3 h4).1
+    refine StoreKeysOk.of_next hs (by decide) (by decide) fun n5 h5 c5 hs => ?_
+    have s5 := (step_push h5).1; rw [s4] at s5
+    refine StoreKeysOk.of_next hs (by decide) (by decide) fun n6 h6 c6 hs => ?_
+    have s6 := (step_calldatasize h6).1; rw [s5] at s6
+    refine StoreKeysOk.of_next hs (by decide) (by decide) fun n7 h7 c7 hs => ?_
+    have s7 := (step_binary (f := U256.ltCheck) rfl s6 h7).1
+    refine StoreKeysOk.of_next hs (by decide) (by decide) fun n8 h8 c8 hs => ?_
+    have s8 := (step_unary (f := (U256.eqCheck · 0)) rfl s7 h8).1
+    refine StoreKeysOk.of_next hs (by decide) (by decide) fun n9 h9 c9 hs => ?_
+    have s9 := (step_push h9).1; rw [s8] at s9
+    refine StoreKeysOk.of_branch hs (fun nx d pb _ hs => ?_) (fun nx d w _ pb cx hs => ?_)
+    · have sx := pb.stack_eq; rw [s9] at sx
+      simp only [List.cons_append, List.nil_append, List.cons.injEq] at sx
+      exact SFunc.RunSpine.keys_of_tree swapDispatchAnn_ok hs revert000f_ok
+        ⟨⟨[Bytes.toU256 [160]], [], by rw [← sx.2.2]; rfl, .cons trivial .nil⟩, trivial, trivial⟩
+        (fun _ h => by cases h)
+    · have sx := pb.stack_eq; rw [s9] at sx
+      simp only [List.cons_append, List.nil_append, List.cons.injEq] at sx
+      dsimp only [t_0012_c0] at hs
+      refine StoreKeysOk.of_dest hs fun m0 b0 cm0 hs => ?_
+      have t0 : m0.start.state.stack = [Bytes.toU256 [0xa0]] := by
+        rw [b0.stack_eq, ← sx.2.2]
+      refine StoreKeysOk.of_next hs (by decide) (by decide) fun m1 g1 cm1 hs => ?_
+      have t1 := (step_push g1).1; rw [t0] at t1
+      refine StoreKeysOk.of_next hs (by decide) (by decide) fun m2 g2 cm2 hs => ?_
+      have t2 := (step_calldataload t1 g2).1
+      refine StoreKeysOk.of_next hs (by decide) (by decide) fun m3 g3 cm3 hs => ?_
+      have t3 := (step_push g3).1; rw [t2] at t3
+      refine StoreKeysOk.of_next hs (by decide) (by decide) fun m4 g4 cm4 hs => ?_
+      have t4 := (step_binary_shift (f := fun x y => y >>> x.toNat) rfl t3 g4).1
+      change SFunc.RunSpine cert m4 dispatchTail none at hs
+      have hcd : m1.start.context.calldata = r.context.calldata := by
+        rw [cm1, cm0, cx, c9, c8, c7, c6, c5, c4, c3, c2, c1, hc0]
+      have hsel' : Bytes.toU256 (m1.start.context.calldata.sliceD (Bytes.toU256 []).toNat 32 0) >>>
+          (Bytes.toU256 [0xe0]).toNat = Nat.toU256 0xf3cd914c := by
+        rw [hcd]; exact hsel
+      rw [hsel'] at t4
+      exact dispatchTail_transient hs t4
+  intro w hw hop
+  obtain ⟨v, hv, hm⟩ := (hk w hw).2 hop
+  exact okT_transientSlot hv hm
 
 end Blanc.Lift.UniswapV4.PoolManager

@@ -5,15 +5,32 @@ import Jaune.WordRepresentation
 
 Jaune's `U128` and `U256` are pairs of limbs and their `|||`, `&&&`, `>>>` and `<<<` act limb by
 limb. Jaune states the numeric reading of `+`, `-`, `*`, `/` and `%` (`U256.toNat_add`, ...,
-`Jaune.WordRepresentation`) but not of these. This module states them: `toNat` of `or`, `and`,
-a right shift and a left shift, for `U128` and `U256`, each by bit extensionality over the
-limbs. With them a bytecode computation in limbed words reads as the `BitVec 256` or `Nat`
-transcription that a specification states.
+`Jaune.WordRepresentation`) but not of these. This module states, by bit extensionality over the
+limbs: `toNat` of `or` and `and` (`U128`, `U256`), of a right shift (`U128`, `U256`) and of a left
+shift (`U128` only), and the `WordRepresentation.encode` forms `encode_or`, `encode_and`,
+`encode_shiftRight`; with them a bytecode computation in limbed words reads as the `BitVec 256`
+or `Nat` transcription a specification states. It also holds `U256.add_assoc` and
+`U256.and_comm`, which Jaune does not state.
 -/
 
 namespace Blanc.Lift.WordBits
 
 open Jaune
+
+/-- Addition of words is associative (Jaune states commutativity only). -/
+theorem U256.add_assoc (x y z : U256) : x + y + z = x + (y + z) := by
+  apply U256.toNat_inj
+  rw [U256.toNat_add, U256.toNat_add, U256.toNat_add, U256.toNat_add]
+  simp only [Nat.lowBits]
+  rw [Nat.add_mod_mod, Nat.mod_add_mod, Nat.add_assoc]
+
+/-- `AND` of words is commutative. -/
+theorem U256.and_comm (x y : U256) : x &&& y = y &&& x := by
+  rcases x with ⟨⟨a3, a2⟩, ⟨a1, a0⟩⟩
+  rcases y with ⟨⟨b3, b2⟩, ⟨b1, b0⟩⟩
+  change (⟨⟨a3 &&& b3, a2 &&& b2⟩, ⟨a1 &&& b1, a0 &&& b0⟩⟩ : U256) =
+    ⟨⟨b3 &&& a3, b2 &&& a2⟩, ⟨b1 &&& a1, b0 &&& a0⟩⟩
+  rw [UInt64.and_comm a3, UInt64.and_comm a2, UInt64.and_comm a1, UInt64.and_comm a0]
 
 /-- The bits of a joined pair of limbs. -/
 theorem testBit_join {a b k i : Nat} (hb : b < 2 ^ k) :

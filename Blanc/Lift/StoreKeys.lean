@@ -1,4 +1,5 @@
 import Blanc.Lift.Store
+import Blanc.Lift.WordBits
 
 /-!
 # Symbolic store keys: a checked abstract interpretation of lifted trees
@@ -24,7 +25,7 @@ Contract-neutral; written for the Uniswap v4 `swap` slice (goal `blanc-uniswap-l
 
 namespace Blanc.Lift.Keys
 
-open Jaune Blanc.Lift
+open Jaune Blanc.Lift Blanc.Lift.WordBits
 
 /-! ### Symbolic words -/
 
@@ -37,9 +38,6 @@ inductive SVal : Type
   | hash (a b : SVal) (d : U256)
 deriving DecidableEq
 
-/-- Keccak of two 32-byte words, the slot of a Solidity mapping entry. -/
-def keccakWords (x y : U256) : U256 := (x.toBytes ++ y.toBytes).keccak
-
 /-- What a symbolic word says of a concrete word, `B` being the ghost base. -/
 def SVal.Matches (B : U256) : SVal → U256 → Prop
   | .top, _ => True
@@ -47,7 +45,7 @@ def SVal.Matches (B : U256) : SVal → U256 → Prop
   | .base c, w => w = B + c
   | .andc a m, w => ∃ x, SVal.Matches B a x ∧ w = x &&& m
   | .sext a b, w => ∃ x, SVal.Matches B a x ∧ w = U256.signextend b x
-  | .hash a b d, w => ∃ x y, SVal.Matches B a x ∧ SVal.Matches B b y ∧ w = keccakWords x y + d
+  | .hash a b d, w => ∃ x y, SVal.Matches B a x ∧ SVal.Matches B b y ∧ w = keccakTwoWords x y + d
 
 /-- `a` says at least what `b` says. -/
 def SVal.le (a b : SVal) : Bool := b == .top || a == b
@@ -64,19 +62,6 @@ def SVal.jumps? : SVal → Option Bool
   | .const w => some (w != 0)
   | _ => none
 
-theorem U256.add_assoc' (x y z : U256) : x + y + z = x + (y + z) := by
-  apply U256.toNat_inj
-  rw [U256.toNat_add, U256.toNat_add, U256.toNat_add, U256.toNat_add]
-  simp only [Nat.lowBits]
-  rw [Nat.add_mod_mod, Nat.mod_add_mod, Nat.add_assoc]
-
-theorem U256.and_comm' (x y : U256) : x &&& y = y &&& x := by
-  rcases x with ⟨⟨a3, a2⟩, ⟨a1, a0⟩⟩
-  rcases y with ⟨⟨b3, b2⟩, ⟨b1, b0⟩⟩
-  change (⟨⟨a3 &&& b3, a2 &&& b2⟩, ⟨a1 &&& b1, a0 &&& b0⟩⟩ : U256) =
-    ⟨⟨b3 &&& a3, b2 &&& a2⟩, ⟨b1 &&& a1, b0 &&& a0⟩⟩
-  rw [UInt64.and_comm a3, UInt64.and_comm a2, UInt64.and_comm a1, UInt64.and_comm a0]
-
 /-- `ADD` of the top two words, `x` on top. -/
 def addV : SVal → SVal → SVal
   | .const x, .const y => .const (x + y)
@@ -91,12 +76,12 @@ theorem addV_sound {B u v : U256} {x y : SVal} (hx : x.Matches B u) (hy : y.Matc
   unfold addV
   split <;> simp only [SVal.Matches] at hx hy ⊢
   · rw [hx, hy]
-  · rw [hx, hy, U256.add_assoc']
-  · rw [hx, hy, U256.add_comm, U256.add_assoc']
+  · rw [hx, hy, U256.add_assoc]
+  · rw [hx, hy, U256.add_comm, U256.add_assoc]
   · obtain ⟨x, y, h1, h2, rfl⟩ := hx
-    exact ⟨x, y, h1, h2, by rw [hy, U256.add_assoc']⟩
+    exact ⟨x, y, h1, h2, by rw [hy, U256.add_assoc]⟩
   · obtain ⟨x, y, h1, h2, rfl⟩ := hy
-    exact ⟨x, y, h1, h2, by rw [hx, U256.add_comm, U256.add_assoc']⟩
+    exact ⟨x, y, h1, h2, by rw [hx, U256.add_comm, U256.add_assoc]⟩
 
 /-- `AND` of the top two words, `x` on top. -/
 def andV : SVal → SVal → SVal
@@ -111,8 +96,20 @@ theorem andV_sound {B u v : U256} {x y : SVal} (hx : x.Matches B u) (hy : y.Matc
   unfold andV
   split
   · simp only [SVal.Matches] at hx hy ⊢; rw [hx, hy]
-  · simp only [SVal.Matches] at hx ⊢; exact ⟨v, hy, by rw [hx, U256.and_comm']⟩
+  · simp only [SVal.Matches] at hx ⊢; exact ⟨v, hy, by rw [hx, U256.and_comm]⟩
   · simp only [SVal.Matches] at hy ⊢; exact ⟨u, hx, by rw [hy]⟩
+  · trivial
+
+/-- `EQ` of the top two words: decided when both are known. -/
+def eqV : SVal → SVal → SVal
+  | .const x, .const y => .const (U256.eqCheck x y)
+  | _, _ => .top
+
+theorem eqV_sound {B u v : U256} {x y : SVal} (hx : x.Matches B u) (hy : y.Matches B v) :
+    (eqV x y).Matches B (U256.eqCheck u v) := by
+  unfold eqV
+  split
+  · simp only [SVal.Matches] at hx hy ⊢; rw [hx, hy]
   · trivial
 
 /-- `SIGNEXTEND` with the byte index `x` on top. -/
@@ -285,6 +282,7 @@ def kNext : NextOp → KState → Option KState
   | .plain .add, ⟨x :: y :: r, m0, m1⟩ => some ⟨addV x y :: r, m0, m1⟩
   | .plain .and, ⟨x :: y :: r, m0, m1⟩ => some ⟨andV x y :: r, m0, m1⟩
   | .plain .signextend, ⟨x :: y :: r, m0, m1⟩ => some ⟨sextV x y :: r, m0, m1⟩
+  | .plain .eq, ⟨x :: y :: r, m0, m1⟩ => some ⟨eqV x y :: r, m0, m1⟩
   | .plain .keccak256, ⟨o :: z :: r, m0, m1⟩ => some ⟨keccV o z m0 m1 :: r, m0, m1⟩
   | .plain .mstore, ⟨o :: v :: r, m0, m1⟩ => some ⟨r, (mstoreK o v m0 m1).1, (mstoreK o v m0 m1).2⟩
   | n, a => (nextShape n).bind fun sh => (kShape sh a.stk).map fun stk' =>
@@ -311,7 +309,7 @@ theorem keccV_sound {B : U256} {o z m0 m1 : SVal} {i sz : U256} {mem : Memory}
     simp only [SVal.Matches] at ho hz ⊢
     subst ho hz
     refine ⟨_, _, h0, h1, ?_⟩
-    rw [U256.add_zero, keccakWords]
+    rw [U256.add_zero, keccakTwoWords, keccakBytes]
     have h64 : (Nat.toU256 0x40).toNat = 32 + 32 := by decide
     rw [show (0 : U256).toNat = 0 from rfl, h64, Memory.read_append, Memory.read_wordAt_bytes,
       Memory.read_wordAt_bytes]
@@ -383,6 +381,14 @@ theorem kNext_sound {B : U256} {ctx : CallContext} {s s' : Frame.State} {n : Nex
     have hst := nodeRun_binary (f := U256.signextend) rfl hs (NodeRun.of_nextOpRun run)
     have hm' := NextOp.Run.byteEq_of_preservesMem (n := .plain .signextend) rfl run
     refine ⟨⟨_ :: R, base, hst, .cons (sextV_sound hx hy) hr⟩, ?_, ?_⟩
+    · rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hm' j)]; exact h0
+    · rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hm' j)]; exact h1
+  · -- eq
+    cases hk
+    obtain ⟨u, v, R, base, hs, hx, hy, hr⟩ := matches_two hstk
+    have hst := nodeRun_binary (f := U256.eqCheck) rfl hs (NodeRun.of_nextOpRun run)
+    have hm' := NextOp.Run.byteEq_of_preservesMem (n := .plain .eq) rfl run
+    refine ⟨⟨_ :: R, base, hst, .cons (eqV_sound hx hy) hr⟩, ?_, ?_⟩
     · rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hm' j)]; exact h0
     · rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hm' j)]; exact h1
   · -- keccak256
@@ -512,7 +518,7 @@ def StoreKeysOk (B : U256) (okS okT : SVal → Bool) (nd : Frame.Run.Node) : Pro
     (w.start.context.code.getOp w.start.pc = some (.next (.plain .tstore)) →
       ∃ v, okT v = true ∧ v.Matches B (w.start.state.stack.headD 0))
 
-private theorem storeKeysOk_cons {B : U256} {okS okT : SVal → Bool} {nd nx : Frame.Run.Node}
+theorem storeKeysOk_cons {B : U256} {okS okT : SVal → Bool} {nd nx : Frame.Run.Node}
     {op : Op} (hop : nd.start.context.code.getOp nd.start.pc = some op)
     (hs : op ≠ .next (.plain .sstore)) (ht : op ≠ .next (.plain .tstore))
     (hpn : nd.parentNext = some nx) (hnx : StoreKeysOk B okS okT nx) :
@@ -749,5 +755,44 @@ theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
         by rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hmem j)]; exact h1⟩
     have hAt' : nd.start.context.code.getOp nd.start.pc = some (Op.next (NextOp.plain .pc)) := hAt
     exact storeKeysOk_cons hAt' (by intro h; cases h) (by intro h; cases h) hpn (ih hf hm' hend)
+
+/-! ### Peeling a hand-walked prefix -/
+
+theorem StoreKeysOk.of_next {c : Cert} {B : U256} {okS okT : SVal → Bool} {nd : Frame.Run.Node}
+    {n : NextOp} {f : SFunc} {endN : Option Frame.Run.Node}
+    (hs : SFunc.RunSpine c nd (.next n f) endN) (hn : n ≠ .plain .sstore) (ht : n ≠ .plain .tstore)
+    (k : ∀ nx, NextOp.Run nd.start.context nd.start.state n nx.start.state →
+      nx.start.context = nd.start.context → SFunc.RunSpine c nx f endN → StoreKeysOk B okS okT nx) :
+    StoreKeysOk B okS okT nd := by
+  cases hs with
+  | next hAt hrun hpn _ hs' =>
+    exact storeKeysOk_cons hAt (fun h => hn (Op.next.inj h)) (fun h => ht (Op.next.inj h)) hpn
+      (k _ hrun (parentNext_context hpn).1 hs')
+
+theorem StoreKeysOk.of_dest {c : Cert} {B : U256} {okS okT : SVal → Bool} {nd : Frame.Run.Node}
+    {f : SFunc} {endN : Option Frame.Run.Node} (hs : SFunc.RunSpine c nd (.dest f) endN)
+    (k : ∀ nx, Burn nd.start.state nx.start.state → nx.start.context = nd.start.context →
+      SFunc.RunSpine c nx f endN → StoreKeysOk B okS okT nx) :
+    StoreKeysOk B okS okT nd := by
+  cases hs with
+  | dest hop hpn hb hs' =>
+    exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
+      (k _ hb (parentNext_context hpn).1 hs')
+
+theorem StoreKeysOk.of_branch {c : Cert} {B : U256} {okS okT : SVal → Bool}
+    {nd : Frame.Run.Node} {f g : SFunc} {endN : Option Frame.Run.Node}
+    (hs : SFunc.RunSpine c nd (.branch f g) endN)
+    (kz : ∀ nx d, PopBurn [d, 0] nd.start.state nx.start.state →
+      nx.start.context = nd.start.context → SFunc.RunSpine c nx f endN → StoreKeysOk B okS okT nx)
+    (knz : ∀ nx d w, w ≠ 0 → PopBurn [d, w] nd.start.state nx.start.state →
+      nx.start.context = nd.start.context → SFunc.RunSpine c nx g endN → StoreKeysOk B okS okT nx) :
+    StoreKeysOk B okS okT nd := by
+  cases hs with
+  | zero d hop hpn pb hs' =>
+    exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
+      (kz _ d pb (parentNext_context hpn).1 hs')
+  | succ d w hw hop hpn pb hs' =>
+    exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
+      (knz _ d w hw pb (parentNext_context hpn).1 hs')
 
 end Blanc.Lift.Keys

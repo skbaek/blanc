@@ -387,6 +387,16 @@ namespace Blanc.Lift
 
 open Jaune
 
+/-! ### Hashing words -/
+
+/-- Hash a byte sequence with EVM `KECCAK256` as a `U256`. -/
+def keccakBytes (bs : Bytes) : U256 :=
+  bs.keccak
+
+/-- Hash two contiguous 32-byte words `(a, b)` as in Solidity mapping-slot derivation. -/
+def keccakTwoWords (a b : U256) : U256 :=
+  keccakBytes (a.toBytes ++ b.toBytes)
+
 /-! ### Word bytes round trip (hoisted from `PoolManager/Layout.lean`) -/
 
 theorem UInt16.ofBytes_toNat (a b : UInt8) :

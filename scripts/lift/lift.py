@@ -512,9 +512,11 @@ def run_registry(args: argparse.Namespace) -> int:
             # `scripts/lift/fp_annot.py`, checked by `Blanc/Lift/FreePtr.lean`'s
             # `fpCert`) and the write-site annotations (`ws`,
             # `scripts/lift/ws_annot.py`, checked by `Blanc/Lift/WriteSite.lean`'s
-            # `wsCert`), each with its kernel-decide modules when `check_dir` is set
+            # `wsCert`), and the store-key annotations (`sk`, `scripts/lift/storekeys/`,
+            # checked by `Blanc/Lift/StoreKeys.lean`'s `entriesK`/`checkK`), each with its
+            # kernel-decide modules when `check_dir` is set
             ann_failed = False
-            for key, what in (("fp", "free-pointer"), ("ws", "write-site")):
+            for key, what in (("fp", "free-pointer"), ("ws", "write-site"), ("sk", "store-key")):
                 spec = row.get(key)
                 if not spec:
                     continue

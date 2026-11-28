@@ -6,7 +6,8 @@ import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
 
 The run of `swap` (`c236`) from the pool id (`keccak256` of the decoded `PoolKey`) is checked by
 `Keys.checkK` against the annotation `swapAnn` (one abstract state per entry it reaches,
-120 of the certificate's 238, loop headers and the internal callees of `Pool.swap` included),
+117 of the certificate's 238, loop headers and the internal callees of `Pool.swap` included;
+the run from the entry itself, `swapEntryAnn`, reaches 120),
 decided by kernel evaluation. The checked statement (`swapTail_storeKeysOk`) covers every
 `SSTORE` and `TSTORE` along the frame's spine, whether or not the store changes the word, on
 every path: the outer loop's iterations, the tick crossings, the hook calls and the exits.
@@ -60,8 +61,6 @@ def SwapTransientSlot (slot : U256) : Prop :=
       slot = keccakTwoWords (target &&& SwapWriteSlot.mask160')
         (currency &&& SwapWriteSlot.mask160')
 
-private theorem keccakWords_eq (x y : U256) : keccakWords x y = keccakTwoWords x y := rfl
-
 private theorem and_mask_idem (x : U256) :
     x &&& SwapWriteSlot.mask160' &&& SwapWriteSlot.mask160' = x &&& SwapWriteSlot.mask160' := by
   rcases x with ⟨⟨a3, a2⟩, ⟨a1, a0⟩⟩
@@ -77,14 +76,14 @@ private theorem six_eq : (6 : U256) = Nat.toU256 6 := rfl
 private theorem four_eq : (4 : U256) = Nat.toU256 4 := rfl
 private theorem one_eq : (1 : U256) = Nat.toU256 1 := rfl
 
-private theorem poolSlot_eq (pid : U256) : poolSlot pid = keccakWords pid (Nat.toU256 6) := by
-  rw [poolSlot, keccakTwoWords, keccakBytes, keccakWords, six_eq]
+private theorem poolSlot_eq (pid : U256) : poolSlot pid = keccakTwoWords pid (Nat.toU256 6) := by
+  rw [poolSlot, six_eq]
 
 private theorem tickWord_eq (pid t : U256) (off : Fin 3) :
     tickWord (poolSlot pid) t off =
-      keccakWords (U256.signextend 2 t) (keccakWords pid (Nat.toU256 6) + Nat.toU256 4) +
+      keccakTwoWords (U256.signextend 2 t) (keccakTwoWords pid (Nat.toU256 6) + Nat.toU256 4) +
         Nat.toU256 off.val := by
-  rw [tickWord, tickSlot, keccakTwoWords, keccakBytes, keccakWords, poolSlot_eq, four_eq]
+  rw [tickWord, tickSlot, poolSlot_eq, four_eq]
 
 private theorem sext2_eq (t : U256) : U256.signextend (Nat.toU256 2) t = U256.signextend 2 t := rfl
 
@@ -99,7 +98,7 @@ theorem okS_writeSlot {pid w : U256} {v : SVal} (hv : okS v = true) (hm : v.Matc
     refine .inr (.inr (.inr (.inr (.inr ⟨u, ?_⟩))))
     have h := and_mask_idem u
     simp only [SwapWriteSlot.mask160'] at h ⊢
-    rw [h, add_toU256_zero, protocolFeesSlot, keccakTwoWords, keccakBytes, keccakWords, one_eq]
+    rw [h, add_toU256_zero, protocolFeesSlot, one_eq]
   · obtain ⟨x, y, rfl, rfl, rfl⟩ := hm
     exact .inl (by rw [add_toU256_zero pid, add_toU256_zero, poolSlot_eq])
   · obtain ⟨x, y, rfl, rfl, rfl⟩ := hm
@@ -139,7 +138,7 @@ theorem okT_transientSlot {pid w : U256} {v : SVal} (hv : okT v = true) (hm : v.
     refine .inr ⟨t, u, ?_⟩
     have h := and_mask_idem u
     simp only [SwapWriteSlot.mask160'] at h ⊢
-    rw [h, add_toU256_zero, keccakTwoWords, keccakBytes, keccakWords]
+    rw [h, add_toU256_zero]
 
 /-- The hand-off in `SpineSeg` form: every `SSTORE` along the spine from the pool id is a write
 slot of that pool. -/
@@ -178,10 +177,32 @@ theorem swapEntry_transient_stores_attributed {nd : Frame.Run.Node}
   obtain ⟨v, hv, hm⟩ := (hk w hw).2 hop
   exact okT_transientSlot hv hm
 
+/-! ### The dispatcher with `swap`'s selector, for transient stores -/
+
+theorem swapDispatchAnn_ok :
+    entriesK cert.prog cert.entries swapDispatchAnn anyKey okT = true := by
+  decide +kernel
+
+theorem dispatchTail_ok :
+    checkK cert.entries swapDispatchAnn anyKey okT dispatchStart dispatchTail = true := by
+  decide +kernel
+
+/-- Every transient store from the dispatcher's selector on, with `swap`'s selector, writes a
+currency-delta slot or the nonzero-delta count. -/
+theorem dispatchTail_transient {nd : Frame.Run.Node} {a : U256} {rest : List U256}
+    (hs : SFunc.RunSpine cert nd dispatchTail none)
+    (hst : nd.start.state.stack = Nat.toU256 0xf3cd914c :: a :: rest) :
+    StoreKeysOk 0 anyKey okT nd :=
+  SFunc.RunSpine.keys_of_tree swapDispatchAnn_ok hs dispatchTail_ok
+    ⟨⟨[Nat.toU256 0xf3cd914c, a], rest, hst, .cons rfl (.cons trivial .nil)⟩, trivial, trivial⟩
+    (fun _ h => by cases h)
+
 /-! ### The outer swap loop: header `c91` (pc `0x4bc9`), back edge `c113` (pc `0x53bb`)
 
-The loop of `Pool.swap` is the certificate's goto cycle through entry `c91`; its one back edge is
-`c113`'s `JUMP` to `c91`. The annotation of `c91` is the loop invariant the checker proves
+The loop of `Pool.swap` is the certificate's goto cycle through entry `c91`; `c113`'s `JUMP`
+(pc `0x53bb`) is the edge from the end of the loop body back to `c91`. That it is the only one is
+the producer's inventory (`scripts/lift/storekeys/`), not a theorem; the statements below do not
+depend on it. The annotation of `c91` is the loop invariant the checker proves
 repeatable: on each arrival at the header the pool's base slot `keccak(pid, 6)` sits at word 21
 of the 23-word frame, five frame words hold the constants the body reuses, and the scratch word at
 `0x20` holds the bitmap mapping slot `keccak(pid, 6) + 5` left by the bitmap search. -/
