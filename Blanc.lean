@@ -62,6 +62,7 @@ import Blanc.Chain.DoneCallFacts
 import Blanc.Chain.Ether
 import Blanc.Chain.EtherMoves
 import Blanc.Chain.FrameFacts
+import Blanc.Chain.FrameWindowFacts
 import Blanc.Chain.HashPremise
 import Blanc.Chain.History
 import Blanc.Chain.HistoryFrames
@@ -85,6 +86,7 @@ import Blanc.Chain.SegmentBridgeReturn
 import Blanc.Chain.SegmentBridgeRoot
 import Blanc.Chain.SegmentBridgeVisits
 import Blanc.Chain.SegmentPlaces
+import Blanc.Chain.SegmentScan
 import Blanc.Chain.SiteFacts
 import Blanc.Chain.Slots
 import Blanc.Chain.SpineBridge
@@ -195,6 +197,7 @@ import Blanc.Uniswap.V4.Proof.FeeAccrualFacts
 import Blanc.Uniswap.V4.Proof.FeeAccrualHistory
 import Blanc.Uniswap.V4.Proof.FeeAccrualHistoryFacts
 import Blanc.Uniswap.V4.Proof.FeeBoundary
+import Blanc.Uniswap.V4.Proof.FeeCallbackLocation
 import Blanc.Uniswap.V4.Proof.Interface
 import Blanc.Uniswap.V4.Proof.OwedCodeRoot
 import Blanc.Uniswap.V4.Proof.OwedCreator
@@ -204,6 +207,7 @@ import Blanc.Uniswap.V4.Proof.OwedSizes
 import Blanc.Uniswap.V4.Proof.OwedStatic
 import Blanc.Uniswap.V4.Proof.OwedUpdatePrefix
 import Blanc.Uniswap.V4.Proof.Root
+import Blanc.Uniswap.V4.Proof.SegmentAssembly
 import Blanc.Uniswap.V4.Proof.SegmentCover
 import Blanc.Uniswap.V4.Proof.SegmentLink
 import Blanc.Uniswap.V4.Proof.Solvency

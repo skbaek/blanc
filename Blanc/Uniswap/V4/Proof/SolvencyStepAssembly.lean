@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.SolvencyStepOther
 import Blanc.Uniswap.V4.Proof.SolvencyDrop
+import Blanc.Uniswap.V4.Proof.SegmentAssembly
 
 /-!
 # The step outside manager segments, assembled (history part D6)
@@ -185,5 +186,25 @@ theorem stepOther_ether (hMF : ManagerFramesStatement) (hW : NextWorldsStatement
         (etherFlight_outside hob).2] at hfl
       omega
     exact solvInvEther_drop hr hpa hab hbq hs hc inv hoa hob hsl htl hbal hcb
+
+/-- The ghost relation at every boundary follows from code persistence and the world changes
+outside segments. The manager's segment rules supply exactly the same-frame case. -/
+theorem ghostInduction_of_worlds (stored : ManagerStoredCodeStatement) (worlds : NextWorldsStatement) :
+    GhostInductionStatement := by
+  apply induction_ghost_of_step ghostBase
+  intro hI hO hist p q a b L
+  by_cases same : SameManagerFrame hist a b
+  · exact stepSame_ghost hI.1 hO.1 stored same
+  cases restored : (hist.pt b).restored with
+  | true => exact stepUndo_ghost restored
+  | false =>
+    intro rooted hpa bound next hbq apart inv
+    have cfg : OtherConfig hist p a b :=
+      ⟨rooted, hpa, bound, next_boundary_succ rooted next restored same, restored, same⟩
+    have hab := le_of_lt next.1
+    rcases worlds hist p a b cfg inv.code with ⟨hw, hc⟩ | ⟨_, _, hs, ht, hc⟩
+    · exact stepNext_ghost rooted hpa hab hbq apart inv hw hc
+    · exact ghostInv_drop rooted hpa hab hbq apart (parseZero_seeded hab hbq apart inv.origins)
+        inv hs ht hc
 
 end Blanc.V4.Proof

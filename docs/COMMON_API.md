@@ -1922,6 +1922,11 @@ For stored and executing code along a covered operation, use
 [CodeHistoryFrame.lean](../Blanc/Chain/CodeHistoryFrame.lean) for preservation through the actual frame events.
 [CodeHistoryDeletion.lean](../Blanc/Chain/CodeHistoryDeletion.lean) gives the pending-deletion facts for entry, resume and settlement.
 
+[FrameWindowFacts.lean](../Blanc/Chain/FrameWindowFacts.lean) identifies the frame window, its indexed
+points and its first call at an actual entry. [SegmentScan.lean](../Blanc/Chain/SegmentScan.lean)
+bounds a token balance decrease over consecutive honest, non-restored arrivals by the allowance
+opened at the last arrival.
+
 ### E8. I need an exact ordered replay of world-state changes
 
 Start with [`Blanc/ExecutionStateTrace.lean`](../Blanc/ExecutionStateTrace.lean):
