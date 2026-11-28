@@ -198,6 +198,7 @@ import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSlice
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmap
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapWords
 import Blanc.Lift.UniswapV4.PoolManager.SwapCallees
+import Blanc.Lift.UniswapV4.PoolManager.SwapCore
 import Blanc.Lift.UniswapV4.PoolManager.SwapEntry
 import Blanc.Lift.UniswapV4.PoolManager.SwapEntryGuards
 import Blanc.Lift.UniswapV4.PoolManager.SwapEntrySlice
