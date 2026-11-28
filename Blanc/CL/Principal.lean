@@ -1,4 +1,5 @@
 import Blanc.CL.SqrtPriceMath
+import Blanc.CL.TickMathMono
 import Mathlib.Algebra.Order.Field.Rat
 
 /-!
@@ -117,6 +118,14 @@ up). -/
 def principalSigned (i : Fin 2) (d : Int) (lo hi : Int) (sqrtP : Nat) (tick : Int) : Int :=
   if d < 0 then (principalDown i d.natAbs lo hi sqrtP tick : Int)
   else -(principalUp i d.natAbs lo hi sqrtP tick : Int)
+
+/-- A position of liquidity `0` is credited no principal. -/
+theorem principalDown_zero_liquidity (i : Fin 2) (lo hi : Int) (sqrtP : Nat) (t : Int) :
+    principalDown i 0 lo hi sqrtP t = 0 := by
+  unfold principalDown amount0Down amount1Down SqrtPriceMath.amount0Floor
+    SqrtPriceMath.amount1Floor
+  dsimp only
+  split_ifs <;> simp only [Nat.zero_mul, Nat.zero_div]
 
 /-! ### The contract's amounts are the formulas -/
 
@@ -319,5 +328,73 @@ theorem exact_le_principalUp (i : Fin 2) (L : Nat) (lo hi : Int) {sqrtP : Nat} (
     · split
       · exact exact_le_amount1Up _ _ _
       · exact exact_le_amount1Up _ _ _
+
+/-! ### Facts about principal used by the model -/
+
+theorem ceilDiv_zero_left (n : Nat) : Jaune.ceilDiv 0 n = 0 := by
+  unfold Jaune.ceilDiv
+  rw [Nat.zero_div, Nat.zero_mod, if_pos rfl]
+
+/-- A zero change is charged and credited nothing. -/
+theorem principalSigned_zero (i : Fin 2) (lo hi : Int) (p : Nat) (t : Int) :
+    principalSigned i 0 lo hi p t = 0 := by
+  unfold principalSigned principalUp amount0Up amount1Up amount0Ceil amount1Ceil
+  simp only [Int.lt_irrefl, ite_false, Int.natAbs_zero, Nat.zero_mul, ceilDiv_zero_left]
+  split_ifs <;> rfl
+
+theorem amount0Exact_self (L a : Nat) : amount0Exact L a a = 0 := by
+  unfold amount0Exact
+  rw [Nat.max_self, Nat.min_self, Nat.sub_self, Nat.mul_zero, Nat.cast_zero, zero_div]
+
+theorem amount1Exact_self (L a : Nat) : amount1Exact L a a = 0 := by
+  unfold amount1Exact
+  rw [Nat.max_self, Nat.min_self, Nat.sub_self, Nat.mul_zero, Nat.cast_zero, zero_div]
+
+/-- **A position's exact principal on side `i` at price `sqrtP`**, in `ℚ`: the price clamped to
+the range, then the unrounded amount formula. A function of the price alone. -/
+def principalAt (i : Fin 2) (L : Nat) (lo hi : Int) (sqrtP : Nat) : ℚ :=
+  let pl := sqrtPriceAtTick lo
+  let ph := sqrtPriceAtTick hi
+  let c := min (max sqrtP pl) ph
+  if i = 0 then amount0Exact L c ph else amount1Exact L pl c
+
+/-- **The contract's principal case split is the price clamp**, when the stored tick and price
+agree (the upper end included) and the range is valid. -/
+theorem principalExact_eq_principalAt (i : Fin 2) (L : Nat) {lo hi tick : Int} {sqrtP : Nat}
+    (hck : checkTicks lo hi) (ht1 : -887272 ≤ tick) (ht2 : tick < 887272)
+    (hp1 : sqrtPriceAtTick tick ≤ sqrtP) (hp2 : sqrtP ≤ sqrtPriceAtTick (tick + 1)) :
+    principalExact i L lo hi sqrtP tick = principalAt i L lo hi sqrtP := by
+  obtain ⟨hlh, hlo, hhi⟩ := hck
+  have hlh' := sqrtPriceAtTick_le hlo (Int.le_of_lt hlh) hhi
+  unfold principalExact principalAt
+  dsimp only
+  by_cases h1 : tick < lo
+  · have : sqrtP ≤ sqrtPriceAtTick lo :=
+      hp2.trans (sqrtPriceAtTick_le (by omega) (by omega) (by omega))
+    have hc : min (max sqrtP (sqrtPriceAtTick lo)) (sqrtPriceAtTick hi) = sqrtPriceAtTick lo := by
+      rw [Nat.max_eq_right this, Nat.min_eq_left hlh']
+    rw [hc]
+    by_cases hi0 : i = 0
+    · rw [if_pos hi0, if_pos hi0, if_pos h1]
+    · rw [if_neg hi0, if_neg hi0, if_pos h1, amount1Exact_self]
+  by_cases h2 : tick < hi
+  · have a1 : sqrtPriceAtTick lo ≤ sqrtP :=
+      (sqrtPriceAtTick_le hlo (by omega) (by omega)).trans hp1
+    have a2 : sqrtP ≤ sqrtPriceAtTick hi :=
+      hp2.trans (sqrtPriceAtTick_le (by omega) (by omega) hhi)
+    have hc : min (max sqrtP (sqrtPriceAtTick lo)) (sqrtPriceAtTick hi) = sqrtP := by
+      rw [Nat.max_eq_left a1, Nat.min_eq_left a2]
+    rw [hc]
+    by_cases hi0 : i = 0
+    · rw [if_pos hi0, if_pos hi0, if_neg h1, if_pos h2]
+    · rw [if_neg hi0, if_neg hi0, if_neg h1, if_pos h2]
+  · have a1 : sqrtPriceAtTick hi ≤ sqrtP :=
+      (sqrtPriceAtTick_le (by omega) (by omega) (by omega)).trans hp1
+    have hc : min (max sqrtP (sqrtPriceAtTick lo)) (sqrtPriceAtTick hi) = sqrtPriceAtTick hi := by
+      rw [Nat.min_eq_right (a1.trans (Nat.le_max_left _ _))]
+    rw [hc]
+    by_cases hi0 : i = 0
+    · rw [if_pos hi0, if_pos hi0, if_neg h1, if_neg h2, amount0Exact_self]
+    · rw [if_neg hi0, if_neg hi0, if_neg h1, if_neg h2]
 
 end Blanc.CL

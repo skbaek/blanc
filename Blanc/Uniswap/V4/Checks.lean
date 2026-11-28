@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Layout
+import Blanc.Chain.TokenPremise
 
 /-!
 # Checks that the layout's constants are the deployed contract's
@@ -11,6 +12,8 @@ signature or hash fails the module.
 -/
 
 namespace Blanc.V4
+
+open Jaune Blanc.Chain
 
 -- The runtime has its recorded length.
 #guard managerCode.size = 24009
@@ -41,7 +44,8 @@ namespace Blanc.V4
 #guard (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 10 0).id =
   0x21c67e77068de97969ba93d4aab21826d33ca12bb9f565d8496e8fda8a82ca27
 
--- The position key and a tick record's slot, with negative ticks, against the Python encoding.
+-- The position key and a tick record's slot, with negative ticks, against the Python encoding
+-- (the author's own; the chain check below is the independent one).
 #guard (Pos.mk (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 10 0)
   0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e (-887270) 887270 12345).keyPre.length = 58
 #guard (Pos.mk (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 10 0)
@@ -49,5 +53,91 @@ namespace Blanc.V4
   0x95f828b5060ad983db3f2b8bf8f3a3ecebfa259188c0e5df3db3abdf6b394fe9
 #guard hashSlot (tickPre (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 10 0) (-887270)) 0 =
   0xcc9c250da8f54017fe4b8d73e8fb283f749b91c6e2c874540fb2cf552132d564
+
+/-! ### The contract's widths exclude the review's aliases (finding C)
+
+Out of width, two "different" positions read the same words; in width they do not exist. -/
+
+/-- The ETH/USDC 0.05% pool's key. -/
+def ethUsdc : PoolKey := PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 10 0
+
+/-- The position manager, the owner of every position it mints. -/
+def posm : Address := 0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e
+
+#guard ethUsdc.InRange
+#guard (Pos.mk ethUsdc posm (-887270) 887270 12345).InRange
+-- The doubled position: a salt `2^256` higher hashes the same preimage, and is out of width.
+#guard (Pos.mk ethUsdc posm (-887270) 887270 (12345 + 2 ^ 256)).keyPre =
+  (Pos.mk ethUsdc posm (-887270) 887270 12345).keyPre
+#guard ¬ (Pos.mk ethUsdc posm (-887270) 887270 (12345 + 2 ^ 256)).InRange
+-- A tick `2^24` higher packs to the same position key, and is out of width.
+#guard (Pos.mk ethUsdc posm (-887270 + 2 ^ 24) 887270 12345).keyPre =
+  (Pos.mk ethUsdc posm (-887270) 887270 12345).keyPre
+#guard ¬ (Pos.mk ethUsdc posm (-887270 + 2 ^ 24) 887270 12345).InRange
+-- A tick `2^256` higher reads the same tick record, and is not an `int24`.
+#guard tickPre ethUsdc (-887270 + 2 ^ 256) = tickPre ethUsdc (-887270)
+#guard ¬ IsTick (-887270 + 2 ^ 256)
+-- A fee `2^256` higher gives the same pool id, and is out of width.
+#guard ({ ethUsdc with fee := 500 + 2 ^ 256 } : PoolKey).id = ethUsdc.id
+#guard ¬ ({ ethUsdc with fee := 500 + 2 ^ 256 } : PoolKey).InRange
+
+/-! ### The layout against the chain (finding E, item 6)
+
+At block 26,509,023 (`0x1947edf`, hash `0x33827564…5d75b`), dRPC and PublicNode answered
+identically (`evidence/blanc-uniswap-line-v1/statements/v4/data/chain-layout.json`, fetched and
+checked by `scripts/chain_layout.py`): the PoolManager's `extsload` at the slots below returned the
+words below, and the deployed StateView lens (`getPositionInfo`, `getTickInfo`, `getSlot0`, which
+compute the slots with the deployed `StateLibrary`) returned the decoded values below. The live
+position is the position manager's, ticks `[-202540, -201640)`, salt `0x826c2` (its token id), on
+the ETH/USDC 0.05% pool, from a `ModifyLiquidity` log with a positive delta.
+
+The guards check that the Lean layout computes those slots, and that the Lean readers, run on a
+world holding exactly those words at those slots, decode StateView's values. -/
+
+/-- The live position. -/
+def chainPos : Pos := Pos.mk ethUsdc posm (-202540) (-201640) 0x826c2
+
+#guard chainPos.InRange
+#guard poolBase ethUsdc = 0xda8cac368d67cd2f2d8aaa5cc531768e0fa3b1d205c5c5de60da078e1f59bdfc
+#guard chainPos.key32 = 0x0a16bf03656ff8c299576076c07f751e15730d0147975d5c49ab60fd91b9b9eb
+#guard hashSlot (positionPre chainPos) 0 = 0xa10a605f787d7b9caa75e8830ab867ebf24572bc8e5a0dad75bfd44ed63b0db0
+#guard hashSlot (tickPre ethUsdc (-202540)) 0 = 0x97d204b6d3169abeceecf2918ed8f5a91af4e2d07df7c9a8ae4cc262e4a2f79d
+
+/-- The words `extsload` returned, at the slots the script queried. -/
+def chainWords : List (Nat × Nat) :=
+  [ (0xda8cac368d67cd2f2d8aaa5cc531768e0fa3b1d205c5c5de60da078e1f59bdfc,
+      0x1f407d07dfcea5d00000000000000000002ac8132726499c5e1cecc),
+    (0xa10a605f787d7b9caa75e8830ab867ebf24572bc8e5a0dad75bfd44ed63b0db0, 0x17da90977ee9),
+    (0xa10a605f787d7b9caa75e8830ab867ebf24572bc8e5a0dad75bfd44ed63b0db1,
+      0x460824113e3f3025dcbf4a2167a973d78bf),
+    (0xa10a605f787d7b9caa75e8830ab867ebf24572bc8e5a0dad75bfd44ed63b0db2,
+      0x310fac0672b349a6f5aad2bde97a),
+    (0x97d204b6d3169abeceecf2918ed8f5a91af4e2d07df7c9a8ae4cc262e4a2f79d,
+      0x20a0c70444135000000000000000000020a0c70444135),
+    (0x97d204b6d3169abeceecf2918ed8f5a91af4e2d07df7c9a8ae4cc262e4a2f79e,
+      0x113366e250bcafe43a09ed405745cb0fb3b),
+    (0x97d204b6d3169abeceecf2918ed8f5a91af4e2d07df7c9a8ae4cc262e4a2f79f,
+      0x78b4f54b1094ec65a5b06930e53) ]
+
+/-- A world whose manager holds exactly those words. -/
+def chainWorld : World :=
+  let st : Storage := chainWords.foldl (fun (m : Std.TreeMap U256 U256 compare) (k, v) =>
+    m.insert k.toU256 v.toU256) Std.TreeMap.empty
+  ⟨(Std.TreeMap.empty : State).insert manager ⟨1, 0, st, managerCode⟩, .empty, .emptyWithCapacity⟩
+
+-- StateView's `getPositionInfo`: liquidity and both fee snapshots.
+#guard positionLiquidity chainWorld chainPos = 26227496156905
+#guard positionLast chainWorld chainPos 0 = 0x460824113e3f3025dcbf4a2167a973d78bf
+#guard positionLast chainWorld chainPos 1 = 0x310fac0672b349a6f5aad2bde97a
+-- StateView's `getTickInfo` of the lower tick.
+#guard (tickInfo chainWorld ethUsdc (-202540)).liquidityGross = 573998492827957
+#guard (tickInfo chainWorld ethUsdc (-202540)).liquidityNet = 573998492827957
+#guard (tickInfo chainWorld ethUsdc (-202540)).feeGrowthOutside0 = 0x113366e250bcafe43a09ed405745cb0fb3b
+#guard (tickInfo chainWorld ethUsdc (-202540)).feeGrowthOutside1 = 0x78b4f54b1094ec65a5b06930e53
+-- StateView's `getSlot0`: price, tick, protocol fee, LP fee.
+#guard sqrtPrice chainWorld ethUsdc = 0x2ac8132726499c5e1cecc
+#guard tick chainWorld ethUsdc = -202147
+#guard protocolFee chainWorld ethUsdc = 0x7d07d
+#guard lpFee chainWorld ethUsdc = 500
 
 end Blanc.V4

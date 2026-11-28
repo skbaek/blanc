@@ -45,6 +45,11 @@ def getFeeGrowthInside (tick lo hi : Int) (global outLo outHi : Nat) : Nat :=
 `FullMath.mulDiv(inside − last, liquidity, 2^128)`, the subtraction unchecked. -/
 def feesOwed (inside last L : Nat) : Nat := subW inside last * L / 2 ^ 128
 
+/-- A position of liquidity `0` is owed no fees. -/
+theorem feesOwed_zero_liquidity (inside last : Nat) : feesOwed inside last 0 = 0 := by
+  unfold feesOwed
+  rw [Nat.mul_zero, Nat.zero_div]
+
 /-- The `FullMath.mulDiv` the contract calls is `feesOwed` on a `uint128` liquidity: it never
 reverts there. -/
 theorem mulDiv_feesOwed {inside last L : Nat} (hL : L < 2 ^ 128) :
@@ -165,5 +170,31 @@ theorem feesOwed_le_exact {inside last : Nat} {insideU lastU : Int} (L : Nat)
       = (((insideU - lastU).toNat * L / 2 ^ 128 * 2 ^ 128 : Nat) : ℚ) := by push_cast; ring
     _ ≤ (((insideU - lastU).toNat * L : Nat) : ℚ) := by exact_mod_cast h
     _ = ((insideU - lastU : Int) : ℚ) * L := by push_cast; rw [hc]; push_cast; ring
+
+/-! ### The wrapped, floored fees against the exact fees -/
+
+/-- **Wrapped, floored fees are at most the exact fees**, whenever the unwrapped difference is
+nonnegative (no upper bound: more than a word of growth makes the contract under-pay). -/
+theorem feesOwed_le_feesExact {inside last : Nat} {insideU lastU : Int} (L : Nat)
+    (hi : (inside : Int) = insideU % 2 ^ 256) (hl : (last : Int) = lastU % 2 ^ 256)
+    (h0 : lastU ≤ insideU) :
+    (feesOwed inside last L : ℚ) ≤ feesExact insideU lastU L := by
+  have hw : subW inside last = (insideU - lastU).toNat % 2 ^ 256 := by
+    unfold subW wrapU
+    have : ((inside : Int) - last) % 2 ^ 256 = (insideU - lastU) % 2 ^ 256 := by
+      rw [hi, hl]; omega
+    rw [this]
+    omega
+  have hle : subW inside last ≤ (insideU - lastU).toNat := by rw [hw]; exact Nat.mod_le _ _
+  unfold feesOwed feesExact
+  rw [le_div_iff₀ (by positivity)]
+  have hc : (((insideU - lastU).toNat : Nat) : ℚ) = ((insideU - lastU : Int) : ℚ) := by
+    rw [← Int.cast_natCast, Int.toNat_of_nonneg (by omega)]
+  calc ((subW inside last * L / 2 ^ 128 : Nat) : ℚ) * 2 ^ 128
+      = ((subW inside last * L / 2 ^ 128 * 2 ^ 128 : Nat) : ℚ) := by push_cast; ring
+    _ ≤ ((subW inside last * L : Nat) : ℚ) := by exact_mod_cast Nat.div_mul_le_self _ _
+    _ ≤ (((insideU - lastU).toNat * L : Nat) : ℚ) := by
+        exact_mod_cast Nat.mul_le_mul_right L hle
+    _ = ((insideU - lastU : Int) : ℚ) * L := by rw [Nat.cast_mul, hc]
 
 end Blanc.CL

@@ -87,6 +87,22 @@ def computeSwapStep (p target L : Nat) (amountRemaining : Int) (feePips : Nat) :
           (FullMath.mulDivRoundingUp amountIn feePips (subW maxSwapFee feePips)).map
             fun fee => ⟨next, amountIn, amountOut, fee⟩
 
+theorem target_left (x l : Nat) : getSqrtPriceTarget true x l = if x < l then l else x := by
+  unfold getSqrtPriceTarget
+  by_cases hc : x < l
+  · rw [if_pos hc, if_neg]
+    simp only [decide_eq_true hc, bne_self_eq_false, Bool.false_eq_true, not_false_eq_true]
+  · rw [if_neg hc, if_pos]
+    simp only [decide_eq_false hc, Bool.bne_true, Bool.not_false]
+
+theorem target_right (x l : Nat) : getSqrtPriceTarget false x l = if x < l then x else l := by
+  unfold getSqrtPriceTarget
+  by_cases hc : x < l
+  · rw [if_pos hc, if_pos]
+    simp only [decide_eq_true hc, Bool.bne_false]
+  · rw [if_neg hc, if_neg]
+    simp only [decide_eq_false hc, Bool.bne_false, Bool.false_eq_true, not_false_eq_true]
+
 end SwapMath
 
 namespace ProtocolFeeLibrary

@@ -30,38 +30,6 @@ theorem lsbGo_le : ∀ n x, BitMath.lsbGo n x ≤ n
     · exact Nat.zero_le _
     · have := lsbGo_le n (x / 2); omega
 
-theorem wrapI24_of_bounds {x : Int} (h1 : -8388608 ≤ x) (h2 : x < 8388608) : wrapI 24 x = x :=
-  wrapI_of_inI (by norm_num only) (by unfold InI; norm_num only; omega)
-
-theorem lte_core {t s off : Int} (hs1 : 1 ≤ s) (hs2 : s ≤ 32767) (ht1 : -887273 ≤ t)
-    (ht2 : t ≤ 887272) (h0 : 0 ≤ off) (hb : off ≤ t / s % 256) :
-    wrapI 24 (wrapI 24 (t / s - off) * s) ≤ t := by
-  have hs0 : 0 < s := by omega
-  have e1 := Int.mul_ediv_add_emod t s
-  have e2 := Int.emod_nonneg t (ne_of_gt hs0)
-  have e3 := Int.emod_lt_of_pos t hs0
-  generalize t / s = c at *
-  generalize t % s = m at *
-  have f1 := Int.mul_ediv_add_emod c 256
-  have f2 := Int.emod_nonneg c (by norm_num only : (256 : Int) ≠ 0)
-  have f3 := Int.emod_lt_of_pos c (by norm_num only : (0 : Int) < 256)
-  generalize c / 256 = k at *
-  generalize c % 256 = r at *
-  have hc1 : -887273 ≤ c := by nlinarith
-  have hc2 : c ≤ 887272 := by nlinarith
-  rw [wrapI24_of_bounds (x := c - off) (by omega) (by omega)]
-  have hsr : s * r ≤ 255 * s := by nlinarith
-  have hso : 0 ≤ off * s := by nlinarith
-  have hlow : -8388608 ≤ (c - off) * s := by
-    have h256 : 256 * k * s ≤ (c - off) * s := by nlinarith
-    by_cases hk1 : -1 ≤ k
-    · nlinarith
-    · have : s * 256 * k ≥ -887273 - 256 * s := by nlinarith
-      nlinarith
-  have hup : (c - off) * s ≤ t := by nlinarith
-  rw [wrapI24_of_bounds hlow (by omega)]
-  exact hup
-
 /-- Searching at or below: the tick found is at most the tick searched from. -/
 theorem nextInit_lte_le (bm : Int → Nat) {t s : Int} (hs1 : 1 ≤ s) (hs2 : s ≤ 32767)
     (ht1 : -887273 ≤ t) (ht2 : t ≤ 887272) :
@@ -70,37 +38,18 @@ theorem nextInit_lte_le (bm : Int → Nat) {t s : Int} (hs1 : 1 ≤ s) (hs2 : s 
   rw [TickBitmap.compress_of_pos t (by omega)]
   simp only [ite_true]
   have f2 := Int.emod_nonneg (t / s) (by norm_num only : (256 : Int) ≠ 0)
-  apply lte_core hs1 hs2 ht1 ht2
-  · split <;> omega
-  · split <;> omega
-
-theorem gt_core {t s off : Int} (hs1 : 1 ≤ s) (hs2 : s ≤ 32767) (ht1 : -887273 ≤ t)
-    (ht2 : t ≤ 887272) (h0 : 0 ≤ off) (hb : off ≤ 256 - (t / s + 1) % 256) :
-    t < wrapI 24 (wrapI 24 (t / s + 1 + off) * s) := by
   have hs0 : 0 < s := by omega
   have e1 := Int.mul_ediv_add_emod t s
   have e2 := Int.emod_nonneg t (ne_of_gt hs0)
   have e3 := Int.emod_lt_of_pos t hs0
-  generalize t / s = c at *
-  generalize t % s = m at *
-  have f1 := Int.mul_ediv_add_emod (c + 1) 256
-  have f2 := Int.emod_nonneg (c + 1) (by norm_num only : (256 : Int) ≠ 0)
-  have f3 := Int.emod_lt_of_pos (c + 1) (by norm_num only : (0 : Int) < 256)
-  generalize (c + 1) / 256 = k at *
-  generalize (c + 1) % 256 = r at *
-  have hc1 : -887273 ≤ c := by nlinarith
-  have hc2 : c ≤ 887272 := by nlinarith
-  rw [wrapI24_of_bounds (x := c + 1 + off) (by omega) (by omega)]
-  have hso : 0 ≤ off * s := by nlinarith
-  have hlow : t < (c + 1 + off) * s := by nlinarith
-  have hup : (c + 1 + off) * s < 8388608 := by
-    have h256 : (c + 1 + off) * s ≤ (256 * k + 256) * s := by nlinarith
-    by_cases hk1 : k ≤ 0
-    · nlinarith
-    · have : 255 * s ≤ s * c := by nlinarith
-      nlinarith
-  rw [wrapI24_of_bounds (by omega) hup]
-  exact hlow
+  have key : ∀ off : Int, 0 ≤ off → off ≤ t / s % 256 →
+      wrapI 24 (wrapI 24 (t / s - off) * s) ≤ t := by
+    intro off h0 hb
+    rw [lte_eq hs1 hs2 ht1 ht2 e1 e2 e3 h0 hb]
+    nlinarith [mul_nonneg h0 hs0.le]
+  apply key
+  · split <;> omega
+  · split <;> omega
 
 /-- Searching above: the tick found is above the tick searched from. -/
 theorem nextInit_gt_lt (bm : Int → Nat) {t s : Int} (hs1 : 1 ≤ s) (hs2 : s ≤ 32767)
@@ -118,7 +67,12 @@ theorem nextInit_gt_lt (bm : Int → Nat) {t s : Int} (hs1 : 1 ≤ s) (hs2 : s �
   rw [wrapI24_of_bounds (x := t / s + 1) (by omega) (by omega)]
   have f2 := Int.emod_nonneg (t / s + 1) (by norm_num only : (256 : Int) ≠ 0)
   have f3 := Int.emod_lt_of_pos (t / s + 1) (by norm_num only : (0 : Int) < 256)
-  apply gt_core hs1 hs2 ht1 ht2
+  have key : ∀ off : Int, 0 ≤ off → off ≤ 256 - (t / s + 1) % 256 →
+      t < wrapI 24 (wrapI 24 (t / s + 1 + off) * s) := by
+    intro off h0 hb
+    rw [gt_eq hs1 hs2 ht1 ht2 e1 e2 e3 h0 hb]
+    nlinarith [mul_nonneg h0 hs0.le]
+  apply key
   · split <;> omega
   · split
     · refine le_trans (Int.ofNat_le.mpr (Nat.sub_le_sub_right (lsbGo_le 256 _) _)) ?_

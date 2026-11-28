@@ -1,6 +1,8 @@
 import Jaune.FrameRun.CallsHistory
 import Jaune.MessageCall.KeccakFacts
 import Blanc.CL.Swap
+import Blanc.Chain.Slots
+import Blanc.Chain.Account
 import Blanc.Uniswap.V4.Code
 
 /-!
@@ -39,57 +41,22 @@ libraries, not from the bytes; the sheet lists that check as open. A mapping key
 left-padded.
 
 **Hash preimages.** Each reader names the byte strings it hashes (`…Pre`), so that the hash premise
-(`Blanc.V4.SlotsApart`) can range over exactly the words a statement reads.
+(`Blanc.Chain.SlotsApart`, pinned to the manager) can range over exactly the words a statement reads.
 -/
 
 namespace Blanc.V4
 
-open Jaune
+open Jaune Blanc.Chain
 
 /-! ### Addresses and words -/
 
 /-- The PoolManager's mainnet address, which its runtime embeds (bytes 13,618 to 13,637). -/
 def manager : Address := 0x000000000004444c5dc75cB358380D2e3dE08A90
 
-/-- A natural number as a 32-byte big-endian word (taken modulo `2^256`). -/
-def wordOf (x : Nat) : Bytes := x.toU256.toBytes
+/-! ### Reading words
 
-/-- An address as a left-padded 32-byte word. -/
-def addrWord (a : Address) : Bytes := a.toU256.toBytes
-
-/-- A signed value as its two's-complement 32-byte word. -/
-def intWord (x : Int) : Bytes := wordOf (Blanc.CL.wrapU 256 x)
-
-/-- The Keccak-256 of a byte string as a number below `2^256` (Jaune's `Bytes.keccak`, which the
-`KECCAK256` instruction computes: `MemoryEffect.apply_digest`). -/
-def keccakN (pre : Bytes) : Nat := pre.keccak.toNat
-
-/-- A slot at an offset from a hash: `keccak(pre) + off` modulo `2^256`. -/
-def hashSlot (pre : Bytes) (off : Nat) : Nat := (keccakN pre + off) % 2 ^ 256
-
-/-- The preimage of `mapping(K => V)`'s slot for a key word at base slot `base`. -/
-def mapPre (key : Bytes) (base : Nat) : Bytes := key ++ wordOf base
-
-/-- The ASCII bytes of a string. -/
-def asciiBytes (s : String) : Bytes := s.toUTF8.toList
-
-/-- A transient constant of the source, `bytes32(uint256(keccak256(s)) - 1)`. -/
-def stringSlot (s : String) : Nat := (keccakN (asciiBytes s) + (2 ^ 256 - 1)) % 2 ^ 256
-
-/-! ### Reading words -/
-
-/-- The manager's persistent word at slot `k`. -/
-def sload (w : World) (k : Nat) : Nat := ((w.state.get manager).storage.get k.toU256).toNat
-
-/-- The manager's transient word at slot `k`. -/
-def tload (w : World) (k : Nat) : Nat :=
-  ((w.transientStorage.getD manager Storage.empty).get k.toU256).toNat
-
-/-- Bits `[lo, lo + n)` of a word. -/
-def bits (x lo n : Nat) : Nat := x / 2 ^ lo % 2 ^ n
-
-/-- A word's low 160 bits as an address. -/
-def wordAddr (x : Nat) : Address := (bits x 0 160).toU256.toAddress
+The readers below read the manager's words with `Blanc.Chain.sload manager` and
+`Blanc.Chain.tload manager` (`Blanc/Chain/Account.lean`). -/
 
 /-! ### Keys -/
 
@@ -136,6 +103,29 @@ def Pos.keyPre (p : Pos) : Bytes :=
 /-- The position key. -/
 def Pos.key32 (p : Pos) : Nat := keccakN p.keyPre
 
+/-! ### The contract's widths
+
+The key and position fields are numbers here, and the encoders reduce them modulo the contract's
+widths, so a field out of its width aliases one in it (finding C of the review: a salt `s` and
+`s + 2^256` read the same words). The statements quantify only over values in the contract's
+widths: a fee is a `uint24`, a tick spacing and a tick an `int24`, a salt a `bytes32`. On these the
+encodings (`PoolKey.idPre`, `Pos.keyPre`, `tickPre`, `bitmapPre`) are injective, so two different
+keys or positions have different preimages, and under the hash premise different words. -/
+
+/-- A tick or a tick spacing is an `int24`. -/
+abbrev IsTick (t : Int) : Prop := Blanc.CL.InI 24 t
+
+/-- A pool key's fields are in the contract's widths: the fee a `uint24`, the spacing an `int24`. -/
+def PoolKey.InRange (k : PoolKey) : Prop := k.fee < 2 ^ 24 ∧ IsTick k.tickSpacing
+
+instance (k : PoolKey) : Decidable k.InRange := by unfold PoolKey.InRange; infer_instance
+
+/-- A position's fields are in the contract's widths: its key, both ticks `int24`, the salt a
+`bytes32`. -/
+def Pos.InRange (p : Pos) : Prop := p.key.InRange ∧ IsTick p.lo ∧ IsTick p.hi ∧ p.salt < 2 ^ 256
+
+instance (p : Pos) : Decidable p.InRange := by unfold Pos.InRange; infer_instance
+
 /-! ### The persistent layout -/
 
 /-- `owner`: slot 0. -/
@@ -145,7 +135,7 @@ def ownerSlot : Nat := 0
 def feesPre (c : Address) : Bytes := mapPre (addrWord c) 1
 
 /-- The accrued protocol fees of currency `c`, as stored (a `uint256`, added to unchecked). -/
-def protocolFeesAccrued (w : World) (c : Address) : Nat := sload w (hashSlot (feesPre c) 0)
+def protocolFeesAccrued (w : World) (c : Address) : Nat := sload manager w (hashSlot (feesPre c) 0)
 
 /-- The ERC-6909 id of a currency: `uint256(uint160(c))`. -/
 def currencyId (c : Address) : Nat := c.toU256.toNat
@@ -157,7 +147,7 @@ def claimOuterPre (h : Address) (c : Address) : Bytes :=
 
 /-- The ERC-6909 claim balance of holder `h` in currency `c`. -/
 def claimBalance (w : World) (c : Address) (h : Address) : Nat :=
-  sload w (hashSlot (claimOuterPre h c) 0)
+  sload manager w (hashSlot (claimOuterPre h c) 0)
 
 /-- Preimage of a pool's base slot, `_pools[id]`. -/
 def poolPre (k : PoolKey) : Bytes := mapPre (wordOf k.id) 6
@@ -166,7 +156,7 @@ def poolPre (k : PoolKey) : Bytes := mapPre (wordOf k.id) 6
 def poolBase (k : PoolKey) : Nat := hashSlot (poolPre k) 0
 
 /-- `slot0` of a pool. -/
-def slot0 (w : World) (k : PoolKey) : Nat := sload w (poolBase k)
+def slot0 (w : World) (k : PoolKey) : Nat := sload manager w (poolBase k)
 
 /-- The stored price, `slot0.sqrtPriceX96`. -/
 def sqrtPrice (w : World) (k : PoolKey) : Nat := bits (slot0 w k) 0 160
@@ -182,10 +172,10 @@ def lpFee (w : World) (k : PoolKey) : Nat := bits (slot0 w k) 208 24
 
 /-- A side's global fee growth, `feeGrowthGlobal{0,1}X128`. -/
 def feeGrowthGlobal (w : World) (k : PoolKey) (i : Fin 2) : Nat :=
-  sload w ((poolBase k + 1 + i.val) % 2 ^ 256)
+  sload manager w ((poolBase k + 1 + i.val) % 2 ^ 256)
 
 /-- The active liquidity, `liquidity` (uint128). -/
-def liquidity (w : World) (k : PoolKey) : Nat := bits (sload w ((poolBase k + 3) % 2 ^ 256)) 0 128
+def liquidity (w : World) (k : PoolKey) : Nat := bits (sload manager w ((poolBase k + 3) % 2 ^ 256)) 0 128
 
 /-- Preimage of the tick record of tick `t`. -/
 def tickPre (k : PoolKey) (t : Int) : Bytes := mapPre (intWord t) ((poolBase k + 4) % 2 ^ 256)
@@ -193,26 +183,26 @@ def tickPre (k : PoolKey) (t : Int) : Bytes := mapPre (intWord t) ((poolBase k +
 /-- A tick record, `ticks[t]`: gross liquidity (low 128 bits), net liquidity (high 128 bits,
 int128), and the two outside growths. -/
 def tickInfo (w : World) (k : PoolKey) (t : Int) : Blanc.CL.TickInfo :=
-  let w0 := sload w (hashSlot (tickPre k t) 0)
+  let w0 := sload manager w (hashSlot (tickPre k t) 0)
   { liquidityGross := bits w0 0 128
     liquidityNet := Blanc.CL.wrapI 128 (bits w0 128 128)
-    feeGrowthOutside0 := sload w (hashSlot (tickPre k t) 1)
-    feeGrowthOutside1 := sload w (hashSlot (tickPre k t) 2) }
+    feeGrowthOutside0 := sload manager w (hashSlot (tickPre k t) 1)
+    feeGrowthOutside1 := sload manager w (hashSlot (tickPre k t) 2) }
 
 /-- Preimage of the bitmap word at word position `pos` (int16). -/
 def bitmapPre (k : PoolKey) (pos : Int) : Bytes := mapPre (intWord pos) ((poolBase k + 5) % 2 ^ 256)
 
 /-- A bitmap word, `tickBitmap[pos]`. -/
-def bitmapWord (w : World) (k : PoolKey) (pos : Int) : Nat := sload w (hashSlot (bitmapPre k pos) 0)
+def bitmapWord (w : World) (k : PoolKey) (pos : Int) : Nat := sload manager w (hashSlot (bitmapPre k pos) 0)
 
 /-- Preimage of a position's record. -/
 def positionPre (p : Pos) : Bytes := mapPre (wordOf p.key32) ((poolBase p.key + 6) % 2 ^ 256)
 
 /-- A position's liquidity (uint128). -/
-def positionLiquidity (w : World) (p : Pos) : Nat := bits (sload w (hashSlot (positionPre p) 0)) 0 128
+def positionLiquidity (w : World) (p : Pos) : Nat := bits (sload manager w (hashSlot (positionPre p) 0)) 0 128
 
 /-- A position's fee snapshot on side `i`, `feeGrowthInside{0,1}LastX128`. -/
-def positionLast (w : World) (p : Pos) (i : Fin 2) : Nat := sload w (hashSlot (positionPre p) (1 + i.val))
+def positionLast (w : World) (p : Pos) (i : Fin 2) : Nat := sload manager w (hashSlot (positionPre p) (1 + i.val))
 
 /-- A pool as a swap reads it (`Blanc.CL.PoolView`): the stored words, the key's tick spacing,
 the bitmap and the tick records, read lazily. No field storage does not hold. -/
@@ -275,39 +265,34 @@ def syncedReserveSlot : Nat := stringSlot "ReservesOf"
 /-- The strings the transient constants hash. -/
 def constantPres : List Bytes := ["Unlocked", "NonzeroDeltaCount", "Currency", "ReservesOf"].map asciiBytes
 
+/-- The manager's plain slots, `0` to `6`, the declared state variables: `owner` (0),
+`protocolFeesAccrued` (1), `protocolFeeController` (2), ERC-6909's `isOperator` (3), `balanceOf`
+(4), `allowance` (5), and `_pools` (6). The hash premise keeps every hashed word off them. -/
+def plainSlots : Nat := 7
+
 /-- The manager is unlocked: its lock word is nonzero (`Lock.isUnlocked`). -/
-def Unlocked (w : World) : Prop := tload w unlockedSlot ≠ 0
+def Unlocked (w : World) : Prop := tload manager w unlockedSlot ≠ 0
 
 /-- The manager is locked. -/
-def Locked (w : World) : Prop := tload w unlockedSlot = 0
+def Locked (w : World) : Prop := tload manager w unlockedSlot = 0
 
 /-- The count of nonzero deltas. -/
-def deltaCount (w : World) : Nat := tload w countSlot
+def deltaCount (w : World) : Nat := tload manager w countSlot
 
 /-- Preimage of `target`'s delta slot in `currency`. -/
 def deltaPre (target currency : Address) : Bytes := addrWord target ++ addrWord currency
 
 /-- `target`'s posted delta in `currency` (int256; positive: the manager owes `target`). -/
 def delta (w : World) (target currency : Address) : Int :=
-  Blanc.CL.wrapI 256 (tload w (hashSlot (deltaPre target currency) 0))
+  Blanc.CL.wrapI 256 (tload manager w (hashSlot (deltaPre target currency) 0))
 
 /-- The synced currency (`CurrencyReserves.getSyncedCurrency`), zero when none. -/
-def syncedCurrency (w : World) : Address := wordAddr (tload w syncedCurrencySlot)
+def syncedCurrency (w : World) : Address := wordAddr (tload manager w syncedCurrencySlot)
 
 /-- The saved reserve (`CurrencyReserves.getSyncedReserves`). -/
-def syncedReserve (w : World) : Nat := tload w syncedReserveSlot
+def syncedReserve (w : World) : Nat := tload manager w syncedReserveSlot
 
 /-! ### Calldata -/
-
-/-- The four-byte selector of a function signature, `bytes4(keccak256(sig))`, as a number. -/
-def selector (sig : String) : Nat := keccakN (asciiBytes sig) / 2 ^ 224
-
-/-- The selector of a calldata (its first four bytes, right-padded). -/
-def calldataSelector (cd : Bytes) : Nat := (Bytes.toU256 ((cd ++ List.replicate 4 0).take 4)).toNat
-
-/-- The `k`-th ABI word after the selector, read as `CALLDATALOAD` reads (right-padded). -/
-def calldataWord (cd : Bytes) (k : Nat) : Nat :=
-  (Bytes.toU256 ((cd.drop (4 + 32 * k) ++ List.replicate 32 0).take 32)).toNat
 
 /-- The pool key in ABI words `k .. k + 4` of a calldata. -/
 def calldataKey (cd : Bytes) (k : Nat) : PoolKey where
@@ -317,14 +302,10 @@ def calldataKey (cd : Bytes) (k : Nat) : PoolKey where
   tickSpacing := Blanc.CL.wrapI 24 (bits (calldataWord cd (k + 3)) 0 24)
   hooks := wordAddr (calldataWord cd (k + 4))
 
-/-- The first word of a reply, as `abi.decode` reads it. -/
-def replyWord (out : Bytes) (k : Nat) : Nat := (Bytes.toU256 ((out.drop (32 * k) ++ List.replicate 32 0).take 32)).toNat
-
-/-- The signatures the statements recognise. The pool key is `(address,address,uint24,int24,
+/-- The signatures the statements recognise (the ERC-20 `transfer` and `balanceOf` are
+`Blanc.Chain.selTransfer`, `Blanc.Chain.selBalanceOf`). The pool key is `(address,address,uint24,int24,
 address)`; a `BalanceDelta` is an `int256` in the ABI. -/
 def keySig : String := "(address,address,uint24,int24,address)"
-def selTransfer : Nat := selector "transfer(address,uint256)"
-def selBalanceOf : Nat := selector "balanceOf(address)"
 def selSwap : Nat := selector ("swap(" ++ keySig ++ ",(bool,int256,uint160),bytes)")
 def selDonate : Nat := selector ("donate(" ++ keySig ++ ",uint256,uint256,bytes)")
 def selBeforeSwap : Nat := selector ("beforeSwap(address," ++ keySig ++ ",(bool,int256,uint160),bytes)")

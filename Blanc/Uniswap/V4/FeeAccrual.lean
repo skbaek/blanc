@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Ledger
+import Blanc.CL.SwapFuel
 
 /-!
 # Fee accrual (F11), as a statement
@@ -22,8 +23,9 @@ history, never from the counters:
 A swap's or donation's **update place** is the return boundary of its before-callback when the
 frame's first call is that callback, and otherwise the point after the frame's entry. No observed
 place lies between the update place and the update: the manager calls nothing in between. Each
-kept swap or donation counts once, one made inside another's callback included. The credits are an
-outcome (`Blanc.CL.Outcome`): a revert or exhausted fuel in any of them makes the outcome not `ok`,
+kept swap or donation counts once, one made inside another's callback included. Only the swaps
+and donations whose update place lies strictly between the two endpoints are computed (review
+finding D). The credits are an outcome (`Blanc.CL.Outcome`): a revert or exhausted fuel in any of them makes the outcome not `ok`,
 and the statement then fails; running out is never read as no credits.
 
 **The outcome is carried explicitly**: the conclusion asserts that the credits are `ok cs` and
@@ -43,7 +45,7 @@ the hash premise, since their ids agree), so neither behaviour of `compress` at 
 
 namespace Blanc.V4
 
-open Jaune
+open Jaune Blanc.Chain
 
 /-- A credit to one side of a pool: the place of its update, the stored tick it is earned in, and
 the growth it adds. -/
@@ -51,31 +53,6 @@ structure Credit where
   place : Nat
   tick : Int
   growth : Nat
-
-/-- The positions after `j` that lie in the frame entered at `j` (the visit at `j` has path `π`):
-the maximal run of points whose frame path extends `π`. -/
-def frameWindow (pts : List Point) (j : Nat) (π : List Nat) : List (Point × Nat) :=
-  ((pts.zipIdx).drop (j + 1)).takeWhile fun (pt, _) =>
-    match pt.path with
-    | some π' => π.isPrefixOf π'
-    | none => false
-
-/-- The frame's first call site (a visit at path `π` whose step spawns), with its position. -/
-def firstCall (pts : List Point) (j : Nat) (π : List Nat) : Option (Point × Nat) :=
-  (frameWindow pts j π).find? fun (pt, _) =>
-    match pt.visit with
-    | some v => v.path == π && (spawnOf v).isSome
-    | none => false
-
-/-- The position the call sited at `k` (at path `π`) returns to: its return boundary, or the next
-point when the child finished at entry. -/
-def returnPlace (pts : List Point) (j : Nat) (π : List Nat) (k : Nat) (sp : Spawn) : Nat :=
-  if sp.atEntry then k + 1
-  else
-    match ((frameWindow pts j π).filter fun (_, k') => k < k').find? fun (pt, _) =>
-        pt.closes && pt.path == some π with
-    | some (_, k') => k'
-    | none => k + 1
 
 /-- The before-callback of the frame entered at `j`, if its first call selects `sel`: its spawn
 and its return place. -/
@@ -94,17 +71,6 @@ def updatePlace (pts : List Point) (j : Nat) (π : List Nat) (sel : Nat) : Nat :
   match beforeCallback pts j π sel with
   | some (_, u) => u
   | none => j + 1
-
-/-- The world at a position (the last point's, past the end). -/
-def worldAt (pts : List Point) (k : Nat) : World :=
-  match pts[k]? with
-  | some pt => pt.world
-  | none => (pts.getLast?.map Point.world).getD (stateWorld .empty)
-
-/-- The reply bytes of a successful call. -/
-def replyBytes? : Except Fault Frame.Result → Option Bytes
-  | .ok (.success out ..) => some out
-  | _ => none
 
 /-- The effective swap parameters of a swap frame with calldata `cd` on key `k`, given its
 before-callback (if made): the amount after `Hooks.beforeSwap` (the hook's specified delta is
@@ -135,7 +101,7 @@ def frameCredits (pts : List Point) (key : PoolKey) (i : Fin 2) (j : Nat) (pt : 
     let ctx := v.node.start.context
     let cd := ctx.calldata
     let k := calldataKey cd 0
-    if v.frameStart = true ∧ v.kept = true ∧ pt.rootCommits = true ∧ InManager ctx = true ∧ k.id = key.id then
+    if v.frameStart = true ∧ v.kept = true ∧ pt.rootCommits = true ∧ RunsAs manager ctx = true ∧ k.id = key.id then
       if calldataSelector cd = selSwap then
         let before := (beforeCallback pts j v.path selBeforeSwap).map (·.1)
         let u := updatePlace pts j v.path selBeforeSwap
@@ -163,40 +129,126 @@ def seqOutcomes : List (Blanc.CL.Outcome (List Credit)) → Blanc.CL.Outcome (Li
     | .revert => .revert
     | .outOfFuel => .outOfFuel
 
-/-- **The credits** of a history to side `i` of the pool with key `key`, from the frames entered
-from `p` to `q`, in order. -/
-def History.credits (tr : History) (key : PoolKey) (i : Fin 2) (p q : tr.Place) :
+/-- The update place of the frame entered at `j` with visit `v`: its swap's or donation's (by the
+calldata's selector), and the point after the entry for any other frame. -/
+def frameUpdate (pts : List Point) (j : Nat) (v : Frame.Run.Visit) : Nat :=
+  let cd := v.node.start.context.calldata
+  if calldataSelector cd = selSwap then updatePlace pts j v.path selBeforeSwap
+  else if calldataSelector cd = selDonate then updatePlace pts j v.path selBeforeDonate
+  else j + 1
+
+/-- The frame entered at position `j` updates strictly between the positions `a` and `b`. -/
+def UpdatesBetween (pts : List Point) (a b j : Nat) (pt : Point) : Prop :=
+  match pt.visit with
+  | some v => a < frameUpdate pts j v ∧ frameUpdate pts j v < b
+  | none => False
+
+instance (pts : List Point) (a b j : Nat) (pt : Point) : Decidable (UpdatesBetween pts a b j pt) := by
+  unfold UpdatesBetween; split <;> infer_instance
+
+/-- **The credits** of a history to side `i` of the pool with key `key` between `r₁` and `r₂`: of
+the frames entered at or after `p` whose update place lies strictly between `r₁` and `r₂`, in
+order (finding D: only the frames the equation uses, so the hash premise up to `r₂` covers every
+word their computation reads; a frame entered at or after `r₂`, or updating after it, is not
+here). A frame entered before `r₁` that updates after it is here. No manager frame is open at a
+rooted `p`, so every swap or donation that updates after `p` is entered after it. -/
+def credits (tr : History) (key : PoolKey) (i : Fin 2) (p r₁ r₂ : tr.Place) :
     Blanc.CL.Outcome (List Credit) :=
-  seqOutcomes (((tr.points.zipIdx).filter fun (_, j) => p.val ≤ j ∧ j ≤ q.val).map fun (pt, j) =>
+  seqOutcomes (((tr.points.zipIdx).filter fun (pt, j) =>
+      decide (p.val ≤ j) && decide (UpdatesBetween tr.points r₁.val r₂.val j pt)).map fun (pt, j) =>
     frameCredits tr.points key i j pt)
 
 /-- The two ticks of the range are initialised (gross liquidity positive) at every place from `r₁`
-to `r₂`, so neither is cleared and initialised again in between. -/
-def History.TicksInitialisedBetween (tr : History) (key : PoolKey) (lo hi : Int) (r₁ r₂ : tr.Place) :
+to `r₂` that is never undone (finding E: a place inside a frame or root that is later undone does
+not bear on the books at `r₂`; its world is replaced by the undoing), so neither is cleared and
+initialised again in between. -/
+def TicksInitialisedBetween (tr : History) (key : PoolKey) (lo hi : Int) (r₁ r₂ : tr.Place) :
     Prop :=
-  ∀ r : tr.Place, r₁ ≤ r → r ≤ r₂ →
+  ∀ r : tr.Place, r₁ ≤ r → r ≤ r₂ → (tr.pt r).kept = true →
     0 < (tickInfo (tr.world r) key lo).liquidityGross ∧ 0 < (tickInfo (tr.world r) key hi).liquidityGross
 
-/-- **F11, v4 fee accrual** (`v4_fees_accrue`). For every history, pool key, range `lo < hi`, side
-`i`, rooted place `p`, and observed places `r₁ ≤ r₂` at or after `p`: if the two ticks are
-initialised at every place from `r₁` to `r₂`, and the words the manager hashes from `p` to `r₂`
-(every tick and bitmap word a swap visits among them), the pool's id and base, and the two ticks'
-records are hash-separated, then the credits from `p` to `r₂` are an outcome `ok cs`, and
+/-- **F11, v4 fee accrual** (`v4_fees_accrue`). For every history, pool key in the contract's
+widths, range `lo < hi` of `int24` ticks, side `i`, rooted place `p` ("the manager has just been
+deployed and nothing has used it yet"), and observed places `r₁ ≤ r₂` at or after `p`: if the two
+ticks are initialised at every never-undone place from `r₁` to `r₂`, and the words the manager
+hashes from `p` to `r₂` (every tick and bitmap word a swap visits among them), the pool's id and
+base, and the two ticks' records are hash-separated, then the credits of the swaps and donations
+that update strictly between `r₁` and `r₂` are an outcome `ok cs`, and
 
   growth inside `[lo, hi)` at `r₂`
-    = growth inside at `r₁` + the growth of each credit placed strictly between `r₁` and `r₂`
-      at a stored tick in `[lo, hi)`,   modulo `2^256`.
+    = growth inside at `r₁` + the growth of each credit at a stored tick in `[lo, hi)`,
+      modulo `2^256`.
 
 No token premise and no ether premise: the counters are the manager's own books. -/
 def v4_fees_accrue : Prop :=
   ∀ (tr : History) (key : PoolKey) (lo hi : Int) (i : Fin 2) (p r₁ r₂ : tr.Place),
-    tr.Rooted p → p ≤ r₁ → r₁ ≤ r₂ → tr.Observed r₁ → tr.Observed r₂ → lo < hi →
-    tr.TicksInitialisedBetween key lo hi r₁ r₂ →
-    tr.SlotsApart p r₂ [key.idPre, poolPre key, tickPre key lo, tickPre key hi] →
-    ∃ cs, tr.credits key i p r₂ = .ok cs ∧
+    Rooted manager managerCode OwnerOnly tr p → p ≤ r₁ → r₁ ≤ r₂ →
+    tr.Observed r₁ → tr.Observed r₂ →
+    key.InRange → IsTick lo → IsTick hi → lo < hi →
+    TicksInitialisedBetween tr key lo hi r₁ r₂ →
+    SlotsApart manager constantPres plainSlots tr p r₂
+      [key.idPre, poolPre key, tickPre key lo, tickPre key hi] →
+    ∃ cs, credits tr key i p r₁ r₂ = .ok cs ∧
       feeGrowthInside (tr.world r₂) key i lo hi =
         (feeGrowthInside (tr.world r₁) key i lo hi +
-          ((cs.filter fun c => decide (r₁.val < c.place ∧ c.place < r₂.val ∧ lo ≤ c.tick ∧ c.tick < hi)).map
-            (·.growth)).sum) % 2 ^ 256
+          ((cs.filter fun c => decide (lo ≤ c.tick ∧ c.tick < hi)).map (·.growth)).sum) % 2 ^ 256
+
+/-! ### What the arithmetic already gives about the outcome (finding D)
+
+`Blanc.CL.swap_ne_outOfFuel` (C1 close 3) excludes running out of fuel for a swap whose view has a
+tick spacing in `[1, 32767]`, a stored tick in `[MIN_TICK − 1, MAX_TICK]`, an `int256` amount and
+a valid fee. The amount is an `int256` for every swap the statement computes (proved below); the
+spacing, the stored tick and the fee are facts about the stored words at the update place, owed by
+the proof from the manager's invariants (`initialize` refuses a spacing outside `[1, 32767]`, the
+stored tick stays in range, the stored and overriding fees are validated). What remains owed beyond
+them is that a kept swap or donation does not `revert` in the specification: the refinement. -/
+
+/-- A before-callback's delta keeps an `int256` amount an `int256` (the sum is checked). -/
+theorem beforeSwapAmount_inI {x d a : Int} (hx : Blanc.CL.InI 256 x)
+    (ha : Blanc.CL.beforeSwapAmount x d = some a) : Blanc.CL.InI 256 a := by
+  unfold Blanc.CL.beforeSwapAmount at ha
+  by_cases h0 : d = 0
+  · rw [if_pos h0] at ha; rw [← Option.some.inj ha]; exact hx
+  · rw [if_neg h0] at ha
+    unfold Blanc.CL.checkedI at ha
+    generalize x + d = S at ha
+    by_cases hin : Blanc.CL.InI 256 S
+    · rw [if_pos hin] at ha
+      simp only at ha
+      rw [(Option.some.inj (Option.ite_none_left_eq_some.mp ha).2).symm]; exact hin
+    · rw [if_neg hin] at ha; cases ha
+
+/-- Every swap the statement computes has an `int256` amount: the calldata word read as an
+`int256`, and after a before-callback's delta, the checked sum. -/
+theorem swapParams_amount_inI {cd : Bytes} {k : PoolKey} {before : Option Spawn}
+    {q : Blanc.CL.SwapParams} (h : swapParams cd k before = some q) :
+    Blanc.CL.InI 256 q.amountSpecified := by
+  have hw := Blanc.CL.wrapI_inI (n := 256) (by norm_num only) (calldataWord cd 6)
+  rcases before with _ | sp
+  · simp only [swapParams, Option.some.injEq] at h
+    rw [← h]; dsimp only; exact hw
+  · simp only [swapParams] at h
+    rcases hr : replyBytes? sp.result with _ | out
+    · simp only [hr, reduceCtorEq] at h
+    · simp only [hr] at h
+      obtain ⟨a, ha, he⟩ := Option.map_eq_some_iff.mp h
+      have hq : q.amountSpecified = a := by rw [← he]
+      rw [hq]
+      by_cases hh : hookHas k.hooks beforeSwapReturnsDeltaBit = true
+      · rw [if_pos hh] at ha; exact beforeSwapAmount_inI hw ha
+      · rw [if_neg hh] at ha; rw [← Option.some.inj ha]; exact hw
+
+/-- A swap whose view meets `swap_ne_outOfFuel`'s conditions has credits that are not
+`outOfFuel`. -/
+theorem swapCredits_ne_outOfFuel {v : Blanc.CL.PoolView} {q : Blanc.CL.SwapParams}
+    (hs1 : 1 ≤ v.tickSpacing) (hs2 : v.tickSpacing ≤ 32767)
+    (ht1 : -887273 ≤ v.tick) (ht2 : v.tick ≤ 887272)
+    (ha1 : -2 ^ 255 ≤ q.amountSpecified) (ha2 : q.amountSpecified < 2 ^ 255)
+    (hfee : ∀ pf lp sf, Blanc.CL.swapFees v.protocolFee q.zeroForOne v.lpFee q.lpFeeOverride
+      = some (pf, lp, sf) → sf ≤ Blanc.CL.SwapMath.maxSwapFee) :
+    Blanc.CL.swapCredits v q ≠ .outOfFuel := by
+  have h := Blanc.CL.swap_ne_outOfFuel hs1 hs2 ht1 ht2 ha1 ha2 hfee
+  unfold Blanc.CL.swapCredits
+  cases e : Blanc.CL.swap v q <;> simp_all only [Int.reduceNeg, Int.reducePow, ne_eq, reduceCtorEq, not_false_eq_true, CL.Outcome.map, not_true_eq_false]
 
 end Blanc.V4
