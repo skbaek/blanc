@@ -166,6 +166,7 @@ import Blanc.Lift.UniswapV4.PoolManager.CodeBridge
 import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
 import Blanc.Lift.UniswapV4.PoolManager.DispatchEntry
 import Blanc.Lift.UniswapV4.PoolManager.DonateBodyGrowth
+import Blanc.Lift.UniswapV4.PoolManager.DonateEntry
 import Blanc.Lift.UniswapV4.PoolManager.DonateMath
 import Blanc.Lift.UniswapV4.PoolManager.FeeBoundaryCode
 import Blanc.Lift.UniswapV4.PoolManager.FeeSwapKeyFacts
@@ -243,6 +244,7 @@ import Blanc.Uniswap.V4.Layout
 import Blanc.Uniswap.V4.Ledger
 import Blanc.Uniswap.V4.Proof.Book
 import Blanc.Uniswap.V4.Proof.BookFacts
+import Blanc.Uniswap.V4.Proof.DonateReadback
 import Blanc.Uniswap.V4.Proof.EtherNextHistory
 import Blanc.Uniswap.V4.Proof.EtherNextInner
 import Blanc.Uniswap.V4.Proof.EtherNextOuter
@@ -301,6 +303,9 @@ import Blanc.Uniswap.V4.Proof.SegmentClear
 import Blanc.Uniswap.V4.Proof.SegmentClearDeployed
 import Blanc.Uniswap.V4.Proof.SegmentCover
 import Blanc.Uniswap.V4.Proof.SegmentDispatch
+import Blanc.Uniswap.V4.Proof.SegmentGetterGroup
+import Blanc.Uniswap.V4.Proof.SegmentGetterGroupCheck
+import Blanc.Uniswap.V4.Proof.SegmentGetterGroupWorld
 import Blanc.Uniswap.V4.Proof.SegmentLink
 import Blanc.Uniswap.V4.Proof.SegmentLocks
 import Blanc.Uniswap.V4.Proof.SegmentLocksEntry
