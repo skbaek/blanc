@@ -87,9 +87,9 @@ theorem toBytes_drop29_of_mod {x y : U256} (h : x.toNat % 2 ^ 24 = y.toNat % 2 ^
     U256.toNat_getD_toBytes, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
   have hx := U256.toNat_lt x
   have hy := U256.toNat_lt y
-  norm_num at h
+  norm_num only at h
   have hi : i = 0 ∨ i = 1 ∨ i = 2 := by omega
-  rcases hi with rfl | rfl | rfl <;> norm_num <;> omega
+  rcases hi with rfl | rfl | rfl <;> norm_num only [ite_true] <;> omega
 
 /-! ### Keys -/
 
@@ -381,7 +381,7 @@ theorem wrapI128_high (x : U256) :
   rw [U256.toInt_arithmeticShiftRight, Int.shiftRight_eq_div_pow]
   have hx := U256.toNat_lt x
   unfold Blanc.CL.wrapI bits U256.toInt
-  norm_num
+  norm_num only
   split <;> split <;> omega
 
 /-- **A tick record** of a lift tick word, read through the lift words. -/
