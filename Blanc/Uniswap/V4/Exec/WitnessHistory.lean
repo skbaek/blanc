@@ -13,8 +13,8 @@ The blocks of the full witness (design note `witness/design.md` in the Plans evi
    `0x747e…8528` from `0x6b93…82c1` to the factory `0x48e5…98cb`, run on a start state holding the
    factory's real runtime and its slot-0 salt;
 2. the **pool block** (Cancun): one transaction from a throwaway test key to the harness's router:
-   `initialize` an ether/token pool with a hook, add `10^18` on `[-600, 1200)`, mint ether claims
-   to the router, settle;
+   `initialize` an ether/token pool with a hook, add `10^18` on `[-600, 1200)`, mint ether and token
+   claims to the router, settle;
 3. the **swap block** (Prague, at mainnet's activation timestamp): an exact-input ether-for-token
    swap through the router, settled;
 
@@ -162,12 +162,14 @@ def draftHeader (fork : Fork) (parent : Header) (ts : Nat) (beacon prevRandao : 
     requestsHash := if rules.header.requestsHash then some 0 else none, blockAccessListHash := none,
     slotNumber := none }
 
-/-- The block with its commitments filled in from a run of its draft on `chain`. -/
+/-- The block with its commitments filled in from a run of its draft on `chain`. Each transaction
+enters as its typed envelope (`0x02 ‖ rlp`), the wire form Jaune decodes. -/
 def sealBlock (chain : BlockChain) (ts beacon prevRandao : Nat) (extra : Bytes) (txs : List Transaction) :
     Except String Block := do
   let parent ← (chain.blocks.getLast?).toExcept "no parent"
   let fork ← (mainnetChainConfig.forkAt (parent.header.number + 1) ts).mapError fun _ => "fork"
-  let draft : Block := ⟨draftHeader fork parent.header ts beacon prevRandao extra, txs.map .inr, [], []⟩
+  let slots ← txs.mapM fun tx => (tx.toTypedEnvelope?.map BlockTransactionSlot.entry).toExcept "not typed"
+  let draft : Block := ⟨draftHeader fork parent.header ts beacon prevRandao extra, slots, [], []⟩
   let run ← (BlockRun.run fork chain draft).mapError fun e => s!"draft run: {repr e |>.pretty}"
   let c := Block.Commitments.ofPrefix fork.ruleSet run.final
   pure { draft with header := { draft.header with
@@ -178,10 +180,12 @@ def sealBlock (chain : BlockChain) (ts beacon prevRandao : Nat) (extra : Bytes) 
 /-! ### The use transactions -/
 
 /-- The pool session's calls before the settlement the dry run fixes: the mint's ether is paid in the
-session itself (`settle` with value). -/
+session itself (`settle` with value for ether; `sync`, `transfer`, `settle` for the token). -/
 def poolOps : List Exec.Op :=
   [mgr (callInitialize keyW sqrtW), mgr (callModify keyW loW hiW liqW 0) (delta := true),
-   mgr (callMint router (currencyId 0) mintW), ({ target := manager, value := mintW, data := callSettle } : Exec.Op)]
+   mgr (callMint router (currencyId 0) mintW), ({ target := manager, value := mintW, data := callSettle } : Exec.Op),
+   mgr (callMint router (currencyId token) mintW), mgr (callSync token),
+   ({ target := token, data := callTransfer manager mintW } : Exec.Op), mgr callSettle]
 
 /-- The swap session's calls before settlement: exact input of `swapInW` wei for the token. -/
 def swapOps : List Exec.Op :=

@@ -493,4 +493,143 @@ theorem credits_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (k
   show creditsOn tr.points key i p.val r₁.val r₂.val = _
   generalize p.val = a; generalize r₁.val = b; generalize r₂.val = c; rw [hpts]
 
+
+/-! ### A reader of a token whose balance of `a` is its slot `a` -/
+
+/-- The reader of a token that keeps the balance of `a` at storage slot `a` (the harness token). -/
+def slotReader (tok : Address) : Token.Reader tok where
+  reads := [tok]
+  bal w a := ((w.state.get tok).storage.get a.toU256.toNat.toU256).toNat
+  lt _ _ := U256.toNat_lt _
+  loc w w' h := by
+    funext a
+    rw [h tok (List.mem_singleton_self _)]
+
+/-! ### Named places and the ledger's terms over the computed points -/
+
+instance (v : Frame.Run.Visit) : Decidable (FinishedHalt v) := by
+  unfold FinishedHalt; split <;> infer_instance
+
+/-- `Named` at a point, as a Boolean. -/
+def namedB (pt : Point) : Bool :=
+  match pt.frame with
+  | none => true
+  | some ctx => !(RunsAs manager ctx) || pt.closes ||
+    match pt.visit with
+    | some v => v.frameStart || (spawnOf v).isSome || decide (FinishedHalt v)
+    | none => false
+
+theorem named_of {tr : History} {pts : List Point} (hpts : tr.points = pts) (q : tr.Place)
+    (h : namedB (pts[q.val]'(hpts ▸ q.isLt)) = true) : Named tr q := by
+  unfold Named; rw [pt_eq hpts]
+  revert h
+  generalize pts[q.val]'(hpts ▸ q.isLt) = pt
+  unfold namedB
+  cases pt.frame with
+  | none => intro _; trivial
+  | some ctx =>
+    intro h
+    cases hv : pt.visit with
+    | none =>
+      rw [hv] at h
+      simp only [Bool.or_false, Bool.or_eq_true, Bool.not_eq_true'] at h
+      rcases h with h | h
+      · exact Or.inl h
+      · exact Or.inr (Or.inl h)
+    | some v =>
+      rw [hv] at h
+      simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
+      rcases h with (h | h) | h
+      · exact Or.inl h
+      · exact Or.inr (Or.inl h)
+      · exact Or.inr (Or.inr ⟨v, rfl, by rcases h with (h | h) | h <;> simp only [h, true_or, or_true]⟩)
+
+def deltaAccountsOn (pts : List Point) (a b : Nat) (c : Address) : List Address :=
+  ((spanPreOn manager pts a b).filterMap fun x =>
+    if x.length = 64 ∧ x.drop 32 = addrWord c then some (wordAddr (Bytes.toU256 (x.take 32)).toNat) else none).dedup
+
+def postedDeltasOn (pts : List Point) (a b : Nat) (w : World) (c : Address) : Int :=
+  ((deltaAccountsOn pts a b c).map fun x => delta w x c).sum
+
+def unpostedOn (pts : List Point) (tok : Address) (bal : World → Nat) (a b : Nat) (c : Address) : Int :=
+  let s := scanAt manager tok bal a pts b
+  ((s.stack ++ s.closed).map (pendingAmount c)).sum
+
+def inProgressOn (pts : List Point) (tok : Address) (bal : World → Nat) (a b : Nat) : Nat :=
+  ((scanAt manager tok bal a pts b).stack.map fun e => e.allow.getD 0).sum
+
+def etherInFlightPt (pt : Point) : Nat :=
+  match pt.visit with
+  | some v =>
+    if RunsAs manager v.node.start.context = true then
+      match spawnOf v with
+      | some sp => if sp.child.message.transfersValue then sp.child.message.context.value.toNat else 0
+      | none => 0
+    else 0
+  | none => 0
+
+theorem postedDeltas_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (p q : tr.Place)
+    (c : Address) : postedDeltas tr p q c = postedDeltasOn pts p.val q.val (pts[q.val]'(hpts ▸ q.isLt)).world c := by
+  unfold postedDeltas postedDeltasOn deltaAccounts deltaAccountsOn
+  rw [spanPre_eq hpts, world_eq hpts]
+
+theorem scan_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (tok : Address)
+    (bal : World → Nat) (p q : tr.Place) : scan tr tok bal p q = scanAt manager tok bal p.val pts q.val := by
+  unfold scan
+  have e : ∀ a b, scanAt manager tok bal a tr.points b = scanAt manager tok bal a pts b := by
+    intro a b; rw [hpts]
+  exact e _ _
+
+theorem unposted_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (tok : Address)
+    (bal : World → Nat) (p q : tr.Place) (c : Address) :
+    unposted tr tok bal p q c = unpostedOn pts tok bal p.val q.val c := by
+  unfold unposted unpostedOn; rw [scan_eq hpts]
+
+theorem inProgress_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (tok : Address)
+    (bal : World → Nat) (p q : tr.Place) : inProgress tr tok bal p q = inProgressOn pts tok bal p.val q.val := by
+  unfold inProgress inProgressOn; rw [scan_eq hpts]
+
+theorem etherInFlight_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (q : tr.Place) :
+    etherInFlight tr q = etherInFlightPt (pts[q.val]'(hpts ▸ q.isLt)) := by
+  unfold etherInFlight etherInFlightPt; rw [pt_eq hpts]; rfl
+
+/-- The backing inequality for a token over the computed points. -/
+def BackedTokenOn (pts : List Point) {c : Address} (R : Token.Reader c) (a b : Nat) (w : World)
+    (holders : List Address) (positions : List Pos) : Prop :=
+  let bal : World → Nat := fun w => R.bal w manager
+  let lhs : ℚ := (obligations w c holders positions : ℚ) + (postedDeltasOn pts a b w c : ℚ) +
+    (unpostedOn pts c bal a b c : ℚ) + (inProgressOn pts c bal a b : ℚ)
+  lhs ≤ (bal w : ℚ) ∧ (syncedCurrency w = c → lhs ≤ (syncedReserve w : ℚ))
+
+instance (pts : List Point) {c : Address} (R : Token.Reader c) (a b : Nat) (w : World)
+    (holders : List Address) (positions : List Pos) : Decidable (BackedTokenOn pts R a b w holders positions) := by
+  unfold BackedTokenOn; infer_instance
+
+theorem backedToken_of {tr : History} {pts : List Point} (hpts : tr.points = pts) {c : Address}
+    (R : Token.Reader c) (p q : tr.Place) (holders : List Address) (positions : List Pos)
+    (h : BackedTokenOn pts R p.val q.val (pts[q.val]'(hpts ▸ q.isLt)).world holders positions) :
+    BackedToken tr R p q holders positions := by
+  dsimp only [BackedToken]
+  rw [postedDeltas_eq hpts, unposted_eq hpts, inProgress_eq hpts, world_eq hpts]
+  exact h
+
+/-- The backing inequality for ether over the computed points. -/
+def BackedEtherOn (pts : List Point) (a b : Nat) (pt : Point) (holders : List Address)
+    (positions : List Pos) : Prop :=
+  let w := pt.world
+  ((obligations w 0 holders positions : ℚ) + (postedDeltasOn pts a b w 0 : ℚ) +
+      (unpostedOn pts 0 etherBalance a b 0 : ℚ) + (etherInFlightPt pt : ℚ)) ≤ (etherBalance w : ℚ)
+
+instance (pts : List Point) (a b : Nat) (pt : Point) (holders : List Address) (positions : List Pos) :
+    Decidable (BackedEtherOn pts a b pt holders positions) := by
+  unfold BackedEtherOn; infer_instance
+
+theorem backedEther_of {tr : History} {pts : List Point} (hpts : tr.points = pts) (p q : tr.Place)
+    (holders : List Address) (positions : List Pos)
+    (h : BackedEtherOn pts p.val q.val (pts[q.val]'(hpts ▸ q.isLt)) holders positions) :
+    BackedEther tr p q holders positions := by
+  dsimp only [BackedEther]
+  rw [postedDeltas_eq hpts, unposted_eq hpts, etherInFlight_eq hpts, world_eq hpts]
+  exact h
+
 end Blanc.V4.Witness
