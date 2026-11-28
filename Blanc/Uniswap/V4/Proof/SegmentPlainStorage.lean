@@ -12,9 +12,9 @@ structure MaskedWordsEq (S : List Bytes) (w w' : World) : Prop where
   transient : ∀ k, tload manager w' k = tload manager w k
 
 theorem MaskedWordsEq.of_plain {S : List Bytes} {w w' : World} (apart : PreApart (S ++ constantPres))
-    (persistent : ∀ k, plainSlots ≤ k → sload manager w' k = sload manager w k)
+    (persistent : ∀ k, plainSlots ≤ k → k < 2 ^ 256 → sload manager w' k = sload manager w k)
     (transient : ∀ k, tload manager w' k = tload manager w k) : MaskedWordsEq S w w' := by
-  refine ⟨fun x hx j hj => persistent _ ?_, transient⟩
+  refine ⟨fun x hx j hj => persistent _ ?_ (hashSlot_lt _ _), transient⟩
   exact Nat.le_of_not_gt (fun low => apart.2 x (List.mem_append_left _ hx) j (mem_slotOffsets hj) _ low rfl)
 
 private theorem MaskedWordsEq.bitmap {S : List Bytes} {w w' : World} (h : MaskedWordsEq S w w')
@@ -87,7 +87,7 @@ theorem MaskedWordsEq.book_eq {S : List Bytes} {w w' : World} (h : MaskedWordsEq
 when there are no boundary calls to charge. -/
 theorem segment_plain_storage {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
     {S : List Bytes} {G : Ghost}
-    (persistent : ∀ k, plainSlots ≤ k → sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k)
+    (persistent : ∀ k, plainSlots ≤ k → k < 2 ^ 256 → sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k)
     (transient : ∀ k, tload manager (nodeWorldN m) k = tload manager (nodeWorldN n) k)
     (start : startSpawnN prev = none) (finish : nodeSpawn m = none)
     (apart : PreApart (S ++ segPreN n m ++ constantPres))
@@ -97,8 +97,8 @@ theorem segment_plain_storage {F n m : Frame.Run.Node} {prev : Option Frame.Run.
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
   have reads := MaskedWordsEq.of_plain apart persistent transient
   obtain ⟨rel, book⟩ := extend_segment_book_of_words fresh parse related (WordsEq.refl _)
-  apply quiet_segment_of_book transient (fun k _ hk => persistent k (Nat.le_of_not_gt (fun h => hk (Or.inl h))))
-    (fun k _ hk => persistent k (Nat.le_of_not_gt (fun h => hk (Or.inl h)))) (reads.related rel)
+  apply quiet_segment_of_book transient (fun k bound hk => persistent k (Nat.le_of_not_gt (fun h => hk (Or.inl h))) bound)
+    (fun k bound hk => persistent k (Nat.le_of_not_gt (fun h => hk (Or.inl h))) bound) (reads.related rel)
     (fun c => (reads.book_eq _ c).trans (book c))
   · intro c; rw [start]; exact le_refl (0 : Int)
   · intro c; rw [finish]; rfl
