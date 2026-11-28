@@ -286,7 +286,8 @@ private theorem feesPre_ne_other_of_apart {P : List Bytes} (apart : PreApart P)
   rw [feesPre_wordAt_zero, feesPre_wordAt_zero] at hw
   exact hne hw
 
-private theorem collectFees_viewOn_eq {S seg : List Bytes} {wF wM : World} {cur : Address}
+/-- Modifying only `feesPre cur` preserves every masked pool view `viewOn (S ++ seg) _ key`. -/
+theorem collectFees_viewOn_eq {S seg : List Bytes} {wF wM : World} {cur : Address}
     (apart : PreApart (S ++ seg ++ constantPres)) (hcur : feesPre cur ∈ S ++ seg)
     (hother : ∀ k < 2 ^ 256, k ≠ hashSlot (feesPre cur) 0 →
       sload manager wM k = sload manager wF k)
@@ -341,7 +342,8 @@ private theorem collectFees_viewOn_eq {S seg : List Bytes} {wF wM : World} {cur 
       rw [htk 0 (by decide), htk 1 (by decide), htk 2 (by decide)]
     · rfl
 
-private theorem collectFees_poolStoreOn_eq {S seg : List Bytes} {wF wM : World} {cur : Address}
+/-- Modifying only `feesPre cur` preserves every masked pool store `poolStoreOn (S ++ seg) _ key`. -/
+theorem collectFees_poolStoreOn_eq {S seg : List Bytes} {wF wM : World} {cur : Address}
     (apart : PreApart (S ++ seg ++ constantPres)) (hcur : feesPre cur ∈ S ++ seg)
     (hother : ∀ k < 2 ^ 256, k ≠ hashSlot (feesPre cur) 0 →
       sload manager wM k = sload manager wF k)
