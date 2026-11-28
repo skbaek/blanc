@@ -1,3 +1,4 @@
+import Blanc.Chain.DoneCallFacts
 import Blanc.Uniswap.V4.Proof.SolvencyStepOther
 import Blanc.Uniswap.V4.Proof.SolvencyDrop
 import Blanc.Uniswap.V4.Proof.SegmentAssembly
@@ -149,6 +150,27 @@ theorem OtherConfig.worlds_cont {hist : History} {p a b : hist.Place} (h : Other
   · have hw' : hist.world b = hist.world a := hw
     rw [hw']
     exact ⟨WordsEq.refl _, by unfold ManagerCoded; rw [hw']; exact hca⟩
+
+/-- Both stores and the code survive an actual child entry. This holds for every spawning
+frame, including an outer manager calling a hook and an external frame calling the manager. -/
+theorem OtherConfig.worlds_child {hist : History} {p a b : hist.Place} (h : OtherConfig hist p a b)
+    (hc : ManagerCoded hist a) {v : Frame.Run.Visit} (hv : (hist.pt a).visit = some v)
+    {f : Frame} {cr : Frame.Running} {raw : Except Fault Frame.Exit} {pc : Nat} {s : Frame.State}
+    (head : v.node.head = .callRan f cr raw pc s) :
+    WordsEq (hist.world a) (hist.world b) ∧ ManagerCoded hist b := by
+  obtain ⟨j, w, hj, hw, _, _, start, _⟩ := history_child_entry_at hv head h.kept
+  have eq : j = b := Fin.ext (hj.trans h.next.symm)
+  subst j
+  have before := visit_world hist a.val (hist.pt a) v (getElem?_pt hist a) hv
+  have after := visit_world hist b.val (hist.pt b) w (getElem?_pt hist b) hw
+  rw [start] at after
+  change hist.world a = _ at before
+  change hist.world b = _ at after
+  have size := hc.size_ne
+  rw [before] at size
+  obtain ⟨hs, ht, hcode⟩ := callRan_entry_words head size
+  rw [← before, ← after] at hs ht hcode
+  exact ⟨⟨hs, ht⟩, hc.of_code hcode⟩
 
 /-! ## The assembled steps -/
 

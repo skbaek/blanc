@@ -218,6 +218,24 @@ theorem restoreRelG_closed (a : Address) (s₀ : State) (τ₀ : TransientStorag
     rw [State.incrementNonce_get_self hg]
     exact h.2.2
 
+/-- Spawning preserves the transient store and every account's storage, code and balance
+at the checkpoint, including the creator's account after its nonce increment. -/
+theorem spawn_checkpoint_accounts {r : Frame.Running} {f : Frame} {pend : Pending} {pc : Nat}
+    (hs : step r = .ok (.spawn f pend pc)) :
+    f.checkpoint.world.transientStorage = r.state.world.transientStorage ∧
+      ∀ x, (f.checkpoint.world.state.get x).storage = (r.state.world.state.get x).storage ∧
+        (f.checkpoint.world.state.get x).code = (r.state.world.state.get x).code ∧
+        (f.checkpoint.world.state.get x).balance = (r.state.world.state.get x).balance := by
+  obtain ⟨ht, others, storage, code, balance⟩ := spawn_wkg
+    (R := RestoreRelG r.context.recipient r.state.world.state r.state.world.transientStorage)
+    (restoreRelG_closed _ _ _ rfl) ⟨rfl, fun _ _ => rfl, rfl, rfl, rfl⟩ hs
+  refine ⟨ht, fun x => ?_⟩
+  by_cases hx : x = r.context.recipient
+  · subst x
+    exact ⟨storage, code, balance⟩
+  · rw [others x hx]
+    exact ⟨rfl, rfl, rfl⟩
+
 /-- **H7 for every account.** -/
 theorem undo_world_all : UndoWorldAllStatement := by
   intro n f cr raw pc s hh hc
@@ -233,17 +251,10 @@ theorem undo_world_all : UndoWorldAllStatement := by
   | callRan hs _ _ _ _ =>
     simp only [Frame.Run.Node.head, Frame.Run.Head.callRan.injEq] at hh
     obtain ⟨rfl, -, -, rfl, -⟩ := hh
-    have hR := spawn_wkg (R := RestoreRelG st.context.recipient st.state.world.state
-      st.state.world.transientStorage) (restoreRelG_closed _ _ _ rfl)
-      ⟨rfl, fun _ _ => rfl, rfl, rfl, rfl⟩ hs
-    obtain ⟨h1, h2, h3, -, h5⟩ := hR
+    obtain ⟨ht, accounts⟩ := spawn_checkpoint_accounts hs
     dsimp only
     rw [hsw]
-    refine ⟨h1, fun x => ?_⟩
-    by_cases hx : x = st.context.recipient
-    · subst hx; exact ⟨h3, h5⟩
-    · rw [h2 x hx]; exact ⟨rfl, rfl⟩
-
+    exact ⟨ht, fun x => ⟨(accounts x).1, (accounts x).2.2⟩⟩
 
 /-! ## The guarded step walk -/
 

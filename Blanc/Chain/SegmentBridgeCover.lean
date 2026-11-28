@@ -14,7 +14,8 @@ structure VisitFollowing (events : List Frame.Run.Event) (path : List Nat)
     (j : Nat) (v : Frame.Run.Visit) : Prop where
   child : ∀ f cr raw pc s, v.node.head = .callRan f cr raw pc s →
     ∃ w, events[j + 1]? = some (.visit w) ∧ w.frameStart = true ∧
-      w.kept = (v.kept && Frame.settlementCommits f raw) ∧ v.path.length < w.path.length
+      w.kept = (v.kept && Frame.settlementCommits f raw) ∧ v.path.length < w.path.length ∧
+      w.node.start = cr
   finish : v.kept = true → IsFinishNode v.node = true →
     (j + 1 = events.length ∧ v.path = path) ∨
       ∃ w, events[j + 1]? = some (.exit w) ∧ w.kept = true ∧ w.path.length < v.path.length
@@ -92,7 +93,7 @@ private theorem visitFollowing_head {r out} (t : Frame.Run r (.exit out)) (path 
       let w : Frame.Run.Visit :=
         ⟨⟨cr0, raw0, child⟩, path ++ [counter], kept && Frame.settlementCommits f0 raw0,
           true, r.context :: enc⟩
-      refine ⟨w, ?_, rfl, rfl, ?_⟩
+      refine ⟨w, ?_, rfl, rfl, ?_, rfl⟩
       · rw [Frame.Run.eventsFrom, List.getElem?_cons_succ, hc, List.cons_append]
         rfl
       · change path.length < (path ++ [counter]).length
@@ -234,23 +235,23 @@ private theorem rootEvent_get {hist : History} {X Y : List Point} {bn k : Nat}
 
 /-- The place after a call that enters child code is the child's first visit. The resulting
 observation is kept when the caller is kept and the child commits. -/
-theorem history_child_entry {hist : History} {a : hist.Place} {v : Frame.Run.Visit}
+theorem history_child_entry_at {hist : History} {a : hist.Place} {v : Frame.Run.Visit}
     {f : Frame} {cr : Frame.Running} {raw : Except Fault Frame.Exit} {pc : Nat} {s : Frame.State}
     (hv : (hist.pt a).visit = some v) (head : v.node.head = .callRan f cr raw pc s)
     (hkept : (hist.pt a).kept = true) :
     ∃ (j : hist.Place) (w : Frame.Run.Visit), j.val = a.val + 1 ∧
       (hist.pt j).visit = some w ∧ (hist.pt j).path = some w.path ∧
-      v.path.length < w.path.length ∧
+      v.path.length < w.path.length ∧ w.node.start = cr ∧
       (Frame.settlementCommits f raw = true → hist.Observed j) := by
   obtain ⟨X, Y, bn, root, split, hx, event, hroot⟩ :=
     place_in_root hist a.val (hist.pt a) v (getElem?_pt hist a) hv
   have hf := eventsFrom_following root.run [] true true [] 0 (a.val - X.length) v event
-  obtain ⟨w, child, hfs, hk, hp⟩ := hf.child f cr raw pc s head
+  obtain ⟨w, child, hfs, hk, hp, hw⟩ := hf.child f cr raw pc s head
   obtain ⟨o, atChild⟩ := rootEvent_get split child
   rw [show X.length + (a.val - X.length + 1) = a.val + 1 by omega] at atChild
   have len := (List.getElem?_eq_some_iff.mp atChild).1
   have point := pt_of_getElem? atChild len
-  refine ⟨⟨_, len⟩, w, rfl, ?_, ?_, hp, fun commits => ?_⟩
+  refine ⟨⟨_, len⟩, w, rfl, ?_, ?_, hp, hw, fun commits => ?_⟩
   · rw [point]
     rfl
   · rw [point]
@@ -265,6 +266,18 @@ theorem history_child_entry {hist : History} {a : hist.Place} {v : Frame.Run.Vis
       rfl
     · rw [point]
       exact rootKept
+
+/-- The child entry is observed when the kept spawning visit's child commits. -/
+theorem history_child_entry {hist : History} {a : hist.Place} {v : Frame.Run.Visit}
+    {f : Frame} {cr : Frame.Running} {raw : Except Fault Frame.Exit} {pc : Nat} {s : Frame.State}
+    (hv : (hist.pt a).visit = some v) (head : v.node.head = .callRan f cr raw pc s)
+    (hkept : (hist.pt a).kept = true) :
+    ∃ (j : hist.Place) (w : Frame.Run.Visit), j.val = a.val + 1 ∧
+      (hist.pt j).visit = some w ∧ (hist.pt j).path = some w.path ∧
+      v.path.length < w.path.length ∧
+      (Frame.settlementCommits f raw = true → hist.Observed j) := by
+  obtain ⟨j, w, pos, vis, path, depth, _, obs⟩ := history_child_entry_at hv head hkept
+  exact ⟨j, w, pos, vis, path, depth, obs⟩
 
 /-- A kept finishing visit is followed by the root's raw outcome or a return to its
 caller. In each case the successor is kept and leaves the finishing visit's frame. -/

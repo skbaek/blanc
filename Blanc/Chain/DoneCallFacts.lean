@@ -1,3 +1,4 @@
+import Blanc.Chain.CodeKeeps
 import Blanc.Chain.RecipientsFacts
 import Blanc.Chain.ScanUndoPlaces
 import Blanc.Chain.SpineStep
@@ -26,6 +27,27 @@ private theorem spawn_enter_done_kind {r : Frame.Running} {child : Frame} {p : P
     dsimp only at he
     rw [ha] at he
     split at he <;> cases he
+
+/-- On child entry, every account with code keeps its persistent and transient words and its code.
+The child can be a call or a creation, and the spawning frame can itself own the account. -/
+theorem callRan_entry_words {n : Frame.Run.Node} {f : Frame} {cr : Frame.Running}
+    {raw : Except Fault Frame.Exit} {pc : Nat} {s : Frame.State} {a : Address}
+    (head : n.head = .callRan f cr raw pc s) (coded : (n.start.state.world.state.get a).code.size ≠ 0) :
+    (∀ k, sload a cr.state.world k = sload a n.start.state.world k) ∧
+    (∀ k, tload a cr.state.world k = tload a n.start.state.world k) ∧
+    (cr.state.world.state.get a).code = (n.start.state.world.state.get a).code := by
+  rcases n with ⟨r, out, run⟩
+  cases run with
+  | callRan hs he child resume rest =>
+    simp only [Frame.Run.Node.head, Frame.Run.Head.callRan.injEq] at head
+    obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := head
+    obtain ⟨ht, accounts⟩ := spawn_checkpoint_accounts hs
+    obtain ⟨hstorage, hcode, _⟩ := accounts a
+    have hp := protected_of_code (hcode ▸ coded)
+    have kept := (enter_keeps a _ hp (create_recipient_ne hs coded)).1 _ he
+    exact ⟨fun k => by rw [kept.sload_eq, sload, hstorage]; rfl,
+      fun k => by rw [kept.tload_eq, tload, ht]; rfl, kept.code.trans hcode⟩
+  | halt | next | callDone | callDoneEnd | callRanEnd => cases head
 
 /-- A caller that resumes after a child finished at entry keeps every protected account at the
 call site, including its own. -/
