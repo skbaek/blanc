@@ -120,9 +120,7 @@ def AllStaticProtectedKept (F : Frame.Run.Node) : Prop :=
 
 /-- **The frame's sizes** (review item 10): the frame's calldata is below `2^128`, and every reply a
 call of the frame's own spine returns is below `2^63` bytes (the walks' `hcd_len`, `hout_lt`).
-`[antecedent]`. No Jaune fact gives these at this pin: `Frame.Running.Entered` bounds the calldata
-by `2^256` (and the gas by `2^63`), `MemoryAccounting`'s output bound is `2^160`; a gas bound is
-owed by the history side (or by Jaune). -/
+`[antecedent]`. The history supplies both bounds via `History.frame_start_sizes`. -/
 def FrameSized (F : Frame.Run.Node) : Prop :=
   F.start.context.calldata.length < 2 ^ 128 ∧
     ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → ∀ out, replyBytes? s.result = some out →

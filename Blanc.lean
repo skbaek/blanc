@@ -59,6 +59,7 @@ import Blanc.Chain.EtherMoves
 import Blanc.Chain.FrameFacts
 import Blanc.Chain.HashPremise
 import Blanc.Chain.History
+import Blanc.Chain.HistoryFrames
 import Blanc.Chain.PointPairs
 import Blanc.Chain.Recipients
 import Blanc.Chain.RecipientsFacts
@@ -185,6 +186,8 @@ import Blanc.Uniswap.V4.Proof.FeeAccrualHistoryFacts
 import Blanc.Uniswap.V4.Proof.Interface
 import Blanc.Uniswap.V4.Proof.OwedCreator
 import Blanc.Uniswap.V4.Proof.OwedEncoding
+import Blanc.Uniswap.V4.Proof.OwedFrames
+import Blanc.Uniswap.V4.Proof.OwedSizes
 import Blanc.Uniswap.V4.Proof.OwedStatic
 import Blanc.Uniswap.V4.Proof.Root
 import Blanc.Uniswap.V4.Proof.Solvency

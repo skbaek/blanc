@@ -1906,6 +1906,8 @@ For a visit read at a place of `Blanc.Chain.History`, use
 rule from the covered fork. `History.frame_start_sizes` applies Jaune's gas
 bounds to give calldata and successful replies on the frame's spine below
 `2 ^ 63` bytes, including for frames that later roll back.
+`History.kept_visit_finished` gives a successful finish at an entered frame whose
+visit is kept and whose root commits.
 `stepRun_root_with_block` in
 [`Blanc/Chain/RunFacts.lean`](../Blanc/Chain/RunFacts.lean) recovers a recorded
 root's top-level input with its original block context.

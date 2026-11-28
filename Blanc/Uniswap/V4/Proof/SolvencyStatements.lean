@@ -43,8 +43,7 @@ open Classical
 /-! ## 1. Owed facts of the history side -/
 
 /-- **The frame sizes** (the brief's `hsize`): every manager frame entered at or after a rooted
-place has calldata below `2^128` and replies below `2^63` bytes. Owed by Jaune or by a gas bound
-(no Jaune fact gives it at this pin: `Frame.Running.Entered` bounds the calldata by `2^256`). -/
+place has calldata below `2^128` and replies below `2^63` bytes. Proved in `OwedSizes.lean` using Jaune’s bounds on frames of a kept history. -/
 def FrameSizedStatement : Prop :=
   ∀ (hist : History) (p j : hist.Place) (v : Frame.Run.Visit), ManagerRooted hist p → p ≤ j →
     (hist.pt j).visit = some v → v.frameStart = true → RunsAs manager v.node.start.context = true →
