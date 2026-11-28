@@ -1,6 +1,7 @@
 import Blanc.Uniswap.V4.Proof.SolvencyStatements
 import Blanc.Uniswap.V4.CreationCodeEq
 import Blanc.Chain.SiteFacts
+import Mathlib.Order.Interval.Finset.Nat
 
 /-!
 # The solvency induction, conditional on the interface: what is proved (history parts D, D3)
@@ -379,6 +380,11 @@ theorem ghostAt_of_induction (hg : GhostInductionStatement) : GhostAtBoundarySta
   rw [List.mem_append, List.mem_append]
   exact Or.comm
 
+/-- **The kept words at every boundary** (`UnattributedAtBoundaryStatement`). -/
+theorem unattributedAt_of_induction (hg : GhostInductionStatement) : UnattributedAtBoundaryStatement := by
+  intro hI hO hist p q L hr hs a hpa haq had
+  exact (hg hI hO hist p q L hr (le_trans hpa haq) hs a hpa haq had).kept
+
 /-! ## The targets -/
 
 /-- **`v4_solvent` from the induction and H4**: at an observed locked `q` nothing is unposted and
@@ -423,5 +429,41 @@ theorem solvent_of_parts (hs : StepSegmentTokenStatement) (hu : StepUndoTokenSta
 theorem solvent_ether_of_parts (hs : StepSegmentEtherStatement) (hu : StepUndoEtherStatement)
     (ho : StepOtherEtherStatement) (h4 : ObligationsLeBookStatement) : SolventEtherOfInterfaceStatement :=
   solvent_ether_of_induction (induction_ether_of_step solvBase_ether (step_ether_of_cases hs hu ho)) h4
+
+end Blanc.V4.Proof
+
+namespace Blanc.V4.Proof
+
+open Jaune Blanc.Chain Blanc.V4
+
+/-! ## H6, the count fits its word -/
+
+theorem mem_deltaPresOf {S : List Bytes} {x : Bytes} (h : x ∈ deltaPresOf S) : x ∈ S := by
+  unfold deltaPresOf at h
+  exact List.mem_of_mem_filter (List.mem_dedup.mp h)
+
+/-- **H6** (`CountFitsStatement`): the touched delta words of hash-separated preimages are distinct
+words off the plain slots, so fewer than `2^256` of them are nonzero. -/
+theorem count_fits : CountFitsStatement := by
+  intro S w hS
+  unfold nonzeroDeltas
+  let T := (deltaPresOf S).filter fun x => decide (tload manager w (hashSlot x 0) ≠ 0)
+  have hnd : T.Nodup := (List.nodup_dedup _).filter _
+  have h0 : (0 : Nat) ∈ slotOffsets := mem_slotOffsets (by omega)
+  have hinj : ∀ x ∈ T, ∀ y ∈ T, hashSlot x 0 = hashSlot y 0 → x = y := fun x hx y hy he =>
+    (hS.1 x (mem_deltaPresOf (List.mem_of_mem_filter hx)) y (mem_deltaPresOf (List.mem_of_mem_filter hy))
+      0 h0 0 h0 he).1
+  have hnd' : (T.map fun x => hashSlot x 0).Nodup := hnd.map_on hinj
+  have hsub : (T.map fun x => hashSlot x 0).toFinset ⊆ Finset.Ico plainSlots (2 ^ 256) := by
+    intro k hk
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp hk)
+    refine Finset.mem_Ico.mpr ⟨?_, hashSlot_lt x 0⟩
+    by_contra hlt
+    exact hS.2 x (mem_deltaPresOf (List.mem_of_mem_filter hx)) 0 h0 _ (Nat.lt_of_not_le hlt) rfl
+  have hc := Finset.card_le_card hsub
+  rw [List.toFinset_card_of_nodup hnd', List.length_map, Nat.card_Ico] at hc
+  show T.length < 2 ^ 256
+  unfold plainSlots at hc
+  omega
 
 end Blanc.V4.Proof

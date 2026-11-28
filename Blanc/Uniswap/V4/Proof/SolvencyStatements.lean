@@ -289,6 +289,12 @@ def GhostAtBoundaryStatement : Prop :=
     HashesApart hist p q L → ∀ a : hist.Place, p ≤ a → a ≤ q → Boundary hist p a →
       ∃ G : Ghost, RelOn (spanPre manager hist p a ++ L.toList) (hist.world a) G
 
+/-- **The kept words at every boundary**, in fee accrual's shape (`UnattributedAtStatement` on the
+model branch, at its boundaries; the same restriction as `GhostAtBoundaryStatement`). -/
+def UnattributedAtBoundaryStatement : Prop :=
+  InterfaceHyps → OwedFacts → ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
+    HashesApart hist p q L → ∀ a : hist.Place, p ≤ a → a ≤ q → Boundary hist p a → UnattributedKept hist p a
+
 /-- **H4, the obligations are within the book**: at a place `q` with every touched delta zero, the
 listed obligations (hash-separated) are at most the book over the listed and hashed preimages of any
 ghost related to the world (claims and fees are words of listed preimages, so of the book's;
