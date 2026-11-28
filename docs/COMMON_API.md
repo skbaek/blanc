@@ -5895,12 +5895,15 @@ every shared module with its own summary and the branches that cite it.
   (`Jaune.WordBits`: `U256.toNat_or`, `U256.toNat_shiftRight`, ...) and of the signed operations
   (`Jaune.SignedWord`: `U256.toInt` and its `sdiv`, `smod`, `sar`, `signextend`, `slt` facts); use
   those. This module adds the `WordRepresentation.encode` forms `encode_or`, `encode_and`,
-  `encode_xor`, `encode_shiftRight`, and `U256.add_assoc`, `U256.and_comm`.
+  `encode_xor`, `encode_shiftRight`, and `U256.add_assoc`, `U256.and_comm`, `U256.eq_of_encode`,
+  `U256.xor_xor_cancel`, `U256.sub_eq_zero_iff'`, `toNat_add_lt`, `ltCheck_eq`.
 - [`Blanc/Lift/WordSigned.lean`](../Blanc/Lift/WordSigned.lean): the rest, beside `Jaune.SignedWord`:
   the bridge `toInt_eq_encode` and `U256.toInt_inj`, `encode_div`, `encode_sar`, `encode_eq_zero`,
-  wrap-around `U256.toInt_add`/`toInt_sub`/`toInt_mul`, `toNat_emod_eq_toInt_emod`, the `0`/`1`
-  form `sltCheck_eq`, and the lowest set bit `x & (0 - x)` (`toNat_and_zero_sub`) and low-bit mask
-  (`toNat_and_lowMask`).
+  `U256.toInt_eq_zero_iff`, wrap-around `U256.toInt_add`/`toInt_sub`/`U256.toInt_mul`,
+  `toNat_emod_eq_toInt_emod`, the `0`/`1` forms `sltCheck_eq`/`sgtCheck_eq`, signed/unsigned range
+  bridges (`toNat_eq_toInt_of_nonneg`, `toNat_ge_of_toInt_neg`, `toNat_lt_of_toInt_nonneg`,
+  `toInt_toNat_of_nonneg`), `bmod128_bounds`/`bmod256_add`, and the lowest set bit `x & (0 - x)`
+  (`toNat_and_zero_sub`) and low-bit mask (`toNat_and_lowMask`).
 
 #### C9.5. I need hashed storage slots, write locality or demanded zero cells
 
@@ -6037,6 +6040,10 @@ every shared module with its own summary and the branches that cite it.
   entry) gives, by `SFunc.RunSpine.lock_of_tree`, the word zero at every finishing node
   (`FinLocked`) given that calls keep it zero (`CallsKeep`). `NextOp.Run.transient_eq`: a
   non-message step other than `TSTORE` keeps the transient storage.
+- [`Blanc/Lift/Store.lean`](../Blanc/Lift/Store.lean): J10 store predicates and spine segment combinators:
+  `FrameStore`, `SpineSStoreP`, computable `entriesNoSStore`/`entriesNoMemWriteOnRet`/`entriesNoWorldWrite`
+  (`SFunc.RunSpine.world_eq_of_tree`/`world_eq_of_entry`), `SpineSeg` (`spineSeg_step_non_sstore`),
+  and world-carrying CPS steppers (`cpsW_sstore`, `cpsW_jump`, `cpsW_branchTo`, `cpsW_ternary`).
 - [`Blanc/Lift/SpineOps.lean`](../Blanc/Lift/SpineOps.lean): bound every message and halting
   operation a stopping lifted frame executes itself. `treeHalts` (the companion of
   `treeMessages`) and `progOpsP_of_all` turn two `decide +kernel` checks over the certificate

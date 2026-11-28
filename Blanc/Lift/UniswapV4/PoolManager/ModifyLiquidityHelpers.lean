@@ -188,22 +188,6 @@ theorem toNat_round63_le {x : U256} (hx : x.toNat + 64 < 2 ^ 256) :
 
 /-! ### `SpineSeg` and CPS `SFunc.RunSpine` combinators -/
 
-/-- Joint segment property along a `SFunc.RunSpine`: if every returned continuation node satisfies
-`SpineSStoreP mid P`, then `nd` satisfies `SpineSStoreP nd P`; and any returned node satisfies `Q`. -/
-def SpineSeg (P Q : Frame.Run.Node → Prop) (nd : Frame.Run.Node)
-    (endN : Option Frame.Run.Node) : Prop :=
-  ((∀ mid, endN = some mid → SpineSStoreP mid P) → SpineSStoreP nd P) ∧
-    (∀ mid, endN = some mid → Q mid)
-
-theorem SpineSeg.spineSStore {P Q : Frame.Run.Node → Prop} {nd : Frame.Run.Node}
-    (h : SpineSeg P Q nd none) : SpineSStoreP nd P :=
-  h.1 (fun _ hm => by cases hm)
-
-theorem SpineSeg.of_noSStore {P Q : Frame.Run.Node → Prop} {nd : Frame.Run.Node}
-    {endN : Option Frame.Run.Node} (hno : SpineSStoreP nd P)
-    (hq : ∀ mid, endN = some mid → Q mid) : SpineSeg P Q nd endN :=
-  ⟨fun _ => hno, hq⟩
-
 theorem spineSeg_of_noSStoreEntry {k : Nat} {g : SFunc} {nd : Frame.Run.Node}
     {endN : Option Frame.Run.Node} {P Q : Frame.Run.Node → Prop}
     (hmk : noSStoreMask.getD k false = true) (hg : cert.prog[k]? = some g)
@@ -226,19 +210,6 @@ theorem spineSeg_noSStore_alwaysHalts {f : SFunc} {nd : Frame.Run.Node}
   ⟨fun hend => hs.noSStore_of_tree entriesNoSStore_ok hf hend, fun _ hm => by
     cases hm
     exact False.elim (hs.false_of_alwaysHalts hh)⟩
-
-theorem spineSeg_step_non_sstore {nd nx : Frame.Run.Node} {op : Op} {endN : Option Frame.Run.Node}
-    {P Q : Frame.Run.Node → Prop}
-    (hop : nd.start.context.code.getOp nd.start.pc = some op)
-    (hne : op ≠ .next (.plain .sstore))
-    (hpn : nd.parentNext = some nx)
-    (hnext : SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
-  refine ⟨fun hend w hw hst => ?_, hnext.2⟩
-  rw [spine_of_parentNext_some hpn, List.mem_cons] at hw
-  rcases hw with rfl | hw
-  · exact False.elim (not_isSStore_of_code_ne (by rw [hop]; intro heq; exact hne (Option.some.inj heq)) hst)
-  · exact (hnext.1 hend) w hw hst
 
 theorem parentNext_context {nd nx : Frame.Run.Node} (hpn : nd.parentNext = some nx) :
     nx.start.context = nd.start.context := by

@@ -1,4 +1,4 @@
-import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapWords
+import Blanc.Lift.UniswapV4.PoolManager.SwapWorldKit
 
 /-!
 # Slice 3 (`swap`): the bitmap search `nextInitializedTickWithinOneWord` on the bytes
@@ -355,9 +355,10 @@ found or the word's last tick in that direction (a word boundary at an uninitial
 only memory written below `0x40` is the scratch; above it, only `step.sqrtPriceStartX96`. -/
 theorem bitmapSearch_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {mem : Memory} {W : Jaune.World}
-    {s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 tw sw : U256}
+    {s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 tw sw : U256} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_4ae1_c89 endN) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11])
+    (hst : nd.start.state.stack =
+      s0 :: s1 :: s2 :: s3 :: s4 :: s5 :: s6 :: s7 :: s8 :: s9 :: s10 :: s11 :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (hp11 : s11.toNat + 32 < 2 ^ 256) (hp2 : s2.toNat + 32 < 2 ^ 256)
     (hd11 : s9.toNat + 32 ≤ s11.toNat + 32 ∨ s11.toNat + 32 + 32 ≤ s9.toNat)
@@ -368,8 +369,8 @@ theorem bitmapSearch_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.context = ctx →
       nx.start.state.stack = initW :: tickW :: minTickW :: s9 :: Bytes.toU256 [96] ::
         Bytes.toU256 [1] :: Bytes.toU256 [64] :: q128W :: s11 :: s5 :: s8 ::
-        [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11] →
-      nx.start.state.memory.ByteEq mem' →
+        s0 :: s1 :: s2 :: s3 :: s4 :: s5 :: s6 :: s7 :: s8 :: s9 :: s10 :: s11 :: rest →
+      nx.start.state.memory.ByteEq mem' → nx.start.state.world = W →
       (∀ j, 0x40 ≤ j → mem'.byteAt j =
         (mem.write s9.toNat (U256.and (mem.wordAt s11.toNat) mask160W).toBytes).byteAt j) →
       tickW.toInt = (Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord (bitmapAt W ctx.recipient s10)
@@ -437,44 +438,45 @@ theorem bitmapSearch_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
         bm (Blanc.CL.TickBitmap.compress t sp >>> 8) := by rw [← hbm]; rfl
     generalize (Jaune.State.get W.state ctx.recipient).storage.get
         (tickBitmapSlot s10 (wordOfInt (Blanc.CL.TickBitmap.compress t sp >>> 8))) = V at hst hV
-    apply cps_branch hs hc hst hm
-    · intro nx hM0 hs hc hst hm
+    apply cpsW_branch hs hc hst hm hw
+    · intro nx hM0 hs hc hst hm hw
       have hMne := (flag_eq_zero _).mp hM0
       dsimp only [t_4bac_c89] at hs
-      step_cps_all
-      refine cps_callNext hs hc hst hm
+      step_cpsw_all
+      refine cpsW_callNext (by decide +kernel) hs hc hst hm hw
         (fun nx' g' endK hg' hs' hc' hst' hm' => by
           rw [show cert.prog[176]? = some t_5bdb_c176 from rfl] at hg'
           obtain ⟨rfl⟩ := Option.some.inj hg'
           exact c176_spec hs' hc' hst' hm' hMne)
-        fun nx' mid _ _ _ _ _ _ hmctx hq hs2 => ?_
+        fun nx' mid _ _ _ _ _ _ hmctx hq hmw hs2 => ?_
       obtain ⟨r, hr, hst176, hm176⟩ := hq
       have hs := hs2
       have hc := hmctx
       have hst := hst176
       have hm := hm176
+      have hw := hmw
       dsimp only [t_4bb7_c89] at hs
-      iterate 13 step_cps
+      iterate 13 step_cpsw
       dsimp only [t_4bc7_c90] at hs
-      iterate 2 step_cps
+      iterate 2 step_cpsw
       norm_stack hst
       obtain ⟨e1, e2⟩ := lte_found bm hCc hS' hV hMne hr
-      refine k nx _ _ _ hs hc hst hm (scratch_agree hm1 hm2 hm3) e1 ?_
+      refine k nx _ _ _ hs hc hst hm hw (scratch_agree hm1 hm2 hm3) e1 ?_
       rw [e2, iszero_iszero, if_neg hMne]
       exact ⟨fun _ => rfl, fun _ => by decide⟩
-    · intro nx hM0 hs hc hst hm
+    · intro nx hM0 hs hc hst hm hw
       have hMz := (flag_ne_zero _).mp hM0
       dsimp only [t_5263_c89] at hs
-      step_cps_all
-      apply cps_jump hs hc hst hm
-      intro nx g hg hs hc hst hm
+      step_cpsw_all
+      apply cpsW_jump hs hc hst hm hw
+      intro nx g hg hs hc hst hm hw
       rw [show cert.prog[90]? = some t_4bc7_c90 from rfl] at hg
       obtain ⟨rfl⟩ := Option.some.inj hg
       dsimp only [t_4bc7_c90] at hs
-      iterate 2 step_cps
+      iterate 2 step_cpsw
       norm_stack hst
       obtain ⟨e1, e2⟩ := lte_empty bm hCc hS' hV hMz
-      refine k nx _ _ _ hs hc hst hm (scratch_agree hm1 hm2 hm3) e1 ?_
+      refine k nx _ _ _ hs hc hst hm hw (scratch_agree hm1 hm2 hm3) e1 ?_
       rw [e2, iszero_iszero, if_pos hMz]
       exact ⟨fun h => absurd rfl h, fun h => absurd h (by decide)⟩
   · -- searching above (`s8 ≠ 0`)
@@ -503,44 +505,44 @@ theorem bitmapSearch_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     generalize (Jaune.State.get W.state ctx.recipient).storage.get
         (tickBitmapSlot s10 (wordOfInt (Blanc.CL.wrapI 24 (Blanc.CL.TickBitmap.compress t sp + 1) >>> 8))) = V
       at hst hV
-    apply cps_branch hs hc hst hm
-    · intro nx hM0 hs hc hst hm
+    apply cpsW_branch hs hc hst hm hw
+    · intro nx hM0 hs hc hst hm hw
       have hMne := (flag_eq_zero _).mp hM0
       dsimp only [t_52d5_c89] at hs
-      step_cps_all
-      apply cps_branch hs hc hst hm
-      · intro nx _ hs hc hst hm
+      step_cpsw_all
+      apply cpsW_branch hs hc hst hm hw
+      · intro nx _ hs hc hst hm hw
         dsimp only [t_52dd_c89] at hs
-        step_cps_all
-        apply cps_jump hs hc hst hm
-        intro nx g hg hs hc hst hm
+        step_cpsw_all
+        apply cpsW_jump hs hc hst hm hw
+        intro nx g hg hs hc hst hm hw
         rw [show cert.prog[91]? = some t_4bc9_c91 from rfl] at hg
         obtain ⟨rfl⟩ := Option.some.inj hg
         rw [← ffsR.eq_1, ← ffsBytes.eq_1] at hst
         norm_stack hst
         obtain ⟨e1, e2⟩ := gt_found bm hCc hc1 hc2 hS' hV hMne
-        refine k nx _ _ _ hs hc hst hm (scratch_agree hm1 hm2 hm3) e1 ?_
+        refine k nx _ _ _ hs hc hst hm hw (scratch_agree hm1 hm2 hm3) e1 ?_
         rw [e2, iszero_iszero, if_neg hMne]
         exact ⟨fun _ => rfl, fun _ => by decide⟩
-      · intro nx hz _ _ _ _
+      · intro nx hz _ _ _ _ _
         exact absurd hz (by unfold U256.eqCheck; rw [if_neg hMne]; decide)
-    · intro nx hM0 hs hc hst hm
+    · intro nx hM0 hs hc hst hm hw
       have hMz := (flag_ne_zero _).mp hM0
       dsimp only [t_53c1_c89] at hs
-      step_cps_all
-      apply cps_jump hs hc hst hm
-      intro nx g hg hs hc hst hm
+      step_cpsw_all
+      apply cpsW_jump hs hc hst hm hw
+      intro nx g hg hs hc hst hm hw
       rw [show cert.prog[113]? = some t_53bb_c113 from rfl] at hg
       obtain ⟨rfl⟩ := Option.some.inj hg
       dsimp only [t_53bb_c113] at hs
-      step_cps_all
-      apply cps_jump hs hc hst hm
-      intro nx g hg hs hc hst hm
+      step_cpsw_all
+      apply cpsW_jump hs hc hst hm hw
+      intro nx g hg hs hc hst hm hw
       rw [show cert.prog[91]? = some t_4bc9_c91 from rfl] at hg
       obtain ⟨rfl⟩ := Option.some.inj hg
       norm_stack hst
       obtain ⟨e1, e2⟩ := gt_empty bm hCc hc1 hc2 hS' hV hMz
-      refine k nx _ _ _ hs hc hst hm (scratch_agree hm1 hm2 hm3) e1 ?_
+      refine k nx _ _ _ hs hc hst hm hw (scratch_agree hm1 hm2 hm3) e1 ?_
       rw [e2, iszero_iszero, if_pos hMz]
       exact ⟨fun h => absurd rfl h, fun h => absurd h (by decide)⟩
 

@@ -14,7 +14,10 @@ item for the reason given:
 * `U256.toInt_add`, `U256.toInt_sub`, `U256.toInt_mul`: wrap-around `+`, `-`, `*` on the signed
   reading (Jaune states them on `toNat` only);
 * `toNat_emod_eq_toInt_emod`: a word's number and its signed reading agree modulo `2 ^ k`;
-* `sltCheck_eq`: the `0`/`1` form of `SLT`, from Jaune's `sltCheck_ne_zero_iff` family;
+* `U256.toInt_eq_zero_iff`, `sltCheck_eq`, `sgtCheck_eq`: zero and `0`/`1` `SLT`/`SGT` forms;
+* `toNat_eq_toInt_of_nonneg`, `toNat_ge_of_toInt_neg`, `toNat_lt_of_toInt_nonneg`,
+  `toInt_toNat_of_nonneg`, `bmod128_bounds`, `bmod256_add`: signed/unsigned range bridges and
+  wrapped signed bounds;
 * `toNat_and_zero_sub`, `toNat_and_lowMask`: the lowest set bit `x & (0 - x)` and the mask of the
   low `k` bits.
 -/
@@ -123,5 +126,57 @@ theorem toNat_and_lowMask (x : U256) {k : Nat} (hk : k ≤ 256) :
     U256.toNat_and, U256.toNat_toU256_of_lt (by
     have : 2 ^ k ≤ 2 ^ 256 := Nat.pow_le_pow_right (by omega) hk
     omega), Nat.and_two_pow_sub_one_eq_mod]
+
+theorem U256.toInt_eq_zero_iff {x : U256} : x.toInt = 0 ↔ x = 0 := by
+  constructor
+  · intro h
+    apply U256.toInt_inj
+    rw [h]; rfl
+  · rintro rfl; rfl
+
+/-- `SGT` as `1` or `0`: Jaune states it as `= 0` equivalence and strict order. -/
+theorem sgtCheck_eq (x y : U256) : U256.sgtCheck x y = if y.toInt < x.toInt then 1 else 0 := by
+  by_cases h : y.toInt < x.toInt
+  · rw [if_pos h]
+    unfold U256.sgtCheck
+    rw [if_pos (U256.signedGt_iff_toInt_lt.mpr h)]
+  · rw [if_neg h]
+    exact U256.sgtCheck_eq_zero_iff.mpr h
+
+theorem toNat_eq_toInt_of_nonneg {v : U256} (h : 0 ≤ v.toInt) : (v.toNat : Int) = v.toInt := by
+  unfold U256.toInt at h ⊢
+  have := U256.toNat_lt v
+  split at h
+  · rw [if_pos ‹_›]
+  · omega
+
+theorem toNat_ge_of_toInt_neg {v : U256} (h : v.toInt < 0) : 2 ^ 255 ≤ v.toNat := by
+  unfold U256.toInt at h
+  split at h <;> omega
+
+theorem toNat_lt_of_toInt_nonneg {x : U256} (h : 0 ≤ x.toInt) : x.toNat < 2 ^ 255 := by
+  unfold U256.toInt at h
+  have := U256.toNat_lt x
+  split at h <;> omega
+
+theorem toInt_toNat_of_nonneg {s0 : U256} (h : ¬ s0.toInt < 0) : s0.toInt.toNat = s0.toNat := by
+  unfold U256.toInt at h ⊢
+  have := U256.toNat_lt s0
+  split at h <;> omega
+
+theorem bmod128_bounds (x : Int) : -2 ^ 127 ≤ x.bmod (2 ^ 128) ∧ x.bmod (2 ^ 128) < 2 ^ 127 := by
+  have h1 := Int.le_bmod (x := x) (m := 2 ^ 128) (by decide)
+  have h2 := Int.bmod_lt (x := x) (m := 2 ^ 128) (by decide)
+  norm_num only at h1 h2 ⊢
+  omega
+
+/-- `bmod 2^256` of a sum of two `int256` values, by the side it wraps. -/
+theorem bmod256_add {X Y : Int} (hx1 : -2 ^ 255 ≤ X) (hx2 : X < 2 ^ 255) (hy1 : -2 ^ 255 ≤ Y)
+    (hy2 : Y < 2 ^ 255) :
+    (X + Y).bmod (2 ^ 256) =
+      if 2 ^ 255 ≤ X + Y then X + Y - 2 ^ 256 else if X + Y < -2 ^ 255 then X + Y + 2 ^ 256 else X + Y := by
+  rw [Int.bmod_def]
+  norm_num only at hx1 hx2 hy1 hy2 ⊢
+  split_ifs <;> omega
 
 end Blanc.Lift.WordBits
