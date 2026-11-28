@@ -37,16 +37,22 @@ What a run requires, in both modes (any failure stops it or fails it):
     Jaune as checked; every installed Lake package is clean and at its
     `lake-manifest.json` rev; the running Lean is the `lean-toolchain` one;
   * the worktree has no uncommitted or untracked change under `Blanc/`,
-    `scripts/statement-freeze/`, `scripts/ClaimPinHash.lean` or
-    `scripts/check-claim-hash.py`, so the tool and the pins that run are the
-    committed ones (the certificate does not cover `scripts/`);
+    `scripts/statement-freeze/`, the two tool files, `scripts/gate-cache.py`
+    and what it loads or runs for the certificate (`gate_semaphore.py`,
+    `gate_cache_lock.py`, `build-source-currency.lean`),
+    `scripts/certify-checked-build.sh`, `lakefile.lean`, `lake-manifest.json`
+    or `lean-toolchain`, so what runs is committed (the certificate does not
+    cover `scripts/`);
   * the pins file is a tracked file under `scripts/statement-freeze/`;
   * the driver's 8 serializer checks and 28 fixture pairs pass, the fully
     hashed package guards hold, and the real-record perturbation controls bite.
 
 What check compares, against the record:
-  * the record's schema; the SHA-256 of the pins file and of the two tool
-    files; the dependency identities of every boundary package the closures
+  * the record's schema (a record of another schema fails by name); the
+    SHA-256 of the pins file, of the two tool files, and of the checker
+    (this file and scripts/gate-cache.py: a committed improvement to either
+    fails every older record, saying the checker changed, until the record
+    is regenerated and re-adopted); the dependency identities of every boundary package the closures
     reach (toolchain, Mathlib, Batteries: hashed by name and revision);
   * every recorded key is computed, with the recorded digest; no computed key
     is missing from the record;
@@ -85,9 +91,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 HASHER = ROOT / "scripts" / "check-claim-hash.py"
 TOOL_FILES = ("scripts/ClaimPinHash.lean", "scripts/check-claim-hash.py")
-CLEAN_PATHS = ("Blanc", "scripts/statement-freeze", *TOOL_FILES)
+# The checker: this file decides the verdict, gate-cache.py decides whether the
+# build is certified.  Both are hashed in the record, so a committed change to
+# either fails every check against an older record until it is re-adopted.
+CHECKER_FILES = ("scripts/statement-freeze/statement-freeze.py", "scripts/gate-cache.py")
+# Clean against HEAD: the source, the freeze folder, the tool and the checker,
+# what gate-cache.py loads or runs for the certificate check (gate_semaphore.py,
+# gate_cache_lock.py, build-source-currency.lean), the script that writes the
+# certificate (certify-checked-build.sh), and the Lake configuration.
+CLEAN_PATHS = ("Blanc", "scripts/statement-freeze", *TOOL_FILES, "scripts/gate-cache.py",
+               "scripts/gate_semaphore.py", "scripts/gate_cache_lock.py", "scripts/build-source-currency.lean",
+               "scripts/certify-checked-build.sh", "lakefile.lean", "lake-manifest.json", "lean-toolchain")
 PINS_PREFIX = "scripts/statement-freeze/"
-SCHEMA = "statement-freeze/v1"
+SCHEMA = "statement-freeze/v2"
 CANONICAL_PIN = "pin u=0 type=1\nC0{}\nF0,0"
 KEY = re.compile(r"^stmt:([^#~\s]+)$")
 
@@ -153,6 +169,7 @@ def tree_state(pins: str) -> dict:
         "dirty": dirty,
         "pins_hash": sha256_file(pins),
         "tool_hashes": {rel: sha256_file(rel) for rel in TOOL_FILES},
+        "checker_hashes": {rel: sha256_file(rel) for rel in CHECKER_FILES},
     }
 
 
@@ -241,6 +258,7 @@ def write_record(path: Path, state: dict, pins: str, run: dict, note: str) -> No
         f"commit\t{state['commit']}",
         f"pins_file\t{pins}\t{state['pins_hash']}",
         *(f"tool\t{rel}\t{h}" for rel, h in state["tool_hashes"].items()),
+        *(f"checker\t{rel}\t{h}" for rel, h in state["checker_hashes"].items()),
         *(f"dep\t{p}\t{ident}" for p, ident in sorted(run["deps"].items())),
     ]
     for pin in run["pins"]:
@@ -253,7 +271,8 @@ def write_record(path: Path, state: dict, pins: str, run: dict, note: str) -> No
 def read_record(path: Path) -> dict:
     if not path.is_file():
         raise FreezeError(f"no record at {path}")
-    rec = {"schema": None, "note": None, "commit": None, "pins_file": None, "tools": {}, "deps": {}, "pins": {}}
+    rec = {"schema": None, "note": None, "commit": None, "pins_file": None, "tools": {}, "checkers": {},
+           "deps": {}, "pins": {}}
     for number, raw in enumerate(path.read_text().splitlines(), 1):
         if not raw.strip() or raw.startswith("#"):
             continue
@@ -270,20 +289,25 @@ def read_record(path: Path) -> dict:
                 rec["pins_file"] = (f[1], f[2])
             elif kind == "tool":
                 rec["tools"][f[1]] = f[2]
+            elif kind == "checker":
+                rec["checkers"][f[1]] = f[2]
             elif kind == "dep":
                 rec["deps"][f[1]] = f[2]
             elif kind == "pin":
                 if f[1] in rec["pins"]:
                     raise FreezeError(f"record line {number}: key {f[1]} twice")
                 rec["pins"][f[1]] = f[2]
-            else:
+            elif rec["schema"] == SCHEMA:
                 raise FreezeError(f"record line {number}: unknown field {kind!r}")
         except IndexError:
             raise FreezeError(f"record line {number}: too few fields") from None
     if rec["schema"] != SCHEMA:
-        raise FreezeError(f"record schema is {rec['schema']!r}, this check reads {SCHEMA!r}")
-    if rec["pins_file"] is None or not rec["pins"] or set(rec["tools"]) != set(TOOL_FILES):
-        raise FreezeError("record is incomplete (pins_file, both tool hashes and at least one pin are required)")
+        raise FreezeError(f"record schema is {rec['schema']!r}; this checker reads only {SCHEMA!r}, so the "
+                          f"record must be regenerated and re-adopted")
+    if (rec["pins_file"] is None or not rec["pins"] or set(rec["tools"]) != set(TOOL_FILES)
+            or set(rec["checkers"]) != set(CHECKER_FILES)):
+        raise FreezeError("record is incomplete (pins_file, both tool hashes, both checker hashes and at least "
+                          "one pin are required)")
     return rec
 
 
@@ -413,6 +437,11 @@ def check(args, hasher) -> int:
     for rel in TOOL_FILES:
         if state["tool_hashes"][rel] != rec["tools"][rel]:
             failures.append(f"tool file {rel} hashes {state['tool_hashes'][rel][:16]}, recorded {rec['tools'][rel][:16]}")
+    for rel in CHECKER_FILES:
+        if state["checker_hashes"][rel] != rec["checkers"][rel]:
+            failures.append(f"the checker changed since the record: {rel} hashes {state['checker_hashes'][rel][:16]}, "
+                            f"recorded {rec['checkers'][rel][:16]}; read the change, then regenerate the record "
+                            f"and have it re-adopted")
     with tempfile.TemporaryDirectory(prefix="statement-freeze-") as tmp:
         run = compute(pins, hasher, Path(tmp))
     if run["deps"] != rec["deps"]:
@@ -440,8 +469,8 @@ def check(args, hasher) -> int:
                 print(detail)
         print(f"REGRESSION — statement freeze: {len(failures)} finding(s) against {head}")
         return 1
-    print(f"OK — statement freeze: {len(rec['pins'])} pin(s) unchanged against {head}; pins and tool files "
-          f"as recorded; artifacts: {run['currency']}; fixture pairs={run['fixture_pairs']}")
+    print(f"OK — statement freeze: {len(rec['pins'])} pin(s) unchanged against {head}; pins, tool and checker "
+          f"files as recorded; artifacts: {run['currency']}; fixture pairs={run['fixture_pairs']}")
     return 0
 
 
