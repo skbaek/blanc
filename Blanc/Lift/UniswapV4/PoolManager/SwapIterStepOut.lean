@@ -15,6 +15,8 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 open Jaune Blanc.Lift Blanc.Lift.WordBits Jaune.WordRepresentation
 open Blanc.CL Blanc.CL.SwapMath Blanc.CL.SqrtPriceMath
 
+variable [origin : SpineOrigin]
+
 /-- `computeSwapStep`'s exact-output end once the next price and the output are known: the input
 rounded up and the fee (the `Blanc/CL` code, verbatim). -/
 def outFinish (p L next amountOut feePips : Nat) (zf : Bool) : Option StepResult :=
@@ -44,14 +46,14 @@ theorem seg109 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.state.memory.ByteEq M → nx.start.state.world = W →
       outFinish price.toNat L.toNat n1.toNat aout.toNat sf zfb =
         some ⟨n1.toNat, ain.toNat, aout.toNat, fee.toNat⟩ →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   have tail : ∀ nx (a : U256), (if zfb then getAmount0Delta n1.toNat price.toNat L.toNat true
       else getAmount1Delta price.toNat n1.toNat L.toNat true) = some a.toNat →
       SFunc.RunSpine cert nx t_50cc_c110 endN → nx.start.context = ctx →
       nx.start.state.stack = s9 :: Bytes.toU256 [160] :: aout :: a :: n1 :: mask160W ::
         s0 :: s1 :: s2 :: s3 :: s4 :: s5 :: s6 :: s7 :: s8 :: s9 :: s10 :: s11 :: rest →
-      nx.start.state.memory.ByteEq M → nx.start.state.world = W → SpineSeg P Q nx endN := by
+      nx.start.state.memory.ByteEq M → nx.start.state.world = W → SpineSegAt P Q nx endN := by
     intro nx a hra hs hc hst hm hw
     dsimp only [t_50cc_c110] at hs
     step_w_all
@@ -124,15 +126,15 @@ theorem seg111 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       (if q.toNat < price.toNat then some (price.toNat - q.toNat) else none) = some n.toNat →
       outFinish price.toNat L.toNat n.toNat s0.toNat sf zfb =
         some ⟨n.toNat, ain.toNat, s0.toNat, fee.toNat⟩ →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   dsimp only [t_5148_c111] at hs
   step_w_all
   rw [and_mask160_of_lt hp] at hst
   apply cpsW_branch hs hc hst hm hw
   swap
   · intro nx _ hs _ _ _ _
-    exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+    exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
   intro nx hz hs hc hst hm hw
   have hqp : q.toNat < price.toNat := by
     have := U256.gtCheck_ne_zero_iff.mp (fun h => absurd hz (by rw [h]; decide))
@@ -247,8 +249,8 @@ theorem seg108 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.state.memory.ByteEq M → nx.start.state.world = W → nxt.toNat < 2 ^ 160 →
       outTail price.toNat T.toNat L.toNat s0.toNat a.toNat sf =
         some ⟨nxt.toNat, ain.toNat, aout.toNat, fee.toNat⟩ →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   have hZb : Z ≠ 0 ↔ decide (T.toNat ≤ price.toNat) = true := by rw [decide_eq_true_iff]; exact hZ
   dsimp only [t_5097_c108] at hs
   step_w_all
@@ -278,7 +280,7 @@ theorem seg108 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     apply cpsW_branch hs hc hst hm hw
     swap
     · intro nx _ hs _ _ _ _
-      exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+      exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
     intro nx hz0 hs hc hst hm hw
     have hp0 : price.toNat ≠ 0 ∧ L.toNat ≠ 0 := by
       have h := congrArg U256.toNat hz0
@@ -372,7 +374,7 @@ theorem seg108 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
           step_w_all
           apply cpsW_branchTo hs hc hst hm hw
           · intro nx _ hs _ _ _ _
-            exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+            exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
           · intro nx g hr1 hg hs hc hst hm hw
             rw [show cert.prog[111]? = some t_5148_c111 from rfl] at hg
             obtain ⟨rfl⟩ := Option.some.inj hg
@@ -448,8 +450,8 @@ theorem cssOut {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.state.memory.ByteEq M → nx.start.state.world = W → nxt.toNat < 2 ^ 160 →
       computeSwapStep price.toNat T.toNat L.toNat s0.toInt sf =
         some ⟨nxt.toNat, ain.toNat, aout.toNat, fee.toNat⟩ →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   have hZ : (price.ltCheck T).eqCheck 0 ≠ 0 ↔ T.toNat ≤ price.toNat := by
     rw [ltCheck_eq]
     by_cases h : price.toNat < T.toNat

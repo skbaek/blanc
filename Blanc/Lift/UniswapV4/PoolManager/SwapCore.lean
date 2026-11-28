@@ -188,10 +188,94 @@ def SwapCoreMemory (M M' : Memory) (W : Jaune.World) (key : V4.PoolKey) (params 
   let growth := liftWord W (if dir = 0 then liftBase key + 1 else liftBase key + 2)
   M'.ByteEq N ∨ MemKeeps stepPtr ptr (swapStepLoad N stepPtr growth) M'
 
+/-- The values and frame conditions available to the caller when the pool's internal swap returns. -/
+def SwapCoreReturn (S : List Bytes) (W : Jaune.World) (key : V4.PoolKey) (M : Memory)
+    (params ptr : U256) (rest : List U256) (ctx : CallContext) (endN : Option Frame.Run.Node)
+    (Q : Frame.Run.Node → Prop) : Prop :=
+  ∀ nx W' (res : SwapResult) fee protocol, endN = some nx → nx.start.context = ctx →
+      nx.start.state.stack = ptr :: fee :: protocol :: swapDeltaWord res.delta :: rest →
+      nx.start.state.world = W' → SwapCoreMemory M nx.start.state.memory W key params ptr →
+      (fee.and (Bytes.toU256 [255,255,255])).toNat = res.swapFee → protocol.toNat = res.amountToProtocol →
+      swap (V4.poolView W key) (swapEntryParams M params) = .ok res → SwapCoreReads S W' key res.view →
+      (∀ t, res.view.ticks t ≠ (V4.poolView W key).ticks t → V4.tickPre key t ∈ S) →
+      SwapCoreFrame S key (swapEntryParams M params) W W' → Q nx
+
 /-- Pool.swap from entry to return for the pool named by the key. The finite
 preimage premises identify each executed bitmap search and initialized crossing.
 The output includes the model's delta, protocol amount, swap fee, final pool
 reads, all changed tick preimages and the memory and world frames. -/
+private theorem poolSwap_walk [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+    {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
+    {params ret ptr : U256} {rest : List U256} {key : V4.PoolKey} (S : List Bytes)
+    (hs : SFunc.RunSpine cert nd t_4959_c154 endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = liftBase key :: params :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (ha : ctx.recipient = V4.manager) (hf : M.wordAt 64 = ptr)
+    (hlo : 96 ≤ params.toNat) (hap : params.toNat + 160 ≤ ptr.toNat)
+    (hsp : wrapI 24 (M.wordAt (params.toNat + 32)).toNat = key.tickSpacing)
+    (hs1 : 1 ≤ (key.tickSpacing : Int)) (hs2 : (key.tickSpacing : Int) ≤ 32767)
+    (ht1 : -887273 ≤ V4.tick W key) (ht2 : V4.tick W key ≤ 887272)
+    (hp0 : (V4.protocolFee W key) % 4096 ≤ 1000) (hp1 : V4.protocolFee W key / 4096 ≤ 1000)
+    (hlp : V4.lpFee W key ≤ LPFeeLibrary.maxLPFee) (hashes : PoolHashes S (liftBase key))
+    (reads : let v := V4.poolView W key
+      let q := swapEntryParams M params
+      ∀ pf lp sf, swapFees v.protocolFee q.zeroForOne v.lpFee q.lpFeeOverride = some (pf,lp,sf) →
+      ∀ st, LoopReach v q pf sf (swapInitialState v q) st →
+        (¬ (st.remaining = 0 ∨ st.sqrtPrice = q.sqrtPriceLimit) →
+          SwapReadWitness endN (V4.bitmapPre key (stepWordPos v q st)) → V4.bitmapPre key (stepWordPos v q st) ∈ S) ∧
+        (CrossingIteration v q sf st → SwapReadWitness endN (V4.tickPre key (stepTickNext v q st)) →
+          V4.tickPre key (stepTickNext v q st) ∈ S))
+    (store : ∀ w, IsSStoreNode w → SwapStoreKey S key (swapEntryParams M params) (SStoreKey w) → P w)
+    (k : SwapCoreReturn S W key M params ptr rest ctx endN Q) :
+    SpineSegAt P Q nd endN := by
+  refine swapEntryRun_spec S hs hc hst hm hw ha hf hlo hap hsp hp0 hp1 hlp ?_ ?_
+  · intro nx fee he hc hst hm hw sf model
+    let res : SwapResult := ⟨V4.poolView W key,(0,0),0,sf,[]⟩
+    refine k nx W res fee 0 he hc ?_ hw (Or.inl hm) rfl rfl model (SwapCoreReads.initial _ _ _)
+      (fun _ h => absurd rfl h) ⟨rfl, fun _ _ => rfl, fun _ _ => rfl⟩
+    have hz : swapDeltaWord (0,0) = 0 := by decide +kernel
+    simpa only [res,hz] using hst
+  · intro nx fee pf lp hs hc v q sf dir stepPtr growth N hst hm hw rel fees hsf guard hn bounds
+    have hb := reads pf.toNat lp sf fees
+    have hlim : if q.zeroForOne then TickMath.minSqrtPrice < q.sqrtPriceLimit
+        else q.sqrtPriceLimit < TickMath.maxSqrtPrice := by
+      by_cases hz : q.zeroForOne = true
+      · rw [ite_eq_left hz] at bounds ⊢
+        exact bounds.1
+      · rw [ite_eq_right hz] at bounds ⊢
+        exact bounds.2
+    have vt1 : -887273 ≤ v.tick := by simpa only [v, V4.poolView] using ht1
+    have vt2 : v.tick ≤ 887272 := by simpa only [v, V4.poolView] using ht2
+    refine swapLoop_spec_fuel (v := v) (q := q) (pf := pf.toNat) (sf := sf) (s := swapInitialState v q)
+      (S := S) (s10 := liftBase key) (s9 := stepPtr) (s11 := ptr) (M := N) (W := W)
+      hs hc hst hm hw rel hs1 hs2 hsf hlim (swapInitialFuel v M params vt1 vt2) hashes
+      (fun st hr hgo => by rw [bitmapPreAt_liftBase]; exact (hb st hr).1 hgo)
+      (fun st hr hcr => by rw [tickPreAt_liftBase]; exact (hb st hr).2 hcr)
+      (fun st _ _ hin w h hk => store w h (Or.inr ⟨_, tickPreAt_liftBase key _ ▸ hin, hk⟩)) ?_
+    intro nx M' W' s rem calculated protocol hs hc hst hm hw loop hR kept frame changed readSet _
+    have tickMem (st : SwapState) (hr : LoopReach v q pf.toNat sf (swapInitialState v q) st)
+        (hcr : CrossingIteration v q sf st) : V4.tickPre key (stepTickNext v q st) ∈ S :=
+      tickPreAt_liftBase key _ ▸ (readSet st hr).2 hcr
+    apply SpineSegAt.of_at
+    intro _
+    refine swapExit_spec hs hc hst hm hw hR (fun w h hk => store w h (Or.inl hk)) ?_
+    intro nx W'' he hc hm hw specified hx hcalc hcast hst exit
+    let d := swapAmountPair q specified.toInt calculated.toInt
+    let res : SwapResult := ⟨swapFinalView v q s, d, s.amountToProtocol, sf, s.credits.reverse⟩
+    have hmodel := finishSwapModel fees guard hn bounds loop hx hcast hcalc
+    rw [← hR.calculated] at hmodel
+    rw [ha] at frame exit hR
+    refine k nx W'' res fee protocol he hc ?_ hw (Or.inr ?_) rfl hR.atp hmodel
+      (swapFinalReads hashes hR.storage exit) ?_ (swapCoreFrameOfLoop frame exit tickMem)
+    · change _ = ptr :: fee :: protocol :: swapDeltaWord (swapAmountPair q specified.toInt calculated.toInt) :: rest
+      rw [packAmountPair]; exact hst
+    · exact fun j hj => (hm j).trans (kept j hj)
+    · intro t ht
+      obtain ⟨st,hr,hcr,htn⟩ := changed t ht
+      rw [← htn]
+      exact tickMem st hr hcr
+
+/-- The internal swap under a supplied list of model reads. -/
 theorem poolSwap_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {params ret ptr : U256} {rest : List U256} {key : V4.PoolKey} (S : List Bytes)
@@ -212,56 +296,43 @@ theorem poolSwap_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
         (¬ (st.remaining = 0 ∨ st.sqrtPrice = q.sqrtPriceLimit) → V4.bitmapPre key (stepWordPos v q st) ∈ S) ∧
         (CrossingIteration v q sf st → V4.tickPre key (stepTickNext v q st) ∈ S))
     (store : ∀ w, IsSStoreNode w → SwapStoreKey S key (swapEntryParams M params) (SStoreKey w) → P w)
-    (k : ∀ nx W' (res : SwapResult) fee protocol, endN = some nx → nx.start.context = ctx →
-      nx.start.state.stack = ptr :: fee :: protocol :: swapDeltaWord res.delta :: rest →
-      nx.start.state.world = W' → SwapCoreMemory M nx.start.state.memory W key params ptr →
-      (fee.and (Bytes.toU256 [255,255,255])).toNat = res.swapFee → protocol.toNat = res.amountToProtocol →
-      swap (V4.poolView W key) (swapEntryParams M params) = .ok res → SwapCoreReads S W' key res.view →
-      (∀ t, res.view.ticks t ≠ (V4.poolView W key).ticks t → V4.tickPre key t ∈ S) →
-      SwapCoreFrame S key (swapEntryParams M params) W W' → Q nx) :
+    (k : SwapCoreReturn S W key M params ptr rest ctx endN Q) :
     SpineSeg P Q nd endN := by
-  refine swapEntryRun_spec S hs hc hst hm hw ha hf hlo hap hsp hp0 hp1 hlp ?_ ?_
-  · intro nx fee he hc hst hm hw sf model
-    let res : SwapResult := ⟨V4.poolView W key,(0,0),0,sf,[]⟩
-    refine k nx W res fee 0 he hc ?_ hw (Or.inl hm) rfl rfl model (SwapCoreReads.initial _ _ _)
-      (fun _ h => absurd rfl h) ⟨rfl, fun _ _ => rfl, fun _ _ => rfl⟩
-    have hz : swapDeltaWord (0,0) = 0 := by decide +kernel
-    simpa only [res,hz] using hst
-  · intro nx fee pf lp hs hc v q sf dir stepPtr growth N hst hm hw rel fees hsf guard hn bounds
-    have hb := reads pf.toNat lp sf fees
-    have hlim : if q.zeroForOne then TickMath.minSqrtPrice < q.sqrtPriceLimit
-        else q.sqrtPriceLimit < TickMath.maxSqrtPrice := by
-      by_cases hz : q.zeroForOne = true
-      · rw [ite_eq_left hz] at bounds ⊢
-        exact bounds.1
-      · rw [ite_eq_right hz] at bounds ⊢
-        exact bounds.2
-    have tickMem (st : SwapState) (hr : LoopReach v q pf.toNat sf (swapInitialState v q) st)
-        (hcr : CrossingIteration v q sf st) := (hb st hr).2 hcr
-    have vt1 : -887273 ≤ v.tick := by simpa only [v, V4.poolView] using ht1
-    have vt2 : v.tick ≤ 887272 := by simpa only [v, V4.poolView] using ht2
-    refine swapLoop_spec_fuel (v := v) (q := q) (pf := pf.toNat) (sf := sf) (s := swapInitialState v q)
-      (S := S) (s10 := liftBase key) (s9 := stepPtr) (s11 := ptr) (M := N) (W := W)
-      hs hc hst hm hw rel hs1 hs2 hsf hlim (swapInitialFuel v M params vt1 vt2) hashes
-      (fun st hr hgo => (bitmapPreAt_liftBase key _).symm ▸ (hb st hr).1 hgo)
-      (fun st hr hcr => (tickPreAt_liftBase key _).symm ▸ tickMem st hr hcr)
-      (fun st hr hcr w h hk => store w h (Or.inr ⟨_, tickMem st hr hcr, hk⟩)) ?_
-    intro nx M' W' s rem calculated protocol hs hc hst hm hw loop hR kept frame changed _
-    refine swapExit_spec hs hc hst hm hw hR (fun w h hk => store w h (Or.inl hk)) ?_
-    intro nx W'' he hc hm hw specified hx hcalc hcast hst exit
-    let d := swapAmountPair q specified.toInt calculated.toInt
-    let res : SwapResult := ⟨swapFinalView v q s, d, s.amountToProtocol, sf, s.credits.reverse⟩
-    have hmodel := finishSwapModel fees guard hn bounds loop hx hcast hcalc
-    rw [← hR.calculated] at hmodel
-    rw [ha] at frame exit hR
-    refine k nx W'' res fee protocol he hc ?_ hw (Or.inr ?_) rfl hR.atp hmodel
-      (swapFinalReads hashes hR.storage exit) ?_ (swapCoreFrameOfLoop frame exit tickMem)
-    · change _ = ptr :: fee :: protocol :: swapDeltaWord (swapAmountPair q specified.toInt calculated.toInt) :: rest
-      rw [packAmountPair]; exact hst
-    · exact fun j hj => (hm j).trans (kept j hj)
-    · intro t ht
-      obtain ⟨st,hr,hcr,htn⟩ := changed t ht
-      rw [← htn]
-      exact tickMem st hr hcr
+  refine poolSwap_walk S hs hc hst hm hw ha hf hlo hap hsp hs1 hs2 ht1 ht2 hp0 hp1 hlp hashes ?_ store k
+  intro v q pf lp sf fees st hr
+  exact ⟨fun go _ => ((reads pf lp sf fees) st hr).1 go, fun cr _ => ((reads pf lp sf fees) st hr).2 cr⟩
+
+/-- An internal swap on the enclosing concrete segment. Every bitmap and crossed-tick key
+comes from bytes actually hashed before its boundary. -/
+theorem poolSwap_segment_spec {nd n mid m : Frame.Run.Node}
+    {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
+    {params ret ptr : U256} {rest : List U256} {key : V4.PoolKey} (S : List Bytes)
+    (hs : SFunc.RunSpine cert nd t_4959_c154 (some mid)) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = liftBase key :: params :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (ha : ctx.recipient = V4.manager) (hf : M.wordAt 64 = ptr)
+    (hlo : 96 ≤ params.toNat) (hap : params.toNat + 160 ≤ ptr.toNat)
+    (hsp : wrapI 24 (M.wordAt (params.toNat + 32)).toNat = key.tickSpacing)
+    (hs1 : 1 ≤ (key.tickSpacing : Int)) (hs2 : (key.tickSpacing : Int) ≤ 32767)
+    (ht1 : -887273 ≤ V4.tick W key) (ht2 : V4.tick W key ≤ 887272)
+    (hp0 : (V4.protocolFee W key) % 4096 ≤ 1000) (hp1 : V4.protocolFee W key / 4096 ≤ 1000)
+    (hlp : V4.lpFee W key ≤ LPFeeLibrary.maxLPFee) (hashes : PoolHashes S (liftBase key))
+    (start : nd ∈ Frame.Run.spine n.run) (finish : m ∈ Frame.Run.spine mid.run)
+    (boundary : (Blanc.Chain.IsCallNode m || Blanc.Chain.IsFinishNode m) = true)
+    (listed : ∀ p ∈ V4.Proof.segPreN n m, p ∈ S)
+    (store : ∀ w, IsSStoreNode w → SwapStoreKey S key (swapEntryParams M params) (SStoreKey w) → P w)
+    (k : SwapCoreReturn S W key M params ptr rest ctx (some mid) Q) :
+    SpineSeg P Q nd (some mid) := by
+  let _ : SpineOrigin := ⟨some n⟩
+  apply SpineSegAt.run (o := (⟨some n⟩ : SpineOrigin))
+  · refine poolSwap_walk S hs hc hst hm hw ha hf hlo hap hsp hs1 hs2 ht1 ht2 hp0 hp1 hlp hashes ?_ store k
+    intro v q pf lp sf fees st hr
+    exact ⟨fun _ witness => listed _ (swapReadWitness_mem_segment witness finish boundary),
+      fun _ witness => listed _ (swapReadWitness_mem_segment witness finish boundary)⟩
+  · intro root he
+    change some n = some root at he
+    cases he
+    obtain ⟨pre, h⟩ := Keys.spine_split_of_mem start
+    exact ⟨pre, h.symm⟩
 
 end Blanc.Lift.UniswapV4.PoolManager

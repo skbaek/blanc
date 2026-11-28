@@ -20,6 +20,8 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift Blanc.CL
 
+variable [origin : SpineOrigin]
+
 /-! ### Reachability, world frame, and tick changes across loop iterations -/
 
 /-- States `s'` reachable from `s` along non-terminating steps of `swapLoop`. -/
@@ -31,6 +33,33 @@ inductive LoopReach (v : PoolView) (q : SwapParams) (pf sf : Nat) :
       swapStep v q pf sf s = some s' →
       LoopReach v q pf sf s' s'' →
       LoopReach v q pf sf s s''
+
+/-- Every nonterminal model step reads a listed bitmap word, and every crossing reads a listed
+tick. A terminating state has no further read obligations. -/
+def LoopReads (S : List Bytes) (pool : U256) (v : PoolView) (q : SwapParams) (pf sf : Nat)
+    (s : SwapState) : Prop :=
+  ∀ st, LoopReach v q pf sf s st →
+    (¬ (st.remaining = 0 ∨ st.sqrtPrice = q.sqrtPriceLimit) →
+      bitmapPreAt pool (stepWordPos v q st) ∈ S) ∧
+    (CrossingIteration v q sf st → tickPreAt pool (stepTickNext v q st) ∈ S)
+
+private theorem LoopReads.terminal {S : List Bytes} {pool : U256} {v : PoolView} {q : SwapParams}
+    {pf sf : Nat} {s : SwapState}
+    (exit : s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit) : LoopReads S pool v q pf sf s := by
+  intro st reach
+  cases reach with
+  | refl => exact ⟨fun h => (h exit).elim, fun h => (h.1 exit).elim⟩
+  | step go _ _ => exact (go exit).elim
+
+private theorem LoopReads.step {S : List Bytes} {pool : U256} {v : PoolView} {q : SwapParams}
+    {pf sf : Nat} {s s' : SwapState}
+    (hs : swapStep v q pf sf s = some s') (bitmap : bitmapPreAt pool (stepWordPos v q s) ∈ S)
+    (tick : StepCrosses v q sf s → tickPreAt pool (stepTickNext v q s) ∈ S)
+    (tail : LoopReads S pool v q pf sf s') : LoopReads S pool v q pf sf s := by
+  intro st reach
+  cases reach with
+  | refl => exact ⟨fun _ => bitmap, fun h => tick h.2⟩
+  | step _ hs' rest => rw [hs] at hs'; cases Option.some.inj hs'; exact tail _ rest
 
 /-- **Multi-step world frame of the swap loop**: transient storage and other accounts are
 unchanged, and storage at `k` of `a` is unchanged unless some reachable crossing step wrote `k`. -/
@@ -142,10 +171,10 @@ private theorem swapLoop_aux (m : Nat) :
         else q.sqrtPriceLimit < Blanc.CL.TickMath.maxSqrtPrice) →
       PoolHashes S s10 →
       (∀ st, LoopReach v q pf sf s st → ¬ (st.remaining = 0 ∨ st.sqrtPrice = q.sqrtPriceLimit) →
-        bitmapPreAt s10 (stepWordPos v q st) ∈ S) →
+        SwapReadWitness endN (bitmapPreAt s10 (stepWordPos v q st)) → bitmapPreAt s10 (stepWordPos v q st) ∈ S) →
       (∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st →
-        tickPreAt s10 (stepTickNext v q st) ∈ S) →
-      (∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st → ∀ w, IsSStoreNode w →
+        SwapReadWitness endN (tickPreAt s10 (stepTickNext v q st)) → tickPreAt s10 (stepTickNext v q st) ∈ S) →
+      (∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st → tickPreAt s10 (stepTickNext v q st) ∈ S → ∀ w, IsSStoreNode w →
         (SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q st)) 1 ∨
           SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q st)) 2) → P w) →
       (∀ nx (M' : Memory) (W' : Jaune.World) (s' : SwapState) (n : Nat) (s0' s3' s7' : U256),
@@ -159,9 +188,10 @@ private theorem swapLoop_aux (m : Nat) :
         LoopWorldFrame ctx.recipient s10 v q pf sf s W W' →
         (∀ t, s'.ticks t ≠ s.ticks t →
           ∃ st, LoopReach v q pf sf s st ∧ CrossingIteration v q sf st ∧ stepTickNext v q st = t) →
+        LoopReads S s10 v q pf sf s →
         (s'.remaining = 0 ∨ s'.sqrtPrice = q.sqrtPriceLimit) →
-        SpineSeg P Q nx endN) →
-      SpineSeg P Q nd endN := by
+        SpineSegAt P Q nx endN) →
+      SpineSegAt P Q nd endN := by
   induction m using Nat.strongRecOn with
   | ind m ih =>
     intro nd endN P Q ctx M W s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 rest
@@ -172,10 +202,10 @@ private theorem swapLoop_aux (m : Nat) :
       (hInT s (LoopReach.refl s))
       (hP s (LoopReach.refl s))
       (fun nx hs' hc' hst' hm' hw' hend => ?_)
-      (fun nx M1 W1 s1' s0' s3' s7' hs' hc' hst' hm' hw' hgo hstep hR1 hMo1 hWK1 => ?_)
+      (fun nx M1 W1 s1' s0' s3' s7' hs' hc' hst' hm' hw' hgo bitmap tick hstep hR1 hMo1 hWK1 => ?_)
     · refine kExit nx M W s 0 s0 s3 s7 hs' hc' hst' hm' hw' ?_ hR
         (fun _ _ => rfl) (LoopWorldFrame.refl _ _ _ _ _ _ _ _)
-        (fun t hne => absurd rfl hne) hend
+        (fun t hne => absurd rfl hne) (LoopReads.terminal hend) hend
       unfold Blanc.CL.swapLoop
       rw [ite_eq_left hend]
     · rcases swapStep_progress hs1 hs2 hsf hlim hi hgo hstep with hend1 | ⟨hi1, hm1lt⟩
@@ -184,13 +214,13 @@ private theorem swapLoop_aux (m : Nat) :
           (fun hcr => False.elim (hcr.1 hend1))
           (fun hcr => False.elim (hcr.1 hend1))
           (fun nx' hs'' hc'' hst'' hm'' hw'' hend' => ?_)
-          (fun _ _ _ _ _ _ _ _ _ _ _ _ hnot _ _ _ _ => False.elim (hnot hend1))
+          (fun _ _ _ _ _ _ _ _ _ _ _ _ hnot _ _ _ _ _ _ => False.elim (hnot hend1))
         refine kExit nx' M1 W1 s1' 1 s0' s3' s7' hs'' hc'' hst'' hm'' hw'' ?_ hR1 hMo1
           (LoopWorldFrame.step hgo hstep hWK1 (LoopWorldFrame.refl _ _ _ _ _ _ _ _))
           (fun t ht => by
             obtain ⟨hcr, htn⟩ := swapStep_ticks_ne hstep ht
             exact ⟨s, LoopReach.refl s, ⟨hgo, hcr⟩, htn⟩)
-          hend'
+          (LoopReads.step hstep bitmap tick (LoopReads.terminal hend1)) hend'
         unfold Blanc.CL.swapLoop
         rw [ite_eq_right hgo, hstep]
         unfold Blanc.CL.swapLoop
@@ -202,11 +232,11 @@ private theorem swapLoop_aux (m : Nat) :
           (fun st hr => hInT st (LoopReach.step hgo hstep hr))
           (fun st hr => hP st (LoopReach.step hgo hstep hr))
           fun nx' M' W' s'' n s0'' s3'' s7'' hs'' hc'' hst'' hm'' hw'' hloop hR' hMo2 hWF2
-            hticks' hend' => ?_
+            hticks' reads' hend' => ?_
         refine kExit nx' M' W' s'' (n + 1) s0'' s3'' s7'' hs'' hc'' hst'' hm'' hw'' ?_ hR'
           (memKeeps_trans hMo1 hMo2)
           (LoopWorldFrame.step hgo hstep hWK1 hWF2)
-          (fun t ht => ?_) hend'
+          (fun t ht => ?_) (LoopReads.step hstep bitmap tick reads') hend'
         · unfold Blanc.CL.swapLoop
           rw [ite_eq_right hgo, hstep]
           exact hloop
@@ -237,10 +267,10 @@ theorem swapLoop_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       else q.sqrtPriceLimit < Blanc.CL.TickMath.maxSqrtPrice)
     (hi : FuelInv q s) (hAp : PoolHashes S s10)
     (hInB : ∀ st, LoopReach v q pf sf s st → ¬ (st.remaining = 0 ∨ st.sqrtPrice = q.sqrtPriceLimit) →
-      bitmapPreAt s10 (stepWordPos v q st) ∈ S)
+      SwapReadWitness endN (bitmapPreAt s10 (stepWordPos v q st)) → bitmapPreAt s10 (stepWordPos v q st) ∈ S)
     (hInT : ∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st →
-      tickPreAt s10 (stepTickNext v q st) ∈ S)
-    (hP : ∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st → ∀ w, IsSStoreNode w →
+      SwapReadWitness endN (tickPreAt s10 (stepTickNext v q st)) → tickPreAt s10 (stepTickNext v q st) ∈ S)
+    (hP : ∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st → tickPreAt s10 (stepTickNext v q st) ∈ S → ∀ w, IsSStoreNode w →
       (SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q st)) 1 ∨
         SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q st)) 2) → P w)
     (kExit : ∀ nx (M' : Memory) (W' : Jaune.World) (s' : SwapState) (n : Nat) (s0' s3' s7' : U256),
@@ -254,9 +284,10 @@ theorem swapLoop_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       LoopWorldFrame ctx.recipient s10 v q pf sf s W W' →
       (∀ t, s'.ticks t ≠ s.ticks t →
         ∃ st, LoopReach v q pf sf s st ∧ CrossingIteration v q sf st ∧ stepTickNext v q st = t) →
+      LoopReads S s10 v q pf sf s →
       (s'.remaining = 0 ∨ s'.sqrtPrice = q.sqrtPriceLimit) →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN :=
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN :=
   swapLoop_aux (fuelMeasure q s) rfl hi hs hc hst hm hw hR hs1 hs2 hsf hlim hAp hInB hInT hP kExit
 
 /-- **The full `Pool.swap` loop evaluated at `Blanc.CL.swapFuel`.** Connects `swapLoop_spec`
@@ -276,10 +307,10 @@ theorem swapLoop_spec_fuel {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       else q.sqrtPriceLimit < Blanc.CL.TickMath.maxSqrtPrice)
     (hi : FuelInv q s) (hAp : PoolHashes S s10)
     (hInB : ∀ st, LoopReach v q pf sf s st → ¬ (st.remaining = 0 ∨ st.sqrtPrice = q.sqrtPriceLimit) →
-      bitmapPreAt s10 (stepWordPos v q st) ∈ S)
+      SwapReadWitness endN (bitmapPreAt s10 (stepWordPos v q st)) → bitmapPreAt s10 (stepWordPos v q st) ∈ S)
     (hInT : ∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st →
-      tickPreAt s10 (stepTickNext v q st) ∈ S)
-    (hP : ∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st → ∀ w, IsSStoreNode w →
+      SwapReadWitness endN (tickPreAt s10 (stepTickNext v q st)) → tickPreAt s10 (stepTickNext v q st) ∈ S)
+    (hP : ∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st → tickPreAt s10 (stepTickNext v q st) ∈ S → ∀ w, IsSStoreNode w →
       (SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q st)) 1 ∨
         SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q st)) 2) → P w)
     (kExit : ∀ nx (M' : Memory) (W' : Jaune.World) (s' : SwapState) (s0' s3' s7' : U256),
@@ -293,12 +324,13 @@ theorem swapLoop_spec_fuel {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       LoopWorldFrame ctx.recipient s10 v q pf sf s W W' →
       (∀ t, s'.ticks t ≠ s.ticks t →
         ∃ st, LoopReach v q pf sf s st ∧ CrossingIteration v q sf st ∧ stepTickNext v q st = t) →
+      LoopReads S s10 v q pf sf s →
       (s'.remaining = 0 ∨ s'.sqrtPrice = q.sqrtPriceLimit) →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   refine swapLoop_spec hs hc hst hm hw hR hs1 hs2 hsf hlim hi hAp hInB hInT hP
-    fun nx M' W' s' n s0' s3' s7' hs' hc' hst' hm' hw' hloop hR' hMo hWF hticks hend => ?_
-  refine kExit nx M' W' s' s0' s3' s7' hs' hc' hst' hm' hw' ?_ hR' hMo hWF hticks hend
+    fun nx M' W' s' n s0' s3' s7' hs' hc' hst' hm' hw' hloop hR' hMo hWF hticks reads hend => ?_
+  refine kExit nx M' W' s' s0' s3' s7' hs' hc' hst' hm' hw' ?_ hR' hMo hWF hticks reads hend
   by_cases hn : n ≤ swapFuel
   · exact (swapLoop_mono hn (by rw [hloop]; intro e; cases e)).trans hloop
   · have hle : swapFuel ≤ n := by omega

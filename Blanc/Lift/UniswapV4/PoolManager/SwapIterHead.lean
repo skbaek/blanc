@@ -14,6 +14,8 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 open Jaune Blanc.Lift Blanc.Lift.WordBits Jaune.WordRepresentation
 open Blanc.CL Blanc.CL.SwapMath Blanc.CL.TickMath
 
+variable [origin : SpineOrigin]
+
 /-! ### `getSqrtPriceTarget` on the bytes: the `xor`-select -/
 
 theorem U256.mul_one_bytes (a : U256) : a * Bytes.toU256 [1] = a :=
@@ -81,8 +83,8 @@ theorem seg93 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       MemHas M' s2 s9 s11 { mv with pNext := pN } →
       getSqrtPriceAtTick tn = some pN.toNat → pN.toNat < 2 ^ 160 →
       T.toNat = getSqrtPriceTarget zf pN.toNat lim → T.toNat < 2 ^ 160 →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   have hA := L.addrs
   have L0 := L
   obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := L
@@ -152,8 +154,8 @@ theorem seg92 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
         s11 :: rest →
       nx.start.state.memory.ByteEq M' → nx.start.state.world = W →
       MemHas M' s2 s9 s11 { mv with tn := TN } →
-      TN.toInt = (if 887272 ≤ x then 887272 else x) → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      TN.toInt = (if 887272 ≤ x then 887272 else x) → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   have hA := L.addrs
   have L0 := L
   obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := L
@@ -205,8 +207,8 @@ theorem segHead {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.state.memory.ByteEq M' → nx.start.state.world = W →
       MemHas M' s2 s9 s11 { mv with init := (initW.eqCheck 0).eqCheck 0, tn := TN } →
       TN.toInt = (if tickW.toInt ≤ -887272 then -887272 else if 887272 ≤ tickW.toInt then 887272
-        else tickW.toInt) → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+        else tickW.toInt) → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   have hA := L.addrs
   have L0 := L
   obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := L

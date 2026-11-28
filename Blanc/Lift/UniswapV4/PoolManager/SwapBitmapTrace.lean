@@ -136,6 +136,29 @@ theorem bitmapSearch_hashedBefore {nd : Frame.Run.Node} {endN : Option Frame.Run
         rw [scratch_pair_bytes hm2 hm3, h5, hwp, bitmapPreAt, mapPre, wordOf_toNat]
         exact List.mem_singleton_self _
 
+/-- The bitmap hash observed at the start of the loop body, in model coordinates. -/
+theorem bitmapBody_trace {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+    {ctx : CallContext} {M : Memory} {W : Jaune.World}
+    {s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 : U256} {rest : List U256}
+    {v : Blanc.CL.PoolView} {q : Blanc.CL.SwapParams} {pf sf : Nat}
+    {s : Blanc.CL.SwapState} {S : List Bytes}
+    (hs : SFunc.RunSpine cert nd t_4ae1_c89 endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack =
+      s0 :: s1 :: s2 :: s3 :: s4 :: s5 :: s6 :: s7 :: s8 :: s9 :: s10 :: s11 :: rest)
+    (hm : nd.start.state.memory.ByteEq M)
+    (hR : LoopRel S ctx.recipient W M s0 s2 s3 s5 s6 s7 s8 s9 s10 s11 v q pf sf s)
+    (hsp : 1 ≤ v.tickSpacing) :
+    SpineHist (NodeOb.hashedBefore (bitmapPreAt s10 (stepWordPos v q s))) [] nd := by
+  obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := hR.layout
+  have trace := bitmapSearch_hashedBefore hs hc hst hm (by omega) (by omega)
+    (by omega) (by omega) rfl rfl (by rw [hR.spacing]; omega)
+  have hz : decide (s8 = 0) = q.zeroForOne := by
+    cases h : q.zeroForOne
+    · exact decide_eq_false fun he => Bool.noConfusion (h.symm.trans (hR.zf.mp he))
+    · exact decide_eq_true (hR.zf.mpr h)
+  rw [hR.tick, hR.spacing, hz] at trace
+  exact trace
+
 /-- A loop body on a concrete segment contributes the bitmap preimage of its model state. -/
 theorem bitmapRead_mem_segment {n nd m : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {ctx : CallContext} {M : Memory} {W : Jaune.World}
@@ -149,15 +172,27 @@ theorem bitmapRead_mem_segment {n nd m : Frame.Run.Node} {endN : Option Frame.Ru
     (hR : LoopRel S ctx.recipient W M s0 s2 s3 s5 s6 s7 s8 s9 s10 s11 v q pf sf s)
     (hsp : 1 ≤ v.tickSpacing) (ha : nd ∈ Frame.Run.spine n.run)
     (hend : m ∈ Frame.Run.spine nd.run) (hcf : (IsCallNode m || IsFinishNode m) = true) :
-    bitmapPreAt s10 (stepWordPos v q s) ∈ V4.Proof.segPreN n m := by
-  obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := hR.layout
-  have trace := bitmapSearch_hashedBefore hs hc hst hm (by omega) (by omega)
-    (by omega) (by omega) rfl rfl (by rw [hR.spacing]; omega)
-  have hz : decide (s8 = 0) = q.zeroForOne := by
-    cases h : q.zeroForOne
-    · exact decide_eq_false fun he => Bool.noConfusion (h.symm.trans (hR.zf.mp he))
-    · exact decide_eq_true (hR.zf.mpr h)
-  rw [hR.tick, hR.spacing, hz] at trace
-  exact observedHash_mem_segment trace ha hend hcf
+    bitmapPreAt s10 (stepWordPos v q s) ∈ V4.Proof.segPreN n m :=
+  observedHash_mem_segment (bitmapBody_trace hs hc hst hm hR hsp) ha hend hcf
+
+/-- A hash observed on this lifted execution while its internal caller's return point is fixed. -/
+def SwapReadWitness [origin : SpineOrigin] (endN : Option Frame.Run.Node) (p : Bytes) : Prop :=
+  ∃ (a : Frame.Run.Node) (f : SFunc), origin.At a ∧ SFunc.RunSpine cert a f endN ∧
+    SpineHist (NodeOb.hashedBefore p) [] a
+
+/-- A witnessed read inside a returning internal call occurs in the enclosing segment when
+its caller returns before the segment boundary. -/
+theorem swapReadWitness_mem_segment {n mid m : Frame.Run.Node} {p : Bytes}
+    (hw : @SwapReadWitness ⟨some n⟩ (some mid) p) (hm : m ∈ Frame.Run.spine mid.run)
+    (hcf : (IsCallNode m || IsFinishNode m) = true) : p ∈ V4.Proof.segPreN n m := by
+  obtain ⟨a, f, ha, run, trace⟩ := hw
+  have here : (⟨some a⟩ : SpineOrigin).At a := by
+    intro b he
+    change some a = some b at he
+    cases he
+    exact List.suffix_rfl
+  have hmid := run.returnAt here a rfl
+  exact observedHash_mem_segment trace ((ha n rfl).subset (spine_self_mem a))
+    (hmid.subset hm) hcf
 
 end Blanc.Lift.UniswapV4.PoolManager

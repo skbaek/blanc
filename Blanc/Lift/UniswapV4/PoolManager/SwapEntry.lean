@@ -38,7 +38,7 @@ theorem directionFeeWord_value (slot : U256) (forward : Bool) :
 
 /-- The `Pool.swap` entry reaches the common fee calculation with the allocator's
 exact memory image, the original world, the pool's slot0 and the selected protocol fee. -/
-theorem swapEntryPrefix_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+theorem swapEntryPrefix_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {base params ret ptr : U256} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_4959_c154 endN) (hc : nd.start.context = ctx)
@@ -52,8 +52,8 @@ theorem swapEntryPrefix_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node
       nx.start.state.stack = ret :: params :: (ptr + Bytes.toU256 [32]) :: (ptr + Bytes.toU256 [64]) ::
         ptr :: directionFeeWord slot (decide (raw ≠ 0)) :: 0 :: raw.eqCheck 0 :: slot :: base :: ptr :: rest →
       nx.start.state.memory.ByteEq N → nx.start.state.world = W →
-      ptr.toNat + 96 < 2 ^ 64 → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      ptr.toNat + 96 < 2 ^ 64 → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   dsimp only [t_4959_c154] at hs
   step_w_all
   norm_stack hst
@@ -164,7 +164,7 @@ theorem c172_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Fram
 
 /-- At the join after LP fee selection, c84 either forwards the LP fee or
 combines the two fees and reaches the exact-output guard at 0x4a07. -/
-theorem swapFeeJoin_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+theorem swapFeeJoin_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {lp price ret params amount zero result pf : U256} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_49fd_c84 endN) (hc : nd.start.context = ctx)
@@ -176,8 +176,8 @@ theorem swapFeeJoin_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.state.memory.ByteEq M → nx.start.state.world = W →
       (feeW.and mask24W).toNat =
         (if pf.toNat = 0 then lp.toNat else ProtocolFeeLibrary.calculateSwapFee pf.toNat lp.toNat) →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   dsimp only [t_49fd_c84] at hs
   step_w_all
   have hmask : (pf.and (Bytes.toU256 [255,255])).toNat = pf.toNat := by
@@ -225,7 +225,7 @@ private theorem override_guard (x : U256) :
 
 /-- The result is populated from pool storage, and the LP fee handed to the
 fee calculation agrees with the model's stored-or-validated-override choice. -/
-theorem swapLpSelect_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+theorem swapLpSelect_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {ret params ptr pf dir slot base : U256} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_499a_c84 endN) (hc : nd.start.context = ctx)
@@ -239,8 +239,8 @@ theorem swapLpSelect_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
         0 :: ptr :: pf :: 0 :: dir :: slot :: base :: ptr :: rest →
       nx.start.state.memory.ByteEq N → nx.start.state.world = W → lp.toNat < 2^24 →
       (if LPFeeLibrary.isOverride o then LPFeeLibrary.removeOverrideFlagAndValidate o
-        else some (Blanc.Chain.bits slot.toNat 208 24)) = some lp.toNat → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+        else some (Blanc.Chain.bits slot.toNat 208 24)) = some lp.toNat → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   dsimp only [t_499a_c84] at hs
   step_w_all
   norm_stack hst
@@ -293,7 +293,7 @@ theorem swapLpSelect_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
 
 /-- From the deployed Pool.swap entry through fee selection, both the directional
 protocol fee and the combined fee agree with swapFees, including override validation. -/
-theorem swapEntryFees_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+theorem swapEntryFees_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {base params ret ptr : U256} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_4959_c154 endN) (hc : nd.start.context = ctx)
@@ -310,8 +310,8 @@ theorem swapEntryFees_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.state.memory.ByteEq N → nx.start.state.world = W → ptr.toNat + 96 < 2^64 →
       swapFees (Blanc.Chain.bits slot.toNat 184 24) (decide (raw ≠ 0))
         (Blanc.Chain.bits slot.toNat 208 24) (N.wordAt (params + Bytes.toU256 [128]).toNat).toNat =
-        some (pf.toNat, lp, (fee.and mask24W).toNat) → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+        some (pf.toNat, lp, (fee.and mask24W).toNat) → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   apply swapEntryPrefix_spec hs hc hst hm hw hf
   intro nx hs hc init raw slot hst hm hw hb
   apply swapLpSelect_spec hs hc hst hm hw

@@ -19,6 +19,7 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift Blanc.Lift.WordBits Jaune.WordRepresentation
 
+
 /-- One-argument entry rule of the callee tree `g`. -/
 def EntryRule1 (g : SFunc) (pre : U256 → Prop) (R : U256 → U256 → Prop) : Prop :=
   ∀ (nd : Frame.Run.Node) (endN : Option Frame.Run.Node) (P : Frame.Run.Node → Prop)
@@ -49,6 +50,8 @@ def EntryRule3 (g : SFunc) (pre : U256 → U256 → U256 → Prop)
 
 section Calls
 
+variable [origin : SpineOrigin]
+
 variable {nd : Frame.Run.Node} {kIdx : Nat} {g f : SFunc} {endN : Option Frame.Run.Node}
   {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {d retA : U256} {rest : List U256}
   {mem : Memory} {W : Jaune.World}
@@ -61,8 +64,8 @@ theorem cpsW_call1 {pre : U256 → Prop} {R : U256 → U256 → Prop} {x : U256}
     (hmem : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (k : ∀ nx r, R x r → SFunc.RunSpine cert nx f endN → nx.start.context = ctx →
       nx.start.state.stack = r :: rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN :=
+      nx.start.state.world = W → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN :=
   cpsW_call_rule (args := [x]) (R := R x) hmk hg
     (fun nx endK hs' _ hst' hm' => hrule nx endK P x retA rest mem hpre hs' hst' hm')
     hs hctx hst hmem hw k
@@ -75,8 +78,8 @@ theorem cpsW_call2 {pre : U256 → U256 → Prop} {R : U256 → U256 → U256 �
     (hmem : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (k : ∀ nx r, R x y r → SFunc.RunSpine cert nx f endN → nx.start.context = ctx →
       nx.start.state.stack = r :: rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN :=
+      nx.start.state.world = W → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN :=
   cpsW_call_rule (args := [x, y]) (R := R x y) hmk hg
     (fun nx endK hs' _ hst' hm' => hrule nx endK P x y retA rest mem hpre hs' hst' hm')
     hs hctx hst hmem hw k
@@ -90,8 +93,8 @@ theorem cpsW_call3 {pre : U256 → U256 → U256 → Prop} {R : U256 → U256 �
     (hmem : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (k : ∀ nx r, R x y z r → SFunc.RunSpine cert nx f endN → nx.start.context = ctx →
       nx.start.state.stack = r :: rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN :=
+      nx.start.state.world = W → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN :=
   cpsW_call_rule (args := [x, y, z]) (R := R x y z) hmk hg
     (fun nx endK hs' _ hst' hm' => hrule nx endK P x y z retA rest mem hpre hs' hst' hm')
     hs hctx hst hmem hw k

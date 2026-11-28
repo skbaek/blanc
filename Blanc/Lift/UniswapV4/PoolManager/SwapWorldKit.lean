@@ -12,6 +12,8 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift
 
+variable [origin : SpineOrigin]
+
 /-- The entries of the swap allocator, fee check and iteration callees, closed under their own calls: every
 returning path keeps the world. -/
 def noWorldWriteEntries : List Nat :=
@@ -41,8 +43,10 @@ theorem cpsW_callNext {nd : Frame.Run.Node} {kIdx : Nat} {f : SFunc}
       nx.start.context = ctx → nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
       (∃ S1, S1.length = e.rets ∧ mid.start.state.stack = S1 ++ rest.drop e.frame.length) →
       mid.start.context = ctx → Qk nx mid → mid.start.state.world = W →
-      SFunc.RunSpine cert mid f endN → SpineSeg P Q mid endN) :
-    SpineSeg P Q nd endN := by
+      SFunc.RunSpine cert mid f endN → SpineSegAt P Q mid endN) :
+    SpineSegAt P Q nd endN := by
+  apply SpineSegAt.of_at
+  intro ha
   cases hs with
   | callHalt d' hg hop hpn pb hs' =>
     have hc' := (parentNext_context hpn).trans hctx
@@ -66,7 +70,8 @@ theorem cpsW_callNext {nd : Frame.Run.Node} {kIdx : Nat} {f : SFunc}
     have hmctx := hs1.end_context.1.trans hc'
     have hmw : mid.start.state.world = W :=
       ((hs1.world_eq_of_entry entriesNoWorldWrite_ok hmk hg).trans (PopBurn.world_eq pb)).trans hw
-    have hres := hcont _ mid e he hc' hst1 hm1 hstk' hmctx (hc.2 _ rfl) hmw hs2
+    have hres := SpineSegAt.run (hcont _ mid e he hc' hst1 hm1 hstk' hmctx (hc.2 _ rfl) hmw hs2)
+      (hs1.returnAt (ha.next hpn))
     refine spineSeg_step_non_sstore hop (by intro h; cases h) hpn ⟨fun hend => ?_, hres.2⟩
     exact hc.1 (fun m hm => by obtain ⟨rfl⟩ := Option.some.inj hm; exact hres.1 hend)
 

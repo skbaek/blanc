@@ -13,7 +13,7 @@ open Jaune Blanc.Lift Blanc.Lift.WordBits Blanc.CL
 
 /-- Executions that continue past the fee guard satisfy the model's exact-output
 condition, with the amount read as a signed word. -/
-theorem swapExactOutGuard_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+theorem swapExactOutGuard_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {fee price ret params remaining calculated ptr : U256} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_4a07_c85 endN) (hc : nd.start.context = ctx)
@@ -23,8 +23,8 @@ theorem swapExactOutGuard_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.No
       nx.start.state.stack = ptr :: fee :: price :: ret :: params :: remaining :: calculated :: fee :: rest →
       nx.start.state.memory.ByteEq M → nx.start.state.world = W →
       ¬ (SwapMath.maxSwapFee ≤ (fee.and (Bytes.toU256 [255,255,255])).toNat ∧
-        0 < (M.wordAt params.toNat).toInt) → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+        0 < (M.wordAt params.toNat).toInt) → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   dsimp only [t_4a07_c85] at hs
   step_w_all
   norm_stack hst
@@ -38,7 +38,7 @@ theorem swapExactOutGuard_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.No
     step_w_all
     apply cpsW_branchTo hs hc hst hm hw
     · intro nx _ hs _ _ _ _
-      exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+      exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
     · intro nx g hn hg hs hc hst hm hw
       rw [show cert.prog[86]? = some t_4a1a_c86 from rfl] at hg
       obtain ⟨rfl⟩ := Option.some.inj hg
@@ -47,7 +47,7 @@ theorem swapExactOutGuard_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.No
 
 /-- Zero input returns the allocated result and fee, and zero protocol amount and
 balance delta. Nonzero input proceeds to the direction-specific price guard. -/
-theorem swapAmountGuard_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+theorem swapAmountGuard_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {ptr fee price ret params remaining calculated pf protocol dir slot base : U256} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_4a1a_c86 endN) (hc : nd.start.context = ctx)
@@ -61,8 +61,8 @@ theorem swapAmountGuard_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node
       nx.start.state.stack = ptr :: fee :: price :: ret :: params :: remaining :: calculated :: fee ::
         pf :: protocol :: dir :: slot :: base :: ptr :: rest →
       nx.start.state.memory.ByteEq M → nx.start.state.world = W →
-      M.wordAt params.toNat ≠ 0 → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      M.wordAt params.toNat ≠ 0 → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   dsimp only [t_4a1a_c86] at hs
   step_w_all
   apply cpsW_branch hs hc hst hm hw
@@ -73,6 +73,8 @@ theorem swapAmountGuard_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node
     dsimp only [t_5684_c86] at hs
     step_w_all
     norm_stack hst
+    apply SpineSegAt.of_at
+    intro _
     apply cps_ret hs hst hm
     intro nx he hctx hstk hmem
     subst endN
@@ -81,7 +83,7 @@ theorem swapAmountGuard_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node
 
 
 /-- Both price-limit comparisons are strict on a swap reaching the step allocator. -/
-theorem swapPriceGuard_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+theorem swapPriceGuard_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {ptr fee price ret params remaining calculated pf protocol dir slot base : U256} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_4a22_c86 endN) (hc : nd.start.context = ctx)
@@ -93,8 +95,8 @@ theorem swapPriceGuard_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
         slot :: base :: ptr :: rest → nx.start.state.memory.ByteEq M → nx.start.state.world = W →
       let limit := ((M.wordAt (params + Bytes.toU256 [96]).toNat).and mask160W).toNat
       (if dir = 0 then TickMath.minSqrtPrice < limit ∧ limit < price.toNat
-        else price.toNat < limit ∧ limit < TickMath.maxSqrtPrice) → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+        else price.toNat < limit ∧ limit < TickMath.maxSqrtPrice) → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   dsimp only [t_4a22_c86] at hs
   step_w_all
   apply cpsW_branch hs hc hst hm hw
@@ -120,11 +122,11 @@ theorem swapPriceGuard_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       · intro nx g _ hg hs _ _ _ _
         rw [show cert.prog[116]? = some t_55c2_c116 from rfl] at hg
         obtain ⟨rfl⟩ := Option.some.inj hg
-        exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+        exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
     · intro nx g _ hg hs _ _ _ _
       rw [show cert.prog[117]? = some t_55ed_c117 from rfl] at hg
       obtain ⟨rfl⟩ := Option.some.inj hg
-      exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+      exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
   · intro nx hd hs hc hst hm hw
     dsimp only [t_5624_c86] at hs
     step_w_all
@@ -151,11 +153,11 @@ theorem swapPriceGuard_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       · intro nx g _ hg hs _ _ _ _
         rw [show cert.prog[116]? = some t_55c2_c116 from rfl] at hg
         obtain ⟨rfl⟩ := Option.some.inj hg
-        exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+        exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
     · intro nx g _ hg hs _ _ _ _
       rw [show cert.prog[117]? = some t_55ed_c117 from rfl] at hg
       obtain ⟨rfl⟩ := Option.some.inj hg
-      exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+      exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
 
 
 /-- The step allocator advances the free pointer by eight words and clears its
@@ -173,7 +175,7 @@ def swapStepClear (M : Memory) (stepPtr : U256) : Memory :=
 
 /-- Successful step allocation reaches the loop header with the exact frame
 and all eight memory words initialized, in either direction. -/
-theorem swapStepAlloc_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+theorem swapStepAlloc_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {ret params remaining calculated fee pf protocol dir slot base ptr stepPtr : U256} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_4a75_c87 endN) (hc : nd.start.context = ctx)
@@ -187,8 +189,8 @@ theorem swapStepAlloc_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       let growth := sget W ctx.recipient (if dir = 0 then base + 1 else base + 2)
       nx.start.state.memory.ByteEq ((swapStepClear M stepPtr).write
         (stepPtr + Bytes.toU256 [224]).toNat growth.toBytes) →
-      nx.start.state.world = W → stepPtr.toNat + 256 < 2^64 → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      nx.start.state.world = W → stepPtr.toNat + 256 < 2^64 → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   dsimp only [t_4a75_c87] at hs
   step_w_all
   norm_stack hst
@@ -239,6 +241,6 @@ theorem swapStepAlloc_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       rw [ite_eq_right hd]
       exact hm
   · intro nx _ hs _ _ _ _
-    exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+    exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
 
 end Blanc.Lift.UniswapV4.PoolManager

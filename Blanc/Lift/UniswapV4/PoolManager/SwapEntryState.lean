@@ -208,7 +208,7 @@ theorem swapInitialRel {S : List Bytes} {W : Jaune.World} {key : V4.PoolKey}
 
 /-- The concrete entry either returns the model's zero swap or establishes the
 model's first iteration at the deployed loop header, with all its price guards. -/
-theorem swapEntryRun_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+theorem swapEntryRun_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {params ret ptr : U256} {rest : List U256} {key : V4.PoolKey} (S : List Bytes)
     (hs : SFunc.RunSpine cert nd t_4959_c154 endN) (hc : nd.start.context = ctx)
@@ -243,7 +243,7 @@ theorem swapEntryRun_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       q.amountSpecified ≠ 0 →
       (if q.zeroForOne then TickMath.minSqrtPrice < q.sqrtPriceLimit ∧ q.sqrtPriceLimit < v.sqrtPrice
         else v.sqrtPrice < q.sqrtPriceLimit ∧ q.sqrtPriceLimit < TickMath.maxSqrtPrice) →
-      SpineSeg P Q nx endN) : SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) : SpineSegAt P Q nd endN := by
   apply swapEntryFees_spec hs hc hst hm hw hf
   intro nx fee pf lp hs hc init raw slot N hst hm hw hi fees
   let v := V4.poolView W key
