@@ -4,6 +4,7 @@ import Blanc.Uniswap.V4.Proof.SegmentClearDeployed
 import Blanc.Uniswap.V4.Proof.SegmentConfig
 import Blanc.Uniswap.V4.Proof.SegmentClaimPermission
 import Blanc.Uniswap.V4.Proof.SegmentClaimTransfer
+import Blanc.Uniswap.V4.Proof.SegmentFeeConfig
 
 /-! Assemble manager accounting from the selectors permitted by the actual runtime. -/
 
@@ -32,17 +33,18 @@ theorem managerSelectorWord_toNat (ctx : CallContext) :
     calldataWord_shr_of_selector rfl bound
   rw [word, U256.toNat_toU256_of_lt (by omega)]
 
-/-- Selectors already proved, including the read-only group, clear, configuration setters,
-ERC-6909 claim permissions, and ERC-6909 claim transfers. -/
+/-- Selectors already proved, including the read-only group, clear, configuration and pool fee
+setters, ERC-6909 claim permissions, and ERC-6909 claim transfers. -/
 private def selectorClosed (sel : U256) : Bool :=
   decide (GetterSelector sel.toNat) || decide (ClaimPermissionSelector sel.toNat) ||
     sel == Nat.toU256 0x80f0b44c || sel == Nat.toU256 0x2d771389 || sel == Nat.toU256 0xf2fde38b ||
-    sel == Nat.toU256 0x095bcdb6 || sel == Nat.toU256 0xfe99049a
+    sel == Nat.toU256 0x095bcdb6 || sel == Nat.toU256 0xfe99049a ||
+    sel == Nat.toU256 0x7e87ce7d || sel == Nat.toU256 0x52759651
 
 private theorem rules_of_closed {F : Frame.Run.Node} (closed : selectorClosed (managerSelectorWord F.start.context) = true) :
     SegmentRulesAt F := by
   simp only [selectorClosed, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at closed
-  rcases closed with ((((((getter | perm) | clear) | controller) | owner) | claimTransfer) | claimTransferFrom)
+  rcases closed with ((((((((getter | perm) | clear) | controller) | owner) | claimTransfer) | claimTransferFrom) | feeProto) | feeLP)
   · rw [managerSelectorWord_toNat] at getter
     exact getterSelector_segmentRules getter
   · rw [managerSelectorWord_toNat] at perm
@@ -54,6 +56,8 @@ private theorem rules_of_closed {F : Frame.Run.Node} (closed : selectorClosed (m
     rw [← managerSelectorWord_toNat, claimTransfer, U256.toNat_toU256_of_lt (by decide)]
   · refine segmentRulesAt_claimTransfer (Or.inr ?_)
     rw [← managerSelectorWord_toNat, claimTransferFrom, U256.toNat_toU256_of_lt (by decide)]
+  · exact segmentRulesAt_setProtocolFee feeProto
+  · exact segmentRulesAt_updateDynamicLPFee feeLP
 
 /-- Selectors left to verify in the full segment-accounting theorem. -/
 def remainingSegmentSelectors : List U256 := managerSelectors.filter (fun sel => !selectorClosed sel)
