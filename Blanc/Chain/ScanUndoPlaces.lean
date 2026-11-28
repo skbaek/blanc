@@ -345,6 +345,14 @@ theorem scan_split (m tok : Address) (bal : World → Nat) (start : Nat) (hist :
     exact key _ h2
 
 
+/-- A return boundary is no tip and no visit. -/
+theorem exit_point_shape (hist : History) (j : Nat) (pt : Point) (hj : hist.points[j]? = some pt)
+    (hc : pt.closes = true) : pt.tip = false ∧ pt.visit = none := by
+  obtain ⟨-, -, -, -, -, -, -, w, -, o, rfl⟩ := exit_in_root hist j pt hj hc
+  unfold eventPoint
+  dsimp only
+  split <;> exact ⟨rfl, rfl⟩
+
 /-! ## An undone child, at the places -/
 
 /-- **An undone child's return boundary, at the places of a history** (any holder, token, balance
@@ -361,7 +369,8 @@ theorem undo_scan (m tok : Address) (bal : World → Nat) (start : Nat) (hist : 
       a < b ∧ (hist.pt a).visit = some w ∧ w.node.head = .callRan f cr raw pc st ∧
       Frame.settlementCommits f raw = false ∧ (hist.pt a).kept = true ∧
       hist.world b = st.world ∧ (hist.pt b).openFrames = (hist.pt a).openFrames ∧
-      (∀ j : hist.Place, a < j → j < b → (hist.pt j).kept = false) ∧
+      (∀ j : hist.Place, a < j → j < b → (hist.pt j).kept = false ∧ (hist.pt j).tip = false ∧
+        ∀ v, (hist.pt j).visit = some v → v.kept = false) ∧
       ∃ (e : Open) (T1 M1 : List Open) (e1 : Open),
         (scanAt m tok bal start hist.points a.val).stack = e :: T1 ∧
         (∀ x ∈ (scanAt m tok bal start hist.points a.val).closed, x.sp.atEntry = true) ∧
@@ -488,16 +497,81 @@ theorem undo_scan (m tok : Address) (bal : World → Nat) (start : Nat) (hist : 
       show j.val - A.length = (j.val - A.length - 1) + 1 by have : A.length < j.val := haj; omega,
       List.getElem?_cons_succ, List.getElem?_append_left hjv] at h
     obtain ⟨o', ev, hev, hpe⟩ := eventPoints_getElem bn c childE o1 _ _ h
-    cases hj : (hist.pt j).kept
-    · rfl
-    · rw [hpe] at hj
-      have hk2 := (eventPoint_kept bn c o' ev hj).1
-      have hf := eventsFrom_kept cn.run cn.exit rfl _ _ _ _ _ ev (List.mem_of_getElem? hev) hk2
-      rw [Bool.and_eq_true_iff, hcom] at hf
-      cases hf.2
+    have hevk : eventKept ev = false := by
+      cases hk2 : eventKept ev
+      · rfl
+      · have hf := eventsFrom_kept cn.run cn.exit rfl _ _ _ _ _ ev (List.mem_of_getElem? hev) hk2
+        rw [Bool.and_eq_true_iff, hcom] at hf
+        cases hf.2
+    refine ⟨?_, ?_, fun v hv => ?_⟩
+    · cases hj : (hist.pt j).kept
+      · rfl
+      · rw [hpe] at hj
+        rw [(eventPoint_kept bn c o' ev hj).1] at hevk
+        cases hevk
+    · rw [hpe]
+      cases ev with
+      | visit v => rfl
+      | exit w' => unfold eventPoint; dsimp only; split <;> rfl
+    · rw [hpe] at hv
+      obtain ⟨rfl, -⟩ := eventPoint_visit bn c o' ev v hv
+      exact hevk
   · rw [hscanA, hcla]; exact atEntry_of_core hM1a true hM0
   · rw [hscanB]; exact hrest (by rw [← hpb]; exact hres)
   · rw [hscanB]; exact hcl
 
+
+/-! ## The world an undone child leaves -/
+
+/-- **A call child's checkpoint is the call site's world** (state and transient storage): the call
+operations write nothing before they spawn (`call_entry_world`'s first half). -/
+theorem checkpoint_call_world {r : Frame.Running} {child : Frame} {p : Pending} {pc : Nat}
+    (hs : step r = .ok (.spawn child p pc)) (hk : child.message.kind = .call) :
+    child.checkpoint.world.state = r.state.world.state ∧
+      child.checkpoint.world.transientStorage = r.state.world.transientStorage := by
+  obtain ⟨x, hx⟩ := step_spawn_message hs
+  let R : State → TransientStorage → Prop := fun st τ =>
+    st = r.state.world.state ∧ τ = r.state.world.transientStorage
+  have h0 : WK R r.state := ⟨rfl, rfl⟩
+  cases x with
+  | call => have h := @call_open_wk R r.context r.state h0; rw [hx] at h; exact h
+  | callcode => have h := @callcode_open_wk R r.context r.state h0; rw [hx] at h; exact h
+  | delegatecall => have h := @delegatecall_open_wk R r.context r.state h0; rw [hx] at h; exact h
+  | staticcall => have h := @staticcall_open_wk R r.context r.state h0; rw [hx] at h; exact h
+  | create =>
+    have h := message_create_kind r.context r.state; rw [hx] at h
+    exact absurd (h.symm.trans hk) (by intro hc; cases hc)
+  | create2 =>
+    have h := message_create2_kind r.context r.state; rw [hx] at h
+    exact absurd (h.symm.trans hk) (by intro hc; cases hc)
+
+/-- **The world after an undone child** (H7 sharpened for calls): the resumed caller has the call
+site's transient storage, and every account's storage and balance as at the site, except, for a
+creation, the creator's when it holds no code (Jaune's nonce increment could then erase it). -/
+theorem undo_world {n : Frame.Run.Node} {f : Frame} {cr : Frame.Running} {raw : Except Fault Frame.Exit}
+    {pc : Nat} {st : Frame.State} (hh : n.head = .callRan f cr raw pc st)
+    (hc : Frame.settlementCommits f raw = false) :
+    st.world.transientStorage = n.start.state.world.transientStorage ∧
+      ∀ x, (f.message.kind = .call ∨ x ≠ n.start.context.recipient ∨
+          (n.start.state.world.state.get n.start.context.recipient).code.size ≠ 0) →
+        (st.world.state.get x).storage = (n.start.state.world.state.get x).storage ∧
+          (st.world.state.get x).balance = (n.start.state.world.state.get x).balance := by
+  obtain ⟨h1, h2, h3⟩ := restore_skip n f cr raw pc st hh hc
+  refine ⟨h1, fun x hx => ?_⟩
+  rcases hx with hk | hne | hcode
+  · have hsw : st.world = f.checkpoint.world :=
+      ((return_keeps n.start.context.recipient n f cr raw pc st hh).2) hc
+    have hsp : spawnOf (bare n) = some ⟨f, raw >>= settle f, false, Frame.settlementCommits f raw⟩ := by
+      unfold spawnOf bare; dsimp only; rw [hh]
+    obtain ⟨pend, pc', hs⟩ := spawnOf_step hsp
+    have hcw := (checkpoint_call_world hs hk).1
+    rw [hsw]
+    show (f.checkpoint.world.state.get x).storage = _ ∧ (f.checkpoint.world.state.get x).balance = _
+    rw [hcw]
+    exact ⟨rfl, rfl⟩
+  · rw [h2 x hne]; exact ⟨rfl, rfl⟩
+  · by_cases hx : x = n.start.context.recipient
+    · subst hx; exact ⟨(h3 hcode).1, (h3 hcode).2.2⟩
+    · rw [h2 x hx]; exact ⟨rfl, rfl⟩
 
 end Blanc.Chain
