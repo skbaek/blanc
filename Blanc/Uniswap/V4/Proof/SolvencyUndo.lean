@@ -201,7 +201,7 @@ theorem wordsEq_of_accounts {w w' : World} (ht : w'.transientStorage = w.transie
 
 /-- **The token step at an undone child** (row 5, a return boundary). -/
 theorem stepUndoChild_token {c : Token}
-    (hO : OwedFacts) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
+    {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (hc : (hist.pt b).closes = true) (hres : (hist.pt b).restored = true) : TokenStepFrom hist c p q a b L := by
   intro hr hpa ha hnext hbq _ hs inv
   obtain ⟨w, f, cr, raw, pc, st, hva, hhead, hcom, hka, hwa, hwb, hof, hsc⟩ := undo_site hr hpa ha hnext hc hres
@@ -212,12 +212,12 @@ theorem stepUndoChild_token {c : Token}
     rw [c.balance_local (hist.world b) (hist.world a) fun x _ k => by rw [(hacc x).1]]
   have hU := hsc c.addr fun w => c.balance w manager
   exact solvInvToken_transport hab inv hw (freshIn_seeded hr hpa hab hbq hs inv.kept)
-    (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa))
+    (parseZero_seeded hab hbq hs inv.origins)
     (stackLocks_undo hU inv.locks (locked_words hw) hof) (le_of_eq (effUnposted_undo hU c.addr))
     (inProgress_undo hU) (le_of_eq hbal.symm) (undo_coded hhead hcom hwa hwb inv.code)
 
 /-- **The ether step at an undone child.** -/
-theorem stepUndoChild_ether (hO : OwedFacts) {hist : History}
+theorem stepUndoChild_ether {hist : History}
     {p q a b : hist.Place} {L : Finset Bytes} (hc : (hist.pt b).closes = true)
     (hres : (hist.pt b).restored = true) : EtherStepFrom hist p q a b L := by
   intro hr hpa ha hnext hbq _ hs inv
@@ -233,12 +233,12 @@ theorem stepUndoChild_ether (hO : OwedFacts) {hist : History}
   have hfl : etherInFlight hist b + etherSlack hist b = 0 := by
     unfold etherInFlight etherSlack; rw [hvb]; rfl
   exact solvInvEther_transport hab inv hw (freshIn_seeded hr hpa hab hbq hs inv.kept)
-    (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa))
+    (parseZero_seeded hab hbq hs inv.origins)
     (stackLocks_undo hU inv.locks (locked_words hw) hof) (le_of_eq (effUnposted_undo hU 0))
     (by rw [hfl]; exact Nat.zero_le _) (le_of_eq hbal.symm) (undo_coded hhead hcom hwa hwb inv.code)
 
 /-- **The ghost step at an undone child.** -/
-theorem stepUndoChild_ghost (hO : OwedFacts) {hist : History}
+theorem stepUndoChild_ghost {hist : History}
     {p q a b : hist.Place} {L : Finset Bytes} (hc : (hist.pt b).closes = true)
     (hres : (hist.pt b).restored = true) : GhostStepFrom hist p q a b L := by
   intro hr hpa ha hnext hbq hs inv
@@ -247,7 +247,7 @@ theorem stepUndoChild_ghost (hO : OwedFacts) {hist : History}
   obtain ⟨ht, hacc⟩ := undo_accounts_all hist a b w f cr raw pc st hva hhead hcom hka hwa hwb
   exact ghostInv_transport hab inv (wordsEq_of_accounts ht (hacc manager).1)
     (freshIn_seeded hr hpa hab hbq hs inv.kept)
-    (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa))
+    (parseZero_seeded hab hbq hs inv.origins)
     (undo_coded hhead hcom hwa hwb inv.code)
 
 /-! ## A root's rollback -/
@@ -291,34 +291,34 @@ theorem rollback_site {hist : History} {p a b : hist.Place} (hr : ManagerRooted 
   rw [hpa'', hw1]
 
 /-- **The token step at a rollback.** -/
-theorem stepRollback_token (hO : OwedFacts) {hist : History} {c : Token} {p q a b : hist.Place}
+theorem stepRollback_token {hist : History} {c : Token} {p q a b : hist.Place}
     {L : Finset Bytes} (hc : (hist.pt b).closes = false) (hres : (hist.pt b).restored = true) :
     TokenStepFrom hist c p q a b L := by
   intro hr hpa ha hnext hbq _ hs inv
   obtain ⟨hoa, hob, hw⟩ := rollback_site hr hpa ha hnext hc hres
   have hab := le_of_lt hnext.1
   exact solvInvToken_outside hr hpa hab hbq hs
-    (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa)) inv hoa hob
+    (parseZero_seeded hab hbq hs inv.origins) inv hoa hob
     (by rw [hw]; exact WordsEq.refl _) (by rw [hw]) (inv.code.of_code (by rw [hw]))
 
 /-- **The ether step at a rollback.** -/
-theorem stepRollback_ether (hO : OwedFacts) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
+theorem stepRollback_ether {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (hc : (hist.pt b).closes = false) (hres : (hist.pt b).restored = true) : EtherStepFrom hist p q a b L := by
   intro hr hpa ha hnext hbq _ hs inv
   obtain ⟨hoa, hob, hw⟩ := rollback_site hr hpa ha hnext hc hres
   have hab := le_of_lt hnext.1
   exact solvInvEther_outside hr hpa hab hbq hs
-    (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa)) inv hoa hob
+    (parseZero_seeded hab hbq hs inv.origins) inv hoa hob
     (by rw [hw]; exact WordsEq.refl _) (by rw [hw]) (inv.code.of_code (by rw [hw]))
 
 /-- **The ghost step at a rollback.** -/
-theorem stepRollback_ghost (hO : OwedFacts) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
+theorem stepRollback_ghost {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (hc : (hist.pt b).closes = false) (hres : (hist.pt b).restored = true) : GhostStepFrom hist p q a b L := by
   intro hr hpa ha hnext hbq hs inv
   obtain ⟨-, -, hw⟩ := rollback_site hr hpa ha hnext hc hres
   have hab := le_of_lt hnext.1
   exact ghostInv_outside hr hpa hab hbq hs
-    (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa)) inv
+    (parseZero_seeded hab hbq hs inv.origins) inv
     (by rw [hw]; exact WordsEq.refl _) (inv.code.of_code (by rw [hw]))
 
 /-! ## The undo step, whole -/
@@ -326,23 +326,23 @@ theorem stepRollback_ghost (hO : OwedFacts) {hist : History} {p q a b : hist.Pla
 /-- **The token undo step**: an undoing is an undone child's return
 boundary or a rollback. -/
 theorem stepUndo_token : StepUndoTokenStatement := by
-  intro _ hO hist c p q a b L _ hres
+  intro _ _ hist c p q a b L _ hres
   cases hc : (hist.pt b).closes
-  · exact stepRollback_token hO hc hres
-  · exact stepUndoChild_token hO hc hres
+  · exact stepRollback_token hc hres
+  · exact stepUndoChild_token hc hres
 
 /-- **The ether undo step.** -/
 theorem stepUndo_ether : StepUndoEtherStatement := by
-  intro _ hO hist p q a b L _ hres
+  intro _ _ hist p q a b L _ hres
   cases hc : (hist.pt b).closes
-  · exact stepRollback_ether hO hc hres
-  · exact stepUndoChild_ether hO hc hres
+  · exact stepRollback_ether hc hres
+  · exact stepUndoChild_ether hc hres
 
 /-- The ghost's undo step. -/
-theorem stepUndo_ghost (hO : OwedFacts) {hist : History}
+theorem stepUndo_ghost {hist : History}
     {p q a b : hist.Place} {L : Finset Bytes} (hres : (hist.pt b).restored = true) : GhostStepFrom hist p q a b L := by
   cases hc : (hist.pt b).closes
-  · exact stepRollback_ghost hO hc hres
-  · exact stepUndoChild_ghost hO hc hres
+  · exact stepRollback_ghost hc hres
+  · exact stepUndoChild_ghost hc hres
 
 end Blanc.V4.Proof

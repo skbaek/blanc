@@ -76,9 +76,7 @@ theorem freshIn_span_seeded {hist : History} {p q a : hist.Place} {L : Finset By
 theorem relOn_restrict {S S' : List Bytes} {w : World} {G : Ghost} (hsub : ∀ x ∈ S, x ∈ S')
     (hf : FreshIn S S' w) (h : RelOn S' w G) : RelOn S w G := by
   intro key hk
-  have hk' : key ∈ poolKeysOf S' := by
-    unfold poolKeysOf at hk ⊢
-    exact List.mem_dedup.mpr (mem_filterMap_sub hsub _ _ (List.mem_dedup.mp hk))
+  have hk' := poolKeysOf_mono hsub key hk
   have := h key hk'
   rw [viewOn_extend hsub hf key, poolStoreOn_extend hsub hf key] at this
   exact this

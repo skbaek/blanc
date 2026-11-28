@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.SolvencyStatements
+import Blanc.Uniswap.V4.Proof.OwedEncoding
 import Blanc.Uniswap.V4.CreationCodeEq
 import Blanc.Chain.SiteFacts
 import Mathlib.Order.Interval.Finset.Nat
@@ -371,9 +372,7 @@ theorem induction_ghost_of_step (hb : GhostBaseStatement) (hs : StepGhostStateme
 
 theorem mem_poolKeysOf_congr {S S' : List Bytes} (h : ∀ x, x ∈ S ↔ x ∈ S') (key : PoolKey) :
     key ∈ poolKeysOf S ↔ key ∈ poolKeysOf S' := by
-  unfold poolKeysOf
-  rw [List.mem_dedup, List.mem_dedup, List.mem_filterMap, List.mem_filterMap]
-  exact ⟨fun ⟨x, hx, he⟩ => ⟨x, (h x).mp hx, he⟩, fun ⟨x, hx, he⟩ => ⟨x, (h x).mpr hx, he⟩⟩
+  rw [mem_poolKeysOf_iff, mem_poolKeysOf_iff, h key.idPre, h (poolPre key)]
 
 /-- **The relation reads its preimages by membership only.** -/
 theorem relOn_congr {S S' : List Bytes} (h : ∀ x, x ∈ S ↔ x ∈ S') {w : World} {G : Ghost}

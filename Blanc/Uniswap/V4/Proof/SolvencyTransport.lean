@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.Solvency
+import Blanc.Uniswap.V4.Proof.StoreOrigin
 
 /-!
 # Carrying the book across a transition that the manager does not see (history part D3, H10)
@@ -13,13 +14,9 @@ then:
   relation, the delta count, the lock and the synced pair read the manager's words only;
 * **fresh extension** (`relOn_extend`, `book_extend`, `nonzeroDeltas_extend`): adding preimages whose
   words are all zero to the preimages the book reads leaves the book, the count and the
-  touched-delta words as they were, with the ghost extended by empty pools, provided the parsed
-  sets read zero where they are not closed in the old list (`ParseZero`; part D3 asked for
-  `ParseClosed`, part D4 weakened it): a claim's outer preimage without its holder's inner
-  preimage, or a pool's base, tick or position preimage without the pool's id preimage, reads zero.
-  Without it the masked book is not monotone (a holder whose inner preimage is new but whose outer
-  preimage was already read would add a nonzero claim). Along a history `ParseZero` holds over the
-  seeded preimages for any seeds (`parseZero_seeded`, from `ManagerHashPairsStatement` and H2).
+  touched-delta words as they were. The parsed fields that become visible must be zero in the old
+  world (`ParseZero`). If such a field was already stored in an old masked record, its typed
+  store origin under finite separation puts all its parents in the old prefix.
 -/
 
 namespace Blanc.V4.Proof
@@ -191,60 +188,45 @@ theorem poolStoreOn_extend {S S' : List Bytes} {w : World} (hsub : ∀ x ∈ S, 
     rw [show (1 + (0 : Fin 2).val) = 1 from rfl, show (1 + (1 : Fin 2).val) = 2 from rfl,
       zero_of_fresh hf hx (j := 1) (by omega) hn, zero_of_fresh hf hx (j := 2) (by omega) hn]
 
-/-- A key parsed from `S'` whose id preimage is in `S` is parsed from `S`. -/
-theorem poolKeysOf_of_idPre {S S' : List Bytes} {key : PoolKey} (hk : key ∈ poolKeysOf S')
-    (hid : key.idPre ∈ S) : key ∈ poolKeysOf S := by
-  unfold poolKeysOf at hk ⊢
-  obtain ⟨x, hx, he⟩ := List.mem_filterMap.mp (List.mem_dedup.mp hk)
-  refine List.mem_dedup.mpr (List.mem_filterMap.mpr ⟨x, ?_, he⟩)
-  by_cases hc : x.length = 160 ∧ (keyOfPre x).idPre = x
-  · rw [ite_eq_left hc, Option.some.injEq] at he
-    rw [← hc.2, he]
-    exact hid
-  · rw [ite_eq_right hc] at he
-    cases he
+/-- The old masked fields for a holder or pool newly parsed by the target list are zero. -/
+def ParseZero (S T : List Bytes) (w : World) : Prop :=
+  (∀ h ∈ claimHoldersOf T, h ∉ claimHoldersOf S →
+    ∀ c : Address, claimOuterPre h c ∈ S → claimBalance w c h = 0) ∧
+  (∀ key ∈ poolKeysOf T, key ∉ poolKeysOf S →
+    (viewOn S w key).sqrtPrice = 0 ∧
+      (∀ t, ((viewOn S w key).ticks t).liquidityGross = 0) ∧
+      ∀ k, ((poolStoreOn S w key).positions k).liquidity = 0)
 
-/-- **The parsed sets read zero where they are not closed** (part D4's weakening of `ParseClosed`):
-a claim's outer preimage in `S` whose holder's inner preimage is not in `S` has a zero claim word in
-`w`, and a pool's base, tick or position preimage in `S` whose pool's id preimage is not in `S` has a
-zero word at offset `0` in `w`. `ParseClosed` gives it for any world (`ParseClosed.parseZero`); along
-a history it holds over the seeded preimages for **any** seeds (`parseZero_seeded`): the manager's own
-preimages are closed (`ManagerHashPairsStatement`), and a seed the manager has not hashed reads zero
-(H2). So the transport needs no closure of the seeds (neither of `listedPre`, whose position
-preimages come without their pools' id preimages, nor of fee accrual's seeds). -/
-def ParseZero (S : List Bytes) (w : World) : Prop :=
-  (∀ h c : Address, claimOuterPre h c ∈ S → claimInnerPre h ∉ S →
-      sload manager w (hashSlot (claimOuterPre h c) 0) = 0) ∧
-    ∀ key : PoolKey, key.idPre ∉ S →
-      (poolPre key ∈ S → sload manager w (hashSlot (poolPre key) 0) = 0) ∧
-      (∀ t, tickPre key t ∈ S → sload manager w (hashSlot (tickPre key t) 0) = 0) ∧
-      (∀ k, positionPre (posOf key k) ∈ S → sload manager w (hashSlot (positionPre (posOf key k)) 0) = 0)
-
-/-- Closure gives the zero reading vacuously. -/
-theorem ParseClosed.parseZero {S : List Bytes} (hc : ParseClosed S) (w : World) : ParseZero S w :=
-  ⟨fun h c ho hi => absurd (hc.1 h c ho) hi, fun key hid =>
-    ⟨fun hx => absurd (hc.2 key (Or.inl hx)) hid, fun t hx => absurd (hc.2 key (Or.inr (Or.inl ⟨t, hx⟩))) hid,
-      fun k hx => absurd (hc.2 key (Or.inr (Or.inr ⟨k, hx⟩))) hid⟩⟩
-
-/-- **The ghost relation extends to fresh preimages** (`relOn_extend`), the ghost taking an empty
-pool at every newly parsed key. -/
-theorem relOn_extend {S S' : List Bytes} {w : World} {G : Ghost} (hsub : ∀ x ∈ S, x ∈ S')
-    (hf : FreshIn S S' w) (hc : ParseZero S w) (hS : RelOn S w G) : RelOn S' w (extendGhost S G) := by
-  intro key hk
-  rw [viewOn_extend hsub hf key, poolStoreOn_extend hsub hf key]
-  unfold extendGhost
-  by_cases hold : key ∈ poolKeysOf S
-  · rw [ite_eq_left hold]
-    exact hS key hold
-  · rw [ite_eq_right hold]
-    have hid : key.idPre ∉ S := fun h => hold (poolKeysOf_of_idPre hk h)
-    obtain ⟨hz1, hz2, hz3⟩ := hc.2 key hid
-    refine Or.inr ⟨?_, fun t => ?_, fun k => ?_, emptyGhost_potential key⟩
-    · show (if poolPre key ∈ S then _ else 0) = 0
+/-- A nonzero stored word would have an origin with every ancestor in the old hash prefix.
+The target parser supplies the queried ancestors to the finite separation premise. -/
+theorem parseZero_of_storeOrigin {H S T P : List Bytes} {w : World}
+    (ha : PreApart P) (hHS : ∀ x ∈ H, x ∈ S) (hST : ∀ x ∈ S, x ∈ T)
+    (hTP : ∀ x ∈ T, x ∈ P)
+    (hstore : ∀ k < 2 ^ 256, sload manager w k ≠ 0 → StoreOrigin H k) : ParseZero S T w := by
+  have hSP : ∀ x ∈ S, x ∈ P := fun x hx => hTP x (hST x hx)
+  have hHP : ∀ x ∈ H, x ∈ P := fun x hx => hSP x (hHS x hx)
+  have zero {x : Bytes} (hn : ¬ StoreOrigin H (hashSlot x 0)) :
+      sload manager w (hashSlot x 0) = 0 := by
+    by_contra hne
+    exact hn (hstore _ (Nat.mod_lt _ (Nat.two_pow_pos 256)) hne)
+  constructor
+  · intro h hh hnew c ho
+    have hi := hTP _ (mem_claimHoldersOf_iff.mp hh)
+    unfold claimBalance
+    exact zero fun horigin =>
+      hnew (mem_claimHoldersOf_iff.mpr (hHS _ (horigin.claimInner_mem ha hHP (hSP _ ho) hi)))
+  · intro key hk hnew
+    obtain ⟨hi, hb⟩ := mem_poolKeysOf_iff.mp hk
+    have hid := hTP _ hi
+    have hbase := hTP _ hb
+    have hmissing (h : key.idPre ∈ H ∧ poolPre key ∈ H) : False :=
+      hnew (mem_poolKeysOf_iff.mpr ⟨hHS _ h.1, hHS _ h.2⟩)
+    refine ⟨?_, fun t => ?_, fun k => ?_⟩
+    · show (if poolPre key ∈ S then sqrtPrice w key else 0) = 0
       by_cases hm : poolPre key ∈ S
       · rw [ite_eq_left hm]
         unfold sqrtPrice slot0 poolBase
-        rw [hz1 hm]
+        rw [zero (fun ho => hmissing (ho.poolId_mem ha hHP hbase hid))]
         exact bits_zero _ _
       · rw [ite_eq_right hm]
     · unfold viewOn
@@ -252,7 +234,7 @@ theorem relOn_extend {S S' : List Bytes} {w : World} {G : Ghost} (hsub : ∀ x �
       by_cases hm : tickPre key t ∈ S
       · rw [ite_eq_left hm]
         show bits (sload manager w (hashSlot (tickPre key t) 0)) 0 128 = 0
-        rw [hz2 t hm]
+        rw [zero (fun ho => hmissing (ho.tickParents_mem ha hHP (hSP _ hm) hbase hid))]
         exact bits_zero _ _
       · rw [ite_eq_right hm]
     · unfold poolStoreOn
@@ -260,9 +242,25 @@ theorem relOn_extend {S S' : List Bytes} {w : World} {G : Ghost} (hsub : ∀ x �
       by_cases hm : positionPre (posOf key k) ∈ S
       · rw [ite_eq_left hm]
         show bits (sload manager w (hashSlot (positionPre (posOf key k)) 0)) 0 128 = 0
-        rw [hz3 k hm]
-        exact bits_zero _ _
+        have hpos := hSP _ hm
+        have hzero := zero (x := positionPre (posOf key k)) fun ho =>
+          hmissing (StoreOrigin.positionParents_mem ha hHP (pos := posOf key k) hpos hbase hid ho)
+        rw [hzero, bits_zero]
       · rw [ite_eq_right hm]
+
+/-- **The ghost relation extends to fresh preimages**, using an empty ghost for each newly
+parsed pool. -/
+theorem relOn_extend {S S' : List Bytes} {w : World} {G : Ghost} (hsub : ∀ x ∈ S, x ∈ S')
+    (hf : FreshIn S S' w) (hc : ParseZero S S' w) (hS : RelOn S w G) : RelOn S' w (extendGhost S G) := by
+  intro key hk
+  rw [viewOn_extend hsub hf key, poolStoreOn_extend hsub hf key]
+  unfold extendGhost
+  by_cases hold : key ∈ poolKeysOf S
+  · rw [ite_eq_left hold]
+    exact hS key hold
+  · rw [ite_eq_right hold]
+    obtain ⟨hp, ht, hl⟩ := hc.2 key hk hold
+    exact Or.inr ⟨hp, ht, hl, emptyGhost_potential key⟩
 
 theorem mem_filterMap_ite {β : Type} {S : List Bytes} {P : Bytes → Prop} [DecidablePred P] {f : Bytes → β}
     {y : β} (h : y ∈ S.filterMap fun x => if P x then some (f x) else none) : ∃ x ∈ S, P x ∧ f x = y := by
@@ -278,9 +276,9 @@ theorem mem_filterMap_ite_of {β : Type} {S : List Bytes} {P : Bytes → Prop} [
   List.mem_filterMap.mpr ⟨x, hx, by rw [ite_eq_left hp]⟩
 
 /-- **The book does not move when fresh preimages join** (with the ghost extended by empty pools),
-provided the parsed sets are closed in the old list. -/
+provided the newly parsed fields read zero in the old list. -/
 theorem book_extend {S S' : List Bytes} {w : World} (G : Ghost) (hsub : ∀ x ∈ S, x ∈ S')
-    (hf : FreshIn S S' w) (hc : ParseZero S w) (c : Address) :
+    (hf : FreshIn S S' w) (hc : ParseZero S S' w) (c : Address) :
     book S' w (extendGhost S G) c = book S w G c := by
   unfold book
   have h1 : ((claimHoldersOf S').map fun h =>
@@ -288,16 +286,13 @@ theorem book_extend {S S' : List Bytes} {w : World} (G : Ghost) (hsub : ∀ x �
       ((claimHoldersOf S).map fun h => if claimOuterPre h c ∈ S then (claimBalance w c h : ℚ) else 0).sum := by
     unfold claimHoldersOf
     refine sum_dedup_ext (mem_filterMap_sub hsub _) (fun h hh hn => ?_) (fun h _ => ?_)
-    · obtain ⟨x, hx, ⟨hlen, hpre⟩, rfl⟩ := mem_filterMap_ite hh
-      have hin : claimInnerPre (wordAddr (wordAt x 0)) ∉ S := fun hS =>
-        hn (mem_filterMap_ite_of (P := fun x => x.length = 64 ∧ claimInnerPre (wordAddr (wordAt x 0)) = x)
-          (hpre ▸ hS) ⟨hlen, hpre⟩)
-      by_cases ho : claimOuterPre (wordAddr (wordAt x 0)) c ∈ S'
+    · by_cases ho : claimOuterPre h c ∈ S'
       · rw [ite_eq_left ho]
-        unfold claimBalance
-        by_cases hoS : claimOuterPre (wordAddr (wordAt x 0)) c ∈ S
-        · rw [hc.1 _ c hoS hin, Nat.cast_zero]
-        · rw [zero_of_fresh hf ho (j := 0) (by omega) hoS, Nat.cast_zero]
+        by_cases hoS : claimOuterPre h c ∈ S
+        · rw [hc.1 h (List.mem_dedup.mpr hh) (fun hm => hn (List.mem_dedup.mp hm)) c hoS,
+            Nat.cast_zero]
+        · unfold claimBalance
+          rw [zero_of_fresh hf ho (j := 0) (by omega) hoS, Nat.cast_zero]
       · rw [ite_eq_right ho]
     · exact masked_eq hsub _ _ _ fun hx hn => by
         unfold claimBalance; rw [zero_of_fresh hf hx (j := 0) (by omega) hn, Nat.cast_zero]
@@ -320,7 +315,9 @@ theorem book_extend {S S' : List Bytes} {w : World} (G : Ghost) (hsub : ∀ x �
   rw [h1, h2, h4]
   rw [add_left_inj, add_right_inj]
   unfold poolKeysOf
-  refine sum_dedup_ext (mem_filterMap_sub hsub _) (fun key hk hn => ?_) (fun key hk => ?_)
+  refine sum_dedup_ext ?_ (fun key _ hn => ?_) (fun key hk => ?_)
+  · intro key hk
+    exact List.mem_dedup.mp (poolKeysOf_mono hsub key (List.mem_dedup.mpr hk))
   · have hnot : key ∉ poolKeysOf S := fun h => hn (List.mem_dedup.mp h)
     unfold extendGhost
     rw [ite_eq_right hnot]
@@ -362,24 +359,7 @@ theorem deltasZero_extend {S S' : List Bytes} {w : World} (hf : FreshIn S S' w)
   · exact h x (mem_deltaPresOf_iff.mpr ⟨hS, hsh⟩)
   · exact (hf x hxS' hS (not_const hsh.1) 0 (mem_slotOffsets (by omega))).2
 
-/-! ## 3. Closure and freshness along a history -/
-
-theorem ParseClosed.append {S T : List Bytes} (hS : ParseClosed S) (hT : ParseClosed T) :
-    ParseClosed (S ++ T) := by
-  refine ⟨fun h c hx => ?_, fun key hx => ?_⟩
-  · rcases List.mem_append.mp hx with hx | hx
-    · exact List.mem_append_left _ (hS.1 h c hx)
-    · exact List.mem_append_right _ (hT.1 h c hx)
-  · rcases hx with hx | ⟨t, hx⟩ | ⟨k, hx⟩
-    · rcases List.mem_append.mp hx with hx | hx
-      · exact List.mem_append_left _ (hS.2 key (Or.inl hx))
-      · exact List.mem_append_right _ (hT.2 key (Or.inl hx))
-    · rcases List.mem_append.mp hx with hx | hx
-      · exact List.mem_append_left _ (hS.2 key (Or.inr (Or.inl ⟨t, hx⟩)))
-      · exact List.mem_append_right _ (hT.2 key (Or.inr (Or.inl ⟨t, hx⟩)))
-    · rcases List.mem_append.mp hx with hx | hx
-      · exact List.mem_append_left _ (hS.2 key (Or.inr (Or.inr ⟨k, hx⟩)))
-      · exact List.mem_append_right _ (hT.2 key (Or.inr (Or.inr ⟨k, hx⟩)))
+/-! ## 3. Freshness and typed origins along a history -/
 
 theorem seeded_mono {hist : History} {p a b : hist.Place} (L : Finset Bytes) (hab : a ≤ b) :
     ∀ x ∈ seeded hist p L a, x ∈ seeded hist p L b := fun x hx => by
@@ -418,31 +398,18 @@ theorem unattributedKept_words {hist : History} {p a b : hist.Place} (hab : a �
   rw [hw.1, hw.2]
   exact ha n hn hna'
 
-/-- **The seeded preimages read zero where they are not closed**, for any seeds: what the manager
-hashed is closed (`ManagerHashPairsStatement`), and a seed outside it reads zero (H2). -/
-theorem parseZero_seeded {hist : History} {p q a : hist.Place} {L : Finset Bytes} (hr : ManagerRooted hist p)
-    (hpa : p ≤ a) (haq : a ≤ q) (hs : HashesApart hist p q L) (hkept : UnattributedKept hist p a)
-    (hpair : ParseClosed (spanPre manager hist p a)) : ParseZero (seeded hist p L a) (hist.world a) := by
-  have hz : ∀ x, x ∈ seeded hist p L a → x ∉ spanPre manager hist p a → x.length = 64 →
-      sload manager (hist.world a) (hashSlot x 0) = 0 := by
-    intro x hx hxa hlen
-    have hxL : x ∈ L.toList := by
-      unfold seeded at hx
-      rcases List.mem_append.mp hx with h | h
-      · exact h
-      · exact absurd h hxa
-    exact (freshZero_at hist p a q L hr hpa haq hs hkept x (List.mem_append_right _ hxL) hxa
-      (not_const hlen) 0 (mem_slotOffsets (by omega))).1
-  have hin : ∀ x, x ∈ spanPre manager hist p a → x ∈ seeded hist p L a := fun x h => List.mem_append_right _ h
-  refine ⟨fun h c ho hi => hz _ ho (fun h' => hi (hin _ (hpair.1 h c h'))) (by
-    simp only [claimOuterPre, mapPre, List.length_append, wordOf, U256.length_toBytes]), fun key hid => ⟨fun hx => ?_,
-    fun t hx => ?_, fun k hx => ?_⟩⟩
-  · exact hz _ hx (fun h' => hid (hin _ (hpair.2 key (Or.inl h')))) (by
-      simp only [poolPre, mapPre, List.length_append, wordOf, U256.length_toBytes])
-  · exact hz _ hx (fun h' => hid (hin _ (hpair.2 key (Or.inr (Or.inl ⟨t, h'⟩))))) (by
-      simp only [tickPre, mapPre, List.length_append, wordOf, intWord, U256.length_toBytes])
-  · exact hz _ hx (fun h' => hid (hin _ (hpair.2 key (Or.inr (Or.inr ⟨k, h'⟩))))) (by
-      simp only [positionPre, mapPre, List.length_append, wordOf, U256.length_toBytes])
+/-- The new parsed fields over an enlarged seeded prefix are zero in the old world. -/
+theorem parseZero_seeded {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
+    (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
+    (hstore : PersistentOriginsKept hist p a) :
+    ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a) := by
+  refine parseZero_of_storeOrigin hs (fun _ hx => List.mem_append_right _ hx)
+    (seeded_mono L hab) ?_ hstore
+  intro x hx
+  unfold seeded at hx
+  rcases List.mem_append.mp hx with hx | hx
+  · exact List.mem_append_left _ (List.mem_append_right _ hx)
+  · exact List.mem_append_left _ (List.mem_append_left _ (spanPre_mono manager hist hbq x hx))
 
 /-! ## 4. Transport of the invariants -/
 
@@ -458,12 +425,12 @@ theorem lockFacts_transport {hist : History} {p a b : hist.Place} {L : Finset By
     exact deltasZero_extend hf (ha.lockedZero ((locked_words hw).mp hl)) x hx
 
 /-- **The token invariant carried** across a transition that keeps the manager's words, adds only
-fresh preimages (closed parsing), does not raise what is counted as unposted or in progress, and
+fresh preimages with zero old fields at newly parsed keys, does not raise what is counted as unposted or in progress, and
 does not lower the token's balance of the manager; the stack's lock facts at `b` are given. -/
 theorem solvInvToken_transport {hist : History} {c : Token} {p a b : hist.Place} {L : Finset Bytes}
     (hab : a ≤ b) (ha : SolvInvToken hist c p L a) (hw : WordsEq (hist.world a) (hist.world b))
     (hf : FreshIn (seeded hist p L a) (seeded hist p L b) (hist.world a))
-    (hc : ParseZero (seeded hist p L a) (hist.world a))
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a))
     (hlocks : StackLocks hist c.addr (fun w => c.balance w manager) p b)
     (hu : effUnposted hist c.addr (fun w => c.balance w manager) p b c.addr ≤
       effUnposted hist c.addr (fun w => c.balance w manager) p a c.addr)
@@ -498,7 +465,7 @@ the manager's ether not lowered). -/
 theorem solvInvEther_transport {hist : History} {p a b : hist.Place} {L : Finset Bytes}
     (hab : a ≤ b) (ha : SolvInvEther hist p L a) (hw : WordsEq (hist.world a) (hist.world b))
     (hf : FreshIn (seeded hist p L a) (seeded hist p L b) (hist.world a))
-    (hc : ParseZero (seeded hist p L a) (hist.world a))
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a))
     (hlocks : StackLocks hist 0 etherBalance p b)
     (hu : effUnposted hist 0 etherBalance p b 0 ≤ effUnposted hist 0 etherBalance p a 0)
     (hfl : etherInFlight hist b + etherSlack hist b ≤ etherInFlight hist a + etherSlack hist a)
@@ -519,11 +486,11 @@ theorem solvInvEther_transport {hist : History} {p a b : hist.Place} {L : Finset
   linarith
 
 /-- **The ghost invariant carried** across a transition that keeps the manager's words and adds only
-fresh preimages (closed parsing). -/
+fresh preimages with zero old fields at newly parsed keys. -/
 theorem ghostInv_transport {hist : History} {p a b : hist.Place} {L : Finset Bytes}
     (hab : a ≤ b) (ha : GhostInv hist p L a) (hw : WordsEq (hist.world a) (hist.world b))
     (hf : FreshIn (seeded hist p L a) (seeded hist p L b) (hist.world a))
-    (hc : ParseZero (seeded hist p L a) (hist.world a)) (hcode : ManagerCoded hist b) :
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a)) (hcode : ManagerCoded hist b) :
     GhostInv hist p L b := by
   obtain ⟨G, hrel⟩ := ha.ghost
   exact ⟨hcode, unattributedKept_words hab ha.kept hw, ha.origins.transport hab hw.1,
@@ -592,7 +559,7 @@ rollback, once the manager's words are known kept and the balance not lowered): 
 `b` from the invariant at `a`. -/
 theorem solvInvToken_outside {hist : History} {c : Token} {p q a b : hist.Place} {L : Finset Bytes}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
-    (hc : ParseZero (seeded hist p L a) (hist.world a)) (ha : SolvInvToken hist c p L a)
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a)) (ha : SolvInvToken hist c p L a)
     (hoa : Outside hist a) (hob : Outside hist b) (hw : WordsEq (hist.world a) (hist.world b))
     (hbal : c.balance (hist.world a) manager ≤ c.balance (hist.world b) manager)
     (hcode : ManagerCoded hist b) :
@@ -605,7 +572,7 @@ theorem solvInvToken_outside {hist : History} {c : Token} {p q a b : hist.Place}
 /-- **A transition between two places outside every frame, for ether.** -/
 theorem solvInvEther_outside {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
-    (hc : ParseZero (seeded hist p L a) (hist.world a)) (ha : SolvInvEther hist p L a)
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a)) (ha : SolvInvEther hist p L a)
     (hoa : Outside hist a) (hob : Outside hist b) (hw : WordsEq (hist.world a) (hist.world b))
     (hbal : etherBalance (hist.world a) ≤ etherBalance (hist.world b)) (hcode : ManagerCoded hist b) :
     SolvInvEther hist p L b := by
@@ -621,7 +588,7 @@ theorem solvInvEther_outside {hist : History} {p q a b : hist.Place} {L : Finset
 /-- **A transition between two places outside every frame, for the ghost.** -/
 theorem ghostInv_outside {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
-    (hc : ParseZero (seeded hist p L a) (hist.world a)) (ha : GhostInv hist p L a)
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a)) (ha : GhostInv hist p L a)
     (hw : WordsEq (hist.world a) (hist.world b)) (hcode : ManagerCoded hist b) : GhostInv hist p L b :=
   ghostInv_transport hab ha hw (freshIn_seeded hr hpa hab hbq hs ha.kept) hc hcode
 

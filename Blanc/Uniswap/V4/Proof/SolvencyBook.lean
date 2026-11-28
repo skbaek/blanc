@@ -29,32 +29,6 @@ open Jaune Blanc.Chain Blanc.V4
 
 open Classical
 
-/-! ## Encoding round trips -/
-
-/-- A holder's inner claim preimage reads back its holder. -/
-theorem claimInnerPre_holder (h : Address) : wordAddr (wordAt (claimInnerPre h) 0) = h := by
-  unfold claimInnerPre mapPre addrWord
-  exact wordAddr_word0 h _
-
-theorem claimInnerPre_length (h : Address) : (claimInnerPre h).length = 64 := by
-  simp only [claimInnerPre, mapPre, addrWord, wordOf, List.length_append, U256.length_toBytes]
-
-/-- A seeded inner claim preimage puts its holder among the touched holders. -/
-theorem mem_claimHoldersOf {S : List Bytes} {h : Address} (hm : claimInnerPre h ∈ S) :
-    h ∈ claimHoldersOf S := by
-  unfold claimHoldersOf
-  rw [List.mem_dedup, List.mem_filterMap]
-  refine ⟨claimInnerPre h, hm, ?_⟩
-  rw [claimInnerPre_holder, if_pos ⟨claimInnerPre_length h, rfl⟩]
-
-/-- A seeded id preimage puts its key among the touched pools. -/
-theorem mem_poolKeysOf_of_idPre {S : List Bytes} {key : PoolKey} (h : key.idPre ∈ S) : key ∈ poolKeysOf S := by
-  unfold poolKeysOf
-  rw [List.mem_dedup, List.mem_filterMap]
-  obtain ⟨hl, hk⟩ := keyOfPre_holds key
-  refine ⟨key.idPre, h, ?_⟩
-  rw [hk, if_pos ⟨hl, rfl⟩]
-
 /-! ## The position round trip -/
 
 /-- The model's key of a position (its owner, range and salt as numbers). -/
@@ -208,7 +182,7 @@ theorem obligations_le_book : ObligationsLeBookStatement := by
   have hclaims : ((∑ h ∈ holders, claimBalance w c h : ℕ) : ℚ) ≤
       ((claimHoldersOf S).map fun h => if claimOuterPre h c ∈ S then (claimBalance w c h : ℚ) else 0).sum := by
     rw [Nat.cast_sum]
-    refine finset_sum_le_list_sum (List.nodup_dedup _) (fun h hh => mem_claimHoldersOf (hinner h hh))
+    refine finset_sum_le_list_sum (List.nodup_dedup _) (fun h hh => mem_claimHoldersOf_iff.mpr (hinner h hh))
       (fun h hh => le_of_eq (if_pos (houter h hh)).symm) (fun h _ => ?_)
     split
     · exact Nat.cast_nonneg _
@@ -224,7 +198,8 @@ theorem obligations_le_book : ObligationsLeBookStatement := by
     have hkey : ∀ key ∈ positions.image Pos.key, key ∈ poolKeysOf S := by
       intro key hk
       obtain ⟨x, hx, rfl⟩ := Finset.mem_image.mp hk
-      exact mem_poolKeysOf_of_idPre (hread x hx _ (List.mem_cons_self ..))
+      exact mem_poolKeysOf_iff.mpr ⟨hread x hx _ (List.mem_cons_self ..),
+        hread x hx _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))⟩
     refine finset_sum_le_list_sum (List.nodup_dedup _) hkey (fun key hk => ?_)
       (fun key hk => poolTerm_nonneg hrel c hk)
     exact fiber_le_poolTerm hrel c (hkey key hk) _ (fun x hx => (Finset.mem_filter.mp hx).2)

@@ -148,15 +148,6 @@ theorem viewOn_bitmap (S : List Bytes) (w : World) (k : PoolKey) (x : Int) :
     (viewOn S w k).bitmap x = if bitmapPre k x ∈ S then bitmapWord w k x else 0 := by
   unfold viewOn; dsimp only
 
-/-- The seeded key is among the touched pools. -/
-theorem mem_poolKeysOf (hko : KeyOfPreStatement) {S : List Bytes} {key : PoolKey} (h : key.idPre ∈ S) :
-    key ∈ poolKeysOf S := by
-  unfold poolKeysOf
-  rw [List.mem_dedup, List.mem_filterMap]
-  obtain ⟨hl, hk⟩ := hko key
-  refine ⟨key.idPre, h, ?_⟩
-  rw [hk, if_pos ⟨hl, rfl⟩]
-
 /-- Two keys with one id, both id preimages hash-separated, are equal. -/
 theorem key_eq_of_id (hko : KeyOfPreStatement) {P : List Bytes} (hap : PreApart P) {k k' : PoolKey}
     (h1 : k.idPre ∈ P) (h2 : k'.idPre ∈ P) (hid : k.id = k'.id) : k = k' := by
@@ -250,7 +241,7 @@ theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko 
       (hkey F prev n m hF hfin hst hsz hsel hus hse)))
       (List.mem_append_left _ (List.mem_append_left _ hkS)) hid
   have hw := hpre F selBeforeSwap prev n u hF hfin hus hu
-  rcases hrel key (mem_poolKeysOf hko hkS') with ⟨I, R⟩ | ⟨-, hg0, -, -⟩
+  rcases hrel key (mem_poolKeysOf_iff.mpr ⟨hkS', hpS'⟩) with ⟨I, R⟩ | ⟨-, hg0, -, -⟩
   swap
   · have h0 := hg0 r.lo
     rw [viewOn_ticks hloS'] at h0

@@ -157,7 +157,7 @@ theorem unattributedKept_drop {hist : History} {p a b : hist.Place} (hr : Manage
 persistent words kept, every transient word zero after, the balance not lowered. -/
 theorem solvInvToken_drop {hist : History} {c : Token} {p q a b : hist.Place} {L : Finset Bytes}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
-    (hc : ParseZero (seeded hist p L a) (hist.world a)) (ha : SolvInvToken hist c p L a)
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a)) (ha : SolvInvToken hist c p L a)
     (hoa : Outside hist a) (hob : Outside hist b)
     (hsl : ∀ k, sload manager (hist.world b) k = sload manager (hist.world a) k)
     (ht : ∀ k, tload manager (hist.world b) k = 0)
@@ -185,7 +185,7 @@ theorem solvInvToken_drop {hist : History} {c : Token} {p q a b : hist.Place} {L
 /-- **The ether invariant across a transient drop.** -/
 theorem solvInvEther_drop {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
-    (hc : ParseZero (seeded hist p L a) (hist.world a)) (ha : SolvInvEther hist p L a)
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a)) (ha : SolvInvEther hist p L a)
     (hoa : Outside hist a) (hob : Outside hist b)
     (hsl : ∀ k, sload manager (hist.world b) k = sload manager (hist.world a) k)
     (ht : ∀ k, tload manager (hist.world b) k = 0)
@@ -213,7 +213,7 @@ theorem solvInvEther_drop {hist : History} {p q a b : hist.Place} {L : Finset By
 persistent words only). -/
 theorem ghostInv_drop {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
-    (hc : ParseZero (seeded hist p L a) (hist.world a)) (ha : GhostInv hist p L a)
+    (hc : ParseZero (seeded hist p L a) (seeded hist p L b) (hist.world a)) (ha : GhostInv hist p L a)
     (hsl : ∀ k, sload manager (hist.world b) k = sload manager (hist.world a) k)
     (ht : ∀ k, tload manager (hist.world b) k = 0) (hcode : ManagerCoded hist b) : GhostInv hist p L b := by
   obtain ⟨G, hrel⟩ := ha.ghost
