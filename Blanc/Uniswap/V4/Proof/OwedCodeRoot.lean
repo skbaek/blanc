@@ -26,10 +26,10 @@ private theorem managerCode_longer_than_designator : eoaDelegatedCodeLength < ma
 theorem managerCode_not_designator : ¬ isValidDelegation managerCode :=
   fun h => (Nat.ne_of_gt managerCode_longer_than_designator) h.1
 
-private def ManagerSpineSafe (F : Frame.Run.Node) : Prop :=
+def ManagerSpineSafe (F : Frame.Run.Node) : Prop :=
   ∀ n ∈ Frame.Run.spine F.run, n.start.context.recipient = manager → NoDelegateOrDestruct n
 
-private theorem manager_spine_safe {F : Frame.Run.Node} (hpc : F.start.pc = 0)
+theorem manager_spine_safe {F : Frame.Run.Node} (hpc : F.start.pc = 0)
     (hcode : F.start.context.recipient = manager → F.start.context.code = managerCode) :
     ManagerSpineSafe F := by
   intro n hn hrecipient
@@ -48,7 +48,7 @@ private theorem child_executing_code {r cr : Frame.Running} {child : Frame} {p :
   exact spawn_code_at_recipient hs hn ha managerCode_size_ne hstore managerCode_not_designator
     (fun h => (hsafe h).2) (fun h => (hsafe h).1)
 
-private theorem frame_visit_manager_code {r : Frame.Running} {out : Except Fault Frame.Exit}
+theorem frame_visit_manager_code {r : Frame.Running} {out : Except Fault Frame.Exit}
     (t : Frame.Run r (.exit out)) (hn : r.context.block.rules.stateGas = none)
     (hstore : r.state.world.state.getCode manager = managerCode)
     (hctx : r.context.recipient = manager → r.context.code = managerCode)
