@@ -270,9 +270,10 @@ theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko 
     have := R.gross r.hi r.hi.2
     rw [poolStoreOn_view, viewOn_ticks hhiS'] at this
     omega
-  have hsane : ViewSane (poolView (nodeWorldN n) (frameKey F)) := by
+  have hv : poolView (nodeWorldN u) key = poolView (nodeWorldN n) key := poolView_congr hw key
+  have hsane : ViewSane (poolView (nodeWorldN u) (frameKey F)) := by
     have h := viewSane_toView I
-    rw [hfk]
+    rw [hfk, hv]
     unfold ViewSane at h ⊢
     rw [poolView_tickSpacing, poolView_tick, poolView_protocolFee, poolView_lpFee, eS, eT, ePF, eLF]
     exact h
@@ -280,7 +281,6 @@ theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko 
     hswap F S prev n m u hF hfin hst hsz hsel hus hse hu hap hfz hsane
   rw [hfk] at hq hres hagree
   refine ⟨q, hq, res, hres, fun i => ?_⟩
-  have hv : poolView (nodeWorldN u) key = poolView (nodeWorldN n) key := poolView_congr hw key
   have hpr0 := wf.price
   have htp := wf.tickPrice
   have htr := wf.tickRange
