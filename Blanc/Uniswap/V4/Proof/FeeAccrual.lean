@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.SolvencyStatements
 import Blanc.Uniswap.V4.Proof.OwedEncoding
+import Blanc.Chain.Recipients
 import Blanc.CL.SwapInside
 
 /-!
@@ -38,14 +39,11 @@ is to be proved from the walk side's `SwapRefines`, `DonateRefines` and `GrowthF
   `Blanc.Chain.static_run_keeps`): a kept frame entered as the manager after the root is a
   `ManagerFrame`, finished, and keeps protected accounts across its static calls.
 * `FrameSizedStatement` (Jaune or history: a gas bound): the frame-size antecedent (`hsize`).
-* `GhostAtStatement` (history, part D's induction): at every kept place a ghost is related to the
-  world over what the manager hashed so far **and F11's seeds** (`feeSeeds`). Part D carries
-  `RelOn` over `spanPre` alone; F11's `GrowthFrame` needs the seeds in `S` (its membership
-  antecedents), so part D's ghost induction must be stated over `spanPre ++ L` for a listed `L`
-  under `HashesApart … L` (`SegmentRules` and H2 already range over any `S` and any `L`).
+* `GhostAtStatement` (history, part D's induction): at every history boundary a ghost is related to the
+  world over what the manager hashed so far **and F11's seeds** (`feeSeeds`). The ghost induction carries the seeds under the same finite hash premise.
 
 * `UnattributedAtStatement` (history, part D's induction; added by part E2): the unattributed
-  words are kept at every kept place, H2's premise for the `FreshZero` antecedents.
+  words are kept at every history boundary, H2's premise for the `FreshZero` antecedents.
 * `ManagerEntryNotCallStatement`, `ManagerEntryNotFinishStatement` (bytecode, added by part E2):
   the manager's first step is neither a call nor a finish.
 
@@ -85,7 +83,7 @@ def SwapKeyHashedStatement : Prop :=
 node.** -/
 def UpdatePrefixStatement : Prop :=
   ∀ (F : Frame.Run.Node) (sel : Nat) (prev : Option Frame.Run.Node) (n u : Frame.Run.Node),
-    ManagerFrame F → Frame.rawFinished F.exit = true →
+    ManagerFrame F → RecipientOK F.start →
     IsUpdateStart F sel prev n → updateNode F sel = some u →
     ∀ k, sload manager (nodeWorldN u) k = sload manager (nodeWorldN n) k
 
@@ -101,24 +99,6 @@ def KeptManagerFramesStatement : Prop :=
   ∀ (hist : History) (p : hist.Place) (j : Nat) (v : Frame.Run.Visit), ManagerRooted hist p →
     KeptManagerEntry hist p j v →
     ManagerFrame v.node ∧ Frame.rawFinished v.node.exit = true ∧ AllStaticProtectedKept v.node
-
-/-- **Owed (history, part D's induction, seeded): a ghost at every kept place**, related to the
-world over what the manager hashed from `p` and the listed preimages. -/
-def GhostAtStatement : Prop :=
-  ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
-    HashesApart hist p q L → ∀ a : hist.Place, p ≤ a → a ≤ q → (hist.pt a).kept = true →
-      ∃ G : Ghost, RelOn (spanPre manager hist p a ++ L.toList) (hist.world a) G
-
-/-- **Owed (history, part D's induction): the unattributed words are kept at every kept place**
-(the solvency invariant's `kept` clause, `UnattributedKept`, in `GhostAtStatement`'s shape). Added
-by history part E2: the segment laws' `FreshZero` antecedent at a frame's entry is H2
-(`freshZero_at`), whose premise is `UnattributedKept` at that place; `GhostAtStatement` does not
-give it, and without the walk side's `SegmentRules` (its `frame` clause) nothing in
-`FeeHistoryStatement`'s premises constrains the words a segment writes outside the pool. -/
-def UnattributedAtStatement : Prop :=
-  ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
-    HashesApart hist p q L → ∀ a : hist.Place, p ≤ a → a ≤ q → (hist.pt a).kept = true →
-      UnattributedKept hist p a
 
 /-- **Owed (bytecode): a manager frame's first step does not finish it.** With the last
 fact, the node after the entry exists and is the frame's own, so a swap or donation without a
@@ -138,7 +118,7 @@ plus, on the side paid in, `res`'s step credits at ticks in the range, modulo `2
 def SwapSegmentLawStatement : Prop :=
   ∀ (F : Frame.Run.Node) (S S' : List Bytes) (prev : Option Frame.Run.Node) (n m u : Frame.Run.Node)
     (G : Ghost) (key : PoolKey) (r : TickRange),
-    ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
+    ManagerFrame F → RecipientOK F.start → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
     calldataSelector F.start.context.calldata = selSwap → (frameKey F).id = key.id →
     IsUpdateStart F selBeforeSwap prev n → SegEndN n m → updateNode F selBeforeSwap = some u →
     PreApart (S ++ segPreN F m ++ constantPres) → FreshZero S (segPreN F m) (nodeWorldN F) →
@@ -161,7 +141,7 @@ the id of `key`: on each side, the donation's credit exists and the growth insid
 def DonateSegmentLawStatement : Prop :=
   ∀ (F : Frame.Run.Node) (S : List Bytes) (prev : Option Frame.Run.Node) (n m u : Frame.Run.Node)
     (key : PoolKey) (r : TickRange),
-    ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
+    ManagerFrame F → RecipientOK F.start → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
     calldataSelector F.start.context.calldata = selDonate → (frameKey F).id = key.id →
     IsUpdateStart F selBeforeDonate prev n → SegEndN n m → updateNode F selBeforeDonate = some u →
     PreApart (S ++ segPreN F m ++ constantPres) → FreshZero S (segPreN F m) (nodeWorldN F) →

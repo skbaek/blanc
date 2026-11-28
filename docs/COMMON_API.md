@@ -1906,8 +1906,14 @@ For a visit read at a place of `Blanc.Chain.History`, use
 rule from the covered fork. `History.frame_start_sizes` applies Jaune's gas
 bounds to give calldata and successful replies on the frame's spine below
 `2 ^ 63` bytes, including for frames that later roll back.
+`spine_recipientOK` carries the recipient invariant along one frame.
+`parentNext_done_keeps` preserves a protected account’s storage across a call that finishes at entry.
 `History.kept_visit_finished` gives a successful finish at an entered frame whose
 visit is kept and whose root commits.
+`parentNext_done_keeps` gives account preservation across a call that finishes at
+entry when the account was protected at its site. `spine_recipientOK` carries
+the starting frame’s recipient invariant to each node of its spine. Both are
+in [DoneCallFacts.lean](../Blanc/Chain/DoneCallFacts.lean).
 `stepRun_root_with_block` in
 [`Blanc/Chain/RunFacts.lean`](../Blanc/Chain/RunFacts.lean) recovers a recorded
 root's top-level input with its original block context.

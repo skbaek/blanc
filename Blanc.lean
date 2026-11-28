@@ -54,6 +54,7 @@ import Blanc.CL.Width
 import Blanc.Chain.Account
 import Blanc.Chain.AddrWords
 import Blanc.Chain.CodeKeeps
+import Blanc.Chain.DoneCallFacts
 import Blanc.Chain.Ether
 import Blanc.Chain.EtherMoves
 import Blanc.Chain.FrameFacts
@@ -189,6 +190,7 @@ import Blanc.Uniswap.V4.Proof.OwedEncoding
 import Blanc.Uniswap.V4.Proof.OwedFrames
 import Blanc.Uniswap.V4.Proof.OwedSizes
 import Blanc.Uniswap.V4.Proof.OwedStatic
+import Blanc.Uniswap.V4.Proof.OwedUpdatePrefix
 import Blanc.Uniswap.V4.Proof.Root
 import Blanc.Uniswap.V4.Proof.Solvency
 import Blanc.Uniswap.V4.Proof.SolvencyBook

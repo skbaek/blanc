@@ -1,4 +1,5 @@
 import Blanc.Chain.DoneCallFacts
+import Blanc.Uniswap.V4.Proof.FeeAccrual
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
 
 /-!
@@ -80,6 +81,10 @@ theorem update_prefix_of_recipientOK {F n u : Frame.Run.Node} {sel : Nat}
   have hmanager : F.start.context.recipient = manager := eq_of_beq hF.runsAs
   rw [← hmanager, ← hctx]
   exact spawner_protected hs (spine_recipientOK hrec hmem)
+
+/-- The fee interface can take the recipient invariant from the actual frame. -/
+theorem update_prefix : UpdatePrefixStatement :=
+  fun _ _ _ _ _ hf hr hs hu => update_prefix_of_recipientOK hf hr hs hu
 
 /-- At a history visit, the recipient invariant supplies the update-prefix equality. -/
 theorem update_prefix_at_visit (hist : History) {j : hist.Place} {v : Frame.Run.Visit}

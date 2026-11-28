@@ -1,4 +1,8 @@
 import Blanc.Uniswap.V4.Proof.FeeAccrualHistory
+import Blanc.Uniswap.V4.Proof.OwedFrames
+import Blanc.Uniswap.V4.Proof.OwedSizes
+import Blanc.Lift.UniswapV4.PoolManager.FeeWalkFacts
+import Blanc.Lift.UniswapV4.PoolManager.FeeSwapKeyFacts
 
 /-!
 # Fee accrual (F11): the composition of the hops (history part E2)
@@ -15,6 +19,7 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.V4
 
 open Classical
+open Blanc.Lift.UniswapV4.PoolManager
 
 /-! ## Sums over filters -/
 
@@ -241,5 +246,19 @@ theorem feeHistory_of_hops (hobs : FeeObservedBoundaryStatement) (hhop : FeeHopS
     exact this
   unfold feeGrowthInside
   exact (growth_iff _ _ _ (feeGrowthInsideAt_lt _ _ _ _ _)).mpr hg'
+
+/-- Fee accrual from the remaining swap, donation and growth walks, the solvency ghost induction,
+history-wide code identity, and the two fee boundary lemmas. -/
+theorem fees_accrue_of_walks_and_hops (hswap : SwapRefines) (hdon : DonateRefines) (hgrowth : GrowthFrame)
+    (hinterface : InterfaceHyps) (hcode : ManagerCodeStatement) (hghost : GhostInductionStatement)
+    (hobs : FeeObservedBoundaryStatement) (hhops : FeeHopStatement) : v4_fees_accrue := by
+  have howed : OwedFacts :=
+    ⟨⟨hcode, solvency_entryNotCall, solvency_resumeNotCall⟩, Owed.history_owed_facts⟩
+  exact fees_accrue_of_interface hswap hdon hgrowth Owed.frame_sized
+    fee_swapKeyHashed keyOfPre_holds
+    (Owed.kept_manager_frames (Owed.manager_frames hcode))
+    (ghostAt_of_induction hghost hinterface howed) (unattributedAt_of_induction hghost hinterface howed)
+    fee_entryNotCall fee_entryNotFinish
+    (feeHistory_of_hops hobs hhops)
 
 end Blanc.V4.Proof
