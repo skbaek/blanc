@@ -174,6 +174,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapLoop
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickMath
+import Blanc.Lift.UniswapV4.PoolManager.SwapTickAtPrice
 import Blanc.Lift.UniswapV4.PoolManager.SwapWorldKit
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
