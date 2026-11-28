@@ -358,7 +358,8 @@ def VisitsInRoots (L : List Point) : Prop :=
   ∀ (j : Nat) (pt : Point) (v : Frame.Run.Visit), L[j]? = some pt → pt.visit = some v →
     ∃ X Y b root, L = X ++ rootPoints b root ++ Y ∧ X.length ≤ j ∧
       (Frame.Run.events root.run)[j - X.length]? = some (Frame.Run.Event.visit v) ∧
-      pt.rootCommits = Frame.settlementCommits root.frame root.outcome
+      (pt.rootCommits = Frame.settlementCommits root.frame root.outcome ∧
+        ∃ o, pt = (eventPoint b (Frame.settlementCommits root.frame root.outcome) o (.visit v)).1)
 
 theorem vir_nil : VisitsInRoots [] := fun j pt v h => by
   rw [List.getElem?_nil] at h; cases h
@@ -442,7 +443,7 @@ theorem vir_rootPoints (b : Nat) (root : Root) : VisitsInRoots (rootPoints b roo
   · rw [List.getElem?_append_left hl] at hj
     obtain ⟨o', e, he, rfl⟩ := eventPoints_getElem _ _ _ _ _ _ hj
     obtain ⟨rfl, hc⟩ := eventPoint_visit _ _ _ _ v hv
-    refine ⟨[], [], b, root, by rw [List.nil_append, List.append_nil], Nat.zero_le _, ?_, hc⟩
+    refine ⟨[], [], b, root, by rw [List.nil_append, List.append_nil], Nat.zero_le _, ?_, hc, o', rfl⟩
     rw [List.length_nil, Nat.sub_zero]
     exact he
   · rw [List.getElem?_append_right (by omega)] at hj
@@ -507,7 +508,23 @@ theorem place_in_root : PlaceInRootStatement := by
     refine vir_flatMap _ _ fun x _ => ?_
     exact vir_append (vir_opsPoints _ _ _)
       (vir_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl)
-  exact h j pt v hj hv
+  obtain ⟨X, Y, b, root, h1, h2, h3, h4, -⟩ := h j pt v hj hv
+  exact ⟨X, Y, b, root, h1, h2, h3, h4⟩
+
+/-- A visit's point is its event's point: in particular the frames open at it are the visit's own
+frame and the enclosing ones. -/
+theorem visit_point (hist : History) (j : Nat) (pt : Point) (v : Frame.Run.Visit)
+    (hj : hist.points[j]? = some pt) (hv : pt.visit = some v) :
+    pt.openFrames = v.node.start.context :: v.enclosing := by
+  have h : VisitsInRoots hist.points := by
+    unfold History.points
+    rw [← List.singleton_append]
+    refine vir_append (vir_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl) ?_
+    refine vir_flatMap _ _ fun x _ => ?_
+    exact vir_append (vir_opsPoints _ _ _)
+      (vir_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl)
+  obtain ⟨-, -, -, -, -, -, -, -, o, rfl⟩ := h j pt v hj hv
+  rfl
 
 /-! ## H3 at the places of a history -/
 

@@ -165,6 +165,15 @@ def HistInvRootTokenStatement : Prop :=
 def HistInvRootEtherStatement : Prop :=
   ∀ (hist : History) (p : hist.Place), ManagerRooted hist p → HistInvEther hist p p
 
+/-- **Owed: no manager site is open in the scan at the root.** The scan's open and just-closed call
+sites at a rooted place are not sited in a frame running as the manager. Quiet says no manager
+frame is open at `p`; tying the scan's stack to the open frames over the whole history (every
+open site's frame is open, every closed site's frame is the point's) is a scan invariant this unit
+did not prove. H9 is proved from it (`histInv_root_token`, `histInv_root_ether`). -/
+def ScanQuietRootStatement : Prop :=
+  ∀ (hist : History) (tok : Address) (bal : World → Nat) (p : hist.Place), ManagerRooted hist p →
+    ∀ e ∈ (scan hist tok bal p p).stack ++ (scan hist tok bal p p).closed, RunsAs manager e.siteCtx = false
+
 /-- **H2, fresh words at a place.** From a rooted `p`, under the hash premise from `p` to `b` over
 any listed preimages, at a place `a` (with `p ≤ a ≤ b`) at which the unattributed words are kept
 from the root: every preimage hashed from `p` to `b` or listed, that is neither hashed from `p` to
