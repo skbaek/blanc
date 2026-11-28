@@ -163,6 +163,8 @@ import Blanc.Lift.UniswapV4.PoolManager.ClearDispatchSpine
 import Blanc.Lift.UniswapV4.PoolManager.ClearSpine
 import Blanc.Lift.UniswapV4.PoolManager.ClearSpineTail
 import Blanc.Lift.UniswapV4.PoolManager.CodeBridge
+import Blanc.Lift.UniswapV4.PoolManager.ConfigSpine
+import Blanc.Lift.UniswapV4.PoolManager.ConfigStore
 import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
 import Blanc.Lift.UniswapV4.PoolManager.DispatchEntry
 import Blanc.Lift.UniswapV4.PoolManager.DonateBodyGrowth
@@ -244,6 +246,10 @@ import Blanc.Uniswap.V4.Layout
 import Blanc.Uniswap.V4.Ledger
 import Blanc.Uniswap.V4.Proof.Book
 import Blanc.Uniswap.V4.Proof.BookFacts
+import Blanc.Uniswap.V4.Proof.ClaimPermissionAccounting
+import Blanc.Uniswap.V4.Proof.ClaimPermissionSeparation
+import Blanc.Uniswap.V4.Proof.ClaimPermissionSlot
+import Blanc.Uniswap.V4.Proof.ClaimTransferBook
 import Blanc.Uniswap.V4.Proof.DonateReadback
 import Blanc.Uniswap.V4.Proof.EtherNextHistory
 import Blanc.Uniswap.V4.Proof.EtherNextInner
@@ -301,6 +307,7 @@ import Blanc.Uniswap.V4.Proof.SegmentAssemblyScan
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyValue
 import Blanc.Uniswap.V4.Proof.SegmentClear
 import Blanc.Uniswap.V4.Proof.SegmentClearDeployed
+import Blanc.Uniswap.V4.Proof.SegmentConfig
 import Blanc.Uniswap.V4.Proof.SegmentCover
 import Blanc.Uniswap.V4.Proof.SegmentDispatch
 import Blanc.Uniswap.V4.Proof.SegmentGetterGroup

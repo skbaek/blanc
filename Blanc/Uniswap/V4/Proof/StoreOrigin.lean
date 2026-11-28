@@ -88,20 +88,20 @@ theorem StoreOrigin.preimage {S P : List Bytes} (ha : PreApart P) (hsub : ∀ x 
 private theorem slot_lt (x : Bytes) (offset : Nat) : hashSlot x offset < 2 ^ 256 :=
   Nat.mod_lt _ (Nat.two_pow_pos 256)
 
-private theorem slot_zero (x : Bytes) : hashSlot x 0 = keccakN x := by
+theorem hashSlot_zero_eq_keccakN (x : Bytes) : hashSlot x 0 = keccakN x := by
   unfold hashSlot keccakN
   rw [Nat.add_zero, Nat.mod_eq_of_lt (U256.toNat_lt _)]
 
 private theorem poolPre_offset (key : PoolKey) (offset : Nat) :
     (poolBase key + offset) % 2 ^ 256 = hashSlot (poolPre key) offset := by
-  rw [poolBase, slot_zero, hashSlot]
+  rw [poolBase, hashSlot_zero_eq_keccakN, hashSlot]
 
 private theorem mapPre_base {word : Bytes} (hw : word.length = 32) {base : Nat}
     (hb : base < 2 ^ 256) : wordAt (mapPre word base) 1 = base := by
   rw [mapPre, wordAt_append_succ hw (wordOf base) 0, wordOf]
   rw [← List.append_nil (base.toU256.toBytes), wordAt_toBytes_append, U256.toNat_toU256_of_lt hb]
 
-private theorem mapPre_base_eq {left right : Bytes} (hl : left.length = 32) (hr : right.length = 32)
+theorem mapPre_base_eq {left right : Bytes} (hl : left.length = 32) (hr : right.length = 32)
     {a b : Nat} (ha : a < 2 ^ 256) (hb : b < 2 ^ 256)
     (h : mapPre left a = mapPre right b) : a = b := by
   have he := congrArg (fun x => wordAt x 1) h
@@ -122,7 +122,7 @@ private theorem poolId_mem_of_base_eq {S P : List Bytes} (ha : PreApart P)
   simp only [poolPreOfId, mapPre, wordOf, wordAt_toBytes_append,
     U256.toNat_toU256_of_lt (U256.toNat_lt _), keccakN] at he'
   have hid : hashSlot key.idPre 0 = hashSlot idPre 0 := by
-    rw [slot_zero, slot_zero]
+    rw [hashSlot_zero_eq_keccakN, hashSlot_zero_eq_keccakN]
     exact he'
   obtain ⟨heq, _⟩ := ha.1 key.idPre hk idPre (hsub _ hi) 0 (originOffset_mem (by decide))
     0 (originOffset_mem (by decide)) hid
@@ -161,7 +161,7 @@ theorem StoreOrigin.claimInner_mem {S P : List Bytes} (ha : PreApart P)
   have hr := (origin.preimage ha hsub hx (originOffset_mem (by decide))).2.2
   have hm {word : Bytes} (hw : word.length = 32) {base : Nat} (hb : base < 2 ^ 256)
       (he : claimOuterPre h c = mapPre word base) : hashSlot (claimInnerPre h) 0 = base := by
-    rw [slot_zero]
+    rw [hashSlot_zero_eq_keccakN]
     exact mapPre_base_eq (U256.length_toBytes _) hw (U256.toNat_lt _) hb he
   generalize he : claimOuterPre h c = x at hr
   cases hr with
