@@ -1,6 +1,7 @@
 import Blanc.Uniswap.V4.Proof.FeeCallbackLocation
 import Blanc.Uniswap.V4.Proof.SolvencyStepAssembly
 import Blanc.Uniswap.V4.Proof.OwedFrames
+import Blanc.Uniswap.V4.Proof.OwedCodeHistory
 import Blanc.Uniswap.V4.Proof.OwedSizes
 import Blanc.Lift.UniswapV4.PoolManager.FeeWalkFacts
 import Blanc.Lift.UniswapV4.PoolManager.FeeSwapKeyFacts
@@ -248,13 +249,13 @@ theorem feeHistory_of_hops (hobs : FeeObservedBoundaryStatement) (hhop : FeeHopS
   unfold feeGrowthInside
   exact (growth_iff _ _ _ (feeGrowthInsideAt_lt _ _ _ _ _)).mpr hg'
 
-/-- Fee accrual from the remaining swap, donation and growth walks, the history-wide code and world
-preservation obligations, and the fee hop between consecutive boundaries. -/
+/-- Fee accrual from the swap, donation and growth walks, preservation of the manager’s words
+between segments, and fee hops between consecutive boundaries. -/
 theorem fees_accrue_of_walks_and_hops (hswap : SwapRefines) (hdon : DonateRefines) (hgrowth : GrowthFrame)
-    (hinterface : InterfaceHyps) (hcode : ManagerCodeStatement)
-    (stored : ManagerStoredCodeStatement) (worlds : NextWorldsStatement)
+    (hinterface : InterfaceHyps) (worlds : NextWorldsStatement)
     (hhops : FeeHopStatement) : v4_fees_accrue := by
-  have hghost := ghostInduction_of_worlds stored worlds
+  have hcode := Owed.manager_code_statement
+  have hghost := ghostInduction_of_worlds Owed.manager_stored_code_statement worlds
   have howed : OwedFacts :=
     ⟨⟨hcode, solvency_entryNotCall, solvency_resumeNotCall⟩, Owed.history_owed_facts⟩
   exact fees_accrue_of_interface hswap hdon hgrowth Owed.frame_sized
