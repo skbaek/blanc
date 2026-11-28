@@ -92,6 +92,7 @@ import Blanc.Chain.SegmentBridgeRoot
 import Blanc.Chain.SegmentBridgeVisits
 import Blanc.Chain.SegmentPlaces
 import Blanc.Chain.SegmentScan
+import Blanc.Chain.SegmentScanBalance
 import Blanc.Chain.SegmentScanSites
 import Blanc.Chain.SiteFacts
 import Blanc.Chain.Slots
@@ -221,6 +222,7 @@ import Blanc.Uniswap.V4.Proof.FeeCallbackLocationSpine
 import Blanc.Uniswap.V4.Proof.FeeCallbackLocationUpdate
 import Blanc.Uniswap.V4.Proof.FeeCreditCorrespondence
 import Blanc.Uniswap.V4.Proof.FeeCreditSegment
+import Blanc.Uniswap.V4.Proof.FeeHopNeutral
 import Blanc.Uniswap.V4.Proof.FeeHopReduction
 import Blanc.Uniswap.V4.Proof.Interface
 import Blanc.Uniswap.V4.Proof.OwedCodeInterior
@@ -236,6 +238,7 @@ import Blanc.Uniswap.V4.Proof.Root
 import Blanc.Uniswap.V4.Proof.SegmentAssembly
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyPending
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyScan
+import Blanc.Uniswap.V4.Proof.SegmentAssemblyValue
 import Blanc.Uniswap.V4.Proof.SegmentCover
 import Blanc.Uniswap.V4.Proof.SegmentLink
 import Blanc.Uniswap.V4.Proof.Solvency
