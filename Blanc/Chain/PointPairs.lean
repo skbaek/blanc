@@ -52,6 +52,10 @@ structure PairOK (pt pt' : Point) : Prop where
   stays : ∀ v, pt.visit = some v → StaysIn v.node = true → ∃ v', pt'.visit = some v' ∧ v'.frameStart = false
   halts : ∀ v, pt.visit = some v → HaltsUnfinished v.node → pt'.restored = true ∨ pt'.kept = false
   closes : pt.closes = true → pt.kept = true → ∃ v', pt'.visit = some v' ∧ v'.frameStart = false
+  opens : (∀ v', pt'.visit = some v' → v'.frameStart = false) → ∀ x ∈ pt'.openFrames, x ∈ pt.openFrames
+  entryOpens : ∀ v', pt'.visit = some v' → v'.frameStart = true → ∀ x ∈ pt.openFrames, x ∈ pt'.openFrames
+  exitOpens : pt'.closes = true → pt'.kept = true → pt'.restored = false →
+    (∃ v, pt.visit = some v ∧ spawnOf v = none) ∧ pt'.openFrames = pt.openFrames.tail
 
 /-- Every two consecutive points of a list are `PairOK`. -/
 def Pairs : List Point → Prop
@@ -111,7 +115,8 @@ theorem eventsFrom_head {r : Frame.Running} {out : Except Fault Frame.Exit} (t :
 if it halts, halts with the frame's exit; or the return boundary of a call after which the frame
 failed to resume. -/
 def LastShape (out : Except Fault Frame.Exit) : Frame.Run.Event → Prop
-  | .visit v => StaysIn v.node = false ∧ ∀ o, v.node.head = .halt o → o = out
+  | .visit v => StaysIn v.node = false ∧ (∀ o, v.node.head = .halt o → o = out) ∧
+      (spawnOf v = none ∨ Frame.rawFinished out = false)
   | .exit w => (∃ f cr raw o, w.node.head = .callRanEnd f cr raw o) ∧ Frame.rawFinished out = false
 
 theorem last_cons {α : Type} {x ev : α} {L : List α} (h : ∃ pre, L = pre ++ [ev]) :
@@ -129,7 +134,8 @@ theorem eventsFrom_last : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame
     (out : Except Fault Frame.Exit) (he : e = .exit out) (path : List Nat) (kept fs : Bool)
     (enc : List CallContext) (counter : Nat),
     ∃ ev, (∃ pre, Frame.Run.eventsFrom (he ▸ t) path kept fs enc counter = pre ++ [ev]) ∧
-      eventKept ev = kept ∧ LastShape out ev := by
+      eventKept ev = kept ∧ LastShape out ev ∧
+      ∀ b c o, (eventPoint b c o ev).1.openFrames = r.context :: enc := by
   intro r e t
   induction t with
   | stop => intro _ he; cases he
@@ -137,35 +143,37 @@ theorem eventsFrom_last : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame
     intro out he path kept fs enc counter
     cases he
     rw [Frame.Run.eventsFrom]
-    exact ⟨_, ⟨[], rfl⟩, rfl, rfl, fun o h => by cases h; rfl⟩
+    exact ⟨_, ⟨[], rfl⟩, rfl, ⟨rfl, fun o h => by cases h; rfl, Or.inl rfl⟩, fun _ _ _ => rfl⟩
   | next hs rest ih =>
     intro out he path kept fs enc counter
     subst he
     rw [Frame.Run.eventsFrom]
-    obtain ⟨ev, h1, h2, h3⟩ := ih out rfl path kept false enc counter
-    exact ⟨ev, last_cons h1, h2, h3⟩
+    obtain ⟨ev, h1, h2, h3, h4⟩ := ih out rfl path kept false enc counter
+    exact ⟨ev, last_cons h1, h2, h3, h4⟩
   | callDone hs he' hr rest ih =>
     intro out he path kept fs enc counter
     subst he
     rw [Frame.Run.eventsFrom]
-    obtain ⟨ev, h1, h2, h3⟩ := ih out rfl path kept false enc (counter + 1)
-    exact ⟨ev, last_cons h1, h2, h3⟩
+    obtain ⟨ev, h1, h2, h3, h4⟩ := ih out rfl path kept false enc (counter + 1)
+    exact ⟨ev, last_cons h1, h2, h3, h4⟩
   | callRan hs he' child hr rest ihc ih =>
     intro out he path kept fs enc counter
     subst he
     rw [Frame.Run.eventsFrom]
-    obtain ⟨ev, h1, h2, h3⟩ := ih out rfl path kept false enc (counter + 1)
-    exact ⟨ev, last_cons (last_append _ (last_cons h1)), h2, h3⟩
+    obtain ⟨ev, h1, h2, h3, h4⟩ := ih out rfl path kept false enc (counter + 1)
+    exact ⟨ev, last_cons (last_append _ (last_cons h1)), h2, h3, h4⟩
   | callDoneEnd hs he' hr =>
     intro out he path kept fs enc counter
     cases he
     rw [Frame.Run.eventsFrom]
-    exact ⟨_, ⟨[], rfl⟩, rfl, rfl, fun o h => by cases h⟩
+    exact ⟨_, ⟨[], rfl⟩, rfl, ⟨rfl, fun o h => (by cases h), Or.inr (resumeCaller_error_raw hr)⟩,
+      fun _ _ _ => rfl⟩
   | callRanEnd hs he' child hr ihc =>
     intro out he path kept fs enc counter
     cases he
     rw [Frame.Run.eventsFrom]
-    exact ⟨_, last_cons ⟨_, rfl⟩, rfl, ⟨_, _, _, _, rfl⟩, resumeCaller_error_raw hr⟩
+    exact ⟨_, last_cons ⟨_, rfl⟩, rfl, ⟨⟨_, _, _, _, rfl⟩, resumeCaller_error_raw hr⟩,
+      fun b c o => by simp only [eventPoint]; split <;> rfl⟩
 
 /-! ## Event points -/
 
@@ -202,7 +210,10 @@ theorem pair_last {b : Nat} {c : Bool} {o : List (List Address)} {out : Except F
     {ev : Frame.Run.Event} (hL : LastShape out ev) {X : Point} (hX : X.visit = none)
     (hK : X.kept = true → X.restored = false → (eventKept ev && c) = true)
     (hR : Frame.rawFinished out = false → X.restored = true ∨ X.kept = false)
-    (hfin : (eventKept ev && c) = true → Frame.rawFinished out = true) :
+    (hfin : (eventKept ev && c) = true → Frame.rawFinished out = true)
+    (hO : ∀ x ∈ X.openFrames, x ∈ (eventPoint b c o ev).1.openFrames)
+    (hE : X.closes = true → X.kept = true → X.restored = false →
+      (∃ v, ev = .visit v ∧ spawnOf v = none) ∧ X.openFrames = (eventPoint b c o ev).1.openFrames.tail) :
     PairOK (eventPoint b c o ev).1 X where
   kept := fun h1 h2 => by rw [lastPoint_kept b c o hL]; exact hK h1 h2
   frame := fun v' h => (by rw [hX] at h; cases h)
@@ -213,7 +224,7 @@ theorem pair_last {b : Nat} {c : Bool} {o : List (List Address)} {out : Except F
   halts := fun v hv hh => by
     obtain ⟨rfl, -⟩ := eventPoint_visit b c o ev v hv
     obtain ⟨o', ho, hf⟩ := hh
-    rw [hL.2 o' ho] at hf
+    rw [hL.2.1 o' ho] at hf
     exact hR hf
   closes := fun hc hk => by
     cases ev with
@@ -223,12 +234,17 @@ theorem pair_last {b : Nat} {c : Bool} {o : List (List Address)} {out : Except F
       have := hfin hk
       rw [hL.2] at this
       cases this
+  opens := fun _ => hO
+  entryOpens := fun v' h => (by rw [hX] at h; cases h)
+  exitOpens := fun h1 h2 h3 => by
+    obtain ⟨⟨v, rfl, hv⟩, ho⟩ := hE h1 h2 h3
+    exact ⟨⟨v, rfl, hv⟩, ho⟩
 
 /-- From a visit to the visit of its frame's next node. -/
 theorem pair_next {b : Nat} {c : Bool} {o o' : List (List Address)} {v v' : Frame.Run.Visit}
     (hk : v'.kept = v.kept) (hfs : v'.frameStart = false)
     (hctx : v'.node.start.context = v.node.start.context) (hp : v'.path = v.path)
-    (hh : ¬ HaltsUnfinished v.node) :
+    (henc : v'.enclosing = v.enclosing) (hh : ¬ HaltsUnfinished v.node) :
     PairOK (eventPoint b c o (.visit v)).1 (eventPoint b c o' (.visit v')).1 where
   kept := fun h _ => by
     show (v.kept && c) = true
@@ -241,11 +257,18 @@ theorem pair_next {b : Nat} {c : Bool} {o o' : List (List Address)} {v v' : Fram
     cases h
     exact absurd hu hh
   closes := fun h => (nomatch h)
+  opens := fun _ x hx => by
+    show x ∈ v.node.start.context :: v.enclosing
+    have hx' : x ∈ v'.node.start.context :: v'.enclosing := hx
+    rw [hctx, henc] at hx'
+    exact hx'
+  entryOpens := fun _ h hf => by cases h; rw [hfs] at hf; cases hf
+  exitOpens := fun h => (nomatch h)
 
 /-- From a call site's visit to its child's first visit. -/
 theorem pair_child {b : Nat} {c : Bool} {o o' : List (List Address)} {v w : Frame.Run.Visit}
     (hfs : w.frameStart = true) (hk : w.kept = true → v.kept = true) (hs : StaysIn v.node = false)
-    (hh : ¬ HaltsUnfinished v.node) :
+    (hh : ¬ HaltsUnfinished v.node) (henc : w.enclosing = v.node.start.context :: v.enclosing) :
     PairOK (eventPoint b c o (.visit v)).1 (eventPoint b c o' (.visit w)).1 where
   kept := fun h _ => by
     show (v.kept && c) = true
@@ -265,22 +288,34 @@ theorem pair_child {b : Nat} {c : Bool} {o o' : List (List Address)} {v w : Fram
     cases h
     exact absurd hu hh
   closes := fun h => (nomatch h)
+  opens := fun h => by have := h w rfl; rw [hfs] at this; cases this
+  entryOpens := fun _ _ _ x hx => by
+    show x ∈ w.node.start.context :: w.enclosing
+    rw [henc]
+    exact List.mem_cons_of_mem _ hx
+  exitOpens := fun h => (nomatch h)
 
 /-- From a return boundary to the visit of the caller's next node. -/
 theorem pair_resume {b : Nat} {c : Bool} {o o' : List (List Address)} {w v' : Frame.Run.Visit}
     {f : Frame} {cr : Frame.Running} {raw : Except Fault Frame.Exit} {pc : Nat} {s : Frame.State}
     (hw : w.node.head = .callRan f cr raw pc s) (hk : v'.kept = w.kept) (hfs : v'.frameStart = false)
-    (hctx : v'.node.start.context = w.node.start.context) (hp : v'.path = w.path) :
+    (hctx : v'.node.start.context = w.node.start.context) (hp : v'.path = w.path)
+    (henc : v'.enclosing = w.enclosing) :
     PairOK (eventPoint b c o (.exit w)).1 (eventPoint b c o' (.visit v')).1 := by
   obtain ⟨-, -, hv, -, hf, hpa, hke, -⟩ := eventPoint_exit_ran b c o w hw
+  have hop : (eventPoint b c o (.exit w)).1.openFrames = w.node.start.context :: w.enclosing := by
+    simp only [eventPoint, hw]
   refine ⟨fun h _ => ?_, fun _ _ _ => ⟨?_, ?_⟩, fun _ h => (by rw [hv] at h; cases h),
-    fun _ h => (by rw [hv] at h; cases h), fun _ _ => ⟨v', rfl, hfs⟩⟩
+    fun _ h => (by rw [hv] at h; cases h), fun _ _ => ⟨v', rfl, hfs⟩, fun _ x hx => ?_,
+    fun _ h hf => (by cases h; rw [hfs] at hf; cases hf), fun h => (nomatch h)⟩
   · rw [hke]
     have h' : (v'.kept && c) = true := h
     rw [hk] at h'
     exact h'
   · rw [hf]; show some _ = some _; rw [hctx]
   · rw [hpa]; show some _ = some _; rw [hp]
+  · rw [hop, ← hctx, ← henc]
+    exact hx
 
 theorem not_halts_of_stays {n : Frame.Run.Node} (h : StaysIn n = true) : ¬ HaltsUnfinished n := by
   rintro ⟨o, ho, -⟩
@@ -319,7 +354,7 @@ theorem ev_pairs : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r 
     refine ⟨pairs_cons (fun y hy => ?_) h1, endsUnkept_cons (fun v hv h => ?_) h2⟩
     · rw [eventPoints_head?, Option.some.injEq] at hy
       subst hy
-      exact pair_next rfl rfl rfl rfl (not_halts_of_stays rfl)
+      exact pair_next rfl rfl rfl rfl rfl (not_halts_of_stays rfl)
     · cases hv; cases h
   | @callDone r0 ch0 pd0 pc0 res0 st0 e0 hs he' hr rest ih =>
     intro out he b c path kept fs enc counter o hk
@@ -332,7 +367,7 @@ theorem ev_pairs : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r 
     refine ⟨pairs_cons (fun y hy => ?_) h1, endsUnkept_cons (fun v hv h => ?_) h2⟩
     · rw [eventPoints_head?, Option.some.injEq] at hy
       subst hy
-      exact pair_next rfl rfl rfl rfl (not_halts_of_stays rfl)
+      exact pair_next rfl rfl rfl rfl rfl (not_halts_of_stays rfl)
     · cases hv; cases h
   | @callRan r0 f pend pc cr raw st out' hs he' child hr rest ihc ih =>
     intro out he b c path kept fs enc counter o hk
@@ -344,7 +379,7 @@ theorem ev_pairs : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r 
       exact Frame.raw_commits_of_settlementCommits (Bool.and_eq_true_iff.mp h2).2
     obtain ⟨C, hC⟩ := eventsFrom_head child (path ++ [counter]) (kept && Frame.settlementCommits f raw) true
       (r0.context :: enc) 0
-    obtain ⟨evC, hlC, hkC, hsC⟩ := eventsFrom_last child raw rfl (path ++ [counter])
+    obtain ⟨evC, hlC, hkC, hsC, hoC⟩ := eventsFrom_last child raw rfl (path ++ [counter])
       (kept && Frame.settlementCommits f raw) true (r0.context :: enc) 0
     obtain ⟨R, hR⟩ := eventsFrom_head rest path kept false enc (counter + 1)
     rw [eventPoints, eventPoints_append, eventPoints]
@@ -367,14 +402,15 @@ theorem ev_pairs : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r 
     · rw [hC] at hy
       rw [List.head?_append, eventPoints_head?, Option.some_or, Option.some.injEq] at hy
       subst hy
-      exact pair_child rfl (fun h => (Bool.and_eq_true_iff.mp h).1) rfl (fun ⟨_, h, _⟩ => (nomatch h))
+      exact pair_child rfl (fun h => (Bool.and_eq_true_iff.mp h).1) rfl (fun ⟨_, h, _⟩ => (nomatch h)) rfl
     · rw [eventPoints_head?, Option.some.injEq] at hy
       subst hy
-      exact pair_resume rfl rfl rfl rfl rfl
+      exact pair_resume rfl rfl rfl rfl rfl rfl
     · rw [hoL, Option.some.injEq] at hx
       rw [List.head?_cons, Option.some.injEq] at hy
       subst hx; subst hy
       refine pair_last hsC hxv (fun h1 h2 => ?_) (fun hf => Or.inl ?_) (fun h => hkc (by rw [← hkC]; exact h))
+        (fun x hx => by rw [hoC]; exact List.mem_cons_of_mem _ hx) (fun _ _ h3 => ?_)
       · rw [hxr] at h2
         rw [hxk] at h1
         have hcm : Frame.settlementCommits f raw = true := by
@@ -387,6 +423,19 @@ theorem ev_pairs : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r 
         cases hcm : Frame.settlementCommits f raw
         · rfl
         · rw [Frame.raw_commits_of_settlementCommits hcm] at hf; cases hf
+      · have hcm : Frame.settlementCommits f raw = true := by
+          rw [hxr] at h3
+          cases hcm : Frame.settlementCommits f raw
+          · rw [hcm] at h3; cases h3
+          · rfl
+        have hfr := Frame.raw_commits_of_settlementCommits hcm
+        cases evC with
+        | visit v =>
+          refine ⟨⟨v, rfl, ?_⟩, by rw [hoC]; rfl⟩
+          rcases hsC.2.2 with h | h
+          · exact h
+          · rw [hfr] at h; cases h
+        | exit w => rw [hsC.2] at hfr; cases hfr
   | @callDoneEnd r0 ch0 pd0 pc0 res0 o0 hs he' hr =>
     intro out he b c path kept fs enc counter o hk
     cases he
@@ -410,7 +459,7 @@ theorem ev_pairs : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r 
         rw [resumeCaller_error_raw hr] at this
         cases this
     obtain ⟨C, hC⟩ := eventsFrom_head child (path ++ [counter]) false true (r0.context :: enc) 0
-    obtain ⟨evC, hlC, hkC, hsC⟩ := eventsFrom_last child raw rfl (path ++ [counter]) false true
+    obtain ⟨evC, hlC, hkC, hsC, hoC⟩ := eventsFrom_last child raw rfl (path ++ [counter]) false true
       (r0.context :: enc) 0
     rw [eventPoints, eventPoints_append, eventPoints]
     obtain ⟨oL, hoL⟩ := eventPoints_getLast? b c (eventPoint b c o (.visit ⟨⟨r0, o0, .callRanEnd hs he' child hr⟩,
@@ -429,12 +478,14 @@ theorem ev_pairs : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r 
     · rw [hC] at hy
       rw [List.head?_append, eventPoints_head?, Option.some_or, Option.some.injEq] at hy
       subst hy
-      exact pair_child rfl (fun h => by cases h) rfl (fun ⟨_, h, _⟩ => (nomatch h))
+      exact pair_child rfl (fun h => by cases h) rfl (fun ⟨_, h, _⟩ => (nomatch h)) rfl
     · rw [hoL, Option.some.injEq] at hx
       rw [eventPoints, List.head?_cons, Option.some.injEq] at hy
       subst hx; subst hy
       refine pair_last hsC hxv (fun h1 _ => ?_) (fun hf => Or.inl ?_)
         (fun h => by rw [hkC, Bool.false_and] at h; cases h)
+        (fun x hx => by rw [hoC]; exact List.mem_cons_of_mem _ hx)
+        (fun _ h2 _ => by rw [hxk] at h2; have : (kept && c) = true := h2; rw [hk0] at this; cases this)
       · rw [hxk] at h1
         show _ = true
         have : (kept && c) = true := h1
@@ -458,22 +509,24 @@ structure PointShape (pt : Point) : Prop where
   restoredAt : pt.restored = true → pt.closes = true ∨ pt.frame = none
   frameVisit : ∀ ctx, pt.frame = some ctx → pt.closes = false → ∃ v, pt.visit = some v
   visitFrame : ∀ v, pt.visit = some v → pt.frame = some v.node.start.context
+  closesFrame : pt.closes = true → pt.frame = pt.openFrames.head?
+  visitCloses : ∀ v, pt.visit = some v → pt.closes = false
 
 theorem pointShape_event (b : Nat) (c : Bool) (o : List (List Address)) (ev : Frame.Run.Event) :
     PointShape (eventPoint b c o ev).1 := by
   cases ev with
   | visit v => exact ⟨fun h => (nomatch h), fun _ h => by cases h; rfl, fun h => (nomatch h),
-      fun _ _ _ => ⟨v, rfl⟩, fun _ h => by cases h; rfl⟩
+      fun _ _ _ => ⟨v, rfl⟩, fun _ h => by cases h; rfl, fun h => (nomatch h), fun _ _ => rfl⟩
   | exit w =>
     unfold eventPoint
     dsimp only
     split
     · exact ⟨fun h => (nomatch h), fun _ h => (nomatch h), fun _ => Or.inl rfl, fun _ _ h => (nomatch h),
-      fun _ h => (nomatch h)⟩
+      fun _ h => (nomatch h), fun _ => rfl, fun _ h => (nomatch h)⟩
     · exact ⟨fun h => (nomatch h), fun _ h => (nomatch h), fun _ => Or.inl rfl, fun _ _ h => (nomatch h),
-      fun _ h => (nomatch h)⟩
+      fun _ h => (nomatch h), fun _ => rfl, fun _ h => (nomatch h)⟩
     · exact ⟨fun h => (nomatch h), fun _ h => (nomatch h), fun _ => Or.inl rfl, fun _ _ h => (nomatch h),
-      fun _ h => (nomatch h)⟩
+      fun _ h => (nomatch h), fun _ => rfl, fun _ h => (nomatch h)⟩
 
 theorem mem_eventPoints {b : Nat} {c : Bool} : ∀ {o : List (List Address)} {E : List Frame.Run.Event}
     {pt : Point}, pt ∈ eventPoints b c o E → ∃ o' ev, pt = (eventPoint b c o' ev).1
@@ -491,8 +544,9 @@ last point is kept and no visit. -/
 structure SegOK (L : List Point) : Prop where
   pairs : Pairs L
   ends : EndsUnkept L
-  first : ∀ pt, L.head? = some pt → ∀ v, pt.visit = some v → v.frameStart = true
-  last : ∀ pt, L.getLast? = some pt → pt.kept = true ∧ pt.visit = none ∧ pt.closes = false
+  first : ∀ pt, L.head? = some pt → (∀ v, pt.visit = some v → v.frameStart = true) ∧
+    (pt.visit = none → pt.openFrames = [] ∧ pt.closes = false)
+  last : ∀ pt, L.getLast? = some pt → pt.kept = true ∧ pt.visit = none ∧ pt.closes = false ∧ pt.openFrames = []
   shape : ∀ pt ∈ L, PointShape pt
 
 theorem segOK_nil : SegOK [] :=
@@ -500,10 +554,21 @@ theorem segOK_nil : SegOK [] :=
 
 theorem segOK_append {A B : List Point} (hA : SegOK A) (hB : SegOK B) : SegOK (A ++ B) where
   pairs := pairs_append A B hA.pairs hB.pairs fun x y hx hy => by
-    obtain ⟨hxk, hxv, hxc⟩ := hA.last x hx
-    exact ⟨fun _ _ => hxk, fun v' hv' hf => (by rw [hB.first y hy v' hv'] at hf; cases hf),
+    obtain ⟨hxk, hxv, hxc, hxo⟩ := hA.last x hx
+    obtain ⟨hyf, hyo⟩ := hB.first y hy
+    refine ⟨fun _ _ => hxk, fun v' hv' hf => (by rw [hyf v' hv'] at hf; cases hf),
       fun v hv => (by rw [hxv] at hv; cases hv), fun v hv => (by rw [hxv] at hv; cases hv),
-      fun hc => (by rw [hxc] at hc; cases hc)⟩
+      fun hc => (by rw [hxc] at hc; cases hc), fun hn x hx' => ?_, fun _ _ _ x hx' => ?_, fun hc _ _ => ?_⟩
+    · cases hyv : y.visit with
+      | none => rw [(hyo hyv).1] at hx'; cases hx'
+      | some v' => have := hn v' hyv; rw [hyf v' hyv] at this; cases this
+    · rw [hxo] at hx'; cases hx'
+    · cases hyv : y.visit with
+      | none => rw [(hyo hyv).2] at hc; cases hc
+      | some v' =>
+        rw [(hB.shape y (List.mem_of_getElem? (by rw [← List.head?_eq_getElem?]; exact hy))).visitCloses v' hyv]
+          at hc
+        cases hc
   ends := endsUnkept_append hA.ends hB.ends
   first := fun pt h => by
     cases A with
@@ -516,34 +581,39 @@ theorem segOK_append {A B : List Point} (hA : SegOK A) (hB : SegOK B) : SegOK (A
     | some y => rw [hb, Option.some_or] at h; cases h; exact hB.last _ hb
   shape := fun pt h => (List.mem_append.mp h).elim (hA.shape pt) (hB.shape pt)
 
+/-- A point outside every frame run, kept. -/
+def Plain (pt : Point) : Prop :=
+  pt.visit = none ∧ pt.kept = true ∧ pt.frame = none ∧ pt.closes = false ∧ pt.openFrames = []
+
 /-- A list of kept points, none of them a visit. -/
-theorem segOK_plain {L : List Point}
-    (h : ∀ pt ∈ L, pt.visit = none ∧ pt.kept = true ∧ pt.frame = none ∧ pt.closes = false) :
-    SegOK L where
+theorem segOK_plain {L : List Point} (h : ∀ pt ∈ L, Plain pt) : SegOK L where
   pairs := by
     induction L with
     | nil => trivial
     | cons pt L ih =>
       refine pairs_cons (fun y hy => ?_) (ih fun q hq => h q (List.mem_cons_of_mem _ hq))
-      have hpt := h pt List.mem_cons_self
-      have hy' := h y (List.mem_cons_of_mem _ (List.mem_of_getElem? (by rw [← List.head?_eq_getElem?]; exact hy)))
-      exact ⟨fun _ _ => hpt.2.1, fun v hv => (by rw [hy'.1] at hv; cases hv),
-        fun v hv => (by rw [hpt.1] at hv; cases hv), fun v hv => (by rw [hpt.1] at hv; cases hv),
-        fun hc => (by rw [hpt.2.2.2] at hc; cases hc)⟩
+      obtain ⟨p1, p2, -, p4, p5⟩ := h pt List.mem_cons_self
+      obtain ⟨y1, -, -, y4, y5⟩ :=
+        h y (List.mem_cons_of_mem _ (List.mem_of_getElem? (by rw [← List.head?_eq_getElem?]; exact hy)))
+      exact ⟨fun _ _ => p2, fun v hv => (by rw [y1] at hv; cases hv),
+        fun v hv => (by rw [p1] at hv; cases hv), fun v hv => (by rw [p1] at hv; cases hv),
+        fun hc => (by rw [p4] at hc; cases hc), fun _ x hx => (by rw [y5] at hx; cases hx),
+        fun v hv => (by rw [y1] at hv; cases hv), fun hc => (by rw [y4] at hc; cases hc)⟩
   ends := fun pt hpt v hv => (by rw [(h pt hpt).1] at hv; cases hv)
-  first := fun pt hpt v hv => by
-    rw [(h pt (List.mem_of_getElem? (by rw [← List.head?_eq_getElem?]; exact hpt))).1] at hv; cases hv
+  first := fun pt hpt => by
+    have := h pt (List.mem_of_getElem? (by rw [← List.head?_eq_getElem?]; exact hpt))
+    exact ⟨fun v hv => (by rw [this.1] at hv; cases hv), fun _ => ⟨this.2.2.2.2, this.2.2.2.1⟩⟩
   last := fun pt hpt => by
     have := h pt (List.mem_of_getLast? hpt)
-    exact ⟨this.2.1, this.1, this.2.2.2⟩
+    exact ⟨this.2.1, this.1, this.2.2.2.1, this.2.2.2.2⟩
   shape := fun pt hpt => by
-    obtain ⟨h1, h2, h3, -⟩ := h pt hpt
+    obtain ⟨h1, h2, h3, h4, -⟩ := h pt hpt
     exact ⟨fun _ => h2, fun v hv => (by rw [h1] at hv; cases hv), fun _ => Or.inr h3,
-      fun ctx hc => (by rw [h3] at hc; cases hc), fun v hv => (by rw [h1] at hv; cases hv)⟩
+      fun ctx hc => (by rw [h3] at hc; cases hc), fun v hv => (by rw [h1] at hv; cases hv),
+      fun hc => (by rw [h4] at hc; cases hc), fun v hv => (by rw [h1] at hv; cases hv)⟩
 
-theorem segOK_single {pt : Point} (hv : pt.visit = none) (hk : pt.kept = true) (hf : pt.frame = none)
-    (hc : pt.closes = false) : SegOK [pt] :=
-  segOK_plain fun q hq => by rw [List.mem_singleton.mp hq]; exact ⟨hv, hk, hf, hc⟩
+theorem segOK_single {pt : Point} (h : Plain pt) : SegOK [pt] :=
+  segOK_plain fun q hq => by rw [List.mem_singleton.mp hq]; exact h
 
 /-- **A root's points.** -/
 theorem segOK_root (b : Nat) (root : Root) : SegOK (rootPoints b root) := by
@@ -555,15 +625,17 @@ theorem segOK_root (b : Nat) (root : Root) : SegOK (rootPoints b root) := by
   obtain ⟨h1, h2⟩ := ev_pairs root.run root.outcome rfl b (Frame.settlementCommits root.frame root.outcome) [] true
     true [] 0 [] hk
   obtain ⟨E, hE⟩ := eventsFrom_head root.run [] true true [] 0
-  obtain ⟨ev, hl, hke, hs⟩ := eventsFrom_last root.run root.outcome rfl [] true true [] 0
+  obtain ⟨ev, hl, hke, hs, -⟩ := eventsFrom_last root.run root.outcome rfl [] true true [] 0
   obtain ⟨oL, hoL⟩ := eventPoints_getLast? b (Frame.settlementCommits root.frame root.outcome) [] hl
   unfold Frame.Run.events
   refine ⟨pairs_append _ _ h1 ⟨⟨fun h1 h2 => ?_, fun v h => (nomatch h), fun v h => (nomatch h),
-    fun v h => (nomatch h), fun h => (nomatch h)⟩, trivial⟩ (fun x y hx hy => ?_),
+    fun v h => (nomatch h), fun h => (nomatch h), fun _ _ h => (nomatch h), fun _ h => (nomatch h),
+    fun h => (nomatch h)⟩,
+    trivial⟩ (fun x y hx hy => ?_),
     endsUnkept_append h2 (fun pt hpt v hv => by
       rcases List.mem_cons.mp hpt with rfl | hpt
       · cases hv
-      · rw [List.mem_singleton.mp hpt] at hv; cases hv), fun pt hpt v hv => ?_, fun pt hpt => ?_,
+      · rw [List.mem_singleton.mp hpt] at hv; cases hv), fun pt hpt => ?_, fun pt hpt => ?_,
     fun pt hpt => ?_⟩
   · -- raw outcome to settled world
     show Frame.settlementCommits root.frame root.outcome = true
@@ -575,6 +647,7 @@ theorem segOK_root (b : Nat) (root : Root) : SegOK (rootPoints b root) := by
     rw [List.head?_cons, Option.some.injEq] at hy
     subst hx; subst hy
     refine pair_last hs rfl (fun h1 _ => ?_) (fun hf => Or.inr ?_) (fun h => hk (by rw [hke] at h; exact h))
+      (fun _ h => (nomatch h)) (fun h => (nomatch h))
     · rw [hke]; exact h1
     · show Frame.settlementCommits root.frame root.outcome = false
       cases hcm : Frame.settlementCommits root.frame root.outcome
@@ -582,61 +655,60 @@ theorem segOK_root (b : Nat) (root : Root) : SegOK (rootPoints b root) := by
       · rw [Frame.raw_commits_of_settlementCommits hcm] at hf; cases hf
   · rw [hE, List.head?_append, eventPoints_head?, Option.some_or, Option.some.injEq] at hpt
     subst hpt
-    cases hv
-    rfl
+    exact ⟨fun v hv => by cases hv; rfl, fun h => (nomatch h)⟩
   · rw [List.getLast?_append, List.getLast?_cons_cons, List.getLast?_singleton, Option.some_or,
       Option.some.injEq] at hpt
     subst hpt
-    exact ⟨rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl⟩
   · rcases List.mem_append.mp hpt with hpt | hpt
     · obtain ⟨o', ev', rfl⟩ := mem_eventPoints hpt
       exact pointShape_event _ _ _ _
     · rcases List.mem_cons.mp hpt with rfl | hpt
       · exact ⟨fun h => (nomatch h), fun _ h => (nomatch h), fun h => (nomatch h), fun _ h => (nomatch h),
-          fun _ h => (nomatch h)⟩
+          fun _ h => (nomatch h), fun h => (nomatch h), fun _ h => (nomatch h)⟩
       · rw [List.mem_singleton.mp hpt]
         exact ⟨fun h => (nomatch h), fun _ h => (nomatch h), fun _ => Or.inr rfl, fun _ h => (nomatch h),
-          fun _ h => (nomatch h)⟩
+          fun _ h => (nomatch h), fun h => (nomatch h), fun _ h => (nomatch h)⟩
 
 theorem segOK_top (b : Nat) (run : TopLevel.Run) : SegOK (topPoints b run) := by
   cases run with
   | refused _ => exact segOK_nil
   | frame f _ top =>
     unfold topPoints
-    refine segOK_append (A := [_]) (segOK_single rfl rfl rfl rfl) ?_
+    refine segOK_append (A := [_]) (segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩) ?_
     cases top.root with
     | some r => exact segOK_root b _
-    | none => exact segOK_single rfl rfl rfl rfl
+    | none => exact segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 theorem segOK_tx (b : Nat) (run : TransactionRun) : SegOK (txPoints b run) := by
   unfold txPoints
   dsimp only
-  refine segOK_append (A := [_]) (segOK_single rfl rfl rfl rfl) (segOK_append (A := [_]) (segOK_single rfl rfl rfl rfl) ?_)
+  refine segOK_append (A := [_]) (segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩) (segOK_append (A := [_]) (segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩) ?_)
   refine segOK_append (segOK_append (segOK_append (segOK_top b _) (segOK_plain ?_)) (segOK_plain ?_))
     (segOK_plain ?_)
   · intro pt hpt
     rcases List.mem_cons.mp hpt with rfl | hpt
-    · exact ⟨rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     · rw [List.mem_singleton] at hpt
       rw [hpt]
-      exact ⟨rfl, rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   · intro pt hpt
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt
-    exact ⟨rfl, rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   · intro pt hpt
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt
-    exact ⟨rfl, rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 theorem segOK_op (b : Nat) (σ : State) (op : BodyOperationRun) : SegOK (opPoints b σ op) := by
   cases op with
-  | systemCall _ _ sr => exact segOK_append (A := [_]) (segOK_single rfl rfl rfl rfl) (segOK_top b _)
-  | requestCall _ _ _ sr => exact segOK_append (A := [_]) (segOK_single rfl rfl rfl rfl) (segOK_top b _)
+  | systemCall _ _ sr => exact segOK_append (A := [_]) (segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩) (segOK_top b _)
+  | requestCall _ _ _ sr => exact segOK_append (A := [_]) (segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩) (segOK_top b _)
   | transaction run => exact segOK_tx b run
   | withdrawals _ ws =>
     refine segOK_plain fun pt hpt => ?_
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt
-    exact ⟨rfl, rfl, rfl, rfl⟩
-  | rewards _ _ _ => exact segOK_single rfl rfl rfl rfl
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  | rewards _ _ _ => exact segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩
   | depositRequests _ => exact segOK_nil
   | buildAccessList _ => exact segOK_nil
   | checkAccessListLimit => exact segOK_nil
@@ -655,8 +727,8 @@ theorem segOK_flatMap {α : Type} (f : α → List Point) : ∀ (L : List α), (
 /-- **The history's points.** -/
 theorem segOK_history (hist : History) : SegOK hist.points := by
   unfold History.points
-  refine segOK_append (A := [_]) (segOK_single rfl rfl rfl rfl) (segOK_flatMap _ _ fun x _ => ?_)
-  exact segOK_append (segOK_ops _ _ _) (segOK_single rfl rfl rfl rfl)
+  refine segOK_append (A := [_]) (segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩) (segOK_flatMap _ _ fun x _ => ?_)
+  exact segOK_append (segOK_ops _ _ _) (segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩)
 
 /-- **Two consecutive places of a history.** -/
 theorem point_pairs (hist : History) (j : hist.Place) (k : hist.Place) (hk : k.val = j.val + 1) :
