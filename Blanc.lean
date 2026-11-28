@@ -224,6 +224,8 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapKeyHashed
 import Blanc.Lift.UniswapV4.PoolManager.SwapKeyProvenance
 import Blanc.Lift.UniswapV4.PoolManager.SwapLoop
 import Blanc.Lift.UniswapV4.PoolManager.SwapLoopRun
+import Blanc.Lift.UniswapV4.PoolManager.SwapOuterParams
+import Blanc.Lift.UniswapV4.PoolManager.SwapPoolTrace
 import Blanc.Lift.UniswapV4.PoolManager.SwapSqrtPriceMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores

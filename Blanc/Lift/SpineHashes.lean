@@ -305,6 +305,78 @@ theorem revert_not_finish {w : Frame.Run.Node} {ex : Frame.Exit}
     obtain ⟨rfl⟩ := Except.ok.inj he
     exact absurd hrun haltRun_revert_ne_finished
 
+/-! ## Internal execution before a segment boundary -/
+
+/-- A tree can return internally or revert. It makes no external call and has no successful
+frame halt. The entry predicate covers every internal call and indexed jump. -/
+def SFunc.internalOnly (entry : Nat → Bool) : SFunc → Bool
+  | .next (.message _) _ => false
+  | .next _ f | .dest f | .pcAt _ f => f.internalOnly entry
+  | .branch f g => f.internalOnly entry && g.internalOnly entry
+  | .branchTo f i | .callNext i f => f.internalOnly entry && entry i
+  | .jump i => entry i
+  | .last .revert | .ret => true
+  | .last _ | .undefined => false
+
+private theorem boundary_tail {n nx m : Frame.Run.Node} {op : Op}
+    (hop : n.start.getOp = some op) (nm : ∀ x, op ≠ .next (.message x))
+    (nh : ∀ l, op ≠ .halt l) (next : n.parentNext = some nx)
+    (hm : m ∈ Frame.Run.spine n.run) (bound : (IsCallNode m || IsFinishNode m) = true) :
+    m ∈ Frame.Run.spine nx.run := by
+  rw [spine_of_parentNext_some next, List.mem_cons] at hm
+  rcases hm with rfl | h
+  · rcases Bool.or_eq_true_iff.mp bound with call | finish
+    · obtain ⟨x, hx⟩ := isCallNode_getOp call
+      exact (nm x (Option.some.inj (hop.symm.trans hx))).elim
+    · obtain ⟨l, hl⟩ := isFinishNode_getOp finish
+      exact (nh l (Option.some.inj (hop.symm.trans hl))).elim
+  · exact h
+
+/-- If a call or finish node lies ahead of an internal-only tree, the tree returns and that
+same boundary remains on its caller's spine. -/
+theorem SFunc.RunSpine.return_before_boundary {c : Cert} {entry : Nat → Bool}
+    {n m : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
+    (closure : ∀ i g, entry i = true → c.prog[i]? = some g → g.internalOnly entry = true)
+    (hs : SFunc.RunSpine c n f endN) (good : f.internalOnly entry = true)
+    (hm : m ∈ Frame.Run.spine n.run) (bound : (IsCallNode m || IsFinishNode m) = true) :
+    ∃ mid, endN = some mid ∧ m ∈ Frame.Run.spine mid.run := by
+  have jump {n nx : Frame.Run.Node} {op : JumpOp} (hop : n.start.getOp = some (.jump op))
+      (hn : n.parentNext = some nx) (hh : m ∈ Frame.Run.spine n.run) :
+      m ∈ Frame.Run.spine nx.run :=
+    boundary_tail hop (fun _ h => by cases h) (fun _ h => by cases h) hn hh bound
+  induction hs with
+  | zero _ hop hn _ _ ih | toZero _ hop hn _ _ ih =>
+    exact ih (Bool.and_eq_true_iff.mp good).1 (jump hop hn hm)
+  | succ _ _ _ hop hn _ _ ih =>
+    exact ih (Bool.and_eq_true_iff.mp good).2 (jump hop hn hm)
+  | toSucc _ _ _ hg hop hn _ _ ih =>
+    exact ih (closure _ _ (Bool.and_eq_true_iff.mp good).2 hg) (jump hop hn hm)
+  | @last n l ex hop run hn hex =>
+    rw [spine_of_parentNext_none hn, List.mem_singleton] at hm
+    subst m
+    cases l <;> try cases good
+    rw [revert_not_finish run hex, Bool.or_false] at bound
+    obtain ⟨x, hx⟩ := isCallNode_getOp bound
+    have he : some (.halt .revert) = some (Op.next (.message x)) := hop.symm.trans hx
+    cases he
+  | @next n nx op f endN hop _ hn _ _ ih =>
+    cases op with
+    | message => cases good
+    | push | plain | dupn | swapn | exchange =>
+      exact ih good (boundary_tail hop (fun _ h => by cases h) (fun _ h => by cases h) hn hm bound)
+  | dest hop hn _ _ ih => exact ih good (jump hop hn hm)
+  | jump _ hg hop hn _ _ ih => exact ih (closure _ _ good hg) (jump hop hn hm)
+  | ret _ hop hn _ => exact ⟨_, rfl, jump hop hn hm⟩
+  | callHalt _ hg hop hn _ _ ih =>
+    obtain ⟨_, impossible, _⟩ := ih (closure _ _ (Bool.and_eq_true_iff.mp good).2 hg) (jump hop hn hm)
+    cases impossible
+  | callRet _ _ hg hop hn _ _ _ _ ih1 ih2 =>
+    obtain ⟨mid, he, hmid⟩ := ih1 (closure _ _ (Bool.and_eq_true_iff.mp good).2 hg) (jump hop hn hm)
+    cases Option.some.inj he
+    exact ih2 (Bool.and_eq_true_iff.mp good).1 hmid
+  | pcAt hop _ hn _ _ _ ih =>
+    exact ih good (boundary_tail hop (fun _ h => by cases h) (fun _ h => by cases h) hn hm bound)
+
 /-! ## Quiet trees -/
 
 /-- Decides conservatively that every path of `f` stores nothing, calls nothing, hashes nothing,

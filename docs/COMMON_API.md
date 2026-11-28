@@ -6080,6 +6080,9 @@ every shared module with its own summary and the branches that cite it.
   (`SFunc.RunSpine.hist_of_quiet`, `cpsH_quiet`, `cpsH_callNext` for a quiet callee with its
   `SpineSeg` return facts). `NodeOb.hashedBefore p` (`p` hashed before every call and finish),
   `SpineHist.hashed_before_callOrFinish`; `revert_not_finish`.
+  `SFunc.internalOnly` checks that a lifted function and its declared callees can only return or revert
+  and cannot call out. `SFunc.RunSpine.return_before_boundary` proves that an actual call or finish
+  ahead of such a function is still on the caller’s spine when the function returns.
 - [`Blanc/Lift/NodeKinds.lean`](../Blanc/Lift/NodeKinds.lean): a spine node's kind from the
   operation at its program counter, for any frame: a node that calls out (`IsCallNode`) steps by a
   spawn (`isCallNode_step`) of a message operation (`step_spawn_getOp`, `isCallNode_getOp`); a node
