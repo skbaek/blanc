@@ -20,12 +20,16 @@ Modes
       Computes the digests and writes a record to OUT (and, with --closures,
       the closure listing a later check uses to name what moved).  Prints
       GENERATED, never OK: writing a record is not checking one, and adopting a
-      record as frozen is the user's decision.
+      record as frozen is the user's decision.  Refuses if OUT (or the
+      closures path) exists: a new record gets a new path.
 
   check --record FILE [--closures FILE]
       Recomputes on the certified tree and FAILS CLOSED unless every condition
       below holds; every failed condition is printed, not only the first.  A
-      missing or unreadable record fails.
+      missing or unreadable record fails.  The verdict prints the record
+      file's SHA-256 and quotes its commit and note as the record's own words:
+      which record is the adopted one is known only from the adoption entry
+      that quotes that hash, never from the record itself.
 
 What a run requires, in both modes (any failure stops it or fails it):
   * the tool's in-memory self-test bites;
@@ -369,6 +373,10 @@ def write_report(out: Path, run: dict, state: dict, pins: str) -> None:
 
 
 def generate(args, hasher) -> int:
+    for out in (args.record, args.closures):
+        if out is not None and out.exists():
+            print(f"REFUSED — statement freeze: {out} exists; a new record gets a new path (nothing overwritten)")
+            return 2
     state = tree_state(args.pins)
     if state["dirty"]:
         print("REGRESSION — statement freeze: refusing to generate on uncommitted changes: " + "; ".join(state["dirty"]))
@@ -422,8 +430,9 @@ def check(args, hasher) -> int:
             failures.append(f"pin {key}: digest {now[:16]}, recorded {rec['pins'][key][:16]}")
             if saved is not None and key in saved:
                 details[len(failures) - 1] = what_moved(run, computed[key], saved[key])
-    head = (f"record {args.record} (commit {(rec['commit'] or '?')[:12]}, now {state['commit'][:12]}"
-            + (f"; {rec['note']}" if rec["note"] else "") + ")")
+    record_sha = hashlib.sha256(args.record.read_bytes()).hexdigest()
+    head = (f"record {args.record} sha256 {record_sha} (record says: commit {(rec['commit'] or '?')[:12]}"
+            + (f", note \"{rec['note']}\"" if rec["note"] else "") + f"; now at {state['commit'][:12]})")
     if failures:
         for i, line in enumerate(failures):
             print(line)
