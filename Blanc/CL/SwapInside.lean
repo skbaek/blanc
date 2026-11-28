@@ -579,4 +579,111 @@ theorem step_right {v : PoolView} {q : SwapParams} {lo hi : Int} {pf sf : Nat} {
         ⟨fun a => by omega, fun a => by omega⟩
         (Or.inl ⟨fun i => by rw [htks]; exact ⟨rfl, rfl⟩, rfl⟩) C.lohi I.inside⟩
 
+/-! ### The loop, and H11 -/
+
+theorem loop_inside {v : PoolView} {q : SwapParams} {lo hi : Int} {pf sf : Nat}
+    (C : InsideCtx v q lo hi) :
+    ∀ (n : Nat) (s s' : SwapState), InsideInv v q lo hi s → swapLoop v q pf sf n s = .ok s' →
+      InsideInv v q lo hi s'
+  | 0, s, s', I, h => by
+    unfold swapLoop at h
+    by_cases hc : s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit
+    · rw [if_pos hc] at h; cases h; exact I
+    · rw [if_neg hc] at h; cases h
+  | n + 1, s, s', I, h => by
+    unfold swapLoop at h
+    by_cases hc : s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit
+    · rw [if_pos hc] at h; cases h; exact I
+    · rw [if_neg hc] at h
+      rcases hs : swapStep v q pf sf s with _ | s''
+      · rw [hs] at h; cases h
+      · rw [hs] at h
+        have I' : InsideInv v q lo hi s'' := by
+          cases hz : q.zeroForOne
+          · exact step_right C hz I hs
+          · exact step_left C hz I hs
+        exact loop_inside C n s'' s' I' h
+
+theorem insideOf_init (v : PoolView) (q : SwapParams) (lo hi : Int) (i : Fin 2) :
+    insideOf v q lo hi (SwapState.mk q.amountSpecified 0 v.sqrtPrice v.tick v.liquidity
+      (if q.zeroForOne then v.feeGrowthGlobal0 else v.feeGrowthGlobal1) 0 v.ticks []) i
+      = insideAt v lo hi i := by
+  unfold insideOf insideAt sideGrowth paidSide PoolView.feeGrowthGlobal
+  rcases Fin.exists_fin_two.mp ⟨i, rfl⟩ with h | h <;> subst h <;> cases q.zeroForOne <;> rfl
+
+/-- The view `swapWith` writes back from the loop's final state. -/
+def finalView (v : PoolView) (q : SwapParams) (s : SwapState) : PoolView :=
+  { v with sqrtPrice := s.sqrtPrice, tick := s.tick, liquidity := s.liquidity, ticks := s.ticks,
+           feeGrowthGlobal0 := (if q.zeroForOne then s.feeGrowth else v.feeGrowthGlobal0),
+           feeGrowthGlobal1 := (if q.zeroForOne then v.feeGrowthGlobal1 else s.feeGrowth) }
+
+theorem insideAt_final (v : PoolView) (q : SwapParams) (lo hi : Int) (s : SwapState) (i : Fin 2) :
+    insideAt (finalView v q s) lo hi i = insideOf v q lo hi s i := by
+  unfold insideOf insideAt sideGrowth paidSide PoolView.feeGrowthGlobal finalView
+  rcases Fin.exists_fin_two.mp ⟨i, rfl⟩ with h | h <;> subst h <;> cases q.zeroForOne <;> rfl
+
+/-- **H11.** -/
+theorem swap_inside : SwapInsideStatement := by
+  intro v q res lo hi h hlh hs1 hs2 hbm hbL hbH ht1 ht2 hp1 hp2 htp1 htp2 hL i
+  unfold swap swapWith at h
+  rcases hF : swapFees v.protocolFee q.zeroForOne v.lpFee q.lpFeeOverride with _ | ⟨pf, lp, sf⟩
+  · rw [hF] at h; cases h
+  rw [hF] at h
+  dsimp only at h
+  by_cases h1 : maxSwapFee ≤ sf ∧ 0 < q.amountSpecified
+  · rw [if_pos h1] at h; cases h
+  rw [if_neg h1] at h
+  by_cases h2 : q.amountSpecified = 0
+  · rw [if_pos h2] at h
+    cases h
+    show insideAt v lo hi i =
+      (insideAt v lo hi i + if i = paidSide q.zeroForOne then creditsIn lo hi [] else 0) % 2 ^ 256
+    have e : creditsIn lo hi [] = 0 := rfl
+    rw [e, ite_self, Nat.add_zero, Nat.mod_eq_of_lt (by unfold insideAt; exact getFeeGrowthInside_lt _ _ _ _ _ _)]
+  rw [if_neg h2] at h
+  by_cases h3 : q.zeroForOne = true ∧ (v.sqrtPrice ≤ q.sqrtPriceLimit ∨ q.sqrtPriceLimit ≤ minSqrtPrice)
+  · rw [if_pos h3] at h; cases h
+  rw [if_neg h3] at h
+  by_cases h4 : (!q.zeroForOne) = true ∧
+      (q.sqrtPriceLimit ≤ v.sqrtPrice ∨ maxSqrtPrice ≤ q.sqrtPriceLimit)
+  · rw [if_pos h4] at h; cases h
+  rw [if_neg h4] at h
+  have hlims : (if q.zeroForOne then minSqrtPrice < q.sqrtPriceLimit else q.sqrtPriceLimit < maxSqrtPrice) ∧
+      (if q.zeroForOne then q.sqrtPriceLimit ≤ v.sqrtPrice else v.sqrtPrice ≤ q.sqrtPriceLimit) := by
+    cases hz : q.zeroForOne
+    · rw [hz] at h4
+      rw [if_neg Bool.false_ne_true, if_neg Bool.false_ne_true]
+      have : ¬ (q.sqrtPriceLimit ≤ v.sqrtPrice ∨ maxSqrtPrice ≤ q.sqrtPriceLimit) :=
+        fun hh => h4 ⟨rfl, hh⟩
+      omega
+    · rw [hz] at h3
+      rw [if_pos rfl, if_pos rfl]
+      have : ¬ (v.sqrtPrice ≤ q.sqrtPriceLimit ∨ q.sqrtPriceLimit ≤ minSqrtPrice) :=
+        fun hh => h3 ⟨rfl, hh⟩
+      omega
+  have C : InsideCtx v q lo hi := ⟨hlh, hs1, hs2, hbm, hbL, hbH, hlims.1⟩
+  have I0 : InsideInv v q lo hi (SwapState.mk q.amountSpecified 0 v.sqrtPrice v.tick v.liquidity
+      (if q.zeroForOne then v.feeGrowthGlobal0 else v.feeGrowthGlobal1) 0 v.ticks []) :=
+    ⟨⟨ht1, ht2⟩, ⟨hp1, hp2⟩, ⟨htp1, htp2⟩, hlims.2, hL, fun i => by
+      rw [insideOf_init]
+      have e : creditsIn lo hi [] = 0 := rfl
+      dsimp only
+      rw [e, Nat.cast_zero, ite_self, add_zero]⟩
+  generalize SwapState.mk q.amountSpecified 0 v.sqrtPrice v.tick v.liquidity
+    (if q.zeroForOne then v.feeGrowthGlobal0 else v.feeGrowthGlobal1) 0 v.ticks [] = s0 at h I0
+  rcases hl : swapLoop v q pf sf swapFuel s0 with s | _ | _
+  · rw [hl] at h
+    have Is := (loop_inside C swapFuel s0 s I0 hl).inside i
+    dsimp only at h
+    split at h
+    · cases h
+    · cases h
+      apply nat_eq_of_cast (by unfold insideAt; exact getFeeGrowthInside_lt _ _ _ _ _ _) (Nat.mod_lt _ (by norm_num only))
+      rw [ZMod.natCast_mod]
+      push_cast
+      show ((insideAt (finalView v q s) lo hi i : Nat) : ZMod (2 ^ 256)) = _
+      rw [insideAt_final, Is, creditsIn_reverse]
+  · rw [hl] at h; cases h
+  · rw [hl] at h; cases h
+
 end Blanc.CL
