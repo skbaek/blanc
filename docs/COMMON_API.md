@@ -2784,6 +2784,20 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   sited in a frame running as the rooted contract (`ScanQuietStatement`).
 - [`Blanc/Chain/ScanFramesFacts.lean`](../Blanc/Chain/ScanFramesFacts.lean): their proofs,
   `scan_frames` and `scan_quiet`, through the shape scan (`FScan`, `fstep`, `foldl_shape`).
+- [`Blanc/Chain/SpineNodes.lean`](../Blanc/Chain/SpineNodes.lean): a spine node's own spine is
+  the frame's spine dropped at its index (`spine_drop`, `spine_drop_length`), so spine nodes are
+  pairwise distinct (`spine_index_unique`) and a node of a spine node's spine sits at a later index
+  of the frame's (`mem_spine_drop`, `spine_mem_drop`); about any contract.
+- [`Blanc/Chain/SiteFacts.lean`](../Blanc/Chain/SiteFacts.lean): a call site's visit and its
+  child: a visit's point holds the visit's world (`visit_world`), a spawning visit's step spawns
+  exactly the spawn's child (`spawnOf_step`), and a spawning step of a frame not running as `a`
+  keeps a protected `a` to the child's checkpoint (`site_keeps`), with `AccountKept.sload_eq` and
+  `AccountKept.tload_eq`.
+- [`Blanc/CL/SwapInside.lean`](../Blanc/CL/SwapInside.lean): H11 for the concentrated-liquidity
+  specification: a swap raises the wrapping fee growth inside `[lo, hi)` on the side paid in by
+  exactly its step credits at ticks in the range, modulo `2^256`, and leaves the other side
+  (`swap_inside : SwapInsideStatement`, `BitSet`, `insideAt`, `creditsIn`), with the `ZMod (2^256)` readings of
+  the wrapping arithmetic (`subW_cast`, `addW_cast`, `getFeeGrowthInside_cast`).
 
 ## S — state and machine updates
 
