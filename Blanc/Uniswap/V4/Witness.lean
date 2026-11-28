@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.History
+import Blanc.Uniswap.V4.CreationCode
 
 /-!
 # The rooting premise is satisfiable on the real starting state (finding B)
@@ -24,9 +25,6 @@ mainnet's own post-creation account, and that the point clauses are met by a qui
 namespace Blanc.V4
 
 open Jaune Blanc.Chain
-
-/-- Mainnet's owner of the manager (the constructor's argument word, `w1b/manager-creation.md`). -/
-def mainnetOwner : Address := 0x1a9c8182c09f50c8318d769245bea52c32be35bc
 
 /-- The manager's storage after its creation: the owner at slot 0, nothing else. -/
 def createdStorage : Storage := (Std.TreeMap.empty : Std.TreeMap U256 U256 compare).insert 0 mainnetOwner.toU256
