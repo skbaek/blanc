@@ -22,8 +22,8 @@ reads zero" argument. The seeds come first so that a segment's preimages append 
 **The strengthened invariant** (part D2's finding 2, accepted): besides the backing inequality, the
 lock facts and the kept words, the invariant carries `StackLocks`, entry by entry over the scan's
 stack: (i) while locked, every open entry and every just-closed entry that is not a marker has no
-pending after-hook amount; (ii) below an open entry whose child is a manager frame entered locked,
-no entry has a pending amount; (iii) with no manager frame open the manager is locked, and the
+pending after-hook amount; (ii) at and below an open entry whose child is a manager frame entered
+locked, no entry has a pending amount (the entry itself included since part D6); (iii) with no manager frame open the manager is locked, and the
 outermost open manager frame opened from `p` on was entered locked. Part D's `lockedQuiet` is (i)
 summed (`effUnposted_locked`).
 
@@ -123,10 +123,12 @@ structure StackLocks (hist : History) (tok : Address) (bal : World → Nat) (p q
   /-- (i) While locked, no counted entry has a pending after-hook amount, in any currency. -/
   lockedPending : Locked (hist.world q) →
     ∀ e ∈ counted (scan hist tok bal p q), ∀ c, pendingAmount c e = 0
-  /-- (ii) Below an open entry whose child is a manager frame entered locked, no open entry has a
-  pending amount. -/
+  /-- (ii) At and below an open entry whose child is a manager frame entered locked, no open entry
+  has a pending amount (the entry itself included: part D6, the master's ruling on the segment
+  unit's finding that clause (ii) over the entries strictly below is not inductive at a relocking
+  segment). -/
   belowLocked : ∀ (i : Nat) (e : Open), (scan hist tok bal p q).stack[i]? = some e → MgrChildLocked e →
-    ∀ e' ∈ (scan hist tok bal p q).stack.drop (i + 1), ∀ c, pendingAmount c e' = 0
+    ∀ e' ∈ (scan hist tok bal p q).stack.drop i, ∀ c, pendingAmount c e' = 0
   /-- (iii) With no frame running as the manager open, the manager is locked. -/
   noFrameLocked : (∀ ctx ∈ (hist.pt q).openFrames, RunsAs manager ctx = false) → Locked (hist.world q)
   /-- (iii) An open entry opened from `p` on whose child is a manager frame and that no manager
