@@ -184,6 +184,7 @@ import Blanc.Lift.UniswapV4.PoolManager.DonateBodyGrowth
 import Blanc.Lift.UniswapV4.PoolManager.DonateEntry
 import Blanc.Lift.UniswapV4.PoolManager.DonateHookSite
 import Blanc.Lift.UniswapV4.PoolManager.DonateMath
+import Blanc.Lift.UniswapV4.PoolManager.DonateSpine
 import Blanc.Lift.UniswapV4.PoolManager.FeeBoundaryCode
 import Blanc.Lift.UniswapV4.PoolManager.FeeConfigSpine
 import Blanc.Lift.UniswapV4.PoolManager.FeeSwapKeyFacts
@@ -343,6 +344,7 @@ import Blanc.Uniswap.V4.Proof.SegmentCollectProtocolFees
 import Blanc.Uniswap.V4.Proof.SegmentConfig
 import Blanc.Uniswap.V4.Proof.SegmentCover
 import Blanc.Uniswap.V4.Proof.SegmentDispatch
+import Blanc.Uniswap.V4.Proof.SegmentDonate
 import Blanc.Uniswap.V4.Proof.SegmentFeeConfig
 import Blanc.Uniswap.V4.Proof.SegmentGetterGroup
 import Blanc.Uniswap.V4.Proof.SegmentGetterGroupCheck
