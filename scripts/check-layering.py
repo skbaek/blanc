@@ -1032,6 +1032,7 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.SwapBitmapWords",
     "Lift.UniswapV4.PoolManager.SwapCallees",
     "Lift.UniswapV4.PoolManager.SwapEntrySlice",
+    "Lift.UniswapV4.PoolManager.SwapFullMath",
     "Lift.UniswapV4.PoolManager.SwapKeyAnn",
     "Lift.UniswapV4.PoolManager.SwapKeyHashed",
     "Lift.UniswapV4.PoolManager.SwapKeyProvenance",

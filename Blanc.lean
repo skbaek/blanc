@@ -140,6 +140,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapBitmap
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapWords
 import Blanc.Lift.UniswapV4.PoolManager.SwapCallees
 import Blanc.Lift.UniswapV4.PoolManager.SwapEntrySlice
+import Blanc.Lift.UniswapV4.PoolManager.SwapFullMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapIter
 import Blanc.Lift.UniswapV4.PoolManager.SwapIterAmounts
 import Blanc.Lift.UniswapV4.PoolManager.SwapIterCallees
