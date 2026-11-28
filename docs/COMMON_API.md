@@ -6085,6 +6085,11 @@ every shared module with its own summary and the branches that cite it.
   ahead of such a function is still on the caller’s spine when the function returns.
   `SFunc.RunSpine.internalCall_before_boundary` exposes the callee, its return, and the resumed caller
   at a concrete internal call instruction.
+- [`Blanc/Lift/SpineStep.lean`](../Blanc/Lift/SpineStep.lean) carries the stack, memory, context, and world
+  through individual instructions and branches. `SpineStep` accepts both store-segment proofs and
+  `BeforeBoundary F m G`, which proves any goal `G` while tracking the current position relative
+  to the enclosing frame and a chosen later call or finish. `BeforeBoundary.enterCall` exposes the real
+  callee and its continuation. `BeforeBoundary.callNext` gives the return directly for a checked internal tree.
 - [`Blanc/Lift/NodeKinds.lean`](../Blanc/Lift/NodeKinds.lean): a spine node's kind from the
   operation at its program counter, for any frame: a node that calls out (`IsCallNode`) steps by a
   spawn (`isCallNode_step`) of a message operation (`step_spawn_getOp`, `isCallNode_getOp`); a node

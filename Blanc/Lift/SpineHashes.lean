@@ -519,7 +519,7 @@ variable {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.N
 private theorem byteEq_of_eq {m₁ m₂ m₃ : Memory} (h : m₁ = m₂) (h' : m₂.ByteEq m₃) :
     m₁.ByteEq m₃ := fun j => (congrArg (fun m => m.byteAt j) h).trans (h' j)
 
-private theorem byteEq_write {m₁ m₂ : Memory} (h : m₁.ByteEq m₂) (i : Nat) (bs : Bytes) :
+theorem byteEq_write {m₁ m₂ : Memory} (h : m₁.ByteEq m₂) (i : Nat) (bs : Bytes) :
     (m₁.write i bs).ByteEq (m₂.write i bs) := fun j => by
   rw [Memory.byteAt_write, Memory.byteAt_write]
   split

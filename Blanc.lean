@@ -137,6 +137,7 @@ import Blanc.Lift.NodeKinds
 import Blanc.Lift.Sound
 import Blanc.Lift.SpineHashes
 import Blanc.Lift.SpineOps
+import Blanc.Lift.SpineStep
 import Blanc.Lift.StepFacts
 import Blanc.Lift.Store
 import Blanc.Lift.StoreKeys
@@ -197,6 +198,7 @@ import Blanc.Lift.UniswapV4.PoolManager.ManagerKeys
 import Blanc.Lift.UniswapV4.PoolManager.ManagerOps
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
 import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSlice
+import Blanc.Lift.UniswapV4.PoolManager.SwapBeforeHook
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmap
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapTrace
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapWords
