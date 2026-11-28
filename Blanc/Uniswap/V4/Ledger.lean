@@ -3,13 +3,14 @@ import Blanc.Chain.Ether
 import Blanc.Chain.TokenPremise
 import Blanc.Chain.HashPremise
 import Mathlib.Data.Rat.Defs
+import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 
 /-!
 # The ledger: the manager's named points and the terms of the accounting
 
 The token premise and the hash premise are `Blanc.Chain`'s, for a holder or contract address
 (`Blanc/Chain/TokenPremise.lean`, `Blanc/Chain/HashPremise.lean`); the statements apply them to
-`manager` (`Token.HonestOn manager R`, `SlotsApart manager constantPres plainSlots`). What is here is
+`manager` (`Token.HonestOn manager c`, and `HashesApart`: `SlotsApart manager constantPres plainSlots`). What is here is
 the manager's own: the points the accounting names, the accounts whose deltas it posted, the
 after-hook amounts computed and not yet posted, what its transfers in progress may still take, its
 paying calls, and the obligations its storage records.
@@ -71,7 +72,7 @@ def pendingAmount (c : Address) (e : Open) : Int :=
     else if calldataSelector cd = selAfterAdd ∨ calldataSelector cd = selAfterRemove then part 10
     else 0
 
-/-- The scan at a place, for the reader `bal` and the start `p`. -/
+/-- The scan at a place, for the balance `bal` and the start `p`. -/
 def scan (hist : History) (tok : Address) (bal : World → Nat) (p q : hist.Place) : Scan :=
   scanAt manager tok bal p.val hist.points q.val
 
@@ -99,14 +100,20 @@ def etherInFlight (hist : History) (q : hist.Place) : Nat :=
     else 0
   | none => 0
 
-/-- The obligations at a world, over listed distinct holders and positions: their claim tokens,
-the accrued protocol fees as stored, and the positions' claims. -/
-def obligations (w : World) (c : Address) (holders : List Address) (positions : List Pos) : Nat :=
-  (holders.map (claimBalance w c)).sum + protocolFeesAccrued w c + (positions.map (claim w c)).sum
+/-- The obligations at a world, over a set of holders and a set of positions: their claim
+tokens, the accrued protocol fees as stored, and the positions' claims. -/
+def obligations (w : World) (c : Address) (holders : Finset Address) (positions : Finset Pos) : Nat :=
+  (∑ h ∈ holders, claimBalance w c h) + protocolFeesAccrued w c + (∑ x ∈ positions, claim w c x)
 
 /-- The preimages of the words the obligations read. -/
-def listedPre (c : Address) (holders : List Address) (positions : List Pos) : List Bytes :=
-  feesPre c :: (holders.flatMap fun h => [claimInnerPre h, claimOuterPre h c]) ++
-    positions.flatMap Pos.readPre
+def listedPre (c : Address) (holders : Finset Address) (positions : Finset Pos) : Finset Bytes :=
+  insert (feesPre c) ((holders.biUnion fun h => {claimInnerPre h, claimOuterPre h c}) ∪
+    positions.biUnion fun x => x.readPre.toFinset)
+
+/-- **The hash premise for the manager** from `p` to `q`, over the preimages `listed` of the words
+a statement reads: `Blanc.Chain.SlotsApart` for the manager's frames, its four transient constants
+(`constantPres`) and its seven plain slots (`plainSlots`). -/
+def HashesApart (hist : History) (p q : hist.Place) (listed : Finset Bytes) : Prop :=
+  SlotsApart manager constantPres plainSlots hist p q listed.toList
 
 end Blanc.V4

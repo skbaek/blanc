@@ -262,9 +262,9 @@ def namedSlots (k : PoolKey) (ts : List Int) (wps : List Int) (ps : List Pos) : 
     (s!"ticks[{t}].outside0", hashSlot (tickPre k t) 1),
     (s!"ticks[{t}].outside1", hashSlot (tickPre k t) 2)]).flatten ++
   (wps.map fun p => (s!"tickBitmap[{p}]", hashSlot (bitmapPre k p) 0)) ++
-  (ps.map fun p => [(s!"position[{p.lo},{p.hi},{p.salt}].liquidity", hashSlot (positionPre p) 0),
-    (s!"position[{p.lo},{p.hi},{p.salt}].last0", hashSlot (positionPre p) 1),
-    (s!"position[{p.lo},{p.hi},{p.salt}].last1", hashSlot (positionPre p) 2)]).flatten
+  (ps.map fun p => [(s!"position[{p.lo.val},{p.hi.val},{p.salt.toNat}].liquidity", hashSlot (positionPre p) 0),
+    (s!"position[{p.lo.val},{p.hi.val},{p.salt.toNat}].last0", hashSlot (positionPre p) 1),
+    (s!"position[{p.lo.val},{p.hi.val},{p.salt.toNat}].last1", hashSlot (positionPre p) 2)]).flatten
 
 /-- Each write named by the layout, or `?` for a slot it does not name. -/
 def nameWrites (names : List (String × Nat)) (ws : List (Nat × Nat × Nat)) :

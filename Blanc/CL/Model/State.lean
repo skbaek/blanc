@@ -62,9 +62,9 @@ deriving DecidableEq, Repr
 instance : PositionKey V4Key := ⟨V4Key.lower, V4Key.upper⟩
 
 /-- A v4 key's fields are in the contract's widths: the owner an address (`uint160`), both ticks
-`int24`, the salt a `bytes32`. These are the position fields of `Blanc.V4.Pos.InRange`
-(`Blanc/Uniswap/V4/Layout.lean`); the pool-key part of that predicate (fee a `uint24`, spacing an
-`int24`) is the pool's, not the position's. -/
+`int24`, the salt a `bytes32`. These are the widths of the typed fields of `Blanc.V4.Pos`
+(`Blanc/Uniswap/V4/Layout.lean`: `TickIndex` ticks, a `U256` salt); the pool key's widths (fee a
+`uint24`, spacing an `int24`) are the pool's, not the position's. -/
 def V4Key.InWidth (k : V4Key) : Prop :=
   k.owner < 2 ^ 160 ∧ InI 24 k.lower ∧ InI 24 k.upper ∧ k.salt < 2 ^ 256
 
@@ -229,7 +229,7 @@ Stated here; proved preserved by the bytecode proof (W8).
 
 **The key type.** The position fields range over every key of `K`, so `K` must contain only the
 contract's keys: the bytecode proof instantiates `K := V4KeyW` (owner, range and salt in their
-widths, the position part of `Blanc.V4.Pos.InRange`). Over the unrestricted `V4Key` the relation
+widths, as the typed fields of `Blanc.V4.Pos` are). Over the unrestricted `V4Key` the relation
 is unsatisfiable for the layout's store with any live position, since an out-of-width key reads
 the live in-width key's record. `RefinesWitness.lean` proves `WellFormed s ∧ Refines st s` for a
 pool with a live position and initialised ticks and the store the layout's readers see. -/

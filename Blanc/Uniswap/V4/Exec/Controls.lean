@@ -76,7 +76,7 @@ def v3StepExactIn (p L absRem feePips : Nat) (zeroForOne : Bool) : Option (Nat �
       let byAfter := (keyed.filter fun (_, t) => decide (lo ≤ t ∧ t < hi)).foldl
         (fun acc (c, _) => addW acc c.growth) 0
       rows := rows ++ [row s!"CONTROL credits keyed after the step, [{lo}, {hi})"
-        (subW (feeGrowthInside w' key60 0 lo hi) (feeGrowthInside w key60 0 lo hi)) byAfter]
+        (subW (feeGrowthInsideAt w' key60 0 lo hi) (feeGrowthInsideAt w key60 0 lo hi)) byAfter]
   | _ => throw (IO.userError "control 4: the swap did not return")
   IO.println s!"== controls: {rows.length}, {(rows.filter (!·.ok)).length} bite"
   for r in rows do IO.println ((if r.ok then "AGREES (control failed) " else "bites ") ++ r.render)

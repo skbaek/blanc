@@ -94,7 +94,7 @@ def runAct (k : PoolKey) (w : World) : Act → Ran
     | .fault r => .failed s!"faulted: {r}"
 
 def v4key (lo hi : Int) (salt : Nat) : Model.V4Key := ⟨router.toNat, lo, hi, salt⟩
-def posOf (k : PoolKey) (mk : Model.V4Key) : Pos := ⟨k, router, mk.lower, mk.upper, mk.salt⟩
+def posOf (k : PoolKey) (mk : Model.V4Key) : Pos := ⟨k, router, TickIndex.ofInt mk.lower, TickIndex.ofInt mk.upper, mk.salt.toU256⟩
 
 def noCharge : Model.Charge := ⟨0, 0, 0, 0⟩
 
@@ -178,7 +178,7 @@ def specRows (k : PoolKey) (w w' : World) (rets : List Bytes) (ts : List Int)
       (ts.map fun t => row s!"spec: swap ticks[{t}]" (reprStr (tickInfo w' k t)) (reprStr (r.view.ticks t))) ++
       ((keys.filter fun mk => 0 < positionLiquidity w (posOf k mk)).map fun mk =>
         row s!"spec: credits in [{mk.lower},{mk.upper}) = growth inside moved"
-        (subW (feeGrowthInside w' k inSide mk.lower mk.upper) (feeGrowthInside w k inSide mk.lower mk.upper))
+        (subW (feeGrowthInsideAt w' k inSide mk.lower mk.upper) (feeGrowthInsideAt w k inSide mk.lower mk.upper))
         (sumIn fun t => decide (mk.lower ≤ t ∧ t < mk.upper)))
     | .revert => [row "spec: swap reverts" "no" "yes"]
     | .outOfFuel => [row "spec: swap fuel" "out" "enough"]
@@ -229,7 +229,7 @@ def runCase (c : Case) (allowDiff := false) (verbose := false) : IO CaseResult :
   let mut gasAll := 0
   let mut ms0 : Option Int := none
   let mut ms1 : Option Int := none
-  IO.println s!"=== case {c.name}: key fee {k.fee} spacing {k.tickSpacing}, {c.acts.length} actions"
+  IO.println s!"=== case {c.name}: key fee {k.fee} spacing {k.tickSpacing.val}, {c.acts.length} actions"
   let mut idx := 0
   for a in c.acts do
     idx := idx + 1

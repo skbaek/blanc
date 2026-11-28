@@ -5,10 +5,10 @@ import Blanc.Chain.Account
 /-!
 # The token premise for a holder
 
-A **token reader** reads a token's storage as balances, looking at the persistent storage of the
-accounts it names and at nothing else. The **token premise** for a holder `m` (a contract that holds
+A **token** (`Token`) is an address and how its balances are laid out in storage: the balances
+are read from the persistent storage of the accounts it names and from nothing else. The **token premise** for a holder `m` (a contract that holds
 the token and pays it out by calling the token's `transfer`) says, along a history's points from a
-starting place on, that `m`'s balance under the reader goes down only while `m` is sending the token
+starting place on, that `m`'s balance of the token goes down only while `m` is sending the token
 a `transfer`, by at most what that transfer has left to take, each fall charged to the innermost
 such transfer in progress and an undoing exempt; and that each balance query `m` makes and decodes
 is answered truly.
@@ -26,7 +26,7 @@ token's frame, not `m`'s, so it is no second transfer.
 
 The rules, along the points from the starting place `start` on:
 1. at a transfer's site, a new allowance equal to its amount;
-2. at a transition at which the reader's balance of `m` falls by `f`, `f` is charged to the
+2. at a transition at which the token's balance of `m` falls by `f`, `f` is charged to the
    **innermost** open transfer (the latest opened);
 3. a rise changes nothing;
 4. at the transfer's return boundary its allowance is dropped;
@@ -35,21 +35,28 @@ The rules, along the points from the starting place `start` on:
 
 Moved from the Uniswap v4 ledger, goal `blanc-uniswap-line-v1`: the reader and the scan's data
 unchanged (hoist); the scan step and the premise parametrised by the holder `m` (episode
-`mac-uni-param-20261128`), where they named the PoolManager.
+`mac-uni-param-20261128`), where they named the PoolManager; the reader bundled into the token
+(episode `mac-uni-token-bundle-20261128`).
 -/
 
 namespace Blanc.Chain
 
 open Jaune
 
-/-- A reading of token `tok`'s storage as balances, each below `2^256`, that looks at the
-persistent storage of the accounts it names and at nothing else of the world. -/
-structure Token.Reader (tok : Address) where
+/-- **A token**: an address, and how its balances are laid out in storage. -/
+structure Token where
+  /-- The token contract's address, which is not `0` (native ether's, as in Uniswap v4's `Currency`). -/
+  addr : Address
+  addr_ne_zero : addr ≠ 0
+  /-- The accounts whose storage holds the balances. -/
   reads : List Address
-  bal : World → Address → Nat
-  lt : ∀ w a, bal w a < 2 ^ 256
-  loc : ∀ w w', (∀ a ∈ reads, ∀ k, (w.state.get a).storage.get k = (w'.state.get a).storage.get k) →
-    bal w = bal w'
+  /-- The balance of an account, read from that storage. -/
+  balance : World → Address → Nat
+  /-- Every balance is below `2^256`. -/
+  balance_lt : ∀ w a, balance w a < 2 ^ 256
+  /-- The balances depend on the storage of the accounts in `reads` and on nothing else. -/
+  balance_local : ∀ w w', (∀ a ∈ reads, ∀ k, (w.state.get a).storage.get k = (w'.state.get a).storage.get k) →
+    balance w = balance w'
 
 /-- An open call site. -/
 structure Open where
@@ -166,16 +173,16 @@ def scanAt (m tok : Address) (bal : World → Nat) (start : Nat) (pts : List Poi
 
 /-- The premise for holder `m` at the arrival at one point, from the scan state before it:
 (1) **every fall is charged**: if the transition into the point is not an undoing and the
-reader's balance of `m` falls, a transfer by `m` is open and the fall is at most the remaining
+token's balance of `m` falls, a transfer by `m` is open and the fall is at most the remaining
 allowance of the innermost one; (2) **each answer is true**: each balance query by `m` sited at or
-after the start whose reply closes here and is decoded returns, as its first word, the reader's
+after the start whose reply closes here and is decoded returns, as its first word, the token's
 balance of `m` in the world the call is entered in. -/
-def HonestArrival (m : Address) {tok : Address} (R : Token.Reader tok) (start : Nat) (s : Scan) (pt : Point) :
+def HonestArrival (m : Address) (c : Token) (start : Nat) (s : Scan) (pt : Point) :
     Prop :=
-  let bal := fun w => R.bal w m
+  let bal := fun w => c.balance w m
   (∀ w, s.prev = some w → pt.restored = false → bal pt.world < bal w →
       ∃ a, innermostAllow s.stack = some a ∧ bal w - bal pt.world ≤ a) ∧
-  (∀ e ∈ (arrive m tok bal start s pt).closed, start ≤ e.site → IsBalanceQuery m tok e.siteCtx e.sp →
+  (∀ e ∈ (arrive m c.addr bal start s pt).closed, start ≤ e.site → IsBalanceQuery m c.addr e.siteCtx e.sp →
       ∀ x, decodedWord? e.sp.result = some x → x = bal e.sp.child.enteredWorld)
 
 /-- **The token premise for holder `m`** over the places after `p` up to `q` (for the PoolManager,
@@ -184,9 +191,9 @@ transfer; during a transfer of X the token takes at most X in total, each fall c
 read as the paper exercises fixed it: at every transition after `p` up to `q` (every executed step
 of every frame, kept or not, system and request calls included, and every transition around a root
 and of a block), an undoing exempt. -/
-def Token.HonestOn (m : Address) {tok : Address} (R : Token.Reader tok) (hist : History) (p q : hist.Place) :
+def Token.HonestOn (m : Address) (c : Token) (hist : History) (p q : hist.Place) :
     Prop :=
   ∀ j : hist.Place, p < j → j ≤ q →
-    HonestArrival m R p.val (scanBefore m tok (fun w => R.bal w m) p.val hist.points j.val) (hist.pt j)
+    HonestArrival m c p.val (scanBefore m c.addr (fun w => c.balance w m) p.val hist.points j.val) (hist.pt j)
 
 end Blanc.Chain

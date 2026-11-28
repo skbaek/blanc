@@ -17,7 +17,7 @@ open Jaune Blanc.V4 Blanc.Chain Blanc.CL
 def P (t : Int) : Nat := TickMath.sqrtPriceAtTick t
 def Q : Nat := 2 ^ 96
 
-def key60 : PoolKey := ⟨0, token, 3000, 60, 0⟩
+def key60 : PoolKey := ⟨0, token, 3000, tickIx 60, 0⟩
 
 /-- Appendix E8: price `Q`, liquidity `2Q`, exact input 2 of token 1, target `Q + 1`. -/
 def caseE8 : Case := ⟨"E8", key60, [
@@ -45,7 +45,7 @@ def caseEmptyTicks : Case := ⟨"empty ticks", key60, [
   .swap true (10 ^ 15) (TickMath.minSqrtPrice + 1),
   .modify (-1200) (-600) (-(10 ^ 18)) 0, .modify 600 1200 (-(10 ^ 18)) 0]⟩
 
-def key100 : PoolKey := ⟨0, token, 1000000, 60, 0⟩
+def key100 : PoolKey := ⟨0, token, 1000000, tickIx 60, 0⟩
 
 /-- A 100% LP fee with a protocol fee of 1000 pips each way; the exact output reverts. -/
 def caseFee100 : Case := ⟨"fee 100% + protocol", key100, [

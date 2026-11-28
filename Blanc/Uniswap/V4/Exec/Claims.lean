@@ -20,8 +20,8 @@ def callMint (dst : Address) (id amount : Nat) : Bytes :=
 def callBurn (src : Address) (id amount : Nat) : Bytes :=
   sel4 "burn(address,uint256,uint256)" ++ a32 src ++ w32 id ++ w32 amount
 
-def keyC : PoolKey := ⟨0, token, 3000, 60, 0⟩
-def posC : Pos := ⟨keyC, router, -600, 600, 0⟩
+def keyC : PoolKey := ⟨0, token, 3000, tickIx 60, 0⟩
+def posC : Pos := ⟨keyC, router, tickIx (-600), tickIx 600, 0⟩
 
 def mintEther : Nat := 3 * 10 ^ 15
 def mintToken : Nat := 5 * 10 ^ 15

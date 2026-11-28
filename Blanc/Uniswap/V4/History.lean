@@ -23,4 +23,9 @@ Every slot other than the owner's (`ownerSlot`, slot 0) holds zero; the owner's 
 word. `Blanc.Chain.Fresh` asks it of every slot below `2^256`. -/
 def OwnerOnly (k x : Nat) : Prop := k = ownerSlot ∨ x = 0
 
+/-- **The manager is rooted at `p`**: "the manager has just been deployed and nothing has used it
+yet" (`Blanc.Chain.Rooted`, for the manager's address, its deployed runtime and the storage its
+creation leaves). -/
+def ManagerRooted (hist : History) (p : hist.Place) : Prop := Rooted manager managerCode OwnerOnly hist p
+
 end Blanc.V4

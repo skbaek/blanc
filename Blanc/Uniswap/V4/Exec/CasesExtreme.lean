@@ -15,7 +15,7 @@ namespace Blanc.V4.Exec
 
 open Jaune Blanc.V4 Blanc.Chain Blanc.CL
 
-def key1s : PoolKey := ⟨0, token, 3000, 1, 0⟩
+def key1s : PoolKey := ⟨0, token, 3000, tickIx 1, 0⟩
 
 def caseMinPrice : Case := ⟨"init at MIN price", key1s, [
   .init TickMath.minSqrtPrice, .modify (-887272) 887272 (10 ^ 18) 0,

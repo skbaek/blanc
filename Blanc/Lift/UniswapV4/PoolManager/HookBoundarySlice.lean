@@ -765,7 +765,7 @@ private theorem balanceDelta_sub_parts {a b c0 c1 : U256}
 def worldPoolStore (w : World) (key : V4.PoolKey) : Blanc.CL.Model.Store Blanc.CL.Model.V4KeyW where
   view := V4.poolView w key
   positions := fun k =>
-    let p : V4.Pos := ⟨key, k.1.owner.toAddress, k.1.lower, k.1.upper, k.1.salt⟩
+    let p : V4.Pos := ⟨key, k.1.owner.toAddress, ⟨k.1.lower, k.2.2.1⟩, ⟨k.1.upper, k.2.2.2.1⟩, k.1.salt.toU256⟩
     ⟨V4.positionLiquidity w p, V4.positionLast w p 0, V4.positionLast w p 1⟩
 
 theorem worldPoolStore_eq_of_storage_eq {w₁ w₂ : World} (key : V4.PoolKey)
@@ -2524,13 +2524,13 @@ theorem c21_afterAdd_hook_boundary_preserves_inv {T : Frame.Run.Node} {ctx : Cal
     {mPool mPool' : Blanc.CL.Model.Pool K} {k : K} {d : Int} {c_mod : Blanc.CL.Model.Charge}
     (wf : Blanc.CL.Model.WellFormed mPool)
     (hmod : Blanc.CL.Model.modifyLiquidity mPool k d = some (mPool', c_mod))
-    (i : Fin 2) {tok : Address} {R : Token.Reader tok}
+    (i : Fin 2) {tk : Token}
     {w_in : World} {L : SliceLedger} {O_rest : ℚ}
     (hO : L.O = O_rest + mPool.potential i)
-    (hinv : L.Inv tok R w_in)
-    (hbal_pre : R.bal s.world manager = R.bal w_in manager)
-    (hsync_pre : syncedCurrency s.world = tok →
-      syncedCurrency w_in = tok ∧ syncedReserve s.world = syncedReserve w_in)
+    (hinv : L.Inv tk w_in)
+    (hbal_pre : tk.balance s.world manager = tk.balance w_in manager)
+    (hsync_pre : syncedCurrency s.world = tk.addr →
+      syncedCurrency w_in = tk.addr ∧ syncedReserve s.world = syncedReserve w_in)
     {x0 x1 x2 feeDelta paramsPtr poolId principalDelta hdOff hdLen feesRet keyPtr ret0 : U256}
     {rest : List U256} {mem : Memory}
     (hcaller : ctx.caller ≠ (mem.wordAt (keyPtr.toNat + 0x80)).toAddress)
@@ -2568,11 +2568,11 @@ theorem c21_afterAdd_hook_boundary_preserves_inv {T : Frame.Run.Node} {ctx : Cal
       Blanc.Chain.calldataSelector c.child.message.context.calldata = V4.selAfterAdd →
       c.child.enteredWorld = s.world →
       ∃ L_after,
-        ChildAccountingRule tok R s.world
+        ChildAccountingRule tk s.world
           { L with O := O_rest + mPool'.potential i, U := L.U - c_mod.amount i }
           c.result (callResultWorld c) L_after ∧
-        (syncedCurrency sf.world = tok →
-          syncedCurrency (callResultWorld c) = tok ∧
+        (syncedCurrency sf.world = tk.addr →
+          syncedCurrency (callResultWorld c) = tk.addr ∧
           syncedReserve sf.world = syncedReserve (callResultWorld c)))
     (hmPool_key : V4.PoolKey)
     {sV4 : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW}
@@ -2586,9 +2586,9 @@ theorem c21_afterAdd_hook_boundary_preserves_inv {T : Frame.Run.Node} {ctx : Cal
           let L_post := { L_after with
             D := L_after.D + hookDelta + callerDelta
             U := L_after.U + c_mod.amount i }
-          L_pre.Inv tok R s.world ∧
-          L_after.Inv tok R (callResultWorld c) ∧
-          L_post.Inv tok R sf.world ∧
+          L_pre.Inv tk s.world ∧
+          L_after.Inv tk (callResultWorld c) ∧
+          L_post.Inv tk sf.world ∧
           L_post.U = L.U ∧
           Blanc.CL.Model.Refines (worldPoolStore sf.world hmPool_key) sV4 := by
   have hfin := c21_afterAdd_bytecode_spec hcaller hliq hperm hn hkey hpar hfmp
@@ -2607,8 +2607,8 @@ theorem c21_afterAdd_hook_boundary_preserves_inv {T : Frame.Run.Node} {ctx : Cal
       V4.balanceDeltaPart callerDelta.toNat i = -c_mod.amount i := by
     rw [hsub i, ← htot i]
     exact hcharge_tot
-  have hbal_post : R.bal sf.world manager = R.bal w' manager :=
-    congrFun (R.loc sf.world w' (fun _ _ _ => by rw [hwf_st])) manager
+  have hbal_post : tk.balance sf.world manager = tk.balance w' manager :=
+    congrFun (tk.balance_local sf.world w' (fun _ _ _ => by rw [hwf_st])) manager
   obtain ⟨hpre, hafter, _, hpost, hUpost⟩ :=
     afterAdd_hook_boundary_preserves_inv wf hmod i hO hinv hbal_pre hsync_pre
       hres_ok hchild_rule (V4.balanceDeltaPart hookDelta.toNat i)
@@ -2629,20 +2629,20 @@ Combines:
    and `Blanc.CL.Model.Refines` (while any hook revert reverts `c21` via `c139`/`c195`).
 2. Subsequent ERC-20 `sync` (`frame_sync_erc20_preserves_inv`) and ERC-20 `settle`
    (`frame_settle_erc20_preserves_inv`), preserving I1 & I2 all the way through final settlement
-   with J1 delta conservation `L_final.D = L_afterAdd.D + ((R.bal w_settle manager : Int) - syncedReserve)`. -/
+   with J1 delta conservation `L_final.D = L_afterAdd.D + ((tk.balance w_settle manager : Int) - syncedReserve)`. -/
 theorem afterAdd_composed_with_sync_settle_rollback_j1
     {K : Type} [Blanc.CL.Model.PositionKey K] [DecidableEq K]
     {mPool mPool' : Blanc.CL.Model.Pool K} {k : K} {d : Int} {c_mod : Blanc.CL.Model.Charge}
     (wf : Blanc.CL.Model.WellFormed mPool)
     (hmod : Blanc.CL.Model.modifyLiquidity mPool k d = some (mPool', c_mod))
-    (i : Fin 2) {tok : Address} {R : Token.Reader tok}
+    (i : Fin 2) {tk : Token}
     {w_in : World} {L : SliceLedger} {O_rest : ℚ}
     (hO : L.O = O_rest + mPool.potential i)
-    (hinv : L.Inv tok R w_in)
+    (hinv : L.Inv tk w_in)
     {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State} {out : Bytes} {sf : Frame.State}
-    (hbal_pre : R.bal s.world manager = R.bal w_in manager)
-    (hsync_pre : syncedCurrency s.world = tok →
-      syncedCurrency w_in = tok ∧ syncedReserve s.world = syncedReserve w_in)
+    (hbal_pre : tk.balance s.world manager = tk.balance w_in manager)
+    (hsync_pre : syncedCurrency s.world = tk.addr →
+      syncedCurrency w_in = tk.addr ∧ syncedReserve s.world = syncedReserve w_in)
     {x0 x1 x2 feeDelta paramsPtr poolId principalDelta hdOff hdLen feesRet keyPtr ret0 : U256}
     {rest : List U256} {mem : Memory}
     (hcaller : ctx.caller ≠ (mem.wordAt (keyPtr.toNat + 0x80)).toAddress)
@@ -2680,11 +2680,11 @@ theorem afterAdd_composed_with_sync_settle_rollback_j1
       Blanc.Chain.calldataSelector c.child.message.context.calldata = V4.selAfterAdd →
       c.child.enteredWorld = s.world →
       ∃ L_after,
-        ChildAccountingRule tok R s.world
+        ChildAccountingRule tk s.world
           { L with O := O_rest + mPool'.potential i, U := L.U - c_mod.amount i }
           c.result (callResultWorld c) L_after ∧
-        (syncedCurrency sf.world = tok →
-          syncedCurrency (callResultWorld c) = tok ∧
+        (syncedCurrency sf.world = tk.addr →
+          syncedCurrency (callResultWorld c) = tk.addr ∧
           syncedReserve sf.world = syncedReserve (callResultWorld c)))
     (hmPool_key : V4.PoolKey)
     {sV4 : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW}
@@ -2695,7 +2695,7 @@ theorem afterAdd_composed_with_sync_settle_rollback_j1
     (t_sync : Frame.Run r_sync (.exit (.ok (.finished out_sync sf_sync))))
     (hcode_sync : r_sync.context.code = code) (hpc_sync : r_sync.pc = 0)
     (hw_sync_in : r_sync.state.world = sf.world)
-    (htok_sync : (Bytes.toU256 (r_sync.context.calldata.sliceD 0x04 32 0)).toAddress = tok)
+    (htok_sync : (Bytes.toU256 (r_sync.context.calldata.sliceD 0x04 32 0)).toAddress = tk.addr)
     (hctx_sync : r_sync.context.recipient = manager) (hn_sync : r_sync.context.block.rules.stateGas = none)
     (hall_sync : AllStaticWorldPreserved ⟨r_sync, .ok (.finished out_sync sf_sync), t_sync⟩)
     (hcd_sync : 0x24 ≤ r_sync.context.calldata.length ∧ r_sync.context.calldata.length < 2 ^ 128)
@@ -2712,12 +2712,12 @@ theorem afterAdd_composed_with_sync_settle_rollback_j1
       Blanc.Chain.calldataWord c.child.message.context.calldata 0 = manager.toU256.toNat →
       c.child.enteredWorld = r_sync.state.world →
       ∀ bal : U256, Blanc.Chain.decodedWord? c.result = some bal.toNat →
-        bal.toNat = R.bal r_sync.state.world manager)
+        bal.toNat = tk.balance r_sync.state.world manager)
     (t_settle : Frame.Run r_settle (.exit (.ok (.finished out_settle sf_settle))))
     (hcode_settle : r_settle.context.code = code) (hpc_settle : r_settle.pc = 0)
     (hw_settle_in : r_settle.state.world = sf_sync.world)
     (htok_settle : ((r_settle.state.world.transientStorage.getD manager .empty).get
-      syncedCurrencySlotU256).toAddress = tok)
+      syncedCurrencySlotU256).toAddress = tk.addr)
     (hctx_settle : r_settle.context.recipient = manager)
     (hn_settle : r_settle.context.block.rules.stateGas = none)
     (hall_settle : AllStaticWorldPreserved ⟨r_settle, .ok (.finished out_settle sf_settle), t_settle⟩)
@@ -2747,62 +2747,44 @@ theorem afterAdd_composed_with_sync_settle_rollback_j1
       Blanc.Chain.calldataWord c.child.message.context.calldata 0 = manager.toU256.toNat →
       c.child.enteredWorld = r_settle.state.world →
       ∀ bal : U256, Blanc.Chain.decodedWord? c.result = some bal.toNat →
-        bal.toNat = R.bal r_settle.state.world manager) :
+        bal.toNat = tk.balance r_settle.state.world manager) :
     ∃ hookDelta callerDelta : Int,
       ∃ L_after : SliceLedger,
         let L_post := { L_after with
           D := L_after.D + hookDelta + callerDelta
           U := L_after.U + c_mod.amount i }
-        L_post.Inv tok R sf.world ∧
-        L_post.Inv tok R sf_sync.world ∧
+        L_post.Inv tk sf.world ∧
+        L_post.Inv tk sf_sync.world ∧
         { L_post with D := L_post.D +
-          ((R.bal sf_sync.world manager : Int) - (V4.syncedReserve sf_sync.world : Int)) }.Inv
-          tok R sf_settle.world ∧
+          ((tk.balance sf_sync.world manager : Int) - (V4.syncedReserve sf_sync.world : Int)) }.Inv
+          tk sf_settle.world ∧
         Blanc.CL.Model.Refines (worldPoolStore sf.world hmPool_key) sV4 := by
   obtain ⟨_, _, hookDelta, callerDelta, L_after, _, _, hpost, _, href⟩ :=
     c21_afterAdd_hook_boundary_preserves_inv wf hmod i hO hinv hbal_pre hsync_pre
       hcaller hliq hperm hn hkey hpar hfmp hslot_h0 hslot_h1 hslot_h01
       hslot_c0 hslot_c1 hslot_c01 hout_lt hs hst hm hcharge_tot hchild
       hmPool_key hsV4_ref
-  subst htok_sync
   have hsync_inv :
       { L_after with
         D := L_after.D + hookDelta + callerDelta
-        U := L_after.U + c_mod.amount i }.Inv
-      (Bytes.toU256 (r_sync.context.calldata.sliceD 0x04 32 0)).toAddress R sf_sync.world :=
-    frame_sync_erc20_preserves_inv t_sync hcode_sync hpc_sync (by rw [hw_sync_in]; exact hpost)
+        U := L_after.U + c_mod.amount i }.Inv tk sf_sync.world :=
+    frame_sync_erc20_preserves_inv t_sync hcode_sync hpc_sync htok_sync.symm
+      (by rw [hw_sync_in]; exact hpost)
       hctx_sync hn_sync hall_sync hcd_sync hsel_sync htok_sync_nz hst_sync hm_sync hq_sync
   have hsettle_inv :
       { L_after with
         D := L_after.D + hookDelta + callerDelta +
-          ((R.bal sf_sync.world manager : Int) - (V4.syncedReserve sf_sync.world : Int)),
-        U := L_after.U + c_mod.amount i }.Inv
-        (Bytes.toU256 (r_sync.context.calldata.sliceD 0x04 32 0)).toAddress R sf_settle.world := by
-    have hstep :
-        ∀ (a : Address) (Ra : Token.Reader a),
-          ((r_settle.state.world.transientStorage.getD manager .empty).get
-            syncedCurrencySlotU256).toAddress = a →
-          { L_after with
-            D := L_after.D + hookDelta + callerDelta,
-            U := L_after.U + c_mod.amount i }.Inv a Ra r_settle.state.world →
-          (∀ c ∈ Frame.Run.calls t_settle,
-            c.child.message.context.isStatic = true →
-            c.child.message.context.recipient = a →
-            Blanc.Chain.calldataSelector c.child.message.context.calldata = Blanc.Chain.selBalanceOf →
-            Blanc.Chain.calldataWord c.child.message.context.calldata 0 = manager.toU256.toNat →
-            c.child.enteredWorld = r_settle.state.world →
-            ∀ bal : U256, Blanc.Chain.decodedWord? c.result = some bal.toNat →
-              bal.toNat = Ra.bal r_settle.state.world manager) →
-          { L_after with
-            D := L_after.D + hookDelta + callerDelta +
-              ((Ra.bal r_settle.state.world manager : Int) - (V4.syncedReserve r_settle.state.world : Int)),
-            U := L_after.U + c_mod.amount i }.Inv a Ra sf_settle.world := by
-      rintro _ Ra rfl hinv_a hq_a
-      exact frame_settle_erc20_preserves_inv t_settle hcode_settle hpc_settle hinv_a
-        hctx_settle hn_settle hall_settle hcd_settle hsel_settle hunl_settle htok_settle_nz
-        hslot_cnt hslot_sc hst_settle hm_settle hq_a
-    have hres := hstep _ R htok_settle (by rw [hw_settle_in]; exact hsync_inv)
-      (by rw [htok_settle] at hq_settle; exact hq_settle)
+          ((tk.balance sf_sync.world manager : Int) - (V4.syncedReserve sf_sync.world : Int)),
+        U := L_after.U + c_mod.amount i }.Inv tk sf_settle.world := by
+    have hinv_settle :
+        { L_after with
+          D := L_after.D + hookDelta + callerDelta,
+          U := L_after.U + c_mod.amount i }.Inv tk r_settle.state.world := by
+      rw [hw_settle_in]; exact hsync_inv
+    have hres := frame_settle_erc20_preserves_inv t_settle hcode_settle hpc_settle
+      htok_settle.symm hinv_settle
+      hctx_settle hn_settle hall_settle hcd_settle hsel_settle hunl_settle htok_settle_nz
+      hslot_cnt hslot_sc hst_settle hm_settle hq_settle
     rw [hw_settle_in] at hres
     exact hres
   exact ⟨hookDelta, callerDelta, L_after, hpost, hsync_inv, hsettle_inv, href⟩

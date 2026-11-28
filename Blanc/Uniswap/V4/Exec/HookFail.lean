@@ -50,7 +50,7 @@ def rev (name : String) (ops : List Op) (cfgs : List (Nat × Nat × HookCfg)) (s
 /-! ### Each callback reverts -/
 
 def hX : Address := hookAt 0x3ff0
-def kX : PoolKey := ⟨0, token, 3000, 60, hX⟩
+def kX : PoolKey := ⟨0, token, 3000, tickIx 60, hX⟩
 
 def caseHookReverts : HCase := ⟨"hook reverts in each callback", hX, [
   rev "beforeInitialize reverts" [mgr (callInitialize kX Q)] [failing selBeforeInit] selWrapped,
@@ -102,7 +102,7 @@ def caseBadDeltaResponse : HCase := ⟨"a 32-byte afterSwap response with the de
 /-! ### Re-entry from the initialisation callbacks -/
 
 def hI : Address := hookAt (fBeforeInit + fAfterInit + fAfterAdd)
-def kI : PoolKey := ⟨0, token, 3000, 60, hI⟩
+def kI : PoolKey := ⟨0, token, 3000, tickIx 60, hI⟩
 
 def caseInitReentry : HCase := ⟨"re-entry from beforeInitialize and afterInitialize", hI, [
   { sess "initialize; beforeInitialize initialises another pool, afterInitialize adds liquidity to this one"
@@ -119,7 +119,7 @@ def caseInitReentry : HCase := ⟨"re-entry from beforeInitialize and afterIniti
 /-! ### The dynamic fee, `unlock` while unlocked -/
 
 def hY : Address := hookAt fBeforeSwap
-def kY : PoolKey := ⟨0, token, 0x800000, 60, hY⟩
+def kY : PoolKey := ⟨0, token, 0x800000, tickIx 60, hY⟩
 
 def caseDynamicUpdate : HCase := ⟨"updateDynamicLPFee", hY, [
   sess "initialize" [mgr (callInitialize kY Q)] [.pool kY router (.init Q)],
@@ -136,7 +136,7 @@ def caseDynamicUpdate : HCase := ⟨"updateDynamicLPFee", hY, [
 /-! ### Reverted subframes inside successful sessions -/
 
 def hS : Address := hookAt fAfterAdd
-def kS : PoolKey := ⟨0, token, 3000, 60, hS⟩
+def kS : PoolKey := ⟨0, token, 3000, tickIx 60, hS⟩
 
 def caseSubframes : HCase := ⟨"reverted subframes in successful sessions", hS, [
   sess "initialize, add" [mgr (callInitialize kS Q), mgr (callModify kS (-600) 600 (10 ^ 18) 0)]
