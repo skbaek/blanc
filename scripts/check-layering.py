@@ -1076,6 +1076,7 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.SwapPoolTrace",
     "Lift.UniswapV4.PoolManager.SwapProtocolCredit",
     "Lift.UniswapV4.PoolManager.SwapAfterEvent",
+    "Lift.UniswapV4.PoolManager.SwapAfterDispatch",
     "Lift.UniswapV4.PoolManager.SwapTailStorage",
     "Lift.UniswapV4.PoolManager.SwapOuterParams",
     "Lift.UniswapV4.PoolManager.SwapBeforeHook",

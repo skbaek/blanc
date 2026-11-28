@@ -14,23 +14,25 @@ private theorem noCall_of_op {n : Frame.Run.Node} {op : Op}
   · obtain ⟨x, hx⟩ := isCallNode_getOp h
     exact (safe x (Option.some.inj (hop.symm.trans hx))).elim
 
-def ClearSpinePoint (n : Frame.Run.Node) : Prop :=
-  IsCallNode n = false ∧ (IsFinishNode n = true → n.start.getOp = some (.halt .stop))
+def NoMessagePoint (terminal : HaltOp) (n : Frame.Run.Node) : Prop :=
+  IsCallNode n = false ∧ (IsFinishNode n = true → n.start.getOp = some (.halt terminal))
 
-private theorem clearPoint_of_op {n : Frame.Run.Node} {op : Op}
+abbrev ClearSpinePoint := NoMessagePoint .stop
+
+private theorem clearPoint_of_op {terminal : HaltOp} {n : Frame.Run.Node} {op : Op}
     (hop : n.start.getOp = some op) (safe : ∀ x, op ≠ .next (.message x))
-    (noHalt : ∀ l, op ≠ .halt l) : ClearSpinePoint n := by
+    (noHalt : ∀ l, op ≠ .halt l) : NoMessagePoint terminal n := by
   refine ⟨noCall_of_op hop safe, fun h => ?_⟩
   obtain ⟨l, hl⟩ := isFinishNode_getOp h
   exact (noHalt l (Option.some.inj (hop.symm.trans hl))).elim
 
-private theorem clearPoint_jump {n : Frame.Run.Node} {op : JumpOp} (hop : n.start.getOp = some (.jump op)) :
-    ClearSpinePoint n :=
+private theorem clearPoint_jump {terminal : HaltOp} {n : Frame.Run.Node} {op : JumpOp} (hop : n.start.getOp = some (.jump op)) :
+    NoMessagePoint terminal n :=
   clearPoint_of_op hop (fun _ h => by cases h) (fun _ h => by cases h)
 
-private theorem clearPoint_cons {n nx : Frame.Run.Node} (next : n.parentNext = some nx)
-    (head : ClearSpinePoint n) (tail : ∀ m ∈ Frame.Run.spine nx.run, ClearSpinePoint m) :
-    ∀ m ∈ Frame.Run.spine n.run, ClearSpinePoint m := by
+private theorem clearPoint_cons {terminal : HaltOp} {n nx : Frame.Run.Node} (next : n.parentNext = some nx)
+    (head : NoMessagePoint terminal n) (tail : ∀ m ∈ Frame.Run.spine nx.run, NoMessagePoint terminal m) :
+    ∀ m ∈ Frame.Run.spine n.run, NoMessagePoint terminal m := by
   intro m hm
   rw [spine_of_parentNext_some next, List.mem_cons] at hm
   rcases hm with rfl | hm
@@ -38,22 +40,25 @@ private theorem clearPoint_cons {n nx : Frame.Run.Node} (next : n.parentNext = s
   · exact tail m hm
 
 /-- This closure checks that every named return, jump and internal call follows an accepted entry. -/
-def clearNoMessageTree (entries : Nat → Bool) : SFunc → Bool
+def noMessageTree (terminal : HaltOp) (entries : Nat → Bool) : SFunc → Bool
   | .next (.message _) _ => false
-  | .next _ f | .dest f | .pcAt _ f => clearNoMessageTree entries f
-  | .branch f g => clearNoMessageTree entries f && clearNoMessageTree entries g
-  | .branchTo f i | .callNext i f => clearNoMessageTree entries f && entries i
+  | .next _ f | .dest f | .pcAt _ f => noMessageTree terminal entries f
+  | .branch f g => noMessageTree terminal entries f && noMessageTree terminal entries g
+  | .branchTo f i | .callNext i f => noMessageTree terminal entries f && entries i
   | .jump i => entries i
-  | .last .stop | .last .revert | .ret => true
-  | .last _ | .undefined => false
+  | .last op => op == terminal || op == .revert
+  | .ret => true
+  | .undefined => false
+
+abbrev clearNoMessageTree := noMessageTree .stop
 
 /-- A certified run over a message-free closure has no call on this part of the actual spine. -/
-theorem clear_spine_ops {c : Cert} {entries : Nat → Bool} {n : Frame.Run.Node}
+theorem noMessage_spine_ops {terminal : HaltOp} {c : Cert} {entries : Nat → Bool} {n : Frame.Run.Node}
     {f : SFunc} {endN : Option Frame.Run.Node}
-    (closure : ∀ i g, entries i = true → c.prog[i]? = some g → clearNoMessageTree entries g = true)
-    (hs : SFunc.RunSpine c n f endN) (check : clearNoMessageTree entries f = true)
-    (cont : ∀ nx, endN = some nx → ∀ m ∈ Frame.Run.spine nx.run, ClearSpinePoint m) :
-    ∀ m ∈ Frame.Run.spine n.run, ClearSpinePoint m := by
+    (closure : ∀ i g, entries i = true → c.prog[i]? = some g → noMessageTree terminal entries g = true)
+    (hs : SFunc.RunSpine c n f endN) (check : noMessageTree terminal entries f = true)
+    (cont : ∀ nx, endN = some nx → ∀ m ∈ Frame.Run.spine nx.run, NoMessagePoint terminal m) :
+    ∀ m ∈ Frame.Run.spine n.run, NoMessagePoint terminal m := by
   induction hs with
   | zero _ hop next _ _ ih =>
     exact clearPoint_cons next (clearPoint_jump hop) (ih (Bool.and_eq_true_iff.mp check).1 cont)
@@ -68,10 +73,11 @@ theorem clear_spine_ops {c : Cert} {entries : Nat → Bool} {n : Frame.Run.Node}
     rw [spine_of_parentNext_none next, List.mem_singleton] at hm
     subst m
     refine ⟨noCall_of_op hop (fun _ h => by cases h), fun h => ?_⟩
-    cases l with
-    | stop => exact hop
-    | revert => rw [revert_not_finish hrun hex] at h; cases h
-    | _ => cases check
+    rcases Bool.or_eq_true_iff.mp check with matched | reverted
+    · exact (eq_of_beq matched) ▸ hop
+    · cases eq_of_beq reverted
+      rw [revert_not_finish hrun hex] at h
+      cases h
   | @next n nx op f endN hop _ next _ _ ih =>
     cases op with
     | message => cases check
@@ -92,6 +98,14 @@ theorem clear_spine_ops {c : Cert} {entries : Nat → Bool} {n : Frame.Run.Node}
       exact ih2 tail cont)
   | pcAt hop _ next _ _ _ ih =>
     exact clearPoint_cons next (clearPoint_of_op hop (fun _ h => by cases h) (fun _ h => by cases h)) (ih check cont)
+
+theorem clear_spine_ops {c : Cert} {entries : Nat → Bool} {n : Frame.Run.Node}
+    {f : SFunc} {endN : Option Frame.Run.Node}
+    (closure : ∀ i g, entries i = true → c.prog[i]? = some g → clearNoMessageTree entries g = true)
+    (hs : SFunc.RunSpine c n f endN) (check : clearNoMessageTree entries f = true)
+    (cont : ∀ nx, endN = some nx → ∀ m ∈ Frame.Run.spine nx.run, ClearSpinePoint m) :
+    ∀ m ∈ Frame.Run.spine n.run, ClearSpinePoint m :=
+  noMessage_spine_ops closure hs check cont
 
 def clearHelper (i : Nat) : Bool := decide (i = 128 ∨ i = 129 ∨ i = 173 ∨ i = 193)
 
