@@ -51,4 +51,21 @@ def SlotsApart (m : Address) (consts : List Bytes) (fixed : Nat) (hist : History
   (∀ x ∈ P, ∀ y ∈ P, ∀ i ∈ slotOffsets, ∀ j ∈ slotOffsets, hashSlot x i = hashSlot y j → x = y ∧ i = j) ∧
     ∀ x ∈ P, ∀ i ∈ slotOffsets, ∀ n < fixed, hashSlot x i ≠ n
 
+/-- The hash premise reads the listed preimages by membership only: two lists with the same members
+give the same premise (so their order and repetitions do not matter). -/
+theorem slotsApart_congr {m : Address} {consts : List Bytes} {fixed : Nat} {hist : History}
+    {p q : hist.Place} {L L' : List Bytes} (h : ∀ x, x ∈ L ↔ x ∈ L') :
+    SlotsApart m consts fixed hist p q L → SlotsApart m consts fixed hist p q L' := by
+  unfold SlotsApart
+  intro ⟨h1, h2⟩
+  have hP : ∀ x, x ∈ spanPre m hist p q ++ L' ++ consts → x ∈ spanPre m hist p q ++ L ++ consts := by
+    intro x hx
+    simp only [List.mem_append] at hx ⊢
+    rcases hx with (hx | hx) | hx
+    · exact Or.inl (Or.inl hx)
+    · exact Or.inl (Or.inr ((h x).2 hx))
+    · exact Or.inr hx
+  exact ⟨fun x hx y hy i hi j hj he => h1 x (hP x hx) y (hP y hy) i hi j hj he,
+    fun x hx i hi n hn => h2 x (hP x hx) i hi n hn⟩
+
 end Blanc.Chain

@@ -63,6 +63,39 @@ instance (r : TickRange) (t : Int) : Decidable (r.Contains t) := by unfold TickR
 def feeGrowthInside (w : World) (k : PoolKey) (side : Side) (r : TickRange) : U256 :=
   (feeGrowthInsideAt w k side.idx r.lo r.hi).toU256
 
+/-- The raw fee growth inside is below `2^256`: every branch of `getFeeGrowthInside` is a wrapping
+subtraction. -/
+theorem feeGrowthInsideAt_lt (w : World) (k : PoolKey) (i : Fin 2) (lo hi : Int) :
+    feeGrowthInsideAt w k i lo hi < 2 ^ 256 := by
+  unfold feeGrowthInsideAt Blanc.CL.getFeeGrowthInside Blanc.CL.subW
+  split
+  · exact Blanc.CL.wrapU_lt 256 _
+  · split
+    · exact Blanc.CL.wrapU_lt 256 _
+    · exact Blanc.CL.wrapU_lt 256 _
+
+/-- So the `U256` fee growth inside loses nothing: its value is the raw reader's. -/
+theorem feeGrowthInside_toNat (w : World) (k : PoolKey) (side : Side) (r : TickRange) :
+    (feeGrowthInside w k side r).toNat = feeGrowthInsideAt w k side.idx r.lo r.hi :=
+  U256.toNat_toU256_of_lt (feeGrowthInsideAt_lt w k side.idx r.lo r.hi)
+
+/-- `U256` addition is `Nat` addition modulo `2^256`: an equation between fee growths below
+`2^256` with a wrapping sum on the right, read in `U256` or in `Nat`. -/
+theorem growth_iff (F₁ F₂ S : Nat) (h₂ : F₂ < 2 ^ 256) :
+    Nat.toU256 F₂ = Nat.toU256 F₁ + Nat.toU256 S ↔ F₂ = (F₁ + S) % 2 ^ 256 := by
+  have key : (Nat.toU256 F₁ + Nat.toU256 S).toNat = (F₁ + S) % 2 ^ 256 := by
+    rw [U256.toNat_add, U256.toNat_toU256, U256.toNat_toU256, Nat.lowBits_eq, Nat.lowBits_eq,
+      Nat.lowBits_eq, ← Nat.add_mod]
+  constructor
+  · intro h
+    have h' := congrArg U256.toNat h
+    rw [key, U256.toNat_toU256_of_lt h₂] at h'
+    exact h'
+  · intro h
+    apply U256.toNat_inj
+    rw [key, U256.toNat_toU256_of_lt h₂]
+    exact h
+
 /-- A credit to one side of a pool: the place of its update, the stored tick it is earned in, and
 the growth it adds. -/
 structure Credit where

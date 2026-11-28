@@ -570,18 +570,8 @@ theorem not_honestOn_of_check {hist : History} {pts : List Point} (hpts : hist.p
 theorem hashesApart_of_check {hist : History} {p q : hist.Place} {L : List Bytes} {F : Finset Bytes}
     (hm : ∀ x, x ∈ L ↔ x ∈ F)
     (h : tableApartB (wordTable (spanPre manager hist p q ++ L ++ constantPres)) plainSlots = true) :
-    HashesApart hist p q F := by
-  obtain ⟨h1, h2⟩ := slotsApart_of_check h
-  have hP : ∀ x, x ∈ spanPre manager hist p q ++ F.toList ++ constantPres →
-      x ∈ spanPre manager hist p q ++ L ++ constantPres := by
-    intro x hx
-    simp only [List.mem_append, Finset.mem_toList] at hx ⊢
-    rcases hx with (hx | hx) | hx
-    · exact Or.inl (Or.inl hx)
-    · exact Or.inl (Or.inr ((hm x).2 hx))
-    · exact Or.inr hx
-  exact ⟨fun x hx y hy i hi j hj he => h1 x (hP x hx) y (hP y hy) i hi j hj he,
-    fun x hx i hi n hn => h2 x (hP x hx) i hi n hn⟩
+    HashesApart hist p q F :=
+  slotsApart_congr (fun x => by rw [Finset.mem_toList]; exact hm x) (slotsApart_of_check h)
 
 /-- The listed preimages of one holder and one position, as a list. -/
 def listedPreList (c h : Address) (x : Pos) : List Bytes :=
