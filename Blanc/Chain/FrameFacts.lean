@@ -1805,16 +1805,13 @@ principle empty, is excluded from the creator clause). -/
 /-- **H7, `restore_skip`.** At a node whose step is a call whose child ran code and whose
 settlement does not commit (`callRan f cr raw pc s`, an undoing at its return boundary), the
 resumed state `s` has the call site's transient storage, every account other than the site's
-storage account exactly as at the site, and the site's storage account as at the site when the
-child is a call (not a creation), and with the same storage, code and balance when the site's
-account holds code. -/
+storage account exactly as at the site, and the site's storage account with the same storage, code
+and balance when it holds code (its nonce moves for a creation). -/
 def RestoreSkipStatement : Prop :=
   ∀ (n : Frame.Run.Node) (f : Frame) (cr : Frame.Running) (raw : Except Fault Frame.Exit) (pc : Nat)
     (s : Frame.State), n.head = .callRan f cr raw pc s → Frame.settlementCommits f raw = false →
       s.world.transientStorage = n.start.state.world.transientStorage ∧
       (∀ b, b ≠ n.start.context.recipient → s.world.state.get b = n.start.state.world.state.get b) ∧
-      (f.message.kind = .call →
-        s.world.state.get n.start.context.recipient = n.start.state.world.state.get n.start.context.recipient) ∧
       ((n.start.state.world.state.get n.start.context.recipient).code.size ≠ 0 →
         (s.world.state.get n.start.context.recipient).storage =
             (n.start.state.world.state.get n.start.context.recipient).storage ∧
@@ -1822,5 +1819,165 @@ def RestoreSkipStatement : Prop :=
             (n.start.state.world.state.get n.start.context.recipient).code ∧
           (s.world.state.get n.start.context.recipient).balance =
             (n.start.state.world.state.get n.start.context.recipient).balance)
+
+
+/-! ### H7's walk: a spawning step writes only its creator's nonce -/
+
+/-- `R` is closed under the one world write a `CALL`- or `CREATE`-family instruction makes: the
+creator's nonce increment. -/
+structure NonceClosed (R : State → TransientStorage → Prop) (ctx : CallContext) : Prop where
+  nonce : ctx.isStatic = false → ∀ st τ, R st τ → R (st.incrementNonce ctx.recipient) τ
+
+section NonceWalk
+
+variable {R : State → TransientStorage → Prop}
+
+theorem wkn_incrementNonce {ctx : CallContext} (hR : NonceClosed R ctx) (hns : ctx.isStatic = false)
+    {s : Frame.State} (h : WK R s) : WK R (s.incrementNonce ctx.recipient) :=
+  hR.nonce hns _ _ h
+
+theorem prepareCreate.step_wkn (ctx : CallContext) (hR : NonceClosed R ctx) (s : Frame.State)
+    (endowment : U256) (address : Address) (offset size : Nat) (h : WK R s) :
+    OutcomeWK R (prepareCreate.step ctx s endowment address offset size) := by
+  unfold prepareCreate.step
+  apply OutcomeWK.ofExcept
+  refine Walk.bind (Walk.assert (H := WK R) h) ?_
+  intro _ _
+  refine Walk.bind (wk_assertDynamic ctx h) ?_
+  intro _ hns
+  dsimp only
+  split
+  · exact pushZero_wk h
+  · split
+    · exact pushZero_wk (wkn_incrementNonce hR hns h)
+    · exact wkn_incrementNonce hR hns h
+
+theorem prepareCreateAmsterdam.step_wkn (ctx : CallContext) (hR : NonceClosed R ctx)
+    (hns : ctx.isStatic = false) (rules : StateGasRules) (s : Frame.State) (endowment : U256)
+    (address : Address) (offset size : Nat) (h : WK R s) :
+    OutcomeWK R (prepareCreateAmsterdam.step ctx rules s endowment address offset size) := by
+  unfold prepareCreateAmsterdam.step
+  apply OutcomeWK.ofExcept
+  dsimp only
+  split
+  · exact pushZero_wk h
+  · split
+    · refine Walk.bind (wk_chargeStateGas _ (by exact h)) ?_
+      intro t ht
+      split
+      · exact pushZero_wk (wkn_incrementNonce hR hns ht)
+      · exact wkn_incrementNonce hR hns ht
+    · simp only [bind, Except.bind]
+      split
+      · exact pushZero_wk (wkn_incrementNonce hR hns h)
+      · exact wkn_incrementNonce hR hns h
+
+end NonceWalk
+
+local macro "wkn_leaf" : tactic => `(tactic| first
+  | assumption
+  | (with_reducible apply wkn_incrementNonce <;> assumption)
+  | (solve | simp only [WK, accessDelegation_world, completeDelegation_world,
+      Frame.State.addAccessedAddress, Frame.State.recordAccountRead, Frame.State.withTrail,
+      Frame.State.withSubstate] at * <;> assumption)
+  | exact True.intro)
+
+local macro "wkn_message " name:ident " for " op:term : command =>
+  `(theorem $name {R : State → TransientStorage → Prop} (ctx : CallContext) (hR : NonceClosed R ctx)
+      (s : Frame.State) (h : WK R s) : OutcomeWK R (MessageOp.step ctx s $op) := by
+    simp only [MessageOp.step]
+    repeat' first
+      | wk_primitive
+      | simp only [pure, Except.pure, Walk.ok_iff, Walk.error_iff]
+      | (with_reducible apply OutcomeWK.ofExcept)
+      | (solve | wkn_leaf)
+      | simp only [bind_ok']
+      | dsimp only
+      | split
+    all_goals first
+      | (apply prepareCall.step_wk <;> wkn_leaf)
+      | (apply prepareCallAmsterdam.step_wk <;> wkn_leaf)
+      | (apply prepareCreate.step_wkn <;> wkn_leaf)
+      | (apply prepareCreateAmsterdam.step_wkn <;> wkn_leaf))
+
+wkn_message message_call_wkn for .call
+wkn_message message_callcode_wkn for .callcode
+wkn_message message_delegatecall_wkn for .delegatecall
+wkn_message message_staticcall_wkn for .staticcall
+wkn_message message_create_wkn for .create
+wkn_message message_create2_wkn for .create2
+
+theorem MessageOp.step_wkn {R : State → TransientStorage → Prop} (ctx : CallContext)
+    (hR : NonceClosed R ctx) (s : Frame.State) (h : WK R s) (op : Jaune.MessageOp) :
+    OutcomeWK R (MessageOp.step ctx s op) := by
+  cases op with
+  | call => exact message_call_wkn _ hR _ h
+  | callcode => exact message_callcode_wkn _ hR _ h
+  | delegatecall => exact message_delegatecall_wkn _ hR _ h
+  | staticcall => exact message_staticcall_wkn _ hR _ h
+  | create => exact message_create_wkn _ hR _ h
+  | create2 => exact message_create2_wkn _ hR _ h
+
+/-- A spawning step's checkpoint satisfies every relation closed under the creator's nonce
+increment. -/
+theorem spawn_wkn {R : State → TransientStorage → Prop} {r : Frame.Running} {child : Frame} {p : Pending}
+    {pc : Nat} (hR : NonceClosed R r.context) (h : WK R r.state) (hs : step r = .ok (.spawn child p pc)) :
+    WK R child.checkpoint := by
+  obtain ⟨x, hx⟩ := step_spawn_message hs
+  have := MessageOp.step_wkn r.context hR r.state h x
+  rw [hx] at this
+  exact this
+
+/-- H7's relation: the transient storage, every account other than `a`, and `a`'s storage, code and
+balance when it holds code, as in `s₀`, `τ₀`. -/
+def RestoreRel (a : Address) (s₀ : State) (τ₀ : TransientStorage) (st : State) (τ : TransientStorage) : Prop :=
+  τ = τ₀ ∧ (∀ b, b ≠ a → st.get b = s₀.get b) ∧
+    ((s₀.get a).code.size ≠ 0 →
+      (st.get a).storage = (s₀.get a).storage ∧ (st.get a).code = (s₀.get a).code ∧
+        (st.get a).balance = (s₀.get a).balance)
+
+theorem State.get_writeAccount_erase_self (w : State) (a : Address) (f : Account → Account)
+    (h : (f (w.get a)).code.size ≠ 0) : (w.writeAccount .erase a f).get a = f (w.get a) := by
+  have hne : decide (f (w.get a)).isEmpty = false := decide_eq_false fun he => h he.1
+  unfold State.writeAccount
+  dsimp only
+  rw [hne]
+  show State.get (Std.TreeMap.insert w a (f (w.get a))) a = _
+  rw [State.get, Std.TreeMap.getD_insert, ite_eq_left (compare_eq_iff_eq.mpr rfl)]
+
+theorem restoreRel_closed (a : Address) (s₀ : State) (τ₀ : TransientStorage) {ctx : CallContext}
+    (ha : ctx.recipient = a) : NonceClosed (RestoreRel a s₀ τ₀) ctx where
+  nonce _ st τ h := by
+    subst ha
+    refine ⟨h.1, fun b hb => (State.get_writeAccount_ne _ _ (Ne.symm hb) _).trans (h.2.1 b hb), fun hc => ?_⟩
+    obtain ⟨h1, h2, h3⟩ := h.2.2 hc
+    have hc' : (st.get ctx.recipient).code.size ≠ 0 := by rw [h2]; exact hc
+    unfold State.incrementNonce
+    rw [State.get_writeAccount_erase_self _ _ _ hc']
+    exact ⟨h1, h2, h3⟩
+
+
+/-- **H7, `restore_skip`.** -/
+theorem restore_skip : RestoreSkipStatement := by
+  intro n f cr raw pc s hh hc
+  have hsw : s.world = f.checkpoint.world :=
+    ((return_keeps n.start.context.recipient n f cr raw pc s hh).2) hc
+  obtain ⟨st, ex, run⟩ := n
+  cases run with
+  | halt _ => cases hh
+  | next _ _ => cases hh
+  | callDone _ _ _ _ => cases hh
+  | callDoneEnd _ _ _ => cases hh
+  | callRanEnd _ _ _ _ => cases hh
+  | callRan hs _ _ _ _ =>
+    simp only [Frame.Run.Node.head, Frame.Run.Head.callRan.injEq] at hh
+    obtain ⟨rfl, -, -, rfl, -⟩ := hh
+    have hR := spawn_wkn (R := RestoreRel st.context.recipient st.state.world.state
+      st.state.world.transientStorage) (restoreRel_closed _ _ _ rfl)
+      ⟨rfl, fun _ _ => rfl, fun _ => ⟨rfl, rfl, rfl⟩⟩ hs
+    obtain ⟨h1, h2, h3⟩ := hR
+    dsimp only
+    rw [hsw]
+    exact ⟨h1, h2, h3⟩
 
 end Blanc.Chain
