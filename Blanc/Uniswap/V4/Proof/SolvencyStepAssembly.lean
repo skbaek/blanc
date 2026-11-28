@@ -175,8 +175,8 @@ theorem OtherConfig.worlds_child {hist : History} {p a b : hist.Place} (h : Othe
 /-! ## The assembled steps -/
 
 /-- **`StepOtherTokenStatement`**, from the facts not yet proved. -/
-theorem stepOther_token (hMF : ManagerFramesStatement) (hW : NextWorldsStatement)
-    (hRL : OuterReturnLockedStatement) : StepOtherTokenStatement := by
+theorem stepOther_token {rules : Prop} (hMF : ManagerFramesStatement) (hW : NextWorldsStatement)
+    (hRL : OuterReturnLockedStatement) : StepOtherTokenStatement rules := by
   intro _ hO hist c p q a b L hseg hres hr hpa hba hnb hbq hhon hs inv
   have hnx := next_boundary_succ hr hnb hres hseg
   have h : OtherConfig hist p a b := ⟨hr, hpa, hba, hnx, hres, hseg⟩
@@ -190,8 +190,8 @@ theorem stepOther_token (hMF : ManagerFramesStatement) (hW : NextWorldsStatement
       hoa hob hsl htl (balance_not_lowered_outside hpa hnx hbq hhon hres hoa) hcb
 
 /-- **`StepOtherEtherStatement`**, from the facts not yet proved. -/
-theorem stepOther_ether (hMF : ManagerFramesStatement) (hW : NextWorldsStatement)
-    (hRL : OuterReturnLockedStatement) (hE : EtherNextStatement) : StepOtherEtherStatement := by
+theorem stepOther_ether {rules : Prop} (hMF : ManagerFramesStatement) (hW : NextWorldsStatement)
+    (hRL : OuterReturnLockedStatement) (hE : EtherNextStatement) : StepOtherEtherStatement rules := by
   intro _ hO hist p q a b L hseg hres hr hpa hba hnb hbq heth hs inv
   have hnx := next_boundary_succ hr hnb hres hseg
   have h : OtherConfig hist p a b := ⟨hr, hpa, hba, hnx, hres, hseg⟩
@@ -211,12 +211,12 @@ theorem stepOther_ether (hMF : ManagerFramesStatement) (hW : NextWorldsStatement
 
 /-- The ghost relation at every boundary follows from code persistence and the world changes
 outside segments. The manager's segment rules supply exactly the same-frame case. -/
-theorem ghostInduction_of_worlds (stored : ManagerStoredCodeStatement) (worlds : NextWorldsStatement) :
-    GhostInductionStatement := by
+theorem ghostInduction_of_segments (stored : ManagerStoredCodeStatement) (worlds : NextWorldsStatement) :
+    GhostInductionStatement SegmentRulesDone := by
   apply induction_ghost_of_step ghostBase
   intro hI hO hist p q a b L
   by_cases same : SameManagerFrame hist a b
-  · exact stepSame_ghost hI.1 hO.1 stored same
+  · exact stepSame_ghost hI hO.1 stored same
   cases restored : (hist.pt b).restored with
   | true => exact stepUndo_ghost restored
   | false =>
@@ -228,5 +228,10 @@ theorem ghostInduction_of_worlds (stored : ManagerStoredCodeStatement) (worlds :
     · exact stepNext_ghost rooted hpa hab hbq apart inv hw hc
     · exact ghostInv_drop rooted hpa hab hbq apart (parseZero_seeded hab hbq apart inv.origins)
         inv hs ht hc
+
+/-- The combined solvency interface supplies the segment rules for the ghost induction. -/
+theorem ghostInduction_of_worlds (stored : ManagerStoredCodeStatement) (worlds : NextWorldsStatement) :
+    GhostInductionStatement :=
+  fun interface => ghostInduction_of_segments stored worlds interface.1
 
 end Blanc.V4.Proof

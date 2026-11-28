@@ -228,6 +228,7 @@ import Blanc.Uniswap.V4.Proof.FeeAccrual
 import Blanc.Uniswap.V4.Proof.FeeAccrualFacts
 import Blanc.Uniswap.V4.Proof.FeeAccrualHistory
 import Blanc.Uniswap.V4.Proof.FeeAccrualHistoryFacts
+import Blanc.Uniswap.V4.Proof.FeeAccrualWalks
 import Blanc.Uniswap.V4.Proof.FeeBoundary
 import Blanc.Uniswap.V4.Proof.FeeBoundaryClass
 import Blanc.Uniswap.V4.Proof.FeeCallbackLocation
@@ -236,6 +237,8 @@ import Blanc.Uniswap.V4.Proof.FeeCallbackLocationUpdate
 import Blanc.Uniswap.V4.Proof.FeeCreditCorrespondence
 import Blanc.Uniswap.V4.Proof.FeeCreditSegment
 import Blanc.Uniswap.V4.Proof.FeeHopClass
+import Blanc.Uniswap.V4.Proof.FeeHopClassAlignment
+import Blanc.Uniswap.V4.Proof.FeeHopClassComposition
 import Blanc.Uniswap.V4.Proof.FeeHopClassOwnership
 import Blanc.Uniswap.V4.Proof.FeeHopClassPath
 import Blanc.Uniswap.V4.Proof.FeeHopClassSegment
@@ -246,6 +249,10 @@ import Blanc.Uniswap.V4.Proof.NextWorldsHistory
 import Blanc.Uniswap.V4.Proof.NextWorldsOuter
 import Blanc.Uniswap.V4.Proof.NextWorldsOuterRoot
 import Blanc.Uniswap.V4.Proof.NextWorldsReturn
+import Blanc.Uniswap.V4.Proof.OuterReturnLock
+import Blanc.Uniswap.V4.Proof.OuterReturnLockCaller
+import Blanc.Uniswap.V4.Proof.OuterReturnLockFinish
+import Blanc.Uniswap.V4.Proof.OuterReturnLockRoot
 import Blanc.Uniswap.V4.Proof.OwedCodeHistory
 import Blanc.Uniswap.V4.Proof.OwedCodeInterior
 import Blanc.Uniswap.V4.Proof.OwedCodeOperationCut

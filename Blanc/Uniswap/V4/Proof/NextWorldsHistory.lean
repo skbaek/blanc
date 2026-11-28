@@ -84,16 +84,16 @@ theorem solvency_owed_facts : OwedFacts :=
     Blanc.Lift.UniswapV4.PoolManager.solvency_resumeNotCall⟩, Owed.history_owed_facts⟩
 
 /-- Token solvency reduced to the outermost return lock and the deployed interface. -/
-theorem solvent_of_returns (locks : OuterReturnLockedStatement) (interface : InterfaceHyps) : Blanc.V4.v4_solvent :=
-  solvent_of_parts stepSame_token_history stepUndo_token
+theorem solvent_of_returns (locks : OuterReturnLockedStatement) (rules : SegmentRulesDone) : Blanc.V4.v4_solvent :=
+  solvent_of_parts (stepSame_token_of_segments Owed.manager_stored_code_statement) stepUndo_token
     (stepOther_token (Owed.manager_frames Owed.manager_code_statement) nextWorlds_history locks)
-    obligations_le_book interface solvency_owed_facts
+    obligations_le_book rules solvency_owed_facts
 
 /-- Ether solvency also accounts for the value carried by a call. -/
 theorem solvent_ether_of_returns (locks : OuterReturnLockedStatement) (value : EtherNextStatement)
-    (interface : InterfaceHyps) : Blanc.V4.v4_solvent_ether :=
-  solvent_ether_of_parts stepSame_ether_history stepUndo_ether
+    (rules : SegmentRulesDone) : Blanc.V4.v4_solvent_ether :=
+  solvent_ether_of_parts (stepSame_ether_of_segments Owed.manager_stored_code_statement) stepUndo_ether
     (stepOther_ether (Owed.manager_frames Owed.manager_code_statement) nextWorlds_history locks value)
-    obligations_le_book interface solvency_owed_facts
+    obligations_le_book rules solvency_owed_facts
 
 end Blanc.V4.Proof

@@ -21,8 +21,8 @@ theorem LocatedSegment.endpointStackLocks_of_rules {hist : History} {p q a b ent
   exact h.endpointStackLocks hab effect locks (walk.2.1 _ frame) code
 
 /-- Every same-frame manager token step, with the stored manager code supplied by the history. -/
-theorem stepSame_token_of_storedCode (code : ManagerStoredCodeStatement) : StepSegmentTokenStatement := by
-  intro interface owed hist c p q a b L same
+theorem stepSame_token_of_segments (code : ManagerStoredCodeStatement) : StepSegmentTokenStatement SegmentRulesDone := by
+  intro rules owed hist c p q a b L same
   cases restored : (hist.pt b).restored with
   | true => exact stepSameUndo_token same restored
   | false =>
@@ -31,14 +31,14 @@ theorem stepSame_token_of_storedCode (code : ManagerStoredCodeStatement) : StepS
       (Owed.manager_frames owed.1.1) owed.1.2.1 owed.1.2.2
     have codeB := code hist p b rooted (le_trans hpa (le_of_lt next.1))
     obtain ⟨G, related, _, _⟩ := inv.backed
-    have locks := located.endpointStackLocks_of_rules interface.1 owed.1 rooted hpa next.1 hbq hash inv.kept
+    have locks := located.endpointStackLocks_of_rules rules owed.1 rooted hpa next.1 hbq hash inv.kept
       related inv.locks codeB
-    exact located.tokenStep interface.1 owed.1 rooted hpa next.1 (boundary_kept rooted boundary) hbq
+    exact located.tokenStep rules owed.1 rooted hpa next.1 (boundary_kept rooted boundary) hbq
       honest hash inv locks codeB
 
 /-- Every same-frame manager ether step, with the stored manager code supplied by the history. -/
-theorem stepSame_ether_of_storedCode (code : ManagerStoredCodeStatement) : StepSegmentEtherStatement := by
-  intro interface owed hist p q a b L same
+theorem stepSame_ether_of_segments (code : ManagerStoredCodeStatement) : StepSegmentEtherStatement SegmentRulesDone := by
+  intro rules owed hist p q a b L same
   cases restored : (hist.pt b).restored with
   | true => exact stepSameUndo_ether same restored
   | false =>
@@ -47,9 +47,17 @@ theorem stepSame_ether_of_storedCode (code : ManagerStoredCodeStatement) : StepS
       (Owed.manager_frames owed.1.1) owed.1.2.1 owed.1.2.2
     have codeB := code hist p b rooted (le_trans hpa (le_of_lt next.1))
     obtain ⟨G, related, _⟩ := inv.backed
-    have locks := located.endpointStackLocks_of_rules interface.1 owed.1 rooted hpa next.1 hbq hash inv.kept
+    have locks := located.endpointStackLocks_of_rules rules owed.1 rooted hpa next.1 hbq hash inv.kept
       related inv.locks codeB
-    exact located.etherStep interface.1 owed.1 rooted hpa next.1 (boundary_kept rooted boundary) hbq
+    exact located.etherStep rules owed.1 rooted hpa next.1 (boundary_kept rooted boundary) hbq
       below hash inv locks codeB
+
+/-- Same-frame token solvency under the full walk interface. -/
+theorem stepSame_token_of_storedCode (code : ManagerStoredCodeStatement) : StepSegmentTokenStatement :=
+  fun interface => stepSame_token_of_segments code interface.1
+
+/-- Same-frame ether solvency under the full walk interface. -/
+theorem stepSame_ether_of_storedCode (code : ManagerStoredCodeStatement) : StepSegmentEtherStatement :=
+  fun interface => stepSame_ether_of_segments code interface.1
 
 end Blanc.V4.Proof
