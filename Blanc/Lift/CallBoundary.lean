@@ -255,7 +255,8 @@ private theorem message_step_done_eq_of_call {ctx : CallContext} {s s' : Frame.S
               exact ⟨hw_p.trans hw_v, by rw [hs_p, ← hs_v]; rfl⟩
         · cases hd
 
-private theorem message_step_spawn_eq_of_call {ctx : CallContext} {s : Frame.State}
+/-- The child and checkpoint produced by a `CALL` spawn on a fork without state gas. -/
+theorem message_step_spawn_eq_of_call {ctx : CallContext} {s : Frame.State}
     {gas target value ii size oi os : U256} {rest : List U256}
     {child : Frame} {pending : Pending}
     (hs : s.stack = gas :: target :: value :: ii :: size :: oi :: os :: rest)
