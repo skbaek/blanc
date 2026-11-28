@@ -165,6 +165,46 @@ theorem stepNext_ghost {hist : History} {p q a b : hist.Place} {L : Finset Bytes
   ghostInv_transport hab inv hw (freshIn_seeded hr hpa hab hbq hs inv.kept)
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept hpair) hcode
 
+/-- At a place that closes nothing, no non-marker entry was just closed (`DropsQuiet.closed`). -/
+theorem closedQuiet_of_not_closes {hist : History} {tok : Address} {bal : World → Nat} {p a : hist.Place}
+    (c : Address) (hc : (hist.pt a).closes = false) :
+    gSum (pendingAmount c) ((scan hist tok bal p a).closed.filter fun e => !e.sp.atEntry) = 0 := by
+  unfold scan
+  rw [scanAt_succ _ _ _ _ _ _ _ (getElem?_pt hist a), arrive_closed_filter _ _ _ _ _ _ hc]
+  rfl
+
+/-- What a transfer amount needs: the site runs as the holder. Another frame's site opens no
+allowance (`DropsQuiet`'s companion `pushedAllow = 0`). -/
+theorem pushedAllow_of_not_manager {hist : History} {tok : Address} {p b : hist.Place} {s : Scan}
+    {v : Frame.Run.Visit} (hv : (hist.pt b).visit = some v)
+    (hne : RunsAs manager v.node.start.context = false) : pushedAllow manager tok p.val s (hist.pt b) = 0 := by
+  unfold pushedAllow
+  rw [hv]
+  dsimp only
+  rcases spawnOf v with _ | sp
+  · rfl
+  · dsimp only
+    split
+    · unfold transferAmount?
+      dsimp only
+      split
+      · rfl
+      · rw [ite_eq_right fun h => by rw [hne] at h; exact Bool.false_ne_true h.1]
+        rfl
+    · rfl
+
+/-- Another frame's site opens no pending amount (`DropsQuiet.pushed`). -/
+theorem pushedQuiet_of_not_manager {hist : History} {tok : Address} {p b : hist.Place} {s : Scan}
+    {v : Frame.Run.Visit} (hv : (hist.pt b).visit = some v)
+    (hne : RunsAs manager v.node.start.context = false) (c : Address) (T : List Open) :
+    ((pushedOpen? manager tok p.val s (hist.pt b) T).map (pendingAmount c)).getD 0 = 0 := by
+  unfold pushedOpen?
+  rw [hv]
+  dsimp only
+  rcases spawnOf v with _ | sp
+  · rfl
+  · exact pendingAmount_of_not_manager (e := openedAt manager tok p.val s.pos v sp T) hne c
+
 /-! ## Row 2's world facts: a step of another frame, at the places -/
 
 theorem world_of_getElem? {hist : History} {a : hist.Place} {pt : Point} (h : hist.points[a.val]? = some pt) :

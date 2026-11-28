@@ -343,4 +343,13 @@ theorem scanBefore_prev (m tok : Address) (bal : World → Nat) (start : Nat) (p
   rw [scanBefore_succ, scanAt_succ _ _ _ _ _ _ _ h]
   rfl
 
+/-- **An arrival at a point that closes nothing closes only markers.** -/
+theorem arrive_closed_filter (m tok : Address) (bal : World → Nat) (start : Nat) (s : Scan) (pt : Point)
+    (hc : pt.closes = false) :
+    (arrive m tok bal start s pt).closed.filter (fun e => !e.sp.atEntry) = [] := by
+  rw [arrive_eq]
+  unfold arriveFrom
+  simp only [hc, Bool.false_eq_true, ite_false, List.append_nil]
+  exact List.filter_eq_nil_iff.mpr fun x hx => by rw [List.mem_takeWhile_imp hx]; decide
+
 end Blanc.Chain
