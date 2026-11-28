@@ -957,9 +957,11 @@ SHARED += [
     "CL.Width",
     "Chain.Account",
     "Chain.Ether",
+    "Chain.FrameFacts",
     "Chain.HashPremise",
     "Chain.History",
     "Chain.Root",
+    "Chain.RunFacts",
     "Chain.Slots",
     "Chain.TokenPremise",
 ]

@@ -2754,6 +2754,19 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
 - [`Blanc/Lift/ForeignKeep.lean`](../Blanc/Lift/ForeignKeep.lean): the tactics `rstepN`, `rbranchE`, `rdispE` walk a dispatcher into a decided exec-free set.
 - [`Blanc/Lift/ReachKinds.lean`](../Blanc/Lift/ReachKinds.lean): `ExecsSet`, `Reach.execs_of_set`: which external instructions a closed region of a certificate decodes.
 
+- [`Blanc/Chain/FrameFacts.lean`](../Blanc/Chain/FrameFacts.lean): general facts about how
+  Jaune's frames run, about any account `a` (nothing names a contract): a step, entry or return
+  of a frame whose recipient is not `a` keeps `a`'s storage, transient storage, code and nonce
+  when `a` is protected (`AccountKept`, `StepKeepsStatement`, `HeadKeepsStatement`,
+  `ReturnKeepsStatement`); a static frame run changes no account (`StaticRunKeepsStatement`);
+  creation never enters at an account with code or nonce (`CreateFreshStatement`); an EIP-7702
+  authorisation never re-codes a contract (`AuthorizationsKeepStatement`).
+- [`Blanc/Chain/RunFacts.lean`](../Blanc/Chain/RunFacts.lean): general facts about Jaune's
+  frame-run views and kept blocks: the events of a frame are contiguous and end at its return
+  boundary (`subtree_contiguous`), a return boundary follows a call that ran code (`exit_head`),
+  no fault in a kept block (`kept_fault_free`), and the last settlement sub-step is the
+  transaction's resulting state (`settle_steps`).
+
 ## S — state and machine updates
 
 ### S1. I need a projection through one update
@@ -5809,18 +5822,17 @@ every shared module with its own summary and the branches that cite it.
   [`Blanc/Lift/ReturnDataKeep.lean`](../Blanc/Lift/ReturnDataKeep.lean): `regular_returnData` and
   `Ninst.Run.reg_returnData` (every regular instruction keeps `returnData`).
 
-- [`Blanc/Lift/WordBits.lean`](../Blanc/Lift/WordBits.lean): the numeric reading of Jaune's limbed
-  `|||`, `&&&`, `>>>` (`U128`, `U256`) and `<<<` (`U128`) (`U256.toNat_or`,
-  `U256.toNat_shiftRight`, ...), their `WordRepresentation.encode` forms, `U256.add_assoc` and
-  `U256.and_comm`: reading a bytecode computation as a `BitVec 256` or `Nat` transcription.
-- [`Blanc/Lift/WordSigned.lean`](../Blanc/Lift/WordSigned.lean): the rest of a tick computation on
-  limbed words: `~~~`, `^^^` and `<<<` of `U256` (`U256.toNat_not`, `U256.toNat_xor`,
-  `U256.toNat_shiftLeft`), unsigned `/`,
-  negation, `SDIV`/`SMOD`/`SAR` as `BitVec` `sdiv`/`srem`/`sshiftRight` (`encode_sdiv`, `encode_smod`,
-  `encode_sar`), the signed reading `sI` with `sI_add`/`sI_sub`/`sI_mul`/`sI_sdiv`/`sI_smod`/`sI_sar`,
-  `SLT`/`SGT` (`sltCheck_eq`, `sgtCheck_eq`), `BYTE` (`toNat_byte`, `U256.toBytes_getD`), `SIGNEXTEND`
-  as a balanced remainder (`sI_signextend_bmod`), and the lowest set bit `x & (0 - x)`
-  (`toNat_and_zero_sub`).
+- [`Blanc/Lift/WordBits.lean`](../Blanc/Lift/WordBits.lean): what Jaune's word facts leave out.
+  Jaune states the number meaning of `|||`, `&&&`, `^^^`, `~~~`, `>>>`, `<<<`
+  (`Jaune.WordBits`: `U256.toNat_or`, `U256.toNat_shiftRight`, ...) and of the signed operations
+  (`Jaune.SignedWord`: `U256.toInt` and its `sdiv`, `smod`, `sar`, `signextend`, `slt` facts); use
+  those. This module adds the `WordRepresentation.encode` forms `encode_or`, `encode_and`,
+  `encode_xor`, `encode_shiftRight`, and `U256.add_assoc`, `U256.and_comm`.
+- [`Blanc/Lift/WordSigned.lean`](../Blanc/Lift/WordSigned.lean): the rest, beside `Jaune.SignedWord`:
+  the bridge `toInt_eq_encode` and `U256.toInt_inj`, `encode_div`, `encode_sar`, `encode_eq_zero`,
+  wrap-around `U256.toInt_add`/`toInt_sub`/`toInt_mul`, `toNat_emod_eq_toInt_emod`, the `0`/`1`
+  form `sltCheck_eq`, and the lowest set bit `x & (0 - x)` (`toNat_and_zero_sub`) and low-bit mask
+  (`toNat_and_lowMask`).
 
 #### C9.5. I need hashed storage slots, write locality or demanded zero cells
 

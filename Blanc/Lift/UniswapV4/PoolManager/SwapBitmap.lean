@@ -372,7 +372,7 @@ theorem bitmapSearch_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.state.memory.ByteEq mem' →
       (∀ j, 0x40 ≤ j → mem'.byteAt j =
         (mem.write s9.toNat (U256.and (mem.wordAt s11.toNat) mask160W).toBytes).byteAt j) →
-      sI tickW = (Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord (bitmapAt W ctx.recipient s10)
+      tickW.toInt = (Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord (bitmapAt W ctx.recipient s10)
         (Blanc.CL.wrapI 24 tw.toNat) (Blanc.CL.wrapI 24 sw.toNat) (decide (s8 = 0))).1 →
       (initW ≠ 0 ↔ (Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord (bitmapAt W ctx.recipient s10)
         (Blanc.CL.wrapI 24 tw.toNat) (Blanc.CL.wrapI 24 sw.toNat) (decide (s8 = 0))).2 = true) →
@@ -392,10 +392,10 @@ theorem bitmapSearch_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
   rw [htw', hsw'] at hst
   norm_stack hst
   -- the tick, the spacing and the compressed tick
-  have hT' : sI (U256.signextend (Bytes.toU256 [2]) tw) = Blanc.CL.wrapI 24 tw.toNat :=
-    sI_sx2_eq_wrapI tw
-  have hS' : sI (U256.signextend (Bytes.toU256 [2]) sw) = Blanc.CL.wrapI 24 sw.toNat :=
-    sI_sx2_eq_wrapI sw
+  have hT' : (U256.signextend (Bytes.toU256 [2]) tw).toInt = Blanc.CL.wrapI 24 tw.toNat :=
+    toInt_sx2_eq_wrapI tw
+  have hS' : (U256.signextend (Bytes.toU256 [2]) sw).toInt = Blanc.CL.wrapI 24 sw.toNat :=
+    toInt_sx2_eq_wrapI sw
   have htb := Blanc.CL.wrapI_inI (n := 24) (by decide) (tw.toNat : Int)
   have hsb := Blanc.CL.wrapI_inI (n := 24) (by decide) (sw.toNat : Int)
   unfold Blanc.CL.InI at htb hsb
@@ -405,12 +405,12 @@ theorem bitmapSearch_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
   generalize hbm : bitmapAt W ctx.recipient s10 = bm at k
   generalize hT : U256.signextend (Bytes.toU256 [2]) tw = T at hst hT'
   generalize hS : U256.signextend (Bytes.toU256 [2]) sw = S at hst hS'
-  obtain ⟨hCc, hcb1, hcb2⟩ := sI_compress (T := T) (S := S) (by rw [hT']; norm_num only; omega)
+  obtain ⟨hCc, hcb1, hcb2⟩ := toInt_compress (T := T) (S := S) (by rw [hT']; norm_num only; omega)
     (by rw [hT']; norm_num only; omega) (by rw [hS']; exact hsp) (by rw [hS']; norm_num only; omega)
   rw [hT', hS'] at hCc hcb1 hcb2
   generalize hC : T.sdiv S - (T.smod S).sltCheck (Bytes.toU256 []) = C at hst hCc
   rw [← hCc] at hcb1 hcb2
-  have hCb : (sI C).bmod (2 ^ 24) = sI C := bmod_eq_self (k := 24) (by decide) (by norm_num only; omega)
+  have hCb : (C.toInt).bmod (2 ^ 24) = C.toInt := bmod_eq_self (k := 24) (by decide) (by norm_num only; omega)
     (by norm_num only; omega)
   have h5 : Bytes.toU256 [5] = 5 := by decide
   apply cpsW_branch hs hc hst hm hw
@@ -430,7 +430,7 @@ theorem bitmapSearch_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     refine cpsW_mstore_opaque hs hc hst hm hw fun nx m3 hs hc hst hm hw hm3 => ?_
     step_cpsw_nom_all
     norm_stack hst
-    have hwp := eq_wordOfInt ((sI_wordPos C).trans (by rw [hCb, hCc]))
+    have hwp := eq_wordOfInt ((toInt_wordPos C).trans (by rw [hCb, hCc]))
     rw [keccak_scratch hm2 hm3, h5, ← tickBitmapSlot, hwp] at hst
     have hV : ((Jaune.State.get W.state ctx.recipient).storage.get
         (tickBitmapSlot s10 (wordOfInt (Blanc.CL.TickBitmap.compress t sp >>> 8)))).toNat =
@@ -495,7 +495,7 @@ theorem bitmapSearch_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     refine cpsW_mstore_opaque hs hc hst hm hw fun nx m3 hs hc hst hm hw hm3 => ?_
     step_cpsw_nom_all
     norm_stack hst
-    have hwp := eq_wordOfInt ((sI_wordPos (C + Bytes.toU256 [1])).trans (by rw [e4]))
+    have hwp := eq_wordOfInt ((toInt_wordPos (C + Bytes.toU256 [1])).trans (by rw [e4]))
     rw [keccak_scratch hm2 hm3, h5, ← tickBitmapSlot, hwp] at hst
     have hV : ((Jaune.State.get W.state ctx.recipient).storage.get
         (tickBitmapSlot s10 (wordOfInt (Blanc.CL.wrapI 24 (Blanc.CL.TickBitmap.compress t sp + 1) >>> 8)))).toNat =
