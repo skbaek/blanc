@@ -135,10 +135,17 @@ structure StackLocks (hist : History) (tok : Address) (bal : World → Nat) (p q
     MgrChild e → (∀ e' ∈ (scan hist tok bal p q).stack.drop i, RunsAs manager e'.siteCtx = false) →
     Locked e.sp.child.checkpoint.world
 
+/-- **The manager's code persists** (part D4's finding 1, the master's ruling 1): at `q` the
+manager's account holds the deployed runtime, so it is protected (J1, J9 and H7 at the transitions
+of other frames need that at every step's start). -/
+def ManagerCoded (hist : History) (q : hist.Place) : Prop :=
+  (hist.world q).state.getCode manager = managerCode
+
 /-- **The induction's invariant for a token** at a boundary `q` (the ledger started at `p`, seeds
 `L`). -/
 structure SolvInvToken (hist : History) (c : Token) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) :
     Prop where
+  code : ManagerCoded hist q
   kept : UnattributedKept hist p q
   lock : LockFacts hist p L q
   locks : StackLocks hist c.addr (fun w => c.balance w manager) p q
@@ -148,6 +155,7 @@ structure SolvInvToken (hist : History) (c : Token) (p : hist.Place) (L : Finset
 
 /-- **The induction's invariant for ether** at a boundary `q`. -/
 structure SolvInvEther (hist : History) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) : Prop where
+  code : ManagerCoded hist q
   kept : UnattributedKept hist p q
   lock : LockFacts hist p L q
   locks : StackLocks hist 0 etherBalance p q
@@ -157,6 +165,7 @@ structure SolvInvEther (hist : History) (p : hist.Place) (L : Finset Bytes) (q :
 /-- **The ghost's invariant** (for fee accrual): the kept words and a ghost related to the world
 over the seeded preimages. No token and no ether premise is needed for it. -/
 structure GhostInv (hist : History) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) : Prop where
+  code : ManagerCoded hist q
   kept : UnattributedKept hist p q
   ghost : ∃ G : Ghost, RelOn (seeded hist p L q) (hist.world q) G
 

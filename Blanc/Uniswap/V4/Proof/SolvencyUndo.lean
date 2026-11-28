@@ -205,6 +205,29 @@ theorem undo_accounts {accts : Address → Prop} (hcc : CreatorCoded accts) {his
       exact this
   · exact Or.inr (Or.inl hxr)
 
+/-- **An undone child keeps every nonempty code** of the call site (H7, `restore_skip`). -/
+theorem undo_code {n : Frame.Run.Node} {f : Frame} {cr : Frame.Running} {raw : Except Fault Frame.Exit}
+    {pc : Nat} {st : Frame.State} (hh : n.head = .callRan f cr raw pc st)
+    (hc : Frame.settlementCommits f raw = false) {x : Address}
+    (hx : (n.start.state.world.state.get x).code.size ≠ 0) :
+    (st.world.state.get x).code = (n.start.state.world.state.get x).code := by
+  obtain ⟨-, h2, h3⟩ := restore_skip n f cr raw pc st hh hc
+  by_cases hr : x = n.start.context.recipient
+  · subst hr; exact (h3 hx).2.1
+  · rw [h2 x hr]
+
+/-- The manager's code persists across an undone child. -/
+theorem undo_coded {hist : History} {a b : hist.Place} {w : Frame.Run.Visit} {f : Frame} {cr : Frame.Running}
+    {raw : Except Fault Frame.Exit} {pc : Nat} {st : Frame.State}
+    (hhead : w.node.head = .callRan f cr raw pc st) (hcom : Frame.settlementCommits f raw = false)
+    (hwa : hist.world a = w.node.start.state.world) (hwb : hist.world b = st.world)
+    (ha : ManagerCoded hist a) : ManagerCoded hist b := by
+  refine ha.of_code ?_
+  have hs := ha.size_ne
+  rw [hwa] at hs ⊢
+  rw [hwb]
+  exact undo_code hhead hcom hs
+
 theorem wordsEq_of_accounts {w w' : World} (ht : w'.transientStorage = w.transientStorage)
     (hs : (w'.state.get manager).storage = (w.state.get manager).storage) : WordsEq w w' := by
   refine ⟨fun k => ?_, fun k => ?_⟩
@@ -228,7 +251,7 @@ theorem stepUndoChild_token {c : Token} (hcc : CreatorCoded fun x => x = manager
   exact solvInvToken_transport hab inv hw (freshIn_seeded hr hpa hab hbq hs inv.kept)
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa))
     (stackLocks_undo hU inv.locks (locked_words hw) hof) (le_of_eq (effUnposted_undo hU c.addr))
-    (inProgress_undo hU) (le_of_eq hbal.symm)
+    (inProgress_undo hU) (le_of_eq hbal.symm) (undo_coded hhead hcom hwa hwb inv.code)
 
 /-- **The ether step at an undone child.** -/
 theorem stepUndoChild_ether (hcc : CreatorCoded fun x => x = manager) (hO : OwedFacts) {hist : History}
@@ -249,7 +272,7 @@ theorem stepUndoChild_ether (hcc : CreatorCoded fun x => x = manager) (hO : Owed
   exact solvInvEther_transport hab inv hw (freshIn_seeded hr hpa hab hbq hs inv.kept)
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa))
     (stackLocks_undo hU inv.locks (locked_words hw) hof) (le_of_eq (effUnposted_undo hU 0))
-    (by rw [hfl]; exact Nat.zero_le _) (le_of_eq hbal.symm)
+    (by rw [hfl]; exact Nat.zero_le _) (le_of_eq hbal.symm) (undo_coded hhead hcom hwa hwb inv.code)
 
 /-- **The ghost step at an undone child.** -/
 theorem stepUndoChild_ghost (hcc : CreatorCoded fun x => x = manager) (hO : OwedFacts) {hist : History}
@@ -262,6 +285,7 @@ theorem stepUndoChild_ghost (hcc : CreatorCoded fun x => x = manager) (hO : Owed
   exact ghostInv_transport hab inv (wordsEq_of_accounts ht (hacc manager rfl).1)
     (freshIn_seeded hr hpa hab hbq hs inv.kept)
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa))
+    (undo_coded hhead hcom hwa hwb inv.code)
 
 /-! ## A root's rollback -/
 
@@ -312,7 +336,7 @@ theorem stepRollback_token (hO : OwedFacts) {hist : History} {c : Token} {p q a 
   have hab := le_of_lt hnext.1
   exact solvInvToken_outside hr hpa hab hbq hs
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa)) inv hoa hob
-    (by rw [hw]; exact WordsEq.refl _) (by rw [hw])
+    (by rw [hw]; exact WordsEq.refl _) (by rw [hw]) (inv.code.of_code (by rw [hw]))
 
 /-- **The ether step at a rollback.** -/
 theorem stepRollback_ether (hO : OwedFacts) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
@@ -322,7 +346,7 @@ theorem stepRollback_ether (hO : OwedFacts) {hist : History} {p q a b : hist.Pla
   have hab := le_of_lt hnext.1
   exact solvInvEther_outside hr hpa hab hbq hs
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa)) inv hoa hob
-    (by rw [hw]; exact WordsEq.refl _) (by rw [hw])
+    (by rw [hw]; exact WordsEq.refl _) (by rw [hw]) (inv.code.of_code (by rw [hw]))
 
 /-- **The ghost step at a rollback.** -/
 theorem stepRollback_ghost (hO : OwedFacts) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
@@ -332,7 +356,7 @@ theorem stepRollback_ghost (hO : OwedFacts) {hist : History} {p q a b : hist.Pla
   have hab := le_of_lt hnext.1
   exact ghostInv_outside hr hpa hab hbq hs
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa)) inv
-    (by rw [hw]; exact WordsEq.refl _)
+    (by rw [hw]; exact WordsEq.refl _) (inv.code.of_code (by rw [hw]))
 
 /-! ## The undo step, whole -/
 
