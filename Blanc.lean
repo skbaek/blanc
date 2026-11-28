@@ -214,6 +214,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapEntryState
 import Blanc.Lift.UniswapV4.PoolManager.SwapExit
 import Blanc.Lift.UniswapV4.PoolManager.SwapFullMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapHookCall
+import Blanc.Lift.UniswapV4.PoolManager.SwapHookPacket
 import Blanc.Lift.UniswapV4.PoolManager.SwapHookReply
 import Blanc.Lift.UniswapV4.PoolManager.SwapIter
 import Blanc.Lift.UniswapV4.PoolManager.SwapIterAmounts

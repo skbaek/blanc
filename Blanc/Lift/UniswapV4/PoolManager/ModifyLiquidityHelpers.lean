@@ -1666,21 +1666,20 @@ private theorem endPtr_bounds {dPtr len : U256} (hd : dPtr.toNat < 2 ^ 100)
   rw [hr2]
   exact ⟨by omega, by omega⟩
 
-/-- `c44` (`copyCalldataBytesAndPad`): zero `SSTORE`s; writes only at `≥ dPtr.toNat`, preserving
-`AgreeOn 0x40 0x1c0` when `0x1c0 ≤ dPtr.toNat < 2 ^ 100` and `len.toNat < 2 ^ 100`. -/
-theorem c44_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
+/-- The ABI bytes tail preserves the entire memory prefix before its destination. -/
+theorem c44_prefix_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
     {ctx : CallContext} {off len dPtr retAddr : U256} {rest : List U256} {mem : Memory}
     (hs : SFunc.RunSpine cert nd t_306c_c44 endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = off :: len :: dPtr :: retAddr :: rest)
     (hm : nd.start.state.memory.ByteEq mem)
-    (hdlo : 0x1c0 ≤ dPtr.toNat) (hdhi : dPtr.toNat < 2 ^ 100) (hlen : len.toNat < 2 ^ 100) :
+    (hdhi : dPtr.toNat < 2 ^ 100) (hlen : len.toNat < 2 ^ 100) :
     SpineSeg P
       (fun mid =>
         ∃ endPtr : U256,
           mid.start.state.stack = endPtr :: rest ∧
           dPtr.toNat ≤ endPtr.toNat ∧
           endPtr.toNat ≤ dPtr.toNat + len.toNat + 0x40 ∧
-          mid.start.state.memory.AgreeOn 0x40 0x1c0 mem)
+          mid.start.state.memory.AgreeOn 0 dPtr.toNat mem)
       nd endN := by
   dsimp only [t_306c_c44] at hs
   step_cps_all
@@ -1701,19 +1700,40 @@ theorem c44_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame
   have hdlen : (dPtr + len + Bytes.toU256 [0x20]).toNat = dPtr.toNat + len.toNat + 0x20 := by
     rw [h20, show (0x20 : U256) = Nat.toU256 0x20 from rfl,
       U256.toNat_add_toU256_of_lt (by rw [hdlen1]; omega), hdlen1]
-  have hag : mid.start.state.memory.AgreeOn 0x40 0x1c0 mem := by
+  have hag : mid.start.state.memory.AgreeOn 0 dPtr.toNat mem := by
     refine Memory.agreeOn_of_byteEq_left hm' ?_
     refine Memory.AgreeOn.trans
-      (Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ (by rw [hdlen]; omega)) ?_
+      (Memory.agreeOn_write_of_ge _ 0 dPtr.toNat _ _ (by rw [hdlen]; omega)) ?_
     refine Memory.AgreeOn.trans
-      (Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ (by rw [h20, hd20]; omega)) ?_
-    exact Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ hdlo
+      (Memory.agreeOn_write_of_ge _ 0 dPtr.toNat _ _ (by rw [h20, hd20]; omega)) ?_
+    exact Memory.agreeOn_write_of_ge _ 0 dPtr.toNat _ _ (Nat.le_refl _)
   have ⟨hb1, hb2⟩ := endPtr_bounds hdhi hlen
   refine ⟨_, hst', ?_, ?_, hag⟩
   · rw [hand_eq, heq, h1f, h20]
     exact hb1
   · rw [hand_eq, heq, h1f, h20]
     exact hb2
+
+/-- `c44` (`copyCalldataBytesAndPad`): zero `SSTORE`s; writes only at `≥ dPtr.toNat`, preserving
+`AgreeOn 0x40 0x1c0` when `0x1c0 ≤ dPtr.toNat < 2 ^ 100` and `len.toNat < 2 ^ 100`. -/
+theorem c44_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
+    {ctx : CallContext} {off len dPtr retAddr : U256} {rest : List U256} {mem : Memory}
+    (hs : SFunc.RunSpine cert nd t_306c_c44 endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = off :: len :: dPtr :: retAddr :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (hdlo : 0x1c0 ≤ dPtr.toNat) (hdhi : dPtr.toNat < 2 ^ 100) (hlen : len.toNat < 2 ^ 100) :
+    SpineSeg P
+      (fun mid =>
+        ∃ endPtr : U256,
+          mid.start.state.stack = endPtr :: rest ∧
+          dPtr.toNat ≤ endPtr.toNat ∧
+          endPtr.toNat ≤ dPtr.toNat + len.toNat + 0x40 ∧
+          mid.start.state.memory.AgreeOn 0x40 0x1c0 mem)
+      nd endN := by
+  obtain ⟨stores, post⟩ := c44_prefix_spec (P := P) hs hc hst hm hdhi hlen
+  refine ⟨stores, fun mid he => ?_⟩
+  obtain ⟨p, stack, lo, hi, kept⟩ := post mid he
+  exact ⟨p, stack, lo, hi, kept.mono (by decide) hdlo⟩
 
 /-- `c205` (`encodeHookHeaderTail`): zero `SSTORE`s; writes at `dBase + 0x140` and delegates to
 `c44`, preserving `AgreeOn 0x40 0x1c0`. -/

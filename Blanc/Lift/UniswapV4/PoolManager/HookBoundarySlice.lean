@@ -335,8 +335,10 @@ private theorem u64_max_and (x : UInt64) : (0xffffffffffffffff : UInt64) &&& x =
     Nat.and_two_pow_sub_one_eq_mod]
   exact Nat.mod_eq_of_lt hx
 
-private theorem u256_and_alignMask_toNat (x : U256) :
-    (x &&& alignMaskWord).toNat = x.toNat - x.toNat % 32 := by
+/-- Clearing the low five bits rounds a word down to a multiple of 32 bytes. -/
+theorem u256_and_alignMask_toNat (x : U256) :
+    (x &&& Nat.toU256 (2 ^ 256 - 32)).toNat = x.toNat - x.toNat % 32 := by
+  change (x &&& alignMaskWord).toNat = _
   have hmk32 : alignMaskWord =
       (((0xffffffffffffffff, 0xffffffffffffffff) : U128),
         ((0xffffffffffffffff, 0xffffffffffffffe0) : U128)) := rfl
@@ -1868,7 +1870,8 @@ theorem c167_afterAdd_spec {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.S
                 toNat_add_and_le (by rw [hsub_len, h1f_n]; omega)
               have hle_sub : endPtr.toNat - fmp0.toNat ≤
                   ((endPtr - fmp0 + Bytes.toU256 [0x1f]) &&& alignMaskWord).toNat := by
-                rw [u256_and_alignMask_toNat, U256.toNat_add,
+                rw [show alignMaskWord = Nat.toU256 (2 ^ 256 - 32) by decide,
+                  u256_and_alignMask_toNat, U256.toNat_add,
                   Nat.lowBits_eq_of_lt (by rw [hsub_len, h1f_n]; omega), hsub_len, h1f_n]
                 omega
               have hsum_nat :
