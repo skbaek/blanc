@@ -2,6 +2,7 @@ import Blanc.Uniswap.V4.Proof.OwedFrames
 import Blanc.Uniswap.V4.Proof.OwedSizes
 import Blanc.Uniswap.V4.Proof.SolvencyNodes
 import Blanc.Chain.SegmentBridgeVisits
+import Blanc.Chain.SegmentBridgeEnd
 
 /-! A finishing visit supplies the node segment needed for `FinishLocked`. -/
 
@@ -17,15 +18,6 @@ private theorem nonterminal_node_kind {n m : Frame.Run.Node} (h : n.parentNext =
   | next => exact Or.inl rfl
   | callRan => exact Or.inr (Or.inl rfl)
   | callDone => exact Or.inr (Or.inr rfl)
-
-private theorem finish_not_done_local {n : Frame.Run.Node} (h : IsFinishNode n = true) :
-    IsDoneCall n = false := by
-  unfold IsFinishNode at h
-  split at h
-  · rename_i hh
-    unfold IsDoneCall
-    rw [hh]
-  · cases h
 
 /-- The greatest segment start at or before a finishing spine node reaches that node. -/
 theorem finishing_node_segment {F m : Frame.Run.Node} {k : Nat}
@@ -46,7 +38,7 @@ theorem finishing_node_segment {F m : Frame.Run.Node} {k : Nat}
   let n := sp[i]
   have hn : sp[i]? = some n := List.getElem?_eq_getElem hilt
   have hend : SegEnd sp i k := by
-    refine ⟨hik, ⟨m, hm, by rw [finish, Bool.or_true], fun _ => finish_not_done_local finish⟩, ?_⟩
+    refine ⟨hik, ⟨m, hm, by rw [finish, Bool.or_true], fun _ => finish_not_done finish⟩, ?_⟩
     intro j x hij hjk hx
     have hb : j + 1 < sp.length := Nat.lt_of_le_of_lt hjk hk
     let y := sp[j + 1]

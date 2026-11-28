@@ -8,7 +8,8 @@ namespace Blanc.Chain
 
 open Jaune
 
-private theorem finish_not_done {n : Frame.Run.Node} (h : IsFinishNode n = true) :
+/-- A finishing instruction cannot also be a call that ends at entry. -/
+theorem finish_not_done {n : Frame.Run.Node} (h : IsFinishNode n = true) :
     IsDoneCall n = false := by
   unfold IsFinishNode at h
   split at h
