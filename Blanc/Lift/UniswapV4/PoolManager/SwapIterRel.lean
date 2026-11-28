@@ -8,9 +8,9 @@ import Blanc.Chain.HashPremise
 `LoopRel` relates the swap loop's 12-word frame at the header `c190`, the three structs in memory
 and the pool's storage to `Blanc/CL`'s loop state `SwapState` and the view `PoolView`, on the storage words whose preimages
 lie in a finite list `S` (`StorageRelOn`, the Interface's masked design). `PoolHashes` is the hash
-premise over `S` (the Interface's `PreApart`, verbatim), and `iterPres` names the preimages one
-iteration hashes, by value: the bitmap word the search reads and, when the step crosses, the
-crossed tick's record. A history supplies all three over its own finite list.
+premise over `S` (the Interface's `PreApart`, verbatim), and `stepWordPos` / `stepTickNext` name the
+preimages one iteration hashes, by value (with `StepCrosses`, `stepWrites`, and `WorldStep`).
+A history supplies all three over its own finite list.
 
 `swapStep_split` cuts `Blanc/CL`'s `swapStep` into the pieces the bytecode computes in turn.
 -/
@@ -182,6 +182,19 @@ theorem PoolHashes.cross {S : List Bytes} {pSlot : U256} {tn : Int} (hH : PoolHa
       (by rw [hashSlot_tickPreAt pSlot h1 h2, hashSlot_tickPreAt pSlot ht1 ht2, he])
     exact hne (tickPreAt_inj ht1 ht2 h1 h2 this.1.symm)
 
+/-- Under `PoolHashes S`, every word of a crossed tick record in `S` is distinct from all four
+base pool slots (`slot0`, `feeGrowthGlobal0`, `feeGrowthGlobal1`, `liquidity`). -/
+theorem PoolHashes.tickWord_ne_poolWord {S : List Bytes} {pSlot : U256} {tn : Int}
+    (hH : PoolHashes S pSlot) (hT : tickPreAt pSlot tn ∈ S) (h1 : -2 ^ 23 ≤ tn)
+    (h2 : tn < 2 ^ 23) (j : Fin 3) {i : Nat} (hi : i < 4) :
+    tickWord pSlot (wordOfInt tn) j ≠ pSlot + Nat.toU256 i := by
+  intro he
+  obtain ⟨pid, hp, hpp⟩ := hH.pool
+  have := hH.apart.1 _ hT _ hpp j.val (mem_slotOffsets_of_lt (by omega)) i
+    (mem_slotOffsets_of_lt (by omega))
+    (by rw [hashSlot_tickPreAt pSlot h1 h2, hashSlot_poolPreAt pid (by omega), he, hp])
+  exact hH.tickPre_ne_pool hp hpp tn this.1
+
 /-- The words of one tick record are distinct (no premise). -/
 theorem tickWord_ne {pSlot x : U256} {j j' : Fin 3} (h : j ≠ j') :
     tickWord pSlot x j ≠ tickWord pSlot x j' := by
@@ -277,6 +290,11 @@ structure WorldKeeps (a : Address) (ks : List U256) (W W' : Jaune.World) : Prop 
 
 theorem WorldKeeps.refl (a : Address) (ks : List U256) (W : Jaune.World) : WorldKeeps a ks W W :=
   ⟨rfl, fun _ _ => rfl, fun _ _ => rfl⟩
+
+/-- **The world frame of a crossing/non-crossing step**: off `ks` the world stays `W`
+(`WorldKeeps`), and when `crossed` does not hold, the world is completely unchanged (`W' = W`). -/
+def WorldStep (crossed : Prop) (a : Address) (ks : List U256) (W W' : Jaune.World) : Prop :=
+  WorldKeeps a ks W W' ∧ (¬ crossed → W' = W)
 
 /-- **The memory keeps `M`** above the scratch words and outside the step and result structs
 (`IterKept`). -/

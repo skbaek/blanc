@@ -14,7 +14,10 @@ item for the reason given:
 * `U256.toInt_add`, `U256.toInt_sub`, `U256.toInt_mul`: wrap-around `+`, `-`, `*` on the signed
   reading (Jaune states them on `toNat` only);
 * `toNat_emod_eq_toInt_emod`: a word's number and its signed reading agree modulo `2 ^ k`;
-* `sltCheck_eq`: the `0`/`1` form of `SLT`, from Jaune's `sltCheck_ne_zero_iff` family;
+* `U256.toInt_eq_zero_iff`, `sltCheck_eq`, `sgtCheck_eq`: zero and `0`/`1` `SLT`/`SGT` forms;
+* `toNat_eq_toInt_of_nonneg`, `toNat_ge_of_toInt_neg`, `toNat_lt_of_toInt_nonneg`,
+  `toInt_toNat_of_nonneg`, `bmod128_bounds`, `bmod256_add`: signed/unsigned range bridges and
+  wrapped signed bounds;
 * `toNat_and_zero_sub`, `toNat_and_lowMask`: the lowest set bit `x & (0 - x)` and the mask of the
   low `k` bits.
 -/
@@ -116,7 +119,7 @@ theorem toNat_and_zero_sub {x : U256} {k : Nat} (hk256 : k < 256) (hk : x.toNat.
         simp only [this, decide_true, Bool.xor_true, Bool.and_not_self]
   rw [← encode_toNat, he, BitVec.toNat_twoPow, Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by omega) hk256)]
 
-/-\- `AND` with the mask of the low `k` bits is the remainder modulo `2 ^ k`. -/
+/-- `AND` with the mask of the low `k` bits is the remainder modulo `2 ^ k`. -/
 theorem toNat_and_lowMask (x : U256) {k : Nat} (hk : k ≤ 256) :
     (x &&& Nat.toU256 (2 ^ k - 1)).toNat = x.toNat % 2 ^ k := by
   rw [show x &&& Nat.toU256 (2 ^ k - 1) = U256.and x (Nat.toU256 (2 ^ k - 1)) from rfl,

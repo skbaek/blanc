@@ -11,7 +11,7 @@ Jaune states the numeric reading of word `|||`, `&&&`, `^^^`, `~~~`, `>>>` and `
 `OR`, `AND`, `XOR` and `SHR` through `WordRepresentation.encode` (`encode_or`, `encode_and`,
 `encode_xor`, `encode_shiftRight`), and basic `U256` word facts (`U256.add_assoc`,
 `U256.and_comm`, `U256.eq_of_encode`, `U256.xor_xor_cancel`, `U256.sub_eq_zero_iff'`,
-`toNat_add_lt`, `ltCheck_eq`, `U256.add_toU256_zero`), which Jaune does not state.
+`toNat_add_lt`, `ltCheck_eq`), which Jaune does not state.
 -/
 
 namespace Blanc.Lift.WordBits
@@ -91,9 +91,5 @@ theorem ltCheck_eq (a b : U256) : a.ltCheck b = if a.toNat < b.toNat then Bytes.
     rfl
   · rw [if_neg h]
     exact U256.ltCheck_eq_zero_iff.mpr (fun h' => h (U256.lt_iff_toNat_lt_toNat.mp h'))
-
-theorem U256.add_toU256_zero (x : U256) : x + Nat.toU256 0 = x := by
-  apply U256.toNat_inj
-  rw [U256.toNat_add_toU256_of_lt (by have := U256.toNat_lt x; omega), Nat.add_zero]
 
 end Blanc.Lift.WordBits

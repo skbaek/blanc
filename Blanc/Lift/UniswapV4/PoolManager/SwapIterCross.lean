@@ -44,8 +44,9 @@ theorem tickSlot_eq {X pSlot : U256} {t : Int} (h : X.toInt = t) (h1 : -2 ^ 23 �
   rw [sx2_sx2_eq h h1 h2, show Bytes.toU256 [4] = (4 : U256) by decide]
   rfl
 
-theorem tickWord_zero (pSlot t : U256) : tickWord pSlot t 0 = tickSlot pSlot t :=
-  U256.add_toU256_zero _
+theorem tickWord_zero (pSlot t : U256) : tickWord pSlot t 0 = tickSlot pSlot t := by
+  change tickSlot pSlot t + 0 = tickSlot pSlot t
+  exact U256.add_zero _
 
 theorem tickWord_one (pSlot t : U256) : tickWord pSlot t 1 = tickSlot pSlot t + Bytes.toU256 [1] := by
   unfold tickWord; congr 1
@@ -202,8 +203,9 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     (hS : StorageRelOn S W ctx.recipient f10 v base.ticks) (hAp : PoolHashes S f10)
     (hInT : base.sqrtPrice = pNext → init = true → tickPreAt f10 tn ∈ S)
     (h158 : c158Spec)
-    (hP : ∀ w, IsSStoreNode w → (SStoreKey w = tickWord f10 (wordOfInt tn) 1 ∨
-      SStoreKey w = tickWord f10 (wordOfInt tn) 2) → P w)
+    (hP : base.sqrtPrice = pNext → init = true → ∀ w, IsSStoreNode w →
+      (SStoreKey w = tickWord f10 (wordOfInt tn) 1 ∨
+        SStoreKey w = tickWord f10 (wordOfInt tn) 2) → P w)
     (k : ∀ nx (M' : Memory) (W' : Jaune.World) (s' : SwapState) (T' Lq : U256),
       SFunc.RunSpine cert nx t_4ad3_c190 endN → nx.start.context = ctx →
       nx.start.state.stack = f3 :: f1 :: f2 :: f4 :: f0 :: f5 :: f6 :: f7 :: f8 :: f9 :: f10 :: f11 :: rest →
@@ -212,7 +214,8 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       MemHas M' f2 f9 f11 { mv with tick := T', liq := Lq } →
       wrapI 24 T'.toNat = s'.tick → Lq.toNat = s'.liquidity → s'.liquidity < 2 ^ 128 →
       StorageRelOn S W' ctx.recipient f10 v s'.ticks →
-      WorldKeeps ctx.recipient [tickWord f10 (wordOfInt tn) 1, tickWord f10 (wordOfInt tn) 2] W W' →
+      WorldStep (base.sqrtPrice = pNext ∧ init = true) ctx.recipient
+        [tickWord f10 (wordOfInt tn) 1, tickWord f10 (wordOfInt tn) 2] W W' →
       SpineSeg P Q nx endN) :
     SpineSeg P Q nd endN := by
   have hA := L.addrs
@@ -239,7 +242,7 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
         · exact absurd hz0 (hinit.mpr h)
       refine seg101 hs hc hst hm hw L0 hM htn htn1 htn2 hzf fun nx M' T' hs hc hst hm hw hM' hT' => ?_
       refine k nx M' W { base with tick := if zf then wrapI 24 (tn - 1) else tn } T' mv.liq hs hc hst
-        hm hw ?_ hM' hT' hliq hliqLt hS (WorldKeeps.refl _ _ _)
+        hm hw ?_ hM' hT' hliq hliqLt hS ⟨WorldKeeps.refl _ _ _, fun _ => rfl⟩
       unfold stepTail
       rw [if_pos hpeq, hi]
       rfl
@@ -265,12 +268,12 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
         have k02 : tickSlot f10 (wordOfInt tn) ≠ tickWord f10 (wordOfInt tn) 2 := by
           rw [← tickWord_zero]; exact tickWord_ne (by decide)
         refine cpsW_sstore hs hc hst hm hw
-          (fun h => hP _ h (Or.inl (by unfold SStoreKey; rw [hst]; rfl))) ?_
+          (fun h => hP hpeq hi _ h (Or.inl (by unfold SStoreKey; rw [hst]; rfl))) ?_
         intro nx W1 hs hc hst hm hw hget1 hoth1 htr1 hacc1
         step_w_all
         rw [← tickWord_two, hoth1 _ k21] at hst
         refine cpsW_sstore hs hc hst hm hw
-          (fun h => hP _ h (Or.inr (by unfold SStoreKey; rw [hst]; rfl))) ?_
+          (fun h => hP hpeq hi _ h (Or.inr (by unfold SStoreKey; rw [hst]; rfl))) ?_
         intro nx W2 hs hc hst hm hw hget2 hoth2 htr2 hacc2
         have hWK : WorldKeeps ctx.recipient
             [tickWord f10 (wordOfInt tn) 1, tickWord f10 (wordOfInt tn) 2] W W2 :=
@@ -336,7 +339,7 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
                         ticks := fun t => if t = tn then info' else base.ticks t,
                         tick := wrapI 24 (tn - 1) }
             T' (r.and mask128W) hs hc hst hm hw ?_ hM' (by rw [hT', hz']; rfl)
-            (by rw [toNat_and_mask128, Nat.mod_eq_of_lt hrlt]) hrlt ?_ hWK
+            (by rw [toNat_and_mask128, Nat.mod_eq_of_lt hrlt]) hrlt ?_ ⟨hWK, fun hnc => absurd ⟨hpeq, hi⟩ hnc⟩
           · unfold stepTail
             rw [if_pos hpeq, hi, hz']
             simp only [↓reduceIte]
@@ -382,12 +385,12 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
         have k02 : tickSlot f10 (wordOfInt tn) ≠ tickWord f10 (wordOfInt tn) 2 := by
           rw [← tickWord_zero]; exact tickWord_ne (by decide)
         refine cpsW_sstore hs hc hst hm hw
-          (fun h => hP _ h (Or.inl (by unfold SStoreKey; rw [hst]; rfl))) ?_
+          (fun h => hP hpeq hi _ h (Or.inl (by unfold SStoreKey; rw [hst]; rfl))) ?_
         intro nx W1 hs hc hst hm hw hget1 hoth1 htr1 hacc1
         step_w_all
         rw [← tickWord_two, hoth1 _ k21] at hst
         refine cpsW_sstore hs hc hst hm hw
-          (fun h => hP _ h (Or.inr (by unfold SStoreKey; rw [hst]; rfl))) ?_
+          (fun h => hP hpeq hi _ h (Or.inr (by unfold SStoreKey; rw [hst]; rfl))) ?_
         intro nx W2 hs hc hst hm hw hget2 hoth2 htr2 hacc2
         have hWK : WorldKeeps ctx.recipient
             [tickWord f10 (wordOfInt tn) 1, tickWord f10 (wordOfInt tn) 2] W W2 :=
@@ -444,7 +447,7 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
                         ticks := fun t => if t = tn then info' else base.ticks t,
                         tick := tn }
             T' (r.and mask128W) hs hc hst hm hw ?_ hM' (by rw [hT', hz']; rfl)
-            (by rw [toNat_and_mask128, Nat.mod_eq_of_lt hrlt]) hrlt ?_ hWK
+            (by rw [toNat_and_mask128, Nat.mod_eq_of_lt hrlt]) hrlt ?_ ⟨hWK, fun hnc => absurd ⟨hpeq, hi⟩ hnc⟩
           · unfold stepTail
             rw [if_pos hpeq, hi, hz']
             simp only [Bool.false_eq_true, ↓reduceIte]
@@ -493,7 +496,7 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       obtain ⟨rfl⟩ := Option.some.inj hg
       norm_stack hst
       refine k nx M W base mv.tick mv.liq hs hc hst hm hw ?_ hM htick hliq hliqLt hS
-        (WorldKeeps.refl _ _ _)
+        ⟨WorldKeeps.refl _ _ _, fun _ => rfl⟩
       unfold stepTail
       rw [if_neg hpne, if_neg (by rw [← hprice, ← hstart, hps]; exact not_not.mpr rfl)]
       rfl
@@ -525,7 +528,7 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       obtain ⟨rfl⟩ := Option.some.inj hg
       norm_stack hst
       refine k nx _ W { base with tick := (r.toInt).bmod (2 ^ 24) } _ mv.liq hs hc hst hm hw ?_ hM'
-        (wrapI24_sx2 r) hliq hliqLt hS (WorldKeeps.refl _ _ _)
+        (wrapI24_sx2 r) hliq hliqLt hS ⟨WorldKeeps.refl _ _ _, fun _ => rfl⟩
       unfold stepTail
       have hps : base.sqrtPrice ≠ start := by
         intro h; apply hpst; apply U256.toNat_inj; omega

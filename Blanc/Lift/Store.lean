@@ -2,13 +2,15 @@ import Blanc.Lift.FrameBridge
 import Blanc.Lift.StepFacts
 
 /-!
-# J10 store interface and computable spine checkers
+# J10 store interface, computable spine checkers, and world-carrying combinators
 
 Fixes the J10 store representation (`FrameStore` indexed by visit position in `Frame.Run.visits`,
 carrying persistent `SSTORE` at the target storage account regardless of whether the written value
 differs), bridges spine walks to `Frame.Run.visits` (both at the root and inside nested frames of
-arbitrary depth), and provides computable kernel checkers for `SSTORE`-free (`entriesNoSStore`) and
-memory-preserving (`entriesNoMemWrite`) certificate entries.
+arbitrary depth), provides computable kernel checkers for `SSTORE`-free (`entriesNoSStore`),
+memory-preserving (`entriesNoMemWriteOnRet`), and world-preserving (`entriesNoWorldWrite` /
+`SFunc.RunSpine.world_eq_of_tree`) certificate entries, and exports `SpineSeg` and world-carrying
+CPS steppers (`cpsW_sstore`, `cpsW_jump`, `cpsW_branchTo`, `cpsW_ternary`).
 -/
 
 namespace Blanc.Lift

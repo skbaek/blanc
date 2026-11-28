@@ -5860,7 +5860,7 @@ every shared module with its own summary and the branches that cite it.
   (`Jaune.SignedWord`: `U256.toInt` and its `sdiv`, `smod`, `sar`, `signextend`, `slt` facts); use
   those. This module adds the `WordRepresentation.encode` forms `encode_or`, `encode_and`,
   `encode_xor`, `encode_shiftRight`, and `U256.add_assoc`, `U256.and_comm`, `U256.eq_of_encode`,
-  `U256.xor_xor_cancel`, `U256.sub_eq_zero_iff'`, `toNat_add_lt`, `ltCheck_eq`, `U256.add_toU256_zero`.
+  `U256.xor_xor_cancel`, `U256.sub_eq_zero_iff'`, `toNat_add_lt`, `ltCheck_eq`.
 - [`Blanc/Lift/WordSigned.lean`](../Blanc/Lift/WordSigned.lean): the rest, beside `Jaune.SignedWord`:
   the bridge `toInt_eq_encode` and `U256.toInt_inj`, `encode_div`, `encode_sar`, `encode_eq_zero`,
   `U256.toInt_eq_zero_iff`, wrap-around `U256.toInt_add`/`toInt_sub`/`U256.toInt_mul`,
