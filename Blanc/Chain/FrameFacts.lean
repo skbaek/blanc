@@ -1980,4 +1980,184 @@ theorem restore_skip : RestoreSkipStatement := by
     rw [hsw]
     exact ⟨h1, h2, h3⟩
 
+
+/-! ### J12's walk: a step other than `SELFDESTRUCT` writes no balance -/
+
+/-- `R` is closed under the world writes of a step other than `SELFDESTRUCT`: storage, transient
+storage and the creator's nonce. -/
+structure ClosedNB (R : State → TransientStorage → Prop) (ctx : CallContext) : Prop where
+  storage : ctx.isStatic = false → ∀ st τ k v, R st τ → R (st.setStorageValue ctx.recipient k v) τ
+  transient : ctx.isStatic = false → ∀ st τ k v, R st τ → R st (τ.setStorageValue ctx.recipient k v)
+  nonce : ctx.isStatic = false → ∀ st τ, R st τ → R (st.incrementNonce ctx.recipient) τ
+
+section BalanceWalk
+
+variable {R : State → TransientStorage → Prop}
+
+theorem wk_applyStoreTouchNB {ctx : CallContext} (hR : ClosedNB R ctx) (rules : ForkRules)
+    (touch : StoreTouch) {s : Frame.State} (h : WK R s)
+    (hw : touch.write ≠ none → ctx.isStatic = false) :
+    WK R (s.applyStoreTouch rules ctx.recipient touch) := by
+  rcases touch with ⟨readStorage, warmKey, newRefund, readAccount, write⟩
+  revert hw
+  have hp : WK R
+      (let s := match readStorage with | none => s | some k => s.recordStorageRead rules ctx.recipient k
+       let s := match warmKey with | none => s | some k => s.addAccessedStorageKey ctx.recipient k
+       let s := match newRefund with | none => s | some r => s.withRefund r
+       if readAccount then s.recordAccountRead rules ctx.recipient else s) := by
+    rcases readStorage with _ | k <;> rcases warmKey with _ | k' <;> rcases newRefund with _ | r <;>
+      cases readAccount <;> exact h
+  intro hw
+  unfold Frame.State.applyStoreTouch
+  dsimp only at hp ⊢
+  rcases write with _ | ⟨k, v⟩ | ⟨k, v⟩
+  · exact hp
+  · exact hR.storage (hw (fun hc => nomatch hc)) _ _ _ _ hp
+  · exact hR.transient (hw (fun hc => nomatch hc)) _ _ _ _ hp
+
+theorem Family.run_wkNB (f : Family) {x : Frame.Running} (hR : ClosedNB R x.context)
+    (h : WK R x.state) : Walk (WK R) (WK R) (f.run x) := by
+  cases f with
+  | word row => exact wk_liftMachine h _
+  | shuffle row => exact wk_liftMachine h _
+  | memory row => exact wk_liftMachine h _
+  | log row =>
+    have hk := Frame.State.liftLog_keeps x.state (row.step x.context x.state.machine)
+    show Walk _ _ (x.state.liftLog (row.step x.context x.state.machine))
+    revert hk
+    generalize x.state.liftLog (row.step x.context x.state.machine) = r
+    intro hk
+    cases r with
+    | error p =>
+      obtain ⟨e, s'⟩ := p
+      show R s'.world.state s'.world.transientStorage
+      rw [show s'.world = x.state.world from hk.1]; exact h
+    | ok s' =>
+      show R s'.world.state s'.world.transientStorage
+      rw [show s'.world = x.state.world from hk.1]; exact h
+  | read row =>
+    have hk := Frame.State.liftRead_keeps x.context.block.rules
+      (row.step x.context.block.rules x.context x.state.readView) x.state
+    show Walk _ _ (x.state.liftRead x.context.block.rules
+      (row.step x.context.block.rules x.context x.state.readView))
+    revert hk
+    generalize x.state.liftRead x.context.block.rules
+      (row.step x.context.block.rules x.context x.state.readView) = r
+    intro hk
+    cases r with
+    | error p =>
+      obtain ⟨e, s'⟩ := p
+      show R s'.world.state s'.world.transientStorage
+      rw [show s'.world = x.state.world from hk.1]; exact h
+    | ok s' =>
+      show R s'.world.state s'.world.transientStorage
+      rw [show s'.world = x.state.world from hk.1]; exact h
+  | store kind =>
+    cases kind with
+    | persistent =>
+      show Walk _ _ (x.state.liftStore _ _ _)
+      unfold Frame.State.liftStore
+      split
+      · rename_i e m touch hs
+        exact wk_applyStoreTouchNB hR _ _ h (fun hn => absurd (SstoreRow.step_error hs).2.2.2.2.2.1 hn)
+      · rename_i m touch hs
+        exact wk_applyStoreTouchNB hR _ _ h (fun _ => (SstoreRow.step_ok hs).choose_spec.choose_spec.choose_spec.1)
+    | transient =>
+      show Walk _ _ (x.state.liftStore _ _ _)
+      unfold Frame.State.liftStore
+      split
+      · rename_i e m touch hs
+        exact wk_applyStoreTouchNB hR _ _ h (fun hn => by
+          rw [(TstoreRow.step_error hs).2.2.2.2.2] at hn; exact absurd rfl hn)
+      · rename_i m touch hs
+        exact wk_applyStoreTouchNB hR _ _ h (fun _ => (TstoreRow.step_ok hs).choose_spec.choose_spec.choose_spec.2.1)
+
+theorem NextOp.step_wkNB {r : Frame.Running} (hR : ClosedNB R r.context) (h : WK R r.state)
+    (op : Jaune.NextOp) : StepWK R (NextOp.step r op) := by
+  cases op with
+  | plain p => exact Step.ofHalt_wk (Family.run_wkNB (PlainOp.family p) (x := ⟨r.pc, r.context, r.state⟩) hR h)
+  | message m => exact MessageOp.Outcome.toStep_wk (MessageOp.step_wkn _ ⟨hR.nonce⟩ _ h m)
+  | push xs _ => exact Step.ofHalt_wk (Family.run_wkNB _ hR h)
+  | dupn imm | swapn imm | exchange imm => exact Step.ofHalt_wk (Family.run_wkNB _ hR h)
+
+theorem HaltOp.run_wkNB (ctx : CallContext) {s : Frame.State} (hs : WK R s)
+    (op : Jaune.HaltOp) (hop : op ≠ .selfdestruct) {e : Frame.Exit} (h : HaltOp.run ctx s op = .ok e) :
+    WK R e.state := by
+  suffices hp : ExitWK R (HaltOp.run ctx s op) by rw [h] at hp; exact hp
+  cases op with
+  | stop => exact hs
+  | selfdestruct => exact absurd rfl hop
+  | revert | return_ => apply catchHalt_wk; wk_walk
+
+/-- **The balance-free step walk.** Every outcome of a step other than `SELFDESTRUCT` satisfies
+`R`, for `R` closed under storage, transient storage and nonce writes. -/
+theorem step_wkNB {r : Frame.Running} (hR : ClosedNB R r.context) (h : WK R r.state)
+    (hop : r.getOp ≠ some (.halt .selfdestruct)) {out : Step} (hs : step r = .ok out) : StepWK R out := by
+  unfold step at hs
+  split at hs
+  · cases hs; exact h
+  · cases hs; exact NextOp.step_wkNB hR h _
+  · rename_i j _
+    have hj := JumpOp.runCore_wk r.pc r.context h j
+    unfold JumpOp.run at hs
+    split at hs
+    · rename_i p he; rw [he] at hj; cases hs; cases p; exact hj
+    · rename_i pc s he; rw [he] at hj; cases hs; exact hj
+  · rename_i op hgo
+    have hne : op ≠ .selfdestruct := fun he => hop (by rw [hgo, he])
+    cases he : HaltOp.run r.context r.state op with
+    | error f => rw [he] at hs; cases hs
+    | ok exit => rw [he] at hs; cases hs; exact HaltOp.run_wkNB _ h op hne he
+
+end BalanceWalk
+
+
+theorem State.get_erase_self (w : State) (a : Address) : State.get (w.erase a) a = .nil := by
+  unfold State.get
+  rw [Std.TreeMap.getD_erase, ite_eq_left (compare_eq_iff_eq.mpr rfl)]
+
+theorem State.get_insert_self (w : State) (a : Address) (ac : Account) :
+    State.get (w.insert a ac) a = ac := by
+  unfold State.get
+  rw [Std.TreeMap.getD_insert, ite_eq_left (compare_eq_iff_eq.mpr rfl)]
+
+theorem State.ite_balance_self (w : State) (c : Bool) (a : Address) (ac : Account)
+    (hc : c = true → ac.balance = 0) :
+    (State.get (if c = true then w.erase a else w.insert a ac) a).balance = ac.balance := by
+  split
+  · rename_i he
+    rw [State.get_erase_self, hc he]
+    rfl
+  · rw [State.get_insert_self]
+
+/-- A write that keeps the written account's balance keeps it at its address, erased or not. -/
+theorem State.get_writeAccount_balance (w : State) (r : EmptyRule) (a : Address) (f : Account → Account)
+    (hf : (f (w.get a)).balance = (w.get a).balance) :
+    ((w.writeAccount r a f).get a).balance = (w.get a).balance := by
+  rw [← hf]
+  cases r
+  · exact State.ite_balance_self w _ a _ (fun he => (of_decide_eq_true he).2.2)
+  · exact State.ite_balance_self w _ a _ (fun he => by cases he)
+  · exact State.ite_balance_self w _ a _ (fun he => by rw [of_decide_eq_true he]; rfl)
+  · exact State.ite_balance_self w _ a _ (fun he => by
+      rw [Bool.and_eq_true] at he
+      rw [of_decide_eq_true he.2]; rfl)
+
+/-- J12's walk relation: every balance as in `s₀`. -/
+def BalRel (s₀ : State) (st : State) (_τ : TransientStorage) : Prop :=
+  ∀ b, (st.get b).balance = (s₀.get b).balance
+
+theorem balRel_closed (s₀ : State) (ctx : CallContext) : ClosedNB (BalRel s₀) ctx where
+  storage _ st τ k v h b := by
+    by_cases hb : ctx.recipient = b
+    · subst hb
+      exact (State.get_writeAccount_balance _ _ _ _ rfl).trans (h _)
+    · exact (congrArg Account.balance (State.get_writeAccount_ne _ _ hb _)).trans (h b)
+  transient _ st τ k v h := h
+  nonce _ st τ h b := by
+    by_cases hb : ctx.recipient = b
+    · subst hb
+      exact (State.get_writeAccount_balance _ _ _ _ rfl).trans (h _)
+    · exact (congrArg Account.balance (State.get_writeAccount_ne _ _ hb _)).trans (h b)
+
 end Blanc.Chain
