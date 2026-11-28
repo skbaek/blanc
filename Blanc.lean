@@ -204,6 +204,7 @@ import Blanc.Lift.UniswapV4.PoolManager.ManagerKeys
 import Blanc.Lift.UniswapV4.PoolManager.ManagerOps
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
 import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSlice
+import Blanc.Lift.UniswapV4.PoolManager.SettleEntry
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterEvent
 import Blanc.Lift.UniswapV4.PoolManager.SwapBeforeHook
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmap
