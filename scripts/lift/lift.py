@@ -3137,7 +3137,7 @@ def fast_check_files() -> Dict[Path, str]:
     for c in range(1 << (depth - chunk)):
         trie.append(f"def bytesTrie_{c} : LTrie UInt8 :=\n  {sub(c << chunk, chunk)}")
         trie.append("")
-    if args.code_ref is None and len(code) > CODE_LITERAL_MAX and depth >= 12:
+    if (args.code_ref is None or args.code_out is not None) and len(code) > CODE_LITERAL_MAX and depth >= 12:
         chunk12_count = 1 << (depth - 12)
         m = (len(code) + CODE_CHUNK - 1) // CODE_CHUNK
 
@@ -3165,32 +3165,20 @@ def fast_check_files() -> Dict[Path, str]:
         for j in range(m, chunk12_count):
             trie += [f"private theorem bytesTrie12_build_{j} : LTrie.build 12 ([] : List UInt8) = (bytesTrie12_{j}, []) := by",
                      "  decide +kernel", ""]
+        def build_term(lo: int, lvl: int) -> str:
+            if lvl == 12:
+                if lo < m - 1:
+                    return f"(LTrie.build_append_exact codeChunk{lo}_len bytesTrie12_build_{lo})"
+                return f"bytesTrie12_build_{lo}"
+            half = 1 << (lvl - 13)
+            return f"(LTrie.build_succ_of {build_term(lo, lvl - 1)} {build_term(lo + half, lvl - 1)})"
+
         trie += [f"private theorem code_list_eq : code.data.toList = {tail_expr(0)} := by",
                  "  simp only [code, List.toList_toArray, List.append_assoc]", "",
                  f"theorem bytesTrie_build : LTrie.build {depth} code.data.toList = (bytesTrie, []) := by",
-                 "  rw [code_list_eq]"]
-        for j in range(chunk12_count):
-            if j < m - 1:
-                trie.append(f"  have h12_{j} : LTrie.build 12 ({tail_expr(j)}) = (bytesTrie12_{j}, {tail_expr(j + 1)}) :=")
-                trie.append(f"    LTrie.build_append_exact codeChunk{j}_len bytesTrie12_build_{j}")
-            elif j == m - 1:
-                trie.append(f"  have h12_{j} := bytesTrie12_build_{j}")
-            else:
-                trie.append(f"  have h12_{j} := bytesTrie12_build_{j}")
-        for lvl in range(13, depth + 1):
-            step = 1 << (lvl - 12)
-            cnt = 1 << (depth - lvl)
-            for k in range(cnt):
-                lo_j = k * step
-                mid_j = lo_j + (step // 2)
-                hi_j = lo_j + step
-                if lvl == depth:
-                    trie.append(f"  exact LTrie.build_succ_of h{lvl - 1}_{2 * k} h{lvl - 1}_{2 * k + 1}")
-                else:
-                    tree_k = top12(lo_j, lvl - 12)
-                    trie.append(f"  have h{lvl}_{k} : LTrie.build {lvl} ({tail_expr(lo_j)}) = ({tree_k}, {tail_expr(hi_j)}) :=")
-                    trie.append(f"    LTrie.build_succ_of h{lvl - 1}_{2 * k} h{lvl - 1}_{2 * k + 1}")
-        trie += ["", f"def codeTrie : CodeTrie code {depth} := CodeTrie.ofBuild code {depth} bytesTrie bytesTrie_build",
+                 "  rw [code_list_eq]",
+                 f"  exact {build_term(0, depth)}", "",
+                 f"def codeTrie : CodeTrie code {depth} := CodeTrie.ofBuild code {depth} bytesTrie bytesTrie_build",
                  "", f"end {ns}", ""]
     else:
         trie += [f"def bytesTrie : LTrie UInt8 :=\n  {top(0, depth - chunk)}", "",

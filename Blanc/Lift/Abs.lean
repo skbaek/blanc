@@ -1,4 +1,4 @@
-import Blanc.Lift.UniswapV4.PoolManagerCreation.MemRead
+import Blanc.Lift.MemFacts
 import Blanc.Lift.Sound
 
 /-!
@@ -18,7 +18,7 @@ Supported instructions: pushes, `DUP`, `SWAP`, `ADD`, `SUB`, `AND`, `OR`, `NOT`,
 `SLT`, `SHL`, `CALLVALUE`, `CODESIZE`, `ADDRESS`, `MSTORE`, `MLOAD`, `CODECOPY`, `SLOAD`, `SSTORE`
 at slot 0, `LOG3`, `JUMPDEST`, `JUMPI`, `JUMP`, `RETURN`, `REVERT`; anything else makes `absRun`
 fail (`none`), which proves nothing. Written for the PoolManager's creation (goal
-`blanc-uniswap-line-v1`); contract-neutral, a hoist candidate for `Blanc/Lift/`.
+`blanc-uniswap-line-v1`); contract-neutral, hoisted into `Blanc/Lift/` using `Blanc.Lift.MemFacts`.
 -/
 
 namespace Blanc.Lift.Abs
@@ -82,7 +82,7 @@ structure Inv (env : Env) (T0 : TransientStorage) (D0 : AddressSet) (s : Frame.S
 structure Rel (env : Env) (T0 : TransientStorage) (D0 : AddressSet) (a : AState) (s : Frame.State) :
     Prop where
   stack : Matches a.stack s.stack
-  memory : ∀ k, byteAt s.memory k = readW env a.writes k
+  memory : ∀ k, s.memory.byteAt k = readW env a.writes k
   inv : Inv env T0 D0 s
 
 /-- A binary word operation on known operands. -/
