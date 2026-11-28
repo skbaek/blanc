@@ -1623,4 +1623,173 @@ theorem call_entry_world : CallEntryWorldStatement := by
     rw [← hw]
     exact hcp
 
+/-! ## J10 -/
+
+theorem writeDelegation_kept {s : Frame.State} {authority target a : Address} (h : authority ≠ a) :
+    AccountKept a s.world (s.writeDelegation authority target).world := by
+  unfold Frame.State.writeDelegation
+  refine AccountKept.of_get ?_ rfl
+  show ((s.world.state.setCode authority _).incrementNonce authority).get a = s.world.state.get a
+  rw [show ((s.world.state.setCode authority _).incrementNonce authority).get a =
+      (s.world.state.setCode authority _).get a from State.get_writeAccount_ne _ _ h _]
+  exact State.get_writeAccount_ne _ _ h _
+
+theorem not_delegable {w : World} {b : Address} (hc : HoldsContractCode w b) :
+    ¬ ((w.state.get b).code.isEmpty = true ∨ isValidDelegation (w.state.get b).code) := by
+  rintro (he | hd)
+  · exact hc.1 (beq_iff_eq.mp he)
+  · exact hc.2 hd
+
+theorem authorizationStep_kept {a : Address} {auth : Authorization} {input input' : TopLevel.Input}
+    {refund refund' : U256} (hc : HoldsContractCode input.checkpoint.world a)
+    (h : TopLevel.authorizationStep auth input refund = .ok (input', refund')) :
+    AccountKept a input.checkpoint.world input'.checkpoint.world := by
+  unfold TopLevel.authorizationStep at h
+  dsimp only at h
+  split_ifs at h with h1 h2
+  · rw [← (Prod.mk.inj (Except.ok.inj h)).1]; exact AccountKept.refl a _
+  · rw [← (Prod.mk.inj (Except.ok.inj h)).1]; exact AccountKept.refl a _
+  · split at h
+    · rw [← (Prod.mk.inj (Except.ok.inj h)).1]; exact AccountKept.refl a _
+    · cases h
+    · rename_i authority _
+      split_ifs at h with h3 h4
+      all_goals rw [← (Prod.mk.inj (Except.ok.inj h)).1]
+      all_goals first
+        | exact AccountKept.refl a _
+        | exact writeDelegation_kept (s := input.checkpoint.addAccessedAddress authority)
+            (fun he => not_delegable (he ▸ hc) h3)
+
+/-- The authorisation loop keeps an account holding contract code (and it keeps holding it). -/
+theorem authorizations_keep : AuthorizationsKeepStatement := by
+  intro a auths
+  induction auths with
+  | nil =>
+    intro input input' refund refund' _ h
+    cases h
+    exact AccountKept.refl a _
+  | cons auth rest ih =>
+    intro input input' refund refund' hc h
+    unfold TopLevel.authorizationLoop at h
+    obtain ⟨⟨mid, rmid⟩, hstep, hrest⟩ := Except.bind_eq_ok h
+    have k1 := authorizationStep_kept hc hstep
+    have hc' : HoldsContractCode mid.checkpoint.world a := by
+      unfold HoldsContractCode; rw [k1.code]; exact hc
+    exact k1.trans (ih mid input' rmid refund' hc' hrest)
+
+/-! ## J11 at top level -/
+
+theorem authorizationStep_message {auth : Authorization} {input input' : TopLevel.Input}
+    {refund refund' : U256} (h : TopLevel.authorizationStep auth input refund = .ok (input', refund')) :
+    input'.message = input.message := by
+  unfold TopLevel.authorizationStep at h
+  dsimp only at h
+  split_ifs at h
+  · rw [← (Prod.mk.inj (Except.ok.inj h)).1]
+  · rw [← (Prod.mk.inj (Except.ok.inj h)).1]
+  · split at h
+    · rw [← (Prod.mk.inj (Except.ok.inj h)).1]
+    · cases h
+    · split_ifs at h
+      all_goals rw [← (Prod.mk.inj (Except.ok.inj h)).1]
+
+theorem authorizationLoop_message {auths : List Authorization} {input input' : TopLevel.Input}
+    {refund refund' : U256} (h : TopLevel.authorizationLoop auths input refund = .ok (input', refund')) :
+    input'.message = input.message := by
+  induction auths generalizing input refund with
+  | nil => cases h; rfl
+  | cons auth rest ih =>
+    unfold TopLevel.authorizationLoop at h
+    obtain ⟨⟨mid, rmid⟩, hstep, hrest⟩ := Except.bind_eq_ok h
+    exact (ih hrest).trans (authorizationStep_message hstep)
+
+theorem applyAuthorizations_kind {input input' : TopLevel.Input} {refund : Nat}
+    (h : TopLevel.applyAuthorizations input = .ok (input', refund)) :
+    input'.message.kind = input.message.kind := by
+  unfold TopLevel.applyAuthorizations at h
+  split at h
+  · cases h; rfl
+  · obtain ⟨⟨mid, rmid⟩, hloop, hrest⟩ := Except.bind_eq_ok h
+    dsimp only at hrest
+    split at hrest
+    · cases hrest
+    · cases hrest
+      show mid.message.kind = _
+      rw [authorizationLoop_message hloop]
+
+theorem dispatch_create_fresh {rules : StateGasRules} {msg msg' : Message} {s s' : Frame.State}
+    (h : TopLevel.dispatchAmsterdam rules msg s = .ok (msg', s')) (hk : msg'.kind = .create) :
+    accountHasCodeOrNonce s'.world.state msg'.context.recipient = false := by
+  unfold TopLevel.dispatchAmsterdam at h
+  dsimp only at h
+  split at h
+  · split at h
+    · cases h
+    · rename_i hcode
+      have key : ∀ (x : Except (TopLevel.PreparationFailure × Frame.State) Frame.State),
+          (∀ s1, x = .ok s1 → s1.world = s.world) → (x >>= fun s => .ok (msg, s)) = .ok (msg', s') →
+          accountHasCodeOrNonce s'.world.state msg'.context.recipient = false := by
+        intro x hx hb
+        obtain ⟨s1, hs1, hfin⟩ := Except.bind_eq_ok hb
+        have hw := hx s1 hs1
+        cases hfin
+        rw [hw]
+        exact Bool.eq_false_iff.mpr hcode
+      split at h
+      · refine key _ (fun s1 hs1 => ?_) h
+        unfold TopLevel.preparationCharge Frame.State.chargeStateGas Frame.State.liftMachine at hs1
+        split at hs1
+        · cases hs1
+        · cases hs1; rfl
+      · exact key _ (fun s1 hs1 => by cases hs1; rfl) h
+  · rename_i hcall
+    have key : ∀ (x : Except (TopLevel.PreparationFailure × Frame.State) Frame.State),
+        (x >>= fun s => TopLevel.resolveAmsterdamCall msg s) = .ok (msg', s') → False := by
+      intro x hb
+      obtain ⟨s1, -, hres⟩ := Except.bind_eq_ok hb
+      unfold TopLevel.resolveAmsterdamCall at hres
+      obtain ⟨s2, -, hres2⟩ := Except.bind_eq_ok hres
+      cases hres2
+      rw [hcall] at hk
+      cases hk
+    split at h
+    · exact (key _ h).elim
+    · exact (key _ h).elim
+
+/-- **J11, at top level.** -/
+theorem top_create_fresh : TopCreateFreshStatement := by
+  intro input m cp refund h hk
+  unfold TopLevel.prepare at h
+  split at h
+  · unfold TopLevel.prepareWithoutStateGas at h
+    split at h
+    · split at h
+      · cases h
+      · rename_i hc
+        cases h
+        exact Bool.eq_false_iff.mpr hc
+    · rename_i hcall
+      obtain ⟨⟨i2, r2⟩, happ, hrest⟩ := Except.bind_eq_ok h
+      cases hrest
+      have : (TopLevel.resolveCodeDelegation i2).message.kind = .call := by
+        unfold TopLevel.resolveCodeDelegation
+        dsimp only
+        split
+        · rw [applyAuthorizations_kind happ, hcall]
+        · show i2.message.kind = _
+          rw [applyAuthorizations_kind happ, hcall]
+      rw [this] at hk
+      cases hk
+  · split at h
+    · rename_i msg st hframe
+      cases h
+      unfold TopLevel.prepareAmsterdamFrame at hframe
+      dsimp only at hframe
+      split at hframe
+      all_goals
+        obtain ⟨s0, -, hdisp⟩ := Except.bind_eq_ok hframe
+        exact dispatch_create_fresh hdisp hk
+    · cases h
+    · cases h
+
 end Blanc.Chain
