@@ -963,6 +963,7 @@ SHARED += [
 
 # Uniswap v4 PoolManager deployed bytecode lift and kernel checks.
 CONTRACTS["uniswap-v4"] = [
+    "Lift.StoreKeys",
     "Lift.UniswapV4.PoolManager.AccountingRule",
     "Lift.UniswapV4.PoolManager.Cert",
     "Lift.UniswapV4.PoolManager.CheckTrie",
@@ -984,6 +985,9 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.Lift",
     "Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers",
     "Lift.UniswapV4.PoolManager.PositionWriteSlice",
+    "Lift.UniswapV4.PoolManager.SwapEntrySlice",
+    "Lift.UniswapV4.PoolManager.SwapKeyAnn",
+    "Lift.UniswapV4.PoolManager.SwapStores",
     "Lift.UniswapV4.PoolManager.SyncSettleSlice",
     "Lift.UniswapV4.PoolManagerCreation.Cert",
     "Lift.UniswapV4.PoolManagerCreation.Check",

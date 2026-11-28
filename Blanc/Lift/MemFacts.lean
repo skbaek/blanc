@@ -382,3 +382,130 @@ theorem Memory.read_positionKey_58 (m : Memory) (p : Nat) (owner upper lower sal
   rw [h1, h2, h3, h4]
 
 end Jaune
+
+namespace Blanc.Lift
+
+open Jaune
+
+/-! ### Word bytes round trip (hoisted from `PoolManager/Layout.lean`) -/
+
+theorem UInt16.ofBytes_toNat (a b : UInt8) :
+    ((a.toUInt16 <<< 8) ||| b.toUInt16).toNat = a.toNat * 256 + b.toNat := by
+  have ha : a.toNat < 2 ^ 8 := a.toBitVec.isLt
+  have hb : b.toNat < 2 ^ 8 := b.toBitVec.isLt
+  have h8 : (8 : UInt16).toNat % 16 = 8 := rfl
+  have ha16 : a.toUInt16.toNat = a.toNat := rfl
+  have hlo : (a.toUInt16 <<< 8).toNat = a.toNat * 2 ^ 8 := by
+    rw [UInt16.toNat_shiftLeft, h8, Nat.shiftLeft_eq, ha16]
+    exact Nat.mod_eq_of_lt (by omega)
+  have hb16 : b.toUInt16.toNat = b.toNat := rfl
+  rw [UInt16.toNat_or, hlo, hb16]
+  have hor := (@Nat.shiftLeft_add_eq_or_of_lt 8 b.toNat hb a.toNat).symm
+  rw [Nat.shiftLeft_eq] at hor
+  exact hor
+
+theorem UInt16.ofBytes_toBytes (a b : UInt8) :
+    ((a.toUInt16 <<< 8) ||| b.toUInt16).toBytes = [a, b] := by
+  have hxy := UInt16.ofBytes_toNat a b
+  have ha : a.toNat < 256 := a.toBitVec.isLt
+  have hb : b.toNat < 256 := b.toBitVec.isLt
+  simp only [UInt16.toBytes]
+  refine List.cons.injEq _ _ _ _ |>.mpr ⟨?_, List.cons.injEq _ _ _ _ |>.mpr ⟨?_, rfl⟩⟩
+  · rw [← UInt8.toNat_inj, UInt16.toNat_toUInt8, UInt16.toNat_shiftRight,
+      show (8 : UInt16).toNat % 16 = 8 from rfl, Nat.shiftRight_eq_div_pow, hxy]
+    omega
+  · rw [← UInt8.toNat_inj, UInt16.toNat_toUInt8, hxy]
+    omega
+
+theorem UInt32.ofBytes_toBytes (a b c d : UInt8) :
+    (UInt32.ofBytes a b c d).toBytes = [a, b, c, d] := by
+  rw [UInt32.ofBytes_eq_halves]
+  change (((a.toUInt16 <<< 8) ||| b.toUInt16).toUInt32 <<< 16 |||
+      ((c.toUInt16 <<< 8) ||| d.toUInt16).toUInt32).toBytes = [a, b, c, d]
+  set hi := (a.toUInt16 <<< 8) ||| b.toUInt16
+  set lo := (c.toUInt16 <<< 8) ||| d.toUInt16
+  have hsum : (hi.toUInt32 <<< 16 ||| lo.toUInt32).toNat = hi.toNat * 65536 + lo.toNat := by
+    have hhi : hi.toNat < 2 ^ 16 := hi.toBitVec.isLt
+    have hlo : lo.toNat < 2 ^ 16 := lo.toBitVec.isLt
+    have h16 : (16 : UInt32).toNat % 32 = 16 := rfl
+    have hhi32 : hi.toUInt32.toNat = hi.toNat := rfl
+    have hsh : (hi.toUInt32 <<< 16).toNat = hi.toNat * 2 ^ 16 := by
+      rw [UInt32.toNat_shiftLeft, h16, Nat.shiftLeft_eq, hhi32]
+      exact Nat.mod_eq_of_lt (by omega)
+    have hlo32 : lo.toUInt32.toNat = lo.toNat := rfl
+    rw [UInt32.toNat_or, hsh, hlo32]
+    have hor := (@Nat.shiftLeft_add_eq_or_of_lt 16 lo.toNat hlo hi.toNat).symm
+    rw [Nat.shiftLeft_eq] at hor
+    exact hor
+  have h1 : ((hi.toUInt32 <<< 16 ||| lo.toUInt32) >>> 16).toUInt16 = hi := by
+    rw [← UInt16.toNat_inj, UInt32.toNat_toUInt16, UInt32.toNat_shiftRight,
+      show (16 : UInt32).toNat % 32 = 16 from rfl, Nat.shiftRight_eq_div_pow, hsum]
+    have hhi : hi.toNat < 65536 := hi.toBitVec.isLt
+    have hlo : lo.toNat < 65536 := lo.toBitVec.isLt
+    omega
+  have h2 : (hi.toUInt32 <<< 16 ||| lo.toUInt32).toUInt16 = lo := by
+    rw [← UInt16.toNat_inj, UInt32.toNat_toUInt16, hsum]
+    have hlo : lo.toNat < 65536 := lo.toBitVec.isLt
+    omega
+  simp only [UInt32.toBytes, h1, h2]
+  rw [UInt16.ofBytes_toBytes, UInt16.ofBytes_toBytes]
+  rfl
+
+theorem UInt64.ofBytes_toBytes (a b c d e f g h : UInt8) :
+    (UInt64.ofBytes a b c d e f g h).toBytes = [a, b, c, d, e, f, g, h] := by
+  rw [UInt64.ofBytes_eq_halves]
+  set hi := UInt32.ofBytes a b c d
+  set lo := UInt32.ofBytes e f g h
+  have hsum : (hi.toUInt64 <<< 32 ||| lo.toUInt64).toNat = hi.toNat * 2 ^ 32 + lo.toNat := by
+    have hhi : hi.toNat < 2 ^ 32 := hi.toBitVec.isLt
+    have hlo : lo.toNat < 2 ^ 32 := lo.toBitVec.isLt
+    have h32 : (32 : UInt64).toNat % 64 = 32 := rfl
+    have hhi64 : hi.toUInt64.toNat = hi.toNat := rfl
+    have hsh : (hi.toUInt64 <<< 32).toNat = hi.toNat * 2 ^ 32 := by
+      rw [UInt64.toNat_shiftLeft, h32, Nat.shiftLeft_eq, hhi64]
+      exact Nat.mod_eq_of_lt (by omega)
+    have hlo64 : lo.toUInt64.toNat = lo.toNat := rfl
+    rw [UInt64.toNat_or, hsh, hlo64]
+    have hor := (@Nat.shiftLeft_add_eq_or_of_lt 32 lo.toNat hlo hi.toNat).symm
+    rw [Nat.shiftLeft_eq] at hor
+    exact hor
+  have h1 : ((hi.toUInt64 <<< 32 ||| lo.toUInt64) >>> 32).toUInt32 = hi := by
+    rw [← UInt32.toNat_inj, UInt64.toNat_toUInt32, UInt64.toNat_shiftRight,
+      show (32 : UInt64).toNat % 64 = 32 from rfl, Nat.shiftRight_eq_div_pow, hsum]
+    have hhi : hi.toNat < 2 ^ 32 := hi.toBitVec.isLt
+    have hlo : lo.toNat < 2 ^ 32 := lo.toBitVec.isLt
+    omega
+  have h2 : (hi.toUInt64 <<< 32 ||| lo.toUInt64).toUInt32 = lo := by
+    rw [← UInt32.toNat_inj, UInt64.toNat_toUInt32, hsum]
+    have hlo : lo.toNat < 2 ^ 32 := lo.toBitVec.isLt
+    omega
+  simp only [UInt64.toBytes, h1, h2]
+  rw [UInt32.ofBytes_toBytes, UInt32.ofBytes_toBytes]
+  rfl
+
+theorem Bytes.toBytes_toU256 (bs : Bytes) (hlen : bs.length = 32) :
+    (Bytes.toU256 bs).toBytes = bs := by
+  rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7,
+    _ | ⟨b8, _ | ⟨b9, _ | ⟨b10, _ | ⟨b11, _ | ⟨b12, _ | ⟨b13, _ | ⟨b14, _ | ⟨b15,
+    _ | ⟨b16, _ | ⟨b17, _ | ⟨b18, _ | ⟨b19, _ | ⟨b20, _ | ⟨b21, _ | ⟨b22, _ | ⟨b23,
+    _ | ⟨b24, _ | ⟨b25, _ | ⟨b26, _ | ⟨b27, _ | ⟨b28, _ | ⟨b29, _ | ⟨b30, _ | ⟨b31, bs'⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+  all_goals try simp only [List.length_nil, List.length_cons, Nat.reduceAdd] at hlen; try cases hlen
+  cases bs' with
+  | cons _ _ => cases hlen
+  | nil =>
+    change (Bytes.toU256.go 0 0 0 0
+      (b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 ::
+       b8 :: b9 :: b10 :: b11 :: b12 :: b13 :: b14 :: b15 ::
+       b16 :: b17 :: b18 :: b19 :: b20 :: b21 :: b22 :: b23 ::
+       [b24, b25, b26, b27, b28, b29, b30, b31])).toBytes = _
+    rw [Bytes.toU256_go_eight_cons, Bytes.toU256_go_eight_cons,
+      Bytes.toU256_go_eight_cons, Bytes.toU256_go_eight]
+    simp only [U256.toBytes, U128.toBytes, UInt64.ofBytes_toBytes, List.cons_append,
+      List.nil_append]
+
+theorem Memory.read_wordAt_bytes (m : Memory) (i : Nat) :
+    (m.read i 32).1 = (m.wordAt i).toBytes := by
+  have h : (m.wordAt i).toBytes = (Bytes.toU256 (m.read i 32).1).toBytes := rfl
+  rw [h, Bytes.toBytes_toU256 _ (m.read_length i 32)]
+
+end Blanc.Lift

@@ -72,6 +72,7 @@ import Blanc.Lift.MemFacts
 import Blanc.Lift.Sound
 import Blanc.Lift.StepFacts
 import Blanc.Lift.Store
+import Blanc.Lift.StoreKeys
 import Blanc.Lift.Transfer
 import Blanc.Lift.UniswapV4.PoolManager.AccountingRule
 import Blanc.Lift.UniswapV4.PoolManager.Cert
@@ -94,6 +95,9 @@ import Blanc.Lift.UniswapV4.PoolManager.Layout
 import Blanc.Lift.UniswapV4.PoolManager.Lift
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
 import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSlice
+import Blanc.Lift.UniswapV4.PoolManager.SwapEntrySlice
+import Blanc.Lift.UniswapV4.PoolManager.SwapKeyAnn
+import Blanc.Lift.UniswapV4.PoolManager.SwapStores
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 import Blanc.Lift.UniswapV4.PoolManagerCreation.Cert
 import Blanc.Lift.UniswapV4.PoolManagerCreation.Check
