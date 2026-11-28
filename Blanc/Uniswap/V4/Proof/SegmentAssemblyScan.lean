@@ -61,7 +61,7 @@ theorem LocatedSegment.quietInside {hist : History} {p a b entry : hist.Place} {
   exact ⟨_, hv, by simp only [spineVisit, ite_eq_right hl0], hspawn⟩
 
 /-- An arriving visit cannot be a restoration. -/
-private theorem visit_not_restored {hist : History} {j : hist.Place} {w : Frame.Run.Visit}
+theorem visit_not_restored {hist : History} {j : hist.Place} {w : Frame.Run.Visit}
     (hv : (hist.pt j).visit = some w) : (hist.pt j).restored = false := by
   apply Bool.eq_false_iff.mpr
   intro hr
