@@ -3,7 +3,8 @@
 # tool (scripts/ClaimPinHash.lean, scripts/check-claim-hash.py); see statement-freeze.py.
 #
 # USE
-#   scripts/statement-freeze/statement-freeze.sh --out DIR [--pins FILE] [--allow-uncertified]
+#   scripts/statement-freeze/statement-freeze.sh generate --pins FILE --record OUT [--closures OUT] [--report DIR] [--note TEXT]
+#   scripts/statement-freeze/statement-freeze.sh check --record FILE [--closures FILE]
 
 set -u
 
