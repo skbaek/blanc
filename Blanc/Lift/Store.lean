@@ -320,6 +320,173 @@ theorem mem_spine_of_visit_same_path {r out} {t : Frame.Run r (.exit out)}
     v.node ∈ Frame.Run.spine v₀.node.run :=
   eventsFrom_same_path_mem_spine t [] true true [] 0 v₀ hv₀ hfs₀ v hv hp
 
+/-! ### Kept visits: their frame finished -/
+
+private theorem eventsFrom_level {r out} (t : Frame.Run r (.exit out))
+    (path : List Nat) (kept frameStart : Bool) (enclosing : List CallContext) (counter : Nat) :
+    ∀ v ∈ (Frame.Run.eventsFrom t path kept frameStart enclosing counter).filterMap
+        Frame.Run.Event.visit?,
+      v.path = path → v.kept = kept ∧ v.node.exit = out := by
+  intro v hv heq
+  cases t with
+  | halt _ | callDoneEnd _ _ _ =>
+    rw [Frame.Run.eventsFrom] at hv
+    simp only [List.filterMap_cons, Frame.Run.Event.visit?, List.filterMap_nil,
+      List.mem_singleton] at hv
+    subst hv
+    exact ⟨rfl, rfl⟩
+  | next _ rest | callDone _ _ _ rest =>
+    rw [Frame.Run.eventsFrom] at hv
+    simp only [List.filterMap_cons, Frame.Run.Event.visit?, List.mem_cons] at hv
+    rcases hv with rfl | hv
+    · exact ⟨rfl, rfl⟩
+    · exact eventsFrom_level rest path kept false enclosing _ v hv heq
+  | callRan _ _ child _ rest =>
+    rw [Frame.Run.eventsFrom] at hv
+    simp only [List.filterMap_cons, Frame.Run.Event.visit?, List.filterMap_append,
+      List.mem_cons, List.mem_append] at hv
+    rcases hv with rfl | hv | hv
+    · exact ⟨rfl, rfl⟩
+    · obtain ⟨hp, _⟩ := eventsFrom_path_shape child (path ++ [counter]) _ true _ 0 v hv
+      exact False.elim (path_ne_of_prefix_append hp heq)
+    · exact eventsFrom_level rest path kept false enclosing (counter + 1) v hv heq
+  | callRanEnd _ _ child _ =>
+    rw [Frame.Run.eventsFrom] at hv
+    simp only [List.filterMap_cons, Frame.Run.Event.visit?, List.filterMap_append,
+      List.filterMap_nil, List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hv
+    rcases hv with rfl | hv
+    · exact ⟨rfl, rfl⟩
+    · obtain ⟨hp, _⟩ := eventsFrom_path_shape child (path ++ [counter]) false true _ 0 v hv
+      exact False.elim (path_ne_of_prefix_append hp heq)
+termination_by sizeOf t
+
+private theorem eventsFrom_not_kept {r out} (t : Frame.Run r (.exit out))
+    (path : List Nat) (frameStart : Bool) (enclosing : List CallContext) (counter : Nat) :
+    ∀ v ∈ (Frame.Run.eventsFrom t path false frameStart enclosing counter).filterMap
+        Frame.Run.Event.visit?, v.kept = false := by
+  intro v hv
+  cases t with
+  | halt _ | callDoneEnd _ _ _ =>
+    rw [Frame.Run.eventsFrom] at hv
+    simp only [List.filterMap_cons, Frame.Run.Event.visit?, List.filterMap_nil,
+      List.mem_singleton] at hv
+    subst hv; rfl
+  | next _ rest | callDone _ _ _ rest =>
+    rw [Frame.Run.eventsFrom] at hv
+    simp only [List.filterMap_cons, Frame.Run.Event.visit?, List.mem_cons] at hv
+    rcases hv with rfl | hv
+    · rfl
+    · exact eventsFrom_not_kept rest path false enclosing _ v hv
+  | callRan _ _ child _ rest =>
+    rw [Frame.Run.eventsFrom] at hv
+    simp only [List.filterMap_cons, Frame.Run.Event.visit?, List.filterMap_append,
+      List.mem_cons, List.mem_append, Bool.false_and] at hv
+    rcases hv with rfl | hv | hv
+    · rfl
+    · exact eventsFrom_not_kept child (path ++ [counter]) true _ 0 v hv
+    · exact eventsFrom_not_kept rest path false enclosing (counter + 1) v hv
+  | callRanEnd _ _ child _ =>
+    rw [Frame.Run.eventsFrom] at hv
+    simp only [List.filterMap_cons, Frame.Run.Event.visit?, List.filterMap_append,
+      List.filterMap_nil, List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hv
+    rcases hv with rfl | hv
+    · rfl
+    · exact eventsFrom_not_kept child (path ++ [counter]) true _ 0 v hv
+termination_by sizeOf t
+
+private theorem eventsFrom_kept_frame {r out} (t : Frame.Run r (.exit out))
+    (path : List Nat) (kept frameStart : Bool) (enclosing : List CallContext) (counter : Nat) :
+    ∀ v₀ ∈ (Frame.Run.eventsFrom t path kept frameStart enclosing counter).filterMap
+        Frame.Run.Event.visit?,
+      ∀ v ∈ (Frame.Run.eventsFrom t path kept frameStart enclosing counter).filterMap
+          Frame.Run.Event.visit?,
+        v.path = v₀.path → v.kept = true →
+          v₀.node.exit = out ∨ ∃ f : Frame, Frame.settlementCommits f v₀.node.exit = true := by
+  intro v₀ hv₀ v hv hp hk
+  by_cases h0 : v₀.path = path
+  · exact .inl (eventsFrom_level t path kept frameStart enclosing counter v₀ hv₀ h0).2
+  cases t with
+  | halt _ | callDoneEnd _ _ _ =>
+    rw [Frame.Run.eventsFrom] at hv₀
+    simp only [List.filterMap_cons, Frame.Run.Event.visit?, List.filterMap_nil,
+      List.mem_singleton] at hv₀
+    subst hv₀; exact absurd rfl h0
+  | next _ rest | callDone _ _ _ rest =>
+    rw [Frame.Run.eventsFrom] at hv₀ hv
+    simp only [List.filterMap_cons, Frame.Run.Event.visit?, List.mem_cons] at hv₀ hv
+    rcases hv₀ with rfl | hv₀
+    · exact absurd rfl h0
+    rcases hv with rfl | hv
+    · exact absurd hp.symm h0
+    exact eventsFrom_kept_frame rest path kept false enclosing _ v₀ hv₀ v hv hp hk
+  | @callRan _ f _ _ _ raw _ _ _ _ child _ rest =>
+    rw [Frame.Run.eventsFrom] at hv₀ hv
+    simp only [List.filterMap_cons, Frame.Run.Event.visit?, List.filterMap_append,
+      List.mem_cons, List.mem_append] at hv₀ hv
+    rcases hv₀ with rfl | hv₀ | hv₀
+    · exact absurd rfl h0
+    · rcases hv with rfl | hv | hv
+      · exact absurd hp.symm h0
+      · rcases eventsFrom_kept_frame child (path ++ [counter]) _ true _ 0 v₀ hv₀ v hv hp hk with
+          hex | hc
+        · refine .inr ⟨f, ?_⟩
+          rw [hex]
+          cases hcm : Frame.settlementCommits f raw with
+          | true => rfl
+          | false =>
+            rw [hcm, Bool.and_false] at hv
+            rw [eventsFrom_not_kept child (path ++ [counter]) true _ 0 v hv] at hk
+            cases hk
+        · exact .inr hc
+      · obtain ⟨h1, _⟩ := eventsFrom_path_shape child (path ++ [counter]) _ true _ 0 v₀ hv₀
+        obtain ⟨_, hshape⟩ :=
+          eventsFrom_path_shape rest path kept false enclosing (counter + 1) v hv
+        rcases hshape with ⟨heq, _⟩ | ⟨c, hc, h2⟩
+        · exact False.elim (path_ne_of_prefix_append h1 (hp.symm.trans heq))
+        · exact False.elim (prefix_ne_of_prefix_append_lt h1 h2 (by omega) hp.symm)
+    · rcases hv with rfl | hv | hv
+      · exact absurd hp.symm h0
+      · obtain ⟨h1, _⟩ := eventsFrom_path_shape child (path ++ [counter]) _ true _ 0 v hv
+        obtain ⟨_, hshape⟩ :=
+          eventsFrom_path_shape rest path kept false enclosing (counter + 1) v₀ hv₀
+        rcases hshape with ⟨heq, _⟩ | ⟨c, hc, h2⟩
+        · exact absurd heq h0
+        · exact False.elim (prefix_ne_of_prefix_append_lt h1 h2 (by omega) hp)
+      · exact eventsFrom_kept_frame rest path kept false enclosing (counter + 1) v₀ hv₀ v hv hp hk
+  | callRanEnd _ _ child _ =>
+    rw [Frame.Run.eventsFrom] at hv₀ hv
+    simp only [List.filterMap_cons, Frame.Run.Event.visit?, List.filterMap_append,
+      List.filterMap_nil, List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at hv₀ hv
+    rcases hv₀ with rfl | hv₀
+    · exact absurd rfl h0
+    rcases hv with rfl | hv
+    · exact absurd hp.symm h0
+    rw [eventsFrom_not_kept child (path ++ [counter]) true _ 0 v hv] at hk
+    cases hk
+termination_by sizeOf t
+
+/-- A raw exit some settlement commits stopped the frame by its own halting instruction. -/
+theorem stops_of_settlementCommits {f : Frame} {raw : Except Fault Frame.Exit}
+    (h : Frame.settlementCommits f raw = true) : ∃ ex, raw = .ok ex ∧ Stops ex := by
+  have hf := Frame.finished_of_settlementCommits h
+  rcases raw with fault | ⟨output, st⟩ | ⟨output, st⟩ | ⟨reason, st⟩
+  · cases hf
+  · exact ⟨_, rfl, trivial⟩
+  · cases hf
+  · cases hf
+
+/-- **A kept store's frame finished**: the frame-start visit at a kept store's path exited
+`.ok ex` with `Stops ex` (it committed, or it is the committed root). -/
+theorem FrameStore.kept_frame_stops (root : Root) {v₀ : Frame.Run.Visit}
+    (hv₀ : v₀ ∈ Frame.Run.visits root.run) {target : Address}
+    (s : FrameStore root.run target) (hk : s.Kept root) (hpath : s.path = v₀.path) :
+    ∃ ex, v₀.node.exit = .ok ex ∧ Stops ex := by
+  have hv : s.visit ∈ Frame.Run.visits root.run := List.getElem_mem s.idx.isLt
+  rcases eventsFrom_kept_frame root.run [] true true [] 0 v₀ hv₀ s.visit hv hpath hk.1 with
+    hex | ⟨f, hc⟩
+  · rw [hex]; exact stops_of_settlementCommits hk.2
+  · exact stops_of_settlementCommits hc
+
 /-! ### `SSTORE` and non-`SSTORE` node lemmas -/
 
 theorem not_isSStore_of_code_ne {nd : Frame.Run.Node}
