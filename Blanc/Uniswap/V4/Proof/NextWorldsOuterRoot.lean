@@ -35,7 +35,7 @@ private theorem eventPairs_outer {a : Address} {code : ByteArray} (b : Nat) (c :
   obtain ⟨qOuter, qe, _, rfl⟩ := eventPoints_getElem b c events o (i + 1) q hq
   exact False.elim (edge.elim (eventPoint_not_outer_destination qe) (eventPoint_not_plain pe))
 
-private theorem finalEvent_head_halt {out : Except Fault Frame.Exit} {v : Frame.Run.Visit}
+theorem finalEvent_head_halt {out : Except Fault Frame.Exit} {v : Frame.Run.Visit}
     (h : LastShape out (.visit v)) (hfin : Frame.rawFinished out = true) :
     v.node.head = .halt out := by
   change StaysIn v.node = false ∧ _ at h
@@ -48,7 +48,7 @@ private theorem finalEvent_head_halt {out : Except Fault Frame.Exit} {v : Frame.
   | callRan | callDoneEnd | callRanEnd =>
     simp only [spawnOf, hh, reduceCtorEq] at hspawn
 
-private theorem rawFinished_form {out : Except Fault Frame.Exit} (h : Frame.rawFinished out = true) :
+theorem rawFinished_form {out : Except Fault Frame.Exit} (h : Frame.rawFinished out = true) :
     ∃ bytes s, out = .ok (.finished bytes s) := by
   cases out with
   | error => cases h
@@ -196,7 +196,7 @@ private theorem prepare_top_transient {input : TopLevel.Input} {m : Message} {cp
     dsimp only
     split <;> exact hτ
 
-private theorem topRun_frame_sources {input : TopLevel.Input} {f : Frame} {refund : Nat} {top : Frame.TopRun}
+theorem topRun_frame_sources {input : TopLevel.Input} {f : Frame} {refund : Nat} {top : Frame.TopRun}
     (h : TopLevel.run input = .ok (.frame f refund top)) :
     TopLevel.prepare input = .ok (.frame f.message f.checkpoint refund) ∧ f.runTopWithRoot = .ok top := by
   unfold TopLevel.run at h
@@ -209,7 +209,7 @@ private theorem topRun_frame_sources {input : TopLevel.Input} {f : Frame} {refun
     cases h
     exact ⟨hp, hv⟩
 
-private theorem topSettlement_state (input : TopLevel.Input) (f : Frame) (refund : Nat) (top : Frame.TopRun) :
+theorem topSettlement_state (input : TopLevel.Input) (f : Frame) (refund : Nat) (top : Frame.TopRun) :
     ((TopLevel.Run.frame f refund top).settlement input).state = (resultWorld f top.result).state := by
   unfold TopLevel.Run.settlement
   dsimp only
