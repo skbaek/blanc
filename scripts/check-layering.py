@@ -1093,6 +1093,7 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.SwapIterStepIn",
     "Lift.UniswapV4.PoolManager.SwapIterStepOut",
     "Lift.UniswapV4.PoolManager.SwapIter",
+    "Lift.UniswapV4.PoolManager.SwapLoopRun",
     "Lift.UniswapV4.PoolManager.SyncSettleSlice",
     "Lift.UniswapV4.PoolManager.WalkCore",
     "Lift.UniswapV4.PoolManager.WalkFacts",

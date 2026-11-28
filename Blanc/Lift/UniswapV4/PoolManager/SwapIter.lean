@@ -180,7 +180,8 @@ theorem swapIter_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
     (hR : LoopRel S ctx.recipient W M s0 s2 s3 s5 s6 s7 s8 s9 s10 s11 v q pf sf s)
     (hsp : 1 ≤ v.tickSpacing) (hAp : PoolHashes S s10)
-    (hInB : bitmapPreAt s10 (stepWordPos v q s) ∈ S)
+    (hInB : ¬ (s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit) →
+      bitmapPreAt s10 (stepWordPos v q s) ∈ S)
     (hInT : StepCrosses v q sf s → tickPreAt s10 (stepTickNext v q s) ∈ S)
     (hP : StepCrosses v q sf s → ∀ w, IsSStoreNode w →
       (SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q s)) 1 ∨
@@ -231,7 +232,7 @@ theorem swapIter_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       · rfl
       · exact absurd (hR.zf.mpr hq) h
   rw [hR.tick, hR.spacing, hdz,
-    nextInit_congr (bm' := v.bitmap) (hR.storage.bitmap (stepWordPos v q s) hInB)] at htick hinit
+    nextInit_congr (bm' := v.bitmap) (hR.storage.bitmap (stepWordPos v q s) (hInB hgo))] at htick hinit
   have hb := nextInit_fst_bounds v.bitmap s.tick v.tickSpacing q.zeroForOne
   rw [← htick] at hb
   let mv0 : MemView := ⟨M.wordAt s11.toNat, M.wordAt (s11.toNat + 32), M.wordAt (s11.toNat + 64),
