@@ -1,3 +1,4 @@
+import Blanc.Chain.HistoryFrames
 import Blanc.Chain.SegmentBridgeRoot
 import Blanc.Chain.SpineNodes
 
@@ -312,88 +313,14 @@ theorem history_finish_successor {hist : History} {a : hist.Place} {v : Frame.Ru
     rw [hpt, eventPoint_path]
     rfl
 
-/-- Every kept visit of a committing root belongs to a raw-successful frame. -/
-theorem eventsFrom_kept_visit_finishes {r out} (t : Frame.Run r (.exit out)) :
-    ∀ path kept starts enc counter v, (kept = true → Frame.rawFinished out = true) →
-      Frame.Run.Event.visit v ∈ Frame.Run.eventsFrom t path kept starts enc counter →
-      v.kept = true → Frame.rawFinished v.node.exit = true := by
-  suffices aux : ∀ {r e} (t : Frame.Run r e) (out : Except Fault Frame.Exit) (he : e = .exit out),
-      ∀ path kept starts enc counter v, (kept = true → Frame.rawFinished out = true) →
-        Frame.Run.Event.visit v ∈ Frame.Run.eventsFrom (he ▸ t) path kept starts enc counter →
-        v.kept = true → Frame.rawFinished v.node.exit = true
-    from aux t out rfl
-  intro r e t
-  induction t with
-  | stop => intro out he; cases he
-  | halt step =>
-    intro out he path kept starts enc counter v hroot hmem hv
-    cases he
-    rw [Frame.Run.eventsFrom] at hmem
-    obtain eq := Frame.Run.Event.visit.inj (List.mem_singleton.mp hmem)
-    subst v
-    exact hroot hv
-  | next step rest ih =>
-    intro out he path kept starts enc counter v hroot hmem hv
-    subst he
-    rw [Frame.Run.eventsFrom] at hmem
-    rcases List.mem_cons.mp hmem with eq | tail
-    · have eq := Frame.Run.Event.visit.inj eq
-      subst v
-      exact hroot hv
-    · exact ih out rfl _ _ _ _ _ v hroot tail hv
-  | callDone step enter resume rest ih =>
-    intro out he path kept starts enc counter v hroot hmem hv
-    subst he
-    rw [Frame.Run.eventsFrom] at hmem
-    rcases List.mem_cons.mp hmem with eq | tail
-    · have eq := Frame.Run.Event.visit.inj eq
-      subst v
-      exact hroot hv
-    · exact ih out rfl _ _ _ _ _ v hroot tail hv
-  | callRan step enter child resume rest ihc ih =>
-    intro out he path kept starts enc counter v hroot hmem hv
-    subst he
-    rw [Frame.Run.eventsFrom] at hmem
-    rcases List.mem_cons.mp hmem with eq | tail
-    · have eq := Frame.Run.Event.visit.inj eq
-      subst v
-      exact hroot hv
-    · rcases List.mem_append.mp tail with within | after
-      · exact ihc _ rfl _ _ _ _ _ v
-          (fun hk => Frame.raw_commits_of_settlementCommits (Bool.and_eq_true_iff.mp hk).2) within hv
-      · rcases List.mem_cons.mp after with eq | later
-        · cases eq
-        · exact ih out rfl _ _ _ _ _ v hroot later hv
-  | callDoneEnd step enter resume =>
-    intro out he path kept starts enc counter v hroot hmem hv
-    cases he
-    rw [Frame.Run.eventsFrom] at hmem
-    obtain eq := Frame.Run.Event.visit.inj (List.mem_singleton.mp hmem)
-    subst v
-    exact hroot hv
-  | callRanEnd step enter child resume ihc =>
-    intro out he path kept starts enc counter v hroot hmem hv
-    cases he
-    rw [Frame.Run.eventsFrom] at hmem
-    rcases List.mem_cons.mp hmem with eq | tail
-    · have eq := Frame.Run.Event.visit.inj eq
-      subst v
-      exact hroot hv
-    · rcases List.mem_append.mp tail with within | after
-      · exact ihc _ rfl (path ++ [counter]) false true _ 0 v (fun h => nomatch h) within hv
-      · cases List.mem_singleton.mp after
-
 /-- The frame of a kept history visit finishes successfully. -/
 theorem history_kept_visit_finishes {hist : History} {a : hist.Place} {v : Frame.Run.Visit}
     (hv : (hist.pt a).visit = some v) (hkept : (hist.pt a).kept = true) :
     Frame.rawFinished v.node.exit = true := by
-  obtain ⟨_, _, _, root, _, _, atRoot, hroot⟩ :=
-    place_in_root hist a.val (hist.pt a) v (getElem?_pt hist a) hv
   have both := (point_shape hist a).visitKept v hv
-  rw [hkept, hroot] at both
+  rw [hkept] at both
   obtain ⟨visitKept, rootKept⟩ := Bool.and_eq_true_iff.mp both.symm
-  exact eventsFrom_kept_visit_finishes root.run [] true true [] 0 v
-    (fun _ => Frame.raw_commits_of_settlementCommits rootKept) (List.mem_of_getElem? atRoot) visitKept
+  exact hist.kept_visit_finished hv visitKept rootKept
 
 private theorem spine_two_of_ran {n : Frame.Run.Node} (h : IsRanCall n = true) :
     2 ≤ (Frame.Run.spine n.run).length := by

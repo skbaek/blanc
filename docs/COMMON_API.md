@@ -1906,8 +1906,6 @@ For a visit read at a place of `Blanc.Chain.History`, use
 rule from the covered fork. `History.frame_start_sizes` applies Jaune's gas
 bounds to give calldata and successful replies on the frame's spine below
 `2 ^ 63` bytes, including for frames that later roll back.
-`spine_recipientOK` carries the recipient invariant along one frame.
-`parentNext_done_keeps` preserves a protected account’s storage across a call that finishes at entry.
 `History.kept_visit_finished` gives a successful finish at an entered frame whose
 visit is kept and whose root commits.
 `parentNext_done_keeps` gives account preservation across a call that finishes at
@@ -1917,6 +1915,12 @@ in [DoneCallFacts.lean](../Blanc/Chain/DoneCallFacts.lean).
 `stepRun_root_with_block` in
 [`Blanc/Chain/RunFacts.lean`](../Blanc/Chain/RunFacts.lean) recovers a recorded
 root's top-level input with its original block context.
+
+For stored and executing code along a covered operation, use
+[CodeHistoryTop.lean](../Blanc/Chain/CodeHistoryTop.lean) for transaction preparation and top-level entry,
+[CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient, and
+[CodeHistoryFrame.lean](../Blanc/Chain/CodeHistoryFrame.lean) for preservation through the actual frame events.
+[CodeHistoryDeletion.lean](../Blanc/Chain/CodeHistoryDeletion.lean) gives the pending-deletion facts for entry, resume and settlement.
 
 ### E8. I need an exact ordered replay of world-state changes
 
@@ -2794,7 +2798,9 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   [SegmentBridgeReturn.lean](../Blanc/Chain/SegmentBridgeReturn.lean) recover the
   entered frame and spine index behind a history visit or return boundary.
   [SegmentBridgeEnd.lean](../Blanc/Chain/SegmentBridgeEnd.lean) proves existence and
-  uniqueness of the next segment end for a finishing run. `History.observed_kept`
+  uniqueness of the next segment end for a finishing run.
+  [SegmentBridgeCover.lean](../Blanc/Chain/SegmentBridgeCover.lean) locates the child's first
+  visit, the caller's return, and the successor of a finishing visit in the enclosing history. `History.observed_kept`
   in [PointPairs.lean](../Blanc/Chain/PointPairs.lean) applies to both kinds of observation.
 - [`Blanc/Chain/SpineBridgeFacts.lean`](../Blanc/Chain/SpineBridgeFacts.lean): their proofs,
   `spine_in_events`, `place_in_root`, `spine_bridge` and `segment_bridge` (a segment's places are
