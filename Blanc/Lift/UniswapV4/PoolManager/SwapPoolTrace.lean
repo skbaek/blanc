@@ -139,4 +139,42 @@ theorem manager_poolSwap_return {F nd m : Frame.Run.Node} {endN : Option Frame.R
   rw [hw]
   exact ⟨res, fee, protocol, model, hst, feeEq, prot, reads.viewAgrees, changed, frame, mem⟩
 
+
+/-- The public swap's call instruction resumes at 0x06db with the model result. The heap,
+world and argument words are taken at the outer instruction itself. -/
+theorem manager_poolSwap_call {F nd m : Frame.Run.Node} {endN : Option Frame.Run.Node} {S : List Bytes}
+    {params ptr ret dest : U256} {rest : List U256}
+    (hF : V4.Proof.ManagerFrame F) (hfin : Frame.rawFinished F.exit = true)
+    (hsel : calldataSelector F.start.context.calldata = V4.selSwap)
+    (start : nd ∈ Frame.Run.spine F.run) (before : m ∈ Frame.Run.spine nd.run)
+    (hcf : (IsCallNode m || IsFinishNode m) = true)
+    (hs : SFunc.RunSpine cert nd (.callNext 154 t_06db_c236) endN)
+    (ha : nd.start.context.recipient = V4.manager)
+    (stack : nd.start.state.stack = dest :: liftBase (V4.Proof.frameKey F) :: params :: ret :: rest)
+    (free : nd.start.state.memory.wordAt 64 = ptr)
+    (hlo : 96 ≤ params.toNat) (hap : params.toNat + 160 ≤ ptr.toNat)
+    (spacing : Blanc.CL.wrapI 24 (nd.start.state.memory.wordAt (params.toNat + 32)).toNat =
+      (V4.Proof.frameKey F).tickSpacing)
+    (sane : V4.Proof.ViewSane (V4.poolView nd.start.state.world (V4.Proof.frameKey F)))
+    (apart : V4.Proof.PreApart (S ++ V4.Proof.segPreN F m ++ V4.constantPres)) :
+    ∃ mid, SFunc.RunSpine cert mid t_06db_c236 endN ∧ mid.start.context = nd.start.context ∧
+      m ∈ Frame.Run.spine mid.run ∧
+      SwapCallResult (S ++ V4.Proof.segPreN F m) nd.start.state.world nd.start.state.memory
+        (V4.Proof.frameKey F) params ptr rest mid := by
+  obtain ⟨nx, mid, d, hn, pb, run, afterNx, afterMid, cont⟩ := hs.internalCall_before_boundary
+    swapInternalClosed (g := t_4959_c154) rfl (swapInternalClosed 154 _ (by decide) rfl) before hcf
+  have inF := mem_spine_trans start (show nx ∈ Frame.Run.spine nd.run by
+    rw [spine_of_parentNext_some hn]
+    exact List.mem_cons_of_mem _ (spine_self_mem nx))
+  have hm := PopBurn.memory_eq pb
+  have hw := PopBurn.world_eq pb
+  have st := pb.stack_eq
+  rw [stack, List.singleton_append] at st
+  have ctx := parentNext_context hn
+  obtain ⟨out, eq, result⟩ := manager_poolSwap_return hF hfin hsel inF afterNx hcf run
+    (by simpa only [ctx] using ha) (List.cons.inj st).2.symm (by simpa only [hm] using free) hlo hap (by simpa only [hm] using spacing) (by simpa only [hw] using sane) apart
+  cases Option.some.inj eq
+  exact ⟨_, cont, run.end_context.1.trans ctx, afterMid, by simpa only [hw, hm] using result⟩
+
+
 end Blanc.Lift.UniswapV4.PoolManager

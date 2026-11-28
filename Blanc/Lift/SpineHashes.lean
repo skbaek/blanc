@@ -377,6 +377,31 @@ theorem SFunc.RunSpine.return_before_boundary {c : Cert} {entry : Nat → Bool}
   | pcAt hop _ hn _ _ _ ih =>
     exact ih good (boundary_tail hop (fun _ h => by cases h) (fun _ h => by cases h) hn hm bound)
 
+
+/-- At an internal call site, a later call or finish determines an actual callee return
+and the continuation that resumes there. Both refer to the same boundary node. -/
+theorem SFunc.RunSpine.internalCall_before_boundary {c : Cert} {entry : Nat → Bool}
+    {n m : Frame.Run.Node} {i : Nat} {f g : SFunc} {endN : Option Frame.Run.Node}
+    (closure : ∀ j t, entry j = true → c.prog[j]? = some t → t.internalOnly entry = true)
+    (found : c.prog[i]? = some g) (good : g.internalOnly entry = true)
+    (hs : SFunc.RunSpine c n (.callNext i f) endN)
+    (hm : m ∈ Frame.Run.spine n.run) (bound : (IsCallNode m || IsFinishNode m) = true) :
+    ∃ nx mid d, n.parentNext = some nx ∧ PopBurn [d] n.start.state nx.start.state ∧
+      SFunc.RunSpine c nx g (some mid) ∧ m ∈ Frame.Run.spine nx.run ∧ m ∈ Frame.Run.spine mid.run ∧
+      SFunc.RunSpine c mid f endN := by
+  cases hs with
+  | callHalt d hg hop hn pb run =>
+    cases Option.some.inj (hg.symm.trans found)
+    have ahead := boundary_tail hop (fun _ h => by cases h) (fun _ h => by cases h) hn hm bound
+    obtain ⟨_, h, _⟩ := run.return_before_boundary closure good ahead bound
+    cases h
+  | callRet d he hg hop hn pb run stack cont =>
+    cases Option.some.inj (hg.symm.trans found)
+    have ahead := boundary_tail hop (fun _ h => by cases h) (fun _ h => by cases h) hn hm bound
+    obtain ⟨mid, eq, afterMid⟩ := run.return_before_boundary closure good ahead bound
+    cases Option.some.inj eq
+    exact ⟨_, _, d, hn, pb, run, ahead, afterMid, cont⟩
+
 /-! ## Quiet trees -/
 
 /-- Decides conservatively that every path of `f` stores nothing, calls nothing, hashes nothing,
