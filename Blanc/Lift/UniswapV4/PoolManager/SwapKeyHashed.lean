@@ -304,15 +304,26 @@ theorem idPre_of_words {cd : Bytes}
     simp only [K, PoolKey.encode160, a0, a1, a4]
   rw [← henc, calldataKey_eq_toV4 hcall, ← encode160_ofV4, ofV4_toV4 hw]
 
-/-- **`c236` hashes the calldata key before any call or finish** (for any obligation that holds
-outright once the key's preimage is hashed). -/
-theorem c236_hashed {nd : Frame.Run.Node} {ctx : CallContext} {sel : U256}
+/-- **`c236` hashes the calldata key and lands on `swapTail`** (`t_0609_c236` after `keccak256`) with
+that preimage in the hashed prefix `H'`. -/
+theorem c236_to_swapTail {O : NodeOb} {nd : Frame.Run.Node} {ctx : CallContext} {sel : U256}
     {rest : List U256} {mem : Memory} {H : List Bytes}
     (hs : SFunc.RunSpine cert nd t_04ff_c236 none) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = sel :: rest) (hm : nd.start.state.memory.ByteEq mem)
-    (hfmp : mem.wordAt 0x40 = Nat.toU256 0xa0) :
-    SpineSegH (NodeOb.hashedBefore (V4.calldataKey ctx.calldata 0).idPre) (fun _ _ => False) H
-      nd none := by
+    (hfmp : mem.wordAt 0x40 = Nat.toU256 0xa0)
+    (hk : ∀ nx H' w1 w2 w3 w4 w5 w6 rest',
+      SFunc.RunSpine cert nx (.next (.plain (.swap 2)) (.next (.plain (.dup 3))
+        (.next (.push [] (by decide)) (.next (.plain .mstore) (.next (.push [0x06] (by decide))
+        (.next (.push [0x20] (by decide)) (.next (.plain .mstore) (.next (.push [0x40] (by decide))
+        (.next (.push [] (by decide)) (.next (.plain .keccak256) (.next (.plain (.swap 0))
+        (.next (.push [0x06, 0x23] (by decide)) (.next (.plain (.dup 2))
+        (.next (.push [0x35, 0x76] (by decide)) (.callNext 136 t_0623_c236))))))))))))))) none →
+      nx.start.context = ctx →
+      nx.start.state.stack =
+        keccakBytes (V4.calldataKey ctx.calldata 0).idPre :: w1 :: w2 :: w3 :: w4 :: w5 :: w6 :: rest' →
+      (V4.calldataKey ctx.calldata 0).idPre ∈ H' →
+      SpineSegH O (fun _ _ => False) H' nx none) :
+    SpineSegH O (fun _ _ => False) H nd none := by
   dsimp only [t_04ff_c236] at hs
   step_h_all
   apply cpsH_branch hs hc hst hm
@@ -402,23 +413,33 @@ theorem c236_hashed {nd : Frame.Run.Node} {ctx : CallContext} {sel : U256}
                   apply cpsH_push hs hc hst hm; intro nx hs hc hst hm
                   apply cpsH_dup hs hc hst rfl hm; intro nx hs hc hst hm
                   apply cpsH_keccak256 hs hc hst hm; intro nx hs hc hst hm
-                  apply SpineSegH.hashedBefore_of_mem
-                  apply List.mem_append_right
-                  rw [List.mem_singleton]
-                  clear * - hst hm hk0 hk1 hk2 hk3 hk4 hw0 hw1 hw2 hw3 hw4
+                  have hpre :
+                      ((((((mid.start.state.memory.write 64 (Nat.toU256 320 + Nat.toU256 96).toBytes).write
+                          (Nat.toU256 320).toNat
+                          (calldataWord ctx.calldata (Bytes.toU256 [164]).toNat).toBytes).write
+                          (Nat.toU256 320 + Bytes.toU256 [32]).toNat
+                          (calldataWord ctx.calldata (Bytes.toU256 [196]).toNat).toBytes).write
+                          (Nat.toU256 320 + Bytes.toU256 [64]).toNat
+                          (calldataWord ctx.calldata (Bytes.toU256 [228]).toNat).toBytes).read
+                          (Nat.toU256 160).toNat (Bytes.toU256 [160]).toNat).1 =
+                        (V4.calldataKey ctx.calldata 0).idPre) := by
+                    clear * - hk0 hk1 hk2 hk3 hk4 hw0 hw1 hw2 hw3 hw4
+                    have h160 : (Nat.toU256 160).toNat = 0xa0 := by decide
+                    have h320 : (Nat.toU256 320).toNat = 0x140 := by decide
+                    have h352 : (Nat.toU256 320 + Bytes.toU256 [32]).toNat = 0x160 := by decide
+                    have h384 : (Nat.toU256 320 + Bytes.toU256 [64]).toNat = 0x180 := by decide
+                    rw [h160, show (Bytes.toU256 [160]).toNat = 0xa0 from rfl, h320, h352, h384]
+                    rw [Memory.read_eq_of_agreeOn
+                      (Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ _ _ 0x180 _ (by omega))
+                        (Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ _ _ 0x160 _ (by omega))
+                          (Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ _ _ 0x140 _ (by omega))
+                            (Memory.agreeOn_write_of_lt _ _ _ 64 _ (by rw [U256.length_toBytes]; omega))))),
+                      Memory.read_five_words_eq _ 0xa0 hk0 hk1 hk2 hk3 hk4]
+                    exact idPre_of_words hw0 hw1 hw2 hw3 hw4
+                  rw [hpre] at hst ⊢
                   norm_stack hst
-                  have h160 : (Nat.toU256 160).toNat = 0xa0 := by decide
-                  have h320 : (Nat.toU256 320).toNat = 0x140 := by decide
-                  have h352 : (Nat.toU256 320 + Bytes.toU256 [32]).toNat = 0x160 := by decide
-                  have h384 : (Nat.toU256 320 + Bytes.toU256 [64]).toNat = 0x180 := by decide
-                  rw [h160, show (Bytes.toU256 [160]).toNat = 0xa0 from rfl, h320, h352, h384]
-                  rw [Memory.read_eq_of_agreeOn
-                    (Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ _ _ 0x180 _ (by omega))
-                      (Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ _ _ 0x160 _ (by omega))
-                        (Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ _ _ 0x140 _ (by omega))
-                          (Memory.agreeOn_write_of_lt _ _ _ 64 _ (by rw [U256.length_toBytes]; omega))))),
-                    Memory.read_five_words_eq _ 0xa0 hk0 hk1 hk2 hk3 hk4]
-                  exact (idPre_of_words hw0 hw1 hw2 hw3 hw4).symm
+                  exact hk nx (H ++ [(V4.calldataKey ctx.calldata 0).idPre]) _ _ _ _ _ _ _ hs hc hst
+                    (List.mem_append_right _ (List.mem_singleton_self _))
                 · intro nx _ hs _ _ _
                   exact cpsH_quiet entriesQuietH_ok (by decide +kernel) hs (fun _ h => by cases h)
             · intro nx _ hs _ _ _
@@ -433,6 +454,18 @@ theorem c236_hashed {nd : Frame.Run.Node} {ctx : CallContext} {sel : U256}
       exact cpsH_quiet entriesQuietH_ok (by decide +kernel) hs (fun _ h => by cases h)
   · intro nx _ hs _ _ _
     exact cpsH_quiet entriesQuietH_ok (by decide +kernel) hs (fun _ h => by cases h)
+
+/-- **`c236` hashes the calldata key before any call or finish** (for any obligation that holds
+outright once the key's preimage is hashed). -/
+theorem c236_hashed {nd : Frame.Run.Node} {ctx : CallContext} {sel : U256}
+    {rest : List U256} {mem : Memory} {H : List Bytes}
+    (hs : SFunc.RunSpine cert nd t_04ff_c236 none) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = sel :: rest) (hm : nd.start.state.memory.ByteEq mem)
+    (hfmp : mem.wordAt 0x40 = Nat.toU256 0xa0) :
+    SpineSegH (NodeOb.hashedBefore (V4.calldataKey ctx.calldata 0).idPre) (fun _ _ => False) H
+      nd none :=
+  c236_to_swapTail hs hc hst hm hfmp fun _ _ _ _ _ _ _ _ _ _ _ _ hmem =>
+    SpineSegH.hashedBefore_of_mem hmem
 
 
 /-! ### The selector bridge -/
