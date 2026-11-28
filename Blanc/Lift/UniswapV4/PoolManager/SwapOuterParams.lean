@@ -196,6 +196,49 @@ theorem outerSwap_afterHookBoundary {F m : Frame.Run.Node} {G : Prop} {nd : Fram
 
 /-- From the caller's allocated parameter record to its resumed execution after Pool.swap.
 The amount, fee, direction and limit in the model are the values the caller writes. -/
+theorem manager_outerSwap_prepared_located {origin F nd m : Frame.Run.Node} {endN : Option Frame.Run.Node}
+    {S : List Bytes} {ctx : CallContext} {M : Memory} {W : Jaune.World}
+    {amount spacing dir limit fee w6 w7 w8 params keyPtr w11 w12 original : U256} {rest : List U256}
+    (hF : V4.Proof.ManagerFrame F) (hfin : Frame.rawFinished F.exit = true)
+    (hsel : Blanc.Chain.calldataSelector F.start.context.calldata = V4.selSwap)
+    (inside : origin ∈ Frame.Run.spine F.run)
+    (hs : SFunc.RunSpine cert nd t_0685_c236 endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = amount :: spacing :: dir :: limit :: fee :: liftBase (V4.Proof.frameKey F) ::
+      w6 :: w7 :: w8 :: params :: keyPtr :: w11 :: w12 :: original :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (ha : ctx.recipient = V4.manager) (lo : 96 ≤ params.toNat) (fit : params.toNat + 160 < 2^64)
+    (free : M.wordAt 64 = params + Nat.toU256 160)
+    (sp : wrapI 24 spacing.toNat = (V4.Proof.frameKey F).tickSpacing)
+    (sane : V4.Proof.ViewSane (V4.poolView W (V4.Proof.frameKey F)))
+    (apart : V4.Proof.PreApart (S ++ V4.Proof.segPreN F m ++ V4.constantPres)) :
+    let N := outerSwapMemory M params amount spacing dir limit fee
+    let tail := w11 :: Bytes.toU256 [255,255,255] :: original :: outerInputCurrency N keyPtr original ::
+      w6 :: w7 :: w8 :: Bytes.toU256 [0x07,0x8f] :: keyPtr :: Bytes.toU256 [0x07,0xa2] ::
+      w12 :: Bytes.toU256 [32] :: rest
+    BeforeBoundary origin m (∃ (mid : Frame.Run.Node) (N' : Memory), SFunc.RunSpine cert mid t_06db_c236 endN ∧ mid.start.context = ctx ∧
+      m ∈ Frame.Run.spine mid.run ∧ mid ∈ Frame.Run.spine origin.run ∧ N'.ByteEq N ∧
+      swapEntryParams N' params = ⟨amount.toInt, decide (dir ≠ 0), limit.toNat % 2^160, fee.toNat % 2^24⟩ ∧
+      SwapCallResult (S ++ V4.Proof.segPreN F m) W N' (V4.Proof.frameKey F) params
+        (params + Nat.toU256 160) tail mid) nd endN := by
+  intro N tail
+  refine outerSwap_prepareStep hs hc hst hm hw ?_
+  dsimp only
+  intro nx run ctxEq stack mem world loc ahead boundary
+  obtain ⟨paramsEq, spacingEq, lower⟩ := outerSwapMemory_reads
+    (M := M) (amount := amount) (spacing := spacing) (dir := dir) (limit := limit) (fee := fee) fit
+  have readEq := Memory.wordAt_eq_of_byteEq mem
+  have freeEq := (readEq 64).trans ((lower 64 (by omega)).trans free)
+  have spaceEq := (readEq (params.toNat + 32)).trans spacingEq
+  have fits : params.toNat + 160 ≤ (params + Nat.toU256 160).toNat := by
+    rw [U256.toNat_add_toU256_of_lt (by omega : params.toNat + 160 < 2^256)]
+  obtain ⟨mid, cont, sameCtx, later, afterCall, result⟩ := manager_poolSwap_call_located hF hfin hsel
+    (mem_spine_trans inside (loc.subset (spine_self_mem nx))) ahead boundary run (by simpa only [ctxEq] using ha)
+    stack freeEq lo fits (by rw [spaceEq]; exact sp) (by rw [world]; exact sane) apart
+  refine ⟨mid, _, cont, sameCtx.trans ctxEq, later, loc.subset afterCall, mem, ?_, by simpa only [world] using result⟩
+  unfold swapEntryParams at paramsEq ⊢
+  simpa only [readEq] using paramsEq
+
+/-- The prepared return with its original public-frame boundary. -/
 theorem manager_outerSwap_prepared {F nd m : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {S : List Bytes} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {amount spacing dir limit fee w6 w7 w8 params keyPtr w11 w12 original : U256} {rest : List U256}
@@ -219,27 +262,15 @@ theorem manager_outerSwap_prepared {F nd m : Frame.Run.Node} {endN : Option Fram
       swapEntryParams N' params = ⟨amount.toInt, decide (dir ≠ 0), limit.toNat % 2^160, fee.toNat % 2^24⟩ ∧
       SwapCallResult (S ++ V4.Proof.segPreN F m) W N' (V4.Proof.frameKey F) params
         (params + Nat.toU256 160) tail mid) nd endN := by
-  intro N tail
-  refine outerSwap_prepareStep hs hc hst hm hw ?_
-  dsimp only
-  intro nx run ctxEq stack mem world loc ahead boundary
-  obtain ⟨paramsEq, spacingEq, lower⟩ := outerSwapMemory_reads
-    (M := M) (amount := amount) (spacing := spacing) (dir := dir) (limit := limit) (fee := fee) fit
-  have readEq := Memory.wordAt_eq_of_byteEq mem
-  have freeEq := (readEq 64).trans ((lower 64 (by omega)).trans free)
-  have spaceEq := (readEq (params.toNat + 32)).trans spacingEq
-  have fits : params.toNat + 160 ≤ (params + Nat.toU256 160).toNat := by
-    rw [U256.toNat_add_toU256_of_lt (by omega : params.toNat + 160 < 2^256)]
-  obtain ⟨mid, cont, sameCtx, later, result⟩ := manager_poolSwap_call hF hfin hsel
-    (loc.subset (spine_self_mem nx)) ahead boundary run (by simpa only [ctxEq] using ha)
-    stack freeEq lo fits (by rw [spaceEq]; exact sp) (by rw [world]; exact sane) apart
-  refine ⟨mid, _, cont, sameCtx.trans ctxEq, later, mem, ?_, by simpa only [world] using result⟩
-  unfold swapEntryParams at paramsEq ⊢
-  simpa only [readEq] using paramsEq
+  intro N tail loc ahead bound
+  obtain ⟨mid, mem, cont, cx, later, _, same, paramsEq, result⟩ :=
+    manager_outerSwap_prepared_located hF hfin hsel (spine_self_mem F) hs hc hst hm hw ha lo fit free sp sane apart loc ahead bound
+  exact ⟨mid, mem, cont, cx, later, same, paramsEq, result⟩
 
 
 
-private theorem beforeSwapWords (a d l fee : U256) :
+/-- The normalized ABI flag and masked price denote the same public swap parameters. -/
+theorem beforeSwapWords (a d l fee : U256) :
     (⟨a.toInt, decide ((d.eqCheck 0).eqCheck 0 ≠ 0), (mask160W.and l).toNat % 2^160,
       fee.toNat % 2^24⟩ : SwapParams) =
     ⟨a.toInt, decide (d ≠ 0), l.toNat % 2^160, fee.toNat % 2^24⟩ := by

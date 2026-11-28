@@ -76,7 +76,7 @@ theorem beforeSwap_skipped_call {F nd m : Frame.Run.Node} {endN : Option Frame.R
 
 
 /-- The original three swap parameter words give the no-callback specification's exact input. -/
-private theorem swapParams_noHook {cd : Bytes} {key : V4.PoolKey} {d a l : U256}
+theorem swapParams_noHook {cd : Bytes} {key : V4.PoolKey} {d a l : U256}
     (direction : d.toNat = Blanc.Chain.calldataWord cd 5)
     (amount : a.toNat = Blanc.Chain.calldataWord cd 6) (limit : l.toNat = Blanc.Chain.calldataWord cd 7) :
     V4.swapParams cd key none = some ⟨a.toInt, decide (d ≠ 0), l.toNat % 2^160, 0⟩ := by
