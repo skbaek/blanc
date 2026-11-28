@@ -76,4 +76,44 @@ theorem outerSwapMemory_reads {M : Memory} {ptr amount spacing dir limit fee : U
   refine ⟨?_, ?_, fun j hj => ?_⟩ <;>
     simp (disch := omega) only [Memory.wordAt_write_self, wordAt_write_ne, feeWord]
 
+
+/-- On return from beforeSwap, the manager reads the caller's key and price limit, allocates
+the internal parameter struct, and reaches the code that populates it. -/
+theorem outerSwap_afterHook [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+    {ctx : CallContext} {M : Memory} {W : Jaune.World} {P Q : Frame.Run.Node → Prop}
+    {fee w1 amount w3 w4 base limitPtr keyPtr w8 w9 original : U256} {rest : List U256}
+    (hs : SFunc.RunSpine cert nd t_064e_c236 endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack =
+      fee :: w1 :: amount :: w3 :: w4 :: base :: limitPtr :: keyPtr :: w8 :: w9 :: original :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : let ptr := M.wordAt 64
+      let spacing := U256.signextend 2 (M.wordAt (keyPtr + Bytes.toU256 [96]).toNat)
+      let dir := ((M.wordAt original.toNat).eqCheck 0).eqCheck 0
+      let limit := mask160W.and (M.wordAt limitPtr.toNat)
+      ∀ nx, SFunc.RunSpine cert nx t_0685_c236 endN → nx.start.context = ctx →
+      nx.start.state.stack = amount :: spacing :: dir :: limit :: fee :: base :: w3 :: w4 ::
+        w1 :: ptr :: keyPtr :: w8 :: w9 :: original :: rest →
+      nx.start.state.memory.ByteEq (M.write 64 (ptr + Nat.toU256 160).toBytes) →
+      nx.start.state.world = W → ptr.toNat + 160 < 2^64 → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
+  let ptr := M.wordAt 64
+  dsimp only [t_064e_c236] at hs
+  step_w_all
+  norm_stack hst
+  refine cpsW_callNext nw_ok hs hc hst hm hw
+    (fun nx g ek hg hs hc hst hm => by
+      rw [show cert.prog[153]? = some t_2e12_c153 from rfl] at hg
+      obtain ⟨rfl⟩ := Option.some.inj hg
+      exact c153_spec hs hc hst hm)
+    (fun _ mid _ _ _ _ _ _ hc hpost hw hs => ?_)
+  obtain ⟨hst, hm, hlo, hhi⟩ := hpost
+  refine k mid hs hc hst hm hw ?_
+  change ptr.toNat ≤ (ptr + Nat.toU256 160).toNat at hlo
+  change (ptr + Nat.toU256 160).toNat < 2^64 at hhi
+  rw [toNat_add_toU256 _ (by decide)] at hlo hhi
+  have := U256.toNat_lt ptr
+  change ptr.toNat + 160 < 2^64
+  omega
+
+
 end Blanc.Lift.UniswapV4.PoolManager
