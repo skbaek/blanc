@@ -452,6 +452,120 @@ theorem honestOn_of_check {tr : History} {pts : List Point} (hpts : tr.points = 
   rw [e]
   exact this
 
+/-! ### The converses: a checker's "no" is a disproof -/
+
+theorem mem_wordTable_iff {P : List Bytes} {a : Bytes × Nat × Nat} :
+    a ∈ wordTable P → ∃ x ∈ P, ∃ i ∈ slotOffsets, a = (x, i, hashSlot x i) := by
+  intro h
+  obtain ⟨x, hx, ha⟩ := List.mem_flatMap.mp h
+  obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ha
+  exact ⟨x, List.mem_dedup.mp hx, i, hi, rfl⟩
+
+theorem check_of_slotsApart {m : Address} {consts : List Bytes} {fixed : Nat} {tr : History}
+    {p q : tr.Place} {listed : List Bytes} (h : SlotsApart m consts fixed tr p q listed) :
+    tableApartB (wordTable (spanPre m tr p q ++ listed ++ consts)) fixed = true := by
+  obtain ⟨h1, h2⟩ := h
+  simp only [tableApartB, Bool.and_eq_true, List.all_eq_true]
+  refine ⟨fun a ha b hb => ?_, fun a ha => ?_⟩
+  · obtain ⟨x, hx, i, hi, rfl⟩ := mem_wordTable_iff ha
+    obtain ⟨y, hy, j, hj, rfl⟩ := mem_wordTable_iff hb
+    by_cases he : hashSlot x i = hashSlot y j
+    · obtain ⟨rfl, rfl⟩ := h1 x hx y hy i hi j hj he
+      simp only [bne_self_eq_false, beq_self_eq_true, Bool.and_self, Bool.or_true]
+    · simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, he, not_false_eq_true, true_or]
+  · obtain ⟨x, hx, i, hi, rfl⟩ := mem_wordTable_iff ha
+    simp only [decide_eq_true_eq]
+    by_contra hlt
+    exact h2 x hx i hi _ (Nat.lt_of_not_le hlt) rfl
+
+theorem not_slotsApart_of_check {m : Address} {consts : List Bytes} {fixed : Nat} {tr : History}
+    {p q : tr.Place} {listed : List Bytes}
+    (h : tableApartB (wordTable (spanPre m tr p q ++ listed ++ consts)) fixed = false) :
+    ¬ SlotsApart m consts fixed tr p q listed := fun hs => by
+  rw [check_of_slotsApart hs] at h; cases h
+
+theorem check_of_honestArrival {m tok : Address} {R : Token.Reader tok} {start : Nat} {s : Scan}
+    {pt : Point} (h : HonestArrival m R start s pt) : honestArrivalB m R start s pt = true := by
+  obtain ⟨h1, h2⟩ := h
+  unfold honestArrivalB
+  simp only [Bool.and_eq_true, List.all_eq_true]
+  refine ⟨?_, fun e he => ?_⟩
+  · cases hw : s.prev with
+    | none => rfl
+    | some w =>
+      by_cases hc : pt.restored = false ∧ R.bal pt.world m < R.bal w m
+      · obtain ⟨a, ha, hle⟩ := h1 w hw hc.1 hc.2
+        simp only [hc.1, hc.2, decide_true, Bool.and_self, Bool.not_true, Bool.false_or, ha,
+          decide_eq_true_eq]
+        exact hle
+      · have : (decide (pt.restored = false) && decide (R.bal pt.world m < R.bal w m)) = false := by
+          simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+          by_cases h' : pt.restored = false
+          · exact Or.inr fun h'' => hc ⟨h', h''⟩
+          · exact Or.inl h'
+        simp only [this, Bool.not_false, Bool.true_or]
+  · by_cases hc : start ≤ e.site ∧ IsBalanceQuery m tok e.siteCtx e.sp
+    · cases hd : decodedWord? e.sp.result with
+      | none => simp only [Bool.or_true]
+      | some x =>
+        simp only [decide_eq_true_eq, Bool.or_eq_true]
+        exact Or.inr (h2 e he hc.1 hc.2 x hd)
+    · have : (decide (start ≤ e.site) && decide (IsBalanceQuery m tok e.siteCtx e.sp)) = false := by
+        simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+        by_cases h' : start ≤ e.site
+        · exact Or.inr fun h'' => hc ⟨h', h''⟩
+        · exact Or.inl h'
+      simp only [this, Bool.not_false, Bool.true_or]
+
+theorem honestLoop_complete {m tok : Address} {R : Token.Reader tok} {start stop : Nat} :
+    ∀ (rest pre : List Point),
+      (∀ k (hk : k < (pre ++ rest).length), pre.length ≤ k → start < k → k ≤ stop →
+        HonestArrival m R start (scanBefore m tok (fun w => R.bal w m) start (pre ++ rest) k) ((pre ++ rest)[k])) →
+      honestLoop m R start stop pre.length (pre.foldl (arrive m tok (fun w => R.bal w m) start) {}) rest = true := by
+  intro rest
+  induction rest with
+  | nil => intro _ _; rfl
+  | cons pt rest ih =>
+    intro pre h
+    simp only [honestLoop, Bool.and_eq_true]
+    refine ⟨?_, ?_⟩
+    · by_cases hc : start < pre.length ∧ pre.length ≤ stop
+      · have := h pre.length (by simp only [List.length_append, List.length_cons]; omega) (Nat.le_refl _) hc.1 hc.2
+        have hscan : scanBefore m tok (fun w => R.bal w m) start (pre ++ pt :: rest) pre.length =
+            pre.foldl (arrive m tok (fun w => R.bal w m) start) {} := by
+          unfold scanBefore; rw [List.take_left']; rfl
+        rw [hscan, List.getElem_append_right (Nat.le_refl _)] at this
+        simp only [Nat.sub_self, List.getElem_cons_zero] at this
+        rw [check_of_honestArrival this, Bool.or_true]
+      · have : (decide (start < pre.length) && decide (pre.length ≤ stop)) = false := by
+          simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]
+          by_cases h' : start < pre.length
+          · exact Or.inr fun h'' => hc ⟨h', h''⟩
+          · exact Or.inl h'
+        simp only [this, Bool.not_false, Bool.true_or]
+    · have := ih (pre ++ [pt]) (fun k hk hle hs he => by
+        have := h k (by simpa only [List.append_assoc, List.singleton_append] using hk)
+          (by rw [List.length_append, List.length_singleton] at hle; omega) hs he
+        simpa only [List.append_assoc, List.singleton_append] using this)
+      rw [List.length_append, List.length_singleton, List.foldl_append, List.foldl_cons,
+        List.foldl_nil] at this
+      exact this
+
+theorem not_honestOn_of_check {tr : History} {pts : List Point} (hpts : tr.points = pts) {tok : Address}
+    (R : Token.Reader tok) (p q : tr.Place) (h : honestLoop manager R p.val q.val 0 {} pts = false) :
+    ¬ Token.HonestOn manager R tr p q := by
+  intro hon
+  have e : ∀ a b, scanBefore manager tok (fun w => R.bal w manager) a tr.points b =
+      scanBefore manager tok (fun w => R.bal w manager) a pts b := by intro a b; rw [hpts]
+  have := honestLoop_complete (m := manager) (R := R) (start := p.val) (stop := q.val) pts [] (fun k hk _ hs he => by
+    simp only [List.nil_append] at hk ⊢
+    have hk' : k < tr.points.length := hpts ▸ hk
+    have := hon ⟨k, hk'⟩ hs he
+    rw [pt_eq hpts, e] at this
+    exact this)
+  simp only [List.length_nil, List.foldl_nil] at this
+  rw [this] at h; cases h
+
 /-! ### Ticks, ether -/
 
 def ticksB (pts : List Point) (key : PoolKey) (lo hi : Int) (a b : Nat) : Bool :=
