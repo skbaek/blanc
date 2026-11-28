@@ -40,11 +40,11 @@ def RuleBook.Recovers (B : RuleBook) (v : Frame.Run.Visit) (sp : Spawn) (holder 
     msg.disablePrecompiles = false ∧ msg.context.block.rules.isPrecompile 1 = true ∧
     replyBytes? sp.result = some (addrWord holder)
 
-/-- A successful ERC-1271 query to the holder, with the ABI-encoded magic return value. -/
+/-- An actual direct ERC-1271 query to the holder, with the ABI-encoded magic return value. -/
 def RuleBook.Validates (B : RuleBook) (v : Frame.Run.Visit) (sp : Spawn) (holder : Address) : Prop :=
   let msg := sp.child.message
   let magic := selector "isValidSignature(bytes32,bytes)"
-  v.node.start.context.recipient = B.token.addr ∧
+  spawnOf v = some sp ∧ DirectCallSite v ∧ v.node.start.context.recipient = B.token.addr ∧
     msg.kind = .call ∧ msg.target = some holder ∧ msg.context.recipient = holder ∧
     calldataSelector msg.context.calldata = magic ∧
     (∃ out, replyBytes? sp.result = some out ∧ out.length ≥ 32 ∧ replyWord out 0 = magic * 2 ^ 224)
@@ -57,22 +57,24 @@ def RuleBook.Signed (B : RuleBook) (v : Frame.Run.Visit) (sp : Spawn) (holder : 
 def RuleBook.scan (B : RuleBook) (pts : List Point) (p j : Nat) (holder : Address) : Scan :=
   scanBefore holder B.token.addr (fun w => B.token.balance w holder) p pts j
 
-/-- A direct invocation of the token, including a call routed to delegated code. -/
-def RuleBook.EntersToken (B : RuleBook) (e : Open) : Prop :=
+/-- A direct invocation of the token at the open entry's historical site. Code selected there
+may be delegated. CALLCODE and DELEGATECALL within the invocation retain its storage account. -/
+def RuleBook.EntersToken (B : RuleBook) (pts : List Point) (e : Open) : Prop :=
   let msg := e.sp.child.message
-  msg.kind = .call ∧ msg.target = some B.token.addr ∧ msg.context.recipient = B.token.addr ∧
-    msg.context.caller = e.siteCtx.recipient
+  ∃ v, CallAt pts e.site v e.sp ∧ e.siteCtx = v.node.start.context ∧ DirectCallSite v ∧
+    msg.kind = .call ∧ msg.target = some B.token.addr ∧ msg.context.recipient = B.token.addr ∧
+      msg.context.caller = e.siteCtx.recipient
 
 /-- The nearest token-entry call before the transition, with markers for children that finished
 at entry still present. -/
-def RuleBook.InnerCall (B : RuleBook) (s : Scan) (e : Open) : Prop :=
-  ∃ inner outer, s.stack = inner ++ e :: outer ∧ ∀ x ∈ inner, ¬ B.EntersToken x
+def RuleBook.InnerCall (B : RuleBook) (pts : List Point) (s : Scan) (e : Open) : Prop :=
+  ∃ inner outer, s.stack = inner ++ e :: outer ∧ ∀ x ∈ inner, ¬ B.EntersToken pts x
 
 /-- The invocation under which a ledger change is authorized. The root arm is for a top-level
 token execution. The child arm binds the actor to its actual invoking frame. -/
-def RuleBook.Actor (B : RuleBook) (s : Scan) (before : Point) (actor : Address) : Prop :=
-  (∃ e, B.EntersToken e ∧ B.InnerCall s e ∧ actor = e.siteCtx.recipient) ∨
-    ((∀ e ∈ s.stack, ¬ B.EntersToken e) ∧
+def RuleBook.Actor (B : RuleBook) (pts : List Point) (s : Scan) (before : Point) (actor : Address) : Prop :=
+  (∃ e, B.EntersToken pts e ∧ B.InnerCall pts s e ∧ actor = e.siteCtx.recipient) ∨
+    ((∀ e ∈ s.stack, ¬ B.EntersToken pts e) ∧
       ∃ root, before.openFrames.getLast? = some root ∧
         root.recipient = B.token.addr ∧ actor = root.caller)
 
@@ -84,21 +86,21 @@ def RuleBook.SignedFor (B : RuleBook) (pts : List Point) (p j : Nat) (before : P
   ∃ k r v sp receipt,
     p ≤ k ∧ k < r ∧ r < j ∧ CallAt pts k v sp ∧ B.Signed v sp holder ∧
     receipt ∈ (B.scan pts p (r + 1) holder).closed ∧ receipt.site = k ∧
-    ((∃ e, B.EntersToken e ∧ B.InnerCall current e ∧ actor = e.siteCtx.recipient ∧
+    ((∃ e, B.EntersToken pts e ∧ B.InnerCall pts current e ∧ actor = e.siteCtx.recipient ∧
         e.site < k ∧ ∃ entered,
-          B.EntersToken entered ∧ B.InnerCall (B.scan pts p k holder) entered ∧
+          B.EntersToken pts entered ∧ B.InnerCall pts (B.scan pts p k holder) entered ∧
           entered.site = e.site) ∨
       (∃ root first entry,
-        (∀ e ∈ current.stack, ¬ B.EntersToken e) ∧
+        (∀ e ∈ current.stack, ¬ B.EntersToken pts e) ∧
         before.openFrames.getLast? = some root ∧
         root.recipient = B.token.addr ∧ actor = root.caller ∧ first ≤ k ∧
-        (∀ e ∈ (B.scan pts p k holder).stack, ¬ B.EntersToken e) ∧
+        (∀ e ∈ (B.scan pts p k holder).stack, ¬ B.EntersToken pts e) ∧
         pts[first]? = some entry ∧ entry.openFrames.getLast? = some root ∧
         (∀ i pt, first ≤ i → i < j → pts[i]? = some pt → pt.openFrames.getLast? = some root)))
 
 /-- A classified PoolManager invocation that is currently responsible for a change. -/
 def RuleBook.ManagerCall (B : RuleBook) (pts : List Point) (s : Scan) (role : Sent) : Prop :=
-  ∃ e v, B.EntersToken e ∧ B.InnerCall s e ∧
+  ∃ e v, B.EntersToken pts e ∧ B.InnerCall pts s e ∧
     CallAt pts e.site v e.sp ∧ e.siteCtx = v.node.start.context ∧ role.Matches v e.sp
 
 /-- One arrival in a span, with both of its adjacent points. -/
@@ -115,14 +117,15 @@ structure RuleBook.Arrival (pts : List Point) (p q : Nat) where
 ledger change in the rules is a non-undoing arrival in the span. -/
 structure RuleBook.Obeys (B : RuleBook) (pts : List Point) (p q : Nat) : Prop where
   covered : ∀ j pt, p ≤ j → j ≤ q → pts[j]? = some pt → B.covers pt.world
-  outsideStorage : ∀ t : Arrival pts p q, t.after.restored = false →
-    t.before.openFrames = [] → t.after.openFrames = [] → (B.scan pts p t.index manager).stack = [] →
+  /-- Settlement and other operations outside frames preserve the reader accounts in the covered
+  Cancun–BPO2 histories. The numerical rules below constrain balances and allowances. -/
+  outsideNoErase : ∀ t : Arrival pts p q, t.after.restored = false →
+    t.before.openFrames = [] → t.after.openFrames = [] →
     ∀ a ∈ B.token.reads ++ B.allowanceReads,
-      (t.before.world.state.contains a = true → t.after.world.state.contains a = true) ∧
-      ∀ k, (t.before.world.state.get a).storage.get k = (t.after.world.state.get a).storage.get k
+      t.before.world.state.contains a = true → t.after.world.state.contains a = true
   debitBy : ∀ (t : Arrival pts p q) holder, t.after.restored = false →
     B.token.balance t.after.world holder < B.token.balance t.before.world holder →
-    ∃ actor, B.Actor (B.scan pts p t.index holder) t.before actor ∧
+    ∃ actor, B.Actor pts (B.scan pts p t.index holder) t.before actor ∧
       (actor = holder ∨ 0 < B.allowance t.before.world holder actor ∨
         B.SignedFor pts p t.index t.before actor holder)
   transferMost : ∀ (t : Arrival pts p q) holder remaining, t.after.restored = false →
@@ -136,7 +139,7 @@ structure RuleBook.Obeys (B : RuleBook) (pts : List Point) (p q : Nat) : Prop wh
     B.allowance t.after.world manager spender ≤ B.allowance t.before.world manager spender
   approveOwner : ∀ (t : Arrival pts p q) holder spender, t.after.restored = false →
     B.allowance t.before.world holder spender < B.allowance t.after.world holder spender →
-    ∃ actor, B.Actor (B.scan pts p t.index holder) t.before actor ∧
+    ∃ actor, B.Actor pts (B.scan pts p t.index holder) t.before actor ∧
       (actor = holder ∨ B.SignedFor pts p t.index t.before actor holder)
   balanceTrue : ∀ j after holder e, p < j → j ≤ q → pts[j]? = some after →
     e ∈ (B.scan pts p (j + 1) holder).closed → p ≤ e.site →
