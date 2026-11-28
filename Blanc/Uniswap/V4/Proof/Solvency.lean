@@ -56,6 +56,25 @@ theorem protected_root {hist : History} {p : hist.Place} (hr : ManagerRooted his
   rw [hc]
   exact managerCode_size_ne
 
+/-- Where the manager's code persists, it is nonempty. -/
+theorem ManagerCoded.size_ne {hist : History} {q : hist.Place} (h : ManagerCoded hist q) :
+    ((hist.world q).state.get manager).code.size ≠ 0 := by
+  have hc : (hist.world q).state.getCode manager = managerCode := h
+  unfold State.getCode at hc
+  rw [hc]
+  exact managerCode_size_ne
+
+/-- Where the manager's code persists, its account is protected. -/
+theorem ManagerCoded.prot {hist : History} {q : hist.Place} (h : ManagerCoded hist q) :
+    (hist.world q).state.Protected manager := Or.inr h.size_ne
+
+/-- The manager's code persists across two places whose worlds agree on its code. -/
+theorem ManagerCoded.of_code {hist : History} {a b : hist.Place} (h : ManagerCoded hist a)
+    (he : ((hist.world b).state.get manager).code = ((hist.world a).state.get manager).code) :
+    ManagerCoded hist b := by
+  unfold ManagerCoded State.getCode at h ⊢
+  rw [he, h]
+
 /-- The seeds are off the plain slots. -/
 theorem seed_ne_plain {hist : History} {p q : hist.Place} {L : Finset Bytes} (hs : HashesApart hist p q L)
     {x : Bytes} (hx : x ∈ L.toList) {i : Nat} (hi : i ∈ slotOffsets) {n : Nat} (hn : n < plainSlots) :
@@ -237,7 +256,7 @@ theorem effUnposted_root {hist : History} {p : hist.Place} (hr : ManagerRooted h
 /-- **The base for a token** (`SolvBaseTokenStatement`). -/
 theorem solvBase_token : SolvBaseTokenStatement := by
   intro hist c p q L hr hs
-  refine ⟨fun _ _ _ => ⟨rfl, rfl⟩, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_, ?_⟩
+  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_, ?_⟩
   · rw [seeded_root hr]; exact relOn_root hr hs
   · unfold lhsToken
     rw [seeded_root hr, book_root hr hs, effUnposted_root hr, inProgress_root hr]
@@ -264,7 +283,7 @@ theorem solvBase_ether : SolvBaseEtherStatement := by
     · dsimp only
       rw [root_not_manager hr hv]
       exact ite_eq_right (fun h => absurd h.2 Bool.false_ne_true)
-  refine ⟨fun _ _ _ => ⟨rfl, rfl⟩, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_⟩
+  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_⟩
   · rw [seeded_root hr]; exact relOn_root hr hs
   · unfold lhsEther
     rw [seeded_root hr, book_root hr hs, effUnposted_root hr, hfl, hsl]
@@ -274,7 +293,7 @@ theorem solvBase_ether : SolvBaseEtherStatement := by
 /-- **The base for the ghost** (`GhostBaseStatement`). -/
 theorem ghostBase : GhostBaseStatement := by
   intro hist p q L hr hs
-  refine ⟨fun _ _ _ => ⟨rfl, rfl⟩, emptyGhost, ?_⟩
+  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, emptyGhost, ?_⟩
   rw [seeded_root hr]
   exact relOn_root hr hs
 

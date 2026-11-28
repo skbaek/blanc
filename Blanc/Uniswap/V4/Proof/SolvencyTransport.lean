@@ -469,7 +469,8 @@ theorem solvInvToken_transport {hist : History} {c : Token} {p a b : hist.Place}
       effUnposted hist c.addr (fun w => c.balance w manager) p a c.addr)
     (hip : inProgress hist c.addr (fun w => c.balance w manager) p b ≤
       inProgress hist c.addr (fun w => c.balance w manager) p a)
-    (hbal : c.balance (hist.world a) manager ≤ c.balance (hist.world b) manager) :
+    (hbal : c.balance (hist.world a) manager ≤ c.balance (hist.world b) manager)
+    (hcode : ManagerCoded hist b) :
     SolvInvToken hist c p L b := by
   obtain ⟨G, hrel, hle, hsy⟩ := ha.backed
   have hsub := seeded_mono (p := p) L hab
@@ -486,7 +487,7 @@ theorem solvInvToken_transport {hist : History} {c : Token} {p a b : hist.Place}
     linarith
   have hbal' : (c.balance (hist.world a) manager : ℚ) ≤ (c.balance (hist.world b) manager : ℚ) := by
     exact_mod_cast hbal
-  refine ⟨unattributedKept_words hab ha.kept hw, lockFacts_transport hab ha.lock hw hf, hlocks,
+  refine ⟨hcode, unattributedKept_words hab ha.kept hw, lockFacts_transport hab ha.lock hw hf, hlocks,
     extendGhost (seeded hist p L a) G, relOn_words hw (relOn_extend hsub hf hc hrel), by linarith, fun hs => ?_⟩
   rw [syncedCurrency_words hw] at hs
   rw [syncedReserve_words hw]
@@ -501,11 +502,11 @@ theorem solvInvEther_transport {hist : History} {p a b : hist.Place} {L : Finset
     (hlocks : StackLocks hist 0 etherBalance p b)
     (hu : effUnposted hist 0 etherBalance p b 0 ≤ effUnposted hist 0 etherBalance p a 0)
     (hfl : etherInFlight hist b + etherSlack hist b ≤ etherInFlight hist a + etherSlack hist a)
-    (hbal : etherBalance (hist.world a) ≤ etherBalance (hist.world b)) :
+    (hbal : etherBalance (hist.world a) ≤ etherBalance (hist.world b)) (hcode : ManagerCoded hist b) :
     SolvInvEther hist p L b := by
   obtain ⟨G, hrel, hle⟩ := ha.backed
   have hsub := seeded_mono (p := p) L hab
-  refine ⟨unattributedKept_words hab ha.kept hw, lockFacts_transport hab ha.lock hw hf, hlocks,
+  refine ⟨hcode, unattributedKept_words hab ha.kept hw, lockFacts_transport hab ha.lock hw hf, hlocks,
     extendGhost (seeded hist p L a) G, relOn_words hw (relOn_extend hsub hf hc hrel), ?_⟩
   unfold lhsEther at hle ⊢
   rw [book_words hw, book_extend G hsub hf hc]
@@ -522,9 +523,10 @@ fresh preimages (closed parsing). -/
 theorem ghostInv_transport {hist : History} {p a b : hist.Place} {L : Finset Bytes}
     (hab : a ≤ b) (ha : GhostInv hist p L a) (hw : WordsEq (hist.world a) (hist.world b))
     (hf : FreshIn (seeded hist p L a) (seeded hist p L b) (hist.world a))
-    (hc : ParseZero (seeded hist p L a) (hist.world a)) : GhostInv hist p L b := by
+    (hc : ParseZero (seeded hist p L a) (hist.world a)) (hcode : ManagerCoded hist b) :
+    GhostInv hist p L b := by
   obtain ⟨G, hrel⟩ := ha.ghost
-  exact ⟨unattributedKept_words hab ha.kept hw,
+  exact ⟨hcode, unattributedKept_words hab ha.kept hw,
     extendGhost (seeded hist p L a) G, relOn_words hw (relOn_extend (seeded_mono L hab) hf hc hrel)⟩
 
 /-! ## 5. Places outside every frame run -/
@@ -592,19 +594,20 @@ theorem solvInvToken_outside {hist : History} {c : Token} {p q a b : hist.Place}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
     (hc : ParseZero (seeded hist p L a) (hist.world a)) (ha : SolvInvToken hist c p L a)
     (hoa : Outside hist a) (hob : Outside hist b) (hw : WordsEq (hist.world a) (hist.world b))
-    (hbal : c.balance (hist.world a) manager ≤ c.balance (hist.world b) manager) :
+    (hbal : c.balance (hist.world a) manager ≤ c.balance (hist.world b) manager)
+    (hcode : ManagerCoded hist b) :
     SolvInvToken hist c p L b :=
   solvInvToken_transport hab ha hw (freshIn_seeded hr hpa hab hbq hs ha.kept) hc
     (stackLocks_outside hob _ _ p ((locked_words hw).mpr (locked_outside hoa ha.locks)))
     (by rw [effUnposted_outside hob, effUnposted_outside hoa])
-    (by rw [inProgress_outside hob, inProgress_outside hoa]) hbal
+    (by rw [inProgress_outside hob, inProgress_outside hoa]) hbal hcode
 
 /-- **A transition between two places outside every frame, for ether.** -/
 theorem solvInvEther_outside {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
     (hc : ParseZero (seeded hist p L a) (hist.world a)) (ha : SolvInvEther hist p L a)
     (hoa : Outside hist a) (hob : Outside hist b) (hw : WordsEq (hist.world a) (hist.world b))
-    (hbal : etherBalance (hist.world a) ≤ etherBalance (hist.world b)) :
+    (hbal : etherBalance (hist.world a) ≤ etherBalance (hist.world b)) (hcode : ManagerCoded hist b) :
     SolvInvEther hist p L b := by
   have hfl : ∀ j, Outside hist j → etherInFlight hist j = 0 ∧ etherSlack hist j = 0 := fun j hj => by
     unfold etherInFlight etherSlack
@@ -612,14 +615,14 @@ theorem solvInvEther_outside {hist : History} {p q a b : hist.Place} {L : Finset
     exact ⟨rfl, rfl⟩
   refine solvInvEther_transport hab ha hw (freshIn_seeded hr hpa hab hbq hs ha.kept) hc
     (stackLocks_outside hob _ _ p ((locked_words hw).mpr (locked_outside hoa ha.locks)))
-    (by rw [effUnposted_outside hob, effUnposted_outside hoa]) ?_ hbal
+    (by rw [effUnposted_outside hob, effUnposted_outside hoa]) ?_ hbal hcode
   rw [(hfl b hob).1, (hfl b hob).2, (hfl a hoa).1, (hfl a hoa).2]
 
 /-- **A transition between two places outside every frame, for the ghost.** -/
 theorem ghostInv_outside {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a ≤ b) (hbq : b ≤ q) (hs : HashesApart hist p q L)
     (hc : ParseZero (seeded hist p L a) (hist.world a)) (ha : GhostInv hist p L a)
-    (hw : WordsEq (hist.world a) (hist.world b)) : GhostInv hist p L b :=
-  ghostInv_transport hab ha hw (freshIn_seeded hr hpa hab hbq hs ha.kept) hc
+    (hw : WordsEq (hist.world a) (hist.world b)) (hcode : ManagerCoded hist b) : GhostInv hist p L b :=
+  ghostInv_transport hab ha hw (freshIn_seeded hr hpa hab hbq hs ha.kept) hc hcode
 
 end Blanc.V4.Proof
