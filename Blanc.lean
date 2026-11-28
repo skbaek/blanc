@@ -157,8 +157,14 @@ import Blanc.Lift.UniswapV4.PoolManager.CheckBatch7
 import Blanc.Lift.UniswapV4.PoolManager.CheckBatch8
 import Blanc.Lift.UniswapV4.PoolManager.CheckBatch9
 import Blanc.Lift.UniswapV4.PoolManager.CheckTrie
+import Blanc.Lift.UniswapV4.PoolManager.ClearBody
+import Blanc.Lift.UniswapV4.PoolManager.ClearDelta
+import Blanc.Lift.UniswapV4.PoolManager.ClearDispatchSpine
 import Blanc.Lift.UniswapV4.PoolManager.CodeBridge
+import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
 import Blanc.Lift.UniswapV4.PoolManager.DispatchEntry
+import Blanc.Lift.UniswapV4.PoolManager.DonateBodyGrowth
+import Blanc.Lift.UniswapV4.PoolManager.DonateMath
 import Blanc.Lift.UniswapV4.PoolManager.FeeBoundaryCode
 import Blanc.Lift.UniswapV4.PoolManager.FeeSwapKeyFacts
 import Blanc.Lift.UniswapV4.PoolManager.FeeWalkFacts
@@ -199,8 +205,8 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapLoop
 import Blanc.Lift.UniswapV4.PoolManager.SwapSqrtPriceMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
-import Blanc.Lift.UniswapV4.PoolManager.SwapTickMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickAtPrice
+import Blanc.Lift.UniswapV4.PoolManager.SwapTickMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapWorldKit
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
@@ -289,7 +295,9 @@ import Blanc.Uniswap.V4.Proof.SegmentAssembly
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyPending
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyScan
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyValue
+import Blanc.Uniswap.V4.Proof.SegmentClear
 import Blanc.Uniswap.V4.Proof.SegmentCover
+import Blanc.Uniswap.V4.Proof.SegmentDispatch
 import Blanc.Uniswap.V4.Proof.SegmentLink
 import Blanc.Uniswap.V4.Proof.SegmentLocks
 import Blanc.Uniswap.V4.Proof.SegmentLocksEntry
