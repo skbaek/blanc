@@ -256,7 +256,7 @@ theorem effUnposted_root {hist : History} {p : hist.Place} (hr : ManagerRooted h
 /-- **The base for a token** (`SolvBaseTokenStatement`). -/
 theorem solvBase_token : SolvBaseTokenStatement := by
   intro hist c p q L hr hs
-  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_, ?_⟩
+  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, .root hr, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_, ?_⟩
   · rw [seeded_root hr]; exact relOn_root hr hs
   · unfold lhsToken
     rw [seeded_root hr, book_root hr hs, effUnposted_root hr, inProgress_root hr]
@@ -283,7 +283,7 @@ theorem solvBase_ether : SolvBaseEtherStatement := by
     · dsimp only
       rw [root_not_manager hr hv]
       exact ite_eq_right (fun h => absurd h.2 Bool.false_ne_true)
-  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_⟩
+  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, .root hr, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_⟩
   · rw [seeded_root hr]; exact relOn_root hr hs
   · unfold lhsEther
     rw [seeded_root hr, book_root hr hs, effUnposted_root hr, hfl, hsl]
@@ -293,7 +293,7 @@ theorem solvBase_ether : SolvBaseEtherStatement := by
 /-- **The base for the ghost** (`GhostBaseStatement`). -/
 theorem ghostBase : GhostBaseStatement := by
   intro hist p q L hr hs
-  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, emptyGhost, ?_⟩
+  refine ⟨hr.1.1, fun _ _ _ => ⟨rfl, rfl⟩, .root hr, emptyGhost, ?_⟩
   rw [seeded_root hr]
   exact relOn_root hr hs
 

@@ -252,4 +252,24 @@ theorem StoreOrigin.positionParents_mem {S P : List Bytes} (ha : PreApart P)
   rw [positionPre, poolPre_offset] at hx origin
   exact origin.poolLaneParents_mem ha hsub hb hi (by decide) (by decide) hx
 
+/-- Every nonzero persistent manager word at this place has an origin in the manager's actual
+hash inputs since the rooted place. -/
+def PersistentOriginsKept (hist : History) (p a : hist.Place) : Prop :=
+  ∀ k < 2 ^ 256, sload manager (hist.world a) k ≠ 0 → StoreOrigin (spanPre manager hist p a) k
+
+theorem PersistentOriginsKept.root {hist : History} {p : hist.Place} (hr : ManagerRooted hist p) :
+    PersistentOriginsKept hist p p := by
+  intro k hk hn
+  rcases hr.1.2.1 k hk with he | hz
+  · exact Or.inl (he ▸ (by decide : ownerSlot < plainSlots))
+  · exact (hn hz).elim
+
+theorem PersistentOriginsKept.transport {hist : History} {p a b : hist.Place}
+    (ha : PersistentOriginsKept hist p a) (hab : a ≤ b)
+    (hw : ∀ k, sload manager (hist.world b) k = sload manager (hist.world a) k) :
+    PersistentOriginsKept hist p b := by
+  intro k hk hn
+  rw [hw] at hn
+  exact (ha k hk hn).mono (spanPre_mono manager hist hab)
+
 end Blanc.V4.Proof

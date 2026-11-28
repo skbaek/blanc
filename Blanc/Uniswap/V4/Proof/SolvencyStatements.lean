@@ -148,6 +148,7 @@ structure SolvInvToken (hist : History) (c : Token) (p : hist.Place) (L : Finset
     Prop where
   code : ManagerCoded hist q
   kept : UnattributedKept hist p q
+  origins : PersistentOriginsKept hist p q
   lock : LockFacts hist p L q
   locks : StackLocks hist c.addr (fun w => c.balance w manager) p q
   backed : ∃ G : Ghost, RelOn (seeded hist p L q) (hist.world q) G ∧
@@ -158,6 +159,7 @@ structure SolvInvToken (hist : History) (c : Token) (p : hist.Place) (L : Finset
 structure SolvInvEther (hist : History) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) : Prop where
   code : ManagerCoded hist q
   kept : UnattributedKept hist p q
+  origins : PersistentOriginsKept hist p q
   lock : LockFacts hist p L q
   locks : StackLocks hist 0 etherBalance p q
   backed : ∃ G : Ghost, RelOn (seeded hist p L q) (hist.world q) G ∧
@@ -168,6 +170,7 @@ over the seeded preimages. No token and no ether premise is needed for it. -/
 structure GhostInv (hist : History) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) : Prop where
   code : ManagerCoded hist q
   kept : UnattributedKept hist p q
+  origins : PersistentOriginsKept hist p q
   ghost : ∃ G : Ghost, RelOn (seeded hist p L q) (hist.world q) G
 
 /-! ## 3. Boundaries and the step between two of them -/

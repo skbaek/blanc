@@ -72,7 +72,7 @@ theorem solvInvEther_transport_flight {hist : History} {p a b : hist.Place} {L :
     (hcode : ManagerCoded hist b) : SolvInvEther hist p L b := by
   obtain ⟨G, hrel, hle⟩ := ha.backed
   have hsub := seeded_mono (p := p) L hab
-  refine ⟨hcode, unattributedKept_words hab ha.kept hw, lockFacts_transport hab ha.lock hw hf, hlocks,
+  refine ⟨hcode, unattributedKept_words hab ha.kept hw, ha.origins.transport hab hw.1, lockFacts_transport hab ha.lock hw hf, hlocks,
     extendGhost (seeded hist p L a) G, relOn_words hw (relOn_extend hsub hf hc hrel), ?_⟩
   unfold lhsEther at hle ⊢
   rw [book_words hw, book_extend G hsub hf hc]

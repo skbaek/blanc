@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Proof.Interface
+import Blanc.Uniswap.V4.Proof.StoreOrigin
 
 /-!
 # The walk side's contract for the solvency statements (F4), consolidated
@@ -121,6 +121,11 @@ structure SegmentEffectStatic (F : Frame.Run.Node) (S : List Bytes) (prev : Opti
   frame : ∀ k < 2 ^ 256, ¬ Attributed (S ++ segPreN n m ++ constantPres) k →
     sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k ∧
       tload manager (nodeWorldN m) k = tload manager (nodeWorldN n) k
+
+  /-- A persistent word can change only at a typed store address, including the hash inputs of
+  its mapping ancestors. The history uses the instance with actual prior manager hashes. -/
+  persistentFrame : ∀ k < 2 ^ 256, ¬ StoreOrigin (S ++ segPreN n m) k →
+    sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k
 
 /-! ## 3. The hypotheses the walks discharge -/
 

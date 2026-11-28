@@ -487,7 +487,7 @@ theorem solvInvToken_transport {hist : History} {c : Token} {p a b : hist.Place}
     linarith
   have hbal' : (c.balance (hist.world a) manager : ℚ) ≤ (c.balance (hist.world b) manager : ℚ) := by
     exact_mod_cast hbal
-  refine ⟨hcode, unattributedKept_words hab ha.kept hw, lockFacts_transport hab ha.lock hw hf, hlocks,
+  refine ⟨hcode, unattributedKept_words hab ha.kept hw, ha.origins.transport hab hw.1, lockFacts_transport hab ha.lock hw hf, hlocks,
     extendGhost (seeded hist p L a) G, relOn_words hw (relOn_extend hsub hf hc hrel), by linarith, fun hs => ?_⟩
   rw [syncedCurrency_words hw] at hs
   rw [syncedReserve_words hw]
@@ -506,7 +506,7 @@ theorem solvInvEther_transport {hist : History} {p a b : hist.Place} {L : Finset
     SolvInvEther hist p L b := by
   obtain ⟨G, hrel, hle⟩ := ha.backed
   have hsub := seeded_mono (p := p) L hab
-  refine ⟨hcode, unattributedKept_words hab ha.kept hw, lockFacts_transport hab ha.lock hw hf, hlocks,
+  refine ⟨hcode, unattributedKept_words hab ha.kept hw, ha.origins.transport hab hw.1, lockFacts_transport hab ha.lock hw hf, hlocks,
     extendGhost (seeded hist p L a) G, relOn_words hw (relOn_extend hsub hf hc hrel), ?_⟩
   unfold lhsEther at hle ⊢
   rw [book_words hw, book_extend G hsub hf hc]
@@ -526,7 +526,7 @@ theorem ghostInv_transport {hist : History} {p a b : hist.Place} {L : Finset Byt
     (hc : ParseZero (seeded hist p L a) (hist.world a)) (hcode : ManagerCoded hist b) :
     GhostInv hist p L b := by
   obtain ⟨G, hrel⟩ := ha.ghost
-  exact ⟨hcode, unattributedKept_words hab ha.kept hw,
+  exact ⟨hcode, unattributedKept_words hab ha.kept hw, ha.origins.transport hab hw.1,
     extendGhost (seeded hist p L a) G, relOn_words hw (relOn_extend (seeded_mono L hab) hf hc hrel)⟩
 
 /-! ## 5. Places outside every frame run -/

@@ -63,7 +63,7 @@ theorem solvInvToken_transport_fall {hist : History} {c : Token} {p a b : hist.P
     unfold lhsToken
     rw [hbook]
     linarith
-  refine ⟨hcode, unattributedKept_words hab ha.kept hw, lockFacts_transport hab ha.lock hw hf, hlocks,
+  refine ⟨hcode, unattributedKept_words hab ha.kept hw, ha.origins.transport hab hw.1, lockFacts_transport hab ha.lock hw hf, hlocks,
     extendGhost (seeded hist p L a) G, relOn_words hw (relOn_extend hsub hf hc hrel), ?_, fun hs => ?_⟩
   · unfold lhsToken at hle ⊢
     rw [hbook]

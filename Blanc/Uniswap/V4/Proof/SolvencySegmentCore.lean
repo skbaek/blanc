@@ -143,6 +143,19 @@ theorem segment_kept {hist : History} {p a b : hist.Place} {n m : Frame.Run.Node
   rw [h.worldB, h1, h2, ← h.worldA]
   exact ⟨k1, k2⟩
 
+/-- A segment preserves typed origins of nonzero words. A word outside all its possible
+stores must have its old value and thus already had an origin in the shorter prefix. -/
+theorem segment_origins {hist : History} {p a b : hist.Place} {n m : Frame.Run.Node}
+    (h : SegLink hist p a b n m) (ha : PersistentOriginsKept hist p a)
+    (hframe : ∀ k < 2 ^ 256, ¬ StoreOrigin (spanPre manager hist p a ++ segPreN n m) k →
+      sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k) :
+    PersistentOriginsKept hist p b := by
+  intro k hk hn
+  by_contra hno
+  have he := hframe k hk (h.span ▸ hno)
+  rw [h.worldB, he, ← h.worldA] at hn
+  exact hno ((ha k hk hn).mono (spanPre_mono manager hist h.le))
+
 /-! ## The lock facts -/
 
 theorem tload_lt (a : Address) (w : World) (k : Nat) : tload a w k < 2 ^ 256 := by
@@ -329,7 +342,7 @@ theorem segment_token (hrules : SegmentRulesDone) {hist : History} {c : Token} {
     hu ht hbal hreply (by rw [← h.worldA]; exact h1) (by rw [← h.worldA]; exact h2)
   have eb : book (seeded hist p L b) (hist.world b) G' c.addr =
       book (seeded hist p L a ++ segPreN n m) (nodeWorldN m) G' c.addr := by rw [hS, h.worldB]
-  refine ⟨hcode, segment_kept h inv.kept effT.frame,
+  refine ⟨hcode, segment_kept h inv.kept effT.frame, segment_origins h inv.origins effT.persistentFrame,
     segment_lockFacts h hr hpa hbq hs inv.lock inv.kept eff.count (fun hl => (eff.lockedKeeps hl).1)
       (fun hu' hl => ⟨(eff.relock hu' hl).2.1, (eff.relock hu' hl).2.2⟩), hlocks, G', ?_, ?_, ?_⟩
   · rw [hS, h.worldB]; exact hrel'
@@ -367,7 +380,7 @@ theorem segment_ether (hrules : SegmentRulesDone) {hist : History} {p q a b : hi
     exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr hrel
   obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpT hfT hrelT
   have hS := h.seeds L
-  refine ⟨hcode, segment_kept h inv.kept effT.frame,
+  refine ⟨hcode, segment_kept h inv.kept effT.frame, segment_origins h inv.origins effT.persistentFrame,
     segment_lockFacts h hr hpa hbq hs inv.lock inv.kept eff.count (fun hl => (eff.lockedKeeps hl).1)
       (fun hu' hl => ⟨(eff.relock hu' hl).2.1, (eff.relock hu' hl).2.2⟩), hlocks, G', ?_, ?_⟩
   · rw [hS, h.worldB]; exact hrel'
@@ -398,7 +411,7 @@ theorem segment_ghost (hrules : SegmentRulesDone) {hist : History} {p q a b : hi
     rw [← h.worldA]
     exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr hrel
   obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpT hfT hrelT
-  refine ⟨hcode, segment_kept h inv.kept effT.frame, G', ?_⟩
+  refine ⟨hcode, segment_kept h inv.kept effT.frame, segment_origins h inv.origins effT.persistentFrame, G', ?_⟩
   rw [h.seeds L, h.worldB]
   exact hrel'
 
