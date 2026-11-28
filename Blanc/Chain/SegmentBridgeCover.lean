@@ -221,7 +221,7 @@ private theorem rootPoint_get {hist : History} {X Y : List Point} {bn k : Nat}
     List.getElem?_append_left (List.getElem?_eq_some_iff.mp hit).1]
   exact hit
 
-private theorem rootEvent_get {hist : History} {X Y : List Point} {bn k : Nat}
+theorem rootEvent_get {hist : History} {X Y : List Point} {bn k : Nat}
     {root : Root} {ev : Frame.Run.Event} (split : hist.points = X ++ rootPoints bn root ++ Y)
     (event : (Frame.Run.events root.run)[k]? = some ev) :
     ∃ outer, hist.points[X.length + k]? =

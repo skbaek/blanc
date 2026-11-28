@@ -188,15 +188,6 @@ theorem poolStoreOn_extend {S S' : List Bytes} {w : World} (hsub : ∀ x ∈ S, 
     rw [show (1 + (0 : Fin 2).val) = 1 from rfl, show (1 + (1 : Fin 2).val) = 2 from rfl,
       zero_of_fresh hf hx (j := 1) (by omega) hn, zero_of_fresh hf hx (j := 2) (by omega) hn]
 
-/-- The old masked fields for a holder or pool newly parsed by the target list are zero. -/
-def ParseZero (S T : List Bytes) (w : World) : Prop :=
-  (∀ h ∈ claimHoldersOf T, h ∉ claimHoldersOf S →
-    ∀ c : Address, claimOuterPre h c ∈ S → claimBalance w c h = 0) ∧
-  (∀ key ∈ poolKeysOf T, key ∉ poolKeysOf S →
-    (viewOn S w key).sqrtPrice = 0 ∧
-      (∀ t, ((viewOn S w key).ticks t).liquidityGross = 0) ∧
-      ∀ k, ((poolStoreOn S w key).positions k).liquidity = 0)
-
 /-- A nonzero stored word would have an origin with every ancestor in the old hash prefix.
 The target parser supplies the queried ancestors to the finite separation premise. -/
 theorem parseZero_of_storeOrigin {H S T P : List Bytes} {w : World}

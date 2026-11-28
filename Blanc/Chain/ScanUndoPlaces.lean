@@ -1,4 +1,5 @@
 import Blanc.Chain.ScanUndo
+import Blanc.Chain.ScanAllow
 import Blanc.Chain.SpineBridgeFacts
 import Blanc.Chain.SiteFacts
 
@@ -353,30 +354,31 @@ theorem exit_point_shape (hist : History) (j : Nat) (pt : Point) (hj : hist.poin
   dsimp only
   split <;> exact ⟨rfl, rfl⟩
 
-/-! ## An undone child, at the places -/
+/-! ## The call and return, at the places -/
 
-/-- **An undone child's return boundary, at the places of a history** (any holder, token, balance
-reader, start). At a kept return boundary `b` reached by an undoing: the call's site is a kept place
-`a < b` whose visit `w` is a call whose child ran code and whose settlement does not commit; `b`
-holds the world the caller resumes with; the same frames are open at both; every place strictly
-between is unkept; and the scan at `b` holds exactly the entries below the site's own (allowances
-included), having closed, after markers, an entry with the core of the site's own; at `a` the
-scan's closed entries are markers. -/
-theorem undo_scan (m tok : Address) (bal : World → Nat) (start : Nat) (hist : History) (b : hist.Place)
-    (hc : (hist.pt b).closes = true) (hres : (hist.pt b).restored = true) (hk : (hist.pt b).kept = true) :
+/-- At a kept return the scan closes precisely the returning call's entry after its markers.
+All intervening places are descendants of the call site. A restored return restores the prior
+allowances and all intervening places are unkept. -/
+theorem kept_return_scan (m tok : Address) (bal : World → Nat) (start : Nat) (hist : History)
+    (b : hist.Place) (hc : (hist.pt b).closes = true) (hk : (hist.pt b).kept = true) :
     ∃ (a : hist.Place) (w : Frame.Run.Visit) (f : Frame) (cr : Frame.Running) (raw : Except Fault Frame.Exit)
       (pc : Nat) (st : Frame.State),
       a < b ∧ (hist.pt a).visit = some w ∧ w.node.head = .callRan f cr raw pc st ∧
-      Frame.settlementCommits f raw = false ∧ (hist.pt a).kept = true ∧
+      (hist.pt b).restored = !Frame.settlementCommits f raw ∧ (hist.pt a).kept = true ∧
       hist.world b = st.world ∧ (hist.pt b).openFrames = (hist.pt a).openFrames ∧
-      (∀ j : hist.Place, a < j → j < b → (hist.pt j).kept = false ∧ (hist.pt j).tip = false ∧
+      (hist.pt b).path = some w.path ∧
+      (∀ j : hist.Place, a < j → j < b → ∃ path, (hist.pt j).path = some path ∧ w.path.length < path.length) ∧
+      ((hist.pt b).restored = true → ∀ j : hist.Place, a < j → j < b →
+        (hist.pt j).kept = false ∧ (hist.pt j).tip = false ∧
         ∀ v, (hist.pt j).visit = some v → v.kept = false) ∧
       ∃ (e : Open) (T1 M1 : List Open) (e1 : Open),
         (scanAt m tok bal start hist.points a.val).stack = e :: T1 ∧
         (∀ x ∈ (scanAt m tok bal start hist.points a.val).closed, x.sp.atEntry = true) ∧
-        (scanAt m tok bal start hist.points b.val).stack = T1 ∧
+        ((hist.pt b).restored = true → (scanAt m tok bal start hist.points b.val).stack = T1) ∧
         (scanAt m tok bal start hist.points b.val).closed = M1 ++ [e1] ∧
-        (∀ x ∈ M1, x.sp.atEntry = true) ∧ e1.core = e.core ∧ e.sp.atEntry = false := by
+        (∀ x ∈ M1, x.sp.atEntry = true) ∧ e1.core = e.core ∧ e.sp.atEntry = false ∧
+        e1.site = a.val ∧ e1.siteCtx = w.node.start.context ∧ spawnOf w = some e1.sp ∧
+        (∀ x ∈ (scanAt m tok bal start hist.points b.val).stack, x.sp.atEntry = false) := by
   obtain ⟨X, Y, bn, root, hsplit, hXle, w, hEk, o, hpt⟩ :=
     exit_in_root hist b.val (hist.pt b) (getElem?_pt hist b) hc
   set c := Frame.settlementCommits root.frame root.outcome with hcdef
@@ -437,13 +439,9 @@ theorem undo_scan (m tok : Address) (bal : World → Nat) (start : Nat) (hist : 
   have hw2 : ptw.closes = false := rfl
   have hw3 : ptw.kept = (w.kept && c) := rfl
   have hw4 : ptw.openFrames = w.node.start.context :: w.enclosing := rfl
-  obtain ⟨e1w, e2w, e3w, e4w, -, -, e7w, -⟩ := eventPoint_exit_ran bn c o2 w hhead
+  obtain ⟨e1w, e2w, e3w, e4w, -, e6w, -, -⟩ := eventPoint_exit_ran bn c o2 w hhead
   have he5 : pte.openFrames = w.node.start.context :: w.enclosing := by
     simp only [hpte, eventPoint, hhead]
-  have hcom : Frame.settlementCommits f raw = false := by
-    have := hres
-    rw [hpb, e4w] at this
-    simpa only [Bool.not_eq_true'] using this
   -- the scans
   have hscanA : scanAt m tok bal start hist.points a.val = arrive m tok bal start (A.foldl (arrive m tok bal start) {}) ptw := by
     unfold scanAt
@@ -482,12 +480,10 @@ theorem undo_scan (m tok : Address) (bal : World → Nat) (start : Nat) (hist : 
   obtain ⟨Mc, Tc, hc1, hc2, hc3, hc4⟩ := coreKeep cn.run cn.exit rfl m tok bal start bn c (w.path ++ [cnt])
     flag true (w.node.start.context :: w.enclosing) 0 o1 (scanAt m tok bal start hist.points a.val) [] (e :: T1)
     hstA (nil_all_open _) hall
-  obtain ⟨M1, e1, he1, hcl, hM1, -, -, hrest⟩ := exit_after_child m tok bal start (pt := pte) hc1 hc2 hc3 hc4
+  obtain ⟨M1, e1, he1, hcl, hM1, hstack, -, hrest⟩ := exit_after_child m tok bal start (pt := pte) hc1 hc2 hc3 hc4
     rfl e2w e3w
-  refine ⟨a, w, f, cr, raw, pc, st, hab, by rw [hpa]; exact hw1, hhead, hcom, by rw [hpa, hw3]; exact hkw,
-    by unfold History.world; rw [hpb, e1w], by rw [hpb, hpa, he5, hw4], ?_,
-    e, T1, M1, e1, hstA, ?_, ?_, ?_, hM1, he1, rfl⟩
-  · intro j haj hjb
+  have childPoint (j : hist.Place) (haj : a < j) (hjb : j < b) :
+      ∃ o' ev, ev ∈ childE ∧ hist.pt j = (eventPoint bn c o' ev).1 := by
     have hjv : j.val - A.length - 1 < Pc.length := by
       have h1 : A.length < j.val := haj
       have h2 : j.val < b.val := hjb
@@ -497,10 +493,24 @@ theorem undo_scan (m tok : Address) (bal : World → Nat) (start : Nat) (hist : 
       show j.val - A.length = (j.val - A.length - 1) + 1 by have : A.length < j.val := haj; omega,
       List.getElem?_cons_succ, List.getElem?_append_left hjv] at h
     obtain ⟨o', ev, hev, hpe⟩ := eventPoints_getElem bn c childE o1 _ _ h
+    exact ⟨o', ev, List.mem_of_getElem? hev, hpe⟩
+  refine ⟨a, w, f, cr, raw, pc, st, hab, by rw [hpa]; exact hw1, hhead, hpb ▸ e4w,
+    by rw [hpa, hw3]; exact hkw, by unfold History.world; rw [hpb, e1w], by rw [hpb, hpa, he5, hw4],
+    hpb ▸ e6w, ?_, ?_, e, T1, M1, e1, hstA, ?_, ?_, ?_, hM1, he1, rfl, ?_, ?_, ?_, ?_⟩
+  · intro j haj hjb
+    obtain ⟨o', ev, hev, hpe⟩ := childPoint j haj hjb
+    have hdeep := (eventsFrom_paths cn.run _ _ _ _ _ ev hev).length_le
+    rw [List.length_append, List.length_singleton] at hdeep
+    exact ⟨eventPath ev, (congrArg Point.path hpe).trans (eventPoint_path _ _ _ _), by omega⟩
+  · intro hres j haj hjb
+    have hcom : Frame.settlementCommits f raw = false := by
+      rw [hpb, e4w] at hres
+      simpa only [Bool.not_eq_true'] using hres
+    obtain ⟨o', ev, hev, hpe⟩ := childPoint j haj hjb
     have hevk : eventKept ev = false := by
       cases hk2 : eventKept ev
       · rfl
-      · have hf := eventsFrom_kept cn.run cn.exit rfl _ _ _ _ _ ev (List.mem_of_getElem? hev) hk2
+      · have hf := eventsFrom_kept cn.run cn.exit rfl _ _ _ _ _ ev hev hk2
         rw [Bool.and_eq_true_iff, hcom] at hf
         cases hf.2
     refine ⟨?_, ?_, fun v hv => ?_⟩
@@ -517,8 +527,45 @@ theorem undo_scan (m tok : Address) (bal : World → Nat) (start : Nat) (hist : 
       obtain ⟨rfl, -⟩ := eventPoint_visit bn c o' ev v hv
       exact hevk
   · rw [hscanA, hcla]; exact atEntry_of_core hM1a true hM0
-  · rw [hscanB]; exact hrest (by rw [← hpb]; exact hres)
+  · intro hres
+    rw [hscanB]; exact hrest (by rw [← hpb]; exact hres)
   · rw [hscanB]; exact hcl
+  · have hAeq : hist.points.take a.val = A := by
+      change hist.points.take A.length = A
+      rw [hpts]
+      exact List.take_left' rfl
+    have hpos := scanBefore_pos m tok bal start hist.points a.val (Nat.le_of_lt a.isLt)
+    unfold scanBefore at hpos
+    rw [hAeq] at hpos
+    exact (congrArg Open.site he1).trans hpos
+  · exact congrArg Open.siteCtx he1
+  · rw [← Open.core_sp e1, he1, Open.core_sp e]
+    exact hsp
+  · rw [hscanB]
+    exact hstack
+
+/-- On an undone return, the earlier allowances are restored and the child's places are unkept. -/
+theorem undo_scan (m tok : Address) (bal : World → Nat) (start : Nat) (hist : History) (b : hist.Place)
+    (hc : (hist.pt b).closes = true) (hres : (hist.pt b).restored = true) (hk : (hist.pt b).kept = true) :
+    ∃ (a : hist.Place) (w : Frame.Run.Visit) (f : Frame) (cr : Frame.Running) (raw : Except Fault Frame.Exit)
+      (pc : Nat) (st : Frame.State),
+      a < b ∧ (hist.pt a).visit = some w ∧ w.node.head = .callRan f cr raw pc st ∧
+      Frame.settlementCommits f raw = false ∧ (hist.pt a).kept = true ∧
+      hist.world b = st.world ∧ (hist.pt b).openFrames = (hist.pt a).openFrames ∧
+      (∀ j : hist.Place, a < j → j < b → (hist.pt j).kept = false ∧ (hist.pt j).tip = false ∧
+        ∀ v, (hist.pt j).visit = some v → v.kept = false) ∧
+      ∃ (e : Open) (T1 M1 : List Open) (e1 : Open),
+        (scanAt m tok bal start hist.points a.val).stack = e :: T1 ∧
+        (∀ x ∈ (scanAt m tok bal start hist.points a.val).closed, x.sp.atEntry = true) ∧
+        (scanAt m tok bal start hist.points b.val).stack = T1 ∧
+        (scanAt m tok bal start hist.points b.val).closed = M1 ++ [e1] ∧
+        (∀ x ∈ M1, x.sp.atEntry = true) ∧ e1.core = e.core ∧ e.sp.atEntry = false := by
+  obtain ⟨a, w, f, cr, raw, pc, st, hab, hv, hhead, hr, hkept, hw, hf, _, _, hin,
+    e, T, M, e1, ha, hacl, hstack, hcl, hm, he, hne, _, _, _, _⟩ := kept_return_scan m tok bal start hist b hc hk
+  have hcom := hr.symm
+  rw [hres, Bool.not_eq_true'] at hcom
+  exact ⟨a, w, f, cr, raw, pc, st, hab, hv, hhead, hcom, hkept, hw, hf, hin hres,
+    e, T, M, e1, ha, hacl, hstack hres, hcl, hm, he, hne⟩
 
 
 /-! ## The world an undone child leaves -/

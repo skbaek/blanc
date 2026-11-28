@@ -100,7 +100,7 @@ structure RootCodeAt (root : Root) (a : Address) (code : ByteArray) : Prop where
   pcZero : root.running.pc = 0
   noStateGas : root.running.context.block.rules.stateGas = none
 
-private theorem enterWith_keeps_code {a : Address} {code : ByteArray} {f : Frame}
+theorem enterWith_keeps_code {a : Address} {code : ByteArray} {f : Frame}
     {start : Frame.State} {r : Frame.Running}
     (hsize : code.size ≠ 0) (hc : f.checkpoint.world.state.getCode a = code)
     (hdep : f.message.kind = .call ∨ f.message.context.recipient ≠ a)

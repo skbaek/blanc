@@ -1,6 +1,7 @@
 import Blanc.Uniswap.V4.Proof.FeeCallbackLocation
-import Blanc.Uniswap.V4.Proof.SolvencyStepAssembly
+import Blanc.Uniswap.V4.Proof.NextWorldsHistory
 import Blanc.Uniswap.V4.Proof.OwedFrames
+import Blanc.Uniswap.V4.Proof.OwedCodeHistory
 import Blanc.Uniswap.V4.Proof.OwedSizes
 import Blanc.Lift.UniswapV4.PoolManager.FeeWalkFacts
 import Blanc.Lift.UniswapV4.PoolManager.FeeSwapKeyFacts
@@ -248,20 +249,23 @@ theorem feeHistory_of_hops (hobs : FeeObservedBoundaryStatement) (hhop : FeeHopS
   unfold feeGrowthInside
   exact (growth_iff _ _ _ (feeGrowthInsideAt_lt _ _ _ _ _)).mpr hg'
 
-/-- Fee accrual from the remaining swap, donation and growth walks, the history-wide code and world
-preservation obligations, and the fee hop between consecutive boundaries. -/
-theorem fees_accrue_of_walks_and_hops (hswap : SwapRefines) (hdon : DonateRefines) (hgrowth : GrowthFrame)
-    (hinterface : InterfaceHyps) (hcode : ManagerCodeStatement)
-    (stored : ManagerStoredCodeStatement) (worlds : NextWorldsStatement)
+/-- Fee accrual from the swap, donation and growth walks and fee hops between consecutive boundaries. -/
+theorem fees_accrue_of_segments_and_hops (hswap : SwapRefines) (hdon : DonateRefines) (hgrowth : GrowthFrame)
+    (rules : SegmentRulesDone)
     (hhops : FeeHopStatement) : v4_fees_accrue := by
-  have hghost := ghostInduction_of_worlds stored worlds
-  have howed : OwedFacts :=
-    ⟨⟨hcode, solvency_entryNotCall, solvency_resumeNotCall⟩, Owed.history_owed_facts⟩
+  have hcode := Owed.manager_code_statement
+  have hghost := ghostInduction_of_segments Owed.manager_stored_code_statement nextWorlds_history
   exact fees_accrue_of_interface hswap hdon hgrowth Owed.frame_sized
     fee_swapKeyHashed keyOfPre_holds
     (Owed.kept_manager_frames (Owed.manager_frames hcode))
-    (ghostAt_of_induction hghost hinterface howed) (unattributedAt_of_induction hghost hinterface howed)
+    (ghostAt_of_induction hghost rules solvency_owed_facts)
+    (unattributedAt_of_induction hghost rules solvency_owed_facts)
     fee_entryNotCall fee_entryNotFinish
     (feeHistory_of_hops (feeObservedBoundary_of_callback beforeCallback_located) hhops)
+
+/-- Fee accrual from the complete solvency interface and the fee walks. -/
+theorem fees_accrue_of_walks_and_hops (hswap : SwapRefines) (hdon : DonateRefines) (hgrowth : GrowthFrame)
+    (interface : InterfaceHyps) (hops : FeeHopStatement) : v4_fees_accrue :=
+  fees_accrue_of_segments_and_hops hswap hdon hgrowth interface.1 hops
 
 end Blanc.V4.Proof

@@ -1,6 +1,6 @@
 import Blanc.Chain.CodeHistoryRoute
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
-import Blanc.Uniswap.V4.CreationCodeEq
+import Blanc.Uniswap.V4.Proof.Solvency
 
 /-!
 # Manager code identity inside a root
@@ -26,13 +26,10 @@ private theorem managerCode_longer_than_designator : eoaDelegatedCodeLength < ma
 theorem managerCode_not_designator : ¬ isValidDelegation managerCode :=
   fun h => (Nat.ne_of_gt managerCode_longer_than_designator) h.1
 
-private theorem managerCode_nonempty : managerCode.size ≠ 0 :=
-  Nat.ne_of_gt (Nat.zero_le _ |>.trans_lt managerCode_longer_than_designator)
-
-private def ManagerSpineSafe (F : Frame.Run.Node) : Prop :=
+def ManagerSpineSafe (F : Frame.Run.Node) : Prop :=
   ∀ n ∈ Frame.Run.spine F.run, n.start.context.recipient = manager → NoDelegateOrDestruct n
 
-private theorem manager_spine_safe {F : Frame.Run.Node} (hpc : F.start.pc = 0)
+theorem manager_spine_safe {F : Frame.Run.Node} (hpc : F.start.pc = 0)
     (hcode : F.start.context.recipient = manager → F.start.context.code = managerCode) :
     ManagerSpineSafe F := by
   intro n hn hrecipient
@@ -48,10 +45,10 @@ private theorem child_executing_code {r cr : Frame.Running} {child : Frame} {p :
     cr.context.recipient = manager → cr.context.code = managerCode := by
   rw [Frame.enter_run_context he]
   intro ha
-  exact spawn_code_at_recipient hs hn ha managerCode_nonempty hstore managerCode_not_designator
+  exact spawn_code_at_recipient hs hn ha managerCode_size_ne hstore managerCode_not_designator
     (fun h => (hsafe h).2) (fun h => (hsafe h).1)
 
-private theorem frame_visit_manager_code {r : Frame.Running} {out : Except Fault Frame.Exit}
+theorem frame_visit_manager_code {r : Frame.Running} {out : Except Fault Frame.Exit}
     (t : Frame.Run r (.exit out)) (hn : r.context.block.rules.stateGas = none)
     (hstore : r.state.world.state.getCode manager = managerCode)
     (hctx : r.context.recipient = manager → r.context.code = managerCode)
@@ -63,7 +60,7 @@ private theorem frame_visit_manager_code {r : Frame.Running} {out : Except Fault
   have hc : (r.state.world.state.get manager).code.size ≠ 0 := by
     change (r.state.world.state.getCode manager).size ≠ 0
     rw [hstore]
-    exact managerCode_nonempty
+    exact managerCode_size_ne
   cases t with
   | halt | callDoneEnd =>
     simp only [Frame.Run.eventsFrom, List.mem_singleton, Frame.Run.Event.visit.injEq] at hv
@@ -83,7 +80,7 @@ private theorem frame_visit_manager_code {r : Frame.Running} {out : Except Fault
     rcases List.mem_cons.mp hv with here | hv
     · cases here
       exact ⟨hctx hvrecipient, hsafe _ (by rw [Frame.Run.spine]; exact List.mem_cons_self) hvrecipient⟩
-    · have hnext := spawn_resume_done_code managerCode_nonempty hstore hs he hres
+    · have hnext := spawn_resume_done_code managerCode_size_ne hstore hs he hres
       exact frame_visit_manager_code rest hn hnext hctx
         (fun n hm => hsafe n (by rw [Frame.Run.spine]; exact List.mem_cons_of_mem _ hm))
         path kept false enc (counter + 1) hv hvrecipient
@@ -105,8 +102,8 @@ private theorem frame_visit_manager_code {r : Frame.Running} {out : Except Fault
           (kept && Frame.settlementCommits f raw) true (r.context :: enc) 0 hv hvrecipient
       · rcases List.mem_cons.mp hv with here | hv
         · cases here
-        · have hraw := (frame_events_keep_code child managerCode_nonempty hchild [] true true [] 0).1
-          have hnext := spawn_resume_ran_code managerCode_nonempty hstore hs hraw hres
+        · have hraw := (frame_events_keep_code child managerCode_size_ne hchild [] true true [] 0).1
+          have hnext := spawn_resume_ran_code managerCode_size_ne hstore hs hraw hres
           exact frame_visit_manager_code rest hn hnext hctx
             (fun n hm => hsafe n (by rw [Frame.Run.spine]; exact List.mem_cons_of_mem _ hm))
             path kept false enc (counter + 1) hv hvrecipient
@@ -153,8 +150,8 @@ theorem manager_code_in_operation_root {block : BlockContext} {q : Jaune.Body.Pr
     (∀ b point, point ∈ rootPoints b root → point.world.state.getCode manager = managerCode) ∧
       ∀ v ∈ root.run.visits, RunsAs manager v.node.start.context = true →
         v.node.start.context.code = managerCode ∧ NoDelegateOrDestruct v.node := by
-  have hroot := stepRun_root_code managerCode_nonempty managerCode_not_designator hn hc hop hr
-  exact ⟨fun b => root_points_keep_code root b managerCode_nonempty hroot.checkpoint hroot.entry hroot.depositOther,
+  have hroot := stepRun_root_code managerCode_size_ne managerCode_not_designator hn hc hop hr
+  exact ⟨fun b => root_points_keep_code root b managerCode_size_ne hroot.checkpoint hroot.entry hroot.depositOther,
     fun _ hv ha => manager_code_in_root hroot hv ha⟩
 
 end Blanc.V4.Proof.Owed

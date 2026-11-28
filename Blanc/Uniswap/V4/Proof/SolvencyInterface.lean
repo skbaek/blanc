@@ -128,11 +128,21 @@ structure SegmentEffectStatic (F : Frame.Run.Node) (S : List Bytes) (prev : Opti
 
 /-! ## 3. The hypotheses the walks discharge -/
 
+/-- The old masked fields for a holder or pool newly parsed by the target list are zero. -/
+def ParseZero (S T : List Bytes) (w : World) : Prop :=
+  (∀ h ∈ claimHoldersOf T, h ∉ claimHoldersOf S →
+    ∀ c : Address, claimOuterPre h c ∈ S → claimBalance w c h = 0) ∧
+  (∀ key ∈ poolKeysOf T, key ∉ poolKeysOf S →
+    (viewOn S w key).sqrtPrice = 0 ∧
+      (∀ t, ((viewOn S w key).ticks t).liquidityGross = 0) ∧
+      ∀ k, ((poolStoreOn S w key).positions k).liquidity = 0)
+
 /-- **The segment hypothesis, corrected.** For every finished frame `F` of the manager whose static
 calls keep the protected accounts and whose sizes fit, every segment `n … m` of its spine (started
 as `SegStartDone` says), every list `S` of preimages and every ghost related to the world at the
 start: if the preimages are hash-separated, and those the segment hashes first (none of them a
-constant's string) have zero words at the start, then some ghost is related to the world at the end
+constant's string) have zero words at the start, and old records newly exposed by parsing are zero,
+then some ghost is related to the world at the end
 over the extended list, and the segment does what `SegmentEffectStatic` says. -/
 def SegmentRulesDone : Prop :=
   ∀ (F : Frame.Run.Node) (S : List Bytes) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) (G : Ghost),
@@ -140,6 +150,7 @@ def SegmentRulesDone : Prop :=
     SegStartDone F prev n → SegEndN n m →
     PreApart (S ++ segPreN n m ++ constantPres) →
     FreshZero S (segPreN n m) (nodeWorldN n) →
+    ParseZero S (S ++ segPreN n m) (nodeWorldN n) →
     RelOn S (nodeWorldN n) G →
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G'
 

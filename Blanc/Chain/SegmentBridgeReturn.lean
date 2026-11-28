@@ -12,8 +12,8 @@ namespace Blanc.Chain
 
 open Jaune
 
-/-- A kept return locates its caller, the node of the child call, and the
-resumption node. The world of the return is the latter's start world. -/
+/-- A kept return locates its caller, the earlier child call, and the resumption node.
+The world of the return is the latter's start world. -/
 theorem return_on_spine (hist : History) (a : hist.Place)
     (hnext : a.val + 1 < hist.points.length)
     (hclose : (hist.pt a).closes = true) (hkept : (hist.pt a).kept = true) :
@@ -26,7 +26,11 @@ theorem return_on_spine (hist : History) (a : hist.Place)
       a.val + 1 = entryAt.val + d ∧
       a.val = entryAt.val + segStartOff (Frame.Run.spine entry.node.run) (spinePos entry.node.run) i ∧
       hist.world a = n.start.state.world ∧
-      (hist.pt a).frame = some entry.node.start.context ∧ (hist.pt a).path = some entry.path := by
+      (hist.pt a).frame = some entry.node.start.context ∧ (hist.pt a).path = some entry.path ∧
+      ∃ (j : hist.Place) (w : Frame.Run.Visit), entryAt ≤ j ∧ j < a ∧
+        (hist.pt j).visit = some w ∧ w.node = prev ∧ w.path = entry.path ∧
+        ∀ l : hist.Place, j < l → l < a →
+          ∃ path, (hist.pt l).path = some path ∧ w.path.length < path.length := by
   let b : hist.Place := ⟨a.val + 1, hnext⟩
   obtain ⟨v, hv, hf⟩ := (point_pairs hist a b rfl).closes hclose hkept
   obtain ⟨entryAt, entry, d, offset, he, hs, i, hn, hd, vEq⟩ := visit_on_spine hist b v hv
@@ -65,14 +69,14 @@ theorem return_on_spine (hist : History) (a : hist.Place)
       rw [idx, getElem?_pt hist a, Option.some.injEq] at wherePt
       rw [← wherePt, hclose] at noClose
       cases noClose
-  obtain ⟨dist, ⟨pt, wherePt, _, _, world, frame, path, keptEntry, _, _⟩, _⟩ := step.2 ran
+  obtain ⟨dist, ⟨pt, wherePt, _, _, world, frame, path, keptEntry, _, _⟩, inside⟩ := step.2 ran
   have idx : entryAt.val + d - 1 = a.val := by
     change entryAt.val + d = a.val + 1 at offset
     omega
   rw [idx, getElem?_pt hist a, Option.some.injEq] at wherePt
   refine ⟨entryAt, entry, i, d, prev, v.node, he, hs, keptEntry.symm.trans (wherePt ▸ hkept), hpos, hp, ran, hn,
     spine_next entry.node.run (i - 1) prev v.node hp hn', hd, offset.symm, ?_,
-    ?_, wherePt ▸ frame, wherePt ▸ path⟩
+    ?_, wherePt ▸ frame, wherePt ▸ path, ?_⟩
   · have hmap : (sp[i - 1]?.map IsRanCall) = some true := by rw [hp, Option.map_some, ran]
     unfold segStartOff
     rw [ite_eq_left ⟨hpos, hmap⟩, hd, Option.getD_some]
@@ -80,5 +84,20 @@ theorem return_on_spine (hist : History) (a : hist.Place)
   · unfold History.world
     rw [wherePt]
     exact world
+  · obtain ⟨sitePt, hsite, hw, _, _, _, _, _, _, _⟩ := hvis (i - 1) prev d0 hp hd0
+    let j : hist.Place := ⟨entryAt.val + d0, (List.getElem?_eq_some_iff.mp hsite).1⟩
+    have hj : hist.pt j = sitePt := pt_of_getElem? hsite _
+    refine ⟨j, spineVisit prev entry.path entry.kept true entry.enclosing (i - 1),
+      ?_, ?_, hj ▸ hw, rfl, rfl, ?_⟩
+    · change entryAt.val ≤ entryAt.val + d0
+      omega
+    · change entryAt.val + d0 < a.val
+      omega
+    · intro l hjl hla
+      have h1 : entryAt.val + d0 < l.val := hjl
+      have h2 : l.val + 1 < entryAt.val + d := by have h : l.val < a.val := hla; omega
+      obtain ⟨atL, pathL, hL, hpath, hdeep, _⟩ := inside l.val h1 h2
+      have eq : hist.pt l = atL := pt_of_getElem? hL _
+      exact ⟨pathL, eq ▸ hpath, hdeep⟩
 
 end Blanc.Chain

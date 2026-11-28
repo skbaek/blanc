@@ -325,14 +325,14 @@ theorem stepRollback_ghost {hist : History} {p q a b : hist.Place} {L : Finset B
 
 /-- **The token undo step**: an undoing is an undone child's return
 boundary or a rollback. -/
-theorem stepUndo_token : StepUndoTokenStatement := by
+theorem stepUndo_token {rules : Prop} : StepUndoTokenStatement rules := by
   intro _ _ hist c p q a b L _ hres
   cases hc : (hist.pt b).closes
   · exact stepRollback_token hc hres
   · exact stepUndoChild_token hc hres
 
 /-- **The ether undo step.** -/
-theorem stepUndo_ether : StepUndoEtherStatement := by
+theorem stepUndo_ether {rules : Prop} : StepUndoEtherStatement rules := by
   intro _ _ hist p q a b L _ hres
   cases hc : (hist.pt b).closes
   · exact stepRollback_ether hc hres

@@ -146,6 +146,36 @@ structure RuleBook.Obeys (B : RuleBook) (pts : List Point) (p q : Nat) : Prop wh
     IsBalanceQuery holder B.token.addr e.siteCtx e.sp →
     ∀ x, decodedWord? e.sp.result = some x → x = B.token.balance e.sp.child.enteredWorld holder
 
+/-- Conditions on this pool's account throughout the span. A token can implement additional
+ways for its other holders to pay or grant allowances. -/
+structure RuleBook.PoolRules (B : RuleBook) (pts : List Point) (p q : Nat) : Prop where
+  covered : ∀ j pt, p ≤ j → j ≤ q → pts[j]? = some pt → B.covers pt.world
+  outsideNoErase : ∀ t : Arrival pts p q, t.after.restored = false →
+    t.before.openFrames = [] → t.after.openFrames = [] →
+    ∀ a ∈ B.token.reads ++ B.allowanceReads,
+      t.before.world.state.contains a = true → t.after.world.state.contains a = true
+  initial : ∀ spender, B.allowance (worldAt pts p) manager spender = 0
+  debitBy : ∀ t : Arrival pts p q, t.after.restored = false →
+    B.token.balance t.after.world manager < B.token.balance t.before.world manager →
+    ∃ actor, B.Actor pts (B.scan pts p t.index manager) t.before actor ∧
+      (actor = manager ∨ 0 < B.allowance t.before.world manager actor)
+  approveBy : ∀ (t : Arrival pts p q) spender, t.after.restored = false →
+    B.allowance t.before.world manager spender < B.allowance t.after.world manager spender →
+    B.Actor pts (B.scan pts p t.index manager) t.before manager
+  transferMost : ∀ (t : Arrival pts p q) remaining, t.after.restored = false →
+    innermostAllow (B.scan pts p t.index manager).stack = some remaining →
+    B.token.balance t.before.world manager - B.token.balance t.after.world manager ≤ remaining
+  othersSafe : ∀ (t : Arrival pts p q) role, t.after.restored = false →
+    B.ManagerCall pts (B.scan pts p t.index manager) role → role.isTransfer = false →
+    B.token.balance t.before.world manager ≤ B.token.balance t.after.world manager
+  noAllowRaise : ∀ (t : Arrival pts p q) role spender, t.after.restored = false →
+    B.ManagerCall pts (B.scan pts p t.index manager) role →
+    B.allowance t.after.world manager spender ≤ B.allowance t.before.world manager spender
+  balanceTrue : ∀ j after e, p < j → j ≤ q → pts[j]? = some after →
+    e ∈ (B.scan pts p (j + 1) manager).closed → p ≤ e.site →
+    IsBalanceQuery manager B.token.addr e.siteCtx e.sp →
+    ∀ x, decodedWord? e.sp.result = some x → x = B.token.balance e.sp.child.enteredWorld manager
+
 /-- The F6 reader covers the chosen span, starts with zero spender allowances from the manager,
 and records no recovery of the manager's address in the token's execution. The claim that the
 manager never answers a validation query belongs to the manager's own code. -/
@@ -154,12 +184,16 @@ structure RuleBook.Applies (B : RuleBook) (pts : List Point) (p q : Nat) : Prop 
   noApproval : ∀ spender, B.allowance (worldAt pts p) manager spender = 0
   noRecovery : ∀ k v sp, p ≤ k → k < q → CallAt pts k v sp → ¬ B.Recovers v sp manager
 
-/-- The code obligations about the manager, to be proved from its deployment and actual runs. -/
-structure RuleBook.ManagerFacts (B : RuleBook) (pts : List Point) (p q : Nat) : Prop where
+/-- The deployed manager’s outgoing calls and the absence of transactions sent from it. -/
+structure RuleBook.CallFacts (_B : RuleBook) (pts : List Point) (p q : Nat) : Prop where
   classifies : ∀ k v sp, p ≤ k → k < q → CallAt pts k v sp →
     v.node.start.context.recipient = manager → ∃ role : Sent, role.Matches v sp
   noRootCaller : ∀ k pt ctx, p ≤ k → k < q → pts[k]? = some pt →
     pt.openFrames.getLast? = some ctx → ctx.caller ≠ manager
+
+/-- The code obligations needed by the earlier general-holder formulation. -/
+structure RuleBook.ManagerFacts (B : RuleBook) (pts : List Point) (p q : Nat) : Prop
+    extends B.CallFacts pts p q where
   noValidation : ∀ k v sp, p ≤ k → k < q → CallAt pts k v sp → ¬ B.Validates v sp manager
 
 /-- The scan premise on a point span. The same statement applies to an actual transaction's
@@ -189,13 +223,13 @@ manager's root and through the chosen stop. -/
 def v4_rule_book_execution : Prop :=
   ∀ (hist : History) (B : RuleBook) (p q : hist.Place),
     ManagerRooted hist p → p ≤ q →
-    B.ManagerFacts hist.points p.val q.val ∧ B.ScanFacts hist.points p.val q.val
+    B.CallFacts hist.points p.val q.val ∧ B.ScanFacts hist.points p.val q.val
 
-/-- The unfrozen F6 headline. It instantiates the frozen F4 inequality with the book's reader. -/
+/-- Pool solvency for a token whose debits and spending permissions obey the rules for the manager account. -/
 def v4_solvent_by_rules : Prop :=
   ∀ (hist : History) (B : RuleBook) (p q : hist.Place),
     ManagerRooted hist p → p ≤ q → hist.Observed q → Locked (hist.world q) →
-    B.Applies hist.points p.val q.val →
+    B.PoolRules hist.points p.val q.val →
     ∀ (holders : Finset Address) (positions : Finset Pos),
       HashesApart hist p q (listedPre B.token.addr holders positions) →
       obligations (hist.world q) B.token.addr holders positions ≤ B.token.balance (hist.world q) manager
