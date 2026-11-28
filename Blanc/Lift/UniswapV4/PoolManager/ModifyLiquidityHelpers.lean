@@ -1940,7 +1940,21 @@ private theorem c139_revert_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.
       cases hm_eq
       exact False.elim (hs'.false_of_alwaysHalts rfl)
 
-private theorem c139_success_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+/-- The return buffer holds the exact length and bytes supplied by the child. -/
+structure HookReplyImage (M : Memory) (p : Nat) (out : Bytes) : Prop where
+  length : (M.wordAt p).toNat = out.length
+  bytes : (M.read (p + 32) out.length).1 = out
+
+private theorem hookReplyImage_write {M N : Memory} {p : Nat} {out : Bytes}
+    (bound : out.length < 2^256)
+    (eq : N.ByteEq ((M.write p out.length.toU256.toBytes).write (p + 32) out)) : HookReplyImage N p out := by
+  constructor
+  · rw [Memory.wordAt_eq_of_byteEq eq, Memory.wordAt_write_disjoint _ p _ _ (.inr (by omega)),
+      Memory.wordAt_write_self, U256.toNat_toU256_of_lt bound]
+  · rw [Memory.read_eq_of_byteEq eq, Memory.read_write_exact]
+
+/-- On the successful child branch, the helper returns the actual pointer and its reply bytes. -/
+theorem c139_success_reply {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P : Frame.Run.Node → Prop} {ctx : CallContext} {a0 a1 retAddr ptr20 : U256}
     {rest : List U256} {mem : Memory}
     (hs : SFunc.RunSpine cert nd t_3f3d_c139 endN) (hc : nd.start.context = ctx)
@@ -1951,9 +1965,10 @@ private theorem c139_success_spec {nd : Frame.Run.Node} {endN : Option Frame.Run
     (hfmp_hi : (mem.wordAt 0x40).toNat < 2 ^ 200) :
     SpineSeg P
       (fun mid =>
-        (∃ rv : U256, mid.start.state.stack = rv :: rest) ∧
+        mid.start.state.stack = mem.wordAt 64 :: rest ∧
         mid.start.state.memory.AgreeOn 0x80 0x1c0 mem ∧
-        0x1c0 ≤ (mid.start.state.memory.wordAt 0x40).toNat)
+        0x1c0 ≤ (mid.start.state.memory.wordAt 0x40).toNat ∧
+        HookReplyImage mid.start.state.memory (mem.wordAt 64).toNat nd.start.state.machine.returnData)
       nd endN := by
   set rd := nd.start.state.machine.returnData
   dsimp only [t_3f3d_c139] at hs
@@ -2045,7 +2060,7 @@ private theorem c139_success_spec {nd : Frame.Run.Node} {endN : Option Frame.Run
           fmp.toNat rd.length.toU256.toBytes).write
           (fmp + Bytes.toU256 [0x20]).toNat (rd.sliceD (Bytes.toU256 []).toNat
             rd.length.toU256.toNat 0))) →
-      m.AgreeOn 0x80 0x1c0 mem ∧ 0x1c0 ≤ (m.wordAt 0x40).toNat := by
+      m.AgreeOn 0x80 0x1c0 mem ∧ 0x1c0 ≤ (m.wordAt 0x40).toNat ∧ HookReplyImage m fmp.toNat rd := by
     intro m hm_eq
     have hag1 : m.AgreeOn 0x80 0x1c0 mem := by
       refine Memory.agreeOn_of_byteEq_left hm_eq ?_
@@ -2064,15 +2079,21 @@ private theorem c139_success_spec {nd : Frame.Run.Node} {endN : Option Frame.Run
       rw [Memory.wordAt_write_disjoint _ 0x40 _ _ (Or.inr (by rw [hfmp20]; omega))]
       rw [Memory.wordAt_write_disjoint _ 0x40 _ _ (Or.inr (by omega))]
       exact Memory.wordAt_write_self _ 0x40 _
+    have image : HookReplyImage m fmp.toNat rd := by
+      apply hookReplyImage_write (by omega)
+      have rdLen : rd.length.toU256.toNat = rd.length := U256.toNat_toU256_of_lt (by omega)
+      rw [hfmp20, rdLen, show (Bytes.toU256 []).toNat = 0 by decide,
+        List.sliceD, List.drop_zero, List.takeD_eq_self _ rfl] at hm_eq
+      exact hm_eq
     rw [hw40, hand_eq, heq, h3f, hadd_fmp]
-    exact ⟨hag1, by omega⟩
+    exact ⟨hag1, by omega, image⟩
   apply cps_branch hs hc hst hm
   · intro nx _ hs hc hst hm
     have hres := c62_spec (P := P) hs hc hst hm
     refine ⟨hres.1, fun mid hm_eq => ?_⟩
     obtain ⟨hstk', hm'⟩ := hres.2 mid hm_eq
-    obtain ⟨hag, hlo⟩ := hag_ret mid.start.state.memory hm'
-    exact ⟨⟨_, hstk'⟩, hag, hlo⟩
+    obtain ⟨hag, hlo, image⟩ := hag_ret mid.start.state.memory hm'
+    exact ⟨hstk', hag, hlo, image⟩
   · intro nx _ hs hc hst hm
     dsimp only [t_3f8f_c139] at hs
     step_cps_all
@@ -2083,8 +2104,8 @@ private theorem c139_success_spec {nd : Frame.Run.Node} {endN : Option Frame.Run
     have hres := c62_spec (P := P) hs' hc' hst' hm'
     refine ⟨hres.1, fun mid hm_eq => ?_⟩
     obtain ⟨hstk', hm''⟩ := hres.2 mid hm_eq
-    obtain ⟨hag, hlo⟩ := hag_ret mid.start.state.memory hm''
-    exact ⟨⟨_, hstk'⟩, hag, hlo⟩
+    obtain ⟨hag, hlo, image⟩ := hag_ret mid.start.state.memory hm''
+    exact ⟨hstk', hag, hlo, image⟩
 
 /-- `c139` (`callHook`): zero `SSTORE`s; under `stateGas = none`, bounded `mem[0x40]` in
 `[0x1c0, 2 ^ 200)`, and calldata size `< 2 ^ 160`, preserves `AgreeOn 0x80 0x1c0` and maintains
@@ -2121,7 +2142,10 @@ theorem c139_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Fram
   · intro nx _ hs hc hst hm hrd3
     have hrd_nx : nx.start.state.machine.returnData.length < 2 ^ 160 := by
       rw [hrd3, hrd2, hrd1]; exact hrdlt
-    exact c139_success_spec hs hc hst hm hrd_nx hfmp_lo hfmp_hi
+    obtain ⟨stores, post⟩ := c139_success_reply (P := P) hs hc hst hm hrd_nx hfmp_lo hfmp_hi
+    refine ⟨stores, fun mid he => ?_⟩
+    obtain ⟨st, mem, lo, _⟩ := post mid he
+    exact ⟨⟨_, st⟩, mem, lo⟩
   · intro nx _ hs hc hst hm _
     exact c139_revert_spec hs hc hst hm
 
