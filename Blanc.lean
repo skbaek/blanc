@@ -105,6 +105,15 @@ import Blanc.Lift.UniswapV4.PoolManagerCreation.Check
 import Blanc.Lift.UniswapV4.PoolManagerCreation.CheckTrie
 import Blanc.Lift.UniswapV4.PoolManagerCreation.Code
 import Blanc.Lift.UniswapV4.PoolManagerCreation.Lift
+import Blanc.Lift.UniswapV4.PositionManager.Cert
+import Blanc.Lift.UniswapV4.PositionManager.Check
+import Blanc.Lift.UniswapV4.PositionManager.CheckBatch0
+import Blanc.Lift.UniswapV4.PositionManager.CheckBatch1
+import Blanc.Lift.UniswapV4.PositionManager.CheckBatch2
+import Blanc.Lift.UniswapV4.PositionManager.CheckBatch3
+import Blanc.Lift.UniswapV4.PositionManager.CheckBatch4
+import Blanc.Lift.UniswapV4.PositionManager.CheckTrie
+import Blanc.Lift.UniswapV4.PositionManager.Lift
 import Blanc.Lift.WordBits
 import Blanc.Uniswap.V4.Checks
 import Blanc.Uniswap.V4.Code
