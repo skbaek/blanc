@@ -51,4 +51,10 @@ theorem supportsInterface_segment_effect {F n m : Frame.Run.Node} {S : List Byte
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' :=
   readOnlySpine_segment_effect (supportsInterface_readOnlySpine hF hfin selector) hstart hend hrel
 
+/-- All accounting obligations for a manager frame selected by supportsInterface. -/
+theorem supportsInterface_segmentRules {F : Frame.Run.Node} (selector : SupportsInterfaceSelector F.start.context) :
+    SegmentRulesAt F := by
+  intro S prev n m G frame finished _ _ start finish _ _ _ _ _ related
+  exact supportsInterface_segment_effect frame finished selector start finish related
+
 end Blanc.V4.Proof

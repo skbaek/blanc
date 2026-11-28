@@ -14,12 +14,13 @@ theorem LocatedSegment.endpointStackLocks_of_rules {hist : History} {p q a b ent
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a < b) (hbq : b ≤ q) (hash : HashesApart hist p q L)
     (kept : UnattributedKept hist p a) (origins : PersistentOriginsKept hist p a)
     (rel : RelOn (seeded hist p L a) (hist.world a) G)
-    (locks : StackLocks hist tok bal p a) (code : ManagerCoded hist b) : StackLocks hist tok bal p b := by
+    (locks : StackLocks hist tok bal p a) (codeA : ManagerCoded hist a) (code : ManagerCoded hist b) : StackLocks hist tok bal p b := by
   obtain ⟨frame, finish, static, sized⟩ := h.frameFacts hr walk.1
   obtain ⟨apart, fresh, _, _⟩ := h.link.antecedents hr hpa hbq hash kept
   have parse := (h.link.parseInputs hbq hash origins).1
   have atStart : RelOn (seeded hist p L a) (nodeWorldN n) G := h.link.worldA ▸ rel
-  obtain ⟨_, _, effect⟩ := rules v.node _ prev n m G frame finish static sized h.start h.finish apart fresh parse atStart
+  have codeN : ((nodeWorldN n).state.get manager).code.size ≠ 0 := h.link.worldA ▸ codeA.size_ne
+  obtain ⟨_, _, effect⟩ := rules v.node _ prev n m G frame finish static sized h.start h.finish (h.priorSpineHashes_seeded L) codeN apart fresh parse atStart
   exact h.endpointStackLocks hab effect locks (walk.2.1 _ frame) code
 
 /-- Every same-frame manager token step, with the stored manager code supplied by the history. -/
@@ -34,7 +35,7 @@ theorem stepSame_token_of_segments (code : ManagerStoredCodeStatement) : StepSeg
     have codeB := code hist p b rooted (le_trans hpa (le_of_lt next.1))
     obtain ⟨G, related, _, _⟩ := inv.backed
     have locks := located.endpointStackLocks_of_rules rules owed.1 rooted hpa next.1 hbq hash inv.kept inv.origins
-      related inv.locks codeB
+      related inv.locks inv.code codeB
     exact located.tokenStep rules owed.1 rooted hpa next.1 (boundary_kept rooted boundary) hbq
       honest hash inv locks codeB
 
@@ -50,7 +51,7 @@ theorem stepSame_ether_of_segments (code : ManagerStoredCodeStatement) : StepSeg
     have codeB := code hist p b rooted (le_trans hpa (le_of_lt next.1))
     obtain ⟨G, related, _⟩ := inv.backed
     have locks := located.endpointStackLocks_of_rules rules owed.1 rooted hpa next.1 hbq hash inv.kept inv.origins
-      related inv.locks codeB
+      related inv.locks inv.code codeB
     exact located.etherStep rules owed.1 rooted hpa next.1 (boundary_kept rooted boundary) hbq
       below hash inv locks codeB
 

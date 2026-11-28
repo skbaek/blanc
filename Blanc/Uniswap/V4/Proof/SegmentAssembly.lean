@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.OwedFrames
 import Blanc.Uniswap.V4.Proof.OwedSizes
+import Blanc.Uniswap.V4.Proof.SegmentPriorHashes
 import Blanc.Uniswap.V4.Proof.SegmentCover
 import Blanc.Uniswap.V4.Proof.SolvencySegmentUndo
 
@@ -35,6 +36,6 @@ theorem stepSame_ghost (hrules : SegmentRulesDone) (hwalk : WalkOwedFacts)
       (Owed.manager_frames hwalk.1) hwalk.2.1 hwalk.2.2
     obtain ⟨hframe, hfin, hstatic, hsize⟩ := located.frameFacts hroot hwalk.1
     exact segment_ghost hrules hframe hfin hstatic hsize located.start located.finish hroot hpa hbq hhash
-      located.link inv (hstored hist p b hroot (le_trans hpa located.link.le))
+      located.link located.priorSpineHashes inv (hstored hist p b hroot (le_trans hpa located.link.le))
 
 end Blanc.V4.Proof
