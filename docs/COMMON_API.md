@@ -1934,6 +1934,14 @@ points and its first call at an actual entry. [SegmentScan.lean](../Blanc/Chain/
 bounds a token balance decrease over consecutive honest, non-restored arrivals by the allowance
 opened at the last arrival.
 
+For native deletion and code preservation, [CodeHistorySchedule.lean](../Blanc/Chain/CodeHistorySchedule.lean)
+and [CodeHistoryNoDeletion.lean](../Blanc/Chain/CodeHistoryNoDeletion.lean) track the pending set through
+steps and nested frame settlement. [CodeHistoryEffects.lean](../Blanc/Chain/CodeHistoryEffects.lean)
+and [CodeHistoryBody.lean](../Blanc/Chain/CodeHistoryBody.lean) carry it through actual top-level and body operations.
+[CodeHistoryEventOrder.lean](../Blanc/Chain/CodeHistoryEventOrder.lean) locates an indexed cut inside
+concatenated event lists. [SegmentScanSites.lean](../Blanc/Chain/SegmentScanSites.lean) locates the
+new scan entry at a spawning visit and the marker closed at its successor.
+
 ### E8. I need an exact ordered replay of world-state changes
 
 Start with [`Blanc/ExecutionStateTrace.lean`](../Blanc/ExecutionStateTrace.lean):
