@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.SolvencyTransport
 import Blanc.Chain.ScanUndoPlaces
+import Blanc.Chain.Rollback
 
 /-!
 # The solvency step at an undone child (history part D4, row 5)
@@ -22,7 +23,11 @@ is a return boundary reached by an undoing (the child the call at its site ran d
 * the invariants are then carried by `solvInvToken_transport`, `solvInvEther_transport`,
   `ghostInv_transport` (`stepUndoChild_token`, `stepUndoChild_ether`, `stepUndoChild_ghost`).
 
-The other undoing, a root's rollback (`b` not a return boundary), is not done here.
+The other undoing, a root's rollback (`b` not a return boundary): `b` is a top-level run's last
+point and `a` its first, both outside every frame with the same world (`Blanc.Chain.rollback_fits`,
+`rollback_site`), and `solvInvToken_outside` carries the invariant (`stepRollback_token`,
+`stepRollback_ether`, `stepRollback_ghost`). The undo step whole: `stepUndo_token`, `stepUndo_ether`,
+`stepUndo_ghost`.
 -/
 
 namespace Blanc.V4.Proof
@@ -257,5 +262,101 @@ theorem stepUndoChild_ghost (hcc : CreatorCoded fun x => x = manager) (hO : Owed
   exact ghostInv_transport hab inv (wordsEq_of_accounts ht (hacc manager rfl).1)
     (freshIn_seeded hr hpa hab hbq hs inv.kept)
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa))
+
+/-! ## A root's rollback -/
+
+/-- **The facts at a rollback**: the boundary before `b` is its top-level run's first point; both
+lie outside every frame and hold the same world. -/
+theorem rollback_site {hist : History} {p a b : hist.Place} (hr : ManagerRooted hist p) (hpa : p ≤ a)
+    (ha : Boundary hist p a) (hnext : NextBoundary hist p a b) (hc : (hist.pt b).closes = false)
+    (hres : (hist.pt b).restored = true) :
+    Outside hist a ∧ Outside hist b ∧ hist.world a = hist.world b := by
+  obtain ⟨hab, -, hnb⟩ := hnext
+  obtain ⟨i, pa, hib, hpa', ⟨hv1, hf1, ho1, hk1, hw1, hv2, ho2, hk2⟩, hbet⟩ :=
+    rollback_fits hist b.val (hist.pt b) (getElem?_pt hist b) hres hc
+  have hilt : i < hist.points.length := (List.getElem?_eq_some_iff.mp hpa').1
+  let a' : hist.Place := ⟨i, hilt⟩
+  have hpa'' : hist.pt a' = pa := pt_of_getElem? hpa' hilt
+  have hba' : Boundary hist p a' := by
+    refine Or.inr (Or.inl ⟨by rw [hpa'']; exact hk1, ?_⟩)
+    unfold Named
+    rw [hpa'', hf1]
+    trivial
+  have heq : a = a' := by
+    refine le_antisymm ?_ ?_
+    · by_contra hlt
+      obtain ⟨pk, hpk, hu1, hu2, hu3⟩ := hbet a.val (not_le.mp hlt) hab
+      have hpk' : hist.pt a = pk := pt_of_getElem? hpk a.isLt
+      rcases ha with rfl | ha | ha
+      · have := hr.2.1; rw [hpk', hu1] at this; cases this
+      · rw [hpk', hu1] at ha; cases ha.1
+      · rcases ha with ha | ⟨v, hv, -, hvk, hrc⟩
+        · rw [hpk', hu2] at ha; cases ha
+        · rw [hpk'] at hv hrc
+          have := hu3 v hv
+          rw [hvk, hrc] at this; cases this
+    · by_contra hlt
+      exact hnb a' (not_le.mp hlt) hib hba'
+  subst heq
+  refine ⟨⟨by rw [hpa'']; exact hk1, by rw [hpa'']; exact hv1, by rw [hpa'']; exact ho1⟩,
+    ⟨hk2, hv2, ho2⟩, ?_⟩
+  unfold History.world
+  rw [hpa'', hw1]
+
+/-- **The token step at a rollback.** -/
+theorem stepRollback_token (hO : OwedFacts) {hist : History} {c : Token} {p q a b : hist.Place}
+    {L : Finset Bytes} (hc : (hist.pt b).closes = false) (hres : (hist.pt b).restored = true) :
+    TokenStepFrom hist c p q a b L := by
+  intro hr hpa ha hnext hbq _ hs inv
+  obtain ⟨hoa, hob, hw⟩ := rollback_site hr hpa ha hnext hc hres
+  have hab := le_of_lt hnext.1
+  exact solvInvToken_outside hr hpa hab hbq hs
+    (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa)) inv hoa hob
+    (by rw [hw]; exact WordsEq.refl _) (by rw [hw])
+
+/-- **The ether step at a rollback.** -/
+theorem stepRollback_ether (hO : OwedFacts) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
+    (hc : (hist.pt b).closes = false) (hres : (hist.pt b).restored = true) : EtherStepFrom hist p q a b L := by
+  intro hr hpa ha hnext hbq _ hs inv
+  obtain ⟨hoa, hob, hw⟩ := rollback_site hr hpa ha hnext hc hres
+  have hab := le_of_lt hnext.1
+  exact solvInvEther_outside hr hpa hab hbq hs
+    (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa)) inv hoa hob
+    (by rw [hw]; exact WordsEq.refl _) (by rw [hw])
+
+/-- **The ghost step at a rollback.** -/
+theorem stepRollback_ghost (hO : OwedFacts) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
+    (hc : (hist.pt b).closes = false) (hres : (hist.pt b).restored = true) : GhostStepFrom hist p q a b L := by
+  intro hr hpa ha hnext hbq hs inv
+  obtain ⟨-, -, hw⟩ := rollback_site hr hpa ha hnext hc hres
+  have hab := le_of_lt hnext.1
+  exact ghostInv_outside hr hpa hab hbq hs
+    (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa)) inv
+    (by rw [hw]; exact WordsEq.refl _)
+
+/-! ## The undo step, whole -/
+
+/-- **`StepUndoTokenStatement` from the creators' code**: an undoing is an undone child's return
+boundary or a rollback. -/
+theorem stepUndo_token (hcc : ∀ c : Token, CreatorCoded fun x => x = manager ∨ x ∈ c.reads) :
+    StepUndoTokenStatement := by
+  intro _ hO hist c p q a b L _ hres
+  cases hc : (hist.pt b).closes
+  · exact stepRollback_token hO hc hres
+  · exact stepUndoChild_token (hcc c) hO hc hres
+
+/-- **`StepUndoEtherStatement` from the manager's code at its creations.** -/
+theorem stepUndo_ether (hcc : CreatorCoded fun x => x = manager) : StepUndoEtherStatement := by
+  intro _ hO hist p q a b L _ hres
+  cases hc : (hist.pt b).closes
+  · exact stepRollback_ether hO hc hres
+  · exact stepUndoChild_ether hcc hO hc hres
+
+/-- The ghost's undo step. -/
+theorem stepUndo_ghost (hcc : CreatorCoded fun x => x = manager) (hO : OwedFacts) {hist : History}
+    {p q a b : hist.Place} {L : Finset Bytes} (hres : (hist.pt b).restored = true) : GhostStepFrom hist p q a b L := by
+  cases hc : (hist.pt b).closes
+  · exact stepRollback_ghost hO hc hres
+  · exact stepUndoChild_ghost hcc hO hc hres
 
 end Blanc.V4.Proof
