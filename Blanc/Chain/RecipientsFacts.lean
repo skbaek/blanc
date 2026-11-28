@@ -860,4 +860,532 @@ theorem run_protects : RunProtectsStatement := by
       subst hr
       exact ran_success_protects hmax he (fun e' he' => ihc _ rfl e' he') o g m w sub tr hres'
 
+
+/-! ## The recipient invariant in a run -/
+
+/-- The caller resumes, after any child, on a world that grows protection from the site. -/
+theorem resumed_protects {r : Frame.Running} {child : Frame} {p : Pending} {pc : Nat}
+    (hs : step r = .ok (.spawn child p pc)) {res : Except Fault Frame.Result}
+    (hrun : enter child = .done res ∨
+      ∃ (cr : Frame.Running) (raw : Except Fault Frame.Exit), Nonempty (Frame.Run cr (.exit raw)) ∧
+        enter child = .run cr ∧ res = raw >>= settle child)
+    {st : Frame.State} (hres : resumeCaller r.context.block.rules child p res = .ok st) :
+    Protects r.state.world st.world := by
+  obtain ⟨hcp, hmax⟩ := step_protects r (.spawn child p pc) hs
+  obtain ⟨x, hx, hw⟩ := resumeCaller_ok_world hres
+  rw [hw]
+  refine afterWorld_protects hcp fun o g m w sub tr hr => ?_
+  subst hr
+  rcases hrun with hd | ⟨cr, raw, ⟨t⟩, he, hraw⟩
+  · subst hx; exact (enter_protects child hmax).2 o g m w sub tr hd
+  · rw [hx] at hraw
+    exact ran_success_protects hmax he (fun e he' => run_protects cr raw t e he') o g m w sub tr hraw.symm
+
+/-- `RecipientOK` passes to the next frame state when protection grows. -/
+theorem recipientOK_next {r : Frame.Running} {pc : Nat} {st : Frame.State} (h : RecipientOK r)
+    (hk : Protects r.state.world st.world) : RecipientOK ⟨pc, r.context, st⟩ :=
+  h.elim .inl fun hp => .inr ((hk _).2 hp)
+
+/-- A spawning frame satisfying `RecipientOK` has a protected recipient at its site. -/
+theorem spawner_protected {r : Frame.Running} {child : Frame} {p : Pending} {pc : Nat}
+    (hs : step r = .ok (.spawn child p pc)) (h : RecipientOK r) :
+    r.state.world.state.Protected r.context.recipient :=
+  h.elim (fun h0 => absurd h0 (spawn_runs_code r child p pc hs)) id
+
+/-- **A child that runs code starts as `RecipientOK` asks.** -/
+theorem child_recipientOK {r : Frame.Running} {child : Frame} {p : Pending} {pc : Nat}
+    (hs : step r = .ok (.spawn child p pc)) (h : RecipientOK r) {cr : Frame.Running}
+    (he : enter child = .run cr) : RecipientOK cr := by
+  obtain ⟨hcp, hmax⟩ := step_protects r (.spawn child p pc) hs
+  obtain ⟨hent, hnz⟩ := (enter_protects child hmax).1 cr he
+  have hctx := Frame.enter_run_context he
+  unfold RecipientOK
+  rw [hctx]
+  by_cases h0 : child.message.context.code.size = 0
+  · exact .inl h0
+  · right
+    cases hk : child.message.kind with
+    | create => exact .inl (hnz hk)
+    | call =>
+      rcases spawn_code r child p pc hs hk h0 with hp | ⟨hrec, -⟩
+      · exact (hent _).2 hp
+      · rw [hrec]
+        exact (hent _).2 ((hcp _).2 (spawner_protected hs h))
+
+theorem eventsFrom_recipientOK {r : Frame.Running} {out : Except Fault Frame.Exit} (t : Frame.Run r (.exit out))
+    (path : List Nat) (kept fs : Bool) (enc : List CallContext) (counter : Nat) (h : RecipientOK r) :
+    ∀ v, Frame.Run.Event.visit v ∈ Frame.Run.eventsFrom t path kept fs enc counter → RecipientOK v.node.start := by
+  intro v hv
+  cases t with
+  | halt =>
+    simp only [Frame.Run.eventsFrom, List.mem_singleton, Frame.Run.Event.visit.injEq] at hv
+    subst hv; exact h
+  | callDoneEnd =>
+    simp only [Frame.Run.eventsFrom, List.mem_singleton, Frame.Run.Event.visit.injEq] at hv
+    subst hv; exact h
+  | next hs rest =>
+    rw [Frame.Run.eventsFrom] at hv
+    rcases List.mem_cons.mp hv with hv | hv
+    · cases hv; exact h
+    · exact eventsFrom_recipientOK rest _ _ _ _ _ (recipientOK_next h (step_protects _ (.next _ _) hs)) v hv
+  | callDone hs he hr rest =>
+    rw [Frame.Run.eventsFrom] at hv
+    rcases List.mem_cons.mp hv with hv | hv
+    · cases hv; exact h
+    · exact eventsFrom_recipientOK rest _ _ _ _ _ (recipientOK_next h (resumed_protects hs (.inl he) hr)) v hv
+  | callRan hs he child hr rest =>
+    rw [Frame.Run.eventsFrom] at hv
+    rcases List.mem_cons.mp hv with hv | hv
+    · cases hv; exact h
+    · rcases List.mem_append.mp hv with hv | hv
+      · exact eventsFrom_recipientOK child _ _ _ _ _ (child_recipientOK hs h he) v hv
+      · rcases List.mem_cons.mp hv with hv | hv
+        · cases hv
+        · exact eventsFrom_recipientOK rest _ _ _ _ _
+            (recipientOK_next h (resumed_protects hs (.inr ⟨_, _, ⟨child⟩, he, rfl⟩) hr)) v hv
+  | callRanEnd hs he child hr =>
+    rw [Frame.Run.eventsFrom] at hv
+    rcases List.mem_cons.mp hv with hv | hv
+    · cases hv; exact h
+    · rcases List.mem_append.mp hv with hv | hv
+      · exact eventsFrom_recipientOK child _ _ _ _ _ (child_recipientOK hs h he) v hv
+      · simp only [List.mem_singleton, reduceCtorEq] at hv
+termination_by sizeOf t
+
+/-- **In a run.** -/
+theorem visits_recipientOK : VisitsRecipientStatement := by
+  intro r out t h v hv
+  obtain ⟨e, he, hx⟩ := List.mem_filterMap.mp hv
+  cases e with
+  | exit _ => cases hx
+  | visit w =>
+    cases hx
+    exact eventsFrom_recipientOK t _ _ _ _ _ h _ he
+
+
+/-! ## The recipient invariant at top level -/
+
+/-- A top-level input whose call runs its recipient's own code (a transaction's and a system
+call's input, before preparation). -/
+def InputCodeOK (input : TopLevel.Input) : Prop :=
+  input.message.kind = .call → input.message.codeAddress = some input.message.context.recipient ∧
+    input.message.context.code = input.checkpoint.world.state.getCode input.message.context.recipient
+
+/-- What a prepared top-level message's root needs: a call's code is empty or its recipient
+protected, a creation's new address has a nonce below `UInt64.max`. -/
+def TopStartOK (m : Message) (cp : Frame.State) : Prop :=
+  (m.kind = .call → m.context.code.size = 0 ∨ cp.world.state.Protected m.context.recipient) ∧
+    (m.kind = .create → (cp.world.state.get m.context.recipient).nonce ≠ UInt64.max)
+
+theorem applyAuthorizations_code {input input' : TopLevel.Input} {refund : Nat}
+    (h : TopLevel.applyAuthorizations input = .ok (input', refund))
+    (hca : input.message.codeAddress = some input.message.context.recipient)
+    (hc : input.message.context.code = input.checkpoint.world.state.getCode input.message.context.recipient) :
+    input'.message.context.recipient = input.message.context.recipient ∧
+      input'.message.context.code = input'.checkpoint.world.state.getCode input'.message.context.recipient := by
+  unfold TopLevel.applyAuthorizations at h
+  split at h
+  · cases h; exact ⟨rfl, hc⟩
+  · obtain ⟨⟨mid, rmid⟩, hloop, hrest⟩ := Except.bind_eq_ok h
+    have hm := authorizationLoop_message hloop
+    dsimp only at hrest
+    split at hrest
+    · cases hrest
+    · rename_i address had
+      cases hrest
+      rw [hm, hca] at had
+      cases had
+      refine ⟨?_, ?_⟩
+      · show mid.message.context.recipient = _
+        rw [hm]
+      · show _ = mid.checkpoint.world.state.getCode mid.message.context.recipient
+        rw [hm]
+
+theorem prepareWithoutStateGas_ok {input : TopLevel.Input} {m : Message} {cp : Frame.State} {refund : Nat}
+    (h : TopLevel.prepareWithoutStateGas input = .ok (.frame m cp refund)) (hin : InputCodeOK input) :
+    TopStartOK m cp := by
+  unfold TopLevel.prepareWithoutStateGas at h
+  split at h
+  · rename_i hcr
+    split at h
+    · cases h
+    · rename_i hc
+      cases h
+      refine ⟨fun hk => (by rw [hcr] at hk; cases hk), fun _ => ?_⟩
+      intro hmax
+      apply hc
+      have hg : input.checkpoint.world.state.getNonce input.message.context.recipient > 0 := by
+        show (0 : UInt64) < (input.checkpoint.world.state.get input.message.context.recipient).nonce
+        rw [hmax]
+        decide
+      unfold accountHasCodeOrNonce
+      simp only [hg, decide_true, Bool.true_or]
+  · rename_i hcall
+    obtain ⟨hca, hcode⟩ := hin hcall
+    obtain ⟨⟨i2, r2⟩, happ, hrest⟩ := Except.bind_eq_ok h
+    cases hrest
+    obtain ⟨-, hc2⟩ := applyAuthorizations_code happ hca hcode
+    have hk2 := applyAuthorizations_kind happ
+    unfold TopLevel.resolveCodeDelegation
+    dsimp only
+    split
+    · refine ⟨fun _ => ?_, fun hk => by rw [hk2, hcall] at hk; cases hk⟩
+      by_cases h0 : i2.message.context.code.size = 0
+      · exact .inl h0
+      · right; right; rw [hc2] at h0; exact h0
+    · rename_i d hd
+      refine ⟨fun _ => ?_, fun hk => ?_⟩
+      swap
+      · have hk' : i2.message.kind = .create := hk
+        rw [hk2, hcall] at hk'
+        cases hk'
+      right; right
+      show (i2.checkpoint.world.state.get i2.message.context.recipient).code.size ≠ 0
+      have hs : i2.message.context.code.size ≠ 0 := by
+        unfold ForkRules.delegatedCodeAddress at hd
+        split at hd
+        · exact delegated_size hd
+        · cases hd
+      rw [hc2] at hs
+      exact hs
+
+theorem preparationCharge_chargeGas_world {s s' : Frame.State} {c : Nat}
+    (h : TopLevel.preparationCharge (s.chargeGas c) = .ok s') : s'.world = s.world := by
+  unfold TopLevel.preparationCharge Frame.State.chargeGas Frame.State.liftMachine at h
+  split at h
+  · cases h
+  · cases h; rfl
+
+theorem completeDelegation_withTrail_world (t : Frame.State) (b : Bool) (a : Address) (tr : Trail) :
+    ((completeDelegationAccess t b a).2.withTrail tr).world = t.world := by
+  cases b <;> rfl
+
+theorem dispatchAmsterdam_ok {rules : StateGasRules} {msg msg' : Message} {s s' : Frame.State}
+    (h : TopLevel.dispatchAmsterdam rules msg s = .ok (msg', s')) : TopStartOK msg' s' := by
+  refine ⟨fun hk => ?_, fun hk => ?_⟩
+  · unfold TopLevel.dispatchAmsterdam at h
+    dsimp only at h
+    split at h
+    · rename_i hcr
+      have hm : msg' = msg := by
+        split at h
+        · cases h
+        · split at h
+          · obtain ⟨_, _, h⟩ := Except.bind_eq_ok h; cases h; rfl
+          · obtain ⟨_, _, h⟩ := Except.bind_eq_ok h; cases h; rfl
+      rw [hm, hcr] at hk; cases hk
+    · have key : ∀ (x : Except (TopLevel.PreparationFailure × Frame.State) Frame.State),
+          (x >>= fun s => TopLevel.resolveAmsterdamCall msg s) = .ok (msg', s') →
+          msg'.context.code.size = 0 ∨ s'.world.state.Protected msg'.context.recipient := by
+        intro x hb
+        obtain ⟨s1, -, hres⟩ := Except.bind_eq_ok hb
+        unfold TopLevel.resolveAmsterdamCall at hres
+        obtain ⟨s2, hs2, hres2⟩ := Except.bind_eq_ok hres
+        cases hres2
+        have hw2 := preparationCharge_chargeGas_world hs2
+        by_cases h0 : (completeDelegationAccess s2
+            (ForkRules.delegationCost msg.context.block.rules s1 msg.context.recipient).1
+            (ForkRules.delegationCost msg.context.block.rules s1 msg.context.recipient).2.1).1.size = 0
+        · exact .inl h0
+        · right
+          have hp := completeDelegation_code (W := s1.world.state) (s := s1) (s' := s2) rfl
+            (by unfold WK StateIs; rw [hw2]) h0
+          show (Frame.State.recordAccountRead _ _ (completeDelegationAccess s2 _ _).2).world.state.Protected _
+          rw [completeDelegation_withTrail_world, hw2]
+          exact hp
+      split at h
+      · exact key _ h
+      · exact key _ h
+  · unfold TopLevel.dispatchAmsterdam at h
+    have hf := dispatch_create_fresh (by unfold TopLevel.dispatchAmsterdam; exact h) hk
+    intro hmax
+    unfold accountHasCodeOrNonce at hf
+    have hg : s'.world.state.getNonce msg'.context.recipient > 0 := by
+      show (0 : UInt64) < (s'.world.state.get msg'.context.recipient).nonce
+      rw [hmax]; decide
+    simp only [hg, decide_true, Bool.true_or, reduceCtorEq] at hf
+
+/-- **A prepared top-level message starts as its root needs.** -/
+theorem prepare_ok {input : TopLevel.Input} {m : Message} {cp : Frame.State} {refund : Nat}
+    (h : TopLevel.prepare input = .ok (.frame m cp refund)) (hin : InputCodeOK input) :
+    TopStartOK m cp := by
+  unfold TopLevel.prepare at h
+  split at h
+  · exact prepareWithoutStateGas_ok h hin
+  · split at h
+    · rename_i msg st hframe
+      cases h
+      unfold TopLevel.prepareAmsterdamFrame at hframe
+      dsimp only at hframe
+      split at hframe
+      all_goals
+        obtain ⟨s0, -, hdisp⟩ := Except.bind_eq_ok hframe
+        exact dispatchAmsterdam_ok hdisp
+    · cases h
+    · cases h
+
+/-- **A root entered from a prepared message starts as `RecipientOK` asks.** -/
+theorem enterWith_recipientOK {m : Message} {cp start : Frame.State} {r : Frame.Running}
+    (hok : TopStartOK m cp) (he : enterWith ⟨m, cp⟩ start = .run r) : RecipientOK r := by
+  obtain ⟨-, hctx, -⟩ := Frame.enterWith_run he
+  have hw : ∃ world, m.transfer (Frame.enteredWorld ⟨m, cp⟩) = .ok world ∧ r.state.world = world := by
+    unfold enterWith at he
+    rcases ht : m.transfer (Frame.enteredWorld ⟨m, cp⟩) with fault | world <;> simp only [ht] at he
+    · cases he
+    · refine ⟨world, rfl, ?_⟩
+      rcases hc : m.codeAddress with _ | address <;> simp only [hc] at he
+      · cases he; rfl
+      · split at he
+        · cases he
+        · cases he; rfl
+  obtain ⟨world, ht, hrw⟩ := hw
+  have hpt := Protects.of_protectedKept (transfer_protectedKept ht)
+  unfold RecipientOK
+  rw [hctx, hrw]
+  cases hk : m.kind with
+  | call =>
+    have hent : Frame.enteredWorld ⟨m, cp⟩ = cp.world := by
+      unfold Frame.enteredWorld; dsimp only; rw [hk]
+    rcases hok.1 hk with h0 | hp
+    · exact .inl h0
+    · rw [hent] at hpt; exact .inr ((hpt _).2 hp)
+  | create =>
+    have hent : Frame.enteredWorld ⟨m, cp⟩ = cp.world.createSetUp m.context.recipient := by
+      unfold Frame.enteredWorld; dsimp only; rw [hk]
+    rw [hent] at hpt
+    exact .inr (.inl ((hpt _).1 (createSetUp_protects (hok.2 hk)).2))
+
+/-- A top-level run's root starts as `RecipientOK` asks. -/
+theorem run_root_recipientOK {input : TopLevel.Input} {run : TopLevel.Run} {root : Root}
+    (accepted : TopLevel.run input = .ok run) (entry : run.enteredRoot = some root) (hin : InputCodeOK input) :
+    RecipientOK root.running := by
+  unfold TopLevel.run at accepted
+  obtain ⟨prepared, hp, accepted⟩ := Except.bind_eq_ok accepted
+  cases prepared with
+  | refused reason => cases accepted; cases entry
+  | frame message checkpoint refund =>
+    have hok := prepare_ok hp hin
+    simp only [TopLevel.Prepared.toPreparation, TopLevel.Preparation.run] at accepted
+    cases htop : Frame.runTopWithRoot ⟨message, checkpoint⟩ with
+    | error e => rw [htop] at accepted; cases accepted
+    | ok top =>
+      rw [htop] at accepted
+      cases accepted
+      have hroot := Frame.runTopWithRoot_root htop
+      cases hr : top.root with
+      | none => simp only [TopLevel.Run.enteredRoot, hr, Option.map_none, reduceCtorEq] at entry
+      | some running =>
+        simp only [TopLevel.Run.enteredRoot, hr, Option.map_some, Option.some.injEq] at entry
+        subst entry
+        rw [hr] at hroot
+        cases he : enterWith ⟨message, checkpoint⟩ (Frame.mk message checkpoint).checkpoint with
+        | done => rw [he] at hroot; cases hroot
+        | run r =>
+          rw [he] at hroot
+          cases hroot
+          exact enterWith_recipientOK hok he
+
+theorem systemInput_codeOK (block : BlockContext) (state : State) (recipient : Address) (data : Bytes) :
+    InputCodeOK (TopLevel.systemInput block state recipient (state.getCode recipient) data) := by
+  intro _
+  unfold TopLevel.systemInput
+  dsimp only
+  split <;> exact ⟨rfl, rfl⟩
+
+theorem stepRun_root_recipientOK {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
+    {rec : BodyOperationRun} {next : Jaune.Body.Prefix} {root : Root}
+    (h : Body.stepRun block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
+    RecipientOK root.running := by
+  cases op with
+  | transaction tx index =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨⟨trun, bo⟩, htr, h⟩ := Except.bind_eq_ok h
+    cases h
+    refine run_root_recipientOK (Transaction.run_messageRoots htr).1 hr ?_
+    unfold Transaction.run at htr
+    obtain ⟨admitted, _, htr⟩ := Except.bind_eq_ok htr
+    obtain ⟨prepared, hp, htr⟩ := Except.bind_eq_ok htr
+    obtain ⟨message, _, settled⟩ := Except.bind_eq_ok htr
+    have hentry : trun.entry = prepared.input := by
+      unfold Transaction.settleRun at settled
+      obtain ⟨_, _, settled⟩ := Except.bind_eq_ok settled
+      cases settled
+      rfl
+    rw [hentry]
+    unfold Transaction.prepare at hp
+    obtain ⟨st, _, hp⟩ := Except.bind_eq_ok hp
+    cases target : tx.type.to? <;> simp only [target, pure, Except.pure] at hp <;> cases hp
+    · intro hk; cases hk
+    · intro _; exact ⟨rfl, rfl⟩
+  | systemCall address data index =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
+    cases h
+    have hsr' := Except.mapError_eq_ok_iff.mp hsr
+    unfold processSystemRun at hsr'
+    obtain ⟨run, hrun, hsr'⟩ := Except.bind_eq_ok hsr'
+    obtain ⟨_, _, hsr'⟩ := Except.bind_eq_ok hsr'
+    cases hsr'
+    exact run_root_recipientOK hrun hr (systemInput_codeOK _ _ _ _)
+  | requestCall type address index =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
+    cases h
+    unfold processCheckedSystemRun at hsr
+    dsimp only at hsr
+    split at hsr
+    · cases hsr
+    · obtain ⟨sr2, hsr2, hfin⟩ := Except.bind_eq_ok hsr
+      have hsr3 := Except.mapError_eq_ok_iff.mp hsr2
+      unfold processSystemRun at hsr3
+      obtain ⟨run, hrun, hsr3⟩ := Except.bind_eq_ok hsr3
+      obtain ⟨_, _, hsr3⟩ := Except.bind_eq_ok hsr3
+      cases hsr3
+      split at hfin
+      · cases hfin
+      · cases hfin
+        exact run_root_recipientOK hrun hr (systemInput_codeOK _ _ _ _)
+  | withdrawals ws index => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | depositRequests =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    cases h; cases hr
+  | rewards c m cr => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | buildAccessList => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | checkAccessListLimit =>
+    simp only [Body.stepRun, Body.stepWith] at h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    cases h; cases hr
+
+/-- **At top level.** -/
+theorem roots_recipientOK : RootsRecipientStatement := by
+  intro kb root hmem
+  have hex := kb.executed
+  unfold BlockRun.run at hex
+  obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
+  obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
+  unfold BlockRun.roots at hmem
+  rw [← Except.ok.inj hex] at hmem
+  obtain ⟨rec, hrec, hroot⟩ := List.mem_filterMap.mp hmem
+  obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec
+  exact stepRun_root_recipientOK hstep hroot
+
+
+/-! ## The recipient invariant in a history -/
+
+/-- Every visit of `L` is a visit of a root satisfying `RecipientOK`'s events. -/
+def VisitsOK (L : List Point) : Prop :=
+  ∀ pt ∈ L, ∀ v, pt.visit = some v →
+    ∃ root : Root, RecipientOK root.running ∧ Frame.Run.Event.visit v ∈ Frame.Run.events root.run
+
+theorem vo_append {A B : List Point} (hA : VisitsOK A) (hB : VisitsOK B) : VisitsOK (A ++ B) :=
+  fun pt hpt => (List.mem_append.mp hpt).elim (hA pt) (hB pt)
+
+theorem vo_of_none {L : List Point} (h : ∀ pt ∈ L, pt.visit = none) : VisitsOK L := by
+  intro pt hpt v hv
+  rw [h pt hpt] at hv
+  cases hv
+
+theorem vo_cons_none {pt : Point} {L : List Point} (hp : pt.visit = none) (h : VisitsOK L) :
+    VisitsOK (pt :: L) := by
+  rw [← List.singleton_append]
+  exact vo_append (vo_of_none fun x hx => by rcases List.mem_singleton.mp hx with rfl; exact hp) h
+
+theorem vo_rootPoints (b : Nat) {root : Root} (hroot : RecipientOK root.running) :
+    VisitsOK (rootPoints b root) := by
+  intro pt hpt v hv
+  unfold rootPoints at hpt
+  dsimp only at hpt
+  rcases List.mem_append.mp hpt with hpt | hpt
+  · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hpt
+    obtain ⟨o', e, he, rfl⟩ := eventPoints_getElem _ _ _ _ _ _ hk
+    obtain ⟨rfl, -⟩ := eventPoint_visit _ _ _ _ v hv
+    exact ⟨root, hroot, List.mem_of_getElem? he⟩
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hpt
+    rcases hpt with rfl | rfl <;> cases hv
+
+theorem vo_topPoints (b : Nat) {run : TopLevel.Run}
+    (h : ∀ root, run.enteredRoot = some root → RecipientOK root.running) :
+    VisitsOK (topPoints b run) := by
+  cases run with
+  | refused => exact vo_of_none fun pt hpt => nomatch hpt
+  | frame f refund top =>
+    unfold topPoints
+    dsimp only
+    refine vo_cons_none rfl ?_
+    cases hr : top.root with
+    | some r =>
+      refine vo_rootPoints b (h _ ?_)
+      simp only [TopLevel.Run.enteredRoot, hr, Option.map_some]
+    | none => exact vo_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
+
+theorem vo_txPoints (b : Nat) {run : TransactionRun}
+    (h : ∀ root, run.message.enteredRoot = some root → RecipientOK root.running) :
+    VisitsOK (txPoints b run) := by
+  unfold txPoints
+  dsimp only
+  refine vo_cons_none rfl (vo_cons_none rfl ?_)
+  refine vo_append (vo_append (vo_append (vo_topPoints b h) ?_) ?_) ?_
+  · exact vo_of_none fun pt hpt => by
+      rcases List.mem_cons.mp hpt with rfl | hpt
+      · rfl
+      rcases List.mem_singleton.mp hpt with rfl
+      rfl
+  · exact vo_of_none fun pt hpt => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt; rfl
+  · exact vo_of_none fun pt hpt => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt; rfl
+
+theorem vo_opsPoints (b : Nat) :
+    ∀ (rs : List BodyOperationRun) (σ : State),
+      (∀ op ∈ rs, ∀ root, op.enteredRoot = some root → RecipientOK root.running) →
+        VisitsOK (opsPoints b σ rs)
+  | [], _, _ => by rw [opsPoints]; exact vo_of_none fun pt hpt => nomatch hpt
+  | r :: rs, σ, h => by
+    rw [opsPoints]
+    refine vo_append ?_ (vo_opsPoints b rs _ fun op hop => h op (List.mem_cons_of_mem _ hop))
+    have hr := h r (List.mem_cons_self ..)
+    cases r with
+    | systemCall _ _ sr =>
+      unfold opPoints sysPoints
+      exact vo_cons_none rfl (vo_topPoints b hr)
+    | requestCall _ _ _ sr =>
+      unfold opPoints sysPoints
+      exact vo_cons_none rfl (vo_topPoints b hr)
+    | transaction run => exact vo_txPoints b hr
+    | withdrawals _ ws =>
+      unfold opPoints
+      exact vo_of_none fun pt hpt => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt; rfl
+    | rewards =>
+      unfold opPoints
+      exact vo_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
+    | depositRequests => exact vo_of_none fun pt hpt => nomatch hpt
+    | buildAccessList => exact vo_of_none fun pt hpt => nomatch hpt
+    | checkAccessListLimit => exact vo_of_none fun pt hpt => nomatch hpt
+
+theorem vo_history (hist : History) : VisitsOK hist.points := by
+  unfold History.points
+  rw [← List.singleton_append]
+  refine vo_append (vo_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl) ?_
+  intro pt hpt
+  obtain ⟨⟨kb, i⟩, -, hpt⟩ := List.mem_flatMap.mp hpt
+  refine vo_append (vo_opsPoints _ _ _ fun op hop root hr => roots_recipientOK kb root
+    (List.mem_filterMap.mpr ⟨op, hop, hr⟩))
+    (vo_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl) pt hpt
+
+/-- **In a history.** -/
+theorem history_recipients : HistoryRecipientsStatement := by
+  intro hist j v hv
+  obtain ⟨root, hroot, hmem⟩ := vo_history hist (hist.pt j) (List.get_mem _ _) v hv
+  exact visits_recipientOK root.running root.outcome root.run hroot v
+    (List.mem_filterMap.mpr ⟨_, hmem, rfl⟩)
+
+/-- **A spawning frame's recipient is protected, in a history.** -/
+theorem history_spawner_protected : HistorySpawnerProtectedStatement := by
+  intro hist j v sp hv hsp
+  obtain ⟨pend, pc, hs⟩ := spawnOf_step hsp
+  have hw := visit_world hist j.val (hist.pt j) v (List.getElem?_eq_some_iff.mpr ⟨j.isLt, rfl⟩) hv
+  unfold History.world
+  rw [hw]
+  exact spawner_protected hs (history_recipients hist j v hv)
+
 end Blanc.Chain

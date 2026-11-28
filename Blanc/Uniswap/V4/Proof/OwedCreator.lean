@@ -104,3 +104,15 @@ theorem undo_accounts_all : UndoAccountsAllStatement := by
   exact ⟨h1, h2⟩
 
 end Blanc.V4.Proof
+
+namespace Blanc.V4.Proof
+
+open Jaune Blanc.Chain Blanc.V4
+
+/-! ## Proofs: every creator in a history is protected -/
+
+theorem creator_protected : CreatorProtectedStatement := by
+  intro hist j v sp _ hv hsp _ _
+  exact history_spawner_protected hist j v sp hv hsp
+
+end Blanc.V4.Proof
