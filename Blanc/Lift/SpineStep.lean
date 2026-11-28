@@ -147,6 +147,24 @@ theorem BeforeBoundary.enterCall {F m nd : Frame.Run.Node} {G : Prop} {c : Cert}
     exact SpineStep.step (R := BeforeBoundary F m G) hop rfl (by intro h; cases h) hn
       (k nx d (some mid) hn pb subrun (fun _ h => by cases Option.some.inj h; exact cont))
 
+/-- Follow a resolved jump to its checked program entry. -/
+theorem cpsStep_jump {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : SpineStep R]
+    {c : Cert} {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {idx : Nat} {f : SFunc} {ctx : CallContext}
+    {M : Memory} {W : World} {d : U256} {rest : List U256}
+    (entry : c.prog[idx]? = some f) (hs : SFunc.RunSpine c nd (.jump idx) endN)
+    (hc : nd.start.context = ctx) (hst : nd.start.state.stack = d :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx → nx.start.state.stack = rest →
+      nx.start.state.memory.ByteEq M → nx.start.state.world = W → R nx endN) : R nd endN := by
+  cases hs with
+  | jump _ hg hop hn pb run =>
+    cases Option.some.inj (hg.symm.trans entry)
+    have st := pb.stack_eq
+    rw [hst, List.singleton_append] at st
+    exact walk.step hop rfl (by intro h; cases h) hn (k _ run ((Blanc.Lift.parentNext_context hn).1.trans hc)
+      (List.cons.inj st).2.symm (fun j => (congrArg (fun m => m.byteAt j) pb.memory_eq).trans (hm j))
+      (pb.world_eq.trans hw))
+
 section CpsWorld
 
 variable {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}

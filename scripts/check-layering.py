@@ -1073,6 +1073,8 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.SwapBitmapTrace",
     "Lift.UniswapV4.PoolManager.SwapCrossTrace",
     "Lift.UniswapV4.PoolManager.SwapPoolTrace",
+    "Lift.UniswapV4.PoolManager.SwapProtocolCredit",
+    "Lift.UniswapV4.PoolManager.SwapAfterEvent",
     "Lift.UniswapV4.PoolManager.SwapOuterParams",
     "Lift.UniswapV4.PoolManager.SwapBeforeHook",
     "Lift.UniswapV4.PoolManager.SwapHookReply",

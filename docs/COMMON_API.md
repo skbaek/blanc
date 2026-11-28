@@ -6095,6 +6095,7 @@ every shared module with its own summary and the branches that cite it.
   `BeforeBoundary F m G`, which proves any goal `G` while tracking the current position relative
   to the enclosing frame and a chosen later call or finish. `BeforeBoundary.enterCall` exposes the real
   callee and its continuation. `BeforeBoundary.callNext` gives the return directly for a checked internal tree.
+  `cpsStep_jump` follows an internal jump to its resolved entry while carrying its stack, memory, and world.
   `QuietPrefix a b` records that no instruction before `b` in the spine from `a` calls out or finishes.
   `QuietPrefix.findCall` and `QuietPrefix.boundary` transport the first call and a segment end.
   `WithQuietPrefix` carries this information through a `SpineStep` walk, and

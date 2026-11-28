@@ -45,23 +45,6 @@ private theorem packet_store {R : Frame.Run.Node → Option Frame.Run.Node → P
   exact k nx N hs hc hst hm hw (protectedInputs.keep (Memory.agreeOn_of_byteEq_left eq
     (Memory.agreeOn_write_of_ge _ _ _ _ _ above)))
 
-private theorem packet_jump {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : SpineStep R]
-    {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {idx : Nat} {f : SFunc} {ctx : CallContext}
-    {M : Memory} {W : World} {d : U256} {rest : List U256}
-    (entry : cert.prog[idx]? = some f) (hs : SFunc.RunSpine cert nd (.jump idx) endN)
-    (hc : nd.start.context = ctx) (hst : nd.start.state.stack = d :: rest)
-    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
-    (k : ∀ nx, SFunc.RunSpine cert nx f endN → nx.start.context = ctx → nx.start.state.stack = rest →
-      nx.start.state.memory.ByteEq M → nx.start.state.world = W → R nx endN) : R nd endN := by
-  cases hs with
-  | jump _ hg hop hn pb run =>
-    cases Option.some.inj (hg.symm.trans entry)
-    have st := pb.stack_eq
-    rw [hst, List.singleton_append] at st
-    exact walk.step hop rfl (by intro h; cases h) hn (k _ run ((Blanc.Lift.parentNext_context hn).1.trans hc)
-      (List.cons.inj st).2.symm (fun j => (congrArg (fun m => m.byteAt j) pb.memory_eq).trans (hm j))
-      (pb.world_eq.trans hw))
-
 /-- Store each ABI argument after the four selector bytes. The continuation receives a
 fresh memory variable so the next load never unfolds previous symbolic writes. -/
 local macro "packet_steps" : tactic => do
@@ -97,12 +80,12 @@ theorem beforeSwap_encode_head {R : Frame.Run.Node → Option Frame.Run.Node →
   have hp : SwapPacketPrefix N M := (packet_start M).keep (eq.agreeOn _ _)
   packet_steps
   try norm_stack hst
-  apply packet_jump (f := t_3c16_c196) rfl hs hc hst hm hw
+  apply cpsStep_jump (f := t_3c16_c196) rfl hs hc hst hm hw
   intro nx hs hc hst hm hw
   dsimp only [t_3c16_c196] at hs
   packet_steps
   try norm_stack hst
-  apply packet_jump (f := t_3c4c_c202) rfl hs hc hst hm hw
+  apply cpsStep_jump (f := t_3c4c_c202) rfl hs hc hst hm hw
   intro nx hs hc hst hm hw
   exact k _ _ hs hc hst hm hw hp
 

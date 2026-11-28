@@ -200,6 +200,7 @@ import Blanc.Lift.UniswapV4.PoolManager.ManagerKeys
 import Blanc.Lift.UniswapV4.PoolManager.ManagerOps
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
 import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSlice
+import Blanc.Lift.UniswapV4.PoolManager.SwapAfterEvent
 import Blanc.Lift.UniswapV4.PoolManager.SwapBeforeHook
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmap
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapTrace
@@ -236,6 +237,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapLoop
 import Blanc.Lift.UniswapV4.PoolManager.SwapLoopRun
 import Blanc.Lift.UniswapV4.PoolManager.SwapOuterParams
 import Blanc.Lift.UniswapV4.PoolManager.SwapPoolTrace
+import Blanc.Lift.UniswapV4.PoolManager.SwapProtocolCredit
 import Blanc.Lift.UniswapV4.PoolManager.SwapSqrtPriceMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
