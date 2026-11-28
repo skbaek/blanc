@@ -420,4 +420,212 @@ theorem kept_fault_free : KeptFaultFreeStatement := by
     exact eventsFrom_visits_ok root.run hout [] true true [] 0 v hev
   | exit c => cases hvis
 
+/-! ## J5 -/
+
+theorem split_cons {α : Type} {a x : α} {L pre post : List α} (h : pre ++ x :: post = a :: L) :
+    (pre = [] ∧ x = a ∧ post = L) ∨ ∃ pre', pre = a :: pre' ∧ pre' ++ x :: post = L := by
+  cases pre with
+  | nil =>
+    left
+    rw [List.nil_append, List.cons.injEq] at h
+    exact ⟨rfl, h.1, h.2⟩
+  | cons b pre' =>
+    right
+    rw [List.cons_append, List.cons.injEq] at h
+    exact ⟨pre', by rw [h.1], h.2⟩
+
+theorem split_append {α : Type} {x : α} {A B pre post : List α} (h : pre ++ x :: post = A ++ B) :
+    (∃ postA, A = pre ++ x :: postA ∧ post = postA ++ B) ∨ ∃ preB, pre = A ++ preB ∧ B = preB ++ x :: post := by
+  rcases List.append_eq_append_iff.mp h with ⟨a', hA, hb⟩ | ⟨c', hpre, hd⟩
+  · cases a' with
+    | nil =>
+      right
+      refine ⟨[], ?_, ?_⟩
+      · rw [hA, List.append_nil, List.append_nil]
+      · rw [List.nil_append] at hb ⊢; exact hb.symm
+    | cons y a'' =>
+      left
+      rw [List.cons_append, List.cons.injEq] at hb
+      refine ⟨a'', ?_, hb.2⟩
+      rw [hA, hb.1]
+  · right
+    exact ⟨c', hpre, hd⟩
+
+/-- Every event of a frame run's events lies on a path extending the run's own path. -/
+theorem eventsFrom_paths {r : Frame.Running} {out : Except Fault Frame.Exit} (t : Frame.Run r (.exit out)) :
+    ∀ (path : List Nat) (kept fs : Bool) (enc : List CallContext) (counter : Nat) (ev : Frame.Run.Event),
+      ev ∈ Frame.Run.eventsFrom t path kept fs enc counter → path <+: eventPath ev := by
+  suffices aux : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r e) (out : Except Fault Frame.Exit)
+      (he : e = .exit out), ∀ (path : List Nat) (kept fs : Bool) (enc : List CallContext) (counter : Nat)
+      (ev : Frame.Run.Event), ev ∈ Frame.Run.eventsFrom (he ▸ t) path kept fs enc counter →
+      path <+: eventPath ev from aux t out rfl
+  intro r e t
+  induction t with
+  | stop => intro out he; cases he
+  | halt hs =>
+    intro out he path kept fs enc counter ev hev
+    cases he
+    rw [Frame.Run.eventsFrom] at hev
+    rcases List.mem_singleton.mp hev with rfl
+    exact List.prefix_refl _
+  | next hs rest ih =>
+    intro out he path kept fs enc counter ev hev
+    subst he
+    rw [Frame.Run.eventsFrom] at hev
+    rcases List.mem_cons.mp hev with rfl | hev
+    · exact List.prefix_refl _
+    · exact ih out rfl _ _ _ _ _ ev hev
+  | callDone hs he' hr rest ih =>
+    intro out he path kept fs enc counter ev hev
+    subst he
+    rw [Frame.Run.eventsFrom] at hev
+    rcases List.mem_cons.mp hev with rfl | hev
+    · exact List.prefix_refl _
+    · exact ih out rfl _ _ _ _ _ ev hev
+  | callRan hs he' child hr rest ihc ih =>
+    intro out he path kept fs enc counter ev hev
+    subst he
+    rw [Frame.Run.eventsFrom] at hev
+    rcases List.mem_cons.mp hev with rfl | hev
+    · exact List.prefix_refl _
+    · rcases List.mem_append.mp hev with hev | hev
+      · exact (List.prefix_append path [counter]).trans (ihc _ rfl _ _ _ _ _ ev hev)
+      · rcases List.mem_cons.mp hev with rfl | hev
+        · exact List.prefix_refl _
+        · exact ih out rfl _ _ _ _ _ ev hev
+  | callDoneEnd hs he' hr =>
+    intro out he path kept fs enc counter ev hev
+    cases he
+    rw [Frame.Run.eventsFrom] at hev
+    rcases List.mem_singleton.mp hev with rfl
+    exact List.prefix_refl _
+  | callRanEnd hs he' child hr ihc =>
+    intro out he path kept fs enc counter ev hev
+    cases he
+    rw [Frame.Run.eventsFrom] at hev
+    rcases List.mem_cons.mp hev with rfl | hev
+    · exact List.prefix_refl _
+    · rcases List.mem_append.mp hev with hev | hev
+      · exact (List.prefix_append path [counter]).trans (ihc _ rfl _ _ _ _ _ ev hev)
+      · rcases List.mem_singleton.mp hev with rfl
+        exact List.prefix_refl _
+
+/-- J5's conclusion for a frame-start visit `v` followed by `post`, relative to the events of a
+run at `path`. -/
+def Contiguous (path : List Nat) (v : Frame.Run.Visit) (post : List Frame.Run.Event) : Prop :=
+  ∃ inside after, post = inside ++ after ∧
+    Frame.Run.eventsFrom v.node.run v.path v.kept true v.enclosing 0 = .visit v :: inside ∧
+    (∀ e ∈ inside, v.path <+: eventPath e) ∧
+    ((after = [] ∧ v.path = path) ∨ ∃ c rest i, after = .exit c :: rest ∧ v.path = c.path ++ [i])
+
+/-- J5, for the events of any run whose frame-start flag implies a zero counter. -/
+theorem eventsFrom_contiguous {r : Frame.Running} {out : Except Fault Frame.Exit}
+    (t : Frame.Run r (.exit out)) :
+    ∀ (path : List Nat) (kept fs : Bool) (enc : List CallContext) (counter : Nat),
+      (fs = true → counter = 0) → ∀ (pre post : List Frame.Run.Event) (v : Frame.Run.Visit),
+      Frame.Run.eventsFrom t path kept fs enc counter = pre ++ .visit v :: post → v.frameStart = true →
+        Contiguous path v post := by
+  suffices aux : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r e) (out : Except Fault Frame.Exit)
+      (he : e = .exit out), ∀ (path : List Nat) (kept fs : Bool) (enc : List CallContext) (counter : Nat),
+      (fs = true → counter = 0) → ∀ (pre post : List Frame.Run.Event) (v : Frame.Run.Visit),
+      Frame.Run.eventsFrom (he ▸ t) path kept fs enc counter = pre ++ .visit v :: post →
+        v.frameStart = true → Contiguous path v post from aux t out rfl
+  -- The head visit, when it starts a frame, is the whole list.
+  have head : ∀ {r : Frame.Running} {out : Except Fault Frame.Exit} (t : Frame.Run r (.exit out))
+      (path : List Nat) (kept fs : Bool) (enc : List CallContext) (counter : Nat),
+      (fs = true → counter = 0) → ∀ (post : List Frame.Run.Event) (v : Frame.Run.Visit),
+      Frame.Run.eventsFrom t path kept fs enc counter = .visit v :: post → v.frameStart = true →
+        Contiguous path v post := by
+    intro r out t path kept fs enc counter hfs post v hl hv
+    have hhead : v = ⟨⟨r, out, t⟩, path, kept, fs, enc⟩ := by
+      cases t <;>
+      · rw [Frame.Run.eventsFrom] at hl
+        simp only [List.cons.injEq, Frame.Run.Event.visit.injEq] at hl
+        exact hl.1.symm
+    subst hhead
+    have hfs' : fs = true := hv
+    have hc := hfs hfs'
+    subst hfs' hc
+    refine ⟨post, [], (List.append_nil _).symm, hl, fun e he => ?_, .inl ⟨rfl, rfl⟩⟩
+    exact eventsFrom_paths t path kept true enc 0 e (by rw [hl]; exact List.mem_cons_of_mem _ he)
+  intro r e t
+  induction t with
+  | stop => intro out he; cases he
+  | halt hs =>
+    intro out he path kept fs enc counter hfs pre post v hl hv
+    cases he
+    have hl' := hl
+    rw [Frame.Run.eventsFrom] at hl'
+    rcases split_cons hl'.symm with ⟨rfl, -, -⟩ | ⟨pre', -, h⟩
+    · exact head _ path kept fs enc counter hfs post v hl hv
+    · rcases pre' with _ | ⟨_, _⟩ <;> cases h
+  | next hs rest ih =>
+    intro out he path kept fs enc counter hfs pre post v hl hv
+    subst he
+    have hl' := hl
+    rw [Frame.Run.eventsFrom] at hl'
+    rcases split_cons hl'.symm with ⟨rfl, -, -⟩ | ⟨pre', -, h⟩
+    · exact head _ path kept fs enc counter hfs post v hl hv
+    · exact ih out rfl path kept false enc counter (fun h => nomatch h) pre' post v h.symm hv
+  | callDone hs he' hr rest ih =>
+    intro out he path kept fs enc counter hfs pre post v hl hv
+    subst he
+    have hl' := hl
+    rw [Frame.Run.eventsFrom] at hl'
+    rcases split_cons hl'.symm with ⟨rfl, -, -⟩ | ⟨pre', -, h⟩
+    · exact head _ path kept fs enc counter hfs post v hl hv
+    · exact ih out rfl path kept false enc (counter + 1) (fun h => nomatch h) pre' post v h.symm hv
+  | callRan hs he' child hr rest ihc ih =>
+    intro out he path kept fs enc counter hfs pre post v hl hv
+    subst he
+    have hl' := hl
+    rw [Frame.Run.eventsFrom] at hl'
+    rcases split_cons hl'.symm with ⟨rfl, -, -⟩ | ⟨pre', -, h⟩
+    · exact head _ path kept fs enc counter hfs post v hl hv
+    · rcases split_append h with ⟨postA, hA, hpost⟩ | ⟨preB, -, hB⟩
+      · obtain ⟨inside, after, hia, hfr, hpaths, hafter⟩ :=
+          ihc _ rfl _ _ _ _ _ (fun _ => rfl) pre' postA v hA hv
+        refine ⟨inside, after ++ _, by rw [hpost, hia, List.append_assoc], hfr, hpaths, .inr ?_⟩
+        rcases hafter with ⟨rfl, hvp⟩ | ⟨c, rest', i, rfl, hvp⟩
+        · exact ⟨_, _, counter, rfl, hvp⟩
+        · exact ⟨c, _, i, rfl, hvp⟩
+      · rcases split_cons hB.symm with ⟨rfl, hx, -⟩ | ⟨pre'', -, h2⟩
+        · cases hx
+        · exact ih out rfl path kept false enc (counter + 1) (fun h => nomatch h) pre'' post v h2.symm hv
+  | callDoneEnd hs he' hr =>
+    intro out he path kept fs enc counter hfs pre post v hl hv
+    cases he
+    have hl' := hl
+    rw [Frame.Run.eventsFrom] at hl'
+    rcases split_cons hl'.symm with ⟨rfl, -, -⟩ | ⟨pre', -, h⟩
+    · exact head _ path kept fs enc counter hfs post v hl hv
+    · rcases pre' with _ | ⟨_, _⟩ <;> cases h
+  | callRanEnd hs he' child hr ihc =>
+    intro out he path kept fs enc counter hfs pre post v hl hv
+    cases he
+    have hl' := hl
+    rw [Frame.Run.eventsFrom] at hl'
+    rcases split_cons hl'.symm with ⟨rfl, -, -⟩ | ⟨pre', -, h⟩
+    · exact head _ path kept fs enc counter hfs post v hl hv
+    · rcases split_append h with ⟨postA, hA, hpost⟩ | ⟨preB, -, hB⟩
+      · obtain ⟨inside, after, hia, hfr, hpaths, hafter⟩ :=
+          ihc _ rfl _ _ _ _ _ (fun _ => rfl) pre' postA v hA hv
+        refine ⟨inside, after ++ _, by rw [hpost, hia, List.append_assoc], hfr, hpaths, .inr ?_⟩
+        rcases hafter with ⟨rfl, hvp⟩ | ⟨c, rest', i, rfl, hvp⟩
+        · exact ⟨_, _, counter, rfl, hvp⟩
+        · exact ⟨c, _, i, rfl, hvp⟩
+      · rcases split_cons hB.symm with ⟨rfl, hx, -⟩ | ⟨pre'', -, h2⟩
+        · cases hx
+        · rcases pre'' with _ | ⟨_, _⟩ <;> cases h2
+
+/-- **J5.** -/
+theorem subtree_contiguous : SubtreeContiguousStatement := by
+  intro r out t pre post v hl hv
+  obtain ⟨inside, after, h1, h2, h3, h4⟩ :=
+    eventsFrom_contiguous t [] true true [] 0 (fun _ => rfl) pre post v hl hv
+  refine ⟨inside, after, h1, h2, h3, ?_⟩
+  rcases h4 with ⟨rfl, -⟩ | h
+  · exact .inl rfl
+  · exact .inr h
+
 end Blanc.Chain
