@@ -6100,6 +6100,7 @@ every shared module with its own summary and the branches that cite it.
   `QuietPrefix.findCall` and `QuietPrefix.boundary` transport the first call and a segment end.
   `WithQuietPrefix` carries this information through a `SpineStep` walk, and
   `SFunc.RunSpine.quietPrefix` gives it across a returning internal helper.
+- `WithQuietPrefix.readCall` carries a checked internal helper’s return specification, world, and call-free prefix into the caller. `cpsStep_branchTo` follows a conditional program jump. `step_spine_input` follows straight instructions including calldata, call-value and transient reads. [SpineStep.lean](../Blanc/Lift/SpineStep.lean)
 - `sload_before_call` preserves each account storage word up to a chosen spine node when the interval has no persistent write or intervening call. [SpineStorage.lean](../Blanc/Lift/SpineStorage.lean)
 - `next_sload_eq` preserves an account's storage word through an ordinary step when any persistent write targets a different word. A call-family message can use this rule even for an account with empty code. [SpineStorage.lean](../Blanc/Lift/SpineStorage.lean)
 - [`Blanc/Lift/NodeKinds.lean`](../Blanc/Lift/NodeKinds.lean): a spine node's kind from the

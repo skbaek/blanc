@@ -180,6 +180,7 @@ import Blanc.Lift.UniswapV4.PoolManager.ConfigSpine
 import Blanc.Lift.UniswapV4.PoolManager.ConfigStore
 import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
 import Blanc.Lift.UniswapV4.PoolManager.DispatchEntry
+import Blanc.Lift.UniswapV4.PoolManager.DispatchSpine
 import Blanc.Lift.UniswapV4.PoolManager.DonateBeforePacket
 import Blanc.Lift.UniswapV4.PoolManager.DonateBodyGrowth
 import Blanc.Lift.UniswapV4.PoolManager.DonateEntry
@@ -220,6 +221,9 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapHookCall
 import Blanc.Lift.UniswapV4.PoolManager.SwapHookPacket
 import Blanc.Lift.UniswapV4.PoolManager.SwapHookReply
 import Blanc.Lift.UniswapV4.PoolManager.SwapHookUpdate
+import Blanc.Lift.UniswapV4.PoolManager.SwapInputKey
+import Blanc.Lift.UniswapV4.PoolManager.SwapInputParams
+import Blanc.Lift.UniswapV4.PoolManager.SwapInputPool
 import Blanc.Lift.UniswapV4.PoolManager.SwapIter
 import Blanc.Lift.UniswapV4.PoolManager.SwapIterAmounts
 import Blanc.Lift.UniswapV4.PoolManager.SwapIterCallees

@@ -129,6 +129,37 @@ theorem BeforeBoundary.callNext {F m nd : Frame.Run.Node} {G : Prop} {c : Cert}
   exact k nx mid d hn pb subrun cont ((subrun.returnAt (ha.next hn)) F rfl) afterMid bound
 
 
+/-- A checked internal helper keeps the quiet prefix and the caller's world. Its
+specification supplies the stack and memory facts for the resumed caller. -/
+theorem WithQuietPrefix.readCall {origin F m nd : Frame.Run.Node} {G : Prop} {c : Cert}
+    {i : Nat} {g f : SFunc} {endN : Option Frame.Run.Node} {ctx : CallContext} {M : Memory} {W : World}
+    {dest : U256} {args : List U256} {entry : Nat → Bool} {mask : List Bool} {Q : Frame.Run.Node → Prop}
+    (closure : ∀ j t, entry j = true → c.prog[j]? = some t → t.internalOnly entry = true)
+    (found : c.prog[i]? = some g) (good : g.internalOnly entry = true)
+    (worldClosed : entriesNoWorldWrite c.prog mask = true) (keeps : g.noWorldWrite mask = true)
+    (hs : SFunc.RunSpine c nd (.callNext i f) endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = dest :: args) (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (spec : ∀ inner mid, SFunc.RunSpine c inner g (some mid) → inner.start.context = ctx →
+      inner.start.state.stack = args → inner.start.state.memory.ByteEq M → inner.start.state.world = W → Q mid)
+    (k : ∀ mid, SFunc.RunSpine c mid f endN → mid.start.context = ctx → Q mid → mid.start.state.world = W →
+      WithQuietPrefix origin (BeforeBoundary F m G) mid endN) :
+    WithQuietPrefix origin (BeforeBoundary F m G) nd endN := by
+  intro pre
+  have quiet : OpQuiet nd.start.getOp = true := by
+    change OpQuiet (nd.start.context.code.getOp nd.start.pc) = true
+    cases hs with
+    | callHalt _ _ hop _ _ _ | callRet _ _ _ hop _ _ _ _ _ => rw [hop]; rfl
+  refine BeforeBoundary.callNext closure found good hs ?_
+  intro inner mid d hn pb subrun cont
+  have ctxEq := (parentNext_context hn).1.trans hc
+  have st := pb.stack_eq
+  rw [hst, List.singleton_append] at st
+  have mem : inner.start.state.memory.ByteEq M :=
+    fun j => (congrArg (fun mem => mem.byteAt j) pb.memory_eq).trans (hm j)
+  exact k mid cont (subrun.end_context.1.trans ctxEq) (spec inner mid subrun ctxEq (List.cons.inj st).2.symm mem (pb.world_eq.trans hw))
+    ((subrun.world_eq_of_tree worldClosed keeps).trans (pb.world_eq.trans hw))
+    ((pre.trans (.step hn quiet)).trans (subrun.quietPrefix closure good))
+
 /-- Enter the actual subrun at a call instruction. Its caller's continuation becomes
 available precisely when the subrun returns, including for callees that can call out. -/
 theorem BeforeBoundary.enterCall {F m nd : Frame.Run.Node} {G : Prop} {c : Cert}
@@ -366,6 +397,23 @@ theorem cpsStep_sload {skey : U256} {rest : List U256}
     exact walk.step hop rfl (by intro h; cases h) hpn
       (k _ hs' hc' hst' hm' (hw'.trans hw))
 
+theorem cpsStep_tload {skey : U256} {rest : List U256}
+    (hs : SFunc.RunSpine c nd (.next (.plain .tload) f) endN)
+    (hctx : nd.start.context = ctx) (hst : nd.start.state.stack = skey :: rest)
+    (hmem : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
+    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
+      nx.start.state.stack = (W.transientStorage.getD ctx.recipient .empty).get skey :: rest →
+      nx.start.state.memory.ByteEq mem → nx.start.state.world = W → R nx endN) :
+    R nd endN := by
+  cases hs with
+  | next hop hrun hpn _ hs' =>
+    obtain ⟨hst', hmem', hw'⟩ := step_tload hst hrun
+    have hc' := (parentNext_context hpn).1.trans hctx
+    rw [hw, hctx] at hst'
+    have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
+    exact walk.step hop rfl (by intro h; cases h) hpn
+      (k _ hs' hc' hst' hm' (hw'.trans hw))
+
 theorem cpsStep_dest
     (hs : SFunc.RunSpine c nd (.dest f) endN) (hctx : nd.start.context = ctx) {st : List U256}
     (hst : nd.start.state.stack = st) (hmem : nd.start.state.memory.ByteEq mem)
@@ -413,20 +461,76 @@ theorem cpsStep_branch {g : SFunc} {d w : U256} {rest : List U256}
     exact walk.step hop rfl (by intro h; cases h) hpn
       (knz _ (by rw [hweq]; exact hwnz) hs' hc' hst'.symm hm1 ((PopBurn.world_eq pb).trans hw))
 
+theorem cpsStep_branchTo {idx : Nat} {d w : U256} {rest : List U256}
+    (hs : SFunc.RunSpine c nd (.branchTo f idx) endN) (hctx : nd.start.context = ctx)
+    (hst : nd.start.state.stack = d :: w :: rest) (hmem : nd.start.state.memory.ByteEq mem)
+    (hw : nd.start.state.world = W)
+    (kz : ∀ nx, w = 0 → SFunc.RunSpine c nx f endN → nx.start.context = ctx →
+      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
+      nx.start.state.world = W → R nx endN)
+    (knz : ∀ nx g, w ≠ 0 → c.prog[idx]? = some g → SFunc.RunSpine c nx g endN → nx.start.context = ctx →
+      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
+      nx.start.state.world = W → R nx endN) :
+    R nd endN := by
+  cases hs with
+  | toZero d' hop hpn pb hs' =>
+    have hc' := (parentNext_context hpn).1.trans hctx
+    have hpb := pb.stack_eq
+    rw [hst] at hpb
+    obtain ⟨_, hwr⟩ := List.cons.inj hpb
+    obtain ⟨hw0, hst'⟩ := List.cons.inj hwr
+    have hm1 : _ := fun j => (congrArg (fun m => m.byteAt j) (PopBurn.memory_eq pb)).trans (hmem j)
+    exact walk.step hop rfl (by intro h; cases h) hpn
+      (kz _ hw0 hs' hc' hst'.symm hm1 ((PopBurn.world_eq pb).trans hw))
+  | toSucc d' w' hwnz hg hop hpn pb hs' =>
+    have hc' := (parentNext_context hpn).1.trans hctx
+    have hpb := pb.stack_eq
+    rw [hst] at hpb
+    obtain ⟨_, hwr⟩ := List.cons.inj hpb
+    obtain ⟨hweq, hst'⟩ := List.cons.inj hwr
+    have hm1 : _ := fun j => (congrArg (fun m => m.byteAt j) (PopBurn.memory_eq pb)).trans (hmem j)
+    exact walk.step hop rfl (by intro h; cases h) hpn
+      (knz _ _ (by rw [hweq]; exact hwnz) hg hs' hc' hst'.symm hm1 ((PopBurn.world_eq pb).trans hw))
+
+/-- A context word is pushed without changing memory or world. -/
+theorem cpsStep_contextWord {op : PlainOp} {word : CallContext → U256} {st : List U256}
+    (noStore : op ≠ .sstore)
+    (effect : ∀ {cx : CallContext} {s s' : Frame.State}, NextOp.Run cx s (.plain op) s' →
+      s'.stack = word cx :: s.stack ∧ s'.memory = s.memory ∧ s'.world = s.world)
+    (hs : SFunc.RunSpine c nd (.next (.plain op) f) endN) (hctx : nd.start.context = ctx)
+    (hst : nd.start.state.stack = st) (hmem : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
+    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
+      nx.start.state.stack = word ctx :: st → nx.start.state.memory.ByteEq mem →
+      nx.start.state.world = W → R nx endN) : R nd endN := by
+  cases hs with
+  | next hop hrun hpn _ hs' =>
+    obtain ⟨hst', hmem', hw'⟩ := effect hrun
+    rw [hst, hctx] at hst'
+    exact walk.step hop rfl (fun h => noStore (NextOp.plain.inj (Op.next.inj h))) hpn
+      (k _ hs' ((parentNext_context hpn).1.trans hctx) hst'
+        (fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)) (hw'.trans hw))
+
 theorem cpsStep_caller {st : List U256}
     (hs : SFunc.RunSpine c nd (.next (.plain .caller) f) endN) (hctx : nd.start.context = ctx)
     (hst : nd.start.state.stack = st) (hmem : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
       nx.start.state.stack = ctx.caller.toU256 :: st → nx.start.state.memory.ByteEq mem →
+      nx.start.state.world = W → R nx endN) : R nd endN :=
+  cpsStep_contextWord (by decide) (word := fun cx => cx.caller.toU256) step_caller hs hctx hst hmem hw k
+
+theorem cpsStep_calldataload {offset : U256} {rest : List U256}
+    (hs : SFunc.RunSpine c nd (.next (.plain .calldataload) f) endN) (hctx : nd.start.context = ctx)
+    (hst : nd.start.state.stack = offset :: rest) (hmem : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
+    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
+      nx.start.state.stack = Bytes.toU256 (ctx.calldata.sliceD offset.toNat 32 0) :: rest → nx.start.state.memory.ByteEq mem →
       nx.start.state.world = W → R nx endN) : R nd endN := by
   cases hs with
   | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', hw'⟩ := step_caller hrun
-    rw [hst, hctx] at hst'
+    obtain ⟨hst', hmem', hw'⟩ := step_calldataload hst hrun
+    rw [hctx] at hst'
     exact walk.step hop rfl (by intro h; cases h) hpn
       (k _ hs' ((parentNext_context hpn).1.trans hctx) hst'
         (fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)) (hw'.trans hw))
-
 
 /-- An internal return pops its destination and resumes the original caller. -/
 theorem cpsStep_ret {d : U256} {rest : List U256}
@@ -475,5 +579,25 @@ macro_rules
 /-- Repeats `step_spine` (exact memory writes, the world carried) until a control-flow boundary. -/
 macro "step_spine_all" : tactic => `(tactic| repeat step_spine)
 
+
+/-- A straight step or a read of call value, calldata size, or a calldata word. -/
+syntax "step_spine_input" : tactic
+
+open Lean in
+macro_rules
+  | `(tactic| step_spine_input) => do
+    let hs := mkIdent `hs
+    let hc := mkIdent `hc
+    let hst := mkIdent `hst
+    let hm := mkIdent `hm
+    let hw := mkIdent `hw
+    let nx := mkIdent `nx
+    `(tactic|
+      first
+      | step_spine
+      | (apply cpsStep_tload $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsStep_contextWord (by decide) (word := CallContext.value) step_callvalue $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsStep_contextWord (by decide) (word := fun cx => cx.calldata.length.toU256) step_calldatasize $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsStep_calldataload $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw))
 
 end Blanc.Lift

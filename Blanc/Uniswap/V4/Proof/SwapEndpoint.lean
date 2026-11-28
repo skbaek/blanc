@@ -1,3 +1,4 @@
+import Blanc.Lift.UniswapV4.PoolManager.SwapInputPool
 import Blanc.Lift.UniswapV4.PoolManager.SwapTailStorage
 import Blanc.Lift.UniswapV4.PoolManager.SwapHookUpdate
 import Blanc.Uniswap.V4.Proof.SegmentCollectProtocolFees
@@ -185,5 +186,65 @@ theorem swapEnabledHook_refinesEnd {F nd n m u : Frame.Run.Node} {prev : Option 
     (isUpdateStart_mem start) endSeg cont cx st (Memory.ByteEq.refl _) settled (eq_of_beq hF.runsAs)
     (by omega) spFine sane apart finLoc afterFin endSeg.2.1
   exact ⟨_, res, qeq, model, view, changed⟩
+
+/-- The public entry discharges the ABI, world and initialization premises on skipped
+beforeSwap paths. A first-call selector observation identifies this frame's update place. -/
+theorem swapRefines_skipped {F n m u : Frame.Run.Node} {S : List Bytes} {prev : Option Frame.Run.Node}
+    (frame : ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : FrameSized F)
+    (sel : calldataSelector F.start.context.calldata = selSwap)
+    (start : IsUpdateStart F selBeforeSwap prev n) (seg : SegEndN n m) (update : updateNode F selBeforeSwap = some u)
+    (apart : PreApart (S ++ segPreN F m ++ constantPres))
+    (sane : (poolView (nodeWorldN n) (frameKey F)).sqrtPrice ≠ 0 → ViewSane (poolView (nodeWorldN n) (frameKey F)))
+    (skip : (frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256 ∨ (frameKey F).hooks.toU256.and 128 = 0)
+    (absent : beforeCall F selBeforeSwap = none) :
+    let key := frameKey F
+    ∃ q, V4.swapParams F.start.context.calldata key (beforeSpawn F selBeforeSwap) = some q ∧
+      ∃ res, Blanc.CL.swap (poolView (nodeWorldN u) key) q = .ok res ∧
+        ViewAgreesOn (S ++ segPreN F m) key (poolView (nodeWorldN m) key) res.view ∧
+        ∀ t, res.view.ticks t ≠ (poolView (nodeWorldN u) key).ticks t → tickPre key t ∈ S ++ segPreN F m := by
+  intro key
+  simp only [IsUpdateStart, absent] at start
+  obtain ⟨_, same⟩ := start
+  subst n
+  simp only [updateNode, absent] at update
+  have initial := managerFrame_entry_world frame update
+  obtain ⟨nd, len, off, run, cx, st, words, _, world, price, pre⟩ :=
+    manager_swap_input frame finish sized sel seg.1 seg.2.1
+  obtain ⟨hook, _, spacing⟩ := words.modelFields
+  have offHook : let h := mask160W.and (nd.start.state.memory.wordAt 0x120)
+      h.and mask160W = F.start.context.caller.toU256 ∨ h.and 128 = 0 := by
+    change mask160W.and _ = _ at hook
+    dsimp only
+    rw [hook]
+    exact skip
+  obtain ⟨q, res, params, model, view, changed⟩ := swapSkippedHook_refinesEnd frame finish sel (spine_self_mem F)
+    seg run cx st (Memory.ByteEq.refl _) world offHook words.direction words.amount words.limit (eq_of_beq frame.runsAs)
+    (by rw [words.free]; decide) spacing (sane price) apart pre.suffix (pre.boundary seg.1 seg.2.1) seg.2.1
+  simp only [beforeSpawn, absent, Option.bind_none, nodeWorldN, initial]
+  exact ⟨q, params, res, model, view, changed⟩
+
+/-- The full public frame supplies the enabled beforeSwap packet and identifies which
+update segment contains the model's result. -/
+theorem swapRefines_enabled {F n m u : Frame.Run.Node} {S : List Bytes} {prev : Option Frame.Run.Node}
+    (frame : ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : FrameSized F)
+    (sel : calldataSelector F.start.context.calldata = selSwap)
+    (start : IsUpdateStart F selBeforeSwap prev n) (seg : SegEndN n m) (update : updateNode F selBeforeSwap = some u)
+    (apart : PreApart (S ++ segPreN F m ++ constantPres))
+    (sane : ViewSane (poolView (nodeWorldN u) (frameKey F)))
+    (other : (frameKey F).hooks.toU256.and mask160W ≠ F.start.context.caller.toU256)
+    (enabled : (frameKey F).hooks.toU256.and 128 ≠ 0) :
+    let key := frameKey F
+    ∃ q, V4.swapParams F.start.context.calldata key (beforeSpawn F selBeforeSwap) = some q ∧
+      ∃ res, Blanc.CL.swap (poolView (nodeWorldN u) key) q = .ok res ∧
+        ViewAgreesOn (S ++ segPreN F m) key (poolView (nodeWorldN m) key) res.view ∧
+        ∀ t, res.view.ticks t ≠ (poolView (nodeWorldN u) key).ticks t → tickPre key t ∈ S ++ segPreN F m := by
+  intro key
+  obtain ⟨nd, len, off, run, cx, st, words, small, world, _, pre⟩ :=
+    manager_swap_input frame finish sized sel (mem_spine_trans (isUpdateStart_mem start) seg.1) seg.2.1
+  obtain ⟨hook, fee, spacing⟩ := words.modelFields
+  obtain ⟨q, res, input, model, view, changed⟩ := swapEnabledHook_refinesEnd frame finish sel run cx st
+    (Memory.ByteEq.refl _) world hook other enabled words.free small fee words.direction words.amount words.limit
+    spacing start seg update sane apart pre
+  exact ⟨q, input, res, model, view, changed⟩
 
 end Blanc.V4.Proof
