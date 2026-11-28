@@ -223,13 +223,13 @@ manager's root and through the chosen stop. -/
 def v4_rule_book_execution : Prop :=
   ∀ (hist : History) (B : RuleBook) (p q : hist.Place),
     ManagerRooted hist p → p ≤ q →
-    B.ManagerFacts hist.points p.val q.val ∧ B.ScanFacts hist.points p.val q.val
+    B.CallFacts hist.points p.val q.val ∧ B.ScanFacts hist.points p.val q.val
 
-/-- The unfrozen F6 headline. It instantiates the frozen F4 inequality with the book's reader. -/
+/-- Pool solvency for a token whose debits and spending permissions obey the rules for the manager account. -/
 def v4_solvent_by_rules : Prop :=
   ∀ (hist : History) (B : RuleBook) (p q : hist.Place),
     ManagerRooted hist p → p ≤ q → hist.Observed q → Locked (hist.world q) →
-    B.Applies hist.points p.val q.val →
+    B.PoolRules hist.points p.val q.val →
     ∀ (holders : Finset Address) (positions : Finset Pos),
       HashesApart hist p q (listedPre B.token.addr holders positions) →
       obligations (hist.world q) B.token.addr holders positions ≤ B.token.balance (hist.world q) manager

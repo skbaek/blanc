@@ -147,9 +147,8 @@ theorem solvent_of_pool_rules (solvent : v4_solvent) {hist : History} {B : RuleB
 and execution structure. Neither is a premise of the F6 headline. -/
 theorem solvent_by_rules_of (solvent : v4_solvent) (execution : v4_rule_book_execution) :
     v4_solvent_by_rules := by
-  intro hist B p q rooted ordered observed locked applies holders positions apart
-  obtain ⟨facts, scanFacts⟩ := execution hist B p q rooted ordered
-  exact solvent hist B.token p q rooted ordered observed locked
-    (B.givesHonest applies facts scanFacts).onHistory holders positions apart
+  intro hist B p q rooted ordered observed locked rules holders positions apart
+  obtain ⟨calls, scan⟩ := execution hist B p q rooted ordered
+  exact solvent_of_pool_rules solvent rooted ordered observed locked rules calls scan holders positions apart
 
 end Blanc.V4
