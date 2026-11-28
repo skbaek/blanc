@@ -29,6 +29,19 @@ structure SegmentSpineAt (hist : History) (entry a b : hist.Place) (v : Frame.Ru
   offset : (spinePos v.node.run)[i]? = some d
   atStart : a.val = entry.val + segStartOff (Frame.Run.spine v.node.run) (spinePos v.node.run) i
   atEnd : b.val = entry.val + d + (k - i)
+  doneAtStart : IsDoneCall n = true → a.val = entry.val + d
+
+/-- The occurrence in the history that supplies a segment's initial call, if it has one. -/
+inductive SegmentStartSite (hist : History) (p a entry : hist.Place) : Option Frame.Run.Node → Prop
+  | entry (h : a = entry) : SegmentStartSite hist p a entry none
+  | done {w : Frame.Run.Visit} (hv : (hist.pt a).visit = some w) (hd : IsDoneCall w.node = true) :
+      SegmentStartSite hist p a entry (some w.node)
+  | returned {j : hist.Place} {w : Frame.Run.Visit} (hp : p ≤ j) (hj : j < a)
+      (hv : (hist.pt j).visit = some w) (hc : (hist.pt a).closes = true)
+      (path : (hist.pt a).path = some w.path)
+      (inside : ∀ l : hist.Place, j < l → l < a →
+        ∃ path, (hist.pt l).path = some path ∧ w.path.length < path.length) :
+      SegmentStartSite hist p a entry (some w.node)
 
 /-- A manager segment tied to its actual kept frame entry in the history. -/
 structure LocatedSegment (hist : History) (p a b entry : hist.Place) (v : Frame.Run.Visit)
@@ -40,6 +53,7 @@ structure LocatedSegment (hist : History) (p a b entry : hist.Place) (v : Frame.
   runsAs : RunsAs manager v.node.start.context = true
   spine : ∃ i k d, SegmentSpineAt hist entry a b v i k d n m
   start : SegStartDone v.node prev n
+  startSite : SegmentStartSite hist p a entry prev
   finish : SegEndN n m
   link : SegLink hist p a b n m
 
@@ -49,6 +63,13 @@ theorem LocatedSegment.rawFinished {hist : History} {p a b entry : hist.Place} {
   have hk := h.entryKept
   rw [(point_shape hist entry).visitKept v h.entryVisit, Bool.and_eq_true_iff] at hk
   exact hist.kept_visit_finished h.entryVisit hk.1 hk.2
+
+theorem LocatedSegment.atEntry {hist : History} {p a b entry : hist.Place} {v : Frame.Run.Visit}
+    {prev : Option Frame.Run.Node} {n m : Frame.Run.Node} (h : LocatedSegment hist p a b entry v prev n m)
+    (hnone : prev = none) : a = entry := by
+  subst prev
+  obtain ⟨ha⟩ := h.startSite
+  exact ha
 
 /-- An index segment placed at the given history bounds produces the node segment and its
 world and hash identities. -/
@@ -266,7 +287,7 @@ theorem segLink_of_nextBoundary {hist : History} {p a b entry : hist.Place}
   subst b'
   obtain ⟨prev, start, stop, hlink⟩ :=
     segLink_of_indices hentry hstart hruns hn hm hi hend hoff ha hb' hpa hnext.1 hhash
-  exact ⟨k, m, prev, ⟨hn, hm, hi, hend, hoff, ha, hb'⟩, start, stop, hlink⟩
+  exact ⟨k, m, prev, ⟨hn, hm, hi, hend, hoff, ha, hb', hdoneAt⟩, start, stop, hlink⟩
 
 private theorem call_flag_of_done {n : Frame.Run.Node} (h : IsDoneCall n = true) :
     IsCallNode n = true := by
@@ -294,7 +315,8 @@ theorem segLink_from_return {hist : History} {p a b : hist.Place}
   have hsucc : a.val + 1 < hist.points.length :=
     Nat.lt_of_le_of_lt hnext.1 b.isLt
   obtain ⟨entryAt, entry, i, d, prev, n, he, hs, hk, hipos, hp, hran, hn, hsuccNode, hd, hpos, ha,
-    _, hf, _⟩ := return_on_spine hist a hsucc hclose hkept
+    _, hf, path, callAt, call, entryBefore, callBefore, callVisit, callNode, callPath, inside⟩ :=
+    return_on_spine hist a hsucc hclose hkept
   obtain ⟨ctx, hctx, hr⟩ := hruns
   rw [hf, Option.some.injEq] at hctx
   have hr' : RunsAs manager entry.node.start.context = true := by rw [hctx]; exact hr
@@ -316,8 +338,12 @@ theorem segLink_from_return {hist : History} {p a b : hist.Place}
   obtain ⟨k, m, _, placed, _, hend, hlink⟩ :=
     segLink_of_nextBoundary he hs hk hr' hfin hn hstart hd ha (.inl (by omega))
       (fun h => by rw [hnDone] at h; cases h) hpa hnext hnoHash
+  have startSite : SegmentStartSite hist p a entryAt (some prev) := by
+    rw [← callNode]
+    exact SegmentStartSite.returned (le_trans hbound entryBefore) callBefore callVisit hclose
+      (by rw [callPath]; exact path) inside
   exact ⟨entryAt, entry, prev, n, m, hbound, he, hs, hk, hr', ⟨i, k, d, placed⟩,
-    Or.inr (Or.inl ⟨prev, rfl, mem, hran, hsuccNode⟩), hend, hlink⟩
+    Or.inr (Or.inl ⟨prev, rfl, mem, hran, hsuccNode⟩), startSite, hend, hlink⟩
 
 /-- The segment from a manager's actual entry begins at its first node. -/
 theorem segLink_from_entry {hist : History} {p a b : hist.Place} {v : Frame.Run.Visit}
@@ -342,7 +368,8 @@ theorem segLink_from_entry {hist : History} {p a b : hist.Place} {v : Frame.Run.
   obtain ⟨k, m, _, placed, _, hend, hlink⟩ :=
     segLink_of_nextBoundary hv hvs hkept hframe.runsAs hfin (spine_zero v.node.run)
       (Or.inl rfl) hd hloc (.inr (.inr hquiet)) (fun _ => (Nat.add_zero _).symm) hpa hnext hnoHash
-  exact ⟨m, hpa, hv, hvs, hkept, hframe.runsAs, ⟨0, k, 0, placed⟩, segStartDone_entry v.node, hend, hlink⟩
+  exact ⟨m, hpa, hv, hvs, hkept, hframe.runsAs, ⟨0, k, 0, placed⟩, segStartDone_entry v.node,
+    SegmentStartSite.entry rfl, hend, hlink⟩
 
 /-- The segment starting at a call that finishes at entry resumes from that very call. The
 manager's non-consecutive-call fact excludes interpreting this site as an earlier call's return. -/
@@ -394,6 +421,6 @@ theorem segLink_from_callDone {hist : History} {p a b : hist.Place} {v : Frame.R
     segLink_of_nextBoundary he hs hk hr hfin hn (.inr (.inr ⟨v.node, hn, hcall⟩))
       hd hloc' (.inr (.inl hcall)) (fun _ => hloc.symm) hpa hnext hnoHash
   exact ⟨entryAt, entry, m, hbound, he, hs, hk, hr, ⟨i, k, d, placed⟩,
-    Or.inr (Or.inr ⟨rfl, List.mem_of_getElem? hn, hcall⟩), hend, hlink⟩
+    Or.inr (Or.inr ⟨rfl, List.mem_of_getElem? hn, hcall⟩), SegmentStartSite.done hv hcall, hend, hlink⟩
 
 end Blanc.V4.Proof
