@@ -40,46 +40,45 @@ open Jaune Blanc.Chain
 
 -- The pool-id encoding: the ETH/USDC 0.05% pool (currency0 ether, currency1 USDC, fee 500, tick
 -- spacing 10, no hook) has the id the manager reports for it on mainnet.
-#guard (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 10 0).idPre.length = 160
-#guard (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 10 0).id =
+#guard (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 (tickIx 10) 0).idPre.length = 160
+#guard (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 (tickIx 10) 0).id =
   0x21c67e77068de97969ba93d4aab21826d33ca12bb9f565d8496e8fda8a82ca27
 
 -- The position key and a tick record's slot, with negative ticks, against the Python encoding
 -- (the author's own; the chain check below is the independent one).
-#guard (Pos.mk (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 10 0)
-  0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e (-887270) 887270 12345).keyPre.length = 58
-#guard (Pos.mk (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 10 0)
-  0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e (-887270) 887270 12345).key32 =
+#guard (Pos.mk (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 (tickIx 10) 0)
+  0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e (tickIx (-887270)) (tickIx 887270) 12345).keyPre.length = 58
+#guard (Pos.mk (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 (tickIx 10) 0)
+  0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e (tickIx (-887270)) (tickIx 887270) 12345).key32 =
   0x95f828b5060ad983db3f2b8bf8f3a3ecebfa259188c0e5df3db3abdf6b394fe9
-#guard hashSlot (tickPre (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 10 0) (-887270)) 0 =
+#guard hashSlot (tickPre (PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 (tickIx 10) 0) (-887270)) 0 =
   0xcc9c250da8f54017fe4b8d73e8fb283f749b91c6e2c874540fb2cf552132d564
 
 /-! ### The contract's widths exclude the review's aliases (finding C)
 
-Out of width, two "different" positions read the same words; in width they do not exist. -/
+The raw encoders reduce a field modulo its width, so out of width two "different" values read the
+same words. A key's fee is a `UInt24`, its spacing and a position's ticks `TickIndex`es (`int24`s)
+and a salt a `U256`, so no key or position the statements range over is out of width: the
+aliasing values below are not values of those types. -/
 
 /-- The ETH/USDC 0.05% pool's key. -/
-def ethUsdc : PoolKey := PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 10 0
+def ethUsdc : PoolKey := PoolKey.mk 0 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 500 (tickIx 10) 0
 
 /-- The position manager, the owner of every position it mints. -/
 def posm : Address := 0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e
 
-#guard ethUsdc.InRange
-#guard (Pos.mk ethUsdc posm (-887270) 887270 12345).InRange
--- The doubled position: a salt `2^256` higher hashes the same preimage, and is out of width.
-#guard (Pos.mk ethUsdc posm (-887270) 887270 (12345 + 2 ^ 256)).keyPre =
-  (Pos.mk ethUsdc posm (-887270) 887270 12345).keyPre
-#guard ¬ (Pos.mk ethUsdc posm (-887270) 887270 (12345 + 2 ^ 256)).InRange
--- A tick `2^24` higher packs to the same position key, and is out of width.
-#guard (Pos.mk ethUsdc posm (-887270 + 2 ^ 24) 887270 12345).keyPre =
-  (Pos.mk ethUsdc posm (-887270) 887270 12345).keyPre
-#guard ¬ (Pos.mk ethUsdc posm (-887270 + 2 ^ 24) 887270 12345).InRange
+-- A salt `2^256` higher encodes the same word; a `U256` salt cannot be it.
+#guard wordOf (12345 + 2 ^ 256) = wordOf 12345
+#guard (Nat.toU256 (12345 + 2 ^ 256)).toNat = 12345
+-- A tick `2^24` higher packs to the same three bytes of the position key, and is not an `int24`.
+#guard (wordOf (Blanc.CL.wrapU 24 (-887270 + 2 ^ 24))).drop 29 = (wordOf (Blanc.CL.wrapU 24 (-887270))).drop 29
+#guard ¬ Blanc.CL.InI 24 (-887270 + 2 ^ 24)
 -- A tick `2^256` higher reads the same tick record, and is not an `int24`.
 #guard tickPre ethUsdc (-887270 + 2 ^ 256) = tickPre ethUsdc (-887270)
-#guard ¬ IsTick (-887270 + 2 ^ 256)
--- A fee `2^256` higher gives the same pool id, and is out of width.
-#guard ({ ethUsdc with fee := 500 + 2 ^ 256 } : PoolKey).id = ethUsdc.id
-#guard ¬ ({ ethUsdc with fee := 500 + 2 ^ 256 } : PoolKey).InRange
+#guard ¬ Blanc.CL.InI 24 (-887270 + 2 ^ 256)
+-- A fee `2^256` higher encodes the same word, and is not a `uint24`.
+#guard wordOf (500 + 2 ^ 256) = wordOf 500
+#guard ¬ (500 + 2 ^ 256 < 2 ^ 24)
 
 /-! ### The layout against the chain (finding E, item 6)
 
@@ -95,9 +94,7 @@ The guards check that the Lean layout computes those slots, and that the Lean re
 world holding exactly those words at those slots, decode StateView's values. -/
 
 /-- The live position. -/
-def chainPos : Pos := Pos.mk ethUsdc posm (-202540) (-201640) 0x826c2
-
-#guard chainPos.InRange
+def chainPos : Pos := Pos.mk ethUsdc posm (tickIx (-202540)) (tickIx (-201640)) 0x826c2
 #guard poolBase ethUsdc = 0xda8cac368d67cd2f2d8aaa5cc531768e0fa3b1d205c5c5de60da078e1f59bdfc
 #guard chainPos.key32 = 0x0a16bf03656ff8c299576076c07f751e15730d0147975d5c49ab60fd91b9b9eb
 #guard hashSlot (positionPre chainPos) 0 = 0xa10a605f787d7b9caa75e8830ab867ebf24572bc8e5a0dad75bfd44ed63b0db0

@@ -26,7 +26,7 @@ def sess (name : String) (ops : List Op) (steps : List MStep) : HSession := { na
 /-! ### H1: every callback, no delta flags -/
 
 def hA : Address := hookAt 0x3ff0
-def kA : PoolKey := ⟨0, token, 3000, 60, hA⟩
+def kA : PoolKey := ⟨0, token, 3000, tickIx 60, hA⟩
 
 def caseH1 : HCase := ⟨"H1: all ten callbacks, no deltas", hA, [
   { sess "initialize" [mgr (callInitialize kA Q)] [.pool kA router (.init Q)] with
@@ -46,7 +46,7 @@ def caseH1 : HCase := ⟨"H1: all ten callbacks, no deltas", hA, [
 /-! ### H2: the four return-delta flags -/
 
 def hD : Address := hookAt (0x3ff0 + 0xf)
-def kD : PoolKey := ⟨0, token, 3000, 60, hD⟩
+def kD : PoolKey := ⟨0, token, 3000, tickIx 60, hD⟩
 
 def amtD : Int := (beforeSwapAmount (-(10 ^ 15)) (10 ^ 12)).getD 0
 
@@ -73,7 +73,7 @@ def caseH2 : HCase := ⟨"H2: hooks returning deltas", hD, [
 /-! ### H3: a dynamic-fee pool; beforeSwap changes the amount and overrides the fee -/
 
 def hF : Address := hookAt (fBeforeSwap + fBeforeSwapDelta)
-def kF : PoolKey := ⟨0, token, 0x800000, 60, hF⟩
+def kF : PoolKey := ⟨0, token, 0x800000, tickIx 60, hF⟩
 def overrideF : Nat := 0x400000 + 5000
 
 def caseH3 : HCase := ⟨"H3: dynamic fee, amount change and fee override", hF, [
@@ -93,8 +93,8 @@ def caseH3 : HCase := ⟨"H3: dynamic fee, amount change and fee override", hF, 
 /-! ### R: hooks that re-enter -/
 
 def hR : Address := hookAt (fAfterAdd + fAfterSwap + fAfterRemove + fBeforeSwap)
-def kR : PoolKey := ⟨0, token, 3000, 60, hR⟩
-def kB : PoolKey := ⟨0, token, 500, 10, 0⟩
+def kR : PoolKey := ⟨0, token, 3000, tickIx 60, hR⟩
+def kB : PoolKey := ⟨0, token, 500, tickIx 10, 0⟩
 
 def hm (data : Bytes) : Op := { target := manager, data }
 

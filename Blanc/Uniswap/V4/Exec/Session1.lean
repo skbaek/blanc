@@ -17,12 +17,12 @@ namespace Blanc.V4.Exec
 
 open Jaune Blanc.V4 Blanc.Chain Blanc.CL
 
-def key1 : PoolKey := ⟨0, token, 3000, 60, 0⟩
+def key1 : PoolKey := ⟨0, token, 3000, tickIx 60, 0⟩
 def sqrtP1 : Nat := TickMath.sqrtPriceAtTick 1000 + 12345
 def lo1 : Int := -600
 def hi1 : Int := 1200
 def L1 : Nat := 10 ^ 18
-def pos1 : Pos := ⟨key1, router, lo1, hi1, 0⟩
+def pos1 : Pos := ⟨key1, router, tickIx lo1, tickIx hi1, 0⟩
 
 def ops1 : List Op :=
   [mgr (callInitialize key1 sqrtP1), mgr (callModify key1 lo1 hi1 L1 0) (delta := true)]
@@ -95,7 +95,7 @@ def bitOf (t spacing : Int) : Int × Nat := TickBitmap.position (TickBitmap.comp
     row "positionLiquidity" (positionLiquidity w pos1) L1,
     row "positionLast 0" (positionLast w pos1 0) 0,
     row "positionLast 1" (positionLast w pos1 1) 0,
-    row "feeGrowthInside 0" (feeGrowthInside w key1 0 lo1 hi1) 0,
+    row "feeGrowthInside 0" (feeGrowthInsideAt w key1 0 lo1 hi1) 0,
     row "claim (ether) = principalDown 0" (claim w 0 pos1) (principalDown 0 L1 lo1 hi1 sqrtP1 t0),
     row "claim (token) = principalDown 1" (claim w token pos1) (principalDown 1 L1 lo1 hi1 sqrtP1 t0),
     -- the end of the session

@@ -41,7 +41,7 @@ libraries, not from the bytes; the sheet lists that check as open. A mapping key
 left-padded.
 
 **Hash preimages.** Each reader names the byte strings it hashes (`…Pre`), so that the hash premise
-(`Blanc.Chain.SlotsApart`, pinned to the manager) can range over exactly the words a statement reads.
+(`Blanc.V4.HashesApart`: `Blanc.Chain.SlotsApart` pinned to the manager) can range over exactly the words a statement reads.
 -/
 
 namespace Blanc.V4
@@ -58,15 +58,47 @@ def manager : Address := 0x000000000004444c5dc75cB358380D2e3dE08A90
 The readers below read the manager's words with `Blanc.Chain.sload manager` and
 `Blanc.Chain.tload manager` (`Blanc/Chain/Account.lean`). -/
 
+/-! ### The contract's widths, as types
+
+The key and position fields carry the contract's widths in their types, so a key or position
+the statements range over is always one the contract can hold (finding C of the review: the
+encoders reduce a field modulo its width, so a field outside its width would alias one inside
+it). On these types the encodings (`PoolKey.idPre`, `Pos.keyPre`, `tickPre`) are injective. The
+layout readers below take the raw `Int` and `Nat` values (`↑t`, `x.toNat`). -/
+
+/-- **A tick index**, or a tick spacing: an `int24`, from `-2^23` to `2^23 - 1`. -/
+abbrev TickIndex : Type := {t : Int // Blanc.CL.InI 24 t}
+
+/-- **A `uint24`**: a number below `2^24` (a pool's fee). -/
+abbrev UInt24 : Type := Fin (2 ^ 24)
+
+/-- **A side of a pool**: its `currency0` or its `currency1`. -/
+inductive Side where
+  | token0
+  | token1
+deriving DecidableEq, Repr
+
+/-- A side's index in the contract's pairs (`amount0`/`amount1`, `feeGrowthGlobal0/1`). -/
+def Side.idx : Side → Fin 2
+  | .token0 => 0
+  | .token1 => 1
+
+/-- An `int24` from an integer, wrapped at 24 bits (for the execution harness, whose ticks are
+`Int`s; it is the integer itself when that is an `int24`). Not used by the statements. -/
+def TickIndex.ofInt (t : Int) : TickIndex := ⟨Blanc.CL.wrapI 24 t, Blanc.CL.wrapI_inI (by decide) t⟩
+
+/-- A tick index literal, its width decided (for the harness and the checks). -/
+def tickIx (t : Int) (h : Blanc.CL.InI 24 t := by decide) : TickIndex := ⟨t, h⟩
+
 /-! ### Keys -/
 
-/-- A pool key (`PoolKey`): the two currencies, the fee, the tick spacing and the hook. The
-currency `0` is native ether. -/
+/-- A pool key (`PoolKey`): the two currencies, the fee (a `uint24`), the tick spacing (an
+`int24`) and the hook. The currency `0` is native ether. -/
 structure PoolKey where
   currency0 : Address
   currency1 : Address
-  fee : Nat
-  tickSpacing : Int
+  fee : UInt24
+  tickSpacing : TickIndex
   hooks : Address
 deriving DecidableEq
 
@@ -85,46 +117,25 @@ def PoolKey.side (k : PoolKey) (c : Address) : Option (Fin 2) :=
   if c = k.currency0 then some 0 else if c = k.currency1 then some 1 else none
 
 /-- A position in the manager's books: a pool, its owner (for a liquidity provider through the
-position manager, the position manager), its range and its salt. -/
+position manager, the position manager), its two ticks (`int24`s, in either order: the contract
+refuses `lo ≥ hi` when liquidity is added, and a position it never accepted holds nothing) and its
+salt (a `bytes32`). -/
 structure Pos where
   key : PoolKey
   owner : Address
-  lo : Int
-  hi : Int
-  salt : Nat
+  lo : TickIndex
+  hi : TickIndex
+  salt : U256
 deriving DecidableEq
 
 /-- The 58 bytes `Position.calculatePositionKey` hashes: `abi.encodePacked(owner, tickLower,
 tickUpper, salt)`, the ticks as three-byte two's complement. -/
 def Pos.keyPre (p : Pos) : Bytes :=
   (addrWord p.owner).drop 12 ++ (wordOf (Blanc.CL.wrapU 24 p.lo)).drop 29 ++
-    (wordOf (Blanc.CL.wrapU 24 p.hi)).drop 29 ++ wordOf p.salt
+    (wordOf (Blanc.CL.wrapU 24 p.hi)).drop 29 ++ wordOf p.salt.toNat
 
 /-- The position key. -/
 def Pos.key32 (p : Pos) : Nat := keccakN p.keyPre
-
-/-! ### The contract's widths
-
-The key and position fields are numbers here, and the encoders reduce them modulo the contract's
-widths, so a field out of its width aliases one in it (finding C of the review: a salt `s` and
-`s + 2^256` read the same words). The statements quantify only over values in the contract's
-widths: a fee is a `uint24`, a tick spacing and a tick an `int24`, a salt a `bytes32`. On these the
-encodings (`PoolKey.idPre`, `Pos.keyPre`, `tickPre`, `bitmapPre`) are injective, so two different
-keys or positions have different preimages, and under the hash premise different words. -/
-
-/-- A tick or a tick spacing is an `int24`. -/
-abbrev IsTick (t : Int) : Prop := Blanc.CL.InI 24 t
-
-/-- A pool key's fields are in the contract's widths: the fee a `uint24`, the spacing an `int24`. -/
-def PoolKey.InRange (k : PoolKey) : Prop := k.fee < 2 ^ 24 ∧ IsTick k.tickSpacing
-
-instance (k : PoolKey) : Decidable k.InRange := by unfold PoolKey.InRange; infer_instance
-
-/-- A position's fields are in the contract's widths: its key, both ticks `int24`, the salt a
-`bytes32`. -/
-def Pos.InRange (p : Pos) : Prop := p.key.InRange ∧ IsTick p.lo ∧ IsTick p.hi ∧ p.salt < 2 ^ 256
-
-instance (p : Pos) : Decidable p.InRange := by unfold Pos.InRange; infer_instance
 
 /-! ### The persistent layout -/
 
@@ -219,8 +230,9 @@ def poolView (w : World) (k : PoolKey) : Blanc.CL.PoolView where
   ticks := tickInfo w k
 
 /-- The fee growth inside `[lo, hi)` on side `i`, as `Pool.getFeeGrowthInside` computes it from the
-stored tick, the global growth and the two ticks' outside growths, wrapping at 256 bits. -/
-def feeGrowthInside (w : World) (k : PoolKey) (i : Fin 2) (lo hi : Int) : Nat :=
+stored tick, the global growth and the two ticks' outside growths, wrapping at 256 bits (the raw
+reader, over any two ticks; the statement's reader is `feeGrowthInside`, over a range). -/
+def feeGrowthInsideAt (w : World) (k : PoolKey) (i : Fin 2) (lo hi : Int) : Nat :=
   Blanc.CL.getFeeGrowthInside (tick w k) lo hi (feeGrowthGlobal w k i)
     ((tickInfo w k lo).outside i) ((tickInfo w k hi).outside i)
 
@@ -230,7 +242,7 @@ zero unless `c` is one of its pool's currencies. -/
 def fees (w : World) (c : Address) (p : Pos) : Nat :=
   match p.key.side c with
   | none => 0
-  | some i => Blanc.CL.feesOwed (feeGrowthInside w p.key i p.lo p.hi) (positionLast w p i)
+  | some i => Blanc.CL.feesOwed (feeGrowthInsideAt w p.key i p.lo p.hi) (positionLast w p i)
       (positionLiquidity w p)
 
 /-- **A position's claim** in currency `c`: its principal on that side rounded down
@@ -298,8 +310,8 @@ def syncedReserve (w : World) : Nat := tload manager w syncedReserveSlot
 def calldataKey (cd : Bytes) (k : Nat) : PoolKey where
   currency0 := wordAddr (calldataWord cd k)
   currency1 := wordAddr (calldataWord cd (k + 1))
-  fee := bits (calldataWord cd (k + 2)) 0 24
-  tickSpacing := Blanc.CL.wrapI 24 (bits (calldataWord cd (k + 3)) 0 24)
+  fee := ⟨bits (calldataWord cd (k + 2)) 0 24, Nat.mod_lt _ (Nat.two_pow_pos 24)⟩
+  tickSpacing := TickIndex.ofInt (bits (calldataWord cd (k + 3)) 0 24)
   hooks := wordAddr (calldataWord cd (k + 4))
 
 /-- The signatures the statements recognise (the ERC-20 `transfer` and `balanceOf` are

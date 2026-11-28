@@ -4,14 +4,14 @@ import Blanc.CL.SwapFuel
 /-!
 # Fee accrual (F11), as a statement
 
-Between two observed places of a history, the fee growth inside a range of a pool, on side `i`,
-rises by exactly the sum, modulo `2^256`, of what was credited between them while the pool's
-stored tick was in the range, and by nothing else.
+Between two observed places of a history, the fee growth inside a range of a pool, on a side,
+rises by exactly the sum of what was credited between them while the pool's stored tick was in
+the range, and by nothing else; the growth is a `uint256` (`U256`), whose addition wraps.
 
 **The credits** are defined from the arithmetic specification (C1) and from places in the
 history, never from the counters:
 
-* for each **kept swap** on the pool that pays in on side `i` (a frame of the manager, kept, whose
+* for each **kept swap** on the pool that pays in on the side (a frame of the manager, kept, whose
   calldata selects `swap`, on a key with the pool's id; `zeroForOne` pays in on side 0): the step
   credits `Blanc.CL.swapCredits` gives for the pool as the swap's before-callback left it (the
   world at its **update place**) with the amount and the LP-fee override that callback set
@@ -46,6 +46,22 @@ the hash premise, since their ids agree), so neither behaviour of `compress` at 
 namespace Blanc.V4
 
 open Jaune Blanc.Chain
+
+/-- **A range of ticks**: two `int24` ticks, the lower below the upper (`[lo, hi)`). -/
+structure TickRange where
+  lo : TickIndex
+  hi : TickIndex
+  lo_lt_hi : lo < hi
+
+/-- A tick lies in the range: `lo ≤ t < hi`. -/
+def TickRange.Contains (r : TickRange) (t : Int) : Prop := (r.lo : Int) ≤ t ∧ t < (r.hi : Int)
+
+instance (r : TickRange) (t : Int) : Decidable (r.Contains t) := by unfold TickRange.Contains; infer_instance
+
+/-- **The fee growth inside a range** on a side, as `Pool.getFeeGrowthInside` computes it: a
+`uint256`. -/
+def feeGrowthInside (w : World) (k : PoolKey) (side : Side) (r : TickRange) : U256 :=
+  (feeGrowthInsideAt w k side.idx r.lo r.hi).toU256
 
 /-- A credit to one side of a pool: the place of its update, the stored tick it is earned in, and
 the growth it adds. -/
@@ -91,9 +107,9 @@ def swapParams (cd : Bytes) (k : PoolKey) (before : Option Spawn) : Option Blanc
           Blanc.CL.beforeSwapAmount amount specified else some amount
       amount'.map fun a => ⟨a, zeroForOne, limit, Blanc.CL.beforeSwapFeeOverride k.fee (replyWord out 2)⟩
 
-/-- The credits to side `i` of the frame entered at `j` with visit `v`, when it is a kept swap or
+/-- The credits to side `side` of the frame entered at `j` with visit `v`, when it is a kept swap or
 donation on the pool with key `key`; `ok []` for any other frame. -/
-def frameCredits (pts : List Point) (key : PoolKey) (i : Fin 2) (j : Nat) (pt : Point) :
+def frameCredits (pts : List Point) (key : PoolKey) (side : Side) (j : Nat) (pt : Point) :
     Blanc.CL.Outcome (List Credit) :=
   match pt.visit with
   | none => .ok []
@@ -105,8 +121,8 @@ def frameCredits (pts : List Point) (key : PoolKey) (i : Fin 2) (j : Nat) (pt : 
       if calldataSelector cd = selSwap then
         let before := (beforeCallback pts j v.path selBeforeSwap).map (·.1)
         let u := updatePlace pts j v.path selBeforeSwap
-        let side : Fin 2 := if calldataWord cd 5 ≠ 0 then 0 else 1
-        if side ≠ i then .ok []
+        let paid : Fin 2 := if calldataWord cd 5 ≠ 0 then 0 else 1
+        if paid ≠ side.idx then .ok []
         else match swapParams cd key before with
           | none => .revert
           | some q =>
@@ -114,7 +130,7 @@ def frameCredits (pts : List Point) (key : PoolKey) (i : Fin 2) (j : Nat) (pt : 
               cs.map fun c => ⟨u, c.tick, c.growth⟩
       else if calldataSelector cd = selDonate then
         let u := updatePlace pts j v.path selBeforeDonate
-        match Blanc.CL.donateCredit (poolView (worldAt pts u) key) (calldataWord cd 5) (calldataWord cd 6) i with
+        match Blanc.CL.donateCredit (poolView (worldAt pts u) key) (calldataWord cd 5) (calldataWord cd 6) side.idx with
         | some c => .ok [⟨u, c.tick, c.growth⟩]
         | none => .revert
       else .ok []
@@ -146,52 +162,50 @@ def UpdatesBetween (pts : List Point) (a b j : Nat) (pt : Point) : Prop :=
 instance (pts : List Point) (a b j : Nat) (pt : Point) : Decidable (UpdatesBetween pts a b j pt) := by
   unfold UpdatesBetween; split <;> infer_instance
 
-/-- **The credits** of a history to side `i` of the pool with key `key` between `r₁` and `r₂`: of
+/-- **The credits** of a history to side `side` of the pool with key `key` between `r₁` and `r₂`: of
 the frames entered at or after `p` whose update place lies strictly between `r₁` and `r₂`, in
 order (finding D: only the frames the equation uses, so the hash premise up to `r₂` covers every
 word their computation reads; a frame entered at or after `r₂`, or updating after it, is not
 here). A frame entered before `r₁` that updates after it is here. No manager frame is open at a
 rooted `p`, so every swap or donation that updates after `p` is entered after it. -/
-def credits (hist : History) (key : PoolKey) (i : Fin 2) (p r₁ r₂ : hist.Place) :
+def credits (hist : History) (key : PoolKey) (side : Side) (p r₁ r₂ : hist.Place) :
     Blanc.CL.Outcome (List Credit) :=
   seqOutcomes (((hist.points.zipIdx).filter fun (pt, j) =>
       decide (p.val ≤ j) && decide (UpdatesBetween hist.points r₁.val r₂.val j pt)).map fun (pt, j) =>
-    frameCredits hist.points key i j pt)
+    frameCredits hist.points key side j pt)
 
 /-- The two ticks of the range are initialised (gross liquidity positive) at every place from `r₁`
 to `r₂` that is never undone (finding E: a place inside a frame or root that is later undone does
 not bear on the books at `r₂`; its world is replaced by the undoing), so neither is cleared and
 initialised again in between. -/
-def TicksInitialisedBetween (hist : History) (key : PoolKey) (lo hi : Int) (r₁ r₂ : hist.Place) :
+def TicksInitialisedBetween (hist : History) (key : PoolKey) (r : TickRange) (r₁ r₂ : hist.Place) :
     Prop :=
-  ∀ r : hist.Place, r₁ ≤ r → r ≤ r₂ → (hist.pt r).kept = true →
-    0 < (tickInfo (hist.world r) key lo).liquidityGross ∧ 0 < (tickInfo (hist.world r) key hi).liquidityGross
+  ∀ t : hist.Place, r₁ ≤ t → t ≤ r₂ → (hist.pt t).kept = true →
+    0 < (tickInfo (hist.world t) key r.lo).liquidityGross ∧ 0 < (tickInfo (hist.world t) key r.hi).liquidityGross
 
-/-- **F11, v4 fee accrual** (`v4_fees_accrue`). For every history, pool key in the contract's
-widths, range `lo < hi` of `int24` ticks, side `i`, rooted place `p` ("the manager has just been
-deployed and nothing has used it yet"), and observed places `r₁ ≤ r₂` at or after `p`: if the two
-ticks are initialised at every never-undone place from `r₁` to `r₂`, and the words the manager
-hashes from `p` to `r₂` (every tick and bitmap word a swap visits among them), the pool's id and
-base, and the two ticks' records are hash-separated, then the credits of the swaps and donations
-that update strictly between `r₁` and `r₂` are an outcome `ok cs`, and
+/-- **F11, v4 fee accrual** (`v4_fees_accrue`). For every history, pool key, range `r` of two
+`int24` ticks (lower below upper), side, place `p` at which the manager is rooted ("the manager has
+just been deployed and nothing has used it yet"), and observed places `r₁ ≤ r₂` at or after `p`: if
+the two ticks are initialised at every never-undone place from `r₁` to `r₂`, and the words the
+manager hashes from `p` to `r₂` (every tick and bitmap word a swap visits among them), the pool's
+id and base, and the two ticks' records are hash-separated, then the credits of the swaps and
+donations that update strictly between `r₁` and `r₂` are an outcome `ok cs`, and
 
-  growth inside `[lo, hi)` at `r₂`
-    = growth inside at `r₁` + the growth of each credit at a stored tick in `[lo, hi)`,
-      modulo `2^256`.
+  growth inside `r` at `r₂`
+    = growth inside `r` at `r₁` + the growth of each credit at a stored tick in `r`,
 
-No token premise and no ether premise: the counters are the manager's own books. -/
+in `uint256` (the addition wraps). No token premise and no ether premise: the counters are the
+manager's own books. -/
 def v4_fees_accrue : Prop :=
-  ∀ (hist : History) (key : PoolKey) (lo hi : Int) (i : Fin 2) (p r₁ r₂ : hist.Place),
-    Rooted manager managerCode OwnerOnly hist p → p ≤ r₁ → r₁ ≤ r₂ →
+  ∀ (hist : History) (key : PoolKey) (r : TickRange) (side : Side) (p r₁ r₂ : hist.Place),
+    ManagerRooted hist p → p ≤ r₁ → r₁ ≤ r₂ →
     hist.Observed r₁ → hist.Observed r₂ →
-    key.InRange → IsTick lo → IsTick hi → lo < hi →
-    TicksInitialisedBetween hist key lo hi r₁ r₂ →
-    SlotsApart manager constantPres plainSlots hist p r₂
-      [key.idPre, poolPre key, tickPre key lo, tickPre key hi] →
-    ∃ cs, credits hist key i p r₁ r₂ = .ok cs ∧
-      feeGrowthInside (hist.world r₂) key i lo hi =
-        (feeGrowthInside (hist.world r₁) key i lo hi +
-          ((cs.filter fun c => decide (lo ≤ c.tick ∧ c.tick < hi)).map (·.growth)).sum) % 2 ^ 256
+    TicksInitialisedBetween hist key r r₁ r₂ →
+    HashesApart hist p r₂ {key.idPre, poolPre key, tickPre key r.lo, tickPre key r.hi} →
+    ∃ cs, credits hist key side p r₁ r₂ = .ok cs ∧
+      feeGrowthInside (hist.world r₂) key side r =
+        feeGrowthInside (hist.world r₁) key side r +
+          Nat.toU256 ((cs.filter fun c => decide (r.Contains c.tick)).map (·.growth)).sum
 
 /-! ### What the arithmetic already gives about the outcome (finding D)
 

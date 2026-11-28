@@ -238,7 +238,7 @@ def runHSession (w : World) (hook : Address) (s : HSession) : HRan :=
 
 /-! ### Rows -/
 
-def posOfKey (k : PoolKey) (mk : Model.V4Key) : Pos := ⟨k, Nat.toAddress mk.owner, mk.lower, mk.upper, mk.salt⟩
+def posOfKey (k : PoolKey) (mk : Model.V4Key) : Pos := ⟨k, Nat.toAddress mk.owner, TickIndex.ofInt mk.lower, TickIndex.ofInt mk.upper, mk.salt.toU256⟩
 
 def imageRowsK (k : PoolKey) (w : World) (m : MPool) (keys : List Model.V4Key) : List Row :=
   let v := m.toView

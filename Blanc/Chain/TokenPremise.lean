@@ -42,6 +42,13 @@ namespace Blanc.Chain
 
 open Jaune
 
+/-- **A token**: the address of a token contract, which is not `0` (address `0` stands for native
+ether where a currency is an address, as in Uniswap v4's `Currency`). Added for the retyped
+Uniswap v4 statements (goal `blanc-uniswap-line-v1`, episode `mac-uni-retype-20261128`). -/
+structure Token where
+  addr : Address
+  addr_ne_zero : addr ≠ 0
+
 /-- A reading of token `tok`'s storage as balances, each below `2^256`, that looks at the
 persistent storage of the accounts it names and at nothing else of the world. -/
 structure Token.Reader (tok : Address) where
