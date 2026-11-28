@@ -1092,6 +1092,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.OwedFrames",
     "Uniswap.V4.Proof.OwedSizes",
     "Uniswap.V4.Proof.OwedStatic",
+    "Uniswap.V4.Proof.StoreOrigin",
     "Uniswap.V4.Proof.SolvencyBook",
     "Uniswap.V4.Proof.SolvencyDrop",
     "Uniswap.V4.Proof.SolvencySegmentCore",

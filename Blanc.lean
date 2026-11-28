@@ -204,6 +204,7 @@ import Blanc.Uniswap.V4.Proof.SolvencyStepNext
 import Blanc.Uniswap.V4.Proof.SolvencyStepOther
 import Blanc.Uniswap.V4.Proof.SolvencyTransport
 import Blanc.Uniswap.V4.Proof.SolvencyUndo
+import Blanc.Uniswap.V4.Proof.StoreOrigin
 import Blanc.Uniswap.V4.RuleBook
 import Blanc.Uniswap.V4.RuleBookCalls
 import Blanc.Uniswap.V4.RuleBookProof
