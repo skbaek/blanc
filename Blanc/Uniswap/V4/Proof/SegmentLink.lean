@@ -2,6 +2,7 @@ import Blanc.Chain.SegmentBridge
 import Blanc.Chain.SegmentBridgeEnd
 import Blanc.Chain.SegmentBridgeReturn
 import Blanc.Chain.SegmentBridgeRoot
+import Blanc.Chain.HistoryFrames
 import Blanc.Lift.NodeKinds
 import Blanc.Uniswap.V4.Proof.SolvencyNodes
 import Blanc.Uniswap.V4.Proof.SolvencySegmentCore
@@ -17,6 +18,37 @@ to the existing prefix.
 namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.V4
+
+/-- The spine indices and history places of the endpoints of a manager segment. -/
+structure SegmentSpineAt (hist : History) (entry a b : hist.Place) (v : Frame.Run.Visit)
+    (i k d : Nat) (n m : Frame.Run.Node) : Prop where
+  first : (Frame.Run.spine v.node.run)[i]? = some n
+  last : (Frame.Run.spine v.node.run)[k]? = some m
+  segStart : SegStart (Frame.Run.spine v.node.run) i
+  segEnd : SegEnd (Frame.Run.spine v.node.run) i k
+  offset : (spinePos v.node.run)[i]? = some d
+  atStart : a.val = entry.val + segStartOff (Frame.Run.spine v.node.run) (spinePos v.node.run) i
+  atEnd : b.val = entry.val + d + (k - i)
+
+/-- A manager segment tied to its actual kept frame entry in the history. -/
+structure LocatedSegment (hist : History) (p a b entry : hist.Place) (v : Frame.Run.Visit)
+    (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) : Prop where
+  fromRoot : p ≤ entry
+  entryVisit : (hist.pt entry).visit = some v
+  entryStart : v.frameStart = true
+  entryKept : (hist.pt entry).kept = true
+  runsAs : RunsAs manager v.node.start.context = true
+  spine : ∃ i k d, SegmentSpineAt hist entry a b v i k d n m
+  start : SegStartDone v.node prev n
+  finish : SegEndN n m
+  link : SegLink hist p a b n m
+
+theorem LocatedSegment.rawFinished {hist : History} {p a b entry : hist.Place} {v : Frame.Run.Visit}
+    {prev : Option Frame.Run.Node} {n m : Frame.Run.Node} (h : LocatedSegment hist p a b entry v prev n m) :
+    Frame.rawFinished v.node.exit = true := by
+  have hk := h.entryKept
+  rw [(point_shape hist entry).visitKept v h.entryVisit, Bool.and_eq_true_iff] at hk
+  exact hist.kept_visit_finished h.entryVisit hk.1 hk.2
 
 /-- An index segment placed at the given history bounds produces the node segment and its
 world and hash identities. -/
@@ -137,8 +169,7 @@ theorem segLink_of_nextBoundary {hist : History} {p a b entry : hist.Place}
     (hdoneAt : IsDoneCall n = true → a.val = entry.val + d)
     (hpa : p ≤ a) (hnext : NextBoundary hist p a b)
     (hhash : visitHash manager (hist.pt a) = none) :
-    ∃ k m prev, SegEnd (Frame.Run.spine v.node.run) i k ∧
-      (Frame.Run.spine v.node.run)[k]? = some m ∧
+    ∃ k m prev, SegmentSpineAt hist entry a b v i k d n m ∧
       SegStartDone v.node prev n ∧ SegEndN n m ∧ SegLink hist p a b n m := by
   obtain ⟨k, hend⟩ := exists_segEnd hn hfinished
   obtain ⟨m, hm, hmNamed, hmDone⟩ := hend.2.1
@@ -235,7 +266,7 @@ theorem segLink_of_nextBoundary {hist : History} {p a b entry : hist.Place}
   subst b'
   obtain ⟨prev, start, stop, hlink⟩ :=
     segLink_of_indices hentry hstart hruns hn hm hi hend hoff ha hb' hpa hnext.1 hhash
-  exact ⟨k, m, prev, hend, hm, start, stop, hlink⟩
+  exact ⟨k, m, prev, ⟨hn, hm, hi, hend, hoff, ha, hb'⟩, start, stop, hlink⟩
 
 private theorem call_flag_of_done {n : Frame.Run.Node} (h : IsDoneCall n = true) :
     IsCallNode n = true := by
@@ -258,12 +289,8 @@ theorem segLink_from_return {hist : History} {p a b : hist.Place}
       (hist.pt entryAt).kept = true → RunsAs manager entry.node.start.context = true →
       ManagerFrame entry.node ∧ Frame.rawFinished entry.node.exit = true)
     (resumeNotCall : ManagerResumeNotCallStatement) :
-    ∃ (entryAt : hist.Place) (entry : Frame.Run.Visit) (i k : Nat) (prev n m : Frame.Run.Node),
-      p ≤ entryAt ∧ (hist.pt entryAt).visit = some entry ∧ entry.frameStart = true ∧
-      (Frame.Run.spine entry.node.run)[i - 1]? = some prev ∧
-      (Frame.Run.spine entry.node.run)[i]? = some n ∧
-      (Frame.Run.spine entry.node.run)[k]? = some m ∧
-      SegStartDone entry.node (some prev) n ∧ SegEndN n m ∧ SegLink hist p a b n m := by
+    ∃ (entryAt : hist.Place) (entry : Frame.Run.Visit) (prev n m : Frame.Run.Node),
+      LocatedSegment hist p a b entryAt entry (some prev) n m := by
   have hsucc : a.val + 1 < hist.points.length :=
     Nat.lt_of_le_of_lt hnext.1 b.isLt
   obtain ⟨entryAt, entry, i, d, prev, n, he, hs, hk, hipos, hp, hran, hn, hsuccNode, hd, hpos, ha,
@@ -286,10 +313,10 @@ theorem segLink_from_return {hist : History} {p a b : hist.Place}
   have hnoHash : visitHash manager (hist.pt a) = none := by
     unfold visitHash
     rw [(exit_point_shape hist a.val (hist.pt a) (getElem?_pt hist a) hclose).2]
-  obtain ⟨k, m, _, _, hm, _, hend, hlink⟩ :=
+  obtain ⟨k, m, _, placed, _, hend, hlink⟩ :=
     segLink_of_nextBoundary he hs hk hr' hfin hn hstart hd ha (.inl (by omega))
       (fun h => by rw [hnDone] at h; cases h) hpa hnext hnoHash
-  exact ⟨entryAt, entry, i, k, prev, n, m, hbound, he, hs, hp, hn, hm,
+  exact ⟨entryAt, entry, prev, n, m, hbound, he, hs, hk, hr', ⟨i, k, d, placed⟩,
     Or.inr (Or.inl ⟨prev, rfl, mem, hran, hsuccNode⟩), hend, hlink⟩
 
 /-- The segment from a manager's actual entry begins at its first node. -/
@@ -299,8 +326,7 @@ theorem segLink_from_entry {hist : History} {p a b : hist.Place} {v : Frame.Run.
     (hframe : ManagerFrame v.node) (hfin : Frame.rawFinished v.node.exit = true)
     (hnoCall : ManagerEntryNotCallStatement)
     (hnoFinish : IsFinishNode v.node = false) :
-    ∃ (k : Nat) (m : Frame.Run.Node), (Frame.Run.spine v.node.run)[k]? = some m ∧
-      SegStartDone v.node none v.node ∧ SegEndN v.node m ∧ SegLink hist p a b v.node m := by
+    ∃ m, LocatedSegment hist p a b a v none v.node m := by
   have hquiet : (IsCallNode v.node || IsFinishNode v.node) = false := by
     rw [hnoCall v.node hframe, hnoFinish]
     rfl
@@ -313,10 +339,10 @@ theorem segLink_from_entry {hist : History} {p a b : hist.Place} {v : Frame.Run.
     dsimp only
     rw [hframe.runsAs, ite_eq_left rfl, hframe.entered.stack]
     split <;> first | rfl | contradiction
-  obtain ⟨k, m, _, _, hm, _, hend, hlink⟩ :=
+  obtain ⟨k, m, _, placed, _, hend, hlink⟩ :=
     segLink_of_nextBoundary hv hvs hkept hframe.runsAs hfin (spine_zero v.node.run)
       (Or.inl rfl) hd hloc (.inr (.inr hquiet)) (fun _ => (Nat.add_zero _).symm) hpa hnext hnoHash
-  exact ⟨k, m, hm, segStartDone_entry v.node, hend, hlink⟩
+  exact ⟨m, hpa, hv, hvs, hkept, hframe.runsAs, ⟨0, k, 0, placed⟩, segStartDone_entry v.node, hend, hlink⟩
 
 /-- The segment starting at a call that finishes at entry resumes from that very call. The
 manager's non-consecutive-call fact excludes interpreting this site as an earlier call's return. -/
@@ -329,12 +355,8 @@ theorem segLink_from_callDone {hist : History} {p a b : hist.Place} {v : Frame.R
       (hist.pt entryAt).kept = true → RunsAs manager entry.node.start.context = true →
       ManagerFrame entry.node ∧ Frame.rawFinished entry.node.exit = true)
     (resumeNotCall : ManagerResumeNotCallStatement) :
-    ∃ (entryAt : hist.Place) (entry : Frame.Run.Visit) (i k : Nat) (m : Frame.Run.Node),
-      p ≤ entryAt ∧ (hist.pt entryAt).visit = some entry ∧ entry.frameStart = true ∧
-      (Frame.Run.spine entry.node.run)[i]? = some v.node ∧
-      (Frame.Run.spine entry.node.run)[k]? = some m ∧
-      SegStartDone entry.node (some v.node) v.node ∧ SegEndN v.node m ∧
-      SegLink hist p a b v.node m := by
+    ∃ (entryAt : hist.Place) (entry : Frame.Run.Visit) (m : Frame.Run.Node),
+      LocatedSegment hist p a b entryAt entry (some v.node) v.node m := by
   obtain ⟨entryAt, entry, d, hloc, he, hs, i, hn, hd, _⟩ := visit_on_spine hist a v hv
   obtain ⟨_, placed, _⟩ := spine_bridge hist entryAt.val (hist.pt entryAt) entry
     (getElem?_pt hist entryAt) he hs
@@ -368,10 +390,10 @@ theorem segLink_from_callDone {hist : History} {p a b : hist.Place} {v : Frame.R
     rw [hv]
     dsimp only
     rw [hruns, ite_eq_left rfl, Frame.Running.getOp, hop]
-  obtain ⟨k, m, _, _, hm, _, hend, hlink⟩ :=
+  obtain ⟨k, m, _, placed, _, hend, hlink⟩ :=
     segLink_of_nextBoundary he hs hk hr hfin hn (.inr (.inr ⟨v.node, hn, hcall⟩))
       hd hloc' (.inr (.inl hcall)) (fun _ => hloc.symm) hpa hnext hnoHash
-  exact ⟨entryAt, entry, i, k, m, hbound, he, hs, hn, hm,
+  exact ⟨entryAt, entry, m, hbound, he, hs, hk, hr, ⟨i, k, d, placed⟩,
     Or.inr (Or.inr ⟨rfl, List.mem_of_getElem? hn, hcall⟩), hend, hlink⟩
 
 end Blanc.V4.Proof
