@@ -52,9 +52,11 @@ import Blanc.CL.TickMathWord
 import Blanc.CL.Width
 import Blanc.Chain.Account
 import Blanc.Chain.Ether
+import Blanc.Chain.FrameFacts
 import Blanc.Chain.HashPremise
 import Blanc.Chain.History
 import Blanc.Chain.Root
+import Blanc.Chain.RunFacts
 import Blanc.Chain.Slots
 import Blanc.Chain.TokenPremise
 import Blanc.CodeTrie

@@ -33,12 +33,6 @@ theorem cpsW_jump {c : Cert} {nd : Frame.Run.Node} {jIdx : Nat} {endN : Option F
     exact spineSeg_step_non_sstore hop (by intro h; cases h) hpn
       (k _ _ hg hs' hc' hs1 hm1 ((PopBurn.world_eq pb).trans hw))
 
-theorem eqCheck_eq_zero_iff (x y : U256) : U256.eqCheck x y = 0 ↔ x ≠ y := by
-  unfold U256.eqCheck
-  by_cases h : x = y
-  · rw [if_pos h]; exact ⟨fun h' => absurd h' (by decide), fun h' => absurd h h'⟩
-  · rw [if_neg h]; exact ⟨fun _ => h, fun _ => rfl⟩
-
 /-- **The loop test at `c190`**: `while (!(amountSpecifiedRemaining == 0 ||
 result.sqrtPriceX96 == params.sqrtPriceLimitX96))`. From the header the run either leaves the loop
 (pc `0x5420`) when the remaining amount `s0` is zero or the price at `s11` equals the limit, or
@@ -68,7 +62,7 @@ theorem loopHeader_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
   apply cpsW_branch hs hc hst hm hw
   · intro nx h0 hs hc hst hm hw
     have hs0 : s0 = 0 := by
-      have h1 := (eqCheck_eq_zero_iff _ _).mp h0
+      have h1 := U256.eqCheck_eq_zero_iff.mp h0
       by_contra h
       exact h1 (by unfold U256.eqCheck; rw [if_neg h])
     dsimp only [t_4adc_c89] at hs
@@ -91,10 +85,10 @@ theorem loopHeader_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     step_cpsw_all
     apply cpsW_branch hs hc hst hm hw
     · intro nx hz hs hc hst hm hw
-      exact kBody nx hs hc hst hm hw hs0 (Ne.symm ((eqCheck_eq_zero_iff _ _).mp hz))
+      exact kBody nx hs hc hst hm hw hs0 (Ne.symm (U256.eqCheck_eq_zero_iff.mp hz))
     · intro nx hnz hs hc hst hm hw
       refine kExit nx hs hc hst hm hw (Or.inr ?_)
       by_contra h
-      exact hnz ((eqCheck_eq_zero_iff _ _).mpr (Ne.symm h))
+      exact hnz (U256.eqCheck_eq_zero_iff.mpr (Ne.symm h))
 
 end Blanc.Lift.UniswapV4.PoolManager

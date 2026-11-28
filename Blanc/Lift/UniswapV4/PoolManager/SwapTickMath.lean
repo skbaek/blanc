@@ -157,24 +157,24 @@ theorem c164_value (x : U256)
     (e19 : p19 = fwdStepsU (c164A x) (ladderPairs Blanc.CL.TickMath.tickConsts.tail 1) (c164p0 x))
     (e20 : p20 = if U256.sltCheck (Bytes.toU256 []) (c164T x) = 0 then p19
       else Bytes.toU256 (List.replicate 32 255) / p19) :
-    Blanc.CL.TickMath.getSqrtPriceAtTick ((sI x).bmod (2 ^ 24)) =
+    Blanc.CL.TickMath.getSqrtPriceAtTick ((x.toInt).bmod (2 ^ 24)) =
       some ((p20 + Bytes.toU256 [255, 255, 255, 255]) >>> (Bytes.toU256 [32]).toNat).toNat := by
   have eM : c164M x = (c164T x).arithmeticShiftRight (Bytes.toU256 [255]).toNat := rfl
   have eA : c164A x = U256.xor (c164M x + c164T x) (c164M x) := rfl
   have e0 : c164p0 x = U256.xor (Bytes.toU256 [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
       (Bytes.toU256 [1, 255, 252, 185, 51, 189, 111, 173, 55, 170, 45, 22, 45, 26, 89, 64, 1] *
         U256.and (c164A x) (Bytes.toU256 [1])) := rfl
-  have htT : sI (c164T x) = (sI x).bmod (2 ^ 24) := sI_sx2 x
+  have htT : (c164T x).toInt = (x.toInt).bmod (2 ^ 24) := toInt_sx2 x
   generalize c164T x = T at eM eA e20 htT
   generalize c164M x = M at eM eA
   generalize c164A x = A at eA e0 hA e19
   generalize c164p0 x = p0 at e0 e19
   have hAx := hA
   clear hA
-  have hb := bmod24_bounds (sI x)
-  generalize (sI x).bmod (2 ^ 24) = t at hb htT ⊢
+  have hb := bmod24_bounds (x.toInt)
+  generalize (x.toInt).bmod (2 ^ 24) = t at hb htT ⊢
   have hT : encode T = BitVec.ofInt 256 t := by
-    rw [← htT]; unfold sI; rw [BitVec.ofInt_toInt]
+    rw [← htT, toInt_eq_encode, BitVec.ofInt_toInt]
   rw [← Blanc.CL.TickMath.getSqrtPriceAtTick_eq_word (by omega) (by omega)]
   unfold getSqrtPriceAtTickW
   dsimp only
@@ -203,8 +203,8 @@ theorem c164_value (x : U256)
       show encode (Bytes.toU256 [1]) = w 1 by decide]
   rw [← hp0, ← fwdStepsU_encode A _ 1 p0 (by decide) (by decide), ← e19]
   have hslt : (w 0).slt (encode T) = true ↔ U256.sltCheck (Bytes.toU256 []) T ≠ 0 := by
-    rw [sltCheck_eq, BitVec.slt_iff_toInt_lt, show (w 0).toInt = sI (Bytes.toU256 []) by decide]
-    by_cases h : sI (Bytes.toU256 []) < sI T
+    rw [sltCheck_eq, BitVec.slt_iff_toInt_lt, ← toInt_eq_encode T, show (w 0).toInt = (Bytes.toU256 []).toInt by decide]
+    by_cases h : (Bytes.toU256 []).toInt < T.toInt
     · rw [if_pos h]; exact ⟨fun _ => by decide, fun _ => h⟩
     · rw [if_neg h]; exact ⟨fun h' => absurd h' h, fun h' => absurd rfl h'⟩
   have hp20 : (if (w 0).slt (encode T) = true then ~~~(w 0) / encode p19 else encode p19) = encode p20 := by
@@ -229,7 +229,7 @@ theorem c164_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Fram
     (hst : nd.start.state.stack = x :: retAddr :: rest) (hm : nd.start.state.memory.ByteEq mem) :
     SpineSeg P
       (fun mid => ∃ r : U256,
-        Blanc.CL.TickMath.getSqrtPriceAtTick ((sI x).bmod (2 ^ 24)) = some r.toNat ∧
+        Blanc.CL.TickMath.getSqrtPriceAtTick ((x.toInt).bmod (2 ^ 24)) = some r.toNat ∧
         mid.start.state.stack = r :: rest ∧ mid.start.state.memory.ByteEq mem)
       nd endN := by
   dsimp only [t_4158_c164] at hs
@@ -336,10 +336,10 @@ theorem c164_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Fram
         nx.start.context = ctx →
         nx.start.state.stack = p20 :: Bytes.toU256 [255, 255, 255, 255] :: retAddr :: rest →
         nx.start.state.memory.ByteEq mem →
-        Blanc.CL.TickMath.getSqrtPriceAtTick ((sI x).bmod (2 ^ 24)) =
+        Blanc.CL.TickMath.getSqrtPriceAtTick ((x.toInt).bmod (2 ^ 24)) =
           some ((p20 + Bytes.toU256 [255, 255, 255, 255]) >>> (Bytes.toU256 [32]).toNat).toNat →
         SpineSeg P (fun mid => ∃ r : U256,
-          Blanc.CL.TickMath.getSqrtPriceAtTick ((sI x).bmod (2 ^ 24)) = some r.toNat ∧
+          Blanc.CL.TickMath.getSqrtPriceAtTick ((x.toInt).bmod (2 ^ 24)) = some r.toNat ∧
           mid.start.state.stack = r :: rest ∧ mid.start.state.memory.ByteEq mem) nx endN := by
       intro nx p20 hs hc hst hm hv
       dsimp only [t_4261_c82] at hs
@@ -354,7 +354,7 @@ theorem c164_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Fram
         nx.start.state.memory.ByteEq mem →
         p19 = fwdStepsU (c164A x) (ladderPairs Blanc.CL.TickMath.tickConsts.tail 1) (c164p0 x) →
         SpineSeg P (fun mid => ∃ r : U256,
-          Blanc.CL.TickMath.getSqrtPriceAtTick ((sI x).bmod (2 ^ 24)) = some r.toNat ∧
+          Blanc.CL.TickMath.getSqrtPriceAtTick ((x.toInt).bmod (2 ^ 24)) = some r.toNat ∧
           mid.start.state.stack = r :: rest ∧ mid.start.state.memory.ByteEq mem) nx endN := by
       intro nx p19 hs hc hst hm e19
       dsimp only [t_425a_c81, t_4268_c81] at hs

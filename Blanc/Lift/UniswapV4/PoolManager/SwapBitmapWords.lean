@@ -32,28 +32,30 @@ theorem wrapI_eq_bmod {n : Nat} (hn : 0 < n) (x : Int) :
 
 /-- The balanced remainder of a word's number is that of its signed reading. -/
 theorem bmod_toNat_eq (x : U256) {k : Nat} (hk : k ≤ 256) :
-    (x.toNat : Int).bmod (2 ^ k) = (sI x).bmod (2 ^ k) := by
-  rw [← Int.emod_bmod, ← Int.emod_bmod (sI x)]
+    (x.toNat : Int).bmod (2 ^ k) = (x.toInt).bmod (2 ^ k) := by
+  rw [← Int.emod_bmod, ← Int.emod_bmod (x.toInt)]
   congr 1
   push_cast
-  exact toNat_emod_eq_sI_emod x hk
+  exact toNat_emod_eq_toInt_emod x hk
 
 /-- `SIGNEXTEND 2` (`int24`). -/
-theorem sI_sx2 (w : U256) : sI (U256.signextend (Bytes.toU256 [2]) w) = (sI w).bmod (2 ^ 24) := by
-  rw [sI_signextend_bmod _ _ (by decide), show (Bytes.toU256 [2]).toNat = 2 by decide]
+theorem toInt_sx2 (w : U256) : (U256.signextend (Bytes.toU256 [2]) w).toInt = (w.toInt).bmod (2 ^ 24) := by
+  rw [U256.toInt_signextend, show (Bytes.toU256 [2]).toNat = 2 by decide]
+  exact bmod_toNat_eq w (by decide)
 
 /-- `SIGNEXTEND 1` (`int16`). -/
-theorem sI_sx1 (w : U256) : sI (U256.signextend (Bytes.toU256 [1]) w) = (sI w).bmod (2 ^ 16) := by
-  rw [sI_signextend_bmod _ _ (by decide), show (Bytes.toU256 [1]).toNat = 1 by decide]
+theorem toInt_sx1 (w : U256) : (U256.signextend (Bytes.toU256 [1]) w).toInt = (w.toInt).bmod (2 ^ 16) := by
+  rw [U256.toInt_signextend, show (Bytes.toU256 [1]).toNat = 1 by decide]
+  exact bmod_toNat_eq w (by decide)
 
 /-- The `int24` a word holds in its low 24 bits. -/
-theorem sI_sx2_eq_wrapI (w : U256) :
-    sI (U256.signextend (Bytes.toU256 [2]) w) = Blanc.CL.wrapI 24 w.toNat := by
-  rw [sI_sx2, wrapI_eq_bmod (by decide), bmod_toNat_eq w (by decide)]
+theorem toInt_sx2_eq_wrapI (w : U256) :
+    (U256.signextend (Bytes.toU256 [2]) w).toInt = Blanc.CL.wrapI 24 w.toNat := by
+  rw [toInt_sx2, wrapI_eq_bmod (by decide), bmod_toNat_eq w (by decide)]
 
-theorem sI_zero : sI (Bytes.toU256 []) = 0 := by decide
+theorem toInt_zero : (Bytes.toU256 []).toInt = 0 := by decide
 
-theorem sI_one : sI (Bytes.toU256 [1]) = 1 := by decide
+theorem toInt_one : (Bytes.toU256 [1]).toInt = 1 := by decide
 
 theorem bmod_eq_self {x : Int} {k : Nat} (hk : 0 < k) (h1 : -2 ^ (k - 1) ≤ x) (h2 : x < 2 ^ (k - 1)) :
     x.bmod (2 ^ k) = x := by
@@ -70,32 +72,34 @@ theorem bmod_eq_self {x : Int} {k : Nat} (hk : 0 < k) (h1 : -2 ^ (k - 1) ≤ x) 
 /-- A word built from an integer: `decode` of its 256-bit two's complement. -/
 def wordOfInt (z : Int) : U256 := decode (BitVec.ofInt 256 z)
 
-theorem sI_wordOfInt (z : Int) : sI (wordOfInt z) = z.bmod (2 ^ 256) := by
-  unfold sI wordOfInt
+theorem toInt_wordOfInt (z : Int) : (wordOfInt z).toInt = z.bmod (2 ^ 256) := by
+  rw [toInt_eq_encode]
+  unfold wordOfInt
   rw [encode_decode, BitVec.toInt_ofInt]
 
-theorem eq_wordOfInt {x : U256} {z : Int} (h : sI x = z) : x = wordOfInt z := by
-  apply sI_inj
-  rw [sI_wordOfInt, ← h]
-  have := sI_bounds x
-  exact (bmod_eq_self (k := 256) (by decide) (by norm_num only; exact this.1) (by norm_num only; exact this.2)).symm
+theorem eq_wordOfInt {x : U256} {z : Int} (h : x.toInt = z) : x = wordOfInt z := by
+  apply U256.toInt_inj
+  rw [toInt_wordOfInt, ← h]
+  have h1 := U256.le_toInt x
+  have h2 := U256.toInt_lt x
+  exact (bmod_eq_self (k := 256) (by decide) (by norm_num only; exact h1) (by norm_num only; exact h2)).symm
 
 /-! ### The compressed tick -/
 
-theorem sI_ite01 (b : Prop) [Decidable b] :
-    sI (if b then (1 : U256) else 0) = if b then 1 else 0 := by
+theorem toInt_ite01 (b : Prop) [Decidable b] :
+    (if b then (1 : U256) else 0).toInt = if b then 1 else 0 := by
   split <;> decide
 
 /-- **`compress`**: `sub(sdiv(t, s), slt(smod(t, s), 0))` on `int24` words with a positive spacing
 is `Blanc.CL.TickBitmap.compress`, and it is again an `int24`. -/
-theorem sI_compress {T S : U256} (ht1 : -2 ^ 23 ≤ sI T) (ht2 : sI T < 2 ^ 23) (hs1 : 0 < sI S)
-    (hs2 : sI S < 2 ^ 23) :
-    sI (T.sdiv S - (T.smod S).sltCheck (Bytes.toU256 [])) =
-        Blanc.CL.TickBitmap.compress (sI T) (sI S) ∧
-      -2 ^ 23 ≤ Blanc.CL.TickBitmap.compress (sI T) (sI S) ∧
-      Blanc.CL.TickBitmap.compress (sI T) (sI S) < 2 ^ 23 := by
-  generalize ht : sI T = t at *
-  generalize hsp : sI S = sp at *
+theorem toInt_compress {T S : U256} (ht1 : -2 ^ 23 ≤ T.toInt) (ht2 : T.toInt < 2 ^ 23) (hs1 : 0 < S.toInt)
+    (hs2 : S.toInt < 2 ^ 23) :
+    (T.sdiv S - (T.smod S).sltCheck (Bytes.toU256 [])).toInt =
+        Blanc.CL.TickBitmap.compress (T.toInt) (S.toInt) ∧
+      -2 ^ 23 ≤ Blanc.CL.TickBitmap.compress (T.toInt) (S.toInt) ∧
+      Blanc.CL.TickBitmap.compress (T.toInt) (S.toInt) < 2 ^ 23 := by
+  generalize ht : T.toInt = t at *
+  generalize hsp : S.toInt = sp at *
   have hsp0 : sp ≠ 0 := by omega
   have hfl := Blanc.CL.TickBitmap.compress_of_pos t hs1
   have e1 := Int.ediv_mul_le t (show sp ≠ 0 from hsp0)
@@ -113,11 +117,10 @@ theorem sI_compress {T S : U256} (ht1 : -2 ^ 23 ≤ sI T) (ht2 : sI T < 2 ^ 23) 
   rw [if_neg hsp0, if_neg hsp0] at hdef
   refine ⟨?_, by omega, by omega⟩
   unfold Blanc.CL.TickBitmap.compress Blanc.CL.evmSDiv Blanc.CL.evmSMod
-  rw [if_neg hsp0, if_neg hsp0, sI_sub, sI_sdiv, sltCheck_eq, sI_ite01, sI_smod, sI_zero, ht, hsp,
-    if_neg hsp0]
+  rw [if_neg hsp0, if_neg hsp0, U256.toInt_sub, U256.toInt_sdiv, sltCheck_eq, toInt_ite01, U256.toInt_smod, toInt_zero, ht, hsp,
+    if_neg (show ¬ (t = -2 ^ 255 ∧ sp = -1) by omega), if_neg hsp0]
   have htd : -2 ^ 23 ≤ t.tdiv sp ∧ t.tdiv sp ≤ 2 ^ 23 := by
     split at hdef <;> omega
-  rw [bmod_eq_self (x := t.tdiv sp) (k := 256) (by decide) (by norm_num only; omega) (by norm_num only; omega)]
   apply bmod_eq_self (k := 256) (by decide)
   · split <;> norm_num only <;> omega
   · split <;> norm_num only <;> omega
@@ -131,20 +134,20 @@ theorem bmod24_bounds (x : Int) : -2 ^ 23 ≤ x.bmod (2 ^ 24) ∧ x.bmod (2 ^ 24
   omega
 
 /-- `int16(sar(8, int24(compressed)))`: the word position. -/
-theorem sI_wordPos (C : U256) :
-    sI (U256.signextend (Bytes.toU256 [1])
-      ((U256.signextend (Bytes.toU256 [2]) C).arithmeticShiftRight (Bytes.toU256 [8]).toNat)) =
-      (sI C).bmod (2 ^ 24) >>> 8 := by
-  rw [sI_sx1, sI_sar, sI_sx2, show (Bytes.toU256 [8]).toNat = 8 by decide, Int.shiftRight_eq_div_pow]
-  have := bmod24_bounds (sI C)
+theorem toInt_wordPos (C : U256) :
+    (U256.signextend (Bytes.toU256 [1])
+      ((U256.signextend (Bytes.toU256 [2]) C).arithmeticShiftRight (Bytes.toU256 [8]).toNat)).toInt =
+      (C.toInt).bmod (2 ^ 24) >>> 8 := by
+  rw [toInt_sx1, U256.toInt_arithmeticShiftRight, toInt_sx2, show (Bytes.toU256 [8]).toNat = 8 by decide, Int.shiftRight_eq_div_pow]
+  have := bmod24_bounds (C.toInt)
   norm_num only at this
   apply bmod_eq_self (k := 16) (by decide) <;> norm_num only <;> omega
 
 /-- `uint8(compressed)`: the bit position. -/
-theorem toNat_bitPos (C : U256) : (U256.and C (Bytes.toU256 [255])).toNat = (sI C % 256).toNat := by
+theorem toNat_bitPos (C : U256) : (U256.and C (Bytes.toU256 [255])).toNat = (C.toInt % 256).toNat := by
   rw [show U256.and C (Bytes.toU256 [255]) = C &&& Nat.toU256 (2 ^ 8 - 1) by rfl,
     toNat_and_lowMask C (by decide)]
-  have := toNat_emod_eq_sI_emod C (k := 8) (by decide)
+  have := toNat_emod_eq_toInt_emod C (k := 8) (by decide)
   norm_num only at this
   omega
 
@@ -157,13 +160,14 @@ theorem toNat_255_sub {b : U256} (hb : b.toNat < 256) :
 /-- The mask of the search at or below: `type(uint256).max >> (255 - bitPos)`. -/
 theorem toNat_lteMask {b : U256} (hb : b.toNat < 256) :
     (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255] >>> (Bytes.toU256 [255] - b).toNat).toNat = 2 ^ (b.toNat + 1) - 1 := by
-  rw [U256.toNat_shiftRight, toNat_255_sub hb, show (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255] : U256).toNat = 2 ^ 256 - 1 by decide,
-    show 255 - b.toNat = 256 - (b.toNat + 1) by omega, two_pow_sub_one_shiftRight (by omega)]
+  rw [show (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255] : U256) = U256.max by decide, toNat_255_sub hb,
+    show 255 - b.toNat = 256 - (b.toNat + 1) by omega]
+  exact U256.toNat_max_shiftRight (by omega)
 
 /-- The mask of the search above: `~((1 << bitPos) - 1)`, written `not(add(shl(bitPos, 1), max))`. -/
 theorem toNat_gtMask {b : U256} (hb : b.toNat < 256) :
     (~~~(Bytes.toU256 [1] <<< b.toNat + Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255])).toNat = 2 ^ 256 - 2 ^ b.toNat := by
-  rw [U256.toNat_not, U256.toNat_add, U256.toNat_shiftLeft, show (Bytes.toU256 [1]).toNat = 1 by decide,
+  rw [U256.toNat_complement, U256.toNat_add, U256.toNat_shiftLeft, show (Bytes.toU256 [1]).toNat = 1 by decide,
     show (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255] : U256).toNat = 2 ^ 256 - 1 by decide, Nat.one_shiftLeft]
   unfold Nat.lowBits
   have h1 : 1 ≤ 2 ^ b.toNat := Nat.one_le_two_pow
@@ -209,24 +213,25 @@ theorem ffsBytes_lsb {M : U256} (hM : M ≠ 0) :
 theorem dvd_two_pow_256 {k : Nat} (hk : k ≤ 256) : (2 ^ k : Nat) ∣ 2 ^ 256 := pow_dvd_pow 2 hk
 
 /-- `int24(int24(a) * s)`. -/
-theorem sI_tickOut (A S : U256) :
-    sI (U256.signextend (Bytes.toU256 [2]) (U256.signextend (Bytes.toU256 [2]) A * S)) =
-      ((sI A).bmod (2 ^ 24) * sI S).bmod (2 ^ 24) := by
-  rw [sI_sx2, sI_mul, sI_sx2, Int.bmod_bmod_of_dvd (dvd_two_pow_256 (by decide))]
+theorem toInt_tickOut (A S : U256) :
+    (U256.signextend (Bytes.toU256 [2]) (U256.signextend (Bytes.toU256 [2]) A * S)).toInt =
+      ((A.toInt).bmod (2 ^ 24) * S.toInt).bmod (2 ^ 24) := by
+  rw [toInt_sx2, U256.toInt_mul, toInt_sx2, Int.bmod_bmod_of_dvd (dvd_two_pow_256 (by decide))]
 
-theorem sI_sub_bmod24 (A B : U256) : (sI (A - B)).bmod (2 ^ 24) = (sI A - sI B).bmod (2 ^ 24) := by
-  rw [sI_sub, Int.bmod_bmod_of_dvd (dvd_two_pow_256 (by decide))]
+theorem toInt_sub_bmod24 (A B : U256) : ((A - B).toInt).bmod (2 ^ 24) = (A.toInt - B.toInt).bmod (2 ^ 24) := by
+  rw [U256.toInt_sub, Int.bmod_bmod_of_dvd (dvd_two_pow_256 (by decide))]
 
-theorem sI_add_bmod24 (A B : U256) : (sI (A + B)).bmod (2 ^ 24) = (sI A + sI B).bmod (2 ^ 24) := by
-  rw [sI_add, Int.bmod_bmod_of_dvd (dvd_two_pow_256 (by decide))]
+theorem toInt_add_bmod24 (A B : U256) : ((A + B).toInt).bmod (2 ^ 24) = (A.toInt + B.toInt).bmod (2 ^ 24) := by
+  rw [U256.toInt_add, Int.bmod_bmod_of_dvd (dvd_two_pow_256 (by decide))]
 
-theorem sI_of_toNat_lt {D : U256} (h : D.toNat < 2 ^ 255) : sI D = D.toNat := by
-  rw [sI_eq, if_pos h]
+theorem toInt_of_toNat_lt {D : U256} (h : D.toNat < 2 ^ 255) : D.toInt = D.toNat := by
+  unfold U256.toInt
+  rw [if_pos h]
 
 /-- `int24(d)` of a small unsigned word is the word. -/
-theorem sI_sx2_small {D : U256} (h : D.toNat < 2 ^ 23) :
-    sI (U256.signextend (Bytes.toU256 [2]) D) = D.toNat := by
-  rw [sI_sx2, sI_of_toNat_lt (by omega)]
+theorem toInt_sx2_small {D : U256} (h : D.toNat < 2 ^ 23) :
+    (U256.signextend (Bytes.toU256 [2]) D).toInt = D.toNat := by
+  rw [toInt_sx2, toInt_of_toNat_lt (by omega)]
   apply bmod_eq_self (k := 24) (by decide) <;> norm_num only <;> omega
 
 theorem toNat_sub_of_le {x y : U256} (h : y.toNat ≤ x.toNat) : (x - y).toNat = x.toNat - y.toNat := by
@@ -240,12 +245,12 @@ theorem toNat_and255 (x : U256) : (U256.and x (Bytes.toU256 [255])).toNat = x.to
   rfl
 
 /-- `uint8(bitPos - r)`, when `r ≤ bitPos`. -/
-theorem sI_offset {b r : U256} (hb : b.toNat < 256) (hr : r.toNat ≤ b.toNat) :
-    sI (U256.signextend (Bytes.toU256 [2]) (U256.and (b - r) (Bytes.toU256 [255]))) =
+theorem toInt_offset {b r : U256} (hb : b.toNat < 256) (hr : r.toNat ≤ b.toNat) :
+    (U256.signextend (Bytes.toU256 [2]) (U256.and (b - r) (Bytes.toU256 [255]))).toInt =
       ((b.toNat - r.toNat : Nat) : Int) := by
   have h1 : (U256.and (b - r) (Bytes.toU256 [255])).toNat = b.toNat - r.toNat := by
     rw [toNat_and255, toNat_sub_of_le hr]; omega
-  rw [sI_sx2_small (by omega), h1]
+  rw [toInt_sx2_small (by omega), h1]
 
 /-! ### The four paths of the search against `Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord` -/
 
@@ -257,21 +262,19 @@ theorem toNat_bitPos_lt (C : U256) : (U256.and C (Bytes.toU256 [255])).toNat < 2
 
 theorem lteMasked_toNat (V C : U256) :
     (U256.and V (ffW >>> (Bytes.toU256 [255] - U256.and C (Bytes.toU256 [255])).toNat)).toNat =
-      V.toNat &&& (2 ^ ((sI C % 256).toNat + 1) - 1) := by
-  rw [show U256.and V (ffW >>> (Bytes.toU256 [255] - U256.and C (Bytes.toU256 [255])).toNat) =
-      V &&& (ffW >>> (Bytes.toU256 [255] - U256.and C (Bytes.toU256 [255])).toNat) from rfl,
-    U256.toNat_and, toNat_lteMask (toNat_bitPos_lt C), toNat_bitPos]
+      V.toNat &&& (2 ^ ((C.toInt % 256).toNat + 1) - 1) := by
+  rw [U256.toNat_and V, toNat_lteMask (toNat_bitPos_lt C), toNat_bitPos]
 
 /-- **Searching at or below, a set bit found.** -/
 theorem lte_found {C S V r : U256} (bm : Int → Nat) {t sp : Int}
-    (hC : sI C = Blanc.CL.TickBitmap.compress t sp) (hS : sI S = sp)
+    (hC : C.toInt = Blanc.CL.TickBitmap.compress t sp) (hS : S.toInt = sp)
     (hV : V.toNat = bm (Blanc.CL.TickBitmap.compress t sp >>> 8))
     (hM : (U256.and V (ffW >>> (Bytes.toU256 [255] - U256.and C (Bytes.toU256 [255])).toNat)) ≠ 0)
     (hr : r.toNat = Nat.log2
       (U256.and V (ffW >>> (Bytes.toU256 [255] - U256.and C (Bytes.toU256 [255])).toNat)).toNat) :
-    sI (U256.signextend (Bytes.toU256 [2]) (U256.signextend (Bytes.toU256 [2])
+    (U256.signextend (Bytes.toU256 [2]) (U256.signextend (Bytes.toU256 [2])
         (C - U256.signextend (Bytes.toU256 [2])
-          (U256.and (U256.and C (Bytes.toU256 [255]) - r) (Bytes.toU256 [255]))) * S)) =
+          (U256.and (U256.and C (Bytes.toU256 [255]) - r) (Bytes.toU256 [255]))) * S)).toInt =
       (Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord bm t sp true).1 ∧
     (Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord bm t sp true).2 = true := by
   unfold Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord Blanc.CL.TickBitmap.position
@@ -284,7 +287,7 @@ theorem lte_found {C S V r : U256} (bm : Int → Nat) {t sp : Int}
   rw [hC] at hMn hbp
   rw [hV] at hMn
   rw [hMn] at hr hM0
-  rw [sI_tickOut, sI_sub_bmod24]
+  rw [toInt_tickOut, toInt_sub_bmod24]
   generalize Blanc.CL.TickBitmap.compress t sp = c at *
   generalize (c % 256).toNat = bp at *
   have hlog : Nat.log2 (bm (c >>> 8) &&& (2 ^ (bp + 1) - 1)) ≤ bp := by
@@ -293,18 +296,18 @@ theorem lte_found {C S V r : U256} (bm : Int → Nat) {t sp : Int}
       lt_of_le_of_lt Nat.and_le_right (by omega)
     have := (Nat.log2_lt hM0).mpr hlt
     omega
-  rw [sI_offset (toNat_bitPos_lt C) (by rw [hr, hbp]; exact hlog), hC, hS, hbp, hr,
+  rw [toInt_offset (toNat_bitPos_lt C) (by rw [hr, hbp]; exact hlog), hC, hS, hbp, hr,
     wrapI_eq_bmod (by decide), wrapI_eq_bmod (by decide)]
   simp only [bne_iff_ne, ne_eq, hM0, not_false_eq_true, decide_true, ite_true, and_true]
 
 /-- **Searching at or below, the word empty below the bit**: the search stops at the word's
 lowest tick, uninitialised. -/
 theorem lte_empty {C S V : U256} (bm : Int → Nat) {t sp : Int}
-    (hC : sI C = Blanc.CL.TickBitmap.compress t sp) (hS : sI S = sp)
+    (hC : C.toInt = Blanc.CL.TickBitmap.compress t sp) (hS : S.toInt = sp)
     (hV : V.toNat = bm (Blanc.CL.TickBitmap.compress t sp >>> 8))
     (hM : (U256.and V (ffW >>> (Bytes.toU256 [255] - U256.and C (Bytes.toU256 [255])).toNat)) = 0) :
-    sI (U256.signextend (Bytes.toU256 [2]) (U256.signextend (Bytes.toU256 [2])
-        (C - U256.signextend (Bytes.toU256 [2]) (U256.and C (Bytes.toU256 [255]))) * S)) =
+    (U256.signextend (Bytes.toU256 [2]) (U256.signextend (Bytes.toU256 [2])
+        (C - U256.signextend (Bytes.toU256 [2]) (U256.and C (Bytes.toU256 [255]))) * S)).toInt =
       (Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord bm t sp true).1 ∧
     (Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord bm t sp true).2 = false := by
   unfold Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord Blanc.CL.TickBitmap.position
@@ -315,30 +318,28 @@ theorem lte_empty {C S V : U256} (bm : Int → Nat) {t sp : Int}
   rw [hC] at hMn hbp
   rw [hV] at hMn
   rw [← hMn]
-  rw [sI_tickOut, sI_sub_bmod24, sI_sx2_small (by rw [hbp]; omega), hC, hS, hbp,
+  rw [toInt_tickOut, toInt_sub_bmod24, toInt_sx2_small (by rw [hbp]; omega), hC, hS, hbp,
     wrapI_eq_bmod (by decide), wrapI_eq_bmod (by decide)]
   simp only [show (U256.toNat 0) = 0 from rfl, bne_self_eq_false, Bool.false_eq_true, ite_false,
     and_self]
 
 theorem gtMasked_toNat (V C1 : U256) :
     (U256.and V (~~~(Bytes.toU256 [1] <<< (U256.and C1 (Bytes.toU256 [255])).toNat + ffW))).toNat =
-      V.toNat &&& (2 ^ 256 - 2 ^ (sI C1 % 256).toNat) := by
-  rw [show U256.and V (~~~(Bytes.toU256 [1] <<< (U256.and C1 (Bytes.toU256 [255])).toNat + ffW)) =
-      V &&& (~~~(Bytes.toU256 [1] <<< (U256.and C1 (Bytes.toU256 [255])).toNat + ffW)) from rfl,
-    U256.toNat_and, toNat_gtMask (toNat_bitPos_lt C1), toNat_bitPos]
+      V.toNat &&& (2 ^ 256 - 2 ^ (C1.toInt % 256).toNat) := by
+  rw [U256.toNat_and V, toNat_gtMask (toNat_bitPos_lt C1), toNat_bitPos]
 
 /-- The compressed tick plus one, as a word and as `Blanc/CL`'s `int24` `wrapI 24 (c + 1)`. -/
-theorem gt_prefix {C : U256} {c : Int} (hC : sI C = c) (h1 : -2 ^ 23 ≤ c) (h2 : c < 2 ^ 23) :
-    sI (C + Bytes.toU256 [1]) = c + 1 ∧
-    sI (U256.signextend (Bytes.toU256 [2]) (C + Bytes.toU256 [1])) = Blanc.CL.wrapI 24 (c + 1) ∧
-    (sI (C + Bytes.toU256 [1]) % 256).toNat = (Blanc.CL.wrapI 24 (c + 1) % 256).toNat ∧
-    (sI (C + Bytes.toU256 [1])).bmod (2 ^ 24) = Blanc.CL.wrapI 24 (c + 1) := by
-  have e1 : sI (C + Bytes.toU256 [1]) = c + 1 := by
-    rw [sI_add, hC, sI_one]
+theorem gt_prefix {C : U256} {c : Int} (hC : C.toInt = c) (h1 : -2 ^ 23 ≤ c) (h2 : c < 2 ^ 23) :
+    (C + Bytes.toU256 [1]).toInt = c + 1 ∧
+    (U256.signextend (Bytes.toU256 [2]) (C + Bytes.toU256 [1])).toInt = Blanc.CL.wrapI 24 (c + 1) ∧
+    ((C + Bytes.toU256 [1]).toInt % 256).toNat = (Blanc.CL.wrapI 24 (c + 1) % 256).toNat ∧
+    ((C + Bytes.toU256 [1]).toInt).bmod (2 ^ 24) = Blanc.CL.wrapI 24 (c + 1) := by
+  have e1 : (C + Bytes.toU256 [1]).toInt = c + 1 := by
+    rw [U256.toInt_add, hC, toInt_one]
     apply bmod_eq_self (k := 256) (by decide) <;> norm_num only <;> omega
-  have e2 : (sI (C + Bytes.toU256 [1])).bmod (2 ^ 24) = Blanc.CL.wrapI 24 (c + 1) := by
+  have e2 : ((C + Bytes.toU256 [1]).toInt).bmod (2 ^ 24) = Blanc.CL.wrapI 24 (c + 1) := by
     rw [e1, wrapI_eq_bmod (by decide)]
-  refine ⟨e1, by rw [sI_sx2, e2], ?_, e2⟩
+  refine ⟨e1, by rw [toInt_sx2, e2], ?_, e2⟩
   rw [← e2, e1]
   congr 1
   have := Int.bmod_emod (x := c + 1) (m := 2 ^ 24)
@@ -350,16 +351,16 @@ theorem and255_comm (x : U256) : U256.and (Bytes.toU256 [255]) x = U256.and x (B
 
 /-- **Searching above, a set bit found.** -/
 theorem gt_found {C S V : U256} (bm : Int → Nat) {t sp : Int}
-    (hC : sI C = Blanc.CL.TickBitmap.compress t sp)
+    (hC : C.toInt = Blanc.CL.TickBitmap.compress t sp)
     (h1 : -2 ^ 23 ≤ Blanc.CL.TickBitmap.compress t sp) (h2 : Blanc.CL.TickBitmap.compress t sp < 2 ^ 23)
-    (hS : sI S = sp)
+    (hS : S.toInt = sp)
     (hV : V.toNat = bm (Blanc.CL.wrapI 24 (Blanc.CL.TickBitmap.compress t sp + 1) >>> 8))
     (hM : (U256.and V (~~~(Bytes.toU256 [1] <<< (U256.and (C + Bytes.toU256 [1]) (Bytes.toU256 [255])).toNat + ffW))) ≠ 0) :
-    sI (U256.signextend (Bytes.toU256 [2]) (U256.signextend (Bytes.toU256 [2])
+    (U256.signextend (Bytes.toU256 [2]) (U256.signextend (Bytes.toU256 [2])
         (U256.signextend (Bytes.toU256 [2]) (C + Bytes.toU256 [1]) +
           U256.signextend (Bytes.toU256 [2])
             (U256.and (ffsBytes (U256.and (Bytes.toU256 [] - (U256.and V (~~~(Bytes.toU256 [1] <<< (U256.and (C + Bytes.toU256 [1]) (Bytes.toU256 [255])).toNat + ffW)))) (U256.and V (~~~(Bytes.toU256 [1] <<< (U256.and (C + Bytes.toU256 [1]) (Bytes.toU256 [255])).toNat + ffW)))) -
-              U256.and (Bytes.toU256 [255]) (C + Bytes.toU256 [1])) (Bytes.toU256 [255]))) * S)) =
+              U256.and (Bytes.toU256 [255]) (C + Bytes.toU256 [1])) (Bytes.toU256 [255]))) * S)).toInt =
       (Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord bm t sp false).1 ∧
     (Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord bm t sp false).2 = true := by
   unfold Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord Blanc.CL.TickBitmap.position
@@ -373,7 +374,7 @@ theorem gt_found {C S V : U256} (bm : Int → Nat) {t sp : Int}
   rw [hMn] at hffs
   have hM0 : (U256.and V (~~~(Bytes.toU256 [1] <<< (U256.and (C + Bytes.toU256 [1]) (Bytes.toU256 [255])).toNat + ffW))).toNat ≠ 0 := fun h => hM (U256.toNat_inj _ 0 (by rw [h]; rfl))
   rw [hMn] at hM0
-  rw [and255_comm, sI_tickOut, sI_add_bmod24, e2, hS]
+  rw [and255_comm, toInt_tickOut, toInt_add_bmod24, e2, hS]
   generalize Blanc.CL.wrapI 24 (Blanc.CL.TickBitmap.compress t sp + 1) = c at *
   generalize (c % 256).toNat = bp at *
   have hbp256 : bp < 256 := by rw [← hbp]; exact toNat_bitPos_lt _
@@ -383,23 +384,23 @@ theorem gt_found {C S V : U256} (bm : Int → Nat) {t sp : Int}
   have hl3 : bp ≤ Blanc.CL.BitMath.lsbGo 256 (bm (c >>> 8) &&& (2 ^ 256 - 2 ^ bp)) := by
     rw [Nat.testBit_and, Blanc.CL.mask_gt_testBit (by omega)] at hl2
     exact (of_decide_eq_true (Bool.and_eq_true_iff.mp hl2).2).1
-  rw [sI_offset (by rw [hffs]; exact hl1) (by rw [hffs, hbp]; exact hl3), hffs, hbp,
+  rw [toInt_offset (by rw [hffs]; exact hl1) (by rw [hffs, hbp]; exact hl3), hffs, hbp,
     wrapI_eq_bmod (by decide), wrapI_eq_bmod (by decide)]
   simp only [bne_iff_ne, ne_eq, hM0, not_false_eq_true, decide_true, ite_true, and_true]
 
 /-- **Searching above, the word empty above the bit**: the search stops at the word's highest
 tick, uninitialised. -/
 theorem gt_empty {C S V : U256} (bm : Int → Nat) {t sp : Int}
-    (hC : sI C = Blanc.CL.TickBitmap.compress t sp)
+    (hC : C.toInt = Blanc.CL.TickBitmap.compress t sp)
     (h1 : -2 ^ 23 ≤ Blanc.CL.TickBitmap.compress t sp) (h2 : Blanc.CL.TickBitmap.compress t sp < 2 ^ 23)
-    (hS : sI S = sp)
+    (hS : S.toInt = sp)
     (hV : V.toNat = bm (Blanc.CL.wrapI 24 (Blanc.CL.TickBitmap.compress t sp + 1) >>> 8))
     (hM : (U256.and V (~~~(Bytes.toU256 [1] <<< (U256.and (C + Bytes.toU256 [1]) (Bytes.toU256 [255])).toNat + ffW))) = 0) :
-    sI (U256.signextend (Bytes.toU256 [2]) (U256.signextend (Bytes.toU256 [2])
+    (U256.signextend (Bytes.toU256 [2]) (U256.signextend (Bytes.toU256 [2])
         (U256.signextend (Bytes.toU256 [2]) (C + Bytes.toU256 [1]) +
           U256.signextend (Bytes.toU256 [2])
             (U256.and (Bytes.toU256 [255] - U256.and (Bytes.toU256 [255]) (C + Bytes.toU256 [1]))
-              (Bytes.toU256 [255]))) * S)) =
+              (Bytes.toU256 [255]))) * S)).toInt =
       (Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord bm t sp false).1 ∧
     (Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord bm t sp false).2 = false := by
   unfold Blanc.CL.TickBitmap.nextInitializedTickWithinOneWord Blanc.CL.TickBitmap.position
@@ -409,8 +410,8 @@ theorem gt_empty {C S V : U256} (bm : Int → Nat) {t sp : Int}
   rw [hM, e3, hV] at hMn
   have hbp := toNat_bitPos (C + Bytes.toU256 [1])
   rw [e3] at hbp
-  rw [← hMn, and255_comm, sI_tickOut, sI_add_bmod24, e2, hS,
-    sI_offset (b := Bytes.toU256 [255]) (by decide) (by rw [hbp, show (Bytes.toU256 [255]).toNat = 255 by decide]; omega),
+  rw [← hMn, and255_comm, toInt_tickOut, toInt_add_bmod24, e2, hS,
+    toInt_offset (b := Bytes.toU256 [255]) (by decide) (by rw [hbp, show (Bytes.toU256 [255]).toNat = 255 by decide]; omega),
     hbp, show (Bytes.toU256 [255]).toNat = 255 by decide, wrapI_eq_bmod (by decide), wrapI_eq_bmod (by decide)]
   simp only [show (U256.toNat 0) = 0 from rfl, bne_self_eq_false, Bool.false_eq_true, ite_false,
     and_self]
