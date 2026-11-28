@@ -6008,6 +6008,18 @@ every shared module with its own summary and the branches that cite it.
   gives `NodeOpsP pm pl` at every node of the spine. `NoDelegateOrDestruct` (no `SELFDESTRUCT`,
   `DELEGATECALL`, `CALLCODE`) follows from the `CALL`/`STATICCALL`-only form by
   `noDelegateOrDestruct_of_nodeOps`.
+- [`Blanc/Lift/SpineHashes.lean`](../Blanc/Lift/SpineHashes.lean): **value identity** on a
+  spine, in the node-indexed CPS style of `SpineSeg` generalised. A walk records what each node
+  hashes (`nodeHash`, `Blanc.Chain.hashedAt?` of the node) and constrains `SSTORE`, `TSTORE`, call
+  and finish nodes (`NodeOb`, `NodeOb.At`) against the byte strings hashed **before** the node:
+  `SpineHist O H nd`, its index form `HistOk.getElem`/`SpineHist.mem` (the `j`-th node against `H ++`
+  `filterMap (hashedAt? ∘ bare)` of the first `j`), and the CPS segment `SpineSegH O Q H nd endN`.
+  Step lemmas `cpsH_*` mirror the `cps_*` combinators; `cpsH_keccak256` appends the concrete
+  preimage `(mem.read i sz).1`. Quiet trees (`SFunc.quietH`/`entriesQuietH` by `decide +kernel`:
+  no store, call or hash, halting only by `REVERT`) meet every obligation without moving `H`
+  (`SFunc.RunSpine.hist_of_quiet`, `cpsH_quiet`, `cpsH_callNext` for a quiet callee with its
+  `SpineSeg` return facts). `NodeOb.hashedBefore p` (`p` hashed before every call and finish),
+  `SpineHist.hashed_before_callOrFinish`; `revert_not_finish`.
 - [`Blanc/Lift/NodeKinds.lean`](../Blanc/Lift/NodeKinds.lean): a spine node's kind from the
   operation at its program counter, for any frame: a node that calls out (`IsCallNode`) steps by a
   spawn (`isCallNode_step`) of a message operation (`step_spawn_getOp`, `isCallNode_getOp`); a node

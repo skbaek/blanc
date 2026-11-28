@@ -82,6 +82,7 @@ import Blanc.Lift.FrameBridge
 import Blanc.Lift.MemFacts
 import Blanc.Lift.NodeKinds
 import Blanc.Lift.Sound
+import Blanc.Lift.SpineHashes
 import Blanc.Lift.SpineOps
 import Blanc.Lift.StepFacts
 import Blanc.Lift.Store
@@ -122,6 +123,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapWords
 import Blanc.Lift.UniswapV4.PoolManager.SwapCallees
 import Blanc.Lift.UniswapV4.PoolManager.SwapEntrySlice
 import Blanc.Lift.UniswapV4.PoolManager.SwapKeyAnn
+import Blanc.Lift.UniswapV4.PoolManager.SwapKeyHashed
 import Blanc.Lift.UniswapV4.PoolManager.SwapKeyProvenance
 import Blanc.Lift.UniswapV4.PoolManager.SwapLoop
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
