@@ -43,7 +43,7 @@ def runtimeLength : Nat := 24009
 def immutableOffset : Nat := 13606
 
 /-- The runtime as embedded in the creation code (immutable window zero). -/
-def embeddedRuntime : Bytes := (managerCreation.toList.drop ctorLength).take runtimeLength
+def embeddedRuntime : Bytes := (managerCreation.data.toList.drop ctorLength).take runtimeLength
 
 /-- The bytes the constructor returns: the embedded runtime with the manager's address, as a
 word, written into the immutable window. -/
