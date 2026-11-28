@@ -137,6 +137,16 @@ def ParseZero (S T : List Bytes) (w : World) : Prop :=
       (∀ t, ((viewOn S w key).ticks t).liquidityGross = 0) ∧
       ∀ k, ((poolStoreOn S w key).positions k).liquidity = 0)
 
+/-- The inputs already hashed on the frame's spine before the start of this segment. -/
+def PriorFrameHashes (F n : Frame.Run.Node) (S : List Bytes) : Prop :=
+  ∀ P, Frame.Run.spine F.run = P ++ Frame.Run.spine n.run →
+    ∀ x ∈ P.filterMap (fun w => hashedAt? (bare w)), x ∈ S
+
+/-- Adding seeds preserves every earlier input. -/
+theorem PriorFrameHashes.prepend {F n : Frame.Run.Node} {S : List Bytes}
+    (h : PriorFrameHashes F n S) (seeds : List Bytes) : PriorFrameHashes F n (seeds ++ S) :=
+  fun P hp x hx => List.mem_append_right _ (h P hp x hx)
+
 /-- **The segment hypothesis, corrected.** For every finished frame `F` of the manager whose static
 calls keep the protected accounts and whose sizes fit, every segment `n … m` of its spine (started
 as `SegStartDone` says), every list `S` of preimages and every ghost related to the world at the
@@ -144,15 +154,19 @@ start: if the preimages are hash-separated, and those the segment hashes first (
 constant's string) have zero words at the start, and old records newly exposed by parsing are zero,
 then some ghost is related to the world at the end
 over the extended list, and the segment does what `SegmentEffectStatic` says. -/
-def SegmentRulesDone : Prop :=
-  ∀ (F : Frame.Run.Node) (S : List Bytes) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) (G : Ghost),
+def SegmentRulesAt (F : Frame.Run.Node) : Prop :=
+  ∀ (S : List Bytes) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) (G : Ghost),
     ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
     SegStartDone F prev n → SegEndN n m →
+    PriorFrameHashes F n S → ((nodeWorldN n).state.get manager).code.size ≠ 0 →
     PreApart (S ++ segPreN n m ++ constantPres) →
     FreshZero S (segPreN n m) (nodeWorldN n) →
     ParseZero S (S ++ segPreN n m) (nodeWorldN n) →
     RelOn S (nodeWorldN n) G →
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G'
+
+/-- Every completed manager frame obeys the accounting rule for each of its segments. -/
+def SegmentRulesDone : Prop := ∀ F, SegmentRulesAt F
 
 /-- **A frame entered locked finishes locked.** The segment that finishes a finished manager frame
 entered locked ends locked. `[no preimage]`. For the deployed code: no entry but `unlock` writes the

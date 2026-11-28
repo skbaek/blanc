@@ -158,6 +158,7 @@ import Blanc.Lift.UniswapV4.PoolManager.CheckBatch8
 import Blanc.Lift.UniswapV4.PoolManager.CheckBatch9
 import Blanc.Lift.UniswapV4.PoolManager.CheckTrie
 import Blanc.Lift.UniswapV4.PoolManager.CodeBridge
+import Blanc.Lift.UniswapV4.PoolManager.DispatchEntry
 import Blanc.Lift.UniswapV4.PoolManager.FeeBoundaryCode
 import Blanc.Lift.UniswapV4.PoolManager.FeeSwapKeyFacts
 import Blanc.Lift.UniswapV4.PoolManager.FeeWalkFacts
@@ -296,6 +297,12 @@ import Blanc.Uniswap.V4.Proof.SegmentLocksScan
 import Blanc.Uniswap.V4.Proof.SegmentLocksStep
 import Blanc.Uniswap.V4.Proof.SegmentParseInput
 import Blanc.Uniswap.V4.Proof.SegmentParseInputClaim
+import Blanc.Uniswap.V4.Proof.SegmentPriorHashes
+import Blanc.Uniswap.V4.Proof.SegmentPriorHashesSwap
+import Blanc.Uniswap.V4.Proof.SegmentQuietAccounting
+import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingGetter
+import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingGetterRule
+import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingSpine
 import Blanc.Uniswap.V4.Proof.Solvency
 import Blanc.Uniswap.V4.Proof.SolvencyBook
 import Blanc.Uniswap.V4.Proof.SolvencyDrop
