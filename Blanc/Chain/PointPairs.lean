@@ -522,22 +522,23 @@ structure PointShape (pt : Point) : Prop where
   visitFrame : ∀ v, pt.visit = some v → pt.frame = some v.node.start.context
   closesFrame : pt.closes = true → pt.frame = pt.openFrames.head?
   visitCloses : ∀ v, pt.visit = some v → pt.closes = false
+  markerFrames : pt.visit = none → pt.closes = false → pt.openFrames = []
 
 theorem pointShape_event (b : Nat) (c : Bool) (o : List (List Address)) (ev : Frame.Run.Event) :
     PointShape (eventPoint b c o ev).1 := by
   cases ev with
   | visit v => exact ⟨fun h => (nomatch h), fun _ h => by cases h; rfl, fun h => (nomatch h),
-      fun _ _ _ => ⟨v, rfl⟩, fun _ h => by cases h; rfl, fun h => (nomatch h), fun _ _ => rfl⟩
+      fun _ _ _ => ⟨v, rfl⟩, fun _ h => by cases h; rfl, fun h => (nomatch h), fun _ _ => rfl, fun hv => (nomatch hv)⟩
   | exit w =>
     unfold eventPoint
     dsimp only
     split
     · exact ⟨fun h => (nomatch h), fun _ h => (nomatch h), fun _ => Or.inl rfl, fun _ _ h => (nomatch h),
-      fun _ h => (nomatch h), fun _ => rfl, fun _ h => (nomatch h)⟩
+      fun _ h => (nomatch h), fun _ => rfl, fun _ h => (nomatch h), fun _ hc => (nomatch hc)⟩
     · exact ⟨fun h => (nomatch h), fun _ h => (nomatch h), fun _ => Or.inl rfl, fun _ _ h => (nomatch h),
-      fun _ h => (nomatch h), fun _ => rfl, fun _ h => (nomatch h)⟩
+      fun _ h => (nomatch h), fun _ => rfl, fun _ h => (nomatch h), fun _ hc => (nomatch hc)⟩
     · exact ⟨fun h => (nomatch h), fun _ h => (nomatch h), fun _ => Or.inl rfl, fun _ _ h => (nomatch h),
-      fun _ h => (nomatch h), fun _ => rfl, fun _ h => (nomatch h)⟩
+      fun _ h => (nomatch h), fun _ => rfl, fun _ h => (nomatch h), fun _ hc => (nomatch hc)⟩
 
 theorem mem_eventPoints {b : Nat} {c : Bool} : ∀ {o : List (List Address)} {E : List Frame.Run.Event}
     {pt : Point}, pt ∈ eventPoints b c o E → ∃ o' ev, pt = (eventPoint b c o' ev).1
@@ -620,10 +621,10 @@ theorem segOK_plain {L : List Point} (h : ∀ pt ∈ L, Plain pt) : SegOK L wher
     have := h pt (List.mem_of_getLast? hpt)
     exact ⟨this.2.1, this.1, this.2.2.2.1, this.2.2.2.2⟩
   shape := fun pt hpt => by
-    obtain ⟨h1, h2, h3, h4, -⟩ := h pt hpt
+    obtain ⟨h1, h2, h3, h4, h5⟩ := h pt hpt
     exact ⟨fun _ => h2, fun v hv => (by rw [h1] at hv; cases hv), fun _ => Or.inr h3,
       fun ctx hc => (by rw [h3] at hc; cases hc), fun v hv => (by rw [h1] at hv; cases hv),
-      fun hc => (by rw [h4] at hc; cases hc), fun v hv => (by rw [h1] at hv; cases hv)⟩
+      fun hc => (by rw [h4] at hc; cases hc), fun v hv => (by rw [h1] at hv; cases hv), fun _ _ => h5⟩
 
 theorem segOK_single {pt : Point} (h : Plain pt) : SegOK [pt] :=
   segOK_plain fun q hq => by rw [List.mem_singleton.mp hq]; exact h
@@ -678,10 +679,10 @@ theorem segOK_root (b : Nat) (root : Root) : SegOK (rootPoints b root) := by
       exact pointShape_event _ _ _ _
     · rcases List.mem_cons.mp hpt with rfl | hpt
       · exact ⟨fun h => (nomatch h), fun _ h => (nomatch h), fun h => (nomatch h), fun _ h => (nomatch h),
-          fun _ h => (nomatch h), fun h => (nomatch h), fun _ h => (nomatch h)⟩
+          fun _ h => (nomatch h), fun h => (nomatch h), fun _ h => (nomatch h), fun _ _ => rfl⟩
       · rw [List.mem_singleton.mp hpt]
         exact ⟨fun h => (nomatch h), fun _ h => (nomatch h), fun _ => Or.inr rfl, fun _ h => (nomatch h),
-          fun _ h => (nomatch h), fun h => (nomatch h), fun _ h => (nomatch h)⟩
+          fun _ h => (nomatch h), fun h => (nomatch h), fun _ h => (nomatch h), fun _ _ => rfl⟩
 
 theorem segOK_top (b : Nat) (run : TopLevel.Run) : SegOK (topPoints b run) := by
   cases run with

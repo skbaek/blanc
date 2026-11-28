@@ -35,7 +35,7 @@ private theorem eventPairs_outer {a : Address} {code : ByteArray} (b : Nat) (c :
   obtain ⟨qOuter, qe, _, rfl⟩ := eventPoints_getElem b c events o (i + 1) q hq
   exact False.elim (edge.elim (eventPoint_not_outer_destination qe) (eventPoint_not_plain pe))
 
-private theorem finalEvent_head_halt {out : Except Fault Frame.Exit} {v : Frame.Run.Visit}
+theorem finalEvent_head_halt {out : Except Fault Frame.Exit} {v : Frame.Run.Visit}
     (h : LastShape out (.visit v)) (hfin : Frame.rawFinished out = true) :
     v.node.head = .halt out := by
   change StaysIn v.node = false ∧ _ at h
@@ -48,7 +48,7 @@ private theorem finalEvent_head_halt {out : Except Fault Frame.Exit} {v : Frame.
   | callRan | callDoneEnd | callRanEnd =>
     simp only [spawnOf, hh, reduceCtorEq] at hspawn
 
-private theorem rawFinished_form {out : Except Fault Frame.Exit} (h : Frame.rawFinished out = true) :
+theorem rawFinished_form {out : Except Fault Frame.Exit} (h : Frame.rawFinished out = true) :
     ∃ bytes s, out = .ok (.finished bytes s) := by
   cases out with
   | error => cases h
