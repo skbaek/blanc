@@ -226,11 +226,13 @@ theorem swapParams_zeroForOne {cd : Bytes} {k : PoolKey} {b : Option Spawn} {q :
 
 /-- Views agreeing on the readers' words agree on the growth inside. -/
 theorem insideAt_of_agree {S : List Bytes} {key : PoolKey} {v v' : Blanc.CL.PoolView}
-    (h : ViewAgreesOn S key v v') {lo hi : Int} (hlo : tickPre key lo ∈ S) (hhi : tickPre key hi ∈ S)
+    (h : ViewAgreesOn S key v v') {lo hi : Int}
+    (hloIn : Blanc.CL.InI 24 lo) (hhiIn : Blanc.CL.InI 24 hi)
+    (hlo : tickPre key lo ∈ S) (hhi : tickPre key hi ∈ S)
     (i : Fin 2) : Blanc.CL.insideAt v lo hi i = Blanc.CL.insideAt v' lo hi i := by
   obtain ⟨-, ht, -, g0, g1, hti⟩ := h
   unfold Blanc.CL.insideAt Blanc.CL.PoolView.feeGrowthGlobal
-  rw [ht, g0, g1, hti lo hlo, hti hi hhi]
+  rw [ht, g0, g1, hti lo hloIn hlo, hti hi hhiIn hhi]
 
 theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko : KeyOfPreStatement) : SwapSegmentLawStatement := by
   intro F S S' prev n m u G key r hF hrec hfin hst hsz hsel hid hus hse hu hap hfz hkS hloS hhiS
@@ -297,7 +299,7 @@ theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko 
     (by rw [hv, poolView_tick, poolView_sqrtPrice, eT, eP]; exact htp.2)
     (by rw [hv, poolView_liquidity, eL]; exact wf.activeLt) i
   rw [feeGrowthInsideAt_eq, feeGrowthInsideAt_eq,
-    insideAt_of_agree hagree (List.mem_append_left _ hloS) (List.mem_append_left _ hhiS), H, hv,
+    insideAt_of_agree hagree r.lo.2 r.hi.2 (List.mem_append_left _ hloS) (List.mem_append_left _ hhiS), H, hv,
     swapParams_zeroForOne hq]
 
 /-! ## The target, conditional on the interface, the owed facts and the history assembly -/
