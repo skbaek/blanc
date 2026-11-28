@@ -32,7 +32,7 @@ theorem donate_hook_call_site {nd : Frame.Run.Node} {endN : Option Frame.Run.Nod
     (hst : nd.start.state.stack = target :: dataPtr :: retAddr :: rest)
     (hm : nd.start.state.memory.ByteEq mem)
     (k : ∀ nx g f, SFunc.RunSpine cert nx (.next (.message .call) f) endN →
-      nx.start.context = ctx → nx.start.state.memory.ByteEq mem →
+      f.quietH quietMask = true → nx.start.context = ctx → nx.start.state.memory.ByteEq mem →
       nx.start.state.stack = g :: target :: Bytes.toU256 [] :: (dataPtr + Bytes.toU256 [0x20]) ::
         mem.wordAt dataPtr.toNat :: Bytes.toU256 [] :: Bytes.toU256 [] :: dataPtr :: target ::
         retAddr :: (dataPtr + Bytes.toU256 [0x20]) :: rest →
@@ -42,7 +42,7 @@ theorem donate_hook_call_site {nd : Frame.Run.Node} {endN : Option Frame.Run.Nod
   norm_stack hst
   apply donate_hook_gas hs hc hst hm
   intro nx g hs hc hst hm
-  exact k nx g _ hs hc hm hst
+  exact k nx g _ hs (by decide +kernel) hc hm hst
 
 private theorem nodeSpawn_step {nd : Frame.Run.Node} {sp : Spawn} (hsp : nodeSpawn nd = some sp) :
     ∃ pending pc, step nd.start = .ok (.spawn sp.child pending pc) := by
@@ -119,5 +119,46 @@ theorem donate_hook_packet_selector {mem : Memory} {off size : Nat} {sel : Bytes
   unfold calldataSelector
   rw [hs, List.append_assoc, List.take_append_of_le_length (Nat.le_of_eq hlen.symm),
     List.take_of_length_le (Nat.le_of_eq hlen), hp]
+
+private theorem nodeSpawn_of_call {nd : Frame.Run.Node} (h : IsCallNode nd = true) :
+    ∃ sp, nodeSpawn nd = some sp := by
+  rcases nd with ⟨r, out, run⟩
+  cases run <;> simp only [IsCallNode, Frame.Run.Node.head, Frame.Run.Head.spawned?,
+    Option.isSome_none, Bool.false_eq_true] at h
+  all_goals exact ⟨_, rfl⟩
+
+/-- The only call in the inner hook helper has the packet's actual selector. -/
+theorem donate_hook_selector_spine {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+    {ctx : CallContext} {O : NodeOb} {H : List Bytes} {target dataPtr retAddr : U256}
+    {rest : List U256} {mem : Memory} {selBytes : Bytes}
+    (hs : SFunc.RunSpine cert nd t_3f25_c139 endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = target :: dataPtr :: retAddr :: rest)
+    (hm : nd.start.state.memory.ByteEq mem) (hno : ctx.block.rules.stateGas = none)
+    (hsize : 4 ≤ (mem.wordAt dataPtr.toNat).toNat)
+    (hp : (mem.read (dataPtr + Bytes.toU256 [0x20]).toNat 4).1 = selBytes)
+    (hcall : ∀ nx sp, nodeSpawn nx = some sp →
+      calldataSelector sp.child.message.context.calldata = (Bytes.toU256 selBytes).toNat →
+      sp.child.enteredWorld = nx.start.state.world → O.call H nx) :
+    SpineSegH O (fun _ _ => True) H nd endN := by
+  refine donate_hook_call_site hs hc hst hm ?_
+  intro nx gas f hs hf hc hm hst
+  cases hs with
+  | next hop hrun hpn hstep hs =>
+    apply SpineSegH.cons hpn
+    · refine ⟨fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩
+      · have hh := h.1
+        rw [hop] at hh
+        cases hh
+      · unfold IsTStoreNode at h
+        rw [hop] at h
+        cases h
+      · obtain ⟨sp, hsp⟩ := nodeSpawn_of_call h
+        obtain ⟨_, _, hcd, hw⟩ := donate_hook_child hop hst hm (by rw [hc]; exact hno) hsp
+        exact hcall nx sp hsp (by rw [hcd]; exact donate_hook_packet_selector hsize hp) hw
+      · obtain ⟨l, hl⟩ := isFinishNode_getOp h
+        rw [hop] at hl
+        cases hl
+    · rw [nodeHash_of_ne (by rw [hop]; intro h; cases h), List.append_nil]
+      exact cpsH_quiet entriesQuietH_ok hf hs (fun _ _ => trivial)
 
 end Blanc.Lift.UniswapV4.PoolManager
