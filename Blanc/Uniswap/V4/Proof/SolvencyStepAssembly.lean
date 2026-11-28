@@ -120,6 +120,35 @@ theorem etherFlight_outside {hist : History} {j : hist.Place} (h : Outside hist 
   rw [h.2.1]
   exact ⟨rfl, rfl⟩
 
+/-! ## Row 2: a step of another frame, at the places -/
+
+/-- **`NextWorlds` at a step of another frame** (row 2): when `b` is a visit that does not start a
+frame, `a` is the previous visit of the same frame (a plain step or a call that finished at entry)
+or that frame's return boundary; the frame does not run as the manager, so J1 (`head_keeps`) keeps
+the manager's words and code, or the two worlds are the same. -/
+theorem OtherConfig.worlds_cont {hist : History} {p a b : hist.Place} (h : OtherConfig hist p a b)
+    (hca : ManagerCoded hist a) {v' : Frame.Run.Visit} (hv' : (hist.pt b).visit = some v')
+    (hfs : v'.frameStart = false) : WordsEq (hist.world a) (hist.world b) ∧ ManagerCoded hist b := by
+  rcases h.pair.cont v' hv' hfs with ⟨v, hv, hctx, hcont⟩ | ⟨-, hw⟩
+  · have hrun : RunsAs manager v.node.start.context = false := hctx ▸ h.not_manager_cont hv' hfs
+    have hne : v.node.start.context.recipient ≠ manager := fun he => by
+      unfold RunsAs at hrun; rw [he, beq_self_eq_true] at hrun; cases hrun
+    have hwa : hist.world a = v.node.start.state.world :=
+      visit_world hist a.val (hist.pt a) v (getElem?_pt hist a) hv
+    have hwb : hist.world b = v'.node.start.state.world :=
+      visit_world hist b.val (hist.pt b) v' (getElem?_pt hist b) hv'
+    have hp : v.node.start.state.world.state.Protected manager := by rw [← hwa]; exact hca.prot
+    have hk := head_keeps manager v.node hne hp
+    unfold HeadKeeps at hk
+    have hk' : AccountKept manager (hist.world a) (hist.world b) := by
+      rcases hcont with ⟨pc, st, hh, hst⟩ | ⟨f, res, pc, st, hh, hst⟩
+      · rw [hh] at hk; rw [hwa, hwb, hst]; exact hk
+      · rw [hh] at hk; rw [hwa, hwb, hst]; exact hk
+    exact ⟨WordsEq.of_kept hk', hca.of_code hk'.code⟩
+  · have hw' : hist.world b = hist.world a := hw
+    rw [hw']
+    exact ⟨WordsEq.refl _, by unfold ManagerCoded; rw [hw']; exact hca⟩
+
 /-! ## The assembled steps -/
 
 /-- **`StepOtherTokenStatement`**, from the facts not yet proved. -/
