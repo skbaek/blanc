@@ -354,6 +354,7 @@ theorem history_ran_return_paths {hist : History} {a : hist.Place} {v : Frame.Ru
     ∃ b : hist.Place, a < b ∧ (hist.pt b).closes = true ∧ (hist.pt b).visit = none ∧
       (hist.pt b).kept = true ∧ (hist.pt b).restored = !Frame.settlementCommits f raw ∧
       (hist.pt b).path = some v.path ∧
+      (∀ n, v.node.parentNext = some n → (hist.pt b).world = n.start.state.world) ∧
       ∀ j : hist.Place, a < j → j < b →
         ∃ path, (hist.pt j).path = some path ∧ v.path.length < path.length ∧ v.path <+: path := by
   obtain ⟨entryAt, entry, d, hloc, he, hs, i, hn, hd, vEq⟩ := visit_on_spine hist a v hv
@@ -378,15 +379,18 @@ theorem history_ran_return_paths {hist : History} {a : hist.Place} {v : Frame.Ru
   have hp : v.path = entry.path := by
     have h := congrArg Frame.Run.Visit.path vEq
     exact h
-  obtain ⟨spaced, ⟨ret, atRet, hclose, hnoVisit, _, _, hretPath, hretKept, _, effect⟩, inside⟩ :=
+  obtain ⟨spaced, ⟨ret, atRet, hclose, hnoVisit, hretWorld, _, hretPath, hretKept, _, effect⟩, inside⟩ :=
     (following i v.node next d d' hn hn' hd hd').2 ran
   have bound := (List.getElem?_eq_some_iff.mp atRet).1
   have retPoint := pt_of_getElem? atRet bound
   have pathAtRet : ret.path = some v.path := by rw [hp]; exact hretPath
   refine ⟨⟨_, bound⟩, ?_, retPoint ▸ hclose, retPoint ▸ hnoVisit, retPoint ▸ hretKept.trans heKept,
-    retPoint ▸ (effect f cr raw pc s head).1, retPoint ▸ pathAtRet, fun j h1 h2 => ?_⟩
+    retPoint ▸ (effect f cr raw pc s head).1, retPoint ▸ pathAtRet, ?_, fun j h1 h2 => ?_⟩
   · change a.val < entryAt.val + d' - 1
     omega
+  · intro n hnextNode
+    have eq := Frame.Run.Node.parentNext_unique (spine_next entry.node.run i v.node next hn hn') hnextNode
+    exact retPoint ▸ (eq ▸ hretWorld)
   · have hj1 : entryAt.val + d < j.val := by rw [hloc]; exact h1
     have hj2 : j.val + 1 < entryAt.val + d' := by
       change j.val < entryAt.val + d' - 1 at h2
@@ -404,7 +408,7 @@ theorem history_ran_return {hist : History} {a : hist.Place} {v : Frame.Run.Visi
       (hist.pt b).kept = true ∧ (hist.pt b).restored = !Frame.settlementCommits f raw ∧
       ∀ j : hist.Place, a < j → j < b →
         ∃ path, (hist.pt j).path = some path ∧ v.path.length < path.length := by
-  obtain ⟨b, later, closes, visit, kept, restored, _, between⟩ := history_ran_return_paths hv head hkept
+  obtain ⟨b, later, closes, visit, kept, restored, _, _, between⟩ := history_ran_return_paths hv head hkept
   refine ⟨b, later, closes, visit, kept, restored, fun j hj hret => ?_⟩
   obtain ⟨path, atPath, deeper, _⟩ := between j hj hret
   exact ⟨path, atPath, deeper⟩

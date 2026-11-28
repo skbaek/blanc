@@ -67,15 +67,16 @@ private theorem returnPlace_accepts {hist : History} {site ret : hist.Place} {j 
   rw [found]
 
 /-- A ran spawn in the window makes the observer select its own return, which is a closing place. -/
-private theorem ran_callback_return {hist : History} {site : hist.Place} {j : Nat}
+theorem ran_callback_return {hist : History} {site : hist.Place} {j : Nat}
     {v : Frame.Run.Visit} {sp : Spawn}
     (hsite : (hist.pt site, site.val) ∈ frameWindow hist.points j v.path)
     (hv : (hist.pt site).visit = some v) (hk : (hist.pt site).kept = true)
     (hspawn : spawnOf v = some sp) (hat : sp.atEntry = false) :
     ∃ ret : hist.Place, ret.val = returnPlace hist.points j v.path site.val sp ∧
-      (hist.pt ret).closes = true := by
+      (hist.pt ret).closes = true ∧
+      (∀ n, v.node.parentNext = some n → (hist.pt ret).world = n.start.state.world) := by
   obtain ⟨f, cr, raw, pc, s, hhead⟩ := ran_head_of_spawn hspawn hat (kept_not_endsOnCall hist site hv hk)
-  obtain ⟨ret, later, closes, _, _, _, atPath, between⟩ := history_ran_return_paths hv hhead hk
+  obtain ⟨ret, later, closes, _, _, _, atPath, hworld, between⟩ := history_ran_return_paths hv hhead hk
   have hret := frameWindow_extend hsite later fun p lo hi => by
     by_cases eq : p = ret
     · subst p
@@ -85,7 +86,7 @@ private theorem ran_callback_return {hist : History} {site : hist.Place} {j : Na
   have atRet := returnPlace_accepts hat later hret closes atPath fun p lo hi => by
     obtain ⟨π, hπ, hlen, _⟩ := between p lo hi
     exact ⟨π, hπ, hlen⟩
-  exact ⟨ret, atRet.symm, closes⟩
+  exact ⟨ret, atRet.symm, closes, hworld⟩
 
 /-- A before-callback reported for an entered manager frame is located at its real call and return. -/
 theorem beforeCallback_located : BeforeCallbackLocated := by
@@ -117,7 +118,8 @@ theorem beforeCallback_located : BeforeCallbackLocated := by
         exact .inl ⟨site, caller, by rw [returnPlace, hat, ite_eq_left rfl], hvisit, hspawn, rfl, hkept⟩
       | false =>
         rw [← hpath] at hsite ⊢
-        exact .inr (ran_callback_return hsite hvisit hkept hspawn hat)
+        obtain ⟨ret, heq, hcloses, _⟩ := ran_callback_return hsite hvisit hkept hspawn hat
+        exact .inr ⟨ret, heq, hcloses⟩
     · cases h
 
 end Blanc.V4.Proof

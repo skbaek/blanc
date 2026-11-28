@@ -1,0 +1,122 @@
+import Blanc.Uniswap.V4.Proof.FeeCallbackLocationSpine
+import Blanc.Lift.Store
+
+/-! The frozen update index reads the world of the Interface's update node. -/
+
+namespace Blanc.V4.Proof
+
+open Jaune Blanc.Chain Blanc.V4
+
+private theorem immediate_next_world {hist : History} {site : hist.Place} {v : Frame.Run.Visit}
+    {n : Frame.Run.Node} (hv : (hist.pt site).visit = some v)
+    (hn : v.node.parentNext = some n) (hr : IsRanCall v.node = false) :
+    ∃ next : hist.Place, next.val = site.val + 1 ∧ (hist.pt next).world = n.start.state.world := by
+  obtain ⟨entry, w, d, hloc, he, hs, i, hnode, hoff, _⟩ := visit_on_spine hist site v hv
+  have nextSpine : (Frame.Run.spine w.node.run)[i + 1]? = some n := by
+    rw [← List.getElem?_drop, ← spine_drop w.node.run i v.node hnode,
+      Blanc.Lift.spine_of_parentNext_some hn, List.getElem?_cons_succ]
+    exact spine_zero n.run
+  obtain ⟨len, placed, following⟩ := spine_bridge hist entry.val (hist.pt entry) w
+    (getElem?_pt hist entry) he hs
+  have pos : i + 1 < (spinePos w.node.run).length := by
+    rw [len]
+    exact (List.getElem?_eq_some_iff.mp nextSpine).1
+  let d' := (spinePos w.node.run)[i + 1]
+  have hoff' : (spinePos w.node.run)[i + 1]? = some d' := List.getElem?_eq_getElem pos
+  have hsucc := (following i v.node n d d' hnode nextSpine hoff hoff').1 hr
+  obtain ⟨pt, hat, _, hworld, _, _, _, _, _, _⟩ := placed (i + 1) n d' nextSpine hoff'
+  have bound := (List.getElem?_eq_some_iff.mp hat).1
+  refine ⟨⟨_, bound⟩, ?_, (pt_of_getElem? hat bound) ▸ hworld⟩
+  change entry.val + d' = site.val + 1
+  rw [hsucc, ← hloc, Nat.add_assoc]
+
+private theorem not_ran_of_not_call {n : Frame.Run.Node} (h : IsCallNode n = false) :
+    IsRanCall n = false := by
+  cases hr : IsRanCall n with
+  | false => rfl
+  | true =>
+    obtain ⟨_, _, _, _, _, hh⟩ := isRanCall_head hr
+    rw [IsCallNode, hh] at h
+    cases h
+
+private theorem not_ran_of_at_entry {v : Frame.Run.Visit} {sp : Spawn}
+    (hspawn : spawnOf v = some sp) (hat : sp.atEntry = true) : IsRanCall v.node = false := by
+  cases hr : IsRanCall v.node with
+  | false => rfl
+  | true =>
+    obtain ⟨_, _, _, _, _, hh⟩ := isRanCall_head hr
+    rw [spawnOf, hh] at hspawn
+    cases hspawn
+    cases hat
+
+/-- The frozen history update index is a real point holding the update node's starting world. -/
+theorem updatePlace_world_of_updateNode {hist : History} {entry : hist.Place} {v : Frame.Run.Visit}
+    {sel : Nat} {n : Frame.Run.Node}
+    (hv : (hist.pt entry).visit = some v) (hstart : v.frameStart = true)
+    (hk : v.kept = true) (hroot : (hist.pt entry).rootCommits = true)
+    (hquiet : IsCallNode v.node = false)
+    (hu : updateNode v.node sel = some n) :
+    ∃ q : hist.Place, q.val = updatePlace hist.points entry.val v.path sel ∧
+      (hist.pt q).world = n.start.state.world := by
+  cases hb : beforeCall v.node sel with
+  | none =>
+    have hn : v.node.parentNext = some n := by simpa only [updateNode, hb] using hu
+    have hspawn := beforeSpawn_of_history hv hstart hquiet sel
+    rw [beforeSpawn, hb, Option.bind_none] at hspawn
+    have hcallback : beforeCallback hist.points entry.val v.path sel = none := by
+      cases hc : beforeCallback hist.points entry.val v.path sel with
+      | none => rfl
+      | some pair => rw [hc, Option.map_some] at hspawn; cases hspawn
+    obtain ⟨q, hq, hworld⟩ := immediate_next_world hv hn (not_ran_of_not_call hquiet)
+    exact ⟨q, by rw [updatePlace, hcallback]; exact hq, hworld⟩
+  | some callee =>
+    have hn : callee.parentNext = some n := by simpa only [updateNode, hb] using hu
+    cases hf : firstCall hist.points entry.val v.path with
+    | none =>
+      rw [beforeCall, firstCallNode_of_history hv hstart hquiet, hf] at hb
+      cases hb
+    | some pair =>
+      obtain ⟨site, caller, sp, rfl, hvisit, hpath, hspawn, hkept, hsite⟩ :=
+        firstCall_at_entry hv hstart hk hroot hf
+      have hcall := beforeCall_of_history_site hv hstart hquiet hf hvisit hspawn (sel := sel)
+      rw [hb] at hcall
+      have hsel : calldataSelector sp.child.message.context.calldata = sel := by
+        by_contra hne
+        rw [ite_eq_right hne] at hcall
+        cases hcall
+      rw [ite_eq_left hsel, Option.some.injEq] at hcall
+      subst callee
+      have hcallback : beforeCallback hist.points entry.val v.path sel =
+          some (sp, returnPlace hist.points entry.val v.path site.val sp) := by
+        unfold beforeCallback
+        rw [hf]
+        change (match (hist.pt site).visit.bind spawnOf with
+          | some s => if calldataSelector s.child.message.context.calldata = sel then
+              some (s, returnPlace hist.points entry.val v.path site.val s) else none
+          | none => none) = _
+        rw [hvisit, Option.bind_some, hspawn]
+        change (if calldataSelector sp.child.message.context.calldata = sel then
+          some (sp, returnPlace hist.points entry.val v.path site.val sp) else none) = _
+        rw [ite_eq_left hsel]
+      simp only [updatePlace, hcallback]
+      cases hat : sp.atEntry with
+      | true =>
+        obtain ⟨q, hq, hworld⟩ := immediate_next_world hvisit hn (not_ran_of_at_entry hspawn hat)
+        exact ⟨q, by rw [returnPlace, hat, ite_eq_left rfl]; exact hq, hworld⟩
+      | false =>
+        rw [← hpath] at hsite ⊢
+        obtain ⟨q, hq, _, hworld⟩ := ran_callback_return hsite hvisit hkept hspawn hat
+        exact ⟨q, hq, hworld n hn⟩
+
+/-- In a deployed manager frame, the source code of the entry discharges the quiet-step condition. -/
+theorem manager_updatePlace_world_of_updateNode {hist : History} {entry : hist.Place}
+    {v : Frame.Run.Visit} {sel : Nat} {n : Frame.Run.Node}
+    (hv : (hist.pt entry).visit = some v) (hstart : v.frameStart = true)
+    (hk : v.kept = true) (hroot : (hist.pt entry).rootCommits = true)
+    (hmanager : ManagerFrame v.node) (hu : updateNode v.node sel = some n) :
+    ∃ q : hist.Place, q.val = updatePlace hist.points entry.val v.path sel ∧
+      (hist.pt q).world = n.start.state.world :=
+  updatePlace_world_of_updateNode hv hstart hk hroot
+    (Blanc.Lift.UniswapV4.PoolManager.managerFrame_entry_not_call hmanager) hu
+
+end Blanc.V4.Proof
