@@ -15,7 +15,8 @@ private theorem config_raw_finished {F : Frame.Run.Node} (h : Frame.rawFinished 
   | finished out st => exact ⟨out, st, he⟩
   | reverted | halted => cases h
 
-private theorem config_single_segment {F n : Frame.Run.Node} {prev : Option Frame.Run.Node}
+/-- A frame without outgoing calls has only its entry as a segment start. -/
+theorem segStartDone_of_no_call {F n : Frame.Run.Node} {prev : Option Frame.Run.Node}
     (noCall : ∀ w ∈ Frame.Run.spine F.run, IsCallNode w = false) (start : SegStartDone F prev n) :
     prev = none ∧ n = F := by
   rcases start with start | ⟨c, _, hm, h, _⟩ | ⟨_, hm, h⟩
@@ -56,7 +57,7 @@ theorem config_segmentRulesAt (method : ConfigMethod) {F : Frame.Run.Node}
   have noCall (w : Frame.Run.Node) (hw : w ∈ Frame.Run.spine F.run) : IsCallNode w = false := by
     obtain ⟨_, _, ob⟩ := observations.mem hw
     exact Bool.eq_false_iff.mpr ob.2.2.1
-  have entry := config_single_segment noCall start
+  have entry := segStartDone_of_no_call noCall start
   obtain ⟨hp, hn⟩ := entry
   subst prev
   subst n

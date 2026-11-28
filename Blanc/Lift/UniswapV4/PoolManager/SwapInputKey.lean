@@ -82,18 +82,9 @@ theorem manager_swap_decodeKey {F m : Frame.Run.Node} {G : Prop}
       nx.start.state.stack = [Nat.toU256 0xa0, Nat.toU256 0xf3cd914c] →
       SwapInputKey F.start.context.calldata nx.start.state.memory → nx.start.state.memory.wordAt 64 = Nat.toU256 0x140 →
       nx.start.state.world = F.start.state.world → SwapInputWalk F m G nx none) : G := by
-  have length := (manager_frame_dispatch frame finish sized).1
   have word := calldataWord_shr_of_selector (sel.trans selSwap_eq) (by decide)
-  rcases F with ⟨r, out, t⟩
-  rcases out with fault | ⟨bytes, state⟩ | _ | _ <;> simp only [Frame.rawFinished, Bool.false_eq_true] at finish
-  obtain ⟨tree, found, run⟩ := lift_sound_spine cert_check (cert_law _) (frame.code.trans code_eq_managerCode.symm)
-    frame.entered.pc (show Stops (.finished bytes state) from trivial) t
-  rw [show cert.prog[0]? = some t_0000_c0 from rfl] at found
-  cases Option.some.inj found
-  have mem : r.state.memory.ByteEq Memory.empty := frame.entered.memory ▸ Memory.ByteEq.refl _
-  refine manager_dispatch_spineWorld (R := SwapInputWalk _ m G) (sel := Nat.toU256 0xf3cd914c) (fuel := 31)
-    (idx := 236) ⟨length, sized.1⟩ word (by decide) (by decide +kernel) rfl run rfl frame.entered.stack mem rfl ?_
-    (.refl _) List.suffix_rfl ahead bound
+  refine manager_frame_selectSpine (R := SwapInputWalk F m G) (sel := Nat.toU256 0xf3cd914c) (fuel := 31)
+    (idx := 236) frame finish sized word (by decide) (by decide +kernel) rfl ?_ (.refl _) List.suffix_rfl ahead bound
   intro nx hs hc hst hm hw
   exact swapEntry_decodeKey hs hc hst hm hw (by rw [c0InitMem, Memory.wordAt_write_self]; decide) k
 

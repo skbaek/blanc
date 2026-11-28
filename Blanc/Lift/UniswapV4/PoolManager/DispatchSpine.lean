@@ -1,5 +1,5 @@
 import Blanc.Lift.SpineStep
-import Blanc.Lift.UniswapV4.PoolManager.DispatchEntry
+import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
 
 /-! # The manager selector ladder on the actual frame spine -/
 
@@ -76,5 +76,24 @@ theorem manager_dispatch_spineWorld {R : Frame.Run.Node → Option Frame.Run.Nod
         exact route.property.enterSpine entry hs hc hst hm hw k
       · intro _ nz
         exact False.elim (first (U256.eqCheck_ne_zero_iff.mp nz).symm)
+
+/-- Enter a selected body directly from a finished manager frame with its entry memory and world. -/
+theorem manager_frame_selectSpine {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R]
+    {F : Frame.Run.Node} {sel : U256} {idx fuel : Nat} {target : SFunc}
+    (frame : V4.Proof.ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : V4.Proof.FrameSized F)
+    (word : managerSelectorWord F.start.context = sel) (first : sel ≠ Bytes.toU256 [0xfd,0xd5,0x8e])
+    (lookup : (findSelector sel fuel c0_dispatch_head).map Subtype.val = some idx)
+    (entry : cert.prog[idx]? = some target)
+    (k : ∀ nx, SFunc.RunSpine cert nx target none → nx.start.context = F.start.context → nx.start.state.stack = [sel] →
+      nx.start.state.memory.ByteEq c0InitMem → nx.start.state.world = F.start.state.world → R nx none) : R F none := by
+  have length := (manager_frame_dispatch frame finish sized).1
+  rcases F with ⟨r, out, t⟩
+  rcases out with fault | ⟨bytes, state⟩ | _ | _ <;> simp only [Frame.rawFinished, Bool.false_eq_true] at finish
+  obtain ⟨tree, found, run⟩ := lift_sound_spine cert_check (cert_law _) (frame.code.trans code_eq_managerCode.symm)
+    frame.entered.pc (show Stops (.finished bytes state) from trivial) t
+  rw [show cert.prog[0]? = some t_0000_c0 from rfl] at found
+  cases Option.some.inj found
+  have mem : r.state.memory.ByteEq Memory.empty := frame.entered.memory ▸ Memory.ByteEq.refl _
+  exact manager_dispatch_spineWorld ⟨length, sized.1⟩ word first lookup entry run rfl frame.entered.stack mem rfl k
 
 end Blanc.Lift.UniswapV4.PoolManager

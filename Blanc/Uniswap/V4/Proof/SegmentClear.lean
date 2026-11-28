@@ -18,11 +18,11 @@ structure ClearWorldEffect (target currency : Address) (w w' : World) : Prop whe
   other : ∀ k < 2 ^ 256, k ≠ hashSlot (deltaPre target currency) 0 → k ≠ countSlot →
     tload manager w' k = tload manager w k
 
-private theorem clear_const_mem (s : String)
+theorem mem_constantPres_of_name (s : String)
     (hs : s ∈ (["Unlocked", "NonzeroDeltaCount", "Currency", "ReservesOf"] : List String)) :
     asciiBytes s ∈ constantPres := List.mem_map_of_mem hs
 
-private theorem clear_offset_mem : 2 ^ 256 - 1 ∈ slotOffsets :=
+theorem mem_slotOffsets_sub_one : 2 ^ 256 - 1 ∈ slotOffsets :=
   List.mem_append_right _ List.mem_cons_self
 
 /-- Finite separation keeps an actual delta hash off every reserved transient slot. -/
@@ -31,18 +31,18 @@ theorem clear_delta_ne_const {T : List Bytes} {target currency : Address} {s : S
     (hs : asciiBytes s ∈ constantPres) : hashSlot (deltaPre target currency) 0 ≠ stringSlot s := by
   intro eq
   have same := (apart.1 _ (List.mem_append_left _ member) _ (List.mem_append_right _ hs)
-    0 (mem_slotOffsets (by decide)) (2 ^ 256 - 1) clear_offset_mem eq).1
+    0 (mem_slotOffsets (by decide)) (2 ^ 256 - 1) mem_slotOffsets_sub_one eq).1
   exact not_const (deltaPre_length target currency) (same ▸ hs)
 
 private theorem clear_const_ne_count {T : List Bytes} (apart : PreApart (T ++ constantPres))
     (s : String) (hs : s = "Unlocked" ∨ s = "Currency" ∨ s = "ReservesOf") : stringSlot s ≠ countSlot := by
   have member : asciiBytes s ∈ constantPres := by
-    apply clear_const_mem
+    apply mem_constantPres_of_name
     rcases hs with rfl | rfl | rfl <;> decide
   intro eq
-  have countMem := clear_const_mem "NonzeroDeltaCount" (by decide)
+  have countMem := mem_constantPres_of_name "NonzeroDeltaCount" (by decide)
   have same := (apart.1 _ (List.mem_append_right _ member) _ (List.mem_append_right _ countMem)
-    _ clear_offset_mem _ clear_offset_mem eq).1
+    _ mem_slotOffsets_sub_one _ mem_slotOffsets_sub_one eq).1
   have lengths := congrArg List.length same
   rcases hs with rfl | rfl | rfl <;> exact absurd lengths (by unfold asciiBytes; decide +kernel)
 
@@ -62,7 +62,7 @@ private theorem clear_delta_le {target currency a c : Address} {w w' : World} {T
       intro eq
       exact same ((apart.1 _ (List.mem_append_left _ read) _ (List.mem_append_left _ written)
         0 (mem_slotOffsets (by decide)) 0 (mem_slotOffsets (by decide)) eq).1)
-    have count := clear_delta_ne_const apart read (clear_const_mem "NonzeroDeltaCount" (by decide))
+    have count := clear_delta_ne_const apart read (mem_constantPres_of_name "NonzeroDeltaCount" (by decide))
     rw [effect.other _ (hashSlot_lt _ _) distinct count]
 
 /-- Clearing a nonnegative delta does not raise the extended book. The persistent fields and
@@ -109,7 +109,7 @@ private theorem ClearWorldEffect.delta_filter_count {target currency : Address} 
       exact hne ((apart.1 _ (List.mem_append_left _ hT) _ (List.mem_append_left _ written)
         0 (mem_slotOffsets (by decide)) 0 (mem_slotOffsets (by decide)) eq).1)
     obtain ⟨_, _, shape⟩ := mem_deltaPresOf_iff.mp hx
-    have count := clear_delta_ne_const apart (shape ▸ hT) (clear_const_mem "NonzeroDeltaCount" (by decide))
+    have count := clear_delta_ne_const apart (shape ▸ hT) (mem_constantPres_of_name "NonzeroDeltaCount" (by decide))
     apply effect.other _ (hashSlot_lt _ _) distinct
     rwa [shape] at count
   have beforeMem (x : Bytes) : x ∈ before ↔ x ∈ ds ∧ tload manager w (hashSlot x 0) ≠ 0 := by
@@ -171,7 +171,7 @@ theorem ClearWorldEffect.segment {F m : Frame.Run.Node} {target currency : Addre
   have keepsConst (s : String) (hs : s = "Unlocked" ∨ s = "Currency" ∨ s = "ReservesOf") :
       tload manager (nodeWorldN m) (stringSlot s) = tload manager (nodeWorldN F) (stringSlot s) := by
     have member : asciiBytes s ∈ constantPres := by
-      apply clear_const_mem
+      apply mem_constantPres_of_name
       rcases hs with rfl | rfl | rfl <;> decide
     exact effect.other _ (by unfold stringSlot; exact Nat.mod_lt _ (by decide))
       (Ne.symm (clear_delta_ne_const apart written member)) (clear_const_ne_count apart s hs)
@@ -202,8 +202,8 @@ theorem ClearWorldEffect.segment {F m : Frame.Run.Node} {target currency : Addre
     have notDelta : k ≠ hashSlot (deltaPre target currency) 0 := fun eq =>
       outside (Or.inr ⟨_, List.mem_append_left _ written, 0, mem_slotOffsets (by decide), eq⟩)
     have notCount : k ≠ countSlot := fun eq => outside (Or.inr ⟨asciiBytes "NonzeroDeltaCount",
-      List.mem_append_right _ (clear_const_mem "NonzeroDeltaCount" (by decide)), _,
-      clear_offset_mem, eq⟩)
+      List.mem_append_right _ (mem_constantPres_of_name "NonzeroDeltaCount" (by decide)), _,
+      mem_slotOffsets_sub_one, eq⟩)
     exact ⟨effect.persistent k, effect.other k hk notDelta notCount⟩
 
 end Blanc.V4.Proof

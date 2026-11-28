@@ -94,18 +94,16 @@ theorem relOn_sload {w w' : World} (h : ∀ k, sload manager w' k = sload manage
   rw [viewOn_sload h, poolStoreOn_sload h]
   exact hS key hk
 
-/-- **The book across a transient drop**: with the persistent words kept, every transient word of
-`w'` zero, and every touched delta of `w` zero, the book is the same. -/
-theorem book_drop {w w' : World} (hs : ∀ k, sload manager w' k = sload manager w k)
-    (ht : ∀ k, tload manager w' k = 0) {S : List Bytes}
-    (hz : ∀ x ∈ deltaPresOf S, tload manager w (hashSlot x 0) = 0) (G : Ghost) (c : Address) :
-    book S w' G c = book S w G c := by
+/-- The book reads only the manager's persistent words and the listed delta words. -/
+theorem book_kept_deltas {w w' : World} (hs : ∀ k, sload manager w' k = sload manager w k)
+    {S : List Bytes} (kept : ∀ x ∈ deltaPresOf S, tload manager w' (hashSlot x 0) = tload manager w (hashSlot x 0))
+    (G : Ghost) (c : Address) : book S w' G c = book S w G c := by
   have hd : ∀ a ∈ deltaAccountsOf S c, (delta w' a c : ℚ) = (delta w a c : ℚ) := by
     intro a ha
     unfold deltaAccountsOf at ha
     obtain ⟨x, hx, hpre, rfl⟩ := mem_filterMap_ite (List.mem_dedup.mp ha)
     unfold delta
-    rw [hpre, ht, hz x (mem_deltaPresOf_of hx hpre)]
+    rw [hpre, kept x (mem_deltaPresOf_of hx hpre)]
   have hsum : ((deltaAccountsOf S c).map fun a => (delta w' a c : ℚ)).sum =
       ((deltaAccountsOf S c).map fun a => (delta w a c : ℚ)).sum := by
     rw [List.map_congr_left hd]
@@ -113,6 +111,14 @@ theorem book_drop {w w' : World} (hs : ∀ k, sload manager w' k = sload manager
   rw [hsum]
   unfold claimBalance protocolFeesAccrued
   simp only [hs]
+
+/-- **The book across a transient drop**: with the persistent words kept, every transient word of
+`w'` zero, and every touched delta of `w` zero, the book is the same. -/
+theorem book_drop {w w' : World} (hs : ∀ k, sload manager w' k = sload manager w k)
+    (ht : ∀ k, tload manager w' k = 0) {S : List Bytes}
+    (hz : ∀ x ∈ deltaPresOf S, tload manager w (hashSlot x 0) = 0) (G : Ghost) (c : Address) :
+    book S w' G c = book S w G c :=
+  book_kept_deltas hs (fun x hx => (ht _).trans (hz x hx).symm) G c
 
 /-- With every transient word zero, the count of nonzero touched deltas is zero. -/
 theorem nonzeroDeltas_drop {w : World} (ht : ∀ k, tload manager w k = 0) (S : List Bytes) :
