@@ -1,17 +1,23 @@
 import Blanc.Uniswap.V4.Proof.SolvencyStatements
+import Blanc.Uniswap.V4.CreationCodeEq
+import Blanc.Chain.SiteFacts
 
 /-!
-# The solvency induction, conditional on the interface: what is proved (history part D)
+# The solvency induction, conditional on the interface: what is proved (history parts D, D3)
 
-Goal `blanc-uniswap-line-v1`, unit hist-d. Statements in `SolvencyStatements.lean`. Proved here:
+Goal `blanc-uniswap-line-v1`. Statements in `SolvencyStatements.lean`. Proved here, over the seeded
+preimages and the strengthened invariant:
 
-* the base (`solvBase_token`, `solvBase_ether`), from H9's pieces (`BookFacts.lean`, `Root.lean`);
+* the base (`solvBase_token`, `solvBase_ether`, `ghostBase`): at the root every word of a seed is
+  zero (the storage holds the owner alone at a plain slot, the transient storage is empty), so the
+  book over the seeds is zero and the empty ghost is related; the stack's lock facts hold (no
+  manager site is open, and an entry opened at the root, by a frame not running as the manager, is
+  entered on the root's locked transient storage: `checkpoint_locked_of_site`);
 * the step from its three cases (`step_token_of_cases`, `step_ether_of_cases`);
-* the induction from base and step (`induction_token_of_step`, `induction_ether_of_step`): from
-  each boundary to the next, the last boundary before `b` being the greatest one;
+* the induction from base and step (`induction_token_of_step`, `induction_ether_of_step`,
+  `induction_ghost_of_step`);
+* the ghost at every boundary in fee accrual's order (`ghostAt_of_induction`);
 * the targets from the induction and H4 (`solvent_of_induction`, `solvent_ether_of_induction`).
-
-Not proved: the three step cases, H4, H6, and the owed facts (`OwedFacts`); see the report.
 -/
 
 namespace Blanc.V4.Proof
@@ -20,21 +26,7 @@ open Jaune Blanc.Chain Blanc.V4
 
 open Classical
 
-/-! ## The base -/
-
-/-- At a rooted place nothing counted as unposted is pending (no manager site is in the scan). -/
-theorem effUnposted_root {hist : History} {p : hist.Place} (hr : ManagerRooted hist p) (tok : Address)
-    (bal : World → Nat) (c : Address) : effUnposted hist tok bal p p c = 0 := by
-  unfold effUnposted
-  refine List.sum_eq_zero fun x hx => ?_
-  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
-  have he' : e ∈ (scan hist tok bal p p).stack ++ (scan hist tok bal p p).closed := by
-    rcases List.mem_append.mp he with h | h
-    · exact List.mem_append_left _ h
-    · exact List.mem_append_right _ (List.mem_of_mem_filter h)
-  unfold pendingAmount
-  dsimp only
-  rw [ite_eq_left (scanQuietRoot hist tok bal p hr e he')]
+/-! ## Facts at the root -/
 
 /-- At a rooted place every transient word of the manager below `2^256` reads zero. -/
 theorem tload_root {hist : History} {p : hist.Place} (hr : ManagerRooted hist p) {k : Nat}
@@ -42,8 +34,125 @@ theorem tload_root {hist : History} {p : hist.Place} (hr : ManagerRooted hist p)
 
 theorem hashSlot_lt (x : Bytes) (j : Nat) : hashSlot x j < 2 ^ 256 := Nat.mod_lt _ (by norm_num only)
 
+/-- At a rooted place the manager is locked. -/
+theorem locked_root {hist : History} {p : hist.Place} (hr : ManagerRooted hist p) : Locked (hist.world p) :=
+  tload_root hr (Nat.mod_lt _ (by norm_num only))
+
+/-- The deployed runtime is not empty. -/
+theorem managerCode_size_ne : managerCode.size ≠ 0 := by
+  rw [managerCode_eq_returned]
+  show returnedRuntime.length ≠ 0
+  unfold returnedRuntime
+  rw [List.length_append, List.length_append, show (addrWord manager).length = 32 from U256.length_toBytes _]
+  omega
+
+/-- At a rooted place the manager's account is protected (it holds code). -/
+theorem protected_root {hist : History} {p : hist.Place} (hr : ManagerRooted hist p) :
+    (hist.world p).state.Protected manager := by
+  refine Or.inr ?_
+  have hc : (hist.world p).state.getCode manager = managerCode := hr.1.1
+  unfold State.getCode at hc
+  rw [hc]
+  exact managerCode_size_ne
+
+/-- The seeds are off the plain slots. -/
+theorem seed_ne_plain {hist : History} {p q : hist.Place} {L : Finset Bytes} (hs : HashesApart hist p q L)
+    {x : Bytes} (hx : x ∈ L.toList) {i : Nat} (hi : i ∈ slotOffsets) {n : Nat} (hn : n < plainSlots) :
+    hashSlot x i ≠ n :=
+  hs.2 x (List.mem_append_left _ (List.mem_append_right _ hx)) i hi n hn
+
+/-- **At the root every word of a seed is zero**, persistent and transient. -/
+theorem seed_zero_root {hist : History} {p q : hist.Place} {L : Finset Bytes} (hr : ManagerRooted hist p)
+    (hs : HashesApart hist p q L) {x : Bytes} (hx : x ∈ L.toList) {i : Nat} (hi : i ∈ slotOffsets) :
+    sload manager (hist.world p) (hashSlot x i) = 0 ∧ tload manager (hist.world p) (hashSlot x i) = 0 := by
+  refine ⟨?_, tload_root hr (hashSlot_lt x i)⟩
+  rcases hr.1.2.1 (hashSlot x i) (hashSlot_lt x i) with h | h
+  · exact absurd h (seed_ne_plain hs hx hi (by unfold ownerSlot plainSlots; omega))
+  · exact h
+
+theorem mem_slotOffsets {i : Nat} (hi : i < 8) : i ∈ slotOffsets :=
+  List.mem_append_left _ (List.mem_range.mpr hi)
+
+theorem bits_zero (lo n : Nat) : bits 0 lo n = 0 := by
+  unfold bits
+  rw [Nat.zero_div, Nat.zero_mod]
+
+/-- At a rooted place the seeded preimages are the seeds. -/
+theorem seeded_root {hist : History} {p : hist.Place} (hr : ManagerRooted hist p) (L : Finset Bytes) :
+    seeded hist p L p = L.toList := by
+  unfold seeded
+  rw [spanPre_root hr, List.append_nil]
+
+/-- The empty ghost has no potential. -/
+theorem emptyGhost_potential (key : PoolKey) (i : Fin 2) : (emptyGhost key).potential i = 0 := by
+  unfold emptyGhost Blanc.CL.Model.Pool.potential
+  exact Finset.sum_empty
+
+/-- **The book over the seeds is zero at the root.** -/
+theorem book_root {hist : History} {p q : hist.Place} {L : Finset Bytes} (hr : ManagerRooted hist p)
+    (hs : HashesApart hist p q L) (c : Address) : book L.toList (hist.world p) emptyGhost c = 0 := by
+  unfold book
+  have h1 : ((claimHoldersOf L.toList).map fun h =>
+      if claimOuterPre h c ∈ L.toList then (claimBalance (hist.world p) c h : ℚ) else 0).sum = 0 := by
+    refine List.sum_eq_zero fun y hy => ?_
+    obtain ⟨h, -, rfl⟩ := List.mem_map.mp hy
+    by_cases hm : claimOuterPre h c ∈ L.toList
+    · rw [ite_eq_left hm]
+      unfold claimBalance
+      rw [(seed_zero_root hr hs hm (mem_slotOffsets (by omega))).1, Nat.cast_zero]
+    · rw [ite_eq_right hm]
+  have h2 : (if feesPre c ∈ L.toList then (protocolFeesAccrued (hist.world p) c : ℚ) else 0) = 0 := by
+    by_cases hm : feesPre c ∈ L.toList
+    · rw [ite_eq_left hm]
+      unfold protocolFeesAccrued
+      rw [(seed_zero_root hr hs hm (mem_slotOffsets (by omega))).1, Nat.cast_zero]
+    · rw [ite_eq_right hm]
+  have h4 : ((deltaAccountsOf L.toList c).map fun a => (delta (hist.world p) a c : ℚ)).sum = 0 := by
+    refine List.sum_eq_zero fun y hy => ?_
+    obtain ⟨a, -, rfl⟩ := List.mem_map.mp hy
+    unfold delta
+    rw [tload_root hr (hashSlot_lt _ _)]
+    rfl
+  rw [h1, h2, h4, zero_add, zero_add, add_zero]
+  refine List.sum_eq_zero fun y hy => ?_
+  obtain ⟨key, -, rfl⟩ := List.mem_map.mp hy
+  rcases key.side c with _ | i
+  · rfl
+  · exact emptyGhost_potential key i
+
+/-- **The empty ghost is related to the root's world over the seeds** (every pool uninitialised). -/
+theorem relOn_root {hist : History} {p q : hist.Place} {L : Finset Bytes} (hr : ManagerRooted hist p)
+    (hs : HashesApart hist p q L) : RelOn L.toList (hist.world p) emptyGhost := by
+  intro key _
+  refine Or.inr ⟨?_, fun t => ?_, fun k => ?_, emptyGhost_potential key⟩
+  · show (if poolPre key ∈ L.toList then sqrtPrice (hist.world p) key else 0) = 0
+    by_cases hm : poolPre key ∈ L.toList
+    · rw [ite_eq_left hm]
+      unfold sqrtPrice slot0 poolBase
+      rw [(seed_zero_root hr hs hm (mem_slotOffsets (by omega))).1]
+      exact bits_zero _ _
+    · rw [ite_eq_right hm]
+  · show (if tickPre key t ∈ L.toList then tickInfo (hist.world p) key t else ⟨0, 0, 0, 0⟩).liquidityGross = 0
+    by_cases hm : tickPre key t ∈ L.toList
+    · rw [ite_eq_left hm]
+      show bits (sload manager (hist.world p) (hashSlot (tickPre key t) 0)) 0 128 = 0
+      rw [(seed_zero_root hr hs hm (mem_slotOffsets (by omega))).1]
+      exact bits_zero _ _
+    · rw [ite_eq_right hm]
+  · show (if positionPre (posOf key k) ∈ L.toList then
+        (⟨positionLiquidity (hist.world p) (posOf key k), positionLast (hist.world p) (posOf key k) 0,
+          positionLast (hist.world p) (posOf key k) 1⟩ : Blanc.CL.Model.PositionStore)
+      else ⟨0, 0, 0⟩).liquidity = 0
+    by_cases hm : positionPre (posOf key k) ∈ L.toList
+    · rw [ite_eq_left hm]
+      show bits (sload manager (hist.world p) (hashSlot (positionPre (posOf key k)) 0)) 0 128 = 0
+      rw [(seed_zero_root hr hs hm (mem_slotOffsets (by omega))).1]
+      exact bits_zero _ _
+    · rw [ite_eq_right hm]
+
 /-- The lock facts at a rooted place: the count and every delta word read zero. -/
-theorem lockFacts_root {hist : History} {p : hist.Place} (hr : ManagerRooted hist p) : LockFacts hist p p where
+theorem lockFacts_root {hist : History} {p : hist.Place} (hr : ManagerRooted hist p) (L : Finset Bytes) :
+    LockFacts hist p L p where
   count := by
     have h1 : deltaCount (hist.world p) = 0 := tload_root hr (Nat.mod_lt _ (by norm_num only))
     rw [h1]
@@ -53,22 +162,93 @@ theorem lockFacts_root {hist : History} {p : hist.Place} (hr : ManagerRooted his
     rfl
   lockedZero := fun _ x _ => tload_root hr (hashSlot_lt x 0)
 
+/-! ## The stack's lock facts -/
+
+/-- An entry sited in a frame not running as the manager has no pending amount. -/
+theorem pendingAmount_of_not_manager {e : Open} (h : RunsAs manager e.siteCtx = false) (c : Address) :
+    pendingAmount c e = 0 := by
+  unfold pendingAmount
+  dsimp only
+  rw [ite_eq_left h]
+
+theorem mem_counted {s : Scan} {e : Open} (he : e ∈ counted s) : e ∈ s.stack ++ s.closed := by
+  rcases List.mem_append.mp he with h | h
+  · exact List.mem_append_left _ h
+  · exact List.mem_append_right _ (List.mem_of_mem_filter h)
+
+/-- **While locked nothing counted is unposted** (part D's `lockedQuiet`, from clause (i)). -/
+theorem effUnposted_locked {hist : History} {tok : Address} {bal : World → Nat} {p q : hist.Place}
+    (h : StackLocks hist tok bal p q) (hl : Locked (hist.world q)) (c : Address) :
+    effUnposted hist tok bal p q c = 0 := by
+  unfold effUnposted
+  refine List.sum_eq_zero fun x hx => ?_
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
+  exact h.lockedPending hl e he c
+
+/-- **A call sited at a locked place, in a frame not running as the manager, is entered locked**:
+the spawning step keeps the protected manager's transient storage (J1's step form). -/
+theorem checkpoint_locked_of_site {hist : History} {j : hist.Place} {v : Frame.Run.Visit} {sp : Spawn}
+    (hv : (hist.pt j).visit = some v) (hsp : spawnOf v = some sp)
+    (hrun : RunsAs manager v.node.start.context = false) (hp : (hist.world j).state.Protected manager)
+    (hl : Locked (hist.world j)) : Locked sp.child.checkpoint.world := by
+  have hw : hist.world j = v.node.start.state.world :=
+    visit_world hist j.val (hist.pt j) v (getElem?_pt hist j) hv
+  have hne : v.node.start.context.recipient ≠ manager := fun h => by
+    unfold RunsAs at hrun; rw [h, beq_self_eq_true] at hrun; cases hrun
+  rw [hw] at hp hl
+  have hk := site_keeps manager hsp hne hp
+  unfold Locked
+  rw [hk.tload_eq]
+  exact hl
+
+/-- **The stack's lock facts at the root.** -/
+theorem stackLocks_root {hist : History} {p : hist.Place} (hr : ManagerRooted hist p) (tok : Address)
+    (bal : World → Nat) : StackLocks hist tok bal p p where
+  lockedPending := fun _ e he c =>
+    pendingAmount_of_not_manager (scanQuietRoot hist tok bal p hr e (mem_counted he)) c
+  belowLocked := fun _ _ _ _ e' he' c =>
+    pendingAmount_of_not_manager
+      (scanQuietRoot hist tok bal p hr e' (List.mem_append_left _ (List.mem_of_mem_drop he'))) c
+  noFrameLocked := fun _ => locked_root hr
+  outermostLocked := by
+    intro i e hi hpe _ hbelow
+    have hmem : e ∈ (scan hist tok bal p p).stack := List.mem_of_getElem? hi
+    have hself : e ∈ (scan hist tok bal p p).stack.drop i := by
+      rw [List.drop_eq_getElem_cons (List.getElem?_eq_some_iff.mp hi).1]
+      rw [(List.getElem?_eq_some_iff.mp hi).2]
+      exact List.mem_cons_self ..
+    obtain ⟨-, -, hprov, -⟩ := scan_frames manager tok bal p.val hist p
+    obtain ⟨hle, pt, v, hpt, hv, hsp, hctx⟩ := hprov e (List.mem_append_left _ hmem)
+    have hsite : e.site = p.val := le_antisymm hle hpe
+    rw [hsite, getElem?_pt hist p, Option.some.injEq] at hpt
+    subst hpt
+    refine checkpoint_locked_of_site hv hsp ?_ (protected_root hr) (locked_root hr)
+    rw [← hctx]
+    exact hbelow e hself
+
+/-! ## The base -/
+
+/-- At a rooted place nothing counted is unposted. -/
+theorem effUnposted_root {hist : History} {p : hist.Place} (hr : ManagerRooted hist p) (tok : Address)
+    (bal : World → Nat) (c : Address) : effUnposted hist tok bal p p c = 0 :=
+  effUnposted_locked (stackLocks_root hr tok bal) (locked_root hr) c
+
 /-- **The base for a token** (`SolvBaseTokenStatement`). -/
 theorem solvBase_token : SolvBaseTokenStatement := by
-  intro hist c p hr
-  refine ⟨fun _ _ _ => ⟨rfl, rfl⟩, lockFacts_root hr, fun _ => effUnposted_root hr _ _ _, emptyGhost, ?_, ?_, ?_⟩
-  · rw [spanPre_root hr]; exact relOn_nil _ _
+  intro hist c p q L hr hs
+  refine ⟨fun _ _ _ => ⟨rfl, rfl⟩, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_, ?_⟩
+  · rw [seeded_root hr]; exact relOn_root hr hs
   · unfold lhsToken
-    rw [spanPre_root hr, book_nil, effUnposted_root hr, inProgress_root hr]
+    rw [seeded_root hr, book_root hr hs, effUnposted_root hr, inProgress_root hr]
     simp only [Int.cast_zero, Nat.cast_zero, add_zero]
     exact Nat.cast_nonneg _
-  · intro hs
-    rw [synced_root hr] at hs
-    exact absurd hs.symm c.addr_ne_zero
+  · intro hsy
+    rw [synced_root hr] at hsy
+    exact absurd hsy.symm c.addr_ne_zero
 
 /-- **The base for ether** (`SolvBaseEtherStatement`). -/
 theorem solvBase_ether : SolvBaseEtherStatement := by
-  intro hist p hr
+  intro hist p q L hr hs
   have hfl : etherInFlight hist p = 0 := by
     unfold etherInFlight
     rcases hv : (hist.pt p).visit with _ | v
@@ -83,12 +263,19 @@ theorem solvBase_ether : SolvBaseEtherStatement := by
     · dsimp only
       rw [root_not_manager hr hv]
       exact ite_eq_right (fun h => absurd h.2 Bool.false_ne_true)
-  refine ⟨fun _ _ _ => ⟨rfl, rfl⟩, lockFacts_root hr, fun _ => effUnposted_root hr _ _ _, emptyGhost, ?_, ?_⟩
-  · rw [spanPre_root hr]; exact relOn_nil _ _
+  refine ⟨fun _ _ _ => ⟨rfl, rfl⟩, lockFacts_root hr L, stackLocks_root hr _ _, emptyGhost, ?_, ?_⟩
+  · rw [seeded_root hr]; exact relOn_root hr hs
   · unfold lhsEther
-    rw [spanPre_root hr, book_nil, effUnposted_root hr, hfl, hsl]
+    rw [seeded_root hr, book_root hr hs, effUnposted_root hr, hfl, hsl]
     simp only [Int.cast_zero, Nat.cast_zero, add_zero]
     exact Nat.cast_nonneg _
+
+/-- **The base for the ghost** (`GhostBaseStatement`). -/
+theorem ghostBase : GhostBaseStatement := by
+  intro hist p q L hr hs
+  refine ⟨fun _ _ _ => ⟨rfl, rfl⟩, emptyGhost, ?_⟩
+  rw [seeded_root hr]
+  exact relOn_root hr hs
 
 /-! ## The step from its cases -/
 
@@ -125,31 +312,72 @@ theorem exists_prev_boundary {hist : History} {p b : hist.Place} (hpb : p < b) (
   have hjA : j ∈ A := Finset.mem_filter.mpr ⟨Finset.mem_univ _, le_trans haA.1 (le_of_lt hj), hjb, hbj⟩
   exact absurd (A.le_max' j hjA) (not_le.mpr hj)
 
-/-- **The token induction** from the base and the step. -/
-theorem induction_token_of_step (hb : SolvBaseTokenStatement) (hs : StepTokenStatement) :
-    SolvInductionTokenStatement := by
-  intro hI hO hist c p q L hr _hpq hhon hsep b
+/-- **Induction over the boundaries**, for any invariant: from the invariant at `p` and the step
+from each boundary to the next, the invariant at every boundary from `p` to `q`. -/
+theorem boundary_induction {hist : History} {p q : hist.Place} (I : hist.Place → Prop) (h0 : I p)
+    (hs : ∀ a b : hist.Place, p ≤ a → Boundary hist p a → NextBoundary hist p a b → b ≤ q → I a → I b) :
+    ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → I b := by
+  intro b
   induction b using WellFoundedLT.induction with
   | _ b ih =>
     intro hpb hbq hbd
     rcases eq_or_lt_of_le hpb with heq | hlt
-    · rw [← heq]; exact hb hist c p hr
+    · rw [← heq]; exact h0
     · obtain ⟨a, hpa, hab, had, hnext⟩ := exists_prev_boundary hlt hbd
-      exact hs hI hO hist c p q a b L hr hpa had hnext hbq hhon hsep
-        (ih a hab hpa (le_trans (le_of_lt hab) hbq) had)
+      exact hs a b hpa had hnext hbq (ih a hab hpa (le_trans (le_of_lt hab) hbq) had)
+
+/-- **The token induction** from the base and the step. -/
+theorem induction_token_of_step (hb : SolvBaseTokenStatement) (hs : StepTokenStatement) :
+    SolvInductionTokenStatement := by
+  intro hI hO hist c p q L hr _hpq hhon hsep
+  exact boundary_induction _ (hb hist c p q L hr hsep) fun a b hpa had hnext hbq ha =>
+    hs hI hO hist c p q a b L hr hpa had hnext hbq hhon hsep ha
 
 /-- **The ether induction** from the base and the step. -/
 theorem induction_ether_of_step (hb : SolvBaseEtherStatement) (hs : StepEtherStatement) :
     SolvInductionEtherStatement := by
-  intro hI hO hist p q L hr _hpq heth hsep b
-  induction b using WellFoundedLT.induction with
-  | _ b ih =>
-    intro hpb hbq hbd
-    rcases eq_or_lt_of_le hpb with heq | hlt
-    · rw [← heq]; exact hb hist p hr
-    · obtain ⟨a, hpa, hab, had, hnext⟩ := exists_prev_boundary hlt hbd
-      exact hs hI hO hist p q a b L hr hpa had hnext hbq heth hsep
-        (ih a hab hpa (le_trans (le_of_lt hab) hbq) had)
+  intro hI hO hist p q L hr _hpq heth hsep
+  exact boundary_induction _ (hb hist p q L hr hsep) fun a b hpa had hnext hbq ha =>
+    hs hI hO hist p q a b L hr hpa had hnext hbq heth hsep ha
+
+/-- **The ghost induction** from the base and the step. -/
+theorem induction_ghost_of_step (hb : GhostBaseStatement) (hs : StepGhostStatement) :
+    GhostInductionStatement := by
+  intro hI hO hist p q L hr _hpq hsep
+  exact boundary_induction _ (hb hist p q L hr hsep) fun a b hpa had hnext hbq ha =>
+    hs hI hO hist p q a b L hr hpa had hnext hbq hsep ha
+
+/-! ## The ghost in fee accrual's order -/
+
+theorem mem_poolKeysOf_congr {S S' : List Bytes} (h : ∀ x, x ∈ S ↔ x ∈ S') (key : PoolKey) :
+    key ∈ poolKeysOf S ↔ key ∈ poolKeysOf S' := by
+  unfold poolKeysOf
+  rw [List.mem_dedup, List.mem_dedup, List.mem_filterMap, List.mem_filterMap]
+  exact ⟨fun ⟨x, hx, he⟩ => ⟨x, (h x).mp hx, he⟩, fun ⟨x, hx, he⟩ => ⟨x, (h x).mpr hx, he⟩⟩
+
+/-- **The relation reads its preimages by membership only.** -/
+theorem relOn_congr {S S' : List Bytes} (h : ∀ x, x ∈ S ↔ x ∈ S') {w : World} {G : Ghost}
+    (hS : RelOn S w G) : RelOn S' w G := by
+  have he : ∀ x, (x ∈ S) = (x ∈ S') := fun x => propext (h x)
+  have hv : ∀ key, viewOn S w key = viewOn S' w key := fun key => by
+    unfold viewOn
+    simp only [he]
+  have hp : ∀ key, poolStoreOn S w key = poolStoreOn S' w key := fun key => by
+    unfold poolStoreOn
+    simp only [he, hv]
+  intro key hk
+  rw [← hv key, ← hp key]
+  exact hS key ((mem_poolKeysOf_congr h key).mpr hk)
+
+/-- **The ghost at every boundary, in fee accrual's order** (`GhostAtBoundaryStatement`). -/
+theorem ghostAt_of_induction (hg : GhostInductionStatement) : GhostAtBoundaryStatement := by
+  intro hI hO hist p q L hr hs a hpa haq had
+  have hpq : p ≤ q := le_trans hpa haq
+  obtain ⟨G, hG⟩ := (hg hI hO hist p q L hr hpq hs a hpa haq had).ghost
+  refine ⟨G, relOn_congr (fun x => ?_) hG⟩
+  unfold seeded
+  rw [List.mem_append, List.mem_append]
+  exact Or.comm
 
 /-! ## The targets -/
 
@@ -162,7 +390,7 @@ theorem solvent_of_induction (hI : SolvInductionTokenStatement) (h4 : Obligation
   have inv := hI hif hO hist c p q _ hr hpq hhon hs q hpq (le_refl q) (Or.inr (Or.inr hobs))
   obtain ⟨G, hrel, hle, -⟩ := inv.backed
   have hob := h4 hist c.addr p q holders positions G hr hpq hs inv.kept hrel (inv.lock.lockedZero hlock)
-  have hu := inv.lockedQuiet hlock
+  have hu := effUnposted_locked inv.locks hlock c.addr
   unfold lhsToken at hle
   rw [hu, Int.cast_zero, add_zero] at hle
   have h0 : (0 : ℚ) ≤ (inProgress hist c.addr (fun w => c.balance w manager) p q : ℚ) := Nat.cast_nonneg _
@@ -177,7 +405,7 @@ theorem solvent_ether_of_induction (hI : SolvInductionEtherStatement) (h4 : Obli
   have inv := hI hif hO hist p q _ hr hpq heth hs q hpq (le_refl q) (Or.inr (Or.inr hobs))
   obtain ⟨G, hrel, hle⟩ := inv.backed
   have hob := h4 hist 0 p q holders positions G hr hpq hs inv.kept hrel (inv.lock.lockedZero hlock)
-  have hu := inv.lockedQuiet hlock
+  have hu := effUnposted_locked inv.locks hlock 0
   unfold lhsEther at hle
   rw [hu, Int.cast_zero, add_zero] at hle
   have h0 : (0 : ℚ) ≤ (etherInFlight hist q : ℚ) := Nat.cast_nonneg _

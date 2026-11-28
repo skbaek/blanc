@@ -1,44 +1,35 @@
 import Blanc.Uniswap.V4.Proof.Root
+import Blanc.Uniswap.V4.Proof.SolvencyInterface
 
 /-!
-# The solvency induction, conditional on the interface: statements (history part D)
+# The solvency induction, conditional on the interface: statements (history parts D, D3)
 
-Goal `blanc-uniswap-line-v1`, unit hist-d. The frozen `Blanc.V4.v4_solvent` and
-`Blanc.V4.v4_solvent_ether` are to follow, by induction over the **boundaries** of a history from
-the rooted place `p` (the kept named places, design `proof/interface.md`, section 1), from the
-walk-side hypotheses of `Blanc/Uniswap/V4/Proof/Interface.lean` and from separately listed owed
-facts. This module states everything; `Solvency.lean` proves what is proved.
+Goal `blanc-uniswap-line-v1`. The frozen `Blanc.V4.v4_solvent` and `Blanc.V4.v4_solvent_ether`
+follow by induction over the **boundaries** of a history from the rooted place `p` (the kept named
+places and the observed places, design `proof/interface.md`, section 1), from the walk side's
+hypotheses (`InterfaceHyps`, `WalkOwedFacts`, in `SolvencyInterface.lean`) and from the history
+side's owed facts (`HistoryOwedFacts`, here). This module states everything; `Solvency.lean`
+proves what is proved.
 
-**Two findings on the interface** (section 1 below; the report gives the arguments):
+**Seeded preimages** (part D3, the master's coordination point for fee accrual). Every invariant is
+carried over the preimages the manager hashed from `p` *together with a listed seed set* `L`, a
+parameter of the induction, under the hash premise `HashesApart hist p q L` over that same `L`:
+`seeded hist p L q = L.toList ++ spanPre manager hist p q`. The solvency targets take `L` to be the
+frozen statement's `listedPre`; fee accrual takes `L` to be its `feeSeeds`. With `L` in the book,
+the obligations' words are among the book's preimages, so H4 needs no "an untouched listed word
+reads zero" argument. The seeds come first so that a segment's preimages append at the end.
 
-1. `SegmentRules` is **false as stated** for a segment that starts at a call which finished at
-   entry (a precompile): `SegStartAt` gives such a start `prev = none`, so `startSpawnN prev` is
-   `none` and the clauses that read the call the segment resumes from (`synced`, `credit`, the
-   right side's pending) cannot see that call. Instance: `sync(0x04)` from an externally owned
-   account (the identity precompile answers `balanceOf(manager)` with its own 36-byte input, the
-   manager saves the first word as the reserve; `synced` then has neither disjunct). Corrected form
-   `SegmentRulesDone`: the finished-at-entry start resumes from itself (`prev = some n`).
-2. No clause says that **a manager frame entered locked finishes locked**. Without it the history
-   cannot show that at a root's end the manager is locked with every delta zero (design row 9,
-   H5), so the transient drop at the end of a transaction may raise the book (a caller's negative
-   delta dropped). Every other clause is satisfied by a frame that unlocks, lets its callback
-   `take`, and finishes unlocked. Added clause `FinishLocked`.
+**The strengthened invariant** (part D2's finding 2, accepted): besides the backing inequality, the
+lock facts and the kept words, the invariant carries `StackLocks`, entry by entry over the scan's
+stack: (i) while locked, every open entry and every just-closed entry that is not a marker has no
+pending after-hook amount; (ii) below an open entry whose child is a manager frame entered locked,
+no entry has a pending amount; (iii) with no manager frame open the manager is locked, and the
+outermost open manager frame opened from `p` on was entered locked. Part D's `lockedQuiet` is (i)
+summed (`effUnposted_locked`).
 
-**Statements** (each a `…Statement`, proved or not as `Solvency.lean` says):
-
-* the invariant `SolvInvToken` / `SolvInvEther` carried at every boundary;
-* the base (`SolvBaseTokenStatement`, `SolvBaseEtherStatement`, from H9);
-* the step from one boundary to the next, split into a segment of a manager frame (H0 with the
-  bridge H3), an undoing (H7), and every other transition (rows 2-4, 7-11, with J1, J12, H8);
-* the induction (`SolvInductionTokenStatement`, …) from base and step;
-* H4 `ObligationsLeBookStatement`; H6 `CountFitsStatement`;
-* the targets `SolventOfInterfaceStatement`, `SolventEtherOfInterfaceStatement`.
-
-**Owed facts** (section 2; not about the history): the frame sizes (`FrameSizedStatement`, Jaune or a
-gas bound), the manager's code at every frame running as it (`ManagerCodeStatement`, bytecode
-J9 with Jaune J10/J11), the manager's first step is not a call (`ManagerEntryNotCallStatement`,
-bytecode), and a static subtree keeps the token's balance (`StaticBalanceKeptStatement`, Jaune J2's
-strong form restricted to what the token reads).
+**Statements** (each a `…Statement`, proved or not as `Solvency.lean` says): the invariant; the
+base; the step from one boundary to the next, in three cases; the induction; the ghost alone at
+every boundary (for fee accrual); H4; H6; the targets.
 -/
 
 namespace Blanc.V4.Proof
@@ -49,40 +40,7 @@ noncomputable section
 
 open Classical
 
-/-! ## 1. The interface, corrected (findings 1 and 2) -/
-
-/-- **A segment start, with a finished-at-entry call resuming from itself** (finding 1). As
-`SegStartAt`, except that a call of the frame that finished at entry is the call its own segment
-resumes from (`prev = some n`), so that `startSpawnN prev` is that call's spawn: its after-hook
-amount is on the right of `book`, and `synced` and `credit` see its reply. -/
-def SegStartDone (F : Frame.Run.Node) (prev : Option Frame.Run.Node) (n : Frame.Run.Node) : Prop :=
-  (prev = none ∧ n = F) ∨
-    (∃ c, prev = some c ∧ c ∈ Frame.Run.spine F.run ∧ IsRanCall c = true ∧ c.parentNext = some n) ∨
-    (prev = some n ∧ n ∈ Frame.Run.spine F.run ∧ IsDoneCall n = true)
-
-/-- **The segment hypothesis, corrected** (finding 1): `SegmentRules` over `SegStartDone`. -/
-def SegmentRulesDone : Prop :=
-  ∀ (F : Frame.Run.Node) (S : List Bytes) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) (G : Ghost),
-    ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
-    SegStartDone F prev n → SegEndN n m →
-    PreApart (S ++ segPreN n m ++ constantPres) →
-    FreshZero S (segPreN n m) (nodeWorldN n) →
-    RelOn S (nodeWorldN n) G →
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffect F S prev n m G G'
-
-/-- **A frame entered locked finishes locked** (finding 2; `[no preimage]`): the segment that
-finishes a finished manager frame entered locked ends locked. For the deployed code: every entry
-but `unlock` leaves the lock word alone, and `unlock` relocks before it returns. -/
-def FinishLocked : Prop :=
-  ∀ (F : Frame.Run.Node) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node),
-    ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
-    SegStartDone F prev n → SegEndN n m → IsFinishNode m = true →
-    Locked F.start.state.world → Locked (nodeWorldN m)
-
-/-- The walk-side hypotheses the induction uses for F4. -/
-def InterfaceHyps : Prop := SegmentRulesDone ∧ FinishLocked
-
-/-! ## 2. Owed facts that are not about the history -/
+/-! ## 1. Owed facts of the history side -/
 
 /-- **The frame sizes** (the brief's `hsize`): every manager frame entered at or after a rooted
 place has calldata below `2^128` and replies below `2^63` bytes. Owed by Jaune or by a gas bound
@@ -91,22 +49,6 @@ def FrameSizedStatement : Prop :=
   ∀ (hist : History) (p j : hist.Place) (v : Frame.Run.Visit), ManagerRooted hist p → p ≤ j →
     (hist.pt j).visit = some v → v.frameStart = true → RunsAs manager v.node.start.context = true →
     FrameSized v.node
-
-/-- **Every frame running as the manager runs the manager's code** (J9 with J10, J11): from a rooted
-place on, a visit whose frame's storage account is the manager runs `managerCode`. Owed by the
-bytecode (no `DELEGATECALL`, `CALLCODE`, `SELFDESTRUCT` in `managerCode`) and by Jaune (no
-authorisation or creation re-codes an account holding code: `authorizations_keep`,
-`create_fresh`, proved in `FrameFacts.lean`). -/
-def ManagerCodeStatement : Prop :=
-  ∀ (hist : History) (p j : hist.Place) (v : Frame.Run.Visit), ManagerRooted hist p → p ≤ j →
-    (hist.pt j).visit = some v → RunsAs manager v.node.start.context = true →
-    v.node.start.context.code = managerCode
-
-/-- **The manager's first step is not a call** (bytecode: `managerCode` begins with `PUSH1 0x80`).
-Needed so that a frame's entry segment is never also a finished-at-entry call's (the ether entry
-credit and the call's own amount would otherwise be asked of one segment). -/
-def ManagerEntryNotCallStatement : Prop :=
-  ∀ F : Frame.Run.Node, ManagerFrame F → IsCallNode F = false
 
 /-- **A static subtree keeps the token's balance** (Jaune, J2's strong form restricted to the
 token): a static child that succeeds, inside a history, returns a world in which every account the
@@ -118,29 +60,38 @@ def StaticBalanceKeptStatement : Prop :=
     ∀ out gas sg w' sub trail, sp.result = .ok (.success out gas sg w' sub trail) →
       ∀ a ∈ c.reads, ∀ k, (w'.state.get a).storage.get k = (sp.child.enteredWorld.state.get a).storage.get k
 
-/-- The owed facts, together. -/
-def OwedFacts : Prop :=
-  FrameSizedStatement ∧ ManagerCodeStatement ∧ ManagerEntryNotCallStatement ∧ StaticBalanceKeptStatement
+/-- The history side's owed facts, together. -/
+def HistoryOwedFacts : Prop := FrameSizedStatement ∧ StaticBalanceKeptStatement
 
-/-! ## 3. The invariant carried at every boundary -/
+/-- All owed facts: the walk side's bytecode facts and the history side's. -/
+def OwedFacts : Prop := WalkOwedFacts ∧ HistoryOwedFacts
 
-/-- **The amounts the induction counts as unposted**: the open entries and the entry a return
-boundary closes, not the markers of calls that finished at entry (those are counted at their own
-site, the stack's top, and a marker would count them a second time at the next point). At an
-observed place nothing is closed, so this is `Blanc.V4.unposted` there. -/
+/-! ## 2. The invariant carried at every boundary -/
+
+/-- **The preimages the invariant is carried over** at `q`: the listed seeds, then what the manager
+hashed from `p` to `q`. -/
+def seeded (hist : History) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) : List Bytes :=
+  L.toList ++ spanPre manager hist p q
+
+/-- **The entries the induction counts as unposted**: the open entries and the just-closed entries
+that are not markers of calls that finished at entry (those are counted at their own site, the
+stack's top, and a marker would count them a second time at the next point). -/
+def counted (s : Scan) : List Open := s.stack ++ s.closed.filter fun e => !e.sp.atEntry
+
+/-- **The amounts the induction counts as unposted**, summed over `counted`. At an observed place
+nothing is closed, so this is `Blanc.V4.unposted` there. -/
 def effUnposted (hist : History) (tok : Address) (bal : World → Nat) (p q : hist.Place) (c : Address) : Int :=
-  let s := scan hist tok bal p q
-  ((s.stack ++ s.closed.filter fun e => !e.sp.atEntry).map (pendingAmount c)).sum
+  ((counted (scan hist tok bal p q)).map (pendingAmount c)).sum
 
 /-- The left side of the token's backing inequality, over the masked book. -/
-def lhsToken (hist : History) (c : Token) (p q : hist.Place) (G : Ghost) : ℚ :=
-  book (spanPre manager hist p q) (hist.world q) G c.addr +
+def lhsToken (hist : History) (c : Token) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) (G : Ghost) : ℚ :=
+  book (seeded hist p L q) (hist.world q) G c.addr +
     (effUnposted hist c.addr (fun w => c.balance w manager) p q c.addr : ℚ) +
     (inProgress hist c.addr (fun w => c.balance w manager) p q : ℚ)
 
 /-- **The ether a manager frame's entry brought** (H8, entry slack): at the entry visit of a frame
 running as the manager, its call value; else zero. The frame's first segment may post it
-(`credit`'s native `settle` term). -/
+(`creditStatic`'s native `settle` term). -/
 def etherSlack (hist : History) (q : hist.Place) : Nat :=
   match (hist.pt q).visit with
   | some v => if v.frameStart = true ∧ RunsAs manager v.node.start.context = true then
@@ -148,36 +99,68 @@ def etherSlack (hist : History) (q : hist.Place) : Nat :=
   | none => 0
 
 /-- The left side of the ether backing inequality, with the entry slack. -/
-def lhsEther (hist : History) (p q : hist.Place) (G : Ghost) : ℚ :=
-  book (spanPre manager hist p q) (hist.world q) G 0 + (effUnposted hist 0 etherBalance p q 0 : ℚ) +
+def lhsEther (hist : History) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) (G : Ghost) : ℚ :=
+  book (seeded hist p L q) (hist.world q) G 0 + (effUnposted hist 0 etherBalance p q 0 : ℚ) +
     (etherInFlight hist q : ℚ) + (etherSlack hist q : ℚ)
 
-/-- The lock facts carried with the invariant (H5, H6): the count is the number of nonzero touched
-delta words, and while locked every touched delta is zero. -/
-structure LockFacts (hist : History) (p q : hist.Place) : Prop where
-  count : deltaCount (hist.world q) = nonzeroDeltas (spanPre manager hist p q) (hist.world q)
+/-- The lock facts on the count carried with the invariant (H5, H6): the count is the number of
+nonzero touched delta words, and while locked every touched delta is zero. -/
+structure LockFacts (hist : History) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) : Prop where
+  count : deltaCount (hist.world q) = nonzeroDeltas (seeded hist p L q) (hist.world q)
   lockedZero : Locked (hist.world q) →
-    ∀ x ∈ deltaPresOf (spanPre manager hist p q), tload manager (hist.world q) (hashSlot x 0) = 0
+    ∀ x ∈ deltaPresOf (seeded hist p L q), tload manager (hist.world q) (hashSlot x 0) = 0
 
-/-- **The induction's invariant for a token** at a boundary `q` (the ledger started at `p`). -/
-structure SolvInvToken (hist : History) (c : Token) (p q : hist.Place) : Prop where
+/-- An open entry's child is a frame running as the manager. -/
+def MgrChild (e : Open) : Prop := RunsAs manager e.sp.child.message.context = true
+
+/-- An open entry's child is a manager frame **entered locked**: its checkpoint (the world its
+entry starts from, before any value moves) is locked. -/
+def MgrChildLocked (e : Open) : Prop := MgrChild e ∧ Locked e.sp.child.checkpoint.world
+
+/-- **The lock facts over the scan's stack** (part D2's finding 2), for the scan of the balance
+`bal` of `tok` (the facts read only the entries' sites and spawns, the same for every token). -/
+structure StackLocks (hist : History) (tok : Address) (bal : World → Nat) (p q : hist.Place) : Prop where
+  /-- (i) While locked, no counted entry has a pending after-hook amount, in any currency. -/
+  lockedPending : Locked (hist.world q) →
+    ∀ e ∈ counted (scan hist tok bal p q), ∀ c, pendingAmount c e = 0
+  /-- (ii) Below an open entry whose child is a manager frame entered locked, no open entry has a
+  pending amount. -/
+  belowLocked : ∀ (i : Nat) (e : Open), (scan hist tok bal p q).stack[i]? = some e → MgrChildLocked e →
+    ∀ e' ∈ (scan hist tok bal p q).stack.drop (i + 1), ∀ c, pendingAmount c e' = 0
+  /-- (iii) With no frame running as the manager open, the manager is locked. -/
+  noFrameLocked : (∀ ctx ∈ (hist.pt q).openFrames, RunsAs manager ctx = false) → Locked (hist.world q)
+  /-- (iii) An open entry opened from `p` on whose child is a manager frame and that no manager
+  frame encloses (its site and every site below run as other accounts) was entered locked. -/
+  outermostLocked : ∀ (i : Nat) (e : Open), (scan hist tok bal p q).stack[i]? = some e → p.val ≤ e.site →
+    MgrChild e → (∀ e' ∈ (scan hist tok bal p q).stack.drop i, RunsAs manager e'.siteCtx = false) →
+    Locked e.sp.child.checkpoint.world
+
+/-- **The induction's invariant for a token** at a boundary `q` (the ledger started at `p`, seeds
+`L`). -/
+structure SolvInvToken (hist : History) (c : Token) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) :
+    Prop where
   kept : UnattributedKept hist p q
-  lock : LockFacts hist p q
-  /-- While locked nothing is unposted (H5: an after-hook is open only while unlocked). -/
-  lockedQuiet : Locked (hist.world q) → effUnposted hist c.addr (fun w => c.balance w manager) p q c.addr = 0
-  backed : ∃ G : Ghost, RelOn (spanPre manager hist p q) (hist.world q) G ∧
-    lhsToken hist c p q G ≤ (c.balance (hist.world q) manager : ℚ) ∧
-    (syncedCurrency (hist.world q) = c.addr → lhsToken hist c p q G ≤ (syncedReserve (hist.world q) : ℚ))
+  lock : LockFacts hist p L q
+  locks : StackLocks hist c.addr (fun w => c.balance w manager) p q
+  backed : ∃ G : Ghost, RelOn (seeded hist p L q) (hist.world q) G ∧
+    lhsToken hist c p L q G ≤ (c.balance (hist.world q) manager : ℚ) ∧
+    (syncedCurrency (hist.world q) = c.addr → lhsToken hist c p L q G ≤ (syncedReserve (hist.world q) : ℚ))
 
 /-- **The induction's invariant for ether** at a boundary `q`. -/
-structure SolvInvEther (hist : History) (p q : hist.Place) : Prop where
+structure SolvInvEther (hist : History) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) : Prop where
   kept : UnattributedKept hist p q
-  lock : LockFacts hist p q
-  lockedQuiet : Locked (hist.world q) → effUnposted hist 0 etherBalance p q 0 = 0
-  backed : ∃ G : Ghost, RelOn (spanPre manager hist p q) (hist.world q) G ∧
-    lhsEther hist p q G ≤ (etherBalance (hist.world q) : ℚ)
+  lock : LockFacts hist p L q
+  locks : StackLocks hist 0 etherBalance p q
+  backed : ∃ G : Ghost, RelOn (seeded hist p L q) (hist.world q) G ∧
+    lhsEther hist p L q G ≤ (etherBalance (hist.world q) : ℚ)
 
-/-! ## 4. Boundaries and the step between two of them -/
+/-- **The ghost's invariant** (for fee accrual): the kept words and a ghost related to the world
+over the seeded preimages. No token and no ether premise is needed for it. -/
+structure GhostInv (hist : History) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) : Prop where
+  kept : UnattributedKept hist p q
+  ghost : ∃ G : Ghost, RelOn (seeded hist p L q) (hist.world q) G
+
+/-! ## 3. Boundaries and the step between two of them -/
 
 /-- **A boundary** of the induction from `p`: `p` itself, a kept named place, or an observed place. -/
 def Boundary (hist : History) (p b : hist.Place) : Prop :=
@@ -197,13 +180,18 @@ def SameManagerFrame (hist : History) (a b : hist.Place) : Prop :=
 def TokenStepFrom (hist : History) (c : Token) (p q a b : hist.Place) (L : Finset Bytes) : Prop :=
   ManagerRooted hist p → p ≤ a → Boundary hist p a → NextBoundary hist p a b → b ≤ q →
     Token.HonestOn manager c hist p q → HashesApart hist p q L →
-    SolvInvToken hist c p a → SolvInvToken hist c p b
+    SolvInvToken hist c p L a → SolvInvToken hist c p L b
 
 /-- The ether step from boundary `a` to the next boundary `b`. -/
 def EtherStepFrom (hist : History) (p q a b : hist.Place) (L : Finset Bytes) : Prop :=
   ManagerRooted hist p → p ≤ a → Boundary hist p a → NextBoundary hist p a b → b ≤ q →
     hist.EtherBelowFrom p → HashesApart hist p q L →
-    SolvInvEther hist p a → SolvInvEther hist p b
+    SolvInvEther hist p L a → SolvInvEther hist p L b
+
+/-- The ghost step from boundary `a` to the next boundary `b`. -/
+def GhostStepFrom (hist : History) (p q a b : hist.Place) (L : Finset Bytes) : Prop :=
+  ManagerRooted hist p → p ≤ a → Boundary hist p a → NextBoundary hist p a b → b ≤ q →
+    HashesApart hist p q L → GhostInv hist p L a → GhostInv hist p L b
 
 /-- **Step, a segment of a manager frame** (row 1: H0 with the bridge H3 and
 `SegmentNodesStatement`, the premise's charges inside the segment, `relOn` carried). -/
@@ -247,39 +235,73 @@ def StepEtherStatement : Prop :=
   InterfaceHyps → OwedFacts → ∀ (hist : History) (p q a b : hist.Place) (L : Finset Bytes),
     EtherStepFrom hist p q a b L
 
-/-! ## 5. Base, induction, H4, H6, targets -/
+/-- **The ghost step**, whole (the segment, undoing and other cases of the token step, without the
+backing inequality). -/
+def StepGhostStatement : Prop :=
+  InterfaceHyps → OwedFacts → ∀ (hist : History) (p q a b : hist.Place) (L : Finset Bytes),
+    GhostStepFrom hist p q a b L
 
-/-- **The base** (from H9): the invariant holds at the rooted place. -/
+/-! ## 4. Base, induction, the ghost at every boundary, H4, H6, targets -/
+
+/-- **The base** (from H9, with the seeds): the invariant holds at the rooted place, for any seeds
+that are hash-separated from `p` to some `q`. -/
 def SolvBaseTokenStatement : Prop :=
-  ∀ (hist : History) (c : Token) (p : hist.Place), ManagerRooted hist p → SolvInvToken hist c p p
+  ∀ (hist : History) (c : Token) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
+    HashesApart hist p q L → SolvInvToken hist c p L p
 
 /-- The base, for ether. -/
 def SolvBaseEtherStatement : Prop :=
-  ∀ (hist : History) (p : hist.Place), ManagerRooted hist p → SolvInvEther hist p p
+  ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
+    HashesApart hist p q L → SolvInvEther hist p L p
+
+/-- The base, for the ghost. -/
+def GhostBaseStatement : Prop :=
+  ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
+    HashesApart hist p q L → GhostInv hist p L p
 
 /-- **The induction**: the invariant holds at every boundary from the rooted place up to `q`. -/
 def SolvInductionTokenStatement : Prop :=
   InterfaceHyps → OwedFacts → ∀ (hist : History) (c : Token) (p q : hist.Place) (L : Finset Bytes),
     ManagerRooted hist p → p ≤ q → Token.HonestOn manager c hist p q → HashesApart hist p q L →
-    ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → SolvInvToken hist c p b
+    ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → SolvInvToken hist c p L b
 
 /-- The induction, for ether. -/
 def SolvInductionEtherStatement : Prop :=
   InterfaceHyps → OwedFacts → ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes),
     ManagerRooted hist p → p ≤ q → hist.EtherBelowFrom p → HashesApart hist p q L →
-    ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → SolvInvEther hist p b
+    ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → SolvInvEther hist p L b
 
-/-- **H4, the obligations are within the book**: at a place `q` whose unattributed words are kept
-from the root, with every touched delta zero, the listed obligations (hash-separated) are at most the
-masked book of any ghost related to the world (claims: masked holders, an untouched listed word
-reading zero by H2; fees as stored; positions by C2's `model_export.bridge` on `poolStoreOn`). -/
+/-- The induction, for the ghost. -/
+def GhostInductionStatement : Prop :=
+  InterfaceHyps → OwedFacts → ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes),
+    ManagerRooted hist p → p ≤ q → HashesApart hist p q L →
+    ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → GhostInv hist p L b
+
+/-- **The ghost at every boundary**, in fee accrual's order of preimages (`GhostAtStatement` on the
+model branch, at its boundaries): from a rooted `p`, under the hash premise over the seeds `L`, at
+every boundary `a` from `p` to `q` a ghost is related to the world over what the manager hashed from
+`p` to `a` and the seeds. Fee accrual's form asks this at every *kept* place; at a kept place inside
+a segment (a manager step between two writes, not named) no walk clause gives a ghost, so the form
+proved is at the boundaries (kept named places, observed places), which include every segment's
+start and end. -/
+def GhostAtBoundaryStatement : Prop :=
+  InterfaceHyps → OwedFacts → ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
+    HashesApart hist p q L → ∀ a : hist.Place, p ≤ a → a ≤ q → Boundary hist p a →
+      ∃ G : Ghost, RelOn (spanPre manager hist p a ++ L.toList) (hist.world a) G
+
+/-- **H4, the obligations are within the book**: at a place `q` with every touched delta zero, the
+listed obligations (hash-separated) are at most the book over the listed and hashed preimages of any
+ghost related to the world (claims and fees are words of listed preimages, so of the book's;
+positions by C2's `model_export.bridge` on `poolStoreOn`). -/
 def ObligationsLeBookStatement : Prop :=
   ∀ (hist : History) (c : Address) (p q : hist.Place) (holders : Finset Address) (positions : Finset Pos)
     (G : Ghost),
     ManagerRooted hist p → p ≤ q → HashesApart hist p q (listedPre c holders positions) →
-    UnattributedKept hist p q → RelOn (spanPre manager hist p q) (hist.world q) G →
-    (∀ x ∈ deltaPresOf (spanPre manager hist p q), tload manager (hist.world q) (hashSlot x 0) = 0) →
-    (obligations (hist.world q) c holders positions : ℚ) ≤ book (spanPre manager hist p q) (hist.world q) G c
+    UnattributedKept hist p q → RelOn (seeded hist p (listedPre c holders positions) q) (hist.world q) G →
+    (∀ x ∈ deltaPresOf (seeded hist p (listedPre c holders positions) q),
+      tload manager (hist.world q) (hashSlot x 0) = 0) →
+    (obligations (hist.world q) c holders positions : ℚ) ≤
+      book (seeded hist p (listedPre c holders positions) q) (hist.world q) G c
 
 /-- **H6, the count fits its word**: over hash-separated preimages, fewer than `2^256` touched delta
 words are nonzero (their slots are distinct words off the plain slots). -/
@@ -294,7 +316,8 @@ def SolventEtherOfInterfaceStatement : Prop := InterfaceHyps → OwedFacts → v
 
 /-- **The brief's form** (from the interface as it stands, `SegmentRules`, and the frame sizes).
 Not provable from the history side: `SegmentRules` is false for a finished-at-entry start
-(finding 1), and nothing in it gives a locked root end (finding 2). Stated so the record names it. -/
+(part D's finding 1), nothing in it gives a locked root end (finding 2), and its balance query need
+not be static (part D2's finding 1). Stated so the record names it. -/
 def SolventOfSegmentRulesStatement : Prop :=
   SegmentRules → FrameSizedStatement → ManagerCodeStatement → ManagerEntryNotCallStatement →
     StaticBalanceKeptStatement → v4_solvent
