@@ -162,7 +162,9 @@ import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionDecode
 import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionDispatch
 import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionHash
 import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionOperator
+import Blanc.Lift.UniswapV4.PoolManager.ClaimTransferBody
 import Blanc.Lift.UniswapV4.PoolManager.ClaimTransferMath
+import Blanc.Lift.UniswapV4.PoolManager.ClaimTransferSpine
 import Blanc.Lift.UniswapV4.PoolManager.ClaimTransferStores
 import Blanc.Lift.UniswapV4.PoolManager.ClearBody
 import Blanc.Lift.UniswapV4.PoolManager.ClearDelta
@@ -326,6 +328,7 @@ import Blanc.Uniswap.V4.Proof.SegmentAssemblyScan
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyValue
 import Blanc.Uniswap.V4.Proof.SegmentClaimPermission
 import Blanc.Uniswap.V4.Proof.SegmentClaimPermissionTransient
+import Blanc.Uniswap.V4.Proof.SegmentClaimTransfer
 import Blanc.Uniswap.V4.Proof.SegmentClear
 import Blanc.Uniswap.V4.Proof.SegmentClearDeployed
 import Blanc.Uniswap.V4.Proof.SegmentConfig
