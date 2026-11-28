@@ -107,8 +107,8 @@ theorem mainnetOwner_ne_zero : mainnetOwner.toU256.toNat ≠ 0 := by decide
 /-- **The review's check, negative form**: the rooting premise does not imply that the manager's
 slot 0 reads zero (so it admits mainnet's owner). -/
 theorem rooted_not_imp_owner_zero :
-    ¬ ∀ (tr : History) (p : tr.Place), Rooted manager managerCode OwnerOnly tr p →
-      sload manager (tr.world p) 0 = 0 := by
+    ¬ ∀ (hist : History) (p : hist.Place), Rooted manager managerCode OwnerOnly hist p →
+      sload manager (hist.world p) 0 = 0 := by
   intro h
   have h0 := h createdHistory createdPlace createdHistory_rooted
   have := createdStorage_get 0 (by norm_num only)

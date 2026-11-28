@@ -33,12 +33,12 @@ operation's start), a step that calls out (each call the manager makes), a retur
 resumption after one), and a step that finishes the frame (an operation's end). Excluded: the
 manager's steps between two writes of one operation, and the halting step of a manager frame that
 fails. -/
-def Named (tr : History) (q : tr.Place) : Prop :=
-  match (tr.pt q).frame with
+def Named (hist : History) (q : hist.Place) : Prop :=
+  match (hist.pt q).frame with
   | none => True
   | some ctx =>
-    RunsAs manager ctx = false ∨ (tr.pt q).closes = true ∨
-      ∃ v, (tr.pt q).visit = some v ∧ (v.frameStart = true ∨ (spawnOf v).isSome = true ∨ FinishedHalt v)
+    RunsAs manager ctx = false ∨ (hist.pt q).closes = true ∨
+      ∃ v, (hist.pt q).visit = some v ∧ (v.frameStart = true ∨ (spawnOf v).isSome = true ∨ FinishedHalt v)
 
 /-! ### The ledger at a place -/
 
@@ -46,14 +46,14 @@ def Named (tr : History) (q : tr.Place) : Prop :=
 the 64-byte preimages hashed there whose second word is `c` (`CurrencyDelta._computeSlot`). Every
 nonzero delta at `q` is among them, since transient storage is empty at a rooted place and at
 every transaction's start. -/
-def deltaAccounts (tr : History) (p q : tr.Place) (c : Address) : List Address :=
-  ((spanPre manager tr p q).filterMap fun x =>
+def deltaAccounts (hist : History) (p q : hist.Place) (c : Address) : List Address :=
+  ((spanPre manager hist p q).filterMap fun x =>
     if x.length = 64 ∧ x.drop 32 = addrWord c then some (wordAddr (Bytes.toU256 (x.take 32)).toNat) else none).dedup
 
 /-- **The posted deltas** of `c` at `q`, summed over all accounts, signed (positive: the manager
 owes). -/
-def postedDeltas (tr : History) (p q : tr.Place) (c : Address) : Int :=
-  ((deltaAccounts tr p q c).map fun a => delta (tr.world q) a c).sum
+def postedDeltas (hist : History) (p q : hist.Place) (c : Address) : Int :=
+  ((deltaAccounts hist p q c).map fun a => delta (hist.world q) a c).sum
 
 /-- An open or just-closed site is a manager **after-hook** that receives an amount computed and
 not yet posted (`afterSwap`, `afterAddLiquidity`, `afterRemoveLiquidity`; `donate` posts before its
@@ -72,25 +72,25 @@ def pendingAmount (c : Address) (e : Open) : Int :=
     else 0
 
 /-- The scan at a place, for the reader `bal` and the start `p`. -/
-def scan (tr : History) (tok : Address) (bal : World → Nat) (p q : tr.Place) : Scan :=
-  scanAt manager tok bal p.val tr.points q.val
+def scan (hist : History) (tok : Address) (bal : World → Nat) (p q : hist.Place) : Scan :=
+  scanAt manager tok bal p.val hist.points q.val
 
 /-- **The unposted amounts** of `c` at `q`: summed over the after-hooks open at `q` and those
 whose return boundary `q` is (the manager posts after it resumes). -/
-def unposted (tr : History) (tok : Address) (bal : World → Nat) (p q : tr.Place) (c : Address) : Int :=
-  let s := scan tr tok bal p q
+def unposted (hist : History) (tok : Address) (bal : World → Nat) (p q : hist.Place) (c : Address) : Int :=
+  let s := scan hist tok bal p q
   ((s.stack ++ s.closed).map (pendingAmount c)).sum
 
 /-- **What manager transfers in progress at `q` may still take**: the sum of the open
 allowances. -/
-def inProgress (tr : History) (tok : Address) (bal : World → Nat) (p q : tr.Place) : Nat :=
-  ((scan tr tok bal p q).stack.map fun e => e.allow.getD 0).sum
+def inProgress (hist : History) (tok : Address) (bal : World → Nat) (p q : hist.Place) : Nat :=
+  ((scan hist tok bal p q).stack.map fun e => e.allow.getD 0).sum
 
 /-- **The ether term at a paying call**: the value of the call the manager's step at `q` makes,
 when it carries value (it moves at the child's entry, after the debit is posted). An unfunded
 value call is no call (the opcode pushes 0), so it is not here. -/
-def etherInFlight (tr : History) (q : tr.Place) : Nat :=
-  match (tr.pt q).visit with
+def etherInFlight (hist : History) (q : hist.Place) : Nat :=
+  match (hist.pt q).visit with
   | some v =>
     if RunsAs manager v.node.start.context = true then
       match spawnOf v with

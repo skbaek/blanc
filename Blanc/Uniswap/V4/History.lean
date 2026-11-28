@@ -6,7 +6,7 @@ import Blanc.Chain.Root
 
 The starting condition is contract-neutral (`Blanc.Chain.Rooted`, `Fresh`, `Quiet` in
 `Blanc/Chain/Root.lean`, over the history view of `Blanc/Chain/History.lean`). The statements root
-the manager with `Rooted manager managerCode OwnerOnly tr p`: the manager's address, its deployed
+the manager with `Rooted manager managerCode OwnerOnly hist p`: the manager's address, its deployed
 runtime (`Blanc.V4.managerCode`), and the storage shape its creation leaves, defined here: the owner
 alone, at slot 0. The user's decision of 2026-11-28 (item F: rooted at the manager's creation, with
 a separate creation lemma) with the master's repair after the review (finding A). The creation lemma

@@ -184,9 +184,9 @@ transfer; during a transfer of X the token takes at most X in total, each fall c
 read as the paper exercises fixed it: at every transition after `p` up to `q` (every executed step
 of every frame, kept or not, system and request calls included, and every transition around a root
 and of a block), an undoing exempt. -/
-def Token.HonestOn (m : Address) {tok : Address} (R : Token.Reader tok) (tr : History) (p q : tr.Place) :
+def Token.HonestOn (m : Address) {tok : Address} (R : Token.Reader tok) (hist : History) (p q : hist.Place) :
     Prop :=
-  ∀ j : tr.Place, p < j → j ≤ q →
-    HonestArrival m R p.val (scanBefore m tok (fun w => R.bal w m) p.val tr.points j.val) (tr.pt j)
+  ∀ j : hist.Place, p < j → j ≤ q →
+    HonestArrival m R p.val (scanBefore m tok (fun w => R.bal w m) p.val hist.points j.val) (hist.pt j)
 
 end Blanc.Chain

@@ -57,9 +57,9 @@ def withdrawalTotal (ws : List Withdrawal) : Nat := (ws.map fun wd => wd.amount.
 /-- **The ether premise, per block** (the user, 2026-11-28, item A): at every block from the one
 `p` lies in on, the ether in existence at its start (its parent tip), together with the validator
 withdrawals the block pays out, added as natural numbers, is below `2^256` wei. -/
-def History.EtherBelowFrom (tr : History) (p : tr.Place) : Prop :=
-  ∀ (i : Nat) (h : i < tr.blocks.length), (tr.pt p).block ≤ i →
-    totalEther (tr.blocks[i].parent.state) + withdrawalTotal tr.blocks[i].block.withdrawals < 2 ^ 256
+def History.EtherBelowFrom (hist : History) (p : hist.Place) : Prop :=
+  ∀ (i : Nat) (h : i < hist.blocks.length), (hist.pt p).block ≤ i →
+    totalEther (hist.blocks[i].parent.state) + withdrawalTotal hist.blocks[i].block.withdrawals < 2 ^ 256
 
 
 /-! ### The total as a finite sum -/
@@ -2271,37 +2271,37 @@ theorem blocks_flatMap_block (bs : List KeptBlock) :
       · exact Nat.le_trans (Nat.le_succ k) (ihb pt hpt)
 
 /-- **The points of a history are in block order**: their block numbers never decrease. -/
-theorem History.points_pairwise_block (tr : History) :
-    tr.points.Pairwise (fun a b => a.block ≤ b.block) := by
+theorem History.points_pairwise_block (hist : History) :
+    hist.points.Pairwise (fun a b => a.block ≤ b.block) := by
   unfold History.points
-  refine List.Pairwise.cons (fun b hb => ?_) (blocks_flatMap_block tr.blocks 0).1
+  refine List.Pairwise.cons (fun b hb => ?_) (blocks_flatMap_block hist.blocks 0).1
   exact Nat.zero_le _
 
 /-- **An earlier place of a history is in an earlier or the same block** (the lemma that lets
 `History.totalEther_lt` apply from `p ≤ q`). -/
-theorem History.block_mono (tr : History) {p q : tr.Place} (h : p ≤ q) :
-    (tr.pt p).block ≤ (tr.pt q).block := by
+theorem History.block_mono (hist : History) {p q : hist.Place} (h : p ≤ q) :
+    (hist.pt p).block ≤ (hist.pt q).block := by
   rcases Nat.lt_or_ge p.val q.val with hlt | hge
-  · exact List.pairwise_iff_getElem.mp tr.points_pairwise_block p.val q.val p.isLt q.isLt hlt
+  · exact List.pairwise_iff_getElem.mp hist.points_pairwise_block p.val q.val p.isLt q.isLt hlt
   · have : p = q := Fin.ext (Nat.le_antisymm h hge)
     rw [this]
 
 /-- **The corollary for `v4_solvent_ether`.** Under the per-block ether premise from `p` on,
 the total ether is below `2^256` at every place `q` of a block from `p`'s on: every point of the
-block's execution (a point that is not a tip, in block `(tr.pt p).block` or later) and every tip
+block's execution (a point that is not a tip, in block `(hist.pt p).block` or later) and every tip
 after such a block. So every balance there is below `2^256` with room for the block's credits:
 a value transfer (`totalEther_move`, `totalEther_transfer`), a self-destruct's credit after its
 debit (`totalEther_move`), the refund and the tip (`TxBound.refund`, `TxBound.tip`) and each
 withdrawal (`withdrawal_credit_exact`) add exactly as natural numbers. -/
-theorem History.totalEther_lt (tr : History) (p : tr.Place) (h : tr.EtherBelowFrom p)
-    (q : tr.Place)
-    (hq : ((tr.pt q).tip = false ∧ (tr.pt p).block ≤ (tr.pt q).block) ∨
-      (tr.pt p).block < (tr.pt q).block) :
-    totalEther (tr.world q).state < 2 ^ 256 := by
-  have hmem : tr.pt q ∈ tr.points := List.get_mem _ _
+theorem History.totalEther_lt (hist : History) (p : hist.Place) (h : hist.EtherBelowFrom p)
+    (q : hist.Place)
+    (hq : ((hist.pt q).tip = false ∧ (hist.pt p).block ≤ (hist.pt q).block) ∨
+      (hist.pt p).block < (hist.pt q).block) :
+    totalEther (hist.world q).state < 2 ^ 256 := by
+  have hmem : hist.pt q ∈ hist.points := List.get_mem _ _
   unfold History.world
   revert hq hmem
-  generalize tr.pt q = pt
+  generalize hist.pt q = pt
   intro hq hmem
   unfold History.points at hmem
   rcases List.mem_cons.mp hmem with rfl | hmem
@@ -2311,18 +2311,18 @@ theorem History.totalEther_lt (tr : History) (p : tr.Place) (h : tr.EtherBelowFr
     · exact Nat.not_lt_zero _ hl
   obtain ⟨⟨kb, i⟩, hki, hpt⟩ := List.mem_flatMap.mp hmem
   have hget := List.mem_zipIdx_iff_getElem?.mp hki
-  have hi : i < tr.blocks.length := (List.getElem?_eq_some_iff.mp hget).1
-  have hkb : tr.blocks[i] = kb := (List.getElem?_eq_some_iff.mp hget).2
-  have hf : kb.fork ∈ forks := tr.covered kb (List.mem_of_getElem? hget)
+  have hi : i < hist.blocks.length := (List.getElem?_eq_some_iff.mp hget).1
+  have hkb : hist.blocks[i] = kb := (List.getElem?_eq_some_iff.mp hget).2
+  have hf : kb.fork ∈ forks := hist.covered kb (List.mem_of_getElem? hget)
   rcases List.mem_append.mp hpt with hpt | hpt
   · have hb : pt.block = i := opsPoints_block _ _ pt hpt
-    have hpi : (tr.pt p).block ≤ i := by
+    have hpi : (hist.pt p).block ≤ i := by
       rcases hq with ⟨_, hl⟩ | hl <;> omega
     have hW := h i hi hpi
     rw [hkb] at hW
     exact Nat.lt_of_le_of_lt ((keptBlock_bound kb hf i hW).1 pt hpt) hW
   · rcases List.mem_singleton.mp hpt with rfl
-    have hpi : (tr.pt p).block ≤ i := by
+    have hpi : (hist.pt p).block ≤ i := by
       rcases hq with ⟨ht, _⟩ | hl
       · cases ht
       · exact Nat.le_of_lt_succ hl
@@ -2333,17 +2333,17 @@ theorem History.totalEther_lt (tr : History) (p : tr.Place) (h : tr.EtherBelowFr
 /-- **The ether corollary from `p ≤ q`**: under the per-block ether premise from `p` on, the total
 ether at every place `q` at or after `p` is below `2^256`, unless `q` is a tip in the block of
 `p` itself (that tip is `p`'s own; see `History.totalEther_lt`). -/
-theorem History.totalEther_lt_of_le (tr : History) {p q : tr.Place} (h : tr.EtherBelowFrom p)
-    (hpq : p ≤ q) (hq : (tr.pt q).tip = false ∨ (tr.pt p).block < (tr.pt q).block) :
-    totalEther (tr.world q).state < 2 ^ 256 :=
-  History.totalEther_lt tr p h q (by
+theorem History.totalEther_lt_of_le (hist : History) {p q : hist.Place} (h : hist.EtherBelowFrom p)
+    (hpq : p ≤ q) (hq : (hist.pt q).tip = false ∨ (hist.pt p).block < (hist.pt q).block) :
+    totalEther (hist.world q).state < 2 ^ 256 :=
+  History.totalEther_lt hist p h q (by
     rcases hq with ht | hl
-    · exact Or.inl ⟨ht, tr.block_mono hpq⟩
+    · exact Or.inl ⟨ht, hist.block_mono hpq⟩
     · exact Or.inr hl)
 
 /-- Every balance at such a place is at most the total, hence below `2^256` with the total. -/
-theorem History.bal_le_total (tr : History) (q : tr.Place) (a : Address) :
-    bal (tr.world q).state a ≤ totalEther (tr.world q).state := bal_le_totalEther _ _
+theorem History.bal_le_total (hist : History) (q : hist.Place) (a : Address) :
+    bal (hist.world q).state a ≤ totalEther (hist.world q).state := bal_le_totalEther _ _
 
 /-- **A value transfer's credit is exact** when the world's total is below `2^256` and the value
 moves between distinct accounts (`Message.transfer` at a frame's entry). -/

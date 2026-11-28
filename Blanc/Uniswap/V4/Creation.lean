@@ -8,7 +8,7 @@ import Blanc.Uniswap.V4.CreationCollision
 # The creation lemma: the manager's creation roots it
 
 The five v4 statements start from a place `p` with
-`Blanc.Chain.Rooted manager managerCode OwnerOnly tr p` ("the manager has just been deployed and
+`Blanc.Chain.Rooted manager managerCode OwnerOnly hist p` ("the manager has just been deployed and
 nothing has used it yet"). The user decided (2026-11-28) that this premise is discharged from the
 manager's creation, not from archive state. This module states, and proves, that in **every**
 history the return boundary of a creation frame at `manager` running `managerCreation` whose
@@ -35,7 +35,7 @@ argument by a `#guard` only); `OwnerOnly` needs no more.
 
 **What is assumed.** One hypothesis is genuinely the creator's:
 
-* `(tr.pt p).kept = true`: the creator's frame, every frame enclosing it, and the root commit.
+* `(hist.pt p).kept = true`: the creator's frame, every frame enclosing it, and the root commit.
 
 Three hold in every history and are consequences of a transaction-wide invariant nobody has
 proved (on these forks an account with code or a nonzero nonce keeps one until the transaction
@@ -71,11 +71,11 @@ if the place is never undone, no frame enclosing the creator runs as the manager
 not scheduled for deletion by the creator or an enclosing site, and the manager's transient storage
 is empty in the creator's world at the spawn, then the manager is rooted at `p`. -/
 def CreationRootsManager : Prop :=
-  ∀ (tr : History) (p : tr.Place) (b : Nat) (commits : Bool) (outer : List (List Address))
+  ∀ (hist : History) (p : hist.Place) (b : Nat) (commits : Bool) (outer : List (List Address))
     (caller : Frame.Run.Visit) (f : Frame) (cr : Frame.Running) (raw : Except Fault Frame.Exit)
     (pc : Nat) (s : Frame.State),
     -- The place: the return boundary of the call site `caller` ...
-    tr.pt p = (eventPoint b commits outer (.exit caller)).1 →
+    hist.pt p = (eventPoint b commits outer (.exit caller)).1 →
     -- ... whose step spawned `f` and ran it ...
     caller.node.head = .callRan f cr raw pc s →
     -- ... a creation at the manager running the creation code, under a covered fork ...
@@ -86,17 +86,17 @@ def CreationRootsManager : Prop :=
     -- ... whose settlement commits.
     Frame.settlementCommits f raw = true →
     -- The creator's side.
-    (tr.pt p).kept = true →
+    (hist.pt p).kept = true →
     (∀ ctx ∈ caller.enclosing, ctx.recipient ≠ manager) →
     manager ∉ selfDestructsOf f.checkpoint →
     (∀ l ∈ outer.tail, manager ∉ l) →
     (∀ k < 2 ^ 256, tload manager f.checkpoint.world k = 0) →
-    Rooted manager managerCode OwnerOnly tr p
+    Rooted manager managerCode OwnerOnly hist p
 
 open Blanc.Lift Blanc.Lift.Abs in
 /-- **The creation lemma.** -/
 theorem creation_roots_manager : CreationRootsManager := by
-  intro tr p b commits outer caller f cr raw pc s hpt hhead hk hrec hcode hfork hcommit hkept hencl
+  intro hist p b commits outer caller f cr raw pc s hpt hhead hk hrec hcode hfork hcommit hkept hencl
     hdel hdelout htr
   obtain ⟨pending, hstep, henter, ⟨child⟩, hres⟩ := CreationSettle.head_callRan hhead
   obtain ⟨hw, -, hopen, hdelEq⟩ :=
@@ -142,8 +142,8 @@ theorem creation_roots_manager : CreationRootsManager := by
   rw [creation_window] at hout
   subst hout
   -- The world at `p`.
-  have hworld : tr.world p = w := by
-    show (tr.pt p).world = w
+  have hworld : hist.world p = w := by
+    show (hist.pt p).world = w
     rw [hpt, hw, hsw]
   refine ⟨⟨?_, ?_, ?_⟩, ?_, ?_, ?_⟩
   · -- code

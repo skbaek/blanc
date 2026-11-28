@@ -33,76 +33,76 @@ def R : Token.Reader token := slotReader token
 
 /-! ### The instance bundles: one field per premise, and the conclusion -/
 
-structure TokenInstance (tr : History) (c : Address) (R : Token.Reader c) (p q : tr.Place)
+structure TokenInstance (hist : History) (c : Address) (R : Token.Reader c) (p q : hist.Place)
     (holders : List Address) (positions : List Pos) : Prop where
   ne : c ≠ 0
-  rooted : Rooted manager managerCode OwnerOnly tr p
+  rooted : Rooted manager managerCode OwnerOnly hist p
   le : p ≤ q
-  observed : tr.Observed q
-  locked : Locked (tr.world q)
-  honest : Token.HonestOn manager R tr p q
+  observed : hist.Observed q
+  locked : Locked (hist.world q)
+  honest : Token.HonestOn manager R hist p q
   holdersNodup : holders.Nodup
   inRange : ∀ x ∈ positions, x.InRange
   positionsNodup : positions.Nodup
-  slots : SlotsApart manager constantPres plainSlots tr p q (listedPre c holders positions)
-  conclusion : obligations (tr.world q) c holders positions ≤ R.bal (tr.world q) manager
+  slots : SlotsApart manager constantPres plainSlots hist p q (listedPre c holders positions)
+  conclusion : obligations (hist.world q) c holders positions ≤ R.bal (hist.world q) manager
 
-structure EtherInstance (tr : History) (p q : tr.Place) (holders : List Address) (positions : List Pos) :
+structure EtherInstance (hist : History) (p q : hist.Place) (holders : List Address) (positions : List Pos) :
     Prop where
-  rooted : Rooted manager managerCode OwnerOnly tr p
+  rooted : Rooted manager managerCode OwnerOnly hist p
   le : p ≤ q
-  observed : tr.Observed q
-  locked : Locked (tr.world q)
-  ether : tr.EtherBelowFrom p
+  observed : hist.Observed q
+  locked : Locked (hist.world q)
+  ether : hist.EtherBelowFrom p
   holdersNodup : holders.Nodup
   inRange : ∀ x ∈ positions, x.InRange
   positionsNodup : positions.Nodup
-  slots : SlotsApart manager constantPres plainSlots tr p q (listedPre 0 holders positions)
-  conclusion : obligations (tr.world q) 0 holders positions ≤ etherBalance (tr.world q)
+  slots : SlotsApart manager constantPres plainSlots hist p q (listedPre 0 holders positions)
+  conclusion : obligations (hist.world q) 0 holders positions ≤ etherBalance (hist.world q)
 
-structure FeeInstance (tr : History) (key : PoolKey) (lo hi : Int) (i : Fin 2) (p r₁ r₂ : tr.Place) :
+structure FeeInstance (hist : History) (key : PoolKey) (lo hi : Int) (i : Fin 2) (p r₁ r₂ : hist.Place) :
     Prop where
-  rooted : Rooted manager managerCode OwnerOnly tr p
+  rooted : Rooted manager managerCode OwnerOnly hist p
   le₁ : p ≤ r₁
   le₂ : r₁ ≤ r₂
-  observed₁ : tr.Observed r₁
-  observed₂ : tr.Observed r₂
+  observed₁ : hist.Observed r₁
+  observed₂ : hist.Observed r₂
   keyInRange : key.InRange
   tickLo : IsTick lo
   tickHi : IsTick hi
   lt : lo < hi
-  ticks : TicksInitialisedBetween tr key lo hi r₁ r₂
-  slots : SlotsApart manager constantPres plainSlots tr p r₂
+  ticks : TicksInitialisedBetween hist key lo hi r₁ r₂
+  slots : SlotsApart manager constantPres plainSlots hist p r₂
     [key.idPre, poolPre key, tickPre key lo, tickPre key hi]
-  conclusion : ∃ cs, credits tr key i p r₁ r₂ = .ok cs ∧
-      feeGrowthInside (tr.world r₂) key i lo hi =
-        (feeGrowthInside (tr.world r₁) key i lo hi +
+  conclusion : ∃ cs, credits hist key i p r₁ r₂ = .ok cs ∧
+      feeGrowthInside (hist.world r₂) key i lo hi =
+        (feeGrowthInside (hist.world r₁) key i lo hi +
           ((cs.filter fun c => decide (lo ≤ c.tick ∧ c.tick < hi)).map (·.growth)).sum) % 2 ^ 256
 
-structure LedgerTokenInstance (tr : History) (c : Address) (R : Token.Reader c) (p q : tr.Place)
+structure LedgerTokenInstance (hist : History) (c : Address) (R : Token.Reader c) (p q : hist.Place)
     (holders : List Address) (positions : List Pos) : Prop where
   ne : c ≠ 0
-  rooted : Rooted manager managerCode OwnerOnly tr p
+  rooted : Rooted manager managerCode OwnerOnly hist p
   le : p ≤ q
-  named : Named tr q
-  honest : Token.HonestOn manager R tr p q
+  named : Named hist q
+  honest : Token.HonestOn manager R hist p q
   holdersNodup : holders.Nodup
   inRange : ∀ x ∈ positions, x.InRange
   positionsNodup : positions.Nodup
-  slots : SlotsApart manager constantPres plainSlots tr p q (listedPre c holders positions)
-  conclusion : BackedToken tr R p q holders positions
+  slots : SlotsApart manager constantPres plainSlots hist p q (listedPre c holders positions)
+  conclusion : BackedToken hist R p q holders positions
 
-structure LedgerEtherInstance (tr : History) (p q : tr.Place) (holders : List Address)
+structure LedgerEtherInstance (hist : History) (p q : hist.Place) (holders : List Address)
     (positions : List Pos) : Prop where
-  rooted : Rooted manager managerCode OwnerOnly tr p
+  rooted : Rooted manager managerCode OwnerOnly hist p
   le : p ≤ q
-  named : Named tr q
-  ether : tr.EtherBelowFrom p
+  named : Named hist q
+  ether : hist.EtherBelowFrom p
   holdersNodup : holders.Nodup
   inRange : ∀ x ∈ positions, x.InRange
   positionsNodup : positions.Nodup
-  slots : SlotsApart manager constantPres plainSlots tr p q (listedPre 0 holders positions)
-  conclusion : BackedEther tr p q holders positions
+  slots : SlotsApart manager constantPres plainSlots hist p q (listedPre 0 holders positions)
+  conclusion : BackedEther hist p q holders positions
 
 /-! ### Each instance is its statement's premises and conclusion (review condition C1)
 
@@ -111,29 +111,29 @@ the result with the instance's conclusion field. It type-checks only while the s
 premises are exactly the fields, in order, and its conclusion is the field's type: a premise added
 to a statement, or a conclusion changed, breaks the build here. -/
 
-theorem tokenInstance_tie (h : v4_solvent) {tr : History} {c : Address} {R : Token.Reader c}
-    {p q : tr.Place} {hs : List Address} {ps : List Pos} (i : TokenInstance tr c R p q hs ps) :
-    i.conclusion = h tr c R i.ne p q i.rooted i.le i.observed i.locked i.honest hs i.holdersNodup ps
+theorem tokenInstance_tie (h : v4_solvent) {hist : History} {c : Address} {R : Token.Reader c}
+    {p q : hist.Place} {hs : List Address} {ps : List Pos} (i : TokenInstance hist c R p q hs ps) :
+    i.conclusion = h hist c R i.ne p q i.rooted i.le i.observed i.locked i.honest hs i.holdersNodup ps
       i.inRange i.positionsNodup i.slots := rfl
 
-theorem etherInstance_tie (h : v4_solvent_ether) {tr : History} {p q : tr.Place} {hs : List Address}
-    {ps : List Pos} (i : EtherInstance tr p q hs ps) :
-    i.conclusion = h tr p q i.rooted i.le i.observed i.locked i.ether hs i.holdersNodup ps i.inRange
+theorem etherInstance_tie (h : v4_solvent_ether) {hist : History} {p q : hist.Place} {hs : List Address}
+    {ps : List Pos} (i : EtherInstance hist p q hs ps) :
+    i.conclusion = h hist p q i.rooted i.le i.observed i.locked i.ether hs i.holdersNodup ps i.inRange
       i.positionsNodup i.slots := rfl
 
-theorem feeInstance_tie (h : v4_fees_accrue) {tr : History} {key : PoolKey} {lo hi : Int} {k : Fin 2}
-    {p r₁ r₂ : tr.Place} (i : FeeInstance tr key lo hi k p r₁ r₂) :
-    i.conclusion = h tr key lo hi k p r₁ r₂ i.rooted i.le₁ i.le₂ i.observed₁ i.observed₂ i.keyInRange
+theorem feeInstance_tie (h : v4_fees_accrue) {hist : History} {key : PoolKey} {lo hi : Int} {k : Fin 2}
+    {p r₁ r₂ : hist.Place} (i : FeeInstance hist key lo hi k p r₁ r₂) :
+    i.conclusion = h hist key lo hi k p r₁ r₂ i.rooted i.le₁ i.le₂ i.observed₁ i.observed₂ i.keyInRange
       i.tickLo i.tickHi i.lt i.ticks i.slots := rfl
 
-theorem ledgerTokenInstance_tie (h : v4_ledger_token) {tr : History} {c : Address} {R : Token.Reader c}
-    {p q : tr.Place} {hs : List Address} {ps : List Pos} (i : LedgerTokenInstance tr c R p q hs ps) :
-    i.conclusion = h tr c R i.ne p q i.rooted i.le i.named i.honest hs i.holdersNodup ps i.inRange
+theorem ledgerTokenInstance_tie (h : v4_ledger_token) {hist : History} {c : Address} {R : Token.Reader c}
+    {p q : hist.Place} {hs : List Address} {ps : List Pos} (i : LedgerTokenInstance hist c R p q hs ps) :
+    i.conclusion = h hist c R i.ne p q i.rooted i.le i.named i.honest hs i.holdersNodup ps i.inRange
       i.positionsNodup i.slots := rfl
 
-theorem ledgerEtherInstance_tie (h : v4_ledger_ether) {tr : History} {p q : tr.Place}
-    {hs : List Address} {ps : List Pos} (i : LedgerEtherInstance tr p q hs ps) :
-    i.conclusion = h tr p q i.rooted i.le i.named i.ether hs i.holdersNodup ps i.inRange
+theorem ledgerEtherInstance_tie (h : v4_ledger_ether) {hist : History} {p q : hist.Place}
+    {hs : List Address} {ps : List Pos} (i : LedgerEtherInstance hist p q hs ps) :
+    i.conclusion = h hist p q i.rooted i.le i.named i.ether hs i.holdersNodup ps i.inRange
       i.positionsNodup i.slots := rfl
 
 /-! ### The root -/
@@ -146,18 +146,18 @@ def isCreationExit : Point × Tag → Bool
     | _ => false
   | _ => false
 
-structure RootOut (tr : History) where
-  p : tr.Place
-  byLemma : Rooted manager managerCode OwnerOnly tr p
-  direct : Rooted manager managerCode OwnerOnly tr p
+structure RootOut (hist : History) where
+  p : hist.Place
+  byLemma : Rooted manager managerCode OwnerOnly hist p
+  direct : Rooted manager managerCode OwnerOnly hist p
   facts : List String
   /-- The facts the sheet states, each checked (the run throws on any `false`). -/
   checks : List (String × Bool)
 
-theorem pts_get {tr : History} {tp : List (Point × Tag)} (htp : pointsT tr = tp) {j : Nat}
-    {y : Point × Tag} (hj : tp[j]? = some y) (hlt : j < tr.points.length) :
-    tr.pt ⟨j, hlt⟩ = y.1 := by
-  have hpts : tr.points = tp.map Prod.fst := by rw [← htp, pointsT_map]
+theorem pts_get {hist : History} {tp : List (Point × Tag)} (htp : pointsT hist = tp) {j : Nat}
+    {y : Point × Tag} (hj : tp[j]? = some y) (hlt : j < hist.points.length) :
+    hist.pt ⟨j, hlt⟩ = y.1 := by
+  have hpts : hist.points = tp.map Prod.fst := by rw [← htp, pointsT_map]
   obtain ⟨hl, he⟩ := List.getElem?_eq_some_iff.mp hj
   rw [pt_eq hpts]
   simp only [List.getElem_map, he]
@@ -170,17 +170,17 @@ def need (b : Bool) (what : String) : IO Unit := do
   unless b do throw (IO.userError s!"check failed: {what}")
 
 /-- **The root by the creation lemma, and directly.** -/
-def rootOf (tr : History) (tp : List (Point × Tag)) (htp : pointsT tr = tp) : Except String (RootOut tr) := do
-  have hpts : tr.points = tp.map Prod.fst := by rw [← htp, pointsT_map]
+def rootOf (hist : History) (tp : List (Point × Tag)) (htp : pointsT hist = tp) : Except String (RootOut hist) := do
+  have hpts : hist.points = tp.map Prod.fst := by rw [← htp, pointsT_map]
   let some j := tp.findIdx? isCreationExit | throw "no exit of a creation at the manager"
   match hj : tp[j]? with
   | some (pt, some (b, c, o, .exit caller)) =>
     have hmem : (pt, some (b, c, o, Frame.Run.Event.exit caller)) ∈ tp := List.mem_of_getElem? hj
     have hpt : pt = (eventPoint b c o (.exit caller)).1 :=
-      pointsT_ok tr _ (htp ▸ hmem) b c o _ rfl
-    if hlt : j < tr.points.length then
-      let p : tr.Place := ⟨j, hlt⟩
-      have hp : tr.pt p = pt := pts_get htp hj hlt
+      pointsT_ok hist _ (htp ▸ hmem) b c o _ rfl
+    if hlt : j < hist.points.length then
+      let p : hist.Place := ⟨j, hlt⟩
+      have hp : hist.pt p = pt := pts_get htp hj hlt
       match hh : caller.node.head with
       | .callRan f _ raw _ s =>
         if hk : f.message.kind = .create then
@@ -193,11 +193,11 @@ def rootOf (tr : History) (tp : List (Point × Tag)) (htp : pointsT tr = tp) : E
         if hd : manager ∉ selfDestructsOf f.checkpoint then
         if ho : ∀ l ∈ o.tail, manager ∉ l then
         if ht : (f.checkpoint.world.transientStorage.getD manager Storage.empty).isEmpty = true then
-          let byLemma := creation_roots_manager tr p b c o caller f _ raw _ s (hp.trans hpt) hh hk hr hc hf hs
+          let byLemma := creation_roots_manager hist p b c o caller f _ raw _ s (hp.trans hpt) hh hk hr hc hf hs
             (by rw [hp, hpt]; exact hkept) he hd ho (fun k _ => tload_zero_of_empty ht k)
           if hdir : rootedB ((tp.map Prod.fst)[j]'(hpts ▸ hlt)) = true then
             let entered := match enter f with | .run _ => true | _ => false
-            let kbFork := (tr.blocks[b]?.map (·.fork)) == some f.message.context.block.fork
+            let kbFork := (hist.blocks[b]?.map (·.fork)) == some f.message.context.block.fork
             pure ⟨p, byLemma, rooted_of_check hpts p hdir,
               [s!"place {j} of {tp.length}: the exit of the factory's CREATE2 visit, block index {b}",
                s!"caller frame: recipient {caller.node.start.context.recipient.toHex}, path {caller.path}, outer {o.length} (tail {o.tail.length})",
@@ -233,35 +233,35 @@ def rootOf (tr : History) (tp : List (Point × Tag)) (htp : pointsT tr = tp) : E
 
 instance (w : World) : Decidable (Locked w) := by unfold Locked; infer_instance
 
-def lockedAt {tr : History} {pts : List Point} (hpts : tr.points = pts) (q : tr.Place) : Except String (PLift (Locked (tr.world q))) :=
+def lockedAt {hist : History} {pts : List Point} (hpts : hist.points = pts) (q : hist.Place) : Except String (PLift (Locked (hist.world q))) :=
   if h : Locked (pts[q.val]'(hpts ▸ q.isLt)).world then .ok ⟨by rw [world_eq hpts]; exact h⟩
   else .error s!"not locked at {q.val}"
 
-def observedAt {tr : History} {pts : List Point} (hpts : tr.points = pts) (q : tr.Place) : Except String (PLift (tr.Observed q)) :=
+def observedAt {hist : History} {pts : List Point} (hpts : hist.points = pts) (q : hist.Place) : Except String (PLift (hist.Observed q)) :=
   if h : observedB (pts[q.val]'(hpts ▸ q.isLt)) = true then .ok ⟨observed_of_check hpts q h⟩
   else .error s!"not observed at {q.val}"
 
-def slotsAt {tr : History} {pts : List Point} (hpts : tr.points = pts) (p q : tr.Place) (L : List Bytes) :
-    Except String (PLift (SlotsApart manager constantPres plainSlots tr p q L)) :=
+def slotsAt {hist : History} {pts : List Point} (hpts : hist.points = pts) (p q : hist.Place) (L : List Bytes) :
+    Except String (PLift (SlotsApart manager constantPres plainSlots hist p q L)) :=
   if h : tableApartB (wordTable (spanPreOn manager pts p.val q.val ++ L ++ constantPres)) plainSlots = true then
     .ok ⟨slotsApart_of_check (by rw [spanPre_eq hpts]; exact h)⟩
   else .error "hash table: a collision or a plain slot"
 
-def honestAt {tr : History} {pts : List Point} (hpts : tr.points = pts) (p q : tr.Place) : Except String (PLift (Token.HonestOn manager R tr p q)) :=
+def honestAt {hist : History} {pts : List Point} (hpts : hist.points = pts) (p q : hist.Place) : Except String (PLift (Token.HonestOn manager R hist p q)) :=
   if h : honestLoop manager R p.val q.val 0 {} pts = true then .ok ⟨honestOn_of_check hpts R p q h⟩
   else .error "token premise fails"
 
-def etherAt {tr : History} {pts : List Point} (hpts : tr.points = pts) (p : tr.Place) : Except String (PLift (tr.EtherBelowFrom p)) :=
-  if h : ∀ (i : Nat) (hi : i < tr.blocks.length), (pts[p.val]'(hpts ▸ p.isLt)).block ≤ i →
-      totalEther (tr.blocks[i].parent.state) + withdrawalTotal tr.blocks[i].block.withdrawals < 2 ^ 256 then
+def etherAt {hist : History} {pts : List Point} (hpts : hist.points = pts) (p : hist.Place) : Except String (PLift (hist.EtherBelowFrom p)) :=
+  if h : ∀ (i : Nat) (hi : i < hist.blocks.length), (pts[p.val]'(hpts ▸ p.isLt)).block ≤ i →
+      totalEther (hist.blocks[i].parent.state) + withdrawalTotal hist.blocks[i].block.withdrawals < 2 ^ 256 then
     .ok ⟨etherBelow_of hpts p h⟩
   else .error "ether premise fails"
 
-def lePlace {tr : History} {pts : List Point} (_hpts : tr.points = pts) (p q : tr.Place) : Except String (PLift (p ≤ q)) :=
+def lePlace {hist : History} {pts : List Point} (_hpts : hist.points = pts) (p q : hist.Place) : Except String (PLift (p ≤ q)) :=
   if h : p ≤ q then .ok ⟨h⟩ else .error "order"
 
-def tokenInstance {tr : History} {pts : List Point} (hpts : tr.points = pts) (rt : RootOut tr) (q : tr.Place) (holders : List Address) (positions : List Pos) :
-    Except String (PLift (TokenInstance tr token R rt.p q holders positions)) := do
+def tokenInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (rt : RootOut hist) (q : hist.Place) (holders : List Address) (positions : List Pos) :
+    Except String (PLift (TokenInstance hist token R rt.p q holders positions)) := do
   let ⟨le⟩ ← lePlace hpts rt.p q
   let ⟨obs⟩ ← observedAt hpts q
   let ⟨lk⟩ ← lockedAt hpts q
@@ -274,8 +274,8 @@ def tokenInstance {tr : History} {pts : List Point} (hpts : tr.points = pts) (rt
     else throw "token conclusion fails"
   else throw "lists"
 
-def etherInstance {tr : History} {pts : List Point} (hpts : tr.points = pts) (rt : RootOut tr) (q : tr.Place) (holders : List Address) (positions : List Pos) :
-    Except String (PLift (EtherInstance tr rt.p q holders positions)) := do
+def etherInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (rt : RootOut hist) (q : hist.Place) (holders : List Address) (positions : List Pos) :
+    Except String (PLift (EtherInstance hist rt.p q holders positions)) := do
   let ⟨le⟩ ← lePlace hpts rt.p q
   let ⟨obs⟩ ← observedAt hpts q
   let ⟨lk⟩ ← lockedAt hpts q
@@ -288,8 +288,8 @@ def etherInstance {tr : History} {pts : List Point} (hpts : tr.points = pts) (rt
     else throw "ether conclusion fails"
   else throw "lists"
 
-def feeInstance {tr : History} {pts : List Point} (hpts : tr.points = pts) (rt : RootOut tr) (key : PoolKey) (lo hi : Int) (i : Fin 2) (r₁ r₂ : tr.Place) :
-    Except String (PLift (FeeInstance tr key lo hi i rt.p r₁ r₂)) := do
+def feeInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (rt : RootOut hist) (key : PoolKey) (lo hi : Int) (i : Fin 2) (r₁ r₂ : hist.Place) :
+    Except String (PLift (FeeInstance hist key lo hi i rt.p r₁ r₂)) := do
   let ⟨le₁⟩ ← lePlace hpts rt.p r₁
   let ⟨le₂⟩ ← lePlace hpts r₁ r₂
   let ⟨o₁⟩ ← observedAt hpts r₁
@@ -310,8 +310,8 @@ def feeInstance {tr : History} {pts : List Point} (hpts : tr.points = pts) (rt :
     else throw "ticks not initialised"
   else throw "key or ticks"
 
-def ledgerTokenInstance {tr : History} {pts : List Point} (hpts : tr.points = pts) (rt : RootOut tr) (q : tr.Place) (holders : List Address) (positions : List Pos) :
-    Except String (PLift (LedgerTokenInstance tr token R rt.p q holders positions)) := do
+def ledgerTokenInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (rt : RootOut hist) (q : hist.Place) (holders : List Address) (positions : List Pos) :
+    Except String (PLift (LedgerTokenInstance hist token R rt.p q holders positions)) := do
   let ⟨le⟩ ← lePlace hpts rt.p q
   let ⟨hon⟩ ← honestAt hpts rt.p q
   let ⟨sl⟩ ← slotsAt hpts rt.p q (listedPre token holders positions)
@@ -324,8 +324,8 @@ def ledgerTokenInstance {tr : History} {pts : List Point} (hpts : tr.points = pt
   else throw "lists"
   else throw "not named"
 
-def ledgerEtherInstance {tr : History} {pts : List Point} (hpts : tr.points = pts) (rt : RootOut tr) (q : tr.Place) (holders : List Address) (positions : List Pos) :
-    Except String (PLift (LedgerEtherInstance tr rt.p q holders positions)) := do
+def ledgerEtherInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (rt : RootOut hist) (q : hist.Place) (holders : List Address) (positions : List Pos) :
+    Except String (PLift (LedgerEtherInstance hist rt.p q holders positions)) := do
   let ⟨le⟩ ← lePlace hpts rt.p q
   let ⟨eth⟩ ← etherAt hpts rt.p
   let ⟨sl⟩ ← slotsAt hpts rt.p q (listedPre 0 holders positions)
@@ -340,17 +340,17 @@ def ledgerEtherInstance {tr : History} {pts : List Point} (hpts : tr.points = pt
 
 /-! ### Finding places -/
 
-def placeOf (tr : History) (pts : List Point) (hpts : tr.points = pts) (f : Point → Bool) :
-    Except String tr.Place := do
+def placeOf (hist : History) (pts : List Point) (hpts : hist.points = pts) (f : Point → Bool) :
+    Except String hist.Place := do
   let some j := pts.findIdx? f | throw "place not found"
-  if h : j < tr.points.length then pure ⟨j, h⟩ else throw "index"
+  if h : j < hist.points.length then pure ⟨j, h⟩ else throw "index"
 
-def lastPlaceOf (tr : History) (pts : List Point) (f : Point → Bool) : Except String tr.Place := do
+def lastPlaceOf (hist : History) (pts : List Point) (f : Point → Bool) : Except String hist.Place := do
   let some (_, j) := ((pts.zipIdx).filter fun (pt, _) => f pt).getLast? | throw "place not found"
-  if h : j < tr.points.length then pure ⟨j, h⟩ else throw "index"
+  if h : j < hist.points.length then pure ⟨j, h⟩ else throw "index"
 
-def lastPlace (tr : History) : Except String tr.Place :=
-  if h : 0 < tr.points.length then .ok ⟨tr.points.length - 1, by omega⟩ else .error "no points"
+def lastPlace (hist : History) : Except String hist.Place :=
+  if h : 0 < hist.points.length then .ok ⟨hist.points.length - 1, by omega⟩ else .error "no points"
 
 /-- The top-level frame entry, into `dst`, of a transaction of block index `b` whose root commits
 (the swap block's first transaction fails, so its entry is not observed). -/
@@ -378,8 +378,8 @@ def isTakeSite (pt : Point) : Bool :=
   | none => false
 
 /-- Whether each transaction root of block index 2 commits. -/
-def swapBlockStatus (tr : History) : List (Option Bool) :=
-  match tr.blocks[2]? with
+def swapBlockStatus (hist : History) : List (Option Bool) :=
+  match hist.blocks[2]? with
   | some kb => kb.run.operationRuns.filterMap fun op => match op with
     | .transaction run => some (run.message.enteredRoot.map fun r => Frame.settlementCommits r.frame r.outcome)
     | _ => none
@@ -416,16 +416,16 @@ def lines (title : String) (ls : List String) : IO Unit := do
 
 #eval show IO Unit from do
   let t0 ← IO.monoMsNow
-  let tr ← IO.ofExcept (witnessHistory?.mapError IO.userError)
-  let tp := pointsT tr
-  have htp : pointsT tr = tp := rfl
+  let hist ← IO.ofExcept (witnessHistory?.mapError IO.userError)
+  let tp := pointsT hist
+  have htp : pointsT hist = tp := rfl
   let pts := tp.map Prod.fst
-  have hpts : tr.points = pts := (pointsT_map tr).symm
+  have hpts : hist.points = pts := (pointsT_map hist).symm
   let ex {α : Type} (e : Except String α) : IO α := IO.ofExcept (e.mapError IO.userError)
-  lines "history" ([s!"{tr.blocks.length} blocks, {pts.length} points, forks {tr.blocks.map (repr ·.fork |>.pretty)}, covered: yes (decided)"] ++
-    tr.blocks.map fun kb => s!"block {kb.block.header.number}: timestamp {kb.block.header.timestamp}, {kb.block.transactions.length} tx, gas used {kb.block.header.gasUsed}, base fee {kb.block.header.baseFeePerGas.getD 0}, state root {Bytes.toHex kb.block.header.stateRoot.toBytes}")
+  lines "history" ([s!"{hist.blocks.length} blocks, {pts.length} points, forks {hist.blocks.map (repr ·.fork |>.pretty)}, covered: yes (decided)"] ++
+    hist.blocks.map fun kb => s!"block {kb.block.header.number}: timestamp {kb.block.header.timestamp}, {kb.block.transactions.length} tx, gas used {kb.block.header.gasUsed}, base fee {kb.block.header.baseFeePerGas.getD 0}, state root {Bytes.toHex kb.block.header.stateRoot.toBytes}")
   -- the creation transaction, as Jaune reads it
-  let creationGas := (tr.blocks[0]?.map (·.block.header.gasUsed)).getD 0
+  let creationGas := (hist.blocks[0]?.map (·.block.header.gasUsed)).getD 0
   lines "creation transaction" [s!"gas used in Jaune {creationGas}, mainnet's receipt {Data.receiptGasUsed} (limit {Data.txGas}); test key's address {testEOA.toHex}"]
   need ((Bytes.keccak (2 :: creationTx.toRlpItem.toBytes)).toNat == Data.txHash) "transaction hash (Jaune's encoding) = mainnet's 0x747e…8528"
   need (recoverSender 1 creationTx == .ok deployer) "sender recovered by Jaune = 0x6b93…82c1"
@@ -436,7 +436,7 @@ def lines (title : String) (ls : List String) : IO Unit := do
   need (factoryRuntime.size == 2668 && Bytes.sha256 factoryRuntime.toList == 0x08f13092761361388c8c3cfea5e407a95d34e40f78a6ae73b36ddfdfec692fb3)
     "factory runtime = w1b's record (2,668 bytes, SHA-256 08f13092…2fb3)"
   -- the use transactions' signatures, for the offline cross-check
-  for kb in tr.blocks.drop 1 do
+  for kb in hist.blocks.drop 1 do
     for t in kb.block.transactions do
       match t with
       | .inl bs => match decodeTransaction (initBlockContext kb.fork kb.parent kb.block.header).rules (.inl bs) with
@@ -446,14 +446,14 @@ def lines (title : String) (ls : List String) : IO Unit := do
         | .error _ => throw (IO.userError "decode")
       | .inr _ => pure ()
   -- step 3: the root
-  let rt ← ex (rootOf tr tp htp)
+  let rt ← ex (rootOf hist tp htp)
   lines "root: creation_roots_manager applied, and Rooted decided directly (both hold)" rt.facts
   for (what, b) in rt.checks do need b what
   -- places
-  let qTip ← ex (lastPlace tr)
-  let qEntry ← ex (placeOf tr pts hpts (isTopEntry 2 router))
-  let r₁ ← ex (placeOf tr pts hpts (tipOf 2))
-  let qHook ← ex (placeOf tr pts hpts isAfterAddEntry)
+  let qTip ← ex (lastPlace hist)
+  let qEntry ← ex (placeOf hist pts hpts (isTopEntry 2 router))
+  let r₁ ← ex (placeOf hist pts hpts (tipOf 2))
+  let qHook ← ex (placeOf hist pts hpts isAfterAddEntry)
   lines "places" [s!"p {rt.p.val}; q tip {qTip.val}; q entry of the committed swap tx's router frame {qEntry.val}; r₁ tip before the swap block {r₁.val}; the hook's afterAddLiquidity entry {qHook.val}"]
   -- step 4: solvency
   for q in [qTip, qEntry] do
@@ -463,7 +463,7 @@ def lines (title : String) (ls : List String) : IO Unit := do
       s!"span preimages hashed by the manager in [p, q]: {(spanPreOn manager pts rt.p.val q.val).length} ({(spanPreOn manager pts rt.p.val q.val).dedup.length} distinct), table {(wordTable (spanPreOn manager pts rt.p.val q.val ++ listedPre token [router] [posW] ++ constantPres)).length} words"]
     let _ ← ex (etherInstance hpts rt q [router] [posW])
     lines s!"v4_solvent_ether at {q.val}: every premise and the conclusion hold" [termsAt w 0,
-      s!"ether in existence per block (parent tip): {tr.blocks.map fun kb => totalEther kb.parent.state}"]
+      s!"ether in existence per block (parent tip): {hist.blocks.map fun kb => totalEther kb.parent.state}"]
     if claim w 0 posW = 0 ∨ claim w token posW = 0 ∨ claimBalance w 0 router = 0 ∨ claimBalance w token router = 0 then
       throw (IO.userError "a claim is not positive")
   need (decide (0 < protocolFeesAccrued (pts[qTip.val]'(hpts ▸ qTip.isLt)).world 0)) "protocol fees accrued in ether at the last tip are positive"
@@ -476,10 +476,10 @@ def lines (title : String) (ls : List String) : IO Unit := do
   lines "undone places between r₁ and r₂" [
     s!"points with kept = false: {undone}; restoring transitions: {restoring}",
     s!"manager swap frames entered: {swaps.length} at {swaps.map (·.2)}; kept with a committing root: {keptSwaps.length} at {keptSwaps.map (·.2)}",
-    s!"the swap block's transactions, root commits: {swapBlockStatus tr}"]
+    s!"the swap block's transactions, root commits: {swapBlockStatus hist}"]
   need (decide (0 < undone)) "some point between r₁ and r₂ is undone (kept = false)"
   need (decide (0 < restoring)) "some transition between r₁ and r₂ is an undoing (restored)"
-  need (swapBlockStatus tr == [some false, some true]) "the swap block's first transaction fails, its second commits"
+  need (swapBlockStatus hist == [some false, some true]) "the swap block's first transaction fails, its second commits"
   need (swaps.length == 3 && keptSwaps.length == 1) "three swap frames between r₁ and r₂, one kept (the failed transaction's and the swallowed one undone)"
   -- fee accrual around the swap
   let fi ← ex (feeInstance hpts rt keyW loW hiW 0 r₁ qTip)
@@ -508,8 +508,8 @@ def lines (title : String) (ls : List String) : IO Unit := do
     s!"ether: obligations {obligations wH 0 [router] [posW]}, posted {postedDeltasOn pts rt.p.val qHook.val wH 0}, unposted {unpostedOn pts 0 etherBalance rt.p.val qHook.val 0}, in flight {etherInFlightPt (pts[qHook.val]'(hpts ▸ qHook.isLt))}, balance {etherBalance wH}"]
   -- the ledger statements at harder places: between a sync and its settle, and at a take's call site
   -- the second sync of the pool session, when the manager already holds the minted claims' tokens
-  let qSync ← ex (lastPlaceOf tr pts isTokenTransferEntry)
-  let qTake ← ex (placeOf tr pts hpts isTakeSite)
+  let qSync ← ex (lastPlaceOf hist pts isTokenTransferEntry)
+  let qTake ← ex (placeOf hist pts hpts isTakeSite)
   for (q, name) in [(qSync, "the router's token transfer after a sync"), (qTake, "the manager's call site of a take")] do
     let w := (pts[q.val]'(hpts ▸ q.isLt)).world
     let _ ← ex (ledgerTokenInstance hpts rt q [router] [posW])

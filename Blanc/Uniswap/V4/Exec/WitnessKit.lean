@@ -223,16 +223,16 @@ theorem opsPointsT_ok (b : Nat) (σ : State) (ops : List BodyOperationRun) :
     · exact ih _ y h
 
 /-- **The tagged points of a history**. -/
-def pointsT (tr : History) : List (Point × Tag) :=
-  (tipPoint 0 tr.start.state, none) ::
-    tr.blocks.zipIdx.flatMap fun (kb, i) =>
+def pointsT (hist : History) : List (Point × Tag) :=
+  (tipPoint 0 hist.start.state, none) ::
+    hist.blocks.zipIdx.flatMap fun (kb, i) =>
       opsPointsT i kb.parent.state kb.run.operationRuns ++ untagged [tipPoint (i + 1) kb.post.state]
 
-theorem pointsT_map (tr : History) : (pointsT tr).map Prod.fst = tr.points := by
+theorem pointsT_map (hist : History) : (pointsT hist).map Prod.fst = hist.points := by
   simp only [pointsT, History.points, List.map_cons, List.map_flatMap, List.map_append,
     opsPointsT_map, untagged_map]
 
-theorem pointsT_ok (tr : History) : ∀ y ∈ pointsT tr, TagOK y := by
+theorem pointsT_ok (hist : History) : ∀ y ∈ pointsT hist, TagOK y := by
   intro y hy
   rcases List.mem_cons.mp hy with rfl | hy
   · intro _ _ _ _ h; cases h
@@ -242,15 +242,15 @@ theorem pointsT_ok (tr : History) : ∀ y ∈ pointsT tr, TagOK y := by
     · exact untagged_ok _ y h
 
 /-- The point at a place is the computed list's. -/
-theorem pt_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (q : tr.Place) :
-    tr.pt q = pts[q.val]'(hpts ▸ q.isLt) := by
+theorem pt_eq {hist : History} {pts : List Point} (hpts : hist.points = pts) (q : hist.Place) :
+    hist.pt q = pts[q.val]'(hpts ▸ q.isLt) := by
   unfold History.pt
   subst hpts
   rfl
 
 
-theorem world_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (q : tr.Place) :
-    tr.world q = (pts[q.val]'(hpts ▸ q.isLt)).world := by
+theorem world_eq {hist : History} {pts : List Point} (hpts : hist.points = pts) (q : hist.Place) :
+    hist.world q = (pts[q.val]'(hpts ▸ q.isLt)).world := by
   unfold History.world; rw [pt_eq hpts]
 
 /-! ### The root, from the storage maps -/
@@ -289,8 +289,8 @@ def rootedB (pt : Point) : Bool :=
     (pt.world.transientStorage.getD manager Storage.empty).isEmpty &&
     decide (Quiet manager pt)
 
-theorem rooted_of_check {tr : History} {pts : List Point} (hpts : tr.points = pts) (p : tr.Place)
-    (h : rootedB (pts[p.val]'(hpts ▸ p.isLt)) = true) : Rooted manager managerCode OwnerOnly tr p := by
+theorem rooted_of_check {hist : History} {pts : List Point} (hpts : hist.points = pts) (p : hist.Place)
+    (h : rootedB (pts[p.val]'(hpts ▸ p.isLt)) = true) : Rooted manager managerCode OwnerOnly hist p := by
   simp only [rootedB, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨hc, hs⟩, ht⟩, hq⟩ := h
   refine ⟨⟨?_, fun k hk => ?_, fun k _ => ?_⟩, ?_⟩
@@ -306,8 +306,8 @@ def observedB (pt : Point) : Bool :=
     | some v => v.frameStart && v.kept && pt.rootCommits
     | none => false
 
-theorem observed_of_check {tr : History} {pts : List Point} (hpts : tr.points = pts) (q : tr.Place)
-    (h : observedB (pts[q.val]'(hpts ▸ q.isLt)) = true) : tr.Observed q := by
+theorem observed_of_check {hist : History} {pts : List Point} (hpts : hist.points = pts) (q : hist.Place)
+    (h : observedB (pts[q.val]'(hpts ▸ q.isLt)) = true) : hist.Observed q := by
   unfold History.Observed
   rw [pt_eq hpts]
   revert h
@@ -340,10 +340,10 @@ theorem mem_wordTable {P : List Bytes} {x : Bytes} (hx : x ∈ P) {i : Nat} (hi 
     (x, i, hashSlot x i) ∈ wordTable P :=
   List.mem_flatMap.mpr ⟨x, List.mem_dedup.mpr hx, List.mem_map.mpr ⟨i, hi, rfl⟩⟩
 
-theorem slotsApart_of_check {m : Address} {consts : List Bytes} {fixed : Nat} {tr : History}
-    {p q : tr.Place} {listed : List Bytes}
-    (h : tableApartB (wordTable (spanPre m tr p q ++ listed ++ consts)) fixed = true) :
-    SlotsApart m consts fixed tr p q listed := by
+theorem slotsApart_of_check {m : Address} {consts : List Bytes} {fixed : Nat} {hist : History}
+    {p q : hist.Place} {listed : List Bytes}
+    (h : tableApartB (wordTable (spanPre m hist p q ++ listed ++ consts)) fixed = true) :
+    SlotsApart m consts fixed hist p q listed := by
   simp only [tableApartB, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨h1, h2⟩ := h
   refine ⟨fun x hx y hy i hi j hj he => ?_, fun x hx i hi n hn => ?_⟩
@@ -363,9 +363,9 @@ def spanPreOn (m : Address) (pts : List Point) (a b : Nat) : List Bytes :=
     | some v => if RunsAs m v.node.start.context = true then hashedAt? v else none
     | none => none
 
-theorem spanPre_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (m : Address)
-    (p q : tr.Place) : spanPre m tr p q = spanPreOn m pts p.val q.val := by
-  show spanPreOn m tr.points p.val q.val = _
+theorem spanPre_eq {hist : History} {pts : List Point} (hpts : hist.points = pts) (m : Address)
+    (p q : hist.Place) : spanPre m hist p q = spanPreOn m pts p.val q.val := by
+  show spanPreOn m hist.points p.val q.val = _
   generalize p.val = a; generalize q.val = b; rw [hpts]
 
 /-! ### The token premise, by one scan -/
@@ -439,15 +439,15 @@ theorem honestLoop_sound {m tok : Address} {R : Token.Reader tok} {start stop : 
         (by rw [List.length_append, List.length_singleton]; omega) hs he
       simpa only [List.append_assoc, List.singleton_append] using this
 
-theorem honestOn_of_check {tr : History} {pts : List Point} (hpts : tr.points = pts) {tok : Address}
-    (R : Token.Reader tok) (p q : tr.Place) (h : honestLoop manager R p.val q.val 0 {} pts = true) :
-    Token.HonestOn manager R tr p q := by
+theorem honestOn_of_check {hist : History} {pts : List Point} (hpts : hist.points = pts) {tok : Address}
+    (R : Token.Reader tok) (p q : hist.Place) (h : honestLoop manager R p.val q.val 0 {} pts = true) :
+    Token.HonestOn manager R hist p q := by
   intro j hpj hjq
   have := honestLoop_sound (m := manager) (R := R) (start := p.val) (stop := q.val) pts [] h j.val
     (by simpa only [List.nil_append, ← hpts] using j.isLt) (Nat.zero_le _) hpj hjq
   simp only [List.nil_append] at this
   rw [pt_eq hpts]
-  have e : ∀ a b, scanBefore manager tok (fun w => R.bal w manager) a tr.points b =
+  have e : ∀ a b, scanBefore manager tok (fun w => R.bal w manager) a hist.points b =
       scanBefore manager tok (fun w => R.bal w manager) a pts b := by intro a b; rw [hpts]
   rw [e]
   exact this
@@ -461,9 +461,9 @@ theorem mem_wordTable_iff {P : List Bytes} {a : Bytes × Nat × Nat} :
   obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ha
   exact ⟨x, List.mem_dedup.mp hx, i, hi, rfl⟩
 
-theorem check_of_slotsApart {m : Address} {consts : List Bytes} {fixed : Nat} {tr : History}
-    {p q : tr.Place} {listed : List Bytes} (h : SlotsApart m consts fixed tr p q listed) :
-    tableApartB (wordTable (spanPre m tr p q ++ listed ++ consts)) fixed = true := by
+theorem check_of_slotsApart {m : Address} {consts : List Bytes} {fixed : Nat} {hist : History}
+    {p q : hist.Place} {listed : List Bytes} (h : SlotsApart m consts fixed hist p q listed) :
+    tableApartB (wordTable (spanPre m hist p q ++ listed ++ consts)) fixed = true := by
   obtain ⟨h1, h2⟩ := h
   simp only [tableApartB, Bool.and_eq_true, List.all_eq_true]
   refine ⟨fun a ha b hb => ?_, fun a ha => ?_⟩
@@ -478,10 +478,10 @@ theorem check_of_slotsApart {m : Address} {consts : List Bytes} {fixed : Nat} {t
     by_contra hlt
     exact h2 x hx i hi _ (Nat.lt_of_not_le hlt) rfl
 
-theorem not_slotsApart_of_check {m : Address} {consts : List Bytes} {fixed : Nat} {tr : History}
-    {p q : tr.Place} {listed : List Bytes}
-    (h : tableApartB (wordTable (spanPre m tr p q ++ listed ++ consts)) fixed = false) :
-    ¬ SlotsApart m consts fixed tr p q listed := fun hs => by
+theorem not_slotsApart_of_check {m : Address} {consts : List Bytes} {fixed : Nat} {hist : History}
+    {p q : hist.Place} {listed : List Bytes}
+    (h : tableApartB (wordTable (spanPre m hist p q ++ listed ++ consts)) fixed = false) :
+    ¬ SlotsApart m consts fixed hist p q listed := fun hs => by
   rw [check_of_slotsApart hs] at h; cases h
 
 theorem check_of_honestArrival {m tok : Address} {R : Token.Reader tok} {start : Nat} {s : Scan}
@@ -551,15 +551,15 @@ theorem honestLoop_complete {m tok : Address} {R : Token.Reader tok} {start stop
         List.foldl_nil] at this
       exact this
 
-theorem not_honestOn_of_check {tr : History} {pts : List Point} (hpts : tr.points = pts) {tok : Address}
-    (R : Token.Reader tok) (p q : tr.Place) (h : honestLoop manager R p.val q.val 0 {} pts = false) :
-    ¬ Token.HonestOn manager R tr p q := by
+theorem not_honestOn_of_check {hist : History} {pts : List Point} (hpts : hist.points = pts) {tok : Address}
+    (R : Token.Reader tok) (p q : hist.Place) (h : honestLoop manager R p.val q.val 0 {} pts = false) :
+    ¬ Token.HonestOn manager R hist p q := by
   intro hon
-  have e : ∀ a b, scanBefore manager tok (fun w => R.bal w manager) a tr.points b =
+  have e : ∀ a b, scanBefore manager tok (fun w => R.bal w manager) a hist.points b =
       scanBefore manager tok (fun w => R.bal w manager) a pts b := by intro a b; rw [hpts]
   have := honestLoop_complete (m := manager) (R := R) (start := p.val) (stop := q.val) pts [] (fun k hk _ hs he => by
     simp only [List.nil_append] at hk ⊢
-    have hk' : k < tr.points.length := hpts ▸ hk
+    have hk' : k < hist.points.length := hpts ▸ hk
     have := hon ⟨k, hk'⟩ hs he
     rw [pt_eq hpts, e] at this
     exact this)
@@ -572,9 +572,9 @@ def ticksB (pts : List Point) (key : PoolKey) (lo hi : Int) (a b : Nat) : Bool :
   pts.zipIdx.all fun (pt, j) => !(decide (a ≤ j) && decide (j ≤ b) && pt.kept) ||
     (decide (0 < (tickInfo pt.world key lo).liquidityGross) && decide (0 < (tickInfo pt.world key hi).liquidityGross))
 
-theorem ticks_of_check {tr : History} {pts : List Point} (hpts : tr.points = pts) (key : PoolKey)
-    (lo hi : Int) (r₁ r₂ : tr.Place) (h : ticksB pts key lo hi r₁.val r₂.val = true) :
-    TicksInitialisedBetween tr key lo hi r₁ r₂ := by
+theorem ticks_of_check {hist : History} {pts : List Point} (hpts : hist.points = pts) (key : PoolKey)
+    (lo hi : Int) (r₁ r₂ : hist.Place) (h : ticksB pts key lo hi r₁.val r₂.val = true) :
+    TicksInitialisedBetween hist key lo hi r₁ r₂ := by
   intro r h1 h2 hk
   have hr : r.val < pts.length := hpts ▸ r.isLt
   have hm : (pts[r.val], r.val) ∈ pts.zipIdx := by
@@ -588,10 +588,10 @@ theorem ticks_of_check {tr : History} {pts : List Point} (hpts : tr.points = pts
   rw [world_eq hpts]
   exact this
 
-theorem etherBelow_of {tr : History} {pts : List Point} (hpts : tr.points = pts) (p : tr.Place)
-    (h : ∀ (i : Nat) (hi : i < tr.blocks.length), (pts[p.val]'(hpts ▸ p.isLt)).block ≤ i →
-      totalEther (tr.blocks[i].parent.state) + withdrawalTotal tr.blocks[i].block.withdrawals < 2 ^ 256) :
-    tr.EtherBelowFrom p := by
+theorem etherBelow_of {hist : History} {pts : List Point} (hpts : hist.points = pts) (p : hist.Place)
+    (h : ∀ (i : Nat) (hi : i < hist.blocks.length), (pts[p.val]'(hpts ▸ p.isLt)).block ≤ i →
+      totalEther (hist.blocks[i].parent.state) + withdrawalTotal hist.blocks[i].block.withdrawals < 2 ^ 256) :
+    hist.EtherBelowFrom p := by
   intro i hi hb; rw [pt_eq hpts] at hb; exact h i hi hb
 
 /-! ### Values of the statements' terms over the computed points -/
@@ -602,9 +602,9 @@ def creditsOn (pts : List Point) (key : PoolKey) (i : Fin 2) (p r₁ r₂ : Nat)
       decide (p ≤ j) && decide (UpdatesBetween pts r₁ r₂ j pt)).map fun (pt, j) =>
     frameCredits pts key i j pt)
 
-theorem credits_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (key : PoolKey)
-    (i : Fin 2) (p r₁ r₂ : tr.Place) : credits tr key i p r₁ r₂ = creditsOn pts key i p.val r₁.val r₂.val := by
-  show creditsOn tr.points key i p.val r₁.val r₂.val = _
+theorem credits_eq {hist : History} {pts : List Point} (hpts : hist.points = pts) (key : PoolKey)
+    (i : Fin 2) (p r₁ r₂ : hist.Place) : credits hist key i p r₁ r₂ = creditsOn pts key i p.val r₁.val r₂.val := by
+  show creditsOn hist.points key i p.val r₁.val r₂.val = _
   generalize p.val = a; generalize r₁.val = b; generalize r₂.val = c; rw [hpts]
 
 
@@ -633,8 +633,8 @@ def namedB (pt : Point) : Bool :=
     | some v => v.frameStart || (spawnOf v).isSome || decide (FinishedHalt v)
     | none => false
 
-theorem named_of {tr : History} {pts : List Point} (hpts : tr.points = pts) (q : tr.Place)
-    (h : namedB (pts[q.val]'(hpts ▸ q.isLt)) = true) : Named tr q := by
+theorem named_of {hist : History} {pts : List Point} (hpts : hist.points = pts) (q : hist.Place)
+    (h : namedB (pts[q.val]'(hpts ▸ q.isLt)) = true) : Named hist q := by
   unfold Named; rw [pt_eq hpts]
   revert h
   generalize pts[q.val]'(hpts ▸ q.isLt) = pt
@@ -682,29 +682,29 @@ def etherInFlightPt (pt : Point) : Nat :=
     else 0
   | none => 0
 
-theorem postedDeltas_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (p q : tr.Place)
-    (c : Address) : postedDeltas tr p q c = postedDeltasOn pts p.val q.val (pts[q.val]'(hpts ▸ q.isLt)).world c := by
+theorem postedDeltas_eq {hist : History} {pts : List Point} (hpts : hist.points = pts) (p q : hist.Place)
+    (c : Address) : postedDeltas hist p q c = postedDeltasOn pts p.val q.val (pts[q.val]'(hpts ▸ q.isLt)).world c := by
   unfold postedDeltas postedDeltasOn deltaAccounts deltaAccountsOn
   rw [spanPre_eq hpts, world_eq hpts]
 
-theorem scan_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (tok : Address)
-    (bal : World → Nat) (p q : tr.Place) : scan tr tok bal p q = scanAt manager tok bal p.val pts q.val := by
+theorem scan_eq {hist : History} {pts : List Point} (hpts : hist.points = pts) (tok : Address)
+    (bal : World → Nat) (p q : hist.Place) : scan hist tok bal p q = scanAt manager tok bal p.val pts q.val := by
   unfold scan
-  have e : ∀ a b, scanAt manager tok bal a tr.points b = scanAt manager tok bal a pts b := by
+  have e : ∀ a b, scanAt manager tok bal a hist.points b = scanAt manager tok bal a pts b := by
     intro a b; rw [hpts]
   exact e _ _
 
-theorem unposted_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (tok : Address)
-    (bal : World → Nat) (p q : tr.Place) (c : Address) :
-    unposted tr tok bal p q c = unpostedOn pts tok bal p.val q.val c := by
+theorem unposted_eq {hist : History} {pts : List Point} (hpts : hist.points = pts) (tok : Address)
+    (bal : World → Nat) (p q : hist.Place) (c : Address) :
+    unposted hist tok bal p q c = unpostedOn pts tok bal p.val q.val c := by
   unfold unposted unpostedOn; rw [scan_eq hpts]
 
-theorem inProgress_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (tok : Address)
-    (bal : World → Nat) (p q : tr.Place) : inProgress tr tok bal p q = inProgressOn pts tok bal p.val q.val := by
+theorem inProgress_eq {hist : History} {pts : List Point} (hpts : hist.points = pts) (tok : Address)
+    (bal : World → Nat) (p q : hist.Place) : inProgress hist tok bal p q = inProgressOn pts tok bal p.val q.val := by
   unfold inProgress inProgressOn; rw [scan_eq hpts]
 
-theorem etherInFlight_eq {tr : History} {pts : List Point} (hpts : tr.points = pts) (q : tr.Place) :
-    etherInFlight tr q = etherInFlightPt (pts[q.val]'(hpts ▸ q.isLt)) := by
+theorem etherInFlight_eq {hist : History} {pts : List Point} (hpts : hist.points = pts) (q : hist.Place) :
+    etherInFlight hist q = etherInFlightPt (pts[q.val]'(hpts ▸ q.isLt)) := by
   unfold etherInFlight etherInFlightPt; rw [pt_eq hpts]; rfl
 
 /-- The backing inequality for a token over the computed points. -/
@@ -719,10 +719,10 @@ instance (pts : List Point) {c : Address} (R : Token.Reader c) (a b : Nat) (w : 
     (holders : List Address) (positions : List Pos) : Decidable (BackedTokenOn pts R a b w holders positions) := by
   unfold BackedTokenOn; infer_instance
 
-theorem backedToken_of {tr : History} {pts : List Point} (hpts : tr.points = pts) {c : Address}
-    (R : Token.Reader c) (p q : tr.Place) (holders : List Address) (positions : List Pos)
+theorem backedToken_of {hist : History} {pts : List Point} (hpts : hist.points = pts) {c : Address}
+    (R : Token.Reader c) (p q : hist.Place) (holders : List Address) (positions : List Pos)
     (h : BackedTokenOn pts R p.val q.val (pts[q.val]'(hpts ▸ q.isLt)).world holders positions) :
-    BackedToken tr R p q holders positions := by
+    BackedToken hist R p q holders positions := by
   dsimp only [BackedToken]
   rw [postedDeltas_eq hpts, unposted_eq hpts, inProgress_eq hpts, world_eq hpts]
   exact h
@@ -738,10 +738,10 @@ instance (pts : List Point) (a b : Nat) (pt : Point) (holders : List Address) (p
     Decidable (BackedEtherOn pts a b pt holders positions) := by
   unfold BackedEtherOn; infer_instance
 
-theorem backedEther_of {tr : History} {pts : List Point} (hpts : tr.points = pts) (p q : tr.Place)
+theorem backedEther_of {hist : History} {pts : List Point} (hpts : hist.points = pts) (p q : hist.Place)
     (holders : List Address) (positions : List Pos)
     (h : BackedEtherOn pts p.val q.val (pts[q.val]'(hpts ▸ q.isLt)) holders positions) :
-    BackedEther tr p q holders positions := by
+    BackedEther hist p q holders positions := by
   dsimp only [BackedEther]
   rw [postedDeltas_eq hpts, unposted_eq hpts, etherInFlight_eq hpts, world_eq hpts]
   exact h

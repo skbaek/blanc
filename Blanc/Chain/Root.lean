@@ -38,8 +38,8 @@ def Quiet (a : Address) (pt : Point) : Prop :=
 /-- **Rooted at a place**: "the contract at `a` has just been deployed and nothing has used it
 yet": at `p` its account is fresh with code `code` and storage shape `store`, and the point is
 quiet for `a`. -/
-def Rooted (a : Address) (code : ByteArray) (store : Nat → Nat → Prop) (tr : History) (p : tr.Place) :
+def Rooted (a : Address) (code : ByteArray) (store : Nat → Nat → Prop) (hist : History) (p : hist.Place) :
     Prop :=
-  Fresh a code store (tr.world p) ∧ Quiet a (tr.pt p)
+  Fresh a code store (hist.world p) ∧ Quiet a (hist.pt p)
 
 end Blanc.Chain

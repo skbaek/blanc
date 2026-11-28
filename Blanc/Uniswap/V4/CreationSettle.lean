@@ -76,9 +76,9 @@ theorem chargeDeposit_keeps {rules : ForkRules} {code : Bytes} {s t : Frame.Stat
 /-- A successful creation's settlement: the world is the frame's with the output installed as
 the recipient's code, the self-destruct set the frame's. -/
 theorem settle_create_success {f : Frame} {out : Bytes} {s1 : Frame.State} {out' : Bytes}
-    {g : Nat} {m : StateGasMeter} {w : World} {sub : Substate} {tr : Trail}
+    {g : Nat} {m : StateGasMeter} {w : World} {sub : Substate} {hist : Trail}
     (hk : f.message.kind = .create)
-    (h : settle f (.finished out s1) = .ok (.success out' g m w sub tr)) :
+    (h : settle f (.finished out s1) = .ok (.success out' g m w sub hist)) :
     out' = out ∧ w.state = s1.world.state.setCode f.message.context.recipient ⟨⟨out⟩⟩ ∧
       w.transientStorage = s1.world.transientStorage ∧ sub.selfDestructs = s1.substate.selfDestructs := by
   unfold settle at h
@@ -107,8 +107,8 @@ theorem settle_create_success {f : Frame} {out : Bytes} {s1 : Frame.State} {out'
 /-- Resuming the caller after a successful child: the child's world, the caller's self-destruct
 set joined with the child's. -/
 theorem resume_success {rules : ForkRules} {p : Pending} {saved s : Frame.State} {out : Bytes}
-    {g : Nat} {m : StateGasMeter} {w : World} {sub : Substate} {tr : Trail}
-    (h : resume rules p saved (.success out g m w sub tr) = .ok (.ok s)) :
+    {g : Nat} {m : StateGasMeter} {w : World} {sub : Substate} {hist : Trail}
+    (h : resume rules p saved (.success out g m w sub hist) = .ok (.ok s)) :
     s.world = w ∧ s.substate.selfDestructs = saved.substate.selfDestructs.union sub.selfDestructs := by
   unfold resume at h
   simp only [bind, Except.bind, pure, Except.pure] at h

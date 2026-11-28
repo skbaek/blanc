@@ -152,20 +152,20 @@ order (finding D: only the frames the equation uses, so the hash premise up to `
 word their computation reads; a frame entered at or after `r₂`, or updating after it, is not
 here). A frame entered before `r₁` that updates after it is here. No manager frame is open at a
 rooted `p`, so every swap or donation that updates after `p` is entered after it. -/
-def credits (tr : History) (key : PoolKey) (i : Fin 2) (p r₁ r₂ : tr.Place) :
+def credits (hist : History) (key : PoolKey) (i : Fin 2) (p r₁ r₂ : hist.Place) :
     Blanc.CL.Outcome (List Credit) :=
-  seqOutcomes (((tr.points.zipIdx).filter fun (pt, j) =>
-      decide (p.val ≤ j) && decide (UpdatesBetween tr.points r₁.val r₂.val j pt)).map fun (pt, j) =>
-    frameCredits tr.points key i j pt)
+  seqOutcomes (((hist.points.zipIdx).filter fun (pt, j) =>
+      decide (p.val ≤ j) && decide (UpdatesBetween hist.points r₁.val r₂.val j pt)).map fun (pt, j) =>
+    frameCredits hist.points key i j pt)
 
 /-- The two ticks of the range are initialised (gross liquidity positive) at every place from `r₁`
 to `r₂` that is never undone (finding E: a place inside a frame or root that is later undone does
 not bear on the books at `r₂`; its world is replaced by the undoing), so neither is cleared and
 initialised again in between. -/
-def TicksInitialisedBetween (tr : History) (key : PoolKey) (lo hi : Int) (r₁ r₂ : tr.Place) :
+def TicksInitialisedBetween (hist : History) (key : PoolKey) (lo hi : Int) (r₁ r₂ : hist.Place) :
     Prop :=
-  ∀ r : tr.Place, r₁ ≤ r → r ≤ r₂ → (tr.pt r).kept = true →
-    0 < (tickInfo (tr.world r) key lo).liquidityGross ∧ 0 < (tickInfo (tr.world r) key hi).liquidityGross
+  ∀ r : hist.Place, r₁ ≤ r → r ≤ r₂ → (hist.pt r).kept = true →
+    0 < (tickInfo (hist.world r) key lo).liquidityGross ∧ 0 < (tickInfo (hist.world r) key hi).liquidityGross
 
 /-- **F11, v4 fee accrual** (`v4_fees_accrue`). For every history, pool key in the contract's
 widths, range `lo < hi` of `int24` ticks, side `i`, rooted place `p` ("the manager has just been
@@ -181,16 +181,16 @@ that update strictly between `r₁` and `r₂` are an outcome `ok cs`, and
 
 No token premise and no ether premise: the counters are the manager's own books. -/
 def v4_fees_accrue : Prop :=
-  ∀ (tr : History) (key : PoolKey) (lo hi : Int) (i : Fin 2) (p r₁ r₂ : tr.Place),
-    Rooted manager managerCode OwnerOnly tr p → p ≤ r₁ → r₁ ≤ r₂ →
-    tr.Observed r₁ → tr.Observed r₂ →
+  ∀ (hist : History) (key : PoolKey) (lo hi : Int) (i : Fin 2) (p r₁ r₂ : hist.Place),
+    Rooted manager managerCode OwnerOnly hist p → p ≤ r₁ → r₁ ≤ r₂ →
+    hist.Observed r₁ → hist.Observed r₂ →
     key.InRange → IsTick lo → IsTick hi → lo < hi →
-    TicksInitialisedBetween tr key lo hi r₁ r₂ →
-    SlotsApart manager constantPres plainSlots tr p r₂
+    TicksInitialisedBetween hist key lo hi r₁ r₂ →
+    SlotsApart manager constantPres plainSlots hist p r₂
       [key.idPre, poolPre key, tickPre key lo, tickPre key hi] →
-    ∃ cs, credits tr key i p r₁ r₂ = .ok cs ∧
-      feeGrowthInside (tr.world r₂) key i lo hi =
-        (feeGrowthInside (tr.world r₁) key i lo hi +
+    ∃ cs, credits hist key i p r₁ r₂ = .ok cs ∧
+      feeGrowthInside (hist.world r₂) key i lo hi =
+        (feeGrowthInside (hist.world r₁) key i lo hi +
           ((cs.filter fun c => decide (lo ≤ c.tick ∧ c.tick < hi)).map (·.growth)).sum) % 2 ^ 256
 
 /-! ### What the arithmetic already gives about the outcome (finding D)

@@ -265,25 +265,25 @@ def opsPoints (b : Nat) : State → List BodyOperationRun → List Point
 def tipPoint (b : Nat) (s : State) : Point := { world := stateWorld s, block := b, tip := true }
 
 /-- **The points of a history**, in execution order. -/
-def History.points (tr : History) : List Point :=
-  tipPoint 0 tr.start.state ::
-    tr.blocks.zipIdx.flatMap fun (kb, i) =>
+def History.points (hist : History) : List Point :=
+  tipPoint 0 hist.start.state ::
+    hist.blocks.zipIdx.flatMap fun (kb, i) =>
       opsPoints i kb.parent.state kb.run.operationRuns ++ [tipPoint (i + 1) kb.post.state]
 
 /-- A place: a position in the history's points. -/
-abbrev History.Place (tr : History) := Fin tr.points.length
+abbrev History.Place (hist : History) := Fin hist.points.length
 
 /-- The point at a place. -/
-def History.pt (tr : History) (q : tr.Place) : Point := tr.points.get q
+def History.pt (hist : History) (q : hist.Place) : Point := hist.points.get q
 
 /-- The world at a place. -/
-def History.world (tr : History) (q : tr.Place) : World := (tr.pt q).world
+def History.world (hist : History) (q : hist.Place) : World := (hist.pt q).world
 
 /-- **An observed place**: a block tip, or the entry of a kept frame (the visit opens a frame,
 its kept flag is set, and its root's own settlement commits). -/
-def History.Observed (tr : History) (q : tr.Place) : Prop :=
-  (tr.pt q).tip = true ∨
-    ∃ v, (tr.pt q).visit = some v ∧ v.frameStart = true ∧ v.kept = true ∧ (tr.pt q).rootCommits = true
+def History.Observed (hist : History) (q : hist.Place) : Prop :=
+  (hist.pt q).tip = true ∨
+    ∃ v, (hist.pt q).visit = some v ∧ v.frameStart = true ∧ v.kept = true ∧ (hist.pt q).rootCommits = true
 
 /-- The child a visit spawns, with what its caller resumes from, whether it ran code, and whether
 its settlement commits; none when the visit's step spawns nothing. -/

@@ -33,8 +33,8 @@ def slotOffsets : List Nat := List.range 8 ++ [2 ^ 256 - 1]
 
 /-- The preimages the frames running as `m` hash at the places from `p` to `q` (every executed step,
 kept or not). -/
-def spanPre (m : Address) (tr : History) (p q : tr.Place) : List Bytes :=
-  ((tr.points.zipIdx).filter fun (_, j) => p.val ≤ j ∧ j ≤ q.val).filterMap fun (pt, _) =>
+def spanPre (m : Address) (hist : History) (p q : hist.Place) : List Bytes :=
+  ((hist.points.zipIdx).filter fun (_, j) => p.val ≤ j ∧ j ≤ q.val).filterMap fun (pt, _) =>
     match pt.visit with
     | some v => if RunsAs m v.node.start.context = true then hashedAt? v else none
     | none => none
@@ -45,9 +45,9 @@ preimages `consts` (strings its code hashes at compile time) have pairwise disti
 record offset (`slotOffsets`), and none is one of the contract's plain slots `0` to `fixed − 1`.
 Persistent and transient storage are separate spaces; the premise asks distinctness across both,
 which is stronger than needed and is a collision assumption all the same. -/
-def SlotsApart (m : Address) (consts : List Bytes) (fixed : Nat) (tr : History) (p q : tr.Place)
+def SlotsApart (m : Address) (consts : List Bytes) (fixed : Nat) (hist : History) (p q : hist.Place)
     (listed : List Bytes) : Prop :=
-  let P := spanPre m tr p q ++ listed ++ consts
+  let P := spanPre m hist p q ++ listed ++ consts
   (∀ x ∈ P, ∀ y ∈ P, ∀ i ∈ slotOffsets, ∀ j ∈ slotOffsets, hashSlot x i = hashSlot y j → x = y ∧ i = j) ∧
     ∀ x ∈ P, ∀ i ∈ slotOffsets, ∀ n < fixed, hashSlot x i ≠ n
 
