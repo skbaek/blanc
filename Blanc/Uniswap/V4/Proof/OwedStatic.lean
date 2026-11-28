@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Proof.Interface
+import Blanc.Uniswap.V4.Proof.SolvencyStatements
 import Blanc.Chain.StaticCallFacts
 import Blanc.Chain.StaticSubtree
 import Blanc.Chain.TokenPremise
@@ -6,18 +6,13 @@ import Blanc.Chain.TokenPremise
 /-!
 # Owed (Jaune J2): a static call keeps what a token's reader reads
 
-Goal `blanc-uniswap-line-v1`, episode mac-uni-owed-a-20261128. History part D lists
-`StaticBalanceKeptStatement` among its owed facts (`OwedFacts`,
-`Blanc/Uniswap/V4/Proof/SolvencyStatements.lean` on `claude/blanc-uniswap-line-v1-hist` at
-`ee508763`). That module is not on this branch, so its statement is copied here verbatim, in the
-namespace `Blanc.V4.Proof.Owed` (so the two do not clash when the branches meet; the bodies are
-identical, so either name proves the other by `id`).
+This module discharges the static-balance obligation in `SolvencyStatements.lean`.
 
 **Verdicts.**
 
 * `allStaticProtectedKept` (proved, unconditionally): every frame satisfies the interface's
   antecedent `AllStaticProtectedKept`. This discharges the third conjunct of part E's owed
-  `ManagerFramesStatement` and the `AllStaticProtectedKept` antecedent wherever it appears.
+  `KeptManagerFramesStatement` and the `AllStaticProtectedKept` antecedent wherever it appears.
 * `StaticBalanceKeptStatement` as written: **proved** for histories (`Owed.static_balance_kept`,
   episode mac-uni-owed-b-20261128), from the history invariant and the static-subtree walk of
   `Blanc/Chain/StaticSubtree.lean` (`history_static_storage`). The rest of this item records why
@@ -50,15 +45,6 @@ theorem allStaticProtectedKept (F : Frame.Run.Node) : AllStaticProtectedKept F :
   exact call_static_keeps hc hst hres
 
 namespace Owed
-
-/-- **Part D's owed fact, verbatim** (`Blanc.V4.Proof.StaticBalanceKeptStatement` on the history
-branch): a static child that succeeds, inside a history, returns a world in which every account the
-token reads has the storage of the child's entered world. Proved below (`static_balance_kept`). -/
-def StaticBalanceKeptStatement : Prop :=
-  ∀ (hist : History) (c : Token) (j : hist.Place) (v : Frame.Run.Visit) (sp : Spawn),
-    (hist.pt j).visit = some v → spawnOf v = some sp → sp.child.message.context.isStatic = true →
-    ∀ out gas sg w' sub trail, sp.result = .ok (.success out gas sg w' sub trail) →
-      ∀ a ∈ c.reads, ∀ k, (w'.state.get a).storage.get k = (sp.child.enteredWorld.state.get a).storage.get k
 
 /-- **The corrected form**: as `StaticBalanceKeptStatement`, for the read accounts protected
 (nonzero nonce or nonempty code) in the child's entered world. -/

@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.SolvencyTransport
+import Blanc.Uniswap.V4.Proof.OwedCreator
 import Blanc.Chain.ScanUndoPlaces
 import Blanc.Chain.Rollback
 
@@ -15,11 +16,8 @@ is a return boundary reached by an undoing (the child the call at its site ran d
   counted as unposted is the same, what transfers in progress may take drops by the site's
   allowance, and the stack's lock facts carry over (`stackLocks_undo`, `effUnposted_undo`,
   `inProgress_undo`);
-* the world at `b` has the site's transient storage and, but for an undone **creation**, every
-  account's storage and balance as at the site (`Blanc.Chain.undo_world`); for a creation by an
-  account without code, H7 says nothing about that account's storage. `CreatorCoded` asks that the
-  accounts the invariant reads (the manager, and for a token the accounts holding its balances)
-  hold code when they create; it is the one premise these steps add (see the report);
+* the world at `b` has the site's transient storage and every account's storage and balance
+  (`undo_accounts_all`, including a discarded creation);
 * the invariants are then carried by `solvInvToken_transport`, `solvInvEther_transport`,
   `ghostInv_transport` (`stepUndoChild_token`, `stepUndoChild_ether`, `stepUndoChild_ghost`).
 
@@ -35,17 +33,6 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.V4
 
 open Classical
-
-/-- **Creators among the read accounts hold code**: at a kept call site whose spawn is a creation
-by one of `accts`, that account holds code. (H7 keeps a creator's storage across an undone
-creation only when it holds code: Jaune's nonce increment on a code-less account could in
-principle erase it; Jaune's create guard `nonce ≠ UInt64.max` excludes the erasure, but the
-closure H7 is proved by does not see the guard.) -/
-def CreatorCoded (accts : Address → Prop) : Prop :=
-  ∀ (hist : History) (j : hist.Place) (v : Frame.Run.Visit) (sp : Spawn), (hist.pt j).kept = true →
-    (hist.pt j).visit = some v → spawnOf v = some sp → sp.child.message.kind = .create →
-    accts v.node.start.context.recipient →
-    ((hist.world j).state.get v.node.start.context.recipient).code.size ≠ 0
 
 /-! ## The scan at an undone child -/
 
@@ -181,29 +168,28 @@ theorem undo_site {hist : History} {p a b : hist.Place} (hr : ManagerRooted hist
 
 /-! ## The world at an undone child -/
 
-/-- The accounts the undoing keeps: every account but the site's own, and the site's own when the
-child is a call or, for a creation, when the creator is among `accts` (then it holds code). -/
-theorem undo_accounts {accts : Address → Prop} (hcc : CreatorCoded accts) {hist : History} {a b : hist.Place}
-    {w : Frame.Run.Visit} {f : Frame} {cr : Frame.Running} {raw : Except Fault Frame.Exit} {pc : Nat}
-    {st : Frame.State} (hva : (hist.pt a).visit = some w) (hhead : w.node.head = .callRan f cr raw pc st)
-    (hcom : Frame.settlementCommits f raw = false) (hka : (hist.pt a).kept = true)
-    (hwa : hist.world a = w.node.start.state.world) (hwb : hist.world b = st.world) :
-    (hist.world b).transientStorage = (hist.world a).transientStorage ∧
-      ∀ x, accts x → ((hist.world b).state.get x).storage = ((hist.world a).state.get x).storage ∧
-        ((hist.world b).state.get x).balance = ((hist.world a).state.get x).balance := by
-  obtain ⟨h1, h2⟩ := undo_world hhead hcom
-  have hsp : spawnOf w = some ⟨f, raw >>= settle f, false, Frame.settlementCommits f raw⟩ := by
-    unfold spawnOf; rw [hhead]
-  rw [hwa, hwb]
-  refine ⟨h1, fun x hx => h2 x ?_⟩
-  by_cases hxr : x = w.node.start.context.recipient
-  · rcases hk : f.message.kind with _ | _
-    · exact Or.inl rfl
-    · refine Or.inr (Or.inr ?_)
-      have := hcc hist a w _ hka hva hsp hk (hxr ▸ hx)
-      rw [hwa] at this
-      exact this
-  · exact Or.inr (Or.inl hxr)
+/-- **An undone child keeps every nonempty code** of the call site (H7, `restore_skip`). -/
+theorem undo_code {n : Frame.Run.Node} {f : Frame} {cr : Frame.Running} {raw : Except Fault Frame.Exit}
+    {pc : Nat} {st : Frame.State} (hh : n.head = .callRan f cr raw pc st)
+    (hc : Frame.settlementCommits f raw = false) {x : Address}
+    (hx : (n.start.state.world.state.get x).code.size ≠ 0) :
+    (st.world.state.get x).code = (n.start.state.world.state.get x).code := by
+  obtain ⟨-, h2, h3⟩ := restore_skip n f cr raw pc st hh hc
+  by_cases hr : x = n.start.context.recipient
+  · subst hr; exact (h3 hx).2.1
+  · rw [h2 x hr]
+
+/-- The manager's code persists across an undone child. -/
+theorem undo_coded {hist : History} {a b : hist.Place} {w : Frame.Run.Visit} {f : Frame} {cr : Frame.Running}
+    {raw : Except Fault Frame.Exit} {pc : Nat} {st : Frame.State}
+    (hhead : w.node.head = .callRan f cr raw pc st) (hcom : Frame.settlementCommits f raw = false)
+    (hwa : hist.world a = w.node.start.state.world) (hwb : hist.world b = st.world)
+    (ha : ManagerCoded hist a) : ManagerCoded hist b := by
+  refine ha.of_code ?_
+  have hs := ha.size_ne
+  rw [hwa] at hs ⊢
+  rw [hwb]
+  exact undo_code hhead hcom hs
 
 theorem wordsEq_of_accounts {w w' : World} (ht : w'.transientStorage = w.transientStorage)
     (hs : (w'.state.get manager).storage = (w.state.get manager).storage) : WordsEq w w' := by
@@ -214,33 +200,33 @@ theorem wordsEq_of_accounts {w w' : World} (ht : w'.transientStorage = w.transie
 /-! ## The steps -/
 
 /-- **The token step at an undone child** (row 5, a return boundary). -/
-theorem stepUndoChild_token {c : Token} (hcc : CreatorCoded fun x => x = manager ∨ x ∈ c.reads)
+theorem stepUndoChild_token {c : Token}
     (hO : OwedFacts) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (hc : (hist.pt b).closes = true) (hres : (hist.pt b).restored = true) : TokenStepFrom hist c p q a b L := by
   intro hr hpa ha hnext hbq _ hs inv
   obtain ⟨w, f, cr, raw, pc, st, hva, hhead, hcom, hka, hwa, hwb, hof, hsc⟩ := undo_site hr hpa ha hnext hc hres
   have hab := le_of_lt hnext.1
-  obtain ⟨ht, hacc⟩ := undo_accounts hcc hva hhead hcom hka hwa hwb
-  have hw : WordsEq (hist.world a) (hist.world b) := wordsEq_of_accounts ht (hacc manager (Or.inl rfl)).1
+  obtain ⟨ht, hacc⟩ := undo_accounts_all hist a b w f cr raw pc st hva hhead hcom hka hwa hwb
+  have hw : WordsEq (hist.world a) (hist.world b) := wordsEq_of_accounts ht (hacc manager).1
   have hbal : c.balance (hist.world b) manager = c.balance (hist.world a) manager := by
-    rw [c.balance_local (hist.world b) (hist.world a) fun x hx k => by rw [(hacc x (Or.inr hx)).1]]
+    rw [c.balance_local (hist.world b) (hist.world a) fun x _ k => by rw [(hacc x).1]]
   have hU := hsc c.addr fun w => c.balance w manager
   exact solvInvToken_transport hab inv hw (freshIn_seeded hr hpa hab hbq hs inv.kept)
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa))
     (stackLocks_undo hU inv.locks (locked_words hw) hof) (le_of_eq (effUnposted_undo hU c.addr))
-    (inProgress_undo hU) (le_of_eq hbal.symm)
+    (inProgress_undo hU) (le_of_eq hbal.symm) (undo_coded hhead hcom hwa hwb inv.code)
 
 /-- **The ether step at an undone child.** -/
-theorem stepUndoChild_ether (hcc : CreatorCoded fun x => x = manager) (hO : OwedFacts) {hist : History}
+theorem stepUndoChild_ether (hO : OwedFacts) {hist : History}
     {p q a b : hist.Place} {L : Finset Bytes} (hc : (hist.pt b).closes = true)
     (hres : (hist.pt b).restored = true) : EtherStepFrom hist p q a b L := by
   intro hr hpa ha hnext hbq _ hs inv
   obtain ⟨w, f, cr, raw, pc, st, hva, hhead, hcom, hka, hwa, hwb, hof, hsc⟩ := undo_site hr hpa ha hnext hc hres
   have hab := le_of_lt hnext.1
-  obtain ⟨ht, hacc⟩ := undo_accounts hcc hva hhead hcom hka hwa hwb
-  have hw : WordsEq (hist.world a) (hist.world b) := wordsEq_of_accounts ht (hacc manager rfl).1
+  obtain ⟨ht, hacc⟩ := undo_accounts_all hist a b w f cr raw pc st hva hhead hcom hka hwa hwb
+  have hw : WordsEq (hist.world a) (hist.world b) := wordsEq_of_accounts ht (hacc manager).1
   have hbal : etherBalance (hist.world b) = etherBalance (hist.world a) := by
-    unfold etherBalance State.balance; rw [(hacc manager rfl).2]
+    unfold etherBalance State.balance; rw [(hacc manager).2]
   have hU := hsc 0 etherBalance
   have hvb : (hist.pt b).visit = none :=
     (exit_point_shape hist b.val (hist.pt b) (getElem?_pt hist b) hc).2
@@ -249,19 +235,20 @@ theorem stepUndoChild_ether (hcc : CreatorCoded fun x => x = manager) (hO : Owed
   exact solvInvEther_transport hab inv hw (freshIn_seeded hr hpa hab hbq hs inv.kept)
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa))
     (stackLocks_undo hU inv.locks (locked_words hw) hof) (le_of_eq (effUnposted_undo hU 0))
-    (by rw [hfl]; exact Nat.zero_le _) (le_of_eq hbal.symm)
+    (by rw [hfl]; exact Nat.zero_le _) (le_of_eq hbal.symm) (undo_coded hhead hcom hwa hwb inv.code)
 
 /-- **The ghost step at an undone child.** -/
-theorem stepUndoChild_ghost (hcc : CreatorCoded fun x => x = manager) (hO : OwedFacts) {hist : History}
+theorem stepUndoChild_ghost (hO : OwedFacts) {hist : History}
     {p q a b : hist.Place} {L : Finset Bytes} (hc : (hist.pt b).closes = true)
     (hres : (hist.pt b).restored = true) : GhostStepFrom hist p q a b L := by
   intro hr hpa ha hnext hbq hs inv
   obtain ⟨w, f, cr, raw, pc, st, hva, hhead, hcom, hka, hwa, hwb, -, -⟩ := undo_site hr hpa ha hnext hc hres
   have hab := le_of_lt hnext.1
-  obtain ⟨ht, hacc⟩ := undo_accounts hcc hva hhead hcom hka hwa hwb
-  exact ghostInv_transport hab inv (wordsEq_of_accounts ht (hacc manager rfl).1)
+  obtain ⟨ht, hacc⟩ := undo_accounts_all hist a b w f cr raw pc st hva hhead hcom hka hwa hwb
+  exact ghostInv_transport hab inv (wordsEq_of_accounts ht (hacc manager).1)
     (freshIn_seeded hr hpa hab hbq hs inv.kept)
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa))
+    (undo_coded hhead hcom hwa hwb inv.code)
 
 /-! ## A root's rollback -/
 
@@ -312,7 +299,7 @@ theorem stepRollback_token (hO : OwedFacts) {hist : History} {c : Token} {p q a 
   have hab := le_of_lt hnext.1
   exact solvInvToken_outside hr hpa hab hbq hs
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa)) inv hoa hob
-    (by rw [hw]; exact WordsEq.refl _) (by rw [hw])
+    (by rw [hw]; exact WordsEq.refl _) (by rw [hw]) (inv.code.of_code (by rw [hw]))
 
 /-- **The ether step at a rollback.** -/
 theorem stepRollback_ether (hO : OwedFacts) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
@@ -322,7 +309,7 @@ theorem stepRollback_ether (hO : OwedFacts) {hist : History} {p q a b : hist.Pla
   have hab := le_of_lt hnext.1
   exact solvInvEther_outside hr hpa hab hbq hs
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa)) inv hoa hob
-    (by rw [hw]; exact WordsEq.refl _) (by rw [hw])
+    (by rw [hw]; exact WordsEq.refl _) (by rw [hw]) (inv.code.of_code (by rw [hw]))
 
 /-- **The ghost step at a rollback.** -/
 theorem stepRollback_ghost (hO : OwedFacts) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
@@ -332,31 +319,30 @@ theorem stepRollback_ghost (hO : OwedFacts) {hist : History} {p q a b : hist.Pla
   have hab := le_of_lt hnext.1
   exact ghostInv_outside hr hpa hab hbq hs
     (parseZero_seeded hr hpa (le_trans hab hbq) hs inv.kept (hO.1.2.2.2 hist p a hr hpa)) inv
-    (by rw [hw]; exact WordsEq.refl _)
+    (by rw [hw]; exact WordsEq.refl _) (inv.code.of_code (by rw [hw]))
 
 /-! ## The undo step, whole -/
 
-/-- **`StepUndoTokenStatement` from the creators' code**: an undoing is an undone child's return
+/-- **The token undo step**: an undoing is an undone child's return
 boundary or a rollback. -/
-theorem stepUndo_token (hcc : ∀ c : Token, CreatorCoded fun x => x = manager ∨ x ∈ c.reads) :
-    StepUndoTokenStatement := by
+theorem stepUndo_token : StepUndoTokenStatement := by
   intro _ hO hist c p q a b L _ hres
   cases hc : (hist.pt b).closes
   · exact stepRollback_token hO hc hres
-  · exact stepUndoChild_token (hcc c) hO hc hres
+  · exact stepUndoChild_token hO hc hres
 
-/-- **`StepUndoEtherStatement` from the manager's code at its creations.** -/
-theorem stepUndo_ether (hcc : CreatorCoded fun x => x = manager) : StepUndoEtherStatement := by
+/-- **The ether undo step.** -/
+theorem stepUndo_ether : StepUndoEtherStatement := by
   intro _ hO hist p q a b L _ hres
   cases hc : (hist.pt b).closes
   · exact stepRollback_ether hO hc hres
-  · exact stepUndoChild_ether hcc hO hc hres
+  · exact stepUndoChild_ether hO hc hres
 
 /-- The ghost's undo step. -/
-theorem stepUndo_ghost (hcc : CreatorCoded fun x => x = manager) (hO : OwedFacts) {hist : History}
+theorem stepUndo_ghost (hO : OwedFacts) {hist : History}
     {p q a b : hist.Place} {L : Finset Bytes} (hres : (hist.pt b).restored = true) : GhostStepFrom hist p q a b L := by
   cases hc : (hist.pt b).closes
   · exact stepRollback_ghost hO hc hres
-  · exact stepUndoChild_ghost hcc hO hc hres
+  · exact stepUndoChild_ghost hO hc hres
 
 end Blanc.V4.Proof

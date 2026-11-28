@@ -5,9 +5,7 @@ import Blanc.Uniswap.V4.Proof.SolvencyInterface
 # The walk side's bytecode facts for F4, as instances of the solvency interface's statements
 
 Instances of the code-fact Props of `Blanc/Uniswap/V4/Proof/SolvencyInterface.lean` (section 4),
-from `WalkCore`. The fee-accrual interface's versions are in `FeeWalkFacts` (its
-`ManagerEntryNotCallStatement` has the same name as this file's target, so the two interfaces
-cannot be imported together).
+from `WalkCore`. The fee-accrual proof also uses the entry fact.
 
 * `solvency_entryNotCall : ManagerEntryNotCallStatement` (as stated);
 * `solvency_resumeNotCall : ManagerResumeNotCallStatement` (as stated, for every manager frame,

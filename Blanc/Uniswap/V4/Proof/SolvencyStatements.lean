@@ -22,8 +22,8 @@ reads zero" argument. The seeds come first so that a segment's preimages append 
 **The strengthened invariant** (part D2's finding 2, accepted): besides the backing inequality, the
 lock facts and the kept words, the invariant carries `StackLocks`, entry by entry over the scan's
 stack: (i) while locked, every open entry and every just-closed entry that is not a marker has no
-pending after-hook amount; (ii) below an open entry whose child is a manager frame entered locked,
-no entry has a pending amount; (iii) with no manager frame open the manager is locked, and the
+pending after-hook amount; (ii) at and below an open entry whose child is a manager frame entered
+locked, no entry has a pending amount (the entry itself included since part D6); (iii) with no manager frame open the manager is locked, and the
 outermost open manager frame opened from `p` on was entered locked. Part D's `lockedQuiet` is (i)
 summed (`effUnposted_locked`).
 
@@ -123,10 +123,12 @@ structure StackLocks (hist : History) (tok : Address) (bal : World → Nat) (p q
   /-- (i) While locked, no counted entry has a pending after-hook amount, in any currency. -/
   lockedPending : Locked (hist.world q) →
     ∀ e ∈ counted (scan hist tok bal p q), ∀ c, pendingAmount c e = 0
-  /-- (ii) Below an open entry whose child is a manager frame entered locked, no open entry has a
-  pending amount. -/
+  /-- (ii) At and below an open entry whose child is a manager frame entered locked, no open entry
+  has a pending amount (the entry itself included: part D6, the master's ruling on the segment
+  unit's finding that clause (ii) over the entries strictly below is not inductive at a relocking
+  segment). -/
   belowLocked : ∀ (i : Nat) (e : Open), (scan hist tok bal p q).stack[i]? = some e → MgrChildLocked e →
-    ∀ e' ∈ (scan hist tok bal p q).stack.drop (i + 1), ∀ c, pendingAmount c e' = 0
+    ∀ e' ∈ (scan hist tok bal p q).stack.drop i, ∀ c, pendingAmount c e' = 0
   /-- (iii) With no frame running as the manager open, the manager is locked. -/
   noFrameLocked : (∀ ctx ∈ (hist.pt q).openFrames, RunsAs manager ctx = false) → Locked (hist.world q)
   /-- (iii) An open entry opened from `p` on whose child is a manager frame and that no manager
@@ -135,10 +137,17 @@ structure StackLocks (hist : History) (tok : Address) (bal : World → Nat) (p q
     MgrChild e → (∀ e' ∈ (scan hist tok bal p q).stack.drop i, RunsAs manager e'.siteCtx = false) →
     Locked e.sp.child.checkpoint.world
 
+/-- **The manager's code persists** (part D4's finding 1, the master's ruling 1): at `q` the
+manager's account holds the deployed runtime, so it is protected (J1, J9 and H7 at the transitions
+of other frames need that at every step's start). -/
+def ManagerCoded (hist : History) (q : hist.Place) : Prop :=
+  (hist.world q).state.getCode manager = managerCode
+
 /-- **The induction's invariant for a token** at a boundary `q` (the ledger started at `p`, seeds
 `L`). -/
 structure SolvInvToken (hist : History) (c : Token) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) :
     Prop where
+  code : ManagerCoded hist q
   kept : UnattributedKept hist p q
   lock : LockFacts hist p L q
   locks : StackLocks hist c.addr (fun w => c.balance w manager) p q
@@ -148,6 +157,7 @@ structure SolvInvToken (hist : History) (c : Token) (p : hist.Place) (L : Finset
 
 /-- **The induction's invariant for ether** at a boundary `q`. -/
 structure SolvInvEther (hist : History) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) : Prop where
+  code : ManagerCoded hist q
   kept : UnattributedKept hist p q
   lock : LockFacts hist p L q
   locks : StackLocks hist 0 etherBalance p q
@@ -157,6 +167,7 @@ structure SolvInvEther (hist : History) (p : hist.Place) (L : Finset Bytes) (q :
 /-- **The ghost's invariant** (for fee accrual): the kept words and a ghost related to the world
 over the seeded preimages. No token and no ether premise is needed for it. -/
 structure GhostInv (hist : History) (p : hist.Place) (L : Finset Bytes) (q : hist.Place) : Prop where
+  code : ManagerCoded hist q
   kept : UnattributedKept hist p q
   ghost : ∃ G : Ghost, RelOn (seeded hist p L q) (hist.world q) G
 

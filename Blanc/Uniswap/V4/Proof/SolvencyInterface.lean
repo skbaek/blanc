@@ -163,7 +163,7 @@ def ManagerCodeStatement : Prop :=
     (hist.pt j).visit = some v → RunsAs manager v.node.start.context = true →
     v.node.start.context.code = managerCode
 
-/-- **The manager's first step is not a call** (`managerCode` begins with `PUSH1 0x80`). So a
+/-- **The manager's first step is not a call** (`managerCode` begins with `PUSH1 0xa0`). So a
 frame's entry segment is never also a finished-at-entry call's segment. -/
 def ManagerEntryNotCallStatement : Prop :=
   ∀ F : Frame.Run.Node, ManagerFrame F → IsCallNode F = false
