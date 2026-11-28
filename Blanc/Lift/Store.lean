@@ -1086,6 +1086,65 @@ theorem spineSeg_step_non_sstore {nd nx : Frame.Run.Node} {op : Op} {endN : Opti
   · exact False.elim (not_isSStore_of_code_ne (by rw [hop]; intro heq; exact hne (Option.some.inj heq)) hst)
   · exact (hnext.1 hend) w hw hst
 
+/-- An optional frame-spine origin for continuation proofs that need to identify the
+executed instructions. Walks without an origin keep the ordinary `SpineSeg` interface. -/
+class SpineOrigin where
+  root : Option Frame.Run.Node
+
+instance : SpineOrigin := ⟨none⟩
+
+/-- A located node's spine is a suffix of the selected frame spine. -/
+def SpineOrigin.At (o : SpineOrigin) (nd : Frame.Run.Node) : Prop :=
+  ∀ root, o.root = some root → Frame.Run.spine nd.run <:+ Frame.Run.spine root.run
+
+theorem SpineOrigin.At.next {o : SpineOrigin} {nd nx : Frame.Run.Node} (h : o.At nd)
+    (hn : nd.parentNext = some nx) : o.At nx := by
+  intro root hr
+  have hnd := h root hr
+  rw [spine_of_parentNext_some hn] at hnd
+  exact (List.suffix_cons _ _).trans hnd
+
+/-- Returning from a lifted internal call preserves its place on the enclosing frame spine. -/
+theorem SFunc.RunSpine.returnAt {o : SpineOrigin} {c : Cert} {nd mid : Frame.Run.Node}
+    {f : SFunc} (hs : SFunc.RunSpine c nd f (some mid)) (ha : o.At nd) : o.At mid := by
+  generalize hend : (some mid : Option Frame.Run.Node) = endN at hs
+  induction hs generalizing mid with
+  | zero _ _ hpn _ _ ih | succ _ _ _ _ hpn _ _ ih | toZero _ _ hpn _ _ ih
+  | toSucc _ _ _ _ _ hpn _ _ ih | next _ _ hpn _ _ ih | dest _ hpn _ _ ih
+  | jump _ _ _ hpn _ _ ih | pcAt _ _ hpn _ _ _ ih => exact ih (ha.next hpn) hend
+  | ret _ _ hpn _ => cases hend; exact ha.next hpn
+  | last | callHalt => cases hend
+  | callRet _ _ _ _ hpn _ _ _ _ ih1 ih2 => exact ih2 (ih1 (ha.next hpn) rfl) hend
+
+/-- A segment proof whose continuation can use the fact that its node is on the chosen spine. -/
+@[reducible] def SpineSegAt [o : SpineOrigin] (P Q : Frame.Run.Node → Prop) (nd : Frame.Run.Node)
+    (endN : Option Frame.Run.Node) : Prop :=
+  match o.root with
+  | none => SpineSeg P Q nd endN
+  | some _ => o.At nd → SpineSeg P Q nd endN
+
+theorem SpineSegAt.of_at [o : SpineOrigin] {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+    {P Q : Frame.Run.Node → Prop} (h : o.At nd → SpineSeg P Q nd endN) :
+    SpineSegAt P Q nd endN := by
+  unfold SpineSegAt
+  cases he : o.root with
+  | none => exact h fun _ hr => by rw [he] at hr; cases hr
+  | some => exact h
+
+theorem SpineSegAt.run [o : SpineOrigin] {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+    {P Q : Frame.Run.Node → Prop} (h : SpineSegAt P Q nd endN) (ha : o.At nd) :
+    SpineSeg P Q nd endN := by
+  unfold SpineSegAt at h
+  cases he : o.root with
+  | none => rw [he] at h; exact h
+  | some => rw [he] at h; exact h ha
+
+theorem SpineSegAt.step_non_sstore [o : SpineOrigin] {nd nx : Frame.Run.Node}
+    {op : Op} {endN : Option Frame.Run.Node} {P Q : Frame.Run.Node → Prop}
+    (hop : nd.start.context.code.getOp nd.start.pc = some op) (hne : op ≠ .next (.plain .sstore))
+    (hpn : nd.parentNext = some nx) (h : SpineSegAt P Q nx endN) : SpineSegAt P Q nd endN :=
+  SpineSegAt.of_at fun ha => spineSeg_step_non_sstore hop hne hpn (SpineSegAt.run h (ha.next hpn))
+
 /-- Decides conservatively whether a non-jump instruction keeps the frame's world. -/
 def nextOpPreservesWorld : NextOp → Bool
   | .push .. => true
@@ -1214,7 +1273,7 @@ theorem SFunc.RunSpine.world_eq_of_entry {c : Cert} {mask : List Bool} {k : Nat}
 /-- `SSTORE` with the world carried: the stored word is read back at its key, every other key of the
 recipient, every other account and the transient storage keep their words. The store node itself
 must satisfy `P`. -/
-theorem cpsW_sstore {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
+theorem cpsW_sstore [o : SpineOrigin] {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {slot val : U256} {rest : List U256}
     {mem : Memory} {W : Jaune.World}
     (hs : SFunc.RunSpine c nd (.next (.plain .sstore) f) endN)
@@ -1228,15 +1287,17 @@ theorem cpsW_sstore {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option 
         (Jaune.State.get W.state ctx.recipient).storage.get k') →
       W'.transientStorage = W.transientStorage →
       (∀ a', a' ≠ ctx.recipient → Jaune.State.get W'.state a' = Jaune.State.get W.state a') →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   cases hs with
   | next hop hrun hpn _ hs' =>
     obtain ⟨hst', hmem', htr, hget, hother, hacc, -⟩ := step_sstore_world hst hrun
     have hc' := (parentNext_ctx hpn).trans hctx
     have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
     subst hctx hw
-    have hnext := k _ _ hs' hc' hst' hm' rfl hget hother htr hacc
+    apply SpineSegAt.of_at
+    intro ha
+    have hnext := SpineSegAt.run (k _ _ hs' hc' hst' hm' rfl hget hother htr hacc) (ha.next hpn)
     refine ⟨fun hend w hw' hwst => ?_, hnext.2⟩
     rw [spine_of_parentNext_some hpn, List.mem_cons] at hw'
     rcases hw' with rfl | hw'
@@ -1244,7 +1305,7 @@ theorem cpsW_sstore {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option 
     · exact (hnext.1 hend) w hw' hwst
 
 /-- Jump-free stepping with the world: `cpsW_jump`. -/
-theorem cpsW_jump {c : Cert} {nd : Frame.Run.Node} {jIdx : Nat} {endN : Option Frame.Run.Node}
+theorem cpsW_jump [o : SpineOrigin] {c : Cert} {nd : Frame.Run.Node} {jIdx : Nat} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {d : U256} {rest : List U256} {mem : Memory}
     {W : Jaune.World}
     (hs : SFunc.RunSpine c nd (.jump jIdx) endN) (hctx : nd.start.context = ctx)
@@ -1252,8 +1313,8 @@ theorem cpsW_jump {c : Cert} {nd : Frame.Run.Node} {jIdx : Nat} {endN : Option F
     (hw : nd.start.state.world = W)
     (k : ∀ nx g, c.prog[jIdx]? = some g → SFunc.RunSpine c nx g endN → nx.start.context = ctx →
       nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      nx.start.state.world = W → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   cases hs with
   | jump d' hg hop hpn pb hs' =>
     have hc' := (parentNext_ctx hpn).trans hctx
@@ -1261,11 +1322,11 @@ theorem cpsW_jump {c : Cert} {nd : Frame.Run.Node} {jIdx : Nat} {endN : Option F
     rw [hst, List.singleton_append] at hpb
     have hs1 : _ := (List.cons.inj hpb).2.symm
     have hm1 : _ := fun j => (congrArg (fun m => m.byteAt j) (PopBurn.memory_eq pb)).trans (hmem j)
-    exact spineSeg_step_non_sstore hop (by intro h; cases h) hpn
+    exact SpineSegAt.step_non_sstore hop (by intro h; cases h) hpn
       (k _ _ hg hs' hc' hs1 hm1 ((PopBurn.world_eq pb).trans hw))
 
 /-- `branchTo` (a conditional jump to an entry) with the world carried. -/
-theorem cpsW_branchTo {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {kIdx : Nat}
+theorem cpsW_branchTo [o : SpineOrigin] {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {kIdx : Nat}
     {endN : Option Frame.Run.Node} {P Q : Frame.Run.Node → Prop} {ctx : CallContext}
     {d w : U256} {rest : List U256} {mem : Memory} {W : Jaune.World}
     (hs : SFunc.RunSpine c nd (.branchTo f kIdx) endN) (hctx : nd.start.context = ctx)
@@ -1273,11 +1334,11 @@ theorem cpsW_branchTo {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {kIdx : Nat}
     (hw : nd.start.state.world = W)
     (kz : ∀ nx, w = 0 → SFunc.RunSpine c nx f endN → nx.start.context = ctx →
       nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → SpineSeg P Q nx endN)
+      nx.start.state.world = W → SpineSegAt P Q nx endN)
     (knz : ∀ nx g, w ≠ 0 → c.prog[kIdx]? = some g → SFunc.RunSpine c nx g endN →
       nx.start.context = ctx → nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      nx.start.state.world = W → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   cases hs with
   | toZero d' hop hpn pb hs' =>
     have hc' := (parentNext_ctx hpn).trans hctx
@@ -1286,7 +1347,7 @@ theorem cpsW_branchTo {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {kIdx : Nat}
     obtain ⟨_, hwr⟩ := List.cons.inj hpb
     obtain ⟨hw0, hst'⟩ := List.cons.inj hwr
     have hm1 : _ := fun j => (congrArg (fun m => m.byteAt j) (PopBurn.memory_eq pb)).trans (hmem j)
-    exact spineSeg_step_non_sstore hop (by intro h; cases h) hpn
+    exact SpineSegAt.step_non_sstore hop (by intro h; cases h) hpn
       (kz _ hw0 hs' hc' hst'.symm hm1 ((PopBurn.world_eq pb).trans hw))
   | toSucc d' w' hwnz hg hop hpn pb hs' =>
     have hc' := (parentNext_ctx hpn).trans hctx
@@ -1295,11 +1356,11 @@ theorem cpsW_branchTo {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {kIdx : Nat}
     obtain ⟨_, hwr⟩ := List.cons.inj hpb
     obtain ⟨hweq, hst'⟩ := List.cons.inj hwr
     have hm1 : _ := fun j => (congrArg (fun m => m.byteAt j) (PopBurn.memory_eq pb)).trans (hmem j)
-    exact spineSeg_step_non_sstore hop (by intro h; cases h) hpn
+    exact SpineSegAt.step_non_sstore hop (by intro h; cases h) hpn
       (knz _ _ (by rw [hweq]; exact hwnz) hg hs' hc' hst'.symm hm1 ((PopBurn.world_eq pb).trans hw))
 
 /-- A three-argument word operation (`addmod`, `mulmod`) with the world carried. -/
-theorem cpsW_ternary {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
+theorem cpsW_ternary [o : SpineOrigin] {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {mem : Memory} {W : Jaune.World}
     {op : PlainOp} {fn : U256 → U256 → U256 → U256} {cost : Nat} {x y z : U256}
     {rest : List U256} (hne : op ≠ .sstore) (hf : PlainOp.family op = .word (.ternary fn cost))
@@ -1308,14 +1369,14 @@ theorem cpsW_ternary {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option
     (hw : nd.start.state.world = W)
     (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
       nx.start.state.stack = fn x y z :: rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      nx.start.state.world = W → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   cases hs with
   | next hop hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_ternary hf hst hrun
     have hc' := (parentNext_ctx hpn).trans hctx
     have hm' : _ := fun j => (congrArg (fun m => m.byteAt j) hmem').trans (hmem j)
-    exact spineSeg_step_non_sstore hop (fun h => hne (by cases h; rfl)) hpn
+    exact SpineSegAt.step_non_sstore hop (fun h => hne (by cases h; rfl)) hpn
       (k _ hs' hc' hst' hm' (hw'.trans hw))
 
 end Blanc.Lift

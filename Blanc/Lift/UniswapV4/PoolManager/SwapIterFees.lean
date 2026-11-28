@@ -15,6 +15,8 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 open Jaune Blanc.Lift Blanc.Lift.WordBits Jaune.WordRepresentation
 open Blanc.CL Blanc.CL.SwapMath
 
+variable [origin : SpineOrigin]
+
 theorem toNat_add_eq_addW (a b : U256) : (a + b).toNat = addW a.toNat b.toNat := by
   rw [toNat_add_lt]; rfl
 
@@ -45,8 +47,8 @@ theorem seg98 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       MemHas M' f2 f9 f11 { mv with fee := fee' } →
       f7'.toNat = addW atp (protocolPart pf sf ain fee) →
       fee'.toNat = lpPart pf sf ain fee →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   have hA := L.addrs
   have L0 := L
   obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := L
@@ -129,8 +131,8 @@ theorem seg99 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.state.memory.ByteEq M' → nx.start.state.world = W →
       MemHas M' f2 f9 f11 { mv with fg := fg' } →
       fg'.toNat = (if 0 < Lq then addW fg (growthCredit fee Lq) else fg) →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   have hA := L.addrs
   have L0 := L
   obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := L

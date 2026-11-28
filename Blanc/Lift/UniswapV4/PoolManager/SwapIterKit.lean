@@ -14,6 +14,8 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift
 
+variable [origin : SpineOrigin]
+
 theorem entriesNoSStore_world_ok : entriesNoSStore cert.prog noWorldWriteMask = true := by
   decide +kernel
 
@@ -33,8 +35,8 @@ theorem cpsW_call_rule {nd : Frame.Run.Node} {kIdx : Nat} {g f : SFunc}
     (hmem : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (k : ∀ nx r, R r → SFunc.RunSpine cert nx f endN → nx.start.context = ctx →
       nx.start.state.stack = r :: rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN :=
+      nx.start.state.world = W → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN :=
   cpsW_callNext (Qk := fun _ mid => ∃ r, R r ∧ mid.start.state.stack = r :: rest ∧
       mid.start.state.memory.ByteEq mem) hmk hs hctx hst hmem hw
     (fun nx g' endK hg' hs' hc' hst' hm' => by

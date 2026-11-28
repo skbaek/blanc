@@ -17,6 +17,8 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 open Jaune Blanc.Lift Blanc.Lift.WordBits Jaune.WordRepresentation
 open Blanc.CL Blanc.CL.SwapMath Blanc.CL.TickMath Blanc.CL.SqrtPriceMath
 
+variable [origin : SpineOrigin]
+
 /-! ### The crossed tick's record: its key, its words, and the storage after the two stores -/
 
 theorem keccak_two (M : Memory) (a b : U256) :
@@ -131,8 +133,8 @@ theorem seg101 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.state.memory.ByteEq M' → nx.start.state.world = W →
       MemHas M' f2 f9 f11 { mv with tick := T' } →
       wrapI 24 T'.toNat = (if zf then wrapI 24 (tn - 1) else tn) →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   have hA := L.addrs
   have L0 := L
   obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := L
@@ -216,8 +218,8 @@ theorem seg100 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       StorageRelOn S W' ctx.recipient f10 v s'.ticks →
       WorldStep (base.sqrtPrice = pNext ∧ init = true) ctx.recipient
         [tickWord f10 (wordOfInt tn) 1, tickWord f10 (wordOfInt tn) 2] W W' →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   have hA := L.addrs
   have L0 := L
   obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := L

@@ -6059,6 +6059,8 @@ every shared module with its own summary and the branches that cite it.
   `FrameStore`, `SpineSStoreP`, computable `entriesNoSStore`/`entriesNoMemWriteOnRet`/`entriesNoWorldWrite`
   (`SFunc.RunSpine.world_eq_of_tree`/`world_eq_of_entry`), `SpineSeg` (`spineSeg_step_non_sstore`),
   and world-carrying CPS steppers (`cpsW_sstore`, `cpsW_jump`, `cpsW_branchTo`, `cpsW_ternary`).
+  `SpineSegAt` carries the optional `SpineOrigin` through those steppers.
+  `SFunc.RunSpine.returnAt` transports the same spine-suffix evidence across an internal return.
 - [`Blanc/Lift/SpineOps.lean`](../Blanc/Lift/SpineOps.lean): bound every message and halting
   operation a stopping lifted frame executes itself. `treeHalts` (the companion of
   `treeMessages`) and `progOpsP_of_all` turn two `decide +kernel` checks over the certificate

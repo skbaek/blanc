@@ -12,6 +12,8 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift Blanc.Lift.WordBits Jaune.WordRepresentation
 
+variable [origin : SpineOrigin]
+
 /-- **The loop test at `c190`**: `while (!(amountSpecifiedRemaining == 0 ||
 result.sqrtPriceX96 == params.sqrtPriceLimitX96))`. From the header the run either leaves the loop
 (pc `0x5420`) when the remaining amount `s0` is zero or the price at `s11` equals the limit, or
@@ -28,14 +30,14 @@ theorem loopHeader_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
         s0 :: s1 :: s2 :: s3 :: s4 :: s5 :: s6 :: s7 :: s8 :: s9 :: s10 :: s11 :: rest →
       nx.start.state.memory.ByteEq mem → nx.start.state.world = W →
       (s0 = 0 ∨ U256.and (mem.wordAt s11.toNat) mask160W =
-        U256.and (mem.wordAt (s2 + Bytes.toU256 [96]).toNat) mask160W) → SpineSeg P Q nx endN)
+        U256.and (mem.wordAt (s2 + Bytes.toU256 [96]).toNat) mask160W) → SpineSegAt P Q nx endN)
     (kBody : ∀ nx, SFunc.RunSpine cert nx t_4ae1_c89 endN → nx.start.context = ctx →
       nx.start.state.stack =
         s0 :: s1 :: s2 :: s3 :: s4 :: s5 :: s6 :: s7 :: s8 :: s9 :: s10 :: s11 :: rest →
       nx.start.state.memory.ByteEq mem → nx.start.state.world = W →
       s0 ≠ 0 → U256.and (mem.wordAt s11.toNat) mask160W ≠
-        U256.and (mem.wordAt (s2 + Bytes.toU256 [96]).toNat) mask160W → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+        U256.and (mem.wordAt (s2 + Bytes.toU256 [96]).toNat) mask160W → SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   dsimp only [t_4ad3_c190] at hs
   step_cpsw_all
   apply cpsW_branch hs hc hst hm hw

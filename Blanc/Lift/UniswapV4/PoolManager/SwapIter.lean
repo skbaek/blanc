@@ -1,4 +1,5 @@
 import Blanc.Lift.UniswapV4.PoolManager.SwapIterStepOut
+import Blanc.Lift.UniswapV4.PoolManager.SwapCrossTrace
 
 /-!
 # Slice 3 (`swap`): one iteration of the swap loop on the bytes
@@ -20,6 +21,8 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift Blanc.Lift.WordBits Jaune.WordRepresentation
 open Blanc.CL Blanc.CL.SwapMath Blanc.CL.TickMath
+
+variable [origin : SpineOrigin]
 
 theorem nextInit_fst_bounds (bm : Int → Nat) (t sp : Int) (lte : Bool) :
     -2 ^ 23 ≤ (TickBitmap.nextInitializedTickWithinOneWord bm t sp lte).1 ∧
@@ -88,8 +91,8 @@ theorem segTail97 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     (hpf : (s6.and (Bytes.toU256 [255, 255])).toNat = pf) (hatp : s7.toNat = s.amountToProtocol)
     (hzf : s8 = 0 ↔ q.zeroForOne = true)
     (hS : StorageRelOn S W ctx.recipient s10 v s.ticks) (hAp : PoolHashes S s10)
-    (hInT : nxt.toNat = pN → init = true → tickPreAt s10 tn ∈ S)
-    (hP : nxt.toNat = pN → init = true → ∀ w, IsSStoreNode w →
+    (hInT : nxt.toNat = pN → init = true → SwapReadWitness endN (tickPreAt s10 tn) → tickPreAt s10 tn ∈ S)
+    (hP : nxt.toNat = pN → init = true → tickPreAt s10 tn ∈ S → ∀ w, IsSStoreNode w →
       (SStoreKey w = tickWord s10 (wordOfInt tn) 1 ∨
         SStoreKey w = tickWord s10 (wordOfInt tn) 2) → P w)
     (k : ∀ nx (M' : Memory) (W' : Jaune.World) (s' : SwapState) (s0' s3' s7' : U256),
@@ -97,6 +100,7 @@ theorem segTail97 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.state.stack = s0' :: s1 :: s2 :: s3' :: s4 :: s5 :: s6 :: s7' :: s8 :: s9 :: s10 ::
         s11 :: rest →
       nx.start.state.memory.ByteEq M' → nx.start.state.world = W' →
+      (nxt.toNat = pN → init = true → tickPreAt s10 tn ∈ S) →
       (∃ rc, stepAmounts q ⟨nxt.toNat, ain.toNat, aout.toNat, fee.toNat⟩ s = some rc ∧
         stepTail v q.zeroForOne tn init pN s.sqrtPrice
           (stepBase pf sf s ⟨nxt.toNat, ain.toNat, aout.toNat, fee.toNat⟩ rc) = some s') →
@@ -104,8 +108,8 @@ theorem segTail97 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       (∀ j, IterKept s9 s11 j → M'.byteAt j = mv.out j) →
       WorldStep (nxt.toNat = pN ∧ init = true) ctx.recipient
         [tickWord s10 (wordOfInt tn) 1, tickWord s10 (wordOfInt tn) 2] W W' →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   refine seg97 hs hc hst hm hw L hM rfl rfl rfl fun nx M1 rem' cal' hs hc hst hm hw hM1 hamts => ?_
   have hAm := hamts q ⟨nxt.toNat, ain.toNat, aout.toNat, fee.toNat⟩ s hamt.symm rfl rfl rfl hrem.symm
     hcal.symm
@@ -126,12 +130,21 @@ theorem segTail97 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     rw [toNat_and_mask160, Nat.mod_eq_of_lt hnxt]; rfl
   have hpmLt : base.sqrtPrice < 2 ^ 160 := by
     rw [← hpm, toNat_and_mask160]; exact Nat.mod_lt _ (by decide)
+  apply SpineSegAt.of_at
+  intro hloc
+  have actualTick : nxt.toNat = pN → init = true → tickPreAt s10 tn ∈ S := by
+    intro he hi
+    have hp : nxt.and mask160W = mv.pNext := U256.toNat_inj _ _ (by
+      rw [toNat_and_mask160, Nat.mod_eq_of_lt hnxt, he, hpN])
+    exact hInT he hi ⟨_, _, hloc, hs, crossTick_hashedBefore hs hc hst hm L hM3 hp
+      (hinit.mpr hi) htn (by omega) (by omega)⟩
+  apply SpineSegAt.run (ha := hloc)
   refine seg100 (base := base) (zf := q.zeroForOne) hs hc hst hm hw L hM3 hpm hpmLt hpN hpNLt
     hstart hpriceLt hinit htn htn1 htn2
-    hbfg htick hliq hliqLt hzf hS hAp (fun he hi => hInT he hi) hRules.c158 (fun he hi => hP he hi)
+    hbfg htick hliq hliqLt hzf hS hAp actualTick hRules.c158 (fun he hi => hP he hi (actualTick he hi))
     fun nx M' W' s' T' Lq hs hc hst hm hw htl hM' hT' hLq hLqlt hS' hWK => ?_
   obtain ⟨e1, e2, e3, e4, e5⟩ := stepTail_fields htl
-  refine k nx M' W' s' rem' cal' f7' hs hc hst hm hw ⟨_, hAm, htl⟩ ?_ hM'.out hWK
+  refine k nx M' W' s' rem' cal' f7' hs hc hst hm hw actualTick ⟨_, hAm, htl⟩ ?_ hM'.out hWK
   exact {
     layout := L
     remaining := by rw [e1]; rfl
@@ -185,27 +198,30 @@ theorem swapIter_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     (hR : LoopRel S ctx.recipient W M s0 s2 s3 s5 s6 s7 s8 s9 s10 s11 v q pf sf s)
     (hsp : 1 ≤ v.tickSpacing) (hAp : PoolHashes S s10)
     (hInB : ¬ (s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit) →
-      bitmapPreAt s10 (stepWordPos v q s) ∈ S)
-    (hInT : CrossingIteration v q sf s → tickPreAt s10 (stepTickNext v q s) ∈ S)
-    (hP : CrossingIteration v q sf s → ∀ w, IsSStoreNode w →
+      SwapReadWitness endN (bitmapPreAt s10 (stepWordPos v q s)) → bitmapPreAt s10 (stepWordPos v q s) ∈ S)
+    (hInT : CrossingIteration v q sf s → SwapReadWitness endN (tickPreAt s10 (stepTickNext v q s)) →
+      tickPreAt s10 (stepTickNext v q s) ∈ S)
+    (hP : CrossingIteration v q sf s → tickPreAt s10 (stepTickNext v q s) ∈ S → ∀ w, IsSStoreNode w →
       (SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q s)) 1 ∨
         SStoreKey w = tickWord s10 (wordOfInt (stepTickNext v q s)) 2) → P w)
     (kExit : ∀ nx, SFunc.RunSpine cert nx t_5420_c89 endN → nx.start.context = ctx →
       nx.start.state.stack =
         s0 :: s1 :: s2 :: s3 :: s4 :: s5 :: s6 :: s7 :: s8 :: s9 :: s10 :: s11 :: rest →
       nx.start.state.memory.ByteEq M → nx.start.state.world = W →
-      (s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit) → SpineSeg P Q nx endN)
+      (s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit) → SpineSegAt P Q nx endN)
     (kNext : ∀ nx (M' : Memory) (W' : Jaune.World) (s' : SwapState) (s0' s3' s7' : U256),
       SFunc.RunSpine cert nx t_4ad3_c190 endN → nx.start.context = ctx →
       nx.start.state.stack = s0' :: s1 :: s2 :: s3' :: s4 :: s5 :: s6 :: s7' :: s8 :: s9 :: s10 ::
         s11 :: rest →
       nx.start.state.memory.ByteEq M' → nx.start.state.world = W' →
       ¬ (s.remaining = 0 ∨ s.sqrtPrice = q.sqrtPriceLimit) →
+      bitmapPreAt s10 (stepWordPos v q s) ∈ S →
+      (StepCrosses v q sf s → tickPreAt s10 (stepTickNext v q s) ∈ S) →
       swapStep v q pf sf s = some s' →
       LoopRel S ctx.recipient W' M' s0' s2 s3' s5 s6 s7' s8 s9 s10 s11 v q pf sf s' →
       MemKeeps s9 s11 M M' → WorldStep (StepCrosses v q sf s) ctx.recipient (stepWrites s10 v q s) W W' →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   have L := hR.layout
   have hA := L.addrs
   have hpL : (M.wordAt s11.toNat).toNat < 2 ^ 160 := by rw [hR.price]; exact hR.priceLt
@@ -222,6 +238,10 @@ theorem swapIter_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     rintro (h | h)
     · exact h0 (U256.toInt_eq_zero_iff.mp (hR.remaining.trans h))
     · exact hpl (U256.toNat_inj _ _ (by rw [hpw, hlw]; exact h))
+  apply SpineSegAt.of_at
+  intro hloc
+  have bitmap := hInB hgo ⟨_, _, hloc, hs, bitmapBody_trace hs hc hst hm hR hsp⟩
+  apply SpineSegAt.run (ha := hloc)
   have hsp : 0 < wrapI 24 (M.wordAt (s2.toNat + 32)).toNat := by
     rw [hR.spacing]; omega
   obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := hR.layout
@@ -236,7 +256,7 @@ theorem swapIter_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       · rfl
       · exact absurd (hR.zf.mpr hq) h
   rw [hR.tick, hR.spacing, hdz,
-    nextInit_congr (bm' := v.bitmap) (hR.storage.bitmap (stepWordPos v q s) (hInB hgo))] at htick hinit
+    nextInit_congr (bm' := v.bitmap) (hR.storage.bitmap (stepWordPos v q s) bitmap)] at htick hinit
   have hb := nextInit_fst_bounds v.bitmap s.tick v.tickSpacing q.zeroForOne
   rw [← htick] at hb
   let mv0 : MemView := ⟨M.wordAt s11.toNat, M.wordAt (s11.toNat + 32), M.wordAt (s11.toNat + 64),
@@ -261,7 +281,7 @@ theorem swapIter_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.state.memory.ByteEq M3 → nx.start.state.world = W → nxt.toNat < 2 ^ 160 →
       computeSwapStep (M.wordAt s11.toNat).toNat T.toNat (M.wordAt (s11.toNat + 64)).toNat s0.toInt sf =
         some ⟨nxt.toNat, ain.toNat, aout.toNat, fee.toNat⟩ →
-      SpineSeg P Q nx endN := by
+      SpineSegAt P Q nx endN := by
     intro nx fee ain aout nxt hs hc hst hm hw hnxt hcss
     have hinit' : ((initW.eqCheck 0).eqCheck 0 ≠ 0) ↔ stepInit v q s = true := by
       rw [iszero_iszero]
@@ -271,13 +291,23 @@ theorem swapIter_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     rw [hR.price, hR.liq, hR.remaining, hT] at hcss
     have hCross : nxt.toNat = pN.toNat → stepInit v q s = true → StepCrosses v q sf s :=
       fun he hi => ⟨hi, pN.toNat, _, by rw [← hTN']; exact hpN, hcss, he⟩
-    have hIn' : nxt.toNat = pN.toNat → stepInit v q s = true → tickPreAt s10 TN.toInt ∈ S :=
-      fun he hi => by rw [hTN']; exact hInT ⟨hgo, hCross he hi⟩
+    have hIn' : nxt.toNat = pN.toNat → stepInit v q s = true →
+        SwapReadWitness endN (tickPreAt s10 TN.toInt) → tickPreAt s10 TN.toInt ∈ S := by
+      rw [hTN']
+      exact fun he hi => hInT ⟨hgo, hCross he hi⟩
     refine segTail97 (pN := pN.toNat) (tn := TN.toInt) hRules hs hc hst hm hw L hM3 hnxt hR.amt hpw hR.priceLt rfl hpNlt hinit' rfl
       htn1 htn2 hR.fg hR.tick hR.liq hR.liqLt hR.spacing hR.limit hR.remaining hR.calculated
       hR.swapFee hR.protocolFee hR.atp hR.zf hR.storage hAp hIn' (fun he hi => by rw [hTN']; exact hP ⟨hgo, hCross he hi⟩)
-      fun nx M' W' s' s0' s3' s7' hs hc hst hm hw hstep hR' hMo hWK => ?_
-    refine kNext nx M' W' s' s0' s3' s7' hs hc hst hm hw hgo ?_ hR' (fun j hj => hMo j hj)
+      fun nx M' W' s' s0' s3' s7' hs hc hst hm hw actualTick hstep hR' hMo hWK => ?_
+    have crossed (cr : StepCrosses v q sf s) : tickPreAt s10 (stepTickNext v q s) ∈ S := by
+      obtain ⟨hi, p, r, hp, hr, he⟩ := cr
+      rw [← hTN', hpN] at hp
+      cases Option.some.inj hp
+      rw [hcss] at hr
+      cases Option.some.inj hr
+      rw [← hTN']
+      exact actualTick he hi
+    refine kNext nx M' W' s' s0' s3' s7' hs hc hst hm hw hgo bitmap crossed ?_ hR' (fun j hj => hMo j hj)
       ⟨by unfold stepWrites; rw [← hTN']; exact hWK.1, fun hnc => hWK.2 (fun h => hnc (hCross h.1 h.2))⟩
     obtain ⟨rc, hrc, htl⟩ := hstep
     rw [swapStep_split, ← hTN', hpN]

@@ -15,6 +15,8 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 open Jaune Blanc.Lift Blanc.Lift.WordBits Jaune.WordRepresentation
 open Blanc.CL Blanc.CL.SwapMath
 
+variable [origin : SpineOrigin]
+
 theorem seg97 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {M : Memory} {W : Jaune.World}
     {fee y1 y2 aout ain price y6 rem cal f0 f1 f2 f5 f6 f7 f8 f9 f10 f11 : U256}
@@ -36,8 +38,8 @@ theorem seg97 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
         r.amountIn = ain.toNat → r.amountOut = aout.toNat → r.feeAmount = fee.toNat →
         s.remaining = rem.toInt → s.calculated = cal.toInt →
         stepAmounts q r s = some (rem'.toInt, cal'.toInt)) →
-      SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
+      SpineSegAt P Q nx endN) :
+    SpineSegAt P Q nd endN := by
   have hA := L.addrs
   have L0 := L
   obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8, l9⟩ := L
@@ -64,7 +66,7 @@ theorem seg97 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     apply cpsW_branch hs hc hst hm hw
     swap
     · intro nx _ hs _ _ _ _
-      exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+      exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
     intro nx hz1 hs hc hst hm hw
     have haout : aout.toNat < 2 ^ 255 := by
       have h1 := U256.sltCheck_eq_zero_iff.mp hz1
@@ -80,7 +82,7 @@ theorem seg97 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     apply cpsW_branch hs hc hst hm hw
     swap
     · intro nx _ hs _ _ _ _
-      exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+      exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
     intro nx hz2 hs hc hst hm hw
     have hr255 : r.toNat < 2 ^ 255 := by
       have h1 := U256.sltCheck_eq_zero_iff.mp hz2
@@ -100,7 +102,7 @@ theorem seg97 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     apply cpsW_branch hs hc hst hm hw
     swap
     · intro nx _ hs _ _ _ _
-      exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+      exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
     intro nx hz3 hs hc hst hm hw
     have hnov : ¬ (cal.toInt - r.toNat < -2 ^ 255) := by
       intro hlt
@@ -136,7 +138,7 @@ theorem seg97 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     apply cpsW_branch hs hc hst hm hw
     swap
     · intro nx _ hs _ _ _ _
-      exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+      exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
     intro nx hz1 hs hc hst hm hw
     try dsimp only [t_4f74_c97] at hs
     step_w_all
@@ -144,7 +146,7 @@ theorem seg97 {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     apply cpsW_branch hs hc hst hm hw
     swap
     · intro nx _ hs _ _ _ _
-      exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+      exact SpineSegAt.of_at fun _ => spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
     intro nx hz2 hs hc hst hm hw
     have haout : aout.toNat < 2 ^ 255 := by
       have h1 := U256.sltCheck_eq_zero_iff.mp hz2
