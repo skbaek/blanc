@@ -431,6 +431,137 @@ theorem step_tstore {ctx : CallContext} {s s' : Frame.State} {key val : U256} {r
       by simp only [Frame.State.memory, Frame.State.applyStoreTouch_machine,
         Frame.State.withMachine_machine]⟩
 
+private theorem transientStorage_getD_set (τ : TransientStorage) (a b : Address) (st : Storage) :
+    (τ.set a st).getD b .empty = if a = b then st else τ.getD b .empty := by
+  rw [Std.TreeMap.getD_eq_getD_getElem?, TransientStorage.getElem?_set]
+  split
+  · split
+    · rename_i he
+      exact (Std.TreeMap.eq_empty_iff_isEmpty.mpr he).symm
+    · rfl
+  · rw [← Std.TreeMap.getD_eq_getD_getElem?]
+
+private theorem transientStorage_getD_setStorageValue_self (τ : TransientStorage)
+    (a : Address) (k v : U256) :
+    ((τ.setStorageValue a k v).getD a .empty) = (τ.getD a .empty).set k v := by
+  unfold TransientStorage.setStorageValue
+  rw [transientStorage_getD_set, ite_eq_left rfl]
+
+private theorem transientStorage_getD_setStorageValue_ne (τ : TransientStorage)
+    {a b : Address} (hne : a ≠ b) (k v : U256) :
+    (τ.setStorageValue a k v).getD b .empty = τ.getD b .empty := by
+  unfold TransientStorage.setStorageValue
+  rw [transientStorage_getD_set, ite_eq_right hne]
+
+private theorem applyStoreTouch_world_of_transient (rules : ForkRules) (recipient : Address)
+    (k v : U256) (s : Frame.State) :
+    (s.applyStoreTouch rules recipient { write := some (.transient k v) }).world =
+      { s.world with transientStorage := s.world.transientStorage.setStorageValue recipient k v } := by
+  unfold Frame.State.applyStoreTouch Frame.State.recordStorageRead Frame.State.recordAccountRead
+    Frame.State.setTransientValue Frame.State.withTransientStorage Frame.State.withWorld
+    Frame.State.transientStorage
+  rfl
+
+theorem step_tstore_world {ctx : CallContext} {s s' : Frame.State} {key val : U256}
+    {rest : List U256} (hs : s.stack = key :: val :: rest)
+    (run : NextOp.Run ctx s (.plain .tstore) s') :
+    s'.stack = rest ∧ s'.memory = s.memory ∧ s'.world.state = s.world.state ∧
+      (s'.world.transientStorage.getD ctx.recipient .empty).get key = val ∧
+      (∀ k', k' ≠ key →
+        (s'.world.transientStorage.getD ctx.recipient .empty).get k' =
+          (s.world.transientStorage.getD ctx.recipient .empty).get k') ∧
+      (∀ a', a' ≠ ctx.recipient →
+        s'.world.transientStorage.getD a' .empty = s.world.transientStorage.getD a' .empty) := by
+  obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
+  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftStore] at h
+  split at h
+  · cases h
+  · rename_i m t hm
+    have hs' := Except.ok.inj h
+    subst hs'
+    obtain ⟨key', val', rest', -, -, hstk, -, rfl, ht⟩ := TstoreRow.step_ok hm
+    change s.stack = key' :: val' :: rest' at hstk
+    rw [hs] at hstk
+    obtain ⟨rfl, hvr⟩ := List.cons.inj hstk
+    obtain ⟨rfl, rfl⟩ := List.cons.inj hvr
+    have hw : ((s.withMachine { s.machine with stack := rest, gasLeft := s.machine.gasLeft - (TstoreRow.ofRules ctx.block.rules).gasCost }).applyStoreTouch
+        ctx.block.rules ctx.recipient t).world =
+        { s.world with transientStorage := s.world.transientStorage.setStorageValue ctx.recipient key val } := by
+      rw [ht, applyStoreTouch_world_of_transient]
+      rfl
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+    · simp only [Frame.State.stack, Frame.State.applyStoreTouch_machine,
+        Frame.State.withMachine_machine]
+    · simp only [Frame.State.memory, Frame.State.applyStoreTouch_machine,
+        Frame.State.withMachine_machine]
+    · rw [hw]
+    · rw [hw, transientStorage_getD_setStorageValue_self]
+      exact Storage.get_set_self _ _ _
+    · intro k' hk'
+      rw [hw, transientStorage_getD_setStorageValue_self]
+      exact Storage.get_set_ne _ hk'.symm _
+    · intro a' ha'
+      rw [hw, transientStorage_getD_setStorageValue_ne _ ha'.symm]
+
+private theorem applyStoreTouch_world_of_storage (rules : ForkRules) (recipient : Address)
+    {touch : StoreTouch} {k v : U256} (hw : touch.write = some (.storage k v)) (s : Frame.State) :
+    (s.applyStoreTouch rules recipient touch).world =
+      { s.world with
+        state := s.world.state.setStorageValue recipient k v
+        storageWrites := s.world.storageWrites.insert (recipient, k) } := by
+  unfold Frame.State.applyStoreTouch
+  rcases touch with ⟨rs, wk, nr, ra, wr⟩
+  dsimp only at hw ⊢
+  subst hw
+  cases rs <;> cases wk <;> cases nr <;> cases ra <;> rfl
+
+theorem step_sstore_world {ctx : CallContext} {s s' : Frame.State} {key val : U256}
+    {rest : List U256} (hs : s.stack = key :: val :: rest)
+    (run : NextOp.Run ctx s (.plain .sstore) s') :
+    s'.stack = rest ∧ s'.memory = s.memory ∧
+      s'.world.transientStorage = s.world.transientStorage ∧
+      (s'.world.state.get ctx.recipient).storage.get key = val ∧
+      (∀ k', k' ≠ key →
+        (s'.world.state.get ctx.recipient).storage.get k' =
+          (s.world.state.get ctx.recipient).storage.get k') ∧
+      (∀ a', a' ≠ ctx.recipient → s'.world.state.get a' = s.world.state.get a') ∧
+      (∀ a', (s'.world.state.get a').balance = (s.world.state.get a').balance) := by
+  obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
+  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftStore] at h
+  split at h
+  · cases h
+  · rename_i m t hm
+    have hs' := Except.ok.inj h
+    subst hs'
+    obtain ⟨key', val', rest', -, hstk, -, -, hout, hmem, -, -, ht⟩ := SstoreRow.step_ok hm
+    change s.stack = key' :: val' :: rest' at hstk
+    rw [hs] at hstk
+    obtain ⟨rfl, hvr⟩ := List.cons.inj hstk
+    obtain ⟨rfl, rfl⟩ := List.cons.inj hvr
+    have hw : ((s.withMachine m).applyStoreTouch ctx.block.rules ctx.recipient t).world =
+        { s.world with
+          state := s.world.state.setStorageValue ctx.recipient key val
+          storageWrites := s.world.storageWrites.insert (ctx.recipient, key) } := by
+      rw [applyStoreTouch_world_of_storage _ _ (by rw [ht])]
+      rfl
+    have htr : ((s.withMachine m).applyStoreTouch ctx.block.rules ctx.recipient t).world.transientStorage =
+        s.world.transientStorage := by
+      rw [hw]
+    refine ⟨by simp only [Frame.State.stack, Frame.State.applyStoreTouch_machine,
+        Frame.State.withMachine_machine, hout],
+      by simp only [Frame.State.memory, Frame.State.applyStoreTouch_machine,
+        Frame.State.withMachine_machine, hmem],
+      htr, ?_, ?_, ?_, ?_⟩
+    · rw [hw]; dsimp only; rw [State.setStorageValue_get_self]; exact Storage.get_set_self _ _ _
+    · intro k' hk'
+      rw [hw]; dsimp only; rw [State.setStorageValue_get_self]; exact Storage.get_set_ne _ hk'.symm _
+    · intro a' ha'
+      rw [hw]; dsimp only; rw [State.setStorageValue_get_ne _ ha'.symm]
+    · intro a'
+      by_cases ha : a' = ctx.recipient
+      · subst ha; rw [hw]; dsimp only; rw [State.setStorageValue_get_self]
+      · rw [hw]; dsimp only; rw [State.setStorageValue_get_ne _ (Ne.symm ha)]
+
 theorem step_call {ctx : CallContext} {s s' : Frame.State}
     {gas target value ii size oi os : U256} {rest : List U256}
     (hs : s.stack = gas :: target :: value :: ii :: size :: oi :: os :: rest)
