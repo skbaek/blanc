@@ -69,12 +69,18 @@ import Blanc.Chain.CodeHistoryTopCut
 import Blanc.Chain.CodeKeeps
 import Blanc.Chain.DoneCallFacts
 import Blanc.Chain.Ether
+import Blanc.Chain.EtherHistoryBalance
+import Blanc.Chain.EtherHistoryEntry
+import Blanc.Chain.EtherHistoryScans
+import Blanc.Chain.EtherHistoryTerminal
+import Blanc.Chain.EtherHistoryTrace
 import Blanc.Chain.EtherMoves
 import Blanc.Chain.FrameFacts
 import Blanc.Chain.FrameWindowFacts
 import Blanc.Chain.HashPremise
 import Blanc.Chain.History
 import Blanc.Chain.HistoryFrames
+import Blanc.Chain.MessageTransient
 import Blanc.Chain.PointPairs
 import Blanc.Chain.Recipients
 import Blanc.Chain.RecipientsFacts
@@ -171,7 +177,6 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapWords
 import Blanc.Lift.UniswapV4.PoolManager.SwapCallees
 import Blanc.Lift.UniswapV4.PoolManager.SwapEntrySlice
 import Blanc.Lift.UniswapV4.PoolManager.SwapFullMath
-import Blanc.Lift.UniswapV4.PoolManager.SwapSqrtPriceMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapIter
 import Blanc.Lift.UniswapV4.PoolManager.SwapIterAmounts
 import Blanc.Lift.UniswapV4.PoolManager.SwapIterCallees
@@ -188,6 +193,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapKeyAnn
 import Blanc.Lift.UniswapV4.PoolManager.SwapKeyHashed
 import Blanc.Lift.UniswapV4.PoolManager.SwapKeyProvenance
 import Blanc.Lift.UniswapV4.PoolManager.SwapLoop
+import Blanc.Lift.UniswapV4.PoolManager.SwapSqrtPriceMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickMath
@@ -225,6 +231,8 @@ import Blanc.Uniswap.V4.Layout
 import Blanc.Uniswap.V4.Ledger
 import Blanc.Uniswap.V4.Proof.Book
 import Blanc.Uniswap.V4.Proof.BookFacts
+import Blanc.Uniswap.V4.Proof.EtherNextOuter
+import Blanc.Uniswap.V4.Proof.EtherNextRoot
 import Blanc.Uniswap.V4.Proof.FeeAccrual
 import Blanc.Uniswap.V4.Proof.FeeAccrualFacts
 import Blanc.Uniswap.V4.Proof.FeeAccrualHistory

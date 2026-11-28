@@ -148,12 +148,12 @@ theorem outer_finishing_entry_locked {hist : History} {p a entry : hist.Place} {
   exact hlocked
 
 /-- Apply `FinishLocked` at the actual last visit of an outermost manager frame. -/
-theorem outer_finishing_visit_locked {hist : History} {p a : hist.Place} {v : Frame.Run.Visit}
+theorem outer_finishing_visit_locked_of_history {hist : History} {p a : hist.Place} {v : Frame.Run.Visit}
     {tok : Address} {bal : World → Nat} (rooted : ManagerRooted hist p) (hpa : p ≤ a)
     (hv : (hist.pt a).visit = some v) (ha : (hist.pt a).kept = true)
     (run : RunsAs manager v.node.start.context = true) (finish : IsFinishNode v.node = true)
     (outer : ∀ ctx ∈ v.enclosing, RunsAs manager ctx = false) (locks : StackLocks hist tok bal p a)
-    (code : ManagerCodeStatement) (rule : FinishLocked) : Locked (hist.world a) := by
+    (rule : HistoryFinishLocked) : Locked (hist.world a) := by
   obtain ⟨entry, F, d, atA, hentry, hstart, k, hk, hd, sameVisit⟩ := visit_on_spine hist a v hv
   have ctx := spine_context F.node.run v.node (List.mem_of_getElem? hk)
   have hrun : RunsAs manager F.node.start.context = true := ctx ▸ run
@@ -168,6 +168,15 @@ theorem outer_finishing_visit_locked {hist : History} {p a : hist.Place} {v : Fr
     exact outer
   have hlocked := outer_finishing_entry_locked rooted hpe hentry hstart hrun hv atA hk hd sameVisit
     finish houter locks
-  exact locked_finishing_visit rooted hpe hentry hstart hrun hk' hv hk finish hlocked code rule
+  exact locked_finishing_visit_of_history rooted hpe hentry hstart hrun hk' hv hk finish hlocked rule
+
+/-- Apply `FinishLocked` at the actual last visit of an outermost manager frame. -/
+theorem outer_finishing_visit_locked {hist : History} {p a : hist.Place} {v : Frame.Run.Visit}
+    {tok : Address} {bal : World → Nat} (rooted : ManagerRooted hist p) (hpa : p ≤ a)
+    (hv : (hist.pt a).visit = some v) (ha : (hist.pt a).kept = true)
+    (run : RunsAs manager v.node.start.context = true) (finish : IsFinishNode v.node = true)
+    (outer : ∀ ctx ∈ v.enclosing, RunsAs manager ctx = false) (locks : StackLocks hist tok bal p a)
+    (code : ManagerCodeStatement) (rule : FinishLocked) : Locked (hist.world a) :=
+  outer_finishing_visit_locked_of_history rooted hpa hv ha run finish outer locks (historyFinishLocked_of_rule code rule)
 
 end Blanc.V4.Proof

@@ -20,7 +20,7 @@ private theorem popped_visit_finishes {hist : History} {a : hist.Place} {v : Fra
   | callDone | callRan | callDoneEnd | callRanEnd => cases noSpawn
 
 /-- A return from the outermost manager frame leaves the manager locked. -/
-theorem outerReturnLocked (rule : FinishLocked) : OuterReturnLockedStatement := by
+theorem outerReturnLocked_of_history (rule : HistoryFinishLocked) : OuterReturnLockedStatement := by
   intro hist tok bal p a b h locks coded outside active
   obtain ⟨ctx, hctx, hrun⟩ := active
   have dropped : ctx ∉ (hist.pt b).openFrames := by
@@ -36,10 +36,23 @@ theorem outerReturnLocked (rule : FinishLocked) : OuterReturnLockedStatement := 
     · rw [openB] at dropped
       exact False.elim (dropped inside)
   have hfin := popped_visit_finishes hv h.kept last noSpawn
-  have locked := outer_finishing_visit_locked h.rooted h.pa hv h.kept run hfin enclosing locks
-    Owed.manager_code_statement rule
+  have locked := outer_finishing_visit_locked_of_history h.rooted h.pa hv h.kept run hfin enclosing locks rule
   rcases nextWorlds_history hist p a b h coded with ⟨words, _⟩ | ⟨_, _, _, transient, _⟩
   · exact (locked_words words).mpr locked
   · exact transient unlockedSlot
+
+/-- Specialization to the unrestricted finishing rule. -/
+theorem outerReturnLocked (rule : FinishLocked) : OuterReturnLockedStatement :=
+  outerReturnLocked_of_history (historyFinishLocked_of_rule Owed.manager_code_statement rule)
+
+/-- The token headline from segment accounting and the lock at actual rooted finishes. -/
+theorem solvent_of_history_walks (segments : SegmentRulesDone) (finish : HistoryFinishLocked) :
+    v4_solvent :=
+  solvent_of_returns (outerReturnLocked_of_history finish) segments
+
+/-- The native headline also accounts for ether moving during a call. -/
+theorem solvent_ether_of_history_walks (segments : SegmentRulesDone) (finish : HistoryFinishLocked)
+    (value : EtherNextStatement) : v4_solvent_ether :=
+  solvent_ether_of_returns (outerReturnLocked_of_history finish) value segments
 
 end Blanc.V4.Proof

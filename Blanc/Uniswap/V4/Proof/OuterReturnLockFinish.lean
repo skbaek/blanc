@@ -64,6 +64,39 @@ theorem finishing_node_segment {F m : Frame.Run.Node} {k : Nat}
   · exact ⟨prev, n, hs, he⟩
   · exact ⟨some n, n, hs, he⟩
 
+/-- A kept manager frame that entered locked finishes locked at its actual history visit. -/
+def HistoryFinishLocked : Prop :=
+  ∀ {hist : History} {p entry : hist.Place} {F : Frame.Run.Visit},
+    ManagerRooted hist p → p ≤ entry → (hist.pt entry).visit = some F → F.frameStart = true →
+    (hist.pt entry).kept = true → RunsAs manager F.node.start.context = true →
+    Locked F.node.start.state.world → ∀ m ∈ Frame.Run.spine F.node.run,
+    IsFinishNode m = true → Locked (nodeWorldN m)
+
+/-- An unrestricted finish rule also applies to each rooted history entry. -/
+theorem historyFinishLocked_of_rule (code : ManagerCodeStatement) (rule : FinishLocked) : HistoryFinishLocked := by
+  intro hist p entry F rooted hpage hentry hstart hkept run entryLocked m member finish
+  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp member
+  have frame := Owed.manager_frames code hist p entry F rooted hpage hentry hstart run
+  have kept := hkept
+  rw [(point_shape hist entry).visitKept F hentry, Bool.and_eq_true_iff] at kept
+  have finished := hist.kept_visit_finished hentry kept.1 kept.2
+  have sized := Owed.frame_sized hist p entry F rooted hpage hentry hstart run
+  obtain ⟨prev, n, hs, he⟩ := finishing_node_segment hk finish
+  exact rule F.node prev n m frame finished (allStaticProtectedKept F.node) sized hs he finish entryLocked
+
+/-- At the last visit of a kept manager frame that entered locked, `FinishLocked` applies to the
+frame's actual entry and final node. -/
+theorem locked_finishing_visit_of_history {hist : History} {p a entry : hist.Place} {F v : Frame.Run.Visit}
+    {k : Nat} (rooted : ManagerRooted hist p) (hpage : p ≤ entry)
+    (hentry : (hist.pt entry).visit = some F) (hstart : F.frameStart = true) (run : RunsAs manager F.node.start.context = true)
+    (hkept : (hist.pt entry).kept = true) (hv : (hist.pt a).visit = some v)
+    (hk : (Frame.Run.spine F.node.run)[k]? = some v.node) (finish : IsFinishNode v.node = true)
+    (entryLocked : Locked F.node.start.state.world) (rule : HistoryFinishLocked) :
+    Locked (hist.world a) := by
+  have world : hist.world a = nodeWorldN v.node := visit_world hist a.val (hist.pt a) v (getElem?_pt hist a) hv
+  rw [world]
+  exact rule rooted hpage hentry hstart hkept run entryLocked _ (List.mem_of_getElem? hk) finish
+
 /-- At the last visit of a kept manager frame that entered locked, `FinishLocked` applies to the
 frame's actual entry and final node. -/
 theorem locked_finishing_visit {hist : History} {p a entry : hist.Place} {F v : Frame.Run.Visit}
@@ -73,15 +106,7 @@ theorem locked_finishing_visit {hist : History} {p a entry : hist.Place} {F v : 
     (hk : (Frame.Run.spine F.node.run)[k]? = some v.node) (finish : IsFinishNode v.node = true)
     (entryLocked : Locked F.node.start.state.world) (code : ManagerCodeStatement) (rule : FinishLocked) :
     Locked (hist.world a) := by
-  have frame := Owed.manager_frames code hist p entry F rooted hpage hentry hstart run
-  have kept := hkept
-  rw [(point_shape hist entry).visitKept F hentry, Bool.and_eq_true_iff] at kept
-  have finished := hist.kept_visit_finished hentry kept.1 kept.2
-  have sized := Owed.frame_sized hist p entry F rooted hpage hentry hstart run
-  obtain ⟨prev, n, hs, he⟩ := finishing_node_segment hk finish
-  have locked := rule F.node prev n v.node frame finished (allStaticProtectedKept F.node) sized hs he finish entryLocked
-  have world : hist.world a = nodeWorldN v.node := visit_world hist a.val (hist.pt a) v (getElem?_pt hist a) hv
-  rw [world]
-  exact locked
+  exact locked_finishing_visit_of_history rooted hpage hentry hstart run hkept hv hk finish entryLocked
+    (historyFinishLocked_of_rule code rule)
 
 end Blanc.V4.Proof
