@@ -270,4 +270,74 @@ theorem fee_credit_entry_inside_manager_segment {hist : History} {p entry candid
   obtain ⟨w, hw, hwstart, hpath, hown, _⟩ := eligible_update_in_frameWindow hyps hr hcandidate hu hcredit
   exact frameWindow_unique_owner hw hwstart hv hs (Option.some.inj (hpath.symm.trans hp)) hown hmem
 
+
+private theorem segment_start_path {hist : History} {entry a : hist.Place} {v : Frame.Run.Visit}
+    {i d : Nat} {n : Frame.Run.Node} (hv : (hist.pt entry).visit = some v)
+    (hs : v.frameStart = true) (hn : (Frame.Run.spine v.node.run)[i]? = some n)
+    (hd : (spinePos v.node.run)[i]? = some d)
+    (ha : a.val = entry.val + segStartOff (Frame.Run.spine v.node.run) (spinePos v.node.run) i) :
+    (hist.pt a).path = some v.path := by
+  obtain ⟨_, placed, following⟩ := spine_bridge hist entry.val (hist.pt entry) v
+    (getElem?_pt hist entry) hv hs
+  unfold segStartOff at ha
+  rw [hd, Option.getD_some] at ha
+  split at ha
+  · rename_i hprev
+    obtain ⟨prev, hp, hran⟩ := Option.map_eq_some_iff.mp hprev.2
+    have eq : i - 1 + 1 = i := by have := hprev.1; omega
+    have hn' : (Frame.Run.spine v.node.run)[i - 1 + 1]? = some n := by rwa [eq]
+    have hd' : (spinePos v.node.run)[i - 1 + 1]? = some d := by rwa [eq]
+    have hb : i - 1 < (spinePos v.node.run).length := by
+      have := (List.getElem?_eq_some_iff.mp hd).1
+      omega
+    let before := (spinePos v.node.run)[i - 1]
+    have hbefore : (spinePos v.node.run)[i - 1]? = some before := List.getElem?_eq_getElem hb
+    obtain ⟨gap, ⟨pt, hat, _, _, _, _, path, _⟩, _⟩ :=
+      (following (i - 1) prev n before d hp hn' hbefore hd').2 hran
+    have ha' : a.val = entry.val + d - 1 := by omega
+    rw [← ha', getElem?_pt hist a, Option.some.injEq] at hat
+    exact hat ▸ path
+  · obtain ⟨pt, hat, _, _, _, path, _⟩ := placed i n d hn hd
+    rw [← ha, getElem?_pt hist a, Option.some.injEq] at hat
+    exact hat ▸ path
+
+/-- Every eligible credit in the half-open interval of a located manager segment belongs
+to that segment's frame. A contribution at the left return boundary has the caller's path. -/
+theorem fee_credit_entry_on_manager_segment {hist : History} {p entry candidate a b q : hist.Place}
+    {key : PoolKey} {side : Side} {v : Frame.Run.Visit} {i k d : Nat}
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcandidate : p ≤ candidate)
+    (hv : (hist.pt entry).visit = some v) (hs : v.frameStart = true)
+    (hi : SegStart (Frame.Run.spine v.node.run) i) (hk : SegEnd (Frame.Run.spine v.node.run) i k)
+    (hd : (spinePos v.node.run)[i]? = some d)
+    (ha : a.val = entry.val + segStartOff (Frame.Run.spine v.node.run) (spinePos v.node.run) i)
+    (hb : b.val = entry.val + d + (k - i))
+    (hlo : a ≤ q) (hhi : q < b)
+    (hu : updOf hist.points candidate.val (hist.pt candidate) = some q.val)
+    (hcredit : frameCredits hist.points key side candidate.val (hist.pt candidate) ≠ .ok []) :
+    candidate = entry := by
+  have hqlo : entry.val + segStartOff (Frame.Run.spine v.node.run) (spinePos v.node.run) i ≤ q.val :=
+    ha ▸ hlo
+  have hqhi : q.val < entry.val + d + (k - i) := hb ▸ hhi
+  rcases eq_or_lt_of_le hlo with rfl | hlt
+  · have hpa : entry ≤ a := by change entry.val ≤ a.val; omega
+    obtain ⟨w, hw, hwstart, hpath, hown, _⟩ :=
+      eligible_update_in_frameWindow hyps hr hcandidate hu hcredit
+    rcases eq_or_lt_of_le hpa with rfl | hea
+    · have hvpath := (visit_frame hist entry.val (hist.pt entry) v (getElem?_pt hist entry) hv).2.1
+      have e : v.path = w.path := Option.some.inj (hvpath.symm.trans hpath)
+      exact (no_same_path_entry_in_window hw hwstart hv hs e hown).elim
+    · obtain ⟨last, hlast, _⟩ := hk.2.1
+      have hlen := (List.getElem?_eq_some_iff.mp hlast).1
+      have ib := Nat.lt_of_le_of_lt hk.1 hlen
+      let n := (Frame.Run.spine v.node.run)[i]
+      have hn : (Frame.Run.spine v.node.run)[i]? = some n := List.getElem?_eq_getElem ib
+      have hap := segment_start_path hv hs hn hd ha
+      obtain ⟨_, _, off, hoff, hkd, _⟩ := segment_bridge hist entry v hv hs i k hi hk
+      rw [hd, Option.some.injEq] at hoff
+      subst off
+      have hmem := frameWindow_through_visit hv hs hlast hkd hea (by omega)
+      exact frameWindow_unique_owner hw hwstart hv hs (Option.some.inj (hpath.symm.trans hap)) hown hmem
+  · exact fee_credit_entry_inside_manager_segment hyps hr hcandidate hv hs hi hk hd
+      (by rw [← ha]; exact hlt) hqhi hu hcredit
+
 end Blanc.V4.Proof
