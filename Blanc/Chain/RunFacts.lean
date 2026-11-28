@@ -344,16 +344,29 @@ theorem eventsFrom_visits_ok {r : Frame.Running} {out : Except Fault Frame.Exit}
       · rcases List.mem_singleton.mp hv with hv
         cases hv
 
-theorem stepRun_root {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
+/-- The top-level input of a recorded body root uses the body's block context. -/
+theorem stepRun_root_with_block {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
     {rec : BodyOperationRun} {next : Jaune.Body.Prefix} {root : Root}
     (h : Body.stepRun block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
-    ∃ input run, TopLevel.run input = .ok run ∧ run.enteredRoot = some root := by
+    ∃ input run, TopLevel.run input = .ok run ∧ run.enteredRoot = some root ∧
+      input.message.context.block = block := by
   cases op with
   | transaction tx index =>
     simp only [Body.stepRun, Body.stepWith] at h
     obtain ⟨⟨trun, bo⟩, htr, h⟩ := Except.bind_eq_ok h
     cases h
-    exact ⟨_, _, (Transaction.run_messageRoots htr).1, hr⟩
+    refine ⟨_, _, (Transaction.run_messageRoots htr).1, hr, ?_⟩
+    unfold Transaction.run at htr
+    obtain ⟨_, _, htr⟩ := Except.bind_eq_ok htr
+    obtain ⟨prepared, hp, htr⟩ := Except.bind_eq_ok htr
+    obtain ⟨_, _, htr⟩ := Except.bind_eq_ok htr
+    unfold Transaction.settleRun at htr
+    obtain ⟨_, _, htr⟩ := Except.bind_eq_ok htr
+    cases htr
+    unfold Transaction.prepare at hp
+    obtain ⟨_, _, hp⟩ := Except.bind_eq_ok hp
+    cases hp
+    rfl
   | systemCall address data index =>
     simp only [Body.stepRun, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
@@ -364,7 +377,7 @@ theorem stepRun_root {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOp
     obtain ⟨run, hrun, hsr'⟩ := Except.bind_eq_ok hsr'
     obtain ⟨_, _, hsr'⟩ := Except.bind_eq_ok hsr'
     cases hsr'
-    exact ⟨_, _, hrun, hr⟩
+    exact ⟨_, _, hrun, hr, rfl⟩
   | requestCall type address index =>
     simp only [Body.stepRun, Body.stepWith] at h
     obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
@@ -382,7 +395,7 @@ theorem stepRun_root {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOp
       split at hfin
       · cases hfin
       · cases hfin
-        exact ⟨_, _, hrun, hr⟩
+        exact ⟨_, _, hrun, hr, rfl⟩
   | withdrawals ws index => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
   | depositRequests =>
     simp only [Body.stepRun, Body.stepWith] at h
@@ -394,6 +407,13 @@ theorem stepRun_root {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOp
     simp only [Body.stepRun, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
+
+theorem stepRun_root {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
+    {rec : BodyOperationRun} {next : Jaune.Body.Prefix} {root : Root}
+    (h : Body.stepRun block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
+    ∃ input run, TopLevel.run input = .ok run ∧ run.enteredRoot = some root := by
+  obtain ⟨input, run, hrun, hroot, _⟩ := stepRun_root_with_block h hr
+  exact ⟨input, run, hrun, hroot⟩
 
 /-- **J7.** -/
 theorem kept_fault_free : KeptFaultFreeStatement := by
