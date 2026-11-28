@@ -2790,6 +2790,12 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   `nodeSpawn`, `IsRanCall`, `SegStart`, `SegEnd`, `nodeWorld`, `segPre`), the spine offsets
   (`spinePos`), and the statements `SpineEventsStatement`, `PlaceInRootStatement`,
   `SpineBridgeStatement` and `SegmentBridgeStatement`.
+- [SegmentBridgeVisits.lean](../Blanc/Chain/SegmentBridgeVisits.lean) and
+  [SegmentBridgeReturn.lean](../Blanc/Chain/SegmentBridgeReturn.lean) recover the
+  entered frame and spine index behind a history visit or return boundary.
+  [SegmentBridgeEnd.lean](../Blanc/Chain/SegmentBridgeEnd.lean) proves existence and
+  uniqueness of the next segment end for a finishing run. `History.observed_kept`
+  in [PointPairs.lean](../Blanc/Chain/PointPairs.lean) applies to both kinds of observation.
 - [`Blanc/Chain/SpineBridgeFacts.lean`](../Blanc/Chain/SpineBridgeFacts.lean): their proofs,
   `spine_in_events`, `place_in_root`, `spine_bridge` and `segment_bridge` (a segment's places are
   its spine nodes' visits, its end worlds are `nodeWorld`, and a contract's frames hash

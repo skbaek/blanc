@@ -44,10 +44,7 @@ theorem boundary_kept {hist : History} {p b : hist.Place} (hr : ManagerRooted hi
   rcases hb with rfl | ⟨hk, -⟩ | hobs
   · exact hr.2.1
   · exact hk
-  · rcases hobs with ht | ⟨v, hv, -, hvk, hrc⟩
-    · exact (point_shape hist b).tipKept ht
-    · rw [(point_shape hist b).visitKept v hv, hvk, hrc]
-      rfl
+  · exact hist.observed_kept hobs
 
 /-- **A place that is not named** is a visit of a frame running as the manager that does not start
 the frame, spawns nothing and does not finish it. -/

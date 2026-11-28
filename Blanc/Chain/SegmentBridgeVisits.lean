@@ -225,4 +225,25 @@ theorem visit_not_tip {hist : History} {j : hist.Place} {v : Frame.Run.Visit}
   rw [entryPt]
   rfl
 
+/-- A visit after the entry on the same frame's spine is neither a tip nor a frame entry. -/
+theorem not_observed_of_nonentry {hist : History} {j : hist.Place} {v : Frame.Run.Visit}
+    (hv : (hist.pt j).visit = some v) (hs : v.frameStart = false) : ¬ hist.Observed j := by
+  rintro (tip | ⟨other, ho, starts, _, _⟩)
+  · rw [visit_not_tip hv] at tip
+    cases tip
+  · have eq := Option.some.inj (ho.symm.trans hv)
+    subst other
+    rw [hs] at starts
+    cases starts
+
+/-- A return boundary of a call cannot be one of the frozen fee observations. -/
+theorem not_observed_of_closes {hist : History} {j : hist.Place}
+    (hc : (hist.pt j).closes = true) : ¬ hist.Observed j := by
+  obtain ⟨tip, none⟩ := exit_point_shape hist j.val (hist.pt j) (getElem?_pt hist j) hc
+  rintro (ht | ⟨v, hv, _, _, _⟩)
+  · rw [tip] at ht
+    cases ht
+  · rw [none] at hv
+    cases hv
+
 end Blanc.Chain

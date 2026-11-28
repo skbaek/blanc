@@ -84,6 +84,43 @@ private theorem startOff_zero {sp : List Frame.Run.Node} {P : List Nat} {d : Nat
   unfold segStartOff
   rw [ite_eq_right (fun h => Nat.lt_irrefl 0 h.1), hd, Option.getD_some]
 
+/-- Every place strictly inside a spine segment is the visit of a non-entry node of that frame.
+The last equation locates the visit relative to the first node of the segment. -/
+theorem segment_interior_visit {hist : History} {entry j : hist.Place} {v : Frame.Run.Visit}
+    {i k d : Nat} (he : (hist.pt entry).visit = some v) (hstart : v.frameStart = true)
+    (hi : SegStart (Frame.Run.spine v.node.run) i) (hk : SegEnd (Frame.Run.spine v.node.run) i k)
+    (hd : (spinePos v.node.run)[i]? = some d)
+    (hlo : entry.val + segStartOff (Frame.Run.spine v.node.run) (spinePos v.node.run) i < j.val)
+    (hhi : j.val < entry.val + d + (k - i)) :
+    ∃ l node, i ≤ l ∧ l < k ∧ l ≠ 0 ∧ (Frame.Run.spine v.node.run)[l]? = some node ∧
+      (hist.pt j).visit = some (spineVisit node v.path v.kept true v.enclosing l) ∧
+      entry.val + d + (l - i) = j.val := by
+  obtain ⟨_, _, offset, ho, _, _, _, _, _, _, visits, _, _⟩ :=
+    segment_bridge hist entry v he hstart i k hi hk
+  have hdeq := Option.some.inj (ho.symm.trans hd)
+  subst offset
+  have hfloor : entry.val + d ≤ j.val := by
+    unfold segStartOff at hlo
+    rw [hd, Option.getD_some] at hlo
+    split at hlo <;> omega
+  let l := i + (j.val - (entry.val + d))
+  have hil : i ≤ l := by dsimp only [l]; omega
+  have hlk : l < k := by have hik := hk.1; dsimp only [l]; omega
+  obtain ⟨last, hlast, _⟩ := hk.2.1
+  have hl := Nat.lt_trans hlk (List.getElem?_eq_some_iff.mp hlast).1
+  let node := (Frame.Run.spine v.node.run)[l]
+  have hn : (Frame.Run.spine v.node.run)[l]? = some node := List.getElem?_eq_getElem hl
+  obtain ⟨pt, atInterior, hv, _⟩ := visits l node hil (Nat.le_of_lt hlk) hn
+  have hpos : entry.val + d + (l - i) = j.val := by dsimp only [l]; omega
+  rw [hpos, getElem?_pt hist j, Option.some.injEq] at atInterior
+  refine ⟨l, node, hil, hlk, ?_, hn, atInterior ▸ hv, hpos⟩
+  intro hz
+  have iz : i = 0 := by omega
+  subst i
+  rw [startOff_zero hd] at hlo
+  rw [hz, Nat.sub_zero, Nat.add_zero] at hpos
+  omega
+
 /-- From a located manager segment start, the first call or finish on its spine is the next
 boundary of the history. For a resumption the start place is before its first node; otherwise the
 start node is either quiet or a call that finishes at entry. -/
@@ -105,7 +142,7 @@ theorem segLink_of_nextBoundary {hist : History} {p a b entry : hist.Place}
       SegStartDone v.node prev n ∧ SegEndN n m ∧ SegLink hist p a b n m := by
   obtain ⟨k, hend⟩ := exists_segEnd hn hfinished
   obtain ⟨m, hm, hmNamed, hmDone⟩ := hend.2.1
-  obtain ⟨a', b', d', hd', hendPos, ha', hb', _, _, _, vis, _, _⟩ :=
+  obtain ⟨a', b', d', hd', hendPos, ha', hb', _, _, _, _, _, _⟩ :=
     segment_bridge hist entry v hentry hstart i k hi hend
   have hdeq : d' = d := Option.some.inj (hd'.symm.trans hoff)
   subst d'
@@ -150,24 +187,9 @@ theorem segLink_of_nextBoundary {hist : History} {p a b entry : hist.Place}
     intro j haj hjb
     have hajv : a.val < j.val := haj
     have hjbv : j.val < b'.val := hjb
-    have hfloor : entry.val + d ≤ j.val := by
-      have hs : entry.val + d ≤ a.val + 1 := by
-        unfold segStartOff at ha
-        rw [hoff, Option.getD_some] at ha
-        split at ha <;> omega
-      omega
-    let l := i + (j.val - (entry.val + d))
-    have hil : i ≤ l := by dsimp only [l]; omega
-    have hlk : l < k := by have hik := hend.1; dsimp only [l]; omega
-    have hl : l < (Frame.Run.spine v.node.run).length :=
-      Nat.lt_trans hlk (List.getElem?_eq_some_iff.mp hm).1
-    let node := (Frame.Run.spine v.node.run)[l]
-    have hnode : (Frame.Run.spine v.node.run)[l]? = some node := List.getElem?_eq_getElem hl
-    obtain ⟨pt, atInterior, hv, _⟩ := vis l node hil (Nat.le_of_lt hlk) hnode
-    have hjPos : entry.val + d + (l - i) = j.val := by dsimp only [l]; omega
-    rw [hjPos, getElem?_pt hist j, Option.some.injEq] at atInterior
+    obtain ⟨l, node, hil, hlk, lne, hnode, innerAt, hjPos⟩ :=
+      segment_interior_visit hentry hstart hi hend hoff (ha ▸ hajv) (hb' ▸ hjbv)
     let inner := spineVisit node v.path v.kept true v.enclosing l
-    have innerAt : (hist.pt j).visit = some inner := atInterior ▸ hv
     have hquiet : (IsCallNode node || IsFinishNode node) = false := by
       rcases hend.2.2 l node hil hlk hnode with quiet | ⟨hidx, hd⟩
       · exact quiet
@@ -176,13 +198,6 @@ theorem segLink_of_nextBoundary {hist : History} {p a b entry : hist.Place}
         have := hdoneAt done
         rw [hidx, Nat.sub_self, Nat.add_zero] at hjPos
         omega
-    have lne : l ≠ 0 := by
-      intro hz
-      have iz : i = 0 := by omega
-      subst i
-      rw [startOff_zero hoff] at ha
-      rw [hz, Nat.sub_zero, Nat.add_zero] at hjPos
-      omega
     have hfs : inner.frameStart = false := by simp only [inner, spineVisit, ite_eq_right lne]
     obtain ⟨hfr, _, hcl, _⟩ := visit_frame hist j.val (hist.pt j) inner (getElem?_pt hist j) innerAt
     have hctx : inner.node.start.context = v.node.start.context :=
@@ -207,16 +222,11 @@ theorem segLink_of_nextBoundary {hist : History} {p a b entry : hist.Place}
       · have hs : IsFinishNode node = true := (finish_flag inner).mp hfinish
         rw [(Bool.or_eq_false_iff.mp hquiet).2] at hs
         cases hs
-    rintro (equal | ⟨_, named⟩ | tip | ⟨w, hw, started, _, _⟩)
+    rintro (equal | ⟨_, named⟩ | observed)
     · have := congrArg Fin.val equal
       omega
     · exact notNamed named
-    · rw [visit_not_tip innerAt] at tip
-      cases tip
-    · have eq := Option.some.inj (hw.symm.trans innerAt)
-      subst w
-      rw [hfs] at started
-      cases started
+    · exact not_observed_of_nonentry innerAt hfs observed
   have equal : b = b' := by
     rcases lt_trichotomy b b' with hlt | eq | hgt
     · exact False.elim (noBoundary b hnext.1 hlt hnext.2.1)

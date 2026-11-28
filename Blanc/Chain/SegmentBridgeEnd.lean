@@ -1,3 +1,4 @@
+import Blanc.Chain.PointPairs
 import Blanc.Chain.SegmentPlaces
 import Blanc.Chain.ScanFramesFacts
 
@@ -103,5 +104,19 @@ theorem segEnd_unique {sp : List Frame.Run.Node} {i k k' : Nat}
     · rw [hdone same] at done
       cases done
   exact Nat.le_antisymm (Nat.le_of_not_gt (not_lt h' h)) (Nat.le_of_not_gt (not_lt h h'))
+
+/-- A successful frame node that neither calls nor finishes proceeds on its own spine. -/
+theorem finished_stays_of_quiet {n : Frame.Run.Node} (hfin : Frame.rawFinished n.exit = true)
+    (hc : IsCallNode n = false) (hf : IsFinishNode n = false) : StaysIn n = true := by
+  obtain ⟨r, out, run⟩ := n
+  cases run with
+  | halt step =>
+    rcases out with f | ⟨o, s⟩ | ⟨o, s⟩ | ⟨why, s⟩
+    · cases hfin
+    · cases hf
+    · cases hfin
+    · cases hfin
+  | next => rfl
+  | callDone | callRan | callDoneEnd | callRanEnd => cases hc
 
 end Blanc.Chain

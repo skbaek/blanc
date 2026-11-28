@@ -777,6 +777,14 @@ theorem atEntry_cases {v : Frame.Run.Visit} {sp : Spawn} (h : spawnOf v = some s
   · exact .inr rfl
   · cases h; cases ha
 
+/-- A frame-entry observation commits together with its root, and every tip is kept. -/
+theorem History.observed_kept (hist : History) {j : hist.Place} (obs : hist.Observed j) :
+    (hist.pt j).kept = true := by
+  rcases obs with tip | ⟨v, hv, _, kept, root⟩
+  · exact (point_shape hist j).tipKept tip
+  · rw [(point_shape hist j).visitKept v hv, kept, root]
+    rfl
+
 /-- A visit whose step spawns nothing stays in its frame or halts it. -/
 theorem spawn_none_cases {v : Frame.Run.Visit} (h : spawnOf v = none) :
     StaysIn v.node = true ∨ ∃ out, v.node.head = .halt out := by
