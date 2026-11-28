@@ -94,7 +94,7 @@ private theorem ofExcept_bind_done_ne_spawn {α : Type}
     MessageOp.Outcome.ofExcept (do let x ← e; pure (.done (.ok (f x)))) ≠ .spawn c p := by
   cases e <;> intro h <;> cases h
 
-private theorem message_step_done_eq_of_staticcall {ctx : CallContext} {s s' : Frame.State}
+theorem message_step_done_eq_of_staticcall {ctx : CallContext} {s s' : Frame.State}
     {gas target ii size oi os : U256} {rest : List U256}
     (hs : s.stack = gas :: target :: ii :: size :: oi :: os :: rest)
     (hn : ctx.block.rules.stateGas = none)
@@ -138,14 +138,14 @@ private theorem message_step_done_eq_of_staticcall {ctx : CallContext} {s s' : F
           exact ⟨hw_p.trans hw_v, by rw [hs_p, ← hs_v]; rfl⟩
     · cases hd
 
-private theorem message_step_spawn_eq_of_staticcall {ctx : CallContext} {s : Frame.State}
+theorem message_step_spawn_eq_of_staticcall {ctx : CallContext} {s : Frame.State}
     {gas target ii size oi os : U256} {rest : List U256}
     {child : Frame} {pending : Pending}
     (hs : s.stack = gas :: target :: ii :: size :: oi :: os :: rest)
     (hn : ctx.block.rules.stateGas = none)
     (hsp : MessageOp.step ctx s .staticcall = .spawn child pending) :
     child.message.kind = .call ∧
-      child.message.context.isStatic = true ∧
+      child.message.context.isStatic = true ∧ child.message.context.value = 0 ∧
       child.message.context.recipient = target.toAddress ∧
       child.message.context.calldata = (s.memory.read ii.toNat size.toNat).1 ∧
       child.enteredWorld = s.world ∧
@@ -184,7 +184,7 @@ private theorem message_step_spawn_eq_of_staticcall {ctx : CallContext} {s : Fra
     split at hsp
     · exact absurd hsp ofExcept_bind_done_ne_spawn
     · cases hsp
-      refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, rfl⟩
+      refine ⟨rfl, ?_, rfl, rfl, ?_, ?_, ?_, ?_, ?_, rfl⟩
       · simp only [callMessage, Bool.true_or]
       · simp only [callMessage, Frame.State.withReturnData, Frame.State.withMachine,
           Frame.State.memory, Machine.extendMemoryForAccesses, Memory.read, Memory.extends]
@@ -413,7 +413,7 @@ theorem stepIn_staticcall_effects {T : Frame.Run.Node} {ctx : CallContext} {s s'
         rw [ho] at hspawn
         injection hspawn with hch hp
         rw [hch, hp]
-    obtain ⟨hk, hist, hrec, hcd, hew, hcpw, hcps, hcpm, htgt⟩ :=
+    obtain ⟨hk, hist, _, hrec, hcd, hew, hcpw, hcps, hcpm, htgt⟩ :=
       message_step_spawn_eq_of_staticcall hs hn hm
     obtain ⟨r, hcr, hr⟩ := resumeCaller_unwrap hres
     rcases resume_call_result hn htgt hr with ⟨_, hstk, hw⟩ |

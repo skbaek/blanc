@@ -1460,7 +1460,7 @@ theorem c53_decode_uint256_spec {T : Frame.Run.Node} {ctx : CallContext} {s : Fr
 
 /-- Helper showing `c149`'s memory layout (`selector 0x70a08231` + `ctx.recipient`) produces exact
 ERC-20 `balanceOf(ctx.recipient)` calldata (`selector = selBalanceOf`, `arg0 = recipient`). -/
-private theorem balanceOf_calldata_decode (m : Memory) (fmp : Nat) (recip : Address) :
+theorem balanceOf_calldata_decode (m : Memory) (fmp : Nat) (recip : Address) :
     let selWord : U256 := Bytes.toU256
       [0x70, 0xa0, 0x82, 0x31, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -1543,6 +1543,103 @@ private theorem sltCheck_32_of_lt (k : Fin 32) :
   revert k
   decide
 
+/-- The return path after the static balance query. -/
+abbrev balanceQueryTail : SFunc :=
+  .next (.plain (.swap 0)) (.next (.plain (.dup 1)) (.next (.plain .iszero)
+    (.next (.push [0x24, 0xc2] (by decide)) (.branch t_3af1_c149 t_24c2_c149))))
+
+/-- A refused or reverted query cannot pass the success guard. -/
+theorem balanceQuery_refused {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
+    {ptr ret : U256} {rest : List U256} {o : Outcome}
+    (hs : SFunc.RunP (StepIn T) cert.prog ctx s balanceQueryTail o)
+    (hst : s.stack = 0 :: ptr :: ret :: rest) : ReturnsPred (fun _ => False) o := by
+  have hm : s.memory.ByteEq s.memory := Memory.ByteEq.refl _
+  have hw : s.world = s.world := rfl
+  dsimp only [balanceQueryTail] at hs
+  step_runp_all
+  have h0eq : (0 : U256).eqCheck 0 = 1 := by decide
+  rw [h0eq] at hst
+  apply runp_branch hs hst hm hw
+  · intro _ h10 _ _ _ _
+    exact absurd h10 U256.one_ne_zero
+  · intro s _ hs _ _ _
+    exact runp_revertOnly_ret rfl hs
+
+/-- A successful balance query returns only after its ABI decoder has checked the
+minimum output length. It reads the caller's output word and preserves the world. -/
+theorem balanceQuery_decode {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
+    {ptr ret : U256} {rest : List U256} {out : Bytes} {o : Outcome}
+    (hs : SFunc.RunP (StepIn T) cert.prog ctx s balanceQueryTail o)
+    (hst : s.stack = 1 :: ptr :: ret :: rest) (hrd : s.machine.returnData = out)
+    (hptr : 0x60 ≤ ptr.toNat) :
+    ReturnsPred (fun sf => 32 ≤ out.length ∧ sf.stack = s.memory.wordAt ptr.toNat :: rest ∧
+      (∀ j, (j < 0x40 ∨ 0x60 ≤ j) → sf.memory.byteAt j = s.memory.byteAt j) ∧ sf.world = s.world) o := by
+  have hm : s.memory.ByteEq s.memory := Memory.ByteEq.refl _
+  have hw : s.world = s.world := rfl
+  dsimp only [balanceQueryTail] at hs
+  step_runp_rd_all
+  have h1eq : (1 : U256).eqCheck 0 = 0 := by decide
+  rw [h1eq] at hst
+  apply runp_branch_rd hs hst hm hw hrd
+  · intro s _ hs hst hm hw hrd
+    dsimp only [t_3af1_c149] at hs
+    step_runp_rd_all
+    apply runp_branch_rd hs hst hm hw hrd
+    · intro _ h10 _ _ _ _ _
+      exact absurd h10 U256.one_ne_zero
+    · intro s _ hs hst hm hw hrd
+      dsimp only [t_3afa_c149] at hs
+      step_runp_rd_all
+      apply runp_branch_rd hs hst hm hw hrd
+      · intro s hgt hs hst hm hw _
+        have h20 : Bytes.toU256 [0x20] = (0x20 : U256) := by decide
+        have h32len : 32 ≤ out.length := by
+          rw [h20, U256.gtCheck_eq_zero_iff, U256.lt_iff_toNat_lt_toNat,
+            show (0x20 : U256).toNat = 32 by decide, U256.toNat_toU256, Nat.lowBits] at hgt
+          exact le_trans (by omega) (Nat.mod_le out.length (2 ^ 256))
+        have facts := c53_decode_uint256_spec hs hst hm hw hptr
+        cases o with
+        | returned sf => exact ⟨h32len, facts⟩
+        | halted e => cases e <;> exact facts
+      · intro s hgt hs hst hm hw hrd
+        dsimp only [t_3b21_c149] at hs
+        step_runp_rd_all
+        apply runp_jump hs hst hm hw
+        intro s g hg hs hst hm hw
+        have hcert53 : cert.prog[53]? = some t_3b08_c53 := rfl
+        rw [hcert53] at hg
+        obtain ⟨rfl⟩ := Option.some.inj hg
+        dsimp only [t_3b08_c53] at hs
+        step_runp_all
+        norm_stack_runp hst
+        apply runp_callNext_ret hs hst hm hw
+        · intro s₁ g o_k hg hst₁ hm₁ hw₁ hs₁
+          have hcert138 : cert.prog[138]? = some t_2e2e_c138 := rfl
+          rw [hcert138] at hg
+          obtain ⟨rfl⟩ := Option.some.inj hg
+          exact c138_world_spec hs₁ hst₁ hm₁ hw₁
+        · intro s₁ s₂ _ _ _ ⟨hst, _, hw⟩ hs
+          have hm : s₂.memory.ByteEq s₂.memory := Memory.ByteEq.refl _
+          dsimp only [t_3b15_c53] at hs
+          step_runp_all
+          apply runp_branch hs hst hm hw
+          · intro _ hwz _ _ _ _
+            have hlt32 : out.length.toU256.toNat < 32 := by
+              have h20 : Bytes.toU256 [0x20] = (0x20 : U256) := by decide
+              rw [h20, U256.gtCheck_ne_zero_iff, U256.lt_iff_toNat_lt_toNat,
+                show (0x20 : U256).toNat = 32 by decide] at hgt
+              exact hgt
+            have hsub : ((ptr + out.length.toU256) -
+                ptr) = out.length.toU256 :=
+              u256_add_sub_cancel_left _ _
+            rw [hsub] at hwz
+            have hslt := sltCheck_32_of_lt ⟨out.length.toU256.toNat, hlt32⟩
+            rw [toU256_toNat] at hslt
+            exact absurd hwz hslt
+          · intro s _ hs _ _ _
+            exact runp_revertOnly_ret rfl hs
+  · intro _ hne _ _ _ _ _
+    exact absurd rfl hne
 /-- `c149` (`balanceOfSelf`) for an ERC-20 `tok` (`tokWord &&& mask160 ≠ 0`):
 - spawns a `STATICCALL` child `c ∈ Frame.Run.calls T.run` with `isStatic = true`,
   `recipient = tokWord.toAddress`, calldata decoding to `selBalanceOf` on `ctx.recipient`,
@@ -1591,133 +1688,62 @@ theorem c149_balanceOfSelf_spec {T : Frame.Run.Node} {ctx : CallContext} {s : Fr
     rename_i s_pre
     norm_stack_runp hst
     apply runp_staticcall hs hst hm_pre hn
-    · intro s hs hst hw_fail
-      have hm : s.memory.ByteEq s.memory := Memory.ByteEq.refl _
-      have hw : s.world = w0 := hw_fail.trans hw
-      step_runp_all
-      have h0eq : (0 : U256).eqCheck 0 = 1 := by decide
-      rw [h0eq] at hst
-      apply runp_branch hs hst hm hw
-      · intro _ h10 _ _ _ _
-        exact absurd h10 U256.one_ne_zero
-      · intro s _ hs _ _ _
-        exact runp_revertOnly_ret rfl hs
+    · intro s hs hst _
+      have refused := balanceQuery_refused hs hst
+      cases o with
+      | returned _ => exact False.elim refused
+      | halted e => cases e <;> exact refused
     · intro s_sc c out gasLeft sg w' sub trail hs hc hctx hk hist hrec hcd hew
         hres hst hw_sc hrd hmem_sc
       have hst_static : StaticWorldPreserved c w' := hall c hc hist out gasLeft sg w' sub trail hres
-      have hm : s_sc.memory.ByteEq s_sc.memory := Memory.ByteEq.refl _
       rw [hw] at hew
-      have hw : s_sc.world = w' := hw_sc
-      step_runp_rd_all
-      have h1eq : (1 : U256).eqCheck 0 = 0 := by decide
-      rw [h1eq] at hst
-      apply runp_branch_rd hs hst hm hw hrd
-      · intro s _ hs hst hm hw hrd
-        dsimp only [t_3af1_c149] at hs
-        step_runp_rd_all
-        apply runp_branch_rd hs hst hm hw hrd
-        · intro _ h10 _ _ _ _ _
-          exact absurd h10 U256.one_ne_zero
-        · intro s _ hs hst hm hw hrd
-          dsimp only [t_3afa_c149] at hs
-          step_runp_rd_all
-          apply runp_branch_rd hs hst hm hw hrd
-          · intro s hgt hs hst hm hw _
-            have h20 : Bytes.toU256 [0x20] = (0x20 : U256) := by decide
-            have h32len : 32 ≤ out.length := by
-              rw [h20, U256.gtCheck_eq_zero_iff, U256.lt_iff_toNat_lt_toNat,
-                show (0x20 : U256).toNat = 32 by decide, U256.toNat_toU256, Nat.lowBits] at hgt
-              exact le_trans (by omega) (Nat.mod_le out.length (2 ^ 256))
-            have hfmp_read : (mem.wordAt (Bytes.toU256 [0x40]).toNat).toNat ≥ 0x60 := by
-              have h40 : (Bytes.toU256 [0x40]).toNat = 0x40 := by decide
-              rw [h40]; exact hfmp.1
-            have hret_pred := c53_decode_uint256_spec hs hst hm hw hfmp_read
-            cases o with
-            | halted e =>
-              cases e with
-              | finished _ _ => exact False.elim hret_pred
-              | reverted _ _ => trivial
-              | halted _ _ => trivial
-            | returned sf =>
-              obtain ⟨hstf, hmf, hwf⟩ := hret_pred
-              have h40 : (Bytes.toU256 [0x40]).toNat = 0x40 := by decide
-              set fmp := mem.wordAt 0x40
-              have hfmp_eq : mem.wordAt (Bytes.toU256 [0x40]).toNat = fmp := by rw [h40]
-              have h20_n : (Bytes.toU256 [0x20]).toNat = 32 := by decide
-              have h4 : Bytes.toU256 [0x04] = Nat.toU256 4 := by decide
-              have h24_n : (Bytes.toU256 [0x24]).toNat = 0x24 := by decide
-              have hcd_dec := balanceOf_calldata_decode mem fmp.toNat ctx.recipient
-              rw [hfmp_eq, h24_n, h4, U256.toNat_add_toU256_of_lt (x := fmp) (n := 4) (by omega)] at hcd
-              have hm_eq_fmp : s_sc.memory.wordAt fmp.toNat = Bytes.toU256 (out.take 32) := by
-                rw [hmem_sc, hfmp_eq, h20_n]
-                exact Memory.wordAt_write_take32 _ fmp.toNat out h32len
-              have hmem_pre : ∀ j, j < 0x40 → s_sc.memory.byteAt j = mem.byteAt j := by
-                intro j hj
-                rw [hmem_sc, hfmp_eq]
-                have hno_oi : j < fmp.toNat := by omega
-                rw [Memory.byteAt_write_of_lt hno_oi, Memory.byteAt_extends, hm_pre j]
-                have hj2 : j < (mem.wordAt (Bytes.toU256 [0x40]).toNat + Bytes.toU256 [0x04]).toNat := by
-                  rw [hfmp_eq, h4, U256.toNat_add_toU256_of_lt (x := fmp) (n := 4) (by omega)]
-                  omega
-                have hno_m1 : j < (mem.wordAt (Bytes.toU256 [0x40]).toNat).toNat := by
-                  rw [hfmp_eq]; exact hno_oi
-                exact (Memory.byteAt_write_of_lt hj2).trans (Memory.byteAt_write_of_lt hno_m1)
-              have hdw : Blanc.Chain.decodedWord? c.result = some (Bytes.toU256 (out.take 32)).toNat := by
-                rw [hres]
-                unfold Blanc.Chain.decodedWord? Blanc.Chain.replyWord
-                simp only [h32len, ↓reduceIte, Nat.mul_zero, List.drop_zero]
-                rw [List.take_append_of_le_length h32len]
-              rw [hfmp_eq, hm_eq_fmp] at hstf
-              dsimp only [ReturnsPred]
-              rw [hwf]
-              refine ⟨c, hc, hctx, hk, hist, ?_, ?_, ?_, hew, Bytes.toU256 (out.take 32),
-                hdw, hst_static, hstf,
-                fun a k => (hst_static.1 a k).trans (congrArg (fun w => (w.state.get a).storage.get k) hew),
-                hst_static.2.trans (congrArg World.transientStorage hew),
-                fun j hj => ?_⟩
-              · rw [hrec, mask160_and_toAddress]
-              · rw [hcd]; exact hcd_dec.2.1
-              · rw [hcd]; exact hcd_dec.2.2
-              · exact (hmf j (.inl hj)).trans (hmem_pre j hj)
-          · intro s hgt hs hst hm hw hrd
-            dsimp only [t_3b21_c149] at hs
-            step_runp_rd_all
-            apply runp_jump hs hst hm hw
-            intro s g hg hs hst hm hw
-            have hcert53 : cert.prog[53]? = some t_3b08_c53 := rfl
-            rw [hcert53] at hg
-            obtain ⟨rfl⟩ := Option.some.inj hg
-            dsimp only [t_3b08_c53] at hs
-            step_runp_all
-            norm_stack_runp hst
-            apply runp_callNext_ret hs hst hm hw
-            · intro s₁ g o_k hg hst₁ hm₁ hw₁ hs₁
-              have hcert138 : cert.prog[138]? = some t_2e2e_c138 := rfl
-              rw [hcert138] at hg
-              obtain ⟨rfl⟩ := Option.some.inj hg
-              exact c138_world_spec hs₁ hst₁ hm₁ hw₁
-            · intro s₁ s₂ _ _ _ ⟨hst, _, hw⟩ hs
-              have hm : s₂.memory.ByteEq s₂.memory := Memory.ByteEq.refl _
-              dsimp only [t_3b15_c53] at hs
-              step_runp_all
-              apply runp_branch hs hst hm hw
-              · intro _ hwz _ _ _ _
-                have hlt32 : out.length.toU256.toNat < 32 := by
-                  have h20 : Bytes.toU256 [0x20] = (0x20 : U256) := by decide
-                  rw [h20, U256.gtCheck_ne_zero_iff, U256.lt_iff_toNat_lt_toNat,
-                    show (0x20 : U256).toNat = 32 by decide] at hgt
-                  exact hgt
-                have hsub : ((mem.wordAt (Bytes.toU256 [0x40]).toNat + out.length.toU256) -
-                    mem.wordAt (Bytes.toU256 [0x40]).toNat) = out.length.toU256 :=
-                  u256_add_sub_cancel_left _ _
-                rw [hsub] at hwz
-                have hslt := sltCheck_32_of_lt ⟨out.length.toU256.toNat, hlt32⟩
-                rw [toU256_toNat] at hslt
-                exact absurd hwz hslt
-              · intro s _ hs _ _ _
-                exact runp_revertOnly_ret rfl hs
-      · intro _ hne _ _ _ _ _
-        exact absurd rfl hne
+      have h40 : (Bytes.toU256 [0x40]).toNat = 0x40 := by decide
+      have facts := balanceQuery_decode hs hst hrd (by rw [h40]; exact hfmp.1)
+      cases o with
+      | halted e => cases e <;> exact facts
+      | returned sf =>
+        obtain ⟨h32len, hstf, hmf, hwf⟩ := facts
+        have h40 : (Bytes.toU256 [0x40]).toNat = 0x40 := by decide
+        set fmp := mem.wordAt 0x40
+        have hfmp_eq : mem.wordAt (Bytes.toU256 [0x40]).toNat = fmp := by rw [h40]
+        have h20_n : (Bytes.toU256 [0x20]).toNat = 32 := by decide
+        have h4 : Bytes.toU256 [0x04] = Nat.toU256 4 := by decide
+        have h24_n : (Bytes.toU256 [0x24]).toNat = 0x24 := by decide
+        have hcd_dec := balanceOf_calldata_decode mem fmp.toNat ctx.recipient
+        rw [hfmp_eq, h24_n, h4, U256.toNat_add_toU256_of_lt (x := fmp) (n := 4) (by omega)] at hcd
+        have hm_eq_fmp : s_sc.memory.wordAt fmp.toNat = Bytes.toU256 (out.take 32) := by
+          rw [hmem_sc, hfmp_eq, h20_n]
+          exact Memory.wordAt_write_take32 _ fmp.toNat out h32len
+        have hmem_pre : ∀ j, j < 0x40 → s_sc.memory.byteAt j = mem.byteAt j := by
+          intro j hj
+          rw [hmem_sc, hfmp_eq]
+          have hno_oi : j < fmp.toNat := by omega
+          rw [Memory.byteAt_write_of_lt hno_oi, Memory.byteAt_extends, hm_pre j]
+          have hj2 : j < (mem.wordAt (Bytes.toU256 [0x40]).toNat + Bytes.toU256 [0x04]).toNat := by
+            rw [hfmp_eq, h4, U256.toNat_add_toU256_of_lt (x := fmp) (n := 4) (by omega)]
+            omega
+          have hno_m1 : j < (mem.wordAt (Bytes.toU256 [0x40]).toNat).toNat := by
+            rw [hfmp_eq]; exact hno_oi
+          exact (Memory.byteAt_write_of_lt hj2).trans (Memory.byteAt_write_of_lt hno_m1)
+        have hdw : Blanc.Chain.decodedWord? c.result = some (Bytes.toU256 (out.take 32)).toNat := by
+          rw [hres]
+          unfold Blanc.Chain.decodedWord? Blanc.Chain.replyWord
+          simp only [h32len, ↓reduceIte, Nat.mul_zero, List.drop_zero]
+          rw [List.take_append_of_le_length h32len]
+        rw [hfmp_eq, hm_eq_fmp] at hstf
+        dsimp only [ReturnsPred]
+        rw [hwf, hw_sc]
+        refine ⟨c, hc, hctx, hk, hist, ?_, ?_, ?_, hew, Bytes.toU256 (out.take 32),
+          hdw, hst_static, hstf,
+          fun a k => (hst_static.1 a k).trans (congrArg (fun w => (w.state.get a).storage.get k) hew),
+          hst_static.2.trans (congrArg World.transientStorage hew),
+          fun j hj => ?_⟩
+        · rw [hrec, mask160_and_toAddress]
+        · rw [hcd]; exact hcd_dec.2.1
+        · rw [hcd]; exact hcd_dec.2.2
+        · exact (hmf j (.inl hj)).trans (hmem_pre j hj)
+
+
 
 /-! ### Part C3: Remaining callees (`c193`, `c129`, `c45`, `c131`, `c130`) -/
 

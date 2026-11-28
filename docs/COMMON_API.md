@@ -6087,6 +6087,7 @@ every shared module with its own summary and the branches that cite it.
   at a concrete internal call instruction.
   `SFunc.returnsOrReverts` allows a helper to call out. For a checked set of callees,
   `SFunc.RunSpine.return_of_finished` gives its actual internal return whenever the enclosing frame finishes.
+- `staticCallNode_effects` identifies the child of a successful STATICCALL at its precise parent node and recovers its returned data, copied memory and world. [SpineCall.lean](../Blanc/Lift/SpineCall.lean)
 - `callNode_success` identifies the child at a specific CALL instruction when its caller resumes
   with a nonzero status. It gives the caller, recipient, value, input, and entered world, then ties
   the returned bytes and settled world to the caller's resumed state. [SpineCall.lean](../Blanc/Lift/SpineCall.lean)

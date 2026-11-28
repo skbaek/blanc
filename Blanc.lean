@@ -252,6 +252,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapTailStorage
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickAtPrice
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapWorldKit
+import Blanc.Lift.UniswapV4.PoolManager.SyncBalanceQuery
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 import Blanc.Lift.UniswapV4.PoolManager.SyncSpine
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
@@ -376,6 +377,7 @@ import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingGetterRule
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingSpine
 import Blanc.Uniswap.V4.Proof.SegmentSync
 import Blanc.Uniswap.V4.Proof.SegmentSyncDeployed
+import Blanc.Uniswap.V4.Proof.SegmentSyncToken
 import Blanc.Uniswap.V4.Proof.Solvency
 import Blanc.Uniswap.V4.Proof.SolvencyBook
 import Blanc.Uniswap.V4.Proof.SolvencyDrop

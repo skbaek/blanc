@@ -44,6 +44,26 @@ theorem sync_native_stop {R : Frame.Run.Node → Option Frame.Run.Node → Prop}
   intro stop run cx _ _ store
   exact k stop run cx store
 
+/-- The ERC-20 return branch saves the decoded currency and then the returned balance. -/
+theorem sync_token_stop {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R]
+    {n : Frame.Run.Node} {endN : Option Frame.Run.Node} {ctx : CallContext} {tok bal : U256}
+    {rest : List U256} (hs : SFunc.RunSpine cert n t_0aea_c230 endN)
+    (hc : n.start.context = ctx) (hst : n.start.state.stack = bal :: tok :: rest)
+    (k : ∀ stop w, SFunc.RunSpine cert stop (.last .stop) endN →
+      SyncStore ctx.recipient syncedCurrencySlotU256 tok n.start.state.world w →
+      SyncStore ctx.recipient syncedReserveSlotU256 bal w stop.start.state.world → R stop endN) : R n endN := by
+  have hm := Memory.ByteEq.refl n.start.state.memory
+  have hw : n.start.state.world = n.start.state.world := rfl
+  dsimp only [t_0aea_c230] at hs
+  step_spine_all
+  apply syncStore_step hs hc hst hm hw
+  intro nx hs hc hst hm currency
+  have hw : nx.start.state.world = nx.start.state.world := rfl
+  step_spine_all
+  apply syncStore_step hs hc hst hm hw
+  intro stop run _ _ _ reserve
+  exact k stop _ run currency reserve
+
 /-- Both successful ABI guards lead to the clean decoded currency. The branch on it
 either clears the saved currency or queries its balance. -/
 theorem sync_entry {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {M : Memory} {W : World}
