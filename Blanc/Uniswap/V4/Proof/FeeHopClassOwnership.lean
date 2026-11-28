@@ -126,7 +126,8 @@ private theorem entry_lt_window_member {hist : History} {entry q : hist.Place} {
   change entry.val < q.val
   omega
 
-private theorem no_same_path_entry_in_window {hist : History} {entry j : hist.Place}
+/-- An entered frame’s window has no second frame entry on its own path. -/
+theorem no_same_path_entry_in_window {hist : History} {entry j : hist.Place}
     {v w : Frame.Run.Visit}
     (hv : (hist.pt entry).visit = some v) (hs : v.frameStart = true)
     (hw : (hist.pt j).visit = some w) (hsw : w.frameStart = true) (hp : w.path = v.path)

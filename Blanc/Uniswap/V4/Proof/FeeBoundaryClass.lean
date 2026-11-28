@@ -9,11 +9,13 @@ open Jaune Blanc.Chain Blanc.V4
 
 open Classical
 
-private theorem spawn_flag (v : Frame.Run.Visit) : (spawnOf v).isSome = IsCallNode v.node := by
+/-- The visit and node readers agree on whether the step spawns a child. -/
+theorem spawn_flag (v : Frame.Run.Visit) : (spawnOf v).isSome = IsCallNode v.node := by
   unfold spawnOf IsCallNode
   cases v.node.head <;> rfl
 
-private theorem finish_flag (v : Frame.Run.Visit) : FinishedHalt v ↔ IsFinishNode v.node = true := by
+/-- A named finishing visit is a finishing node. -/
+theorem finish_flag (v : Frame.Run.Visit) : FinishedHalt v ↔ IsFinishNode v.node = true := by
   unfold FinishedHalt IsFinishNode
   cases v.node.head with
   | halt out =>
