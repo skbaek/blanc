@@ -2492,7 +2492,7 @@ private theorem sltCheck_toU256_eq_zero_of_le {m : Nat} {k : U256}
   unfold U256.sltCheck
   simp only [hnot, ↓reduceIte]
 
-private theorem runp_dispatch_miss {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
+theorem runp_dispatch_miss {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
     {selBytes : Bytes} {hsb : selBytes.length ≤ 32} {dest : Bytes} {hdb : dest.length ≤ 32}
     {nextF : SFunc} {kIdx : Nat} {sel : U256} {mem : Memory} {w0 : World} {o : Outcome}
     {Q : Outcome → Prop}
@@ -2514,7 +2514,7 @@ private theorem runp_dispatch_miss {T : Frame.Run.Node} {ctx : CallContext} {s :
   · intro _ _ hnz _ _ _ _ _
     exact absurd rfl hnz
 
-private theorem runp_dispatch_hit {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
+theorem runp_dispatch_hit {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
     {selBytes : Bytes} {hsb : selBytes.length ≤ 32} {dest : Bytes} {hdb : dest.length ≤ 32}
     {nextF : SFunc} {kIdx : Nat} {sel : U256} {mem : Memory} {w0 : World} {o : Outcome}
     {Q : Outcome → Prop}
@@ -2534,11 +2534,11 @@ private theorem runp_dispatch_hit {T : Frame.Run.Node} {ctx : CallContext} {s : 
   · intro s g _ hg hs hst hm hw
     exact k s g hg hs hst hm hw
 
-private def c0_dispatch_head : SFunc :=
+def c0_dispatch_head : SFunc :=
   (.next (.plain (.dup 0)) (.next (.push [0x01, 0xff, 0xc9, 0xa7] (by decide))
     (.next (.plain .eq) (.next (.push [0x2c, 0x16] (by decide)) (.branchTo t_002f_c0 207)))))
 
-private theorem c0_to_selector {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
+theorem c0_to_selector {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
     {w0 : World} {o : Outcome} {Q : Outcome → Prop}
     (hcd_len : 4 ≤ ctx.calldata.length ∧ ctx.calldata.length < 2 ^ 128)
     (hsel_ne :
