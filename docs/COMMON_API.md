@@ -1908,9 +1908,31 @@ bounds to give calldata and successful replies on the frame's spine below
 `2 ^ 63` bytes, including for frames that later roll back.
 `History.kept_visit_finished` gives a successful finish at an entered frame whose
 visit is kept and whose root commits.
+`parentNext_done_keeps` gives account preservation across a call that finishes at
+entry when the account was protected at its site. `spine_recipientOK` carries
+the starting frame’s recipient invariant to each node of its spine. Both are
+in [DoneCallFacts.lean](../Blanc/Chain/DoneCallFacts.lean).
 `stepRun_root_with_block` in
 [`Blanc/Chain/RunFacts.lean`](../Blanc/Chain/RunFacts.lean) recovers a recorded
 root's top-level input with its original block context.
+
+The spawning checkpoint preserves every account's storage, code and balance, including the
+creator's after its nonce increment (`spawn_checkpoint_accounts` in
+[RecipientsFacts.lean](../Blanc/Chain/RecipientsFacts.lean)). The child's actual entry also
+preserves all words and code of each account with nonempty code (`callRan_entry_words` in
+[DoneCallFacts.lean](../Blanc/Chain/DoneCallFacts.lean)). The next history visit has that
+exact child state by `history_child_entry_at`.
+
+For stored and executing code along a covered operation, use
+[CodeHistoryTop.lean](../Blanc/Chain/CodeHistoryTop.lean) for transaction preparation and top-level entry,
+[CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient, and
+[CodeHistoryFrame.lean](../Blanc/Chain/CodeHistoryFrame.lean) for preservation through the actual frame events.
+[CodeHistoryDeletion.lean](../Blanc/Chain/CodeHistoryDeletion.lean) gives the pending-deletion facts for entry, resume and settlement.
+
+[FrameWindowFacts.lean](../Blanc/Chain/FrameWindowFacts.lean) identifies the frame window, its indexed
+points and its first call at an actual entry. [SegmentScan.lean](../Blanc/Chain/SegmentScan.lean)
+bounds a token balance decrease over consecutive honest, non-restored arrivals by the allowance
+opened at the last arrival.
 
 ### E8. I need an exact ordered replay of world-state changes
 
@@ -2784,6 +2806,14 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   `nodeSpawn`, `IsRanCall`, `SegStart`, `SegEnd`, `nodeWorld`, `segPre`), the spine offsets
   (`spinePos`), and the statements `SpineEventsStatement`, `PlaceInRootStatement`,
   `SpineBridgeStatement` and `SegmentBridgeStatement`.
+- [SegmentBridgeVisits.lean](../Blanc/Chain/SegmentBridgeVisits.lean) and
+  [SegmentBridgeReturn.lean](../Blanc/Chain/SegmentBridgeReturn.lean) recover the
+  entered frame and spine index behind a history visit or return boundary.
+  [SegmentBridgeEnd.lean](../Blanc/Chain/SegmentBridgeEnd.lean) proves existence and
+  uniqueness of the next segment end for a finishing run.
+  [SegmentBridgeCover.lean](../Blanc/Chain/SegmentBridgeCover.lean) locates the child's first
+  visit, the caller's return, and the successor of a finishing visit in the enclosing history. `History.observed_kept`
+  in [PointPairs.lean](../Blanc/Chain/PointPairs.lean) applies to both kinds of observation.
 - [`Blanc/Chain/SpineBridgeFacts.lean`](../Blanc/Chain/SpineBridgeFacts.lean): their proofs,
   `spine_in_events`, `place_in_root`, `spine_bridge` and `segment_bridge` (a segment's places are
   its spine nodes' visits, its end worlds are `nodeWorld`, and a contract's frames hash

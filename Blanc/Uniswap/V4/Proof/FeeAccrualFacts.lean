@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.FeeAccrual
 import Blanc.CL.Model.Bitmap
+import Blanc.Uniswap.V4.Proof.OwedUpdatePrefix
 
 /-!
 # Fee accrual (F11) from the interface: the segment laws (history part E)
@@ -7,9 +8,9 @@ import Blanc.CL.Model.Bitmap
 Goal `blanc-uniswap-line-v1`, episode mac-uni-hist-e-20261128. Proofs of the statements of
 `FeeAccrual.lean` that this unit closes:
 
-* `donate_segment : DonateRefines → UpdatePrefixStatement → DonateSegmentLawStatement`;
+* `donate_segment : DonateRefines → DonateSegmentLawStatement`;
 * `swap_segment : SwapRefines → SwapKeyHashedStatement → KeyOfPreStatement →
-  UpdatePrefixStatement → SwapSegmentLawStatement`, through H11 (`Blanc.CL.swap_inside`): the
+  SwapSegmentLawStatement`, through H11 (`Blanc.CL.swap_inside`): the
   history's ghost at the segment's start (`RelOn`, over preimages holding the statement's seeds)
   gives every premise H11 asks of the raw stored words at the update node (the seeded pool base
   and ticks read through the mask; the bits of the range's two ticks read through the mask too,
@@ -91,14 +92,13 @@ theorem donateCredit_tick {v : Blanc.CL.PoolView} {a b : Nat} {i : Fin 2} {cr : 
 
 /-! ## The donation's update segment -/
 
-theorem donate_segment (hdon : DonateRefines) (hpre : UpdatePrefixStatement) :
-    DonateSegmentLawStatement := by
-  intro F S prev n m u key r hF hfin hst hsz hsel hid hus hse hu hap hfz hlo hhi i
+theorem donate_segment (hdon : DonateRefines) : DonateSegmentLawStatement := by
+  intro F S prev n m u key r hF hrec hfin hst hsz hsel hid hus hse hu hap hfz hlo hhi i
   have hk : key.id = (frameKey F).id := hid.symm
   obtain ⟨cr, hcr, hg, ht, hticks⟩ := hdon F S prev n m u hF hfin hst hsz hsel hus hse hu hap hfz i
   refine ⟨cr, by rw [donateCredit_of_id hk]; exact hcr, ?_⟩
   rw [feeGrowthInsideAt_of_id hk, feeGrowthInsideAt_of_id hk (nodeWorldN n),
-    ← feeGrowthInsideAt_congr (hpre F selBeforeDonate prev n u hF hfin hus hu),
+    ← feeGrowthInsideAt_congr (Owed.update_prefix_of_recipientOK hF hrec hus hu),
     feeGrowthInsideAt_eq, feeGrowthInsideAt_eq]
   have hcrt := donateCredit_tick hcr
   unfold Blanc.CL.insideAt
@@ -232,15 +232,14 @@ theorem insideAt_of_agree {S : List Bytes} {key : PoolKey} {v v' : Blanc.CL.Pool
   unfold Blanc.CL.insideAt Blanc.CL.PoolView.feeGrowthGlobal
   rw [ht, g0, g1, hti lo hlo, hti hi hhi]
 
-theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko : KeyOfPreStatement)
-    (hpre : UpdatePrefixStatement) : SwapSegmentLawStatement := by
-  intro F S S' prev n m u G key r hF hfin hst hsz hsel hid hus hse hu hap hfz hkS hloS hhiS
+theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko : KeyOfPreStatement) : SwapSegmentLawStatement := by
+  intro F S S' prev n m u G key r hF hrec hfin hst hsz hsel hid hus hse hu hap hfz hkS hloS hhiS
     hkS' hpS' hloS' hhiS' hrel hglo hghi
   have hfk : frameKey F = key :=
     key_eq_of_id hko hap (List.mem_append_left _ (List.mem_append_right _
       (hkey F prev n m hF hfin hst hsz hsel hus hse)))
       (List.mem_append_left _ (List.mem_append_left _ hkS)) hid
-  have hw := hpre F selBeforeSwap prev n u hF hfin hus hu
+  have hw := Owed.update_prefix_of_recipientOK hF hrec hus hu
   rcases hrel key (mem_poolKeysOf_iff.mpr ⟨hkS', hpS'⟩) with ⟨I, R⟩ | ⟨-, hg0, -, -⟩
   swap
   · have h0 := hg0 r.lo
@@ -309,10 +308,10 @@ history assembly `FeeHistoryStatement`, which is **not yet proved** (this unit's
 the segment laws are discharged here. -/
 theorem fees_accrue_of_interface (hswap : SwapRefines) (hdon : DonateRefines) (hgrowth : GrowthFrame)
     (hsize : FrameSizedStatement) (hkey : SwapKeyHashedStatement) (hko : KeyOfPreStatement)
-    (hpre : UpdatePrefixStatement) (hmf : KeptManagerFramesStatement) (hghost : GhostAtStatement)
+    (hmf : KeptManagerFramesStatement) (hghost : GhostAtStatement)
     (hun : UnattributedAtStatement) (hnc : ManagerEntryNotCallStatement)
     (hnf : ManagerEntryNotFinishStatement) (hhist : FeeHistoryStatement) : v4_fees_accrue :=
-  hhist (swap_segment hswap hkey hko hpre) (donate_segment hdon hpre) hgrowth hmf hsize hghost hun hko
+  hhist (swap_segment hswap hkey hko) (donate_segment hdon) hgrowth hmf hsize hghost hun hko
     hnc hnf
 
 end Blanc.V4.Proof

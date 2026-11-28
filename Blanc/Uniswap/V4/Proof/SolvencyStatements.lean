@@ -290,23 +290,22 @@ def GhostInductionStatement : Prop :=
     ManagerRooted hist p → p ≤ q → HashesApart hist p q L →
     ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → GhostInv hist p L b
 
-/-- **The ghost at every boundary**, in fee accrual's order of preimages (`GhostAtStatement` on the
-model branch, at its boundaries): from a rooted `p`, under the hash premise over the seeds `L`, at
-every boundary `a` from `p` to `q` a ghost is related to the world over what the manager hashed from
-`p` to `a` and the seeds. Fee accrual's form asks this at every *kept* place; at a kept place inside
-a segment (a manager step between two writes, not named) no walk clause gives a ghost, so the form
-proved is at the boundaries (kept named places, observed places), which include every segment's
-start and end. -/
-def GhostAtBoundaryStatement : Prop :=
-  InterfaceHyps → OwedFacts → ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
+/-- The ghost relation used by fee accrual at a kept named boundary or an observation.
+The preimages include the hashes listed for the queried pool. -/
+def GhostAtStatement : Prop :=
+  ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
     HashesApart hist p q L → ∀ a : hist.Place, p ≤ a → a ≤ q → Boundary hist p a →
       ∃ G : Ghost, RelOn (spanPre manager hist p a ++ L.toList) (hist.world a) G
 
-/-- **The kept words at every boundary**, in fee accrual's shape (`UnattributedAtStatement` on the
-model branch, at its boundaries; the same restriction as `GhostAtBoundaryStatement`). -/
-def UnattributedAtBoundaryStatement : Prop :=
-  InterfaceHyps → OwedFacts → ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
-    HashesApart hist p q L → ∀ a : hist.Place, p ≤ a → a ≤ q → Boundary hist p a → UnattributedKept hist p a
+/-- The word preservation used at the manager frame's entry when applying a fee segment law. -/
+def UnattributedAtStatement : Prop :=
+  ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
+    HashesApart hist p q L → ∀ a : hist.Place, p ≤ a → a ≤ q → Boundary hist p a →
+      UnattributedKept hist p a
+
+abbrev GhostAtBoundaryStatement : Prop := InterfaceHyps → OwedFacts → GhostAtStatement
+
+abbrev UnattributedAtBoundaryStatement : Prop := InterfaceHyps → OwedFacts → UnattributedAtStatement
 
 /-- **H4, the obligations are within the book**: at a place `q` with every touched delta zero, the
 listed obligations (hash-separated) are at most the book over the listed and hashed preimages of any

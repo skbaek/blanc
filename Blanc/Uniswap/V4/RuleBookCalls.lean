@@ -51,6 +51,10 @@ def Sent.isTransfer : Sent → Bool
 def sentOpcode (v : Frame.Run.Visit) : UInt8 :=
   v.node.start.context.code[v.node.start.pc]?.getD 0
 
+/-- An outbound site that enters the selected storage account through CALL or STATICCALL. -/
+def DirectCallSite (v : Frame.Run.Visit) : Prop :=
+  sentOpcode v = 0xf1 ∨ sentOpcode v = 0xfa
+
 /-- The kind, target, storage context, value and calldata of a classified outbound message.
 The original site also retains the selected code address. -/
 def Sent.Matches (role : Sent) (v : Frame.Run.Visit) (sp : Spawn) : Prop :=
