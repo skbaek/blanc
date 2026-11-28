@@ -1,5 +1,6 @@
 import Blanc.Lift.UniswapV4.PoolManager.ManagerOps
 import Blanc.Lift.CodeStarts
+import Blanc.Lift.StepFacts
 import Blanc.Uniswap.V4.Proof.Interface
 
 /-!
@@ -95,5 +96,59 @@ theorem managerFrame_resume_not_call {F : Frame.Run.Node} (hF : Blanc.V4.Proof.M
     rw [hnc, hpc] at hy
     rw [hcc] at hx
     exact absurd hy ((startOk_spec managerCode_startsOk hs).2 x hx y)
+
+/-! ## The entry step keeps the world -/
+
+/-- The operation is a push. -/
+def isPushOp : Option Op → Bool
+  | some (.next (.push _ _)) => true
+  | _ => false
+
+theorem code_getOp_zero_push : isPushOp (code.getOp 0) = true := by decide +kernel
+
+theorem eq_push_of_isPushOp {o : Option Op} (h : isPushOp o = true) :
+    ∃ xs hx, o = some (.next (.push xs hx)) := by
+  rcases o with _ | (_ | n | _)
+  · cases h
+  · cases h
+  · cases n <;> first | exact ⟨_, _, rfl⟩ | cases h
+  · cases h
+
+/-- **A manager frame's first step keeps its world** (`PUSH1`): the node after the entry starts on
+the entry's world. -/
+theorem managerFrame_entry_world {F u : Frame.Run.Node} (hF : Blanc.V4.Proof.ManagerFrame F)
+    (hu : F.parentNext = some u) : u.start.state.world = F.start.state.world := by
+  obtain ⟨xs, hx, hop⟩ := eq_push_of_isPushOp (o := Blanc.V4.managerCode.getOp 0)
+    (by rw [← code_eq_managerCode]; exact code_getOp_zero_push)
+  rw [← hF.code, ← hF.entered.pc] at hop
+  rcases parentNext_step hu with h | ⟨c, q, h⟩
+  · have hs : step F.start = .ok (NextOp.step F.start (.push xs hx)) := by
+      unfold step; rw [show F.start.getOp = _ from hop]
+    rw [hs] at h
+    have h' := Except.ok.inj h
+    exact (step_push (ctx := F.start.context) (s := F.start.state) (s' := u.start.state)
+      ⟨F.start.pc, u.start.pc, .inl h'⟩).2.2
+  · obtain ⟨x, hx', _⟩ := step_spawn_pc h
+    rw [hop] at hx'; cases hx'
+
+/-- **Nothing is stored from the update segment's start to the update node**, when the
+before-callback, if there is one, ran code: then the update node is the segment's start (a
+callback that ran code) or the node after the entry (no callback), which `PUSH1` reaches on the
+entry's world. The case of a callback that finished at entry is not covered. -/
+theorem managerFrame_updatePrefix_of_ran {F : Frame.Run.Node} {sel : Nat}
+    {prev : Option Frame.Run.Node} {n u : Frame.Run.Node} (hF : Blanc.V4.Proof.ManagerFrame F)
+    (hst : Blanc.V4.Proof.IsUpdateStart F sel prev n) (hu : Blanc.V4.Proof.updateNode F sel = some u)
+    (hran : ∀ c, Blanc.V4.Proof.beforeCall F sel = some c → IsRanCall c = true) :
+    Blanc.V4.Proof.nodeWorldN u = Blanc.V4.Proof.nodeWorldN n := by
+  unfold Blanc.V4.Proof.IsUpdateStart at hst
+  unfold Blanc.V4.Proof.updateNode at hu
+  rcases hb : Blanc.V4.Proof.beforeCall F sel with _ | c <;> rw [hb] at hst hu
+  · obtain ⟨-, rfl⟩ := hst
+    exact managerFrame_entry_world hF hu
+  · simp only [hran c hb, ↓reduceIte] at hst hu
+    obtain ⟨-, hn⟩ := hst
+    rw [hn] at hu
+    cases hu
+    rfl
 
 end Blanc.Lift.UniswapV4.PoolManager
