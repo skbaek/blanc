@@ -6085,6 +6085,8 @@ every shared module with its own summary and the branches that cite it.
   ahead of such a function is still on the caller’s spine when the function returns.
   `SFunc.RunSpine.internalCall_before_boundary` exposes the callee, its return, and the resumed caller
   at a concrete internal call instruction.
+  `SFunc.returnsOrReverts` allows a helper to call out. For a checked set of callees,
+  `SFunc.RunSpine.return_of_finished` gives its actual internal return whenever the enclosing frame finishes.
 - `callNode_success` identifies the child at a specific CALL instruction when its caller resumes
   with a nonzero status. It gives the caller, recipient, value, input, and entered world, then ties
   the returned bytes and settled world to the caller's resumed state. [SpineCall.lean](../Blanc/Lift/SpineCall.lean)
@@ -6093,6 +6095,10 @@ every shared module with its own summary and the branches that cite it.
   `BeforeBoundary F m G`, which proves any goal `G` while tracking the current position relative
   to the enclosing frame and a chosen later call or finish. `BeforeBoundary.enterCall` exposes the real
   callee and its continuation. `BeforeBoundary.callNext` gives the return directly for a checked internal tree.
+  `QuietPrefix a b` records that no instruction before `b` in the spine from `a` calls out or finishes.
+  `QuietPrefix.findCall` and `QuietPrefix.boundary` transport the first call and a segment end.
+  `WithQuietPrefix` carries this information through a `SpineStep` walk, and
+  `SFunc.RunSpine.quietPrefix` gives it across a returning internal helper.
 - [`Blanc/Lift/NodeKinds.lean`](../Blanc/Lift/NodeKinds.lean): a spine node's kind from the
   operation at its program counter, for any frame: a node that calls out (`IsCallNode`) steps by a
   spawn (`isCallNode_step`) of a message operation (`step_spawn_getOp`, `isCallNode_getOp`); a node

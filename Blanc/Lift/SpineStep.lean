@@ -17,6 +17,82 @@ class SpineStep (R : Frame.Run.Node → Option Frame.Run.Node → Prop) : Prop w
 instance [o : SpineOrigin] {P Q : Frame.Run.Node → Prop} : SpineStep (@SpineSegAt o P Q) where
   step hop _ hne hn h := SpineSegAt.step_non_sstore hop hne hn h
 
+/-- The instructions strictly before the second node contain no call or frame finish. -/
+def QuietPrefix (first last : Frame.Run.Node) : Prop :=
+  ∃ pre, pre ++ Frame.Run.spine last.run = Frame.Run.spine first.run ∧
+    ∀ n ∈ pre, (IsCallNode n || IsFinishNode n) = false
+
+theorem QuietPrefix.refl (n : Frame.Run.Node) : QuietPrefix n n :=
+  ⟨[], rfl, fun _ h => by cases h⟩
+
+theorem QuietPrefix.suffix {a b : Frame.Run.Node} (h : QuietPrefix a b) :
+    Frame.Run.spine b.run <:+ Frame.Run.spine a.run := ⟨h.choose, h.choose_spec.1⟩
+
+theorem QuietPrefix.trans {a b c : Frame.Run.Node} (h : QuietPrefix a b) (k : QuietPrefix b c) :
+    QuietPrefix a c := by
+  obtain ⟨p, eqp, hp⟩ := h
+  obtain ⟨q, eqq, hq⟩ := k
+  refine ⟨p ++ q, by rw [List.append_assoc, eqq, eqp], ?_⟩
+  intro n hn
+  exact (List.mem_append.mp hn).elim (hp n) (hq n)
+
+theorem QuietPrefix.step {a b : Frame.Run.Node} (hn : a.parentNext = some b)
+    (quiet : OpQuiet a.start.getOp = true) : QuietPrefix a b :=
+  ⟨[a], (spine_of_parentNext_some hn).symm, by
+    intro n h
+    cases List.mem_singleton.mp h
+    rw [isCallNode_of_opQuiet quiet, isFinishNode_of_opQuiet quiet]; rfl⟩
+
+theorem QuietPrefix.findCall {a b : Frame.Run.Node} (h : QuietPrefix a b) :
+    (Frame.Run.spine a.run).find? IsCallNode = (Frame.Run.spine b.run).find? IsCallNode := by
+  obtain ⟨p, eq, hp⟩ := h
+  have skip : p.find? IsCallNode = none := List.find?_eq_none.mpr (fun n hn call => by
+    have quiet := hp n hn
+    rw [call, Bool.true_or] at quiet
+    cases quiet)
+  rw [← eq, List.find?_append, skip, Option.none_or]
+
+theorem QuietPrefix.boundary {a b m : Frame.Run.Node} (h : QuietPrefix a b)
+    (mem : m ∈ Frame.Run.spine a.run) (bound : (IsCallNode m || IsFinishNode m) = true) :
+    m ∈ Frame.Run.spine b.run := by
+  obtain ⟨p, eq, hp⟩ := h
+  rw [← eq, List.mem_append] at mem
+  exact mem.resolve_left (fun hm => Bool.noConfusion ((hp _ hm).symm.trans bound))
+
+/-- Returning from a checked internal tree crosses no segment boundary. -/
+theorem SFunc.RunSpine.quietPrefix {c : Cert} {entry : Nat → Bool} {a b : Frame.Run.Node} {f : SFunc}
+    (hs : SFunc.RunSpine c a f (some b))
+    (closure : ∀ i g, entry i = true → c.prog[i]? = some g → g.internalOnly entry = true)
+    (good : f.internalOnly entry = true) : QuietPrefix a b := by
+  have start : (⟨some a⟩ : SpineOrigin).At a := fun root hr => by cases Option.some.inj hr; exact List.suffix_rfl
+  obtain ⟨p, eq⟩ := hs.returnAt start a rfl
+  refine ⟨p, eq, ?_⟩
+  intro n hn
+  cases bound : IsCallNode n || IsFinishNode n with
+  | false => rfl
+  | true =>
+    have mem : n ∈ Frame.Run.spine a.run := eq ▸ List.mem_append_left _ hn
+    obtain ⟨_, he, later⟩ := hs.return_before_boundary closure good mem bound
+    cases Option.some.inj he
+    obtain ⟨i, hi, atI⟩ := List.getElem_of_mem hn
+    obtain ⟨j, hj, atJ⟩ := List.getElem_of_mem later
+    have left : (Frame.Run.spine a.run)[i]? = some n := by
+      rw [← eq, List.getElem?_append_left hi, List.getElem?_eq_getElem hi, atI]
+    have right : (Frame.Run.spine a.run)[p.length + j]? = some n := by
+      rw [← eq, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left,
+        List.getElem?_eq_getElem hj, atJ]
+    have unique := spine_index_unique a.run left right
+    omega
+
+/-- Carry the quiet prefix from a chosen origin through a continuation proof. -/
+def WithQuietPrefix (origin : Frame.Run.Node) (R : Frame.Run.Node → Option Frame.Run.Node → Prop)
+    (nd : Frame.Run.Node) (endN : Option Frame.Run.Node) : Prop := QuietPrefix origin nd → R nd endN
+
+instance {origin : Frame.Run.Node} {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : SpineStep R] :
+    SpineStep (WithQuietPrefix origin R) where
+  step hop quiet ns hn cont pre := walk.step hop quiet ns hn
+    (cont (pre.trans (QuietPrefix.step hn (hop ▸ quiet))))
+
 /-- A walk towards a designated call or finish can establish any proposition while
 keeping its current position on the original frame's spine. -/
 def BeforeBoundary (F m : Frame.Run.Node) (goal : Prop) (nd : Frame.Run.Node)

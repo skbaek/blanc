@@ -140,7 +140,7 @@ private theorem alloc_keeps_packet {mem initial : Memory} (p : U256) (keep : Swa
   exact ⟨kept.keep old, (Memory.wordAt_write_disjoint _ _ _ _ (.inl (by rw [U256.length_toBytes]; decide))).trans
     (Memory.wordAt_write_self _ _ _), Memory.wordAt_write_self _ _ _⟩
 
-private theorem packet_internal {F m nd : Frame.Run.Node} {G : Prop} {endN : Option Frame.Run.Node}
+private theorem packet_internal {origin F m nd : Frame.Run.Node} {G : Prop} {endN : Option Frame.Run.Node}
     {idx : Nat} {f g : SFunc} {ctx : CallContext} {M : Memory} {W : World} {d : U256}
     {st : List U256} {Q : Frame.Run.Node → Prop} (entry : cert.prog[idx]? = some g)
     (localOnly : g.internalOnly (fun _ => false) = true) (worldOnly : g.noWorldWrite noWorldWriteMask = true)
@@ -149,7 +149,12 @@ private theorem packet_internal {F m nd : Frame.Run.Node} {G : Prop} {endN : Opt
     (subproof : ∀ inner mid, SFunc.RunSpine cert inner g (some mid) → inner.start.context = ctx →
       inner.start.state.stack = st → inner.start.state.memory.ByteEq M → Q mid)
     (k : ∀ mid, SFunc.RunSpine cert mid f endN → mid.start.context = ctx → mid.start.state.world = W →
-      Q mid → BeforeBoundary F m G mid endN) : BeforeBoundary F m G nd endN := by
+      Q mid → WithQuietPrefix origin (BeforeBoundary F m G) mid endN) : WithQuietPrefix origin (BeforeBoundary F m G) nd endN := by
+  intro pre
+  have quiet : OpQuiet nd.start.getOp = true := by
+    change OpQuiet (nd.start.context.code.getOp nd.start.pc) = true
+    cases hs with
+    | callHalt _ _ hop _ _ _ | callRet _ _ _ hop _ _ _ _ _ => rw [hop]; rfl
   apply BeforeBoundary.callNext (F := F) (m := m) (G := G) (entry := fun _ => false)
     (fun _ _ h _ => by cases h) entry localOnly hs
   intro inner mid d' hn pb subrun cont
@@ -160,8 +165,9 @@ private theorem packet_internal {F m nd : Frame.Run.Node} {G : Prop} {endN : Opt
     ((subrun.world_eq_of_tree entriesNoWorldWrite_ok worldOnly).trans (pb.world_eq.trans hw))
     (subproof inner mid subrun cx (List.cons.inj stack).2.symm
       (fun j => (congrArg (fun m => m.byteAt j) pb.memory_eq).trans (hm j)))
+    (pre.trans ((QuietPrefix.step hn quiet).trans (subrun.quietPrefix (fun _ _ h _ => by cases h) localOnly)))
 
-private theorem packet_finalize {F m nd : Frame.Run.Node} {G : Prop} {endN : Option Frame.Run.Node}
+private theorem packet_finalize {origin F m nd : Frame.Run.Node} {G : Prop} {endN : Option Frame.Run.Node}
     {ctx : CallContext} {M original : Memory} {W : World} {p hook : U256} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_38ef_c202 endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = p :: Nat.toU256 0x1a0 :: Bytes.toU256 [0x3c,0x60] :: Nat.toU256 0x1a0 ::
@@ -172,15 +178,15 @@ private theorem packet_finalize {F m nd : Frame.Run.Node} {G : Prop} {endN : Opt
       site.start.state.stack = Bytes.toU256 [0x3f,0x25] :: hook :: Nat.toU256 0x1a0 ::
         Bytes.toU256 [0x3c,0x66] :: hook :: rest → site.start.state.memory.ByteEq N → site.start.state.world = W →
       SwapPacketPrefix N original → 4 ≤ (N.wordAt 0x1a0).toNat → (N.wordAt 0x1a0).toNat < 2^160 →
-      0x1c0 ≤ (N.wordAt 64).toNat → (N.wordAt 64).toNat < 2^64 → BeforeBoundary F m G site endN) :
-    BeforeBoundary F m G nd endN := by
+      0x1c0 ≤ (N.wordAt 64).toNat → (N.wordAt 64).toNat < 2^64 → WithQuietPrefix origin (BeforeBoundary F m G) site endN) :
+    WithQuietPrefix origin (BeforeBoundary F m G) nd endN := by
   dsimp only [t_38ef_c202] at hs
   step_spine_all
   try norm_stack hst
   have facts := alloc_keeps_packet p hp
   obtain ⟨sizeLo, sizeHi, freeLo⟩ := packetSize_bounds p lo hi
   let N := (M.write 0x1a0 (packetSize p).toBytes).write 64 (packetFree p).toBytes
-  apply packet_internal (F := F) (m := m) (G := G) (g := t_2e2e_c138) (Q := fun mid =>
+  apply packet_internal (origin := origin) (F := F) (m := m) (G := G) (g := t_2e2e_c138) (Q := fun mid =>
     mid.start.state.stack = Nat.toU256 0x1a0 :: Bytes.toU256 [0x3c,0x66] :: hook :: rest ∧
     mid.start.state.memory.ByteEq N ∧ (packetFree p).toNat < 2^64) rfl
     (by decide +kernel) (by decide +kernel) hs hc hst hm hw
@@ -198,6 +204,46 @@ private theorem packet_finalize {F m nd : Frame.Run.Node} {G : Prop} {endN : Opt
 
 /-- The deployed encoder allocates the dynamic bytes tail, records its size and enters
 the shared CALL helper with the selector and pool inputs intact. -/
+theorem beforeSwap_encode_packet_from {origin F m nd : Frame.Run.Node} {G : Prop} {endN : Option Frame.Run.Node}
+    {ctx : CallContext} {M : Memory} {W : World} {off len params hook key ret amt : U256} {rest : List U256}
+    (hs : SFunc.RunSpine cert nd t_3b7e_c152 endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = off :: len :: params :: hook :: key :: ret :: 0 :: 0 :: amt :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (free : M.wordAt 64 = Nat.toU256 0x1a0) (length : len.toNat < 2^64)
+    (k : ∀ site N, SFunc.RunSpine cert site (.callNext 139 t_3c66_c202) endN → site.start.context = ctx →
+      site.start.state.stack = Bytes.toU256 [0x3f,0x25] :: hook :: Nat.toU256 0x1a0 ::
+        Bytes.toU256 [0x3c,0x66] :: hook :: key :: ret :: 0 :: 0 :: amt :: rest →
+      site.start.state.memory.ByteEq N → site.start.state.world = W → N.AgreeOn 0x80 0x1a0 M →
+      Blanc.Chain.calldataSelector (N.read 0x1c0 (N.wordAt 0x1a0).toNat).1 = V4.selBeforeSwap →
+      (N.wordAt 0x1a0).toNat < 2^160 → 0x1c0 ≤ (N.wordAt 64).toNat →
+      (N.wordAt 64).toNat < 2^64 → WithQuietPrefix origin (BeforeBoundary F m G) site endN) : WithQuietPrefix origin (BeforeBoundary F m G) nd endN := by
+  apply beforeSwap_encode_head (R := WithQuietPrefix origin (BeforeBoundary F m G)) hs hc hst hm hw free
+  intro nd N hs hc hst hm hw hp
+  dsimp only [t_3c4c_c202] at hs
+  packet_steps
+  try norm_stack hst
+  apply packet_internal (origin := origin) (F := F) (m := m) (G := G) (g := t_306c_c44) (Q := fun mid => ∃ p : U256,
+      mid.start.state.stack = p :: Nat.toU256 0x1a0 :: Bytes.toU256 [0x3c,0x60] :: Nat.toU256 0x1a0 ::
+        Bytes.toU256 [0x3c,0x66] :: hook :: key :: ret :: 0 :: 0 :: amt :: rest ∧
+      0x304 ≤ p.toNat ∧ p.toNat < 2^100 ∧ SwapPacketPrefix mid.start.state.memory M)
+    rfl (by decide +kernel) (by decide +kernel) hs hc hst hm hw
+  · intro inner mid run cx st mem
+    obtain ⟨p, stack, low, high, kept⟩ := (c44_prefix_spec (P := fun _ => True)
+      run cx st mem (by decide) (by omega)).2 mid rfl
+    change 0x304 ≤ p.toNat at low
+    change p.toNat ≤ 0x304 + len.toNat + 0x40 at high
+    exact ⟨p, stack, low, by omega, hp.keep (kept.mono (by decide) (by decide))⟩
+  · intro mid hs hc hw hpost
+    obtain ⟨p, hst, low, high, held⟩ := hpost
+    apply packet_finalize (origin := origin) (F := F) (m := m) (G := G) hs hc hst (Memory.ByteEq.refl _) hw held low high
+    intro site N hs hc hst hm hw packet sizeLo sizeHi freeLo freeHi
+    refine k site N hs hc hst hm hw packet.inputs ?_ sizeHi freeLo freeHi
+    have selector := donate_hook_packet_selector sizeLo packet.selector
+    exact selector.trans (by decide +kernel)
+
+
+/-- The deployed encoder allocates the dynamic bytes tail, records its size and enters
+the shared CALL helper with the selector and pool inputs intact. -/
 theorem beforeSwap_encode_packet {F m nd : Frame.Run.Node} {G : Prop} {endN : Option Frame.Run.Node}
     {ctx : CallContext} {M : Memory} {W : World} {off len params hook key ret amt : U256} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_3b7e_c152 endN) (hc : nd.start.context = ctx)
@@ -211,35 +257,32 @@ theorem beforeSwap_encode_packet {F m nd : Frame.Run.Node} {G : Prop} {endN : Op
       Blanc.Chain.calldataSelector (N.read 0x1c0 (N.wordAt 0x1a0).toNat).1 = V4.selBeforeSwap →
       (N.wordAt 0x1a0).toNat < 2^160 → 0x1c0 ≤ (N.wordAt 64).toNat →
       (N.wordAt 64).toNat < 2^64 → BeforeBoundary F m G site endN) : BeforeBoundary F m G nd endN := by
-  apply beforeSwap_encode_head (R := BeforeBoundary F m G) hs hc hst hm hw free
-  intro nd N hs hc hst hm hw hp
-  dsimp only [t_3c4c_c202] at hs
-  packet_steps
-  try norm_stack hst
-  apply packet_internal (F := F) (m := m) (G := G) (g := t_306c_c44) (Q := fun mid => ∃ p : U256,
-      mid.start.state.stack = p :: Nat.toU256 0x1a0 :: Bytes.toU256 [0x3c,0x60] :: Nat.toU256 0x1a0 ::
-        Bytes.toU256 [0x3c,0x66] :: hook :: key :: ret :: 0 :: 0 :: amt :: rest ∧
-      0x304 ≤ p.toNat ∧ p.toNat < 2^100 ∧ SwapPacketPrefix mid.start.state.memory M)
-    rfl (by decide +kernel) (by decide +kernel) hs hc hst hm hw
-  · intro inner mid run cx st mem
-    obtain ⟨p, stack, low, high, kept⟩ := (c44_prefix_spec (P := fun _ => True)
-      run cx st mem (by decide) (by omega)).2 mid rfl
-    change 0x304 ≤ p.toNat at low
-    change p.toNat ≤ 0x304 + len.toNat + 0x40 at high
-    exact ⟨p, stack, low, by omega, hp.keep (kept.mono (by decide) (by decide))⟩
-  · intro mid hs hc hw hpost
-    obtain ⟨p, hst, low, high, held⟩ := hpost
-    apply packet_finalize (F := F) (m := m) (G := G) hs hc hst (Memory.ByteEq.refl _) hw held low high
-    intro site N hs hc hst hm hw packet sizeLo sizeHi freeLo freeHi
-    refine k site N hs hc hst hm hw packet.inputs ?_ sizeHi freeLo freeHi
-    have selector := donate_hook_packet_selector sizeLo packet.selector
-    exact selector.trans (by decide +kernel)
+  refine beforeSwap_encode_packet_from (origin := nd) (F := F) (m := m) hs hc hst hm hw free length ?_ (.refl nd)
+  intro site N run cx stack mem world kept sel size lo hi _
+  exact k site N run cx stack mem world kept sel size lo hi
 
+/-- The hook child, the two quiet portions of the parent spine surrounding it, and
+the manager parameters decoded from that child's return. -/
+def BeforeSwapObservation (origin fin : Frame.Run.Node) (ctx : CallContext) (key : V4.PoolKey)
+    (M : Memory) (W : World) (rest : List U256) : Prop :=
+  ∃ site sp out fee delta adjusted,
+      QuietPrefix origin site ∧ Blanc.Chain.nodeSpawn site = some sp ∧
+      sp.child.enteredWorld = W ∧ sp.child.message.context.recipient = key.hooks ∧
+      sp.child.message.context.caller = ctx.recipient ∧ sp.child.message.context.value = 0 ∧
+      Blanc.Chain.calldataSelector sp.child.message.context.calldata = V4.selBeforeSwap ∧
+      (∃ resumed, site.parentNext = some resumed ∧ resumed.start.state.world = fin.start.state.world ∧ QuietPrefix resumed fin) ∧
+      (∃ g meter sub trail, sp.result = .ok (.success out g meter fin.start.state.world sub trail)) ∧
+      out.length = 96 ∧ V4.swapParams ctx.calldata key (some sp) = some ⟨adjusted.toInt,
+        decide (Blanc.Chain.calldataWord ctx.calldata 5 ≠ 0), Blanc.Chain.bits (Blanc.Chain.calldataWord ctx.calldata 7) 0 160,
+        fee.toNat % 2^24⟩ ∧
+      delta.toNat = (if V4.hookHas key.hooks V4.beforeSwapReturnsDeltaBit then Blanc.Chain.replyWord out 1 else 0) ∧
+      fin.start.state.stack = fee :: delta :: adjusted :: rest ∧
+      fin.start.state.memory.AgreeOn 0x80 0x1a0 M ∧ 0x1c0 ≤ (fin.start.state.memory.wordAt 64).toNat
 
 /-- The taken callback arm, from its first encoder instruction to its return. The
 spawn is on this frame's spine, carries the beforeSwap selector, and supplies both
 the model parameters and the world observed at the return. -/
-theorem beforeSwap_invoked_params {F m nd fin : Frame.Run.Node} {M : Memory} {ctx : CallContext}
+theorem beforeSwap_invoked_params {origin F m nd fin : Frame.Run.Node} {M : Memory} {ctx : CallContext}
     {W : World} {key : V4.PoolKey} {off len params ret amt : U256} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_3b7e_c152 (some fin)) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = off :: len :: params :: key.hooks.toU256 :: Nat.toU256 0xa0 ::
@@ -247,30 +290,17 @@ theorem beforeSwap_invoked_params {F m nd fin : Frame.Run.Node} {M : Memory} {ct
     (rules : ctx.block.rules.stateGas = none) (free : M.wordAt 64 = Nat.toU256 0x1a0)
     (length : len.toNat < 2^64) (feeIn : (M.wordAt 0xe0).toNat % 2^24 = key.fee.val)
     (amtIn : amt.toNat = Blanc.Chain.calldataWord ctx.calldata 6) :
-    BeforeBoundary F m (∃ site sp out fee delta adjusted,
-      Frame.Run.spine site.run <:+ Frame.Run.spine F.run ∧ Blanc.Chain.nodeSpawn site = some sp ∧
-      sp.child.enteredWorld = W ∧ sp.child.message.context.recipient = key.hooks ∧
-      sp.child.message.context.caller = ctx.recipient ∧ sp.child.message.context.value = 0 ∧
-      Blanc.Chain.calldataSelector sp.child.message.context.calldata = V4.selBeforeSwap ∧
-      (∃ g meter sub trail, sp.result = .ok (.success out g meter fin.start.state.world sub trail)) ∧
-      out.length = 96 ∧ V4.swapParams ctx.calldata key (some sp) = some ⟨adjusted.toInt,
-        decide (Blanc.Chain.calldataWord ctx.calldata 5 ≠ 0), Blanc.Chain.bits (Blanc.Chain.calldataWord ctx.calldata 7) 0 160,
-        fee.toNat % 2^24⟩ ∧
-      delta.toNat = (if V4.hookHas key.hooks V4.beforeSwapReturnsDeltaBit then Blanc.Chain.replyWord out 1 else 0) ∧
-      fin.start.state.stack = fee :: delta :: adjusted :: rest ∧
-      fin.start.state.memory.AgreeOn 0x80 0x1a0 M ∧ 0x1c0 ≤ (fin.start.state.memory.wordAt 64).toNat)
-      nd (some fin) := by
-  intro start ahead boundary
-  refine beforeSwap_encode_packet (F := F) (m := m) hs hc hst hm hw free length ?_ start ahead boundary
-  intro atCall N run cx stack mem world kept selector size fLo fHi loc _ _
+    WithQuietPrefix origin (BeforeBoundary F m (BeforeSwapObservation origin fin ctx key M W rest)) nd (some fin) := by
+  intro pre start ahead boundary
+  refine beforeSwap_encode_packet_from (origin := origin) (F := F) (m := m) hs hc hst hm hw free length ?_ pre start ahead boundary
+  intro atCall N run cx stack mem world kept selector size fLo fHi preCall _ _ _
   have keyFee : (N.wordAt 0xe0).toNat % 2^24 = key.fee.val := by
     rw [Memory.wordAt_eq_of_agreeOn (kept.mono (by decide) (by decide) : N.AgreeOn 0xe0 (0xe0 + 32) M), feeIn]
   obtain ⟨site, sp, out, fee, delta, adj, suffix, spawn, entered, caller, target, value, input,
-      result, olen, model, deltaEq, st, memKeep, freeOut⟩ :=
+      resumed, result, olen, model, deltaEq, st, memKeep, freeOut⟩ :=
     beforeSwap_call_params run cx stack mem world rules size fLo (by omega) (by decide) (by decide) keyFee amtIn
   have sel : Blanc.Chain.calldataSelector sp.child.message.context.calldata = V4.selBeforeSwap := by rw [input]; exact selector
-  exact ⟨site, sp, out, fee, delta, adj, suffix.trans loc, spawn, entered, target.trans (toAddress_toU256 _),
-    caller, value, sel, result, olen, model, deltaEq, st, (memKeep.mono (Nat.le_refl _) (by decide)).trans kept, freeOut⟩
-
+  exact ⟨site, sp, out, fee, delta, adj, preCall.trans suffix, spawn, entered, target.trans (toAddress_toU256 _),
+    caller, value, sel, resumed, result, olen, model, deltaEq, st, (memKeep.mono (Nat.le_refl _) (by decide)).trans kept, freeOut⟩
 
 end Blanc.Lift.UniswapV4.PoolManager

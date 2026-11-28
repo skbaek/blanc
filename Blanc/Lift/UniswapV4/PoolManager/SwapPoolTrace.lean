@@ -89,11 +89,7 @@ private def swapInternalEntry (i : Nat) : Bool :=
 
 private theorem swapInternalClosed (i : Nat) (g : SFunc) (active : swapInternalEntry i = true)
     (found : cert.prog[i]? = some g) : g.internalOnly swapInternalEntry = true := by
-  have check : (List.range cert.prog.length).all (fun j => !swapInternalEntry j ||
-      cert.prog[j]?.elim false (SFunc.internalOnly swapInternalEntry)) = true := by decide +kernel
-  have hi := (List.getElem?_eq_some_iff.mp found).1
-  have hg := List.all_eq_true.mp check i (List.mem_range.mpr hi)
-  simpa only [active, Bool.not_true, Bool.false_or, found, Option.elim_some] using hg
+  exact SFunc.returnTree_closed (messages := false) (by decide +kernel) i g active found
 
 /-- A later call or finish is necessarily after the internal swap's return. -/
 theorem poolSwap_returns_before_boundary {nd m : Frame.Run.Node} {endN : Option Frame.Run.Node}

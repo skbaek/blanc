@@ -42,6 +42,17 @@ private theorem callNode_outcome {nd nx : Frame.Run.Node}
     | spawn child p => rw [hmsg] at hstep; cases hstep
   all_goals exact .inr ⟨_, _, rfl, message_spawn_of_step hop (by assumption), by assumption⟩
 
+/-- A spawned child with a parent continuation either ran code or finished at entry. -/
+theorem callNode_resumed_kind {site resumed : Frame.Run.Node} {sp : Spawn}
+    (spawn : nodeSpawn site = some sp) (next : site.parentNext = some resumed) :
+    IsCallNode site = true ∧ (IsRanCall site = true ∨ IsDoneCall site = true) := by
+  rcases site with ⟨r, out, run⟩
+  cases run with
+  | next | halt => cases spawn
+  | callRanEnd | callDoneEnd => cases next
+  | callRan => exact ⟨rfl, .inl rfl⟩
+  | callDone => exact ⟨rfl, .inr rfl⟩
+
 /-- When CALL resumes with a nonzero flag, the child at this node returned the exact
 bytes in the caller's return-data buffer and the world in its resumed state. -/
 theorem callNode_success {nd nx : Frame.Run.Node} {gas target value ii size oi os flag : U256}

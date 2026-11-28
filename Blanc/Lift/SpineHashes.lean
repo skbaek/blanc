@@ -307,16 +307,64 @@ theorem revert_not_finish {w : Frame.Run.Node} {ex : Frame.Exit}
 
 /-! ## Internal execution before a segment boundary -/
 
-/-- A tree can return internally or revert. It makes no external call and has no successful
-frame halt. The entry predicate covers every internal call and indexed jump. -/
-def SFunc.internalOnly (entry : Nat → Bool) : SFunc → Bool
-  | .next (.message _) _ => false
-  | .next _ f | .dest f | .pcAt _ f => f.internalOnly entry
-  | .branch f g => f.internalOnly entry && g.internalOnly entry
-  | .branchTo f i | .callNext i f => f.internalOnly entry && entry i
+/-- Classify helpers that may return internally or revert. The external-call setting
+determines whether a message instruction may occur before the return. -/
+def SFunc.returnTree (allowMessages : Bool) (entry : Nat → Bool) : SFunc → Bool
+  | .next (.message _) f => allowMessages && f.returnTree allowMessages entry
+  | .next _ f | .dest f | .pcAt _ f => f.returnTree allowMessages entry
+  | .branch f g => f.returnTree allowMessages entry && g.returnTree allowMessages entry
+  | .branchTo f i | .callNext i f => f.returnTree allowMessages entry && entry i
   | .jump i => entry i
   | .last .revert | .ret => true
   | .last _ | .undefined => false
+
+/-- An internal-only tree has no call or successful frame halt. -/
+abbrev SFunc.internalOnly (entry : Nat → Bool) (f : SFunc) : Bool := f.returnTree false entry
+
+/-- A tree may call external children but its only frame halt is REVERT. -/
+abbrev SFunc.returnsOrReverts (entry : Nat → Bool) (f : SFunc) : Bool := f.returnTree true entry
+
+/-- A finite pass over the program establishes closure of a selected set of helpers. -/
+theorem SFunc.returnTree_closed {c : Cert} {messages : Bool} {entry : Nat → Bool}
+    (check : (List.range c.prog.length).all (fun j => !entry j ||
+      c.prog[j]?.elim false (SFunc.returnTree messages entry)) = true)
+    (i : Nat) (g : SFunc) (active : entry i = true) (found : c.prog[i]? = some g) :
+    g.returnTree messages entry = true := by
+  have pass := List.all_eq_true.mp check i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp found).1)
+  simpa only [active, Bool.not_true, Bool.false_or, found, Option.elim_some] using pass
+
+/-- A helper whose only frame halt is REVERT must reach an internal return on every
+execution whose enclosing frame finished successfully. -/
+theorem SFunc.RunSpine.return_of_finished {c : Cert} {entry : Nat → Bool}
+    {n : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
+    (closure : ∀ i g, entry i = true → c.prog[i]? = some g → g.returnsOrReverts entry = true)
+    (hs : SFunc.RunSpine c n f endN) (good : f.returnsOrReverts entry = true)
+    (finished : Frame.rawFinished n.exit = true) : ∃ mid, endN = some mid := by
+  have advance {a b : Frame.Run.Node} (hn : a.parentNext = some b) (fin : Frame.rawFinished a.exit = true) :
+      Frame.rawFinished b.exit = true := by rw [(parentNext_context hn).2, fin]
+  induction hs with
+  | zero _ _ hn _ _ ih | toZero _ _ hn _ _ ih =>
+    exact ih (Bool.and_eq_true_iff.mp good).1 (advance hn finished)
+  | succ _ _ _ _ hn _ _ ih =>
+    exact ih (Bool.and_eq_true_iff.mp good).2 (advance hn finished)
+  | toSucc _ _ _ hg _ hn _ _ ih =>
+    exact ih (closure _ _ (Bool.and_eq_true_iff.mp good).2 hg) (advance hn finished)
+  | @last _ op ex _ run _ hex =>
+    cases op <;> try cases good
+    rw [hex] at finished
+    cases ex <;> try cases finished
+    exact (haltRun_revert_ne_finished run).elim
+  | @next _ _ op _ _ _ _ hn _ _ ih =>
+    cases op <;> exact ih good (advance hn finished)
+  | dest _ hn _ _ ih | pcAt _ _ hn _ _ _ ih =>
+    exact ih good (advance hn finished)
+  | jump _ hg _ hn _ _ ih => exact ih (closure _ _ good hg) (advance hn finished)
+  | ret => exact ⟨_, rfl⟩
+  | callHalt _ hg _ hn _ _ ih =>
+    obtain ⟨_, impossible⟩ := ih (closure _ _ (Bool.and_eq_true_iff.mp good).2 hg) (advance hn finished)
+    cases impossible
+  | callRet _ _ _ _ hn _ subrun _ _ _ ih =>
+    exact ih (Bool.and_eq_true_iff.mp good).1 (subrun.end_context.2 ▸ advance hn finished)
 
 private theorem boundary_tail {n nx m : Frame.Run.Node} {op : Op}
     (hop : n.start.getOp = some op) (nm : ∀ x, op ≠ .next (.message x))
