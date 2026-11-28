@@ -2,6 +2,7 @@ import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
 import Blanc.Uniswap.V4.Proof.SegmentGetterGroup
 import Blanc.Uniswap.V4.Proof.SegmentClearDeployed
 import Blanc.Uniswap.V4.Proof.SegmentConfig
+import Blanc.Uniswap.V4.Proof.SegmentClaimPermission
 
 /-! Assemble manager accounting from the selectors permitted by the actual runtime. -/
 
@@ -30,17 +31,20 @@ theorem managerSelectorWord_toNat (ctx : CallContext) :
     calldataWord_shr_of_selector rfl bound
   rw [word, U256.toNat_toU256_of_lt (by omega)]
 
-/-- Selectors already proved, including the read-only group, clear, and both configuration setters. -/
+/-- Selectors already proved, including the read-only group, clear, configuration setters,
+and ERC-6909 claim permissions. -/
 private def selectorClosed (sel : U256) : Bool :=
-  decide (GetterSelector sel.toNat) || sel == Nat.toU256 0x80f0b44c ||
-    sel == Nat.toU256 0x2d771389 || sel == Nat.toU256 0xf2fde38b
+  decide (GetterSelector sel.toNat) || decide (ClaimPermissionSelector sel.toNat) ||
+    sel == Nat.toU256 0x80f0b44c || sel == Nat.toU256 0x2d771389 || sel == Nat.toU256 0xf2fde38b
 
 private theorem rules_of_closed {F : Frame.Run.Node} (closed : selectorClosed (managerSelectorWord F.start.context) = true) :
     SegmentRulesAt F := by
   simp only [selectorClosed, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at closed
-  rcases closed with ((getter | clear) | controller) | owner
+  rcases closed with (((getter | perm) | clear) | controller) | owner
   · rw [managerSelectorWord_toNat] at getter
     exact getterSelector_segmentRules getter
+  · rw [managerSelectorWord_toNat] at perm
+    exact segmentRulesAt_claimPermission perm
   · exact segmentRulesAt_clear clear
   · exact segmentRulesAt_setProtocolFeeController controller
   · exact segmentRulesAt_transferOwnership owner

@@ -157,6 +157,13 @@ import Blanc.Lift.UniswapV4.PoolManager.CheckBatch7
 import Blanc.Lift.UniswapV4.PoolManager.CheckBatch8
 import Blanc.Lift.UniswapV4.PoolManager.CheckBatch9
 import Blanc.Lift.UniswapV4.PoolManager.CheckTrie
+import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionApprove
+import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionDecode
+import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionDispatch
+import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionHash
+import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionOperator
+import Blanc.Lift.UniswapV4.PoolManager.ClaimTransferMath
+import Blanc.Lift.UniswapV4.PoolManager.ClaimTransferStores
 import Blanc.Lift.UniswapV4.PoolManager.ClearBody
 import Blanc.Lift.UniswapV4.PoolManager.ClearDelta
 import Blanc.Lift.UniswapV4.PoolManager.ClearDispatchSpine
@@ -167,8 +174,10 @@ import Blanc.Lift.UniswapV4.PoolManager.ConfigSpine
 import Blanc.Lift.UniswapV4.PoolManager.ConfigStore
 import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
 import Blanc.Lift.UniswapV4.PoolManager.DispatchEntry
+import Blanc.Lift.UniswapV4.PoolManager.DonateBeforePacket
 import Blanc.Lift.UniswapV4.PoolManager.DonateBodyGrowth
 import Blanc.Lift.UniswapV4.PoolManager.DonateEntry
+import Blanc.Lift.UniswapV4.PoolManager.DonateHookSite
 import Blanc.Lift.UniswapV4.PoolManager.DonateMath
 import Blanc.Lift.UniswapV4.PoolManager.FeeBoundaryCode
 import Blanc.Lift.UniswapV4.PoolManager.FeeSwapKeyFacts
@@ -308,6 +317,8 @@ import Blanc.Uniswap.V4.Proof.SegmentAssemblyScan
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyValue
 import Blanc.Uniswap.V4.Proof.SegmentClear
 import Blanc.Uniswap.V4.Proof.SegmentClearDeployed
+import Blanc.Uniswap.V4.Proof.SegmentClaimPermission
+import Blanc.Uniswap.V4.Proof.SegmentClaimPermissionTransient
 import Blanc.Uniswap.V4.Proof.SegmentConfig
 import Blanc.Uniswap.V4.Proof.SegmentCover
 import Blanc.Uniswap.V4.Proof.SegmentDispatch
