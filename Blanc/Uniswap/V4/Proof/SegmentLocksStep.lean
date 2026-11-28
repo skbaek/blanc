@@ -1,0 +1,55 @@
+import Blanc.Uniswap.V4.Proof.SegmentLocksHistory
+
+/-! The token and ether solvency steps across consecutive boundaries of one manager frame. -/
+
+namespace Blanc.V4.Proof
+
+open Jaune Blanc.Chain Blanc.V4
+
+/-- The segment rules give the endpoint stack locks using the actual incoming frame and scan. -/
+theorem LocatedSegment.endpointStackLocks_of_rules {hist : History} {p q a b entry : hist.Place}
+    {v : Frame.Run.Visit} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
+    {tok : Address} {bal : World → Nat} {L : Finset Bytes} {G : Ghost}
+    (h : LocatedSegment hist p a b entry v prev n m) (rules : SegmentRulesDone) (walk : WalkOwedFacts)
+    (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a < b) (hbq : b ≤ q) (hash : HashesApart hist p q L)
+    (kept : UnattributedKept hist p a) (rel : RelOn (seeded hist p L a) (hist.world a) G)
+    (locks : StackLocks hist tok bal p a) (code : ManagerCoded hist b) : StackLocks hist tok bal p b := by
+  obtain ⟨frame, finish, static, sized⟩ := h.frameFacts hr walk.1
+  obtain ⟨apart, fresh, _, _⟩ := h.link.antecedents hr hpa hbq hash kept
+  have atStart : RelOn (seeded hist p L a) (nodeWorldN n) G := h.link.worldA ▸ rel
+  obtain ⟨_, _, effect⟩ := rules v.node _ prev n m G frame finish static sized h.start h.finish apart fresh atStart
+  exact h.endpointStackLocks hab effect locks (walk.2.1 _ frame) code
+
+/-- Every same-frame manager token step, with the stored manager code supplied by the history. -/
+theorem stepSame_token_of_storedCode (code : ManagerStoredCodeStatement) : StepSegmentTokenStatement := by
+  intro interface owed hist c p q a b L same
+  cases restored : (hist.pt b).restored with
+  | true => exact stepSameUndo_token same restored
+  | false =>
+    intro rooted hpa boundary next hbq honest hash inv
+    obtain ⟨entry, v, prev, n, m, located⟩ := segLink_of_same_manager rooted hpa boundary next restored same
+      (Owed.manager_frames owed.1.1) owed.1.2.1 owed.1.2.2
+    have codeB := code hist p b rooted (le_trans hpa (le_of_lt next.1))
+    obtain ⟨G, related, _, _⟩ := inv.backed
+    have locks := located.endpointStackLocks_of_rules interface.1 owed.1 rooted hpa next.1 hbq hash inv.kept
+      related inv.locks codeB
+    exact located.tokenStep interface.1 owed.1 rooted hpa next.1 (boundary_kept rooted boundary) hbq
+      honest hash inv locks codeB
+
+/-- Every same-frame manager ether step, with the stored manager code supplied by the history. -/
+theorem stepSame_ether_of_storedCode (code : ManagerStoredCodeStatement) : StepSegmentEtherStatement := by
+  intro interface owed hist p q a b L same
+  cases restored : (hist.pt b).restored with
+  | true => exact stepSameUndo_ether same restored
+  | false =>
+    intro rooted hpa boundary next hbq below hash inv
+    obtain ⟨entry, v, prev, n, m, located⟩ := segLink_of_same_manager rooted hpa boundary next restored same
+      (Owed.manager_frames owed.1.1) owed.1.2.1 owed.1.2.2
+    have codeB := code hist p b rooted (le_trans hpa (le_of_lt next.1))
+    obtain ⟨G, related, _⟩ := inv.backed
+    have locks := located.endpointStackLocks_of_rules interface.1 owed.1 rooted hpa next.1 hbq hash inv.kept
+      related inv.locks codeB
+    exact located.etherStep interface.1 owed.1 rooted hpa next.1 (boundary_kept rooted boundary) hbq
+      below hash inv locks codeB
+
+end Blanc.V4.Proof
