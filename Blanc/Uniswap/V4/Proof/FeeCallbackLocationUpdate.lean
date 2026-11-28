@@ -10,7 +10,8 @@ open Jaune Blanc.Chain Blanc.V4
 private theorem immediate_next_world {hist : History} {site : hist.Place} {v : Frame.Run.Visit}
     {n : Frame.Run.Node} (hv : (hist.pt site).visit = some v)
     (hn : v.node.parentNext = some n) (hr : IsRanCall v.node = false) :
-    ∃ next : hist.Place, next.val = site.val + 1 ∧ (hist.pt next).world = n.start.state.world := by
+    ∃ next : hist.Place, next.val = site.val + 1 ∧ (hist.pt next).world = n.start.state.world ∧
+      (hist.pt next).kept = (hist.pt site).kept := by
   obtain ⟨entry, w, d, hloc, he, hs, i, hnode, hoff, _⟩ := visit_on_spine hist site v hv
   have nextSpine : (Frame.Run.spine w.node.run)[i + 1]? = some n := by
     rw [← List.getElem?_drop, ← spine_drop w.node.run i v.node hnode,
@@ -24,9 +25,13 @@ private theorem immediate_next_world {hist : History} {site : hist.Place} {v : F
   let d' := (spinePos w.node.run)[i + 1]
   have hoff' : (spinePos w.node.run)[i + 1]? = some d' := List.getElem?_eq_getElem pos
   have hsucc := (following i v.node n d d' hnode nextSpine hoff hoff').1 hr
-  obtain ⟨pt, hat, _, hworld, _, _, _, _, _, _⟩ := placed (i + 1) n d' nextSpine hoff'
+  obtain ⟨pt, hat, _, hworld, _, _, hkept, _, _, _⟩ := placed (i + 1) n d' nextSpine hoff'
+  obtain ⟨ptSite, atSite, _, _, _, _, hkeepSite, _, _, _⟩ := placed i v.node d hnode hoff
+  rw [hloc, getElem?_pt hist site, Option.some.injEq] at atSite
+  have keepEq : pt.kept = (hist.pt site).kept := hkept.trans (atSite ▸ hkeepSite.symm)
   have bound := (List.getElem?_eq_some_iff.mp hat).1
-  refine ⟨⟨_, bound⟩, ?_, (pt_of_getElem? hat bound) ▸ hworld⟩
+  have hpt := pt_of_getElem? hat bound
+  refine ⟨⟨_, bound⟩, ?_, hpt ▸ hworld, hpt ▸ keepEq⟩
   change entry.val + d' = site.val + 1
   rw [hsucc, ← hloc, Nat.add_assoc]
 
@@ -50,14 +55,14 @@ private theorem not_ran_of_at_entry {v : Frame.Run.Visit} {sp : Spawn}
     cases hat
 
 /-- The frozen history update index is a real point holding the update node's starting world. -/
-theorem updatePlace_world_of_updateNode {hist : History} {entry : hist.Place} {v : Frame.Run.Visit}
+theorem updatePlace_world_kept_of_updateNode {hist : History} {entry : hist.Place} {v : Frame.Run.Visit}
     {sel : Nat} {n : Frame.Run.Node}
     (hv : (hist.pt entry).visit = some v) (hstart : v.frameStart = true)
     (hk : v.kept = true) (hroot : (hist.pt entry).rootCommits = true)
     (hquiet : IsCallNode v.node = false)
     (hu : updateNode v.node sel = some n) :
     ∃ q : hist.Place, q.val = updatePlace hist.points entry.val v.path sel ∧
-      (hist.pt q).world = n.start.state.world := by
+      (hist.pt q).world = n.start.state.world ∧ (hist.pt q).kept = true := by
   cases hb : beforeCall v.node sel with
   | none =>
     have hn : v.node.parentNext = some n := by simpa only [updateNode, hb] using hu
@@ -67,8 +72,9 @@ theorem updatePlace_world_of_updateNode {hist : History} {entry : hist.Place} {v
       cases hc : beforeCallback hist.points entry.val v.path sel with
       | none => rfl
       | some pair => rw [hc, Option.map_some] at hspawn; cases hspawn
-    obtain ⟨q, hq, hworld⟩ := immediate_next_world hv hn (not_ran_of_not_call hquiet)
-    exact ⟨q, by rw [updatePlace, hcallback]; exact hq, hworld⟩
+    obtain ⟨q, hq, hworld, hkept⟩ := immediate_next_world hv hn (not_ran_of_not_call hquiet)
+    rw [(point_shape hist entry).visitKept v hv, hk, hroot] at hkept
+    exact ⟨q, by rw [updatePlace, hcallback]; exact hq, hworld, hkept⟩
   | some callee =>
     have hn : callee.parentNext = some n := by simpa only [updateNode, hb] using hu
     cases hf : firstCall hist.points entry.val v.path with
@@ -101,12 +107,23 @@ theorem updatePlace_world_of_updateNode {hist : History} {entry : hist.Place} {v
       simp only [updatePlace, hcallback]
       cases hat : sp.atEntry with
       | true =>
-        obtain ⟨q, hq, hworld⟩ := immediate_next_world hvisit hn (not_ran_of_at_entry hspawn hat)
-        exact ⟨q, by rw [returnPlace, hat, ite_eq_left rfl]; exact hq, hworld⟩
+        obtain ⟨q, hq, hworld, hkeepQ⟩ := immediate_next_world hvisit hn (not_ran_of_at_entry hspawn hat)
+        exact ⟨q, by rw [returnPlace, hat, ite_eq_left rfl]; exact hq, hworld, hkeepQ.trans hkept⟩
       | false =>
         rw [← hpath] at hsite ⊢
-        obtain ⟨q, hq, _, hworld⟩ := ran_callback_return hsite hvisit hkept hspawn hat
-        exact ⟨q, hq, hworld n hn⟩
+        obtain ⟨q, hq, _, hkeepQ, hworld⟩ := ran_callback_return_kept hsite hvisit hkept hspawn hat
+        exact ⟨q, hq, hworld n hn, hkeepQ⟩
+
+/-- The world correspondence at the frozen update index. -/
+theorem updatePlace_world_of_updateNode {hist : History} {entry : hist.Place} {v : Frame.Run.Visit}
+    {sel : Nat} {n : Frame.Run.Node}
+    (hv : (hist.pt entry).visit = some v) (hstart : v.frameStart = true)
+    (hk : v.kept = true) (hroot : (hist.pt entry).rootCommits = true)
+    (hquiet : IsCallNode v.node = false) (hu : updateNode v.node sel = some n) :
+    ∃ q : hist.Place, q.val = updatePlace hist.points entry.val v.path sel ∧
+      (hist.pt q).world = n.start.state.world := by
+  obtain ⟨q, hq, hworld, _⟩ := updatePlace_world_kept_of_updateNode hv hstart hk hroot hquiet hu
+  exact ⟨q, hq, hworld⟩
 
 /-- In a deployed manager frame, the source code of the entry discharges the quiet-step condition. -/
 theorem manager_updatePlace_world_of_updateNode {hist : History} {entry : hist.Place}
