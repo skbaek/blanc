@@ -1,4 +1,5 @@
-import Blanc.Uniswap.V4.Proof.BookFacts
+import Blanc.Uniswap.V4.Proof.SolvencyStatements
+import Blanc.Uniswap.V4.Proof.OwedEncoding
 import Blanc.CL.SwapInside
 
 /-!
@@ -32,7 +33,7 @@ is to be proved from the walk side's `SwapRefines`, `DonateRefines` and `GrowthF
   manager's persistent storage does not move (the start is the update node when the callback ran
   code; otherwise one step lies between: `managerCode`'s first instruction `PUSH1`, or a call whose
   child finished at entry, which writes no storage of the caller).
-* `ManagerFramesStatement` (Jaune J9 to J11 and `KeptHistory.frames_entered`, with
+* `KeptManagerFramesStatement` (Jaune J9 to J11 and `KeptHistory.frames_entered`, with
   `Blanc.Chain.static_run_keeps`): a kept frame entered as the manager after the root is a
   `ManagerFrame`, finished, and keeps protected accounts across its static calls.
 * `FrameSizedStatement` (Jaune or history: a gas bound): the frame-size antecedent (`hsize`).
@@ -79,9 +80,6 @@ def SwapKeyHashedStatement : Prop :=
     calldataSelector F.start.context.calldata = selSwap →
     IsUpdateStart F selBeforeSwap prev n → SegEndN n m → (frameKey F).idPre ∈ segPreN F m
 
-/-- **Owed (encoding): the id preimage is 160 bytes and reads back as its key.** -/
-def KeyOfPreStatement : Prop := ∀ k : PoolKey, k.idPre.length = 160 ∧ keyOfPre k.idPre = k
-
 /-- **Owed (Jaune/bytecode): nothing is stored from the update segment's start to the update
 node.** -/
 def UpdatePrefixStatement : Prop :=
@@ -98,15 +96,10 @@ def KeptManagerEntry (hist : History) (p : hist.Place) (j : Nat) (v : Frame.Run.
 /-- **Owed (Jaune J9–J11, `KeptHistory.frames_entered`, `static_run_keeps`): a kept frame entered
 as the manager after the root is a finished manager frame whose static calls keep the protected
 accounts.** -/
-def ManagerFramesStatement : Prop :=
+def KeptManagerFramesStatement : Prop :=
   ∀ (hist : History) (p : hist.Place) (j : Nat) (v : Frame.Run.Visit), ManagerRooted hist p →
     KeptManagerEntry hist p j v →
     ManagerFrame v.node ∧ Frame.rawFinished v.node.exit = true ∧ AllStaticProtectedKept v.node
-
-/-- **Owed (`hsize`): the frame-size antecedent of every kept manager frame.** -/
-def FrameSizedStatement : Prop :=
-  ∀ (hist : History) (p : hist.Place) (j : Nat) (v : Frame.Run.Visit), ManagerRooted hist p →
-    KeptManagerEntry hist p j v → FrameSized v.node
 
 /-- **Owed (history, part D's induction, seeded): a ghost at every kept place**, related to the
 world over what the manager hashed from `p` and the listed preimages. -/
@@ -126,12 +119,7 @@ def UnattributedAtStatement : Prop :=
     HashesApart hist p q L → ∀ a : hist.Place, p ≤ a → a ≤ q → (hist.pt a).kept = true →
       UnattributedKept hist p a
 
-/-- **Owed (bytecode: `managerCode` begins with `PUSH1`): a manager frame's first step is not a
-call** (history part D's `ManagerEntryNotCallStatement`, same shape). -/
-def ManagerEntryNotCallStatement : Prop :=
-  ∀ F : Frame.Run.Node, ManagerFrame F → IsCallNode F = false
-
-/-- **Owed (bytecode, as above): a manager frame's first step does not finish it.** With the last
+/-- **Owed (bytecode): a manager frame's first step does not finish it.** With the last
 fact, the node after the entry exists and is the frame's own, so a swap or donation without a
 before-callback has an update node (`updateNode`), and its update place (the point after the
 entry) is that node's visit. -/
@@ -198,7 +186,7 @@ statement's key in `poolKeysOf`, as `GrowthFrame` asks) and the two entry facts 
 `ManagerEntryNotCallStatement`, and its companion `ManagerEntryNotFinishStatement`). -/
 def FeeHistoryStatement : Prop :=
   SwapSegmentLawStatement → DonateSegmentLawStatement → GrowthFrame →
-    ManagerFramesStatement → FrameSizedStatement → GhostAtStatement → UnattributedAtStatement →
+    KeptManagerFramesStatement → FrameSizedStatement → GhostAtStatement → UnattributedAtStatement →
     KeyOfPreStatement → ManagerEntryNotCallStatement → ManagerEntryNotFinishStatement → v4_fees_accrue
 
 end

@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.SolvencyDrop
+import Blanc.Uniswap.V4.Proof.OwedEncoding
 
 /-!
 # H4: at a place with every touched delta zero, the obligations are within the book (history part D7)
@@ -20,10 +21,6 @@ preimages (the listed ones first), for any ghost related to the world there.
   nothing. Every other touched pool's potential is nonnegative (`model_export.nonneg`, or zero).
 * **Deltas**: every touched delta word is zero by hypothesis.
 
-The encoding round trips here (`keyOfPre_idPre`, `claimInnerPre_holder`) repeat
-`OwedEncoding.lean`'s `keyOfPre_holds`, which this module cannot import: `FeeAccrual.lean` and
-`SolvencyStatements.lean` both declare `ManagerEntryNotCallStatement` and `FrameSizedStatement`
-(hist-d3 finding 3, not yet reconciled).
 -/
 
 namespace Blanc.V4.Proof
@@ -34,35 +31,10 @@ open Classical
 
 /-! ## Encoding round trips -/
 
-private theorem bkWordAt_toBytes_append (y : U256) (rest : Bytes) : wordAt (y.toBytes ++ rest) 0 = y.toNat := by
-  unfold wordAt
-  rw [Nat.mul_zero, List.drop_zero, List.take_left' (U256.length_toBytes y), U256.toU256_toBytes]
-
-private theorem bkWordAt_append_succ {z : Bytes} (hz : z.length = 32) (rest : Bytes) (i : Nat) :
-    wordAt (z ++ rest) (i + 1) = wordAt rest i := by
-  unfold wordAt
-  rw [show 32 * (i + 1) = 32 + 32 * i by omega, ← List.drop_drop, List.drop_left' hz]
-
-/-- An address is below `2^160` as a number. -/
-theorem address_toNat_lt (a : Address) : a.toU256.toNat < 2 ^ 160 := by
-  rcases a with ⟨hi, lo⟩
-  have hhi : hi.toNat < 2 ^ 32 := hi.toBitVec.isLt
-  have hlo : lo.toNat < 2 ^ 128 := U128.toNat_lt
-  have h : (Address.toU256 (hi, lo)).toNat = hi.toUInt64.toNat * 2 ^ 128 + lo.toNat := by
-    change ((((0 : UInt64).toNat <<< 64 ||| hi.toUInt64.toNat) <<< 128) ||| lo.toNat) = _
-    rw [UInt64.toNat_zero, Nat.zero_shiftLeft, Nat.zero_or,
-      ← Nat.shiftLeft_add_eq_or_of_lt hlo, Nat.shiftLeft_eq]
-  rw [h, UInt32.toNat_toUInt64]
-  omega
-
-private theorem bkWordAddr_toNat (a : Address) : wordAddr a.toU256.toNat = a := by
-  unfold wordAddr bits
-  rw [Nat.pow_zero, Nat.div_one, Nat.mod_eq_of_lt (address_toNat_lt a), toU256_toNat, toAddress_toU256]
-
 /-- A holder's inner claim preimage reads back its holder. -/
 theorem claimInnerPre_holder (h : Address) : wordAddr (wordAt (claimInnerPre h) 0) = h := by
   unfold claimInnerPre mapPre addrWord
-  rw [bkWordAt_toBytes_append, bkWordAddr_toNat]
+  exact wordAddr_word0 h _
 
 theorem claimInnerPre_length (h : Address) : (claimInnerPre h).length = 64 := by
   simp only [claimInnerPre, mapPre, addrWord, wordOf, List.length_append, U256.length_toBytes]
@@ -75,53 +47,11 @@ theorem mem_claimHoldersOf {S : List Bytes} {h : Address} (hm : claimInnerPre h 
   refine ⟨claimInnerPre h, hm, ?_⟩
   rw [claimInnerPre_holder, if_pos ⟨claimInnerPre_length h, rfl⟩]
 
-/-- **A key's id preimage reads back its key** (`OwedEncoding.keyOfPre_holds`, repeated). -/
-theorem keyOfPre_idPre (k : PoolKey) : k.idPre.length = 160 ∧ keyOfPre k.idPre = k := by
-  have l32 : ∀ y : U256, y.toBytes.length = 32 := U256.length_toBytes
-  refine ⟨?_, ?_⟩
-  · simp only [PoolKey.idPre, addrWord, intWord, wordOf, List.length_append, l32]
-  · have e : k.idPre = k.currency0.toU256.toBytes ++ (k.currency1.toU256.toBytes ++
-        ((Nat.toU256 k.fee.val).toBytes ++ ((Nat.toU256 (Blanc.CL.wrapU 256 k.tickSpacing.val)).toBytes ++
-          k.hooks.toU256.toBytes))) := by
-      simp only [PoolKey.idPre, addrWord, intWord, wordOf, List.append_assoc]
-    have w0 : wordAt k.idPre 0 = k.currency0.toU256.toNat := by rw [e, bkWordAt_toBytes_append]
-    have w1 : wordAt k.idPre 1 = k.currency1.toU256.toNat := by
-      rw [e, bkWordAt_append_succ (l32 _), bkWordAt_toBytes_append]
-    have w2 : wordAt k.idPre 2 = (Nat.toU256 k.fee.val).toNat := by
-      rw [e, bkWordAt_append_succ (l32 _), bkWordAt_append_succ (l32 _), bkWordAt_toBytes_append]
-    have w3 : wordAt k.idPre 3 = (Nat.toU256 (Blanc.CL.wrapU 256 k.tickSpacing.val)).toNat := by
-      rw [e, bkWordAt_append_succ (l32 _), bkWordAt_append_succ (l32 _), bkWordAt_append_succ (l32 _),
-        bkWordAt_toBytes_append]
-    have w4 : wordAt k.idPre 4 = k.hooks.toU256.toNat := by
-      rw [e, bkWordAt_append_succ (l32 _), bkWordAt_append_succ (l32 _), bkWordAt_append_succ (l32 _),
-        bkWordAt_append_succ (l32 _)]
-      unfold wordAt
-      rw [Nat.mul_zero, List.drop_zero, List.take_of_length_le (le_of_eq (l32 _)), U256.toU256_toBytes]
-    have hfee : k.fee.val < 2 ^ 256 := lt_trans k.fee.isLt (by norm_num only)
-    have htick : Blanc.CL.wrapI 24 ((Blanc.CL.wrapU 256 k.tickSpacing.val : Nat) : Int) =
-        k.tickSpacing.val := by
-      rw [Blanc.CL.wrapU_emod]
-      have hm : k.tickSpacing.val % (2 ^ 256 : Int) % (2 ^ 24 : Int) = k.tickSpacing.val % (2 ^ 24 : Int) :=
-        Int.emod_emod_of_dvd _ ⟨2 ^ 232, by norm_num only⟩
-      calc Blanc.CL.wrapI 24 (k.tickSpacing.val % (2 ^ 256 : Int))
-          = Blanc.CL.wrapI 24 k.tickSpacing.val := by unfold Blanc.CL.wrapI; rw [hm]
-        _ = k.tickSpacing.val := Blanc.CL.wrapI_of_inI (by norm_num only) k.tickSpacing.property
-    cases k with
-    | mk c0 c1 fee ts hk =>
-      simp only [keyOfPre, w0, w1, w2, w3, w4, bkWordAddr_toNat, PoolKey.mk.injEq, true_and, and_true]
-      refine ⟨?_, ?_⟩
-      · apply Fin.ext
-        simp only [U256.toNat_toU256_of_lt hfee]
-        exact Nat.mod_eq_of_lt fee.isLt
-      · apply Subtype.ext
-        simp only [TickIndex.ofInt, U256.toNat_toU256_of_lt (Blanc.CL.wrapU_lt 256 _)]
-        exact htick
-
 /-- A seeded id preimage puts its key among the touched pools. -/
 theorem mem_poolKeysOf_of_idPre {S : List Bytes} {key : PoolKey} (h : key.idPre ∈ S) : key ∈ poolKeysOf S := by
   unfold poolKeysOf
   rw [List.mem_dedup, List.mem_filterMap]
-  obtain ⟨hl, hk⟩ := keyOfPre_idPre key
+  obtain ⟨hl, hk⟩ := keyOfPre_holds key
   refine ⟨key.idPre, h, ?_⟩
   rw [hk, if_pos ⟨hl, rfl⟩]
 
@@ -130,7 +60,7 @@ theorem mem_poolKeysOf_of_idPre {S : List Bytes} {key : PoolKey} (h : key.idPre 
 /-- The model's key of a position (its owner, range and salt as numbers). -/
 def kOf (x : Pos) : Blanc.CL.Model.V4KeyW :=
   ⟨⟨x.owner.toU256.toNat, x.lo.val, x.hi.val, x.salt.toNat⟩,
-    address_toNat_lt x.owner, x.lo.property, x.hi.property, U256.toNat_lt _⟩
+    Blanc.Chain.Address.toU256_toNat_lt x.owner, x.lo.property, x.hi.property, U256.toNat_lt _⟩
 
 /-- **`posOf` round trips**: a position is the position its model key names in its pool. -/
 theorem posOf_kOf (x : Pos) : posOf x.key (kOf x) = x := by

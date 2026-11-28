@@ -109,7 +109,7 @@ structure FeeHyps : Prop where
   swapLaw : SwapSegmentLawStatement
   donateLaw : DonateSegmentLawStatement
   growth : GrowthFrame
-  frames : ManagerFramesStatement
+  frames : KeptManagerFramesStatement
   sized : FrameSizedStatement
   ghost : GhostAtStatement
   unattributed : UnattributedAtStatement

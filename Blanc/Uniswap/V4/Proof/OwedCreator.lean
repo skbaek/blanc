@@ -22,9 +22,7 @@ premise at all: `UndoAccountsAllStatement` is `undo_accounts`' conclusion for **
 **The address words** (for the transient-drop transport at the first settlement sub-step): the
 two-word preimage `addrWord a ++ addrWord c` reads back `a` and `c` through `wordAt` and `wordAddr`
 (`Blanc/Chain/AddrWords.lean` states them on `wordAt`'s unfolding; here through `wordAt` itself).
-Part E's helpers in `Proof/OwedEncoding.lean` cannot be imported here: that module's line
-(`Proof/FeeAccrual.lean`) and the solvency line (`Proof/SolvencyInterface.lean`) both declare
-`ManagerEntryNotCallStatement`, so no module imports both; the shared `AddrWords` serves both lines.
+The shared address-word lemmas serve both the solvency and fee proofs.
 -/
 
 namespace Blanc.V4.Proof

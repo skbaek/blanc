@@ -1,11 +1,11 @@
-import Blanc.Uniswap.V4.Proof.FeeAccrual
+import Blanc.Uniswap.V4.Proof.BookFacts
+import Blanc.Chain.AddrWords
 
 /-!
 # Owed (encoding): the pool-id preimage reads back its key
 
-Goal `blanc-uniswap-line-v1`, episode mac-uni-owed-a-20261128. Proves history part E's owed
-`KeyOfPreStatement` (`Blanc/Uniswap/V4/Proof/FeeAccrual.lean`): a key's 160-byte id preimage
-(`PoolKey.idPre`, five 32-byte words) is read back field by field by `keyOfPre`.
+The five words hashed to form a pool id determine the pool key. The fee and solvency proofs
+use the same decoder and round-trip theorem.
 -/
 
 namespace Blanc.V4.Proof
@@ -24,19 +24,11 @@ theorem wordAt_append_succ {z : Bytes} (hz : z.length = 32) (rest : Bytes) (i : 
   rw [show 32 * (i + 1) = 32 + 32 * i by omega, ← List.drop_drop, List.drop_left' hz]
 
 /-- An address word reads back, through `wordAddr`, as the address. -/
-theorem wordAddr_addrWord_toNat (a : Address) : wordAddr a.toU256.toNat = a := by
-  have hlt : a.toU256.toNat < 2 ^ 160 := by
-    rcases a with ⟨hi, lo⟩
-    have hhi : hi.toNat < 2 ^ 32 := hi.toBitVec.isLt
-    have hlo : lo.toNat < 2 ^ 128 := U128.toNat_lt
-    have h : (Address.toU256 (hi, lo)).toNat = hi.toUInt64.toNat * 2 ^ 128 + lo.toNat := by
-      change ((((0 : UInt64).toNat <<< 64 ||| hi.toUInt64.toNat) <<< 128) ||| lo.toNat) = _
-      rw [UInt64.toNat_zero, Nat.zero_shiftLeft, Nat.zero_or,
-        ← Nat.shiftLeft_add_eq_or_of_lt hlo, Nat.shiftLeft_eq]
-    rw [h, UInt32.toNat_toUInt64]
-    omega
-  unfold wordAddr bits
-  rw [Nat.pow_zero, Nat.div_one, Nat.mod_eq_of_lt hlt, toU256_toNat, toAddress_toU256]
+theorem wordAddr_addrWord_toNat (a : Address) : wordAddr a.toU256.toNat = a :=
+  wordAddr_toNat a
+
+/-- **Owed (encoding): the id preimage is 160 bytes and reads back as its key.** -/
+def KeyOfPreStatement : Prop := ∀ k : PoolKey, k.idPre.length = 160 ∧ keyOfPre k.idPre = k
 
 /-- **`KeyOfPreStatement`** (history part E's owed encoding fact): the id preimage is 160 bytes
 and `keyOfPre` reads it back as its key. -/
