@@ -36,26 +36,73 @@ inductive SVal : Type
   | andc (a : SVal) (m : U256)
   | sext (a : SVal) (b : U256)
   | hash (a b : SVal) (d : U256)
+  | nein (cs : List U256)
 deriving DecidableEq
 
-/-- What a symbolic word says of a concrete word, `B` being the ghost base. -/
-def SVal.Matches (B : U256) : SVal → U256 → Prop
+/-- What a symbolic word says of a concrete word, `B` being the ghost base and `H` the byte
+strings hashed so far: a hash names a word of the hash of two words whose 64 bytes are in `H`. -/
+def SVal.Matches (B : U256) (H : List Bytes) : SVal → U256 → Prop
   | .top, _ => True
   | .const v, w => w = v
   | .base c, w => w = B + c
-  | .andc a m, w => ∃ x, SVal.Matches B a x ∧ w = x &&& m
-  | .sext a b, w => ∃ x, SVal.Matches B a x ∧ w = U256.signextend b x
-  | .hash a b d, w => ∃ x y, SVal.Matches B a x ∧ SVal.Matches B b y ∧ w = keccakTwoWords x y + d
+  | .andc a m, w => ∃ x, SVal.Matches B H a x ∧ w = x &&& m
+  | .sext a b, w => ∃ x, SVal.Matches B H a x ∧ w = U256.signextend b x
+  | .hash a b d, w => ∃ x y, SVal.Matches B H a x ∧ SVal.Matches B H b y ∧
+      x.toBytes ++ y.toBytes ∈ H ∧ w = keccakTwoWords x y + d
+  | .nein cs, w => w ∉ cs
 
-/-- `a` says at least what `b` says. -/
-def SVal.le (a b : SVal) : Bool := b == .top || a == b
+/-- A description stays true when more byte strings count as hashed. -/
+theorem SVal.Matches.mono {B : U256} {H H' : List Bytes} (hH : ∀ x ∈ H, x ∈ H') :
+    ∀ {a : SVal} {w : U256}, a.Matches B H w → a.Matches B H' w
+  | .top, _, _ => trivial
+  | .const _, _, h => h
+  | .base _, _, h => h
+  | .andc _ _, _, ⟨x, hx, he⟩ => ⟨x, SVal.Matches.mono hH hx, he⟩
+  | .sext _ _, _, ⟨x, hx, he⟩ => ⟨x, SVal.Matches.mono hH hx, he⟩
+  | .hash _ _ _, _, ⟨x, y, hx, hy, hm, he⟩ =>
+    ⟨x, y, SVal.Matches.mono hH hx, SVal.Matches.mono hH hy, hH _ hm, he⟩
+  | .nein _, _, h => h
 
-theorem SVal.Matches.of_le {B w : U256} {a b : SVal} (h : a.le b = true) (hm : a.Matches B w) :
-    b.Matches B w := by
-  unfold SVal.le at h
-  rcases Bool.or_eq_true_iff.mp h with h | h
-  · rw [beq_iff_eq.mp h]; trivial
-  · rw [← beq_iff_eq.mp h]; exact hm
+/-- `a` says at least what `b` says, below a mask, a `signextend` or a hash of the same constant
+(the structural part, for the arguments). -/
+def SVal.leS : SVal → SVal → Bool
+  | .andc a m, .andc b m' => m == m' && (b == .top || a == b || SVal.leS a b)
+  | .sext a c, .sext b c' => c == c' && (b == .top || a == b || SVal.leS a b)
+  | .hash a b d, .hash a' b' d' =>
+    d == d' && (a' == .top || a == a' || SVal.leS a a') && (b' == .top || b == b' || SVal.leS b b')
+  | _, _ => false
+
+/-- `a` says at least what `b` says: `b` is unknown, or the same word, or (structurally) the same
+shape with less precise arguments. -/
+def SVal.le (a b : SVal) : Bool := b == .top || a == b || SVal.leS a b
+
+theorem SVal.Matches.of_le {B : U256} {H : List Bytes} :
+    ∀ {a b : SVal} {w : U256}, a.le b = true → a.Matches B H w → b.Matches B H w
+  | a, b, w, h, hm => by
+    unfold SVal.le at h
+    simp only [Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with (rfl | rfl) | h
+    · trivial
+    · exact hm
+    · cases a <;> cases b <;> simp only [SVal.leS, Bool.false_eq_true, Bool.and_eq_true,
+        beq_iff_eq] at h
+      case andc.andc a m b m' =>
+        obtain ⟨rfl, h⟩ := h
+        obtain ⟨x, hx, rfl⟩ := hm
+        exact ⟨x, SVal.Matches.of_le (by unfold SVal.le; simpa only [Bool.or_eq_true, beq_iff_eq]
+          using h) hx, rfl⟩
+      case sext.sext a c b c' =>
+        obtain ⟨rfl, h⟩ := h
+        obtain ⟨x, hx, rfl⟩ := hm
+        exact ⟨x, SVal.Matches.of_le (by unfold SVal.le; simpa only [Bool.or_eq_true, beq_iff_eq]
+          using h) hx, rfl⟩
+      case hash.hash a b d a' b' d' =>
+        obtain ⟨⟨rfl, h1⟩, h2⟩ := h
+        obtain ⟨x, y, hx, hy, hmem, rfl⟩ := hm
+        exact ⟨x, y,
+          SVal.Matches.of_le (by unfold SVal.le; simpa only [Bool.or_eq_true, beq_iff_eq] using h1) hx,
+          SVal.Matches.of_le (by unfold SVal.le; simpa only [Bool.or_eq_true, beq_iff_eq] using h2) hy,
+          hmem, rfl⟩
 
 /-- What a `JUMPI` condition decides when it is a known constant. -/
 def SVal.jumps? : SVal → Option Bool
@@ -71,17 +118,17 @@ def addV : SVal → SVal → SVal
   | .const v, .hash a b d => .hash a b (d + v)
   | _, _ => .top
 
-theorem addV_sound {B u v : U256} {x y : SVal} (hx : x.Matches B u) (hy : y.Matches B v) :
-    (addV x y).Matches B (u + v) := by
+theorem addV_sound {B u v : U256} {H : List Bytes} {x y : SVal} (hx : x.Matches B H u)
+    (hy : y.Matches B H v) : (addV x y).Matches B H (u + v) := by
   unfold addV
   split <;> simp only [SVal.Matches] at hx hy ⊢
   · rw [hx, hy]
   · rw [hx, hy, U256.add_assoc]
   · rw [hx, hy, U256.add_comm, U256.add_assoc]
-  · obtain ⟨x, y, h1, h2, rfl⟩ := hx
-    exact ⟨x, y, h1, h2, by rw [hy, U256.add_assoc]⟩
-  · obtain ⟨x, y, h1, h2, rfl⟩ := hy
-    exact ⟨x, y, h1, h2, by rw [hx, U256.add_comm, U256.add_assoc]⟩
+  · obtain ⟨x, y, h1, h2, h3, rfl⟩ := hx
+    exact ⟨x, y, h1, h2, h3, by rw [hy, U256.add_assoc]⟩
+  · obtain ⟨x, y, h1, h2, h3, rfl⟩ := hy
+    exact ⟨x, y, h1, h2, h3, by rw [hx, U256.add_comm, U256.add_assoc]⟩
 
 /-- `AND` of the top two words, `x` on top. -/
 def andV : SVal → SVal → SVal
@@ -90,9 +137,9 @@ def andV : SVal → SVal → SVal
   | a, .const m => .andc a m
   | _, _ => .top
 
-theorem andV_sound {B u v : U256} {x y : SVal} (hx : x.Matches B u) (hy : y.Matches B v) :
-    (andV x y).Matches B (U256.and u v) := by
-  change (andV x y).Matches B (u &&& v)
+theorem andV_sound {B u v : U256} {H : List Bytes} {x y : SVal} (hx : x.Matches B H u)
+    (hy : y.Matches B H v) : (andV x y).Matches B H (U256.and u v) := by
+  change (andV x y).Matches B H (u &&& v)
   unfold andV
   split
   · simp only [SVal.Matches] at hx hy ⊢; rw [hx, hy]
@@ -100,16 +147,36 @@ theorem andV_sound {B u v : U256} {x y : SVal} (hx : x.Matches B u) (hy : y.Matc
   · simp only [SVal.Matches] at hy ⊢; exact ⟨u, hx, by rw [hy]⟩
   · trivial
 
-/-- `EQ` of the top two words: decided when both are known. -/
+/-- `EQ` of the top two words: decided when both are known, or when a constant meets a word known
+to differ from it (`nein`). -/
 def eqV : SVal → SVal → SVal
   | .const x, .const y => .const (U256.eqCheck x y)
+  | .const x, .nein cs => if x ∈ cs then .const 0 else .top
+  | .nein cs, .const y => if y ∈ cs then .const 0 else .top
   | _, _ => .top
 
-theorem eqV_sound {B u v : U256} {x y : SVal} (hx : x.Matches B u) (hy : y.Matches B v) :
-    (eqV x y).Matches B (U256.eqCheck u v) := by
+private theorem eqCheck_of_ne {u v : U256} (h : u ≠ v) : U256.eqCheck u v = 0 := by
+  unfold U256.eqCheck; rw [if_neg h]
+
+theorem eqV_sound {B u v : U256} {H : List Bytes} {x y : SVal} (hx : x.Matches B H u)
+    (hy : y.Matches B H v) : (eqV x y).Matches B H (U256.eqCheck u v) := by
   unfold eqV
   split
   · simp only [SVal.Matches] at hx hy ⊢; rw [hx, hy]
+  · rename_i c cs
+    split
+    · rename_i hc
+      simp only [SVal.Matches] at hx hy ⊢
+      subst hx
+      exact eqCheck_of_ne fun h : u = v => hy (h ▸ hc)
+    · trivial
+  · rename_i cs c
+    split
+    · rename_i hc
+      simp only [SVal.Matches] at hx hy ⊢
+      subst hy
+      exact eqCheck_of_ne fun h : u = v => hx (h ▸ hc)
+    · trivial
   · trivial
 
 /-- `SIGNEXTEND` with the byte index `x` on top. -/
@@ -117,8 +184,8 @@ def sextV : SVal → SVal → SVal
   | .const b, a => .sext a b
   | _, _ => .top
 
-theorem sextV_sound {B u v : U256} {x y : SVal} (hx : x.Matches B u) (hy : y.Matches B v) :
-    (sextV x y).Matches B (U256.signextend u v) := by
+theorem sextV_sound {B u v : U256} {H : List Bytes} {x y : SVal} (hx : x.Matches B H u)
+    (hy : y.Matches B H v) : (sextV x y).Matches B H (U256.signextend u v) := by
   unfold sextV
   split
   · simp only [SVal.Matches] at hx ⊢; exact ⟨v, hy, by rw [hx]⟩
@@ -145,9 +212,18 @@ structure KState : Type where
 deriving DecidableEq
 
 /-- An abstract state describes the top of the stack and the two scratch words. -/
-def KState.Matches (B : U256) (a : KState) (s : Frame.State) : Prop :=
-  (∃ S base, s.stack = S ++ base ∧ List.Forall₂ (SVal.Matches B) a.stk S) ∧
-    a.m0.Matches B (s.memory.wordAt 0) ∧ a.m1.Matches B (s.memory.wordAt 0x20)
+def KState.Matches (B : U256) (H : List Bytes) (a : KState) (s : Frame.State) : Prop :=
+  (∃ S base, s.stack = S ++ base ∧ List.Forall₂ (SVal.Matches B H) a.stk S) ∧
+    a.m0.Matches B H (s.memory.wordAt 0) ∧ a.m1.Matches B H (s.memory.wordAt 0x20)
+
+theorem KState.Matches.mono {B : U256} {H H' : List Bytes} {a : KState} {s : Frame.State}
+    (hH : ∀ x ∈ H, x ∈ H') (hm : a.Matches B H s) : a.Matches B H' s := by
+  obtain ⟨⟨S, base, hs, hf⟩, h0, h1⟩ := hm
+  exact ⟨⟨S, base, hs, hf.imp fun _ _ h => h.mono hH⟩, h0.mono hH, h1.mono hH⟩
+
+theorem KState.Matches.app {B : U256} {H : List Bytes} {a : KState} {s : Frame.State}
+    (hm : a.Matches B H s) (L : List Bytes) : a.Matches B (H ++ L) s :=
+  hm.mono fun _ hx => List.mem_append_left _ hx
 
 /-- The words `t` describes are a prefix of those `a` describes, each no more precise. -/
 def stkLe : List SVal → List SVal → Bool
@@ -157,9 +233,10 @@ def stkLe : List SVal → List SVal → Bool
 
 def KState.le (a t : KState) : Bool := stkLe a.stk t.stk && a.m0.le t.m0 && a.m1.le t.m1
 
-theorem stkLe_sound {B : U256} : ∀ {a t : List SVal} {S base : List U256}, stkLe a t = true →
-    List.Forall₂ (SVal.Matches B) a S →
-    ∃ S' base', S ++ base = S' ++ base' ∧ List.Forall₂ (SVal.Matches B) t S'
+theorem stkLe_sound {B : U256} {H : List Bytes} :
+    ∀ {a t : List SVal} {S base : List U256}, stkLe a t = true →
+    List.Forall₂ (SVal.Matches B H) a S →
+    ∃ S' base', S ++ base = S' ++ base' ∧ List.Forall₂ (SVal.Matches B H) t S'
   | _, [], S, base, _, _ => ⟨[], S ++ base, rfl, .nil⟩
   | x :: a, y :: t, _, base, h, .cons hxw hrest => by
     simp only [stkLe, Bool.and_eq_true] at h
@@ -167,30 +244,31 @@ theorem stkLe_sound {B : U256} : ∀ {a t : List SVal} {S base : List U256}, stk
     exact ⟨_ :: S', base', by rw [List.cons_append, he]; rfl, .cons (hxw.of_le h.1) hm⟩
   | [], _ :: _, _, _, h, _ => by simp only [stkLe, Bool.false_eq_true] at h
 
-theorem KState.Matches.of_le {B : U256} {a t : KState} {s : Frame.State} (h : a.le t = true)
-    (hm : a.Matches B s) : t.Matches B s := by
+theorem KState.Matches.of_le {B : U256} {H : List Bytes} {a t : KState} {s : Frame.State}
+    (h : a.le t = true) (hm : a.Matches B H s) : t.Matches B H s := by
   simp only [KState.le, Bool.and_eq_true] at h
   obtain ⟨⟨S, base, hs, hf⟩, h0, h1⟩ := hm
   obtain ⟨S', base', he, hf'⟩ := stkLe_sound h.1.1 hf
   exact ⟨⟨S', base', hs.trans he, hf'⟩, h0.of_le h.1.2, h1.of_le h.2⟩
 
-theorem KState.Matches.congr {B : U256} {a : KState} {s s' : Frame.State}
-    (hst : s'.stack = s.stack) (hmem : s'.memory.ByteEq s.memory) (hm : a.Matches B s) :
-    a.Matches B s' := by
+theorem KState.Matches.congr {B : U256} {H : List Bytes} {a : KState} {s s' : Frame.State}
+    (hst : s'.stack = s.stack) (hmem : s'.memory.ByteEq s.memory) (hm : a.Matches B H s) :
+    a.Matches B H s' := by
   obtain ⟨⟨S, base, hs, hf⟩, h0, h1⟩ := hm
   have hw : ∀ i, s'.memory.wordAt i = s.memory.wordAt i :=
     fun _ => Memory.wordAt_eq_of_agreeOn (fun j _ _ => hmem j)
   exact ⟨⟨S, base, hst.trans hs, hf⟩, by rw [hw]; exact h0, by rw [hw]; exact h1⟩
 
-theorem KState.Matches.of_stk {B : U256} {a : KState} {l : List SVal} {s : Frame.State}
-    (hm : a.Matches B s) (heq : a.stk = l) : KState.Matches B ⟨l, a.m0, a.m1⟩ s := by
+theorem KState.Matches.of_stk {B : U256} {H : List Bytes} {a : KState} {l : List SVal}
+    {s : Frame.State} (hm : a.Matches B H s) (heq : a.stk = l) :
+    KState.Matches B H ⟨l, a.m0, a.m1⟩ s := by
   obtain ⟨⟨S, base, hs, hf⟩, h0, h1⟩ := hm
   exact ⟨⟨S, base, hs, heq ▸ hf⟩, h0, h1⟩
 
 /-- Dropping `n` described words keeps the description of what is left. -/
-theorem forall₂_drop_append {B : U256} (n : Nat) : ∀ {a : List SVal} {S base : List U256},
-    List.Forall₂ (SVal.Matches B) a S →
-    ∃ S' base', (S ++ base).drop n = S' ++ base' ∧ List.Forall₂ (SVal.Matches B) (a.drop n) S'
+theorem forall₂_drop_append {B : U256} {H : List Bytes} (n : Nat) :
+    ∀ {a : List SVal} {S base : List U256}, List.Forall₂ (SVal.Matches B H) a S →
+    ∃ S' base', (S ++ base).drop n = S' ++ base' ∧ List.Forall₂ (SVal.Matches B H) (a.drop n) S'
   | [], [], base, .nil => ⟨[], base.drop n, by simp only [List.nil_append], by
       simp only [List.drop_nil]; exact .nil⟩
   | x :: a, w :: S, base, .cons hxw hrest => by
@@ -211,17 +289,17 @@ def kShape : Shape → List SVal → Option (List SVal)
   | .shuffle (.swap i), a => Jaune.List.swap a i
   | .shuffle (.exchange _ _), _ => none
 
-theorem forall₂_set' {B : U256} {x : SVal} {w : U256} (hxw : x.Matches B w) :
-    ∀ (i : Nat) {a : List SVal} {S : List U256}, List.Forall₂ (SVal.Matches B) a S →
-      List.Forall₂ (SVal.Matches B) (a.set i x) (S.set i w)
+theorem forall₂_set' {B : U256} {H : List Bytes} {x : SVal} {w : U256} (hxw : x.Matches B H w) :
+    ∀ (i : Nat) {a : List SVal} {S : List U256}, List.Forall₂ (SVal.Matches B H) a S →
+      List.Forall₂ (SVal.Matches B H) (a.set i x) (S.set i w)
   | _, [], [], .nil => .nil
   | 0, _ :: _, _ :: _, .cons _ rest => .cons hxw rest
   | i + 1, _ :: _, _ :: _, .cons h rest => .cons h (forall₂_set' hxw i rest)
 
-theorem kShape_sound {B : U256} {sh : Shape} {a a' : List SVal} {S base after : List U256}
-    (hk : kShape sh a = some a') (hm : List.Forall₂ (SVal.Matches B) a S)
+theorem kShape_sound {B : U256} {H : List Bytes} {sh : Shape} {a a' : List SVal}
+    {S base after : List U256} (hk : kShape sh a = some a') (hm : List.Forall₂ (SVal.Matches B H) a S)
     (hold : sh.Holds (S ++ base) after) :
-    ∃ S', after = S' ++ base ∧ List.Forall₂ (SVal.Matches B) a' S' := by
+    ∃ S', after = S' ++ base ∧ List.Forall₂ (SVal.Matches B H) a' S' := by
   have hlen := hm.length_eq
   match sh, hk, hold with
   | .pops n push, hk, hold =>
@@ -234,7 +312,7 @@ theorem kShape_sound {B : U256} {sh : Shape} {a a' : List SVal} {S base after : 
         have h2 := congrArg (List.drop n) hb
         rw [List.drop_append_of_le_length (by omega), ← hl, List.drop_left, hl] at h2
         exact h2.symm
-      have hd : List.Forall₂ (SVal.Matches B) (a.drop n) (S.drop n) := List.forall₂_drop n hm
+      have hd : List.Forall₂ (SVal.Matches B H) (a.drop n) (S.drop n) := List.forall₂_drop n hm
       cases push with
       | false =>
         rw [if_neg (by simp only [Bool.false_eq_true, not_false_eq_true])] at ha
@@ -288,38 +366,46 @@ def kNext : NextOp → KState → Option KState
   | n, a => (nextShape n).bind fun sh => (kShape sh a.stk).map fun stk' =>
       if nextOpPreservesMem n then ⟨stk', a.m0, a.m1⟩ else ⟨stk', .top, .top⟩
 
-private theorem matches_two {B : U256} {x y : SVal} {r : List SVal} {s : Frame.State}
-    (hm : ∃ S base, s.stack = S ++ base ∧ List.Forall₂ (SVal.Matches B) (x :: y :: r) S) :
-    ∃ u v R base, s.stack = u :: v :: (R ++ base) ∧ x.Matches B u ∧ y.Matches B v ∧
-      List.Forall₂ (SVal.Matches B) r R := by
+private theorem matches_two {B : U256} {H : List Bytes} {x y : SVal} {r : List SVal}
+    {s : Frame.State}
+    (hm : ∃ S base, s.stack = S ++ base ∧ List.Forall₂ (SVal.Matches B H) (x :: y :: r) S) :
+    ∃ u v R base, s.stack = u :: v :: (R ++ base) ∧ x.Matches B H u ∧ y.Matches B H v ∧
+      List.Forall₂ (SVal.Matches B H) r R := by
   obtain ⟨S, base, hs, hf⟩ := hm
   cases hf with
   | cons hx hf =>
     cases hf with
     | cons hy hr => exact ⟨_, _, _, base, by rw [hs]; rfl, hx, hy, hr⟩
 
-theorem keccV_sound {B : U256} {o z m0 m1 : SVal} {i sz : U256} {mem : Memory}
-    (ho : o.Matches B i) (hz : z.Matches B sz) (h0 : m0.Matches B (mem.wordAt 0))
-    (h1 : m1.Matches B (mem.wordAt 0x20)) :
-    (keccV o z m0 m1).Matches B (mem.read i.toNat sz.toNat).1.keccak := by
+/-- **The hashed value is described**, under `H` and the byte string the step hashes. -/
+theorem keccV_sound {B : U256} {H : List Bytes} {o z m0 m1 : SVal} {i sz : U256} {mem : Memory}
+    (ho : o.Matches B H i) (hz : z.Matches B H sz) (h0 : m0.Matches B H (mem.wordAt 0))
+    (h1 : m1.Matches B H (mem.wordAt 0x20)) :
+    (keccV o z m0 m1).Matches B (H ++ [(mem.read i.toNat sz.toNat).1])
+      (mem.read i.toNat sz.toNat).1.keccak := by
   unfold keccV
   split
   · rename_i hc
     obtain ⟨rfl, rfl⟩ := hc
     simp only [SVal.Matches] at ho hz ⊢
     subst ho hz
-    refine ⟨_, _, h0, h1, ?_⟩
-    rw [U256.add_zero, keccakTwoWords, keccakBytes]
     have h64 : (Nat.toU256 0x40).toNat = 32 + 32 := by decide
-    rw [show (0 : U256).toNat = 0 from rfl, h64, Memory.read_append, Memory.read_wordAt_bytes,
-      Memory.read_wordAt_bytes]
+    have hr : (mem.read (0 : U256).toNat (Nat.toU256 0x40).toNat).1 =
+        (mem.wordAt 0).toBytes ++ (mem.wordAt 0x20).toBytes := by
+      rw [show (0 : U256).toNat = 0 from rfl, h64, Memory.read_append, Memory.read_wordAt_bytes,
+        Memory.read_wordAt_bytes]
+    have hsub : ∀ x ∈ H, x ∈ H ++ [(mem.read (0 : U256).toNat (Nat.toU256 0x40).toNat).1] :=
+      fun _ hx => List.mem_append_left _ hx
+    refine ⟨_, _, h0.mono hsub, h1.mono hsub, ?_, ?_⟩
+    · rw [hr]; exact List.mem_append_right _ (List.mem_singleton_self _)
+    · rw [U256.add_zero, keccakTwoWords, keccakBytes, hr]
   · trivial
 
-theorem mstoreK_sound {B : U256} {o v m0 m1 : SVal} {i x : U256} {mem : Memory}
-    (ho : o.Matches B i) (hv : v.Matches B x) (h0 : m0.Matches B (mem.wordAt 0))
-    (h1 : m1.Matches B (mem.wordAt 0x20)) :
-    (mstoreK o v m0 m1).1.Matches B ((mem.write i.toNat x.toBytes).wordAt 0) ∧
-      (mstoreK o v m0 m1).2.Matches B ((mem.write i.toNat x.toBytes).wordAt 0x20) := by
+theorem mstoreK_sound {B : U256} {H : List Bytes} {o v m0 m1 : SVal} {i x : U256} {mem : Memory}
+    (ho : o.Matches B H i) (hv : v.Matches B H x) (h0 : m0.Matches B H (mem.wordAt 0))
+    (h1 : m1.Matches B H (mem.wordAt 0x20)) :
+    (mstoreK o v m0 m1).1.Matches B H ((mem.write i.toNat x.toBytes).wordAt 0) ∧
+      (mstoreK o v m0 m1).2.Matches B H ((mem.write i.toNat x.toBytes).wordAt 0x20) := by
   have hlen : x.toBytes.length = 32 := rfl
   unfold mstoreK
   split
@@ -343,16 +429,34 @@ theorem mstoreK_sound {B : U256} {o v m0 m1 : SVal} {i x : U256} {mem : Memory}
         · rw [if_neg h40]; exact ⟨trivial, trivial⟩
   · exact ⟨trivial, trivial⟩
 
-/-- **One abstract step is sound**: every successful instruction keeps the description. -/
-theorem kNext_sound {B : U256} {ctx : CallContext} {s s' : Frame.State} {n : NextOp}
-    {a a' : KState} (hk : kNext n a = some a') (hm : a.Matches B s)
-    (run : NextOp.Run ctx s n s') : a'.Matches B s' := by
+/-- The byte string an instruction `op` hashes from the state `s`: the memory a `KECCAK256`
+reads at its offset and size (`Blanc.Chain.hashedAt?`'s notion), nothing for any other. -/
+def opPre (op : Option Op) (s : Frame.State) : List Bytes :=
+  match op, s.stack with
+  | some (.next (.plain .keccak256)), off :: size :: _ => [(s.memory.read off.toNat size.toNat).1]
+  | _, _ => []
+
+/-- The byte string a node's step hashes, if it is a `KECCAK256`. -/
+def nodePre (nd : Frame.Run.Node) : List Bytes :=
+  opPre (nd.start.context.code.getOp nd.start.pc) nd.start.state
+
+theorem nodePre_of_getOp {nd : Frame.Run.Node} {op : Op}
+    (h : nd.start.context.code.getOp nd.start.pc = some op) :
+    nodePre nd = opPre (some op) nd.start.state := by
+  unfold nodePre; rw [h]
+
+/-- **One abstract step is sound**: every successful instruction keeps the description, under
+the byte strings hashed so far and the one this step hashes. -/
+theorem kNext_sound {B : U256} {H : List Bytes} {ctx : CallContext} {s s' : Frame.State}
+    {n : NextOp} {a a' : KState} (hk : kNext n a = some a') (hm : a.Matches B H s)
+    (run : NextOp.Run ctx s n s') : a'.Matches B (H ++ opPre (some (.next n)) s) s' := by
   obtain ⟨hstk, h0, h1⟩ := hm
   unfold kNext at hk
   split at hk
   · -- push
     rename_i bs hb
     cases hk
+    refine KState.Matches.app ?_ _
     obtain ⟨S, base, hs, hf⟩ := hstk
     have hm' := NextOp.Run.byteEq_of_preservesMem (n := .push bs hb) rfl run
     have hw : ∀ i, s'.memory.wordAt i = s.memory.wordAt i :=
@@ -361,6 +465,7 @@ theorem kNext_sound {B : U256} {ctx : CallContext} {s s' : Frame.State} {n : Nex
       .cons rfl hf⟩, by rw [hw]; exact h0, by rw [hw]; exact h1⟩
   · -- add
     cases hk
+    refine KState.Matches.app ?_ _
     obtain ⟨u, v, R, base, hs, hx, hy, hr⟩ := matches_two hstk
     have hst := nodeRun_binary (f := (· + ·)) rfl hs (NodeRun.of_nextOpRun run)
     have hm' := NextOp.Run.byteEq_of_preservesMem (n := .plain .add) rfl run
@@ -369,6 +474,7 @@ theorem kNext_sound {B : U256} {ctx : CallContext} {s s' : Frame.State} {n : Nex
     · rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hm' j)]; exact h1
   · -- and
     cases hk
+    refine KState.Matches.app ?_ _
     obtain ⟨u, v, R, base, hs, hx, hy, hr⟩ := matches_two hstk
     have hst := nodeRun_binary (f := U256.and) rfl hs (NodeRun.of_nextOpRun run)
     have hm' := NextOp.Run.byteEq_of_preservesMem (n := .plain .and) rfl run
@@ -377,6 +483,7 @@ theorem kNext_sound {B : U256} {ctx : CallContext} {s s' : Frame.State} {n : Nex
     · rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hm' j)]; exact h1
   · -- signextend
     cases hk
+    refine KState.Matches.app ?_ _
     obtain ⟨u, v, R, base, hs, hx, hy, hr⟩ := matches_two hstk
     have hst := nodeRun_binary (f := U256.signextend) rfl hs (NodeRun.of_nextOpRun run)
     have hm' := NextOp.Run.byteEq_of_preservesMem (n := .plain .signextend) rfl run
@@ -385,6 +492,7 @@ theorem kNext_sound {B : U256} {ctx : CallContext} {s s' : Frame.State} {n : Nex
     · rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hm' j)]; exact h1
   · -- eq
     cases hk
+    refine KState.Matches.app ?_ _
     obtain ⟨u, v, R, base, hs, hx, hy, hr⟩ := matches_two hstk
     have hst := nodeRun_binary (f := U256.eqCheck) rfl hs (NodeRun.of_nextOpRun run)
     have hm' := NextOp.Run.byteEq_of_preservesMem (n := .plain .eq) rfl run
@@ -395,16 +503,24 @@ theorem kNext_sound {B : U256} {ctx : CallContext} {s s' : Frame.State} {n : Nex
     cases hk
     obtain ⟨u, v, R, base, hs, hx, hy, hr⟩ := matches_two hstk
     obtain ⟨hst, hm', -⟩ := step_keccak256 hs run
-    refine ⟨⟨_ :: R, base, hst, .cons (keccV_sound hx hy h0 h1) hr⟩, ?_, ?_⟩
-    · rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hm' j)]; exact h0
-    · rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hm' j)]; exact h1
+    have hp : opPre (some (.next (.plain .keccak256))) s = [(s.memory.read u.toNat v.toNat).1] := by
+      unfold opPre; rw [hs]
+    rw [hp]
+    have hsub : ∀ x ∈ H, x ∈ H ++ [(s.memory.read u.toNat v.toNat).1] :=
+      fun _ hx => List.mem_append_left _ hx
+    refine ⟨⟨_ :: R, base, hst, .cons (keccV_sound hx hy h0 h1) (hr.imp fun _ _ h => h.mono hsub)⟩,
+      ?_, ?_⟩
+    · rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hm' j)]; exact h0.mono hsub
+    · rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hm' j)]; exact h1.mono hsub
   · -- mstore
     cases hk
+    refine KState.Matches.app ?_ _
     obtain ⟨u, v, R, base, hs, hx, hy, hr⟩ := matches_two hstk
     obtain ⟨hst, hmem, -⟩ := step_mstore hs run
     obtain ⟨h0', h1'⟩ := mstoreK_sound hx hy h0 h1
     exact ⟨⟨R, base, hst, hr⟩, by rw [hmem]; exact h0', by rw [hmem]; exact h1'⟩
   · -- every other instruction, by its shape
+    refine KState.Matches.app ?_ _
     simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at hk
     obtain ⟨sh, hsh, stk', hks, rfl⟩ := hk
     obtain ⟨S, base, hs, hf⟩ := hstk
@@ -510,32 +626,104 @@ theorem entriesK_entry {fs : List SFunc} {es : List Entry} {ann : List (Option K
 
 /-! ### Soundness -/
 
-/-- Every in-frame `SSTORE` and `TSTORE` along `nd`'s spine pops an accepted key. -/
-def StoreKeysOk (B : U256) (okS okT : SVal → Bool) (nd : Frame.Run.Node) : Prop :=
-  ∀ w ∈ Frame.Run.spine nd.run,
-    (w.start.context.code.getOp w.start.pc = some (.next (.plain .sstore)) →
-      ∃ v, okS v = true ∧ v.Matches B (w.start.state.stack.headD 0)) ∧
+/-- A node's store, if it is one, pops an accepted key that its description matches under `H`:
+`okS` for `SSTORE`, `okT` for `TSTORE`. -/
+def KeyOk (B : U256) (H : List Bytes) (okS okT : SVal → Bool) (w : Frame.Run.Node) : Prop :=
+  (w.start.context.code.getOp w.start.pc = some (.next (.plain .sstore)) →
+      ∃ v, okS v = true ∧ v.Matches B H (w.start.state.stack.headD 0)) ∧
     (w.start.context.code.getOp w.start.pc = some (.next (.plain .tstore)) →
-      ∃ v, okT v = true ∧ v.Matches B (w.start.state.stack.headD 0))
+      ∃ v, okT v = true ∧ v.Matches B H (w.start.state.stack.headD 0))
 
-theorem storeKeysOk_cons {B : U256} {okS okT : SVal → Bool} {nd nx : Frame.Run.Node}
-    {op : Op} (hop : nd.start.context.code.getOp nd.start.pc = some op)
+/-- **Every in-frame `SSTORE` and `TSTORE` along `nd`'s spine pops an accepted key**, matched
+under `H` and the byte strings the spine's `KECCAK256` steps before it hashed (`P.flatMap
+nodePre` for the spine's nodes `P` before it). -/
+def StoreKeysOk (B : U256) (H : List Bytes) (okS okT : SVal → Bool) (nd : Frame.Run.Node) : Prop :=
+  ∀ P w L, Frame.Run.spine nd.run = P ++ w :: L → KeyOk B (H ++ P.flatMap nodePre) okS okT w
+
+theorem KeyOk.mono {B : U256} {H H' : List Bytes} {okS okT : SVal → Bool} {w : Frame.Run.Node}
+    (hH : ∀ x ∈ H, x ∈ H') (h : KeyOk B H okS okT w) : KeyOk B H' okS okT w :=
+  ⟨fun hs => (h.1 hs).imp fun _ hv => ⟨hv.1, hv.2.mono hH⟩,
+    fun ht => (h.2 ht).imp fun _ hv => ⟨hv.1, hv.2.mono hH⟩⟩
+
+theorem keyOk_of_getOp {B : U256} {H : List Bytes} {okS okT : SVal → Bool} {w : Frame.Run.Node}
+    {op : Op} (hop : w.start.context.code.getOp w.start.pc = some op)
+    (hs : op ≠ .next (.plain .sstore)) (ht : op ≠ .next (.plain .tstore)) : KeyOk B H okS okT w := by
+  rw [KeyOk, hop]
+  exact ⟨fun h => absurd (Option.some.inj h) hs, fun h => absurd (Option.some.inj h) ht⟩
+
+theorem StoreKeysOk.cons {B : U256} {H : List Bytes} {okS okT : SVal → Bool}
+    {nd nx : Frame.Run.Node} (hpn : nd.parentNext = some nx) (hhere : KeyOk B H okS okT nd)
+    (hnx : StoreKeysOk B (H ++ nodePre nd) okS okT nx) : StoreKeysOk B H okS okT nd := by
+  intro P w L hsp
+  rw [spine_of_parentNext_some hpn] at hsp
+  cases P with
+  | nil =>
+    simp only [List.nil_append, List.cons.injEq] at hsp
+    obtain ⟨rfl, -⟩ := hsp
+    simpa only [List.flatMap_nil, List.append_nil] using hhere
+  | cons p P =>
+    simp only [List.cons_append, List.cons.injEq] at hsp
+    obtain ⟨rfl, hsp⟩ := hsp
+    simpa only [List.flatMap_cons, List.append_assoc] using hnx P w L hsp
+
+theorem storeKeysOk_cons {B : U256} {H : List Bytes} {okS okT : SVal → Bool}
+    {nd nx : Frame.Run.Node} {op : Op} (hop : nd.start.context.code.getOp nd.start.pc = some op)
     (hs : op ≠ .next (.plain .sstore)) (ht : op ≠ .next (.plain .tstore))
-    (hpn : nd.parentNext = some nx) (hnx : StoreKeysOk B okS okT nx) :
-    StoreKeysOk B okS okT nd := by
-  intro w hw
-  rw [spine_of_parentNext_some hpn, List.mem_cons] at hw
-  rcases hw with rfl | hw
-  · rw [hop]
-    exact ⟨fun h => absurd (Option.some.inj h) hs, fun h => absurd (Option.some.inj h) ht⟩
-  · exact hnx w hw
+    (hpn : nd.parentNext = some nx) (hnx : StoreKeysOk B (H ++ nodePre nd) okS okT nx) :
+    StoreKeysOk B H okS okT nd :=
+  StoreKeysOk.cons hpn (keyOk_of_getOp hop hs ht) hnx
+
+/-- A spine node's own spine is a suffix of the spine. -/
+theorem spine_split_of_mem {nd w : Frame.Run.Node} (hw : w ∈ Frame.Run.spine nd.run) :
+    ∃ P, Frame.Run.spine nd.run = P ++ Frame.Run.spine w.run := by
+  suffices h : ∀ k (nd : Frame.Run.Node), (Frame.Run.spine nd.run).length ≤ k →
+      w ∈ Frame.Run.spine nd.run → ∃ P, Frame.Run.spine nd.run = P ++ Frame.Run.spine w.run from
+    h _ nd (Nat.le_refl _) hw
+  intro k
+  induction k with
+  | zero =>
+    intro nd hl hw
+    rw [Nat.le_zero, List.length_eq_zero_iff] at hl
+    rw [hl] at hw; cases hw
+  | succ k ih =>
+    intro nd hl hw
+    cases hpn : nd.parentNext with
+    | none =>
+      rw [spine_of_parentNext_none hpn, List.mem_singleton] at hw
+      subst hw
+      exact ⟨[], rfl⟩
+    | some nx =>
+      rw [spine_of_parentNext_some hpn] at hl hw ⊢
+      rcases List.mem_cons.mp hw with rfl | hw
+      · exact ⟨[], by rw [List.nil_append, spine_of_parentNext_some hpn]⟩
+      · obtain ⟨P, hP⟩ := ih nx (by rw [List.length_cons] at hl; omega) hw
+        exact ⟨nd :: P, by rw [hP]; rfl⟩
+
+/-- A store anywhere on the spine pops an accepted key matched under the byte strings hashed
+before it (`P`). -/
+theorem StoreKeysOk.keyOk_of_mem {B : U256} {H : List Bytes} {okS okT : SVal → Bool}
+    {nd w : Frame.Run.Node} (h : StoreKeysOk B H okS okT nd) (hw : w ∈ Frame.Run.spine nd.run) :
+    ∃ P L, Frame.Run.spine nd.run = P ++ w :: L ∧ KeyOk B (H ++ P.flatMap nodePre) okS okT w := by
+  obtain ⟨P, L, hsp⟩ := List.append_of_mem hw
+  exact ⟨P, L, hsp, h P w L hsp⟩
+
+/-- The continuation hypothesis of `keys_of_tree`, one node on. -/
+private theorem endOk_shift {B : U256} {H : List Bytes} {okS okT : SVal → Bool}
+    {nd nx : Frame.Run.Node} {endN : Option Frame.Run.Node} (hpn : nd.parentNext = some nx)
+    (hend : ∀ mid, endN = some mid → ∀ P, Frame.Run.spine nd.run = P ++ Frame.Run.spine mid.run →
+      StoreKeysOk B (H ++ P.flatMap nodePre) okS okT mid) :
+    ∀ mid, endN = some mid → ∀ P, Frame.Run.spine nx.run = P ++ Frame.Run.spine mid.run →
+      StoreKeysOk B ((H ++ nodePre nd) ++ P.flatMap nodePre) okS okT mid := by
+  intro mid hm P hP
+  have h := hend mid hm (nd :: P) (by rw [spine_of_parentNext_some hpn, hP]; rfl)
+  simpa only [List.flatMap_cons, List.append_assoc] using h
 
 private theorem stack_of_popBurn {xs : List U256} {s s' : Frame.State} (h : PopBurn xs s s') :
     s.stack = xs ++ s'.stack := h.stack_eq
 
-private theorem matches_popBurn {B : U256} {x c : SVal} {r : List SVal} {m0 m1 : SVal}
-    {d w : U256} {s s' : Frame.State} (hm : KState.Matches B ⟨x :: c :: r, m0, m1⟩ s)
-    (pb : PopBurn [d, w] s s') : KState.Matches B ⟨r, m0, m1⟩ s' ∧ c.Matches B w := by
+private theorem matches_popBurn {B : U256} {H : List Bytes} {x c : SVal} {r : List SVal}
+    {m0 m1 : SVal} {d w : U256} {s s' : Frame.State} (hm : KState.Matches B H ⟨x :: c :: r, m0, m1⟩ s)
+    (pb : PopBurn [d, w] s s') : KState.Matches B H ⟨r, m0, m1⟩ s' ∧ c.Matches B H w := by
   obtain ⟨⟨S, base, hs, hf⟩, h0, h1⟩ := hm
   have hstk := stack_of_popBurn pb
   have hmem := pb.memory_eq
@@ -548,9 +736,9 @@ private theorem matches_popBurn {B : U256} {x c : SVal} {r : List SVal} {m0 m1 :
       obtain ⟨-, rfl, hrest⟩ := hstk
       exact ⟨⟨⟨_, base, hrest.symm, hr⟩, by rw [hmem]; exact h0, by rw [hmem]; exact h1⟩, hc⟩
 
-private theorem matches_popBurn1 {B : U256} {x : SVal} {r : List SVal} {m0 m1 : SVal}
-    {d : U256} {s s' : Frame.State} (hm : KState.Matches B ⟨x :: r, m0, m1⟩ s)
-    (pb : PopBurn [d] s s') : KState.Matches B ⟨r, m0, m1⟩ s' := by
+private theorem matches_popBurn1 {B : U256} {H : List Bytes} {x : SVal} {r : List SVal}
+    {m0 m1 : SVal} {d : U256} {s s' : Frame.State} (hm : KState.Matches B H ⟨x :: r, m0, m1⟩ s)
+    (pb : PopBurn [d] s s') : KState.Matches B H ⟨r, m0, m1⟩ s' := by
   obtain ⟨⟨S, base, hs, hf⟩, h0, h1⟩ := hm
   have hstk := stack_of_popBurn pb
   have hmem := pb.memory_eq
@@ -560,7 +748,7 @@ private theorem matches_popBurn1 {B : U256} {x : SVal} {r : List SVal} {m0 m1 : 
     simp only [List.cons_append, List.singleton_append, List.cons.injEq] at hstk
     exact ⟨⟨_, base, hstk.2.symm, hr⟩, by rw [hmem]; exact h0, by rw [hmem]; exact h1⟩
 
-private theorem jumps_zero {B : U256} {c : SVal} (hc : c.Matches B 0) :
+private theorem jumps_zero {B : U256} {H : List Bytes} {c : SVal} (hc : c.Matches B H 0) :
     (c.jumps? == some true) = false := by
   cases c with
   | const v =>
@@ -569,8 +757,8 @@ private theorem jumps_zero {B : U256} {c : SVal} (hc : c.Matches B 0) :
     decide
   | _ => rfl
 
-private theorem jumps_succ {B w : U256} {c : SVal} (hw : w ≠ 0) (hc : c.Matches B w) :
-    (c.jumps? == some false) = false := by
+private theorem jumps_succ {B w : U256} {H : List Bytes} {c : SVal} (hw : w ≠ 0)
+    (hc : c.Matches B H w) : (c.jumps? == some false) = false := by
   cases c with
   | const v =>
     simp only [SVal.Matches] at hc
@@ -582,17 +770,21 @@ private theorem jumps_succ {B w : U256} {c : SVal} (hw : w ≠ 0) (hc : c.Matche
   | _ => rfl
 
 /-- **Soundness of the store-key checker.** Along the spine of any run of a checked tree, from a
-state its abstract state describes, every `SSTORE` and `TSTORE` pops an accepted key; the spine
-after the tree returns is the caller's (`hend`). -/
+state its abstract state describes under the byte strings `H` hashed so far, every `SSTORE` and
+`TSTORE` pops an accepted key, matched under `H` and what the spine hashed before it; the spine
+after the tree returns is the caller's (`hend`), under `H` and what the spine hashed up to it. -/
 theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
     {okS okT : SVal → Bool} {B : U256}
     (hent : entriesK c.prog c.entries ann okS okT = true) :
-    ∀ {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node} {a : KState},
+    ∀ {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node} {a : KState}
+      {H : List Bytes},
     SFunc.RunSpine c nd f endN → checkK c.entries ann okS okT a f = true →
-    a.Matches B nd.start.state →
-    (∀ mid, endN = some mid → StoreKeysOk B okS okT mid) → StoreKeysOk B okS okT nd := by
-  intro nd f endN a hs
-  induction hs generalizing a with
+    a.Matches B H nd.start.state →
+    (∀ mid, endN = some mid → ∀ P, Frame.Run.spine nd.run = P ++ Frame.Run.spine mid.run →
+      StoreKeysOk B (H ++ P.flatMap nodePre) okS okT mid) →
+    StoreKeysOk B H okS okT nd := by
+  intro nd f endN a H hs
+  induction hs generalizing a H with
   | zero d hop hpn pb _ ih =>
     intro hf hm hend
     simp only [checkK] at hf
@@ -602,7 +794,7 @@ theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
       obtain ⟨hmr, hc⟩ := matches_popBurn hm' pb
       simp only [Bool.and_eq_true, jumps_zero hc, Bool.false_or] at hf
       exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
-        (ih hf.1 hmr hend)
+        (ih hf.1 (hmr.app _) (endOk_shift hpn hend))
     · cases hf
   | succ d w hw hop hpn pb _ ih =>
     intro hf hm hend
@@ -613,7 +805,7 @@ theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
       obtain ⟨hmr, hc⟩ := matches_popBurn hm' pb
       simp only [Bool.and_eq_true, jumps_succ hw hc, Bool.false_or] at hf
       exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
-        (ih hf.2 hmr hend)
+        (ih hf.2 (hmr.app _) (endOk_shift hpn hend))
     · cases hf
   | toZero d hop hpn pb _ ih =>
     intro hf hm hend
@@ -624,7 +816,7 @@ theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
       obtain ⟨hmr, hc⟩ := matches_popBurn hm' pb
       simp only [Bool.and_eq_true, jumps_zero hc, Bool.false_or] at hf
       exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
-        (ih hf.2 hmr hend)
+        (ih hf.2 (hmr.app _) (endOk_shift hpn hend))
     · cases hf
   | toSucc d w hw hg hop hpn pb _ ih =>
     intro hf hm hend
@@ -636,55 +828,56 @@ theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
       simp only [Bool.and_eq_true, jumps_succ hw hc, Bool.false_or] at hf
       obtain ⟨t, -, hle, hck⟩ := entriesK_entry hent hf.1 hg
       exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
-        (ih hck (hmr.of_le hle) hend)
+        (ih hck ((hmr.of_le hle).app _) (endOk_shift hpn hend))
     · cases hf
   | last hop _ hpn _ =>
-    intro _ _ _ w hw
-    rw [spine_of_parentNext_none hpn, List.mem_singleton] at hw
-    subst hw
-    have hc : w.start.context.code.getOp w.start.pc = some (.halt _) := hop
-    rw [hc]
-    exact ⟨fun h => absurd (Option.some.inj h) (by intro h'; cases h'),
-      fun h => absurd (Option.some.inj h) (by intro h'; cases h')⟩
+    intro _ _ _ P w L hsp
+    rw [spine_of_parentNext_none hpn] at hsp
+    cases P with
+    | nil =>
+      simp only [List.nil_append, List.cons.injEq] at hsp
+      obtain ⟨rfl, -⟩ := hsp
+      exact keyOk_of_getOp hop (by intro h'; cases h') (by intro h'; cases h')
+    | cons _ P =>
+      simp only [List.cons_append, List.cons.injEq] at hsp
+      cases P <;> simp only [List.nil_append, List.cons_append, reduceCtorEq, and_false] at hsp
   | @next nd nx n f endN hAt hrun hpn _ _ ih =>
     intro hf hm hend
     simp only [checkK, Bool.and_eq_true] at hf
     obtain ⟨hok, hf⟩ := hf
     split at hf
     · rename_i a' hk
-      have hnx := ih hf (kNext_sound hk hm hrun) hend
-      intro w hw
-      rw [spine_of_parentNext_some hpn, List.mem_cons] at hw
-      rcases hw with rfl | hw
-      · have hAt' : w.start.context.code.getOp w.start.pc = some (.next n) := hAt
-        obtain ⟨⟨S, base, hs, hfa⟩, -, -⟩ := hm
-        rw [hAt']
-        refine ⟨fun h => ?_, fun h => ?_⟩
-        · obtain rfl := Op.next.inj (Option.some.inj h)
-          cases hstk : a.stk with
-          | nil => simp only [hstk, storeOk, Bool.false_eq_true] at hok
-          | cons v r =>
-            rw [hstk] at hfa hok
-            cases hfa with
-            | cons hv _ =>
-              simp only [storeOk] at hok
-              exact ⟨_, hok, by rw [hs]; exact hv⟩
-        · obtain rfl := Op.next.inj (Option.some.inj h)
-          cases hstk : a.stk with
-          | nil => simp only [hstk, storeOk, Bool.false_eq_true] at hok
-          | cons v r =>
-            rw [hstk] at hfa hok
-            cases hfa with
-            | cons hv _ =>
-              simp only [storeOk] at hok
-              exact ⟨_, hok, by rw [hs]; exact hv⟩
-      · exact hnx w hw
+      have hAt' : nd.start.context.code.getOp nd.start.pc = some (.next n) := hAt
+      have hnx := ih hf (by rw [nodePre_of_getOp hAt']; exact kNext_sound hk hm hrun)
+        (endOk_shift hpn hend)
+      refine StoreKeysOk.cons hpn ?_ hnx
+      obtain ⟨⟨S, base, hs, hfa⟩, -, -⟩ := hm
+      rw [KeyOk, hAt']
+      refine ⟨fun h => ?_, fun h => ?_⟩
+      · obtain rfl := Op.next.inj (Option.some.inj h)
+        cases hstk : a.stk with
+        | nil => simp only [hstk, storeOk, Bool.false_eq_true] at hok
+        | cons v r =>
+          rw [hstk] at hfa hok
+          cases hfa with
+          | cons hv _ =>
+            simp only [storeOk] at hok
+            exact ⟨_, hok, by rw [hs]; exact hv⟩
+      · obtain rfl := Op.next.inj (Option.some.inj h)
+        cases hstk : a.stk with
+        | nil => simp only [hstk, storeOk, Bool.false_eq_true] at hok
+        | cons v r =>
+          rw [hstk] at hfa hok
+          cases hfa with
+          | cons hv _ =>
+            simp only [storeOk] at hok
+            exact ⟨_, hok, by rw [hs]; exact hv⟩
     · cases hf
   | dest hop hpn hb _ ih =>
     intro hf hm hend
     simp only [checkK] at hf
     exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
-      (ih hf (hm.congr hb.stack_eq (fun j => by rw [hb.memory_eq])) hend)
+      (ih hf ((hm.congr hb.stack_eq (fun j => by rw [hb.memory_eq])).app _) (endOk_shift hpn hend))
   | jump d hg hop hpn pb _ ih =>
     intro hf hm hend
     simp only [checkK] at hf
@@ -693,11 +886,13 @@ theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
       have hm' := hm.of_stk heq
       obtain ⟨t, -, hle, hck⟩ := entriesK_entry hent hf hg
       exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
-        (ih hck ((matches_popBurn1 hm' pb).of_le hle) hend)
+        (ih hck (((matches_popBurn1 hm' pb).of_le hle).app _) (endOk_shift hpn hend))
     · cases hf
   | ret d hop hpn _ =>
     intro _ _ hend
-    exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn (hend _ rfl)
+    have h := hend _ rfl [_] (by rw [spine_of_parentNext_some hpn]; rfl)
+    exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
+      (by simpa only [List.flatMap_cons, List.flatMap_nil, List.append_nil] using h)
   | callHalt d hg hop hpn pb _ ih =>
     intro hf hm _
     simp only [checkK] at hf
@@ -707,7 +902,7 @@ theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
       simp only [Bool.and_eq_true] at hf
       obtain ⟨t, -, hle, hck⟩ := entriesK_entry hent hf.1 hg
       exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
-        (ih hck ((matches_popBurn1 hm' pb).of_le hle) (fun _ h => by cases h))
+        (ih hck (((matches_popBurn1 hm' pb).of_le hle).app _) (fun _ h => by cases h))
     · cases hf
   | @callRet nd nx mid k e f g endN d he hg hop hpn pb _ hstk _ ih1 ih2 =>
     intro hf hm hend
@@ -720,7 +915,7 @@ theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
       simp only [Bool.and_eq_true] at hf
       obtain ⟨t, -, hle, hck⟩ := entriesK_entry hent hf.1 hg
       have hnx := matches_popBurn1 hm' pb
-      have hmid : KState.Matches B
+      have hmid : KState.Matches B H
           ⟨List.replicate e.rets .top ++ r.drop e.frame.length, .top, .top⟩ mid.start.state := by
         obtain ⟨⟨S, base, hs, hfr⟩, -, -⟩ := hnx
         obtain ⟨S1, hS1, hmids⟩ := hstk
@@ -735,9 +930,12 @@ theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
         | nil => exact .nil
         | cons _ _ ih => exact .cons trivial ih
       exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
-        (ih1 hck (hnx.of_le hle) (fun m hm2 => by
+        (ih1 hck ((hnx.of_le hle).app _) (fun m hm2 P hP => by
           obtain ⟨rfl⟩ := Option.some.inj hm2
-          exact ih2 hf.2 hmid hend))
+          refine ih2 hf.2 ((hmid.app _).app _) (fun mid2 he2 Q hQ => ?_)
+          have h := hend mid2 he2 (nd :: (P ++ Q))
+            (by rw [spine_of_parentNext_some hpn, hP, hQ]; simp only [List.cons_append, List.append_assoc])
+          simpa only [List.flatMap_cons, List.flatMap_append, List.append_assoc] using h))
     · cases hf
   | @pcAt nd nx p f endN hAt hrun hpn _ _ _ ih =>
     intro hf hm hend
@@ -749,44 +947,49 @@ theorem SFunc.RunSpine.keys_of_tree {c : Cert} {ann : List (Option KState)}
     obtain ⟨args, rest, hb, hl, w, hw⟩ := hold
     rw [List.length_eq_zero_iff] at hl
     subst hl
-    have hm' : KState.Matches B ⟨.top :: a.stk, a.m0, a.m1⟩ nx.start.state :=
+    have hm' : KState.Matches B H ⟨.top :: a.stk, a.m0, a.m1⟩ nx.start.state :=
       ⟨⟨_ :: S, base, by rw [hw, ← List.nil_append rest, ← hb, hs]; rfl, .cons trivial hfa⟩,
         by rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hmem j)]; exact h0,
         by rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hmem j)]; exact h1⟩
     have hAt' : nd.start.context.code.getOp nd.start.pc = some (Op.next (NextOp.plain .pc)) := hAt
-    exact storeKeysOk_cons hAt' (by intro h; cases h) (by intro h; cases h) hpn (ih hf hm' hend)
+    exact storeKeysOk_cons hAt' (by intro h; cases h) (by intro h; cases h) hpn
+      (ih hf (hm'.app _) (endOk_shift hpn hend))
 
 /-! ### Peeling a hand-walked prefix -/
 
-theorem StoreKeysOk.of_next {c : Cert} {B : U256} {okS okT : SVal → Bool} {nd : Frame.Run.Node}
-    {n : NextOp} {f : SFunc} {endN : Option Frame.Run.Node}
+theorem StoreKeysOk.of_next {c : Cert} {B : U256} {H : List Bytes} {okS okT : SVal → Bool}
+    {nd : Frame.Run.Node} {n : NextOp} {f : SFunc} {endN : Option Frame.Run.Node}
     (hs : SFunc.RunSpine c nd (.next n f) endN) (hn : n ≠ .plain .sstore) (ht : n ≠ .plain .tstore)
     (k : ∀ nx, NextOp.Run nd.start.context nd.start.state n nx.start.state →
-      nx.start.context = nd.start.context → SFunc.RunSpine c nx f endN → StoreKeysOk B okS okT nx) :
-    StoreKeysOk B okS okT nd := by
+      nx.start.context = nd.start.context → SFunc.RunSpine c nx f endN →
+      StoreKeysOk B (H ++ nodePre nd) okS okT nx) :
+    StoreKeysOk B H okS okT nd := by
   cases hs with
   | next hAt hrun hpn _ hs' =>
     exact storeKeysOk_cons hAt (fun h => hn (Op.next.inj h)) (fun h => ht (Op.next.inj h)) hpn
       (k _ hrun (parentNext_context hpn).1 hs')
 
-theorem StoreKeysOk.of_dest {c : Cert} {B : U256} {okS okT : SVal → Bool} {nd : Frame.Run.Node}
-    {f : SFunc} {endN : Option Frame.Run.Node} (hs : SFunc.RunSpine c nd (.dest f) endN)
+theorem StoreKeysOk.of_dest {c : Cert} {B : U256} {H : List Bytes} {okS okT : SVal → Bool}
+    {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
+    (hs : SFunc.RunSpine c nd (.dest f) endN)
     (k : ∀ nx, Burn nd.start.state nx.start.state → nx.start.context = nd.start.context →
-      SFunc.RunSpine c nx f endN → StoreKeysOk B okS okT nx) :
-    StoreKeysOk B okS okT nd := by
+      SFunc.RunSpine c nx f endN → StoreKeysOk B (H ++ nodePre nd) okS okT nx) :
+    StoreKeysOk B H okS okT nd := by
   cases hs with
   | dest hop hpn hb hs' =>
     exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
       (k _ hb (parentNext_context hpn).1 hs')
 
-theorem StoreKeysOk.of_branch {c : Cert} {B : U256} {okS okT : SVal → Bool}
+theorem StoreKeysOk.of_branch {c : Cert} {B : U256} {H : List Bytes} {okS okT : SVal → Bool}
     {nd : Frame.Run.Node} {f g : SFunc} {endN : Option Frame.Run.Node}
     (hs : SFunc.RunSpine c nd (.branch f g) endN)
     (kz : ∀ nx d, PopBurn [d, 0] nd.start.state nx.start.state →
-      nx.start.context = nd.start.context → SFunc.RunSpine c nx f endN → StoreKeysOk B okS okT nx)
+      nx.start.context = nd.start.context → SFunc.RunSpine c nx f endN →
+      StoreKeysOk B (H ++ nodePre nd) okS okT nx)
     (knz : ∀ nx d w, w ≠ 0 → PopBurn [d, w] nd.start.state nx.start.state →
-      nx.start.context = nd.start.context → SFunc.RunSpine c nx g endN → StoreKeysOk B okS okT nx) :
-    StoreKeysOk B okS okT nd := by
+      nx.start.context = nd.start.context → SFunc.RunSpine c nx g endN →
+      StoreKeysOk B (H ++ nodePre nd) okS okT nx) :
+    StoreKeysOk B H okS okT nd := by
   cases hs with
   | zero d hop hpn pb hs' =>
     exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
@@ -794,5 +997,584 @@ theorem StoreKeysOk.of_branch {c : Cert} {B : U256} {okS okT : SVal → Bool}
   | succ d w hw hop hpn pb hs' =>
     exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
       (knz _ d w hw pb (parentNext_context hpn).1 hs')
+
+/-! ### What a step keeps of the transient storage -/
+
+/-- Only `TSTORE` is in the transient-store family. -/
+theorem plainOp_family_transient {op : PlainOp} (h : PlainOp.family op = .store .transient) :
+    op = .tstore := by
+  cases op <;> simp only [PlainOp.family, reduceCtorEq, Family.store.injEq] at h ⊢
+
+/-- A successful step of any family but the transient store keeps the transient storage. -/
+theorem family_run_transient {f : Family} {x : Frame.Running} {s' : Frame.State}
+    (hf : f ≠ .store .transient) (h : f.run x = .ok s') :
+    s'.world.transientStorage = x.state.world.transientStorage := by
+  cases f with
+  | word row => obtain ⟨m, -, rfl⟩ := liftMachine_ok h; rfl
+  | shuffle row => obtain ⟨m, -, rfl⟩ := liftMachine_ok h; rfl
+  | memory row => obtain ⟨m, -, rfl⟩ := liftMachine_ok h; rfl
+  | log row =>
+    have hk := Frame.State.liftLog_keeps x.state (row.step x.context x.state.machine)
+    change x.state.liftLog (row.step x.context x.state.machine) = .ok s' at h
+    rw [h] at hk
+    exact congrArg World.transientStorage hk.1
+  | read row =>
+    have hk := Frame.State.liftRead_keeps x.context.block.rules
+      (row.step x.context.block.rules x.context x.state.readView) x.state
+    change x.state.liftRead x.context.block.rules
+      (row.step x.context.block.rules x.context x.state.readView) = .ok s' at h
+    simp only [h] at hk
+    exact congrArg World.transientStorage hk.1
+  | store kind =>
+    cases kind with
+    | transient => exact absurd rfl hf
+    | persistent =>
+      simp only [Family.run, Frame.State.liftStore] at h
+      split at h
+      · cases h
+      · rename_i m touch hs
+        cases h
+        obtain ⟨key, v, _, -, -, -, -, -, -, -, -, rfl⟩ := SstoreRow.step_ok hs
+        exact Frame.State.applyStoreTouch_transientStorage_ne_transient _ _
+          (fun _ _ h => by cases h) _
+
+/-- **A non-message step other than `TSTORE` keeps the transient storage.** -/
+theorem NextOp.Run.transient_eq {ctx : CallContext} {s s' : Frame.State} {n : NextOp}
+    (hn : ∀ x, n ≠ .message x) (ht : n ≠ .plain .tstore) (run : NextOp.Run ctx s n s') :
+    s'.world.transientStorage = s.world.transientStorage := by
+  cases NodeRun.of_nextOpRun run with
+  | next pc h =>
+    obtain ⟨f, hf, heq⟩ := NextOp.step_family hn ⟨pc, ctx, s⟩
+    rw [heq] at h
+    obtain ⟨hrun, -⟩ := ofHalt_next h
+    refine family_run_transient (fun hfe => ht ?_) hrun
+    subst hfe
+    cases n with
+    | plain op =>
+      simp only [NextOp.family?, Option.some.injEq] at hf
+      rw [plainOp_family_transient hf]
+    | message x => exact absurd rfl (hn x)
+    | _ => simp only [NextOp.family?, Option.some.injEq, reduceCtorEq] at hf
+  | callDone pc hs =>
+    obtain ⟨f, -, heq⟩ := NextOp.step_family hn ⟨pc, ctx, s⟩
+    rw [heq] at hs; exact absurd hs ofHalt_ne_spawn
+  | callRan pc hs =>
+    obtain ⟨f, -, heq⟩ := NextOp.step_family hn ⟨pc, ctx, s⟩
+    rw [heq] at hs; exact absurd hs ofHalt_ne_spawn
+
+/-- `REVERT` never finishes its frame. -/
+theorem revert_not_finished {ctx : CallContext} {s : Frame.State} {ex : Frame.Exit}
+    (h : HaltOp.run ctx s .revert = .ok ex) : Frame.rawFinished (.ok ex) = false := by
+  simp only [HaltOp.run, Frame.Exit.catchHalt] at h
+  split at h
+  · cases h; rfl
+  · rename_i r hr
+    subst h
+    revert hr
+    generalize s.popToNat = a
+    cases a with
+    | error e => intro h; cases h
+    | ok p =>
+      intro h
+      simp only [bind, Except.bind] at h
+      split at h
+      · cases h
+      · split at h
+        · cases h
+        · cases h; rfl
+
+/-! ### A lock flag: the checker of one constant transient word
+
+`checkL` runs the same abstraction alongside two bits about the frame's recipient `R`'s
+transient word at a constant slot `K` (a lock flag): `lk`, the word is zero; `same`, it is the
+value it had when the current internal function was entered. A `TSTORE` at the constant key `K`
+sets `lk` from its value; one at another constant key keeps both; any other `TSTORE` clears both.
+A `TLOAD` of `K` while `lk` reads zero, and `ISZERO` folds a constant, so that a function guarded by
+"revert unless unlocked" is pruned. A message (a call) keeps `lk` (the caller's hypothesis
+`CallsKeep`: a call started with the word zero returns with it zero) and keeps `same` only while
+`lk`. Every finishing leaf (`STOP`, `RETURN`) needs `lk`; every internal return needs `same`, so a
+call keeps both bits. `SFunc.RunSpine.lock_of_tree` is its soundness. -/
+
+/-- The recipient `R`'s transient word at `K`. -/
+def flagOf (R : Address) (K : U256) (s : Frame.State) : U256 :=
+  (s.world.transientStorage.getD R .empty).get K
+
+structure LState : Type where
+  k : KState
+  lk : Bool
+  same : Bool
+deriving DecidableEq
+
+/-- `lk`: the flag is zero; `same`: it is `f0`, its value at the current function's entry. -/
+def LState.Matches (R : Address) (K f0 : U256) (a : LState) (s : Frame.State) : Prop :=
+  (∃ H, a.k.Matches 0 H s) ∧ (a.lk = true → flagOf R K s = 0) ∧
+    (a.same = true → flagOf R K s = f0)
+
+def LState.le (a t : LState) : Bool := a.k.le t.k && (!t.lk || a.lk) && (!t.same || a.same)
+
+theorem LState.Matches.of_le {R : Address} {K f0 : U256} {a t : LState} {s : Frame.State}
+    (h : a.le t = true) (hm : a.Matches R K f0 s) : t.Matches R K f0 s := by
+  simp only [LState.le, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨hk, hl⟩, hs⟩ := h
+  obtain ⟨⟨H, hkm⟩, hl', hs'⟩ := hm
+  refine ⟨⟨H, hkm.of_le hk⟩, fun ht => ?_, fun ht => ?_⟩
+  · rcases hl with hl | hl
+    · rw [hl] at ht; cases ht
+    · exact hl' hl
+  · rcases hs with hs | hs
+    · rw [hs] at ht; cases ht
+    · exact hs' hs
+
+/-- A constant other than `K`. -/
+def SVal.isConstNe (K : U256) : SVal → Bool
+  | .const c => c != K
+  | _ => false
+
+/-- Replace the top word's description. -/
+def KState.setHead (v : SVal) : KState → KState
+  | ⟨_ :: r, m0, m1⟩ => ⟨v :: r, m0, m1⟩
+  | a => a
+
+theorem KState.Matches.setHead {B w : U256} {H : List Bytes} {a : KState} {s : Frame.State}
+    {v : SVal} {rest : List U256} (hm : a.Matches B H s) (hs : s.stack = w :: rest)
+    (hv : v.Matches B H w) : (a.setHead v).Matches B H s := by
+  obtain ⟨⟨S, base, hsb, hf⟩, h0, h1⟩ := hm
+  rcases a with ⟨stk, m0, m1⟩
+  cases hf with
+  | nil => exact ⟨⟨[], base, hsb, .nil⟩, h0, h1⟩
+  | @cons x y xs ys hxy hr =>
+    have hy : y = w := by rw [hsb] at hs; exact (List.cons.inj hs).1
+    subst hy
+    exact ⟨⟨_, base, hsb, .cons hv hr⟩, h0, h1⟩
+
+/-- The abstract effect of one non-jump instruction on the flag's bits. -/
+def lNext (K : U256) (n : NextOp) (a : LState) : Option LState :=
+  match n with
+  | .plain .tstore =>
+    match a.k.stk with
+    | key :: v :: _ => (kNext n a.k).map fun k' =>
+      ⟨k', (key == .const K && v == .const 0) || (key.isConstNe K && a.lk), key.isConstNe K && a.same⟩
+    | _ => none
+  | .plain .tload =>
+    match a.k.stk with
+    | key :: _ => (kNext n a.k).map fun k' =>
+      ⟨if key == .const K && a.lk then k'.setHead (.const 0) else k', a.lk, a.same⟩
+    | _ => none
+  | .plain .iszero =>
+    match a.k.stk with
+    | .const v :: _ => (kNext n a.k).map fun k' => ⟨k'.setHead (.const (U256.eqCheck v 0)), a.lk, a.same⟩
+    | _ => (kNext n a.k).map fun k' => ⟨k', a.lk, a.same⟩
+  | .message _ => (kNext n a.k).map fun k' => ⟨k', a.lk, a.lk && a.same⟩
+  | n => (kNext n a.k).map fun k' => ⟨k', a.lk, a.same⟩
+
+/-- A jump or call target is annotated and its annotation admits the state. -/
+def targetL (ann : List (Option LState)) (k : Nat) (a : LState) : Bool :=
+  match ann[k]? with
+  | some (some t) => a.le t
+  | _ => false
+
+def checkL (es : List Entry) (ann : List (Option LState)) (K : U256) : LState → SFunc → Bool
+  | a, .next n f =>
+    match lNext K n a with
+    | some a' => checkL es ann K a' f
+    | none => false
+  | a, .dest f => checkL es ann K a f
+  | a, .pcAt _ f => checkL es ann K ⟨⟨.top :: a.k.stk, a.k.m0, a.k.m1⟩, a.lk, a.same⟩ f
+  | a, .branch f g =>
+    match a.k.stk with
+    | _ :: c :: r =>
+      (c.jumps? == some true || checkL es ann K ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, a.same⟩ f) &&
+        (c.jumps? == some false || checkL es ann K ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, a.same⟩ g)
+    | _ => false
+  | a, .branchTo f k =>
+    match a.k.stk with
+    | _ :: c :: r =>
+      (c.jumps? == some false || targetL ann k ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, a.same⟩) &&
+        (c.jumps? == some true || checkL es ann K ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, a.same⟩ f)
+    | _ => false
+  | a, .jump k =>
+    match a.k.stk with
+    | _ :: r => targetL ann k ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, a.same⟩
+    | [] => false
+  | a, .callNext k f =>
+    match a.k.stk, es[k]? with
+    | _ :: r, some e =>
+      targetL ann k ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, true⟩ &&
+        checkL es ann K ⟨⟨List.replicate e.rets .top ++ r.drop e.frame.length, .top, .top⟩,
+          a.lk, a.same⟩ f
+    | _, _ => false
+  | a, .last l => a.lk || l == .revert
+  | a, .ret => a.same
+  | _, .undefined => true
+
+/-- Every annotated entry's tree checks from its annotation. -/
+def entriesL (fs : List SFunc) (es : List Entry) (ann : List (Option LState)) (K : U256) : Bool :=
+  (List.range ann.length).all fun k =>
+    match ann[k]? with
+    | some (some a) =>
+      match fs[k]? with
+      | some g => checkL es ann K a g
+      | none => false
+    | _ => true
+
+theorem entriesL_entry {fs : List SFunc} {es : List Entry} {ann : List (Option LState)}
+    {K : U256} {k : Nat} {a : LState} {g : SFunc}
+    (h : entriesL fs es ann K = true) (ha : targetL ann k a = true) (hg : fs[k]? = some g) :
+    ∃ t, a.le t = true ∧ checkL es ann K t g = true := by
+  unfold targetL at ha
+  split at ha
+  · rename_i t ht
+    refine ⟨t, ha, ?_⟩
+    have hk : k < ann.length := (List.getElem?_eq_some_iff.mp ht).1
+    have := List.all_eq_true.mp h k (List.mem_range.mpr hk)
+    simp only [ht, hg] at this
+    exact this
+  · cases ha
+
+/-- Every finishing node (`STOP`, `RETURN`) of `nd`'s spine has the flag zero. -/
+def FinLocked (R : Address) (K : U256) (nd : Frame.Run.Node) : Prop :=
+  ∀ w ∈ Frame.Run.spine nd.run, w.parentNext = none → Frame.rawFinished w.exit = true →
+    flagOf R K w.start.state = 0
+
+/-- Every message (call) node of `nd`'s spine that starts with the flag zero is followed by a node
+with the flag zero. -/
+def CallsKeep (R : Address) (K : U256) (nd : Frame.Run.Node) : Prop :=
+  ∀ w ∈ Frame.Run.spine nd.run,
+    (∃ x, w.start.context.code.getOp w.start.pc = some (.next (.message x))) →
+    flagOf R K w.start.state = 0 → ∀ nx, w.parentNext = some nx → flagOf R K nx.start.state = 0
+
+theorem FinLocked.cons {R : Address} {K : U256} {nd nx : Frame.Run.Node}
+    (hpn : nd.parentNext = some nx) (h : FinLocked R K nx) : FinLocked R K nd := by
+  intro w hw hnone hfin
+  rw [spine_of_parentNext_some hpn] at hw
+  rcases List.mem_cons.mp hw with rfl | hw
+  · rw [hpn] at hnone; cases hnone
+  · exact h w hw hnone hfin
+
+theorem CallsKeep.of_suffix {R : Address} {K : U256} {nd mid : Frame.Run.Node} {P : List Frame.Run.Node}
+    (hP : Frame.Run.spine nd.run = P ++ Frame.Run.spine mid.run) (h : CallsKeep R K nd) :
+    CallsKeep R K mid :=
+  fun w hw => h w (by rw [hP]; exact List.mem_append_right _ hw)
+
+theorem CallsKeep.next {R : Address} {K : U256} {nd nx : Frame.Run.Node}
+    (hpn : nd.parentNext = some nx) (h : CallsKeep R K nd) : CallsKeep R K nx :=
+  h.of_suffix (P := [nd]) (by rw [spine_of_parentNext_some hpn]; rfl)
+
+private theorem lendShift {R : Address} {K f0 : U256} {nd nx : Frame.Run.Node}
+    {endN : Option Frame.Run.Node} (hpn : nd.parentNext = some nx)
+    (hend : ∀ mid, endN = some mid → ∀ P, Frame.Run.spine nd.run = P ++ Frame.Run.spine mid.run →
+      flagOf R K mid.start.state = f0 → FinLocked R K mid) :
+    ∀ mid, endN = some mid → ∀ P, Frame.Run.spine nx.run = P ++ Frame.Run.spine mid.run →
+      flagOf R K mid.start.state = f0 → FinLocked R K mid :=
+  fun mid hm P hP => hend mid hm (nd :: P) (by rw [spine_of_parentNext_some hpn, hP]; rfl)
+
+private theorem lmatches_popBurn {R : Address} {K f0 : U256} {x c : SVal} {r : List SVal}
+    {m0 m1 : SVal} {lk sm : Bool} {d w : U256} {s s' : Frame.State}
+    (hm : LState.Matches R K f0 ⟨⟨x :: c :: r, m0, m1⟩, lk, sm⟩ s) (pb : PopBurn [d, w] s s') :
+    LState.Matches R K f0 ⟨⟨r, m0, m1⟩, lk, sm⟩ s' ∧ ∃ H, c.Matches 0 H w := by
+  obtain ⟨⟨H, hk⟩, hl, hs⟩ := hm
+  obtain ⟨hk', hc⟩ := matches_popBurn hk pb
+  have hf : flagOf R K s' = flagOf R K s := by unfold flagOf; rw [pb.world_eq]
+  exact ⟨⟨⟨H, hk'⟩, fun h => hf.trans (hl h), fun h => hf.trans (hs h)⟩, H, hc⟩
+
+private theorem lmatches_popBurn1 {R : Address} {K f0 : U256} {x : SVal} {r : List SVal}
+    {m0 m1 : SVal} {lk sm : Bool} {d : U256} {s s' : Frame.State}
+    (hm : LState.Matches R K f0 ⟨⟨x :: r, m0, m1⟩, lk, sm⟩ s) (pb : PopBurn [d] s s') :
+    LState.Matches R K f0 ⟨⟨r, m0, m1⟩, lk, sm⟩ s' := by
+  obtain ⟨⟨H, hk⟩, hl, hs⟩ := hm
+  have hf : flagOf R K s' = flagOf R K s := by unfold flagOf; rw [pb.world_eq]
+  exact ⟨⟨H, matches_popBurn1 hk pb⟩, fun h => hf.trans (hl h), fun h => hf.trans (hs h)⟩
+
+private theorem ljumps_zero {c : SVal} (hc : ∃ H, c.Matches 0 H 0) :
+    (c.jumps? == some true) = false := by
+  obtain ⟨H, hc⟩ := hc; exact jumps_zero hc
+
+private theorem ljumps_succ {w : U256} {c : SVal} (hw : w ≠ 0) (hc : ∃ H, c.Matches 0 H w) :
+    (c.jumps? == some false) = false := by
+  obtain ⟨H, hc⟩ := hc; exact jumps_succ hw hc
+
+private theorem flag_of_world {R : Address} {K : U256} {s s' : Frame.State}
+    (h : s'.world.transientStorage = s.world.transientStorage) : flagOf R K s' = flagOf R K s := by
+  unfold flagOf; rw [h]
+
+/-- **One abstract step keeps the flag's bits**, for a step of the recipient `R`'s frame. -/
+theorem lNext_sound {R : Address} {K f0 : U256} {ctx : CallContext} {s s' : Frame.State}
+    {n : NextOp} {a a' : LState} (hk : lNext K n a = some a') (hm : a.Matches R K f0 s)
+    (hR : ctx.recipient = R) (run : NextOp.Run ctx s n s')
+    (hcall : (∃ x, n = .message x) → flagOf R K s = 0 → flagOf R K s' = 0) :
+    a'.Matches R K f0 s' := by
+  obtain ⟨⟨H, hkm⟩, hl, hsm⟩ := hm
+  have plain : ∀ k', kNext n a.k = some k' → (∀ x, n ≠ .message x) → n ≠ .plain .tstore →
+      LState.Matches R K f0 ⟨k', a.lk, a.same⟩ s' := by
+    intro k' hk' hn ht
+    have hf := flag_of_world (R := R) (K := K) (NextOp.Run.transient_eq hn ht run)
+    exact ⟨⟨_, kNext_sound hk' hkm run⟩, fun h => hf.trans (hl h), fun h => hf.trans (hsm h)⟩
+  unfold lNext at hk
+  split at hk
+  · -- tstore
+    split at hk
+    · rename_i key v r hstk
+      simp only [Option.map_eq_some_iff] at hk
+      obtain ⟨k', hk', rfl⟩ := hk
+      have hkm' := kNext_sound hk' hkm run
+      obtain ⟨u, w, R', base, hs, hu, hw, -⟩ := matches_two (hkm.of_stk hstk).1
+      obtain ⟨-, -, -, hset, hne, -⟩ := step_tstore_world hs run
+      rw [hR] at hset hne
+      refine ⟨⟨_, hkm'⟩, fun h => ?_, fun h => ?_⟩
+      · simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+        rcases h with ⟨rfl, rfl⟩ | ⟨hc, h⟩
+        · simp only [SVal.Matches] at hu hw
+          subst hu hw
+          exact hset
+        · cases key with
+          | const c =>
+            simp only [SVal.isConstNe, bne_iff_ne, ne_eq] at hc
+            simp only [SVal.Matches] at hu
+            subst hu
+            unfold flagOf; rw [hne _ (Ne.symm hc)]; exact hl h
+          | _ => simp only [SVal.isConstNe, Bool.false_eq_true] at hc
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨hc, h⟩ := h
+        cases key with
+        | const c =>
+          simp only [SVal.isConstNe, bne_iff_ne, ne_eq] at hc
+          simp only [SVal.Matches] at hu
+          subst hu
+          unfold flagOf; rw [hne _ (Ne.symm hc)]; exact hsm h
+        | _ => simp only [SVal.isConstNe, Bool.false_eq_true] at hc
+    · cases hk
+  · -- tload
+    split at hk
+    · rename_i key r hstk
+      simp only [Option.map_eq_some_iff] at hk
+      obtain ⟨k', hk', rfl⟩ := hk
+      have hkm' := kNext_sound hk' hkm run
+      obtain ⟨⟨S, base, hs0, hf0⟩, -, -⟩ := hkm
+      rw [hstk] at hf0
+      cases hf0 with
+      | @cons _ kk _ S' hkk _ =>
+        have hs : s.stack = kk :: (S' ++ base) := by rw [hs0]; rfl
+        obtain ⟨hst, -, hwld⟩ := step_tload hs run
+        have hf := flag_of_world (R := R) (K := K) (s := s) (s' := s') (by rw [hwld])
+        refine ⟨⟨H ++ opPre (some (.next (.plain .tload))) s, ?_⟩, fun h => hf.trans (hl h), fun h => hf.trans (hsm h)⟩
+        split
+        · rename_i hc
+          simp only [Bool.and_eq_true, beq_iff_eq] at hc
+          obtain ⟨rfl, hlk⟩ := hc
+          simp only [SVal.Matches] at hkk
+          subst hkk
+          refine hkm'.setHead hst ?_
+          simp only [SVal.Matches]
+          rw [hR]; exact (hl hlk)
+        · exact hkm'
+    · cases hk
+  · -- iszero
+    split at hk
+    · rename_i v r hstk
+      simp only [Option.map_eq_some_iff] at hk
+      obtain ⟨k', hk', rfl⟩ := hk
+      have hkm' := kNext_sound hk' hkm run
+      obtain ⟨⟨S, base, hs0, hf0⟩, -, -⟩ := hkm
+      rw [hstk] at hf0
+      cases hf0 with
+      | @cons _ kk _ S' hkk _ =>
+        have hs : s.stack = kk :: (S' ++ base) := by rw [hs0]; rfl
+        obtain ⟨hst, -, hwld⟩ := step_unary (f := (U256.eqCheck · 0)) rfl hs run
+        have hf := flag_of_world (R := R) (K := K) (s := s) (s' := s') (by rw [hwld])
+        refine ⟨⟨_, hkm'.setHead hst ?_⟩, fun h => hf.trans (hl h), fun h => hf.trans (hsm h)⟩
+        simp only [SVal.Matches] at hkk ⊢
+        rw [hkk]
+    · simp only [Option.map_eq_some_iff] at hk
+      obtain ⟨k', hk', rfl⟩ := hk
+      exact plain k' hk' (fun _ h => by cases h) (by intro h; cases h)
+  · -- message
+    rename_i x
+    simp only [Option.map_eq_some_iff] at hk
+    obtain ⟨k', hk', rfl⟩ := hk
+    have hkm' := kNext_sound hk' hkm run
+    refine ⟨⟨_, hkm'⟩, fun h => hcall ⟨x, rfl⟩ (hl h), fun h => ?_⟩
+    simp only [Bool.and_eq_true] at h
+    rw [hcall ⟨x, rfl⟩ (hl h.1), ← hl h.1, hsm h.2]
+  · -- every other instruction
+    rename_i h1 h2 h3 h4
+    simp only [Option.map_eq_some_iff] at hk
+    obtain ⟨k', hk', rfl⟩ := hk
+    exact plain k' hk' (fun x h => h4 x h) h1
+
+/-- **Soundness of the lock-flag checker.** Along the spine of any run of a checked tree of the
+recipient `R`'s frame, from a state its abstract state describes (`f0` the flag's value at the
+current function's entry), every finishing node has the flag zero, provided every call that starts
+with the flag zero returns with it zero (`CallsKeep`); the spine after the tree returns is the
+caller's (`hend`), when the flag is back at `f0`. -/
+theorem SFunc.RunSpine.lock_of_tree {c : Cert} {ann : List (Option LState)} {R : Address}
+    {K : U256} (hent : entriesL c.prog c.entries ann K = true) :
+    ∀ {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node} {a : LState} {f0 : U256},
+    SFunc.RunSpine c nd f endN → checkL c.entries ann K a f = true →
+    nd.start.context.recipient = R → a.Matches R K f0 nd.start.state → CallsKeep R K nd →
+    (∀ mid, endN = some mid → ∀ P, Frame.Run.spine nd.run = P ++ Frame.Run.spine mid.run →
+      flagOf R K mid.start.state = f0 → FinLocked R K mid) →
+    FinLocked R K nd := by
+  intro nd f endN a f0 hs
+  induction hs generalizing a f0 with
+  | zero d hop hpn pb _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x c' r heq
+      obtain ⟨hmr, hcw⟩ := lmatches_popBurn (by rw [← heq]; exact hm) pb
+      simp only [Bool.and_eq_true, ljumps_zero hcw, Bool.false_or] at hf
+      exact FinLocked.cons hpn (ih hf.1 (by rw [(parentNext_context hpn).1]; exact hR) hmr
+        (hc.next hpn) (lendShift hpn hend))
+    · cases hf
+  | succ d w hw hop hpn pb _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x c' r heq
+      obtain ⟨hmr, hcw⟩ := lmatches_popBurn (by rw [← heq]; exact hm) pb
+      simp only [Bool.and_eq_true, ljumps_succ hw hcw, Bool.false_or] at hf
+      exact FinLocked.cons hpn (ih hf.2 (by rw [(parentNext_context hpn).1]; exact hR) hmr
+        (hc.next hpn) (lendShift hpn hend))
+    · cases hf
+  | toZero d hop hpn pb _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x c' r heq
+      obtain ⟨hmr, hcw⟩ := lmatches_popBurn (by rw [← heq]; exact hm) pb
+      simp only [Bool.and_eq_true, ljumps_zero hcw, Bool.false_or] at hf
+      exact FinLocked.cons hpn (ih hf.2 (by rw [(parentNext_context hpn).1]; exact hR) hmr
+        (hc.next hpn) (lendShift hpn hend))
+    · cases hf
+  | toSucc d w hw hg hop hpn pb _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x c' r heq
+      obtain ⟨hmr, hcw⟩ := lmatches_popBurn (by rw [← heq]; exact hm) pb
+      simp only [Bool.and_eq_true, ljumps_succ hw hcw, Bool.false_or] at hf
+      obtain ⟨t, hle, hck⟩ := entriesL_entry hent hf.1 hg
+      exact FinLocked.cons hpn (ih hck (by rw [(parentNext_context hpn).1]; exact hR)
+        (hmr.of_le hle) (hc.next hpn) (lendShift hpn hend))
+    · cases hf
+  | last hop hrun hpn hex =>
+    intro hf _ hm _ _ w hw _ hfin
+    rw [spine_of_parentNext_none hpn, List.mem_singleton] at hw
+    subst hw
+    simp only [checkL, Bool.or_eq_true, beq_iff_eq] at hf
+    rcases hf with hlk | rfl
+    · exact hm.2.1 hlk
+    · rw [hex, revert_not_finished hrun] at hfin; cases hfin
+  | @next nd nx n f endN hAt hrun hpn _ _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i a' hk
+      have hAt' : nd.start.context.code.getOp nd.start.pc = some (.next n) := hAt
+      have hm' := lNext_sound hk hm hR hrun (fun ⟨x, hx⟩ h0 =>
+        hc nd (spine_self_mem nd) ⟨x, by rw [hAt', hx]⟩ h0 nx hpn)
+      exact FinLocked.cons hpn (ih hf (by rw [(parentNext_context hpn).1]; exact hR) hm'
+        (hc.next hpn) (lendShift hpn hend))
+    · cases hf
+  | @dest nd nx f endN hop hpn hb _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    obtain ⟨⟨H, hk⟩, hl, hsm⟩ := hm
+    have hfl : flagOf R K nx.start.state = flagOf R K nd.start.state := by
+      unfold flagOf; rw [hb.world_eq]
+    exact FinLocked.cons hpn (ih hf (by rw [(parentNext_context hpn).1]; exact hR)
+      ⟨⟨H, hk.congr hb.stack_eq (fun j => by rw [hb.memory_eq])⟩, fun h => hfl.trans (hl h),
+        fun h => hfl.trans (hsm h)⟩ (hc.next hpn) (lendShift hpn hend))
+  | jump d hg hop hpn pb _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x r heq
+      obtain ⟨t, hle, hck⟩ := entriesL_entry hent hf hg
+      exact FinLocked.cons hpn (ih hck (by rw [(parentNext_context hpn).1]; exact hR)
+        ((lmatches_popBurn1 (by rw [← heq]; exact hm) pb).of_le hle) (hc.next hpn)
+        (lendShift hpn hend))
+    · cases hf
+  | @ret nd nx d hop hpn pb =>
+    intro hf _ hm _ hend
+    simp only [checkL] at hf
+    have hfl : flagOf R K nx.start.state = flagOf R K nd.start.state := by
+      unfold flagOf; rw [pb.world_eq]
+    exact FinLocked.cons hpn (hend _ rfl [nd] (by rw [spine_of_parentNext_some hpn]; rfl)
+      (hfl.trans (hm.2.2 hf)))
+  | @callHalt nd nx k f g d hg hop hpn pb _ ih =>
+    intro hf hR hm hc _
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x r e heq _
+      simp only [Bool.and_eq_true] at hf
+      obtain ⟨t, hle, hck⟩ := entriesL_entry hent hf.1 hg
+      have hnx := lmatches_popBurn1 (by rw [← heq]; exact hm) pb
+      have hnx' : LState.Matches R K (flagOf R K nx.start.state)
+          ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, true⟩ nx.start.state :=
+        ⟨hnx.1, hnx.2.1, fun _ => rfl⟩
+      exact FinLocked.cons hpn (ih hck (by rw [(parentNext_context hpn).1]; exact hR)
+        (hnx'.of_le hle) (hc.next hpn) (fun _ h => by cases h))
+    · cases hf
+  | @callRet nd nx mid k e f g endN d he hg hop hpn pb hsg hstk _ ih1 ih2 =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x r e' heq he'
+      rw [he] at he'
+      obtain ⟨rfl⟩ := Option.some.inj he'
+      simp only [Bool.and_eq_true] at hf
+      obtain ⟨t, hle, hck⟩ := entriesL_entry hent hf.1 hg
+      have hnx := lmatches_popBurn1 (by rw [← heq]; exact hm) pb
+      have hfl : flagOf R K nx.start.state = flagOf R K nd.start.state := by
+        unfold flagOf; rw [pb.world_eq]
+      have hnx' : LState.Matches R K (flagOf R K nx.start.state)
+          ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, true⟩ nx.start.state :=
+        ⟨hnx.1, hnx.2.1, fun _ => rfl⟩
+      have hRnx : nx.start.context.recipient = R := by rw [(parentNext_context hpn).1]; exact hR
+      exact FinLocked.cons hpn (ih1 hck hRnx (hnx'.of_le hle) (hc.next hpn)
+        (fun m hm2 P hP hfm => by
+          obtain ⟨rfl⟩ := Option.some.inj hm2
+          have hmid : LState.Matches R K f0
+              ⟨⟨List.replicate e.rets .top ++ r.drop e.frame.length, .top, .top⟩, a.lk, a.same⟩
+              mid.start.state := by
+            obtain ⟨⟨H, ⟨S, base, hs, hfr⟩, -, -⟩, -, -⟩ := hnx
+            obtain ⟨S1, hS1, hmids⟩ := hstk
+            obtain ⟨S', base', he2, hf2⟩ := forall₂_drop_append e.frame.length hfr (base := base)
+            refine ⟨⟨H, ⟨S1 ++ S', base', by rw [hmids, hs, he2, List.append_assoc], ?_⟩, trivial,
+              trivial⟩, fun h => ?_, fun h => ?_⟩
+            · refine List.rel_append ?_ hf2
+              rw [← hS1]
+              clear hs hmids hS1
+              induction S1 with
+              | nil => exact .nil
+              | cons _ _ ih => exact .cons trivial ih
+            · rw [hfm, hfl]; exact hm.2.1 h
+            · rw [hfm, hfl]; exact hm.2.2 h
+          refine ih2 hf.2 (by rw [hsg.end_context.1]; exact hRnx) hmid
+            ((hc.next hpn).of_suffix hP) (fun mid2 he2 Q hQ => ?_)
+          exact hend mid2 he2 (nd :: (P ++ Q))
+            (by rw [spine_of_parentNext_some hpn, hP, hQ]; simp only [List.cons_append, List.append_assoc])))
+    · cases hf
+  | @pcAt nd nx p f endN hAt hrun hpn _ _ _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    have hold := nodeRun_shape (n := .plain .pc) (sh := .pops 0 true) rfl (fun _ h => by cases h)
+      (NodeRun.of_nextOpRun hrun)
+    have hmem := NextOp.Run.byteEq_of_preservesMem (n := .plain .pc) rfl hrun
+    have hfl := flag_of_world (R := R) (K := K)
+      (NextOp.Run.transient_eq (fun _ h => by cases h) (by intro h; cases h) hrun)
+    obtain ⟨⟨H, ⟨S, base, hs, hfa⟩, h0, h1⟩, hl, hsm⟩ := hm
+    obtain ⟨args, rest, hb, hlen, w, hw⟩ := hold
+    rw [List.length_eq_zero_iff] at hlen
+    subst hlen
+    have hm' : LState.Matches R K f0 ⟨⟨.top :: a.k.stk, a.k.m0, a.k.m1⟩, a.lk, a.same⟩
+        nx.start.state :=
+      ⟨⟨H, ⟨_ :: S, base, by rw [hw, ← List.nil_append rest, ← hb, hs]; rfl, .cons trivial hfa⟩,
+        by rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hmem j)]; exact h0,
+        by rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hmem j)]; exact h1⟩,
+        fun h => hfl.trans (hl h), fun h => hfl.trans (hsm h)⟩
+    exact FinLocked.cons hpn (ih hf (by rw [(parentNext_context hpn).1]; exact hR) hm'
+      (hc.next hpn) (lendShift hpn hend))
 
 end Blanc.Lift.Keys

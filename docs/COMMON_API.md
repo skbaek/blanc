@@ -2754,6 +2754,51 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
 - [`Blanc/Lift/ForeignKeep.lean`](../Blanc/Lift/ForeignKeep.lean): the tactics `rstepN`, `rbranchE`, `rdispE` walk a dispatcher into a decided exec-free set.
 - [`Blanc/Lift/ReachKinds.lean`](../Blanc/Lift/ReachKinds.lean): `ExecsSet`, `Reach.execs_of_set`: which external instructions a closed region of a certificate decodes.
 
+- [`Blanc/Chain/FrameFacts.lean`](../Blanc/Chain/FrameFacts.lean): general facts about how
+  Jaune's frames run, about any account `a` (nothing names a contract): a step, entry or return
+  of a frame whose recipient is not `a` keeps `a`'s storage, transient storage, code and nonce
+  when `a` is protected (`AccountKept`, `StepKeepsStatement`, `HeadKeepsStatement`,
+  `ReturnKeepsStatement`); a static frame run changes no account (`StaticRunKeepsStatement`);
+  creation never enters at an account with code or nonce (`CreateFreshStatement`); an EIP-7702
+  authorisation never re-codes a contract (`AuthorizationsKeepStatement`).
+- [`Blanc/Chain/RunFacts.lean`](../Blanc/Chain/RunFacts.lean): general facts about Jaune's
+  frame-run views and kept blocks: the events of a frame are contiguous and end at its return
+  boundary (`subtree_contiguous`), a return boundary follows a call that ran code (`exit_head`),
+  no fault in a kept block (`kept_fault_free`), and the last settlement sub-step is the
+  transaction's resulting state (`settle_steps`).
+- [`Blanc/Chain/SpineBridge.lean`](../Blanc/Chain/SpineBridge.lean): a frame's spine nodes
+  against the history's places, about any contract: node-level spawn and segment notions (`bare`,
+  `nodeSpawn`, `IsRanCall`, `SegStart`, `SegEnd`, `nodeWorld`, `segPre`), the spine offsets
+  (`spinePos`), and the statements `SpineEventsStatement`, `PlaceInRootStatement`,
+  `SpineBridgeStatement` and `SegmentBridgeStatement`.
+- [`Blanc/Chain/SpineBridgeFacts.lean`](../Blanc/Chain/SpineBridgeFacts.lean): their proofs,
+  `spine_in_events`, `place_in_root`, `spine_bridge` and `segment_bridge` (a segment's places are
+  its spine nodes' visits, its end worlds are `nodeWorld`, and a contract's frames hash
+  `segPre` over it), with `eventsFrom_length` and `spinePos_length`.
+- [`Blanc/Chain/EtherMoves.lean`](../Blanc/Chain/EtherMoves.lean): where any account's ether
+  balance moves (`balOf`): no step but `SELFDESTRUCT` moves a balance (`step_balance`),
+  `SELFDESTRUCT` moves only the donor's and beneficiary's (`selfdestruct_balance`), a frame entry
+  moves only the message's value (`enter_balance`, `enteredWorld_balance`).
+- [`Blanc/Chain/ScanFrames.lean`](../Blanc/Chain/ScanFrames.lean): the token premise's scan stack
+  is a point's open call sites (`Point.openSites`, `ScanFramesStatement`), and no open entry is
+  sited in a frame running as the rooted contract (`ScanQuietStatement`).
+- [`Blanc/Chain/ScanFramesFacts.lean`](../Blanc/Chain/ScanFramesFacts.lean): their proofs,
+  `scan_frames` and `scan_quiet`, through the shape scan (`FScan`, `fstep`, `foldl_shape`).
+- [`Blanc/Chain/SpineNodes.lean`](../Blanc/Chain/SpineNodes.lean): a spine node's own spine is
+  the frame's spine dropped at its index (`spine_drop`, `spine_drop_length`), so spine nodes are
+  pairwise distinct (`spine_index_unique`) and a node of a spine node's spine sits at a later index
+  of the frame's (`mem_spine_drop`, `spine_mem_drop`); about any contract.
+- [`Blanc/Chain/SiteFacts.lean`](../Blanc/Chain/SiteFacts.lean): a call site's visit and its
+  child: a visit's point holds the visit's world (`visit_world`), a spawning visit's step spawns
+  exactly the spawn's child (`spawnOf_step`), and a spawning step of a frame not running as `a`
+  keeps a protected `a` to the child's checkpoint (`site_keeps`), with `AccountKept.sload_eq` and
+  `AccountKept.tload_eq`.
+- [`Blanc/CL/SwapInside.lean`](../Blanc/CL/SwapInside.lean): H11 for the concentrated-liquidity
+  specification: a swap raises the wrapping fee growth inside `[lo, hi)` on the side paid in by
+  exactly its step credits at ticks in the range, modulo `2^256`, and leaves the other side
+  (`swap_inside : SwapInsideStatement`, `BitSet`, `insideAt`, `creditsIn`), with the `ZMod (2^256)` readings of
+  the wrapping arithmetic (`subW_cast`, `addW_cast`, `getFeeGrowthInside_cast`).
+
 ## S — state and machine updates
 
 ### S1. I need a projection through one update
@@ -5809,10 +5854,17 @@ every shared module with its own summary and the branches that cite it.
   [`Blanc/Lift/ReturnDataKeep.lean`](../Blanc/Lift/ReturnDataKeep.lean): `regular_returnData` and
   `Ninst.Run.reg_returnData` (every regular instruction keeps `returnData`).
 
-- [`Blanc/Lift/WordBits.lean`](../Blanc/Lift/WordBits.lean): the numeric reading of Jaune's limbed
-  `|||`, `&&&`, `>>>` (`U128`, `U256`) and `<<<` (`U128`) (`U256.toNat_or`,
-  `U256.toNat_shiftRight`, ...), their `WordRepresentation.encode` forms, `U256.add_assoc` and
-  `U256.and_comm`: reading a bytecode computation as a `BitVec 256` or `Nat` transcription.
+- [`Blanc/Lift/WordBits.lean`](../Blanc/Lift/WordBits.lean): what Jaune's word facts leave out.
+  Jaune states the number meaning of `|||`, `&&&`, `^^^`, `~~~`, `>>>`, `<<<`
+  (`Jaune.WordBits`: `U256.toNat_or`, `U256.toNat_shiftRight`, ...) and of the signed operations
+  (`Jaune.SignedWord`: `U256.toInt` and its `sdiv`, `smod`, `sar`, `signextend`, `slt` facts); use
+  those. This module adds the `WordRepresentation.encode` forms `encode_or`, `encode_and`,
+  `encode_xor`, `encode_shiftRight`, and `U256.add_assoc`, `U256.and_comm`.
+- [`Blanc/Lift/WordSigned.lean`](../Blanc/Lift/WordSigned.lean): the rest, beside `Jaune.SignedWord`:
+  the bridge `toInt_eq_encode` and `U256.toInt_inj`, `encode_div`, `encode_sar`, `encode_eq_zero`,
+  wrap-around `U256.toInt_add`/`toInt_sub`/`toInt_mul`, `toNat_emod_eq_toInt_emod`, the `0`/`1`
+  form `sltCheck_eq`, and the lowest set bit `x & (0 - x)` (`toNat_and_zero_sub`) and low-bit mask
+  (`toNat_and_lowMask`).
 
 #### C9.5. I need hashed storage slots, write locality or demanded zero cells
 
@@ -5940,9 +5992,47 @@ every shared module with its own summary and the branches that cite it.
 - [`Blanc/Lift/StoreKeys.lean`](../Blanc/Lift/StoreKeys.lean): attribute every `SSTORE` and
   `TSTORE` a lifted frame executes to a key shape, loops included, without a hand walk. Symbolic
   words (`SVal`: constant, ghost base plus constant, constant mask, `signextend`, mapping hash
-  `keccakTwoWords x y + d`) and the scratch words at `0x00`/`0x20` (`KState`); `checkK`/`entriesK`
+  `keccakTwoWords x y + d`, a word known to differ from listed constants `nein`, which folds a
+  selector ladder's `EQ`; `SVal.le` is structural under masks, `signextend` and hashes) and the scratch words at `0x00`/`0x20` (`KState`); `checkK`/`entriesK`
   check a per-entry annotation by `decide +kernel`; `SFunc.RunSpine.keys_of_tree` gives every
   store on the spine an accepted key. An untrusted producer writes the annotation.
+  Its lock-flag companion `checkL`/`entriesL` (`LState`: the same abstraction with two bits about
+  the recipient's transient word at a constant slot, zero and unchanged since the function's
+  entry) gives, by `SFunc.RunSpine.lock_of_tree`, the word zero at every finishing node
+  (`FinLocked`) given that calls keep it zero (`CallsKeep`). `NextOp.Run.transient_eq`: a
+  non-message step other than `TSTORE` keeps the transient storage.
+- [`Blanc/Lift/SpineOps.lean`](../Blanc/Lift/SpineOps.lean): bound every message and halting
+  operation a stopping lifted frame executes itself. `treeHalts` (the companion of
+  `treeMessages`) and `progOpsP_of_all` turn two `decide +kernel` checks over the certificate
+  into `ProgOpsP pm pl`; `lift_spine_ops` (or `SFunc.RunSpine.spineOps_of_tree` for a sub-run)
+  gives `NodeOpsP pm pl` at every node of the spine. `NoDelegateOrDestruct` (no `SELFDESTRUCT`,
+  `DELEGATECALL`, `CALLCODE`) follows from the `CALL`/`STATICCALL`-only form by
+  `noDelegateOrDestruct_of_nodeOps`.
+- [`Blanc/Lift/SpineHashes.lean`](../Blanc/Lift/SpineHashes.lean): **value identity** on a
+  spine, in the node-indexed CPS style of `SpineSeg` generalised. A walk records what each node
+  hashes (`nodeHash`, `Blanc.Chain.hashedAt?` of the node) and constrains `SSTORE`, `TSTORE`, call
+  and finish nodes (`NodeOb`, `NodeOb.At`) against the byte strings hashed **before** the node:
+  `SpineHist O H nd`, its index form `HistOk.getElem`/`SpineHist.mem` (the `j`-th node against `H ++`
+  `filterMap (hashedAt? ∘ bare)` of the first `j`), and the CPS segment `SpineSegH O Q H nd endN`.
+  Step lemmas `cpsH_*` mirror the `cps_*` combinators; `cpsH_keccak256` appends the concrete
+  preimage `(mem.read i sz).1`. Quiet trees (`SFunc.quietH`/`entriesQuietH` by `decide +kernel`:
+  no store, call or hash, halting only by `REVERT`) meet every obligation without moving `H`
+  (`SFunc.RunSpine.hist_of_quiet`, `cpsH_quiet`, `cpsH_callNext` for a quiet callee with its
+  `SpineSeg` return facts). `NodeOb.hashedBefore p` (`p` hashed before every call and finish),
+  `SpineHist.hashed_before_callOrFinish`; `revert_not_finish`.
+- [`Blanc/Lift/NodeKinds.lean`](../Blanc/Lift/NodeKinds.lean): a spine node's kind from the
+  operation at its program counter, for any frame: a node that calls out (`IsCallNode`) steps by a
+  spawn (`isCallNode_step`) of a message operation (`step_spawn_getOp`, `isCallNode_getOp`); a node
+  that finishes executes a halting operation (`isFinishNode_getOp`); an operation that is neither
+  (`OpQuiet`) neither calls out nor finishes (`isCallNode_of_opQuiet`, `isFinishNode_of_opQuiet`).
+- [`Blanc/Lift/CodeStarts.lean`](../Blanc/Lift/CodeStarts.lean): bound the operations of **every**
+  frame of some bytes, stopping or not, with no certificate. For start-closed code (`StartClosed`:
+  no `DUPN`/`SWAPN`/`EXCHANGE` at an instruction start, and Jaune's `opStarts` is the restated scan
+  `starts`, both by evaluation), every node of a frame entered at pc `0` runs at an instruction start
+  (`frame_spine_startAt`, `StartAt`), by the step lemmas `step_next_pc`, `step_spawn_pc`,
+  `parentNext_step`. A byte property at every start is one linear evaluation (`startsAll`,
+  `startsAll_spec`); `startOk`/`startOk_spec` give no `CALLCODE`, `DELEGATECALL` or `SELFDESTRUCT`
+  and no message operation directly after another. `getOp_spec` reads `getOp` back to the byte.
 
 #### C9.6. I need the calls, child frames and logs of a lifted frame
 
