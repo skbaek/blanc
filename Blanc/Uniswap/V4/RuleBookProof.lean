@@ -16,7 +16,7 @@ private theorem RuleBook.noSignedFor {B : RuleBook} {pts : List Point} {p q j : 
 
 private theorem RuleBook.managerCallOfActor {B : RuleBook} {pts : List Point} {p q : Nat}
     (facts : B.ManagerFacts pts p q) (scanFacts : B.ScanFacts pts p q)
-    (t : RuleBook.Arrival pts p q) (actor : B.Actor (B.scan pts p t.index manager) t.before manager) :
+    (t : RuleBook.Arrival pts p q) (actor : B.Actor pts (B.scan pts p t.index manager) t.before manager) :
     ∃ role, B.ManagerCall pts (B.scan pts p t.index manager) role := by
   rcases actor with ⟨e, enters, inner, caller⟩ | ⟨_, root, rootAt, _, caller⟩
   · have mem : e ∈ (B.scan pts p t.index manager).stack := by
