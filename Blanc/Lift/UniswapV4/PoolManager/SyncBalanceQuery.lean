@@ -65,11 +65,11 @@ private theorem balanceQuery_site {R : Frame.Run.Node → Option Frame.Run.Node 
     {ctx : CallContext} {M : Memory} {W : World}
     (hs : SFunc.RunSpine cert nd t_3a92_c149 endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = tok :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
-    (hw : nd.start.state.world = W) (clean : tok = tok &&& mask160) (nz : tok ≠ 0)
+    (hw : nd.start.state.world = W) (nz : tok &&& mask160 ≠ 0)
     (free : (M.wordAt 64).toNat + 36 < 2^256)
     (k : ∀ site gas, SFunc.RunSpine cert site (.next (.message .staticcall) balanceQueryTail) endN →
       site.start.context = ctx → site.start.state.stack =
-        gas :: tok :: M.wordAt 64 :: 36 :: M.wordAt 64 :: 32 :: M.wordAt 64 :: ret :: rest →
+        gas :: (tok &&& mask160) :: M.wordAt 64 :: 36 :: M.wordAt 64 :: 32 :: M.wordAt 64 :: ret :: rest →
       (let cd := (site.start.state.memory.read (M.wordAt 64).toNat 36).1
        calldataSelector cd = selBalanceOf ∧ Blanc.Chain.calldataWord cd 0 = ctx.recipient.toU256.toNat) →
       site.start.state.world = W → R site endN) : R nd endN := by
@@ -77,7 +77,7 @@ private theorem balanceQuery_site {R : Frame.Run.Node → Option Frame.Run.Node 
   step_spine_all
   try norm_stack hst
   change _ = _ :: (mask160 &&& tok) :: (mask160 &&& tok) :: ret :: rest at hst
-  rw [WordBits.U256.and_comm mask160 tok, ← clean] at hst
+  rw [WordBits.U256.and_comm mask160 tok] at hst
   refine cpsStep_branch hs hc hst hm hw (fun _ zero _ _ _ _ _ => (nz zero).elim) ?_
   intro nx _ hs hc hst hm hw
   dsimp only [t_3ab2_c149] at hs
@@ -99,6 +99,30 @@ private theorem balanceQuery_site {R : Frame.Run.Node → Option Frame.Run.Node 
     exact (balanceOf_calldata_decode M (M.wordAt 64).toNat ctx.recipient).2
 
 /-- Locate the static child on the actual execution spine and decode its reply. -/
+theorem balanceQuery_returned_masked {nd mid : Frame.Run.Node} {tok ret : U256} {rest : List U256}
+    {ctx : CallContext} {M : Memory} {W : World}
+    (hs : SFunc.RunSpine cert nd t_3a92_c149 (some mid)) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = tok :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W) (rules : ctx.block.rules.stateGas = none)
+    (nz : tok &&& mask160 ≠ 0)
+    (lo : 0x60 ≤ (M.wordAt 64).toNat) (hi : (M.wordAt 64).toNat + 36 < 2^256) :
+    ∃ site resumed bal sp, QuietPrefix nd site ∧ site.start.state.world = W ∧
+      SyncQuery site resumed mid ctx tok bal sp ∧ mid.start.state.stack = bal :: rest := by
+  letI origin : SpineOrigin := ⟨some nd⟩
+  let post (n : Frame.Run.Node) := ∃ site resumed bal sp, QuietPrefix nd site ∧ site.start.state.world = W ∧
+    SyncQuery site resumed n ctx tok bal sp ∧ n.start.state.stack = bal :: rest
+  have reach : WithQuietPrefix nd (SpineSegAt (fun _ => True) post) nd (some mid) := by
+    apply balanceQuery_site (R := WithQuietPrefix nd (SpineSegAt (fun _ => True) post)) hs hc hst hm hw nz hi
+    intro site gas tail ctxEq stack packet world pre
+    apply SpineSegAt.of_at
+    intro _
+    refine ⟨fun _ _ _ _ => trivial, fun n he => ?_⟩
+    cases Option.some.inj he
+    obtain ⟨resumed, bal, sp, query, returned⟩ := sync_query_return tail ctxEq rules stack packet lo
+    exact ⟨site, resumed, bal, sp, pre, world, {query with token := query.token.trans (mask160_and_toAddress tok)}, returned⟩
+  exact (SpineSegAt.run (reach (.refl nd)) (fun root h => by cases Option.some.inj h; exact List.suffix_rfl)).2 mid rfl
+
+/-- Locate the static child on the actual execution spine and decode its reply. -/
 theorem balanceQuery_returned_child {nd mid : Frame.Run.Node} {tok ret : U256} {rest : List U256}
     {ctx : CallContext} {M : Memory} {W : World}
     (hs : SFunc.RunSpine cert nd t_3a92_c149 (some mid)) (hc : nd.start.context = ctx)
@@ -107,20 +131,38 @@ theorem balanceQuery_returned_child {nd mid : Frame.Run.Node} {tok ret : U256} {
     (clean : tok = tok &&& mask160) (nz : tok ≠ 0)
     (lo : 0x60 ≤ (M.wordAt 64).toNat) (hi : (M.wordAt 64).toNat + 36 < 2^256) :
     ∃ site resumed bal sp, QuietPrefix nd site ∧ site.start.state.world = W ∧
-      SyncQuery site resumed mid ctx tok bal sp ∧ mid.start.state.stack = bal :: rest := by
-  letI origin : SpineOrigin := ⟨some nd⟩
-  let post (n : Frame.Run.Node) := ∃ site resumed bal sp, QuietPrefix nd site ∧ site.start.state.world = W ∧
-    SyncQuery site resumed n ctx tok bal sp ∧ n.start.state.stack = bal :: rest
-  have reach : WithQuietPrefix nd (SpineSegAt (fun _ => True) post) nd (some mid) := by
-    apply balanceQuery_site (R := WithQuietPrefix nd (SpineSegAt (fun _ => True) post)) hs hc hst hm hw clean nz hi
-    intro site gas tail ctxEq stack packet world pre
-    apply SpineSegAt.of_at
-    intro _
-    refine ⟨fun _ _ _ _ => trivial, fun n he => ?_⟩
-    cases Option.some.inj he
-    obtain ⟨resumed, bal, sp, query, returned⟩ := sync_query_return tail ctxEq rules stack packet lo
-    exact ⟨site, resumed, bal, sp, pre, world, query, returned⟩
-  exact (SpineSegAt.run (reach (.refl nd)) (fun root h => by cases Option.some.inj h; exact List.suffix_rfl)).2 mid rfl
+      SyncQuery site resumed mid ctx tok bal sp ∧ mid.start.state.stack = bal :: rest := balanceQuery_returned_masked hs hc hst hm hw rules (by rwa [← clean]) lo hi
+
+/-- Follow the internal call to balanceOfSelf and identify the continuation that consumes its reply. -/
+theorem balanceQuery_call {call : Frame.Run.Node} {endN : Option Frame.Run.Node} {f : SFunc}
+    {ctx : CallContext} {d tok ret : U256} {rest : List U256} {M : Memory} {W : World}
+    (run : SFunc.RunSpine cert call (.callNext 149 f) endN) (hc : call.start.context = ctx)
+    (hst : call.start.state.stack = d :: tok :: ret :: rest) (hm : call.start.state.memory.ByteEq M)
+    (hw : call.start.state.world = W) (rules : ctx.block.rules.stateGas = none)
+    (nz : tok &&& mask160 ≠ 0) (lo : 0x60 ≤ (M.wordAt 64).toNat) (hi : (M.wordAt 64).toNat + 36 < 2^256)
+    (finish : Frame.rawFinished call.exit = true) :
+    ∃ site resumed mid bal sp, QuietPrefix call site ∧ site.start.state.world = W ∧
+      SyncQuery site resumed mid ctx tok bal sp ∧ SFunc.RunSpine cert mid f endN ∧
+      mid.start.context = ctx ∧ mid.start.state.stack = bal :: rest := by
+  have closed := SFunc.returnTree_closed (c := cert) (entry := queryCallees) (messages := true) (by decide +kernel)
+  cases run with
+  | callHalt _ found _ hn _ body =>
+    rw [show cert.prog[149]? = some t_3a92_c149 from rfl] at found
+    cases Option.some.inj found
+    obtain ⟨_, h⟩ := body.return_of_finished closed (by decide +kernel)
+      ((Blanc.Lift.parentNext_context hn).2 ▸ finish)
+    cases h
+  | @callRet _ nx mid _ _ _ _ _ d _ found op hn pop body _ cont =>
+    rw [show cert.prog[149]? = some t_3a92_c149 from rfl] at found
+    cases Option.some.inj found
+    have stack := pop.stack_eq
+    rw [hst, List.singleton_append] at stack
+    have cx := (Blanc.Lift.parentNext_context hn).1.trans hc
+    obtain ⟨site, resumed, bal, sp, walkedToSite, world, query, returned⟩ := balanceQuery_returned_masked body cx
+      (List.cons.inj stack).2.symm (fun j => (congrArg (fun m => m.byteAt j) pop.memory_eq).trans (hm j))
+      (pop.world_eq.trans hw) rules nz lo hi
+    have first := (QuietPrefix.step hn (by change OpQuiet (call.start.context.code.getOp call.start.pc) = true; rw [op]; rfl)).trans walkedToSite
+    exact ⟨site, resumed, mid, bal, sp, first, world, query, cont, body.end_context.1.trans cx, returned⟩
 
 /-- The ERC-20 sync reads the balance on its sole external boundary, then saves its
 currency and balance before STOP. -/
@@ -137,33 +179,17 @@ theorem sync_query_path {F call : Frame.Run.Node} {tok sel : U256}
       SyncStore V4.manager syncedReserveSlotU256 bal w stop.start.state.world := by
   have member := pre.suffix.subset (List.mem_of_getElem? (Blanc.Chain.spine_zero call.run))
   obtain ⟨_, exitEq, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F call).mpr member
-  have closed := SFunc.returnTree_closed (c := cert) (entry := queryCallees) (messages := true) (by decide +kernel)
-  cases run with
-  | callHalt _ found _ hn _ body =>
-    rw [show cert.prog[149]? = some t_3a92_c149 from rfl] at found
-    cases Option.some.inj found
-    obtain ⟨_, h⟩ := body.return_of_finished closed (by decide +kernel)
-      ((Blanc.Lift.parentNext_context hn).2 ▸ exitEq ▸ finish)
-    cases h
-  | @callRet _ nx mid _ _ _ _ _ d _ found op hn pop body _ cont =>
-    rw [show cert.prog[149]? = some t_3a92_c149 from rfl] at found
-    cases Option.some.inj found
-    have stack := pop.stack_eq
-    rw [hst, List.singleton_append] at stack
-    have cx := (Blanc.Lift.parentNext_context hn).1.trans hc
-    have bound := c0InitMem_fmp.2
-    obtain ⟨site, resumed, bal, sp, walkedToSite, world, query, returned⟩ := balanceQuery_returned_child body cx
-      (List.cons.inj stack).2.symm (fun j => (congrArg (fun m => m.byteAt j) pop.memory_eq).trans (hm j))
-      (pop.world_eq.trans hw) frame.noStateGas clean nz c0InitMem_fmp.1 (by omega)
-    have first := pre.trans ((QuietPrefix.step hn (by change OpQuiet (call.start.context.code.getOp call.start.pc) = true; rw [op]; rfl)).trans walkedToSite)
-    let G := ∃ stop w, QuietPrefix mid stop ∧ SFunc.RunSpine cert stop (.last .stop) none ∧
-      SyncStore V4.manager syncedCurrencySlotU256 tok mid.start.state.world w ∧
-      SyncStore V4.manager syncedReserveSlotU256 bal w stop.start.state.world
-    letI : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
-    have endData : G := sync_token_stop (R := WithQuietPrefix mid (fun _ _ => G)) cont
-      (body.end_context.1.trans cx) returned (fun stop w halt currency reserve walked =>
-        ⟨stop, w, walked, halt, (eq_of_beq frame.runsAs) ▸ currency, (eq_of_beq frame.runsAs) ▸ reserve⟩) (.refl mid)
-    obtain ⟨stop, w, walked, halt, currency, reserve⟩ := endData
-    exact ⟨site, resumed, mid, stop, bal, sp, w, first, world, query, walked, halt, currency, reserve⟩
+  have bound := c0InitMem_fmp.2
+  obtain ⟨site, resumed, mid, bal, sp, first, world, query, cont, midContext, returned⟩ :=
+    balanceQuery_call run hc hst hm hw frame.noStateGas (by rwa [← clean]) c0InitMem_fmp.1 (by omega) (exitEq ▸ finish)
+  let G := ∃ stop w, QuietPrefix mid stop ∧ SFunc.RunSpine cert stop (.last .stop) none ∧
+    SyncStore V4.manager syncedCurrencySlotU256 tok mid.start.state.world w ∧
+    SyncStore V4.manager syncedReserveSlotU256 bal w stop.start.state.world
+  letI : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
+  have endData : G := sync_token_stop (R := WithQuietPrefix mid (fun _ _ => G)) cont
+    midContext returned (fun stop w halt currency reserve walked =>
+      ⟨stop, w, walked, halt, (eq_of_beq frame.runsAs) ▸ currency, (eq_of_beq frame.runsAs) ▸ reserve⟩) (.refl mid)
+  obtain ⟨stop, w, walked, halt, currency, reserve⟩ := endData
+  exact ⟨site, resumed, mid, stop, bal, sp, w, pre.trans first, world, query, walked, halt, currency, reserve⟩
 
 end Blanc.Lift.UniswapV4.PoolManager

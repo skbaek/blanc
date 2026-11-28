@@ -15,7 +15,7 @@ structure SyncStore (a : Address) (key value : U256) (w w' : World) : Prop where
   read : (w'.transientStorage.getD a .empty).get key = value
   other : ∀ k, k ≠ key → (w'.transientStorage.getD a .empty).get k = (w.transientStorage.getD a .empty).get k
 
-private theorem syncStore_step {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : SpineStep R]
+theorem syncStore_step {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : SpineStep R]
     {n : Frame.Run.Node} {endN : Option Frame.Run.Node} {f : SFunc} {ctx : CallContext} {M : Memory}
     {key value : U256} {rest : List U256} {W : World}
     (hs : SFunc.RunSpine cert n (.next (.plain .tstore) f) endN) (hc : n.start.context = ctx)
