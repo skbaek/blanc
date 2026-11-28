@@ -202,16 +202,21 @@ private theorem root_noStateGas {kb : KeptBlock} {root : Root} (hr : root ∈ kb
   exact (congrArg (fun b : BlockContext => b.rules.stateGas)
     ((topLevel_root_block (hb ▸ hnone) hrun hroot).trans hb)).trans hnone
 
+/-- Every actual visit uses its root's covered fork, which has no state gas. -/
+theorem History.visit_noStateGas (hist : History) {j : hist.Place} {v : Frame.Run.Visit}
+    (hv : (hist.pt j).visit = some v) : v.node.start.context.block.rules.stateGas = none := by
+  obtain ⟨kb, hkb, root, hr, hvisit⟩ := hist.visit_mem_roots hv
+  rw [Frame.Run.visits_block root.run hvisit]
+  exact root_noStateGas hr (hist.covered kb hkb)
+
 /-- A frame-start place names a frame of an accepted root and uses a covered fork without state gas. -/
 theorem History.frame_start_mem_roots (hist : History) {j : hist.Place} {v : Frame.Run.Visit}
     (hv : (hist.pt j).visit = some v) (hstart : v.frameStart = true) :
     ∃ kb ∈ hist.blocks, ∃ root ∈ kb.run.roots, v.node ∈ root.run.frames ∧
       v.node.start.context.block.rules.stateGas = none := by
   obtain ⟨kb, hkb, root, hr, hvisit⟩ := hist.visit_mem_roots hv
-  refine ⟨kb, hkb, root, hr, ?_, ?_⟩
-  · exact List.mem_map.mpr ⟨v, List.mem_filter.mpr ⟨hvisit, hstart⟩, rfl⟩
-  · rw [Frame.Run.visits_block root.run hvisit]
-    exact root_noStateGas hr (hist.covered kb hkb)
+  exact ⟨kb, hkb, root, hr, List.mem_map.mpr ⟨v, List.mem_filter.mpr ⟨hvisit, hstart⟩, rfl⟩,
+    hist.visit_noStateGas hv⟩
 
 private theorem nodeSpawn_childResult (x : Frame.Run.Node) :
     (nodeSpawn x).map Spawn.result = x.head.childResult? := by
