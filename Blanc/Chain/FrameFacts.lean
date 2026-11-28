@@ -168,4 +168,589 @@ def AuthorizationsKeepStatement : Prop :=
       TopLevel.authorizationLoop auths input refund = .ok (input', refund') →
         AccountKept a input.checkpoint.world input'.checkpoint.world
 
+/-! ## Account-level writes -/
+
+namespace AccountKept
+
+theorem refl (a : Address) (w : World) : AccountKept a w w := ⟨rfl, rfl, rfl, rfl⟩
+
+theorem trans {a : Address} {w₁ w₂ w₃ : World} (h₁ : AccountKept a w₁ w₂) (h₂ : AccountKept a w₂ w₃) :
+    AccountKept a w₁ w₃ :=
+  ⟨h₂.storage.trans h₁.storage, h₂.transient.trans h₁.transient, h₂.code.trans h₁.code,
+    h₂.nonce.trans h₁.nonce⟩
+
+theorem of_eq {a : Address} {w w' : World} (h : w' = w) : AccountKept a w w' := h ▸ refl a w
+
+/-- Two worlds with the same account at `a` and the same transient storage keep `a`. -/
+theorem of_get {a : Address} {w w' : World} (hg : w'.state.get a = w.state.get a)
+    (ht : w'.transientStorage = w.transientStorage) : AccountKept a w w' :=
+  ⟨by rw [hg], by rw [ht], by rw [hg], by rw [hg]⟩
+
+/-- A protected account stays protected. -/
+theorem prot {a : Address} {w w' : World} (h : AccountKept a w w') (hp : w.state.Protected a) :
+    w'.state.Protected a := by
+  unfold State.Protected at hp ⊢
+  rw [h.code, h.nonce]
+  exact hp
+
+end AccountKept
+
+theorem State.get_writeAccount_ne (w : State) (rule : EmptyRule) {b a : Address} (h : b ≠ a)
+    (f : Account → Account) : (w.writeAccount rule b f).get a = w.get a := by
+  rw [State.get_eq_getD, State.get_eq_getD]
+  cases rule <;> simp only [State.writeAccount] <;> split_ifs <;>
+    simp only [Std.TreeMap.getElem?_erase, Std.TreeMap.getElem?_insert, compare_eq_iff_eq, h,
+      ite_false]
+
+theorem TransientStorage.getD_set_ne (τ : TransientStorage) {b a : Address} (h : b ≠ a) (s : Storage) :
+    (τ.set b s).getD a .empty = τ.getD a .empty := by
+  rw [Std.TreeMap.getD_eq_getD_getElem?, Std.TreeMap.getD_eq_getD_getElem?,
+    TransientStorage.getElem?_set, if_neg h]
+
+theorem TransientStorage.getD_setStorageValue_ne (τ : TransientStorage) {b a : Address} (h : b ≠ a)
+    (k v : U256) : (τ.setStorageValue b k v).getD a .empty = τ.getD a .empty :=
+  TransientStorage.getD_set_ne τ h _
+
+/-- A balance write keeps a protected account (it is never erased). -/
+theorem State.setBalance_get_protected {w : State} {a : Address} (hp : w.Protected a) (b : Address)
+    (v : U256) : ((w.setBalance b v).get a).storage = (w.get a).storage ∧
+      ((w.setBalance b v).get a).code = (w.get a).code ∧
+      ((w.setBalance b v).get a).nonce = (w.get a).nonce := by
+  by_cases hb : b = a
+  · subst hb
+    have hne : ¬ ((w.get b).withBalance v).isEmpty := by
+      intro he
+      rcases hp with hn | hc
+      · exact hn he.2.1
+      · exact hc he.1
+    rw [State.setBalance_get_self]
+    unfold Account.clearIfEmpty
+    rw [if_neg hne]
+    exact ⟨rfl, rfl, rfl⟩
+  · rw [State.setBalance_get_ne hb]
+    exact ⟨rfl, rfl, rfl⟩
+
+/-- A world balance write keeps a protected account. -/
+theorem World.setBalance_kept {w : World} {a : Address} (hp : w.state.Protected a) (b : Address)
+    (v : U256) : AccountKept a w ({ w with state := w.state.setBalance b v }.clearStorageWritesIfEmpty b) :=
+  have h := State.setBalance_get_protected hp b v
+  ⟨h.1, rfl, h.2.1, h.2.2⟩
+
+theorem World.addBalance_kept {w : World} {a : Address} (hp : w.state.Protected a) (b : Address)
+    (v : U256) : AccountKept a w (w.addBalance b v) :=
+  World.setBalance_kept hp b _
+
+theorem World.subtractBalance_kept {w w' : World} {a : Address} (hp : w.state.Protected a)
+    {b : Address} {v : U256} (h : w.subtractBalance b v = some w') : AccountKept a w w' := by
+  unfold World.subtractBalance at h
+  cases hs : w.state.subtractBalance b v with
+  | none => rw [hs] at h; cases h
+  | some st =>
+    simp only [hs] at h
+    cases h
+    rw [(State.of_subtractBalance hs).2]
+    exact World.setBalance_kept hp b _
+
+/-! ## A generic walk over one step
+
+The proofs of J1 and J2 share one walk through `step`'s instruction bodies, adapted from Jaune's
+own canonicality walk (`Jaune.MessageCall.Canonical`): a relation `R` on the world's state and
+transient storage, closed under the writes a frame at `ctx.recipient` can make when it is not
+static, holds of every state a step stops in or returns. -/
+
+/-- The walk invariant: `R` of a state's world. -/
+abbrev WK (R : State → TransientStorage → Prop) (s : Frame.State) : Prop :=
+  R s.world.state s.world.transientStorage
+
+/-- `R` is closed under every world write of a non-static frame at `ctx.recipient`. -/
+structure Closed (R : State → TransientStorage → Prop) (ctx : CallContext) : Prop where
+  storage : ctx.isStatic = false → ∀ st τ k v, R st τ → R (st.setStorageValue ctx.recipient k v) τ
+  transient : ctx.isStatic = false → ∀ st τ k v, R st τ → R st (τ.setStorageValue ctx.recipient k v)
+  nonce : ctx.isStatic = false → ∀ st τ, R st τ → R (st.incrementNonce ctx.recipient) τ
+  balance : ctx.isStatic = false → ∀ st τ b v, R st τ → R (st.setBalance b v) τ
+  present : ctx.isStatic = false → ∀ st τ b v, R st τ → R (st.setPresent b ((st.get b).withBalance v)) τ
+
+section Walks
+
+variable {R : State → TransientStorage → Prop}
+
+theorem wk_liftMachine {ε : Type} {s : Frame.State} (h : WK R s)
+    (f : Machine → Except (ε × Machine) Machine) : Walk (WK R) (WK R) (s.liftMachine f) := by
+  unfold Frame.State.liftMachine
+  split <;> exact h
+
+theorem wk_liftMachineValue {ε α : Type} {s : Frame.State} (h : WK R s)
+    (f : Machine → Except (ε × Machine) (α × Machine)) :
+    Walk (WK R) (fun p => WK R p.2) (s.liftMachineValue f) := by
+  unfold Frame.State.liftMachineValue
+  split <;> exact h
+
+theorem wk_push (x : U256) {s : Frame.State} (h : WK R s) : Walk (WK R) (WK R) (s.push x) :=
+  wk_liftMachine h _
+theorem wk_pop {s : Frame.State} (h : WK R s) : Walk (WK R) (fun p => WK R p.2) (s.pop) :=
+  wk_liftMachineValue h _
+theorem wk_chargeGas (cost : Nat) {s : Frame.State} (h : WK R s) :
+    Walk (WK R) (WK R) (s.chargeGas cost) := wk_liftMachine h _
+theorem wk_chargeStateGas (amount : Nat) {s : Frame.State} (h : WK R s) :
+    Walk (WK R) (WK R) (s.chargeStateGas amount) := wk_liftMachine h _
+theorem wk_popToNat {s : Frame.State} (h : WK R s) : Walk (WK R) (fun p => WK R p.2) (s.popToNat) :=
+  wk_liftMachineValue h _
+theorem wk_popToAddress {s : Frame.State} (h : WK R s) :
+    Walk (WK R) (fun p => WK R p.2) (s.popToAddress) := wk_liftMachineValue h _
+theorem wk_popList (k : Nat) {s : Frame.State} (h : WK R s) :
+    Walk (WK R) (fun p => WK R p.2) (s.popList k) := wk_liftMachineValue h _
+theorem wk_pushItem (x : U256) (cost : Nat) {s : Frame.State} (h : WK R s) :
+    Walk (WK R) (WK R) (s.pushItem x cost) := wk_liftMachine h _
+theorem wk_applyUnary (f : U256 → U256) (cost : Nat) {s : Frame.State} (h : WK R s) :
+    Walk (WK R) (WK R) (s.applyUnary f cost) := wk_liftMachine h _
+theorem wk_applyBinary (f : U256 → U256 → U256) (cost : Nat) {s : Frame.State} (h : WK R s) :
+    Walk (WK R) (WK R) (s.applyBinary f cost) := wk_liftMachine h _
+theorem wk_applyTernary (f : U256 → U256 → U256 → U256) (cost : Nat) {s : Frame.State}
+    (h : WK R s) : Walk (WK R) (WK R) (s.applyTernary f cost) := wk_liftMachine h _
+
+/-- `assertDynamic` passes only in a non-static frame. -/
+theorem wk_assertDynamic (ctx : CallContext) {s : Frame.State} (h : WK R s) :
+    Walk (WK R) (fun _ => ctx.isStatic = false) (s.assertDynamic ctx) := by
+  unfold Frame.State.assertDynamic Except.assert
+  split
+  · rename_i hc
+    cases hs : ctx.isStatic
+    · rfl
+    · rw [hs] at hc; exact absurd hc (by decide)
+  · exact h
+
+theorem accessDelegation_world (rules : ForkRules) (s : Frame.State) (a : Address) :
+    (ForkRules.accessDelegation rules s a).2.2.2.2.world = s.world := by
+  unfold ForkRules.accessDelegation GasSchedule.accessDelegation
+  split
+  · dsimp only
+    split <;> rfl
+  · rfl
+
+theorem completeDelegation_world (s : Frame.State) (b : Bool) (a : Address) :
+    (completeDelegationAccess s b a).2.world = s.world := by
+  cases b <;> rfl
+
+theorem wk_accessDelegation {s : Frame.State} (h : WK R s) (rules : ForkRules) (a : Address) :
+    WK R (ForkRules.accessDelegation rules s a).2.2.2.2 := by
+  unfold WK
+  rw [accessDelegation_world]
+  exact h
+
+theorem wk_completeDelegation {s : Frame.State} (h : WK R s) (b : Bool) (a : Address) :
+    WK R (completeDelegationAccess s b a).2 := by
+  unfold WK
+  rw [completeDelegation_world]
+  exact h
+
+theorem wk_incrementNonce {ctx : CallContext} (hR : Closed R ctx) (hns : ctx.isStatic = false)
+    {s : Frame.State} (h : WK R s) : WK R (s.incrementNonce ctx.recipient) :=
+  hR.nonce hns _ _ h
+
+theorem wk_setBalance {ctx : CallContext} (hR : Closed R ctx) (hns : ctx.isStatic = false)
+    {s : Frame.State} (h : WK R s) (b : Address) (v : U256) : WK R (s.setBalance b v) :=
+  hR.balance hns _ _ b v h
+
+theorem wk_addBalance {ctx : CallContext} (hR : Closed R ctx) (hns : ctx.isStatic = false)
+    {s : Frame.State} (h : WK R s) (b : Address) (v : U256) : WK R (s.addBalance b v) :=
+  hR.balance hns _ _ b _ h
+
+theorem wk_subtractBalance {ctx : CallContext} (hR : Closed R ctx) (hns : ctx.isStatic = false)
+    {s : Frame.State} {w : World} (h : WK R s) {b : Address} {v : U256}
+    (ht : s.world.subtractBalance b v = some w) : WK R (s.withWorld w) := by
+  unfold World.subtractBalance at ht
+  cases hs : s.world.state.subtractBalance b v with
+  | none => rw [hs] at ht; cases ht
+  | some st =>
+    simp only [hs] at ht
+    cases ht
+    show R st _
+    rw [(State.of_subtractBalance hs).2]
+    exact hR.balance hns _ _ b _ h
+
+theorem wk_creditBeneficiary {ctx : CallContext} (hR : Closed R ctx) (hns : ctx.isStatic = false)
+    {s : Frame.State} (h : WK R s) (rules : ForkRules) (b : Address) (v : U256) :
+    WK R (s.creditBeneficiary rules b v) := by
+  unfold Frame.State.creditBeneficiary
+  split
+  · exact hR.balance hns _ _ b _ h
+  · exact hR.present hns _ _ b _ h
+
+theorem wk_applyStoreTouch {ctx : CallContext} (hR : Closed R ctx) (rules : ForkRules)
+    (touch : StoreTouch) {s : Frame.State} (h : WK R s)
+    (hw : touch.write ≠ none → ctx.isStatic = false) :
+    WK R (s.applyStoreTouch rules ctx.recipient touch) := by
+  rcases touch with ⟨readStorage, warmKey, newRefund, readAccount, write⟩
+  revert hw
+  have hp : WK R
+      (let s := match readStorage with | none => s | some k => s.recordStorageRead rules ctx.recipient k
+       let s := match warmKey with | none => s | some k => s.addAccessedStorageKey ctx.recipient k
+       let s := match newRefund with | none => s | some r => s.withRefund r
+       if readAccount then s.recordAccountRead rules ctx.recipient else s) := by
+    rcases readStorage with _ | k <;> rcases warmKey with _ | k' <;> rcases newRefund with _ | r <;>
+      cases readAccount <;> exact h
+  intro hw
+  unfold Frame.State.applyStoreTouch
+  dsimp only at hp ⊢
+  rcases write with _ | ⟨k, v⟩ | ⟨k, v⟩
+  · exact hp
+  · exact hR.storage (hw (fun hc => nomatch hc)) _ _ _ _ hp
+  · exact hR.transient (hw (fun hc => nomatch hc)) _ _ _ _ hp
+
+end Walks
+
+local macro "wk_leaf" : tactic => `(tactic| first
+  | assumption
+  | (with_reducible apply wk_incrementNonce <;> assumption)
+  | (solve | simp only [WK, accessDelegation_world, completeDelegation_world,
+      Frame.State.addAccessedAddress, Frame.State.recordAccountRead, Frame.State.withTrail,
+      Frame.State.withSubstate] at * <;> assumption)
+  | exact True.intro)
+
+open Lean Elab Tactic Meta in
+/-- Carry `WK R` across the primitive at the head of a bind (Jaune's `canonical_primitive`). -/
+elab "wk_primitive" : tactic => withMainContext do
+  let target ← instantiateMVars (← getMainTarget)
+  unless target.isAppOf ``Walk do throwError "expected a state walk"
+  let x := target.appArg!.headBeta
+  let bound := x.isAppOf ``Bind.bind
+  let op := if bound then (x.getArg! 4).headBeta else x
+  let some head := op.getAppFn.constName? | throwError "expected a primitive"
+  if head == ``Frame.State.liftMachine && !bound then
+    evalTactic (← `(tactic| exact wk_liftMachine (by wk_leaf) _))
+    return
+  let some (rule, arity, pair) :=
+      (if head == ``Frame.State.push then some (``wk_push, 1, false)
+      else if head == ``Frame.State.pop then some (``wk_pop, 0, true)
+      else if head == ``Frame.State.chargeGas then some (``wk_chargeGas, 1, false)
+      else if head == ``Frame.State.chargeStateGas then some (``wk_chargeStateGas, 1, false)
+      else if head == ``Frame.State.popToNat then some (``wk_popToNat, 0, true)
+      else if head == ``Frame.State.popToAddress then some (``wk_popToAddress, 0, true)
+      else if head == ``Frame.State.popList then some (``wk_popList, 1, true)
+      else if head == ``Frame.State.pushItem then some (``wk_pushItem, 2, false)
+      else if head == ``Frame.State.applyUnary then some (``wk_applyUnary, 2, false)
+      else if head == ``Frame.State.applyBinary then some (``wk_applyBinary, 2, false)
+      else if head == ``Frame.State.applyTernary then some (``wk_applyTernary, 2, false)
+      else if head == ``Frame.State.assertDynamic then some (``wk_assertDynamic, 1, false)
+      else if head == ``Except.assert then some (``Walk.assert, 0, false)
+      else none : Option (Name × Nat × Bool))
+    | throwError "expected a machine or state operation"
+  let rule := mkIdent rule
+  let fact ← match arity with
+    | 0 => `($rule (by wk_leaf))
+    | 1 => `($rule _ (by wk_leaf))
+    | _ => `($rule _ _ (by wk_leaf))
+  let combinator := mkIdent (if bound then ``Walk.bind else ``Walk.mono)
+  if pair then
+    evalTactic (← `(tactic| (refine $combinator $fact ?_; intro ⟨_, _⟩ _; try dsimp only at *)))
+  else
+    evalTactic (← `(tactic| (refine $combinator $fact ?_; intro _ _; try dsimp only at *)))
+
+local macro "wk_walk" : tactic => `(tactic| repeat' first
+  | wk_primitive
+  | simp only [Walk.ok_iff, Walk.error_iff]
+  | wk_leaf
+  | dsimp only
+  | split)
+
+section Step
+
+variable {R : State → TransientStorage → Prop}
+
+theorem Family.run_wk (f : Family) {x : Frame.Running} (hR : Closed R x.context)
+    (h : WK R x.state) : Walk (WK R) (WK R) (f.run x) := by
+  cases f with
+  | word row => exact wk_liftMachine h _
+  | shuffle row => exact wk_liftMachine h _
+  | memory row => exact wk_liftMachine h _
+  | log row =>
+    have hk := Frame.State.liftLog_keeps x.state (row.step x.context x.state.machine)
+    show Walk _ _ (x.state.liftLog (row.step x.context x.state.machine))
+    revert hk
+    generalize x.state.liftLog (row.step x.context x.state.machine) = r
+    intro hk
+    cases r with
+    | error p =>
+      obtain ⟨e, s'⟩ := p
+      show R s'.world.state s'.world.transientStorage
+      rw [show s'.world = x.state.world from hk.1]; exact h
+    | ok s' =>
+      show R s'.world.state s'.world.transientStorage
+      rw [show s'.world = x.state.world from hk.1]; exact h
+  | read row =>
+    have hk := Frame.State.liftRead_keeps x.context.block.rules
+      (row.step x.context.block.rules x.context x.state.readView) x.state
+    show Walk _ _ (x.state.liftRead x.context.block.rules
+      (row.step x.context.block.rules x.context x.state.readView))
+    revert hk
+    generalize x.state.liftRead x.context.block.rules
+      (row.step x.context.block.rules x.context x.state.readView) = r
+    intro hk
+    cases r with
+    | error p =>
+      obtain ⟨e, s'⟩ := p
+      show R s'.world.state s'.world.transientStorage
+      rw [show s'.world = x.state.world from hk.1]; exact h
+    | ok s' =>
+      show R s'.world.state s'.world.transientStorage
+      rw [show s'.world = x.state.world from hk.1]; exact h
+  | store kind =>
+    cases kind with
+    | persistent =>
+      show Walk _ _ (x.state.liftStore _ _ _)
+      unfold Frame.State.liftStore
+      split
+      · rename_i e m touch hs
+        exact wk_applyStoreTouch hR _ _ h (fun hn => absurd (SstoreRow.step_error hs).2.2.2.2.2.1 hn)
+      · rename_i m touch hs
+        exact wk_applyStoreTouch hR _ _ h (fun _ => (SstoreRow.step_ok hs).choose_spec.choose_spec.choose_spec.1)
+    | transient =>
+      show Walk _ _ (x.state.liftStore _ _ _)
+      unfold Frame.State.liftStore
+      split
+      · rename_i e m touch hs
+        exact wk_applyStoreTouch hR _ _ h (fun hn => by
+          rw [(TstoreRow.step_error hs).2.2.2.2.2] at hn; exact absurd rfl hn)
+      · rename_i m touch hs
+        exact wk_applyStoreTouch hR _ _ h (fun _ => (TstoreRow.step_ok hs).choose_spec.choose_spec.choose_spec.2.1)
+
+theorem JumpOp.runCore_wk (pc : Nat) (ctx : CallContext) {s : Frame.State} (h : WK R s)
+    (op : Jaune.JumpOp) : Walk (WK R) (fun p => WK R p.2) (JumpOp.runCore pc ctx s op) := by
+  cases op <;> simp only [JumpOp.runCore] <;> wk_walk
+
+/-- An exit's state satisfies `WK R` (a fault has none). -/
+def ExitWK (R : State → TransientStorage → Prop) : Except Fault Frame.Exit → Prop
+  | .error _ => True
+  | .ok e => WK R e.state
+
+theorem catchHalt_wk {body : Except (ExceptionalHalt × Frame.State) (Except Fault Frame.Exit)}
+    (h : Walk (WK R) (ExitWK R) body) : ExitWK R (Frame.Exit.catchHalt body) := by
+  cases body with
+  | error e => cases e; exact h
+  | ok result => exact h
+
+theorem selfdestructRefund_wk {s : Frame.State} (h : WK R s) (rules : ForkRules) (p : Prop)
+    [Decidable p] (a : Address) : WK R ((s.addSelfDestruct a).creditSelfdestructRefund rules p) := by
+  unfold Frame.State.creditSelfdestructRefund
+  split <;> exact h
+
+theorem selfdestruct_wk (ctx : CallContext) (hR : Closed R ctx) {s : Frame.State} (h : WK R s) :
+    ExitWK R (HaltOp.run ctx s .selfdestruct) := by
+  cases hs : ctx.block.rules.stateGas with
+  | none =>
+    simp only [HaltOp.run, hs]
+    apply catchHalt_wk
+    refine Walk.bind (wk_liftMachineValue h _) ?_
+    rintro ⟨donee, t⟩ ht
+    cases ctx.block.rules.access <;> simp only
+    all_goals repeat' split
+    all_goals
+      refine Walk.bind (wk_liftMachine (by exact ht) _) ?_
+      intro u hu
+      refine Walk.bind (wk_assertDynamic ctx hu) ?_
+      intro _ hns
+      unfold Frame.State.subtractBalance
+      cases hb : u.world.subtractBalance ctx.recipient _ with
+      | none => trivial
+      | some w =>
+        simp only [Option.map]
+        have hw : WK R (u.withWorld w) := wk_subtractBalance hR hns hu hb
+        split
+        · exact selfdestructRefund_wk
+            (wk_setBalance hR hns (wk_creditBeneficiary hR hns hw _ _ _) _ _) _ _ _
+        · exact wk_creditBeneficiary hR hns hw _ _ _
+  | some state =>
+    simp only [HaltOp.run, hs]
+    apply catchHalt_wk
+    refine Walk.bind (wk_assertDynamic ctx h) ?_
+    intro _ hns
+    refine Walk.bind (wk_liftMachineValue h _) ?_
+    rintro ⟨donee, t⟩ ht
+    refine Walk.bind (Walk.assert (H := WK R) ht) ?_
+    intro _ _
+    split <;> refine Walk.bind (wk_liftMachine (by exact ht) _) ?_ <;>
+      intro u hu <;> refine Walk.bind (wk_liftMachine hu _) ?_ <;> intro v hv
+    all_goals
+      unfold Frame.State.subtractBalance
+      cases hb : v.world.subtractBalance ctx.recipient _ with
+      | none => trivial
+      | some w =>
+        simp only [Option.map]
+        have hw : WK R (v.withWorld w) := wk_subtractBalance hR hns hv hb
+        unfold Frame.State.emitTransferLog
+        repeat' split
+        all_goals exact wk_addBalance hR hns hw _ _
+
+theorem HaltOp.run_wk (ctx : CallContext) (hR : Closed R ctx) {s : Frame.State} (hs : WK R s)
+    (op : Jaune.HaltOp) {e : Frame.Exit} (h : HaltOp.run ctx s op = .ok e) : WK R e.state := by
+  suffices hp : ExitWK R (HaltOp.run ctx s op) by rw [h] at hp; exact hp
+  cases op with
+  | stop => exact hs
+  | selfdestruct => exact selfdestruct_wk _ hR hs
+  | revert | return_ => apply catchHalt_wk; wk_walk
+
+/-- What a message operation's outcome satisfies: every halt and finished state, and a spawned
+child's checkpoint. -/
+def OutcomeWK (R : State → TransientStorage → Prop) : MessageOp.Outcome → Prop
+  | .done x => Walk (WK R) (WK R) x
+  | .spawn child _ => WK R child.checkpoint
+
+theorem OutcomeWK.ofExcept {x : Except (ExceptionalHalt × Frame.State) MessageOp.Outcome}
+    (h : Walk (WK R) (OutcomeWK R) x) : OutcomeWK R (MessageOp.Outcome.ofExcept x) := by
+  cases x <;> exact h
+
+theorem pushZero_wk {s : Frame.State} (h : WK R s) :
+    Walk (WK R) (OutcomeWK R) (do
+      let t ← s.push 0
+      return .done (.ok t)) := by
+  refine Walk.bind (wk_liftMachine h _) ?_
+  intro t ht
+  exact ht
+
+theorem prepareCall.step_wk (ctx : CallContext) (s : Frame.State) (gas : Nat) (value : U256)
+    (caller target codeAddress : Address) (transfersValue isStaticcall : Bool)
+    (inputIndex inputSize outputIndex outputSize : Nat) (code : ByteArray) (disablePrecompiles : Bool)
+    (h : WK R s) :
+    OutcomeWK R (prepareCall.step ctx s gas value caller target codeAddress transfersValue
+      isStaticcall inputIndex inputSize outputIndex outputSize code disablePrecompiles) := by
+  unfold prepareCall.step
+  split
+  · apply OutcomeWK.ofExcept
+    exact pushZero_wk h
+  · exact h
+
+theorem prepareCallAmsterdam.step_wk (ctx : CallContext) (state : StateGasRules)
+    (s : Frame.State) (gas reservoir : Nat) (value : U256) (caller target codeAddress : Address)
+    (transfersValue isStaticcall : Bool) (inputIndex inputSize outputIndex outputSize : Nat)
+    (code : ByteArray) (disablePrecompiles newAccountCharged insufficientBalance : Bool)
+    (h : WK R s) :
+    OutcomeWK R (prepareCallAmsterdam.step ctx state
+      s gas reservoir value caller target codeAddress transfersValue isStaticcall inputIndex
+      inputSize outputIndex outputSize code disablePrecompiles newAccountCharged insufficientBalance) := by
+  unfold prepareCallAmsterdam.step
+  split
+  · apply OutcomeWK.ofExcept
+    cases newAccountCharged <;> exact pushZero_wk h
+  · exact h
+
+theorem prepareCreate.step_wk (ctx : CallContext) (hR : Closed R ctx) (s : Frame.State)
+    (endowment : U256) (address : Address) (offset size : Nat) (h : WK R s) :
+    OutcomeWK R (prepareCreate.step ctx s endowment address offset size) := by
+  unfold prepareCreate.step
+  apply OutcomeWK.ofExcept
+  refine Walk.bind (Walk.assert (H := WK R) h) ?_
+  intro _ _
+  refine Walk.bind (wk_assertDynamic ctx h) ?_
+  intro _ hns
+  dsimp only
+  split
+  · exact pushZero_wk h
+  · split
+    · exact pushZero_wk (wk_incrementNonce hR hns h)
+    · exact wk_incrementNonce hR hns h
+
+theorem prepareCreateAmsterdam.step_wk (ctx : CallContext) (hR : Closed R ctx)
+    (hns : ctx.isStatic = false) (rules : StateGasRules) (s : Frame.State) (endowment : U256)
+    (address : Address) (offset size : Nat) (h : WK R s) :
+    OutcomeWK R (prepareCreateAmsterdam.step ctx rules s endowment address offset size) := by
+  unfold prepareCreateAmsterdam.step
+  apply OutcomeWK.ofExcept
+  dsimp only
+  split
+  · exact pushZero_wk h
+  · split
+    · refine Walk.bind (wk_chargeStateGas _ (by exact h)) ?_
+      intro t ht
+      split
+      · exact pushZero_wk (wk_incrementNonce hR hns ht)
+      · exact wk_incrementNonce hR hns ht
+    · simp only [bind, Except.bind]
+      split
+      · exact pushZero_wk (wk_incrementNonce hR hns h)
+      · exact wk_incrementNonce hR hns h
+
+theorem bind_ok' {ε α β : Type} (a : α) (f : α → Except ε β) :
+    ((Except.ok a : Except ε α) >>= f) = f a := rfl
+
+local macro "wk_message " name:ident " for " op:term : command =>
+  `(theorem $name (ctx : CallContext) (hR : Closed R ctx) (s : Frame.State)
+      (h : WK R s) : OutcomeWK R (MessageOp.step ctx s $op) := by
+    simp only [MessageOp.step]
+    repeat' first
+      | wk_primitive
+      | simp only [pure, Except.pure, Walk.ok_iff, Walk.error_iff]
+      | (with_reducible apply OutcomeWK.ofExcept)
+      | (solve | wk_leaf)
+      | simp only [bind_ok']
+      | dsimp only
+      | split
+    all_goals first
+      | (apply prepareCall.step_wk <;> wk_leaf)
+      | (apply prepareCallAmsterdam.step_wk <;> wk_leaf)
+      | (apply prepareCreate.step_wk <;> wk_leaf)
+      | (apply prepareCreateAmsterdam.step_wk <;> wk_leaf))
+
+wk_message message_call_wk for .call
+wk_message message_callcode_wk for .callcode
+wk_message message_delegatecall_wk for .delegatecall
+wk_message message_staticcall_wk for .staticcall
+wk_message message_create_wk for .create
+wk_message message_create2_wk for .create2
+
+theorem MessageOp.step_wk (ctx : CallContext) (hR : Closed R ctx) (s : Frame.State) (h : WK R s)
+    (op : Jaune.MessageOp) : OutcomeWK R (MessageOp.step ctx s op) := by
+  cases op with
+  | call => exact message_call_wk _ hR _ h
+  | callcode => exact message_callcode_wk _ hR _ h
+  | delegatecall => exact message_delegatecall_wk _ hR _ h
+  | staticcall => exact message_staticcall_wk _ hR _ h
+  | create => exact message_create_wk _ hR _ h
+  | create2 => exact message_create2_wk _ hR _ h
+
+/-- What a step's outcome satisfies. -/
+def StepWK (R : State → TransientStorage → Prop) : Step → Prop
+  | .next _ s => WK R s
+  | .exit e => WK R e.state
+  | .spawn child _ _ => WK R child.checkpoint
+
+theorem Step.ofHalt_wk {pc : Nat} {x} (h : Walk (WK R) (WK R) x) : StepWK R (Step.ofHalt pc x) := by
+  cases x with
+  | error e => cases e; exact h
+  | ok _ => exact h
+
+theorem MessageOp.Outcome.toStep_wk {pc : Nat} {o : MessageOp.Outcome} (h : OutcomeWK R o) :
+    StepWK R (o.toStep pc) := by
+  cases o with
+  | done _ => exact Step.ofHalt_wk h
+  | spawn _ _ => exact h
+
+theorem NextOp.step_wk {r : Frame.Running} (hR : Closed R r.context) (h : WK R r.state)
+    (op : Jaune.NextOp) : StepWK R (NextOp.step r op) := by
+  cases op with
+  | plain p => exact Step.ofHalt_wk (Family.run_wk (PlainOp.family p) (x := ⟨r.pc, r.context, r.state⟩) hR h)
+  | message m => exact MessageOp.Outcome.toStep_wk (MessageOp.step_wk _ hR _ h m)
+  | push xs _ => exact Step.ofHalt_wk (Family.run_wk _ hR h)
+  | dupn imm | swapn imm | exchange imm => exact Step.ofHalt_wk (Family.run_wk _ hR h)
+
+/-- **The step walk.** Every outcome of a step satisfies `R`, for `R` closed under the frame's
+writes. -/
+theorem step_wk {r : Frame.Running} (hR : Closed R r.context) (h : WK R r.state) {out : Step}
+    (hs : step r = .ok out) : StepWK R out := by
+  unfold step at hs
+  split at hs
+  · cases hs; exact h
+  · cases hs; exact NextOp.step_wk hR h _
+  · rename_i j _
+    have hj := JumpOp.runCore_wk r.pc r.context h j
+    unfold JumpOp.run at hs
+    split at hs
+    · rename_i p he; rw [he] at hj; cases hs; cases p; exact hj
+    · rename_i pc s he; rw [he] at hj; cases hs; exact hj
+  · rename_i op _
+    cases he : HaltOp.run r.context r.state op with
+    | error f => rw [he] at hs; cases hs
+    | ok exit => rw [he] at hs; cases hs; exact HaltOp.run_wk _ hR h op he
+
+end Step
+
 end Blanc.Chain
