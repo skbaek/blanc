@@ -72,6 +72,7 @@ import Blanc.Lift.CreationSettle
 import Blanc.Lift.FrameBridge
 import Blanc.Lift.MemFacts
 import Blanc.Lift.Sound
+import Blanc.Lift.SpineOps
 import Blanc.Lift.StepFacts
 import Blanc.Lift.Store
 import Blanc.Lift.StoreKeys
@@ -92,11 +93,13 @@ import Blanc.Lift.UniswapV4.PoolManager.CheckBatch7
 import Blanc.Lift.UniswapV4.PoolManager.CheckBatch8
 import Blanc.Lift.UniswapV4.PoolManager.CheckBatch9
 import Blanc.Lift.UniswapV4.PoolManager.CheckTrie
+import Blanc.Lift.UniswapV4.PoolManager.CodeBridge
 import Blanc.Lift.UniswapV4.PoolManager.HookBoundarySlice
 import Blanc.Lift.UniswapV4.PoolManager.Layout
 import Blanc.Lift.UniswapV4.PoolManager.LayoutBridge
 import Blanc.Lift.UniswapV4.PoolManager.LayoutBridgeSlices
 import Blanc.Lift.UniswapV4.PoolManager.Lift
+import Blanc.Lift.UniswapV4.PoolManager.ManagerOps
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
 import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSlice
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmap

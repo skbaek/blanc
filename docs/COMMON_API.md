@@ -5963,6 +5963,13 @@ every shared module with its own summary and the branches that cite it.
   `keccakTwoWords x y + d`) and the scratch words at `0x00`/`0x20` (`KState`); `checkK`/`entriesK`
   check a per-entry annotation by `decide +kernel`; `SFunc.RunSpine.keys_of_tree` gives every
   store on the spine an accepted key. An untrusted producer writes the annotation.
+- [`Blanc/Lift/SpineOps.lean`](../Blanc/Lift/SpineOps.lean): bound every message and halting
+  operation a stopping lifted frame executes itself. `treeHalts` (the companion of
+  `treeMessages`) and `progOpsP_of_all` turn two `decide +kernel` checks over the certificate
+  into `ProgOpsP pm pl`; `lift_spine_ops` (or `SFunc.RunSpine.spineOps_of_tree` for a sub-run)
+  gives `NodeOpsP pm pl` at every node of the spine. `NoDelegateOrDestruct` (no `SELFDESTRUCT`,
+  `DELEGATECALL`, `CALLCODE`) follows from the `CALL`/`STATICCALL`-only form by
+  `noDelegateOrDestruct_of_nodeOps`.
 
 #### C9.6. I need the calls, child frames and logs of a lifted frame
 
