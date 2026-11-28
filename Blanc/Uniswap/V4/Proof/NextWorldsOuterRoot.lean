@@ -196,7 +196,7 @@ private theorem prepare_top_transient {input : TopLevel.Input} {m : Message} {cp
     dsimp only
     split <;> exact hτ
 
-private theorem topRun_frame_sources {input : TopLevel.Input} {f : Frame} {refund : Nat} {top : Frame.TopRun}
+theorem topRun_frame_sources {input : TopLevel.Input} {f : Frame} {refund : Nat} {top : Frame.TopRun}
     (h : TopLevel.run input = .ok (.frame f refund top)) :
     TopLevel.prepare input = .ok (.frame f.message f.checkpoint refund) ∧ f.runTopWithRoot = .ok top := by
   unfold TopLevel.run at h
@@ -209,7 +209,7 @@ private theorem topRun_frame_sources {input : TopLevel.Input} {f : Frame} {refun
     cases h
     exact ⟨hp, hv⟩
 
-private theorem topSettlement_state (input : TopLevel.Input) (f : Frame) (refund : Nat) (top : Frame.TopRun) :
+theorem topSettlement_state (input : TopLevel.Input) (f : Frame) (refund : Nat) (top : Frame.TopRun) :
     ((TopLevel.Run.frame f refund top).settlement input).state = (resultWorld f top.result).state := by
   unfold TopLevel.Run.settlement
   dsimp only
