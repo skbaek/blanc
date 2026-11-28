@@ -12,27 +12,6 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift Blanc.Lift.WordBits Jaune.WordRepresentation
 
-/-- Jump-free stepping with the world: `cpsW_jump`. -/
-theorem cpsW_jump {c : Cert} {nd : Frame.Run.Node} {jIdx : Nat} {endN : Option Frame.Run.Node}
-    {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {d : U256} {rest : List U256} {mem : Memory}
-    {W : Jaune.World}
-    (hs : SFunc.RunSpine c nd (.jump jIdx) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = d :: rest) (hmem : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = W)
-    (k : ∀ nx g, c.prog[jIdx]? = some g → SFunc.RunSpine c nx g endN → nx.start.context = ctx →
-      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → SpineSeg P Q nx endN) :
-    SpineSeg P Q nd endN := by
-  cases hs with
-  | jump d' hg hop hpn pb hs' =>
-    have hc' := (parentNext_context hpn).trans hctx
-    have hpb := pb.stack_eq
-    rw [hst, List.singleton_append] at hpb
-    have hs1 : _ := (List.cons.inj hpb).2.symm
-    have hm1 : _ := fun j => (congrArg (fun m => m.byteAt j) (PopBurn.memory_eq pb)).trans (hmem j)
-    exact spineSeg_step_non_sstore hop (by intro h; cases h) hpn
-      (k _ _ hg hs' hc' hs1 hm1 ((PopBurn.world_eq pb).trans hw))
-
 /-- **The loop test at `c190`**: `while (!(amountSpecifiedRemaining == 0 ||
 result.sqrtPriceX96 == params.sqrtPriceLimitX96))`. From the header the run either leaves the loop
 (pc `0x5420`) when the remaining amount `s0` is zero or the price at `s11` equals the limit, or
