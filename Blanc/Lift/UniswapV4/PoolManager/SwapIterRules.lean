@@ -155,6 +155,83 @@ def c182Spec : Prop :=
   EntryRule3 t_5c68_c182 (fun _ _ _ => True) fun x y z r =>
     Blanc.CL.FullMath.mulDivRoundingUp x.toNat y.toNat z.toNat = some r.toNat
 
+/-- **`c182` from `c191`**: `mulDivRoundingUp` on the bytes, given the `mulDiv` rule: `c182`
+calls `c191`, reverts on a zero divisor, and adds one when `mulmod` is nonzero, reverting on the
+wrap. -/
+theorem c182_of_c191 (h191 : c191Spec) : c182Spec := by
+  intro nd endN P x y z retA rest mem _ hs hst hm
+  have hc : nd.start.context = nd.start.context := rfl
+  dsimp only [t_5c68_c182] at hs
+  step_cps_all
+  try norm_stack hst
+  refine cps_callNext hs hc hst hm
+    (fun nx g endK hg hs' _ hst' hm' => by
+      rw [show cert.prog[191]? = some t_5943_c191 from rfl] at hg
+      obtain ⟨rfl⟩ := Option.some.inj hg
+      exact h191 nx endK P _ _ _ _ _ mem trivial hs' hst' hm')
+    fun nx mid e he _ _ _ _ hmctx hq hs2 => ?_
+  obtain ⟨r, hr, hst2, hm2⟩ := hq
+  have hs := hs2
+  dsimp only [t_5c76_c182] at hs
+  have hc := hmctx
+  have hst := hst2
+  have hm := hm2
+  step_cps_all
+  try norm_stack hst
+  apply cps_branch hs hc hst hm
+  swap
+  · intro nx _ hs _ _ _
+    exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+  intro nx hz hs hc hst hm
+  have hz0 : z ≠ 0 := U256.eqCheck_eq_zero_iff.mp hz
+  have hz' : z.toNat ≠ 0 := fun h => hz0 (U256.toNat_inj _ _ (by rw [h]; rfl))
+  dsimp only [t_5c7e_c182] at hs
+  refine cpsW_ternary (W := nx.start.state.world) (by decide) rfl hs hc hst hm rfl ?_
+  intro nx hs hc hst hm _
+  have hmm := U256.toNat_mulmod (x := x) (y := y) hz0
+  step_cps_all
+  apply cps_branch hs hc hst hm
+  · intro nx h0 hs hc hst hm
+    dsimp only [t_5c83_c182] at hs
+    apply cps_ret hs hst hm
+    intro mid _ _ hst' hm'
+    refine ⟨r, ?_, hst', hm'⟩
+    have hm0 : x.toNat * y.toNat % z.toNat = 0 := by rw [← hmm, h0]; rfl
+    show Blanc.CL.FullMath.mulDivRoundingUp x.toNat y.toNat z.toNat = some r.toNat
+    unfold Blanc.CL.FullMath.mulDivRoundingUp
+    rw [hr]
+    exact if_pos hm0
+  · intro nx h0 hs hc hst hm
+    have hm0 : x.toNat * y.toNat % z.toNat ≠ 0 := by
+      intro h; apply h0; apply U256.toNat_inj; rw [hmm, h]; rfl
+    dsimp only [t_5c84_c182] at hs
+    step_cps_all
+    apply cps_branch hs hc hst hm
+    · intro nx h1 hs hc hst hm
+      dsimp only [t_5c90_c182] at hs
+      try norm_stack hst
+      apply cps_ret hs hst hm
+      intro mid _ _ hst' hm'
+      refine ⟨_, ?_, hst', hm'⟩
+      have hne : Bytes.toU256 [1] + r ≠ 0 := U256.eqCheck_eq_zero_iff.mp h1
+      have hlt : r.toNat + 1 < 2 ^ 256 := by
+        by_contra hge
+        apply hne
+        apply U256.toNat_inj
+        rw [toNat_add_lt, show (Bytes.toU256 [1]).toNat = 1 by decide]
+        have := U256.toNat_lt r
+        rw [show 1 + r.toNat = 2 ^ 256 by omega]
+        rfl
+      show Blanc.CL.FullMath.mulDivRoundingUp x.toNat y.toNat z.toNat = some _
+      unfold Blanc.CL.FullMath.mulDivRoundingUp
+      rw [hr]
+      show (if x.toNat * y.toNat % z.toNat = 0 then some r.toNat
+        else if r.toNat + 1 < 2 ^ 256 then some (r.toNat + 1) else none) = _
+      rw [if_neg hm0, if_pos hlt, toNat_add_lt, show (Bytes.toU256 [1]).toNat = 1 by decide,
+        Nat.add_comm 1, Nat.mod_eq_of_lt hlt]
+    · intro nx _ hs _ _ _
+      exact spineSeg_noSStore_alwaysHalts (by decide +kernel) (by decide) hs
+
 /-- Clean price and liquidity arguments: two `uint160` prices and a `uint128` liquidity. -/
 def PricesClean (a b L : U256) : Prop := a.toNat < 2 ^ 160 ∧ b.toNat < 2 ^ 160 ∧ L.toNat < 2 ^ 128
 
@@ -193,7 +270,8 @@ def c192Spec : Prop :=
     Blanc.CL.SqrtPriceMath.getNextSqrtPriceFromAmount0RoundingUp p.toNat L.toNat amt.toNat false =
       some r.toNat
 
-/-- The carried callee rules of one iteration of the swap loop, as one bundle. -/
+/-- The carried callee rules of one iteration of the swap loop, as one bundle (`c182` is derived from
+`c191` by `c182_of_c191`). -/
 structure IterRules : Prop where
   c158 : c158Spec
   c177 : c177Spec
@@ -201,7 +279,6 @@ structure IterRules : Prop where
   c179 : c179Spec
   c180 : c180Spec
   c181 : c181Spec
-  c182 : c182Spec
   c183 : c183Spec
   c187 : c187Spec
   c191 : c191Spec
