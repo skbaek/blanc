@@ -6,8 +6,8 @@ import Jaune.Memory
 Generic facts about Jaune's `Memory` read pointwise: the byte at a position (`Memory.byteAt`,
 zero past the backed data) after a write (`byteAt_write`), and a read as the list of bytes at its
 positions (`read_fst`). Written for the PoolManager's creation walk (goal `blanc-uniswap-line-v1`);
-contract-neutral, a hoist candidate for `Blanc/Lift/` (the walk kit's `MemFacts`, which this
-branch lacks, would be its home).
+contract-neutral. These facts are restated here and duplicate the walk kit's
+`Blanc/Lift/MemFacts.lean` (present since the merge), pending the other host's hoist.
 -/
 
 namespace Blanc.Lift

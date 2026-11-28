@@ -12,7 +12,8 @@ The five v4 statements start from a place `p` with
 nothing has used it yet"). The user decided (2026-11-28) that this premise is discharged from the
 manager's creation, not from archive state. This module states, and proves, that in **every**
 history the return boundary of a creation frame at `manager` running `managerCreation` whose
-settlement succeeds is such a place, given what only the creator decides.
+settlement succeeds is such a place, given one hypothesis the creator decides and three that
+follow from an unproved transaction-wide invariant (below).
 
 **The place.** `p` is the `.exit` event of the call site `caller` (a visit of a root's run, Jaune's
 `Frame.Run.Visit`) whose step spawned the creation frame `f` and ran it (`Frame.Run.Node.head` is
@@ -22,30 +23,41 @@ stack `outer` that `History.points` threads to it.
 
 **What is derived** (from the creation itself, in every history): the manager's code at `p` is
 `managerCode` (the constructor returns `returnedRuntime`, the settlement deposits it); every slot
-of its storage below `2^256` other than slot 0 is zero (the creation set-up clears the storage, the
-constructor executes one `SSTORE`, at slot 0); its transient storage at `p` is the creator's at the
-spawn (the constructor executes no `TSTORE`); the creation adds no account to the self-destruct set
-(the constructor executes no `SELFDESTRUCT`, and a child under a zero self-destruct refund starts
-with an empty set); and the creator's frame does not run as the manager (Jaune's collision test runs
-after the creator's nonce increment, on forks without state gas).
+of its storage below `2^256` other than slot 0 is zero (the creation set-up clears the storage, and
+the constructor's run, walked abstractly, leaves every slot but slot 0 of its account zero); its
+transient storage at `p` is the creator's at the spawn (the constructor's run leaves transient
+storage unchanged); the creation adds no account to the self-destruct set (the constructor's run
+leaves the set unchanged, and a child starts with an empty set or the creator's); and the creator's
+frame does not run as the manager (Jaune's collision test runs after the creator's nonce increment,
+on forks without state gas). Slot 0's content is not characterised: the walk treats the stored
+word as unknown, so the owner word is unproved here (`mainnetOwner` is tied to the creation code's
+argument by a `#guard` only); `OwnerOnly` needs no more.
 
-**What is assumed** (the creator's side; each is a fact about the transaction before the spawn or
-about the frames enclosing the creator, which the creation does not decide):
+**What is assumed.** One hypothesis is genuinely the creator's:
 
-* `(tr.pt p).kept = true`: the creator's frame, every frame enclosing it, and the root commit;
+* `(tr.pt p).kept = true`: the creator's frame, every frame enclosing it, and the root commit.
+
+Three hold in every history and are consequences of a transaction-wide invariant nobody has
+proved (on these forks an account with code or a nonzero nonce keeps one until the transaction
+settles, and a frame running as an account with neither spawns nothing; so a frame running as the
+manager before the spawn would have made the collision test fail):
+
 * no frame enclosing the creator runs as the manager;
 * the manager is in neither the creator's self-destruct set at the spawn nor an enclosing open
   site's;
 * the manager's transient storage is empty in the creator's world at the spawn.
 
-The last three hold of every real history (a frame running as an account with no code and nonce
-zero does nothing; an account given code or a nonce in a transaction keeps one until the
-transaction's settlement; so a frame running as the manager before the spawn would have made the
-collision test fail), but that is an invariant of the whole transaction, which Jaune does not state.
+On mainnet they are immediate once the creator is the transaction's root frame.
 
 **Forks.** The creation runs under one of the statements' forks (`Blanc.Chain.forks`: Cancun,
 Prague, Osaka, BPO1, BPO2), the forks without state gas there. Everything but the creator's frame
-clause holds on every fork.
+clause holds on every fork. The fork hypothesis is needed in this form: no lemma ties a frame's
+`context.block.fork` to its kept block's fork (`History.covered` speaks of `KeptBlock.fork`).
+
+**Lemmas owed** (not proved here): the transaction-wide invariant above (Jaune, beside
+`State.Protected` in `AccountWriteFacts.lean`, over a transaction's run); and the fork tie, that
+every frame of a kept block's run has `context.block.fork = kb.fork` (Jaune's run records, or
+`Blanc/Chain/History.lean`).
 -/
 
 namespace Blanc.V4
