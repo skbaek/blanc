@@ -7,7 +7,7 @@ namespace Blanc.Chain
 
 open Jaune
 
-private theorem code_addBalance {a : Address} {s : State} {code : ByteArray}
+theorem code_addBalance {a : Address} {s : State} {code : ByteArray}
     (hsize : code.size ≠ 0) (hc : s.getCode a = code) (b : Address) (v : U256) :
     (s.addBalance b v).getCode a = code := by
   have hn : (s.get a).code.size ≠ 0 := by
@@ -15,7 +15,7 @@ private theorem code_addBalance {a : Address} {s : State} {code : ByteArray}
     rwa [hc]
   exact (State.setBalance_get_protected (Or.inr hn) b _).2.1.trans hc
 
-private theorem sweepStep_keep_code {rules : ForkRules} {s : State} {a : Address} {code : ByteArray}
+theorem sweepStep_keep_code {rules : ForkRules} {s : State} {a : Address} {code : ByteArray}
     (hsize : code.size ≠ 0) (hc : s.getCode a = code) (b : Address) :
     (sweepStep rules s b).getCode a = code := by
   unfold sweepStep
@@ -32,7 +32,7 @@ private theorem sweepStep_keep_code {rules : ForkRules} {s : State} {a : Address
     · exact hc
   · exact hc
 
-private theorem code_scan {α : Type} {a : Address} {s : State} {code : ByteArray}
+theorem code_scan {α : Type} {a : Address} {s : State} {code : ByteArray}
     {f : State → α → State} {xs : List α} (hc : s.getCode a = code)
     (keep : ∀ st x, st.getCode a = code → (f st x).getCode a = code) :
     ∀ t ∈ xs.scanl f s, t.getCode a = code := by
@@ -48,7 +48,7 @@ private theorem code_scan {α : Type} {a : Address} {s : State} {code : ByteArra
     · exact hc
     · exact ih (keep _ _ hc) _ ht
 
-private theorem code_last {α : Type} {a : Address} {s : State} {code : ByteArray}
+theorem code_last {α : Type} {a : Address} {s : State} {code : ByteArray}
     {f : State → α → State} {xs : List α}
     (hc : s.getCode a = code) (keep : ∀ st ∈ xs.scanl f s, st.getCode a = code) :
     ((xs.scanl f s).getLast?.getD s).getCode a = code := by
