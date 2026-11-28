@@ -765,7 +765,7 @@ private theorem balanceDelta_sub_parts {a b c0 c1 : U256}
 def worldPoolStore (w : World) (key : V4.PoolKey) : Blanc.CL.Model.Store Blanc.CL.Model.V4KeyW where
   view := V4.poolView w key
   positions := fun k =>
-    let p : V4.Pos := ⟨key, k.1.owner.toAddress, k.1.lower, k.1.upper, k.1.salt⟩
+    let p : V4.Pos := ⟨key, k.1.owner.toAddress, ⟨k.1.lower, k.2.2.1⟩, ⟨k.1.upper, k.2.2.2.1⟩, k.1.salt.toU256⟩
     ⟨V4.positionLiquidity w p, V4.positionLast w p 0, V4.positionLast w p 1⟩
 
 theorem worldPoolStore_eq_of_storage_eq {w₁ w₂ : World} (key : V4.PoolKey)

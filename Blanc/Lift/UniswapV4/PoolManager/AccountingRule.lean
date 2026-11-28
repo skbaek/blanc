@@ -56,7 +56,7 @@ structure Inv (tok : Address) (R : Token.Reader tok) (w : World) (L : SliceLedge
 `O` dominates `V4.obligations`, I1 yields the F4 solvency inequality. -/
 theorem Inv.obligations_le_of_locked {tok : Address} {R : Token.Reader tok} {w : World}
     {L : SliceLedger} (hinv : L.Inv tok R w) (hD : L.D = 0) (hU : L.U = 0) (hT : L.T = 0)
-    {holders : List Address} {positions : List Pos}
+    {holders : Finset Address} {positions : Finset Pos}
     (hO : (V4.obligations w tok holders positions : ℚ) ≤ L.O) :
     V4.obligations w tok holders positions ≤ R.bal w manager := by
   have hsum : L.sum = L.O := by
