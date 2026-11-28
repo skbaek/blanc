@@ -128,6 +128,18 @@ theorem insideZ_cross {τc τ' T lo hi : Int} (hlh : lo < hi)
   rcases hc with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> subst h1 h2 <;> split_ifs <;>
     first | ring1 | (exfalso; omega)
 
+/-- **A donation-shaped rise**: the growth on one side raised by `c` (wrapping), the tick fixed;
+the growth inside rises by `c` exactly when the tick is in the range. -/
+theorem getFeeGrowthInside_add (τ lo hi : Int) (G c oL oH : Nat) :
+    getFeeGrowthInside τ lo hi ((G + c) % 2 ^ 256) oL oH =
+      (getFeeGrowthInside τ lo hi G oL oH + if lo ≤ τ ∧ τ < hi then c else 0) % 2 ^ 256 := by
+  apply nat_eq_of_cast (getFeeGrowthInside_lt _ _ _ _ _ _) (Nat.mod_lt _ (by norm_num only))
+  rw [getFeeGrowthInside_cast, ZMod.natCast_mod, ZMod.natCast_mod, Nat.cast_add, Nat.cast_add,
+    insideZ_stretch Iff.rfl Iff.rfl, getFeeGrowthInside_cast]
+  by_cases h : lo ≤ τ ∧ τ < hi
+  · rw [if_pos h, if_pos h]
+  · rw [if_neg h, if_neg h, Nat.cast_zero]
+
 /-! ### One step of the specification's loop, read off -/
 
 /-- The next tick clamped to the tick domain (`swapStep`'s `tickNext`). -/
