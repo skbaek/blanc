@@ -958,12 +958,17 @@ SHARED += [
     "CL.Width",
     "Chain.Account",
     "Chain.Ether",
+    "Chain.EtherMoves",
     "Chain.FrameFacts",
     "Chain.HashPremise",
     "Chain.History",
     "Chain.Root",
     "Chain.RunFacts",
+    "Chain.ScanFrames",
+    "Chain.ScanFramesFacts",
     "Chain.Slots",
+    "Chain.SpineBridge",
+    "Chain.SpineBridgeFacts",
     "Chain.TokenPremise",
 ]
 
@@ -1039,6 +1044,10 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.History",
     "Uniswap.V4.Layout",
     "Uniswap.V4.Ledger",
+    "Uniswap.V4.Proof.Book",
+    "Uniswap.V4.Proof.BookFacts",
+    "Uniswap.V4.Proof.Interface",
+    "Uniswap.V4.Proof.Root",
     "Uniswap.V4.Solvency",
     "Uniswap.V4.Witness",
 ]

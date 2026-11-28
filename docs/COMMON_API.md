@@ -2766,6 +2766,24 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   boundary (`subtree_contiguous`), a return boundary follows a call that ran code (`exit_head`),
   no fault in a kept block (`kept_fault_free`), and the last settlement sub-step is the
   transaction's resulting state (`settle_steps`).
+- [`Blanc/Chain/SpineBridge.lean`](../Blanc/Chain/SpineBridge.lean): a frame's spine nodes
+  against the history's places, about any contract: node-level spawn and segment notions (`bare`,
+  `nodeSpawn`, `IsRanCall`, `SegStart`, `SegEnd`, `nodeWorld`, `segPre`), the spine offsets
+  (`spinePos`), and the statements `SpineEventsStatement`, `PlaceInRootStatement`,
+  `SpineBridgeStatement` and `SegmentBridgeStatement`.
+- [`Blanc/Chain/SpineBridgeFacts.lean`](../Blanc/Chain/SpineBridgeFacts.lean): their proofs,
+  `spine_in_events`, `place_in_root`, `spine_bridge` and `segment_bridge` (a segment's places are
+  its spine nodes' visits, its end worlds are `nodeWorld`, and a contract's frames hash
+  `segPre` over it), with `eventsFrom_length` and `spinePos_length`.
+- [`Blanc/Chain/EtherMoves.lean`](../Blanc/Chain/EtherMoves.lean): where any account's ether
+  balance moves (`balOf`): no step but `SELFDESTRUCT` moves a balance (`step_balance`),
+  `SELFDESTRUCT` moves only the donor's and beneficiary's (`selfdestruct_balance`), a frame entry
+  moves only the message's value (`enter_balance`, `enteredWorld_balance`).
+- [`Blanc/Chain/ScanFrames.lean`](../Blanc/Chain/ScanFrames.lean): the token premise's scan stack
+  is a point's open call sites (`Point.openSites`, `ScanFramesStatement`), and no open entry is
+  sited in a frame running as the rooted contract (`ScanQuietStatement`).
+- [`Blanc/Chain/ScanFramesFacts.lean`](../Blanc/Chain/ScanFramesFacts.lean): their proofs,
+  `scan_frames` and `scan_quiet`, through the shape scan (`FScan`, `fstep`, `foldl_shape`).
 
 ## S — state and machine updates
 

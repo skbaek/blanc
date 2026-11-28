@@ -52,12 +52,17 @@ import Blanc.CL.TickMathWord
 import Blanc.CL.Width
 import Blanc.Chain.Account
 import Blanc.Chain.Ether
+import Blanc.Chain.EtherMoves
 import Blanc.Chain.FrameFacts
 import Blanc.Chain.HashPremise
 import Blanc.Chain.History
 import Blanc.Chain.Root
 import Blanc.Chain.RunFacts
+import Blanc.Chain.ScanFrames
+import Blanc.Chain.ScanFramesFacts
 import Blanc.Chain.Slots
+import Blanc.Chain.SpineBridge
+import Blanc.Chain.SpineBridgeFacts
 import Blanc.Chain.TokenPremise
 import Blanc.CodeTrie
 import Blanc.Lift.Abs
@@ -131,5 +136,9 @@ import Blanc.Uniswap.V4.HexJoin
 import Blanc.Uniswap.V4.History
 import Blanc.Uniswap.V4.Layout
 import Blanc.Uniswap.V4.Ledger
+import Blanc.Uniswap.V4.Proof.Book
+import Blanc.Uniswap.V4.Proof.BookFacts
+import Blanc.Uniswap.V4.Proof.Interface
+import Blanc.Uniswap.V4.Proof.Root
 import Blanc.Uniswap.V4.Solvency
 import Blanc.Uniswap.V4.Witness
