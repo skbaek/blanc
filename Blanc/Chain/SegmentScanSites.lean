@@ -1,5 +1,6 @@
 import Blanc.Chain.ScanUndoPlaces
 import Blanc.Chain.PointPairs
+import Blanc.Chain.ScanStep
 
 /-! The concrete scan entry opened by a visit that spawns a child. -/
 
@@ -43,5 +44,47 @@ theorem scan_marker_closed_next {hist : History} {a b : hist.Place} {v : Frame.R
   rw [scanAt_succ _ _ _ _ _ _ _ (getElem?_pt hist b), hc]
   exact ⟨e', he', (congrArg Open.site hcore).trans hsite,
     (congrArg Open.siteCtx hcore).trans hctx, (congrArg Open.sp hcore).trans heSp⟩
+
+/-- Across a non-restored interval with quiet visits in its interior, the last site adds its new
+entry above a suffix of the original stack, with the retained cores unchanged. -/
+theorem scan_interval_core_suffix {hist : History} {a b : hist.Place} (hab : a < b)
+    (m tok : Address) (bal : World → Nat) (start : Nat)
+    (hclear : ∀ j : hist.Place, a < j → j ≤ b → (hist.pt j).restored = false)
+    (hquiet : ∀ j : hist.Place, a < j → j < b → ∃ v, (hist.pt j).visit = some v ∧ spawnOf v = none) :
+    ∃ d T, (scanAt m tok bal start hist.points b.val).stack =
+        (pushedOpen? m tok start (scanBefore m tok bal start hist.points b.val) (hist.pt b) T).toList ++ T ∧
+      T.map Open.core = ((scanAt m tok bal start hist.points a.val).stack.map Open.core).drop d := by
+  let r : hist.Place := ⟨b.val - 1, Nat.lt_of_le_of_lt (Nat.sub_le _ _) b.isLt⟩
+  have hnx : b.val = r.val + 1 := by
+    have h : a.val < b.val := hab
+    dsimp only [r]
+    omega
+  have har : a ≤ r := by
+    have h : a.val < b.val := hab
+    change a.val ≤ r.val
+    omega
+  have hrb : r < b := by change r.val < b.val; omega
+  let pre := scanBefore m tok bal start hist.points b.val
+  have hpre : pre = scanAt m tok bal start hist.points r.val := by
+    dsimp only [pre]
+    rw [hnx, scanBefore_succ]
+  obtain ⟨d, T, hs, hT, _⟩ := arrive_core_suffix m tok bal start pre (hist.pt b) (hclear b hab (le_refl _))
+  have hscan : scanAt m tok bal start hist.points b.val = arrive m tok bal start pre (hist.pt b) :=
+    scanAt_succ _ _ _ _ _ _ _ (getElem?_pt hist b)
+  rw [← hscan] at hs
+  rw [hpre] at hT
+  rcases eq_or_lt_of_le har with rfl | har
+  · exact ⟨d, T, hs, hT⟩
+  obtain ⟨d', T', hs', hT'⟩ := scan_interval_core_suffix har m tok bal start
+    (fun j haj hjr => hclear j haj (le_trans hjr (le_of_lt hrb)))
+    (fun j haj hjr => hquiet j haj (lt_trans hjr hrb))
+  obtain ⟨v, hv, hvS⟩ := hquiet r har hrb
+  unfold pushedOpen? at hs'
+  rw [hv] at hs'
+  dsimp only at hs'
+  rw [hvS, Option.toList_none, List.nil_append] at hs'
+  rw [hs', hT', List.drop_drop] at hT
+  exact ⟨d' + d, T, hs, hT⟩
+termination_by b.val
 
 end Blanc.Chain
