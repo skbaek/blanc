@@ -5981,6 +5981,11 @@ every shared module with its own summary and the branches that cite it.
   `keccakTwoWords x y + d`) and the scratch words at `0x00`/`0x20` (`KState`); `checkK`/`entriesK`
   check a per-entry annotation by `decide +kernel`; `SFunc.RunSpine.keys_of_tree` gives every
   store on the spine an accepted key. An untrusted producer writes the annotation.
+  Its lock-flag companion `checkL`/`entriesL` (`LState`: the same abstraction with two bits about
+  the recipient's transient word at a constant slot, zero and unchanged since the function's
+  entry) gives, by `SFunc.RunSpine.lock_of_tree`, the word zero at every finishing node
+  (`FinLocked`) given that calls keep it zero (`CallsKeep`). `NextOp.Run.transient_eq`: a
+  non-message step other than `TSTORE` keeps the transient storage.
 - [`Blanc/Lift/SpineOps.lean`](../Blanc/Lift/SpineOps.lean): bound every message and halting
   operation a stopping lifted frame executes itself. `treeHalts` (the companion of
   `treeMessages`) and `progOpsP_of_all` turn two `decide +kernel` checks over the certificate

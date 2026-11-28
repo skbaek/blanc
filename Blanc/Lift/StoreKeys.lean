@@ -944,4 +944,583 @@ theorem StoreKeysOk.of_branch {c : Cert} {B : U256} {H : List Bytes} {okS okT : 
     exact storeKeysOk_cons hop (by intro h; cases h) (by intro h; cases h) hpn
       (knz _ d w hw pb (parentNext_context hpn).1 hs')
 
+/-! ### What a step keeps of the transient storage -/
+
+/-- Only `TSTORE` is in the transient-store family. -/
+theorem plainOp_family_transient {op : PlainOp} (h : PlainOp.family op = .store .transient) :
+    op = .tstore := by
+  cases op <;> simp only [PlainOp.family, reduceCtorEq, Family.store.injEq] at h ⊢
+
+/-- A successful step of any family but the transient store keeps the transient storage. -/
+theorem family_run_transient {f : Family} {x : Frame.Running} {s' : Frame.State}
+    (hf : f ≠ .store .transient) (h : f.run x = .ok s') :
+    s'.world.transientStorage = x.state.world.transientStorage := by
+  cases f with
+  | word row => obtain ⟨m, -, rfl⟩ := liftMachine_ok h; rfl
+  | shuffle row => obtain ⟨m, -, rfl⟩ := liftMachine_ok h; rfl
+  | memory row => obtain ⟨m, -, rfl⟩ := liftMachine_ok h; rfl
+  | log row =>
+    have hk := Frame.State.liftLog_keeps x.state (row.step x.context x.state.machine)
+    change x.state.liftLog (row.step x.context x.state.machine) = .ok s' at h
+    rw [h] at hk
+    exact congrArg World.transientStorage hk.1
+  | read row =>
+    have hk := Frame.State.liftRead_keeps x.context.block.rules
+      (row.step x.context.block.rules x.context x.state.readView) x.state
+    change x.state.liftRead x.context.block.rules
+      (row.step x.context.block.rules x.context x.state.readView) = .ok s' at h
+    simp only [h] at hk
+    exact congrArg World.transientStorage hk.1
+  | store kind =>
+    cases kind with
+    | transient => exact absurd rfl hf
+    | persistent =>
+      simp only [Family.run, Frame.State.liftStore] at h
+      split at h
+      · cases h
+      · rename_i m touch hs
+        cases h
+        obtain ⟨key, v, _, -, -, -, -, -, -, -, -, rfl⟩ := SstoreRow.step_ok hs
+        exact Frame.State.applyStoreTouch_transientStorage_ne_transient _ _
+          (fun _ _ h => by cases h) _
+
+/-- **A non-message step other than `TSTORE` keeps the transient storage.** -/
+theorem NextOp.Run.transient_eq {ctx : CallContext} {s s' : Frame.State} {n : NextOp}
+    (hn : ∀ x, n ≠ .message x) (ht : n ≠ .plain .tstore) (run : NextOp.Run ctx s n s') :
+    s'.world.transientStorage = s.world.transientStorage := by
+  cases NodeRun.of_nextOpRun run with
+  | next pc h =>
+    obtain ⟨f, hf, heq⟩ := NextOp.step_family hn ⟨pc, ctx, s⟩
+    rw [heq] at h
+    obtain ⟨hrun, -⟩ := ofHalt_next h
+    refine family_run_transient (fun hfe => ht ?_) hrun
+    subst hfe
+    cases n with
+    | plain op =>
+      simp only [NextOp.family?, Option.some.injEq] at hf
+      rw [plainOp_family_transient hf]
+    | message x => exact absurd rfl (hn x)
+    | _ => simp only [NextOp.family?, Option.some.injEq, reduceCtorEq] at hf
+  | callDone pc hs =>
+    obtain ⟨f, -, heq⟩ := NextOp.step_family hn ⟨pc, ctx, s⟩
+    rw [heq] at hs; exact absurd hs ofHalt_ne_spawn
+  | callRan pc hs =>
+    obtain ⟨f, -, heq⟩ := NextOp.step_family hn ⟨pc, ctx, s⟩
+    rw [heq] at hs; exact absurd hs ofHalt_ne_spawn
+
+/-- `REVERT` never finishes its frame. -/
+theorem revert_not_finished {ctx : CallContext} {s : Frame.State} {ex : Frame.Exit}
+    (h : HaltOp.run ctx s .revert = .ok ex) : Frame.rawFinished (.ok ex) = false := by
+  simp only [HaltOp.run, Frame.Exit.catchHalt] at h
+  split at h
+  · cases h; rfl
+  · rename_i r hr
+    subst h
+    revert hr
+    generalize s.popToNat = a
+    cases a with
+    | error e => intro h; cases h
+    | ok p =>
+      intro h
+      simp only [bind, Except.bind] at h
+      split at h
+      · cases h
+      · split at h
+        · cases h
+        · cases h; rfl
+
+/-! ### A lock flag: the checker of one constant transient word
+
+`checkL` runs the same abstraction alongside two bits about the frame's recipient `R`'s
+transient word at a constant slot `K` (a lock flag): `lk`, the word is zero; `same`, it is the
+value it had when the current internal function was entered. A `TSTORE` at the constant key `K`
+sets `lk` from its value; one at another constant key keeps both; any other `TSTORE` clears both.
+A `TLOAD` of `K` while `lk` reads zero, and `ISZERO` folds a constant, so that a function guarded by
+"revert unless unlocked" is pruned. A message (a call) keeps `lk` (the caller's hypothesis
+`CallsKeep`: a call started with the word zero returns with it zero) and keeps `same` only while
+`lk`. Every finishing leaf (`STOP`, `RETURN`) needs `lk`; every internal return needs `same`, so a
+call keeps both bits. `SFunc.RunSpine.lock_of_tree` is its soundness. -/
+
+/-- The recipient `R`'s transient word at `K`. -/
+def flagOf (R : Address) (K : U256) (s : Frame.State) : U256 :=
+  (s.world.transientStorage.getD R .empty).get K
+
+structure LState : Type where
+  k : KState
+  lk : Bool
+  same : Bool
+deriving DecidableEq
+
+/-- `lk`: the flag is zero; `same`: it is `f0`, its value at the current function's entry. -/
+def LState.Matches (R : Address) (K f0 : U256) (a : LState) (s : Frame.State) : Prop :=
+  (∃ H, a.k.Matches 0 H s) ∧ (a.lk = true → flagOf R K s = 0) ∧
+    (a.same = true → flagOf R K s = f0)
+
+def LState.le (a t : LState) : Bool := a.k.le t.k && (!t.lk || a.lk) && (!t.same || a.same)
+
+theorem LState.Matches.of_le {R : Address} {K f0 : U256} {a t : LState} {s : Frame.State}
+    (h : a.le t = true) (hm : a.Matches R K f0 s) : t.Matches R K f0 s := by
+  simp only [LState.le, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨hk, hl⟩, hs⟩ := h
+  obtain ⟨⟨H, hkm⟩, hl', hs'⟩ := hm
+  refine ⟨⟨H, hkm.of_le hk⟩, fun ht => ?_, fun ht => ?_⟩
+  · rcases hl with hl | hl
+    · rw [hl] at ht; cases ht
+    · exact hl' hl
+  · rcases hs with hs | hs
+    · rw [hs] at ht; cases ht
+    · exact hs' hs
+
+/-- A constant other than `K`. -/
+def SVal.isConstNe (K : U256) : SVal → Bool
+  | .const c => c != K
+  | _ => false
+
+/-- Replace the top word's description. -/
+def KState.setHead (v : SVal) : KState → KState
+  | ⟨_ :: r, m0, m1⟩ => ⟨v :: r, m0, m1⟩
+  | a => a
+
+theorem KState.Matches.setHead {B w : U256} {H : List Bytes} {a : KState} {s : Frame.State}
+    {v : SVal} {rest : List U256} (hm : a.Matches B H s) (hs : s.stack = w :: rest)
+    (hv : v.Matches B H w) : (a.setHead v).Matches B H s := by
+  obtain ⟨⟨S, base, hsb, hf⟩, h0, h1⟩ := hm
+  rcases a with ⟨stk, m0, m1⟩
+  cases hf with
+  | nil => exact ⟨⟨[], base, hsb, .nil⟩, h0, h1⟩
+  | @cons x y xs ys hxy hr =>
+    have hy : y = w := by rw [hsb] at hs; exact (List.cons.inj hs).1
+    subst hy
+    exact ⟨⟨_, base, hsb, .cons hv hr⟩, h0, h1⟩
+
+/-- The abstract effect of one non-jump instruction on the flag's bits. -/
+def lNext (K : U256) (n : NextOp) (a : LState) : Option LState :=
+  match n with
+  | .plain .tstore =>
+    match a.k.stk with
+    | key :: v :: _ => (kNext n a.k).map fun k' =>
+      ⟨k', (key == .const K && v == .const 0) || (key.isConstNe K && a.lk), key.isConstNe K && a.same⟩
+    | _ => none
+  | .plain .tload =>
+    match a.k.stk with
+    | key :: _ => (kNext n a.k).map fun k' =>
+      ⟨if key == .const K && a.lk then k'.setHead (.const 0) else k', a.lk, a.same⟩
+    | _ => none
+  | .plain .iszero =>
+    match a.k.stk with
+    | .const v :: _ => (kNext n a.k).map fun k' => ⟨k'.setHead (.const (U256.eqCheck v 0)), a.lk, a.same⟩
+    | _ => (kNext n a.k).map fun k' => ⟨k', a.lk, a.same⟩
+  | .message _ => (kNext n a.k).map fun k' => ⟨k', a.lk, a.lk && a.same⟩
+  | n => (kNext n a.k).map fun k' => ⟨k', a.lk, a.same⟩
+
+/-- A jump or call target is annotated and its annotation admits the state. -/
+def targetL (ann : List (Option LState)) (k : Nat) (a : LState) : Bool :=
+  match ann[k]? with
+  | some (some t) => a.le t
+  | _ => false
+
+def checkL (es : List Entry) (ann : List (Option LState)) (K : U256) : LState → SFunc → Bool
+  | a, .next n f =>
+    match lNext K n a with
+    | some a' => checkL es ann K a' f
+    | none => false
+  | a, .dest f => checkL es ann K a f
+  | a, .pcAt _ f => checkL es ann K ⟨⟨.top :: a.k.stk, a.k.m0, a.k.m1⟩, a.lk, a.same⟩ f
+  | a, .branch f g =>
+    match a.k.stk with
+    | _ :: c :: r =>
+      (c.jumps? == some true || checkL es ann K ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, a.same⟩ f) &&
+        (c.jumps? == some false || checkL es ann K ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, a.same⟩ g)
+    | _ => false
+  | a, .branchTo f k =>
+    match a.k.stk with
+    | _ :: c :: r =>
+      (c.jumps? == some false || targetL ann k ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, a.same⟩) &&
+        (c.jumps? == some true || checkL es ann K ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, a.same⟩ f)
+    | _ => false
+  | a, .jump k =>
+    match a.k.stk with
+    | _ :: r => targetL ann k ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, a.same⟩
+    | [] => false
+  | a, .callNext k f =>
+    match a.k.stk, es[k]? with
+    | _ :: r, some e =>
+      targetL ann k ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, true⟩ &&
+        checkL es ann K ⟨⟨List.replicate e.rets .top ++ r.drop e.frame.length, .top, .top⟩,
+          a.lk, a.same⟩ f
+    | _, _ => false
+  | a, .last l => a.lk || l == .revert
+  | a, .ret => a.same
+  | _, .undefined => true
+
+/-- Every annotated entry's tree checks from its annotation. -/
+def entriesL (fs : List SFunc) (es : List Entry) (ann : List (Option LState)) (K : U256) : Bool :=
+  (List.range ann.length).all fun k =>
+    match ann[k]? with
+    | some (some a) =>
+      match fs[k]? with
+      | some g => checkL es ann K a g
+      | none => false
+    | _ => true
+
+theorem entriesL_entry {fs : List SFunc} {es : List Entry} {ann : List (Option LState)}
+    {K : U256} {k : Nat} {a : LState} {g : SFunc}
+    (h : entriesL fs es ann K = true) (ha : targetL ann k a = true) (hg : fs[k]? = some g) :
+    ∃ t, a.le t = true ∧ checkL es ann K t g = true := by
+  unfold targetL at ha
+  split at ha
+  · rename_i t ht
+    refine ⟨t, ha, ?_⟩
+    have hk : k < ann.length := (List.getElem?_eq_some_iff.mp ht).1
+    have := List.all_eq_true.mp h k (List.mem_range.mpr hk)
+    simp only [ht, hg] at this
+    exact this
+  · cases ha
+
+/-- Every finishing node (`STOP`, `RETURN`) of `nd`'s spine has the flag zero. -/
+def FinLocked (R : Address) (K : U256) (nd : Frame.Run.Node) : Prop :=
+  ∀ w ∈ Frame.Run.spine nd.run, w.parentNext = none → Frame.rawFinished w.exit = true →
+    flagOf R K w.start.state = 0
+
+/-- Every message (call) node of `nd`'s spine that starts with the flag zero is followed by a node
+with the flag zero. -/
+def CallsKeep (R : Address) (K : U256) (nd : Frame.Run.Node) : Prop :=
+  ∀ w ∈ Frame.Run.spine nd.run,
+    (∃ x, w.start.context.code.getOp w.start.pc = some (.next (.message x))) →
+    flagOf R K w.start.state = 0 → ∀ nx, w.parentNext = some nx → flagOf R K nx.start.state = 0
+
+theorem FinLocked.cons {R : Address} {K : U256} {nd nx : Frame.Run.Node}
+    (hpn : nd.parentNext = some nx) (h : FinLocked R K nx) : FinLocked R K nd := by
+  intro w hw hnone hfin
+  rw [spine_of_parentNext_some hpn] at hw
+  rcases List.mem_cons.mp hw with rfl | hw
+  · rw [hpn] at hnone; cases hnone
+  · exact h w hw hnone hfin
+
+theorem CallsKeep.of_suffix {R : Address} {K : U256} {nd mid : Frame.Run.Node} {P : List Frame.Run.Node}
+    (hP : Frame.Run.spine nd.run = P ++ Frame.Run.spine mid.run) (h : CallsKeep R K nd) :
+    CallsKeep R K mid :=
+  fun w hw => h w (by rw [hP]; exact List.mem_append_right _ hw)
+
+theorem CallsKeep.next {R : Address} {K : U256} {nd nx : Frame.Run.Node}
+    (hpn : nd.parentNext = some nx) (h : CallsKeep R K nd) : CallsKeep R K nx :=
+  h.of_suffix (P := [nd]) (by rw [spine_of_parentNext_some hpn]; rfl)
+
+private theorem lendShift {R : Address} {K f0 : U256} {nd nx : Frame.Run.Node}
+    {endN : Option Frame.Run.Node} (hpn : nd.parentNext = some nx)
+    (hend : ∀ mid, endN = some mid → ∀ P, Frame.Run.spine nd.run = P ++ Frame.Run.spine mid.run →
+      flagOf R K mid.start.state = f0 → FinLocked R K mid) :
+    ∀ mid, endN = some mid → ∀ P, Frame.Run.spine nx.run = P ++ Frame.Run.spine mid.run →
+      flagOf R K mid.start.state = f0 → FinLocked R K mid :=
+  fun mid hm P hP => hend mid hm (nd :: P) (by rw [spine_of_parentNext_some hpn, hP]; rfl)
+
+private theorem lmatches_popBurn {R : Address} {K f0 : U256} {x c : SVal} {r : List SVal}
+    {m0 m1 : SVal} {lk sm : Bool} {d w : U256} {s s' : Frame.State}
+    (hm : LState.Matches R K f0 ⟨⟨x :: c :: r, m0, m1⟩, lk, sm⟩ s) (pb : PopBurn [d, w] s s') :
+    LState.Matches R K f0 ⟨⟨r, m0, m1⟩, lk, sm⟩ s' ∧ ∃ H, c.Matches 0 H w := by
+  obtain ⟨⟨H, hk⟩, hl, hs⟩ := hm
+  obtain ⟨hk', hc⟩ := matches_popBurn hk pb
+  have hf : flagOf R K s' = flagOf R K s := by unfold flagOf; rw [pb.world_eq]
+  exact ⟨⟨⟨H, hk'⟩, fun h => hf.trans (hl h), fun h => hf.trans (hs h)⟩, H, hc⟩
+
+private theorem lmatches_popBurn1 {R : Address} {K f0 : U256} {x : SVal} {r : List SVal}
+    {m0 m1 : SVal} {lk sm : Bool} {d : U256} {s s' : Frame.State}
+    (hm : LState.Matches R K f0 ⟨⟨x :: r, m0, m1⟩, lk, sm⟩ s) (pb : PopBurn [d] s s') :
+    LState.Matches R K f0 ⟨⟨r, m0, m1⟩, lk, sm⟩ s' := by
+  obtain ⟨⟨H, hk⟩, hl, hs⟩ := hm
+  have hf : flagOf R K s' = flagOf R K s := by unfold flagOf; rw [pb.world_eq]
+  exact ⟨⟨H, matches_popBurn1 hk pb⟩, fun h => hf.trans (hl h), fun h => hf.trans (hs h)⟩
+
+private theorem ljumps_zero {c : SVal} (hc : ∃ H, c.Matches 0 H 0) :
+    (c.jumps? == some true) = false := by
+  obtain ⟨H, hc⟩ := hc; exact jumps_zero hc
+
+private theorem ljumps_succ {w : U256} {c : SVal} (hw : w ≠ 0) (hc : ∃ H, c.Matches 0 H w) :
+    (c.jumps? == some false) = false := by
+  obtain ⟨H, hc⟩ := hc; exact jumps_succ hw hc
+
+private theorem flag_of_world {R : Address} {K : U256} {s s' : Frame.State}
+    (h : s'.world.transientStorage = s.world.transientStorage) : flagOf R K s' = flagOf R K s := by
+  unfold flagOf; rw [h]
+
+/-- **One abstract step keeps the flag's bits**, for a step of the recipient `R`'s frame. -/
+theorem lNext_sound {R : Address} {K f0 : U256} {ctx : CallContext} {s s' : Frame.State}
+    {n : NextOp} {a a' : LState} (hk : lNext K n a = some a') (hm : a.Matches R K f0 s)
+    (hR : ctx.recipient = R) (run : NextOp.Run ctx s n s')
+    (hcall : (∃ x, n = .message x) → flagOf R K s = 0 → flagOf R K s' = 0) :
+    a'.Matches R K f0 s' := by
+  obtain ⟨⟨H, hkm⟩, hl, hsm⟩ := hm
+  have plain : ∀ k', kNext n a.k = some k' → (∀ x, n ≠ .message x) → n ≠ .plain .tstore →
+      LState.Matches R K f0 ⟨k', a.lk, a.same⟩ s' := by
+    intro k' hk' hn ht
+    have hf := flag_of_world (R := R) (K := K) (NextOp.Run.transient_eq hn ht run)
+    exact ⟨⟨_, kNext_sound hk' hkm run⟩, fun h => hf.trans (hl h), fun h => hf.trans (hsm h)⟩
+  unfold lNext at hk
+  split at hk
+  · -- tstore
+    split at hk
+    · rename_i key v r hstk
+      simp only [Option.map_eq_some_iff] at hk
+      obtain ⟨k', hk', rfl⟩ := hk
+      have hkm' := kNext_sound hk' hkm run
+      obtain ⟨u, w, R', base, hs, hu, hw, -⟩ := matches_two (hkm.of_stk hstk).1
+      obtain ⟨-, -, -, hset, hne, -⟩ := step_tstore_world hs run
+      rw [hR] at hset hne
+      refine ⟨⟨_, hkm'⟩, fun h => ?_, fun h => ?_⟩
+      · simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+        rcases h with ⟨rfl, rfl⟩ | ⟨hc, h⟩
+        · simp only [SVal.Matches] at hu hw
+          subst hu hw
+          exact hset
+        · cases key with
+          | const c =>
+            simp only [SVal.isConstNe, bne_iff_ne, ne_eq] at hc
+            simp only [SVal.Matches] at hu
+            subst hu
+            unfold flagOf; rw [hne _ (Ne.symm hc)]; exact hl h
+          | _ => simp only [SVal.isConstNe, Bool.false_eq_true] at hc
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨hc, h⟩ := h
+        cases key with
+        | const c =>
+          simp only [SVal.isConstNe, bne_iff_ne, ne_eq] at hc
+          simp only [SVal.Matches] at hu
+          subst hu
+          unfold flagOf; rw [hne _ (Ne.symm hc)]; exact hsm h
+        | _ => simp only [SVal.isConstNe, Bool.false_eq_true] at hc
+    · cases hk
+  · -- tload
+    split at hk
+    · rename_i key r hstk
+      simp only [Option.map_eq_some_iff] at hk
+      obtain ⟨k', hk', rfl⟩ := hk
+      have hkm' := kNext_sound hk' hkm run
+      obtain ⟨⟨S, base, hs0, hf0⟩, -, -⟩ := hkm
+      rw [hstk] at hf0
+      cases hf0 with
+      | @cons _ kk _ S' hkk _ =>
+        have hs : s.stack = kk :: (S' ++ base) := by rw [hs0]; rfl
+        obtain ⟨hst, -, hwld⟩ := step_tload hs run
+        have hf := flag_of_world (R := R) (K := K) (s := s) (s' := s') (by rw [hwld])
+        refine ⟨⟨H ++ opPre (some (.next (.plain .tload))) s, ?_⟩, fun h => hf.trans (hl h), fun h => hf.trans (hsm h)⟩
+        split
+        · rename_i hc
+          simp only [Bool.and_eq_true, beq_iff_eq] at hc
+          obtain ⟨rfl, hlk⟩ := hc
+          simp only [SVal.Matches] at hkk
+          subst hkk
+          refine hkm'.setHead hst ?_
+          simp only [SVal.Matches]
+          rw [hR]; exact (hl hlk)
+        · exact hkm'
+    · cases hk
+  · -- iszero
+    split at hk
+    · rename_i v r hstk
+      simp only [Option.map_eq_some_iff] at hk
+      obtain ⟨k', hk', rfl⟩ := hk
+      have hkm' := kNext_sound hk' hkm run
+      obtain ⟨⟨S, base, hs0, hf0⟩, -, -⟩ := hkm
+      rw [hstk] at hf0
+      cases hf0 with
+      | @cons _ kk _ S' hkk _ =>
+        have hs : s.stack = kk :: (S' ++ base) := by rw [hs0]; rfl
+        obtain ⟨hst, -, hwld⟩ := step_unary (f := (U256.eqCheck · 0)) rfl hs run
+        have hf := flag_of_world (R := R) (K := K) (s := s) (s' := s') (by rw [hwld])
+        refine ⟨⟨_, hkm'.setHead hst ?_⟩, fun h => hf.trans (hl h), fun h => hf.trans (hsm h)⟩
+        simp only [SVal.Matches] at hkk ⊢
+        rw [hkk]
+    · simp only [Option.map_eq_some_iff] at hk
+      obtain ⟨k', hk', rfl⟩ := hk
+      exact plain k' hk' (fun _ h => by cases h) (by intro h; cases h)
+  · -- message
+    rename_i x
+    simp only [Option.map_eq_some_iff] at hk
+    obtain ⟨k', hk', rfl⟩ := hk
+    have hkm' := kNext_sound hk' hkm run
+    refine ⟨⟨_, hkm'⟩, fun h => hcall ⟨x, rfl⟩ (hl h), fun h => ?_⟩
+    simp only [Bool.and_eq_true] at h
+    rw [hcall ⟨x, rfl⟩ (hl h.1), ← hl h.1, hsm h.2]
+  · -- every other instruction
+    rename_i h1 h2 h3 h4
+    simp only [Option.map_eq_some_iff] at hk
+    obtain ⟨k', hk', rfl⟩ := hk
+    exact plain k' hk' (fun x h => h4 x h) h1
+
+/-- **Soundness of the lock-flag checker.** Along the spine of any run of a checked tree of the
+recipient `R`'s frame, from a state its abstract state describes (`f0` the flag's value at the
+current function's entry), every finishing node has the flag zero, provided every call that starts
+with the flag zero returns with it zero (`CallsKeep`); the spine after the tree returns is the
+caller's (`hend`), when the flag is back at `f0`. -/
+theorem SFunc.RunSpine.lock_of_tree {c : Cert} {ann : List (Option LState)} {R : Address}
+    {K : U256} (hent : entriesL c.prog c.entries ann K = true) :
+    ∀ {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node} {a : LState} {f0 : U256},
+    SFunc.RunSpine c nd f endN → checkL c.entries ann K a f = true →
+    nd.start.context.recipient = R → a.Matches R K f0 nd.start.state → CallsKeep R K nd →
+    (∀ mid, endN = some mid → ∀ P, Frame.Run.spine nd.run = P ++ Frame.Run.spine mid.run →
+      flagOf R K mid.start.state = f0 → FinLocked R K mid) →
+    FinLocked R K nd := by
+  intro nd f endN a f0 hs
+  induction hs generalizing a f0 with
+  | zero d hop hpn pb _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x c' r heq
+      obtain ⟨hmr, hcw⟩ := lmatches_popBurn (by rw [← heq]; exact hm) pb
+      simp only [Bool.and_eq_true, ljumps_zero hcw, Bool.false_or] at hf
+      exact FinLocked.cons hpn (ih hf.1 (by rw [(parentNext_context hpn).1]; exact hR) hmr
+        (hc.next hpn) (lendShift hpn hend))
+    · cases hf
+  | succ d w hw hop hpn pb _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x c' r heq
+      obtain ⟨hmr, hcw⟩ := lmatches_popBurn (by rw [← heq]; exact hm) pb
+      simp only [Bool.and_eq_true, ljumps_succ hw hcw, Bool.false_or] at hf
+      exact FinLocked.cons hpn (ih hf.2 (by rw [(parentNext_context hpn).1]; exact hR) hmr
+        (hc.next hpn) (lendShift hpn hend))
+    · cases hf
+  | toZero d hop hpn pb _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x c' r heq
+      obtain ⟨hmr, hcw⟩ := lmatches_popBurn (by rw [← heq]; exact hm) pb
+      simp only [Bool.and_eq_true, ljumps_zero hcw, Bool.false_or] at hf
+      exact FinLocked.cons hpn (ih hf.2 (by rw [(parentNext_context hpn).1]; exact hR) hmr
+        (hc.next hpn) (lendShift hpn hend))
+    · cases hf
+  | toSucc d w hw hg hop hpn pb _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x c' r heq
+      obtain ⟨hmr, hcw⟩ := lmatches_popBurn (by rw [← heq]; exact hm) pb
+      simp only [Bool.and_eq_true, ljumps_succ hw hcw, Bool.false_or] at hf
+      obtain ⟨t, hle, hck⟩ := entriesL_entry hent hf.1 hg
+      exact FinLocked.cons hpn (ih hck (by rw [(parentNext_context hpn).1]; exact hR)
+        (hmr.of_le hle) (hc.next hpn) (lendShift hpn hend))
+    · cases hf
+  | last hop hrun hpn hex =>
+    intro hf _ hm _ _ w hw _ hfin
+    rw [spine_of_parentNext_none hpn, List.mem_singleton] at hw
+    subst hw
+    simp only [checkL, Bool.or_eq_true, beq_iff_eq] at hf
+    rcases hf with hlk | rfl
+    · exact hm.2.1 hlk
+    · rw [hex, revert_not_finished hrun] at hfin; cases hfin
+  | @next nd nx n f endN hAt hrun hpn _ _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i a' hk
+      have hAt' : nd.start.context.code.getOp nd.start.pc = some (.next n) := hAt
+      have hm' := lNext_sound hk hm hR hrun (fun ⟨x, hx⟩ h0 =>
+        hc nd (spine_self_mem nd) ⟨x, by rw [hAt', hx]⟩ h0 nx hpn)
+      exact FinLocked.cons hpn (ih hf (by rw [(parentNext_context hpn).1]; exact hR) hm'
+        (hc.next hpn) (lendShift hpn hend))
+    · cases hf
+  | @dest nd nx f endN hop hpn hb _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    obtain ⟨⟨H, hk⟩, hl, hsm⟩ := hm
+    have hfl : flagOf R K nx.start.state = flagOf R K nd.start.state := by
+      unfold flagOf; rw [hb.world_eq]
+    exact FinLocked.cons hpn (ih hf (by rw [(parentNext_context hpn).1]; exact hR)
+      ⟨⟨H, hk.congr hb.stack_eq (fun j => by rw [hb.memory_eq])⟩, fun h => hfl.trans (hl h),
+        fun h => hfl.trans (hsm h)⟩ (hc.next hpn) (lendShift hpn hend))
+  | jump d hg hop hpn pb _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x r heq
+      obtain ⟨t, hle, hck⟩ := entriesL_entry hent hf hg
+      exact FinLocked.cons hpn (ih hck (by rw [(parentNext_context hpn).1]; exact hR)
+        ((lmatches_popBurn1 (by rw [← heq]; exact hm) pb).of_le hle) (hc.next hpn)
+        (lendShift hpn hend))
+    · cases hf
+  | @ret nd nx d hop hpn pb =>
+    intro hf _ hm _ hend
+    simp only [checkL] at hf
+    have hfl : flagOf R K nx.start.state = flagOf R K nd.start.state := by
+      unfold flagOf; rw [pb.world_eq]
+    exact FinLocked.cons hpn (hend _ rfl [nd] (by rw [spine_of_parentNext_some hpn]; rfl)
+      (hfl.trans (hm.2.2 hf)))
+  | @callHalt nd nx k f g d hg hop hpn pb _ ih =>
+    intro hf hR hm hc _
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x r e heq _
+      simp only [Bool.and_eq_true] at hf
+      obtain ⟨t, hle, hck⟩ := entriesL_entry hent hf.1 hg
+      have hnx := lmatches_popBurn1 (by rw [← heq]; exact hm) pb
+      have hnx' : LState.Matches R K (flagOf R K nx.start.state)
+          ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, true⟩ nx.start.state :=
+        ⟨hnx.1, hnx.2.1, fun _ => rfl⟩
+      exact FinLocked.cons hpn (ih hck (by rw [(parentNext_context hpn).1]; exact hR)
+        (hnx'.of_le hle) (hc.next hpn) (fun _ h => by cases h))
+    · cases hf
+  | @callRet nd nx mid k e f g endN d he hg hop hpn pb hsg hstk _ ih1 ih2 =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    split at hf
+    · rename_i x r e' heq he'
+      rw [he] at he'
+      obtain ⟨rfl⟩ := Option.some.inj he'
+      simp only [Bool.and_eq_true] at hf
+      obtain ⟨t, hle, hck⟩ := entriesL_entry hent hf.1 hg
+      have hnx := lmatches_popBurn1 (by rw [← heq]; exact hm) pb
+      have hfl : flagOf R K nx.start.state = flagOf R K nd.start.state := by
+        unfold flagOf; rw [pb.world_eq]
+      have hnx' : LState.Matches R K (flagOf R K nx.start.state)
+          ⟨⟨r, a.k.m0, a.k.m1⟩, a.lk, true⟩ nx.start.state :=
+        ⟨hnx.1, hnx.2.1, fun _ => rfl⟩
+      have hRnx : nx.start.context.recipient = R := by rw [(parentNext_context hpn).1]; exact hR
+      exact FinLocked.cons hpn (ih1 hck hRnx (hnx'.of_le hle) (hc.next hpn)
+        (fun m hm2 P hP hfm => by
+          obtain ⟨rfl⟩ := Option.some.inj hm2
+          have hmid : LState.Matches R K f0
+              ⟨⟨List.replicate e.rets .top ++ r.drop e.frame.length, .top, .top⟩, a.lk, a.same⟩
+              mid.start.state := by
+            obtain ⟨⟨H, ⟨S, base, hs, hfr⟩, -, -⟩, -, -⟩ := hnx
+            obtain ⟨S1, hS1, hmids⟩ := hstk
+            obtain ⟨S', base', he2, hf2⟩ := forall₂_drop_append e.frame.length hfr (base := base)
+            refine ⟨⟨H, ⟨S1 ++ S', base', by rw [hmids, hs, he2, List.append_assoc], ?_⟩, trivial,
+              trivial⟩, fun h => ?_, fun h => ?_⟩
+            · refine List.rel_append ?_ hf2
+              rw [← hS1]
+              clear hs hmids hS1
+              induction S1 with
+              | nil => exact .nil
+              | cons _ _ ih => exact .cons trivial ih
+            · rw [hfm, hfl]; exact hm.2.1 h
+            · rw [hfm, hfl]; exact hm.2.2 h
+          refine ih2 hf.2 (by rw [hsg.end_context.1]; exact hRnx) hmid
+            ((hc.next hpn).of_suffix hP) (fun mid2 he2 Q hQ => ?_)
+          exact hend mid2 he2 (nd :: (P ++ Q))
+            (by rw [spine_of_parentNext_some hpn, hP, hQ]; simp only [List.cons_append, List.append_assoc])))
+    · cases hf
+  | @pcAt nd nx p f endN hAt hrun hpn _ _ _ ih =>
+    intro hf hR hm hc hend
+    simp only [checkL] at hf
+    have hold := nodeRun_shape (n := .plain .pc) (sh := .pops 0 true) rfl (fun _ h => by cases h)
+      (NodeRun.of_nextOpRun hrun)
+    have hmem := NextOp.Run.byteEq_of_preservesMem (n := .plain .pc) rfl hrun
+    have hfl := flag_of_world (R := R) (K := K)
+      (NextOp.Run.transient_eq (fun _ h => by cases h) (by intro h; cases h) hrun)
+    obtain ⟨⟨H, ⟨S, base, hs, hfa⟩, h0, h1⟩, hl, hsm⟩ := hm
+    obtain ⟨args, rest, hb, hlen, w, hw⟩ := hold
+    rw [List.length_eq_zero_iff] at hlen
+    subst hlen
+    have hm' : LState.Matches R K f0 ⟨⟨.top :: a.k.stk, a.k.m0, a.k.m1⟩, a.lk, a.same⟩
+        nx.start.state :=
+      ⟨⟨H, ⟨_ :: S, base, by rw [hw, ← List.nil_append rest, ← hb, hs]; rfl, .cons trivial hfa⟩,
+        by rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hmem j)]; exact h0,
+        by rw [Memory.wordAt_eq_of_agreeOn (fun j _ _ => hmem j)]; exact h1⟩,
+        fun h => hfl.trans (hl h), fun h => hfl.trans (hsm h)⟩
+    exact FinLocked.cons hpn (ih hf (by rw [(parentNext_context hpn).1]; exact hR) hm'
+      (hc.next hpn) (lendShift hpn hend))
+
 end Blanc.Lift.Keys

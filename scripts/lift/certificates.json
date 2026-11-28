@@ -373,7 +373,9 @@
       "sk": {
         "producer": "scripts/lift/storekeys/swap_keys.py",
         "namespace": "Blanc.Lift.UniswapV4.PoolManager.SwapKeys",
-        "ann": "Blanc/Lift/UniswapV4/PoolManager/SwapKeyAnn.lean"
+        "ann": "Blanc/Lift/UniswapV4/PoolManager/SwapKeyAnn.lean",
+        "check_dir": "Blanc/Lift/UniswapV4/PoolManager/KeyAnn",
+        "parts": 1
       }
     },
     {

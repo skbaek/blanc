@@ -100,11 +100,13 @@ import Blanc.Lift.UniswapV4.PoolManager.CheckBatch9
 import Blanc.Lift.UniswapV4.PoolManager.CheckTrie
 import Blanc.Lift.UniswapV4.PoolManager.CodeBridge
 import Blanc.Lift.UniswapV4.PoolManager.HookBoundarySlice
+import Blanc.Lift.UniswapV4.PoolManager.KeyAnn.CheckLock
 import Blanc.Lift.UniswapV4.PoolManager.KeyWidth
 import Blanc.Lift.UniswapV4.PoolManager.Layout
 import Blanc.Lift.UniswapV4.PoolManager.LayoutBridge
 import Blanc.Lift.UniswapV4.PoolManager.LayoutBridgeSlices
 import Blanc.Lift.UniswapV4.PoolManager.Lift
+import Blanc.Lift.UniswapV4.PoolManager.LockFlag
 import Blanc.Lift.UniswapV4.PoolManager.ManagerOps
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
 import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSlice
