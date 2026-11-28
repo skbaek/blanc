@@ -493,16 +493,21 @@ theorem run_of_jump {r : Frame.Running} {j : JumpOp} {ex : Frame.Exit} (hstops :
   | callRanEnd h =>
     rw [hs] at h; simp only [Except.ok.injEq] at h; unfold Step.ofJump at h; split at h <;> cases h
 
-/-- A stopping run at a halting operation is that operation's exit. -/
+/-- A stopping run at a halting operation is that operation's exit, with no continuation node. -/
 theorem run_of_halt {r : Frame.Running} {l : HaltOp} {ex : Frame.Exit}
     (t : Frame.Run r (.exit (.ok ex))) (hs : step r = (HaltOp.run r.context r.state l).map Step.exit) :
-    HaltOp.run r.context r.state l = .ok ex := by
+    HaltOp.run r.context r.state l = .ok ex ∧
+      Frame.Run.Node.parentNext ⟨r, .ok ex, t⟩ = none := by
   cases t with
   | halt h =>
     rw [hs] at h
     cases hh : HaltOp.run r.context r.state l with
     | error e => rw [hh] at h; cases h
-    | ok e => rw [hh] at h; simp only [Except.map, Except.ok.injEq, Step.exit.injEq] at h; rw [h]
+    | ok e =>
+      rw [hh] at h
+      simp only [Except.map, Except.ok.injEq, Step.exit.injEq] at h
+      rw [h]
+      exact ⟨rfl, rfl⟩
   | next h =>
     rw [hs] at h; cases hh : HaltOp.run r.context r.state l <;> rw [hh] at h <;> cases h
   | callDone h =>
@@ -854,26 +859,263 @@ def StepIn (T : Frame.Run.Node) (ctx : CallContext) (s : Frame.State) (n : NextO
 theorem StepIn.run {T : Frame.Run.Node} {ctx : CallContext} {s s' : Frame.State} {n : NextOp}
     (h : StepIn T ctx s n s') : NextOp.Run ctx s n s' := h.1
 
+theorem parentNext_context {nd nx : Frame.Run.Node} (h : nd.parentNext = some nx) :
+    nx.start.context = nd.start.context ∧ nx.exit = nd.exit := by
+  rcases nd with ⟨⟨pc, ctx, s⟩, out, run⟩
+  cases run <;> simp only [Frame.Run.Node.parentNext, Option.some.injEq, reduceCtorEq] at h
+  all_goals (subst h; exact ⟨rfl, rfl⟩)
+
+/-- Spine-indexed run relation of a certified tree, recording at each node its bytecode opcode,
+parent continuation in `Frame.Run.Node`, step witness, and callee return stack preservation. -/
+inductive SFunc.RunSpine (c : Cert) : Frame.Run.Node → SFunc → Option Frame.Run.Node → Prop
+  | zero {nd nx : Frame.Run.Node} {f g : SFunc} {endN : Option Frame.Run.Node} (d : U256) :
+      nd.start.context.code.getOp nd.start.pc = some (.jump .jumpi) →
+      nd.parentNext = some nx →
+      PopBurn [d, 0] nd.start.state nx.start.state →
+      SFunc.RunSpine c nx f endN →
+      SFunc.RunSpine c nd (.branch f g) endN
+  | succ {nd nx : Frame.Run.Node} {f g : SFunc} {endN : Option Frame.Run.Node} (d w : U256) :
+      w ≠ 0 →
+      nd.start.context.code.getOp nd.start.pc = some (.jump .jumpi) →
+      nd.parentNext = some nx →
+      PopBurn [d, w] nd.start.state nx.start.state →
+      SFunc.RunSpine c nx g endN →
+      SFunc.RunSpine c nd (.branch f g) endN
+  | toZero {nd nx : Frame.Run.Node} {f : SFunc} {k : Nat} {endN : Option Frame.Run.Node}
+      (d : U256) :
+      nd.start.context.code.getOp nd.start.pc = some (.jump .jumpi) →
+      nd.parentNext = some nx →
+      PopBurn [d, 0] nd.start.state nx.start.state →
+      SFunc.RunSpine c nx f endN →
+      SFunc.RunSpine c nd (.branchTo f k) endN
+  | toSucc {nd nx : Frame.Run.Node} {f g : SFunc} {k : Nat} {endN : Option Frame.Run.Node}
+      (d w : U256) :
+      w ≠ 0 →
+      c.prog[k]? = some g →
+      nd.start.context.code.getOp nd.start.pc = some (.jump .jumpi) →
+      nd.parentNext = some nx →
+      PopBurn [d, w] nd.start.state nx.start.state →
+      SFunc.RunSpine c nx g endN →
+      SFunc.RunSpine c nd (.branchTo f k) endN
+  | last {nd : Frame.Run.Node} {l : HaltOp} {ex : Frame.Exit} :
+      HaltOp.At nd.start.context.code nd.start.pc l →
+      HaltOp.run nd.start.context nd.start.state l = .ok ex →
+      nd.parentNext = none →
+      nd.exit = .ok ex →
+      SFunc.RunSpine c nd (.last l) none
+  | next {nd nx : Frame.Run.Node} {n : NextOp} {f : SFunc} {endN : Option Frame.Run.Node} :
+      NextOp.At nd.start.context.code nd.start.pc n →
+      NextOp.Run nd.start.context nd.start.state n nx.start.state →
+      nd.parentNext = some nx →
+      step nd.start = .ok (NextOp.step nd.start n) →
+      SFunc.RunSpine c nx f endN →
+      SFunc.RunSpine c nd (.next n f) endN
+  | dest {nd nx : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node} :
+      nd.start.context.code.getOp nd.start.pc = some (.jump .jumpdest) →
+      nd.parentNext = some nx →
+      Burn nd.start.state nx.start.state →
+      SFunc.RunSpine c nx f endN →
+      SFunc.RunSpine c nd (.dest f) endN
+  | jump {nd nx : Frame.Run.Node} {k : Nat} {f : SFunc} {endN : Option Frame.Run.Node}
+      (d : U256) :
+      c.prog[k]? = some f →
+      nd.start.context.code.getOp nd.start.pc = some (.jump .jump) →
+      nd.parentNext = some nx →
+      PopBurn [d] nd.start.state nx.start.state →
+      SFunc.RunSpine c nx f endN →
+      SFunc.RunSpine c nd (.jump k) endN
+  | ret {nd nx : Frame.Run.Node} (d : U256) :
+      nd.start.context.code.getOp nd.start.pc = some (.jump .jump) →
+      nd.parentNext = some nx →
+      PopBurn [d] nd.start.state nx.start.state →
+      SFunc.RunSpine c nd .ret (some nx)
+  | callHalt {nd nx : Frame.Run.Node} {k : Nat} {f g : SFunc} (d : U256) :
+      c.prog[k]? = some g →
+      nd.start.context.code.getOp nd.start.pc = some (.jump .jump) →
+      nd.parentNext = some nx →
+      PopBurn [d] nd.start.state nx.start.state →
+      SFunc.RunSpine c nx g none →
+      SFunc.RunSpine c nd (.callNext k f) none
+  | callRet {nd nx mid : Frame.Run.Node} {k : Nat} {e : Entry} {f g : SFunc}
+      {endN : Option Frame.Run.Node} (d : U256) :
+      c.entries[k]? = some e →
+      c.prog[k]? = some g →
+      nd.start.context.code.getOp nd.start.pc = some (.jump .jump) →
+      nd.parentNext = some nx →
+      PopBurn [d] nd.start.state nx.start.state →
+      SFunc.RunSpine c nx g (some mid) →
+      (∃ S1, S1.length = e.rets ∧ mid.start.state.stack = S1 ++ nx.start.state.stack.drop e.frame.length) →
+      SFunc.RunSpine c mid f endN →
+      SFunc.RunSpine c nd (.callNext k f) endN
+  | pcAt {nd nx : Frame.Run.Node} {p : Nat} {f : SFunc} {endN : Option Frame.Run.Node} :
+      NextOp.At nd.start.context.code nd.start.pc (.plain .pc) →
+      NextOp.Run nd.start.context nd.start.state (.plain .pc) nx.start.state →
+      nd.parentNext = some nx →
+      step nd.start = .ok (NextOp.step nd.start (.plain .pc)) →
+      NextOp.step ⟨p, nd.start.context, nd.start.state⟩ (.plain .pc) = .next (p + 1) nx.start.state →
+      SFunc.RunSpine c nx f endN →
+      SFunc.RunSpine c nd (.pcAt p f) endN
+
+/-- Whole-frame spine run from entry `0`. -/
+def SProg.RunSpine (c : Cert) (nd : Frame.Run.Node) : Prop :=
+  ∃ f, c.prog[0]? = some f ∧ SFunc.RunSpine c nd f none
+
+theorem SFunc.RunSpine.end_context {c : Cert} {nd mid : Frame.Run.Node} {f : SFunc}
+    (hs : SFunc.RunSpine c nd f (some mid)) :
+    mid.start.context = nd.start.context ∧ mid.exit = nd.exit := by
+  generalize hend : (some mid : Option Frame.Run.Node) = endN at hs
+  induction hs generalizing mid with
+  | zero _ _ hpn _ _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    obtain ⟨ihc, ihe⟩ := ih hend
+    exact ⟨ihc.trans hc, ihe.trans he⟩
+  | succ _ _ _ _ hpn _ _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    obtain ⟨ihc, ihe⟩ := ih hend
+    exact ⟨ihc.trans hc, ihe.trans he⟩
+  | toZero _ _ hpn _ _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    obtain ⟨ihc, ihe⟩ := ih hend
+    exact ⟨ihc.trans hc, ihe.trans he⟩
+  | toSucc _ _ _ _ _ hpn _ _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    obtain ⟨ihc, ihe⟩ := ih hend
+    exact ⟨ihc.trans hc, ihe.trans he⟩
+  | last => cases hend
+  | next _ _ hpn _ _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    obtain ⟨ihc, ihe⟩ := ih hend
+    exact ⟨ihc.trans hc, ihe.trans he⟩
+  | dest _ hpn _ _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    obtain ⟨ihc, ihe⟩ := ih hend
+    exact ⟨ihc.trans hc, ihe.trans he⟩
+  | jump _ _ _ hpn _ _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    obtain ⟨ihc, ihe⟩ := ih hend
+    exact ⟨ihc.trans hc, ihe.trans he⟩
+  | ret _ _ hpn _ =>
+    cases hend
+    exact parentNext_context hpn
+  | callHalt => cases hend
+  | callRet _ _ _ _ hpn _ _ _ _ ih1 ih2 =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    obtain ⟨ihc1, ihe1⟩ := ih1 rfl
+    obtain ⟨ihc2, ihe2⟩ := ih2 hend
+    exact ⟨ihc2.trans (ihc1.trans hc), ihe2.trans (ihe1.trans he)⟩
+  | pcAt _ _ hpn _ _ _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    obtain ⟨ihc, ihe⟩ := ih hend
+    exact ⟨ihc.trans hc, ihe.trans he⟩
+
+theorem SFunc.RunSpine.visitOf {c : Cert} {T nd mid : Frame.Run.Node} {f : SFunc}
+    (hs : SFunc.RunSpine c nd f (some mid)) (hloc : VisitOf T nd) : VisitOf T mid := by
+  generalize hend : (some mid : Option Frame.Run.Node) = endN at hs
+  induction hs generalizing mid with
+  | zero _ _ hpn _ _ ih => exact ih (hloc.next hpn) hend
+  | succ _ _ _ _ hpn _ _ ih => exact ih (hloc.next hpn) hend
+  | toZero _ _ hpn _ _ ih => exact ih (hloc.next hpn) hend
+  | toSucc _ _ _ _ _ hpn _ _ ih => exact ih (hloc.next hpn) hend
+  | last => cases hend
+  | next _ _ hpn _ _ ih => exact ih (hloc.next hpn) hend
+  | dest _ hpn _ _ ih => exact ih (hloc.next hpn) hend
+  | jump _ _ _ hpn _ _ ih => exact ih (hloc.next hpn) hend
+  | ret _ _ hpn _ => cases hend; exact hloc.next hpn
+  | callHalt => cases hend
+  | callRet _ _ _ _ hpn _ _ _ _ ih1 ih2 =>
+    exact ih2 (ih1 (hloc.next hpn) rfl) hend
+  | pcAt _ _ hpn _ _ _ ih => exact ih (hloc.next hpn) hend
+
+private def spineOutcome (ex : Frame.Exit) : Option Frame.Run.Node → Outcome
+  | none => .halted ex
+  | some nx => .returned nx.start.state
+
+theorem SFunc.RunSpine.toRunP {c : Cert} {T nd : Frame.Run.Node} {f : SFunc}
+    {endN : Option Frame.Run.Node} {ex : Frame.Exit}
+    (hs : SFunc.RunSpine c nd f endN) (hloc : VisitOf T nd)
+    (hex : endN = none → nd.exit = .ok ex) :
+    SFunc.RunP (StepIn T) c.prog nd.start.context nd.start.state f (spineOutcome ex endN) := by
+  induction hs with
+  | zero d _ hpn pb _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    have hrun := ih (hloc.next hpn) (fun h => by rw [he, hex h])
+    rw [hc] at hrun
+    exact .zero d pb hrun
+  | succ d w hnz _ hpn pb _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    have hrun := ih (hloc.next hpn) (fun h => by rw [he, hex h])
+    rw [hc] at hrun
+    exact .succ d w hnz pb hrun
+  | toZero d _ hpn pb _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    have hrun := ih (hloc.next hpn) (fun h => by rw [he, hex h])
+    rw [hc] at hrun
+    exact .toZero d pb hrun
+  | toSucc d w hnz hg _ hpn pb _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    have hrun := ih (hloc.next hpn) (fun h => by rw [he, hex h])
+    rw [hc] at hrun
+    exact .toSucc d w hnz hg pb hrun
+  | last _ hrun _ hexNd =>
+    have h' := hex rfl
+    rw [hexNd, Except.ok.injEq] at h'
+    subst h'
+    exact .last hrun
+  | @next nd nx n f endN _ hrun hpn hstep _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    have hin : StepIn T nd.start.context nd.start.state n nx.start.state :=
+      ⟨hrun, nd, hloc, rfl, rfl, hstep, nx, hpn, rfl⟩
+    have htail := ih (hloc.next hpn) (fun h => by rw [he, hex h])
+    rw [hc] at htail
+    exact .next hin htail
+  | dest _ hpn hb _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    have hrun := ih (hloc.next hpn) (fun h => by rw [he, hex h])
+    rw [hc] at hrun
+    exact .dest hb hrun
+  | jump d hf _ hpn pb _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    have hrun := ih (hloc.next hpn) (fun h => by rw [he, hex h])
+    rw [hc] at hrun
+    exact .jump d hf pb hrun
+  | ret d _ hpn pb =>
+    exact .ret d pb
+  | callHalt d hg _ hpn pb _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    have hrun := ih (hloc.next hpn) (fun _ => by rw [he, hex rfl])
+    rw [hc] at hrun
+    exact .callHalt d hg pb hrun
+  | @callRet nd nx mid k e f g endN d _ hg _ hpn pb hr1 _ _ ih1 ih2 =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    obtain ⟨hc1, he1⟩ := hr1.end_context
+    have hr1' := ih1 (hloc.next hpn) (fun h => by cases h)
+    rw [hc] at hr1'
+    have hr2' := ih2 (hr1.visitOf (hloc.next hpn)) (fun h => by rw [he1, he, hex h])
+    rw [hc1, hc] at hr2'
+    exact .callRet d hg pb hr1' hr2'
+  | @pcAt nd nx p f endN _ hrun hpn hstep hpc _ ih =>
+    obtain ⟨hc, he⟩ := parentNext_context hpn
+    have hin : StepIn T nd.start.context nd.start.state (.plain .pc) nx.start.state :=
+      ⟨hrun, nd, hloc, rfl, rfl, hstep, nx, hpn, rfl⟩
+    have htail := ih (hloc.next hpn) (fun h => by rw [he, hex h])
+    rw [hc] at htail
+    exact .pcAt hin hpc htail
+
 /-! ### The recursion -/
 
-/-- The recursion invariant. For a stopping run at a node checked with frame `a` and return
-arity `m`: the node's synthetic run stops with the run's exit, or the current function returns:
-then `.ret` occurs in the frame, the synthetic run returns `s'` whose stack is `S' ++ base` with
-`S'.length = m`, and the rest of the run from `ρ` has strictly fewer own steps. The run is a
-visit of the root run `T`, every lifted step is located in `T` (`StepIn T`), and so is the rest
-of the run after a return. -/
-def NodeClaim (T : Frame.Run.Node) (rules : ForkRules) (code : ByteArray) (c : Cert)
+/-- The recursion invariant for `node_sound_spine`. -/
+def NodeSpineClaim (rules : ForkRules) (code : ByteArray) (c : Cert)
     (ex : Frame.Exit) {r : Frame.Running} (t : Frame.Run r (.exit (.ok ex))) : Prop :=
-  r.context.code = code → r.context.block.rules = rules → VisitOf T ⟨r, .ok ex, t⟩ →
+  r.context.code = code → r.context.block.rules = rules →
   ∀ (m : Nat) (a : List AVal) (f : SFunc) (ρ : U256) (S base : List U256),
     TreeLaw rules f →
     checkNode code c.entries m r.pc a f = true →
     r.state.stack = S ++ base → FrameMatches ρ a S →
-    SFunc.RunP (StepIn T) c.prog r.context r.state f (.halted ex) ∨
+    SFunc.RunSpine c ⟨r, .ok ex, t⟩ f none ∨
     (AVal.ret ∈ a ∧ ∃ (s' : Frame.State) (S' : List U256)
       (t' : Frame.Run ⟨ρ.toNat, r.context, s'⟩ (.exit (.ok ex))),
-      ownSteps t' < ownSteps t ∧ VisitOf T ⟨_, _, t'⟩ ∧
-      SFunc.RunP (StepIn T) c.prog r.context r.state f (.returned s') ∧
+      ownSteps t' < ownSteps t ∧
+      SFunc.RunSpine c ⟨r, .ok ex, t⟩ f (some ⟨⟨ρ.toNat, r.context, s'⟩, .ok ex, t'⟩) ∧
       s'.stack = S' ++ base ∧ S'.length = m)
 
 private theorem popBurn_stack {xs : List U256} {s s' : Frame.State} (h : PopBurn xs s s') :
@@ -886,16 +1128,16 @@ private theorem lane_prog {rules : ForkRules} {c : Cert} (hlaw : ProgMessageLaw 
     {k : Nat} {g : SFunc} (hg : c.prog[k]? = some g) : TreeLaw rules g :=
   hlaw k g hg
 
-theorem node_sound {T : Frame.Run.Node} {rules : ForkRules} {code : ByteArray} {c : Cert} {ex : Frame.Exit} (hc : Cert.Checked code c)
-    (hstops : Stops ex) (hlaw : ProgMessageLaw rules c.prog) :
+theorem node_sound_spine {rules : ForkRules} {code : ByteArray} {c : Cert} {ex : Frame.Exit}
+    (hc : Cert.Checked code c) (hstops : Stops ex) (hlaw : ProgMessageLaw rules c.prog) :
     ∀ (N : Nat) {r : Frame.Running} (t : Frame.Run r (.exit (.ok ex))), ownSteps t < N →
-      NodeClaim T rules code c ex t
+      NodeSpineClaim rules code c ex t
   | 0, _, _, hN => absurd hN (Nat.not_lt_zero _)
   | N + 1, r, t, hN => by
     have IH : ∀ {r' : Frame.Running} (t' : Frame.Run r' (.exit (.ok ex))),
-        ownSteps t' < ownSteps t → NodeClaim T rules code c ex t' :=
-      fun t' h => node_sound hc hstops hlaw N t' (by omega)
-    intro hcode hrules hloc m a f ρ S base hlane hcheck hs hm
+        ownSteps t' < ownSteps t → NodeSpineClaim rules code c ex t' :=
+      fun t' h => node_sound_spine hc hstops hlaw N t' (by omega)
+    intro hcode hrules m a f ρ S base hlane hcheck hs hm
     cases f with
     | next n f =>
       simp only [checkNode, Bool.and_eq_true] at hcheck
@@ -912,16 +1154,15 @@ theorem node_sound {T : Frame.Run.Node} {rules : ForkRules} {code : ByteArray} {
           rw [hrules]
           exact treeLaw_next hlane
         obtain ⟨S', hs', hm'⟩ := absNext_sound hl.1 ha hm hs hrun
-        have hin : StepIn T r.context r.state n s' :=
-          ⟨hrun.toNextOpRun, _, hloc, rfl, rfl, step_of_next hop, _, hpn, rfl⟩
-        rcases IH rest hlt hcode hrules (hloc.next hpn) m a' f ρ S' base hl.2 hrest hs' hm' with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
-        · exact .inl (.next hin h)
-        · exact .inr ⟨ret_mem_of_absNext ha hret, s'', S'', t', by omega, hl', .next hin hr, hs'', hlen⟩
+        rcases IH rest hlt hcode hrules m a' f ρ S' base hl.2 hrest hs' hm' with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+        · exact .inl (.next hop hrun.toNextOpRun hpn (step_of_next hop) h)
+        · exact .inr ⟨ret_mem_of_absNext ha hret, s'', S'', t', by omega, .next hop hrun.toNextOpRun hpn (step_of_next hop) hr, hs'', hlen⟩
     | last l =>
       simp only [checkNode] at hcheck
       have hop : HaltOp.At r.context.code r.pc l := by
         show r.context.code.getOp r.pc = _; rw [hcode]; exact getOp_of_haltAt hcheck
-      exact .inl (.last (run_of_halt t (step_of_halt hop)))
+      obtain ⟨hlr, hpn⟩ := run_of_halt t (step_of_halt hop)
+      exact .inl (.last hop hlr hpn rfl)
     | dest f =>
       simp only [checkNode, Bool.and_eq_true] at hcheck
       obtain ⟨hat, hrest⟩ := hcheck
@@ -932,9 +1173,9 @@ theorem node_sound {T : Frame.Run.Node} {rules : ForkRules} {code : ByteArray} {
       have hs' : r'.state.stack = S ++ base := by rw [burn_stack hb, hs]
       rw [← hpc] at hrest
       have hlane' : TreeLaw rules f := hlane
-      rcases IH rest hlt hcode hrules (hloc.next hpn) m a f ρ S base hlane' hrest hs' hm with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
-      · exact .inl (.dest hb h)
-      · exact .inr ⟨hret, s'', S'', t', by omega, hl', .dest hb hr, hs'', hlen⟩
+      rcases IH rest hlt hcode hrules m a f ρ S base hlane' hrest hs' hm with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+      · exact .inl (.dest hop hpn hb h)
+      · exact .inr ⟨hret, s'', S'', t', by omega, .dest hop hpn hb hr, hs'', hlen⟩
     | branch f g =>
       simp only [checkNode] at hcheck
       match a, hm, hcheck with
@@ -966,18 +1207,18 @@ theorem node_sound {T : Frame.Run.Node} {rules : ForkRules} {code : ByteArray} {
                 · exact h
               simp only [↓reduceIte] at hpc
               rw [← hpc] at hf'
-              rcases IH rest hlt hcode hrules (hloc.next hpn) m a' f ρ S0 base hlf hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
-              · exact .inl (.zero tv pb h)
-              · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, hl', .zero tv pb hr, hs'', hlen⟩
+              rcases IH rest hlt hcode hrules m a' f ρ S0 base hlf hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+              · exact .inl (.zero tv hop hpn pb h)
+              · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, .zero tv hop hpn pb hr, hs'', hlen⟩
             · have hg' : checkNode code c.entries m tv.toNat a' g = true := by
                 rcases hg with h | h
                 · cases v <;> simp_all only [AVal.jumps?, Bool.true_and, List.cons_append, ↓reduceIte, Option.some.injEq, bne_iff_ne, ne_eq, AVal.Matches, bne_eq_false_iff_eq, not_true_eq_false, reduceCtorEq, false_or]
                 · exact h
               simp only [hw, ↓reduceIte] at hpc
               rw [← hpc] at hg'
-              rcases IH rest hlt hcode hrules (hloc.next hpn) m a' g ρ S0 base hlg hg' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
-              · exact .inl (.succ tv w2 hw pb h)
-              · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, hl', .succ tv w2 hw pb hr, hs'', hlen⟩
+              rcases IH rest hlt hcode hrules m a' g ρ S0 base hlg hg' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+              · exact .inl (.succ tv w2 hw hop hpn pb h)
+              · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, .succ tv w2 hw hop hpn pb hr, hs'', hlen⟩
       | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | [_], _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .ret :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
@@ -1016,19 +1257,19 @@ theorem node_sound {T : Frame.Run.Node} {rules : ForkRules} {code : ByteArray} {
                 simp only [↓reduceIte] at hpc
                 rw [← hpc] at hf'
                 have hlf : TreeLaw rules f := hlane
-                rcases IH rest hlt hcode hrules (hloc.next hpn) m a' f ρ S0 base hlf hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
-                · exact .inl (.toZero tv pb h)
-                · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, hl', .toZero tv pb hr, hs'', hlen⟩
+                rcases IH rest hlt hcode hrules m a' f ρ S0 base hlf hf' hs' hm0 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+                · exact .inl (.toZero tv hop hpn pb h)
+                · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq, hret, or_true], s'', S'', t', by omega, .toZero tv hop hpn pb hr, hs'', hlen⟩
               · simp only [hw, ↓reduceIte] at hpc
                 obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
                 have hcg := hc k e g hes hg
                 rw [herets, hepc, ← hpc] at hcg
-                rcases IH rest hlt hcode hrules (hloc.next hpn) m e.frame g ρ S0 base (lane_prog hlaw hg) hcg hs'
-                    (frameMatches_gotoCompat hgoto hm0) with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
-                · exact .inl (.toSucc tv w2 hw hg pb h)
+                rcases IH rest hlt hcode hrules m e.frame g ρ S0 base (lane_prog hlaw hg) hcg hs'
+                    (frameMatches_gotoCompat hgoto hm0) with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+                · exact .inl (.toSucc tv w2 hw hg hop hpn pb h)
                 · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq,
-                  ret_mem_of_gotoCompat hgoto hret, or_true], s'', S'', t', by omega, hl',
-                    .toSucc tv w2 hw hg pb hr, hs'', hlen⟩
+                  ret_mem_of_gotoCompat hgoto hret, or_true], s'', S'', t', by omega,
+                    .toSucc tv w2 hw hg hop hpn pb hr, hs'', hlen⟩
         | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | [_], _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
@@ -1059,12 +1300,12 @@ theorem node_sound {T : Frame.Run.Node} {rules : ForkRules} {code : ByteArray} {
             obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
             have hcg := hc k e g hes hg
             rw [herets, hepc, ← hpc] at hcg
-            rcases IH rest hlt hcode hrules (hloc.next hpn) m e.frame g ρ S0 base (lane_prog hlaw hg) hcg hs'
-                (frameMatches_gotoCompat hgoto hm0) with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
-            · exact .inl (.jump tv hg pb h)
+            rcases IH rest hlt hcode hrules m e.frame g ρ S0 base (lane_prog hlaw hg) hcg hs'
+                (frameMatches_gotoCompat hgoto hm0) with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+            · exact .inl (.jump tv hg hop hpn pb h)
             · exact .inr ⟨by simp only [List.mem_cons, reduceCtorEq,
-              ret_mem_of_gotoCompat hgoto hret, or_true], s'', S'', t', by omega, hl',
-                .jump tv hg pb hr, hs'', hlen⟩
+              ret_mem_of_gotoCompat hgoto hret, or_true], s'', S'', t', by omega,
+                .jump tv hg hop hpn pb hr, hs'', hlen⟩
         | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
@@ -1099,9 +1340,9 @@ theorem node_sound {T : Frame.Run.Node} {rules : ForkRules} {code : ByteArray} {
             | none =>
               rw [hidx] at hcall
               obtain ⟨sf, sr, rfl, hmf, -⟩ := frameMatches_callCompat hcall hm0
-              rcases IH rest hlt hcode hrules (hloc.next hpn) e.rets e.frame g 0 sf (sr ++ base) (lane_prog hlaw hg) hcg
+              rcases IH rest hlt hcode hrules e.rets e.frame g 0 sf (sr ++ base) (lane_prog hlaw hg) hcg
                   (by rw [hs']; simp only [List.append_assoc]) hmf with h | ⟨hret, -⟩
-              · exact .inl (.callHalt tv hg pb h)
+              · exact .inl (.callHalt tv hg hop hpn pb h)
               · exact absurd hret (ret_not_mem_of_findIdx_none hidx)
             | some i =>
               rw [hidx] at hcall
@@ -1110,18 +1351,21 @@ theorem node_sound {T : Frame.Run.Node} {rules : ForkRules} {code : ByteArray} {
               · rename_i rr _
                 simp only [Bool.and_eq_true] at hcall
                 obtain ⟨hcc, hcont⟩ := hcall
-                obtain ⟨sf, sr, rfl, hmf, hmr⟩ := frameMatches_callCompat hcc hm0
-                rcases IH rest hlt hcode hrules (hloc.next hpn) e.rets e.frame g rr sf (sr ++ base) (lane_prog hlaw hg) hcg
-                    (by rw [hs']; simp only [List.append_assoc]) hmf with h | ⟨-, s1, S1, t1, hlt1, hl1, hr1, hs1, hlen1⟩
-                · exact .inl (.callHalt tv hg pb h)
+                obtain ⟨sf, sr, hsfsr, hmf, hmr⟩ := frameMatches_callCompat hcc hm0
+                rw [hsfsr] at hm0
+                rcases IH rest hlt hcode hrules e.rets e.frame g rr sf (sr ++ base) (lane_prog hlaw hg) hcg
+                    (by rw [hs', hsfsr]; simp only [List.append_assoc]) hmf with h | ⟨-, s1, S1, t1, hlt1, hr1, hs1, hlen1⟩
+                · exact .inl (.callHalt tv hg hop hpn pb h)
                 · have hm2 : FrameMatches ρ (List.replicate e.rets .unk ++ a'.drop e.frame.length)
                       (S1 ++ sr) := by
                     rw [← hlen1]
                     exact List.rel_append (frameMatches_unk_length S1) hmr
-                  rcases IH t1 (by omega) hcode hrules hl1 m _ (.dest f0) ρ (S1 ++ sr) base hlf hcont
-                      (by rw [hs1]; simp only [List.append_assoc]) hm2 with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
-                  · exact .inl (.callRet tv hg pb hr1 h)
-                  · refine .inr ⟨?_, s'', S'', t', by omega, hl', .callRet tv hg pb hr1 hr, hs'', hlen⟩
+                  have hmidStack : s1.stack = S1 ++ r'.state.stack.drop e.frame.length := by
+                    rw [hs1, hs', hsfsr, List.append_assoc, hmf.length, List.drop_left]
+                  rcases IH t1 (by omega) hcode hrules m _ (.dest f0) ρ (S1 ++ sr) base hlf hcont
+                      (by rw [hs1]; simp only [List.append_assoc]) hm2 with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+                  · exact .inl (.callRet tv hes hg hop hpn pb hr1 ⟨S1, hlen1, hmidStack⟩ h)
+                  · refine .inr ⟨?_, s'', S'', t', by omega, .callRet tv hes hg hop hpn pb hr1 ⟨S1, hlen1, hmidStack⟩ hr, hs'', hlen⟩
                     rcases List.mem_append.mp hret with h | h
                     · simp only [List.mem_replicate, ne_eq, reduceCtorEq, and_false] at h
                     · exact List.mem_cons_of_mem _ (List.mem_of_mem_drop h)
@@ -1160,7 +1404,7 @@ theorem node_sound {T : Frame.Run.Node} {rules : ForkRules} {code : ByteArray} {
             rw [hs] at this
             simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using
               this.symm
-          refine .inr ⟨List.mem_cons_self, st', S0, rest, hlt, hloc.next hpn, .ret ρ pb, hs', ?_⟩
+          refine .inr ⟨List.mem_cons_self, st', S0, rest, hlt, .ret ρ hop hpn pb, hs', ?_⟩
           rw [← hlen]; exact (FrameMatches.length hm0).symm
       | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
       | .const _ :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
@@ -1176,13 +1420,11 @@ theorem node_sound {T : Frame.Run.Node} {rules : ForkRules} {code : ByteArray} {
         · exact h
         · exact absurd h ofHalt_ne_spawn
       have hs' : s'.stack = r.pc.toU256 :: S ++ base := by rw [pc_step_stack hstep', hs]; rfl
-      have hin : StepIn T r.context r.state (.plain .pc) s' :=
-        ⟨hrun.toNextOpRun, _, hloc, rfl, rfl, step_of_next hop, _, hpn, rfl⟩
       have hlane' : TreeLaw rules f := hlane
-      rcases IH rest hlt hcode hrules (hloc.next hpn) m _ f ρ (r.pc.toU256 :: S) base hlane' hrest hs'
-          (List.Forall₂.cons rfl hm) with h | ⟨hret, s'', S'', t', hlt', hl', hr, hs'', hlen⟩
-      · exact .inl (.pcAt hin hstep' h)
-      · refine .inr ⟨?_, s'', S'', t', by omega, hl', .pcAt hin hstep' hr, hs'', hlen⟩
+      rcases IH rest hlt hcode hrules m _ f ρ (r.pc.toU256 :: S) base hlane' hrest hs'
+          (List.Forall₂.cons rfl hm) with h | ⟨hret, s'', S'', t', hlt', hr, hs'', hlen⟩
+      · exact .inl (.pcAt hop hrun.toNextOpRun hpn (step_of_next hop) hstep' h)
+      · refine .inr ⟨?_, s'', S'', t', by omega, .pcAt hop hrun.toNextOpRun hpn (step_of_next hop) hstep' hr, hs'', hlen⟩
         simpa only [List.mem_cons, reduceCtorEq, false_or] using hret
     | undefined =>
       simp only [checkNode, Option.isNone_iff_eq_none] at hcheck
@@ -1195,6 +1437,29 @@ theorem node_sound {T : Frame.Run.Node} {rules : ForkRules} {code : ByteArray} {
 theorem progNoMessage_of_all {fs : List SFunc} (h : fs.all treeNoMessage = true) :
     ProgNoMessage fs :=
   fun _ _ hg => List.all_eq_true.mp h _ (List.mem_of_getElem? hg)
+
+/-- **The lifting theorem on the frame spine.** A stopping run `t` of certified bytes from pc `0`
+is a spine-indexed synthetic run `SProg.RunSpine c ⟨r, .ok ex, t⟩`. -/
+theorem lift_sound_spine {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
+    {r : Frame.Running} (hlaw : ProgMessageLaw r.context.block.rules c.prog)
+    {ex : Frame.Exit} (hcode : r.context.code = code) (hpc : r.pc = 0)
+    (hstops : Stops ex) (t : Frame.Run r (.exit (.ok ex))) :
+    SProg.RunSpine c ⟨r, .ok ex, t⟩ := by
+  cases c with
+  | nil => simp only [Cert.check, List.all_nil, Bool.and_true, Bool.false_eq_true] at hc
+  | cons p c' =>
+    rcases p with ⟨e, f⟩
+    have hstart : e.pc = 0 ∧ e.frame = [] := by
+      simp only [Cert.check, Bool.and_eq_true, beq_iff_eq, List.beq_nil_eq,
+        List.isEmpty_iff] at hc
+      exact hc.1
+    have hck := Cert.checked_of_check hc 0 e f rfl rfl
+    rw [hstart.1, hstart.2, ← hpc] at hck
+    have hlane : TreeLaw r.context.block.rules f := lane_prog hlaw (k := 0) rfl
+    rcases node_sound_spine (Cert.checked_of_check hc) hstops hlaw (ownSteps t + 1) t (by omega)
+        hcode rfl e.rets [] f 0 [] r.state.stack hlane hck rfl .nil with h | ⟨hret, -⟩
+    · exact ⟨f, rfl, h⟩
+    · simp only [List.not_mem_nil] at hret
 
 /-- **The lifting theorem, located.** A run `t` of certified bytes from pc `0` that stops
 (finishes or reverts), and that is a visit of a run `T` (any frame at any depth of `T`, or `T`
@@ -1209,21 +1474,8 @@ theorem lift_sound_in {code : ByteArray} {c : Cert} (hc : Cert.check code c = tr
     {ex : Frame.Exit} (hcode : r.context.code = code) (hpc : r.pc = 0)
     (hstops : Stops ex) (t : Frame.Run r (.exit (.ok ex))) (hloc : VisitOf T ⟨r, .ok ex, t⟩) :
     SProg.RunP (StepIn T) c.prog r.context r.state ex := by
-  cases c with
-  | nil => simp only [Cert.check, List.all_nil, Bool.and_true, Bool.false_eq_true] at hc
-  | cons p c' =>
-    rcases p with ⟨e, f⟩
-    have hstart : e.pc = 0 ∧ e.frame = [] := by
-      simp only [Cert.check, Bool.and_eq_true, beq_iff_eq, List.beq_nil_eq,
-        List.isEmpty_iff] at hc
-      exact hc.1
-    have hck := Cert.checked_of_check hc 0 e f rfl rfl
-    rw [hstart.1, hstart.2, ← hpc] at hck
-    have hlane : TreeLaw r.context.block.rules f := lane_prog hlaw (k := 0) rfl
-    rcases node_sound (Cert.checked_of_check hc) hstops hlaw (ownSteps t + 1) t (by omega) hcode
-        rfl hloc e.rets [] f 0 [] r.state.stack hlane hck rfl .nil with h | ⟨hret, -⟩
-    · exact ⟨f, rfl, h⟩
-    · simp only [List.not_mem_nil] at hret
+  obtain ⟨f, hf, hspine⟩ := lift_sound_spine hc hlaw hcode hpc hstops t
+  exact ⟨f, hf, hspine.toRunP hloc (fun _ => rfl)⟩
 
 /-- `lift_sound_in` with the run itself as the root: every lifted step is the first step of one
 of the run's own visits. -/
