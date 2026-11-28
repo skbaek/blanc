@@ -566,6 +566,33 @@ theorem not_honestOn_of_check {hist : History} {pts : List Point} (hpts : hist.p
   simp only [List.length_nil, List.foldl_nil] at this
   rw [this] at h; cases h
 
+/-- **The manager's hash premise over a set**, from the check over a list with the same members. -/
+theorem hashesApart_of_check {hist : History} {p q : hist.Place} {L : List Bytes} {F : Finset Bytes}
+    (hm : ∀ x, x ∈ L ↔ x ∈ F)
+    (h : tableApartB (wordTable (spanPre manager hist p q ++ L ++ constantPres)) plainSlots = true) :
+    HashesApart hist p q F := by
+  obtain ⟨h1, h2⟩ := slotsApart_of_check h
+  have hP : ∀ x, x ∈ spanPre manager hist p q ++ F.toList ++ constantPres →
+      x ∈ spanPre manager hist p q ++ L ++ constantPres := by
+    intro x hx
+    simp only [List.mem_append, Finset.mem_toList] at hx ⊢
+    rcases hx with (hx | hx) | hx
+    · exact Or.inl (Or.inl hx)
+    · exact Or.inl (Or.inr ((hm x).2 hx))
+    · exact Or.inr hx
+  exact ⟨fun x hx y hy i hi j hj he => h1 x (hP x hx) y (hP y hy) i hi j hj he,
+    fun x hx i hi n hn => h2 x (hP x hx) i hi n hn⟩
+
+/-- The listed preimages of one holder and one position, as a list. -/
+def listedPreList (c h : Address) (x : Pos) : List Bytes :=
+  feesPre c :: claimInnerPre h :: claimOuterPre h c :: x.readPre
+
+theorem mem_listedPreList (c h : Address) (x : Pos) (y : Bytes) :
+    y ∈ listedPreList c h x ↔ y ∈ listedPre c {h} {x} := by
+  unfold listedPreList listedPre
+  simp only [List.mem_cons, Finset.mem_insert, Finset.mem_union, Finset.mem_biUnion, Finset.mem_singleton,
+    List.mem_toFinset, exists_eq_left, or_assoc]
+
 /-! ### Ticks, ether -/
 
 def ticksB (pts : List Point) (key : PoolKey) (lo hi : Int) (a b : Nat) : Bool :=
@@ -573,8 +600,8 @@ def ticksB (pts : List Point) (key : PoolKey) (lo hi : Int) (a b : Nat) : Bool :
     (decide (0 < (tickInfo pt.world key lo).liquidityGross) && decide (0 < (tickInfo pt.world key hi).liquidityGross))
 
 theorem ticks_of_check {hist : History} {pts : List Point} (hpts : hist.points = pts) (key : PoolKey)
-    (lo hi : Int) (r₁ r₂ : hist.Place) (h : ticksB pts key lo hi r₁.val r₂.val = true) :
-    TicksInitialisedBetween hist key lo hi r₁ r₂ := by
+    (rg : TickRange) (r₁ r₂ : hist.Place) (h : ticksB pts key rg.lo rg.hi r₁.val r₂.val = true) :
+    TicksInitialisedBetween hist key rg r₁ r₂ := by
   intro r h1 h2 hk
   have hr : r.val < pts.length := hpts ▸ r.isLt
   have hm : (pts[r.val], r.val) ∈ pts.zipIdx := by
@@ -596,14 +623,14 @@ theorem etherBelow_of {hist : History} {pts : List Point} (hpts : hist.points = 
 
 /-! ### Values of the statements' terms over the computed points -/
 
-def creditsOn (pts : List Point) (key : PoolKey) (i : Fin 2) (p r₁ r₂ : Nat) :
+def creditsOn (pts : List Point) (key : PoolKey) (i : Side) (p r₁ r₂ : Nat) :
     Blanc.CL.Outcome (List Credit) :=
   seqOutcomes (((pts.zipIdx).filter fun (pt, j) =>
       decide (p ≤ j) && decide (UpdatesBetween pts r₁ r₂ j pt)).map fun (pt, j) =>
     frameCredits pts key i j pt)
 
 theorem credits_eq {hist : History} {pts : List Point} (hpts : hist.points = pts) (key : PoolKey)
-    (i : Fin 2) (p r₁ r₂ : hist.Place) : credits hist key i p r₁ r₂ = creditsOn pts key i p.val r₁.val r₂.val := by
+    (i : Side) (p r₁ r₂ : hist.Place) : credits hist key i p r₁ r₂ = creditsOn pts key i p.val r₁.val r₂.val := by
   show creditsOn hist.points key i p.val r₁.val r₂.val = _
   generalize p.val = a; generalize r₁.val = b; generalize r₂.val = c; rw [hpts]
 
@@ -709,18 +736,18 @@ theorem etherInFlight_eq {hist : History} {pts : List Point} (hpts : hist.points
 
 /-- The backing inequality for a token over the computed points. -/
 def BackedTokenOn (pts : List Point) {c : Address} (R : Token.Reader c) (a b : Nat) (w : World)
-    (holders : List Address) (positions : List Pos) : Prop :=
+    (holders : Finset Address) (positions : Finset Pos) : Prop :=
   let bal : World → Nat := fun w => R.bal w manager
   let lhs : ℚ := (obligations w c holders positions : ℚ) + (postedDeltasOn pts a b w c : ℚ) +
     (unpostedOn pts c bal a b c : ℚ) + (inProgressOn pts c bal a b : ℚ)
   lhs ≤ (bal w : ℚ) ∧ (syncedCurrency w = c → lhs ≤ (syncedReserve w : ℚ))
 
 instance (pts : List Point) {c : Address} (R : Token.Reader c) (a b : Nat) (w : World)
-    (holders : List Address) (positions : List Pos) : Decidable (BackedTokenOn pts R a b w holders positions) := by
+    (holders : Finset Address) (positions : Finset Pos) : Decidable (BackedTokenOn pts R a b w holders positions) := by
   unfold BackedTokenOn; infer_instance
 
 theorem backedToken_of {hist : History} {pts : List Point} (hpts : hist.points = pts) {c : Address}
-    (R : Token.Reader c) (p q : hist.Place) (holders : List Address) (positions : List Pos)
+    (R : Token.Reader c) (p q : hist.Place) (holders : Finset Address) (positions : Finset Pos)
     (h : BackedTokenOn pts R p.val q.val (pts[q.val]'(hpts ▸ q.isLt)).world holders positions) :
     BackedToken hist R p q holders positions := by
   dsimp only [BackedToken]
@@ -728,18 +755,18 @@ theorem backedToken_of {hist : History} {pts : List Point} (hpts : hist.points =
   exact h
 
 /-- The backing inequality for ether over the computed points. -/
-def BackedEtherOn (pts : List Point) (a b : Nat) (pt : Point) (holders : List Address)
-    (positions : List Pos) : Prop :=
+def BackedEtherOn (pts : List Point) (a b : Nat) (pt : Point) (holders : Finset Address)
+    (positions : Finset Pos) : Prop :=
   let w := pt.world
   ((obligations w 0 holders positions : ℚ) + (postedDeltasOn pts a b w 0 : ℚ) +
       (unpostedOn pts 0 etherBalance a b 0 : ℚ) + (etherInFlightPt pt : ℚ)) ≤ (etherBalance w : ℚ)
 
-instance (pts : List Point) (a b : Nat) (pt : Point) (holders : List Address) (positions : List Pos) :
+instance (pts : List Point) (a b : Nat) (pt : Point) (holders : Finset Address) (positions : Finset Pos) :
     Decidable (BackedEtherOn pts a b pt holders positions) := by
   unfold BackedEtherOn; infer_instance
 
 theorem backedEther_of {hist : History} {pts : List Point} (hpts : hist.points = pts) (p q : hist.Place)
-    (holders : List Address) (positions : List Pos)
+    (holders : Finset Address) (positions : Finset Pos)
     (h : BackedEtherOn pts p.val q.val (pts[q.val]'(hpts ▸ q.isLt)) holders positions) :
     BackedEther hist p q holders positions := by
   dsimp only [BackedEther]

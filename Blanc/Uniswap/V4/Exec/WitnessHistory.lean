@@ -115,11 +115,11 @@ def derivedAddress : Address :=
 def hookW : Address := hookAt (fAfterAdd + fBeforeSwap + fAfterSwap)
 
 /-- The pool: native ether and the harness token, fee 3000, spacing 60, the hook. -/
-def keyW : PoolKey := ⟨0, token, 3000, 60, hookW⟩
+def keyW : PoolKey := ⟨0, token, 3000, tickIx 60, hookW⟩
 def loW : Int := -600
 def hiW : Int := 1200
 def liqW : Nat := 10 ^ 18
-def posW : Pos := ⟨keyW, router, loW, hiW, 0⟩
+def posW : Pos := ⟨keyW, router, tickIx loW, tickIx hiW, 0⟩
 def sqrtW : Nat := Blanc.CL.TickMath.sqrtPriceAtTick 300 + 777
 def mintW : Nat := 3 * 10 ^ 15
 /-- The protocol fee set on the pool: 1000 pips on each side (`0` to `1` in the low 12 bits). -/
