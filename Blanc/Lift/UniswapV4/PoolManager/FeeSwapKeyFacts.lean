@@ -4,10 +4,7 @@ import Blanc.Uniswap.V4.Proof.FeeAccrual
 /-!
 # `SwapKeyHashedStatement` (F11), as stated
 
-The instance of the walk-owned `Blanc.V4.Proof.SwapKeyHashedStatement` from `SwapKeyHashed`. Like
-`FeeWalkFacts`, this module imports `FeeAccrual.lean` and so cannot be imported beside
-`SolvencyInterface.lean` (both declare `Blanc.V4.Proof.ManagerEntryNotCallStatement`); it is kept
-off `Blanc.lean`.
+The bytecode proof in `SwapKeyHashed` supplies the fee-accrual interface.
 -/
 
 namespace Blanc.Lift.UniswapV4.PoolManager
