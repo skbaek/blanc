@@ -420,19 +420,23 @@ theorem gt_empty {C S V : U256} (bm : Int → Nat) {t sp : Int}
 
 /-! ### Scratch memory and flags -/
 
-theorem keccak_scratch {m1 m2 m3 : Memory} {a b : U256}
+theorem scratch_pair_bytes {m1 m2 m3 : Memory} {a b : U256}
     (h2 : m2.ByteEq (m1.write (Bytes.toU256 []).toNat a.toBytes))
     (h3 : m3.ByteEq (m2.write (Bytes.toU256 [32]).toNat b.toBytes)) :
-    keccakBytes (m3.read (Bytes.toU256 []).toNat (Bytes.toU256 [64]).toNat).1 = keccakTwoWords a b := by
-  unfold keccakTwoWords
+    (m3.read (Bytes.toU256 []).toNat (Bytes.toU256 [64]).toNat).1 = a.toBytes ++ b.toBytes := by
   rw [show (Bytes.toU256 []).toNat = 0 by decide, show (Bytes.toU256 [64]).toNat = 64 by decide]
   rw [show (Bytes.toU256 []).toNat = 0 by decide] at h2
   rw [show (Bytes.toU256 [32]).toNat = 32 by decide] at h3
-  congr 1
   apply Memory.read_two_words_eq m3 0
   · rw [Memory.wordAt_eq_of_byteEq h3, Memory.wordAt_write_disjoint _ _ _ _
       (by rw [U256.length_toBytes]; omega), Memory.wordAt_eq_of_byteEq h2, Memory.wordAt_write_self]
   · rw [Memory.wordAt_eq_of_byteEq h3, show (0 + 32 : Nat) = 32 from rfl, Memory.wordAt_write_self]
+
+theorem keccak_scratch {m1 m2 m3 : Memory} {a b : U256}
+    (h2 : m2.ByteEq (m1.write (Bytes.toU256 []).toNat a.toBytes))
+    (h3 : m3.ByteEq (m2.write (Bytes.toU256 [32]).toNat b.toBytes)) :
+    keccakBytes (m3.read (Bytes.toU256 []).toNat (Bytes.toU256 [64]).toNat).1 = keccakTwoWords a b := by
+  exact congrArg keccakBytes (scratch_pair_bytes h2 h3)
 
 theorem scratch_agree {X m1 m2 m3 : Memory} {a b : U256} (h1 : m1.ByteEq X)
     (h2 : m2.ByteEq (m1.write (Bytes.toU256 []).toNat a.toBytes))
