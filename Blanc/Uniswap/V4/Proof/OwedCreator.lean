@@ -72,3 +72,20 @@ def WordAtAddrWord1Statement : Prop :=
   ∀ a c : Address, wordAddr (wordAt (addrWord a ++ addrWord c) 1) = c
 
 end Blanc.V4.Proof
+
+namespace Blanc.V4.Proof
+
+open Jaune Blanc.Chain Blanc.V4
+
+/-! ## Proofs: the address words -/
+
+theorem wordAt_addrWord : WordAtAddrWordStatement := fun a => by
+  have h := wordAddr_word0 a []
+  rw [List.append_nil] at h
+  exact h
+
+theorem wordAt_addrWord0 : WordAtAddrWord0Statement := fun a rest => wordAddr_word0 a rest
+
+theorem wordAt_addrWord1 : WordAtAddrWord1Statement := fun a c => wordAddr_word1 a c
+
+end Blanc.V4.Proof

@@ -33,4 +33,40 @@ def WordAddrWord0Statement : Prop :=
 def WordAddrWord1Statement : Prop :=
   ∀ a c : Address, wordAddr (Bytes.toU256 (((addrWord a ++ addrWord c).drop (32 * 1)).take 32)).toNat = c
 
+/-! ## Proofs -/
+
+theorem addrWord_length (a : Address) : (addrWord a).length = 32 := U256.length_toBytes _
+
+theorem toU256_addrWord (a : Address) : Bytes.toU256 (addrWord a) = a.toU256 := U256.toU256_toBytes _
+
+/-- An address's word is below `2^160`. -/
+theorem Address.toU256_toNat_lt (a : Address) : a.toU256.toNat < 2 ^ 160 := by
+  rcases a with ⟨hi, lo⟩
+  have hhi : hi.toNat < 2 ^ 32 := hi.toBitVec.isLt
+  have hlo : lo.toNat < 2 ^ 128 := U128.toNat_lt
+  have h : (Address.toU256 (hi, lo)).toNat = hi.toUInt64.toNat * 2 ^ 128 + lo.toNat := by
+    change ((((0 : UInt64).toNat <<< 64 ||| hi.toUInt64.toNat) <<< 128) ||| lo.toNat) = _
+    rw [UInt64.toNat_zero, Nat.zero_shiftLeft, Nat.zero_or,
+      ← Nat.shiftLeft_add_eq_or_of_lt hlo, Nat.shiftLeft_eq]
+  rw [h, UInt32.toNat_toUInt64]
+  omega
+
+/-- An address's number reads back, through `wordAddr`, as the address. -/
+theorem wordAddr_toNat (a : Address) : wordAddr a.toU256.toNat = a := by
+  unfold wordAddr bits
+  rw [Nat.pow_zero, Nat.div_one, Nat.mod_eq_of_lt (Address.toU256_toNat_lt a), toU256_toNat,
+    toAddress_toU256]
+
+theorem wordAddr_addrWord : WordAddrAddrWordStatement := fun a => by
+  rw [toU256_addrWord, wordAddr_toNat]
+
+theorem wordAddr_word0 : WordAddrWord0Statement := fun a rest => by
+  rw [Nat.mul_zero, List.drop_zero, List.take_left' (addrWord_length a)]
+  exact wordAddr_addrWord a
+
+theorem wordAddr_word1 : WordAddrWord1Statement := fun a c => by
+  rw [Nat.mul_one, List.drop_left' (addrWord_length a),
+    List.take_of_length_le (le_of_eq (addrWord_length c))]
+  exact wordAddr_addrWord c
+
 end Blanc.Chain
