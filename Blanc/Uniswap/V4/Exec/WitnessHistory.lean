@@ -3,6 +3,7 @@ import Blanc.Uniswap.V4.Exec.WitnessData
 import Blanc.Uniswap.V4.Exec.Hook
 import Blanc.Uniswap.V4.Exec.Cases
 import Blanc.Uniswap.V4.Exec.Claims
+import Blanc.Uniswap.V4.Exec.HookFail
 
 /-!
 # The witness history: the manager created by mainnet's own transaction, then used
@@ -12,11 +13,14 @@ The blocks of the full witness (design note `witness/design.md` in the Plans evi
 1. the **creation block** (number 21,688,329, Cancun): mainnet's signed transaction
    `0x747e…8528` from `0x6b93…82c1` to the factory `0x48e5…98cb`, run on a start state holding the
    factory's real runtime and its slot-0 salt;
-2. the **pool block** (Cancun): one transaction from a throwaway test key to the harness's router:
-   `initialize` an ether/token pool with a hook, add `10^18` on `[-600, 1200)`, mint ether and token
-   claims to the router, settle;
-3. the **swap block** (Prague, at mainnet's activation timestamp): an exact-input ether-for-token
-   swap through the router, settled;
+2. the **pool block** (Cancun): from a throwaway test key, a router session that initialises an
+   ether/token pool with a hook, adds `10^18` on `[-600, 1200)`, mints ether and token claims to
+   the router and settles; then the owner's address (which holds the harness's router code in the
+   fixture) makes the router the protocol-fee controller, and the router sets a protocol fee;
+3. the **swap block** (Prague, at mainnet's activation timestamp): a transaction that **fails**
+   (an unsettled swap session), then a settled exact-input ether-for-token swap session that also
+   makes a **swallowed swap whose frame reverts** after writing the pool (the hook rejects its
+   second `afterSwap` with a 31-byte reply);
 
 and, for the controls, a **burn block** (all the position's liquidity removed) and a start state
 whose token lies in `balanceOf`.
@@ -70,7 +74,13 @@ def signedTx (nonce gas : Nat) (dst : Address) (value : Nat) (data : Bytes) (max
 
 /-! ### Mainnet's creation transaction and the factory -/
 
+/-- A hex literal's bytes; every literal used here is checked to parse (`#guard`s below), so the
+fallback is never taken. -/
 def hexBytes (s : String) : Bytes := (Hex.toBytes s).getD []
+
+#guard (Hex.toBytes Data.factoryRuntimeHex).isSome
+#guard (Hex.toBytes Data.txInputHex).isSome
+#guard (Hex.toBytes Data.blockExtraDataHex).isSome
 
 /-- The factory, `0x48e516b3…98cb`. -/
 def factory : Address := Data.txTo.toAddress
@@ -79,6 +89,14 @@ def deployer : Address := Data.txFrom.toAddress
 /-- The factory's storage slot 0, the salt of its `CREATE2` (`w1b` §2). -/
 def factorySalt : Nat := 0x72bed203c9a5eff37e1f55be91f742def6e0e5c7bd40398de517b6047b87ee78
 def factoryRuntime : ByteArray := ⟨⟨hexBytes Data.factoryRuntimeHex⟩⟩
+
+-- The factory's runtime is `w1b`'s record: 2,668 bytes, SHA-256 `08f13092…2fb3`.
+#guard factoryRuntime.size = 2668
+#guard Bytes.sha256 factoryRuntime.toList =
+  0x08f13092761361388c8c3cfea5e407a95d34e40f78a6ae73b36ddfdfec692fb3
+-- The transaction's input carries exactly `managerCreation` as its `bytes` argument.
+#guard (hexBytes Data.txInputHex).length = 24324
+#guard ((hexBytes Data.txInputHex).drop 68).take 24226 = managerCreation.toList
 
 /-- **Mainnet's signed creation transaction**, field for field (`w1b/data/mgr-tx.json`). -/
 def creationTx : Transaction :=
@@ -104,6 +122,8 @@ def liqW : Nat := 10 ^ 18
 def posW : Pos := ⟨keyW, router, loW, hiW, 0⟩
 def sqrtW : Nat := Blanc.CL.TickMath.sqrtPriceAtTick 300 + 777
 def mintW : Nat := 3 * 10 ^ 15
+/-- The protocol fee set on the pool: 1000 pips on each side (`0` to `1` in the low 12 bits). -/
+def protocolFeeW : Nat := 1000 + 1000 * 4096
 def swapInW : Nat := 10 ^ 16
 
 /-- The token with its `balanceOf` answering one more than it holds: **the lying token** of the
@@ -115,19 +135,23 @@ def lyingTokenHex : String :=
 def acct (nonce bal : Nat) (st : List (Nat × Nat)) (code : ByteArray) : Account :=
   ⟨nonce.toUInt64, bal.toU256, storageOf st, code⟩
 
-/-- The hook's storage: every callback's no-delta default. -/
+/-- The hook's storage: every callback's no-delta default, except its second `afterSwap`, which
+replies 31 bytes (the manager then reverts with `InvalidHookResponse`). -/
 def hookEntries : List (Nat × Nat) :=
-  (hookSels.map fun s => cfgEntries s defaultCnt { ret := zeroResponse s }).flatten
+  (hookSels.map fun s => cfgEntries s defaultCnt { ret := zeroResponse s }).flatten ++
+    cfgEntries selAfterSwap 1 { ret := (zeroResponse selAfterSwap).take 31 }
 
 /-- The start state; `tokenCode'` is the token's code (the harness token, or the lying one). -/
 def startState (tokenCode' : ByteArray) : State :=
-  (((((((((Std.TreeMap.empty : State)
+  (((((((((((Std.TreeMap.empty : State)
     |>.insert factory (acct 1 0 [(0, factorySalt)] factoryRuntime))
     |>.insert deployer (acct 1 (10 ^ 18) [] ByteArray.empty))
     |>.insert testEOA (acct 0 (10 ^ 18) [] ByteArray.empty))
     |>.insert router (acct 1 routerFunds [] routerCode))
     |>.insert token (acct 1 0 [(router.toU256.toNat, routerFunds)] tokenCode'))
     |>.insert hookW (acct 1 0 hookEntries hookCode))
+    |>.insert owner (acct 1 0 [] routerCode))
+    |>.insert swallower (acct 1 0 [] swallowCode))
     |>.insert withdrawalRequestPredeployAddress (acct 1 0 [] ⟨#[0]⟩))
     |>.insert consolidationRequestPredeployAddress (acct 1 0 [] ⟨#[0]⟩))
 
@@ -187,9 +211,18 @@ def poolOps : List Exec.Op :=
    mgr (callMint router (currencyId token) mintW), mgr (callSync token),
    ({ target := token, data := callTransfer manager mintW } : Exec.Op), mgr callSettle]
 
-/-- The swap session's calls before settlement: exact input of `swapInW` wei for the token. -/
+/-- The swap: exact input of `swapInW` wei for the token. -/
+def swapCall : Bytes := callSwap keyW true (-(swapInW : Int)) (Blanc.CL.TickMath.sqrtPriceAtTick (-600))
+
+/-- The swap session's calls before settlement: the swap, then the same swap through the
+swallower, whose manager frame reverts at the hook's second `afterSwap` (the swallower succeeds
+regardless, so the session goes on). -/
 def swapOps : List Exec.Op :=
-  [mgr (callSwap keyW true (-(swapInW : Int)) (Blanc.CL.TickMath.sqrtPriceAtTick (-600))) (delta := true)]
+  [mgr swapCall (delta := true), ({ target := swallower, data := swapCall } : Exec.Op)]
+
+/-- The failing transaction's calldata: an unsettled swap session (the manager's `unlock` reverts
+with `CurrencyNotSettled`, so does the transaction's root). -/
+def failData : Bytes := callUnlock (script [mgr swapCall (delta := true)] false)
 
 /-- The burn session (control): all the position's liquidity removed. -/
 def burnOps : List Exec.Op := [mgr (callModify keyW loW hiW (-(liqW : Int)) 0) (delta := true)]
@@ -214,15 +247,18 @@ def buildChain (tokenCode' : ByteArray) (burn : Bool) : Except String (Built mai
   let c1 ← c0.extend? b1
   let d2 ← sessionData c1.now.state poolOps
   let t2 := signedTx 0 useGas router 0 d2 useTip useMaxFee
-  let b2 ← sealBlock c1.now (Data.blockTimestamp + 12) 2 2 [] [t2]
+  let t2b := signedTx 1 useGas owner 0 (callSetController router) useTip useMaxFee
+  let t2c := signedTx 2 useGas router 0 (callSetProtocolFee keyW protocolFeeW) useTip useMaxFee
+  let b2 ← sealBlock c1.now (Data.blockTimestamp + 12) 2 2 [] [t2, t2b, t2c]
   let c2 ← c1.extend? b2
+  let tf := signedTx 3 useGas router 0 failData useTip useMaxFee
   let d3 ← sessionData c2.now.state swapOps
-  let t3 := signedTx 1 useGas router 0 d3 useTip useMaxFee
-  let b3 ← sealBlock c2.now mainnetPragueTimestamp 3 3 [] [t3]
+  let t3 := signedTx 4 useGas router 0 d3 useTip useMaxFee
+  let b3 ← sealBlock c2.now mainnetPragueTimestamp 3 3 [] [tf, t3]
   let c3 ← c2.extend? b3
   if burn then
     let d4 ← sessionData c3.now.state burnOps
-    let t4 := signedTx 2 useGas router 0 d4 useTip useMaxFee
+    let t4 := signedTx 5 useGas router 0 d4 useTip useMaxFee
     let b4 ← sealBlock c3.now (mainnetPragueTimestamp + 12) 4 4 [] [t4]
     c3.extend? b4
   else pure c3

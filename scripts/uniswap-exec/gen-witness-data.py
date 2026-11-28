@@ -3,9 +3,12 @@
 
 Inputs (byte copies kept beside this script, under witness/): the factory's runtime
 (`factory.runtime.hex`, w1b/data) and mainnet's signed creation transaction and its block's header
-fields (`mgr-tx-fields.json`, extracted from w1b/data/mgr-tx.json, provider dRPC). Untrusted: the
-Lean module guards what matters (sizes, SHA-256 of the factory runtime, the transaction's hash
-recomputed by Jaune, the init code inside the input equal to `managerCreation`).
+fields (`mgr-tx-fields.json`, extracted from w1b/data/mgr-tx.json, provider dRPC). Untrusted: what
+matters is checked in Lean. `WitnessHistory.lean` `#guard`s that every hex literal parses, the
+factory runtime's size (2,668) and SHA-256 (`08f13092…2fb3`, w1b's record), the input's size
+(24,324) and that its bytes [68, 68 + 24,226) are `managerCreation`; `WitnessChecks.lean` throws
+unless Jaune's encoding of the transaction hashes to its recorded hash, its sender recovers to the
+recorded `from`, and the creation's gas in Jaune equals the recorded receipt's.
 
 Usage: python3 -I scripts/uniswap-exec/gen-witness-data.py [--extract W1B_DATA_DIR]
 """
