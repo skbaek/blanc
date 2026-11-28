@@ -653,4 +653,211 @@ theorem step_protects : StepProtectsStatement := by
   | exit e => exact h
   | spawn child p pc => exact ⟨h, create_nonce hs⟩
 
+
+/-! ## Protection grows across entry, settlement and a run -/
+
+namespace Protects
+
+theorem refl (w : World) : Protects w w := fun _ => ⟨id, id⟩
+
+theorem trans {w₁ w₂ w₃ : World} (h₁ : Protects w₁ w₂) (h₂ : Protects w₂ w₃) : Protects w₁ w₃ :=
+  fun a => ⟨fun h => (h₂ a).1 ((h₁ a).1 h), fun h => (h₂ a).2 ((h₁ a).2 h)⟩
+
+theorem of_get {w w' : World} (h : ∀ a, AcctGrows (w.state.get a) (w'.state.get a)) : Protects w w' :=
+  fun a => ⟨(h a).1, (h a).2⟩
+
+theorem of_protectedKept {w w' : World} (h : ProtectedKept w w') : Protects w w' :=
+  fun a => ⟨fun hn => by rw [((h.2 a (.inl hn)).2.2)]; exact hn,
+    fun hp => by
+      have hk := h.2 a hp
+      unfold State.Protected
+      rw [hk.2.1, hk.2.2]
+      exact hp⟩
+
+end Protects
+
+theorem State.setStorage_get_self (w : State) (a : Address) (s : Storage) :
+    (w.setStorage a s).get a = {w.get a with storage := s} := by
+  rw [State.setStorage, State.writeAccount_keepIfPresent_eq]
+  split
+  · exact State.get_setPresent_self _ _ _
+  · exact State.get_set_self _ _ _
+
+/-- **A creation's set-up** at an address whose nonce is below `UInt64.max` grows protection and
+leaves the address a nonzero nonce. -/
+theorem createSetUp_protects {w : World} {b : Address} (h : (w.state.get b).nonce ≠ UInt64.max) :
+    Protects w (w.createSetUp b) ∧ ((w.createSetUp b).state.get b).nonce ≠ 0 := by
+  have hs : ((w.state.setStorage b .empty).get b).nonce ≠ UInt64.max := by
+    rw [State.setStorage_get_self]; exact h
+  have hself : ((w.createSetUp b).state.get b) =
+      { (w.state.setStorage b .empty).get b with nonce := ((w.state.setStorage b .empty).get b).nonce + 1 } :=
+    State.incrementNonce_get_self hs
+  have hnz : ((w.createSetUp b).state.get b).nonce ≠ 0 := by
+    rw [hself]; exact UInt64.add_one_ne_zero hs
+  refine ⟨Protects.of_get fun a => ?_, hnz⟩
+  by_cases ha : b = a
+  · subst ha
+    exact ⟨fun _ => hnz, fun _ => .inl hnz⟩
+  · have hg : (w.createSetUp b).state.get a = w.state.get a :=
+      (State.get_writeAccount_ne _ _ ha _).trans (State.get_writeAccount_ne _ _ ha _)
+    rw [hg]
+    exact AcctGrows.of_eq rfl rfl
+
+/-- **Settlement grows protection.** -/
+theorem settle_protects : SettleProtectsStatement := by
+  intro f e out gas meters w sub trail h hnz
+  cases e with
+  | reverted o st => simp only [settle] at h; cases h
+  | halted r st => simp only [settle] at h; cases h
+  | finished o st =>
+    simp only [settle] at h
+    split at h
+    · cases h
+      exact Protects.refl _
+    · rename_i hk
+      unfold depositCode at h
+      cases hd : chargeDeposit f.message.context.block.rules o
+          (Frame.State.recordTouch f.message.context.block.rules true f.message.context.recipient st) with
+      | error p => rw [hd] at h; rcases p with ⟨_, _⟩; cases h
+      | ok t =>
+        rw [hd] at h
+        cases h
+        have ht := chargeDeposit_world hd
+        have hn : (t.world.state.get f.message.context.recipient).nonce ≠ 0 := by
+          rw [ht]; exact hnz hk
+        refine Protects.of_get fun a => ?_
+        show AcctGrows (st.world.state.get a) ((t.world.state.setCode f.message.context.recipient _).get a)
+        have hst : st.world = t.world := by rw [ht]; rfl
+        rw [hst]
+        by_cases ha : f.message.context.recipient = a
+        · subst ha
+          rw [State.setCode, State.get_writeAccount_erase_nonce _ _ (fun ac => {ac with code := ⟨⟨out⟩⟩}) hn]
+          exact ⟨fun _ => hn, fun _ => .inl hn⟩
+        · rw [State.setCode, State.get_writeAccount_ne _ _ ha _]
+          exact AcctGrows.of_eq rfl rfl
+
+/-- **Entry grows protection.** -/
+theorem enter_protects : EnterProtectsStatement := by
+  intro f hmax
+  have hent : Protects f.checkpoint.world f.enteredWorld ∧
+      (f.message.kind = .create → (f.enteredWorld.state.get f.message.context.recipient).nonce ≠ 0) := by
+    unfold Frame.enteredWorld
+    split
+    · rename_i hc
+      exact ⟨Protects.refl _, fun hk => by rw [hc] at hk; cases hk⟩
+    · rename_i hc
+      exact ⟨(createSetUp_protects (hmax hc)).1, fun _ => (createSetUp_protects (hmax hc)).2⟩
+  unfold enter enterWith
+  dsimp only
+  split
+  · exact ⟨fun _ h => (nomatch h), fun _ _ _ _ _ _ h => (nomatch h)⟩
+  · rename_i world hw
+    have hpt := Protects.of_protectedKept (transfer_protectedKept hw)
+    have hkw := hent.1.trans hpt
+    have hnz : f.message.kind = .create → (world.state.get f.message.context.recipient).nonce ≠ 0 :=
+      fun hk => ((hpt f.message.context.recipient).1 (hent.2 hk))
+    refine ⟨?_, ?_⟩
+    · intro cr hcr
+      split at hcr
+      · split at hcr
+        · cases hcr
+        · cases hcr; exact ⟨hkw, hnz⟩
+      · cases hcr; exact ⟨hkw, hnz⟩
+    · intro out gas meters w sub trail hd
+      split at hd
+      · split at hd
+        · rename_i b _ _
+          cases he : runPrecompile (Frame.entered f f.startState world) b with
+          | error fault => rw [he] at hd; cases hd
+          | ok e =>
+            rw [he] at hd
+            have hew := runPrecompile_world b he
+            simp only [Frame.Entry.done.injEq] at hd
+            have hs := settle_protects f e out gas meters w sub trail hd (fun hk => by
+              rw [hew]; exact hnz hk)
+            rw [hew] at hs
+            exact hkw.trans hs
+        · cases hd
+      · cases hd
+
+/-- After a child's result, the caller resumes on a world that grows protection from the site. -/
+theorem afterWorld_protects {w₀ : World} {cp : Frame.State} (h0 : Protects w₀ cp.world) {res : Frame.Result}
+    (hres : ∀ o g m w sub tr, res = .success o g m w sub tr → Protects cp.world w) :
+    Protects w₀ (afterWorld cp res) := by
+  cases res with
+  | success o g m w sub tr => exact h0.trans (hres o g m w sub tr rfl)
+  | revert => exact h0
+  | halt => exact h0
+
+/-- A child that ran code and succeeded did so on a world that grows protection from its
+checkpoint. -/
+theorem ran_success_protects {child : Frame} {cr : Frame.Running} {raw : Except Fault Frame.Exit}
+    (hmax : child.message.kind = .create →
+      (child.checkpoint.world.state.get child.message.context.recipient).nonce ≠ UInt64.max)
+    (he : enter child = .run cr) (hrun : ∀ e, raw = .ok e → Protects cr.state.world e.state.world) :
+    ∀ o g m w sub tr, raw >>= settle child = .ok (.success o g m w sub tr) →
+      Protects child.checkpoint.world w := by
+  intro o g m w sub tr hres
+  obtain ⟨e', hraw, hsettle⟩ := Except.bind_eq_ok hres
+  obtain ⟨hcp, hnz⟩ := (enter_protects child hmax).1 cr he
+  have hce := hrun e' hraw
+  exact hcp.trans (hce.trans (settle_protects child e' o g m w sub tr hsettle fun hk =>
+    (hce _).1 (hnz hk)))
+
+/-- **A frame run grows protection.** -/
+theorem run_protects : RunProtectsStatement := by
+  suffices aux : ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r e) (out : Except Fault Frame.Exit),
+      e = .exit out → ∀ x, out = .ok x → Protects r.state.world x.state.world by
+    intro r out t x hx
+    exact aux t out rfl x hx
+  intro r e t
+  induction t with
+  | stop => intro out h; cases h
+  | @halt r o hs =>
+    intro out h x hx
+    cases h
+    subst hx
+    exact step_protects r (.exit x) hs
+  | @next r pc st e hs rest ih =>
+    intro out h x hx
+    exact (step_protects r (.next pc st) hs).trans (ih out h x hx)
+  | @callDone r child pending pc result st e hs he hres rest ih =>
+    intro out h x hx
+    obtain ⟨hcp, hmax⟩ := step_protects r (.spawn child pending pc) hs
+    obtain ⟨res, rfl, hw⟩ := resumeCaller_ok_world hres
+    have hmid : Protects r.state.world st.world := by
+      rw [hw]
+      exact afterWorld_protects hcp fun o g m w sub tr hr => by
+        subst hr; exact (enter_protects child hmax).2 o g m w sub tr he
+    exact hmid.trans (ih out h x hx)
+  | @callRan r child pending pc cr raw st e hs he run hres rest ihc ih =>
+    intro out h x hx
+    obtain ⟨hcp, hmax⟩ := step_protects r (.spawn child pending pc) hs
+    obtain ⟨res, hres', hw⟩ := resumeCaller_ok_world hres
+    have hmid : Protects r.state.world st.world := by
+      rw [hw]
+      exact afterWorld_protects hcp fun o g m w sub tr hr => by
+        subst hr
+        exact ran_success_protects hmax he (fun e' he' => ihc _ rfl e' he') o g m w sub tr hres'
+    exact hmid.trans (ih out h x hx)
+  | @callDoneEnd r child pending pc result o hs he hres =>
+    intro out h x hx
+    cases h
+    subst hx
+    obtain ⟨hcp, hmax⟩ := step_protects r (.spawn child pending pc) hs
+    obtain ⟨res, rfl, hw⟩ := resumeCaller_error_world hres
+    rw [hw]
+    exact afterWorld_protects hcp fun o g m w sub tr hr => by
+      subst hr; exact (enter_protects child hmax).2 o g m w sub tr he
+  | @callRanEnd r child pending pc cr raw o hs he run hres ihc =>
+    intro out h x hx
+    cases h
+    subst hx
+    obtain ⟨hcp, hmax⟩ := step_protects r (.spawn child pending pc) hs
+    obtain ⟨res, hres', hw⟩ := resumeCaller_error_world hres
+    rw [hw]
+    exact afterWorld_protects hcp fun o g m w sub tr hr => by
+      subst hr
+      exact ran_success_protects hmax he (fun e' he' => ihc _ rfl e' he') o g m w sub tr hres'
+
 end Blanc.Chain
