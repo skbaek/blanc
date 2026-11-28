@@ -15,7 +15,7 @@ structure ClearWorldEffect (target currency : Address) (w w' : World) : Prop whe
   newDelta : tload manager w' (hashSlot (deltaPre target currency) 0) = 0
   count : ((deltaCount w' : Int) - (deltaCount w : Int)) % 2 ^ 256 =
     (-(if tload manager w (hashSlot (deltaPre target currency) 0) = 0 then 0 else 1) : Int) % 2 ^ 256
-  other : ∀ k, k ≠ hashSlot (deltaPre target currency) 0 → k ≠ countSlot →
+  other : ∀ k < 2 ^ 256, k ≠ hashSlot (deltaPre target currency) 0 → k ≠ countSlot →
     tload manager w' k = tload manager w k
 
 private theorem clear_const_mem (s : String)
@@ -63,7 +63,7 @@ private theorem clear_delta_le {target currency a c : Address} {w w' : World} {T
       exact same ((apart.1 _ (List.mem_append_left _ read) _ (List.mem_append_left _ written)
         0 (mem_slotOffsets (by decide)) 0 (mem_slotOffsets (by decide)) eq).1)
     have count := clear_delta_ne_const apart read (clear_const_mem "NonzeroDeltaCount" (by decide))
-    rw [effect.other _ distinct count]
+    rw [effect.other _ (hashSlot_lt _ _) distinct count]
 
 /-- Clearing a nonnegative delta does not raise the extended book. The persistent fields and
 the pool ghost over the extended list are unchanged. -/
@@ -110,7 +110,7 @@ private theorem ClearWorldEffect.delta_filter_count {target currency : Address} 
         0 (mem_slotOffsets (by decide)) 0 (mem_slotOffsets (by decide)) eq).1)
     obtain ⟨_, _, shape⟩ := mem_deltaPresOf_iff.mp hx
     have count := clear_delta_ne_const apart (shape ▸ hT) (clear_const_mem "NonzeroDeltaCount" (by decide))
-    apply effect.other _ distinct
+    apply effect.other _ (hashSlot_lt _ _) distinct
     rwa [shape] at count
   have beforeMem (x : Bytes) : x ∈ before ↔ x ∈ ds ∧ tload manager w (hashSlot x 0) ≠ 0 := by
     rw [List.mem_filter, decide_eq_true_iff]
@@ -173,8 +173,8 @@ theorem ClearWorldEffect.segment {F m : Frame.Run.Node} {target currency : Addre
     have member : asciiBytes s ∈ constantPres := by
       apply clear_const_mem
       rcases hs with rfl | rfl | rfl <;> decide
-    exact effect.other _ (Ne.symm (clear_delta_ne_const apart written member))
-      (clear_const_ne_count apart s hs)
+    exact effect.other _ (by unfold stringSlot; exact Nat.mod_lt _ (by decide))
+      (Ne.symm (clear_delta_ne_const apart written member)) (clear_const_ne_count apart s hs)
   have hsync : syncedCurrency (nodeWorldN m) = syncedCurrency (nodeWorldN F) :=
     congrArg wordAddr (keepsConst "Currency" (Or.inr (Or.inl rfl)))
   have hreserve : syncedReserve (nodeWorldN m) = syncedReserve (nodeWorldN F) :=
@@ -198,12 +198,12 @@ theorem ClearWorldEffect.segment {F m : Frame.Run.Node} {target currency : Addre
     exact le_trans (bookLe c) (le_add_of_nonneg_right noCredit)
   · intro c _ hc
     exact Or.inl ⟨hsync.symm.trans hc, hreserve⟩
-  · intro k _ outside
+  · intro k hk outside
     have notDelta : k ≠ hashSlot (deltaPre target currency) 0 := fun eq =>
       outside (Or.inr ⟨_, List.mem_append_left _ written, 0, mem_slotOffsets (by decide), eq⟩)
     have notCount : k ≠ countSlot := fun eq => outside (Or.inr ⟨asciiBytes "NonzeroDeltaCount",
       List.mem_append_right _ (clear_const_mem "NonzeroDeltaCount" (by decide)), _,
       clear_offset_mem, eq⟩)
-    exact ⟨effect.persistent k, effect.other k notDelta notCount⟩
+    exact ⟨effect.persistent k, effect.other k hk notDelta notCount⟩
 
 end Blanc.V4.Proof
