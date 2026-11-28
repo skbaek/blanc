@@ -3,6 +3,7 @@ import Jaune.SufficiencyWalk
 import Jaune.MessageCall.AccountWriteFacts
 import Jaune.MessageCall.ResumeFacts
 import Jaune.MessageCall.SpawnFacts
+import Jaune.MessageCall.Canonical
 
 /-!
 # Facts about how Jaune runs frames: locality, static calls, creation, delegation
@@ -141,13 +142,20 @@ def CallEntryWorldStatement : Prop :=
       (child.message.transfersValue = false ∨ child.message.context.value = 0) →
         enter child = .run cr → cr.state.world = r.state.world
 
-/-- **J11, in a frame.** A creation child's checkpoint holds no code and nonce 0 at the new
-address (the collision check). So no creation enters at a protected account. -/
+/-- **J11, in a frame.** A creation child's checkpoint holds no code at the new address, and
+nonce 0 there unless the new address is the creator itself (under state gas the creator's nonce
+is incremented after the collision check, so an address equal to its creator's, which no
+theorem excludes, would carry the incremented nonce). So no creation enters at a protected
+account other than its creator.
+
+*Correction to the design*: the design's J11 said "nonce 0" outright; the creator exception is
+needed on forks with state gas (Amsterdam), and is vacuous for Cancun through BPO2. -/
 def CreateFreshStatement : Prop :=
   ∀ (r : Frame.Running) (child : Frame) (p : Pending) (pc : Nat),
     step r = .ok (.spawn child p pc) → child.message.kind = .create →
       (child.checkpoint.world.state.get child.message.context.recipient).code.size = 0 ∧
-        (child.checkpoint.world.state.get child.message.context.recipient).nonce = 0
+        ((child.checkpoint.world.state.get child.message.context.recipient).nonce = 0 ∨
+          child.message.context.recipient = r.context.recipient)
 
 /-- **J11, at top level.** A prepared top-level creation has neither code nor nonce at its
 address. -/
@@ -205,7 +213,7 @@ theorem State.get_writeAccount_ne (w : State) (rule : EmptyRule) {b a : Address}
 theorem TransientStorage.getD_set_ne (τ : TransientStorage) {b a : Address} (h : b ≠ a) (s : Storage) :
     (τ.set b s).getD a .empty = τ.getD a .empty := by
   rw [Std.TreeMap.getD_eq_getD_getElem?, Std.TreeMap.getD_eq_getD_getElem?,
-    TransientStorage.getElem?_set, if_neg h]
+    TransientStorage.getElem?_set, ite_eq_right h]
 
 theorem TransientStorage.getD_setStorageValue_ne (τ : TransientStorage) {b a : Address} (h : b ≠ a)
     (k v : U256) : (τ.setStorageValue b k v).getD a .empty = τ.getD a .empty :=
@@ -225,7 +233,7 @@ theorem State.setBalance_get_protected {w : State} {a : Address} (hp : w.Protect
       · exact hc he.1
     rw [State.setBalance_get_self]
     unfold Account.clearIfEmpty
-    rw [if_neg hne]
+    rw [ite_eq_right hne]
     exact ⟨rfl, rfl, rfl⟩
   · rw [State.setBalance_get_ne hb]
     exact ⟨rfl, rfl, rfl⟩
@@ -752,5 +760,439 @@ theorem step_wk {r : Frame.Running} (hR : Closed R r.context) (h : WK R r.state)
     | ok exit => rw [he] at hs; cases hs; exact HaltOp.run_wk _ hR h op he
 
 end Step
+
+/-! ## J1 -/
+
+/-- J1's walk relation: the account `a` kept against `w₀`. -/
+def KeptRel (a : Address) (w₀ : World) (st : State) (τ : TransientStorage) : Prop :=
+  AccountKept a w₀ ⟨st, τ, .emptyWithCapacity⟩
+
+theorem keptRel_iff {a : Address} {w₀ : World} {s : Frame.State} :
+    WK (KeptRel a w₀) s ↔ AccountKept a w₀ s.world :=
+  ⟨fun h => ⟨h.1, h.2, h.3, h.4⟩, fun h => ⟨h.1, h.2, h.3, h.4⟩⟩
+
+/-- J1's relation is closed under the writes of a frame whose recipient is not `a`. -/
+theorem keptRel_closed {a : Address} {w₀ : World} (hp : w₀.state.Protected a) {ctx : CallContext}
+    (hr : ctx.recipient ≠ a) : Closed (KeptRel a w₀) ctx where
+  storage _ st τ k v h := by
+    have hg := State.setStorageValue_get_ne st hr k v
+    exact ⟨by rw [hg]; exact h.1, h.2, by rw [hg]; exact h.3, by rw [hg]; exact h.4⟩
+  transient _ st τ k v h :=
+    ⟨h.1, (TransientStorage.getD_setStorageValue_ne τ hr k v).trans h.2, h.3, h.4⟩
+  nonce _ st τ h := by
+    have hg : (st.incrementNonce ctx.recipient).get a = st.get a := State.get_writeAccount_ne _ _ hr _
+    exact ⟨by rw [hg]; exact h.1, h.2, by rw [hg]; exact h.3, by rw [hg]; exact h.4⟩
+  balance _ st τ b v h := by
+    have hpst : st.Protected a := AccountKept.prot (w' := ⟨st, τ, .emptyWithCapacity⟩) h hp
+    have hb := State.setBalance_get_protected hpst b v
+    exact ⟨hb.1.trans h.1, h.2, hb.2.1.trans h.3, hb.2.2.trans h.4⟩
+  present _ st τ b v h := by
+    have hg : ((st.setPresent b ((st.get b).withBalance v)).get a).storage = (st.get a).storage ∧
+        ((st.setPresent b ((st.get b).withBalance v)).get a).code = (st.get a).code ∧
+        ((st.setPresent b ((st.get b).withBalance v)).get a).nonce = (st.get a).nonce := by
+      by_cases hb : b = a
+      · subst hb; rw [State.get_setPresent_self]; exact ⟨rfl, rfl, rfl⟩
+      · rw [State.get_setPresent_ne _ hb]; exact ⟨rfl, rfl, rfl⟩
+    exact ⟨hg.1.trans h.1, h.2, hg.2.1.trans h.3, hg.2.2.trans h.4⟩
+
+/-- **J1, one step.** -/
+theorem step_keeps : StepKeepsStatement := by
+  intro a r out hr hp hs
+  have h := step_wk (R := KeptRel a r.state.world) (keptRel_closed hp hr)
+    (keptRel_iff.mpr (AccountKept.refl a _)) hs
+  cases out with
+  | next pc s => exact keptRel_iff.mp h
+  | exit e => exact keptRel_iff.mp h
+  | spawn child p pc => exact keptRel_iff.mp h
+
+/-- A creation's set-up at `b ≠ a` keeps `a`. -/
+theorem createSetUp_kept {w : World} {a b : Address} (hb : b ≠ a) : AccountKept a w (w.createSetUp b) := by
+  have h1 : (w.state.setStorage b .empty).get a = w.state.get a := State.get_writeAccount_ne _ _ hb _
+  have h2 : ((w.state.setStorage b .empty).incrementNonce b).get a = w.state.get a :=
+    (State.get_writeAccount_ne _ _ hb _).trans h1
+  exact AccountKept.of_get h2 rfl
+
+/-- A value transfer keeps a protected account. -/
+theorem transfer_kept {m : Message} {w w' : World} {a : Address} (hp : w.state.Protected a)
+    (h : m.transfer w = .ok w') : AccountKept a w w' := by
+  unfold Message.transfer at h
+  split at h
+  · split at h
+    · cases h
+    · rename_i w1 h1
+      cases h
+      have k1 := World.subtractBalance_kept hp h1
+      exact k1.trans (World.addBalance_kept (k1.prot hp) _ _)
+  · cases h; exact AccountKept.refl a w
+
+/-- A precompile's exit is on its running frame's world. -/
+theorem runPrecompile_world {run : Frame.Running} (b : Address) {e : Frame.Exit}
+    (h : runPrecompile run b = .ok e) : e.state.world = run.state.world := by
+  unfold runPrecompile Frame.Exit.ofPrecompileResult at h
+  split at h
+  · cases h; rfl
+  · split at h <;> cases h <;> rfl
+
+/-- A successful settlement keeps `a` from the exit world unless it deposits code at `a`; a
+call's settlement keeps the exit world itself. -/
+theorem settle_world {f : Frame} {e : Frame.Exit} {out : Bytes} {gas : Nat} {meters : StateGasMeter}
+    {w : World} {sub : Substate} {trail : Trail}
+    (h : settle f e = .ok (.success out gas meters w sub trail)) :
+    (f.message.kind = .call → w = e.state.world) ∧
+      ∀ a, (f.message.kind = .call ∨ f.message.context.recipient ≠ a) → AccountKept a e.state.world w := by
+  cases e with
+  | reverted o st => simp only [settle] at h; cases h
+  | halted r st => simp only [settle] at h; cases h
+  | finished o st =>
+    simp only [settle] at h
+    split at h
+    · rename_i hk
+      cases h
+      exact ⟨fun _ => rfl, fun a _ => AccountKept.refl a _⟩
+    · rename_i hk
+      unfold depositCode at h
+      cases hd : chargeDeposit f.message.context.block.rules o
+          (Frame.State.recordTouch f.message.context.block.rules true f.message.context.recipient st) with
+      | error p => rw [hd] at h; rcases p with ⟨_, _⟩; cases h
+      | ok t =>
+        rw [hd] at h
+        cases h
+        have ht := chargeDeposit_world hd
+        refine ⟨fun hc => (by rw [hk] at hc; cases hc), fun a ha => ?_⟩
+        have hne : f.message.context.recipient ≠ a := by
+          rcases ha with ha | ha
+          · rw [hk] at ha; cases ha
+          · exact ha
+        have hg : (t.world.state.setCode f.message.context.recipient ⟨⟨out⟩⟩).get a = t.world.state.get a :=
+          State.get_writeAccount_ne _ _ hne _
+        refine AccountKept.of_get ?_ ?_
+        · show (t.world.state.setCode _ _).get a = st.world.state.get a
+          rw [hg, ht]
+          rfl
+        · show t.world.transientStorage = st.world.transientStorage
+          rw [ht]
+          rfl
+
+/-- **J1, entry.** -/
+theorem enter_keeps : EnterKeepsStatement := by
+  intro a f hp hk
+  have hent : AccountKept a f.checkpoint.world f.enteredWorld := by
+    unfold Frame.enteredWorld
+    split
+    · exact AccountKept.refl a _
+    · rename_i hc
+      rcases hk with hk | hk
+      · rw [hk] at hc; cases hc
+      · exact createSetUp_kept hk
+  have hpe := hent.prot hp
+  unfold enter enterWith
+  dsimp only
+  split
+  · exact ⟨fun _ h => (nomatch h), fun _ _ _ _ _ _ h => (nomatch h)⟩
+  · rename_i world hw
+    have hkw := hent.trans (transfer_kept hpe hw)
+    refine ⟨?_, ?_⟩
+    · intro cr hcr
+      split at hcr
+      · split at hcr
+        · cases hcr
+        · cases hcr; exact hkw
+      · cases hcr; exact hkw
+    · intro out gas meters w sub trail hd
+      split at hd
+      · split at hd
+        · rename_i b _ _
+          cases he : runPrecompile (Frame.entered f f.startState world) b with
+          | error fault => rw [he] at hd; cases hd
+          | ok e =>
+            rw [he] at hd
+            have hew := runPrecompile_world b he
+            simp only [Frame.Entry.done.injEq] at hd
+            have hs := (settle_world hd).2 a hk
+            rw [runPrecompile_world b he] at hs
+            exact hkw.trans hs
+        · cases hd
+      · cases hd
+
+/-! ## J11 -/
+
+/-- What J11 says of a message operation's outcome. -/
+def CreateFreshPost (ctx : CallContext) : MessageOp.Outcome → Prop
+  | .done _ => True
+  | .spawn f _ => f.message.kind = .create →
+      (f.checkpoint.world.state.get f.message.context.recipient).code.size = 0 ∧
+        ((f.checkpoint.world.state.get f.message.context.recipient).nonce = 0 ∨
+          f.message.context.recipient = ctx.recipient)
+
+theorem walkAny' {α β : Type} {P : β → Prop} {x : Except (ExceptionalHalt × Frame.State) α}
+    {k : α → Except (ExceptionalHalt × Frame.State) β}
+    (h : ∀ a, Walk (fun _ => True) P (k a)) : Walk (fun _ => True) P (x >>= k) := by
+  cases x with
+  | error e => trivial
+  | ok a => exact h a
+
+theorem createFresh_ofExcept {ctx : CallContext} {x : Except (ExceptionalHalt × Frame.State) MessageOp.Outcome}
+    (hx : Walk (fun _ => True) (CreateFreshPost ctx) x) : CreateFreshPost ctx (MessageOp.Outcome.ofExcept x) := by
+  cases x with
+  | error p => trivial
+  | ok o => exact hx
+
+theorem prepareCall_fresh (ctx : CallContext) (s : Frame.State) (gas : Nat) (value : U256)
+    (caller target codeAddress : Address) (transfersValue isStaticcall : Bool)
+    (inputIndex inputSize outputIndex outputSize : Nat) (code : ByteArray) (disablePrecompiles : Bool) :
+    CreateFreshPost ctx (prepareCall.step ctx s gas value caller target codeAddress transfersValue
+      isStaticcall inputIndex inputSize outputIndex outputSize code disablePrecompiles) := by
+  unfold prepareCall.step
+  split
+  · apply createFresh_ofExcept
+    exact walkAny' fun _ => trivial
+  · intro hk; cases hk
+
+theorem prepareCallAmsterdam_fresh (ctx : CallContext) (state : StateGasRules)
+    (s : Frame.State) (gas reservoir : Nat) (value : U256) (caller target codeAddress : Address)
+    (transfersValue isStaticcall : Bool) (inputIndex inputSize outputIndex outputSize : Nat)
+    (code : ByteArray) (disablePrecompiles newAccountCharged insufficientBalance : Bool) :
+    CreateFreshPost ctx (prepareCallAmsterdam.step ctx state
+      s gas reservoir value caller target codeAddress transfersValue isStaticcall inputIndex
+      inputSize outputIndex outputSize code disablePrecompiles newAccountCharged insufficientBalance) := by
+  unfold prepareCallAmsterdam.step
+  split
+  · apply createFresh_ofExcept
+    exact walkAny' fun _ => trivial
+  · intro hk; cases hk
+
+theorem prepareCreate_fresh (ctx : CallContext) (s : Frame.State) (endowment : U256)
+    (address : Address) (offset size : Nat) :
+    CreateFreshPost ctx (prepareCreate.step ctx s endowment address offset size) := by
+  unfold prepareCreate.step
+  apply createFresh_ofExcept
+  refine walkAny' fun _ => ?_
+  refine walkAny' fun _ => ?_
+  dsimp only
+  split
+  · exact walkAny' fun _ => trivial
+  · split
+    · exact walkAny' fun _ => trivial
+    · rename_i hc
+      intro _
+      rw [not_or, not_not, not_not] at hc
+      exact ⟨hc.2, .inl hc.1⟩
+
+theorem prepareCreateAmsterdam_fresh (ctx : CallContext) (rules : StateGasRules)
+    (s : Frame.State) (endowment : U256) (address : Address) (offset size : Nat) :
+    CreateFreshPost ctx (prepareCreateAmsterdam.step ctx rules s endowment address offset size) := by
+  have tail : ∀ t u : Frame.State, u.world = t.world →
+      ¬ ((t.account address).nonce ≠ 0 ∨ (t.account address).code.size ≠ 0) →
+      ((u.incrementNonce ctx.recipient).world.state.get address).code.size = 0 ∧
+        (((u.incrementNonce ctx.recipient).world.state.get address).nonce = 0 ∨
+          address = ctx.recipient) := by
+    intro t u hu hc
+    show ((Jaune.State.incrementNonce u.world.state ctx.recipient).get address).code.size = 0 ∧
+      (((Jaune.State.incrementNonce u.world.state ctx.recipient).get address).nonce = 0 ∨
+        address = ctx.recipient)
+    rw [hu]
+    rw [not_or, not_not, not_not] at hc
+    refine ⟨by rw [State.incrementNonce_get_code]; exact hc.2, ?_⟩
+    by_cases he : address = ctx.recipient
+    · exact .inr he
+    · left
+      rw [show (Jaune.State.incrementNonce t.world.state ctx.recipient).get address =
+        t.world.state.get address from State.get_writeAccount_ne _ _ (Ne.symm he) _]
+      exact hc.1
+  unfold prepareCreateAmsterdam.step
+  apply createFresh_ofExcept
+  dsimp only
+  split
+  · exact walkAny' fun _ => trivial
+  · have jp : ∀ u : Frame.State, Walk (fun _ => True) (CreateFreshPost ctx)
+        (match u.withholdCreateGas with
+        | (createGas, s_2) =>
+          if (s_2.account address).nonce ≠ 0 ∨ (s_2.account address).code.size ≠ 0 then do
+            let s ← Frame.State.push 0 (s_2.incrementNonce ctx.recipient)
+            pure (MessageOp.Outcome.done (Except.ok s))
+          else
+            match s_2.drainStateGasReservoir with
+            | (reservoir, s_3) =>
+              pure (MessageOp.Outcome.spawn
+                { message := { createMessage ctx createGas endowment address
+                    (s.memory.data.sliceD offset size 0) with stateGasGrant := reservoir },
+                  checkpoint := s_3.incrementNonce ctx.recipient }
+                ⟨.create address, decide (((Frame.State.recordAccountRead ctx.block.rules address
+                  ((Frame.State.recordAccountRead ctx.block.rules ctx.recipient
+                    (s.withReturnData [])).addAccessedAddress address)).account address).isEmpty)⟩)) := by
+      intro u
+      split
+      split
+      · exact walkAny' fun _ => trivial
+      · rename_i hc
+        split
+        rename_i hd
+        intro _
+        exact tail _ _ (congrArg (fun p : Nat × Frame.State => p.2.world) hd).symm hc
+    split
+    · exact walkAny' fun u => jp u
+    · exact walkAny' fun u => jp u
+
+local macro "fresh_walk" : tactic => `(tactic| repeat' (first
+  | (with_reducible apply walkAny'; intro a; try (guard_hyp a : _ × _; rcases a with ⟨_, _⟩); try dsimp only)
+  | (exact prepareCall_fresh ..)
+  | (exact prepareCallAmsterdam_fresh ..)
+  | (exact prepareCreate_fresh ..)
+  | (exact prepareCreateAmsterdam_fresh ..)
+  | (with_reducible apply createFresh_ofExcept)
+  | (exact (trivial : True))
+  | trivial
+  | split))
+
+theorem MessageOp.step_fresh (ctx : CallContext) (s : Frame.State) (op : Jaune.MessageOp) :
+    CreateFreshPost ctx (MessageOp.step ctx s op) := by
+  cases op <;> simp only [MessageOp.step]
+  all_goals fresh_walk
+
+/-- **J11, in a frame.** -/
+theorem create_fresh : CreateFreshStatement := by
+  intro r child p pc hs hk
+  obtain ⟨x, hx⟩ := step_spawn_message hs
+  have h := MessageOp.step_fresh r.context r.state x
+  rw [hx] at h
+  exact h hk
+
+/-! ## J1 across a whole first transition, and at a return boundary -/
+
+/-- The world a caller resumes on after its child's result: the result's world on success, the
+saved checkpoint's otherwise. -/
+def afterWorld (saved : Frame.State) : Frame.Result → World
+  | .success _ _ _ w _ _ => w
+  | _ => saved.world
+
+theorem resume_world {rules : ForkRules} {p : Pending} {saved : Frame.State} {r : Frame.Result} {x}
+    (h : resume rules p saved r = .ok x) :
+    Walk (fun t => t.world = afterWorld saved r) (fun t => t.world = afterWorld saved r) x := by
+  cases r <;>
+  · unfold resume at h
+    simp only [bind, Except.bind, pure, Except.pure] at h
+    repeat' split at h
+    all_goals cases h
+    all_goals exact rfl
+
+theorem resumeCaller_ok_world {rules : ForkRules} {child : Frame} {p : Pending}
+    {res : Except Fault Frame.Result} {s : Frame.State} (h : resumeCaller rules child p res = .ok s) :
+    ∃ r, res = .ok r ∧ s.world = afterWorld child.checkpoint r := by
+  unfold resumeCaller at h
+  split at h
+  · cases h
+  · rename_i r
+    split at h
+    · cases h
+    · cases h
+    · rename_i st hr
+      cases h
+      exact ⟨r, rfl, resume_world hr⟩
+
+theorem resumeCaller_error_world {rules : ForkRules} {child : Frame} {p : Pending}
+    {res : Except Fault Frame.Result} {e : Frame.Exit} (h : resumeCaller rules child p res = .error (.ok e)) :
+    ∃ r, res = .ok r ∧ e.state.world = afterWorld child.checkpoint r := by
+  unfold resumeCaller at h
+  split at h
+  · cases h
+  · rename_i r
+    split at h
+    · cases h
+    · rename_i reason st hr
+      cases h
+      exact ⟨r, rfl, resume_world hr⟩
+    · cases h
+
+/-- A creation child of a frame at `b ≠ a` never targets a protected `a`. -/
+theorem spawn_kind_or {a : Address} {r : Frame.Running} {child : Frame} {p : Pending} {pc : Nat}
+    (hs : step r = .ok (.spawn child p pc)) (hr : r.context.recipient ≠ a)
+    (hp : child.checkpoint.world.state.Protected a) :
+    child.message.kind = .call ∨ child.message.context.recipient ≠ a := by
+  cases hk : child.message.kind with
+  | call => exact .inl rfl
+  | create =>
+    right
+    intro he
+    obtain ⟨hc, hn⟩ := create_fresh r child p pc hs hk
+    rw [he] at hc hn
+    rcases hn with hn | hn
+    · rcases hp with hp | hp
+      · exact hp hn
+      · exact hp hc
+    · exact hr (hn ▸ rfl)
+
+/-- **J1, the node form.** -/
+theorem head_keeps : HeadKeepsStatement := by
+  intro a n hr hp
+  rcases n with ⟨r, out, t⟩
+  dsimp only at hr hp
+  cases t with
+  | halt hs =>
+    unfold HeadKeeps Frame.Run.Node.head; dsimp only
+    intro e he
+    subst he
+    exact step_keeps a r (.exit e) hr hp hs
+  | next hs rest =>
+    unfold HeadKeeps Frame.Run.Node.head; dsimp only
+    exact step_keeps a r _ hr hp hs
+  | callDone hs he hres rest =>
+    unfold HeadKeeps Frame.Run.Node.head; dsimp only
+    have hck := step_keeps a r _ hr hp hs
+    have hpc := hck.prot hp
+    obtain ⟨res, rfl, hw⟩ := resumeCaller_ok_world hres
+    rw [hw]
+    cases res with
+    | success o g m w sub tr =>
+      exact hck.trans ((enter_keeps a _ hpc (spawn_kind_or hs hr hpc)).2 o g m w sub tr he)
+    | revert => exact hck
+    | halt => exact hck
+  | callRan hs he run hres rest =>
+    unfold HeadKeeps Frame.Run.Node.head; dsimp only
+    have hck := step_keeps a r _ hr hp hs
+    have hpc := hck.prot hp
+    exact hck.trans ((enter_keeps a _ hpc (spawn_kind_or hs hr hpc)).1 _ he)
+  | callDoneEnd hs he hres =>
+    unfold HeadKeeps Frame.Run.Node.head; dsimp only
+    intro e hout
+    subst hout
+    have hck := step_keeps a r _ hr hp hs
+    have hpc := hck.prot hp
+    obtain ⟨res, rfl, hw⟩ := resumeCaller_error_world hres
+    rw [hw]
+    cases res with
+    | success o g m w sub tr =>
+      exact hck.trans ((enter_keeps a _ hpc (spawn_kind_or hs hr hpc)).2 o g m w sub tr he)
+    | revert => exact hck
+    | halt => exact hck
+  | callRanEnd hs he run hres =>
+    unfold HeadKeeps Frame.Run.Node.head; dsimp only
+    have hck := step_keeps a r _ hr hp hs
+    have hpc := hck.prot hp
+    exact hck.trans ((enter_keeps a _ hpc (spawn_kind_or hs hr hpc)).1 _ he)
+
+/-- **J1, return boundary.** -/
+theorem return_keeps : ReturnKeepsStatement := by
+  intro a n f cr raw pc s hh
+  rcases n with ⟨r, out, t⟩
+  cases t <;> unfold Frame.Run.Node.head at hh <;> dsimp only at hh <;> cases hh
+  rename_i hs he run hres rest
+  obtain ⟨res, hres', hw⟩ := resumeCaller_ok_world hres
+  refine ⟨fun e hraw hc hk => ?_, fun hc => ?_⟩
+  · subst hraw
+    obtain ⟨o, g, m, w, sub, tr, hsettle⟩ := Frame.settlementCommits_iff.mp hc
+    rw [hsettle] at hres'
+    cases hres'
+    rw [hw]
+    exact (settle_world hsettle).2 a hk
+  · rw [hw]
+    cases res with
+    | success o g m w sub tr =>
+      exfalso
+      have : Frame.settlementCommits f raw = true :=
+        Frame.settlementCommits_iff.mpr ⟨o, g, m, w, sub, tr, hres'⟩
+      rw [this] at hc
+      cases hc
+    | revert => rfl
+    | halt => rfl
 
 end Blanc.Chain
