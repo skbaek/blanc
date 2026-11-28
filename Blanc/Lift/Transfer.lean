@@ -21,12 +21,11 @@ data, and `Family.run_shape` is its soundness, read off the families' effect law
 `ReadRow.step_ok`, `SstoreRow.step_ok`, `TstoreRow.step_ok`).
 
 The message operations open a frame and are outside the table (S4). Their stack shape is the
-operation's arity with one status word pushed. Jaune states it for `STATICCALL` and `CALL` on
-every fork (`NextOp.staticcall_run_effects`, `NextOp.call_run_stack`), so
-`messageStackLaw_staticcall` and `messageStackLaw_call` hold outright; for the other four
-operations it is the premise `MessageStackLaw rules x`, indexed by the fork's rules and the
-operation, owed by Jaune. A theorem asks for it only for the operations its certificate
-contains, under the rules of the frame it is about.
+operation's arity with one status word pushed. Jaune states it for all six on every fork
+(`NextOp.staticcall_run_effects`, `NextOp.call_run_stack`, `NextOp.callcode_run_stack`,
+`NextOp.delegatecall_run_stack`, `NextOp.create_run_stack`, `NextOp.create2_run_stack`), so
+`messageStackLaw_all` holds outright for every operation and every `ForkRules`. The premise
+`MessageStackLaw rules x` is kept as the interface the lifting theorem states.
 
 No fork is assumed: every law below holds for every `ForkRules`.
 -/
@@ -262,7 +261,8 @@ theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some s
 Jaune's `NextOp.Run`), from a stack whose top `MessageOp.arity x` words are `args`, leaves one
 status word on the rest. Jaune proves it for `STATICCALL` (`messageStackLaw_staticcall`) and
 `CALL` (`messageStackLaw_call`); for the others it is owed by Jaune, and every theorem that
-needs it takes it as a premise, for the operations its certificate contains only. -/
+needs it takes it as a premise, for the operations its certificate contains only. Since Jaune
+states it for all six (`messageStackLaw_all`), the premise is always dischargeable. -/
 def MessageStackLaw (rules : ForkRules) (x : MessageOp) : Prop :=
   ∀ {ctx : CallContext} {s s' : Frame.State} {args rest : List U256},
     ctx.block.rules = rules → s.stack = args ++ rest → args.length = MessageOp.arity x →
@@ -284,6 +284,48 @@ theorem messageStackLaw_call (rules : ForkRules) : MessageStackLaw rules .call :
   | [g, t, v, ii, sz, oi, os], _ =>
     exact NextOp.call_run_stack (gas := g) (target := t) (value := v) (ii := ii) (size := sz)
       (oi := oi) (os := os) (rest := rest) (by rw [hs]; rfl) run
+
+/-- **`CALLCODE`'s stack law holds on every fork**, from Jaune's `NextOp.callcode_run_stack`. -/
+theorem messageStackLaw_callcode (rules : ForkRules) : MessageStackLaw rules .callcode := by
+  intro ctx s s' args rest _ hs hlen run
+  match args, hlen with
+  | [g, t, v, ii, sz, oi, os], _ =>
+    exact NextOp.callcode_run_stack (gas := g) (target := t) (value := v) (ii := ii) (size := sz)
+      (oi := oi) (os := os) (rest := rest) (by rw [hs]; rfl) run
+
+/-- **`DELEGATECALL`'s stack law holds on every fork**, from Jaune's
+`NextOp.delegatecall_run_stack`. -/
+theorem messageStackLaw_delegatecall (rules : ForkRules) : MessageStackLaw rules .delegatecall := by
+  intro ctx s s' args rest _ hs hlen run
+  match args, hlen with
+  | [g, t, ii, sz, oi, os], _ =>
+    exact NextOp.delegatecall_run_stack (gas := g) (target := t) (ii := ii) (size := sz)
+      (oi := oi) (os := os) (rest := rest) (by rw [hs]; rfl) run
+
+/-- **`CREATE`'s stack law holds on every fork**, from Jaune's `NextOp.create_run_stack`. -/
+theorem messageStackLaw_create (rules : ForkRules) : MessageStackLaw rules .create := by
+  intro ctx s s' args rest _ hs hlen run
+  match args, hlen with
+  | [e, ii, sz], _ =>
+    exact NextOp.create_run_stack (endowment := e) (ii := ii) (size := sz) (rest := rest)
+      (by rw [hs]; rfl) run
+
+/-- **`CREATE2`'s stack law holds on every fork**, from Jaune's `NextOp.create2_run_stack`. -/
+theorem messageStackLaw_create2 (rules : ForkRules) : MessageStackLaw rules .create2 := by
+  intro ctx s s' args rest _ hs hlen run
+  match args, hlen with
+  | [e, ii, sz, salt], _ =>
+    exact NextOp.create2_run_stack (endowment := e) (ii := ii) (size := sz) (salt := salt)
+      (rest := rest) (by rw [hs]; rfl) run
+
+/-- **Every message operation's stack law holds on every fork.** -/
+theorem messageStackLaw_all (rules : ForkRules) : ∀ x, MessageStackLaw rules x
+  | .call => messageStackLaw_call rules
+  | .callcode => messageStackLaw_callcode rules
+  | .delegatecall => messageStackLaw_delegatecall rules
+  | .staticcall => messageStackLaw_staticcall rules
+  | .create => messageStackLaw_create rules
+  | .create2 => messageStackLaw_create2 rules
 
 /-- The step-level form of the law: an operation that finishes without a frame pops its arity
 and pushes one word, and one that opens a frame saves the caller's stack below its arity's

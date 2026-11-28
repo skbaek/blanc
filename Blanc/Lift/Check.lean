@@ -250,9 +250,8 @@ def TreeLaw (rules : ForkRules) (f : SFunc) : Prop :=
   ∀ x ∈ treeMessages f, MessageStackLaw rules x
 
 /-- **The call premise of the lifting theorem**: under the frame's rules, the stack law of every
-message operation the program contains, and of no other. A program with no message node needs
-nothing (`ProgMessageLaw.of_noMessage`); one whose message operations are among `CALL` and
-`STATICCALL` needs nothing either (`ProgMessageLaw.of_call_staticcall`). -/
+message operation the program contains, and of no other. Jaune states every message
+operation's law on every fork, so every program meets it (`ProgMessageLaw.of_all`). -/
 def ProgMessageLaw (rules : ForkRules) (fs : List SFunc) : Prop :=
   ∀ (j : Nat) (g : SFunc), fs[j]? = some g → TreeLaw rules g
 
@@ -304,6 +303,11 @@ theorem ProgMessageLaw.of_call_staticcall {rules : ForkRules} {fs : List SFunc}
     rcases hx with rfl | rfl
     · exact messageStackLaw_call rules
     · exact messageStackLaw_staticcall rules
+
+/-- **The call premise of every program, on every fork, with no hypothesis**: Jaune states the
+stack law of all six message operations (`messageStackLaw_all`). -/
+theorem ProgMessageLaw.of_all {rules : ForkRules} {fs : List SFunc} : ProgMessageLaw rules fs :=
+  fun _ _ _ x _ => messageStackLaw_all rules x
 
 /-- The earlier, unindexed premise (every operation's step-level law on every rule set, or no
 message node) gives the indexed one: the premise was narrowed, not changed in kind. -/
