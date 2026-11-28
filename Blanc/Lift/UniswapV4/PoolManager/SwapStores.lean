@@ -178,4 +178,34 @@ theorem swapEntry_transient_stores_attributed {nd : Frame.Run.Node}
   obtain ⟨v, hv, hm⟩ := (hk w hw).2 hop
   exact okT_transientSlot hv hm
 
+/-! ### The outer swap loop: header `c91` (pc `0x4bc9`), back edge `c113` (pc `0x53bb`)
+
+The loop of `Pool.swap` is the certificate's goto cycle through entry `c91`; its one back edge is
+`c113`'s `JUMP` to `c91`. The annotation of `c91` is the loop invariant the checker proves
+repeatable: on each arrival at the header the pool's base slot `keccak(pid, 6)` sits at word 21
+of the 23-word frame, five frame words hold the constants the body reuses, and the scratch word at
+`0x20` holds the bitmap mapping slot `keccak(pid, 6) + 5` left by the bitmap search. -/
+
+/-- The checked loop invariant at the header of the swap loop. -/
+def loopHeaderAnn : KState := (swapAnn.getD 91 none).getD ⟨[], .top, .top⟩
+
+theorem loopHeaderAnn_entry : swapAnn[91]? = some (some loopHeaderAnn) := by decide +kernel
+
+theorem loopHeaderAnn_pool_word :
+    loopHeaderAnn.stk[21]? = some (.hash (.base (Nat.toU256 0)) (.const (Nat.toU256 6)) 0) ∧
+      loopHeaderAnn.m1 = .hash (.base (Nat.toU256 0)) (.const (Nat.toU256 6)) (Nat.toU256 5) := by
+  decide +kernel
+
+theorem loopHeader_ok : checkK cert.entries swapAnn okS okT loopHeaderAnn t_4bc9_c91 = true := by
+  decide +kernel
+
+/-- **Every store made from the loop header on, through every further iteration and the exit,
+is attributed**, for any state the header invariant describes. -/
+theorem swapLoop_header_stores_attributed {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+    {pid : U256} (hs : SFunc.RunSpine cert nd t_4bc9_c91 endN)
+    (hm : loopHeaderAnn.Matches pid nd.start.state)
+    (hend : ∀ mid, endN = some mid → StoreKeysOk pid okS okT mid) :
+    StoreKeysOk pid okS okT nd :=
+  SFunc.RunSpine.keys_of_tree swapAnn_ok hs loopHeader_ok hm hend
+
 end Blanc.Lift.UniswapV4.PoolManager
