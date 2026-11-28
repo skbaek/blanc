@@ -5813,6 +5813,13 @@ every shared module with its own summary and the branches that cite it.
   `|||`, `&&&`, `>>>` (`U128`, `U256`) and `<<<` (`U128`) (`U256.toNat_or`,
   `U256.toNat_shiftRight`, ...), their `WordRepresentation.encode` forms, `U256.add_assoc` and
   `U256.and_comm`: reading a bytecode computation as a `BitVec 256` or `Nat` transcription.
+- [`Blanc/Lift/WordSigned.lean`](../Blanc/Lift/WordSigned.lean): the rest of a tick computation on
+  limbed words: `~~~` and `<<<` of `U256` (`U256.toNat_not`, `U256.toNat_shiftLeft`), unsigned `/`,
+  negation, `SDIV`/`SMOD`/`SAR` as `BitVec` `sdiv`/`srem`/`sshiftRight` (`encode_sdiv`, `encode_smod`,
+  `encode_sar`), the signed reading `sI` with `sI_add`/`sI_sub`/`sI_mul`/`sI_sdiv`/`sI_smod`/`sI_sar`,
+  `SLT`/`SGT` (`sltCheck_eq`, `sgtCheck_eq`), `BYTE` (`toNat_byte`, `U256.toBytes_getD`), `SIGNEXTEND`
+  as a balanced remainder (`sI_signextend_bmod`), and the lowest set bit `x & (0 - x)`
+  (`toNat_and_zero_sub`).
 
 #### C9.5. I need hashed storage slots, write locality or demanded zero cells
 
