@@ -62,15 +62,15 @@ theorem keyOfPre_holds : KeyOfPreStatement := by
         wordAt_append_succ (l32 _)]
       unfold wordAt
       rw [Nat.mul_zero, List.drop_zero, List.take_of_length_le (le_of_eq (l32 _)), U256.toU256_toBytes]
-    have hfee : k.fee.val < 2 ^ 256 := lt_trans k.fee.isLt (by norm_num)
+    have hfee : k.fee.val < 2 ^ 256 := lt_trans k.fee.isLt (by norm_num only)
     have htick : Blanc.CL.wrapI 24 ((Blanc.CL.wrapU 256 k.tickSpacing.val : Nat) : Int) =
         k.tickSpacing.val := by
       rw [Blanc.CL.wrapU_emod]
       have hm : k.tickSpacing.val % (2 ^ 256 : Int) % (2 ^ 24 : Int) = k.tickSpacing.val % (2 ^ 24 : Int) :=
-        Int.emod_emod_of_dvd _ ⟨2 ^ 232, by norm_num⟩
+        Int.emod_emod_of_dvd _ ⟨2 ^ 232, by norm_num only⟩
       calc Blanc.CL.wrapI 24 (k.tickSpacing.val % (2 ^ 256 : Int))
           = Blanc.CL.wrapI 24 k.tickSpacing.val := by unfold Blanc.CL.wrapI; rw [hm]
-        _ = k.tickSpacing.val := Blanc.CL.wrapI_of_inI (by norm_num) k.tickSpacing.property
+        _ = k.tickSpacing.val := Blanc.CL.wrapI_of_inI (by norm_num only) k.tickSpacing.property
     cases k with
     | mk c0 c1 fee ts hk =>
       simp only [keyOfPre, w0, w1, w2, w3, w4, wordAddr_addrWord_toNat, PoolKey.mk.injEq, true_and, and_true]
