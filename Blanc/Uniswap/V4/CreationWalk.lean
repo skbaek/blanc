@@ -1,4 +1,4 @@
-import Blanc.Lift.UniswapV4.PoolManagerCreation.AbsSound
+import Blanc.Lift.AbsSound
 import Blanc.Lift.UniswapV4.PoolManagerCreation.Lift
 import Blanc.Uniswap.V4.CreationCodeEq
 

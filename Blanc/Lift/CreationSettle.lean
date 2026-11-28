@@ -1,4 +1,4 @@
-import Blanc.Lift.UniswapV4.PoolManagerCreation.AbsSound
+import Blanc.Lift.AbsSound
 import Blanc.Chain.History
 
 /-!
@@ -12,7 +12,7 @@ a creation is entered in (`enter_create`), and that every state write on the way
 of the account but slot 0 zero" (`Abs.ZeroBut0`). Contract-neutral.
 -/
 
-namespace Blanc.V4.CreationSettle
+namespace Blanc.Lift.CreationSettle
 
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.Abs
 
@@ -197,7 +197,7 @@ theorem transfer_facts {m : Message} {W W' : World} {a : Address} (h : m.transfe
 theorem enter_create {f : Frame} {cr : Frame.Running} (hk : f.message.kind = .create)
     (h : enter f = .run cr) :
     cr.pc = 0 ∧ cr.context = f.message.context ∧ cr.state.stack = [] ∧
-      (∀ k, byteAt cr.state.memory k = 0) ∧
+      (∀ k, cr.state.memory.byteAt k = 0) ∧
       cr.state.world.transientStorage = f.checkpoint.world.transientStorage ∧
       ZeroBut0 (cr.state.world.state.get f.message.context.recipient) ∧
       (∀ x, x ∈ cr.state.substate.selfDestructs → x ∈ f.checkpoint.substate.selfDestructs) := by
@@ -208,7 +208,7 @@ theorem enter_create {f : Frame} {cr : Frame.Running} (hk : f.message.kind = .cr
   obtain ⟨ht0, hz0⟩ := createSetUp_facts f.checkpoint.world f.message.context.recipient
   obtain ⟨ht, hz⟩ := transfer_facts hw hz0
   refine ⟨rfl, rfl, rfl, fun k => ?_, ht.trans ht0, hz, fun x hx => ?_⟩
-  · simp only [byteAt, Frame.entered, Frame.startState, Frame.State.memory, Memory.empty,
+  · simp only [Memory.byteAt, Frame.entered, Frame.startState, Frame.State.memory, Memory.empty,
       Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getElem?_nil, Option.getD_none]
   · change x ∈ (if f.message.context.block.rules.settlement.selfdestructRefund = 0
       then (Std.HashSet.emptyWithCapacity : AddressSet) else f.checkpoint.substate.selfDestructs) at hx
@@ -232,4 +232,4 @@ theorem stateGas_none_of_forks {b : BlockContext} (h : b.fork ∈ forks) : b.rul
   unfold BlockContext.rules
   rcases h with h | h | h | h | h <;> rw [h] <;> rfl
 
-end Blanc.V4.CreationSettle
+end Blanc.Lift.CreationSettle
