@@ -1264,6 +1264,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.SegmentSync",
     "Uniswap.V4.Proof.SegmentSyncDeployed",
     "Uniswap.V4.Proof.SegmentSyncToken",
+    "Uniswap.V4.Proof.SegmentSettleCredit",
     "Uniswap.V4.Proof.SegmentDispatch",
     "Uniswap.V4.Proof.SegmentDonate",
     "Uniswap.V4.Proof.SegmentClearDeployed",

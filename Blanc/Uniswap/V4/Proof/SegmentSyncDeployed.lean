@@ -15,8 +15,8 @@ theorem sync_key_ne {k j : Nat} (hk : k < 2^256) (hj : j < 2^256) (ne : k ≠ j)
   have vals := congrArg U256.toNat same
   rwa [U256.toNat_toU256_of_lt hk, U256.toNat_toU256_of_lt hj] at vals
 
-/-- The terminal STOP has neither a parent successor nor a spawned call. -/
-theorem sync_stop_facts {stop : Frame.Run.Node} (run : SFunc.RunSpine cert stop (.last .stop) none) :
+/-- A terminal opcode has neither a parent successor nor a spawned call. -/
+theorem terminal_node_facts {stop : Frame.Run.Node} {op : HaltOp} (run : SFunc.RunSpine cert stop (.last op) none) :
     stop.parentNext = none ∧ IsCallNode stop = false ∧ nodeSpawn stop = none := by
   cases run with
   | last hop _ next _ =>
@@ -35,12 +35,16 @@ theorem sync_stop_facts {stop : Frame.Run.Node} (run : SFunc.RunSpine cert stop 
       rw [no] at flag
       cases flag
 
-/-- A successful STOP following a quiet prefix is the only boundary of the frame. -/
-theorem sync_stop_segment {F stop n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
-    (run : SFunc.RunSpine cert stop (.last .stop) none) (quiet : QuietPrefix F stop)
+theorem sync_stop_facts {stop : Frame.Run.Node} (run : SFunc.RunSpine cert stop (.last .stop) none) :
+    stop.parentNext = none ∧ IsCallNode stop = false ∧ nodeSpawn stop = none :=
+  terminal_node_facts run
+
+/-- A terminal opcode following a quiet prefix is the only boundary of the frame. -/
+theorem quiet_terminal_segment {F stop n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {op : HaltOp}
+    (run : SFunc.RunSpine cert stop (.last op) none) (quiet : QuietPrefix F stop)
     (start : SegStartDone F prev n) (finish : SegEndN n m) :
     prev = none ∧ n = F ∧ m = stop ∧ nodeSpawn stop = none := by
-  obtain ⟨next, no, spawn⟩ := sync_stop_facts run
+  obtain ⟨next, no, spawn⟩ := terminal_node_facts run
   have all (x : Frame.Run.Node) (hx : x ∈ Frame.Run.spine F.run) : IsCallNode x = false := by
     cases h : IsCallNode x
     · rfl
@@ -53,6 +57,12 @@ theorem sync_stop_segment {F stop n m : Frame.Run.Node} {prev : Option Frame.Run
   have last := quiet.boundary finish.1 finish.2.1
   rw [spine_of_parentNext_none next, List.mem_singleton] at last
   exact ⟨p, rfl, last, spawn⟩
+
+theorem sync_stop_segment {F stop n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
+    (run : SFunc.RunSpine cert stop (.last .stop) none) (quiet : QuietPrefix F stop)
+    (start : SegStartDone F prev n) (finish : SegEndN n m) :
+    prev = none ∧ n = F ∧ m = stop ∧ nodeSpawn stop = none :=
+  quiet_terminal_segment run quiet start finish
 
 theorem sync_native_segment {F stop : Frame.Run.Node}
     (run : SFunc.RunSpine cert stop (.last .stop) none) (quiet : QuietPrefix F stop)

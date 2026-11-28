@@ -110,4 +110,22 @@ theorem settle_abi_return {mid fin : Frame.Run.Node} {paid ret sel : U256} {out 
     exact tail
   exact reach (.refl _)
 
+/-- No external call occurs between the posting routine and the terminal public RETURN,
+including when the payment is zero. This control-flow fact needs no slot separation. -/
+theorem settle_posting_terminal {post fin : Frame.Run.Node}
+    (posting : SFunc.RunSpine cert post t_3473_c45 (some fin)) (abi : SFunc.RunSpine cert fin t_07a2_c210 none) :
+    ∃ last, QuietPrefix post last ∧ SFunc.RunSpine cert last (.last .return_) none := by
+  let helpers (i : Nat) := [128, 129, 173, 193].contains i
+  have path := posting.quietPrefix
+    (SFunc.returnTree_closed (entry := helpers) (messages := false) (by decide +kernel)) (by decide +kernel)
+  dsimp only [t_07a2_c210] at abi
+  cases abi with
+  | dest op next _ hs =>
+    have path := path.trans (QuietPrefix.step next ((congrArg OpQuiet op).trans rfl))
+    iterate 5
+      cases hs
+      rename_i nx next op run instruction hs
+      have path := path.trans (QuietPrefix.step next ((congrArg OpQuiet op).trans rfl))
+    exact ⟨_, path, hs⟩
+
 end Blanc.Lift.UniswapV4.PoolManager

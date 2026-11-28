@@ -378,6 +378,7 @@ import Blanc.Uniswap.V4.Proof.SegmentQuietAccounting
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingGetter
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingGetterRule
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingSpine
+import Blanc.Uniswap.V4.Proof.SegmentSettleCredit
 import Blanc.Uniswap.V4.Proof.SegmentSync
 import Blanc.Uniswap.V4.Proof.SegmentSyncDeployed
 import Blanc.Uniswap.V4.Proof.SegmentSyncToken

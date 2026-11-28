@@ -10,7 +10,7 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4.PoolManager Blanc.V4
 
-private theorem query_pending {site resumed mid : Frame.Run.Node} {ctx : CallContext} {tok bal : U256} {sp : Spawn}
+theorem syncQuery_pending {site resumed mid : Frame.Run.Node} {ctx : CallContext} {tok bal : U256} {sp : Spawn}
     (query : SyncQuery site resumed mid ctx tok bal sp) (runs : RunsAs manager ctx = true) (c : Address) :
     pendingOf c ctx (some sp) = 0 := by
   have afterSwap : selBalanceOf ≠ selAfterSwap := by decide +kernel
@@ -18,7 +18,7 @@ private theorem query_pending {site resumed mid : Frame.Run.Node} {ctx : CallCon
   simp only [pendingOf, pendingAmount, runs, Bool.true_eq_false, ↓reduceIte, query.selector,
     ite_eq_right afterSwap, ite_eq_right afterLiq]
 
-private theorem query_allowance {site resumed mid : Frame.Run.Node} {ctx : CallContext} {tok bal : U256} {sp : Spawn}
+theorem syncQuery_allowance {site resumed mid : Frame.Run.Node} {ctx : CallContext} {tok bal : U256} {sp : Spawn}
     (query : SyncQuery site resumed mid ctx tok bal sp) (c : Address) :
     openedAllow c ctx (some sp) = 0 := by
   by_cases zero : c = 0
@@ -28,14 +28,14 @@ private theorem query_allowance {site resumed mid : Frame.Run.Node} {ctx : CallC
 
 /-- Classify a frame's segments when a single call separates two instruction ranges
 without any further external call or frame exit. -/
-private theorem sync_query_segments {F site resumed stop n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
+theorem single_call_segments {F site resumed stop n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {op : HaltOp}
     (frame : ManagerFrame F) (first : QuietPrefix F site) (call : IsCallNode site = true)
     (next : site.parentNext = some resumed) (post : QuietPrefix resumed stop)
-    (run : SFunc.RunSpine cert stop (.last .stop) none) (start : SegStartDone F prev n)
+    (run : SFunc.RunSpine cert stop (.last op) none) (start : SegStartDone F prev n)
     (finish : SegEndN n m) (code : ((nodeWorldN n).state.get manager).code.size ≠ 0) :
     (prev = none ∧ n = F ∧ m = site) ∨
     (prev = some site ∧ m = stop ∧ WordsEq (nodeWorldN n) (nodeWorldN resumed)) := by
-  obtain ⟨last, noCall, _⟩ := sync_stop_facts run
+  obtain ⟨last, noCall, _⟩ := terminal_node_facts run
   have atSite : site ∈ Frame.Run.spine F.run := first.suffix.subset (List.mem_of_getElem? (spine_zero site.run))
   have only (x : Frame.Run.Node) (hx : x ∈ Frame.Run.spine F.run) (hcall : IsCallNode x = true) : x = site := by
     have bound : (IsCallNode x || IsFinishNode x) = true := by rw [hcall, Bool.true_or]
@@ -79,6 +79,23 @@ private theorem sync_query_segments {F site resumed stop n m : Frame.Run.Node} {
     have keep := parentNext_done_keeps done next (protected_of_code code)
     exact Or.inr ⟨rfl, endAt forward, WordsEq.of_kept keep⟩
 
+/-- Reaching a balance query before any manager word changes preserves the accounting
+relation and opens zero allowance. -/
+theorem balance_query_entry_effect {F site resumed mid : Frame.Run.Node} {tok bal : U256} {sp : Spawn}
+    {S : List Bytes} {G : Ghost} (frame : ManagerFrame F)
+    (world : site.start.state.world = F.start.state.world)
+    (query : SyncQuery site resumed mid F.start.context tok bal sp)
+    (fresh : FreshZero S (segPreN F site) (nodeWorldN F))
+    (parse : ParseZero S (S ++ segPreN F site) (nodeWorldN F)) (rel : RelOn S (nodeWorldN F) G) :
+    ∃ G', RelOn (S ++ segPreN F site) (nodeWorldN site) G' ∧ SegmentEffectStatic F S none F site G G' := by
+  have eq : WordsEq (nodeWorldN F) (nodeWorldN site) := by
+    change WordsEq F.start.state.world site.start.state.world
+    rw [world]
+    exact .refl _
+  exact quiet_segment_effect eq (fun _ => le_refl 0)
+    (fun c => by rw [query.spawn]; exact syncQuery_pending query frame.runsAs c)
+    (fun c => by rw [query.spawn]; exact syncQuery_allowance query c) fresh parse rel
+
 /-- Every segment of a successfully dispatched sync, including the static balance query
 and the continuation after either an immediate or a running token call. -/
 theorem segmentRulesAt_sync {F : Frame.Run.Node}
@@ -91,17 +108,11 @@ theorem segmentRulesAt_sync {F : Frame.Run.Node}
   · obtain ⟨site, resumed, mid, stop, bal, sp, w, first, siteWorld, query, tail, halt, currency, reserve⟩ :=
       sync_query_path frame finished nz clean pre run cx stack mem world
     have callFlag := (callNode_resumed_kind query.spawn query.next).1
-    rcases sync_query_segments frame first callFlag query.next (query.tail.trans tail) halt start finish code with
+    rcases single_call_segments frame first callFlag query.next (query.tail.trans tail) halt start finish code with
       ⟨rfl, hn, hm⟩ | ⟨rfl, hm, kept⟩
     · subst n
       subst m
-      have eq : WordsEq (nodeWorldN F) (nodeWorldN site) := by
-        change WordsEq F.start.state.world site.start.state.world
-        rw [siteWorld]
-        exact .refl _
-      exact quiet_segment_effect eq (fun _ => le_refl 0)
-        (fun c => by rw [query.spawn]; exact query_pending query frame.runsAs c)
-        (fun c => by rw [query.spawn]; exact query_allowance query c) fresh parse rel
+      exact balance_query_entry_effect frame siteWorld query fresh parse rel
     · subst m
       have preserved : WordsEq (nodeWorldN n) (nodeWorldN mid) := by
         change WordsEq _ mid.start.state.world
@@ -127,7 +138,7 @@ theorem segmentRulesAt_sync {F : Frame.Run.Node}
         exact congrArg U256.toNat reserve.read
       have startSp : startSpawnN (some site) = some sp := query.spawn
       refine words.segment apart fresh parse rel (sync_stop_facts halt).2.2
-        (fun c => by rw [startSp]; exact query_pending query frame.runsAs c) ?_ ?_
+        (fun c => by rw [startSp]; exact syncQuery_pending query frame.runsAs c) ?_ ?_
       · intro c
         unfold creditStatic
         simp only [Option.some_ne_none, and_false, false_and, ↓reduceIte, zero_add]
