@@ -160,6 +160,8 @@ import Blanc.Lift.UniswapV4.PoolManager.CheckTrie
 import Blanc.Lift.UniswapV4.PoolManager.ClearBody
 import Blanc.Lift.UniswapV4.PoolManager.ClearDelta
 import Blanc.Lift.UniswapV4.PoolManager.ClearDispatchSpine
+import Blanc.Lift.UniswapV4.PoolManager.ClearSpine
+import Blanc.Lift.UniswapV4.PoolManager.ClearSpineTail
 import Blanc.Lift.UniswapV4.PoolManager.CodeBridge
 import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
 import Blanc.Lift.UniswapV4.PoolManager.DispatchEntry
@@ -296,6 +298,7 @@ import Blanc.Uniswap.V4.Proof.SegmentAssemblyPending
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyScan
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyValue
 import Blanc.Uniswap.V4.Proof.SegmentClear
+import Blanc.Uniswap.V4.Proof.SegmentClearDeployed
 import Blanc.Uniswap.V4.Proof.SegmentCover
 import Blanc.Uniswap.V4.Proof.SegmentDispatch
 import Blanc.Uniswap.V4.Proof.SegmentLink
@@ -306,6 +309,7 @@ import Blanc.Uniswap.V4.Proof.SegmentLocksScan
 import Blanc.Uniswap.V4.Proof.SegmentLocksStep
 import Blanc.Uniswap.V4.Proof.SegmentParseInput
 import Blanc.Uniswap.V4.Proof.SegmentParseInputClaim
+import Blanc.Uniswap.V4.Proof.SegmentPlainStorage
 import Blanc.Uniswap.V4.Proof.SegmentPriorHashes
 import Blanc.Uniswap.V4.Proof.SegmentPriorHashesSwap
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccounting

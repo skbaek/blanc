@@ -6,15 +6,63 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain
 
-private theorem creditStatic_nonneg_of_words {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
-    (h : WordsEq (nodeWorldN n) (nodeWorldN m)) (c : Address) :
+private theorem creditStatic_nonneg_of_synced {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
+    (h : syncedCurrency (nodeWorldN m) = syncedCurrency (nodeWorldN n)) (c : Address) :
     0 ≤ creditStatic F prev n (nodeWorldN n) (nodeWorldN m) c := by
   unfold creditStatic
-  rw [syncedCurrency_words h]
+  rw [h]
   simp only [and_not_self, and_false, ↓reduceIte, add_zero]
   split
   · exact_mod_cast Nat.zero_le _
   · exact le_refl 0
+
+/-- An unchanged book, unchanged transient words and justified persistent writes give the quiet segment rule. -/
+theorem quiet_segment_of_book {F n m : Frame.Run.Node} {S : List Bytes} {prev : Option Frame.Run.Node}
+    {G G' : Ghost}
+    (transient : ∀ k, tload manager (nodeWorldN m) k = tload manager (nodeWorldN n) k)
+    (unchanged : ∀ k < 2 ^ 256, ¬ Attributed (S ++ segPreN n m ++ constantPres) k →
+      sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k)
+    (origin : ∀ k < 2 ^ 256, ¬ StoreOrigin (S ++ segPreN n m) k →
+      sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k)
+    (hr : RelOn (S ++ segPreN n m) (nodeWorldN m) G')
+    (hb : ∀ c, book (S ++ segPreN n m) (nodeWorldN m) G' c = book S (nodeWorldN n) G c)
+    (incoming : ∀ c, 0 ≤ pendingOf c F.start.context (startSpawnN prev))
+    (pending : ∀ c, pendingOf c F.start.context (nodeSpawn m) = 0)
+    (allowance : ∀ c, openedAllow c F.start.context (nodeSpawn m) = 0)
+    (fresh : FreshZero S (segPreN n m) (nodeWorldN n)) :
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+  have hf : FreshIn S (S ++ segPreN n m) (nodeWorldN n) := by
+    intro x hx hS hc j hj
+    exact fresh x ((List.mem_append.mp hx).resolve_left hS) hS hc j hj
+  have seen : nonzeroDeltas (S ++ segPreN n m) (nodeWorldN m) = nonzeroDeltas (S ++ segPreN n m) (nodeWorldN n) := by
+    unfold nonzeroDeltas
+    simp only [transient]
+  have count := seen.trans (nonzeroDeltas_extend (fun _ hx => List.mem_append_left _ hx) hf)
+  have synced : syncedCurrency (nodeWorldN m) = syncedCurrency (nodeWorldN n) := congrArg wordAddr (transient _)
+  have countEq : deltaCount (nodeWorldN m) = deltaCount (nodeWorldN n) := transient _
+  have locked : Locked (nodeWorldN m) ↔ Locked (nodeWorldN n) := by unfold Locked; rw [transient]
+  refine ⟨G', hr, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro c
+    rw [hb c, pending c, allowance c]
+    have hi : (0 : ℚ) ≤ (pendingOf c F.start.context (startSpawnN prev) : ℚ) := by
+      exact_mod_cast incoming c
+    have hc := creditStatic_nonneg_of_synced (F := F) (prev := prev) synced c
+    simp only [Int.cast_zero, Nat.cast_zero, add_zero]
+    rw [add_assoc]
+    exact le_add_of_nonneg_right (add_nonneg hi hc)
+  · intro c _ hc
+    exact Or.inl ⟨synced.symm.trans hc, transient _⟩
+  · intro _
+    exact ⟨fun x _ => transient _, countEq⟩
+  · intro hu hl
+    exact (hu (locked.mp hl)).elim
+  · intro c h
+    exact (h (pending c)).elim
+  · rw [countEq, count, sub_self, sub_self]
+  · intro k bound outside
+    exact ⟨unchanged k bound outside, transient k⟩
+  · exact origin
 
 /-- A segment that preserves the manager's words and leaves no after-hook liability or outgoing
 allowance can keep its book. Freshly parsed pools receive the empty ghost. An incoming after-hook
@@ -29,34 +77,8 @@ theorem quiet_segment_effect {F n m : Frame.Run.Node} {S : List Bytes} {prev : O
     (related : RelOn S (nodeWorldN n) G) :
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
   obtain ⟨hr, hb⟩ := extend_segment_book_of_words fresh parse related words
-  have hf : FreshIn S (S ++ segPreN n m) (nodeWorldN n) := by
-    intro x hx hS hc j hj
-    exact fresh x ((List.mem_append.mp hx).resolve_left hS) hS hc j hj
-  have count := (nonzeroDeltas_words words (S ++ segPreN n m)).trans <|
-    nonzeroDeltas_extend (fun _ hx => List.mem_append_left _ hx) hf
-  refine ⟨extendGhost S G, hr, ?_⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro c
-    rw [hb c, pending c, allowance c]
-    have hi : (0 : ℚ) ≤ (pendingOf c F.start.context (startSpawnN prev) : ℚ) := by
-      exact_mod_cast incoming c
-    have hc := creditStatic_nonneg_of_words (F := F) (prev := prev) words c
-    simp only [Int.cast_zero, Nat.cast_zero, add_zero]
-    rw [add_assoc]
-    exact le_add_of_nonneg_right (add_nonneg hi hc)
-  · intro c _ hc
-    exact Or.inl ⟨(syncedCurrency_words words).symm.trans hc, syncedReserve_words words⟩
-  · intro _
-    exact ⟨fun x _ => words.2 _, deltaCount_words words⟩
-  · intro hu hl
-    exact (hu ((locked_words words).mp hl)).elim
-  · intro c h
-    exact (h (pending c)).elim
-  · rw [deltaCount_words words, count, sub_self, sub_self]
-  · intro k _ _
-    exact ⟨words.1 k, words.2 k⟩
-  · intro k _ _
-    exact words.1 k
+  exact quiet_segment_of_book words.2 (fun k _ _ => words.1 k) (fun k _ _ => words.1 k)
+    hr hb incoming pending allowance fresh
 
 /-- A segment that starts with nothing to post and ends without a call has no charges at its
 boundaries. The freshly parsed fields are the only extra premise for arbitrary added hashes. -/
