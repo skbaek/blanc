@@ -1916,6 +1916,13 @@ in [DoneCallFacts.lean](../Blanc/Chain/DoneCallFacts.lean).
 [`Blanc/Chain/RunFacts.lean`](../Blanc/Chain/RunFacts.lean) recovers a recorded
 root's top-level input with its original block context.
 
+The spawning checkpoint preserves every account's storage, code and balance, including the
+creator's after its nonce increment (`spawn_checkpoint_accounts` in
+[RecipientsFacts.lean](../Blanc/Chain/RecipientsFacts.lean)). The child's actual entry also
+preserves all words and code of each account with nonempty code (`callRan_entry_words` in
+[DoneCallFacts.lean](../Blanc/Chain/DoneCallFacts.lean)). The next history visit has that
+exact child state by `history_child_entry_at`.
+
 For stored and executing code along a covered operation, use
 [CodeHistoryTop.lean](../Blanc/Chain/CodeHistoryTop.lean) for transaction preparation and top-level entry,
 [CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient, and

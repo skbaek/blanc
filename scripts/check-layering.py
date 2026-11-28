@@ -1138,6 +1138,8 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.FeeAccrualHistoryFacts",
     "Uniswap.V4.Proof.FeeBoundary",
     "Uniswap.V4.Proof.FeeCallbackLocation",
+    "Uniswap.V4.Proof.FeeCallbackLocationSpine",
+    "Uniswap.V4.Proof.FeeCallbackLocationUpdate",
     "Uniswap.V4.Proof.SegmentCover",
     "Uniswap.V4.Proof.SegmentAssembly",
     "Uniswap.V4.Proof.OwedCodeRoot",

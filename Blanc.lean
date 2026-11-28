@@ -211,6 +211,8 @@ import Blanc.Uniswap.V4.Proof.FeeAccrualHistory
 import Blanc.Uniswap.V4.Proof.FeeAccrualHistoryFacts
 import Blanc.Uniswap.V4.Proof.FeeBoundary
 import Blanc.Uniswap.V4.Proof.FeeCallbackLocation
+import Blanc.Uniswap.V4.Proof.FeeCallbackLocationSpine
+import Blanc.Uniswap.V4.Proof.FeeCallbackLocationUpdate
 import Blanc.Uniswap.V4.Proof.Interface
 import Blanc.Uniswap.V4.Proof.OwedCodeRoot
 import Blanc.Uniswap.V4.Proof.OwedCreator
