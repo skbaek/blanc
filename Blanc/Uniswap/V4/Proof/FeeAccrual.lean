@@ -42,10 +42,15 @@ is to be proved from the walk side's `SwapRefines`, `DonateRefines` and `GrowthF
   antecedents), so part D's ghost induction must be stated over `spanPre ++ L` for a listed `L`
   under `HashesApart … L` (`SegmentRules` and H2 already range over any `S` and any `L`).
 
+* `UnattributedAtStatement` (history, part D's induction; added by part E2): the unattributed
+  words are kept at every kept place, H2's premise for the `FreshZero` antecedents.
+* `ManagerEntryNotCallStatement`, `ManagerEntryNotFinishStatement` (bytecode, added by part E2):
+  the manager's first step is neither a call nor a finish.
+
 **The history assembly** (`FeeHistoryStatement`): the telescoping of the segment laws over the
 kept places from `r₁` to `r₂`, with the order of updates (the bridge), undone subtrees skipped
 (restoration), the manager's words kept outside its segments (J1), the credits `ok`, and the
-sum. Stated; this unit's remaining work.
+sum. Part E2 (`FeeAccrualHistory.lean`) splits it into hops between boundaries.
 -/
 
 namespace Blanc.V4.Proof
@@ -110,6 +115,29 @@ def GhostAtStatement : Prop :=
     HashesApart hist p q L → ∀ a : hist.Place, p ≤ a → a ≤ q → (hist.pt a).kept = true →
       ∃ G : Ghost, RelOn (spanPre manager hist p a ++ L.toList) (hist.world a) G
 
+/-- **Owed (history, part D's induction): the unattributed words are kept at every kept place**
+(the solvency invariant's `kept` clause, `UnattributedKept`, in `GhostAtStatement`'s shape). Added
+by history part E2: the segment laws' `FreshZero` antecedent at a frame's entry is H2
+(`freshZero_at`), whose premise is `UnattributedKept` at that place; `GhostAtStatement` does not
+give it, and without the walk side's `SegmentRules` (its `frame` clause) nothing in
+`FeeHistoryStatement`'s premises constrains the words a segment writes outside the pool. -/
+def UnattributedAtStatement : Prop :=
+  ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
+    HashesApart hist p q L → ∀ a : hist.Place, p ≤ a → a ≤ q → (hist.pt a).kept = true →
+      UnattributedKept hist p a
+
+/-- **Owed (bytecode: `managerCode` begins with `PUSH1`): a manager frame's first step is not a
+call** (history part D's `ManagerEntryNotCallStatement`, same shape). -/
+def ManagerEntryNotCallStatement : Prop :=
+  ∀ F : Frame.Run.Node, ManagerFrame F → IsCallNode F = false
+
+/-- **Owed (bytecode, as above): a manager frame's first step does not finish it.** With the last
+fact, the node after the entry exists and is the frame's own, so a swap or donation without a
+before-callback has an update node (`updateNode`), and its update place (the point after the
+entry) is that node's visit. -/
+def ManagerEntryNotFinishStatement : Prop :=
+  ∀ F : Frame.Run.Node, ManagerFrame F → IsFinishNode F = false
+
 /-! ## The segment laws -/
 
 /-- **The swap's update segment.** For a finished swap frame of the manager on a key with the id of
@@ -157,15 +185,21 @@ def DonateSegmentLawStatement : Prop :=
 
 /-! ## The history assembly and the target -/
 
-/-- **The history assembly (owed by this unit; not yet proved).** From the segment laws, the
-interface's `GrowthFrame`, the manager-frame facts, the seeded ghost, and the frozen antecedents,
-the frozen statement: the telescoping over kept places from `r₁` to `r₂` (bridge H3 for the order
-of updates and the worlds, restoration H7 for undone subtrees, J1 for every transition outside a
-manager segment, H2 for the fresh-zero antecedents, the credits `ok` from the segment laws, and
-the sum). -/
+/-- **The history assembly** (history part E2). From the segment laws, the interface's
+`GrowthFrame`, the manager-frame facts, the seeded ghost, the kept unattributed words, and the
+frozen antecedents, the frozen statement: the telescoping over kept places from `r₁` to `r₂` (bridge
+H3 for the order of updates and the worlds, restoration H7 for undone subtrees, J1 for every
+transition outside a manager segment, H2 for the fresh-zero antecedents, the credits `ok` from the
+segment laws, and the sum).
+
+Part E2 added three premises, each an owed fact already named elsewhere: `UnattributedAtStatement`
+(H2's premise; the solvency invariant's `kept` clause), `KeyOfPreStatement` (part E's; it puts the
+statement's key in `poolKeysOf`, as `GrowthFrame` asks) and the two entry facts (part D's
+`ManagerEntryNotCallStatement`, and its companion `ManagerEntryNotFinishStatement`). -/
 def FeeHistoryStatement : Prop :=
   SwapSegmentLawStatement → DonateSegmentLawStatement → GrowthFrame →
-    ManagerFramesStatement → FrameSizedStatement → GhostAtStatement → v4_fees_accrue
+    ManagerFramesStatement → FrameSizedStatement → GhostAtStatement → UnattributedAtStatement →
+    KeyOfPreStatement → ManagerEntryNotCallStatement → ManagerEntryNotFinishStatement → v4_fees_accrue
 
 end
 

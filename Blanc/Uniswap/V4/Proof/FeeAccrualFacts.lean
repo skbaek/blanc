@@ -319,7 +319,9 @@ the segment laws are discharged here. -/
 theorem fees_accrue_of_interface (hswap : SwapRefines) (hdon : DonateRefines) (hgrowth : GrowthFrame)
     (hsize : FrameSizedStatement) (hkey : SwapKeyHashedStatement) (hko : KeyOfPreStatement)
     (hpre : UpdatePrefixStatement) (hmf : ManagerFramesStatement) (hghost : GhostAtStatement)
-    (hhist : FeeHistoryStatement) : v4_fees_accrue :=
-  hhist (swap_segment hswap hkey hko hpre) (donate_segment hdon hpre) hgrowth hmf hsize hghost
+    (hun : UnattributedAtStatement) (hnc : ManagerEntryNotCallStatement)
+    (hnf : ManagerEntryNotFinishStatement) (hhist : FeeHistoryStatement) : v4_fees_accrue :=
+  hhist (swap_segment hswap hkey hko hpre) (donate_segment hdon hpre) hgrowth hmf hsize hghost hun hko
+    hnc hnf
 
 end Blanc.V4.Proof
