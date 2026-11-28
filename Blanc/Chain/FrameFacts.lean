@@ -1792,4 +1792,35 @@ theorem top_create_fresh : TopCreateFreshStatement := by
     · cases h
     · cases h
 
+/-! ## H7: restoration across an undone child (unit hist-b)
+
+At the return boundary of a call whose child ran code and whose settlement does not commit, the
+caller resumes on the child's checkpoint (`ReturnKeepsStatement`, second clause). The checkpoint is
+what the spawning step leaves of the call site: a spawning step (a `CALL`-family or `CREATE`-family
+instruction) writes no storage, no transient storage and no balance; a creation increments its
+creator's nonce. So the restored world is the site's on every account, except the creator's nonce
+for a creation (and a creator without code, whose nonce increment Jaune's erase rule could in
+principle empty, is excluded from the creator clause). -/
+
+/-- **H7, `restore_skip`.** At a node whose step is a call whose child ran code and whose
+settlement does not commit (`callRan f cr raw pc s`, an undoing at its return boundary), the
+resumed state `s` has the call site's transient storage, every account other than the site's
+storage account exactly as at the site, and the site's storage account as at the site when the
+child is a call (not a creation), and with the same storage, code and balance when the site's
+account holds code. -/
+def RestoreSkipStatement : Prop :=
+  ∀ (n : Frame.Run.Node) (f : Frame) (cr : Frame.Running) (raw : Except Fault Frame.Exit) (pc : Nat)
+    (s : Frame.State), n.head = .callRan f cr raw pc s → Frame.settlementCommits f raw = false →
+      s.world.transientStorage = n.start.state.world.transientStorage ∧
+      (∀ b, b ≠ n.start.context.recipient → s.world.state.get b = n.start.state.world.state.get b) ∧
+      (f.message.kind = .call →
+        s.world.state.get n.start.context.recipient = n.start.state.world.state.get n.start.context.recipient) ∧
+      ((n.start.state.world.state.get n.start.context.recipient).code.size ≠ 0 →
+        (s.world.state.get n.start.context.recipient).storage =
+            (n.start.state.world.state.get n.start.context.recipient).storage ∧
+          (s.world.state.get n.start.context.recipient).code =
+            (n.start.state.world.state.get n.start.context.recipient).code ∧
+          (s.world.state.get n.start.context.recipient).balance =
+            (n.start.state.world.state.get n.start.context.recipient).balance)
+
 end Blanc.Chain
