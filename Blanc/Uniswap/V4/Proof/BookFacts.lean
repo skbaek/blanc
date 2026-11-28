@@ -54,8 +54,8 @@ theorem freshZero_at : FreshZeroAtStatement := by
 
 /-- **H2, the design's form** (`FreshZeroDesignStatement`). -/
 theorem freshZero_design : FreshZeroDesignStatement := by
-  intro hist p a b L new hr hpa hab hs hkept hnew x hx hxS j hj
-  exact freshZero_at hist p a b L hr hpa hab hs hkept x (hnew x hx).1 hxS (hnew x hx).2 j hj
+  intro hist p a b L new hr hpa hab hs hkept hnew x hx hxS hxc j hj
+  exact freshZero_at hist p a b L hr hpa hab hs hkept x (hnew x hx).1 hxS hxc j hj
 
 /-! ## H9 -/
 
