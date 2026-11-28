@@ -42,8 +42,9 @@ def StepBalanceStatement : Prop :=
     | .spawn child _ _ => balOf child.checkpoint.world a = balOf r.state.world a
     | .exit e => balOf e.state.world a = balOf r.state.world a
 
-/-- **J12, `SELFDESTRUCT` (owed).** A `SELFDESTRUCT` step moves only the balances of the frame's
-storage account and of the beneficiary (the word on top of the stack). Not proved by this unit. -/
+/-- **J12, `SELFDESTRUCT`.** A `SELFDESTRUCT` step moves only the balances of the frame's
+storage account and of the beneficiary (the word on top of the stack). Proved by unit hist-c
+(`selfdestruct_balance`). -/
 def SelfdestructBalanceStatement : Prop :=
   ∀ (a : Address) (r : Frame.Running) (e : Frame.Exit), step r = .ok (.exit e) →
     r.getOp = some (.halt .selfdestruct) → a ≠ r.context.recipient →
@@ -200,5 +201,123 @@ theorem enter_world {f : Frame} {w : World}
 theorem enter_balance : EnterBalanceStatement := by
   intro a f w hw
   exact transfer_balance (enter_world hw) a
+
+/-! ## `SELFDESTRUCT` -/
+
+section Selfdestruct
+
+/-- J12's `SELFDESTRUCT` walk relation: account `a`'s balance is `v`. -/
+def BalAt (a : Address) (v : U256) (st : State) (_τ : TransientStorage) : Prop := (st.get a).balance = v
+
+variable {a : Address} {v₀ : U256}
+
+theorem balAt_setBalance {st : State} {τ : TransientStorage} {b : Address} (hb : b ≠ a) (x : U256)
+    (h : BalAt a v₀ st τ) : BalAt a v₀ (st.setBalance b x) τ :=
+  (congrArg Account.balance (State.get_writeAccount_ne _ _ hb _)).trans h
+
+theorem balAt_setPresent {st : State} {τ : TransientStorage} {b : Address} (hb : b ≠ a) (ac : Account)
+    (h : BalAt a v₀ st τ) : BalAt a v₀ (st.setPresent b ac) τ :=
+  (congrArg Account.balance (State.get_writeAccount_ne _ _ hb _)).trans h
+
+theorem wkb_setBalance {s : Frame.State} {b : Address} (hb : b ≠ a) (h : WK (BalAt a v₀) s) (x : U256) :
+    WK (BalAt a v₀) (s.setBalance b x) :=
+  balAt_setBalance hb x h
+
+/-- Popping the beneficiary: the popped word is the stack's top. -/
+theorem wk_popTop {R : State → TransientStorage → Prop} {s : Frame.State} (h : WK R s) :
+    Walk (WK R) (fun p => WK R p.2 ∧ ∃ x rest, s.machine.stack = x :: rest ∧ p.1 = x.toAddress)
+      s.popToAddress := by
+  unfold Frame.State.popToAddress Frame.State.liftMachineValue Machine.popToAddress Machine.pop
+  rcases hs : s.machine.stack with _ | ⟨x, rest⟩
+  · exact h
+  · exact ⟨h, x, rest, rfl, rfl⟩
+
+theorem wkb_subtractBalance {s : Frame.State} {w : World} {b : Address} {v : U256} (hb : b ≠ a)
+    (h : WK (BalAt a v₀) s) (ht : s.world.subtractBalance b v = some w) : WK (BalAt a v₀) (s.withWorld w) := by
+  unfold World.subtractBalance at ht
+  cases hs : s.world.state.subtractBalance b v with
+  | none => rw [hs] at ht; cases ht
+  | some st =>
+    simp only [hs] at ht
+    cases ht
+    show BalAt a v₀ st _
+    rw [(State.of_subtractBalance hs).2]
+    exact balAt_setBalance hb _ h
+
+theorem wkb_creditBeneficiary {s : Frame.State} {b : Address} (hb : b ≠ a) (h : WK (BalAt a v₀) s)
+    (rules : ForkRules) (v : U256) : WK (BalAt a v₀) (s.creditBeneficiary rules b v) := by
+  unfold Frame.State.creditBeneficiary
+  split
+  · exact balAt_setBalance hb _ h
+  · exact balAt_setPresent hb _ h
+
+/-- A `SELFDESTRUCT` keeps the balance of every account other than its donor and beneficiary. -/
+theorem selfdestruct_balAt (ctx : CallContext) {s : Frame.State} (h : WK (BalAt a v₀) s)
+    (hd : a ≠ ctx.recipient) (htop : ∀ x rest, s.machine.stack = x :: rest → a ≠ x.toAddress) :
+    ExitWK (BalAt a v₀) (HaltOp.run ctx s .selfdestruct) := by
+  have hne : ∀ (donee : Address), (∃ x rest, s.machine.stack = x :: rest ∧ donee = x.toAddress) →
+      donee ≠ a := by
+    rintro donee ⟨x, rest, hs, rfl⟩ heq
+    exact htop x rest hs heq.symm
+  cases hs : ctx.block.rules.stateGas with
+  | none =>
+    simp only [HaltOp.run, hs]
+    apply catchHalt_wk
+    refine Walk.bind (wk_popTop h) ?_
+    rintro ⟨donee, t⟩ ⟨ht, hdon⟩
+    have hdn := hne donee hdon
+    cases ctx.block.rules.access <;> simp only
+    all_goals repeat' split
+    all_goals
+      refine Walk.bind (wk_liftMachine (by exact ht) _) ?_
+      intro u hu
+      refine Walk.bind (wk_assertDynamic ctx hu) ?_
+      intro _ _
+      unfold Frame.State.subtractBalance
+      cases hb : u.world.subtractBalance ctx.recipient _ with
+      | none => trivial
+      | some w =>
+        simp only [Option.map]
+        have hw : WK (BalAt a v₀) (u.withWorld w) := wkb_subtractBalance (Ne.symm hd) hu hb
+        split
+        · exact selfdestructRefund_wk
+            (wkb_setBalance (Ne.symm hd) (wkb_creditBeneficiary hdn hw _ _) _) _ _ _
+        · exact wkb_creditBeneficiary hdn hw _ _
+  | some state =>
+    simp only [HaltOp.run, hs]
+    apply catchHalt_wk
+    refine Walk.bind (wk_assertDynamic ctx h) ?_
+    intro _ _
+    refine Walk.bind (wk_popTop h) ?_
+    rintro ⟨donee, t⟩ ⟨ht, hdon⟩
+    have hdn := hne donee hdon
+    refine Walk.bind (Walk.assert (H := WK (BalAt a v₀)) ht) ?_
+    intro _ _
+    split <;> refine Walk.bind (wk_liftMachine (by exact ht) _) ?_ <;>
+      intro u hu <;> refine Walk.bind (wk_liftMachine hu _) ?_ <;> intro v hv
+    all_goals
+      unfold Frame.State.subtractBalance
+      cases hb : v.world.subtractBalance ctx.recipient _ with
+      | none => trivial
+      | some w =>
+        simp only [Option.map]
+        have hw : WK (BalAt a v₀) (v.withWorld w) := wkb_subtractBalance (Ne.symm hd) hv hb
+        unfold Frame.State.emitTransferLog
+        repeat' split
+        all_goals exact wkb_setBalance hdn hw _
+
+end Selfdestruct
+
+/-- **J12, `SELFDESTRUCT`.** -/
+theorem selfdestruct_balance : SelfdestructBalanceStatement := by
+  intro a r e hs hop ha htop
+  rw [step_of_halt hop] at hs
+  have hrun : HaltOp.run r.context r.state .selfdestruct = .ok e := by
+    cases hx : HaltOp.run r.context r.state .selfdestruct with
+    | error f => rw [hx] at hs; cases hs
+    | ok e' => rw [hx] at hs; cases hs; rfl
+  have hw := selfdestruct_balAt (v₀ := balOf r.state.world a) r.context rfl ha htop
+  rw [hrun] at hw
+  exact hw
 
 end Blanc.Chain
