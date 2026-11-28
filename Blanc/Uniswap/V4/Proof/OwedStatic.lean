@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.Interface
 import Blanc.Chain.StaticCallFacts
+import Blanc.Chain.StaticSubtree
 import Blanc.Chain.TokenPremise
 
 /-!
@@ -17,7 +18,10 @@ identical, so either name proves the other by `id`).
 * `allStaticProtectedKept` (proved, unconditionally): every frame satisfies the interface's
   antecedent `AllStaticProtectedKept`. This discharges the third conjunct of part E's owed
   `ManagerFramesStatement` and the `AllStaticProtectedKept` antecedent wherever it appears.
-* `StaticBalanceKeptStatement` as written (**not proved**): it asks every account in `c.reads`,
+* `StaticBalanceKeptStatement` as written: **proved** for histories (`Owed.static_balance_kept`,
+  episode mac-uni-owed-b-20261128), from the history invariant and the static-subtree walk of
+  `Blanc/Chain/StaticSubtree.lean` (`history_static_storage`). The rest of this item records why
+  it needed them (episode mac-uni-owed-a): it asks every account in `c.reads`,
   protected or not, to keep its storage. Jaune's balance writers erase an account that becomes
   empty (EIP-161), storage included, and inside a static subtree one balance write remains: a
   `CALLCODE` with value, a self-transfer at its frame's recipient. If that recipient is
@@ -25,9 +29,10 @@ identical, so either name proves the other by `id`).
   its storage (part A's finding 2). The statement is believed true of histories, since such a
   frame is not reachable (a frame that runs an instruction runs at an account with code or a
   delegation designator, at a creation's nonce-1 address, or at its caller's recipient), but
-  that is a **history-wide invariant** ("every visit whose frame runs code has a protected
-  recipient") together with a static-subtree walk (the only value-moving spawn of a static frame
-  is a `CALLCODE` from its own recipient to itself). Neither is in Jaune or Blanc at this pin.
+  that is a **history-wide invariant** ("every static visit whose frame runs code has a protected
+  recipient", `history_static_ok`) together with a static-subtree walk (the only value-moving
+  spawn into a static child is a `CALLCODE` from its frame's recipient to itself,
+  `static_value_self`).
 * `StaticBalanceKeptProtectedStatement` (proved): the corrected form, for the accounts in
   `c.reads` that are protected in the child's entered world. Every account holding contract
   code is protected, so a token whose balances live in contract storage (its own, or a proxy's)
@@ -48,7 +53,7 @@ namespace Owed
 
 /-- **Part D's owed fact, verbatim** (`Blanc.V4.Proof.StaticBalanceKeptStatement` on the history
 branch): a static child that succeeds, inside a history, returns a world in which every account the
-token reads has the storage of the child's entered world. Not proved here (see the module doc). -/
+token reads has the storage of the child's entered world. Proved below (`static_balance_kept`). -/
 def StaticBalanceKeptStatement : Prop :=
   ∀ (hist : History) (c : Token) (j : hist.Place) (v : Frame.Run.Visit) (sp : Spawn),
     (hist.pt j).visit = some v → spawnOf v = some sp → sp.child.message.context.isStatic = true →
@@ -78,6 +83,11 @@ theorem static_balance_kept_of_protected
   intro hist c j v sp hv hsp hst out gas sg w' sub trail hres a ha k
   exact static_balance_kept_protected hist c j v sp hv hsp hst out gas sg w' sub trail hres a ha
     (hprot hist c j v sp hv hsp a ha) k
+
+/-- **Part D's owed fact, proved for histories** (J2's strong form, `history_static_storage`). -/
+theorem static_balance_kept : StaticBalanceKeptStatement := by
+  intro hist _ j v sp hv hsp hst out gas sg w' sub trail hres a _ k
+  rw [(history_static_storage hist j v sp hv hsp hst out gas sg w' sub trail hres).2 a]
 
 end Owed
 
