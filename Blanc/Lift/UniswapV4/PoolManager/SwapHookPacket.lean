@@ -19,18 +19,19 @@ private theorem SwapPacketPrefix.keep {M N A : Memory} (h : SwapPacketPrefix M A
   ⟨(keep.mono (Nat.le_refl _) (by decide)).trans h.inputs,
     (Memory.read_eq_of_agreeOn (keep.mono (by decide) (Nat.le_refl _))).trans h.selector⟩
 
+/-- Reading four bytes immediately after storing an ABI selector word picks out its prefix. -/
+theorem hookSelector_write (M : Memory) (atByte : Nat) (word : U256) :
+    ((M.write atByte word.toBytes).read atByte 4).1 = word.toBytes.take 4 := by
+  have read := Memory.read_write_exact M atByte word.toBytes
+  rw [show word.toBytes.length = 4 + 28 from U256.length_toBytes _, Memory.read_append] at read
+  have first := congrArg (List.take 4) read
+  have len := Memory.read_length (M.write atByte word.toBytes) atByte 4
+  rwa [List.take_append_of_le_length (Nat.le_of_eq len.symm), List.take_of_length_le (Nat.le_of_eq len)] at first
+
 private theorem packet_start (M : Memory) :
     SwapPacketPrefix (M.write 0x1c0 ((Bytes.toU256
       ([0x57, 0x5e, 0x24, 0xb4] ++ List.replicate 28 0)).toBytes)) M := by
-  let b := (Bytes.toU256 ([0x57, 0x5e, 0x24, 0xb4] ++ List.replicate 28 0)).toBytes
-  refine ⟨Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide), ?_⟩
-  have hread := Memory.read_write_exact M 0x1c0 b
-  rw [show b.length = 4 + 28 from U256.length_toBytes _, Memory.read_append] at hread
-  have hfirst := congrArg (List.take 4) hread
-  have len := Memory.read_length (M.write 0x1c0 b) 0x1c0 4
-  rw [List.take_append_of_le_length (Nat.le_of_eq len.symm),
-    List.take_of_length_le (Nat.le_of_eq len)] at hfirst
-  exact hfirst.trans (by decide)
+  refine ⟨Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide), (hookSelector_write _ _ _).trans (by decide)⟩
 
 private theorem packet_store {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R]
     {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {f : SFunc} {ctx : CallContext} {M A : Memory}
