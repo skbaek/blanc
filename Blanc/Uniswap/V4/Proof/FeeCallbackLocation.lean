@@ -22,7 +22,8 @@ private theorem ran_head_of_spawn {v : Frame.Run.Visit} {sp : Spawn}
   · rw [EndsOnCall, hh] at hends
     cases hends
 
-private theorem returnPlace_accepts {hist : History} {site ret : hist.Place} {j : Nat} {path : List Nat}
+/-- The return search finds the closing place on the caller path before any later match. -/
+theorem returnPlace_accepts {hist : History} {site ret : hist.Place} {j : Nat} {path : List Nat}
     {sp : Spawn} (hat : sp.atEntry = false) (hsite : site < ret)
     (hret : (hist.pt ret, ret.val) ∈ frameWindow hist.points j path)
     (hclose : (hist.pt ret).closes = true) (hpath : (hist.pt ret).path = some path)
