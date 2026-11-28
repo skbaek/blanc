@@ -128,17 +128,17 @@ private theorem donate_add_zero_credit {a L x : U256} (hL : L ≠ 0) (ha : a = 0
   rw [ha, donate_zero_div hL, U256.add_zero]
 
 private theorem donate_body_second {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
-    {base L x₀ x₁ x₂ x₃ a₁ a₀ x₄ delta x₅ x₆ x₇ x₈ : U256} {rest : List U256}
+    {base L x₀ x₁ x₂ x₃ a₁ a₀ x₄ delta x₅ x₆ : U256} {rest : List U256}
     {mem : Memory} {W W₁ : World} {o : Outcome} {Q : Outcome → Prop}
     (hs : SFunc.RunP (StepIn T) cert.prog ctx s t_2826_c38 o)
     (hst : s.stack = base :: L :: x₀ :: x₁ :: x₂ :: x₃ :: a₁ :: a₀ :: x₄ :: delta ::
-      x₅ :: x₆ :: x₇ :: x₈ :: rest)
+      x₅ :: x₆ :: rest)
     (hm : s.memory.ByteEq mem) (hw : s.world = W₁) (hL : L ≠ 0)
     (hfirst : sget W₁ ctx.recipient (base + 1) = sget W ctx.recipient (base + 1) + (a₀ <<< 128) / L)
     (hrest : ∀ x, x ≠ base + 1 → sget W₁ ctx.recipient x = sget W ctx.recipient x)
     (k : ∀ s' d₀ d₁, SFunc.RunP (StepIn T) cert.prog ctx s' t_282c_c39 o →
       s'.stack = d₀ :: d₁ :: x₀ :: x₁ :: x₂ :: x₃ :: a₁ :: a₀ :: x₄ :: delta :: x₅ ::
-        x₆ :: x₇ :: x₈ :: rest →
+        x₆ :: rest →
       s'.memory.ByteEq mem → DonationGrowth ctx.recipient base a₀ a₁ L W s'.world → Q o) :
     Q o := by
   dsimp only [t_2826_c38] at hs
@@ -163,14 +163,14 @@ private theorem donate_body_second {T : Frame.Run.Node} {ctx : CallContext} {s :
 /-- On a finishing donation, the guarded body checks a positive liquidity and both amount
 bounds, computes its growth, and hands control to the actual post-write entry. -/
 theorem donate_body_checked {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
-    {x₀ x₁ x₂ x₃ x₄ a₁ a₀ x₅ base x₆ x₇ x₈ x₉ : U256} {rest : List U256}
+    {x₀ x₁ x₂ x₃ x₄ a₁ a₀ x₅ base x₆ x₇ : U256} {rest : List U256}
     {mem : Memory} {W : World} {o : Outcome} {Q : Bytes → Frame.State → Prop}
     (hs : SFunc.RunP (StepIn T) cert.prog ctx s t_27cf_c37 o)
     (hst : s.stack = x₀ :: x₁ :: x₂ :: x₃ :: x₄ :: a₁ :: a₀ :: x₅ :: base ::
-      x₆ :: x₇ :: x₈ :: x₉ :: rest) (hm : s.memory.ByteEq mem) (hw : s.world = W)
+      x₆ :: x₇ :: rest) (hm : s.memory.ByteEq mem) (hw : s.world = W)
     (k : ∀ s' d₀ d₁ delta, SFunc.RunP (StepIn T) cert.prog ctx s' t_282c_c39 o →
       s'.stack = d₀ :: d₁ :: x₆ :: x₂ :: x₃ :: x₄ :: a₁ :: a₀ :: x₅ :: delta ::
-        Bytes.toU256 [0x20] :: x₇ :: x₈ :: x₉ :: rest →
+        Bytes.toU256 [0x20] :: x₇ :: rest →
       s'.memory.ByteEq mem →
       let L := (sget W ctx.recipient (base + 3)).and mask128W
       L ≠ 0 → a₀.toNat < 2 ^ 127 → a₁.toNat < 2 ^ 127 →
@@ -194,7 +194,7 @@ theorem donate_body_checked {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.
     norm_stack_runp hst
     refine runp_callNext_fin (Pc := fun _ t => a₀.toNat < 2 ^ 127 ∧
       t.stack = U256.signextend 15 a₀ :: L :: x₆ :: x₂ :: x₃ :: x₄ :: a₁ :: a₀ :: x₅ :: base ::
-        Bytes.toU256 [0x20] :: x₇ :: x₈ :: x₉ :: rest ∧ t.memory.ByteEq mem ∧ t.world = W)
+        Bytes.toU256 [0x20] :: x₇ :: rest ∧ t.memory.ByteEq mem ∧ t.world = W)
       hs hst hm hw (fun s g out hg hst hm hw hs => ?_) ?_
     · rw [show cert.prog[128]? = some t_30aa_c128 from rfl] at hg
       obtain ⟨rfl⟩ := Option.some.inj hg
@@ -204,7 +204,7 @@ theorem donate_body_checked {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.
     step_runp_all
     refine runp_callNext_fin (Pc := fun _ t => a₁.toNat < 2 ^ 127 ∧
       t.stack = U256.signextend 15 a₁ :: (Bytes.toU256 [] - U256.signextend 15 a₀) :: L :: x₆ :: x₂ ::
-        x₃ :: x₄ :: a₁ :: a₀ :: x₅ :: base :: Bytes.toU256 [0x20] :: x₇ :: x₈ :: x₉ :: rest ∧
+        x₃ :: x₄ :: a₁ :: a₀ :: x₅ :: base :: Bytes.toU256 [0x20] :: x₇ :: rest ∧
       t.memory.ByteEq mem ∧ t.world = W) hs hst hm hw (fun s g out hg hst hm hw hs => ?_) ?_
     · rw [show cert.prog[128]? = some t_30aa_c128 from rfl] at hg
       obtain ⟨rfl⟩ := Option.some.inj hg
