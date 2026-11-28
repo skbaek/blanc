@@ -244,4 +244,50 @@ theorem History.frame_start_sizes (hist : History) {j : hist.Place} {v : Frame.R
   apply hist.kept.frames_spine_childResult_output_length_lt_two_pow_63 hkb hr hn hs hx
   rw [← nodeSpawn_childResult, hspawn, Option.map_some, hres]
 
+private theorem eventsFrom_kept_finished {r : Frame.Running} {out : Except Fault Frame.Exit}
+    (t : Frame.Run r (.exit out)) (path : List Nat) (kept start : Bool) (enclosing : List CallContext)
+    (counter : Nat) (hfinish : kept = true → Frame.rawFinished out = true) {v : Frame.Run.Visit}
+    (hv : Frame.Run.Event.visit v ∈ Frame.Run.eventsFrom t path kept start enclosing counter)
+    (hk : v.kept = true) : Frame.rawFinished v.node.exit = true := by
+  cases t with
+  | halt | callDoneEnd =>
+    simp only [Frame.Run.eventsFrom, List.mem_singleton, Frame.Run.Event.visit.injEq] at hv
+    cases hv
+    exact hfinish hk
+  | next _ rest | callDone _ _ _ rest =>
+    rw [Frame.Run.eventsFrom] at hv
+    rcases List.mem_cons.mp hv with hv | hv
+    · cases hv
+      exact hfinish hk
+    · exact eventsFrom_kept_finished rest _ _ _ _ _ hfinish hv hk
+  | callRan _ _ child _ rest =>
+    rw [Frame.Run.eventsFrom] at hv
+    rcases List.mem_cons.mp hv with hv | hv
+    · cases hv
+      exact hfinish hk
+    · rcases List.mem_append.mp hv with hv | hv
+      · exact eventsFrom_kept_finished child _ _ _ _ _
+          (fun h => Frame.finished_of_settlementCommits (Bool.and_eq_true_iff.mp h).2) hv hk
+      · rcases List.mem_cons.mp hv with hv | hv
+        · cases hv
+        · exact eventsFrom_kept_finished rest _ _ _ _ _ hfinish hv hk
+  | callRanEnd _ _ child _ =>
+    rw [Frame.Run.eventsFrom] at hv
+    rcases List.mem_cons.mp hv with hv | hv
+    · cases hv
+      exact hfinish hk
+    · rcases List.mem_append.mp hv with hv | hv
+      · exact eventsFrom_kept_finished child _ false _ _ _ (fun h => nomatch h) hv hk
+      · have hexit := List.mem_singleton.mp hv
+        cases hexit
+termination_by sizeOf t
+
+/-- The frame at a kept visit of a committing root finished. -/
+theorem History.kept_visit_finished (hist : History) {j : hist.Place} {v : Frame.Run.Visit}
+    (hv : (hist.pt j).visit = some v) (hk : v.kept = true) (hc : (hist.pt j).rootCommits = true) :
+    Frame.rawFinished v.node.exit = true := by
+  obtain ⟨_, _, _, root, _, _, he, hroot⟩ := place_in_root hist j.val (hist.pt j) v (getElem?_pt hist j) hv
+  exact eventsFrom_kept_finished root.run [] true true [] 0
+    (fun _ => Frame.finished_of_settlementCommits (hroot.symm.trans hc)) (List.mem_of_getElem? he) hk
+
 end Blanc.Chain
