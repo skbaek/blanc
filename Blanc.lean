@@ -139,6 +139,7 @@ import Blanc.Lift.SpineCall
 import Blanc.Lift.SpineHashes
 import Blanc.Lift.SpineOps
 import Blanc.Lift.SpineStep
+import Blanc.Lift.SpineStorage
 import Blanc.Lift.StepFacts
 import Blanc.Lift.Store
 import Blanc.Lift.StoreKeys
@@ -242,6 +243,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapProtocolCredit
 import Blanc.Lift.UniswapV4.PoolManager.SwapSqrtPriceMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
+import Blanc.Lift.UniswapV4.PoolManager.SwapTailStorage
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickAtPrice
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapWorldKit
@@ -381,6 +383,7 @@ import Blanc.Uniswap.V4.Proof.SolvencyTransport
 import Blanc.Uniswap.V4.Proof.SolvencyUndo
 import Blanc.Uniswap.V4.Proof.SolvencyWalks
 import Blanc.Uniswap.V4.Proof.StoreOrigin
+import Blanc.Uniswap.V4.Proof.SwapEndpoint
 import Blanc.Uniswap.V4.RuleBook
 import Blanc.Uniswap.V4.RuleBookCalls
 import Blanc.Uniswap.V4.RuleBookProof

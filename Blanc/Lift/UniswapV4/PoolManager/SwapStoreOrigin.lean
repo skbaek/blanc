@@ -1,3 +1,4 @@
+import Blanc.Lift.SpineStorage
 import Blanc.Chain.DoneCallFacts
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
 import Blanc.Lift.UniswapV4.PoolManager.SwapKeyHashed
@@ -24,41 +25,6 @@ open Jaune Blanc.Lift Blanc.Lift.Keys SwapKeys Blanc.Chain
 
 /-! ### Contract-neutral single-step and segment `sload` preservation -/
 
-private theorem plainOp_family_persistent {op : PlainOp} (h : PlainOp.family op = .store .persistent) :
-    op = .sstore := by
-  cases op <;> simp only [PlainOp.family, reduceCtorEq, Family.store.injEq] at h ⊢
-
-private theorem applyStoreTouch_state_of_transient (rules : ForkRules) (recipient : Address)
-    {touch : StoreTouch} {k v : U256} (hw : touch.write = some (.transient k v)) (s : Frame.State) :
-    (s.applyStoreTouch rules recipient touch).world.state = s.world.state := by
-  unfold Frame.State.applyStoreTouch
-  rcases touch with ⟨rs, wk, nr, ra, wr⟩
-  dsimp only at hw ⊢
-  subst hw
-  cases rs <;> cases wk <;> cases nr <;> cases ra <;> rfl
-
-private theorem sloadCodeRel_nonce (a : Address) (k val : U256) (ctx : CallContext) :
-    NonceClosed (fun st _ => (st.get a).storage.get k = val ∧ (st.get a).code.size ≠ 0) ctx where
-  nonce _ st τ h := by
-    by_cases hb : ctx.recipient = a
-    · subst hb
-      unfold State.incrementNonce
-      rw [State.get_writeAccount_erase_self _ _ _ h.2]
-      exact h
-    · unfold State.incrementNonce
-      rw [State.get_writeAccount_ne _ _ hb _]
-      exact h
-
-private theorem sstore_world_state (rules : ForkRules) (recipient : Address)
-    {touch : StoreTouch} {k v : U256} (hw : touch.write = some (.storage k v)) (s : Frame.State) :
-    (s.applyStoreTouch rules recipient touch).world.state =
-      s.world.state.setStorageValue recipient k v := by
-  unfold Frame.State.applyStoreTouch
-  rcases touch with ⟨rs, wk, nr, ra, wr⟩
-  dsimp only at hw ⊢
-  subst hw
-  cases rs <;> cases wk <;> cases nr <;> cases ra <;> rfl
-
 /-- A single non-branching `step` preserves account `a`'s storage slot `k` (assuming `a` holds
 nonempty code, and `SSTORE` at `a` does not target slot `k`). -/
 theorem step_next_sload_eq_of_ne {r : Frame.Running} {pc' : Nat} {s' : Frame.State}
@@ -67,124 +33,8 @@ theorem step_next_sload_eq_of_ne {r : Frame.Running} {pc' : Nat} {s' : Frame.Sta
     (hs : step r = .ok (.next pc' s'))
     (hne : r.context.code.getOp r.pc = some (.next (.plain .sstore)) →
       r.context.recipient = a → r.state.stack.headD 0 ≠ k) :
-    (s'.world.state.get a).storage.get k = (r.state.world.state.get a).storage.get k := by
-  by_cases hss : r.getOp = some (.next (.plain .sstore))
-  · unfold step at hs
-    rw [hss] at hs
-    dsimp only at hs
-    have hs_next := Except.ok.inj hs
-    simp only [NextOp.step] at hs_next
-    obtain ⟨hrun, -⟩ := ofHalt_next hs_next
-    simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run,
-      Frame.State.liftStore] at hrun
-    split at hrun
-    · cases hrun
-    · rename_i m t ht
-      have hst_eq := Except.ok.inj hrun
-      subst hst_eq
-      obtain ⟨key, val, rest, -, hstk, -, -, -, -, -, -, htw⟩ := SstoreRow.step_ok ht
-      rw [sstore_world_state _ _ (by rw [htw])]
-      by_cases ha : r.context.recipient = a
-      · subst ha
-        rw [State.setStorageValue_get_self]
-        have hne_key : k ≠ key := Ne.symm (by
-          change r.state.machine.stack = key :: val :: rest at hstk
-          have hhead := hne hss rfl
-          change r.state.machine.stack.headD 0 ≠ k at hhead
-          rw [hstk, List.headD_cons] at hhead
-          exact hhead)
-        dsimp only
-        rw [Storage.get_set_ne _ hne_key.symm]
-        rfl
-      · rw [State.setStorageValue_get_ne _ ha]
-        rfl
-  · unfold step at hs
-    cases hgo : r.getOp with
-    | none => rw [hgo] at hs; cases hs
-    | some op =>
-      rw [hgo] at hs
-      cases op with
-      | halt l =>
-        simp only [Except.map] at hs
-        split at hs <;> cases hs
-      | jump j =>
-        have hj := JumpOp.runCore_wk
-          (R := fun st _ => (st.get a).storage.get k = (r.state.world.state.get a).storage.get k)
-          r.pc r.context rfl j
-        have hs_eq := Except.ok.inj hs
-        unfold JumpOp.run at hs_eq
-        split at hs_eq
-        · cases hs_eq
-        · rename_i pc s he
-          rw [he] at hj
-          cases hs_eq
-          exact hj
-      | next n =>
-        have hs_next := Except.ok.inj hs
-        simp only [NextOp.step] at hs_next
-        cases n with
-        | push xs hb =>
-          obtain ⟨hok, -⟩ := ofHalt_next hs_next
-          obtain ⟨m, -, rfl⟩ := liftMachine_ok hok
-          rfl
-        | dupn imm =>
-          obtain ⟨hok, -⟩ := ofHalt_next hs_next
-          obtain ⟨m, -, rfl⟩ := liftMachine_ok hok
-          rfl
-        | swapn imm =>
-          obtain ⟨hok, -⟩ := ofHalt_next hs_next
-          obtain ⟨m, -, rfl⟩ := liftMachine_ok hok
-          rfl
-        | exchange imm =>
-          obtain ⟨hok, -⟩ := ofHalt_next hs_next
-          obtain ⟨m, -, rfl⟩ := liftMachine_ok hok
-          rfl
-        | message m =>
-          have hm := MessageOp.step_wkn r.context
-            (sloadCodeRel_nonce a k ((r.state.world.state.get a).storage.get k) r.context)
-            r.state ⟨rfl, hcode⟩ m
-          have hstep := MessageOp.Outcome.toStep_wk (pc := r.pc + (NextOp.message m).size) hm
-          dsimp only at hs_next
-          rw [hs_next] at hstep
-          exact hstep.1
-        | plain op =>
-          have hop : op ≠ .sstore := fun he => hss (by rw [hgo, he])
-          obtain ⟨hok, -⟩ := ofHalt_next hs_next
-          simp only [PlainOp.run, PlainOp.runCore] at hok
-          cases hfam : PlainOp.family op with
-          | word row =>
-            rw [hfam] at hok; obtain ⟨m, -, rfl⟩ := liftMachine_ok hok; rfl
-          | shuffle row =>
-            rw [hfam] at hok; obtain ⟨m, -, rfl⟩ := liftMachine_ok hok; rfl
-          | memory row =>
-            rw [hfam] at hok; obtain ⟨m, -, rfl⟩ := liftMachine_ok hok; rfl
-          | log row =>
-            rw [hfam] at hok
-            have hk := Frame.State.liftLog_keeps r.state (row.step r.context r.state.machine)
-            change r.state.liftLog (row.step r.context r.state.machine) = .ok s' at hok
-            rw [hok] at hk
-            rw [hk.1]
-          | read row =>
-            rw [hfam] at hok
-            have hk := Frame.State.liftRead_keeps r.context.block.rules
-              (row.step r.context.block.rules r.context r.state.readView) r.state
-            change r.state.liftRead r.context.block.rules
-              (row.step r.context.block.rules r.context r.state.readView) = .ok s' at hok
-            rw [hok] at hk
-            rw [hk.1]
-          | store kind =>
-            cases kind with
-            | persistent => exact absurd (plainOp_family_persistent hfam) hop
-            | transient =>
-              rw [hfam] at hok
-              simp only [Family.run, Frame.State.liftStore] at hok
-              split at hok
-              · cases hok
-              · rename_i m touch ht
-                cases hok
-                obtain ⟨key, v, _, -, -, -, -, -, htw⟩ := TstoreRow.step_ok ht
-                rw [applyStoreTouch_state_of_transient _ _ (by rw [htw])]
-                rfl
+    (s'.world.state.get a).storage.get k = (r.state.world.state.get a).storage.get k :=
+  next_sload_eq (.inl hcode) hs hne
 
 private theorem segNodes_cons_of_parentNext {n nx m : Frame.Run.Node}
     (hpn : n.parentNext = some nx) (hm : m ∈ Frame.Run.spine nx.run) :
