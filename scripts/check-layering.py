@@ -984,6 +984,8 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.Check",
     "Lift.UniswapV4.PoolManager.HookBoundarySlice",
     "Lift.UniswapV4.PoolManager.Layout",
+    "Lift.UniswapV4.PoolManager.LayoutBridge",
+    "Lift.UniswapV4.PoolManager.LayoutBridgeSlices",
     "Lift.UniswapV4.PoolManager.Lift",
     "Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers",
     "Lift.UniswapV4.PoolManager.PositionWriteSlice",
