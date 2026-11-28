@@ -310,4 +310,16 @@ theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko 
     insideAt_of_agree hagree (List.mem_append_left _ hloS) (List.mem_append_left _ hhiS), H, hv,
     swapParams_zeroForOne hq]
 
+/-! ## The target, conditional on the interface, the owed facts and the history assembly -/
+
+/-- **F11 from the interface.** The frozen fee-accrual statement from the walk side's three
+hypotheses and the frame-size fact, given the owed facts listed in `FeeAccrual.lean` and the
+history assembly `FeeHistoryStatement`, which is **not yet proved** (this unit's remaining work):
+the segment laws are discharged here. -/
+theorem fees_accrue_of_interface (hswap : SwapRefines) (hdon : DonateRefines) (hgrowth : GrowthFrame)
+    (hsize : FrameSizedStatement) (hkey : SwapKeyHashedStatement) (hko : KeyOfPreStatement)
+    (hpre : UpdatePrefixStatement) (hmf : ManagerFramesStatement) (hghost : GhostAtStatement)
+    (hhist : FeeHistoryStatement) : v4_fees_accrue :=
+  hhist (swap_segment hswap hkey hko hpre) (donate_segment hdon hpre) hgrowth hmf hsize hghost
+
 end Blanc.V4.Proof
