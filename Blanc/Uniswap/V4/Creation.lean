@@ -1,5 +1,8 @@
 import Blanc.Uniswap.V4.CreationCode
 import Blanc.Uniswap.V4.History
+import Blanc.Uniswap.V4.CreationWalk
+import Blanc.Uniswap.V4.CreationSettle
+import Blanc.Uniswap.V4.CreationCollision
 
 /-!
 # The creation lemma: the manager's creation roots it
@@ -77,5 +80,119 @@ def CreationRootsManager : Prop :=
     (∀ l ∈ outer.tail, manager ∉ l) →
     (∀ k < 2 ^ 256, tload manager f.checkpoint.world k = 0) →
     Rooted manager managerCode OwnerOnly tr p
+
+open Blanc.Lift Blanc.Lift.Abs in
+/-- **The creation lemma.** -/
+theorem creation_roots_manager : CreationRootsManager := by
+  intro tr p b commits outer caller f cr raw pc s hpt hhead hk hrec hcode hfork hcommit hkept hencl
+    hdel hdelout htr
+  obtain ⟨pending, hstep, henter, ⟨child⟩, hres⟩ := CreationSettle.head_callRan hhead
+  obtain ⟨hw, -, hopen, hdelEq⟩ :=
+    CreationSettle.eventPoint_exit_callRan (b := b) (commits := commits) (outer := outer) hhead
+  -- The raw outcome finished, and settled successfully.
+  obtain ⟨out', g, m, w, sub, trl, hsettle⟩ := Frame.settlementCommits_iff.mp hcommit
+  have hfin := Frame.finished_of_settlementCommits hcommit
+  rcases raw with fault | ⟨out, s1⟩ | ⟨out, s1⟩ | ⟨reason, s1⟩
+  · cases hfin
+  swap
+  · cases hfin
+  swap
+  · cases hfin
+  have hset : settle f (.finished out s1) = .ok (.success out' g m w sub trl) := hsettle
+  obtain ⟨rfl, hwstate, hwtr, hsubsd⟩ := CreationSettle.settle_create_success hk hset
+  obtain ⟨v, hv, hresume⟩ := resumeCaller_ok hres
+  rw [hsettle] at hv
+  cases hv
+  obtain ⟨hsw, hssd⟩ := CreationSettle.resume_success hresume
+  -- The constructor's run, lifted and walked abstractly.
+  obtain ⟨hpc, hctx, hst0, hmem0, htr0, hz0, hsd0⟩ := CreationSettle.enter_create hk henter
+  obtain ⟨f0, hf0, hrunP⟩ := Blanc.Lift.UniswapV4.PoolManagerCreation.lift
+    (by rw [hctx, hcode]; rfl) hpc (show Stops (.finished _ _) from trivial) child
+  have hf0' : f0 = Blanc.Lift.UniswapV4.PoolManagerCreation.t_0000_c0 := (Option.some.inj hf0).symm
+  subst hf0'
+  have henv : EnvOk creationEnv cr.context :=
+    ⟨by rw [hctx, hrec]; rfl, (fun _ hv => by cases hv), (by rw [hctx, hcode]; rfl),
+      (by rw [hctx, hcode, managerCreation_size]; rfl)⟩
+  have hrel : Rel creationEnv cr.state.world.transientStorage cr.state.substate.selfDestructs
+      ⟨[], []⟩ cr.state :=
+    ⟨by rw [hst0]; exact List.Forall₂.nil, fun k => hmem0 k,
+      ⟨rfl, rfl, by
+        show ZeroBut0 (cr.state.world.state.get manager)
+        rw [← hrec]; exact hz0⟩⟩
+  obtain ⟨o, ho, hmatch⟩ := absRun_sound henv (fun h => h) hrunP _ rfl 200 _ _ hrel creation_absRun
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at ho
+  rcases ho with rfl | rfl | rfl
+  swap
+  · exact absurd rfl (hmatch _ s1)
+  swap
+  · exact absurd rfl (hmatch _ s1)
+  obtain ⟨hout, hinv⟩ := hmatch _ s1 rfl
+  rw [creation_window] at hout
+  subst hout
+  -- The world at `p`.
+  have hworld : tr.world p = w := by
+    show (tr.pt p).world = w
+    rw [hpt, hw, hsw]
+  refine ⟨⟨?_, ?_, ?_⟩, ?_, ?_, ?_⟩
+  · -- code
+    rw [hworld]
+    rw [hwstate, hrec, CreationSettle.getCode_setCode_self, managerCode_eq_returned]
+    show returnedRuntime.length ≠ 0
+    unfold returnedRuntime
+    rw [List.length_append, List.length_append, show (addrWord manager).length = 32 from U256.length_toBytes _]
+    omega
+  · -- storage: the owner alone
+    intro k hk
+    rw [hworld]
+    by_cases hk0 : k = ownerSlot
+    · exact Or.inl hk0
+    · refine Or.inr ?_
+      have hz : ZeroBut0 (w.state.get manager) := by
+        rw [hwstate, hrec]
+        exact CreationSettle.zeroBut0_setCode hinv.storage
+      have hne : k.toU256 ≠ 0 := by
+        intro h0
+        apply hk0
+        have h1 := U256.toNat_toU256_of_lt hk
+        rw [h0] at h1
+        exact h1.symm
+      unfold sload
+      rw [hz _ hne]
+      rfl
+  · -- transient storage: the creator's at the spawn
+    intro k hk
+    rw [hworld]
+    unfold tload
+    rw [hwtr, hinv.transient, htr0]
+    exact htr k hk
+  · -- kept
+    exact hkept
+  · -- no open frame runs as the manager
+    rw [hpt, hopen]
+    intro ctx hctx'
+    rcases List.mem_cons.mp hctx' with rfl | hin
+    · have hsg : caller.node.start.context.block.rules.stateGas = none := by
+        obtain ⟨_, hx⟩ := step_spawn_message hstep
+        rw [← (MessageOp.step_spawn_context hx).1]
+        exact CreationSettle.stateGas_none_of_forks hfork
+      rw [← hrec]
+      exact CreationCollision.step_create_not_self hstep hk hsg
+    · exact hencl ctx hin
+  · -- not scheduled for deletion
+    rw [hpt, hdelEq]
+    intro hmem
+    rcases List.mem_append.mp hmem with h1 | h2
+    · have h1' : manager ∈ s.substate.selfDestructs := Std.HashSet.mem_toList.mp h1
+      rw [hssd] at h1'
+      have hc : (f.checkpoint.substate.selfDestructs ∪ sub.selfDestructs).contains manager :=
+        Std.HashSet.mem_iff_contains.mp h1'
+      rcases Std.HashSet.mem_union_iff.mp hc with hc1 | hc2
+      · exact hdel (Std.HashSet.mem_toList.mpr (Std.HashSet.mem_iff_contains.mpr hc1))
+      · have hcr : manager ∈ cr.state.substate.selfDestructs := by
+          rw [← hinv.selfDestructs, ← hsubsd]
+          exact Std.HashSet.mem_iff_contains.mpr hc2
+        exact hdel (Std.HashSet.mem_toList.mpr (hsd0 _ hcr))
+    · obtain ⟨l, hl, hml⟩ := List.mem_flatten.mp h2
+      exact hdelout l hl hml
 
 end Blanc.V4
