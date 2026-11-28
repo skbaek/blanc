@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Proof.SolvencyTransport
+import Blanc.Uniswap.V4.Proof.SegmentParseInput
 
 /-!
 # H0, the solvency step across one segment of a manager frame, at the world level (history part D7)
@@ -95,6 +95,16 @@ theorem SegLink.seeds {hist : History} {p a b : hist.Place} {n m : Frame.Run.Nod
     (L : Finset Bytes) : seeded hist p L b = seeded hist p L a ++ segPreN n m := by
   unfold Blanc.V4.Proof.seeded
   rw [h.span, List.append_assoc]
+
+/-- Typed write origins supply the old words for each newly recognized holder or pool.
+Both lists used in the accounting proof extend by the hashes of the actual segment. -/
+theorem SegLink.parseInputs {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
+    {n m : Frame.Run.Node} (h : SegLink hist p a b n m) (hbq : b ≤ q)
+    (apart : HashesApart hist p q L) (origins : PersistentOriginsKept hist p a) :
+    ParseZero (seeded hist p L a) (seeded hist p L a ++ segPreN n m) (nodeWorldN n) ∧
+      ParseZero (spanPre manager hist p a) (spanPre manager hist p a ++ segPreN n m) (nodeWorldN n) := by
+  rw [← h.seeds L, ← h.span, ← h.worldA]
+  exact segment_parse_inputs h.le hbq apart origins
 
 /-- The segment hypothesis's antecedents at a segment step, over the seeded preimages and over what
 the manager hashed alone. -/
@@ -325,14 +335,15 @@ theorem segment_token (hrules : SegmentRulesDone) {hist : History} {c : Token} {
     SolvInvToken hist c p L b := by
   obtain ⟨G, hrel, h1, h2⟩ := inv.backed
   obtain ⟨hpS, hfS, hpT, hfT⟩ := h.antecedents hr hpa hbq hs inv.kept
+  obtain ⟨parseS, parseT⟩ := h.parseInputs hbq hs inv.origins
   have hrelA : RelOn (seeded hist p L a) (nodeWorldN n) G := by rw [← h.worldA]; exact hrel
-  obtain ⟨G', hrel', eff⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpS hfS hrelA
+  obtain ⟨G', hrel', eff⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpS hfS parseS hrelA
   -- the instance over what the manager hashed alone, for the kept words
   have hfr := freshIn_span_seeded hr hpa (le_trans h.le hbq) hs inv.kept
   have hrelT : RelOn (spanPre manager hist p a) (nodeWorldN n) G := by
     rw [← h.worldA]
     exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr hrel
-  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpT hfT hrelT
+  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpT hfT parseT hrelT
   obtain ⟨f, ht, hbal⟩ := hfall
   have hS := h.seeds L
   unfold lhsToken at h1 h2
@@ -370,13 +381,14 @@ theorem segment_ether (hrules : SegmentRulesDone) {hist : History} {p q a b : hi
     SolvInvEther hist p L b := by
   obtain ⟨G, hrel, h1⟩ := inv.backed
   obtain ⟨hpS, hfS, hpT, hfT⟩ := h.antecedents hr hpa hbq hs inv.kept
+  obtain ⟨parseS, parseT⟩ := h.parseInputs hbq hs inv.origins
   have hrelA : RelOn (seeded hist p L a) (nodeWorldN n) G := by rw [← h.worldA]; exact hrel
-  obtain ⟨G', hrel', eff⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpS hfS hrelA
+  obtain ⟨G', hrel', eff⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpS hfS parseS hrelA
   have hfr := freshIn_span_seeded hr hpa (le_trans h.le hbq) hs inv.kept
   have hrelT : RelOn (spanPre manager hist p a) (nodeWorldN n) G := by
     rw [← h.worldA]
     exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr hrel
-  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpT hfT hrelT
+  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpT hfT parseT hrelT
   have hS := h.seeds L
   refine ⟨hcode, segment_kept h inv.kept effT.frame, segment_origins h inv.origins effT.persistentFrame,
     segment_lockFacts h hr hpa hbq hs inv.lock inv.kept eff.count (fun hl => (eff.lockedKeeps hl).1)
@@ -402,13 +414,14 @@ theorem segment_ghost (hrules : SegmentRulesDone) {hist : History} {p q a b : hi
     GhostInv hist p L b := by
   obtain ⟨G, hrel⟩ := inv.ghost
   obtain ⟨hpS, hfS, hpT, hfT⟩ := h.antecedents hr hpa hbq hs inv.kept
+  obtain ⟨parseS, parseT⟩ := h.parseInputs hbq hs inv.origins
   have hrelA : RelOn (seeded hist p L a) (nodeWorldN n) G := by rw [← h.worldA]; exact hrel
-  obtain ⟨G', hrel', -⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpS hfS hrelA
+  obtain ⟨G', hrel', -⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpS hfS parseS hrelA
   have hfr := freshIn_span_seeded hr hpa (le_trans h.le hbq) hs inv.kept
   have hrelT : RelOn (spanPre manager hist p a) (nodeWorldN n) G := by
     rw [← h.worldA]
     exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr hrel
-  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpT hfT hrelT
+  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse hpT hfT parseT hrelT
   refine ⟨hcode, segment_kept h inv.kept effT.frame, segment_origins h inv.origins effT.persistentFrame, G', ?_⟩
   rw [h.seeds L, h.worldB]
   exact hrel'

@@ -294,6 +294,8 @@ import Blanc.Uniswap.V4.Proof.SegmentLocksEntry
 import Blanc.Uniswap.V4.Proof.SegmentLocksHistory
 import Blanc.Uniswap.V4.Proof.SegmentLocksScan
 import Blanc.Uniswap.V4.Proof.SegmentLocksStep
+import Blanc.Uniswap.V4.Proof.SegmentParseInput
+import Blanc.Uniswap.V4.Proof.SegmentParseInputClaim
 import Blanc.Uniswap.V4.Proof.Solvency
 import Blanc.Uniswap.V4.Proof.SolvencyBook
 import Blanc.Uniswap.V4.Proof.SolvencyDrop
