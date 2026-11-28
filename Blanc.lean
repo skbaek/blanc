@@ -178,6 +178,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapBitmap
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapWords
 import Blanc.Lift.UniswapV4.PoolManager.SwapCallees
 import Blanc.Lift.UniswapV4.PoolManager.SwapEntrySlice
+import Blanc.Lift.UniswapV4.PoolManager.SwapExit
 import Blanc.Lift.UniswapV4.PoolManager.SwapFullMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapIter
 import Blanc.Lift.UniswapV4.PoolManager.SwapIterAmounts
@@ -199,8 +200,8 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapLoopRun
 import Blanc.Lift.UniswapV4.PoolManager.SwapSqrtPriceMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
-import Blanc.Lift.UniswapV4.PoolManager.SwapTickMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickAtPrice
+import Blanc.Lift.UniswapV4.PoolManager.SwapTickMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapWorldKit
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
