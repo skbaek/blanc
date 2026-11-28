@@ -197,36 +197,48 @@ theorem dispatchTail_transient {nd : Frame.Run.Node} {a : U256} {rest : List U25
     ⟨⟨[Nat.toU256 0xf3cd914c, a], rest, hst, .cons rfl (.cons trivial .nil)⟩, trivial, trivial⟩
     (fun _ h => by cases h)
 
-/-! ### The outer swap loop: header `c91` (pc `0x4bc9`), back edge `c113` (pc `0x53bb`)
+/-! ### The outer swap loop: header `c190` (pc `0x4ad3`), back edge `c103` (pc `0x4dfc`)
 
-The loop of `Pool.swap` is the certificate's goto cycle through entry `c91`; `c113`'s `JUMP`
-(pc `0x53bb`) is the edge from the end of the loop body back to `c91`. That it is the only one is
-the producer's inventory (`scripts/lift/storekeys/`), not a theorem; the statements below do not
-depend on it. The annotation of `c91` is the loop invariant the checker proves
-repeatable: on each arrival at the header the pool's base slot `keccak(pid, 6)` sits at word 21
-of the 23-word frame, five frame words hold the constants the body reuses, and the scratch word at
-`0x20` holds the bitmap mapping slot `keccak(pid, 6) + 5` left by the bitmap search. -/
+The `while` of `Pool.swap` tests its condition at entry `c190` (pc `0x4ad3`): the remaining amount,
+then (through `c89`) the price limit. The bitmap search `nextInitializedTickWithinOneWord` is
+inlined in `c89`'s trees and ends by `JUMP`ing through `c113` (pc `0x53bb`) to `c91`
+(pc `0x4bc9`), where the step continues (the tick clamp, then `getSqrtPriceAtTick`, `c164`). The
+step ends by `c103`'s `JUMP` back to `c190`. That `c103`'s and `c113`'s are the only jumps to
+`c190` and `c91` is the producer's inventory, not a theorem; the statements below do not depend
+on it. The annotation of `c190` is the store-key loop invariant the checker proves repeatable:
+at each arrival at the header the pool's base slot `keccak(pid, 6)` sits at word 10 of the
+12-word frame (2026-11-28 review, MINOR-4: this is an invariant of store keys only, not the
+G-slice iteration). -/
 
-/-- The checked loop invariant at the header of the swap loop. -/
-def loopHeaderAnn : KState := (swapAnn.getD 91 none).getD ⟨[], .top, .top⟩
+/-- The checked store-key invariant at the loop header `c190`. -/
+def loopHeaderAnn : KState := (swapAnn.getD 190 none).getD ⟨[], .top, .top⟩
 
-theorem loopHeaderAnn_entry : swapAnn[91]? = some (some loopHeaderAnn) := by decide +kernel
+theorem loopHeaderAnn_entry : swapAnn[190]? = some (some loopHeaderAnn) := by decide +kernel
 
 theorem loopHeaderAnn_pool_word :
-    loopHeaderAnn.stk[21]? = some (.hash (.base (Nat.toU256 0)) (.const (Nat.toU256 6)) 0) ∧
-      loopHeaderAnn.m1 = .hash (.base (Nat.toU256 0)) (.const (Nat.toU256 6)) (Nat.toU256 5) := by
+    loopHeaderAnn.stk.length = 12 ∧
+      loopHeaderAnn.stk[10]? = some (.hash (.base (Nat.toU256 0)) (.const (Nat.toU256 6)) 0) := by
   decide +kernel
 
-theorem loopHeader_ok : checkK cert.entries swapAnn okS okT loopHeaderAnn t_4bc9_c91 = true := by
+theorem loopHeader_ok : checkK cert.entries swapAnn okS okT loopHeaderAnn t_4ad3_c190 = true := by
   decide +kernel
 
 /-- **Every store made from the loop header on, through every further iteration and the exit,
 is attributed**, for any state the header invariant describes. -/
 theorem swapLoop_header_stores_attributed {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
-    {pid : U256} (hs : SFunc.RunSpine cert nd t_4bc9_c91 endN)
+    {pid : U256} (hs : SFunc.RunSpine cert nd t_4ad3_c190 endN)
     (hm : loopHeaderAnn.Matches pid nd.start.state)
     (hend : ∀ mid, endN = some mid → StoreKeysOk pid okS okT mid) :
     StoreKeysOk pid okS okT nd :=
   SFunc.RunSpine.keys_of_tree swapAnn_ok hs loopHeader_ok hm hend
+
+/-- The checked store-key state at `c91`, after the bitmap search: the pool base at word 21 of
+23, and the scratch word `0x20` holding the bitmap mapping slot `keccak(pid, 6) + 5`. -/
+def bitmapJoinAnn : KState := (swapAnn.getD 91 none).getD ⟨[], .top, .top⟩
+
+theorem bitmapJoinAnn_words :
+    bitmapJoinAnn.stk[21]? = some (.hash (.base (Nat.toU256 0)) (.const (Nat.toU256 6)) 0) ∧
+      bitmapJoinAnn.m1 = .hash (.base (Nat.toU256 0)) (.const (Nat.toU256 6)) (Nat.toU256 5) := by
+  decide +kernel
 
 end Blanc.Lift.UniswapV4.PoolManager
