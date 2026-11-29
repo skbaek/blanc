@@ -72,10 +72,11 @@ theorem FeeSegmentLocation.nonupdate_feeJump {hist : History} {p entry a b r₁ 
     (hA : a.val = entry.val + segStartOff (Frame.Run.spine v.node.run) (spinePos v.node.run) i)
     (hB : b.val = entry.val + d + (k - i))
     (hst : SegStartAt v.node prev n) (hnot : ¬ IsUpdateSegment v.node prev n key)
+    (prior : PriorFrameHashes v.node n (spanPre manager hist p a)) (coded : ManagerCoded hist a)
     (hown : UpdIn hist.points p.val a.val b.val entry.val (hist.pt entry) →
       frameCredits hist.points key side entry.val (hist.pt entry) = .ok []) :
     FeeJump hist key r side p.val a.val b.val := by
-  apply feeJump_of_no_credits located.link.le (located.growth_unchanged hyps prem ha hb hkept hst hnot)
+  apply feeJump_of_no_credits located.link.le (located.growth_unchanged hyps prem ha hb hkept hst hnot prior coded)
   intro j pt hp hu
   by_cases hne : j = entry.val
   · subst j

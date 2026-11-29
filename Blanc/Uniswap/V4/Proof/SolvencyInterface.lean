@@ -163,11 +163,6 @@ def ParseZero (S T : List Bytes) (w : World) : Prop :=
   (∀ key ∈ poolKeysOf T, key ∉ poolKeysOf S →
     PoolUninit (viewOn S w key) (poolStoreOn S w key).positions)
 
-/-- The inputs already hashed on the frame's spine before the start of this segment. -/
-def PriorFrameHashes (F n : Frame.Run.Node) (S : List Bytes) : Prop :=
-  ∀ P, Frame.Run.spine F.run = P ++ Frame.Run.spine n.run →
-    ∀ x ∈ P.filterMap (fun w => hashedAt? (bare w)), x ∈ S
-
 /-- Adding seeds preserves every earlier input. -/
 theorem PriorFrameHashes.prepend {F n : Frame.Run.Node} {S : List Bytes}
     (h : PriorFrameHashes F n S) (seeds : List Bytes) : PriorFrameHashes F n (seeds ++ S) :=

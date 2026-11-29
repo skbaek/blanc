@@ -250,6 +250,54 @@ theorem updateTicks_eq {s s1 : Pool K} {lo hi d : Int} {flL flU : Bool} (hlh : l
 
 /-! ### The frame -/
 
+/-- A liquidity change preserves the current tick, global growth and the outside
+growth at every tick that carries gross liquidity both before and after it. The
+two ends of the range being read need not belong to the same live position. -/
+theorem modifyLiquidity_growth_fields {s s' : Pool K} {k : K} {d : Int} {c : Charge}
+    (h : modifyLiquidity s k d = some (s', c)) :
+    s'.tick = s.tick ∧ (∀ i, s'.global i = s.global i) ∧
+      ∀ t, 0 < (s.ticks t).gross → 0 < (s'.ticks t).gross → ∀ i, (s'.ticks t).out i = (s.ticks t).out i := by
+  obtain ⟨_, checked, s1, flL, flU, L', _, _, _, _, act, _, _, steps, _, _, _, _, _, _, rfl⟩ :=
+    modifyLiquidity_spec h
+  by_cases hd : d = 0
+  · subst d
+    simp only [ne_eq, not_true_eq_false, ite_false, Option.some.injEq, Prod.mk.injEq] at steps
+    obtain ⟨rfl, rfl, rfl⟩ := steps
+    exact ⟨rfl, fun _ => rfl, fun _ _ _ _ => rfl⟩
+  rw [ite_eq_left hd] at steps
+  have distinct : lower k ≠ upper k := ne_of_lt checked.1
+  obtain ⟨gL, gU, rfl, _⟩ := updateTicks_eq distinct steps
+  refine ⟨rfl, fun _ => rfl, fun t before after i => ?_⟩
+  dsimp only at after ⊢
+  unfold clearedTicks at after ⊢
+  split
+  · rename_i cleared
+    rw [ite_eq_left cleared] at after
+    exact absurd after (Nat.lt_irrefl 0)
+  · by_cases upper : t = upper k
+    · subst t
+      rw [Function.update_self]
+      unfold updatedTick Tick.out
+      simp only [Nat.ne_of_gt before, false_and, ite_false]
+    · rw [Function.update_of_ne upper]
+      by_cases lower : t = lower k
+      · subst t
+        rw [Function.update_self]
+        unfold updatedTick Tick.out
+        simp only [Nat.ne_of_gt before, false_and, ite_false]
+      · rw [Function.update_of_ne lower]
+
+/-- The fee growth inside any range with continuously initialised endpoints is
+unchanged by one model liquidity change. -/
+theorem modifyLiquidity_growth_inside {s s' : Pool K} {k : K} {d : Int} {c : Charge}
+    (h : modifyLiquidity s k d = some (s', c)) {lo hi : Int}
+    (loBefore : 0 < (s.ticks lo).gross) (hiBefore : 0 < (s.ticks hi).gross)
+    (loAfter : 0 < (s'.ticks lo).gross) (hiAfter : 0 < (s'.ticks hi).gross) (i : Fin 2) :
+    s'.insideU i lo hi = s.insideU i lo hi := by
+  obtain ⟨tick, global, outside⟩ := modifyLiquidity_growth_fields h
+  unfold Pool.insideU
+  rw [tick, global, outside lo loBefore loAfter, outside hi hiBefore hiAfter]
+
 /-- A tick two distinct positions use carries both their liquidities. -/
 theorem gross_ge {s : Pool K} (wf : WellFormed s) {k k' : K} {t : Int} (hk' : k' ∈ s.live)
     (hne : k' ≠ k) (hk't : lower k' = t ∨ upper k' = t) (hkt : lower k = t ∨ upper k = t) :
