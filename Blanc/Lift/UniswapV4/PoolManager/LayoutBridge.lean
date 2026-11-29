@@ -218,6 +218,19 @@ theorem poolSlot_eq_poolBase {key : PoolKey} (h : key.InWidth) :
     (poolSlot (poolId key)).toNat = V4.poolBase key.toV4 := by
   rw [poolBase_eq, liftBase, ofV4_toV4 h]
 
+/-- The pool base word is the hash of the pool preimage. -/
+theorem keccak_poolPre_eq_poolBase (key : V4.PoolKey) :
+    keccakBytes (V4.poolPre key) = Nat.toU256 (V4.poolBase key) := by
+  unfold V4.poolBase hashSlot keccakN
+  rw [Nat.add_zero, Nat.mod_eq_of_lt (U256.toNat_lt _), Jaune.toU256_toNat]; rfl
+
+/-- The pool preimage is the hashed key's word followed by the pools mapping's slot `6`. -/
+theorem poolPre_of_keccak_eq (key : V4.PoolKey) :
+    (keccakBytes key.idPre).toBytes ++ (Bytes.toU256 [0x06]).toBytes = V4.poolPre key := by
+  unfold V4.poolPre V4.PoolKey.id mapPre wordOf
+  rw [show keccakN key.idPre = (keccakBytes key.idPre).toNat from rfl,
+    Jaune.toU256_toNat, show Bytes.toU256 [0x06] = Nat.toU256 6 by decide]
+
 /-! ### Tick records, bitmap words and positions -/
 
 /-- **A tick record word**: word `j` of the lift tick record of a tick word is word `j` of the

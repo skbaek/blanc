@@ -99,9 +99,6 @@ structure CollectFeesSpineData (F : Frame.Run.Node) where
 
 section Common
 
-private theorem byteEq_of_eq_l {m₁ m₂ m₃ : Memory} (h : m₁ = m₂) (hm : m₂.ByteEq m₃) :
-    m₁.ByteEq m₃ := fun j => (congrArg (fun m => m.byteAt j) h).trans (hm j)
-
 private theorem run_exit_eq : ∀ {r : Frame.Running} {out : Except Fault Frame.Exit}
     (t : Frame.Run r (.exit out)) {w : Frame.Run.Node},
     w ∈ Frame.Run.spine t → w.exit = out
@@ -669,24 +666,6 @@ end PostCallQuiet
 
 section SpineHistPart
 
-private theorem cpsH_gas {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
-    {O : NodeOb} {Q : List Bytes → Frame.Run.Node → Prop} {H : List Bytes} {ctx : CallContext}
-    {st : List U256} {mem : Memory}
-    (hs : SFunc.RunSpine c nd (.next (.plain .gas) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = st) (hmem : nd.start.state.memory.ByteEq mem)
-    (k : ∀ nx (g : U256), SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = g :: st → nx.start.state.memory.ByteEq mem →
-      SpineSegH O Q H nx endN) :
-    SpineSegH O Q H nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', _⟩ := step_gas hrun
-    have hq : OpQuietH (nd.start.context.code.getOp nd.start.pc) = true := by
-      rw [show nd.start.context.code.getOp nd.start.pc = _ from hop]; rfl
-    exact SpineSegH.step_quiet hq hpn
-      (k _ _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hctx) (hst ▸ hst')
-        (byteEq_of_eq_l hmem' hmem))
-
 syntax "step_h_nk" : tactic
 
 open Lean in
@@ -816,7 +795,7 @@ private theorem c11_collectFees_spineH {cur : Address} {nd : Frame.Run.Node} {ct
     rw [hnh, List.append_nil]
     have hc := hc'
     have hst := hst'
-    have hm := byteEq_of_eq_l hmem' hm
+    have hm := byteEq_of_eq hmem' hm
     step_h_nk_all
     cases hs with
     | callHalt d' hg hop_c hpn_c pb_c hs_c =>
@@ -824,7 +803,7 @@ private theorem c11_collectFees_spineH {cur : Address} {nd : Frame.Run.Node} {ct
       have hpb := pb_c.stack_eq
       rw [hst, List.singleton_append] at hpb
       have hst_c := (List.cons.inj hpb).2.symm
-      have hm_c := byteEq_of_eq_l (PopBurn.memory_eq pb_c) hm
+      have hm_c := byteEq_of_eq (PopBurn.memory_eq pb_c) hm
       have h130 : cert.prog[130]? = some t_31f8_c130 := rfl
       rw [h130] at hg
       obtain ⟨rfl⟩ := Option.some.inj hg
@@ -835,7 +814,7 @@ private theorem c11_collectFees_spineH {cur : Address} {nd : Frame.Run.Node} {ct
       have hpb := pb_c.stack_eq
       rw [hst, List.singleton_append] at hpb
       have hst_c := (List.cons.inj hpb).2.symm
-      have hm_c := byteEq_of_eq_l (PopBurn.memory_eq pb_c) hm
+      have hm_c := byteEq_of_eq (PopBurn.memory_eq pb_c) hm
       have h130 : cert.prog[130]? = some t_31f8_c130 := rfl
       rw [h130] at hg130
       obtain ⟨rfl⟩ := Option.some.inj hg130
@@ -991,7 +970,7 @@ private theorem cf_dest {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame
   cases hs with
   | dest _ hpn hb hs' =>
     exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) ((Burn.stack_eq hb).trans hst)
-      (byteEq_of_eq_l (Burn.memory_eq hb) hm) ((Burn.world_eq hb).trans hw)
+      (byteEq_of_eq (Burn.memory_eq hb) hm) ((Burn.world_eq hb).trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_push {F nd : Frame.Run.Node} {bs : Bytes} {hb : bs.length ≤ 32} {f : SFunc}
@@ -1008,7 +987,7 @@ private theorem cf_push {F nd : Frame.Run.Node} {bs : Bytes} {hb : bs.length ≤
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_push hrun
     exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) (hst ▸ hst')
-      (byteEq_of_eq_l hmem' hm) (hw'.trans hw)
+      (byteEq_of_eq hmem' hm) (hw'.trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_dup {F nd : Frame.Run.Node} {i : Fin 16} {f : SFunc} {endN : Option Frame.Run.Node}
@@ -1027,7 +1006,7 @@ private theorem cf_dup {F nd : Frame.Run.Node} {i : Fin 16} {f : SFunc} {endN : 
     have hv' : nd.start.state.stack[i.val]? = some v := by rw [hst]; exact hv
     obtain ⟨hst', hmem', hw'⟩ := step_dup hv' hrun
     exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) (hst ▸ hst')
-      (byteEq_of_eq_l hmem' hm) (hw'.trans hw)
+      (byteEq_of_eq hmem' hm) (hw'.trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_swap {F nd : Frame.Run.Node} {i : Fin 16} {f : SFunc} {endN : Option Frame.Run.Node}
@@ -1045,7 +1024,7 @@ private theorem cf_swap {F nd : Frame.Run.Node} {i : Fin 16} {f : SFunc} {endN :
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_swap hst hy hrun
     exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst'
-      (byteEq_of_eq_l hmem' hm) (hw'.trans hw)
+      (byteEq_of_eq hmem' hm) (hw'.trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_pop {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
@@ -1063,7 +1042,7 @@ private theorem cf_pop {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_pop hst hrun
     exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst'
-      (byteEq_of_eq_l hmem' hm) (hw'.trans hw)
+      (byteEq_of_eq hmem' hm) (hw'.trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_unary {F nd : Frame.Run.Node} {op : PlainOp} {fn : U256 → U256} {cost : Nat}
@@ -1081,7 +1060,7 @@ private theorem cf_unary {F nd : Frame.Run.Node} {op : PlainOp} {fn : U256 → U
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_unary hf hst hrun
     exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst'
-      (byteEq_of_eq_l hmem' hm) (hw'.trans hw)
+      (byteEq_of_eq hmem' hm) (hw'.trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_binary {F nd : Frame.Run.Node} {op : PlainOp} {fn : U256 → U256 → U256}
@@ -1099,7 +1078,7 @@ private theorem cf_binary {F nd : Frame.Run.Node} {op : PlainOp} {fn : U256 → 
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_binary hf hst hrun
     exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst'
-      (byteEq_of_eq_l hmem' hm) (hw'.trans hw)
+      (byteEq_of_eq hmem' hm) (hw'.trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_binary_shift {F nd : Frame.Run.Node} {op : PlainOp} {fn : U256 → U256 → U256}
@@ -1117,7 +1096,7 @@ private theorem cf_binary_shift {F nd : Frame.Run.Node} {op : PlainOp} {fn : U25
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_binary_shift hf hst hrun
     exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst'
-      (byteEq_of_eq_l hmem' hm) (hw'.trans hw)
+      (byteEq_of_eq hmem' hm) (hw'.trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_mstore {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
@@ -1135,7 +1114,7 @@ private theorem cf_mstore {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Fra
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_mstore hst hrun
     exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst'
-      (byteEq_of_eq_l hmem' (Memory.byteEq_write_congr hm _ _)) (hw'.trans hw)
+      (byteEq_of_eq hmem' (Memory.byteEq_write_congr hm _ _)) (hw'.trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_mload {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
@@ -1194,7 +1173,7 @@ private theorem cf_calldataload {F nd : Frame.Run.Node} {f : SFunc} {endN : Opti
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_calldataload hst hrun
     rw [hc] at hst'
-    exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq_l hmem' hm)
+    exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq hmem' hm)
       (hw'.trans hw) ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_calldatasize {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
@@ -1212,7 +1191,7 @@ private theorem cf_calldatasize {F nd : Frame.Run.Node} {f : SFunc} {endN : Opti
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_calldatasize hrun
     rw [hc, hst] at hst'
-    exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq_l hmem' hm)
+    exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq hmem' hm)
       (hw'.trans hw) ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_callvalue {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
@@ -1230,7 +1209,7 @@ private theorem cf_callvalue {F nd : Frame.Run.Node} {f : SFunc} {endN : Option 
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_callvalue hrun
     rw [hc, hst] at hst'
-    exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq_l hmem' hm)
+    exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq hmem' hm)
       (hw'.trans hw) ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_caller {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
@@ -1248,7 +1227,7 @@ private theorem cf_caller {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Fra
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_caller hrun
     rw [hc, hst] at hst'
-    exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq_l hmem' hm)
+    exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq hmem' hm)
       (hw'.trans hw) ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_sload {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
@@ -1266,7 +1245,7 @@ private theorem cf_sload {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Fram
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_sload hst hrun
     rw [hc, hw] at hst'
-    exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq_l hmem' hm)
+    exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq hmem' hm)
       (hw'.trans hw) ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_tload {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
@@ -1284,7 +1263,7 @@ private theorem cf_tload {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Fram
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_tload hst hrun
     rw [hc, hw] at hst'
-    exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq_l hmem' hm)
+    exact k _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq hmem' hm)
       (hw'.trans hw) ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_gas {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
@@ -1301,7 +1280,7 @@ private theorem cf_gas {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.
   | next _ hrun hpn _ hs' =>
     obtain ⟨hst', hmem', hw'⟩ := step_gas hrun
     rw [hst] at hst'
-    exact k _ _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq_l hmem' hm)
+    exact k _ _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst' (byteEq_of_eq hmem' hm)
       (hw'.trans hw) ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_returndatasize {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
@@ -1321,7 +1300,7 @@ private theorem cf_returndatasize {F nd : Frame.Run.Node} {f : SFunc} {endN : Op
     rw [List.nil_append] at hs_w
     rw [← hs_w] at hout
     rw [hst] at hout
-    exact k _ _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hout (byteEq_of_eq_l hmem' hm)
+    exact k _ _ hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hout (byteEq_of_eq hmem' hm)
       (hw'.trans hw) ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_branch {F nd : Frame.Run.Node} {f g : SFunc} {endN : Option Frame.Run.Node}
@@ -1342,13 +1321,13 @@ private theorem cf_branch {F nd : Frame.Run.Node} {f g : SFunc} {endN : Option F
     have hpb := pb.stack_eq; rw [hst] at hpb
     obtain ⟨_, hwr⟩ := List.cons.inj hpb; obtain ⟨hw0, hst'⟩ := List.cons.inj hwr
     exact kz _ hw0 hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst'.symm
-      (byteEq_of_eq_l (PopBurn.memory_eq pb) hm) ((PopBurn.world_eq pb).trans hw)
+      (byteEq_of_eq (PopBurn.memory_eq pb) hm) ((PopBurn.world_eq pb).trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
   | succ d' w' hnz _ hpn pb hs' =>
     have hpb := pb.stack_eq; rw [hst] at hpb
     obtain ⟨_, hwr⟩ := List.cons.inj hpb; obtain ⟨hweq, hst'⟩ := List.cons.inj hwr
     exact knz _ (hweq.symm ▸ hnz) hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst'.symm
-      (byteEq_of_eq_l (PopBurn.memory_eq pb) hm) ((PopBurn.world_eq pb).trans hw)
+      (byteEq_of_eq (PopBurn.memory_eq pb) hm) ((PopBurn.world_eq pb).trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_branchTo {F nd : Frame.Run.Node} {f : SFunc} {kIdx : Nat}
@@ -1370,13 +1349,13 @@ private theorem cf_branchTo {F nd : Frame.Run.Node} {f : SFunc} {kIdx : Nat}
     have hpb := pb.stack_eq; rw [hst] at hpb
     obtain ⟨_, hwr⟩ := List.cons.inj hpb; obtain ⟨hw0, hst'⟩ := List.cons.inj hwr
     exact kz _ hw0 hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst'.symm
-      (byteEq_of_eq_l (PopBurn.memory_eq pb) hm) ((PopBurn.world_eq pb).trans hw)
+      (byteEq_of_eq (PopBurn.memory_eq pb) hm) ((PopBurn.world_eq pb).trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
   | toSucc d' w' hnz hg _ hpn pb hs' =>
     have hpb := pb.stack_eq; rw [hst] at hpb
     obtain ⟨_, hwr⟩ := List.cons.inj hpb; obtain ⟨hweq, hst'⟩ := List.cons.inj hwr
     exact knz _ _ (hweq.symm ▸ hnz) hg hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) hst'.symm
-      (byteEq_of_eq_l (PopBurn.memory_eq pb) hm) ((PopBurn.world_eq pb).trans hw)
+      (byteEq_of_eq (PopBurn.memory_eq pb) hm) ((PopBurn.world_eq pb).trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem cf_jump {F nd : Frame.Run.Node} {jIdx : Nat} {endN : Option Frame.Run.Node}
@@ -1394,7 +1373,7 @@ private theorem cf_jump {F nd : Frame.Run.Node} {jIdx : Nat} {endN : Option Fram
   | jump d' hg _ hpn pb hs' =>
     have hpb := pb.stack_eq; rw [hst, List.singleton_append] at hpb
     exact k _ _ hg hs' ((Blanc.Lift.parentNext_context hpn).1.trans hc) (List.cons.inj hpb).2.symm
-      (byteEq_of_eq_l (PopBurn.memory_eq pb) hm) ((PopBurn.world_eq pb).trans hw)
+      (byteEq_of_eq (PopBurn.memory_eq pb) hm) ((PopBurn.world_eq pb).trans hw)
       ((Blanc.Lift.parentNext_context hpn).2.trans hfin) (parentNext_sub hsub hpn)
 
 private theorem false_of_revertOnly_anyEnd {nd : Frame.Run.Node} {f : SFunc}
@@ -1473,7 +1452,7 @@ private theorem cf_callNext_some {F nd : Frame.Run.Node} {kIdx : Nat} {g f : SFu
     have hfin_mid := hs1.end_context.2.trans ((Blanc.Lift.parentNext_context hpn).2.trans hfin)
     have hsub_mid := runSpine_some_sub hs1 (parentNext_sub hsub hpn)
     exact k _ mid hs1 hc_nx (List.cons.inj hpb).2.symm
-      (byteEq_of_eq_l (PopBurn.memory_eq pb) hm) ((PopBurn.world_eq pb).trans hw)
+      (byteEq_of_eq (PopBurn.memory_eq pb) hm) ((PopBurn.world_eq pb).trans hw)
       hs2 hc_mid hfin_mid hsub_mid
 
 open Lean in
@@ -1940,7 +1919,7 @@ private theorem c11_collectFees_call {F nd : Frame.Run.Node} {cur : Address}
     have hctx_s := (Blanc.Lift.parentNext_context hpn).1.trans hc
     have hfin_s := (Blanc.Lift.parentNext_context hpn).2.trans hfin
     have hsub_s := parentNext_sub hsub hpn
-    have hm_s := byteEq_of_eq_l hmem_s hm
+    have hm_s := byteEq_of_eq hmem_s hm
     rw [hc] at hsl_self hsl_other
     rw [hw] at htr_s hsl_other
     have h_fmp : ((mem.write 0 cur.toU256.toBytes).write 0x20 (Bytes.toU256 [0x01]).toBytes).wordAt 0x40 =
@@ -1955,7 +1934,7 @@ private theorem c11_collectFees_call {F nd : Frame.Run.Node} {cur : Address}
       have hpb := pb.stack_eq; rw [hst, List.singleton_append] at hpb
       obtain ⟨callNode, hmem_c, hcall_c, hcw_c, sp, hsp_c, hk_c, hist_c, hcal_c, h0_c, hne_c⟩ :=
         currency_transfer_call hs_c ((Blanc.Lift.parentNext_context hpn_c).1.trans hc)
-          (List.cons.inj hpb).2.symm (byteEq_of_eq_l (PopBurn.memory_eq pb) hm)
+          (List.cons.inj hpb).2.symm (byteEq_of_eq (PopBurn.memory_eq pb) hm)
           (PopBurn.world_eq pb) ((Blanc.Lift.parentNext_context hpn_c).2.trans hfin)
           (parentNext_sub hsub hpn_c) hn h_fmp (fun _ h => by cases h)
       rw [hstat] at hist_c
@@ -1974,7 +1953,7 @@ private theorem c11_collectFees_call {F nd : Frame.Run.Node} {cur : Address}
       have hpb := pb.stack_eq; rw [hst, List.singleton_append] at hpb
       obtain ⟨callNode, hmem_c, hcall_c, hcw_c, sp, hsp_c, hk_c, hist_c, hcal_c, h0_c, hne_c⟩ :=
         currency_transfer_call hs1 ((Blanc.Lift.parentNext_context hpn_c).1.trans hc)
-          (List.cons.inj hpb).2.symm (byteEq_of_eq_l (PopBurn.memory_eq pb) hm)
+          (List.cons.inj hpb).2.symm (byteEq_of_eq (PopBurn.memory_eq pb) hm)
           (PopBurn.world_eq pb) ((Blanc.Lift.parentNext_context hpn_c).2.trans hfin)
           (parentNext_sub hsub hpn_c) hn h_fmp
           (fun m hm => by obtain ⟨rfl⟩ := Option.some.inj hm; exact postCallQuiet_t_07a2_c11 hs2)
