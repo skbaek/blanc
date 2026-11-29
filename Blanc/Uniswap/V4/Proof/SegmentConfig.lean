@@ -26,10 +26,15 @@ private theorem config_finishing_node {F m : Frame.Run.Node} {out : Bytes} {st :
     rw [step] at h
     cases h
 
-/-- A selected configuration frame has one segment and preserves all masked accounting words. -/
-theorem config_segmentRulesAt (method : ConfigMethod) {F : Frame.Run.Node}
-    (selector : managerSelectorWord F.start.context = method.selector) : SegmentRulesAt F := by
-  intro S prev n m G frame finished _ size start finish _ _ _ apart fresh parse related
+/-- Configuration calls have a single segment. Their writes leave all mapped persistent words
+and every transient word unchanged. -/
+theorem configSegment_words (method : ConfigMethod) {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
+    (selector : managerSelectorWord F.start.context = method.selector)
+    (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true) (size : FrameSized F)
+    (start : SegStartDone F prev n) (finish : SegEndN n m) :
+    prev = none ∧ nodeSpawn m = none ∧
+      (∀ k, plainSlots ≤ k → k < 2 ^ 256 → sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k) ∧
+      (∀ k, tload manager (nodeWorldN m) k = tload manager (nodeWorldN n) k) := by
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have observations := method.frame_spine frame raw selector
   have noCall (w : Frame.Run.Node) (hw : w ∈ Frame.Run.spine F.run) : IsCallNode w = false := by
@@ -45,7 +50,7 @@ theorem config_segmentRulesAt (method : ConfigMethod) {F : Frame.Run.Node}
   have stop := observed.2.2.2 done
   obtain ⟨world, noSpawn⟩ := config_finishing_node raw finish.1 stop
   have writes := method.exit_words frame finished size raw selector
-  apply segment_plain_storage ?_ ?_ rfl noSpawn apart fresh parse related
+  refine ⟨rfl, noSpawn, ?_, ?_⟩
   · intro k lower upper
     have outside : k.toU256 ≠ method.slot := by
       intro eq
@@ -59,6 +64,14 @@ theorem config_segmentRulesAt (method : ConfigMethod) {F : Frame.Run.Node}
     unfold tload
     rw [world, writes.transient]
     rfl
+
+/-- A selected configuration frame has one segment and preserves all masked accounting words. -/
+theorem config_segmentRulesAt (method : ConfigMethod) {F : Frame.Run.Node}
+    (selector : managerSelectorWord F.start.context = method.selector) : SegmentRulesAt F := by
+  intro S prev n m G frame finished _ size start finish _ _ _ apart fresh parse related
+  obtain ⟨rfl, noSpawn, persistent, transient⟩ :=
+    configSegment_words method selector frame finished size start finish
+  exact segment_plain_storage persistent transient rfl noSpawn apart fresh parse related
 
 /-- Accounting for the deployed `setProtocolFeeController(address)` selector. -/
 theorem segmentRulesAt_setProtocolFeeController {F : Frame.Run.Node}
