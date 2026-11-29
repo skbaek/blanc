@@ -1,28 +1,36 @@
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityGhost
-import Blanc.Uniswap.V4.Proof.SegmentModifyLiquidity
+import Blanc.Uniswap.V4.Proof.SegmentModifyLiquidityResume
+import Blanc.Uniswap.V4.Proof.PriorStartsWalk
 import Blanc.Uniswap.V4.Proof.SwapFrame
 
 /-!
 # `modifyLiquidity`'s body, from the walk to the delta join
 
-What the refinement `LiquidityJoinAt.refinesOn` and the ghost step `modifyLiquidity_relOn` take as
-hypotheses, read off the walk (`LiquidityJoinAt`):
+What the refinement `LiquidityJoinAtB.refinesOn` and the ghost step `modifyLiquidity_relOn` take as
+hypotheses, read off the walk from a start node `R` with the record at any base `r`
+(`LiquidityJoinAtB`):
 
-* the listed preimages: the pool's base, both ticks (`manager_modifyLiquidity_tick_lookup`,
-  `manager_modifyLiquidity_ticks_written`), the position's mapping pair
-  (`PositionRecordAt.slotHashed`) and each flipped bitmap word (`TicksWrittenAt.lowerHashed`,
-  `upperHashed`), all on the frame's quiet prefix and so in `segPreN F m`;
+* the listed preimages: the pool's id and base (hashed on the frame's entry path, before `R` when
+  `R` resumes after a call: `manager_modifyLiquidity_before`, `segPreN_prior`), both ticks (from
+  the body node the join carries: `LiquidityBodyAt.tickLookup`, `lowerGross`, `upperGross`), the
+  position's mapping pair (`PositionRecordAtB.slotHashed`) and each flipped bitmap word
+  (`TicksWrittenAtB.lowerHashed`, `upperHashed`), on `R`'s quiet prefix and so in `segPreN R m`;
+* the decoded change's `int128` cast and tick checks (`LiquidityBodyAt.cast`, `low`, `order`,
+  `high`), and the pool's nonzero price at `R` (`PriorKeepsPrice` from the entry's);
 * the model key of the caller's position (`liquidityKeyOf`);
-* the body's write set (`LiquidityJoinAt.keeps`): every key the body may write is a word of one of
-  the pool's records, so every other listed pool, every claim, every accrued fee word and every
-  price keeps its stored words, and every written key is a typed store address (`StoreOrigin`);
-* the two `int128` casts of the joined delta (`LiquidityJoinAt.casts`).
+* the body's write set (`LiquidityJoinAtB.footprint`): every key the body may write is a word of
+  one of the pool's records, so every other listed pool, every claim, every accrued fee word and
+  every price keeps its stored words, and every written key is a typed store address
+  (`StoreOrigin`);
+* the two `int128` casts of the joined delta (`LiquidityJoinAtB.casts`).
 
-* the packed position key the walk hashes before the record (`PositionRecordAt.keyHashed`): the
+* the packed position key the walk hashes before the record (`PositionRecordAtB.keyHashed`): the
   masked store reads a model key's record only when its packed key is listed too, so under
   `PreApart` no other model key names the caller's record (`posKey_eq_of_positionPre`).
 
-`modifyLiquidityRefines` packages them as `ModifyLiquidityRefines`.
+`modifyLiquidityRefinesB_of_start` packages them for a start node that is the frame's entry or
+resumes after a call of the frame; `modifyLiquidityRefines` is its case at the entry with the
+record at `0x1c0` (`LiquidityJoinAt.toB`).
 -/
 
 namespace Blanc.V4.Proof
@@ -65,20 +73,22 @@ theorem posOf_liquidityKeyOf (key : PoolKey) (owner : Address) (lo hi salt : U25
 /-! ## The joined delta's casts -/
 
 /-- The two checked `int128` sums the body casts right after the delta join. -/
-theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAt.casts {F ne nf nj m : Frame.Run.Node}
-    {pool : PoolKey} {p : ModifyLiquidityParams} {off len liq c0 c1 x y z pd : U256} {Wf Wc : World}
-    (J : LiquidityJoinAt F ne nf nj pool p off len liq c0 c1 x y z pd Wf Wc)
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAtB.casts {F ne nf nj m : Frame.Run.Node}
+    {pool : PoolKey} {p : ModifyLiquidityParams} {r : Nat} {off len liq c0 c1 x y z pd : U256} {Wf Wc : World}
+    (J : LiquidityJoinAtB F ne nf nj pool p r off len liq c0 c1 x y z pd Wf Wc)
     (ahead : m ∈ Frame.Run.spine nj.run) (bound : (IsCallNode m || IsFinishNode m) = true) :
     Blanc.CL.toInt128 (liquiditySum0 pd c0 c1).toInt = some (liquiditySum0 pd c0 c1).toInt ∧
       Blanc.CL.toInt128 (liquiditySum1 pd c0 c1).toInt = some (liquiditySum1 pd c0 c1).toInt := by
   let M := nj.start.state.memory
-  have free : M.wordAt 0x40 = Nat.toU256 0x300 := by
-    rw [Memory.wordAt_eq_of_agreeOn_off (J.memory 0x300) (by decide) (by decide),
-      Memory.wordAt_eq_of_agreeOn_off J.record.memory (by decide) (by decide)]
+  have rlo := J.record.entry.positionMemory.low
+  have rfit := J.record.entry.fits
+  have free : M.wordAt 0x40 = Nat.toU256 (r + 0xc0 + 0x80) := by
+    rw [Memory.wordAt_eq_of_agreeOn_off (J.memory (r + 0xc0 + 0x80)) (by omega) (by omega),
+      Memory.wordAt_eq_of_agreeOn_off J.record.memory (by omega) (by omega)]
     exact J.record.entry.free
   have walk : SwapInputWalk nj m (Blanc.CL.toInt128 (liquiditySum0 pd c0 c1).toInt = some (liquiditySum0 pd c0 c1).toInt ∧
       Blanc.CL.toInt128 (liquiditySum1 pd c0 c1).toInt = some (liquiditySum1 pd c0 c1).toInt) nj none := by
-    refine liquidity_delta_toAfter J.run J.context J.stack (Memory.ByteEq.refl M) rfl free ?_
+    refine liquidity_delta_toAfterB J.run J.context J.stack (Memory.ByteEq.refl M) rfl free (by omega) (by omega) ?_
     intro nx N hs hc hst hm agree hw cast0 cast1 _ _ _ _
     exact ⟨cast0, cast1⟩
   exact walk (.refl nj) List.suffix_rfl ahead bound
@@ -104,18 +114,18 @@ def JoinWrites (key : PoolKey) (caller : Address) (p : ModifyLiquidityParams) (x
 
 /-- **The body's world frame, from the entry to the delta join.** The keys the body may write,
 each, for any list holding the records' preimages, a word of a listed record of the pool. -/
-theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAt.footprint {F ne nf nj : Frame.Run.Node}
-    {key : PoolKey} {p : ModifyLiquidityParams} {off len liq c0 c1 x y z pd : U256} {Wf Wc : World}
-    (J : LiquidityJoinAt F ne nf nj key p off len liq c0 c1 x y z pd Wf Wc) :
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAtB.footprint {F ne nf nj : Frame.Run.Node}
+    {key : PoolKey} {p : ModifyLiquidityParams} {r : Nat} {off len liq c0 c1 x y z pd : U256} {Wf Wc : World}
+    (J : LiquidityJoinAtB F ne nf nj key p r off len liq c0 c1 x y z pd Wf Wc) :
     ∃ ks, WorldKeeps manager ks F.start.state.world nj.start.state.world ∧
       ∀ T : List Bytes, poolPre key ∈ T → tickPre key p.tickLower.toInt ∈ T → tickPre key p.tickUpper.toInt ∈ T →
         positionPre (toPos key F.start.context.caller p.tickLower p.tickUpper p.salt) ∈ T →
         (p.liquidityDelta ≠ 0 → ∀ nU gross net grossU netU Wi W2 W3,
-          TicksWrittenAt F nU ne key p gross net grossU netU off len Wi W2 W3 →
+          TicksWrittenAtB F nU ne key p r gross net grossU netU off len Wi W2 W3 →
           (lowerFlag F key p gross ≠ 0 → bitmapPre key
-              (flipWordPos p.tickLower ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))).toInt ∈ T) ∧
+              (flipWordPos p.tickLower ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)))).toInt ∈ T) ∧
           (upperFlag nU key p grossU ≠ 0 → bitmapPre key
-              (flipWordPos p.tickUpper ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))).toInt ∈ T)) →
+              (flipWordPos p.tickUpper ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)))).toInt ∈ T)) →
         ∀ k ∈ ks, HashedBy T (JoinWrites key F.start.context.caller p) k := by
   have clearKeeps : WorldKeeps manager
       ([keccakBytes (tickPre key p.tickLower.toInt), keccakBytes (tickPre key p.tickLower.toInt) + 1,
@@ -303,79 +313,117 @@ private theorem book_step (A F' F P' P D' D pend X Y : ℚ) (moved : P' = P + (X
   rw [moved, fee, dl]
   linarith
 
-/-- **The store refinement of `modifyLiquidity`'s body**, from the walk. -/
-theorem modifyLiquidityRefines : ModifyLiquidityRefines := by
-  intro F ne nf nj p off len liq c0 c1 x y z pd Wf Wc frame finished _ sized sel J
+/-- **The store refinement of `modifyLiquidity`'s body from a start node `R` with the record at
+base `r`**, from the walk (`LiquidityJoinAtB`). The start is the frame's entry or the node a call
+of the frame resumes at: there the pool's preimages were hashed before the call
+(`segPreN_prior`), so they are in `S`, and `PriorKeepsPrice` carries the entry's nonzero price to
+`R`. -/
+theorem modifyLiquidityRefinesB_of_start (F R ne nf nj : Frame.Run.Node) (r : Nat) (p : ModifyLiquidityParams)
+    (off len liq c0 c1 x y z pd : U256) (Wf Wc : World)
+    (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda) (ctxR : R.start.context = F.start.context)
+    (start : R = F ∨ ∃ c ∈ Frame.Run.spine F.run, (IsCallNode c || IsFinishNode c) = true ∧ c.parentNext = some R)
+    (J : LiquidityJoinAtB R ne nf nj (frameKey F) p r off len liq c0 c1 x y z pd Wf Wc) :
+    (∀ k, tload manager (nodeWorldN nj) k = tload manager (nodeWorldN R) k) ∧
+    ∀ (S : List Bytes) (m : Frame.Run.Node) (G : Ghost),
+      SegEndN R m → m ∈ Frame.Run.spine nj.run →
+      PriorFrameHashes F R S → PriorKeepsPrice F R S →
+      PreApart (S ++ segPreN R m ++ constantPres) →
+      FreshZero S (segPreN R m) (nodeWorldN R) →
+      ParseZero S (S ++ segPreN R m) (nodeWorldN R) →
+      RelOn S (nodeWorldN R) G →
+      ∃ G1, RelOn (S ++ segPreN R m) (nodeWorldN nj) G1 ∧
+        (∀ c, book (S ++ segPreN R m) (nodeWorldN nj) G1 c + deltaSide (frameKey F) (liquidityJoinDelta pd c0 c1) c ≤
+          book S (nodeWorldN R) G c) ∧
+        (∀ k < 2 ^ 256, ¬ StoreOrigin (S ++ segPreN R m) k →
+          sload manager (nodeWorldN nj) k = sload manager (nodeWorldN R) k) ∧
+        (∀ key, poolPre key ∈ S ++ segPreN R m → sqrtPrice (nodeWorldN R) key ≠ 0 →
+          sqrtPrice (nodeWorldN nj) key ≠ 0) := by
+  have keyR : frameKey F = frameKey R := by unfold frameKey; rw [ctxR]
+  rw [keyR] at J ⊢
   obtain rfl := J.params
   obtain ⟨ks, wk, hks⟩ := J.footprint
-  have transient : ∀ k, tload manager (nodeWorldN nj) k = tload manager (nodeWorldN F) k := fun k => by
-    show tload manager nj.start.state.world k = tload manager F.start.state.world k
+  have transient : ∀ k, tload manager (nodeWorldN nj) k = tload manager (nodeWorldN R) k := fun k => by
+    show tload manager nj.start.state.world k = tload manager R.start.state.world k
     unfold tload
     rw [wk.transient]
   refine ⟨transient, ?_⟩
-  intro S m G finish ahead _ _ apart fresh parse rel
+  intro S m G finish ahead prior keepsPrice apart fresh parse rel
   have member := finish.1
   have bound := finish.2.1
-  have seg {b : Bytes} (h : b ∈ segPreN F m) : b ∈ S ++ segPreN F m := List.mem_append_right _ h
-  obtain ⟨_, idSeen, baseSeen, price, -⟩ := manager_modifyLiquidity_before frame finished sized sel member bound
-  obtain ⟨-, -, -, cast, low, order, high, -⟩ :=
-    manager_modifyLiquidity_position_withoutBefore frame finished sized sel member bound J.skip
-  have fits := (Blanc.CL.toInt128_some cast).2
-  have ck : Blanc.CL.checkTicks (liquidityInputParams F.start.context.calldata).tickLower.toInt
-      (liquidityInputParams F.start.context.calldata).tickUpper.toInt := ⟨order, low, high⟩
+  have seg {b : Bytes} (h : b ∈ segPreN R m) : b ∈ S ++ segPreN R m := List.mem_append_right _ h
+  have entryFacts : (frameKey F).idPre ∈ S ++ segPreN R m ∧ poolPre (frameKey F) ∈ S ++ segPreN R m ∧
+      sqrtPrice (nodeWorldN R) (frameKey F) ≠ 0 := by
+    rcases start with rfl | ⟨c, hc, cb, hcu⟩
+    · obtain ⟨_, i, b, pr, -⟩ := manager_modifyLiquidity_before frame finished sized sel member bound
+      exact ⟨seg i, seg b, pr⟩
+    · obtain ⟨_, i, b, pr, -⟩ := manager_modifyLiquidity_before frame finished sized sel hc cb
+      have bS := segPreN_prior hc hcu S prior _ b
+      exact ⟨List.mem_append_left _ (segPreN_prior hc hcu S prior _ i), List.mem_append_left _ bS,
+        keepsPrice bS pr⟩
+  rw [keyR] at entryFacts
+  obtain ⟨idSeen, baseSeen, price⟩ := entryFacts
+  obtain ⟨n0, off', len', B⟩ := J.body
+  have fits := (Blanc.CL.toInt128_some B.cast).2
+  have low := B.low
+  have order := B.order
+  have high := B.high
+  have ck : Blanc.CL.checkTicks (liquidityInputParams R.start.context.calldata).tickLower.toInt
+      (liquidityInputParams R.start.context.calldata).tickUpper.toInt := ⟨order, low, high⟩
   have pow23 : (2 : Int) ^ 23 = 8388608 := by decide
-  obtain ⟨-, -, lowSeen, upZero, -⟩ := manager_modifyLiquidity_tick_lookup frame finished sized sel member bound J.skip
-  have upSeen : tickPre (frameKey F) (liquidityInputParams F.start.context.calldata).tickUpper.toInt ∈
-      S ++ segPreN F m := by
-    by_cases zero : (liquidityInputParams F.start.context.calldata).liquidityDelta = 0
+  obtain ⟨lowSeen, upZero, -⟩ := B.tickLookup member bound
+  have upSeen : tickPre (frameKey R) (liquidityInputParams R.start.context.calldata).tickUpper.toInt ∈
+      S ++ segPreN R m := by
+    by_cases zero : (liquidityInputParams R.start.context.calldata).liquidityDelta = 0
     · exact seg (upZero zero)
-    · exact seg (manager_modifyLiquidity_ticks_written frame finished sized sel member bound J.skip zero).2.1
-  have posSeen : positionPre (toPos (frameKey F) F.start.context.caller
-      (liquidityInputParams F.start.context.calldata).tickLower (liquidityInputParams F.start.context.calldata).tickUpper
-      (liquidityInputParams F.start.context.calldata).salt) ∈ S ++ segPreN F m := by
+    · obtain ⟨-, nd, gross, atGross⟩ := B.lowerGross member bound zero
+      exact seg (atGross.upperGross B.manager B.low B.order B.high member bound).1
+  have posSeen : positionPre (toPos (frameKey R) R.start.context.caller
+      (liquidityInputParams R.start.context.calldata).tickLower (liquidityInputParams R.start.context.calldata).tickUpper
+      (liquidityInputParams R.start.context.calldata).salt) ∈ S ++ segPreN R m := by
     rw [positionPre_toPos_eq]
     exact seg (J.record.slotHashed.mem_segPreN member bound)
-  have keySeen : (toPos (frameKey F) F.start.context.caller
-      (liquidityInputParams F.start.context.calldata).tickLower (liquidityInputParams F.start.context.calldata).tickUpper
-      (liquidityInputParams F.start.context.calldata).salt).keyPre ∈ S ++ segPreN F m := by
+  have keySeen : (toPos (frameKey R) R.start.context.caller
+      (liquidityInputParams R.start.context.calldata).tickLower (liquidityInputParams R.start.context.calldata).tickUpper
+      (liquidityInputParams R.start.context.calldata).salt).keyPre ∈ S ++ segPreN R m := by
     rw [← positionKeyBytes_eq]
     exact seg (J.record.keyHashed.mem_segPreN member bound)
-  have hks' := hks (S ++ segPreN F m) (seg baseSeen) (seg lowSeen) upSeen posSeen
+  have hks' := hks (S ++ segPreN R m) baseSeen (seg lowSeen) upSeen posSeen
     (fun _ _ _ _ _ _ _ _ _ tw => ⟨fun f => by rw [bitmapPre_word_eq]; exact seg ((tw.lowerHashed f).mem_segPreN member bound),
       fun f => by rw [bitmapPre_word_eq]; exact seg ((tw.upperHashed f).mem_segPreN member bound)⟩)
-  have kept {yb : Bytes} (hy : yb ∈ S ++ segPreN F m) {i : Nat} (hi : i < 8)
-      (sep : ∀ x j, JoinWrites (frameKey F) F.start.context.caller (liquidityInputParams F.start.context.calldata) x j →
+  have kept {yb : Bytes} (hy : yb ∈ S ++ segPreN R m) {i : Nat} (hi : i < 8)
+      (sep : ∀ x j, JoinWrites (frameKey R) R.start.context.caller (liquidityInputParams R.start.context.calldata) x j →
         x ≠ yb ∨ j ≠ i) :
-      sload manager (nodeWorldN nj) (hashSlot yb i) = sload manager (nodeWorldN F) (hashSlot yb i) :=
+      sload manager (nodeWorldN nj) (hashSlot yb i) = sload manager (nodeWorldN R) (hashSlot yb i) :=
     sload_kept_of_keeps apart wk hks' hy (mem_slotOffsets hi) sep
   obtain ⟨cast0, cast1⟩ := J.casts ahead bound
   have rel0 := extend_segment_book_of_words fresh parse rel (WordsEq.refl _)
-  have listed : frameKey F ∈ poolKeysOf (S ++ segPreN F m) := mem_poolKeysOf_iff.mpr ⟨seg idSeen, seg baseSeen⟩
-  have hk := posOf_liquidityKeyOf (frameKey F) F.start.context.caller (liquidityInputParams F.start.context.calldata).tickLower
-    (liquidityInputParams F.start.context.calldata).tickUpper (liquidityInputParams F.start.context.calldata).salt
-  have others : ∀ k' ∈ poolKeysOf (S ++ segPreN F m), k' ≠ frameKey F →
-      poolStoreOn (S ++ segPreN F m) nj.start.state.world k' = poolStoreOn (S ++ segPreN F m) F.start.state.world k' := by
+  have listed : frameKey R ∈ poolKeysOf (S ++ segPreN R m) := mem_poolKeysOf_iff.mpr ⟨idSeen, baseSeen⟩
+  have hk := posOf_liquidityKeyOf (frameKey R) R.start.context.caller (liquidityInputParams R.start.context.calldata).tickLower
+    (liquidityInputParams R.start.context.calldata).tickUpper (liquidityInputParams R.start.context.calldata).salt
+  have others : ∀ k' ∈ poolKeysOf (S ++ segPreN R m), k' ≠ frameKey R →
+      poolStoreOn (S ++ segPreN R m) nj.start.state.world k' = poolStoreOn (S ++ segPreN R m) R.start.state.world k' := by
     intro k' hk' ne'
     obtain ⟨idK, poolK⟩ := mem_poolKeysOf_iff.mp hk'
-    have poolNe : poolPre k' ≠ poolPre (frameKey F) := poolPre_ne_of_ne apart (seg idSeen) idK ne'
+    have poolNe : poolPre k' ≠ poolPre (frameKey R) := poolPre_ne_of_ne apart (idSeen) idK ne'
     have sepOf {yb : Bytes} (shape : yb = poolPre k' ∨ ∃ lane', lane' < 8 ∧ wordAt yb 1 = hashSlot (poolPre k') lane')
-        {i : Nat} : ∀ x j, JoinWrites (frameKey F) F.start.context.caller (liquidityInputParams F.start.context.calldata) x j →
+        {i : Nat} : ∀ x j, JoinWrites (frameKey R) R.start.context.caller (liquidityInputParams R.start.context.calldata) x j →
           x ≠ yb ∨ j ≠ i :=
-      fun _ _ w => Or.inl (JoinWrites.otherPool apart (seg baseSeen) poolK poolNe w shape)
+      fun _ _ w => Or.inl (JoinWrites.otherPool apart baseSeen poolK poolNe w shape)
     exact poolStoreOn_eq_of_kept (fun hm j hj => kept hm hj (sepOf (Or.inl rfl)))
       (fun t hm j hj => kept hm hj (sepOf (Or.inr ⟨4, by decide, preBase_tickPre k' t⟩)))
       (fun pos hm => kept hm (by decide) (sepOf (Or.inr ⟨5, by decide, preBase_bitmapPre k' pos⟩)))
-      (fun r hm j hj => kept hm hj (sepOf (Or.inr ⟨6, by decide, by rw [preBase_positionPre]; rfl⟩)))
+      (fun q hm j hj => kept hm hj (sepOf (Or.inr ⟨6, by decide, by rw [preBase_positionPre]; rfl⟩)))
   obtain ⟨G1, rel1, othersG, -, law, -, -⟩ := modifyLiquidity_relOn rel0.1 listed price
-    (fun s I R => by
-      have spEq : (frameKey F).tickSpacing.val = s.tickSpacing := R.spacingOn
-      have one : 1 ≤ (frameKey F).tickSpacing.val := spEq ▸ I.1.spacing.1
-      have most : (frameKey F).tickSpacing.val ≤ 32767 := spEq ▸ I.1.spacing.2
-      refine J.refinesOn apart fits ck (seg baseSeen) (seg lowSeen) upSeen
-        (fun _ nU _ _ _ _ _ _ _ tw => ?_) hk posSeen keySeen cast0 cast1 I R
+    (fun s I Rf => by
+      have spEq : (frameKey R).tickSpacing.val = s.tickSpacing := Rf.spacingOn
+      have one : 1 ≤ (frameKey R).tickSpacing.val := spEq ▸ I.1.spacing.1
+      have most : (frameKey R).tickSpacing.val ≤ 32767 := spEq ▸ I.1.spacing.2
+      refine J.refinesOn apart fits ck baseSeen (seg lowSeen) upSeen
+        (fun _ nU _ _ _ _ _ _ _ tw => ?_) hk posSeen keySeen cast0 cast1 I Rf
       obtain ⟨clean, spacingWord⟩ := tw.spacing
       have sx : ((Bytes.toU256 [2]).signextend ((Bytes.toU256 [2]).signextend
-          (nU.start.state.memory.wordAt 0x240))).toInt = (frameKey F).tickSpacing.val := by
+          (nU.start.state.memory.wordAt (r + 0x80)))).toInt = (frameKey R).tickSpacing.val := by
         rw [clean, clean]
         exact spacingWord
       refine ⟨fun f => ?_, fun f => ?_⟩
@@ -387,28 +435,28 @@ theorem modifyLiquidityRefines : ModifyLiquidityRefines := by
         exact seg ((tw.upperHashed f).mem_segPreN member bound)) others
   refine ⟨G1, rel1, fun c => ?_, fun k lt free => ?_, fun key' base' nz => ?_⟩
   · rw [← rel0.2 c]
-    have claims : ((claimHoldersOf (S ++ segPreN F m)).map fun h =>
-        if claimOuterPre h c ∈ S ++ segPreN F m then (claimBalance (nodeWorldN nj) c h : ℚ) else 0) =
-        (claimHoldersOf (S ++ segPreN F m)).map fun h =>
-          if claimOuterPre h c ∈ S ++ segPreN F m then (claimBalance (nodeWorldN F) c h : ℚ) else 0 :=
+    have claims : ((claimHoldersOf (S ++ segPreN R m)).map fun h =>
+        if claimOuterPre h c ∈ S ++ segPreN R m then (claimBalance (nodeWorldN nj) c h : ℚ) else 0) =
+        (claimHoldersOf (S ++ segPreN R m)).map fun h =>
+          if claimOuterPre h c ∈ S ++ segPreN R m then (claimBalance (nodeWorldN R) c h : ℚ) else 0 :=
       List.map_congr_left fun h holder => by
-        by_cases outer : claimOuterPre h c ∈ S ++ segPreN F m
+        by_cases outer : claimOuterPre h c ∈ S ++ segPreN R m
         · rw [ite_eq_left outer, ite_eq_left outer]
           unfold claimBalance
           rw [kept outer (by decide) fun _ _ w =>
-            Or.inl (JoinWrites.claim apart (seg baseSeen) (mem_claimHoldersOf_iff.mp holder) w)]
+            Or.inl (JoinWrites.claim apart baseSeen (mem_claimHoldersOf_iff.mp holder) w)]
         · rw [ite_eq_right outer, ite_eq_right outer]
-    have fees : (if feesPre c ∈ S ++ segPreN F m then (protocolFeesAccrued (nodeWorldN nj) c : ℚ) else 0) =
-        (if feesPre c ∈ S ++ segPreN F m then (protocolFeesAccrued (nodeWorldN F) c : ℚ) else 0) := by
-      by_cases seen : feesPre c ∈ S ++ segPreN F m
+    have fees : (if feesPre c ∈ S ++ segPreN R m then (protocolFeesAccrued (nodeWorldN nj) c : ℚ) else 0) =
+        (if feesPre c ∈ S ++ segPreN R m then (protocolFeesAccrued (nodeWorldN R) c : ℚ) else 0) := by
+      by_cases seen : feesPre c ∈ S ++ segPreN R m
       · rw [ite_eq_left seen, ite_eq_left seen]
         unfold protocolFeesAccrued
-        rw [kept seen (by decide) fun _ _ w => Or.inl (JoinWrites.fees apart (seg baseSeen) w)]
+        rw [kept seen (by decide) fun _ _ w => Or.inl (JoinWrites.fees apart baseSeen w)]
       · rw [ite_eq_right seen, ite_eq_right seen]
-    have deltas : ((deltaAccountsOf (S ++ segPreN F m) c).map fun a => (delta (nodeWorldN nj) a c : ℚ)) =
-        (deltaAccountsOf (S ++ segPreN F m) c).map fun a => (delta (nodeWorldN F) a c : ℚ) :=
+    have deltas : ((deltaAccountsOf (S ++ segPreN R m) c).map fun a => (delta (nodeWorldN nj) a c : ℚ)) =
+        (deltaAccountsOf (S ++ segPreN R m) c).map fun a => (delta (nodeWorldN R) a c : ℚ) :=
       List.map_congr_left fun a _ => by unfold delta; rw [transient]
-    have pots := potentialSum_replace (T := S ++ segPreN F m) listed othersG
+    have pots := potentialSum_replace (T := S ++ segPreN R m) listed othersG
       (fun k s => match k.side c with | some i => s.potential i | none => 0)
     have h0 : balanceDeltaPart (liquidityJoinDelta pd c0 c1).toNat 0 = (liquiditySum0 pd c0 c1).toInt := by
       rw [← deltaHigh_toInt]
@@ -416,24 +464,24 @@ theorem modifyLiquidityRefines : ModifyLiquidityRefines := by
     have h1 : balanceDeltaPart (liquidityJoinDelta pd c0 c1).toNat 1 = (liquiditySum1 pd c0 c1).toInt := by
       rw [← deltaLow_toInt]
       exact feesDeltaWord_low _ (Blanc.CL.toInt128_some cast1).2
-    have term : (match (frameKey F).side c with | some i => (G1 (frameKey F)).potential i | none => (0 : ℚ)) -
-        (match (frameKey F).side c with | some i => (extendGhost S G (frameKey F)).potential i | none => 0) +
-        deltaSide (frameKey F) (liquidityJoinDelta pd c0 c1) c ≤ 0 := by
+    have term : (match (frameKey R).side c with | some i => (G1 (frameKey R)).potential i | none => (0 : ℚ)) -
+        (match (frameKey R).side c with | some i => (extendGhost S G (frameKey R)).potential i | none => 0) +
+        deltaSide (frameKey R) (liquidityJoinDelta pd c0 c1) c ≤ 0 := by
       unfold deltaSide
-      generalize (frameKey F).side c = o
+      generalize (frameKey R).side c = o
       rcases o with _ | ⟨_ | _ | n, hn⟩
       · norm_num only
       · have l := law 0
         simp only [Blanc.CL.Model.Charge.protocol, Blanc.CL.Model.Charge.amount, ↓reduceIte, Nat.cast_zero,
           add_zero, Int.cast_neg] at l
-        change (G1 (frameKey F)).potential 0 - (extendGhost S G (frameKey F)).potential 0 +
+        change (G1 (frameKey R)).potential 0 - (extendGhost S G (frameKey R)).potential 0 +
           (balanceDeltaPart (liquidityJoinDelta pd c0 c1).toNat 0 : ℚ) ≤ 0
         rw [h0]
         linarith
       · have l := law 1
         simp only [Blanc.CL.Model.Charge.protocol, Blanc.CL.Model.Charge.amount, show (1 : Fin 2) ≠ 0 by decide,
           ↓reduceIte, Nat.cast_zero, add_zero, Int.cast_neg] at l
-        change (G1 (frameKey F)).potential 1 - (extendGhost S G (frameKey F)).potential 1 +
+        change (G1 (frameKey R)).potential 1 - (extendGhost S G (frameKey R)).potential 1 +
           (balanceDeltaPart (liquidityJoinDelta pd c0 c1).toNat 1 : ℚ) ≤ 0
         rw [h1]
         linarith
@@ -444,14 +492,24 @@ theorem modifyLiquidityRefines : ModifyLiquidityRefines := by
   · rw [sload_eq_sget, sload_eq_sget]
     by_cases mem : k.toU256 ∈ ks
     · obtain ⟨x, hx, j, -, w, e⟩ := hks' _ mem
-      obtain ⟨origin, j8⟩ := JoinWrites.origin (seg idSeen) (seg baseSeen) keySeen w
+      obtain ⟨origin, j8⟩ := JoinWrites.origin (idSeen) baseSeen keySeen w
       rw [U256.toNat_toU256_of_lt lt] at e
       exact absurd (Or.inr ⟨x, hx, j, j8, e, origin⟩) free
     · exact congrArg U256.toNat (wk.storage _ mem)
-  · have keptP : slot0 (nodeWorldN nj) key' = slot0 (nodeWorldN F) key' :=
-      kept base' (i := 0) (by decide) fun _ _ w => JoinWrites.price apart (seg baseSeen) w
+  · have keptP : slot0 (nodeWorldN nj) key' = slot0 (nodeWorldN R) key' :=
+      kept base' (i := 0) (by decide) fun _ _ w => JoinWrites.price apart baseSeen w
     unfold sqrtPrice at nz ⊢
     rw [keptP]
     exact nz
+
+/-- **The store refinement of `modifyLiquidity`'s body**, from the walk: the frame's entry is the
+start node and the record is at `0x1c0`. -/
+theorem modifyLiquidityRefines : ModifyLiquidityRefines := by
+  intro F ne nf nj p off len liq c0 c1 x y z pd Wf Wc frame finished _ sized sel J
+  obtain ⟨last, lastAt, flag⟩ := spine_last_finish F.run finished
+  have member : last ∈ Frame.Run.spine F.run := List.mem_of_getElem? (by rwa [← List.getLast?_eq_getElem?])
+  have bound : (IsCallNode last || IsFinishNode last) = true := by rw [flag, Bool.or_true]
+  exact modifyLiquidityRefinesB_of_start F F ne nf nj 0x1c0 p off len liq c0 c1 x y z pd Wf Wc frame finished sized sel
+    rfl (Or.inl rfl) (J.toB (manager_modifyLiquidity_body frame finished sized sel member bound J.skip))
 
 end Blanc.V4.Proof

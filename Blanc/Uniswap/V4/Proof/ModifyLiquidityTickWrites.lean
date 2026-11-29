@@ -4,12 +4,12 @@ import Blanc.Uniswap.V4.Proof.ModifyLiquidityRefines
 # `modifyLiquidity`'s tick updates against the model
 
 `ticksWritten_refinesOn`: from the walk of both tick updates and both conditional bitmap flips
-(`TicksWrittenAt`), a model pool the masked store refines before them returns from the model's
+(`TicksWrittenAtB`), a model pool the masked store refines before them returns from the model's
 `updateTicks`, and the masked store after them refines its result. The two flip flags of the walk
 are the model's.
 
 `FlipAt.bitmap` reads one conditional `flipTick` against the bitmap the model's tick records
-imply; `TicksWrittenAt.keeps` is the update's world frame.
+imply; `TicksWrittenAtB.keeps` is the update's world frame.
 -/
 
 namespace Blanc.V4.Proof
@@ -140,11 +140,11 @@ abbrev upperFlag (nU : Frame.Run.Node) (key : PoolKey) (p : ModifyLiquidityParam
   liquidityFlipWord (sget nU.start.state.world manager (keccakBytes (tickPre key p.tickUpper.toInt))) grossU
 
 /-- **The tick updates' world frame.** -/
-theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.keeps {F nU ne : Frame.Run.Node} {key : PoolKey} {p : ModifyLiquidityParams}
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAtB.keeps {F nU ne : Frame.Run.Node} {key : PoolKey} {p : ModifyLiquidityParams} {r : Nat}
     {gross net grossU netU off len : U256} {Wi W2 W3 : World}
-    (tw : TicksWrittenAt F nU ne key p gross net grossU netU off len Wi W2 W3) :
+    (tw : TicksWrittenAtB F nU ne key p r gross net grossU netU off len Wi W2 W3) :
     WorldKeeps manager (ticksWrittenKeys key p (lowerFlag F key p gross) (upperFlag nU key p grossU)
-      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))) F.start.state.world ne.start.state.world :=
+      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)))) F.start.state.world ne.start.state.world :=
   tw.upper.lower.keeps.append (tw.outside.keeps.append (tw.storeKeeps.append
     (tw.lowerFlip.keeps.append tw.upperFlip.keeps)))
 
@@ -152,7 +152,7 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.keeps {F nU ne : 
 
 section Records
 
-variable {T : List Bytes} (apart : PreApart (T ++ constantPres)) {F nU ne : Frame.Run.Node} {key : PoolKey}
+variable {T : List Bytes} (apart : PreApart (T ++ constantPres)) {F nU ne : Frame.Run.Node} {key : PoolKey} {r : Nat}
   {p : ModifyLiquidityParams} {gross net grossU netU off len : U256} {Wi W2 W3 : World}
 
 /-- The record `updatedTick` writes, side by side. -/
@@ -218,15 +218,15 @@ theorem upperTail_hashed {T : List Bytes} (key : PoolKey) (p : ModifyLiquidityPa
 
 include apart in
 /-- **The lower tick's record after the update** is the model's `updatedTick`. -/
-theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.lowerTick
-    (tw : TicksWrittenAt F nU ne key p gross net grossU netU off len Wi W2 W3)
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAtB.lowerTick
+    (tw : TicksWrittenAtB F nU ne key p r gross net grossU netU off len Wi W2 W3)
     (base : poolPre key ∈ T) (lowSeen : tickPre key p.tickLower.toInt ∈ T)
     (upSeen : tickPre key p.tickUpper.toInt ∈ T) (distinct : p.tickLower.toInt ≠ p.tickUpper.toInt)
     (widthL : Blanc.CL.InI 24 p.tickLower.toInt) (widthU : Blanc.CL.InI 24 p.tickUpper.toInt)
     (bmL : lowerFlag F key p gross ≠ 0 → bitmapPre key (flipWordPos p.tickLower
-      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))).toInt ∈ T)
+      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)))).toInt ∈ T)
     (bmU : upperFlag nU key p grossU ≠ 0 → bitmapPre key (flipWordPos p.tickUpper
-      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))).toInt ∈ T)
+      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)))).toInt ∈ T)
     {s : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW} (R : Blanc.CL.Model.Refines (poolStoreOn T F.start.state.world key) s) :
     TickRefines (tickInfo ne.start.state.world key p.tickLower.toInt)
       (Blanc.CL.Model.updatedTick s p.tickLower.toInt p.liquidityDelta.toInt false gross.toNat) := by
@@ -278,15 +278,15 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.lowerTick
 include apart in
 /-- **The upper tick's record after the update** is the model's `updatedTick` (on the pool after the
 lower tick's, whose upper record is the original). -/
-theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.upperTick
-    (tw : TicksWrittenAt F nU ne key p gross net grossU netU off len Wi W2 W3)
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAtB.upperTick
+    (tw : TicksWrittenAtB F nU ne key p r gross net grossU netU off len Wi W2 W3)
     (base : poolPre key ∈ T) (lowSeen : tickPre key p.tickLower.toInt ∈ T)
     (upSeen : tickPre key p.tickUpper.toInt ∈ T) (distinct : p.tickLower.toInt ≠ p.tickUpper.toInt)
     (widthL : Blanc.CL.InI 24 p.tickLower.toInt) (widthU : Blanc.CL.InI 24 p.tickUpper.toInt)
     (bmL : lowerFlag F key p gross ≠ 0 → bitmapPre key (flipWordPos p.tickLower
-      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))).toInt ∈ T)
+      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)))).toInt ∈ T)
     (bmU : upperFlag nU key p grossU ≠ 0 → bitmapPre key (flipWordPos p.tickUpper
-      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))).toInt ∈ T)
+      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)))).toInt ∈ T)
     {s : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW} (R : Blanc.CL.Model.Refines (poolStoreOn T F.start.state.world key) s) :
     TickRefines (tickInfo ne.start.state.world key p.tickUpper.toInt)
       (Blanc.CL.Model.updatedTick s p.tickUpper.toInt p.liquidityDelta.toInt true grossU.toNat) ∧

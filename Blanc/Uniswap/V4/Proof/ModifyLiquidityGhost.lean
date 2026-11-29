@@ -3,12 +3,13 @@ import Blanc.Uniswap.V4.Proof.ModifyLiquidityTailRefine
 /-!
 # The pool store across `modifyLiquidity`'s writes refines the model step
 
-`LiquidityJoinAt.refinesOn`: for a public liquidity change that skips the before hook, the walk to
-the delta join (`LiquidityJoinAt`, from `manager_modifyLiquidity_join`) carries a model pool the
-masked store refines at the frame's entry, keeping C2's invariant, to the model's
+`LiquidityJoinAtB.refinesOn`: for a public liquidity change, the walk from a start node (the
+frame's entry, or the node resuming after the before hook) to the delta join with the record at
+any base (`LiquidityJoinAtB`, from `LiquidityBodyAt.join`) carries a model pool the masked store
+refines at the start node, keeping C2's invariant, to the model's
 `modifyLiquidity` of the caller's position: the model returns, keeps the invariant and its law,
 the masked store at the join refines its result, and the charge is the negation of the two checked
-sums the body posts (`liquidity_delta_toAfter`'s casts).
+sums the body posts (`liquidity_delta_toAfterB`'s casts).
 
 `modifyLiquidity_relOn`: the ghost with the frame key's pool replaced is related to the world at the
 join, when every other touched pool's masked store is unchanged (mirrors `swap_relOn`).
@@ -33,21 +34,14 @@ theorem calldataKey_spacing_val (cd : Bytes)
   rw [h2, wrapI24_emod, ← toInt_signextend_two, clean]
 
 /-- The spacing word the tick updates read is the frame key's spacing, in `int24` form. -/
-theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.spacing {F nU ne : Frame.Run.Node} {p : ModifyLiquidityParams}
-    {gross net grossU netU off len : U256} {Wi W2 W3 : World}
-    (tw : TicksWrittenAt F nU ne (frameKey F) p gross net grossU netU off len Wi W2 W3) :
-    (Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240) = nU.start.state.memory.wordAt 0x240 ∧
-      (nU.start.state.memory.wordAt 0x240).toInt = (frameKey F).tickSpacing.val := by
-  obtain ⟨keyMem, decoded, agree⟩ := tw.upper.positionMemory
-  have word : nU.start.state.memory.wordAt 0x240 =
-      Blanc.Lift.UniswapV4.PoolManager.calldataWord F.start.context.calldata 100 := by
-    rw [Memory.wordAt_eq_of_agreeOn_off agree (by decide) (by decide)]
-    unfold positionInputMemory
-    dsimp only
-    rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide)),
-      show (Nat.toU256 0x1c0 + Bytes.toU256 [0x80]).toNat = 0x240 by decide, Memory.wordAt_write_self]
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAtB.spacing {F nU ne : Frame.Run.Node} {p : ModifyLiquidityParams}
+    {r : Nat} {gross net grossU netU off len : U256} {Wi W2 W3 : World}
+    (tw : TicksWrittenAtB F nU ne (frameKey F) p r gross net grossU netU off len Wi W2 W3) :
+    (Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)) = nU.start.state.memory.wordAt (r + 0x80) ∧
+      (nU.start.state.memory.wordAt (r + 0x80)).toInt = (frameKey F).tickSpacing.val := by
+  obtain ⟨keyMem, decoded, -⟩ := tw.upper.positionMemory.pool
   have clean := decoded.cleanSpacing
-  rw [word]
+  rw [tw.upper.positionMemory.fields.2.2]
   refine ⟨by rw [show Bytes.toU256 [2] = (2 : U256) by decide]; exact clean, ?_⟩
   exact (calldataKey_spacing_val F.start.context.calldata clean).symm
 
@@ -60,15 +54,15 @@ abbrev liquiditySum1 (pd c0 c1 : U256) : U256 :=
   (Bytes.toU256 [15]).signextend pd + (Bytes.toU256 [15]).signextend (feesDeltaWord c0 c1)
 
 /-- **The pool store across `modifyLiquidity`'s writes refines the model step.** -/
-theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAt.refinesOn {T : List Bytes}
-    (apart : PreApart (T ++ constantPres)) {F ne nf nj : Frame.Run.Node} {p : ModifyLiquidityParams}
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAtB.refinesOn {T : List Bytes}
+    (apart : PreApart (T ++ constantPres)) {F ne nf nj : Frame.Run.Node} {p : ModifyLiquidityParams} {r : Nat}
     {off len liq c0 c1 x y z pd : U256} {Wf Wc : World}
-    (J : LiquidityJoinAt F ne nf nj (frameKey F) p off len liq c0 c1 x y z pd Wf Wc)
+    (J : LiquidityJoinAtB F ne nf nj (frameKey F) p r off len liq c0 c1 x y z pd Wf Wc)
     (fits : Blanc.CL.InI 128 p.liquidityDelta.toInt) (ck : Blanc.CL.checkTicks p.tickLower.toInt p.tickUpper.toInt)
     (base : poolPre (frameKey F) ∈ T) (lowSeen : tickPre (frameKey F) p.tickLower.toInt ∈ T)
     (upSeen : tickPre (frameKey F) p.tickUpper.toInt ∈ T)
     (bitmaps : p.liquidityDelta ≠ 0 → ∀ nU gross net grossU netU Wi W2 W3,
-      TicksWrittenAt F nU ne (frameKey F) p gross net grossU netU off len Wi W2 W3 →
+      TicksWrittenAtB F nU ne (frameKey F) p r gross net grossU netU off len Wi W2 W3 →
       (lowerFlag F (frameKey F) p gross ≠ 0 →
           bitmapPre (frameKey F) (p.tickLower.toInt / (frameKey F).tickSpacing.val / 256) ∈ T) ∧
         (upperFlag nU (frameKey F) p grossU ≠ 0 →
@@ -136,7 +130,7 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAt.refinesOn {T : L
 
 /-- **The ghost across a liquidity change's pool update.** A ghost related to the world before
 the update of an initialised pool, a model step for every model pool the masked store refines
-(`LiquidityJoinAt.refinesOn`), and every other touched pool's masked store unchanged give a ghost
+(`LiquidityJoinAtB.refinesOn`), and every other touched pool's masked store unchanged give a ghost
 related to the world after it: the pool's model pool is the model's `modifyLiquidity` of the old
 one with the model's law for the charge, and every other pool keeps its model pool. -/
 theorem modifyLiquidity_relOn {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolKey}

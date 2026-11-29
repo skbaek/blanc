@@ -3,7 +3,7 @@ import Blanc.Uniswap.V4.Proof.ModifyLiquidityTickWrites
 /-!
 # The masked store after `modifyLiquidity`'s tick updates refines the model's `updateTicks`
 
-`TicksWrittenAt.refinesOn`: a model pool that the masked store refines before a nonzero liquidity
+`TicksWrittenAtB.refinesOn`: a model pool that the masked store refines before a nonzero liquidity
 change's tick updates returns from the model's `updateTicks`, the masked store after both tick
 writes and both conditional flips refines the result, and the walk's two flip flags are the
 model's. The flipped bitmap words must be listed (`bitmapL`, `bitmapU`: the walk hashes their
@@ -16,18 +16,18 @@ open Jaune Blanc.Chain Blanc.V4 Blanc.Lift Blanc.Lift.UniswapV4.PoolManager
 
 section
 
-variable {T : List Bytes} (apart : PreApart (T ++ constantPres)) {F nU ne : Frame.Run.Node} {key : PoolKey}
+variable {T : List Bytes} (apart : PreApart (T ++ constantPres)) {F nU ne : Frame.Run.Node} {key : PoolKey} {r : Nat}
   {p : ModifyLiquidityParams} {gross net grossU netU off len : U256} {Wi W2 W3 : World}
 
 include apart in
 /-- A listed word outside the tick update's writes is kept. -/
-theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.kept
-    (tw : TicksWrittenAt F nU ne key p gross net grossU netU off len Wi W2 W3)
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAtB.kept
+    (tw : TicksWrittenAtB F nU ne key p r gross net grossU netU off len Wi W2 W3)
     (lowSeen : tickPre key p.tickLower.toInt ∈ T) (upSeen : tickPre key p.tickUpper.toInt ∈ T)
     (bmL : lowerFlag F key p gross ≠ 0 → bitmapPre key (flipWordPos p.tickLower
-      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))).toInt ∈ T)
+      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)))).toInt ∈ T)
     (bmU : upperFlag nU key p grossU ≠ 0 → bitmapPre key (flipWordPos p.tickUpper
-      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))).toInt ∈ T)
+      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)))).toInt ∈ T)
     {y : Bytes} (hy : y ∈ T) {i : Nat} (hi : i < 8) (sep : ∀ x j, AllQ key p x j → x ≠ y ∨ j ≠ i) :
     sload manager ne.start.state.world (hashSlot y i) = sload manager F.start.state.world (hashSlot y i) :=
   sload_kept_of_keeps apart tw.keeps (ticksWrittenKeys_hashed key p bmL bmU lowSeen upSeen) hy
@@ -35,8 +35,8 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.kept
 
 include apart in
 /-- The upper tick's record before its update is the original one. -/
-theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.upperBefore
-    (tw : TicksWrittenAt F nU ne key p gross net grossU netU off len Wi W2 W3)
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAtB.upperBefore
+    (tw : TicksWrittenAtB F nU ne key p r gross net grossU netU off len Wi W2 W3)
     (lowSeen : tickPre key p.tickLower.toInt ∈ T) (upSeen : tickPre key p.tickUpper.toInt ∈ T)
     (distinct : p.tickLower.toInt ≠ p.tickUpper.toInt)
     (widthL : Blanc.CL.InI 24 p.tickLower.toInt) (widthU : Blanc.CL.InI 24 p.tickUpper.toInt) :
@@ -51,8 +51,8 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.upperBefore
 
 include apart in
 /-- The bitmap words before the flips are the original ones. -/
-theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.bitmapBefore
-    (tw : TicksWrittenAt F nU ne key p gross net grossU netU off len Wi W2 W3)
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAtB.bitmapBefore
+    (tw : TicksWrittenAtB F nU ne key p r gross net grossU netU off len Wi W2 W3)
     (lowSeen : tickPre key p.tickLower.toInt ∈ T) (upSeen : tickPre key p.tickUpper.toInt ∈ T)
     {w : Int} (seen : bitmapPre key w ∈ T) :
     bitmapWord W2 key w = bitmapWord F.start.state.world key w := by
@@ -79,10 +79,10 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.bitmapBefore
 
 include apart in
 /-- **The tick updates refine the model's `updateTicks`.** -/
-theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.refinesOn
-    (tw : TicksWrittenAt F nU ne key p gross net grossU netU off len Wi W2 W3)
-    (clean : (Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240) = nU.start.state.memory.wordAt 0x240)
-    (spacingWord : (nU.start.state.memory.wordAt 0x240).toInt = key.tickSpacing.val)
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAtB.refinesOn
+    (tw : TicksWrittenAtB F nU ne key p r gross net grossU netU off len Wi W2 W3)
+    (clean : (Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)) = nU.start.state.memory.wordAt (r + 0x80))
+    (spacingWord : (nU.start.state.memory.wordAt (r + 0x80)).toInt = key.tickSpacing.val)
     (base : poolPre key ∈ T) (lowSeen : tickPre key p.tickLower.toInt ∈ T)
     (upSeen : tickPre key p.tickUpper.toInt ∈ T) (ticks : Blanc.CL.checkTicks p.tickLower.toInt p.tickUpper.toInt)
     (bitmapL : lowerFlag F key p gross ≠ 0 → bitmapPre key (p.tickLower.toInt / key.tickSpacing.val / 256) ∈ T)
@@ -99,7 +99,7 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.refinesOn
   have distinct : p.tickLower.toInt ≠ p.tickUpper.toInt := by omega
   have spEq : key.tickSpacing.val = s.tickSpacing := R.spacingOn
   obtain ⟨⟨spOne, spMost⟩, -⟩ := wf.spacing, trivial
-  have sx : ((Bytes.toU256 [2]).signextend ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))).toInt =
+  have sx : ((Bytes.toU256 [2]).signextend ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)))).toInt =
       key.tickSpacing.val := by rw [clean, clean]; exact spacingWord
   have trL := R.tickOn widthL lowSeen
   have trU := R.tickOn widthU upSeen
@@ -142,13 +142,13 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.refinesOn
     (by omega) (by omega) (fun t ht => Function.update_of_ne ht _ _)
     (by rw [s1Hi, aHi, Bgross, ← bne_iff_pos]; exact flagU) bitmapU relW3
   have bmL : lowerFlag F key p gross ≠ 0 → bitmapPre key (flipWordPos p.tickLower
-      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))).toInt ∈ T := fun f => by
+      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)))).toInt ∈ T := fun f => by
     rw [posL f]; exact bitmapL f
   have bmU : upperFlag nU key p grossU ≠ 0 → bitmapPre key (flipWordPos p.tickUpper
-      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))).toInt ∈ T := fun f => by
+      ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80)))).toInt ∈ T := fun f => by
     rw [posU f]; exact bitmapU f
   -- the model returns
-  have capNat := liquidityCapWord_toNat (spacing := nU.start.state.memory.wordAt 0x240)
+  have capNat := liquidityCapWord_toNat (spacing := nU.start.state.memory.wordAt (r + 0x80))
     (by rw [clean, spacingWord, spEq]; exact spOne) (by rw [clean, spacingWord, spEq]; exact spMost)
   rw [clean, spacingWord, spEq] at capNat
   have hgL : Blanc.CL.LiquidityMath.addDelta (s.ticks p.tickLower.toInt).gross p.liquidityDelta.toInt =

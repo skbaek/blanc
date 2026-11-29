@@ -65,7 +65,7 @@ theorem TicksWrittenAt.flags {F nU ne nf : Frame.Run.Node} {pool : V4.PoolKey} {
 
 /-- `LiquidityJoinAt` for a record at base `r`, without the skipped-before-hook condition: the
 state at the delta join from a start node `F` (the frame entry, or the node resuming after the
-before hook). -/
+before hook), with the position body's tick lookup node it was reached from (`body`). -/
 structure LiquidityJoinAtB (F ne nf nj : Frame.Run.Node) (pool : V4.PoolKey) (p : ModifyLiquidityParams) (r : Nat)
     (off len liq c0 c1 x y z pd : U256) (Wf Wc : World) : Prop where
   record : PositionRecordAtB F ne nf pool p r off len liq
@@ -92,6 +92,7 @@ structure LiquidityJoinAtB (F ne nf nj : Frame.Run.Node) (pool : V4.PoolKey) (p 
   kept : ¬ p.liquidityDelta.toInt < 0 → Wc = Wf
   amounts : AmountsAt V4.manager (liftBase pool) p.tickLower p.tickUpper p.liquidityDelta pd Wc nj.start.state.world
   params : p = liquidityInputParams F.start.context.calldata
+  body : ∃ n0 off' len', LiquidityBodyAt F n0 r off' len'
 
 /-- At the base `0x1c0`, with the skipped-before-hook condition, the generic join is the join. -/
 theorem LiquidityJoinAtB.toOld {F ne nf nj : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams}
@@ -104,6 +105,48 @@ theorem LiquidityJoinAtB.toOld {F ne nf nj : Frame.Run.Node} {pool : V4.PoolKey}
     fun change => (h.written change).imp fun _ => .imp fun _ => .imp fun _ => .imp fun _ => .imp fun _ =>
       .imp fun _ => .imp fun _ => .imp fun _ => .imp_left TicksWrittenAtB.toOld,
     h.kept, h.amounts, h.params, skip⟩
+
+/-- The decoded calldata record at `0x1c0` is a record at base `0x1c0`. -/
+theorem LiquidityRecordAt.ofOld {F : Frame.Run.Node} {p : ModifyLiquidityParams} {N : Memory}
+    (h : ∃ keyMem, SwapInputKey F.start.context.calldata keyMem ∧ N.AgreeOn 0x80 0x280
+      (positionInputMemory (liquidityPoolMemory keyMem F.start.context.calldata) (Nat.toU256 0x1c0)
+        F.start.context.caller p.tickLower p.tickUpper p.liquidityDelta (calldataWord F.start.context.calldata 100) p.salt)) :
+    LiquidityRecordAt F p 0x1c0 N := by
+  obtain ⟨keyMem, decoded, agree⟩ := h
+  exact ⟨by decide, by decide, keyMem, _, decoded, fun _ _ _ => rfl, agree⟩
+
+theorem UpperTickGrossAt.toB {F nd : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams}
+    {gross net grossU off len : U256} (h : UpperTickGrossAt F nd pool p gross net grossU off len) :
+    UpperTickGrossAtB F nd pool p 0x1c0 gross net grossU off len :=
+  ⟨h.lower, h.run, h.add, h.amountFits, h.length, h.stack, h.flipLower, h.grossLower,
+    LiquidityRecordAt.ofOld h.positionMemory, h.free, by decide⟩
+
+theorem TicksWrittenAt.toB {F nU nd : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams}
+    {gross net grossU netU off len : U256} {Wi W2 W3 : World}
+    (h : TicksWrittenAt F nU nd pool p gross net grossU netU off len Wi W2 W3) :
+    TicksWrittenAtB F nU nd pool p 0x1c0 gross net grossU netU off len Wi W2 W3 :=
+  ⟨h.upper.toB, h.path, h.run, h.context, h.stack, h.outside, h.netSub, h.netFits, h.stored, h.storeKeeps, h.cap,
+    h.lowerFlip, h.upperFlip, h.memory, h.free, h.lowerHashed, h.upperHashed⟩
+
+theorem InsideEntryAt.toB {F nd : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams} {off len : U256}
+    (h : InsideEntryAt F nd pool p off len) : InsideEntryAtB F nd pool p 0x1c0 off len :=
+  ⟨h.path, h.run, h.context, h.stack, h.free, LiquidityRecordAt.ofOld h.positionMemory, by decide, h.length⟩
+
+theorem PositionRecordAt.toB {F ne nd : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams}
+    {off len liq : U256} (h : PositionRecordAt F ne nd pool p off len liq) :
+    PositionRecordAtB F ne nd pool p 0x1c0 off len liq :=
+  ⟨h.entry.toB, h.path, h.run, h.context, h.stack, h.memory, h.liquidity, h.keyHashed, h.slotHashed⟩
+
+/-- The join is the generic join at the base `0x1c0`, given the body node it was reached from. -/
+theorem LiquidityJoinAt.toB {F ne nf nj : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams}
+    {off len liq c0 c1 x y z pd : U256} {Wf Wc : World}
+    (h : LiquidityJoinAt F ne nf nj pool p off len liq c0 c1 x y z pd Wf Wc)
+    (body : ∃ n0 off' len', LiquidityBodyAt F n0 0x1c0 off' len') :
+    LiquidityJoinAtB F ne nf nj pool p 0x1c0 off len liq c0 c1 x y z pd Wf Wc :=
+  ⟨h.record.toB, h.path, h.run, h.context, h.stack, h.memory, h.fees, h.zeroWorld,
+    fun change => (h.written change).imp fun _ => .imp fun _ => .imp fun _ => .imp fun _ => .imp fun _ =>
+      .imp fun _ => .imp fun _ => .imp fun _ => .imp_left TicksWrittenAt.toB,
+    h.kept, h.amounts, h.params, body⟩
 
 /-- On a nonzero change at a record base `r`, the tick-clearing flags in the temporary record are
 the two flip flags. -/
@@ -170,7 +213,8 @@ theorem LiquidityBodyAt.join {F m n0 : Frame.Run.Node} {r : Nat} {off len : U256
       (Memory.wordAt_eq_of_agreeOn_off (agree 0x100) (by decide) (by decide)).trans baseF
     rw [b128, manager] at amounts
     exact ⟨ne, nf, nj, liq, c0, c1, x, y, z, pd, n1.start.state.world, Wc, rec, pre, run, cx, st,
-      fun hi => Memory.agreeOn_of_byteEq_left mem (agree hi), feesAt, zeroW, written', kept', amounts, rfl⟩
+      fun hi => Memory.agreeOn_of_byteEq_left mem (agree hi), feesAt, zeroW, written', kept', amounts, rfl,
+      n0, off, len, B⟩
   cases neg
   · refine amountsFrom run cx st mem rfl (fun _ => Memory.agreeOn_of_byteEq (Memory.ByteEq.refl M)) ?_ (fun _ => rfl)
     intro change
