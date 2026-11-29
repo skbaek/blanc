@@ -218,6 +218,7 @@ import Blanc.Lift.UniswapV4.PoolManager.LiquidityAfterPacket
 import Blanc.Lift.UniswapV4.PoolManager.LockFlag
 import Blanc.Lift.UniswapV4.PoolManager.ManagerKeys
 import Blanc.Lift.UniswapV4.PoolManager.ManagerOps
+import Blanc.Lift.UniswapV4.PoolManager.ManagerRecordKeys
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityAfterFinish
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityAfterHook
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityAmounts
@@ -366,6 +367,7 @@ import Blanc.Uniswap.V4.Proof.EtherNextHistory
 import Blanc.Uniswap.V4.Proof.EtherNextInner
 import Blanc.Uniswap.V4.Proof.EtherNextOuter
 import Blanc.Uniswap.V4.Proof.EtherNextRoot
+import Blanc.Uniswap.V4.Proof.F2Integrity
 import Blanc.Uniswap.V4.Proof.FeeAccrual
 import Blanc.Uniswap.V4.Proof.FeeAccrualFacts
 import Blanc.Uniswap.V4.Proof.FeeAccrualHistory
