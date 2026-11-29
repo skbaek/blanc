@@ -445,18 +445,6 @@ theorem liquidity_encoder_child {F m nd : Frame.Run.Node} {ctx : CallContext} {W
     apply liquidity_arguments hs hc hst hm hw finish rules length
     exact (hookSelector_write _ _ _).trans (by decide)
 
-/-- The untouched manager memory at the first before-hook decision still holds the
-callback packet's allocation pointer. -/
-private theorem liquidityPoolMemory_free (keyMem : Memory) (cd : Bytes) :
-    (liquidityPoolMemory keyMem cd).wordAt 64 = Nat.toU256 0x1c0 := by
-  unfold liquidityPoolMemory
-  rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide)),
-    Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes])),
-    Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; decide))]
-  unfold liquidityInputMemory
-  iterate 4 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
-  exact Memory.wordAt_write_self _ _ _
-
 /-- On a successful public liquidity change, either the position body is reached
 without a call, or the first actual child is the enabled before-add or before-remove
 hook, as selected by the signed calldata amount. -/
