@@ -6099,6 +6099,13 @@ every shared module with its own summary and the branches that cite it.
   and world-carrying CPS steppers (`cpsW_sstore`, `cpsW_jump`, `cpsW_branchTo`, `cpsW_ternary`).
   `SpineSegAt` carries the optional `SpineOrigin` through those steppers.
   `SFunc.RunSpine.returnAt` transports the same spine-suffix evidence across an internal return.
+- [`Blanc/Lift/StoresFirst.lean`](../Blanc/Lift/StoresFirst.lean): **stores before calls**.
+  `StoresFirst nd` says no `SSTORE` on `nd`'s spine lies at or after a call node. The kernel check
+  `SFunc.storesFirst pre post msgFree` (with `entriesStoresFirst` for jump targets) lets a tree store
+  until a message instruction or a callee in the `post` (`entriesNoSStore`) mask, then asks for no
+  store; storing callees must be `SFunc.internalOnly` under `msgFree`.
+  `SFunc.RunSpine.storesFirst_of_tree` gives `StoresFirst` for a run ending where nothing stores;
+  `spine_mem_spine_trans` composes spine membership.
 - [`Blanc/Lift/SpineOps.lean`](../Blanc/Lift/SpineOps.lean): bound every message and halting
   operation a stopping lifted frame executes itself. `treeHalts` (the companion of
   `treeMessages`) and `progOpsP_of_all` turn two `decide +kernel` checks over the certificate
