@@ -154,6 +154,7 @@ import Blanc.Lift.SpineStorage
 import Blanc.Lift.StepFacts
 import Blanc.Lift.Store
 import Blanc.Lift.StoreKeys
+import Blanc.Lift.StoresFirst
 import Blanc.Lift.Transfer
 import Blanc.Lift.UniswapV4.PoolManager.AccountDeltaCall
 import Blanc.Lift.UniswapV4.PoolManager.AccountingRule
@@ -287,7 +288,9 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapProtocolCredit
 import Blanc.Lift.UniswapV4.PoolManager.SwapReadsCongr
 import Blanc.Lift.UniswapV4.PoolManager.SwapSqrtPriceMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
+import Blanc.Lift.UniswapV4.PoolManager.SwapStoreSlots
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
+import Blanc.Lift.UniswapV4.PoolManager.SwapStoresFirst
 import Blanc.Lift.UniswapV4.PoolManager.SwapTailPosting
 import Blanc.Lift.UniswapV4.PoolManager.SwapTailStorage
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickAtPrice
@@ -385,6 +388,7 @@ import Blanc.Uniswap.V4.Proof.GrowthFrame
 import Blanc.Uniswap.V4.Proof.GrowthFrameClaims
 import Blanc.Uniswap.V4.Proof.GrowthFramePool
 import Blanc.Uniswap.V4.Proof.GrowthFrameQuiet
+import Blanc.Uniswap.V4.Proof.GrowthFrameSwap
 import Blanc.Uniswap.V4.Proof.GrowthFrameWords
 import Blanc.Uniswap.V4.Proof.HistoryCallsKeepUnlocked
 import Blanc.Uniswap.V4.Proof.HistoryKeepsPrice
