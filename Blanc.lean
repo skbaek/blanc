@@ -151,6 +151,7 @@ import Blanc.Lift.NodeKinds
 import Blanc.Lift.Sound
 import Blanc.Lift.SpineCall
 import Blanc.Lift.SpineHashes
+import Blanc.Lift.SpineJumpIn
 import Blanc.Lift.SpineOps
 import Blanc.Lift.SpinePred
 import Blanc.Lift.SpinePrefix
@@ -163,6 +164,7 @@ import Blanc.Lift.StoresFirst
 import Blanc.Lift.Transfer
 import Blanc.Lift.UniswapV4.PoolManager.AccountDeltaCall
 import Blanc.Lift.UniswapV4.PoolManager.AccountingRule
+import Blanc.Lift.UniswapV4.PoolManager.CallClassified
 import Blanc.Lift.UniswapV4.PoolManager.CallSites
 import Blanc.Lift.UniswapV4.PoolManager.CallerPostAnchor
 import Blanc.Lift.UniswapV4.PoolManager.Cert
@@ -313,6 +315,12 @@ import Blanc.Lift.UniswapV4.PoolManager.SyncBalanceQuery
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 import Blanc.Lift.UniswapV4.PoolManager.SyncSpine
 import Blanc.Lift.UniswapV4.PoolManager.TakeEntry
+import Blanc.Lift.UniswapV4.PoolManager.TransferBranchIn
+import Blanc.Lift.UniswapV4.PoolManager.TransferBranchIn0
+import Blanc.Lift.UniswapV4.PoolManager.TransferBranchIn1
+import Blanc.Lift.UniswapV4.PoolManager.TransferBranchIn2
+import Blanc.Lift.UniswapV4.PoolManager.TransferBranchIn3
+import Blanc.Lift.UniswapV4.PoolManager.TransferSite
 import Blanc.Lift.UniswapV4.PoolManager.UnknownSelectorQuiet
 import Blanc.Lift.UniswapV4.PoolManager.UnlockEntry
 import Blanc.Lift.UniswapV4.PoolManager.UnlockFlag

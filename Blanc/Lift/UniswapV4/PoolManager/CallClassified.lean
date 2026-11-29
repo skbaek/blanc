@@ -1,0 +1,64 @@
+import Blanc.Lift.UniswapV4.PoolManager.TransferSite
+import Blanc.Lift.UniswapV4.PoolManager.TransferBranchIn
+
+/-!
+# A manager frame's children: classified, static, or at the two callback sites
+
+Goal `blanc-uniswap-line-v1`, unit F6 (`RuleBook.CallFacts.classifies`), at frame level, for every
+run of a manager frame (finished, reverted, halted or faulted), on a fork without state gas and
+with the visits' memory potentials below `2 ^ 63`:
+
+* `managerFrame_transfer_site`: the child of the `CALL` at `0x3341` matches `Sent.transfer`
+  (`managerFrame_transfer_input` with the way into the branch, `transferBranch_pred`).
+* `managerFrame_classified_cb`: every child is classified or static, except a non-static frame's
+  `CALL` at `0x234b` (`unlockCallback`) or `0x3f37` (a hook callback). It extends
+  `managerFrame_classified_off` (`CallSites.lean`) by the transfer site.
+-/
+
+namespace Blanc.Lift.UniswapV4.PoolManager
+
+open Jaune Blanc.Lift Blanc.Chain
+
+/-- **The ERC-20 `transfer` site is `Sent.transfer`**, in a non-static manager frame. -/
+theorem managerFrame_transfer_site {F : Frame.Run.Node}
+    (hcode : F.start.context.code = Blanc.V4.managerCode) (hpc : F.start.pc = 0)
+    (hn : F.start.context.block.rules.stateGas = none)
+    (hrec : F.start.context.recipient = Blanc.V4.manager)
+    (hpot : ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63)
+    (hns : F.start.context.isStatic = false) {v : Frame.Run.Visit} {sp : Spawn}
+    (hx : v.node ∈ Frame.Run.spine F.run) (hp : v.node.start.pc = 0x3341)
+    (hsp : spawnOf v = some sp) : ∃ role : Blanc.V4.Sent, role.Matches v sp := by
+  have hctx : v.node.start.context = F.start.context := spine_context_of_mem hx
+  have hin : ∀ z ∈ Frame.Run.spine F.run, z.start.pc = 0x32ea →
+      ∃ y ∈ Frame.Run.spine F.run, y.parentNext = some z ∧ y.start.pc = 0x3218 ∧
+        ∃ t w rest, y.start.state.stack = t :: w :: rest ∧ t.toNat = 0x32ea ∧ w ≠ 0 :=
+    fun z hz hzp => transferBranch_pred (by rw [hcode, code_eq_managerCode]) hpc hz hzp
+  obtain ⟨recipient, amount, hk, htg, hne, hcal, hval, hst, hcd⟩ :=
+    managerFrame_transfer_input hcode hpc hpot hin hx hp (by rw [hctx]; exact hn) hsp
+  refine ⟨.transfer sp.child.message.context.recipient recipient amount,
+    by rw [hctx]; exact hrec, by rw [hcal, hctx]; exact hrec, hk,
+    sentOpcode_call (by rw [hctx]; exact hcode) (.inr (.inl hp)), ⟨htg, rfl⟩, hne,
+    by rw [hst, hctx, hns], hval, hcd⟩
+
+/-- **Every child of a manager frame is classified or static**, in every run, except a
+non-static frame's `CALL` at `0x234b` (`unlockCallback`) or `0x3f37` (a hook callback). -/
+theorem managerFrame_classified_cb {F : Frame.Run.Node}
+    (hcode : F.start.context.code = Blanc.V4.managerCode) (hpc : F.start.pc = 0)
+    (hn : F.start.context.block.rules.stateGas = none)
+    (hrec : F.start.context.recipient = Blanc.V4.manager)
+    (hpot : ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63) :
+    ∀ x ∈ Frame.Run.spine F.run, ∀ (v : Frame.Run.Visit) (sp : Spawn), v.node = x →
+      spawnOf v = some sp →
+      (∃ role : Blanc.V4.Sent, role.Matches v sp) ∨ sp.child.message.context.isStatic = true ∨
+        (F.start.context.isStatic = false ∧ (x.start.pc = 0x234b ∨ x.start.pc = 0x3f37)) := by
+  intro x hx v sp hv hsp
+  rcases managerFrame_classified_off hcode hpc hn hrec x hx v sp hv hsp with h | h | ⟨hs, hp⟩
+  · exact .inl h
+  · exact .inr (.inl h)
+  · rcases hp with hp | hp | hp
+    · subst hv
+      exact .inl (managerFrame_transfer_site hcode hpc hn hrec hpot hs hx hp hsp)
+    · exact .inr (.inr ⟨hs, .inl hp⟩)
+    · exact .inr (.inr ⟨hs, .inr hp⟩)
+
+end Blanc.Lift.UniswapV4.PoolManager

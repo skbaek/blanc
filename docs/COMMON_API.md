@@ -6201,6 +6201,18 @@ every shared module with its own summary and the branches that cite it.
   refined with a known word (a selector) makes the scan path-sensitive. Node-level steps:
   `parentNext_nextOp`, `parentNext_jumpOp`, `parentNext_halt`; `walk_next`/`walk_jump` carry `Q`
   node by node through a stretch the frames do not determine (calldata reads).
+  **Return addresses**: `prefix_scan_ret` (of which `prefix_scan` is the `R := True` corollary)
+  keeps the return address `ρ` of each node: `NodeInR Q R` adds `R ρ` when the frame holds `.ret`,
+  for `R` closed under calls (`RetsIn Q R`: every constant below a constant top is in `R`);
+  `entry_spine_scan_ret`/`frame_spine_scan_ret`.
+- [`Blanc/Lift/SpineJumpIn.lean`](../Blanc/Lift/SpineJumpIn.lean): name the predecessor of a node
+  at a `JUMPDEST` `p`, in every run of a frame entered at pc `0`. The census `jumpInAt dec p sites`
+  (no constant `p` below a constant top, so no function returns to `p`; no straight-line operation
+  or `JUMPI` fall-through continues to `p`; a jump's top is a constant or the return address, and a
+  constant `p` only at `sites`), closed over the certificate (`scanClosedOnB`/
+  `scanClosed_of_batches` check it in batches of entries), gives `spine_jumpIn`: the node follows a
+  `JUMP` to `p` or a `JUMPI` to `p` with a nonzero condition at one of `sites`, read off its stack.
+  `jumpi_run_words`: a `JUMPI` that ran found its two words.
 - [`Blanc/Lift/SpinePred.lean`](../Blanc/Lift/SpinePred.lean): read a run **backwards** from a
   node, in every run. `spine_pred`/`spine_pred_node` (a spine node other than the first has a spine
   predecessor whose continuation it is; `spine_parentNext_of_succ`); for start-closed code,
