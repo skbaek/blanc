@@ -1,8 +1,8 @@
-import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityTail
+import Blanc.Lift.UniswapV4.PoolManager.AccountDeltaCall
 import Blanc.Lift.AbsSound
 
 /-!
-# F7: the values a liquidity call returns
+# The values `modifyLiquidity` returns
 
 `liquidityReturn_out`: the block `t_1860_c22` that ends `modifyLiquidity` writes the caller's
 delta and the fees accrued at the free pointer and returns those 64 bytes.
@@ -13,13 +13,14 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 open Jaune Blanc.Lift Blanc.Chain
 
 /-- **The return of `modifyLiquidity`.** Entered at `t_1860_c22` with the fees accrued, the
-caller's delta and the word `0x40` on the stack, and the free pointer `P` at `0x40`, a frame that
-finishes returns exactly the caller's delta followed by the fees accrued. -/
+caller's delta and the word `0x40` on the stack, and the free pointer `P` at `0x40` with room
+for the two words below `2 ^ 256`, a frame that finishes returns exactly the caller's delta
+followed by the fees accrued. -/
 theorem liquidityReturn_out {nd : Frame.Run.Node} {M : Memory} {fees callerDelta s0 : U256}
     {rest : List U256} {out : Bytes} {sf : Frame.State} {P : Nat}
     (run : SFunc.RunSpine cert nd t_1860_c22 none)
     (hst : nd.start.state.stack = fees :: callerDelta :: Nat.toU256 0x40 :: s0 :: rest)
-    (hm : nd.start.state.memory.ByteEq M) (free : M.wordAt 0x40 = Nat.toU256 P) (fits : P + 64 < 2 ^ 64)
+    (hm : nd.start.state.memory.ByteEq M) (free : M.wordAt 0x40 = Nat.toU256 P) (fits : P + 64 < 2 ^ 256)
     (finished : nd.exit = .ok (.finished out sf)) :
     out = callerDelta.toBytes ++ fees.toBytes := by
   let R : Frame.Run.Node → Option Frame.Run.Node → Prop := fun x _ =>
