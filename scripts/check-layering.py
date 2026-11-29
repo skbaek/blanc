@@ -1346,6 +1346,8 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.SegmentGetterGroupWorld",
     "Uniswap.V4.Proof.DonateReadback",
     "Uniswap.V4.Proof.SegmentEndFacts",
+    "Uniswap.V4.Proof.SegmentCallPrefix",
+    "Uniswap.V4.Proof.SegmentModifyLiquidity",
     "Uniswap.V4.Proof.SegmentStart",
     "Uniswap.V4.Proof.DeltaPosting",
     "Uniswap.V4.Proof.EtherNextOuter",
