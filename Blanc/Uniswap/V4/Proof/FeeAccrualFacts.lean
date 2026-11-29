@@ -10,7 +10,8 @@ Goal `blanc-uniswap-line-v1`, episode mac-uni-hist-e-20261128. Proofs of the sta
 
 * `donate_segment : DonateRefines → DonateSegmentLawStatement`;
 * `swap_segment : SwapRefines → SwapKeyHashedStatement → KeyOfPreStatement →
-  SwapSegmentLawStatement`, through H11 (`Blanc.CL.swap_inside`): the
+  SwapSegmentLawStatement`, through H11 (`Blanc.CL.swap_inside`): the history's ghost at the
+  frame's entry gives `SwapRefines`'s entry antecedent (`viewSane_of_relOn`), and the
   history's ghost at the segment's start (`RelOn`, over preimages holding the statement's seeds)
   gives every premise H11 asks of the raw stored words at the update node (the seeded pool base
   and ticks read through the mask; the bits of the range's two ticks read through the mask too,
@@ -234,9 +235,40 @@ theorem insideAt_of_agree {S : List Bytes} {key : PoolKey} {v v' : Blanc.CL.Pool
   unfold Blanc.CL.insideAt Blanc.CL.PoolView.feeGrowthGlobal
   rw [ht, g0, g1, hti lo hloIn hlo, hti hi hhiIn hhi]
 
+/-- A model pool keeping C2's invariant, refined by the masked store over a seeded pool base, has
+sane stored words. -/
+theorem viewSane_of_refines {S : List Bytes} {w : World} {key : PoolKey} {s : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW}
+    (hp : poolPre key ∈ S) (I : Blanc.CL.Model.Inv s) (R : Blanc.CL.Model.Refines (poolStoreOn S w key) s) :
+    ViewSane (poolView w key) := by
+  obtain ⟨vT, -, -, vPF, vLF, vS⟩ := viewOn_base (w := w) hp
+  have eT := R.tick
+  have ePF := R.protocolFee
+  have eLF := R.lpFee
+  have eS := R.tickSpacing
+  rw [poolStoreOn_view] at eT ePF eLF eS
+  rw [vT] at eT
+  rw [vPF] at ePF
+  rw [vLF] at eLF
+  rw [vS] at eS
+  have h := viewSane_toView I
+  unfold ViewSane at h ⊢
+  rw [poolView_tickSpacing, poolView_tick, poolView_protocolFee, poolView_lpFee, eS, eT, ePF, eLF]
+  exact h
+
+/-- A ghost related to the world over a pool's id and base makes the pool's stored words sane
+wherever its stored price is nonzero: the uninitialised branch reads a zero price. -/
+theorem viewSane_of_relOn {S : List Bytes} {w : World} {G : Ghost} {key : PoolKey}
+    (hk : key.idPre ∈ S) (hp : poolPre key ∈ S) (hrel : RelOn S w G)
+    (price : (poolView w key).sqrtPrice ≠ 0) : ViewSane (poolView w key) := by
+  rcases hrel key (mem_poolKeysOf_iff.mpr ⟨hk, hp⟩) with ⟨I, R⟩ | ⟨hun, -⟩
+  · exact viewSane_of_refines hp I R
+  · have zero := hun.sqrtPrice
+    rw [(viewOn_base (w := w) hp).2.1, ← poolView_sqrtPrice] at zero
+    exact absurd zero price
+
 theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko : KeyOfPreStatement) : SwapSegmentLawStatement := by
-  intro F S S' prev n m u G key r hF hrec hfin hst hsz hsel hid hus hse hu hap hfz hkS hloS hhiS
-    hkS' hpS' hloS' hhiS' hrel hglo hghi
+  intro F S S' S₀ prev n m u G G₀ key r hF hrec hfin hst hsz hsel hid hus hse hu hap hfz hkS hloS hhiS
+    hkS' hpS' hloS' hhiS' hrel hkS₀ hpS₀ hrel₀ hglo hghi
   have hfk : frameKey F = key :=
     key_eq_of_id hko hap (List.mem_append_left _ (List.mem_append_right _
       (hkey F prev n m hF hfin hst hsz hsel hus hse)))
@@ -248,19 +280,15 @@ theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko 
     rw [viewOn_ticks hloS'] at h0
     omega
   have wf := I.1
-  obtain ⟨vT, vP, vL, vPF, vLF, vS⟩ := viewOn_base (w := nodeWorldN n) hpS'
+  obtain ⟨vT, vP, vL, -, -, vS⟩ := viewOn_base (w := nodeWorldN n) hpS'
   have eT := R.tick
   have eP := R.sqrtPrice
   have eL := R.liquidity
-  have ePF := R.protocolFee
-  have eLF := R.lpFee
   have eS := R.tickSpacing
-  rw [poolStoreOn_view] at eT eP eL ePF eLF eS
+  rw [poolStoreOn_view] at eT eP eL eS
   rw [vT] at eT
   rw [vP] at eP
   rw [vL] at eL
-  rw [vPF] at ePF
-  rw [vLF] at eLF
   rw [vS] at eS
   have gLo : 0 < ((G key).ticks r.lo).gross := by
     have := R.gross r.lo r.lo.2
@@ -272,13 +300,11 @@ theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko 
     omega
   have hv : poolView (nodeWorldN u) key = poolView (nodeWorldN n) key := poolView_congr hw key
   have hsane : ViewSane (poolView (nodeWorldN u) (frameKey F)) := by
-    have h := viewSane_toView I
     rw [hfk, hv]
-    unfold ViewSane at h ⊢
-    rw [poolView_tickSpacing, poolView_tick, poolView_protocolFee, poolView_lpFee, eS, eT, ePF, eLF]
-    exact h
+    exact viewSane_of_refines hpS' I R
   obtain ⟨q, hq, res, hres, hagree, -⟩ :=
     hswap F S prev n m u hF hfin hst hsz hsel hus hse hu hap hfz hsane
+      (by rw [hfk]; exact viewSane_of_relOn hkS₀ hpS₀ hrel₀)
   rw [hfk] at hq hres hagree
   refine ⟨q, hq, res, hres, fun i => ?_⟩
   have hpr0 := wf.price

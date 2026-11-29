@@ -126,7 +126,8 @@ theorem swapReturn_viewAtEnd {F n mid m : Frame.Run.Node} {S : List Bytes} {a : 
   exact viewAgrees_of_mask_eq base equal view
 
 /-- From the manager's return from beforeSwap to its resumption after Pool.swap: the
-caller's stack, the allocation record, and the model result on the returned world. -/
+caller's stack, the allocation record, and the model result on the returned world, with the
+swap's write frame and its listed reads (what `swap_relOn` asks of the internal swap). -/
 theorem swapAfterBeforeHook_return {F n nd m : Frame.Run.Node} {S : List Bytes} {ctx : CallContext}
     {M : Memory} {W : World} {fee w1 amount off len limitPtr keyPtr pid hookPtr original : U256} {rest : List U256}
     (hF : ManagerFrame F) (finished : Frame.rawFinished F.exit = true)
@@ -150,7 +151,9 @@ theorem swapAfterBeforeHook_return {F n nd m : Frame.Run.Node} {S : List Bytes} 
       mid ∈ Frame.Run.spine n.run ∧ m ∈ Frame.Run.spine mid.run ∧
       Blanc.CL.swap (poolView W key) applied = .ok res ∧
       ViewAgreesOn (S ++ segPreN F m) key (poolView mid.start.state.world key) res.view ∧
-      ∀ t, res.view.ticks t ≠ (poolView W key).ticks t → tickPre key t ∈ S ++ segPreN F m) nd none := by
+      (∀ t, res.view.ticks t ≠ (poolView W key).ticks t → tickPre key t ∈ S ++ segPreN F m) ∧
+      SwapCoreFrame (S ++ segPreN F m) key applied W mid.start.state.world ∧
+      SwapCoreListed (S ++ segPreN F m) key (poolView W key) applied) nd none := by
   intro key applied loc ahead boundary
   refine outerSwap_afterHookBoundary (F := n) (m := m) hs hc hst hm hw ?_ loc ahead boundary
   dsimp only
@@ -159,12 +162,13 @@ theorem swapAfterBeforeHook_return {F n nd m : Frame.Run.Node} {S : List Bytes} 
   have free := Memory.wordAt_write_self M 64 (ptr + Nat.toU256 160)
   obtain ⟨mid, input, cont, midCtx, afterMid, midHere, _, paramsEq, result⟩ :=
     manager_outerSwap_prepared_located hF finished sel inside run cx st mem world recipient lo fit free sp sane apart pos later bound
-  obtain ⟨res, feeWord, protocol, swapEq, stack, _, _, view, changed, _, heap⟩ := result
+  obtain ⟨res, feeWord, protocol, swapEq, stack, _, _, view, changed, frame, heap, listed⟩ := result
   have qEq : swapEntryParams input ptr = applied :=
     paramsEq.trans (beforeSwapWords amount (M.wordAt original.toNat) (M.wordAt limitPtr.toNat) fee)
-  rw [qEq] at swapEq
+  rw [qEq] at swapEq frame listed
   exact ⟨mid, ⟨ptr + Nat.toU256 160, feeWord, protocol, swapDeltaWord res.delta, pid, original, _, off, len, w1,
-    keyPtr, hookPtr, rest⟩, res, input, cont, midCtx, stack, rfl, rfl, heap, midHere, afterMid, swapEq, view, changed⟩
+    keyPtr, hookPtr, rest⟩, res, input, cont, midCtx, stack, rfl, rfl, heap, midHere, afterMid, swapEq, view, changed,
+    frame, listed⟩
 
 /-- From the manager's return from beforeSwap, the decoded parameters drive the internal
 swap and its persistent pool view agrees with the model at the actual end of the update. -/
@@ -188,7 +192,7 @@ theorem swapAfterBeforeHook_refinesEnd {F n nd m : Frame.Run.Node} {S : List Byt
       ViewAgreesOn (S ++ segPreN F m) key (poolView (nodeWorldN m) key) res.view ∧
       ∀ t, res.view.ticks t ≠ (poolView W key).ticks t → tickPre key t ∈ S ++ segPreN F m) nd none := by
   intro key applied loc ahead boundary
-  obtain ⟨mid, a, res, _, cont, midCtx, stack, _, _, _, midHere, afterMid, swapEq, view, changed⟩ :=
+  obtain ⟨mid, a, res, _, cont, midCtx, stack, _, _, _, midHere, afterMid, swapEq, view, changed, _, _⟩ :=
     swapAfterBeforeHook_return hF finished sel inside hs hc hst hm hw recipient lo sp sane apart loc ahead boundary
   have base := managerFrame_swapPool_hashed hF finished sel (mem_spine_trans inside seg.1) seg.2.1
   exact ⟨res, swapEq, swapReturn_viewAtEnd cont midCtx stack recipient inside midHere seg afterMid apart
@@ -402,28 +406,12 @@ private theorem swapRefines_paths {F n m u : Frame.Run.Node} {S : List Bytes} {p
   · exact swapRefines_skipped frame finish sized sel start seg update apart sane (.inr clear) (absent (.inr clear))
   · exact swapRefines_enabled frame finish sized sel start seg update apart sane self clear
 
-/-- The swap hypothesis, given that no skip-path frame selects a beforeSwap callback. -/
-theorem swapRefines_of_skipAbsent
-    (absent : ∀ F : Frame.Run.Node, ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
-      calldataSelector F.start.context.calldata = selSwap →
-      (frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256 ∨
-        (frameKey F).hooks.toU256.and 128 = 0 →
-      beforeCall F selBeforeSwap = none) : SwapRefines := by
-  intro F S prev n m u frame finish _ sized sel start seg update apart _ sane
-  exact swapRefines_paths frame finish sized sel start seg update apart sane (absent F frame finish sized sel)
-
-/-- The swap hypothesis, given a sane entry view on every skip-path frame of an initialized
-pool. The entry view is what excludes a beforeSwap callback there. -/
-theorem swapRefines_of_skipEntrySane
-    (entry : ∀ F : Frame.Run.Node, ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
-      calldataSelector F.start.context.calldata = selSwap →
-      (frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256 ∨
-        (frameKey F).hooks.toU256.and 128 = 0 →
-      (poolView (nodeWorldN F) (frameKey F)).sqrtPrice ≠ 0 → ViewSane (poolView (nodeWorldN F) (frameKey F))) :
-    SwapRefines := by
-  intro F S prev n m u frame finish _ sized sel start seg update apart _ sane
+/-- **The swap hypothesis.** On a skip path the entry antecedent excludes a beforeSwap callback,
+so the update node is the node after the entry; otherwise the callback's packet names it. -/
+theorem swapRefines : SwapRefines := by
+  intro F S prev n m u frame finish _ sized sel start seg update apart _ sane entry
   exact swapRefines_paths frame finish sized sel start seg update apart sane fun skip =>
     swapSkipped_beforeCall_none frame finish sized sel (mem_spine_trans (isUpdateStart_mem start) seg.1) seg.2.1
-      apart (entry F frame finish sized sel skip) skip
+      apart entry skip
 
 end Blanc.V4.Proof

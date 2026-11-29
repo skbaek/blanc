@@ -112,12 +112,14 @@ def ManagerEntryNotFinishStatement : Prop :=
 /-- **The swap's update segment.** For a finished swap frame of the manager on a key with the id of
 `key`, its update segment `n … m` and update node `u`: with the statement's seeds hashed before
 the frame (`S`) and among the preimages over which a ghost is related to the world at `n` (`S'`),
+the pool's id and base among those over which a ghost is related to the world at the frame's entry
+(`S₀`, for `SwapRefines`'s entry antecedent),
 and the range's ticks initialised at `n`, the statement's effective parameters exist, the swap
 from the stored words at `u` returns `res`, and the growth inside the range at `m` is that at `n`
 plus, on the side paid in, `res`'s step credits at ticks in the range, modulo `2^256`. -/
 def SwapSegmentLawStatement : Prop :=
-  ∀ (F : Frame.Run.Node) (S S' : List Bytes) (prev : Option Frame.Run.Node) (n m u : Frame.Run.Node)
-    (G : Ghost) (key : PoolKey) (r : TickRange),
+  ∀ (F : Frame.Run.Node) (S S' S₀ : List Bytes) (prev : Option Frame.Run.Node) (n m u : Frame.Run.Node)
+    (G G₀ : Ghost) (key : PoolKey) (r : TickRange),
     ManagerFrame F → RecipientOK F.start → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
     calldataSelector F.start.context.calldata = selSwap → (frameKey F).id = key.id →
     IsUpdateStart F selBeforeSwap prev n → SegEndN n m → updateNode F selBeforeSwap = some u →
@@ -125,6 +127,7 @@ def SwapSegmentLawStatement : Prop :=
     key.idPre ∈ S → tickPre key r.lo ∈ S → tickPre key r.hi ∈ S →
     key.idPre ∈ S' → poolPre key ∈ S' → tickPre key r.lo ∈ S' → tickPre key r.hi ∈ S' →
     RelOn S' (nodeWorldN n) G →
+    key.idPre ∈ S₀ → poolPre key ∈ S₀ → RelOn S₀ (nodeWorldN F) G₀ →
     0 < (tickInfo (nodeWorldN n) key r.lo).liquidityGross →
     0 < (tickInfo (nodeWorldN n) key r.hi).liquidityGross →
     ∃ q, swapParams F.start.context.calldata key (beforeSpawn F selBeforeSwap) = some q ∧

@@ -80,7 +80,8 @@ def SwapCallResult (allPre : List Bytes) (W : Jaune.World) (M : Memory) (key : V
       (fee.and (Bytes.toU256 [255,255,255])).toNat = res.swapFee ∧ protocol.toNat = res.amountToProtocol ∧
       V4.Proof.ViewAgreesOn allPre key (V4.poolView mid.start.state.world key) res.view ∧
       (∀ t, res.view.ticks t ≠ (V4.poolView W key).ticks t → V4.tickPre key t ∈ allPre) ∧
-      SwapCoreFrame allPre key q W mid.start.state.world ∧ SwapCoreMemory M mid.start.state.memory W key params ptr
+      SwapCoreFrame allPre key q W mid.start.state.world ∧ SwapCoreMemory M mid.start.state.memory W key params ptr ∧
+      SwapCoreListed allPre key (V4.poolView W key) q
 
 /-- The internal swap and its callees, including arithmetic, tick search, and price conversion. -/
 private def swapInternalEntry (i : Nat) : Bool :=
@@ -130,10 +131,10 @@ theorem manager_poolSwap_return {F nd m : Frame.Run.Node} {endN : Option Frame.R
   refine (poolSwap_segment_spec (P := fun _ => True) (Q := SwapCallResult allPre W M key params ptr rest)
     allPre hs rfl stack (Memory.byteEq_refl _) rfl ha free hlo hap spacing hs1 hs2 ht1 ht2 hp0 hp1 hlp
     hashes start finish hcf (fun _ h => List.mem_append_right _ h) (fun _ _ _ => trivial) ?_).2 _ rfl
-  intro nx W' res fee protocol he hc hst hw mem feeEq prot model reads changed frame
+  intro nx W' res fee protocol he hc hst hw mem feeEq prot model reads changed frame listed
   unfold SwapCallResult
   rw [hw]
-  exact ⟨res, fee, protocol, model, hst, feeEq, prot, reads.viewAgrees, changed, frame, mem⟩
+  exact ⟨res, fee, protocol, model, hst, feeEq, prot, reads.viewAgrees, changed, frame, mem, listed⟩
 
 
 /-- The public swap's call instruction resumes at 0x06db with the model result. The heap,
