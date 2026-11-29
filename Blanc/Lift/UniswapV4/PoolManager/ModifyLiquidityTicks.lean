@@ -305,6 +305,52 @@ theorem manager_modifyLiquidity_body {F m : Frame.Run.Node}
   iterate 6 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
   exact Memory.wordAt_write_self _ _ _
 
+/-- **The position body entered at `t_1587_c16` with the free pointer anywhere above the parameter
+words** (after a before hook: above its packet and reply): the record is allocated there, and the
+body reaches the tick lookup with its record at the free pointer. The memory from `0x80` to `0x1c0`
+holds the decoded key and parameters. -/
+theorem LiquidityBodyAt.ofEntry {F m n1 : Frame.Run.Node} {keyMem : Memory} {x y off len : U256}
+    (path : QuietPrefix F n1) (run : SFunc.RunSpine cert n1 t_1587_c16 none)
+    (context : n1.start.context = F.start.context) (world : n1.start.state.world = F.start.state.world)
+    (small : len.toNat < 2 ^ 64)
+    (stack : n1.start.state.stack = [x, y, off, Nat.toU256 0x140, len, Nat.toU256 0xa0,
+      keccakBytes (V4.Proof.frameKey F).idPre, Nat.toU256 0x5a6bcfda])
+    (decoded : SwapInputKey F.start.context.calldata keyMem)
+    (pool : n1.start.state.memory.AgreeOn 0x80 0x1c0 (liquidityPoolMemory keyMem F.start.context.calldata))
+    (freeLo : 0x1c0 ≤ (n1.start.state.memory.wordAt 0x40).toNat)
+    (manager : F.start.context.recipient = V4.manager)
+    (lo : U256.signextend 2 (liquidityInputParams F.start.context.calldata).tickLower =
+      (liquidityInputParams F.start.context.calldata).tickLower)
+    (hi : U256.signextend 2 (liquidityInputParams F.start.context.calldata).tickUpper =
+      (liquidityInputParams F.start.context.calldata).tickUpper)
+    (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true) :
+    ∃ nd off' len', LiquidityBodyAt F nd (n1.start.state.memory.wordAt 0x40).toNat off' len' := by
+  let M := n1.start.state.memory
+  let cd := F.start.context.calldata
+  let base := M.wordAt 0x40
+  have baseLo : 0x1c0 ≤ base.toNat := freeLo
+  have entryWords := liquidityBodyWords_entry decoded lo hi
+  have word (i : Nat) (a : 0x80 ≤ i) (b : i + 32 ≤ 0x1c0) : M.wordAt i = (liquidityPoolMemory keyMem cd).wordAt i :=
+    Memory.wordAt_eq_of_agreeOn_off pool a b
+  have words : LiquidityBodyWords M base (calldataWord cd 100) (liquidityInputParams cd) :=
+    ⟨rfl, by rw [word 0x140 (by decide) (by decide)]; exact entryWords.lower,
+      by rw [word 0x160 (by decide) (by decide)]; exact entryWords.upper,
+      by rw [word 0x180 (by decide) (by decide)]; exact entryWords.delta,
+      by rw [word 0x1a0 (by decide) (by decide)]; exact entryWords.salt,
+      by rw [word 0x100 (by decide) (by decide)]; exact entryWords.step⟩
+  let G := ∃ nd off' len', LiquidityBodyAt F nd base.toNat off' len'
+  refine (?_ : SwapInputWalk F m G n1 none) path path.suffix (path.boundary member bound) bound
+  refine liquidity_position_entry_bounded run context stack (Memory.ByteEq.refl M) world words ?_
+  intro nd run' cx st mem w cast order low high fits pre _ _ _
+  have r := toU256_toNat base
+  rw [← r] at st mem
+  refine ⟨nd, off, len, pre, run', cx, w, small, st, ⟨freeLo, fits, keyMem, M, decoded, pool, ?_⟩, ?_,
+    cast, low, order, high, manager⟩
+  · exact Memory.agreeOn_of_byteEq mem
+  · rw [Memory.wordAt_eq_of_byteEq mem, positionInputMemory_nat _ _ _ _ _ _ _ (by omega)]
+    iterate 6 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega))]
+    exact Memory.wordAt_write_self _ _ _
+
 /-- From the body node, the tick lookup: the lower tick hash (and, for a zero change, the upper
 one) is observed, and the temporary tick record above the position record is allocated. -/
 theorem LiquidityBodyAt.tickLookup {F m n0 : Frame.Run.Node} {r : Nat} {off len : U256}

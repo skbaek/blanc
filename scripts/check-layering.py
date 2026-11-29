@@ -1360,6 +1360,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.SegmentEndFacts",
     "Uniswap.V4.Proof.SegmentCallPrefix",
     "Uniswap.V4.Proof.SegmentModifyLiquidity",
+    "Uniswap.V4.Proof.SegmentModifyLiquidityResume",
     "Uniswap.V4.Proof.ModifyLiquidityJoinRel",
     "Uniswap.V4.Proof.SegmentStart",
     "Uniswap.V4.Proof.DeltaPosting",

@@ -615,7 +615,7 @@ theorem liquidityPoolMemory_free (keyMem : Memory) (cd : Bytes) :
   iterate 4 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
   exact Memory.wordAt_write_self _ _ _
 
-private theorem liquidityBodyWords_entry {keyMem : Memory} {cd : Bytes} (decoded : SwapInputKey cd keyMem)
+theorem liquidityBodyWords_entry {keyMem : Memory} {cd : Bytes} (decoded : SwapInputKey cd keyMem)
     (lo : U256.signextend 2 (liquidityInputParams cd).tickLower = (liquidityInputParams cd).tickLower)
     (hi : U256.signextend 2 (liquidityInputParams cd).tickUpper = (liquidityInputParams cd).tickUpper) :
     LiquidityBodyWords (liquidityPoolMemory keyMem cd) (Nat.toU256 0x1c0) (calldataWord cd 100) (liquidityInputParams cd) := by
