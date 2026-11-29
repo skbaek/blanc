@@ -213,6 +213,7 @@ import Blanc.Lift.UniswapV4.PoolManager.LockFlag
 import Blanc.Lift.UniswapV4.PoolManager.ManagerKeys
 import Blanc.Lift.UniswapV4.PoolManager.ManagerOps
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityEntry
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityFees
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHook
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityInside
