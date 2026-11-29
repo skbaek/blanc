@@ -123,4 +123,47 @@ theorem liquidity_inside_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCo
       exact done hs hc hst hm hw (by unfold insideWord; rw [ite_eq_right ge, ite_eq_right gt]; rfl)
         (by unfold insideWord; rw [ite_eq_right ge, ite_eq_right gt]; rfl)
 
+/-- The state at the shared fee-growth-inside computation `t_165a_c17` on both the zero and the
+nonzero path: the stack, the free pointer past the temporary tick record, and the six position
+fields. -/
+structure InsideEntryAt (F nd : Frame.Run.Node) (pool : V4.PoolKey) (p : ModifyLiquidityParams)
+    (off len : U256) : Prop where
+  path : QuietPrefix F nd
+  run : SFunc.RunSpine cert nd t_165a_c17 none
+  context : nd.start.context = F.start.context
+  stack : nd.start.state.stack = [0, Nat.toU256 0x140, keccakBytes pool.idPre, Nat.toU256 0x280, off, len,
+    p.tickUpper, p.liquidityDelta, p.tickLower, Nat.toU256 0xa0, Nat.toU256 0x1c0, Nat.toU256 0x5a6bcfda]
+  free : nd.start.state.memory.wordAt 0x40 = Nat.toU256 0x300
+  positionMemory : ∃ keyMem, SwapInputKey F.start.context.calldata keyMem ∧ nd.start.state.memory.AgreeOn 0x80 0x280
+    (positionInputMemory (liquidityPoolMemory keyMem F.start.context.calldata) (Nat.toU256 0x1c0) F.start.context.caller
+      p.tickLower p.tickUpper p.liquidityDelta (calldataWord F.start.context.calldata 100) p.salt)
+
+/-- The nonzero path's tick writes end in the shared entry state. -/
+theorem TicksWrittenAt.entry {F nU nd : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams}
+    {gross net grossU netU off len : U256} {Wi W2 W3 : World}
+    (h : TicksWrittenAt F nU nd pool p gross net grossU netU off len Wi W2 W3) : InsideEntryAt F nd pool p off len := by
+  obtain ⟨keyMem, decoded, kept⟩ := h.upper.positionMemory
+  refine ⟨h.path, h.run, h.context, h.stack, h.free, keyMem, decoded, ?_⟩
+  refine (Memory.agreeOn_mono h.memory (by decide) (by decide)).trans ?_
+  refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans ?_
+  refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans ?_
+  exact kept
+
+/-- A public zero liquidity change that skips the before hook reaches the shared entry state
+directly from the tick lookup, with the original world. -/
+theorem manager_modifyLiquidity_zero_entry {F m : Frame.Run.Node}
+    (frame : V4.Proof.ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : V4.Proof.FrameSized F)
+    (entry : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
+    (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true)
+    (skip : (V4.Proof.frameKey F).hooks = F.start.context.caller ∨ (calldataWord F.start.context.calldata 132).and
+      (liquidityBeforeFlag (liquidityInputParams F.start.context.calldata).liquidityDelta) = 0)
+    (zero : (liquidityInputParams F.start.context.calldata).liquidityDelta = 0) :
+    let key := V4.Proof.frameKey F
+    let p := liquidityInputParams F.start.context.calldata
+    ∃ nd off len, InsideEntryAt F nd key p off len ∧ nd.start.state.world = F.start.state.world := by
+  obtain ⟨_, _, _, _, nx, z, len, off, keyMem, choice, pre, run, cx, world, _, stack, decoded, kept, fp⟩ :=
+    manager_modifyLiquidity_tick_lookup frame finish sized entry member bound skip
+  obtain rfl : z = true := choice.mpr zero
+  exact ⟨nx, off, len, ⟨pre, run, cx, stack, fp, keyMem, decoded, kept⟩, world⟩
+
 end Blanc.Lift.UniswapV4.PoolManager

@@ -360,6 +360,7 @@ structure TicksWrittenAt (F nU nd : Frame.Run.Node) (pool : V4.PoolKey) (p : Mod
   memory : nd.start.state.memory.AgreeOn 0x40 0x300 ((nU.start.state.memory.write 0x2e0
     (grossU.and mask128W).toBytes).write 0x2c0 (liquidityFlipWord (sget nU.start.state.world V4.manager
       (keccakBytes (V4.tickPre pool p.tickUpper.toInt))) grossU).toBytes)
+  free : nd.start.state.memory.wordAt 0x40 = Nat.toU256 0x300
 
 /-- A public nonzero liquidity change that skips the before hook reaches the shared
 fee-growth-inside computation with both ticks written and the flipped ticks' bitmap words flipped. -/
@@ -421,8 +422,11 @@ theorem manager_modifyLiquidity_ticks_written {F m : Frame.Run.Node}
     have twice : ((gross.and mask128W).and mask128W).toNat = (gross.and mask128W).toNat := by
       rw [toNat_and_mask128, toNat_and_mask128, Nat.mod_mod]
     rw [twice] at cap
-    exact ⟨nU, nd, gross, net, grossU, netU, off, len, Wi, nx.start.state.world, Wl, atU, pre, run, cx, st, outside,
-      netSub, fits, stored, keeps, cap, lowerFlip, upperFlip, agree⟩
+    refine ⟨nU, nd, gross, net, grossU, netU, off, len, Wi, nx.start.state.world, Wl, atU, pre, run, cx, st, outside,
+      netSub, fits, stored, keeps, cap, lowerFlip, upperFlip, agree, ?_⟩
+    rw [Memory.wordAt_eq_of_agreeOn_off agree (by decide) (by decide)]
+    iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
+    exact atU.free
   have hs := atU.run
   have hc := atU.lower.context
   have hst := atU.stack

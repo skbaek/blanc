@@ -73,7 +73,8 @@ private theorem liquidity_tick_lookup {F m nd : Frame.Run.Node} {G : Prop} {ctx 
     (k : ∀ nx zero N, SFunc.RunSpine cert nx (liquidityTickStart zero) none → nx.start.context = ctx →
       nx.start.state.stack = 0 :: Nat.toU256 0x140 :: pid :: Nat.toU256 0x280 :: off :: len :: upper :: amount :: lower ::
         Nat.toU256 0xa0 :: Nat.toU256 0x1c0 :: sel :: rest → nx.start.state.memory.ByteEq N → nx.start.state.world = W →
-      (zero = true ↔ U256.signextend 15 amount = 0) → N.wordAt 128 = liftBase pool → N.AgreeOn 0x80 0x280 M → V4.tickPre pool lower.toInt ∈ V4.Proof.segPreN F m →
+      (zero = true ↔ U256.signextend 15 amount = 0) → N.wordAt 128 = liftBase pool → N.AgreeOn 0x80 0x280 M →
+      N.wordAt 64 = Nat.toU256 0x300 → V4.tickPre pool lower.toInt ∈ V4.Proof.segPreN F m →
       (zero = true → V4.tickPre pool upper.toInt ∈ V4.Proof.segPreN F m) →
       SwapInputWalk F m G nx none) : SwapInputWalk F m G nd none := by
   dsimp only [t_1630_c16] at hs
@@ -98,6 +99,10 @@ private theorem liquidity_tick_lookup {F m nd : Frame.Run.Node} {G : Prop} {ctx 
     unfold N
     iterate 4 refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans ?_
     exact Memory.agreeOn_write_of_lt _ _ _ _ _ (by rw [U256.length_toBytes]; decide)
+  have fp : N.wordAt 64 = Nat.toU256 0x300 := by
+    unfold N
+    iterate 4 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
+    exact Memory.wordAt_write_self _ _ _
   have next {n : Frame.Run.Node} (zero : Bool) (sign : zero = true ↔ U256.signextend 15 amount = 0)
       (run : SFunc.RunSpine cert n (liquidityTickStart zero) none) (cx : n.start.context = ctx)
       (st : n.start.state.stack = 0 :: Nat.toU256 0x140 :: pid :: Nat.toU256 0x280 :: off :: len ::
@@ -108,7 +113,7 @@ private theorem liquidity_tick_lookup {F m nd : Frame.Run.Node} {G : Prop} {ctx 
         p ∈ V4.Proof.segPreN F m :=
       observedHash_mem_segment (liquidity_tick_hash (zero := zero) run cx st mem slot low order high which)
         (pre.suffix.subset (spine_self_mem n)) ahead boundary
-    exact k n zero N run cx st mem w sign slot keep (observed _ (.inl rfl))
+    exact k n zero N run cx st mem w sign slot keep fp (observed _ (.inl rfl))
       (fun hz => observed _ (.inr ⟨hz, rfl⟩)) pre loc ahead boundary
   exact cpsStep_branch hs hc hst hm hw
     (fun _ sign => next true (iff_of_true rfl sign))
@@ -135,7 +140,8 @@ theorem manager_modifyLiquidity_tick_lookup {F m : Frame.Run.Node}
           p.tickUpper, p.liquidityDelta, p.tickLower, Nat.toU256 0xa0, Nat.toU256 0x1c0, Nat.toU256 0x5a6bcfda] ∧
         SwapInputKey ctx.calldata keyMem ∧ nx.start.state.memory.AgreeOn 0x80 0x280
           (positionInputMemory (liquidityPoolMemory keyMem ctx.calldata) (Nat.toU256 0x1c0) ctx.caller
-            p.tickLower p.tickUpper p.liquidityDelta (calldataWord ctx.calldata 100) p.salt) := by
+            p.tickLower p.tickUpper p.liquidityDelta (calldataWord ctx.calldata 100) p.salt) ∧
+        nx.start.state.memory.wordAt 0x40 = Nat.toU256 0x300 := by
   intro ctx key p
   obtain ⟨hash, mapping, _, cast, low, order, high, nd, len, off, keyMem, pre, run, cx, world, small, stack, decoded, mem⟩ :=
     manager_modifyLiquidity_position_withoutBefore frame finish sized entry member bound skip
@@ -158,10 +164,10 @@ theorem manager_modifyLiquidity_tick_lookup {F m : Frame.Run.Node}
   refine ⟨hash, mapping, ?_⟩
   refine liquidity_tick_lookup (F := F) (m := m) run cx stack mem world free base (by omega) order (by omega)
     ?_ pre pre.suffix (pre.boundary member bound) bound
-  intro nx zero N run cx stack mem world choice _ keep observed upperSeen pre _ _ _
+  intro nx zero N run cx stack mem world choice _ keep fp observed upperSeen pre _ _ _
   rw [sign] at choice
   exact ⟨observed, fun h => upperSeen (choice.mpr h), nx, zero, len, off, keyMem, choice, pre, run, cx, world, small, stack, decoded,
-    Memory.agreeOn_of_byteEq_left mem keep⟩
+    Memory.agreeOn_of_byteEq_left mem keep, (Memory.wordAt_eq_of_byteEq mem _).trans fp⟩
 
 def liquidityTickKey (pool : V4.PoolKey) (tick : U256) : U256 :=
   keccakBytes (V4.tickPre pool tick.toInt)
@@ -255,6 +261,7 @@ structure LowerTickGrossAt (F nd : Frame.Run.Node) (pool : V4.PoolKey) (p : Modi
   positionMemory : ∃ keyMem, SwapInputKey F.start.context.calldata keyMem ∧ nd.start.state.memory.AgreeOn 0x80 0x280
     (positionInputMemory (liquidityPoolMemory keyMem F.start.context.calldata) (Nat.toU256 0x1c0) F.start.context.caller
       p.tickLower p.tickUpper p.liquidityDelta (calldataWord F.start.context.calldata 100) p.salt)
+  free : nd.start.state.memory.wordAt 0x40 = Nat.toU256 0x300
 
 /-- On a nonzero change that skips the before hook, the deployed code reads the
 lower tick's original packed word and computes exactly the model's checked gross liquidity. -/
@@ -269,7 +276,7 @@ theorem manager_modifyLiquidity_lower_gross {F m : Frame.Run.Node}
     let p := liquidityInputParams F.start.context.calldata
     V4.tickPre key p.tickLower.toInt ∈ V4.Proof.segPreN F m ∧ ∃ nd gross off len, LowerTickGrossAt F nd key p gross off len := by
   intro key p
-  obtain ⟨_, _, observed, _, nd, zero, len, off, keyMem, choice, pre, run, cx, world, small, stack, decoded, kept⟩ :=
+  obtain ⟨_, _, observed, _, nd, zero, len, off, keyMem, choice, pre, run, cx, world, small, stack, decoded, kept, fp⟩ :=
     manager_modifyLiquidity_tick_lookup frame finish sized entry member bound skip
   obtain rfl : zero = false := Bool.eq_false_iff.mpr (fun eq => change (choice.mp eq))
   obtain ⟨_, _, _, cast, low, order, high, _⟩ :=
@@ -287,10 +294,13 @@ theorem manager_modifyLiquidity_lower_gross {F m : Frame.Run.Node}
   intro nx gross run cx slot packed stack mem world add atGross _ _ _
   dsimp only [packed, slot] at stack
   rw [manager] at stack
-  refine ⟨nx, gross, off, len, atGross, run, cx, world, add, (Blanc.CL.toInt128_some cast).2, small, stack, keyMem, decoded, ?_⟩
-  refine Memory.agreeOn_of_byteEq_left mem (Memory.AgreeOn.trans (Memory.agreeOn_write_of_lt _ _ _ 32 _
-    (by rw [U256.length_toBytes]; decide)) ?_)
-  exact (Memory.agreeOn_write_of_lt _ _ _ 0 _ (by rw [U256.length_toBytes]; decide)).trans kept
+  refine ⟨nx, gross, off, len, atGross, run, cx, world, add, (Blanc.CL.toInt128_some cast).2, small, stack, ⟨keyMem, decoded, ?_⟩, ?_⟩
+  · refine Memory.agreeOn_of_byteEq_left mem (Memory.AgreeOn.trans (Memory.agreeOn_write_of_lt _ _ _ 32 _
+      (by rw [U256.length_toBytes]; decide)) ?_)
+    exact (Memory.agreeOn_write_of_lt _ _ _ 0 _ (by rw [U256.length_toBytes]; decide)).trans kept
+  · rw [Memory.wordAt_eq_of_byteEq mem]
+    iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes] <;> decide))]
+    exact fp
 
 /-- The position update's signed int128 addition on two already sign-extended
 operands. A successful return establishes the range of the mathematical sum. -/
@@ -519,6 +529,7 @@ structure UpperTickGrossAt (F nd : Frame.Run.Node) (pool : V4.PoolKey) (p : Modi
   positionMemory : ∃ keyMem, SwapInputKey F.start.context.calldata keyMem ∧ nd.start.state.memory.AgreeOn 0x80 0x280
     (positionInputMemory (liquidityPoolMemory keyMem F.start.context.calldata) (Nat.toU256 0x1c0) F.start.context.caller
       p.tickLower p.tickUpper p.liquidityDelta (calldataWord F.start.context.calldata 100) p.salt)
+  free : nd.start.state.memory.wordAt 0x40 = Nat.toU256 0x300
 
 /-- The nonzero path writes the checked lower tick, observes the upper tick's preimage before the
 boundary, and computes the upper tick's checked gross liquidity in the written world. -/
@@ -575,7 +586,7 @@ theorem manager_modifyLiquidity_upper_gross {F m : Frame.Run.Node}
     have nearby := Memory.agreeOn_of_byteEq (lo := 0x280) (hi := 0x2c0) mem
     refine ⟨upperHash, nx, gross, net, grossU, off, len,
       ⟨⟨pre, cx, atGross.add, netSum, netFits, word, liquidityKeeps_trans prior footprint⟩, run, add,
-        atGross.amountFits, atGross.length, stack, ?_, ?_, keyMem, decoded, ?_⟩⟩
+        atGross.amountFits, atGross.length, stack, ?_, ?_, ⟨keyMem, decoded, ?_⟩, ?_⟩⟩
     · rw [Memory.wordAt_eq_of_agreeOn_off nearby (by decide) (by decide)]
       iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; decide))]
       exact Memory.wordAt_write_self _ _ _
@@ -589,6 +600,10 @@ theorem manager_modifyLiquidity_upper_gross {F m : Frame.Run.Node}
       refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans ?_
       refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans ?_
       exact kept
+    · rw [Memory.wordAt_eq_of_byteEq mem]
+      iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes] <;> decide))]
+      iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
+      exact atGross.free
   have joinAt {n : Frame.Run.Node} {W : World}
       (hs : SFunc.RunSpine cert n t_1dff_c30 none) (hc : n.start.context = F.start.context)
       (hst : n.start.state.stack = args) (hm : n.start.state.memory.ByteEq nd.start.state.memory)
