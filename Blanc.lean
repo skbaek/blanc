@@ -270,6 +270,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapReadsCongr
 import Blanc.Lift.UniswapV4.PoolManager.SwapSqrtPriceMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
+import Blanc.Lift.UniswapV4.PoolManager.SwapTailPosting
 import Blanc.Lift.UniswapV4.PoolManager.SwapTailStorage
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickAtPrice
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickMath
