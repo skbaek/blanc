@@ -27,6 +27,35 @@ private theorem SyncWords.delta_kept {w w' : World} {T : List Bytes} (words : Sy
     (clear_delta_ne_const apart member (mem_constantPres_of_name _ (by decide : "Currency" ∈ _)))
     (clear_delta_ne_const apart member (mem_constantPres_of_name _ (by decide : "ReservesOf" ∈ _)))
 
+/-- Clearing or setting the saved currency and reserve preserves the lock, the
+touched delta words and their count, and every unattributed transient slot. -/
+theorem SyncWords.accounting {w w' : World} {T : List Bytes} (words : SyncWords w w')
+    (apart : PreApart (T ++ constantPres)) :
+    deltaCount w' = deltaCount w ∧ tload manager w' unlockedSlot = tload manager w unlockedSlot ∧
+    (∀ x ∈ deltaPresOf T, tload manager w' (hashSlot x 0) = tload manager w (hashSlot x 0)) ∧
+    nonzeroDeltas T w' = nonzeroDeltas T w ∧
+    (∀ k < 2 ^ 256, ¬ Attributed (T ++ constantPres) k → tload manager w' k = tload manager w k) := by
+  have countConst := mem_constantPres_of_name _ (by decide : "NonzeroDeltaCount" ∈ _)
+  have lockConst := mem_constantPres_of_name _ (by decide : "Unlocked" ∈ _)
+  have currencyConst := mem_constantPres_of_name _ (by decide : "Currency" ∈ _)
+  have reserveConst := mem_constantPres_of_name _ (by decide : "ReservesOf" ∈ _)
+  have count : deltaCount w' = deltaCount w :=
+    words.other _ (hashSlot_lt _ _) (sync_other_constant apart countConst currencyConst (by unfold asciiBytes; decide +kernel))
+      (sync_other_constant apart countConst reserveConst (by unfold asciiBytes; decide +kernel))
+  have lock : tload manager w' unlockedSlot = tload manager w unlockedSlot :=
+    words.other _ (hashSlot_lt _ _) (sync_other_constant apart lockConst currencyConst (by unfold asciiBytes; decide +kernel))
+      (sync_other_constant apart lockConst reserveConst (by unfold asciiBytes; decide +kernel))
+  have kept (x : Bytes) (hx : x ∈ deltaPresOf T) := words.delta_kept apart hx
+  have filterEq : nonzeroDeltas T w' = nonzeroDeltas T w := by
+    unfold nonzeroDeltas
+    apply congrArg List.length
+    exact List.filter_congr fun x hx => by rw [kept x hx]
+  have outside (s : String) (known : asciiBytes s ∈ constantPres) {k : Nat}
+      (ha : ¬ Attributed (T ++ constantPres) k) : k ≠ stringSlot s :=
+    fun e => ha (Or.inr ⟨_, List.mem_append_right _ known, _, mem_slotOffsets_sub_one, e⟩)
+  exact ⟨count, lock, kept, filterEq, fun k hk ha =>
+    words.other k hk (outside _ currencyConst ha) (outside _ reserveConst ha)⟩
+
 /-- End-of-sync accounting, after the on-chain path has identified the optional balance
 query and the two updated words. The saved reserve never changes the book of claims. -/
 theorem SyncWords.segment {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {S : List Bytes} {G : Ghost}
@@ -43,29 +72,12 @@ theorem SyncWords.segment {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
   let T := S ++ segPreN n m
   obtain ⟨extended, bookAt⟩ := extend_segment_book_of_words fresh parse rel (WordsEq.refl _)
-  have countConst := mem_constantPres_of_name _ (by decide : "NonzeroDeltaCount" ∈ _)
-  have lockConst := mem_constantPres_of_name _ (by decide : "Unlocked" ∈ _)
-  have currencyConst := mem_constantPres_of_name _ (by decide : "Currency" ∈ _)
-  have reserveConst := mem_constantPres_of_name _ (by decide : "ReservesOf" ∈ _)
-  have count : deltaCount (nodeWorldN m) = deltaCount (nodeWorldN n) :=
-    words.other _ (hashSlot_lt _ _) (sync_other_constant apart countConst currencyConst (by unfold asciiBytes; decide +kernel))
-      (sync_other_constant apart countConst reserveConst (by unfold asciiBytes; decide +kernel))
-  have lock : tload manager (nodeWorldN m) unlockedSlot = tload manager (nodeWorldN n) unlockedSlot :=
-    words.other _ (hashSlot_lt _ _) (sync_other_constant apart lockConst currencyConst (by unfold asciiBytes; decide +kernel))
-      (sync_other_constant apart lockConst reserveConst (by unfold asciiBytes; decide +kernel))
-  have kept (x : Bytes) (hx : x ∈ deltaPresOf T) := words.delta_kept apart hx
-  have filterEq : nonzeroDeltas T (nodeWorldN m) = nonzeroDeltas T (nodeWorldN n) := by
-    unfold nonzeroDeltas
-    apply congrArg List.length
-    exact List.filter_congr fun x hx => by rw [kept x hx]
+  obtain ⟨count, lock, kept, filterEq, outside⟩ := words.accounting apart
   have oldCount := nonzeroDeltas_extend (S' := T) (fun _ hx => List.mem_append_left _ hx)
     (fun x hx notOld => fresh x ((List.mem_append.mp hx).resolve_left notOld) notOld)
-  have outside (s : String) (known : asciiBytes s ∈ constantPres) {k : Nat}
-      (ha : ¬ Attributed (T ++ constantPres) k) : k ≠ stringSlot s :=
-    fun e => ha (Or.inr ⟨_, List.mem_append_right _ known, _, mem_slotOffsets_sub_one, e⟩)
   refine ⟨_, relOn_sload words.persistent extended, ?_⟩
   refine ⟨?_, fun c hc hs => Or.inr (synced c hc hs), fun _ => ⟨kept, count⟩, ?_, ?_, ?_,
-    fun k hk ha => ⟨words.persistent k, words.other k hk (outside _ currencyConst ha) (outside _ reserveConst ha)⟩,
+    fun k hk ha => ⟨words.persistent k, outside k hk ha⟩,
     fun k _ _ => words.persistent k⟩
   · intro c
     have hb := book_kept_deltas words.persistent kept (extendGhost S G) c

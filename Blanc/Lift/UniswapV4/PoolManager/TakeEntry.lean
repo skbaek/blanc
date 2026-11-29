@@ -1,5 +1,4 @@
-import Blanc.Lift.UniswapV4.PoolManager.DonateSpine
-import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapTrace
+import Blanc.Lift.UniswapV4.PoolManager.SettlePosting
 import Blanc.Lift.UniswapV4.PoolManager.CollectFeesSpine
 import Blanc.Lift.UniswapV4.PoolManager.ClearDelta
 import Blanc.Lift.UniswapV4.PoolManager.SettleEntry
@@ -269,22 +268,13 @@ theorem manager_take_posting {F : Frame.Run.Node} {out : Bytes} {sf : Frame.Stat
     have st := pop.stack_eq
     rw [stack, List.singleton_append] at st
     have arg := (List.cons.inj st).2.symm
-    let preimage := V4.deltaPre F.start.context.caller tok.toAddress
     have innerPath := path.trans (.step hn ((congrArg OpQuiet op).trans rfl))
     have cxInner := (Blanc.Lift.parentNext_context hn).1.trans cx
     have memInner : inner.start.state.memory.ByteEq c0InitMem :=
       fun j => (congrArg (fun m => m.byteAt j) pop.memory_eq).trans (mem j)
-    obtain ⟨Hm, trace, facts⟩ := (c129_spine (O := NodeOb.hashedBefore preimage) (H := []) body cxInner arg
-      memInner (pop.world_eq.trans world) ((Blanc.Lift.parentNext_context hn).2.trans (eqExit.trans finished))
-      (fun _ _ => trivial)).1
-    obtain ⟨ctxMid, hst, kept, _, accounting, _, seen⟩ := facts mid rfl
-    have neg : (Bytes.toU256 [15]).signextend (0 - amount) = 0 - amount := clear_neg_signextend small
-    rw [neg] at accounting seen
-    rw [toAddress_toU256] at seen
-    have hashed (nz : 0 - amount ≠ 0) : SpineHist (NodeOb.hashedBefore preimage) [] inner := by
-      apply trace
-      intro n _
-      exact (SpineSegH.hashedBefore_of_mem (Q := fun _ _ => True) (nd := n) (seen nz)).spineHist
+    obtain ⟨hst, kept, hashed, accounting⟩ := accountDelta_posting body cxInner arg memInner
+      (pop.world_eq.trans world) ((Blanc.Lift.parentNext_context hn).2.trans (eqExit.trans finished))
+      (clear_neg_signextend small)
     have free : mid.start.state.memory.wordAt 64 = Bytes.toU256 [0xa0] := by
       apply (Memory.wordAt_eq_of_agreeOn (show mid.start.state.memory.AgreeOn 64 (64+32) c0InitMem from ?_)).trans
         (Memory.wordAt_write_self _ _ _)

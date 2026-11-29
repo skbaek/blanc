@@ -1,10 +1,34 @@
 import Blanc.Lift.UniswapV4.PoolManager.SettleFunding
+import Blanc.Lift.UniswapV4.PoolManager.DonateSpine
+import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapTrace
 
 /-! The settlement safe cast, delta posting, and public return. -/
 
 namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift Blanc.Chain
+
+/-- A checked accountDelta call restores its caller's stack and upper memory. A nonzero
+posting has an observed hash on this spine and updates the delta and count words. -/
+theorem accountDelta_posting {nd mid : Frame.Run.Node} {ctx : CallContext} {tok delta ret : U256}
+    {target : Address} {rest : List U256} {mem : Memory} {w : World} {out : Bytes} {sf : Frame.State}
+    (run : SFunc.RunSpine cert nd t_30f0_c129 (some mid)) (context : nd.start.context = ctx)
+    (stack : nd.start.state.stack = tok :: delta :: target.toU256 :: ret :: rest)
+    (memory : nd.start.state.memory.ByteEq mem) (world : nd.start.state.world = w)
+    (finished : nd.exit = .ok (.finished out sf)) (signed : (Bytes.toU256 [15]).signextend delta = delta) :
+    mid.start.state.stack = rest ∧ (∀ j, 64 ≤ j → mid.start.state.memory.byteAt j = mem.byteAt j) ∧
+      (delta ≠ 0 → SpineHist (NodeOb.hashedBefore (V4.deltaPre target tok.toAddress)) [] nd) ∧
+      ((delta ≠ 0 → deltaSlotU256 target.toU256 tok ≠ countSlotU256) →
+        DonateTStoreStep ctx.recipient (deltaSlotU256 target.toU256 tok) delta w mid.start.state.world) := by
+  obtain ⟨_, trace, facts⟩ := (c129_spine (O := NodeOb.hashedBefore (V4.deltaPre target tok.toAddress))
+    (H := []) run context stack memory world finished (fun _ _ => trivial)).1
+  obtain ⟨_, returned, kept, _, accounting, _, seen⟩ := facts mid rfl
+  rw [signed] at accounting seen
+  rw [toAddress_toU256] at seen
+  refine ⟨returned, kept, fun nz => ?_, accounting⟩
+  apply trace
+  intro n _
+  exact (SpineSegH.hashedBefore_of_mem (Q := fun _ _ => True) (nd := n) (seen nz)).spineHist
 
 /-- A returning internal call exposes the actual callee, its return site, and the
 unchanged parent world at the first instruction in the callee. -/
@@ -109,6 +133,40 @@ theorem settle_abi_return {mid fin : Frame.Run.Node} {paid ret sel : U256} {out 
           Memory.read_write_exact mid.start.state.memory (mid.start.state.memory.wordAt 64).toNat paid.toBytes
     exact tail
   exact reach (.refl _)
+
+/-- The measured payment is the public return word and the positive posting at the
+terminal node. A nonzero payment is charged to the hash observed in its own segment. -/
+theorem settle_posted_return {post fin : Frame.Run.Node} {ctx : CallContext} {target : Address}
+    {tok paid ret sel : U256} {out : Bytes} {sf : Frame.State}
+    (posting : SFunc.RunSpine cert post t_3473_c45 (some fin)) (abi : SFunc.RunSpine cert fin t_07a2_c210 none)
+    (context : post.start.context = ctx)
+    (stack : post.start.state.stack = [tok, target.toU256, Bytes.toU256 [0x31,0xa1], ret, paid, Bytes.toU256 [32], sel])
+    (finished : post.exit = .ok (.finished out sf)) :
+    paid.toNat < 2 ^ 127 ∧ out = paid.toBytes ∧ ∃ last, QuietPrefix post last ∧
+      SFunc.RunSpine cert last (.last .return_) none ∧ sf.world = last.start.state.world ∧
+      (∀ n, post ∈ Frame.Run.spine n.run → (IsCallNode last || IsFinishNode last) = true →
+        paid ≠ 0 → V4.deltaPre target tok.toAddress ∈ V4.Proof.segPreN n last) ∧
+      ((paid ≠ 0 → deltaSlotU256 target.toU256 tok ≠ countSlotU256) →
+        DonateTStoreStep ctx.recipient (deltaSlotU256 target.toU256 tok) paid post.start.state.world last.start.state.world) := by
+  obtain ⟨small, inner, mid, first, cx, world, body, args, resume⟩ := settle_posting_call posting stack
+  have innerMem := first.suffix.subset (List.mem_of_getElem? (spine_zero inner.run))
+  obtain ⟨_, exitEq, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine post inner).mpr innerMem
+  have innerFinish := exitEq.trans finished
+  obtain ⟨returned, _, hashed, accounting⟩ := accountDelta_posting body (cx.trans context) args
+    (Memory.ByteEq.refl _) world innerFinish (signextend_15_of_lt small)
+  obtain ⟨last, finalPath, terminal, lastWorld, finalWorld, bytes⟩ :=
+    settle_abi_return resume abi returned (body.end_context.2.trans innerFinish)
+  have through := body.quietPrefix
+    (SFunc.returnTree_closed (entry := fun i => [173,193].contains i) (messages := false) (by decide +kernel))
+    (by decide +kernel)
+  have endPath := through.trans finalPath
+  refine ⟨small, bytes, last, first.trans endPath, terminal, finalWorld.trans lastWorld.symm, ?_, ?_⟩
+  · intro n inFrame boundary nz
+    exact observedHash_mem_segment (hashed nz) (mem_spine_trans inFrame innerMem)
+      (endPath.suffix.subset (List.mem_of_getElem? (spine_zero last.run))) boundary
+  · intro separate
+    rw [lastWorld]
+    exact accounting separate
 
 /-- No external call occurs between the posting routine and the terminal public RETURN,
 including when the payment is zero. This control-flow fact needs no slot separation. -/

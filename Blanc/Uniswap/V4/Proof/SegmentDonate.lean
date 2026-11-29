@@ -1196,33 +1196,25 @@ private theorem neg_u256_toInt_of_lt {a : U256} (ha : a.toNat < 2 ^ 127) :
     rw [ite_eq_right (by omega), hnat]
     omega
 
-theorem donateTStoreStep_deltaSum {T : List Bytes} (apart : PreApart (T ++ constantPres))
+/-- A checked signed posting changes the touched delta sum by precisely its signed
+increment for the posted currency. -/
+theorem accountDelta_signed_sum {T : List Bytes} (apart : PreApart (T ++ constantPres))
     {caller cur : Address} {a : U256} {w w' : World}
-    (ha : a.toNat < 2 ^ 127)
-    (hmem : 0 - a ≠ 0 → deltaPre caller cur ∈ T)
-    (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) (0 - a) w w')
+    (hmem : a ≠ 0 → deltaPre caller cur ∈ T)
+    (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) a w w')
     (c : Address) :
     ((deltaAccountsOf T c).map fun x => (delta w' x c : ℚ)).sum =
-      ((deltaAccountsOf T c).map fun x => (delta w x c : ℚ)).sum -
-        (if cur = c then (a.toNat : ℚ) else 0) := by
-  by_cases h0 : 0 - a = 0
-  · have ha0 : a = 0 := by
-      apply U256.toNat_inj
-      have ht := congrArg U256.toNat h0
-      rw [U256.toNat_sub] at ht
-      have hz0 : (0 : U256).toNat = 0 := rfl
-      rw [hz0] at ht
-      unfold Nat.lowBits at ht
-      have := U256.toNat_lt a
-      omega
-    subst ha0
+      ((deltaAccountsOf T c).map fun x => (delta w x c : ℚ)).sum +
+        (if cur = c then (a.toInt : ℚ) else 0) := by
+  by_cases h0 : a = 0
+  · subst a
     have hd_eq : (deltaAccountsOf T c).map (fun x => (delta w' x c : ℚ)) =
         (deltaAccountsOf T c).map (fun x => (delta w x c : ℚ)) :=
       List.map_congr_left fun x _ => by
         unfold delta
-        rw [donateTStoreStep_preserves_tload_of_zero (h0 ▸ hs) (hashSlot_lt _ _)]
-    rw [hd_eq, U256.toNat_zero, Nat.cast_zero]
-    split <;> simp only [sub_zero]
+        rw [donateTStoreStep_preserves_tload_of_zero hs (hashSlot_lt _ _)]
+    rw [hd_eq, show (0 : U256).toInt = 0 from rfl, Int.cast_zero]
+    split <;> simp only [add_zero]
   · have hwritten : deltaPre caller cur ∈ T := hmem h0
     have bunchanged (x : Address) (hx : x ∈ deltaAccountsOf T c) (hneq : cur ≠ c ∨ x ≠ caller) :
         delta w' x c = delta w x c := by
@@ -1268,13 +1260,12 @@ theorem donateTStoreStep_deltaSum {T : List Bytes} (apart : PreApart (T ++ const
           rw [wordAt_toBytes_append, wordAddr_addrWord_toNat]
         rw [ite_eq_left (congrArg (fun a => deltaPre a cur) hwa0)]
         exact congrArg some hwa0
-      have hcaller_delta : delta w' caller cur = delta w caller cur - (a.toNat : Int) := by
+      have hcaller_delta : delta w' caller cur = delta w caller cur + a.toInt := by
         unfold delta
         show Blanc.CL.wrapI 256 ((w'.transientStorage.getD manager Storage.empty).get (Nat.toU256 _)).toNat =
-          Blanc.CL.wrapI 256 ((w.transientStorage.getD manager Storage.empty).get (Nat.toU256 _)).toNat - (a.toNat : Int)
+          Blanc.CL.wrapI 256 ((w.transientStorage.getD manager Storage.empty).get (Nat.toU256 _)).toNat + a.toInt
         rw [← deltaSlotU256_eq, hs.slotVal, wrapI_256_eq_toInt, wrapI_256_eq_toInt,
-          hs.intAdd, neg_u256_toInt_of_lt ha]
-        omega
+          hs.intAdd]
       let rest := (deltaAccountsOf T cur).erase caller
       have hperm : (deltaAccountsOf T cur).Perm (caller :: rest) :=
         List.perm_cons_erase hcaller_mem
@@ -1287,10 +1278,22 @@ theorem donateTStoreStep_deltaSum {T : List Bytes} (apart : PreApart (T ++ const
             exact ((List.nodup_cons.mp (hperm.nodup_iff.mp (List.nodup_dedup _))).1) hx
           rw [bunchanged x hx' (Or.inr hne)]
       rw [(hperm.map _).sum_eq, (hperm.map _).sum_eq]
-      simp only [List.map_cons, List.sum_cons, hrest_map, hcaller_delta, Int.cast_sub, Int.cast_natCast]
+      simp only [List.map_cons, List.sum_cons, hrest_map, hcaller_delta, Int.cast_add]
       ring
-    · rw [ite_eq_right hcur, sub_zero]
+    · rw [ite_eq_right hcur, add_zero]
       exact congrArg List.sum (List.map_congr_left fun x hx => congrArg Int.cast (bunchanged x hx (Or.inl hcur)))
+
+theorem donateTStoreStep_deltaSum {T : List Bytes} (apart : PreApart (T ++ constantPres))
+    {caller cur : Address} {a : U256} {w w' : World}
+    (ha : a.toNat < 2 ^ 127)
+    (hmem : 0 - a ≠ 0 → deltaPre caller cur ∈ T)
+    (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) (0 - a) w w')
+    (c : Address) :
+    ((deltaAccountsOf T c).map fun x => (delta w' x c : ℚ)).sum =
+      ((deltaAccountsOf T c).map fun x => (delta w x c : ℚ)).sum -
+        (if cur = c then (a.toNat : ℚ) else 0) := by
+  rw [accountDelta_signed_sum apart hmem hs c, neg_u256_toInt_of_lt ha, Int.cast_neg, Int.cast_natCast]
+  split <;> ring
 
 /-! ## Segment-level accounting assembly -/
 
