@@ -242,9 +242,9 @@ theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko 
       (hkey F prev n m hF hfin hst hsz hsel hus hse)))
       (List.mem_append_left _ (List.mem_append_left _ hkS)) hid
   have hw := Owed.update_prefix_of_recipientOK hF hrec hus hu
-  rcases hrel key (mem_poolKeysOf_iff.mpr ⟨hkS', hpS'⟩) with ⟨I, R⟩ | ⟨-, hg0, -, -⟩
+  rcases hrel key (mem_poolKeysOf_iff.mpr ⟨hkS', hpS'⟩) with ⟨I, R⟩ | ⟨hun, -⟩
   swap
-  · have h0 := hg0 r.lo
+  · have h0 : _ = 0 := congrArg Blanc.CL.TickInfo.liquidityGross (hun.ticks r.lo)
     rw [viewOn_ticks hloS'] at h0
     omega
   have wf := I.1

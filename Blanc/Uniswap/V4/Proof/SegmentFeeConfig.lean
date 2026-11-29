@@ -363,7 +363,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
     have hkey_in_ext : key ∈ poolKeysOf ext := mem_poolKeysOf_iff.mpr ⟨hkey_id_ext, hkey_base_ext⟩
     have hkey_in_S : key ∈ poolKeysOf S := by
       by_contra hnot
-      have hvp := (parse.2 key hkey_in_ext hnot).1
+      have hvp := (parse.2 key hkey_in_ext hnot).sqrtPrice
       apply hnz
       change sqrtPrice (nodeWorldN F) key = 0
       simpa only [viewOn, hbase_in_S, ↓reduceIte] using hvp
@@ -375,7 +375,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       · exfalso
         apply hnz
         change sqrtPrice (nodeWorldN F) key = 0
-        simpa only [viewOn, hbase_in_S, ↓reduceIte] using hzero.1
+        simpa only [viewOn, hbase_in_S, ↓reduceIte] using hzero.1.sqrtPrice
     obtain ⟨hInv, hRef⟩ := hinv_ref
     obtain ⟨hsp_eq, htick_eq, hprot_fields, hlp_fields⟩ := slot0FeeUpdated_fields hupd
     let newPf := if kind = .protocol then protocolFee (nodeWorldN m) key else (G key).protocolFee

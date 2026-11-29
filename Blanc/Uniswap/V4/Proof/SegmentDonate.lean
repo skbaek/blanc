@@ -830,8 +830,8 @@ private theorem donationGrowth_relOn_and_claims {T : List Bytes} (apart : PreApa
   have hotherRel (G1 : Ghost) (hG1 : ∀ k', k' ≠ key → G1 k' = G0 k') :
       ∀ k' ∈ poolKeysOf T, k' ≠ key →
         (Blanc.CL.Model.Inv (G1 k') ∧ Blanc.CL.Model.Refines (poolStoreOn T W1 k') (G1 k')) ∨
-          ((viewOn T W1 k').sqrtPrice = 0 ∧ (∀ t, ((viewOn T W1 k').ticks t).liquidityGross = 0) ∧
-            (∀ k, ((poolStoreOn T W1 k').positions k).liquidity = 0) ∧ ∀ i, (G1 k').potential i = 0) := by
+          (PoolUninit (viewOn T W1 k') (poolStoreOn T W1 k').positions ∧
+            ∀ i, (G1 k').potential i = 0) := by
     intro k' hk' hkeq
     have hk'ids := mem_poolKeysOf_iff.mp hk'
     have hv_eq := viewOn_donationGrowth_eq_other apart hidPre hpoolPre hk'ids.1 hk'ids.2 hkeq hg
@@ -842,22 +842,22 @@ private theorem donationGrowth_relOn_and_claims {T : List Bytes} (apart : PreApa
       exact congrArg (Blanc.CL.Model.Store.mk _) hp_eq
     rw [hG1 k' hkeq, hps_eq, hv_eq]
     exact hrel0 k' hk'
-  rcases hrel0 key hmemKey with ⟨hInv0, hRef0⟩ | ⟨hs0_zero, htg0, hpl0, hpot0⟩
-  · have hL_eq : L.toNat = liquidity W0 key := by
-      rw [hL]
-      unfold liquidity
-      rw [poolBase_add_eq]
-      have h3 : (liftBase key + 3).toNat = hashSlot (poolPre key) 3 := by
-        have h3u : (3 : U256) = Nat.toU256 3 := rfl
-        rw [h3u, liftBase_add_eq key 3 (by decide)]
-      rw [← h3, sload_toNat_eq_sget]
-      have hmask : (mask128W : U256).toNat = 2 ^ 128 - 1 := by decide
-      unfold bits
-      rw [Nat.pow_zero, Nat.div_one, U256.toNat_and, hmask, Nat.and_two_pow_sub_one_eq_mod]
-    have hviewL : (viewOn T W0 key).liquidity = liquidity W0 key := by
-      unfold viewOn
-      simp only [ite_eq_left hpoolPre]
-    have hgLiq : (G0 key).liquidity = liquidity W0 key := by
+  have hL_eq : L.toNat = liquidity W0 key := by
+    rw [hL]
+    unfold liquidity
+    rw [poolBase_add_eq]
+    have h3 : (liftBase key + 3).toNat = hashSlot (poolPre key) 3 := by
+      have h3u : (3 : U256) = Nat.toU256 3 := rfl
+      rw [h3u, liftBase_add_eq key 3 (by decide)]
+    rw [← h3, sload_toNat_eq_sget]
+    have hmask : (mask128W : U256).toNat = 2 ^ 128 - 1 := by decide
+    unfold bits
+    rw [Nat.pow_zero, Nat.div_one, U256.toNat_and, hmask, Nat.and_two_pow_sub_one_eq_mod]
+  have hviewL : (viewOn T W0 key).liquidity = liquidity W0 key := by
+    unfold viewOn
+    simp only [ite_eq_left hpoolPre]
+  rcases hrel0 key hmemKey with ⟨hInv0, hRef0⟩ | ⟨hun0, -⟩
+  · have hgLiq : (G0 key).liquidity = liquidity W0 key := by
       rw [← hRef0.liquidity]
       exact hviewL
     have hdon : ∃ s' ch, Blanc.CL.Model.donate (G0 key) a₀.toNat a₁.toNat = some (s', ch) ∧
@@ -914,28 +914,12 @@ private theorem donationGrowth_relOn_and_claims {T : List Bytes} (apart : PreApa
         · rw [ite_eq_right h0, ite_eq_right h1, ite_eq_right (Ne.symm h0), ite_eq_right (Ne.symm h1)]
           dsimp only
           linarith
-  · refine ⟨G0, ?_, ?_, fun _ _ => rfl,
-      donationGrowth_claims_eq apart hpoolPre hg, donationGrowth_fees_eq apart hpoolPre hg⟩
-    · intro k' hk'
-      by_cases hkeq : k' = key
-      · subst k'
-        right
-        have hv1 := viewOn_donationGrowth_eq_self apart hpoolPre hg
-        have hp1 := poolStoreOn_donationGrowth_positions_eq apart (k' := key) hpoolPre hpoolPre hg
-        refine ⟨?_, ?_, ?_, hpot0⟩
-        · rw [hv1]; exact hs0_zero
-        · intro t; rw [hv1]; exact htg0 t
-        · intro k; rw [hp1]; exact hpl0 k
-      · exact hotherRel G0 (fun _ _ => rfl) k' hk' hkeq
-    · intro c
-      have hle_side : (match key.side c with | some i => (G0 key).potential i | none => (0 : ℚ)) = 0 := by
-        cases key.side c <;> [rfl; exact hpot0 _]
-      rw [hle_side]
-      have ha0_nn : (0 : ℚ) ≤ if key.currency0 = c then (a₀.toNat : ℚ) else 0 := by
-        split <;> [exact Nat.cast_nonneg _; exact le_refl 0]
-      have ha1_nn : (0 : ℚ) ≤ if key.currency1 = c then (a₁.toNat : ℚ) else 0 := by
-        split <;> [exact Nat.cast_nonneg _; exact le_refl 0]
-      linarith
+  · -- An uninitialised pool has no liquidity, and donating needs some.
+    exfalso
+    apply hL_ne
+    have h0 := hun0.liquidity
+    rw [hviewL, ← hL_eq] at h0
+    exact U256.toNat_inj _ _ (h0.trans U256.toNat_zero.symm)
 
 /-! ## Single `DonateTStoreStep` accounting lemmas -/
 

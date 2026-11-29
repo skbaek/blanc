@@ -141,35 +141,90 @@ theorem book_root {hist : History} {p q : hist.Place} {L : Finset Bytes} (hr : M
   · rfl
   · exact emptyGhost_potential key i
 
+theorem wrapI_zero (n : Nat) : Blanc.CL.wrapI n 0 = 0 := by
+  unfold Blanc.CL.wrapI
+  rw [Int.zero_emod, ite_eq_left (by positivity)]
+
+theorem poolBase_add (key : PoolKey) (j : Nat) : (poolBase key + j) % 2 ^ 256 = hashSlot (poolPre key) j := by
+  unfold poolBase hashSlot
+  rw [Nat.mod_add_mod, Nat.add_zero]
+
+/-- **An uninitialised pool from zero words**: the masked words of a pool read zero when every
+word of each of its masked records (base, ticks, bitmap words, positions) reads zero. -/
+theorem poolUninit_of_zero {S : List Bytes} {w : World} {key : PoolKey}
+    (hpool : poolPre key ∈ S → ∀ j < 8, sload manager w (hashSlot (poolPre key) j) = 0)
+    (htick : ∀ t, tickPre key t ∈ S → ∀ j < 8, sload manager w (hashSlot (tickPre key t) j) = 0)
+    (hbitmap : ∀ pos, bitmapPre key pos ∈ S → sload manager w (hashSlot (bitmapPre key pos) 0) = 0)
+    (hposition : ∀ k, positionPre (posOf key k) ∈ S →
+      ∀ j < 8, sload manager w (hashSlot (positionPre (posOf key k)) j) = 0) :
+    PoolUninit (viewOn S w key) (poolStoreOn S w key).positions where
+  sqrtPrice := by
+    show (if poolPre key ∈ S then sqrtPrice w key else 0) = 0
+    split
+    · rename_i hm
+      unfold sqrtPrice slot0 poolBase
+      rw [hpool hm 0 (by omega)]
+      exact bits_zero _ _
+    · rfl
+  liquidity := by
+    show (if poolPre key ∈ S then liquidity w key else 0) = 0
+    split
+    · rename_i hm
+      unfold liquidity
+      rw [poolBase_add, hpool hm 3 (by omega)]
+      exact bits_zero _ _
+    · rfl
+  global0 := by
+    show (if poolPre key ∈ S then feeGrowthGlobal w key 0 else 0) = 0
+    split
+    · rename_i hm
+      unfold feeGrowthGlobal
+      rw [Nat.add_assoc, poolBase_add]
+      exact hpool hm _ (by decide)
+    · rfl
+  global1 := by
+    show (if poolPre key ∈ S then feeGrowthGlobal w key 1 else 0) = 0
+    split
+    · rename_i hm
+      unfold feeGrowthGlobal
+      rw [Nat.add_assoc, poolBase_add]
+      exact hpool hm _ (by decide)
+    · rfl
+  ticks := fun t => by
+    show (if tickPre key t ∈ S then tickInfo w key t else ⟨0, 0, 0, 0⟩) = ⟨0, 0, 0, 0⟩
+    split
+    · rename_i hm
+      unfold tickInfo
+      dsimp only
+      rw [htick t hm 0 (by omega), htick t hm 1 (by omega), htick t hm 2 (by omega), bits_zero,
+        bits_zero, Nat.cast_zero, wrapI_zero]
+    · rfl
+  bitmap := fun pos => by
+    show (if bitmapPre key pos ∈ S then bitmapWord w key pos else 0) = 0
+    split
+    · rename_i hm
+      exact hbitmap pos hm
+    · rfl
+  positions := fun k => by
+    unfold poolStoreOn
+    dsimp only
+    split
+    · rename_i hm
+      unfold positionLiquidity positionLast
+      rw [hposition k hm 0 (by omega), bits_zero,
+        show (1 + (0 : Fin 2).val) = 1 from rfl, show (1 + (1 : Fin 2).val) = 2 from rfl,
+        hposition k hm 1 (by omega), hposition k hm 2 (by omega)]
+    · rfl
+
 /-- **The empty ghost is related to the root's world over the seeds** (every pool uninitialised). -/
 theorem relOn_root {hist : History} {p q : hist.Place} {L : Finset Bytes} (hr : ManagerRooted hist p)
     (hs : HashesApart hist p q L) : RelOn L.toList (hist.world p) emptyGhost := by
   intro key _
-  refine Or.inr ⟨?_, fun t => ?_, fun k => ?_, emptyGhost_potential key⟩
-  · show (if poolPre key ∈ L.toList then sqrtPrice (hist.world p) key else 0) = 0
-    by_cases hm : poolPre key ∈ L.toList
-    · rw [ite_eq_left hm]
-      unfold sqrtPrice slot0 poolBase
-      rw [(seed_zero_root hr hs hm (mem_slotOffsets (by omega))).1]
-      exact bits_zero _ _
-    · rw [ite_eq_right hm]
-  · show (if tickPre key t ∈ L.toList then tickInfo (hist.world p) key t else ⟨0, 0, 0, 0⟩).liquidityGross = 0
-    by_cases hm : tickPre key t ∈ L.toList
-    · rw [ite_eq_left hm]
-      show bits (sload manager (hist.world p) (hashSlot (tickPre key t) 0)) 0 128 = 0
-      rw [(seed_zero_root hr hs hm (mem_slotOffsets (by omega))).1]
-      exact bits_zero _ _
-    · rw [ite_eq_right hm]
-  · show (if positionPre (posOf key k) ∈ L.toList then
-        (⟨positionLiquidity (hist.world p) (posOf key k), positionLast (hist.world p) (posOf key k) 0,
-          positionLast (hist.world p) (posOf key k) 1⟩ : Blanc.CL.Model.PositionStore)
-      else ⟨0, 0, 0⟩).liquidity = 0
-    by_cases hm : positionPre (posOf key k) ∈ L.toList
-    · rw [ite_eq_left hm]
-      show bits (sload manager (hist.world p) (hashSlot (positionPre (posOf key k)) 0)) 0 128 = 0
-      rw [(seed_zero_root hr hs hm (mem_slotOffsets (by omega))).1]
-      exact bits_zero _ _
-    · rw [ite_eq_right hm]
+  have z {x : Bytes} (hm : x ∈ L.toList) (j : Nat) (hj : j < 8) :
+      sload manager (hist.world p) (hashSlot x j) = 0 :=
+    (seed_zero_root hr hs hm (mem_slotOffsets hj)).1
+  exact Or.inr ⟨poolUninit_of_zero (fun hm => z hm) (fun _ hm => z hm) (fun _ hm => z hm 0 (by omega))
+    (fun _ hm => z hm), emptyGhost_potential key⟩
 
 /-- The lock facts at a rooted place: the count and every delta word read zero. -/
 theorem lockFacts_root {hist : History} {p : hist.Place} (hr : ManagerRooted hist p) (L : Finset Bytes) :

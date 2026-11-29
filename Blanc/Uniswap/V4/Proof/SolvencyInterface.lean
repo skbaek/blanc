@@ -128,14 +128,13 @@ structure SegmentEffectStatic (F : Frame.Run.Node) (S : List Bytes) (prev : Opti
 
 /-! ## 3. The hypotheses the walks discharge -/
 
-/-- The old masked fields for a holder or pool newly parsed by the target list are zero. -/
+/-- The old masked fields for a holder or pool newly parsed by the target list are zero: a newly
+parsed pool's masked words all read zero (`PoolUninit`). -/
 def ParseZero (S T : List Bytes) (w : World) : Prop :=
   (∀ h ∈ claimHoldersOf T, h ∉ claimHoldersOf S →
     ∀ c : Address, claimOuterPre h c ∈ S → claimBalance w c h = 0) ∧
   (∀ key ∈ poolKeysOf T, key ∉ poolKeysOf S →
-    (viewOn S w key).sqrtPrice = 0 ∧
-      (∀ t, ((viewOn S w key).ticks t).liquidityGross = 0) ∧
-      ∀ k, ((poolStoreOn S w key).positions k).liquidity = 0)
+    PoolUninit (viewOn S w key) (poolStoreOn S w key).positions)
 
 /-- The inputs already hashed on the frame's spine before the start of this segment. -/
 def PriorFrameHashes (F n : Frame.Run.Node) (S : List Bytes) : Prop :=

@@ -182,11 +182,12 @@ private theorem StoreMappingOrigin.ne_plain_pool {S P : List Bytes} (ha : PreApa
   | poolLane _ _ _ hhi _ hb =>
     exact ha.2 _ (hsub _ hb) _ (originOffset_mem (Nat.lt_of_le_of_lt hhi (by decide))) 6 (by decide)
 
-/-- A store origin for a pool's offset-zero word carries its ID and base inputs. -/
-theorem StoreOrigin.poolId_mem {S P : List Bytes} (ha : PreApart P)
+/-- A store origin for any word of a pool's base record carries its ID and base inputs. -/
+theorem StoreOrigin.poolId_mem_at {S P : List Bytes} (ha : PreApart P)
     (hsub : ∀ x ∈ S, x ∈ P) {key : PoolKey} (hb : poolPre key ∈ P) (hi : key.idPre ∈ P)
-    (origin : StoreOrigin S (hashSlot (poolPre key) 0)) : key.idPre ∈ S ∧ poolPre key ∈ S := by
-  obtain ⟨hm, _, hr⟩ := origin.preimage ha hsub hb (originOffset_mem (by decide))
+    {j : Nat} (hj : j ∈ slotOffsets)
+    (origin : StoreOrigin S (hashSlot (poolPre key) j)) : key.idPre ∈ S ∧ poolPre key ∈ S := by
+  obtain ⟨hm, _, hr⟩ := origin.preimage ha hsub hb hj
   refine ⟨?_, hm⟩
   generalize he : poolPre key = x at hr
   cases hr with
@@ -195,6 +196,12 @@ theorem StoreOrigin.poolId_mem {S P : List Bytes} (ha : PreApart P)
       (by decide) hbase.lt_word he
     exact (hbase.ne_plain_pool ha hsub hslot.symm).elim
   | pool idPre hid => exact poolId_mem_of_base_eq ha hsub hi hid he
+
+/-- A store origin for a pool's offset-zero word carries its ID and base inputs. -/
+theorem StoreOrigin.poolId_mem {S P : List Bytes} (ha : PreApart P)
+    (hsub : ∀ x ∈ S, x ∈ P) {key : PoolKey} (hb : poolPre key ∈ P) (hi : key.idPre ∈ P)
+    (origin : StoreOrigin S (hashSlot (poolPre key) 0)) : key.idPre ∈ S ∧ poolPre key ∈ S :=
+  origin.poolId_mem_at ha hsub hb hi (originOffset_mem (by decide))
 
 private theorem StoreMappingOrigin.poolParents_mem {S P : List Bytes} (ha : PreApart P)
     (hsub : ∀ x ∈ S, x ∈ P) {key : PoolKey} (hb : poolPre key ∈ P) (hi : key.idPre ∈ P)
@@ -221,10 +228,10 @@ private theorem StoreMappingOrigin.poolParents_mem {S P : List Bytes} (ha : PreA
 private theorem StoreOrigin.poolLaneParents_mem {S P : List Bytes} (ha : PreApart P)
     (hsub : ∀ x ∈ S, x ∈ P) {key : PoolKey} (hb : poolPre key ∈ P) (hi : key.idPre ∈ P)
     {lane : Nat} (hlo : 4 ≤ lane) (hhi : lane ≤ 6) {index : U256}
-    (hx : mapPre index.toBytes (hashSlot (poolPre key) lane) ∈ P)
-    (origin : StoreOrigin S (hashSlot (mapPre index.toBytes (hashSlot (poolPre key) lane)) 0)) :
+    (hx : mapPre index.toBytes (hashSlot (poolPre key) lane) ∈ P) {j : Nat} (hj : j ∈ slotOffsets)
+    (origin : StoreOrigin S (hashSlot (mapPre index.toBytes (hashSlot (poolPre key) lane)) j)) :
     key.idPre ∈ S ∧ poolPre key ∈ S := by
-  have hr := (origin.preimage ha hsub hx (originOffset_mem (by decide))).2.2
+  have hr := (origin.preimage ha hsub hx hj).2.2
   have hlane := originOffset_mem (Nat.lt_of_le_of_lt hhi (by decide))
   generalize he : mapPre index.toBytes (hashSlot (poolPre key) lane) = x at hr
   cases hr with
@@ -236,21 +243,43 @@ private theorem StoreOrigin.poolLaneParents_mem {S P : List Bytes} (ha : PreApar
       (U256.length_toBytes _) (slot_lt _ _) (by decide) he
     exact (ha.2 _ hb _ hlane 6 (by decide) hs).elim
 
+/-- A store origin for any word of a tick record carries its pool's ID and base inputs. -/
+theorem StoreOrigin.tickParents_mem_at {S P : List Bytes} (ha : PreApart P)
+    (hsub : ∀ x ∈ S, x ∈ P) {key : PoolKey} {t : Int} (hx : tickPre key t ∈ P)
+    (hb : poolPre key ∈ P) (hi : key.idPre ∈ P) {j : Nat} (hj : j ∈ slotOffsets)
+    (origin : StoreOrigin S (hashSlot (tickPre key t) j)) : key.idPre ∈ S ∧ poolPre key ∈ S := by
+  rw [tickPre, poolPre_offset] at hx origin
+  exact origin.poolLaneParents_mem ha hsub hb hi (by decide) (by decide) hx hj
+
 /-- A store origin for a tick's offset-zero word carries its pool's ID and base inputs. -/
 theorem StoreOrigin.tickParents_mem {S P : List Bytes} (ha : PreApart P)
     (hsub : ∀ x ∈ S, x ∈ P) {key : PoolKey} {t : Int} (hx : tickPre key t ∈ P)
     (hb : poolPre key ∈ P) (hi : key.idPre ∈ P) (origin : StoreOrigin S (hashSlot (tickPre key t) 0)) :
-    key.idPre ∈ S ∧ poolPre key ∈ S := by
-  rw [tickPre, poolPre_offset] at hx origin
-  exact origin.poolLaneParents_mem ha hsub hb hi (by decide) (by decide) hx
+    key.idPre ∈ S ∧ poolPre key ∈ S :=
+  origin.tickParents_mem_at ha hsub hx hb hi (originOffset_mem (by decide))
+
+/-- A store origin for a bitmap word carries its pool's ID and base inputs. -/
+theorem StoreOrigin.bitmapParents_mem_at {S P : List Bytes} (ha : PreApart P)
+    (hsub : ∀ x ∈ S, x ∈ P) {key : PoolKey} {pos : Int} (hx : bitmapPre key pos ∈ P)
+    (hb : poolPre key ∈ P) (hi : key.idPre ∈ P) {j : Nat} (hj : j ∈ slotOffsets)
+    (origin : StoreOrigin S (hashSlot (bitmapPre key pos) j)) : key.idPre ∈ S ∧ poolPre key ∈ S := by
+  rw [bitmapPre, poolPre_offset] at hx origin
+  exact origin.poolLaneParents_mem ha hsub hb hi (by decide) (by decide) hx hj
+
+/-- A store origin for any word of a position record carries its pool's ID and base inputs. -/
+theorem StoreOrigin.positionParents_mem_at {S P : List Bytes} (ha : PreApart P)
+    (hsub : ∀ x ∈ S, x ∈ P) {pos : Pos} (hx : positionPre pos ∈ P)
+    (hb : poolPre pos.key ∈ P) (hi : pos.key.idPre ∈ P) {j : Nat} (hj : j ∈ slotOffsets)
+    (origin : StoreOrigin S (hashSlot (positionPre pos) j)) : pos.key.idPre ∈ S ∧ poolPre pos.key ∈ S := by
+  rw [positionPre, poolPre_offset] at hx origin
+  exact origin.poolLaneParents_mem ha hsub hb hi (by decide) (by decide) hx hj
 
 /-- A store origin for a position's offset-zero word carries its pool's ID and base inputs. -/
 theorem StoreOrigin.positionParents_mem {S P : List Bytes} (ha : PreApart P)
     (hsub : ∀ x ∈ S, x ∈ P) {pos : Pos} (hx : positionPre pos ∈ P)
     (hb : poolPre pos.key ∈ P) (hi : pos.key.idPre ∈ P)
-    (origin : StoreOrigin S (hashSlot (positionPre pos) 0)) : pos.key.idPre ∈ S ∧ poolPre pos.key ∈ S := by
-  rw [positionPre, poolPre_offset] at hx origin
-  exact origin.poolLaneParents_mem ha hsub hb hi (by decide) (by decide) hx
+    (origin : StoreOrigin S (hashSlot (positionPre pos) 0)) : pos.key.idPre ∈ S ∧ poolPre pos.key ∈ S :=
+  origin.positionParents_mem_at ha hsub hx hb hi (originOffset_mem (by decide))
 
 /-- Every nonzero persistent manager word at this place has an origin in the manager's actual
 hash inputs since the rooted place. -/
