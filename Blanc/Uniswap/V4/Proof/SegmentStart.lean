@@ -13,6 +13,15 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain
 
+/-- A fee-history start and an accounting start agree on the node. For an immediate call the
+accounting witness also remembers the call at that node. -/
+theorem SegStartAt.exists_done {F n : Frame.Run.Node} {prev : Option Frame.Run.Node}
+    (start : SegStartAt F prev n) : ∃ p, SegStartDone F p n := by
+  rcases start with entry | resumed | ⟨_, member, immediate⟩
+  · exact ⟨prev, Or.inl entry⟩
+  · exact ⟨prev, Or.inr (Or.inl resumed)⟩
+  · exact ⟨some n, Or.inr (Or.inr ⟨rfl, member, immediate⟩)⟩
+
 /-- A frame without outgoing calls has only its entry as a segment start. -/
 theorem segStartDone_of_no_call {F n : Frame.Run.Node} {prev : Option Frame.Run.Node}
     (noCall : ∀ w ∈ Frame.Run.spine F.run, IsCallNode w = false) (start : SegStartDone F prev n) :

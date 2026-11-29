@@ -154,6 +154,7 @@ import Blanc.Lift.StepFacts
 import Blanc.Lift.Store
 import Blanc.Lift.StoreKeys
 import Blanc.Lift.Transfer
+import Blanc.Lift.UniswapV4.PoolManager.AccountDeltaCall
 import Blanc.Lift.UniswapV4.PoolManager.AccountingRule
 import Blanc.Lift.UniswapV4.PoolManager.Cert
 import Blanc.Lift.UniswapV4.PoolManager.Check
@@ -370,6 +371,11 @@ import Blanc.Uniswap.V4.Proof.FeeHopClassOwnership
 import Blanc.Uniswap.V4.Proof.FeeHopClassPath
 import Blanc.Uniswap.V4.Proof.FeeHopClassSegment
 import Blanc.Uniswap.V4.Proof.FeeHopReduction
+import Blanc.Uniswap.V4.Proof.GrowthFrame
+import Blanc.Uniswap.V4.Proof.GrowthFrameClaims
+import Blanc.Uniswap.V4.Proof.GrowthFramePool
+import Blanc.Uniswap.V4.Proof.GrowthFrameQuiet
+import Blanc.Uniswap.V4.Proof.GrowthFrameWords
 import Blanc.Uniswap.V4.Proof.HistoryCallsKeepUnlocked
 import Blanc.Uniswap.V4.Proof.Interface
 import Blanc.Uniswap.V4.Proof.NextWorldsHistory

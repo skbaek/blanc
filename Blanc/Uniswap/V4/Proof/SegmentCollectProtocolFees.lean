@@ -5,6 +5,7 @@ import Blanc.Uniswap.V4.Proof.SegmentPlainStorage
 import Blanc.Uniswap.V4.Proof.SegmentClaimPermissionTransient
 import Blanc.Chain.DoneCallFacts
 import Blanc.Uniswap.V4.Proof.SegmentStart
+import Blanc.Uniswap.V4.Proof.GrowthFrameWords
 
 /-!
 # Segment accounting for `collectProtocolFees(address,Currency,uint256)` (`0x8161b874`)
@@ -219,7 +220,7 @@ private theorem feesPre_wordAt_zero (c : Address) :
     wordAddr (wordAt (feesPre c) 0) = c :=
   wordAddr_word0 c (wordOf 1)
 
-private theorem feesPre_ne_poolBase_of_apart {P : List Bytes} (apart : PreApart P)
+theorem feesPre_ne_poolBase_of_apart {P : List Bytes} (apart : PreApart P)
     {cur : Address} {key : PoolKey} (hcur : feesPre cur ∈ P) (hkey : poolPre key ∈ P)
     {j : Nat} (hj : j < 8) :
     hashSlot (poolPre key) j ≠ hashSlot (feesPre cur) 0 := by
@@ -234,7 +235,7 @@ private theorem feesPre_ne_poolBase_of_apart {P : List Bytes} (apart : PreApart 
   rw [hpool1] at hw
   cases hw
 
-private theorem feesPre_ne_lane_of_apart {P : List Bytes} (apart : PreApart P)
+theorem feesPre_ne_lane_of_apart {P : List Bytes} (apart : PreApart P)
     {cur : Address} {x idx : Bytes} {lane : Nat} {k : PoolKey}
     (hidx : idx.length = 32) (hlane : lane < 8)
     (hx : x = mapPre idx (hashSlot (poolPre k) lane)) (hxP : x ∈ P) (hk : poolPre k ∈ P)
@@ -553,19 +554,17 @@ private theorem postCall_quiet_segment {F n m : Frame.Run.Node} {prev : Option F
   rw [hprev, show startSpawnN (some data.callNode) = nodeSpawn data.callNode from rfl,
     collectFees_call_pending_zero data rfl hsp c]
 
-private theorem preCall_collectFees_segment {F m : Frame.Run.Node} {S : List Bytes} {G : Ghost}
-    {out : Bytes} {st : Frame.State}
+/-- The entry segment of `collectProtocolFees` ends at its transfer, hashes the currency's
+accrued-fee preimage, and writes no other persistent word. -/
+private theorem preCall_collectFees_words {F m : Frame.Run.Node} {out : Bytes} {st : Frame.State}
     (frame : ManagerFrame F) (raw : F.exit = .ok (.finished out st))
     (hsel : calldataSelector F.start.context.calldata = selCollectProtocolFees)
-    (data : CollectFeesSpineData F)
-    (finish : SegEndN F m)
-    (_code : ((nodeWorldN F).state.get manager).code.size ≠ 0)
-    (apart : PreApart (S ++ segPreN F m ++ constantPres))
-    (fresh : FreshZero S (segPreN F m) (nodeWorldN F))
-    (parse : ParseZero S (S ++ segPreN F m) (nodeWorldN F))
-    (related : RelOn S (nodeWorldN F) G) :
-    ∃ G', RelOn (S ++ segPreN F m) (nodeWorldN m) G' ∧
-      SegmentEffectStatic F S none F m G G' := by
+    (data : CollectFeesSpineData F) (finish : SegEndN F m) :
+    m = data.callNode ∧
+      feesPre (Bytes.toU256 (F.start.context.calldata.sliceD 0x24 32 0)).toAddress ∈ segPreN F m ∧
+      ∀ k < 2 ^ 256,
+        k ≠ hashSlot (feesPre (Bytes.toU256 (F.start.context.calldata.sliceD 0x24 32 0)).toAddress) 0 →
+        sload manager (nodeWorldN m) k = sload manager (nodeWorldN F) k := by
   have hm_eq : m = data.callNode := by
     rcases spine_chain_order F.run finish.1 data.callMem with
       heq | ⟨nx, hpn, hmem⟩ | ⟨nx, hpn, hm_nx⟩
@@ -614,14 +613,31 @@ private theorem preCall_collectFees_segment {F m : Frame.Run.Node} {S : List Byt
       rw [Nat.add_sub_cancel, List.take_take, Nat.min_eq_left (Nat.le_succ j)]
     rw [hsub] at hw
     exact List.mem_of_mem_take hw
+  refine ⟨rfl, hcur_seg, ?_⟩
+  intro k hk hne
+  unfold sload nodeWorldN
+  rw [← hrec]
+  exact congrArg U256.toNat (data.callPersistent.2 k hk hne)
+
+private theorem preCall_collectFees_segment {F m : Frame.Run.Node} {S : List Bytes} {G : Ghost}
+    {out : Bytes} {st : Frame.State}
+    (frame : ManagerFrame F) (raw : F.exit = .ok (.finished out st))
+    (hsel : calldataSelector F.start.context.calldata = selCollectProtocolFees)
+    (data : CollectFeesSpineData F)
+    (finish : SegEndN F m)
+    (_code : ((nodeWorldN F).state.get manager).code.size ≠ 0)
+    (apart : PreApart (S ++ segPreN F m ++ constantPres))
+    (fresh : FreshZero S (segPreN F m) (nodeWorldN F))
+    (parse : ParseZero S (S ++ segPreN F m) (nodeWorldN F))
+    (related : RelOn S (nodeWorldN F) G) :
+    ∃ G', RelOn (S ++ segPreN F m) (nodeWorldN m) G' ∧
+      SegmentEffectStatic F S none F m G G' := by
+  obtain ⟨hm_eq, hcur_seg, hother_sl⟩ := preCall_collectFees_words frame raw hsel data finish
+  subst hm_eq
+  have hrec : F.start.context.recipient = manager := beq_iff_eq.mp frame.runsAs
+  let cur := (Bytes.toU256 (F.start.context.calldata.sliceD 0x24 32 0)).toAddress
   let ext := S ++ segPreN F data.callNode
   have hcur_ext : feesPre cur ∈ ext := List.mem_append_right _ hcur_seg
-  have hother_sl : ∀ k < 2 ^ 256, k ≠ hashSlot (feesPre cur) 0 →
-      sload manager (nodeWorldN data.callNode) k = sload manager (nodeWorldN F) k := by
-    intro k hk hne
-    unfold sload nodeWorldN
-    rw [← hrec]
-    exact congrArg U256.toNat (data.callPersistent.2 k hk hne)
   have htr_eq : ∀ k, tload manager (nodeWorldN data.callNode) k = tload manager (nodeWorldN F) k := by
     intro k
     unfold tload nodeWorldN
@@ -740,5 +756,29 @@ theorem segmentRulesAt_collectProtocolFees {F : Frame.Run.Node}
   · exact preCall_collectFees_segment frame raw hsel data finish code apart fresh parse related
   · exact postCall_quiet_segment data rfl (Or.inr hpn) finish code fresh parse related
   · exact postCall_quiet_segment data rfl (Or.inl ⟨rfl, hdc⟩) finish code fresh parse related
+
+/-- `collectProtocolFees` writes one accrued-fee word before its transfer and nothing after it,
+so it keeps the fee growth inside every listed range. -/
+theorem growthFrameAt_collectProtocolFees {F : Frame.Run.Node}
+    (selector : managerSelectorWord F.start.context = Nat.toU256 0x8161b874) : GrowthFrameAt F :=
+  growthFrameAt_of_words fun S prev n m frame finished _ start finish code apart => by
+    obtain ⟨out, st, raw⟩ := rawFinished_form finished
+    have hsel := calldataSelector_collectFees selector
+    have data := collectFees_spineData frame.code frame.entered raw hsel frame.noStateGas
+    rcases segStartDone_of_one_call data.uniqueCall start with ⟨rfl, rfl⟩ | ⟨rfl, _, hpn⟩ | ⟨rfl, rfl, hdc⟩
+    · obtain ⟨rfl, hcur, other⟩ := preCall_collectFees_words frame raw hsel data finish
+      intro x seen kind j offset
+      have hcurP := List.mem_append_left constantPres (List.mem_append_right S hcur)
+      refine other _ (hashSlot_lt _ _) ?_
+      cases kind with
+      | pool key => exact feesPre_ne_poolBase_of_apart apart hcurP (List.mem_append_left _ seen) offset
+      | tick key t base =>
+        exact feesPre_ne_lane_of_apart apart (k := key) (lane := 4) (idx := intWord t)
+          (by unfold intWord wordOf; exact U256.length_toBytes _) (by decide)
+          (by unfold tickPre; rw [Blanc.V4.Proof.poolBase_add]) (List.mem_append_left _ seen)
+          (List.mem_append_left _ base) hcurP offset
+    · exact .of_resumed hpn (fun w hw => (data.postQuiet _ hpn w hw).1) (Or.inr rfl) finish code
+    · obtain ⟨nx, hpn⟩ := doneCall_parentNext hdc
+      exact .of_resumed hpn (fun w hw => (data.postQuiet _ hpn w hw).1) (Or.inl ⟨rfl, data.isCall⟩) finish code
 
 end Blanc.V4.Proof

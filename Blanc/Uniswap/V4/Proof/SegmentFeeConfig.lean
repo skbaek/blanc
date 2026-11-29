@@ -3,6 +3,7 @@ import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
 import Blanc.Uniswap.V4.Proof.SegmentPlainStorage
 import Blanc.CL.Model.OpsWF
 import Blanc.Uniswap.V4.Proof.SegmentStart
+import Blanc.Uniswap.V4.Proof.GrowthFrameWords
 
 /-! Accounting for `setProtocolFee(PoolKey,uint24)` and `updateDynamicLPFee(PoolKey,uint24)`. -/
 
@@ -526,6 +527,60 @@ theorem segmentRulesAt_setProtocolFee {F : Frame.Run.Node}
 theorem segmentRulesAt_updateDynamicLPFee {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x52759651) : SegmentRulesAt F :=
   feeConfig_segmentRulesAt .lp (by
+    rw [calldataSelector_eq_of_managerSelectorWord (by decide) selector, selUpdateDynamicLPFee_eq]
+    rfl)
+
+/-- A pool fee setter rewrites only its pool's base word and keeps the stored tick there, so it
+keeps the fee growth inside every listed range of every pool. -/
+theorem feeConfig_growthFrameAt (kind : FeeWriteKind) {F : Frame.Run.Node}
+    (hsel : calldataSelector F.start.context.calldata =
+      if kind = .protocol then selSetProtocolFee else selUpdateDynamicLPFee) : GrowthFrameAt F :=
+  growthFrameAt_of_reads fun S prev n m frame finished _ start finish code apart k base => by
+    obtain ⟨out, st, raw⟩ := rawFinished_form finished
+    have hrec : F.start.context.recipient = manager := feeConfig_runsAs_recipient frame.runsAs
+    let key : PoolKey := calldataKey F.start.context.calldata 0
+    let fee : Nat := (Blanc.Lift.UniswapV4.PoolManager.calldataWord F.start.context.calldata 0xa4).toNat
+    have hist : SpineHist (feeConfigOb key kind fee) [] F := by
+      cases kind
+      · exact setProtocolFee_spineHist frame.code frame.entered hrec raw trivial
+          (by simpa only [↓reduceIte] using hsel)
+      · exact updateDynamicLPFee_spineHist frame.code frame.entered hrec raw trivial
+          (by simpa only [reduceCtorEq, ↓reduceIte] using hsel)
+    have noCall : ∀ w ∈ Frame.Run.spine F.run, IsCallNode w = false := fun w hw =>
+      Bool.eq_false_iff.mpr (hist.mem hw).choose_spec.2.2.2.1
+    obtain ⟨hp, hn⟩ := segStartDone_of_no_call noCall start
+    subst prev
+    subst n
+    obtain ⟨_, hrel⟩ := feeConfig_spine_outcome hist hrec code finish.1
+    have hdone := finish.2.1
+    rw [noCall m finish.1, Bool.false_or] at hdone
+    have keyBase : poolPre key ∈ S ++ segPreN F m :=
+      List.mem_append_right _ (feeConfig_finishing_hashes hist finish.1 hdone).2
+    refine .of_pool_record apart keyBase base (fun s hs ne => hrel.2.1 s hs (ne 0 (by decide)))
+      fun _ => ⟨?_, fun i => ?_⟩
+    · rcases hrel.2.2 with hsame | ⟨_, hupd⟩
+      · show tick m.start.state.world key = tick F.start.state.world key
+        unfold tick slot0
+        rw [hsame]
+      · exact (slot0FeeUpdated_fields hupd).2.1
+    · unfold feeGrowthGlobal
+      rw [Nat.add_assoc, poolBase_add]
+      refine hrel.2.1 _ (hashSlot_lt _ _) fun eq => ?_
+      have offsets := (apart.1 _ (List.mem_append_left _ keyBase) _ (List.mem_append_left _ keyBase) _
+        (mem_slotOffsets (show 1 + i.val < 8 by omega)) _ (mem_slotOffsets (show 0 < 8 by decide)) eq).2
+      omega
+
+/-- `setProtocolFee(PoolKey,uint24)` (`0x7e87ce7d`) keeps the growth inside every listed range. -/
+theorem growthFrameAt_setProtocolFee {F : Frame.Run.Node}
+    (selector : managerSelectorWord F.start.context = Nat.toU256 0x7e87ce7d) : GrowthFrameAt F :=
+  feeConfig_growthFrameAt .protocol (by
+    rw [calldataSelector_eq_of_managerSelectorWord (by decide) selector, selSetProtocolFee_eq]
+    rfl)
+
+/-- `updateDynamicLPFee(PoolKey,uint24)` (`0x52759651`) keeps the growth inside every listed range. -/
+theorem growthFrameAt_updateDynamicLPFee {F : Frame.Run.Node}
+    (selector : managerSelectorWord F.start.context = Nat.toU256 0x52759651) : GrowthFrameAt F :=
+  feeConfig_growthFrameAt .lp (by
     rw [calldataSelector_eq_of_managerSelectorWord (by decide) selector, selUpdateDynamicLPFee_eq]
     rfl)
 
