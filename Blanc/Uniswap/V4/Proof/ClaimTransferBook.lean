@@ -164,7 +164,7 @@ theorem ClaimPermissionSlot.not_claimWord {S : List Bytes} (apart : PreApart (S 
       (hashSlot_lt _ _) (by omega) innerEq
     exact apart.2 _ (List.mem_append_left _ ho) 0 zeroMem 4 (by decide) bad
 
-private theorem nonClaim_ne_claimWord {T : List Bytes} (apart : PreApart (T ++ constantPres))
+theorem nonClaim_ne_claimWord {T : List Bytes} (apart : PreApart (T ++ constantPres))
     {x : Bytes} (seen : x ∈ T) {j : Nat} (offset : j < 8) {h : Address} {id : U256}
     (hi : claimInnerPre h ∈ T) (ho : claimWordPre h id ∈ T)
     (shape : (∃ key, x = poolPre key) ∨ (∃ c, x = feesPre c) ∨

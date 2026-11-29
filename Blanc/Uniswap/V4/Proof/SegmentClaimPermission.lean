@@ -28,7 +28,7 @@ structure ClaimPermissionSegment (F : Frame.Run.Node) (prev : Option Frame.Run.N
   persistent : ∀ k < 2 ^ 256, ¬ ClaimPermissionSlot (S ++ segPreN n m) k →
     sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k
 
-private theorem permission_segNodes_full {F m : Frame.Run.Node}
+theorem permission_segNodes_full {F m : Frame.Run.Node}
     (hm : m ∈ Frame.Run.spine F.run) (finished : IsFinishNode m = true) :
     segNodes F m = Frame.Run.spine F.run := by
   have hlast : m.parentNext = none := by

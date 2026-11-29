@@ -21,7 +21,7 @@ open Jaune Blanc.Lift Blanc.Lift.WordBits Blanc.Chain Blanc.V4.Proof
 
 /-! ### 1. Checked transient balance-delta updates (`c173`, `c193`, `c129`, `c157`) -/
 
-private theorem u256_toInt_add_of_bounds {a b : U256}
+theorem u256_toInt_add_of_bounds {a b : U256}
     (hge : -2 ^ 255 ≤ a.toInt + b.toInt) (hlt : a.toInt + b.toInt < 2 ^ 255) :
     (a + b).toInt = a.toInt + b.toInt := by
   rw [WordBits.U256.toInt_add]
@@ -30,7 +30,7 @@ private theorem u256_toInt_add_of_bounds {a b : U256}
 private theorem donate_u256_zero_add (x : U256) : (0 : U256) + x = x := by
   rw [U256.add_comm, U256.add_zero]
 
-private theorem donate_u256_sub_one_add (x : U256) : (0 - (1 : U256)) + x = x - 1 := by
+theorem donate_u256_sub_one_add (x : U256) : (0 - (1 : U256)) + x = x - 1 := by
   apply U256.toInt_inj
   rw [WordBits.U256.toInt_add, WordBits.U256.toInt_sub, WordBits.U256.toInt_sub]
   have h1 : ((0 : U256).toInt - (1 : U256).toInt) = -1 := by decide
@@ -41,14 +41,14 @@ private theorem donate_u256_sub_one_add (x : U256) : (0 - (1 : U256)) + x = x - 
     omega
   rw [h1, h1_bmod, h]
 
-private theorem donate_u256_add_sub_cancel (x y : U256) : x + y - y = x := by
+theorem donate_u256_add_sub_cancel (x y : U256) : x + y - y = x := by
   apply U256.toInt_inj
   rw [WordBits.U256.toInt_sub, WordBits.U256.toInt_add, Int.bmod_sub_bmod]
   have h : (x.toInt + y.toInt - y.toInt) = x.toInt := by omega
   rw [h]
   exact bmod_eq_self (k := 256) (by decide) (U256.le_toInt x) (U256.toInt_lt x)
 
-private theorem donate_sltCheck_eq (x y : U256) :
+theorem donate_sltCheck_eq (x y : U256) :
     x.sltCheck y = if x.toInt < y.toInt then 1 else 0 := by
   unfold U256.sltCheck
   by_cases h : x.toInt < y.toInt
@@ -109,7 +109,7 @@ private theorem donate_spine_offset_one_ne_two {base : U256} : base + 1 ≠ base
 private theorem donate_spine_offset_two_ne_one {base : U256} : base + 2 ≠ base + 1 :=
   donate_spine_offset_one_ne_two.symm
 
-private theorem donate_tstore_step_refl (recipient : Address) (sl : U256) (w : World) :
+theorem donate_tstore_step_refl (recipient : Address) (sl : U256) (w : World) :
     DonateTStoreStep recipient sl 0 w w :=
   ⟨rfl, fun _ _ => rfl, (U256.add_zero _).symm,
     by rw [U256.add_zero, show (0 : U256).toInt = 0 from rfl, Int.add_zero],

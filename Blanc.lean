@@ -170,6 +170,8 @@ import Blanc.Lift.UniswapV4.PoolManager.CheckBatch7
 import Blanc.Lift.UniswapV4.PoolManager.CheckBatch8
 import Blanc.Lift.UniswapV4.PoolManager.CheckBatch9
 import Blanc.Lift.UniswapV4.PoolManager.CheckTrie
+import Blanc.Lift.UniswapV4.PoolManager.ClaimMintBurnBody
+import Blanc.Lift.UniswapV4.PoolManager.ClaimMintBurnSpine
 import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionApprove
 import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionDecode
 import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionDispatch
@@ -275,7 +277,9 @@ import Blanc.Lift.UniswapV4.PoolManager.SyncBalanceQuery
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 import Blanc.Lift.UniswapV4.PoolManager.SyncSpine
 import Blanc.Lift.UniswapV4.PoolManager.TakeEntry
+import Blanc.Lift.UniswapV4.PoolManager.UnlockEntry
 import Blanc.Lift.UniswapV4.PoolManager.UnlockFlag
+import Blanc.Lift.UniswapV4.PoolManager.UnlockReturn
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
 import Blanc.Lift.UniswapV4.PoolManager.WalkFacts
 import Blanc.Lift.UniswapV4.PoolManagerCreation.Cert
@@ -326,6 +330,8 @@ import Blanc.Uniswap.V4.Layout
 import Blanc.Uniswap.V4.Ledger
 import Blanc.Uniswap.V4.Proof.Book
 import Blanc.Uniswap.V4.Proof.BookFacts
+import Blanc.Uniswap.V4.Proof.ClaimMintBurnBook
+import Blanc.Uniswap.V4.Proof.ClaimMintBurnSegment
 import Blanc.Uniswap.V4.Proof.ClaimPermissionAccounting
 import Blanc.Uniswap.V4.Proof.ClaimPermissionSeparation
 import Blanc.Uniswap.V4.Proof.ClaimPermissionSlot
@@ -418,6 +424,7 @@ import Blanc.Uniswap.V4.Proof.SegmentSync
 import Blanc.Uniswap.V4.Proof.SegmentSyncDeployed
 import Blanc.Uniswap.V4.Proof.SegmentSyncToken
 import Blanc.Uniswap.V4.Proof.SegmentTake
+import Blanc.Uniswap.V4.Proof.SegmentUnlock
 import Blanc.Uniswap.V4.Proof.Solvency
 import Blanc.Uniswap.V4.Proof.SolvencyBook
 import Blanc.Uniswap.V4.Proof.SolvencyDrop
