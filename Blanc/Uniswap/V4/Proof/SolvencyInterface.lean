@@ -168,6 +168,42 @@ def SegmentRulesAt (F : Frame.Run.Node) : Prop :=
 /-- Every completed manager frame obeys the accounting rule for each of its segments. -/
 def SegmentRulesDone : Prop := ∀ F, SegmentRulesAt F
 
+/-- Call sites on a manager frame's spine strictly before segment start `n` (plus `n` itself when
+starting at an immediate `callDone` node) keep `Unlocked` across both settled child results and
+parent resumptions. -/
+def PriorCallsKeepUnlocked (F : Frame.Run.Node) (prev : Option Frame.Run.Node)
+    (n : Frame.Run.Node) : Prop :=
+  ∀ w, ((∃ P, Frame.Run.spine F.run = P ++ Frame.Run.spine n.run ∧ w ∈ P) ∨
+      (prev = some w ∧ w = n)) →
+    IsCallNode w = true →
+    (∀ sp out gas sg w' sub trail,
+      nodeSpawn w = some sp →
+      sp.result = .ok (.success out gas sg w' sub trail) →
+      Unlocked (nodeWorldN w) → Unlocked w') ∧
+    (∀ nx, w.parentNext = some nx → Unlocked (nodeWorldN w) → Unlocked (nodeWorldN nx))
+
+/-- Segment accounting for a finished manager frame given `Unlocked`-preservation on prior calls. -/
+def SegmentRulesAtUnlocked (F : Frame.Run.Node) : Prop :=
+  ∀ (S : List Bytes) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) (G : Ghost),
+    ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
+    SegStartDone F prev n → SegEndN n m →
+    PriorFrameHashes F n S → PriorCallsKeepUnlocked F prev n →
+    ((nodeWorldN n).state.get manager).code.size ≠ 0 →
+    PreApart (S ++ segPreN n m ++ constantPres) →
+    FreshZero S (segPreN n m) (nodeWorldN n) →
+    ParseZero S (S ++ segPreN n m) (nodeWorldN n) →
+    RelOn S (nodeWorldN n) G →
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G'
+
+/-- Every completed manager frame obeys its segment rule when prior calls preserve `Unlocked`. -/
+def SegmentRulesUnlockedDone : Prop := ∀ F, SegmentRulesAtUnlocked F
+
+/-- Any unconditional bare-frame segment rule immediately satisfies the unlocked-call variant. -/
+theorem SegmentRulesAt.toUnlocked {F : Frame.Run.Node} (h : SegmentRulesAt F) :
+    SegmentRulesAtUnlocked F :=
+  fun S prev n m G frame ok static sized start stop prior _ code apart fresh parse rel =>
+    h S prev n m G frame ok static sized start stop prior code apart fresh parse rel
+
 /-- **A frame entered locked finishes locked.** The segment that finishes a finished manager frame
 entered locked ends locked. `[no preimage]`. For the deployed code: no entry but `unlock` writes the
 lock word, and `unlock` relocks before it returns. -/

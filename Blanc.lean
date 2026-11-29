@@ -237,6 +237,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapLoop
 import Blanc.Lift.UniswapV4.PoolManager.SwapLoopRun
 import Blanc.Lift.UniswapV4.PoolManager.SwapOuterParams
 import Blanc.Lift.UniswapV4.PoolManager.SwapPoolTrace
+import Blanc.Lift.UniswapV4.PoolManager.UnlockFlag
 import Blanc.Lift.UniswapV4.PoolManager.SwapSqrtPriceMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
@@ -305,6 +306,7 @@ import Blanc.Uniswap.V4.Proof.FeeHopClassPath
 import Blanc.Uniswap.V4.Proof.FeeHopClassSegment
 import Blanc.Uniswap.V4.Proof.FeeHopNeutral
 import Blanc.Uniswap.V4.Proof.FeeHopReduction
+import Blanc.Uniswap.V4.Proof.HistoryCallsKeepUnlocked
 import Blanc.Uniswap.V4.Proof.Interface
 import Blanc.Uniswap.V4.Proof.NextWorldsHistory
 import Blanc.Uniswap.V4.Proof.NextWorldsOuter
