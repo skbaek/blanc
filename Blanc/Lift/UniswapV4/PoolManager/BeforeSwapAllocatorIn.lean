@@ -1,3 +1,4 @@
+import Blanc.Lift.ShuffleInputs
 import Blanc.Lift.UniswapV4.PoolManager.BeforeSwapAllocatorIn3
 import Blanc.Lift.UniswapV4.PoolManager.TransferBranchIn
 import Blanc.Lift.UniswapV4.PoolManager.CallSites
@@ -180,8 +181,8 @@ theorem beforeSwap_helper_fromAllocator {F caller entry : Frame.Run.Node}
     (hc : caller ∈ Frame.Run.spine F.run) (hcaller : caller.start.pc = 0x3c65)
     (hentry : caller.parentNext = some entry) :
     ∃ returned ∈ Frame.Run.spine F.run, returned.start.pc = 0x2e6e ∧
-      ∀ (ret data hookRet target : U256) (rest : List U256),
-        returned.start.state.stack = ret :: data :: hookRet :: target :: rest →
+      ∃ (ret data hookRet target : U256) (rest : List U256),
+        returned.start.state.stack = ret :: data :: hookRet :: target :: rest ∧
         ret.toNat = 0x3c60 ∧
         entry.start.state.stack = target :: data :: hookRet :: target :: rest ∧
         entry.start.state.memory = returned.start.state.memory := by
@@ -192,10 +193,9 @@ theorem beforeSwap_helper_fromAllocator {F caller entry : Frame.Run.Node}
   obtain ⟨cont, hcont, cnext, cp, cc⟩ := spine_backT beforeSwapTailPreds_ok hcode hpc hdup dp
     (by decide) (p0 := 0x3c60) ⟨by decide, by decide +kernel⟩
   have code' : F.start.context.code = code := by rw [hcode, code_eq_managerCode]
-  obtain ⟨returned, hreturned, rnext, rp, actualRet, _, actualStack, retPc⟩ :=
+  obtain ⟨returned, hreturned, rnext, rp, ret, tail, stack, retPc⟩ :=
     beforeSwap_allocator_ret_pred code' hpc hcont cp
   refine ⟨returned, hreturned, rp, ?_⟩
-  intro ret data hookRet target rest stack
   have opReturn : returned.start.context.code.getOp returned.start.pc = some (.jump .jump) := by
     rw [spine_context_of_mem hreturned, code', rp]
     exact op_jump (by decide +kernel)
@@ -203,8 +203,7 @@ theorem beforeSwap_helper_fromAllocator {F caller entry : Frame.Run.Node}
   obtain ⟨_, _, returnedStep⟩ := jump_run stack rrun
   have hstack := returnedStep.stack_eq
   rw [rstate, stack] at hstack
-  have contStack : cont.start.state.stack = data :: hookRet :: target :: rest :=
-    (List.cons.inj hstack).2.symm
+  have contStack : cont.start.state.stack = tail := (List.cons.inj hstack).2.symm
   have contMemory : cont.start.state.memory = returned.start.state.memory := by
     rw [← rstate]
     exact returnedStep.memory_eq
@@ -213,9 +212,25 @@ theorem beforeSwap_helper_fromAllocator {F caller entry : Frame.Run.Node}
     exact op_jump (by decide +kernel)
   obtain ⟨_, crun, _, cstate⟩ := parentNext_jumpOp opDest cnext
   have destStep := (jumpdest_run crun).2.2
-  have dupStack : dup.start.state.stack = data :: hookRet :: target :: rest := by
+  have dupStack : dup.start.state.stack = tail := by
     rw [← cstate, destStep.stack_eq, contStack]
   have dRun := run_of_parentNext dnext dc (n := .plain (.dup 2)) (by rw [dp]; decide +kernel)
+  obtain ⟨target, readTarget⟩ := step_dup_input dRun
+  rw [dupStack] at readTarget
+  change tail[2]? = some target at readTarget
+  obtain ⟨data, hookRet, rest, rfl⟩ : ∃ data hookRet rest, tail = data :: hookRet :: target :: rest := by
+    cases tail with
+    | nil => simp only [List.getElem?_nil, reduceCtorEq] at readTarget
+    | cons data afterData =>
+      cases afterData with
+      | nil => simp only [List.getElem?_cons_succ, List.getElem?_nil, reduceCtorEq] at readTarget
+      | cons hookRet afterRet =>
+        cases afterRet with
+        | nil => simp only [List.getElem?_cons_succ, List.getElem?_nil, reduceCtorEq] at readTarget
+        | cons word rest =>
+          change some word = some target at readTarget
+          cases readTarget
+          exact ⟨data, hookRet, rest, rfl⟩
   have dupStep := step_dup (by rw [dupStack]; rfl) dRun
   have pRun := run_of_parentNext pnext pc (n := .push [0x3f, 0x25] (by decide)) (by rw [pp]; decide +kernel)
   have pushStep := step_push pRun
@@ -229,8 +244,7 @@ theorem beforeSwap_helper_fromAllocator {F caller entry : Frame.Run.Node}
   obtain ⟨_, _, callStep⟩ := jump_run callerStack hrun
   have pushed := callStep.stack_eq
   rw [hstate, callerStack] at pushed
-  have retEq := (List.cons.inj (stack.symm.trans actualStack)).1
-  refine ⟨by rw [retEq]; exact retPc, (List.cons.inj pushed).2.symm, ?_⟩
+  refine ⟨ret, data, hookRet, target, rest, stack, retPc, (List.cons.inj pushed).2.symm, ?_⟩
   rw [← hstate, callStep.memory_eq, pushStep.2.1, dupStep.2.1, ← cstate, destStep.memory_eq, contMemory]
 
 end Blanc.Lift.UniswapV4.PoolManager
