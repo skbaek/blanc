@@ -170,6 +170,8 @@ import Blanc.Lift.UniswapV4.PoolManager.CheckBatch7
 import Blanc.Lift.UniswapV4.PoolManager.CheckBatch8
 import Blanc.Lift.UniswapV4.PoolManager.CheckBatch9
 import Blanc.Lift.UniswapV4.PoolManager.CheckTrie
+import Blanc.Lift.UniswapV4.PoolManager.ClaimMintBurnBody
+import Blanc.Lift.UniswapV4.PoolManager.ClaimMintBurnSpine
 import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionApprove
 import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionDecode
 import Blanc.Lift.UniswapV4.PoolManager.ClaimPermissionDispatch
@@ -326,6 +328,8 @@ import Blanc.Uniswap.V4.Layout
 import Blanc.Uniswap.V4.Ledger
 import Blanc.Uniswap.V4.Proof.Book
 import Blanc.Uniswap.V4.Proof.BookFacts
+import Blanc.Uniswap.V4.Proof.ClaimMintBurnBook
+import Blanc.Uniswap.V4.Proof.ClaimMintBurnSegment
 import Blanc.Uniswap.V4.Proof.ClaimPermissionAccounting
 import Blanc.Uniswap.V4.Proof.ClaimPermissionSeparation
 import Blanc.Uniswap.V4.Proof.ClaimPermissionSlot
