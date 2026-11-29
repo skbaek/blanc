@@ -1,4 +1,5 @@
 import Blanc.Lift.UniswapV4.PoolManager.HookBoundarySlice
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
 
 /-!
 # The words of the after-liquidity hook packet
@@ -22,6 +23,58 @@ theorem ReturnsPred.mono {P Q : Frame.State → Prop} {o : Outcome}
   | returned s => exact f s h
   | halted e => cases e <;> exact h
 
+/-- `c44` (`copyCalldataBytesAndPad`) as `c44_calldatacopy_abi_spec` states it, for any encoding
+that ends below `2 ^ 128`: the pointer sums only must not wrap. -/
+theorem c44_calldatacopy_abi_spec_wide {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
+    {off len dPtr retAddr : U256} {rest : List U256} {mem : Memory} {w0 : World} {o : Outcome}
+    (hs : SFunc.RunP (StepIn T) cert.prog ctx s t_306c_c44 o)
+    (hst : s.stack = off :: len :: dPtr :: retAddr :: rest) (hm : s.memory.ByteEq mem)
+    (hw : s.world = w0) (hd_lt : dPtr.toNat + 0x40 + len.toNat < 2 ^ 128) :
+    ReturnsPred (fun s' =>
+      ∃ endPtr : U256,
+        s'.stack = endPtr :: rest ∧
+        dPtr.toNat + 0x20 ≤ endPtr.toNat ∧
+        endPtr.toNat ≤ dPtr.toNat + 0x40 + len.toNat ∧
+        (∀ j, j < dPtr.toNat → s'.memory.byteAt j = mem.byteAt j) ∧
+        s'.world = w0) o := by
+  dsimp only [t_306c_c44] at hs
+  step_hook_all
+  norm_stack_runp hst
+  apply runp_ret hs hst hm hw
+  intro sf hstf hmf hwf
+  have h1f : Bytes.toU256 [0x1f] = Nat.toU256 0x1f := by decide
+  have h20 : Bytes.toU256 [0x20] = Nat.toU256 0x20 := by decide
+  have halign : Bytes.toU256 [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xe0] = Nat.toU256 (2 ^ 256 - 32) := by
+    decide
+  have hpow : (2 : Nat) ^ 128 < 2 ^ 256 := by decide
+  have hr : ((len + Nat.toU256 0x1f) &&& Nat.toU256 (2 ^ 256 - 32)).toNat ≤ len.toNat + 0x1f :=
+    toNat_round32_lt (by omega)
+  have hlt_add1 : ((len + Nat.toU256 0x1f) &&& Nat.toU256 (2 ^ 256 - 32)).toNat + dPtr.toNat < 2 ^ 256 := by
+    omega
+  have hend :
+      ((((len + Nat.toU256 0x1f) &&& Nat.toU256 (2 ^ 256 - 32)) + dPtr) + Nat.toU256 0x20).toNat =
+        ((len + Nat.toU256 0x1f) &&& Nat.toU256 (2 ^ 256 - 32)).toNat + dPtr.toNat + 0x20 := by
+    have h1 : (((len + Nat.toU256 0x1f) &&& Nat.toU256 (2 ^ 256 - 32)) + dPtr).toNat =
+        ((len + Nat.toU256 0x1f) &&& Nat.toU256 (2 ^ 256 - 32)).toNat + dPtr.toNat := by
+      rw [U256.toNat_add, Nat.lowBits_eq_of_lt hlt_add1]
+    rw [U256.toNat_add_toU256_of_lt (by rw [h1]; omega), h1]
+  have hd20 : (dPtr + Bytes.toU256 [0x20]).toNat = dPtr.toNat + 0x20 := by
+    rw [h20, U256.toNat_add_toU256_of_lt (by omega)]
+  have hd20len : ((dPtr + len) + Bytes.toU256 [0x20]).toNat = dPtr.toNat + len.toNat + 0x20 := by
+    have hdl : (dPtr + len).toNat = dPtr.toNat + len.toNat := by
+      rw [U256.toNat_add, Nat.lowBits_eq_of_lt (by omega)]
+    rw [h20, U256.toNat_add_toU256_of_lt (by rw [hdl]; omega), hdl]
+  rw [h1f, h20, halign, show ∀ a b : U256, a.and b = a &&& b from fun _ _ => rfl] at hstf
+  refine ⟨_, hstf, ?_, ?_, fun j hj => ?_, hwf⟩
+  · rw [hend]; omega
+  · rw [hend]; omega
+  · rw [hmf j]
+    exact (Memory.byteAt_write_of_lt (by rw [hd20len]; omega)).trans
+      ((Memory.byteAt_write_of_lt (by rw [hd20]; omega)).trans
+        (Memory.byteAt_write_of_lt hj))
+
 /-- `c206` keeps every byte below `dst + 0x140` and leaves `totalDelta` at `dst + 0x140`. -/
 theorem c206_words_spec {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
     {totalDelta feesAccrued dst offset hdLen hdOff retAddr : U256} {rest : List U256}
@@ -30,7 +83,7 @@ theorem c206_words_spec {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.Stat
     (hst : s.stack = totalDelta :: feesAccrued :: dst :: offset :: hdLen :: hdOff :: retAddr :: rest)
     (hm : s.memory.ByteEq mem) (hw : s.world = w0)
     (hoff : offset = Bytes.toU256 [0x01, 0xa0])
-    (hd_lt : dst.toNat + 0x1e0 + hdLen.toNat < 2 ^ 64) :
+    (hd_lt : dst.toNat + 0x1e0 + hdLen.toNat < 2 ^ 128) :
     ReturnsPred (fun s' =>
       ∃ endPtr : U256,
         s'.stack = endPtr :: rest ∧
@@ -42,7 +95,7 @@ theorem c206_words_spec {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.Stat
   dsimp only [t_3841_c206] at hs
   step_hook_all
   norm_stack_runp hst
-  have hpow : (2 : Nat) ^ 64 < 2 ^ 256 := by decide
+  have hpow : (2 : Nat) ^ 128 < 2 ^ 256 := by decide
   have h140 : (Bytes.toU256 [0x01, 0x40]).toNat = 0x140 := by decide
   have h160 : (Bytes.toU256 [0x01, 0x60]).toNat = 0x160 := by decide
   have h180 : (Bytes.toU256 [0x01, 0x80]).toNat = 0x180 := by decide
@@ -61,7 +114,7 @@ theorem c206_words_spec {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.Stat
   have hcert44 : cert.prog[44]? = some t_306c_c44 := rfl
   rw [hcert44] at hg
   obtain ⟨rfl⟩ := Option.some.inj hg
-  have h44 := c44_calldatacopy_abi_spec hs hst (Memory.ByteEq.refl _) hw (by rw [hadd1a0]; omega)
+  have h44 := c44_calldatacopy_abi_spec_wide hs hst (Memory.ByteEq.refl _) hw (by rw [hadd1a0]; omega)
   exact h44.mono fun sf ⟨endPtr, hstf, hlo, hhi, hmem, hwf⟩ => by
     have hm_pre : ∀ j, j < dst.toNat + 0x140 → s.memory.byteAt j = mem.byteAt j := by
       intro j hj
@@ -85,7 +138,7 @@ theorem c204_words_spec {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.Stat
       dst :: Bytes.toU256 [0x01, 0xa0] :: hdLen :: hdOff :: Bytes.toU256 [0x36, 0x4f] ::
       ret198 :: rest)
     (hm : s.memory.ByteEq mem) (hw : s.world = w0)
-    (hd_lt : dst.toNat + 0x1e0 + hdLen.toNat < 2 ^ 64) :
+    (hd_lt : dst.toNat + 0x1e0 + hdLen.toNat < 2 ^ 128) :
     ReturnsPred (fun s' =>
       ∃ endPtr : U256,
         s'.stack = endPtr :: rest ∧
@@ -110,7 +163,7 @@ theorem c204_words_spec {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.Stat
         (∀ j, j < dst.toNat + 0xc0 → sf.memory.byteAt j = mem.byteAt j) ∧
         sf.memory.wordAt (dst.toNat + 0x140) = totalDelta ∧
         sf.world = w0) fun sf ⟨endPtr, hstf, hlo, hhi, hmem, hword, hwf⟩ => by
-      have hpow : (2 : Nat) ^ 64 < 2 ^ 256 := by decide
+      have hpow : (2 : Nat) ^ 128 < 2 ^ 256 := by decide
       have hc0 : (Bytes.toU256 [0xc0]).toNat = 0xc0 := by decide
       have he0 : (Bytes.toU256 [0xe0]).toNat = 0xe0 := by decide
       have h100 : (Bytes.toU256 [0x01, 0x00]).toNat = 0x100 := by decide
@@ -144,8 +197,8 @@ private theorem wordAt_write_lo {m : Memory} {i k : Nat} {x : U256} (h : i + 32 
   Memory.wordAt_write_disjoint _ _ _ _ (.inr h)
 
 private theorem toNat_add_small {a : U256} {b : Nat} (k : U256) (hk : k.toNat = b)
-    (h : a.toNat + b < 2 ^ 64) : (a + k).toNat = a.toNat + b := by
-  have hpow : (2 : Nat) ^ 64 < 2 ^ 256 := by decide
+    (h : a.toNat + b < 2 ^ 128) : (a + k).toNat = a.toNat + b := by
+  have hpow : (2 : Nat) ^ 128 < 2 ^ 256 := by decide
   rw [U256.toNat_add, Nat.lowBits_eq_of_lt (by omega), hk]
 
 /-- **The words `c198` writes.** Beside `c198_encode_afterAdd_spec`: with the key record below
@@ -159,7 +212,7 @@ theorem c198_words_spec {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.Stat
     (hst : s.stack = dst :: caller :: keyPtr :: paramsPtr :: totalDelta :: feesAccrued ::
       hdOff :: hdLen :: retAddr :: rest)
     (hm : s.memory.ByteEq mem) (hw : s.world = w0)
-    (hd_lt : dst.toNat + 0x1e0 + hdLen.toNat < 2 ^ 64) (hkey : keyPtr.toNat + 0xa0 ≤ dst.toNat) :
+    (hd_lt : dst.toNat + 0x1e0 + hdLen.toNat < 2 ^ 128) (hkey : keyPtr.toNat + 0xa0 ≤ dst.toNat) :
     ReturnsPred (fun s' =>
       ∃ endPtr : U256,
         s'.stack = endPtr :: rest ∧

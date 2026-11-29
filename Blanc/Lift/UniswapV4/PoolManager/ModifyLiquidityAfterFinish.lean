@@ -57,7 +57,7 @@ theorem LiquidityJoinAt.afterHook_call {F ne nf nj m : Frame.Run.Node} {pool : V
     (J : LiquidityJoinAt F ne nf nj pool p off len liq c0 c1 x y z pd Wf Wc)
     (finish : Frame.rawFinished F.exit = true) (ahead : m ∈ Frame.Run.spine nj.run)
     (bound : (IsCallNode m || IsFinishNode m) = true)
-    (rules : F.start.context.block.rules.stateGas = none) (small : len.toNat < 2 ^ 63)
+    (rules : F.start.context.block.rules.stateGas = none)
     (called : let Mf := nf.start.state.memory
       F.start.context.caller.toU256 ≠ (Mf.wordAt 0x120).and mask160W ∧
         ((Mf.wordAt 0x120).and mask160W).and (liquidityAfterFlag (Mf.wordAt 0x180)) ≠ 0) :
@@ -157,7 +157,7 @@ theorem LiquidityJoinAt.afterHook_call {F ne nf nj m : Frame.Run.Node} {pool : V
           (fun j => (congrArg (fun m => m.byteAt j) pb.memory_eq).trans (hm j)) (pb.world_eq.trans hw)
           ((word 0x40 (by decide) (by decide)).trans (by rw [← free]; exact
             (Memory.wordAt_eq_of_agreeOn_off joinMem (by decide) (by decide)).symm))
-          small rules called.1 (by rw [N180]; exact called.2)
+          J.record.entry.length rules called.1 (by rw [N180]; exact called.2)
       obtain ⟨out', sf', fin'⟩ := exit_of_spine_finished (F := nj) (nd := nj) finishJ List.suffix_rfl
       have midExit : mid.exit = .ok (.finished out' sf') :=
         ((body.end_context.2.trans (Blanc.Lift.parentNext_context hn).2).trans exitX).trans fin'
@@ -232,7 +232,7 @@ theorem LiquidityJoinAt.afterHook_site {F ne nf nj m : Frame.Run.Node} {pool : V
     (J : LiquidityJoinAt F ne nf nj pool p off len liq c0 c1 x y z pd Wf Wc)
     (finish : Frame.rawFinished F.exit = true) (ahead : m ∈ Frame.Run.spine nj.run)
     (call : IsCallNode m = true)
-    (rules : F.start.context.block.rules.stateGas = none) (small : len.toNat < 2 ^ 63)
+    (rules : F.start.context.block.rules.stateGas = none)
     (called : let Mf := nf.start.state.memory
       F.start.context.caller.toU256 ≠ (Mf.wordAt 0x120).and mask160W ∧
         ((Mf.wordAt 0x120).and mask160W).and (liquidityAfterFlag (Mf.wordAt 0x180)) ≠ 0) :
@@ -251,7 +251,7 @@ theorem LiquidityJoinAt.afterHook_site {F ne nf nj m : Frame.Run.Node} {pool : V
   intro Mf fees
   obtain ⟨site, sp, _, _, _, _, _, toSite, atWorld, spawn, caller, recipient, value, entered, shape, _, _, _, ret,
       _, _, _, _, _, _, which⟩ :=
-    J.afterHook_call finish ahead (by rw [call, Bool.true_or]) rules small called
+    J.afterHook_call finish ahead (by rw [call, Bool.true_or]) rules called
   rcases which with rfl | rfl
   · exact ⟨toSite, atWorld, sp, spawn, caller, recipient, value, entered, shape,
       fun c => by rw [spawn]; exact shape.pending c _⟩
@@ -269,7 +269,7 @@ theorem LiquidityJoinAt.afterHook_resume_finish {F ne nf nj m : Frame.Run.Node} 
     (J : LiquidityJoinAt F ne nf nj pool p off len liq c0 c1 x y z pd Wf Wc)
     (finish : Frame.rawFinished F.exit = true) (ahead : m ∈ Frame.Run.spine nj.run)
     (fin : IsFinishNode m = true)
-    (rules : F.start.context.block.rules.stateGas = none) (small : len.toNat < 2 ^ 63)
+    (rules : F.start.context.block.rules.stateGas = none)
     (called : let Mf := nf.start.state.memory
       F.start.context.caller.toU256 ≠ (Mf.wordAt 0x120).and mask160W ∧
         ((Mf.wordAt 0x120).and mask160W).and (liquidityAfterFlag (Mf.wordAt 0x180)) ≠ 0) :
@@ -296,7 +296,7 @@ theorem LiquidityJoinAt.afterHook_resume_finish {F ne nf nj m : Frame.Run.Node} 
   intro Mf fees hooks
   obtain ⟨site, sp, out, hookDelta, callerDelta, resumed, last, toSite, _, spawn, _, _, _, _, _, nextSite,
       result, tail, ret, posted, zero, reply, sum, cast0, cast1, which⟩ :=
-    J.afterHook_call finish ahead (by rw [fin, Bool.or_true]) rules small called
+    J.afterHook_call finish ahead (by rw [fin, Bool.or_true]) rules called
   rcases which with rfl | rfl
   · rw [callNode_not_finish (callNode_resumed_kind spawn nextSite).1] at fin
     cases fin

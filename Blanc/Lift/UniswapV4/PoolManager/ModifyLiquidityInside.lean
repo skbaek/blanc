@@ -137,13 +137,14 @@ structure InsideEntryAt (F nd : Frame.Run.Node) (pool : V4.PoolKey) (p : ModifyL
   positionMemory : ∃ keyMem, SwapInputKey F.start.context.calldata keyMem ∧ nd.start.state.memory.AgreeOn 0x80 0x280
     (positionInputMemory (liquidityPoolMemory keyMem F.start.context.calldata) (Nat.toU256 0x1c0) F.start.context.caller
       p.tickLower p.tickUpper p.liquidityDelta (calldataWord F.start.context.calldata 100) p.salt)
+  length : len.toNat < 2^64
 
 /-- The nonzero path's tick writes end in the shared entry state. -/
 theorem TicksWrittenAt.entry {F nU nd : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams}
     {gross net grossU netU off len : U256} {Wi W2 W3 : World}
     (h : TicksWrittenAt F nU nd pool p gross net grossU netU off len Wi W2 W3) : InsideEntryAt F nd pool p off len := by
   obtain ⟨keyMem, decoded, kept⟩ := h.upper.positionMemory
-  refine ⟨h.path, h.run, h.context, h.stack, h.free, keyMem, decoded, ?_⟩
+  refine ⟨h.path, h.run, h.context, h.stack, h.free, ⟨keyMem, decoded, ?_⟩, h.upper.length⟩
   refine (Memory.agreeOn_mono h.memory (by decide) (by decide)).trans ?_
   refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans ?_
   refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans ?_
@@ -161,9 +162,9 @@ theorem manager_modifyLiquidity_zero_entry {F m : Frame.Run.Node}
     let key := V4.Proof.frameKey F
     let p := liquidityInputParams F.start.context.calldata
     ∃ nd off len, InsideEntryAt F nd key p off len ∧ nd.start.state.world = F.start.state.world := by
-  obtain ⟨_, _, _, _, nx, z, len, off, keyMem, choice, pre, run, cx, world, _, stack, decoded, kept, fp⟩ :=
+  obtain ⟨_, _, _, _, nx, z, len, off, keyMem, choice, pre, run, cx, world, small, stack, decoded, kept, fp⟩ :=
     manager_modifyLiquidity_tick_lookup frame finish sized entry member bound skip
   obtain rfl : z = true := choice.mpr zero
-  exact ⟨nx, off, len, ⟨pre, run, cx, stack, fp, keyMem, decoded, kept⟩, world⟩
+  exact ⟨nx, off, len, ⟨pre, run, cx, stack, fp, ⟨keyMem, decoded, kept⟩, small⟩, world⟩
 
 end Blanc.Lift.UniswapV4.PoolManager

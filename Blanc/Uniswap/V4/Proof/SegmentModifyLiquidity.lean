@@ -26,8 +26,8 @@ change) has at most two segments:
 The body's store writes are the refinement statement `ModifyLiquidityRefines`: the ghost the
 segment carries to the join, with the book lowered by the side of the caller's delta, the
 manager's transient words unchanged, persistent writes at typed store addresses and nonzero
-prices kept. The after-hook walk asks for a hook-data length below `2^63`
-(`ModifyLiquidityAfterHookFits`).
+prices kept. The after-hook walk's hook-data length is the decoder's, below `2^64`
+(`InsideEntryAt.length`).
 
 A frame whose before hook runs has its entry segment from `manager_modifyLiquidity_before_segment`.
 Its segments after the hook call resume into the position body with a record allocated above the
@@ -245,14 +245,6 @@ def ModifyLiquidityRefines : Prop :=
         (∀ key, poolPre key ∈ S ++ segPreN F m → sqrtPrice (nodeWorldN F) key ≠ 0 →
           sqrtPrice (nodeWorldN nj) key ≠ 0)
 
-/-- **The after-hook walk's length premise.** The hook data of a frame's walk to the join is below
-`2^63` bytes, as `LiquidityJoinAt.afterHook_call` asks. The decoder checks only `2^64`, and
-`FrameSized` bounds the calldata by `2^128`, so this is owed by the walk (or a tighter size
-premise). -/
-def ModifyLiquidityAfterHookFits (F : Frame.Run.Node) : Prop :=
-  ∀ (ne nf nj : Frame.Run.Node) (p : ModifyLiquidityParams) (off len liq c0 c1 x y z pd : U256) (Wf Wc : World),
-    LiquidityJoinAt F ne nf nj (frameKey F) p off len liq c0 c1 x y z pd Wf Wc → len.toNat < 2 ^ 63
-
 /-- **The segments after an enabled before hook.** For a frame whose hook is not the caller and
 has the before flag for the change, every segment that resumes from a call obeys the segment
 rule. The walk from the hook's return to the delta join is not yet proved: the position record is
@@ -288,7 +280,7 @@ private theorem frameKey_distinct {F n : Frame.Run.Node} {T : List Bytes} {G : G
 /-- **The first segment of a frame that skips the before hook**: from the entry to the after-hook
 call, or to the return when no after hook runs. -/
 theorem modifyLiquidity_skip_entry_segment {F m : Frame.Run.Node} {S : List Bytes} {G : Ghost}
-    (refine : ModifyLiquidityRefines) (fits : ModifyLiquidityAfterHookFits F)
+    (refine : ModifyLiquidityRefines)
     (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true) (static : AllStaticProtectedKept F)
     (sized : FrameSized F) (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
     (skip : (frameKey F).hooks = F.start.context.caller ∨ (UniswapV4.PoolManager.calldataWord F.start.context.calldata 132).and
@@ -317,7 +309,7 @@ theorem modifyLiquidity_skip_entry_segment {F m : Frame.Run.Node} {S : List Byte
       ((Mf.wordAt 0x120).and mask160W).and (liquidityAfterFlag (Mf.wordAt 0x180)) ≠ 0
   · obtain ⟨site, sp, out, hookDelta, callerDelta, resumed, last, toSite, atWorld, spawn, _, _, value, _, packet,
         nextSite, _, tail, ret, _, _, _, _, _, _, which⟩ :=
-      J.afterHook_call finished ahead finish.2.1 frame.noStateGas (fits _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ J) called
+      J.afterHook_call finished ahead finish.2.1 frame.noStateGas called
     have siteCall := (callNode_resumed_kind spawn nextSite).1
     have atSite : m = site := by
       rcases which with here | atLast
@@ -382,7 +374,7 @@ and posts the hook's delta and the caller's up to the return. A frame with no af
 no such segment. -/
 theorem modifyLiquidity_skip_after_segment {F n m c : Frame.Run.Node} {prev : Option Frame.Run.Node}
     {S : List Bytes} {G : Ghost}
-    (refine : ModifyLiquidityRefines) (fits : ModifyLiquidityAfterHookFits F)
+    (refine : ModifyLiquidityRefines)
     (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true) (static : AllStaticProtectedKept F)
     (sized : FrameSized F) (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
     (skip : (frameKey F).hooks = F.start.context.caller ∨ (UniswapV4.PoolManager.calldataWord F.start.context.calldata 132).and
@@ -426,7 +418,7 @@ theorem modifyLiquidity_skip_after_segment {F n m c : Frame.Run.Node} {prev : Op
     exact (notLast ret).elim
   obtain ⟨site, sp, out, hookDelta, callerDelta, resumed, last, toSite, atWorld, spawn, _, _, _, _, packet,
       nextSite, _, tail, ret, posted, _, _, sum, _, _, which⟩ :=
-    J.afterHook_call finished cAhead cBound frame.noStateGas (fits _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ J) called
+    J.afterHook_call finished cAhead cBound frame.noStateGas called
   have isSite : c = site := which.resolve_right (fun atLast => notLast (atLast ▸ ret))
   subst isSite
   obtain ⟨transient, -⟩ := refine F ne nf nj _ off len liq c0 c1 x y z pd Wf Wc frame finished static sized sel J
@@ -496,25 +488,24 @@ theorem modifyLiquidity_skip_after_segment {F n m c : Frame.Run.Node} {prev : Op
 /-! ## Every segment -/
 
 /-- **Every finished `PoolManager.modifyLiquidity` frame satisfies `SegmentRulesAt F`**, given the
-body's store refinement (`ModifyLiquidityRefines`), the after-hook walk's length premise
-(`ModifyLiquidityAfterHookFits`) and the segments after an enabled before hook
+body's store refinement (`ModifyLiquidityRefines`) and the segments after an enabled before hook
 (`ModifyLiquidityResumeRules`). A frame that skips the before hook has its entry segment
 (`modifyLiquidity_skip_entry_segment`) and the segment after its after-hook call
 (`modifyLiquidity_skip_after_segment`); a frame whose before hook runs has its entry segment from
 `manager_modifyLiquidity_before_segment`. -/
 theorem segmentRulesAt_modifyLiquidity_of {F : Frame.Run.Node} (refine : ModifyLiquidityRefines)
-    (fits : ModifyLiquidityAfterHookFits F) (resume : ModifyLiquidityResumeRules F)
+    (resume : ModifyLiquidityResumeRules F)
     (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda) : SegmentRulesAt F := by
   intro S prev n m G frame finished static sized start finish prior keep keepPrice starts code apart fresh parse rel
   have member : m ∈ Frame.Run.spine F.run := mem_spine_trans start.mem finish.1
   obtain ⟨_, _, _, skipped | ⟨other, enabled, _⟩⟩ :=
     manager_modifyLiquidity_firstChild frame finished sized sel member finish.2.1
   · rcases start with ⟨rfl, rfl⟩ | ⟨c, hprev, cInF, ran, next⟩ | ⟨hprev, nInF, done⟩
-    · exact modifyLiquidity_skip_entry_segment refine fits frame finished static sized sel skipped.1 finish prior
+    · exact modifyLiquidity_skip_entry_segment refine frame finished static sized sel skipped.1 finish prior
         keepPrice apart fresh parse rel
-    · exact modifyLiquidity_skip_after_segment refine fits frame finished static sized sel skipped.1 hprev cInF
+    · exact modifyLiquidity_skip_after_segment refine frame finished static sized sel skipped.1 hprev cInF
         (Or.inl ⟨ran, next⟩) finish prior keep keepPrice code apart fresh parse rel
-    · exact modifyLiquidity_skip_after_segment refine fits frame finished static sized sel skipped.1 hprev nInF
+    · exact modifyLiquidity_skip_after_segment refine frame finished static sized sel skipped.1 hprev nInF
         (Or.inr ⟨done, rfl⟩) finish prior keep keepPrice code apart fresh parse rel
   · by_cases entry : prev = none
     · have atEntry : n = F := by
