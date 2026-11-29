@@ -365,6 +365,25 @@ theorem neg_u256_toInt_of_lt {a : U256} (ha : a.toNat < 2 ^ 127) :
     rw [ite_eq_right (by omega), hnat]
     omega
 
+/-- A delta preimage names its account and currency. -/
+theorem deltaPre_inj {x c y d : Address} (heq : deltaPre x c = deltaPre y d) : x = y ∧ c = d := by
+  have hd32 : (deltaPre x c).drop 32 = (deltaPre y d).drop 32 := congrArg (·.drop 32) heq
+  have ht32 : (deltaPre x c).take 32 = (deltaPre y d).take 32 := congrArg (·.take 32) heq
+  unfold deltaPre at hd32 ht32
+  rw [List.drop_left' (addrWord_length _), List.drop_left' (addrWord_length _)] at hd32
+  rw [List.take_left' (addrWord_length _), List.take_left' (addrWord_length _)] at ht32
+  constructor
+  · have := congrArg (wordAt · 0) ht32
+    unfold addrWord at this
+    rw [← List.append_nil x.toU256.toBytes, wordAt_toBytes_append,
+      ← List.append_nil y.toU256.toBytes, wordAt_toBytes_append] at this
+    rw [← toAddress_toU256 x, ← toAddress_toU256 y, U256.toNat_inj _ _ this]
+  · have := congrArg (wordAt · 0) hd32
+    unfold addrWord at this
+    rw [← List.append_nil c.toU256.toBytes, wordAt_toBytes_append,
+      ← List.append_nil d.toU256.toBytes, wordAt_toBytes_append] at this
+    rw [← toAddress_toU256 c, ← toAddress_toU256 d, U256.toNat_inj _ _ this]
+
 /-- A checked signed posting changes the touched delta sum by precisely its signed
 increment for the posted currency. -/
 theorem accountDelta_signed_sum {T : List Bytes} (apart : PreApart (T ++ constantPres))
@@ -390,26 +409,8 @@ theorem accountDelta_signed_sum {T : List Bytes} (apart : PreApart (T ++ constan
       unfold deltaAccountsOf at hx
       obtain ⟨y, hy, hpre, hx_eq⟩ := mem_filterMap_ite (List.mem_dedup.mp hx)
       have hy' : deltaPre x c ∈ T := by rw [← hx_eq, hpre]; exact hy
-      have hne_pre : deltaPre x c ≠ deltaPre caller cur := by
-        intro heq
-        have hd32 : (deltaPre x c).drop 32 = (deltaPre caller cur).drop 32 := congrArg (·.drop 32) heq
-        have ht32 : (deltaPre x c).take 32 = (deltaPre caller cur).take 32 := congrArg (·.take 32) heq
-        unfold deltaPre at hd32 ht32
-        rw [List.drop_left' (addrWord_length _), List.drop_left' (addrWord_length _)] at hd32
-        rw [List.take_left' (addrWord_length _), List.take_left' (addrWord_length _)] at ht32
-        have hce : c = cur := by
-          have := congrArg (wordAt · 0) hd32
-          unfold addrWord at this
-          rw [← List.append_nil c.toU256.toBytes, wordAt_toBytes_append,
-            ← List.append_nil cur.toU256.toBytes, wordAt_toBytes_append] at this
-          rw [← toAddress_toU256 c, ← toAddress_toU256 cur, U256.toNat_inj _ _ this]
-        have hxe : x = caller := by
-          have := congrArg (wordAt · 0) ht32
-          unfold addrWord at this
-          rw [← List.append_nil x.toU256.toBytes, wordAt_toBytes_append,
-            ← List.append_nil caller.toU256.toBytes, wordAt_toBytes_append] at this
-          rw [← toAddress_toU256 x, ← toAddress_toU256 caller, U256.toNat_inj _ _ this]
-        exact hneq.elim (fun h => h hce.symm) (fun h => h hxe)
+      have hne_pre : deltaPre x c ≠ deltaPre caller cur := fun heq =>
+        hneq.elim (fun h => h (deltaPre_inj heq).2.symm) (fun h => h (deltaPre_inj heq).1)
       have hd : hashSlot (deltaPre x c) 0 ≠ hashSlot (deltaPre caller cur) 0 :=
         hashSlot_ne_of_preApart apart (List.mem_append_left _ hy') (List.mem_append_left _ hwritten)
           (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide)) (Or.inl hne_pre)
@@ -451,6 +452,35 @@ theorem accountDelta_signed_sum {T : List Bytes} (apart : PreApart (T ++ constan
       ring
     · rw [ite_eq_right hcur, add_zero]
       exact congrArg List.sum (List.map_congr_left fun x hx => congrArg Int.cast (bunchanged x hx (Or.inl hcur)))
+
+/-- **One checked posting, read at one listed delta**: the posted account's delta in the posted
+currency moves by the signed amount, every other listed delta stays. -/
+theorem deltaPosting_point {T : List Bytes} (apart : PreApart (T ++ constantPres))
+    {caller cur : Address} {a : U256} {w w' : World}
+    (hmem : a ≠ 0 → deltaPre caller cur ∈ T)
+    (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) a w w')
+    {x c : Address} (hx : deltaPre x c ∈ T) :
+    delta w' x c = delta w x c + if x = caller ∧ c = cur then a.toInt else 0 := by
+  by_cases h0 : a = 0
+  · subst a
+    unfold delta
+    rw [deltaPosting_zero hs (hashSlot_lt _ _), show (0 : U256).toInt = 0 from rfl, ite_self, add_zero]
+  by_cases he : x = caller ∧ c = cur
+  · obtain ⟨rfl, rfl⟩ := he
+    rw [ite_eq_left ⟨rfl, rfl⟩]
+    unfold delta
+    show Blanc.CL.wrapI 256 ((w'.transientStorage.getD manager Storage.empty).get (Nat.toU256 _)).toNat =
+      Blanc.CL.wrapI 256 ((w.transientStorage.getD manager Storage.empty).get (Nat.toU256 _)).toNat + a.toInt
+    rw [← deltaSlotU256_eq, hs.slotVal, wrapI_256_eq_toInt, wrapI_256_eq_toInt, hs.intAdd]
+  · rw [ite_eq_right he, add_zero]
+    have hne_pre : deltaPre x c ≠ deltaPre caller cur := fun heq => he (deltaPre_inj heq)
+    have hd : hashSlot (deltaPre x c) 0 ≠ hashSlot (deltaPre caller cur) 0 :=
+      hashSlot_ne_of_preApart apart (List.mem_append_left _ hx) (List.mem_append_left _ (hmem h0))
+        (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide)) (Or.inl hne_pre)
+    have hc : hashSlot (deltaPre x c) 0 ≠ countSlot :=
+      deltaSlot_ne_constantSlot apart hx (by decide) slotOffsets_max_mem
+    unfold delta
+    rw [deltaPosting_other hs (hashSlot_lt _ _) hd hc]
 
 theorem deltaPosting_deltaSum {T : List Bytes} (apart : PreApart (T ++ constantPres))
     {caller cur : Address} {a : U256} {w w' : World}

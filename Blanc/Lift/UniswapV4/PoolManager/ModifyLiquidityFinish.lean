@@ -8,7 +8,7 @@ import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityTail
 the skipped after hook (`liquidity_afterSkip_walk`) and the posting tail
 (`liquidityTail_posted`): from the delta join, a frame whose hook is the caller or lacks the after
 flag makes no further call, posts the caller's delta (the principal plus the fees, both halves
-checked `int128` sums) to the caller, and returns.
+checked `int128` sums) to the caller, and returns the caller's delta and the fees (`LiquidityPosted.returns`).
 -/
 
 namespace Blanc.Lift.UniswapV4.PoolManager
@@ -43,7 +43,7 @@ theorem liquidity_join_afterSkip_finish {F nf nj m : Frame.Run.Node} {pool : V4.
     let fees := feesDeltaWord c0 c1
     ∃ first, QuietPrefix nj first ∧ QuietPrefix nj m ∧ SFunc.RunSpine cert m (.last .return_) none ∧
       LiquidityPosted F.start.context first m nj.start.state.world (Mf.wordAt 0x120).toAddress (Mf.wordAt 0xa0)
-        (Mf.wordAt 0xc0) 0 (joinDeltaWord pd fees) ∧
+        (Mf.wordAt 0xc0) 0 (joinDeltaWord pd fees) fees True ∧
       Blanc.CL.toInt128 (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
           fees.arithmeticShiftRight (Bytes.toU256 [128]).toNat).toInt =
         some (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
@@ -61,7 +61,7 @@ theorem liquidity_join_afterSkip_finish {F nf nj m : Frame.Run.Node} {pool : V4.
   have finishJ : Frame.rawFinished nj.exit = true := sameExit ▸ finish
   let G := ∃ first, QuietPrefix nj first ∧ QuietPrefix nj m ∧ SFunc.RunSpine cert m (.last .return_) none ∧
       LiquidityPosted F.start.context first m nj.start.state.world (Mf.wordAt 0x120).toAddress (Mf.wordAt 0xa0)
-        (Mf.wordAt 0xc0) 0 (joinDeltaWord pd fees) ∧
+        (Mf.wordAt 0xc0) 0 (joinDeltaWord pd fees) fees True ∧
       Blanc.CL.toInt128 (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
           fees.arithmeticShiftRight (Bytes.toU256 [128]).toNat).toInt =
         some (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
@@ -79,6 +79,7 @@ theorem liquidity_join_afterSkip_finish {F nf nj m : Frame.Run.Node} {pool : V4.
     refine liquidityAfterSkip_toFinish finishJ hs hc hst hm hw
       (by rw [word 0x180 (by decide) (by omega)]; exact skip) ?_
     intro first q qm ret posted
+    replace posted := posted.weaken (ok' := True) fun _ => ⟨f, (word 0x40 (by decide) (by omega)).trans freeF, by omega⟩
     rw [word 0x120 (by decide) (by omega), word 0xa0 (by decide) (by omega),
       word 0xc0 (by decide) (by omega)] at posted
     exact ⟨first, q, qm, ret, posted, cast0, cast1⟩
@@ -96,7 +97,7 @@ theorem LiquidityJoinAt.afterSkip_finish {F ne nf nj m : Frame.Run.Node} {pool :
     let fees := feesDeltaWord c0 c1
     ∃ first, QuietPrefix nj first ∧ QuietPrefix nj m ∧ SFunc.RunSpine cert m (.last .return_) none ∧
       LiquidityPosted F.start.context first m nj.start.state.world (Mf.wordAt 0x120).toAddress (Mf.wordAt 0xa0)
-        (Mf.wordAt 0xc0) 0 (joinDeltaWord pd fees) ∧
+        (Mf.wordAt 0xc0) 0 (joinDeltaWord pd fees) fees True ∧
       Blanc.CL.toInt128 (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
           fees.arithmeticShiftRight (Bytes.toU256 [128]).toNat).toInt =
         some (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
@@ -120,7 +121,7 @@ theorem LiquidityJoinAtB.afterSkip_finish {F ne nf nj m : Frame.Run.Node} {pool 
     let fees := feesDeltaWord c0 c1
     ∃ first, QuietPrefix nj first ∧ QuietPrefix nj m ∧ SFunc.RunSpine cert m (.last .return_) none ∧
       LiquidityPosted F.start.context first m nj.start.state.world (Mf.wordAt 0x120).toAddress (Mf.wordAt 0xa0)
-        (Mf.wordAt 0xc0) 0 (joinDeltaWord pd fees) ∧
+        (Mf.wordAt 0xc0) 0 (joinDeltaWord pd fees) fees True ∧
       Blanc.CL.toInt128 (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
           fees.arithmeticShiftRight (Bytes.toU256 [128]).toNat).toInt =
         some (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +

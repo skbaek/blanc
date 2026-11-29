@@ -31,8 +31,8 @@ theorem deltaSlotU256_toAddress (target c : U256) :
 /-- **The tail's postings as a chain.** For a segment `n … last` through the tail's first node, the
 four steps are a chain of postings, each nonzero one listed in the segment's extended list. -/
 theorem LiquidityPosted.postings {ctx : CallContext} {first last n : Frame.Run.Node} {W : World}
-    {hook : Address} {c0 c1 hookDelta callerDelta : U256} {T : List Bytes}
-    (posted : LiquidityPosted ctx first last W hook c0 c1 hookDelta callerDelta)
+    {hook : Address} {c0 c1 hookDelta callerDelta fees : U256} {ok : Prop} {T : List Bytes}
+    (posted : LiquidityPosted ctx first last W hook c0 c1 hookDelta callerDelta fees ok)
     (recipient : ctx.recipient = manager) (inFrame : first ∈ Frame.Run.spine n.run)
     (bound : (IsCallNode last || IsFinishNode last) = true)
     (apart : PreApart (T ++ segPreN n last ++ constantPres)) :

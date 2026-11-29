@@ -1,5 +1,6 @@
 import Blanc.Lift.UniswapV4.PoolManager.AccountDeltaCall
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityDelta
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityReturn
 
 /-!
 # The end of `modifyLiquidity`: posting the hook's delta and the caller's, and the return
@@ -9,7 +10,10 @@ manager's `modifyLiquidity` posts the hook's delta to the hook when it is nonzer
 (`t_184e_c21`, `t_186c_c21`, `t_1892_c21`), posts the caller's delta to the caller
 (`t_1857_c22`), and returns the caller's delta and the fees accrued (`t_1860_c22`). This module
 follows those blocks on the actual spine with `accountPoolDelta_posting`, and composes them with
-the skipped after hook (`liquidity_afterSkip_walk`).
+the skipped after hook (`liquidity_afterSkip_walk`). It also records the node `pn` entering the
+caller's posting block `t_1857_c22`: the hook's posting runs from the tail's world to `pn`'s, the
+caller's from `pn`'s to the return's, and the return's output is the caller's delta and the fees
+(`liquidityReturn_out`) whenever the free pointer leaves room (`ok`).
 -/
 
 namespace Blanc.Lift.UniswapV4.PoolManager
@@ -22,9 +26,15 @@ currencies, then the caller's (a zero amount is the step from a world to itself)
 amount has its delta preimage hashed in every segment through `first` that ends at `last`. The
 slot premises ask only that a nonzero amount's delta slot is not the count slot. The halves are
 read as the manager posts them: the high half by an arithmetic shift, the low half by sign
-extension. -/
+extension.
+
+`post` names the node `pn` between the two postings: it runs the caller's posting block
+`t_1857_c22` in the context `ctx` with the fees word `fees` and the caller's delta on its stack,
+the hook's two steps lead from `W` to its world and the caller's two from its world to `last`'s.
+`returns`: under `ok` (the producer's condition that the free pointer leaves room for the
+output), a finishing `last` returns the caller's delta followed by `fees`. -/
 structure LiquidityPosted (ctx : CallContext) (first last : Frame.Run.Node) (W : World) (hook : Address)
-    (c0 c1 hookDelta callerDelta : U256) : Prop where
+    (c0 c1 hookDelta callerDelta fees : U256) (ok : Prop) : Prop where
   hashed : ∀ n, first ∈ Frame.Run.spine n.run → (IsCallNode last || IsFinishNode last) = true →
     (hookDelta.arithmeticShiftRight (Bytes.toU256 [128]).toNat ≠ 0 →
         V4.deltaPre hook c0.toAddress ∈ V4.Proof.segPreN n last) ∧
@@ -47,6 +57,35 @@ structure LiquidityPosted (ctx : CallContext) (first last : Frame.Run.Node) (W :
         (callerDelta.arithmeticShiftRight (Bytes.toU256 [128]).toNat) w2 w3 ∧
       DonateTStoreStep ctx.recipient (deltaSlotU256 ctx.caller.toU256 c1) ((Bytes.toU256 [15]).signextend callerDelta) w3
         last.start.state.world
+  post : ∃ pn, QuietPrefix first pn ∧ QuietPrefix pn last ∧ SFunc.RunSpine cert pn t_1857_c22 none ∧
+    pn.start.context = ctx ∧
+    (∃ j s0 rest, pn.start.state.stack = j :: Nat.toU256 0xa0 :: Bytes.toU256 [0x18, 0x60] :: fees ::
+      callerDelta :: Bytes.toU256 [0x40] :: s0 :: rest) ∧
+    ((hookDelta.arithmeticShiftRight (Bytes.toU256 [128]).toNat ≠ 0 →
+        deltaSlotU256 hook.toU256 c0 ≠ countSlotU256) →
+      ((Bytes.toU256 [15]).signextend hookDelta ≠ 0 → deltaSlotU256 hook.toU256 c1 ≠ countSlotU256) →
+      ∃ w1, DonateTStoreStep ctx.recipient (deltaSlotU256 hook.toU256 c0)
+          (hookDelta.arithmeticShiftRight (Bytes.toU256 [128]).toNat) W w1 ∧
+        DonateTStoreStep ctx.recipient (deltaSlotU256 hook.toU256 c1) ((Bytes.toU256 [15]).signextend hookDelta) w1
+          pn.start.state.world) ∧
+    ((callerDelta.arithmeticShiftRight (Bytes.toU256 [128]).toNat ≠ 0 →
+        deltaSlotU256 ctx.caller.toU256 c0 ≠ countSlotU256) →
+      ((Bytes.toU256 [15]).signextend callerDelta ≠ 0 → deltaSlotU256 ctx.caller.toU256 c1 ≠ countSlotU256) →
+      ∃ w3, DonateTStoreStep ctx.recipient (deltaSlotU256 ctx.caller.toU256 c0)
+          (callerDelta.arithmeticShiftRight (Bytes.toU256 [128]).toNat) pn.start.state.world w3 ∧
+        DonateTStoreStep ctx.recipient (deltaSlotU256 ctx.caller.toU256 c1) ((Bytes.toU256 [15]).signextend callerDelta)
+          w3 last.start.state.world)
+  returns : ok → ∀ out sf, last.exit = .ok (.finished out sf) → out = callerDelta.toBytes ++ fees.toBytes
+
+/-- A weaker producer condition. -/
+theorem LiquidityPosted.weaken {ctx : CallContext} {first last : Frame.Run.Node} {W : World} {hook : Address}
+    {c0 c1 hookDelta callerDelta fees : U256} {ok ok' : Prop}
+    (h : LiquidityPosted ctx first last W hook c0 c1 hookDelta callerDelta fees ok) (imp : ok' → ok) :
+    LiquidityPosted ctx first last W hook c0 c1 hookDelta callerDelta fees ok' :=
+  ⟨h.hashed, h.steps, h.post, fun o => h.returns (imp o)⟩
+
+/-- The free pointer at `0x40` of `M` leaves room for the two returned words. -/
+def ReturnRoom (M : Memory) : Prop := ∃ P, M.wordAt 0x40 = Nat.toU256 P ∧ P + 64 < 2 ^ 256
 
 private def liquidityPoolDeltaHelpers (i : Nat) : Bool := [129, 157, 173, 193].contains i
 
@@ -85,14 +124,15 @@ private theorem liquidityPoolDelta_returns {call : Frame.Run.Node} {endN : Optio
 delta and the caller's on the stack and the key record at `0xa0` (its hook word at `0x120`), a
 finished frame runs with no further call to its `RETURN`, having posted both deltas. -/
 theorem liquidityTail_posted {nd : Frame.Run.Node} {ctx : CallContext} {M : Memory} {W : World}
-    {hookDelta callerDelta r1 fees x40 s0 : U256} {rest : List U256} {out : Bytes} {sf : Frame.State}
+    {hookDelta callerDelta fees s0 : U256} {rest : List U256} {out : Bytes} {sf : Frame.State}
     (run : SFunc.RunSpine cert nd t_184e_c21 none) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = hookDelta :: callerDelta :: r1 :: fees :: Nat.toU256 0xa0 :: x40 :: s0 :: rest)
+    (hst : nd.start.state.stack = hookDelta :: callerDelta :: Bytes.toU256 [0x18, 0x60] :: fees ::
+      Nat.toU256 0xa0 :: Bytes.toU256 [0x40] :: s0 :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
     (finished : nd.exit = .ok (.finished out sf)) :
     ∃ last, QuietPrefix nd last ∧ SFunc.RunSpine cert last (.last .return_) none ∧
       LiquidityPosted ctx nd last W (M.wordAt 0x120).toAddress (M.wordAt 0xa0) (M.wordAt 0xc0)
-        hookDelta callerDelta := by
+        hookDelta callerDelta fees (ReturnRoom M) := by
   let hook := (M.wordAt 0x120).toAddress
   let c0 := M.wordAt 0xa0
   let c1 := M.wordAt 0xc0
@@ -101,7 +141,7 @@ theorem liquidityTail_posted {nd : Frame.Run.Node} {ctx : CallContext} {M : Memo
   have key0 : (Nat.toU256 0xa0).toNat = 0xa0 := by decide
   have key1 : (Nat.toU256 0xa0).toNat + 32 = 0xc0 := by decide
   let G := ∃ last, QuietPrefix nd last ∧ SFunc.RunSpine cert last (.last .return_) none ∧
-    LiquidityPosted ctx nd last W hook c0 c1 hookDelta callerDelta
+    LiquidityPosted ctx nd last W hook c0 c1 hookDelta callerDelta fees (ReturnRoom M)
   let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
   let R := WithQuietPrefix nd (fun _ _ => G)
   have exitAt {x : Frame.Run.Node} (path : QuietPrefix nd x) : x.exit = .ok (.finished out sf) := by
@@ -110,7 +150,8 @@ theorem liquidityTail_posted {nd : Frame.Run.Node} {ctx : CallContext} {M : Memo
   -- the caller's posting and the return, from the hook's part
   have callerPart {x : Frame.Run.Node} {j : U256} {N : Memory}
       (hs : SFunc.RunSpine cert x t_1857_c22 none) (hc : x.start.context = ctx)
-      (hst : x.start.state.stack = j :: Nat.toU256 0xa0 :: r1 :: fees :: callerDelta :: x40 :: s0 :: rest)
+      (hst : x.start.state.stack = j :: Nat.toU256 0xa0 :: Bytes.toU256 [0x18, 0x60] :: fees :: callerDelta ::
+        Bytes.toU256 [0x40] :: s0 :: rest)
       (hm : x.start.state.memory.ByteEq N) (kept : ∀ j, 64 ≤ j → N.byteAt j = M.byteAt j)
       (hashed : ∀ n m, nd ∈ Frame.Run.spine n.run → m ∈ Frame.Run.spine x.run →
         (IsCallNode m || IsFinishNode m) = true →
@@ -125,6 +166,9 @@ theorem liquidityTail_posted {nd : Frame.Run.Node} {ctx : CallContext} {M : Memo
           DonateTStoreStep ctx.recipient (deltaSlotU256 hook.toU256 c1) ((Bytes.toU256 [15]).signextend hookDelta) w1
             x.start.state.world) (toX : QuietPrefix nd x) : G := by
     have hw : x.start.state.world = x.start.state.world := rfl
+    have xRun := hs
+    have xStack := hst
+    have xCtx := hc
     let Rx := WithQuietPrefix x (fun _ _ => G)
     refine (show Rx x none from ?_) (.refl x)
     dsimp only [t_1857_c22] at hs
@@ -143,6 +187,13 @@ theorem liquidityTail_posted {nd : Frame.Run.Node} {ctx : CallContext} {M : Memo
     rw [word1] at hash1 posted
     have toInner := path.trans enter
     have toMid := toInner.trans through
+    have retMid : ReturnRoom M → ∀ out sf, mid.exit = .ok (.finished out sf) →
+        out = callerDelta.toBytes ++ fees.toBytes := by
+      rintro ⟨P, free, room⟩ out sf ex
+      refine liquidityReturn_out (M := mid.start.state.memory) (P := P) cont
+        (by rw [midStack]; rfl) (Memory.ByteEq.refl _) ?_ room ex
+      rw [← free]
+      exact Memory.wordAt_eq_of_agreeOn fun j lo _ => (midMem j (by omega)).trans (kept j (by omega))
     clear hs hc hst hm
     let Rm := WithQuietPrefix mid (fun _ _ => G)
     have final : Rm mid none := by
@@ -154,7 +205,11 @@ theorem liquidityTail_posted {nd : Frame.Run.Node} {ctx : CallContext} {M : Memo
       dsimp only [t_1860_c22] at hs
       step_spine_all
       intro done
-      refine ⟨_, toX.trans (toMid.trans done), hs, fun n inFrame bound => ?_, fun apart0 apart1 apart2 apart3 => ?_⟩
+      obtain ⟨_, sameExit, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine mid _).mpr
+        (done.suffix.subset (spine_self_mem _))
+      refine ⟨_, toX.trans (toMid.trans done), hs, fun n inFrame bound => ?_, fun apart0 apart1 apart2 apart3 => ?_,
+        ⟨x, toX, toMid.trans done, xRun, xCtx, ⟨j, s0, rest, xStack⟩, steps, fun apart2 apart3 => ?_⟩,
+        fun room out sf ex => retMid room out sf (sameExit.symm.trans ex)⟩
       · have atInner : inner ∈ Frame.Run.spine n.run :=
           mem_spine_trans inFrame ((toX.trans toInner).suffix.subset (spine_self_mem inner))
         obtain ⟨hook0, hook1⟩ := hashed n _ inFrame ((toMid.trans done).suffix.subset (spine_self_mem _)) bound
@@ -163,6 +218,8 @@ theorem liquidityTail_posted {nd : Frame.Run.Node} {ctx : CallContext} {M : Memo
       · obtain ⟨w1, s0, s1⟩ := steps apart0 apart1
         obtain ⟨w3, s2, s3⟩ := posted apart2 apart3
         exact ⟨w1, _, w3, s0, s1, s2, hw ▸ s3⟩
+      · obtain ⟨w3, s2, s3⟩ := posted apart2 apart3
+        exact ⟨w3, s2, hw ▸ s3⟩
     exact final (.refl mid)
   have reach : R nd none := by
     have hs := run
@@ -241,14 +298,15 @@ theorem spine_of_runSpine_last {nd : Frame.Run.Node} {l : HaltOp}
 toward a call or finish `m` of the frame reaches `m` at the frame's `RETURN`, having posted the
 hook's delta and the caller's from the node it starts at. -/
 theorem liquidityTail_toFinish {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {M : Memory}
-    {W : World} {hookDelta callerDelta r1 fees x40 s0 : U256} {rest : List U256}
+    {W : World} {hookDelta callerDelta fees s0 : U256} {rest : List U256}
     (finish : Frame.rawFinished F.exit = true)
     (hs : SFunc.RunSpine cert nd t_184e_c21 none) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = hookDelta :: callerDelta :: r1 :: fees :: Nat.toU256 0xa0 :: x40 :: s0 :: rest)
+    (hst : nd.start.state.stack = hookDelta :: callerDelta :: Bytes.toU256 [0x18, 0x60] :: fees ::
+      Nat.toU256 0xa0 :: Bytes.toU256 [0x40] :: s0 :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
     (k : ∀ first, QuietPrefix F first → QuietPrefix F m → SFunc.RunSpine cert m (.last .return_) none →
       LiquidityPosted ctx first m W (M.wordAt 0x120).toAddress (M.wordAt 0xa0) (M.wordAt 0xc0)
-        hookDelta callerDelta → G) :
+        hookDelta callerDelta fees (ReturnRoom M) → G) :
     SwapInputWalk F m G nd none := by
   intro pre loc ahead bound
   obtain ⟨_, _, fin⟩ := exit_of_spine_finished finish loc
@@ -263,16 +321,18 @@ theorem liquidityTail_toFinish {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallC
 toward a call or finish `m` reaches `m` at the frame's `RETURN`, having posted a zero hook delta
 and the caller's delta `delta`. -/
 theorem liquidityAfterSkip_toFinish {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {M : Memory}
-    {W : World} {d hooks delta fees off len ret r1 fees' x40 s0 : U256} {rest : List U256}
+    {W : World} {d hooks delta fees off len ret fees' s0 : U256} {rest : List U256}
     (finish : Frame.rawFinished F.exit = true)
     (hs : SFunc.RunSpine cert nd (.callNext 167 t_184e_c21) none) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = d :: hooks.and mask160W :: Nat.toU256 0xa0 :: Nat.toU256 0x140 :: delta ::
-      fees :: off :: len :: ret :: r1 :: fees' :: Nat.toU256 0xa0 :: x40 :: s0 :: rest)
+      fees :: off :: len :: ret :: Bytes.toU256 [0x18, 0x60] :: fees' :: Nat.toU256 0xa0 :: Bytes.toU256 [0x40] ::
+      s0 :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
     (skip : ctx.caller.toU256 = hooks.and mask160W ∨
       (hooks.and mask160W).and (liquidityAfterFlag (M.wordAt 0x180)) = 0)
     (k : ∀ first, QuietPrefix F first → QuietPrefix F m → SFunc.RunSpine cert m (.last .return_) none →
-      LiquidityPosted ctx first m W (M.wordAt 0x120).toAddress (M.wordAt 0xa0) (M.wordAt 0xc0) 0 delta → G) :
+      LiquidityPosted ctx first m W (M.wordAt 0x120).toAddress (M.wordAt 0xa0) (M.wordAt 0xc0) 0 delta fees'
+        (ReturnRoom M) → G) :
     SwapInputWalk F m G nd none := by
   intro pre
   have quiet : OpQuiet nd.start.getOp = true := by
