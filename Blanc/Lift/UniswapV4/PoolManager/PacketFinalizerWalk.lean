@@ -1,3 +1,5 @@
+import Blanc.Lift.ShuffleInputs
+import Blanc.Lift.WordInputs
 import Blanc.Lift.UniswapV4.PoolManager.CallSites
 
 /-! # The packet finalizer before the allocation call -/
@@ -48,11 +50,11 @@ theorem packetFinalizer_allocation {F caller allocation : Frame.Run.Node}
     (hc : caller ∈ Frame.Run.spine F.run) (callerPc : caller.start.pc = 0x391a)
     (entered : caller.parentNext = some allocation) :
     ∃ encoded ∈ Frame.Run.spine F.run, encoded.start.pc = 0x38ef ∧
-      ∀ (finish data ret : U256) (rest : List U256),
-        encoded.start.state.stack = finish :: data :: ret :: data :: rest →
-          allocation.start.state.stack = data :: (finish - data) :: ret :: data :: rest ∧
-          allocation.start.state.memory = encoded.start.state.memory.write data.toNat
-            (finish - data + Nat.toU256 (2 ^ 256 - 32)).toBytes := by
+      ∃ (finish base ret data : U256) (rest : List U256),
+        encoded.start.state.stack = finish :: base :: ret :: data :: rest ∧
+        allocation.start.state.stack = data :: (finish - base) :: ret :: data :: rest ∧
+        allocation.start.state.memory = encoded.start.state.memory.write data.toNat
+          (finish - base + Nat.toU256 (2 ^ 256 - 32)).toBytes := by
   obtain ⟨pushDest, destMem, destNext, destPc, destCode⟩ :=
     finalizerBack hcode hpc hc callerPc (p := 0x3917) (by decide) (by decide)
   obtain ⟨dupData, dataMem, dataNext, dataPc, dataCode⟩ :=
@@ -72,31 +74,44 @@ theorem packetFinalizer_allocation {F caller allocation : Frame.Run.Node}
   obtain ⟨encoded, encMem, encNext, encPc, encCode⟩ :=
     finalizerBack hcode hpc subMem subPc (p := 0x38ef) (by decide) (by decide)
   refine ⟨encoded, encMem, encPc, ?_⟩
-  intro finish data ret rest initial
-  let sz := finish - data
   obtain ⟨_, enter, _, encState⟩ := parentNext_jumpOp
     (by rw [encCode, encPc, ← code_eq_managerCode]; exact op_jump (j := .jumpdest) (by decide +kernel)) encNext
   have encEffect := (jumpdest_run enter).2.2
-  have subStack : subBase.start.state.stack = finish :: data :: ret :: data :: rest := by
-    rw [← encState, encEffect.stack_eq, initial]
+  have subEntry : subBase.start.state.stack = encoded.start.state.stack := by
+    rw [← encState, encEffect.stack_eq]
   have subMemory : subBase.start.state.memory = encoded.start.state.memory := by
     rw [← encState, encEffect.memory_eq]
-  have subEffect := step_binary (by rfl) subStack
-    (finalizerStep subNext subCode subPc (.plain .sub) (by decide +kernel))
-  have maskStack : pushMask.start.state.stack = sz :: ret :: data :: rest := subEffect.1
+  have subRun := finalizerStep subNext subCode subPc (.plain .sub) (by decide +kernel)
+  obtain ⟨finish, base, tail, subStack⟩ := step_binary_inputs (by rfl) subRun
+  let sz := finish - base
+  have subEffect := step_binary (by rfl) subStack subRun
+  have maskStack : pushMask.start.state.stack = sz :: tail := subEffect.1
   have maskEffect := step_push
     (finalizerStep maskNext maskCode maskPc (.push sizeMask (by decide)) (by decide +kernel))
-  have sizeStack : dupSize.start.state.stack = sizeMask.toU256 :: sz :: ret :: data :: rest := by
+  have sizeStack : dupSize.start.state.stack = sizeMask.toU256 :: sz :: tail := by
     rw [maskEffect.1, maskStack]
   have sizeEffect := step_dup (by rw [sizeStack]; rfl)
     (finalizerStep sizeNext sizeCode sizePc (.plain (.dup 1)) (by decide +kernel))
-  have addStack : addSize.start.state.stack = sz :: sizeMask.toU256 :: sz :: ret :: data :: rest := by
+  have addStack : addSize.start.state.stack = sz :: sizeMask.toU256 :: sz :: tail := by
     rw [sizeEffect.1, sizeStack]
   have addEffect := step_binary (by rfl) addStack
     (finalizerStep addNext addCode addPc (.plain .add) (by decide +kernel))
-  have posStack : dupPos.start.state.stack = (sz + sizeMask.toU256) :: sz :: ret :: data :: rest := addEffect.1
-  have posEffect := step_dup (by rw [posStack]; rfl)
-    (finalizerStep posNext posCode posPc (.plain (.dup 3)) (by decide +kernel))
+  have posStack : dupPos.start.state.stack = (sz + sizeMask.toU256) :: sz :: tail := addEffect.1
+  have posRun := finalizerStep posNext posCode posPc (.plain (.dup 3)) (by decide +kernel)
+  obtain ⟨data, readData⟩ := step_dup_input posRun
+  rw [posStack] at readData
+  change tail[1]? = some data at readData
+  obtain ⟨ret, rest, rfl⟩ : ∃ ret rest, tail = ret :: data :: rest := by
+    cases tail with
+    | nil => simp only [List.getElem?_nil, reduceCtorEq] at readData
+    | cons ret afterRet =>
+      cases afterRet with
+      | nil => simp only [List.getElem?_cons_succ, List.getElem?_nil, reduceCtorEq] at readData
+      | cons word rest =>
+        change some word = some data at readData
+        cases readData
+        exact ⟨ret, rest, rfl⟩
+  have posEffect := step_dup (by rw [posStack]; rfl) posRun
   have storeStack : store.start.state.stack = data :: (sz + sizeMask.toU256) :: sz :: ret :: data :: rest := by
     rw [posEffect.1, posStack]
   have write := step_mstore storeStack
@@ -116,7 +131,7 @@ theorem packetFinalizer_allocation {F caller allocation : Frame.Run.Node}
   obtain ⟨_, _, call⟩ := jump_run callerStack jump
   have out := call.stack_eq
   rw [callerStack, state] at out
-  refine ⟨(List.cons.inj out).2.symm, ?_⟩
+  refine ⟨finish, base, ret, data, rest, subEntry.symm.trans subStack, (List.cons.inj out).2.symm, ?_⟩
   rw [← state, call.memory_eq, push.2.1, dupEffect.2.1, write.2.1,
     posEffect.2.1, addEffect.2.1, sizeEffect.2.1, maskEffect.2.1, subEffect.2.1, subMemory]
   have mask : sizeMask.toU256 = Nat.toU256 (2 ^ 256 - 32) := by decide
