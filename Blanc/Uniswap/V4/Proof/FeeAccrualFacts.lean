@@ -260,7 +260,7 @@ wherever its stored price is nonzero: the uninitialised branch reads a zero pric
 theorem viewSane_of_relOn {S : List Bytes} {w : World} {G : Ghost} {key : PoolKey}
     (hk : key.idPre ∈ S) (hp : poolPre key ∈ S) (hrel : RelOn S w G)
     (price : (poolView w key).sqrtPrice ≠ 0) : ViewSane (poolView w key) := by
-  rcases hrel key (mem_poolKeysOf_iff.mpr ⟨hk, hp⟩) with ⟨I, R⟩ | ⟨hun, -⟩
+  rcases hrel key (mem_poolKeysOf_iff.mpr ⟨hk, hp⟩) with ⟨I, R, -⟩ | ⟨hun, -⟩
   · exact viewSane_of_refines hp I R
   · have zero := hun.sqrtPrice
     rw [(viewOn_base (w := w) hp).2.1, ← poolView_sqrtPrice] at zero
@@ -274,7 +274,7 @@ theorem swap_segment (hswap : SwapRefines) (hkey : SwapKeyHashedStatement) (hko 
       (hkey F prev n m hF hfin hst hsz hsel hus hse)))
       (List.mem_append_left _ (List.mem_append_left _ hkS)) hid
   have hw := Owed.update_prefix_of_recipientOK hF hrec hus hu
-  rcases hrel key (mem_poolKeysOf_iff.mpr ⟨hkS', hpS'⟩) with ⟨I, R⟩ | ⟨hun, -⟩
+  rcases hrel key (mem_poolKeysOf_iff.mpr ⟨hkS', hpS'⟩) with ⟨I, R, -⟩ | ⟨hun, -⟩
   swap
   · have h0 : _ = 0 := congrArg Blanc.CL.TickInfo.liquidityGross (hun.ticks r.lo)
     rw [viewOn_ticks hloS'] at h0

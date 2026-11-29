@@ -357,14 +357,15 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       simpa only [viewOn, hbase_in_S, ↓reduceIte] using hvp
     have hkey_id_S : key.idPre ∈ S := (mem_poolKeysOf_iff.mp hkey_in_S).1
     have hinv_ref : Blanc.CL.Model.Inv (G key) ∧
-        Blanc.CL.Model.Refines (poolStoreOn S (nodeWorldN F) key) (G key) := by
+        Blanc.CL.Model.Refines (poolStoreOn S (nodeWorldN F) key) (G key) ∧
+        key.currency0.toU256.toNat < key.currency1.toU256.toNat := by
       rcases related key hkey_in_S with hgood | hzero
       · exact hgood
       · exfalso
         apply hnz
         change sqrtPrice (nodeWorldN F) key = 0
         simpa only [viewOn, hbase_in_S, ↓reduceIte] using hzero.1.sqrtPrice
-    obtain ⟨hInv, hRef⟩ := hinv_ref
+    obtain ⟨hInv, hRef, hord⟩ := hinv_ref
     obtain ⟨hsp_eq, htick_eq, hprot_fields, hlp_fields⟩ := slot0FeeUpdated_fields hupd
     let newPf := if kind = .protocol then protocolFee (nodeWorldN m) key else (G key).protocolFee
     let newLp := if kind = .lp then lpFee (nodeWorldN m) key else (G key).lpFee
@@ -446,7 +447,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       by_cases he : k = key
       · subst he
         simp only [G', ↓reduceIte]
-        exact Or.inl ⟨hInv', hkey_ref'⟩
+        exact Or.inl ⟨hInv', hkey_ref', hord⟩
       · have hG' : G' k = extendGhost S G k := by simp only [G', ite_eq_right he]
         rw [hG']
         obtain ⟨hk_id, hk_base⟩ := mem_poolKeysOf_iff.mp hk

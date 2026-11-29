@@ -43,6 +43,11 @@ It restates `Interface.lean`'s `SegmentRules` as `SegmentRulesAt`. The restateme
    segment start, when its base preimage is listed (`PriorKeepsPrice`). The history proves this
    by the boundary induction from `priceKept` (`priorKeepsPrice_of_rules`). Item 7 was decided by
    the WSL master on 2026-11-29.
+8. **An initialised pool's currencies are ordered** (`Interface.lean`, `RelOn`). The initialised
+   branch also says `currency0 < currency1` as `uint160`, the check `initialize` makes before it
+   writes a price (`initializeOb`'s `sstore` clause); a pool with equal currencies would let a
+   swap post both sides to one currency while `pendingAmount` counts one. Decided by the WSL master
+   on 2026-11-29.
 
 The items above were accepted by the master on 2026-11-28 and 2026-11-29: items 1 to 3 in reports
 `proof/hist-d` and `proof/hist-d2`, items 4 and 5 in the Mac's history commits `75e11e08`, `faf8a779`,
@@ -296,12 +301,14 @@ theorem PriorKeepsPrice.price {F n : Frame.Run.Node} {S : List Bytes} (keep : Pr
 /-- **`RelOn`'s branch for the frame's pool at the segment start is the initialised one.** Under
 `PriorKeepsPrice` and a nonzero stored price at the frame's entry (the `checkPoolInitialized` of
 `swap` and `modifyLiquidity`), a listed frame pool's masked price at `n` is the stored one and
-nonzero, so it is not `PoolUninit`. -/
+nonzero, so it is not `PoolUninit`: the model pool keeps C2's invariant, the masked store refines
+it, and the pool's currencies are ordered (`currency0 < currency1`, so the two sides differ). -/
 theorem RelOn.frameKey_initialized {F n : Frame.Run.Node} {S : List Bytes} {G : Ghost}
     (rel : RelOn S (nodeWorldN n) G) (keep : PriorKeepsPrice F n S)
     (entry : sqrtPrice F.start.state.world (frameKey F) ≠ 0) (listed : frameKey F ∈ poolKeysOf S) :
     Blanc.CL.Model.Inv (G (frameKey F)) ∧
-      Blanc.CL.Model.Refines (poolStoreOn S (nodeWorldN n) (frameKey F)) (G (frameKey F)) := by
+      Blanc.CL.Model.Refines (poolStoreOn S (nodeWorldN n) (frameKey F)) (G (frameKey F)) ∧
+      (frameKey F).currency0.toU256.toNat < (frameKey F).currency1.toU256.toNat := by
   refine (rel _ listed).resolve_right (fun ⟨uninit, _⟩ => keep.price listed entry ?_)
   have zero := uninit.sqrtPrice
   unfold viewOn at zero

@@ -261,7 +261,8 @@ def initializeOb (key : V4.PoolKey) : NodeOb where
     H = [key.idPre, poolPre key] ∧
       SStoreKey w = Nat.toU256 (poolBase key) ∧
       sqrtPrice w.start.state.world key = 0 ∧
-      Slot0Initialized key.fee.toNat key.tickSpacing.val (SStoreVal w)
+      Slot0Initialized key.fee.toNat key.tickSpacing.val (SStoreVal w) ∧
+      key.currency0.toU256.toNat < key.currency1.toU256.toNat
   tstore _ _ := False
   call H w :=
     (H = [] ∧ ∃ sp, nodeSpawn w = some sp ∧ sp.child.message.context.value = 0 ∧
@@ -1406,6 +1407,8 @@ private theorem c12_init_spine {nd : Frame.Run.Node} {ctx : CallContext}
       ((V4.calldataKey ctx.calldata 0).fee.toNat ≠ 0x800000 ∧
         (V4.calldataKey ctx.calldata 0).fee.toNat ≤ LPFeeLibrary.maxLPFee ∧
         lpFee.toNat = (V4.calldataKey ctx.calldata 0).fee.toNat))
+    (hord : (V4.calldataKey ctx.calldata 0).currency0.toU256.toNat <
+      (V4.calldataKey ctx.calldata 0).currency1.toU256.toNat)
     (hn : ctx.block.rules.stateGas = none) :
     SpineSegH (initializeOb (V4.calldataKey ctx.calldata 0)) (fun _ _ => False) [] nd none := by
   let key := V4.calldataKey ctx.calldata 0
@@ -1539,7 +1542,7 @@ private theorem c12_init_spine {nd : Frame.Run.Node} {ctx : CallContext}
   step_hw_all hs hc hst hm hw
   dsimp only [List.set] at hst
   refine cpsH_sstore hs hc hst hm ?_ fun nx hs hc hst hm => ?_
-  · refine ⟨rfl, ?_, ?_, ?_⟩
+  · refine ⟨rfl, ?_, ?_, ?_, hord⟩
     · unfold SStoreKey; rw [hst]; rfl
     · rw [hw]; exact hsqrt0
     · unfold SStoreVal; rw [hst]
@@ -1568,6 +1571,8 @@ private theorem c223_beforeInit_spine {nd : Frame.Run.Node} {ctx : CallContext}
       ((V4.calldataKey ctx.calldata 0).fee.toNat ≠ 0x800000 ∧
         (V4.calldataKey ctx.calldata 0).fee.toNat ≤ LPFeeLibrary.maxLPFee ∧
         lpFee.toNat = (V4.calldataKey ctx.calldata 0).fee.toNat))
+    (hord : (V4.calldataKey ctx.calldata 0).currency0.toU256.toNat <
+      (V4.calldataKey ctx.calldata 0).currency1.toU256.toNat)
     (hn : ctx.block.rules.stateGas = none) :
     SpineSegH (initializeOb (V4.calldataKey ctx.calldata 0)) (fun _ _ => False) [] nd none := by
   dsimp only [t_12ef_c223] at hs
@@ -1654,7 +1659,7 @@ private theorem c223_beforeInit_spine {nd : Frame.Run.Node} {ctx : CallContext}
   exact c12_init_spine hs hc hrec hst hm
     ((hag7.mono (by decide) (by decide)).trans hm3_ag)
     hkid (Nat.le_trans (by decide) h40_7) hlt161
-    hsqrt_eq hsqrt_lt hsp hfee hn
+    hsqrt_eq hsqrt_lt hsp hfee hord hn
 
 private theorem c223_init_spine {nd : Frame.Run.Node} {ctx : CallContext} {sel : U256}
     {mem : Memory}
@@ -1772,7 +1777,32 @@ private theorem c223_init_spine {nd : Frame.Run.Node} {ctx : CallContext} {sel :
     swap
     · intro nx _ hs _ _ _
       exact cpsH_quiet entriesQuietH_ok (by decide +kernel) hs (fun _ h => by cases h)
-    intro nx _ hs hc hst hm
+    intro nx hord_raw hs hc hst hm
+    have hord : key.currency0.toU256.toNat < key.currency1.toU256.toNat := by
+      have hlt := U256.ltCheck_ne_zero_iff.mp (U256.eqCheck_eq_zero_iff.mp hord_raw)
+      have e0 : (Nat.toU256 160).toNat = 0xa0 := by decide
+      have e1 : (Nat.toU256 160 + Bytes.toU256 [32]).toNat = 0xc0 := by decide
+      have em : Bytes.toU256 [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+          0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] = Nat.toU256 (2 ^ 160 - 1) := by decide
+      simp only [M1, e0, e1, em, hk0, hk1] at hlt
+      change (calldataWord ctx.calldata 4 &&& Nat.toU256 (2 ^ 160 - 1)) <
+        (calldataWord ctx.calldata 36 &&& Nat.toU256 (2 ^ 160 - 1)) at hlt
+      rw [hw0, hw1] at hlt
+      have hmask : mask160 = Nat.toU256 (2 ^ 160 - 1) := by decide
+      have c0 : key.currency0.toU256 = calldataWord ctx.calldata 4 := by
+        have ha' := u256_toAddress_of_and_mask160 (x := calldataWord ctx.calldata 4) (by rw [hmask, hw0])
+        rw [← ha']
+        congr 1
+        rw [← wordAddr_eq_toAddress, calldataWord_eq ctx.calldata 0]
+        rfl
+      have c1 : key.currency1.toU256 = calldataWord ctx.calldata 36 := by
+        have hb' := u256_toAddress_of_and_mask160 (x := calldataWord ctx.calldata 36) (by rw [hmask, hw1])
+        rw [← hb']
+        congr 1
+        rw [← wordAddr_eq_toAddress, calldataWord_eq ctx.calldata 1]
+        rfl
+      rw [c0, c1]
+      exact U256.lt_iff_toNat_lt_toNat.mp hlt
     dsimp only [t_1058_c223] at hs
     step_h_all
     refine cpsH_callNext entriesQuietH_ok (by decide +kernel) hs hc hst hm
@@ -1851,7 +1881,7 @@ private theorem c223_init_spine {nd : Frame.Run.Node} {ctx : CallContext} {sel :
     · intro nx _ hs hc hst hm
       exact c12_init_spine hs hc hrec hst hm ((Memory.byteEq_refl M1).agreeOn 0xa0 0x140) hkid
         (by rw [hfree1]; decide) (by rw [hfree1]; decide)
-        hsqrt_eq hsqrt_lt hsp hfee hn
+        hsqrt_eq hsqrt_lt hsp hfee hord hn
     · intro nx _ hs hc hst hm
       dsimp only [t_12e0_c223] at hs
       step_h_all
@@ -1865,9 +1895,9 @@ private theorem c223_init_spine {nd : Frame.Run.Node} {ctx : CallContext} {sel :
         obtain ⟨rfl⟩ := Option.some.inj hg
         exact c12_init_spine hs hc hrec hst hm ((Memory.byteEq_refl M1).agreeOn 0xa0 0x140) hkid
           (by rw [hfree1]; decide) (by rw [hfree1]; decide)
-          hsqrt_eq hsqrt_lt hsp hfee hn
+          hsqrt_eq hsqrt_lt hsp hfee hord hn
       · intro nx _ hs hc hst hm
-        exact c223_beforeInit_spine hs hc hrec hst hm hfree1 hkid hsqrt_eq hsqrt_lt hsp hfee hn
+        exact c223_beforeInit_spine hs hc hrec hst hm hfree1 hkid hsqrt_eq hsqrt_lt hsp hfee hord hn
   · intro nx _ hs _ _ _
     exact cpsH_quiet entriesQuietH_ok (by decide +kernel) hs (fun _ h => by cases h)
 

@@ -159,7 +159,7 @@ theorem swap_relOn {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolKey} {
         (G key).potential i + ((swapCharge q res).amount i : ℚ) := by
   classical
   have base : poolPre key ∈ T := (mem_poolKeysOf_iff.mp listed).2
-  rcases rel key listed with ⟨I, R⟩ | ⟨blank, -⟩
+  rcases rel key listed with ⟨I, R, ord⟩ | ⟨blank, -⟩
   swap
   · have zero := blank.sqrtPrice
     unfold viewOn at zero
@@ -175,7 +175,7 @@ theorem swap_relOn {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolKey} {
     · subst same
       dsimp only
       rw [ite_eq_left rfl]
-      exact Or.inl ⟨inv, refines⟩
+      exact Or.inl ⟨inv, refines, ord⟩
     · dsimp only
       rw [ite_eq_right same]
       have store := others k hk same

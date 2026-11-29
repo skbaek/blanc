@@ -147,7 +147,7 @@ theorem fiber_le_poolTerm {S : List Bytes} {w : World} {G : Ghost} (hrel : RelOn
     have hnd : (F.toList.map kOf).Nodup :=
       List.Nodup.map_on (fun x hx y hy hxy => kOf_inj (by
         rw [hF x (Finset.mem_toList.mp hx), hF y (Finset.mem_toList.mp hy)]) hxy) (Finset.nodup_toList F)
-    rcases hrel key hk with ⟨I, R⟩ | ⟨hun, h0⟩
+    rcases hrel key hk with ⟨I, R, -⟩ | ⟨hun, h0⟩
     · rw [hsum]
       exact Blanc.CL.Model.model_export.bridge _ _ i _ I R hnd
     · have hliq : ∀ k, ((poolStoreOn S w key).positions k).liquidity = 0 := fun k => by

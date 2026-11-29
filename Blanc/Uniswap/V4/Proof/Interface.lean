@@ -235,14 +235,16 @@ structure PoolUninit (v : Blanc.CL.PoolView)
   positions : ∀ k, pos k = ⟨0, 0, 0⟩
 
 /-- **The ghost is related to the world** over `S`: every touched pool is either a model pool
-keeping C2's invariant that the masked store refines, or uninitialised: every masked word of the
+keeping C2's invariant that the masked store refines, with its currencies in the order
+`initialize` checks (`currency0 < currency1` as `uint160`), or uninitialised: every masked word of the
 pool reads zero (`PoolUninit`; review item 4: an `initialize` segment cannot meet ticks carrying
 liquidity, and it creates a pool whose untouched words refine the empty model pool), and its
 potential is zero. `[value identity]` when a walk re-establishes it: the model step's tick,
 position and bitmap words are the named preimages'. -/
 def RelOn (S : List Bytes) (w : World) (G : Ghost) : Prop :=
   ∀ key ∈ poolKeysOf S,
-    (Blanc.CL.Model.Inv (G key) ∧ Blanc.CL.Model.Refines (poolStoreOn S w key) (G key)) ∨
+    (Blanc.CL.Model.Inv (G key) ∧ Blanc.CL.Model.Refines (poolStoreOn S w key) (G key) ∧
+        key.currency0.toU256.toNat < key.currency1.toU256.toNat) ∨
       (PoolUninit (viewOn S w key) (poolStoreOn S w key).positions ∧ ∀ i, (G key).potential i = 0)
 
 /-- **The book** of currency `c`: the claims of the touched holders, the accrued protocol fees as

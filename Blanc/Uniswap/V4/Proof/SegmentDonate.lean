@@ -739,7 +739,8 @@ private theorem donationGrowth_relOn_and_claims {T : List Bytes} (apart : PreApa
   have hmemKey : key ∈ poolKeysOf T := mem_poolKeysOf_iff.mpr ⟨hidPre, hpoolPre⟩
   have hotherRel (G1 : Ghost) (hG1 : ∀ k', k' ≠ key → G1 k' = G0 k') :
       ∀ k' ∈ poolKeysOf T, k' ≠ key →
-        (Blanc.CL.Model.Inv (G1 k') ∧ Blanc.CL.Model.Refines (poolStoreOn T W1 k') (G1 k')) ∨
+        (Blanc.CL.Model.Inv (G1 k') ∧ Blanc.CL.Model.Refines (poolStoreOn T W1 k') (G1 k') ∧
+          k'.currency0.toU256.toNat < k'.currency1.toU256.toNat) ∨
           (PoolUninit (viewOn T W1 k') (poolStoreOn T W1 k').positions ∧
             ∀ i, (G1 k').potential i = 0) := by
     intro k' hk' hkeq
@@ -766,7 +767,7 @@ private theorem donationGrowth_relOn_and_claims {T : List Bytes} (apart : PreApa
   have hviewL : (viewOn T W0 key).liquidity = liquidity W0 key := by
     unfold viewOn
     simp only [ite_eq_left hpoolPre]
-  rcases hrel0 key hmemKey with ⟨hInv0, hRef0⟩ | ⟨hun0, -⟩
+  rcases hrel0 key hmemKey with ⟨hInv0, hRef0, hord0⟩ | ⟨hun0, -⟩
   · have hgLiq : (G0 key).liquidity = liquidity W0 key := by
       rw [← hRef0.liquidity]
       exact hviewL
@@ -797,7 +798,7 @@ private theorem donationGrowth_relOn_and_claims {T : List Bytes} (apart : PreApa
       by_cases hkeq : k' = key
       · subst hkeq
         left
-        simpa only [G1, ↓reduceIte] using ⟨hInv', hRef'⟩
+        simpa only [G1, ↓reduceIte] using ⟨hInv', hRef', hord0⟩
       · exact hotherRel G1 (fun _ hne => ite_eq_right hne) k' hk' hkeq
     · intro c
       simp only [G1, ↓reduceIte]
