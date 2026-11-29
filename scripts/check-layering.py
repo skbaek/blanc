@@ -1326,6 +1326,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.LiquidityPostings",
     "Uniswap.V4.Proof.SegmentSwap",
     "Uniswap.V4.Proof.SegmentSwapRules",
+    "Uniswap.V4.Proof.SegmentSwapAssembly",
     "Uniswap.V4.Proof.SegmentStretch",
     "Uniswap.V4.Proof.SwapDeltaParts",
     "Uniswap.V4.Proof.SegmentFeeConfig",
