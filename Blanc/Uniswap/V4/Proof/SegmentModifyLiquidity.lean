@@ -31,8 +31,9 @@ prices kept. The after-hook walk's hook-data length is the decoder's, below `2^6
 
 A frame whose before hook runs has its entry segment from `manager_modifyLiquidity_before_segment`.
 Its segments after the hook call resume into the position body with a record allocated above the
-hook packet, where the walk to the delta join does not yet reach (the join's structures place the
-record at `0x1c0`); `ModifyLiquidityResumeRules` names what those segments owe.
+hook packet; `ModifyLiquidityResumeRules` names what those segments owe, and
+`modifyLiquidityResumeRules_of` (`SegmentModifyLiquidityResume`) proves it from
+`ModifyLiquidityRefinesB`.
 -/
 
 namespace Blanc.V4.Proof
@@ -247,8 +248,9 @@ def ModifyLiquidityRefines : Prop :=
 
 /-- **The segments after an enabled before hook.** For a frame whose hook is not the caller and
 has the before flag for the change, every segment that resumes from a call obeys the segment
-rule. The walk from the hook's return to the delta join is not yet proved: the position record is
-allocated above the hook packet, while the join's structures fix it at `0x1c0`. -/
+rule. The position record is then allocated above the hook packet; the walks at that record base
+and `modifyLiquidityResumeRules_of` (`SegmentModifyLiquidityResume`) discharge it from the body's
+refinement `ModifyLiquidityRefinesB`. -/
 def ModifyLiquidityResumeRules (F : Frame.Run.Node) : Prop :=
   ∀ (S : List Bytes) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) (G : Ghost),
     ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →

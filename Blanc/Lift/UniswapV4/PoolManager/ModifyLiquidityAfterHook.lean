@@ -176,16 +176,16 @@ def LiquidityAfterReturn (nd mid : Frame.Run.Node) (ctx : CallContext) (W : Worl
 
 /-- **`Hooks.afterModifyLiquidity` (`c167`) when it calls the hook.** Entered as the manager
 enters it from the delta join (the key record at `0xa0`, the parameters at `0x140`, the free
-pointer at `0x300`), a returning run whose hook is not the caller and has the after flag for the
+pointer at `f` above them), a returning run whose hook is not the caller and has the after flag for the
 change at `0x180` calls the hook once and returns its delta and the caller's
 (`LiquidityAfterReturn`). -/
-theorem liquidity_afterCall_returns {nd mid : Frame.Run.Node} {ctx : CallContext} {W : World} {M : Memory}
-    {hooks delta fees off len ret : U256} {rest : List U256}
+theorem liquidity_afterCall_returnsB {nd mid : Frame.Run.Node} {ctx : CallContext} {W : World} {M : Memory}
+    {hooks delta fees off len ret : U256} {rest : List U256} {f : Nat}
     (hs : SFunc.RunSpine cert nd t_385b_c167 (some mid)) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = hooks.and mask160W :: Nat.toU256 0xa0 :: Nat.toU256 0x140 :: delta :: fees ::
       off :: len :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
-    (free : M.wordAt 0x40 = Nat.toU256 0x300) (small : len.toNat < 2 ^ 64)
+    (free : M.wordAt 0x40 = Nat.toU256 f) (flo : 0x1c0 ≤ f) (fhi : f < 2 ^ 64) (small : len.toNat < 2 ^ 64)
     (rules : ctx.block.rules.stateGas = none)
     (other : ctx.caller.toU256 ≠ hooks.and mask160W)
     (on : (hooks.and mask160W).and (liquidityAfterFlag (M.wordAt 0x180)) ≠ 0) :
@@ -193,18 +193,18 @@ theorem liquidity_afterCall_returns {nd mid : Frame.Run.Node} {ctx : CallContext
   let G := LiquidityAfterReturn nd mid ctx W M hooks delta rest
   let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
   let R := WithQuietPrefix nd (fun _ _ => G)
-  have h768 : (Nat.toU256 768).toNat = 768 := by decide
+  have h768 : (Nat.toU256 f).toNat = f := U256.toNat_toU256_of_lt (by omega)
   -- the encoder, the allocation, the hook call and the join, for either sign of the change
   have encode (add : Bool) {x : Frame.Run.Node} {sel : U256}
       (hs : SFunc.RunSpine cert x (.callNext 198 (bif add then t_38ef_c167 else t_38ef_c167_1)) (some mid))
       (hc : x.start.context = ctx)
-      (hst : x.start.state.stack = Bytes.toU256 [55, 147] :: (Nat.toU256 0x300 + Bytes.toU256 [36]) ::
+      (hst : x.start.state.stack = Bytes.toU256 [55, 147] :: (Nat.toU256 f + Bytes.toU256 [36]) ::
         ctx.caller.toU256 :: Nat.toU256 160 :: Nat.toU256 320 :: delta :: fees :: off :: len ::
-        Bytes.toU256 [56, 239] :: Nat.toU256 0x300 ::
+        Bytes.toU256 [56, 239] :: Nat.toU256 f ::
         (bif add then Bytes.toU256 [57, 27] else Bytes.toU256 [57, 160]) ::
-        Nat.toU256 0x300 :: hooks.and mask160W :: Bytes.toU256 [57, 39] :: Bytes.toU256 [57, 46] :: delta ::
+        Nat.toU256 f :: hooks.and mask160W :: Bytes.toU256 [57, 39] :: Bytes.toU256 [57, 46] :: delta ::
         ret :: rest)
-      (hm : x.start.state.memory.ByteEq (M.write 0x320 sel.toBytes)) (hw : x.start.state.world = W)
+      (hm : x.start.state.memory.ByteEq (M.write (f + 0x20) sel.toBytes)) (hw : x.start.state.world = W)
       (selector : (Bytes.toU256 (sel.toBytes.take 4)).toNat = liquidityAfterSelector (M.wordAt 0x180))
       (flag : (bif add then Bytes.toU256 [2] else Bytes.toU256 [1]) = liquidityReturnFlag (M.wordAt 0x180)) :
       R x (some mid) := by
@@ -213,18 +213,19 @@ theorem liquidity_afterCall_returns {nd mid : Frame.Run.Node} {ctx : CallContext
       callee_returned rfl hs hc hst hm hw
     have rp := body198.toRunP (ex := .reverted [] inner198.start.state) (VisitOf.self inner198.run)
       (fun h => by cases h)
-    have dst : (Nat.toU256 0x300 + Bytes.toU256 [36]).toNat = 0x324 := by decide
+    have dst : (Nat.toU256 f + Bytes.toU256 [36]).toNat = f + 0x24 := toU256_off rfl rfl (by omega)
     obtain ⟨endPtr, st, lo, hi, kept, w0, w1, w2, w3, w4, w5, wd, wb⟩ :=
-      c198_words_spec rp args mem1 world1 (by rw [dst]; omega) (by rw [dst]; decide)
+      c198_words_spec rp args mem1 world1 (by rw [dst]; omega)
+      (by rw [dst, show (Nat.toU256 160).toNat = 160 by decide]; omega)
     rw [dst] at lo hi kept w0 w1 w2 w3 w4 w5 wd
     rw [show (Nat.toU256 160).toNat = 0xa0 by decide] at w1 w2 w3 w4 w5
-    have keyW (k : Nat) (hk : k + 32 ≤ 0x320) : (M.write 0x320 sel.toBytes).wordAt k = M.wordAt k :=
+    have keyW (k : Nat) (hk : k + 32 ≤ f + 0x20) : (M.write (f + 0x20) sel.toBytes).wordAt k = M.wordAt k :=
       Memory.wordAt_write_disjoint _ _ _ _ (.inr hk)
-    rw [keyW 0xa0 (by decide)] at w1
-    rw [keyW (0xa0 + 0x20) (by decide)] at w2
-    rw [keyW (0xa0 + 0x40) (by decide)] at w3
-    rw [keyW (0xa0 + 0x60) (by decide)] at w4
-    rw [keyW (0xa0 + 0x80) (by decide)] at w5
+    rw [keyW 0xa0 (by omega)] at w1
+    rw [keyW (0xa0 + 0x20) (by omega)] at w2
+    rw [keyW (0xa0 + 0x40) (by omega)] at w3
+    rw [keyW (0xa0 + 0x60) (by omega)] at w4
+    rw [keyW (0xa0 + 0x80) (by omega)] at w5
     have q198 : QuietPrefix inner198 back := body198.quietPrefix
       (SFunc.returnTree_closed (entry := fun i => [198, 204, 206, 44].contains i) (messages := false)
         (by decide +kernel)) (by decide +kernel)
@@ -261,16 +262,16 @@ theorem liquidity_afterCall_returns {nd mid : Frame.Run.Node} {ctx : CallContext
       obtain ⟨inner199, back3, body199, cont199, enter199, cx, args, mem1, world1⟩ :=
         callee_returned rfl hs hc hst hm hw
       -- the packet in the memory of the call
-      have below (j : Nat) (lo' : 0x80 ≤ j) (hi' : j < 0x300) :
+      have below (j : Nat) (lo' : 0x80 ≤ j) (hi' : j < f) :
           back2.start.state.memory.byteAt j = M.byteAt j := by
         rw [keep138 j (.inr (by omega)), Memory.byteAt_write_of_lt (by omega), kept j (by omega),
           Memory.byteAt_write_of_lt (by omega)]
-      have above (j : Nat) (lo' : 0x320 ≤ j) :
+      have above (j : Nat) (lo' : f + 0x20 ≤ j) :
           back2.start.state.memory.byteAt j = back.start.state.memory.byteAt j := by
         rw [keep138 j (.inr (by omega)), Memory.byteAt_write_of_ge (by rw [U256.length_toBytes]; omega)]
-      have sizeWord : back2.start.state.memory.wordAt 0x300 = endPtr - Nat.toU256 768 + Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 224] := by
+      have sizeWord : back2.start.state.memory.wordAt f = endPtr - Nat.toU256 f + Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 224] := by
         rw [Memory.wordAt_eq_of_agreeOn fun j _ _ => keep138 j (.inr (by omega)), Memory.wordAt_write_self]
-      have sizeNat : (endPtr - Nat.toU256 768 + Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 224]).toNat = endPtr.toNat - 0x320 := by
+      have sizeNat : (endPtr - Nat.toU256 f + Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 224]).toNat = endPtr.toNat - (f + 0x20) := by
         rw [show Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 224] = Nat.toU256 (2 ^ 256 - 32) by decide,
           WordBits.toNat_add_lt, U256.toNat_toU256_of_lt (by decide),
           U256.toNat_sub_eq_of_le _ _ (U256.le_iff_toNat_le_toNat.mpr (by rw [h768]; omega)), h768]
@@ -284,11 +285,12 @@ theorem liquidity_afterCall_returns {nd mid : Frame.Run.Node} {ctx : CallContext
           zeroFlag, replyFlag⟩ :=
         c199_returned_child body199 cx args mem1 world1 rules
           (by rw [h768, sizeWord, sizeNat]; omega) hlo hhi
-      rw [show (Nat.toU256 768 + Bytes.toU256 [32]).toNat = 0x320 by decide, h768, sizeWord, sizeNat] at packet
-      have word (k : Nat) (hk : 4 + 32 * k + 32 ≤ endPtr.toNat - 0x320) :
-          Blanc.Chain.calldataWord (back2.start.state.memory.read 0x320 (endPtr.toNat - 0x320)).1 k =
-            (back.start.state.memory.wordAt (0x324 + 32 * k)).toNat := by
-        rw [calldataWord_read _ _ _ _ hk, show 0x320 + (4 + 32 * k) = 0x324 + 32 * k by omega,
+      rw [show (Nat.toU256 f + Bytes.toU256 [32]).toNat = f + 0x20 from toU256_off rfl rfl (by omega), h768, sizeWord,
+        sizeNat] at packet
+      have word (k : Nat) (hk : 4 + 32 * k + 32 ≤ endPtr.toNat - (f + 0x20)) :
+          Blanc.Chain.calldataWord (back2.start.state.memory.read (f + 0x20) (endPtr.toNat - (f + 0x20))).1 k =
+            (back.start.state.memory.wordAt (f + 0x24 + 32 * k)).toNat := by
+        rw [calldataWord_read _ _ _ _ hk, show f + 0x20 + (4 + 32 * k) = f + 0x24 + 32 * k by omega,
           Memory.wordAt_eq_of_agreeOn fun j lo' _ => above j (by omega)]
       have shape : LiquidityAfterPacket sp.child.message.context.calldata ctx.caller M delta := by
         rw [packet]
@@ -296,7 +298,7 @@ theorem liquidity_afterCall_returns {nd mid : Frame.Run.Node} {ctx : CallContext
         · refine (donate_hook_packet_selector (by omega) ?_).trans selector
           rw [Memory.read_eq_of_agreeOn fun j lo' _ => above j lo',
             Memory.read_eq_of_agreeOn fun j _ hj => kept j (by omega)]
-          exact hookSelector_write M 0x320 sel
+          exact hookSelector_write M (f + 0x20) sel
         · rw [word 0 (by omega)]; exact congrArg U256.toNat w0
         · rw [word 1 (by omega)]; exact congrArg U256.toNat w1
         · rw [word 2 (by omega)]; exact congrArg U256.toNat w2
@@ -375,7 +377,7 @@ theorem liquidity_afterCall_returns {nd mid : Frame.Run.Node} {ctx : CallContext
           step_spine_all
           try norm_stack hst
           rw [show (Bytes.toU256 [64]).toNat = 0x40 by decide, free] at hst hm
-          rw [show (Nat.toU256 0x300 + Bytes.toU256 [32]).toNat = 0x320 by decide] at hm
+          rw [show (Nat.toU256 f + Bytes.toU256 [32]).toNat = f + 0x20 from toU256_off rfl rfl (by omega)] at hm
           exact encode true hs hc hst hm hw
             (by rw [liquidityAfterSelector, ite_eq_left positive, selAfterAdd_eq]; decide +kernel)
             (by rw [liquidityReturnFlag, ite_eq_left positive]; decide)
@@ -398,12 +400,26 @@ theorem liquidity_afterCall_returns {nd mid : Frame.Run.Node} {ctx : CallContext
           step_spine_all
           try norm_stack hst
           rw [show (Bytes.toU256 [64]).toNat = 0x40 by decide, free] at hst hm
-          rw [show (Nat.toU256 0x300 + Bytes.toU256 [32]).toNat = 0x320 by decide] at hm
+          rw [show (Nat.toU256 f + Bytes.toU256 [32]).toNat = f + 0x20 from toU256_off rfl rfl (by omega)] at hm
           exact encode false hs hc hst hm hw
             (by rw [liquidityAfterSelector, ite_eq_right notPositive]; decide +kernel)
             (by rw [liquidityReturnFlag, ite_eq_right notPositive]; decide)
     · intro nx same _ _ _ _ _
       exact absurd (U256.eqCheck_ne_zero_iff.mp same) (by rw [mask160_twice]; exact other)
   exact reach (.refl nd)
+
+/-- `liquidity_afterCall_returnsB` for the free pointer `0x300` of a record at `0x1c0`. -/
+theorem liquidity_afterCall_returns {nd mid : Frame.Run.Node} {ctx : CallContext} {W : World} {M : Memory}
+    {hooks delta fees off len ret : U256} {rest : List U256}
+    (hs : SFunc.RunSpine cert nd t_385b_c167 (some mid)) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = hooks.and mask160W :: Nat.toU256 0xa0 :: Nat.toU256 0x140 :: delta :: fees ::
+      off :: len :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (free : M.wordAt 0x40 = Nat.toU256 0x300) (small : len.toNat < 2 ^ 64)
+    (rules : ctx.block.rules.stateGas = none)
+    (other : ctx.caller.toU256 ≠ hooks.and mask160W)
+    (on : (hooks.and mask160W).and (liquidityAfterFlag (M.wordAt 0x180)) ≠ 0) :
+    LiquidityAfterReturn nd mid ctx W M hooks delta rest :=
+  liquidity_afterCall_returnsB hs hc hst hm hw free (by decide) (by decide) small rules other on
 
 end Blanc.Lift.UniswapV4.PoolManager
