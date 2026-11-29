@@ -2900,6 +2900,10 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   `modifyLiquidity` built from its steps (`updateTick_of`, `updateTicks_of`, `modifyLiquidity_of`, the
   converse of `modifyLiquidity_spec`), the bitmap a tick update implies (`bitmapWord_of_iff`,
   `bitmapWord_flip`), `modifyLiquidityDelta_inI` and `updateTicks_cleared`.
+- [`Blanc/CL/Model/ModifyLiquidityCharge.lean`](../Blanc/CL/Model/ModifyLiquidityCharge.lean): the
+  model `modifyLiquidity`'s exact charge (`modifyLiquidity_charge`): on each side the negation of
+  `principalSigned` at the price and tick before plus `feesOwed` of the wrapped growth inside and
+  snapshot before, at the liquidity before.
 
 ## S — state and machine updates
 
