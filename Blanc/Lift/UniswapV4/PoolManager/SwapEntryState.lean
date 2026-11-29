@@ -228,6 +228,7 @@ theorem swapEntryRun_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : O
       nx.start.state.stack = ptr :: fee :: 0 :: 0 :: rest →
       nx.start.state.memory.ByteEq (swapPoolResultMem M W key ptr) → nx.start.state.world = W →
       let sf := (fee.and (Bytes.toU256 [255,255,255])).toNat
+      (swapEntryParams M params).amountSpecified = 0 →
       swap (V4.poolView W key) (swapEntryParams M params) =
         .ok ⟨V4.poolView W key, (0,0), 0, sf, []⟩ → Q nx)
     (kLoop : ∀ nx fee pf lp, SFunc.RunSpine cert nx t_4ad3_c190 endN → nx.start.context = ctx →
@@ -285,7 +286,7 @@ theorem swapEntryRun_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : O
     have hzero : q.amountSpecified = 0 := by
       change (M.wordAt params.toNat).toInt = 0
       rw [hz]; rfl
-    refine kZero nx fee he hc hst (ne ▸ hm) hw ?_
+    refine kZero nx fee he hc hst (ne ▸ hm) hw hzero ?_
     change swap v q = .ok _
     change ¬ (SwapMath.maxSwapFee ≤ sf ∧ 0 < q.amountSpecified) at guard
     simp only [swap, swapWith, qfees, ite_eq_right guard, ite_eq_left hzero]

@@ -1,4 +1,5 @@
 import Blanc.Lift.UniswapV4.PoolManager.SwapReadsCongr
+import Blanc.Lift.UniswapV4.PoolManager.SwapCore
 import Blanc.Uniswap.V4.Proof.OwedEncoding
 
 /-!
@@ -9,7 +10,7 @@ does it for the record itself, from what the walk proves of the internal swap:
 
 * `swap_refinesOn`: the pool's masked store after the update refines the model's pool after the
   model's swap, given the specification's swap on the raw stored view, the listed preimages of
-  every searched bitmap word and crossed tick, the agreement of the stored words at the end with
+  every searched bitmap word and crossed tick (`SwapCoreListed`, which the internal swap's walk returns), the agreement of the stored words at the end with
   the result's view, and the words the swap leaves alone (fees, hashed bitmap words, hashed
   positions);
 * `swap_relOn`: the ghost with the swapped pool replaced is related to the world at the end, when
@@ -30,13 +31,7 @@ theorem swap_refinesOn {T : List Bytes} {W W' : World} {key : PoolKey}
     (base : poolPre key ∈ T) (I : Blanc.CL.Model.Inv s)
     (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s)
     (lo : -2 ^ 255 ≤ q.amountSpecified) (hi : q.amountSpecified < 2 ^ 255)
-    (reads : ∀ pf lpFee sf,
-      Blanc.CL.swapFees (poolView W key).protocolFee q.zeroForOne (poolView W key).lpFee q.lpFeeOverride = some (pf, lpFee, sf) →
-      ∀ x, LoopReach (poolView W key) q pf sf (swapInitialState (poolView W key) q) x →
-        (¬ (x.remaining = 0 ∨ x.sqrtPrice = q.sqrtPriceLimit) →
-          bitmapPre key (stepWordPos (poolView W key) q x) ∈ T) ∧
-        (CrossingIteration (poolView W key) q sf x →
-          Blanc.V4.tickPre key (stepTickNext (poolView W key) q x) ∈ T))
+    (reads : SwapCoreListed T key (poolView W key) q)
     (swapped : Blanc.CL.swap (poolView W key) q = .ok res)
     (agrees : ViewAgreesOn T key (poolView W' key) res.view)
     (protocol : Blanc.V4.protocolFee W' key = Blanc.V4.protocolFee W key)
@@ -148,13 +143,7 @@ theorem swap_relOn {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolKey} {
     {res : Blanc.CL.SwapResult} (rel : RelOn T W G) (listed : key ∈ poolKeysOf T)
     (initialized : (poolView W key).sqrtPrice ≠ 0)
     (lo : -2 ^ 255 ≤ q.amountSpecified) (hi : q.amountSpecified < 2 ^ 255)
-    (reads : ∀ pf lpFee sf,
-      Blanc.CL.swapFees (poolView W key).protocolFee q.zeroForOne (poolView W key).lpFee q.lpFeeOverride = some (pf, lpFee, sf) →
-      ∀ x, LoopReach (poolView W key) q pf sf (swapInitialState (poolView W key) q) x →
-        (¬ (x.remaining = 0 ∨ x.sqrtPrice = q.sqrtPriceLimit) →
-          bitmapPre key (stepWordPos (poolView W key) q x) ∈ T) ∧
-        (CrossingIteration (poolView W key) q sf x →
-          Blanc.V4.tickPre key (stepTickNext (poolView W key) q x) ∈ T))
+    (reads : SwapCoreListed T key (poolView W key) q)
     (swapped : Blanc.CL.swap (poolView W key) q = .ok res)
     (agrees : ViewAgreesOn T key (poolView W' key) res.view)
     (protocol : Blanc.V4.protocolFee W' key = Blanc.V4.protocolFee W key)
