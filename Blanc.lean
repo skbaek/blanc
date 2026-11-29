@@ -453,6 +453,7 @@ import Blanc.Uniswap.V4.Proof.SegmentLocksHistory
 import Blanc.Uniswap.V4.Proof.SegmentLocksScan
 import Blanc.Uniswap.V4.Proof.SegmentLocksStep
 import Blanc.Uniswap.V4.Proof.SegmentModifyLiquidity
+import Blanc.Uniswap.V4.Proof.SegmentModifyLiquidityResume
 import Blanc.Uniswap.V4.Proof.SegmentParseInput
 import Blanc.Uniswap.V4.Proof.SegmentParseInputClaim
 import Blanc.Uniswap.V4.Proof.SegmentPlainStorage

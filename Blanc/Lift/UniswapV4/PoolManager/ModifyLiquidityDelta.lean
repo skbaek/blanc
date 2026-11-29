@@ -13,12 +13,14 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift Blanc.Lift.WordBits Jaune.WordRepresentation Blanc.Chain
 
-theorem liquidity_delta_toAfter {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World} {M : Memory}
-    {x y z pd pid fees off len : U256}
+/-- From the delta join to the after-hook decision, for a free pointer `f` past the position's
+temporary record. -/
+theorem liquidity_delta_toAfterB {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World} {M : Memory}
+    {x y z pd pid fees off len : U256} {f : Nat}
     (hs : SFunc.RunSpine cert nd t_179e_c21 none) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = x :: y :: z :: pd :: amountsTail pid fees off len)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
-    (free : M.wordAt 0x40 = Nat.toU256 0x300)
+    (free : M.wordAt 0x40 = Nat.toU256 f) (flo : 0x160 ≤ f) (fhi : f < 2 ^ 64)
     (k : ∀ nx (N : Memory), SFunc.RunSpine cert nx (.callNext 167 t_184e_c21) none → nx.start.context = ctx →
       nx.start.state.stack = [Bytes.toU256 [0x38, 0x5b], (M.wordAt 0x120).and mask160W, Nat.toU256 0xa0,
         Nat.toU256 0x140,
@@ -27,7 +29,7 @@ theorem liquidity_delta_toAfter {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
           ((Bytes.toU256 [15]).signextend pd + (Bytes.toU256 [15]).signextend fees),
         fees, off, len, Bytes.toU256 [0x18, 0x4e], Bytes.toU256 [0x18, 0x60], fees, Nat.toU256 0xa0,
         Bytes.toU256 [0x40], Nat.toU256 0x5a6bcfda] →
-      nx.start.state.memory.ByteEq N → N.AgreeOn 0 0x300 M → nx.start.state.world = W →
+      nx.start.state.memory.ByteEq N → N.AgreeOn 0 f M → nx.start.state.world = W →
       Blanc.CL.toInt128 (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
           fees.arithmeticShiftRight (Bytes.toU256 [128]).toNat).toInt =
         some (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
@@ -65,16 +67,45 @@ theorem liquidity_delta_toAfter {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
     have hst := stack
     step_spine_all
     rw [show (Bytes.toU256 [64]).toNat = 64 by decide, free] at hst hm
-    generalize hN : (((M.write (Nat.toU256 768).toNat _).write _ _).write _ _).write _ _ = N at hst hm
-    have agree : N.AgreeOn 0 0x300 M := by
+    generalize hN : (((M.write (Nat.toU256 f).toNat _).write _ _).write _ _).write _ _ = N at hst hm
+    have agree : N.AgreeOn 0 f M := by
       rw [← hN]
-      refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans ?_
-      refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans ?_
-      refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans ?_
-      exact Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)
+      have e0 : (Nat.toU256 f).toNat = f := U256.toNat_toU256_of_lt (by omega)
+      have e32 : (Nat.toU256 f + Bytes.toU256 [32]).toNat = f + 32 := toU256_off (c := 32) rfl rfl (by omega)
+      have e64 : (Nat.toU256 f + Bytes.toU256 [64]).toNat = f + 64 := toU256_off (c := 64) rfl rfl (by omega)
+      have e96 : (Nat.toU256 f + Bytes.toU256 [96]).toNat = f + 96 := toU256_off (c := 96) rfl rfl (by omega)
+      refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by omega)).trans ?_
+      refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by omega)).trans ?_
+      refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by omega)).trans ?_
+      exact Memory.agreeOn_write_of_ge _ _ _ _ _ (by omega)
     rw [show (Nat.toU256 160 + Bytes.toU256 [128]).toNat = 0x120 by decide,
-      Memory.wordAt_eq_of_agreeOn_off agree (by decide) (by decide)] at hst
+      Memory.wordAt_eq_of_agreeOn_off agree (by decide) (by omega)] at hst
     exact k nx N hs hc hst hm agree hw cast0 cast1
+
+theorem liquidity_delta_toAfter {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World} {M : Memory}
+    {x y z pd pid fees off len : U256}
+    (hs : SFunc.RunSpine cert nd t_179e_c21 none) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = x :: y :: z :: pd :: amountsTail pid fees off len)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (free : M.wordAt 0x40 = Nat.toU256 0x300)
+    (k : ∀ nx (N : Memory), SFunc.RunSpine cert nx (.callNext 167 t_184e_c21) none → nx.start.context = ctx →
+      nx.start.state.stack = [Bytes.toU256 [0x38, 0x5b], (M.wordAt 0x120).and mask160W, Nat.toU256 0xa0,
+        Nat.toU256 0x140,
+        feesDeltaWord (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
+            fees.arithmeticShiftRight (Bytes.toU256 [128]).toNat)
+          ((Bytes.toU256 [15]).signextend pd + (Bytes.toU256 [15]).signextend fees),
+        fees, off, len, Bytes.toU256 [0x18, 0x4e], Bytes.toU256 [0x18, 0x60], fees, Nat.toU256 0xa0,
+        Bytes.toU256 [0x40], Nat.toU256 0x5a6bcfda] →
+      nx.start.state.memory.ByteEq N → N.AgreeOn 0 0x300 M → nx.start.state.world = W →
+      Blanc.CL.toInt128 (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
+          fees.arithmeticShiftRight (Bytes.toU256 [128]).toNat).toInt =
+        some (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
+          fees.arithmeticShiftRight (Bytes.toU256 [128]).toNat).toInt →
+      Blanc.CL.toInt128 ((Bytes.toU256 [15]).signextend pd + (Bytes.toU256 [15]).signextend fees).toInt =
+        some ((Bytes.toU256 [15]).signextend pd + (Bytes.toU256 [15]).signextend fees).toInt →
+      SwapInputWalk F m G nx none) :
+    SwapInputWalk F m G nd none :=
+  liquidity_delta_toAfterB (f := 0x300) hs hc hst hm hw free (by decide) (by decide) k
 
 /-- The after-liquidity hook flag for a change `amount`: `afterAddLiquidity` (`0x400`) for a
 positive change, `afterRemoveLiquidity` (`0x100`) otherwise. -/

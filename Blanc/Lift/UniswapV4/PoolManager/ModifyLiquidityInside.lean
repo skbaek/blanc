@@ -26,13 +26,13 @@ def insideWord (W : World) (a : Address) (base lo up i : U256) : U256 :=
 /-- From the shared node `t_165a_c17` to the position record: both tick hashes, the stored tick,
 and the fee growth inside the range on both sides. Storage does not move. -/
 theorem liquidity_inside_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World} {M : Memory}
-    {pid off len up d lo base : U256}
+    {pid off len up d lo base rp tp : U256}
     (hs : SFunc.RunSpine cert nd t_165a_c17 none) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = [0, Nat.toU256 0x140, pid, Nat.toU256 0x280, off, len, up, d, lo,
-        Nat.toU256 0xa0, Nat.toU256 0x1c0, Nat.toU256 0x5a6bcfda])
+    (hst : nd.start.state.stack = [0, Nat.toU256 0x140, pid, tp, off, len, up, d, lo,
+        Nat.toU256 0xa0, rp, Nat.toU256 0x5a6bcfda])
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W) (hb : M.wordAt 0x80 = base)
     (k : ∀ nx, SFunc.RunSpine cert nx t_16aa_c18 none → nx.start.context = ctx →
-      nx.start.state.stack = [Nat.toU256 0x1c0, d, 0, Nat.toU256 0x140, pid, Nat.toU256 0x280, off, len, up,
+      nx.start.state.stack = [rp, d, 0, Nat.toU256 0x140, pid, tp, off, len, up,
         insideWord W ctx.recipient base lo up (Bytes.toU256 [1]), lo, Nat.toU256 0xa0,
         insideWord W ctx.recipient base lo up (Bytes.toU256 [2]), Nat.toU256 0x5a6bcfda] →
       nx.start.state.memory.AgreeOn 0x40 (2 ^ 64) M → nx.start.state.world = W → SwapInputWalk F m G nx none) :
@@ -65,7 +65,7 @@ theorem liquidity_inside_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCo
   let ct := (Bytes.toU256 [2]).signextend (sget W ctx.recipient base >>> 160)
   have done {n : Frame.Run.Node} {in0 in1 : U256} (hs : SFunc.RunSpine cert n t_16aa_c18 none)
       (hc : n.start.context = ctx)
-      (hst : n.start.state.stack = [Nat.toU256 0x1c0, d, 0, Nat.toU256 0x140, pid, Nat.toU256 0x280, off, len, up,
+      (hst : n.start.state.stack = [rp, d, 0, Nat.toU256 0x140, pid, tp, off, len, up,
         in0, lo, Nat.toU256 0xa0, in1, Nat.toU256 0x5a6bcfda])
       (hm : n.start.state.memory.ByteEq N) (hw : n.start.state.world = W)
       (e0 : in0 = insideWord W ctx.recipient base lo up (Bytes.toU256 [1]))
@@ -139,6 +139,46 @@ structure InsideEntryAt (F nd : Frame.Run.Node) (pool : V4.PoolKey) (p : ModifyL
       p.tickLower p.tickUpper p.liquidityDelta (calldataWord F.start.context.calldata 100) p.salt)
   length : len.toNat < 2^64
 
+/-- `InsideEntryAt` for a record at base `r`. -/
+structure InsideEntryAtB (F nd : Frame.Run.Node) (pool : V4.PoolKey) (p : ModifyLiquidityParams) (r : Nat)
+    (off len : U256) : Prop where
+  path : QuietPrefix F nd
+  run : SFunc.RunSpine cert nd t_165a_c17 none
+  context : nd.start.context = F.start.context
+  stack : nd.start.state.stack = [0, Nat.toU256 0x140, keccakBytes pool.idPre, Nat.toU256 (r + 0xc0), off, len,
+    p.tickUpper, p.liquidityDelta, p.tickLower, Nat.toU256 0xa0, Nat.toU256 r, Nat.toU256 0x5a6bcfda]
+  free : nd.start.state.memory.wordAt 0x40 = Nat.toU256 (r + 0xc0 + 0x80)
+  positionMemory : LiquidityRecordAt F p r nd.start.state.memory
+  fits : r + 0xc0 + 0x80 < 2 ^ 64
+  length : len.toNat < 2 ^ 64
+
+theorem InsideEntryAtB.toOld {F nd : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams} {off len : U256}
+    (h : InsideEntryAtB F nd pool p 0x1c0 off len) : InsideEntryAt F nd pool p off len :=
+  ⟨h.path, h.run, h.context, h.stack, h.free, h.positionMemory.old, h.length⟩
+
+/-- The nonzero path's tick writes at a record base `r` end in the shared entry state. -/
+theorem TicksWrittenAtB.entry {F nU nd : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams} {r : Nat}
+    {gross net grossU netU off len : U256} {Wi W2 W3 : World}
+    (h : TicksWrittenAtB F nU nd pool p r gross net grossU netU off len Wi W2 W3) : InsideEntryAtB F nd pool p r off len := by
+  have rlo := h.upper.positionMemory.low
+  have rfit := h.upper.fits
+  refine ⟨h.path, h.run, h.context, h.stack, h.free, h.upper.positionMemory.mono ?_, h.upper.fits, h.upper.length⟩
+  refine (Memory.agreeOn_mono h.memory (by omega) (by omega)).trans ?_
+  refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by omega)).trans ?_
+  exact Memory.agreeOn_write_of_ge _ _ _ _ _ (by omega)
+
+/-- A zero liquidity change reaches the shared entry state directly from the tick lookup, with the
+start node's world. -/
+theorem LiquidityBodyAt.zeroEntry {F m n0 : Frame.Run.Node} {r : Nat} {off len : U256}
+    (B : LiquidityBodyAt F n0 r off len)
+    (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true)
+    (zero : (liquidityInputParams F.start.context.calldata).liquidityDelta = 0) :
+    ∃ nd, InsideEntryAtB F nd (V4.Proof.frameKey F) (liquidityInputParams F.start.context.calldata) r off len ∧
+      nd.start.state.world = F.start.state.world := by
+  obtain ⟨_, _, nx, z, choice, pre, run, cx, world, stack, record, fp, fits⟩ := B.tickLookup member bound
+  obtain rfl : z = true := choice.mpr zero
+  exact ⟨nx, ⟨pre, run, cx, stack, fp, record, fits, B.length⟩, world⟩
+
 /-- The nonzero path's tick writes end in the shared entry state. -/
 theorem TicksWrittenAt.entry {F nU nd : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams}
     {gross net grossU netU off len : U256} {Wi W2 W3 : World}
@@ -162,9 +202,8 @@ theorem manager_modifyLiquidity_zero_entry {F m : Frame.Run.Node}
     let key := V4.Proof.frameKey F
     let p := liquidityInputParams F.start.context.calldata
     ∃ nd off len, InsideEntryAt F nd key p off len ∧ nd.start.state.world = F.start.state.world := by
-  obtain ⟨_, _, _, _, nx, z, len, off, keyMem, choice, pre, run, cx, world, small, stack, decoded, kept, fp⟩ :=
-    manager_modifyLiquidity_tick_lookup frame finish sized entry member bound skip
-  obtain rfl : z = true := choice.mpr zero
-  exact ⟨nx, off, len, ⟨pre, run, cx, stack, fp, ⟨keyMem, decoded, kept⟩, small⟩, world⟩
+  obtain ⟨_, off, len, B⟩ := manager_modifyLiquidity_body frame finish sized entry member bound skip
+  obtain ⟨nd, at0, world⟩ := B.zeroEntry member bound zero
+  exact ⟨nd, off, len, at0.toOld, world⟩
 
 end Blanc.Lift.UniswapV4.PoolManager

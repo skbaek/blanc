@@ -146,16 +146,16 @@ def feesDeltaWord (c0 c1 : U256) : U256 := (c0 <<< (Bytes.toU256 [128]).toNat).o
 /-- From the fee-owed computation `t_173e_c19` to the principal or tick-clearing branch: both
 fee amounts, their casts, the two last-growth stores, and the packed fee delta. -/
 theorem liquidity_fees_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World} {M : Memory}
-    {liq in0 in1 slot d pid off len up lo : U256}
+    {liq in0 in1 slot d pid off len up lo tp : U256}
     (hs : SFunc.RunSpine cert nd t_173e_c19 none) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = [liq, in1, slot, Bytes.toU256 [0x17, 0x69],
-        Bytes.toU256 [0x17, 0x6f], in0, up, d, 0, Nat.toU256 0x140, pid, Nat.toU256 0x280, off, len,
+        Bytes.toU256 [0x17, 0x6f], in0, up, d, 0, Nat.toU256 0x140, pid, tp, off, len,
         Bytes.toU256 [0x18, 0x4e], Bytes.toU256 [0x18, 0x60], lo, Nat.toU256 0xa0, Bytes.toU256 [0x40],
         Nat.toU256 0x5a6bcfda])
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W) (valid : Blanc.CL.InI 128 d.toInt)
     (k : ∀ nx c0 c1 (neg : Bool), SFunc.RunSpine cert nx (bif neg then t_19dc_c19 else t_1794_c20) none →
       nx.start.context = ctx →
-      nx.start.state.stack = [Nat.toU256 0x280, lo, up, d, 0, Nat.toU256 0x140, pid, feesDeltaWord c0 c1, off, len,
+      nx.start.state.stack = [tp, lo, up, d, 0, Nat.toU256 0x140, pid, feesDeltaWord c0 c1, off, len,
         Bytes.toU256 [0x18, 0x4e], Bytes.toU256 [0x18, 0x60], feesDeltaWord c0 c1, Nat.toU256 0xa0,
         Bytes.toU256 [0x40], Nat.toU256 0x5a6bcfda] →
       nx.start.state.memory.ByteEq M → (neg = true ↔ d.toInt < 0) →

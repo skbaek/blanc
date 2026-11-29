@@ -89,13 +89,13 @@ private theorem liquidity_clear_stores {F m n : Frame.Run.Node} {G : Prop} {ctx 
 `t_1794_c20`: each tick whose flag word (memory `0x280` for the lower, `0x2c0` for the upper tick)
 is nonzero is cleared. -/
 theorem liquidity_clear_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World} {M : Memory}
-    {pool : V4.PoolKey} {d pid off len up lo fees : U256}
+    {pool : V4.PoolKey} {d pid off len up lo fees : U256} {r : Nat}
     (hs : SFunc.RunSpine cert nd t_19dc_c19 none) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = [Nat.toU256 0x280, lo, up, d, 0, Nat.toU256 0x140, pid, fees, off, len,
+    (hst : nd.start.state.stack = [Nat.toU256 (r + 0xc0), lo, up, d, 0, Nat.toU256 0x140, pid, fees, off, len,
         Bytes.toU256 [0x18, 0x4e], Bytes.toU256 [0x18, 0x60], fees, Nat.toU256 0xa0,
         Bytes.toU256 [0x40], Nat.toU256 0x5a6bcfda])
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
-    (base : M.wordAt 0x80 = liftBase pool)
+    (base : M.wordAt 0x80 = liftBase pool) (rlo : 0x1c0 ≤ r) (rfit : r + 0x140 < 2 ^ 64)
     (loLow : -(2 : Int)^23 ≤ lo.toInt) (loHigh : lo.toInt < 2^23)
     (upLow : -(2 : Int)^23 ≤ up.toInt) (upHigh : up.toInt < 2^23)
     (k : ∀ nx Wl, SFunc.RunSpine cert nx t_1794_c20 none → nx.start.context = ctx →
@@ -103,8 +103,8 @@ theorem liquidity_clear_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCon
         Bytes.toU256 [0x18, 0x4e], Bytes.toU256 [0x18, 0x60], fees, Nat.toU256 0xa0,
         Bytes.toU256 [0x40], Nat.toU256 0x5a6bcfda] →
       (∀ hi, nx.start.state.memory.AgreeOn 0x40 hi M) →
-      ClearAt ctx.recipient pool (M.wordAt 0x280) lo W Wl →
-      ClearAt ctx.recipient pool (M.wordAt 0x2c0) up Wl nx.start.state.world →
+      ClearAt ctx.recipient pool (M.wordAt (r + 0xc0)) lo W Wl →
+      ClearAt ctx.recipient pool (M.wordAt (r + 0x100)) up Wl nx.start.state.world →
       SwapInputWalk F m G nx none) :
     SwapInputWalk F m G nd none := by
   have baseAt {N : Memory} (agree : ∀ hi, N.AgreeOn 0x40 hi M) : N.wordAt 128 = liftBase pool :=
@@ -115,8 +115,8 @@ theorem liquidity_clear_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCon
         Bytes.toU256 [0x18, 0x4e], Bytes.toU256 [0x18, 0x60], fees, Nat.toU256 0xa0,
         Bytes.toU256 [0x40], Nat.toU256 0x5a6bcfda])
       (hm : n.start.state.memory.ByteEq N) (agree : ∀ hi, N.AgreeOn 0x40 hi M)
-      (lower : ClearAt ctx.recipient pool (M.wordAt 0x280) lo W Wl)
-      (upper : ClearAt ctx.recipient pool (M.wordAt 0x2c0) up Wl n.start.state.world) :
+      (lower : ClearAt ctx.recipient pool (M.wordAt (r + 0xc0)) lo W Wl)
+      (upper : ClearAt ctx.recipient pool (M.wordAt (r + 0x100)) up Wl n.start.state.world) :
       SwapInputWalk F m G n none := by
     have hw := rfl (a := n.start.state.world)
     dsimp only [t_19ec_c25] at hs
@@ -127,15 +127,15 @@ theorem liquidity_clear_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCon
     exact k nx Wl run cx st (fun hi => Memory.agreeOn_of_byteEq_left mem (agree hi)) lower upper
   have upperStage {n : Frame.Run.Node} {N : Memory} {Wl : World} (hs : SFunc.RunSpine cert n t_19e5_c24 none)
       (hc : n.start.context = ctx)
-      (hst : n.start.state.stack = [Nat.toU256 0x280, Bytes.toU256 [0x40], lo, up, d, 0, Nat.toU256 0x140, pid, fees,
+      (hst : n.start.state.stack = [Nat.toU256 (r + 0xc0), Bytes.toU256 [0x40], lo, up, d, 0, Nat.toU256 0x140, pid, fees,
         off, len, Bytes.toU256 [0x18, 0x4e], Bytes.toU256 [0x18, 0x60], fees, Nat.toU256 0xa0,
         Bytes.toU256 [0x40], Nat.toU256 0x5a6bcfda])
       (hm : n.start.state.memory.ByteEq N) (agree : ∀ hi, N.AgreeOn 0x40 hi M) (hw : n.start.state.world = Wl)
-      (lower : ClearAt ctx.recipient pool (M.wordAt 0x280) lo W Wl) : SwapInputWalk F m G n none := by
+      (lower : ClearAt ctx.recipient pool (M.wordAt (r + 0xc0)) lo W Wl) : SwapInputWalk F m G n none := by
     dsimp only [t_19e5_c24] at hs
     step_spine_all
-    rw [show (Nat.toU256 0x280 + Bytes.toU256 [0x40]).toNat = 0x2c0 by decide,
-      Memory.wordAt_eq_of_agreeOn_off (agree 0x300) (by decide) (by decide)] at hst
+    rw [show (Nat.toU256 (r + 0xc0) + Bytes.toU256 [0x40]).toNat = r + 0x100 from toU256_off (c := 64) rfl (by omega) (by omega),
+      Memory.wordAt_eq_of_agreeOn_off (i := r + 0x100) (agree (r + 0x140)) (by omega) (by omega)] at hst
     apply cpsStep_branch hs hc hst hm hw
     · intro nx keepU hs hc hst hm hw
       exact tail hs hc hst hm agree lower ⟨fun _ => hw, fun h => absurd keepU h⟩
@@ -157,7 +157,7 @@ theorem liquidity_clear_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCon
         ⟨fun h => absurd h clearU, fun _ => ⟨z0, z1, z2, keeps⟩⟩
   dsimp only [t_19dc_c19] at hs
   step_spine_all
-  rw [show (Nat.toU256 0x280).toNat = 0x280 by decide] at hst
+  rw [show (Nat.toU256 (r + 0xc0)).toNat = r + 0xc0 from U256.toNat_toU256_of_lt (by omega)] at hst
   apply cpsStep_branch hs hc hst hm hw
   · intro nx keepL hs hc hst hm hw
     norm_stack hst
