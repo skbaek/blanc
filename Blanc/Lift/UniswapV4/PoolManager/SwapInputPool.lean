@@ -57,12 +57,15 @@ theorem swapEntry_toPoolHash {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCon
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
     (k : ∀ nx, SFunc.RunSpine cert nx t_0609_c236 none → nx.start.context = ctx →
       nx.start.state.stack = Nat.toU256 0x180 :: Nat.toU256 0xa0 :: len :: off :: Nat.toU256 0x140 :: rest →
-      nx.start.state.memory.ByteEq M → nx.start.state.world = W → SwapInputWalk F m G nx none) :
+      nx.start.state.memory.ByteEq M → nx.start.state.world = W →
+      (W.transientStorage.getD ctx.recipient .empty).get unlockedSlotU256 ≠ 0 → SwapInputWalk F m G nx none) :
     SwapInputWalk F m G nd none := by
   dsimp only [t_05d0_c236] at hs
   repeat step_spine_input
   refine cpsStep_branch hs hc hst hm hw ?_ (fun _ _ run _ _ _ _ => swapInput_reject run (by decide +kernel))
-  intro nx _ hs hc hst hm hw
+  intro nx openLock hs hc hst hm hw
+  have unlocked : (W.transientStorage.getD ctx.recipient .empty).get unlockedSlotU256 ≠ 0 :=
+    U256.eqCheck_eq_zero_iff.mp openLock
   dsimp only [t_05fb_c236] at hs
   step_spine_all
   try norm_stack hst
@@ -75,7 +78,7 @@ theorem swapEntry_toPoolHash {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCon
   step_spine_all
   refine cpsStep_branch hs hc hst hm hw ?_ (fun _ _ run _ _ _ _ => swapInput_reject run (by decide +kernel))
   intro nx _ run cx st mem world
-  exact k nx run cx st mem world
+  exact k nx run cx st mem world unlocked
 
 theorem SwapInputWords.of_agreeAbove {M N : Memory} {cd : Bytes} (words : SwapInputWords cd M)
     (bytes : ∀ i, 64 ≤ i → N.byteAt i = M.byteAt i) : SwapInputWords cd N := by
@@ -164,10 +167,27 @@ theorem manager_swap_input {F m : Frame.Run.Node}
   refine swapEntry_decodeParams run cx st (Memory.ByteEq.refl _) world free ?_
   intro params len off run cx st mem small world
   refine swapEntry_toPoolHash run cx st mem world ?_
-  intro hashes run cx st mem world
+  intro hashes run cx st mem world _
   refine swapEntry_initialized run cx st mem world (eq_of_beq frame.runsAs) (swapInputMemory_words decoded) ?_
   dsimp only
   intro guard run cx st words world price pre _ _ _
   exact ⟨guard, len, off, run, cx, st, words, small, world, price, pre⟩
+
+/-- **A finished public swap was entered unlocked**: its entry reads the lock word before any
+external call and reverts when it is zero. -/
+theorem manager_swap_unlocked {F : Frame.Run.Node}
+    (frame : V4.Proof.ManagerFrame F) (finish : Frame.rawFinished F.exit = true)
+    (sized : V4.Proof.FrameSized F) (sel : calldataSelector F.start.context.calldata = V4.selSwap) :
+    V4.Unlocked F.start.state.world := by
+  obtain ⟨last, atLast, final⟩ := spine_last_finish F.run finish
+  have member : last ∈ Frame.Run.spine F.run := List.mem_of_getElem? (by rwa [← List.getLast?_eq_getElem?])
+  have bound : (IsCallNode last || IsFinishNode last) = true := by rw [final, Bool.or_true]
+  refine manager_swap_decodeKey frame finish sized sel member bound ?_
+  intro atKey run cx st decoded free world
+  refine swapEntry_decodeParams run cx st (Memory.ByteEq.refl _) world free ?_
+  intro params len off run cx st mem small world
+  refine swapEntry_toPoolHash run cx st mem world ?_
+  intro hashes run cx st mem world unlocked _ _ _ _
+  exact (v4_unlocked_eq_tload _).2 ((eq_of_beq frame.runsAs) ▸ unlocked)
 
 end Blanc.Lift.UniswapV4.PoolManager

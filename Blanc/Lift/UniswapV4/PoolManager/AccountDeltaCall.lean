@@ -42,7 +42,7 @@ theorem signextend_15_idem (x : U256) :
 
 /-- A returning internal call on a finished frame: the callee's actual run, its return node, the
 caller's continuation there, and the call instruction's stack, memory, world and exit. -/
-private theorem returning_callee {call fin : Frame.Run.Node} {i : Nat} {g k : SFunc}
+theorem returning_callee {call fin : Frame.Run.Node} {i : Nat} {g k : SFunc}
     {d : U256} {args : List U256} {ctx : CallContext} {mem : Memory} {w : World} {out : Bytes} {sf : Frame.State}
     (found : cert.prog[i]? = some g)
     (hs : SFunc.RunSpine cert call (.callNext i k) (some fin)) (hc : call.start.context = ctx)

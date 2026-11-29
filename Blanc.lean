@@ -235,6 +235,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SettleFunding
 import Blanc.Lift.UniswapV4.PoolManager.SettlePosting
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterDispatch
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterEvent
+import Blanc.Lift.UniswapV4.PoolManager.SwapAfterHook
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterPacket
 import Blanc.Lift.UniswapV4.PoolManager.SwapBeforeHook
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmap
@@ -280,6 +281,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapReadsCongr
 import Blanc.Lift.UniswapV4.PoolManager.SwapSqrtPriceMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
+import Blanc.Lift.UniswapV4.PoolManager.SwapTailPosting
 import Blanc.Lift.UniswapV4.PoolManager.SwapTailStorage
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickAtPrice
 import Blanc.Lift.UniswapV4.PoolManager.SwapTickMath
@@ -439,6 +441,7 @@ import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingGetterRule
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingSpine
 import Blanc.Uniswap.V4.Proof.SegmentSettleCredit
 import Blanc.Uniswap.V4.Proof.SegmentStart
+import Blanc.Uniswap.V4.Proof.SegmentStretch
 import Blanc.Uniswap.V4.Proof.SegmentSwap
 import Blanc.Uniswap.V4.Proof.SegmentSync
 import Blanc.Uniswap.V4.Proof.SegmentSyncDeployed
@@ -461,6 +464,7 @@ import Blanc.Uniswap.V4.Proof.SolvencyTransport
 import Blanc.Uniswap.V4.Proof.SolvencyUndo
 import Blanc.Uniswap.V4.Proof.SolvencyWalks
 import Blanc.Uniswap.V4.Proof.StoreOrigin
+import Blanc.Uniswap.V4.Proof.SwapDeltaParts
 import Blanc.Uniswap.V4.Proof.SwapEndpoint
 import Blanc.Uniswap.V4.Proof.SwapFrame
 import Blanc.Uniswap.V4.Proof.SwapGhost
