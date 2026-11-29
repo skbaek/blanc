@@ -27,7 +27,7 @@ theorem LocatedSegment.frameFacts {hist : History} {p a b entry : hist.Place} {v
 
 /-- The ghost step across consecutive boundaries of one manager frame, including restored returns. -/
 theorem stepSame_ghost (hrules : SegmentRulesDone) (hwalk : WalkOwedFacts)
-    (hstored : ManagerStoredCodeStatement) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
+    (hstored : ManagerStoredCodeStatement) (price : PriorKeepsPriceStatement) {hist : History} {p q a b : hist.Place} {L : Finset Bytes}
     (same : SameManagerFrame hist a b) : GhostStepFrom hist p q a b L := by
   cases hres : (hist.pt b).restored with
   | true => exact stepSameUndo_ghost same hres
@@ -37,6 +37,7 @@ theorem stepSame_ghost (hrules : SegmentRulesDone) (hwalk : WalkOwedFacts)
       (Owed.manager_frames hwalk.1) hwalk.2.1 hwalk.2.2
     obtain ⟨hframe, hfin, hstatic, hsize⟩ := located.frameFacts hroot hwalk.1
     exact segment_ghost hrules hframe hfin hstatic hsize located.start located.finish hroot hpa hbq hhash
-      located.link located.priorSpineHashes (located.priorCallsKeepUnlocked hroot hhash hbq) inv (hstored hist p b hroot (le_trans hpa located.link.le))
+      located.link located.priorSpineHashes (located.priorCallsKeepUnlocked hroot hhash hbq)
+      (price _ _ _ _ _ _ _ _ _ _ _ located hroot hhash hbq hbound hpa) inv (hstored hist p b hroot (le_trans hpa located.link.le))
 
 end Blanc.V4.Proof

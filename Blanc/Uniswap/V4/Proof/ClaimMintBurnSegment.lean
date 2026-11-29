@@ -3,6 +3,7 @@ import Blanc.Uniswap.V4.Proof.ClaimMintBurnBook
 import Blanc.Uniswap.V4.Proof.SegmentConfig
 import Blanc.Uniswap.V4.Proof.SegmentClaimPermission
 import Blanc.Uniswap.V4.Proof.SegmentStart
+import Blanc.Uniswap.V4.Proof.GrowthFrameClaims
 
 /-! Segment accounting for the two ERC-6909 claim creation and redemption selectors. -/
 
@@ -95,7 +96,7 @@ private theorem raw_delta_ne_count {T : List Bytes} {caller : Address} {currency
 theorem segmentRulesAt_claimMintBurn {F : Frame.Run.Node}
     (selector : calldataSelector F.start.context.calldata = 0x156e29f6 ∨
       calldataSelector F.start.context.calldata = 0xf5298aca) : SegmentRulesAt F := by
-  intro S prev n m G frame finished _ sized start finish _ _ _ apart fresh parse related
+  intro S prev n m G frame finished _ sized start finish _ _ _ _ apart fresh parse related
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hlen := And.intro (manager_frame_dispatch frame finished sized).1 sized.1
   have recipient : F.start.context.recipient = manager := beq_iff_eq.mp frame.runsAs
@@ -163,5 +164,75 @@ theorem segmentRulesAt_claimMintBurn {F : Frame.Run.Node}
       · rw [store.writes, sub, permit.other _ distinct]
       · intro k ne np
         exact (store.other k ne).trans (permit.other k (fun eq => np (eq ▸ permitted)))
+
+/-- Stores confined to one claim balance and to permission words keep the range words. -/
+private theorem claimStores_rangeWords {ctx : CallContext} {T : List Bytes} {owner cur : Address}
+    {w mid w' : World} (recipient : ctx.recipient = manager) (apart : PreApart (T ++ constantPres))
+    (inner : claimInnerPre owner ∈ T) (outer : claimOuterPre owner cur ∈ T) (state : mid.state = w.state)
+    (other : ∀ k, k ≠ claimKey owner.toU256 cur.toU256 → ¬ ClaimPermissionSlot T k.toNat →
+      claimStored ctx w' k = claimStored ctx mid k) : RangeWordsKept T w w' := by
+  rw [← claimWordPre_currency] at outer
+  refine .of_claims apart inner inner outer outer fun k hk ne _ noPerm => ?_
+  have id : k.toU256.toNat = k := U256.toNat_toU256_of_lt hk
+  have hclaim : k.toU256 ≠ claimKey owner.toU256 cur.toU256 := by
+    intro he
+    apply ne
+    rw [claimWordPre_currency]
+    exact id.symm.trans ((congrArg U256.toNat he).trans (claimSlot_eq cur owner))
+  have h := other k.toU256 hclaim (by rwa [id])
+  unfold claimStored at h
+  rw [recipient, state] at h
+  exact congrArg U256.toNat h
+
+/-- Claim creation and redemption write the owner's claim balance and permission words only, so
+they keep the fee growth inside every listed range. -/
+theorem growthFrameAt_claimMintBurn {F : Frame.Run.Node}
+    (selector : calldataSelector F.start.context.calldata = 0x156e29f6 ∨
+      calldataSelector F.start.context.calldata = 0xf5298aca) : GrowthFrameAt F :=
+  growthFrameAt_of_words fun S prev n m frame finished sized start finish _ apart => by
+    obtain ⟨out, st, raw⟩ := rawFinished_form finished
+    have hlen := And.intro (manager_frame_dispatch frame finished sized).1 sized.1
+    have recipient : F.start.context.recipient = manager := beq_iff_eq.mp frame.runsAs
+    let ctx := F.start.context
+    let amount := UniswapV4.PoolManager.calldataWord ctx.calldata 0x44
+    let owner := (UniswapV4.PoolManager.calldataWord ctx.calldata 4).toAddress
+    let cur := (UniswapV4.PoolManager.calldataWord ctx.calldata 0x24 &&& mask160).toAddress
+    have clean : UniswapV4.PoolManager.calldataWord ctx.calldata 0x24 &&& mask160 = cur.toU256 := by
+      dsimp only [cur]
+      rw [mask160_and_toAddress_toU256, toAddress_toU256]
+    rcases selector with mint | burn
+    · have observed := mint_frame_spine frame.code frame.entered raw (by trivial) hlen mint
+      obtain ⟨hp, hn, world, _, inner, outer, hashed, _⟩ :=
+        observedClaimInputs (S := S) raw observed (fun _ _ => trivial) start finish
+      subst prev
+      subst n
+      have body := mint_outcome frame.code frame.entered raw hlen mint
+        (fun h => raw_delta_ne_count apart (hashed h))
+      change MintBodyEffect ctx owner _ amount (nodeWorldN F) st.world at body
+      rw [← world, clean] at body
+      obtain ⟨mid, credit, step, adds, store⟩ := body.claimStep
+      exact claimStores_rangeWords recipient apart inner outer step.state (fun k ne _ => store.other k ne)
+    · have observed := burn_frame_spine frame.code frame.entered raw (by trivial) hlen burn
+      obtain ⟨hp, hn, world, _, inner, outer, hashed, hx⟩ :=
+        observedClaimInputs (S := S) raw observed (fun hsub h ns noOp nm => (h ns noOp nm).mono hsub)
+          start finish
+      subst prev
+      subst n
+      have body := burn_outcome frame.code frame.entered raw hlen burn
+        (fun h => raw_delta_ne_count apart (hashed h))
+      change BurnBodyEffect ctx owner _ amount (nodeWorldN F) st.world at body
+      rw [← world, clean] at body
+      obtain ⟨mid, debit, step, branch⟩ := body.claimStep
+      rcases branch with ⟨store, val⟩ | ⟨wa, val, ns, noOp, nonmax, permit, store, sub⟩
+      · exact claimStores_rangeWords recipient apart inner outer step.state (fun k ne _ => store.other k ne)
+      · have permitted : ClaimPermissionSlot (S ++ segPreN F m)
+            (claimAllowKey owner.toU256 ctx.caller.toU256 cur.toU256).toNat := by
+          apply hx ns
+          · unfold claimStored at noOp
+            rwa [step.state] at noOp
+          · unfold claimStored at nonmax
+            rwa [step.state] at nonmax
+        exact claimStores_rangeWords recipient apart inner outer step.state fun k ne np =>
+          (store.other k ne).trans (permit.other k (fun eq => np (eq ▸ permitted)))
 
 end Blanc.V4.Proof

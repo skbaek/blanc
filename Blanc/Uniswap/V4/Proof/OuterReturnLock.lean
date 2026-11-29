@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.OuterReturnLockCaller
 import Blanc.Uniswap.V4.Proof.NextWorldsHistory
+import Blanc.Uniswap.V4.Proof.HistoryKeepsPrice
 
 /-! The stack's no-open-frame lock fact when an outermost manager frame returns. -/
 
@@ -44,11 +45,12 @@ theorem outerReturnLocked_of_history (rule : HistoryFinishLocked) : OuterReturnL
 /-- The token headline from segment accounting and the lock at actual rooted finishes. -/
 theorem solvent_of_history_walks (segments : SegmentRulesDone) (finish : HistoryFinishLocked) :
     v4_solvent :=
-  solvent_of_returns (outerReturnLocked_of_history finish) segments
+  solvent_of_returns (outerReturnLocked_of_history finish) segments (priorKeepsPrice_of_rules segments)
 
 /-- The native headline also accounts for ether moving during a call. -/
 theorem solvent_ether_of_history_walks (segments : SegmentRulesDone) (finish : HistoryFinishLocked)
     (value : EtherNextStatement) : v4_solvent_ether :=
   solvent_ether_of_returns (outerReturnLocked_of_history finish) value segments
+    (priorKeepsPrice_of_rules segments)
 
 end Blanc.V4.Proof

@@ -680,4 +680,16 @@ theorem LocatedSegment.priorCallsKeepUnlocked {hist : History} {p q a b entry : 
         simp only [IsDoneCall, IsRanCall, Frame.Run.Node.head] at hdone hran <;>
         contradiction
 
+/-- **The frame's pool keeps a nonzero price up to every located segment's start**
+(`PriorKeepsPrice`), for a segment that starts at a boundary. Unlike `PriorCallsKeepUnlocked`, which
+follows from the manager's bytecode alone, this needs the clause `SegmentEffectStatic.priceKept` of
+every manager segment between the frame's entry and the segment's start, nested frames included,
+so it is proved by the boundary induction itself (`priorKeepsPrice_of_rules`,
+`HistoryKeepsPrice.lean`). The step lemmas take it as a hypothesis. -/
+def PriorKeepsPriceStatement : Prop :=
+  ∀ (hist : History) (p q a b entry : hist.Place) (L : Finset Bytes) (v : Frame.Run.Visit)
+    (prev : Option Frame.Run.Node) (n m : Frame.Run.Node),
+    LocatedSegment hist p a b entry v prev n m → ManagerRooted hist p → HashesApart hist p q L →
+    b ≤ q → Boundary hist p a → p ≤ a → PriorKeepsPrice v.node n (seeded hist p L a)
+
 end Blanc.V4.Proof

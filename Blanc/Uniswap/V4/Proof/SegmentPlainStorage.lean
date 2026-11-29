@@ -77,6 +77,17 @@ theorem AccountingWordsEq.poolStore {S : List Bytes} {w w' : World} (h : Account
       h.read _ hx (.position (posOf key k) base) (1 + (1 : Fin 2).val) (by decide)]
   · rfl
 
+/-- Equal accounting words keep every hashed pool's stored price. -/
+theorem AccountingWordsEq.price {S : List Bytes} {w w' : World} (h : AccountingWordsEq S w w')
+    (key : PoolKey) (base : poolPre key ∈ S) : sqrtPrice w' key = sqrtPrice w key := by
+  unfold sqrtPrice slot0
+  rw [show poolBase key = hashSlot (poolPre key) 0 from rfl, h.read _ base (.pool key) 0 (by decide)]
+
+/-- Equal accounting words keep a nonzero stored price of every hashed pool. -/
+theorem AccountingWordsEq.priceKept {S : List Bytes} {w w' : World} (h : AccountingWordsEq S w w') :
+    ∀ key, poolPre key ∈ S → sqrtPrice w key ≠ 0 → sqrtPrice w' key ≠ 0 :=
+  fun key base ne => by rw [h.price key base]; exact ne
+
 theorem AccountingWordsEq.related {S : List Bytes} {w w' : World} (h : AccountingWordsEq S w w')
     {G : Ghost} (rel : RelOn S w G) : RelOn S w' G := by
   intro key hk
@@ -115,7 +126,9 @@ theorem segment_plain_storage {F n m : Frame.Run.Node} {prev : Option Frame.Run.
   have reads := (MaskedWordsEq.of_plain apart persistent transient).accounting
   obtain ⟨rel, book⟩ := extend_segment_book_of_words fresh parse related (WordsEq.refl _)
   apply quiet_segment_of_book transient (fun k bound hk => persistent k (Nat.le_of_not_gt (fun h => hk (Or.inl h))) bound)
-    (fun k bound hk => persistent k (Nat.le_of_not_gt (fun h => hk (Or.inl h))) bound) (reads.related rel)
+    (fun k bound hk => persistent k (Nat.le_of_not_gt (fun h => hk (Or.inl h))) bound)
+    (fun key base => reads.priceKept key (List.mem_append_left _ base))
+    (reads.related rel)
     (fun c => (reads.book_eq _ c).trans (book c))
   · intro c; rw [start]; exact le_refl (0 : Int)
   · intro c; rw [finish]; rfl

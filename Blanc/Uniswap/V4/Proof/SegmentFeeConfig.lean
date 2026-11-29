@@ -3,6 +3,7 @@ import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
 import Blanc.Uniswap.V4.Proof.SegmentPlainStorage
 import Blanc.CL.Model.OpsWF
 import Blanc.Uniswap.V4.Proof.SegmentStart
+import Blanc.Uniswap.V4.Proof.GrowthFrameWords
 
 /-! Accounting for `setProtocolFee(PoolKey,uint24)` and `updateDynamicLPFee(PoolKey,uint24)`. -/
 
@@ -292,7 +293,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
     (hsel : calldataSelector F.start.context.calldata =
       if kind = .protocol then selSetProtocolFee else selUpdateDynamicLPFee) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished _ size start finish _ _ code apart fresh parse related
+  intro S prev n m G frame finished _ size start finish _ _ _ code apart fresh parse related
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hrec : F.start.context.recipient = manager := feeConfig_runsAs_recipient frame.runsAs
   let key : PoolKey := calldataKey F.start.context.calldata 0
@@ -328,7 +329,9 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       ⟨fun x _ _ j hj => hpersistent _ (hashSlot_lt x j), htload⟩
     obtain ⟨rel, hbook⟩ := extend_segment_book_of_words fresh parse related (WordsEq.refl _)
     exact quiet_segment_of_book htload (fun k hk _ => hpersistent k hk)
-      (fun k hk _ => hpersistent k hk) (hwords.related rel)
+      (fun k hk _ => hpersistent k hk)
+      (fun key' _ h => by unfold sqrtPrice slot0 at h ⊢; rwa [hpersistent (poolBase key') (hashSlot_lt _ _)])
+      (hwords.related rel)
       (fun c => (hwords.book_eq _ c).trans (hbook c))
       (fun _ => le_refl 0) (fun _ => by rw [noSpawn]; rfl) (fun _ => by rw [noSpawn]; rfl) fresh
   · have hhashes := feeConfig_finishing_hashes hist finish.1 hdone
@@ -355,14 +358,15 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       simpa only [viewOn, hbase_in_S, ↓reduceIte] using hvp
     have hkey_id_S : key.idPre ∈ S := (mem_poolKeysOf_iff.mp hkey_in_S).1
     have hinv_ref : Blanc.CL.Model.Inv (G key) ∧
-        Blanc.CL.Model.Refines (poolStoreOn S (nodeWorldN F) key) (G key) := by
+        Blanc.CL.Model.Refines (poolStoreOn S (nodeWorldN F) key) (G key) ∧
+        key.currency0.toU256.toNat < key.currency1.toU256.toNat := by
       rcases related key hkey_in_S with hgood | hzero
       · exact hgood
       · exfalso
         apply hnz
         change sqrtPrice (nodeWorldN F) key = 0
         simpa only [viewOn, hbase_in_S, ↓reduceIte] using hzero.1.sqrtPrice
-    obtain ⟨hInv, hRef⟩ := hinv_ref
+    obtain ⟨hInv, hRef, hord⟩ := hinv_ref
     obtain ⟨hsp_eq, htick_eq, hprot_fields, hlp_fields⟩ := slot0FeeUpdated_fields hupd
     let newPf := if kind = .protocol then protocolFee (nodeWorldN m) key else (G key).protocolFee
     let newLp := if kind = .lp then lpFee (nodeWorldN m) key else (G key).lpFee
@@ -444,7 +448,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       by_cases he : k = key
       · subst he
         simp only [G', ↓reduceIte]
-        exact Or.inl ⟨hInv', hkey_ref'⟩
+        exact Or.inl ⟨hInv', hkey_ref', hord⟩
       · have hG' : G' k = extendGhost S G k := by simp only [G', ite_eq_right he]
         rw [hG']
         obtain ⟨hk_id, hk_base⟩ := mem_poolKeysOf_iff.mp hk
@@ -512,6 +516,19 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       (fun k hk hnso => hrel.2.1 k hk (fun hbase => hnso (Or.inr ⟨poolPre key,
         List.mem_append_right _ hkey_base_seg, 0, by decide, hbase,
         StorePreOrigin.pool key.idPre (List.mem_append_right _ hkey_id_seg)⟩)))
+      (fun key' _ h => by
+        by_cases hb : poolBase key' = poolBase key
+        · have e : sqrtPrice (nodeWorldN m) key' = sqrtPrice (nodeWorldN m) key := by
+            unfold sqrtPrice slot0; rw [hb]
+          have e' : sqrtPrice (nodeWorldN F) key' = sqrtPrice (nodeWorldN F) key := by
+            unfold sqrtPrice slot0; rw [hb]
+          rw [e]
+          rw [e'] at h
+          unfold nodeWorldN at h ⊢
+          rw [hsp_eq]
+          exact h
+        · unfold sqrtPrice slot0 nodeWorldN at h ⊢
+          rwa [hrel.2.1 (poolBase key') (hashSlot_lt _ _) hb])
       hrel_ext hbook_ext (fun _ => le_refl 0) (fun _ => by rw [noSpawn]; rfl)
       (fun _ => by rw [noSpawn]; rfl) fresh
 
@@ -526,6 +543,60 @@ theorem segmentRulesAt_setProtocolFee {F : Frame.Run.Node}
 theorem segmentRulesAt_updateDynamicLPFee {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x52759651) : SegmentRulesAt F :=
   feeConfig_segmentRulesAt .lp (by
+    rw [calldataSelector_eq_of_managerSelectorWord (by decide) selector, selUpdateDynamicLPFee_eq]
+    rfl)
+
+/-- A pool fee setter rewrites only its pool's base word and keeps the stored tick there, so it
+keeps the fee growth inside every listed range of every pool. -/
+theorem feeConfig_growthFrameAt (kind : FeeWriteKind) {F : Frame.Run.Node}
+    (hsel : calldataSelector F.start.context.calldata =
+      if kind = .protocol then selSetProtocolFee else selUpdateDynamicLPFee) : GrowthFrameAt F :=
+  growthFrameAt_of_reads fun S prev n m frame finished _ start finish code apart k base => by
+    obtain ⟨out, st, raw⟩ := rawFinished_form finished
+    have hrec : F.start.context.recipient = manager := feeConfig_runsAs_recipient frame.runsAs
+    let key : PoolKey := calldataKey F.start.context.calldata 0
+    let fee : Nat := (Blanc.Lift.UniswapV4.PoolManager.calldataWord F.start.context.calldata 0xa4).toNat
+    have hist : SpineHist (feeConfigOb key kind fee) [] F := by
+      cases kind
+      · exact setProtocolFee_spineHist frame.code frame.entered hrec raw trivial
+          (by simpa only [↓reduceIte] using hsel)
+      · exact updateDynamicLPFee_spineHist frame.code frame.entered hrec raw trivial
+          (by simpa only [reduceCtorEq, ↓reduceIte] using hsel)
+    have noCall : ∀ w ∈ Frame.Run.spine F.run, IsCallNode w = false := fun w hw =>
+      Bool.eq_false_iff.mpr (hist.mem hw).choose_spec.2.2.2.1
+    obtain ⟨hp, hn⟩ := segStartDone_of_no_call noCall start
+    subst prev
+    subst n
+    obtain ⟨_, hrel⟩ := feeConfig_spine_outcome hist hrec code finish.1
+    have hdone := finish.2.1
+    rw [noCall m finish.1, Bool.false_or] at hdone
+    have keyBase : poolPre key ∈ S ++ segPreN F m :=
+      List.mem_append_right _ (feeConfig_finishing_hashes hist finish.1 hdone).2
+    refine .of_pool_record apart keyBase base (fun s hs ne => hrel.2.1 s hs (ne 0 (by decide)))
+      fun _ => ⟨?_, fun i => ?_⟩
+    · rcases hrel.2.2 with hsame | ⟨_, hupd⟩
+      · show tick m.start.state.world key = tick F.start.state.world key
+        unfold tick slot0
+        rw [hsame]
+      · exact (slot0FeeUpdated_fields hupd).2.1
+    · unfold feeGrowthGlobal
+      rw [Nat.add_assoc, poolBase_add]
+      refine hrel.2.1 _ (hashSlot_lt _ _) fun eq => ?_
+      have offsets := (apart.1 _ (List.mem_append_left _ keyBase) _ (List.mem_append_left _ keyBase) _
+        (mem_slotOffsets (show 1 + i.val < 8 by omega)) _ (mem_slotOffsets (show 0 < 8 by decide)) eq).2
+      omega
+
+/-- `setProtocolFee(PoolKey,uint24)` (`0x7e87ce7d`) keeps the growth inside every listed range. -/
+theorem growthFrameAt_setProtocolFee {F : Frame.Run.Node}
+    (selector : managerSelectorWord F.start.context = Nat.toU256 0x7e87ce7d) : GrowthFrameAt F :=
+  feeConfig_growthFrameAt .protocol (by
+    rw [calldataSelector_eq_of_managerSelectorWord (by decide) selector, selSetProtocolFee_eq]
+    rfl)
+
+/-- `updateDynamicLPFee(PoolKey,uint24)` (`0x52759651`) keeps the growth inside every listed range. -/
+theorem growthFrameAt_updateDynamicLPFee {F : Frame.Run.Node}
+    (selector : managerSelectorWord F.start.context = Nat.toU256 0x52759651) : GrowthFrameAt F :=
+  feeConfig_growthFrameAt .lp (by
     rw [calldataSelector_eq_of_managerSelectorWord (by decide) selector, selUpdateDynamicLPFee_eq]
     rfl)
 

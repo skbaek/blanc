@@ -172,6 +172,8 @@ theorem posting_tail_effect {F n m : Frame.Run.Node} {S : List Bytes} {prev : Op
         creditStatic F prev n (nodeWorldN n) (nodeWorldN m) c)
     (persistent : ∀ k < 2 ^ 256, ¬ StoreOrigin (S ++ segPreN n m) k →
       sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k)
+    (priceKept : ∀ key', poolPre key' ∈ S → sqrtPrice (nodeWorldN n) key' ≠ 0 →
+      sqrtPrice (nodeWorldN m) key' ≠ 0)
     (apart : PreApart (S ++ segPreN n m ++ constantPres))
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n)) :
     RelOn (S ++ segPreN n m) (nodeWorldN m) G1 ∧ SegmentEffectStatic F S prev n m G G1 := by
@@ -186,7 +188,7 @@ theorem posting_tail_effect {F n m : Frame.Run.Node} {S : List Bytes} {prev : Op
   refine ⟨relM, ⟨fun c => ?_, fun _ _ synced => Or.inl ⟨?_, ?_⟩,
     fun locked => False.elim (unlocked locked), fun _ locked => False.elim (unlockedEnd locked),
     fun _ _ => unlockedEnd, ?_, fun k lt free => ⟨persistent k lt fun origin => free origin.attributed, ?_⟩,
-    persistent⟩⟩
+    persistent, priceKept⟩⟩
   · rw [bookM c]
     linarith [amounts c, book1 c]
   · rw [← synced]
@@ -225,6 +227,7 @@ theorem posting_segment_effect {F n m : Frame.Run.Node} {S : List Bytes} {prev :
   obtain ⟨rel0, book0⟩ := extend_segment_book_of_words fresh parse related words
   exact ⟨extendGhost S G, posting_tail_effect (extra := fun _ => 0) rel0 (fun c => by rw [book0 c, add_zero])
     words.2 posted listed unlocked (fun c => by rw [zero_add]; exact amounts c)
-    (fun k _ _ => (posted.sload k).trans (words.1 k)) apart fresh⟩
+    (fun k _ _ => (posted.sload k).trans (words.1 k))
+    (fun key _ h => by unfold sqrtPrice slot0; rwa [(posted.sload _).trans (words.1 _)]) apart fresh⟩
 
 end Blanc.V4.Proof

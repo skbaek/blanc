@@ -24,6 +24,7 @@ theorem quiet_segment_of_book {F n m : Frame.Run.Node} {S : List Bytes} {prev : 
       sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k)
     (origin : ∀ k < 2 ^ 256, ¬ StoreOrigin (S ++ segPreN n m) k →
       sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k)
+    (price : ∀ key, poolPre key ∈ S → sqrtPrice (nodeWorldN n) key ≠ 0 → sqrtPrice (nodeWorldN m) key ≠ 0)
     (hr : RelOn (S ++ segPreN n m) (nodeWorldN m) G')
     (hb : ∀ c, book (S ++ segPreN n m) (nodeWorldN m) G' c = book S (nodeWorldN n) G c)
     (incoming : ∀ c, 0 ≤ pendingOf c F.start.context (startSpawnN prev))
@@ -42,7 +43,7 @@ theorem quiet_segment_of_book {F n m : Frame.Run.Node} {S : List Bytes} {prev : 
   have countEq : deltaCount (nodeWorldN m) = deltaCount (nodeWorldN n) := transient _
   have locked : Locked (nodeWorldN m) ↔ Locked (nodeWorldN n) := by unfold Locked; rw [transient]
   refine ⟨G', hr, ?_⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, price⟩
   · intro c
     rw [hb c, pending c, allowance c]
     have hi : (0 : ℚ) ≤ (pendingOf c F.start.context (startSpawnN prev) : ℚ) := by
@@ -78,7 +79,7 @@ theorem quiet_segment_effect {F n m : Frame.Run.Node} {S : List Bytes} {prev : O
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
   obtain ⟨hr, hb⟩ := extend_segment_book_of_words fresh parse related words
   exact quiet_segment_of_book words.2 (fun k _ _ => words.1 k) (fun k _ _ => words.1 k)
-    hr hb incoming pending allowance fresh
+    (fun key _ h => by unfold sqrtPrice slot0; rwa [words.1]) hr hb incoming pending allowance fresh
 
 /-- A segment that starts with nothing to post and ends without a call has no charges at its
 boundaries. The freshly parsed fields are the only extra premise for arbitrary added hashes. -/

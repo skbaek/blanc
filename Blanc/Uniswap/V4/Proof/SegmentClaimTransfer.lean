@@ -2,6 +2,7 @@ import Blanc.Lift.UniswapV4.PoolManager.ClaimTransferSpine
 import Blanc.Uniswap.V4.Proof.SegmentClaimPermissionTransient
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
 import Blanc.Uniswap.V4.Proof.SegmentStart
+import Blanc.Uniswap.V4.Proof.GrowthFrameClaims
 
 /-! Completed segment accounting for deployed ERC-6909 `transfer` (`0x095bcdb6`) and
 `transferFrom` (`0xfe99049a`) frames. -/
@@ -135,7 +136,7 @@ theorem segmentRulesAt_claimTransfer {F : Frame.Run.Node}
     (selector : calldataSelector F.start.context.calldata = 0x095bcdb6 ∨
       calldataSelector F.start.context.calldata = 0xfe99049a) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished _ size start finish _ _ code apart fresh parse related
+  intro S prev n m G frame finished _ size start finish _ _ _ code apart fresh parse related
   obtain ⟨ex, hex⟩ := rawFinished_ok finished
   have rawEx := hex
   rw [hex] at finished
@@ -210,5 +211,29 @@ theorem segmentRulesAt_claimTransfer {F : Frame.Run.Node}
   | reverted _ _ => cases finished
   | halted => cases finished
 
-end Blanc.V4.Proof
+/-- Transfers of ERC-6909 claims write the two claim balances and permission words only, so
+they keep the fee growth inside every listed range. -/
+theorem growthFrameAt_claimTransfer {F : Frame.Run.Node}
+    (selector : calldataSelector F.start.context.calldata = 0x095bcdb6 ∨
+      calldataSelector F.start.context.calldata = 0xfe99049a) : GrowthFrameAt F :=
+  growthFrameAt_of_words fun S prev n m frame finished _ start finish code apart => by
+    obtain ⟨ex, hex⟩ := rawFinished_ok finished
+    have rawEx := hex
+    rw [hex] at finished
+    cases ex with
+    | finished out st =>
+      have stops : Stops (.finished out st) := trivial
+      rcases selector with selTransfer | selTransferFrom
+      · have hist := transfer_frame_spine frame.code frame.entered rawEx stops selTransfer
+        obtain ⟨rfl, rfl, _, _, hsi, hri, hso, hro, -, stores, _⟩ :=
+          claimTransfer_preimages_in_seg (S := S) hist (fun _ _ => trivial) start finish
+        exact .of_claims apart hsi hri hso hro (claimTransfer_other finish code stores)
+      · have hist := transferFrom_frame_spine frame.code frame.entered rawEx stops selTransferFrom
+        obtain ⟨rfl, rfl, _, _, hsi, hri, hso, hro, _, stores, _⟩ :=
+          claimTransfer_preimages_in_seg (S := S) hist (fun hsub h => fun ns noOp nm => (h ns noOp nm).mono hsub)
+            start finish
+        exact .of_claims apart hsi hri hso hro (claimTransfer_other finish code stores)
+    | reverted _ _ => cases finished
+    | halted => cases finished
 
+end Blanc.V4.Proof
