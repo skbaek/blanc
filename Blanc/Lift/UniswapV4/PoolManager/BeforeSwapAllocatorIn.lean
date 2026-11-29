@@ -55,7 +55,7 @@ private theorem beforeSwapAllocator_calls :
   refine callsIn_retModeAt (dec := decT) (tpcs := [0x2e2e]) decT_apply ?_ ?_ ?_
   · intro m pc stack h
     simp only [beforeSwapAllocatorIn, Bool.and_eq_true] at h
-    exact h.2
+    exact h.1.2
   · intro k e he
     have hk : k < cert.entries.length := (List.getElem?_eq_some_iff.mp he).1
     simp only [allocatorK, ite_false, Bool.false_eq_true, allEntries, List.mem_range]
@@ -79,7 +79,7 @@ theorem beforeSwap_allocator_ret_pred {F x : Frame.Run.Node} (hcode : F.start.co
     (R := fun _ => True)
     cert_check decT_apply beforeSwapAllocator_closed
     (by intro m pc tv stack i ret hq hret; trivial) beforeSwapAllocator_calls
-    (fun _ _ _ h => by simp only [beforeSwapAllocatorIn, Bool.and_eq_true] at h; exact h.1.1)
+    (fun _ _ _ h => by simp only [beforeSwapAllocatorIn, Bool.and_eq_true] at h; exact h.1.1.1)
     (by decide +kernel) hcode hpc hx hp (by decide)
   have hyp : y.start.pc = 0x2e6e := by
     simpa only [List.nil_append, List.contains_cons, List.contains_nil, Bool.or_false,
@@ -109,7 +109,7 @@ theorem packetAllocator_entry_pred {F x : Frame.Run.Node} (hcode : F.start.conte
     refine ⟨fun pa h => ?_, scan.2⟩
     have atPair := scan.1 pa h
     simp only [beforeSwapAllocatorIn, Bool.and_eq_true] at atPair
-    exact atPair.1.2
+    exact atPair.1.1.2
   obtain ⟨caller, hc, hnext, hsite, hjump⟩ := spine_jumpIn cert_check decT_apply closed
     (by decide +kernel) hcode hpc hx hp (by decide)
   refine ⟨caller, hc, hnext, hsite, ?_⟩
@@ -117,6 +117,54 @@ theorem packetAllocator_entry_pred {F x : Frame.Run.Node} (hcode : F.start.conte
   · exact h
   · rw [packetAllocatorSites_jump _ (List.contains_iff_mem.mp hsite)] at hop
     cases hop
+
+/-- The allocator invocation whose return word is the beforeSwap continuation
+comes from the shared packet finalizer. -/
+theorem beforeSwap_allocator_fromFinalizer {F allocation : Frame.Run.Node}
+    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (ha : allocation ∈ Frame.Run.spine F.run) (allocPc : allocation.start.pc = 0x2e2e)
+    {ptr size ret : U256} {rest : List U256}
+    (allocationStack : allocation.start.state.stack = ptr :: size :: ret :: rest)
+    (retPc : ret.toNat = 0x3c60) :
+    ∃ caller ∈ Frame.Run.spine F.run, caller.parentNext = some allocation ∧
+      caller.start.pc = 0x391a := by
+  obtain ⟨caller, hc, next, site, dest, args, stack, _⟩ :=
+    packetAllocator_entry_pred hcode hpc ha allocPc
+  have jump : caller.start.context.code.getOp caller.start.pc = some (.jump .jump) := by
+    rw [spine_context_of_mem hc, hcode]
+    exact packetAllocatorSites_jump _ (List.contains_iff_mem.mp site)
+  obtain ⟨_, run, _, state⟩ := parentNext_jumpOp jump next
+  obtain ⟨_, _, effect⟩ := jump_run stack run
+  have concrete : caller.start.state.stack = dest :: ptr :: size :: ret :: rest := by
+    rw [← allocationStack, ← state]
+    exact effect.stack_eq
+  have closed : ScanClosed cert (fun pc a => packetAllocatorOriginOk pc a = true) allEntries :=
+    fun k hk e g he hg => by
+      have scan := beforeSwapAllocator_false k hk e g he hg
+      refine ⟨fun pa member => ?_, scan.2⟩
+      have checked := scan.1 pa member
+      simp only [beforeSwapAllocatorIn, Bool.and_eq_true] at checked
+      exact checked.2
+  obtain ⟨a, ρ, words, base, checked, concreteWords, matched⟩ :=
+    frame_spine_scan cert_check closed (by decide +kernel) hcode hpc caller hc
+  refine ⟨caller, hc, next, ?_⟩
+  simp only [packetAllocatorOriginOk, site, ite_true] at checked
+  split at checked
+  · rename_i saved savedAt
+    have hs : List.Forall₂ (AVal.Matches ρ) a words := matched
+    obtain ⟨abstractBound, abstractWord⟩ := List.getElem?_eq_some_iff.mp savedAt
+    have concreteBound : 3 < words.length := hs.length_eq ▸ abstractBound
+    have concreteAt : words[3]? = some ret := by
+      rw [← List.getElem?_append_left (l₂ := base) concreteBound, ← concreteWords, concrete]
+      rfl
+    have concreteWord := (List.getElem?_eq_some_iff.mp concreteAt).2
+    have word := hs.get abstractBound concreteBound
+    change AVal.Matches ρ a[3] words[3] at word
+    rw [abstractWord, concreteWord] at word
+    change ret = saved at word
+    rw [← word, retPc] at checked
+    simpa only [bne_self_eq_false, Bool.false_or, beq_iff_eq] using checked
+  · simp only [Bool.false_eq_true] at checked
 
 private def beforeSwapTailPreds : List (Nat × Nat) :=
   [(0x3c65, 0x3c62), (0x3c62, 0x3c61), (0x3c61, 0x3c60)]
@@ -134,6 +182,7 @@ theorem beforeSwap_helper_fromAllocator {F caller entry : Frame.Run.Node}
     ∃ returned ∈ Frame.Run.spine F.run, returned.start.pc = 0x2e6e ∧
       ∀ (ret data hookRet target : U256) (rest : List U256),
         returned.start.state.stack = ret :: data :: hookRet :: target :: rest →
+        ret.toNat = 0x3c60 ∧
         entry.start.state.stack = target :: data :: hookRet :: target :: rest ∧
         entry.start.state.memory = returned.start.state.memory := by
   obtain ⟨push, hpush, pnext, pp, pc⟩ := spine_backT beforeSwapTailPreds_ok hcode hpc hc hcaller
@@ -143,7 +192,8 @@ theorem beforeSwap_helper_fromAllocator {F caller entry : Frame.Run.Node}
   obtain ⟨cont, hcont, cnext, cp, cc⟩ := spine_backT beforeSwapTailPreds_ok hcode hpc hdup dp
     (by decide) (p0 := 0x3c60) ⟨by decide, by decide +kernel⟩
   have code' : F.start.context.code = code := by rw [hcode, code_eq_managerCode]
-  obtain ⟨returned, hreturned, rnext, rp, _⟩ := beforeSwap_allocator_ret_pred code' hpc hcont cp
+  obtain ⟨returned, hreturned, rnext, rp, actualRet, _, actualStack, retPc⟩ :=
+    beforeSwap_allocator_ret_pred code' hpc hcont cp
   refine ⟨returned, hreturned, rp, ?_⟩
   intro ret data hookRet target rest stack
   have opReturn : returned.start.context.code.getOp returned.start.pc = some (.jump .jump) := by
@@ -179,7 +229,8 @@ theorem beforeSwap_helper_fromAllocator {F caller entry : Frame.Run.Node}
   obtain ⟨_, _, callStep⟩ := jump_run callerStack hrun
   have pushed := callStep.stack_eq
   rw [hstate, callerStack] at pushed
-  refine ⟨(List.cons.inj pushed).2.symm, ?_⟩
+  have retEq := (List.cons.inj (stack.symm.trans actualStack)).1
+  refine ⟨by rw [retEq]; exact retPc, (List.cons.inj pushed).2.symm, ?_⟩
   rw [← hstate, callStep.memory_eq, pushStep.2.1, dupStep.2.1, ← cstate, destStep.memory_eq, contMemory]
 
 end Blanc.Lift.UniswapV4.PoolManager

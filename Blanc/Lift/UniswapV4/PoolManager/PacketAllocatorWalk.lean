@@ -200,6 +200,8 @@ theorem beforeSwap_helper_fromAllocation {F caller entry : Frame.Run.Node}
     ∃ allocation ∈ Frame.Run.spine F.run, allocation.start.pc = 0x2e2e ∧
       ∀ (ptr size allocRet data hookRet target : U256) (rest : List U256),
         allocation.start.state.stack = ptr :: size :: allocRet :: data :: hookRet :: target :: rest →
+          (∃ finalizer ∈ Frame.Run.spine F.run, finalizer.parentNext = some allocation ∧
+            finalizer.start.pc = 0x391a) ∧
           entry.start.state.stack = target :: data :: hookRet :: target :: rest ∧
           entry.start.state.memory = allocation.start.state.memory.write 64
             (ptr + ((size + 0x1f) &&& Nat.toU256 (2 ^ 256 - 32))).toBytes := by
@@ -209,7 +211,9 @@ theorem beforeSwap_helper_fromAllocation {F caller entry : Frame.Run.Node}
   refine ⟨allocation, allocMem, allocPc, ?_⟩
   intro ptr size allocRet data hookRet target rest initial
   obtain ⟨stack, memory⟩ := alloc ptr size allocRet (data :: hookRet :: target :: rest) initial
-  obtain ⟨result, forwarded⟩ := helper allocRet data hookRet target rest stack
-  exact ⟨result, forwarded.trans memory⟩
+  obtain ⟨retPc, result, forwarded⟩ := helper allocRet data hookRet target rest stack
+  have code' : F.start.context.code = code := by rw [hcode, code_eq_managerCode]
+  have finalizer := beforeSwap_allocator_fromFinalizer code' hpc allocMem allocPc initial retPc
+  exact ⟨finalizer, result, forwarded.trans memory⟩
 
 end Blanc.Lift.UniswapV4.PoolManager
