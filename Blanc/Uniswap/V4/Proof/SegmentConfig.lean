@@ -8,7 +8,7 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4.PoolManager Blanc.V4
 
-private theorem config_finishing_node {F m : Frame.Run.Node} {out : Bytes} {st : Frame.State}
+theorem config_finishing_node {F m : Frame.Run.Node} {out : Bytes} {st : Frame.State}
     (raw : F.exit = .ok (.finished out st)) (member : m ∈ Frame.Run.spine F.run)
     (stop : m.start.getOp = some (.halt .stop)) : nodeWorldN m = st.world ∧ nodeSpawn m = none := by
   obtain ⟨_, same, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F m).mpr member

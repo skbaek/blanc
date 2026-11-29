@@ -3,6 +3,7 @@ import Blanc.Uniswap.V4.Proof.SegmentGetterGroup
 import Blanc.Uniswap.V4.Proof.SegmentClearDeployed
 import Blanc.Uniswap.V4.Proof.SegmentConfig
 import Blanc.Uniswap.V4.Proof.SegmentClaimPermission
+import Blanc.Uniswap.V4.Proof.ClaimMintBurnSegment
 import Blanc.Uniswap.V4.Proof.SegmentClaimTransfer
 import Blanc.Uniswap.V4.Proof.SegmentFeeConfig
 import Blanc.Uniswap.V4.Proof.SegmentCollectProtocolFees
@@ -41,7 +42,7 @@ theorem managerSelectorWord_toNat (ctx : CallContext) :
 
 /-- Selectors already proved, including the read-only group, clear, configuration, pool fee
 setters, protocol fee collection, ERC-6909 claim permissions, ERC-6909 claim transfers, sync,
-settle, settleFor, take, donate and initialize. -/
+settle, settleFor, take, donate, initialize, and ERC-6909 mint and burn. -/
 private def selectorClosed (sel : U256) : Bool :=
   decide (GetterSelector sel.toNat) || decide (ClaimPermissionSelector sel.toNat) ||
     sel == Nat.toU256 0x80f0b44c || sel == Nat.toU256 0x2d771389 || sel == Nat.toU256 0xf2fde38b ||
@@ -49,13 +50,14 @@ private def selectorClosed (sel : U256) : Bool :=
     sel == Nat.toU256 0x7e87ce7d || sel == Nat.toU256 0x52759651 ||
     sel == Nat.toU256 0x8161b874 || sel == Nat.toU256 0xa5841194 ||
     sel == Nat.toU256 0x11da60b4 || sel == Nat.toU256 0x3dd45adb || sel == Nat.toU256 0x0b0d9c09 ||
-    sel == Nat.toU256 0x234266d7 || sel == Nat.toU256 0x6276cbbe
+    sel == Nat.toU256 0x234266d7 || sel == Nat.toU256 0x6276cbbe ||
+    sel == Nat.toU256 0x156e29f6 || sel == Nat.toU256 0xf5298aca
 
 private theorem rules_of_closed {F : Frame.Run.Node} (closed : selectorClosed (managerSelectorWord F.start.context) = true) :
     SegmentRulesAt F := by
   simp only [selectorClosed, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at closed
-  rcases closed with (((((((((((((((getter | perm) | clear) | controller) | owner) | claimTransfer) |
-    claimTransferFrom) | feeProto) | feeLP) | collectFees) | sync) | settle) | settleFor) | take) | donate) | init)
+  rcases closed with (((((((((((((((((getter | perm) | clear) | controller) | owner) | claimTransfer) |
+    claimTransferFrom) | feeProto) | feeLP) | collectFees) | sync) | settle) | settleFor) | take) | donate) | init) | mint) | burn)
   · rw [managerSelectorWord_toNat] at getter
     exact getterSelector_segmentRules getter
   · rw [managerSelectorWord_toNat] at perm
@@ -77,6 +79,10 @@ private theorem rules_of_closed {F : Frame.Run.Node} (closed : selectorClosed (m
   · refine segmentRulesAt_donate ?_
     rw [← managerSelectorWord_toNat, donate, U256.toNat_toU256_of_lt (by decide)]
   · exact segmentRulesAt_initialize init
+  · refine segmentRulesAt_claimMintBurn (Or.inl ?_)
+    rw [← managerSelectorWord_toNat, mint, U256.toNat_toU256_of_lt (by decide)]
+  · refine segmentRulesAt_claimMintBurn (Or.inr ?_)
+    rw [← managerSelectorWord_toNat, burn, U256.toNat_toU256_of_lt (by decide)]
 
 /-- Selectors left to verify in the full segment-accounting theorem. -/
 def remainingSegmentSelectors : List U256 := managerSelectors.filter (fun sel => !selectorClosed sel)
