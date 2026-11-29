@@ -424,6 +424,7 @@ import Blanc.Uniswap.V4.Proof.SegmentAssembly
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyPending
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyScan
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyValue
+import Blanc.Uniswap.V4.Proof.SegmentCallPrefix
 import Blanc.Uniswap.V4.Proof.SegmentClaimPermission
 import Blanc.Uniswap.V4.Proof.SegmentClaimPermissionTransient
 import Blanc.Uniswap.V4.Proof.SegmentClaimTransfer
@@ -446,6 +447,7 @@ import Blanc.Uniswap.V4.Proof.SegmentLocksEntry
 import Blanc.Uniswap.V4.Proof.SegmentLocksHistory
 import Blanc.Uniswap.V4.Proof.SegmentLocksScan
 import Blanc.Uniswap.V4.Proof.SegmentLocksStep
+import Blanc.Uniswap.V4.Proof.SegmentModifyLiquidity
 import Blanc.Uniswap.V4.Proof.SegmentParseInput
 import Blanc.Uniswap.V4.Proof.SegmentParseInputClaim
 import Blanc.Uniswap.V4.Proof.SegmentPlainStorage

@@ -10,6 +10,7 @@ import Blanc.Chain.DoneCallFacts
 import Blanc.Chain.SegmentBridgeEnd
 import Blanc.Chain.NodeKindFacts
 import Blanc.Uniswap.V4.Proof.GrowthFrameWords
+import Blanc.Uniswap.V4.Proof.SegmentCallPrefix
 
 /-!
 # Segment accounting for `donate`
@@ -81,13 +82,6 @@ private theorem finishNode_not_call {w : Frame.Run.Node} (hf : IsFinishNode w = 
   · rfl
   · exact absurd (callNode_not_finish hc) (by rw [hf]; decide)
 
-private theorem callNode_hashedAt_none {w : Frame.Run.Node} (hc : IsCallNode w = true) :
-    hashedAt? (bare w) = none := by
-  obtain ⟨x, hx⟩ := isCallNode_getOp hc
-  unfold hashedAt? bare Frame.Run.Node.start Frame.Running.getOp at *
-  dsimp only at hx ⊢
-  rw [hx]
-
 private theorem quietChain_split {a b : Frame.Run.Node} (hq : QuietChain a b) :
     ∃ P, Frame.Run.spine a.run = P ++ Frame.Run.spine b.run ∧ ∀ x ∈ P, NoCF x := by
   induction hq with
@@ -127,67 +121,6 @@ private theorem segPreN_quiet_step_eq {a b m : Frame.Run.Node}
       ((Frame.Run.spine b.run).length - (Frame.Run.spine m.run).length + 1) + 1 by omega]
     rfl
   rw [htake, List.filterMap_cons, hnone]
-
-private theorem priorFrameHashes_segPreN_call {F c u : Frame.Run.Node} {S : List Bytes}
-    (hmem : c ∈ Frame.Run.spine F.run) (hnext : c.parentNext = some u)
-    (priorU : PriorFrameHashes F u S) :
-    ∀ x ∈ segPreN F c, x ∈ S := by
-  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hmem
-  have hdrop := spine_drop F.run j c hj
-  have hlen : (Frame.Run.spine c.run).length = (Frame.Run.spine F.run).length - j := by
-    rw [hdrop, List.length_drop]
-  have hjlt : j < (Frame.Run.spine F.run).length := (List.getElem?_eq_some_iff.mp hj).1
-  have hpos : 0 < (Frame.Run.spine c.run).length := by
-    rw [spine_of_parentNext_some hnext, List.length_cons]; omega
-  have hsp : Frame.Run.spine F.run = segNodes F c ++ Frame.Run.spine u.run := by
-    unfold segNodes
-    have hidx : (Frame.Run.spine F.run).length - (Frame.Run.spine c.run).length + 1 = j + 1 := by omega
-    rw [hidx]
-    have htake : Frame.Run.spine F.run = (Frame.Run.spine F.run).take j ++ Frame.Run.spine c.run := by
-      rw [hdrop]; exact (List.take_append_drop j (Frame.Run.spine F.run)).symm
-    have htake1 : (Frame.Run.spine F.run).take (j + 1) = (Frame.Run.spine F.run).take j ++ [c] := by
-      rw [List.take_succ_eq_append_getElem hjlt]
-      congr 2
-      exact Option.some.inj ((List.getElem?_eq_getElem hjlt).symm.trans hj)
-    rw [htake1, List.append_assoc, List.cons_append, List.nil_append, ← spine_of_parentNext_some hnext]
-    exact htake
-  exact priorU (segNodes F c) hsp
-
-private theorem spine_prefix_of_parentNext {F c u : Frame.Run.Node}
-    (hmem : c ∈ Frame.Run.spine F.run) (hnext : c.parentNext = some u) :
-    ∃ P, Frame.Run.spine F.run = P ++ Frame.Run.spine u.run ∧ c ∈ P := by
-  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hmem
-  have hdrop := spine_drop F.run j c hj
-  refine ⟨(Frame.Run.spine F.run).take j ++ [c], ?_, List.mem_append_right _ (List.mem_singleton_self c)⟩
-  have htake : Frame.Run.spine F.run = (Frame.Run.spine F.run).take j ++ Frame.Run.spine c.run := by
-    rw [hdrop]; exact (List.take_append_drop j (Frame.Run.spine F.run)).symm
-  rw [List.append_assoc, List.singleton_append, ← spine_of_parentNext_some hnext]
-  exact htake
-
-private theorem priorFrameHashes_segPreN_done {F c : Frame.Run.Node} {S : List Bytes}
-    (hmem : c ∈ Frame.Run.spine F.run) (hcall : IsCallNode c = true)
-    (priorC : PriorFrameHashes F c S) :
-    ∀ x ∈ segPreN F c, x ∈ S := by
-  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hmem
-  have hdrop := spine_drop F.run j c hj
-  have hlen : (Frame.Run.spine c.run).length = (Frame.Run.spine F.run).length - j := by
-    rw [hdrop, List.length_drop]
-  have hjlt : j < (Frame.Run.spine F.run).length := (List.getElem?_eq_some_iff.mp hj).1
-  have hpos : 0 < (Frame.Run.spine c.run).length := by rw [hlen]; omega
-  have hsp : Frame.Run.spine F.run = (Frame.Run.spine F.run).take j ++ Frame.Run.spine c.run := by
-    rw [hdrop]; exact (List.take_append_drop j (Frame.Run.spine F.run)).symm
-  have hpre : segNodes F c = (Frame.Run.spine F.run).take j ++ [c] := by
-    unfold segNodes
-    have hidx : (Frame.Run.spine F.run).length - (Frame.Run.spine c.run).length + 1 = j + 1 := by omega
-    rw [hidx]
-    exact List.take_succ_eq_append_getElem hjlt |>.trans (by
-      congr 2
-      exact Option.some.inj ((List.getElem?_eq_getElem hjlt).symm.trans hj))
-  intro x hx
-  unfold segPreN at hx
-  rw [hpre, List.filterMap_append, List.filterMap_cons, callNode_hashedAt_none hcall,
-    List.filterMap_nil, List.append_nil] at hx
-  exact priorC ((Frame.Run.spine F.run).take j) hsp x hx
 
 private theorem isFinishNode_last {F w : Frame.Run.Node} {k : Nat}
     (hk : (Frame.Run.spine F.run)[k]? = some w) (hf : IsFinishNode w = true) :
@@ -1221,8 +1154,8 @@ theorem segmentRulesAt_donate {F : Frame.Run.Node}
         have hm_eq : m = m_body := segEndN_unique finish
           (hq_body.segEndN hafter_m.isCF (fun he => noCF_not_doneCall (he ▸ hnoCF_u)))
         subst m
-        have hprior := priorFrameHashes_segPreN_call hmem_cB hnext_cB prior
-        obtain ⟨P, hP, hcP⟩ := spine_prefix_of_parentNext hmem_cB hnext_cB
+        have hprior := PriorFrameHashes.segPreN_of_call hmem_cB hnext_cB prior
+        obtain ⟨P, hP, hcP⟩ := spine_prefix_of_call hmem_cB hnext_cB
         have hUnl_u : Unlocked (nodeWorldN u) :=
           (keep _ (Or.inl ⟨P, hP, hcP⟩) hcall_cB).1 spB hookOutB gasB sgB (nodeWorldN u) subB trailB
             hsp_cB hresB (by unfold nodeWorldN; rw [hw_cB]; exact hUnlF)
@@ -1250,11 +1183,11 @@ theorem segmentRulesAt_donate {F : Frame.Run.Node}
         subst m
         have hkept := parentNext_done_keeps hdone hnext_cB (Or.inr code)
         have hw_eq : WordsEq (nodeWorldN cB) (nodeWorldN u) := WordsEq.of_kept hkept
-        have hprior := priorFrameHashes_segPreN_done hmem_cB hcall_cB prior
+        have hprior := PriorFrameHashes.segPreN_of_doneCall hmem_cB hcall_cB prior
         have hUnl_u : Unlocked (nodeWorldN u) :=
           (keep _ (Or.inr ⟨hprev, rfl⟩) hcall_cB).1 spB hookOutB gasB sgB (nodeWorldN u) subB trailB
             hsp_cB hresB (by unfold nodeWorldN; rw [hw_cB]; exact hUnlF)
-        have hseg_eq := segPreN_quiet_step_eq hnext_cB (callNode_hashedAt_none hcall_cB) hle_mu
+        have hseg_eq := segPreN_quiet_step_eq hnext_cB (hashedAt_none_of_callNode hcall_cB) hle_mu
         exact donate_body_segment frame hw_eq
           (List.mem_append_left _ (hprior _ hidPre_cB))
           (List.mem_append_left _ (hprior _ hpoolPre_cB))
@@ -1366,7 +1299,7 @@ theorem growthFrameAt_donate {F : Frame.Run.Node}
         have hm_eq : m = m_body := segEndN_unique finish
           (hq_body.segEndN hafter_m.isCF (fun he => noCF_not_doneCall (he ▸ hnoCF_u)))
         subst m
-        have hprior := priorFrameHashes_segPreN_call hmem_cB hnext_cB prior
+        have hprior := PriorFrameHashes.segPreN_of_call hmem_cB hnext_cB prior
         have upd : IsUpdateStart F selBeforeDonate prev u := by
           unfold IsUpdateStart
           rw [hbc_some]
@@ -1386,7 +1319,7 @@ theorem growthFrameAt_donate {F : Frame.Run.Node}
           (hq_body.segEndN_done hdone hnext_cB hafter_m.isCF)
         subst m
         have hkept := parentNext_done_keeps hdone hnext_cB (Or.inr code)
-        have hprior := priorFrameHashes_segPreN_done hmem_cB hcall_cB prior
+        have hprior := PriorFrameHashes.segPreN_of_doneCall hmem_cB hcall_cB prior
         have notRan : IsRanCall cB = false := by
           unfold IsRanCall
           unfold IsDoneCall at hdone

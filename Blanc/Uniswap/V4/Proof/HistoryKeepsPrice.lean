@@ -108,11 +108,25 @@ theorem LocatedSegment.priorStartsRelated_of_inv {hist : History} {p q a b entry
   obtain ⟨ghost, -, keptTo⟩ := inv.earlier t (le_trans seg.fromRoot het) hta ht
   obtain ⟨ghostE, -, -⟩ := inv.earlier entry seg.fromRoot seg.entry_le seg.entryBoundary
   obtain ⟨G₀, hrel⟩ := ghost.ghost
+  have haq : a ≤ q := le_trans seg.link.le hbq
   refine ⟨seeded hist p L t, G₀, fun P hP x hx => List.mem_append_right _ (hashes P hP x hx),
-    seg.priorKeepsPrice_at hap het (le_trans hta (le_trans seg.link.le hbq)) hw ghostE.origins
-      (keptTo entry seg.fromRoot het seg.entryBoundary), ?_⟩
-  rw [← hw]
-  exact hrel
+    seg.priorKeepsPrice_at hap het (le_trans hta haq) hw ghostE.origins
+      (keptTo entry seg.fromRoot het seg.entryBoundary), by rw [← hw]; exact hrel, ?_⟩
+  intro hashedN hprice
+  obtain ⟨hk, hp⟩ := mem_poolKeysOf_iff.mp (hashedN _ (seg.priorSpineHashes_seeded L))
+  have apart : PreApart (seeded hist p L a ++ constantPres) := preApart_seeded hap haq
+  have hz : sload manager (hist.world t) (hashSlot (poolPre (frameKey v.node)) 0) ≠ 0 := by
+    intro h0
+    apply hprice
+    rw [← hw]
+    change bits (sload manager (hist.world t) (hashSlot (poolPre (frameKey v.node)) 0)) 0 160 = 0
+    rw [h0]
+    exact bits_zero _ _
+  have hsub : ∀ x ∈ spanPre manager hist p t, x ∈ seeded hist p L a ++ constantPres := fun x hx =>
+    List.mem_append_left _ (seeded_mono L hta _ (List.mem_append_right _ hx))
+  obtain ⟨hk₀, hp₀⟩ := (ghost.origins _ (hashSlot_lt _ _) hz).poolId_mem_at apart hsub
+    (List.mem_append_left _ hp) (List.mem_append_left _ hk) (mem_slotOffsets (by decide))
+  exact mem_poolKeysOf_iff.mpr ⟨List.mem_append_right _ hk₀, List.mem_append_right _ hp₀⟩
 
 /-- The relation across one step, given the price kept from `a` to `b`. -/
 private theorem PriceInv.step {hist : History} {p a b : hist.Place} {L : Finset Bytes}
