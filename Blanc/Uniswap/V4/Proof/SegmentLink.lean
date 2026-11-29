@@ -291,7 +291,7 @@ theorem segLink_of_nextBoundary {hist : History} {p a b entry : hist.Place}
     segLink_of_indices hentry hstart hruns hn hm hi hend hoff ha hb' hpa hnext.1 hhash
   exact ⟨k, m, prev, ⟨hn, hm, hi, hend, hoff, ha, hb', hdoneAt⟩, start, stop, hlink⟩
 
-private theorem call_flag_of_done {n : Frame.Run.Node} (h : IsDoneCall n = true) :
+theorem call_flag_of_done {n : Frame.Run.Node} (h : IsDoneCall n = true) :
     IsCallNode n = true := by
   unfold IsDoneCall at h
   split at h

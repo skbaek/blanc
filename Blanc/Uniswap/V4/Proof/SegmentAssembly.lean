@@ -38,6 +38,7 @@ theorem stepSame_ghost (hrules : SegmentRulesDone) (hwalk : WalkOwedFacts)
     obtain ⟨hframe, hfin, hstatic, hsize⟩ := located.frameFacts hroot hwalk.1
     exact segment_ghost hrules hframe hfin hstatic hsize located.start located.finish hroot hpa hbq hhash
       located.link located.priorSpineHashes (located.priorCallsKeepUnlocked hroot hhash hbq)
-      (price _ _ _ _ _ _ _ _ _ _ _ located hroot hhash hbq hbound hpa) inv (hstored hist p b hroot (le_trans hpa located.link.le))
+      (price _ _ _ _ _ _ _ _ _ _ _ located hroot hhash hbq hbound hpa).1
+      (price _ _ _ _ _ _ _ _ _ _ _ located hroot hhash hbq hbound hpa).2 inv (hstored hist p b hroot (le_trans hpa located.link.le))
 
 end Blanc.V4.Proof

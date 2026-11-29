@@ -293,7 +293,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
     (hsel : calldataSelector F.start.context.calldata =
       if kind = .protocol then selSetProtocolFee else selUpdateDynamicLPFee) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished _ size start finish _ _ _ code apart fresh parse related
+  intro S prev n m G frame finished _ size start finish _ _ _ _ code apart fresh parse related
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hrec : F.start.context.recipient = manager := feeConfig_runsAs_recipient frame.runsAs
   let key : PoolKey := calldataKey F.start.context.calldata 0

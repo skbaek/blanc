@@ -397,6 +397,7 @@ import Blanc.Uniswap.V4.Proof.OwedStatic
 import Blanc.Uniswap.V4.Proof.OwedUpdatePrefix
 import Blanc.Uniswap.V4.Proof.PoolSlotsApart
 import Blanc.Uniswap.V4.Proof.PostingChain
+import Blanc.Uniswap.V4.Proof.PriorStartsWalk
 import Blanc.Uniswap.V4.Proof.Root
 import Blanc.Uniswap.V4.Proof.SegmentAssembly
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyPending

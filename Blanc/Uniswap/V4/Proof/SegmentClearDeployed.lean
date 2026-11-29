@@ -215,7 +215,7 @@ theorem segment_clear {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {S
 theorem segmentRulesAt_clear {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x80f0b44c) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished _ size start finish _ _ _ _ apart fresh parse rel
+  intro S prev n m G frame finished _ size start finish _ _ _ _ _ apart fresh parse rel
   exact segment_clear frame finished size selector start finish apart fresh parse rel
 
 end Blanc.V4.Proof

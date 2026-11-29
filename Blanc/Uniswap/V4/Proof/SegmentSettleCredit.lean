@@ -275,7 +275,7 @@ theorem SettlementPosting.segment {F n m : Frame.Run.Node} {prev : Option Frame.
 theorem segmentRulesAt_settlement {F : Frame.Run.Node}
     (entry : managerSelectorWord F.start.context = Nat.toU256 0x11da60b4 ∨
       managerSelectorWord F.start.context = Nat.toU256 0x3dd45adb) : SegmentRulesAt F := by
-  intro S prev n m G frame finished _ sized start finish _ _ _ code apart fresh parse rel
+  intro S prev n m G frame finished _ sized start finish _ _ _ _ code apart fresh parse rel
   cases flag : IsCallNode m with
   | true => exact settlement_call_segment frame finished sized entry start finish flag code fresh parse rel
   | false =>
