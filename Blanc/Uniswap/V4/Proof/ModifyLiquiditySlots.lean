@@ -19,15 +19,15 @@ open Jaune Blanc.Chain Blanc.V4 Blanc.Lift Blanc.Lift.UniswapV4.PoolManager
 
 /-! ## Frames -/
 
-theorem WorldKeeps.append {a : Address} {ks ks' : List U256} {W X Y : World}
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.WorldKeeps.append {a : Address} {ks ks' : List U256} {W X Y : World}
     (h1 : WorldKeeps a ks W X) (h2 : WorldKeeps a ks' X Y) : WorldKeeps a (ks ++ ks') W Y :=
   liquidityKeeps_trans (h1.widen fun _ hk => List.mem_append_left _ hk)
     (h2.widen fun _ hk => List.mem_append_right _ hk)
 
-theorem WorldKeeps.of_eq {a : Address} {ks : List U256} {W W' : World} (h : W' = W) :
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.WorldKeeps.of_eq {a : Address} {ks : List U256} {W W' : World} (h : W' = W) :
     WorldKeeps a ks W W' := h ▸ WorldKeeps.refl a ks W
 
-theorem FlipAt.keeps {a : Address} {flag base tick spacing : U256} {W W' : World}
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.FlipAt.keeps {a : Address} {flag base tick spacing : U256} {W W' : World}
     (h : FlipAt a flag base tick spacing W W') :
     WorldKeeps a (if flag = 0 then [] else [tickBitmapSlot base (flipWordPos tick spacing)]) W W' := by
   by_cases zero : flag = 0
@@ -36,7 +36,7 @@ theorem FlipAt.keeps {a : Address} {flag base tick spacing : U256} {W W' : World
   · rw [ite_eq_right zero]
     exact (h.2 zero).2.2
 
-theorem ClearAt.keeps {a : Address} {pool : PoolKey} {flag tick : U256} {W W' : World}
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.ClearAt.keeps {a : Address} {pool : PoolKey} {flag tick : U256} {W W' : World}
     (h : ClearAt a pool flag tick W W') :
     WorldKeeps a (if flag = 0 then [] else
       [liquidityTickKey pool tick, liquidityTickKey pool tick + 1, liquidityTickKey pool tick + 2]) W W' := by
@@ -46,13 +46,13 @@ theorem ClearAt.keeps {a : Address} {pool : PoolKey} {flag tick : U256} {W W' : 
   · rw [ite_eq_right zero]
     exact (h.2 zero).2.2.2
 
-theorem PositionLiquidityAt.keeps {a : Address} {slot d liq : U256} {W W' : World}
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.PositionLiquidityAt.keeps {a : Address} {slot d liq : U256} {W W' : World}
     (h : PositionLiquidityAt a slot d liq W W') : WorldKeeps a [slot] W W' := by
   by_cases zero : d = 0
   · exact WorldKeeps.of_eq (h.1 zero).2.2
   · exact (h.2 zero).2.2
 
-theorem UpperOutsideAt.keeps {pool : PoolKey} {p : ModifyLiquidityParams} {W W' : World}
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.UpperOutsideAt.keeps {pool : PoolKey} {p : ModifyLiquidityParams} {W W' : World}
     (h : UpperOutsideAt pool p W W') :
     WorldKeeps manager [keccakBytes (tickPre pool p.tickUpper.toInt) + 1,
       keccakBytes (tickPre pool p.tickUpper.toInt) + 2] W W' := by
@@ -82,13 +82,13 @@ theorem sload_kept_of_keeps {T : List Bytes} (apart : PreApart (T ++ constantPre
 /-! ## The written keys as record words -/
 
 theorem tickKey_toNat (pool : PoolKey) (tick u : U256) {j : Nat} (hu : u.toNat = j) :
-    (liquidityTickKey pool tick + u).toNat = hashSlot (tickPre pool tick.toInt) j := by
+    (keccakBytes (tickPre pool tick.toInt) + u).toNat = hashSlot (tickPre pool tick.toInt) j := by
   unfold hashSlot keccakN
   rw [U256.toNat_add, Nat.lowBits_eq, hu]
   rfl
 
 theorem tickKey0_toNat (pool : PoolKey) (tick : U256) :
-    (liquidityTickKey pool tick).toNat = hashSlot (tickPre pool tick.toInt) 0 := by
+    (keccakBytes (tickPre pool tick.toInt)).toNat = hashSlot (tickPre pool tick.toInt) 0 := by
   rw [← tickKey_toNat pool tick 0 (j := 0) rfl, U256.add_zero]
 
 theorem positionKey_toNat (pool : PoolKey) (owner : Address) (lo up salt u : U256) {j : Nat} (hj : j < 3)
@@ -259,5 +259,51 @@ theorem bitmapPre_ne_positionPre (key : PoolKey) (w : Int) {p : Pos} (hp : p.key
   have := (preBase_bitmapPre key w).symm.trans ((congrArg (wordAt · 1) e).trans (preBase_positionPre p))
   rw [hp] at this
   exact hashSlot_offset_ne _ (by decide) (by decide) (by decide) this
+
+/-! ## Written keys named by listed records -/
+
+/-- A written key is word `j` of a listed preimage satisfying `Q`. -/
+def HashedBy (T : List Bytes) (Q : Bytes → Nat → Prop) (k : U256) : Prop :=
+  ∃ x ∈ T, ∃ j ∈ slotOffsets, Q x j ∧ k.toNat = hashSlot x j
+
+theorem HashedBy.mono {T : List Bytes} {Q Q' : Bytes → Nat → Prop} (h : ∀ x j, Q x j → Q' x j) {k : U256}
+    (hk : HashedBy T Q k) : HashedBy T Q' k := by
+  obtain ⟨x, hx, j, hj, q, e⟩ := hk
+  exact ⟨x, hx, j, hj, h x j q, e⟩
+
+theorem hashedBy_append {T : List Bytes} {Q : Bytes → Nat → Prop} {ks ks' : List U256}
+    (h : ∀ k ∈ ks, HashedBy T Q k) (h' : ∀ k ∈ ks', HashedBy T Q k) : ∀ k ∈ ks ++ ks', HashedBy T Q k :=
+  fun k hk => (List.mem_append.mp hk).elim (h k) (h' k)
+
+theorem hashedBy_nil {T : List Bytes} {Q : Bytes → Nat → Prop} : ∀ k ∈ ([] : List U256), HashedBy T Q k :=
+  fun _ hk => absurd hk List.not_mem_nil
+
+/-- The three words of a listed tick record. -/
+theorem tickKeys_hashed {T : List Bytes} (key : PoolKey) (tickW : U256) (seen : tickPre key tickW.toInt ∈ T) :
+    ∀ k ∈ [keccakBytes (tickPre key tickW.toInt), keccakBytes (tickPre key tickW.toInt) + 1,
+      keccakBytes (tickPre key tickW.toInt) + 2],
+      HashedBy T (fun x j => x = tickPre key tickW.toInt ∧ j < 3) k := by
+  intro k hk
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+  rcases hk with rfl | rfl | rfl
+  · exact ⟨_, seen, 0, mem_slotOffsets (by decide), ⟨rfl, by decide⟩, tickKey0_toNat key tickW⟩
+  · exact ⟨_, seen, 1, mem_slotOffsets (by decide), ⟨rfl, by decide⟩, tickKey_toNat key tickW 1 rfl⟩
+  · exact ⟨_, seen, 2, mem_slotOffsets (by decide), ⟨rfl, by decide⟩, tickKey_toNat key tickW 2 rfl⟩
+
+theorem hashedBy_sub {T : List Bytes} {Q : Bytes → Nat → Prop} {ks ks' : List U256}
+    (h : ∀ k ∈ ks, HashedBy T Q k) (sub : ∀ k ∈ ks', k ∈ ks) : ∀ k ∈ ks', HashedBy T Q k :=
+  fun k hk => h k (sub k hk)
+
+/-- A conditional bitmap flip's key, when the flipped word is listed. -/
+theorem flipKey_hashed {T : List Bytes} (key : PoolKey) {flag tickW spW : U256}
+    (seen : flag ≠ 0 → bitmapPre key (flipWordPos tickW spW).toInt ∈ T) :
+    ∀ k ∈ (if flag = 0 then [] else [tickBitmapSlot (liftBase key) (flipWordPos tickW spW)]),
+      HashedBy T (fun x j => (∃ w, x = bitmapPre key w) ∧ j = 0) k := by
+  by_cases zero : flag = 0
+  · rw [ite_eq_left zero]; exact hashedBy_nil
+  · rw [ite_eq_right zero]
+    intro k hk
+    rw [List.mem_singleton.mp hk]
+    exact ⟨_, seen zero, 0, mem_slotOffsets (by decide), ⟨⟨_, rfl⟩, rfl⟩, tickBitmapSlot_eq key _⟩
 
 end Blanc.V4.Proof

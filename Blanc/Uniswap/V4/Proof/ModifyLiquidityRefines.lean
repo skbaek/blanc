@@ -30,7 +30,7 @@ section
 
 variable {T : List Bytes} {W : World} {key : PoolKey} {s : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW}
 
-theorem Refines.tickOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) {t : Int} (width : Blanc.CL.InI 24 t)
+theorem _root_.Blanc.CL.Model.Refines.tickOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) {t : Int} (width : Blanc.CL.InI 24 t)
     (listed : tickPre key t ∈ T) : TickRefines (tickInfo W key t) (s.ticks t) := by
   have e : (poolStoreOn T W key).view.ticks t = tickInfo W key t := by
     unfold poolStoreOn viewOn
@@ -40,7 +40,7 @@ theorem Refines.tickOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) {t :
   · rw [← e]; exact R.net t width
   · rw [← e]; exact R.outside t width i
 
-theorem Refines.positionOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) (k : Blanc.CL.Model.V4KeyW)
+theorem _root_.Blanc.CL.Model.Refines.positionOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) (k : Blanc.CL.Model.V4KeyW)
     (listed : positionPre (posOf key k) ∈ T) : PositionRefines W (posOf key k) (s.pos k) := by
   have l := R.posLiquidity k
   have a := R.posLast k
@@ -54,35 +54,35 @@ theorem Refines.positionOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) 
   · exact this
   · omega
 
-theorem Refines.bitmapOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) {w : Int} (width : Blanc.CL.InI 16 w)
+theorem _root_.Blanc.CL.Model.Refines.bitmapOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) {w : Int} (width : Blanc.CL.InI 16 w)
     (listed : bitmapPre key w ∈ T) : bitmapWord W key w = s.bitmapWord w := by
   have := R.bitmap w width
   unfold poolStoreOn viewOn at this
   dsimp only at this
   rwa [ite_eq_left listed] at this
 
-theorem Refines.liquidityOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) (base : poolPre key ∈ T) :
+theorem _root_.Blanc.CL.Model.Refines.liquidityOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) (base : poolPre key ∈ T) :
     liquidity W key = s.liquidity := by
   have := R.liquidity
   unfold poolStoreOn viewOn at this
   dsimp only at this
   rwa [ite_eq_left base] at this
 
-theorem Refines.tickOfOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) (base : poolPre key ∈ T) :
+theorem _root_.Blanc.CL.Model.Refines.tickOfOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) (base : poolPre key ∈ T) :
     tick W key = s.tick := by
   have := R.tick
   unfold poolStoreOn viewOn at this
   dsimp only at this
   rwa [ite_eq_left base] at this
 
-theorem Refines.sqrtPriceOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) (base : poolPre key ∈ T) :
+theorem _root_.Blanc.CL.Model.Refines.sqrtPriceOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) (base : poolPre key ∈ T) :
     sqrtPrice W key = s.sqrtPrice := by
   have := R.sqrtPrice
   unfold poolStoreOn viewOn at this
   dsimp only at this
   rwa [ite_eq_left base] at this
 
-theorem Refines.globalOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) (base : poolPre key ∈ T) (i : Fin 2) :
+theorem _root_.Blanc.CL.Model.Refines.globalOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) (base : poolPre key ∈ T) (i : Fin 2) :
     (feeGrowthGlobal W key i : Int) = s.global i % 2 ^ 256 := by
   have e : (poolStoreOn T W key).view.feeGrowthGlobal i = feeGrowthGlobal W key i := by
     unfold poolStoreOn viewOn Blanc.CL.PoolView.feeGrowthGlobal
@@ -93,7 +93,7 @@ theorem Refines.globalOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) (b
       rw [ite_eq_right h, ite_eq_left base, one]
   rw [← e]; exact R.global i
 
-theorem Refines.spacingOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) :
+theorem _root_.Blanc.CL.Model.Refines.spacingOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) :
     key.tickSpacing.val = s.tickSpacing := R.tickSpacing
 
 end

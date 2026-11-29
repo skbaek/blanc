@@ -383,6 +383,8 @@ import Blanc.Uniswap.V4.Proof.HistoryKeepsPrice
 import Blanc.Uniswap.V4.Proof.Interface
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityRefines
 import Blanc.Uniswap.V4.Proof.ModifyLiquiditySlots
+import Blanc.Uniswap.V4.Proof.ModifyLiquidityTickWrites
+import Blanc.Uniswap.V4.Proof.ModifyLiquidityTicksRefine
 import Blanc.Uniswap.V4.Proof.NextWorldsHistory
 import Blanc.Uniswap.V4.Proof.NextWorldsOuter
 import Blanc.Uniswap.V4.Proof.NextWorldsOuterRoot
