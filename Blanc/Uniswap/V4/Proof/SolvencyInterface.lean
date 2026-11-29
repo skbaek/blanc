@@ -236,12 +236,17 @@ the frame again from its entry uses this for what the pool's stored words were a
 start: `swap`'s last segment reads the pool's view at the update node
 (`PriorStartsRelated.viewSane`, `HistoryPriorStarts.lean`). The list `S₀` is the history's
 seeded list at `n₀`'s place, not a sublist of the segment's `S`, so the premise does not mention
-`S`. -/
+`S`. The list also lists the frame's key when the pool's stored price at `n₀` is nonzero and the
+key is hashed on the spine before `n`: the nonzero `slot0` word has a typed origin whose hashed
+ancestors are in `S₀`, and the key's hashes before `n` make that origin the key's own
+(`PriorStartsRelated.viewSane_of_price`). -/
 def PriorStartsRelated (F n : Frame.Run.Node) : Prop :=
   ∀ (prev₀ : Option Frame.Run.Node) (n₀ : Frame.Run.Node), SegStartDone F prev₀ n₀ →
     n ∈ Frame.Run.spine n₀.run →
     ∃ (S₀ : List Bytes) (G₀ : Ghost), PriorFrameHashes F n₀ S₀ ∧ PriorKeepsPrice F n₀ S₀ ∧
-      RelOn S₀ (nodeWorldN n₀) G₀
+      RelOn S₀ (nodeWorldN n₀) G₀ ∧
+      ((∀ T, PriorFrameHashes F n T → frameKey F ∈ poolKeysOf T) →
+        sqrtPrice (nodeWorldN n₀) (frameKey F) ≠ 0 → frameKey F ∈ poolKeysOf S₀)
 
 /-- **The segment hypothesis, corrected.** For every finished frame `F` of the manager whose static
 calls keep the protected accounts and whose sizes fit, every segment `n … m` of its spine (started
