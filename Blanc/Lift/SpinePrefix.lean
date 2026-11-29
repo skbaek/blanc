@@ -5,8 +5,9 @@ import Blanc.Lift.StoresFirst
 # Prefix soundness: where every node of any frame run lies in the certificate
 
 Contract-neutral. `lift_sound` and `node_sound_spine` (`Blanc/Lift/Sound.lean`) describe runs
-that **stop** (`Stops`: finished or reverted): their spine relation `SFunc.RunSpine` exists only
-for such runs and records no program counters. This module states a fact about **every** run of
+that **stop** (`Stops`: finished or reverted): those theorems furnish `SFunc.RunSpine` for the whole run. A local return
+can have its own `SFunc.RunSpine` even when the enclosing frame later fails.
+This module states a fact about **every** run of
 a certified frame, finished, reverted, exceptionally halted, faulted, or ended by a child's
 failed resumption: each node of its spine lies at a tree position the certificate's closure from
 its start names (a program counter and an abstract frame), and the frame matches its stack.
@@ -400,26 +401,29 @@ def PrefixScanClaim (code : ByteArray) (c : Cert) (Q : Nat → List AVal → Pro
 
 /-- One node in front of a claim's conclusion. -/
 private theorem claim_cons {P : Frame.Run.Node → Prop} {ρ : U256} {base : List U256} {m : Nat}
-    {nd nx : Frame.Run.Node} {a a' : List AVal}
+    {c : Cert} {f g : SFunc} {nd nx : Frame.Run.Node} {a a' : List AVal}
     (hsp : Frame.Run.spine nd.run = nd :: Frame.Run.spine nx.run) (hQ : P nd)
     (hret : AVal.ret ∈ a' → AVal.ret ∈ a)
+    (prepend : ∀ {mid}, SFunc.RunSpine c nx g (some mid) → SFunc.RunSpine c nd f (some mid))
     (h : (∀ x ∈ Frame.Run.spine nx.run, P x) ∨
       (AVal.ret ∈ a' ∧ ∃ mid ∈ Frame.Run.spine nx.run, mid.start.pc = ρ.toNat ∧
         (∃ S', mid.start.state.stack = S' ++ base ∧ S'.length = m) ∧
+      SFunc.RunSpine c nx g (some mid) ∧
         ∀ x ∈ Frame.Run.spine nx.run, P x ∨ x ∈ Frame.Run.spine mid.run)) :
     (∀ x ∈ Frame.Run.spine nd.run, P x) ∨
       (AVal.ret ∈ a ∧ ∃ mid ∈ Frame.Run.spine nd.run, mid.start.pc = ρ.toNat ∧
         (∃ S', mid.start.state.stack = S' ++ base ∧ S'.length = m) ∧
+      SFunc.RunSpine c nd f (some mid) ∧
         ∀ x ∈ Frame.Run.spine nd.run, P x ∨ x ∈ Frame.Run.spine mid.run) := by
   rw [hsp]
-  rcases h with h | ⟨hr, mid, hmid, hP, hS, hcov⟩
+  rcases h with h | ⟨hr, mid, hmid, hP, hS, hrun, hcov⟩
   · left
     intro x hx
     rcases List.mem_cons.mp hx with rfl | hx
     · exact hQ
     · exact h x hx
   · right
-    refine ⟨hret hr, mid, List.mem_cons_of_mem _ hmid, hP, hS, fun x hx => ?_⟩
+    refine ⟨hret hr, mid, List.mem_cons_of_mem _ hmid, hP, hS, prepend hrun, fun x hx => ?_⟩
     rcases List.mem_cons.mp hx with rfl | hx
     · exact .inl hQ
     · exact hcov x hx
@@ -507,6 +511,20 @@ def PrefixScanClaimM {M : Type} (code : ByteArray) (c : Cert) (Q : M → Nat →
       (∃ S', mid.start.state.stack = S' ++ base ∧ S'.length = m) ∧
       ∀ x ∈ Frame.Run.spine nd.run, NodeInM Q μ R x ∨ x ∈ Frame.Run.spine mid.run)
 
+/-- Mode-indexed prefix coverage with a certified run to each observed local return. -/
+def PrefixScanClaimWithReturn {M : Type} (code : ByteArray) (c : Cert) (Q : M → Nat → List AVal → Prop)
+    (μ : U256 → M) (R : U256 → Prop) (K : M → List Nat) (nd : Frame.Run.Node) : Prop :=
+  nd.start.context.code = code →
+  ∀ (m : Nat) (a : List AVal) (f : SFunc) (ρ : U256) (S base : List U256),
+    checkNode code c.entries m nd.start.pc a f = true →
+    nd.start.state.stack = S ++ base → FrameMatches ρ a S → (AVal.ret ∈ a → R ρ) →
+    ScanIn (Q (μ ρ)) (K (μ ρ)) (treeScan c.entries nd.start.pc a f) →
+    (∀ x ∈ Frame.Run.spine nd.run, NodeInM Q μ R x) ∨
+    (AVal.ret ∈ a ∧ ∃ mid ∈ Frame.Run.spine nd.run, mid.start.pc = ρ.toNat ∧
+      (∃ S', mid.start.state.stack = S' ++ base ∧ S'.length = m) ∧
+      SFunc.RunSpine c nd f (some mid) ∧
+      ∀ x ∈ Frame.Run.spine nd.run, NodeInM Q μ R x ∨ x ∈ Frame.Run.spine mid.run)
+
 /-- A frame without a return address matches whatever the return address. -/
 theorem frameMatches_of_ret_not_mem {r ρ : U256} :
     ∀ {a : List AVal} {s : List U256}, FrameMatches r a s → AVal.ret ∉ a → FrameMatches ρ a s
@@ -522,12 +540,12 @@ theorem frameMatches_of_ret_not_mem {r ρ : U256} :
 mode `m`, return constants in `R` (`RetsIn (Q m) R`) and calls entering their callee's mode
 (`CallsIn`), every node of any run (finished, reverted, halted or faulted) that starts at a checked
 tree position matching its stack, with its return address in `R` if its frame holds one and its
-scan in the mode of its return address, satisfies `PrefixScanClaimM`. -/
-theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat → List AVal → Prop}
+scan in the mode of its return address, satisfies `PrefixScanClaimWithReturn`. -/
+theorem prefix_scan_mode_withReturn {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat → List AVal → Prop}
     {μ : U256 → M} {R : U256 → Prop} {K : M → List Nat} (hc : Cert.Checked code c)
     (hK : ∀ m, ScanClosed c (Q m) (K m)) (hR : ∀ m, RetsIn (Q m) R) (hC : CallsIn code c Q K μ) :
     ∀ (N : Nat) (nd : Frame.Run.Node), (Frame.Run.spine nd.run).length < N →
-      PrefixScanClaimM code c Q μ R K nd
+      PrefixScanClaimWithReturn code c Q μ R K nd
   | 0, _, hN => absurd hN (Nat.not_lt_zero _)
   | N + 1, nd, hN => by
     intro hcode m a f ρ S base hcheck hs hm hρ hscan
@@ -543,7 +561,7 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
     have hlen : (Frame.Run.spine nx.run).length < N := by
       rw [hsp, List.length_cons] at hN
       omega
-    have IH := prefix_scan_mode hc hK hR hC N nx hlen
+    have IH := prefix_scan_mode_withReturn hc hK hR hC N nx hlen
     have hcode' : nx.start.context.code = code := by
       rw [(parentNext_context hpn).1]; exact hcode
     cases f with
@@ -567,8 +585,10 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
           rw [hpc]
           exact hscan.cons
         rw [← hpc] at hrest
-        exact claim_cons hsp hQ (ret_mem_of_absNext ha) (IH hcode' m a' f ρ S' base hrest hs' hm'
-          (fun h => hρ (ret_mem_of_absNext ha h)) hsub)
+        exact claim_cons hsp hQ (ret_mem_of_absNext ha)
+          (fun h => .next hop hrun.toNextOpRun hpn (step_of_next hop) h)
+          (IH hcode' m a' f ρ S' base hrest hs' hm'
+            (fun h => hρ (ret_mem_of_absNext ha h)) hsub)
     | last l =>
       simp only [checkNode] at hcheck
       have hop : nd.start.context.code.getOp nd.start.pc = some (.halt l) := by
@@ -593,7 +613,9 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
         rw [hpc0]
         exact hscan.cons
       rw [← hpc0] at hrest
-      exact claim_cons hsp hQ id (IH hcode' m a f ρ S base hrest hs' hm hρ hsub)
+      exact claim_cons hsp hQ id
+        (fun h => .dest hop hpn (by rw [← hst']; exact hb) h)
+        (IH hcode' m a f ρ S base hrest hs' hm hρ hsub)
     | branch f g =>
       simp only [checkNode] at hcheck
       match a, hm, hcheck, hscan with
@@ -623,14 +645,18 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
               have hpc0 : nx.start.pc = nd.start.pc + 1 := by
                 rw [← hpc', hpc]; simp only [↓reduceIte]
               rw [← hpc0] at hf' hsf
-              exact claim_cons hsp hQ hret (IH hcode' m a' f ρ S0 base hf' hs' hm0
+              exact claim_cons hsp hQ hret
+                (fun h => .zero tv hop hpn (by rw [← hst']; exact pb) h)
+                (IH hcode' m a' f ρ S0 base hf' hs' hm0
                   (fun h => hρ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))) hsf)
             · have hg' := taken_succ hw2 hw hg
               have hsg := hscan'.branch_succ hw2 hw
               have hpc0 : nx.start.pc = tv.toNat := by
                 rw [← hpc', hpc]; simp only [hw, ↓reduceIte]
               rw [← hpc0] at hg' hsg
-              exact claim_cons hsp hQ hret (IH hcode' m a' g ρ S0 base hg' hs' hm0
+              exact claim_cons hsp hQ hret
+                (fun h => .succ tv w2 hw hop hpn (by rw [← hst']; exact pb) h)
+                (IH hcode' m a' g ρ S0 base hg' hs' hm0
                 (fun h => hρ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))) hsg)
       | [], _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
       | [_], _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
@@ -670,6 +696,7 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
                   rw [← hpc', hpc]; simp only [↓reduceIte]
                 rw [← hpc0] at hf' hsf
                 exact claim_cons hsp hQ (fun h => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))
+                  (fun h => .toZero tv hop hpn (by rw [← hst']; exact pb) h)
                   (IH hcode' m a' f ρ S0 base hf' hs' hm0
                   (fun h => hρ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))) hsf)
               · have hkK := hscan'.branchTo_succ hw2 hw
@@ -682,6 +709,7 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
                 rw [← hpc0] at hsg
                 exact claim_cons hsp hQ
                   (fun h => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (ret_mem_of_gotoCompat hgoto h)))
+                  (fun h => .toSucc tv w2 hw hg hop hpn (by rw [← hst']; exact pb) h)
                   (IH hcode' m e.frame g ρ S0 base hcg hs' (frameMatches_gotoCompat hgoto hm0)
                     (fun h => hρ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (ret_mem_of_gotoCompat hgoto h))))
                     hsg)
@@ -720,6 +748,7 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
             rw [← hpc0] at hsg
             exact claim_cons hsp hQ
               (fun h => List.mem_cons_of_mem _ (ret_mem_of_gotoCompat hgoto h))
+              (fun h => .jump tv hg hop hpn (by rw [← hst']; exact pb) h)
               (IH hcode' m e.frame g ρ S0 base hcg hs' (frameMatches_gotoCompat hgoto hm0)
                 (fun h => hρ (List.mem_cons_of_mem _ (ret_mem_of_gotoCompat hgoto h))) hsg)
         | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
@@ -791,7 +820,7 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
                   rcases IH hcode' e.rets e.frame g rr sf (sr ++ base) hcg
                       (by rw [hs', hsfsr]; simp only [List.append_assoc]) hmf
                       (fun _ => hR (μ ρ) _ _ _ _ _ hscan.head hai) hsg with
-                    h | ⟨-, mid, hmid, hmidpc, ⟨S1, hS1, hlen1⟩, hcov⟩
+                    h | ⟨-, mid, hmid, hmidpc, ⟨S1, hS1, hlen1⟩, localRun, hcov⟩
                   · left
                     rw [hsp]
                     intro x hx
@@ -809,10 +838,10 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
                       rw [← hlen1]
                       exact List.rel_append (frameMatches_unk_length S1) hmr
                     rw [← hmidpc] at hcont hscont
-                    rcases prefix_scan_mode hc hK hR hC N mid hlen2 hcodem m _ (.dest f0) ρ (S1 ++ sr) base
+                    rcases prefix_scan_mode_withReturn hc hK hR hC N mid hlen2 hcodem m _ (.dest f0) ρ (S1 ++ sr) base
                         hcont (by rw [hS1]; simp only [List.append_assoc]) hm2
                         (fun h => hρ (ret_mem_of_return h)) hscont with
-                      h2 | ⟨hret2, mid2, hmid2, hP2, hS2, hcov2⟩
+                      h2 | ⟨hret2, mid2, hmid2, hP2, hS2, continuation, hcov2⟩
                     · left
                       rw [hsp]
                       intro x hx
@@ -822,8 +851,13 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
                         · exact h
                         · exact h2 x h
                     · right
-                      refine ⟨?_, mid2, spine_mem_spine_trans hmidN hmid2, hP2, hS2, fun x hx => ?_⟩
-                      · exact ret_mem_of_return hret2
+                      refine ⟨ret_mem_of_return hret2, mid2, spine_mem_spine_trans hmidN hmid2,
+                        hP2, hS2, ?_, fun x hx => ?_⟩
+                      · refine .callRet tv hes hg hop hpn (by rw [← hst']; exact pb) localRun
+                          ⟨S1, hlen1, ?_⟩ continuation
+                        have hlenf : sf.length = e.frame.length := (FrameMatches.length hmf).symm
+                        rw [hs', hsfsr, List.append_assoc, ← hlenf, List.drop_left]
+                        exact hS1
                       · rw [hsp] at hx
                         rcases List.mem_cons.mp hx with rfl | hx
                         · exact .inl hQ
@@ -860,7 +894,8 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
             rw [← hst']; exact tail_stack hs pb
           right
           refine ⟨List.mem_cons_self, nx, ?_, by rw [← hpc', hpc],
-            ⟨S0, hs', by rw [← hlenm]; exact (FrameMatches.length hm0).symm⟩, fun x hx => ?_⟩
+            ⟨S0, hs', by rw [← hlenm]; exact (FrameMatches.length hm0).symm⟩,
+            .ret ρ hop hpn (by rw [← hst']; exact pb), fun x hx => ?_⟩
           · rw [hsp]; exact List.mem_cons_of_mem _ (spine_self_mem nx)
           · rw [hsp] at hx
             rcases List.mem_cons.mp hx with rfl | hx
@@ -871,10 +906,10 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
       | .unk :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
     | pcAt p f =>
       simp only [checkNode, Bool.and_eq_true, beq_iff_eq] at hcheck
-      obtain ⟨⟨hat, -⟩, hrest⟩ := hcheck
+      obtain ⟨⟨hat, rfl⟩, hrest⟩ := hcheck
       have hop : nd.start.context.code.getOp nd.start.pc = some (.next (.plain .pc)) := by
         rw [hcode]; exact getOp_of_nextAt hat
-      obtain ⟨-, hpc, hstep⟩ := parentNext_nextOp hop hpn
+      obtain ⟨hrun, hpc, hstep⟩ := parentNext_nextOp hop hpn
       have hstep' : NextOp.step ⟨nd.start.pc, nd.start.context, nd.start.state⟩ (.plain .pc) =
           .next nx.start.pc nx.start.state := by
         rcases hstep with h | ⟨c', p', h⟩
@@ -884,7 +919,7 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
         rw [pc_step_stack hstep', hs]; rfl
       have hpc0 : nx.start.pc = nd.start.pc + 1 := hpc
       have hsub : ScanIn (Q (μ ρ)) (K (μ ρ)) (treeScan c.entries nx.start.pc (.const nd.start.pc.toU256 :: a) f) := by
-        have he : treeScan c.entries nd.start.pc a (.pcAt p f) =
+        have he : treeScan c.entries nd.start.pc a (.pcAt nd.start.pc f) =
             scanCons nd.start.pc a
               (treeScan c.entries (nd.start.pc + 1) (.const nd.start.pc.toU256 :: a) f) := by
           simp only [treeScan]
@@ -893,6 +928,7 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
         exact hscan.cons
       rw [← hpc0] at hrest
       exact claim_cons hsp hQ (fun h => by simpa only [List.mem_cons, reduceCtorEq, false_or] using h)
+        (fun h => .pcAt hop hrun.toNextOpRun hpn (step_of_next hop) (by rw [← hpc0]; exact hstep') h)
         (IH hcode' m _ f ρ (nd.start.pc.toU256 :: S) base hrest hs' (List.Forall₂.cons rfl hm)
           (fun h => hρ (by simpa only [List.mem_cons, reduceCtorEq, false_or] using h)) hsub)
     | undefined =>
@@ -900,6 +936,18 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
       have hop : nd.start.context.code.getOp nd.start.pc = none := by rw [hcode]; exact hcheck
       rw [parentNext_undefined hop] at hpn
       cases hpn
+
+/-- Mode-indexed prefix coverage with the address and stack at each local return. -/
+theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat → List AVal → Prop}
+    {μ : U256 → M} {R : U256 → Prop} {K : M → List Nat} (hc : Cert.Checked code c)
+    (hK : ∀ m, ScanClosed c (Q m) (K m)) (hR : ∀ m, RetsIn (Q m) R) (hC : CallsIn code c Q K μ)
+    (N : Nat) (nd : Frame.Run.Node) (hN : (Frame.Run.spine nd.run).length < N) :
+    PrefixScanClaimM code c Q μ R K nd := by
+  intro hcode m a f ρ S base hcheck hs hm hρ hscan
+  rcases prefix_scan_mode_withReturn hc hK hR hC N nd hN hcode m a f ρ S base
+      hcheck hs hm hρ hscan with covered | ⟨ret, mid, mem, pc, stack, _, covered⟩
+  · exact .inl covered
+  · exact .inr ⟨ret, mid, mem, pc, stack, covered⟩
 
 /-- **The prefix lemma, with return addresses.** For a checked certificate, a closed `(Q, K)` and
 return constants in `R` (`RetsIn Q R`), every node of any run (finished, reverted, halted or
