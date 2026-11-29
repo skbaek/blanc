@@ -84,30 +84,6 @@ private theorem callNode_hashedAt_none {w : Frame.Run.Node} (hc : IsCallNode w =
   dsimp only at hx ⊢
   rw [hx]
 
-private theorem segEndN_uniq {n m₁ m₂ : Frame.Run.Node}
-    (h₁ : SegEndN n m₁) (h₂ : SegEndN n m₂) : m₁ = m₂ := by
-  obtain ⟨j₁, hj₁⟩ := List.mem_iff_getElem?.mp h₁.1
-  obtain ⟨j₂, hj₂⟩ := List.mem_iff_getElem?.mp h₂.1
-  have hnot (m₁ m₂ : Frame.Run.Node) {j₁ j₂ : Nat}
-      (hj₁ : (Frame.Run.spine n.run)[j₁]? = some m₁) (hj₂ : (Frame.Run.spine n.run)[j₂]? = some m₂)
-      (a₁ : SegEndN n m₁) (a₂ : SegEndN n m₂) (hlt : j₁ < j₂) : False := by
-    have hmem : m₂ ∈ Frame.Run.spine m₁.run := spine_mem_drop n.run hj₁ hj₂ (Nat.le_of_lt hlt)
-    have hne : m₁ ≠ m₂ := fun he => by
-      subst he
-      exact Nat.ne_of_lt hlt (spine_index_unique n.run hj₁ hj₂)
-    rcases a₂.2.2.2 m₁ a₁.1 hmem hne with hno | ⟨hm1_eq, hdone⟩
-    · rw [a₁.2.1] at hno; cases hno
-    · have hj₁' : (Frame.Run.spine n.run)[j₁]? = some n := hm1_eq ▸ hj₁
-      have h0 : (Frame.Run.spine n.run)[0]? = some n := spine_zero n.run
-      have hjeq := spine_index_unique n.run hj₁' h0
-      subst hjeq
-      have h0d := a₁.2.2.1 hm1_eq
-      rw [h0d] at hdone; cases hdone
-  rcases Nat.lt_trichotomy j₁ j₂ with hlt | heq | hgt
-  · exact (hnot m₁ m₂ hj₁ hj₂ h₁ h₂ hlt).elim
-  · subst heq; exact Option.some.inj (hj₁.symm.trans hj₂)
-  · exact (hnot m₂ m₁ hj₂ hj₁ h₂ h₁ hgt).elim
-
 private theorem quietChain_split {a b : Frame.Run.Node} (hq : QuietChain a b) :
     ∃ P, Frame.Run.spine a.run = P ++ Frame.Run.spine b.run ∧ ∀ x ∈ P, NoCF x := by
   induction hq with
@@ -1657,7 +1633,7 @@ private theorem quietChain_after_segment {F n m m_body : Frame.Run.Node}
     subst c
     have hn_eq : n = nxA := Option.some.inj (hnext.symm.trans hnextA)
     subst n
-    have hm_eq : m = retNd := segEndN_uniq finish
+    have hm_eq : m = retNd := segEndN_unique finish
       (hqA.segEndN (by simp only [hf_ret, Bool.or_true]) (fun _ => finish_not_done hf_ret))
     subst m
     have hw_eq : WordsEq (nodeWorldN nxA) (nodeWorldN retNd) := by
@@ -1671,7 +1647,7 @@ private theorem quietChain_after_segment {F n m m_body : Frame.Run.Node}
     have hn_eq' : n = m_body := hc_eq n hmem_m (callNode_of_doneCall hdone)
     subst n
     have hm_eq : m = retNd :=
-      segEndN_uniq finish (hqA.segEndN_done hdone hnextA (by simp only [hf_ret, Bool.or_true]))
+      segEndN_unique finish (hqA.segEndN_done hdone hnextA (by simp only [hf_ret, Bool.or_true]))
     subst m
     have hkept := parentNext_done_keeps hdone hnextA (Or.inr code)
     have hw_eq : WordsEq (nodeWorldN m_body) (nodeWorldN retNd) := by
@@ -1719,7 +1695,7 @@ theorem segmentRulesAt_donate {F : Frame.Run.Node}
       (outcome.worlds.choose_spec.choose_spec).2.2.2
     rcases start with ⟨hprev, hn⟩ | ⟨c, hprev, hmem, hran, hnext⟩ | ⟨hprev, hmem, hdone⟩
     · subst prev n
-      have hm_eq' : m = m_body := segEndN_uniq finish
+      have hm_eq' : m = m_body := segEndN_unique finish
         (hq_F.segEndN hafter_m.isCF (fun he => noCF_not_doneCall (he ▸ hnoCF_F)))
       subst m
       exact donate_body_segment frame hw_Fu
@@ -1767,7 +1743,7 @@ theorem segmentRulesAt_donate {F : Frame.Run.Node}
         rw [hcc] at hb; cases hb
     rcases start with ⟨hprev, hn⟩ | ⟨c, hprev, hmem, hran, hnext⟩ | ⟨hprev, hmem, hdone⟩
     · subst prev n
-      have hm_eq : m = cB := segEndN_uniq finish hsegF
+      have hm_eq : m = cB := segEndN_unique finish hsegF
       subst m
       have hw_eq : WordsEq (nodeWorldN F) (nodeWorldN cB) := by
         have hweq : nodeWorldN F = nodeWorldN cB := by
@@ -1791,7 +1767,7 @@ theorem segmentRulesAt_donate {F : Frame.Run.Node}
       · subst hceq
         have hn_eq : n = u := Option.some.inj (hnext.symm.trans hnext_cB)
         subst n
-        have hm_eq : m = m_body := segEndN_uniq finish
+        have hm_eq : m = m_body := segEndN_unique finish
           (hq_body.segEndN hafter_m.isCF (fun he => noCF_not_doneCall (he ▸ hnoCF_u)))
         subst m
         have hprior := priorFrameHashes_segPreN_call hmem_cB hnext_cB prior
@@ -1818,7 +1794,7 @@ theorem segmentRulesAt_donate {F : Frame.Run.Node}
     · have hnc_cB := hc_in_cB n hmem (callNode_of_doneCall hdone)
       by_cases hneq : n = cB
       · subst n
-        have hm_eq : m = m_body := segEndN_uniq finish
+        have hm_eq : m = m_body := segEndN_unique finish
           (hq_body.segEndN_done hdone hnext_cB hafter_m.isCF)
         subst m
         have hkept := parentNext_done_keeps hdone hnext_cB (Or.inr code)

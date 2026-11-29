@@ -89,16 +89,4 @@ theorem locked_finishing_visit_of_history {hist : History} {p a entry : hist.Pla
   rw [world]
   exact rule rooted hpage hentry hstart hkept run entryLocked _ (List.mem_of_getElem? hk) finish
 
-/-- At the last visit of a kept manager frame that entered locked, `FinishLocked` applies to the
-frame's actual entry and final node. -/
-theorem locked_finishing_visit {hist : History} {p a entry : hist.Place} {F v : Frame.Run.Visit}
-    {k : Nat} (rooted : ManagerRooted hist p) (hpage : p ≤ entry)
-    (hentry : (hist.pt entry).visit = some F) (hstart : F.frameStart = true) (run : RunsAs manager F.node.start.context = true)
-    (hkept : (hist.pt entry).kept = true) (hv : (hist.pt a).visit = some v)
-    (hk : (Frame.Run.spine F.node.run)[k]? = some v.node) (finish : IsFinishNode v.node = true)
-    (entryLocked : Locked F.node.start.state.world) (code : ManagerCodeStatement) (rule : FinishLocked) :
-    Locked (hist.world a) := by
-  exact locked_finishing_visit_of_history rooted hpage hentry hstart run hkept hv hk finish entryLocked
-    (historyFinishLocked_of_rule code rule)
-
 end Blanc.V4.Proof

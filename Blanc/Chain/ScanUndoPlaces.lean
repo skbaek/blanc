@@ -592,33 +592,4 @@ theorem checkpoint_call_world {r : Frame.Running} {child : Frame} {p : Pending} 
     have h := message_create2_kind r.context r.state; rw [hx] at h
     exact absurd (h.symm.trans hk) (by intro hc; cases hc)
 
-/-- **The world after an undone child** (H7 sharpened for calls): the resumed caller has the call
-site's transient storage, and every account's storage and balance as at the site, except, for a
-creation, the creator's when it holds no code (Jaune's nonce increment could then erase it). -/
-theorem undo_world {n : Frame.Run.Node} {f : Frame} {cr : Frame.Running} {raw : Except Fault Frame.Exit}
-    {pc : Nat} {st : Frame.State} (hh : n.head = .callRan f cr raw pc st)
-    (hc : Frame.settlementCommits f raw = false) :
-    st.world.transientStorage = n.start.state.world.transientStorage ∧
-      ∀ x, (f.message.kind = .call ∨ x ≠ n.start.context.recipient ∨
-          (n.start.state.world.state.get n.start.context.recipient).code.size ≠ 0) →
-        (st.world.state.get x).storage = (n.start.state.world.state.get x).storage ∧
-          (st.world.state.get x).balance = (n.start.state.world.state.get x).balance := by
-  obtain ⟨h1, h2, h3⟩ := restore_skip n f cr raw pc st hh hc
-  refine ⟨h1, fun x hx => ?_⟩
-  rcases hx with hk | hne | hcode
-  · have hsw : st.world = f.checkpoint.world :=
-      ((return_keeps n.start.context.recipient n f cr raw pc st hh).2) hc
-    have hsp : spawnOf (bare n) = some ⟨f, raw >>= settle f, false, Frame.settlementCommits f raw⟩ := by
-      unfold spawnOf bare; dsimp only; rw [hh]
-    obtain ⟨pend, pc', hs⟩ := spawnOf_step hsp
-    have hcw := (checkpoint_call_world hs hk).1
-    rw [hsw]
-    show (f.checkpoint.world.state.get x).storage = _ ∧ (f.checkpoint.world.state.get x).balance = _
-    rw [hcw]
-    exact ⟨rfl, rfl⟩
-  · rw [h2 x hne]; exact ⟨rfl, rfl⟩
-  · by_cases hx : x = n.start.context.recipient
-    · subst hx; exact ⟨(h3 hcode).1, (h3 hcode).2.2⟩
-    · rw [h2 x hx]; exact ⟨rfl, rfl⟩
-
 end Blanc.Chain

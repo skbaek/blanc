@@ -53,6 +53,7 @@ import Blanc.CL.TickMathWord
 import Blanc.CL.Width
 import Blanc.Chain.Account
 import Blanc.Chain.AddrWords
+import Blanc.Chain.AdjacentPairs
 import Blanc.Chain.CodeHistoryBody
 import Blanc.Chain.CodeHistoryConstructor
 import Blanc.Chain.CodeHistoryDeletion
@@ -340,7 +341,6 @@ import Blanc.Uniswap.V4.Proof.FeeHopClassComposition
 import Blanc.Uniswap.V4.Proof.FeeHopClassOwnership
 import Blanc.Uniswap.V4.Proof.FeeHopClassPath
 import Blanc.Uniswap.V4.Proof.FeeHopClassSegment
-import Blanc.Uniswap.V4.Proof.FeeHopNeutral
 import Blanc.Uniswap.V4.Proof.FeeHopReduction
 import Blanc.Uniswap.V4.Proof.HistoryCallsKeepUnlocked
 import Blanc.Uniswap.V4.Proof.Interface
@@ -383,6 +383,7 @@ import Blanc.Uniswap.V4.Proof.SegmentConfig
 import Blanc.Uniswap.V4.Proof.SegmentCover
 import Blanc.Uniswap.V4.Proof.SegmentDispatch
 import Blanc.Uniswap.V4.Proof.SegmentDonate
+import Blanc.Uniswap.V4.Proof.SegmentEndFacts
 import Blanc.Uniswap.V4.Proof.SegmentFeeConfig
 import Blanc.Uniswap.V4.Proof.SegmentGetterGroup
 import Blanc.Uniswap.V4.Proof.SegmentGetterGroupCheck

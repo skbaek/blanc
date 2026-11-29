@@ -1,4 +1,6 @@
-import Blanc.Uniswap.V4.Proof.FeeHopNeutral
+import Blanc.Uniswap.V4.Proof.FeeHopReduction
+import Blanc.Uniswap.V4.Proof.SolvencyStepAssembly
+import Blanc.Uniswap.V4.Proof.SolvencyUndo
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
 
 /-! The ordinary history boundaries are exactly the kept places outside strict manager segments. -/

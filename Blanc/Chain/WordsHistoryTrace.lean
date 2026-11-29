@@ -1,3 +1,4 @@
+import Blanc.Chain.AdjacentPairs
 import Blanc.Chain.PointPairs
 import Blanc.Chain.WordsHistorySettlement
 
@@ -43,35 +44,15 @@ theorem outerPairs_nil {a : Address} {code : ByteArray} : OuterPairs a code [] :
   fun _ _ _ h => (nomatch h)
 
 theorem outerPairs_single {a : Address} {code : ByteArray} (p : Point) :
-    OuterPairs a code [p] := by
-  intro i p q _ hq
-  rw [List.getElem?_cons_succ, List.getElem?_nil] at hq
-  cases hq
+    OuterPairs a code [p] :=
+  adjacentPairs_singleton (R := OuterPair a code) p
 
 /-- Consecutive indices in an append lie in one side or straddle its last and first point. -/
 theorem outerPairs_append {a : Address} {code : ByteArray} {xs ys : List Point}
     (hx : OuterPairs a code xs) (hy : OuterPairs a code ys)
     (seam : ∀ p q, xs.getLast? = some p → ys.head? = some q → OuterPair a code p q) :
-    OuterPairs a code (xs ++ ys) := by
-  intro i p q hp hq
-  by_cases hi : i < xs.length
-  · rw [List.getElem?_append_left hi] at hp
-    by_cases hi' : i + 1 < xs.length
-    · rw [List.getElem?_append_left hi'] at hq
-      exact hx i p q hp hq
-    · have hxlen : xs.length = i + 1 := by omega
-      have hil : xs.length - 1 = i := by omega
-      have hir : i + 1 - xs.length = 0 := by omega
-      have hpl : xs.getLast? = some p := by
-        rw [List.getLast?_eq_getElem?, hil]
-        exact hp
-      have hqr : ys.head? = some q := by
-        rw [List.getElem?_append_right (Nat.le_of_not_lt hi'), hir] at hq
-        rw [List.head?_eq_getElem?]
-        exact hq
-      exact seam p q hpl hqr
-  · rw [List.getElem?_append_right (by omega)] at hp hq
-    exact hy (i - xs.length) p q hp (by rwa [show i - xs.length + 1 = i + 1 - xs.length by omega])
+    OuterPairs a code (xs ++ ys) :=
+  adjacentPairs_append (R := OuterPair a code) hx hy seam
 
 /-- A complete operation trace starts from an empty transient world and ends in a plain marker
 whose persistent state is exactly the accepted output. Invisible operations leave the state

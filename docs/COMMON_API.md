@@ -2822,6 +2822,11 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   [SegmentBridgeCover.lean](../Blanc/Chain/SegmentBridgeCover.lean) locates the child's first
   visit, the caller's return, and the successor of a finishing visit in the enclosing history. `History.observed_kept`
   in [PointPairs.lean](../Blanc/Chain/PointPairs.lean) applies to both kinds of observation.
+- [`Blanc/Chain/AdjacentPairs.lean`](../Blanc/Chain/AdjacentPairs.lean): a relation required at
+  every two adjacent positions of any list (`∀ i p q, l[i]? = some p → l[i + 1]? = some q → R p q`)
+  survives an append whose seam is related (`adjacentPairs_append`) and holds of a one-element
+  list (`adjacentPairs_singleton`). The trace edge predicates `OuterPairs` and `EtherOuterPairs`
+  are instances; state a new per-edge predicate in this index form and reuse the two lemmas.
 - [`Blanc/Chain/SpineBridgeFacts.lean`](../Blanc/Chain/SpineBridgeFacts.lean): their proofs,
   `spine_in_events`, `place_in_root`, `spine_bridge` and `segment_bridge` (a segment's places are
   its spine nodes' visits, its end worlds are `nodeWorld`, and a contract's frames hash

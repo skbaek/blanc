@@ -1031,6 +1031,7 @@ SHARED += [
     "Chain.SegmentBridgeVisits",
     "Chain.SpineBridgeFacts",
     "Chain.SpineNodes",
+    "Chain.AdjacentPairs",
     "Chain.TokenPremise",
 ]
 
@@ -1233,7 +1234,6 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.FeeCreditCorrespondence",
     "Uniswap.V4.Proof.FeeCreditSegment",
     "Uniswap.V4.Proof.FeeHopReduction",
-    "Uniswap.V4.Proof.FeeHopNeutral",
     "Uniswap.V4.Proof.FeeBoundaryClass",
     "Uniswap.V4.Proof.FeeHopClass",
     "Uniswap.V4.Proof.FeeHopClassOwnership",
@@ -1292,6 +1292,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.SegmentGetterGroupCheck",
     "Uniswap.V4.Proof.SegmentGetterGroupWorld",
     "Uniswap.V4.Proof.DonateReadback",
+    "Uniswap.V4.Proof.SegmentEndFacts",
     "Uniswap.V4.Proof.EtherNextOuter",
     "Uniswap.V4.Proof.EtherNextInner",
     "Uniswap.V4.Proof.EtherNextHistory",
