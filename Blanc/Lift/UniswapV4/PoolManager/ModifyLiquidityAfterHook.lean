@@ -185,7 +185,7 @@ theorem liquidity_afterCall_returns {nd mid : Frame.Run.Node} {ctx : CallContext
     (hst : nd.start.state.stack = hooks.and mask160W :: Nat.toU256 0xa0 :: Nat.toU256 0x140 :: delta :: fees ::
       off :: len :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
-    (free : M.wordAt 0x40 = Nat.toU256 0x300) (small : len.toNat < 2 ^ 63)
+    (free : M.wordAt 0x40 = Nat.toU256 0x300) (small : len.toNat < 2 ^ 64)
     (rules : ctx.block.rules.stateGas = none)
     (other : ctx.caller.toU256 ≠ hooks.and mask160W)
     (on : (hooks.and mask160W).and (liquidityAfterFlag (M.wordAt 0x180)) ≠ 0) :
