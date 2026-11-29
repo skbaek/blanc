@@ -28,6 +28,46 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.V4 Blanc.Lift.UniswapV4.PoolManager
 
+/-! ## What the interface's initialized branch gives the walk -/
+
+/-- **The raw stored view of an initialized touched pool is sane**: the masked store refines a
+model pool keeping C2's invariant, and the view's scalar words are the pool's first word, whose
+preimage is listed. This is the walk's `ViewSane` premise at the pool's swap. -/
+theorem refinesOn_viewSane {T : List Bytes} {W : World} {key : PoolKey}
+    {s : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW} (base : poolPre key ∈ T) (I : Blanc.CL.Model.Inv s)
+    (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) : ViewSane (poolView W key) := by
+  have tick : Blanc.V4.tick W key = s.tick := by
+    have h := R.tick
+    unfold poolStoreOn viewOn at h
+    dsimp only at h
+    rwa [ite_eq_left base] at h
+  have protocol : Blanc.V4.protocolFee W key = s.protocolFee := by
+    have h := R.protocolFee
+    unfold poolStoreOn viewOn at h
+    dsimp only at h
+    rwa [ite_eq_left base] at h
+  have lp : Blanc.V4.lpFee W key = s.lpFee := by
+    have h := R.lpFee
+    unfold poolStoreOn viewOn at h
+    dsimp only at h
+    rwa [ite_eq_left base] at h
+  have spacing : key.tickSpacing = s.tickSpacing := R.tickSpacing
+  have sane := viewSane_toView I
+  unfold ViewSane at sane ⊢
+  unfold poolView
+  dsimp only
+  rw [spacing, tick, protocol, lp]
+  exact sane
+
+/-- An initialized touched pool's stored price is nonzero. -/
+theorem refinesOn_price_ne_zero {T : List Bytes} {W : World} {key : PoolKey}
+    {s : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW} (base : poolPre key ∈ T) (I : Blanc.CL.Model.Inv s)
+    (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) : (poolView W key).sqrtPrice ≠ 0 := by
+  intro zero
+  have low := (refinesOn_price_range base I R).1
+  rw [show sqrtPrice W key = 0 from zero] at low
+  exact absurd low (by decide)
+
 /-- **The update segment of a swap.** -/
 theorem swap_update_segment_effect {F n m : Frame.Run.Node} {S : List Bytes} {prev : Option Frame.Run.Node}
     {G : Ghost} {W Wu : World} {key : PoolKey} {q : Blanc.CL.SwapParams} {res : Blanc.CL.SwapResult}
