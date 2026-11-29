@@ -6201,6 +6201,18 @@ every shared module with its own summary and the branches that cite it.
   refined with a known word (a selector) makes the scan path-sensitive. Node-level steps:
   `parentNext_nextOp`, `parentNext_jumpOp`, `parentNext_halt`; `walk_next`/`walk_jump` carry `Q`
   node by node through a stretch the frames do not determine (calldata reads).
+- [`Blanc/Lift/SpinePred.lean`](../Blanc/Lift/SpinePred.lean): read a run **backwards** from a
+  node, in every run. `spine_pred`/`spine_pred_node` (a spine node other than the first has a spine
+  predecessor whose continuation it is; `spine_parentNext_of_succ`); for start-closed code,
+  `parentNext_pc_straight` (a continuation at a position that is not `jumpable` is the next
+  instruction start) and `parentNext_startsAllAt` (the predecessor satisfies a position-aware start
+  check `startsAllAt P`, one linear kernel evaluation; `startsAllAt_spec`/`startsAllAt_at`), so a
+  table of straight-line predecessors pins the node before a given one. `dup_run_word`,
+  `swap_run_words`: a shuffle that ran found its words. Spawns: `nodeSpawn_step`,
+  `nodeSpawn_getOp`, `message_spawn_of_nodeSpawn`; `call_spawn_stack`/`staticcall_spawn_stack`
+  (a spawning `CALL`/`STATICCALL` popped its words) and `call_spawn_message` (kind, target,
+  storage account, caller, value, static flag and calldata of the `CALL` child),
+  `staticcall_spawn_static`, on a fork without state gas.
 
 #### C9.6. I need the calls, child frames and logs of a lifted frame
 
