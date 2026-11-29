@@ -230,6 +230,7 @@ import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHook
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityInside
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityJoin
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityJoinQuiet
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityModel
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityPosition
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityPrincipal
@@ -386,6 +387,7 @@ import Blanc.Uniswap.V4.Proof.FeeHopClassSegment
 import Blanc.Uniswap.V4.Proof.FeeHopReduction
 import Blanc.Uniswap.V4.Proof.GrowthFrame
 import Blanc.Uniswap.V4.Proof.GrowthFrameClaims
+import Blanc.Uniswap.V4.Proof.GrowthFrameModify
 import Blanc.Uniswap.V4.Proof.GrowthFramePool
 import Blanc.Uniswap.V4.Proof.GrowthFrameQuiet
 import Blanc.Uniswap.V4.Proof.GrowthFrameSwap
