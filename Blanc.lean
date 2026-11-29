@@ -132,6 +132,7 @@ import Blanc.Lift.CodeStarts
 import Blanc.Lift.CreationCollision
 import Blanc.Lift.CreationSettle
 import Blanc.Lift.FrameBridge
+import Blanc.Lift.FullMathWord
 import Blanc.Lift.MemFacts
 import Blanc.Lift.NodeKinds
 import Blanc.Lift.Sound

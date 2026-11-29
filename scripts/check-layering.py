@@ -902,6 +902,7 @@ SHARED += [
     "Lift.CodeStarts",
     "Lift.NodeKinds",
     "Lift.SpineHashes",
+    "Lift.FullMathWord",
     "Lift.SpineOps",
     "Lift.SpineCall",
     "Lift.SpineStep",
