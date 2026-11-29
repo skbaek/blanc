@@ -348,6 +348,41 @@ theorem spine_context_of_mem {x y : Frame.Run.Node} (h : x ∈ Frame.Run.spine y
 
 /-! ### The prefix lemma -/
 
+/-- A node in `Q` whose return address satisfies `R` when its frame holds one: its program counter
+and a frame matching its stack (over some base, with return address `ρ`) satisfy `Q`, and `R ρ`
+holds if the frame holds `.ret`. -/
+def NodeInR (Q : Nat → List AVal → Prop) (R : U256 → Prop) (x : Frame.Run.Node) : Prop :=
+  ∃ (a : List AVal) (ρ : U256) (S base : List U256),
+    Q x.start.pc a ∧ x.start.state.stack = S ++ base ∧ FrameMatches ρ a S ∧ (AVal.ret ∈ a → R ρ)
+
+theorem NodeInR.nodeIn {Q : Nat → List AVal → Prop} {R : U256 → Prop} {x : Frame.Run.Node}
+    (h : NodeInR Q R x) : NodeIn Q x := by
+  obtain ⟨a, ρ, S, base, hq, hs, hm, -⟩ := h
+  exact ⟨a, ρ, S, base, hq, hs, hm⟩
+
+/-- **Return constants in `R`**: at every position in `Q` whose frame's top is a constant, every
+constant below the top satisfies `R`. A call (`callNext`) enters its callee with a return address
+read from that part of its frame, so every function a run enters returns to an address in `R`. -/
+def RetsIn (Q : Nat → List AVal → Prop) (R : U256 → Prop) : Prop :=
+  ∀ (pc : Nat) (tv : U256) (a' : List AVal) (i : Nat) (rr : U256), Q pc (.const tv :: a') →
+    a'[i]? = some (AVal.const rr) → R rr
+
+/-- The claim `prefix_scan_ret` proves of a node: from a checked tree position matching the node's
+stack (with its return address in `R` if the frame holds one), with its scan in `Q`/`K`, every
+spine node is `NodeInR Q R`, or the current function returns at a spine node `mid` (at `ρ`,
+leaving `m` words over `base`) and every node before it is `NodeInR Q R`. -/
+def PrefixScanClaimR (code : ByteArray) (c : Cert) (Q : Nat → List AVal → Prop) (R : U256 → Prop)
+    (K : List Nat) (nd : Frame.Run.Node) : Prop :=
+  nd.start.context.code = code →
+  ∀ (m : Nat) (a : List AVal) (f : SFunc) (ρ : U256) (S base : List U256),
+    checkNode code c.entries m nd.start.pc a f = true →
+    nd.start.state.stack = S ++ base → FrameMatches ρ a S → (AVal.ret ∈ a → R ρ) →
+    ScanIn Q K (treeScan c.entries nd.start.pc a f) →
+    (∀ x ∈ Frame.Run.spine nd.run, NodeInR Q R x) ∨
+    (AVal.ret ∈ a ∧ ∃ mid ∈ Frame.Run.spine nd.run, mid.start.pc = ρ.toNat ∧
+      (∃ S', mid.start.state.stack = S' ++ base ∧ S'.length = m) ∧
+      ∀ x ∈ Frame.Run.spine nd.run, NodeInR Q R x ∨ x ∈ Frame.Run.spine mid.run)
+
 /-- The claim `prefix_scan` proves of a node: from a checked tree position matching the node's
 stack, with its scan in `Q`/`K`, every spine node is in `Q`, or the current function returns at a
 spine node `mid` (at `ρ`, leaving `m` words over `base`) and every node before it is in `Q`. -/
@@ -364,18 +399,18 @@ def PrefixScanClaim (code : ByteArray) (c : Cert) (Q : Nat → List AVal → Pro
       ∀ x ∈ Frame.Run.spine nd.run, NodeIn Q x ∨ x ∈ Frame.Run.spine mid.run)
 
 /-- One node in front of a claim's conclusion. -/
-private theorem claim_cons {Q : Nat → List AVal → Prop} {ρ : U256} {base : List U256} {m : Nat}
+private theorem claim_cons {P : Frame.Run.Node → Prop} {ρ : U256} {base : List U256} {m : Nat}
     {nd nx : Frame.Run.Node} {a a' : List AVal}
-    (hsp : Frame.Run.spine nd.run = nd :: Frame.Run.spine nx.run) (hQ : NodeIn Q nd)
+    (hsp : Frame.Run.spine nd.run = nd :: Frame.Run.spine nx.run) (hQ : P nd)
     (hret : AVal.ret ∈ a' → AVal.ret ∈ a)
-    (h : (∀ x ∈ Frame.Run.spine nx.run, NodeIn Q x) ∨
+    (h : (∀ x ∈ Frame.Run.spine nx.run, P x) ∨
       (AVal.ret ∈ a' ∧ ∃ mid ∈ Frame.Run.spine nx.run, mid.start.pc = ρ.toNat ∧
         (∃ S', mid.start.state.stack = S' ++ base ∧ S'.length = m) ∧
-        ∀ x ∈ Frame.Run.spine nx.run, NodeIn Q x ∨ x ∈ Frame.Run.spine mid.run)) :
-    (∀ x ∈ Frame.Run.spine nd.run, NodeIn Q x) ∨
+        ∀ x ∈ Frame.Run.spine nx.run, P x ∨ x ∈ Frame.Run.spine mid.run)) :
+    (∀ x ∈ Frame.Run.spine nd.run, P x) ∨
       (AVal.ret ∈ a ∧ ∃ mid ∈ Frame.Run.spine nd.run, mid.start.pc = ρ.toNat ∧
         (∃ S', mid.start.state.stack = S' ++ base ∧ S'.length = m) ∧
-        ∀ x ∈ Frame.Run.spine nd.run, NodeIn Q x ∨ x ∈ Frame.Run.spine mid.run) := by
+        ∀ x ∈ Frame.Run.spine nd.run, P x ∨ x ∈ Frame.Run.spine mid.run) := by
   rw [hsp]
   rcases h with h | ⟨hr, mid, hmid, hP, hS, hcov⟩
   · left
@@ -430,17 +465,26 @@ private theorem taken_succ {ρ w : U256} {v : AVal} {b : Bool} (hw : AVal.Matche
     | unk => simp only [AVal.jumps?, reduceCtorEq] at h
   · exact h
 
-/-- **The prefix lemma.** For a checked certificate and a closed `(Q, K)`, every node of any run
-(finished, reverted, halted or faulted) that starts at a checked tree position matching its stack,
-with its scan in `Q`/`K`, satisfies `PrefixScanClaim`. -/
-theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Prop} {K : List Nat}
-    (hc : Cert.Checked code c) (hK : ScanClosed c Q K) :
+/-- A return constant read below a call's target is in the caller's frame. -/
+private theorem ret_mem_of_return {n k : Nat} {a' : List AVal} {tv : U256}
+    (h : AVal.ret ∈ List.replicate n AVal.unk ++ a'.drop k) : AVal.ret ∈ AVal.const tv :: a' := by
+  rcases List.mem_append.mp h with h | h
+  · simp only [List.mem_replicate, ne_eq, reduceCtorEq, and_false] at h
+  · exact List.mem_cons_of_mem _ (List.mem_of_mem_drop h)
+
+/-- **The prefix lemma, with return addresses.** For a checked certificate, a closed `(Q, K)` and
+return constants in `R` (`RetsIn Q R`), every node of any run (finished, reverted, halted or
+faulted) that starts at a checked tree position matching its stack, with its return address in
+`R` if its frame holds one and its scan in `Q`/`K`, satisfies `PrefixScanClaimR`. -/
+theorem prefix_scan_ret {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Prop}
+    {R : U256 → Prop} {K : List Nat} (hc : Cert.Checked code c) (hK : ScanClosed c Q K)
+    (hR : RetsIn Q R) :
     ∀ (N : Nat) (nd : Frame.Run.Node), (Frame.Run.spine nd.run).length < N →
-      PrefixScanClaim code c Q K nd
+      PrefixScanClaimR code c Q R K nd
   | 0, _, hN => absurd hN (Nat.not_lt_zero _)
   | N + 1, nd, hN => by
-    intro hcode m a f ρ S base hcheck hs hm hscan
-    have hQ : NodeIn Q nd := ⟨a, ρ, S, base, hscan.head, hs, hm⟩
+    intro hcode m a f ρ S base hcheck hs hm hρ hscan
+    have hQ : NodeInR Q R nd := ⟨a, ρ, S, base, hscan.head, hs, hm, hρ⟩
     rcases hpn : nd.parentNext with _ | nx
     · left
       rw [spine_of_parentNext_none hpn]
@@ -452,7 +496,7 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Pro
     have hlen : (Frame.Run.spine nx.run).length < N := by
       rw [hsp, List.length_cons] at hN
       omega
-    have IH := prefix_scan hc hK N nx hlen
+    have IH := prefix_scan_ret hc hK hR N nx hlen
     have hcode' : nx.start.context.code = code := by
       rw [(parentNext_context hpn).1]; exact hcode
     cases f with
@@ -476,7 +520,8 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Pro
           rw [hpc]
           exact hscan.cons
         rw [← hpc] at hrest
-        exact claim_cons hsp hQ (ret_mem_of_absNext ha) (IH hcode' m a' f ρ S' base hrest hs' hm' hsub)
+        exact claim_cons hsp hQ (ret_mem_of_absNext ha) (IH hcode' m a' f ρ S' base hrest hs' hm'
+          (fun h => hρ (ret_mem_of_absNext ha h)) hsub)
     | last l =>
       simp only [checkNode] at hcheck
       have hop : nd.start.context.code.getOp nd.start.pc = some (.halt l) := by
@@ -501,7 +546,7 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Pro
         rw [hpc0]
         exact hscan.cons
       rw [← hpc0] at hrest
-      exact claim_cons hsp hQ id (IH hcode' m a f ρ S base hrest hs' hm hsub)
+      exact claim_cons hsp hQ id (IH hcode' m a f ρ S base hrest hs' hm hρ hsub)
     | branch f g =>
       simp only [checkNode] at hcheck
       match a, hm, hcheck, hscan with
@@ -531,13 +576,15 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Pro
               have hpc0 : nx.start.pc = nd.start.pc + 1 := by
                 rw [← hpc', hpc]; simp only [↓reduceIte]
               rw [← hpc0] at hf' hsf
-              exact claim_cons hsp hQ hret (IH hcode' m a' f ρ S0 base hf' hs' hm0 hsf)
+              exact claim_cons hsp hQ hret (IH hcode' m a' f ρ S0 base hf' hs' hm0
+                  (fun h => hρ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))) hsf)
             · have hg' := taken_succ hw2 hw hg
               have hsg := hscan'.branch_succ hw2 hw
               have hpc0 : nx.start.pc = tv.toNat := by
                 rw [← hpc', hpc]; simp only [hw, ↓reduceIte]
               rw [← hpc0] at hg' hsg
-              exact claim_cons hsp hQ hret (IH hcode' m a' g ρ S0 base hg' hs' hm0 hsg)
+              exact claim_cons hsp hQ hret (IH hcode' m a' g ρ S0 base hg' hs' hm0
+                (fun h => hρ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))) hsg)
       | [], _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
       | [_], _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
       | .ret :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
@@ -576,7 +623,8 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Pro
                   rw [← hpc', hpc]; simp only [↓reduceIte]
                 rw [← hpc0] at hf' hsf
                 exact claim_cons hsp hQ (fun h => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))
-                  (IH hcode' m a' f ρ S0 base hf' hs' hm0 hsf)
+                  (IH hcode' m a' f ρ S0 base hf' hs' hm0
+                  (fun h => hρ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))) hsf)
               · have hkK := hscan'.branchTo_succ hw2 hw
                 have hpc0 : nx.start.pc = e.pc := by
                   rw [← hpc', hpc, hepc]; simp only [hw, ↓reduceIte]
@@ -587,7 +635,9 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Pro
                 rw [← hpc0] at hsg
                 exact claim_cons hsp hQ
                   (fun h => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (ret_mem_of_gotoCompat hgoto h)))
-                  (IH hcode' m e.frame g ρ S0 base hcg hs' (frameMatches_gotoCompat hgoto hm0) hsg)
+                  (IH hcode' m e.frame g ρ S0 base hcg hs' (frameMatches_gotoCompat hgoto hm0)
+                    (fun h => hρ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (ret_mem_of_gotoCompat hgoto h))))
+                    hsg)
         | [], _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | [_], _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _ :: _, _, hcheck, _ => simp only [Bool.false_eq_true] at hcheck
@@ -623,7 +673,8 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Pro
             rw [← hpc0] at hsg
             exact claim_cons hsp hQ
               (fun h => List.mem_cons_of_mem _ (ret_mem_of_gotoCompat hgoto h))
-              (IH hcode' m e.frame g ρ S0 base hcg hs' (frameMatches_gotoCompat hgoto hm0) hsg)
+              (IH hcode' m e.frame g ρ S0 base hcg hs' (frameMatches_gotoCompat hgoto hm0)
+                (fun h => hρ (List.mem_cons_of_mem _ (ret_mem_of_gotoCompat hgoto h))) hsg)
         | [], _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .ret :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
         | .unk :: _, _, hcheck => simp only [Bool.false_eq_true] at hcheck
@@ -661,7 +712,8 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Pro
               rw [← hpc0] at hsg
               obtain ⟨sf, sr, rfl, hmf, -⟩ := frameMatches_callCompat hcall hm0
               rcases IH hcode' e.rets e.frame g 0 sf (sr ++ base) hcg
-                  (by rw [hs']; simp only [List.append_assoc]) hmf hsg with h | ⟨hret, -⟩
+                  (by rw [hs']; simp only [List.append_assoc]) hmf
+                  (fun h => absurd h (ret_not_mem_of_findIdx_none hidx)) hsg with h | ⟨hret, -⟩
               · left
                 rw [hsp]
                 intro x hx
@@ -687,7 +739,8 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Pro
                   rw [← hpc0] at hsg
                   obtain ⟨sf, sr, hsfsr, hmf, hmr⟩ := frameMatches_callCompat hcc hm0
                   rcases IH hcode' e.rets e.frame g rr sf (sr ++ base) hcg
-                      (by rw [hs', hsfsr]; simp only [List.append_assoc]) hmf hsg with
+                      (by rw [hs', hsfsr]; simp only [List.append_assoc]) hmf
+                      (fun _ => hR _ _ _ _ _ hscan.head hai) hsg with
                     h | ⟨-, mid, hmid, hmidpc, ⟨S1, hS1, hlen1⟩, hcov⟩
                   · left
                     rw [hsp]
@@ -706,8 +759,9 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Pro
                       rw [← hlen1]
                       exact List.rel_append (frameMatches_unk_length S1) hmr
                     rw [← hmidpc] at hcont hscont
-                    rcases prefix_scan hc hK N mid hlen2 hcodem m _ (.dest f0) ρ (S1 ++ sr) base
-                        hcont (by rw [hS1]; simp only [List.append_assoc]) hm2 hscont with
+                    rcases prefix_scan_ret hc hK hR N mid hlen2 hcodem m _ (.dest f0) ρ (S1 ++ sr) base
+                        hcont (by rw [hS1]; simp only [List.append_assoc]) hm2
+                        (fun h => hρ (ret_mem_of_return h)) hscont with
                       h2 | ⟨hret2, mid2, hmid2, hP2, hS2, hcov2⟩
                     · left
                       rw [hsp]
@@ -719,9 +773,7 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Pro
                         · exact h2 x h
                     · right
                       refine ⟨?_, mid2, spine_mem_spine_trans hmidN hmid2, hP2, hS2, fun x hx => ?_⟩
-                      · rcases List.mem_append.mp hret2 with h | h
-                        · simp only [List.mem_replicate, ne_eq, reduceCtorEq, and_false] at h
-                        · exact List.mem_cons_of_mem _ (List.mem_of_mem_drop h)
+                      · exact ret_mem_of_return hret2
                       · rw [hsp] at hx
                         rcases List.mem_cons.mp hx with rfl | hx
                         · exact .inl hQ
@@ -791,12 +843,27 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Pro
         exact hscan.cons
       rw [← hpc0] at hrest
       exact claim_cons hsp hQ (fun h => by simpa only [List.mem_cons, reduceCtorEq, false_or] using h)
-        (IH hcode' m _ f ρ (nd.start.pc.toU256 :: S) base hrest hs' (List.Forall₂.cons rfl hm) hsub)
+        (IH hcode' m _ f ρ (nd.start.pc.toU256 :: S) base hrest hs' (List.Forall₂.cons rfl hm)
+          (fun h => hρ (by simpa only [List.mem_cons, reduceCtorEq, false_or] using h)) hsub)
     | undefined =>
       simp only [checkNode, Option.isNone_iff_eq_none] at hcheck
       have hop : nd.start.context.code.getOp nd.start.pc = none := by rw [hcode]; exact hcheck
       rw [parentNext_undefined hop] at hpn
       cases hpn
+
+/-- **The prefix lemma.** For a checked certificate and a closed `(Q, K)`, every node of any run
+(finished, reverted, halted or faulted) that starts at a checked tree position matching its stack,
+with its scan in `Q`/`K`, satisfies `PrefixScanClaim` (`prefix_scan_ret` with every return address
+allowed). -/
+theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Prop} {K : List Nat}
+    (hc : Cert.Checked code c) (hK : ScanClosed c Q K) :
+    ∀ (N : Nat) (nd : Frame.Run.Node), (Frame.Run.spine nd.run).length < N →
+      PrefixScanClaim code c Q K nd := by
+  intro N nd hN hcode m a f ρ S base hcheck hs hm hscan
+  rcases prefix_scan_ret (R := fun _ => True) hc hK (fun _ _ _ _ _ _ _ => trivial : RetsIn Q fun _ => True) N nd hN hcode
+      m a f ρ S base hcheck hs hm (fun _ => trivial) hscan with h | ⟨hr, mid, hmid, hP, hS, hcov⟩
+  · exact .inl fun x hx => (h x hx).nodeIn
+  · exact .inr ⟨hr, mid, hmid, hP, hS, fun x hx => (hcov x hx).imp_left NodeInR.nodeIn⟩
 
 /-! ### Walking a prefix node by node
 
@@ -911,6 +978,41 @@ theorem frame_spine_scan {code : ByteArray} {c : Cert} (hc : Cert.check code c =
       simp only [Cert.check, Bool.and_eq_true, beq_iff_eq] at hc
       exact hc.1
     exact entry_spine_scan (Cert.checked_of_check hc) hK h0 rfl rfl
+      (by rw [hhead.2]; exact List.not_mem_nil) hcode (by rw [hpc, hhead.1]) (ρ := 0) (S := [])
+      (base := F.start.state.stack) rfl (by rw [hhead.2]; exact .nil)
+  | [], hc, _ => simp only [Cert.check, Bool.false_eq_true, Bool.and_eq_true, false_and] at hc
+
+/-- `entry_spine_scan` with return addresses: every node of the run is `NodeInR Q R`, for return
+constants in `R`. -/
+theorem entry_spine_scan_ret {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Prop}
+    {R : U256 → Prop} {K : List Nat} (hc : Cert.Checked code c) (hK : ScanClosed c Q K)
+    (hR : RetsIn Q R) {k : Nat} {e : Entry} {g : SFunc}
+    (hk : k ∈ K) (he : c.entries[k]? = some e) (hg : c.prog[k]? = some g)
+    (hnr : AVal.ret ∉ e.frame) {nd : Frame.Run.Node} (hcode : nd.start.context.code = code)
+    (hpc : nd.start.pc = e.pc) {ρ : U256} {S base : List U256}
+    (hs : nd.start.state.stack = S ++ base) (hm : FrameMatches ρ e.frame S) :
+    ∀ x ∈ Frame.Run.spine nd.run, NodeInR Q R x := by
+  have hcg := hc k e g he hg
+  have hsg := hK k hk e g he hg
+  rw [← hpc] at hcg hsg
+  rcases prefix_scan_ret hc hK hR _ nd (Nat.lt_succ_self _) hcode e.rets e.frame g ρ S base hcg hs
+      hm (fun h => absurd h hnr) hsg with h | ⟨hret, -⟩
+  · exact h
+  · exact absurd hret hnr
+
+/-- `frame_spine_scan` with return addresses: every node of a frame entered at pc `0` is
+`NodeInR Q R`, for a closed `(Q, K)` with entry `0` in `K` and return constants in `R`. -/
+theorem frame_spine_scan_ret {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
+    {Q : Nat → List AVal → Prop} {R : U256 → Prop} {K : List Nat} (hK : ScanClosed c Q K)
+    (hR : RetsIn Q R) (h0 : 0 ∈ K) {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+    (hpc : F.start.pc = 0) :
+    ∀ x ∈ Frame.Run.spine F.run, NodeInR Q R x := by
+  match c, hc, hK with
+  | (e, f) :: rest, hc, hK =>
+    have hhead : e.pc = 0 ∧ e.frame = [] := by
+      simp only [Cert.check, Bool.and_eq_true, beq_iff_eq] at hc
+      exact hc.1
+    exact entry_spine_scan_ret (Cert.checked_of_check hc) hK hR h0 rfl rfl
       (by rw [hhead.2]; exact List.not_mem_nil) hcode (by rw [hpc, hhead.1]) (ρ := 0) (S := [])
       (base := F.start.state.stack) rfl (by rw [hhead.2]; exact .nil)
   | [], hc, _ => simp only [Cert.check, Bool.false_eq_true, Bool.and_eq_true, false_and] at hc

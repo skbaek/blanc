@@ -85,13 +85,40 @@ def predTable : List (Nat × Nat) :=
   [(0x3222, 0x3221), (0x3221, 0x3220), (0x3220, 0x321f), (0x321f, 0x321e), (0x321e, 0x321d),
    (0x321d, 0x321c), (0x321c, 0x321b)]
 
-/-- At an instruction start: if its successor position is tabled, the start is the tabled one. -/
-def predOk (p : Nat) (b : UInt8) : Bool :=
-  ((predTable.lookup (p + 1 + pushWidth b)).map (· == p)).getD true
+/-- At an instruction start: if its successor position is in the table `tbl`, the start is the
+tabled one. -/
+def predOkT (tbl : List (Nat × Nat)) (p : Nat) (b : UInt8) : Bool :=
+  ((tbl.lookup (p + 1 + pushWidth b)).map (· == p)).getD true
+
+/-- `predOkT` for `predTable`. -/
+abbrev predOk : Nat → UInt8 → Bool := predOkT predTable
 
 theorem code_predOk :
     startsAllAt predOk 0 (starts code.data.toList 0) code.data.toList = true := by
   decide +kernel
+
+/-- **One node back**, for a table checked over the code: a spine node at a tabled position no
+jump can reach follows the node at the tabled instruction start before it. -/
+theorem spine_backT {tbl : List (Nat × Nat)}
+    (htbl : startsAllAt (predOkT tbl) 0 (starts code.data.toList 0) code.data.toList = true)
+    {F x : Frame.Run.Node} (hcode : F.start.context.code = Blanc.V4.managerCode)
+    (hpc : F.start.pc = 0) (hx : x ∈ Frame.Run.spine F.run) {q p0 : Nat} (hq : x.start.pc = q)
+    (hq0 : q ≠ 0) (hb : tbl.lookup q = some p0 ∧ jumpable code q = false) :
+    ∃ y ∈ Frame.Run.spine F.run, y.parentNext = some x ∧ y.start.pc = p0 ∧
+      y.start.context.code = Blanc.V4.managerCode := by
+  obtain ⟨ht, hj⟩ := hb
+  have hne : x ≠ F := fun h => hq0 (by rw [← hq, h, hpc])
+  obtain ⟨y, hy, hyx⟩ := spine_pred_node hx hne
+  obtain ⟨hyc, hys⟩ := frame_spine_startAt managerCode_startClosed hcode hpc y hy
+  have hall : startsAllAt (predOkT tbl) 0 (starts Blanc.V4.managerCode.data.toList 0)
+      Blanc.V4.managerCode.data.toList = true := by
+    rw [← code_eq_managerCode]
+    exact htbl
+  obtain ⟨b, hpcx, hok⟩ := parentNext_startsAllAt managerCode_startClosed hall hyx hyc hys
+    (by rw [hq, ← code_eq_managerCode]; exact hj)
+  unfold predOkT at hok
+  rw [← hpcx, hq, ht, Option.map_some, Option.getD_some, beq_iff_eq] at hok
+  exact ⟨y, hy, hyx, hok.symm, hyc⟩
 
 /-- **One node back**: a spine node at a tabled position no jump can reach follows the node at the
 tabled instruction start before it. -/
@@ -99,21 +126,8 @@ theorem spine_back {F x : Frame.Run.Node} (hcode : F.start.context.code = Blanc.
     (hpc : F.start.pc = 0) (hx : x ∈ Frame.Run.spine F.run) {q p0 : Nat} (hq : x.start.pc = q)
     (hq0 : q ≠ 0) (hb : predTable.lookup q = some p0 ∧ jumpable code q = false) :
     ∃ y ∈ Frame.Run.spine F.run, y.parentNext = some x ∧ y.start.pc = p0 ∧
-      y.start.context.code = Blanc.V4.managerCode := by
-  obtain ⟨ht, hj⟩ := hb
-  have hne : x ≠ F := fun h => hq0 (by rw [← hq, h, hpc])
-  obtain ⟨y, hy, hyx⟩ := spine_pred_node hx hne
-  obtain ⟨hyc, hys⟩ := frame_spine_startAt managerCode_startClosed hcode hpc y hy
-  have hall : startsAllAt predOk 0 (starts Blanc.V4.managerCode.data.toList 0)
-      Blanc.V4.managerCode.data.toList = true := by
-    have h := code_predOk
-    rw [code_eq_managerCode] at h
-    exact h
-  obtain ⟨b, hpcx, hok⟩ := parentNext_startsAllAt managerCode_startClosed hall hyx hyc hys
-    (by rw [hq, ← code_eq_managerCode]; exact hj)
-  unfold predOk at hok
-  rw [← hpcx, hq, ht, Option.map_some, Option.getD_some, beq_iff_eq] at hok
-  exact ⟨y, hy, hyx, hok.symm, hyc⟩
+      y.start.context.code = Blanc.V4.managerCode :=
+  spine_backT code_predOk hcode hpc hx hq hq0 hb
 
 /-- The tabled positions: their predecessors, and no jump reaches them. -/
 theorem back_3222 : predTable.lookup 0x3222 = some 0x3221 ∧ jumpable code 0x3222 = false :=
