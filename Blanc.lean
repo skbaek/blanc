@@ -261,6 +261,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SyncBalanceQuery
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 import Blanc.Lift.UniswapV4.PoolManager.SyncSpine
 import Blanc.Lift.UniswapV4.PoolManager.TakeEntry
+import Blanc.Lift.UniswapV4.PoolManager.UnlockFlag
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
 import Blanc.Lift.UniswapV4.PoolManager.WalkFacts
 import Blanc.Lift.UniswapV4.PoolManagerCreation.Cert
@@ -322,6 +323,7 @@ import Blanc.Uniswap.V4.Proof.FeeHopClassPath
 import Blanc.Uniswap.V4.Proof.FeeHopClassSegment
 import Blanc.Uniswap.V4.Proof.FeeHopNeutral
 import Blanc.Uniswap.V4.Proof.FeeHopReduction
+import Blanc.Uniswap.V4.Proof.HistoryCallsKeepUnlocked
 import Blanc.Uniswap.V4.Proof.Interface
 import Blanc.Uniswap.V4.Proof.NextWorldsHistory
 import Blanc.Uniswap.V4.Proof.NextWorldsOuter
