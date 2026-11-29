@@ -107,6 +107,18 @@ private theorem FeeSegmentLocation.managerFacts {hist : History} {p entry a b : 
   exact ⟨hmanager, history_recipients hist entry v h.visit, hfin, hstatic, hyps.sized hist p entry v hr
     h.afterRoot h.visit h.frameStart h.runs⟩
 
+/-- The history's world at the frame's entry place is the world of its entry node. -/
+private theorem FeeSegmentLocation.entryWorld {hist : History} {p entry a b : hist.Place}
+    {v : Frame.Run.Visit} {n m : Frame.Run.Node} (h : FeeSegmentLocation hist p entry a b v n m) :
+    hist.world entry = nodeWorldN v.node := by
+  obtain ⟨_, placed, _⟩ := spine_bridge hist entry.val (hist.pt entry) v (getElem?_pt hist entry)
+    h.visit h.frameStart
+  obtain ⟨pt, hpt, _, hw, _⟩ := placed 0 v.node 0 (spine_zero v.node.run) (spinePos_zero v.node.run)
+  rw [Nat.add_zero, getElem?_pt hist entry, Option.some.injEq] at hpt
+  change (hist.pt entry).world = _
+  rw [hpt]
+  exact hw
+
 private theorem seed_members (key : PoolKey) (r : TickRange) :
     key.idPre ∈ (feeSeeds key r).toList ∧ poolPre key ∈ (feeSeeds key r).toList ∧
       tickPre key r.lo ∈ (feeSeeds key r).toList ∧ tickPre key r.hi ∈ (feeSeeds key r).toList := by
@@ -125,14 +137,7 @@ theorem FeeSegmentLocation.frameAntecedents {hist : History} {p entry a b q : hi
   have heq := le_trans h.afterEntry (le_trans h.link.le hbq)
   have hobserved : hist.Observed entry := .inr ⟨v, h.visit, h.frameStart, h.kept, h.rootCommits⟩
   have hkept := hyps.unattributed hist p q (feeSeeds key r) hr hapart entry h.afterRoot heq (Or.inr (Or.inr hobserved))
-  obtain ⟨_, placed, _⟩ := spine_bridge hist entry.val (hist.pt entry) v (getElem?_pt hist entry)
-    h.visit h.frameStart
-  obtain ⟨pt, hpt, _, hw, _⟩ := placed 0 v.node 0 (spine_zero v.node.run) (spinePos_zero v.node.run)
-  rw [Nat.add_zero, getElem?_pt hist entry, Option.some.injEq] at hpt
-  have entryWorld : hist.world entry = nodeWorldN v.node := by
-    change (hist.pt entry).world = _
-    rw [hpt]
-    exact hw
+  have entryWorld := h.entryWorld
   refine ⟨preApart_sub (preApart_seeded hapart hbq) ?_, ?_⟩
   · intro x hx
     rcases List.mem_append.mp hx with hx | hx
@@ -170,11 +175,16 @@ theorem FeeSegmentLocation.swap_credit {hist : History} {p entry a b r₁ r₂ :
   obtain ⟨hlo, hhi⟩ := prem.ticks a ha haq h.startKept
   rw [h.link.worldA] at hlo hhi
   obtain ⟨hk, hpool, hseedLo, hseedHi⟩ := seed_members key r
-  obtain ⟨q, hq, res, hres, hjump⟩ := hyps.swapLaw v.node S S' prev n m u G key r
+  obtain ⟨G₀, hghost₀⟩ := hyps.ghost hist p r₂ L prem.rooted prem.apart entry h.afterRoot
+    (le_trans h.afterEntry haq) (Or.inr (Or.inr (.inr ⟨v, h.visit, h.frameStart, h.kept, h.rootCommits⟩)))
+  rw [h.entryWorld] at hghost₀
+  obtain ⟨q, hq, res, hres, hjump⟩ := hyps.swapLaw v.node S S' (spanPre manager hist p entry ++ L.toList)
+    prev n m u G G₀ key r
     hm hrec hfin hstatic hsz hsel hid hst h.finish hu hapart hfresh
     (List.mem_append_left _ hk) (List.mem_append_left _ hseedLo) (List.mem_append_left _ hseedHi)
     (List.mem_append_right _ hk) (List.mem_append_right _ hpool) (List.mem_append_right _ hseedLo)
-    (List.mem_append_right _ hseedHi) hghost hlo hhi
+    (List.mem_append_right _ hseedHi) hghost
+    (List.mem_append_right _ hk) (List.mem_append_right _ hpool) hghost₀ hlo hhi
   exact swap_feeCreditJump h.visit h.frameStart h.kept h.rootCommits h.runs hm hsel hid hu h.link hq hres hjump
 
 /-- The fee donation law on the actual segment, under the given history's finite hash premise. -/

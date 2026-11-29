@@ -407,9 +407,15 @@ def ViewAgreesOn (S : List Bytes) (key : PoolKey) (v v' : Blanc.CL.PoolView) : P
 /-- **The swap hypothesis** (the walks' deliverable for F11). For every finished frame of the
 manager whose calldata selects `swap`, with the update segment `n … m` and the update node `u`:
 if the pool's stored words at the update node are sane
-(review item 2's view-sanity antecedent, `[antecedent]`), then the statement's effective parameters
+(review item 2's view-sanity antecedent, `[antecedent]`), and those at the frame's entry are sane
+whenever the pool is initialised there (its stored price is nonzero; the history gives both from
+`RelOn` at the two segment starts, the entry's uninitialised branch reading a zero price), then the
+statement's effective parameters
 exist (`Blanc.V4.swapParams`, with the before-callback's reply), the specification's swap from the
 stored words at `u` returns some `res` (so `swapCredits` is `ok res.credits`), and
+the two facts below hold. The entry antecedent is what lets the walk exclude a `beforeSwap`
+callback on the paths whose hook flag or caller skips it: the update node is the node after the
+entry only once no such callback is known, and that takes the pool's swap from the entry words.
 
 * the stored words at `m` agree with `res.view` on price, tick, liquidity, both global growths and
   every tick record whose preimage is hashed (`[value identity]`: the pool is the calldata key's);
@@ -423,6 +429,7 @@ def SwapRefines : Prop :=
     PreApart (S ++ segPreN F m ++ constantPres) →
     FreshZero S (segPreN F m) (nodeWorldN F) →
     ViewSane (poolView (nodeWorldN u) (frameKey F)) →
+    ((poolView (nodeWorldN F) (frameKey F)).sqrtPrice ≠ 0 → ViewSane (poolView (nodeWorldN F) (frameKey F))) →
     ∃ q, swapParams F.start.context.calldata (frameKey F) (beforeSpawn F selBeforeSwap) = some q ∧
       ∃ res, Blanc.CL.swap (poolView (nodeWorldN u) (frameKey F)) q = .ok res ∧
         ViewAgreesOn (S ++ segPreN F m) (frameKey F) (poolView (nodeWorldN m) (frameKey F)) res.view ∧

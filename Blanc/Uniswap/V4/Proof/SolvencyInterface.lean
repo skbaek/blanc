@@ -45,7 +45,8 @@ The items above were accepted by the master on 2026-11-28 and 2026-11-29: items 
 - `poolKeysOf` lists a key only when both its id preimage and its base preimage `poolPre key` are
   in `S` (`faf8a779`).
 - `ViewAgreesOn` constrains only `int24` ticks (`2d64f257`).
-- `SwapRefines` assumes `ViewSane` at the update node (`35d04ddc`, `c51b87cd`).
+- `SwapRefines` assumes `ViewSane` at the update node (`35d04ddc`, `c51b87cd`), and at the frame's
+  entry when the stored price there is nonzero (WSL swap-segment unit, 2026-11-29).
 - `FrameSized`'s bounds come from the history (`d9d9994a`).
 - `RelOn`'s uninitialised branch is `PoolUninit` (WSL `74b0e485`). Every word of the pool's record
   is zero: price, liquidity, both global growths, every tick record, every bitmap word and every

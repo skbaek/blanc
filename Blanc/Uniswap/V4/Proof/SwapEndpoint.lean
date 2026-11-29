@@ -402,28 +402,12 @@ private theorem swapRefines_paths {F n m u : Frame.Run.Node} {S : List Bytes} {p
   · exact swapRefines_skipped frame finish sized sel start seg update apart sane (.inr clear) (absent (.inr clear))
   · exact swapRefines_enabled frame finish sized sel start seg update apart sane self clear
 
-/-- The swap hypothesis, given that no skip-path frame selects a beforeSwap callback. -/
-theorem swapRefines_of_skipAbsent
-    (absent : ∀ F : Frame.Run.Node, ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
-      calldataSelector F.start.context.calldata = selSwap →
-      (frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256 ∨
-        (frameKey F).hooks.toU256.and 128 = 0 →
-      beforeCall F selBeforeSwap = none) : SwapRefines := by
-  intro F S prev n m u frame finish _ sized sel start seg update apart _ sane
-  exact swapRefines_paths frame finish sized sel start seg update apart sane (absent F frame finish sized sel)
-
-/-- The swap hypothesis, given a sane entry view on every skip-path frame of an initialized
-pool. The entry view is what excludes a beforeSwap callback there. -/
-theorem swapRefines_of_skipEntrySane
-    (entry : ∀ F : Frame.Run.Node, ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
-      calldataSelector F.start.context.calldata = selSwap →
-      (frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256 ∨
-        (frameKey F).hooks.toU256.and 128 = 0 →
-      (poolView (nodeWorldN F) (frameKey F)).sqrtPrice ≠ 0 → ViewSane (poolView (nodeWorldN F) (frameKey F))) :
-    SwapRefines := by
-  intro F S prev n m u frame finish _ sized sel start seg update apart _ sane
+/-- **The swap hypothesis.** On a skip path the entry antecedent excludes a beforeSwap callback,
+so the update node is the node after the entry; otherwise the callback's packet names it. -/
+theorem swapRefines : SwapRefines := by
+  intro F S prev n m u frame finish _ sized sel start seg update apart _ sane entry
   exact swapRefines_paths frame finish sized sel start seg update apart sane fun skip =>
     swapSkipped_beforeCall_none frame finish sized sel (mem_spine_trans (isUpdateStart_mem start) seg.1) seg.2.1
-      apart (entry F frame finish sized sel skip) skip
+      apart entry skip
 
 end Blanc.V4.Proof
