@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityTailRefine
+import Blanc.CL.Model.ModifyLiquidityCharge
 
 /-!
 # The pool store across `modifyLiquidity`'s writes refines the model step
@@ -9,7 +10,9 @@ any base (`LiquidityJoinAtB`, from `LiquidityBodyAt.join`) carries a model pool 
 refines at the start node, keeping C2's invariant, to the model's
 `modifyLiquidity` of the caller's position: the model returns, keeps the invariant and its law,
 the masked store at the join refines its result, and the charge is the negation of the two checked
-sums the body posts (`liquidity_delta_toAfterB`'s casts).
+sums the body posts (`liquidity_delta_toAfterB`'s casts); the fees the body computes are those owed
+at the growth inside and the snapshot the model pool holds before the change
+(`Blanc.CL.Model.positionUpdate_fees_before`).
 
 `modifyLiquidity_relOn`: the ghost with the frame key's pool replaced is related to the world at the
 join, when every other touched pool's masked store is unchanged (mirrors `swap_relOn`).
@@ -79,7 +82,11 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAtB.refinesOn {T : 
       Blanc.CL.Model.modifyLiquidity s k p.liquidityDelta.toInt = some (s', c) ∧
       Blanc.CL.Model.Refines (poolStoreOn T nj.start.state.world (frameKey F)) s' ∧
       Blanc.CL.Model.Inv s' ∧ (∀ i, s'.potential i + c.protocol i ≤ s.potential i + c.amount i) ∧
-      c = ⟨-(liquiditySum0 pd c0 c1).toInt, -(liquiditySum1 pd c0 c1).toInt, 0, 0⟩ := by
+      c = ⟨-(liquiditySum0 pd c0 c1).toInt, -(liquiditySum1 pd c0 c1).toInt, 0, 0⟩ ∧
+      ∀ i : Fin 2, (if i = 0 then c0 else c1).toNat =
+        Blanc.CL.feesOwed (Blanc.CL.wrapU 256 (s.insideU i (Blanc.CL.Model.PositionKey.lower k)
+            (Blanc.CL.Model.PositionKey.upper k)))
+          (Blanc.CL.wrapU 256 ((s.pos k).last i)) (s.pos k).liquidity := by
   have hlo : Blanc.CL.Model.PositionKey.lower k = p.tickLower.toInt := by
     have := congrArg (fun q : Pos => (q.lo : Int)) hk
     exact this.trans (tickOf_val_of_range (by unfold Blanc.CL.checkTicks at ck; omega)
@@ -126,7 +133,14 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAtB.refinesOn {T : 
   have m := step ck hT pu fd zδ nzδ charge
   refine ⟨_, _, m, R', ?_⟩
   obtain ⟨inv', law⟩ := Blanc.CL.Model.poolOp_law (op := .modify k p.liquidityDelta.toInt) I trivial m
-  exact ⟨inv', law, rfl⟩
+  refine ⟨inv', law, rfl, fun i => ?_⟩
+  rw [← hlo, ← hhi] at hT pu
+  have paid := Blanc.CL.Model.positionUpdate_fees_before I.1 m hT pu i
+  by_cases hi : i = 0
+  · rw [ite_eq_left hi] at paid ⊢
+    exact paid
+  · rw [ite_eq_right hi] at paid ⊢
+    exact paid
 
 /-- **The ghost across a liquidity change's pool update.** A ghost related to the world before
 the update of an initialised pool, a model step for every model pool the masked store refines

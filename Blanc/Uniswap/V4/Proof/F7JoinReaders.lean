@@ -17,7 +17,8 @@ listed:
   (`modifyLiquidity_charge`): the growth inside and the snapshot the masked store holds are the
   model's, wrapped (`Refines.inside`, `Refines.posLast`);
 * a removal of everything sums to the start world's `claim`;
-* a position that keeps liquidity has its snapshot at the growth inside its range at the join.
+* a position that keeps liquidity has its snapshot at the growth inside its range at the join;
+* the start world's `fees` are those owed at the model pool before the change.
 -/
 
 namespace Blanc.V4.Proof
@@ -123,7 +124,12 @@ theorem liquidityJoin_readers {T : List Bytes} {W W' : World} {key : PoolKey} {o
       Blanc.CL.principalSigned i d pos.lo.val pos.hi.val (sqrtPrice W key) (tick W key) + (fees W (sideCurrency key i) pos : Int)) ∧
     (d = -(positionLiquidity W pos : Int) → ∀ i : Fin 2, (if i = 0 then a0 else a1) = (claim W (sideCurrency key i) pos : Int)) ∧
     (0 < positionLiquidity W' pos → ∀ i : Fin 2,
-      positionLast W' pos i = feeGrowthInsideAt W' key i pos.lo.val pos.hi.val) := by
+      positionLast W' pos i = feeGrowthInsideAt W' key i pos.lo.val pos.hi.val) ∧
+    (∀ i : Fin 2, fees W (sideCurrency key i) pos = Blanc.CL.feesOwed
+      (Blanc.CL.wrapU 256 (s.insideU i (Blanc.CL.Model.PositionKey.lower (liquidityKeyOf owner lo hi salt))
+        (Blanc.CL.Model.PositionKey.upper (liquidityKeyOf owner lo hi salt))))
+      (Blanc.CL.wrapU 256 ((s.pos (liquidityKeyOf owner lo hi salt)).last i))
+      (s.pos (liquidityKeyOf owner lo hi salt)).liquidity) := by
   intro pos
   obtain ⟨k, hkdef⟩ : ∃ k, k = liquidityKeyOf owner lo hi salt := ⟨_, rfl⟩
   rw [← hkdef] at step
@@ -170,7 +176,7 @@ theorem liquidityJoin_readers {T : List Bytes} {W W' : World} {key : PoolKey} {o
       omega
     · rw [ite_eq_right h] at charge ⊢
       omega
-  refine ⟨?_, sums, fun all i => ?_, fun pos' i => ?_⟩
+  refine ⟨?_, sums, fun all i => ?_, fun pos' i => ?_, fun i => by rw [← hkdef]; exact feesAt i⟩
   · rw [← hk, (at1 0).1, (at0 0).1, hpk]
     exact hL'
   · rw [sums i, all, principalSigned_neg]

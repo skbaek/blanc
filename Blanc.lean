@@ -384,6 +384,7 @@ import Blanc.Uniswap.V4.Proof.EtherNextInner
 import Blanc.Uniswap.V4.Proof.EtherNextOuter
 import Blanc.Uniswap.V4.Proof.EtherNextRoot
 import Blanc.Uniswap.V4.Proof.F2Integrity
+import Blanc.Uniswap.V4.Proof.F7Assembly
 import Blanc.Uniswap.V4.Proof.F7CallerPost
 import Blanc.Uniswap.V4.Proof.F7CallerPosting
 import Blanc.Uniswap.V4.Proof.F7ExactStatement

@@ -9,7 +9,8 @@ charge on each side is the negation of `principalSigned` plus `feesOwed` of the 
 inside the range and the wrapped snapshot, at the position's liquidity before. The fees the model
 pays are read after the ticks update (`Position.update`); a position with liquidity keeps both its
 ticks initialised, so the update leaves the growth inside its range as it was (`ticked_own`), and
-a position without liquidity is owed nothing either way.
+a position without liquidity is owed nothing either way. `positionUpdate_fees_before` states the
+same of the fees `Position.update` pays after the ticks update.
 -/
 
 namespace Blanc.CL.Model
@@ -124,5 +125,53 @@ theorem modifyLiquidity_charge {s s' : Pool K} {k : K} {d : Int} {c : Charge} (w
   by_cases hi : i = 0
   · rw [ite_eq_left hi, ite_eq_left hi, ite_eq_left hi, hc.1]
   · rw [ite_eq_right hi, ite_eq_right hi, ite_eq_right hi, hc.2]
+
+/-- The fees `Position.update` pays are `feesOwed` at the growths and snapshots it is given, at the
+liquidity before. -/
+theorem positionUpdate_fees {L : Nat} {d : Int} {in0 in1 l0 l1 L' f0 f1 : Nat}
+    (h : positionUpdate L d in0 in1 l0 l1 = some (L', f0, f1)) :
+    f0 = feesOwed in0 l0 L ∧ f1 = feesOwed in1 l1 L := by
+  unfold positionUpdate at h
+  dsimp only at h
+  split at h
+  · split at h
+    · cases h
+    · cases h
+      exact ⟨rfl, rfl⟩
+  · cases hA : LiquidityMath.addDelta L d with
+    | none => rw [hA] at h; cases h
+    | some z =>
+      rw [hA, Option.map_some, Option.some.injEq, Prod.mk.injEq, Prod.mk.injEq] at h
+      exact ⟨h.2.1.symm, h.2.2.symm⟩
+
+/-- **The fees a liquidity change pays, read before its ticks update**: when the model's
+`modifyLiquidity` runs, the fees `Position.update` pays after the ticks update are those owed at
+the growth inside and the snapshot before. -/
+theorem positionUpdate_fees_before {s s' s1 : Pool K} {k : K} {d : Int} {c : Charge} {flL flU : Bool}
+    (wf : WellFormed s) (h : modifyLiquidity s k d = some (s', c))
+    (hT : (if d ≠ 0 then updateTicks s (lower k) (upper k) d else some (s, false, false)) = some (s1, flL, flU))
+    {L' f0 f1 : Nat}
+    (hP : positionUpdate (s1.pos k).liquidity d (wrapU 256 (s1.insideU 0 (lower k) (upper k)))
+        (wrapU 256 (s1.insideU 1 (lower k) (upper k))) (wrapU 256 (s1.pos k).last0)
+        (wrapU 256 (s1.pos k).last1) = some (L', f0, f1)) (i : Fin 2) :
+    (if i = 0 then f0 else f1) = feesOwed (wrapU 256 (s.insideU i (lower k) (upper k)))
+      (wrapU 256 ((s.pos k).last i)) (s.pos k).liquidity := by
+  obtain ⟨hck, L2, hL2, -, -, -, -, -⟩ := modifyLiquidity_own wf h
+  have hlh : lower k ≠ upper k := by have := hck.1; omega
+  have hLd : 0 ≤ ((s.pos k).liquidity : Int) + d := by omega
+  obtain ⟨-, -, -, -, hpos, -, -, hin, -⟩ := ticked_own wf hlh hLd hT
+  obtain ⟨e0, e1⟩ := positionUpdate_fees hP
+  rw [hpos] at e0 e1
+  unfold Position.last
+  by_cases hL : (s.pos k).liquidity = 0
+  · rw [e0, e1, hL, feesOwed_zero_liquidity, feesOwed_zero_liquidity, feesOwed_zero_liquidity, ite_self]
+  · have pos := Nat.pos_of_ne_zero hL
+    rw [hin pos 0] at e0
+    rw [hin pos 1] at e1
+    by_cases hi : i = 0
+    · rw [ite_eq_left hi, ite_eq_left hi, e0, hi]
+    · rw [ite_eq_right hi, ite_eq_right hi, e1]
+      have : i = 1 := by omega
+      rw [this]
 
 end Blanc.CL.Model

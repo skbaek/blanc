@@ -20,6 +20,18 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4.PoolManager Blanc.V4
 
+/-- A word below `2^127` reads as its number. -/
+theorem small_toInt {a : U256} (h : a.toNat < 2 ^ 127) : a.toInt = a.toNat := by
+  unfold U256.toInt
+  split <;> omega
+
+/-- A word below `2^127` is an `int128`. -/
+theorem small_inI {a : U256} (h : a.toNat < 2 ^ 127) : Blanc.CL.InI 128 a.toInt := by
+  rw [small_toInt h]
+  unfold Blanc.CL.InI
+  norm_num only
+  omega
+
 /-- A test only calls pass, which a quiet prefix's end passes, finds that end. -/
 theorem find_at_quiet_end {a b : Frame.Run.Node} {q : Frame.Run.Node → Bool} (h : QuietPrefix a b)
     (onlyCalls : ∀ x, q x = true → (IsCallNode x || IsFinishNode x) = true) (hb : q b = true) :
@@ -56,7 +68,9 @@ theorem f7Core_skipBefore {F : Frame.Run.Node} {S : List Bytes} {prev : Option F
     (apart : PreApart (S ++ segPreN n last ++ f7Cells F ++ constantPres))
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n)) (rel : RelOn S (nodeWorldN n) G) :
-    F7Core F m ∧ (liquidityAfterCall F = none → ∀ i, callerPosted F i = liquidityReturned F 0 i) := by
+    F7Core F m ∧ (liquidityAfterCall F = none → (∀ i, callerPosted F i = liquidityReturned F 0 i) ∧
+      ∀ u, liquidityUpdateNode F = some u → ∀ i,
+        liquidityReturned F 1 i = (fees (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int)) := by
   obtain ⟨-, hn, updateEq, entryWorld⟩ := liquidity_skip_update frame finished sized sel skip start
   subst n
   have member : m ∈ Frame.Run.spine F.run := finish.1
@@ -89,7 +103,7 @@ theorem f7Core_skipBefore {F : Frame.Run.Node} {S : List Bytes} {prev : Option F
     · exact List.mem_append_right _ const)
   obtain ⟨transient, stepAll⟩ := modifyLiquidity_join_step F F ne nf nj 0x1c0 _ off len liq c0 c1 x y z pd Wf Wc
     frame finished sized sel rfl (Or.inl rfl) JB
-  obtain ⟨G1, rel1, -, -, price1, s, s', I, R, stepM, -, R', -, base, lowSeen, upSeen, posSeen, keySeen, ck⟩ :=
+  obtain ⟨G1, rel1, -, -, price1, s, s', I, R, stepM, -, R', -, base, lowSeen, upSeen, posSeen, keySeen, ck, paid⟩ :=
     stepAll S m G finish ahead prior keepPrice apartM fresh parse rel
   have listed : frameKey F ∈ poolKeysOf (S ++ segPreN F m) :=
     mem_poolKeysOf_iff.mpr ⟨List.mem_append_right _ idSeen, List.mem_append_right _ baseSeen⟩
@@ -97,7 +111,7 @@ theorem f7Core_skipBefore {F : Frame.Run.Node} {S : List Bytes} {prev : Option F
   have distinct : (frameKey F).currency0 ≠ (frameKey F).currency1 := fun same => by
     rw [same] at ord
     exact lt_irrefl _ ord
-  obtain ⟨r1, r2, r6, r7⟩ := liquidityJoin_readers I R stepM R' base lowSeen upSeen posSeen keySeen ck distinct
+  obtain ⟨r1, r2, r6, r7, r4⟩ := liquidityJoin_readers I R stepM R' base lowSeen upSeen posSeen keySeen ck distinct
   obtain ⟨cast0, cast1⟩ := JB.casts ahead bound
   have joinPart (i : Fin 2) : balanceDeltaPart (liquidityJoinDelta pd c0 c1).toNat i =
       if i = 0 then (liquiditySum0 pd c0 c1).toInt else (liquiditySum1 pd c0 c1).toInt := by
@@ -266,8 +280,22 @@ theorem f7Core_skipBefore {F : Frame.Run.Node} {S : List Bytes} {prev : Option F
     have zeroPosted (i : Fin 2) : hookPosted F i = 0 := by rw [hh i, balanceDeltaPart_zero]
     obtain ⟨-, -, hc⟩ := callerPosted_tail posted firstF hcode recipient final cur0 cur1 distinct apart
       (fun _ => callerCell0) (fun _ => callerCell1) callerCell
+    have feesPart (i : Fin 2) : balanceDeltaPart (feesDeltaWord c0 c1).toNat i =
+        ((if i = 0 then c0 else c1).toNat : Int) := by
+      have owed := J.fees
+      dsimp only at owed
+      obtain ⟨-, -, small0, small1, -⟩ := owed
+      by_cases h : i = 0
+      · subst h
+        rw [ite_eq_left rfl, ← deltaHigh_toInt, ← small_toInt small0]
+        exact feesDeltaWord_high _ (small_inI small0)
+      · have h1 : i = 1 := by omega
+        subst h1
+        rw [ite_eq_right h, ← deltaLow_toInt, ← small_toInt small1]
+        exact feesDeltaWord_low _ (small_inI small1)
     refine ⟨common ?_ (fun k => chain.sload k) (fun i => ?_) (fun _ i => zeroPosted i) (fun _ i => ?_),
-      fun _ i => (hc i).trans (liquidityReturned_tail posted trivial finished final i).1.symm⟩
+      fun _ => ⟨fun i => (hc i).trans (liquidityReturned_tail posted trivial finished final i).1.symm,
+        fun u' hu' i => ?_⟩⟩
     · unfold liquidityUpdatedNode
       rw [updU]
       exact firstBoundary_of_quiet frame hu (J.path.trans toM) bound
@@ -276,5 +304,8 @@ theorem f7Core_skipBefore {F : Frame.Run.Node} {S : List Bytes} {prev : Option F
       unfold hookReturned
       rw [afterNone]
       rfl
+    · cases Option.some.inj (hu'.symm.trans updU)
+      rw [(liquidityReturned_tail posted trivial finished final i).2, feesPart i, paid i, wuF]
+      exact congrArg Nat.cast (r4 i).symm
 
 end Blanc.V4.Proof
