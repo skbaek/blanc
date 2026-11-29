@@ -13,6 +13,7 @@ import Blanc.CL.Model.Laws
 import Blanc.CL.Model.ModifyBuild
 import Blanc.CL.Model.ModifyFrame
 import Blanc.CL.Model.ModifyLaw
+import Blanc.CL.Model.ModifyLiquidityCharge
 import Blanc.CL.Model.ModifyLiquidityLaw
 import Blanc.CL.Model.ModifyWF
 import Blanc.CL.Model.Ops
@@ -387,6 +388,7 @@ import Blanc.Uniswap.V4.Proof.F7CallerPost
 import Blanc.Uniswap.V4.Proof.F7CallerPosting
 import Blanc.Uniswap.V4.Proof.F7ExactStatement
 import Blanc.Uniswap.V4.Proof.F7HookPosting
+import Blanc.Uniswap.V4.Proof.F7JoinReaders
 import Blanc.Uniswap.V4.Proof.F7Places
 import Blanc.Uniswap.V4.Proof.FeeAccrual
 import Blanc.Uniswap.V4.Proof.FeeAccrualFacts
