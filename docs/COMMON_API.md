@@ -6187,6 +6187,20 @@ every shared module with its own summary and the branches that cite it.
   `parentNext_step`. A byte property at every start is one linear evaluation (`startsAll`,
   `startsAll_spec`); `startOk`/`startOk_spec` give no `CALLCODE`, `DELEGATECALL` or `SELFDESTRUCT`
   and no message operation directly after another. `getOp_spec` reads `getOp` back to the byte.
+- [`Blanc/Lift/SpinePrefix.lean`](../Blanc/Lift/SpinePrefix.lean): locate **every** node of any run
+  of a certified frame (finished, reverted, halted or faulted; no `Stops`, no `SFunc.RunSpine`) in
+  the certificate. `treeScan` walks a tree position as `checkNode` does and lists its nodes' program
+  counters with their abstract frames and the entries it enters; `ScanIn`/`ScanClosed` (decided by
+  `scanInB`/`scanClosedB`) close a set `K` of entries under a predicate `Q pc frame`.
+  `prefix_scan`: from a checked position whose frame matches the stack, every spine node is
+  `NodeIn Q` (at a position in `Q` whose frame matches its stack), or the function returns at a
+  spine node at `ρ` and every node before it is; `entry_spine_scan`/`frame_spine_scan` for an entry whose
+  frame holds no `.ret` / a frame entered at pc `0`. With `Q := (· ≠ p)` this pins the last visit
+  of a program point (`spine_reverse_find?`); with `Q` reading `getOp` it excludes an operation
+  from a whole run. A constant `JUMPI` condition is followed on its taken side, so a start frame
+  refined with a known word (a selector) makes the scan path-sensitive. Node-level steps:
+  `parentNext_nextOp`, `parentNext_jumpOp`, `parentNext_halt`; `walk_next`/`walk_jump` carry `Q`
+  node by node through a stretch the frames do not determine (calldata reads).
 
 #### C9.6. I need the calls, child frames and logs of a lifted frame
 
