@@ -460,6 +460,7 @@ import Blanc.Uniswap.V4.Proof.SolvencyTransport
 import Blanc.Uniswap.V4.Proof.SolvencyUndo
 import Blanc.Uniswap.V4.Proof.SolvencyWalks
 import Blanc.Uniswap.V4.Proof.StoreOrigin
+import Blanc.Uniswap.V4.Proof.SwapDeltaParts
 import Blanc.Uniswap.V4.Proof.SwapEndpoint
 import Blanc.Uniswap.V4.Proof.SwapFrame
 import Blanc.Uniswap.V4.Proof.SwapGhost
