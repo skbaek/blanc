@@ -144,6 +144,70 @@ theorem viewOn_ticks {S : List Bytes} {w : World} {k : PoolKey} {t : Int} (h : t
     (viewOn S w k).ticks t = tickInfo w k t := by
   unfold viewOn; dsimp only; rw [if_pos h]
 
+/-- The fee reader sees the same words through the seeded mask as in the raw world. -/
+theorem feeGrowthInsideAt_eq_masked {S : List Bytes} {w : World} {key : PoolKey} (r : TickRange) (i : Fin 2)
+    (base : poolPre key ∈ S) (lo : tickPre key r.lo ∈ S) (hi : tickPre key r.hi ∈ S) :
+    feeGrowthInsideAt w key i r.lo r.hi = Blanc.CL.insideAt (viewOn S w key) r.lo r.hi i := by
+  have global : (viewOn S w key).feeGrowthGlobal i = feeGrowthGlobal w key i := by
+    match i with
+    | 0 => exact ite_eq_left base
+    | 1 => exact ite_eq_left base
+  unfold feeGrowthInsideAt Blanc.CL.insideAt
+  rw [(viewOn_base base).1, global, viewOn_ticks lo, viewOn_ticks hi]
+
+/-- Equal masked pool views preserve the raw fee-growth reader on a seeded range. -/
+theorem feeGrowthInsideAt_of_viewOn_eq {S : List Bytes} {w w' : World} {key : PoolKey} (r : TickRange) (i : Fin 2)
+    (view : viewOn S w' key = viewOn S w key)
+    (base : poolPre key ∈ S) (lo : tickPre key r.lo ∈ S) (hi : tickPre key r.hi ∈ S) :
+    feeGrowthInsideAt w' key i r.lo r.hi = feeGrowthInsideAt w key i r.lo r.hi := by
+  rw [feeGrowthInsideAt_eq_masked r i base lo hi, view, ← feeGrowthInsideAt_eq_masked r i base lo hi]
+
+/-- On the range's seeded base and ticks, the raw growth reader is the model's
+unwrapped reader reduced to the stored word. -/
+theorem feeGrowthInsideAt_of_refines {S : List Bytes} {w : World} {key : PoolKey}
+    {s : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW} (r : TickRange) (i : Fin 2)
+    (refines : Blanc.CL.Model.Refines (poolStoreOn S w key) s)
+    (base : poolPre key ∈ S) (lo : tickPre key r.lo ∈ S) (hi : tickPre key r.hi ∈ S) :
+    feeGrowthInsideAt w key i r.lo r.hi = Blanc.CL.wrapU 256 (s.insideU i r.lo r.hi) := by
+  rw [feeGrowthInsideAt_eq_masked r i base lo hi]
+  exact refines.inside i r.lo.property r.hi.property
+
+/-- Refining the same pool across a segment preserves the range's growth. The
+masks may grow across the segment. -/
+theorem feeGrowthInsideAt_of_same_pool {S T : List Bytes} {w w' : World} {key : PoolKey}
+    {s : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW} (r : TickRange) (i : Fin 2)
+    (before : Blanc.CL.Model.Refines (poolStoreOn S w key) s)
+    (after : Blanc.CL.Model.Refines (poolStoreOn T w' key) s)
+    (subset : ∀ x ∈ S, x ∈ T) (base : poolPre key ∈ S)
+    (lo : tickPre key r.lo ∈ S) (hi : tickPre key r.hi ∈ S) :
+    feeGrowthInsideAt w' key i r.lo r.hi = feeGrowthInsideAt w key i r.lo r.hi := by
+  rw [feeGrowthInsideAt_of_refines r i before base lo hi,
+    feeGrowthInsideAt_of_refines r i after (subset _ base) (subset _ lo) (subset _ hi)]
+
+/-- A segment refining a model liquidity change has the F11 frame for all
+ranges whose endpoints carry gross liquidity on both sides of the segment. -/
+theorem feeGrowthInsideAt_of_modifyLiquidity {S T : List Bytes} {w w' : World} {key : PoolKey}
+    {s s' : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW} {k d c} (r : TickRange) (i : Fin 2)
+    (step : Blanc.CL.Model.modifyLiquidity s k d = some (s', c))
+    (before : Blanc.CL.Model.Refines (poolStoreOn S w key) s)
+    (after : Blanc.CL.Model.Refines (poolStoreOn T w' key) s')
+    (subset : ∀ x ∈ S, x ∈ T) (base : poolPre key ∈ S)
+    (lo : tickPre key r.lo ∈ S) (hi : tickPre key r.hi ∈ S)
+    (loBefore : 0 < (tickInfo w key r.lo).liquidityGross)
+    (hiBefore : 0 < (tickInfo w key r.hi).liquidityGross)
+    (loAfter : 0 < (tickInfo w' key r.lo).liquidityGross)
+    (hiAfter : 0 < (tickInfo w' key r.hi).liquidityGross) :
+    feeGrowthInsideAt w' key i r.lo r.hi = feeGrowthInsideAt w key i r.lo r.hi := by
+  have gross {P : List Bytes} {v : World} {model : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW}
+      (h : Blanc.CL.Model.Refines (poolStoreOn P v key) model) (t : TickIndex) (seed : tickPre key t ∈ P) :
+      (tickInfo v key t).liquidityGross = (model.ticks t).gross := by
+    simpa only [poolStoreOn_view, viewOn_ticks seed] using h.gross t t.property
+  rw [feeGrowthInsideAt_of_refines r i before base lo hi,
+    feeGrowthInsideAt_of_refines r i after (subset _ base) (subset _ lo) (subset _ hi)]
+  exact congrArg (Blanc.CL.wrapU 256) (Blanc.CL.Model.modifyLiquidity_growth_inside step
+    ((gross before _ lo) ▸ loBefore) ((gross before _ hi) ▸ hiBefore)
+    ((gross after _ (subset _ lo)) ▸ loAfter) ((gross after _ (subset _ hi)) ▸ hiAfter) i)
+
 theorem viewOn_bitmap (S : List Bytes) (w : World) (k : PoolKey) (x : Int) :
     (viewOn S w k).bitmap x = if bitmapPre k x ∈ S then bitmapWord w k x else 0 := by
   unfold viewOn; dsimp only

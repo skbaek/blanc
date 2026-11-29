@@ -59,6 +59,11 @@ def segNodes (n m : Frame.Run.Node) : List Frame.Run.Node :=
 def segPreN (n m : Frame.Run.Node) : List Bytes :=
   (segNodes n m).filterMap fun x => hashedAt? (bare x)
 
+/-- The inputs already hashed on the frame's spine before the start of this segment. -/
+def PriorFrameHashes (F n : Frame.Run.Node) (S : List Bytes) : Prop :=
+  ∀ P, Frame.Run.spine F.run = P ++ Frame.Run.spine n.run →
+    ∀ x ∈ P.filterMap (fun w => hashedAt? (bare w)), x ∈ S
+
 /-- The world at the start of a node. -/
 def nodeWorldN (n : Frame.Run.Node) : World := n.start.state.world
 
@@ -458,28 +463,32 @@ def IsUpdateSegment (F : Frame.Run.Node) (prev : Option Frame.Run.Node) (n : Fra
 
 /-- **Nothing else moves the growth inside a range** (restated, review item 4). Every other segment
 of a finished manager frame keeps `feeGrowthInsideAt` of every pool and range whose key is touched
-(`key ∈ poolKeysOf S`), whose base and two ticks have hashed or listed preimages, and whose two
+(`key ∈ poolKeysOf S`), whose base and two ticks are already listed, and whose two
 ticks have positive gross liquidity at both ends, given the ghost related to the world at the
 segment's start (`RelOn`, whose uninitialised branch has no gross liquidity: an `initialize`
 segment then meets no such range). `[provenance]`, given `pid = key.id`: a segment on another pool,
 or a liquidity change on other ticks, writes none of these words. The history seeds `S` with
 F11's listed preimages (`key.idPre`, `poolPre key`, the two ticks'), which gives the three
 membership antecedents. -/
-def GrowthFrame : Prop :=
-  ∀ (F : Frame.Run.Node) (S : List Bytes) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) (G : Ghost),
+def GrowthFrameAt (F : Frame.Run.Node) : Prop :=
+  ∀ (S : List Bytes) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) (G : Ghost),
     ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
     SegStartAt F prev n → SegEndN n m →
+    PriorFrameHashes F n S → ((nodeWorldN n).state.get manager).code.size ≠ 0 →
     PreApart (S ++ segPreN n m ++ constantPres) →
     FreshZero S (segPreN n m) (nodeWorldN n) →
     RelOn S (nodeWorldN n) G →
-    ∀ (key : PoolKey) (lo hi : Int) (side : Fin 2), lo < hi → ¬ IsUpdateSegment F prev n key →
+    ∀ (key : PoolKey) (r : TickRange) (side : Fin 2), ¬ IsUpdateSegment F prev n key →
       key ∈ poolKeysOf S → poolPre key ∈ S →
-      tickPre key lo ∈ S ++ segPreN n m → tickPre key hi ∈ S ++ segPreN n m →
-      0 < (tickInfo (nodeWorldN n) key lo).liquidityGross →
-      0 < (tickInfo (nodeWorldN n) key hi).liquidityGross →
-      0 < (tickInfo (nodeWorldN m) key lo).liquidityGross →
-      0 < (tickInfo (nodeWorldN m) key hi).liquidityGross →
-      feeGrowthInsideAt (nodeWorldN m) key side lo hi = feeGrowthInsideAt (nodeWorldN n) key side lo hi
+      tickPre key r.lo ∈ S → tickPre key r.hi ∈ S →
+      0 < (tickInfo (nodeWorldN n) key r.lo).liquidityGross →
+      0 < (tickInfo (nodeWorldN n) key r.hi).liquidityGross →
+      0 < (tickInfo (nodeWorldN m) key r.lo).liquidityGross →
+      0 < (tickInfo (nodeWorldN m) key r.hi).liquidityGross →
+      feeGrowthInsideAt (nodeWorldN m) key side r.lo r.hi = feeGrowthInsideAt (nodeWorldN n) key side r.lo r.hi
+
+/-- The growth frame supplied by every deployed selector. -/
+def GrowthFrame : Prop := ∀ F, GrowthFrameAt F
 
 end
 

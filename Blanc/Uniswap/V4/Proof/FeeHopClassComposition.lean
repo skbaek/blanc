@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.FeeHopClassAlignment
 import Blanc.Uniswap.V4.Proof.FeeHopClassPath
+import Blanc.Uniswap.V4.Proof.SegmentPriorHashes
 import Blanc.Uniswap.V4.Proof.SegmentCover
 import Blanc.Uniswap.V4.Proof.NextWorldsHistory
 
@@ -195,7 +196,8 @@ private theorem ordinary_feeJump {hist : History} {p a b r₁ r₂ : hist.Place}
         · exact hcase selBeforeSwap hst (.inl ⟨hsel, rfl⟩)
         · exact hcase selBeforeDonate hst (.inr ⟨hsel, rfl⟩)
       · exact hloc.nonupdate_feeJump hyps prem ha hb (boundary_kept prem.rooted hn.2.1) sp.segStart sp.segEnd
-          sp.offset sp.atStart sp.atEnd hst isUpdate (empty _ _ (getElem?_pt hist entry))
+          sp.offset sp.atStart sp.atEnd hst isUpdate located.priorSpineHashes
+          (stored hist p a prem.rooted hpa) (empty _ _ (getElem?_pt hist entry))
     · have next := next_boundary_succ prem.rooted hn hres same
       have config : OtherConfig hist p a b := ⟨prem.rooted, hpa, hA, next, hres, same⟩
       rcases worlds hist p a b config (stored hist p a prem.rooted hpa) with ⟨hw, _⟩ | ⟨_, _, hw, _, _⟩

@@ -201,7 +201,8 @@ theorem FeeSegmentLocation.growth_unchanged {hist : History} {p entry a b r₁ r
     {key : PoolKey} {r : TickRange} {side : Side} (h : FeeSegmentLocation hist p entry a b v n m)
     (hyps : FeeHyps) (prem : FeePremises hist key r p r₁ r₂) (ha : r₁ ≤ a) (hb : b ≤ r₂)
     (hkept : (hist.pt b).kept = true) (hst : SegStartAt v.node prev n)
-    (hnot : ¬ IsUpdateSegment v.node prev n key) :
+    (hnot : ¬ IsUpdateSegment v.node prev n key)
+    (prior : PriorFrameHashes v.node n (spanPre manager hist p a)) (coded : ManagerCoded hist a) :
     growthAt hist key r side b.val = growthAt hist key r side a.val := by
   obtain ⟨hm, _, hfin, hstatic, hsz⟩ := h.managerFacts hyps prem.rooted
   let L := feeSeeds key r
@@ -233,10 +234,12 @@ theorem FeeSegmentLocation.growth_unchanged {hist : History} {p entry a b r₁ r
   have hbase : poolPre key ∈ S := List.mem_append_right _ hp
   unfold growthAt
   rw [worldAt_place, worldAt_place, h.link.worldA, h.link.worldB]
-  exact hyps.growth v.node S prev n m G hm hfin hstatic hsz hst h.finish hapart' hfresh' hghost
-    key r.lo r.hi side.idx r.lo_lt_hi hnot (mem_poolKeysOf_iff.mpr ⟨hpid, hbase⟩) hbase
-    (List.mem_append_left _ (List.mem_append_right _ hlo))
-    (List.mem_append_left _ (List.mem_append_right _ hhi))
+  have code := coded.size_ne
+  rw [h.link.worldA] at code
+  exact hyps.growth v.node S prev n m G hm hfin hstatic hsz hst h.finish
+    (fun P hp x hx => List.mem_append_left _ (prior P hp x hx)) code hapart' hfresh' hghost
+    key r side.idx hnot (mem_poolKeysOf_iff.mpr ⟨hpid, hbase⟩) hbase
+    (List.mem_append_right _ hlo) (List.mem_append_right _ hhi)
     alo ahi blo bhi
 
 end Blanc.V4.Proof
