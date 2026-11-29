@@ -71,6 +71,25 @@ theorem deltaSlotU256_eq (target cur : Address) :
   rw [U256.toNat_toU256_of_lt (Nat.mod_lt _ (by decide)), Nat.add_zero,
     Nat.mod_eq_of_lt (U256.toNat_lt _)]
 
+/-- **A hashed delta preimage's slot is not the count slot**, for a raw currency word (the slot
+masks it to an address). -/
+theorem deltaSlotU256_ne_count {T : List Bytes} {caller : Address} {currency : U256}
+    (apart : PreApart (T ++ constantPres))
+    (hashed : deltaPre caller (currency &&& mask160).toAddress ∈ T) :
+    deltaSlotU256 caller.toU256 currency ≠ countSlotU256 := by
+  let cur := (currency &&& mask160).toAddress
+  have masked : currency &&& mask160 = cur.toU256 := by
+    dsimp only [cur]
+    rw [mask160_and_toAddress_toU256, toAddress_toU256]
+  have slot : deltaSlotU256 caller.toU256 currency = deltaSlotU256 caller.toU256 cur.toU256 := by
+    unfold deltaSlotU256
+    rw [masked, mask160_and_toAddress_toU256 cur.toU256, toAddress_toU256]
+  rw [slot, deltaSlotU256_eq, Blanc.Lift.UniswapV4.PoolManager.countSlotU256_eq]
+  intro he
+  have h := congrArg U256.toNat he
+  rw [U256.toNat_toU256_of_lt (hashSlot_lt _ _), U256.toNat_toU256_of_lt (show countSlot < 2 ^ 256 from Nat.mod_lt _ (by decide))] at h
+  exact deltaSlot_ne_constantSlot apart hashed (s := "NonzeroDeltaCount") (by decide) slotOffsets_max_mem h
+
 private theorem countSlot_eq_hashSlot :
     countSlot = hashSlot (asciiBytes "NonzeroDeltaCount") (2 ^ 256 - 1) := by
   unfold countSlot stringSlot hashSlot
