@@ -1130,6 +1130,7 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.ModifyLiquidityFinish",
     "Lift.UniswapV4.PoolManager.LiquidityAfterPacket",
     "Lift.UniswapV4.PoolManager.CallerPostAnchor",
+    "Lift.UniswapV4.PoolManager.UnknownSelectorQuiet",
     "Lift.UniswapV4.PoolManager.ModifyLiquidityAfterHook",
     "Lift.UniswapV4.PoolManager.ModifyLiquidityAfterFinish",
     "Lift.UniswapV4.PoolManager.ModifyLiquidityHook",

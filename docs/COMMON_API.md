@@ -6196,7 +6196,10 @@ every shared module with its own summary and the branches that cite it.
   `ρ` and every node before it is in `Q`; `entry_spine_scan`/`frame_spine_scan` for an entry whose
   frame holds no `.ret` / a frame entered at pc `0`. With `Q := (· ≠ p)` this pins the last visit
   of a program point (`spine_reverse_find?`); with `Q` reading `getOp` it excludes an operation
-  from a whole run. Node-level steps: `parentNext_nextOp`, `parentNext_jumpOp`, `parentNext_halt`.
+  from a whole run. A constant `JUMPI` condition is followed on its taken side, so a start frame
+  refined with a known word (a selector) makes the scan path-sensitive. Node-level steps:
+  `parentNext_nextOp`, `parentNext_jumpOp`, `parentNext_halt`; `walk_next`/`walk_jump` carry `Q`
+  node by node through a stretch the frames do not determine (calldata reads).
 
 #### C9.6. I need the calls, child frames and logs of a lifted frame
 

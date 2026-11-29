@@ -309,6 +309,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SyncBalanceQuery
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 import Blanc.Lift.UniswapV4.PoolManager.SyncSpine
 import Blanc.Lift.UniswapV4.PoolManager.TakeEntry
+import Blanc.Lift.UniswapV4.PoolManager.UnknownSelectorQuiet
 import Blanc.Lift.UniswapV4.PoolManager.UnlockEntry
 import Blanc.Lift.UniswapV4.PoolManager.UnlockFlag
 import Blanc.Lift.UniswapV4.PoolManager.UnlockReturn
