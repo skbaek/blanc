@@ -212,9 +212,11 @@ import Blanc.Lift.UniswapV4.PoolManager.Layout
 import Blanc.Lift.UniswapV4.PoolManager.LayoutBridge
 import Blanc.Lift.UniswapV4.PoolManager.LayoutBridgeSlices
 import Blanc.Lift.UniswapV4.PoolManager.Lift
+import Blanc.Lift.UniswapV4.PoolManager.LiquidityAfterPacket
 import Blanc.Lift.UniswapV4.PoolManager.LockFlag
 import Blanc.Lift.UniswapV4.PoolManager.ManagerKeys
 import Blanc.Lift.UniswapV4.PoolManager.ManagerOps
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityAfterHook
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityAmounts
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityClear
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityDelta
