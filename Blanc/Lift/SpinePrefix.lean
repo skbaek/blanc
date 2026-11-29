@@ -485,15 +485,13 @@ theorem NodeInM.nodeIn {M : Type} {Q : M → Nat → List AVal → Prop} {μ : U
   obtain ⟨a, ρ, S, base, hq, hs, hm, -⟩ := h
   exact ⟨a, ρ, S, base, hP _ _ _ hq, hs, hm⟩
 
-/-- **Calls enter their callee's mode**: at a `JUMP` in mode `m` whose frame's top is the
-constant `tv`, an entry of `K m` at `tv` is in `K (μ rr)` for every constant `rr` below the top. A
-`callNext` enters its callee (at the top's address, an entry of the caller's closure) with the
-return address read there, so the callee runs in the mode of that address; gotos keep the mode. -/
+/-- At a checked call, the callee belongs to the mode of the constant at its return slot.
+The checker computes the slot from the callee's frame. Gotos keep the caller's mode. -/
 def CallsIn {M : Type} (code : ByteArray) (c : Cert) (Q : M → Nat → List AVal → Prop)
     (K : M → List Nat) (μ : U256 → M) : Prop :=
   ∀ (m : M) (pc : Nat) (tv : U256) (a' : List AVal) (i : Nat) (rr : U256) (k : Nat) (e : Entry),
     code.getOp pc = some (.jump .jump) → Q m pc (.const tv :: a') → a'[i]? = some (AVal.const rr) → c.entries[k]? = some e →
-    e.pc = tv.toNat → k ∈ K m → k ∈ K (μ rr)
+    e.pc = tv.toNat → e.frame.findIdx? (· == .ret) = some i → k ∈ K m → k ∈ K (μ rr)
 
 /-- The claim `prefix_scan_mode` proves of a node: `PrefixScanClaimR` with `Q` and `K` read in the
 mode `μ ρ` of the node's return address. -/
@@ -785,7 +783,9 @@ theorem prefix_scan_mode {M : Type} {code : ByteArray} {c : Cert} {Q : M → Nat
                   have hscan' := hscan
                   simp only [treeScan, hes, hidx, hai] at hscan'
                   obtain ⟨hkK, hscont⟩ := hscan'.enter
-                  have hsg := hK (μ rr) k (hC _ _ _ _ _ _ _ _ (by rw [← hcode]; exact hop) hscan.head hai hes hepc hkK) e g hes hg
+                  have hkMode := hC _ _ _ _ _ _ _ _ (by rw [← hcode]; exact hop)
+                    hscan.head hai hes hepc hidx hkK
+                  have hsg := hK (μ rr) k hkMode e g hes hg
                   rw [← hpc0] at hsg
                   obtain ⟨sf, sr, hsfsr, hmf, hmr⟩ := frameMatches_callCompat hcc hm0
                   rcases IH hcode' e.rets e.frame g rr sf (sr ++ base) hcg
@@ -912,7 +912,7 @@ theorem prefix_scan_ret {code : ByteArray} {c : Cert} {Q : Nat → List AVal →
     ∀ (N : Nat) (nd : Frame.Run.Node), (Frame.Run.spine nd.run).length < N →
       PrefixScanClaimR code c Q R K nd :=
   prefix_scan_mode (M := Unit) (Q := fun _ => Q) (μ := fun _ => ()) (K := fun _ => K) hc
-    (fun _ => hK) (fun _ => hR) (fun _ _ _ _ _ _ _ _ _ _ _ _ _ hk => hk)
+    (fun _ => hK) (fun _ => hR) (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ hk => hk)
 
 /-- **The prefix lemma.** For a checked certificate and a closed `(Q, K)`, every node of any run
 (finished, reverted, halted or faulted) that starts at a checked tree position matching its stack,

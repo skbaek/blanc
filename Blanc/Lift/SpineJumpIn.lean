@@ -252,7 +252,7 @@ theorem callsIn_retMode {code : ByteArray} {c : Cert} {dec : Nat → Option Op}
     (hKf : ∀ k e, c.entries[k]? = some e → k ∈ K false)
     (hKt : ∀ k e, c.entries[k]? = some e → tpcs.contains e.pc = true → k ∈ K true) :
     CallsIn code c Q K (fun ρ => decide (ρ.toNat = p)) := by
-  intro m pc tv a' i rr k e hop hq hai he hepc _
+  intro m pc tv a' i rr k e hop hq hai he hepc _ _
   by_cases hr : rr.toNat = p
   · simp only [hr, decide_true]
     have h := hQ _ _ _ hq
@@ -262,6 +262,43 @@ theorem callsIn_retMode {code : ByteArray} {c : Cert} {dec : Nat → Option Op}
     · exact hKt k e he (by rw [hepc]; exact h)
     · have := h _ (List.mem_of_getElem? hai)
       simp only [hr, bne_self_eq_false, Bool.false_eq_true] at this
+  · simp only [hr, decide_false]
+    exact hKf k e he
+
+private def returnSlotsAt (c : Cert) (pc : Nat) : List Nat :=
+  c.entries.filterMap fun e => if e.pc == pc then e.frame.findIdx? (· == .ret) else none
+
+/-- Check the constants at possible callee return slots. -/
+def retModeOkAt (c : Cert) (dec : Nat → Option Op)
+    (p : Nat) (tpcs : List Nat) (pc : Nat) : List AVal → Bool
+  | .const target :: args => notJump (dec pc) || tpcs.contains target.toNat ||
+    args.zipIdx.all fun (arg, i) => match arg with
+      | .const address => address.toNat != p || !(returnSlotsAt c target.toNat).contains i
+      | _ => true
+  | _ => true
+
+/-- The checked return slots route calls into the mode of their return address. -/
+theorem callsIn_retModeAt {code : ByteArray} {c : Cert} {dec : Nat → Option Op}
+    (hdec : ∀ pc, dec pc = code.getOp pc) {Q : Bool → Nat → List AVal → Prop}
+    {K : Bool → List Nat} {p : Nat} {tpcs : List Nat}
+    (hQ : ∀ m pc a, Q m pc a → retModeOkAt c dec p tpcs pc a = true)
+    (hKf : ∀ k e, c.entries[k]? = some e → k ∈ K false)
+    (hKt : ∀ k e, c.entries[k]? = some e → tpcs.contains e.pc = true → k ∈ K true) :
+    CallsIn code c Q K (fun ρ => decide (ρ.toNat = p)) := by
+  intro m pc tv args i rr k e hop hq hai he hepc hidx _
+  by_cases hr : rr.toNat = p
+  · simp only [hr, decide_true]
+    have checked := hQ _ _ _ hq
+    simp only [retModeOkAt, hdec, hop, notJump, Bool.false_or, Bool.or_eq_true] at checked
+    rcases checked with htarget | hargs
+    · exact hKt k e he (by rw [hepc]; exact htarget)
+    · have slot : i ∈ returnSlotsAt c tv.toNat := by
+        rw [← hepc]
+        exact List.mem_filterMap.mpr ⟨e, List.mem_of_getElem? he, by
+          simp only [beq_self_eq_true, ite_true, hidx]⟩
+      have named := List.all_eq_true.mp hargs (.const rr, i) (List.mk_mem_zipIdx_iff_getElem?.mpr hai)
+      have inSlots : (returnSlotsAt c tv.toNat).contains i = true := List.contains_iff_mem.mpr slot
+      simp only [hr, bne_self_eq_false, Bool.false_or, inSlots, Bool.not_true, Bool.false_eq_true] at named
   · simp only [hr, decide_false]
     exact hKf k e he
 
