@@ -9,10 +9,10 @@ posting `callerPosted` in place of the returned caller delta. `f7_of_core` gives
 conclusion from it, from conjunct 3 (the caller's posting is the returned delta) and from
 conjunct 4.
 
-`f7Core_skipBefore` proves `F7Core` for every frame that skips the before hook, on both of its
-paths after the delta join (`LiquidityJoinAt.afterSkip_finish`, `LiquidityJoinAt.afterHook_call`),
-and conjunct 3 on the path with no after hook (the tail's room condition holds there). The update
-node is the node after the entry (`liquidity_skip_update`); the books there are refined by the
+`f7Core_ofJoin` (in `F7SkipCore`) proves `F7Core` and the output's conjuncts from a delta join, on
+both of its paths after it (`LiquidityJoinAtB.afterSkip_finish`, `LiquidityJoinAtB.afterHook_call`). For a
+frame that skips the before hook the update node is the node after the entry
+(`liquidity_skip_update`); the books there are refined by the
 ghost the update segment carries, and `modifyLiquidity_join_step` with `liquidityJoin_readers`
 reads the change at the world; the postings are read from the tail (`callerPosted_tail`,
 `hookPosted_tail`), whose read cells are the four the statement lists.
@@ -156,39 +156,5 @@ theorem and_mask160W_eq (x : U256) : x.and mask160W = x.toAddress.toU256 := by
   rw [toNat_and_mask160, ← mask160_and_toAddress_toU256]
   change _ = (U256.and x mask160).toNat
   rw [U256.toNat_and, show mask160.toNat = 2 ^ 160 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod]
-
-/-- The hook word and the change word of the record's memory at a join of a frame that skips the
-before hook. -/
-theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAt.words {F ne nf nj : Frame.Run.Node}
-    {p : ModifyLiquidityParams} {off len liq c0 c1 x y z pd : U256} {Wf Wc : World}
-    (J : LiquidityJoinAt F ne nf nj (frameKey F) p off len liq c0 c1 x y z pd Wf Wc) :
-    nf.start.state.memory.wordAt 0x120 = UniswapV4.PoolManager.calldataWord F.start.context.calldata 132 ∧
-      nf.start.state.memory.wordAt 0x180 = (liquidityInputParams F.start.context.calldata).liquidityDelta := by
-  obtain ⟨keyMem, decoded, kept⟩ := J.record.entry.positionMemory
-  have below (k : Nat) (lo : 0x80 + 32 ≤ k) (hi : k + 32 ≤ 0x1c0) :
-      nf.start.state.memory.wordAt k = (liquidityPoolMemory keyMem F.start.context.calldata).wordAt k := by
-    rw [Memory.wordAt_eq_of_agreeOn_off J.record.memory (by omega) (by omega),
-      Memory.wordAt_eq_of_agreeOn_off kept (by omega) (by omega)]
-    unfold positionInputMemory
-    dsimp only
-    iterate 6 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (Nat.le_trans hi (by decide)))]
-    exact Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; omega))
-  refine ⟨?_, ?_⟩
-  · rw [below 0x120 (by decide) (by decide)]
-    unfold liquidityPoolMemory
-    dsimp only
-    iterate 3 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; omega))]
-    unfold liquidityInputMemory
-    dsimp only
-    iterate 4 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega))]
-    rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; omega))]
-    exact decoded.hooks
-  · rw [below 0x180 (by decide) (by decide)]
-    unfold liquidityPoolMemory
-    dsimp only
-    iterate 3 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; omega))]
-    unfold liquidityInputMemory
-    dsimp only
-    rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), Memory.wordAt_write_self]
 
 end Blanc.V4.Proof

@@ -2024,15 +2024,18 @@ theorem c139_revert_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       cases hm_eq
       exact False.elim (hs'.false_of_alwaysHalts rfl)
 
-/-- The return buffer holds the exact length and bytes supplied by the child. -/
+/-- The return buffer holds the exact length and bytes supplied by the child, and the free
+pointer at `0x40` is at most `0x3f` bytes past them. -/
 structure HookReplyImage (M : Memory) (p : Nat) (out : Bytes) : Prop where
   length : (M.wordAt p).toNat = out.length
   bytes : (M.read (p + 32) out.length).1 = out
+  free : (M.wordAt 0x40).toNat ≤ p + out.length + 0x3f
 
 private theorem hookReplyImage_write {M N : Memory} {p : Nat} {out : Bytes}
     (bound : out.length < 2^256)
-    (eq : N.ByteEq ((M.write p out.length.toU256.toBytes).write (p + 32) out)) : HookReplyImage N p out := by
-  constructor
+    (eq : N.ByteEq ((M.write p out.length.toU256.toBytes).write (p + 32) out))
+    (free : (N.wordAt 0x40).toNat ≤ p + out.length + 0x3f) : HookReplyImage N p out := by
+  refine ⟨?_, ?_, free⟩
   · rw [Memory.wordAt_eq_of_byteEq eq, Memory.wordAt_write_disjoint _ p _ _ (.inr (by omega)),
       Memory.wordAt_write_self, U256.toNat_toU256_of_lt bound]
   · rw [Memory.read_eq_of_byteEq eq, Memory.read_write_exact]
@@ -2163,13 +2166,15 @@ theorem c139_success_reply {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       rw [Memory.wordAt_write_disjoint _ 0x40 _ _ (Or.inr (by rw [hfmp20]; omega))]
       rw [Memory.wordAt_write_disjoint _ 0x40 _ _ (Or.inr (by omega))]
       exact Memory.wordAt_write_self _ 0x40 _
+    have freeTo : (m.wordAt 0x40).toNat = fmp.toNat +
+        ((rd.length.toU256 + 0x3f) &&& Nat.toU256 (2 ^ 256 - 32)).toNat := by
+      rw [hw40, hand_eq, heq, h3f, hadd_fmp]
     have image : HookReplyImage m fmp.toNat rd := by
-      apply hookReplyImage_write (by omega)
       have rdLen : rd.length.toU256.toNat = rd.length := U256.toNat_toU256_of_lt (by omega)
       rw [hfmp20, rdLen, show (Bytes.toU256 []).toNat = 0 by decide,
         List.sliceD, List.drop_zero, List.takeD_eq_self _ rfl] at hm_eq
-      exact hm_eq
-    rw [hw40, hand_eq, heq, h3f, hadd_fmp]
+      exact hookReplyImage_write (by omega) hm_eq (by rw [freeTo]; omega)
+    rw [freeTo]
     exact ⟨hag1, by omega, image⟩
   apply cps_branch hs hc hst hm
   · intro nx _ hs hc hst hm

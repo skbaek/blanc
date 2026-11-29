@@ -1373,6 +1373,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.F7JoinReaders",
     "Uniswap.V4.Proof.F7SkipBefore",
     "Uniswap.V4.Proof.F7SkipCore",
+    "Uniswap.V4.Proof.F7BeforeHook",
     "Uniswap.V4.Proof.F7Assembly",
     "Uniswap.V4.Proof.SegmentSwap",
     "Uniswap.V4.Proof.SegmentSwapRules",

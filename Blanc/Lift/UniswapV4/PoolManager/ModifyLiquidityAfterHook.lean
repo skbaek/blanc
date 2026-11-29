@@ -30,7 +30,8 @@ private theorem callee_returned {call fin : Frame.Run.Node} {i : Nat} {g k : SFu
 
 /-- **`Hooks.callHookWithReturnDelta` (`c199`) on the actual spine.** A returning run makes the
 hook call at a node `site` with the packet at `dataPtr`, and hands back the hook's delta: zero
-when `flag` is zero, else the second word of a 64-byte reply. -/
+when `flag` is zero, else the second word of a 64-byte reply. The free pointer it leaves is at
+most the reply's length and `0x3f` bytes past the one it was entered with. -/
 theorem c199_returned_child {nd back : Frame.Run.Node} {M : Memory} {ctx : CallContext} {W : World}
     {target dataPtr flag r : U256} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_459f_c199 (some back)) (hc : nd.start.context = ctx)
@@ -47,6 +48,7 @@ theorem c199_returned_child {nd back : Frame.Run.Node} {M : Memory} {ctx : CallC
         QuietPrefix resumed back) ∧
       (∃ g meter sub trail, sp.result = .ok (.success out g meter back.start.state.world sub trail)) ∧
       back.start.state.stack = hookDelta :: rest ∧ back.start.state.memory.AgreeOn 0x80 0x1c0 M ∧
+      (back.start.state.memory.wordAt 64).toNat ≤ (M.wordAt 64).toNat + out.length + 0x3f ∧
       (flag = 0 → hookDelta = 0) ∧ (flag ≠ 0 → out.length = 64 ∧ hookDelta.toNat = replyWord out 1) := by
   let G := ∃ site sp out hookDelta, QuietPrefix nd site ∧ site.start.state.world = W ∧ nodeSpawn site = some sp ∧
       sp.child.message.context.caller = ctx.recipient ∧ sp.child.message.context.recipient = target.toAddress ∧
@@ -57,6 +59,7 @@ theorem c199_returned_child {nd back : Frame.Run.Node} {M : Memory} {ctx : CallC
         QuietPrefix resumed back) ∧
       (∃ g meter sub trail, sp.result = .ok (.success out g meter back.start.state.world sub trail)) ∧
       back.start.state.stack = hookDelta :: rest ∧ back.start.state.memory.AgreeOn 0x80 0x1c0 M ∧
+      (back.start.state.memory.wordAt 64).toNat ≤ (M.wordAt 64).toNat + out.length + 0x3f ∧
       (flag = 0 → hookDelta = 0) ∧ (flag ≠ 0 → out.length = 64 ∧ hookDelta.toNat = replyWord out 1)
   let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
   let R := WithQuietPrefix nd (fun _ _ => G)
@@ -81,7 +84,8 @@ theorem c199_returned_child {nd back : Frame.Run.Node} {M : Memory} {ctx : CallC
         (reply : flag ≠ 0 → out.length = 64 ∧ hookDelta.toNat = replyWord out 1) : G :=
       ⟨site, sp, out, hookDelta, path, atWorld, spawn, caller, recipient, value, packet, entered.trans atWorld,
         ⟨resumed, nextSite, resumedWorld.trans world.symm, quietTail.trans tailQuiet⟩,
-        ⟨g, meter, sub, trail, world ▸ result⟩, st, fun j a b => (mem j).trans (kept j a b), zero, reply⟩
+        ⟨g, meter, sub, trail, world ▸ result⟩, st, fun j a b => (mem j).trans (kept j a b),
+        by rw [Memory.wordAt_eq_of_byteEq mem]; exact image.free, zero, reply⟩
     clear hs hc hst hm hw
     have hs := cont
     have hc := body.end_context.1.trans cx
@@ -155,7 +159,8 @@ frame reaches, with no call or finish before it, the call node `site` whose chil
 `hooks` called by the manager with no value and the packet `LiquidityAfterPacket`, entered in the
 world `W`. The child succeeded with the reply `out`; after it the frame resumes quietly to the
 return node `mid`, where the stack holds the hook's delta and the caller's, whose two halves add up
-to `delta`'s, and memory still agrees with `M` on `0x80 .. 0x1c0`. The hook's delta is zero
+to `delta`'s, memory still agrees with `M` on `0x80 .. 0x1c0`, and the free pointer is below
+`2^200` plus the reply's length and `0x40`. The hook's delta is zero
 unless the hook has the return-delta flag, and then is the second word of a 64-byte reply. -/
 def LiquidityAfterReturn (nd mid : Frame.Run.Node) (ctx : CallContext) (W : World) (M : Memory)
     (hooks delta : U256) (rest : List U256) : Prop :=
@@ -168,6 +173,7 @@ def LiquidityAfterReturn (nd mid : Frame.Run.Node) (ctx : CallContext) (W : Worl
       QuietPrefix resumed mid) ∧
     (∃ g meter sub trail, sp.result = .ok (.success out g meter mid.start.state.world sub trail)) ∧
     mid.start.state.stack = hookDelta :: callerDelta :: rest ∧ mid.start.state.memory.AgreeOn 0x80 0x1c0 M ∧
+    (mid.start.state.memory.wordAt 0x40).toNat < 2 ^ 200 + out.length + 0x40 ∧
     ((hooks.and mask160W).and (liquidityReturnFlag (M.wordAt 0x180)) = 0 → hookDelta = 0) ∧
     ((hooks.and mask160W).and (liquidityReturnFlag (M.wordAt 0x180)) ≠ 0 →
       out.length = 64 ∧ hookDelta.toNat = replyWord out 1) ∧
@@ -282,7 +288,7 @@ theorem liquidity_afterCall_returnsB {nd mid : Frame.Run.Node} {ctx : CallContex
         rw [show (64 : Nat) = 0x40 from rfl, fmpW]; omega
       obtain ⟨site, sp, out, hookDelta, toSite, atWorld, spawn, caller, recipient, value, packet, entered,
           ⟨resumed, nextSite, resumedWorld, quietTail⟩, ⟨g, meter, sub, trail, result⟩, st, kept199,
-          zeroFlag, replyFlag⟩ :=
+          free199, zeroFlag, replyFlag⟩ :=
         c199_returned_child body199 cx args mem1 world1 rules
           (by rw [h768, sizeWord, sizeNat]; omega) hlo hhi
       rw [show (Nat.toU256 f + Bytes.toU256 [32]).toNat = f + 0x20 from toU256_off rfl rfl (by omega), h768, sizeWord,
@@ -348,6 +354,7 @@ theorem liquidity_afterCall_returnsB {nd mid : Frame.Run.Node} {ctx : CallContex
         shape, ⟨resumed, nextSite, resumedWorld.trans hw.symm, quietTail.trans toMid⟩,
         ⟨g, meter, sub, trail, hw ▸ result⟩, hst,
         fun j lo' hi' => (hm j).trans ((kept199 j lo' hi').trans (below j lo' (by omega))),
+        by rw [Memory.wordAt_eq_of_byteEq hm]; exact lt_of_le_of_lt free199 (by omega),
         fun h => zeroFlag (by rw [h]; decide),
         fun h => replyFlag (by rw [U256.eqCheck_eq_zero_iff.mpr h]; decide), sum⟩
   have reach : R nd (some mid) := by

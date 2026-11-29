@@ -1,20 +1,18 @@
-import Blanc.Uniswap.V4.Proof.F7SkipCore
+import Blanc.Uniswap.V4.Proof.F7BeforeHook
 
 /-!
-# F7 from what remains of it
+# F7, assembled
 
-`f7_of_paths` proves `F7Statement` from two named statements of what is still owed, so that what is
-proved and what is not are separate theorems:
+`f7 : F7Statement`. `f7_of_paths` proves `F7Statement` from two named statements, each now a
+theorem:
 
-* `F7AfterHookOutput`: for a frame that skips the before hook and calls the after hook, the frame's
-  output is the caller's posted delta and the fees (conjuncts 3 and 4). The tail after the
-  after hook is walked with its room condition unproved (`LiquidityPosted`'s `ok` is `False`
-  there): the after hook's reply moves the free pointer.
-* `F7BeforeHookPath`: for a frame whose before hook runs, `F7Core` and conjuncts 3 and 4.
+* `F7AfterHookOutput` (`f7_afterHookOutput`): for a frame that skips the before hook and calls the
+  after hook, the frame's output is the caller's posted delta and the fees (conjuncts 3 and 4).
+* `F7BeforeHookPath` (`f7_beforeHookPath`): for a frame whose before hook runs, `F7Core` and
+  conjuncts 3 and 4 (`f7Core_beforeHook`).
 
-A frame that skips the before hook has `F7Core` from `f7Core_skipBefore`, and when it makes no
-after-hook call, conjuncts 3 and 4 too: `f7_skipBoth` is `F7Statement`'s conclusion for every frame
-that runs neither hook.
+A frame that skips the before hook has `F7Core` and its output from `f7Core_skipBefore`, on both
+paths after the delta join.
 -/
 
 namespace Blanc.V4.Proof
@@ -40,12 +38,12 @@ def F7Output (F : Frame.Run.Node) : Prop :=
     ∀ u, liquidityUpdateNode F = some u → ∀ i,
       liquidityReturned F 1 i = (fees (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int)
 
-/-- **Owed: the output after an after hook**, for a frame that skips the before hook. -/
+/-- **The output after an after hook**, for a frame that skips the before hook. -/
 def F7AfterHookOutput : Prop :=
   ∀ (F : Frame.Run.Node) (S : List Bytes) (prev : Option Frame.Run.Node) (n m last : Frame.Run.Node) (G : Ghost),
     F7Premises F S prev n m last G → ¬ hookRunsBefore F → liquidityAfterCall F ≠ none → F7Output F
 
-/-- **Owed: the frames whose before hook runs.** -/
+/-- **The frames whose before hook runs.** -/
 def F7BeforeHookPath : Prop :=
   ∀ (F : Frame.Run.Node) (S : List Bytes) (prev : Option Frame.Run.Node) (n m last : Frame.Run.Node) (G : Ghost),
     F7Premises F S prev n m last G → hookRunsBefore F → F7Core F m ∧ F7Output F
@@ -65,15 +63,18 @@ theorem liquidity_skip_of_not_before {F n m : Frame.Run.Node} {prev : Option Fra
   · exact Or.inl same
   · exact Or.inr (by by_contra flag; exact notBefore ⟨same, flag⟩)
 
-/-- **F7 for a frame that skips the before hook**: its core, and its output when it makes no
-after-hook call. -/
+/-- **F7 for a frame that skips the before hook**: its core and its output. -/
 theorem f7_skipBefore {F : Frame.Run.Node} {S : List Bytes} {prev : Option Frame.Run.Node}
     {n m last : Frame.Run.Node} {G : Ghost} (h : F7Premises F S prev n m last G) (notBefore : ¬ hookRunsBefore F) :
-    F7Core F m ∧ (liquidityAfterCall F = none → F7Output F) := by
+    F7Core F m ∧ F7Output F := by
   obtain ⟨frame, finished, -, sized, sel, start, finish, final, prior, keepPrice, apart, fresh, parse, rel⟩ := h
   exact f7Core_skipBefore frame finished sized sel
     (liquidity_skip_of_not_before frame finished sized sel start finish notBefore) start finish final prior keepPrice
     apart fresh parse rel
+
+/-- **The output after an after hook**, for a frame that skips the before hook. -/
+theorem f7_afterHookOutput : F7AfterHookOutput :=
+  fun _ _ _ _ _ _ _ h notBefore _ => (f7_skipBefore h notBefore).2
 
 /-- **`F7Statement` from what is owed**: the output after an after hook, and the frames whose before
 hook runs. -/
@@ -84,36 +85,20 @@ theorem f7_of_paths (after : F7AfterHookOutput) (before : F7BeforeHookPath) : F7
   by_cases runs : hookRunsBefore F
   · obtain ⟨core, out⟩ := before F S prev n m last G h runs
     exact f7_of_core core out.1 out.2
-  · obtain ⟨core, quiet⟩ := f7_skipBefore h runs
+  · have core := (f7_skipBefore h runs).1
     by_cases called : liquidityAfterCall F = none
-    · exact f7_of_core core (quiet called).1 (quiet called).2
+    · have out := (f7_skipBefore h runs).2
+      exact f7_of_core core out.1 out.2
     · have out := after F S prev n m last G h runs called
       exact f7_of_core core out.1 out.2
 
-/-- **`F7Statement`'s conclusion for a frame that runs neither hook.** -/
-theorem f7_skipBoth {F : Frame.Run.Node} {S : List Bytes} {prev : Option Frame.Run.Node}
-    {n m last : Frame.Run.Node} {G : Ghost} (h : F7Premises F S prev n m last G) (notBefore : ¬ hookRunsBefore F)
-    (noAfter : liquidityAfterCall F = none) :
-    ∃ u, liquidityUpdateNode F = some u ∧ liquidityUpdatedNode F = some m ∧
-      ∀ i : Fin 2,
-        let key := frameKey F
-        let p := liquidityPos F
-        let d := liquidityAsked F
-        let wu := nodeWorldN u
-        let wm := nodeWorldN m
-        let c := sideCurrency key i
-        ((positionLiquidity wm p : Int) = positionLiquidity wu p + d) ∧
-        (liquidityReturned F 0 i + hookPosted F i =
-          Blanc.CL.principalSigned i d p.lo.val p.hi.val (sqrtPrice wu key) (tick wu key) + (fees wu c p : Int)) ∧
-        callerPosted F i = liquidityReturned F 0 i ∧
-        liquidityReturned F 1 i = (fees wu c p : Int) ∧
-        (¬ hookMayAdjust F → hookPosted F i = 0) ∧
-        (hookMayAdjust F → hookPosted F i = hookReturned F i) ∧
-        (d = -(positionLiquidity wu p : Int) →
-          liquidityReturned F 0 i + hookPosted F i = (claim wu c p : Int)) ∧
-        (0 < positionLiquidity wm p → positionLast wm p i = feeGrowthInsideAt wm key i p.lo.val p.hi.val) ∧
-        (¬ hookRunsBefore F → wu = nodeWorldN F) := by
-  obtain ⟨core, out⟩ := f7_skipBefore h notBefore
-  exact f7_of_core core (out noAfter).1 (out noAfter).2
+/-- **The frames whose before hook runs.** -/
+theorem f7_beforeHookPath : F7BeforeHookPath := by
+  intro F S prev n m last G h runs
+  obtain ⟨frame, finished, -, sized, sel, start, finish, final, prior, keepPrice, apart, fresh, parse, rel⟩ := h
+  exact f7Core_beforeHook frame finished sized sel start finish final prior keepPrice apart fresh parse rel runs
+
+/-- **Outcome F7: liquidity calls are exact, at the manager's level.** -/
+theorem f7 : F7Statement := f7_of_paths f7_afterHookOutput f7_beforeHookPath
 
 end Blanc.V4.Proof
