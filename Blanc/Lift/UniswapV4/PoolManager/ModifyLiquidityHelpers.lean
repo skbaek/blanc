@@ -1736,21 +1736,22 @@ theorem c44_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame
   exact ⟨p, stack, lo, hi, kept.mono (by decide) hdlo⟩
 
 /-- `c205` (`encodeHookHeaderTail`): zero `SSTORE`s; writes at `dBase + 0x140` and delegates to
-`c44`, preserving `AgreeOn 0x40 0x1c0`. -/
-theorem c205_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
+`c44`, preserving the prefix below the destination. -/
+theorem c205_prefix_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
     {ctx : CallContext} {dBase hdRel hdLen hdOff retAddr : U256} {rest : List U256} {mem : Memory}
     (hs : SFunc.RunSpine cert nd t_3777_c205 endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = dBase :: hdRel :: hdLen :: hdOff :: retAddr :: rest)
     (hm : nd.start.state.memory.ByteEq mem)
     (hdlo : 0x1c0 ≤ dBase.toNat) (hdhi : dBase.toNat < 2 ^ 64)
-    (hrel : hdRel.toNat < 2 ^ 16) (hlen : hdLen.toNat < 2 ^ 64) :
+    (hrel : hdRel.toNat < 2 ^ 16) (hlen : hdLen.toNat < 2 ^ 64)
+    (keepEnd : Nat) (keep : keepEnd ≤ dBase.toNat) :
     SpineSeg P
       (fun mid =>
         ∃ endPtr : U256,
           mid.start.state.stack = endPtr :: rest ∧
           dBase.toNat ≤ endPtr.toNat ∧
           endPtr.toNat ≤ dBase.toNat + hdRel.toNat + hdLen.toNat + 0x40 ∧
-          mid.start.state.memory.AgreeOn 0x40 0x1c0 mem)
+          mid.start.state.memory.AgreeOn 0x40 keepEnd mem)
       nd endN := by
   dsimp only [t_3777_c205] at hs
   step_cps_all
@@ -1768,16 +1769,91 @@ theorem c205_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Fram
     exact U256.toNat_add_toU256_of_lt (by omega)
   have hptr : (dBase + hdRel).toNat = dBase.toNat + hdRel.toNat := by
     rw [U256.toNat_add, Nat.lowBits_eq_of_lt (by omega)]
-  have hdlo' : 0x1c0 ≤ (dBase + hdRel).toNat := by omega
   have hdhi' : (dBase + hdRel).toNat < 2 ^ 100 := by omega
-  have hres := c44_spec (P := P) hs' hc' hst' hm' hdlo' hdhi' (by omega)
+  have hres := c44_prefix_spec (P := P) hs' hc' hst' hm' hdhi' (by omega)
   refine ⟨hres.1, fun mid hm => ?_⟩
   obtain ⟨endPtr, hstk, hb1, hb2, hag⟩ := hres.2 mid hm
   refine ⟨endPtr, hstk, by omega, by omega, ?_⟩
-  exact hag.trans (Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ (by omega))
+  exact (hag.mono (by decide) (by omega : keepEnd ≤ (dBase + hdRel).toNat)).trans (Memory.agreeOn_write_of_ge _ 0x40 keepEnd _ _ (by omega))
+
+/-- The fixed manager-memory prefix before callback encoding. -/
+theorem c205_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
+    {ctx : CallContext} {dBase hdRel hdLen hdOff retAddr : U256} {rest : List U256} {mem : Memory}
+    (hs : SFunc.RunSpine cert nd t_3777_c205 endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = dBase :: hdRel :: hdLen :: hdOff :: retAddr :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (hdlo : 0x1c0 ≤ dBase.toNat) (hdhi : dBase.toNat < 2 ^ 64)
+    (hrel : hdRel.toNat < 2 ^ 16) (hlen : hdLen.toNat < 2 ^ 64) :
+    SpineSeg P
+      (fun mid =>
+        ∃ endPtr : U256,
+          mid.start.state.stack = endPtr :: rest ∧
+          dBase.toNat ≤ endPtr.toNat ∧
+          endPtr.toNat ≤ dBase.toNat + hdRel.toNat + hdLen.toNat + 0x40 ∧
+          mid.start.state.memory.AgreeOn 0x40 0x1c0 mem)
+      nd endN :=
+  c205_prefix_spec hs hc hst hm hdlo hdhi hrel hlen 0x1c0 hdlo
 
 /-- `c200` (`encodeModifyLiquidityParams`): zero `SSTORE`s; encodes the 4 `ModifyLiquidityParams`
-words at `dst + 0xc0 .. dst + 0x120`, delegates to `c205`, preserves `AgreeOn 0x40 0x1c0`. -/
+words at `dst + 0xc0 .. dst + 0x120`, delegates to `c205`, preserves the requested prefix below the destination. -/
+theorem c200_prefix_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
+    {ctx : CallContext} {paramsPtr ret205 dst hdRel hdLen hdOff ret364f retAddr : U256}
+    {rest : List U256} {mem : Memory}
+    (hs : SFunc.RunSpine cert nd t_3748_c200 endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack =
+      paramsPtr :: ret205 :: dst :: hdRel :: hdLen :: hdOff :: ret364f :: retAddr :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (_hplo : 0x40 ≤ paramsPtr.toNat) (_hphi : paramsPtr.toNat < 2 ^ 64)
+    (hdlo : 0x1c0 ≤ dst.toNat) (hdhi : dst.toNat < 2 ^ 64)
+    (hrel : hdRel.toNat < 2 ^ 16) (hlen : hdLen.toNat < 2 ^ 64)
+    (keepEnd : Nat) (keep : keepEnd ≤ dst.toNat) :
+    SpineSeg P
+      (fun mid =>
+        ∃ endPtr : U256,
+          mid.start.state.stack = endPtr :: rest ∧
+          dst.toNat ≤ endPtr.toNat ∧
+          endPtr.toNat ≤ dst.toNat + hdRel.toNat + hdLen.toNat + 0x40 ∧
+          mid.start.state.memory.AgreeOn 0x40 keepEnd mem)
+      nd endN := by
+  dsimp only [t_3748_c200] at hs
+  step_cps_all
+  refine cps_callNext hs hc hst hm
+    (fun nx g' endK hg' hs' hc' hst' hm' => by
+      rw [show cert.prog[205]? = some t_3777_c205 from rfl] at hg'
+      obtain ⟨rfl⟩ := Option.some.inj hg'
+      exact c205_prefix_spec hs' hc' hst' hm' hdlo hdhi hrel hlen keepEnd keep) ?_
+  intro nx mid e _ _ _ hm1 _ hmctx hq hs2
+  obtain ⟨endPtr', hstk205, hb1, hb2, hag⟩ := hq
+  have hpow : (2 : Nat) ^ 64 + 0x200 < 2 ^ 256 := by decide
+  have hlo1 : keepEnd ≤ (dst + Bytes.toU256 [0xc0]).toNat := by
+    rw [show Bytes.toU256 [0xc0] = Nat.toU256 0xc0 from rfl,
+      U256.toNat_add_toU256_of_lt (by omega)]
+    omega
+  have hlo2 : keepEnd ≤ (dst + Bytes.toU256 [0xe0]).toNat := by
+    rw [show Bytes.toU256 [0xe0] = Nat.toU256 0xe0 from rfl,
+      U256.toNat_add_toU256_of_lt (by omega)]
+    omega
+  have hlo3 : keepEnd ≤ (dst + Bytes.toU256 [0x01, 0x00]).toNat := by
+    rw [show Bytes.toU256 [0x01, 0x00] = Nat.toU256 0x100 from by decide,
+      U256.toNat_add_toU256_of_lt (by omega)]
+    omega
+  have hlo4 : keepEnd ≤ (dst + Bytes.toU256 [0x01, 0x20]).toNat := by
+    rw [show Bytes.toU256 [0x01, 0x20] = Nat.toU256 0x120 from by decide,
+      U256.toNat_add_toU256_of_lt (by omega)]
+    omega
+  have hag0 : mid.start.state.memory.AgreeOn 0x40 keepEnd mem := by
+    refine hag.trans ?_
+    refine Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ 0x40 keepEnd _ _ hlo4) ?_
+    refine Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ 0x40 keepEnd _ _ hlo3) ?_
+    refine Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ 0x40 keepEnd _ _ hlo2) ?_
+    exact Memory.agreeOn_write_of_ge _ 0x40 keepEnd _ _ hlo1
+  dsimp only [t_364f_c200] at hs2
+  refine cps_dest hs2 hmctx hstk205 (Memory.byteEq_refl _) fun nx hs hc hst hm => ?_
+  refine cps_swap hs hc hst rfl hm fun nx hs hc hst hm => ?_
+  refine cps_ret hs hst hm fun fin _ _ hst'' hm'' => ?_
+  exact ⟨endPtr', hst'', hb1, hb2, (Memory.agreeOn_of_byteEq_left hm'' hag0)⟩
+
+/-- The fixed manager-memory prefix before callback encoding. -/
 theorem c200_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
     {ctx : CallContext} {paramsPtr ret205 dst hdRel hdLen hdOff ret364f retAddr : U256}
     {rest : List U256} {mem : Memory}
@@ -1795,47 +1871,96 @@ theorem c200_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Fram
           dst.toNat ≤ endPtr.toNat ∧
           endPtr.toNat ≤ dst.toNat + hdRel.toNat + hdLen.toNat + 0x40 ∧
           mid.start.state.memory.AgreeOn 0x40 0x1c0 mem)
-      nd endN := by
-  dsimp only [t_3748_c200] at hs
-  step_cps_all
-  refine cps_callNext hs hc hst hm
-    (fun nx g' endK hg' hs' hc' hst' hm' => by
-      rw [show cert.prog[205]? = some t_3777_c205 from rfl] at hg'
-      obtain ⟨rfl⟩ := Option.some.inj hg'
-      exact c205_spec hs' hc' hst' hm' hdlo hdhi hrel hlen) ?_
-  intro nx mid e _ _ _ hm1 _ hmctx hq hs2
-  obtain ⟨endPtr', hstk205, hb1, hb2, hag⟩ := hq
-  have hpow : (2 : Nat) ^ 64 + 0x200 < 2 ^ 256 := by decide
-  have hlo1 : 0x1c0 ≤ (dst + Bytes.toU256 [0xc0]).toNat := by
-    rw [show Bytes.toU256 [0xc0] = Nat.toU256 0xc0 from rfl,
-      U256.toNat_add_toU256_of_lt (by omega)]
-    omega
-  have hlo2 : 0x1c0 ≤ (dst + Bytes.toU256 [0xe0]).toNat := by
-    rw [show Bytes.toU256 [0xe0] = Nat.toU256 0xe0 from rfl,
-      U256.toNat_add_toU256_of_lt (by omega)]
-    omega
-  have hlo3 : 0x1c0 ≤ (dst + Bytes.toU256 [0x01, 0x00]).toNat := by
-    rw [show Bytes.toU256 [0x01, 0x00] = Nat.toU256 0x100 from by decide,
-      U256.toNat_add_toU256_of_lt (by omega)]
-    omega
-  have hlo4 : 0x1c0 ≤ (dst + Bytes.toU256 [0x01, 0x20]).toNat := by
-    rw [show Bytes.toU256 [0x01, 0x20] = Nat.toU256 0x120 from by decide,
-      U256.toNat_add_toU256_of_lt (by omega)]
-    omega
-  have hag0 : mid.start.state.memory.AgreeOn 0x40 0x1c0 mem := by
-    refine hag.trans ?_
-    refine Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ hlo4) ?_
-    refine Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ hlo3) ?_
-    refine Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ hlo2) ?_
-    exact Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ hlo1
-  dsimp only [t_364f_c200] at hs2
-  refine cps_dest hs2 hmctx hstk205 (Memory.byteEq_refl _) fun nx hs hc hst hm => ?_
-  refine cps_swap hs hc hst rfl hm fun nx hs hc hst hm => ?_
-  refine cps_ret hs hst hm fun fin _ _ hst'' hm'' => ?_
-  exact ⟨endPtr', hst'', hb1, hb2, (Memory.agreeOn_of_byteEq_left hm'' hag0)⟩
+      nd endN :=
+  c200_prefix_spec hs hc hst hm _hplo _hphi hdlo hdhi hrel hlen 0x1c0 hdlo
 
 /-- `c171` (`encodeBeforeModifyLiquidityCalldata`): zero `SSTORE`s; writes only at `≥ dst.toNat`,
-preserving `AgreeOn 0x40 0x1c0` and bounding the returned end pointer. -/
+preserving the requested prefix below the destination and bounding the returned end pointer. -/
+theorem c171_prefix_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
+    {ctx : CallContext} {dst sender keyPtr paramsPtr hdOff hdLen retAddr : U256}
+    {rest : List U256} {mem : Memory}
+    (hs : SFunc.RunSpine cert nd t_36cb_c171 endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack =
+      dst :: sender :: keyPtr :: paramsPtr :: hdOff :: hdLen :: retAddr :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (_hklo : 0x40 ≤ keyPtr.toNat) (_hkhi : keyPtr.toNat < 2 ^ 64)
+    (_hplo : 0x40 ≤ paramsPtr.toNat) (_hphi : paramsPtr.toNat < 2 ^ 64)
+    (hdlo : 0x1c0 ≤ dst.toNat) (hdhi : dst.toNat < 2 ^ 64)
+    (hlen : hdLen.toNat < 2 ^ 64)
+    (keepEnd : Nat) (keep : keepEnd ≤ dst.toNat) :
+    SpineSeg P
+      (fun mid =>
+        ∃ endPtr : U256,
+          mid.start.state.stack = endPtr :: rest ∧
+          dst.toNat ≤ endPtr.toNat ∧
+          endPtr.toNat ≤ dst.toNat + 0x160 + hdLen.toNat + 0x40 ∧
+          mid.start.state.memory.AgreeOn 0x40 keepEnd mem)
+      nd endN := by
+  have h20 : Bytes.toU256 [0x20] = Nat.toU256 0x20 := rfl
+  have h40 : Bytes.toU256 [0x40] = Nat.toU256 0x40 := rfl
+  have h60 : Bytes.toU256 [0x60] = Nat.toU256 0x60 := rfl
+  have h80 : Bytes.toU256 [0x80] = Nat.toU256 0x80 := rfl
+  have ha0 : Bytes.toU256 [0xa0] = Nat.toU256 0xa0 := rfl
+  have hpow : (2 : Nat) ^ 64 + 0x200 < 2 ^ 256 := by decide
+  have hrel : (Bytes.toU256 [0x01, 0x60]).toNat = 0x160 := by decide
+  have hlo1 : keepEnd ≤ (dst + Bytes.toU256 [0x20]).toNat := by
+    rw [h20, U256.toNat_add_toU256_of_lt (by omega)]
+    omega
+  have hd20_lt : (dst + Bytes.toU256 [0x20]).toNat < 2 ^ 64 + 0x20 := by
+    rw [h20, U256.toNat_add_toU256_of_lt (by omega)]
+    omega
+  have hlo2 : keepEnd ≤ (dst + Bytes.toU256 [0x20] + Bytes.toU256 [0x20]).toNat := by
+    nth_rw 2 [h20]
+    rw [U256.toNat_add_toU256_of_lt (by omega)]
+    have : keepEnd ≤ (dst + Bytes.toU256 [0x20]).toNat := hlo1
+    omega
+  have hlo3 : keepEnd ≤ (dst + Bytes.toU256 [0x20] + Bytes.toU256 [0x40]).toNat := by
+    rw [h40, U256.toNat_add_toU256_of_lt (by omega)]
+    omega
+  have hlo4 : keepEnd ≤ (dst + Bytes.toU256 [0x20] + Bytes.toU256 [0x60]).toNat := by
+    rw [h60, U256.toNat_add_toU256_of_lt (by omega)]
+    omega
+  have hlo5 : keepEnd ≤ (dst + Bytes.toU256 [0x20] + Bytes.toU256 [0x80]).toNat := by
+    rw [h80, U256.toNat_add_toU256_of_lt (by omega)]
+    omega
+  dsimp only [t_36cb_c171] at hs
+  step_cps_nom_all
+  try norm_stack hst
+  refine cps_mstore_opaque hs hc hst hm fun nx m1 hs hc hst hm hm1 => ?_
+  have hag1 : m1.AgreeOn 0x40 keepEnd mem :=
+    Memory.agreeOn_of_byteEq_left hm1 (Memory.agreeOn_write_of_ge _ 0x40 keepEnd _ _ keep)
+  step_cps_nom_all
+  try norm_stack hst
+  refine cps_mstore_opaque hs hc hst hm fun nx m2 hs hc hst hm hm2 => ?_
+  have hag2 : m2.AgreeOn 0x40 keepEnd m1 :=
+    Memory.agreeOn_of_byteEq_left hm2 (Memory.agreeOn_write_of_ge _ 0x40 keepEnd _ _ hlo1)
+  step_cps_nom_all
+  refine cps_mstore_opaque hs hc hst hm fun nx m3 hs hc hst hm hm3 => ?_
+  have hag3 : m3.AgreeOn 0x40 keepEnd m2 :=
+    Memory.agreeOn_of_byteEq_left hm3 (Memory.agreeOn_write_of_ge _ 0x40 keepEnd _ _ hlo2)
+  step_cps_nom_all
+  refine cps_mstore_opaque hs hc hst hm fun nx m4 hs hc hst hm hm4 => ?_
+  have hag4 : m4.AgreeOn 0x40 keepEnd m3 :=
+    Memory.agreeOn_of_byteEq_left hm4 (Memory.agreeOn_write_of_ge _ 0x40 keepEnd _ _ hlo3)
+  step_cps_nom_all
+  refine cps_mstore_opaque hs hc hst hm fun nx m5 hs hc hst hm hm5 => ?_
+  have hag5 : m5.AgreeOn 0x40 keepEnd m4 :=
+    Memory.agreeOn_of_byteEq_left hm5 (Memory.agreeOn_write_of_ge _ 0x40 keepEnd _ _ hlo4)
+  step_cps_nom_all
+  try norm_stack hst
+  refine cps_mstore_opaque hs hc hst hm fun nx m6 hs hc hst hm hm6 => ?_
+  have hag6 : m6.AgreeOn 0x40 keepEnd m5 :=
+    Memory.agreeOn_of_byteEq_left hm6 (Memory.agreeOn_write_of_ge _ 0x40 keepEnd _ _ hlo5)
+  refine cps_jump hs hc hst hm fun nx g' hg' hs' hc' hst' hm' => ?_
+  rw [show cert.prog[200]? = some t_3748_c200 from rfl] at hg'
+  obtain ⟨rfl⟩ := Option.some.inj hg'
+  have hres := c200_prefix_spec (P := P) hs' hc' hst' hm' _hplo _hphi hdlo hdhi (by rw [hrel]; omega) hlen keepEnd keep
+  refine ⟨hres.1, fun mid hm => ?_⟩
+  obtain ⟨endPtr, hstk, hb1, hb2, hag⟩ := hres.2 mid hm
+  refine ⟨endPtr, hstk, hb1, by rw [hrel] at hb2; omega, ?_⟩
+  exact hag.trans (hag6.trans (hag5.trans (hag4.trans (hag3.trans (hag2.trans hag1)))))
+
+/-- The fixed manager-memory prefix before callback encoding. -/
 theorem c171_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
     {ctx : CallContext} {dst sender keyPtr paramsPtr hdOff hdLen retAddr : U256}
     {rest : List U256} {mem : Memory}
@@ -1854,70 +1979,8 @@ theorem c171_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Fram
           dst.toNat ≤ endPtr.toNat ∧
           endPtr.toNat ≤ dst.toNat + 0x160 + hdLen.toNat + 0x40 ∧
           mid.start.state.memory.AgreeOn 0x40 0x1c0 mem)
-      nd endN := by
-  have h20 : Bytes.toU256 [0x20] = Nat.toU256 0x20 := rfl
-  have h40 : Bytes.toU256 [0x40] = Nat.toU256 0x40 := rfl
-  have h60 : Bytes.toU256 [0x60] = Nat.toU256 0x60 := rfl
-  have h80 : Bytes.toU256 [0x80] = Nat.toU256 0x80 := rfl
-  have ha0 : Bytes.toU256 [0xa0] = Nat.toU256 0xa0 := rfl
-  have hpow : (2 : Nat) ^ 64 + 0x200 < 2 ^ 256 := by decide
-  have hrel : (Bytes.toU256 [0x01, 0x60]).toNat = 0x160 := by decide
-  have hlo1 : 0x1c0 ≤ (dst + Bytes.toU256 [0x20]).toNat := by
-    rw [h20, U256.toNat_add_toU256_of_lt (by omega)]
-    omega
-  have hd20_lt : (dst + Bytes.toU256 [0x20]).toNat < 2 ^ 64 + 0x20 := by
-    rw [h20, U256.toNat_add_toU256_of_lt (by omega)]
-    omega
-  have hlo2 : 0x1c0 ≤ (dst + Bytes.toU256 [0x20] + Bytes.toU256 [0x20]).toNat := by
-    nth_rw 2 [h20]
-    rw [U256.toNat_add_toU256_of_lt (by omega)]
-    have : 0x1c0 ≤ (dst + Bytes.toU256 [0x20]).toNat := hlo1
-    omega
-  have hlo3 : 0x1c0 ≤ (dst + Bytes.toU256 [0x20] + Bytes.toU256 [0x40]).toNat := by
-    rw [h40, U256.toNat_add_toU256_of_lt (by omega)]
-    omega
-  have hlo4 : 0x1c0 ≤ (dst + Bytes.toU256 [0x20] + Bytes.toU256 [0x60]).toNat := by
-    rw [h60, U256.toNat_add_toU256_of_lt (by omega)]
-    omega
-  have hlo5 : 0x1c0 ≤ (dst + Bytes.toU256 [0x20] + Bytes.toU256 [0x80]).toNat := by
-    rw [h80, U256.toNat_add_toU256_of_lt (by omega)]
-    omega
-  dsimp only [t_36cb_c171] at hs
-  step_cps_nom_all
-  try norm_stack hst
-  refine cps_mstore_opaque hs hc hst hm fun nx m1 hs hc hst hm hm1 => ?_
-  have hag1 : m1.AgreeOn 0x40 0x1c0 mem :=
-    Memory.agreeOn_of_byteEq_left hm1 (Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ hdlo)
-  step_cps_nom_all
-  try norm_stack hst
-  refine cps_mstore_opaque hs hc hst hm fun nx m2 hs hc hst hm hm2 => ?_
-  have hag2 : m2.AgreeOn 0x40 0x1c0 m1 :=
-    Memory.agreeOn_of_byteEq_left hm2 (Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ hlo1)
-  step_cps_nom_all
-  refine cps_mstore_opaque hs hc hst hm fun nx m3 hs hc hst hm hm3 => ?_
-  have hag3 : m3.AgreeOn 0x40 0x1c0 m2 :=
-    Memory.agreeOn_of_byteEq_left hm3 (Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ hlo2)
-  step_cps_nom_all
-  refine cps_mstore_opaque hs hc hst hm fun nx m4 hs hc hst hm hm4 => ?_
-  have hag4 : m4.AgreeOn 0x40 0x1c0 m3 :=
-    Memory.agreeOn_of_byteEq_left hm4 (Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ hlo3)
-  step_cps_nom_all
-  refine cps_mstore_opaque hs hc hst hm fun nx m5 hs hc hst hm hm5 => ?_
-  have hag5 : m5.AgreeOn 0x40 0x1c0 m4 :=
-    Memory.agreeOn_of_byteEq_left hm5 (Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ hlo4)
-  step_cps_nom_all
-  try norm_stack hst
-  refine cps_mstore_opaque hs hc hst hm fun nx m6 hs hc hst hm hm6 => ?_
-  have hag6 : m6.AgreeOn 0x40 0x1c0 m5 :=
-    Memory.agreeOn_of_byteEq_left hm6 (Memory.agreeOn_write_of_ge _ 0x40 0x1c0 _ _ hlo5)
-  refine cps_jump hs hc hst hm fun nx g' hg' hs' hc' hst' hm' => ?_
-  rw [show cert.prog[200]? = some t_3748_c200 from rfl] at hg'
-  obtain ⟨rfl⟩ := Option.some.inj hg'
-  have hres := c200_spec (P := P) hs' hc' hst' hm' _hplo _hphi hdlo hdhi (by rw [hrel]; omega) hlen
-  refine ⟨hres.1, fun mid hm => ?_⟩
-  obtain ⟨endPtr, hstk, hb1, hb2, hag⟩ := hres.2 mid hm
-  refine ⟨endPtr, hstk, hb1, by rw [hrel] at hb2; omega, ?_⟩
-  exact hag.trans (hag6.trans (hag5.trans (hag4.trans (hag3.trans (hag2.trans hag1)))))
+      nd endN :=
+  c171_prefix_spec hs hc hst hm _hklo _hkhi _hplo _hphi hdlo hdhi hlen 0x1c0 hdlo
 
 private theorem c62_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {P : Frame.Run.Node → Prop} {ctx : CallContext} {a b cond retAddr rv : U256}
