@@ -1,3 +1,4 @@
+import Blanc.Lift.UniswapV4.PoolManager.SwapAfterPacket
 import Blanc.Lift.UniswapV4.PoolManager.SwapInputPool
 import Blanc.Lift.UniswapV4.PoolManager.SwapTailStorage
 import Blanc.Lift.UniswapV4.PoolManager.SwapHookUpdate
@@ -20,6 +21,56 @@ private theorem segPreN_subset {F n m : Frame.Run.Node} (hn : n ∈ Frame.Run.sp
     pre.length + ((Frame.Run.spine n.run).length - (Frame.Run.spine m.run).length + 1) by omega,
     List.take_length_add_append, List.filterMap_append]
   exact List.subset_append_right _ _
+
+/-- A later segment end only adds hashed preimages to those seen up to an earlier node. -/
+private theorem segPreN_subset_end {F b m : Frame.Run.Node} (hm : m ∈ Frame.Run.spine b.run) :
+    segPreN F b ⊆ segPreN F m := by
+  obtain ⟨tail, eq⟩ := Keys.spine_split_of_mem hm
+  have le : (Frame.Run.spine m.run).length ≤ (Frame.Run.spine b.run).length := by
+    rw [eq, List.length_append]; omega
+  unfold segPreN segNodes
+  exact List.filterMap_subset _ (List.take_subset_take_left _ (by omega))
+
+/-- Any call or finish of a frame lies at or after the frame's first one, and every node
+before that first one is neither. -/
+private theorem firstBoundary_split {F m : Frame.Run.Node} (ahead : m ∈ Frame.Run.spine F.run)
+    (bound : (IsCallNode m || IsFinishNode m) = true) :
+    ∃ b before after, Frame.Run.spine F.run = before ++ b :: after ∧
+      (IsCallNode b || IsFinishNode b) = true ∧
+      (∀ x ∈ before, (IsCallNode x || IsFinishNode x) = false) ∧ m ∈ Frame.Run.spine b.run := by
+  obtain ⟨b, found⟩ := Option.isSome_iff_exists.mp
+    (List.find?_isSome.mpr ⟨m, ahead, bound⟩ :
+      ((Frame.Run.spine F.run).find? fun x => IsCallNode x || IsFinishNode x).isSome = true)
+  obtain ⟨isB, before, after, split, quiet⟩ := List.find?_eq_some_iff_append.mp found
+  have quiet' (x : Frame.Run.Node) (hx : x ∈ before) : (IsCallNode x || IsFinishNode x) = false :=
+    (Bool.not_eq_true' _).mp (quiet x hx)
+  refine ⟨b, before, after, split, isB, quiet', ?_⟩
+  have atB : (Frame.Run.spine F.run)[before.length]? = some b := by
+    rw [split, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]; rfl
+  rw [spine_drop F.run _ b atB, split, List.drop_left]
+  rw [split] at ahead
+  rcases List.mem_append.mp ahead with early | late
+  · exact Bool.noConfusion ((quiet' m early).symm.trans bound)
+  · exact late
+
+/-- A node located before the frame's first call or finish is reached by a quiet prefix. -/
+private theorem quietPrefix_of_firstBoundary {F e b : Frame.Run.Node} {before after : List Frame.Run.Node}
+    (split : Frame.Run.spine F.run = before ++ b :: after)
+    (quiet : ∀ x ∈ before, (IsCallNode x || IsFinishNode x) = false)
+    (loc : Frame.Run.spine e.run <:+ Frame.Run.spine F.run) (ahead : b ∈ Frame.Run.spine e.run) :
+    QuietPrefix F e := by
+  obtain ⟨p, eq⟩ := loc
+  obtain ⟨l, r, here⟩ := List.append_of_mem ahead
+  have i1 : (Frame.Run.spine F.run)[before.length]? = some b := by
+    rw [split, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]; rfl
+  have whole : (p ++ l) ++ b :: r = before ++ b :: after := by
+    rw [List.append_assoc, ← here, eq, split]
+  have i2 : (Frame.Run.spine F.run)[(p ++ l).length]? = some b := by
+    rw [split, ← whole, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]; rfl
+  have same := (List.append_inj whole (spine_index_unique F.run i2 i1)).1
+  refine ⟨p, eq, fun x hx => quiet x ?_⟩
+  rw [← same]
+  exact List.mem_append_left _ hx
 
 private theorem swapCredit_view {S seg : List Bytes} {ctx : CallContext} {currency amount : U256}
     {w w' : World} {key : V4.PoolKey} (credit : SwapProtocolCredit ctx currency amount w w')
@@ -74,6 +125,47 @@ theorem swapReturn_viewAtEnd {F n mid m : Frame.Run.Node} {S : List Bytes} {a : 
   rw [swapTail_poolView seg atEvent later run]
   exact viewAgrees_of_mask_eq base equal view
 
+/-- From the manager's return from beforeSwap to its resumption after Pool.swap: the
+caller's stack, the allocation record, and the model result on the returned world. -/
+theorem swapAfterBeforeHook_return {F n nd m : Frame.Run.Node} {S : List Bytes} {ctx : CallContext}
+    {M : Memory} {W : World} {fee w1 amount off len limitPtr keyPtr pid hookPtr original : U256} {rest : List U256}
+    (hF : ManagerFrame F) (finished : Frame.rawFinished F.exit = true)
+    (sel : calldataSelector F.start.context.calldata = selSwap)
+    (inside : n ∈ Frame.Run.spine F.run)
+    (hs : SFunc.RunSpine cert nd t_064e_c236 none) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = fee :: w1 :: amount :: off :: len :: liftBase (frameKey F) ::
+      limitPtr :: keyPtr :: pid :: hookPtr :: original :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (recipient : ctx.recipient = manager) (lo : 96 ≤ (M.wordAt 64).toNat)
+    (sp : Blanc.CL.wrapI 24 (U256.signextend 2 (M.wordAt (keyPtr + Bytes.toU256 [96]).toNat)).toNat =
+      (frameKey F).tickSpacing)
+    (sane : ViewSane (poolView W (frameKey F))) (apart : PreApart (S ++ segPreN F m ++ constantPres)) :
+    let key := frameKey F
+    let applied : Blanc.CL.SwapParams := ⟨amount.toInt, decide (M.wordAt original.toNat ≠ 0),
+      (M.wordAt limitPtr.toNat).toNat % 2^160, fee.toNat % 2^24⟩
+    BeforeBoundary n m (∃ (mid : Frame.Run.Node) (a : SwapCallerResult) (res : Blanc.CL.SwapResult) (input : Memory),
+      SFunc.RunSpine cert mid t_06db_c236 none ∧ mid.start.context = ctx ∧ mid.start.state.stack = a.stack ∧
+      a.dataLen = len ∧ a.beforeDelta = w1 ∧
+      SwapCoreMemory input mid.start.state.memory W key (M.wordAt 64) (M.wordAt 64 + Nat.toU256 160) ∧
+      mid ∈ Frame.Run.spine n.run ∧ m ∈ Frame.Run.spine mid.run ∧
+      Blanc.CL.swap (poolView W key) applied = .ok res ∧
+      ViewAgreesOn (S ++ segPreN F m) key (poolView mid.start.state.world key) res.view ∧
+      ∀ t, res.view.ticks t ≠ (poolView W key).ticks t → tickPre key t ∈ S ++ segPreN F m) nd none := by
+  intro key applied loc ahead boundary
+  refine outerSwap_afterHookBoundary (F := n) (m := m) hs hc hst hm hw ?_ loc ahead boundary
+  dsimp only
+  intro atParams run cx st mem world fit pos later bound
+  let ptr := M.wordAt 64
+  have free := Memory.wordAt_write_self M 64 (ptr + Nat.toU256 160)
+  obtain ⟨mid, input, cont, midCtx, afterMid, midHere, _, paramsEq, result⟩ :=
+    manager_outerSwap_prepared_located hF finished sel inside run cx st mem world recipient lo fit free sp sane apart pos later bound
+  obtain ⟨res, feeWord, protocol, swapEq, stack, _, _, view, changed, _, heap⟩ := result
+  have qEq : swapEntryParams input ptr = applied :=
+    paramsEq.trans (beforeSwapWords amount (M.wordAt original.toNat) (M.wordAt limitPtr.toNat) fee)
+  rw [qEq] at swapEq
+  exact ⟨mid, ⟨ptr + Nat.toU256 160, feeWord, protocol, swapDeltaWord res.delta, pid, original, _, off, len, w1,
+    keyPtr, hookPtr, rest⟩, res, input, cont, midCtx, stack, rfl, rfl, heap, midHere, afterMid, swapEq, view, changed⟩
+
 /-- From the manager's return from beforeSwap, the decoded parameters drive the internal
 swap and its persistent pool view agrees with the model at the actual end of the update. -/
 theorem swapAfterBeforeHook_refinesEnd {F n nd m : Frame.Run.Node} {S : List Bytes} {ctx : CallContext}
@@ -96,23 +188,11 @@ theorem swapAfterBeforeHook_refinesEnd {F n nd m : Frame.Run.Node} {S : List Byt
       ViewAgreesOn (S ++ segPreN F m) key (poolView (nodeWorldN m) key) res.view ∧
       ∀ t, res.view.ticks t ≠ (poolView W key).ticks t → tickPre key t ∈ S ++ segPreN F m) nd none := by
   intro key applied loc ahead boundary
-  refine outerSwap_afterHookBoundary (F := n) (m := m) hs hc hst hm hw ?_ loc ahead boundary
-  dsimp only
-  intro atParams run cx st mem world fit pos later bound
-  let ptr := M.wordAt 64
-  have free := Memory.wordAt_write_self M 64 (ptr + Nat.toU256 160)
-  obtain ⟨mid, input, cont, midCtx, afterMid, midHere, _, paramsEq, result⟩ :=
-    manager_outerSwap_prepared_located hF finished sel inside run cx st mem world recipient lo fit free sp sane apart pos later bound
-  obtain ⟨res, feeWord, protocol, swapEq, stack, _, _, view, changed, _⟩ := result
-  have qEq : swapEntryParams input ptr = applied :=
-    paramsEq.trans (beforeSwapWords amount (M.wordAt original.toNat) (M.wordAt limitPtr.toNat) fee)
-  rw [qEq] at swapEq
-  let args (currency : U256) : SwapCallerResult := ⟨ptr + Nat.toU256 160, feeWord, protocol, swapDeltaWord res.delta,
-    pid, original, currency, off, len, w1, keyPtr, hookPtr, rest⟩
-  obtain ⟨currency, hstack⟩ : ∃ c, mid.start.state.stack = (args c).stack := ⟨_, stack⟩
+  obtain ⟨mid, a, res, _, cont, midCtx, stack, _, _, _, midHere, afterMid, swapEq, view, changed⟩ :=
+    swapAfterBeforeHook_return hF finished sel inside hs hc hst hm hw recipient lo sp sane apart loc ahead boundary
   have base := managerFrame_swapPool_hashed hF finished sel (mem_spine_trans inside seg.1) seg.2.1
-  refine ⟨res, swapEq, ?_, changed⟩
-  exact swapReturn_viewAtEnd (a := args currency) cont midCtx hstack recipient inside midHere seg afterMid apart (List.mem_append_right _ base) view
+  exact ⟨res, swapEq, swapReturn_viewAtEnd cont midCtx stack recipient inside midHere seg afterMid apart
+    (List.mem_append_right _ base) view, changed⟩
 
 /-- Both paths that skip beforeSwap carry the original calldata swap to the segment endpoint. -/
 theorem swapSkippedHook_refinesEnd {F n nd m : Frame.Run.Node}
@@ -187,6 +267,60 @@ theorem swapEnabledHook_refinesEnd {F nd n m u : Frame.Run.Node} {prev : Option 
     (by omega) spFine sane apart finLoc afterFin endSeg.2.1
   exact ⟨_, res, qeq, model, view, changed⟩
 
+/-- On either skip path, a finished swap frame whose entry view is sane (when the pool is
+initialized) selects no beforeSwap callback: its quiet prefix runs from the public entry
+through the skipped hook, Pool.swap and the protocol credit to the swap event. The
+separation premise may be stated at any call or finish of the frame. -/
+theorem swapSkipped_beforeCall_none {F m : Frame.Run.Node} {S : List Bytes}
+    (frame : ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : FrameSized F)
+    (sel : calldataSelector F.start.context.calldata = selSwap)
+    (ahead : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true)
+    (apart : PreApart (S ++ segPreN F m ++ constantPres))
+    (sane : (poolView (nodeWorldN F) (frameKey F)).sqrtPrice ≠ 0 → ViewSane (poolView (nodeWorldN F) (frameKey F)))
+    (skip : (frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256 ∨ (frameKey F).hooks.toU256.and 128 = 0) :
+    beforeCall F selBeforeSwap = none := by
+  obtain ⟨b, before, after, split, isB, quiet, later⟩ := firstBoundary_split ahead bound
+  have bIn : b ∈ Frame.Run.spine F.run := by
+    rw [split]
+    exact List.mem_append_right _ List.mem_cons_self
+  have apartB : PreApart (S ++ segPreN F b ++ constantPres) := preApart_sub apart (by
+    intro x hx
+    rcases List.mem_append.mp hx with left | const
+    · rcases List.mem_append.mp left with old | seen
+      · exact List.mem_append_left _ (List.mem_append_left _ old)
+      · exact List.mem_append_left _ (List.mem_append_right _ (segPreN_subset_end later seen))
+    · exact List.mem_append_right _ const)
+  obtain ⟨nd, len, off, run, cx, st, words, small, world, price, pre⟩ :=
+    manager_swap_input frame finish sized sel bIn isB
+  obtain ⟨hook, _, spacing⟩ := words.modelFields
+  have offHook : let h := mask160W.and (nd.start.state.memory.wordAt 0x120)
+      h.and mask160W = F.start.context.caller.toU256 ∨ h.and 128 = 0 := by
+    change mask160W.and _ = _ at hook
+    dsimp only
+    rw [hook]
+    exact skip
+  refine outerSwap_toHookStep (R := BeforeBoundary F b _) run cx st (Memory.ByteEq.refl _) world ?_
+    pre.suffix (pre.boundary bIn isB) isB
+  intro call run cx st mem world pos ahead boundary
+  refine beforeSwap_skipped_call (F := F) (m := b) run cx st mem world offHook ?_ pos ahead boundary
+  intro fin cont finCtx finStack finMem finWorld atFin afterFin isBoundary
+  obtain ⟨mid, a, res, input, run, midCtx, stack, dataLen, beforeDelta, heap, midHere, afterMid, _⟩ :=
+    swapAfterBeforeHook_return frame finish sel (spine_self_mem F) cont finCtx finStack finMem finWorld
+      (eq_of_beq frame.runsAs) (by rw [words.free]; decide) spacing (sane price) apartB atFin afterFin isBoundary
+  rw [words.free] at heap
+  obtain ⟨freeWord, _⟩ := heap.callerWords (by decide) (by decide)
+  have freeLo : 0x1c0 ≤ (mid.start.state.memory.wordAt 64).toNat := by
+    rcases freeWord with eq | eq <;> rw [eq] <;> decide
+  have freeHi : (mid.start.state.memory.wordAt 64).toNat < 2^64 := by
+    rcases freeWord with eq | eq <;> rw [eq] <;> decide
+  obtain ⟨front, eq⟩ := Keys.spine_split_of_mem midHere
+  refine swapProtocol_record (F := F) (m := b) run midCtx stack (Memory.ByteEq.refl _) rfl ?_
+    ⟨front, eq.symm⟩ afterMid isB
+  intro event _ _ N run cx st mem kept _ _ loc ahead _
+  exact swapEvent_beforeCall_none run cx st mem rfl
+    (Memory.wordAt_eq_of_agreeOn fun j lo _ => kept j lo) freeLo freeHi (dataLen ▸ small) beforeDelta
+    (quietPrefix_of_firstBoundary split quiet loc ahead) finish frame.noStateGas
+
 /-- The public entry discharges the ABI, world and initialization premises on skipped
 beforeSwap paths. A first-call selector observation identifies this frame's update place. -/
 theorem swapRefines_skipped {F n m u : Frame.Run.Node} {S : List Bytes} {prev : Option Frame.Run.Node}
@@ -194,7 +328,7 @@ theorem swapRefines_skipped {F n m u : Frame.Run.Node} {S : List Bytes} {prev : 
     (sel : calldataSelector F.start.context.calldata = selSwap)
     (start : IsUpdateStart F selBeforeSwap prev n) (seg : SegEndN n m) (update : updateNode F selBeforeSwap = some u)
     (apart : PreApart (S ++ segPreN F m ++ constantPres))
-    (sane : (poolView (nodeWorldN n) (frameKey F)).sqrtPrice ≠ 0 → ViewSane (poolView (nodeWorldN n) (frameKey F)))
+    (sane : ViewSane (poolView (nodeWorldN u) (frameKey F)))
     (skip : (frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256 ∨ (frameKey F).hooks.toU256.and 128 = 0)
     (absent : beforeCall F selBeforeSwap = none) :
     let key := frameKey F
@@ -208,7 +342,8 @@ theorem swapRefines_skipped {F n m u : Frame.Run.Node} {S : List Bytes} {prev : 
   subst n
   simp only [updateNode, absent] at update
   have initial := managerFrame_entry_world frame update
-  obtain ⟨nd, len, off, run, cx, st, words, _, world, price, pre⟩ :=
+  simp only [nodeWorldN, initial] at sane
+  obtain ⟨nd, len, off, run, cx, st, words, _, world, _, pre⟩ :=
     manager_swap_input frame finish sized sel seg.1 seg.2.1
   obtain ⟨hook, _, spacing⟩ := words.modelFields
   have offHook : let h := mask160W.and (nd.start.state.memory.wordAt 0x120)
@@ -219,7 +354,7 @@ theorem swapRefines_skipped {F n m u : Frame.Run.Node} {S : List Bytes} {prev : 
     exact skip
   obtain ⟨q, res, params, model, view, changed⟩ := swapSkippedHook_refinesEnd frame finish sel (spine_self_mem F)
     seg run cx st (Memory.ByteEq.refl _) world offHook words.direction words.amount words.limit (eq_of_beq frame.runsAs)
-    (by rw [words.free]; decide) spacing (sane price) apart pre.suffix (pre.boundary seg.1 seg.2.1) seg.2.1
+    (by rw [words.free]; decide) spacing sane apart pre.suffix (pre.boundary seg.1 seg.2.1) seg.2.1
   simp only [beforeSpawn, absent, Option.bind_none, nodeWorldN, initial]
   exact ⟨q, params, res, model, view, changed⟩
 
@@ -246,5 +381,49 @@ theorem swapRefines_enabled {F n m u : Frame.Run.Node} {S : List Bytes} {prev : 
     (Memory.ByteEq.refl _) world hook other enabled words.free small fee words.direction words.amount words.limit
     spacing start seg update sane apart pre
   exact ⟨q, input, res, model, view, changed⟩
+
+/-- Both restated paths cover every swap frame once the skip paths' callback is excluded. -/
+private theorem swapRefines_paths {F n m u : Frame.Run.Node} {S : List Bytes} {prev : Option Frame.Run.Node}
+    (frame : ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : FrameSized F)
+    (sel : calldataSelector F.start.context.calldata = selSwap)
+    (start : IsUpdateStart F selBeforeSwap prev n) (seg : SegEndN n m) (update : updateNode F selBeforeSwap = some u)
+    (apart : PreApart (S ++ segPreN F m ++ constantPres))
+    (sane : ViewSane (poolView (nodeWorldN u) (frameKey F)))
+    (absent : (frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256 ∨
+      (frameKey F).hooks.toU256.and 128 = 0 → beforeCall F selBeforeSwap = none) :
+    ∃ q, V4.swapParams F.start.context.calldata (frameKey F) (beforeSpawn F selBeforeSwap) = some q ∧
+      ∃ res, Blanc.CL.swap (poolView (nodeWorldN u) (frameKey F)) q = .ok res ∧
+        ViewAgreesOn (S ++ segPreN F m) (frameKey F) (poolView (nodeWorldN m) (frameKey F)) res.view ∧
+        ∀ t, res.view.ticks t ≠ (poolView (nodeWorldN u) (frameKey F)).ticks t →
+          tickPre (frameKey F) t ∈ S ++ segPreN F m := by
+  by_cases self : (frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256
+  · exact swapRefines_skipped frame finish sized sel start seg update apart sane (.inl self) (absent (.inl self))
+  by_cases clear : (frameKey F).hooks.toU256.and 128 = 0
+  · exact swapRefines_skipped frame finish sized sel start seg update apart sane (.inr clear) (absent (.inr clear))
+  · exact swapRefines_enabled frame finish sized sel start seg update apart sane self clear
+
+/-- The swap hypothesis, given that no skip-path frame selects a beforeSwap callback. -/
+theorem swapRefines_of_skipAbsent
+    (absent : ∀ F : Frame.Run.Node, ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
+      calldataSelector F.start.context.calldata = selSwap →
+      (frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256 ∨
+        (frameKey F).hooks.toU256.and 128 = 0 →
+      beforeCall F selBeforeSwap = none) : SwapRefines := by
+  intro F S prev n m u frame finish _ sized sel start seg update apart _ sane
+  exact swapRefines_paths frame finish sized sel start seg update apart sane (absent F frame finish sized sel)
+
+/-- The swap hypothesis, given a sane entry view on every skip-path frame of an initialized
+pool. The entry view is what excludes a beforeSwap callback there. -/
+theorem swapRefines_of_skipEntrySane
+    (entry : ∀ F : Frame.Run.Node, ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
+      calldataSelector F.start.context.calldata = selSwap →
+      (frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256 ∨
+        (frameKey F).hooks.toU256.and 128 = 0 →
+      (poolView (nodeWorldN F) (frameKey F)).sqrtPrice ≠ 0 → ViewSane (poolView (nodeWorldN F) (frameKey F))) :
+    SwapRefines := by
+  intro F S prev n m u frame finish _ sized sel start seg update apart _ sane
+  exact swapRefines_paths frame finish sized sel start seg update apart sane fun skip =>
+    swapSkipped_beforeCall_none frame finish sized sel (mem_spine_trans (isUpdateStart_mem start) seg.1) seg.2.1
+      apart (entry F frame finish sized sel skip) skip
 
 end Blanc.V4.Proof
