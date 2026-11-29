@@ -8,6 +8,7 @@ import Blanc.Uniswap.V4.Proof.OwedEncoding
 import Blanc.Chain.DoneCallFacts
 import Blanc.Chain.SegmentBridgeEnd
 import Blanc.Chain.NodeKindFacts
+import Blanc.Uniswap.V4.Proof.GrowthFrameWords
 
 /-!
 # Segment accounting for `donate`
@@ -1128,6 +1129,58 @@ private theorem donate_body_segment {F n u m_body : Frame.Run.Node} {prev : Opti
     rw [hpersistent_eq]
     exact ((donationGrowth_persistent_frame hidPreT hpoolPreT hg').1 k hk hn).trans (hw_eq.1 k)
 
+/-- A segment after the body resumes from the `afterDonate` call, ends at the finishing node,
+and keeps the manager's words. The segment may start at the call itself. -/
+private theorem quietChain_after_words {n m m_body : Frame.Run.Node} {W_after : World}
+    (code : ((nodeWorldN n).state.get manager).code.size ≠ 0)
+    (c : Frame.Run.Node) (hc : c ∈ Frame.Run.spine m_body.run)
+    (start : (IsRanCall c = true ∧ c.parentNext = some n) ∨ (IsDoneCall c = true ∧ c = n))
+    (finish : SegEndN n m) (hafter : DonateAfterOutcome m_body W_after) :
+    c = m_body ∧ ∃ spA, nodeSpawn m_body = some spA ∧ spA.child.message.kind = .call ∧
+      spA.child.message.context.value = 0 ∧
+      calldataSelector spA.child.message.context.calldata = Blanc.V4.Exec.selAfterDonate ∧
+      nodeSpawn m = none ∧ WordsEq (nodeWorldN n) (nodeWorldN m) := by
+  have callC : IsCallNode c = true := by
+    rcases start with ⟨hran, _⟩ | ⟨hdone, _⟩
+    · exact (isRanCall_isCallNode hran).1
+    · exact isDoneCall_isCall hdone
+  rcases hafter.branch with ⟨hf, _, _⟩ |
+    ⟨spA, nxA, retNd, _, _, _, w', _, _, hcall, hspA, hnextA, hkindA, hvalA, hselA, _, hmW, _, hnxA_w, hqA,
+      hf_ret, hret_w, hret_spawn⟩
+  · have hsp1 : Frame.Run.spine m_body.run = [m_body] := by
+      rcases m_body with ⟨r, out, run⟩
+      cases run with
+      | halt => unfold Frame.Run.spine; rfl
+      | _ => cases hf
+    rw [hsp1, List.mem_singleton] at hc
+    subst hc
+    exact absurd (finishNode_not_call hf) (by rw [callC]; decide)
+  · have hc_eq : c = m_body := by
+      rw [spine_of_parentNext_some hnextA, List.mem_cons] at hc
+      rcases hc with rfl | hmem
+      · rfl
+      · exact False.elim (quietChain_after_noCall hqA hf_ret hmem callC)
+    subst c
+    refine ⟨rfl, spA, hspA, hkindA, hvalA, hselA, ?_⟩
+    have hnx_ret : nodeWorldN nxA = nodeWorldN retNd := by
+      unfold nodeWorldN; rw [hnxA_w, hret_w]
+    rcases start with ⟨hran, hnext⟩ | ⟨hdone, rfl⟩
+    · have hn_eq : n = nxA := Option.some.inj (hnext.symm.trans hnextA)
+      subst n
+      have hm_eq : m = retNd := segEndN_unique finish
+        (hqA.segEndN (by simp only [hf_ret, Bool.or_true]) (fun _ => finish_not_done hf_ret))
+      subst m
+      refine ⟨hret_spawn, ?_⟩
+      rw [hnx_ret]
+      exact WordsEq.refl _
+    · have hm_eq : m = retNd :=
+        segEndN_unique finish (hqA.segEndN_done hdone hnextA (by simp only [hf_ret, Bool.or_true]))
+      subst m
+      have hkept := parentNext_done_keeps hdone hnextA (Or.inr code)
+      refine ⟨hret_spawn, ?_⟩
+      rw [← hnx_ret]
+      exact WordsEq.of_kept hkept
+
 private theorem quietChain_after_segment {F n m m_body : Frame.Run.Node}
     {prev : Option Frame.Run.Node} {W_after : World} {S : List Bytes} {G : Ghost}
     (code : ((nodeWorldN n).state.get manager).code.size ≠ 0)
@@ -1139,89 +1192,46 @@ private theorem quietChain_after_segment {F n m m_body : Frame.Run.Node}
     (rel : RelOn S (nodeWorldN n) G)
     (hnot_entry : prev ≠ none) :
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
-  have hm_body_call : IsCallNode m_body = true ∧
-      ∃ spA nxA retNd w',
-        nodeSpawn m_body = some spA ∧ m_body.parentNext = some nxA ∧
-        spA.child.message.kind = .call ∧ spA.child.message.context.value = 0 ∧
-        calldataSelector spA.child.message.context.calldata = Blanc.V4.Exec.selAfterDonate ∧
-        m_body.start.state.world = W_after ∧ nxA.start.state.world = w' ∧
-        QuietChain nxA retNd ∧ IsFinishNode retNd = true ∧ retNd.start.state.world = w' ∧
-        nodeSpawn retNd = none := by
-    rcases start with ⟨hp, _⟩ | ⟨c, hprev, _, hran, _⟩ | ⟨hprev, _, hdone⟩
+  obtain ⟨c, hprev, hc, kind⟩ : ∃ c, prev = some c ∧ c ∈ Frame.Run.spine m_body.run ∧
+      ((IsRanCall c = true ∧ c.parentNext = some n) ∨ (IsDoneCall c = true ∧ c = n)) := by
+    rcases start with ⟨hp, _⟩ | ⟨c, hprev, _, hran, hnext⟩ | ⟨hprev, _, hdone⟩
     · exact absurd hp hnot_entry
-    · have hc := hc_mem c hprev (isRanCall_isCallNode hran).1
-      rcases hafter.branch with ⟨hf, _, _⟩ |
-        ⟨spA, nxA, retNd, _, _, _, w', _, _, hcall, hspA, hnextA, hkindA, hvalA, hselA, _, hmW, _, hnxW, hqA, hf_ret, hretW, hretSp⟩
-      · have hsp1 : Frame.Run.spine m_body.run = [m_body] := by
-          rcases m_body with ⟨r, out, run⟩
-          cases run with
-          | halt => unfold Frame.Run.spine; rfl
-          | _ => cases hf
-        rw [hsp1, List.mem_singleton] at hc
-        subst hc
-        exact absurd (finishNode_not_call hf) (by rw [(isRanCall_isCallNode hran).1]; decide)
-      · exact ⟨hcall, spA, nxA, retNd, w', hspA, hnextA, hkindA, hvalA, hselA, hmW, hnxW, hqA, hf_ret, hretW, hretSp⟩
-    · have hc := hc_mem n hprev (isDoneCall_isCall hdone)
-      rcases hafter.branch with ⟨hf, _, _⟩ |
-        ⟨spA, nxA, retNd, _, _, _, w', _, _, hcall, hspA, hnextA, hkindA, hvalA, hselA, _, hmW, _, hnxW, hqA, hf_ret, hretW, hretSp⟩
-      · have hsp1 : Frame.Run.spine m_body.run = [m_body] := by
-          rcases m_body with ⟨r, out, run⟩
-          cases run with
-          | halt => unfold Frame.Run.spine; rfl
-          | _ => cases hf
-        rw [hsp1, List.mem_singleton] at hc
-        subst hc
-        exact absurd (finishNode_not_call hf) (by rw [isDoneCall_isCall hdone]; decide)
-      · exact ⟨hcall, spA, nxA, retNd, w', hspA, hnextA, hkindA, hvalA, hselA, hmW, hnxW, hqA, hf_ret, hretW, hretSp⟩
-  obtain ⟨_, spA, nxA, retNd, w', hspA, hnextA, hkindA, hvalA, hselA,
-    _, hnxA_w, hqA, hf_ret, hret_w, hret_spawn⟩ := hm_body_call
-  have hpend_ret : ∀ tok, pendingOf tok F.start.context (nodeSpawn retNd) = 0 := fun _ => by
-    rw [hret_spawn]; rfl
-  have hopen_ret : ∀ tok, openedAllow tok F.start.context (nodeSpawn retNd) = 0 := fun _ => by
-    rw [hret_spawn]; rfl
-  have hpend_after (c : Frame.Run.Node) (hc : c = m_body) (tok : Address) :
-      0 ≤ pendingOf tok F.start.context (startSpawnN (some c)) := by
-    subst hc
-    have := (pendingOf_and_openedAllow_afterDonate F.start.context hspA hkindA hvalA hselA).1 tok
-    unfold startSpawnN
-    dsimp only [Option.bind]
-    rw [this]
-  have hc_eq (c : Frame.Run.Node) (hmem : c ∈ Frame.Run.spine m_body.run) (hc_call : IsCallNode c = true) :
-      c = m_body := by
-    rw [spine_of_parentNext_some hnextA, List.mem_cons] at hmem
-    rcases hmem with rfl | hmem
-    · rfl
-    · exact False.elim (quietChain_after_noCall hqA hf_ret hmem hc_call)
-  rcases start with ⟨hp, _⟩ | ⟨c, hprev, _, hran, hnext⟩ | ⟨hprev, _, hdone⟩
-  · exact absurd hp hnot_entry
-  · have hc_eq_m := hc_eq c (hc_mem c hprev (isRanCall_isCallNode hran).1) (isRanCall_isCallNode hran).1
-    subst c
-    have hn_eq : n = nxA := Option.some.inj (hnext.symm.trans hnextA)
-    subst n
-    have hm_eq : m = retNd := segEndN_unique finish
-      (hqA.segEndN (by simp only [hf_ret, Bool.or_true]) (fun _ => finish_not_done hf_ret))
-    subst m
-    have hw_eq : WordsEq (nodeWorldN nxA) (nodeWorldN retNd) := by
-      have hweq : nodeWorldN nxA = nodeWorldN retNd := by
-        unfold nodeWorldN; rw [hnxA_w, hret_w]
-      rw [hweq]
-      exact WordsEq.refl _
-    exact quiet_segment_helper hw_eq (fun tok => by rw [hprev]; exact hpend_after m_body rfl tok)
-      hpend_ret hopen_ret fresh parse rel
-  · have hmem_m := hc_mem n hprev (isDoneCall_isCall hdone)
-    have hn_eq' : n = m_body := hc_eq n hmem_m (isDoneCall_isCall hdone)
-    subst n
-    have hm_eq : m = retNd :=
-      segEndN_unique finish (hqA.segEndN_done hdone hnextA (by simp only [hf_ret, Bool.or_true]))
-    subst m
-    have hkept := parentNext_done_keeps hdone hnextA (Or.inr code)
-    have hw_eq : WordsEq (nodeWorldN m_body) (nodeWorldN retNd) := by
-      have hnx_ret : nodeWorldN nxA = nodeWorldN retNd := by
-        unfold nodeWorldN; rw [hnxA_w, hret_w]
-      rw [← hnx_ret]
-      exact WordsEq.of_kept hkept
-    exact quiet_segment_helper hw_eq (fun tok => by rw [hprev]; exact hpend_after m_body rfl tok)
-      hpend_ret hopen_ret fresh parse rel
+    · exact ⟨c, hprev, hc_mem c hprev (isRanCall_isCallNode hran).1, Or.inl ⟨hran, hnext⟩⟩
+    · exact ⟨n, hprev, hc_mem n hprev (isDoneCall_isCall hdone), Or.inr ⟨hdone, rfl⟩⟩
+  obtain ⟨rfl, spA, hspA, hkindA, hvalA, hselA, hret_spawn, hw_eq⟩ :=
+    quietChain_after_words code c hc kind finish hafter
+  refine quiet_segment_helper hw_eq (fun tok => ?_) (fun _ => by rw [hret_spawn]; rfl)
+    (fun _ => by rw [hret_spawn]; rfl) fresh parse rel
+  have := (pendingOf_and_openedAllow_afterDonate F.start.context hspA hkindA hvalA hselA).1 tok
+  rw [hprev]
+  unfold startSpawnN
+  dsimp only [Option.bind]
+  rw [this]
+
+/-- Every call of a frame lies at or after its first call. -/
+private theorem firstCallNode_before_calls {F cB c : Frame.Run.Node} (hfc : firstCallNode F = some cB)
+    (hmem_cB : cB ∈ Frame.Run.spine F.run) (hm : c ∈ Frame.Run.spine F.run) (hcc : IsCallNode c = true) :
+    c ∈ Frame.Run.spine cB.run := by
+    obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hm
+    obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hmem_cB
+    by_cases hjk : j ≤ k
+    · exact spine_mem_drop F.run hj hk hjk
+    · exfalso
+      have hlt : k < j := by omega
+      unfold firstCallNode at hfc
+      obtain ⟨_, as, bs, hsp_eq, has⟩ := List.find?_eq_some_iff_append.mp hfc
+      have has_len : as.length = j := by
+        have hc : (Frame.Run.spine F.run)[as.length]? = some cB := by
+          rw [hsp_eq, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, List.getElem?_cons_zero]
+        exact spine_index_unique F.run hc hj
+      have hk' : k < as.length := by omega
+      have hx_as : c ∈ as := by
+        have h1 : (Frame.Run.spine F.run)[k]? = some as[k] := by
+          rw [hsp_eq, List.getElem?_append_left hk', List.getElem?_eq_getElem hk']
+        rw [← Option.some.inj (h1.symm.trans hk)]
+        exact List.getElem_mem hk'
+      have hb := has c hx_as
+      rw [hcc] at hb; cases hb
 
 private theorem selDonate_eq : selDonate = 0x234266d7 := by
   decide +kernel
@@ -1285,27 +1295,7 @@ theorem segmentRulesAt_donate {F : Frame.Run.Node}
     have hafter_m : DonateAfterOutcome m_body (outcome.worlds.choose_spec.choose) :=
       (outcome.worlds.choose_spec.choose_spec).2.2.2
     have hc_in_cB (c : Frame.Run.Node) (hm : c ∈ Frame.Run.spine F.run) (hcc : IsCallNode c = true) :
-        c ∈ Frame.Run.spine cB.run := by
-      obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hm
-      obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hmem_cB
-      by_cases hjk : j ≤ k
-      · exact spine_mem_drop F.run hj hk hjk
-      · exfalso
-        have hlt : k < j := by omega
-        unfold firstCallNode at hfc
-        obtain ⟨_, as, bs, hsp_eq, has⟩ := List.find?_eq_some_iff_append.mp hfc
-        have has_len : as.length = j := by
-          have hc : (Frame.Run.spine F.run)[as.length]? = some cB := by
-            rw [hsp_eq, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, List.getElem?_cons_zero]
-          exact spine_index_unique F.run hc hj
-        have hk' : k < as.length := by omega
-        have hx_as : c ∈ as := by
-          have h1 : (Frame.Run.spine F.run)[k]? = some as[k] := by
-            rw [hsp_eq, List.getElem?_append_left hk', List.getElem?_eq_getElem hk']
-          rw [← Option.some.inj (h1.symm.trans hk)]
-          exact List.getElem_mem hk'
-        have hb := has c hx_as
-        rw [hcc] at hb; cases hb
+        c ∈ Frame.Run.spine cB.run := firstCallNode_before_calls hfc hmem_cB hm hcc
     rcases start with ⟨hprev, hn⟩ | ⟨c, hprev, hmem, hran, hnext⟩ | ⟨hprev, hmem, hdone⟩
     · subst prev n
       have hm_eq : m = cB := segEndN_unique finish hsegF
@@ -1385,5 +1375,137 @@ theorem segmentRulesAt_donate {F : Frame.Run.Node}
           (Or.inr (Or.inr ⟨hprev, hmem, hdone⟩)) finish
           (fun c' hpc' hc_call => (Option.some.inj (hprev.symm.trans hpc')) ▸ hn_in_body)
           hafter_m fresh parse rel (by rw [hprev]; exact Option.some_ne_none _)
+
+/-- The donation body of another pool keeps what the growth reader reads of a listed pool. -/
+private theorem donate_body_reads {F n u m_body : Frame.Run.Node} {T : List Bytes} {k : PoolKey}
+    (frame : ManagerFrame F) (hw_eq : WordsEq (nodeWorldN n) (nodeWorldN u))
+    (hpoolPreT : poolPre (frameKey F) ∈ T) (apart : PreApart (T ++ constantPres)) (base : poolPre k ∈ T)
+    (other : poolPre k ≠ poolPre (frameKey F))
+    (outcome : DonateBodyAndAfterOutcome m_body F.start.context (nodeWorldN u)) :
+    RangeReadsKept T (nodeWorldN n) (nodeWorldN m_body) k := by
+  have hmgr : F.start.context.recipient = manager := eq_of_beq frame.runsAs
+  obtain ⟨wGrowth, wAfter157, hg, hwstate, _, hafter⟩ := outcome.worlds
+  rw [hmgr] at hg
+  have hmWorld : nodeWorldN m_body = wAfter157 := by
+    rcases hafter.branch with ⟨_, _, hw⟩ | ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hw, _⟩ <;> exact hw
+  refine .of_pool_record apart hpoolPreT base (fun s hs ne => ?_) (fun same => (other same).elim)
+  have after : sload manager (nodeWorldN m_body) s = sload manager wGrowth s := by
+    unfold sload
+    rw [hmWorld, hwstate]
+  rw [after, donationGrowth_persistent_other hg hs (ne 1 (by decide)) (ne 2 (by decide))]
+  exact hw_eq.1 s
+
+/-- A donation moves only its own pool's two global growth words, in its update segment: every
+other segment, and every segment of a donation to another pool, keeps the fee growth inside
+every listed range. -/
+theorem growthFrameAt_donate {F : Frame.Run.Node}
+    (sel : calldataSelector F.start.context.calldata = 0x234266d7) : GrowthFrameAt F := by
+  intro S prev n m G frame finished _ sized start finish prior code apart _ _ key r side hnot _ base lo hi _ _ _ _
+  have hsel_eq : calldataSelector F.start.context.calldata = selDonate := sel.trans selDonate_eq.symm
+  suffices reads : RangeReadsKept (S ++ segPreN n m) (nodeWorldN n) (nodeWorldN m) key from
+    reads.growth side (List.mem_append_left _ lo) (List.mem_append_left _ hi)
+  have baseT : poolPre key ∈ S ++ segPreN n m := List.mem_append_left _ base
+  have quiet (words : WordsEq (nodeWorldN n) (nodeWorldN m)) :
+      RangeReadsKept (S ++ segPreN n m) (nodeWorldN n) (nodeWorldN m) key :=
+    (RangeWordsKept.of_sload words.1).reads baseT
+  have other (upd : IsUpdateStart F selBeforeDonate prev n) : poolPre key ≠ poolPre (frameKey F) :=
+    fun same => hnot ⟨(poolPre_id_eq same).symm, Or.inr ⟨hsel_eq, upd⟩⟩
+  obtain ⟨_, _, _, hnoCF_F, hhash_F, ⟨nxF, hnext_F, _, hw_nxF⟩, _⟩ :=
+    donate_frame_segments frame finished hsel_eq frame.noStateGas
+  obtain ⟨_, _, u, m_body, hupd, hnoCF_u, hq_body, outcome, hbranch, _, _⟩ :=
+    donate_updateNode_world_eq frame finished hsel_eq frame.noStateGas
+  have hle_mu : (Frame.Run.spine m_body.run).length ≤ (Frame.Run.spine u.run).length :=
+    quietChain_length_le hq_body
+  have hafter_m : DonateAfterOutcome m_body (outcome.worlds.choose_spec.choose) :=
+    (outcome.worlds.choose_spec.choose_spec).2.2.2
+  rcases hbranch with ⟨hbc_none, hw_u, _, hpoolPre_u⟩ |
+    ⟨cB, spB, hookOutB, gasB, sgB, subB, trailB, hbc_some, hcall_cB, _, hnext_cB,
+      _, _, _, _, hw_cB, _, _, hpoolPre_cB⟩
+  · have hu_next : F.parentNext = some u := by
+      unfold updateNode at hupd
+      rw [hbc_none] at hupd
+      exact hupd
+    have hq_F : QuietChain F m_body := QuietChain.step hnoCF_F hu_next hq_body
+    have hseg_eq : segPreN F m_body = segPreN u m_body :=
+      segPreN_quiet_step_eq hu_next hhash_F hle_mu
+    have hw_Fu : WordsEq (nodeWorldN F) (nodeWorldN u) := by
+      have hweq : nodeWorldN F = nodeWorldN u := by
+        have hnx : u = nxF := Option.some.inj (hu_next.symm.trans hnext_F)
+        rw [hnx, hw_nxF]
+      rw [hweq]
+      exact WordsEq.refl _
+    rcases start with ⟨hprev, hn⟩ | ⟨c, hprev, hmem, hran, hnext⟩ | ⟨hprev, hmem, hdone⟩
+    · subst prev n
+      have hm_eq' : m = m_body := segEndN_unique finish
+        (hq_F.segEndN hafter_m.isCF (fun he => noCF_not_doneCall (he ▸ hnoCF_F)))
+      subst m
+      have upd : IsUpdateStart F selBeforeDonate none F := by
+        unfold IsUpdateStart
+        rw [hbc_none]
+        exact ⟨rfl, rfl⟩
+      exact donate_body_reads frame hw_Fu (List.mem_append_right _ (hseg_eq ▸ hpoolPre_u)) apart baseT
+        (other upd) outcome
+    · obtain ⟨_, _, _, _, _, _, _, words⟩ := quietChain_after_words code c
+        (quietChain_noCall_in hq_F hmem (isRanCall_isCallNode hran).1) (Or.inl ⟨hran, hnext⟩) finish hafter_m
+      exact quiet words
+    · obtain ⟨_, _, _, _, _, _, _, words⟩ := quietChain_after_words code n
+        (quietChain_noCall_in hq_F hmem (isDoneCall_isCall hdone)) (Or.inr ⟨hdone, rfl⟩) finish hafter_m
+      exact quiet words
+  · obtain ⟨hfc, hmem_cB⟩ := firstCallNode_of_beforeCall hbc_some
+    have hsegF : SegEndN F cB := firstCallNode_segEndN hfc (noCF_not_call hnoCF_F)
+    rcases start with ⟨hprev, hn⟩ | ⟨c, hprev, hmem, hran, hnext⟩ | ⟨hprev, hmem, hdone⟩
+    · subst prev n
+      have hm_eq : m = cB := segEndN_unique finish hsegF
+      subst m
+      apply quiet
+      have hweq : nodeWorldN F = nodeWorldN cB := by
+        unfold nodeWorldN; exact hw_cB.symm
+      rw [hweq]
+      exact WordsEq.refl _
+    · have hc_cB := firstCallNode_before_calls hfc hmem_cB hmem (isRanCall_isCallNode hran).1
+      by_cases hceq : c = cB
+      · subst hceq
+        have hn_eq : n = u := Option.some.inj (hnext.symm.trans hnext_cB)
+        subst n
+        have hm_eq : m = m_body := segEndN_unique finish
+          (hq_body.segEndN hafter_m.isCF (fun he => noCF_not_doneCall (he ▸ hnoCF_u)))
+        subst m
+        have hprior := priorFrameHashes_segPreN_call hmem_cB hnext_cB prior
+        have upd : IsUpdateStart F selBeforeDonate prev u := by
+          unfold IsUpdateStart
+          rw [hbc_some]
+          dsimp only
+          rw [if_pos hran]
+          exact ⟨hprev, hnext_cB⟩
+        exact donate_body_reads frame (WordsEq.refl _) (List.mem_append_left _ (hprior _ hpoolPre_cB)) apart
+          baseT (other upd) outcome
+      · obtain ⟨_, _, _, _, _, _, _, words⟩ := quietChain_after_words code c
+          (quietChain_noCall_in hq_body (spine_mem_of_parentNext hnext_cB hc_cB hceq)
+            (isRanCall_isCallNode hran).1) (Or.inl ⟨hran, hnext⟩) finish hafter_m
+        exact quiet words
+    · have hnc_cB := firstCallNode_before_calls hfc hmem_cB hmem (isDoneCall_isCall hdone)
+      by_cases hneq : n = cB
+      · subst n
+        have hm_eq : m = m_body := segEndN_unique finish
+          (hq_body.segEndN_done hdone hnext_cB hafter_m.isCF)
+        subst m
+        have hkept := parentNext_done_keeps hdone hnext_cB (Or.inr code)
+        have hprior := priorFrameHashes_segPreN_done hmem_cB hcall_cB prior
+        have notRan : IsRanCall cB = false := by
+          unfold IsRanCall
+          unfold IsDoneCall at hdone
+          cases hh : cB.head <;> first | rfl | (rw [hh] at hdone; cases hdone)
+        have upd : IsUpdateStart F selBeforeDonate prev cB := by
+          unfold IsUpdateStart
+          rw [hbc_some]
+          dsimp only
+          rw [if_neg (Bool.eq_false_iff.mp notRan)]
+          exact ⟨hprev, rfl⟩
+        exact donate_body_reads frame (WordsEq.of_kept hkept) (List.mem_append_left _ (hprior _ hpoolPre_cB))
+          apart baseT (other upd) outcome
+      · obtain ⟨_, _, _, _, _, _, _, words⟩ := quietChain_after_words code n
+          (quietChain_noCall_in hq_body (spine_mem_of_parentNext hnext_cB hnc_cB hneq)
+            (isDoneCall_isCall hdone)) (Or.inr ⟨hdone, rfl⟩) finish hafter_m
+        exact quiet words
 
 end Blanc.V4.Proof
