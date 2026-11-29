@@ -151,31 +151,47 @@ private theorem packAmountPair (q : SwapParams) (specified calculated : U256) :
 
 
 
+/-- The next tick of a step is clamped to the tick range, so it is an `int24`. -/
+theorem stepTickNext_width (v : PoolView) (q : SwapParams) (s : SwapState) : InI 24 (stepTickNext v q s) := by
+  unfold stepTickNext InI
+  dsimp only
+  split
+  · decide
+  · split
+    · decide
+    · constructor <;> omega
+
 /-- The write set of an internal swap. The direction selects one global growth
-word. Each other potential write is one of two growth words of a hashed tick. -/
+word. Each other potential write is one of two growth words of a hashed `int24` tick. -/
 def SwapStoreKey (S : List Bytes) (key : V4.PoolKey) (q : SwapParams) (k : U256) : Prop :=
   k ∈ [liftBase key, liftBase key + 3, liftBase key + (if q.zeroForOne then 1 else 2)] ∨
-    ∃ t, V4.tickPre key t ∈ S ∧
+    ∃ t, InI 24 t ∧ V4.tickPre key t ∈ S ∧
       (k = tickWord (liftBase key) (wordOfInt t) 1 ∨ k = tickWord (liftBase key) (wordOfInt t) 2)
 
-/-- The caller's world outside the swap's writes. -/
+/-- The caller's world outside the swap's writes, and the two fee fields of the pool's first
+word, which the swap writes back as it read them. -/
 structure SwapCoreFrame (S : List Bytes) (key : V4.PoolKey) (q : SwapParams) (W W' : Jaune.World) : Prop where
   transient : W'.transientStorage = W.transientStorage
   others : ∀ a, a ≠ V4.manager → Jaune.State.get W'.state a = Jaune.State.get W.state a
   storage : ∀ j, ¬ SwapStoreKey S key q j → sget W' V4.manager j = sget W V4.manager j
+  protocolFee : V4.protocolFee W' key = V4.protocolFee W key
+  lpFee : V4.lpFee W' key = V4.lpFee W key
 
 private theorem swapCoreFrameOfLoop {S : List Bytes} {key : V4.PoolKey} {q : SwapParams} {v : PoolView}
     {W W1 W2 : Jaune.World} {pf sf : Nat} {s s' : SwapState} {slot : U256}
     (loop : LoopWorldFrame V4.manager (liftBase key) v q pf sf s W W1)
     (exit : SwapExitStorage W1 W2 V4.manager (liftBase key) slot q s')
+    (initial : slot = liftWord W (liftBase key))
     (touched : ∀ st, LoopReach v q pf sf s st → CrossingIteration v q sf st →
       V4.tickPre key (stepTickNext v q st) ∈ S) : SwapCoreFrame S key q W W2 := by
   refine ⟨exit.frame.transient.trans loop.transient,
-    fun a ha => (exit.frame.others a ha).trans (loop.others a ha), fun j hj => ?_⟩
+    fun a ha => (exit.frame.others a ha).trans (loop.others a ha), fun j hj => ?_,
+    (protocolFee_eq W2 key).trans (exit.protocolFee.trans (initial ▸ (protocolFee_eq W key).symm)),
+    (lpFee_eq W2 key).trans (exit.lpFee.trans (initial ▸ (lpFee_eq W key).symm))⟩
   refine (exit.frame.storage j (fun h => hj (Or.inl h))).trans (loop.storage j ?_)
   intro st hr hcr hk
   apply hj
-  refine Or.inr ⟨_, touched st hr hcr, ?_⟩
+  refine Or.inr ⟨_, stepTickNext_width v q st, touched st hr hcr, ?_⟩
   simpa only [stepWrites, List.mem_cons, List.not_mem_nil, or_false] using hk
 
 /-- Memory after an internal swap. A zero return has the initialized result
@@ -280,7 +296,7 @@ private theorem poolSwap_walk [origin : SpineOrigin] {nd : Frame.Run.Node} {endN
   · intro nx fee he hc hst hm hw sf zero model
     let res : SwapResult := ⟨V4.poolView W key,(0,0),0,sf,[]⟩
     refine k nx W res fee 0 he hc ?_ hw (Or.inl hm) rfl rfl model (SwapCoreReads.initial _ _ _)
-      (fun _ h => absurd rfl h) ⟨rfl, fun _ _ => rfl, fun _ _ => rfl⟩ (.zero zero)
+      (fun _ h => absurd rfl h) ⟨rfl, fun _ _ => rfl, fun _ _ => rfl, rfl, rfl⟩ (.zero zero)
     have hz : swapDeltaWord (0,0) = 0 := by decide +kernel
     simpa only [res,hz] using hst
   · intro nx fee pf lp hs hc v q sf dir stepPtr growth N hst hm hw rel fees hsf guard hn bounds
@@ -299,7 +315,7 @@ private theorem poolSwap_walk [origin : SpineOrigin] {nd : Frame.Run.Node} {endN
       hs hc hst hm hw rel hs1 hs2 hsf hlim (swapInitialFuel v M params vt1 vt2) hashes
       (fun st hr hgo => by rw [bitmapPreAt_liftBase]; exact (hb st hr).1 hgo)
       (fun st hr hcr => by rw [tickPreAt_liftBase]; exact (hb st hr).2 hcr)
-      (fun st _ _ hin w h hk => store w h (Or.inr ⟨_, tickPreAt_liftBase key _ ▸ hin, hk⟩)) ?_
+      (fun st _ _ hin w h hk => store w h (Or.inr ⟨_, stepTickNext_width v q st, tickPreAt_liftBase key _ ▸ hin, hk⟩)) ?_
     intro nx M' W' s rem calculated protocol hs hc hst hm hw loop hR kept frame changed readSet _
     have tickMem (st : SwapState) (hr : LoopReach v q pf.toNat sf (swapInitialState v q) st)
         (hcr : CrossingIteration v q sf st) : V4.tickPre key (stepTickNext v q st) ∈ S :=
@@ -314,7 +330,7 @@ private theorem poolSwap_walk [origin : SpineOrigin] {nd : Frame.Run.Node} {endN
     rw [← hR.calculated] at hmodel
     rw [ha] at frame exit hR
     refine k nx W'' res fee protocol he hc ?_ hw (Or.inr ?_) rfl hR.atp hmodel
-      (swapFinalReads hashes hR.storage exit) ?_ (swapCoreFrameOfLoop frame exit tickMem) ?_
+      (swapFinalReads hashes hR.storage exit) ?_ (swapCoreFrameOfLoop frame exit rfl tickMem) ?_
     · change _ = ptr :: fee :: protocol :: swapDeltaWord (swapAmountPair q specified.toInt calculated.toInt) :: rest
       rw [packAmountPair]; exact hst
     · exact fun j hj => (hm j).trans (kept j hj)
