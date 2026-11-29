@@ -1299,6 +1299,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.HistoryKeepsPrice",
     "Uniswap.V4.Proof.PriorStartsWalk",
     "Uniswap.V4.Proof.SolvencyWalks",
+    "Uniswap.V4.Proof.V4Headlines",
     "Uniswap.V4.Proof.SegmentParseInput",
     "Uniswap.V4.Proof.SegmentParseInputClaim",
     "Uniswap.V4.Proof.SegmentPriorHashes",
