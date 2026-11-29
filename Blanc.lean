@@ -392,6 +392,7 @@ import Blanc.Uniswap.V4.Proof.Interface
 import Blanc.Uniswap.V4.Proof.LiquidityPostings
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityCharge
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityGhost
+import Blanc.Uniswap.V4.Proof.ModifyLiquidityJoinRel
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityPositionRefine
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityRefines
 import Blanc.Uniswap.V4.Proof.ModifyLiquiditySlots

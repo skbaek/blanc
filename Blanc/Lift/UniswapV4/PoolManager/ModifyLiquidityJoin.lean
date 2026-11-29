@@ -18,7 +18,7 @@ open Jaune Blanc.Lift Blanc.Chain
 /-- The state at the delta join `t_179e_c21`, with the world footprint from the shared entry
 `ne`: the position record step to `nf`'s world, the fees owed to `Wf`, on a negative change the
 two conditional tick clears to `Wc` (otherwise `Wc = Wf`), and the principal amounts with the pool
-liquidity update to `nj`'s world. -/
+liquidity update to `nj`'s world. The change is the calldata's, and the frame skips the before hook. -/
 structure LiquidityJoinAt (F ne nf nj : Frame.Run.Node) (pool : V4.PoolKey) (p : ModifyLiquidityParams)
     (off len liq c0 c1 x y z pd : U256) (Wf Wc : World) : Prop where
   record : PositionRecordAt F ne nf pool p off len liq
@@ -44,6 +44,9 @@ structure LiquidityJoinAt (F ne nf nj : Frame.Run.Node) (pool : V4.PoolKey) (p :
         (keccakBytes (V4.tickPre pool p.tickUpper.toInt))) grossU) p.tickUpper Wl Wc)
   kept : ¬ p.liquidityDelta.toInt < 0 → Wc = Wf
   amounts : AmountsAt V4.manager (liftBase pool) p.tickLower p.tickUpper p.liquidityDelta pd Wc nj.start.state.world
+  params : p = liquidityInputParams F.start.context.calldata
+  skip : (V4.Proof.frameKey F).hooks = F.start.context.caller ∨ (calldataWord F.start.context.calldata 132).and
+    (liquidityBeforeFlag (liquidityInputParams F.start.context.calldata).liquidityDelta) = 0
 
 /-- On a nonzero change, the tick-clearing flags in the temporary record are the two flip flags. -/
 theorem TicksWrittenAt.flags {F nU ne nf : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams}
@@ -110,7 +113,8 @@ theorem manager_modifyLiquidity_join {F m : Frame.Run.Node}
       (Memory.wordAt_eq_of_agreeOn_off (agree 0x100) (by decide) (by decide)).trans baseF
     rw [b128, manager] at amounts
     exact ⟨ne, nf, nj, off, len, liq, c0, c1, x, y, z, pd, n1.start.state.world, Wc, rec, pre, run, cx, st,
-      fun hi => Memory.agreeOn_of_byteEq_left mem (agree hi), feesAt, zeroW, written', kept', amounts⟩
+      fun hi => Memory.agreeOn_of_byteEq_left mem (agree hi), feesAt, zeroW, written', kept', amounts, rfl,
+      skip⟩
   cases neg
   · refine amountsFrom run cx st mem rfl (fun _ => Memory.agreeOn_of_byteEq (Memory.ByteEq.refl M)) ?_ (fun _ => rfl)
     intro change
