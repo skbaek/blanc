@@ -386,6 +386,8 @@ import Blanc.Uniswap.V4.Proof.F2Integrity
 import Blanc.Uniswap.V4.Proof.F7CallerPost
 import Blanc.Uniswap.V4.Proof.F7CallerPosting
 import Blanc.Uniswap.V4.Proof.F7ExactStatement
+import Blanc.Uniswap.V4.Proof.F7HookPosting
+import Blanc.Uniswap.V4.Proof.F7Places
 import Blanc.Uniswap.V4.Proof.FeeAccrual
 import Blanc.Uniswap.V4.Proof.FeeAccrualFacts
 import Blanc.Uniswap.V4.Proof.FeeAccrualHistory

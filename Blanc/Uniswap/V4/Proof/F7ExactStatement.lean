@@ -85,7 +85,12 @@ this outcome is the account that calls the manager"), the calldata's key `frameK
   it is what makes the fees read at the update world equal those the contract reads after it
   initialises the ticks), the prior hashes and price, fresh and parsed words reading zero, and
   hash separation over the frame's hashes from the update segment's start to its end
-  (`PreApart`, which also keeps the delta slots apart in the tail).
+  (`PreApart`, which also keeps the delta slots apart in the tail). The separation list also
+  names the four delta cells conjuncts 3 and 5 read (the caller's and the hook's, in each of the
+  key's currencies): when one half of a delta is zero, `_accountDelta` returns before hashing that
+  cell, so the frame need not hash it, yet the posting is read there; without these four the
+  read cell could share a slot with a cell the frame writes, and conjuncts 3 and 5 would not
+  follow.
 * *`hookMayAdjust`.* Draft 5: "the hook's address has the return-delta bit for this direction
   and the caller is not the hook". The manager also needs the after-liquidity bit to make the
   call at all (`Hooks.afterModifyLiquidity`); for a pool that `initialize` accepted the
@@ -222,7 +227,8 @@ def hookPosted (F : Frame.Run.Node) (i : Fin 2) : Int :=
 of the manager whose calldata selects `modifyLiquidity`, with its update segment `n … m`
 (`IsUpdateStart` for the direction's before-callback) and its last node `last`, under the update
 segment's premises (the ghost `G` related to the world at `n` over `S`, prior hashes and price,
-fresh and parsed words zero, hash separation from `n` to the frame's end): the update node `u`
+fresh and parsed words zero, hash separation from `n` to the frame's end together with the four
+delta cells the postings are read at): the update node `u`
 exists, `m` is the updated node, and on each side `i`, with `key`, `p`, `d` the call's key,
 position and asked change, `wu`, `wm` the update and updated worlds and `c` the side's currency,
 the module doc's conjuncts 1 to 8 hold, in that order. -/
@@ -233,7 +239,10 @@ def F7Statement : Prop :=
     managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda →
     IsUpdateStart F (liquidityBeforeSel F) prev n → SegEndN n m → finalNode F = some last →
     PriorFrameHashes F n S → PriorKeepsPrice F n S →
-    PreApart (S ++ segPreN n last ++ constantPres) →
+    PreApart (S ++ segPreN n last ++
+      [deltaPre F.start.context.caller (frameKey F).currency0, deltaPre F.start.context.caller (frameKey F).currency1,
+        deltaPre (frameKey F).hooks (frameKey F).currency0, deltaPre (frameKey F).hooks (frameKey F).currency1] ++
+      constantPres) →
     FreshZero S (segPreN n m) (nodeWorldN n) →
     ParseZero S (S ++ segPreN n m) (nodeWorldN n) →
     RelOn S (nodeWorldN n) G →

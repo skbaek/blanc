@@ -1359,6 +1359,8 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.F7ExactStatement",
     "Uniswap.V4.Proof.F7CallerPost",
     "Uniswap.V4.Proof.F7CallerPosting",
+    "Uniswap.V4.Proof.F7HookPosting",
+    "Uniswap.V4.Proof.F7Places",
     "Uniswap.V4.Proof.SegmentSwap",
     "Uniswap.V4.Proof.SegmentSwapRules",
     "Uniswap.V4.Proof.SegmentSwapAssembly",
