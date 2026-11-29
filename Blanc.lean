@@ -374,6 +374,8 @@ import Blanc.Uniswap.V4.Proof.EtherNextInner
 import Blanc.Uniswap.V4.Proof.EtherNextOuter
 import Blanc.Uniswap.V4.Proof.EtherNextRoot
 import Blanc.Uniswap.V4.Proof.F2Integrity
+import Blanc.Uniswap.V4.Proof.F7ExactReturn
+import Blanc.Uniswap.V4.Proof.F7ExactStatement
 import Blanc.Uniswap.V4.Proof.FeeAccrual
 import Blanc.Uniswap.V4.Proof.FeeAccrualFacts
 import Blanc.Uniswap.V4.Proof.FeeAccrualHistory
