@@ -55,4 +55,9 @@ theorem fees_accrue_of_resume
     (segments : SegmentRulesDone) : v4_fees_accrue :=
   fees_accrue_of_modify (fun F sel => growthFrameAt_modifyCase_of (resume F sel) sel) segments
 
+/-- **Fee accrual from the completed segment accounting**: every selector's growth frame is
+proved, `modifyLiquidity`'s by `growthFrameAt_modifyCase`. -/
+theorem fees_accrue_of_segments (segments : SegmentRulesDone) : v4_fees_accrue :=
+  fees_accrue_of_modify growthFrameAt_modifyCase segments
+
 end Blanc.V4.Proof
