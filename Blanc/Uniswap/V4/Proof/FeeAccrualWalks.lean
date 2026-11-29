@@ -4,6 +4,7 @@ import Blanc.Uniswap.V4.Proof.DonateReadback
 import Blanc.Uniswap.V4.Proof.SwapEndpoint
 import Blanc.Uniswap.V4.Proof.GrowthFrame
 import Blanc.Uniswap.V4.Proof.GrowthFrameSwap
+import Blanc.Uniswap.V4.Proof.GrowthFrameModify
 
 /-! Fee accrual from deployed manager segment accounting and fee updates. -/
 
@@ -44,5 +45,14 @@ theorem fees_accrue_of_modify
       GrowthFrameAt F)
     (segments : SegmentRulesDone) : v4_fees_accrue :=
   fees_accrue_of_swap_modify growthFrameAt_swapCase modifyCase segments
+
+/-- Fee accrual from the completed segment accounting and the resumed segments of a
+`modifyLiquidity` frame whose before hook runs (`ModifyLiquidityResumeGrowth`); every other
+segment of every selector has its growth frame (`growthFrameAt_modifyCase_of`). -/
+theorem fees_accrue_of_resume
+    (resume : ∀ F : Frame.Run.Node, managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda →
+      ModifyLiquidityResumeGrowth F)
+    (segments : SegmentRulesDone) : v4_fees_accrue :=
+  fees_accrue_of_modify (fun F sel => growthFrameAt_modifyCase_of (resume F sel) sel) segments
 
 end Blanc.V4.Proof
