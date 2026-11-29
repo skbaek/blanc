@@ -496,7 +496,7 @@ body's store refinement (`ModifyLiquidityRefines`) and the segments after an ena
 theorem segmentRulesAt_modifyLiquidity_of {F : Frame.Run.Node} (refine : ModifyLiquidityRefines)
     (resume : ModifyLiquidityResumeRules F)
     (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda) : SegmentRulesAt F := by
-  intro S prev n m G frame finished static sized start finish prior keep keepPrice starts code apart fresh parse rel
+  intro S prev n m G frame finished static sized start finish prior keep keepPrice starts _ code apart fresh parse rel
   have member : m ∈ Frame.Run.spine F.run := mem_spine_trans start.mem finish.1
   obtain ⟨_, _, _, skipped | ⟨other, enabled, _⟩⟩ :=
     manager_modifyLiquidity_firstChild frame finished sized sel member finish.2.1

@@ -217,7 +217,7 @@ private theorem unlock_segment_words {F n m : Frame.Run.Node} {prev : Option Fra
 /-- Every segment of the deployed manager's public `unlock` obeys the accounting rule. -/
 theorem segmentRulesAt_unlock {F : Frame.Run.Node}
     (sel : managerSelectorWord F.start.context = Nat.toU256 0x48c89491) : SegmentRulesAt F := by
-  intro S prev n m G frame fin _ sized start finish _ _ _ _ code apart fresh parse related
+  intro S prev n m G frame fin _ sized start finish _ _ _ _ _ code apart fresh parse related
   obtain ⟨lock, words, relock, startSp, pending, allowance⟩ :=
     unlock_segment_words sel frame fin sized start finish code
   exact unlock_words_segment words apart fresh parse related lock relock startSp pending allowance

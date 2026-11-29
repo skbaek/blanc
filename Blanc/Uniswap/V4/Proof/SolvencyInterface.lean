@@ -1,3 +1,4 @@
+import Blanc.Chain.Recipients
 import Blanc.Uniswap.V4.Proof.StoreOrigin
 
 /-!
@@ -55,6 +56,10 @@ It restates `Interface.lean`'s `SegmentRules` as `SegmentRulesAt`. The restateme
    writes a price (`initializeOb`'s `sstore` clause); a pool with equal currencies would let a
    swap post both sides to one currency while `pendingAmount` counts one. Decided by the WSL master
    on 2026-11-29.
+10. **The frame's recipient is protected or its code empty** (`RecipientOK F.start`). `ManagerFrame`
+   says nothing about the world at the frame's start, and `swap` needs the manager protected at a
+   `beforeSwap` call that finishes at entry. The history proves it for every visit
+   (`history_recipients`). Decided by the WSL master on 2026-11-29.
 
 The items above were accepted by the master on 2026-11-28 and 2026-11-29: items 1 to 3 in reports
 `proof/hist-d` and `proof/hist-d2`, items 4 and 5 in the Mac's history commits `75e11e08`, `faf8a779`,
@@ -260,7 +265,7 @@ def SegmentRulesAt (F : Frame.Run.Node) : Prop :=
     ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
     SegStartDone F prev n → SegEndN n m →
     PriorFrameHashes F n S → PriorCallsKeepUnlocked F prev n → PriorKeepsPrice F n S →
-    PriorStartsRelated F n →
+    PriorStartsRelated F n → RecipientOK F.start →
     ((nodeWorldN n).state.get manager).code.size ≠ 0 →
     PreApart (S ++ segPreN n m ++ constantPres) →
     FreshZero S (segPreN n m) (nodeWorldN n) →

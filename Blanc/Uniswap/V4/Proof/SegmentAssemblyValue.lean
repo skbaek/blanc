@@ -90,7 +90,8 @@ theorem LocatedSegment.tokenStep {hist : History} {p q a b entry : hist.Place} {
     (hcode : ManagerCoded hist b) : SolvInvToken hist c p L b := by
   obtain ⟨frame, finish, static, sized⟩ := h.frameFacts hr walk.1
   exact segment_token rules frame finish static sized h.start h.finish hr hpa hbq hhash h.link h.priorSpineHashes
-    (h.priorCallsKeepUnlocked hr hhash hbq) keepPrice starts inv
+    (h.priorCallsKeepUnlocked hr hhash hbq) keepPrice starts
+    (history_recipients hist entry v h.entryVisit) inv
     (h.unposted hab hka (walk.2.1 _ frame) c.addr (fun w => c.balance w manager) c.addr)
     (h.tokenFall hpa hab hbq honest) (h.tokenReply hpa hab hbq hka honest) hlocks hcode
 
@@ -105,7 +106,8 @@ theorem LocatedSegment.etherStep {hist : History} {p q a b entry : hist.Place} {
     SolvInvEther hist p L b := by
   obtain ⟨frame, finish, static, sized⟩ := h.frameFacts hr walk.1
   exact segment_ether rules frame finish static sized h.start h.finish hr hpa hbq hhash h.link h.priorSpineHashes
-    (h.priorCallsKeepUnlocked hr hhash hbq) keepPrice starts inv
+    (h.priorCallsKeepUnlocked hr hhash hbq) keepPrice starts
+    (history_recipients hist entry v h.entryVisit) inv
     (h.unposted hab hka (walk.2.1 _ frame) 0 etherBalance 0) (le_of_eq (h.etherEnd hab)) h.etherCredit
     (h.etherBalanceBound hpa hbelow) hlocks hcode
 
