@@ -2865,6 +2865,15 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   sited in a frame running as the rooted contract (`ScanQuietStatement`).
 - [`Blanc/Chain/ScanFramesFacts.lean`](../Blanc/Chain/ScanFramesFacts.lean): their proofs,
   `scan_frames` and `scan_quiet`, through the shape scan (`FScan`, `fstep`, `foldl_shape`).
+- [`Blanc/Chain/ScanRootedSites.lean`](../Blanc/Chain/ScanRootedSites.lean): after a rooted
+  place, a scan entry sited in a frame running as the rooted contract was opened after the root
+  (`scan_rooted_sites`); every entry carries an allowance exactly when it is a transfer since the
+  start (`AllowsFit`, `scanBefore_fit`), so an open such transfer has an innermost allowance
+  (`innermostAllow_of_mem`).
+- [`Blanc/Chain/ScanRollback.lean`](../Blanc/Chain/ScanRollback.lean): every undoing of a history
+  returns the persistent storage of an earlier point, with only unkept points between
+  (`history_rollback`, `RollbackFrom`); an undone return boundary follows its call's visit and the
+  child's unkept events (`exit_rollback`, `exit_point_storage`).
 - [`Blanc/Chain/SpineNodes.lean`](../Blanc/Chain/SpineNodes.lean): a spine node's own spine is
   the frame's spine dropped at its index (`spine_drop`, `spine_drop_length`), so spine nodes are
   pairwise distinct (`spine_index_unique`) and a node of a spine node's spine sits at a later index
