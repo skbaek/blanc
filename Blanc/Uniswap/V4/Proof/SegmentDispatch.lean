@@ -86,7 +86,7 @@ theorem segmentRules_of_remaining
     (remaining : ∀ F : Frame.Run.Node, ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
       managerSelectorWord F.start.context ∈ remainingSegmentSelectors → SegmentRulesAt F) :
     SegmentRulesDone := by
-  intro F S prev n m G frame ok static sized start stop prior keep code apart fresh parse related
+  intro F S prev n m G frame ok static sized start stop prior keep keepPrice code apart fresh parse related
   have covered : SegmentRulesAt F := by
     by_cases closed : selectorClosed (managerSelectorWord F.start.context) = true
     · exact rules_of_closed closed
@@ -95,6 +95,6 @@ theorem segmentRules_of_remaining
       cases h : selectorClosed (managerSelectorWord F.start.context) with
       | false => rfl
       | true => exact (closed h).elim
-  exact covered S prev n m G frame ok static sized start stop prior keep code apart fresh parse related
+  exact covered S prev n m G frame ok static sized start stop prior keep keepPrice code apart fresh parse related
 
 end Blanc.V4.Proof

@@ -1421,7 +1421,8 @@ private theorem segmentEffect_update_initPool {S : List Bytes} {F : Frame.Run.No
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (hpot_ext : ∀ i : Fin 2, (extendGhost S G key).potential i = 0)
-    (hpot_pool : ∀ i : Fin 2, pool.potential i = 0) :
+    (hpot_pool : ∀ i : Fin 2, pool.potential i = 0)
+    (hsqrt0 : sqrtPrice (nodeWorldN n) key = 0) :
     SegmentEffectStatic F S prev n m G (Function.update (extendGhost S G) key pool) := by
   have hf : FreshIn S (S ++ segPreN n m) (nodeWorldN n) := fun x hx hS =>
     fresh x ((List.mem_append.mp hx).resolve_left hS) hS
@@ -1441,7 +1442,7 @@ private theorem segmentEffect_update_initPool {S : List Bytes} {F : Frame.Run.No
     unfold Locked; rw [htr_eq]
   obtain ⟨hinc, hpend, hallow⟩ := init_end_call_charges hh hstart hend
   have hbook := book_update_initPool apart hkey_base hother htr fresh parse hpot_ext hpot_pool
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro c
     rw [hbook c, hpend c, hallow c]
     have hi : (0 : ℚ) ≤ (pendingOf c F.start.context (startSpawnN prev) : ℚ) := by
@@ -1473,6 +1474,11 @@ private theorem segmentEffect_update_initPool {S : List Bytes} {F : Frame.Run.No
   · intro k hk hnso
     exact hother k hk fun hbase => hnso (Or.inr ⟨poolPre key, hkey_base, 0, by decide,
       by rw [hbase, poolBase, hashSlot_zero_eq_keccakN], StorePreOrigin.pool key.idPre hkey_id⟩)
+  · intro key' _ hne
+    by_cases hb : poolBase key' = poolBase key
+    · exact (hne (by unfold sqrtPrice slot0; rw [hb]; exact hsqrt0)).elim
+    · unfold sqrtPrice slot0 at hne ⊢
+      rwa [hother (poolBase key') (hashSlot_lt _ _) hb]
 
 /-- **Segment theorem for `PoolManager.initialize`**: every segment of `initialize` keeps `RelOn`
 and does what `SegmentEffectStatic` says. -/
@@ -1530,13 +1536,13 @@ theorem initialize_segmentRules {F : Frame.Run.Node}
     · exact relOn_update_initPool apart hkey_id_ext hkey_base_ext hother fresh parse related
         hsqrt0_n hpool_inv hsp_m htk_m hpf_m hlp_m hts_m hpl_liq hpl_g0 hpl_g1 hpl_ticks hpl_pos
     · exact segmentEffect_update_initPool hh start finish apart hkey_id_ext hkey_base_ext
-        hother htr fresh parse hpot_ext hpot_pool
+        hother htr fresh parse hpot_ext hpot_pool hsqrt0_n
 
 /-- Every finished `PoolManager.initialize(PoolKey,uint160)` frame (`0x6276cbbe`) satisfies
 `SegmentRulesAt F`. -/
 theorem segmentRulesAt_initialize {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x6276cbbe) : SegmentRulesAt F :=
-  fun S prev n m G frame finished staticKept sized start finish prior _ code apart fresh parse related =>
+  fun S prev n m G frame finished staticKept sized start finish prior _ _ code apart fresh parse related =>
     initialize_segmentRules selector S prev n m G frame finished staticKept sized start finish
       prior code apart fresh parse related
 

@@ -646,7 +646,7 @@ private theorem preCall_collectFees_segment {F m : Frame.Run.Node} {S : List Byt
   obtain ⟨sp, hsp, _⟩ := data.spawn
   have hpend := collectFees_call_pending_zero data rfl hsp
   obtain ⟨hallow_le, hallow_ne⟩ := collectFees_openedAllow_le data rfl
-  refine ⟨extendGhost S G, hrel_m, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨extendGhost S G, hrel_m, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro c
     rw [hpend c]
     have hcredit : 0 ≤ creditStatic F none F (nodeWorldN F) (nodeWorldN data.callNode) c := by
@@ -727,12 +727,19 @@ private theorem preCall_collectFees_segment {F m : Frame.Run.Node} {S : List Byt
   · intro k hk hnso
     exact hother_sl k hk (fun eq => hnso (Or.inr ⟨feesPre cur, hcur_ext, 0, by decide, eq,
       StorePreOrigin.mapping cur.toU256 1 .fees⟩))
+  · intro key' base h
+    have e := hother_sl _ (hashSlot_lt _ _) (feesPre_ne_poolBase_of_apart apart
+      (List.mem_append_left _ hcur_ext) (List.mem_append_left _ (List.mem_append_left _ base))
+      (j := 0) (by decide))
+    unfold sqrtPrice slot0
+    rw [show poolBase key' = hashSlot (poolPre key') 0 from rfl, e]
+    exact h
 
 /-- Segment accounting rule for `collectProtocolFees(address,Currency,uint256)` (`0x8161b874`). -/
 theorem segmentRulesAt_collectProtocolFees {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x8161b874) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished _ _ start finish _ _ code apart fresh parse related
+  intro S prev n m G frame finished _ _ start finish _ _ _ code apart fresh parse related
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hsel := calldataSelector_collectFees selector
   have data := collectFees_spineData frame.code frame.entered raw hsel frame.noStateGas

@@ -67,7 +67,8 @@ private theorem take_entry_segment {F m : Frame.Run.Node} {S : List Bytes} {G : 
   refine ⟨_, relOn_sload persistent rel, ⟨?_, fun _ _ h => Or.inl ⟨hs.symm.trans h,
     keeps "ReservesOf" (Or.inr (Or.inr rfl))⟩, fun h => (unlocked h).elim, fun _ h => (unlocked' h).elim,
     fun _ _ => unlocked', ?_, fun k hk ha => ⟨persistent k, deltaPosting_frame member step hk ha⟩,
-    fun k _ _ => persistent k⟩⟩
+    fun k _ _ => persistent k,
+    fun key _ h => by unfold sqrtPrice slot0; rwa [persistent]⟩⟩
   · intro c
     have diff := deltaPosting_deltaSum apart small member step c
     have changeBook : book (S ++ segPreN F m) (nodeWorldN m) (extendGhost S G) c =
@@ -94,7 +95,7 @@ private theorem take_entry_segment {F m : Frame.Run.Node} {S : List Bytes} {G : 
 /-- Every segment of the deployed manager's public withdrawal obeys the accounting rule. -/
 theorem segmentRulesAt_take {F : Frame.Run.Node}
     (entry : managerSelectorWord F.start.context = Nat.toU256 0x0b0d9c09) : SegmentRulesAt F := by
-  intro S prev n m G frame fin _ sized start finish _ _ code apart fresh parse related
+  intro S prev n m G frame fin _ sized start finish _ _ _ code apart fresh parse related
   by_cases previous : prev = none
   case neg => exact take_resumed_segment frame fin sized entry start previous finish code fresh parse related
   subst prev

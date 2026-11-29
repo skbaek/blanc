@@ -29,7 +29,7 @@ private theorem config_finishing_node {F m : Frame.Run.Node} {out : Bytes} {st :
 /-- A selected configuration frame has one segment and preserves all masked accounting words. -/
 theorem config_segmentRulesAt (method : ConfigMethod) {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = method.selector) : SegmentRulesAt F := by
-  intro S prev n m G frame finished _ size start finish _ _ _ apart fresh parse related
+  intro S prev n m G frame finished _ size start finish _ _ _ _ apart fresh parse related
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have observations := method.frame_spine frame raw selector
   have noCall (w : Frame.Run.Node) (hw : w ∈ Frame.Run.spine F.run) : IsCallNode w = false := by

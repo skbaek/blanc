@@ -313,6 +313,12 @@ theorem ClaimTransferWorldEffect.segment {F n m : Frame.Run.Node} {prev : Option
       (fun eq => outside (eq ▸ ClaimTransferWorldEffect.slot_origin effect.senderInner effect.senderOuter))
       (fun eq => outside (eq ▸ ClaimTransferWorldEffect.slot_origin effect.recipientInner effect.recipientOuter))
       (fun perm => outside perm.storeOrigin)
+  · intro key base h
+    have slot : slot0 w' key = slot0 w key :=
+      keepPlain (List.mem_append_left _ base) 0 (by decide) (Or.inl ⟨key, rfl⟩)
+    change bits (slot0 w' key) 0 160 ≠ 0
+    rw [slot]
+    exact h
   · exact rel'
   · intro c
     exact (bookEq c).trans (book0 c)

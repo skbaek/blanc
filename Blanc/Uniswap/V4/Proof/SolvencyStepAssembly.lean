@@ -211,12 +211,13 @@ theorem stepOther_ether {rules : Prop} (hMF : ManagerFramesStatement) (hW : Next
 
 /-- The ghost relation at every boundary follows from code persistence and the world changes
 outside segments. The manager's segment rules supply exactly the same-frame case. -/
-theorem ghostInduction_of_segments (stored : ManagerStoredCodeStatement) (worlds : NextWorldsStatement) :
+theorem ghostInduction_of_segments (stored : ManagerStoredCodeStatement) (worlds : NextWorldsStatement)
+    (price : PriorKeepsPriceStatement) :
     GhostInductionStatement SegmentRulesDone := by
   apply induction_ghost_of_step ghostBase
   intro hI hO hist p q a b L
   by_cases same : SameManagerFrame hist a b
-  · exact stepSame_ghost hI hO.1 stored same
+  · exact stepSame_ghost hI hO.1 stored price same
   cases restored : (hist.pt b).restored with
   | true => exact stepUndo_ghost restored
   | false =>
@@ -230,8 +231,8 @@ theorem ghostInduction_of_segments (stored : ManagerStoredCodeStatement) (worlds
         inv hs ht hc
 
 /-- The combined solvency interface supplies the segment rules for the ghost induction. -/
-theorem ghostInduction_of_worlds (stored : ManagerStoredCodeStatement) (worlds : NextWorldsStatement) :
-    GhostInductionStatement :=
-  fun interface => ghostInduction_of_segments stored worlds interface.1
+theorem ghostInduction_of_worlds (stored : ManagerStoredCodeStatement) (worlds : NextWorldsStatement)
+    (price : PriorKeepsPriceStatement) : GhostInductionStatement :=
+  fun interface => ghostInduction_of_segments stored worlds price interface.1
 
 end Blanc.V4.Proof

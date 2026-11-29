@@ -78,7 +78,8 @@ theorem SyncWords.segment {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node
   refine ⟨_, relOn_sload words.persistent extended, ?_⟩
   refine ⟨?_, fun c hc hs => Or.inr (synced c hc hs), fun _ => ⟨kept, count⟩, ?_, ?_, ?_,
     fun k hk ha => ⟨words.persistent k, outside k hk ha⟩,
-    fun k _ _ => words.persistent k⟩
+    fun k _ _ => words.persistent k,
+    fun key _ h => by unfold sqrtPrice slot0; rwa [words.persistent]⟩
   · intro c
     have hb := book_kept_deltas words.persistent kept (extendGhost S G) c
     rw [noPending c]

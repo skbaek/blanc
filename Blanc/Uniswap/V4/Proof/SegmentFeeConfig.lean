@@ -292,7 +292,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
     (hsel : calldataSelector F.start.context.calldata =
       if kind = .protocol then selSetProtocolFee else selUpdateDynamicLPFee) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished _ size start finish _ _ code apart fresh parse related
+  intro S prev n m G frame finished _ size start finish _ _ _ code apart fresh parse related
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hrec : F.start.context.recipient = manager := feeConfig_runsAs_recipient frame.runsAs
   let key : PoolKey := calldataKey F.start.context.calldata 0
@@ -328,7 +328,9 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       ⟨fun x _ _ j hj => hpersistent _ (hashSlot_lt x j), htload⟩
     obtain ⟨rel, hbook⟩ := extend_segment_book_of_words fresh parse related (WordsEq.refl _)
     exact quiet_segment_of_book htload (fun k hk _ => hpersistent k hk)
-      (fun k hk _ => hpersistent k hk) (hwords.related rel)
+      (fun k hk _ => hpersistent k hk)
+      (fun key' _ h => by unfold sqrtPrice slot0 at h ⊢; rwa [hpersistent (poolBase key') (hashSlot_lt _ _)])
+      (hwords.related rel)
       (fun c => (hwords.book_eq _ c).trans (hbook c))
       (fun _ => le_refl 0) (fun _ => by rw [noSpawn]; rfl) (fun _ => by rw [noSpawn]; rfl) fresh
   · have hhashes := feeConfig_finishing_hashes hist finish.1 hdone
@@ -512,6 +514,19 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       (fun k hk hnso => hrel.2.1 k hk (fun hbase => hnso (Or.inr ⟨poolPre key,
         List.mem_append_right _ hkey_base_seg, 0, by decide, hbase,
         StorePreOrigin.pool key.idPre (List.mem_append_right _ hkey_id_seg)⟩)))
+      (fun key' _ h => by
+        by_cases hb : poolBase key' = poolBase key
+        · have e : sqrtPrice (nodeWorldN m) key' = sqrtPrice (nodeWorldN m) key := by
+            unfold sqrtPrice slot0; rw [hb]
+          have e' : sqrtPrice (nodeWorldN F) key' = sqrtPrice (nodeWorldN F) key := by
+            unfold sqrtPrice slot0; rw [hb]
+          rw [e]
+          rw [e'] at h
+          unfold nodeWorldN at h ⊢
+          rw [hsp_eq]
+          exact h
+        · unfold sqrtPrice slot0 nodeWorldN at h ⊢
+          rwa [hrel.2.1 (poolBase key') (hashSlot_lt _ _) hb])
       hrel_ext hbook_ext (fun _ => le_refl 0) (fun _ => by rw [noSpawn]; rfl)
       (fun _ => by rw [noSpawn]; rfl) fresh
 

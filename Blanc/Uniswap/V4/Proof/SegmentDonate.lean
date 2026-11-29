@@ -1116,7 +1116,7 @@ private theorem donate_body_segment {F n u m_body : Frame.Run.Node} {prev : Opti
     exact h_arith _ _ _ _ _ _ hpot_k
   refine ⟨G1, hrel_m, ⟨hbook_le, fun _ _ hc => Or.inl ⟨hsync_m.symm.trans hc, hres_m⟩,
     fun h => False.elim (hunlocked_n h), fun _ h => False.elim (hunlocked_m h), fun _ _ => hunlocked_m,
-    hcount_m, ?_, ?_⟩⟩
+    hcount_m, ?_, ?_, ?_⟩⟩
   · intro k hk hnot
     refine ⟨?_, ?_⟩
     · rw [hpersistent_eq]
@@ -1127,6 +1127,20 @@ private theorem donate_body_segment {F n u m_body : Frame.Run.Node} {prev : Opti
   · intro k hk hn
     rw [hpersistent_eq]
     exact ((donationGrowth_persistent_frame hidPreT hpoolPreT hg').1 k hk hn).trans (hw_eq.1 k)
+  · intro key' base hne
+    have mem' : poolPre key' ∈ S ++ segPreN n m_body ++ constantPres :=
+      List.mem_append_left _ (List.mem_append_left _ base)
+    have memK : poolPre key ∈ S ++ segPreN n m_body ++ constantPres := List.mem_append_left _ hpoolPreT
+    have hs : sload manager (nodeWorldN m_body) (poolBase key') =
+        sload manager (nodeWorldN n) (poolBase key') := by
+      rw [hpersistent_eq]
+      exact (donationGrowth_persistent_other hg' (hashSlot_lt _ _)
+        (hashSlot_ne_of_preApart apart mem' memK (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide))
+          (Or.inr (by decide)))
+        (hashSlot_ne_of_preApart apart mem' memK (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide))
+          (Or.inr (by decide)))).trans (hw_eq.1 _)
+    unfold sqrtPrice slot0 at hne ⊢
+    rwa [hs]
 
 private theorem quietChain_after_segment {F n m m_body : Frame.Run.Node}
     {prev : Option Frame.Run.Node} {W_after : World} {S : List Bytes} {G : Ghost}
@@ -1232,7 +1246,7 @@ that segment's start, keeps `Unlocked` (the `PriorCallsKeepUnlocked` premise). -
 theorem segmentRulesAt_donate {F : Frame.Run.Node}
     (sel : calldataSelector F.start.context.calldata = 0x234266d7) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished static sized start finish prior keep code apart fresh parse rel
+  intro S prev n m G frame finished static sized start finish prior keep _ code apart fresh parse rel
   have hsel_eq : calldataSelector F.start.context.calldata = selDonate := sel.trans selDonate_eq.symm
   obtain ⟨hval_F, hUnlocked_F, _, hnoCF_F, hhash_F, ⟨nxF, hnext_F, hnoCF_nxF, hw_nxF⟩, _⟩ :=
     donate_frame_segments frame finished hsel_eq frame.noStateGas
