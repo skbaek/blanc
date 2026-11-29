@@ -12,25 +12,6 @@ open Jaune Blanc.Chain Blanc.V4
 
 open Classical
 
-/-- The visit and node readers agree on whether the step spawns a child. -/
-theorem spawn_flag (v : Frame.Run.Visit) : (spawnOf v).isSome = IsCallNode v.node := by
-  unfold spawnOf IsCallNode
-  cases v.node.head <;> rfl
-
-/-- A named finishing visit is a finishing node. -/
-theorem finish_flag (v : Frame.Run.Visit) : FinishedHalt v ↔ IsFinishNode v.node = true := by
-  unfold FinishedHalt IsFinishNode
-  cases v.node.head with
-  | halt out =>
-    cases out with
-    | error => exact ⟨False.elim, fun h => by cases h⟩
-    | ok out =>
-      cases out with
-      | finished => exact ⟨fun _ => rfl, fun _ => trivial⟩
-      | reverted | halted => exact ⟨False.elim, fun h => by cases h⟩
-  | next | callDone | callRan | callDoneEnd | callRanEnd =>
-    exact ⟨False.elim, fun h => by cases h⟩
-
 private theorem manager_spine_named_inside {hist : History} {entry j : hist.Place} {v : Frame.Run.Visit}
     {i k d : Nat}
     (hmanager : ManagerFrame v.node) (hv : (hist.pt entry).visit = some v) (hs : v.frameStart = true)

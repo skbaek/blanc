@@ -10,7 +10,7 @@ open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4.PoolManager
 
 private theorem getter_segment_entry {F n : Frame.Run.Node} {prev : Option Frame.Run.Node}
     (hist : SpineHist getterOb [] F) (start : SegStartDone F prev n) : prev = none ∧ n = F :=
-  segStartDone_of_no_spawn (fun w mem => getterOb_no_spawn (hist.mem mem).choose_spec.2) start
+  segStartDone_of_no_spawn (fun _ mem => getterOb_no_spawn (hist.mem mem).choose_spec.2) start
 
 /-- Every successful segment of a checked deployed reader satisfies the accounting rule.
 The rule preserves both kinds of storage words and keeps actual hash preimages in the book prefix. -/
