@@ -379,6 +379,44 @@ private theorem beforeLiquidity_selectors (add : Bool) :
   cases add <;> decide +kernel
 
 open Blanc.V4.Proof in
+/-- A before-liquidity hook call leaves nothing pending. -/
+theorem beforeLiquidity_pending_zero {sp : Spawn} {add : Bool}
+    (selector : Blanc.Chain.calldataSelector sp.child.message.context.calldata =
+      (bif add then V4.HookCallback.beforeAddLiquidity else .beforeRemoveLiquidity).selector)
+    (c : Address) (ctx : CallContext) : pendingOf c ctx (some sp) = 0 := by
+  have distinct := beforeLiquidity_selectors add
+  have noSwap := fun eq => distinct.1 (selector.symm.trans eq)
+  have noAdd := fun eq => distinct.2.1 (selector.symm.trans eq)
+  have noRemove := fun eq => distinct.2.2.1 (selector.symm.trans eq)
+  unfold pendingOf V4.pendingAmount
+  dsimp only
+  by_cases foreign : RunsAs V4.manager ctx = false
+  · simp only [ite_eq_left foreign]
+  · simp only [ite_eq_right foreign, ite_eq_right noSwap, ite_eq_right (not_or_intro noAdd noRemove)]
+
+open Blanc.V4.Proof in
+/-- A before-liquidity hook call with no value opens no allowance. -/
+theorem beforeLiquidity_openedAllow_zero {sp : Spawn} {add : Bool}
+    (selector : Blanc.Chain.calldataSelector sp.child.message.context.calldata =
+      (bif add then V4.HookCallback.beforeAddLiquidity else .beforeRemoveLiquidity).selector)
+    (value : sp.child.message.context.value = 0) (c : Address) (ctx : CallContext) :
+    openedAllow c ctx (some sp) = 0 := by
+  have noTransfer := fun eq => (beforeLiquidity_selectors add).2.2.2 (selector.symm.trans eq)
+  unfold openedAllow
+  dsimp only
+  by_cases ether : c = 0
+  · rw [ite_eq_left ether, value, U256.toNat_zero, ite_self]
+  · rw [ite_eq_right ether]
+    unfold Blanc.Chain.transferAmount?
+    dsimp only
+    cases kind : sp.child.message.kind with
+    | create => rfl
+    | call =>
+      dsimp only
+      rw [ite_eq_right (fun h => noTransfer h.2.2.2.2)]
+      rfl
+
+open Blanc.V4.Proof in
 /-- On either enabled before-liquidity hook, the entry segment leaves the book unchanged,
 extends it for the newly observed preimages, and incurs no pending delta or transfer allowance. -/
 theorem manager_modifyLiquidity_before_segment {F m : Frame.Run.Node} {S : List Bytes} {G : Ghost}
@@ -404,39 +442,15 @@ theorem manager_modifyLiquidity_before_segment {F m : Frame.Run.Node} {S : List 
     · rw [managerFrame_entry_not_call frame] at call
       cases call
   subst site
-  let add := decide (0 < (liquidityInputParams F.start.context.calldata).liquidityDelta.toInt)
-  let cb := bif add then V4.HookCallback.beforeAddLiquidity else .beforeRemoveLiquidity
-  change Blanc.Chain.calldataSelector sp.child.message.context.calldata = cb.selector at selector
-  have distinct := beforeLiquidity_selectors add
-  have noSwap := fun eq => distinct.1 (selector.symm.trans eq)
-  have noAdd := fun eq => distinct.2.1 (selector.symm.trans eq)
-  have noRemove := fun eq => distinct.2.2.1 (selector.symm.trans eq)
-  have noTransfer := fun eq => distinct.2.2.2 (selector.symm.trans eq)
   refine quiet_segment_effect (show WordsEq (nodeWorldN F) (nodeWorldN m) by
     unfold nodeWorldN
     rw [atWorld]
     exact WordsEq.refl _) (fun _ => le_refl (0 : Int)) ?_ ?_ fresh parse related
   · intro c
     rw [spawn]
-    unfold pendingOf V4.pendingAmount
-    dsimp only
-    by_cases foreign : RunsAs V4.manager F.start.context = false
-    · simp only [ite_eq_left foreign]
-    · simp only [ite_eq_right foreign, ite_eq_right noSwap, ite_eq_right (not_or_intro noAdd noRemove)]
+    exact beforeLiquidity_pending_zero selector c _
   · intro c
     rw [spawn]
-    unfold openedAllow
-    dsimp only
-    by_cases ether : c = 0
-    · rw [ite_eq_left ether, value, U256.toNat_zero, ite_self]
-    · rw [ite_eq_right ether]
-      unfold Blanc.Chain.transferAmount?
-      dsimp only
-      cases kind : sp.child.message.kind with
-      | create => rfl
-      | call =>
-        dsimp only
-        rw [ite_eq_right (fun h => noTransfer h.2.2.2.2)]
-        rfl
+    exact beforeLiquidity_openedAllow_zero selector value c _
 
 end Blanc.Lift.UniswapV4.PoolManager
