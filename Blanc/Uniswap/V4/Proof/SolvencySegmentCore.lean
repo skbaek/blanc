@@ -72,14 +72,26 @@ theorem freshIn_span_seeded {hist : History} {p q a : hist.Place} {L : Finset By
     · exact absurd h hxa
   exact freshZero_at hist p a q L hr hpa haq hs hkept x (List.mem_append_right _ hxL) hxa hxc j hj
 
-/-- A ghost related over a list is related over a sublist whose extra preimages read zero. -/
+/-- A ghost related over a list is related over a sublist whose extra preimages read zero, with the
+old fields of the records the sublist does not parse zero. -/
 theorem relOn_restrict {S S' : List Bytes} {w : World} {G : Ghost} (hsub : ∀ x ∈ S, x ∈ S')
-    (hf : FreshIn S S' w) (h : RelOn S' w G) : RelOn S w G := by
+    (hf : FreshIn S S' w) (hc : ParseZero S S' w) (h : RelOn S' w G) : RelOn S w G := by
   intro key hk
   have hk' := poolKeysOf_mono hsub key hk
   have := h key hk'
-  rw [viewOn_extend hsub hf key, poolStoreOn_extend hsub hf key] at this
+  rw [viewOn_extend hsub hf key, poolStoreOn_extend hsub hf hc hk'] at this
   exact this
+
+/-- The seeds parse no nonzero old field of what the manager hashed. -/
+theorem parseZero_span_seeded {hist : History} {p q a : hist.Place} {L : Finset Bytes} (haq : a ≤ q)
+    (hs : HashesApart hist p q L) (origins : PersistentOriginsKept hist p a) :
+    ParseZero (spanPre manager hist p a) (seeded hist p L a) (hist.world a) := by
+  refine parseZero_of_storeOrigin hs (fun _ hx => hx) (fun x hx => List.mem_append_right _ hx) ?_ origins
+  intro x hx
+  unfold seeded at hx
+  rcases List.mem_append.mp hx with hx | hx
+  · exact List.mem_append_left _ (List.mem_append_right _ hx)
+  · exact List.mem_append_left _ (List.mem_append_left _ (spanPre_mono manager hist haq x hx))
 
 /-! ## What the history says about a segment's two ends -/
 
@@ -323,7 +335,7 @@ theorem segment_token (hrules : SegmentRulesDone) {hist : History} {c : Token} {
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hbq : b ≤ q) (hs : HashesApart hist p q L)
     (h : SegLink hist p a b n m) (prior : PriorFrameHashes F n (spanPre manager hist p a))
     (keep : PriorCallsKeepUnlocked F prev n) (keepPrice : PriorKeepsPrice F n (seeded hist p L a))
-    (starts : PriorStartsRelated F n)
+    (starts : PriorStartsRelated F n) (recipients : RecipientOK F.start)
     (inv : SolvInvToken hist c p L a)
     (hu : effUnposted hist c.addr (fun w => c.balance w manager) p b c.addr +
         pendingOf c.addr F.start.context (startSpawnN prev) =
@@ -341,13 +353,14 @@ theorem segment_token (hrules : SegmentRulesDone) {hist : History} {c : Token} {
   have codeN : ((nodeWorldN n).state.get manager).code.size ≠ 0 := h.worldA ▸ inv.code.size_ne
   obtain ⟨parseS, parseT⟩ := h.parseInputs hbq hs inv.origins
   have hrelA : RelOn (seeded hist p L a) (nodeWorldN n) G := by rw [← h.worldA]; exact hrel
-  obtain ⟨G', hrel', eff⟩ := hrules F (seeded hist p L a) prev n m G hF hfin hstat hsz hss hse (prior.prepend _) keep keepPrice starts codeN hpS hfS parseS hrelA
+  obtain ⟨G', hrel', eff⟩ := hrules F (seeded hist p L a) prev n m G hF hfin hstat hsz hss hse (prior.prepend _) keep keepPrice starts recipients codeN hpS hfS parseS hrelA
   -- the instance over what the manager hashed alone, for the kept words
   have hfr := freshIn_span_seeded hr hpa (le_trans h.le hbq) hs inv.kept
   have hrelT : RelOn (spanPre manager hist p a) (nodeWorldN n) G := by
     rw [← h.worldA]
-    exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr hrel
-  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse prior keep (keepPrice.mono fun x hx => List.mem_append_right _ hx) starts codeN hpT hfT parseT hrelT
+    exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr
+      (parseZero_span_seeded (le_trans h.le hbq) hs inv.origins) hrel
+  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse prior keep (keepPrice.mono fun x hx => List.mem_append_right _ hx) starts recipients codeN hpT hfT parseT hrelT
   obtain ⟨f, ht, hbal⟩ := hfall
   have hS := h.seeds L
   unfold lhsToken at h1 h2
@@ -377,7 +390,7 @@ theorem segment_ether (hrules : SegmentRulesDone) {hist : History} {p q a b : hi
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hbq : b ≤ q) (hs : HashesApart hist p q L)
     (h : SegLink hist p a b n m) (prior : PriorFrameHashes F n (spanPre manager hist p a))
     (keep : PriorCallsKeepUnlocked F prev n) (keepPrice : PriorKeepsPrice F n (seeded hist p L a))
-    (starts : PriorStartsRelated F n)
+    (starts : PriorStartsRelated F n) (recipients : RecipientOK F.start)
     (inv : SolvInvEther hist p L a)
     (hu : effUnposted hist 0 etherBalance p b 0 + pendingOf 0 F.start.context (startSpawnN prev) =
       effUnposted hist 0 etherBalance p a 0 + pendingOf 0 F.start.context (nodeSpawn m))
@@ -391,12 +404,13 @@ theorem segment_ether (hrules : SegmentRulesDone) {hist : History} {p q a b : hi
   have codeN : ((nodeWorldN n).state.get manager).code.size ≠ 0 := h.worldA ▸ inv.code.size_ne
   obtain ⟨parseS, parseT⟩ := h.parseInputs hbq hs inv.origins
   have hrelA : RelOn (seeded hist p L a) (nodeWorldN n) G := by rw [← h.worldA]; exact hrel
-  obtain ⟨G', hrel', eff⟩ := hrules F (seeded hist p L a) prev n m G hF hfin hstat hsz hss hse (prior.prepend _) keep keepPrice starts codeN hpS hfS parseS hrelA
+  obtain ⟨G', hrel', eff⟩ := hrules F (seeded hist p L a) prev n m G hF hfin hstat hsz hss hse (prior.prepend _) keep keepPrice starts recipients codeN hpS hfS parseS hrelA
   have hfr := freshIn_span_seeded hr hpa (le_trans h.le hbq) hs inv.kept
   have hrelT : RelOn (spanPre manager hist p a) (nodeWorldN n) G := by
     rw [← h.worldA]
-    exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr hrel
-  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse prior keep (keepPrice.mono fun x hx => List.mem_append_right _ hx) starts codeN hpT hfT parseT hrelT
+    exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr
+      (parseZero_span_seeded (le_trans h.le hbq) hs inv.origins) hrel
+  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse prior keep (keepPrice.mono fun x hx => List.mem_append_right _ hx) starts recipients codeN hpT hfT parseT hrelT
   have hS := h.seeds L
   refine ⟨hcode, segment_kept h inv.kept effT.frame, segment_origins h inv.origins effT.persistentFrame,
     segment_lockFacts h hr hpa hbq hs inv.lock inv.kept eff.count (fun hl => (eff.lockedKeeps hl).1)
@@ -420,7 +434,7 @@ theorem segment_ghost (hrules : SegmentRulesDone) {hist : History} {p q a b : hi
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hbq : b ≤ q) (hs : HashesApart hist p q L)
     (h : SegLink hist p a b n m) (prior : PriorFrameHashes F n (spanPre manager hist p a))
     (keep : PriorCallsKeepUnlocked F prev n) (keepPrice : PriorKeepsPrice F n (seeded hist p L a))
-    (starts : PriorStartsRelated F n)
+    (starts : PriorStartsRelated F n) (recipients : RecipientOK F.start)
     (inv : GhostInv hist p L a) (hcode : ManagerCoded hist b) :
     GhostInv hist p L b := by
   obtain ⟨G, hrel⟩ := inv.ghost
@@ -428,12 +442,13 @@ theorem segment_ghost (hrules : SegmentRulesDone) {hist : History} {p q a b : hi
   have codeN : ((nodeWorldN n).state.get manager).code.size ≠ 0 := h.worldA ▸ inv.code.size_ne
   obtain ⟨parseS, parseT⟩ := h.parseInputs hbq hs inv.origins
   have hrelA : RelOn (seeded hist p L a) (nodeWorldN n) G := by rw [← h.worldA]; exact hrel
-  obtain ⟨G', hrel', -⟩ := hrules F (seeded hist p L a) prev n m G hF hfin hstat hsz hss hse (prior.prepend _) keep keepPrice starts codeN hpS hfS parseS hrelA
+  obtain ⟨G', hrel', -⟩ := hrules F (seeded hist p L a) prev n m G hF hfin hstat hsz hss hse (prior.prepend _) keep keepPrice starts recipients codeN hpS hfS parseS hrelA
   have hfr := freshIn_span_seeded hr hpa (le_trans h.le hbq) hs inv.kept
   have hrelT : RelOn (spanPre manager hist p a) (nodeWorldN n) G := by
     rw [← h.worldA]
-    exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr hrel
-  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse prior keep (keepPrice.mono fun x hx => List.mem_append_right _ hx) starts codeN hpT hfT parseT hrelT
+    exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr
+      (parseZero_span_seeded (le_trans h.le hbq) hs inv.origins) hrel
+  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse prior keep (keepPrice.mono fun x hx => List.mem_append_right _ hx) starts recipients codeN hpT hfT parseT hrelT
   refine ⟨hcode, segment_kept h inv.kept effT.frame, segment_origins h inv.origins effT.persistentFrame, G', ?_⟩
   rw [h.seeds L, h.worldB]
   exact hrel'

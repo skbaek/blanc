@@ -331,8 +331,9 @@ private theorem poolStoreOn_donationGrowth_positions_eq {T : List Bytes}
   unfold poolStoreOn
   dsimp only
   funext pk
-  by_cases hpMem : positionPre (posOf k' pk) ∈ T
-  · simp only [ite_eq_left hpMem]
+  by_cases hpMem' : positionPre (posOf k' pk) ∈ T ∧ (posOf k' pk).keyPre ∈ T
+  · have hpMem := hpMem'.1
+    simp only [ite_eq_left hpMem']
     have hnep : positionPre (posOf k' pk) ≠ poolPre key :=
       positionPre_ne_poolPre apart (pos := posOf k' pk) (key := key) hk'pool
     have hs (j : Nat) (hj : j ∈ slotOffsets) :
@@ -348,7 +349,7 @@ private theorem poolStoreOn_donationGrowth_positions_eq {T : List Bytes}
       show (1 : Nat) + (0 : Fin 2).val = 1 from rfl,
       show (1 : Nat) + (1 : Fin 2).val = 2 from rfl,
       hs 1 (mem_slotOffsets (by decide)), hs 2 (mem_slotOffsets (by decide))]
-  · simp only [ite_eq_right hpMem]
+  · simp only [ite_eq_right hpMem']
 
 private theorem viewOn_donationGrowth_eq_self {T : List Bytes} (apart : PreApart (T ++ constantPres))
     {key : PoolKey} (hpoolPre : poolPre key ∈ T)
@@ -1071,7 +1072,7 @@ that segment's start, keeps `Unlocked` (the `PriorCallsKeepUnlocked` premise). -
 theorem segmentRulesAt_donate {F : Frame.Run.Node}
     (sel : calldataSelector F.start.context.calldata = 0x234266d7) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished static sized start finish prior keep _ _ code apart fresh parse rel
+  intro S prev n m G frame finished static sized start finish prior keep _ _ _ code apart fresh parse rel
   have hsel_eq : calldataSelector F.start.context.calldata = selDonate := sel.trans selDonate_eq.symm
   obtain ⟨hval_F, hUnlocked_F, _, hnoCF_F, hhash_F, ⟨nxF, hnext_F, hnoCF_nxF, hw_nxF⟩, _⟩ :=
     donate_frame_segments frame finished hsel_eq frame.noStateGas

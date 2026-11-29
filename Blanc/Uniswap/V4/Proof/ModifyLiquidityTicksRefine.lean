@@ -231,10 +231,10 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.TicksWrittenAt.refinesOn
     have old := R.positionOn k seen
     refine ⟨?_, fun i => ?_⟩
     · unfold positionLiquidity
-      rw [tw.kept apart lowSeen upSeen bmL bmU seen (i := 0) (by decide) (sep 0)]
+      rw [tw.kept apart lowSeen upSeen bmL bmU seen.1 (i := 0) (by decide) (sep 0)]
       exact old.liquidity
     · unfold positionLast
-      rw [tw.kept apart lowSeen upSeen bmL bmU seen (i := 1 + i.val) (by omega) (sep _)]
+      rw [tw.kept apart lowSeen upSeen bmL bmU seen.1 (i := 1 + i.val) (by omega) (sep _)]
       exact old.last i
 
 end

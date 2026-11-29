@@ -173,10 +173,11 @@ private theorem priceInv_step (hrules : SegmentRulesDone) {hist : History} {p q 
       obtain ⟨hframe, hfin, hstatic, hsize⟩ := located.frameFacts rooted hwalk.1
       have keepPrice := located.priorKeepsPrice_of_inv hap hbq inv
       have starts := located.priorStartsRelated_of_inv hap hbq bound inv
+      have recipients := history_recipients hist entry v located.entryVisit
       have codeB := Owed.manager_stored_code_statement hist p b rooted (le_trans hpa located.link.le)
       have ghost := segment_ghost hrules hframe hfin hstatic hsize located.start located.finish rooted hpa hbq hap
         located.link located.priorSpineHashes (located.priorCallsKeepUnlocked rooted hap hbq) keepPrice
-        starts inv.ghost codeB
+        starts recipients inv.ghost codeB
       obtain ⟨G, hrel⟩ := inv.ghost.ghost
       obtain ⟨hpS, hfS, -, -⟩ := located.link.antecedents rooted hpa hbq hap inv.ghost.kept
       have codeN : ((nodeWorldN n).state.get manager).code.size ≠ 0 :=
@@ -185,7 +186,7 @@ private theorem priceInv_step (hrules : SegmentRulesDone) {hist : History} {p q 
       have hrelA : RelOn (seeded hist p L a) (nodeWorldN n) G := by rw [← located.link.worldA]; exact hrel
       obtain ⟨_, _, eff⟩ := hrules v.node (seeded hist p L a) prev n m G hframe hfin hstatic hsize located.start
         located.finish (PriorFrameHashes.prepend (F := v.node) (n := n) located.priorSpineHashes _) (located.priorCallsKeepUnlocked rooted hap hbq)
-        keepPrice starts codeN hpS hfS parseS hrelA
+        keepPrice starts recipients codeN hpS hfS parseS hrelA
       refine inv.step next ghost (fun key hk hne => ?_)
       rw [located.link.worldB]
       rw [located.link.worldA] at hne

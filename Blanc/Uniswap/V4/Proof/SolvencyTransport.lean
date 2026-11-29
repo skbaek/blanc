@@ -168,17 +168,30 @@ theorem viewOn_extend {S S' : List Bytes} {w : World} (hsub : ∀ x ∈ S, x ∈
       rw [zero_of_fresh hf hx (j := 0) (by omega) hn, zero_of_fresh hf hx (j := 1) (by omega) hn,
         zero_of_fresh hf hx (j := 2) (by omega) hn, bits_zero, bits_zero, Nat.cast_zero, wrapI_zero]
 
+/-- **A listed pool's masked store extends to fresh preimages.** A position record that becomes
+readable has a fresh record preimage (`FreshIn`) or a fresh packed key preimage for a hashed record
+preimage (`ParseZero`); either way its words are zero. -/
 theorem poolStoreOn_extend {S S' : List Bytes} {w : World} (hsub : ∀ x ∈ S, x ∈ S') (hf : FreshIn S S' w)
-    (key : PoolKey) : poolStoreOn S' w key = poolStoreOn S w key := by
+    (hc : ParseZero S S' w) {key : PoolKey} (hk : key ∈ poolKeysOf S') :
+    poolStoreOn S' w key = poolStoreOn S w key := by
   unfold poolStoreOn
   rw [viewOn_extend hsub hf key]
   congr 1
   funext k
-  exact masked_eq hsub _ _ _ fun hx hn => by
+  by_cases h : positionPre (posOf key k) ∈ S ∧ (posOf key k).keyPre ∈ S
+  · rw [ite_eq_left h, ite_eq_left (show _ ∧ _ from ⟨hsub _ h.1, hsub _ h.2⟩)]
+  rw [ite_eq_right h]
+  by_cases h' : positionPre (posOf key k) ∈ S' ∧ (posOf key k).keyPre ∈ S'
+  · have zero : ∀ j < 3, sload manager w (hashSlot (positionPre (posOf key k)) j) = 0 := fun j hj => by
+      by_cases hp : positionPre (posOf key k) ∈ S
+      · exact hc.2.2 key hk k hp (fun hq => h ⟨hp, hq⟩) h'.2 j hj
+      · exact zero_of_fresh hf h'.1 (by omega) hp
+    rw [ite_eq_left h']
     unfold positionLiquidity positionLast
-    rw [zero_of_fresh hf hx (j := 0) (by omega) hn, bits_zero]
+    rw [zero 0 (by omega), bits_zero]
     rw [show (1 + (0 : Fin 2).val) = 1 from rfl, show (1 + (1 : Fin 2).val) = 2 from rfl,
-      zero_of_fresh hf hx (j := 1) (by omega) hn, zero_of_fresh hf hx (j := 2) (by omega) hn]
+      zero 1 (by omega), zero 2 (by omega)]
+  · rw [ite_eq_right h']
 
 /-- A nonzero stored word would have an origin with every ancestor in the old hash prefix.
 The target parser supplies the queried ancestors to the finite separation premise. -/
@@ -192,7 +205,7 @@ theorem parseZero_of_storeOrigin {H S T P : List Bytes} {w : World}
       sload manager w (hashSlot x j) = 0 := by
     by_contra hne
     exact hn (hstore _ (Nat.mod_lt _ (Nat.two_pow_pos 256)) hne)
-  constructor
+  refine ⟨?_, ?_, ?_⟩
   · intro h hh hnew c ho
     have hi := hTP _ (mem_claimHoldersOf_iff.mp hh)
     unfold claimBalance
@@ -213,19 +226,23 @@ theorem parseZero_of_storeOrigin {H S T P : List Bytes} {w : World}
         hmissing (ho.bitmapParents_mem_at ha hHP (hSP _ hm) hbase hid (mem_slotOffsets (by decide)))
     · exact zero fun ho => hmissing (StoreOrigin.positionParents_mem_at ha hHP (pos := posOf key k)
         (hSP _ hm) hbase hid (mem_slotOffsets hj) ho)
+  · intro key hk k hp hnew hkey j hj
+    obtain ⟨-, hb⟩ := mem_poolKeysOf_iff.mp hk
+    exact zero fun ho => hnew (hHS _ (StoreOrigin.positionKey_mem_at ha hHP (pos := posOf key k)
+      (hSP _ hp) (hTP _ hkey) (hTP _ hb) (mem_slotOffsets (by omega)) ho))
 
 /-- **The ghost relation extends to fresh preimages**, using an empty ghost for each newly
 parsed pool. -/
 theorem relOn_extend {S S' : List Bytes} {w : World} {G : Ghost} (hsub : ∀ x ∈ S, x ∈ S')
     (hf : FreshIn S S' w) (hc : ParseZero S S' w) (hS : RelOn S w G) : RelOn S' w (extendGhost S G) := by
   intro key hk
-  rw [viewOn_extend hsub hf key, poolStoreOn_extend hsub hf key]
+  rw [viewOn_extend hsub hf key, poolStoreOn_extend hsub hf hc hk]
   unfold extendGhost
   by_cases hold : key ∈ poolKeysOf S
   · rw [ite_eq_left hold]
     exact hS key hold
   · rw [ite_eq_right hold]
-    exact Or.inr ⟨hc.2 key hk hold, emptyGhost_potential key⟩
+    exact Or.inr ⟨hc.2.1 key hk hold, emptyGhost_potential key⟩
 
 theorem mem_filterMap_ite {β : Type} {S : List Bytes} {P : Bytes → Prop} [DecidablePred P] {f : Bytes → β}
     {y : β} (h : y ∈ S.filterMap fun x => if P x then some (f x) else none) : ∃ x ∈ S, P x ∧ f x = y := by

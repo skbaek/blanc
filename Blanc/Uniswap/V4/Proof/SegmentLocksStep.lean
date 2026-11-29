@@ -22,7 +22,7 @@ theorem LocatedSegment.endpointStackLocks_of_rules {hist : History} {p q a b ent
   have atStart : RelOn (seeded hist p L a) (nodeWorldN n) G := h.link.worldA ▸ rel
   have codeN : ((nodeWorldN n).state.get manager).code.size ≠ 0 := h.link.worldA ▸ codeA.size_ne
   obtain ⟨_, _, effect⟩ := rules v.node _ prev n m G frame finish static sized h.start h.finish (h.priorSpineHashes_seeded L)
-    (h.priorCallsKeepUnlocked hr hash hbq) keepPrice starts codeN apart fresh parse atStart
+    (h.priorCallsKeepUnlocked hr hash hbq) keepPrice starts (history_recipients hist entry v h.entryVisit) codeN apart fresh parse atStart
   exact h.endpointStackLocks hab effect locks (walk.2.1 _ frame) code
 
 /-- Every same-frame manager token step, with the stored manager code supplied by the history. -/

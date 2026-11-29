@@ -764,11 +764,11 @@ private theorem viewOn_poolStoreOn_other_pool {ext : List Bytes} {w₀ w₁ : Wo
     split <;> rename_i hp
     · have hne_p := (poolPre_ne_positionPre apart key k hk_base p).symm
       have hne0 := hslot_ne (positionPre (posOf k p)) 0
-        (List.mem_append_left _ (List.mem_range.mpr (by decide))) hne_p hp
+        (List.mem_append_left _ (List.mem_range.mpr (by decide))) hne_p hp.1
       have hne1 := hslot_ne (positionPre (posOf k p)) 1
-        (List.mem_append_left _ (List.mem_range.mpr (by decide))) hne_p hp
+        (List.mem_append_left _ (List.mem_range.mpr (by decide))) hne_p hp.1
       have hne2 := hslot_ne (positionPre (posOf k p)) 2
-        (List.mem_append_left _ (List.mem_range.mpr (by decide))) hne_p hp
+        (List.mem_append_left _ (List.mem_range.mpr (by decide))) hne_p hp.1
       have h0 := hother _ (hj_lt _ 0) hne0
       have h1 := hother _ (hj_lt _ 1) hne1
       have h2 := hother _ (hj_lt _ 2) hne2
@@ -1325,9 +1325,9 @@ private theorem relOn_update_initPool {S new : List Bytes} {n m : Frame.Run.Node
       dsimp only
       split <;> rename_i hq_ext
       · have hne_q := (poolPre_ne_positionPre apart k k hkey_base_ext q).symm
-        have h0 := hother _ (hj_lt _ 0) (hashSlot_ne_poolBase_of_ne apart hq_ext (by decide) hkey_base_ext hne_q)
-        have h1 := hother _ (hj_lt _ 1) (hashSlot_ne_poolBase_of_ne apart hq_ext (by decide) hkey_base_ext hne_q)
-        have h2 := hother _ (hj_lt _ 2) (hashSlot_ne_poolBase_of_ne apart hq_ext (by decide) hkey_base_ext hne_q)
+        have h0 := hother _ (hj_lt _ 0) (hashSlot_ne_poolBase_of_ne apart hq_ext.1 (by decide) hkey_base_ext hne_q)
+        have h1 := hother _ (hj_lt _ 1) (hashSlot_ne_poolBase_of_ne apart hq_ext.1 (by decide) hkey_base_ext hne_q)
+        have h2 := hother _ (hj_lt _ 2) (hashSlot_ne_poolBase_of_ne apart hq_ext.1 (by decide) hkey_base_ext hne_q)
         have hpeq : positionLiquidity (nodeWorldN m) (posOf k q) =
             positionLiquidity (nodeWorldN n) (posOf k q) ∧
             positionLast (nodeWorldN m) (posOf k q) 0 =
@@ -1565,7 +1565,7 @@ theorem initialize_segmentRules {F : Frame.Run.Node}
 `SegmentRulesAt F`. -/
 theorem segmentRulesAt_initialize {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x6276cbbe) : SegmentRulesAt F :=
-  fun S prev n m G frame finished staticKept sized start finish prior _ _ _ code apart fresh parse related =>
+  fun S prev n m G frame finished staticKept sized start finish prior _ _ _ _ code apart fresh parse related =>
     initialize_segmentRules selector S prev n m G frame finished staticKept sized start finish
       prior code apart fresh parse related
 

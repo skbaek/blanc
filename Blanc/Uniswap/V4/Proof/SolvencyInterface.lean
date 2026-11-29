@@ -1,3 +1,4 @@
+import Blanc.Chain.Recipients
 import Blanc.Uniswap.V4.Proof.StoreOrigin
 
 /-!
@@ -55,6 +56,10 @@ It restates `Interface.lean`'s `SegmentRules` as `SegmentRulesAt`. The restateme
    writes a price (`initializeOb`'s `sstore` clause); a pool with equal currencies would let a
    swap post both sides to one currency while `pendingAmount` counts one. Decided by the WSL master
    on 2026-11-29.
+10. **The frame's recipient is protected or its code empty** (`RecipientOK F.start`). `ManagerFrame`
+   says nothing about the world at the frame's start, and `swap` needs the manager protected at a
+   `beforeSwap` call that finishes at entry. The history proves it for every visit
+   (`history_recipients`). Decided by the WSL master on 2026-11-29.
 
 The items above were accepted by the master on 2026-11-28 and 2026-11-29: items 1 to 3 in reports
 `proof/hist-d` and `proof/hist-d2`, items 4 and 5 in the Mac's history commits `75e11e08`, `faf8a779`,
@@ -182,13 +187,17 @@ structure SegmentEffectStatic (F : Frame.Run.Node) (S : List Bytes) (prev : Opti
 
 /-! ## 3. The hypotheses the walks discharge -/
 
-/-- The old masked fields for a holder or pool newly parsed by the target list are zero: a newly
-parsed pool's masked words all read zero (`PoolUninit`). -/
+/-- The old masked fields for a holder, pool or position newly parsed by the target list are zero:
+a newly parsed pool's masked words all read zero (`PoolUninit`), and so does the record of a
+position whose record preimage was hashed and whose packed key preimage is newly hashed. -/
 def ParseZero (S T : List Bytes) (w : World) : Prop :=
   (∀ h ∈ claimHoldersOf T, h ∉ claimHoldersOf S →
     ∀ c : Address, claimOuterPre h c ∈ S → claimBalance w c h = 0) ∧
   (∀ key ∈ poolKeysOf T, key ∉ poolKeysOf S →
-    PoolUninit (viewOn S w key) (poolStoreOn S w key).positions)
+    PoolUninit (viewOn S w key) (poolStoreOn S w key).positions) ∧
+  (∀ key ∈ poolKeysOf T, ∀ k : Blanc.CL.Model.V4KeyW, positionPre (posOf key k) ∈ S →
+    (posOf key k).keyPre ∉ S → (posOf key k).keyPre ∈ T →
+    ∀ j < 3, sload manager w (hashSlot (positionPre (posOf key k)) j) = 0)
 
 /-- Adding seeds preserves every earlier input. -/
 theorem PriorFrameHashes.prepend {F n : Frame.Run.Node} {S : List Bytes}
@@ -260,7 +269,7 @@ def SegmentRulesAt (F : Frame.Run.Node) : Prop :=
     ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
     SegStartDone F prev n → SegEndN n m →
     PriorFrameHashes F n S → PriorCallsKeepUnlocked F prev n → PriorKeepsPrice F n S →
-    PriorStartsRelated F n →
+    PriorStartsRelated F n → RecipientOK F.start →
     ((nodeWorldN n).state.get manager).code.size ≠ 0 →
     PreApart (S ++ segPreN n m ++ constantPres) →
     FreshZero S (segPreN n m) (nodeWorldN n) →

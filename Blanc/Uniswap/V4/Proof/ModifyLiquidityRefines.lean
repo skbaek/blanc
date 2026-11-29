@@ -41,7 +41,7 @@ theorem _root_.Blanc.CL.Model.Refines.tickOn (R : Blanc.CL.Model.Refines (poolSt
   · rw [← e]; exact R.outside t width i
 
 theorem _root_.Blanc.CL.Model.Refines.positionOn (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) (k : Blanc.CL.Model.V4KeyW)
-    (listed : positionPre (posOf key k) ∈ T) : PositionRefines W (posOf key k) (s.pos k) := by
+    (listed : positionPre (posOf key k) ∈ T ∧ (posOf key k).keyPre ∈ T) : PositionRefines W (posOf key k) (s.pos k) := by
   have l := R.posLiquidity k
   have a := R.posLast k
   unfold poolStoreOn at l a
@@ -111,8 +111,8 @@ theorem refinesOn_update {T : List Bytes} {W W' : World} {key : PoolKey}
     (ticksOff : ∀ t, Blanc.CL.InI 24 t → tickPre key t ∉ T → s'.ticks t = s.ticks t)
     (bitmap : ∀ w, Blanc.CL.InI 16 w → bitmapPre key w ∈ T → bitmapWord W' key w = s'.bitmapWord w)
     (bitmapOff : ∀ w, Blanc.CL.InI 16 w → bitmapPre key w ∉ T → s'.bitmapWord w = s.bitmapWord w)
-    (positions : ∀ k, positionPre (posOf key k) ∈ T → PositionRefines W' (posOf key k) (s'.pos k))
-    (positionsOff : ∀ k, positionPre (posOf key k) ∉ T → s'.pos k = s.pos k) :
+    (positions : ∀ k, positionPre (posOf key k) ∈ T ∧ (posOf key k).keyPre ∈ T → PositionRefines W' (posOf key k) (s'.pos k))
+    (positionsOff : ∀ k, ¬(positionPre (posOf key k) ∈ T ∧ (posOf key k).keyPre ∈ T) → s'.pos k = s.pos k) :
     Blanc.CL.Model.Refines (poolStoreOn T W' key) s' := by
   have view0 : ∀ (f : Nat → Nat), (if poolPre key ∈ T then f (slot0 W' key) else 0) =
       if poolPre key ∈ T then f (slot0 W key) else 0 := fun f => by rw [slot]
@@ -179,7 +179,7 @@ theorem refinesOn_update {T : List Bytes} {W W' : World} {key : PoolKey}
         (ite_eq_right listed).trans (ite_eq_right listed).symm
       rw [e, bitmapOff w width listed]
       exact R.bitmap w width
-  · by_cases listed : positionPre (posOf key k) ∈ T
+  · by_cases listed : positionPre (posOf key k) ∈ T ∧ (posOf key k).keyPre ∈ T
     · have e : (poolStoreOn T W' key).positions k = ⟨positionLiquidity W' (posOf key k),
           positionLast W' (posOf key k) 0, positionLast W' (posOf key k) 1⟩ := ite_eq_left listed
       rw [e]
@@ -188,7 +188,7 @@ theorem refinesOn_update {T : List Bytes} {W W' : World} {key : PoolKey}
         (ite_eq_right listed).trans (ite_eq_right listed).symm
       rw [e, positionsOff k listed]
       exact R.posLiquidity k
-  · by_cases listed : positionPre (posOf key k) ∈ T
+  · by_cases listed : positionPre (posOf key k) ∈ T ∧ (posOf key k).keyPre ∈ T
     · have e : (poolStoreOn T W' key).positions k = ⟨positionLiquidity W' (posOf key k),
           positionLast W' (posOf key k) 0, positionLast W' (posOf key k) 1⟩ := ite_eq_left listed
       rw [e]

@@ -232,11 +232,103 @@ theorem poolStoreOn_eq_of_kept {T : List Bytes} {W W' : World} {k : PoolKey}
   unfold poolStoreOn
   rw [view]
   refine congrArg (Blanc.CL.Model.Store.mk _) (funext fun p => ?_)
-  by_cases m : positionPre (posOf k p) ∈ T
+  by_cases m : positionPre (posOf k p) ∈ T ∧ (posOf k p).keyPre ∈ T
   · rw [ite_eq_left m, ite_eq_left m]
     unfold positionLiquidity positionLast
-    rw [positions p m 0 (by decide), show (1 : Nat) + (0 : Fin 2).val = 1 from rfl,
-      show (1 : Nat) + (1 : Fin 2).val = 2 from rfl, positions p m 1 (by decide), positions p m 2 (by decide)]
+    rw [positions p m.1 0 (by decide), show (1 : Nat) + (0 : Fin 2).val = 1 from rfl,
+      show (1 : Nat) + (1 : Fin 2).val = 2 from rfl, positions p m.1 1 (by decide), positions p m.1 2 (by decide)]
   · rw [ite_eq_right m, ite_eq_right m]
+
+/-! ## Position keys -/
+
+/-- A word below `2 ^ (8 * (32 - n))` is determined by its last `32 - n` bytes. -/
+theorem U256.eq_of_toBytes_drop {x y : U256} {n : Nat} (hx : x.toNat < 2 ^ (8 * (32 - n)))
+    (hy : y.toNat < 2 ^ (8 * (32 - n))) (h : x.toBytes.drop n = y.toBytes.drop n) : x = y := by
+  rw [← U256.toU256_toBytes x, ← U256.toU256_toBytes y]
+  congr 1
+  apply List.ext_getElem (by simp only [U256.length_toBytes])
+  intro i h1 h2
+  rw [← List.getD_eq_getElem _ 0 h1, ← List.getD_eq_getElem _ 0 h2]
+  rw [U256.length_toBytes] at h1
+  by_cases hi : n ≤ i
+  · have e := congrArg (fun l => l.getD (i - n) 0) h
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_drop, Nat.add_sub_cancel' hi] at e
+    simpa only [List.getD_eq_getElem?_getD] using e
+  · rw [← UInt8.toNat_inj, U256.toNat_getD_toBytes, U256.toNat_getD_toBytes, ite_eq_left h1, ite_eq_left h1,
+      Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
+    have le : 2 ^ (8 * (32 - n)) ≤ 2 ^ (248 - 8 * i) := Nat.pow_le_pow_right (by decide) (by omega)
+    rw [Nat.div_eq_of_lt (by omega), Nat.div_eq_of_lt (by omega)]
+
+/-- A number below `2 ^ 160` read as a word and then an address is the number read as an
+address. -/
+theorem toU256_toAddress_eq (n : Nat) : n.toU256.toAddress = n.toAddress := by
+  unfold Nat.toU256 U256.toAddress Nat.toAddress
+  congr 1
+  apply UInt32.toNat_inj.mp
+  simp only [Nat.toU128, UInt64.toNat_toUInt32, UInt32.toNat_ofNat', Nat.toUInt64, Nat.toUInt32,
+    UInt64.toNat_ofNat']
+  omega
+
+/-- The owner word of a model key reads back as the key's owner. -/
+theorem owner_toAddress_inj {o o' : Nat} (ho : o < 2 ^ 160) (ho' : o' < 2 ^ 160)
+    (h : o.toU256.toAddress = o'.toU256.toAddress) : o = o' := by
+  have e := congrArg Address.toNat h
+  rw [toU256_toAddress_eq, toU256_toAddress_eq, Nat.toNat_toAddress, Nat.toNat_toAddress] at e
+  unfold Nat.lowBits at e
+  rwa [Nat.mod_eq_of_lt ho, Nat.mod_eq_of_lt ho'] at e
+
+/-- **A model key is determined by its packed position key** (`Pos.keyPre`, the 58 bytes
+`Position.calculatePositionKey` hashes): every field of `V4KeyW` is in the width the packing keeps. -/
+theorem posOf_keyPre_inj {key : PoolKey} {k k' : Blanc.CL.Model.V4KeyW}
+    (h : (posOf key k).keyPre = (posOf key k').keyPre) : k = k' := by
+  obtain ⟨⟨o, l, u, s⟩, ho, hl, hu, hs⟩ := k
+  obtain ⟨⟨o', l', u', s'⟩, ho', hl', hu', hs'⟩ := k'
+  unfold posOf Pos.keyPre at h
+  dsimp only at h
+  have len : ∀ x : U256, ∀ n, (x.toBytes.drop n).length = 32 - n := fun x n => by
+    rw [List.length_drop, U256.length_toBytes]
+  obtain ⟨h1, hsalt⟩ := List.append_inj h (by simp only [List.length_append, addrWord, wordOf, len])
+  obtain ⟨h2, hup⟩ := List.append_inj h1 (by simp only [List.length_append, addrWord, wordOf, len])
+  obtain ⟨hown, hlo⟩ := List.append_inj h2 (by simp only [addrWord, len])
+  have tick : ∀ {t t' : Int}, Blanc.CL.InI 24 t → Blanc.CL.InI 24 t' →
+      (wordOf (Blanc.CL.wrapU 24 t)).drop 29 = (wordOf (Blanc.CL.wrapU 24 t')).drop 29 → t = t' := by
+    intro t t' ht ht' e
+    have lt : ∀ t : Int, (Blanc.CL.wrapU 24 t).toU256.toNat < 2 ^ (8 * (32 - 29)) := fun t => by
+      rw [U256.toNat_toU256_of_lt (Nat.lt_trans (Blanc.CL.wrapU_lt 24 t) (by decide))]
+      exact Blanc.CL.wrapU_lt 24 t
+    have e' := congrArg U256.toNat (U256.eq_of_toBytes_drop (lt t) (lt t') e)
+    rw [U256.toNat_toU256_of_lt (Nat.lt_trans (Blanc.CL.wrapU_lt 24 t) (by decide)),
+      U256.toNat_toU256_of_lt (Nat.lt_trans (Blanc.CL.wrapU_lt 24 t') (by decide))] at e'
+    unfold Blanc.CL.wrapU at e'
+    unfold Blanc.CL.InI at ht ht'
+    norm_num only at ht ht'
+    omega
+  have hl2 := tick hl hl' hlo
+  have hu2 := tick hu hu' hup
+  have ho2 : o = o' := by
+    have e := U256.eq_of_toBytes_drop (n := 12) (by simpa only using Address.toU256_toNat_lt _)
+      (by simpa only using Address.toU256_toNat_lt _) hown
+    exact owner_toAddress_inj ho ho' (Address.toU256_inj e)
+  have hs2 : s = s' := by
+    have e := congrArg (fun b => (Bytes.toU256 b).toNat) hsalt
+    simp only [wordOf, U256.toU256_toBytes, U256.toNat_toU256_of_lt hs, U256.toNat_toU256_of_lt hs'] at e
+    exact e
+  subst hl2 hu2 ho2 hs2
+  rfl
+
+/-- **Listed position keys name distinct records**: two model keys whose packed key preimages are
+listed and whose record preimages agree are equal (their key hashes agree, so by `PreApart` their
+packed keys do). -/
+theorem posKey_eq_of_positionPre {T : List Bytes} (apart : PreApart (T ++ constantPres)) {key : PoolKey}
+    {k k' : Blanc.CL.Model.V4KeyW} (hk : (posOf key k).keyPre ∈ T) (hk' : (posOf key k').keyPre ∈ T)
+    (h : positionPre (posOf key k') = positionPre (posOf key k)) : k' = k := by
+  have he := congrArg (fun x => wordAt x 0) h
+  simp only [positionPre, mapPre, wordOf, wordAt_toBytes_append, U256.toNat_toU256_of_lt (U256.toNat_lt _),
+    keccakN, Pos.key32] at he
+  have hid : hashSlot (posOf key k').keyPre 0 = hashSlot (posOf key k).keyPre 0 := by
+    rw [hashSlot_zero_eq_keccakN, hashSlot_zero_eq_keccakN]
+    exact he
+  have zero : (0 : Nat) ∈ slotOffsets := mem_slotOffsets (by decide)
+  exact posOf_keyPre_inj (apart.1 _ (List.mem_append_left _ hk') _ (List.mem_append_left _ hk) 0 zero 0 zero hid).1
 
 end Blanc.V4.Proof

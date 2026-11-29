@@ -25,8 +25,9 @@ def allowanceSpenderPre (owner spender : Address) : Bytes :=
 /-- The pool's base preimage from the actual input to its pool ID hash. -/
 def poolPreOfId (idPre : Bytes) : Bytes := mapPre (wordOf (keccakN idPre)) 6
 
-/-- The base word of a persistent mapping other than `_pools` itself. The pool lanes at offsets
-`4`, `5`, and `6` are ticks, bitmap and positions, respectively. -/
+/-- The base word of a persistent mapping other than `_pools` itself and a pool's positions. The
+pool lanes at offsets `4` and `5` are ticks and bitmap; the positions lane `6` is keyed by a hash,
+whose input its origin records (`StorePreOrigin.position`). -/
 inductive StoreMappingOrigin (S : List Bytes) : Nat → Prop where
   | fees : StoreMappingOrigin S 1
   | operator (owner : Address) (h : operatorInnerPre owner ∈ S) :
@@ -36,7 +37,7 @@ inductive StoreMappingOrigin (S : List Bytes) : Nat → Prop where
   | allowance (owner spender : Address) (ho : allowanceOwnerPre owner ∈ S)
       (hs : allowanceSpenderPre owner spender ∈ S) :
       StoreMappingOrigin S (hashSlot (allowanceSpenderPre owner spender) 0)
-  | poolLane (idPre : Bytes) (offset : Nat) (hlo : 4 ≤ offset) (hhi : offset ≤ 6)
+  | poolLane (idPre : Bytes) (offset : Nat) (hlo : 4 ≤ offset) (hhi : offset ≤ 5)
       (hi : idPre ∈ S) (hb : poolPreOfId idPre ∈ S) :
       StoreMappingOrigin S (hashSlot (poolPreOfId idPre) offset)
 
@@ -45,6 +46,10 @@ inductive StorePreOrigin (S : List Bytes) : Bytes → Prop where
   | mapping (index : U256) (base : Nat) (h : StoreMappingOrigin S base) :
       StorePreOrigin S (mapPre index.toBytes base)
   | pool (idPre : Bytes) (h : idPre ∈ S) : StorePreOrigin S (poolPreOfId idPre)
+  /-- A position record, `positions[keccak256(keyPre)]` in a pool's lane `6`: the 58-byte packed
+  position key `keyPre` is a hash input as well. -/
+  | position (idPre keyPre : Bytes) (hi : idPre ∈ S) (hb : poolPreOfId idPre ∈ S) (hk : keyPre ∈ S) :
+      StorePreOrigin S (mapPre (wordOf (keccakN keyPre)) (hashSlot (poolPreOfId idPre) 6))
 
 /-- A persistent store is in a plain slot or at a supported offset of a record the manager
 hashed. The record's origin certifies its intermediate hash inputs as well. -/
@@ -66,6 +71,7 @@ theorem StorePreOrigin.mono {S T : List Bytes} (hsub : ∀ x ∈ S, x ∈ T) {x 
   cases h with
   | mapping index base h => exact .mapping index base (h.mono hsub)
   | pool idPre h => exact .pool idPre (hsub _ h)
+  | position idPre keyPre hi hb hk => exact .position idPre keyPre (hsub _ hi) (hsub _ hb) (hsub _ hk)
 
 theorem StoreOrigin.mono {S T : List Bytes} (hsub : ∀ x ∈ S, x ∈ T) {slot : Nat}
     (h : StoreOrigin S slot) : StoreOrigin T slot := by
@@ -170,6 +176,11 @@ theorem StoreOrigin.claimInner_mem {S P : List Bytes} (ha : PreApart P)
   | pool idPre hid =>
     have hs : hashSlot (claimInnerPre h) 0 = 6 := hm (U256.length_toBytes _) (by decide) he
     exact (ha.2 _ hi 0 (originOffset_mem (by decide)) 6 (by decide) hs).elim
+  | position idPre keyPre _ hb _ =>
+    have hs := hm (U256.length_toBytes _) (slot_lt _ _) he
+    have heq := (ha.1 _ hi _ (hsub _ hb) _ (originOffset_mem (by decide)) _
+      (originOffset_mem (by decide)) hs).2
+    omega
 
 private theorem StoreMappingOrigin.ne_plain_pool {S P : List Bytes} (ha : PreApart P)
     (hsub : ∀ x ∈ S, x ∈ P) {base : Nat} (hbase : StoreMappingOrigin S base) : base ≠ 6 := by
@@ -196,6 +207,10 @@ theorem StoreOrigin.poolId_mem_at {S P : List Bytes} (ha : PreApart P)
       (by decide) hbase.lt_word he
     exact (hbase.ne_plain_pool ha hsub hslot.symm).elim
   | pool idPre hid => exact poolId_mem_of_base_eq ha hsub hi hid he
+  | position idPre keyPre _ hb' _ =>
+    have hslot : (6 : Nat) = hashSlot (poolPreOfId idPre) 6 := mapPre_base_eq (U256.length_toBytes _)
+      (U256.length_toBytes _) (by decide) (slot_lt _ _) he
+    exact (ha.2 _ (hsub _ hb') _ (originOffset_mem (by decide)) 6 (by decide) hslot.symm).elim
 
 /-- A store origin for a pool's offset-zero word carries its ID and base inputs. -/
 theorem StoreOrigin.poolId_mem {S P : List Bytes} (ha : PreApart P)
@@ -242,6 +257,11 @@ private theorem StoreOrigin.poolLaneParents_mem {S P : List Bytes} (ha : PreApar
     have hs : hashSlot (poolPre key) lane = 6 := mapPre_base_eq (U256.length_toBytes index)
       (U256.length_toBytes _) (slot_lt _ _) (by decide) he
     exact (ha.2 _ hb _ hlane 6 (by decide) hs).elim
+  | position idPre keyPre hi' hb' _ =>
+    have hs := mapPre_base_eq (U256.length_toBytes index) (U256.length_toBytes _) (slot_lt _ _)
+      (slot_lt _ _) he
+    have heq := (ha.1 _ hb _ (hsub _ hb') _ hlane _ (originOffset_mem (by decide)) hs).1
+    exact ⟨poolId_mem_of_base_eq ha hsub hi hi' heq, heq ▸ hb'⟩
 
 /-- A store origin for any word of a tick record carries its pool's ID and base inputs. -/
 theorem StoreOrigin.tickParents_mem_at {S P : List Bytes} (ha : PreApart P)
@@ -280,6 +300,57 @@ theorem StoreOrigin.positionParents_mem {S P : List Bytes} (ha : PreApart P)
     (hb : poolPre pos.key ∈ P) (hi : pos.key.idPre ∈ P)
     (origin : StoreOrigin S (hashSlot (positionPre pos) 0)) : pos.key.idPre ∈ S ∧ poolPre pos.key ∈ S :=
   origin.positionParents_mem_at ha hsub hx hb hi (originOffset_mem (by decide))
+
+private theorem StoreMappingOrigin.ne_positionLane {S P : List Bytes} (ha : PreApart P)
+    (hsub : ∀ x ∈ S, x ∈ P) {key : PoolKey} (hb : poolPre key ∈ P) {base : Nat}
+    (hbase : StoreMappingOrigin S base) (he : hashSlot (poolPre key) 6 = base) : False := by
+  have hzero := originOffset_mem (show 0 < 8 by decide)
+  have hlane := originOffset_mem (show 6 < 8 by decide)
+  cases hbase with
+  | fees => exact ha.2 _ hb _ hlane 1 (by decide) he
+  | operator _ h =>
+    have heq := (ha.1 _ hb _ (hsub _ h) _ hlane _ hzero he).2
+    omega
+  | claim _ h =>
+    have heq := (ha.1 _ hb _ (hsub _ h) _ hlane _ hzero he).2
+    omega
+  | allowance _ _ _ h =>
+    have heq := (ha.1 _ hb _ (hsub _ h) _ hlane _ hzero he).2
+    omega
+  | poolLane _ offset _ hhi _ hb' =>
+    have heq := (ha.1 _ hb _ (hsub _ hb') _ hlane _
+      (originOffset_mem (Nat.lt_of_le_of_lt hhi (by decide))) he).2
+    omega
+
+/-- **A store origin for any word of a position record carries the position's packed key**: the
+record's origin is the positions lane's, whose key hash input is listed, and under separation that
+input is the position's own `keyPre`. -/
+theorem StoreOrigin.positionKey_mem_at {S P : List Bytes} (ha : PreApart P)
+    (hsub : ∀ x ∈ S, x ∈ P) {pos : Pos} (hx : positionPre pos ∈ P) (hk : pos.keyPre ∈ P)
+    (hb : poolPre pos.key ∈ P) {j : Nat} (hj : j ∈ slotOffsets)
+    (origin : StoreOrigin S (hashSlot (positionPre pos) j)) : pos.keyPre ∈ S := by
+  have hr := (origin.preimage ha hsub hx hj).2.2
+  have hzero := originOffset_mem (show 0 < 8 by decide)
+  rw [positionPre, poolPre_offset] at hr
+  generalize he : mapPre (wordOf pos.key32) (hashSlot (poolPre pos.key) 6) = x at hr
+  cases hr with
+  | mapping index base hbase =>
+    have hs := mapPre_base_eq (U256.length_toBytes _) (U256.length_toBytes index) (slot_lt _ _)
+      hbase.lt_word he
+    exact (hbase.ne_positionLane ha hsub hb hs).elim
+  | pool idPre _ =>
+    have hs : hashSlot (poolPre pos.key) 6 = 6 := mapPre_base_eq (U256.length_toBytes _)
+      (U256.length_toBytes _) (slot_lt _ _) (by decide) he
+    exact (ha.2 _ hb _ (originOffset_mem (by decide)) 6 (by decide) hs).elim
+  | position idPre keyPre _ _ hk' =>
+    have he' := congrArg (fun x => wordAt x 0) he
+    simp only [mapPre, wordOf, wordAt_toBytes_append, U256.toNat_toU256_of_lt (U256.toNat_lt _), keccakN,
+      Pos.key32] at he'
+    have hid : hashSlot pos.keyPre 0 = hashSlot keyPre 0 := by
+      rw [hashSlot_zero_eq_keccakN, hashSlot_zero_eq_keccakN]
+      exact he'
+    obtain ⟨heq, _⟩ := ha.1 _ hk _ (hsub _ hk') 0 hzero 0 hzero hid
+    exact heq ▸ hk'
 
 /-- Every nonzero persistent manager word at this place has an origin in the manager's actual
 hash inputs since the rooted place. -/
