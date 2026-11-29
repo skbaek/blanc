@@ -385,6 +385,7 @@ import Blanc.Uniswap.V4.Proof.SegmentSettleCredit
 import Blanc.Uniswap.V4.Proof.SegmentSync
 import Blanc.Uniswap.V4.Proof.SegmentSyncDeployed
 import Blanc.Uniswap.V4.Proof.SegmentSyncToken
+import Blanc.Uniswap.V4.Proof.SegmentTake
 import Blanc.Uniswap.V4.Proof.Solvency
 import Blanc.Uniswap.V4.Proof.SolvencyBook
 import Blanc.Uniswap.V4.Proof.SolvencyDrop

@@ -162,7 +162,7 @@ theorem manager_take_transfer {F : Frame.Run.Node} (frame : V4.Proof.ManagerFram
     have sign : (Bytes.toU256 [15]).signextend (0 - amount) = 0 - amount := clear_neg_signextend small
     rw [sign] at debit
     let G := ∃ site, TakeTransferAt F site tok dst amount (managerSelectorWord F.start.context)
-    letI : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
+    let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
     have reach : WithQuietPrefix F (fun _ _ => G) mid none := by
       have hs := cont
       have hc := body.end_context.1.trans hc
@@ -179,6 +179,36 @@ theorem manager_take_transfer {F : Frame.Run.Node} (frame : V4.Proof.ManagerFram
     exact reach ((pre.trans (.step hn ((congrArg OpQuiet op).trans rfl))).trans (body.quietPrefix closed (by decide +kernel)))
 
 
+/-- Only the two scratch words below offset 64 may be overwritten by a returning
+delta posting. This memory fact also covers a zero posting. -/
+private theorem take_accounting_memory {nd mid : Frame.Run.Node} {tok debit target ret : U256} {rest : List U256}
+    (hs : SFunc.RunSpine cert nd t_30f0_c129 (some mid)) (hst : nd.start.state.stack = tok :: debit :: target :: ret :: rest) :
+    ∀ j, 64 ≤ j → mid.start.state.memory.byteAt j = nd.start.state.memory.byteAt j := by
+  intro j low
+  let G := mid.start.state.memory.byteAt j = nd.start.state.memory.byteAt j
+  let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
+  let R := WithQuietPrefix nd (fun _ _ => G)
+  let : SpineStep R := inferInstanceAs (SpineStep (WithQuietPrefix nd (fun _ _ => G)))
+  have reach : R nd (some mid) := by
+    have hc : nd.start.context = nd.start.context := rfl
+    have hm := Memory.ByteEq.refl nd.start.state.memory
+    have hw : nd.start.state.world = nd.start.state.world := rfl
+    dsimp only [t_30f0_c129] at hs
+    step_spine_all
+    apply cpsStep_branch hs hc hst hm hw
+    · intro nx _ hs hc hst hm hw
+      dsimp only [t_30fd_c129] at hs
+      step_spine_all
+      try norm_stack hst
+      apply cpsStep_jump (f := t_3126_c193) rfl hs hc hst hm hw
+      intro inner hs hc hst hm hw _
+      have kept := hs.noMemWriteOnRet_of_tree entriesNoMemWriteOnRet_ok (by decide +kernel)
+      exact (kept j).trans ((hm j).trans ((Memory.byteAt_write_of_ge (by rw [U256.length_toBytes]; exact low)).trans
+        (Memory.byteAt_write_of_ge (by rw [U256.length_toBytes]; change 0 + 32 ≤ j; omega))))
+    · intro nx _ hs hc hst hm hw _
+      exact ((hs.noMemWriteOnRet_of_tree entriesNoMemWriteOnRet_ok (by decide +kernel)) j).trans (hm j)
+  exact reach (.refl _)
+
 /-- The native or token transfer opened by a withdrawal whose debit has been posted. -/
 def TakeTransferMessage (F call : Frame.Run.Node) (tok dst amount : U256) : Prop :=
     ∃ site ∈ Frame.Run.spine F.run, IsCallNode site = true ∧ site.start.state.world = call.start.state.world ∧
@@ -191,28 +221,24 @@ def TakeTransferMessage (F call : Frame.Run.Node) (tok dst amount : U256) : Prop
           sp.child.message.context.value = 0 ∧ calldataSelector sp.child.message.context.calldata = selTransfer ∧
           calldataWord sp.child.message.context.calldata 0x24 = amount)
 
-/-- The currency, value and amount of the outgoing call in the world reached by the
-debit. Native withdrawals call the recipient directly with empty calldata. -/
-theorem TakeTransferAt.message {F call : Frame.Run.Node} {tok dst amount sel : U256}
-    {out : Bytes} {sf : Frame.State} (atTransfer : TakeTransferAt F call tok dst amount sel)
+private theorem take_transfer_message {F call : Frame.Run.Node} {tok dst amount sel : U256}
+    {out : Bytes} {sf : Frame.State} (run : SFunc.RunSpine cert call (.callNext 130 t_0e2f_c209) none)
+    (prefixPath : QuietPrefix F call) (ctx : call.start.context = F.start.context)
+    (stack : call.start.state.stack = [Bytes.toU256 [0x31,0xf8], tok, dst, amount, Bytes.toU256 [0x0e,0x2f], sel])
+    (free : call.start.state.memory.wordAt 64 = Bytes.toU256 [0xa0])
     (finished : F.exit = .ok (.finished out sf)) (rules : F.start.context.block.rules.stateGas = none) :
     TakeTransferMessage F call tok dst amount := by
-  have run := atTransfer.run
-  have stack := atTransfer.stack
   have enter {inner : Frame.Run.Node} {ek : Option Frame.Run.Node} {dest : U256}
       (next : call.parentNext = some inner) (pop : PopBurn [dest] call.start.state inner.start.state)
       (body : SFunc.RunSpine cert inner t_31f8_c130 ek) (post : ∀ mid, ek = some mid → PostCallQuiet mid) : TakeTransferMessage F call tok dst amount := by
     have st := pop.stack_eq
     rw [stack, List.singleton_append] at st
-    have loc := atTransfer.prefixPath.suffix
+    have loc := prefixPath.suffix
     rw [spine_of_parentNext_some next] at loc
     have innerLoc := (List.suffix_cons _ _).trans loc
     have member := innerLoc.subset (List.mem_of_getElem? (spine_zero inner.run))
     obtain ⟨_, sameExit, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F inner).mpr member
-    have free : call.start.state.memory.wordAt 64 = Bytes.toU256 [0xa0] :=
-      (Memory.wordAt_eq_of_agreeOn (show call.start.state.memory.AgreeOn 64 (64+32) c0InitMem from
-        fun j lo _ => atTransfer.memory j lo)).trans (Memory.wordAt_write_self _ _ _)
-    exact currency_transfer_call body ((Blanc.Lift.parentNext_context next).1.trans atTransfer.context)
+    exact currency_transfer_call body ((Blanc.Lift.parentNext_context next).1.trans ctx)
       (List.cons.inj st).2.symm (fun j => congrArg (fun m => m.byteAt j) pop.memory_eq) pop.world_eq
       (sameExit.trans finished) innerLoc.subset rules free post
   cases run with
@@ -222,5 +248,133 @@ theorem TakeTransferAt.message {F call : Frame.Run.Node} {tok dst amount sel : U
   | callRet _ _ found _ hn pop body _ cont =>
     cases Option.some.inj (found.symm.trans (show cert.prog[130]? = some t_31f8_c130 from rfl))
     exact enter hn pop body (fun _ h => by cases Option.some.inj h; exact PostCallQuiet.dest_stop cont)
+
+
+/-- The currency, value and amount of the outgoing call in the world reached by the
+debit. Native withdrawals call the recipient directly with empty calldata. -/
+theorem TakeTransferAt.message {F call : Frame.Run.Node} {tok dst amount sel : U256}
+    {out : Bytes} {sf : Frame.State} (atTransfer : TakeTransferAt F call tok dst amount sel)
+    (finished : F.exit = .ok (.finished out sf)) (rules : F.start.context.block.rules.stateGas = none) :
+    TakeTransferMessage F call tok dst amount := by
+  apply take_transfer_message atTransfer.run atTransfer.prefixPath atTransfer.context atTransfer.stack _ finished rules
+  exact (Memory.wordAt_eq_of_agreeOn (show call.start.state.memory.AgreeOn 64 (64+32) c0InitMem from
+    fun j lo _ => atTransfer.memory j lo)).trans (Memory.wordAt_write_self _ _ _)
+
+
+/-- The outgoing transfer of a successful public withdrawal is determined by its
+calldata even before the accounting preimage has been placed in a segment's hash list. -/
+theorem manager_take_message {F : Frame.Run.Node} {out : Bytes} {sf : Frame.State}
+    (frame : V4.Proof.ManagerFrame F) (finished : F.exit = .ok (.finished out sf)) (sized : V4.Proof.FrameSized F)
+    (entry : managerSelectorWord F.start.context = Nat.toU256 0x0b0d9c09) :
+    let tok := Bytes.toU256 (F.start.context.calldata.sliceD 4 32 0)
+    let dst := Bytes.toU256 (F.start.context.calldata.sliceD 36 32 0)
+    let amount := Bytes.toU256 (F.start.context.calldata.sliceD 68 32 0)
+    ∃ transfer, TakeTransferMessage F transfer tok dst amount := by
+  intro tok dst amount
+  have fin : Frame.rawFinished F.exit = true := by rw [finished]; rfl
+  obtain ⟨_, _, _, _, _, call, path, run, cx, world, mem, stack⟩ := manager_take_debit frame fin sized entry
+  have member := path.suffix.subset (List.mem_of_getElem? (spine_zero call.run))
+  obtain ⟨_, eqExit, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F call).mpr member
+  let entries (i : Nat) := [173,193].contains i
+  cases run with
+  | callHalt _ found _ hn _ body =>
+    cases Option.some.inj (found.symm.trans (show cert.prog[129]? = some t_30f0_c129 from rfl))
+    obtain ⟨_, impossible⟩ := body.return_of_finished
+      (SFunc.returnTree_closed (entry := entries) (messages := true) (by decide +kernel))
+      (by decide +kernel) ((Blanc.Lift.parentNext_context hn).2 ▸ (eqExit ▸ fin))
+    cases impossible
+  | @callRet _ inner mid _ e _ _ _ _ checked found op hn pop body returned cont =>
+    cases Option.some.inj (found.symm.trans (show cert.prog[129]? = some t_30f0_c129 from rfl))
+    have st := pop.stack_eq
+    rw [stack, List.singleton_append] at st
+    have arg := (List.cons.inj st).2.symm
+    have kept := take_accounting_memory body arg
+    have free : mid.start.state.memory.wordAt 64 = Bytes.toU256 [0xa0] := by
+      apply (Memory.wordAt_eq_of_agreeOn (show mid.start.state.memory.AgreeOn 64 (64+32) c0InitMem from ?_)).trans
+        (Memory.wordAt_write_self _ _ _)
+      intro j lo _
+      exact (kept j lo).trans ((congrArg (fun m => m.byteAt j) pop.memory_eq).trans (mem j))
+    have shape : e = ⟨0x30f0, [.unk,.unk,.unk,.ret], 0⟩ := Option.some.inj (checked.symm.trans rfl)
+    subst e
+    obtain ⟨extra, length, result⟩ := returned
+    have empty : extra = [] := List.length_eq_zero_iff.mp length
+    rw [empty, List.nil_append, arg] at result
+    have hst : mid.start.state.stack = [tok, dst, amount, Bytes.toU256 [0x0e,0x2f], managerSelectorWord F.start.context] := result
+    have pre := (path.trans (.step hn ((congrArg OpQuiet op).trans rfl))).trans (body.quietPrefix
+      (SFunc.returnTree_closed (entry := entries) (messages := false) (by decide +kernel)) (by decide +kernel))
+    let G := ∃ transfer, TakeTransferMessage F transfer tok dst amount
+    let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
+    have walk : WithQuietPrefix F (fun _ _ => G) mid none := by
+      have hs := cont
+      have hc := body.end_context.1.trans ((Blanc.Lift.parentNext_context hn).1.trans cx)
+      have hw : mid.start.state.world = mid.start.state.world := rfl
+      have hm := Memory.ByteEq.refl mid.start.state.memory
+      dsimp only [t_2b67_c209] at hs
+      step_spine_all
+      intro before
+      exact ⟨_, take_transfer_message hs before hc hst ((Memory.wordAt_eq_of_byteEq hm 64).trans free) finished frame.noStateGas⟩
+    exact walk pre
+
+/-- Independently of the accounting slot values, the transfer helper is the only
+possible external call and its caller performs no further storage writes. -/
+theorem manager_take_call_path {F : Frame.Run.Node} {out : Bytes} {sf : Frame.State}
+    (frame : V4.Proof.ManagerFrame F) (finished : F.exit = .ok (.finished out sf)) (sized : V4.Proof.FrameSized F)
+    (entry : managerSelectorWord F.start.context = Nat.toU256 0x0b0d9c09) :
+    ∃ site resumed, QuietPrefix F site ∧ site.parentNext = some resumed ∧ PostCallQuiet resumed := by
+  have fin : Frame.rawFinished F.exit = true := by rw [finished]; rfl
+  obtain ⟨_, _, _, _, _, call, pre, run, _, _, _, _⟩ := manager_take_debit frame fin sized entry
+  obtain ⟨last, atLast, final⟩ := spine_last_finish F.run fin
+  have member : last ∈ Frame.Run.spine F.run := List.mem_of_getElem? (by rwa [← List.getLast?_eq_getElem?])
+  have bound : (IsCallNode last || IsFinishNode last) = true := by rw [final, Bool.or_true]
+  have quiet : OpQuiet call.start.getOp = true := by
+    cases run with
+    | callRet _ _ _ op _ _ _ _ _ | callHalt _ _ op _ _ _ => exact (congrArg OpQuiet op).trans rfl
+  have closed := SFunc.returnTree_closed (c := cert) (messages := false) (entry := fun i => [173,193].contains i) (by decide +kernel)
+  obtain ⟨inner, mid, _, next, _, body, _, _, cont⟩ := run.internalCall_before_boundary closed
+    (show cert.prog[129]? = some t_30f0_c129 from rfl) (by decide +kernel) (pre.boundary member bound) bound
+  have prefixMid := (pre.trans (.step next quiet)).trans (body.quietPrefix closed (by decide +kernel))
+  dsimp only [t_2b67_c209] at cont
+  cases cont with
+  | dest op1 next1 _ cont =>
+  cases cont with
+  | next op2 _ next2 _ cont =>
+  have prefixCall := (prefixMid.trans (.step next1 ((congrArg OpQuiet op1).trans rfl))).trans
+    (.step next2 ((congrArg OpQuiet op2).trans rfl))
+  have enter {n : Frame.Run.Node} {ek : Option Frame.Run.Node} (path : QuietPrefix F n)
+      (transfer : SFunc.RunSpine cert n t_31f8_c130 ek) (post : ∀ mid, ek = some mid → PostCallQuiet mid) :
+      ∃ site resumed, QuietPrefix F site ∧ site.parentNext = some resumed ∧ PostCallQuiet resumed := by
+    have mem := path.suffix.subset (List.mem_of_getElem? (spine_zero n.run))
+    obtain ⟨_, sameExit, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F n).mpr mem
+    obtain ⟨site, resumed, walk, next, tail⟩ := currency_transfer_path transfer (sameExit.trans finished) post
+    exact ⟨site, resumed, path.trans walk, next, tail⟩
+  cases cont with
+  | callHalt _ found op hn _ subrun =>
+    cases Option.some.inj (found.symm.trans (show cert.prog[130]? = some t_31f8_c130 from rfl))
+    exact enter (prefixCall.trans (.step hn ((congrArg OpQuiet op).trans rfl))) subrun (fun _ h => by cases h)
+  | callRet _ _ found op hn _ subrun _ lastRun =>
+    cases Option.some.inj (found.symm.trans (show cert.prog[130]? = some t_31f8_c130 from rfl))
+    exact enter (prefixCall.trans (.step hn ((congrArg OpQuiet op).trans rfl))) subrun
+      (fun _ h => by cases Option.some.inj h; exact PostCallQuiet.dest_stop lastRun)
+
+/-- Every observed call between a quiet entry prefix and a call-free return suffix is the intervening site. -/
+theorem transfer_only_call {F site resumed w : Frame.Run.Node} (pre : QuietPrefix F site)
+    (next : site.parentNext = some resumed) (tail : PostCallQuiet resumed)
+    (member : w ∈ Frame.Run.spine F.run) (called : IsCallNode w = true) : w = site := by
+  have loc := pre.boundary member (by rw [called, Bool.true_or])
+  rw [spine_of_parentNext_some next, List.mem_cons] at loc
+  exact loc.resolve_right (fun h => Bool.noConfusion (called.symm.trans (tail w h).2.2.1))
+
+/-- Every observed call in a successful take is the currency transfer. In particular
+a segment resuming from an immediate or a running child has the same quiet tail. -/
+theorem take_call_resumed {F site resumed : Frame.Run.Node} {out : Bytes} {sf : Frame.State}
+    (frame : V4.Proof.ManagerFrame F) (finished : F.exit = .ok (.finished out sf)) (sized : V4.Proof.FrameSized F)
+    (entry : managerSelectorWord F.start.context = Nat.toU256 0x0b0d9c09)
+    (member : site ∈ Frame.Run.spine F.run) (called : IsCallNode site = true) (next : site.parentNext = some resumed) :
+    QuietPrefix F site ∧ PostCallQuiet resumed := by
+  obtain ⟨only, later, pre, step, tail⟩ := manager_take_call_path frame finished sized entry
+  have eq := transfer_only_call pre step tail member called
+  subst only
+  cases Option.some.inj (step.symm.trans next)
+  exact ⟨pre, tail⟩
 
 end Blanc.Lift.UniswapV4.PoolManager

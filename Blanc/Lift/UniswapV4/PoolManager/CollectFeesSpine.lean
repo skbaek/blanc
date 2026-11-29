@@ -1,3 +1,4 @@
+import Blanc.Lift.SpineStep
 import Blanc.Lift.UniswapV4.PoolManager.ClearDispatchSpine
 import Blanc.Lift.UniswapV4.PoolManager.ClearDelta
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
@@ -532,6 +533,58 @@ private theorem postCallQuiet_of_quietH_mid {nd mid : Frame.Run.Node} {f : SFunc
     rcases hw with rfl | hw
     · exact postStep_of_opQuietH (quietH_jump hop)
     · exact ih1 (entry_quietH_of_mask hent hf.1 hg) (fun u hu => ih2 hf.2 hmid hend u hu) rfl w hw
+
+private def finalMessageTree : SFunc → Bool
+  | .dest f => finalMessageTree f
+  | .branch f g => finalMessageTree f && finalMessageTree g
+  | .next op f => if OpQuiet (some (.next op)) then finalMessageTree f else f.quietH quietMask && retOrRevert f
+  | _ => false
+
+/-- A checked prefix leads to one possible message instruction. Its returning
+suffix inherits the caller's absence of stores, calls and hashes. -/
+private theorem finalMessage_path {f : SFunc} {nd : Frame.Run.Node} {ek : Option Frame.Run.Node}
+    {out : Bytes} {sf : Frame.State} (hs : SFunc.RunSpine cert nd f ek) (finished : nd.exit = .ok (.finished out sf))
+    (shape : finalMessageTree f = true) (post : ∀ mid, ek = some mid → PostCallQuiet mid) :
+    ∃ site resumed, QuietPrefix nd site ∧ site.parentNext = some resumed ∧ PostCallQuiet resumed := by
+  have advance {n nx : Frame.Run.Node} (next : n.parentNext = some nx) (quiet : OpQuiet n.start.getOp = true)
+      (walk : ∃ site resumed, QuietPrefix nx site ∧ site.parentNext = some resumed ∧ PostCallQuiet resumed) :
+      ∃ site resumed, QuietPrefix n site ∧ site.parentNext = some resumed ∧ PostCallQuiet resumed := by
+    obtain ⟨site, resumed, path, later, tail⟩ := walk
+    exact ⟨site, resumed, (QuietPrefix.step next quiet).trans path, later, tail⟩
+  induction f generalizing nd with
+  | dest f ih =>
+    cases hs with
+    | dest op next _ tail =>
+      exact advance next ((congrArg OpQuiet op).trans rfl) (ih tail ((Blanc.Lift.parentNext_context next).2.trans finished) shape)
+  | branch f g ihf ihg =>
+    obtain ⟨left, right⟩ := Bool.and_eq_true_iff.mp shape
+    cases hs with
+    | zero _ op next _ tail =>
+      exact advance next ((congrArg OpQuiet op).trans rfl) (ihf tail ((Blanc.Lift.parentNext_context next).2.trans finished) left)
+    | succ _ _ _ op next _ tail =>
+      exact advance next ((congrArg OpQuiet op).trans rfl) (ihg tail ((Blanc.Lift.parentNext_context next).2.trans finished) right)
+  | next op f ih =>
+    cases hs with
+    | next checked _ next _ tail =>
+      have done := (Blanc.Lift.parentNext_context next).2.trans finished
+      dsimp only [finalMessageTree] at shape
+      split at shape
+      · rename_i quiet
+        exact advance next ((congrArg OpQuiet checked).trans quiet) (ih tail done shape)
+      · obtain ⟨kept, returns⟩ := Bool.and_eq_true_iff.mp shape
+        refine ⟨_, _, .refl _, next, ?_⟩
+        cases ek with
+        | none => exact (false_of_retOrRevert_none done returns tail).elim
+        | some mid => exact postCallQuiet_of_quietH_mid entriesQuietH_ok kept tail (post mid rfl)
+  | branchTo | ret | jump | callNext | last | undefined | pcAt => cases shape
+
+/-- From the shared currency-transfer entry, both branches have a quiet prefix to
+their possible call, followed by a parent suffix without storage writes or calls. -/
+theorem currency_transfer_path {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {out : Bytes} {sf : Frame.State}
+    (hs : SFunc.RunSpine cert nd t_31f8_c130 ek) (finished : nd.exit = .ok (.finished out sf))
+    (post : ∀ mid, ek = some mid → PostCallQuiet mid) :
+    ∃ site resumed, QuietPrefix nd site ∧ site.parentNext = some resumed ∧ PostCallQuiet resumed :=
+  finalMessage_path hs finished (by decide +kernel) post
 
 private theorem postCallQuiet_histOk (cur : Address) :
     ∀ {r : Frame.Running} {exOut : Except Fault Frame.Exit} (t : Frame.Run r (.exit exOut))

@@ -193,7 +193,7 @@ private theorem isRanCall_isCall {c : Frame.Run.Node} (h : IsRanCall c = true) :
   cases hc : c.head <;> simp only [hc, Frame.Run.Head.spawned?, Option.isSome_some] at h ⊢ <;>
     exact h
 
-private theorem isDoneCall_isCall {c : Frame.Run.Node} (h : IsDoneCall c = true) :
+theorem isDoneCall_isCall {c : Frame.Run.Node} (h : IsDoneCall c = true) :
     IsCallNode c = true := by
   unfold IsDoneCall IsCallNode at *
   cases hc : c.head <;> simp only [hc, Frame.Run.Head.spawned?, Option.isSome_some] at h ⊢ <;>
@@ -369,36 +369,41 @@ theorem collectFees_poolStoreOn_eq {S seg : List Bytes} {wF wM : World} {cur : A
       hpos 0 (by decide), hpos 1 (by decide), hpos 2 (by decide)]
   · rfl
 
+/-- Empty native-transfer calldata and the ERC-20 transfer selector leave no pending hook delta. -/
+theorem currency_transfer_pending {ctx : CallContext} {sp : Spawn}
+    (plain : sp.child.message.context.calldata = [] ∨ calldataSelector sp.child.message.context.calldata = selTransfer)
+    (c : Address) : pendingOf c ctx (some sp) = 0 := by
+  unfold pendingOf pendingAmount
+  dsimp only
+  by_cases hrun : RunsAs manager ctx = false
+  · rw [ite_eq_left hrun]
+  · rw [ite_eq_right hrun]
+    rcases plain with empty | token
+    · rw [empty, show calldataSelector ([] : Bytes) = 0 by decide +kernel,
+        ite_eq_right (by unfold selAfterSwap; decide +kernel),
+        ite_eq_right (by
+          rintro (h | h) <;> revert h
+          · unfold selAfterAdd; decide +kernel
+          · unfold selAfterRemove; decide +kernel)]
+    · rw [token, ite_eq_right (by unfold selTransfer selAfterSwap; decide +kernel),
+        ite_eq_right (by
+          rintro (h | h) <;> revert h
+          · unfold selTransfer selAfterAdd; decide +kernel
+          · unfold selTransfer selAfterRemove; decide +kernel)]
+
 private theorem collectFees_call_pending_zero {F callNode : Frame.Run.Node} {sp : Spawn}
     (data : CollectFeesSpineData F) (heq : callNode = data.callNode)
     (hsp : nodeSpawn callNode = some sp) :
     ∀ c, pendingOf c F.start.context (nodeSpawn callNode) = 0 := by
   intro c
   subst heq
-  rcases data.spawn with ⟨sp', hsp', _, _, _, h0, hne⟩
-  rw [hsp] at hsp'
-  obtain ⟨rfl⟩ := Option.some.inj hsp'
-  unfold pendingOf pendingAmount
+  obtain ⟨sp', actual, _, _, _, native, token⟩ := data.spawn
+  cases Option.some.inj (actual.symm.trans hsp)
   rw [hsp]
-  dsimp only
-  by_cases hrun : RunsAs manager F.start.context = false
-  · rw [ite_eq_left hrun]
-  · rw [ite_eq_right hrun]
-    by_cases hcur : (Bytes.toU256 (F.start.context.calldata.sliceD 0x24 32 0)).toAddress = 0
-    · have hcd := (h0 hcur).2.2
-      rw [hcd]
-      have hz : calldataSelector ([] : Bytes) = 0 := by decide +kernel
-      rw [hz, ite_eq_right (by unfold selAfterSwap; decide +kernel),
-        ite_eq_right (by
-          rintro (h | h) <;> revert h
-          · unfold selAfterAdd; decide +kernel
-          · unfold selAfterRemove; decide +kernel)]
-    · have hcd := (hne hcur).2.2.1
-      rw [hcd, ite_eq_right (by unfold selTransfer selAfterSwap; decide +kernel),
-        ite_eq_right (by
-          rintro (h | h) <;> revert h
-          · unfold selTransfer selAfterAdd; decide +kernel
-          · unfold selTransfer selAfterRemove; decide +kernel)]
+  apply currency_transfer_pending
+  by_cases zero : (Bytes.toU256 (F.start.context.calldata.sliceD 0x24 32 0)).toAddress = 0
+  · exact Or.inl (native zero).2.2
+  · exact Or.inr (token zero).2.2.1
 
 private theorem collectFees_openedAllow_le {F callNode : Frame.Run.Node}
     (data : CollectFeesSpineData F) (heq : callNode = data.callNode) :
@@ -461,19 +466,21 @@ private theorem doneCall_parentNext {c : Frame.Run.Node} (h : IsDoneCall c = tru
   | callDone _ _ _ rest => exact ⟨⟨⟨_, r.context, _⟩, out, rest⟩, rfl⟩
   | halt | next | callRan | callDoneEnd | callRanEnd => cases h
 
-private theorem postCall_quiet_segment {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
+/-- A segment resuming after a call that leaves no pending debt preserves the accounting relation when its parent tail is quiet. -/
+theorem quiet_resumed_segment {F site n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
     {S : List Bytes} {G : Ghost}
-    (data : CollectFeesSpineData F) (hprev : prev = some data.callNode)
-    (hcall : n = data.callNode ∧ IsDoneCall data.callNode = true ∨
-      data.callNode.parentNext = some n)
+    (postQuiet : ∀ nx, site.parentNext = some nx → PostCallQuiet nx)
+    (hcall : n = site ∧ IsDoneCall site = true ∨
+      site.parentNext = some n)
     (finish : SegEndN n m) (code : ((nodeWorldN n).state.get manager).code.size ≠ 0)
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
-    (related : RelOn S (nodeWorldN n) G) :
+    (related : RelOn S (nodeWorldN n) G)
+    (incoming : ∀ c, 0 ≤ pendingOf c F.start.context (startSpawnN prev)) :
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧
       SegmentEffectStatic F S prev n m G G' := by
   obtain ⟨nx, hpn, hm_nx, hw_n_nx⟩ :
-      ∃ nx, data.callNode.parentNext = some nx ∧ m ∈ Frame.Run.spine nx.run ∧
+      ∃ nx, site.parentNext = some nx ∧ m ∈ Frame.Run.spine nx.run ∧
         WordsEq (nodeWorldN n) (nodeWorldN nx) := by
     rcases hcall with ⟨rfl, hd⟩ | hpn
     · obtain ⟨nx, hpn⟩ := doneCall_parentNext hd
@@ -490,7 +497,7 @@ private theorem postCall_quiet_segment {F n m : Frame.Run.Node} {prev : Option F
       · unfold sload nodeWorldN; rw [hkept.storage]
       · unfold tload nodeWorldN; rw [hkept.transient]
     · exact ⟨n, hpn, finish.1, .refl _⟩
-  have hpq := data.postQuiet nx hpn
+  have hpq := postQuiet nx hpn
   have noCall_m : IsCallNode m = false := (hpq m hm_nx).2.2.1
   have hseg_nx : SegEndN nx m := by
     refine ⟨hm_nx, finish.2.1, fun _ => ?_, fun x hx hmx hxne => Or.inl ?_⟩
@@ -527,13 +534,25 @@ private theorem postCall_quiet_segment {F n m : Frame.Run.Node} {prev : Option F
   have noSpawn : nodeSpawn m = none := by
     unfold nodeSpawn spawnOf bare IsCallNode at *
     cases hh : m.head <;> first | rfl | (rw [hh] at noCall_m; cases noCall_m)
-  obtain ⟨sp, hsp, _⟩ := data.spawn
-  have hpend : ∀ c, pendingOf c F.start.context (startSpawnN prev) = 0 := by
-    rw [hprev]
-    exact collectFees_call_pending_zero data rfl hsp
-  exact quiet_segment_effect (hw_n_nx.trans hw_nx_m)
-    (fun c => by rw [hpend c])
+  exact quiet_segment_effect (hw_n_nx.trans hw_nx_m) incoming
     (fun _ => by rw [noSpawn]; rfl) (fun _ => by rw [noSpawn]; rfl) fresh parse related
+
+private theorem postCall_quiet_segment {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
+    {S : List Bytes} {G : Ghost}
+    (data : CollectFeesSpineData F) (hprev : prev = some data.callNode)
+    (hcall : n = data.callNode ∧ IsDoneCall data.callNode = true ∨
+      data.callNode.parentNext = some n)
+    (finish : SegEndN n m) (code : ((nodeWorldN n).state.get manager).code.size ≠ 0)
+    (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
+    (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
+    (related : RelOn S (nodeWorldN n) G) :
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧
+      SegmentEffectStatic F S prev n m G G' := by
+  apply quiet_resumed_segment data.postQuiet hcall finish code fresh parse related
+  obtain ⟨sp, hsp, _⟩ := data.spawn
+  intro c
+  rw [hprev, show startSpawnN (some data.callNode) = nodeSpawn data.callNode from rfl,
+    collectFees_call_pending_zero data rfl hsp c]
 
 private theorem preCall_collectFees_segment {F m : Frame.Run.Node} {S : List Bytes} {G : Ghost}
     {out : Bytes} {st : Frame.State}
