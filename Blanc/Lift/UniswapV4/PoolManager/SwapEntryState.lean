@@ -243,6 +243,7 @@ theorem swapEntryRun_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : O
       nx.start.state.stack = M.wordAt params.toNat :: ret :: params :: 0 :: liftWord W (liftBase key) ::
         fee :: pf :: 0 :: dir :: stepPtr :: liftBase key :: ptr :: rest →
       nx.start.state.memory.ByteEq N → nx.start.state.world = W → ptr.toNat + 96 < 2 ^ 64 →
+      stepPtr.toNat + 256 < 2 ^ 64 →
       LoopRel S ctx.recipient W N (M.wordAt params.toNat) params 0 fee pf 0 dir stepPtr (liftBase key)
         ptr v q pf.toNat sf (swapInitialState v q) →
       swapFees v.protocolFee q.zeroForOne v.lpFee q.lpFeeOverride = some (pf.toNat, lp, sf) →
@@ -311,9 +312,9 @@ theorem swapEntryRun_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : O
     have hfree : N.wordAt 64 = ptr + Nat.toU256 96 :=
       (swapResultReads M ptr slot (sget W ctx.recipient (liftBase key + 3)) (by omega) hi).2.2.2
     apply swapStepAlloc_spec hs hc hst hm hw hfree
-    intro nx hs hc hst growth hm hw _
+    intro nx hs hc hst growth hm hw stepHi
     rw [initAmount, rawEq, slotEq] at hst
-    refine kLoop nx fee pf lp hs hc hst ?_ hw hi ?_ qfees hsf guard hnonzero bounds
+    refine kLoop nx fee pf lp hs hc hst ?_ hw hi stepHi ?_ qfees hsf guard hnonzero bounds
     · dsimp only [growth] at hm
       rw [rawEq, ha, ne] at hm
       exact hm

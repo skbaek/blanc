@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.SwapEndpoint
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterHook
+import Blanc.Lift.UniswapV4.PoolManager.SwapAfterCallback
 
 /-!
 # A swap frame's walk from its entry, located at a call or finish
@@ -9,8 +10,7 @@ check (`manager_swap_input`), calls `beforeSwap` or skips it (`outerSwap_toHookS
 `beforeSwap_skipped_call`, `beforeSwap_enabled_call`), runs `Pool.swap` on the world the hook left
 (`swapAfterBeforeHook_return`), credits the protocol's share (`swapProtocol_record`), emits the swap
 event and enters `Hooks.afterSwap` (`swapEvent_toAfter`). Its tail then either makes no call
-(`swapTail_noCallback`) or calls `afterSwap` and posts after it returns: the latter is the
-statement `SwapCallbackTail`, which the walk takes as a hypothesis.
+(`swapTail_noCallback`) or calls `afterSwap` and posts after it returns (`swapTail_callback`).
 
 `swap_walk_fromEntry` states the walk located at any call or finish `m` of the frame. The update's
 facts are read at the swap event (`SwapUpdateAt`), over the preimages hashed up to `m`; the tail is
@@ -20,42 +20,6 @@ described from the event on (`SwapWalkTail`), with the event's world as the post
 namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4.PoolManager Blanc.V4
-
-/-! ## The callback tail, as a statement -/
-
-/-- **A swap's tail when the `afterSwap` callback runs.** From the internal call to
-`Hooks.afterSwap` on a finished frame, when the hook is not the caller and its address has the
-`afterSwap` flag: the frame calls the hook (a quiet prefix to the call site, the call's world the
-caller's, value zero, the `afterSwap` selector, the key's currencies as calldata words 1 and 2 and
-the swap's delta as word 9), resumes on the world the hook settled, and then runs without a further
-call to its `RETURN`, having posted the hook's delta and the caller's, whose halves add up to the
-swap's. The callback worker's `swapTail_callback` concludes this. -/
-def SwapCallbackTail : Prop :=
-  ∀ (call : Frame.Run.Node) (ctx : CallContext) (M : Memory) (W : World)
-    (d hookW keyPtr params delta off len before hookPtr r0 : U256) (rest : List U256) (out : Bytes)
-    (sf : Frame.State),
-    SFunc.RunSpine cert call (.callNext 156 t_078f_c7) none → call.start.context = ctx →
-    call.start.state.stack = d :: hookW :: keyPtr :: params :: delta :: off :: len :: before ::
-      Bytes.toU256 [0x07,0x8f] :: keyPtr :: Bytes.toU256 [0x07,0xa2] :: hookPtr :: Bytes.toU256 [32] :: r0 :: rest →
-    call.start.state.memory.ByteEq M → call.start.state.world = W →
-    call.exit = .ok (.finished out sf) → 64 ≤ keyPtr.toNat → keyPtr.toNat + 64 < 2 ^ 64 →
-    hookW.and mask160W ≠ ctx.caller.toU256 → hookW.and 64 ≠ 0 →
-    ∃ site sp resumed first last hookDelta callerDelta,
-      QuietPrefix call site ∧ site.start.state.world = W ∧ nodeSpawn site = some sp ∧
-      sp.child.message.context.value = 0 ∧
-      calldataSelector sp.child.message.context.calldata = selAfterSwap ∧
-      Blanc.Chain.calldataWord sp.child.message.context.calldata 1 = (mask160W.and (M.wordAt keyPtr.toNat)).toNat ∧
-      Blanc.Chain.calldataWord sp.child.message.context.calldata 2 =
-        (mask160W.and (M.wordAt (keyPtr.toNat + 32))).toNat ∧
-      Blanc.Chain.calldataWord sp.child.message.context.calldata 9 = delta.toNat ∧
-      site.parentNext = some resumed ∧
-      (∃ reply g meter sub trail, sp.result = .ok (.success reply g meter resumed.start.state.world sub trail)) ∧
-      QuietPrefix resumed first ∧ QuietPrefix first last ∧
-      SFunc.RunSpine cert last (.last .return_) none ∧
-      (∀ i : Fin 2, balanceDeltaPart hookDelta.toNat i + balanceDeltaPart callerDelta.toNat i =
-        balanceDeltaPart delta.toNat i) ∧
-      SwapPosted ctx first last resumed.start.state.world (M.wordAt hookPtr.toNat).toAddress
-        (M.wordAt keyPtr.toNat) (M.wordAt (keyPtr.toNat + 32)) hookDelta callerDelta
 
 /-! ## What the walk delivers -/
 
@@ -143,18 +107,18 @@ private theorem key_currency_word {cd : Bytes} {M : Memory} (key : SwapInputKey 
 /-- **From the manager's return from `beforeSwap` to the frame's end**, located at `m`: on the
 world `W` the return resumes on, `Pool.swap`, the protocol credit and the swap event give the
 update's facts at the event (over the preimages hashed up to `m`), and the tail from there posts the
-halves of the swap's delta, through the `afterSwap` callback when it runs (`callback`). -/
+halves of the swap's delta, through the `afterSwap` callback when it runs. -/
 theorem swap_fromReturn {F r fin m : Frame.Run.Node} {S : List Bytes} {M : Memory} {W : World}
     {fee w1 amount off len pid : U256}
     (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true)
-    (sel : calldataSelector F.start.context.calldata = selSwap) (callback : SwapCallbackTail)
+    (sel : calldataSelector F.start.context.calldata = selSwap)
     (inside : r ∈ Frame.Run.spine F.run) (atFin : Frame.Run.spine fin.run <:+ Frame.Run.spine r.run)
     (later : m ∈ Frame.Run.spine fin.run) (bound : (IsCallNode m || IsFinishNode m) = true)
     (hs : SFunc.RunSpine cert fin t_064e_c236 none) (hc : fin.start.context = F.start.context)
     (hst : fin.start.state.stack = fee :: w1 :: amount :: off :: len :: liftBase (frameKey F) ::
       Nat.toU256 0x180 :: Nat.toU256 0xa0 :: pid :: Nat.toU256 0x120 :: Nat.toU256 0x140 :: [Nat.toU256 0xf3cd914c])
     (hm : fin.start.state.memory.ByteEq M) (hw : fin.start.state.world = W)
-    (words : SwapInputKey F.start.context.calldata M) (lo : 0x1a0 ≤ (M.wordAt 64).toNat)
+    (words : SwapInputKey F.start.context.calldata M) (lo : 0x1a0 ≤ (M.wordAt 64).toNat) (length : len.toNat < 2 ^ 64)
     (spacing : Blanc.CL.wrapI 24 (U256.signextend 2 (M.wordAt 0x100)).toNat = (frameKey F).tickSpacing)
     (sane : ViewSane (poolView W (frameKey F))) (apart : PreApart (S ++ segPreN F m ++ constantPres)) :
     SwapUpdateTail (S ++ segPreN F m) F r W m := by
@@ -237,15 +201,19 @@ theorem swap_fromReturn {F r fin m : Frame.Run.Node} {S : List Bytes} {M : Memor
         swapTail_noCallback runC cx2 st2 mem2 world2 exitC (by decide : 64 ≤ (Nat.toU256 160).toNat)
           (by decide : (Nat.toU256 160).toNat + 64 < 2 ^ 64) skip
       exact Or.inl ⟨first, last, hD, cD, _, _, _, pre.trans q1, q2, halt, sum, posted, c0eq, c1eq⟩
-    · obtain ⟨site, sp, resumed, first, last, hD, cD, q0, siteW, spawn, val, selA, w1, w2, w9, next, result,
-        q1, q2, halt, sum, posted⟩ := callback call _ N2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ runC cx2 st2 mem2 world2 exitC
-          (by decide : 64 ≤ (Nat.toU256 160).toNat) (by decide : (Nat.toU256 160).toNat + 64 < 2 ^ 64)
-          (not_or.mp skip).1 (not_or.mp skip).2
-      have masked (z : U256) : wordAddr (mask160W.and z).toNat = z.toAddress := by
-        rw [wordAddr_eq_toAddress, show mask160W.and z = z.and mask160W from Blanc.Lift.WordBits.U256.and_comm _ _]
+    · have freeN2 : N2.wordAt 64 = mid.start.state.memory.wordAt 64 :=
+        (Memory.wordAt_eq_of_agreeOn (agree2.mono (Nat.zero_le _) (by omega))).trans freeN
+      obtain ⟨site, sp, resumed, first, last, hD, cD, q0, call2, q1, q2, halt, sum, posted⟩ :=
+        swapTail_callback runC cx2 st2 mem2 world2 exitC (cx2 ▸ frame.noStateGas) (not_or.mp skip).1
+          (not_or.mp skip).2 (by rw [freeN2]; omega) (by rw [freeN2]; exact heap.freeBound (by omega)) length
+          (by decide : 0x80 ≤ (Nat.toU256 160).toNat) (by decide : (Nat.toU256 160).toNat + 64 ≤ 0x1c0)
+          (by decide : 0x80 ≤ (Nat.toU256 288).toNat) (by decide : (Nat.toU256 288).toNat + 32 ≤ 0x1c0)
+      have masked (z : U256) : wordAddr (z.and mask160W).toNat = z.toAddress := by
+        rw [wordAddr_eq_toAddress]
         exact (congrArg U256.toAddress (mask160_and_toAddress_toU256 _)).trans (toAddress_toU256 _)
-      exact Or.inr ⟨site, sp, resumed, first, last, hD, cD, _, _, _, pre.trans q0, siteW, spawn, val, selA,
-        by rw [w1, masked]; exact c0eq, by rw [w2, masked]; exact c1eq, w9, next, result, q1, q2, halt, sum,
+      exact Or.inr ⟨site, sp, resumed, first, last, hD, cD, _, _, _, pre.trans q0, call2.atWorld, call2.spawn,
+        call2.value, call2.selector, by rw [call2.currency0, masked]; exact c0eq,
+        by rw [call2.currency1, masked]; exact c1eq, call2.amount, call2.next, call2.result, q1, q2, halt, sum,
         posted, c0eq, c1eq⟩
   exact ⟨event, _, res, currency.toAddress, mem_spine_trans midHere eventMid, laterE, upd, tail⟩
 
@@ -257,10 +225,10 @@ entry's stored pool view is sane, the update and the tail run from the entry on 
 or `beforeSwap` is called at `site` (`BeforeSwapSite`), `m` is that call or lies after the
 resumption, and then, when the pool view the hook left is sane, the update and the tail run from
 the resumption on the world the hook settled. The update's facts are over the preimages hashed up to
-`m`, whose separation is the one premise on hashes; `callback` is the `afterSwap` tail. -/
+`m`, whose separation is the one premise on hashes. -/
 theorem swap_walk_fromEntry {F m : Frame.Run.Node} {S : List Bytes}
     (frame : ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : FrameSized F)
-    (sel : calldataSelector F.start.context.calldata = selSwap) (callback : SwapCallbackTail)
+    (sel : calldataSelector F.start.context.calldata = selSwap)
     (ahead : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true)
     (apart : PreApart (S ++ segPreN F m ++ constantPres)) :
     ((frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256 ∨
@@ -289,8 +257,8 @@ theorem swap_walk_fromEntry {F m : Frame.Run.Node} {S : List Bytes}
     intro call run cx st mem world pos later boundary
     refine beforeSwap_skipped_call (F := F) (m := m) run cx st mem world offHook ?_ pos later boundary
     intro fin cont finCtx finStack finMem finWorld atFin afterFin _
-    exact swap_fromReturn frame finish sel callback (spine_self_mem F) atFin afterFin bound cont finCtx finStack
-      finMem finWorld words.toSwapInputKey (by rw [words.free]; decide) spacing sane apart
+    exact swap_fromReturn frame finish sel (spine_self_mem F) atFin afterFin bound cont finCtx finStack
+      finMem finWorld words.toSwapInputKey (by rw [words.free]; decide) small spacing sane apart
   · obtain ⟨other, enabled⟩ := not_or.mp skipB
     refine Or.inr ⟨other, enabled, ?_⟩
     refine outerSwap_toHookStep (R := WithQuietPrefix F (BeforeBoundary F m _)) run cx st (Memory.ByteEq.refl _)
@@ -323,8 +291,8 @@ theorem swap_walk_fromEntry {F m : Frame.Run.Node} {S : List Bytes}
     have word (i : Nat) (lo : 0x80 ≤ i) (hi : i + 32 ≤ 0x1a0) :
         fin.start.state.memory.wordAt i = nd.start.state.memory.wordAt i :=
       Memory.wordAt_eq_of_agreeOn (kept.mono lo hi)
-    exact swap_fromReturn frame finish sel callback resumedF post.suffix (post.boundary mR bound) bound cont finCtx
+    exact swap_fromReturn frame finish sel resumedF post.suffix (post.boundary mR bound) bound cont finCtx
       finSt (Memory.ByteEq.refl _) rworld.symm (words.toSwapInputKey.of_agreeOn (kept.mono (by decide) (by decide)))
-      (by omega) (by rw [word 0x100 (by decide) (by decide)]; exact spacing) sane apart
+      (by omega) small (by rw [word 0x100 (by decide) (by decide)]; exact spacing) sane apart
 
 end Blanc.V4.Proof

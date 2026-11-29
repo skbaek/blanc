@@ -202,7 +202,8 @@ def SwapCoreMemory (M M' : Memory) (W : Jaune.World) (key : V4.PoolKey) (params 
   let stepPtr := ptr + Nat.toU256 96
   let dir := (M.wordAt (params.toNat + 64)).eqCheck 0
   let growth := liftWord W (if dir = 0 then liftBase key + 1 else liftBase key + 2)
-  ptr.toNat + 96 < 2 ^ 64 ∧ (M'.ByteEq N ∨ MemKeeps stepPtr ptr (swapStepLoad N stepPtr growth) M')
+  ptr.toNat + 96 < 2 ^ 64 ∧
+    (M'.ByteEq N ∨ (stepPtr.toNat + 256 < 2 ^ 64 ∧ MemKeeps stepPtr ptr (swapStepLoad N stepPtr growth) M'))
 
 /-- The result and the optional step record are the only allocations in Pool.swap.
 The caller can read its original key and parameter words below the result record. -/
@@ -219,7 +220,7 @@ theorem SwapCoreMemory.callerWords {M M' : Memory} {W : Jaune.World} {key : V4.P
   have oldFree : N.wordAt 64 = stepPtr := (swapResultReads M ptr _ _ lo hi).2.2.2
   have oldWord (i : Nat) (lower : 96 ≤ i) (upper : i + 32 ≤ ptr.toNat) : N.wordAt i = M.wordAt i :=
     (swapParamsRead hi lower upper).2
-  rcases mem with zero | loop
+  rcases mem with zero | ⟨_, loop⟩
   · exact ⟨Or.inl ((Memory.wordAt_eq_of_byteEq zero 64).trans oldFree),
       fun i lower upper => (Memory.wordAt_eq_of_byteEq zero i).trans (oldWord i lower upper)⟩
   · let dir := (M.wordAt (params.toNat + 64)).eqCheck 0
@@ -232,6 +233,22 @@ theorem SwapCoreMemory.callerWords {M M' : Memory} {W : Jaune.World} {key : V4.P
       (Memory.wordAt_write_self _ _ _))), ?_⟩
     intro i lower upper
     exact (unchanged i (by omega) upper).trans ((swapStepReadBefore stepBound lower (by omega)).trans (oldWord i lower upper))
+
+/-- The free pointer Pool.swap leaves stays below `2^64`. -/
+theorem SwapCoreMemory.freeBound {M M' : Memory} {W : Jaune.World} {key : V4.PoolKey} {params ptr : U256}
+    (mem : SwapCoreMemory M M' W key params ptr) (lo : 96 ≤ ptr.toNat) : (M'.wordAt 64).toNat < 2 ^ 64 := by
+  have words := mem.callerWords lo
+  obtain ⟨hi, branch⟩ := mem
+  have addr : (ptr + Nat.toU256 96).toNat = ptr.toNat + 96 := by
+    rw [toNat_add_toU256 _ (by decide), Nat.mod_eq_of_lt (by omega)]
+  rcases branch with zero | ⟨step, _⟩
+  · rw [(Memory.wordAt_eq_of_byteEq zero 64).trans (swapResultReads M ptr _ _ lo hi).2.2.2, addr]
+    omega
+  · rcases words.1 with e | e
+    · rw [e, addr]
+      omega
+    · rw [e, Blanc.Lift.WordBits.toNat_add_lt, show (Bytes.toU256 [1,0]).toNat = 256 by decide]
+      omega
 
 /-- **The swap's reads are listed**: every bitmap word a step of the swap's run searches and every
 tick it crosses has its preimage in `S`. The ghost's step needs it to carry the result from the
@@ -300,7 +317,7 @@ private theorem poolSwap_walk [origin : SpineOrigin] {nd : Frame.Run.Node} {endN
       (fun _ h => absurd rfl h) ⟨rfl, fun _ _ => rfl, fun _ _ => rfl, rfl, rfl⟩ (.zero zero)
     have hz : swapDeltaWord (0,0) = 0 := by decide +kernel
     simpa only [res,hz] using hst
-  · intro nx fee pf lp hs hc v q sf dir stepPtr growth N hst hm hw hi rel fees hsf guard hn bounds
+  · intro nx fee pf lp hs hc v q sf dir stepPtr growth N hst hm hw hi stepHi rel fees hsf guard hn bounds
     have hb := reads pf.toNat lp sf fees
     have hlim : if q.zeroForOne then TickMath.minSqrtPrice < q.sqrtPriceLimit
         else q.sqrtPriceLimit < TickMath.maxSqrtPrice := by
@@ -330,7 +347,7 @@ private theorem poolSwap_walk [origin : SpineOrigin] {nd : Frame.Run.Node} {endN
     have hmodel := finishSwapModel fees guard hn bounds loop hx hcast hcalc
     rw [← hR.calculated] at hmodel
     rw [ha] at frame exit hR
-    refine k nx W'' res fee protocol he hc ?_ hw ⟨hi, Or.inr ?_⟩ rfl hR.atp hmodel
+    refine k nx W'' res fee protocol he hc ?_ hw ⟨hi, Or.inr ⟨stepHi, ?_⟩⟩ rfl hR.atp hmodel
       (swapFinalReads hashes hR.storage exit) ?_ (swapCoreFrameOfLoop frame exit rfl tickMem) ?_
     · change _ = ptr :: fee :: protocol :: swapDeltaWord (swapAmountPair q specified.toInt calculated.toInt) :: rest
       rw [packAmountPair]; exact hst

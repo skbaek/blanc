@@ -1,6 +1,7 @@
 import Blanc.Uniswap.V4.Proof.SwapFromEntry
 import Blanc.Uniswap.V4.Proof.SegmentSwap
 import Blanc.Uniswap.V4.Proof.SwapDeltaParts
+import Blanc.Uniswap.V4.Proof.LiquidityPostings
 
 /-!
 # Segment rules for `swap`: the amounts the walk's tail posts and suspends
@@ -19,22 +20,13 @@ open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4.PoolManager Blanc.V4
 
 /-! ## The tail's postings as a chain -/
 
-/-- The delta slot masks its currency word to an address. -/
-private theorem deltaSlot_masked (target c : U256) :
-    deltaSlotU256 target c = deltaSlotU256 target c.toAddress.toU256 := by
-  unfold deltaSlotU256
-  rw [mask160_and_toAddress_toU256 c, mask160_and_toAddress_toU256 c.toAddress.toU256, toAddress_toU256]
-
 /-- A hashed delta preimage's slot is not the count slot. -/
 private theorem deltaSlot_ne_count {T : List Bytes} {target : Address} {c : U256}
     (apart : PreApart (T ++ constantPres)) (hashed : deltaPre target c.toAddress ∈ T) :
     deltaSlotU256 target.toU256 c ≠ countSlotU256 := by
-  rw [deltaSlot_masked, deltaSlotU256_eq, Blanc.Lift.UniswapV4.PoolManager.countSlotU256_eq]
-  intro he
-  have h := congrArg U256.toNat he
-  rw [U256.toNat_toU256_of_lt (hashSlot_lt _ _),
-    U256.toNat_toU256_of_lt (show countSlot < 2 ^ 256 from Nat.mod_lt _ (by decide))] at h
-  exact deltaSlot_ne_constantSlot apart hashed (s := "NonzeroDeltaCount") (by decide) slotOffsets_max_mem h
+  refine deltaSlotU256_ne_count apart ?_
+  rw [mask160_and_toAddress_toU256, toAddress_toU256]
+  exact hashed
 
 /-- **The tail's postings as a chain.** For a segment `n … last` through the tail's first node, the
 four steps of `SwapPosted` are a chain of postings in the key's currencies, each nonzero one listed
@@ -66,8 +58,8 @@ theorem SwapPosted.postings {ctx : CallContext} {first last n : Frame.Run.Node} 
   obtain ⟨w1, w2, w3, s0, s1, s2, s3⟩ := posted.steps (fun nz => count (h0 nz)) (fun nz => count (h1 nz))
     (fun nz => count (h2 nz)) (fun nz => count (h3 nz))
   rw [recipient] at s0 s1 s2 s3
-  rw [deltaSlot_masked _ c0, cur0] at s0 s2
-  rw [deltaSlot_masked _ c1, cur1] at s1 s3
+  rw [deltaSlotU256_toAddress _ c0, cur0] at s0 s2
+  rw [deltaSlotU256_toAddress _ c1, cur1] at s1 s3
   exact ⟨⟨w1, s0, w2, s1, w3, s2, _, s3, rfl⟩, listed⟩
 
 /-- **The tail posts the swap's pending amount in each currency**: the hook's and the caller's
