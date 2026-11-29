@@ -155,4 +155,67 @@ theorem bitmapWord_flip {s s' : Pool K} (hsp : s'.tickSpacing = s.tickSpacing) (
     refine bitmapWord_eq_of_bits s' w lt fun j hj => ?_
     rw [spec j hj, hsp, decide_eq_decide.mpr (same _ (ne_of hj (fun h => hw h.1))).symm]
 
+/-! ### Widths and clears -/
+
+/-- The principal amounts `modifyLiquidityDelta` returns are `int128`s. -/
+theorem modifyLiquidityDelta_inI {tick lo hi : Int} {sqrtP : Nat} {d x y : Int}
+    (h : Blanc.CL.modifyLiquidityDelta tick lo hi sqrtP d = some (x, y)) : Blanc.CL.InI 128 x ∧ Blanc.CL.InI 128 y := by
+  have z : Blanc.CL.InI 128 0 := by unfold Blanc.CL.InI; norm_num only [and_self]
+  have cast {o : Option Int} {v : Int} (e : o.bind toInt128 = some v) : Blanc.CL.InI 128 v := by
+    obtain ⟨a, -, ha⟩ := Option.bind_eq_some_iff.mp e
+    unfold toInt128 at ha
+    split at ha
+    · cases ha; assumption
+    · cases ha
+  unfold Blanc.CL.modifyLiquidityDelta at h
+  split at h
+  · cases h
+  split at h
+  · cases h; exact ⟨z, z⟩
+  split at h
+  · split at h
+    · generalize hA : (getAmount0DeltaSigned _ _ d).bind toInt128 = A at h
+      cases A <;> cases h
+      exact ⟨cast hA, z⟩
+    split at h
+    · generalize hA : (getAmount0DeltaSigned _ _ d).bind toInt128 = A at h
+      generalize hB : (getAmount1DeltaSigned _ _ d).bind toInt128 = B at h
+      cases A <;> cases B <;> cases h
+      exact ⟨cast hA, cast hB⟩
+    · generalize hB : (getAmount1DeltaSigned _ _ d).bind toInt128 = B at h
+      cases B <;> cases h
+      exact ⟨z, cast hB⟩
+  · cases h
+
+/-- On a removal, a flipped tick is left without gross liquidity. -/
+theorem updateTicks_cleared [DecidableEq K] {s s1 : Pool K} {lo hi d : Int} {flL flU : Bool} (hlh : lo ≠ hi)
+    (h : updateTicks s lo hi d = some (s1, flL, flU)) (neg : d < 0) :
+    (flL = true → (s1.ticks lo).gross = 0) ∧ (flU = true → (s1.ticks hi).gross = 0) := by
+  obtain ⟨gL, gU, rfl, hgL, hgU, -, -, -, -, hfL, hfU, -, -⟩ := updateTicks_eq hlh h
+  have lo' : (Function.update (Function.update s.ticks lo (updatedTick s lo d false gL)) hi
+      (updatedTick s hi d true gU) lo).gross = gL := by
+    rw [Function.update_of_ne hlh, Function.update_self]; rfl
+  have hi' : (Function.update (Function.update s.ticks lo (updatedTick s lo d false gL)) hi
+      (updatedTick s hi d true gU) hi).gross = gU := by
+    rw [Function.update_self]; rfl
+  refine ⟨fun f => ?_, fun f => ?_⟩
+  · show (Function.update (Function.update s.ticks lo (updatedTick s lo d false gL)) hi
+      (updatedTick s hi d true gU) lo).gross = 0
+    rw [lo']
+    rw [hfL] at f
+    by_cases a : gL = 0
+    · exact a
+    · by_cases b : (s.ticks lo).gross = 0
+      · omega
+      · simp only [a, b, decide_false, bne_self_eq_false, Bool.false_eq_true] at f
+  · show (Function.update (Function.update s.ticks lo (updatedTick s lo d false gL)) hi
+      (updatedTick s hi d true gU) hi).gross = 0
+    rw [hi']
+    rw [hfU] at f
+    by_cases a : gU = 0
+    · exact a
+    · by_cases b : (s.ticks hi).gross = 0
+      · omega
+      · simp only [a, b, decide_false, bne_self_eq_false, Bool.false_eq_true] at f
+
 end Blanc.CL.Model
