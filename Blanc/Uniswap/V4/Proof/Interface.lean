@@ -212,7 +212,7 @@ def viewOn (S : List Bytes) (w : World) (key : PoolKey) : Blanc.CL.PoolView wher
   ticks := fun t => if tickPre key t ∈ S then tickInfo w key t else ⟨0, 0, 0, 0⟩
 
 /-- The masked store C2's relation is asked of (replaces the Lift's `worldPoolStore` in proofs).
-A position record is read for a model key only when both its 96-byte record preimage and the key's
+A position record is read for a model key only when both its 64-byte record preimage and the key's
 own 58-byte packed preimage `Pos.keyPre` are in `S`: the record preimage holds only the key's
 256-bit hash, so distinct keys of the model's key type can share a record, and the key preimage
 separates them (two listed key preimages with equal hashes are equal, `PreApart`). -/
