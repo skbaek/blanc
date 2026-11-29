@@ -299,7 +299,8 @@ theorem manager_modifyLiquidity_lower_gross {F m : Frame.Run.Node}
       (by rw [U256.length_toBytes]; decide)) ?_)
     exact (Memory.agreeOn_write_of_lt _ _ _ 0 _ (by rw [U256.length_toBytes]; decide)).trans kept
   · rw [Memory.wordAt_eq_of_byteEq mem]
-    iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes] <;> decide))]
+    rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes])),
+      Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; decide))]
     exact fp
 
 /-- The position update's signed int128 addition on two already sign-extended
@@ -601,7 +602,8 @@ theorem manager_modifyLiquidity_upper_gross {F m : Frame.Run.Node}
       refine (Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans ?_
       exact kept
     · rw [Memory.wordAt_eq_of_byteEq mem]
-      iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes] <;> decide))]
+      rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes])),
+        Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; decide))]
       iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
       exact atGross.free
   have joinAt {n : Frame.Run.Node} {W : World}
