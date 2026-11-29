@@ -33,7 +33,9 @@ at `r` (`LiquidityJoinAtB`, from `LiquidityBodyAt.join`):
   typed store address are unchanged, and a nonzero price of a listed pool stays nonzero.
 
 At `R = F` and `r = 0x1c0` it is `ModifyLiquidityRefines` (whose join is `LiquidityJoinAtB.toOld` of
-this one); after an enabled before hook `R` is the node resuming after the hook's call. The
+this one); after an enabled before hook `R` is the node resuming after the hook's call. The start
+is one of these two (`R = F`, or `R` resumes after a call `c` of the frame): only then are the
+pool's preimages hashed before the segment and its entry price carried to `R`. The
 statement is phrased only through `RelOn`, `book`, `StoreOrigin` and `sqrtPrice`, so it does not
 depend on how `RelOn` masks the position records. -/
 def ModifyLiquidityRefinesB : Prop :=
@@ -42,6 +44,7 @@ def ModifyLiquidityRefinesB : Prop :=
     ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
     managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda →
     R ∈ Frame.Run.spine F.run → R.start.context = F.start.context →
+    (R = F ∨ ∃ c ∈ Frame.Run.spine F.run, (IsCallNode c || IsFinishNode c) = true ∧ c.parentNext = some R) →
     LiquidityJoinAtB R ne nf nj (frameKey F) p r off len liq c0 c1 x y z pd Wf Wc →
     (∀ k, tload manager (nodeWorldN nj) k = tload manager (nodeWorldN R) k) ∧
     ∀ (S : List Bytes) (m : Frame.Run.Node) (G : Ghost),
@@ -212,7 +215,7 @@ theorem modifyLiquidityResumeRules_of (refineB : ModifyLiquidityRefinesB) {F : F
     obtain ⟨ne, nf, nj, r, off, len, liq, c0, c1, x, y, z, pd, Wf, Wc, J⟩ := joinAt endR.1 endR.2.1
     have ahead : m ∈ Frame.Run.spine nj.run := J.path.boundary endR.1 endR.2.1
     obtain ⟨transient, segment⟩ := refineB F resumed ne nf nj r _ off len liq c0 c1 x y z pd Wf Wc frame finished
-      static sized sel resumedF rcx J
+      static sized sel resumedF rcx (Or.inr ⟨site, siteF, by rw [siteCall, Bool.true_or], next⟩) J
     obtain ⟨G1, rel1, book1, persistent1, price1⟩ :=
       segment S m G endR ahead priorR keepR apartR freshR parseR relR
     rw [← seg] at rel1 book1 persistent1 price1
@@ -351,7 +354,7 @@ theorem modifyLiquidityResumeRules_of (refineB : ModifyLiquidityRefinesB) {F : F
     have isSite : c = site2 := which.resolve_right (fun atLast => notLast (atLast ▸ ret))
     subst isSite
     obtain ⟨transient, -⟩ := refineB F resumed ne nf nj r _ off len liq c0 c1 x y z pd Wf Wc frame finished
-      static sized sel resumedF rcx J
+      static sized sel resumedF rcx (Or.inr ⟨site, siteF, by rw [siteCall, Bool.true_or], next⟩) J
     have nR : n ∈ Frame.Run.spine resumed.run := by
       rcases kind with ⟨_, next'⟩ | ⟨_, rfl⟩
       · refine mem_spine_trans cR ?_

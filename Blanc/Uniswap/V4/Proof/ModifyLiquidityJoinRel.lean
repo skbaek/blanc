@@ -512,4 +512,16 @@ theorem modifyLiquidityRefines : ModifyLiquidityRefines := by
   exact modifyLiquidityRefinesB_of_start F F ne nf nj 0x1c0 p off len liq c0 c1 x y z pd Wf Wc frame finished sized sel
     rfl (Or.inl rfl) (J.toB (manager_modifyLiquidity_body frame finished sized sel member bound J.skip))
 
+/-- **The store refinement of `modifyLiquidity`'s body from the entry or a resumed call, with the
+record at any base.** -/
+theorem modifyLiquidityRefinesB : ModifyLiquidityRefinesB :=
+  fun F R ne nf nj r p off len liq c0 c1 x y z pd Wf Wc frame finished _ sized sel _ ctxR start J =>
+    modifyLiquidityRefinesB_of_start F R ne nf nj r p off len liq c0 c1 x y z pd Wf Wc frame finished sized sel
+      ctxR start J
+
+/-- **Every segment of a public `modifyLiquidity` frame obeys the segment rule.** -/
+theorem segmentRulesAt_modifyLiquidity {F : Frame.Run.Node}
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda) : SegmentRulesAt F :=
+  segmentRulesAt_modifyLiquidity_ofB modifyLiquidityRefines modifyLiquidityRefinesB sel
+
 end Blanc.V4.Proof
