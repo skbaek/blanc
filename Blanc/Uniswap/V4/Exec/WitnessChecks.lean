@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Exec.WitnessHistory
+import Blanc.Uniswap.V4.Instance
 
 /-!
 # The full witness, checked (episode mac-uni-witness-20261128)
@@ -427,6 +428,25 @@ def lines (title : String) (ls : List String) : IO Unit := do
   let qEntry ← ex (placeOf hist pts hpts (isTopEntry 2 router))
   let r₁ ← ex (placeOf hist pts hpts (tipOf 2))
   let qHook ← ex (placeOf hist pts hpts isAfterAddEntry)
+  -- I1 controls: the rooting premise fails before the creation and once the storage has grown
+  let q0 ← ex (placeOf hist pts hpts (fun pt => pt.block == 0))
+  let w0 := (pts[q0.val]'(hpts ▸ q0.isLt)).world
+  if hc0 : w0.state.getCode manager ≠ managerCode then
+    have _notRooted0 : ¬ ManagerRooted hist q0 :=
+      not_managerRooted_of_code (by rw [world_eq hpts]; exact hc0)
+    lines "control (I1): before the creation" [s!"place {q0.val} (the creation block's first point): the manager's code has {w0.state.getCode manager |>.size} bytes, not managerCode; ¬ ManagerRooted (not_managerRooted_of_code)"]
+  else throw (IO.userError "control: the manager has its code before its creation")
+  let w₁c := (pts[r₁.val]'(hpts ▸ r₁.isLt)).world
+  let grown := ((w₁c.state.get manager).storage.toList.map fun (k, _) => k.toNat).filter fun k =>
+    k != ownerSlot && sload manager w₁c k != 0
+  match grown with
+  | k :: _ =>
+    if hg : k < 2 ^ 256 ∧ k ≠ ownerSlot ∧ sload manager w₁c k ≠ 0 then
+      have _notRooted1 : ¬ ManagerRooted hist r₁ :=
+        not_managerRooted_of_slot hg.1 hg.2.1 (by rw [world_eq hpts]; exact hg.2.2)
+      lines "control (I1): once the storage has grown" [s!"place {r₁.val} (the tip before the swap block): {grown.length} nonzero slots besides the owner's, e.g. slot {k}; ¬ ManagerRooted (not_managerRooted_of_slot)"]
+    else throw (IO.userError "control: grown slot")
+  | [] => throw (IO.userError "control: the storage has not grown")
   lines "places" [s!"p {rt.p.val}; q tip {qTip.val}; q entry of the committed swap tx's router frame {qEntry.val}; r₁ tip before the swap block {r₁.val}; the hook's afterAddLiquidity entry {qHook.val}"]
   -- step 4: solvency
   for q in [qTip, qEntry] do

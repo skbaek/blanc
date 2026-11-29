@@ -1908,6 +1908,14 @@ bounds to give calldata and successful replies on the frame's spine below
 `2 ^ 63` bytes, including for frames that later roll back.
 `History.kept_visit_finished` gives a successful finish at an entered frame whose
 visit is kept and whose root commits.
+
+To build a `Blanc.Chain.History` from a kept run of mainnet's blocks, use
+[`Blanc/Chain/MainnetForks.lean`](../Blanc/Chain/MainnetForks.lean).
+`mainnet_forkAt_mem_forks` puts every mainnet block from Cancun's activation on
+under one of `forks`; `mainnet_covered` and `History.ofMainnet` discharge the
+`covered` field from the blocks' timestamps; `mainnet_crossings` names the fork on
+either side of each boundary; `amsterdam_not_mem_forks` marks where the coverage
+ends.
 `parentNext_done_keeps` gives account preservation across a call that finishes at
 entry when the account was protected at its site. `spine_recipientOK` carries
 the starting frame’s recipient invariant to each node of its spine. Both are
