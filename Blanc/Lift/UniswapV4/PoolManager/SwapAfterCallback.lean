@@ -274,9 +274,6 @@ theorem afterSwap_reply_join {back joined mid : Frame.Run.Node} {ctx : CallConte
     exact ⟨hookDelta, callerDelta, a, b, c, e, toJoined.trans (toY.trans through3), halves⟩
   exact reach (.refl joined)
 
-private def callbackCallees (i : Nat) : Bool :=
-  [44, 52, 58, 59, 60, 61, 62, 138, 139, 160, 169, 173, 174, 195, 197, 199, 203].contains i
-
 /-- **A swap's tail when the `afterSwap` callback runs**: the hook is not the caller and its
 address carries the `afterSwap` flag. From the internal call to `Hooks.afterSwap`, a finished frame
 reaches the callback's call site with no call before it, at the world `W` the event left, with the
@@ -303,68 +300,49 @@ theorem swapTail_callback {call : Frame.Run.Node} {ctx : CallContext} {M : Memor
         V4.balanceDeltaPart delta.toNat i) ∧
       SwapPosted ctx first last resumed.start.state.world (M.wordAt hookPtr.toNat).toAddress
         (M.wordAt keyPtr.toNat) (M.wordAt (keyPtr.toNat + 32)) hookDelta callerDelta := by
-  have enter {inner : Frame.Run.Node} {dest : U256} (hn : call.parentNext = some inner)
-      (pop : PopBurn [dest] call.start.state inner.start.state) (op : call.start.getOp = some (.jump .jump)) :
-      QuietPrefix call inner ∧ inner.start.context = ctx ∧
-        inner.start.state.stack = hookW :: keyPtr :: params :: delta :: off :: len :: before ::
-          Bytes.toU256 [0x07,0x8f] :: keyPtr :: Bytes.toU256 [0x07,0xa2] :: hookPtr :: Bytes.toU256 [32] :: r0 :: rest ∧
-        inner.start.state.memory.ByteEq M ∧ inner.start.state.world = W ∧
-        inner.exit = .ok (.finished out sf) := by
-    have stack := pop.stack_eq
-    rw [hst, List.singleton_append] at stack
-    exact ⟨QuietPrefix.step hn ((congrArg OpQuiet op).trans rfl), (Blanc.Lift.parentNext_context hn).1.trans hc,
-      (List.cons.inj stack).2.symm, fun j => (congrArg (fun m => m.byteAt j) pop.memory_eq).trans (hm j),
-      pop.world_eq.trans hw, (Blanc.Lift.parentNext_context hn).2.trans finished⟩
   have exitOf {a x : Frame.Run.Node} (path : QuietPrefix a x) : x.exit = a.exit := by
     obtain ⟨_, same, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine a x).mpr (path.suffix.subset (spine_self_mem x))
     exact same
-  have closed := SFunc.returnTree_closed (c := cert) (entry := callbackCallees) (messages := true) (by decide +kernel)
-  cases run with
-  | callHalt _ found op hn pop body =>
-    cases Option.some.inj (found.symm.trans (show cert.prog[156]? = some t_3d81_c156 from rfl))
-    obtain ⟨_, impossible⟩ := body.return_of_finished closed (by decide +kernel)
-      (by rw [(enter hn pop op).2.2.2.2.2]; rfl)
-    cases impossible
-  | @callRet _ inner mid _ _ _ _ _ _ _ found op hn pop body _ cont =>
-    cases Option.some.inj (found.symm.trans (show cert.prog[156]? = some t_3d81_c156 from rfl))
-    obtain ⟨toInner, cx, st, mem, world, fin⟩ := enter hn pop op
-    -- the two tests select the encoder
-    let G := ∃ encoder, AfterSwapEncoderAt inner encoder (some mid) ctx M W hookW keyPtr params delta off len
-      ((Bytes.toU256 [15]).signextend before) (before.arithmeticShiftRight (Bytes.toU256 [128]).toNat)
-      (Bytes.toU256 [0x07,0x8f]) (keyPtr :: Bytes.toU256 [0x07,0xa2] :: hookPtr :: Bytes.toU256 [32] :: r0 :: rest)
-    let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
-    let R := WithQuietPrefix inner (fun _ _ => G)
-    have reach : R inner (some mid) := by
-      have hs := body
-      have hc := cx
-      have hst := st
-      have hm := mem
-      have hw := world
-      dsimp only [t_3d81_c156] at hs
-      step_spine_all
-      try norm_stack hst
-      refine cpsStep_branch hs hc hst hm hw ?_
-        (fun _ same _ _ _ _ _ _ => (other (U256.eqCheck_ne_zero_iff.mp same).symm).elim)
-      intro nx _ hs hc hst hm hw
-      dsimp only [t_3da6_c156] at hs
-      step_spine_all
-      try norm_stack hst
-      refine cpsStep_branch hs hc hst hm hw (fun _ disabled _ _ _ _ _ _ => (enabled disabled).elim) ?_
-      intro nx _ hs hc hst hm hw path
-      exact ⟨_, path, other, enabled, hs, hc, hst, hm, hw⟩
-    obtain ⟨encoder, enc⟩ := reach (.refl inner)
-    obtain ⟨site, sp, resumed, back, joined, reply, toSite, theCall, toBack, backWorld, decode, tail, backCtx,
-        backStack, backMem⟩ := enc.returned_child (by rw [fin]; rfl) rules freeLo freeHi length keyLo keyHi
-    have backExit : back.exit = .ok (.finished out sf) :=
-      (exitOf toBack).trans ((Blanc.Lift.parentNext_context theCall.next).2.trans ((exitOf toSite).trans fin))
-    obtain ⟨hookDelta, callerDelta, midCtx, midStack, midMem, midWorld, toMid, halves⟩ :=
-      afterSwap_reply_join decode tail backCtx backStack (Memory.ByteEq.refl _) rfl backExit
-    obtain ⟨last, toLast, halt, posted⟩ := swapTail_posted cont midCtx midStack midMem midWorld
-      (body.end_context.2.trans fin) (by omega) (by omega)
-    rw [Memory.wordAt_eq_of_agreeOn (backMem.mono hookLo hookHi),
-      Memory.wordAt_eq_of_agreeOn (backMem.mono keyLo (by omega)),
-      Memory.wordAt_eq_of_agreeOn (backMem.mono (by omega) (by omega)), backWorld] at posted
-    exact ⟨site, sp, resumed, mid, last, hookDelta, callerDelta, toInner.trans toSite, theCall,
-      toBack.trans toMid, toLast, halt, halves, posted⟩
+  obtain ⟨inner, mid, body, cont, toInner, cx, st, mem, world, fin⟩ := finished_callee
+    (SFunc.returnTree_closed (entry := afterSwapCallees) (messages := true) (by decide +kernel))
+    (show cert.prog[156]? = some t_3d81_c156 from rfl) (by decide +kernel) run hc hst hm hw finished
+  -- the two tests select the encoder
+  let G := ∃ encoder, AfterSwapEncoderAt inner encoder (some mid) ctx M W hookW keyPtr params delta off len
+    ((Bytes.toU256 [15]).signextend before) (before.arithmeticShiftRight (Bytes.toU256 [128]).toNat)
+    (Bytes.toU256 [0x07,0x8f]) (keyPtr :: Bytes.toU256 [0x07,0xa2] :: hookPtr :: Bytes.toU256 [32] :: r0 :: rest)
+  let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
+  let R := WithQuietPrefix inner (fun _ _ => G)
+  have reach : R inner (some mid) := by
+    have hs := body
+    have hc := cx
+    have hst := st
+    have hm := mem
+    have hw := world
+    dsimp only [t_3d81_c156] at hs
+    step_spine_all
+    try norm_stack hst
+    refine cpsStep_branch hs hc hst hm hw ?_
+      (fun _ same _ _ _ _ _ _ => (other (U256.eqCheck_ne_zero_iff.mp same).symm).elim)
+    intro nx _ hs hc hst hm hw
+    dsimp only [t_3da6_c156] at hs
+    step_spine_all
+    try norm_stack hst
+    refine cpsStep_branch hs hc hst hm hw (fun _ disabled _ _ _ _ _ _ => (enabled disabled).elim) ?_
+    intro nx _ hs hc hst hm hw path
+    exact ⟨_, path, other, enabled, hs, hc, hst, hm, hw⟩
+  obtain ⟨encoder, enc⟩ := reach (.refl inner)
+  obtain ⟨site, sp, resumed, back, joined, reply, toSite, theCall, toBack, backWorld, decode, tail, backCtx,
+      backStack, backMem⟩ := enc.returned_child (by rw [fin]; rfl) rules freeLo freeHi length keyLo keyHi
+  have backExit : back.exit = .ok (.finished out sf) :=
+    (exitOf toBack).trans ((Blanc.Lift.parentNext_context theCall.next).2.trans ((exitOf toSite).trans fin))
+  obtain ⟨hookDelta, callerDelta, midCtx, midStack, midMem, midWorld, toMid, halves⟩ :=
+    afterSwap_reply_join decode tail backCtx backStack (Memory.ByteEq.refl _) rfl backExit
+  obtain ⟨last, toLast, halt, posted⟩ := swapTail_posted cont midCtx midStack midMem midWorld
+    (body.end_context.2.trans fin) (by omega) (by omega)
+  rw [Memory.wordAt_eq_of_agreeOn (backMem.mono hookLo hookHi),
+    Memory.wordAt_eq_of_agreeOn (backMem.mono keyLo (by omega)),
+    Memory.wordAt_eq_of_agreeOn (backMem.mono (by omega) (by omega)), backWorld] at posted
+  exact ⟨site, sp, resumed, mid, last, hookDelta, callerDelta, toInner.trans toSite, theCall,
+    toBack.trans toMid, toLast, halt, halves, posted⟩
 
 end Blanc.Lift.UniswapV4.PoolManager
