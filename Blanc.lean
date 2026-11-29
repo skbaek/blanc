@@ -385,6 +385,7 @@ import Blanc.Uniswap.V4.Proof.ModifyLiquidityCharge
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityPositionRefine
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityRefines
 import Blanc.Uniswap.V4.Proof.ModifyLiquiditySlots
+import Blanc.Uniswap.V4.Proof.ModifyLiquidityTailRefine
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityTickWrites
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityTicksRefine
 import Blanc.Uniswap.V4.Proof.NextWorldsHistory

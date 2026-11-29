@@ -140,4 +140,67 @@ theorem positionStep_model {W Wn Wf : World} {s : Blanc.CL.Model.Pool Blanc.CL.M
 
 end
 
+/-! ## The tail's frame -/
+
+/-- The keys the position step, the fees owed and the clears may write. -/
+def tailKeys (key : PoolKey) (caller : Address) (p : ModifyLiquidityParams) : List U256 :=
+  [positionSlot (liftBase key) caller p.tickLower p.tickUpper p.salt] ++
+  ([positionSlot (liftBase key) caller p.tickLower p.tickUpper p.salt + 1,
+    positionSlot (liftBase key) caller p.tickLower p.tickUpper p.salt + 2] ++
+  ([keccakBytes (tickPre key p.tickLower.toInt), keccakBytes (tickPre key p.tickLower.toInt) + 1,
+    keccakBytes (tickPre key p.tickLower.toInt) + 2] ++
+  [keccakBytes (tickPre key p.tickUpper.toInt), keccakBytes (tickPre key p.tickUpper.toInt) + 1,
+    keccakBytes (tickPre key p.tickUpper.toInt) + 2]))
+
+/-- What the tail writes before the active liquidity: the position's record and both tick records. -/
+def TailWrites (key : PoolKey) (caller : Address) (p : ModifyLiquidityParams) (x : Bytes) (j : Nat) : Prop :=
+  (x = positionPre (toPos key caller p.tickLower p.tickUpper p.salt) ∧ j < 3) ∨
+    ((x = tickPre key p.tickLower.toInt ∨ x = tickPre key p.tickUpper.toInt) ∧ j < 3)
+
+theorem tailKeys_hashed {T : List Bytes} (key : PoolKey) (caller : Address) (p : ModifyLiquidityParams)
+    (posSeen : positionPre (toPos key caller p.tickLower p.tickUpper p.salt) ∈ T)
+    (lowSeen : tickPre key p.tickLower.toInt ∈ T) (upSeen : tickPre key p.tickUpper.toInt ∈ T) :
+    ∀ k ∈ tailKeys key caller p, HashedBy T (TailWrites key caller p) k := by
+  intro k hk
+  unfold tailKeys at hk
+  rcases List.mem_append.mp hk with hk | hk
+  · rw [List.mem_singleton.mp hk]
+    exact ⟨_, posSeen, 0, mem_slotOffsets (by decide), Or.inl ⟨rfl, by decide⟩, positionKey0_toNat _ _ _ _ _⟩
+  rcases List.mem_append.mp hk with hk | hk
+  · rcases List.mem_cons.mp hk with rfl | hk
+    · exact ⟨_, posSeen, 1, mem_slotOffsets (by decide), Or.inl ⟨rfl, by decide⟩,
+        positionKey_toNat _ _ _ _ _ 1 (by decide) rfl⟩
+    · rw [List.mem_singleton.mp hk]
+      exact ⟨_, posSeen, 2, mem_slotOffsets (by decide), Or.inl ⟨rfl, by decide⟩,
+        positionKey_toNat _ _ _ _ _ 2 (by decide) rfl⟩
+  rcases List.mem_append.mp hk with hk | hk
+  · exact (tickKeys_hashed key p.tickLower lowSeen k hk).mono fun _ _ q => Or.inr ⟨Or.inl q.1, q.2⟩
+  · exact (tickKeys_hashed key p.tickUpper upSeen k hk).mono fun _ _ q => Or.inr ⟨Or.inr q.1, q.2⟩
+
+theorem liquidityKey_hashed {T : List Bytes} (key : PoolKey) (base : poolPre key ∈ T) :
+    ∀ k ∈ [liftBase key + 3], HashedBy T (fun x j => x = poolPre key ∧ j = 3) k := fun k hk => by
+  rw [List.mem_singleton.mp hk]
+  exact ⟨_, base, 3, mem_slotOffsets (by decide), ⟨rfl, rfl⟩, baseKey_toNat key 3 (by decide) rfl⟩
+
+/-- **A conditional clear against the masked records**: the flagged tick reads the cleared record,
+every other listed tick keeps its record. -/
+theorem _root_.Blanc.Lift.UniswapV4.PoolManager.ClearAt.tickInfo_of {T : List Bytes}
+    (apart : PreApart (T ++ constantPres)) {key : PoolKey} {flag tickW : U256}
+    {W W' : World} (h : ClearAt manager key flag tickW W W') (seen : tickPre key tickW.toInt ∈ T)
+    (width : Blanc.CL.InI 24 tickW.toInt) {t : Int} (tw : Blanc.CL.InI 24 t) (listed : tickPre key t ∈ T) :
+    tickInfo W' key t = if flag ≠ 0 ∧ t = tickW.toInt then default else tickInfo W key t := by
+  by_cases zero : flag = 0
+  · rw [ite_eq_right (fun c => c.1 zero), h.kept zero]
+  by_cases same : t = tickW.toInt
+  · subst same
+    rw [ite_eq_left ⟨zero, rfl⟩, h.tickInfo zero]
+  rw [ite_eq_right (fun c => same c.2)]
+  have keeps := h.keeps
+  rw [ite_eq_right zero] at keeps
+  have kept : ∀ j < 8, sload manager W' (hashSlot (tickPre key t) j) = sload manager W (hashSlot (tickPre key t) j) :=
+    fun j hj => sload_kept_of_keeps apart keeps (tickKeys_hashed key tickW seen) listed (mem_slotOffsets hj)
+      fun x j' q => by obtain ⟨rfl, -⟩ := q; exact Or.inl (tickPre_ne_of_ne width tw (Ne.symm same))
+  unfold tickInfo
+  rw [kept 0 (by decide), kept 1 (by decide), kept 2 (by decide)]
+
 end Blanc.V4.Proof

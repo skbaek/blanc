@@ -1317,6 +1317,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.ModifyLiquidityTicksRefine",
     "Uniswap.V4.Proof.ModifyLiquidityCharge",
     "Uniswap.V4.Proof.ModifyLiquidityPositionRefine",
+    "Uniswap.V4.Proof.ModifyLiquidityTailRefine",
     "Uniswap.V4.Proof.PoolSlotsApart",
     "Uniswap.V4.Proof.SwapFrame",
     "Uniswap.V4.Proof.PostingChain",
