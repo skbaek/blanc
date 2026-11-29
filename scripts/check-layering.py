@@ -1302,6 +1302,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.GrowthFrameWords",
     "Uniswap.V4.Proof.GrowthFrameClaims",
     "Uniswap.V4.Proof.GrowthFrameQuiet",
+    "Uniswap.V4.Proof.GrowthFramePool",
     "Uniswap.V4.Proof.GrowthFrame",
     "Uniswap.V4.Proof.ClaimTransferBook",
     "Uniswap.V4.Proof.ClaimPermissionSeparation",

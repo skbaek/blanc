@@ -361,6 +361,7 @@ import Blanc.Uniswap.V4.Proof.FeeHopClassSegment
 import Blanc.Uniswap.V4.Proof.FeeHopReduction
 import Blanc.Uniswap.V4.Proof.GrowthFrame
 import Blanc.Uniswap.V4.Proof.GrowthFrameClaims
+import Blanc.Uniswap.V4.Proof.GrowthFramePool
 import Blanc.Uniswap.V4.Proof.GrowthFrameQuiet
 import Blanc.Uniswap.V4.Proof.GrowthFrameWords
 import Blanc.Uniswap.V4.Proof.HistoryCallsKeepUnlocked

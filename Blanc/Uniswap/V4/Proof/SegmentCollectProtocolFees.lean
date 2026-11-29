@@ -220,7 +220,7 @@ private theorem feesPre_wordAt_zero (c : Address) :
     wordAddr (wordAt (feesPre c) 0) = c :=
   wordAddr_word0 c (wordOf 1)
 
-private theorem feesPre_ne_poolBase_of_apart {P : List Bytes} (apart : PreApart P)
+theorem feesPre_ne_poolBase_of_apart {P : List Bytes} (apart : PreApart P)
     {cur : Address} {key : PoolKey} (hcur : feesPre cur ∈ P) (hkey : poolPre key ∈ P)
     {j : Nat} (hj : j < 8) :
     hashSlot (poolPre key) j ≠ hashSlot (feesPre cur) 0 := by
@@ -235,7 +235,7 @@ private theorem feesPre_ne_poolBase_of_apart {P : List Bytes} (apart : PreApart 
   rw [hpool1] at hw
   cases hw
 
-private theorem feesPre_ne_lane_of_apart {P : List Bytes} (apart : PreApart P)
+theorem feesPre_ne_lane_of_apart {P : List Bytes} (apart : PreApart P)
     {cur : Address} {x idx : Bytes} {lane : Nat} {k : PoolKey}
     (hidx : idx.length = 32) (hlane : lane < 8)
     (hx : x = mapPre idx (hashSlot (poolPre k) lane)) (hxP : x ∈ P) (hk : poolPre k ∈ P)
