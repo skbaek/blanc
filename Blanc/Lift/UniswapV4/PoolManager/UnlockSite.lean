@@ -1,5 +1,6 @@
 import Blanc.Lift.UniswapV4.PoolManager.UnlockWalk
 import Blanc.Lift.UniswapV4.PoolManager.UnlockIn
+import Jaune.WordBits
 
 /-!
 # The `unlockCallback` site (`0x234b`) is `Sent.unlockCallback`
@@ -76,7 +77,7 @@ theorem calldataSelector_of_take {cd : Bytes} (hl : 4 ≤ cd.length) :
 /-- A word sum without wrap. -/
 theorem toNat_add_of_lt {x y : U256} (h : x.toNat + y.toNat < 2 ^ 256) :
     (x + y).toNat = x.toNat + y.toNat := by
-  rw [toNat_add_lt, Nat.mod_eq_of_lt h]
+  rw [U256.toNat_add, Nat.lowBits_eq_of_lt h]
 
 /-- **The `unlockCallback` site's input**: in every run of a manager frame whose visits' memory
 potentials are below `2 ^ 63`, the child of the `CALL` at `0x234b` is a call to the frame's caller,
@@ -98,13 +99,14 @@ theorem managerFrame_unlock_input {F x : Frame.Run.Node} {sp : Spawn}
   obtain ⟨z, hz, hzp, hA⟩ := unlock_segA hcode hpc hx hp
   obtain ⟨y, hy, hyz, hyp, t, rest, hyst, ht⟩ := unlock_ret_pred hcode' hpc hz hzp
   obtain ⟨jr, jh, jp, js⟩ := parentNext_jumpOp
-    (by rw [spine_context_of_mem hy, hcode, hyp]; exact getOp_managerCode_jump (by decide +kernel))
+    (by rw [spine_context_of_mem hy, hcode, hyp]; exact getOp_managerCode_jump (j := .jump) (by decide +kernel))
     hyz
   obtain ⟨-, -, jpb⟩ := jump_run hyst jh
   have hzst : z.start.state.stack = rest := by
-    have := jpb.machine.stack
-    rw [js, hyst] at this
-    simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using this.symm
+    have hstack := jpb.machine.stack
+    change y.start.state.stack = [t] ++ jr.state.stack at hstack
+    rw [js, hyst] at hstack
+    exact (List.cons.inj hstack).2.symm
   have hzm : z.start.state.memory = y.start.state.memory := by
     rw [← js]; exact jpb.machine.memory.symm
   -- the encoder, and its caller
@@ -117,9 +119,10 @@ theorem managerFrame_unlock_input {F x : Frame.Run.Node} {sp : Spawn}
     hy'w
   obtain ⟨-, -, jpb'⟩ := jump_run hy'st jh'
   have hwst : w.start.state.stack = rest' := by
-    have := jpb'.machine.stack
-    rw [js', hy'st] at this
-    simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using this.symm
+    have hstack := jpb'.machine.stack
+    change y'.start.state.stack = [t'] ++ jr'.state.stack at hstack
+    rw [js', hy'st] at hstack
+    exact (List.cons.inj hstack).2.symm
   have hwm : w.start.state.memory = y'.start.state.memory := by
     rw [← js']; exact jpb'.machine.memory.symm
   -- the census at the caller: the return address it passed
@@ -145,7 +148,7 @@ theorem managerFrame_unlock_input {F x : Frame.Run.Node} {sp : Spawn}
       | unk => simp only [Bool.false_eq_true] at hret
   obtain ⟨s4, hs4, hmv⟩ := frameMatches_getElem? hm hv4
   have hst4 : y'.start.state.stack[4]? = some s4 := by
-    rw [hs, List.getElem?_append_left (List.isSome_getElem?.mp (by rw [hs4]; rfl))]
+    rw [hs, List.getElem?_append_left ((List.getElem?_eq_some_iff.mp hs4).1)]
     exact hs4
   rw [hy'st, ← hwst] at hst4
   obtain ⟨off, len, dst, ra, R, hwR⟩ : ∃ off len dst ra R,
@@ -191,6 +194,12 @@ theorem managerFrame_unlock_input {F x : Frame.Run.Node} {sp : Spawn}
   have hdst20 : (fmp + Bytes.toU256 [0x24] + Bytes.toU256 [0x20]).toNat = fmp.toNat + 0x44 := by
     rw [show Bytes.toU256 [0x20] = Nat.toU256 0x20 by decide,
       U256.toNat_add_toU256_of_lt (by omega), hdst]
+  have hslice : (F.start.context.calldata.sliceD off.toNat len.toNat 0).length = len.toNat := by
+    generalize len.toNat = n
+    generalize off.toNat = i
+    induction n generalizing i with
+    | zero => rfl
+    | succ n ih => rw [List.sliceD_succ, List.length_cons, ih]
   have hlen : len.toNat < 2 ^ 63 := by
     by_cases h0 : len.toNat = 0
     · omega
@@ -201,11 +210,54 @@ theorem managerFrame_unlock_input {F x : Frame.Run.Node} {sp : Spawn}
         (bs := F.start.context.calldata.sliceD off.toNat len.toNat 0)
         (by
           intro he
-          have := congrArg List.length he
-          rw [ByteArray.length_sliceD] at this
-          exact h0 this)
-      rw [← hzcm.trans (by rw [hwm, hy'm])] at hsz
-      sorry
-  sorry
+          have hnil := congrArg List.length he
+          rw [hslice] at hnil
+          exact h0 hnil)
+      rw [hwm, hy'm] at hzcm
+      rw [← hzcm, hslice, hdst20] at hsz
+      have hlt : zc.start.state.memory.size < 2 ^ 63 := memory_size_lt_of_potential (hpot _ hzc)
+      omega
+  let rounded := (len + Bytes.toU256 [0x1f]).and notMask31W
+  let endPtr := rounded + (fmp + Bytes.toU256 [0x24]) + Bytes.toU256 [0x20]
+  have hrounded : rounded.toNat ≤ len.toNat + 0x1f := by
+    dsimp only [rounded]
+    rw [U256.toNat_and, show Bytes.toU256 [0x1f] = Nat.toU256 0x1f by decide,
+      U256.toNat_add_toU256_of_lt (by omega)]
+    exact Nat.and_le_left
+  have hsum : (rounded + (fmp + Bytes.toU256 [0x24])).toNat = rounded.toNat + fmp.toNat + 0x24 := by
+    rw [toNat_add_of_lt (by rw [hdst]; omega), hdst, Nat.add_assoc]
+  have hend : endPtr.toNat = rounded.toNat + fmp.toNat + 0x44 := by
+    dsimp only [endPtr]
+    rw [show Bytes.toU256 [0x20] = Nat.toU256 0x20 by decide,
+      U256.toNat_add_toU256_of_lt (by rw [hsum]; omega), hsum]
+  have hL : 4 ≤ (endPtr - fmp).toNat := by
+    rw [U256.toNat_sub_eq_of_le _ _ (U256.le_iff_toNat_le_toNat.mpr (by omega))]
+    omega
+  have h4 : (fmp + Bytes.toU256 [0x04]).toNat = fmp.toNat + 4 := by
+    rw [show Bytes.toU256 [0x04] = Nat.toU256 4 by decide,
+      U256.toNat_add_toU256_of_lt (by omega)]
+  have hclear : (fmp + Bytes.toU256 [0x24] + len + Bytes.toU256 [0x20]).toNat =
+      fmp.toNat + 0x44 + len.toNat := by
+    have hadd : (fmp + Bytes.toU256 [0x24] + len).toNat = fmp.toNat + 0x24 + len.toNat := by
+      rw [toNat_add_of_lt (by rw [hdst]; omega), hdst]
+    rw [show Bytes.toU256 [0x20] = Nat.toU256 0x20 by decide,
+      U256.toNat_add_toU256_of_lt (by rw [hadd]; omega), hadd]
+    omega
+  have hop : x.start.context.code.getOp x.start.pc = some (.next (.message .call)) := by
+    rw [spine_context_of_mem hx, hcode, hp]
+    exact op_234b
+  obtain ⟨gas, target, value, input, size, output, outSize, rest, hstack, hk, htg, hrc, hcal, hval, hst, hcd⟩ :=
+    call_site_message hop hn hsp
+  rw [hxst] at hstack
+  simp only [List.cons.injEq] at hstack
+  obtain ⟨-, rfl, rfl, rfl, rfl, -⟩ := hstack
+  refine ⟨hk, by rw [htg, toAddress_toU256], hrc.trans (toAddress_toU256 _), hcal,
+    by rw [hval]; rfl, hst, ?_⟩
+  have hcdlen : 4 ≤ sp.child.message.context.calldata.length := by
+    rw [hcd, Memory.read_length]
+    exact hL
+  rw [calldataSelector_of_take hcdlen, hcd, hxm, hzm, hym, hwm, hy'm,
+    read_head_of_writes _ _ _ _ _ _ _ (by rw [h4]) (by rw [hdst]; omega)
+      (by rw [hdst20]; omega) (by rw [hclear]; omega) hL, unlockSel_bytes]
 
 end Blanc.Lift.UniswapV4.PoolManager
