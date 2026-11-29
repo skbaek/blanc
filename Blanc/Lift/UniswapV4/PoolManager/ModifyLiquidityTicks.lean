@@ -362,6 +362,52 @@ theorem liquidityKeeps_trans {a : Address} {ks : List U256} {W X Y : World}
   ⟨second.transient.trans first.transient, fun j h => (second.others j h).trans (first.others j h),
     fun j h => (second.storage j h).trans (first.storage j h)⟩
 
+theorem WorldKeeps.widen {a : Address} {ks ks' : List U256} {W W' : World} (h : WorldKeeps a ks W W')
+    (sub : ∀ k ∈ ks, k ∈ ks') : WorldKeeps a ks' W W' :=
+  ⟨h.transient, h.others, fun k hk => h.storage k (fun m => hk (sub k m))⟩
+
+theorem liquidity_slot_ne (s : U256) :
+    s ≠ s + 1 ∧ s ≠ s + 2 ∧ s + 1 ≠ s + 2 := by
+  have key (i j : Nat) (hi : i < 3) (hj : j < 3) (hij : i ≠ j) (x y : U256) (hx : x.toNat = i) (hy : y.toNat = j) :
+      s + x ≠ s + y := fun h => by
+    have e := congrArg U256.toNat h
+    rw [U256.toNat_add, U256.toNat_add, hx, hy] at e
+    have := U256.toNat_lt s
+    unfold Nat.lowBits at e
+    omega
+  have z : s + (0 : U256) = s := U256.add_zero s
+  refine ⟨?_, ?_, key 1 2 (by decide) (by decide) (by decide) _ _ (by decide) (by decide)⟩
+  · have := key 0 1 (by decide) (by decide) (by decide) 0 (Bytes.toU256 [1]) (by decide) (by decide)
+    rwa [z] at this
+  · have := key 0 2 (by decide) (by decide) (by decide) 0 (Bytes.toU256 [2]) (by decide) (by decide)
+    rwa [z] at this
+
+/-- The lower tick's outside fee-growth initialization from `W` to `W'`: when the tick held no
+gross liquidity and lies at or below the stored tick, its two outside words receive the pool's two
+global growths; otherwise both keep their values. -/
+def LowerOutsideAt (pool : V4.PoolKey) (p : ModifyLiquidityParams) (W W' : World) : Prop :=
+  let slot := keccakBytes (V4.tickPre pool p.tickLower.toInt)
+  ((sget W V4.manager slot).and mask128W = 0 ∧ p.tickLower.toInt ≤ V4.tick W pool →
+      sget W' V4.manager (slot + 1) = sget W V4.manager (liftBase pool + 1) ∧
+      (slot + 1 ≠ liftBase pool + 2 → sget W' V4.manager (slot + 2) = sget W V4.manager (liftBase pool + 2))) ∧
+    (¬ ((sget W V4.manager slot).and mask128W = 0 ∧ p.tickLower.toInt ≤ V4.tick W pool) →
+      sget W' V4.manager (slot + 1) = sget W V4.manager (slot + 1) ∧
+      sget W' V4.manager (slot + 2) = sget W V4.manager (slot + 2))
+
+/-- A later store to the tick's packed word alone keeps the outside initialization. -/
+theorem LowerOutsideAt.keep {pool : V4.PoolKey} {p : ModifyLiquidityParams} {W0 W W' : World}
+    (h : LowerOutsideAt pool p W0 W)
+    (k : WorldKeeps V4.manager [keccakBytes (V4.tickPre pool p.tickLower.toInt)] W W') :
+    LowerOutsideAt pool p W0 W' := by
+  obtain ⟨ne1, ne2, _⟩ := liquidity_slot_ne (keccakBytes (V4.tickPre pool p.tickLower.toInt))
+  have k1 := k.storage _ (fun m => ne1 (List.mem_singleton.mp m).symm)
+  have k2 := k.storage _ (fun m => ne2 (List.mem_singleton.mp m).symm)
+  refine ⟨fun c => ?_, fun c => ?_⟩
+  · obtain ⟨a, b⟩ := h.1 c
+    exact ⟨k1.trans a, fun hne => k2.trans (b hne)⟩
+  · obtain ⟨a, b⟩ := h.2 c
+    exact ⟨k1.trans a, k2.trans b⟩
+
 /-- The first lower-tick store records the checked gross and signed net values.
 The tick's two outside-growth words are the only additional locations that may
 have been initialized before this store. -/
@@ -377,6 +423,7 @@ structure LowerTickWriteAt (F n : Frame.Run.Node) (pool : V4.PoolKey) (p : Modif
     ((gross.and mask128W).or (net <<< 128))
   keeps : let slot := keccakBytes (V4.tickPre pool p.tickLower.toInt)
           WorldKeeps V4.manager [slot, slot + 1, slot + 2] F.start.state.world n.start.state.world
+  outside : LowerOutsideAt pool p F.start.state.world n.start.state.world
 
 /-- Decoding the written word gives the pool-model change in each liquidity field. -/
 theorem LowerTickWriteAt.values {F n : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams}
@@ -573,10 +620,11 @@ theorem manager_modifyLiquidity_upper_gross {F m : Frame.Run.Node}
   have writeAt {n : Frame.Run.Node} {x : U256} {W : World}
       (hs : SFunc.RunSpine cert n t_1b70_c26 none) (hc : n.start.context = F.start.context)
       (hst : n.start.state.stack = x :: args) (hm : n.start.state.memory.ByteEq nd.start.state.memory)
-      (hw : n.start.state.world = W) (prior : WorldKeeps V4.manager ks F.start.state.world W) :
+      (hw : n.start.state.world = W) (prior : WorldKeeps V4.manager ks F.start.state.world W)
+      (outside : LowerOutsideAt key p F.start.state.world W) :
       SwapInputWalk F m G n none := by
     refine lowerTick_net_store (pool := key) hs hc hst hm hw (by omega) (by omega) atGross.amountFits
-      (ks := ks) (List.mem_cons_self ..) ?_
+      (ks := [slot]) (List.mem_singleton_self _) ?_
     intro nx net grossU run cx upSlot upPacked stack mem netSum netFits word footprint upperHash add pre _ _ _
     dsimp only [upPacked, upSlot] at stack add
     rw [manager] at word footprint stack add
@@ -586,7 +634,9 @@ theorem manager_modifyLiquidity_upper_gross {F m : Frame.Run.Node}
     rw [show (Nat.toU256 640 + 32).toNat = 0x2a0 by decide, show (Nat.toU256 640).toNat = 0x280 by decide] at mem
     have nearby := Memory.agreeOn_of_byteEq (lo := 0x280) (hi := 0x2c0) mem
     refine ⟨upperHash, nx, gross, net, grossU, off, len,
-      ⟨⟨pre, cx, atGross.add, netSum, netFits, word, liquidityKeeps_trans prior footprint⟩, run, add,
+      ⟨⟨pre, cx, atGross.add, netSum, netFits, word,
+        liquidityKeeps_trans prior (footprint.widen (fun j h => by
+          rw [List.mem_singleton.mp h]; exact List.mem_cons_self ..)), outside.keep footprint⟩, run, add,
         atGross.amountFits, atGross.length, stack, ?_, ?_, ⟨keyMem, decoded, ?_⟩, ?_⟩⟩
     · rw [Memory.wordAt_eq_of_agreeOn_off nearby (by decide) (by decide)]
       iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; decide))]
@@ -609,38 +659,79 @@ theorem manager_modifyLiquidity_upper_gross {F m : Frame.Run.Node}
   have joinAt {n : Frame.Run.Node} {W : World}
       (hs : SFunc.RunSpine cert n t_1dff_c30 none) (hc : n.start.context = F.start.context)
       (hst : n.start.state.stack = args) (hm : n.start.state.memory.ByteEq nd.start.state.memory)
-      (hw : n.start.state.world = W) (prior : WorldKeeps V4.manager ks F.start.state.world W) :
+      (hw : n.start.state.world = W) (prior : WorldKeeps V4.manager ks F.start.state.world W)
+      (outside : LowerOutsideAt key p F.start.state.world W) :
       SwapInputWalk F m G n none := by
     dsimp only [t_1dff_c30] at hs
     step_spine_all
-    exact cpsStep_jump (f := t_1b70_c26) rfl hs hc hst hm hw (fun _ r c s mem w => writeAt r c s mem w prior)
+    exact cpsStep_jump (f := t_1b70_c26) rfl hs hc hst hm hw
+      (fun _ r c s mem w => writeAt r c s mem w prior outside)
+  have base : nd.start.state.memory.wordAt 0x80 = liftBase key := by
+    obtain ⟨keyMem, _, kept⟩ := atGross.positionMemory
+    rw [Memory.wordAt_eq_of_agreeOn_off kept (by decide) (by decide)]
+    unfold positionInputMemory
+    iterate 6 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
+    rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; decide))]
+    exact Memory.wordAt_write_self _ _ _
+  have tickWord : ((Bytes.toU256 [2]).signextend ((F.start.state.world.state.get V4.manager).storage.get
+      (liftBase key) >>> (Bytes.toU256 [160]).toNat)).toInt = V4.tick F.start.state.world key := by
+    rw [tick_eq]
+    rfl
+  have unmoved (c : ¬ ((packed.and mask128W = 0) ∧ p.tickLower.toInt ≤ V4.tick F.start.state.world key)) :
+      LowerOutsideAt key p F.start.state.world F.start.state.world :=
+    ⟨fun h => absurd h c, fun _ => ⟨rfl, rfl⟩⟩
   have go : SwapInputWalk F m G nd none := by
     dsimp only [t_1b61_c16] at hs
     step_spine_all
     try norm_stack hst
     apply cpsStep_branch hs hc hst hm hw
     · intro nx noInit hs hc hst hm hw
-      exact writeAt hs hc hst hm hw (.refl ..)
+      exact writeAt hs hc hst hm hw (.refl ..) (unmoved fun h => U256.eqCheck_eq_zero_iff.mp noInit h.1)
     · intro nx init hs hc hst hm hw
+      have empty : packed.and mask128W = 0 := U256.eqCheck_ne_zero_iff.mp init
       dsimp only [t_1dee_c16] at hs
       step_spine_all
       apply cpsStep_branch hs hc hst hm hw
       · intro nx above hs hc hst hm hw
-        exact joinAt hs hc hst hm hw (.refl ..)
+        refine joinAt hs hc hst hm hw (.refl ..) (unmoved fun h => ?_)
+        rw [manager, show (Bytes.toU256 [128]).toNat = 0x80 by decide, base] at above
+        have lt := U256.sltCheck_ne_zero_iff.mp (U256.eqCheck_eq_zero_iff.mp above)
+        rw [tickWord] at lt
+        exact absurd h.2 (Int.not_le.mpr lt)
       · intro nx below hs hc hst hm hw
+        have notLt : ¬ V4.tick F.start.state.world key < p.tickLower.toInt := by
+          rw [manager, show (Bytes.toU256 [128]).toNat = 0x80 by decide, base] at below
+          rw [← tickWord]
+          exact fun h => (U256.sltCheck_ne_zero_iff.mpr h) (U256.eqCheck_ne_zero_iff.mp below)
         dsimp only [t_1e05_c16] at hs
         step_spine_all
-        refine liquidity_store (ks := ks) hs hc hst hm hw (List.mem_cons_of_mem _ (List.mem_cons_self ..)) ?_
-        intro nx hs hc hst hm _ first
-        have hw := rfl (a := nx.start.state.world)
+        rw [show (Bytes.toU256 [128]).toNat = 0x80 by decide, base, show Bytes.toU256 [1] = (1 : U256) by decide] at hst
+        refine liquidity_store (ks := [slot + 1]) hs hc hst hm hw (List.mem_singleton_self _) ?_
+        intro nx hs hc hst hm first keepsA
+        generalize hwa : nx.start.state.world = Wa at first keepsA
+        have hw := hwa
         step_spine_all
-        refine liquidity_store (ks := ks) hs hc hst hm hw (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_singleton_self _))) ?_
-        intro nx hs hc hst hm _ second
-        have hw := rfl (a := nx.start.state.world)
+        rw [show (Bytes.toU256 [128]).toNat = 0x80 by decide, base, show Bytes.toU256 [2] = (2 : U256) by decide] at hst
+        refine liquidity_store (ks := [slot + 2]) hs hc hst hm hw (List.mem_singleton_self _) ?_
+        intro nx hs hc hst hm second keepsB
+        generalize hwb : nx.start.state.world = Wb at second keepsB
+        have hw := hwb
         step_spine_all
-        rw [manager] at first second
+        rw [manager] at first second keepsA keepsB
+        obtain ⟨_, _, ne12⟩ := liquidity_slot_ne slot
+        have prior : WorldKeeps V4.manager ks F.start.state.world Wb :=
+          liquidityKeeps_trans
+            (keepsA.widen fun j h => by
+              rw [List.mem_singleton.mp h]; exact List.mem_cons_of_mem _ (List.mem_cons_self ..))
+            (keepsB.widen fun j h => by
+              rw [List.mem_singleton.mp h]
+              exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_singleton_self _)))
+        have outside : LowerOutsideAt key p F.start.state.world Wb :=
+          ⟨fun _ => ⟨(keepsB.storage _ (fun h => ne12 (List.mem_singleton.mp h))).trans first,
+              fun hne => second.trans (keepsA.storage _ (fun h => hne (List.mem_singleton.mp h).symm))⟩,
+            fun c => absurd ⟨empty, Int.not_lt.mp notLt⟩ c⟩
         exact cpsStep_jump (f := t_1dff_c30) rfl hs hc hst hm hw
-          (fun _ r c s mem w => joinAt r c s mem w (liquidityKeeps_trans first second))
+          (fun _ r c s mem w => joinAt r c s mem w prior outside)
   exact go atGross.path atGross.path.suffix (atGross.path.boundary member bound) bound
 
 /-- The nonzero path writes the checked lower tick and observes the upper tick's preimage before the boundary. -/

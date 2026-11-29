@@ -20,22 +20,6 @@ def ClearAt (a : Address) (pool : V4.PoolKey) (flag tick : U256) (W W' : World) 
       sget W' a (liquidityTickKey pool tick + 2) = 0 ∧
       WorldKeeps a [liquidityTickKey pool tick, liquidityTickKey pool tick + 1, liquidityTickKey pool tick + 2] W W')
 
-theorem liquidity_slot_ne (s : U256) :
-    s ≠ s + 1 ∧ s ≠ s + 2 ∧ s + 1 ≠ s + 2 := by
-  have key (i j : Nat) (hi : i < 3) (hj : j < 3) (hij : i ≠ j) (x y : U256) (hx : x.toNat = i) (hy : y.toNat = j) :
-      s + x ≠ s + y := fun h => by
-    have e := congrArg U256.toNat h
-    rw [U256.toNat_add, U256.toNat_add, hx, hy] at e
-    have := U256.toNat_lt s
-    unfold Nat.lowBits at e
-    omega
-  have z : s + (0 : U256) = s := U256.add_zero s
-  refine ⟨?_, ?_, key 1 2 (by decide) (by decide) (by decide) _ _ (by decide) (by decide)⟩
-  · have := key 0 1 (by decide) (by decide) (by decide) 0 (Bytes.toU256 [1]) (by decide) (by decide)
-    rwa [z] at this
-  · have := key 0 2 (by decide) (by decide) (by decide) 0 (Bytes.toU256 [2]) (by decide) (by decide)
-    rwa [z] at this
-
 /-- The scratch pair `clearTick` hashes is the tick's storage key. -/
 theorem liquidity_clear_digest {N : Memory} {pool : V4.PoolKey} {tick : U256} (base : N.wordAt 128 = liftBase pool)
     (lo : -(2 : Int)^23 ≤ tick.toInt) (hi : tick.toInt < 2^23) :
@@ -55,10 +39,6 @@ private theorem liquidity_clear_scratch {N : Memory} (a b : U256) (hi : Nat) :
     ((N.write (Bytes.toU256 []).toNat a.toBytes).write (Bytes.toU256 [32]).toNat b.toBytes).AgreeOn 0x40 hi N :=
   (Memory.agreeOn_write_of_lt _ _ _ 32 _ (by rw [U256.length_toBytes])).trans
     (Memory.agreeOn_write_of_lt _ _ _ 0 _ (by rw [U256.length_toBytes]; decide))
-
-theorem WorldKeeps.widen {a : Address} {ks ks' : List U256} {W W' : World} (h : WorldKeeps a ks W W')
-    (sub : ∀ k ∈ ks, k ∈ ks') : WorldKeeps a ks' W W' :=
-  ⟨h.transient, h.others, fun k hk => h.storage k (fun m => hk (sub k m))⟩
 
 /-- The three zeroing stores of an inlined `clearTick` at `key`. -/
 private theorem liquidity_clear_stores {F m n : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World} {M : Memory}
