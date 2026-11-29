@@ -1293,6 +1293,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.SegmentCollectProtocolFees",
     "Uniswap.V4.Proof.SwapEndpoint",
     "Uniswap.V4.Proof.SwapGhost",
+    "Uniswap.V4.Proof.PoolSlotsApart",
     "Uniswap.V4.Proof.SegmentFeeConfig",
     "Uniswap.V4.Proof.ClaimPermissionSlot",
     "Uniswap.V4.Proof.ClaimTransferBook",
