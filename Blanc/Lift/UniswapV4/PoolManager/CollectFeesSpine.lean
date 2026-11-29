@@ -220,7 +220,7 @@ private theorem not_static_of_sstore {ctx : CallContext} {s s' : Frame.State}
   by_contra hst
   have htrue : ctx.isStatic = true := Bool.eq_true_of_not_eq_false hst
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftStore] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftStore] at h
   split at h
   · cases h
   · rename_i m t hm

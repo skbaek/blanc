@@ -24,7 +24,7 @@ private theorem permission_step_transient {r : Frame.Running} {pc : Nat} {s : Fr
     | jump j =>
       have keeps := JumpOp.runCore_wk (R := fun _ τ => τ = r.state.world.transientStorage)
         r.pc r.context rfl j
-      simp only [JumpOp.run] at hs
+      simp only [JumpOp.step] at hs
       split at hs
       · cases hs
       · rename_i p next he

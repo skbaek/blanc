@@ -120,10 +120,10 @@ theorem transaction_prepare_transient_empty {block : BlockContext} {s : State}
 
 /-- A native system message has empty transient storage at its initial checkpoint. -/
 theorem systemRun_transient_empty {block : BlockContext} {s : State} {target : Address}
-    {data : Bytes} {run : SystemRun}
-    (h : processSystemRun block s target (s.getCode target) data = .ok run) :
+    {data : Bytes} {run : SystemCall.Result}
+    (h : SystemCall.run block s target (s.getCode target) data = .ok run) :
     run.input.checkpoint.world.transientStorage = .empty := by
-  unfold processSystemRun at h
+  unfold SystemCall.run at h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   cases h

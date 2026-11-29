@@ -47,7 +47,7 @@ private theorem debit_credit_balance_mono {s : Frame.State} {w : World} {a donor
 private theorem successful_selfdestruct_balance_mono {ctx : CallContext} {s : Frame.State}
     {a : Address} {out : Bytes} {t : Frame.State}
     (hn : ctx.block.rules.stateGas = none) (hB : totalEther s.world.state < 2 ^ 256)
-    (hd : ctx.recipient ≠ a) (h : HaltOp.run ctx s .selfdestruct = .ok (.finished out t)) :
+    (hd : ctx.recipient ≠ a) (h : HaltOp.step ctx s .selfdestruct = .ok (.finished out t)) :
     bal s.world.state a ≤ bal t.world.state a := by
   let R : State → TransientStorage → Prop := fun state _ => state = s.world.state
   let M : State → TransientStorage → Prop := fun state _ => bal s.world.state a ≤ bal state a
@@ -58,8 +58,8 @@ private theorem successful_selfdestruct_balance_mono {ctx : CallContext} {s : Fr
   have charge (u : Frame.State) (n : Nat) (hu : WK R u) :
       Walk (WK M) (WK R) (u.chargeGas n) :=
     (wk_liftMachine hu _).mono' hMR (fun _ h => h)
-  have hrun : ExitWK M (HaltOp.run ctx s .selfdestruct) := by
-    simp only [HaltOp.run, hn]
+  have hrun : ExitWK M (HaltOp.step ctx s .selfdestruct) := by
+    simp only [HaltOp.step, hn]
     apply catchHalt_wk
     refine Walk.bind ((wk_popTop (R := R) (s := s) rfl).mono' hMR (fun _ h => h)) ?_
     rintro ⟨beneficiary, p⟩ ⟨hp, _⟩
@@ -103,8 +103,8 @@ theorem finished_step_balance_mono {a : Address} {r : Frame.Running} {out : Byte
   by_cases hx : r.getOp = some (.halt .selfdestruct)
   · have hne : r.context.recipient ≠ a := fun he => hsafe he hx
     rw [step_of_halt hx] at h
-    have hrun : HaltOp.run r.context r.state .selfdestruct = .ok (.finished out s) := by
-      cases he : HaltOp.run r.context r.state .selfdestruct with
+    have hrun : HaltOp.step r.context r.state .selfdestruct = .ok (.finished out s) := by
+      cases he : HaltOp.step r.context r.state .selfdestruct with
       | error f => rw [he] at h; cases h
       | ok e => rw [he] at h; cases h; rfl
     exact successful_selfdestruct_balance_mono hn hB hne hrun

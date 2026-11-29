@@ -335,7 +335,7 @@ theorem wkG_applyStoreTouch {ctx : CallContext} (hR : ClosedG R ctx) (rules : Fo
 
 
 theorem Family.run_wkG (f : Family) {x : Frame.Running} (hR : ClosedG R x.context)
-    (h : WK R x.state) : Walk (WK R) (WK R) (f.run x) := by
+    (h : WK R x.state) : Walk (WK R) (WK R) (f.step x) := by
   cases f with
   | word row => exact wk_liftMachine h _
   | shuffle row => exact wk_liftMachine h _
@@ -392,10 +392,10 @@ theorem Family.run_wkG (f : Family) {x : Frame.Running} (hR : ClosedG R x.contex
         exact wkG_applyStoreTouch hR _ _ h (fun _ => (TstoreRow.step_ok hs).choose_spec.choose_spec.choose_spec.2.1)
 
 theorem selfdestruct_wkG (ctx : CallContext) (hR : ClosedG R ctx) {s : Frame.State} (h : WK R s) :
-    ExitWK R (HaltOp.run ctx s .selfdestruct) := by
+    ExitWK R (HaltOp.step ctx s .selfdestruct) := by
   cases hs : ctx.block.rules.stateGas with
   | none =>
-    simp only [HaltOp.run, hs]
+    simp only [HaltOp.step, hs]
     apply catchHalt_wk
     refine Walk.bind (wk_liftMachineValue h _) ?_
     rintro ⟨donee, t⟩ ht
@@ -417,7 +417,7 @@ theorem selfdestruct_wkG (ctx : CallContext) (hR : ClosedG R ctx) {s : Frame.Sta
             (wkG_setBalance hR hns (wkG_creditBeneficiary hR hns hw _ _ _) _ _) _ _ _
         · exact wkG_creditBeneficiary hR hns hw _ _ _
   | some state =>
-    simp only [HaltOp.run, hs]
+    simp only [HaltOp.step, hs]
     apply catchHalt_wk
     refine Walk.bind (wk_assertDynamic ctx h) ?_
     intro _ hns
@@ -439,8 +439,8 @@ theorem selfdestruct_wkG (ctx : CallContext) (hR : ClosedG R ctx) {s : Frame.Sta
         all_goals exact wkG_addBalance hR hns hw _ _
 
 theorem HaltOp.run_wkG (ctx : CallContext) (hR : ClosedG R ctx) {s : Frame.State} (hs : WK R s)
-    (op : Jaune.HaltOp) {e : Frame.Exit} (h : HaltOp.run ctx s op = .ok e) : WK R e.state := by
-  suffices hp : ExitWK R (HaltOp.run ctx s op) by rw [h] at hp; exact hp
+    (op : Jaune.HaltOp) {e : Frame.Exit} (h : HaltOp.step ctx s op = .ok e) : WK R e.state := by
+  suffices hp : ExitWK R (HaltOp.step ctx s op) by rw [h] at hp; exact hp
   cases op with
   | stop => exact hs
   | selfdestruct => exact selfdestruct_wkG _ hR hs
@@ -465,12 +465,12 @@ theorem step_wkG {r : Frame.Running} (hR : ClosedG R r.context) (h : WK R r.stat
   · cases hs; exact NextOp.step_wkG hR h _
   · rename_i j _
     have hj := JumpOp.runCore_wk r.pc r.context h j
-    unfold JumpOp.run at hs
+    unfold JumpOp.step at hs
     split at hs
     · rename_i p he; rw [he] at hj; cases hs; cases p; exact hj
     · rename_i pc s he; rw [he] at hj; cases hs; exact hj
   · rename_i op _
-    cases he : HaltOp.run r.context r.state op with
+    cases he : HaltOp.step r.context r.state op with
     | error f => rw [he] at hs; cases hs
     | ok exit => rw [he] at hs; cases hs; exact HaltOp.run_wkG _ hR h op he
 
@@ -1167,7 +1167,7 @@ theorem enterWith_recipientOK {m : Message} {cp start : Frame.State} {r : Frame.
     exact .inr (.inl ((hpt _).1 (createSetUp_protects (hok.2 hk)).2))
 
 /-- A top-level run's root starts as `RecipientOK` asks. -/
-theorem run_root_recipientOK {input : TopLevel.Input} {run : TopLevel.Run} {root : Root}
+theorem run_root_recipientOK {input : TopLevel.Input} {run : TopLevel.Result} {root : Root}
     (accepted : TopLevel.run input = .ok run) (entry : run.enteredRoot = some root) (hin : InputCodeOK input) :
     RecipientOK root.running := by
   unfold TopLevel.run at accepted
@@ -1177,16 +1177,16 @@ theorem run_root_recipientOK {input : TopLevel.Input} {run : TopLevel.Run} {root
   | frame message checkpoint refund =>
     have hok := prepare_ok hp hin
     simp only [TopLevel.Prepared.toPreparation, TopLevel.Preparation.run] at accepted
-    cases htop : Frame.runTopWithRoot ⟨message, checkpoint⟩ with
+    cases htop : Frame.runTop ⟨message, checkpoint⟩ with
     | error e => rw [htop] at accepted; cases accepted
     | ok top =>
       rw [htop] at accepted
       cases accepted
-      have hroot := Frame.runTopWithRoot_root htop
+      have hroot := Frame.runTop_root htop
       cases hr : top.root with
-      | none => simp only [TopLevel.Run.enteredRoot, hr, Option.map_none, reduceCtorEq] at entry
+      | none => simp only [TopLevel.Result.enteredRoot, hr, Option.map_none, reduceCtorEq] at entry
       | some running =>
-        simp only [TopLevel.Run.enteredRoot, hr, Option.map_some, Option.some.injEq] at entry
+        simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, Option.some.injEq] at entry
         subst entry
         rw [hr] at hroot
         cases he : enterWith ⟨message, checkpoint⟩ (Frame.mk message checkpoint).checkpoint with
@@ -1204,12 +1204,12 @@ theorem systemInput_codeOK (block : BlockContext) (state : State) (recipient : A
   split <;> exact ⟨rfl, rfl⟩
 
 theorem stepRun_root_recipientOK {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {rec : BodyOperationRun} {next : Jaune.Body.Prefix} {root : Root}
-    (h : Body.stepRun block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
+    {rec : Body.OperationResult} {next : Jaune.Body.Prefix} {root : Root}
+    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
     RecipientOK root.running := by
   cases op with
   | transaction tx index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨⟨trun, bo⟩, htr, h⟩ := Except.bind_eq_ok h
     cases h
     refine run_root_recipientOK (Transaction.run_messageRoots htr).1 hr ?_
@@ -1218,7 +1218,7 @@ theorem stepRun_root_recipientOK {block : BlockContext} {q : Jaune.Body.Prefix} 
     obtain ⟨prepared, hp, htr⟩ := Except.bind_eq_ok htr
     obtain ⟨message, _, settled⟩ := Except.bind_eq_ok htr
     have hentry : trun.entry = prepared.input := by
-      unfold Transaction.settleRun at settled
+      unfold Transaction.settle at settled
       obtain ⟨_, _, settled⟩ := Except.bind_eq_ok settled
       cases settled
       rfl
@@ -1229,27 +1229,27 @@ theorem stepRun_root_recipientOK {block : BlockContext} {q : Jaune.Body.Prefix} 
     · intro hk; cases hk
     · intro _; exact ⟨rfl, rfl⟩
   | systemCall address data index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
     cases h
     have hsr' := Except.mapError_eq_ok_iff.mp hsr
-    unfold processSystemRun at hsr'
+    unfold SystemCall.run at hsr'
     obtain ⟨run, hrun, hsr'⟩ := Except.bind_eq_ok hsr'
     obtain ⟨_, _, hsr'⟩ := Except.bind_eq_ok hsr'
     cases hsr'
     exact run_root_recipientOK hrun hr (systemInput_codeOK _ _ _ _)
   | requestCall type address index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
     cases h
-    unfold processCheckedSystemRun at hsr
+    unfold SystemCall.runChecked at hsr
     dsimp only at hsr
     split at hsr
     · cases hsr
     · obtain ⟨sr2, hsr2, hfin⟩ := Except.bind_eq_ok hsr
       have hsr3 := Except.mapError_eq_ok_iff.mp hsr2
-      unfold processSystemRun at hsr3
+      unfold SystemCall.run at hsr3
       obtain ⟨run, hrun, hsr3⟩ := Except.bind_eq_ok hsr3
       obtain ⟨_, _, hsr3⟩ := Except.bind_eq_ok hsr3
       cases hsr3
@@ -1257,15 +1257,15 @@ theorem stepRun_root_recipientOK {block : BlockContext} {q : Jaune.Body.Prefix} 
       · cases hfin
       · cases hfin
         exact run_root_recipientOK hrun hr (systemInput_codeOK _ _ _ _)
-  | withdrawals ws index => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | withdrawals ws index => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
   | depositRequests =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
-  | rewards c m cr => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
-  | buildAccessList => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | rewards c m cr => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
+  | buildAccessList => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
   | checkAccessListLimit =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
 
@@ -1273,10 +1273,10 @@ theorem stepRun_root_recipientOK {block : BlockContext} {q : Jaune.Body.Prefix} 
 theorem roots_recipientOK : RootsRecipientStatement := by
   intro kb root hmem
   have hex := kb.executed
-  unfold BlockRun.run at hex
+  unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
-  unfold BlockRun.roots at hmem
+  unfold Block.BodyRecord.roots at hmem
   rw [← Except.ok.inj hex] at hmem
   obtain ⟨rec, hrec, hroot⟩ := List.mem_filterMap.mp hmem
   obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec
@@ -1316,7 +1316,7 @@ theorem vo_rootPoints (b : Nat) {root : Root} (hroot : RecipientOK root.running)
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hpt
     rcases hpt with rfl | rfl <;> cases hv
 
-theorem vo_topPoints (b : Nat) {run : TopLevel.Run}
+theorem vo_topPoints (b : Nat) {run : TopLevel.Result}
     (h : ∀ root, run.enteredRoot = some root → RecipientOK root.running) :
     VisitsOK (topPoints b run) := by
   cases run with
@@ -1328,10 +1328,10 @@ theorem vo_topPoints (b : Nat) {run : TopLevel.Run}
     cases hr : top.root with
     | some r =>
       refine vo_rootPoints b (h _ ?_)
-      simp only [TopLevel.Run.enteredRoot, hr, Option.map_some]
+      simp only [TopLevel.Result.enteredRoot, hr, Option.map_some]
     | none => exact vo_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
 
-theorem vo_txPoints (b : Nat) {run : TransactionRun}
+theorem vo_txPoints (b : Nat) {run : Transaction.Result}
     (h : ∀ root, run.message.enteredRoot = some root → RecipientOK root.running) :
     VisitsOK (txPoints b run) := by
   unfold txPoints
@@ -1347,7 +1347,7 @@ theorem vo_txPoints (b : Nat) {run : TransactionRun}
   · exact vo_of_none fun pt hpt => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt; rfl
 
 theorem vo_opsPoints (b : Nat) :
-    ∀ (rs : List BodyOperationRun) (σ : State),
+    ∀ (rs : List Body.OperationResult) (σ : State),
       (∀ op ∈ rs, ∀ root, op.enteredRoot = some root → RecipientOK root.running) →
         VisitsOK (opsPoints b σ rs)
   | [], _, _ => by rw [opsPoints]; exact vo_of_none fun pt hpt => nomatch hpt

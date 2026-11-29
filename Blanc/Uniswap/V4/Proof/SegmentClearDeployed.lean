@@ -58,7 +58,7 @@ private theorem clear_stop_state {m : Frame.Run.Node} {out : Bytes} {st : Frame.
   dsimp only at hex hop
   subst exit
   have h := (run_of_halt run (step_of_halt (l := .stop) hop)).1
-  simp only [HaltOp.run, Except.ok.injEq, Frame.Exit.finished.injEq] at h
+  simp only [HaltOp.step, Except.ok.injEq, Frame.Exit.finished.injEq] at h
   exact h.2.symm
 
 private theorem clear_count_word {before after amount : U256}

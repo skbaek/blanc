@@ -722,7 +722,7 @@ theorem seg_root (b : Nat) (root : Root) : Seg (rootPoints b root) := by
   rw [List.foldl_append]
   exact (seg_neutral ⟨rfl, rfl, rfl⟩ _ (fstep_drop h2 hM (by rfl) (by rfl) (by rfl) hk).2).2
 
-theorem seg_top (b : Nat) (run : TopLevel.Run) : Seg (topPoints b run) := by
+theorem seg_top (b : Nat) (run : TopLevel.Result) : Seg (topPoints b run) := by
   cases run with
   | refused _ => exact seg_nil
   | frame f _ top =>
@@ -732,7 +732,7 @@ theorem seg_top (b : Nat) (run : TopLevel.Run) : Seg (topPoints b run) := by
     | some r => exact seg_root b _
     | none => exact seg_neutral ⟨rfl, rfl, rfl⟩
 
-theorem seg_tx (b : Nat) (run : TransactionRun) : Seg (txPoints b run) := by
+theorem seg_tx (b : Nat) (run : Transaction.Result) : Seg (txPoints b run) := by
   unfold txPoints
   dsimp only
   refine seg_cons (seg_neutral ⟨rfl, rfl, rfl⟩) (seg_cons (seg_neutral ⟨rfl, rfl, rfl⟩) ?_)
@@ -751,7 +751,7 @@ theorem seg_tx (b : Nat) (run : TransactionRun) : Seg (txPoints b run) := by
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt
     exact ⟨rfl, rfl, rfl⟩
 
-theorem seg_op (b : Nat) (σ : State) (op : BodyOperationRun) : Seg (opPoints b σ op) := by
+theorem seg_op (b : Nat) (σ : State) (op : Body.OperationResult) : Seg (opPoints b σ op) := by
   cases op with
   | systemCall _ _ sr => exact seg_cons (seg_neutral ⟨rfl, rfl, rfl⟩) (seg_top b _)
   | requestCall _ _ _ sr => exact seg_cons (seg_neutral ⟨rfl, rfl, rfl⟩) (seg_top b _)
@@ -765,7 +765,7 @@ theorem seg_op (b : Nat) (σ : State) (op : BodyOperationRun) : Seg (opPoints b 
   | buildAccessList _ => exact seg_nil
   | checkAccessListLimit => exact seg_nil
 
-theorem seg_ops (b : Nat) : ∀ (σ : State) (ops : List BodyOperationRun), Seg (opsPoints b σ ops)
+theorem seg_ops (b : Nat) : ∀ (σ : State) (ops : List Body.OperationResult), Seg (opsPoints b σ ops)
   | _, [] => seg_nil
   | σ, op :: ops => seg_append (seg_op b σ op) (seg_ops b _ ops)
 

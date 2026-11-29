@@ -263,8 +263,8 @@ def FinishedPred (P : Bytes → Frame.State → Prop) : Outcome → Prop
   | .halted _ => True
 
 theorem HaltOp.run_revert_ne_finished {ctx : CallContext} {s : Frame.State} {out : Bytes}
-    {s' : Frame.State} (h : HaltOp.run ctx s .revert = .ok (.finished out s')) : False := by
-  dsimp only [HaltOp.run, Frame.Exit.catchHalt] at h
+    {s' : Frame.State} (h : HaltOp.step ctx s .revert = .ok (.finished out s')) : False := by
+  dsimp only [HaltOp.step, Frame.Exit.catchHalt] at h
   split at h
   · cases h
   · rename_i heq
@@ -307,7 +307,7 @@ theorem runp_last_stop {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State
     FinishedPred P o := by
   cases hs with
   | last h =>
-    simp only [HaltOp.run, Except.ok.injEq] at h
+    simp only [HaltOp.step, Except.ok.injEq] at h
     subst h
     exact hp
 
@@ -350,9 +350,9 @@ theorem runp_revertOnly_ret {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.
 theorem HaltOp.run_return_finished {ctx : CallContext} {s : Frame.State} {oi os : U256}
     {rest : List U256} {out : Bytes} {s' : Frame.State}
     (hst : s.stack = oi :: os :: rest)
-    (h : HaltOp.run ctx s .return_ = .ok (.finished out s')) :
+    (h : HaltOp.step ctx s .return_ = .ok (.finished out s')) :
     out = (s.memory.read oi.toNat os.toNat).1 ∧ s'.world = s.world := by
-  dsimp only [HaltOp.run, Frame.Exit.catchHalt] at h
+  dsimp only [HaltOp.step, Frame.Exit.catchHalt] at h
   split at h
   · cases h
   · rename_i heq
@@ -1004,7 +1004,7 @@ private theorem step_word_returnData {ctx : CallContext} {s s' : Frame.State} {o
   cases nr with
   | next pc h =>
     have h1 := (ofHalt_next h).1
-    unfold NextOp.step PlainOp.run PlainOp.runCore Family.run at h1
+    unfold NextOp.step PlainOp.step PlainOp.stepCore Family.step at h1
     rw [hf] at h1
     obtain ⟨m, hm, hm_eq⟩ := liftMachine_ok h1
     have hrd := WordRow.step_returnData row ctx.block.rules.opcodes ⟨pc, ctx⟩ s.machine
@@ -1037,7 +1037,7 @@ private theorem step_shuffle_returnData {ctx : CallContext} {s s' : Frame.State}
   cases nr with
   | next _ h =>
     have h1 := (ofHalt_next h).1
-    unfold NextOp.step PlainOp.run PlainOp.runCore Family.run at h1
+    unfold NextOp.step PlainOp.step PlainOp.stepCore Family.step at h1
     rw [hf] at h1
     obtain ⟨m, hm, hm_eq⟩ := liftMachine_ok h1
     obtain ⟨_, _, _, _, _, _, _, hm_m⟩ := ShuffleRow.step_ok hm

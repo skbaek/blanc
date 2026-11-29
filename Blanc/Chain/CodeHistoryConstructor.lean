@@ -222,7 +222,7 @@ theorem frame_nonce_keeps_code {r : Frame.Running} {out : Except Fault Frame.Exi
 termination_by sizeOf t
 
 /-- A recorded root entered from its actual prepared message and checkpoint. -/
-theorem topLevel_root_prepared {input : TopLevel.Input} {run : TopLevel.Run} {root : Root}
+theorem topLevel_root_prepared {input : TopLevel.Input} {run : TopLevel.Result} {root : Root}
     (accepted : TopLevel.run input = .ok run) (hr : run.enteredRoot = some root) :
     (∃ refund, TopLevel.prepare input = .ok (.frame root.frame.message root.frame.checkpoint refund)) ∧
       enterWith root.frame root.frame.checkpoint = .run root.running := by
@@ -232,18 +232,18 @@ theorem topLevel_root_prepared {input : TopLevel.Input} {run : TopLevel.Run} {ro
   | refused => cases ht; cases hr
   | frame m cp refund =>
     simp only [TopLevel.Prepared.toPreparation, TopLevel.Preparation.run] at ht
-    cases htop : (Frame.mk m cp).runTopWithRoot with
+    cases htop : (Frame.mk m cp).runTop with
     | error fault => rw [htop] at ht; cases ht
     | ok top =>
       rw [htop] at ht
       cases ht
       cases hroot : top.root with
-      | none => simp only [TopLevel.Run.enteredRoot, hroot, Option.map_none, reduceCtorEq] at hr
+      | none => simp only [TopLevel.Result.enteredRoot, hroot, Option.map_none, reduceCtorEq] at hr
       | some running =>
-        simp only [TopLevel.Run.enteredRoot, hroot, Option.map_some, Option.some.injEq] at hr
+        simp only [TopLevel.Result.enteredRoot, hroot, Option.map_some, Option.some.injEq] at hr
         subst root
         refine ⟨⟨refund, hp⟩, ?_⟩
-        have hentry := Frame.runTopWithRoot_root htop
+        have hentry := Frame.runTop_root htop
         rw [hroot] at hentry
         cases he : enterWith ⟨m, cp⟩ cp with
         | done => rw [he] at hentry; cases hentry
@@ -267,7 +267,7 @@ private theorem enterWith_world {f : Frame} {start : Frame.State} {r : Frame.Run
 
 /-- Before a prepared top-level creation deposits its code, every raw exit still has empty
 code at the new address. -/
-theorem topLevel_create_raw_empty {input : TopLevel.Input} {run : TopLevel.Run} {root : Root}
+theorem topLevel_create_raw_empty {input : TopLevel.Input} {run : TopLevel.Result} {root : Root}
     (accepted : TopLevel.run input = .ok run) (hr : run.enteredRoot = some root)
     (hn : root.running.context.block.rules.stateGas = none) (hk : root.frame.message.kind = .create) :
     ∀ e, root.outcome = .ok e →

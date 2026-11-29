@@ -132,7 +132,7 @@ theorem spawn_opcode {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
     unfold Step.ofJump at h
     split at h <;> cases h
   · rename_i op _
-    cases he : HaltOp.run r.context r.state op <;> rw [he] at hs <;> cases hs
+    cases he : HaltOp.step r.context r.state op <;> rw [he] at hs <;> cases hs
 
 /-- A spawned child's code agrees with the code of its recipient when the recipient holds
 nonempty nondelegating code and its caller does not delegate that account's context. -/

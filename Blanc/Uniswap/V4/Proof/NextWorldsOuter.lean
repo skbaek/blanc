@@ -10,7 +10,7 @@ namespace Blanc.V4.Proof.Owed
 open Jaune Blanc.Chain
 
 private theorem transaction_outerTrace {block : BlockContext} {q : State} {bout : BlockOutput}
-    {tx : Jaune.Transaction} {index : Nat} {run : TransactionRun} {bo : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {bo : BlockOutput}
     (a : Address) (code : ByteArray) (b : Nat) (hs : code.size ≠ 0)
     (hd : ¬ isValidDelegation code) (hn : block.rules.stateGas = none)
     (h : Transaction.run block q bout tx index = .ok (run, bo)) :
@@ -33,9 +33,9 @@ private theorem transaction_outerTrace {block : BlockContext} {q : State} {bout 
   exact first.append (cp.append (hmessage.append hsettle))
 
 private theorem system_outerTrace {block : BlockContext} {q : State} {target : Address}
-    {data : Bytes} {sr : SystemRun} (a : Address) (code : ByteArray) (b : Nat) (hs : code.size ≠ 0)
+    {data : Bytes} {sr : SystemCall.Result} (a : Address) (code : ByteArray) (b : Nat) (hs : code.size ≠ 0)
     (hd : ¬ isValidDelegation code) (hn : block.rules.stateGas = none)
-    (h : processSystemRun block q target (q.getCode target) data = .ok sr) :
+    (h : SystemCall.run block q target (q.getCode target) data = .ok sr) :
     OuterTrace a code q sr.settlement.state (sysPoints b sr) := by
   obtain ⟨hworld, hb, _, _, hrun⟩ := systemRun_input h
   have ht := systemRun_transient_empty h
@@ -70,29 +70,29 @@ private theorem rewards_outerTrace (a : Address) (code : ByteArray) (b : Nat) (h
 /-- Every accepted body operation links its actual points to its before and after state, including
 operations with no recorded point. -/
 theorem stepRun_outerTrace {block : BlockContext} {q next : Jaune.Body.Prefix}
-    {op : BodyOperation} {rec : BodyOperationRun} (a : Address) (code : ByteArray) (b : Nat)
+    {op : BodyOperation} {rec : Body.OperationResult} (a : Address) (code : ByteArray) (b : Nat)
     (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code) (hn : block.rules.stateGas = none)
-    (h : Body.stepRun block q op = .ok (rec, next)) :
+    (h : Body.stepRecorded block q op = .ok (rec, next)) :
     next.state = opAfter q.state rec ∧ OuterTrace a code q.state next.state (opPoints b q.state rec) := by
   cases op with
   | transaction tx i =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨⟨run, bout⟩, hrun, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨rfl, transaction_outerTrace a code b hs hd hn hrun⟩
   | systemCall addr d i =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨data, _, h⟩ := Except.bind_eq_ok h
     obtain ⟨run, hr, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨rfl, system_outerTrace a code b hs hd hn (Except.mapError_eq_ok_iff.mp hr)⟩
   | requestCall type addr i =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨run, hr, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨rfl, system_outerTrace a code b hs hd hn (requestCall_native hr)⟩
   | withdrawals ws i =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     cases h
     refine ⟨rfl, ?_⟩
     have hw := outerTrace_scan a code b q.state withdrawalStep ws (fun w wd hc =>
@@ -100,35 +100,35 @@ theorem stepRun_outerTrace {block : BlockContext} {q next : Jaune.Body.Prefix}
     rw [scanl_getLast] at hw
     exact hw
   | rewards cb r credits =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     cases h
     exact ⟨rfl, rewards_outerTrace a code b hs q.state cb r credits⟩
   | depositRequests =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨rfl, OuterTrace.nil _ _ _⟩
   | buildAccessList =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     cases h
     exact ⟨rfl, OuterTrace.nil _ _ _⟩
   | checkAccessListLimit =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨rfl, OuterTrace.nil _ _ _⟩
 
 theorem body_outerTrace {block : BlockContext} {q final : Jaune.Body.Prefix}
-    {ops : List BodyOperation} {records : List BodyOperationRun}
+    {ops : List BodyOperation} {records : List Body.OperationResult}
     (a : Address) (code : ByteArray) (b : Nat) (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code)
-    (hn : block.rules.stateGas = none) (h : Body.run block q ops = .ok (records, final)) :
+    (hn : block.rules.stateGas = none) (h : Body.runRecorded block q ops = .ok (records, final)) :
     OuterTrace a code q.state final.state (opsPoints b q.state records) := by
   induction ops generalizing q records with
   | nil =>
     cases h
     exact OuterTrace.nil _ _ _
   | cons op ops ih =>
-    unfold Body.run at h
+    unfold Body.runRecorded at h
     obtain ⟨⟨rec, next⟩, hstep, h⟩ := Except.bind_eq_ok h
     obtain ⟨⟨tail, fin⟩, hbody, h⟩ := Except.bind_eq_ok h
     cases h
@@ -138,13 +138,13 @@ theorem body_outerTrace {block : BlockContext} {q final : Jaune.Body.Prefix}
     exact hp.append ht
 
 private def blockTracePoints (x : KeptBlock × Nat) : List Point :=
-  opsPoints x.2 x.1.parent.state x.1.run.operationRuns ++ [tipPoint (x.2 + 1) x.1.post.state]
+  opsPoints x.2 x.1.parent.state x.1.run.operationResults ++ [tipPoint (x.2 + 1) x.1.post.state]
 
 private theorem keptBlock_outerTrace (a : Address) (code : ByteArray) (b : Nat)
     (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code) (kb : KeptBlock) (hf : kb.fork ∈ forks) :
     OuterTrace a code kb.parent.state kb.post.state (blockTracePoints (kb, b)) := by
   have hb := kb.executed
-  unfold BlockRun.run at hb
+  unfold Block.runBodyRecorded at hb
   obtain ⟨_, _, hb⟩ := Except.bind_eq_ok hb
   obtain ⟨⟨records, final⟩, hbody, hb⟩ := Except.bind_eq_ok hb
   have hr := (Except.ok.inj hb).symm
@@ -163,7 +163,7 @@ private theorem keptBlock_outerTrace (a : Address) (code : ByteArray) (b : Nat)
 
 private theorem keptHistory_outerTrace {cfg : ChainConfig} {start final : BlockChain} {blocks : List KeptBlock}
     (a : Address) (code : ByteArray) (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code)
-    (h : KeptHistory cfg start blocks final) (covered : ∀ kb ∈ blocks, kb.fork ∈ forks) :
+    (h : IsHistory cfg start blocks final) (covered : ∀ kb ∈ blocks, kb.fork ∈ forks) :
     OuterTrace a code start.state final.state (blocks.zipIdx.flatMap blockTracePoints) := by
   induction h with
   | refl => exact OuterTrace.nil _ _ _

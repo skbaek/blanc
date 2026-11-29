@@ -133,7 +133,7 @@ theorem withMachine_stack (s : Frame.State) (m : Machine) :
 /-- **The family shapes are sound.** A successful step of a family whose row has a shape changes
 the stack by that shape, on every fork. -/
 theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some sh)
-    {x : Frame.Running} {s' : Frame.State} (h : f.run x = .ok s') :
+    {x : Frame.Running} {s' : Frame.State} (h : f.step x = .ok s') :
     sh.Holds x.state.stack s'.stack := by
   cases f with
   | word row =>
@@ -172,7 +172,7 @@ theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some s
   | log row =>
     simp only [familyShape, Option.some.injEq] at hsh
     subst hsh
-    simp only [Family.run, Frame.State.liftLog] at h
+    simp only [Family.step, Frame.State.liftLog] at h
     split at h
     · cases h
     · rename_i m log hm
@@ -184,7 +184,7 @@ theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some s
   | read row =>
     simp only [familyShape, Option.some.injEq] at hsh
     subst hsh
-    simp only [Family.run, Frame.State.liftRead] at h
+    simp only [Family.step, Frame.State.liftRead] at h
     split at h
     · cases h
     · rename_i m t hm
@@ -232,7 +232,7 @@ theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some s
     subst hsh
     cases kind with
     | persistent =>
-      simp only [Family.run, Frame.State.liftStore] at h
+      simp only [Family.step, Frame.State.liftStore] at h
       split at h
       · cases h
       · rename_i m t hm
@@ -243,7 +243,7 @@ theorem family_run_shape {f : Family} {sh : Shape} (hsh : familyShape f = some s
         simp only [Bool.false_eq_true, ↓reduceIte, Frame.State.stack,
           Frame.State.applyStoreTouch_machine, Frame.State.withMachine_machine, hout]
     | transient =>
-      simp only [Family.run, Frame.State.liftStore] at h
+      simp only [Family.step, Frame.State.liftStore] at h
       split at h
       · cases h
       · rename_i m t hm
@@ -422,7 +422,7 @@ theorem ofHalt_ne_spawn {pc pc' : Nat} {x : Except (ExceptionalHalt × Frame.Sta
 
 /-- A non-message operation runs its family's step. -/
 theorem NextOp.step_family {n : NextOp} (hn : ∀ x, n ≠ .message x) (r : Frame.Running) :
-    ∃ f, NextOp.family? n = some f ∧ NextOp.step r n = Step.ofHalt (r.pc + n.size) (f.run r) := by
+    ∃ f, NextOp.family? n = some f ∧ NextOp.step r n = Step.ofHalt (r.pc + n.size) (f.step r) := by
   cases n with
   | plain op => exact ⟨_, rfl, rfl⟩
   | message x => exact absurd rfl (hn x)
@@ -448,7 +448,7 @@ theorem nodeRun_shape {ctx : CallContext} {s s' : Frame.State} {n : NextOp} {sh 
     (hsh : nextShape n = some sh) (hn : ∀ x, n ≠ .message x)
     (run : NodeRun ctx s n s') : sh.Holds s.stack s'.stack := by
   have hfam : ∀ pc, ∃ f, NextOp.family? n = some f ∧
-      NextOp.step ⟨pc, ctx, s⟩ n = Step.ofHalt (pc + n.size) (f.run ⟨pc, ctx, s⟩) :=
+      NextOp.step ⟨pc, ctx, s⟩ n = Step.ofHalt (pc + n.size) (f.step ⟨pc, ctx, s⟩) :=
     fun pc => NextOp.step_family hn _
   cases run with
   | next pc h =>

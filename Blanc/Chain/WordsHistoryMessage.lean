@@ -124,7 +124,7 @@ theorem finished_step_keeps_account {a : Address} {r : Frame.Running} {out : Byt
       · cases h
     · rename_i op hgo
       have hno : op ≠ .selfdestruct := fun ho => hself he (hgo.trans (congrArg (some ∘ Op.halt) ho))
-      cases hr : HaltOp.run r.context r.state op with
+      cases hr : HaltOp.step r.context r.state op with
       | error f => rw [hr] at h; cases h
       | ok e =>
         rw [hr] at h

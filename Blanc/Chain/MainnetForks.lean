@@ -50,8 +50,8 @@ theorem mainnet_forkAt_mem_forks {n t : Nat} {f : Fork} (ht : mainnetCancunTimes
       rfl | rfl <;> decide
 
 /-- In a kept history every block runs under the fork its configuration computes. -/
-theorem KeptHistory.forkAt_of_mem {cfg : ChainConfig} {start now : BlockChain}
-    {blocks : List KeptBlock} (h : KeptHistory cfg start blocks now) :
+theorem IsHistory.forkAt_of_mem {cfg : ChainConfig} {start now : BlockChain}
+    {blocks : List KeptBlock} (h : IsHistory cfg start blocks now) :
     ∀ kb ∈ blocks, cfg.forkAt kb.block.header.number kb.block.header.timestamp = .ok kb.fork := by
   induction h with
   | refl => exact fun _ hm => absurd hm List.not_mem_nil
@@ -65,14 +65,14 @@ theorem KeptHistory.forkAt_of_mem {cfg : ChainConfig} {start now : BlockChain}
 /-- **A kept history of mainnet's blocks from the Cancun era on is covered**, whatever fork
 boundaries it crosses. -/
 theorem mainnet_covered {start now : BlockChain} {blocks : List KeptBlock}
-    (h : KeptHistory mainnetChainConfig start blocks now)
+    (h : IsHistory mainnetChainConfig start blocks now)
     (hts : ∀ kb ∈ blocks, mainnetCancunTimestamp ≤ kb.block.header.timestamp) :
     ∀ kb ∈ blocks, kb.fork ∈ forks :=
-  fun kb hkb => mainnet_forkAt_mem_forks (hts kb hkb) (KeptHistory.forkAt_of_mem h kb hkb)
+  fun kb hkb => mainnet_forkAt_mem_forks (hts kb hkb) (IsHistory.forkAt_of_mem h kb hkb)
 
 /-- The history of a kept run of mainnet's blocks from the Cancun era on. -/
 def History.ofMainnet {start now : BlockChain} {blocks : List KeptBlock}
-    (h : KeptHistory mainnetChainConfig start blocks now)
+    (h : IsHistory mainnetChainConfig start blocks now)
     (hts : ∀ kb ∈ blocks, mainnetCancunTimestamp ≤ kb.block.header.timestamp) : History where
   cfg := mainnetChainConfig
   start := start

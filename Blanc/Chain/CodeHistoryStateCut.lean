@@ -69,44 +69,44 @@ theorem scan_tail_map_cut {α β γ : Type} (f : β → α → β) (mark : β �
     rw [← List.map_drop, List.drop_tail, scanl_drop_state f xs s (i + 1) st hs]
 
 /-- The two fee credits and the deletion and sweep scans that follow the message trace. -/
-def txRefundState (run : TransactionRun) : State :=
+def txRefundState (run : Transaction.Result) : State :=
   (run.message.settlement run.entry).state.addBalance run.sender
     (run.gasSettlement.gasLeft * run.effectiveGasPrice).toU256
 
-def txTipState (run : TransactionRun) : State :=
+def txTipState (run : Transaction.Result) : State :=
   let b := run.entry.message.context.block
   (txRefundState run).addBalance b.coinbase
     (run.gasSettlement.gasUsed * (run.effectiveGasPrice - b.baseFeePerGas)).toU256
 
-def txDeleting (run : TransactionRun) : List Address :=
+def txDeleting (run : Transaction.Result) : List Address :=
   (run.message.settlement run.entry).accountsToDelete.toList
 
-def txDeletionScan (run : TransactionRun) : List State :=
+def txDeletionScan (run : Transaction.Result) : List State :=
   (txDeleting run).scanl (selfDestructStep run.entry.message.context.block.rules) (txTipState run)
 
-def txDeletedState (run : TransactionRun) : State :=
+def txDeletedState (run : Transaction.Result) : State :=
   (txDeletionScan run).getLast?.getD (txTipState run)
 
-def txSwept (run : TransactionRun) : List Address :=
+def txSwept (run : Transaction.Result) : List Address :=
   (run.message.settlement run.entry).touchedAccounts.toList
 
-def txSweepScan (run : TransactionRun) : List State :=
+def txSweepScan (run : Transaction.Result) : List State :=
   (txSwept run).scanl (sweepStep run.entry.message.context.block.rules) (txDeletedState run)
 
 def settlementPoint (b : Nat) (s : State) (pending : List Address := []) : Point :=
   { world := stateWorld s, block := b, deleting := pending }
 
-def txDeletionPoints (b : Nat) (run : TransactionRun) : List Point :=
+def txDeletionPoints (b : Nat) (run : Transaction.Result) : List Point :=
   (txDeletionScan run).tail.zipIdx.map (fun (s, i) => settlementPoint b s ((txDeleting run).drop (i + 1)))
 
-def txSweepPoints (b : Nat) (run : TransactionRun) : List Point :=
+def txSweepPoints (b : Nat) (run : Transaction.Result) : List Point :=
   (txSweepScan run).tail.map (settlementPoint b ·)
 
-def txSettlementPoints (b : Nat) (run : TransactionRun) : List Point :=
+def txSettlementPoints (b : Nat) (run : Transaction.Result) : List Point :=
   [settlementPoint b (txRefundState run) (txDeleting run),
     settlementPoint b (txTipState run) (txDeleting run)] ++ txDeletionPoints b run ++ txSweepPoints b run
 
-theorem txPoints_eq_settlement (b : Nat) (run : TransactionRun) :
+theorem txPoints_eq_settlement (b : Nat) (run : Transaction.Result) :
     txPoints b run =
       {world := stateWorld run.entry.message.context.tx.originalState, block := b} ::
       {world := run.entry.checkpoint.world, block := b} ::
@@ -118,7 +118,7 @@ theorem txPoints_eq_settlement (b : Nat) (run : TransactionRun) :
   rfl
 
 /-- Read a deletion marker at its exact state-scan index. Its pending set is the unconsumed input. -/
-theorem txDeletionPoints_get {b : Nat} {run : TransactionRun} {i : Nat} {pt : Point}
+theorem txDeletionPoints_get {b : Nat} {run : Transaction.Result} {i : Nat} {pt : Point}
     (h : (txDeletionPoints b run)[i]? = some pt) :
     ∃ st, (txDeletionScan run)[i + 1]? = some st ∧
       pt = settlementPoint b st ((txDeleting run).drop (i + 1)) := by
@@ -133,7 +133,7 @@ theorem txDeletionPoints_get {b : Nat} {run : TransactionRun} {i : Nat} {pt : Po
 
 /-- A transaction's operation record describes its final state after the deletion and sweep scans. -/
 theorem txState_eq_sweep {block : BlockContext} {q : State} {bout : BlockOutput}
-    {tx : Jaune.Transaction} {index : Nat} {run : TransactionRun} {bo : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {bo : BlockOutput}
     (h : Transaction.run block q bout tx index = .ok (run, bo)) :
     run.state = (txSweepScan run).getLast?.getD (txDeletedState run) :=
   (txSettledState_of_run h).symm

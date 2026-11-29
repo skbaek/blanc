@@ -52,7 +52,7 @@ theorem quiet_parentNext_balance {n m : Frame.Run.Node} (hc : IsCallNode n = fal
     intro hsd
     have stop := step_of_halt (l := .selfdestruct) hsd
     rw [stop] at hs
-    cases he : HaltOp.run r.context r.state .selfdestruct <;> rw [he] at hs <;> cases hs
+    cases he : HaltOp.step r.context r.state .selfdestruct <;> rw [he] at hs <;> cases hs
   | halt | callDoneEnd | callRanEnd => cases hn
   | callDone | callRan => cases hc
 
@@ -96,7 +96,7 @@ theorem done_parentNext_balance {n m : Frame.Run.Node} (hd : IsDoneCall n = true
         intro hsd
         have stop := step_of_halt (l := .selfdestruct) hsd
         rw [stop] at hs
-        cases he' : HaltOp.run r.context r.state .selfdestruct <;> rw [he'] at hs <;> cases hs)
+        cases he' : HaltOp.step r.context r.state .selfdestruct <;> rw [he'] at hs <;> cases hs)
       rw [hworld, hcp]
       omega
   | halt | next | callRan | callDoneEnd | callRanEnd => cases hd

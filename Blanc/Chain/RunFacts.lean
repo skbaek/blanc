@@ -55,7 +55,7 @@ def KeptFaultFreeStatement : Prop :=
     (∃ e, root.outcome = .ok e) ∧ ∀ v ∈ Frame.Run.visits root.run, ∃ e, v.node.exit = .ok e
 
 /-- The state after the last settlement sub-step, as `txPoints` computes the sub-steps. -/
-def txSettledState (run : TransactionRun) : State :=
+def txSettledState (run : Transaction.Result) : State :=
   let block := run.entry.message.context.block
   let effects := run.message.settlement run.entry
   let s1 := effects.state.addBalance run.sender
@@ -67,7 +67,7 @@ def txSettledState (run : TransactionRun) : State :=
 
 /-- **J8.** The settlement sub-steps the history records end at the transaction's state. -/
 def SettleStepsStatement : Prop :=
-  ∀ (kb : KeptBlock) (run : TransactionRun), BodyOperationRun.transaction run ∈ kb.run.operationRuns →
+  ∀ (kb : KeptBlock) (run : Transaction.Result), Body.OperationResult.transaction run ∈ kb.run.operationResults →
     txSettledState run = run.state
 
 /-! ## J8 -/
@@ -114,17 +114,17 @@ theorem sweepTouched_eq (rules : ForkRules) (l : List Address) (st : State) :
 
 /-- The settlement sub-steps of a transaction run end at its state. -/
 theorem txSettledState_of_run {block : BlockContext} {st : State} {bout : BlockOutput}
-    {tx : Jaune.Transaction} {index : Nat} {run : TransactionRun} {out : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {out : BlockOutput}
     (h : Transaction.run block st bout tx index = .ok (run, out)) : txSettledState run = run.state := by
   unfold Transaction.run at h
   obtain ⟨admitted, -, h⟩ := Except.bind_eq_ok h
   obtain ⟨prepared, hprep, h⟩ := Except.bind_eq_ok h
   obtain ⟨message, -, h⟩ := Except.bind_eq_ok h
-  have hstate := Transaction.settleRun_state admitted prepared tx index message h
+  have hstate := Transaction.settle_state admitted prepared tx index message h
   obtain ⟨hsender, hprice⟩ := prepare_sender_price hprep
   have hrec : run.entry = prepared.input ∧ run.message = message ∧ run.sender = admitted.sender ∧
       run.effectiveGasPrice = admitted.effectiveGasPrice := by
-    unfold Transaction.settleRun at h
+    unfold Transaction.settle at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨rfl, rfl, rfl, rfl⟩
@@ -136,17 +136,17 @@ theorem txSettledState_of_run {block : BlockContext} {st : State} {bout : BlockO
   rw [scanl_getLast, scanl_getLast, settleSelfDestructs_eq, sweepTouched_eq]
 
 theorem body_run_records {block : BlockContext} {p : Jaune.Body.Prefix} {ops : List BodyOperation}
-    {records : List BodyOperationRun} {final : Jaune.Body.Prefix}
-    (h : Body.run block p ops = .ok (records, final)) :
-    ∀ rec ∈ records, ∃ q op next, Body.stepRun block q op = .ok (rec, next) := by
+    {records : List Body.OperationResult} {final : Jaune.Body.Prefix}
+    (h : Body.runRecorded block p ops = .ok (records, final)) :
+    ∀ rec ∈ records, ∃ q op next, Body.stepRecorded block q op = .ok (rec, next) := by
   induction ops generalizing p records with
   | nil =>
-    unfold Body.run at h
+    unfold Body.runRecorded at h
     cases h
     intro rec hr
     cases hr
   | cons op ops ih =>
-    unfold Body.run at h
+    unfold Body.runRecorded at h
     obtain ⟨⟨record, next⟩, hstep, h⟩ := Except.bind_eq_ok h
     obtain ⟨⟨records', final'⟩, hrest, h⟩ := Except.bind_eq_ok h
     cases h
@@ -156,33 +156,33 @@ theorem body_run_records {block : BlockContext} {p : Jaune.Body.Prefix} {ops : L
     · exact ih hrest rec hr
 
 theorem stepRun_transaction {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {run : TransactionRun} {next : Jaune.Body.Prefix}
-    (h : Body.stepRun block q op = .ok (.transaction run, next)) :
+    {run : Transaction.Result} {next : Jaune.Body.Prefix}
+    (h : Body.stepRecorded block q op = .ok (.transaction run, next)) :
     ∃ st bout tx index out, Transaction.run block st bout tx index = .ok (run, out) := by
   cases op with
   | transaction tx index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨⟨r, bo⟩, hr, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨_, _, _, _, _, hr⟩
   | systemCall address data index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
-  | withdrawals ws index => simp only [Body.stepRun, Body.stepWith] at h; cases h
+  | withdrawals ws index => simp only [Body.stepRecorded, Body.stepWith] at h; cases h
   | depositRequests =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
   | requestCall type address index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
-  | rewards c m cr => simp only [Body.stepRun, Body.stepWith] at h; cases h
-  | buildAccessList => simp only [Body.stepRun, Body.stepWith] at h; cases h
+  | rewards c m cr => simp only [Body.stepRecorded, Body.stepWith] at h; cases h
+  | buildAccessList => simp only [Body.stepRecorded, Body.stepWith] at h; cases h
   | checkAccessListLimit =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
 
@@ -190,7 +190,7 @@ theorem stepRun_transaction {block : BlockContext} {q : Jaune.Body.Prefix} {op :
 theorem settle_steps : SettleStepsStatement := by
   intro kb run hmem
   have hex := kb.executed
-  unfold BlockRun.run at hex
+  unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
   rw [← Except.ok.inj hex] at hmem
@@ -346,13 +346,13 @@ theorem eventsFrom_visits_ok {r : Frame.Running} {out : Except Fault Frame.Exit}
 
 /-- The top-level input of a recorded body root uses the body's block context. -/
 theorem stepRun_root_with_block {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {rec : BodyOperationRun} {next : Jaune.Body.Prefix} {root : Root}
-    (h : Body.stepRun block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
+    {rec : Body.OperationResult} {next : Jaune.Body.Prefix} {root : Root}
+    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
     ∃ input run, TopLevel.run input = .ok run ∧ run.enteredRoot = some root ∧
       input.message.context.block = block := by
   cases op with
   | transaction tx index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨⟨trun, bo⟩, htr, h⟩ := Except.bind_eq_ok h
     cases h
     refine ⟨_, _, (Transaction.run_messageRoots htr).1, hr, ?_⟩
@@ -360,7 +360,7 @@ theorem stepRun_root_with_block {block : BlockContext} {q : Jaune.Body.Prefix} {
     obtain ⟨_, _, htr⟩ := Except.bind_eq_ok htr
     obtain ⟨prepared, hp, htr⟩ := Except.bind_eq_ok htr
     obtain ⟨_, _, htr⟩ := Except.bind_eq_ok htr
-    unfold Transaction.settleRun at htr
+    unfold Transaction.settle at htr
     obtain ⟨_, _, htr⟩ := Except.bind_eq_ok htr
     cases htr
     unfold Transaction.prepare at hp
@@ -368,27 +368,27 @@ theorem stepRun_root_with_block {block : BlockContext} {q : Jaune.Body.Prefix} {
     cases hp
     rfl
   | systemCall address data index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
     cases h
     have hsr' := Except.mapError_eq_ok_iff.mp hsr
-    unfold processSystemRun at hsr'
+    unfold SystemCall.run at hsr'
     obtain ⟨run, hrun, hsr'⟩ := Except.bind_eq_ok hsr'
     obtain ⟨_, _, hsr'⟩ := Except.bind_eq_ok hsr'
     cases hsr'
     exact ⟨_, _, hrun, hr, rfl⟩
   | requestCall type address index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
     cases h
-    unfold processCheckedSystemRun at hsr
+    unfold SystemCall.runChecked at hsr
     dsimp only at hsr
     split at hsr
     · cases hsr
     · obtain ⟨sr2, hsr2, hfin⟩ := Except.bind_eq_ok hsr
       have hsr3 := Except.mapError_eq_ok_iff.mp hsr2
-      unfold processSystemRun at hsr3
+      unfold SystemCall.run at hsr3
       obtain ⟨run, hrun, hsr3⟩ := Except.bind_eq_ok hsr3
       obtain ⟨_, _, hsr3⟩ := Except.bind_eq_ok hsr3
       cases hsr3
@@ -396,21 +396,21 @@ theorem stepRun_root_with_block {block : BlockContext} {q : Jaune.Body.Prefix} {
       · cases hfin
       · cases hfin
         exact ⟨_, _, hrun, hr, rfl⟩
-  | withdrawals ws index => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | withdrawals ws index => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
   | depositRequests =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
-  | rewards c m cr => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
-  | buildAccessList => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | rewards c m cr => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
+  | buildAccessList => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
   | checkAccessListLimit =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
 
 theorem stepRun_root {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {rec : BodyOperationRun} {next : Jaune.Body.Prefix} {root : Root}
-    (h : Body.stepRun block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
+    {rec : Body.OperationResult} {next : Jaune.Body.Prefix} {root : Root}
+    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
     ∃ input run, TopLevel.run input = .ok run ∧ run.enteredRoot = some root := by
   obtain ⟨input, run, hrun, hroot, _⟩ := stepRun_root_with_block h hr
   exact ⟨input, run, hrun, hroot⟩
@@ -419,10 +419,10 @@ theorem stepRun_root {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOp
 theorem kept_fault_free : KeptFaultFreeStatement := by
   intro kb root hmem
   have hex := kb.executed
-  unfold BlockRun.run at hex
+  unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
-  unfold BlockRun.roots at hmem
+  unfold Block.BodyRecord.roots at hmem
   rw [← Except.ok.inj hex] at hmem
   obtain ⟨rec, hrec, hroot⟩ := List.mem_filterMap.mp hmem
   obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec

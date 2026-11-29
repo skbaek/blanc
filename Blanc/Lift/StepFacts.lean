@@ -73,7 +73,7 @@ theorem step_word_ok {ctx : CallContext} {s s' : Frame.State} {op : PlainOp} {ro
         | none => rest
         | some f => f args ⟨⟨pc, ctx⟩, s.memory.size, s.machine.returnData, s'.gasLeft⟩ :: rest) := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, hf, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, hf, Family.step] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   obtain ⟨_, args, rest, hs, _, hout, hmem, _, _⟩ := WordRow.step_ok hm
   exact ⟨pc, args, rest, hs, hmem, rfl, by rw [withMachine_stack, hout]; rfl⟩
@@ -212,7 +212,7 @@ theorem step_dup {ctx : CallContext} {s s' : Frame.State} {i : Fin 16} {v : U256
     (hv : s.stack[i.val]? = some v) (run : NextOp.Run ctx s (.plain (.dup i)) s') :
     s'.stack = v :: s.stack ∧ s'.memory = s.memory ∧ s'.world = s.world := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   obtain ⟨_, _, sh', stack, hrow, happ, _, rfl⟩ := ShuffleRow.step_ok hm
   simp only [Option.some.injEq] at hrow
@@ -225,7 +225,7 @@ theorem step_swap {ctx : CallContext} {s s' : Frame.State} {i : Fin 16} {x y : U
     (run : NextOp.Run ctx s (.plain (.swap i)) s') :
     s'.stack = y :: xs.set i.val x ∧ s'.memory = s.memory ∧ s'.world = s.world := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   obtain ⟨_, _, sh', stack, hrow, happ, _, rfl⟩ := ShuffleRow.step_ok hm
   simp only [Option.some.injEq] at hrow
@@ -244,7 +244,7 @@ theorem step_mload {ctx : CallContext} {s s' : Frame.State} {i : U256} {rest : L
     s'.stack = s.memory.wordAt i.toNat :: rest ∧
       s'.memory.ByteEq s.memory ∧ s'.world = s.world := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   obtain ⟨_, args, rest', pushed, hs', _, happ, hout, _⟩ := MemoryRow.step_ok hm
   dsimp only [Words.toList] at hs'
@@ -261,7 +261,7 @@ theorem step_mstore {ctx : CallContext} {s s' : Frame.State} {i x : U256} {rest 
     (hs : s.stack = i :: x :: rest) (run : NextOp.Run ctx s (.plain .mstore) s') :
     s'.stack = rest ∧ s'.memory = s.memory.write i.toNat x.toBytes ∧ s'.world = s.world := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   obtain ⟨_, args, rest', pushed, hs', _, happ, hout, _⟩ := MemoryRow.step_ok hm
   rcases args with ⟨a, b⟩
@@ -280,7 +280,7 @@ theorem step_keccak256 {ctx : CallContext} {s s' : Frame.State} {i sz : U256} {r
     s'.stack = (s.memory.read i.toNat sz.toNat).1.keccak :: rest ∧
       s'.memory.ByteEq s.memory ∧ s'.world = s.world := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   obtain ⟨_, args, rest', pushed, hs', _, happ, hout, _⟩ := MemoryRow.step_ok hm
   rcases args with ⟨a, b⟩
@@ -302,7 +302,7 @@ theorem step_returndatacopy {ctx : CallContext} {s s' : Frame.State} {d o sz : U
       s'.memory = s.memory.write d.toNat (s.machine.returnData.sliceD o.toNat sz.toNat 0) ∧
       s'.world = s.world := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   obtain ⟨_, args, rest', pushed, hs', _, happ, hout, _⟩ := MemoryRow.step_ok hm
   rcases args with ⟨a, b, c⟩
@@ -327,7 +327,7 @@ theorem step_calldatacopy {ctx : CallContext} {s s' : Frame.State} {d o sz : U25
       s'.memory = s.memory.write d.toNat (ctx.calldata.sliceD o.toNat sz.toNat 0) ∧
       s'.world = s.world := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   obtain ⟨_, args, rest', pushed, hs', _, happ, hout, _⟩ := MemoryRow.step_ok hm
   rcases args with ⟨a, b, c⟩
@@ -349,7 +349,7 @@ theorem step_sload {ctx : CallContext} {s s' : Frame.State} {k : U256} {rest : L
     s'.stack = (Jaune.State.get s.world.state ctx.recipient).storage.get k :: rest ∧
       s'.memory = s.memory ∧ s'.world = s.world := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftRead] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftRead] at h
   split at h
   · cases h
   · rename_i m t hm
@@ -373,7 +373,7 @@ theorem step_tload {ctx : CallContext} {s s' : Frame.State} {k : U256} {rest : L
     s'.stack = (s.world.transientStorage.getD ctx.recipient .empty).get k :: rest ∧
       s'.memory = s.memory ∧ s'.world = s.world := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftRead] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftRead] at h
   split at h
   · cases h
   · rename_i m t hm
@@ -398,7 +398,7 @@ theorem step_log {ctx : CallContext} {s s' : Frame.State} {n : Fin 5}
     (run : NextOp.Run ctx s (.plain (.log n)) s') :
     s'.stack = rest ∧ s'.memory.ByteEq s.memory ∧ s'.world = s.world := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftLog] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftLog] at h
   split at h
   · cases h
   · rename_i m log hm
@@ -419,7 +419,7 @@ theorem step_sstore {ctx : CallContext} {s s' : Frame.State} {key val : U256} {r
     (hs : s.stack = key :: val :: rest) (run : NextOp.Run ctx s (.plain .sstore) s') :
     s'.stack = rest ∧ s'.memory = s.memory := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftStore] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftStore] at h
   split at h
   · cases h
   · rename_i m t hm
@@ -438,7 +438,7 @@ theorem step_tstore {ctx : CallContext} {s s' : Frame.State} {key val : U256} {r
     (hs : s.stack = key :: val :: rest) (run : NextOp.Run ctx s (.plain .tstore) s') :
     s'.stack = rest ∧ s'.memory = s.memory := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftStore] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftStore] at h
   split at h
   · cases h
   · rename_i m t hm
@@ -495,7 +495,7 @@ theorem step_tstore_world {ctx : CallContext} {s s' : Frame.State} {key val : U2
       (∀ a', a' ≠ ctx.recipient →
         s'.world.transientStorage.getD a' .empty = s.world.transientStorage.getD a' .empty) := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftStore] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftStore] at h
   split at h
   · cases h
   · rename_i m t hm
@@ -549,7 +549,7 @@ theorem step_sstore_world {ctx : CallContext} {s s' : Frame.State} {key val : U2
       (∀ a', a' ≠ ctx.recipient → s'.world.state.get a' = s.world.state.get a') ∧
       (∀ a', (s'.world.state.get a').balance = (s.world.state.get a').balance) := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftStore] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftStore] at h
   split at h
   · cases h
   · rename_i m t hm
@@ -610,10 +610,10 @@ theorem step_call_zero_os {ctx : CallContext} {s s' : Frame.State}
   · exact h2 j (by have h0 : (0 : U256).toNat = 0 := rfl; rw [h0]; omega)
 
 private theorem exec_eq_ok_of_execFueled {r : Frame.Running} {fuel : Nat} {e : Frame.Exit}
-    (h : (execFueled r fuel).run = some (.ok e)) : exec r = .ok e := by
-  have h1 := execFueled_run_mono fuel r (Nat.le_max_left fuel (sufficientFuel r.state.machine.gasMeasure)) h
-  have h2 := execFueled_run_mono (sufficientFuel r.state.machine.gasMeasure) r
-    (Nat.le_max_right fuel (sufficientFuel r.state.machine.gasMeasure)) (execFueled_run_sufficientFuel r)
+    (h : (Frame.runFueled r fuel).run = some (.ok e)) : Frame.run r = .ok e := by
+  have h1 := Frame.runFueled_run_mono fuel r (Nat.le_max_left fuel (sufficientFuel r.state.machine.gasMeasure)) h
+  have h2 := Frame.runFueled_run_mono (sufficientFuel r.state.machine.gasMeasure) r
+    (Nat.le_max_right fuel (sufficientFuel r.state.machine.gasMeasure)) (Frame.runFueled_run_sufficientFuel r)
   rw [h1] at h2
   exact (Option.some.inj h2).symm
 

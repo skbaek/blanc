@@ -484,7 +484,7 @@ section Step
 variable {R : State → TransientStorage → Prop}
 
 theorem Family.run_wk (f : Family) {x : Frame.Running} (hR : Closed R x.context)
-    (h : WK R x.state) : Walk (WK R) (WK R) (f.run x) := by
+    (h : WK R x.state) : Walk (WK R) (WK R) (f.step x) := by
   cases f with
   | word row => exact wk_liftMachine h _
   | shuffle row => exact wk_liftMachine h _
@@ -541,8 +541,8 @@ theorem Family.run_wk (f : Family) {x : Frame.Running} (hR : Closed R x.context)
         exact wk_applyStoreTouch hR _ _ h (fun _ => (TstoreRow.step_ok hs).choose_spec.choose_spec.choose_spec.2.1)
 
 theorem JumpOp.runCore_wk (pc : Nat) (ctx : CallContext) {s : Frame.State} (h : WK R s)
-    (op : Jaune.JumpOp) : Walk (WK R) (fun p => WK R p.2) (JumpOp.runCore pc ctx s op) := by
-  cases op <;> simp only [JumpOp.runCore] <;> wk_walk
+    (op : Jaune.JumpOp) : Walk (WK R) (fun p => WK R p.2) (JumpOp.stepCore pc ctx s op) := by
+  cases op <;> simp only [JumpOp.stepCore] <;> wk_walk
 
 /-- An exit's state satisfies `WK R` (a fault has none). -/
 def ExitWK (R : State → TransientStorage → Prop) : Except Fault Frame.Exit → Prop
@@ -561,10 +561,10 @@ theorem selfdestructRefund_wk {s : Frame.State} (h : WK R s) (rules : ForkRules)
   split <;> exact h
 
 theorem selfdestruct_wk (ctx : CallContext) (hR : Closed R ctx) {s : Frame.State} (h : WK R s) :
-    ExitWK R (HaltOp.run ctx s .selfdestruct) := by
+    ExitWK R (HaltOp.step ctx s .selfdestruct) := by
   cases hs : ctx.block.rules.stateGas with
   | none =>
-    simp only [HaltOp.run, hs]
+    simp only [HaltOp.step, hs]
     apply catchHalt_wk
     refine Walk.bind (wk_liftMachineValue h _) ?_
     rintro ⟨donee, t⟩ ht
@@ -586,7 +586,7 @@ theorem selfdestruct_wk (ctx : CallContext) (hR : Closed R ctx) {s : Frame.State
             (wk_setBalance hR hns (wk_creditBeneficiary hR hns hw _ _ _) _ _) _ _ _
         · exact wk_creditBeneficiary hR hns hw _ _ _
   | some state =>
-    simp only [HaltOp.run, hs]
+    simp only [HaltOp.step, hs]
     apply catchHalt_wk
     refine Walk.bind (wk_assertDynamic ctx h) ?_
     intro _ hns
@@ -608,8 +608,8 @@ theorem selfdestruct_wk (ctx : CallContext) (hR : Closed R ctx) {s : Frame.State
         all_goals exact wk_addBalance hR hns hw _ _
 
 theorem HaltOp.run_wk (ctx : CallContext) (hR : Closed R ctx) {s : Frame.State} (hs : WK R s)
-    (op : Jaune.HaltOp) {e : Frame.Exit} (h : HaltOp.run ctx s op = .ok e) : WK R e.state := by
-  suffices hp : ExitWK R (HaltOp.run ctx s op) by rw [h] at hp; exact hp
+    (op : Jaune.HaltOp) {e : Frame.Exit} (h : HaltOp.step ctx s op = .ok e) : WK R e.state := by
+  suffices hp : ExitWK R (HaltOp.step ctx s op) by rw [h] at hp; exact hp
   cases op with
   | stop => exact hs
   | selfdestruct => exact selfdestruct_wk _ hR hs
@@ -768,12 +768,12 @@ theorem step_wk {r : Frame.Running} (hR : Closed R r.context) (h : WK R r.state)
   · cases hs; exact NextOp.step_wk hR h _
   · rename_i j _
     have hj := JumpOp.runCore_wk r.pc r.context h j
-    unfold JumpOp.run at hs
+    unfold JumpOp.step at hs
     split at hs
     · rename_i p he; rw [he] at hj; cases hs; cases p; exact hj
     · rename_i pc s he; rw [he] at hj; cases hs; exact hj
   · rename_i op _
-    cases he : HaltOp.run r.context r.state op with
+    cases he : HaltOp.step r.context r.state op with
     | error f => rw [he] at hs; cases hs
     | ok exit => rw [he] at hs; cases hs; exact HaltOp.run_wk _ hR h op he
 
@@ -2016,7 +2016,7 @@ theorem wk_applyStoreTouchNB {ctx : CallContext} (hR : ClosedNB R ctx) (rules : 
   · exact hR.transient (hw (fun hc => nomatch hc)) _ _ _ _ hp
 
 theorem Family.run_wkNB (f : Family) {x : Frame.Running} (hR : ClosedNB R x.context)
-    (h : WK R x.state) : Walk (WK R) (WK R) (f.run x) := by
+    (h : WK R x.state) : Walk (WK R) (WK R) (f.step x) := by
   cases f with
   | word row => exact wk_liftMachine h _
   | shuffle row => exact wk_liftMachine h _
@@ -2081,9 +2081,9 @@ theorem NextOp.step_wkNB {r : Frame.Running} (hR : ClosedNB R r.context) (h : WK
   | dupn imm | swapn imm | exchange imm => exact Step.ofHalt_wk (Family.run_wkNB _ hR h)
 
 theorem HaltOp.run_wkNB (ctx : CallContext) {s : Frame.State} (hs : WK R s)
-    (op : Jaune.HaltOp) (hop : op ≠ .selfdestruct) {e : Frame.Exit} (h : HaltOp.run ctx s op = .ok e) :
+    (op : Jaune.HaltOp) (hop : op ≠ .selfdestruct) {e : Frame.Exit} (h : HaltOp.step ctx s op = .ok e) :
     WK R e.state := by
-  suffices hp : ExitWK R (HaltOp.run ctx s op) by rw [h] at hp; exact hp
+  suffices hp : ExitWK R (HaltOp.step ctx s op) by rw [h] at hp; exact hp
   cases op with
   | stop => exact hs
   | selfdestruct => exact absurd rfl hop
@@ -2099,13 +2099,13 @@ theorem step_wkNB {r : Frame.Running} (hR : ClosedNB R r.context) (h : WK R r.st
   · cases hs; exact NextOp.step_wkNB hR h _
   · rename_i j _
     have hj := JumpOp.runCore_wk r.pc r.context h j
-    unfold JumpOp.run at hs
+    unfold JumpOp.step at hs
     split at hs
     · rename_i p he; rw [he] at hj; cases hs; cases p; exact hj
     · rename_i pc s he; rw [he] at hj; cases hs; exact hj
   · rename_i op hgo
     have hne : op ≠ .selfdestruct := fun he => hop (by rw [hgo, he])
-    cases he : HaltOp.run r.context r.state op with
+    cases he : HaltOp.step r.context r.state op with
     | error f => rw [he] at hs; cases hs
     | ok exit => rw [he] at hs; cases hs; exact HaltOp.run_wkNB _ h op hne he
 

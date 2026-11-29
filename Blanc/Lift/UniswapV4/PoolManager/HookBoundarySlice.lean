@@ -34,7 +34,7 @@ private theorem step_mem_returnData {ctx : CallContext} {s s' : Frame.State} {op
     (run : NextOp.Run ctx s (.plain op) s') :
     s'.machine.returnData = s.machine.returnData := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, Family.step] at h
   rw [hf] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   exact (MemoryRow.step_ok hm).2.choose_spec.choose_spec.choose_spec.2.2.2.2.2

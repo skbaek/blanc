@@ -123,14 +123,14 @@ private theorem jumpTop_word {p : Nat} {sites : List Nat} {pc : Nat} {a : List A
   | .unk :: _, _, ht => simp only [jumpTopOk, Bool.false_eq_true] at ht
 
 /-- A `JUMPI` that ran found its two words. -/
-theorem jumpi_run_words {r r' : Frame.Running} (h : JumpOp.run r .jumpi = .ok r') :
+theorem jumpi_run_words {r r' : Frame.Running} (h : JumpOp.step r .jumpi = .ok r') :
     ∃ d w rest, r.state.stack = d :: w :: rest := by
   rcases r with ⟨pc, ctx, ⟨⟨ops, memory, gasLeft, stateGas, returnData⟩, world, substate, trail⟩⟩
   rcases ops with _ | ⟨d, _ | ⟨w, rest⟩⟩
-  · simp only [JumpOp.run, JumpOp.runCore, Frame.State.pop, Frame.State.liftMachineValue,
+  · simp only [JumpOp.step, JumpOp.stepCore, Frame.State.pop, Frame.State.liftMachineValue,
       Frame.State.chargeGas, Frame.State.liftMachine, Machine.pop, Machine.chargeGas, safeSub,
       Frame.State.withMachine, bind, Except.bind, reduceCtorEq] at h
-  · simp only [JumpOp.run, JumpOp.runCore, Frame.State.pop, Frame.State.liftMachineValue,
+  · simp only [JumpOp.step, JumpOp.stepCore, Frame.State.pop, Frame.State.liftMachineValue,
       Frame.State.chargeGas, Frame.State.liftMachine, Machine.pop, Machine.chargeGas, safeSub,
       Frame.State.withMachine, bind, Except.bind, reduceCtorEq] at h
   · exact ⟨d, w, rest, rfl⟩

@@ -236,7 +236,7 @@ theorem eir_rootPoints (b : Nat) (root : Root) : ExitsInRoots (rootPoints b root
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with rfl | rfl <;> cases hv
 
-theorem eir_topPoints (b : Nat) (run : TopLevel.Run) : ExitsInRoots (topPoints b run) := by
+theorem eir_topPoints (b : Nat) (run : TopLevel.Result) : ExitsInRoots (topPoints b run) := by
   cases run with
   | refused => exact eir_nil
   | frame f refund top =>
@@ -246,7 +246,7 @@ theorem eir_topPoints (b : Nat) (run : TopLevel.Run) : ExitsInRoots (topPoints b
     | some r => exact eir_rootPoints b _
     | none => exact eir_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
 
-theorem eir_txPoints (b : Nat) (run : TransactionRun) : ExitsInRoots (txPoints b run) := by
+theorem eir_txPoints (b : Nat) (run : Transaction.Result) : ExitsInRoots (txPoints b run) := by
   unfold txPoints
   dsimp only
   refine eir_cons_none rfl (eir_cons_none rfl ?_)
@@ -260,7 +260,7 @@ theorem eir_txPoints (b : Nat) (run : TransactionRun) : ExitsInRoots (txPoints b
   · exact eir_of_none fun pt hpt => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt; rfl
 
 theorem eir_opsPoints (b : Nat) :
-    ∀ (rs : List BodyOperationRun) (σ : State), ExitsInRoots (opsPoints b σ rs)
+    ∀ (rs : List Body.OperationResult) (σ : State), ExitsInRoots (opsPoints b σ rs)
   | [], _ => by rw [opsPoints]; exact eir_nil
   | r :: rs, σ => by
     rw [opsPoints]

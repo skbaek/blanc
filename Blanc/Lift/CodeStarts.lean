@@ -241,9 +241,9 @@ theorem startOk_spec {C : ByteArray}
 /-! ## Where a step goes on -/
 
 theorem jumpOp_runCore_pc {pc : Nat} {ctx : CallContext} {s : Frame.State} {j : JumpOp}
-    {pc' : Nat} {s' : Frame.State} (h : JumpOp.runCore pc ctx s j = .ok (pc', s')) :
+    {pc' : Nat} {s' : Frame.State} (h : JumpOp.stepCore pc ctx s j = .ok (pc', s')) :
     pc' = pc + 1 ∨ jumpable ctx.code pc' = true := by
-  cases j <;> simp only [JumpOp.runCore, bind, Except.bind, Except.assert] at h <;>
+  cases j <;> simp only [JumpOp.stepCore, bind, Except.bind, Except.assert] at h <;>
     (repeat' split at h) <;>
     simp_all only [ite_eq_left_iff, Bool.not_eq_true, reduceCtorEq, imp_false, Bool.not_eq_false,
       Except.ok.injEq, Prod.mk.injEq, or_true, true_or]
@@ -263,13 +263,13 @@ theorem step_next_pc {r : Frame.Running} {pc : Nat} {s : Frame.State}
     exact .inl ⟨n, hop, rfl⟩
   · rename_i j hop
     have h' := Except.ok.inj h
-    unfold Step.ofJump JumpOp.run at h'
-    rcases hc : JumpOp.runCore r.pc r.context r.state j with ⟨reason, st⟩ | ⟨pc₁, s₁⟩ <;>
+    unfold Step.ofJump JumpOp.step at h'
+    rcases hc : JumpOp.stepCore r.pc r.context r.state j with ⟨reason, st⟩ | ⟨pc₁, s₁⟩ <;>
       rw [hc] at h' <;> simp only [Step.next.injEq, reduceCtorEq] at h'
     rw [← h'.1]
     exact .inr ⟨j, hop, jumpOp_runCore_pc hc⟩
   · rename_i l _
-    cases hl : HaltOp.run r.context r.state l <;> rw [hl] at h <;> cases h
+    cases hl : HaltOp.step r.context r.state l <;> rw [hl] at h <;> cases h
 
 /-- A step that spawns goes on after the message operation. -/
 theorem step_spawn_pc {r : Frame.Running} {child : Frame} {p : Pending} {pc : Nat}

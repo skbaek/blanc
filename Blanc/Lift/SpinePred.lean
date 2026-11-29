@@ -153,7 +153,7 @@ theorem startsAllAt_at {C : ByteArray} {P : Nat → UInt8 → Bool}
 theorem dup_run_word {ctx : CallContext} {s s' : Frame.State} {i : Fin 16}
     (run : NextOp.Run ctx s (.plain (.dup i)) s') : ∃ v, s.stack[i.val]? = some v := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step] at h
   obtain ⟨m, hm, -⟩ := liftMachine_ok h
   obtain ⟨_, _, sh', stack, hrow, happ, _, -⟩ := ShuffleRow.step_ok hm
   simp only [Option.some.injEq] at hrow
@@ -168,7 +168,7 @@ theorem swap_run_words {ctx : CallContext} {s s' : Frame.State} {i : Fin 16}
     (run : NextOp.Run ctx s (.plain (.swap i)) s') :
     ∃ x xs y, s.stack = x :: xs ∧ xs[i.val]? = some y := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step] at h
   obtain ⟨m, hm, -⟩ := liftMachine_ok h
   obtain ⟨_, _, sh', stack, hrow, happ, _, -⟩ := ShuffleRow.step_ok hm
   simp only [Option.some.injEq] at hrow

@@ -57,7 +57,7 @@ theorem CodePropagation.mark (pt : Point) (hv : pt.visit = none) :
 /-- The message's trace and the transaction's gas refunds and scans preserve the seed from
 the transaction's prepared checkpoint to the accepted output. -/
 private theorem tx_code_after_checkpoint {block : BlockContext} (b : Nat) {q : State} {bout : BlockOutput}
-    {tx : Jaune.Transaction} {index : Nat} {run : TransactionRun} {bo : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {bo : BlockOutput}
     (hn : block.rules.stateGas = none) (h : Transaction.run block q bout tx index = .ok (run, bo)) :
     CodePropagation a code (topPoints b run.message ++ txSettlementPoints b run)
       run.entry.checkpoint.world.state run.state := by
@@ -80,7 +80,7 @@ private theorem tx_code_after_checkpoint {block : BlockContext} (b : Nat) {q : S
       exact ⟨hdrop ▸ hpts, hstate ▸ hfinal⟩
 
 private theorem tx_code_propagates {block : BlockContext} (b : Nat) {q : State} {bout : BlockOutput}
-    {tx : Jaune.Transaction} {index : Nat} {run : TransactionRun} {bo : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {bo : BlockOutput}
     (hn : block.rules.stateGas = none) (h : Transaction.run block q bout tx index = .ok (run, bo)) :
     CodePropagation a code (txPoints b run) q run.state := by
   obtain ⟨_, prepared, hp, hentry, _⟩ := transaction_run_input h
@@ -107,9 +107,9 @@ private theorem tx_code_propagates {block : BlockContext} (b : Nat) {q : State} 
   exact hinitial.append ((CodePropagation.mark checkpoint rfl).append (tx_code_after_checkpoint b hn h))
 
 private theorem sys_code_propagates {block : BlockContext} (b : Nat) {q : State} {target : Address}
-    {data : Bytes} {sr : SystemRun}
+    {data : Bytes} {sr : SystemCall.Result}
     (hn : block.rules.stateGas = none)
-    (h : processSystemRun block q target (q.getCode target) data = .ok sr) :
+    (h : SystemCall.run block q target (q.getCode target) data = .ok sr) :
     CodePropagation a code (sysPoints b sr) q sr.settlement.state := by
   obtain ⟨hstate, hblock, hin, hinit, htop⟩ := systemRun_input h
   have hn' : sr.input.message.context.block.rules.stateGas = none := by rw [hblock]; exact hn
@@ -167,45 +167,45 @@ private theorem rewards_code_propagates (b : Nat) (q : State) (cb : Address)
 /-- The actual next prefix agrees with the operation points' settlement state. Its trace allows
 either incoming code at `a` or a quiet interior seed. -/
 theorem stepRun_code_propagates {block : BlockContext} (b : Nat) {q next : Jaune.Body.Prefix}
-    {op : BodyOperation} {rec : BodyOperationRun} (hn : block.rules.stateGas = none)
-    (h : Body.stepRun block q op = .ok (rec, next)) :
+    {op : BodyOperation} {rec : Body.OperationResult} (hn : block.rules.stateGas = none)
+    (h : Body.stepRecorded block q op = .ok (rec, next)) :
     next.state = opAfter q.state rec ∧ CodePropagation a code (opPoints b q.state rec) q.state next.state := by
   cases op with
   | transaction tx i =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨⟨run, bout⟩, hrun, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨rfl, tx_code_propagates b hn hrun⟩
   | systemCall addr data i =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨bytes, _, h⟩ := Except.bind_eq_ok h
     obtain ⟨run, hr, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨rfl, sys_code_propagates b hn (Except.mapError_eq_ok_iff.mp hr)⟩
   | requestCall kind addr i =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨run, hr, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨rfl, sys_code_propagates b hn (requestCall_native hr)⟩
   | withdrawals ws i =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     cases h
     exact ⟨rfl, withdrawal_code_propagates b q.state ws⟩
   | rewards cb reward credits =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     cases h
     exact ⟨rfl, rewards_code_propagates b q.state cb reward credits⟩
   | depositRequests =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨rfl, CodePropagation.nil q.state⟩
   | buildAccessList =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     cases h
     exact ⟨rfl, CodePropagation.nil q.state⟩
   | checkAccessListLimit =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨rfl, CodePropagation.nil q.state⟩

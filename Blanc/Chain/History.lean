@@ -58,7 +58,7 @@ structure History where
   start : BlockChain
   blocks : List KeptBlock
   now : BlockChain
-  kept : KeptHistory cfg start blocks now
+  kept : IsHistory cfg start blocks now
   covered : ∀ b ∈ blocks, b.fork ∈ forks
 
 /-- One point of a history. -/
@@ -191,7 +191,7 @@ def resultWorld (f : Frame) : Frame.Result → World
   | _ => f.checkpoint.world
 
 /-- The points of a top-level run. -/
-def topPoints (b : Nat) : TopLevel.Run → List Point
+def topPoints (b : Nat) : TopLevel.Result → List Point
   | .refused _ => []
   | .frame f _ top =>
     { world := f.checkpoint.world, block := b } ::
@@ -213,7 +213,7 @@ def sweepStep (rules : ForkRules) (s : State) (a : Address) : State :=
 
 /-- The points of a transaction, in `Transaction.run`'s order. The settlement sub-steps are
 `Transaction.settleRun`'s, computed from the run's own record. -/
-def txPoints (b : Nat) (run : TransactionRun) : List Point :=
+def txPoints (b : Nat) (run : Transaction.Result) : List Point :=
   let block := run.entry.message.context.block
   let effects := run.message.settlement run.entry
   let s1 := effects.state.addBalance run.sender
@@ -231,11 +231,11 @@ def txPoints (b : Nat) (run : TransactionRun) : List Point :=
       (destroyed.tail.zipIdx.map fun (s, i) => ptD s (dels.drop (i + 1))) ++ swept.tail.map pt
 
 /-- The points of a system call or request call. -/
-def sysPoints (b : Nat) (sr : SystemRun) : List Point :=
+def sysPoints (b : Nat) (sr : SystemCall.Result) : List Point :=
   { world := sr.input.checkpoint.world, block := b } :: topPoints b sr.message
 
 /-- The state an operation leaves, from the state it starts in. -/
-def opAfter (σ : State) : BodyOperationRun → State
+def opAfter (σ : State) : Body.OperationResult → State
   | .systemCall _ _ sr => sr.settlement.state
   | .requestCall _ _ _ sr => sr.settlement.state
   | .transaction run => run.state
@@ -248,7 +248,7 @@ def withdrawalStep (s : State) (wd : Withdrawal) : State :=
   s.addBalance wd.address (wd.amount * (10 ^ 9).toU256)
 
 /-- The points of one operation, from the state it starts in. -/
-def opPoints (b : Nat) (σ : State) : BodyOperationRun → List Point
+def opPoints (b : Nat) (σ : State) : Body.OperationResult → List Point
   | .systemCall _ _ sr => sysPoints b sr
   | .requestCall _ _ _ sr => sysPoints b sr
   | .transaction run => txPoints b run
@@ -257,7 +257,7 @@ def opPoints (b : Nat) (σ : State) : BodyOperationRun → List Point
   | _ => []
 
 /-- The points of a block's operations, threading each operation's starting state. -/
-def opsPoints (b : Nat) : State → List BodyOperationRun → List Point
+def opsPoints (b : Nat) : State → List Body.OperationResult → List Point
   | _, [] => []
   | σ, op :: ops => opPoints b σ op ++ opsPoints b (opAfter σ op) ops
 
@@ -268,7 +268,7 @@ def tipPoint (b : Nat) (s : State) : Point := { world := stateWorld s, block := 
 def History.points (hist : History) : List Point :=
   tipPoint 0 hist.start.state ::
     hist.blocks.zipIdx.flatMap fun (kb, i) =>
-      opsPoints i kb.parent.state kb.run.operationRuns ++ [tipPoint (i + 1) kb.post.state]
+      opsPoints i kb.parent.state kb.run.operationResults ++ [tipPoint (i + 1) kb.post.state]
 
 /-- A place: a position in the history's points. -/
 abbrev History.Place (hist : History) := Fin hist.points.length

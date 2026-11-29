@@ -279,7 +279,7 @@ private theorem node_step_transient {n nx : Frame.Run.Node}
       | jump j =>
         have keeps := JumpOp.runCore_wk (R := fun _ τ => τ = r.state.world.transientStorage)
           r.pc r.context rfl j
-        simp only [JumpOp.run] at hs
+        simp only [JumpOp.step] at hs
         split at hs
         · cases hs
         · rename_i p next he
@@ -469,7 +469,7 @@ private theorem sstoreNode_post_world {ss ssNext : Frame.Run.Node}
     have hrun : NextOp.Run r.context r.state (.plain .sstore) ssNext.start.state :=
       ⟨r.pc, ssNext.start.pc, Or.inl hs_next⟩
     obtain ⟨_, h0⟩ := nodeRun_plain (NodeRun.of_nextOpRun hrun)
-    simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftStore] at h0
+    simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftStore] at h0
     split at h0
     · cases h0
     · rename_i m t hm

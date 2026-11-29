@@ -2501,7 +2501,7 @@ example {sevm : Sevm} {b : Devm} (target : sevm.currentTarget = consolidationReq
 
 -- EIP-7251: history_fifo
 example {cfg : ChainConfig} {checkpoint final : BlockChain} {blocks : List KeptBlock}
-    (history : KeptHistory cfg checkpoint blocks final) (covered : ∀ b ∈ blocks, CoveredFork b.fork)
+    (history : IsHistory cfg checkpoint blocks final) (covered : ∀ b ∈ blocks, CoveredFork b.fork)
     (start : CheckpointStart checkpoint.state) (clean : HistoryClean blocks)
     (cap : (submissions blocks).length ≤ 2 ^ 253) :
     Fifo blocks final.state :=
@@ -2509,7 +2509,7 @@ example {cfg : ChainConfig} {checkpoint final : BlockChain} {blocks : List KeptB
 
 -- EIP-7251: history_fifo_mainnet
 example {checkpoint final : BlockChain} {blocks : List KeptBlock}
-    (history : KeptHistory mainnetChainConfig checkpoint blocks final)
+    (history : IsHistory mainnetChainConfig checkpoint blocks final)
     (obs : ConsolidationCheckpointObservation checkpoint)
     (clean : HistoryClean blocks) (cap : (submissions blocks).length ≤ 2 ^ 253) :
     Fifo blocks final.state :=
@@ -2802,7 +2802,7 @@ example : D_S2 ↔ (
 -- Corpus frozen def: Blanc.Corpus.Freeze.Deposit.D_S6
 example : D_S6 ↔ (
       ∀ {cfg : ChainConfig} {start stop : BlockChain} {blocks : List KeptBlock},
-        KeptHistory cfg start blocks stop →
+        IsHistory cfg start blocks stop →
         KeptAtForks CoveredFork blocks →
         DepositCodeAt start.state →
         (∀ b ∈ blocks, NoSenderAt depositAddr b.run.senders) →
@@ -2821,7 +2821,7 @@ example : D_S6 ↔ (
 -- Corpus frozen def: Blanc.Corpus.Freeze.Deposit.D_S8
 example : D_S8 ↔ (
       ∀ {cfg : ChainConfig} {start stop : BlockChain} {blocks : List KeptBlock},
-        KeptHistory cfg start blocks stop →
+        IsHistory cfg start blocks stop →
         KeptAtForks CoveredFork blocks →
         DepositCodeAt start.state →
         ∀ b ∈ blocks,
@@ -2980,7 +2980,7 @@ example : R_S1 ↔ (
 example : R_S2 ↔ (
       ∀ {cfg : ChainConfig} {start stop : BlockChain} {blocks : List KeptBlock}
         -- the kept history: successful transitions at kept forks with their retained stages
-        (_history : KeptHistory cfg start blocks stop)
+        (_history : IsHistory cfg start blocks stop)
         -- every block at a covered fork (no Amsterdam claim)
         (_covered : ∀ b ∈ blocks, CoveredFork b.fork)
         -- the canonical code at the address when the history starts
@@ -2993,7 +2993,7 @@ example : R_S2 ↔ (
 example : R_S3 ↔ (
       ∀ {cfg : ChainConfig} {start stop : BlockChain} {blocks : List KeptBlock}
         -- the kept history
-        (_history : KeptHistory cfg start blocks stop)
+        (_history : IsHistory cfg start blocks stop)
         -- every block at a covered fork
         (_covered : ∀ b ∈ blocks, CoveredFork b.fork)
         -- the canonical code at the start
@@ -3010,7 +3010,7 @@ example : R_S3 ↔ (
 example : R_S4 ↔ (
       ∀ {checkpoint final : BlockChain} {blocks : List KeptBlock}
         -- a kept mainnet history from the checkpoint
-        (_history : KeptHistory mainnetChainConfig checkpoint blocks final)
+        (_history : IsHistory mainnetChainConfig checkpoint blocks final)
         -- the observation record
         (_obs : BeaconRootsCheckpointObservation checkpoint)
         -- no SYSTEM_ADDRESS sender, authority or creation in any block
@@ -3023,7 +3023,7 @@ example : R_S4 ↔ (
 example : R_S6 ↔ (
       ∀ {cfg : ChainConfig} {start stop : BlockChain} {blocks : List KeptBlock}
         -- the kept history
-        (_history : KeptHistory cfg start blocks stop)
+        (_history : IsHistory cfg start blocks stop)
         -- every block at a covered fork
         (_covered : ∀ b ∈ blocks, CoveredFork b.fork)
         -- the canonical code at the start
@@ -3066,7 +3066,7 @@ example : R_S7 ↔ (
 example : R_S8_time ↔ (
       ∀ {cfg : ChainConfig} {start stop : BlockChain} {blocks : List KeptBlock}
         -- the kept history
-        (_history : KeptHistory cfg start blocks stop)
+        (_history : IsHistory cfg start blocks stop)
         -- every block at a covered fork
         (_covered : ∀ b ∈ blocks, CoveredFork b.fork)
         -- the canonical code at the start
@@ -3169,7 +3169,7 @@ example : H_S1 ↔ (
 example : H_S2 ↔ (
       ∀ {cfg : ChainConfig} {start stop : BlockChain} {blocks : List KeptBlock}
         -- the kept history
-        (_history : KeptHistory cfg start blocks stop)
+        (_history : IsHistory cfg start blocks stop)
         -- every block at a covered fork (no Amsterdam claim)
         (_covered : ∀ b ∈ blocks, CoveredFork b.fork)
         -- the canonical code at the address when the history starts
@@ -3182,7 +3182,7 @@ example : H_S2 ↔ (
 example : H_S3 ↔ (
       ∀ {cfg : ChainConfig} {start stop : BlockChain} {blocks : List KeptBlock}
         -- the kept history
-        (_history : KeptHistory cfg start blocks stop)
+        (_history : IsHistory cfg start blocks stop)
         -- every block at a covered fork
         (_covered : ∀ b ∈ blocks, CoveredFork b.fork)
         -- the canonical code at the start
@@ -3199,7 +3199,7 @@ example : H_S3 ↔ (
 example : H_S4 ↔ (
       ∀ {checkpoint final : BlockChain} {blocks : List KeptBlock}
         -- a kept mainnet history from the checkpoint
-        (_history : KeptHistory mainnetChainConfig checkpoint blocks final)
+        (_history : IsHistory mainnetChainConfig checkpoint blocks final)
         -- the observation record
         (_obs : HistoryStorageCheckpointObservation checkpoint)
         -- no SYSTEM_ADDRESS sender, authority or creation in any block
@@ -3212,7 +3212,7 @@ example : H_S4 ↔ (
 example : H_S6 ↔ (
       ∀ {cfg : ChainConfig} {start stop : BlockChain} {blocks : List KeptBlock}
         -- the kept history
-        (_history : KeptHistory cfg start blocks stop)
+        (_history : IsHistory cfg start blocks stop)
         -- every block at a covered fork
         (_covered : ∀ b ∈ blocks, CoveredFork b.fork)
         -- the canonical code at the start
@@ -3256,7 +3256,7 @@ example : H_S7 ↔ (
 example : H_S8 ↔ (
       (∀ {cfg : ChainConfig} {start stop : BlockChain} {blocks : List KeptBlock}
         -- the kept history
-        (_history : KeptHistory cfg start blocks stop)
+        (_history : IsHistory cfg start blocks stop)
         -- every block at a covered fork
         (_covered : ∀ b ∈ blocks, CoveredFork b.fork)
         -- the canonical code at the start
@@ -3282,7 +3282,7 @@ example : H_S8 ↔ (
 example : H_S9 ↔ (
       ∀ {cfg : ChainConfig} {start stop : BlockChain} {blocks : List KeptBlock}
         -- the kept history
-        (_history : KeptHistory cfg start blocks stop)
+        (_history : IsHistory cfg start blocks stop)
         -- every block at a covered fork
         (_covered : ∀ b ∈ blocks, CoveredFork b.fork)
         -- the canonical code at the start
@@ -3328,7 +3328,7 @@ open Blanc.Composition.ConsolidationRequestPublic
 example : C_S2 ↔ (
       ∀ {cfg : ChainConfig} {start final : BlockChain} {blocks : List KeptBlock}
         -- kept: the blocks are a kept history from `start` to `final`
-        (_kept : KeptHistory cfg start blocks final)
+        (_kept : IsHistory cfg start blocks final)
         -- code: the canonical 414 bytes sit at the predeploy at the start
         (_code : installed start.state)
         -- covered: every block is at Prague, Osaka, BPO1 or BPO2
@@ -3341,7 +3341,7 @@ example : C_S2 ↔ (
 example : C_S6 ↔ (
       ∀ {cfg : ChainConfig} {start final : BlockChain} {blocks : List KeptBlock}
         -- kept: the blocks are a kept history from `start` to `final`
-        (_kept : KeptHistory cfg start blocks final)
+        (_kept : IsHistory cfg start blocks final)
         -- code: the canonical 414 bytes sit at the predeploy at the start
         (_code : installed start.state)
         -- covered: every block is at Prague, Osaka, BPO1 or BPO2
@@ -3361,7 +3361,7 @@ example : C_S6 ↔ (
 example : C_S8 ↔ (
       ∀ {cfg : ChainConfig} {start final : BlockChain} {blocks : List KeptBlock}
         -- kept: the blocks are a kept history from `start` to `final`
-        (_kept : KeptHistory cfg start blocks final)
+        (_kept : IsHistory cfg start blocks final)
         -- covered: every block is at Prague, Osaka, BPO1 or BPO2
         (_covered : ∀ b ∈ blocks, CoveredFork b.fork)
         -- root: canonical code, slots 0 to 3 at the inhibitor, 0, 0, 0, and no code at SYSTEM_ADDRESS, at the start

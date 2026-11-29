@@ -190,11 +190,11 @@ def draftHeader (fork : Fork) (parent : Header) (ts : Nat) (beacon prevRandao : 
 enters as its typed envelope (`0x02 ‖ rlp`), the wire form Jaune decodes. -/
 def sealBlock (chain : BlockChain) (ts beacon prevRandao : Nat) (extra : Bytes) (txs : List Transaction) :
     Except String Block := do
-  let parent ← (chain.blocks.getLast?).toExcept "no parent"
+  let parent ← (chain.window.getLast?).toExcept "no parent"
   let fork ← (mainnetChainConfig.forkAt (parent.header.number + 1) ts).mapError fun _ => "fork"
   let slots ← txs.mapM fun tx => (tx.toTypedEnvelope?.map BlockTransactionSlot.entry).toExcept "not typed"
   let draft : Block := ⟨draftHeader fork parent.header ts beacon prevRandao extra, slots, [], []⟩
-  let run ← (BlockRun.run fork chain draft).mapError fun e => s!"draft run: {repr e |>.pretty}"
+  let run ← (Block.runBodyRecorded fork chain draft).mapError fun e => s!"draft run: {repr e |>.pretty}"
   let c := Block.Commitments.ofPrefix fork.ruleSet run.final
   pure { draft with header := { draft.header with
     gasUsed := c.gasUsed, transactionsRoot := c.transactionsRoot, stateRoot := c.stateRoot,

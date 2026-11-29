@@ -31,7 +31,7 @@ theorem next_node_balance {n : Frame.Run.Node} {pc : Nat} {s : Frame.State}
   have hsafe : r.getOp ≠ some (.halt .selfdestruct) := by
     intro hget
     rw [step_of_halt hget] at hs
-    cases hhalt : HaltOp.run r.context r.state .selfdestruct <;> rw [hhalt] at hs <;> cases hs
+    cases hhalt : HaltOp.step r.context r.state .selfdestruct <;> rw [hhalt] at hs <;> cases hs
   exact congrArg U256.toNat (step_balance a r _ hs hsafe)
 
 /-- A recorded nested entry comes from a native spawning step and an actual entered running state. -/

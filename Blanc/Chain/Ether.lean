@@ -487,7 +487,7 @@ private theorem liftStore_fle (rules : ForkRules) (a : Address)
   · exact applyStoreTouch_fle rules a _ (s := s.withMachine _) h
 
 theorem Family.run_fle (f : Family) {x : Frame.Running} (h : FLe B x.state) :
-    Walk (FLe B) (FLe B) (f.run x) := by
+    Walk (FLe B) (FLe B) (f.step x) := by
   cases f with
   | word row => exact liftFLe h _
   | shuffle row => exact liftFLe h _
@@ -526,13 +526,13 @@ theorem Family.run_fle (f : Family) {x : Frame.Running} (h : FLe B x.state) :
   | store kind => cases kind <;> exact liftStore_fle _ _ _ h
 
 theorem PlainOp.runCore_fle (pc : Nat) (ctx : CallContext) {s : Frame.State} (h : FLe B s)
-    (op : Jaune.PlainOp) : Walk (FLe B) (FLe B) (PlainOp.runCore pc ctx s op) :=
+    (op : Jaune.PlainOp) : Walk (FLe B) (FLe B) (PlainOp.stepCore pc ctx s op) :=
   Family.run_fle (PlainOp.family op) (x := ⟨pc, ctx, s⟩) h
 
 theorem JumpOp.runCore_fle (pc : Nat) (ctx : CallContext) {s : Frame.State} (h : FLe B s)
     (op : Jaune.JumpOp) :
-    Walk (FLe B) (fun p => FLe B p.2) (JumpOp.runCore pc ctx s op) := by
-  cases op <;> simp only [JumpOp.runCore] <;> fle_walk
+    Walk (FLe B) (fun p => FLe B p.2) (JumpOp.stepCore pc ctx s op) := by
+  cases op <;> simp only [JumpOp.stepCore] <;> fle_walk
 
 
 /-- A world debit lowers the total by exactly its amount. -/
@@ -608,10 +608,10 @@ private theorem catchHalt_fle {body : Except (ExceptionalHalt × Frame.State) (E
   | ok result => exact h
 
 private theorem selfdestruct_fle (ctx : CallContext) {s : Frame.State} (h : FLe B s)
-    (hB : B < 2 ^ 256) : ExitFLe B (HaltOp.run ctx s .selfdestruct) := by
+    (hB : B < 2 ^ 256) : ExitFLe B (HaltOp.step ctx s .selfdestruct) := by
   cases hs : ctx.block.rules.stateGas with
   | none =>
-    simp only [HaltOp.run, hs]
+    simp only [HaltOp.step, hs]
     apply catchHalt_fle
     refine Walk.bind (liftValueFLe h _) ?_
     rintro ⟨donee, t⟩ ht
@@ -632,7 +632,7 @@ private theorem selfdestruct_fle (ctx : CallContext) {s : Frame.State} (h : FLe 
             (setBalance_zero_fle (debit_credit_fle hu hb hB _ _) _) _ _ _
         · exact debit_credit_fle hu hb hB _ _
   | some state =>
-    simp only [HaltOp.run, hs]
+    simp only [HaltOp.step, hs]
     apply catchHalt_fle
     refine Walk.bind (Walk.assert (H := FLe B) h) ?_
     intro _ _
@@ -652,8 +652,8 @@ private theorem selfdestruct_fle (ctx : CallContext) {s : Frame.State} (h : FLe 
         repeat' split
         all_goals exact debit_add_fle hv hb hB _
 theorem HaltOp.run_fle (ctx : CallContext) {s : Frame.State} (hs : FLe B s) (hB : B < 2 ^ 256)
-    (op : Jaune.HaltOp) {e : Frame.Exit} (h : HaltOp.run ctx s op = .ok e) : FLe B e.state := by
-  suffices hp : ExitFLe B (HaltOp.run ctx s op) by rw [h] at hp; exact hp
+    (op : Jaune.HaltOp) {e : Frame.Exit} (h : HaltOp.step ctx s op = .ok e) : FLe B e.state := by
+  suffices hp : ExitFLe B (HaltOp.step ctx s op) by rw [h] at hp; exact hp
   cases op with
   | stop => exact hs
   | selfdestruct => exact selfdestruct_fle _ hs hB
@@ -810,12 +810,12 @@ theorem step_fle {r : Frame.Running} (h : FLe B r.state) (hB : B < 2 ^ 256) {out
   · cases hs; exact NextOp.step_fle h _
   · rename_i j _
     have hj := JumpOp.runCore_fle r.pc r.context h j
-    unfold JumpOp.run at hs
+    unfold JumpOp.step at hs
     split at hs
     · rename_i p he; rw [he] at hj; cases hs; cases p; exact hj
     · rename_i pc s he; rw [he] at hj; cases hs; exact hj
   · rename_i op _
-    cases he : HaltOp.run r.context r.state op with
+    cases he : HaltOp.step r.context r.state op with
     | error f => rw [he] at hs; cases hs
     | ok exit => rw [he] at hs; cases hs; exact HaltOp.run_fle _ h hB op he
 
@@ -1181,16 +1181,16 @@ theorem prepare_fle {input : TopLevel.Input} {m : Message} {cp : Frame.State} {r
       · exact hm
 
 /-- What a top-level run keeps: its frame's checkpoint, its settled result, and its root's start. -/
-def TopOk (B : Nat) : TopLevel.Run → Prop
+def TopOk (B : Nat) : TopLevel.Result → Prop
   | .refused _ => True
   | .frame f _ top => FLe B f.checkpoint ∧ ResultFLe B top.result ∧
       ∀ r, top.root = some r → FLe B r.state
 
-theorem runTopWithRoot_ok {f : Frame} {top : Frame.TopRun} (hB : B < 2 ^ 256)
-    (hf : FLe B f.checkpoint) (h : f.runTopWithRoot = .ok top) :
+theorem runTopWithRoot_ok {f : Frame} {top : Frame.TopResult} (hB : B < 2 ^ 256)
+    (hf : FLe B f.checkpoint) (h : f.runTop = .ok top) :
     ResultFLe B top.result ∧ ∀ r, top.root = some r → FLe B r.state := by
   have he := enterWith_fle hf hB f.checkpoint
-  unfold Frame.runTopWithRoot at h
+  unfold Frame.runTop at h
   revert he h
   cases enterWith f f.checkpoint with
   | done result =>
@@ -1202,22 +1202,22 @@ theorem runTopWithRoot_ok {f : Frame} {top : Frame.TopRun} (hB : B < 2 ^ 256)
   | run r =>
     intro h he
     dsimp only at h
-    cases hx : exec r >>= settle f with
+    cases hx : Frame.run r >>= settle f with
     | error => rw [hx] at h; cases h
     | ok v =>
       rw [hx] at h
       cases h
       refine ⟨?_, fun _ hr => by cases hr; exact he⟩
-      cases hex : exec r with
+      cases hex : Frame.run r with
       | error => rw [hex] at hx; cases hx
       | ok ex =>
         rw [hex] at hx
-        have hrun : ExitOk B (exec r) := run_fle hB (Frame.Run.canonical r) he
+        have hrun : ExitOk B (Frame.run r) := run_fle hB (Frame.Run.canonical r) he
         rw [hex] at hrun
         exact settle_fle hrun hx
 
 /-- **A top-level message keeps the bound** (no state gas). -/
-theorem topLevel_ok {input : TopLevel.Input} {run : TopLevel.Run} (hB : B < 2 ^ 256)
+theorem topLevel_ok {input : TopLevel.Input} {run : TopLevel.Result} (hB : B < 2 ^ 256)
     (hs : input.message.context.block.rules.stateGas = none) (hi : FLe B input.checkpoint)
     (h : TopLevel.run input = .ok run) : TopOk B run := by
   unfold TopLevel.run at h
@@ -1227,7 +1227,7 @@ theorem topLevel_ok {input : TopLevel.Input} {run : TopLevel.Run} (hB : B < 2 ^ 
   | frame m cp refund =>
     have hcp := prepare_fle hs hi hp
     simp only [TopLevel.Prepared.toPreparation, TopLevel.Preparation.run] at h
-    cases ht : Frame.runTopWithRoot ⟨m, cp⟩ with
+    cases ht : Frame.runTop ⟨m, cp⟩ with
     | error => rw [ht] at h; cases h
     | ok top =>
       rw [ht] at h
@@ -1235,7 +1235,7 @@ theorem topLevel_ok {input : TopLevel.Input} {run : TopLevel.Run} (hB : B < 2 ^ 
       exact ⟨hcp, runTopWithRoot_ok hB hcp ht⟩
 
 /-- The settled state of a top-level run keeps the bound. -/
-theorem settlement_le {input : TopLevel.Input} {run : TopLevel.Run}
+theorem settlement_le {input : TopLevel.Input} {run : TopLevel.Result}
     (hi : FLe B input.checkpoint) (ho : TopOk B run) :
     totalEther (run.settlement input).state ≤ B := by
   cases run with
@@ -1243,7 +1243,7 @@ theorem settlement_le {input : TopLevel.Input} {run : TopLevel.Run}
   | frame f refund top =>
     obtain ⟨hf, hr, _⟩ := ho
     obtain ⟨root, result⟩ := top
-    unfold TopLevel.Run.settlement
+    unfold TopLevel.Result.settlement
     cases hsg : input.message.context.block.rules.stateGas <;>
       (cases result <;> first | exact hr | exact hf)
 
@@ -1411,25 +1411,25 @@ end Admission
 section Transaction
 
 /-- The refund the sender is credited at settlement, as a natural number. -/
-def refundOf (run : TransactionRun) : Nat := run.gasSettlement.gasLeft * run.effectiveGasPrice
+def refundOf (run : Transaction.Result) : Nat := run.gasSettlement.gasLeft * run.effectiveGasPrice
 
 /-- The priority fee the coinbase is credited at settlement, as a natural number. -/
-def tipOf (run : TransactionRun) : Nat :=
+def tipOf (run : Transaction.Result) : Nat :=
   run.gasSettlement.gasUsed * (run.effectiveGasPrice - run.entry.message.context.block.baseFeePerGas)
 
 /-- The state after the refund credit (`Transaction.settleRun`'s first credit). -/
-def refundState (run : TransactionRun) : State :=
+def refundState (run : Transaction.Result) : State :=
   (run.message.settlement run.entry).state.addBalance run.sender (refundOf run).toU256
 
 /-- The state after the tip credit (`Transaction.settleRun`'s second credit). -/
-def tipState (run : TransactionRun) : State :=
+def tipState (run : Transaction.Result) : State :=
   (refundState run).addBalance run.entry.message.context.block.coinbase (tipOf run).toU256
 
 /-- **Lemma T's invariant for one transaction**, under the bound `B0 < 2^256` (the total of the
 state it starts from): the world after the fee debit, every world of its message run (`TopOk`),
 and the settled world are at most `B1`; `B1` plus the refund and the tip is at most `B0`; and the
 transaction's final state is the sweep of the self-destruct settlement of the tip state. -/
-structure TxBound (B0 : Nat) (run : TransactionRun) : Prop where
+structure TxBound (B0 : Nat) (run : Transaction.Result) : Prop where
   lt : B0 < 2 ^ 256
   orig : totalEther run.entry.message.context.tx.originalState = B0
   frames : ∃ B1, FLe B1 run.entry.checkpoint ∧ TopOk B1 run.message ∧
@@ -1460,7 +1460,7 @@ private theorem fee_cover {B1 B0 gl price base fee : Nat} (g : TransactionGasSet
 /-- **Lemma T** (the transaction part). An accepted transaction on a fork without state gas,
 from a state whose total is below `2^256`, satisfies `TxBound` with `B0` that total. -/
 theorem transaction_bound {block : BlockContext} {state : State} {bout : BlockOutput}
-    {tx : Jaune.Transaction} {index : Nat} {run : TransactionRun} {out : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {out : BlockOutput}
     (hs : block.rules.stateGas = none) (hB : totalEther state < 2 ^ 256)
     (h : Transaction.run block state bout tx index = .ok (run, out)) :
     TxBound (totalEther state) run := by
@@ -1469,8 +1469,8 @@ theorem transaction_bound {block : BlockContext} {state : State} {bout : BlockOu
   obtain ⟨prepared, hp, h⟩ := Except.bind_eq_ok h
   obtain ⟨message, hm, h⟩ := Except.bind_eq_ok h
   have facts := admit_facts hs ha
-  have hstate := Transaction.settleRun_state admitted prepared tx index message h
-  unfold Transaction.settleRun at h
+  have hstate := Transaction.settle_state admitted prepared tx index message h
+  unfold Transaction.settle at h
   obtain ⟨refund, _, h⟩ := Except.bind_eq_ok h
   cases h
   unfold Transaction.prepare at hp
@@ -1544,7 +1544,7 @@ theorem totalEther_sweep_le (rules : ForkRules) (L : List Address) (s : State) :
 
 namespace TxBound
 
-variable {B0 : Nat} {run : TransactionRun}
+variable {B0 : Nat} {run : Transaction.Result}
 
 /-- The settled world of the message is at most `B0` less the refund and the tip. -/
 theorem settled (hb : TxBound B0 run) :
@@ -1604,21 +1604,21 @@ section System
 /-- A system call's run keeps the total of the state it starts on (`TopLevel.systemInput`
 carries no value; its frames are ordinary frame runs). -/
 theorem systemRun_bound {block : BlockContext} {state : State} {target : Address} {code : ByteArray}
-    {data : Bytes} {sr : SystemRun} (hs : block.rules.stateGas = none)
+    {data : Bytes} {sr : SystemCall.Result} (hs : block.rules.stateGas = none)
     (hB : totalEther state < 2 ^ 256)
-    (h : processSystemRun block state target code data = .ok sr) :
+    (h : SystemCall.run block state target code data = .ok sr) :
     totalEther sr.input.checkpoint.world.state = totalEther state ∧
       TopOk (totalEther state) sr.message := by
-  unfold processSystemRun at h
+  unfold SystemCall.run at h
   obtain ⟨run, hr, h⟩ := Except.bind_eq_ok h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   cases h
   exact ⟨rfl, topLevel_ok hB hs (le_refl _) hr⟩
 
 theorem checkedSystemRun_ok {block : BlockContext} {state : State} {target : Address} {data : Bytes}
-    {sr : SystemRun} (h : processCheckedSystemRun block state target data = .ok sr) :
-    processSystemRun block state target (state.getCode target) data = .ok sr := by
-  unfold processCheckedSystemRun at h
+    {sr : SystemCall.Result} (h : SystemCall.runChecked block state target data = .ok sr) :
+    SystemCall.run block state target (state.getCode target) data = .ok sr := by
+  unfold SystemCall.runChecked at h
   dsimp only at h
   split at h
   · obtain ⟨_, h0, _⟩ := Except.bind_eq_ok h
@@ -1691,15 +1691,15 @@ end Withdrawals
 section Block
 
 /-- What one accepted operation record establishes, from the state it started on. -/
-def RecValid (block : BlockContext) (σ : State) : BodyOperationRun → Prop
-  | .systemCall _ addr sr => ∃ code data, processSystemRun block σ addr code data = .ok sr
-  | .requestCall _ _ addr sr => processCheckedSystemRun block σ addr [] = .ok sr
+def RecValid (block : BlockContext) (σ : State) : Body.OperationResult → Prop
+  | .systemCall _ addr sr => ∃ code data, SystemCall.run block σ addr code data = .ok sr
+  | .requestCall _ _ addr sr => SystemCall.runChecked block σ addr [] = .ok sr
   | .transaction run => ∃ bout tx index out, Transaction.run block σ bout tx index = .ok (run, out)
   | .rewards .. => False
   | _ => True
 
 /-- The withdrawals a record credits, as naturals. -/
-def recW : BodyOperationRun → Nat
+def recW : Body.OperationResult → Nat
   | .withdrawals _ ws => withdrawalTotal ws
   | _ => 0
 
@@ -1714,60 +1714,60 @@ def NotReward : BodyOperation → Prop
   | _ => True
 
 theorem stepRun_facts {block : BlockContext} {p next : Body.Prefix} {op : BodyOperation}
-    {rec : BodyOperationRun} (hop : NotReward op)
-    (h : Body.stepRun block p op = .ok (rec, next)) :
+    {rec : Body.OperationResult} (hop : NotReward op)
+    (h : Body.stepRecorded block p op = .ok (rec, next)) :
     RecValid block p.state rec ∧ next.state = opAfter p.state rec ∧ recW rec = opW op := by
   cases op with
   | systemCall address data index =>
-    unfold Body.stepRun Body.stepWith at h
+    unfold Body.stepRecorded Body.stepWith at h
     obtain ⟨d, _, h⟩ := Except.bind_eq_ok h
     obtain ⟨m, hm, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨⟨_, _, mapError_ok hm⟩, rfl, rfl⟩
   | transaction tx index =>
-    unfold Body.stepRun Body.stepWith at h
+    unfold Body.stepRecorded Body.stepWith at h
     obtain ⟨⟨run, bout⟩, hr, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨⟨_, _, _, _, hr⟩, rfl, rfl⟩
   | withdrawals ws index =>
-    unfold Body.stepRun Body.stepWith at h
+    unfold Body.stepRecorded Body.stepWith at h
     cases h
     exact ⟨trivial, rfl, rfl⟩
   | depositRequests =>
-    unfold Body.stepRun Body.stepWith at h
+    unfold Body.stepRecorded Body.stepWith at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨trivial, rfl, rfl⟩
   | requestCall type address index =>
-    unfold Body.stepRun Body.stepWith at h
+    unfold Body.stepRecorded Body.stepWith at h
     obtain ⟨m, hm, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨hm, rfl, rfl⟩
   | rewards => exact absurd hop id
   | buildAccessList =>
-    unfold Body.stepRun Body.stepWith at h
+    unfold Body.stepRecorded Body.stepWith at h
     cases h
     exact ⟨trivial, rfl, rfl⟩
   | checkAccessListLimit =>
-    unfold Body.stepRun Body.stepWith at h
+    unfold Body.stepRecorded Body.stepWith at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨trivial, rfl, rfl⟩
 
 /-- The records of a body run, threaded from the state each starts on. -/
-def Threaded (block : BlockContext) : State → List BodyOperationRun → State → Prop
+def Threaded (block : BlockContext) : State → List Body.OperationResult → State → Prop
   | σ, [], τ => τ = σ
   | σ, r :: rs, τ => RecValid block σ r ∧ Threaded block (opAfter σ r) rs τ
 
 theorem bodyRun_threaded {block : BlockContext} :
-    ∀ (ops : List BodyOperation) (p : Body.Prefix) (records : List BodyOperationRun)
+    ∀ (ops : List BodyOperation) (p : Body.Prefix) (records : List Body.OperationResult)
       (final : Body.Prefix), (∀ op ∈ ops, NotReward op) →
-      Body.run block p ops = .ok (records, final) →
+      Body.runRecorded block p ops = .ok (records, final) →
         Threaded block p.state records final.state ∧ (records.map recW).sum = (ops.map opW).sum
   | [], p, records, final, _, h => by
     cases h; exact ⟨rfl, rfl⟩
   | op :: ops, p, records, final, hops, h => by
-    unfold Body.run at h
+    unfold Body.runRecorded at h
     obtain ⟨⟨rec, next⟩, hs, h⟩ := Except.bind_eq_ok h
     obtain ⟨⟨recs, fin⟩, hr, h⟩ := Except.bind_eq_ok h
     cases h
@@ -1833,7 +1833,7 @@ theorem rootPoints_le (hB : B < 2 ^ 256) {b : Nat} {f : Frame} {r : Frame.Runnin
   unfold rootPoints at hpt
   rcases List.mem_append.mp hpt with hpt | hpt
   · exact eventPoints_le _ _ (events_ok hB (Frame.Run.canonical r) hr) pt hpt
-  · have hx : ExitOk B (exec r) := run_fle hB (Frame.Run.canonical r) hr
+  · have hx : ExitOk B (Frame.run r) := run_fle hB (Frame.Run.canonical r) hr
     rcases List.mem_cons.mp hpt with rfl | hpt
     · exact exitWorld_le hx hr
     rcases List.mem_singleton.mp hpt with rfl
@@ -1841,15 +1841,15 @@ theorem rootPoints_le (hB : B < 2 ^ 256) {b : Nat} {f : Frame} {r : Frame.Runnin
     unfold settledWorld Root.settled
     split
     · rename_i heq
-      change exec r >>= settle f = _ at heq
-      cases hex : exec r with
+      change Frame.run r >>= settle f = _ at heq
+      cases hex : Frame.run r with
       | error => rw [hex] at heq; cases heq
       | ok ex =>
         rw [hex] at hx heq
         exact settle_fle hx heq
     · exact hf
 
-theorem topPoints_le (hB : B < 2 ^ 256) {b : Nat} {run : TopLevel.Run} (ho : TopOk B run) :
+theorem topPoints_le (hB : B < 2 ^ 256) {b : Nat} {run : TopLevel.Result} (ho : TopOk B run) :
     ∀ pt ∈ topPoints b run, totalEther pt.world.state ≤ B := by
   intro pt hpt
   cases run with
@@ -1891,7 +1891,7 @@ theorem getLast_getD_le {L : List State} {d : State} {C : Nat} (hd : totalEther 
   | some t => exact hL t (List.mem_of_getLast? h)
 
 /-- **Every point of a transaction is at most `B0`.** -/
-theorem txPoints_le {B0 : Nat} {b : Nat} {run : TransactionRun} (hb : TxBound B0 run)
+theorem txPoints_le {B0 : Nat} {b : Nat} {run : Transaction.Result} (hb : TxBound B0 run)
     (hs : run.entry.message.context.block.rules.stateGas = none) :
     ∀ pt ∈ txPoints b run, totalEther pt.world.state ≤ B0 := by
   obtain ⟨B1, h1, h2, h3⟩ := hb.frames
@@ -1930,14 +1930,14 @@ theorem txPoints_le {B0 : Nat} {b : Nat} {run : TransactionRun} (hb : TxBound B0
     exact hswept t (List.mem_of_mem_tail hm)
 
 theorem transaction_block {block : BlockContext} {state : State} {bout : BlockOutput}
-    {tx : Jaune.Transaction} {index : Nat} {run : TransactionRun} {out : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {out : BlockOutput}
     (h : Transaction.run block state bout tx index = .ok (run, out)) :
     run.entry.message.context.block = block := by
   unfold Transaction.run at h
   obtain ⟨admitted, _, h⟩ := Except.bind_eq_ok h
   obtain ⟨prepared, hp, h⟩ := Except.bind_eq_ok h
   obtain ⟨message, _, h⟩ := Except.bind_eq_ok h
-  unfold Transaction.settleRun at h
+  unfold Transaction.settle at h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   cases h
   unfold Transaction.prepare at hp
@@ -1945,7 +1945,7 @@ theorem transaction_block {block : BlockContext} {state : State} {bout : BlockOu
   cases hp
   rfl
 
-theorem sysPoints_le {b : Nat} {sr : SystemRun} {σ : State} (hB : totalEther σ < 2 ^ 256)
+theorem sysPoints_le {b : Nat} {sr : SystemCall.Result} {σ : State} (hB : totalEther σ < 2 ^ 256)
     (hc : totalEther sr.input.checkpoint.world.state = totalEther σ)
     (ho : TopOk (totalEther σ) sr.message) :
     (∀ pt ∈ sysPoints b sr, totalEther pt.world.state ≤ totalEther σ) ∧
@@ -1959,7 +1959,7 @@ theorem sysPoints_le {b : Nat} {sr : SystemRun} {σ : State} (hB : totalEther σ
 
 /-- **One operation of a block**: every point is at most `C`, and the operation ends at most at
 its start plus the withdrawals it credits. -/
-theorem recPoints_le {block : BlockContext} {b : Nat} {σ : State} {r : BodyOperationRun} {C : Nat}
+theorem recPoints_le {block : BlockContext} {b : Nat} {σ : State} {r : Body.OperationResult} {C : Nat}
     (hv : RecValid block σ r) (hs : block.rules.stateGas = none)
     (hC : totalEther σ + recW r ≤ C) (hM : C < 2 ^ 256) :
     (∀ pt ∈ opPoints b σ r, totalEther pt.world.state ≤ C) ∧
@@ -1999,7 +1999,7 @@ theorem recPoints_le {block : BlockContext} {b : Nat} {σ : State} {r : BodyOper
 total plus the withdrawals the records credit and below `2^256`, every point is at most `C` and
 the block ends at most at `σ`'s total plus those withdrawals. -/
 theorem opsPoints_le {block : BlockContext} {b : Nat} (hs : block.rules.stateGas = none) :
-    ∀ (rs : List BodyOperationRun) (σ τ : State) (C : Nat), Threaded block σ rs τ →
+    ∀ (rs : List Body.OperationResult) (σ τ : State) (C : Nat), Threaded block σ rs τ →
       totalEther σ + (rs.map recW).sum ≤ C → C < 2 ^ 256 →
       (∀ pt ∈ opsPoints b σ rs, totalEther pt.world.state ≤ C) ∧
         totalEther τ ≤ totalEther σ + (rs.map recW).sum
@@ -2115,13 +2115,13 @@ plus the block's withdrawals is below `2^256`, every point of the block's operat
 that sum, and so is the block's post-state. -/
 theorem keptBlock_bound (kb : KeptBlock) (hf : kb.fork ∈ forks) (i : Nat)
     (hW : totalEther kb.parent.state + withdrawalTotal kb.block.withdrawals < 2 ^ 256) :
-    (∀ pt ∈ opsPoints i kb.parent.state kb.run.operationRuns,
+    (∀ pt ∈ opsPoints i kb.parent.state kb.run.operationResults,
         totalEther pt.world.state ≤ totalEther kb.parent.state + withdrawalTotal kb.block.withdrawals) ∧
       totalEther kb.post.state ≤ totalEther kb.parent.state + withdrawalTotal kb.block.withdrawals := by
   obtain ⟨fork, parent, block, post, run, executed, finalState⟩ := kb
   dsimp only at hf hW ⊢
   obtain ⟨hs, hpow⟩ := forks_rules hf
-  unfold BlockRun.run at executed
+  unfold Block.runBodyRecorded at executed
   obtain ⟨decoded, _, executed⟩ := Except.bind_eq_ok executed
   obtain ⟨⟨ops, final⟩, hr, executed⟩ := Except.bind_eq_ok executed
   cases executed
@@ -2172,7 +2172,7 @@ theorem rootPoints_block {b : Nat} (root : Root) : ∀ pt ∈ rootPoints b root,
     rcases List.mem_singleton.mp hpt with rfl
     rfl
 
-theorem topPoints_block {b : Nat} (run : TopLevel.Run) : ∀ pt ∈ topPoints b run, pt.block = b := by
+theorem topPoints_block {b : Nat} (run : TopLevel.Result) : ∀ pt ∈ topPoints b run, pt.block = b := by
   intro pt hpt
   cases run with
   | refused => cases hpt
@@ -2185,7 +2185,7 @@ theorem topPoints_block {b : Nat} (run : TopLevel.Run) : ∀ pt ∈ topPoints b 
     | some r => exact rootPoints_block _ pt
     | none => intro hpt; rcases List.mem_singleton.mp hpt with rfl; rfl
 
-theorem txPoints_block {b : Nat} (run : TransactionRun) : ∀ pt ∈ txPoints b run, pt.block = b := by
+theorem txPoints_block {b : Nat} (run : Transaction.Result) : ∀ pt ∈ txPoints b run, pt.block = b := by
   intro pt hpt
   unfold txPoints at hpt
   dsimp only at hpt
@@ -2205,7 +2205,7 @@ theorem txPoints_block {b : Nat} (run : TransactionRun) : ∀ pt ∈ txPoints b 
   · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt; rfl
 
 theorem opsPoints_block {b : Nat} :
-    ∀ (rs : List BodyOperationRun) (σ : State), ∀ pt ∈ opsPoints b σ rs, pt.block = b
+    ∀ (rs : List Body.OperationResult) (σ : State), ∀ pt ∈ opsPoints b σ rs, pt.block = b
   | [], _, pt, hpt => by cases hpt
   | r :: rs, σ, pt, hpt => by
     unfold opsPoints at hpt
@@ -2238,17 +2238,17 @@ least `k`: the points of block `i` all carry `i`, its tip carries `i + 1`. -/
 theorem blocks_flatMap_block (bs : List KeptBlock) :
     ∀ k : Nat,
       ((bs.zipIdx k).flatMap fun (kb, i) =>
-          opsPoints i kb.parent.state kb.run.operationRuns ++ [tipPoint (i + 1) kb.post.state]).Pairwise
+          opsPoints i kb.parent.state kb.run.operationResults ++ [tipPoint (i + 1) kb.post.state]).Pairwise
         (fun a b => a.block ≤ b.block) ∧
       ∀ pt ∈ (bs.zipIdx k).flatMap (fun (kb, i) =>
-          opsPoints i kb.parent.state kb.run.operationRuns ++ [tipPoint (i + 1) kb.post.state]), k ≤ pt.block := by
+          opsPoints i kb.parent.state kb.run.operationResults ++ [tipPoint (i + 1) kb.post.state]), k ≤ pt.block := by
   induction bs with
   | nil => intro k; exact ⟨List.Pairwise.nil, fun pt h => by cases h⟩
   | cons kb bs ih =>
     intro k
     obtain ⟨ihp, ihb⟩ := ih (k + 1)
     rw [List.zipIdx_cons, List.flatMap_cons]
-    have hseg : ∀ pt ∈ opsPoints k kb.parent.state kb.run.operationRuns ++ [tipPoint (k + 1) kb.post.state],
+    have hseg : ∀ pt ∈ opsPoints k kb.parent.state kb.run.operationResults ++ [tipPoint (k + 1) kb.post.state],
         k ≤ pt.block ∧ pt.block ≤ k + 1 := by
       intro pt hpt
       rcases List.mem_append.mp hpt with hpt | hpt

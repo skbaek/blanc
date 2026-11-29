@@ -134,7 +134,7 @@ theorem spawn_runs_code : SpawnRunsCodeStatement := by
   unfold step at hs
   rw [hop] at hs
   dsimp only at hs
-  cases he : HaltOp.run r.context r.state .stop with
+  cases he : HaltOp.step r.context r.state .stop with
   | error e => rw [he] at hs; cases hs
   | ok e => rw [he] at hs; cases hs
 
@@ -809,7 +809,7 @@ theorem prepare_static {input : TopLevel.Input} {message : Message} {checkpoint 
     · cases h
 
 /-- A top-level run's root runs under its input message's static flag. -/
-theorem run_root_static {input : TopLevel.Input} {run : TopLevel.Run} {root : Root}
+theorem run_root_static {input : TopLevel.Input} {run : TopLevel.Result} {root : Root}
     (accepted : TopLevel.run input = .ok run) (entry : run.enteredRoot = some root) :
     root.running.context.isStatic = input.message.context.isStatic := by
   unfold TopLevel.run at accepted
@@ -819,16 +819,16 @@ theorem run_root_static {input : TopLevel.Input} {run : TopLevel.Run} {root : Ro
   | frame message checkpoint refund =>
     have hstat := prepare_static hp
     simp only [TopLevel.Prepared.toPreparation, TopLevel.Preparation.run] at accepted
-    cases htop : Frame.runTopWithRoot ⟨message, checkpoint⟩ with
+    cases htop : Frame.runTop ⟨message, checkpoint⟩ with
     | error e => rw [htop] at accepted; cases accepted
     | ok top =>
       rw [htop] at accepted
       cases accepted
-      have hroot := Frame.runTopWithRoot_root htop
+      have hroot := Frame.runTop_root htop
       cases hr : top.root with
-      | none => simp only [TopLevel.Run.enteredRoot, hr, Option.map_none, reduceCtorEq] at entry
+      | none => simp only [TopLevel.Result.enteredRoot, hr, Option.map_none, reduceCtorEq] at entry
       | some running =>
-        simp only [TopLevel.Run.enteredRoot, hr, Option.map_some, Option.some.injEq] at entry
+        simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, Option.some.injEq] at entry
         subst entry
         rw [hr] at hroot
         cases he : enterWith ⟨message, checkpoint⟩ (Frame.mk message checkpoint).checkpoint with
@@ -842,12 +842,12 @@ theorem run_root_static {input : TopLevel.Input} {run : TopLevel.Run} {root : Ro
           exact hstat
 
 theorem stepRun_root_dynamic {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {rec : BodyOperationRun} {next : Jaune.Body.Prefix} {root : Root}
-    (h : Body.stepRun block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
+    {rec : Body.OperationResult} {next : Jaune.Body.Prefix} {root : Root}
+    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
     root.running.context.isStatic = false := by
   cases op with
   | transaction tx index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨⟨trun, bo⟩, htr, h⟩ := Except.bind_eq_ok h
     cases h
     rw [run_root_static (Transaction.run_messageRoots htr).1 hr]
@@ -856,7 +856,7 @@ theorem stepRun_root_dynamic {block : BlockContext} {q : Jaune.Body.Prefix} {op 
     obtain ⟨prepared, hp, htr⟩ := Except.bind_eq_ok htr
     obtain ⟨message, _, settled⟩ := Except.bind_eq_ok htr
     have hentry : trun.entry = prepared.input := by
-      unfold Transaction.settleRun at settled
+      unfold Transaction.settle at settled
       obtain ⟨_, _, settled⟩ := Except.bind_eq_ok settled
       cases settled
       rfl
@@ -865,28 +865,28 @@ theorem stepRun_root_dynamic {block : BlockContext} {q : Jaune.Body.Prefix} {op 
     obtain ⟨st, _, hp⟩ := Except.bind_eq_ok hp
     cases target : tx.type.to? <;> simp only [target, pure, Except.pure] at hp <;> cases hp <;> rfl
   | systemCall address data index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
     cases h
     have hsr' := Except.mapError_eq_ok_iff.mp hsr
-    unfold processSystemRun at hsr'
+    unfold SystemCall.run at hsr'
     obtain ⟨run, hrun, hsr'⟩ := Except.bind_eq_ok hsr'
     obtain ⟨_, _, hsr'⟩ := Except.bind_eq_ok hsr'
     cases hsr'
     rw [run_root_static hrun hr]
     rfl
   | requestCall type address index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
     cases h
-    unfold processCheckedSystemRun at hsr
+    unfold SystemCall.runChecked at hsr
     dsimp only at hsr
     split at hsr
     · cases hsr
     · obtain ⟨sr2, hsr2, hfin⟩ := Except.bind_eq_ok hsr
       have hsr3 := Except.mapError_eq_ok_iff.mp hsr2
-      unfold processSystemRun at hsr3
+      unfold SystemCall.run at hsr3
       obtain ⟨run, hrun, hsr3⟩ := Except.bind_eq_ok hsr3
       obtain ⟨_, _, hsr3⟩ := Except.bind_eq_ok hsr3
       cases hsr3
@@ -895,15 +895,15 @@ theorem stepRun_root_dynamic {block : BlockContext} {q : Jaune.Body.Prefix} {op 
       · cases hfin
         rw [run_root_static hrun hr]
         rfl
-  | withdrawals ws index => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | withdrawals ws index => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
   | depositRequests =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
-  | rewards c m cr => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
-  | buildAccessList => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | rewards c m cr => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
+  | buildAccessList => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
   | checkAccessListLimit =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
 
@@ -911,10 +911,10 @@ theorem stepRun_root_dynamic {block : BlockContext} {q : Jaune.Body.Prefix} {op 
 theorem roots_dynamic : RootsDynamicStatement := by
   intro kb root hmem
   have hex := kb.executed
-  unfold BlockRun.run at hex
+  unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
-  unfold BlockRun.roots at hmem
+  unfold Block.BodyRecord.roots at hmem
   rw [← Except.ok.inj hex] at hmem
   obtain ⟨rec, hrec, hroot⟩ := List.mem_filterMap.mp hmem
   obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec
@@ -953,7 +953,7 @@ theorem vd_rootPoints (b : Nat) {root : Root} (hroot : root.running.context.isSt
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hpt
     rcases hpt with rfl | rfl <;> cases hv
 
-theorem vd_topPoints (b : Nat) {run : TopLevel.Run}
+theorem vd_topPoints (b : Nat) {run : TopLevel.Result}
     (h : ∀ root, run.enteredRoot = some root → root.running.context.isStatic = false) :
     VisitsDynamic (topPoints b run) := by
   cases run with
@@ -965,10 +965,10 @@ theorem vd_topPoints (b : Nat) {run : TopLevel.Run}
     cases hr : top.root with
     | some r =>
       refine vd_rootPoints b (h _ ?_)
-      simp only [TopLevel.Run.enteredRoot, hr, Option.map_some]
+      simp only [TopLevel.Result.enteredRoot, hr, Option.map_some]
     | none => exact vd_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
 
-theorem vd_txPoints (b : Nat) {run : TransactionRun}
+theorem vd_txPoints (b : Nat) {run : Transaction.Result}
     (h : ∀ root, run.message.enteredRoot = some root → root.running.context.isStatic = false) :
     VisitsDynamic (txPoints b run) := by
   unfold txPoints
@@ -984,7 +984,7 @@ theorem vd_txPoints (b : Nat) {run : TransactionRun}
   · exact vd_of_none fun pt hpt => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt; rfl
 
 theorem vd_opsPoints (b : Nat) :
-    ∀ (rs : List BodyOperationRun) (σ : State),
+    ∀ (rs : List Body.OperationResult) (σ : State),
       (∀ op ∈ rs, ∀ root, op.enteredRoot = some root → root.running.context.isStatic = false) →
         VisitsDynamic (opsPoints b σ rs)
   | [], _, _ => by rw [opsPoints]; exact vd_of_none fun pt hpt => nomatch hpt

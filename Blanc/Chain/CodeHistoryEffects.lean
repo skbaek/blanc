@@ -98,7 +98,7 @@ theorem map_ok_source {ε α β : Type} {x : Except ε α} {f : α → β} {y : 
 the reported deletion set. The initial account has nonempty nondesignating code and an empty
 deletion obligation for this address. Only entered visits at its storage recipient require the
 opcode exclusion. -/
-theorem topLevel_settlement_code_noDeletion {input : TopLevel.Input} {run : TopLevel.Run}
+theorem topLevel_settlement_code_noDeletion {input : TopLevel.Input} {run : TopLevel.Result}
     {a : Address} {code : ByteArray}
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hn : input.message.context.block.rules.stateGas = none) (hin : InputCodeOK input)
@@ -120,11 +120,11 @@ theorem topLevel_settlement_code_noDeletion {input : TopLevel.Input} {run : TopL
     obtain ⟨hck, -, hdeposit, hb⟩ := prepare_code_noStateGas hsize hnd hn hin hc hp
     have hnc : m.context.block.rules.stateGas = none := by rw [hb]; exact hn
     have hcd : a ∉ cp.selfDestructs := fun ha => hd ((prepare_deletions_noStateGas hn hp) ▸ ha)
-    change f.runTopWithRoot.map (.frame f refund) = .ok run at h
+    change f.runTop.map (.frame f refund) = .ok run at h
     obtain ⟨top, htop, rfl⟩ := map_ok_source h
     cases hr : top.root with
     | none =>
-      have he := Frame.runTopWithRoot_root htop
+      have he := Frame.runTop_root htop
       rw [hr] at he
       cases henter : enterWith f cp with
       | run r => rw [henter] at he; cases he
@@ -133,20 +133,20 @@ theorem topLevel_settlement_code_noDeletion {input : TopLevel.Input} {run : TopL
         rw [henter] at htop
         obtain ⟨result, hresult, rfl⟩ := map_ok_source htop
         cases result with
-        | halt | revert => simp only [TopLevel.Run.settlement, hn]; exact ⟨hck, Std.HashSet.not_mem_emptyWithCapacity⟩
+        | halt | revert => simp only [TopLevel.Result.settlement, hn]; exact ⟨hck, Std.HashSet.not_mem_emptyWithCapacity⟩
         | success =>
           rw [hresult] at henter
-          simp only [TopLevel.Run.settlement, hn]
+          simp only [TopLevel.Result.settlement, hn]
           exact ⟨enterWith_done_code hsize hck hdeposit henter,
             fun ha => hcd (enterWith_done_success_deletions hnc henter ▸ ha)⟩
     | some running =>
       let root := Root.ofEntry f running
-      have hroot : (TopLevel.Run.frame f refund top).enteredRoot = some root := by
-        simp only [TopLevel.Run.enteredRoot, hr, Option.map_some, root]
+      have hroot : (TopLevel.Result.frame f refund top).enteredRoot = some root := by
+        simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, root]
       have hcode := topLevel_root_code_noStateGas hsize hnd hn hin hc accepted hroot
-      have hsettle := Frame.runTopWithRoot_settled htop hr
+      have hsettle := Frame.runTop_settled htop hr
       have hentry : enterWith f cp = .run running := by
-        have he := Frame.runTopWithRoot_root htop
+        have he := Frame.runTop_root htop
         rw [hr] at he
         cases henter : enterWith f cp with
         | done x => rw [henter] at he; cases he
@@ -167,11 +167,11 @@ theorem topLevel_settlement_code_noDeletion {input : TopLevel.Input} {run : TopL
       rw [hsettle] at hworld
       cases ht : top.result with
       | halt | revert =>
-        simp only [TopLevel.Run.settlement, hn, ht]
+        simp only [TopLevel.Result.settlement, hn, ht]
         rw [ht] at hworld
         exact ⟨hworld, Std.HashSet.not_mem_emptyWithCapacity⟩
       | success out gas meter world sub trail =>
-        simp only [TopLevel.Run.settlement, hn, ht]
+        simp only [TopLevel.Result.settlement, hn, ht]
         change root.outcome >>= settle root.frame = _ at hsettle
         rw [ht] at hsettle
         obtain ⟨e, he, hs⟩ := Except.bind_eq_ok hsettle

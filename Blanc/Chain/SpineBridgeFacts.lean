@@ -451,7 +451,7 @@ theorem vir_rootPoints (b : Nat) (root : Root) : VisitsInRoots (rootPoints b roo
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with rfl | rfl <;> cases hv
 
-theorem vir_topPoints (b : Nat) (run : TopLevel.Run) : VisitsInRoots (topPoints b run) := by
+theorem vir_topPoints (b : Nat) (run : TopLevel.Result) : VisitsInRoots (topPoints b run) := by
   cases run with
   | refused => exact vir_nil
   | frame f refund top =>
@@ -461,7 +461,7 @@ theorem vir_topPoints (b : Nat) (run : TopLevel.Run) : VisitsInRoots (topPoints 
     | some r => exact vir_rootPoints b _
     | none => exact vir_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
 
-theorem vir_txPoints (b : Nat) (run : TransactionRun) : VisitsInRoots (txPoints b run) := by
+theorem vir_txPoints (b : Nat) (run : Transaction.Result) : VisitsInRoots (txPoints b run) := by
   unfold txPoints
   dsimp only
   refine vir_cons_none rfl (vir_cons_none rfl ?_)
@@ -475,7 +475,7 @@ theorem vir_txPoints (b : Nat) (run : TransactionRun) : VisitsInRoots (txPoints 
   · exact vir_of_none fun pt hpt => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt; rfl
 
 theorem vir_opsPoints (b : Nat) :
-    ∀ (rs : List BodyOperationRun) (σ : State), VisitsInRoots (opsPoints b σ rs)
+    ∀ (rs : List Body.OperationResult) (σ : State), VisitsInRoots (opsPoints b σ rs)
   | [], _ => by rw [opsPoints]; exact vir_nil
   | r :: rs, σ => by
     rw [opsPoints]

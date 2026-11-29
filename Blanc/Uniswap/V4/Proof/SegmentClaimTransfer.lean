@@ -12,8 +12,8 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4.PoolManager
 
 private theorem haltRun_return_world {ctx : CallContext} {s st : Frame.State} {out : Bytes}
-    (h : HaltOp.run ctx s .return_ = .ok (.finished out st)) : st.world = s.world := by
-  simp only [HaltOp.run, Frame.Exit.catchHalt, bind, Except.bind, Frame.State.popToNat,
+    (h : HaltOp.step ctx s .return_ = .ok (.finished out st)) : st.world = s.world := by
+  simp only [HaltOp.step, Frame.Exit.catchHalt, bind, Except.bind, Frame.State.popToNat,
     Frame.State.liftMachineValue, Frame.State.chargeGas, Frame.State.liftMachine,
     Frame.State.withMachine, pure, Except.pure] at h
   cases h1 : s.machine.popToNat <;> simp only [h1, Except.ok.injEq, reduceCtorEq] at h

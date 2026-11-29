@@ -79,7 +79,7 @@ theorem withdrawals_etherTrace (a : Address) (code : ByteArray) (cut b : Nat)
   rw [scanl_getLast] at hs
   exact hs
 
-private theorem txTipDelete_get {b : Nat} {run : TransactionRun} {i : Nat} {p : Point}
+private theorem txTipDelete_get {b : Nat} {run : Transaction.Result} {i : Nat} {p : Point}
     (h : (settlementPoint b (txTipState run) (txDeleting run) :: txDeletionPoints b run)[i]? = some p) :
     ∃ s, (txDeletionScan run)[i]? = some s ∧ p = settlementPoint b s ((txDeleting run).drop i) := by
   cases i with
@@ -91,7 +91,7 @@ private theorem txTipDelete_get {b : Nat} {run : TransactionRun} {i : Nat} {p : 
     exact txDeletionPoints_get h
 
 private theorem txTipDelete_etherTrace (a : Address) (code : ByteArray) (cut b : Nat)
-    (run : TransactionRun) (hs : code.size ≠ 0)
+    (run : Transaction.Result) (hs : code.size ≠ 0)
     (hn : run.entry.message.context.block.rules.stateGas = none)
     (hbound : cut ≤ b → TxBound B run) :
     EtherOuterTrace a code cut (txRefundState run) (txDeletedState run)
@@ -121,7 +121,7 @@ private theorem txTipDelete_etherTrace (a : Address) (code : ByteArray) (cut b :
 
 /-- The actual message settlement, refund, tip, deletion and sweep points of a transaction. -/
 theorem txSettlement_etherTrace {block : BlockContext} {s : State} {outcome : BlockOutput}
-    {tx : Jaune.Transaction} {index : Nat} {run : TransactionRun} {bout : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {bout : BlockOutput}
     (a : Address) (code : ByteArray) (cut b : Nat) (hc : code.size ≠ 0)
     (hn : block.rules.stateGas = none)
     (h : Transaction.run block s outcome tx index = .ok (run, bout))

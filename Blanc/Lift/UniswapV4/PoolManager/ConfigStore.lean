@@ -47,7 +47,7 @@ private theorem config_store_stack {ctx : CallContext} {s s' : Frame.State}
     (run : NextOp.Run ctx s (.plain .sstore) s') :
     ∃ key val rest, s.stack = key :: val :: rest := by
   obtain ⟨_, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftStore] at h
+  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftStore] at h
   split at h
   · cases h
   · rename_i m touch hrow
@@ -124,7 +124,7 @@ private theorem config_run_words {slot : U256} {targets : Nat → Bool} {T : Fra
   | @last st op exit h =>
     cases op with
     | stop =>
-      simp only [HaltOp.run, Except.ok.injEq] at h
+      simp only [HaltOp.step, Except.ok.injEq] at h
       subst exit
       exact .refl _ _
     | revert =>

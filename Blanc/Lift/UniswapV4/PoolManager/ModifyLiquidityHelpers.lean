@@ -805,7 +805,7 @@ private theorem word_next_returnData {ctx : CallContext} {s s' : Frame.State} {o
     (hrun : NextOp.Run ctx s (.plain op) s') :
     s'.machine.returnData = s.machine.returnData := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun hrun)
-  simp only [PlainOp.run, PlainOp.runCore, hf, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, hf, Family.step] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   obtain ⟨_, _, _, _, _, _, _, _, hrd⟩ := WordRow.step_ok hm
   exact hrd
@@ -815,7 +815,7 @@ private theorem memory_next_returnData {ctx : CallContext} {s s' : Frame.State} 
     (hrun : NextOp.Run ctx s (.plain op) s') :
     s'.machine.returnData = s.machine.returnData := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun hrun)
-  simp only [PlainOp.run, PlainOp.runCore, hf, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, hf, Family.step] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   obtain ⟨_, _, _, _, _, _, _, _, _, hrd⟩ := MemoryRow.step_ok hm
   exact hrd
@@ -837,7 +837,7 @@ private theorem shuffle_next_returnData {ctx : CallContext} {s s' : Frame.State}
     (hrun : NextOp.Run ctx s (.plain op) s') :
     s'.machine.returnData = s.machine.returnData := by
   obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun hrun)
-  simp only [PlainOp.run, PlainOp.runCore, hf, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, hf, Family.step] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   obtain ⟨_, _, _, _, _, _, _, rfl⟩ := ShuffleRow.step_ok hm
   rfl

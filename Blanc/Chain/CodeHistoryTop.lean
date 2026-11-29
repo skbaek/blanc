@@ -133,7 +133,7 @@ theorem enterWith_keeps_code {a : Address} {code : ByteArray} {f : Frame}
 /-- Top-level interpreter entry takes the prepared message's context. A transfer keeps nonempty
 code and a creation's setup affects only its own recipient. -/
 theorem topLevel_root_code_noStateGas {a : Address} {code : ByteArray}
-    {input : TopLevel.Input} {run : TopLevel.Run} {root : Root}
+    {input : TopLevel.Input} {run : TopLevel.Result} {root : Root}
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hn : input.message.context.block.rules.stateGas = none) (hin : InputCodeOK input)
     (hcode : input.checkpoint.world.state.getCode a = code)
@@ -146,16 +146,16 @@ theorem topLevel_root_code_noStateGas {a : Address} {code : ByteArray}
   | frame message checkpoint refund =>
     obtain ⟨hck, hmsg, hdep, hb⟩ := prepare_code_noStateGas hsize hnd hn hin hcode hp
     simp only [TopLevel.Prepared.toPreparation, TopLevel.Preparation.run] at accepted
-    cases htop : Frame.runTopWithRoot ⟨message, checkpoint⟩ with
+    cases htop : Frame.runTop ⟨message, checkpoint⟩ with
     | error e => rw [htop] at accepted; cases accepted
     | ok top =>
       rw [htop] at accepted
       cases accepted
-      have hroot := Frame.runTopWithRoot_root htop
+      have hroot := Frame.runTop_root htop
       cases hr : top.root with
-      | none => simp only [TopLevel.Run.enteredRoot, hr, Option.map_none, reduceCtorEq] at entry
+      | none => simp only [TopLevel.Result.enteredRoot, hr, Option.map_none, reduceCtorEq] at entry
       | some running =>
-        simp only [TopLevel.Run.enteredRoot, hr, Option.map_some, Option.some.injEq] at entry
+        simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, Option.some.injEq] at entry
         subst root
         rw [hr] at hroot
         cases he : enterWith ⟨message, checkpoint⟩ checkpoint with
@@ -215,12 +215,12 @@ theorem transaction_prepare_code {block : BlockContext} {state : State}
   · exact ⟨fun _ => ⟨rfl, rfl⟩, rfl, hpaid⟩
 
 private theorem systemRun_root_code {block : BlockContext} {state : State} {target a : Address}
-    {inputData : Bytes} {sr : SystemRun} {root : Root} {code : ByteArray}
+    {inputData : Bytes} {sr : SystemCall.Result} {root : Root} {code : ByteArray}
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code) (hn : block.rules.stateGas = none)
     (hcode : state.getCode a = code)
-    (h : processSystemRun block state target (state.getCode target) inputData = .ok sr)
+    (h : SystemCall.run block state target (state.getCode target) inputData = .ok sr)
     (hr : sr.message.enteredRoot = some root) : RootCodeAt root a code := by
-  unfold processSystemRun at h
+  unfold SystemCall.run at h
   obtain ⟨run, hrun, h⟩ := Except.bind_eq_ok h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   cases h
@@ -234,14 +234,14 @@ private theorem systemRun_root_code {block : BlockContext} {state : State} {targ
 /-- Every actual top-level interpreter root selected by a body operation inherits nonempty
 contract code from the operation's starting world, and runs it if its recipient is the account. -/
 theorem stepRun_root_code {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {rec : BodyOperationRun} {next : Jaune.Body.Prefix} {root : Root} {a : Address} {code : ByteArray}
+    {rec : Body.OperationResult} {next : Jaune.Body.Prefix} {root : Root} {a : Address} {code : ByteArray}
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code) (hn : block.rules.stateGas = none)
     (hcode : q.state.getCode a = code)
-    (h : Body.stepRun block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
+    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
     RootCodeAt root a code := by
   cases op with
   | transaction tx index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨⟨trun, bout⟩, htr, h⟩ := Except.bind_eq_ok h
     cases h
     unfold Transaction.run at htr
@@ -249,21 +249,21 @@ theorem stepRun_root_code {block : BlockContext} {q : Jaune.Body.Prefix} {op : B
     obtain ⟨prepared, hp, htr⟩ := Except.bind_eq_ok htr
     obtain ⟨message, hm, settled⟩ := Except.bind_eq_ok htr
     obtain ⟨hin, hb, hc⟩ := transaction_prepare_code hsize hcode hp
-    unfold Transaction.settleRun at settled
+    unfold Transaction.settle at settled
     obtain ⟨_, _, settled⟩ := Except.bind_eq_ok settled
     cases settled
     exact topLevel_root_code_noStateGas hsize hnd (by rw [hb]; exact hn) hin hc (Except.mapError_eq_ok_iff.mp hm) hr
   | systemCall address data index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
     cases h
     exact systemRun_root_code hsize hnd hn hcode (Except.mapError_eq_ok_iff.mp hsr) hr
   | requestCall type address index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
     cases h
-    unfold processCheckedSystemRun at hsr
+    unfold SystemCall.runChecked at hsr
     dsimp only at hsr
     split at hsr
     · cases hsr
@@ -272,15 +272,15 @@ theorem stepRun_root_code {block : BlockContext} {q : Jaune.Body.Prefix} {op : B
       · cases hsr
       · cases hsr
         exact systemRun_root_code hsize hnd hn hcode (Except.mapError_eq_ok_iff.mp hactual) hr
-  | withdrawals ws index => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | withdrawals ws index => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
   | depositRequests =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
-  | rewards c m cr => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
-  | buildAccessList => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | rewards c m cr => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
+  | buildAccessList => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
   | checkAccessListLimit =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
 

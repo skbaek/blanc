@@ -110,7 +110,7 @@ theorem VisitOf.of_frames {T n : Frame.Run.Node} (hn : n ∈ Frame.Run.frames T.
 every lifted step located in its root's run.** Any frame of any root of any block, at any depth,
 that runs certified code and stops. -/
 theorem kept_frame_lift_in {cfg : ChainConfig} {start post : BlockChain}
-    {blocks : List KeptBlock} (history : KeptHistory cfg start blocks post) {block : KeptBlock}
+    {blocks : List KeptBlock} (history : IsHistory cfg start blocks post) {block : KeptBlock}
     (hb : block ∈ blocks) {root : Root} (hr : root ∈ block.run.roots) {n : Frame.Run.Node}
     (hn : n ∈ Frame.Run.frames root.run)
     {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
@@ -119,7 +119,7 @@ theorem kept_frame_lift_in {cfg : ChainConfig} {start post : BlockChain}
     (hstops : Stops ex) :
     SProg.RunP (StepIn ⟨root.running, root.outcome, root.run⟩) c.prog n.start.context
       n.start.state ex := by
-  have entered := KeptHistory.frames_entered history hb hr hn
+  have entered := IsHistory.frames_entered history hb hr hn
   have hloc : VisitOf ⟨root.running, root.outcome, root.run⟩ n := VisitOf.of_frames hn
   rcases n with ⟨st, out, t⟩
   simp only at hex hcode entered hloc hlaw ⊢
@@ -132,18 +132,18 @@ theorem StepIn.kept_call {blocks : List KeptBlock} {block : KeptBlock} (hb : blo
     {root : Root} (hr : root ∈ block.run.roots) {ctx : CallContext} {s s' : Frame.State}
     {n : NextOp} (h : StepIn ⟨root.running, root.outcome, root.run⟩ ctx s n s') :
     (∃ pc pc', NextOp.step ⟨pc, ctx, s⟩ n = .next pc' s') ∨
-      ∃ call ∈ KeptHistory.calls blocks, call.site.node.start.context = ctx ∧
+      ∃ call ∈ IsHistory.calls blocks, call.site.node.start.context = ctx ∧
         call.site.node.start.state = s ∧
         ∃ pending pc', NextOp.step call.site.node.start n = .spawn call.child pending pc' ∧
           resumeCaller ctx.block.rules call.child pending call.result = .ok s' := by
   rcases h.next_or_call with h | ⟨call, hc, rest⟩
   · exact .inl h
-  · exact .inr ⟨call, KeptHistory.mem_calls.mpr ⟨block, hb, root, hr, hc⟩, rest⟩
+  · exact .inr ⟨call, IsHistory.mem_calls.mpr ⟨block, hb, root, hr, hc⟩, rest⟩
 
 /-- **A frame of a kept history running certified code is a run of the certified program**, and
 it is the history's root frame or the run of one of the history's calls. -/
 theorem kept_frame_lift {cfg : ChainConfig} {start post : BlockChain} {blocks : List KeptBlock}
-    (history : KeptHistory cfg start blocks post) {block : KeptBlock} (hb : block ∈ blocks)
+    (history : IsHistory cfg start blocks post) {block : KeptBlock} (hb : block ∈ blocks)
     {root : Root} (hr : root ∈ block.run.roots) {n : Frame.Run.Node}
     (hn : n ∈ Frame.Run.frames root.run)
     {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
@@ -152,12 +152,12 @@ theorem kept_frame_lift {cfg : ChainConfig} {start post : BlockChain} {blocks : 
     (hstops : Stops ex) :
     SProg.Run c.prog n.start.context n.start.state ex ∧
       (n = ⟨root.running, root.outcome, root.run⟩ ∨
-        ∃ call ∈ KeptHistory.calls blocks, call.ran = some n) := by
+        ∃ call ∈ IsHistory.calls blocks, call.ran = some n) := by
   refine ⟨(kept_frame_lift_in history hb hr hn hc hlaw hcode hex hstops).mono StepIn.run, ?_⟩
   rw [Frame.Run.frames_eq_calls] at hn
   rcases List.mem_cons.mp hn with h | h
   · exact .inl h
   · obtain ⟨call, hcall, hran⟩ := List.mem_filterMap.mp h
-    exact .inr ⟨call, KeptHistory.mem_calls.mpr ⟨block, hb, root, hr, hcall⟩, hran⟩
+    exact .inr ⟨call, IsHistory.mem_calls.mpr ⟨block, hb, root, hr, hcall⟩, hran⟩
 
 end Blanc.Lift

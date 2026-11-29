@@ -11,7 +11,7 @@ namespace Blanc.V4.Proof.Owed
 open Jaune Blanc.Chain
 
 private theorem transaction_etherTrace {block : BlockContext} {s : State} {tx : Jaune.Transaction}
-    {bout bo : BlockOutput} {index : Nat} {run : TransactionRun} (a : Address) (code : ByteArray)
+    {bout bo : BlockOutput} {index : Nat} {run : Transaction.Result} (a : Address) (code : ByteArray)
     (cut b : Nat) (hsize : 23 < code.size) (hn : block.rules.stateGas = none)
     (h : Transaction.run block s bout tx index = .ok (run, bo))
     (hB : cut ≤ b → totalEther s < 2 ^ 256) :
@@ -21,7 +21,7 @@ private theorem transaction_etherTrace {block : BlockContext} {s : State} {tx : 
   obtain ⟨admitted, had, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨prepared, hp, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨msg, hm, hex⟩ := Except.bind_eq_ok hex
-  unfold Transaction.settleRun at hex
+  unfold Transaction.settle at hex
   obtain ⟨_, _, hex⟩ := Except.bind_eq_ok hex
   have he : run.entry = prepared.input := by cases hex; rfl
   have htop : TopLevel.run run.entry = .ok run.message := by
@@ -63,14 +63,14 @@ private theorem transaction_etherTrace {block : BlockContext} {s : State} {tx : 
   exact hinitial.append (hcheckpoint.append (hmessage.append hsettled))
 
 private theorem system_etherTrace {block : BlockContext} {s : State} {target : Address}
-    {codeIn : ByteArray} {data : Bytes} {run : SystemRun} (a : Address) (code : ByteArray)
+    {codeIn : ByteArray} {data : Bytes} {run : SystemCall.Result} (a : Address) (code : ByteArray)
     (cut b : Nat) (hsize : 23 < code.size) (hn : block.rules.stateGas = none)
     (hsys : systemAddress ≠ a)
-    (h : processSystemRun block s target codeIn data = .ok run)
+    (h : SystemCall.run block s target codeIn data = .ok run)
     (hB : cut ≤ b → totalEther s < 2 ^ 256) :
     EtherOuterTrace a code cut s run.settlement.state (sysPoints b run) := by
   have hex := h
-  unfold processSystemRun at hex
+  unfold SystemCall.run at hex
   obtain ⟨msg, hm, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨_, _, hex⟩ := Except.bind_eq_ok hex
   have he : run.input = TopLevel.systemInput block s target codeIn data := by cases hex; rfl
@@ -87,7 +87,7 @@ private theorem system_etherTrace {block : BlockContext} {s : State} {target : A
   have hmsg := top_etherTrace a code cut b hsize hnr hcaller hvalue (fun hc => hby.symm ▸ hB hc) htop
   exact hcheckpoint.append hmsg
 
-private theorem record_etherTrace {block : BlockContext} {s : State} {rec : BodyOperationRun}
+private theorem record_etherTrace {block : BlockContext} {s : State} {rec : Body.OperationResult}
     (a : Address) (code : ByteArray) (cut b : Nat) (hsize : 23 < code.size) (hsys : systemAddress ≠ a)
     (hn : block.rules.stateGas = none) (hrec : RecValid block s rec)
     (hB : cut ≤ b → totalEther s + recW rec < 2 ^ 256) :
@@ -108,7 +108,7 @@ private theorem record_etherTrace {block : BlockContext} {s : State} {rec : Body
 
 private theorem records_etherTrace {block : BlockContext} (a : Address) (code : ByteArray)
     (cut b : Nat) (hsize : 23 < code.size) (hsys : systemAddress ≠ a) (hn : block.rules.stateGas = none)
-    (records : List BodyOperationRun) (s t : State) (h : Threaded block s records t)
+    (records : List Body.OperationResult) (s t : State) (h : Threaded block s records t)
     (hB : cut ≤ b → totalEther s + (records.map recW).sum < 2 ^ 256) :
     EtherOuterTrace a code cut s t (opsPoints b s records) := by
   induction records generalizing s with
@@ -130,7 +130,7 @@ private theorem records_etherTrace {block : BlockContext} (a : Address) (code : 
     exact (record_etherTrace a code cut b hsize hsys hn hrec hrecB).append (ih _ htail htailB)
 
 private def blockEtherPoints (x : KeptBlock × Nat) : List Point :=
-  opsPoints x.2 x.1.parent.state x.1.run.operationRuns ++ [tipPoint (x.2 + 1) x.1.post.state]
+  opsPoints x.2 x.1.parent.state x.1.run.operationResults ++ [tipPoint (x.2 + 1) x.1.post.state]
 
 private theorem block_etherTrace (a : Address) (code : ByteArray) (cut b : Nat)
     (hsize : 23 < code.size) (hsys : systemAddress ≠ a) (kb : KeptBlock) (hf : kb.fork ∈ forks)
@@ -138,7 +138,7 @@ private theorem block_etherTrace (a : Address) (code : ByteArray) (cut b : Nat)
     EtherOuterTrace a code cut kb.parent.state kb.post.state (blockEtherPoints (kb, b)) := by
   obtain ⟨hn, hpow⟩ := forks_rules hf
   have hex := kb.executed
-  unfold BlockRun.run at hex
+  unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, _, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨records, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
   have hr := (Except.ok.inj hex).symm
@@ -162,7 +162,7 @@ private theorem block_etherTrace (a : Address) (code : ByteArray) (cut b : Nat)
 
 private theorem keptHistory_etherTrace {cfg : ChainConfig} {start final : BlockChain} {blocks : List KeptBlock}
     (a : Address) (code : ByteArray) (cut : Nat) (hsize : 23 < code.size) (hsys : systemAddress ≠ a)
-    (h : KeptHistory cfg start blocks final) (covered : ∀ kb ∈ blocks, kb.fork ∈ forks)
+    (h : IsHistory cfg start blocks final) (covered : ∀ kb ∈ blocks, kb.fork ∈ forks)
     (hB : ∀ (i : Nat) (hi : i < blocks.length), cut ≤ i →
       totalEther blocks[i].parent.state + withdrawalTotal blocks[i].block.withdrawals < 2 ^ 256) :
     EtherOuterTrace a code cut start.state final.state (blocks.zipIdx.flatMap blockEtherPoints) := by

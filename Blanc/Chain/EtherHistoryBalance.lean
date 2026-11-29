@@ -88,7 +88,7 @@ private theorem bal_addBalance_ne {s : State} {a recipient : Address} {v : U256}
   rw [setBalance_balance, ite_eq_right hne]
 
 /-- An accepted transaction's exact refund cannot lower a balance. -/
-theorem TxBound.refund_balance_mono {B : Nat} {run : TransactionRun} (h : TxBound B run) (a : Address) :
+theorem TxBound.refund_balance_mono {B : Nat} {run : Transaction.Result} (h : TxBound B run) (a : Address) :
     bal (run.message.settlement run.entry).state a ≤ bal (refundState run) a := by
   by_cases ha : run.sender = a
   · rw [← ha, h.refund.2]
@@ -96,7 +96,7 @@ theorem TxBound.refund_balance_mono {B : Nat} {run : TransactionRun} (h : TxBoun
   · rw [refundState, bal_addBalance_ne ha]
 
 /-- An accepted transaction's exact tip cannot lower a balance. -/
-theorem TxBound.tip_balance_mono {B : Nat} {run : TransactionRun} (h : TxBound B run) (a : Address) :
+theorem TxBound.tip_balance_mono {B : Nat} {run : Transaction.Result} (h : TxBound B run) (a : Address) :
     bal (refundState run) a ≤ bal (tipState run) a := by
   by_cases ha : run.entry.message.context.block.coinbase = a
   · rw [← ha, h.tip.2]

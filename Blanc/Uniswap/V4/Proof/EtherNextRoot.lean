@@ -165,19 +165,19 @@ private theorem topEntry_etherMove {a : Address} {f : Frame} {root : Root} {b : 
     simp only [hq hm, and_self, ↓reduceIte, Nat.zero_add, hctx]
     rw [hin, Nat.add_comm]
 
-private theorem entryDone_etherMove {a : Address} {f : Frame} {b : Nat} {top : Frame.TopRun}
-    (htop : f.runTopWithRoot = .ok top) (he : top.root = none) (hf : top.result.failed = false)
+private theorem entryDone_etherMove {a : Address} {f : Frame} {b : Nat} {top : Frame.TopResult}
+    (htop : f.runTop = .ok top) (he : top.root = none) (hf : top.result.failed = false)
     (hcaller : f.message.context.caller ≠ a)
     (hpay : f.message.transfersValue = false → f.message.context.value = 0)
     (hB : totalEther f.enteredWorld.state < 2 ^ 256) :
     EtherMove a {world := f.checkpoint.world, block := b}
       {world := resultWorld f top.result, block := b, restored := top.result.failed} := by
-  have ht := Frame.runTopWithRoot_root htop
+  have ht := Frame.runTop_root htop
   rw [he] at ht
   cases hen : enterWith f f.checkpoint with
   | run r => rw [hen] at ht; cases ht
   | done res =>
-    unfold Frame.runTopWithRoot at htop
+    unfold Frame.runTop at htop
     rw [hen] at htop
     obtain ⟨result, hr, hf'⟩ := map_ok_source htop
     cases hf'
@@ -197,7 +197,7 @@ private theorem entryDone_etherMove {a : Address} {f : Frame} {b : Nat} {top : F
 
 /-- The actual top-level message records preparation, the root entry or immediate result,
 and the raw and settled exit. Each possible payer is justified by the operation's input. -/
-theorem top_etherTrace {input : TopLevel.Input} {run : TopLevel.Run} (a : Address) (code : ByteArray)
+theorem top_etherTrace {input : TopLevel.Input} {run : TopLevel.Result} (a : Address) (code : ByteArray)
     (cut b : Nat) (hsize : 23 < code.size)
     (hn : input.message.context.block.rules.stateGas = none)
     (hcaller : input.checkpoint.world.state.getCode a = code → input.message.context.caller ≠ a)
@@ -241,8 +241,8 @@ theorem top_etherTrace {input : TopLevel.Input} {run : TopLevel.Run} (a : Addres
         exact ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, (topSettlement_state input f refund top).symm⟩
     | some r =>
       let root := Root.ofEntry f r
-      have hent : (TopLevel.Run.frame f refund top).enteredRoot = some root := by
-        simp only [TopLevel.Run.enteredRoot, hr, Option.map_some, root]
+      have hent : (TopLevel.Result.frame f refund top).enteredRoot = some root := by
+        simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, root]
       obtain ⟨_, hen⟩ := topLevel_root_prepared h hent
       obtain ⟨hctx, hnr⟩ := topLevel_root_context hn h hent
       refine ⟨?_, hfirst, ?_, fun h => (hnonempty h).elim⟩
@@ -260,7 +260,7 @@ theorem top_etherTrace {input : TopLevel.Input} {run : TopLevel.Run} (a : Addres
         simp only [topPoints, hr, rootPoints_eq, ← List.cons_append, List.getLast?_append,
           List.getLast?_cons_cons, List.getLast?_singleton, Option.some_or, Option.some.injEq] at hp'
         subst p
-        have hset : root.settled = .ok top.result := Frame.runTopWithRoot_settled htop hr
+        have hset : root.settled = .ok top.result := Frame.runTop_settled htop hr
         refine ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
         change (settledWorld root).state = _
         unfold settledWorld

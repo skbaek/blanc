@@ -60,7 +60,7 @@ theorem next_sload_eq {r : Frame.Running} {pc' : Nat} {s' : Frame.State}
     have hs_next := Except.ok.inj hs
     simp only [NextOp.step] at hs_next
     obtain ⟨hrun, -⟩ := ofHalt_next hs_next
-    simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run,
+    simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
       Frame.State.liftStore] at hrun
     split at hrun
     · cases hrun
@@ -97,7 +97,7 @@ theorem next_sload_eq {r : Frame.Running} {pc' : Nat} {s' : Frame.State}
           (R := fun st _ => (st.get a).storage.get k = (r.state.world.state.get a).storage.get k)
           r.pc r.context rfl j
         have hs_eq := Except.ok.inj hs
-        unfold JumpOp.run at hs_eq
+        unfold JumpOp.step at hs_eq
         split at hs_eq
         · cases hs_eq
         · rename_i pc s he
@@ -147,7 +147,7 @@ theorem next_sload_eq {r : Frame.Running} {pc' : Nat} {s' : Frame.State}
         | plain op =>
           have hop : op ≠ .sstore := fun he => hss (by rw [hgo, he])
           obtain ⟨hok, -⟩ := ofHalt_next hs_next
-          simp only [PlainOp.run, PlainOp.runCore] at hok
+          simp only [PlainOp.step, PlainOp.stepCore] at hok
           cases hfam : PlainOp.family op with
           | word row =>
             rw [hfam] at hok; obtain ⟨m, -, rfl⟩ := liftMachine_ok hok; rfl
@@ -174,7 +174,7 @@ theorem next_sload_eq {r : Frame.Running} {pc' : Nat} {s' : Frame.State}
             | persistent => exact absurd (plainOp_family_persistent hfam) hop
             | transient =>
               rw [hfam] at hok
-              simp only [Family.run, Frame.State.liftStore] at hok
+              simp only [Family.step, Frame.State.liftStore] at hok
               split at hok
               · cases hok
               · rename_i m touch ht

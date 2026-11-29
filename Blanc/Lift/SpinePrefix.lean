@@ -294,7 +294,7 @@ theorem parentNext_nextOp {nd nx : Frame.Run.Node} {n : NextOp}
 theorem parentNext_jumpOp {nd nx : Frame.Run.Node} {j : JumpOp}
     (hop : nd.start.context.code.getOp nd.start.pc = some (.jump j))
     (hpn : nd.parentNext = some nx) :
-    ∃ r', JumpOp.run nd.start j = .ok r' ∧ r'.pc = nx.start.pc ∧ r'.state = nx.start.state := by
+    ∃ r', JumpOp.step nd.start j = .ok r' ∧ r'.pc = nx.start.pc ∧ r'.state = nx.start.state := by
   have hs := step_of_jumpOp hop
   rcases nd with ⟨r, out, t⟩
   cases t with
@@ -324,7 +324,7 @@ theorem parentNext_halt {nd : Frame.Run.Node} {l : HaltOp}
   · rfl
   · have hs := step_of_halt (r := nd.start) hop
     rcases parentNext_step hpn with h | ⟨c, p, h⟩ <;> rw [hs] at h <;>
-      cases hh : HaltOp.run nd.start.context nd.start.state l <;> rw [hh] at h <;> cases h
+      cases hh : HaltOp.step nd.start.context nd.start.state l <;> rw [hh] at h <;> cases h
 
 /-- A node at an undecodable byte is the last of its frame. -/
 theorem parentNext_undefined {nd : Frame.Run.Node}
@@ -898,7 +898,7 @@ theorem walk_jump {Q : Nat → Prop} {ctx : CallContext} {nd : Frame.Run.Node} {
     {j : JumpOp} (hctx : nd.start.context = ctx) (hpc : nd.start.pc = pc)
     (hop : ctx.code.getOp pc = some (.jump j)) (hQ : Q pc)
     (k : ∀ (nx : Frame.Run.Node) (r' : Frame.Running), nx.start.context = ctx →
-      JumpOp.run nd.start j = .ok r' → r'.pc = nx.start.pc → r'.state = nx.start.state →
+      JumpOp.step nd.start j = .ok r' → r'.pc = nx.start.pc → r'.state = nx.start.state →
       ∀ x ∈ Frame.Run.spine nx.run, Q x.start.pc) :
     ∀ x ∈ Frame.Run.spine nd.run, Q x.start.pc := by
   subst hctx hpc

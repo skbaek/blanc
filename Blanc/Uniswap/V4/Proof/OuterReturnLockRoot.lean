@@ -76,7 +76,7 @@ theorem enterWith_transient {f : Frame} {s : Frame.State} {r : Frame.Running}
       · cases h
         exact hw
 
-private theorem topLevel_root_transient {input : TopLevel.Input} {run : TopLevel.Run} {root : Root}
+private theorem topLevel_root_transient {input : TopLevel.Input} {run : TopLevel.Result} {root : Root}
     (hn : input.message.context.block.rules.stateGas = none) (accepted : TopLevel.run input = .ok run)
     (entry : run.enteredRoot = some root) :
     root.running.state.world.transientStorage = input.checkpoint.world.transientStorage := by
@@ -87,16 +87,16 @@ private theorem topLevel_root_transient {input : TopLevel.Input} {run : TopLevel
   | frame msg s refund =>
     have hs := prepared_transient hn hp
     simp only [TopLevel.Prepared.toPreparation, TopLevel.Preparation.run] at accepted
-    cases htop : Frame.runTopWithRoot ⟨msg, s⟩ with
+    cases htop : Frame.runTop ⟨msg, s⟩ with
     | error fault => rw [htop] at accepted; cases accepted
     | ok top =>
       rw [htop] at accepted
       cases accepted
-      have hr := Frame.runTopWithRoot_root htop
+      have hr := Frame.runTop_root htop
       cases hroot : top.root with
-      | none => simp only [TopLevel.Run.enteredRoot, hroot, Option.map_none, reduceCtorEq] at entry
+      | none => simp only [TopLevel.Result.enteredRoot, hroot, Option.map_none, reduceCtorEq] at entry
       | some r =>
-        simp only [TopLevel.Run.enteredRoot, hroot, Option.map_some, Option.some.injEq] at entry
+        simp only [TopLevel.Result.enteredRoot, hroot, Option.map_some, Option.some.injEq] at entry
         subst root
         rw [hroot] at hr
         cases he : enterWith ⟨msg, s⟩ s with
@@ -113,7 +113,7 @@ private theorem transaction_entry_transient {block st bout tx index run next}
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   obtain ⟨prepared, hp, h⟩ := Except.bind_eq_ok h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
-  unfold Transaction.settleRun at h
+  unfold Transaction.settle at h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   cases h
   unfold Transaction.prepare at hp
@@ -122,39 +122,39 @@ private theorem transaction_entry_transient {block st bout tx index run next}
   exact ⟨rfl, rfl⟩
 
 private theorem operation_root_transient {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {rec : BodyOperationRun} {next : Jaune.Body.Prefix} {root : Root}
-    (hn : block.rules.stateGas = none) (h : Body.stepRun block q op = .ok (rec, next))
+    {rec : Body.OperationResult} {next : Jaune.Body.Prefix} {root : Root}
+    (hn : block.rules.stateGas = none) (h : Body.stepRecorded block q op = .ok (rec, next))
     (hr : rec.enteredRoot = some root) : root.running.state.world.transientStorage = .empty := by
   cases op with
   | transaction tx index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨⟨run, bo⟩, htr, h⟩ := Except.bind_eq_ok h
     cases h
     obtain ⟨hb, hτ⟩ := transaction_entry_transient htr
     have hs : run.entry.message.context.block.rules.stateGas = none := by rw [hb]; exact hn
     exact (topLevel_root_transient hs (Transaction.run_messageRoots htr).1 hr).trans hτ
   | systemCall address data index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
     cases h
     have hsys := Except.mapError_eq_ok_iff.mp hsr
-    unfold processSystemRun at hsys
+    unfold SystemCall.run at hsys
     obtain ⟨run, accepted, hsys⟩ := Except.bind_eq_ok hsys
     obtain ⟨_, _, hsys⟩ := Except.bind_eq_ok hsys
     cases hsys
     exact topLevel_root_transient hn accepted hr
   | requestCall type address index =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
     cases h
-    unfold processCheckedSystemRun at hsr
+    unfold SystemCall.runChecked at hsr
     dsimp only at hsr
     split at hsr
     · cases hsr
     · obtain ⟨sr', hs, hfin⟩ := Except.bind_eq_ok hsr
       have hsys := Except.mapError_eq_ok_iff.mp hs
-      unfold processSystemRun at hsys
+      unfold SystemCall.run at hsys
       obtain ⟨run, accepted, hsys⟩ := Except.bind_eq_ok hsys
       obtain ⟨_, _, hsys⟩ := Except.bind_eq_ok hsys
       cases hsys
@@ -162,25 +162,25 @@ private theorem operation_root_transient {block : BlockContext} {q : Jaune.Body.
       · cases hfin
       · cases hfin
         exact topLevel_root_transient hn accepted hr
-  | withdrawals ws index => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | withdrawals ws index => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
   | depositRequests =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
-  | rewards a b c => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
-  | buildAccessList => simp only [Body.stepRun, Body.stepWith] at h; cases h; cases hr
+  | rewards a b c => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
+  | buildAccessList => simp only [Body.stepRecorded, Body.stepWith] at h; cases h; cases hr
   | checkAccessListLimit =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
 
 private theorem accepted_root_transient {kb : KeptBlock} {root : Root} (hf : kb.fork ∈ forks)
     (hr : root ∈ kb.run.roots) : root.running.state.world.transientStorage = .empty := by
   have hex := kb.executed
-  unfold BlockRun.run at hex
+  unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, _, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
-  unfold BlockRun.roots at hr
+  unfold Block.BodyRecord.roots at hr
   rw [← Except.ok.inj hex] at hr
   obtain ⟨rec, hrec, hroot⟩ := List.mem_filterMap.mp hr
   obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec

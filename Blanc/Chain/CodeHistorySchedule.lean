@@ -56,7 +56,7 @@ private theorem deletes_requireDynamic {before s : Frame.State} (h : SameDeletio
   exact Walk.assert h
 
 private theorem deletes_family (f : Family) (r : Frame.Running) :
-    Walk (SameDeletions r.state) (SameDeletions r.state) (f.run r) := by
+    Walk (SameDeletions r.state) (SameDeletions r.state) (f.step r) := by
   cases f with
   | word | shuffle | memory => exact deletes_liftMachine rfl _
   | log row =>
@@ -231,12 +231,12 @@ private theorem deletes_next (r : Frame.Running) (op : NextOp)
     | spawn _ _ => exact h
 
 private theorem deletes_jump (r : Frame.Running) (op : JumpOp) :
-    StepSameDeletions r.state (Step.ofJump (JumpOp.run r op)) := by
+    StepSameDeletions r.state (Step.ofJump (JumpOp.step r op)) := by
   have h : Walk (SameDeletions r.state) (fun p => SameDeletions r.state p.2)
-      (JumpOp.runCore r.pc r.context r.state op) := by
-    cases op <;> unfold JumpOp.runCore <;> delete_walk
-  unfold JumpOp.run
-  generalize he : JumpOp.runCore r.pc r.context r.state op = x
+      (JumpOp.stepCore r.pc r.context r.state op) := by
+    cases op <;> unfold JumpOp.stepCore <;> delete_walk
+  unfold JumpOp.step
+  generalize he : JumpOp.stepCore r.pc r.context r.state op = x
   rw [he] at h
   cases x with
   | error p => rcases p with ⟨_, _⟩; exact h
@@ -258,8 +258,8 @@ private theorem deletes_catchHalt {a : Address} {s : Frame.State} {x}
 
 private theorem deletes_selfDestruct {a : Address} {ctx : CallContext} {s : Frame.State}
     (hn : ctx.block.rules.stateGas = none) (hne : ctx.recipient ≠ a) (hs : a ∉ s.selfDestructs) :
-    ExitNoDeletion a (HaltOp.run ctx s .selfdestruct) := by
-  simp only [HaltOp.run, hn]
+    ExitNoDeletion a (HaltOp.step ctx s .selfdestruct) := by
+  simp only [HaltOp.step, hn]
   apply deletes_catchHalt hs
   refine Walk.bind (deletes_liftValue (by rfl) _) ?_
   rintro ⟨donee, t⟩ ht
@@ -290,7 +290,7 @@ private theorem deletes_selfDestruct {a : Address} {ctx : CallContext} {s : Fram
 private theorem deletes_halt {a : Address} {r : Frame.Running} {op : HaltOp}
     (hn : r.context.block.rules.stateGas = none) (hs : a ∉ r.state.selfDestructs)
     (hop : r.context.recipient = a → op ≠ .selfdestruct) :
-    ExitNoDeletion a (HaltOp.run r.context r.state op) := by
+    ExitNoDeletion a (HaltOp.step r.context r.state op) := by
   cases op with
   | stop => exact hs
   | selfdestruct => exact deletes_selfDestruct hn (fun ha => hop ha rfl) hs
@@ -330,7 +330,7 @@ theorem step_noDeletion {a : Address} {r : Frame.Running} {out : Step}
   · rename_i op hop'
     have he := deletes_halt hn hs (r := r) (op := op)
       (fun ha ho => hop ha (hop'.trans (congrArg (some ∘ Op.halt) ho)))
-    cases hh : HaltOp.run r.context r.state op with
+    cases hh : HaltOp.step r.context r.state op with
     | error fault => rw [hh] at h; cases h
     | ok exit => rw [hh] at h he; cases h; exact he
 

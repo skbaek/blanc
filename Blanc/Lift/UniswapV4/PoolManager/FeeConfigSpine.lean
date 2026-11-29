@@ -376,7 +376,7 @@ private theorem step_nonstore_sload_tload {r : Frame.Running} {pc' : Nat} {s' : 
       have hj := JumpOp.runCore_wk
         (R := fun st τ => st = r.state.world.state ∧ τ = r.state.world.transientStorage)
         r.pc r.context ⟨rfl, rfl⟩ j
-      simp only [JumpOp.run] at hstep
+      simp only [JumpOp.step] at hstep
       split at hstep
       · cases hstep
       · rename_i pc1 s1 he1
@@ -407,7 +407,7 @@ private theorem step_nonstore_sload_tload {r : Frame.Running} {pc' : Nat} {s' : 
       | plain op =>
         simp only [NextOp.step] at hsnext
         obtain ⟨hok, -⟩ := ofHalt_next hsnext
-        simp only [PlainOp.run, PlainOp.runCore] at hok
+        simp only [PlainOp.step, PlainOp.stepCore] at hok
         cases hfam : PlainOp.family op with
         | word | shuffle | memory =>
           rw [hfam] at hok; obtain ⟨m, -, rfl⟩ := liftMachine_ok hok
@@ -469,7 +469,7 @@ private theorem feeConfig_step_rel {key : V4.PoolKey} {kind : FeeWriteKind} {fee
         unfold SStoreKey at hk
         cases hst0 : st.state.stack with
         | nil =>
-          simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftStore] at hrun
+          simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftStore] at hrun
           split at hrun
           · cases hrun
           · rename_i m t hm
@@ -479,7 +479,7 @@ private theorem feeConfig_step_rel {key : V4.PoolKey} {kind : FeeWriteKind} {fee
         | cons x xs =>
           cases xs with
           | nil =>
-            simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run, Frame.State.liftStore] at hrun
+            simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftStore] at hrun
             split at hrun
             · cases hrun
             · rename_i m t hm

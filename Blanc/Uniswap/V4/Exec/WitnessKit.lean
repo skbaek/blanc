@@ -29,16 +29,16 @@ open Jaune Blanc.Chain Blanc.V4
 structure Built (cfg : ChainConfig) (start : BlockChain) where
   blocks : List KeptBlock
   now : BlockChain
-  kept : KeptHistory cfg start blocks now
+  kept : IsHistory cfg start blocks now
 
 /-- The empty history at its start. -/
 def Built.init (cfg : ChainConfig) (start : BlockChain) : Built cfg start := ⟨[], start, .refl⟩
 
-theorem finalState_of_run {fork : Fork} {parent post : BlockChain} {block : Block} {run : BlockRun}
+theorem finalState_of_run {fork : Fork} {parent post : BlockChain} {block : Block} {run : Block.BodyRecord}
     {ε : Type} {embed : TransitionError → ε} {ommers : Unit → Except ε Unit}
     (ha : stateTransitionCoreTyped embed fork parent block ommers = .ok post)
-    (hr : BlockRun.run fork parent block = .ok run) : run.final.state = post.state := by
-  obtain ⟨run', h1, h2⟩ := exists_blockRun ha
+    (hr : Block.runBodyRecorded fork parent block = .ok run) : run.final.state = post.state := by
+  obtain ⟨run', h1, h2⟩ := Block.exists_runBodyRecorded ha
   rw [hr] at h1
   cases h1
   exact h2
@@ -58,7 +58,7 @@ def Built.extend? {cfg : ChainConfig} {start : BlockChain} (c : Built cfg start)
   | .error (.inl _) => .error "rules lookup"
   | .error (.inr e) => .error s!"transition: {repr e |>.pretty}"
   | .ok post =>
-  match hr : BlockRun.run fork c.now b with
+  match hr : Block.runBodyRecorded fork c.now b with
   | .error _ => .error "block run"
   | .ok run =>
     let kb : KeptBlock := ⟨fork, c.now, b, post, run, hr, finalState_of_run ha hr⟩
@@ -132,7 +132,7 @@ theorem rootPointsT_ok (b : Nat) (root : Root) : ∀ y ∈ rootPointsT b root, T
   · exact eventPointsT_ok _ _ _ _ y h
   · exact untagged_ok _ y h
 
-def topPointsT (b : Nat) : TopLevel.Run → List (Point × Tag)
+def topPointsT (b : Nat) : TopLevel.Result → List (Point × Tag)
   | .refused _ => []
   | .frame f _ top =>
     ({ world := f.checkpoint.world, block := b }, none) ::
@@ -140,13 +140,13 @@ def topPointsT (b : Nat) : TopLevel.Run → List (Point × Tag)
       | some r => rootPointsT b (Root.ofEntry f r)
       | none => untagged [{ world := resultWorld f top.result, block := b, restored := top.result.failed }]
 
-theorem topPointsT_map (b : Nat) (t : TopLevel.Run) : (topPointsT b t).map Prod.fst = topPoints b t := by
+theorem topPointsT_map (b : Nat) (t : TopLevel.Result) : (topPointsT b t).map Prod.fst = topPoints b t := by
   cases t with
   | refused => rfl
   | frame f _ top =>
     cases h : top.root <;> simp only [topPointsT, topPoints, h, List.map_cons, rootPointsT_map, untagged_map]
 
-theorem topPointsT_ok (b : Nat) (t : TopLevel.Run) : ∀ y ∈ topPointsT b t, TagOK y := by
+theorem topPointsT_ok (b : Nat) (t : TopLevel.Result) : ∀ y ∈ topPointsT b t, TagOK y := by
   cases t with
   | refused => intro y hy; cases hy
   | frame f _ top =>
@@ -158,17 +158,17 @@ theorem topPointsT_ok (b : Nat) (t : TopLevel.Run) : ∀ y ∈ topPointsT b t, T
       | none => rw [h] at hy; exact untagged_ok _ y hy
       | some r => rw [h] at hy; exact rootPointsT_ok _ _ y hy
 
-def txPointsT (b : Nat) (run : TransactionRun) : List (Point × Tag) :=
+def txPointsT (b : Nat) (run : Transaction.Result) : List (Point × Tag) :=
   untagged ((txPoints b run).take 2) ++ topPointsT b run.message ++
     untagged ((txPoints b run).drop (2 + (topPoints b run.message).length))
 
-theorem txPointsT_map (b : Nat) (run : TransactionRun) : (txPointsT b run).map Prod.fst = txPoints b run := by
+theorem txPointsT_map (b : Nat) (run : Transaction.Result) : (txPointsT b run).map Prod.fst = txPoints b run := by
   simp only [txPointsT, List.map_append, untagged_map, topPointsT_map]
   unfold txPoints
   simp only [List.take_succ_cons, List.take_zero, List.cons_append, List.drop_succ_cons,
     List.append_assoc, Nat.add_comm 2, List.drop_left', List.nil_append, List.singleton_append]
 
-theorem txPointsT_ok (b : Nat) (run : TransactionRun) : ∀ y ∈ txPointsT b run, TagOK y := by
+theorem txPointsT_ok (b : Nat) (run : Transaction.Result) : ∀ y ∈ txPointsT b run, TagOK y := by
   intro y hy
   rcases List.mem_append.mp hy with h | h
   · rcases List.mem_append.mp h with h | h
@@ -176,43 +176,43 @@ theorem txPointsT_ok (b : Nat) (run : TransactionRun) : ∀ y ∈ txPointsT b ru
     · exact topPointsT_ok _ _ y h
   · exact untagged_ok _ y h
 
-def sysPointsT (b : Nat) (sr : SystemRun) : List (Point × Tag) :=
+def sysPointsT (b : Nat) (sr : SystemCall.Result) : List (Point × Tag) :=
   ({ world := sr.input.checkpoint.world, block := b }, none) :: topPointsT b sr.message
 
-theorem sysPointsT_map (b : Nat) (sr : SystemRun) : (sysPointsT b sr).map Prod.fst = sysPoints b sr := by
+theorem sysPointsT_map (b : Nat) (sr : SystemCall.Result) : (sysPointsT b sr).map Prod.fst = sysPoints b sr := by
   simp only [sysPointsT, sysPoints, List.map_cons, topPointsT_map]
 
-theorem sysPointsT_ok (b : Nat) (sr : SystemRun) : ∀ y ∈ sysPointsT b sr, TagOK y := by
+theorem sysPointsT_ok (b : Nat) (sr : SystemCall.Result) : ∀ y ∈ sysPointsT b sr, TagOK y := by
   intro y hy
   rcases List.mem_cons.mp hy with rfl | hy
   · intro _ _ _ _ h; cases h
   · exact topPointsT_ok _ _ y hy
 
-def opPointsT (b : Nat) (σ : State) : BodyOperationRun → List (Point × Tag)
+def opPointsT (b : Nat) (σ : State) : Body.OperationResult → List (Point × Tag)
   | .systemCall _ _ sr => sysPointsT b sr
   | .requestCall _ _ _ sr => sysPointsT b sr
   | .transaction run => txPointsT b run
   | op => untagged (opPoints b σ op)
 
-theorem opPointsT_map (b : Nat) (σ : State) (op : BodyOperationRun) :
+theorem opPointsT_map (b : Nat) (σ : State) (op : Body.OperationResult) :
     (opPointsT b σ op).map Prod.fst = opPoints b σ op := by
   cases op <;> simp only [opPointsT, opPoints, sysPointsT_map, txPointsT_map, untagged_map]
 
-theorem opPointsT_ok (b : Nat) (σ : State) (op : BodyOperationRun) : ∀ y ∈ opPointsT b σ op, TagOK y := by
+theorem opPointsT_ok (b : Nat) (σ : State) (op : Body.OperationResult) : ∀ y ∈ opPointsT b σ op, TagOK y := by
   cases op <;> first
     | exact sysPointsT_ok _ _ | exact txPointsT_ok _ _ | exact untagged_ok _
 
-def opsPointsT (b : Nat) : State → List BodyOperationRun → List (Point × Tag)
+def opsPointsT (b : Nat) : State → List Body.OperationResult → List (Point × Tag)
   | _, [] => []
   | σ, op :: ops => opPointsT b σ op ++ opsPointsT b (opAfter σ op) ops
 
-theorem opsPointsT_map (b : Nat) (σ : State) (ops : List BodyOperationRun) :
+theorem opsPointsT_map (b : Nat) (σ : State) (ops : List Body.OperationResult) :
     (opsPointsT b σ ops).map Prod.fst = opsPoints b σ ops := by
   induction ops generalizing σ with
   | nil => rfl
   | cons op ops ih => simp only [opsPointsT, opsPoints, List.map_append, opPointsT_map, ih]
 
-theorem opsPointsT_ok (b : Nat) (σ : State) (ops : List BodyOperationRun) :
+theorem opsPointsT_ok (b : Nat) (σ : State) (ops : List Body.OperationResult) :
     ∀ y ∈ opsPointsT b σ ops, TagOK y := by
   induction ops generalizing σ with
   | nil => intro y hy; cases hy
@@ -226,7 +226,7 @@ theorem opsPointsT_ok (b : Nat) (σ : State) (ops : List BodyOperationRun) :
 def pointsT (hist : History) : List (Point × Tag) :=
   (tipPoint 0 hist.start.state, none) ::
     hist.blocks.zipIdx.flatMap fun (kb, i) =>
-      opsPointsT i kb.parent.state kb.run.operationRuns ++ untagged [tipPoint (i + 1) kb.post.state]
+      opsPointsT i kb.parent.state kb.run.operationResults ++ untagged [tipPoint (i + 1) kb.post.state]
 
 theorem pointsT_map (hist : History) : (pointsT hist).map Prod.fst = hist.points := by
   simp only [pointsT, History.points, List.map_cons, List.map_flatMap, List.map_append,

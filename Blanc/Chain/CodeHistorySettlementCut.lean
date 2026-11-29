@@ -20,7 +20,7 @@ private theorem scan_points_code {α : Type} {f : State → α → State}
   obtain ⟨st, hs, rfl⟩ := List.mem_map.mp hp
   exact pointCode_of_noVisit rfl (h st hs)
 
-private theorem sweep_points_code_from_start {run : TransactionRun} (b : Nat)
+private theorem sweep_points_code_from_start {run : Transaction.Result} (b : Nat)
     (hc : (txDeletedState run).getCode a = code) :
     CodePoints a code (txSweepPoints b run) ∧
       ((txSweepScan run).getLast?.getD (txDeletedState run)).getCode a = code := by
@@ -31,7 +31,7 @@ private theorem sweep_points_code_from_start {run : TransactionRun} (b : Nat)
   obtain ⟨st, hm, rfl⟩ := List.mem_map.mp hp
   exact pointCode_of_noVisit rfl (hs st (List.mem_of_mem_tail hm))
 
-private theorem sweep_points_code_from_cut {run : TransactionRun} (b : Nat)
+private theorem sweep_points_code_from_cut {run : Transaction.Result} (b : Nat)
     {i : Nat} {pt : Point} (hi : (txSweepPoints b run)[i]? = some pt)
     (hc : pt.world.state.getCode a = code) :
     CodePoints a code ((txSweepPoints b run).drop i) ∧
@@ -50,7 +50,7 @@ private theorem sweep_points_code_from_cut {run : TransactionRun} (b : Nat)
     rw [scanl_final_after_cut _ _ _ _ _ hs]
     exact code_last hc hcodes
 
-private theorem delete_points_code_from_tip {run : TransactionRun} (b : Nat)
+private theorem delete_points_code_from_tip {run : Transaction.Result} (b : Nat)
     (hc : (txTipState run).getCode a = code) (hd : a ∉ txDeleting run) :
     CodePoints a code (txDeletionPoints b run ++ txSweepPoints b run) ∧
       ((txSweepScan run).getLast?.getD (txDeletedState run)).getCode a = code := by
@@ -63,7 +63,7 @@ private theorem delete_points_code_from_tip {run : TransactionRun} (b : Nat)
   obtain ⟨st, hs, rfl⟩ := txDeletionPoints_get hi
   exact pointCode_of_noVisit rfl (hcodes st (List.mem_of_getElem? hs))
 
-private theorem delete_points_code_from_cut {run : TransactionRun} (b : Nat)
+private theorem delete_points_code_from_cut {run : Transaction.Result} (b : Nat)
     {i : Nat} {pt : Point} (hi : (txDeletionPoints b run)[i]? = some pt)
     (hc : pt.world.state.getCode a = code) (hd : a ∉ pt.deleting) :
     CodePoints a code ((txDeletionPoints b run).drop i ++ txSweepPoints b run) ∧
@@ -88,7 +88,7 @@ private theorem delete_points_code_from_cut {run : TransactionRun} (b : Nat)
   rw [← scanl_drop_state f (txDeleting run) (txTipState run) (i + 1) st hs, List.getElem?_drop]
   rwa [show i + 1 + j = i + j + 1 by omega]
 
-private theorem txCodeFromTip {run : TransactionRun} (b : Nat)
+private theorem txCodeFromTip {run : Transaction.Result} (b : Nat)
     (hc : (txTipState run).getCode a = code) (hd : a ∉ txDeleting run) :
     CodePoints a code (settlementPoint b (txTipState run) (txDeleting run) ::
       (txDeletionPoints b run ++ txSweepPoints b run)) ∧
@@ -96,7 +96,7 @@ private theorem txCodeFromTip {run : TransactionRun} (b : Nat)
   obtain ⟨hpts, hf⟩ := delete_points_code_from_tip b hc hd
   exact ⟨codePoints_cons (pointCode_of_noVisit rfl hc) hpts, hf⟩
 
-private theorem txCodeFromRefund {run : TransactionRun} (b : Nat)
+private theorem txCodeFromRefund {run : Transaction.Result} (b : Nat)
     (hc : (txRefundState run).getCode a = code) (hd : a ∉ txDeleting run) :
     CodePoints a code (txSettlementPoints b run) ∧
       ((txSweepScan run).getLast?.getD (txDeletedState run)).getCode a = code := by
@@ -104,7 +104,7 @@ private theorem txCodeFromRefund {run : TransactionRun} (b : Nat)
   exact ⟨codePoints_cons (pointCode_of_noVisit rfl hc) h, hf⟩
 
 /-- After the message settlement, the actual fee, deletion and sweep points preserve the code. -/
-theorem tx_settlement_code_from_message {run : TransactionRun} (b : Nat)
+theorem tx_settlement_code_from_message {run : Transaction.Result} (b : Nat)
     (hc : (run.message.settlement run.entry).state.getCode a = code)
     (hd : a ∉ (run.message.settlement run.entry).accountsToDelete) :
     CodePoints a code (txSettlementPoints b run) ∧
@@ -114,7 +114,7 @@ theorem tx_settlement_code_from_message {run : TransactionRun} (b : Nat)
 
 /-- A quiet cut at a fee credit or scan point propagates to all later settlement points, even
 if earlier deletion steps preceded the root. -/
-theorem tx_settlement_code_quiet_suffix {run : TransactionRun} (b : Nat)
+theorem tx_settlement_code_quiet_suffix {run : Transaction.Result} (b : Nat)
     {i : Nat} {pt : Point} (hi : (txSettlementPoints b run)[i]? = some pt)
     (hc : pt.world.state.getCode a = code) (hq : Quiet a pt) :
     CodePoints a code ((txSettlementPoints b run).drop i) ∧

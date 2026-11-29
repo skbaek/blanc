@@ -140,8 +140,8 @@ theorem NodeRun.toNextOpRun {ctx : CallContext} {s s' : Frame.State} {n : NextOp
   | callRan pc hs he child hr =>
     obtain ⟨v, hv, hres⟩ := resumeCaller_ok hr
     obtain ⟨run⟩ := child
-    have hexec := (Frame.Run.exec_iff _ _).mp ⟨run⟩
-    exact ⟨pc, _, .inr ⟨_, _, v, hs, Frame.Returns.of_exec he (by rw [hexec]; exact hv), hres⟩⟩
+    have hexec := (Frame.run_iff _ _).mp ⟨run⟩
+    exact ⟨pc, _, .inr ⟨_, _, v, hs, Frame.Returns.of_run he (by rw [hexec]; exact hv), hres⟩⟩
 
 /-- **Jaune's `NextOp.Run` is the node step**: the two say the same thing. -/
 theorem NodeRun.of_nextOpRun {ctx : CallContext} {s s' : Frame.State} {n : NextOp}
@@ -160,9 +160,9 @@ theorem NodeRun.of_nextOpRun {ctx : CallContext} {s s' : Frame.State} {n : NextO
     cases hret with
     | done he => exact .callDone pc h he (hr _ rfl)
     | @run cr fuel e he hx hs =>
-      have hexec : exec cr = .ok e :=
-        exec_eq_of_run (fuel := max fuel (cr.state.machine.gasMeasure + 1)) (by omega)
-          (execFueled_run_mono fuel cr (Nat.le_max_left _ _) hx)
+      have hexec : Frame.run cr = .ok e :=
+        Frame.run_eq_of_runFueled (fuel := max fuel (cr.state.machine.gasMeasure + 1)) (by omega)
+          (Frame.runFueled_run_mono fuel cr (Nat.le_max_left _ _) hx)
       have run : Frame.Run cr (.exit (.ok e)) := hexec ▸ Frame.Run.canonical cr
       exact .callRan pc h he ⟨run⟩ (hr _ (by simp only [bind, Except.bind, hs]))
 
@@ -195,7 +195,7 @@ inductive SFunc.RunP (P : CallContext → Frame.State → NextOp → Frame.State
     SFunc.RunP P fs ctx s' g o →
     SFunc.RunP P fs ctx s (.branchTo f k) o
   | last {s : Frame.State} {l : HaltOp} {e : Frame.Exit} :
-    HaltOp.run ctx s l = .ok e →
+    HaltOp.step ctx s l = .ok e →
     SFunc.RunP P fs ctx s (.last l) (.halted e)
   | next {s s' : Frame.State} {n : NextOp} {f : SFunc} {o : Outcome} :
     P ctx s n s' →

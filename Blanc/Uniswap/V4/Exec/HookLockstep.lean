@@ -74,7 +74,7 @@ def traceSink : Trace.Sink (StateM TraceLog)
 def runTraced (w : World) (caller dst : Address) (value : Nat) (data : Bytes) :
     RunOutcome × List Entry × Nat :=
   let f := mkFrame w caller dst value data
-  let (res, log) := (Trace.runFrame traceSink f "exec").run {}
+  let (res, log) := (Trace.runTop traceSink f "exec").run {}
   let out : RunOutcome := match res.value with
     | .error e => .fault (repr e.toEvmError |>.pretty)
     | .ok (.success out gasLeft _ world sub _) => .success out (msgGas - gasLeft) world sub.logs

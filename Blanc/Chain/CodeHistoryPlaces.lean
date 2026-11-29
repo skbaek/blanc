@@ -14,15 +14,15 @@ variable [SteadyCode code]
 /-- The trace of an accepted sequence of body operations can be seeded from the body prefix or
 from any quiet coded point in its operation records. -/
 theorem body_code_propagates {block : BlockContext} (b : Nat) {q final : Jaune.Body.Prefix}
-    {ops : List BodyOperation} {records : List BodyOperationRun}
-    (hn : block.rules.stateGas = none) (h : Body.run block q ops = .ok (records, final)) :
+    {ops : List BodyOperation} {records : List Body.OperationResult}
+    (hn : block.rules.stateGas = none) (h : Body.runRecorded block q ops = .ok (records, final)) :
     CodePropagation a code (opsPoints b q.state records) q.state final.state := by
   induction ops generalizing q records with
   | nil =>
     cases h
     exact CodePropagation.nil _
   | cons op ops ih =>
-    unfold Body.run at h
+    unfold Body.runRecorded at h
     obtain ⟨⟨rec, next⟩, hstep, h⟩ := Except.bind_eq_ok h
     obtain ⟨⟨tail, endPrefix⟩, hbody, h⟩ := Except.bind_eq_ok h
     cases h
@@ -32,14 +32,14 @@ theorem body_code_propagates {block : BlockContext} (b : Nat) {q final : Jaune.B
     exact hp.append ht
 
 private def keptBlockPoints (x : KeptBlock × Nat) : List Point :=
-  opsPoints x.2 x.1.parent.state x.1.run.operationRuns ++
+  opsPoints x.2 x.1.parent.state x.1.run.operationResults ++
     [tipPoint (x.2 + 1) x.1.post.state]
 
 /-- The recorded block operations followed by the tip give one continuous trace. -/
 theorem keptBlock_code_propagates (kb : KeptBlock) (b : Nat) (hf : kb.fork ∈ forks) :
     CodePropagation a code (keptBlockPoints (kb, b)) kb.parent.state kb.post.state := by
   have hb := kb.executed
-  unfold BlockRun.run at hb
+  unfold Block.runBodyRecorded at hb
   obtain ⟨_, _, hb⟩ := Except.bind_eq_ok hb
   obtain ⟨⟨records, final⟩, hbody, hb⟩ := Except.bind_eq_ok hb
   have hr := (Except.ok.inj hb).symm
@@ -56,7 +56,7 @@ theorem keptBlock_code_propagates (kb : KeptBlock) (b : Nat) (hf : kb.fork ∈ f
   exact htrace.append (CodePropagation.mark (tipPoint (b + 1) kb.post.state) rfl)
 
 private theorem keptHistory_code_propagates {cfg : ChainConfig} {start final : BlockChain}
-    {blocks : List KeptBlock} (h : KeptHistory cfg start blocks final)
+    {blocks : List KeptBlock} (h : IsHistory cfg start blocks final)
     (covered : ∀ kb ∈ blocks, kb.fork ∈ forks) :
     CodePropagation a code (blocks.zipIdx.flatMap keptBlockPoints) start.state final.state := by
   induction h with

@@ -165,7 +165,7 @@ theorem getOp_of_jumpAt {code : ByteArray} {pc : Nat} {j : JumpOp} (h : jumpAt c
 
 theorem step_of_jumpOp {r : Frame.Running} {j : JumpOp}
     (h : r.context.code.getOp r.pc = some (.jump j)) :
-    step r = .ok (Step.ofJump (JumpOp.run r j)) := by
+    step r = .ok (Step.ofJump (JumpOp.step r j)) := by
   unfold step
   rw [show r.getOp = some (.jump j) from h]
 
@@ -176,9 +176,9 @@ theorem step_of_getOp_none {r : Frame.Running} (h : r.context.code.getOp r.pc = 
 
 /-! ### Jumps -/
 
-theorem jumpdest_run {r r' : Frame.Running} (h : JumpOp.run r .jumpdest = .ok r') :
+theorem jumpdest_run {r r' : Frame.Running} (h : JumpOp.step r .jumpdest = .ok r') :
     r'.pc = r.pc + 1 ∧ r'.context = r.context ∧ Burn r.state r'.state := by
-  simp only [JumpOp.run, JumpOp.runCore, Frame.State.chargeGas, Frame.State.liftMachine,
+  simp only [JumpOp.step, JumpOp.stepCore, Frame.State.chargeGas, Frame.State.liftMachine,
     Machine.chargeGas, safeSub, bind, Except.bind] at h
   by_cases hg : Gas.jumpdest ≤ r.state.machine.gasLeft
   · simp only [hg, ↓reduceIte, Except.ok.injEq] at h
@@ -187,10 +187,10 @@ theorem jumpdest_run {r r' : Frame.Running} (h : JumpOp.run r .jumpdest = .ok r'
   · simp only [hg, ↓reduceIte, reduceCtorEq] at h
 
 theorem jump_run {r r' : Frame.Running} {d : U256} {rest : List U256}
-    (hs : r.state.stack = d :: rest) (h : JumpOp.run r .jump = .ok r') :
+    (hs : r.state.stack = d :: rest) (h : JumpOp.step r .jump = .ok r') :
     r'.pc = d.toNat ∧ r'.context = r.context ∧ PopBurn [d] r.state r'.state := by
   have hs' : r.state.machine.stack = d :: rest := hs
-  simp only [JumpOp.run, JumpOp.runCore, Frame.State.pop, Frame.State.liftMachineValue,
+  simp only [JumpOp.step, JumpOp.stepCore, Frame.State.pop, Frame.State.liftMachineValue,
     Frame.State.chargeGas, Frame.State.liftMachine, Machine.pop, Machine.chargeGas, safeSub,
     hs', Frame.State.withMachine, bind, Except.bind] at h
   by_cases hg : Gas.mid ≤ r.state.machine.gasLeft
@@ -203,11 +203,11 @@ theorem jump_run {r r' : Frame.Running} {d : U256} {rest : List U256}
   · simp only [hg, ↓reduceIte, reduceCtorEq] at h
 
 theorem jumpi_run {r r' : Frame.Running} {d w : U256} {rest : List U256}
-    (hs : r.state.stack = d :: w :: rest) (h : JumpOp.run r .jumpi = .ok r') :
+    (hs : r.state.stack = d :: w :: rest) (h : JumpOp.step r .jumpi = .ok r') :
     r'.pc = (if w = 0 then r.pc + 1 else d.toNat) ∧ r'.context = r.context ∧
       PopBurn [d, w] r.state r'.state := by
   have hs' : r.state.machine.stack = d :: w :: rest := hs
-  simp only [JumpOp.run, JumpOp.runCore, Frame.State.pop, Frame.State.liftMachineValue,
+  simp only [JumpOp.step, JumpOp.stepCore, Frame.State.pop, Frame.State.liftMachineValue,
     Frame.State.chargeGas, Frame.State.liftMachine, Machine.pop, Machine.chargeGas, safeSub,
     hs', Frame.State.withMachine, bind, Except.bind] at h
   by_cases hg : Gas.high ≤ r.state.machine.gasLeft
@@ -228,7 +228,7 @@ theorem jumpi_run {r r' : Frame.Running} {d w : U256} {rest : List U256}
 /-! ### One non-jump step: its value and its abstract effect -/
 
 theorem nodeRun_plain {ctx : CallContext} {s s' : Frame.State} {op : PlainOp}
-    (run : NodeRun ctx s (.plain op) s') : ∃ pc, PlainOp.run ⟨pc, ctx, s⟩ op = .ok s' := by
+    (run : NodeRun ctx s (.plain op) s') : ∃ pc, PlainOp.step ⟨pc, ctx, s⟩ op = .ok s' := by
   cases run with
   | next pc h => exact ⟨pc, (ofHalt_next h).1⟩
   | callDone pc h => exact absurd h ofHalt_ne_spawn
@@ -251,7 +251,7 @@ theorem nodeRun_binary {ctx : CallContext} {s s' : Frame.State} {op : PlainOp}
     {x y : U256} {rest : List U256} (hs : s.stack = x :: y :: rest)
     (run : NodeRun ctx s (.plain op) s') : s'.stack = f x y :: rest := by
   obtain ⟨pc, h⟩ := nodeRun_plain run
-  simp only [PlainOp.run, PlainOp.runCore, hf, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, hf, Family.step] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   obtain ⟨_, args, rest', hs', -, hout, -⟩ := WordRow.step_ok hm
   rcases args with ⟨a, b⟩
@@ -267,7 +267,7 @@ theorem nodeRun_unary {ctx : CallContext} {s s' : Frame.State} {op : PlainOp}
     {x : U256} {rest : List U256} (hs : s.stack = x :: rest)
     (run : NodeRun ctx s (.plain op) s') : s'.stack = f x :: rest := by
   obtain ⟨pc, h⟩ := nodeRun_plain run
-  simp only [PlainOp.run, PlainOp.runCore, hf, Family.run] at h
+  simp only [PlainOp.step, PlainOp.stepCore, hf, Family.step] at h
   obtain ⟨m, hm, rfl⟩ := liftMachine_ok h
   obtain ⟨_, a, rest', hs', -, hout, -⟩ := WordRow.step_ok hm
   have hs'' : s.machine.stack = x :: rest := hs
@@ -462,8 +462,8 @@ theorem run_of_nextOp {r : Frame.Running} {n : NextOp} {ex : Frame.Exit} (hstops
 
 /-- A stopping run at a jump operation jumps and goes on with fewer own steps. -/
 theorem run_of_jump {r : Frame.Running} {j : JumpOp} {ex : Frame.Exit} (hstops : Stops ex)
-    (t : Frame.Run r (.exit (.ok ex))) (hs : step r = .ok (Step.ofJump (JumpOp.run r j))) :
-    ∃ r', JumpOp.run r j = .ok r' ∧
+    (t : Frame.Run r (.exit (.ok ex))) (hs : step r = .ok (Step.ofJump (JumpOp.step r j))) :
+    ∃ r', JumpOp.step r j = .ok r' ∧
       ∃ rest : Frame.Run ⟨r'.pc, r.context, r'.state⟩ (.exit (.ok ex)),
         ownSteps rest < ownSteps t ∧
         Frame.Run.Node.parentNext ⟨r, .ok ex, t⟩ = some ⟨_, _, rest⟩ := by
@@ -495,13 +495,13 @@ theorem run_of_jump {r : Frame.Running} {j : JumpOp} {ex : Frame.Exit} (hstops :
 
 /-- A stopping run at a halting operation is that operation's exit, with no continuation node. -/
 theorem run_of_halt {r : Frame.Running} {l : HaltOp} {ex : Frame.Exit}
-    (t : Frame.Run r (.exit (.ok ex))) (hs : step r = (HaltOp.run r.context r.state l).map Step.exit) :
-    HaltOp.run r.context r.state l = .ok ex ∧
+    (t : Frame.Run r (.exit (.ok ex))) (hs : step r = (HaltOp.step r.context r.state l).map Step.exit) :
+    HaltOp.step r.context r.state l = .ok ex ∧
       Frame.Run.Node.parentNext ⟨r, .ok ex, t⟩ = none := by
   cases t with
   | halt h =>
     rw [hs] at h
-    cases hh : HaltOp.run r.context r.state l with
+    cases hh : HaltOp.step r.context r.state l with
     | error e => rw [hh] at h; cases h
     | ok e =>
       rw [hh] at h
@@ -509,15 +509,15 @@ theorem run_of_halt {r : Frame.Running} {l : HaltOp} {ex : Frame.Exit}
       rw [h]
       exact ⟨rfl, rfl⟩
   | next h =>
-    rw [hs] at h; cases hh : HaltOp.run r.context r.state l <;> rw [hh] at h <;> cases h
+    rw [hs] at h; cases hh : HaltOp.step r.context r.state l <;> rw [hh] at h <;> cases h
   | callDone h =>
-    rw [hs] at h; cases hh : HaltOp.run r.context r.state l <;> rw [hh] at h <;> cases h
+    rw [hs] at h; cases hh : HaltOp.step r.context r.state l <;> rw [hh] at h <;> cases h
   | callRan h =>
-    rw [hs] at h; cases hh : HaltOp.run r.context r.state l <;> rw [hh] at h <;> cases h
+    rw [hs] at h; cases hh : HaltOp.step r.context r.state l <;> rw [hh] at h <;> cases h
   | callDoneEnd h =>
-    rw [hs] at h; cases hh : HaltOp.run r.context r.state l <;> rw [hh] at h <;> cases h
+    rw [hs] at h; cases hh : HaltOp.step r.context r.state l <;> rw [hh] at h <;> cases h
   | callRanEnd h =>
-    rw [hs] at h; cases hh : HaltOp.run r.context r.state l <;> rw [hh] at h <;> cases h
+    rw [hs] at h; cases hh : HaltOp.step r.context r.state l <;> rw [hh] at h <;> cases h
 
 /-- A stopping run never reaches an undecodable byte. -/
 theorem run_not_undefined {r : Frame.Running} {ex : Frame.Exit} (hstops : Stops ex)
@@ -899,7 +899,7 @@ inductive SFunc.RunSpine (c : Cert) : Frame.Run.Node → SFunc → Option Frame.
       SFunc.RunSpine c nd (.branchTo f k) endN
   | last {nd : Frame.Run.Node} {l : HaltOp} {ex : Frame.Exit} :
       HaltOp.At nd.start.context.code nd.start.pc l →
-      HaltOp.run nd.start.context nd.start.state l = .ok ex →
+      HaltOp.step nd.start.context nd.start.state l = .ok ex →
       nd.parentNext = none →
       nd.exit = .ok ex →
       SFunc.RunSpine c nd (.last l) none

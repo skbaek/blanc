@@ -58,7 +58,7 @@ theorem code_last {α : Type} {a : Address} {s : State} {code : ByteArray}
 
 /-- The account survives the actual settlement's two fee credits, deletion scan, and touched
 account sweep. -/
-theorem txSettledState_keep_code {run : TransactionRun} {a : Address} {code : ByteArray}
+theorem txSettledState_keep_code {run : Transaction.Result} {a : Address} {code : ByteArray}
     (hsize : code.size ≠ 0) (hc : (run.message.settlement run.entry).state.getCode a = code)
     (hd : a ∉ (run.message.settlement run.entry).accountsToDelete) :
     (txSettledState run).getCode a = code := by
@@ -76,7 +76,7 @@ theorem txSettledState_keep_code {run : TransactionRun} {a : Address} {code : By
   exact code_last hdeleted (code_scan hdeleted (fun _ b h => sweepStep_keep_code hsize h b))
 
 private theorem transaction_code_after {block : BlockContext} {q : State} {bout : BlockOutput}
-    {tx : Jaune.Transaction} {index : Nat} {run : TransactionRun} {next : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {next : BlockOutput}
     {a : Address} {code : ByteArray} (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hn : block.rules.stateGas = none) (hc : q.getCode a = code)
     (h : Transaction.run block q bout tx index = .ok (run, next))
@@ -95,7 +95,7 @@ private theorem transaction_code_after {block : BlockContext} {q : State} {bout 
     obtain ⟨_, _, hp⟩ := Except.bind_eq_ok hp
     cases hp
     exact Std.HashSet.not_mem_emptyWithCapacity
-  unfold Transaction.settleRun at h
+  unfold Transaction.settle at h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   cases h
   obtain ⟨hc', hd'⟩ := topLevel_settlement_code_noDeletion hsize hnd (by rw [hb]; exact hn) hin
@@ -103,15 +103,15 @@ private theorem transaction_code_after {block : BlockContext} {q : State} {bout 
   exact ⟨txSettledState_keep_code hsize hc' hd', hd'⟩
 
 private theorem systemRun_code_after {block : BlockContext} {q : State} {target a : Address}
-    {data : Bytes} {sr : SystemRun} {code : ByteArray}
+    {data : Bytes} {sr : SystemCall.Result} {code : ByteArray}
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hn : block.rules.stateGas = none) (hc : q.getCode a = code)
-    (h : processSystemRun block q target (q.getCode target) data = .ok sr)
+    (h : SystemCall.run block q target (q.getCode target) data = .ok sr)
     (safe : ∀ root, sr.message.enteredRoot = some root →
       ∀ v ∈ root.run.visits, v.node.start.context.recipient = a →
         v.node.start.getOp ≠ some (.halt .selfdestruct)) :
     sr.settlement.state.getCode a = code ∧ a ∉ sr.settlement.accountsToDelete := by
-  unfold processSystemRun at h
+  unfold SystemCall.run at h
   obtain ⟨run, hrun, h⟩ := Except.bind_eq_ok h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   cases h
@@ -121,7 +121,7 @@ private theorem systemRun_code_after {block : BlockContext} {q : State} {target 
     hrun safe
 
 /-- The pending deletions produced by an operation's message, if it ran one. -/
-def operationDeletions : BodyOperationRun → AddressSet
+def operationDeletions : Body.OperationResult → AddressSet
   | .transaction run => (run.message.settlement run.entry).accountsToDelete
   | .systemCall _ _ run | .requestCall _ _ _ run => run.settlement.accountsToDelete
   | _ => .emptyWithCapacity
@@ -130,30 +130,30 @@ def operationDeletions : BodyOperationRun → AddressSet
 and leaves the address off the reported deletion set when all its visits at that recipient
 exclude `SELFDESTRUCT`. -/
 theorem stepRun_code_noDeletion {block : BlockContext} {q next : Jaune.Body.Prefix}
-    {op : BodyOperation} {rec : BodyOperationRun} {a : Address} {code : ByteArray}
+    {op : BodyOperation} {rec : Body.OperationResult} {a : Address} {code : ByteArray}
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hn : block.rules.stateGas = none) (hc : q.state.getCode a = code)
-    (h : Body.stepRun block q op = .ok (rec, next))
+    (h : Body.stepRecorded block q op = .ok (rec, next))
     (safe : ∀ root, rec.enteredRoot = some root → ∀ v ∈ root.run.visits,
       v.node.start.context.recipient = a → v.node.start.getOp ≠ some (.halt .selfdestruct)) :
     next.state.getCode a = code ∧ a ∉ operationDeletions rec := by
   cases op with
   | transaction tx idx =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨⟨run, bout⟩, hrun, h⟩ := Except.bind_eq_ok h
     cases h
     exact transaction_code_after hsize hnd hn hc hrun safe
   | systemCall address data idx =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨bytes, _, h⟩ := Except.bind_eq_ok h
     obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
     cases h
     exact systemRun_code_after hsize hnd hn hc (Except.mapError_eq_ok_iff.mp hsr) safe
   | requestCall type address idx =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨sr, hsr, h⟩ := Except.bind_eq_ok h
     cases h
-    unfold processCheckedSystemRun at hsr
+    unfold SystemCall.runChecked at hsr
     dsimp only at hsr
     split at hsr
     · cases hsr
@@ -163,14 +163,14 @@ theorem stepRun_code_noDeletion {block : BlockContext} {q next : Jaune.Body.Pref
       · cases hsr
         exact systemRun_code_after hsize hnd hn hc (Except.mapError_eq_ok_iff.mp hactual) safe
   | withdrawals ws idx =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     cases h
     refine ⟨?_, Std.HashSet.not_mem_emptyWithCapacity⟩
     change (ws.foldl withdrawalStep q.state).getCode a = code
     rw [← scanl_getLast]
     exact code_last hc (code_scan hc (fun _ wd h => code_addBalance hsize h wd.address _))
   | rewards cb reward credits =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     cases h
     refine ⟨?_, Std.HashSet.not_mem_emptyWithCapacity⟩
     unfold creditAll
@@ -178,16 +178,16 @@ theorem stepRun_code_noDeletion {block : BlockContext} {q next : Jaune.Body.Pref
     have hcredit := code_addBalance hsize hc cb reward.toU256
     exact code_last hcredit (code_scan hcredit (fun _ credit h => code_addBalance hsize h credit.1 _))
   | depositRequests =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨hc, Std.HashSet.not_mem_emptyWithCapacity⟩
   | buildAccessList =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     cases h
     exact ⟨hc, Std.HashSet.not_mem_emptyWithCapacity⟩
   | checkAccessListLimit =>
-    simp only [Body.stepRun, Body.stepWith] at h
+    simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨hc, Std.HashSet.not_mem_emptyWithCapacity⟩

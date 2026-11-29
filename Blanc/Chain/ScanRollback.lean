@@ -243,7 +243,7 @@ theorem rollback_eventPoints (b : Nat) (c : Bool) (root : Root) :
       cases h1
 
 /-- The undoings of a top-level run, whose first point is its checkpoint. -/
-theorem rollback_topPoints (b : Nat) (run : TopLevel.Run) : RollbackFrom (topPoints b run) := by
+theorem rollback_topPoints (b : Nat) (run : TopLevel.Result) : RollbackFrom (topPoints b run) := by
   cases run with
   | refused => exact rollback_of_none (fun _ h => nomatch h)
   | frame f refund top =>
@@ -338,7 +338,7 @@ theorem rollback_cons_none {pt : Point} {L : List Point} (hp : pt.restored = fal
   rw [← List.singleton_append]
   exact rollback_append (rollback_of_none fun x hx => by rcases List.mem_singleton.mp hx with rfl; exact hp) h
 
-theorem rollback_txPoints (b : Nat) (run : TransactionRun) : RollbackFrom (txPoints b run) := by
+theorem rollback_txPoints (b : Nat) (run : Transaction.Result) : RollbackFrom (txPoints b run) := by
   unfold txPoints
   dsimp only
   refine rollback_cons_none rfl (rollback_cons_none rfl ?_)
@@ -352,7 +352,7 @@ theorem rollback_txPoints (b : Nat) (run : TransactionRun) : RollbackFrom (txPoi
   · exact rollback_of_none fun pt hpt => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt; rfl
 
 theorem rollback_opsPoints (b : Nat) :
-    ∀ (rs : List BodyOperationRun) (σ : State), RollbackFrom (opsPoints b σ rs)
+    ∀ (rs : List Body.OperationResult) (σ : State), RollbackFrom (opsPoints b σ rs)
   | [], _ => by rw [opsPoints]; exact rollback_of_none (fun _ h => nomatch h)
   | r :: rs, σ => by
     rw [opsPoints]

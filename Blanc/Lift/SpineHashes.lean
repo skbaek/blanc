@@ -285,9 +285,9 @@ theorem isFinishNode_exit {w : Frame.Run.Node} (h : IsFinishNode w = true) :
   | _ => simp only [IsFinishNode, Frame.Run.Node.head, Bool.false_eq_true] at h
 
 theorem haltRun_revert_ne_finished {ctx : CallContext} {s s' : Frame.State} {o : Bytes} :
-    HaltOp.run ctx s .revert ≠ .ok (.finished o s') := by
+    HaltOp.step ctx s .revert ≠ .ok (.finished o s') := by
   intro h
-  unfold HaltOp.run at h
+  unfold HaltOp.step at h
   rcases h1 : s.popToNat with ⟨e1, t1⟩ | ⟨a, s1⟩
   · simp only [h1, bind, Except.bind, Frame.Exit.catchHalt, reduceCtorEq, Except.ok.injEq] at h
   rcases h2 : s1.popToNat with ⟨e2, t2⟩ | ⟨b, s2⟩
@@ -301,7 +301,7 @@ theorem haltRun_revert_ne_finished {ctx : CallContext} {s s' : Frame.State} {o :
 
 /-- **A `REVERT` node does not finish its frame.** -/
 theorem revert_not_finish {w : Frame.Run.Node} {ex : Frame.Exit}
-    (hrun : HaltOp.run w.start.context w.start.state .revert = .ok ex) (hex : w.exit = .ok ex) :
+    (hrun : HaltOp.step w.start.context w.start.state .revert = .ok ex) (hex : w.exit = .ok ex) :
     IsFinishNode w = false := by
   cases hf : IsFinishNode w
   · rfl

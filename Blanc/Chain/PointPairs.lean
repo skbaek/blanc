@@ -715,7 +715,7 @@ theorem segOK_root (b : Nat) (root : Root) : SegOK (rootPoints b root) := by
         exact ⟨fun h => (nomatch h), fun _ h => (nomatch h), fun _ => Or.inr rfl, fun _ h => (nomatch h),
           fun _ h => (nomatch h), fun h => (nomatch h), fun _ h => (nomatch h), fun _ _ => rfl⟩
 
-theorem segOK_top (b : Nat) (run : TopLevel.Run) : SegOK (topPoints b run) := by
+theorem segOK_top (b : Nat) (run : TopLevel.Result) : SegOK (topPoints b run) := by
   cases run with
   | refused _ => exact segOK_nil
   | frame f _ top =>
@@ -725,7 +725,7 @@ theorem segOK_top (b : Nat) (run : TopLevel.Run) : SegOK (topPoints b run) := by
     | some r => exact segOK_root b _
     | none => exact segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-theorem segOK_tx (b : Nat) (run : TransactionRun) : SegOK (txPoints b run) := by
+theorem segOK_tx (b : Nat) (run : Transaction.Result) : SegOK (txPoints b run) := by
   unfold txPoints
   dsimp only
   refine segOK_append (A := [_]) (segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩) (segOK_append (A := [_]) (segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩) ?_)
@@ -744,7 +744,7 @@ theorem segOK_tx (b : Nat) (run : TransactionRun) : SegOK (txPoints b run) := by
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-theorem segOK_op (b : Nat) (σ : State) (op : BodyOperationRun) : SegOK (opPoints b σ op) := by
+theorem segOK_op (b : Nat) (σ : State) (op : Body.OperationResult) : SegOK (opPoints b σ op) := by
   cases op with
   | systemCall _ _ sr => exact segOK_append (A := [_]) (segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩) (segOK_top b _)
   | requestCall _ _ _ sr => exact segOK_append (A := [_]) (segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩) (segOK_top b _)
@@ -758,7 +758,7 @@ theorem segOK_op (b : Nat) (σ : State) (op : BodyOperationRun) : SegOK (opPoint
   | buildAccessList _ => exact segOK_nil
   | checkAccessListLimit => exact segOK_nil
 
-theorem segOK_ops (b : Nat) : ∀ (σ : State) (ops : List BodyOperationRun), SegOK (opsPoints b σ ops)
+theorem segOK_ops (b : Nat) : ∀ (σ : State) (ops : List Body.OperationResult), SegOK (opsPoints b σ ops)
   | _, [] => segOK_nil
   | σ, op :: ops => segOK_append (segOK_op b σ op) (segOK_ops b _ ops)
 

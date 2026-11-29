@@ -1007,7 +1007,7 @@ theorem plainOp_family_transient {op : PlainOp} (h : PlainOp.family op = .store 
 
 /-- A successful step of any family but the transient store keeps the transient storage. -/
 theorem family_run_transient {f : Family} {x : Frame.Running} {s' : Frame.State}
-    (hf : f ≠ .store .transient) (h : f.run x = .ok s') :
+    (hf : f ≠ .store .transient) (h : f.step x = .ok s') :
     s'.world.transientStorage = x.state.world.transientStorage := by
   cases f with
   | word row => obtain ⟨m, -, rfl⟩ := liftMachine_ok h; rfl
@@ -1029,7 +1029,7 @@ theorem family_run_transient {f : Family} {x : Frame.Running} {s' : Frame.State}
     cases kind with
     | transient => exact absurd rfl hf
     | persistent =>
-      simp only [Family.run, Frame.State.liftStore] at h
+      simp only [Family.step, Frame.State.liftStore] at h
       split at h
       · cases h
       · rename_i m touch hs
@@ -1064,8 +1064,8 @@ theorem NextOp.Run.transient_eq {ctx : CallContext} {s s' : Frame.State} {n : Ne
 
 /-- `REVERT` never finishes its frame. -/
 theorem revert_not_finished {ctx : CallContext} {s : Frame.State} {ex : Frame.Exit}
-    (h : HaltOp.run ctx s .revert = .ok ex) : Frame.rawFinished (.ok ex) = false := by
-  simp only [HaltOp.run, Frame.Exit.catchHalt] at h
+    (h : HaltOp.step ctx s .revert = .ok ex) : Frame.rawFinished (.ok ex) = false := by
+  simp only [HaltOp.step, Frame.Exit.catchHalt] at h
   split at h
   · cases h; rfl
   · rename_i r hr

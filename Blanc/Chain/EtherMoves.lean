@@ -254,14 +254,14 @@ theorem wkb_creditBeneficiary {s : Frame.State} {b : Address} (hb : b ≠ a) (h 
 /-- A `SELFDESTRUCT` keeps the balance of every account other than its donor and beneficiary. -/
 theorem selfdestruct_balAt (ctx : CallContext) {s : Frame.State} (h : WK (BalAt a v₀) s)
     (hd : a ≠ ctx.recipient) (htop : ∀ x rest, s.machine.stack = x :: rest → a ≠ x.toAddress) :
-    ExitWK (BalAt a v₀) (HaltOp.run ctx s .selfdestruct) := by
+    ExitWK (BalAt a v₀) (HaltOp.step ctx s .selfdestruct) := by
   have hne : ∀ (donee : Address), (∃ x rest, s.machine.stack = x :: rest ∧ donee = x.toAddress) →
       donee ≠ a := by
     rintro donee ⟨x, rest, hs, rfl⟩ heq
     exact htop x rest hs heq.symm
   cases hs : ctx.block.rules.stateGas with
   | none =>
-    simp only [HaltOp.run, hs]
+    simp only [HaltOp.step, hs]
     apply catchHalt_wk
     refine Walk.bind (wk_popTop h) ?_
     rintro ⟨donee, t⟩ ⟨ht, hdon⟩
@@ -284,7 +284,7 @@ theorem selfdestruct_balAt (ctx : CallContext) {s : Frame.State} (h : WK (BalAt 
             (wkb_setBalance (Ne.symm hd) (wkb_creditBeneficiary hdn hw _ _) _) _ _ _
         · exact wkb_creditBeneficiary hdn hw _ _
   | some state =>
-    simp only [HaltOp.run, hs]
+    simp only [HaltOp.step, hs]
     apply catchHalt_wk
     refine Walk.bind (wk_assertDynamic ctx h) ?_
     intro _ _
@@ -312,8 +312,8 @@ end Selfdestruct
 theorem selfdestruct_balance : SelfdestructBalanceStatement := by
   intro a r e hs hop ha htop
   rw [step_of_halt hop] at hs
-  have hrun : HaltOp.run r.context r.state .selfdestruct = .ok e := by
-    cases hx : HaltOp.run r.context r.state .selfdestruct with
+  have hrun : HaltOp.step r.context r.state .selfdestruct = .ok e := by
+    cases hx : HaltOp.step r.context r.state .selfdestruct with
     | error f => rw [hx] at hs; cases hs
     | ok e' => rw [hx] at hs; cases hs; rfl
   have hw := selfdestruct_balAt (v₀ := balOf r.state.world a) r.context rfl ha htop

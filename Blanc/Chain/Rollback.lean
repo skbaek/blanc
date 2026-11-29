@@ -95,7 +95,7 @@ theorem eventPoint_unseen (b : Nat) (o : List (List Address)) (ev : Frame.Run.Ev
     · exact ⟨Bool.and_false _, rfl, fun _ h => nomatch h⟩
     · exact ⟨rfl, rfl, fun _ h => nomatch h⟩
 
-theorem rf_topPoints (b : Nat) (run : TopLevel.Run) : RollbackFits (topPoints b run) := by
+theorem rf_topPoints (b : Nat) (run : TopLevel.Result) : RollbackFits (topPoints b run) := by
   cases run with
   | refused => exact rf_of_none fun _ h => nomatch h
   | frame f refund top =>
@@ -157,7 +157,7 @@ theorem rf_topPoints (b : Nat) (run : TopLevel.Run) : RollbackFits (topPoints b 
             exact ⟨_, rfl, by show c = false; exact hc0, rfl, fun _ h => nomatch h⟩
       · rw [List.getElem?_cons_succ, List.getElem?_cons_succ, List.getElem?_nil] at hj; cases hj
 
-theorem rf_txPoints (b : Nat) (run : TransactionRun) : RollbackFits (txPoints b run) := by
+theorem rf_txPoints (b : Nat) (run : Transaction.Result) : RollbackFits (txPoints b run) := by
   unfold txPoints
   dsimp only
   refine rf_cons_none rfl (rf_cons_none rfl ?_)
@@ -171,7 +171,7 @@ theorem rf_txPoints (b : Nat) (run : TransactionRun) : RollbackFits (txPoints b 
   · exact rf_of_none fun pt hpt => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp hpt; rfl
 
 theorem rf_opsPoints (b : Nat) :
-    ∀ (rs : List BodyOperationRun) (σ : State), RollbackFits (opsPoints b σ rs)
+    ∀ (rs : List Body.OperationResult) (σ : State), RollbackFits (opsPoints b σ rs)
   | [], _ => by rw [opsPoints]; exact rf_of_none fun _ h => nomatch h
   | r :: rs, σ => by
     rw [opsPoints]

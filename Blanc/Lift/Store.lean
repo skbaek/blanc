@@ -531,7 +531,7 @@ theorem isSStore_of_runSpine_sstore {nd nx : Frame.Run.Node}
         nx.start.state.stack = rest ∧ nx.start.state.memory = nd.start.state.memory := by
     obtain ⟨key, val, rest, hst⟩ : ∃ key val rest, nd.start.state.stack = key :: val :: rest := by
       obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun hRun)
-      simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run,
+      simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
         Frame.State.liftStore] at h
       split at h
       · cases h
@@ -716,7 +716,7 @@ theorem NextOp.Run.byteEq_of_preservesMem {ctx : CallContext} {s s' : Frame.Stat
     exact Memory.ByteEq.refl _
   | plain op =>
     obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-    simp only [PlainOp.run, PlainOp.runCore, Family.run] at h
+    simp only [PlainOp.step, PlainOp.stepCore, Family.step] at h
     dsimp only [nextOpPreservesMem] at hpm
     cases hfam : PlainOp.family op with
     | word row =>
@@ -1164,7 +1164,7 @@ theorem NextOp.Run.world_eq_of_preservesWorld {ctx : CallContext} {s s' : Frame.
   | push bs hb => exact (step_push run).2.2
   | plain op =>
     obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-    simp only [PlainOp.run, PlainOp.runCore, Family.run] at h
+    simp only [PlainOp.step, PlainOp.stepCore, Family.step] at h
     dsimp only [nextOpPreservesWorld] at hpw
     cases hfam : PlainOp.family op with
     | word row =>

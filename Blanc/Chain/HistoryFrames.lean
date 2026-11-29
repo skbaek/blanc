@@ -49,7 +49,7 @@ private theorem visitsFrom_rootPoints (b : Nat) {roots : List Root} {root : Root
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with rfl | rfl <;> cases hv
 
-private theorem visitsFrom_topPoints (b : Nat) {roots : List Root} {run : TopLevel.Run}
+private theorem visitsFrom_topPoints (b : Nat) {roots : List Root} {run : TopLevel.Result}
     (hr : ∀ root, run.enteredRoot = some root → root ∈ roots) :
     VisitsFrom roots (topPoints b run) := by
   cases run with
@@ -61,9 +61,9 @@ private theorem visitsFrom_topPoints (b : Nat) {roots : List Root} {run : TopLev
     | none => exact visitsFrom_empty fun _ hm => List.mem_singleton.mp hm ▸ rfl
     | some r =>
       exact visitsFrom_rootPoints b (hr _ (by
-        simp only [TopLevel.Run.enteredRoot, ht, Option.map_some]))
+        simp only [TopLevel.Result.enteredRoot, ht, Option.map_some]))
 
-private theorem visitsFrom_txPoints (b : Nat) {roots : List Root} {run : TransactionRun}
+private theorem visitsFrom_txPoints (b : Nat) {roots : List Root} {run : Transaction.Result}
     (hr : ∀ root, run.message.enteredRoot = some root → root ∈ roots) :
     VisitsFrom roots (txPoints b run) := by
   unfold txPoints
@@ -82,7 +82,7 @@ private theorem visitsFrom_txPoints (b : Nat) {roots : List Root} {run : Transac
       rfl
 
 private theorem visitsFrom_opsPoints (b : Nat) (roots : List Root)
-    (ops : List BodyOperationRun) (state : State)
+    (ops : List Body.OperationResult) (state : State)
     (hr : ∀ op ∈ ops, ∀ root, op.enteredRoot = some root → root ∈ roots) :
     VisitsFrom roots (opsPoints b state ops) := by
   induction ops generalizing state with
@@ -111,7 +111,7 @@ theorem History.visit_mem_roots (hist : History) {j : hist.Place} {v : Frame.Run
   · rw [htip] at hv
     cases hv
   obtain ⟨⟨kb, b⟩, hkb, hp⟩ := List.mem_flatMap.mp hp
-  have hop := visitsFrom_opsPoints b kb.run.roots kb.run.operationRuns kb.parent.state
+  have hop := visitsFrom_opsPoints b kb.run.roots kb.run.operationResults kb.parent.state
     (fun op hm root hr => List.mem_filterMap.mpr ⟨op, hm, hr⟩)
   have ht : VisitsFrom kb.run.roots [tipPoint (b + 1) kb.post.state] :=
     visitsFrom_empty fun _ hm => List.mem_singleton.mp hm ▸ rfl
@@ -152,7 +152,7 @@ private theorem prepare_block {input : TopLevel.Input} {message : Message} {chec
     dsimp only
     split <;> exact hb
 
-private theorem topLevel_root_block {input : TopLevel.Input} {run : TopLevel.Run} {root : Root}
+private theorem topLevel_root_block {input : TopLevel.Input} {run : TopLevel.Result} {root : Root}
     (hn : input.message.context.block.rules.stateGas = none)
     (accepted : TopLevel.run input = .ok run) (entry : run.enteredRoot = some root) :
     root.running.context.block = input.message.context.block := by
@@ -163,16 +163,16 @@ private theorem topLevel_root_block {input : TopLevel.Input} {run : TopLevel.Run
   | frame message checkpoint refund =>
     have hb := prepare_block hn hp
     simp only [TopLevel.Prepared.toPreparation, TopLevel.Preparation.run] at accepted
-    cases htop : Frame.runTopWithRoot ⟨message, checkpoint⟩ with
+    cases htop : Frame.runTop ⟨message, checkpoint⟩ with
     | error e => rw [htop] at accepted; cases accepted
     | ok top =>
       rw [htop] at accepted
       cases accepted
-      have hroot := Frame.runTopWithRoot_root htop
+      have hroot := Frame.runTop_root htop
       cases hr : top.root with
-      | none => simp only [TopLevel.Run.enteredRoot, hr, Option.map_none, reduceCtorEq] at entry
+      | none => simp only [TopLevel.Result.enteredRoot, hr, Option.map_none, reduceCtorEq] at entry
       | some running =>
-        simp only [TopLevel.Run.enteredRoot, hr, Option.map_some, Option.some.injEq] at entry
+        simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, Option.some.injEq] at entry
         subst root
         rw [hr] at hroot
         cases he : enterWith ⟨message, checkpoint⟩ (Frame.mk message checkpoint).checkpoint with
@@ -188,10 +188,10 @@ private theorem topLevel_root_block {input : TopLevel.Input} {run : TopLevel.Run
 private theorem root_noStateGas {kb : KeptBlock} {root : Root} (hr : root ∈ kb.run.roots)
     (hf : kb.fork ∈ forks) : root.running.context.block.rules.stateGas = none := by
   have hex := kb.executed
-  unfold BlockRun.run at hex
+  unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, _, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
-  unfold BlockRun.roots at hr
+  unfold Block.BodyRecord.roots at hr
   rw [← Except.ok.inj hex] at hr
   obtain ⟨rec, hrec, hentry⟩ := List.mem_filterMap.mp hr
   obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec

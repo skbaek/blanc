@@ -41,7 +41,7 @@ theorem step_spawn_getOp {r : Frame.Running} {child : Frame} {p : Pending} {pc :
     unfold Step.ofJump at h'
     split at h' <;> cases h'
   · rename_i l _
-    cases hl : HaltOp.run r.context r.state l <;> rw [hl] at h <;> cases h
+    cases hl : HaltOp.step r.context r.state l <;> rw [hl] at h <;> cases h
 
 /-- A node that calls out is a node whose step spawns. -/
 theorem isCallNode_step {w : Frame.Run.Node} (h : IsCallNode w = true) :

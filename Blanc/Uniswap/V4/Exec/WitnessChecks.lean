@@ -351,7 +351,7 @@ def isTakeSite (pt : Point) : Bool :=
 /-- Whether each transaction root of block index 2 commits. -/
 def swapBlockStatus (hist : History) : List (Option Bool) :=
   match hist.blocks[2]? with
-  | some kb => kb.run.operationRuns.filterMap fun op => match op with
+  | some kb => kb.run.operationResults.filterMap fun op => match op with
     | .transaction run => some (run.message.enteredRoot.map fun r => Frame.settlementCommits r.frame r.outcome)
     | _ => none
   | none => []

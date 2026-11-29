@@ -41,7 +41,7 @@ private theorem next_nonstore_words {r : Frame.Running} {n : NextOp} {pc : Nat}
   | plain op =>
     apply ofWorld
     obtain ⟨ok, _⟩ := ofHalt_next stepEq
-    simp only [PlainOp.run, PlainOp.runCore] at ok
+    simp only [PlainOp.step, PlainOp.stepCore] at ok
     cases familyEq : PlainOp.family op with
     | word row | shuffle row | memory row =>
       rw [familyEq] at ok
@@ -85,7 +85,7 @@ private theorem next_words {r : Frame.Running} {pc : Nat} {s : Frame.State}
     | jump j =>
       have same := JumpOp.runCore_wk (R := fun st τ =>
         st = r.state.world.state ∧ τ = r.state.world.transientStorage) r.pc r.context ⟨rfl, rfl⟩ j
-      simp only [JumpOp.run] at stepEq
+      simp only [JumpOp.step] at stepEq
       split at stepEq
       · rename_i p he
         rw [he] at same

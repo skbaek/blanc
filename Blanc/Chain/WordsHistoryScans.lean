@@ -45,10 +45,10 @@ theorem outerTrace_scan {α : Type} (a : Address) (code : ByteArray) (b : Nat)
     rw [List.length_eq_zero_iff.mp hlen]
     rfl
 
-private def txDeleteTrace (b : Nat) (run : TransactionRun) : List Point :=
+private def txDeleteTrace (b : Nat) (run : Transaction.Result) : List Point :=
   settlementPoint b (txTipState run) (txDeleting run) :: txDeletionPoints b run
 
-private theorem txDeleteTrace_get {b : Nat} {run : TransactionRun} {i : Nat} {p : Point}
+private theorem txDeleteTrace_get {b : Nat} {run : Transaction.Result} {i : Nat} {p : Point}
     (h : (txDeleteTrace b run)[i]? = some p) :
     ∃ s, (txDeletionScan run)[i]? = some s ∧ p = settlementPoint b s ((txDeleting run).drop i) := by
   cases i with
@@ -59,13 +59,13 @@ private theorem txDeleteTrace_get {b : Nat} {run : TransactionRun} {i : Nat} {p 
     simp only [txDeleteTrace, List.getElem?_cons_succ] at h
     exact txDeletionPoints_get h
 
-private theorem txDeleteTrace_length (b : Nat) (run : TransactionRun) :
+private theorem txDeleteTrace_length (b : Nat) (run : Transaction.Result) :
     (txDeleteTrace b run).length = (txDeletionScan run).length := by
   simp only [txDeleteTrace, txDeletionPoints, List.length_cons, List.length_map,
     List.length_zipIdx, List.length_tail, txDeletionScan, List.length_scanl,
     Nat.add_sub_cancel]
 
-private theorem txDeleteTrace_valid (a : Address) (code : ByteArray) (b : Nat) (run : TransactionRun)
+private theorem txDeleteTrace_valid (a : Address) (code : ByteArray) (b : Nat) (run : Transaction.Result)
     (hn : run.entry.message.context.block.rules.stateGas = none) (hc : code.size ≠ 0) :
     OuterTrace a code (txTipState run) (txDeletedState run) (txDeleteTrace b run) where
   pairs i p q hp hq hpk hr hstart hend _ _ := by
@@ -92,7 +92,7 @@ private theorem txDeleteTrace_valid (a : Address) (code : ByteArray) (b : Nat) (
 /-- The actual settlement points after the top-level message are a single trace from its output
 state to the accepted transaction state. The first point clears the whole transient store. -/
 theorem txSettlement_outerTrace {block : BlockContext} {s : State} {outcome : BlockOutput}
-    {tx : Jaune.Transaction} {index : Nat} {run : TransactionRun} {bout : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {bout : BlockOutput}
     (a : Address) (code : ByteArray) (b : Nat) (hc : code.size ≠ 0)
     (hn : run.entry.message.context.block.rules.stateGas = none)
     (h : Transaction.run block s outcome tx index = .ok (run, bout)) :

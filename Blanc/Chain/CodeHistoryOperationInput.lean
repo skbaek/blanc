@@ -8,7 +8,7 @@ open Jaune
 
 /-- The preparation and message execution behind an accepted transaction's recorded input. -/
 theorem transaction_run_input {block : BlockContext} {q : State} {bout : BlockOutput}
-    {tx : Jaune.Transaction} {index : Nat} {run : TransactionRun} {output : BlockOutput}
+    {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {output : BlockOutput}
     (h : Transaction.run block q bout tx index = .ok (run, output)) :
     ∃ admitted prepared, Transaction.prepare block q admitted tx = .ok prepared ∧
       run.entry = prepared.input ∧ TopLevel.run run.entry = .ok run.message := by
@@ -16,7 +16,7 @@ theorem transaction_run_input {block : BlockContext} {q : State} {bout : BlockOu
   obtain ⟨admitted, _, h⟩ := Except.bind_eq_ok h
   obtain ⟨prepared, hp, h⟩ := Except.bind_eq_ok h
   obtain ⟨msg, hm, h⟩ := Except.bind_eq_ok h
-  unfold Transaction.settleRun at h
+  unfold Transaction.settle at h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   cases h
   exact ⟨admitted, prepared, hp, rfl, Except.mapError_eq_ok_iff.mp hm⟩
@@ -38,11 +38,11 @@ theorem transaction_prepare_start {block : BlockContext} {q : State} {admitted :
 
 /-- A native system message starts from the current prefix with no pending deletions. -/
 theorem systemRun_input {block : BlockContext} {q : State} {target : Address} {data : Bytes}
-    {sr : SystemRun} (h : processSystemRun block q target (q.getCode target) data = .ok sr) :
+    {sr : SystemCall.Result} (h : SystemCall.run block q target (q.getCode target) data = .ok sr) :
     sr.input.checkpoint.world.state = q ∧ sr.input.message.context.block = block ∧
       InputCodeOK sr.input ∧ (∀ a : Address, a ∉ sr.input.checkpoint.selfDestructs) ∧
       TopLevel.run sr.input = .ok sr.message := by
-  unfold processSystemRun at h
+  unfold SystemCall.run at h
   obtain ⟨run, hrun, h⟩ := Except.bind_eq_ok h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   cases h
@@ -58,9 +58,9 @@ theorem systemRun_input {block : BlockContext} {q : State} {target : Address} {d
 
 /-- A successful checked request call has the same accepted native system-message run. -/
 theorem requestCall_native {block : BlockContext} {q : State} {target : Address}
-    {sr : SystemRun} (h : processCheckedSystemRun block q target [] = .ok sr) :
-    processSystemRun block q target (q.getCode target) [] = .ok sr := by
-  unfold processCheckedSystemRun at h
+    {sr : SystemCall.Result} (h : SystemCall.runChecked block q target [] = .ok sr) :
+    SystemCall.run block q target (q.getCode target) [] = .ok sr := by
+  unfold SystemCall.runChecked at h
   dsimp only at h
   split at h
   · cases h

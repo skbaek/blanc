@@ -192,7 +192,7 @@ private theorem node_step_keeps_unlocked_of_tstore_ne
       | jump j =>
         have keeps := JumpOp.runCore_wk (R := fun _ τ => τ = r.state.world.transientStorage)
           r.pc r.context rfl j
-        simp only [JumpOp.run] at hstep'
+        simp only [JumpOp.step] at hstep'
         split at hstep'
         · cases hstep'
         · rename_i p next he
@@ -211,7 +211,7 @@ private theorem node_step_keeps_unlocked_of_tstore_ne
           by_cases hts : n = .plain .tstore
           · subst hts
             obtain ⟨pc0, hpl⟩ := nodeRun_plain (NodeRun.of_nextOpRun hnrun)
-            simp only [PlainOp.run, PlainOp.runCore, PlainOp.family, Family.run,
+            simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
               Frame.State.liftStore] at hpl
             split at hpl
             · cases hpl
