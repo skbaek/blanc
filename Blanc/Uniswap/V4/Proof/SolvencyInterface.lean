@@ -35,6 +35,19 @@ It restates `Interface.lean`'s `SegmentRules` as `SegmentRulesAt`. The restateme
    (`LocatedSegment.priorCallsKeepUnlocked`). `donate` needs it after its `beforeDonate` callback.
    It replaces the parallel `SegmentRulesAtUnlocked` interface, which had no producer or consumer
    and was removed on 2026-11-29.
+7. **The frame's pool keeps a nonzero price** (`PriorKeepsPrice`, `SegmentEffectStatic.priceKept`).
+   `swap` and `modifyLiquidity` check that the pool is initialised only before their before-hook;
+   `RelOn` alone allows the pool to read `PoolUninit` when the segment after the hook starts. Each
+   segment keeps a nonzero stored price of a hashed pool (`priceKept`), and the segment hypothesis
+   is handed that the price of the frame's pool, nonzero at the frame's entry, is nonzero at the
+   segment start, when its base preimage is listed (`PriorKeepsPrice`). The history proves this
+   by the boundary induction from `priceKept` (`priorKeepsPrice_of_rules`). Item 7 was decided by
+   the WSL master on 2026-11-29.
+8. **An initialised pool's currencies are ordered** (`Interface.lean`, `RelOn`). The initialised
+   branch also says `currency0 < currency1` as `uint160`, the check `initialize` makes before it
+   writes a price (`initializeOb`'s `sstore` clause); a pool with equal currencies would let a
+   swap post both sides to one currency while `pendingAmount` counts one. Decided by the WSL master
+   on 2026-11-29.
 
 The items above were accepted by the master on 2026-11-28 and 2026-11-29: items 1 to 3 in reports
 `proof/hist-d` and `proof/hist-d2`, items 4 and 5 in the Mac's history commits `75e11e08`, `faf8a779`,
@@ -152,6 +165,13 @@ structure SegmentEffectStatic (F : Frame.Run.Node) (S : List Bytes) (prev : Opti
   its mapping ancestors. The history uses the instance with actual prior manager hashes. -/
   persistentFrame : ∀ k < 2 ^ 256, ¬ StoreOrigin (S ++ segPreN n m) k →
     sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k
+  /-- A pool whose base preimage is hashed and whose stored price is nonzero at the start has a
+  nonzero stored price at the end. No manager entry clears an initialised pool's price:
+  `initialize` writes a price only for a pool whose price is zero, a swap writes a price in
+  `[MIN_SQRT_PRICE, MAX_SQRT_PRICE)`, and the fee setters keep the price bits of `slot0`.
+  The history uses this to discharge `PriorKeepsPrice`. `[provenance]` -/
+  priceKept : ∀ key, poolPre key ∈ S → sqrtPrice (nodeWorldN n) key ≠ 0 →
+    sqrtPrice (nodeWorldN m) key ≠ 0
 
 /-! ## 3. The hypotheses the walks discharge -/
 
@@ -182,6 +202,23 @@ def PriorCallsKeepUnlocked (F : Frame.Run.Node) (prev : Option Frame.Run.Node)
       Unlocked (nodeWorldN w) → Unlocked w') ∧
     (∀ nx, w.parentNext = some nx → Unlocked (nodeWorldN w) → Unlocked (nodeWorldN nx))
 
+/-- **The frame's pool keeps a nonzero price up to the segment start.** If the base preimage of the
+pool the frame's calldata names is among the preimages `S` and the pool's stored price is nonzero
+when the frame is entered, the price is nonzero at the segment start `n`. Every manager segment
+before `n` keeps it (`SegmentEffectStatic.priceKept`), and frames that do not run as the manager do
+not write the manager's storage. A `swap` or `modifyLiquidity`
+segment that resumes after its before-hook uses this with its entry check (`checkPoolInitialized`)
+to learn that the pool's branch of `RelOn` at `n` is the initialised one
+(`RelOn.frameKey_initialized`). -/
+def PriorKeepsPrice (F n : Frame.Run.Node) (S : List Bytes) : Prop :=
+  poolPre (frameKey F) ∈ S →
+    sqrtPrice F.start.state.world (frameKey F) ≠ 0 → sqrtPrice (nodeWorldN n) (frameKey F) ≠ 0
+
+/-- `PriorKeepsPrice` for a list holds for every sublist. -/
+theorem PriorKeepsPrice.mono {F n : Frame.Run.Node} {S T : List Bytes} (h : PriorKeepsPrice F n T)
+    (sub : ∀ x ∈ S, x ∈ T) : PriorKeepsPrice F n S :=
+  fun mem => h (sub _ mem)
+
 /-- **The segment hypothesis, corrected.** For every finished frame `F` of the manager whose static
 calls keep the protected accounts and whose sizes fit, every segment `n … m` of its spine (started
 as `SegStartDone` says), every list `S` of preimages and every ghost related to the world at the
@@ -193,7 +230,7 @@ def SegmentRulesAt (F : Frame.Run.Node) : Prop :=
   ∀ (S : List Bytes) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) (G : Ghost),
     ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
     SegStartDone F prev n → SegEndN n m →
-    PriorFrameHashes F n S → PriorCallsKeepUnlocked F prev n →
+    PriorFrameHashes F n S → PriorCallsKeepUnlocked F prev n → PriorKeepsPrice F n S →
     ((nodeWorldN n).state.get manager).code.size ≠ 0 →
     PreApart (S ++ segPreN n m ++ constantPres) →
     FreshZero S (segPreN n m) (nodeWorldN n) →
@@ -248,6 +285,30 @@ def WalkOwedFacts : Prop :=
 end
 
 /-! ## 5. Sanity -/
+
+/-- **The frame's pool is initialised at the segment start.** Under `PriorKeepsPrice`, a frame whose
+pool had a nonzero stored price at its entry still has one at the segment start `n`. -/
+theorem PriorKeepsPrice.price {F n : Frame.Run.Node} {S : List Bytes} (keep : PriorKeepsPrice F n S)
+    (listed : frameKey F ∈ poolKeysOf S) (entry : sqrtPrice F.start.state.world (frameKey F) ≠ 0) :
+    sqrtPrice (nodeWorldN n) (frameKey F) ≠ 0 :=
+  keep (mem_poolKeysOf_iff.mp listed).2 entry
+
+/-- **`RelOn`'s branch for the frame's pool at the segment start is the initialised one.** Under
+`PriorKeepsPrice` and a nonzero stored price at the frame's entry (the `checkPoolInitialized` of
+`swap` and `modifyLiquidity`), a listed frame pool's masked price at `n` is the stored one and
+nonzero, so it is not `PoolUninit`: the model pool keeps C2's invariant, the masked store refines
+it, and the pool's currencies are ordered (`currency0 < currency1`, so the two sides differ). -/
+theorem RelOn.frameKey_initialized {F n : Frame.Run.Node} {S : List Bytes} {G : Ghost}
+    (rel : RelOn S (nodeWorldN n) G) (keep : PriorKeepsPrice F n S)
+    (entry : sqrtPrice F.start.state.world (frameKey F) ≠ 0) (listed : frameKey F ∈ poolKeysOf S) :
+    Blanc.CL.Model.Inv (G (frameKey F)) ∧
+      Blanc.CL.Model.Refines (poolStoreOn S (nodeWorldN n) (frameKey F)) (G (frameKey F)) ∧
+      (frameKey F).currency0.toU256.toNat < (frameKey F).currency1.toU256.toNat := by
+  refine (rel _ listed).resolve_right (fun ⟨uninit, _⟩ => keep.price listed entry ?_)
+  have zero := uninit.sqrtPrice
+  unfold viewOn at zero
+  dsimp only at zero
+  rwa [ite_eq_left (mem_poolKeysOf_iff.mp listed).2] at zero
 
 /-- A static balance query is a balance query. -/
 theorem IsStaticBalanceQuery.query {ctx : CallContext} {c : Address} {s : Spawn}

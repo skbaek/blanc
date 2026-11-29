@@ -11,6 +11,7 @@ theorem LocatedSegment.endpointStackLocks_of_rules {hist : History} {p q a b ent
     {v : Frame.Run.Visit} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
     {tok : Address} {bal : World → Nat} {L : Finset Bytes} {G : Ghost}
     (h : LocatedSegment hist p a b entry v prev n m) (rules : SegmentRulesDone) (walk : WalkOwedFacts)
+    (keepPrice : PriorKeepsPrice v.node n (seeded hist p L a))
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a < b) (hbq : b ≤ q) (hash : HashesApart hist p q L)
     (kept : UnattributedKept hist p a) (origins : PersistentOriginsKept hist p a)
     (rel : RelOn (seeded hist p L a) (hist.world a) G)
@@ -21,11 +22,11 @@ theorem LocatedSegment.endpointStackLocks_of_rules {hist : History} {p q a b ent
   have atStart : RelOn (seeded hist p L a) (nodeWorldN n) G := h.link.worldA ▸ rel
   have codeN : ((nodeWorldN n).state.get manager).code.size ≠ 0 := h.link.worldA ▸ codeA.size_ne
   obtain ⟨_, _, effect⟩ := rules v.node _ prev n m G frame finish static sized h.start h.finish (h.priorSpineHashes_seeded L)
-    (h.priorCallsKeepUnlocked hr hash hbq) codeN apart fresh parse atStart
+    (h.priorCallsKeepUnlocked hr hash hbq) keepPrice codeN apart fresh parse atStart
   exact h.endpointStackLocks hab effect locks (walk.2.1 _ frame) code
 
 /-- Every same-frame manager token step, with the stored manager code supplied by the history. -/
-theorem stepSame_token_of_segments (code : ManagerStoredCodeStatement) : StepSegmentTokenStatement SegmentRulesDone := by
+theorem stepSame_token_of_segments (code : ManagerStoredCodeStatement) (price : PriorKeepsPriceStatement) : StepSegmentTokenStatement SegmentRulesDone := by
   intro rules owed hist c p q a b L same
   cases restored : (hist.pt b).restored with
   | true => exact stepSameUndo_token same restored
@@ -33,15 +34,16 @@ theorem stepSame_token_of_segments (code : ManagerStoredCodeStatement) : StepSeg
     intro rooted hpa boundary next hbq honest hash inv
     obtain ⟨entry, v, prev, n, m, located⟩ := segLink_of_same_manager rooted hpa boundary next restored same
       (Owed.manager_frames owed.1.1) owed.1.2.1 owed.1.2.2
+    have keepPrice := price hist p q a b entry L v prev n m located rooted hash hbq boundary hpa
     have codeB := code hist p b rooted (le_trans hpa (le_of_lt next.1))
     obtain ⟨G, related, _, _⟩ := inv.backed
-    have locks := located.endpointStackLocks_of_rules rules owed.1 rooted hpa next.1 hbq hash inv.kept inv.origins
+    have locks := located.endpointStackLocks_of_rules rules owed.1 keepPrice rooted hpa next.1 hbq hash inv.kept inv.origins
       related inv.locks inv.code codeB
-    exact located.tokenStep rules owed.1 rooted hpa next.1 (boundary_kept rooted boundary) hbq
+    exact located.tokenStep rules owed.1 keepPrice rooted hpa next.1 (boundary_kept rooted boundary) hbq
       honest hash inv locks codeB
 
 /-- Every same-frame manager ether step, with the stored manager code supplied by the history. -/
-theorem stepSame_ether_of_segments (code : ManagerStoredCodeStatement) : StepSegmentEtherStatement SegmentRulesDone := by
+theorem stepSame_ether_of_segments (code : ManagerStoredCodeStatement) (price : PriorKeepsPriceStatement) : StepSegmentEtherStatement SegmentRulesDone := by
   intro rules owed hist p q a b L same
   cases restored : (hist.pt b).restored with
   | true => exact stepSameUndo_ether same restored
@@ -49,19 +51,22 @@ theorem stepSame_ether_of_segments (code : ManagerStoredCodeStatement) : StepSeg
     intro rooted hpa boundary next hbq below hash inv
     obtain ⟨entry, v, prev, n, m, located⟩ := segLink_of_same_manager rooted hpa boundary next restored same
       (Owed.manager_frames owed.1.1) owed.1.2.1 owed.1.2.2
+    have keepPrice := price hist p q a b entry L v prev n m located rooted hash hbq boundary hpa
     have codeB := code hist p b rooted (le_trans hpa (le_of_lt next.1))
     obtain ⟨G, related, _⟩ := inv.backed
-    have locks := located.endpointStackLocks_of_rules rules owed.1 rooted hpa next.1 hbq hash inv.kept inv.origins
+    have locks := located.endpointStackLocks_of_rules rules owed.1 keepPrice rooted hpa next.1 hbq hash inv.kept inv.origins
       related inv.locks inv.code codeB
-    exact located.etherStep rules owed.1 rooted hpa next.1 (boundary_kept rooted boundary) hbq
+    exact located.etherStep rules owed.1 keepPrice rooted hpa next.1 (boundary_kept rooted boundary) hbq
       below hash inv locks codeB
 
 /-- Same-frame token solvency under the full walk interface. -/
-theorem stepSame_token_of_storedCode (code : ManagerStoredCodeStatement) : StepSegmentTokenStatement :=
-  fun interface => stepSame_token_of_segments code interface.1
+theorem stepSame_token_of_storedCode (code : ManagerStoredCodeStatement) (price : PriorKeepsPriceStatement) :
+    StepSegmentTokenStatement :=
+  fun interface => stepSame_token_of_segments code price interface.1
 
 /-- Same-frame ether solvency under the full walk interface. -/
-theorem stepSame_ether_of_storedCode (code : ManagerStoredCodeStatement) : StepSegmentEtherStatement :=
-  fun interface => stepSame_ether_of_segments code interface.1
+theorem stepSame_ether_of_storedCode (code : ManagerStoredCodeStatement) (price : PriorKeepsPriceStatement) :
+    StepSegmentEtherStatement :=
+  fun interface => stepSame_ether_of_segments code price interface.1
 
 end Blanc.V4.Proof

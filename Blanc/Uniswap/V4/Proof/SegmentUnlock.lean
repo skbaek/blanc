@@ -3,6 +3,7 @@ import Blanc.Uniswap.V4.Proof.SegmentQuietAccounting
 import Blanc.Uniswap.V4.Proof.SegmentStart
 import Blanc.Chain.DoneCallFacts
 import Blanc.Lift.UniswapV4.PoolManager.UnlockEntry
+import Blanc.Uniswap.V4.Proof.GrowthFrameWords
 
 /-! Accounting for the two sides of the public unlock callback. -/
 
@@ -46,7 +47,8 @@ private theorem unlock_words_segment {F n m : Frame.Run.Node} {prev : Option Fra
   refine ⟨_, relOn_sload words.persistent extended, ?_⟩
   refine ⟨?_, fun c _ e => Or.inl ⟨sync.symm.trans e, reserve⟩, fun _ => ⟨kept, count⟩,
     fun hu hl => ⟨lock, relock hu hl, kept⟩, fun c h => (h (pending c)).elim, ?_, ?_,
-    fun k _ _ => words.persistent k⟩
+    fun k _ _ => words.persistent k,
+    fun key _ h => by unfold sqrtPrice slot0; rwa [words.persistent]⟩
   · intro c
     have hb := book_kept_deltas words.persistent kept (extendGhost S G) c
     rw [pending c, allowance c, start c]
@@ -98,41 +100,37 @@ private theorem locked_of_get {w : World} (h : (w.transientStorage.getD manager 
 
 /-- The segment that resumes after the callback (directly, or through a callback that finished at
 entry) found the count zero and only lowered the lock. -/
-private theorem unlock_after_segment {F n resumed m : Frame.Run.Node} {prev : Option Frame.Run.Node}
-    {S : List Bytes} {G : Ghost} (keep : WordsEq (nodeWorldN n) (nodeWorldN resumed))
-    (mgr : resumed.start.context.recipient = manager) (words : UnlockReturnWords resumed m)
-    (noSpawn : nodeSpawn m = none)
-    (apart : PreApart (S ++ segPreN n m ++ constantPres))
-    (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
-    (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n)) (rel : RelOn S (nodeWorldN n) G)
-    (lock : Locked F.start.state.world)
-    (start : ∀ c, pendingOf c F.start.context (startSpawnN prev) = 0) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+private theorem unlock_after_words {n resumed m : Frame.Run.Node}
+    (keep : WordsEq (nodeWorldN n) (nodeWorldN resumed))
+    (mgr : resumed.start.context.recipient = manager) (words : UnlockReturnWords resumed m) :
+    UnlockWords (nodeWorldN n) (nodeWorldN m) ∧ deltaCount (nodeWorldN n) = 0 := by
   dsimp only [UnlockReturnWords] at words
   rw [mgr] at words
   obtain ⟨count, persistent, _, other, _⟩ := words
-  have zero : deltaCount (nodeWorldN n) = 0 := by
-    rw [deltaCount, ← keep.2 countSlot]
+  refine ⟨⟨fun k => ?_, fun k hk ne => ?_⟩, ?_⟩
+  · refine Eq.trans ?_ (keep.1 k)
+    unfold sload nodeWorldN
+    rw [persistent]
+  · refine Eq.trans ?_ (keep.2 k)
+    unfold tload nodeWorldN
+    rw [other _ (toU256_ne_unlockedSlot hk ne)]
+  · rw [deltaCount, ← keep.2 countSlot]
     unfold tload nodeWorldN
     rw [← countSlotU256_eq, count]
     rfl
-  have words : UnlockWords (nodeWorldN n) (nodeWorldN m) := by
-    refine ⟨fun k => ?_, fun k hk ne => ?_⟩
-    · refine Eq.trans ?_ (keep.1 k)
-      unfold sload nodeWorldN
-      rw [persistent]
-    · refine Eq.trans ?_ (keep.2 k)
-      unfold tload nodeWorldN
-      rw [other _ (toU256_ne_unlockedSlot hk ne)]
-  exact unlock_words_segment words apart fresh parse rel lock (fun _ _ => zero) start
-    (fun c => by rw [noSpawn]; rfl) (fun c => by rw [noSpawn]; rfl)
 
-/-- Every segment of the deployed manager's public `unlock` obeys the accounting rule: the entry
-segment raises the lock and calls back, and the segment after the callback finds the count zero and
-relocks, whether the callback ran code or finished at entry. -/
-theorem segmentRulesAt_unlock {F : Frame.Run.Node}
-    (sel : managerSelectorWord F.start.context = Nat.toU256 0x48c89491) : SegmentRulesAt F := by
-  intro S prev n m G frame fin _ sized start finish _ _ code apart fresh parse related
+/-- The two segments of the deployed manager's public `unlock`: the entry segment raises the lock
+and calls back, and the segment after the callback finds the count zero and relocks, whether the
+callback ran code or finished at entry. Neither writes persistent storage. -/
+private theorem unlock_segment_words {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0x48c89491) (frame : ManagerFrame F)
+    (fin : Frame.rawFinished F.exit = true) (sized : FrameSized F) (start : SegStartDone F prev n)
+    (finish : SegEndN n m) (code : ((nodeWorldN n).state.get manager).code.size ≠ 0) :
+    Locked F.start.state.world ∧ UnlockWords (nodeWorldN n) (nodeWorldN m) ∧
+      (Unlocked (nodeWorldN n) → Locked (nodeWorldN m) → deltaCount (nodeWorldN n) = 0) ∧
+      (∀ c, pendingOf c F.start.context (startSpawnN prev) = 0) ∧
+      (∀ c, pendingOf c F.start.context (nodeSpawn m) = 0) ∧
+      ∀ c, openedAllow c F.start.context (nodeSpawn m) = 0 := by
   obtain ⟨out, sf, raw⟩ := rawFinished_form fin
   obtain ⟨_, lock0, site, sp, resumed, pre, spawn, kind, _, _, value, cdSel, _, raised, next, resume, _⟩ :=
     manager_unlock_callback frame fin sized sel
@@ -186,15 +184,15 @@ theorem segmentRulesAt_unlock {F : Frame.Run.Node}
       · rw [eq, managerFrame_entry_not_call frame] at called
         cases called
     subst m
-    have siteWorld := raised
-    exact unlock_words_segment (unlockWords_of_raised mgr siteWorld) apart fresh parse related lock
-      (fun hu _ => (hu lock).elim) (fun _ => rfl) (fun c => by rw [spawn]; exact pendingSp c)
-      (fun c => by rw [spawn]; exact allowSp c)
+    exact ⟨lock, unlockWords_of_raised mgr raised, fun hu _ => (hu lock).elim, fun _ => rfl,
+      fun c => by rw [spawn]; exact pendingSp c, fun c => by rw [spawn]; exact allowSp c⟩
   · -- The callback ran code: the segment starts at the resumption.
     obtain rfl : n = resumed := Option.some.inj (nextN.symm.trans next)
     obtain ⟨words, noSpawn⟩ := after finish.1
-    exact unlock_after_segment (WordsEq.refl _) resumedMgr words noSpawn apart fresh parse related lock
-      (fun c => by change pendingOf c _ (nodeSpawn site) = 0; rw [spawn]; exact pendingSp c)
+    obtain ⟨kept, zero⟩ := unlock_after_words (WordsEq.refl _) resumedMgr words
+    exact ⟨lock, kept, fun _ _ => zero,
+      fun c => by change pendingOf c _ (nodeSpawn site) = 0; rw [spawn]; exact pendingSp c,
+      fun c => by rw [noSpawn]; rfl, fun c => by rw [noSpawn]; rfl⟩
   · -- The callback finished at entry: the segment starts at the call itself.
     have inTail : m ∈ Frame.Run.spine resumed.run := by
       have hm := finish.1
@@ -211,7 +209,23 @@ theorem segmentRulesAt_unlock {F : Frame.Run.Node}
         rw [kept.storage]
       · unfold tload nodeWorldN
         rw [kept.transient]
-    exact unlock_after_segment keep resumedMgr words noSpawn apart fresh parse related lock
-      (fun c => by change pendingOf c _ (nodeSpawn n) = 0; rw [spawn]; exact pendingSp c)
+    obtain ⟨kept, zero⟩ := unlock_after_words keep resumedMgr words
+    exact ⟨lock, kept, fun _ _ => zero,
+      fun c => by change pendingOf c _ (nodeSpawn n) = 0; rw [spawn]; exact pendingSp c,
+      fun c => by rw [noSpawn]; rfl, fun c => by rw [noSpawn]; rfl⟩
+
+/-- Every segment of the deployed manager's public `unlock` obeys the accounting rule. -/
+theorem segmentRulesAt_unlock {F : Frame.Run.Node}
+    (sel : managerSelectorWord F.start.context = Nat.toU256 0x48c89491) : SegmentRulesAt F := by
+  intro S prev n m G frame fin _ sized start finish _ _ _ code apart fresh parse related
+  obtain ⟨lock, words, relock, startSp, pending, allowance⟩ :=
+    unlock_segment_words sel frame fin sized start finish code
+  exact unlock_words_segment words apart fresh parse related lock relock startSp pending allowance
+
+/-- The public `unlock` writes no persistent word, so it keeps the growth inside every range. -/
+theorem growthFrameAt_unlockCase :
+    ∀ F : Frame.Run.Node, managerSelectorWord F.start.context = Nat.toU256 0x48c89491 → GrowthFrameAt F :=
+  fun _ sel => growthFrameAt_of_words fun _ _ _ _ frame fin sized start finish code _ =>
+    .of_sload (unlock_segment_words sel frame fin sized start finish code).2.1.persistent
 
 end Blanc.V4.Proof

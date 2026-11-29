@@ -292,7 +292,7 @@ theorem ClaimMintBurnWorldEffect.segment {F n m : Frame.Run.Node} {prev : Option
   have bookAtStart : ∀ c, book T w (extendGhost S G) c = book S w G c :=
     fun c => book_extend G hsub hf parse c
   have rel' : RelOn T w' (extendGhost S G) := effect.rel apart fresh parse related
-  refine ⟨extendGhost S G, rel', ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨extendGhost S G, rel', ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro c
     have hpend0 : (pendingOf c F.start.context (nodeSpawn m) : ℚ) = 0 := by
       simp only [finish, pendingOf, Int.cast_zero]
@@ -349,5 +349,13 @@ theorem ClaimMintBurnWorldEffect.segment {F n m : Frame.Run.Node} {prev : Option
       by decide, hcl, ?_⟩
     rw [claimOuterPre_shape]
     exact .mapping cur.toU256 _ (.claim owner effect.ownerInner)
+  · intro key base h
+    have hx : poolPre key ∈ T := List.mem_append_left _ base
+    have e := accounting_keep_nonClaim effect apart hx (.pool key) 0 (by decide) (Or.inl fun eq =>
+      nonClaim_ne_claimOuter apart effect.ownerInner effect.ownerOuter hx 0 (by decide)
+        (Or.inl ⟨key, rfl⟩) (by rw [eq]))
+    unfold sqrtPrice slot0
+    rw [show poolBase key = hashSlot (poolPre key) 0 from rfl, e]
+    exact h
 
 end Blanc.V4.Proof

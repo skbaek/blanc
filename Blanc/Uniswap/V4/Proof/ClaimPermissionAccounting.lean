@@ -38,7 +38,8 @@ theorem claimPermission_segment {F n m : Frame.Run.Node} {prev : Option Frame.Ru
     ⟨fun x seen kind j offset => persistent _ (hashSlot_lt _ _) (kind.not_permission apart seen offset), transient⟩
   obtain ⟨rel, book⟩ := extend_segment_book_of_words fresh parse related (WordsEq.refl _)
   apply quiet_segment_of_book transient (fun k bound hk => persistent k bound (fun h => hk h.attributed))
-    (fun k bound hk => persistent k bound (fun h => hk h.storeOrigin)) (reads.related rel)
+    (fun k bound hk => persistent k bound (fun h => hk h.storeOrigin))
+    (fun key base => reads.priceKept key (List.mem_append_left _ base)) (reads.related rel)
     (fun c => (reads.book_eq _ c).trans (book c))
   · intro c; rw [start]; exact le_refl (0 : Int)
   · intro c; rw [finish]; rfl

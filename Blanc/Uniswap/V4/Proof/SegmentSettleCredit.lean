@@ -248,7 +248,8 @@ theorem SettlementPosting.segment {F n m : Frame.Run.Node} {prev : Option Frame.
       ← deltaPosting_const_eq apart effect.observed effect.posted "Unlocked" (Or.inl rfl)]
     exact h
   refine ⟨_, relOn_sload persistent extended, ⟨?_, ?_, fun h => (effect.unlocked h).elim,
-    fun _ h => (afterUnlocked h).elim, fun _ _ => afterUnlocked, ?_, ?_, fun k _ _ => persistent k⟩⟩
+    fun _ h => (afterUnlocked h).elim, fun _ _ => afterUnlocked, ?_, ?_, fun k _ _ => persistent k,
+    fun key _ h => by unfold sqrtPrice slot0; rwa [persistent]⟩⟩
   · intro c
     have signed : paid.toInt = paid.toNat := toInt_of_toNat_lt (by have := effect.bound; omega)
     have sum := accountDelta_signed_sum apart effect.observed effect.posted c
@@ -274,7 +275,7 @@ theorem SettlementPosting.segment {F n m : Frame.Run.Node} {prev : Option Frame.
 theorem segmentRulesAt_settlement {F : Frame.Run.Node}
     (entry : managerSelectorWord F.start.context = Nat.toU256 0x11da60b4 ∨
       managerSelectorWord F.start.context = Nat.toU256 0x3dd45adb) : SegmentRulesAt F := by
-  intro S prev n m G frame finished _ sized start finish _ _ code apart fresh parse rel
+  intro S prev n m G frame finished _ sized start finish _ _ _ code apart fresh parse rel
   cases flag : IsCallNode m with
   | true => exact settlement_call_segment frame finished sized entry start finish flag code fresh parse rel
   | false =>

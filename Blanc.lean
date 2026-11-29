@@ -378,6 +378,7 @@ import Blanc.Uniswap.V4.Proof.GrowthFramePool
 import Blanc.Uniswap.V4.Proof.GrowthFrameQuiet
 import Blanc.Uniswap.V4.Proof.GrowthFrameWords
 import Blanc.Uniswap.V4.Proof.HistoryCallsKeepUnlocked
+import Blanc.Uniswap.V4.Proof.HistoryKeepsPrice
 import Blanc.Uniswap.V4.Proof.Interface
 import Blanc.Uniswap.V4.Proof.NextWorldsHistory
 import Blanc.Uniswap.V4.Proof.NextWorldsOuter

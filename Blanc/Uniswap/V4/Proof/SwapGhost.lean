@@ -160,7 +160,7 @@ theorem swap_relOn {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolKey} {
       Blanc.CL.Model.Inv (G' key) ∧ Blanc.CL.Model.Refines (poolStoreOn T W' key) (G' key) := by
   classical
   have base : poolPre key ∈ T := (mem_poolKeysOf_iff.mp listed).2
-  rcases rel key listed with ⟨I, R⟩ | ⟨blank, -⟩
+  rcases rel key listed with ⟨I, R, ord⟩ | ⟨blank, -⟩
   swap
   · have zero := blank.sqrtPrice
     unfold viewOn at zero
@@ -176,7 +176,7 @@ theorem swap_relOn {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolKey} {
     · subst same
       dsimp only
       rw [ite_eq_left rfl]
-      exact Or.inl ⟨inv, refines⟩
+      exact Or.inl ⟨inv, refines, ord⟩
     · dsimp only
       rw [ite_eq_right same]
       have store := others k hk same
@@ -222,7 +222,7 @@ theorem swap_price_range {T : List Bytes} {W W' : World} {G : Ghost} {key : Pool
       positionLast W' (posOf key k) 1 = positionLast W (posOf key k) 1) :
     Blanc.CL.TickMath.minSqrtPrice ≤ sqrtPrice W' key ∧ sqrtPrice W' key < Blanc.CL.TickMath.maxSqrtPrice := by
   have base : poolPre key ∈ T := (mem_poolKeysOf_iff.mp listed).2
-  rcases rel key listed with ⟨I, R⟩ | ⟨blank, -⟩
+  rcases rel key listed with ⟨I, R, -⟩ | ⟨blank, -⟩
   · obtain ⟨o, -, inv, refines, -, -⟩ :=
       swap_refinesOn base I R lo hi reads swapped agrees protocol lp bitmap positions
     exact refinesOn_price_range base inv refines

@@ -71,12 +71,12 @@ theorem nextWorlds_history : NextWorldsStatement := by
         exact h.worlds_marker coded noVisit closes
 
 /-- The concrete same-manager token step, including a restored step. -/
-theorem stepSame_token_history : StepSegmentTokenStatement :=
-  stepSame_token_of_storedCode Owed.manager_stored_code_statement
+theorem stepSame_token_history (price : PriorKeepsPriceStatement) : StepSegmentTokenStatement :=
+  stepSame_token_of_storedCode Owed.manager_stored_code_statement price
 
 /-- The concrete same-manager ether step, including a restored step. -/
-theorem stepSame_ether_history : StepSegmentEtherStatement :=
-  stepSame_ether_of_storedCode Owed.manager_stored_code_statement
+theorem stepSame_ether_history (price : PriorKeepsPriceStatement) : StepSegmentEtherStatement :=
+  stepSame_ether_of_storedCode Owed.manager_stored_code_statement price
 
 /-- The code and history conditions owed by the solvency induction hold for the deployed manager. -/
 theorem solvency_owed_facts : OwedFacts :=
@@ -84,15 +84,16 @@ theorem solvency_owed_facts : OwedFacts :=
     Blanc.Lift.UniswapV4.PoolManager.solvency_resumeNotCall⟩, Owed.history_owed_facts⟩
 
 /-- Token solvency reduced to the outermost return lock and the deployed interface. -/
-theorem solvent_of_returns (locks : OuterReturnLockedStatement) (rules : SegmentRulesDone) : Blanc.V4.v4_solvent :=
-  solvent_of_parts (stepSame_token_of_segments Owed.manager_stored_code_statement) stepUndo_token
+theorem solvent_of_returns (locks : OuterReturnLockedStatement) (rules : SegmentRulesDone)
+    (price : PriorKeepsPriceStatement) : Blanc.V4.v4_solvent :=
+  solvent_of_parts (stepSame_token_of_segments Owed.manager_stored_code_statement price) stepUndo_token
     (stepOther_token (Owed.manager_frames Owed.manager_code_statement) nextWorlds_history locks)
     obligations_le_book rules solvency_owed_facts
 
 /-- Ether solvency also accounts for the value carried by a call. -/
 theorem solvent_ether_of_returns (locks : OuterReturnLockedStatement) (value : EtherNextStatement)
-    (rules : SegmentRulesDone) : Blanc.V4.v4_solvent_ether :=
-  solvent_ether_of_parts (stepSame_ether_of_segments Owed.manager_stored_code_statement) stepUndo_ether
+    (rules : SegmentRulesDone) (price : PriorKeepsPriceStatement) : Blanc.V4.v4_solvent_ether :=
+  solvent_ether_of_parts (stepSame_ether_of_segments Owed.manager_stored_code_statement price) stepUndo_ether
     (stepOther_ether (Owed.manager_frames Owed.manager_code_statement) nextWorlds_history locks value)
     obligations_le_book rules solvency_owed_facts
 
