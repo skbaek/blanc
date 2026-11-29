@@ -1,61 +1,68 @@
 import Blanc.Chain.CodeHistoryEventOrder
 import Blanc.Chain.CodeHistoryNoDeletion
-import Blanc.Uniswap.V4.Proof.OwedCodeRoot
+import Blanc.Chain.CodeHistoryVisits
+import Blanc.Chain.NodeKindFacts
 
 /-!
 # A quiet cut in a frame's event list
 
-A quiet cut already has the deployed code and cannot be inside a manager frame.
+A quiet cut already has the deployed code and cannot be inside a frame of the account.
 Every active child from the cut outward commits, so its successful world, not
 its earlier checkpoint, supplies that frame's continuation.
 -/
 
-namespace Blanc.V4.Proof.Owed
+namespace Blanc.Chain
 
-open Jaune Blanc.Chain Blanc.Lift
+open Jaune Blanc.Lift
+
+variable {a : Address} {code : ByteArray}
+
+variable [SteadyCode code]
 
 /-- The stored code and the executing code observed at a history point. -/
-def PointManagerCode (pt : Point) : Prop :=
-  pt.world.state.getCode manager = managerCode ∧
-    ∀ v, pt.visit = some v → RunsAs manager v.node.start.context = true →
-      v.node.start.context.code = managerCode ∧ NoDelegateOrDestruct v.node
+def PointCode (a : Address) (code : ByteArray) (pt : Point) : Prop :=
+  pt.world.state.getCode a = code ∧
+    ∀ v, pt.visit = some v → RunsAs a v.node.start.context = true →
+      v.node.start.context.code = code ∧ NoDelegateOrDestruct v.node
 
 /-- Every point in this part of the history carries the code assertion. -/
-def ManagerCodePoints (pts : List Point) : Prop :=
-  ∀ pt ∈ pts, PointManagerCode pt
+def CodePoints (a : Address) (code : ByteArray) (pts : List Point) : Prop :=
+  ∀ pt ∈ pts, PointCode a code pt
 
-theorem managerCodePoints_cons {pt : Point} {pts : List Point}
-    (hpt : PointManagerCode pt) (hs : ManagerCodePoints pts) :
-    ManagerCodePoints (pt :: pts) :=
+omit [SteadyCode code] in
+theorem codePoints_cons {pt : Point} {pts : List Point}
+    (hpt : PointCode a code pt) (hs : CodePoints a code pts) :
+    CodePoints a code (pt :: pts) :=
   fun p hp => (List.mem_cons.mp hp).elim (fun h => h ▸ hpt) (hs p)
 
-theorem managerCodePoints_append {ps qs : List Point}
-    (hp : ManagerCodePoints ps) (hq : ManagerCodePoints qs) : ManagerCodePoints (ps ++ qs) :=
+omit [SteadyCode code] in
+theorem codePoints_append {ps qs : List Point}
+    (hp : CodePoints a code ps) (hq : CodePoints a code qs) : CodePoints a code (ps ++ qs) :=
   fun pt hm => (List.mem_append.mp hm).elim (hp pt) (hq pt)
 
-/-- A raw exit carries the code and no pending manager deletion on each state-bearing outcome. -/
-def ManagerRawCode (out : Except Fault Frame.Exit) : Prop :=
-  ∀ e, out = .ok e → e.state.world.state.getCode manager = managerCode ∧
-    manager ∉ e.state.selfDestructs
+/-- A raw exit carries the code and no pending deletion of `a` on each state-bearing outcome. -/
+def RawCode (a : Address) (code : ByteArray) (out : Except Fault Frame.Exit) : Prop :=
+  ∀ e, out = .ok e → e.state.world.state.getCode a = code ∧
+    a ∉ e.state.selfDestructs
 
-/-- A whole frame whose entry has stored code, an appropriate executing context, and no manager
-deletion carries the code in all its events and to its raw exit. -/
-theorem frame_points_manager_code {r : Frame.Running} {out : Except Fault Frame.Exit}
+/-- A whole frame whose entry has stored code, an appropriate executing context, and no pending
+deletion of `a` carries the code in all its events and to its raw exit. -/
+theorem frame_points_code {r : Frame.Running} {out : Except Fault Frame.Exit}
     (t : Frame.Run r (.exit out))
     (hn : r.context.block.rules.stateGas = none)
-    (hcode : r.state.world.state.getCode manager = managerCode)
-    (hnd : manager ∉ r.state.selfDestructs)
-    (hctx : r.context.recipient = manager → r.context.code = managerCode)
-    (hsafe : ManagerSpineSafe ⟨r, out, t⟩)
+    (hcode : r.state.world.state.getCode a = code)
+    (hnd : a ∉ r.state.selfDestructs)
+    (hctx : r.context.recipient = a → r.context.code = code)
+    (hsafe : CodeSpineSafe a ⟨r, out, t⟩)
     (b : Nat) (c : Bool) (outer : List (List Address)) (path : List Nat)
     (kept start : Bool) (enc : List CallContext) (counter : Nat) :
-    ManagerRawCode out ∧
-      ManagerCodePoints (eventPoints b c outer (Frame.Run.eventsFrom t path kept start enc counter)) := by
+    RawCode a code out ∧
+      CodePoints a code (eventPoints b c outer (Frame.Run.eventsFrom t path kept start enc counter)) := by
   have visits {v : Frame.Run.Visit}
       (hv : Frame.Run.Event.visit v ∈ Frame.Run.eventsFrom t path kept start enc counter)
-      (ha : v.node.start.context.recipient = manager) :=
-    frame_visit_manager_code t hn hcode hctx hsafe path kept start enc counter hv ha
-  obtain ⟨raw, codes⟩ := frame_events_keep_code t managerCode_size_ne hcode path kept start enc counter
+      (ha : v.node.start.context.recipient = a) :=
+    frame_visit_code t hn hcode hctx hsafe path kept start enc counter hv ha
+  obtain ⟨raw, codes⟩ := frame_events_keep_code t SteadyCode.size_ne hcode path kept start enc counter
   have del := frame_raw_noDeletion t hn hnd path kept start enc counter
     (fun _ hv ha => (visits hv ha).2.1)
   refine ⟨fun e he => ⟨raw e he, del e he⟩, ?_⟩
@@ -74,43 +81,44 @@ theorem frame_points_manager_code {r : Frame.Running} {out : Except Fault Frame.
     dsimp only at hv
     split at hv <;> cases hv
 
-private theorem noManager_context_safe {r : Frame.Running} {out : Except Fault Frame.Exit}
-    (t : Frame.Run r (.exit out)) (hne : r.context.recipient ≠ manager) :
-    ManagerSpineSafe ⟨r, out, t⟩ :=
+private theorem other_context_safe {r : Frame.Running} {out : Except Fault Frame.Exit}
+    (t : Frame.Run r (.exit out)) (hne : r.context.recipient ≠ a) :
+    CodeSpineSafe a ⟨r, out, t⟩ :=
   fun n hm ha => False.elim (hne ((congrArg CallContext.recipient (spine_context t n hm)).symm.trans ha))
 
 private theorem frame_points_of_quiet_head {r : Frame.Running} {out : Except Fault Frame.Exit}
     (t : Frame.Run r (.exit out)) (hn : r.context.block.rules.stateGas = none)
     (b : Nat) (c : Bool) (outer : List (List Address)) (path : List Nat)
     (kept start : Bool) (enc : List CallContext) (counter : Nat)
-    (h : Quiet manager
+    (h : Quiet a
       (eventPoint b c outer (.visit ⟨⟨r, out, t⟩, path, kept, start, enc⟩)).1)
-    (hc : r.state.world.state.getCode manager = managerCode) :
-    (kept && c) = true ∧ (∀ ctx ∈ r.context :: enc, ctx.recipient ≠ manager) ∧
-      manager ∉ outer.flatten ∧ ManagerRawCode out ∧
-      ManagerCodePoints (eventPoints b c outer (Frame.Run.eventsFrom t path kept start enc counter)) := by
+    (hc : r.state.world.state.getCode a = code) :
+    (kept && c) = true ∧ (∀ ctx ∈ r.context :: enc, ctx.recipient ≠ a) ∧
+      a ∉ outer.flatten ∧ RawCode a code out ∧
+      CodePoints a code (eventPoints b c outer (Frame.Run.eventsFrom t path kept start enc counter)) := by
   obtain ⟨hk, hopens, hdel⟩ := h
   obtain ⟨del, outerDel⟩ := not_mem_selfDestructs_of_append (s := r.state) (outer := outer) hdel
   have hne := hopens r.context List.mem_cons_self
-  obtain ⟨raw, points⟩ := frame_points_manager_code t hn hc del
-    (fun ha => (hne ha).elim) (noManager_context_safe t hne) b c outer path kept start enc counter
+  obtain ⟨raw, points⟩ := frame_points_code t hn hc del
+    (fun ha => (hne ha).elim) (other_context_safe t hne) b c outer path kept start enc counter
   exact ⟨hk, hopens, outerDel, raw, points⟩
 
+omit [SteadyCode code] in
 private theorem resume_quiet_child_keeps_code {r cr : Frame.Running} {f : Frame} {p : Pending}
     {pc : Nat} {raw : Except Fault Frame.Exit} {s : Frame.State}
     (hs : step r = .ok (.spawn f p pc)) (he : enter f = .run cr)
     (hn : r.context.block.rules.stateGas = none)
     (hres : resumeCaller r.context.block.rules f p (raw >>= settle f) = .ok s)
     (hcommit : Frame.settlementCommits f raw = true)
-    (hne : cr.context.recipient ≠ manager) (hdel : manager ∉ f.checkpoint.selfDestructs)
-    (hraw : ManagerRawCode raw) :
-    s.world.state.getCode manager = managerCode ∧ manager ∉ s.selfDestructs := by
+    (hne : cr.context.recipient ≠ a) (hdel : a ∉ f.checkpoint.selfDestructs)
+    (hraw : RawCode a code raw) :
+    s.world.state.getCode a = code ∧ a ∉ s.selfDestructs := by
   obtain ⟨out, gas, meter, w, sub, trail, hresult⟩ := Frame.settlementCommits_iff.mp hcommit
   change raw >>= settle f = .ok (.success out gas meter w sub trail) at hresult
   obtain ⟨e, hexit, hsettle⟩ := Except.bind_eq_ok hresult
-  have hdep : f.message.kind = .call ∨ f.message.context.recipient ≠ manager :=
+  have hdep : f.message.kind = .call ∨ f.message.context.recipient ≠ a :=
     .inr (by rwa [← Frame.enter_run_context he])
-  have hchildCode := ((settle_world hsettle).2 manager hdep).code.trans (hraw _ hexit).1
+  have hchildCode := ((settle_world hsettle).2 a hdep).code.trans (hraw _ hexit).1
   have hfork := (step_spawn_enter_context hs he).1
   have hfn : f.message.context.block.rules.stateGas = none := by
     rw [← Frame.enter_run_context he, hfork]
@@ -127,19 +135,20 @@ private theorem resume_quiet_child_keeps_code {r cr : Frame.Running} {f : Frame}
       rw [settle_success_deletions hfn hsettle]
       exact (hraw _ hexit).2)
 
-/-- A quiet event cut carries manager code through the rest of its frame. It also certifies the
-absence of open manager contexts and pending manager deletions in its ancestor checkpoints. -/
-theorem frame_quiet_manager_suffix {r : Frame.Running} {out : Except Fault Frame.Exit}
+/-- A quiet event cut carries the code through the rest of its frame. It also certifies the
+absence of open contexts running as `a` and of pending deletions of `a` in its ancestor
+checkpoints. -/
+theorem frame_quiet_code_suffix {r : Frame.Running} {out : Except Fault Frame.Exit}
     (t : Frame.Run r (.exit out)) (hn : r.context.block.rules.stateGas = none)
     (b : Nat) (c : Bool) (outer : List (List Address)) (path : List Nat)
     (kept start : Bool) (enc : List CallContext) (counter : Nat)
     (finish : (kept && c) = true → Frame.rawFinished out = true)
     {i : Nat} {pt : Point}
     (hi : (eventPoints b c outer (Frame.Run.eventsFrom t path kept start enc counter))[i]? = some pt)
-    (hq : Quiet manager pt) (hc : pt.world.state.getCode manager = managerCode) :
-    (kept && c) = true ∧ (∀ ctx ∈ r.context :: enc, ctx.recipient ≠ manager) ∧
-      manager ∉ outer.flatten ∧ ManagerRawCode out ∧
-      ManagerCodePoints ((eventPoints b c outer (Frame.Run.eventsFrom t path kept start enc counter)).drop i) := by
+    (hq : Quiet a pt) (hc : pt.world.state.getCode a = code) :
+    (kept && c) = true ∧ (∀ ctx ∈ r.context :: enc, ctx.recipient ≠ a) ∧
+      a ∉ outer.flatten ∧ RawCode a code out ∧
+      CodePoints a code ((eventPoints b c outer (Frame.Run.eventsFrom t path kept start enc counter)).drop i) := by
   cases i with
   | zero =>
     have head : pt = (eventPoint b c outer (.visit ⟨⟨r, out, t⟩, path, kept, start, enc⟩)).1 := by
@@ -154,10 +163,10 @@ theorem frame_quiet_manager_suffix {r : Frame.Running} {out : Except Fault Frame
         reduceCtorEq] at hi
     | next hs rest =>
       simp only [Frame.Run.eventsFrom, eventPoints, List.getElem?_cons_succ, List.drop_succ_cons] at hi ⊢
-      exact frame_quiet_manager_suffix rest hn b c outer path kept false enc counter finish hi hq hc
+      exact frame_quiet_code_suffix rest hn b c outer path kept false enc counter finish hi hq hc
     | callDone hs he hres rest =>
       simp only [Frame.Run.eventsFrom, eventPoints, List.getElem?_cons_succ, List.drop_succ_cons] at hi ⊢
-      exact frame_quiet_manager_suffix rest hn b c outer path kept false enc (counter + 1) finish hi hq hc
+      exact frame_quiet_code_suffix rest hn b c outer path kept false enc (counter + 1) finish hi hq hc
     | @callRan _ f p pc cr raw s _ hs he child hres rest =>
       rw [Frame.Run.eventsFrom, eventPoints, List.getElem?_cons_succ] at hi
       rw [Frame.Run.eventsFrom, eventPoints, List.drop_succ_cons]
@@ -176,21 +185,21 @@ theorem frame_quiet_manager_suffix {r : Frame.Running} {out : Except Fault Frame
       change (eventPoints b c childOuter
         (childEvents ++ .exit here :: Frame.Run.eventsFrom rest path kept false enc (counter + 1)))[i]? =
         some pt at hi
-      change _ ∧ _ ∧ _ ∧ _ ∧ ManagerCodePoints
+      change _ ∧ _ ∧ _ ∧ _ ∧ CodePoints a code
         ((eventPoints b c childOuter
           (childEvents ++ .exit here :: Frame.Run.eventsFrom rest path kept false enc (counter + 1))).drop i)
       rw [horder] at hi ⊢
-      have continue_frame (hctx : ∀ ctx ∈ r.context :: enc, ctx.recipient ≠ manager)
-          (hcs : s.world.state.getCode manager = managerCode)
-          (hds : manager ∉ s.selfDestructs) :
-          ManagerRawCode out ∧ ManagerCodePoints (returnPoint :: restPoints) := by
+      have continue_frame (hctx : ∀ ctx ∈ r.context :: enc, ctx.recipient ≠ a)
+          (hcs : s.world.state.getCode a = code)
+          (hds : a ∉ s.selfDestructs) :
+          RawCode a code out ∧ CodePoints a code (returnPoint :: restPoints) := by
         have hne := hctx r.context List.mem_cons_self
-        obtain ⟨hraw, hrest⟩ := frame_points_manager_code rest hn hcs hds (fun ha => (hne ha).elim)
-          (noManager_context_safe rest hne) b c outer path kept false enc (counter + 1)
-        exact ⟨hraw, managerCodePoints_cons ⟨hcs, fun _ hv => nomatch hv⟩ hrest⟩
+        obtain ⟨hraw, hrest⟩ := frame_points_code rest hn hcs hds (fun ha => (hne ha).elim)
+          (other_context_safe rest hne) b c outer path kept false enc (counter + 1)
+        exact ⟨hraw, codePoints_cons ⟨hcs, fun _ hv => nomatch hv⟩ hrest⟩
       rcases drop_at_append hi with ⟨hi', hdrop⟩ | ⟨hi', hdrop⟩
       · have hn' : cr.context.block.rules.stateGas = none := (step_spawn_enter_context hs he).1 ▸ hn
-        obtain ⟨hk, hctx, hout, hraw, hpts⟩ := frame_quiet_manager_suffix child hn' b c childOuter
+        obtain ⟨hk, hctx, hout, hraw, hpts⟩ := frame_quiet_code_suffix child hn' b c childOuter
           (path ++ [counter]) (kept && Frame.settlementCommits f raw) true (r.context :: enc) 0
           (fun h => Frame.raw_commits_of_settlementCommits ((Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).2))
           hi' hq hc
@@ -203,7 +212,7 @@ theorem frame_quiet_manager_suffix {r : Frame.Running} {out : Except Fault Frame
         obtain ⟨hraw', hrest⟩ := continue_frame hparent hcs hds
         rw [hdrop]
         exact ⟨Bool.and_eq_true_iff.mpr ⟨hk2.1, hk1.2⟩, hparent, houter, hraw',
-          managerCodePoints_append hpts hrest⟩
+          codePoints_append hpts hrest⟩
       · rw [hdrop]
         cases hnth : i - childPoints.length with
         | zero =>
@@ -216,7 +225,7 @@ theorem frame_quiet_manager_suffix {r : Frame.Running} {out : Except Fault Frame
         | succ j =>
           rw [hnth, List.getElem?_cons_succ] at hi'
           rw [List.drop_succ_cons]
-          exact frame_quiet_manager_suffix rest hn b c outer path kept false enc (counter + 1)
+          exact frame_quiet_code_suffix rest hn b c outer path kept false enc (counter + 1)
             finish hi' hq hc
     | @callRanEnd _ f _ _ cr raw _ hs he child hres =>
       rw [Frame.Run.eventsFrom, eventPoints, List.getElem?_cons_succ] at hi
@@ -233,7 +242,7 @@ theorem frame_quiet_manager_suffix {r : Frame.Running} {out : Except Fault Frame
       rw [horder] at hi
       rcases drop_at_append hi with ⟨hi', _⟩ | ⟨hi', _⟩
       · have hn' : cr.context.block.rules.stateGas = none := (step_spawn_enter_context hs he).1 ▸ hn
-        have bad := (frame_quiet_manager_suffix child hn' b c childOuter
+        have bad := (frame_quiet_code_suffix child hn' b c childOuter
           (path ++ [counter]) false true (r.context :: enc) 0 (fun h => nomatch h) hi' hq hc).1
         cases bad
       · have hp := List.mem_singleton.mp (List.mem_of_getElem? hi')
@@ -241,13 +250,7 @@ theorem frame_quiet_manager_suffix {r : Frame.Running} {out : Except Fault Frame
           rw [hp] at hq
           exact hq.1
         have hf := finish hk
-        obtain ⟨bytes, s, hout⟩ : ∃ bytes s, out = .ok (.finished bytes s) := by
-          cases out with
-          | error => cases hf
-          | ok e =>
-            cases e with
-            | finished bytes s => exact ⟨bytes, s, rfl⟩
-            | reverted | halted => cases hf
+        obtain ⟨bytes, s, hout⟩ := rawFinished_form hf
         rw [hout] at hres
         unfold resumeCaller at hres
         split at hres
@@ -255,4 +258,4 @@ theorem frame_quiet_manager_suffix {r : Frame.Running} {out : Except Fault Frame
         · split at hres <;> cases hres
 termination_by sizeOf t
 
-end Blanc.V4.Proof.Owed
+end Blanc.Chain

@@ -1,6 +1,7 @@
 import Blanc.Chain.WordsHistoryTrace
 import Blanc.Chain.WordsHistoryMessage
-import Blanc.Uniswap.V4.Proof.OwedCodeRootCut
+import Blanc.Chain.CodeHistoryRootCut
+import Blanc.Uniswap.V4.Proof.OwedCodeRoot
 import Blanc.Chain.NodeKindFacts
 
 /-! The top-level entry and the raw/settled marker edges at their actual recorded indices. -/
