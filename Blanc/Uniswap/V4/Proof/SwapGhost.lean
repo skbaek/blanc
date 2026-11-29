@@ -129,8 +129,8 @@ theorem swap_refinesOn {T : List Bytes} {W W' : World} {key : PoolKey}
   · funext k
     unfold poolStoreOn
     dsimp only
-    by_cases listed : positionPre (posOf key k) ∈ T
-    · obtain ⟨l, a, b⟩ := positions k listed
+    by_cases listed : positionPre (posOf key k) ∈ T ∧ (posOf key k).keyPre ∈ T
+    · obtain ⟨l, a, b⟩ := positions k listed.1
       rw [ite_eq_left listed, ite_eq_left listed, l, a, b]
     · rw [ite_eq_right listed, ite_eq_right listed]
 

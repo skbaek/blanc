@@ -232,7 +232,7 @@ private theorem pool_rest_fields_eq {ext : List Bytes} {wF wM : World} {key k : 
         sload_lane_eq (ext := ext) (wF := wF) (wM := wM) (key := key) (k := k) (j := j)
           apart hkey_base hother (positionPre (posOf k q)) (wordOf (posOf k q).key32) 6
           (by unfold wordOf; exact U256.length_toBytes _) (by decide)
-          hx hq hk_base hj
+          hx hq.1 hk_base hj
       unfold positionLast positionLiquidity
       rw [show 1 + (0 : Fin 2).val = 1 from rfl, show 1 + (1 : Fin 2).val = 2 from rfl,
         hl 0 (by decide), hl 1 (by decide), hl 2 (by decide)]
@@ -352,7 +352,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
     have hkey_in_ext : key ∈ poolKeysOf ext := mem_poolKeysOf_iff.mpr ⟨hkey_id_ext, hkey_base_ext⟩
     have hkey_in_S : key ∈ poolKeysOf S := by
       by_contra hnot
-      have hvp := (parse.2 key hkey_in_ext hnot).sqrtPrice
+      have hvp := (parse.2.1 key hkey_in_ext hnot).sqrtPrice
       apply hnz
       change sqrtPrice (nodeWorldN F) key = 0
       simpa only [viewOn, hbase_in_S, ↓reduceIte] using hvp
@@ -434,7 +434,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       · simp only [newLp, ↓reduceIte, viewOn, hkey_base_ext]
     have hkey_ref' : Blanc.CL.Model.Refines (poolStoreOn ext (nodeWorldN m) key) s' := by
       have hRef_ext : Blanc.CL.Model.Refines (poolStoreOn ext (nodeWorldN F) key) (G key) := by
-        rwa [poolStoreOn_extend hincl hfreshIn key]
+        rwa [poolStoreOn_extend hincl hfreshIn parse hkey_in_ext]
       exact refines_with_fees hRef_ext
         (by change (viewOn ext (nodeWorldN m) key).sqrtPrice = (viewOn ext (nodeWorldN F) key).sqrtPrice
             unfold viewOn; simp only [hkey_base_ext, ↓reduceIte]; exact hsp_eq)

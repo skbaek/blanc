@@ -18,9 +18,11 @@ hypotheses, read off the walk (`LiquidityJoinAt`):
   price keeps its stored words, and every written key is a typed store address (`StoreOrigin`);
 * the two `int128` casts of the joined delta (`LiquidityJoinAt.casts`).
 
-`modifyLiquidityRefines_of_apart` packages them as `ModifyLiquidityRefines`, under one premise the
-walk cannot give: no other key of the model's key type names the record of the caller's position
-(`PositionRecordApart`). See its docstring.
+* the packed position key the walk hashes before the record (`PositionRecordAt.keyHashed`): the
+  masked store reads a model key's record only when its packed key is listed too, so under
+  `PreApart` no other model key names the caller's record (`posKey_eq_of_positionPre`).
+
+`modifyLiquidityRefines` packages them as `ModifyLiquidityRefines`.
 -/
 
 namespace Blanc.V4.Proof
@@ -251,18 +253,29 @@ end Apart
 
 /-- A lane record of a listed pool has a store origin. -/
 theorem storePreOrigin_lane {T : List Bytes} {key : PoolKey} (idSeen : key.idPre ∈ T) (base : poolPre key ∈ T)
-    {lane : Nat} (lo : 4 ≤ lane) (hi : lane ≤ 6) (n : Nat) :
+    {lane : Nat} (lo : 4 ≤ lane) (hi : lane ≤ 5) (n : Nat) :
     StorePreOrigin T (mapPre (wordOf n) ((poolBase key + lane) % 2 ^ 256)) := by
   rw [Blanc.V4.Proof.poolBase_add]
   exact .mapping n.toU256 _ (.poolLane key.idPre lane lo hi idSeen base)
 
+/-- A position record of a listed pool whose packed key is listed has a store origin. -/
+theorem storePreOrigin_position {T : List Bytes} {pos : Pos} (idSeen : pos.key.idPre ∈ T)
+    (base : poolPre pos.key ∈ T) (keySeen : pos.keyPre ∈ T) : StorePreOrigin T (positionPre pos) := by
+  have e : positionPre pos = mapPre (wordOf (keccakN pos.keyPre)) (hashSlot (poolPreOfId pos.key.idPre) 6) := by
+    rw [positionPre, Blanc.V4.Proof.poolBase_add]
+    rfl
+  rw [e]
+  exact .position _ _ idSeen base keySeen
+
 /-- Every written record has a store origin. -/
 theorem JoinWrites.origin {T : List Bytes} {key : PoolKey} {caller : Address} {p : ModifyLiquidityParams}
-    (idSeen : key.idPre ∈ T) (base : poolPre key ∈ T) {x : Bytes} {j : Nat} (h : JoinWrites key caller p x j) :
+    (idSeen : key.idPre ∈ T) (base : poolPre key ∈ T)
+    (keySeen : (toPos key caller p.tickLower p.tickUpper p.salt).keyPre ∈ T) {x : Bytes} {j : Nat}
+    (h : JoinWrites key caller p x j) :
     StorePreOrigin T x ∧ j < 8 := by
   unfold JoinWrites TailWrites AllQ at h
   rcases h with (⟨rfl, hj⟩ | ⟨rfl | rfl, hj⟩) | (⟨rfl | rfl, hj⟩ | ⟨⟨w, rfl⟩, rfl⟩) | ⟨rfl, rfl⟩
-  · exact ⟨storePreOrigin_lane idSeen base (lane := 6) (by decide) (by decide) _, by omega⟩
+  · exact ⟨storePreOrigin_position idSeen base keySeen, by omega⟩
   · exact ⟨storePreOrigin_lane idSeen base (lane := 4) (by decide) (by decide) _, by omega⟩
   · exact ⟨storePreOrigin_lane idSeen base (lane := 4) (by decide) (by decide) _, by omega⟩
   · exact ⟨storePreOrigin_lane idSeen base (lane := 4) (by decide) (by decide) _, by omega⟩
@@ -284,34 +297,14 @@ theorem flipWordPos_toInt {flag base tick spacing : U256} {W W' : World} {sp : I
 
 /-! ## The package -/
 
-/-- **The caller's position record is named by its own model key only**, in the frame `F`: every
-key of the model's key type whose record preimage is the caller's position's is the caller's key.
-
-This is a premise the walk cannot give. `Refines` relates the masked store to the model pool at
-every key of `V4KeyW` (`2^464` keys), and `poolStoreOn` reads a key's record whenever its 96-byte
-record preimage `positionPre` is listed. That preimage holds the position key, a 256-bit hash of
-the 58-byte packed key, so distinct keys share a record (pigeonhole), and the store change at the
-caller's record moves the record of every such key while the model moves only the caller's.
-`PreApart` separates hashes of listed preimages only, and the other keys' 58-byte preimages are not
-listed. The walk does record the caller's 58-byte preimage on the frame's quiet prefix
-(`PositionRecordAt.keyHashed`): masked by that preimage as well, the premise would follow from
-`PreApart`. -/
-def PositionRecordApart (F : Frame.Run.Node) : Prop :=
-  ∀ k' : Blanc.CL.Model.V4KeyW, positionPre (posOf (frameKey F) k') =
-      positionPre (toPos (frameKey F) F.start.context.caller (liquidityInputParams F.start.context.calldata).tickLower
-        (liquidityInputParams F.start.context.calldata).tickUpper (liquidityInputParams F.start.context.calldata).salt) →
-    k' = liquidityKeyOf F.start.context.caller (liquidityInputParams F.start.context.calldata).tickLower
-      (liquidityInputParams F.start.context.calldata).tickUpper (liquidityInputParams F.start.context.calldata).salt
-
 /-- The book's arithmetic: kept claims and fees and deltas, one pool's potential moved. -/
 private theorem book_step (A F' F P' P D' D pend X Y : ℚ) (moved : P' = P + (X - Y)) (fee : F' = F)
     (dl : D' = D) (side : X - Y + pend ≤ 0) : A + F' + P' + D' + pend ≤ A + F + P + D := by
   rw [moved, fee, dl]
   linarith
 
-/-- **The store refinement of `modifyLiquidity`'s body**, from the walk, under
-`PositionRecordApart`. -/
-theorem modifyLiquidityRefines_of_apart (recordApart : ∀ F, PositionRecordApart F) : ModifyLiquidityRefines := by
+/-- **The store refinement of `modifyLiquidity`'s body**, from the walk. -/
+theorem modifyLiquidityRefines : ModifyLiquidityRefines := by
   intro F ne nf nj p off len liq c0 c1 x y z pd Wf Wc frame finished _ sized sel J
   obtain rfl := J.params
   obtain ⟨ks, wk, hks⟩ := J.footprint
@@ -342,6 +335,11 @@ theorem modifyLiquidityRefines_of_apart (recordApart : ∀ F, PositionRecordApar
       (liquidityInputParams F.start.context.calldata).salt) ∈ S ++ segPreN F m := by
     rw [positionPre_toPos_eq]
     exact seg (J.record.slotHashed.mem_segPreN member bound)
+  have keySeen : (toPos (frameKey F) F.start.context.caller
+      (liquidityInputParams F.start.context.calldata).tickLower (liquidityInputParams F.start.context.calldata).tickUpper
+      (liquidityInputParams F.start.context.calldata).salt).keyPre ∈ S ++ segPreN F m := by
+    rw [← positionKeyBytes_eq]
+    exact seg (J.record.keyHashed.mem_segPreN member bound)
   have hks' := hks (S ++ segPreN F m) (seg baseSeen) (seg lowSeen) upSeen posSeen
     (fun _ _ _ _ _ _ _ _ _ tw => ⟨fun f => by rw [bitmapPre_word_eq]; exact seg ((tw.lowerHashed f).mem_segPreN member bound),
       fun f => by rw [bitmapPre_word_eq]; exact seg ((tw.upperHashed f).mem_segPreN member bound)⟩)
@@ -374,8 +372,7 @@ theorem modifyLiquidityRefines_of_apart (recordApart : ∀ F, PositionRecordApar
       have one : 1 ≤ (frameKey F).tickSpacing.val := spEq ▸ I.1.spacing.1
       have most : (frameKey F).tickSpacing.val ≤ 32767 := spEq ▸ I.1.spacing.2
       refine J.refinesOn apart fits ck (seg baseSeen) (seg lowSeen) upSeen
-        (fun _ nU _ _ _ _ _ _ _ tw => ?_) hk posSeen
-        (fun k' e => recordApart F k' (e.trans (congrArg positionPre hk))) cast0 cast1 I R
+        (fun _ nU _ _ _ _ _ _ _ tw => ?_) hk posSeen keySeen cast0 cast1 I R
       obtain ⟨clean, spacingWord⟩ := tw.spacing
       have sx : ((Bytes.toU256 [2]).signextend ((Bytes.toU256 [2]).signextend
           (nU.start.state.memory.wordAt 0x240))).toInt = (frameKey F).tickSpacing.val := by
@@ -447,7 +444,7 @@ theorem modifyLiquidityRefines_of_apart (recordApart : ∀ F, PositionRecordApar
   · rw [sload_eq_sget, sload_eq_sget]
     by_cases mem : k.toU256 ∈ ks
     · obtain ⟨x, hx, j, -, w, e⟩ := hks' _ mem
-      obtain ⟨origin, j8⟩ := JoinWrites.origin (seg idSeen) (seg baseSeen) w
+      obtain ⟨origin, j8⟩ := JoinWrites.origin (seg idSeen) (seg baseSeen) keySeen w
       rw [U256.toNat_toU256_of_lt lt] at e
       exact absurd (Or.inr ⟨x, hx, j, j8, e, origin⟩) free
     · exact congrArg U256.toNat (wk.storage _ mem)

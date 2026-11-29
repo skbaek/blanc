@@ -53,8 +53,8 @@ theorem positionTail_refinesOn {Wne Wnf Wf Wc Wj : World} {s1 : Blanc.CL.Model.P
     (lowSeen : tickPre key p.tickLower.toInt ∈ T) (upSeen : tickPre key p.tickUpper.toInt ∈ T)
     (ck : Blanc.CL.checkTicks p.tickLower.toInt p.tickUpper.toInt) (fits : Blanc.CL.InI 128 p.liquidityDelta.toInt)
     (posSeen : positionPre (toPos key caller p.tickLower p.tickUpper p.salt) ∈ T)
+    (keySeen : (toPos key caller p.tickLower p.tickUpper p.salt).keyPre ∈ T)
     (hk : posOf key k = toPos key caller p.tickLower p.tickUpper p.salt)
-    (posApart : ∀ k', positionPre (posOf key k') = positionPre (posOf key k) → k' = k)
     (step : PositionLiquidityAt manager (positionSlot (liftBase key) caller p.tickLower p.tickUpper p.salt)
       p.liquidityDelta liq Wne Wnf)
     (fees : FeesOwedAt manager (positionSlot (liftBase key) caller p.tickLower p.tickUpper p.salt)
@@ -102,7 +102,7 @@ theorem positionTail_refinesOn {Wne Wnf Wf Wc Wj : World} {s1 : Blanc.CL.Model.P
   have widthL : Blanc.CL.InI 24 p.tickLower.toInt := by unfold Blanc.CL.InI; norm_num only; omega
   have widthU : Blanc.CL.InI 24 p.tickUpper.toInt := by unfold Blanc.CL.InI; norm_num only; omega
   have distinct : p.tickLower.toInt ≠ p.tickUpper.toInt := by omega
-  obtain ⟨pu, fd, f0, f1⟩ := positionStep_model R1 base lowSeen upSeen widthL widthU posSeen hk step fees
+  obtain ⟨pu, fd, f0, f1⟩ := positionStep_model R1 base lowSeen upSeen widthL widthU posSeen keySeen hk step fees
   -- the frames
   have clearKeeps : WorldKeeps manager
       ([keccakBytes (tickPre key p.tickLower.toInt), keccakBytes (tickPre key p.tickLower.toInt) + 1,
@@ -319,13 +319,14 @@ theorem positionTail_refinesOn {Wne Wnf Wf Wc Wj : World} {s1 : Blanc.CL.Model.P
     · have posR := R1.positionOn k' seen
       have sep : ∀ i x j, TailWrites key caller p x j → x ≠ positionPre (posOf key k') ∨ j ≠ i := fun i x j q => by
         rcases q with ⟨rfl, -⟩ | ⟨rfl | rfl, -⟩
-        · exact Or.inl fun e => same (posApart k' (by rw [← e, hk]))
+        · exact Or.inl fun e => same (posKey_eq_of_positionPre apart (by rw [hk]; exact keySeen) seen.2
+            (by rw [← e, hk]))
         · exact Or.inl (tickPre_ne_positionPre key _ rfl)
         · exact Or.inl (tickPre_ne_positionPre key _ rfl)
       have keep {i : Nat} (hi : i < 8) :
           sload manager Wj (hashSlot (positionPre (posOf key k')) i) =
             sload manager Wne (hashSlot (positionPre (posOf key k')) i) := by
-        rw [keptJ seen hi (Or.inl (positionPre_ne_poolPre apart base)), keptC seen hi (sep i)]
+        rw [keptJ seen.1 hi (Or.inl (positionPre_ne_poolPre apart base)), keptC seen.1 hi (sep i)]
       show PositionRefines Wj (posOf key k') (Function.update s1.pos k _ k')
       rw [Function.update_of_ne same]
       refine ⟨?_, fun i => ?_⟩
@@ -335,7 +336,7 @@ theorem positionTail_refinesOn {Wne Wnf Wf Wc Wj : World} {s1 : Blanc.CL.Model.P
       · unfold positionLast
         rw [keep (by omega)]
         exact posR.last i
-  · have ne : k' ≠ k := fun e => unseen (e ▸ hk ▸ posSeen)
+  · have ne : k' ≠ k := fun e => unseen (by rw [e, hk]; exact ⟨posSeen, keySeen⟩)
     exact Function.update_of_ne ne _ _
 
 end

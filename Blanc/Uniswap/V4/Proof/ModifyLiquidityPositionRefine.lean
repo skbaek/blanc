@@ -10,10 +10,9 @@ amounts and the active liquidity) gives every intermediate value `modifyLiquidit
 the model's charge as the two checked sums the body posts, and the masked store at the join
 refining the model's result.
 
-Two hypotheses the walk does not carry are explicit: the position record's preimage is listed
-(`posSeen`), and no other model key names the same record (`posApart`: the position key is a hash
-of the owner, range and salt, so two keys of the model's key type share a record exactly when their
-hashes collide).
+The walk lists the position record's preimage (`posSeen`) and the packed position key it hashes
+(`keySeen`); the masked store reads the record for a model key only when both are listed, and two
+model keys with listed packed keys name distinct records (`posKey_eq_of_positionPre`).
 -/
 
 namespace Blanc.V4.Proof
@@ -73,7 +72,8 @@ theorem positionStep_model {W Wn Wf : World} {s : Blanc.CL.Model.Pool Blanc.CL.M
     (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) (base : poolPre key ∈ T)
     (lowSeen : tickPre key lo.toInt ∈ T) (upSeen : tickPre key up.toInt ∈ T)
     (widthL : Blanc.CL.InI 24 lo.toInt) (widthU : Blanc.CL.InI 24 up.toInt)
-    (posSeen : positionPre (toPos key caller lo up salt) ∈ T) (hk : posOf key k = toPos key caller lo up salt)
+    (posSeen : positionPre (toPos key caller lo up salt) ∈ T) (keySeen : (toPos key caller lo up salt).keyPre ∈ T)
+    (hk : posOf key k = toPos key caller lo up salt)
     (step : PositionLiquidityAt manager (positionSlot (liftBase key) caller lo up salt) d liq W Wn)
     (fees : FeesOwedAt manager (positionSlot (liftBase key) caller lo up salt)
       ((sget W manager (positionSlot (liftBase key) caller lo up salt)).and mask128W)
@@ -85,7 +85,7 @@ theorem positionStep_model {W Wn Wf : World} {s : Blanc.CL.Model.Pool Blanc.CL.M
       some ((if d = 0 then (s.pos k).liquidity else liq.toNat), c0.toNat, c1.toNat) ∧
     Blanc.CL.feeDelta c0.toNat c1.toNat = some ((c0.toNat : Int), (c1.toNat : Int)) ∧
     c0.toNat < 2 ^ 127 ∧ c1.toNat < 2 ^ 127 := by
-  have posR := R.positionOn k (hk ▸ posSeen)
+  have posR := R.positionOn k (by rw [hk]; exact ⟨posSeen, keySeen⟩)
   rw [hk] at posR
   have hL : (sget W manager (positionSlot (liftBase key) caller lo up salt)).toNat % 2 ^ 128 = (s.pos k).liquidity := by
     rw [← posLiq_sget, posR.liquidity]

@@ -173,11 +173,11 @@ private theorem ClaimMintBurnWorldEffect.rel {S new : List Bytes} {G : Ghost} {c
     split <;> rename_i hx
     · unfold positionLiquidity positionLast
       simp only [Fin.val_zero, Fin.val_one, Nat.add_zero]
-      rw [hkeepPool hx (.position (posOf key k) base) 0 (by decide)
+      rw [hkeepPool hx.1 (.position (posOf key k) base) 0 (by decide)
           (Or.inr ⟨key, 6, by decide, by decide, base, _, U256.length_toBytes _, rfl⟩),
-        hkeepPool hx (.position (posOf key k) base) 1 (by decide)
+        hkeepPool hx.1 (.position (posOf key k) base) 1 (by decide)
           (Or.inr ⟨key, 6, by decide, by decide, base, _, U256.length_toBytes _, rfl⟩),
-        hkeepPool hx (.position (posOf key k) base) 2 (by decide)
+        hkeepPool hx.1 (.position (posOf key k) base) 2 (by decide)
           (Or.inr ⟨key, 6, by decide, by decide, base, _, U256.length_toBytes _, rfl⟩)]
     · rfl
   intro key hk
