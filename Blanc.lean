@@ -467,6 +467,7 @@ import Blanc.Uniswap.V4.Proof.StoreOrigin
 import Blanc.Uniswap.V4.Proof.SwapDeltaParts
 import Blanc.Uniswap.V4.Proof.SwapEndpoint
 import Blanc.Uniswap.V4.Proof.SwapFrame
+import Blanc.Uniswap.V4.Proof.SwapFromEntry
 import Blanc.Uniswap.V4.Proof.SwapGhost
 import Blanc.Uniswap.V4.RuleBook
 import Blanc.Uniswap.V4.RuleBookCalls

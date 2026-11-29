@@ -263,7 +263,8 @@ def BeforeSwapObservation (origin fin : Frame.Run.Node) (ctx : CallContext) (key
         fee.toNat % 2^24⟩ ∧
       delta.toNat = (if V4.hookHas key.hooks V4.beforeSwapReturnsDeltaBit then Blanc.Chain.replyWord out 1 else 0) ∧
       fin.start.state.stack = fee :: delta :: adjusted :: rest ∧
-      fin.start.state.memory.AgreeOn 0x80 0x1a0 M ∧ 0x1c0 ≤ (fin.start.state.memory.wordAt 64).toNat
+      fin.start.state.memory.AgreeOn 0x80 0x1a0 M ∧ 0x1c0 ≤ (fin.start.state.memory.wordAt 64).toNat ∧
+      site.start.state.world = W
 
 /-- The taken callback arm, from its first encoder instruction to its return. The
 spawn is on this frame's spine, carries the beforeSwap selector, and supplies both
@@ -283,10 +284,11 @@ theorem beforeSwap_invoked_params {origin F m nd fin : Frame.Run.Node} {M : Memo
   have keyFee : (N.wordAt 0xe0).toNat % 2^24 = key.fee.val := by
     rw [Memory.wordAt_eq_of_agreeOn (kept.mono (by decide) (by decide) : N.AgreeOn 0xe0 (0xe0 + 32) M), feeIn]
   obtain ⟨site, sp, out, fee, delta, adj, suffix, spawn, entered, caller, target, value, input,
-      resumed, result, olen, model, deltaEq, st, memKeep, freeOut⟩ :=
+      resumed, result, olen, model, deltaEq, st, memKeep, freeOut, siteWorld⟩ :=
     beforeSwap_call_params run cx stack mem world rules size fLo (by omega) (by decide) (by decide) keyFee amtIn
   have sel : Blanc.Chain.calldataSelector sp.child.message.context.calldata = V4.selBeforeSwap := by rw [input]; exact selector
   exact ⟨site, sp, out, fee, delta, adj, preCall.trans suffix, spawn, entered, target.trans (toAddress_toU256 _),
-    caller, value, sel, resumed, result, olen, model, deltaEq, st, (memKeep.mono (Nat.le_refl _) (by decide)).trans kept, freeOut⟩
+    caller, value, sel, resumed, result, olen, model, deltaEq, st, (memKeep.mono (Nat.le_refl _) (by decide)).trans kept, freeOut,
+    siteWorld⟩
 
 end Blanc.Lift.UniswapV4.PoolManager

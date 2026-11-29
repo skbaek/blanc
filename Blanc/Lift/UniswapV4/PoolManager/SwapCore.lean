@@ -202,16 +202,17 @@ def SwapCoreMemory (M M' : Memory) (W : Jaune.World) (key : V4.PoolKey) (params 
   let stepPtr := ptr + Nat.toU256 96
   let dir := (M.wordAt (params.toNat + 64)).eqCheck 0
   let growth := liftWord W (if dir = 0 then liftBase key + 1 else liftBase key + 2)
-  M'.ByteEq N ∨ MemKeeps stepPtr ptr (swapStepLoad N stepPtr growth) M'
+  ptr.toNat + 96 < 2 ^ 64 ∧ (M'.ByteEq N ∨ MemKeeps stepPtr ptr (swapStepLoad N stepPtr growth) M')
 
 /-- The result and the optional step record are the only allocations in Pool.swap.
 The caller can read its original key and parameter words below the result record. -/
 theorem SwapCoreMemory.callerWords {M M' : Memory} {W : Jaune.World} {key : V4.PoolKey} {params ptr : U256}
-    (mem : SwapCoreMemory M M' W key params ptr) (lo : 96 ≤ ptr.toNat) (hi : ptr.toNat + 96 < 2^64) :
+    (mem : SwapCoreMemory M M' W key params ptr) (lo : 96 ≤ ptr.toNat) :
     let stepPtr := ptr + Nat.toU256 96
     (M'.wordAt 64 = stepPtr ∨ M'.wordAt 64 = stepPtr + Bytes.toU256 [1,0]) ∧
       ∀ i, 96 ≤ i → i + 32 ≤ ptr.toNat → M'.wordAt i = M.wordAt i := by
   intro stepPtr
+  obtain ⟨hi, mem⟩ := mem
   let N := swapPoolResultMem M W key ptr
   have addr : stepPtr.toNat = ptr.toNat + 96 := by
     rw [show stepPtr = ptr + Nat.toU256 96 from rfl, toNat_add_toU256 _ (by decide), Nat.mod_eq_of_lt (by omega)]
@@ -293,13 +294,13 @@ private theorem poolSwap_walk [origin : SpineOrigin] {nd : Frame.Run.Node} {endN
     (k : SwapCoreReturn S W key M params ptr rest ctx endN Q) :
     SpineSegAt P Q nd endN := by
   refine swapEntryRun_spec S hs hc hst hm hw ha hf hlo hap hsp hp0 hp1 hlp ?_ ?_
-  · intro nx fee he hc hst hm hw sf zero model
+  · intro nx fee he hc hst hm hw hi sf zero model
     let res : SwapResult := ⟨V4.poolView W key,(0,0),0,sf,[]⟩
-    refine k nx W res fee 0 he hc ?_ hw (Or.inl hm) rfl rfl model (SwapCoreReads.initial _ _ _)
+    refine k nx W res fee 0 he hc ?_ hw ⟨hi, Or.inl hm⟩ rfl rfl model (SwapCoreReads.initial _ _ _)
       (fun _ h => absurd rfl h) ⟨rfl, fun _ _ => rfl, fun _ _ => rfl, rfl, rfl⟩ (.zero zero)
     have hz : swapDeltaWord (0,0) = 0 := by decide +kernel
     simpa only [res,hz] using hst
-  · intro nx fee pf lp hs hc v q sf dir stepPtr growth N hst hm hw rel fees hsf guard hn bounds
+  · intro nx fee pf lp hs hc v q sf dir stepPtr growth N hst hm hw hi rel fees hsf guard hn bounds
     have hb := reads pf.toNat lp sf fees
     have hlim : if q.zeroForOne then TickMath.minSqrtPrice < q.sqrtPriceLimit
         else q.sqrtPriceLimit < TickMath.maxSqrtPrice := by
@@ -329,7 +330,7 @@ private theorem poolSwap_walk [origin : SpineOrigin] {nd : Frame.Run.Node} {endN
     have hmodel := finishSwapModel fees guard hn bounds loop hx hcast hcalc
     rw [← hR.calculated] at hmodel
     rw [ha] at frame exit hR
-    refine k nx W'' res fee protocol he hc ?_ hw (Or.inr ?_) rfl hR.atp hmodel
+    refine k nx W'' res fee protocol he hc ?_ hw ⟨hi, Or.inr ?_⟩ rfl hR.atp hmodel
       (swapFinalReads hashes hR.storage exit) ?_ (swapCoreFrameOfLoop frame exit rfl tickMem) ?_
     · change _ = ptr :: fee :: protocol :: swapDeltaWord (swapAmountPair q specified.toInt calculated.toInt) :: rest
       rw [packAmountPair]; exact hst

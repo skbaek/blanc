@@ -152,7 +152,7 @@ theorem beforeSwap_call_params {nd fin : Frame.Run.Node} {M : Memory} {ctx : Cal
         decide (Blanc.Chain.calldataWord ctx.calldata 5 ≠ 0), bits (Blanc.Chain.calldataWord ctx.calldata 7) 0 160, fee.toNat % 2^24⟩ ∧
       delta.toNat = (if V4.hookHas key.hooks V4.beforeSwapReturnsDeltaBit then replyWord out 1 else 0) ∧
       fin.start.state.stack = fee :: delta :: adjusted :: rest ∧ fin.start.state.memory.AgreeOn 0x80 0x1c0 M ∧
-      0x1c0 ≤ (fin.start.state.memory.wordAt 64).toNat := by
+      0x1c0 ≤ (fin.start.state.memory.wordAt 64).toNat ∧ site.start.state.world = W := by
   cases hs with
   | @callRet _ nx mid _ _ _ _ _ d _ body op next pop subrun _ decode =>
     rw [show cert.prog[139]? = some t_3f25_c139 from rfl] at body
@@ -177,7 +177,8 @@ theorem beforeSwap_call_params {nd fin : Frame.Run.Node} {M : Memory} {ctx : Cal
       caller, recipient, value, packet, ⟨resumed, nextSite, resumedWorld.trans world.symm,
         quietTail.trans (decode.quietPrefix replyInternal_closed (by decide +kernel))⟩,
       ⟨g, meter, sub, trail, world ▸ result⟩, size, model, deltaEq,
-      finalStack, (finalMem.agreeOn _ _).trans kept, by rw [Memory.wordAt_eq_of_byteEq finalMem]; exact free⟩
+      finalStack, (finalMem.agreeOn _ _).trans kept, by rw [Memory.wordAt_eq_of_byteEq finalMem]; exact free,
+      entryWorld⟩
 
 
 end Blanc.Lift.UniswapV4.PoolManager
