@@ -5,7 +5,7 @@ import Blanc.CL.Model.ModifyBuild
 /-!
 # The slots `modifyLiquidity` writes, and what it keeps
 
-The walk of `modifyLiquidity` (`Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAt`) states each
+The walk of `modifyLiquidity` (`Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAtB`) states each
 step's world frame as `WorldKeeps` over the lift's `U256` keys. This module reads those keys as
 record words of the layout's preimages (`*_toNat`), composes the frames (`WorldKeeps.append`,
 the conditional `FlipAt.keeps`, `ClearAt.keeps`), and reads a kept word back through
