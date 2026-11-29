@@ -214,10 +214,17 @@ import Blanc.Lift.UniswapV4.PoolManager.Lift
 import Blanc.Lift.UniswapV4.PoolManager.LockFlag
 import Blanc.Lift.UniswapV4.PoolManager.ManagerKeys
 import Blanc.Lift.UniswapV4.PoolManager.ManagerOps
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityAmounts
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityClear
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityEntry
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityFees
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHook
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityInside
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityPosition
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityPrincipal
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityTicks
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityUpper
 import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSlice
 import Blanc.Lift.UniswapV4.PoolManager.SettleEntry
 import Blanc.Lift.UniswapV4.PoolManager.SettleFunding
