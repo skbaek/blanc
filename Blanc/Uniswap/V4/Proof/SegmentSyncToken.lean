@@ -95,10 +95,10 @@ and the continuation after either an immediate or a running token call. -/
 theorem segmentRulesAt_sync {F : Frame.Run.Node}
     (sel : managerSelectorWord F.start.context = Nat.toU256 0xa5841194) : SegmentRulesAt F := by
   let tok := Bytes.toU256 (F.start.context.calldata.sliceD 4 32 0)
-  intro S prev n m G frame finished static sized start finish pri keep kp code apart fresh parse rel
+  intro S prev n m G frame finished static sized start finish pri keep kp ps code apart fresh parse rel
   rcases manager_sync_path frame finished sized sel with ⟨stop, run, pre, store⟩ |
       ⟨nz, clean, call, pre, run, cx, stack, mem, world⟩
-  · exact sync_native_segment run pre store S prev n m G frame finished static sized start finish pri keep kp code apart fresh parse rel
+  · exact sync_native_segment run pre store S prev n m G frame finished static sized start finish pri keep kp ps code apart fresh parse rel
   · obtain ⟨site, resumed, mid, stop, bal, sp, w, first, siteWorld, query, tail, halt, currency, reserve⟩ :=
       sync_query_path frame finished nz clean pre run cx stack mem world
     have callFlag := (callNode_resumed_kind query.spawn query.next).1

@@ -685,11 +685,14 @@ theorem LocatedSegment.priorCallsKeepUnlocked {hist : History} {p q a b entry : 
 follows from the manager's bytecode alone, this needs the clause `SegmentEffectStatic.priceKept` of
 every manager segment between the frame's entry and the segment's start, nested frames included,
 so it is proved by the boundary induction itself (`priorKeepsPrice_of_rules`,
-`HistoryKeepsPrice.lean`). The step lemmas take it as a hypothesis. -/
+`HistoryKeepsPrice.lean`). The statement also gives `PriorStartsRelated`, the ghost at every earlier
+segment start of the frame, which the same induction carries. The step lemmas take it as a
+hypothesis. -/
 def PriorKeepsPriceStatement : Prop :=
   ∀ (hist : History) (p q a b entry : hist.Place) (L : Finset Bytes) (v : Frame.Run.Visit)
     (prev : Option Frame.Run.Node) (n m : Frame.Run.Node),
     LocatedSegment hist p a b entry v prev n m → ManagerRooted hist p → HashesApart hist p q L →
-    b ≤ q → Boundary hist p a → p ≤ a → PriorKeepsPrice v.node n (seeded hist p L a)
+    b ≤ q → Boundary hist p a → p ≤ a →
+      PriorKeepsPrice v.node n (seeded hist p L a) ∧ PriorStartsRelated v.node n
 
 end Blanc.V4.Proof
