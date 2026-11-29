@@ -46,7 +46,8 @@ private theorem unlock_words_segment {F n m : Frame.Run.Node} {prev : Option Fra
   refine ⟨_, relOn_sload words.persistent extended, ?_⟩
   refine ⟨?_, fun c _ e => Or.inl ⟨sync.symm.trans e, reserve⟩, fun _ => ⟨kept, count⟩,
     fun hu hl => ⟨lock, relock hu hl, kept⟩, fun c h => (h (pending c)).elim, ?_, ?_,
-    fun k _ _ => words.persistent k⟩
+    fun k _ _ => words.persistent k,
+    fun key _ h => by unfold sqrtPrice slot0; rwa [words.persistent]⟩
   · intro c
     have hb := book_kept_deltas words.persistent kept (extendGhost S G) c
     rw [pending c, allowance c, start c]
@@ -132,7 +133,7 @@ segment raises the lock and calls back, and the segment after the callback finds
 relocks, whether the callback ran code or finished at entry. -/
 theorem segmentRulesAt_unlock {F : Frame.Run.Node}
     (sel : managerSelectorWord F.start.context = Nat.toU256 0x48c89491) : SegmentRulesAt F := by
-  intro S prev n m G frame fin _ sized start finish _ _ code apart fresh parse related
+  intro S prev n m G frame fin _ sized start finish _ _ _ code apart fresh parse related
   obtain ⟨out, sf, raw⟩ := rawFinished_form fin
   obtain ⟨_, lock0, site, sp, resumed, pre, spawn, kind, _, _, value, cdSel, _, raised, next, resume, _⟩ :=
     manager_unlock_callback frame fin sized sel

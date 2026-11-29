@@ -95,7 +95,7 @@ private theorem raw_delta_ne_count {T : List Bytes} {caller : Address} {currency
 theorem segmentRulesAt_claimMintBurn {F : Frame.Run.Node}
     (selector : calldataSelector F.start.context.calldata = 0x156e29f6 ∨
       calldataSelector F.start.context.calldata = 0xf5298aca) : SegmentRulesAt F := by
-  intro S prev n m G frame finished _ sized start finish _ _ _ apart fresh parse related
+  intro S prev n m G frame finished _ sized start finish _ _ _ _ apart fresh parse related
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hlen := And.intro (manager_frame_dispatch frame finished sized).1 sized.1
   have recipient : F.start.context.recipient = manager := beq_iff_eq.mp frame.runsAs
