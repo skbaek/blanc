@@ -9,8 +9,8 @@ form, the lock clause, and three facts about the manager's bytecode. The history
 two frozen statements from `InterfaceHyps` and `WalkOwedFacts` together with its own owed facts
 (`Blanc/Uniswap/V4/Proof/SolvencyStatements.lean`, `HistoryOwedFacts`).
 
-It corrects `Interface.lean`'s `SegmentRules` in three places, each accepted by the master on
-2026-11-28 (reports `proof/hist-d`, `proof/hist-d2`), without editing `Interface.lean`:
+It restates `Interface.lean`'s `SegmentRules` as `SegmentRulesAt`. The restatement differs from
+`SegmentRules` in these ways.
 
 1. **A call that finished at entry resumes from itself** (`SegStartDone`). `SegStartAt` gave such a
    start no call to resume from, so its clauses could not see the call's reply or its after-hook
@@ -22,13 +22,39 @@ It corrects `Interface.lean`'s `SegmentRules` in three places, each accepted by 
    query's subtree may move tokens in and settle them through a nested manager frame before the
    reply returns, so the reply would count them twice. The manager's `balanceOfSelf` is a
    `STATICCALL`.
+4. **A changed persistent word has a typed origin** (`SegmentEffectStatic.persistentFrame`). The
+   history uses this clause on an unseeded prefix to keep the ancestry of every nonzero word.
+5. **The walk side is handed three more facts at the segment start.** `ParseZero` says that the
+   fields of a holder or pool first parsed by the extended list are zero; for a pool that is all
+   of `PoolUninit`. `PriorFrameHashes` says that the inputs hashed earlier on the frame's spine are
+   in `S`. The manager's code is nonempty there.
+6. **Calls before the segment keep the manager unlocked** (`PriorCallsKeepUnlocked`). Every call
+   on the frame's spine before the segment start, and the start itself when it is a call that
+   finished at entry, preserves `Unlocked` across the child's settled result and the parent's
+   resumption. The history proves this for every located segment
+   (`LocatedSegment.priorCallsKeepUnlocked`). `donate` needs it after its `beforeDonate` callback.
+   It replaces the parallel `SegmentRulesAtUnlocked` interface, which had no producer or consumer
+   and was removed on 2026-11-29.
 
-The persistent frame clause also records the typed origin of a changed storage word. The history
-uses this clause on an unseeded prefix to preserve the ancestry of every nonzero word.
+The items above were accepted by the master on 2026-11-28 and 2026-11-29: items 1 to 3 in reports
+`proof/hist-d` and `proof/hist-d2`, items 4 and 5 in the Mac's history commits `75e11e08`, `faf8a779`,
+`d18b806f` and `c1fabc76`, and item 6 at WSL `8915384f`.
 
-The bytecode facts in section 4 cover which code the manager runs, its first step, and the
-step after a call. Persistent store origins are carried by the history to justify newly parsed
-fields when the list grows.
+`Interface.lean` itself has since changed in five places that this module relies on:
+
+- `poolKeysOf` lists a key only when both its id preimage and its base preimage `poolPre key` are
+  in `S` (`faf8a779`).
+- `ViewAgreesOn` constrains only `int24` ticks (`2d64f257`).
+- `SwapRefines` assumes `ViewSane` at the update node (`35d04ddc`, `c51b87cd`).
+- `FrameSized`'s bounds come from the history (`d9d9994a`).
+- `RelOn`'s uninitialised branch is `PoolUninit` (WSL `74b0e485`). Every word of the pool's record
+  is zero: price, liquidity, both global growths, every tick record, every bitmap word and every
+  position record. `initialize` needs this to show that the stored record refines `initPool`. The
+  old branch gave only price, gross liquidity and position liquidity.
+
+The bytecode facts in section 4 cover which code the manager runs, its first step, and the step
+after a call (`WalkOwedFacts`). The manager-hash-pairs fact that once sat there is now carried by
+the history from typed store origins (`faf8a779`).
 -/
 
 namespace Blanc.V4.Proof
