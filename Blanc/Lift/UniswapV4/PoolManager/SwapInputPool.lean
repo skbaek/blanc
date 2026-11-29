@@ -754,4 +754,348 @@ theorem manager_modifyLiquidity_tick_lookup {F m : Frame.Run.Node}
   exact ⟨observed, fun h => upperSeen (choice.mpr h), nx, zero, len, off, keyMem, choice, pre, run, cx, world, small, stack, decoded,
     Memory.agreeOn_of_byteEq_left mem keep⟩
 
+private def liquidityTickKey (pool : V4.PoolKey) (tick : U256) : U256 :=
+  keccakBytes (V4.tickPre pool tick.toInt)
+
+private theorem liquidityTick_gross (W : World) (pool : V4.PoolKey) (tick : U256) :
+    (sget W V4.manager (liquidityTickKey pool tick)).toNat % 2^128 =
+      (V4.tickInfo W pool tick.toInt).liquidityGross := by
+  unfold V4.tickInfo bits sload hashSlot keccakN
+  rw [Nat.add_zero, Nat.mod_eq_of_lt (U256.toNat_lt _), toU256_toNat]
+  simp only [Nat.pow_zero, Nat.div_one]
+  rfl
+
+private theorem liquidityTick_net (W : World) (pool : V4.PoolKey) (tick : U256) :
+    ((sget W V4.manager (liquidityTickKey pool tick)).arithmeticShiftRight 128).toInt =
+      (V4.tickInfo W pool tick.toInt).liquidityNet := by
+  dsimp only [V4.tickInfo, sload, hashSlot, keccakN]
+  rw [Nat.add_zero, Nat.mod_eq_of_lt (U256.toNat_lt _), toU256_toNat]
+  unfold liquidityTickKey keccakBytes sget
+  exact (wrapI128_high _).symm
+
+private theorem liquidity_lower_add {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World}
+    {M : Memory} {u params pid buf off len upper amount lower key record sel : U256} {rest : List U256} {pool : V4.PoolKey}
+    (hs : SFunc.RunSpine cert nd t_1b25_c16 none) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = u :: params :: pid :: buf :: off :: len :: upper :: amount :: lower :: key :: record :: sel :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W) (base : M.wordAt 128 = liftBase pool)
+    (manager : ctx.recipient = V4.manager) (ltLo : -(2 : Int)^23 ≤ lower.toInt) (ltHi : lower.toInt < 2^23)
+    (fits : Blanc.CL.InI 128 amount.toInt)
+    (k : ∀ nx (gross : U256), SFunc.RunSpine cert nx t_1b61_c16 none → nx.start.context = ctx →
+      let slot := liquidityTickKey pool lower
+      let packed := sget W ctx.recipient slot
+      nx.start.state.stack = gross :: mask128W :: packed :: Bytes.toU256 [0x1b,0x7e] :: slot ::
+        packed.and mask128W :: lower :: (liftBase pool + 4) :: u :: params :: pid :: buf :: off :: len ::
+        upper :: amount :: lower :: key :: record :: sel :: rest →
+      nx.start.state.memory.ByteEq ((M.write 0 (U256.signextend 2 lower).toBytes).write 32 (liftBase pool + 4).toBytes) →
+      nx.start.state.world = W →
+      Blanc.CL.LiquidityMath.addDelta (V4.tickInfo W pool lower.toInt).liquidityGross amount.toInt = some gross.toNat →
+      SwapInputWalk F m G nx none) : SwapInputWalk F m G nd none := by
+  let slot := liquidityTickKey pool lower
+  let packed := sget W ctx.recipient slot
+  let word := U256.signextend 2 lower
+  let N := (M.write 0 word.toBytes).write 32 (liftBase pool + 4).toBytes
+  have signed : word = wordOfInt lower.toInt := by
+    unfold word
+    conv_lhs => rw [eq_wordOfInt (x := lower) rfl]
+    exact signextend_two_wordOfInt ltLo ltHi
+  have digest : keccakBytes (N.read 0 64).1 = slot := by
+    rw [show (N.read 0 64).1 = word.toBytes ++ (liftBase pool + 4).toBytes from
+      scratch_pair_bytes (Memory.ByteEq.refl _) (Memory.ByteEq.refl _)]
+    unfold slot liquidityTickKey
+    rw [← tickPreAt_liftBase, tickPreAt, mapPre, wordOf_toNat, signed]
+  dsimp only [t_1b25_c16] at hs
+  step_spine_all
+  try norm_stack hst
+  rw [show (Bytes.toU256 [128]).toNat = 128 by decide, base] at hst hm
+  change Memory.ByteEq _ N at hm
+  change _ = _ :: (sget W ctx.recipient (keccakBytes (N.read 0 64).1)).and mask128W ::
+    (Bytes.toU256 [15]).signextend amount :: _ :: mask128W :: sget W ctx.recipient (keccakBytes (N.read 0 64).1) ::
+    _ :: keccakBytes (N.read 0 64).1 :: (sget W ctx.recipient (keccakBytes (N.read 0 64).1)).and mask128W :: _ at hst
+  rw [digest] at hst
+  refine WithQuietPrefix.readCall (g := t_456e_c161) (entry := fun _ => false) (fun _ _ h _ => by cases h)
+    rfl (by decide +kernel) entriesNoWorldWrite_ok (by decide +kernel) hs hc hst hm hw
+    (fun _ _ run cx st mem _ => (c161_spec (P := fun _ => True) run cx st mem).2 _ rfl) ?_
+  intro nx run cx data world
+  obtain ⟨gross, add, stack, mem⟩ := data
+  refine k _ gross run cx stack mem world ?_
+  rw [toNat_and_mask128, Nat.mod_mod, toInt_sx15, bmod_eq_self (k := 128) (by decide) fits.1 fits.2,
+    bmod_eq_self (k := 128) (by decide) fits.1 fits.2] at add
+  change Blanc.CL.LiquidityMath.addDelta (packed.toNat % 2^128) amount.toInt = some gross.toNat at add
+  unfold packed at add
+  rw [manager, liquidityTick_gross] at add
+  exact add
+
+/-- The lower tick's packed word and checked gross-liquidity result, at the
+instruction that decides whether its outside fee-growth fields need initialization. -/
+structure LowerTickGrossAt (F nd : Frame.Run.Node) (pool : V4.PoolKey) (p : ModifyLiquidityParams)
+    (gross off len : U256) : Prop where
+  path : QuietPrefix F nd
+  run : SFunc.RunSpine cert nd t_1b61_c16 none
+  context : nd.start.context = F.start.context
+  world : nd.start.state.world = F.start.state.world
+  add : Blanc.CL.LiquidityMath.addDelta (V4.tickInfo F.start.state.world pool p.tickLower.toInt).liquidityGross
+    p.liquidityDelta.toInt = some gross.toNat
+  amountFits : Blanc.CL.InI 128 p.liquidityDelta.toInt
+  length : len.toNat < 2^64
+  stack : let slot := keccakBytes (V4.tickPre pool p.tickLower.toInt)
+          let packed := sget F.start.state.world V4.manager slot
+          nd.start.state.stack = [gross, mask128W, packed, Bytes.toU256 [0x1b,0x7e], slot,
+            packed.and mask128W, p.tickLower, liftBase pool + 4, 0, Nat.toU256 0x140, keccakBytes pool.idPre,
+            Nat.toU256 0x280, off, len, p.tickUpper, p.liquidityDelta, p.tickLower, Nat.toU256 0xa0,
+            Nat.toU256 0x1c0, Nat.toU256 0x5a6bcfda]
+  positionMemory : ∃ keyMem, SwapInputKey F.start.context.calldata keyMem ∧ nd.start.state.memory.AgreeOn 0x80 0x280
+    (positionInputMemory (liquidityPoolMemory keyMem F.start.context.calldata) (Nat.toU256 0x1c0) F.start.context.caller
+      p.tickLower p.tickUpper p.liquidityDelta (calldataWord F.start.context.calldata 100) p.salt)
+
+/-- On a nonzero change that skips the before hook, the deployed code reads the
+lower tick's original packed word and computes exactly the model's checked gross liquidity. -/
+theorem manager_modifyLiquidity_lower_gross {F m : Frame.Run.Node}
+    (frame : V4.Proof.ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : V4.Proof.FrameSized F)
+    (entry : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
+    (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true)
+    (skip : (V4.Proof.frameKey F).hooks = F.start.context.caller ∨ (calldataWord F.start.context.calldata 132).and
+      (liquidityBeforeFlag (liquidityInputParams F.start.context.calldata).liquidityDelta) = 0)
+    (change : (liquidityInputParams F.start.context.calldata).liquidityDelta ≠ 0) :
+    let key := V4.Proof.frameKey F
+    let p := liquidityInputParams F.start.context.calldata
+    V4.tickPre key p.tickLower.toInt ∈ V4.Proof.segPreN F m ∧ ∃ nd gross off len, LowerTickGrossAt F nd key p gross off len := by
+  intro key p
+  obtain ⟨_, _, observed, _, nd, zero, len, off, keyMem, choice, pre, run, cx, world, small, stack, decoded, kept⟩ :=
+    manager_modifyLiquidity_tick_lookup frame finish sized entry member bound skip
+  obtain rfl : zero = false := Bool.eq_false_iff.mpr (fun eq => change (choice.mp eq))
+  obtain ⟨_, _, _, cast, low, order, high, _⟩ :=
+    manager_modifyLiquidity_position_withoutBefore frame finish sized entry member bound skip
+  have base : nd.start.state.memory.wordAt 128 = liftBase key := by
+    rw [Memory.wordAt_eq_of_agreeOn_off kept (by decide) (by decide)]
+    unfold positionInputMemory
+    iterate 6 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
+    rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; decide))]
+    exact Memory.wordAt_write_self _ _ _
+  have manager := eq_of_beq frame.runsAs
+  refine ⟨observed, ?_⟩
+  refine liquidity_lower_add (F := F) (m := m) run cx stack (Memory.ByteEq.refl _) world base manager (by omega) (by omega)
+    (Blanc.CL.toInt128_some cast).2 ?_ pre pre.suffix (pre.boundary member bound) bound
+  intro nx gross run cx slot packed stack mem world add atGross _ _ _
+  dsimp only [packed, slot] at stack
+  rw [manager] at stack
+  refine ⟨nx, gross, off, len, atGross, run, cx, world, add, (Blanc.CL.toInt128_some cast).2, small, stack, keyMem, decoded, ?_⟩
+  refine Memory.agreeOn_of_byteEq_left mem (Memory.AgreeOn.trans (Memory.agreeOn_write_of_lt _ _ _ 32 _
+    (by rw [U256.length_toBytes]; decide)) ?_)
+  exact (Memory.agreeOn_write_of_lt _ _ _ 0 _ (by rw [U256.length_toBytes]; decide)).trans kept
+
+/-- The position update's signed int128 addition on two already sign-extended
+operands. A successful return establishes the range of the mathematical sum. -/
+private theorem liquidity_net_add {nd mid : Frame.Run.Node} {ctx : CallContext} {M : Memory}
+    {a b ret : U256} {rest : List U256} (run : SFunc.RunSpine cert nd t_3d3a_c169 (some mid))
+    (cx : nd.start.context = ctx) (stack : nd.start.state.stack = a :: b :: ret :: rest)
+    (mem : nd.start.state.memory.ByteEq M) (ha : Blanc.CL.InI 128 a.toInt) (hb : Blanc.CL.InI 128 b.toInt) :
+    ∃ net : U256, mid.start.state.stack = net :: rest ∧ mid.start.state.memory.ByteEq M ∧
+      net.toInt = a.toInt + b.toInt ∧ Blanc.CL.InI 128 net.toInt := by
+  let sum := (Bytes.toU256 [15]).signextend a + (Bytes.toU256 [15]).signextend b
+  have total : sum.toInt = a.toInt + b.toInt := by
+    unfold sum
+    rw [U256.toInt_add, toInt_sx15, toInt_sx15, bmod_eq_self (k := 128) (by decide) ha.1 ha.2,
+      bmod_eq_self (k := 128) (by decide) hb.1 hb.2]
+    exact bmod_eq_self (k := 256) (by decide) (by obtain ⟨al, ah⟩ := ha; obtain ⟨bl, bh⟩ := hb; omega)
+      (by obtain ⟨al, ah⟩ := ha; obtain ⟨bl, bh⟩ := hb; omega)
+  have reach : SpineSeg (fun _ => True) (fun n => ∃ net : U256, n.start.state.stack = net :: rest ∧
+      n.start.state.memory.ByteEq M ∧ net.toInt = a.toInt + b.toInt ∧ Blanc.CL.InI 128 net.toInt) nd (some mid) := by
+    have hs := run
+    have hc := cx
+    have hst := stack
+    have hm := mem
+    dsimp only [t_3d3a_c169] at hs
+    step_cps_all
+    try norm_stack hst
+    refine cps_branch hs hc hst hm ?_ (fun _ _ run _ _ _ => (run.false_of_alwaysHalts (by decide)).elim)
+    intro nx guard hs hc hst hm
+    obtain ⟨above, below⟩ := u256_or_eq_zero_iff.mp guard
+    have hmax := U256.sgtCheck_eq_zero_iff.mp above
+    have hmin := U256.sltCheck_eq_zero_iff.mp below
+    change ¬ (2^127 - 1 : Int) < sum.toInt at hmax
+    change ¬ sum.toInt < -(2 : Int)^127 at hmin
+    exact cps_ret hs hst hm (fun _ _ _ st mem => ⟨sum, st, mem, total, (by constructor <;> omega)⟩)
+  exact reach.2 _ rfl
+
+private theorem liquidity_store {F m n : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World} {M : Memory}
+    {f : SFunc} {slot value : U256} {rest : List U256} {ks : List U256}
+    (hs : SFunc.RunSpine cert n (.next (.plain .sstore) f) none) (hc : n.start.context = ctx)
+    (hst : n.start.state.stack = slot :: value :: rest) (hm : n.start.state.memory.ByteEq M) (hw : n.start.state.world = W)
+    (allowed : slot ∈ ks)
+    (k : ∀ nx, SFunc.RunSpine cert nx f none → nx.start.context = ctx → nx.start.state.stack = rest →
+      nx.start.state.memory.ByteEq M → sget nx.start.state.world ctx.recipient slot = value →
+      WorldKeeps ctx.recipient ks W nx.start.state.world → SwapInputWalk F m G nx none) : SwapInputWalk F m G n none := by
+  cases hs with
+  | next hop run next _ tail =>
+    obtain ⟨stack, mem, tr, wrote, other, accounts, _⟩ := step_sstore_world hst run
+    rw [hc] at wrote accounts other
+    rw [hw] at accounts other tr
+    have step := QuietPrefix.step next (show OpQuiet n.start.getOp = true from
+      (show n.start.getOp = some (.next (.plain .sstore)) from hop) ▸ rfl)
+    intro pre loc ahead bound
+    exact k _ tail ((Blanc.Lift.parentNext_context next).1.trans hc) stack (mem ▸ hm) wrote
+      ⟨tr, accounts, fun j hj => other j (fun eq => hj (eq ▸ allowed))⟩
+      (pre.trans step) (step.suffix.trans loc) (step.boundary ahead bound) bound
+
+private theorem liquidityKeeps_trans {a : Address} {ks : List U256} {W X Y : World}
+    (first : WorldKeeps a ks W X) (second : WorldKeeps a ks X Y) : WorldKeeps a ks W Y :=
+  ⟨second.transient.trans first.transient, fun j h => (second.others j h).trans (first.others j h),
+    fun j h => (second.storage j h).trans (first.storage j h)⟩
+
+/-- The first lower-tick store records the checked gross and signed net values.
+The tick's two outside-growth words are the only additional locations that may
+have been initialized before this store. -/
+structure LowerTickWriteAt (F n : Frame.Run.Node) (pool : V4.PoolKey) (p : ModifyLiquidityParams)
+    (gross net : U256) : Prop where
+  path : QuietPrefix F n
+  context : n.start.context = F.start.context
+  grossAdd : Blanc.CL.LiquidityMath.addDelta (V4.tickInfo F.start.state.world pool p.tickLower.toInt).liquidityGross
+    p.liquidityDelta.toInt = some gross.toNat
+  netAdd : net.toInt = (V4.tickInfo F.start.state.world pool p.tickLower.toInt).liquidityNet + p.liquidityDelta.toInt
+  netFits : Blanc.CL.InI 128 net.toInt
+  stored : sget n.start.state.world V4.manager (keccakBytes (V4.tickPre pool p.tickLower.toInt)) =
+    ((gross.and mask128W).or (net <<< 128))
+  keeps : let slot := keccakBytes (V4.tickPre pool p.tickLower.toInt)
+          WorldKeeps V4.manager [slot, slot + 1, slot + 2] F.start.state.world n.start.state.world
+
+/-- Decoding the written word gives the pool-model change in each liquidity field. -/
+theorem LowerTickWriteAt.values {F n : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams}
+    {gross net : U256} (h : LowerTickWriteAt F n pool p gross net) :
+    let before := V4.tickInfo F.start.state.world pool p.tickLower.toInt
+    let afterTick := V4.tickInfo n.start.state.world pool p.tickLower.toInt
+    (afterTick.liquidityGross : Int) = before.liquidityGross + p.liquidityDelta.toInt ∧
+      afterTick.liquidityNet = before.liquidityNet + p.liquidityDelta.toInt := by
+  obtain ⟨sum, small⟩ := Blanc.CL.LiquidityMath.addDelta_eq h.grossAdd
+  let w := (gross.and mask128W).or (net <<< 128)
+  have shift : (net <<< 128).toNat = (net.toNat % 2^128) <<< 128 := by
+    rw [U256.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.shiftLeft_eq]
+    omega
+  have packed : w.toNat = net.toNat % 2^128 * 2^128 + gross.toNat := by
+    unfold w
+    rw [U256.toNat_or, toNat_and_mask128, Nat.mod_eq_of_lt small, shift, Nat.or_comm,
+      ← Nat.shiftLeft_add_eq_or_of_lt small, Nat.shiftLeft_eq]
+  have low : w.toNat % 2^128 = gross.toNat := by rw [packed]; omega
+  have hi : bits w.toNat 128 128 = net.toNat % 2^128 := by unfold bits; rw [packed]; omega
+  have signed : (w.arithmeticShiftRight 128).toInt = net.toInt := by
+    rw [← wrapI128_high, hi, wrapI_eq_bmod (by decide), Int.natCast_mod]
+    rw [Int.emod_bmod, bmod_toNat_eq net (by decide)]
+    exact bmod_eq_self (k := 128) (by decide) h.netFits.1 h.netFits.2
+  have word : sget n.start.state.world V4.manager (liquidityTickKey pool p.tickLower) = w := h.stored
+  dsimp only
+  rw [← liquidityTick_gross n.start.state.world, ← liquidityTick_net n.start.state.world, word, low, signed]
+  exact ⟨sum, h.netAdd⟩
+
+private theorem lowerTick_net_store {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World}
+    {M : Memory} {slot packed gross delta : U256} {rest : List U256} {ks : List U256} {x : U256}
+    (hs : SFunc.RunSpine cert nd t_1b70_c26 none) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = x :: packed :: Bytes.toU256 [0x1b,0x7e] :: slot :: gross.and mask128W :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (atDelta : rest[9]? = some delta) (valid : Blanc.CL.InI 128 delta.toInt) (allowed : slot ∈ ks)
+    (k : ∀ nx (net : U256), nx.start.context = ctx → nx.start.state.memory.ByteEq M →
+      net.toInt = (packed.arithmeticShiftRight 128).toInt + delta.toInt → Blanc.CL.InI 128 net.toInt →
+      sget nx.start.state.world ctx.recipient slot = ((gross.and mask128W).or (net <<< 128)) →
+      WorldKeeps ctx.recipient ks W nx.start.state.world → SwapInputWalk F m G nx none) : SwapInputWalk F m G nd none := by
+  dsimp only [t_1b70_c26] at hs
+  step_spine_all
+  apply cpsStep_dup (v := delta) hs hc hst atDelta hm hw
+  intro nx hs hc hst hm hw
+  step_spine_all
+  try norm_stack hst
+  let old := packed.arithmeticShiftRight 128
+  have oldRange : Blanc.CL.InI 128 old.toInt := toInt_sar128_bounds packed
+  have sign : (Bytes.toU256 [15]).signextend delta = delta := by
+    apply U256.toInt_inj
+    rw [toInt_sx15, bmod_eq_self (k := 128) (by decide) valid.1 valid.2]
+  rw [sign] at hst
+  refine WithQuietPrefix.readCall (g := t_3d3a_c169) (entry := fun _ => false) (fun _ _ h _ => by cases h)
+    rfl (by decide +kernel) entriesNoWorldWrite_ok (by decide +kernel) hs hc hst hm hw
+    (fun _ _ body cx st mem _ => liquidity_net_add body cx st mem oldRange valid) ?_
+  intro nx hs hc result hw
+  obtain ⟨net, hst, hm, addition, fits⟩ := result
+  dsimp only [t_1b7e_c26] at hs
+  step_spine_all
+  try norm_stack hst
+  refine liquidity_store (F := F) (m := m) (G := G) hs hc hst hm hw allowed ?_
+  intro nx _ cx _ mem stored keeps
+  exact k _ net cx mem addition fits stored keeps
+
+/-- A public nonzero update writes the packed lower tick with the checked gross and net liquidity. -/
+theorem manager_modifyLiquidity_lower_write {F m : Frame.Run.Node}
+    (frame : V4.Proof.ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : V4.Proof.FrameSized F)
+    (entry : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
+    (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true)
+    (skip : (V4.Proof.frameKey F).hooks = F.start.context.caller ∨ (calldataWord F.start.context.calldata 132).and
+      (liquidityBeforeFlag (liquidityInputParams F.start.context.calldata).liquidityDelta) = 0)
+    (change : (liquidityInputParams F.start.context.calldata).liquidityDelta ≠ 0) :
+    let key := V4.Proof.frameKey F
+    let p := liquidityInputParams F.start.context.calldata
+    V4.tickPre key p.tickLower.toInt ∈ V4.Proof.segPreN F m ∧ ∃ nx gross net, LowerTickWriteAt F nx key p gross net := by
+  intro key p
+  obtain ⟨observed, nd, gross, off, len, atGross⟩ := manager_modifyLiquidity_lower_gross frame finish sized entry member bound skip change
+  refine ⟨observed, ?_⟩
+  let G := ∃ nx gross net, LowerTickWriteAt F nx key p gross net
+  have hs := atGross.run
+  have hc := atGross.context
+  have hst := atGross.stack
+  have hw := atGross.world
+  have hm := Memory.ByteEq.refl nd.start.state.memory
+  let slot := liquidityTickKey key p.tickLower
+  let packed := sget F.start.state.world V4.manager slot
+  let input := [0, Nat.toU256 0x140, keccakBytes key.idPre, Nat.toU256 0x280, off, len, p.tickUpper,
+    p.liquidityDelta, p.tickLower, Nat.toU256 0xa0, Nat.toU256 0x1c0, Nat.toU256 0x5a6bcfda]
+  change _ = gross :: mask128W :: packed :: _ :: slot :: packed.and mask128W :: p.tickLower :: (liftBase key + 4) :: input at hst
+  let ks := [slot, slot + 1, slot + 2]
+  let flip := (((gross.and mask128W).eqCheck 0).eqCheck ((packed.and mask128W).eqCheck 0)).eqCheck 0
+  let args := packed :: Bytes.toU256 [0x1b,0x7e] :: slot :: gross.and mask128W :: flip :: (liftBase key + 4) :: input
+  have manager := eq_of_beq frame.runsAs
+  have oldNet : (packed.arithmeticShiftRight 128).toInt = (V4.tickInfo F.start.state.world key p.tickLower.toInt).liquidityNet :=
+    liquidityTick_net F.start.state.world key p.tickLower
+  have writeAt {n : Frame.Run.Node} {x : U256} {W : World}
+      (hs : SFunc.RunSpine cert n t_1b70_c26 none) (hc : n.start.context = F.start.context)
+      (hst : n.start.state.stack = x :: args) (hm : n.start.state.memory.ByteEq nd.start.state.memory)
+      (hw : n.start.state.world = W) (prior : WorldKeeps V4.manager ks F.start.state.world W) :
+      SwapInputWalk F m G n none := by
+    refine lowerTick_net_store hs hc hst hm hw (delta := p.liquidityDelta) rfl atGross.amountFits
+      (ks := ks) (List.mem_cons_self ..) ?_
+    intro nx net cx mem netSum netFits word footprint pre _ _ _
+    rw [manager] at word footprint
+    rw [oldNet] at netSum
+    exact ⟨nx, gross, net, pre, cx, atGross.add, netSum, netFits, word, liquidityKeeps_trans prior footprint⟩
+  have joinAt {n : Frame.Run.Node} {W : World}
+      (hs : SFunc.RunSpine cert n t_1dff_c30 none) (hc : n.start.context = F.start.context)
+      (hst : n.start.state.stack = args) (hm : n.start.state.memory.ByteEq nd.start.state.memory)
+      (hw : n.start.state.world = W) (prior : WorldKeeps V4.manager ks F.start.state.world W) :
+      SwapInputWalk F m G n none := by
+    dsimp only [t_1dff_c30] at hs
+    step_spine_all
+    exact cpsStep_jump (f := t_1b70_c26) rfl hs hc hst hm hw (fun _ r c s mem w => writeAt r c s mem w prior)
+  have go : SwapInputWalk F m G nd none := by
+    dsimp only [t_1b61_c16] at hs
+    step_spine_all
+    try norm_stack hst
+    apply cpsStep_branch hs hc hst hm hw
+    · intro nx noInit hs hc hst hm hw
+      exact writeAt hs hc hst hm hw (.refl ..)
+    · intro nx init hs hc hst hm hw
+      dsimp only [t_1dee_c16] at hs
+      step_spine_all
+      apply cpsStep_branch hs hc hst hm hw
+      · intro nx above hs hc hst hm hw
+        exact joinAt hs hc hst hm hw (.refl ..)
+      · intro nx below hs hc hst hm hw
+        dsimp only [t_1e05_c16] at hs
+        step_spine_all
+        refine liquidity_store (ks := ks) hs hc hst hm hw (List.mem_cons_of_mem _ (List.mem_cons_self ..)) ?_
+        intro nx hs hc hst hm _ first
+        have hw := rfl (a := nx.start.state.world)
+        step_spine_all
+        refine liquidity_store (ks := ks) hs hc hst hm hw (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_singleton_self _))) ?_
+        intro nx hs hc hst hm _ second
+        have hw := rfl (a := nx.start.state.world)
+        step_spine_all
+        rw [manager] at first second
+        exact cpsStep_jump (f := t_1dff_c30) rfl hs hc hst hm hw
+          (fun _ r c s mem w => joinAt r c s mem w (liquidityKeeps_trans first second))
+  exact go atGross.path atGross.path.suffix (atGross.path.boundary member bound) bound
+
 end Blanc.Lift.UniswapV4.PoolManager
