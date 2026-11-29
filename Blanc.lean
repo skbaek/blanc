@@ -192,6 +192,7 @@ import Blanc.Lift.UniswapV4.PoolManager.FeeConfigSpine
 import Blanc.Lift.UniswapV4.PoolManager.FeeSwapKeyFacts
 import Blanc.Lift.UniswapV4.PoolManager.FeeWalkFacts
 import Blanc.Lift.UniswapV4.PoolManager.HookBoundarySlice
+import Blanc.Lift.UniswapV4.PoolManager.InitializeSpine
 import Blanc.Lift.UniswapV4.PoolManager.KeyAnn.CheckLock
 import Blanc.Lift.UniswapV4.PoolManager.KeyAnn.CheckManager
 import Blanc.Lift.UniswapV4.PoolManager.KeyWidth
@@ -386,6 +387,7 @@ import Blanc.Uniswap.V4.Proof.SegmentFeeConfig
 import Blanc.Uniswap.V4.Proof.SegmentGetterGroup
 import Blanc.Uniswap.V4.Proof.SegmentGetterGroupCheck
 import Blanc.Uniswap.V4.Proof.SegmentGetterGroupWorld
+import Blanc.Uniswap.V4.Proof.SegmentInitialize
 import Blanc.Uniswap.V4.Proof.SegmentLink
 import Blanc.Uniswap.V4.Proof.SegmentLocks
 import Blanc.Uniswap.V4.Proof.SegmentLocksEntry

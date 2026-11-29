@@ -218,17 +218,32 @@ def poolStoreOn (S : List Bytes) (w : World) (key : PoolKey) :
 /-- **The ghost**: a C2 model pool for every pool key. -/
 abbrev Ghost : Type := PoolKey → Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW
 
+/-- **An uninitialised pool's words read zero**, for a pool's view and position records: the
+price, the active liquidity, both global fee growths, and every tick record, bitmap word and
+position record. `initialize` writes only `slot0`, so the model pool it creates
+(`Blanc.CL.Model.initPool`) is refined exactly when these words read zero; every later operation
+on the pool reads them. Stated of the view and the positions (not of `S` and the world) so that a
+rewrite of `viewOn` or `poolStoreOn` reaches it. -/
+structure PoolUninit (v : Blanc.CL.PoolView)
+    (pos : Blanc.CL.Model.V4KeyW → Blanc.CL.Model.PositionStore) : Prop where
+  sqrtPrice : v.sqrtPrice = 0
+  liquidity : v.liquidity = 0
+  global0 : v.feeGrowthGlobal0 = 0
+  global1 : v.feeGrowthGlobal1 = 0
+  ticks : ∀ t, v.ticks t = ⟨0, 0, 0, 0⟩
+  bitmap : ∀ p, v.bitmap p = 0
+  positions : ∀ k, pos k = ⟨0, 0, 0⟩
+
 /-- **The ghost is related to the world** over `S`: every touched pool is either a model pool
-keeping C2's invariant that the masked store refines, or uninitialised: masked price zero, no
-gross liquidity at any masked tick (review item 4, so that an `initialize` segment cannot meet a
-range whose ticks carry liquidity), no liquidity at any position, and zero potential.
-`[value identity]` when a walk re-establishes it: the model step's tick, position and bitmap words
-are the named preimages'. -/
+keeping C2's invariant that the masked store refines, or uninitialised: every masked word of the
+pool reads zero (`PoolUninit`; review item 4: an `initialize` segment cannot meet ticks carrying
+liquidity, and it creates a pool whose untouched words refine the empty model pool), and its
+potential is zero. `[value identity]` when a walk re-establishes it: the model step's tick,
+position and bitmap words are the named preimages'. -/
 def RelOn (S : List Bytes) (w : World) (G : Ghost) : Prop :=
   ∀ key ∈ poolKeysOf S,
     (Blanc.CL.Model.Inv (G key) ∧ Blanc.CL.Model.Refines (poolStoreOn S w key) (G key)) ∨
-      ((viewOn S w key).sqrtPrice = 0 ∧ (∀ t, ((viewOn S w key).ticks t).liquidityGross = 0) ∧
-        (∀ k, ((poolStoreOn S w key).positions k).liquidity = 0) ∧ ∀ i, (G key).potential i = 0)
+      (PoolUninit (viewOn S w key) (poolStoreOn S w key).positions ∧ ∀ i, (G key).potential i = 0)
 
 /-- **The book** of currency `c`: the claims of the touched holders, the accrued protocol fees as
 stored, each touched pool's potential on `c`'s side, and the touched posted deltas, every word

@@ -115,7 +115,7 @@ theorem poolTerm_nonneg {S : List Bytes} {w : World} {G : Ghost} (hrel : RelOn S
   unfold poolTerm
   split
   · rename_i i _
-    rcases hrel key hk with ⟨I, -⟩ | ⟨-, -, -, h0⟩
+    rcases hrel key hk with ⟨I, -⟩ | ⟨-, h0⟩
     · exact Blanc.CL.Model.model_export.nonneg _ i I
     · rw [h0 i]
   · exact le_refl _
@@ -147,10 +147,12 @@ theorem fiber_le_poolTerm {S : List Bytes} {w : World} {G : Ghost} (hrel : RelOn
     have hnd : (F.toList.map kOf).Nodup :=
       List.Nodup.map_on (fun x hx y hy hxy => kOf_inj (by
         rw [hF x (Finset.mem_toList.mp hx), hF y (Finset.mem_toList.mp hy)]) hxy) (Finset.nodup_toList F)
-    rcases hrel key hk with ⟨I, R⟩ | ⟨-, -, hliq, h0⟩
+    rcases hrel key hk with ⟨I, R⟩ | ⟨hun, h0⟩
     · rw [hsum]
       exact Blanc.CL.Model.model_export.bridge _ _ i _ I R hnd
-    · rw [h0 i]
+    · have hliq : ∀ k, ((poolStoreOn S w key).positions k).liquidity = 0 := fun k => by
+        rw [hun.positions k]
+      rw [h0 i]
       refine le_of_eq (Finset.sum_eq_zero fun x hx => ?_)
       rw [hst x hx]
       unfold Blanc.CL.Model.Store.claim

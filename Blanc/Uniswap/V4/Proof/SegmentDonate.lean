@@ -25,10 +25,10 @@ The execution spine of a finished `donate` call splits into at most three segmen
 
 Notice that `donate` checks `Unlocked` at entry (`t_275c_c213`) before invoking `beforeDonate`, and
 never re-checks `Unlocked` after `beforeDonate` returns. Consequently, per-segment accounting on the
-post-`beforeDonate` body segment requires `Unlocked (nodeWorldN u)` (provided by
-`segmentRulesAt_donate_of_unlocked` or `segmentRulesAt_donate_of_callsKeepUnlocked`), which in the
-full solvency proof follows from the system-wide lock-preservation invariant across `PoolManager`
-calls.
+post-`beforeDonate` body segment requires `Unlocked (nodeWorldN u)`. `segmentRulesAt_donate` takes
+it from the `PriorCallsKeepUnlocked` premise of `SegmentRulesAt`: the `beforeDonate` call lies before
+the body segment's start (or is that start, when it finished at entry), and the history proves that
+such calls keep `Unlocked` (`LocatedSegment.priorCallsKeepUnlocked`).
 -/
 
 namespace Blanc.V4.Proof
@@ -172,6 +172,17 @@ private theorem priorFrameHashes_segPreN_call {F c u : Frame.Run.Node} {S : List
     rw [htake1, List.append_assoc, List.cons_append, List.nil_append, ← spine_of_parentNext_some hnext]
     exact htake
   exact priorU (segNodes F c) hsp
+
+private theorem spine_prefix_of_parentNext {F c u : Frame.Run.Node}
+    (hmem : c ∈ Frame.Run.spine F.run) (hnext : c.parentNext = some u) :
+    ∃ P, Frame.Run.spine F.run = P ++ Frame.Run.spine u.run ∧ c ∈ P := by
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hmem
+  have hdrop := spine_drop F.run j c hj
+  refine ⟨(Frame.Run.spine F.run).take j ++ [c], ?_, List.mem_append_right _ (List.mem_singleton_self c)⟩
+  have htake : Frame.Run.spine F.run = (Frame.Run.spine F.run).take j ++ Frame.Run.spine c.run := by
+    rw [hdrop]; exact (List.take_append_drop j (Frame.Run.spine F.run)).symm
+  rw [List.append_assoc, List.singleton_append, ← spine_of_parentNext_some hnext]
+  exact htake
 
 private theorem priorFrameHashes_segPreN_done {F c : Frame.Run.Node} {S : List Bytes}
     (hmem : c ∈ Frame.Run.spine F.run) (hcall : IsCallNode c = true)
@@ -819,8 +830,8 @@ private theorem donationGrowth_relOn_and_claims {T : List Bytes} (apart : PreApa
   have hotherRel (G1 : Ghost) (hG1 : ∀ k', k' ≠ key → G1 k' = G0 k') :
       ∀ k' ∈ poolKeysOf T, k' ≠ key →
         (Blanc.CL.Model.Inv (G1 k') ∧ Blanc.CL.Model.Refines (poolStoreOn T W1 k') (G1 k')) ∨
-          ((viewOn T W1 k').sqrtPrice = 0 ∧ (∀ t, ((viewOn T W1 k').ticks t).liquidityGross = 0) ∧
-            (∀ k, ((poolStoreOn T W1 k').positions k).liquidity = 0) ∧ ∀ i, (G1 k').potential i = 0) := by
+          (PoolUninit (viewOn T W1 k') (poolStoreOn T W1 k').positions ∧
+            ∀ i, (G1 k').potential i = 0) := by
     intro k' hk' hkeq
     have hk'ids := mem_poolKeysOf_iff.mp hk'
     have hv_eq := viewOn_donationGrowth_eq_other apart hidPre hpoolPre hk'ids.1 hk'ids.2 hkeq hg
@@ -831,22 +842,22 @@ private theorem donationGrowth_relOn_and_claims {T : List Bytes} (apart : PreApa
       exact congrArg (Blanc.CL.Model.Store.mk _) hp_eq
     rw [hG1 k' hkeq, hps_eq, hv_eq]
     exact hrel0 k' hk'
-  rcases hrel0 key hmemKey with ⟨hInv0, hRef0⟩ | ⟨hs0_zero, htg0, hpl0, hpot0⟩
-  · have hL_eq : L.toNat = liquidity W0 key := by
-      rw [hL]
-      unfold liquidity
-      rw [poolBase_add_eq]
-      have h3 : (liftBase key + 3).toNat = hashSlot (poolPre key) 3 := by
-        have h3u : (3 : U256) = Nat.toU256 3 := rfl
-        rw [h3u, liftBase_add_eq key 3 (by decide)]
-      rw [← h3, sload_toNat_eq_sget]
-      have hmask : (mask128W : U256).toNat = 2 ^ 128 - 1 := by decide
-      unfold bits
-      rw [Nat.pow_zero, Nat.div_one, U256.toNat_and, hmask, Nat.and_two_pow_sub_one_eq_mod]
-    have hviewL : (viewOn T W0 key).liquidity = liquidity W0 key := by
-      unfold viewOn
-      simp only [ite_eq_left hpoolPre]
-    have hgLiq : (G0 key).liquidity = liquidity W0 key := by
+  have hL_eq : L.toNat = liquidity W0 key := by
+    rw [hL]
+    unfold liquidity
+    rw [poolBase_add_eq]
+    have h3 : (liftBase key + 3).toNat = hashSlot (poolPre key) 3 := by
+      have h3u : (3 : U256) = Nat.toU256 3 := rfl
+      rw [h3u, liftBase_add_eq key 3 (by decide)]
+    rw [← h3, sload_toNat_eq_sget]
+    have hmask : (mask128W : U256).toNat = 2 ^ 128 - 1 := by decide
+    unfold bits
+    rw [Nat.pow_zero, Nat.div_one, U256.toNat_and, hmask, Nat.and_two_pow_sub_one_eq_mod]
+  have hviewL : (viewOn T W0 key).liquidity = liquidity W0 key := by
+    unfold viewOn
+    simp only [ite_eq_left hpoolPre]
+  rcases hrel0 key hmemKey with ⟨hInv0, hRef0⟩ | ⟨hun0, -⟩
+  · have hgLiq : (G0 key).liquidity = liquidity W0 key := by
       rw [← hRef0.liquidity]
       exact hviewL
     have hdon : ∃ s' ch, Blanc.CL.Model.donate (G0 key) a₀.toNat a₁.toNat = some (s', ch) ∧
@@ -903,28 +914,12 @@ private theorem donationGrowth_relOn_and_claims {T : List Bytes} (apart : PreApa
         · rw [ite_eq_right h0, ite_eq_right h1, ite_eq_right (Ne.symm h0), ite_eq_right (Ne.symm h1)]
           dsimp only
           linarith
-  · refine ⟨G0, ?_, ?_, fun _ _ => rfl,
-      donationGrowth_claims_eq apart hpoolPre hg, donationGrowth_fees_eq apart hpoolPre hg⟩
-    · intro k' hk'
-      by_cases hkeq : k' = key
-      · subst k'
-        right
-        have hv1 := viewOn_donationGrowth_eq_self apart hpoolPre hg
-        have hp1 := poolStoreOn_donationGrowth_positions_eq apart (k' := key) hpoolPre hpoolPre hg
-        refine ⟨?_, ?_, ?_, hpot0⟩
-        · rw [hv1]; exact hs0_zero
-        · intro t; rw [hv1]; exact htg0 t
-        · intro k; rw [hp1]; exact hpl0 k
-      · exact hotherRel G0 (fun _ _ => rfl) k' hk' hkeq
-    · intro c
-      have hle_side : (match key.side c with | some i => (G0 key).potential i | none => (0 : ℚ)) = 0 := by
-        cases key.side c <;> [rfl; exact hpot0 _]
-      rw [hle_side]
-      have ha0_nn : (0 : ℚ) ≤ if key.currency0 = c then (a₀.toNat : ℚ) else 0 := by
-        split <;> [exact Nat.cast_nonneg _; exact le_refl 0]
-      have ha1_nn : (0 : ℚ) ≤ if key.currency1 = c then (a₁.toNat : ℚ) else 0 := by
-        split <;> [exact Nat.cast_nonneg _; exact le_refl 0]
-      linarith
+  · -- An uninitialised pool has no liquidity, and donating needs some.
+    exfalso
+    apply hL_ne
+    have h0 := hun0.liquidity
+    rw [hviewL, ← hL_eq] at h0
+    exact U256.toNat_inj _ _ (h0.trans U256.toNat_zero.symm)
 
 /-! ## Single `DonateTStoreStep` accounting lemmas -/
 
@@ -1690,24 +1685,23 @@ private theorem quietChain_after_segment {F n m m_body : Frame.Run.Node}
 private theorem selDonate_eq : selDonate = 0x234266d7 := by
   decide +kernel
 
-/-- Every finished `PoolManager.donate` frame satisfies `SegmentRulesAt F` whenever the
-post-`beforeDonate` update world remains unlocked. -/
-theorem segmentRulesAt_donate_of_unlocked {F : Frame.Run.Node}
-    (sel : calldataSelector F.start.context.calldata = 0x234266d7)
-    (hUnlockedAfterBefore : ∀ u, updateNode F selBeforeDonate = some u → Unlocked (nodeWorldN u)) :
+/-- Every finished `PoolManager.donate` frame satisfies `SegmentRulesAt F`. The update segment
+after `beforeDonate` starts unlocked: the entry is unlocked, and the hook call, which lies before
+that segment's start, keeps `Unlocked` (the `PriorCallsKeepUnlocked` premise). -/
+theorem segmentRulesAt_donate {F : Frame.Run.Node}
+    (sel : calldataSelector F.start.context.calldata = 0x234266d7) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished static sized start finish prior code apart fresh parse rel
+  intro S prev n m G frame finished static sized start finish prior keep code apart fresh parse rel
   have hsel_eq : calldataSelector F.start.context.calldata = selDonate := sel.trans selDonate_eq.symm
   obtain ⟨hval_F, hUnlocked_F, _, hnoCF_F, hhash_F, ⟨nxF, hnext_F, hnoCF_nxF, hw_nxF⟩, _⟩ :=
     donate_frame_segments frame finished hsel_eq frame.noStateGas
-  obtain ⟨_, _, u, m_body, hupd, hnoCF_u, hq_body, outcome, hbranch, hd0Mem, hd1Mem⟩ :=
+  obtain ⟨_, hUnlF, u, m_body, hupd, hnoCF_u, hq_body, outcome, hbranch, hd0Mem, hd1Mem⟩ :=
     donate_updateNode_world_eq frame finished hsel_eq frame.noStateGas
-  have hUnl_u : Unlocked (nodeWorldN u) := hUnlockedAfterBefore u hupd
   have hle_mu : (Frame.Run.spine m_body.run).length ≤ (Frame.Run.spine u.run).length :=
     quietChain_length_le hq_body
   rcases hbranch with ⟨hbc_none, hw_u, hidPre_u, hpoolPre_u⟩ |
     ⟨cB, spB, hookOutB, gasB, sgB, subB, trailB, hbc_some, hcall_cB, hsp_cB, hnext_cB,
-      hkind_cB, hval_cB, hsel_cB, hw_spB, hw_cB, _, hidPre_cB, hpoolPre_cB⟩
+      hkind_cB, hval_cB, hsel_cB, hw_spB, hw_cB, hresB, hidPre_cB, hpoolPre_cB⟩
   · have hu_next : F.parentNext = some u := by
       unfold updateNode at hupd
       rw [hbc_none] at hupd
@@ -1733,7 +1727,7 @@ theorem segmentRulesAt_donate_of_unlocked {F : Frame.Run.Node}
         (List.mem_append_right _ (hseg_eq ▸ hpoolPre_u))
         (fun h => List.mem_append_right _ (hseg_eq ▸ hd0Mem h))
         (fun h => List.mem_append_right _ (hseg_eq ▸ hd1Mem h))
-        hUnl_u (fun _ => rfl) (fun tok => creditStatic_zero_of_entry F F _ _ tok hval_F)
+        (by rw [hw_u]; exact hUnlF) (fun _ => rfl) (fun tok => creditStatic_zero_of_entry F F _ _ tok hval_F)
         apart fresh parse rel outcome
     · exact quietChain_after_segment code
         (Or.inr (Or.inl ⟨c, hprev, hmem, hran, hnext⟩)) finish
@@ -1801,6 +1795,10 @@ theorem segmentRulesAt_donate_of_unlocked {F : Frame.Run.Node}
           (hq_body.segEndN hafter_m.isCF (fun he => noCF_not_doneCall (he ▸ hnoCF_u)))
         subst m
         have hprior := priorFrameHashes_segPreN_call hmem_cB hnext_cB prior
+        obtain ⟨P, hP, hcP⟩ := spine_prefix_of_parentNext hmem_cB hnext_cB
+        have hUnl_u : Unlocked (nodeWorldN u) :=
+          (keep _ (Or.inl ⟨P, hP, hcP⟩) hcall_cB).1 spB hookOutB gasB sgB (nodeWorldN u) subB trailB
+            hsp_cB hresB (by unfold nodeWorldN; rw [hw_cB]; exact hUnlF)
         exact donate_body_segment frame (WordsEq.refl _)
           (List.mem_append_left _ (hprior _ hidPre_cB))
           (List.mem_append_left _ (hprior _ hpoolPre_cB))
@@ -1826,6 +1824,9 @@ theorem segmentRulesAt_donate_of_unlocked {F : Frame.Run.Node}
         have hkept := parentNext_done_keeps hdone hnext_cB (Or.inr code)
         have hw_eq : WordsEq (nodeWorldN cB) (nodeWorldN u) := WordsEq.of_kept hkept
         have hprior := priorFrameHashes_segPreN_done hmem_cB hcall_cB prior
+        have hUnl_u : Unlocked (nodeWorldN u) :=
+          (keep _ (Or.inr ⟨hprev, rfl⟩) hcall_cB).1 spB hookOutB gasB sgB (nodeWorldN u) subB trailB
+            hsp_cB hresB (by unfold nodeWorldN; rw [hw_cB]; exact hUnlF)
         have hseg_eq := segPreN_quiet_step_eq hnext_cB (callNode_hashedAt_none hcall_cB) hle_mu
         exact donate_body_segment frame hw_eq
           (List.mem_append_left _ (hprior _ hidPre_cB))
@@ -1843,30 +1844,5 @@ theorem segmentRulesAt_donate_of_unlocked {F : Frame.Run.Node}
           (Or.inr (Or.inr ⟨hprev, hmem, hdone⟩)) finish
           (fun c' hpc' hc_call => (Option.some.inj (hprev.symm.trans hpc')) ▸ hn_in_body)
           hafter_m fresh parse rel (by rw [hprev]; exact Option.some_ne_none _)
-
-/-- Every finished `PoolManager.donate` frame satisfies `SegmentRulesAt F` when external calls
-from `beforeDonate` preserve `Unlocked`. -/
-theorem segmentRulesAt_donate_of_callsKeepUnlocked {F : Frame.Run.Node}
-    (sel : calldataSelector F.start.context.calldata = 0x234266d7)
-    (hKeep : ∀ sp out gas sg w' sub trail,
-      beforeSpawn F selBeforeDonate = some sp →
-      sp.result = .ok (.success out gas sg w' sub trail) →
-      Unlocked (nodeWorldN F) → Unlocked w') :
-    SegmentRulesAt F := by
-  intro S prev n m G frame finished static sized
-  have hsel_eq : calldataSelector F.start.context.calldata = selDonate := sel.trans selDonate_eq.symm
-  obtain ⟨_, hUnlocked_F, _, _, _, _, _⟩ := donate_frame_segments frame finished hsel_eq frame.noStateGas
-  obtain ⟨_, _, u0, m_body, hupd0, _, _, _, hbranch0, _, _⟩ :=
-    donate_updateNode_world_eq frame finished hsel_eq frame.noStateGas
-  refine segmentRulesAt_donate_of_unlocked sel (fun u hupd => ?_) S prev n m G
-    frame finished static sized
-  have hueq : u = u0 := Option.some.inj (hupd.symm.trans hupd0)
-  subst u
-  rcases hbranch0 with ⟨_, hw_u0, _, _⟩ | ⟨cB, spB, hookOutB, gasB, sgB, subB, trailB,
-      hbc_some, _, hsp_cB, _, _, _, _, _, _, hresB, _, _⟩
-  · rwa [hw_u0]
-  · have hbsp : beforeSpawn F selBeforeDonate = some spB := by
-      unfold beforeSpawn; rw [hbc_some]; exact hsp_cB
-    exact hKeep spB hookOutB gasB sgB (nodeWorldN u0) subB trailB hbsp hresB hUnlocked_F
 
 end Blanc.V4.Proof

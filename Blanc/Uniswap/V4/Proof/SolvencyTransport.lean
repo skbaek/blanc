@@ -126,14 +126,6 @@ theorem zero_of_fresh {S S' : List Bytes} {w : World} (hf : FreshIn S S' w) {x :
     sload manager w (hashSlot x j) = 0 :=
   (hf x hx hn (not_const hlen) j (mem_slotOffsets hj)).1
 
-theorem wrapI_zero (n : Nat) : Blanc.CL.wrapI n 0 = 0 := by
-  unfold Blanc.CL.wrapI
-  rw [Int.zero_emod, ite_eq_left (by positivity)]
-
-theorem poolBase_add (key : PoolKey) (j : Nat) : (poolBase key + j) % 2 ^ 256 = hashSlot (poolPre key) j := by
-  unfold poolBase hashSlot
-  rw [Nat.mod_add_mod, Nat.add_zero]
-
 /-- A preimage read through `S'` but not through `S` reads the same: its words are zero, which is
 what the mask gives. -/
 theorem masked_eq {S S' : List Bytes} (hsub : ∀ x ∈ S, x ∈ S')
@@ -196,8 +188,8 @@ theorem parseZero_of_storeOrigin {H S T P : List Bytes} {w : World}
     (hstore : ∀ k < 2 ^ 256, sload manager w k ≠ 0 → StoreOrigin H k) : ParseZero S T w := by
   have hSP : ∀ x ∈ S, x ∈ P := fun x hx => hTP x (hST x hx)
   have hHP : ∀ x ∈ H, x ∈ P := fun x hx => hSP x (hHS x hx)
-  have zero {x : Bytes} (hn : ¬ StoreOrigin H (hashSlot x 0)) :
-      sload manager w (hashSlot x 0) = 0 := by
+  have zero {x : Bytes} {j : Nat} (hn : ¬ StoreOrigin H (hashSlot x j)) :
+      sload manager w (hashSlot x j) = 0 := by
     by_contra hne
     exact hn (hstore _ (Nat.mod_lt _ (Nat.two_pow_pos 256)) hne)
   constructor
@@ -212,32 +204,15 @@ theorem parseZero_of_storeOrigin {H S T P : List Bytes} {w : World}
     have hbase := hTP _ hb
     have hmissing (h : key.idPre ∈ H ∧ poolPre key ∈ H) : False :=
       hnew (mem_poolKeysOf_iff.mpr ⟨hHS _ h.1, hHS _ h.2⟩)
-    refine ⟨?_, fun t => ?_, fun k => ?_⟩
-    · show (if poolPre key ∈ S then sqrtPrice w key else 0) = 0
-      by_cases hm : poolPre key ∈ S
-      · rw [ite_eq_left hm]
-        unfold sqrtPrice slot0 poolBase
-        rw [zero (fun ho => hmissing (ho.poolId_mem ha hHP hbase hid))]
-        exact bits_zero _ _
-      · rw [ite_eq_right hm]
-    · unfold viewOn
-      dsimp only
-      by_cases hm : tickPre key t ∈ S
-      · rw [ite_eq_left hm]
-        show bits (sload manager w (hashSlot (tickPre key t) 0)) 0 128 = 0
-        rw [zero (fun ho => hmissing (ho.tickParents_mem ha hHP (hSP _ hm) hbase hid))]
-        exact bits_zero _ _
-      · rw [ite_eq_right hm]
-    · unfold poolStoreOn
-      dsimp only
-      by_cases hm : positionPre (posOf key k) ∈ S
-      · rw [ite_eq_left hm]
-        show bits (sload manager w (hashSlot (positionPre (posOf key k)) 0)) 0 128 = 0
-        have hpos := hSP _ hm
-        have hzero := zero (x := positionPre (posOf key k)) fun ho =>
-          hmissing (StoreOrigin.positionParents_mem ha hHP (pos := posOf key k) hpos hbase hid ho)
-        rw [hzero, bits_zero]
-      · rw [ite_eq_right hm]
+    refine poolUninit_of_zero (fun _ j hj => ?_) (fun t hm j hj => ?_) (fun pos hm => ?_)
+      (fun k hm j hj => ?_)
+    · exact zero fun ho => hmissing (ho.poolId_mem_at ha hHP hbase hid (mem_slotOffsets hj))
+    · exact zero fun ho =>
+        hmissing (ho.tickParents_mem_at ha hHP (hSP _ hm) hbase hid (mem_slotOffsets hj))
+    · exact zero fun ho =>
+        hmissing (ho.bitmapParents_mem_at ha hHP (hSP _ hm) hbase hid (mem_slotOffsets (by decide)))
+    · exact zero fun ho => hmissing (StoreOrigin.positionParents_mem_at ha hHP (pos := posOf key k)
+        (hSP _ hm) hbase hid (mem_slotOffsets hj) ho)
 
 /-- **The ghost relation extends to fresh preimages**, using an empty ghost for each newly
 parsed pool. -/
@@ -250,8 +225,7 @@ theorem relOn_extend {S S' : List Bytes} {w : World} {G : Ghost} (hsub : ∀ x �
   · rw [ite_eq_left hold]
     exact hS key hold
   · rw [ite_eq_right hold]
-    obtain ⟨hp, ht, hl⟩ := hc.2 key hk hold
-    exact Or.inr ⟨hp, ht, hl, emptyGhost_potential key⟩
+    exact Or.inr ⟨hc.2 key hk hold, emptyGhost_potential key⟩
 
 theorem mem_filterMap_ite {β : Type} {S : List Bytes} {P : Bytes → Prop} [DecidablePred P] {f : Bytes → β}
     {y : β} (h : y ∈ S.filterMap fun x => if P x then some (f x) else none) : ∃ x ∈ S, P x ∧ f x = y := by
