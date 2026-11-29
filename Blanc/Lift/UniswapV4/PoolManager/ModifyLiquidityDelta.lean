@@ -80,14 +80,16 @@ theorem liquidity_delta_toAfter {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
 positive change, `afterRemoveLiquidity` (`0x100`) otherwise. -/
 def liquidityAfterFlag (amount : U256) : U256 := if 0 < amount.toInt then 0x400 else 0x100
 
-private theorem mask160_twice (hooks : U256) : (hooks.and mask160W).and (Bytes.toU256
+/-- Masking an address word to 160 bits twice is masking it once. -/
+theorem mask160_twice (hooks : U256) : (hooks.and mask160W).and (Bytes.toU256
     [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]) =
     hooks.and mask160W := by
   apply U256.toNat_inj
   change ((hooks.and mask160W).and mask160W).toNat = _
   rw [toNat_and_mask160, toNat_and_mask160, Nat.mod_mod]
 
-private theorem empty_word : Bytes.toU256 [] = (0 : U256) := by decide
+/-- The empty push is the zero word. -/
+theorem empty_word : Bytes.toU256 [] = (0 : U256) := by decide
 
 private theorem params_delta_word : (Nat.toU256 320 + Bytes.toU256 [64]).toNat = 0x180 := by decide
 
