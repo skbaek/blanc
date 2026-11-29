@@ -388,6 +388,26 @@ private theorem postStep_of_opQuietH {w : Frame.Run.Node}
     rw [hm] at h; simp only [OpQuietH, Bool.false_eq_true] at h
   · rw [hk] at h; simp only [OpQuietH, Bool.false_eq_true] at h
 
+/-- A destination followed by STOP performs no call, storage write or hash. -/
+theorem PostCallQuiet.dest_stop {mid : Frame.Run.Node}
+    (hs : SFunc.RunSpine cert mid (.dest (.last .stop)) none) : PostCallQuiet mid := by
+  cases hs with
+  | dest op next _ tail =>
+    cases tail with
+    | last halt _ done _ =>
+      intro w mem
+      rw [spine_of_parentNext_some next, List.mem_cons] at mem
+      rcases mem with rfl | later
+      · exact postStep_of_opQuietH (quietH_jump op)
+      · rw [spine_of_parentNext_none done, List.mem_singleton] at later
+        subst w
+        have stop : _ = some (Op.halt .stop) := halt
+        refine ⟨fun h => ?_, fun h => ?_, Bool.eq_false_iff.mpr (fun h => ?_), nodeHash_of_ne (fun h => ?_)⟩
+        · rw [h.1] at stop; cases stop
+        · rw [show _ = some (Op.next (.plain .tstore)) from h] at stop; cases stop
+        · obtain ⟨_, eq⟩ := isCallNode_getOp h; rw [eq] at stop; cases stop
+        · rw [h] at stop; cases stop
+
 private theorem postCallQuiet_t_07a2_c11 {mid : Frame.Run.Node}
     (hs : SFunc.RunSpine cert mid t_07a2_c11 none) :
     PostCallQuiet mid := by
@@ -1713,7 +1733,8 @@ private theorem u256_mask160_eq_zero_iff (w : U256) :
 private theorem u256_and_zero_val (x : U256) : x.and 0 = 0 :=
   U256.toNat_inj _ 0 (by rw [U256.toNat_and, U256.toNat_zero, Nat.and_zero])
 
-private theorem c130_collectFees_call {F nx : Frame.Run.Node} {endN : Option Frame.Run.Node}
+/-- The shared currency-transfer helper makes its native or token call at the supplied world. -/
+theorem currency_transfer_call {F nx : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {ctx : CallContext} {wMid : World} {curWord recWord amt ret130 : U256}
     {rest : List U256} {mem : Memory} {out : Bytes} {sf : Frame.State}
     (hs : SFunc.RunSpine cert nx t_31f8_c130 endN) (hc : nx.start.context = ctx)
@@ -1880,7 +1901,7 @@ private theorem c11_collectFees_call {F nd : Frame.Run.Node} {cur : Address}
       obtain ⟨rfl⟩ := Option.some.inj hg
       have hpb := pb.stack_eq; rw [hst, List.singleton_append] at hpb
       obtain ⟨callNode, hmem_c, hcall_c, hcw_c, sp, hsp_c, hk_c, hist_c, hcal_c, h0_c, hne_c⟩ :=
-        c130_collectFees_call hs_c ((Blanc.Lift.parentNext_context hpn_c).1.trans hc)
+        currency_transfer_call hs_c ((Blanc.Lift.parentNext_context hpn_c).1.trans hc)
           (List.cons.inj hpb).2.symm (byteEq_of_eq_l (PopBurn.memory_eq pb) hm)
           (PopBurn.world_eq pb) ((Blanc.Lift.parentNext_context hpn_c).2.trans hfin)
           (parentNext_sub hsub hpn_c) hn h_fmp (fun _ h => by cases h)
@@ -1899,7 +1920,7 @@ private theorem c11_collectFees_call {F nd : Frame.Run.Node} {cur : Address}
       obtain ⟨rfl⟩ := Option.some.inj hg
       have hpb := pb.stack_eq; rw [hst, List.singleton_append] at hpb
       obtain ⟨callNode, hmem_c, hcall_c, hcw_c, sp, hsp_c, hk_c, hist_c, hcal_c, h0_c, hne_c⟩ :=
-        c130_collectFees_call hs1 ((Blanc.Lift.parentNext_context hpn_c).1.trans hc)
+        currency_transfer_call hs1 ((Blanc.Lift.parentNext_context hpn_c).1.trans hc)
           (List.cons.inj hpb).2.symm (byteEq_of_eq_l (PopBurn.memory_eq pb) hm)
           (PopBurn.world_eq pb) ((Blanc.Lift.parentNext_context hpn_c).2.trans hfin)
           (parentNext_sub hsub hpn_c) hn h_fmp

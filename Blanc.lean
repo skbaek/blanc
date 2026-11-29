@@ -260,6 +260,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapWorldKit
 import Blanc.Lift.UniswapV4.PoolManager.SyncBalanceQuery
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 import Blanc.Lift.UniswapV4.PoolManager.SyncSpine
+import Blanc.Lift.UniswapV4.PoolManager.TakeEntry
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
 import Blanc.Lift.UniswapV4.PoolManager.WalkFacts
 import Blanc.Lift.UniswapV4.PoolManagerCreation.Cert
