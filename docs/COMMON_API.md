@@ -2879,6 +2879,10 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   exactly its step credits at ticks in the range, modulo `2^256`, and leaves the other side
   (`swap_inside : SwapInsideStatement`, `BitSet`, `insideAt`, `creditsIn`), with the `ZMod (2^256)` readings of
   the wrapping arithmetic (`subW_cast`, `addW_cast`, `getFeeGrowthInside_cast`).
+- [`Blanc/CL/Model/ModifyBuild.lean`](../Blanc/CL/Model/ModifyBuild.lean): the model's
+  `modifyLiquidity` built from its steps (`updateTick_of`, `updateTicks_of`, `modifyLiquidity_of`, the
+  converse of `modifyLiquidity_spec`), the bitmap a tick update implies (`bitmapWord_of_iff`,
+  `bitmapWord_flip`), `modifyLiquidityDelta_inI` and `updateTicks_cleared`.
 
 ## S — state and machine updates
 

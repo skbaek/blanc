@@ -162,6 +162,19 @@ def flipWordPos (tick spacing : U256) : U256 := (flipCompressed tick spacing).ar
 def flipMask (tick spacing : U256) : U256 :=
   Bytes.toU256 [1] <<< ((flipCompressed tick spacing).and (Bytes.toU256 [255])).toNat
 
+/-- **`P` is hashed on the frame's quiet prefix**: some node `a` reached from `F` through no call
+and no finish hashes `P` before every later call and finish of its spine. -/
+def HashedOnPrefix (F : Frame.Run.Node) (P : Bytes) : Prop :=
+  ∃ a, QuietPrefix F a ∧ SpineHist (NodeOb.hashedBefore P) [] a
+
+/-- A byte string hashed on the frame's quiet prefix is in the segment from the frame's start to
+any call or finish of its spine. -/
+theorem HashedOnPrefix.mem_segPreN {F m : Frame.Run.Node} {P : Bytes} (h : HashedOnPrefix F P)
+    (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true) :
+    P ∈ V4.Proof.segPreN F m := by
+  obtain ⟨a, pre, trace⟩ := h
+  exact observedHash_mem_segment trace (pre.suffix.subset (spine_self_mem a)) (pre.boundary member bound) bound
+
 /-- `c170` (`flipTick`) on a walk: the tick is aligned to the spacing, the bitmap word at the
 compressed tick's position is flipped at its bit, and nothing else in storage moves. -/
 theorem flipTick_walk {F m nd : Frame.Run.Node} {G : Prop} {ek : Option Frame.Run.Node} {ctx : CallContext}
@@ -174,13 +187,29 @@ theorem flipTick_walk {F m nd : Frame.Run.Node} {G : Prop} {ek : Option Frame.Ru
       ((Bytes.toU256 [2]).signextend tick).smod ((Bytes.toU256 [2]).signextend spacing) = 0 →
       let slot := tickBitmapSlot base (flipWordPos tick spacing)
       sget mid.start.state.world ctx.recipient slot = (sget W ctx.recipient slot).xor (flipMask tick spacing) →
-      WorldKeeps ctx.recipient [slot] W mid.start.state.world → SwapInputWalk F m G mid ek) :
+      WorldKeeps ctx.recipient [slot] W mid.start.state.world →
+      HashedOnPrefix F ((flipWordPos tick spacing).toBytes ++ (base + 5).toBytes) → SwapInputWalk F m G mid ek) :
     SwapInputWalk F m G nd ek := by
   dsimp only [t_410c_c170] at hs
   step_spine_all
   try norm_stack hst
   apply cpsStep_branch hs hc hst hm hw
   · intro nx aligned hs hc hst hm hw
+    have trace : SpineHist (NodeOb.hashedBefore ((flipWordPos tick spacing).toBytes ++ (base + 5).toBytes)) [] nx := by
+      apply finishSwapReadTrace (endN := ek)
+      have hs := hs
+      have hc := hc
+      have hst := hst
+      have hm := hm
+      dsimp only [t_411e_c170] at hs
+      step_h_all
+      exact seenSwapReadHash (List.mem_append_right _ (List.mem_singleton.mpr
+        (by rw [scratch_pair_bytes (Memory.ByteEq.refl _) (Memory.ByteEq.refl _)]; rfl)))
+    intro pre
+    have hashed : HashedOnPrefix F ((flipWordPos tick spacing).toBytes ++ (base + 5).toBytes) := ⟨nx, pre, trace⟩
+    clear trace
+    revert pre
+    change SwapInputWalk F m G nx ek
     dsimp only [t_411e_c170] at hs
     step_spine_all
     try norm_stack hst
@@ -202,7 +231,7 @@ theorem flipTick_walk {F m nd : Frame.Run.Node} {G : Prop} {ek : Option Frame.Ru
     have hw := rfl (a := nx.start.state.world)
     exact cpsStep_ret hs hc hst hm hw (fun mid he cx st mem w => by
       rw [← w] at stored keeps
-      exact k mid he cx st mem aligned stored keeps)
+      exact k mid he cx st mem aligned stored keeps hashed)
   · intro nx _ hs _ _ _ _
     dsimp only [t_413a_c170] at hs
     cases ek with
@@ -238,6 +267,10 @@ private theorem liquidity_flips {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
       FlipAt ctx.recipient (N.wordAt 0x280) (N.wordAt 0x80) lo ((Bytes.toU256 [2]).signextend (N.wordAt 0x240)) W Wl →
       FlipAt ctx.recipient (N.wordAt 0x2c0) (N.wordAt 0x80) up ((Bytes.toU256 [2]).signextend (N.wordAt 0x240)) Wl
         nx.start.state.world →
+      (N.wordAt 0x280 ≠ 0 → HashedOnPrefix F
+        ((flipWordPos lo ((Bytes.toU256 [2]).signextend (N.wordAt 0x240))).toBytes ++ (N.wordAt 0x80 + 5).toBytes)) →
+      (N.wordAt 0x2c0 ≠ 0 → HashedOnPrefix F
+        ((flipWordPos up ((Bytes.toU256 [2]).signextend (N.wordAt 0x240))).toBytes ++ (N.wordAt 0x80 + 5).toBytes)) →
       SwapInputWalk F m G nx none) :
     SwapInputWalk F m G nd none := by
   have spacingAt {N' : Memory} (agree : N'.AgreeOn 0x40 0x300 N) :
@@ -254,7 +287,10 @@ private theorem liquidity_flips {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
         Nat.toU256 0xa0, Nat.toU256 0x1c0, Nat.toU256 0x5a6bcfda])
       (hm : n.start.state.memory.ByteEq N') (agree : N'.AgreeOn 0x40 0x300 N) (hw : n.start.state.world = Wl)
       (lowerFlip : FlipAt ctx.recipient (N.wordAt 0x280) (N.wordAt 0x80) lo
-        ((Bytes.toU256 [2]).signextend (N.wordAt 0x240)) W Wl) : SwapInputWalk F m G n none := by
+        ((Bytes.toU256 [2]).signextend (N.wordAt 0x240)) W Wl)
+      (lowerHashed : N.wordAt 0x280 ≠ 0 → HashedOnPrefix F
+        ((flipWordPos lo ((Bytes.toU256 [2]).signextend (N.wordAt 0x240))).toBytes ++ (N.wordAt 0x80 + 5).toBytes)) :
+      SwapInputWalk F m G n none := by
     dsimp only [t_1c5f_c29] at hs
     step_spine_all
     rw [show (Nat.toU256 640 + Bytes.toU256 [64]).toNat = 0x2c0 by decide,
@@ -269,7 +305,7 @@ private theorem liquidity_flips {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
       rw [hst, List.singleton_append] at stack
       refine flipTick_walk subrun ((Blanc.Lift.parentNext_context hn).1.trans hc) (List.cons.inj stack).2.symm
         (fun j => (congrArg (fun m => m.byteAt j) pb.memory_eq).trans (hm j)) (pb.world_eq.trans hw) ?_
-      intro mid he cx st mem aligned _ stored keeps
+      intro mid he cx st mem aligned _ stored keeps hashed
       change SwapInputWalk F m G mid none
       have hs := resume mid he
       have hw := rfl (a := mid.start.state.world)
@@ -283,19 +319,19 @@ private theorem liquidity_flips {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
       rw [← w] at stored keeps
       have flag : N.wordAt 0x2c0 ≠ 0 := U256.eqCheck_eq_zero_iff.mp flagged
       exact k nx Wl run cx st (Memory.agreeOn_of_byteEq_left mem ((liquidity_scratch_agree _ _).trans agree)) lowerFlip
-        ⟨fun h => absurd h flag, fun _ => ⟨aligned, stored, keeps⟩⟩
+        ⟨fun h => absurd h flag, fun _ => ⟨aligned, stored, keeps⟩⟩ lowerHashed (fun _ => hashed)
     · intro nx g zero found hs hc hst hm hw
       obtain rfl : g = t_165a_c17 := Option.some.inj (found.symm.trans rfl)
       have flag : N.wordAt 0x2c0 = 0 := U256.eqCheck_ne_zero_iff.mp zero
       exact k nx Wl hs hc hst (Memory.agreeOn_of_byteEq_left hm agree) lowerFlip
-        ⟨fun _ => hw, fun h => absurd flag h⟩
+        ⟨fun _ => hw, fun h => absurd flag h⟩ lowerHashed (fun h => absurd flag h)
   dsimp only [t_1c58_c28] at hs
   step_spine_all
   rw [show (Nat.toU256 640).toNat = 0x280 by decide] at hst
   apply cpsStep_branch hs hc hst hm hw
   · intro nx zero hs hc hst hm hw
     exact upperStage hs hc hst hm (Memory.agreeOn_of_byteEq (Memory.ByteEq.refl N)) hw
-      ⟨fun _ => rfl, fun h => absurd zero h⟩
+      ⟨fun _ => rfl, fun h => absurd zero h⟩ (fun h => absurd zero h)
   · intro nx flagged hs hc hst hm hw
     dsimp only [t_1c85_c28] at hs
     step_spine_all
@@ -307,7 +343,7 @@ private theorem liquidity_flips {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
     rw [hst, List.singleton_append] at stack
     refine flipTick_walk subrun ((Blanc.Lift.parentNext_context hn).1.trans hc) (List.cons.inj stack).2.symm
       (fun j => (congrArg (fun m => m.byteAt j) pb.memory_eq).trans (hm j)) (pb.world_eq.trans hw) ?_
-    intro mid he cx st mem aligned _ stored keeps
+    intro mid he cx st mem aligned _ stored keeps hashed
     change SwapInputWalk F m G mid none
     have hs := resume mid he
     have hw := rfl (a := mid.start.state.world)
@@ -319,6 +355,7 @@ private theorem liquidity_flips {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
     refine cpsStep_jump (f := t_1c5f_c29) rfl hs hc hst hm hw ?_
     intro nx run cx st mem w
     exact upperStage run cx st mem (liquidity_scratch_agree _ _) w ⟨fun h => absurd h flagged, fun _ => ⟨aligned, stored, keeps⟩⟩
+      (fun _ => hashed)
 
 /-- The upper tick's outside fee-growth initialization from `W` to `W'`: when the tick held no
 gross liquidity and lies at or below the stored tick, its two outside words receive the pool's two
@@ -361,6 +398,14 @@ structure TicksWrittenAt (F nU nd : Frame.Run.Node) (pool : V4.PoolKey) (p : Mod
     (grossU.and mask128W).toBytes).write 0x2c0 (liquidityFlipWord (sget nU.start.state.world V4.manager
       (keccakBytes (V4.tickPre pool p.tickUpper.toInt))) grossU).toBytes)
   free : nd.start.state.memory.wordAt 0x40 = Nat.toU256 0x300
+  lowerHashed : liquidityFlipWord (sget F.start.state.world V4.manager
+      (keccakBytes (V4.tickPre pool p.tickLower.toInt))) gross ≠ 0 → HashedOnPrefix F
+    ((flipWordPos p.tickLower ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))).toBytes ++
+      (liftBase pool + 5).toBytes)
+  upperHashed : liquidityFlipWord (sget nU.start.state.world V4.manager
+      (keccakBytes (V4.tickPre pool p.tickUpper.toInt))) grossU ≠ 0 → HashedOnPrefix F
+    ((flipWordPos p.tickUpper ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt 0x240))).toBytes ++
+      (liftBase pool + 5).toBytes)
 
 /-- A public nonzero liquidity change that skips the before hook reaches the shared
 fee-growth-inside computation with both ticks written and the flipped ticks' bitmap words flipped. -/
@@ -405,7 +450,7 @@ theorem manager_modifyLiquidity_ticks_written {F m : Frame.Run.Node}
     intro nx netU run cx st mem netSub fits stored keeps cap
     rw [manager] at stored keeps
     refine liquidity_flips run cx st mem rfl ?_
-    intro nd Wl run cx st agree lowerFlip upperFlip pre _ _ _
+    intro nd Wl run cx st agree lowerFlip upperFlip lowerHashed upperHashed pre _ _ _
     rw [manager] at lowerFlip upperFlip
     let flipU := liquidityFlipWord (sget W1 V4.manager (keccakBytes (V4.tickPre key p.tickUpper.toInt))) grossU
     have far : ∀ i, i + 32 ≤ 704 → ((M.write 736 (grossU.and mask128W).toBytes).write 704 flipU.toBytes).wordAt i =
@@ -415,6 +460,8 @@ theorem manager_modifyLiquidity_ticks_written {F m : Frame.Run.Node}
       Memory.wordAt_write_self _ _ _
     rw [far 640 (by decide), far 128 (by decide), far 576 (by decide), base, atU.flipLower] at lowerFlip
     rw [flagU, far 128 (by decide), far 576 (by decide), base] at upperFlip
+    rw [far 640 (by decide), far 128 (by decide), far 576 (by decide), base, atU.flipLower] at lowerHashed
+    rw [flagU, far 128 (by decide), far 576 (by decide), base] at upperHashed
     have oldNet := liquidityTick_net W1 key p.tickUpper
     unfold liquidityTickKey at oldNet
     rw [oldNet] at netSub
@@ -423,7 +470,7 @@ theorem manager_modifyLiquidity_ticks_written {F m : Frame.Run.Node}
       rw [toNat_and_mask128, toNat_and_mask128, Nat.mod_mod]
     rw [twice] at cap
     refine ⟨nU, nd, gross, net, grossU, netU, off, len, Wi, nx.start.state.world, Wl, atU, pre, run, cx, st, outside,
-      netSub, fits, stored, keeps, cap, lowerFlip, upperFlip, agree, ?_⟩
+      netSub, fits, stored, keeps, cap, lowerFlip, upperFlip, agree, ?_, lowerHashed, upperHashed⟩
     rw [Memory.wordAt_eq_of_agreeOn_off agree (by decide) (by decide)]
     iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
     exact atU.free

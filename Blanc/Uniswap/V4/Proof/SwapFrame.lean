@@ -281,7 +281,7 @@ def swapPending (key : PoolKey) (res : Blanc.CL.SwapResult) (c : Address) : Int 
   | none => 0
 
 /-- Replacing one pool's model pool moves the potential sum by that pool's term. -/
-private theorem potentialSum_replace {T : List Bytes} {G G' : Ghost} {key : PoolKey} (listed : key ∈ poolKeysOf T)
+theorem potentialSum_replace {T : List Bytes} {G G' : Ghost} {key : PoolKey} (listed : key ∈ poolKeysOf T)
     (others : ∀ k, k ≠ key → G' k = G k) (f : PoolKey → Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW → ℚ) :
     ((poolKeysOf T).map fun k => f k (G' k)).sum =
       ((poolKeysOf T).map fun k => f k (G k)).sum + (f key (G' key) - f key (G key)) := by

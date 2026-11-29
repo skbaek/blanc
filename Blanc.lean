@@ -10,6 +10,7 @@ import Blanc.CL.Model.ControlsOp
 import Blanc.CL.Model.Crossing
 import Blanc.CL.Model.Export
 import Blanc.CL.Model.Laws
+import Blanc.CL.Model.ModifyBuild
 import Blanc.CL.Model.ModifyFrame
 import Blanc.CL.Model.ModifyLaw
 import Blanc.CL.Model.ModifyLiquidityLaw
@@ -389,6 +390,15 @@ import Blanc.Uniswap.V4.Proof.HistoryCallsKeepUnlocked
 import Blanc.Uniswap.V4.Proof.HistoryKeepsPrice
 import Blanc.Uniswap.V4.Proof.Interface
 import Blanc.Uniswap.V4.Proof.LiquidityPostings
+import Blanc.Uniswap.V4.Proof.ModifyLiquidityCharge
+import Blanc.Uniswap.V4.Proof.ModifyLiquidityGhost
+import Blanc.Uniswap.V4.Proof.ModifyLiquidityJoinRel
+import Blanc.Uniswap.V4.Proof.ModifyLiquidityPositionRefine
+import Blanc.Uniswap.V4.Proof.ModifyLiquidityRefines
+import Blanc.Uniswap.V4.Proof.ModifyLiquiditySlots
+import Blanc.Uniswap.V4.Proof.ModifyLiquidityTailRefine
+import Blanc.Uniswap.V4.Proof.ModifyLiquidityTickWrites
+import Blanc.Uniswap.V4.Proof.ModifyLiquidityTicksRefine
 import Blanc.Uniswap.V4.Proof.NextWorldsHistory
 import Blanc.Uniswap.V4.Proof.NextWorldsOuter
 import Blanc.Uniswap.V4.Proof.NextWorldsOuterRoot
