@@ -94,6 +94,8 @@ theorem swap_update_segment_effect {F n m : Frame.Run.Node} {S : List Bytes} {pr
         creditStatic F prev n (nodeWorldN n) (nodeWorldN m) c)
     (persistent : ∀ k < 2 ^ 256, ¬ StoreOrigin (S ++ segPreN n m) k →
       sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k)
+    (priceKept : ∀ key', poolPre key' ∈ S → sqrtPrice (nodeWorldN n) key' ≠ 0 →
+      sqrtPrice (nodeWorldN m) key' ≠ 0)
     (apart : PreApart (S ++ segPreN n m ++ constantPres))
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
@@ -106,7 +108,7 @@ theorem swap_update_segment_effect {F n m : Frame.Run.Node} {S : List Bytes} {pr
     agrees protocol lp kept input accrued transient
   have result := posting_tail_effect (F := F) (prev := prev) (G := G) (extra := fun c => (swapPending key res c : ℚ))
     rel1 (fun c => by rw [← book0 c]; exact bookU c) (fun k => (transient k).trans (words.2 k)) posted
-    postedListed unlocked amounts persistent apart fresh
+    postedListed unlocked amounts persistent priceKept apart fresh
   have stored : sqrtPrice (nodeWorldN m) key = sqrtPrice Wu key := by
     unfold sqrtPrice slot0
     rw [posted.sload]
@@ -141,6 +143,8 @@ theorem swap_update_segment_effect_end {F n m : Frame.Run.Node} {S : List Bytes}
         creditStatic F prev n (nodeWorldN n) (nodeWorldN m) c)
     (persistent : ∀ k < 2 ^ 256, ¬ StoreOrigin (S ++ segPreN n m) k →
       sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k)
+    (priceKept : ∀ key', poolPre key' ∈ S → sqrtPrice (nodeWorldN n) key' ≠ 0 →
+      sqrtPrice (nodeWorldN m) key' ≠ 0)
     (apart : PreApart (S ++ segPreN n m ++ constantPres))
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
@@ -164,7 +168,7 @@ theorem swap_update_segment_effect_end {F n m : Frame.Run.Node} {S : List Bytes}
     exact lp
   refine swap_update_segment_effect words listed distinct initialized lo hi reads swapped agreesU protocolU lpU
     (fun k lt un => (back k).trans (kept k lt un)) input (fun seen => ?_) transient posted postedListed unlocked
-    amounts persistent apart fresh parse related
+    amounts persistent priceKept apart fresh parse related
   have stored : protocolFeesAccrued Wu cur = protocolFeesAccrued (nodeWorldN m) cur := back _
   rw [stored]
   exact accrued seen

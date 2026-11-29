@@ -508,7 +508,8 @@ private theorem init_segment_sstore_cases {F : Frame.Run.Node} {prev : Option Fr
         (∀ w ∈ segNodes ssNext m, w ≠ m → ¬ IsSStoreNode w) ∧
         SStoreKey ss = Nat.toU256 (poolBase key) ∧
         sqrtPrice ss.start.state.world key = 0 ∧
-        Slot0Initialized key.fee.toNat key.tickSpacing.val (SStoreVal ss) := by
+        Slot0Initialized key.fee.toNat key.tickSpacing.val (SStoreVal ss) ∧
+        key.currency0.toU256.toNat < key.currency1.toU256.toNat := by
   by_cases hno : ∀ w ∈ segNodes n m, w ≠ m → ¬ IsSStoreNode w
   · exact Or.inl hno
   · have hex : ∃ w ∈ segNodes n m, w ≠ m ∧ IsSStoreNode w := by
@@ -524,7 +525,7 @@ private theorem init_segment_sstore_cases {F : Frame.Run.Node} {prev : Option Fr
       rw [hPn]
       exact List.mem_append_right _ hss_sp.1
     obtain ⟨_, _, hat⟩ := hh.mem hss_F
-    obtain ⟨_, hkey, hsqrt0, hslot⟩ := hat.1 hss
+    obtain ⟨_, hkey, hsqrt0, hslot, hord⟩ := hat.1 hss
     cases hpn : ss.parentNext with
     | none =>
       rw [spine_of_parentNext_none hpn, List.mem_singleton] at hss_sp
@@ -557,7 +558,7 @@ private theorem init_segment_sstore_cases {F : Frame.Run.Node} {prev : Option Fr
             ((segNodes_mem_pair _ n m (Nat.le_refl _) hend.1 ss2
               (by rw [hsplit]; exact List.mem_append_right _ hss2_mem)).1)
         obtain ⟨_, _, hat2⟩ := hh.mem hss2_F
-        obtain ⟨_, _, hsqrt0_2, _⟩ := hat2.1 hss2
+        obtain ⟨_, _, hsqrt0_2, _, _⟩ := hat2.1 hss2
         have hnr2 : ∀ x ∈ segNodes ssNext ss2, x ≠ ss2 → IsRanCall x = false := fun x hx hne => by
           obtain ⟨hx_m, hx_ne_m⟩ := segNodes_prefix_ne hm_ssNext hss2_mem hss2_ne hx
           exact segEndN_isRanCall_false hend (by rw [hsplit]; exact List.mem_append_right _ hx_m) hx_ne_m
@@ -573,7 +574,7 @@ private theorem init_segment_sstore_cases {F : Frame.Run.Node} {prev : Option Fr
         rw [hsqrt0_2] at hsq
         exact Nat.ne_of_gt (slot0Initialized_sqrtPrice_pos hslot) hsq.symm
       exact Or.inr ⟨ss, ssNext, hss_mem, hss_ne, hss, hpn, hm_ssNext, hsplit, hfirst, hno_after,
-        hkey, hsqrt0, hslot⟩
+        hkey, hsqrt0, hslot, hord⟩
 
 /-! ### `PreApart` non-collision and `Slot0Initialized` readback -/
 
@@ -1002,7 +1003,7 @@ private theorem relOn_pool_potential_zero_of_sqrt0 {ext : List Bytes} {w : World
   have hsq_view : (viewOn ext w key).sqrtPrice = 0 := by
     show (if poolPre key ∈ ext then sqrtPrice w key else 0) = 0
     rw [ite_eq_left hk_base, hsq]
-  rcases hrel key hk with ⟨hinv, href⟩ | hun
+  rcases hrel key hk with ⟨hinv, href, -⟩ | hun
   · exfalso
     have hsp := href.sqrtPrice
     dsimp only [poolStoreOn] at hsp
@@ -1214,7 +1215,8 @@ private theorem relOn_update_initPool {S new : List Bytes} {n m : Frame.Run.Node
     (hlp_m : lpFee (nodeWorldN m) key = pool.lpFee)
     (hts_m : key.tickSpacing.val = pool.tickSpacing)
     (hpl_liq : pool.liquidity = 0) (hpl_g0 : pool.global0 = 0) (hpl_g1 : pool.global1 = 0)
-    (hpl_ticks : pool.ticks = fun _ => default) (hpl_pos : pool.pos = fun _ => default) :
+    (hpl_ticks : pool.ticks = fun _ => default) (hpl_pos : pool.pos = fun _ => default)
+    (hord : key.currency0.toU256.toNat < key.currency1.toU256.toNat) :
     RelOn (S ++ new) (nodeWorldN m) (Function.update (extendGhost S G) key pool) := by
   let ext := S ++ new
   have hsub : ∀ x ∈ S, x ∈ ext := fun _ hx => List.mem_append_left _ hx
@@ -1226,7 +1228,7 @@ private theorem relOn_update_initPool {S new : List Bytes} {n m : Frame.Run.Node
   by_cases hkeq : k = key
   · subst hkeq
     rw [Function.update_self]
-    refine Or.inl ⟨hpool_inv, ?_⟩
+    refine Or.inl ⟨hpool_inv, ?_, hord⟩
     have hun := (relOn_pool_potential_zero_of_sqrt0
       (mem_poolKeysOf_iff.mpr ⟨hkey_id_ext, hkey_base_ext⟩) hrel_n hsqrt0_n).1
     have hliq_clean : Blanc.V4.liquidity (nodeWorldN n) k = 0 := by
@@ -1422,7 +1424,8 @@ private theorem segmentEffect_update_initPool {S : List Bytes} {F : Frame.Run.No
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (hpot_ext : ∀ i : Fin 2, (extendGhost S G key).potential i = 0)
-    (hpot_pool : ∀ i : Fin 2, pool.potential i = 0) :
+    (hpot_pool : ∀ i : Fin 2, pool.potential i = 0)
+    (hsqrt0 : sqrtPrice (nodeWorldN n) key = 0) :
     SegmentEffectStatic F S prev n m G (Function.update (extendGhost S G) key pool) := by
   have hf : FreshIn S (S ++ segPreN n m) (nodeWorldN n) := fun x hx hS =>
     fresh x ((List.mem_append.mp hx).resolve_left hS) hS
@@ -1442,7 +1445,7 @@ private theorem segmentEffect_update_initPool {S : List Bytes} {F : Frame.Run.No
     unfold Locked; rw [htr_eq]
   obtain ⟨hinc, hpend, hallow⟩ := init_end_call_charges hh hstart hend
   have hbook := book_update_initPool apart hkey_base hother htr fresh parse hpot_ext hpot_pool
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro c
     rw [hbook c, hpend c, hallow c]
     have hi : (0 : ℚ) ≤ (pendingOf c F.start.context (startSpawnN prev) : ℚ) := by
@@ -1474,6 +1477,11 @@ private theorem segmentEffect_update_initPool {S : List Bytes} {F : Frame.Run.No
   · intro k hk hnso
     exact hother k hk fun hbase => hnso (Or.inr ⟨poolPre key, hkey_base, 0, by decide,
       by rw [hbase, poolBase, hashSlot_zero_eq_keccakN], StorePreOrigin.pool key.idPre hkey_id⟩)
+  · intro key' _ hne
+    by_cases hb : poolBase key' = poolBase key
+    · exact (hne (by unfold sqrtPrice slot0; rw [hb]; exact hsqrt0)).elim
+    · unfold sqrtPrice slot0 at hne ⊢
+      rwa [hother (poolBase key') (hashSlot_lt _ _) hb]
 
 /-- The segment either makes no persistent write or initialises the witnessed pool's
 base word. The other persistent slots and the previous zero price are shared
@@ -1490,11 +1498,12 @@ private theorem initialize_segment_writes {F n m : Frame.Run.Node} {prev : Optio
       (nodeWorldN m).transientStorage = (nodeWorldN n).transientStorage ∧
       sload manager (nodeWorldN m) (poolBase (frameKey F)) = val.toNat ∧ sqrtPrice (nodeWorldN n) (frameKey F) = 0 ∧
       (∀ i, (extendGhost S G (frameKey F)).potential i = 0) ∧
-      Slot0Initialized (frameKey F).fee.toNat (frameKey F).tickSpacing.val val := by
+      Slot0Initialized (frameKey F).fee.toNat (frameKey F).tickSpacing.val val ∧
+      (frameKey F).currency0.toU256.toNat < (frameKey F).currency1.toU256.toNat := by
   have hrec : F.start.context.recipient = manager := beq_iff_eq.mp frame.runsAs
   rcases init_segment_sstore_cases hh hrec start finish code with hno |
       ⟨ss, ssNext, hss_mem, hss_ne, hss, hpn, hm_ssNext, hsplit, hfirst, hno_after,
-        hkey, hsqrt0, hslot⟩
+        hkey, hsqrt0, hslot, hord⟩
   · exact Or.inl hno
   · have hss_sp := segNodes_mem_pair _ n m (Nat.le_refl _) finish.1 ss hss_mem
     obtain ⟨Pn, hPn⟩ := spine_split_of_mem (segStartDone_mem_spine start)
@@ -1521,7 +1530,7 @@ private theorem initialize_segment_writes {F n m : Frame.Run.Node} {prev : Optio
     obtain ⟨hother, htr, hsl_base_m, hsqrt0_n, hpot_ext⟩ := sstore_world_delta_and_uninit
       hh hrec start finish code hss_mem hss_ne hss hpn hm_ssNext hsplit hfirst hno_after
       hkey hsqrt0 related
-    exact Or.inr ⟨_, hkey_id_ext, hkey_base_ext, hother, htr, hsl_base_m, hsqrt0_n, hpot_ext, hslot⟩
+    exact Or.inr ⟨_, hkey_id_ext, hkey_base_ext, hother, htr, hsl_base_m, hsqrt0_n, hpot_ext, hslot, hord⟩
 
 /-- **Segment theorem for `PoolManager.initialize`**: every segment of `initialize` keeps `RelOn`
 and does what `SegmentEffectStatic` says. -/
@@ -1541,22 +1550,22 @@ theorem initialize_segmentRules {F : Frame.Run.Node}
   have hh := initialize_spineHist frame.code frame.entered (beq_iff_eq.mp frame.runsAs)
     frame.noStateGas raw trivial (calldataSelector_initialize selector)
   rcases initialize_segment_writes hh frame start finish prior code related with noStore |
-      ⟨_, hkey_id_ext, hkey_base_ext, hother, htr, hsl_base_m, hsqrt0_n, hpot_ext, hslot⟩
+      ⟨_, hkey_id_ext, hkey_base_ext, hother, htr, hsl_base_m, hsqrt0_n, hpot_ext, hslot, hord⟩
   · exact quiet_segment_effect_of_noSStore hh start finish code fresh parse related noStore
   · obtain ⟨pool, _, hpool_inv, hpot_pool, hsp_m, htk_m, hpf_m, hlp_m, hts_m,
         hpl_liq, hpl_g0, hpl_g1, hpl_ticks, hpl_pos⟩ :=
       initPool_of_slot0Initialized hsl_base_m hslot
     refine ⟨Function.update (extendGhost S G) (frameKey F) pool, ?_, ?_⟩
     · exact relOn_update_initPool apart hkey_id_ext hkey_base_ext hother fresh parse related
-        hsqrt0_n hpool_inv hsp_m htk_m hpf_m hlp_m hts_m hpl_liq hpl_g0 hpl_g1 hpl_ticks hpl_pos
+        hsqrt0_n hpool_inv hsp_m htk_m hpf_m hlp_m hts_m hpl_liq hpl_g0 hpl_g1 hpl_ticks hpl_pos hord
     · exact segmentEffect_update_initPool hh start finish apart hkey_id_ext hkey_base_ext
-        hother htr fresh parse hpot_ext hpot_pool
+        hother htr fresh parse hpot_ext hpot_pool hsqrt0_n
 
 /-- Every finished `PoolManager.initialize(PoolKey,uint160)` frame (`0x6276cbbe`) satisfies
 `SegmentRulesAt F`. -/
 theorem segmentRulesAt_initialize {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x6276cbbe) : SegmentRulesAt F :=
-  fun S prev n m G frame finished staticKept sized start finish prior _ code apart fresh parse related =>
+  fun S prev n m G frame finished staticKept sized start finish prior _ _ code apart fresh parse related =>
     initialize_segmentRules selector S prev n m G frame finished staticKept sized start finish
       prior code apart fresh parse related
 
@@ -1575,7 +1584,7 @@ theorem growthFrameAt_initialize {F : Frame.Run.Node}
   suffices reads : RangeReadsKept (S ++ segPreN n m) (nodeWorldN n) (nodeWorldN m) key from
     reads.growth side (List.mem_append_left _ lo) (List.mem_append_left _ hi)
   rcases initialize_segment_writes hh frame start' finish prior code related with noStore |
-      ⟨_, _, baseHash, other, _, _, zeroPrice, _, _⟩
+      ⟨_, _, baseHash, other, _, _, zeroPrice, _, _, _⟩
   · exact (RangeWordsKept.of_stores finish code fun w hw ne store => (noStore w hw ne store).elim).reads baseT
   · refine .of_pool_record apart baseHash baseT (fun s hs ne => other s hs (ne 0 (by decide))) fun same => ?_
     have zero : sqrtPrice (nodeWorldN n) key = 0 := by

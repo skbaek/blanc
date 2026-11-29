@@ -46,7 +46,7 @@ theorem supportsInterface_segment_effect {F n m : Frame.Run.Node} {S : List Byte
 /-- All accounting obligations for a manager frame selected by supportsInterface. -/
 theorem supportsInterface_segmentRules {F : Frame.Run.Node} (selector : SupportsInterfaceSelector F.start.context) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished _ _ start finish _ _ _ _ _ _ related
+  intro S prev n m G frame finished _ _ start finish _ _ _ _ _ _ _ related
   exact supportsInterface_segment_effect frame finished selector start finish related
 
 end Blanc.V4.Proof

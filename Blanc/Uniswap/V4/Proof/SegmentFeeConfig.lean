@@ -293,7 +293,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
     (hsel : calldataSelector F.start.context.calldata =
       if kind = .protocol then selSetProtocolFee else selUpdateDynamicLPFee) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished _ size start finish _ _ code apart fresh parse related
+  intro S prev n m G frame finished _ size start finish _ _ _ code apart fresh parse related
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hrec : F.start.context.recipient = manager := feeConfig_runsAs_recipient frame.runsAs
   let key : PoolKey := calldataKey F.start.context.calldata 0
@@ -329,7 +329,9 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       ⟨fun x _ _ j hj => hpersistent _ (hashSlot_lt x j), htload⟩
     obtain ⟨rel, hbook⟩ := extend_segment_book_of_words fresh parse related (WordsEq.refl _)
     exact quiet_segment_of_book htload (fun k hk _ => hpersistent k hk)
-      (fun k hk _ => hpersistent k hk) (hwords.related rel)
+      (fun k hk _ => hpersistent k hk)
+      (fun key' _ h => by unfold sqrtPrice slot0 at h ⊢; rwa [hpersistent (poolBase key') (hashSlot_lt _ _)])
+      (hwords.related rel)
       (fun c => (hwords.book_eq _ c).trans (hbook c))
       (fun _ => le_refl 0) (fun _ => by rw [noSpawn]; rfl) (fun _ => by rw [noSpawn]; rfl) fresh
   · have hhashes := feeConfig_finishing_hashes hist finish.1 hdone
@@ -356,14 +358,15 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       simpa only [viewOn, hbase_in_S, ↓reduceIte] using hvp
     have hkey_id_S : key.idPre ∈ S := (mem_poolKeysOf_iff.mp hkey_in_S).1
     have hinv_ref : Blanc.CL.Model.Inv (G key) ∧
-        Blanc.CL.Model.Refines (poolStoreOn S (nodeWorldN F) key) (G key) := by
+        Blanc.CL.Model.Refines (poolStoreOn S (nodeWorldN F) key) (G key) ∧
+        key.currency0.toU256.toNat < key.currency1.toU256.toNat := by
       rcases related key hkey_in_S with hgood | hzero
       · exact hgood
       · exfalso
         apply hnz
         change sqrtPrice (nodeWorldN F) key = 0
         simpa only [viewOn, hbase_in_S, ↓reduceIte] using hzero.1.sqrtPrice
-    obtain ⟨hInv, hRef⟩ := hinv_ref
+    obtain ⟨hInv, hRef, hord⟩ := hinv_ref
     obtain ⟨hsp_eq, htick_eq, hprot_fields, hlp_fields⟩ := slot0FeeUpdated_fields hupd
     let newPf := if kind = .protocol then protocolFee (nodeWorldN m) key else (G key).protocolFee
     let newLp := if kind = .lp then lpFee (nodeWorldN m) key else (G key).lpFee
@@ -445,7 +448,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       by_cases he : k = key
       · subst he
         simp only [G', ↓reduceIte]
-        exact Or.inl ⟨hInv', hkey_ref'⟩
+        exact Or.inl ⟨hInv', hkey_ref', hord⟩
       · have hG' : G' k = extendGhost S G k := by simp only [G', ite_eq_right he]
         rw [hG']
         obtain ⟨hk_id, hk_base⟩ := mem_poolKeysOf_iff.mp hk
@@ -513,6 +516,19 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       (fun k hk hnso => hrel.2.1 k hk (fun hbase => hnso (Or.inr ⟨poolPre key,
         List.mem_append_right _ hkey_base_seg, 0, by decide, hbase,
         StorePreOrigin.pool key.idPre (List.mem_append_right _ hkey_id_seg)⟩)))
+      (fun key' _ h => by
+        by_cases hb : poolBase key' = poolBase key
+        · have e : sqrtPrice (nodeWorldN m) key' = sqrtPrice (nodeWorldN m) key := by
+            unfold sqrtPrice slot0; rw [hb]
+          have e' : sqrtPrice (nodeWorldN F) key' = sqrtPrice (nodeWorldN F) key := by
+            unfold sqrtPrice slot0; rw [hb]
+          rw [e]
+          rw [e'] at h
+          unfold nodeWorldN at h ⊢
+          rw [hsp_eq]
+          exact h
+        · unfold sqrtPrice slot0 nodeWorldN at h ⊢
+          rwa [hrel.2.1 (poolBase key') (hashSlot_lt _ _) hb])
       hrel_ext hbook_ext (fun _ => le_refl 0) (fun _ => by rw [noSpawn]; rfl)
       (fun _ => by rw [noSpawn]; rfl) fresh
 

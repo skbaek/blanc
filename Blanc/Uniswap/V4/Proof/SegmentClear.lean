@@ -185,7 +185,8 @@ theorem ClearWorldEffect.segment {F m : Frame.Run.Node} {target currency : Addre
     exact effect.unlocked
   refine ⟨_, related', ⟨?_, ?_, fun h => False.elim (effect.unlocked h),
     fun _ h => False.elim (endUnlocked h), fun _ _ => endUnlocked, effect.segment_count apart written fresh,
-    ?_, fun k _ _ => effect.persistent k⟩⟩
+    ?_, fun k _ _ => effect.persistent k,
+    fun key _ h => by unfold sqrtPrice slot0; rwa [effect.persistent]⟩⟩
   · intro c
     have noCredit : 0 ≤ creditStatic F none F (nodeWorldN F) (nodeWorldN m) c := by
       unfold creditStatic startSpawnN

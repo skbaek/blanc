@@ -1281,6 +1281,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.OuterReturnLockCallSites",
     "Uniswap.V4.Proof.OuterReturnLockCalls",
     "Uniswap.V4.Proof.HistoryCallsKeepUnlocked",
+    "Uniswap.V4.Proof.HistoryKeepsPrice",
     "Uniswap.V4.Proof.SolvencyWalks",
     "Uniswap.V4.Proof.SegmentParseInput",
     "Uniswap.V4.Proof.SegmentParseInputClaim",

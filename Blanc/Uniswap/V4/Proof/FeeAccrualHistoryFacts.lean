@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.FeeCallbackLocation
 import Blanc.Uniswap.V4.Proof.NextWorldsHistory
+import Blanc.Uniswap.V4.Proof.HistoryKeepsPrice
 import Blanc.Uniswap.V4.Proof.OwedFrames
 import Blanc.Uniswap.V4.Proof.OwedCodeHistory
 import Blanc.Uniswap.V4.Proof.OwedSizes
@@ -255,6 +256,7 @@ theorem fees_accrue_of_segments_and_hops (hswap : SwapRefines) (hdon : DonateRef
     (hhops : FeeHopStatement) : v4_fees_accrue := by
   have hcode := Owed.manager_code_statement
   have hghost := ghostInduction_of_segments Owed.manager_stored_code_statement nextWorlds_history
+    (priorKeepsPrice_of_rules rules)
   exact fees_accrue_of_interface hswap hdon hgrowth Owed.frame_sized
     fee_swapKeyHashed keyOfPre_holds
     (Owed.kept_manager_frames (Owed.manager_frames hcode))
