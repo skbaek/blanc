@@ -91,6 +91,7 @@ import Blanc.Chain.FrameWindowFacts
 import Blanc.Chain.HashPremise
 import Blanc.Chain.History
 import Blanc.Chain.HistoryFrames
+import Blanc.Chain.MainnetForks
 import Blanc.Chain.MessageTransient
 import Blanc.Chain.NodeKindFacts
 import Blanc.Chain.PointPairs
@@ -350,6 +351,7 @@ import Blanc.Uniswap.V4.Exec.WitnessKit
 import Blanc.Uniswap.V4.FeeAccrual
 import Blanc.Uniswap.V4.HexJoin
 import Blanc.Uniswap.V4.History
+import Blanc.Uniswap.V4.Instance
 import Blanc.Uniswap.V4.Layout
 import Blanc.Uniswap.V4.Ledger
 import Blanc.Uniswap.V4.Proof.Book

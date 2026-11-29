@@ -51,13 +51,13 @@ On mainnet they are immediate once the creator is the transaction's root frame.
 
 **Forks.** The creation runs under one of the statements' forks (`Blanc.Chain.forks`: Cancun,
 Prague, Osaka, BPO1, BPO2), the forks without state gas there. Everything but the creator's frame
-clause holds on every fork. The fork hypothesis is needed in this form: no lemma ties a frame's
-`context.block.fork` to its kept block's fork (`History.covered` speaks of `KeptBlock.fork`).
+clause holds on every fork, and that clause needs only that the call site runs on a fork without
+state gas (`creation_roots_manager_of_noStateGas`). At an actual call site of a history that holds
+without any fork hypothesis (`Blanc.V4.creation_roots_manager_of_visit`, `Instance.lean`, from
+`History.visit_noStateGas`), so the fork tie the first sheet listed as owed is not needed.
 
-**Lemmas owed** (not proved here): the transaction-wide invariant above (Jaune, beside
-`State.Protected` in `AccountWriteFacts.lean`, over a transaction's run); and the fork tie, that
-every frame of a kept block's run has `context.block.fork = kb.fork` (Jaune's run records, or
-`Blanc/Chain/History.lean`).
+**Lemma owed** (not proved here): the transaction-wide invariant above (Jaune, beside
+`State.Protected` in `AccountWriteFacts.lean`, over a transaction's run).
 -/
 
 namespace Blanc.V4
@@ -94,10 +94,22 @@ def CreationRootsManager : Prop :=
     Rooted manager managerCode OwnerOnly hist p
 
 open Blanc.Lift Blanc.Lift.Abs in
-/-- **The creation lemma.** -/
-theorem creation_roots_manager : CreationRootsManager := by
-  intro hist p b commits outer caller f cr raw pc s hpt hhead hk hrec hcode hfork hcommit hkept hencl
-    hdel hdelout htr
+/-- **The creation lemma, on any fork without state gas at the call site.** The statements' forks
+(`creation_roots_manager`) are one way to meet the fork clause; an actual call site of a history
+is another (`Blanc.V4.creation_roots_manager_of_visit`, `Instance.lean`). -/
+theorem creation_roots_manager_of_noStateGas (hist : History) (p : hist.Place) (b : Nat)
+    (commits : Bool) (outer : List (List Address)) (caller : Frame.Run.Visit) (f : Frame)
+    (cr : Frame.Running) (raw : Except Fault Frame.Exit) (pc : Nat) (s : Frame.State)
+    (hpt : hist.pt p = (eventPoint b commits outer (.exit caller)).1)
+    (hhead : caller.node.head = .callRan f cr raw pc s)
+    (hk : f.message.kind = .create) (hrec : f.message.context.recipient = manager)
+    (hcode : f.message.context.code = managerCreation)
+    (hsg : caller.node.start.context.block.rules.stateGas = none)
+    (hcommit : Frame.settlementCommits f raw = true) (hkept : (hist.pt p).kept = true)
+    (hencl : ∀ ctx ∈ caller.enclosing, ctx.recipient ≠ manager)
+    (hdel : manager ∉ selfDestructsOf f.checkpoint) (hdelout : ∀ l ∈ outer.tail, manager ∉ l)
+    (htr : ∀ k < 2 ^ 256, tload manager f.checkpoint.world k = 0) :
+    Rooted manager managerCode OwnerOnly hist p := by
   obtain ⟨pending, hstep, henter, ⟨child⟩, hres⟩ := CreationSettle.head_callRan hhead
   obtain ⟨hw, -, hopen, hdelEq⟩ :=
     CreationSettle.eventPoint_exit_callRan (b := b) (commits := commits) (outer := outer) hhead
@@ -183,11 +195,7 @@ theorem creation_roots_manager : CreationRootsManager := by
     rw [hpt, hopen]
     intro ctx hctx'
     rcases List.mem_cons.mp hctx' with rfl | hin
-    · have hsg : caller.node.start.context.block.rules.stateGas = none := by
-        obtain ⟨_, hx⟩ := step_spawn_message hstep
-        rw [← (MessageOp.step_spawn_context hx).1]
-        exact CreationSettle.stateGas_none_of_forks hfork
-      rw [← hrec]
+    · rw [← hrec]
       exact CreationCollision.step_create_not_self hstep hk hsg
     · exact hencl ctx hin
   · -- not scheduled for deletion
@@ -206,5 +214,17 @@ theorem creation_roots_manager : CreationRootsManager := by
         exact hdel (Std.HashSet.mem_toList.mpr (hsd0 _ hcr))
     · obtain ⟨l, hl, hml⟩ := List.mem_flatten.mp h2
       exact hdelout l hl hml
+
+/-- **The creation lemma.** -/
+theorem creation_roots_manager : CreationRootsManager := by
+  intro hist p b commits outer caller f cr raw pc s hpt hhead hk hrec hcode hfork hcommit hkept hencl
+    hdel hdelout htr
+  obtain ⟨_, hstep, -⟩ := Blanc.Lift.CreationSettle.head_callRan hhead
+  obtain ⟨_, hx⟩ := step_spawn_message hstep
+  have hsg : caller.node.start.context.block.rules.stateGas = none := by
+    rw [← (MessageOp.step_spawn_context hx).1]
+    exact Blanc.Lift.CreationSettle.stateGas_none_of_forks hfork
+  exact creation_roots_manager_of_noStateGas hist p b commits outer caller f cr raw pc s hpt hhead hk
+    hrec hcode hsg hcommit hkept hencl hdel hdelout htr
 
 end Blanc.V4
