@@ -52,9 +52,14 @@ delta, in the world of the join. The child succeeds; the frame resumes at `resum
 `RETURN` at `last` with no further call, and between them posts the hook's delta and the caller's,
 whose halves add up to the joined delta's, starting from the world the child left. `m` is `site`
 or `last`. -/
-theorem LiquidityJoinAt.afterHook_call {F ne nf nj m : Frame.Run.Node} {pool : V4.PoolKey}
-    {p : ModifyLiquidityParams} {off len liq c0 c1 x y z pd : U256} {Wf Wc : World}
-    (J : LiquidityJoinAt F ne nf nj pool p off len liq c0 c1 x y z pd Wf Wc)
+theorem liquidity_join_afterHook_call {F nf nj m : Frame.Run.Node} {pool : V4.PoolKey}
+    {off len c0 c1 x y z pd : U256} {f : Nat}
+    (path : QuietPrefix F nj) (run : SFunc.RunSpine cert nj t_179e_c21 none)
+    (context : nj.start.context = F.start.context)
+    (stack : nj.start.state.stack = x :: y :: z :: pd :: amountsTail (keccakBytes pool.idPre) (feesDeltaWord c0 c1) off len)
+    (memory : ∀ hi, nj.start.state.memory.AgreeOn 0x40 hi nf.start.state.memory)
+    (freeF : nf.start.state.memory.wordAt 0x40 = Nat.toU256 f) (flo : 0x1e0 ≤ f) (fhi : f < 2 ^ 64)
+    (small : len.toNat < 2 ^ 64)
     (finish : Frame.rawFinished F.exit = true) (ahead : m ∈ Frame.Run.spine nj.run)
     (bound : (IsCallNode m || IsFinishNode m) = true)
     (rules : F.start.context.block.rules.stateGas = none)
@@ -89,13 +94,12 @@ theorem LiquidityJoinAt.afterHook_call {F ne nf nj m : Frame.Run.Node} {pool : V
       (m = site ∨ m = last) := by
   intro Mf fees hooks
   let M := nj.start.state.memory
-  have joinMem : M.AgreeOn 0x40 0x300 Mf := J.memory 0x300
-  have free : M.wordAt 0x40 = Nat.toU256 0x300 := by
-    rw [Memory.wordAt_eq_of_agreeOn_off joinMem (by decide) (by decide),
-      Memory.wordAt_eq_of_agreeOn_off J.record.memory (by decide) (by decide)]
-    exact J.record.entry.free
+  have joinMem : M.AgreeOn 0x40 f Mf := memory f
+  have free : M.wordAt 0x40 = Nat.toU256 f := by
+    rw [Memory.wordAt_eq_of_agreeOn_off joinMem (by decide) (by omega)]
+    exact freeF
   obtain ⟨_, sameExit, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F nj).mpr
-    (J.path.suffix.subset (spine_self_mem nj))
+    (path.suffix.subset (spine_self_mem nj))
   have finishJ : Frame.rawFinished nj.exit = true := sameExit ▸ finish
   let G := ∃ site sp out hookDelta callerDelta resumed last,
       QuietPrefix nj site ∧ site.start.state.world = nj.start.state.world ∧ nodeSpawn site = some sp ∧
@@ -121,14 +125,14 @@ theorem LiquidityJoinAt.afterHook_call {F ne nf nj m : Frame.Run.Node} {pool : V
         some ((Bytes.toU256 [15]).signextend pd + (Bytes.toU256 [15]).signextend fees).toInt ∧
       (m = site ∨ m = last)
   have walk : SwapInputWalk nj m G nj none := by
-    refine liquidity_delta_toAfter J.run J.context J.stack (Memory.ByteEq.refl M) rfl free ?_
+    refine liquidity_delta_toAfterB run context stack (Memory.ByteEq.refl M) rfl free (by omega) fhi ?_
     intro nx N hs hc hst hm agree hw cast0 cast1 pre _ aheadX boundX
-    have word (k : Nat) (lo : 0x40 ≤ k) (hi : k + 32 ≤ 0x300) : N.wordAt k = Mf.wordAt k := by
+    have word (k : Nat) (lo : 0x40 ≤ k) (hi : k + 32 ≤ f) : N.wordAt k = Mf.wordAt k := by
       rw [Memory.wordAt_eq_of_agreeOn_off agree (by omega) hi,
         Memory.wordAt_eq_of_agreeOn_off joinMem lo hi]
-    have byteN (j : Nat) (lo : 0x40 ≤ j) (hi : j < 0x300) : N.byteAt j = Mf.byteAt j :=
+    have byteN (j : Nat) (lo : 0x40 ≤ j) (hi : j < f) : N.byteAt j = Mf.byteAt j :=
       (agree j (by omega) hi).trans (joinMem j lo hi)
-    rw [show M.wordAt 0x120 = Mf.wordAt 0x120 from Memory.wordAt_eq_of_agreeOn_off joinMem (by decide) (by decide)]
+    rw [show M.wordAt 0x120 = Mf.wordAt 0x120 from Memory.wordAt_eq_of_agreeOn_off joinMem (by decide) (by omega)]
       at hst
     have exitX : nx.exit = nj.exit := by
       obtain ⟨_, same, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine nj nx).mpr (pre.suffix.subset (spine_self_mem nx))
@@ -149,15 +153,15 @@ theorem LiquidityJoinAt.afterHook_call {F ne nf nj m : Frame.Run.Node} {pool : V
       cases Option.some.inj (found.symm.trans (show cert.prog[167]? = some t_385b_c167 from rfl))
       have st := pb.stack_eq
       rw [hst, List.singleton_append] at st
-      have N180 := word 0x180 (by decide) (by decide)
+      have N180 := word 0x180 (by decide) (by omega)
       obtain ⟨site, sp, out, hookDelta, callerDelta, toSite, atWorld, spawn, caller, recipient, value, entered,
           shape, ⟨resumed, nextSite, resumedWorld, quietTail⟩, ⟨g, meter, sub, trail, result⟩, midStack, midMem,
           zero, reply, sum⟩ :=
-        liquidity_afterCall_returns body ((Blanc.Lift.parentNext_context hn).1.trans hc) (List.cons.inj st).2.symm
+        liquidity_afterCall_returnsB body ((Blanc.Lift.parentNext_context hn).1.trans hc) (List.cons.inj st).2.symm
           (fun j => (congrArg (fun m => m.byteAt j) pb.memory_eq).trans (hm j)) (pb.world_eq.trans hw)
-          ((word 0x40 (by decide) (by decide)).trans (by rw [← free]; exact
-            (Memory.wordAt_eq_of_agreeOn_off joinMem (by decide) (by decide)).symm))
-          J.record.entry.length rules called.1 (by rw [N180]; exact called.2)
+          ((word 0x40 (by decide) (by omega)).trans (by rw [← free]; exact
+            (Memory.wordAt_eq_of_agreeOn_off joinMem (by decide) (by omega)).symm))
+          (by omega) fhi small rules called.1 (by rw [N180]; exact called.2)
       obtain ⟨out', sf', fin'⟩ := exit_of_spine_finished (F := nj) (nd := nj) finishJ List.suffix_rfl
       have midExit : mid.exit = .ok (.finished out' sf') :=
         ((body.end_context.2.trans (Blanc.Lift.parentNext_context hn).2).trans exitX).trans fin'
@@ -169,15 +173,15 @@ theorem LiquidityJoinAt.afterHook_call {F ne nf nj m : Frame.Run.Node} {pool : V
           mid.start.state.memory.wordAt k = Mf.wordAt k := by
         rw [Memory.wordAt_eq_of_agreeOn_off midMem lo hi]
         exact word k (by omega) (by omega)
-      rw [midWord 0x120 (by decide) (by decide), midWord 0xa0 (by decide) (by decide),
-        midWord 0xc0 (by decide) (by decide)] at posted
+      rw [midWord 0x120 (by decide) (by omega), midWord 0xa0 (by decide) (by omega),
+        midWord 0xc0 (by decide) (by omega)] at posted
       obtain ⟨s0, s1, s2, s3, s4, s5, s6, s7⟩ := shape
       rw [N180] at s0 zero reply
-      rw [word 0xa0 (by decide) (by decide)] at s2
-      rw [word 0xc0 (by decide) (by decide)] at s3
-      rw [word 0xe0 (by decide) (by decide)] at s4
-      rw [word 0x100 (by decide) (by decide)] at s5
-      rw [word 0x120 (by decide) (by decide)] at s6
+      rw [word 0xa0 (by decide) (by omega)] at s2
+      rw [word 0xc0 (by decide) (by omega)] at s3
+      rw [word 0xe0 (by decide) (by omega)] at s4
+      rw [word 0x100 (by decide) (by omega)] at s5
+      rw [word 0x120 (by decide) (by omega)] at s6
       have toSite' : QuietPrefix nx site := (QuietPrefix.step hn quietX).trans toSite
       have which : m = site ∨ m = last := by
         have atSite := toSite'.boundary aheadX boundX
@@ -194,6 +198,87 @@ theorem LiquidityJoinAt.afterHook_call {F ne nf nj m : Frame.Run.Node} {pool : V
           (mem_spine_trans inFrame (quietTail.suffix.subset (spine_self_mem mid))) b,
           resumedWorld ▸ posted.steps⟩, zero, reply, sum, cast0, cast1, which⟩
   exact walk (.refl nj) List.suffix_rfl ahead bound
+
+/-- `liquidity_join_afterHook_call` at the join of a frame that skips the before hook. -/
+theorem LiquidityJoinAt.afterHook_call {F ne nf nj m : Frame.Run.Node} {pool : V4.PoolKey}
+    {p : ModifyLiquidityParams} {off len liq c0 c1 x y z pd : U256} {Wf Wc : World}
+    (J : LiquidityJoinAt F ne nf nj pool p off len liq c0 c1 x y z pd Wf Wc)
+    (finish : Frame.rawFinished F.exit = true) (ahead : m ∈ Frame.Run.spine nj.run)
+    (bound : (IsCallNode m || IsFinishNode m) = true)
+    (rules : F.start.context.block.rules.stateGas = none)
+    (called : let Mf := nf.start.state.memory
+      F.start.context.caller.toU256 ≠ (Mf.wordAt 0x120).and mask160W ∧
+        ((Mf.wordAt 0x120).and mask160W).and (liquidityAfterFlag (Mf.wordAt 0x180)) ≠ 0) :
+    let Mf := nf.start.state.memory
+    let fees := feesDeltaWord c0 c1
+    let hooks := (Mf.wordAt 0x120).and mask160W
+    ∃ site sp out hookDelta callerDelta resumed last,
+      QuietPrefix nj site ∧ site.start.state.world = nj.start.state.world ∧ nodeSpawn site = some sp ∧
+      sp.child.message.context.caller = F.start.context.recipient ∧
+      sp.child.message.context.recipient = hooks.toAddress ∧ sp.child.message.context.value = 0 ∧
+      sp.child.enteredWorld = nj.start.state.world ∧
+      LiquidityAfterPacket sp.child.message.context.calldata F.start.context.caller Mf (joinDeltaWord pd fees) ∧
+      site.parentNext = some resumed ∧
+      (∃ g meter sub trail, sp.result = .ok (.success out g meter resumed.start.state.world sub trail)) ∧
+      QuietPrefix resumed last ∧ SFunc.RunSpine cert last (.last .return_) none ∧
+      LiquidityPosted F.start.context resumed last resumed.start.state.world (Mf.wordAt 0x120).toAddress
+        (Mf.wordAt 0xa0) (Mf.wordAt 0xc0) hookDelta callerDelta ∧
+      (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) = 0 → hookDelta = 0) ∧
+      (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) ≠ 0 →
+        out.length = 64 ∧ hookDelta.toNat = replyWord out 1) ∧
+      (∀ i : Fin 2, V4.balanceDeltaPart hookDelta.toNat i + V4.balanceDeltaPart callerDelta.toNat i =
+        V4.balanceDeltaPart (joinDeltaWord pd fees).toNat i) ∧
+      Blanc.CL.toInt128 (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
+          fees.arithmeticShiftRight (Bytes.toU256 [128]).toNat).toInt =
+        some (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
+          fees.arithmeticShiftRight (Bytes.toU256 [128]).toNat).toInt ∧
+      Blanc.CL.toInt128 ((Bytes.toU256 [15]).signextend pd + (Bytes.toU256 [15]).signextend fees).toInt =
+        some ((Bytes.toU256 [15]).signextend pd + (Bytes.toU256 [15]).signextend fees).toInt ∧
+      (m = site ∨ m = last) :=
+  liquidity_join_afterHook_call J.path J.run J.context J.stack J.memory
+    ((Memory.wordAt_eq_of_agreeOn_off J.record.memory (by decide) (by decide)).trans J.record.entry.free)
+    (by decide) (by decide) J.record.entry.length finish ahead bound rules called
+
+/-- `liquidity_join_afterHook_call` at a join with its record at base `r`. -/
+theorem LiquidityJoinAtB.afterHook_call {F ne nf nj m : Frame.Run.Node} {pool : V4.PoolKey}
+    {p : ModifyLiquidityParams} {r : Nat} {off len liq c0 c1 x y z pd : U256} {Wf Wc : World}
+    (J : LiquidityJoinAtB F ne nf nj pool p r off len liq c0 c1 x y z pd Wf Wc)
+    (finish : Frame.rawFinished F.exit = true) (ahead : m ∈ Frame.Run.spine nj.run)
+    (bound : (IsCallNode m || IsFinishNode m) = true)
+    (rules : F.start.context.block.rules.stateGas = none)
+    (called : let Mf := nf.start.state.memory
+      F.start.context.caller.toU256 ≠ (Mf.wordAt 0x120).and mask160W ∧
+        ((Mf.wordAt 0x120).and mask160W).and (liquidityAfterFlag (Mf.wordAt 0x180)) ≠ 0) :
+    let Mf := nf.start.state.memory
+    let fees := feesDeltaWord c0 c1
+    let hooks := (Mf.wordAt 0x120).and mask160W
+    ∃ site sp out hookDelta callerDelta resumed last,
+      QuietPrefix nj site ∧ site.start.state.world = nj.start.state.world ∧ nodeSpawn site = some sp ∧
+      sp.child.message.context.caller = F.start.context.recipient ∧
+      sp.child.message.context.recipient = hooks.toAddress ∧ sp.child.message.context.value = 0 ∧
+      sp.child.enteredWorld = nj.start.state.world ∧
+      LiquidityAfterPacket sp.child.message.context.calldata F.start.context.caller Mf (joinDeltaWord pd fees) ∧
+      site.parentNext = some resumed ∧
+      (∃ g meter sub trail, sp.result = .ok (.success out g meter resumed.start.state.world sub trail)) ∧
+      QuietPrefix resumed last ∧ SFunc.RunSpine cert last (.last .return_) none ∧
+      LiquidityPosted F.start.context resumed last resumed.start.state.world (Mf.wordAt 0x120).toAddress
+        (Mf.wordAt 0xa0) (Mf.wordAt 0xc0) hookDelta callerDelta ∧
+      (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) = 0 → hookDelta = 0) ∧
+      (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) ≠ 0 →
+        out.length = 64 ∧ hookDelta.toNat = replyWord out 1) ∧
+      (∀ i : Fin 2, V4.balanceDeltaPart hookDelta.toNat i + V4.balanceDeltaPart callerDelta.toNat i =
+        V4.balanceDeltaPart (joinDeltaWord pd fees).toNat i) ∧
+      Blanc.CL.toInt128 (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
+          fees.arithmeticShiftRight (Bytes.toU256 [128]).toNat).toInt =
+        some (pd.arithmeticShiftRight (Bytes.toU256 [128]).toNat +
+          fees.arithmeticShiftRight (Bytes.toU256 [128]).toNat).toInt ∧
+      Blanc.CL.toInt128 ((Bytes.toU256 [15]).signextend pd + (Bytes.toU256 [15]).signextend fees).toInt =
+        some ((Bytes.toU256 [15]).signextend pd + (Bytes.toU256 [15]).signextend fees).toInt ∧
+      (m = site ∨ m = last) :=
+  liquidity_join_afterHook_call J.path J.run J.context J.stack J.memory
+    ((Memory.wordAt_eq_of_agreeOn_off J.record.memory (by decide) (by have := J.record.entry.fits; omega)).trans
+      J.record.entry.free) (by have := J.record.entry.positionMemory.low; omega) J.record.entry.fits
+    J.record.entry.length finish ahead bound rules called
 
 /-- **The pending amount of an after-liquidity hook call.** A call whose packet is an
 after-liquidity packet of `delta` leaves pending, in a currency of the key it names, that side of

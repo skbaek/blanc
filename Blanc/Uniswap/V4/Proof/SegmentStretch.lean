@@ -45,7 +45,7 @@ theorem spine_mem_ordered {F a b : Frame.Run.Node} (ha : a ∈ Frame.Run.spine F
   · exact Or.inr (spine_mem_drop F.run hj hi (by omega))
 
 /-- A node is not on the spine of its successor. -/
-private theorem not_mem_next {c r : Frame.Run.Node} (next : c.parentNext = some r) :
+theorem not_mem_next {c r : Frame.Run.Node} (next : c.parentNext = some r) :
     c ∉ Frame.Run.spine r.run := fun h => by
   have le := spine_length_le h
   rw [spine_of_parentNext_some next, List.length_cons] at le
