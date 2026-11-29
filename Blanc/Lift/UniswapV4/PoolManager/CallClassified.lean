@@ -1,6 +1,7 @@
 import Blanc.Lift.UniswapV4.PoolManager.TransferSite
 import Blanc.Lift.UniswapV4.PoolManager.TransferBranchIn
 import Blanc.Lift.UniswapV4.PoolManager.UnlockSite
+import Blanc.Lift.UniswapV4.PoolManager.HookCallSite
 
 /-!
 # A manager frame's children: classified, static, or at the two callback sites
@@ -102,5 +103,56 @@ theorem managerFrame_classified_hook {F : Frame.Run.Node}
     · subst hv
       exact .inl (managerFrame_unlock_site hcode hpc hn hrec hpot hx hp hsp)
     · exact .inr (.inr ⟨hs, hp⟩)
+
+/-- An ABI packet at entry to the shared helper, whose hook address is the
+target word on the helper's stack. -/
+def HookPacketAtEntry (entry : Frame.Run.Node) : Prop :=
+  ∃ (callback : Blanc.V4.HookCallback) (target data ret : U256) (rest : List U256),
+    entry.start.state.stack = target :: data :: ret :: rest ∧
+      let cd := (entry.start.state.memory.read (data + Bytes.toU256 [0x20]).toNat
+        (entry.start.state.memory.wordAt data.toNat).toNat).1
+      calldataSelector cd = callback.selector ∧ (Blanc.V4.calldataKey cd 1).hooks = target.toAddress
+
+/-- A helper's packet determines the hook role of its spawned child. -/
+theorem managerFrame_hook_site_of_packets {F : Frame.Run.Node}
+    (hcode : F.start.context.code = Blanc.V4.managerCode) (hpc : F.start.pc = 0)
+    (hn : F.start.context.block.rules.stateGas = none)
+    (hrec : F.start.context.recipient = Blanc.V4.manager)
+    (packets : ∀ entry ∈ Frame.Run.spine F.run, entry.start.pc = 0x3f25 → HookPacketAtEntry entry)
+    {v : Frame.Run.Visit} {sp : Spawn} (hx : v.node ∈ Frame.Run.spine F.run)
+    (hp : v.node.start.pc = 0x3f37) (hsp : spawnOf v = some sp) :
+    ∃ role : Blanc.V4.Sent, role.Matches v sp := by
+  have hctx := spine_context_of_mem hx
+  obtain ⟨entry, he, hepc, fields⟩ :=
+    managerFrame_hook_input_from_entry hcode hpc hx hp (by rw [hctx]; exact hn) hsp
+  obtain ⟨callback, target, data, ret, rest, hs, hsel, hkey⟩ := packets entry he hepc
+  obtain ⟨hk, ht, hr, hcaller, hv, hcd⟩ := fields target data ret rest hs
+  refine ⟨.hook (Blanc.V4.calldataKey sp.child.message.context.calldata 1) callback,
+    by rw [hctx]; exact hrec, by rw [hcaller, hctx]; exact hrec, hk,
+    sentOpcode_call (by rw [hctx]; exact hcode) (.inr (.inr (.inr hp))),
+    ⟨?_, ?_⟩, hv, ?_, rfl⟩
+  · rw [hcd, hkey]
+    exact ht
+  · rw [hcd, hkey]
+    exact hr
+  · rw [hcd]
+    exact hsel
+
+/-- Classify every outgoing child once the caller walks establish the hook packets. -/
+theorem managerFrame_classified_of_hookPackets {F : Frame.Run.Node}
+    (hcode : F.start.context.code = Blanc.V4.managerCode) (hpc : F.start.pc = 0)
+    (hn : F.start.context.block.rules.stateGas = none)
+    (hrec : F.start.context.recipient = Blanc.V4.manager)
+    (hpot : ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63)
+    (packets : ∀ entry ∈ Frame.Run.spine F.run, entry.start.pc = 0x3f25 → HookPacketAtEntry entry) :
+    ∀ x ∈ Frame.Run.spine F.run, ∀ (v : Frame.Run.Visit) (sp : Spawn), v.node = x →
+      spawnOf v = some sp → (∃ role : Blanc.V4.Sent, role.Matches v sp) ∨
+        sp.child.message.context.isStatic = true := by
+  intro x hx v sp hv hsp
+  rcases managerFrame_classified_hook hcode hpc hn hrec hpot x hx v sp hv hsp with h | h | ⟨_, hp⟩
+  · exact .inl h
+  · exact .inr h
+  · subst hv
+    exact .inl (managerFrame_hook_site_of_packets hcode hpc hn hrec packets hx hp hsp)
 
 end Blanc.Lift.UniswapV4.PoolManager
