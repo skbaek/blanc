@@ -1,29 +1,11 @@
 import Blanc.Lift.UniswapV4.PoolManager.SwapIterCallees
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 
-/-! Arithmetic and the checked cast used by the deployed donation body. -/
+/-! Arithmetic used by the deployed donation body. -/
 
 namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift Blanc.Lift.WordBits
-
-/-- The existing `SafeCast.toInt128` proof applied at a certified spine return. -/
-theorem donate_cast_spine {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
-    {P : Frame.Run.Node → Prop} {ctx : CallContext} {x retAddr : U256}
-    {rest : List U256} {mem : Memory}
-    (hs : SFunc.RunSpine cert nd t_30aa_c128 endN) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = x :: retAddr :: rest) (hm : nd.start.state.memory.ByteEq mem) :
-    SpineSeg P (fun mid => x.toNat < 2 ^ 127 ∧
-      mid.start.state.stack = U256.signextend 15 x :: rest ∧
-      mid.start.state.memory.ByteEq mem ∧ mid.start.state.world = nd.start.state.world) nd endN := by
-  refine spineSeg_of_noSStoreEntry (k := 128) (by decide +kernel) rfl hs ?_
-  intro mid he
-  subst endN
-  have hrun : SFunc.RunP (StepIn nd) cert.prog nd.start.context nd.start.state t_30aa_c128
-      (.returned mid.start.state) :=
-    hs.toRunP (ex := .finished [] nd.start.state) (VisitOf.self nd.run) (fun h => nomatch h)
-  rw [hc] at hrun
-  exact c128_spec hrun hst hm rfl
 
 /-- The donation's `SHL 128; DIV` computes the unwrapped floor on a checked amount. -/
 theorem donate_div_eq_floor {amount liquidity : U256}

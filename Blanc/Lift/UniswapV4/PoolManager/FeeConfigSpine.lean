@@ -24,190 +24,6 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift Blanc.Chain Blanc.V4 Blanc.CL
 
-/-! ### Additional `SpineSegH` steppers (`SSTORE`, `SLOAD`, `LOG`, `STOP`) -/
-
-section ExtraSteps
-
-variable {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
-  {O : NodeOb} {Q : List Bytes → Frame.Run.Node → Prop} {H : List Bytes} {ctx : CallContext}
-  {mem : Memory}
-
-private theorem byteEq_of_eq' {m₁ m₂ m₃ : Memory} (h : m₁ = m₂) (h' : m₂.ByteEq m₃) :
-    m₁.ByteEq m₃ := fun j => (congrArg (fun m => m.byteAt j) h).trans (h' j)
-
-private theorem cpsH_sload_world {skey : U256} {rest : List U256}
-    (hs : SFunc.RunSpine c nd (.next (.plain .sload) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = skey :: rest) (hmem : nd.start.state.memory.ByteEq mem)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = (nd.start.state.world.state.get ctx.recipient).storage.get skey :: rest →
-      nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = nd.start.state.world →
-      SpineSegH O Q H nx endN) :
-    SpineSegH O Q H nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', hworld'⟩ := step_sload hst hrun
-    have hc' := (parentNext_context hpn).trans hctx
-    rw [hctx] at hst'
-    have hq : OpQuietH (nd.start.context.code.getOp nd.start.pc) = true := by
-      rw [show nd.start.context.code.getOp nd.start.pc = _ from hop]; rfl
-    exact SpineSegH.step_quiet hq hpn (k _ hs' hc' hst' (byteEq_of_eq' hmem' hmem) hworld')
-
-private theorem cpsH_sstore {key val : U256} {rest : List U256}
-    (hs : SFunc.RunSpine c nd (.next (.plain .sstore) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = key :: val :: rest) (hmem : nd.start.state.memory.ByteEq mem)
-    (ho : O.sstore H nd)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
-      SpineSegH O Q H nx endN) :
-    SpineSegH O Q H nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem'⟩ := step_sstore hst hrun
-    have hc' := (parentNext_context hpn).trans hctx
-    have hop' : nd.start.context.code.getOp nd.start.pc = some (.next (.plain .sstore)) := hop
-    have hnh : nodeHash nd = [] := nodeHash_of_ne (by rw [hop']; intro h; cases h)
-    have hat : O.At H nd := by
-      refine ⟨fun _ => ho, fun ht => ?_, fun hcl => ?_, fun hfn => ?_⟩
-      · rw [show nd.start.context.code.getOp nd.start.pc = _ from ht] at hop'; cases hop'
-      · obtain ⟨x, hx⟩ := isCallNode_getOp hcl; rw [hx] at hop'; cases hop'
-      · obtain ⟨l, hl⟩ := isFinishNode_getOp hfn; rw [hl] at hop'; cases hop'
-    exact SpineSegH.cons hpn hat
-      (by rw [hnh, List.append_nil]; exact k _ hs' hc' hst' (byteEq_of_eq' hmem' hmem))
-
-private theorem cpsH_log {n : Fin 5} {off sz : U256} {topics rest : List U256}
-    (hs : SFunc.RunSpine c nd (.next (.plain (.log n)) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = off :: sz :: topics ++ rest) (hlen : topics.length = n.val)
-    (hmem : nd.start.state.memory.ByteEq mem)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
-      SpineSegH O Q H nx endN) :
-    SpineSegH O Q H nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', _⟩ := step_log hst hlen hrun
-    have hc' := (parentNext_context hpn).trans hctx
-    have hq : OpQuietH (nd.start.context.code.getOp nd.start.pc) = true := by
-      rw [show nd.start.context.code.getOp nd.start.pc = _ from hop]; rfl
-    exact SpineSegH.step_quiet hq hpn (k _ hs' hc' hst' (hmem'.trans hmem))
-
-private theorem cpsH_last_stop (hs : SFunc.RunSpine c nd (.last .stop) endN)
-    (ho : O.finish H nd) :
-    SpineSegH O Q H nd endN := by
-  cases hs with
-  | last hop _ hpn _ =>
-    refine ⟨[], fun _ => ?_, fun _ hm => by cases hm⟩
-    unfold SpineHist
-    rw [spine_of_parentNext_none hpn]
-    have hc : nd.start.context.code.getOp nd.start.pc = some (.halt .stop) := hop
-    refine ⟨⟨fun hs => ?_, fun ht => ?_, fun hcl => ?_, fun _ => ho⟩, trivial⟩
-    · rw [hs.1] at hc; cases hc
-    · rw [show nd.start.context.code.getOp nd.start.pc = _ from ht] at hc; cases hc
-    · obtain ⟨x, hx⟩ := isCallNode_getOp hcl; rw [hx] at hc; cases hc
-
-private theorem cpsH_dest_w {w0 : World} {st : List U256}
-    (hs : SFunc.RunSpine c nd (.dest f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = st) (hmem : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = w0)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = st → nx.start.state.memory.ByteEq mem → nx.start.state.world = w0 →
-      SpineSegH O Q H nx endN) :
-    SpineSegH O Q H nd endN := by
-  cases hs with
-  | dest hop hpn hb hs' =>
-    exact SpineSegH.step_quiet (quietH_jump hop) hpn
-      (k _ hs' ((parentNext_context hpn).trans hctx) ((Burn.stack_eq hb).trans hst)
-        (byteEq_of_eq' (Burn.memory_eq hb) hmem) ((Burn.world_eq hb).trans hw))
-
-private theorem cpsH_push_w {w0 : World} {bs : Bytes} {hb : bs.length ≤ 32} {st : List U256}
-    (hs : SFunc.RunSpine c nd (.next (.push bs hb) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = st) (hmem : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = w0)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = bs.toU256 :: st → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = w0 → SpineSegH O Q H nx endN) :
-    SpineSegH O Q H nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', hw'⟩ := step_push hrun
-    have hq : OpQuietH (nd.start.context.code.getOp nd.start.pc) = true := by
-      rw [show nd.start.context.code.getOp nd.start.pc = _ from hop]; rfl
-    exact SpineSegH.step_quiet hq hpn
-      (k _ hs' ((parentNext_context hpn).trans hctx) (hst ▸ hst') (byteEq_of_eq' hmem' hmem) (hw'.trans hw))
-
-private theorem cpsH_dup_w {w0 : World} {i : Fin 16} {st : List U256} {v : U256}
-    (hs : SFunc.RunSpine c nd (.next (.plain (.dup i)) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = st) (hv : st[i.val]? = some v)
-    (hmem : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = w0)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = v :: st → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = w0 → SpineSegH O Q H nx endN) :
-    SpineSegH O Q H nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    have hv' : nd.start.state.stack[i.val]? = some v := by rw [hst]; exact hv
-    obtain ⟨hst', hmem', hw'⟩ := step_dup hv' hrun
-    have hq : OpQuietH (nd.start.context.code.getOp nd.start.pc) = true := by
-      rw [show nd.start.context.code.getOp nd.start.pc = _ from hop]; rfl
-    exact SpineSegH.step_quiet hq hpn
-      (k _ hs' ((parentNext_context hpn).trans hctx) (hst ▸ hst') (byteEq_of_eq' hmem' hmem) (hw'.trans hw))
-
-private theorem cpsH_swap_w {w0 : World} {i : Fin 16} {x y : U256} {xs : List U256}
-    (hs : SFunc.RunSpine c nd (.next (.plain (.swap i)) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = x :: xs) (hy : xs[i.val]? = some y)
-    (hmem : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = w0)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = y :: xs.set i.val x → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = w0 → SpineSegH O Q H nx endN) :
-    SpineSegH O Q H nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', hw'⟩ := step_swap hst hy hrun
-    have hq : OpQuietH (nd.start.context.code.getOp nd.start.pc) = true := by
-      rw [show nd.start.context.code.getOp nd.start.pc = _ from hop]; rfl
-    exact SpineSegH.step_quiet hq hpn
-      (k _ hs' ((parentNext_context hpn).trans hctx) hst' (byteEq_of_eq' hmem' hmem) (hw'.trans hw))
-
-private theorem cpsH_binary_w {w0 : World} {op : PlainOp} {fn : U256 → U256 → U256} {cost : Nat}
-    {x y : U256} {rest : List U256}
-    (hq : OpQuietH (some (.next (.plain op))) = true)
-    (hf : PlainOp.family op = .word (.binary fn cost))
-    (hs : SFunc.RunSpine c nd (.next (.plain op) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = x :: y :: rest) (hmem : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = w0)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = fn x y :: rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = w0 → SpineSegH O Q H nx endN) :
-    SpineSegH O Q H nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', hw'⟩ := step_binary hf hst hrun
-    have hq' : OpQuietH (nd.start.context.code.getOp nd.start.pc) = true := by
-      rw [show nd.start.context.code.getOp nd.start.pc = _ from hop]; exact hq
-    exact SpineSegH.step_quiet hq' hpn
-      (k _ hs' ((parentNext_context hpn).trans hctx) hst' (byteEq_of_eq' hmem' hmem) (hw'.trans hw))
-
-private theorem cpsH_binary_shift_w {w0 : World} {op : PlainOp} {fn : U256 → U256 → U256} {cost : Nat}
-    {x y : U256} {rest : List U256}
-    (hq : OpQuietH (some (.next (.plain op))) = true)
-    (hf : PlainOp.family op = .word { WordRow.binary fn cost with available := OpcodeRules.shifts })
-    (hs : SFunc.RunSpine c nd (.next (.plain op) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = x :: y :: rest) (hmem : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = w0)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = fn x y :: rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = w0 → SpineSegH O Q H nx endN) :
-    SpineSegH O Q H nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', hw'⟩ := step_binary_shift hf hst hrun
-    have hq' : OpQuietH (nd.start.context.code.getOp nd.start.pc) = true := by
-      rw [show nd.start.context.code.getOp nd.start.pc = _ from hop]; exact hq
-    exact SpineSegH.step_quiet hq' hpn
-      (k _ hs' ((parentNext_context hpn).trans hctx) hst' (byteEq_of_eq' hmem' hmem) (hw'.trans hw))
-
-end ExtraSteps
-
 local syntax "step_hw1" : tactic
 open Lean in
 macro_rules
@@ -220,11 +36,11 @@ macro_rules
     let nx := mkIdent `nx
     `(tactic|
       first
-      | (apply cpsH_push_w $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsH_dup_w $hs $hc $hst rfl $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsH_swap_w $hs $hc $hst rfl $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsH_binary_shift_w rfl rfl $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsH_binary_w rfl rfl $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw))
+      | (apply cpsHw_push $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsHw_dup $hs $hc $hst rfl $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsHw_swap $hs $hc $hst rfl $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsHw_binary_shift rfl rfl $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsHw_binary rfl rfl $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw))
 local macro "step_hw" : tactic => `(tactic| repeat step_hw1)
 
 /-! ### Bit-slice specification of fee updates in `slot0` -/
@@ -453,10 +269,10 @@ private theorem c136_spec {nd mid : Frame.Run.Node}
     | dest hop hpn hb hs' =>
       have hc' := (parentNext_context hpn).trans hc
       have hst' := (Burn.stack_eq hb).trans hst
-      have hm' := byteEq_of_eq' (Burn.memory_eq hb) hm
+      have hm' := byteEq_of_eq (Burn.memory_eq hb) hm
       have hw_dest : _ := Burn.world_eq hb
       refine SpineSegH.step_quiet (quietH_jump hop) hpn ?_
-      refine cpsH_sload_world hs' hc' hst' hm' fun nx hs hc hst hm _ => ?_
+      refine cpsHw_sload hs' hc' hst' hm' rfl fun nx hs hc hst hm _ => ?_
       step_h_all
       apply cpsH_branch hs hc hst hm
       · intro nx' hiz hs' hc' hst' hm'
@@ -773,19 +589,6 @@ theorem feeConfig_spine_outcome {F m : Frame.Run.Node} {key : V4.PoolKey} {kind 
 
 /-! ### Top-level bytecode proofs for `setProtocolFee` (`c224`) and `updateDynamicLPFee` (`c219`) -/
 
-private theorem keccak_poolPre_eq_poolBase (key : V4.PoolKey) :
-    keccakBytes (poolPre key) = (poolBase key).toU256 := by
-  unfold poolBase hashSlot
-  rw [show keccakN (poolPre key) = (keccakBytes (poolPre key)).toNat from rfl,
-    Nat.add_zero, Nat.mod_eq_of_lt (U256.toNat_lt (keccakBytes (poolPre key)))]
-  exact (toU256_toNat _).symm
-
-private theorem poolPre_of_keccak_eq (key : V4.PoolKey) :
-    (keccakBytes key.idPre).toBytes ++ (Bytes.toU256 [0x06]).toBytes = poolPre key := by
-  unfold poolPre PoolKey.id mapPre wordOf
-  rw [show keccakN key.idPre = (keccakBytes key.idPre).toNat from rfl, toU256_toNat,
-    show (6 : Nat) = (Bytes.toU256 [0x06]).toNat from rfl, toU256_toNat]
-
 private theorem protocolFee_bounds_of_lt {feeW : U256}
     (h24 : feeW &&& Nat.toU256 0xffffff = feeW)
     (hlt0 : U256.ltCheck (feeW &&& Bytes.toU256 [0x0f, 0xff]) (Bytes.toU256 [0x03, 0xe9]) &&&
@@ -979,10 +782,10 @@ private theorem c224_setProtocolFee_spine {nd : Frame.Run.Node} {ctx : CallConte
   have hm := hm136
   dsimp only [t_0f0f_c224] at hs
   have hw0 : mid3.start.state.world = mid3.start.state.world := rfl
-  refine cpsH_dest_w hs hc hst hm hw0 fun nx hs hc hst hm hw => ?_
-  refine cpsH_dup_w hs hc hst rfl hm hw fun nx hs hc hst hm hw => ?_
+  refine cpsHw_dest hs hc hst hm hw0 fun nx hs hc hst hm hw => ?_
+  refine cpsHw_dup hs hc hst rfl hm hw fun nx hs hc hst hm hw => ?_
   have hw_pre := hw
-  refine cpsH_sload_world hs hc hst hm fun nx hs hc hst hm hw_sl => ?_
+  refine cpsHw_sload hs hc hst hm rfl fun nx hs hc hst hm hw_sl => ?_
   have hw := hw_sl.trans hw
   step_hw
   refine cpsH_sstore hs hc hst hm ?_ fun nx hs hc hst hm => ?_
@@ -994,7 +797,7 @@ private theorem c224_setProtocolFee_spine {nd : Frame.Run.Node} {ctx : CallConte
       exact slot0FeeUpdated_protocol hf24 hfm0 hfm1
   · step_h_all
     refine cpsH_log (n := 2) (topics := [_, _]) hs hc hst rfl hm fun nx hs hc hst hm => ?_
-    exact cpsH_last_stop hs rfl
+    exact cpsH_last hs rfl
 
 private theorem c172_spec' {nd mid : Frame.Run.Node}
     {ctx : CallContext} {fee retAddr : U256} {rest : List U256} {mem : Memory}
@@ -1198,10 +1001,10 @@ private theorem c219_updateDynamicLPFee_spine {nd : Frame.Run.Node} {ctx : CallC
   have hm := hm136
   dsimp only [t_21d0_c35] at hs
   have hw0 : mid4.start.state.world = mid4.start.state.world := rfl
-  refine cpsH_dest_w hs hc hst hm hw0 fun nx hs hc hst hm hw => ?_
-  refine cpsH_dup_w hs hc hst rfl hm hw fun nx hs hc hst hm hw => ?_
+  refine cpsHw_dest hs hc hst hm hw0 fun nx hs hc hst hm hw => ?_
+  refine cpsHw_dup hs hc hst rfl hm hw fun nx hs hc hst hm hw => ?_
   have hw_pre := hw
-  refine cpsH_sload_world hs hc hst hm fun nx hs hc hst hm hw_sl => ?_
+  refine cpsHw_sload hs hc hst hm rfl fun nx hs hc hst hm hw_sl => ?_
   have hw := hw_sl.trans hw
   step_hw
   refine cpsH_sstore hs hc hst hm ?_ fun nx hs hc hst hm => ?_
@@ -1211,7 +1014,7 @@ private theorem c219_updateDynamicLPFee_spine {nd : Frame.Run.Node} {ctx : CallC
       dsimp only [List.tail_cons, List.set, List.headD]
       rw [hw, hw_pre, hc]
       exact slot0FeeUpdated_lp hfee_le
-  · exact cpsH_last_stop hs rfl
+  · exact cpsH_last hs rfl
 
 /-- Selector constant for `setProtocolFee(PoolKey,uint24)`. -/
 def selSetProtocolFee : Nat := selector ("setProtocolFee(" ++ keySig ++ ",uint24)")

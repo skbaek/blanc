@@ -1,4 +1,4 @@
-import Blanc.Lift.UniswapV4.PoolManager.DonateBeforePacket
+import Blanc.Lift.UniswapV4.PoolManager.DonateHookSite
 import Blanc.Lift.UniswapV4.PoolManager.DonateBodyGrowth
 import Blanc.Lift.UniswapV4.PoolManager.ClearDelta
 import Blanc.Lift.UniswapV4.PoolManager.HookBoundarySlice
@@ -587,9 +587,6 @@ section CpsC
 variable {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
   {O : NodeOb} {P : Frame.Run.Node → Prop} {Q : List Bytes → Frame.Run.Node → Prop}
   {H : List Bytes} {ctx : CallContext} {mem : Memory} {W : World} {out : Bytes} {sf : Frame.State}
-
-private theorem byteEq_of_eq {m₁ m₂ m₃ : Memory} (h : m₁ = m₂) (h' : m₂.ByteEq m₃) :
-    m₁.ByteEq m₃ := fun j => (congrArg (fun m => m.byteAt j) h).trans (h' j)
 
 private theorem byteEq_write_of_eq {m₁ m₂ m₃ : Memory} {k : Nat} {bs : Bytes}
     (h : m₁ = m₂.write k bs) (h' : m₂.ByteEq m₃) :
@@ -1193,37 +1190,6 @@ private theorem cpsC_callNext_ret [BackwardNoCF P] {kIdx : Nat}
       fun hend => BackwardNoCF.step (noCF_of_jump hop) hpn
         (BackwardNoCF.chain (hc.2.2 mid rfl) (hnext.2.1 hend)),
       fun m hm => .step (noCF_of_jump hop) hpn ((hc.2.2 mid rfl).join (hnext.2.2 m hm))⟩
-
-private theorem cpsC_callNext_quiet [BackwardNoCF P] {kIdx : Nat} {d : U256} {rest : List U256}
-    (hmk : donateQuietMask.getD kIdx false = true)
-    (hs : SFunc.RunSpine cert nd (.callNext kIdx f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = d :: rest) (hmem : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = W) (hfin : nd.exit = .ok (.finished out sf))
-    (hcont : ∀ mid e, cert.entries[kIdx]? = some e →
-      (∃ S1, S1.length = e.rets ∧ mid.start.state.stack = S1 ++ rest.drop e.frame.length) →
-      mid.start.context = ctx → mid.start.state.world = W → mid.exit = .ok (.finished out sf) →
-      SFunc.RunSpine cert mid f endN → SpineC O P Q H mid endN) :
-    SpineC O P Q H nd endN := by
-  apply cpsC_callNext_ret (Qk := fun Hm _ mid => Hm = H ∧ mid.start.state.world = W)
-    hs hctx hst hmem hw hfin
-  · intro nx g endK hg hs' _ _ _ hnw hex
-    cases endK with
-    | none =>
-      exact False.elim (SFunc.RunSpine.noCallFin_halt_false donateQuiet_noCallFin_ok hs'
-        (entry_noCallFin_of_mask donateQuiet_noCallFin_ok hmk hg) hex)
-    | some mid =>
-      exact ⟨cpsH_quiet_entry donateQuiet_quiet_ok hmk hg hs' (fun _ hm => by
-          obtain ⟨rfl⟩ := Option.some.inj hm
-          exact ⟨rfl, (hs'.world_eq_of_entry donateQuiet_noWorld_ok hmk hg).trans hnw⟩),
-        (fun h => by cases h),
-        (fun m hm => by
-          obtain ⟨rfl⟩ := Option.some.inj hm
-          exact SFunc.RunSpine.noCallFin_of_tree donateQuiet_noCallFin_ok hs'
-            (entry_noCallFin_of_mask donateQuiet_noCallFin_ok hmk hg))⟩
-  · intro _ mid Hm e he _ _ _ hstk hmctx hq hmexit hs2
-    obtain ⟨hHm, hmw⟩ := hq
-    subst hHm
-    exact hcont mid e he hstk hmctx hmw hmexit hs2
 
 private theorem cpsC_callNext_quiet_noMem [BackwardNoCF P] {kIdx : Nat} {d : U256}
     {rest : List U256}
@@ -2362,22 +2328,6 @@ private theorem push_rd {ctx : CallContext} {s s' : Frame.State} {bs : Bytes} {h
     exact hrd
   | callDone _ h => exact absurd h ofHalt_ne_spawn
   | callRan _ h => exact absurd h ofHalt_ne_spawn
-
-private theorem cpsC_gas [BackwardNoCF P] {st : List U256}
-    (hs : SFunc.RunSpine cert nd (.next (.plain .gas) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = st) (hmem : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = W) (hfin : nd.exit = .ok (.finished out sf))
-    (k : ∀ nx g, SFunc.RunSpine cert nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = g :: st → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → nx.exit = .ok (.finished out sf) → SpineC O P Q H nx endN) :
-    SpineC O P Q H nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hm', hw'⟩ := step_gas hrun
-    have hce := Blanc.Lift.parentNext_context hpn
-    rw [hst] at hst'
-    exact cpsC_step_next hop (fun _ hc => by cases hc) rfl hpn
-      (k _ _ hs' (hce.1.trans hctx) hst' (byteEq_of_eq hm' hmem) (hw'.trans hw) (hce.2.trans hfin))
 
 private theorem cpsC_push_rd [BackwardNoCF P] {bs : Bytes} {hb : bs.length ≤ 32} {st : List U256}
     (hs : SFunc.RunSpine cert nd (.next (.push bs hb) f) endN) (hctx : nd.start.context = ctx)

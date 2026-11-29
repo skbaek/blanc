@@ -132,6 +132,7 @@ import Blanc.Lift.CodeStarts
 import Blanc.Lift.CreationCollision
 import Blanc.Lift.CreationSettle
 import Blanc.Lift.FrameBridge
+import Blanc.Lift.FullMathWord
 import Blanc.Lift.MemFacts
 import Blanc.Lift.NodeKinds
 import Blanc.Lift.Sound
@@ -181,7 +182,6 @@ import Blanc.Lift.UniswapV4.PoolManager.ConfigStore
 import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
 import Blanc.Lift.UniswapV4.PoolManager.DispatchEntry
 import Blanc.Lift.UniswapV4.PoolManager.DispatchSpine
-import Blanc.Lift.UniswapV4.PoolManager.DonateBeforePacket
 import Blanc.Lift.UniswapV4.PoolManager.DonateBodyGrowth
 import Blanc.Lift.UniswapV4.PoolManager.DonateEntry
 import Blanc.Lift.UniswapV4.PoolManager.DonateHookSite
@@ -203,7 +203,10 @@ import Blanc.Lift.UniswapV4.PoolManager.Lift
 import Blanc.Lift.UniswapV4.PoolManager.LockFlag
 import Blanc.Lift.UniswapV4.PoolManager.ManagerKeys
 import Blanc.Lift.UniswapV4.PoolManager.ManagerOps
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityEntry
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHook
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityTicks
 import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSlice
 import Blanc.Lift.UniswapV4.PoolManager.SettleEntry
 import Blanc.Lift.UniswapV4.PoolManager.SettleFunding

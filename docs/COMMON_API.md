@@ -5919,6 +5919,14 @@ every shared module with its own summary and the branches that cite it.
   bridges (`toNat_eq_toInt_of_nonneg`, `toNat_ge_of_toInt_neg`, `toNat_lt_of_toInt_nonneg`,
   `toInt_toNat_of_nonneg`), `bmod128_bounds`/`bmod256_add`, and the lowest set bit `x & (0 - x)`
   (`toNat_and_zero_sub`) and low-bit mask (`toNat_and_lowMask`).
+- [`Blanc/Lift/FullMathWord.lean`](../Blanc/Lift/FullMathWord.lean): Solidity's 512-bit
+  `FullMath.mulDiv` on words, for any contract whose bytecode inlines it. `mul512_hi` (the product's
+  high word through `mulmod(a, b, maxU256)`), `sub512_rem`, `toNat_or_disjoint` (`OR` of
+  bit-disjoint words is `+`), the Newton-Hensel inverse `newton6`/`mul_newton6_eq_one`,
+  `mulDiv_word_formula` (the whole algorithm computes `⌊a·b/d⌋`), its constant-folded form for a
+  fixed divisor `mulDiv_shift_formula` (shifts by `k`, `256 - k` and a literal inverse, folding facts
+  by `decide`), and the bridges `mulDiv_eq_of_hi`/`mulDiv_fast_of_p1_zero` to
+  `Blanc.CL.FullMath.mulDiv`.
 
 #### C9.5. I need hashed storage slots, write locality or demanded zero cells
 
@@ -6078,7 +6086,11 @@ every shared module with its own summary and the branches that cite it.
   preimage `(mem.read i sz).1`. Quiet trees (`SFunc.quietH`/`entriesQuietH` by `decide +kernel`:
   no store, call or hash, halting only by `REVERT`) meet every obligation without moving `H`
   (`SFunc.RunSpine.hist_of_quiet`, `cpsH_quiet`, `cpsH_callNext` for a quiet callee with its
-  `SpineSeg` return facts). `NodeOb.hashedBefore p` (`p` hashed before every call and finish),
+  `SpineSeg` return facts). The same steps carrying the frame's world (`nd.start.state.world = w0`
+  at the step and in the continuation) are `cpsHw_*`; `cpsHw_sload` reads the stored word from `w0`,
+  and `cpsHw_callNext_keep` crosses a quiet callee also checked by `entriesNoWorldWrite`. `cpsH_sstore`
+  (with `O.sstore`), `cpsH_log`, `cpsH_gas` and `cpsH_last` (a halting leaf, with `O.finish`) complete
+  the step set; `byteEq_of_eq` rewrites a `ByteEq`'s left memory along an equality. `NodeOb.hashedBefore p` (`p` hashed before every call and finish),
   `SpineHist.hashed_before_callOrFinish`; `revert_not_finish`.
   `SFunc.internalOnly` checks that a lifted function and its declared callees can only return or revert
   and cannot call out. `SFunc.RunSpine.return_before_boundary` proves that an actual call or finish

@@ -438,23 +438,4 @@ theorem donate_body_checked_delta {T : Frame.Run.Node} {ctx : CallContext} {s : 
     step_runp_all
     exact runp_last_revert_fin hs
 
-/-- On a finishing donation, the guarded body checks a positive liquidity and both amount
-bounds, computes its growth, and hands control to the actual post-write entry. -/
-theorem donate_body_checked {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
-    {x₀ x₁ x₂ x₃ x₄ a₁ a₀ x₅ base x₆ x₇ : U256} {rest : List U256}
-    {mem : Memory} {W : World} {o : Outcome} {Q : Bytes → Frame.State → Prop}
-    (hs : SFunc.RunP (StepIn T) cert.prog ctx s t_27cf_c37 o)
-    (hst : s.stack = x₀ :: x₁ :: x₂ :: x₃ :: x₄ :: a₁ :: a₀ :: x₅ :: base ::
-      x₆ :: x₇ :: rest) (hm : s.memory.ByteEq mem) (hw : s.world = W)
-    (k : ∀ s' d₀ d₁ delta, SFunc.RunP (StepIn T) cert.prog ctx s' t_282c_c39 o →
-      s'.stack = d₀ :: d₁ :: x₆ :: x₂ :: x₃ :: x₄ :: a₁ :: a₀ :: x₅ :: delta ::
-        Bytes.toU256 [0x20] :: x₇ :: rest →
-      s'.memory.ByteEq mem →
-      let L := (sget W ctx.recipient (base + 3)).and mask128W
-      L ≠ 0 → a₀.toNat < 2 ^ 127 → a₁.toNat < 2 ^ 127 →
-      DonationGrowth ctx.recipient base a₀ a₁ L W s'.world → FinishedPred Q o) :
-    FinishedPred Q o :=
-  donate_body_checked_delta hs hst hm hw fun s' d₀ d₁ hs' hst' hm' hL ha₀ ha₁ hg =>
-    k s' d₀ d₁ _ hs' hst' hm' hL ha₀ ha₁ hg
-
 end Blanc.Lift.UniswapV4.PoolManager

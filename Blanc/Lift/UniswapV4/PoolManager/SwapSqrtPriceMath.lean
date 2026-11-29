@@ -13,6 +13,7 @@ Proves the bytecode specifications of the `SqrtPriceMath` entries carried by `It
 namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift Blanc.Lift.WordBits Jaune.WordRepresentation Blanc.CL.SqrtPriceMath
+  Blanc.Lift.FullMathWord
 
 /-! ### Shared word constants and arithmetic lemmas -/
 
@@ -186,6 +187,8 @@ def c201Spec : Prop :=
   EntryRule2 t_5810_c201 (fun _ _ => True) fun x y r =>
     Blanc.CL.FullMath.mulDiv x.toNat y.toNat q96 = some r.toNat
 
+/-- `c201`'s constant-folded `mulDiv(x, y, Q96)`: `mulDiv_shift_formula` at `Q96 = 2^96`, whose
+odd part `1` has inverse `1`. -/
 private theorem mulDiv_q96_formula (a b : U256)
     (hlt : a.toNat * b.toNat / 2 ^ 256 < 2 ^ 96) :
     let p0 := a * b
@@ -196,49 +199,13 @@ private theorem mulDiv_q96_formula (a b : U256)
     (U256.or (p0' >>> (Bytes.toU256 [96]).toNat) (p1' <<< (Bytes.toU256 [160]).toNat)).toNat =
       a.toNat * b.toNat / q96 := by
   intro p0 p1 rem p1' p0'
-  have hsub := sub512_rem a b q96W q96W_ne_zero (by rw [q96W_toNat]; exact hlt)
-  dsimp only at hsub
-  change p1'.toNat * 2 ^ 256 + p0'.toNat = q96W.toNat * (a.toNat * b.toNat / q96W.toNat) at hsub
-  have hsh96 : (p0' >>> (Bytes.toU256 [96]).toNat).toNat = p0'.toNat / 2 ^ 96 := by
-    rw [U256.toNat_shiftRight, show (Bytes.toU256 [96]).toNat = 96 by decide, Nat.shiftRight_eq_div_pow]
-  have hsh160 : (p1' <<< (Bytes.toU256 [160]).toNat).toNat = (p1'.toNat * 2 ^ 160) % 2 ^ 256 := by
-    rw [U256.toNat_shiftLeft, show (Bytes.toU256 [160]).toNat = 160 by decide, Nat.shiftLeft_eq]
-  have hp1'_lt : p1'.toNat < 2 ^ 96 := by
-    have hmul_le : q96W.toNat * (a.toNat * b.toNat / q96W.toNat) ≤ a.toNat * b.toNat := by
-      rw [q96W_toNat, show q96 = 2 ^ 96 from rfl]
-      exact Nat.mul_div_le _ _
-    have hp1'_le : p1'.toNat ≤ a.toNat * b.toNat / 2 ^ 256 := by
-      rw [Nat.le_div_iff_mul_le (Nat.two_pow_pos 256)]
-      omega
-    omega
-  have hsh160_lt : p1'.toNat * 2 ^ 160 < 2 ^ 256 := by
-    have : (2 ^ 96 : Nat) * 2 ^ 160 = 2 ^ 256 := by decide
-    omega
-  rw [Nat.mod_eq_of_lt hsh160_lt] at hsh160
-  have ha_lt : (p0' >>> (Bytes.toU256 [96]).toNat).toNat < 2 ^ 160 := by
-    rw [hsh96, Nat.div_lt_iff_lt_mul (Nat.two_pow_pos 96)]
-    have := U256.toNat_lt p0'
-    have : (2 ^ 160 : Nat) * 2 ^ 96 = 2 ^ 256 := by decide
-    omega
-  have hd_dvd : 2 ^ 160 ∣ (p1' <<< (Bytes.toU256 [160]).toNat).toNat := by
-    rw [hsh160]
-    exact dvd_mul_left _ _
-  have h256 : (2 ^ 256 : Nat) = 2 ^ 160 * 2 ^ 96 := by decide
-  rw [toNat_or_disjoint ha_lt hd_dvd, hsh96, hsh160]
-  rw [q96W_toNat, show q96 = 2 ^ 96 from rfl] at hsub
-  have hdvd96 : 2 ^ 96 ∣ p0'.toNat := by
-    have hd1 : 2 ^ 96 ∣ p1'.toNat * 2 ^ 256 + p0'.toNat := by
-      rw [hsub]; exact dvd_mul_right _ _
-    have hd2 : 2 ^ 96 ∣ p1'.toNat * 2 ^ 256 := by
-      rw [h256, ← Nat.mul_assoc]; exact dvd_mul_left _ _
-    exact (Nat.dvd_add_right hd2).mp hd1
-  obtain ⟨r, hr⟩ := hdvd96
-  have h256' : p1'.toNat * 2 ^ 256 = (p1'.toNat * 2 ^ 160) * 2 ^ 96 := by
-    rw [h256, Nat.mul_assoc]
-  rw [h256', hr, Nat.mul_comm (2 ^ 96) r, ← Nat.add_mul, Nat.mul_comm (2 ^ 96) _] at hsub
-  change p0'.toNat / 2 ^ 96 + p1'.toNat * 2 ^ 160 = _
-  rw [hr, Nat.mul_div_cancel_left r (Nat.two_pow_pos 96), show q96 = 2 ^ 96 from rfl, Nat.add_comm]
-  exact Nat.mul_right_cancel (Nat.two_pow_pos 96) hsub
+  have h := mulDiv_shift_formula a b q96W 1 96 q96W_ne_zero (by decide) (by decide) (by decide)
+    (by decide) (by decide +kernel) (by rw [q96W_toNat]; exact hlt)
+  dsimp only at h
+  rw [U256.toNat_mul, show (1 : U256).toNat = 1 by decide, Nat.mul_one, Nat.lowBits_eq,
+    Nat.mod_eq_of_lt (U256.toNat_lt _), q96W_toNat] at h
+  rw [show (Bytes.toU256 [96]).toNat = 96 by decide, show (Bytes.toU256 [160]).toNat = 256 - 96 by decide]
+  exact h
 
 theorem c201_spec : c201Spec := by
   intro nd endN P x y retA rest mem _ hs hst hm
