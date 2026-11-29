@@ -84,6 +84,7 @@ import Blanc.Chain.HashPremise
 import Blanc.Chain.History
 import Blanc.Chain.HistoryFrames
 import Blanc.Chain.MessageTransient
+import Blanc.Chain.NodeKindFacts
 import Blanc.Chain.PointPairs
 import Blanc.Chain.Recipients
 import Blanc.Chain.RecipientsFacts
@@ -318,6 +319,7 @@ import Blanc.Uniswap.V4.Proof.ClaimPermissionAccounting
 import Blanc.Uniswap.V4.Proof.ClaimPermissionSeparation
 import Blanc.Uniswap.V4.Proof.ClaimPermissionSlot
 import Blanc.Uniswap.V4.Proof.ClaimTransferBook
+import Blanc.Uniswap.V4.Proof.DeltaPosting
 import Blanc.Uniswap.V4.Proof.DonateReadback
 import Blanc.Uniswap.V4.Proof.EtherNextHistory
 import Blanc.Uniswap.V4.Proof.EtherNextInner
@@ -405,6 +407,7 @@ import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingGetter
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingGetterRule
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingSpine
 import Blanc.Uniswap.V4.Proof.SegmentSettleCredit
+import Blanc.Uniswap.V4.Proof.SegmentStart
 import Blanc.Uniswap.V4.Proof.SegmentSync
 import Blanc.Uniswap.V4.Proof.SegmentSyncDeployed
 import Blanc.Uniswap.V4.Proof.SegmentSyncToken

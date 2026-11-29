@@ -1,6 +1,7 @@
 import Blanc.Lift.UniswapV4.PoolManager.ClearSpine
 import Blanc.Uniswap.V4.Proof.SegmentClear
 import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
+import Blanc.Uniswap.V4.Proof.SegmentStart
 
 /-! The deployed clear selector satisfies the accounting law on the actual checked segment. -/
 
@@ -23,15 +24,6 @@ private theorem clear_read_selector {F : Frame.Run.Node}
       Nat.toU256 0x80f0b44c :=
   selector
 
-private theorem clear_raw_finished {F : Frame.Run.Node} (finished : Frame.rawFinished F.exit = true) :
-    ∃ out st, F.exit = .ok (.finished out st) := by
-  cases h : F.exit with
-  | error f => rw [h] at finished; cases finished
-  | ok e =>
-    cases e with
-    | finished out st => exact ⟨out, st, rfl⟩
-    | reverted | halted => rw [h] at finished; cases finished
-
 /-- The actual dispatcher and body show that no segment can start at or resume from a call,
 and that every finishing node is a STOP preceded by the caller's delta hash. -/
 theorem clear_frame_spine {F : Frame.Run.Node} (frame : ManagerFrame F)
@@ -39,7 +31,7 @@ theorem clear_frame_spine {F : Frame.Run.Node} (frame : ManagerFrame F)
     (selector : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> 224 = Nat.toU256 0x80f0b44c) :
     SpineHist (clearNodeOb (deltaPre F.start.context.caller (clearCurrency F.start.context))) [] F := by
   have hsel := clear_read_selector selector
-  obtain ⟨out, st, raw⟩ := clear_raw_finished finished
+  obtain ⟨out, st, raw⟩ := rawFinished_form finished
   rcases F with ⟨r, exit, t⟩
   dsimp only at raw
   subst exit
@@ -174,23 +166,7 @@ theorem segment_clear {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {S
     cases c : IsCallNode w
     · rfl
     · exact (h.2.2.1 c).elim
-  have entry : prev = none ∧ n = F := by
-    rcases start with atEntry | ⟨c, _, member, ran, _⟩ | ⟨_, member, done⟩
-    · exact atEntry
-    · have nc := noCall c member
-      unfold IsRanCall at ran
-      split at ran
-      · rename_i hh
-        simp only [IsCallNode, hh, Frame.Run.Head.spawned?, Option.isSome_some] at nc
-        cases nc
-      · cases ran
-    · have nc := noCall n member
-      unfold IsDoneCall at done
-      split at done
-      · rename_i hh
-        simp only [IsCallNode, hh, Frame.Run.Head.spawned?, Option.isSome_some] at nc
-        cases nc
-      · cases done
+  have entry : prev = none ∧ n = F := segStartDone_of_no_call noCall start
   obtain ⟨hp, hn⟩ := entry
   subst prev
   subst n
@@ -215,7 +191,7 @@ theorem segment_clear {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {S
       (by unfold countSlot stringSlot; exact Nat.mod_lt _ (by decide))] at e
     exact clear_delta_ne_const apart written
       (List.mem_map_of_mem (by decide : "NonzeroDeltaCount" ∈ ["Unlocked", "NonzeroDeltaCount", "Currency", "ReservesOf"])) e
-  obtain ⟨out, st, raw⟩ := clear_raw_finished finished
+  obtain ⟨out, st, raw⟩ := rawFinished_form finished
   obtain ⟨_, same, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F m).mpr finish.1
   have hstop := clear_stop_state hop (same.trans raw)
   have enough := (manager_frame_dispatch frame finished size).1

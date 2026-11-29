@@ -2827,6 +2827,11 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   survives an append whose seam is related (`adjacentPairs_append`) and holds of a one-element
   list (`adjacentPairs_singleton`). The trace edge predicates `OuterPairs` and `EtherOuterPairs`
   are instances; state a new per-edge predicate in this index form and reuse the two lemmas.
+- [`Blanc/Chain/NodeKindFacts.lean`](../Blanc/Chain/NodeKindFacts.lean): a raw exit that
+  finished is `.finished` with its output and state (`rawFinished_form`; `rawFinished_ok` in
+  `ScanFramesFacts.lean` gives only `.ok`), a call that finished at entry is a call node
+  (`isDoneCall_isCall`, beside `isRanCall_isCallNode` in `SpineBridgeFacts.lean`), and a node that
+  spawns nothing is not a call node (`isCallNode_false_of_nodeSpawn_none`).
 - [`Blanc/Chain/SpineBridgeFacts.lean`](../Blanc/Chain/SpineBridgeFacts.lean): their proofs,
   `spine_in_events`, `place_in_root`, `spine_bridge` and `segment_bridge` (a segment's places are
   its spine nodes' visits, its end worlds are `nodeWorld`, and a contract's frames hash

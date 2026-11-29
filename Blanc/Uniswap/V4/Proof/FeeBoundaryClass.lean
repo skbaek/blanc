@@ -2,6 +2,7 @@ import Blanc.Uniswap.V4.Proof.FeeHopReduction
 import Blanc.Uniswap.V4.Proof.SolvencyStepAssembly
 import Blanc.Uniswap.V4.Proof.SolvencyUndo
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
+import Blanc.Chain.NodeKindFacts
 
 /-! The ordinary history boundaries are exactly the kept places outside strict manager segments. -/
 
@@ -30,10 +31,6 @@ theorem finish_flag (v : Frame.Run.Visit) : FinishedHalt v ↔ IsFinishNode v.no
   | next | callDone | callRan | callDoneEnd | callRanEnd =>
     exact ⟨False.elim, fun h => by cases h⟩
 
-private theorem done_is_call {n : Frame.Run.Node} (hd : IsDoneCall n = true) : IsCallNode n = true := by
-  rcases n with ⟨r, o, t⟩
-  cases t <;> first | rfl | cases hd
-
 private theorem manager_spine_named_inside {hist : History} {entry j : hist.Place} {v : Frame.Run.Visit}
     {i k d : Nat}
     (hmanager : ManagerFrame v.node) (hv : (hist.pt entry).visit = some v) (hs : v.frameStart = true)
@@ -59,7 +56,7 @@ private theorem manager_spine_named_inside {hist : History} {entry j : hist.Plac
         have hsucc := spine_next v.node.run (l - 1) prev n hp hn'
         have noCall := Blanc.Lift.UniswapV4.PoolManager.managerFrame_resume_not_call
           hmanager prev (List.mem_of_getElem? hp) (isRanCall_isCallNode hran).1 n hsucc
-        rw [done_is_call hdone] at noCall
+        rw [isDoneCall_isCall hdone] at noCall
         cases noCall
       · exact (Nat.lt_irrefl _ hbefore).elim
   let w := spineVisit n v.path v.kept true v.enclosing l
@@ -168,7 +165,7 @@ private theorem startOff_lt_of_resumes {F n : Frame.Run.Node} {i d : Nat}
     omega
   · have eq := Option.some.inj (hcur.symm.trans hn)
     subst cur
-    rw [done_is_call hdone] at hq
+    rw [isDoneCall_isCall hdone] at hq
     cases hq
 
 private theorem spine_offsets_strict {r : Frame.Running} {out : Except Fault Frame.Exit}

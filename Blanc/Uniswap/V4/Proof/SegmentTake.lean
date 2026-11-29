@@ -1,7 +1,8 @@
 import Blanc.Lift.UniswapV4.PoolManager.TakeEntry
 import Blanc.Uniswap.V4.Proof.SegmentClear
-import Blanc.Uniswap.V4.Proof.SegmentDonate
+import Blanc.Uniswap.V4.Proof.DeltaPosting
 import Blanc.Uniswap.V4.Proof.SegmentCollectProtocolFees
+import Blanc.Uniswap.V4.Proof.SegmentStart
 
 /-! Segment accounting after a public withdrawal's external transfer. -/
 
@@ -19,12 +20,7 @@ theorem take_resumed_segment {F n m : Frame.Run.Node} {prev : Option Frame.Run.N
     (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n)) (related : RelOn S (nodeWorldN n) G) :
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
-  obtain ⟨out, sf, raw⟩ : ∃ out sf, F.exit = .ok (.finished out sf) := by
-    obtain ⟨e, eq⟩ := rawFinished_ok fin
-    rw [eq] at fin
-    cases e with
-    | finished out sf => exact ⟨out, sf, eq⟩
-    | reverted | halted => cases fin
+  obtain ⟨out, sf, raw⟩ := rawFinished_form fin
   obtain ⟨site, resumed, prefixPath, next, tail⟩ := manager_take_call_path frame raw sized entry
   obtain ⟨_, physical, member, call, _, sp, spawn, _, _, _, native, token⟩ :=
     manager_take_message frame raw sized entry
@@ -38,14 +34,11 @@ theorem take_resumed_segment {F n m : Frame.Run.Node} {prev : Option Frame.Run.N
     · exact Or.inr (token zero).2.2.1
   have post (nx : Frame.Run.Node) (hn : site.parentNext = some nx) : PostCallQuiet nx :=
     (Option.some.inj (next.symm.trans hn)) ▸ tail
-  rcases start with ⟨noPrev, _⟩ | ⟨c, rfl, inFrame, ran, after⟩ | ⟨rfl, inFrame, done⟩
+  rcases segStartDone_of_one_call (fun _ inFrame called => transfer_only_call prefixPath next tail inFrame called)
+    start with ⟨noPrev, _⟩ | ⟨rfl, _, after⟩ | ⟨rfl, rfl, done⟩
   · exact (previous noPrev).elim
-  · have same := transfer_only_call prefixPath next tail inFrame (isRanCall_isCallNode ran).1
-    subst c
-    exact quiet_resumed_segment post (Or.inr after) finish code fresh parse related (fun c => (pend c).ge)
-  · have same := transfer_only_call prefixPath next tail inFrame (isDoneCall_isCall done)
-    subst n
-    exact quiet_resumed_segment post (Or.inl ⟨rfl, done⟩) finish code fresh parse related (fun c => (pend c).ge)
+  · exact quiet_resumed_segment post (Or.inr after) finish code fresh parse related (fun c => (pend c).ge)
+  · exact quiet_resumed_segment post (Or.inl ⟨rfl, done⟩) finish code fresh parse related (fun c => (pend c).ge)
 
 /-- The debit at entry pays for the transfer opened at the end of the segment. -/
 private theorem take_entry_segment {F m : Frame.Run.Node} {S : List Bytes} {G : Ghost}
@@ -64,7 +57,7 @@ private theorem take_entry_segment {F m : Frame.Run.Node} {S : List Bytes} {G : 
   have persistent (k : Nat) : sload manager (nodeWorldN m) k = sload manager (nodeWorldN F) k := by
     unfold sload
     rw [step.state]
-  have keeps := donateTStoreStep_const_eq apart member step
+  have keeps := deltaPosting_const_eq apart member step
   have hs : syncedCurrency (nodeWorldN m) = syncedCurrency (nodeWorldN F) :=
     congrArg wordAddr (keeps "Currency" (Or.inr (Or.inl rfl)))
   have unlocked' : Unlocked (nodeWorldN m) := by
@@ -73,10 +66,10 @@ private theorem take_entry_segment {F m : Frame.Run.Node} {S : List Bytes} {G : 
     exact unlocked
   refine ⟨_, relOn_sload persistent rel, ⟨?_, fun _ _ h => Or.inl ⟨hs.symm.trans h,
     keeps "ReservesOf" (Or.inr (Or.inr rfl))⟩, fun h => (unlocked h).elim, fun _ h => (unlocked' h).elim,
-    fun _ _ => unlocked', ?_, fun k hk ha => ⟨persistent k, donateTStoreStep_frame member step hk ha⟩,
+    fun _ _ => unlocked', ?_, fun k hk ha => ⟨persistent k, deltaPosting_frame member step hk ha⟩,
     fun k _ _ => persistent k⟩⟩
   · intro c
-    have diff := donateTStoreStep_deltaSum apart small member step c
+    have diff := deltaPosting_deltaSum apart small member step c
     have changeBook : book (S ++ segPreN F m) (nodeWorldN m) (extendGhost S G) c =
         book S (nodeWorldN F) G c - (if cur = c then (amt.toNat : ℚ) else 0) := by
       rw [← extend c]
@@ -96,7 +89,7 @@ private theorem take_entry_segment {F m : Frame.Run.Node} {S : List Bytes} {G : 
   · have fresh' : FreshIn S (S ++ segPreN F m) (nodeWorldN F) := fun x hx old =>
       fresh x ((List.mem_append.mp hx).resolve_left old) old
     rw [← nonzeroDeltas_extend (fun x hx => List.mem_append_left (segPreN F m) hx) fresh']
-    exact donateTStoreStep_count apart member step
+    exact deltaPosting_count apart member step
 
 /-- Every segment of the deployed manager's public withdrawal obeys the accounting rule. -/
 theorem segmentRulesAt_take {F : Frame.Run.Node}
@@ -111,12 +104,7 @@ theorem segmentRulesAt_take {F : Frame.Run.Node}
     · cases h
     · cases h
   subst n
-  obtain ⟨out, sf, raw⟩ : ∃ out sf, F.exit = .ok (.finished out sf) := by
-    obtain ⟨e, eq⟩ := rawFinished_ok fin
-    rw [eq] at fin
-    cases e with
-    | finished out sf => exact ⟨out, sf, eq⟩
-    | reverted | halted => cases fin
+  obtain ⟨out, sf, raw⟩ := rawFinished_form fin
   obtain ⟨site, resumed, path, next, tail⟩ := manager_take_call_path frame raw sized entry
   obtain ⟨transfer, ⟨physical, mem, call, world, sp, spawn, kind, _, _, native, token⟩, written, accounting⟩ :=
     manager_take_posting frame raw sized entry
@@ -138,7 +126,7 @@ theorem segmentRulesAt_take {F : Frame.Run.Node}
     List.mem_append_right _ (written site mem (by rw [call, Bool.true_or]) nz)
   have distinct (nz : 0 - amt ≠ 0) : deltaSlotU256 F.start.context.caller.toU256 tok ≠ countSlotU256 := by
     intro eq
-    rw [← canonical, deltaSlotU256_eq, Blanc.V4.Proof.countSlotU256_eq] at eq
+    rw [← canonical, deltaSlotU256_eq, countSlotU256_eq] at eq
     have slots := congrArg U256.toNat eq
     rw [U256.toNat_toU256_of_lt (hashSlot_lt _ _),
       U256.toNat_toU256_of_lt (by unfold countSlot stringSlot; exact Nat.mod_lt _ (by decide))] at slots

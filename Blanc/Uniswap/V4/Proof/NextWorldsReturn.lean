@@ -39,7 +39,7 @@ theorem history_committed_return {hist : History} {a b : hist.Place} (adj : b.va
     have eq := (pt ▸ restored : (eventPoint bn c o (.exit w)).1.restored = false)
     rw [ret.2.2.2.1] at eq
     simpa only [Bool.not_eq_false'] using eq
-  obtain ⟨out, state, hraw⟩ := Owed.rawFinished_form (Frame.raw_commits_of_settlementCommits cm)
+  obtain ⟨out, state, hraw⟩ := rawFinished_form (Frame.raw_commits_of_settlementCommits cm)
   rw [hraw] at cm head exit pre
   have fin : Frame.rawFinished node.exit = true := by rw [exit]; rfl
   obtain ⟨ev, ⟨childPre, last⟩, _, shape, lastFrames⟩ :=

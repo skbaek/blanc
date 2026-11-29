@@ -1032,6 +1032,7 @@ SHARED += [
     "Chain.SpineBridgeFacts",
     "Chain.SpineNodes",
     "Chain.AdjacentPairs",
+    "Chain.NodeKindFacts",
     "Chain.TokenPremise",
 ]
 
@@ -1293,6 +1294,8 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.SegmentGetterGroupWorld",
     "Uniswap.V4.Proof.DonateReadback",
     "Uniswap.V4.Proof.SegmentEndFacts",
+    "Uniswap.V4.Proof.SegmentStart",
+    "Uniswap.V4.Proof.DeltaPosting",
     "Uniswap.V4.Proof.EtherNextOuter",
     "Uniswap.V4.Proof.EtherNextInner",
     "Uniswap.V4.Proof.EtherNextHistory",

@@ -2,6 +2,7 @@ import Blanc.Lift.UniswapV4.PoolManager.FeeConfigSpine
 import Blanc.Lift.UniswapV4.PoolManager.DispatchCoverage
 import Blanc.Uniswap.V4.Proof.SegmentPlainStorage
 import Blanc.CL.Model.OpsWF
+import Blanc.Uniswap.V4.Proof.SegmentStart
 
 /-! Accounting for `setProtocolFee(PoolKey,uint24)` and `updateDynamicLPFee(PoolKey,uint24)`. -/
 
@@ -292,12 +293,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
       if kind = .protocol then selSetProtocolFee else selUpdateDynamicLPFee) :
     SegmentRulesAt F := by
   intro S prev n m G frame finished _ size start finish _ _ code apart fresh parse related
-  obtain ⟨out, st, raw⟩ : ∃ out st, F.exit = .ok (.finished out st) := by
-    obtain ⟨e, he⟩ := rawFinished_ok finished
-    rw [he] at finished
-    cases e with
-    | finished out st => exact ⟨out, st, he⟩
-    | reverted | halted => cases finished
+  obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hrec : F.start.context.recipient = manager := feeConfig_runsAs_recipient frame.runsAs
   let key : PoolKey := calldataKey F.start.context.calldata 0
   let fee : Nat := (Blanc.Lift.UniswapV4.PoolManager.calldataWord F.start.context.calldata 0xa4).toNat
@@ -309,17 +305,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
         (by simpa only [reduceCtorEq, ↓reduceIte] using hsel)
   have noCall : ∀ w ∈ Frame.Run.spine F.run, IsCallNode w = false := fun w hw =>
     Bool.eq_false_iff.mpr (hist.mem hw).choose_spec.2.2.2.1
-  have hstart : prev = none ∧ n = F := by
-    rcases start with start | ⟨c, _, hm, h, _⟩ | ⟨_, hm, h⟩
-    · exact start
-    · have hn := noCall c hm
-      unfold IsRanCall IsCallNode at *
-      cases hh : c.head <;> simp only [hh, Frame.Run.Head.spawned?, Option.isSome_some, Bool.false_eq_true,
-        Bool.true_eq_false] at h hn
-    · have hn := noCall n hm
-      unfold IsDoneCall IsCallNode at *
-      cases hh : n.head <;> simp only [hh, Frame.Run.Head.spawned?, Option.isSome_some, Bool.false_eq_true,
-        Bool.true_eq_false] at h hn
+  have hstart : prev = none ∧ n = F := segStartDone_of_no_call noCall start
   obtain ⟨hp, hn⟩ := hstart
   subst prev
   subst n

@@ -18,7 +18,7 @@ private theorem finish_of_kept_halt {hist : History} {a : hist.Place} {v : Frame
     rintro ⟨r, e, t⟩ hh
     cases t <;> cases hh <;> rfl
   rw [eq v.node head] at finish
-  obtain ⟨o, st, rfl⟩ := Owed.rawFinished_form finish
+  obtain ⟨o, st, rfl⟩ := rawFinished_form finish
   unfold IsFinishNode
   rw [head]
 

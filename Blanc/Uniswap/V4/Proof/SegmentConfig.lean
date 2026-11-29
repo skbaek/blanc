@@ -1,34 +1,12 @@
 import Blanc.Lift.UniswapV4.PoolManager.ConfigSpine
 import Blanc.Uniswap.V4.Proof.SegmentPlainStorage
+import Blanc.Uniswap.V4.Proof.SegmentStart
 
 /-! Accounting for the two checked manager configuration selectors. -/
 
 namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4.PoolManager Blanc.V4
-
-private theorem config_raw_finished {F : Frame.Run.Node} (h : Frame.rawFinished F.exit = true) :
-    ∃ out st, F.exit = .ok (.finished out st) := by
-  obtain ⟨e, he⟩ := rawFinished_ok h
-  rw [he] at h
-  cases e with
-  | finished out st => exact ⟨out, st, he⟩
-  | reverted | halted => cases h
-
-/-- A frame without outgoing calls has only its entry as a segment start. -/
-theorem segStartDone_of_no_call {F n : Frame.Run.Node} {prev : Option Frame.Run.Node}
-    (noCall : ∀ w ∈ Frame.Run.spine F.run, IsCallNode w = false) (start : SegStartDone F prev n) :
-    prev = none ∧ n = F := by
-  rcases start with start | ⟨c, _, hm, h, _⟩ | ⟨_, hm, h⟩
-  · exact start
-  · have hn := noCall c hm
-    unfold IsRanCall IsCallNode at *
-    cases hh : c.head <;> simp only [hh, Frame.Run.Head.spawned?, Option.isSome_some, Bool.false_eq_true,
-      Bool.true_eq_false] at h hn
-  · have hn := noCall n hm
-    unfold IsDoneCall IsCallNode at *
-    cases hh : n.head <;> simp only [hh, Frame.Run.Head.spawned?, Option.isSome_some, Bool.false_eq_true,
-      Bool.true_eq_false] at h hn
 
 private theorem config_finishing_node {F m : Frame.Run.Node} {out : Bytes} {st : Frame.State}
     (raw : F.exit = .ok (.finished out st)) (member : m ∈ Frame.Run.spine F.run)
@@ -52,7 +30,7 @@ private theorem config_finishing_node {F m : Frame.Run.Node} {out : Bytes} {st :
 theorem config_segmentRulesAt (method : ConfigMethod) {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = method.selector) : SegmentRulesAt F := by
   intro S prev n m G frame finished _ size start finish _ _ _ apart fresh parse related
-  obtain ⟨out, st, raw⟩ := config_raw_finished finished
+  obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have observations := method.frame_spine frame raw selector
   have noCall (w : Frame.Run.Node) (hw : w ∈ Frame.Run.spine F.run) : IsCallNode w = false := by
     obtain ⟨_, _, ob⟩ := observations.mem hw

@@ -8,6 +8,7 @@ import Blanc.Uniswap.V4.Proof.OwedEncoding
 import Blanc.Uniswap.V4.Proof.StoreOrigin
 import Blanc.Chain.MessageTransient
 import Blanc.CL.Model.Export
+import Blanc.Uniswap.V4.Proof.SegmentStart
 
 /-!
 # Segment accounting for `PoolManager.initialize(PoolKey,uint160)` (`0x6276cbbe`)
@@ -915,11 +916,7 @@ private theorem init_end_call_charges {F n m : Frame.Run.Node} {prev : Option Fr
   cases hp : prev with
   | none => exact le_refl 0
   | some pc =>
-    have hc_mem : pc ∈ Frame.Run.spine F.run := by
-      rcases hstart with ⟨h1, _⟩ | ⟨c0, h1, h2, _, _⟩ | ⟨h1, h2, _⟩
-      · simp only [hp] at h1; cases h1
-      · simp only [hp, Option.some.injEq] at h1; subst h1; exact h2
-      · simp only [hp, Option.some.injEq] at h1; subst h1; exact h2
+    have hc_mem : pc ∈ Frame.Run.spine F.run := (hp ▸ hstart).prev_mem
     change 0 ≤ pendingOf c F.start.context (nodeSpawn pc)
     rw [(spine_node_call_charges hh hc_mem c).1]
 
@@ -975,12 +972,7 @@ theorem initialize_quiet_segmentRules {F n m : Frame.Run.Node} {prev : Option Fr
     (related : RelOn S (nodeWorldN n) G)
     (noSStore : ∀ w ∈ segNodes n m, w ≠ m → ¬ IsSStoreNode w) :
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
-  obtain ⟨out, st, raw⟩ : ∃ out st, F.exit = .ok (.finished out st) := by
-    obtain ⟨e, he⟩ := rawFinished_ok finished
-    rw [he] at finished
-    cases e with
-    | finished out st => exact ⟨out, st, he⟩
-    | reverted | halted => cases finished
+  obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hh := initialize_spineHist frame.code frame.entered (beq_iff_eq.mp frame.runsAs)
     frame.noStateGas raw trivial (calldataSelector_initialize selector)
   exact quiet_segment_effect_of_noSStore hh start finish code fresh parse related noSStore
@@ -1496,12 +1488,7 @@ theorem initialize_segmentRules {F : Frame.Run.Node}
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
     ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
-  obtain ⟨out, st, raw⟩ : ∃ out st, F.exit = .ok (.finished out st) := by
-    obtain ⟨e, he⟩ := rawFinished_ok finished
-    rw [he] at finished
-    cases e with
-    | finished out st => exact ⟨out, st, he⟩
-    | reverted | halted => cases finished
+  obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hh := initialize_spineHist frame.code frame.entered (beq_iff_eq.mp frame.runsAs)
     frame.noStateGas raw trivial (calldataSelector_initialize selector)
   have hrec : F.start.context.recipient = manager := beq_iff_eq.mp frame.runsAs
