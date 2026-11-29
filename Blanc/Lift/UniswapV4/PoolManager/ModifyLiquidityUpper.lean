@@ -38,20 +38,21 @@ private theorem signextend15_self {d : U256} (valid : Blanc.CL.InI 128 d.toInt) 
 int128 net, the packed upper store, the two temporary record words, and on an addition the
 per-tick cap on both gross results. -/
 private theorem upper_net_store {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World} {M : Memory}
-    {uP gU uS flipU off len up d lo pid : U256}
+    {uP gU uS flipU off len up d lo pid : U256} {r : Nat}
     (hs : SFunc.RunSpine cert nd t_1bdc_c27 none) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = [uP, gU, uS, flipU, 0, Nat.toU256 0x140, pid, Nat.toU256 0x280, off, len, up, d, lo,
-      Nat.toU256 0xa0, Nat.toU256 0x1c0, Nat.toU256 0x5a6bcfda])
+    (hst : nd.start.state.stack = [uP, gU, uS, flipU, 0, Nat.toU256 0x140, pid, Nat.toU256 (r + 0xc0), off, len, up, d, lo,
+      Nat.toU256 0xa0, Nat.toU256 r, Nat.toU256 0x5a6bcfda])
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W) (valid : Blanc.CL.InI 128 d.toInt)
+    (rlo : 0x1c0 ≤ r) (rfit : r + 0x140 < 2 ^ 64)
     (k : ∀ nx (netU : U256), SFunc.RunSpine cert nx t_1c58_c28 none → nx.start.context = ctx →
-      nx.start.state.stack = [0, Nat.toU256 0x140, pid, Nat.toU256 0x280, off, len, up, d, lo,
-        Nat.toU256 0xa0, Nat.toU256 0x1c0, Nat.toU256 0x5a6bcfda] →
-      nx.start.state.memory.ByteEq ((M.write 0x2e0 (gU.and mask128W).toBytes).write 0x2c0 flipU.toBytes) →
+      nx.start.state.stack = [0, Nat.toU256 0x140, pid, Nat.toU256 (r + 0xc0), off, len, up, d, lo,
+        Nat.toU256 0xa0, Nat.toU256 r, Nat.toU256 0x5a6bcfda] →
+      nx.start.state.memory.ByteEq ((M.write (r + 0x120) (gU.and mask128W).toBytes).write (r + 0x100) flipU.toBytes) →
       netU.toInt = (uP.arithmeticShiftRight 128).toInt - d.toInt → Blanc.CL.InI 128 netU.toInt →
       sget nx.start.state.world ctx.recipient uS = (gU.and mask128W).or (netU <<< 128) →
       WorldKeeps ctx.recipient [uS] W nx.start.state.world →
-      (0 ≤ d.toInt → ((M.wordAt 0x2a0).and mask128W).toNat ≤ (liquidityCapWord (M.wordAt 0x240)).toNat ∧
-        (gU.and mask128W).toNat ≤ (liquidityCapWord (M.wordAt 0x240)).toNat) →
+      (0 ≤ d.toInt → ((M.wordAt (r + 0xe0)).and mask128W).toNat ≤ (liquidityCapWord (M.wordAt (r + 0x80))).toNat ∧
+        (gU.and mask128W).toNat ≤ (liquidityCapWord (M.wordAt (r + 0x80))).toNat) →
       SwapInputWalk F m G nx none) :
     SwapInputWalk F m G nd none := by
   dsimp only [t_1bdc_c27] at hs
@@ -83,22 +84,24 @@ private theorem upper_net_store {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
   step_spine_all
   rw [signextend15_self valid] at hst
   obtain ⟨N, hm, hN⟩ := memory_byteEq_exists hm
-  have hN' : N = (M.write 0x2e0 (gU.and mask128W).toBytes).write 0x2c0 flipU.toBytes := hN
-  have spacing : N.wordAt (Nat.toU256 448 + Bytes.toU256 [128]).toNat = M.wordAt 0x240 := by
-    rw [hN', show (Nat.toU256 448 + Bytes.toU256 [128]).toNat = 0x240 by decide]
-    iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
-  have lowerGross : N.wordAt (Nat.toU256 640 + Bytes.toU256 [32]).toNat = M.wordAt 0x2a0 := by
-    rw [hN', show (Nat.toU256 640 + Bytes.toU256 [32]).toNat = 0x2a0 by decide]
-    iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
-  have upperGross : N.wordAt (Nat.toU256 640 + Bytes.toU256 [96]).toNat = gU.and mask128W := by
-    rw [hN', show (Nat.toU256 640 + Bytes.toU256 [96]).toNat = 0x2e0 by decide]
+  have hN' : N = (M.write (r + 0x120) (gU.and mask128W).toBytes).write (r + 0x100) flipU.toBytes := by
+    rw [hN, show (Nat.toU256 (r + 0xc0) + Bytes.toU256 [96]).toNat = r + 0x120 from toU256_off (c := 96) rfl (by omega) (by omega),
+      show (Nat.toU256 (r + 0xc0) + Bytes.toU256 [64]).toNat = r + 0x100 from toU256_off (c := 64) rfl (by omega) (by omega)]
+  have spacing : N.wordAt (Nat.toU256 r + Bytes.toU256 [128]).toNat = M.wordAt (r + 0x80) := by
+    rw [hN', show (Nat.toU256 r + Bytes.toU256 [128]).toNat = r + 0x80 from toU256_off (c := 128) rfl rfl (by omega)]
+    iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega))]
+  have lowerGross : N.wordAt (Nat.toU256 (r + 0xc0) + Bytes.toU256 [32]).toNat = M.wordAt (r + 0xe0) := by
+    rw [hN', show (Nat.toU256 (r + 0xc0) + Bytes.toU256 [32]).toNat = r + 0xe0 from toU256_off (c := 32) rfl (by omega) (by omega)]
+    iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega))]
+  have upperGross : N.wordAt (Nat.toU256 (r + 0xc0) + Bytes.toU256 [96]).toNat = gU.and mask128W := by
+    rw [hN', show (Nat.toU256 (r + 0xc0) + Bytes.toU256 [96]).toNat = r + 0x120 from toU256_off (c := 96) rfl (by omega) (by omega)]
     rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]))]
     exact Memory.wordAt_write_self _ _ _
-  have final {n : Frame.Run.Node} (cap : 0 ≤ d.toInt → ((M.wordAt 0x2a0).and mask128W).toNat ≤
-        (liquidityCapWord (M.wordAt 0x240)).toNat ∧ (gU.and mask128W).toNat ≤ (liquidityCapWord (M.wordAt 0x240)).toNat)
+  have final {n : Frame.Run.Node} (cap : 0 ≤ d.toInt → ((M.wordAt (r + 0xe0)).and mask128W).toNat ≤
+        (liquidityCapWord (M.wordAt (r + 0x80))).toNat ∧ (gU.and mask128W).toNat ≤ (liquidityCapWord (M.wordAt (r + 0x80))).toNat)
       (hs : SFunc.RunSpine cert n t_1c58_c28 none) (hc : n.start.context = ctx)
-      (hst : n.start.state.stack = [0, Nat.toU256 0x140, pid, Nat.toU256 0x280, off, len, up, d, lo,
-        Nat.toU256 0xa0, Nat.toU256 0x1c0, Nat.toU256 0x5a6bcfda])
+      (hst : n.start.state.stack = [0, Nat.toU256 0x140, pid, Nat.toU256 (r + 0xc0), off, len, up, d, lo,
+        Nat.toU256 0xa0, Nat.toU256 r, Nat.toU256 0x5a6bcfda])
       (hm : n.start.state.memory.ByteEq N) (hw : n.start.state.world = W1) :
       SwapInputWalk F m G n none := by
     rw [hN'] at hm
@@ -132,7 +135,7 @@ private theorem upper_net_store {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
       rw [U256.lt_iff_toNat_lt_toNat] at h
       have twice : ((gU.and mask128W).and mask128W).toNat = (gU.and mask128W).toNat := by
         rw [toNat_and_mask128, toNat_and_mask128, Nat.mod_mod]
-      change ¬ (liquidityCapWord (M.wordAt 0x240)).toNat < ((gU.and mask128W).and mask128W).toNat at h
+      change ¬ (liquidityCapWord (M.wordAt (r + 0x80))).toNat < ((gU.and mask128W).and mask128W).toNat at h
       rw [twice] at h
       exact Nat.le_of_not_lt h
 
@@ -218,47 +221,48 @@ def FlipAt (a : Address) (flag base tick spacing : U256) (W W' : World) : Prop :
         (sget W a (tickBitmapSlot base (flipWordPos tick spacing))).xor (flipMask tick spacing) ∧
       WorldKeeps a [tickBitmapSlot base (flipWordPos tick spacing)] W W')
 
-private theorem liquidity_scratch_agree {N : Memory} (a b : U256) :
-    ((N.write 0 a.toBytes).write 32 b.toBytes).AgreeOn 0x40 0x300 N :=
+private theorem liquidity_scratch_agree {N : Memory} {hi : Nat} (a b : U256) :
+    ((N.write 0 a.toBytes).write 32 b.toBytes).AgreeOn 0x40 hi N :=
   (Memory.agreeOn_write_of_lt _ _ _ 32 _ (by rw [U256.length_toBytes])).trans
     (Memory.agreeOn_write_of_lt _ _ _ 0 _ (by rw [U256.length_toBytes]; decide))
 
 /-- The two conditional bitmap flips after the tick updates, up to the shared
 fee-growth-inside computation. -/
 private theorem liquidity_flips {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World} {N : Memory}
-    {pid off len up d lo : U256}
+    {pid off len up d lo : U256} {r : Nat}
     (hs : SFunc.RunSpine cert nd t_1c58_c28 none) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = [0, Nat.toU256 0x140, pid, Nat.toU256 0x280, off, len, up, d, lo,
-        Nat.toU256 0xa0, Nat.toU256 0x1c0, Nat.toU256 0x5a6bcfda])
+    (hst : nd.start.state.stack = [0, Nat.toU256 0x140, pid, Nat.toU256 (r + 0xc0), off, len, up, d, lo,
+        Nat.toU256 0xa0, Nat.toU256 r, Nat.toU256 0x5a6bcfda])
     (hm : nd.start.state.memory.ByteEq N) (hw : nd.start.state.world = W)
+    (rlo : 0x1c0 ≤ r) (rfit : r + 0x140 < 2 ^ 64)
     (k : ∀ nx Wl, SFunc.RunSpine cert nx t_165a_c17 none → nx.start.context = ctx →
-      nx.start.state.stack = [0, Nat.toU256 0x140, pid, Nat.toU256 0x280, off, len, up, d, lo,
-        Nat.toU256 0xa0, Nat.toU256 0x1c0, Nat.toU256 0x5a6bcfda] →
-      nx.start.state.memory.AgreeOn 0x40 0x300 N →
-      FlipAt ctx.recipient (N.wordAt 0x280) (N.wordAt 0x80) lo ((Bytes.toU256 [2]).signextend (N.wordAt 0x240)) W Wl →
-      FlipAt ctx.recipient (N.wordAt 0x2c0) (N.wordAt 0x80) up ((Bytes.toU256 [2]).signextend (N.wordAt 0x240)) Wl
+      nx.start.state.stack = [0, Nat.toU256 0x140, pid, Nat.toU256 (r + 0xc0), off, len, up, d, lo,
+        Nat.toU256 0xa0, Nat.toU256 r, Nat.toU256 0x5a6bcfda] →
+      nx.start.state.memory.AgreeOn 0x40 (r + 0x140) N →
+      FlipAt ctx.recipient (N.wordAt (r + 0xc0)) (N.wordAt 0x80) lo ((Bytes.toU256 [2]).signextend (N.wordAt (r + 0x80))) W Wl →
+      FlipAt ctx.recipient (N.wordAt (r + 0x100)) (N.wordAt 0x80) up ((Bytes.toU256 [2]).signextend (N.wordAt (r + 0x80))) Wl
         nx.start.state.world →
       SwapInputWalk F m G nx none) :
     SwapInputWalk F m G nd none := by
-  have spacingAt {N' : Memory} (agree : N'.AgreeOn 0x40 0x300 N) :
-      N'.wordAt (Nat.toU256 448 + Bytes.toU256 [128]).toNat = N.wordAt 0x240 := by
-    rw [show (Nat.toU256 448 + Bytes.toU256 [128]).toNat = 0x240 by decide]
-    exact Memory.wordAt_eq_of_agreeOn_off agree (by decide) (by decide)
-  have baseAt {N' : Memory} (agree : N'.AgreeOn 0x40 0x300 N) :
+  have spacingAt {N' : Memory} (agree : N'.AgreeOn 0x40 (r + 0x140) N) :
+      N'.wordAt (Nat.toU256 r + Bytes.toU256 [128]).toNat = N.wordAt (r + 0x80) := by
+    rw [show (Nat.toU256 r + Bytes.toU256 [128]).toNat = r + 0x80 from toU256_off (c := 128) rfl rfl (by omega)]
+    exact Memory.wordAt_eq_of_agreeOn_off agree (by omega) (by omega)
+  have baseAt {N' : Memory} (agree : N'.AgreeOn 0x40 (r + 0x140) N) :
       N'.wordAt (Bytes.toU256 [128]).toNat = N.wordAt 0x80 := by
     rw [show (Bytes.toU256 [128]).toNat = 0x80 by decide]
-    exact Memory.wordAt_eq_of_agreeOn_off agree (by decide) (by decide)
+    exact Memory.wordAt_eq_of_agreeOn_off agree (by omega) (by omega)
   have upperStage {n : Frame.Run.Node} {Wl : World} {N' : Memory} (hs : SFunc.RunSpine cert n t_1c5f_c29 none)
       (hc : n.start.context = ctx)
-      (hst : n.start.state.stack = [0, Nat.toU256 0x140, pid, Nat.toU256 0x280, off, len, up, d, lo,
-        Nat.toU256 0xa0, Nat.toU256 0x1c0, Nat.toU256 0x5a6bcfda])
-      (hm : n.start.state.memory.ByteEq N') (agree : N'.AgreeOn 0x40 0x300 N) (hw : n.start.state.world = Wl)
-      (lowerFlip : FlipAt ctx.recipient (N.wordAt 0x280) (N.wordAt 0x80) lo
-        ((Bytes.toU256 [2]).signextend (N.wordAt 0x240)) W Wl) : SwapInputWalk F m G n none := by
+      (hst : n.start.state.stack = [0, Nat.toU256 0x140, pid, Nat.toU256 (r + 0xc0), off, len, up, d, lo,
+        Nat.toU256 0xa0, Nat.toU256 r, Nat.toU256 0x5a6bcfda])
+      (hm : n.start.state.memory.ByteEq N') (agree : N'.AgreeOn 0x40 (r + 0x140) N) (hw : n.start.state.world = Wl)
+      (lowerFlip : FlipAt ctx.recipient (N.wordAt (r + 0xc0)) (N.wordAt 0x80) lo
+        ((Bytes.toU256 [2]).signextend (N.wordAt (r + 0x80))) W Wl) : SwapInputWalk F m G n none := by
     dsimp only [t_1c5f_c29] at hs
     step_spine_all
-    rw [show (Nat.toU256 640 + Bytes.toU256 [64]).toNat = 0x2c0 by decide,
-      Memory.wordAt_eq_of_agreeOn_off agree (by decide) (by decide)] at hst
+    rw [show (Nat.toU256 (r + 0xc0) + Bytes.toU256 [64]).toNat = r + 0x100 from toU256_off (c := 64) rfl (by omega) (by omega),
+      Memory.wordAt_eq_of_agreeOn_off (i := r + 0x100) agree (by omega) (by omega)] at hst
     refine cpsStep_branchTo hs hc hst hm hw ?_ ?_
     · intro nx flagged hs hc hst hm hw
       step_spine_all
@@ -281,17 +285,17 @@ private theorem liquidity_flips {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
       refine cpsStep_jump (f := t_165a_c17) rfl hs hc hst hm hw ?_
       intro nx run cx st mem w
       rw [← w] at stored keeps
-      have flag : N.wordAt 0x2c0 ≠ 0 := U256.eqCheck_eq_zero_iff.mp flagged
+      have flag : N.wordAt (r + 0x100) ≠ 0 := U256.eqCheck_eq_zero_iff.mp flagged
       exact k nx Wl run cx st (Memory.agreeOn_of_byteEq_left mem ((liquidity_scratch_agree _ _).trans agree)) lowerFlip
         ⟨fun h => absurd h flag, fun _ => ⟨aligned, stored, keeps⟩⟩
     · intro nx g zero found hs hc hst hm hw
       obtain rfl : g = t_165a_c17 := Option.some.inj (found.symm.trans rfl)
-      have flag : N.wordAt 0x2c0 = 0 := U256.eqCheck_ne_zero_iff.mp zero
+      have flag : N.wordAt (r + 0x100) = 0 := U256.eqCheck_ne_zero_iff.mp zero
       exact k nx Wl hs hc hst (Memory.agreeOn_of_byteEq_left hm agree) lowerFlip
         ⟨fun _ => hw, fun h => absurd flag h⟩
   dsimp only [t_1c58_c28] at hs
   step_spine_all
-  rw [show (Nat.toU256 640).toNat = 0x280 by decide] at hst
+  rw [show (Nat.toU256 (r + 0xc0)).toNat = r + 0xc0 from U256.toNat_toU256_of_lt (by omega)] at hst
   apply cpsStep_branch hs hc hst hm hw
   · intro nx zero hs hc hst hm hw
     exact upperStage hs hc hst hm (Memory.agreeOn_of_byteEq (Memory.ByteEq.refl N)) hw
@@ -362,59 +366,81 @@ structure TicksWrittenAt (F nU nd : Frame.Run.Node) (pool : V4.PoolKey) (p : Mod
       (keccakBytes (V4.tickPre pool p.tickUpper.toInt))) grossU).toBytes)
   free : nd.start.state.memory.wordAt 0x40 = Nat.toU256 0x300
 
-/-- A public nonzero liquidity change that skips the before hook reaches the shared
+/-- `TicksWrittenAt` for a record at base `r`. -/
+structure TicksWrittenAtB (F nU nd : Frame.Run.Node) (pool : V4.PoolKey) (p : ModifyLiquidityParams) (r : Nat)
+    (gross net grossU netU off len : U256) (Wi W2 W3 : World) : Prop where
+  upper : UpperTickGrossAtB F nU pool p r gross net grossU off len
+  path : QuietPrefix F nd
+  run : SFunc.RunSpine cert nd t_165a_c17 none
+  context : nd.start.context = F.start.context
+  stack : nd.start.state.stack = [0, Nat.toU256 0x140, keccakBytes pool.idPre, Nat.toU256 (r + 0xc0), off, len,
+    p.tickUpper, p.liquidityDelta, p.tickLower, Nat.toU256 0xa0, Nat.toU256 r, Nat.toU256 0x5a6bcfda]
+  outside : UpperOutsideAt pool p nU.start.state.world Wi
+  netSub : netU.toInt = (V4.tickInfo nU.start.state.world pool p.tickUpper.toInt).liquidityNet - p.liquidityDelta.toInt
+  netFits : Blanc.CL.InI 128 netU.toInt
+  stored : sget W2 V4.manager (keccakBytes (V4.tickPre pool p.tickUpper.toInt)) = (grossU.and mask128W).or (netU <<< 128)
+  storeKeeps : WorldKeeps V4.manager [keccakBytes (V4.tickPre pool p.tickUpper.toInt)] Wi W2
+  cap : 0 ≤ p.liquidityDelta.toInt →
+    (gross.and mask128W).toNat ≤ (liquidityCapWord (nU.start.state.memory.wordAt (r + 0x80))).toNat ∧
+      (grossU.and mask128W).toNat ≤ (liquidityCapWord (nU.start.state.memory.wordAt (r + 0x80))).toNat
+  lowerFlip : FlipAt V4.manager (liquidityFlipWord (sget F.start.state.world V4.manager
+      (keccakBytes (V4.tickPre pool p.tickLower.toInt))) gross) (liftBase pool) p.tickLower
+    ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80))) W2 W3
+  upperFlip : FlipAt V4.manager (liquidityFlipWord (sget nU.start.state.world V4.manager
+      (keccakBytes (V4.tickPre pool p.tickUpper.toInt))) grossU) (liftBase pool) p.tickUpper
+    ((Bytes.toU256 [2]).signextend (nU.start.state.memory.wordAt (r + 0x80))) W3 nd.start.state.world
+  memory : nd.start.state.memory.AgreeOn 0x40 (r + 0x140) ((nU.start.state.memory.write (r + 0x120)
+    (grossU.and mask128W).toBytes).write (r + 0x100) (liquidityFlipWord (sget nU.start.state.world V4.manager
+      (keccakBytes (V4.tickPre pool p.tickUpper.toInt))) grossU).toBytes)
+  free : nd.start.state.memory.wordAt 0x40 = Nat.toU256 (r + 0xc0 + 0x80)
+
+theorem TicksWrittenAtB.toOld {F nU nd : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams}
+    {gross net grossU netU off len : U256} {Wi W2 W3 : World}
+    (h : TicksWrittenAtB F nU nd pool p 0x1c0 gross net grossU netU off len Wi W2 W3) :
+    TicksWrittenAt F nU nd pool p gross net grossU netU off len Wi W2 W3 :=
+  ⟨h.upper.toOld, h.path, h.run, h.context, h.stack, h.outside, h.netSub, h.netFits, h.stored, h.storeKeeps, h.cap,
+    h.lowerFlip, h.upperFlip, h.memory, h.free⟩
+
+/-- From the upper tick's gross result at a record base `r`, a nonzero liquidity change reaches the shared
 fee-growth-inside computation with both ticks written and the flipped ticks' bitmap words flipped. -/
-theorem manager_modifyLiquidity_ticks_written {F m : Frame.Run.Node}
-    (frame : V4.Proof.ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : V4.Proof.FrameSized F)
-    (entry : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
-    (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true)
-    (skip : (V4.Proof.frameKey F).hooks = F.start.context.caller ∨ (calldataWord F.start.context.calldata 132).and
-      (liquidityBeforeFlag (liquidityInputParams F.start.context.calldata).liquidityDelta) = 0)
-    (change : (liquidityInputParams F.start.context.calldata).liquidityDelta ≠ 0) :
+theorem UpperTickGrossAtB.ticksWritten {F m nU : Frame.Run.Node} {r : Nat} {gross net grossU off len : U256}
+    (atU : UpperTickGrossAtB F nU (V4.Proof.frameKey F) (liquidityInputParams F.start.context.calldata) r gross net grossU
+      off len)
+    (manager : F.start.context.recipient = V4.manager)
+    (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true) :
     let key := V4.Proof.frameKey F
     let p := liquidityInputParams F.start.context.calldata
-    V4.tickPre key p.tickLower.toInt ∈ V4.Proof.segPreN F m ∧ V4.tickPre key p.tickUpper.toInt ∈ V4.Proof.segPreN F m ∧
-      ∃ nU nd gross net grossU netU off len Wi W2 W3,
-        TicksWrittenAt F nU nd key p gross net grossU netU off len Wi W2 W3 := by
+    ∃ nd netU Wi W2 W3, TicksWrittenAtB F nU nd key p r gross net grossU netU off len Wi W2 W3 := by
   intro key p
-  obtain ⟨lowerSeen, upperSeen, nU, gross, net, grossU, off, len, atU⟩ :=
-    manager_modifyLiquidity_upper_gross frame finish sized entry member bound skip change
-  refine ⟨lowerSeen, upperSeen, ?_⟩
-  let G := ∃ nU nd gross net grossU netU off len Wi W2 W3,
-    TicksWrittenAt F nU nd key p gross net grossU netU off len Wi W2 W3
-  have manager := eq_of_beq frame.runsAs
+  let G := ∃ nd netU Wi W2 W3, TicksWrittenAtB F nU nd key p r gross net grossU netU off len Wi W2 W3
+  have rlo := atU.positionMemory.low
+  have rfit := atU.fits
   let M := nU.start.state.memory
   let W1 := nU.start.state.world
-  have base : M.wordAt 0x80 = liftBase key := by
-    obtain ⟨keyMem, _, kept⟩ := atU.positionMemory
-    rw [Memory.wordAt_eq_of_agreeOn_off kept (by decide) (by decide)]
-    unfold positionInputMemory
-    iterate 6 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
-    rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; decide))]
-    exact Memory.wordAt_write_self _ _ _
+  have base : M.wordAt 0x80 = liftBase key := atU.positionMemory.base
   have joinAt {n : Frame.Run.Node} {Wi : World} (hs : SFunc.RunSpine cert n t_1bdc_c27 none)
       (hc : n.start.context = F.start.context)
       (hst : n.start.state.stack = [sget W1 V4.manager (keccakBytes (V4.tickPre key p.tickUpper.toInt)), grossU,
         keccakBytes (V4.tickPre key p.tickUpper.toInt),
         liquidityFlipWord (sget W1 V4.manager (keccakBytes (V4.tickPre key p.tickUpper.toInt))) grossU, 0,
-        Nat.toU256 0x140, keccakBytes key.idPre, Nat.toU256 0x280, off, len, p.tickUpper, p.liquidityDelta, p.tickLower,
-        Nat.toU256 0xa0, Nat.toU256 0x1c0, Nat.toU256 0x5a6bcfda])
+        Nat.toU256 0x140, keccakBytes key.idPre, Nat.toU256 (r + 0xc0), off, len, p.tickUpper, p.liquidityDelta, p.tickLower,
+        Nat.toU256 0xa0, Nat.toU256 r, Nat.toU256 0x5a6bcfda])
       (hm : n.start.state.memory.ByteEq M) (hw : n.start.state.world = Wi) (outside : UpperOutsideAt key p W1 Wi) :
       SwapInputWalk F m G n none := by
-    refine upper_net_store hs hc hst hm hw atU.amountFits ?_
+    refine upper_net_store hs hc hst hm hw atU.amountFits rlo (by omega) ?_
     intro nx netU run cx st mem netSub fits stored keeps cap
     rw [manager] at stored keeps
-    refine liquidity_flips run cx st mem rfl ?_
+    refine liquidity_flips run cx st mem rfl rlo (by omega) ?_
     intro nd Wl run cx st agree lowerFlip upperFlip pre _ _ _
     rw [manager] at lowerFlip upperFlip
     let flipU := liquidityFlipWord (sget W1 V4.manager (keccakBytes (V4.tickPre key p.tickUpper.toInt))) grossU
-    have far : ∀ i, i + 32 ≤ 704 → ((M.write 736 (grossU.and mask128W).toBytes).write 704 flipU.toBytes).wordAt i =
+    have far : ∀ i, i + 32 ≤ (r + 0x100) → ((M.write (r + 0x120) (grossU.and mask128W).toBytes).write (r + 0x100) flipU.toBytes).wordAt i =
         M.wordAt i := fun i hi => by
       rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr hi), Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega))]
-    have flagU : ((M.write 736 (grossU.and mask128W).toBytes).write 704 flipU.toBytes).wordAt 704 = flipU :=
+    have flagU : ((M.write (r + 0x120) (grossU.and mask128W).toBytes).write (r + 0x100) flipU.toBytes).wordAt (r + 0x100) = flipU :=
       Memory.wordAt_write_self _ _ _
-    rw [far 640 (by decide), far 128 (by decide), far 576 (by decide), base, atU.flipLower] at lowerFlip
-    rw [flagU, far 128 (by decide), far 576 (by decide), base] at upperFlip
+    rw [far (r + 0xc0) (by omega), far 128 (by omega), far (r + 0x80) (by omega), base, atU.flipLower] at lowerFlip
+    rw [flagU, far 128 (by omega), far (r + 0x80) (by omega), base] at upperFlip
     have oldNet := liquidityTick_net W1 key p.tickUpper
     unfold liquidityTickKey at oldNet
     rw [oldNet] at netSub
@@ -422,10 +448,10 @@ theorem manager_modifyLiquidity_ticks_written {F m : Frame.Run.Node}
     have twice : ((gross.and mask128W).and mask128W).toNat = (gross.and mask128W).toNat := by
       rw [toNat_and_mask128, toNat_and_mask128, Nat.mod_mod]
     rw [twice] at cap
-    refine ⟨nU, nd, gross, net, grossU, netU, off, len, Wi, nx.start.state.world, Wl, atU, pre, run, cx, st, outside,
+    refine ⟨nd, netU, Wi, nx.start.state.world, Wl, atU, pre, run, cx, st, outside,
       netSub, fits, stored, keeps, cap, lowerFlip, upperFlip, agree, ?_⟩
-    rw [Memory.wordAt_eq_of_agreeOn_off agree (by decide) (by decide)]
-    iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
+    rw [Memory.wordAt_eq_of_agreeOn_off agree (by omega) (by omega)]
+    iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega))]
     exact atU.free
   have hs := atU.run
   have hc := atU.lower.context
@@ -501,5 +527,25 @@ theorem manager_modifyLiquidity_ticks_written {F m : Frame.Run.Node}
         · rwa [← tickWord]
         · exact absurd rfl above
       exact joinAt hs hc hst hm hw ⟨fun h => absurd h.2 (Int.not_le.mpr tickGt), fun _ => rfl⟩
+
+/-- A public nonzero liquidity change that skips the before hook reaches the shared
+fee-growth-inside computation with both ticks written and the flipped ticks' bitmap words flipped. -/
+theorem manager_modifyLiquidity_ticks_written {F m : Frame.Run.Node}
+    (frame : V4.Proof.ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : V4.Proof.FrameSized F)
+    (entry : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
+    (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true)
+    (skip : (V4.Proof.frameKey F).hooks = F.start.context.caller ∨ (calldataWord F.start.context.calldata 132).and
+      (liquidityBeforeFlag (liquidityInputParams F.start.context.calldata).liquidityDelta) = 0)
+    (change : (liquidityInputParams F.start.context.calldata).liquidityDelta ≠ 0) :
+    let key := V4.Proof.frameKey F
+    let p := liquidityInputParams F.start.context.calldata
+    V4.tickPre key p.tickLower.toInt ∈ V4.Proof.segPreN F m ∧ V4.tickPre key p.tickUpper.toInt ∈ V4.Proof.segPreN F m ∧
+      ∃ nU nd gross net grossU netU off len Wi W2 W3,
+        TicksWrittenAt F nU nd key p gross net grossU netU off len Wi W2 W3 := by
+  obtain ⟨_, off, len, B⟩ := manager_modifyLiquidity_body frame finish sized entry member bound skip
+  obtain ⟨lowerSeen, nd, gross, atGross⟩ := B.lowerGross member bound change
+  obtain ⟨upperSeen, nU, net, grossU, atU⟩ := atGross.upperGross B.manager B.low B.order B.high member bound
+  obtain ⟨nd, netU, Wi, W2, W3, tw⟩ := atU.ticksWritten B.manager member bound
+  exact ⟨lowerSeen, upperSeen, nU, nd, gross, net, grossU, netU, off, len, Wi, W2, W3, tw.toOld⟩
 
 end Blanc.Lift.UniswapV4.PoolManager

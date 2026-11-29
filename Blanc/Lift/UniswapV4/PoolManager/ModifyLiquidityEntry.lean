@@ -528,9 +528,30 @@ structure LiquidityBodyWords (M : Memory) (base spacing : U256) (p : ModifyLiqui
   salt : M.wordAt 0x1a0 = p.salt
   step : U256.signextend 2 (M.wordAt 0x100) = spacing
 
+/-- The allocator's overflow guard on `base + n`: neither past `2^64 - 1` nor wrapped. -/
+theorem liquidity_alloc_fits {base : U256} {n : Nat} (small : n < 2 ^ 64)
+    (over : (base + Nat.toU256 n).gtCheck (Nat.toU256 0xffffffffffffffff) = 0)
+    (wrap : (base + Nat.toU256 n).ltCheck base = 0) : base.toNat + n < 2 ^ 64 := by
+  have hi := toNat_lt_64_of_gtCheck_max64_eq_zero over
+  have lo := toNat_le_of_ltCheck_eq_zero wrap
+  rw [U256.toNat_add, U256.toNat_toU256_of_lt (by omega)] at hi lo
+  unfold Nat.lowBits at hi lo
+  have := U256.toNat_lt base
+  by_cases h : base.toNat + n < 2 ^ 256
+  · rw [Nat.mod_eq_of_lt h] at hi; exact hi
+  · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)] at lo; omega
+
+/-- The position record's allocation guard. -/
+theorem liquidity_record_fits {base : U256}
+    (over : (base + Bytes.toU256 [192]).gtCheck (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255]) = 0)
+    (wrap : (base + Bytes.toU256 [192]).ltCheck base = 0) : base.toNat + 0xc0 < 2 ^ 64 := by
+  rw [show Bytes.toU256 [192] = Nat.toU256 0xc0 from rfl] at over wrap
+  rw [show Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255] = Nat.toU256 0xffffffffffffffff by decide] at over
+  exact liquidity_alloc_fits (by decide) over wrap
+
 /-- The position body checks the signed liquidity downcast, allocates the caller-owned
 record, and enforces the ordering and bounds of both ticks before looking up the position. -/
-theorem liquidity_position_entry {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World}
+theorem liquidity_position_entry_bounded {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World}
     {M : Memory} {off len pid base spacing x y sel : U256} {p : ModifyLiquidityParams} {rest : List U256}
     (hs : SFunc.RunSpine cert nd t_1587_c16 none) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = x :: y :: off :: Nat.toU256 0x140 :: len :: Nat.toU256 0xa0 :: pid :: sel :: rest)
@@ -541,7 +562,7 @@ theorem liquidity_position_entry {F m nd : Frame.Run.Node} {G : Prop} {ctx : Cal
       nx.start.state.memory.ByteEq (positionInputMemory M base ctx.caller p.tickLower p.tickUpper p.liquidityDelta spacing p.salt) →
       nx.start.state.world = W → Blanc.CL.toInt128 p.liquidityDelta.toInt = some p.liquidityDelta.toInt →
       p.tickLower.toInt < p.tickUpper.toInt → -(887272 : Int) ≤ p.tickLower.toInt → p.tickUpper.toInt ≤ 887272 →
-      SwapInputWalk F m G nx none) : SwapInputWalk F m G nd none := by
+      base.toNat + 0xc0 < 2 ^ 64 → SwapInputWalk F m G nx none) : SwapInputWalk F m G nd none := by
   dsimp only [t_1587_c16] at hs
   step_spine_all
   try norm_stack hst
@@ -561,8 +582,26 @@ theorem liquidity_position_entry {F m nd : Frame.Run.Node} {G : Prop} {ctx : Cal
     show (Nat.toU256 0x140 + Bytes.toU256 [96]).toNat = 0x1a0 by decide,
     words.free, words.salt, show (Bytes.toU256 [2]).signextend (M.wordAt 0x100) = spacing from words.step] at hst
   refine cpsStep_branch hs hc hst hm hw ?_ (fun _ _ run _ _ _ _ => swapInput_reject run (by decide +kernel))
-  intro nx _ hs hc hst hm hw
-  exact liquidity_body_ticks hs hc hst hm hw (fun n r c s m w => k n r c s m w castOK)
+  intro nx guard hs hc hst hm hw
+  obtain ⟨over, wrap⟩ := u256_or_eq_zero_iff.mp guard
+  have fits := liquidity_record_fits over wrap
+  exact liquidity_body_ticks hs hc hst hm hw (fun n r c s m w o l h => k n r c s m w castOK o l h fits)
+
+/-- The position body checks the signed liquidity downcast, allocates the caller-owned
+record, and enforces the ordering and bounds of both ticks before looking up the position. -/
+theorem liquidity_position_entry {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World}
+    {M : Memory} {off len pid base spacing x y sel : U256} {p : ModifyLiquidityParams} {rest : List U256}
+    (hs : SFunc.RunSpine cert nd t_1587_c16 none) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = x :: y :: off :: Nat.toU256 0x140 :: len :: Nat.toU256 0xa0 :: pid :: sel :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W) (words : LiquidityBodyWords M base spacing p)
+    (k : ∀ nx, SFunc.RunSpine cert nx t_1630_c16 none → nx.start.context = ctx →
+      nx.start.state.stack = Nat.toU256 0x140 :: pid :: 0 :: off :: len :: p.tickUpper :: p.liquidityDelta ::
+        p.tickLower :: Nat.toU256 0xa0 :: base :: sel :: rest →
+      nx.start.state.memory.ByteEq (positionInputMemory M base ctx.caller p.tickLower p.tickUpper p.liquidityDelta spacing p.salt) →
+      nx.start.state.world = W → Blanc.CL.toInt128 p.liquidityDelta.toInt = some p.liquidityDelta.toInt →
+      p.tickLower.toInt < p.tickUpper.toInt → -(887272 : Int) ≤ p.tickLower.toInt → p.tickUpper.toInt ≤ 887272 →
+      SwapInputWalk F m G nx none) : SwapInputWalk F m G nd none :=
+  liquidity_position_entry_bounded hs hc hst hm hw words (fun n r c s m w a b d e _ => k n r c s m w a b d e)
 
 /-- The untouched manager memory at the first before-hook decision still holds the
 callback packet's allocation pointer. -/
