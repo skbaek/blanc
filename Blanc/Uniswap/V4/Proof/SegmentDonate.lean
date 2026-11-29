@@ -331,8 +331,9 @@ private theorem poolStoreOn_donationGrowth_positions_eq {T : List Bytes}
   unfold poolStoreOn
   dsimp only
   funext pk
-  by_cases hpMem : positionPre (posOf k' pk) ∈ T
-  · simp only [ite_eq_left hpMem]
+  by_cases hpMem' : positionPre (posOf k' pk) ∈ T ∧ (posOf k' pk).keyPre ∈ T
+  · have hpMem := hpMem'.1
+    simp only [ite_eq_left hpMem']
     have hnep : positionPre (posOf k' pk) ≠ poolPre key :=
       positionPre_ne_poolPre apart (pos := posOf k' pk) (key := key) hk'pool
     have hs (j : Nat) (hj : j ∈ slotOffsets) :
@@ -348,7 +349,7 @@ private theorem poolStoreOn_donationGrowth_positions_eq {T : List Bytes}
       show (1 : Nat) + (0 : Fin 2).val = 1 from rfl,
       show (1 : Nat) + (1 : Fin 2).val = 2 from rfl,
       hs 1 (mem_slotOffsets (by decide)), hs 2 (mem_slotOffsets (by decide))]
-  · simp only [ite_eq_right hpMem]
+  · simp only [ite_eq_right hpMem']
 
 private theorem viewOn_donationGrowth_eq_self {T : List Bytes} (apart : PreApart (T ++ constantPres))
     {key : PoolKey} (hpoolPre : poolPre key ∈ T)

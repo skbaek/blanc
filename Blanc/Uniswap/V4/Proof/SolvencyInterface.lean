@@ -182,13 +182,17 @@ structure SegmentEffectStatic (F : Frame.Run.Node) (S : List Bytes) (prev : Opti
 
 /-! ## 3. The hypotheses the walks discharge -/
 
-/-- The old masked fields for a holder or pool newly parsed by the target list are zero: a newly
-parsed pool's masked words all read zero (`PoolUninit`). -/
+/-- The old masked fields for a holder, pool or position newly parsed by the target list are zero:
+a newly parsed pool's masked words all read zero (`PoolUninit`), and so does the record of a
+position whose record preimage was hashed and whose packed key preimage is newly hashed. -/
 def ParseZero (S T : List Bytes) (w : World) : Prop :=
   (∀ h ∈ claimHoldersOf T, h ∉ claimHoldersOf S →
     ∀ c : Address, claimOuterPre h c ∈ S → claimBalance w c h = 0) ∧
   (∀ key ∈ poolKeysOf T, key ∉ poolKeysOf S →
-    PoolUninit (viewOn S w key) (poolStoreOn S w key).positions)
+    PoolUninit (viewOn S w key) (poolStoreOn S w key).positions) ∧
+  (∀ key ∈ poolKeysOf T, ∀ k : Blanc.CL.Model.V4KeyW, positionPre (posOf key k) ∈ S →
+    (posOf key k).keyPre ∉ S → (posOf key k).keyPre ∈ T →
+    ∀ j < 3, sload manager w (hashSlot (positionPre (posOf key k)) j) = 0)
 
 /-- Adding seeds preserves every earlier input. -/
 theorem PriorFrameHashes.prepend {F n : Frame.Run.Node} {S : List Bytes}

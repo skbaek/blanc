@@ -353,7 +353,7 @@ theorem collectFees_poolStoreOn_eq {S seg : List Bytes} {wF wM : World} {cur : A
           sload manager wF (hashSlot (positionPre (posOf key q)) j) :=
       hother _ (hashSlot_lt _ _) (feesPre_ne_lane_of_apart apart
         (by unfold wordOf; exact U256.length_toBytes _) (by decide) hl
-        (List.mem_append_left _ hq) (List.mem_append_left _ hbase) hcurP hj)
+        (List.mem_append_left _ hq.1) (List.mem_append_left _ hbase) hcurP hj)
     unfold positionLast positionLiquidity
     rw [show 1 + (0 : Fin 2).val = 1 from rfl, show 1 + (1 : Fin 2).val = 2 from rfl,
       hpos 0 (by decide), hpos 1 (by decide), hpos 2 (by decide)]

@@ -76,7 +76,7 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAt.refinesOn {T : L
     {k : Blanc.CL.Model.V4KeyW}
     (hk : posOf (frameKey F) k = toPos (frameKey F) F.start.context.caller p.tickLower p.tickUpper p.salt)
     (posSeen : positionPre (toPos (frameKey F) F.start.context.caller p.tickLower p.tickUpper p.salt) ∈ T)
-    (posApart : ∀ k', positionPre (posOf (frameKey F) k') = positionPre (posOf (frameKey F) k) → k' = k)
+    (keySeen : (toPos (frameKey F) F.start.context.caller p.tickLower p.tickUpper p.salt).keyPre ∈ T)
     (cast0 : Blanc.CL.toInt128 (liquiditySum0 pd c0 c1).toInt = some (liquiditySum0 pd c0 c1).toInt)
     (cast1 : Blanc.CL.toInt128 (liquiditySum1 pd c0 c1).toInt = some (liquiditySum1 pd c0 c1).toInt)
     {s : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW} (I : Blanc.CL.Model.Inv s)
@@ -126,7 +126,7 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAt.refinesOn {T : L
   dsimp only at fees
   obtain ⟨L', δ, act, pu, fd, zδ, nzδ, charge, R'⟩ :=
     positionTail_refinesOn apart (key := frameKey F) (caller := F.start.context.caller) R1 base lowSeen upSeen ck fits
-      posSeen hk posApart J.record.liquidity fees hL hU emptyL emptyU clr J.kept J.amounts cast0 cast1
+      posSeen keySeen hk J.record.liquidity fees hL hU emptyL emptyU clr J.kept J.amounts cast0 cast1
   have step := @Blanc.CL.Model.modifyLiquidity_of _ _ _ s k p.liquidityDelta.toInt fits
   rw [hlo, hhi] at step
   have m := step ck hT pu fd zδ nzδ charge

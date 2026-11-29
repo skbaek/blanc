@@ -211,9 +211,9 @@ theorem poolUninit_of_zero {S : List Bytes} {w : World} {key : PoolKey}
     split
     · rename_i hm
       unfold positionLiquidity positionLast
-      rw [hposition k hm 0 (by omega), bits_zero,
+      rw [hposition k hm.1 0 (by omega), bits_zero,
         show (1 + (0 : Fin 2).val) = 1 from rfl, show (1 + (1 : Fin 2).val) = 2 from rfl,
-        hposition k hm 1 (by omega), hposition k hm 2 (by omega)]
+        hposition k hm.1 1 (by omega), hposition k hm.1 2 (by omega)]
     · rfl
 
 /-- **The empty ghost is related to the root's world over the seeds** (every pool uninitialised). -/

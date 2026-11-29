@@ -106,7 +106,7 @@ theorem quiet_segment_no_hashes {F n m : Frame.Run.Node} {S : List Bytes} {prev 
     cases h
   have parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n) := by
     rw [hashes, List.append_nil]
-    exact ⟨fun _ hm hn => (hn hm).elim, fun _ hm hn => (hn hm).elim⟩
+    exact ⟨fun _ hm hn => (hn hm).elim, fun _ hm hn => (hn hm).elim, fun _ _ _ _ hn hm => (hn hm).elim⟩
   exact quiet_segment_no_calls words start finish fresh parse related
 
 end Blanc.V4.Proof

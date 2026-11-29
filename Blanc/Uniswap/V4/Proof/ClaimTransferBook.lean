@@ -279,9 +279,9 @@ theorem ClaimTransferWorldEffect.segment {F n m : Frame.Run.Node} {prev : Option
     funext k
     split <;> rename_i hx
     · unfold positionLast positionLiquidity
-      rw [keepLane hx 0 (by decide) key 6 (by decide) (by decide) (by decide) base _ (U256.length_toBytes _) rfl,
-        keepLane hx (1 + (0 : Fin 2).val) (by decide) key 6 (by decide) (by decide) (by decide) base _ (U256.length_toBytes _) rfl,
-        keepLane hx (1 + (1 : Fin 2).val) (by decide) key 6 (by decide) (by decide) (by decide) base _ (U256.length_toBytes _) rfl]
+      rw [keepLane hx.1 0 (by decide) key 6 (by decide) (by decide) (by decide) base _ (U256.length_toBytes _) rfl,
+        keepLane hx.1 (1 + (0 : Fin 2).val) (by decide) key 6 (by decide) (by decide) (by decide) base _ (U256.length_toBytes _) rfl,
+        keepLane hx.1 (1 + (1 : Fin 2).val) (by decide) key 6 (by decide) (by decide) (by decide) base _ (U256.length_toBytes _) rfl]
     · rfl
   obtain ⟨rel, book0⟩ := extend_segment_book_of_words fresh parse related (WordsEq.refl _)
   have rel' : RelOn T w' (extendGhost S G) := by

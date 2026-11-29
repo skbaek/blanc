@@ -73,8 +73,8 @@ theorem AccountingWordsEq.poolStore {S : List Bytes} {w w' : World} (h : Account
   funext k
   split <;> rename_i hx
   · unfold positionLast positionLiquidity
-    rw [h.read _ hx (.position (posOf key k) base) 0 (by decide), h.read _ hx (.position (posOf key k) base) (1 + (0 : Fin 2).val) (by decide),
-      h.read _ hx (.position (posOf key k) base) (1 + (1 : Fin 2).val) (by decide)]
+    rw [h.read _ hx.1 (.position (posOf key k) base) 0 (by decide), h.read _ hx.1 (.position (posOf key k) base) (1 + (0 : Fin 2).val) (by decide),
+      h.read _ hx.1 (.position (posOf key k) base) (1 + (1 : Fin 2).val) (by decide)]
   · rfl
 
 /-- Equal accounting words keep every hashed pool's stored price. -/

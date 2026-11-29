@@ -51,12 +51,12 @@ theorem kOf_inj {x y : Pos} (hk : x.key = y.key) (h : kOf x = kOf y) : x = y := 
 reads has its preimage in `S`. -/
 theorem claim_eq_store {S : List Bytes} {w : World} {c : Address} {x : Pos} {i : Fin 2}
     (hi : x.key.side c = some i) (hb : poolPre x.key ∈ S) (hlo : tickPre x.key x.lo ∈ S)
-    (hhi : tickPre x.key x.hi ∈ S) (hp : positionPre x ∈ S) :
+    (hhi : tickPre x.key x.hi ∈ S) (hp : positionPre x ∈ S) (hkey : x.keyPre ∈ S) :
     claim w c x = (poolStoreOn S w x.key).claim i (kOf x) := by
   have hpos : (poolStoreOn S w x.key).positions (kOf x) =
       ⟨positionLiquidity w x, positionLast w x 0, positionLast w x 1⟩ := by
-    show (if positionPre (posOf x.key (kOf x)) ∈ S then _ else _) = _
-    rw [posOf_kOf, if_pos hp]
+    show (if positionPre (posOf x.key (kOf x)) ∈ S ∧ (posOf x.key (kOf x)).keyPre ∈ S then _ else _) = _
+    rw [posOf_kOf, ite_eq_left (show _ ∧ _ from ⟨hp, hkey⟩)]
   have hv : (poolStoreOn S w x.key).view = viewOn S w x.key := rfl
   unfold Blanc.CL.Model.Store.claim claim fees feeGrowthInsideAt
   rw [hi, hpos, hv]
@@ -135,6 +135,7 @@ theorem fiber_le_poolTerm {S : List Bytes} {w : World} {G : Ghost} (hrel : RelOn
       have hxk := hF x hx
       have r := hmem x hx
       have e := claim_eq_store (S := S) (w := w) (c := c) (x := x) (i := i) (by rw [hxk]; exact hi)
+        (r _ (by simp only [Pos.readPre, List.mem_cons, true_or, or_true]))
         (r _ (by simp only [Pos.readPre, List.mem_cons, true_or, or_true]))
         (r _ (by simp only [Pos.readPre, List.mem_cons, true_or, or_true]))
         (r _ (by simp only [Pos.readPre, List.mem_cons, true_or, or_true]))
