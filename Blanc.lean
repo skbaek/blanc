@@ -277,7 +277,9 @@ import Blanc.Lift.UniswapV4.PoolManager.SyncBalanceQuery
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
 import Blanc.Lift.UniswapV4.PoolManager.SyncSpine
 import Blanc.Lift.UniswapV4.PoolManager.TakeEntry
+import Blanc.Lift.UniswapV4.PoolManager.UnlockEntry
 import Blanc.Lift.UniswapV4.PoolManager.UnlockFlag
+import Blanc.Lift.UniswapV4.PoolManager.UnlockReturn
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
 import Blanc.Lift.UniswapV4.PoolManager.WalkFacts
 import Blanc.Lift.UniswapV4.PoolManagerCreation.Cert
@@ -421,6 +423,7 @@ import Blanc.Uniswap.V4.Proof.SegmentSync
 import Blanc.Uniswap.V4.Proof.SegmentSyncDeployed
 import Blanc.Uniswap.V4.Proof.SegmentSyncToken
 import Blanc.Uniswap.V4.Proof.SegmentTake
+import Blanc.Uniswap.V4.Proof.SegmentUnlock
 import Blanc.Uniswap.V4.Proof.Solvency
 import Blanc.Uniswap.V4.Proof.SolvencyBook
 import Blanc.Uniswap.V4.Proof.SolvencyDrop
