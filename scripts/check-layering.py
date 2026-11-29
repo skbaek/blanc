@@ -1121,6 +1121,7 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.ModifyLiquidityFinish",
     "Lift.UniswapV4.PoolManager.LiquidityAfterPacket",
     "Lift.UniswapV4.PoolManager.ModifyLiquidityAfterHook",
+    "Lift.UniswapV4.PoolManager.ModifyLiquidityAfterFinish",
     "Lift.UniswapV4.PoolManager.ModifyLiquidityHook",
     "Lift.UniswapV4.PoolManager.SwapKeyProvenance",
     "Lift.UniswapV4.PoolManager.SwapLoop",
