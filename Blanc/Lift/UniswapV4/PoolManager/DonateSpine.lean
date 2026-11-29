@@ -1653,7 +1653,7 @@ private theorem donate_deltaPre_eq (m : Memory) (target tok : U256) :
   unfold V4.deltaPre Blanc.Chain.addrWord
   rw [← mask160_and_toAddress_toU256, ← mask160_and_toAddress_toU256]
 
-private theorem c129_spine {nd mid : Frame.Run.Node} {ctx : CallContext}
+theorem c129_spine {nd mid : Frame.Run.Node} {ctx : CallContext}
     {tok delta target retAddr : U256} {rest : List U256} {mem : Memory} {W : World}
     {out : Bytes} {sf : Frame.State} {O : NodeOb} {H : List Bytes}
     (hs : SFunc.RunSpine cert nd t_30f0_c129 (some mid)) (hc : nd.start.context = ctx)

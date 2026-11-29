@@ -405,24 +405,19 @@ private theorem collectFees_call_pending_zero {F callNode : Frame.Run.Node} {sp 
   · exact Or.inl (native zero).2.2
   · exact Or.inr (token zero).2.2.1
 
-private theorem collectFees_openedAllow_le {F callNode : Frame.Run.Node}
-    (data : CollectFeesSpineData F) (heq : callNode = data.callNode) :
-    let cur := (Bytes.toU256 (F.start.context.calldata.sliceD 0x24 32 0)).toAddress
-    let rawAmt := Bytes.toU256 (F.start.context.calldata.sliceD 0x44 32 0)
-    let oldFees :=
-      (F.start.state.world.state.get F.start.context.recipient).storage.get
-        (hashSlot (feesPre cur) 0).toU256
-    let amt := if rawAmt = 0 then oldFees else rawAmt
-    openedAllow cur F.start.context (nodeSpawn callNode) ≤ amt.toNat ∧
-      ∀ c, c ≠ cur → openedAllow c F.start.context (nodeSpawn callNode) = 0 := by
-  subst heq
-  rcases data.spawn with ⟨sp, hsp, hkind, _, _, h0, hne⟩
-  dsimp only
+/-- A native or ERC-20 transfer opens at most its amount for its own currency. -/
+theorem currency_transfer_allowance {ctx : CallContext} {sp : Spawn} {cur dst : Address} {amt : U256}
+    (hkind : sp.child.message.kind = .call)
+    (h0 : cur = 0 → sp.child.message.context.recipient = dst ∧
+      sp.child.message.context.value = amt ∧ sp.child.message.context.calldata = [])
+    (hne : cur ≠ 0 → sp.child.message.context.recipient = cur ∧ sp.child.message.context.value = 0 ∧
+      calldataSelector sp.child.message.context.calldata = selTransfer ∧
+      Blanc.Lift.UniswapV4.PoolManager.calldataWord sp.child.message.context.calldata 0x24 = amt) :
+    openedAllow cur ctx (some sp) ≤ amt.toNat ∧ ∀ c, c ≠ cur → openedAllow c ctx (some sp) = 0 := by
   constructor
   · unfold openedAllow
-    rw [hsp]
     dsimp only
-    by_cases hcur : (Bytes.toU256 (F.start.context.calldata.sliceD 0x24 32 0)).toAddress = 0
+    by_cases hcur : cur = 0
     · rw [ite_eq_left hcur, (h0 hcur).2.1]
       split
       · exact le_refl _
@@ -436,9 +431,8 @@ private theorem collectFees_openedAllow_le {F callNode : Frame.Run.Node}
       · exact Nat.zero_le _
   · intro c hne_c
     unfold openedAllow
-    rw [hsp]
     dsimp only
-    by_cases hcur : (Bytes.toU256 (F.start.context.calldata.sliceD 0x24 32 0)).toAddress = 0
+    by_cases hcur : cur = 0
     · have hc0 : c ≠ 0 := fun hz => hne_c (hz.trans hcur.symm)
       rw [ite_eq_right hc0]
       unfold transferAmount?
@@ -458,6 +452,22 @@ private theorem collectFees_openedAllow_le {F callNode : Frame.Run.Node}
         simp only [hkind]
         rw [ite_eq_right (fun h => hne_c (h.2.2.1.symm.trans (hne hcur).1))]
         rfl
+
+private theorem collectFees_openedAllow_le {F callNode : Frame.Run.Node}
+    (data : CollectFeesSpineData F) (heq : callNode = data.callNode) :
+    let cur := (Bytes.toU256 (F.start.context.calldata.sliceD 0x24 32 0)).toAddress
+    let rawAmt := Bytes.toU256 (F.start.context.calldata.sliceD 0x44 32 0)
+    let oldFees :=
+      (F.start.state.world.state.get F.start.context.recipient).storage.get
+        (hashSlot (feesPre cur) 0).toU256
+    let amt := if rawAmt = 0 then oldFees else rawAmt
+    openedAllow cur F.start.context (nodeSpawn callNode) ≤ amt.toNat ∧
+      ∀ c, c ≠ cur → openedAllow c F.start.context (nodeSpawn callNode) = 0 := by
+  subst heq
+  rcases data.spawn with ⟨sp, hsp, hkind, _, _, h0, hne⟩
+  dsimp only
+  rw [hsp]
+  exact currency_transfer_allowance hkind h0 hne
 
 private theorem doneCall_parentNext {c : Frame.Run.Node} (h : IsDoneCall c = true) :
     ∃ nx, c.parentNext = some nx := by

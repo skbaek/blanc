@@ -6,7 +6,7 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain
 
-private theorem creditStatic_nonneg_of_synced {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
+theorem creditStatic_nonneg_of_synced {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
     (h : syncedCurrency (nodeWorldN m) = syncedCurrency (nodeWorldN n)) (c : Address) :
     0 ≤ creditStatic F prev n (nodeWorldN n) (nodeWorldN m) c := by
   unfold creditStatic

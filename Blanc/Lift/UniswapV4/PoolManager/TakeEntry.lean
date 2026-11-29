@@ -1,3 +1,5 @@
+import Blanc.Lift.UniswapV4.PoolManager.DonateSpine
+import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapTrace
 import Blanc.Lift.UniswapV4.PoolManager.CollectFeesSpine
 import Blanc.Lift.UniswapV4.PoolManager.ClearDelta
 import Blanc.Lift.UniswapV4.PoolManager.SettleEntry
@@ -179,36 +181,6 @@ theorem manager_take_transfer {F : Frame.Run.Node} (frame : V4.Proof.ManagerFram
     exact reach ((pre.trans (.step hn ((congrArg OpQuiet op).trans rfl))).trans (body.quietPrefix closed (by decide +kernel)))
 
 
-/-- Only the two scratch words below offset 64 may be overwritten by a returning
-delta posting. This memory fact also covers a zero posting. -/
-private theorem take_accounting_memory {nd mid : Frame.Run.Node} {tok debit target ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd t_30f0_c129 (some mid)) (hst : nd.start.state.stack = tok :: debit :: target :: ret :: rest) :
-    ∀ j, 64 ≤ j → mid.start.state.memory.byteAt j = nd.start.state.memory.byteAt j := by
-  intro j low
-  let G := mid.start.state.memory.byteAt j = nd.start.state.memory.byteAt j
-  let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
-  let R := WithQuietPrefix nd (fun _ _ => G)
-  let : SpineStep R := inferInstanceAs (SpineStep (WithQuietPrefix nd (fun _ _ => G)))
-  have reach : R nd (some mid) := by
-    have hc : nd.start.context = nd.start.context := rfl
-    have hm := Memory.ByteEq.refl nd.start.state.memory
-    have hw : nd.start.state.world = nd.start.state.world := rfl
-    dsimp only [t_30f0_c129] at hs
-    step_spine_all
-    apply cpsStep_branch hs hc hst hm hw
-    · intro nx _ hs hc hst hm hw
-      dsimp only [t_30fd_c129] at hs
-      step_spine_all
-      try norm_stack hst
-      apply cpsStep_jump (f := t_3126_c193) rfl hs hc hst hm hw
-      intro inner hs hc hst hm hw _
-      have kept := hs.noMemWriteOnRet_of_tree entriesNoMemWriteOnRet_ok (by decide +kernel)
-      exact (kept j).trans ((hm j).trans ((Memory.byteAt_write_of_ge (by rw [U256.length_toBytes]; exact low)).trans
-        (Memory.byteAt_write_of_ge (by rw [U256.length_toBytes]; change 0 + 32 ≤ j; omega))))
-    · intro nx _ hs hc hst hm hw _
-      exact ((hs.noMemWriteOnRet_of_tree entriesNoMemWriteOnRet_ok (by decide +kernel)) j).trans (hm j)
-  exact reach (.refl _)
-
 /-- The native or token transfer opened by a withdrawal whose debit has been posted. -/
 def TakeTransferMessage (F call : Frame.Run.Node) (tok dst amount : U256) : Prop :=
     ∃ site ∈ Frame.Run.spine F.run, IsCallNode site = true ∧ site.start.state.world = call.start.state.world ∧
@@ -261,18 +233,27 @@ theorem TakeTransferAt.message {F call : Frame.Run.Node} {tok dst amount sel : U
     fun j lo _ => atTransfer.memory j lo)).trans (Memory.wordAt_write_self _ _ _)
 
 
+/-- The debit key was actually hashed before the segment end whenever the amount
+was nonzero. That separation suffices for the checked signed addition and count change. -/
+def TakePosted (F transfer : Frame.Run.Node) (tok amount : U256) : Prop :=
+  (∀ m ∈ Frame.Run.spine F.run, (IsCallNode m || IsFinishNode m) = true →
+    0 - amount ≠ 0 → V4.deltaPre F.start.context.caller tok.toAddress ∈ V4.Proof.segPreN F m) ∧
+  ((0 - amount ≠ 0 → deltaSlotU256 F.start.context.caller.toU256 tok ≠ countSlotU256) →
+    DonateTStoreStep F.start.context.recipient (deltaSlotU256 F.start.context.caller.toU256 tok)
+      (0 - amount) F.start.state.world transfer.start.state.world)
+
 /-- The outgoing transfer of a successful public withdrawal is determined by its
 calldata even before the accounting preimage has been placed in a segment's hash list. -/
-theorem manager_take_message {F : Frame.Run.Node} {out : Bytes} {sf : Frame.State}
+theorem manager_take_posting {F : Frame.Run.Node} {out : Bytes} {sf : Frame.State}
     (frame : V4.Proof.ManagerFrame F) (finished : F.exit = .ok (.finished out sf)) (sized : V4.Proof.FrameSized F)
     (entry : managerSelectorWord F.start.context = Nat.toU256 0x0b0d9c09) :
     let tok := Bytes.toU256 (F.start.context.calldata.sliceD 4 32 0)
     let dst := Bytes.toU256 (F.start.context.calldata.sliceD 36 32 0)
     let amount := Bytes.toU256 (F.start.context.calldata.sliceD 68 32 0)
-    ∃ transfer, TakeTransferMessage F transfer tok dst amount := by
+    ∃ transfer, TakeTransferMessage F transfer tok dst amount ∧ TakePosted F transfer tok amount := by
   intro tok dst amount
   have fin : Frame.rawFinished F.exit = true := by rw [finished]; rfl
-  obtain ⟨_, _, _, _, _, call, path, run, cx, world, mem, stack⟩ := manager_take_debit frame fin sized entry
+  obtain ⟨_, _, small, _, _, call, path, run, cx, world, mem, stack⟩ := manager_take_debit frame fin sized entry
   have member := path.suffix.subset (List.mem_of_getElem? (spine_zero call.run))
   obtain ⟨_, eqExit, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F call).mpr member
   let entries (i : Nat) := [173,193].contains i
@@ -288,21 +269,30 @@ theorem manager_take_message {F : Frame.Run.Node} {out : Bytes} {sf : Frame.Stat
     have st := pop.stack_eq
     rw [stack, List.singleton_append] at st
     have arg := (List.cons.inj st).2.symm
-    have kept := take_accounting_memory body arg
+    let preimage := V4.deltaPre F.start.context.caller tok.toAddress
+    have innerPath := path.trans (.step hn ((congrArg OpQuiet op).trans rfl))
+    have cxInner := (Blanc.Lift.parentNext_context hn).1.trans cx
+    have memInner : inner.start.state.memory.ByteEq c0InitMem :=
+      fun j => (congrArg (fun m => m.byteAt j) pop.memory_eq).trans (mem j)
+    obtain ⟨Hm, trace, facts⟩ := (c129_spine (O := NodeOb.hashedBefore preimage) (H := []) body cxInner arg
+      memInner (pop.world_eq.trans world) ((Blanc.Lift.parentNext_context hn).2.trans (eqExit.trans finished))
+      (fun _ _ => trivial)).1
+    obtain ⟨ctxMid, hst, kept, _, accounting, _, seen⟩ := facts mid rfl
+    have neg : (Bytes.toU256 [15]).signextend (0 - amount) = 0 - amount := clear_neg_signextend small
+    rw [neg] at accounting seen
+    rw [toAddress_toU256] at seen
+    have hashed (nz : 0 - amount ≠ 0) : SpineHist (NodeOb.hashedBefore preimage) [] inner := by
+      apply trace
+      intro n _
+      exact (SpineSegH.hashedBefore_of_mem (Q := fun _ _ => True) (nd := n) (seen nz)).spineHist
     have free : mid.start.state.memory.wordAt 64 = Bytes.toU256 [0xa0] := by
       apply (Memory.wordAt_eq_of_agreeOn (show mid.start.state.memory.AgreeOn 64 (64+32) c0InitMem from ?_)).trans
         (Memory.wordAt_write_self _ _ _)
       intro j lo _
-      exact (kept j lo).trans ((congrArg (fun m => m.byteAt j) pop.memory_eq).trans (mem j))
-    have shape : e = ⟨0x30f0, [.unk,.unk,.unk,.ret], 0⟩ := Option.some.inj (checked.symm.trans rfl)
-    subst e
-    obtain ⟨extra, length, result⟩ := returned
-    have empty : extra = [] := List.length_eq_zero_iff.mp length
-    rw [empty, List.nil_append, arg] at result
-    have hst : mid.start.state.stack = [tok, dst, amount, Bytes.toU256 [0x0e,0x2f], managerSelectorWord F.start.context] := result
+      exact kept j lo
     have pre := (path.trans (.step hn ((congrArg OpQuiet op).trans rfl))).trans (body.quietPrefix
       (SFunc.returnTree_closed (entry := entries) (messages := false) (by decide +kernel)) (by decide +kernel))
-    let G := ∃ transfer, TakeTransferMessage F transfer tok dst amount
+    let G := ∃ transfer, TakeTransferMessage F transfer tok dst amount ∧ TakePosted F transfer tok amount
     let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
     have walk : WithQuietPrefix F (fun _ _ => G) mid none := by
       have hs := cont
@@ -312,8 +302,25 @@ theorem manager_take_message {F : Frame.Run.Node} {out : Bytes} {sf : Frame.Stat
       dsimp only [t_2b67_c209] at hs
       step_spine_all
       intro before
-      exact ⟨_, take_transfer_message hs before hc hst ((Memory.wordAt_eq_of_byteEq hm 64).trans free) finished frame.noStateGas⟩
+      refine ⟨_, take_transfer_message hs before hc hst ((Memory.wordAt_eq_of_byteEq hm 64).trans free) finished frame.noStateGas, ?_, ?_⟩
+      · intro m mem bound nz
+        exact observedHash_mem_segment (hashed nz) (innerPath.suffix.subset (spine_self_mem inner)) (innerPath.boundary mem bound) bound
+      · intro distinct
+        rw [hw]
+        exact accounting distinct
     exact walk pre
+
+/-- The outgoing transfer of a successful public withdrawal is determined by its
+calldata even before the accounting preimage has been placed in a segment's hash list. -/
+theorem manager_take_message {F : Frame.Run.Node} {out : Bytes} {sf : Frame.State}
+    (frame : V4.Proof.ManagerFrame F) (finished : F.exit = .ok (.finished out sf)) (sized : V4.Proof.FrameSized F)
+    (entry : managerSelectorWord F.start.context = Nat.toU256 0x0b0d9c09) :
+    let tok := Bytes.toU256 (F.start.context.calldata.sliceD 4 32 0)
+    let dst := Bytes.toU256 (F.start.context.calldata.sliceD 36 32 0)
+    let amount := Bytes.toU256 (F.start.context.calldata.sliceD 68 32 0)
+    ∃ transfer, TakeTransferMessage F transfer tok dst amount := by
+  obtain ⟨transfer, message, _⟩ := manager_take_posting frame finished sized entry
+  exact ⟨transfer, message⟩
 
 /-- Independently of the accounting slot values, the transfer helper is the only
 possible external call and its caller performs no further storage writes. -/

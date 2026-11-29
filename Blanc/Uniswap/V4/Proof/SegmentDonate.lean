@@ -392,7 +392,7 @@ private theorem liftBase_add_eq (key : PoolKey) (j : Nat) (hj : j < 2 ^ 256) :
     (liftBase key + Nat.toU256 j).toNat = hashSlot (poolPre key) j := by
   rw [← Blanc.Lift.UniswapV4.PoolManager.poolBase_add key hj, poolBase_add]
 
-private theorem deltaSlotU256_eq (target cur : Address) :
+theorem deltaSlotU256_eq (target cur : Address) :
     deltaSlotU256 target.toU256 cur.toU256 = Nat.toU256 (hashSlot (deltaPre target cur) 0) := by
   unfold deltaSlotU256 deltaPre hashSlot keccakN addrWord
   have hm160 : mask160 = Nat.toU256 (2 ^ 160 - 1) := by decide
@@ -401,7 +401,7 @@ private theorem deltaSlotU256_eq (target cur : Address) :
   rw [U256.toNat_toU256_of_lt (Nat.mod_lt _ (by decide)), Nat.add_zero,
     Nat.mod_eq_of_lt (U256.toNat_lt _)]
 
-private theorem countSlotU256_eq : countSlotU256 = Nat.toU256 countSlot := by
+theorem countSlotU256_eq : countSlotU256 = Nat.toU256 countSlot := by
   decide +kernel
 
 private theorem countSlot_eq_hashSlot :
@@ -981,7 +981,7 @@ private theorem donateTStoreStep_preserves_tload_of_zero {caller cur : Address} 
       exact congrArg U256.toNat (u256_add_sub_cancel_of_le1 xC bC hb)
     · exact donateTStoreStep_other hs hk hD hC
 
-private theorem donateTStoreStep_const_eq {T : List Bytes} (apart : PreApart (T ++ constantPres))
+theorem donateTStoreStep_const_eq {T : List Bytes} (apart : PreApart (T ++ constantPres))
     {caller cur : Address} {amt : U256} {w w' : World}
     (hmem : amt ≠ 0 → deltaPre caller cur ∈ T)
     (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) amt w w')
@@ -1006,7 +1006,7 @@ private theorem donateTStoreStep_const_eq {T : List Bytes} (apart : PreApart (T 
         offset_max_mem offset_max_mem (Or.inl he)
     exact donateTStoreStep_other hs (by unfold stringSlot; exact Nat.mod_lt _ (by decide)) hD hC
 
-private theorem donateTStoreStep_frame {T : List Bytes}
+theorem donateTStoreStep_frame {T : List Bytes}
     {caller cur : Address} {amt : U256} {w w' : World}
     (hmem : amt ≠ 0 → deltaPre caller cur ∈ T)
     (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) amt w w')
@@ -1024,7 +1024,7 @@ private theorem donateTStoreStep_frame {T : List Bytes}
         List.mem_append_right _ (const_mem "NonzeroDeltaCount" (by decide)), 2 ^ 256 - 1,
         offset_max_mem, rfl⟩)
 
-private theorem donateTStoreStep_count {T : List Bytes} (apart : PreApart (T ++ constantPres))
+theorem donateTStoreStep_count {T : List Bytes} (apart : PreApart (T ++ constantPres))
     {caller cur : Address} {amt : U256} {w w' : World}
     (hmem : amt ≠ 0 → deltaPre caller cur ∈ T)
     (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) amt w w') :
@@ -1196,7 +1196,7 @@ private theorem neg_u256_toInt_of_lt {a : U256} (ha : a.toNat < 2 ^ 127) :
     rw [ite_eq_right (by omega), hnat]
     omega
 
-private theorem donateTStoreStep_deltaSum {T : List Bytes} (apart : PreApart (T ++ constantPres))
+theorem donateTStoreStep_deltaSum {T : List Bytes} (apart : PreApart (T ++ constantPres))
     {caller cur : Address} {a : U256} {w w' : World}
     (ha : a.toNat < 2 ^ 127)
     (hmem : 0 - a ≠ 0 → deltaPre caller cur ∈ T)
