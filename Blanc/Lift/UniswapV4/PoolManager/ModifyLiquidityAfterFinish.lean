@@ -10,8 +10,8 @@ after flag for the change makes exactly one call, the after-liquidity hook call 
 packet `LiquidityAfterPacket`, and after it resumes, posts the hook's delta and the caller's, and
 returns. `LiquidityJoinAt.afterHook_site` reads the call ahead of the join as that site, and
 `LiquidityJoinAt.afterHook_resume_finish` reads the finish ahead of it as the return after the
-postings. The output is not stated on this path (the producer condition is `False`): the hook's reply
-moves the free pointer, and the room it leaves for the return is not carried here yet.
+postings. The output is stated when the hook's reply is below `2^63` bytes (the producer condition):
+the reply moves the free pointer by at most its length and `0x40`, which leaves room for the return.
 -/
 
 namespace Blanc.Lift.UniswapV4.PoolManager
@@ -80,7 +80,7 @@ theorem liquidity_join_afterHook_call {F nf nj m : Frame.Run.Node} {pool : V4.Po
       (∃ g meter sub trail, sp.result = .ok (.success out g meter resumed.start.state.world sub trail)) ∧
       QuietPrefix resumed last ∧ SFunc.RunSpine cert last (.last .return_) none ∧
       LiquidityPosted F.start.context resumed last resumed.start.state.world (Mf.wordAt 0x120).toAddress
-        (Mf.wordAt 0xa0) (Mf.wordAt 0xc0) hookDelta callerDelta fees False ∧
+        (Mf.wordAt 0xa0) (Mf.wordAt 0xc0) hookDelta callerDelta fees (out.length < 2 ^ 63) ∧
       (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) = 0 → hookDelta = 0) ∧
       (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) ≠ 0 →
         out.length = 64 ∧ hookDelta.toNat = replyWord out 1) ∧
@@ -112,7 +112,7 @@ theorem liquidity_join_afterHook_call {F nf nj m : Frame.Run.Node} {pool : V4.Po
       (∃ g meter sub trail, sp.result = .ok (.success out g meter resumed.start.state.world sub trail)) ∧
       QuietPrefix resumed last ∧ SFunc.RunSpine cert last (.last .return_) none ∧
       LiquidityPosted F.start.context resumed last resumed.start.state.world (Mf.wordAt 0x120).toAddress
-        (Mf.wordAt 0xa0) (Mf.wordAt 0xc0) hookDelta callerDelta fees False ∧
+        (Mf.wordAt 0xa0) (Mf.wordAt 0xc0) hookDelta callerDelta fees (out.length < 2 ^ 63) ∧
       (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) = 0 → hookDelta = 0) ∧
       (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) ≠ 0 →
         out.length = 64 ∧ hookDelta.toNat = replyWord out 1) ∧
@@ -157,7 +157,7 @@ theorem liquidity_join_afterHook_call {F nf nj m : Frame.Run.Node} {pool : V4.Po
       have N180 := word 0x180 (by decide) (by omega)
       obtain ⟨site, sp, out, hookDelta, callerDelta, toSite, atWorld, spawn, caller, recipient, value, entered,
           shape, ⟨resumed, nextSite, resumedWorld, quietTail⟩, ⟨g, meter, sub, trail, result⟩, midStack, midMem,
-          zero, reply, sum⟩ :=
+          midFree, zero, reply, sum⟩ :=
         liquidity_afterCall_returnsB body ((Blanc.Lift.parentNext_context hn).1.trans hc) (List.cons.inj st).2.symm
           (fun j => (congrArg (fun m => m.byteAt j) pb.memory_eq).trans (hm j)) (pb.world_eq.trans hw)
           ((word 0x40 (by decide) (by omega)).trans (by rw [← free]; exact
@@ -199,7 +199,9 @@ theorem liquidity_join_afterHook_call {F nf nj m : Frame.Run.Node} {pool : V4.Po
           (mem_spine_trans inFrame (quietTail.suffix.subset (spine_self_mem mid))) b,
           resumedWorld ▸ posted.steps,
           by obtain ⟨pn, q1, rest⟩ := posted.post; exact ⟨pn, quietTail.trans q1, resumedWorld ▸ rest⟩,
-          fun h => h.elim⟩, zero, reply, sum, cast0, cast1, which⟩
+          fun small => posted.returns ⟨_, (toU256_toNat _).symm, by
+            have : (2 : Nat) ^ 200 + 2 ^ 63 + 0x40 + 64 < 2 ^ 256 := by decide
+            omega⟩⟩, zero, reply, sum, cast0, cast1, which⟩
   exact walk (.refl nj) List.suffix_rfl ahead bound
 
 /-- `liquidity_join_afterHook_call` at the join of a frame that skips the before hook. -/
@@ -225,7 +227,7 @@ theorem LiquidityJoinAt.afterHook_call {F ne nf nj m : Frame.Run.Node} {pool : V
       (∃ g meter sub trail, sp.result = .ok (.success out g meter resumed.start.state.world sub trail)) ∧
       QuietPrefix resumed last ∧ SFunc.RunSpine cert last (.last .return_) none ∧
       LiquidityPosted F.start.context resumed last resumed.start.state.world (Mf.wordAt 0x120).toAddress
-        (Mf.wordAt 0xa0) (Mf.wordAt 0xc0) hookDelta callerDelta fees False ∧
+        (Mf.wordAt 0xa0) (Mf.wordAt 0xc0) hookDelta callerDelta fees (out.length < 2 ^ 63) ∧
       (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) = 0 → hookDelta = 0) ∧
       (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) ≠ 0 →
         out.length = 64 ∧ hookDelta.toNat = replyWord out 1) ∧
@@ -265,7 +267,7 @@ theorem LiquidityJoinAtB.afterHook_call {F ne nf nj m : Frame.Run.Node} {pool : 
       (∃ g meter sub trail, sp.result = .ok (.success out g meter resumed.start.state.world sub trail)) ∧
       QuietPrefix resumed last ∧ SFunc.RunSpine cert last (.last .return_) none ∧
       LiquidityPosted F.start.context resumed last resumed.start.state.world (Mf.wordAt 0x120).toAddress
-        (Mf.wordAt 0xa0) (Mf.wordAt 0xc0) hookDelta callerDelta fees False ∧
+        (Mf.wordAt 0xa0) (Mf.wordAt 0xc0) hookDelta callerDelta fees (out.length < 2 ^ 63) ∧
       (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) = 0 → hookDelta = 0) ∧
       (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) ≠ 0 →
         out.length = 64 ∧ hookDelta.toNat = replyWord out 1) ∧
@@ -369,7 +371,7 @@ theorem LiquidityJoinAt.afterHook_resume_finish {F ne nf nj m : Frame.Run.Node} 
       (∃ g meter sub trail, sp.result = .ok (.success out g meter resumed.start.state.world sub trail)) ∧
       QuietPrefix resumed m ∧ SFunc.RunSpine cert m (.last .return_) none ∧
       LiquidityPosted F.start.context resumed m resumed.start.state.world (Mf.wordAt 0x120).toAddress
-        (Mf.wordAt 0xa0) (Mf.wordAt 0xc0) hookDelta callerDelta fees False ∧
+        (Mf.wordAt 0xa0) (Mf.wordAt 0xc0) hookDelta callerDelta fees (out.length < 2 ^ 63) ∧
       (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) = 0 → hookDelta = 0) ∧
       (hooks.and (liquidityReturnFlag (Mf.wordAt 0x180)) ≠ 0 →
         out.length = 64 ∧ hookDelta.toNat = replyWord out 1) ∧
