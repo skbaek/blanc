@@ -263,6 +263,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapLoopRun
 import Blanc.Lift.UniswapV4.PoolManager.SwapOuterParams
 import Blanc.Lift.UniswapV4.PoolManager.SwapPoolTrace
 import Blanc.Lift.UniswapV4.PoolManager.SwapProtocolCredit
+import Blanc.Lift.UniswapV4.PoolManager.SwapReadsCongr
 import Blanc.Lift.UniswapV4.PoolManager.SwapSqrtPriceMath
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
 import Blanc.Lift.UniswapV4.PoolManager.SwapStores
@@ -433,6 +434,7 @@ import Blanc.Uniswap.V4.Proof.SolvencyUndo
 import Blanc.Uniswap.V4.Proof.SolvencyWalks
 import Blanc.Uniswap.V4.Proof.StoreOrigin
 import Blanc.Uniswap.V4.Proof.SwapEndpoint
+import Blanc.Uniswap.V4.Proof.SwapGhost
 import Blanc.Uniswap.V4.RuleBook
 import Blanc.Uniswap.V4.RuleBookCalls
 import Blanc.Uniswap.V4.RuleBookProof
