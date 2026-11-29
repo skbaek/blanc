@@ -29,6 +29,54 @@ def PositionLiquidityAt (a : Address) (slot d liq : U256) (W W' : World) : Prop 
   (d ≠ 0 → Blanc.CL.LiquidityMath.addDelta (old.toNat % 2 ^ 128) d.toInt = some liq.toNat ∧
     sget W' a slot = (old.and highMask128W).or (liq.and mask128W) ∧ WorldKeeps a [slot] W W')
 
+/-- The position record node hashes the packed position key and the position's mapping pair
+before any later call or finish. -/
+theorem liquidity_position_hash {nd : Frame.Run.Node} {ctx : CallContext} {M : Memory}
+    {d pid off len up in0 lo in1 base salt : U256} {owner : Address} {P : Bytes}
+    (hs : SFunc.RunSpine cert nd t_16aa_c18 none) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = [Nat.toU256 0x1c0, d, 0, Nat.toU256 0x140, pid, Nat.toU256 0x280, off, len, up,
+        in0, lo, Nat.toU256 0xa0, in1, Nat.toU256 0x5a6bcfda])
+    (hm : nd.start.state.memory.ByteEq M)
+    (free : M.wordAt 0x40 = Nat.toU256 0x300) (hb : M.wordAt 0x80 = base)
+    (ho : M.wordAt 0x1c0 = owner.toU256) (hsalt : M.wordAt 0x260 = salt)
+    (which : P = positionKeyBytes owner lo up salt ∨
+      P = (positionKey owner lo up salt).toBytes ++ (base + 6).toBytes) :
+    SpineHist (NodeOb.hashedBefore P) [] nd := by
+  apply SpineSegH.spineHist (Q := fun _ _ => False)
+  dsimp only [t_16aa_c18] at hs
+  step_h_all
+  clear hs
+  apply SpineSegH.hashedBefore_of_mem
+  have hand_mask160 : ∀ a : U256,
+      a.and (Bytes.toU256 [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]) = a &&& Nat.toU256 (2 ^ 160 - 1) := by
+    intro a
+    rw [show Bytes.toU256 [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] = Nat.toU256 (2 ^ 160 - 1) by decide]
+    rfl
+  rw [show (Bytes.toU256 [64]).toNat = 0x40 by decide, free,
+    show (Nat.toU256 448 + Bytes.toU256 [160]).toNat = 0x260 by decide, hsalt,
+    show (Nat.toU256 448).toNat = 0x1c0 by decide, ho, hand_mask160,
+    show (Nat.toU256 0x300 + Bytes.toU256 [38]).toNat = 0x300 + 0x26 by decide,
+    show (Nat.toU256 0x300 + Bytes.toU256 [6]).toNat = 0x300 + 0x06 by decide,
+    show (Nat.toU256 0x300 + Bytes.toU256 [3]).toNat = 0x300 + 0x03 by decide,
+    show (Nat.toU256 0x300 + Bytes.toU256 [12]).toNat = 0x300 + 0x0c by decide,
+    show (Nat.toU256 0x300).toNat = 0x300 by decide,
+    show (Bytes.toU256 [58]).toNat = 0x3a by decide, Memory.read_positionKeyBytes_eq]
+  rw [show (Bytes.toU256 []).toNat = 0 by decide, show (Bytes.toU256 [32]).toNat = 32 by decide,
+    show (Bytes.toU256 [128]).toNat = 128 by decide]
+  rcases which with rfl | rfl
+  · exact List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton_self _))
+  · refine List.mem_append_right _ (List.mem_singleton.mpr ?_)
+    symm
+    apply Memory.read_two_words_eq
+    · rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide)), Memory.wordAt_write_self]
+      rfl
+    · rw [Memory.wordAt_write_self, Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; decide))]
+      iterate 7 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide))]
+      rw [hb]
+      rfl
+
 /-- From the position record node to the fee-owed computation: the position key and slot, the
 liquidity read, the zero-change rejection, and the checked liquidity store. -/
 theorem liquidity_position_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World} {M : Memory}
@@ -46,8 +94,17 @@ theorem liquidity_position_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
         Nat.toU256 0x5a6bcfda] →
       nx.start.state.memory.AgreeOn 0x40 0x300 M →
       PositionLiquidityAt ctx.recipient (positionSlot base owner lo up salt) d liq W nx.start.state.world →
+      HashedOnPrefix F (positionKeyBytes owner lo up salt) →
+      HashedOnPrefix F ((positionKey owner lo up salt).toBytes ++ (base + 6).toBytes) →
       SwapInputWalk F m G nx none) :
     SwapInputWalk F m G nd none := by
+  intro pre
+  have keyHashed : HashedOnPrefix F (positionKeyBytes owner lo up salt) :=
+    ⟨nd, pre, liquidity_position_hash hs hc hst hm free hb ho hsalt (.inl rfl)⟩
+  have slotHashed : HashedOnPrefix F ((positionKey owner lo up salt).toBytes ++ (base + 6).toBytes) :=
+    ⟨nd, pre, liquidity_position_hash hs hc hst hm free hb ho hsalt (.inr rfl)⟩
+  revert pre
+  change SwapInputWalk F m G nd none
   have sign : (Bytes.toU256 [15]).signextend d = d := by
     apply U256.toInt_inj
     rw [toInt_sx15, bmod_eq_self (k := 128) (by decide) valid.1 valid.2]
@@ -126,6 +183,7 @@ theorem liquidity_position_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
         rw [sign] at h
         exact U256.eqCheck_ne_zero_iff.mp (Ne.symm h)
       refine k nx _ hs hc hst (Memory.agreeOn_of_byteEq_left hm agree) ⟨fun _ => ⟨?_, rfl, hw⟩, fun ne => absurd zero ne⟩
+        keyHashed slotHashed
       exact U256.eqCheck_eq_zero_iff.mp live
     · intro nx _ hs _ _ _ _
       exact swapInput_reject hs (by decide +kernel)
@@ -155,7 +213,7 @@ theorem liquidity_position_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
     rw [← w] at stored keeps
     norm_stack st
     exact k n liq run cx st (Memory.agreeOn_of_byteEq_left mem agree)
-      ⟨fun z => absurd z nonzero, fun _ => ⟨add, stored, keeps⟩⟩
+      ⟨fun z => absurd z nonzero, fun _ => ⟨add, stored, keeps⟩⟩ keyHashed slotHashed
 
 /-- The position record words decoded at the shared entry: the pool storage base, the owner,
 and the salt. -/
@@ -198,6 +256,9 @@ structure PositionRecordAt (F ne nd : Frame.Run.Node) (pool : V4.PoolKey) (p : M
   liquidity : PositionLiquidityAt V4.manager
     (positionSlot (liftBase pool) F.start.context.caller p.tickLower p.tickUpper p.salt) p.liquidityDelta liq
     ne.start.state.world nd.start.state.world
+  keyHashed : HashedOnPrefix F (positionKeyBytes F.start.context.caller p.tickLower p.tickUpper p.salt)
+  slotHashed : HashedOnPrefix F ((positionKey F.start.context.caller p.tickLower p.tickUpper p.salt).toBytes ++
+    (liftBase pool + 6).toBytes)
 
 /-- From the shared entry, both tick-side fee growths and the position liquidity step reach the
 fee-owed computation. -/
@@ -216,9 +277,10 @@ theorem InsideEntryAt.position {F m ne : Frame.Run.Node} {pool : V4.PoolKey} {p 
   refine liquidity_position_walk run cx st (Memory.ByteEq.refl _) rfl ((word (by decide) (by decide)).trans h.free)
     ((word (by decide) (by decide)).trans base) ((word (by decide) (by decide)).trans owner)
     ((word (by decide) (by decide)).trans salt) fits ?_
-  intro nd liq run' cx' st' mem' step pre _ _ _
+  intro nd liq run' cx' st' mem' step keyHashed slotHashed pre _ _ _
   rw [manager, w] at st' step
-  exact ⟨nd, liq, h, pre, run', cx', st', mem'.trans (Memory.agreeOn_mono agree (by decide) (by decide)), step⟩
+  exact ⟨nd, liq, h, pre, run', cx', st', mem'.trans (Memory.agreeOn_mono agree (by decide) (by decide)), step,
+    keyHashed, slotHashed⟩
 
 /-- A public liquidity change that skips the before hook reaches the fee-owed computation with
 the position record read and its liquidity step taken. On a nonzero change the entry world is the
