@@ -176,9 +176,13 @@ structure RuleBook.PoolRules (B : RuleBook) (pts : List Point) (p q : Nat) : Pro
     IsBalanceQuery manager B.token.addr e.siteCtx e.sp →
     ∀ x, decodedWord? e.sp.result = some x → x = B.token.balance e.sp.child.enteredWorld manager
 
-/-- The F6 reader covers the chosen span, starts with zero spender allowances from the manager,
-and records no recovery of the manager's address in the token's execution. The claim that the
-manager never answers a validation query belongs to the manager's own code. -/
+/-- The earlier general-holder formulation of F6: the rules for every holder (`Obeys`, with
+signed authorisations), zero spender allowances from the manager at the start, and no recovery
+of the manager's address in the token's execution. The F6 headline `v4_solvent_by_rules` does
+not take this; it takes `PoolRules`, the rules for the manager's own account without signature
+semantics (accepted by the user on 2026-11-29). `RuleBook.Applies.poolRules` derives `PoolRules`
+from this together with the manager's code facts (`ManagerFacts`), so a token shown to obey the
+general rules also meets the headline's premise. -/
 structure RuleBook.Applies (B : RuleBook) (pts : List Point) (p q : Nat) : Prop where
   obeys : B.Obeys pts p q
   noApproval : ∀ spender, B.allowance (worldAt pts p) manager spender = 0
