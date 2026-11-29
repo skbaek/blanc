@@ -1143,7 +1143,6 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.DonateEntry",
     "Lift.UniswapV4.PoolManager.DonateBodyGrowth",
     "Lift.UniswapV4.PoolManager.DonateHookSite",
-    "Lift.UniswapV4.PoolManager.DonateBeforePacket",
     "Lift.UniswapV4.PoolManager.DonateSpine",
     "Lift.UniswapV4.PoolManager.InitializeSpine",
     "Lift.UniswapV4.PoolManager.ClaimPermissionApprove",
