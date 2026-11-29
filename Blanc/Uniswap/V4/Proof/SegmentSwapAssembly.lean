@@ -567,28 +567,27 @@ private theorem call_protected {F : Frame.Run.Node} (frame : ManagerFrame F) (re
   exact spawner_protected hs (spine_recipientOK recipients hc)
 
 /-- **Every segment of the deployed manager's public `swap` obeys the accounting rule**, given the
-sanity of the pool's stored view at the frame's entry wherever its stored price is nonzero, and the
-recipient invariant (for a `beforeSwap` call that finishes at entry). -/
+sanity of the pool's stored view at the frame's entry wherever its stored price is nonzero. The
+recipient invariant (for a `beforeSwap` call that finishes at entry) is a premise of
+`SegmentRulesAt`. -/
 theorem segmentRulesAt_swap_of {F : Frame.Run.Node}
     (entrySane : sqrtPrice F.start.state.world (frameKey F) ≠ 0 →
       ViewSane (poolView F.start.state.world (frameKey F)))
-    (recipients : RecipientOK F.start)
     (sel : managerSelectorWord F.start.context = Nat.toU256 0xf3cd914c) : SegmentRulesAt F := by
-  intro S prev n m G frame finished _ sized start finish prior unlockKeep keep starts code apart fresh parse related
+  intro S prev n m G frame finished _ sized start finish prior unlockKeep keep starts recipients code apart fresh parse related
   have selS := swap_selector sel
   have mF : m ∈ Frame.Run.spine F.run := mem_spine_trans start.mem finish.1
   obtain ⟨-, -, -, -, -, -, -, -, -, entry, -⟩ := manager_swap_input frame finished sized selS mF finish.2.1
   exact swap_segment_of_sane selS frame finished sized start finish prior unlockKeep keep starts code apart fresh parse
     related (entrySane entry) (call_protected frame recipients)
 
-/-- **Every segment of the deployed manager's public `swap` obeys the accounting rule**, under the
-recipient invariant. The pool's stored view at the entry is sane: at the entry segment from the
+/-- **Every segment of the deployed manager's public `swap` obeys the accounting rule**. The pool's stored view at the entry is sane: at the entry segment from the
 segment's own ghost, the key being hashed before the segment ends; at a later segment from the
 ghost `PriorStartsRelated` relates at the entry, the key being hashed before the segment starts. -/
-theorem segmentRulesAt_swap {F : Frame.Run.Node} (recipients : RecipientOK F.start)
+theorem segmentRulesAt_swap {F : Frame.Run.Node}
     (sel : managerSelectorWord F.start.context = Nat.toU256 0xf3cd914c) : SegmentRulesAt F := by
-  intro S prev n m G frame finished static sized start finish prior unlockKeep keep starts code apart fresh parse
-    related
+  intro S prev n m G frame finished static sized start finish prior unlockKeep keep starts recipients code apart
+    fresh parse related
   have selS := swap_selector sel
   have nF := start.mem
   have mF : m ∈ Frame.Run.spine F.run := mem_spine_trans nF finish.1
