@@ -244,6 +244,7 @@ import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityTicks
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityUpper
 import Blanc.Lift.UniswapV4.PoolManager.PoolStoreKeys
 import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSlice
+import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSliceH
 import Blanc.Lift.UniswapV4.PoolManager.SettleEntry
 import Blanc.Lift.UniswapV4.PoolManager.SettleFunding
 import Blanc.Lift.UniswapV4.PoolManager.SettlePosting

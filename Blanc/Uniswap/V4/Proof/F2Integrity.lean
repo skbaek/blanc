@@ -8,6 +8,7 @@ import Blanc.Lift.UniswapV4.PoolManager.PoolStoreKeys
 import Blanc.Lift.UniswapV4.PoolManager.InitializeSpine
 import Blanc.Lift.UniswapV4.PoolManager.FeeConfigSpine
 import Blanc.Uniswap.V4.Proof.F7ExactStatement
+import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSliceH
 
 /-!
 # F2: v4 position and pool integrity, at the manager's level (internal)
@@ -37,17 +38,17 @@ written key touch do not collide. A manager with a wrong slot calculation still 
 **Proof.** For every selector but `modifyLiquidity`'s, the store-key checker's annotations,
 decided under the finer key test `recS`, give every key as a mapping word whose base is not a
 positions lane (`manager_sstore_ne_position`). For `modifyLiquidity`, slice 1's per-store
-attribution (`modifyLiquidity_spine_stores_attributed_v4'`) names the caller's position record,
-its two tick records, a bitmap word of its pool, or its pool's liquidity word; under the premise
-each of those is either the position named or apart from it. The bitmap word is the one case the
-slice names without its index: `ModifyLiquidityBitmapHashed` (owed, value identity) asks that the
-bitmap words a liquidity frame stores to be ones it hashed. For (b), `swap`'s and `donate`'s
+attribution in the hashed-prefix kit (`modifyLiquidity_spine_stores_hashed`,
+`PositionWriteSliceH.lean`) names the caller's position record, its two tick records, a bitmap
+word of its pool whose preimage the frame hashed (`flipTick` hashes the word just before storing
+to it), or its pool's liquidity word (`liquidity_store_slotH`); under the premise each of those is
+either the position named or apart from it. For (b), `swap`'s and `donate`'s
 stores are typed by the store-key checker (`swap_spine_slots`, `donate_spine_slots`:
 `PoolStoreSlot` of their own pool, preimages hashed), `initialize`'s and the two fee setters' by
 their spine walks (the one store is the calldata pool's base word, its preimage hashed),
-`modifyLiquidity`'s by slice 1, and no store of any other selector is a pool word
-(`manager_sstore_ne_poolWord`, the checker's `npAnn` under `noPoolS`). The reduction is
-`poolStoresNamed_of`.
+`modifyLiquidity`'s by the hashed slice 1, and no store of any other selector is a pool word
+(`manager_sstore_ne_poolWord`, the checker's `npAnn` under `noPoolS`). The theorems are
+`positionStoresOwned` and `poolStoresNamed`.
 -/
 
 namespace Blanc.V4.Proof
@@ -108,15 +109,6 @@ def PoolStoresNamedAt (F : Frame.Run.Node) : Prop :=
 def PoolStoresNamed : Prop :=
   ∀ F : Frame.Run.Node, ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
     PoolStoresNamedAt F
-
-/-- **Owed (value identity)**: a liquidity frame's store to a bitmap word of its pool stores to a
-bitmap word whose preimage it hashed. Slice 1 names the bitmap word a store writes without its
-index (`ModifyLiquidityWriteSlot`'s `∃ wordPos`). -/
-def ModifyLiquidityBitmapHashed (F : Frame.Run.Node) : Prop :=
-  ∀ w ∈ Frame.Run.spine F.run, IsSStoreNode w → ∀ pos : Int,
-    (SStoreKey w).toNat = hashSlot (bitmapPre (frameKey F) pos) 0 →
-    ∃ pos' : Int, (SStoreKey w).toNat = hashSlot (bitmapPre (frameKey F) pos') 0 ∧
-      bitmapPre (frameKey F) pos' ∈ frameHashes F
 
 /-! ## Preimage facts -/
 
@@ -222,34 +214,68 @@ theorem managerSelectorWord_of_selector {ctx : CallContext} {n : Nat} (hn : n < 
   apply U256.toNat_inj
   rw [managerSelectorWord_toNat, h, U256.toNat_toU256_of_lt (by omega)]
 
-/-- **Slice 1 on a finished liquidity frame**: every store of its own steps writes a word of
-`liquidityPos F`'s record, of its two tick records, a bitmap word of its pool, or its pool's
-liquidity word. -/
-theorem liquidity_store_slot {F : Frame.Run.Node} (frame : ManagerFrame F)
+/-- A bitmap preimage of a statement key is the two words `wordPos ‖ base + 5`. -/
+theorem bitmapPre_toInt (k : PoolKey) (wp : U256) :
+    bitmapPre k wp.toInt = wp.toBytes ++ (liftBase k + 5).toBytes := by
+  rw [bitmapPre, Blanc.Lift.UniswapV4.PoolManager.poolBase_add k (j := 5) (by decide), intWord_toInt, mapPre,
+    wordOf, toU256_toNat]
+  rfl
+
+/-- The hashed slice 1 slots of an in-width key, over the statement's slots of its position. -/
+def LiquiditySlotH (p : Pos) (H : List Bytes) (s : Nat) : Prop :=
+  (∃ j < 3, s = hashSlot (positionPre p) j) ∨ (∃ j < 3, s = hashSlot (tickPre p.key p.lo) j) ∨
+    (∃ j < 3, s = hashSlot (tickPre p.key p.hi) j) ∨
+    (∃ pos : Int, s = hashSlot (bitmapPre p.key pos) 0 ∧ bitmapPre p.key pos ∈ H) ∨
+    s = (poolBase p.key + 3) % 2 ^ 256
+
+/-- The hashed slice 1 slots of an in-width lift key, read at the statement's widths. -/
+theorem liquiditySlotH_of {key : Blanc.Lift.UniswapV4.PoolManager.PoolKey} (hw : key.InWidth) {owner : Address}
+    {tickLower tickUpper salt slot : U256} {H : List Bytes}
+    (h : ModifyLiquidityWriteSlotH (poolSlot (poolId key)) owner tickLower tickUpper salt H slot) :
+    LiquiditySlotH (toPos key.toV4 owner tickLower tickUpper salt) H slot.toNat := by
+  have hb : poolSlot (poolId key) = liftBase key.toV4 := by rw [liftBase, ofV4_toV4 hw]
+  unfold ModifyLiquidityWriteSlotH at h
+  rw [hb] at h
+  rcases h with ⟨off, rfl⟩ | ⟨off, rfl⟩ | ⟨off, rfl⟩ | ⟨wp, rfl, hx⟩ | rfl
+  · exact .inl ⟨off.val, off.isLt, positionWord_eq _ _ _ _ _ _⟩
+  · exact .inr (.inl ⟨off.val, off.isLt, tickWord_eq _ _ _⟩)
+  · exact .inr (.inr (.inl ⟨off.val, off.isLt, tickWord_eq _ _ _⟩))
+  · refine .inr (.inr (.inr (.inl ⟨wp.toInt, tickBitmapSlot_eq _ _, ?_⟩)))
+    show bitmapPre key.toV4 wp.toInt ∈ H
+    rw [bitmapPre_toInt]
+    exact hx
+  · exact .inr (.inr (.inr (.inr (poolLiquiditySlot_eq _))))
+
+/-- **Slice 1 on a finished liquidity frame, hashed**: every store of its own steps writes a word of
+`liquidityPos F`'s record, of its two tick records, a bitmap word of its pool whose preimage the
+frame hashed, or its pool's liquidity word. -/
+theorem liquidity_store_slotH {F : Frame.Run.Node} (frame : ManagerFrame F)
     (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
     (sel : calldataSelector F.start.context.calldata = selModifyLiquidity) {w : Frame.Run.Node}
     (hw : w ∈ Frame.Run.spine F.run) (hs : IsSStoreNode w) :
-    V4ModifyLiquidityWriteSlot (liquidityPos F) (SStoreKey w).toNat := by
+    LiquiditySlotH (liquidityPos F) (frameHashes F) (SStoreKey w).toNat := by
   have entry := managerSelectorWord_of_selector (by decide)
     (sel.trans selModifyLiquidity_eq)
   obtain ⟨_, hcall, _⟩ := manager_modifyLiquidity_input frame finished sized entry
   have hkey : V4.calldataKey F.start.context.calldata 0 = (liquidityInputKey F.start.context.calldata).toV4 :=
     calldataKey_eq_toV4 ⟨hcall.2.2.1, hcall.2.2.2.1, hcall.2.2.2.2.1, hcall.2.2.2.2.2.1, hcall.2.2.2.2.2.2.1⟩
   rcases F with ⟨r, out, t⟩
-  rcases out with _ | ⟨o, s⟩ | _ | _ <;> simp only [Frame.rawFinished, Bool.false_eq_true] at finished
-  have h := modifyLiquidity_spine_stores_attributed_v4' (frame.code.trans code_eq_managerCode.symm)
-    frame.entered.pc (show Stops (.finished o s) from trivial) frame.noStateGas frame.entered.stack hcall t w hw hs
+  rcases out with _ | ⟨o, st⟩ | _ | _ <;> simp only [Frame.rawFinished, Bool.false_eq_true] at finished
+  have hcode := frame.code.trans code_eq_managerCode.symm
+  have hstops : Stops (.finished o st) := trivial
+  have hwid := modifyLiquidity_spine_inWidth hcode frame.entered.pc hstops frame.entered.stack hcall t w hw hs
+  have h := modifyLiquidity_spine_stores_hashed hcode frame.entered.pc hstops frame.noStateGas
+    frame.entered.stack hcall t w hw hs
   unfold liquidityPos frameKey
   rw [hkey]
-  exact h
+  exact liquiditySlotH_of hwid h
 
 /-! ## (a) -/
 
 /-- The liquidity case of (a). -/
 theorem positionStoresOwnedAt_liquidity {F : Frame.Run.Node} (frame : ManagerFrame F)
     (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
-    (sel : calldataSelector F.start.context.calldata = selModifyLiquidity)
-    (bitmap : ModifyLiquidityBitmapHashed F) : PositionStoresOwnedAt F := by
+    (sel : calldataSelector F.start.context.calldata = selModifyLiquidity) : PositionStoresOwnedAt F := by
   intro p j w hw hs hj heq apart
   refine ⟨sel, ?_⟩
   have named : namedPre F = (liquidityPos F).readPre := ite_eq_left sel
@@ -274,8 +300,8 @@ theorem positionStoresOwnedAt_liquidity {F : Frame.Run.Node} (frame : ManagerFra
       (e : x = positionPre p) : False := by
     rw [hx, positionPre_mapPre] at e
     exact hl6 (lane_eq apart hk pBase ha (wordOf_length _) hl (by decide) e).2
-  rcases liquidity_store_slot frame finished sized sel hw hs with
-    ⟨i, hi, hk⟩ | ⟨i, hi, hk⟩ | ⟨i, hi, hk⟩ | ⟨pos, hk⟩ | hk
+  rcases (liquidity_store_slotH frame finished sized sel hw hs : LiquiditySlotH q _ _) with
+    ⟨i, hi, hk⟩ | ⟨i, hi, hk⟩ | ⟨i, hi, hk⟩ | ⟨pos', hk', hashed⟩ | hk
   · have e := same (inQ _ (rd q).2.2.2.2.2) (by omega) hk
     exact pos_eq_of_positionPre apart (inQ _ (rd q).2.2.2.2.1) (inP _ (rd p).2.2.2.2.1) qBase pBase
       (inQ _ (rd q).1) (inP _ (rd p).1) e
@@ -283,8 +309,7 @@ theorem positionStoresOwnedAt_liquidity {F : Frame.Run.Node} (frame : ManagerFra
       (same (inQ _ (rd q).2.2.1) (by omega) hk)).elim
   · exact (notLane qBase (intWord_length _) (by decide) (by decide) (tickPre_lane _ _)
       (same (inQ _ (rd q).2.2.2.1) (by omega) hk)).elim
-  · obtain ⟨pos', hk', hashed⟩ := bitmap w hw hs pos hk
-    exact (notLane qBase (intWord_length _) (by decide) (by decide) (bitmapPre_lane _ _)
+  · exact (notLane qBase (intWord_length _) (by decide) (by decide) (bitmapPre_lane _ _)
       (same (List.mem_append_left _ (List.mem_append_left _ hashed)) (by decide) hk')).elim
   · rw [poolBase_add] at hk
     have e := same qBase (by decide) hk
@@ -316,14 +341,12 @@ theorem positionStoresOwnedAt_other {F : Frame.Run.Node} (frame : ManagerFrame F
     (fun x hx => List.mem_append_left _ (List.mem_append_left _ hx)) apart pPos pBase w hw hs j
     (mem_slotOffsets (by omega)) heq
 
-/-- **F2 (a)**, from the owed bitmap value identity of liquidity frames. -/
-theorem positionStoresOwned_of
-    (bitmap : ∀ F : Frame.Run.Node, ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
-      calldataSelector F.start.context.calldata = selModifyLiquidity → ModifyLiquidityBitmapHashed F) :
-    PositionStoresOwned := by
+/-- **F2 (a)**: every store to a word of a position's record is its owner's own `modifyLiquidity`
+naming it. -/
+theorem positionStoresOwned : PositionStoresOwned := by
   intro F frame finished sized
   by_cases sel : calldataSelector F.start.context.calldata = selModifyLiquidity
-  · exact positionStoresOwnedAt_liquidity frame finished sized sel (bitmap F frame finished sized sel)
+  · exact positionStoresOwnedAt_liquidity frame finished sized sel
   · exact positionStoresOwnedAt_other frame finished sel
 
 /-! ## (b) -/
@@ -363,8 +386,7 @@ theorem PoolStatePre.ne_position {P : List Bytes} (apart : PreApart P) {key : Po
 /-- The liquidity case of (b). -/
 theorem poolStoresNamedAt_liquidity {F : Frame.Run.Node} (frame : ManagerFrame F)
     (finished : Frame.rawFinished F.exit = true) (sized : FrameSized F)
-    (sel : calldataSelector F.start.context.calldata = selModifyLiquidity)
-    (bitmap : ModifyLiquidityBitmapHashed F) : PoolStoresNamedAt F := by
+    (sel : calldataSelector F.start.context.calldata = selModifyLiquidity) : PoolStoresNamedAt F := by
   intro key x j w hw hs hx hj heq apart
   refine ⟨by rw [sel]; simp only [poolSelectors, List.mem_cons, true_or, or_true], ?_⟩
   have named : namedPre F = (liquidityPos F).readPre := ite_eq_left sel
@@ -378,8 +400,8 @@ theorem poolStoresNamedAt_liquidity {F : Frame.Run.Node} (frame : ManagerFrame F
   have same {y : Bytes} (hy : y ∈ T) {i : Nat} (hi : i < 8) (hk : (SStoreKey w).toNat = hashSlot y i) : y = x :=
     (apart.1 _ hy _ xT i (mem_slotOffsets hi) j (mem_slotOffsets hj) (hk.symm.trans heq)).1
   have hq : q.key = frameKey F := rfl
-  rcases liquidity_store_slot frame finished sized sel hw hs with
-    ⟨i, hi, hk⟩ | ⟨i, hi, hk⟩ | ⟨i, hi, hk⟩ | ⟨pos, hk⟩ | hk
+  rcases (liquidity_store_slotH frame finished sized sel hw hs : LiquiditySlotH q _ _) with
+    ⟨i, hi, hk⟩ | ⟨i, hi, hk⟩ | ⟨i, hi, hk⟩ | ⟨pos', hk', hashed⟩ | hk
   · exact (hx.ne_position apart keyT qBase (same (inQ _ (by
       simp only [q, Pos.readPre, List.mem_cons, true_or, or_true])) (by omega) hk).symm).elim
   · rw [← hq]
@@ -390,8 +412,7 @@ theorem poolStoresNamedAt_liquidity {F : Frame.Run.Node} (frame : ManagerFrame F
     exact hx.id_of_lane apart keyT qBase (intWord_length _) (by decide)
       ((same (inQ _ (by simp only [q, Pos.readPre, List.mem_cons, true_or, or_true])) (by omega) hk).symm.trans
         (tickPre_lane _ _))
-  · obtain ⟨pos', hk', hashed⟩ := bitmap w hw hs pos hk
-    exact hx.id_of_lane apart keyT (hq ▸ qBase) (intWord_length _) (by decide)
+  · exact hx.id_of_lane apart keyT (hq ▸ qBase) (intWord_length _) (by decide)
       ((same (List.mem_append_left _ (List.mem_append_left _ hashed)) (by decide) hk').symm.trans
         (bitmapPre_lane _ _))
   · rw [poolBase_add] at hk
@@ -546,11 +567,9 @@ theorem poolStoresNamedAt_other {F : Frame.Run.Node} (frame : ManagerFrame F)
     (fun y hy => List.mem_append_left _ (List.mem_append_left _ hy)) apart keyL xL shape w hw hs j
     (mem_slotOffsets hj) heq
 
-/-- **F2 (b)**, from the owed bitmap value identity of liquidity frames. -/
-theorem poolStoresNamed_of
-    (bitmap : ∀ F : Frame.Run.Node, ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
-      calldataSelector F.start.context.calldata = selModifyLiquidity → ModifyLiquidityBitmapHashed F) :
-    PoolStoresNamed := by
+/-- **F2 (b)**: every store to a word of a pool's state other than its positions is made by a pool
+entry naming that pool. -/
+theorem poolStoresNamed : PoolStoresNamed := by
   intro F frame finished sized
   by_cases other : calldataSelector F.start.context.calldata ∈ poolSelectors
   · rw [poolSelectors_eq] at other
@@ -558,7 +577,6 @@ theorem poolStoresNamed_of
     rcases other with h | h | h | h | h | h
     · exact poolStoresNamedAt_initialize frame finished (h.trans selInitialize_eq.symm)
     · exact poolStoresNamedAt_liquidity frame finished sized (h.trans selModifyLiquidity_eq.symm)
-        (bitmap F frame finished sized (h.trans selModifyLiquidity_eq.symm))
     · exact poolStoresNamedAt_swap frame finished (h.trans selSwap_eq.symm)
     · exact poolStoresNamedAt_donate frame finished (h.trans selDonate_eq.symm)
     · exact poolStoresNamedAt_feeConfig frame finished (.inl (h.trans selSetProtocolFee_eq.symm))
