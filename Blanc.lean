@@ -390,6 +390,8 @@ import Blanc.Uniswap.V4.Proof.F7ExactStatement
 import Blanc.Uniswap.V4.Proof.F7HookPosting
 import Blanc.Uniswap.V4.Proof.F7JoinReaders
 import Blanc.Uniswap.V4.Proof.F7Places
+import Blanc.Uniswap.V4.Proof.F7SkipBefore
+import Blanc.Uniswap.V4.Proof.F7SkipCore
 import Blanc.Uniswap.V4.Proof.FeeAccrual
 import Blanc.Uniswap.V4.Proof.FeeAccrualFacts
 import Blanc.Uniswap.V4.Proof.FeeAccrualHistory
