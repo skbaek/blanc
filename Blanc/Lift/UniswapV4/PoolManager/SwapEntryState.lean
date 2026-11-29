@@ -227,6 +227,7 @@ theorem swapEntryRun_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : O
     (kZero : ∀ nx fee, endN = some nx → nx.start.context = ctx →
       nx.start.state.stack = ptr :: fee :: 0 :: 0 :: rest →
       nx.start.state.memory.ByteEq (swapPoolResultMem M W key ptr) → nx.start.state.world = W →
+      ptr.toNat + 96 < 2 ^ 64 →
       let sf := (fee.and (Bytes.toU256 [255,255,255])).toNat
       (swapEntryParams M params).amountSpecified = 0 →
       swap (V4.poolView W key) (swapEntryParams M params) =
@@ -241,7 +242,8 @@ theorem swapEntryRun_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : O
       let N := swapStepLoad (swapPoolResultMem M W key ptr) stepPtr growth
       nx.start.state.stack = M.wordAt params.toNat :: ret :: params :: 0 :: liftWord W (liftBase key) ::
         fee :: pf :: 0 :: dir :: stepPtr :: liftBase key :: ptr :: rest →
-      nx.start.state.memory.ByteEq N → nx.start.state.world = W →
+      nx.start.state.memory.ByteEq N → nx.start.state.world = W → ptr.toNat + 96 < 2 ^ 64 →
+      stepPtr.toNat + 256 < 2 ^ 64 →
       LoopRel S ctx.recipient W N (M.wordAt params.toNat) params 0 fee pf 0 dir stepPtr (liftBase key)
         ptr v q pf.toNat sf (swapInitialState v q) →
       swapFees v.protocolFee q.zeroForOne v.lpFee q.lpFeeOverride = some (pf.toNat, lp, sf) →
@@ -286,7 +288,7 @@ theorem swapEntryRun_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : O
     have hzero : q.amountSpecified = 0 := by
       change (M.wordAt params.toNat).toInt = 0
       rw [hz]; rfl
-    refine kZero nx fee he hc hst (ne ▸ hm) hw hzero ?_
+    refine kZero nx fee he hc hst (ne ▸ hm) hw hi hzero ?_
     change swap v q = .ok _
     change ¬ (SwapMath.maxSwapFee ≤ sf ∧ 0 < q.amountSpecified) at guard
     simp only [swap, swapWith, qfees, ite_eq_right guard, ite_eq_left hzero]
@@ -310,9 +312,9 @@ theorem swapEntryRun_spec [origin : SpineOrigin] {nd : Frame.Run.Node} {endN : O
     have hfree : N.wordAt 64 = ptr + Nat.toU256 96 :=
       (swapResultReads M ptr slot (sget W ctx.recipient (liftBase key + 3)) (by omega) hi).2.2.2
     apply swapStepAlloc_spec hs hc hst hm hw hfree
-    intro nx hs hc hst growth hm hw _
+    intro nx hs hc hst growth hm hw stepHi
     rw [initAmount, rawEq, slotEq] at hst
-    refine kLoop nx fee pf lp hs hc hst ?_ hw ?_ qfees hsf guard hnonzero bounds
+    refine kLoop nx fee pf lp hs hc hst ?_ hw hi stepHi ?_ qfees hsf guard hnonzero bounds
     · dsimp only [growth] at hm
       rw [rawEq, ha, ne] at hm
       exact hm

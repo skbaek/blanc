@@ -133,6 +133,13 @@ theorem SwapKept.others (kept : SwapKept T key cur W W') (apart : PreApart (T ++
   · exact kept.word apart m (lane_unwritten apart pool poolK (preBase_positionPre (posOf k p)) (by decide)
       (Or.inr (by decide))) width
 
+/-- Every other hashed pool keeps its stored price. -/
+theorem SwapKept.sqrtPrice_other (kept : SwapKept T key cur W W') (apart : PreApart (T ++ constantPres))
+    (pool : poolPre key ∈ T) {k : PoolKey} (listed : poolPre k ∈ T) (ne : poolPre k ≠ poolPre key) :
+    sqrtPrice W' k = sqrtPrice W k := by
+  unfold sqrtPrice slot0 poolBase
+  rw [kept.word apart listed (otherPool_unwritten apart pool ne) (by decide)]
+
 /-- Every touched holder's hashed claim is kept. -/
 theorem SwapKept.claim (kept : SwapKept T key cur W W') (apart : PreApart (T ++ constantPres))
     (pool : poolPre key ∈ T) (c h : Address) (holder : h ∈ claimHoldersOf T) (listed : claimOuterPre h c ∈ T) :

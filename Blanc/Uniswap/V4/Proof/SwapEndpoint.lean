@@ -11,7 +11,8 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4.PoolManager Blanc.V4
 
-private theorem segPreN_subset {F n m : Frame.Run.Node} (hn : n ∈ Frame.Run.spine F.run)
+/-- The hashes a segment from a later node sees are among those seen from the frame's entry. -/
+theorem segPreN_subset {F n m : Frame.Run.Node} (hn : n ∈ Frame.Run.spine F.run)
     (hm : m ∈ Frame.Run.spine n.run) : segPreN n m ⊆ segPreN F m := by
   obtain ⟨pre, eq⟩ := Keys.spine_split_of_mem hn
   obtain ⟨tail, eqM⟩ := Keys.spine_split_of_mem hm
@@ -24,7 +25,7 @@ private theorem segPreN_subset {F n m : Frame.Run.Node} (hn : n ∈ Frame.Run.sp
   exact List.subset_append_right _ _
 
 /-- A later segment end only adds hashed preimages to those seen up to an earlier node. -/
-private theorem segPreN_subset_end {F b m : Frame.Run.Node} (hm : m ∈ Frame.Run.spine b.run) :
+theorem segPreN_subset_end {F b m : Frame.Run.Node} (hm : m ∈ Frame.Run.spine b.run) :
     segPreN F b ⊆ segPreN F m := by
   obtain ⟨tail, eq⟩ := Keys.spine_split_of_mem hm
   have le : (Frame.Run.spine m.run).length ≤ (Frame.Run.spine b.run).length := by
@@ -34,7 +35,7 @@ private theorem segPreN_subset_end {F b m : Frame.Run.Node} (hm : m ∈ Frame.Ru
 
 /-- Any call or finish of a frame lies at or after the frame's first one, and every node
 before that first one is neither. -/
-private theorem firstBoundary_split {F m : Frame.Run.Node} (ahead : m ∈ Frame.Run.spine F.run)
+theorem firstBoundary_split {F m : Frame.Run.Node} (ahead : m ∈ Frame.Run.spine F.run)
     (bound : (IsCallNode m || IsFinishNode m) = true) :
     ∃ b before after, Frame.Run.spine F.run = before ++ b :: after ∧
       (IsCallNode b || IsFinishNode b) = true ∧
@@ -55,7 +56,7 @@ private theorem firstBoundary_split {F m : Frame.Run.Node} (ahead : m ∈ Frame.
   · exact late
 
 /-- A node located before the frame's first call or finish is reached by a quiet prefix. -/
-private theorem quietPrefix_of_firstBoundary {F e b : Frame.Run.Node} {before after : List Frame.Run.Node}
+theorem quietPrefix_of_firstBoundary {F e b : Frame.Run.Node} {before after : List Frame.Run.Node}
     (split : Frame.Run.spine F.run = before ++ b :: after)
     (quiet : ∀ x ∈ before, (IsCallNode x || IsFinishNode x) = false)
     (loc : Frame.Run.spine e.run <:+ Frame.Run.spine F.run) (ahead : b ∈ Frame.Run.spine e.run) :
@@ -73,7 +74,8 @@ private theorem quietPrefix_of_firstBoundary {F e b : Frame.Run.Node} {before af
   rw [← same]
   exact List.mem_append_left _ hx
 
-private theorem swapCredit_view {S seg : List Bytes} {ctx : CallContext} {currency amount : U256}
+/-- The protocol credit keeps a listed pool's masked view. -/
+theorem swapCredit_view {S seg : List Bytes} {ctx : CallContext} {currency amount : U256}
     {w w' : World} {key : V4.PoolKey} (credit : SwapProtocolCredit ctx currency amount w w')
     (recipient : ctx.recipient = manager) (apart : PreApart (S ++ seg ++ constantPres))
     (base : poolPre key ∈ S ++ seg) (hashed : amount ≠ 0 → feesPre currency.toAddress ∈ S ++ seg) :
@@ -90,7 +92,8 @@ private theorem swapCredit_view {S seg : List Bytes} {ctx : CallContext} {curren
     rw [recipient] at kept
     exact congrArg U256.toNat kept
 
-private theorem viewAgrees_of_mask_eq {S : List Bytes} {w w' : World} {key : V4.PoolKey}
+/-- Agreement with a view carries across worlds with the same masked view of the pool. -/
+theorem viewAgrees_of_mask_eq {S : List Bytes} {w w' : World} {key : V4.PoolKey}
     {v : Blanc.CL.PoolView} (base : poolPre key ∈ S) (eq : viewOn S w' key = viewOn S w key)
     (prior : ViewAgreesOn S key (poolView w key) v) : ViewAgreesOn S key (poolView w' key) v := by
   have records (t : Int) (seen : tickPre key t ∈ S) : tickInfo w' key t = tickInfo w key t := by
@@ -213,23 +216,32 @@ theorem swapAfterBeforeHook_return {F n nd m : Frame.Run.Node} {S : List Bytes} 
         (96 ≤ keyPtr.toNat → keyPtr.toNat + 64 ≤ (M.wordAt 64).toNat → 96 ≤ original.toNat →
           original.toNat + 32 ≤ (M.wordAt 64).toNat →
           currency = (if M.wordAt original.toNat ≠ 0 then M.wordAt keyPtr.toNat
-            else M.wordAt (keyPtr.toNat + 32)).and mask160W)) nd none := by
+            else M.wordAt (keyPtr.toNat + 32)).and mask160W) ∧
+        (M.wordAt 64).toNat + 160 < 2 ^ 64 ∧
+        ∀ i, 96 ≤ i → i + 32 ≤ (M.wordAt 64).toNat → mid.start.state.memory.wordAt i = M.wordAt i) nd none := by
   intro key applied loc ahead boundary
   refine outerSwap_afterHookBoundary (F := n) (m := m) hs hc hst hm hw ?_ loc ahead boundary
   dsimp only
   intro atParams run cx st mem world fit pos later bound
   let ptr := M.wordAt 64
   have free := Memory.wordAt_write_self M 64 (ptr + Nat.toU256 160)
-  obtain ⟨mid, input, cont, midCtx, afterMid, midHere, _, paramsEq, result⟩ :=
+  obtain ⟨mid, input, cont, midCtx, afterMid, midHere, inputEq, paramsEq, result⟩ :=
     manager_outerSwap_prepared_located hF finished sel inside run cx st mem world recipient lo fit free sp sane apart pos later bound
   obtain ⟨res, feeWord, protocol, swapEq, stack, _, share, view, changed, frame, heap, listed⟩ := result
+  have low (i : Nat) (lo' : 96 ≤ i) (hi' : i + 32 ≤ (M.wordAt 64).toNat) :
+      mid.start.state.memory.wordAt i = M.wordAt i := by
+    have big : (M.wordAt 64 + Nat.toU256 160).toNat = (M.wordAt 64).toNat + 160 :=
+      U256.toNat_add_toU256_of_lt (by omega)
+    refine ((heap.callerWords (by omega)).2 i lo' (by omega)).trans ?_
+    refine (Memory.wordAt_eq_of_byteEq inputEq i).trans ?_
+    exact ((outerSwapMemory_reads fit).2.2 i hi').trans (wordAt_write_ne M _ (Or.inl lo'))
   have qEq : swapEntryParams input ptr = applied :=
     paramsEq.trans (beforeSwapWords amount (M.wordAt original.toNat) (M.wordAt limitPtr.toNat) fee)
   rw [qEq] at swapEq frame listed
   exact ⟨mid, ⟨ptr + Nat.toU256 160, feeWord, protocol, swapDeltaWord res.delta, pid, original, _, off, len, w1,
     keyPtr, hookPtr, rest⟩, res, input, cont, midCtx, stack, rfl, rfl, heap, midHere, afterMid, swapEq, view, changed,
     frame, listed, feeWord, protocol, _, rfl, share,
-    fun keyLo keyHi origLo origHi => outerInputCurrency_caller fit keyLo keyHi origLo origHi _⟩
+    fun keyLo keyHi origLo origHi => outerInputCurrency_caller fit keyLo keyHi origLo origHi _, fit, low⟩
 
 /-- **The update at its segment's end, from the manager's return from beforeSwap**: the model's
 swap on the update world, its listed reads, the stored view at the end agreeing with the result,
@@ -271,7 +283,7 @@ theorem swapAfterBeforeHook_updateEnd {F n nd m : Frame.Run.Node} {S : List Byte
         event.start.state.world.transientStorage = W.transientStorage) nd none := by
   intro key T applied cur loc ahead boundary
   obtain ⟨mid, a, res, _, cont, midCtx, stack, _, _, _, midHere, afterMid, swapEq, view, changed, frame, listed,
-    feeWord, protocol, currency, record, share, input⟩ :=
+    feeWord, protocol, currency, record, share, input, _⟩ :=
     swapAfterBeforeHook_return hF finished sel inside hs hc hst hm hw recipient lo sp sane apart loc ahead boundary
   have base := managerFrame_swapPool_hashed hF finished sel (mem_spine_trans inside seg.1) seg.2.1
   have pool : poolPre key ∈ T := List.mem_append_right _ base
@@ -429,7 +441,7 @@ theorem swapSkipped_beforeCall_none {F m : Frame.Run.Node} {S : List Bytes}
     swapAfterBeforeHook_return frame finish sel (spine_self_mem F) cont finCtx finStack finMem finWorld
       (eq_of_beq frame.runsAs) (by rw [words.free]; decide) spacing (sane price) apartB atFin afterFin isBoundary
   rw [words.free] at heap
-  obtain ⟨freeWord, _⟩ := heap.callerWords (by decide) (by decide)
+  obtain ⟨freeWord, _⟩ := heap.callerWords (by decide)
   have freeLo : 0x1c0 ≤ (mid.start.state.memory.wordAt 64).toNat := by
     rcases freeWord with eq | eq <;> rw [eq] <;> decide
   have freeHi : (mid.start.state.memory.wordAt 64).toNat < 2^64 := by

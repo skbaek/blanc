@@ -68,7 +68,7 @@ theorem BeforeSwapObservation.at_update_located {F fin n m u : Frame.Run.Node} {
       fin.start.state.stack = fee :: delta :: adjusted :: rest ∧ fin.start.state.memory.AgreeOn 0x80 0x1a0 M ∧
       0x1c0 ≤ (fin.start.state.memory.wordAt 64).toNat := by
   obtain ⟨site, sp, out, fee, delta, adjusted, pre, spawn, _, _, _, _, selector,
-    ⟨resumed, next, world, post⟩, result, _, params, deltaEq, stack, mem, free⟩ := obs
+    ⟨resumed, next, world, post⟩, result, _, params, deltaEq, stack, mem, free, _⟩ := obs
   obtain ⟨call, kind⟩ := callNode_resumed_kind spawn next
   have first : V4.Proof.firstCallNode F = some site := by
     unfold V4.Proof.firstCallNode
