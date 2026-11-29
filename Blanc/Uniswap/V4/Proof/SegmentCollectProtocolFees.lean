@@ -755,7 +755,7 @@ private theorem preCall_collectFees_segment {F m : Frame.Run.Node} {S : List Byt
 theorem segmentRulesAt_collectProtocolFees {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x8161b874) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished _ _ start finish _ _ _ code apart fresh parse related
+  intro S prev n m G frame finished _ _ start finish _ _ _ _ code apart fresh parse related
   obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hsel := calldataSelector_collectFees selector
   have data := collectFees_spineData frame.code frame.entered raw hsel frame.noStateGas

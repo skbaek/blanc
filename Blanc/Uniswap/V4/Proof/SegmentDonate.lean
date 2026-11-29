@@ -1138,7 +1138,7 @@ that segment's start, keeps `Unlocked` (the `PriorCallsKeepUnlocked` premise). -
 theorem segmentRulesAt_donate {F : Frame.Run.Node}
     (sel : calldataSelector F.start.context.calldata = 0x234266d7) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished static sized start finish prior keep _ code apart fresh parse rel
+  intro S prev n m G frame finished static sized start finish prior keep _ _ code apart fresh parse rel
   have hsel_eq : calldataSelector F.start.context.calldata = selDonate := sel.trans selDonate_eq.symm
   obtain ⟨hval_F, hUnlocked_F, _, hnoCF_F, hhash_F, ⟨nxF, hnext_F, hnoCF_nxF, hw_nxF⟩, _⟩ :=
     donate_frame_segments frame finished hsel_eq frame.noStateGas

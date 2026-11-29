@@ -217,11 +217,14 @@ import Blanc.Lift.UniswapV4.PoolManager.ManagerKeys
 import Blanc.Lift.UniswapV4.PoolManager.ManagerOps
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityAmounts
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityClear
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityDelta
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityEntry
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityFees
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHook
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityInside
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityJoin
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityModel
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityPosition
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityPrincipal
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityTicks
@@ -399,6 +402,7 @@ import Blanc.Uniswap.V4.Proof.OwedStatic
 import Blanc.Uniswap.V4.Proof.OwedUpdatePrefix
 import Blanc.Uniswap.V4.Proof.PoolSlotsApart
 import Blanc.Uniswap.V4.Proof.PostingChain
+import Blanc.Uniswap.V4.Proof.PriorStartsWalk
 import Blanc.Uniswap.V4.Proof.Root
 import Blanc.Uniswap.V4.Proof.SegmentAssembly
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyPending

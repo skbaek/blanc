@@ -1565,7 +1565,7 @@ theorem initialize_segmentRules {F : Frame.Run.Node}
 `SegmentRulesAt F`. -/
 theorem segmentRulesAt_initialize {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x6276cbbe) : SegmentRulesAt F :=
-  fun S prev n m G frame finished staticKept sized start finish prior _ _ code apart fresh parse related =>
+  fun S prev n m G frame finished staticKept sized start finish prior _ _ _ code apart fresh parse related =>
     initialize_segmentRules selector S prev n m G frame finished staticKept sized start finish
       prior code apart fresh parse related
 

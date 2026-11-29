@@ -43,6 +43,13 @@ It restates `Interface.lean`'s `SegmentRules` as `SegmentRulesAt`. The restateme
    segment start, when its base preimage is listed (`PriorKeepsPrice`). The history proves this
    by the boundary induction from `priceKept` (`priorKeepsPrice_of_rules`). Item 7 was decided by
    the WSL master on 2026-11-29.
+9. **Earlier segment starts carry a related ghost** (`PriorStartsRelated`). A segment may need the
+   pool's stored words at an earlier start of its frame: `swap`'s last segment, which posts the
+   hook's and the caller's deltas, walks the swap again from the update node. The segment
+   hypothesis is handed, for every earlier segment start, a list holding the frame's earlier
+   hashes, the price relation, and a ghost related to the world there. The history proves it from
+   the ghost the boundary induction carries at every earlier boundary. Decided by the WSL master on
+   2026-11-29.
 8. **An initialised pool's currencies are ordered** (`Interface.lean`, `RelOn`). The initialised
    branch also says `currency0 < currency1` as `uint160`, the check `initialize` makes before it
    writes a price (`initializeOb`'s `sstore` clause); a pool with equal currencies would let a
@@ -219,6 +226,23 @@ theorem PriorKeepsPrice.mono {F n : Frame.Run.Node} {S T : List Bytes} (h : Prio
     (sub : ∀ x ∈ S, x ∈ T) : PriorKeepsPrice F n S :=
   fun mem => h (sub _ mem)
 
+/-- **Every earlier segment start of the frame carries a related ghost.** For every segment start
+`n₀` of `F` (resumed from `prev₀`) at or before the segment start `n` on the frame's spine, some
+list `S₀` of preimages holds the inputs hashed on the spine before `n₀`, keeps the frame's pool's
+nonzero price up to `n₀` (`PriorKeepsPrice`), and some ghost is related to the world at `n₀` over
+`S₀`. Every segment start of a manager frame is a boundary of the history's induction, and the
+induction carries a ghost at every boundary (`priorKeepsPrice_of_rules`). A segment that walks
+the frame again from its entry uses this for what the pool's stored words were at an earlier
+start: `swap`'s last segment reads the pool's view at the update node
+(`PriorStartsRelated.viewSane`, `HistoryPriorStarts.lean`). The list `S₀` is the history's
+seeded list at `n₀`'s place, not a sublist of the segment's `S`, so the premise does not mention
+`S`. -/
+def PriorStartsRelated (F n : Frame.Run.Node) : Prop :=
+  ∀ (prev₀ : Option Frame.Run.Node) (n₀ : Frame.Run.Node), SegStartDone F prev₀ n₀ →
+    n ∈ Frame.Run.spine n₀.run →
+    ∃ (S₀ : List Bytes) (G₀ : Ghost), PriorFrameHashes F n₀ S₀ ∧ PriorKeepsPrice F n₀ S₀ ∧
+      RelOn S₀ (nodeWorldN n₀) G₀
+
 /-- **The segment hypothesis, corrected.** For every finished frame `F` of the manager whose static
 calls keep the protected accounts and whose sizes fit, every segment `n … m` of its spine (started
 as `SegStartDone` says), every list `S` of preimages and every ghost related to the world at the
@@ -231,6 +255,7 @@ def SegmentRulesAt (F : Frame.Run.Node) : Prop :=
     ManagerFrame F → Frame.rawFinished F.exit = true → AllStaticProtectedKept F → FrameSized F →
     SegStartDone F prev n → SegEndN n m →
     PriorFrameHashes F n S → PriorCallsKeepUnlocked F prev n → PriorKeepsPrice F n S →
+    PriorStartsRelated F n →
     ((nodeWorldN n).state.get manager).code.size ≠ 0 →
     PreApart (S ++ segPreN n m ++ constantPres) →
     FreshZero S (segPreN n m) (nodeWorldN n) →

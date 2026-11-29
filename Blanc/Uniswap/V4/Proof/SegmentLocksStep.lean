@@ -11,7 +11,7 @@ theorem LocatedSegment.endpointStackLocks_of_rules {hist : History} {p q a b ent
     {v : Frame.Run.Visit} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
     {tok : Address} {bal : World → Nat} {L : Finset Bytes} {G : Ghost}
     (h : LocatedSegment hist p a b entry v prev n m) (rules : SegmentRulesDone) (walk : WalkOwedFacts)
-    (keepPrice : PriorKeepsPrice v.node n (seeded hist p L a))
+    (keepPrice : PriorKeepsPrice v.node n (seeded hist p L a)) (starts : PriorStartsRelated v.node n)
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a < b) (hbq : b ≤ q) (hash : HashesApart hist p q L)
     (kept : UnattributedKept hist p a) (origins : PersistentOriginsKept hist p a)
     (rel : RelOn (seeded hist p L a) (hist.world a) G)
@@ -22,7 +22,7 @@ theorem LocatedSegment.endpointStackLocks_of_rules {hist : History} {p q a b ent
   have atStart : RelOn (seeded hist p L a) (nodeWorldN n) G := h.link.worldA ▸ rel
   have codeN : ((nodeWorldN n).state.get manager).code.size ≠ 0 := h.link.worldA ▸ codeA.size_ne
   obtain ⟨_, _, effect⟩ := rules v.node _ prev n m G frame finish static sized h.start h.finish (h.priorSpineHashes_seeded L)
-    (h.priorCallsKeepUnlocked hr hash hbq) keepPrice codeN apart fresh parse atStart
+    (h.priorCallsKeepUnlocked hr hash hbq) keepPrice starts codeN apart fresh parse atStart
   exact h.endpointStackLocks hab effect locks (walk.2.1 _ frame) code
 
 /-- Every same-frame manager token step, with the stored manager code supplied by the history. -/
@@ -34,12 +34,12 @@ theorem stepSame_token_of_segments (code : ManagerStoredCodeStatement) (price : 
     intro rooted hpa boundary next hbq honest hash inv
     obtain ⟨entry, v, prev, n, m, located⟩ := segLink_of_same_manager rooted hpa boundary next restored same
       (Owed.manager_frames owed.1.1) owed.1.2.1 owed.1.2.2
-    have keepPrice := price hist p q a b entry L v prev n m located rooted hash hbq boundary hpa
+    obtain ⟨keepPrice, starts⟩ := price hist p q a b entry L v prev n m located rooted hash hbq boundary hpa
     have codeB := code hist p b rooted (le_trans hpa (le_of_lt next.1))
     obtain ⟨G, related, _, _⟩ := inv.backed
-    have locks := located.endpointStackLocks_of_rules rules owed.1 keepPrice rooted hpa next.1 hbq hash inv.kept inv.origins
+    have locks := located.endpointStackLocks_of_rules rules owed.1 keepPrice starts rooted hpa next.1 hbq hash inv.kept inv.origins
       related inv.locks inv.code codeB
-    exact located.tokenStep rules owed.1 keepPrice rooted hpa next.1 (boundary_kept rooted boundary) hbq
+    exact located.tokenStep rules owed.1 keepPrice starts rooted hpa next.1 (boundary_kept rooted boundary) hbq
       honest hash inv locks codeB
 
 /-- Every same-frame manager ether step, with the stored manager code supplied by the history. -/
@@ -51,12 +51,12 @@ theorem stepSame_ether_of_segments (code : ManagerStoredCodeStatement) (price : 
     intro rooted hpa boundary next hbq below hash inv
     obtain ⟨entry, v, prev, n, m, located⟩ := segLink_of_same_manager rooted hpa boundary next restored same
       (Owed.manager_frames owed.1.1) owed.1.2.1 owed.1.2.2
-    have keepPrice := price hist p q a b entry L v prev n m located rooted hash hbq boundary hpa
+    obtain ⟨keepPrice, starts⟩ := price hist p q a b entry L v prev n m located rooted hash hbq boundary hpa
     have codeB := code hist p b rooted (le_trans hpa (le_of_lt next.1))
     obtain ⟨G, related, _⟩ := inv.backed
-    have locks := located.endpointStackLocks_of_rules rules owed.1 keepPrice rooted hpa next.1 hbq hash inv.kept inv.origins
+    have locks := located.endpointStackLocks_of_rules rules owed.1 keepPrice starts rooted hpa next.1 hbq hash inv.kept inv.origins
       related inv.locks inv.code codeB
-    exact located.etherStep rules owed.1 keepPrice rooted hpa next.1 (boundary_kept rooted boundary) hbq
+    exact located.etherStep rules owed.1 keepPrice starts rooted hpa next.1 (boundary_kept rooted boundary) hbq
       below hash inv locks codeB
 
 /-- Same-frame token solvency under the full walk interface. -/
