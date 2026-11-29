@@ -18,7 +18,7 @@ private theorem kept_halt_finish {hist : History} {a : hist.Place} {v : Frame.Ru
     | halt => cases hh; rfl
     | next | callDone | callRan | callDoneEnd | callRanEnd => cases hh
   rw [he v.node head] at hfinish
-  obtain ⟨outBytes, st, hout⟩ := Owed.rawFinished_form hfinish
+  obtain ⟨outBytes, st, hout⟩ := rawFinished_form hfinish
   rw [hout]
 
 /-- Every actual outside-segment successor satisfies the ether inequality, with supply headroom

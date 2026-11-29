@@ -76,10 +76,6 @@ private theorem eventPoints_ownNodes (b : Nat) (c : Bool) (path : List Nat) :
       | exit v => unfold eventPoint; dsimp only; split <;> rfl
     rw [h]
 
-private theorem call_flag (v : Frame.Run.Visit) : IsCallNode v.node = (spawnOf v).isSome := by
-  unfold IsCallNode spawnOf
-  cases v.node.head <;> rfl
-
 /-- If the entry itself makes no call, the first spine call is the node of the first history call. -/
 theorem firstCallNode_of_history {hist : History} {entry : hist.Place} {v : Frame.Run.Visit}
     (hv : (hist.pt entry).visit = some v) (hstart : v.frameStart = true)
@@ -111,7 +107,7 @@ theorem firstCallNode_of_history {hist : History} {entry : hist.Place} {v : Fram
     | none => rfl
     | some w =>
       by_cases hp : w.path = v.path
-      · simp only [ownNode, Option.bind_some, hp, ↓reduceIte, Option.any_some, call_flag,
+      · simp only [ownNode, Option.bind_some, hp, ↓reduceIte, Option.any_some, ← spawn_flag,
           beq_self_eq_true, Bool.true_and]
       · have hb : (w.path == v.path) = false := Bool.eq_false_iff.mpr (fun h => hp (beq_iff_eq.mp h))
         simp only [ownNode, Option.bind_some, hp, ↓reduceIte, Option.any_none, hb, Bool.false_and]

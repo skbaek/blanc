@@ -1929,6 +1929,26 @@ For stored and executing code along a covered operation, use
 [CodeHistoryFrame.lean](../Blanc/Chain/CodeHistoryFrame.lean) for preservation through the actual frame events.
 [CodeHistoryDeletion.lean](../Blanc/Chain/CodeHistoryDeletion.lean) gives the pending-deletion facts for entry, resume and settlement.
 
+For the identity of one deployed runtime across a whole history, give `SteadyCode code` once
+([`Blanc/Chain/CodeHistoryVisits.lean`](../Blanc/Chain/CodeHistoryVisits.lean): the runtime is
+nonempty, is not an EIP-7702 designator, and no frame entered at its first instruction reaches
+`SELFDESTRUCT`, `DELEGATECALL` or `CALLCODE`; a lift certificate's opcode exclusion supplies the
+last) and use `code_at_or_after_root` in
+[`Blanc/Chain/CodeHistoryPlaces.lean`](../Blanc/Chain/CodeHistoryPlaces.lean): from a place
+`Rooted a code store`, every later point stores `code` at `a` and every visit running as `a`
+executes it and is at none of the three opcodes (`PointCode`), including points of frames that
+later roll back. Its layers: `frame_visit_code` and `code_in_root` inside one root (the first
+module); a quiet cut in a frame's events, `frame_quiet_code_suffix`
+([`Blanc/Chain/CodeHistoryInterior.lean`](../Blanc/Chain/CodeHistoryInterior.lean)); a root's raw
+and settled markers `rawPoint`, `settledPoint`, `rootPoints_eq` and `root_quiet_code_suffix`
+([`Blanc/Chain/CodeHistoryRootCut.lean`](../Blanc/Chain/CodeHistoryRootCut.lean)); a top-level
+message from its input, checkpoint or a quiet point
+([`Blanc/Chain/CodeHistoryTopSuffix.lean`](../Blanc/Chain/CodeHistoryTopSuffix.lean)); the fee,
+deletion and sweep points
+([`Blanc/Chain/CodeHistorySettlementCut.lean`](../Blanc/Chain/CodeHistorySettlementCut.lean)); and
+`CodePropagation` across body operations
+([`Blanc/Chain/CodeHistoryOperationCut.lean`](../Blanc/Chain/CodeHistoryOperationCut.lean)).
+
 [FrameWindowFacts.lean](../Blanc/Chain/FrameWindowFacts.lean) identifies the frame window, its indexed
 points and its first call at an actual entry. [SegmentScan.lean](../Blanc/Chain/SegmentScan.lean)
 bounds a token balance decrease over consecutive honest, non-restored arrivals by the allowance
@@ -2822,6 +2842,16 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   [SegmentBridgeCover.lean](../Blanc/Chain/SegmentBridgeCover.lean) locates the child's first
   visit, the caller's return, and the successor of a finishing visit in the enclosing history. `History.observed_kept`
   in [PointPairs.lean](../Blanc/Chain/PointPairs.lean) applies to both kinds of observation.
+- [`Blanc/Chain/AdjacentPairs.lean`](../Blanc/Chain/AdjacentPairs.lean): a relation required at
+  every two adjacent positions of any list (`∀ i p q, l[i]? = some p → l[i + 1]? = some q → R p q`)
+  survives an append whose seam is related (`adjacentPairs_append`) and holds of a one-element
+  list (`adjacentPairs_singleton`). The trace edge predicates `OuterPairs` and `EtherOuterPairs`
+  are instances; state a new per-edge predicate in this index form and reuse the two lemmas.
+- [`Blanc/Chain/NodeKindFacts.lean`](../Blanc/Chain/NodeKindFacts.lean): a raw exit that
+  finished is `.finished` with its output and state (`rawFinished_form`; `rawFinished_ok` in
+  `ScanFramesFacts.lean` gives only `.ok`), a call that finished at entry is a call node
+  (`isDoneCall_isCall`, beside `isRanCall_isCallNode` in `SpineBridgeFacts.lean`), and a node that
+  spawns nothing is not a call node (`isCallNode_false_of_nodeSpawn_none`).
 - [`Blanc/Chain/SpineBridgeFacts.lean`](../Blanc/Chain/SpineBridgeFacts.lean): their proofs,
   `spine_in_events`, `place_in_root`, `spine_bridge` and `segment_bridge` (a segment's places are
   its spine nodes' visits, its end worlds are `nodeWorld`, and a contract's frames hash

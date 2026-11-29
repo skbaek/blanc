@@ -54,33 +54,14 @@ def EtherOuterPairs (a : Address) (code : ByteArray) (cut : Nat) (ps : List Poin
   ∀ i p q, ps[i]? = some p → ps[i + 1]? = some q → EtherOuterPair a code cut p q
 
 theorem etherOuterPairs_single {a : Address} {code : ByteArray} {cut : Nat} (p : Point) :
-    EtherOuterPairs a code cut [p] := by
-  intro i p q _ hq
-  rw [List.getElem?_cons_succ, List.getElem?_nil] at hq
-  cases hq
+    EtherOuterPairs a code cut [p] :=
+  adjacentPairs_singleton (R := EtherOuterPair a code cut) p
 
 theorem etherOuterPairs_append {a : Address} {code : ByteArray} {cut : Nat} {xs ys : List Point}
     (hx : EtherOuterPairs a code cut xs) (hy : EtherOuterPairs a code cut ys)
     (seam : ∀ p q, xs.getLast? = some p → ys.head? = some q → EtherOuterPair a code cut p q) :
-    EtherOuterPairs a code cut (xs ++ ys) := by
-  intro i p q hp hq
-  by_cases hi : i < xs.length
-  · rw [List.getElem?_append_left hi] at hp
-    by_cases hi' : i + 1 < xs.length
-    · rw [List.getElem?_append_left hi'] at hq
-      exact hx i p q hp hq
-    · have hil : xs.length - 1 = i := by omega
-      have hir : i + 1 - xs.length = 0 := by omega
-      have hpl : xs.getLast? = some p := by
-        rw [List.getLast?_eq_getElem?, hil]
-        exact hp
-      have hqr : ys.head? = some q := by
-        rw [List.getElem?_append_right (Nat.le_of_not_lt hi'), hir] at hq
-        rw [List.head?_eq_getElem?]
-        exact hq
-      exact seam p q hpl hqr
-  · rw [List.getElem?_append_right (by omega)] at hp hq
-    exact hy (i - xs.length) p q hp (by rwa [show i - xs.length + 1 = i + 1 - xs.length by omega])
+    EtherOuterPairs a code cut (xs ++ ys) :=
+  adjacentPairs_append (R := EtherOuterPair a code cut) hx hy seam
 
 /-- A recorded operation trace starts with a plain marker whose balance agrees with or
 increases its starting balance. Its final plain marker records the exact resulting state. -/

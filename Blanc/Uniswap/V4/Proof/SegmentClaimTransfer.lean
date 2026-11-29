@@ -1,6 +1,7 @@
 import Blanc.Lift.UniswapV4.PoolManager.ClaimTransferSpine
 import Blanc.Uniswap.V4.Proof.SegmentClaimPermissionTransient
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
+import Blanc.Uniswap.V4.Proof.SegmentStart
 
 /-! Completed segment accounting for deployed ERC-6909 `transfer` (`0x095bcdb6`) and
 `transferFrom` (`0xfe99049a`) frames. -/
@@ -58,19 +59,8 @@ private theorem claimTransfer_preimages_in_seg {F n m : Frame.Run.Node} {prev : 
       IsCallNode w = false ∧ ¬ IsTStoreNode w := by
     obtain ⟨_, _, atNode⟩ := hist.mem hw
     exact ⟨Bool.eq_false_iff.mpr atNode.2.2.1, atNode.2.1⟩
-  have entryPair : prev = none ∧ n = F := by
-    rcases start with entry | ⟨w, _, mem, call, _⟩ | ⟨_, mem, call⟩
-    · exact entry
-    · have absent := (safe w mem).1
-      unfold IsRanCall at call
-      unfold IsCallNode at absent
-      cases h : w.head <;> simp only [h, Bool.false_eq_true, Frame.Run.Head.spawned?,
-        Option.isSome_some, Bool.true_eq_false] at call absent
-    · have absent := (safe n mem).1
-      unfold IsDoneCall at call
-      unfold IsCallNode at absent
-      cases h : n.head <;> simp only [h, Bool.false_eq_true, Frame.Run.Head.spawned?,
-        Option.isSome_some, Bool.true_eq_false] at call absent
+  have entryPair : prev = none ∧ n = F :=
+    segStartDone_of_no_call (fun w hw => (safe w hw).1) start
   obtain ⟨rfl, rfl⟩ := entryPair
   have noCall := (safe m finish.1).1
   have noSpawn : nodeSpawn m = none := by

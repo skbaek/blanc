@@ -1,6 +1,6 @@
 import Blanc.Lift.UniswapV4.PoolManager.DonateBodyGrowth
 import Blanc.Lift.UniswapV4.PoolManager.DonateSpine
-import Blanc.Uniswap.V4.Proof.Interface
+import Blanc.Uniswap.V4.Proof.SegmentEndFacts
 
 /-! Read the deployed donation body's two storage writes through the frozen pool view. -/
 
@@ -105,48 +105,6 @@ private theorem poolView_eq_of_state {w₁ w₂ : World} (hs : w₁.state = w₂
   unfold poolView sqrtPrice tick protocolFee lpFee liquidity feeGrowthGlobal bitmapWord tickInfo
     slot0 sload
   rw [hs]
-
-private theorem segEndN_unique {n m₁ m₂ : Frame.Run.Node}
-    (h1 : SegEndN n m₁) (h2 : SegEndN n m₂) : m₁ = m₂ := by
-  obtain ⟨i₁, hi₁, hd₁⟩ := List.getElem_of_mem h1.1
-  obtain ⟨i₂, hi₂, hd₂⟩ := List.getElem_of_mem h2.1
-  have hl1 := Blanc.Chain.spine_drop_length n.run (by rw [List.getElem?_eq_getElem hi₁, hd₁])
-  have hl2 := Blanc.Chain.spine_drop_length n.run (by rw [List.getElem?_eq_getElem hi₂, hd₂])
-  have hd_eq1 := Blanc.Chain.spine_drop n.run i₁ m₁ (by rw [List.getElem?_eq_getElem hi₁, hd₁])
-  have hd_eq2 := Blanc.Chain.spine_drop n.run i₂ m₂ (by rw [List.getElem?_eq_getElem hi₂, hd₂])
-  by_cases hlt : i₁ < i₂
-  · exfalso
-    have hmem : m₂ ∈ Frame.Run.spine m₁.run := by
-      rw [hd_eq1]
-      refine List.mem_iff_getElem.mpr ⟨i₂ - i₁, ?_, ?_⟩
-      · simp only [List.length_drop]; omega
-      · simp only [List.getElem_drop, Nat.add_sub_cancel' (Nat.le_of_lt hlt)]
-        exact hd₂
-    have hne : m₁ ≠ m₂ := by
-      intro heq
-      have := congrArg (fun x : Frame.Run.Node => (Frame.Run.spine x.run).length) heq
-      omega
-    rcases h2.2.2.2 m₁ h1.1 hmem hne with hfalse | ⟨rfl, hdone⟩
-    · rw [h1.2.1] at hfalse; cases hfalse
-    · rw [h1.2.2.1 rfl] at hdone; cases hdone
-  · by_cases hgt : i₂ < i₁
-    · exfalso
-      have hmem : m₁ ∈ Frame.Run.spine m₂.run := by
-        rw [hd_eq2]
-        refine List.mem_iff_getElem.mpr ⟨i₁ - i₂, ?_, ?_⟩
-        · simp only [List.length_drop]; omega
-        · simp only [List.getElem_drop, Nat.add_sub_cancel' (Nat.le_of_lt hgt)]
-          exact hd₁
-      have hne : m₂ ≠ m₁ := by
-        intro heq
-        have := congrArg (fun x : Frame.Run.Node => (Frame.Run.spine x.run).length) heq
-        omega
-      rcases h1.2.2.2 m₂ h2.1 hmem hne with hfalse | ⟨rfl, hdone⟩
-      · rw [h2.2.1] at hfalse; cases hfalse
-      · rw [h2.2.2.1 rfl] at hdone; cases hdone
-    · have hi : i₁ = i₂ := by omega
-      subst hi
-      exact hd₁.symm.trans hd₂
 
 private theorem mem_spine_of_parentNext {a b : Frame.Run.Node} (h : a.parentNext = some b) :
     ∀ x ∈ Frame.Run.spine b.run, x ∈ Frame.Run.spine a.run := by

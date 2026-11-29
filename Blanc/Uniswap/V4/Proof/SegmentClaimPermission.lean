@@ -3,6 +3,7 @@ import Blanc.Uniswap.V4.Proof.SegmentClaimPermissionTransient
 import Blanc.Uniswap.V4.Proof.ClaimPermissionAccounting
 import Blanc.Chain.ScanFramesFacts
 import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
+import Blanc.Uniswap.V4.Proof.SegmentStart
 
 /-! Typed persistent storage attribution and transient preservation for manager permissions. -/
 
@@ -27,22 +28,6 @@ structure ClaimPermissionSegment (F : Frame.Run.Node) (prev : Option Frame.Run.N
   persistent : ∀ k < 2 ^ 256, ¬ ClaimPermissionSlot (S ++ segPreN n m) k →
     sload manager (nodeWorldN m) k = sload manager (nodeWorldN n) k
 
-private theorem permission_segment_entry {F n : Frame.Run.Node} {prev : Option Frame.Run.Node}
-    (noCall : ∀ w ∈ Frame.Run.spine F.run, IsCallNode w = false)
-    (start : SegStartDone F prev n) : prev = none ∧ n = F := by
-  rcases start with entry | ⟨w, _, mem, call, _⟩ | ⟨_, mem, call⟩
-  · exact entry
-  · have absent := noCall w mem
-    unfold IsRanCall at call
-    unfold IsCallNode at absent
-    cases h : w.head <;> simp only [h, Bool.false_eq_true, Frame.Run.Head.spawned?,
-      Option.isSome_some, Bool.true_eq_false] at call absent
-  · have absent := noCall n mem
-    unfold IsDoneCall at call
-    unfold IsCallNode at absent
-    cases h : n.head <;> simp only [h, Bool.false_eq_true, Frame.Run.Head.spawned?,
-      Option.isSome_some, Bool.true_eq_false] at call absent
-
 private theorem permission_segNodes_full {F m : Frame.Run.Node}
     (hm : m ∈ Frame.Run.spine F.run) (finished : IsFinishNode m = true) :
     segNodes F m = Frame.Run.spine F.run := by
@@ -66,7 +51,7 @@ private theorem permission_segment_of_spine {F n m : Frame.Run.Node} {prev : Opt
       IsCallNode w = false ∧ ¬ IsTStoreNode w := by
     obtain ⟨_, _, atNode⟩ := hist.mem hw
     exact ⟨Bool.eq_false_iff.mpr atNode.2.2.1, atNode.2.1⟩
-  obtain ⟨hprev, hn⟩ := permission_segment_entry (fun w hw => (safe w hw).1) start
+  obtain ⟨hprev, hn⟩ := segStartDone_of_no_call (fun w hw => (safe w hw).1) start
   subst prev n
   have noCall := (safe m finish.1).1
   have noSpawn : nodeSpawn m = none := by

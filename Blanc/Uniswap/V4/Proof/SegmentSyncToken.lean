@@ -3,6 +3,7 @@ import Blanc.Uniswap.V4.Proof.SegmentSyncDeployed
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccounting
 import Blanc.Chain.DoneCallFacts
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
+import Blanc.Uniswap.V4.Proof.SegmentStart
 
 /-! Accounting for the deployed ERC-20 sync balance query and its two reserve writes. -/
 
@@ -50,7 +51,7 @@ theorem single_call_segments {F site resumed stop n m : Frame.Run.Node} {prev : 
   have endAt (hm : m ∈ Frame.Run.spine resumed.run) : m = stop := by
     have h := post.boundary hm finish.2.1
     rwa [spine_of_parentNext_none last, List.mem_singleton] at h
-  rcases start with ⟨rfl, rfl⟩ | ⟨c, rfl, mem, ran, nr⟩ | ⟨rfl, mem, done⟩
+  rcases segStartDone_of_one_call only start with ⟨rfl, rfl⟩ | ⟨rfl, _, nr⟩ | ⟨rfl, rfl, done⟩
   · left
     refine ⟨rfl, rfl, ?_⟩
     have loc := first.boundary finish.1 finish.2.1
@@ -60,16 +61,9 @@ theorem single_call_segments {F site resumed stop n m : Frame.Run.Node} {prev : 
       cases quiet
     · rw [eq, managerFrame_entry_not_call frame] at call
       cases call
-  · have eq := only c mem (isRanCall_isCallNode ran).1
-    subst c
-    obtain rfl := Option.some.inj (nr.symm.trans next)
+  · obtain rfl := Option.some.inj (nr.symm.trans next)
     exact Or.inr ⟨rfl, endAt finish.1, .refl _⟩
-  · have eq := only n mem (by
-      unfold IsDoneCall at done
-      unfold IsCallNode
-      cases h : n.head <;> rw [h] at done <;> first | rfl | cases done)
-    subst n
-    have loc := finish.1
+  · have loc := finish.1
     rw [spine_of_parentNext_some next, List.mem_cons] at loc
     have forward := loc.resolve_left (fun eq => by
       subst m

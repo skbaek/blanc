@@ -1,12 +1,16 @@
 import Blanc.Chain.CodeHistoryTopCut
 import Blanc.Chain.CodeHistoryEffects
-import Blanc.Uniswap.V4.Proof.OwedCodeRootCut
+import Blanc.Chain.CodeHistoryRootCut
 
 /-! From a native message's input, checkpoint, or quiet recorded point to its actual settlement. -/
 
-namespace Blanc.V4.Proof.Owed
+namespace Blanc.Chain
 
-open Jaune Blanc.Chain Blanc.Lift
+open Jaune Blanc.Lift
+
+variable {a : Address} {code : ByteArray}
+
+variable [SteadyCode code]
 
 private theorem accepted_top_frame {input : TopLevel.Input} {f : Frame} {refund : Nat} {top : Frame.TopRun}
     (h : TopLevel.run input = .ok (.frame f refund top)) :
@@ -49,13 +53,13 @@ private theorem rootEffects_noStateGas {input : TopLevel.Input} {f : Frame} {ref
 private theorem atEntry_code_after_checkpoint {input : TopLevel.Input} {f : Frame} {refund : Nat}
     {top : Frame.TopRun}
     (hn : input.message.context.block.rules.stateGas = none)
-    (hin : InputCodeOK input) (hinit : manager ∉ input.checkpoint.selfDestructs)
-    (hc : f.checkpoint.world.state.getCode manager = managerCode)
+    (hin : InputCodeOK input) (hinit : a ∉ input.checkpoint.selfDestructs)
+    (hc : f.checkpoint.world.state.getCode a = code)
     (hp : TopLevel.prepare input = .ok (.frame f.message f.checkpoint refund))
     (htop : f.runTopWithRoot = .ok top) (hr : top.root = none) :
-    (resultWorld f top.result).state.getCode manager = managerCode ∧
-      manager ∉ ((TopLevel.Run.frame f refund top).settlement input).accountsToDelete := by
-  obtain ⟨_, hdep⟩ := prepare_checkpoint_code hn hin managerCode_size_ne managerCode_not_designator hc hp
+    (resultWorld f top.result).state.getCode a = code ∧
+      a ∉ ((TopLevel.Run.frame f refund top).settlement input).accountsToDelete := by
+  obtain ⟨_, hdep⟩ := prepare_checkpoint_code hn hin SteadyCode.size_ne SteadyCode.not_designator hc hp
   have hfn : f.message.context.block.rules.stateGas = none := by
     rw [prepare_checkpoint_block hn hp]; exact hn
   have hcheck := prepare_deletions_noStateGas hn hp
@@ -73,32 +77,32 @@ private theorem atEntry_code_after_checkpoint {input : TopLevel.Input} {f : Fram
     | success out gas meter w sub trail =>
       rw [hf] at he
       have hdel := enterWith_done_success_deletions hfn he
-      refine ⟨enterWith_done_code managerCode_size_ne hc hdep he, ?_⟩
+      refine ⟨enterWith_done_code SteadyCode.size_ne hc hdep he, ?_⟩
       simp only [TopLevel.Run.settlement, hn]
-      change manager ∉ sub.selfDestructs
+      change a ∉ sub.selfDestructs
       rw [hdel, hcheck]
       exact hinit
 
-/-- From a message's prepared checkpoint carrying manager code, its whole top-level trace and
-its actual settlement carry manager code, and the reported deletion set excludes the manager. -/
-theorem top_frame_manager_from_checkpoint {input : TopLevel.Input} {f : Frame}
+/-- From a message's prepared checkpoint carrying the code at `a`, its whole top-level trace and
+its actual settlement carry it, and the reported deletion set excludes `a`. -/
+theorem top_frame_code_from_checkpoint {input : TopLevel.Input} {f : Frame}
     {refund : Nat} {top : Frame.TopRun} (b : Nat)
     (hn : input.message.context.block.rules.stateGas = none)
-    (hin : InputCodeOK input) (hinit : manager ∉ input.checkpoint.selfDestructs)
-    (hc : f.checkpoint.world.state.getCode manager = managerCode)
+    (hin : InputCodeOK input) (hinit : a ∉ input.checkpoint.selfDestructs)
+    (hc : f.checkpoint.world.state.getCode a = code)
     (h : TopLevel.run input = .ok (.frame f refund top)) :
-    ManagerCodePoints (topPoints b (.frame f refund top)) ∧
-      ((TopLevel.Run.frame f refund top).settlement input).state.getCode manager = managerCode ∧
-      manager ∉ ((TopLevel.Run.frame f refund top).settlement input).accountsToDelete := by
+    CodePoints a code (topPoints b (.frame f refund top)) ∧
+      ((TopLevel.Run.frame f refund top).settlement input).state.getCode a = code ∧
+      a ∉ ((TopLevel.Run.frame f refund top).settlement input).accountsToDelete := by
   obtain ⟨hp, htop⟩ := accepted_top_frame h
-  have hprefix := pointManagerCode_of_noVisit (pt := {world := f.checkpoint.world, block := b}) rfl hc
+  have hprefix := pointCode_of_noVisit (pt := {world := f.checkpoint.world, block := b}) rfl hc
   cases hr : top.root with
   | none =>
     obtain ⟨hw, hd⟩ := atEntry_code_after_checkpoint hn hin hinit hc hp htop hr
     refine ⟨?_, ?_, hd⟩
     · simp only [topPoints, hr]
-      exact managerCodePoints_cons hprefix
-        (managerCodePoints_cons (pointManagerCode_of_noVisit rfl hw) (fun _ h => nomatch h))
+      exact codePoints_cons hprefix
+        (codePoints_cons (pointCode_of_noVisit rfl hw) (fun _ h => nomatch h))
     · have he := (frameEffects_noStateGas (f := f) (refund := refund) (top := top) hn rfl rfl).1
       rw [he]
       exact hw
@@ -108,26 +112,26 @@ theorem top_frame_manager_from_checkpoint {input : TopLevel.Input} {f : Frame}
       simp only [TopLevel.Run.enteredRoot, hr, Option.map_some, root]
     obtain ⟨_, he⟩ := topLevel_root_prepared h hr'
     obtain ⟨hctx, hnf⟩ := topLevel_root_context hn h hr'
-    obtain ⟨hm, hdep⟩ := prepare_checkpoint_code hn hin managerCode_size_ne managerCode_not_designator hc hp
-    have hexec : root.running.context.recipient = manager → root.running.context.code = managerCode := by
+    obtain ⟨hm, hdep⟩ := prepare_checkpoint_code hn hin SteadyCode.size_ne SteadyCode.not_designator hc hp
+    have hexec : root.running.context.recipient = a → root.running.context.code = code := by
       rw [hctx]
       exact hm
-    have hcode : RootCodeAt root manager managerCode :=
-      ⟨hc, enterWith_keeps_code managerCode_size_ne hc hdep he, hexec, hdep,
+    have hcode : RootCodeAt root a code :=
+      ⟨hc, enterWith_keeps_code SteadyCode.size_ne hc hdep he, hexec, hdep,
         (Frame.enterWith_run he).1, hnf⟩
-    have hdeletions : manager ∉ root.running.state.selfDestructs := by
-      change manager ∉ root.running.state.substate.selfDestructs
+    have hdeletions : a ∉ root.running.state.selfDestructs := by
+      change a ∉ root.running.state.substate.selfDestructs
       rw [enterWith_selfDestructs he]
-      change manager ∉ f.checkpoint.selfDestructs
+      change a ∉ f.checkpoint.selfDestructs
       rw [prepare_deletions_noStateGas hn hp]
       exact hinit
-    have hpoints := root_points_keep_code root b managerCode_size_ne hc hcode.entry hdep
+    have hpoints := root_points_keep_code root b SteadyCode.size_ne hc hcode.entry hdep
     have hraw := frame_raw_noDeletion root.run hnf hdeletions [] true true [] 0
-      (fun v hv hva => (manager_code_in_root hcode (List.mem_filterMap.mpr ⟨_, hv, rfl⟩)
+      (fun v hv hva => (code_in_root hcode (List.mem_filterMap.mpr ⟨_, hv, rfl⟩)
         (beq_iff_eq.mpr hva)).2.1)
     have hsettled : root.settled = .ok top.result := Frame.runTopWithRoot_settled htop hr
     obtain ⟨hs, hd⟩ := rootEffects_noStateGas (refund := refund) hn hsettled
-    have hdel : manager ∉ settledDeleting root := by
+    have hdel : a ∉ settledDeleting root := by
       unfold settledDeleting
       rw [hsettled]
       cases hfin : top.result with
@@ -144,11 +148,11 @@ theorem top_frame_manager_from_checkpoint {input : TopLevel.Input} {f : Frame}
     have hw := hpoints _ hm
     refine ⟨?_, ?_, fun ha => hdel (hd ▸ Std.HashSet.mem_toList.mpr ha)⟩
     · simp only [topPoints, hr]
-      apply managerCodePoints_cons hprefix
+      apply codePoints_cons hprefix
       intro pt hpt
       refine ⟨hpoints _ hpt, ?_⟩
       intro v hv ha
-      exact manager_code_in_root hcode (topPoint_visit_mem_root hpt hv) ha
+      exact code_in_root hcode (topPoint_visit_mem_root hpt hv) ha
     · rw [hs]
       exact hw
 where
@@ -173,35 +177,35 @@ where
       · rcases List.mem_singleton.mp h with rfl
         cases hv
 
-/-- From a real message input holding manager code, all points and its returned world carry
-that code and its deletion set excludes the manager. -/
-theorem top_manager_from_input {input : TopLevel.Input} {run : TopLevel.Run} (b : Nat)
+/-- From a real message input holding the code at `a`, all points and its returned world carry
+that code and its deletion set excludes `a`. -/
+theorem top_code_from_input {input : TopLevel.Input} {run : TopLevel.Run} (b : Nat)
     (hn : input.message.context.block.rules.stateGas = none) (hin : InputCodeOK input)
-    (hinit : manager ∉ input.checkpoint.selfDestructs)
-    (hc : input.checkpoint.world.state.getCode manager = managerCode)
+    (hinit : a ∉ input.checkpoint.selfDestructs)
+    (hc : input.checkpoint.world.state.getCode a = code)
     (h : TopLevel.run input = .ok run) :
-    ManagerCodePoints (topPoints b run) ∧
-      (run.settlement input).state.getCode manager = managerCode ∧
-      manager ∉ (run.settlement input).accountsToDelete := by
+    CodePoints a code (topPoints b run) ∧
+      (run.settlement input).state.getCode a = code ∧
+      a ∉ (run.settlement input).accountsToDelete := by
   cases run with
   | refused refusal =>
     cases refusal <;> exact ⟨(fun _ h => nomatch h), hc, Std.HashSet.not_mem_emptyWithCapacity⟩
   | frame f refund top =>
     obtain ⟨hp, _⟩ := accepted_top_frame h
-    have hck := (prepare_code_noStateGas managerCode_size_ne managerCode_not_designator hn hin hc hp).1
-    exact top_frame_manager_from_checkpoint b hn hin hinit hck h
+    have hck := (prepare_code_noStateGas SteadyCode.size_ne SteadyCode.not_designator hn hin hc hp).1
+    exact top_frame_code_from_checkpoint b hn hin hinit hck h
 
 /-- Starting at any quiet point of a top-level run's recorded points, code and the pending
 deletion condition reach its actual settlement. -/
-theorem top_manager_quiet_suffix {input : TopLevel.Input} {run : TopLevel.Run} (b : Nat)
+theorem top_code_quiet_suffix {input : TopLevel.Input} {run : TopLevel.Run} (b : Nat)
     (hn : input.message.context.block.rules.stateGas = none) (hin : InputCodeOK input)
-    (hinit : manager ∉ input.checkpoint.selfDestructs)
+    (hinit : a ∉ input.checkpoint.selfDestructs)
     (h : TopLevel.run input = .ok run) {i : Nat} {pt : Point}
-    (hi : (topPoints b run)[i]? = some pt) (hq : Quiet manager pt)
-    (hc : pt.world.state.getCode manager = managerCode) :
-    ManagerCodePoints ((topPoints b run).drop i) ∧
-      (run.settlement input).state.getCode manager = managerCode ∧
-      manager ∉ (run.settlement input).accountsToDelete := by
+    (hi : (topPoints b run)[i]? = some pt) (hq : Quiet a pt)
+    (hc : pt.world.state.getCode a = code) :
+    CodePoints a code ((topPoints b run).drop i) ∧
+      (run.settlement input).state.getCode a = code ∧
+      a ∉ (run.settlement input).accountsToDelete := by
   cases run with
   | refused => simp only [topPoints, List.getElem?_nil, reduceCtorEq] at hi
   | frame f refund top =>
@@ -209,7 +213,7 @@ theorem top_manager_quiet_suffix {input : TopLevel.Input} {run : TopLevel.Run} (
     | zero =>
       simp only [topPoints, List.getElem?_cons_zero, Option.some.injEq] at hi
       subst pt
-      exact top_frame_manager_from_checkpoint b hn hin hinit hc h
+      exact top_frame_code_from_checkpoint b hn hin hinit hc h
     | succ i =>
       obtain ⟨_, htop⟩ := accepted_top_frame h
       simp only [topPoints, List.getElem?_cons_succ, List.drop_succ_cons] at hi ⊢
@@ -221,7 +225,7 @@ theorem top_manager_quiet_suffix {input : TopLevel.Input} {run : TopLevel.Run} (
           simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
           subst pt
           obtain ⟨he, hd⟩ := frameEffects_noStateGas (f := f) (refund := refund) (top := top) hn rfl rfl
-          refine ⟨managerCodePoints_cons (pointManagerCode_of_noVisit rfl hc) (fun _ h => nomatch h), ?_, ?_⟩
+          refine ⟨codePoints_cons (pointCode_of_noVisit rfl hc) (fun _ h => nomatch h), ?_, ?_⟩
           · rw [he]
             exact hc
           · -- A frame finishing at entry never schedules a deletion.
@@ -241,7 +245,7 @@ theorem top_manager_quiet_suffix {input : TopLevel.Input} {run : TopLevel.Run} (
                 have hfn : f.message.context.block.rules.stateGas = none := by rw [prepare_checkpoint_block hn hp]; exact hn
                 rw [hf] at hen
                 simp only [TopLevel.Run.settlement, hn]
-                change manager ∉ sub.selfDestructs
+                change a ∉ sub.selfDestructs
                 rw [enterWith_done_success_deletions hfn hen, prepare_deletions_noStateGas hn hp]
                 exact hinit
         | succ i => simp only [List.getElem?_cons_succ, List.getElem?_nil, reduceCtorEq] at hi
@@ -251,9 +255,9 @@ theorem top_manager_quiet_suffix {input : TopLevel.Input} {run : TopLevel.Run} (
         have hr' : (TopLevel.Run.frame f refund top).enteredRoot = some root := by
           simp only [TopLevel.Run.enteredRoot, hr, Option.map_some, root]
         obtain ⟨hctx, hnf⟩ := topLevel_root_context hn h hr'
-        obtain ⟨hpts, hw, hd⟩ := root_quiet_manager_suffix b root hctx hnf
+        obtain ⟨hpts, hw, hd⟩ := root_quiet_code_suffix b root hctx hnf
           (topLevel_create_raw_empty h hr' hnf) hi hq hc
         obtain ⟨he, he'⟩ := rootEffects_noStateGas (refund := refund) hn (Frame.runTopWithRoot_settled htop hr)
         exact ⟨hpts, by rw [he]; exact hw, fun ha => hd (he' ▸ Std.HashSet.mem_toList.mpr ha)⟩
 
-end Blanc.V4.Proof.Owed
+end Blanc.Chain

@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccounting
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingGetter
+import Blanc.Uniswap.V4.Proof.SegmentStart
 
 /-! Segment accounting for a read-only spine and for the deployed supportsInterface frame. -/
 
@@ -8,17 +9,8 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.Lift
 
 private theorem readOnly_entry {F n : Frame.Run.Node} {prev : Option Frame.Run.Node}
-    (hF : ReadOnlySpine F) (hstart : SegStartDone F prev n) : prev = none ∧ n = F := by
-  rcases hstart with h | ⟨c, hp, hm, hcall, _⟩ | ⟨hp, hm, hcall⟩
-  · exact h
-  · have hnone := (hF c hm).2.2
-    unfold nodeSpawn spawnOf bare at hnone
-    unfold IsRanCall at hcall
-    cases hh : c.head <;> simp only [hh, Bool.false_eq_true, reduceCtorEq] at hcall hnone
-  · have hnone := (hF n hm).2.2
-    unfold nodeSpawn spawnOf bare at hnone
-    unfold IsDoneCall at hcall
-    cases hh : n.head <;> simp only [hh, Bool.false_eq_true, reduceCtorEq] at hcall hnone
+    (hF : ReadOnlySpine F) (hstart : SegStartDone F prev n) : prev = none ∧ n = F :=
+  segStartDone_of_no_spawn (fun c hm => (hF c hm).2.2) hstart
 
 /-- A native read-only spine has one segment. It preserves every accounting word and appends
 no hashes, so the accounting result applies to any starting parse and related ghost. -/

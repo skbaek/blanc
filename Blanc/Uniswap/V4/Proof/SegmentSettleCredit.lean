@@ -1,7 +1,8 @@
 import Blanc.Lift.UniswapV4.PoolManager.SettlePosting
 import Blanc.Uniswap.V4.Proof.SegmentSyncToken
 import Blanc.Chain.StaticCallFacts
-import Blanc.Uniswap.V4.Proof.SegmentDonate
+import Blanc.Uniswap.V4.Proof.DeltaPosting
+import Blanc.Uniswap.V4.Proof.SegmentStart
 
 /-! The credit allowed to the final segment of a deployed settlement. -/
 
@@ -139,12 +140,7 @@ theorem settlement_terminal_posting {F n m : Frame.Run.Node} {prev : Option Fram
       rw [spine_of_parentNext_some q.next]
       exact List.mem_cons_of_mem _ ((q.tail.trans tail).suffix.subset (spine_self_mem post))
   obtain ⟨_, exitEq, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F post).mpr inFrame
-  obtain ⟨out, sf, raw⟩ : ∃ out sf, F.exit = .ok (.finished out sf) := by
-    obtain ⟨e, eq⟩ := rawFinished_ok finished
-    rw [eq] at finished
-    cases e with
-    | finished out sf => exact ⟨out, sf, eq⟩
-    | reverted | halted => cases finished
+  obtain ⟨out, sf, raw⟩ := rawFinished_form finished
   obtain ⟨small, bytes, last, tail, run, lastWorld, written, accounting⟩ :=
     settle_posted_return (target := target) posting abi context stack (exitEq.trans raw)
   have canonical : deltaSlotU256 target.toU256 tok = deltaSlotU256 target.toU256 tok.toAddress.toU256 := by
@@ -160,7 +156,7 @@ theorem settlement_terminal_posting {F n m : Frame.Run.Node} {prev : Option Fram
     rw [← canonical, ← mgr]
     apply accounting
     intro nz
-    rw [canonical, deltaSlotU256_eq, Blanc.V4.Proof.countSlotU256_eq]
+    rw [canonical, deltaSlotU256_eq, countSlotU256_eq]
     exact sync_key_ne (hashSlot_lt _ _) (by unfold countSlot stringSlot; exact Nat.mod_lt _ (by decide))
       (clear_delta_ne_const apart (member nz) (mem_constantPres_of_name "NonzeroDeltaCount" (by decide)))
   have result : ∃ sf, F.exit = .ok (.finished paid.toBytes sf) ∧ sf.world = nodeWorldN last :=
@@ -173,7 +169,7 @@ theorem settlement_terminal_posting {F n m : Frame.Run.Node} {prev : Option Fram
     have native : tok.toAddress = 0 := by
       rw [← mask160_and_toAddress, zero]
       rfl
-    have keeps := donateTStoreStep_const_eq apart member step
+    have keeps := deltaPosting_const_eq apart member step
     have cleared : syncedCurrency (nodeWorldN last) = 0 := by
       have eq := congrArg wordAddr (keeps "Currency" (Or.inr (Or.inl rfl)))
       change syncedCurrency (nodeWorldN last) = syncedCurrency post.start.state.world at eq
@@ -204,7 +200,7 @@ theorem settlement_terminal_posting {F n m : Frame.Run.Node} {prev : Option Fram
         rw [← syncedCurrencySlotU256_eq] at ne
         exact (congrArg U256.toNat (store.other _ ne)).trans (words.2 k)
       have cleared : syncedCurrency (nodeWorldN last) = 0 := by
-        have eq := congrArg wordAddr (donateTStoreStep_const_eq apart member step "Currency" (Or.inr (Or.inl rfl)))
+        have eq := congrArg wordAddr (deltaPosting_const_eq apart member step "Currency" (Or.inr (Or.inl rfl)))
         change syncedCurrency (nodeWorldN last) = syncedCurrency post.start.state.world at eq
         rw [eq, v4_syncedCurrency_eq_tload, store.read]
         rfl
@@ -249,7 +245,7 @@ theorem SettlementPosting.segment {F n m : Frame.Run.Node} {prev : Option Frame.
     intro h
     apply effect.unlocked
     rw [← lock, show unlockedSlot = stringSlot "Unlocked" from rfl,
-      ← donateTStoreStep_const_eq apart effect.observed effect.posted "Unlocked" (Or.inl rfl)]
+      ← deltaPosting_const_eq apart effect.observed effect.posted "Unlocked" (Or.inl rfl)]
     exact h
   refine ⟨_, relOn_sload persistent extended, ⟨?_, ?_, fun h => (effect.unlocked h).elim,
     fun _ h => (afterUnlocked h).elim, fun _ _ => afterUnlocked, ?_, ?_, fun k _ _ => persistent k⟩⟩
@@ -270,9 +266,9 @@ theorem SettlementPosting.segment {F n m : Frame.Run.Node} {prev : Option Frame.
   · have old := nonzeroDeltas_extend (S' := T) (fun _ hx => List.mem_append_left _ hx)
         (fun x hx notOld => fresh x ((List.mem_append.mp hx).resolve_left notOld) notOld)
     rw [← count, ← old, ← nonzero]
-    exact donateTStoreStep_count apart effect.observed effect.posted
+    exact deltaPosting_count apart effect.observed effect.posted
   · intro k hk unattributed
-    exact ⟨persistent k, (donateTStoreStep_frame effect.observed effect.posted hk unattributed).trans (outside k hk unattributed)⟩
+    exact ⟨persistent k, (deltaPosting_frame effect.observed effect.posted hk unattributed).trans (outside k hk unattributed)⟩
 
 /-- Both public settlement selectors satisfy every segment accounting rule. -/
 theorem segmentRulesAt_settlement {F : Frame.Run.Node}

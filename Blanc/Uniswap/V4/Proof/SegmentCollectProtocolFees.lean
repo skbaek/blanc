@@ -4,6 +4,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapStoreOrigin
 import Blanc.Uniswap.V4.Proof.SegmentPlainStorage
 import Blanc.Uniswap.V4.Proof.SegmentClaimPermissionTransient
 import Blanc.Chain.DoneCallFacts
+import Blanc.Uniswap.V4.Proof.SegmentStart
 
 /-!
 # Segment accounting for `collectProtocolFees(address,Currency,uint256)` (`0x8161b874`)
@@ -186,18 +187,6 @@ private theorem entry_not_call {F : Frame.Run.Node} {out : Bytes} {st : Frame.St
       have h0 : r.context.code.getOp r.pc = some (.next (.push [0xa0] (by decide))) := hop
       rw [h0] at hm
       cases hm
-
-private theorem isRanCall_isCall {c : Frame.Run.Node} (h : IsRanCall c = true) :
-    IsCallNode c = true := by
-  unfold IsRanCall IsCallNode at *
-  cases hc : c.head <;> simp only [hc, Frame.Run.Head.spawned?, Option.isSome_some] at h ⊢ <;>
-    exact h
-
-theorem isDoneCall_isCall {c : Frame.Run.Node} (h : IsDoneCall c = true) :
-    IsCallNode c = true := by
-  unfold IsDoneCall IsCallNode at *
-  cases hc : c.head <;> simp only [hc, Frame.Run.Head.spawned?, Option.isSome_some] at h ⊢ <;>
-    exact h
 
 private theorem isCallNode_no_hash {w : Frame.Run.Node} (h : IsCallNode w = true) :
     hashedAt? (bare w) = none := by
@@ -744,26 +733,12 @@ theorem segmentRulesAt_collectProtocolFees {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x8161b874) :
     SegmentRulesAt F := by
   intro S prev n m G frame finished _ _ start finish _ _ code apart fresh parse related
-  obtain ⟨out, st, raw⟩ : ∃ out st, F.exit = .ok (.finished out st) := by
-    obtain ⟨e, he⟩ := rawFinished_ok finished
-    rw [he] at finished
-    cases e with
-    | finished out st => exact ⟨out, st, he⟩
-    | reverted | halted => cases finished
+  obtain ⟨out, st, raw⟩ := rawFinished_form finished
   have hsel := calldataSelector_collectFees selector
-  rcases start with ⟨hprev_eq, hn_eq⟩ | ⟨c, hprev_eq, hc_mem, hrc, hpn⟩ | ⟨hprev_eq, hn_mem, hdc⟩
-  · subst hprev_eq
-    rcases hn_eq.symm with rfl
-    exact preCall_collectFees_segment frame raw hsel
-      (collectFees_spineData frame.code frame.entered raw hsel frame.noStateGas)
-      finish code apart fresh parse related
-  · subst hprev_eq
-    have data := collectFees_spineData frame.code frame.entered raw hsel frame.noStateGas
-    obtain rfl := data.uniqueCall c hc_mem (isRanCall_isCall hrc)
-    exact postCall_quiet_segment data rfl (Or.inr hpn) finish code fresh parse related
-  · subst hprev_eq
-    have data := collectFees_spineData frame.code frame.entered raw hsel frame.noStateGas
-    obtain rfl := data.uniqueCall n hn_mem (isDoneCall_isCall hdc)
-    exact postCall_quiet_segment data rfl (Or.inl ⟨rfl, hdc⟩) finish code fresh parse related
+  have data := collectFees_spineData frame.code frame.entered raw hsel frame.noStateGas
+  rcases segStartDone_of_one_call data.uniqueCall start with ⟨rfl, rfl⟩ | ⟨rfl, _, hpn⟩ | ⟨rfl, rfl, hdc⟩
+  · exact preCall_collectFees_segment frame raw hsel data finish code apart fresh parse related
+  · exact postCall_quiet_segment data rfl (Or.inr hpn) finish code fresh parse related
+  · exact postCall_quiet_segment data rfl (Or.inl ⟨rfl, hdc⟩) finish code fresh parse related
 
 end Blanc.V4.Proof

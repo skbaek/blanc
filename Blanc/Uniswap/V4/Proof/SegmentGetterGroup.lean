@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.SegmentGetterGroupWorld
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingGetterRule
+import Blanc.Uniswap.V4.Proof.SegmentStart
 
 /-! Segment accounting for the deployed manager's checked getter selector group. -/
 
@@ -8,19 +9,8 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4.PoolManager
 
 private theorem getter_segment_entry {F n : Frame.Run.Node} {prev : Option Frame.Run.Node}
-    (hist : SpineHist getterOb [] F) (start : SegStartDone F prev n) : prev = none ∧ n = F := by
-  have noSpawn (w : Frame.Run.Node) (mem : w ∈ Frame.Run.spine F.run) : nodeSpawn w = none :=
-    getterOb_no_spawn (hist.mem mem).choose_spec.2
-  rcases start with entry | ⟨w, _, mem, call, _⟩ | ⟨_, mem, call⟩
-  · exact entry
-  · have absent := noSpawn w mem
-    unfold nodeSpawn spawnOf bare at absent
-    unfold IsRanCall at call
-    cases head : w.head <;> simp only [head, Bool.false_eq_true, reduceCtorEq] at call absent
-  · have absent := noSpawn n mem
-    unfold nodeSpawn spawnOf bare at absent
-    unfold IsDoneCall at call
-    cases head : n.head <;> simp only [head, Bool.false_eq_true, reduceCtorEq] at call absent
+    (hist : SpineHist getterOb [] F) (start : SegStartDone F prev n) : prev = none ∧ n = F :=
+  segStartDone_of_no_spawn (fun _ mem => getterOb_no_spawn (hist.mem mem).choose_spec.2) start
 
 /-- Every successful segment of a checked deployed reader satisfies the accounting rule.
 The rule preserves both kinds of storage words and keeps actual hash preimages in the book prefix. -/

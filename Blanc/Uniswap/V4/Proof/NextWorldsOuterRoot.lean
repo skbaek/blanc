@@ -1,6 +1,8 @@
 import Blanc.Chain.WordsHistoryTrace
 import Blanc.Chain.WordsHistoryMessage
-import Blanc.Uniswap.V4.Proof.OwedCodeRootCut
+import Blanc.Chain.CodeHistoryRootCut
+import Blanc.Uniswap.V4.Proof.OwedCodeRoot
+import Blanc.Chain.NodeKindFacts
 
 /-! The top-level entry and the raw/settled marker edges at their actual recorded indices. -/
 
@@ -47,15 +49,6 @@ theorem finalEvent_head_halt {out : Except Fault Frame.Exit} {v : Frame.Run.Visi
     simp only [StaysIn, hh, reduceCtorEq] at hf
   | callRan | callDoneEnd | callRanEnd =>
     simp only [spawnOf, hh, reduceCtorEq] at hspawn
-
-theorem rawFinished_form {out : Except Fault Frame.Exit} (h : Frame.rawFinished out = true) :
-    ∃ bytes s, out = .ok (.finished bytes s) := by
-  cases out with
-  | error => cases h
-  | ok e =>
-    cases e with
-    | finished bytes s => exact ⟨bytes, s, rfl⟩
-    | halted | reverted => cases h
 
 private theorem root_raw_to_settled {a : Address} {code : ByteArray} (b : Nat) (root : Root)
     (hsize : code.size ≠ 0)

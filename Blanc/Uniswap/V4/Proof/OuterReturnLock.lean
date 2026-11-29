@@ -41,10 +41,6 @@ theorem outerReturnLocked_of_history (rule : HistoryFinishLocked) : OuterReturnL
   · exact (locked_words words).mpr locked
   · exact transient unlockedSlot
 
-/-- Specialization to the unrestricted finishing rule. -/
-theorem outerReturnLocked (rule : FinishLocked) : OuterReturnLockedStatement :=
-  outerReturnLocked_of_history (historyFinishLocked_of_rule Owed.manager_code_statement rule)
-
 /-- The token headline from segment accounting and the lock at actual rooted finishes. -/
 theorem solvent_of_history_walks (segments : SegmentRulesDone) (finish : HistoryFinishLocked) :
     v4_solvent :=

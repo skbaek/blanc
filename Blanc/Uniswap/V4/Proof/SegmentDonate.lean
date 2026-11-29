@@ -1,11 +1,13 @@
 import Blanc.Lift.UniswapV4.PoolManager.DonateSpine
 import Blanc.Uniswap.V4.Proof.DonateReadback
+import Blanc.Uniswap.V4.Proof.DeltaPosting
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccounting
 import Blanc.Uniswap.V4.Proof.SegmentParseInput
 import Blanc.Uniswap.V4.Proof.SolvencyDrop
 import Blanc.Uniswap.V4.Proof.OwedEncoding
 import Blanc.Chain.DoneCallFacts
 import Blanc.Chain.SegmentBridgeEnd
+import Blanc.Chain.NodeKindFacts
 
 /-!
 # Segment accounting for `donate`
@@ -83,30 +85,6 @@ private theorem callNode_hashedAt_none {w : Frame.Run.Node} (hc : IsCallNode w =
   unfold hashedAt? bare Frame.Run.Node.start Frame.Running.getOp at *
   dsimp only at hx ⊢
   rw [hx]
-
-private theorem segEndN_uniq {n m₁ m₂ : Frame.Run.Node}
-    (h₁ : SegEndN n m₁) (h₂ : SegEndN n m₂) : m₁ = m₂ := by
-  obtain ⟨j₁, hj₁⟩ := List.mem_iff_getElem?.mp h₁.1
-  obtain ⟨j₂, hj₂⟩ := List.mem_iff_getElem?.mp h₂.1
-  have hnot (m₁ m₂ : Frame.Run.Node) {j₁ j₂ : Nat}
-      (hj₁ : (Frame.Run.spine n.run)[j₁]? = some m₁) (hj₂ : (Frame.Run.spine n.run)[j₂]? = some m₂)
-      (a₁ : SegEndN n m₁) (a₂ : SegEndN n m₂) (hlt : j₁ < j₂) : False := by
-    have hmem : m₂ ∈ Frame.Run.spine m₁.run := spine_mem_drop n.run hj₁ hj₂ (Nat.le_of_lt hlt)
-    have hne : m₁ ≠ m₂ := fun he => by
-      subst he
-      exact Nat.ne_of_lt hlt (spine_index_unique n.run hj₁ hj₂)
-    rcases a₂.2.2.2 m₁ a₁.1 hmem hne with hno | ⟨hm1_eq, hdone⟩
-    · rw [a₁.2.1] at hno; cases hno
-    · have hj₁' : (Frame.Run.spine n.run)[j₁]? = some n := hm1_eq ▸ hj₁
-      have h0 : (Frame.Run.spine n.run)[0]? = some n := spine_zero n.run
-      have hjeq := spine_index_unique n.run hj₁' h0
-      subst hjeq
-      have h0d := a₁.2.2.1 hm1_eq
-      rw [h0d] at hdone; cases hdone
-  rcases Nat.lt_trichotomy j₁ j₂ with hlt | heq | hgt
-  · exact (hnot m₁ m₂ hj₁ hj₂ h₁ h₂ hlt).elim
-  · subst heq; exact Option.some.inj (hj₁.symm.trans hj₂)
-  · exact (hnot m₂ m₁ hj₂ hj₁ h₂ h₁ hgt).elim
 
 private theorem quietChain_split {a b : Frame.Run.Node} (hq : QuietChain a b) :
     ∃ P, Frame.Run.spine a.run = P ++ Frame.Run.spine b.run ∧ ∀ x ∈ P, NoCF x := by
@@ -281,18 +259,6 @@ private theorem quietChain_after_noCall {nx ret c : Frame.Run.Node}
     exact absurd (finishNode_not_call hf) (by rw [hcall]; decide)
   | _ => cases hf
 
-private theorem callNode_of_ranCall {c : Frame.Run.Node} (h : IsRanCall c = true) :
-    IsCallNode c = true := by
-  unfold IsRanCall at h
-  cases hh : c.head <;> simp only [hh] at h
-  all_goals first | contradiction | (unfold IsCallNode Frame.Run.Head.spawned?; rw [hh]; rfl)
-
-private theorem callNode_of_doneCall {c : Frame.Run.Node} (h : IsDoneCall c = true) :
-    IsCallNode c = true := by
-  unfold IsDoneCall at h
-  cases hh : c.head <;> simp only [hh] at h
-  all_goals first | contradiction | (unfold IsCallNode Frame.Run.Head.spawned?; rw [hh]; rfl)
-
 private theorem firstCallNode_of_beforeCall {F cB : Frame.Run.Node} {sel : Nat}
     (hb : beforeCall F sel = some cB) :
     firstCallNode F = some cB ∧ cB ∈ Frame.Run.spine F.run := by
@@ -322,47 +288,8 @@ private theorem spine_mem_of_parentNext {a u x : Frame.Run.Node}
 
 /-! ## Preimage and slot separation helpers -/
 
-private theorem const_mem (s : String)
-    (hs : s ∈ (["Unlocked", "NonzeroDeltaCount", "Currency", "ReservesOf"] : List String)) :
-    asciiBytes s ∈ constantPres := List.mem_map_of_mem hs
-
-private theorem offset_max_mem : 2 ^ 256 - 1 ∈ slotOffsets := by
-  unfold slotOffsets
-  exact List.mem_append_right _ (List.mem_singleton_self _)
-
 private theorem poolKey_idPre_inj {k₁ k₂ : PoolKey} (h : k₁.idPre = k₂.idPre) : k₁ = k₂ := by
   rw [← (keyOfPre_holds k₁).2, ← (keyOfPre_holds k₂).2, h]
-
-private theorem slot_ne_of_pre_ne {P : List Bytes} (apart : PreApart P)
-    {p q : Bytes} (hp : p ∈ P) (hq : q ∈ P) {i j : Nat}
-    (hi : i ∈ slotOffsets) (hj : j ∈ slotOffsets) (hne : p ≠ q ∨ i ≠ j) :
-    hashSlot p i ≠ hashSlot q j := by
-  intro heq
-  obtain ⟨rfl, rfl⟩ := apart.1 p hp q hq i hi j hj heq
-  exact hne.elim (fun h => h rfl) (fun h => h rfl)
-
-private theorem delta_ne_const {T : List Bytes} (apart : PreApart (T ++ constantPres))
-    {target cur : Address} (hmem : deltaPre target cur ∈ T)
-    {s : String} (hs : s ∈ (["Unlocked", "NonzeroDeltaCount", "Currency", "ReservesOf"] : List String))
-    {j : Nat} (hj : j ∈ slotOffsets) :
-    hashSlot (deltaPre target cur) 0 ≠ hashSlot (asciiBytes s) j := by
-  apply slot_ne_of_pre_ne apart (List.mem_append_left _ hmem) (List.mem_append_right _ (const_mem s hs))
-    (mem_slotOffsets (by decide)) hj
-  left
-  intro hpre
-  have h1 : (deltaPre target cur).length = 64 := by
-    unfold deltaPre; rw [List.length_append, addrWord_length, addrWord_length]
-  have h2 : (asciiBytes s).length < 64 := by
-    rcases List.mem_cons.mp hs with rfl | hs
-    · decide +kernel
-    · rcases List.mem_cons.mp hs with rfl | hs
-      · decide +kernel
-      · rcases List.mem_cons.mp hs with rfl | hs
-        · decide +kernel
-        · rcases List.mem_singleton.mp hs with rfl
-          decide +kernel
-  have hlen := congrArg List.length hpre
-  omega
 
 private theorem mapPre_base_ne_six_of_hash {P : List Bytes} (apart : PreApart P)
     {x : Bytes} (hx : x ∈ P) (offset : Nat) (ho : offset ∈ slotOffsets)
@@ -402,23 +329,6 @@ private theorem poolBase_add_eq (key : PoolKey) (j : Nat) :
 private theorem liftBase_add_eq (key : PoolKey) (j : Nat) (hj : j < 2 ^ 256) :
     (liftBase key + Nat.toU256 j).toNat = hashSlot (poolPre key) j := by
   rw [← Blanc.Lift.UniswapV4.PoolManager.poolBase_add key hj, poolBase_add]
-
-theorem deltaSlotU256_eq (target cur : Address) :
-    deltaSlotU256 target.toU256 cur.toU256 = Nat.toU256 (hashSlot (deltaPre target cur) 0) := by
-  unfold deltaSlotU256 deltaPre hashSlot keccakN addrWord
-  have hm160 : mask160 = Nat.toU256 (2 ^ 160 - 1) := by decide
-  rw [hm160, Address.toU256_and_mask160, Address.toU256_and_mask160]
-  apply U256.toNat_inj
-  rw [U256.toNat_toU256_of_lt (Nat.mod_lt _ (by decide)), Nat.add_zero,
-    Nat.mod_eq_of_lt (U256.toNat_lt _)]
-
-theorem countSlotU256_eq : countSlotU256 = Nat.toU256 countSlot := by
-  decide +kernel
-
-private theorem countSlot_eq_hashSlot :
-    countSlot = hashSlot (asciiBytes "NonzeroDeltaCount") (2 ^ 256 - 1) := by
-  unfold countSlot stringSlot hashSlot
-  rfl
 
 private theorem sload_toNat_eq_sget (w : World) (a : Address) (x : U256) :
     sload a w x.toNat = (sget w a x).toNat := by
@@ -564,9 +474,9 @@ private theorem viewOn_donationGrowth_eq_other {T : List Bytes} (apart : PreApar
   have hs_pool (j : Nat) (hj : j ∈ slotOffsets) :
       sload manager W1 (hashSlot (poolPre k') j) = sload manager W0 (hashSlot (poolPre k') j) :=
     donationGrowth_persistent_other hg (hashSlot_lt _ _)
-      (slot_ne_of_pre_ne apart (List.mem_append_left _ hk'pool) (List.mem_append_left _ hpoolPre)
+      (hashSlot_ne_of_preApart apart (List.mem_append_left _ hk'pool) (List.mem_append_left _ hpoolPre)
         hj (mem_slotOffsets (by decide)) (Or.inl hpoolNe))
-      (slot_ne_of_pre_ne apart (List.mem_append_left _ hk'pool) (List.mem_append_left _ hpoolPre)
+      (hashSlot_ne_of_preApart apart (List.mem_append_left _ hk'pool) (List.mem_append_left _ hpoolPre)
         hj (mem_slotOffsets (by decide)) (Or.inl hpoolNe))
   refine viewOn_congr (fun _ => ?_) (fun _ => ?_) (fun _ => ?_) (fun _ => ?_) ?_ ?_
   · unfold slot0 poolBase; exact hs_pool 0 (mem_slotOffsets (by decide))
@@ -581,9 +491,9 @@ private theorem viewOn_donationGrowth_eq_other {T : List Bytes} (apart : PreApar
     unfold bitmapWord
     have hnebm := bitmapPre_ne_poolPre apart (k' := k') (key := key) hk'pool pos
     exact donationGrowth_persistent_other hg (hashSlot_lt _ _)
-      (slot_ne_of_pre_ne apart (List.mem_append_left _ hbmMem) (List.mem_append_left _ hpoolPre)
+      (hashSlot_ne_of_preApart apart (List.mem_append_left _ hbmMem) (List.mem_append_left _ hpoolPre)
         (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide)) (Or.inl hnebm))
-      (slot_ne_of_pre_ne apart (List.mem_append_left _ hbmMem) (List.mem_append_left _ hpoolPre)
+      (hashSlot_ne_of_preApart apart (List.mem_append_left _ hbmMem) (List.mem_append_left _ hpoolPre)
         (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide)) (Or.inl hnebm))
   · intro t htkMem
     unfold tickInfo
@@ -591,9 +501,9 @@ private theorem viewOn_donationGrowth_eq_other {T : List Bytes} (apart : PreApar
     have hs (j : Nat) (hj : j ∈ slotOffsets) :
         sload manager W1 (hashSlot (tickPre k' t) j) = sload manager W0 (hashSlot (tickPre k' t) j) :=
       donationGrowth_persistent_other hg (hashSlot_lt _ _)
-        (slot_ne_of_pre_ne apart (List.mem_append_left _ htkMem) (List.mem_append_left _ hpoolPre)
+        (hashSlot_ne_of_preApart apart (List.mem_append_left _ htkMem) (List.mem_append_left _ hpoolPre)
           hj (mem_slotOffsets (by decide)) (Or.inl hnetk))
-        (slot_ne_of_pre_ne apart (List.mem_append_left _ htkMem) (List.mem_append_left _ hpoolPre)
+        (hashSlot_ne_of_preApart apart (List.mem_append_left _ htkMem) (List.mem_append_left _ hpoolPre)
           hj (mem_slotOffsets (by decide)) (Or.inl hnetk))
     rw [hs 0 (mem_slotOffsets (by decide)), hs 1 (mem_slotOffsets (by decide)),
       hs 2 (mem_slotOffsets (by decide))]
@@ -614,9 +524,9 @@ private theorem poolStoreOn_donationGrowth_positions_eq {T : List Bytes}
         sload manager W1 (hashSlot (positionPre (posOf k' pk)) j) =
           sload manager W0 (hashSlot (positionPre (posOf k' pk)) j) :=
       donationGrowth_persistent_other hg (hashSlot_lt _ _)
-        (slot_ne_of_pre_ne apart (List.mem_append_left _ hpMem) (List.mem_append_left _ hpoolPre)
+        (hashSlot_ne_of_preApart apart (List.mem_append_left _ hpMem) (List.mem_append_left _ hpoolPre)
           hj (mem_slotOffsets (by decide)) (Or.inl hnep))
-        (slot_ne_of_pre_ne apart (List.mem_append_left _ hpMem) (List.mem_append_left _ hpoolPre)
+        (hashSlot_ne_of_preApart apart (List.mem_append_left _ hpMem) (List.mem_append_left _ hpoolPre)
           hj (mem_slotOffsets (by decide)) (Or.inl hnep))
     unfold positionLiquidity positionLast
     rw [hs 0 (mem_slotOffsets (by decide)),
@@ -636,9 +546,9 @@ private theorem viewOn_donationGrowth_eq_self {T : List Bytes} (apart : PreApart
   have hs_self (j : Nat) (hj : j ∈ slotOffsets) (hne1 : j ≠ 1) (hne2 : j ≠ 2) :
       sload manager W1 (hashSlot (poolPre key) j) = sload manager W0 (hashSlot (poolPre key) j) :=
     donationGrowth_persistent_other hg (hashSlot_lt _ _)
-      (slot_ne_of_pre_ne apart (List.mem_append_left _ hpoolPre) (List.mem_append_left _ hpoolPre)
+      (hashSlot_ne_of_preApart apart (List.mem_append_left _ hpoolPre) (List.mem_append_left _ hpoolPre)
         hj (mem_slotOffsets (by decide)) (Or.inr hne1))
-      (slot_ne_of_pre_ne apart (List.mem_append_left _ hpoolPre) (List.mem_append_left _ hpoolPre)
+      (hashSlot_ne_of_preApart apart (List.mem_append_left _ hpoolPre) (List.mem_append_left _ hpoolPre)
         hj (mem_slotOffsets (by decide)) (Or.inr hne2))
   have hs0 : slot0 W1 key = slot0 W0 key := by
     unfold slot0 poolBase; exact hs_self 0 (mem_slotOffsets (by decide)) (by decide) (by decide)
@@ -648,9 +558,9 @@ private theorem viewOn_donationGrowth_eq_self {T : List Bytes} (apart : PreApart
     unfold bitmapWord
     have hnebm := bitmapPre_ne_poolPre apart (k' := key) (key := key) hpoolPre pos
     exact donationGrowth_persistent_other hg (hashSlot_lt _ _)
-      (slot_ne_of_pre_ne apart (List.mem_append_left _ hbmMem) (List.mem_append_left _ hpoolPre)
+      (hashSlot_ne_of_preApart apart (List.mem_append_left _ hbmMem) (List.mem_append_left _ hpoolPre)
         (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide)) (Or.inl hnebm))
-      (slot_ne_of_pre_ne apart (List.mem_append_left _ hbmMem) (List.mem_append_left _ hpoolPre)
+      (hashSlot_ne_of_preApart apart (List.mem_append_left _ hbmMem) (List.mem_append_left _ hpoolPre)
         (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide)) (Or.inl hnebm))
   have htk (t : Int) (htkMem : tickPre key t ∈ T) : tickInfo W1 key t = tickInfo W0 key t := by
     unfold tickInfo
@@ -658,9 +568,9 @@ private theorem viewOn_donationGrowth_eq_self {T : List Bytes} (apart : PreApart
     have hs (j : Nat) (hj : j ∈ slotOffsets) :
         sload manager W1 (hashSlot (tickPre key t) j) = sload manager W0 (hashSlot (tickPre key t) j) :=
       donationGrowth_persistent_other hg (hashSlot_lt _ _)
-        (slot_ne_of_pre_ne apart (List.mem_append_left _ htkMem) (List.mem_append_left _ hpoolPre)
+        (hashSlot_ne_of_preApart apart (List.mem_append_left _ htkMem) (List.mem_append_left _ hpoolPre)
           hj (mem_slotOffsets (by decide)) (Or.inl hnetk))
-        (slot_ne_of_pre_ne apart (List.mem_append_left _ htkMem) (List.mem_append_left _ hpoolPre)
+        (hashSlot_ne_of_preApart apart (List.mem_append_left _ htkMem) (List.mem_append_left _ hpoolPre)
           hj (mem_slotOffsets (by decide)) (Or.inl hnetk))
     rw [hs 0 (mem_slotOffsets (by decide)), hs 1 (mem_slotOffsets (by decide)),
       hs 2 (mem_slotOffsets (by decide))]
@@ -783,9 +693,9 @@ private theorem donationGrowth_claims_eq {T : List Bytes} (apart : PreApart (T +
         (U256.length_toBytes _) (U256.length_toBytes _)
     unfold claimBalance
     rw [donationGrowth_persistent_other hg (hashSlot_lt _ _)
-      (slot_ne_of_pre_ne apart (List.mem_append_left _ houter) (List.mem_append_left _ hpoolPre)
+      (hashSlot_ne_of_preApart apart (List.mem_append_left _ houter) (List.mem_append_left _ hpoolPre)
         (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide)) (Or.inl hne_pre))
-      (slot_ne_of_pre_ne apart (List.mem_append_left _ houter) (List.mem_append_left _ hpoolPre)
+      (hashSlot_ne_of_preApart apart (List.mem_append_left _ houter) (List.mem_append_left _ hpoolPre)
         (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide)) (Or.inl hne_pre))]
   · simp only [ite_eq_right houter]
 
@@ -802,9 +712,9 @@ private theorem donationGrowth_fees_eq {T : List Bytes} (apart : PreApart (T ++ 
       exact mapPre_base_ne_six_of_plain (U256.length_toBytes _) (U256.length_toBytes _) (by decide)
     unfold protocolFeesAccrued
     rw [donationGrowth_persistent_other hg (hashSlot_lt _ _)
-      (slot_ne_of_pre_ne apart (List.mem_append_left _ hfees) (List.mem_append_left _ hpoolPre)
+      (hashSlot_ne_of_preApart apart (List.mem_append_left _ hfees) (List.mem_append_left _ hpoolPre)
         (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide)) (Or.inl hne_pre))
-      (slot_ne_of_pre_ne apart (List.mem_append_left _ hfees) (List.mem_append_left _ hpoolPre)
+      (hashSlot_ne_of_preApart apart (List.mem_append_left _ hfees) (List.mem_append_left _ hpoolPre)
         (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide)) (Or.inl hne_pre))]
   · simp only [ite_eq_right hfees]
 
@@ -920,375 +830,6 @@ private theorem donationGrowth_relOn_and_claims {T : List Bytes} (apart : PreApa
     have h0 := hun0.liquidity
     rw [hviewL, ← hL_eq] at h0
     exact U256.toNat_inj _ _ (h0.trans U256.toNat_zero.symm)
-
-/-! ## Single `DonateTStoreStep` accounting lemmas -/
-
-private theorem donateTStoreStep_other {caller cur : Address} {amt : U256} {w w' : World}
-    (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) amt w w')
-    {k : Nat} (hk : k < 2 ^ 256)
-    (hneD : k ≠ hashSlot (deltaPre caller cur) 0) (hneC : k ≠ countSlot) :
-    tload manager w' k = tload manager w k := by
-  show ((w'.transientStorage.getD manager Storage.empty).get (Nat.toU256 k)).toNat =
-    ((w.transientStorage.getD manager Storage.empty).get (Nat.toU256 k)).toNat
-  have hd : Nat.toU256 k ≠ deltaSlotU256 caller.toU256 cur.toU256 := by
-    intro h
-    apply hneD
-    rw [deltaSlotU256_eq] at h
-    have := congrArg U256.toNat h
-    rwa [U256.toNat_toU256_of_lt hk, U256.toNat_toU256_of_lt (hashSlot_lt _ _)] at this
-  have hc : Nat.toU256 k ≠ countSlotU256 := by
-    intro h
-    apply hneC
-    rw [countSlotU256_eq] at h
-    have := congrArg U256.toNat h
-    rwa [U256.toNat_toU256_of_lt hk, U256.toNat_toU256_of_lt
-      (by unfold countSlot stringSlot; exact Nat.mod_lt _ (by decide))] at this
-  exact congrArg U256.toNat (hs.otherSlot (Nat.toU256 k) hd hc)
-
-private theorem u256_add_sub_cancel_of_le1 (x b : U256) (hb : b.toNat ≤ 1) : x + b - b = x := by
-  apply U256.toNat_inj
-  rw [U256.toNat_sub, U256.toNat_add]
-  unfold Nat.lowBits
-  have hx := U256.toNat_lt x
-  omega
-
-private theorem donateTStoreStep_preserves_tload_of_zero {caller cur : Address} {w w' : World}
-    (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) 0 w w')
-    {k : Nat} (hk : k < 2 ^ 256) :
-    tload manager w' k = tload manager w k := by
-  by_cases hD : k = hashSlot (deltaPre caller cur) 0
-  · rw [hD]
-    show ((w'.transientStorage.getD manager Storage.empty).get (Nat.toU256 _)).toNat =
-      ((w.transientStorage.getD manager Storage.empty).get (Nat.toU256 _)).toNat
-    rw [← deltaSlotU256_eq, hs.slotVal, U256.add_zero]
-  · by_cases hC : k = countSlot
-    · rw [hC]
-      show ((w'.transientStorage.getD manager Storage.empty).get (Nat.toU256 _)).toNat =
-        ((w.transientStorage.getD manager Storage.empty).get (Nat.toU256 _)).toNat
-      rw [← countSlotU256_eq, hs.countVal, U256.add_zero]
-      let xC := (w.transientStorage.getD manager Storage.empty).get countSlotU256
-      let bC : U256 := if (w.transientStorage.getD manager Storage.empty).get (deltaSlotU256 caller.toU256 cur.toU256) ≠ 0
-        then 1 else 0
-      have hb : bC.toNat ≤ 1 := by
-        by_cases h : (w.transientStorage.getD manager Storage.empty).get (deltaSlotU256 caller.toU256 cur.toU256) ≠ 0
-        · simp only [bC, ite_eq_left h, U256.toNat_one, le_refl]
-        · simp only [bC, ite_eq_right h, U256.toNat_zero, Nat.zero_le]
-      exact congrArg U256.toNat (u256_add_sub_cancel_of_le1 xC bC hb)
-    · exact donateTStoreStep_other hs hk hD hC
-
-theorem donateTStoreStep_const_eq {T : List Bytes} (apart : PreApart (T ++ constantPres))
-    {caller cur : Address} {amt : U256} {w w' : World}
-    (hmem : amt ≠ 0 → deltaPre caller cur ∈ T)
-    (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) amt w w')
-    (s : String) (hstr : s = "Unlocked" ∨ s = "Currency" ∨ s = "ReservesOf") :
-    tload manager w' (stringSlot s) = tload manager w (stringSlot s) := by
-  by_cases h0 : amt = 0
-  · subst h0
-    exact donateTStoreStep_preserves_tload_of_zero hs (by unfold stringSlot; exact Nat.mod_lt _ (by decide))
-  · have hD : stringSlot s ≠ hashSlot (deltaPre caller cur) 0 := by
-      unfold stringSlot
-      have hs' : s ∈ (["Unlocked", "NonzeroDeltaCount", "Currency", "ReservesOf"] : List String) := by
-        rcases hstr with rfl | rfl | rfl <;> decide
-      exact (delta_ne_const apart (hmem h0) hs' offset_max_mem).symm
-    have hC : stringSlot s ≠ countSlot := by
-      unfold stringSlot countSlot
-      have hs' : s ∈ (["Unlocked", "NonzeroDeltaCount", "Currency", "ReservesOf"] : List String) := by
-        rcases hstr with rfl | rfl | rfl <;> decide
-      have he : asciiBytes s ≠ asciiBytes "NonzeroDeltaCount" := by
-        rcases hstr with rfl | rfl | rfl <;> decide +kernel
-      exact slot_ne_of_pre_ne apart (List.mem_append_right _ (const_mem s hs'))
-        (List.mem_append_right _ (const_mem "NonzeroDeltaCount" (by decide)))
-        offset_max_mem offset_max_mem (Or.inl he)
-    exact donateTStoreStep_other hs (by unfold stringSlot; exact Nat.mod_lt _ (by decide)) hD hC
-
-theorem donateTStoreStep_frame {T : List Bytes}
-    {caller cur : Address} {amt : U256} {w w' : World}
-    (hmem : amt ≠ 0 → deltaPre caller cur ∈ T)
-    (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) amt w w')
-    {k : Nat} (hk : k < 2 ^ 256) (hnot : ¬ Attributed (T ++ constantPres) k) :
-    tload manager w' k = tload manager w k := by
-  by_cases h0 : amt = 0
-  · subst h0
-    exact donateTStoreStep_preserves_tload_of_zero hs hk
-  · refine donateTStoreStep_other hs hk ?_ ?_
-    · intro he
-      exact hnot (he ▸ Or.inr ⟨deltaPre caller cur, List.mem_append_left _ (hmem h0), 0,
-        mem_slotOffsets (by decide), rfl⟩)
-    · intro he
-      exact hnot (he ▸ Or.inr ⟨asciiBytes "NonzeroDeltaCount",
-        List.mem_append_right _ (const_mem "NonzeroDeltaCount" (by decide)), 2 ^ 256 - 1,
-        offset_max_mem, rfl⟩)
-
-theorem donateTStoreStep_count {T : List Bytes} (apart : PreApart (T ++ constantPres))
-    {caller cur : Address} {amt : U256} {w w' : World}
-    (hmem : amt ≠ 0 → deltaPre caller cur ∈ T)
-    (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) amt w w') :
-    ((deltaCount w' : Int) - (deltaCount w : Int)) % 2 ^ 256 =
-      ((nonzeroDeltas T w' : Int) - (nonzeroDeltas T w : Int)) % 2 ^ 256 := by
-  by_cases h0 : amt = 0
-  · subst h0
-    have hc : deltaCount w' = deltaCount w :=
-      donateTStoreStep_preserves_tload_of_zero hs (by unfold countSlot stringSlot; exact Nat.mod_lt _ (by decide))
-    have hnd : nonzeroDeltas T w' = nonzeroDeltas T w := by
-      unfold nonzeroDeltas
-      exact congrArg List.length (List.filter_congr fun x _ => by
-        rw [donateTStoreStep_preserves_tload_of_zero hs (hashSlot_lt x 0)])
-    rw [hc, hnd, sub_self, sub_self]
-  · let pre := deltaPre caller cur
-    have hwritten : pre ∈ T := hmem h0
-    let ds := deltaPresOf T
-    let common := (ds.filter fun x => decide (x ≠ pre)).filter fun x => decide (tload manager w (hashSlot x 0) ≠ 0)
-    have hbase : List.Nodup ds := List.nodup_dedup _
-    have bunchanged (x : Bytes) (hx : x ∈ ds) (hne : x ≠ pre) :
-        tload manager w' (hashSlot x 0) = tload manager w (hashSlot x 0) := by
-      have hT := mem_deltaPresOf hx
-      obtain ⟨_, _, shape⟩ := mem_deltaPresOf_iff.mp hx
-      have hd : hashSlot x 0 ≠ hashSlot pre 0 :=
-        slot_ne_of_pre_ne apart (List.mem_append_left _ hT) (List.mem_append_left _ hwritten)
-          (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide)) (Or.inl hne)
-      have hc : hashSlot x 0 ≠ countSlot := by
-        have hT_shape : deltaPre (wordAddr (wordAt x 0)) (wordAddr (wordAt x 1)) ∈ T := by
-          rwa [shape]
-        rw [← shape, countSlot_eq_hashSlot]
-        exact delta_ne_const apart hT_shape (by decide) offset_max_mem
-      exact donateTStoreStep_other hs (hashSlot_lt x 0) hd hc
-    have hpre_ds : pre ∈ ds := mem_deltaPresOf_of hwritten rfl
-    have hnot_pre_common : pre ∉ common := by
-      intro hmemc
-      have hf := (List.mem_filter.mp (List.mem_filter.mp hmemc).1).2
-      rw [decide_eq_true_iff] at hf
-      exact hf rfl
-    have hperm_w : (ds.filter fun x => decide (tload manager w (hashSlot x 0) ≠ 0)).Perm
-        (if tload manager w (hashSlot pre 0) = 0 then common else pre :: common) := by
-      have hnd_rhs : (if tload manager w (hashSlot pre 0) = 0 then common else pre :: common).Nodup := by
-        split
-        · exact (hbase.filter _).filter _
-        · exact List.nodup_cons.mpr ⟨hnot_pre_common, (hbase.filter _).filter _⟩
-      refine (List.perm_ext_iff_of_nodup (hbase.filter _) hnd_rhs).mpr fun x => ?_
-      rw [List.mem_filter, decide_eq_true_eq]
-      by_cases hxp : x = pre
-      · subst hxp
-        by_cases hz : tload manager w (hashSlot pre 0) = 0
-        · rw [ite_eq_left hz]
-          exact ⟨fun h => False.elim (h.2 hz), fun h => False.elim (hnot_pre_common h)⟩
-        · rw [ite_eq_right hz, List.mem_cons]
-          exact ⟨fun _ => Or.inl rfl, fun _ => ⟨hpre_ds, hz⟩⟩
-      · by_cases hz : tload manager w (hashSlot pre 0) = 0
-        · rw [ite_eq_left hz]
-          simp only [common, List.mem_filter, decide_eq_true_eq]
-          exact ⟨fun ⟨h1, h2⟩ => ⟨⟨h1, hxp⟩, h2⟩, fun ⟨⟨h1, _⟩, h2⟩ => ⟨h1, h2⟩⟩
-        · rw [ite_eq_right hz, List.mem_cons, or_iff_right hxp]
-          simp only [common, List.mem_filter, decide_eq_true_eq]
-          exact ⟨fun ⟨h1, h2⟩ => ⟨⟨h1, hxp⟩, h2⟩, fun ⟨⟨h1, _⟩, h2⟩ => ⟨h1, h2⟩⟩
-    have hperm_w' : (ds.filter fun x => decide (tload manager w' (hashSlot x 0) ≠ 0)).Perm
-        (if tload manager w' (hashSlot pre 0) = 0 then common else pre :: common) := by
-      have hnd_rhs : (if tload manager w' (hashSlot pre 0) = 0 then common else pre :: common).Nodup := by
-        split
-        · exact (hbase.filter _).filter _
-        · exact List.nodup_cons.mpr ⟨hnot_pre_common, (hbase.filter _).filter _⟩
-      refine (List.perm_ext_iff_of_nodup (hbase.filter _) hnd_rhs).mpr fun x => ?_
-      rw [List.mem_filter, decide_eq_true_eq]
-      by_cases hxp : x = pre
-      · subst hxp
-        by_cases hz : tload manager w' (hashSlot pre 0) = 0
-        · rw [ite_eq_left hz]
-          exact ⟨fun h => False.elim (h.2 hz), fun h => False.elim (hnot_pre_common h)⟩
-        · rw [ite_eq_right hz, List.mem_cons]
-          exact ⟨fun _ => Or.inl rfl, fun _ => ⟨hpre_ds, hz⟩⟩
-      · by_cases hz : tload manager w' (hashSlot pre 0) = 0
-        · rw [ite_eq_left hz]
-          rw [List.mem_filter, List.mem_filter, decide_eq_true_eq, decide_eq_true_eq]
-          exact ⟨fun ⟨h1, h2⟩ => ⟨⟨h1, hxp⟩, by rw [← bunchanged x h1 hxp]; exact h2⟩,
-            fun ⟨⟨h1, _⟩, h2⟩ => ⟨h1, by rw [bunchanged x h1 hxp]; exact h2⟩⟩
-        · rw [ite_eq_right hz, List.mem_cons, or_iff_right hxp,
-            List.mem_filter, List.mem_filter, decide_eq_true_eq, decide_eq_true_eq]
-          exact ⟨fun ⟨h1, h2⟩ => ⟨⟨h1, hxp⟩, by rw [← bunchanged x h1 hxp]; exact h2⟩,
-            fun ⟨⟨h1, _⟩, h2⟩ => ⟨h1, by rw [bunchanged x h1 hxp]; exact h2⟩⟩
-    have hnd_diff : ((nonzeroDeltas T w' : Int) - (nonzeroDeltas T w : Int)) =
-        (if tload manager w' (hashSlot pre 0) = 0 then (0 : Int) else 1) -
-          (if tload manager w (hashSlot pre 0) = 0 then (0 : Int) else 1) := by
-      change ((ds.filter fun x => decide (tload manager w' (hashSlot x 0) ≠ 0)).length : Int) -
-          ((ds.filter fun x => decide (tload manager w (hashSlot x 0) ≠ 0)).length : Int) = _
-      rw [hperm_w'.length_eq, hperm_w.length_eq]
-      split <;> split <;> (try simp only [List.length_cons, Nat.cast_add, Nat.cast_one]) <;> omega
-    rw [hnd_diff]
-    have hpre_slot_eq : ((w'.transientStorage.getD manager Storage.empty).get (deltaSlotU256 caller.toU256 cur.toU256)).toNat =
-        tload manager w' (hashSlot pre 0) ∧
-        ((w.transientStorage.getD manager Storage.empty).get (deltaSlotU256 caller.toU256 cur.toU256)).toNat =
-        tload manager w (hashSlot pre 0) := by
-      rw [deltaSlotU256_eq]
-      exact ⟨rfl, rfl⟩
-    have hiff1 : ((w'.transientStorage.getD manager Storage.empty).get (deltaSlotU256 caller.toU256 cur.toU256) ≠ 0) ↔
-        tload manager w' (hashSlot pre 0) ≠ 0 := by
-      constructor <;> intro hn hz
-      · exact hn (U256.toNat_inj _ _ (by rw [hpre_slot_eq.1, hz]; rfl))
-      · exact hn (by rw [← hpre_slot_eq.1, hz]; rfl)
-    have hiff0 : ((w.transientStorage.getD manager Storage.empty).get (deltaSlotU256 caller.toU256 cur.toU256) ≠ 0) ↔
-        tload manager w (hashSlot pre 0) ≠ 0 := by
-      constructor <;> intro hn hz
-      · exact hn (U256.toNat_inj _ _ (by rw [hpre_slot_eq.2, hz]; rfl))
-      · exact hn (by rw [← hpre_slot_eq.2, hz]; rfl)
-    have hcw' : deltaCount w' = ((w'.transientStorage.getD manager Storage.empty).get countSlotU256).toNat := by
-      unfold deltaCount; rw [countSlotU256_eq]; rfl
-    have hcw : deltaCount w = ((w.transientStorage.getD manager Storage.empty).get countSlotU256).toNat := by
-      unfold deltaCount; rw [countSlotU256_eq]; rfl
-    have hc := hs.countVal
-    rw [hs.slotVal.symm] at hc
-    have hsub_u : ∀ x b1 b0 : U256, b1.toNat ≤ 1 → b0.toNat ≤ 1 →
-        ((((x + b1) - b0).toNat : Int) - (x.toNat : Int)) % 2 ^ 256 =
-          ((b1.toNat : Int) - (b0.toNat : Int)) % 2 ^ 256 := by
-      intro x b1 b0 hb1 hb0
-      have hxlt := U256.toNat_lt x
-      have hsub1 : (x + b1 - b0).toNat = ((x + b1).toNat + 2 ^ 256 - b0.toNat) % 2 ^ 256 := by
-        rw [U256.toNat_sub]
-        unfold Nat.lowBits
-        have hlt := U256.toNat_lt (x + b1)
-        omega
-      have hadd1 : (x + b1).toNat = (x.toNat + b1.toNat) % 2 ^ 256 := by
-        rw [U256.toNat_add]; rfl
-      omega
-    rw [hcw', hcw, hc]
-    have hb1 : (if (w'.transientStorage.getD manager Storage.empty).get (deltaSlotU256 caller.toU256 cur.toU256) ≠ 0 then (1 : U256) else 0).toNat ≤ 1 := by
-      split <;> decide
-    have hb0 : (if (w.transientStorage.getD manager Storage.empty).get (deltaSlotU256 caller.toU256 cur.toU256) ≠ 0 then (1 : U256) else 0).toNat ≤ 1 := by
-      split <;> decide
-    rw [hsub_u _ _ _ hb1 hb0]
-    by_cases h1 : tload manager w' (hashSlot pre 0) = 0 <;>
-      by_cases h0' : tload manager w (hashSlot pre 0) = 0
-    · rw [ite_eq_right (mt hiff1.mp (not_not.mpr h1)),
-        ite_eq_right (mt hiff0.mp (not_not.mpr h0')), ite_eq_left h1, ite_eq_left h0']; rfl
-    · rw [ite_eq_right (mt hiff1.mp (not_not.mpr h1)), ite_eq_left (hiff0.mpr h0'),
-        ite_eq_left h1, ite_eq_right h0']; rfl
-    · rw [ite_eq_left (hiff1.mpr h1), ite_eq_right (mt hiff0.mp (not_not.mpr h0')),
-        ite_eq_right h1, ite_eq_left h0']; rfl
-    · rw [ite_eq_left (hiff1.mpr h1), ite_eq_left (hiff0.mpr h0'),
-        ite_eq_right h1, ite_eq_right h0']; rfl
-
-private theorem wrapI_256_eq_toInt (u : U256) :
-    Blanc.CL.wrapI 256 u.toNat = u.toInt := by
-  unfold Blanc.CL.wrapI U256.toInt
-  have hmod : (u.toNat : Int) % (2 ^ 256 : Int) = u.toNat := Int.emod_eq_of_lt (Int.natCast_nonneg _)
-    (Int.ofNat_lt.mpr (U256.toNat_lt u))
-  rw [hmod]
-  split <;> split <;> omega
-
-private theorem neg_u256_toInt_of_lt {a : U256} (ha : a.toNat < 2 ^ 127) :
-    (0 - a).toInt = -(a.toNat : Int) := by
-  by_cases hz : a = 0
-  · subst hz; decide
-  · have hpos : 0 < a.toNat := by
-      rcases Nat.eq_zero_or_pos a.toNat with h0 | hp
-      · exact absurd (U256.toNat_inj _ _ (h0.trans U256.toNat_zero.symm)) hz
-      · exact hp
-    have hnat : (0 - a).toNat = 2 ^ 256 - a.toNat := by
-      rw [U256.toNat_sub]
-      have hz0 : (0 : U256).toNat = 0 := rfl
-      rw [hz0]
-      unfold Nat.lowBits
-      omega
-    unfold U256.toInt
-    have hge : 2 ^ 255 ≤ (0 - a).toNat := by omega
-    rw [ite_eq_right (by omega), hnat]
-    omega
-
-/-- A checked signed posting changes the touched delta sum by precisely its signed
-increment for the posted currency. -/
-theorem accountDelta_signed_sum {T : List Bytes} (apart : PreApart (T ++ constantPres))
-    {caller cur : Address} {a : U256} {w w' : World}
-    (hmem : a ≠ 0 → deltaPre caller cur ∈ T)
-    (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) a w w')
-    (c : Address) :
-    ((deltaAccountsOf T c).map fun x => (delta w' x c : ℚ)).sum =
-      ((deltaAccountsOf T c).map fun x => (delta w x c : ℚ)).sum +
-        (if cur = c then (a.toInt : ℚ) else 0) := by
-  by_cases h0 : a = 0
-  · subst a
-    have hd_eq : (deltaAccountsOf T c).map (fun x => (delta w' x c : ℚ)) =
-        (deltaAccountsOf T c).map (fun x => (delta w x c : ℚ)) :=
-      List.map_congr_left fun x _ => by
-        unfold delta
-        rw [donateTStoreStep_preserves_tload_of_zero hs (hashSlot_lt _ _)]
-    rw [hd_eq, show (0 : U256).toInt = 0 from rfl, Int.cast_zero]
-    split <;> simp only [add_zero]
-  · have hwritten : deltaPre caller cur ∈ T := hmem h0
-    have bunchanged (x : Address) (hx : x ∈ deltaAccountsOf T c) (hneq : cur ≠ c ∨ x ≠ caller) :
-        delta w' x c = delta w x c := by
-      unfold deltaAccountsOf at hx
-      obtain ⟨y, hy, hpre, hx_eq⟩ := mem_filterMap_ite (List.mem_dedup.mp hx)
-      have hy' : deltaPre x c ∈ T := by rw [← hx_eq, hpre]; exact hy
-      have hne_pre : deltaPre x c ≠ deltaPre caller cur := by
-        intro heq
-        have hd32 : (deltaPre x c).drop 32 = (deltaPre caller cur).drop 32 := congrArg (·.drop 32) heq
-        have ht32 : (deltaPre x c).take 32 = (deltaPre caller cur).take 32 := congrArg (·.take 32) heq
-        unfold deltaPre at hd32 ht32
-        rw [List.drop_left' (addrWord_length _), List.drop_left' (addrWord_length _)] at hd32
-        rw [List.take_left' (addrWord_length _), List.take_left' (addrWord_length _)] at ht32
-        have hce : c = cur := by
-          have := congrArg (wordAt · 0) hd32
-          unfold addrWord at this
-          rw [← List.append_nil c.toU256.toBytes, wordAt_toBytes_append,
-            ← List.append_nil cur.toU256.toBytes, wordAt_toBytes_append] at this
-          rw [← toAddress_toU256 c, ← toAddress_toU256 cur, U256.toNat_inj _ _ this]
-        have hxe : x = caller := by
-          have := congrArg (wordAt · 0) ht32
-          unfold addrWord at this
-          rw [← List.append_nil x.toU256.toBytes, wordAt_toBytes_append,
-            ← List.append_nil caller.toU256.toBytes, wordAt_toBytes_append] at this
-          rw [← toAddress_toU256 x, ← toAddress_toU256 caller, U256.toNat_inj _ _ this]
-        exact hneq.elim (fun h => h hce.symm) (fun h => h hxe)
-      have hd : hashSlot (deltaPre x c) 0 ≠ hashSlot (deltaPre caller cur) 0 :=
-        slot_ne_of_pre_ne apart (List.mem_append_left _ hy') (List.mem_append_left _ hwritten)
-          (mem_slotOffsets (by decide)) (mem_slotOffsets (by decide)) (Or.inl hne_pre)
-      have hc : hashSlot (deltaPre x c) 0 ≠ countSlot :=
-        delta_ne_const apart hy' (by decide) offset_max_mem
-      unfold delta
-      rw [donateTStoreStep_other hs (hashSlot_lt _ _) hd hc]
-    by_cases hcur : cur = c
-    · subst hcur
-      rw [ite_eq_left rfl]
-      have hcaller_mem : caller ∈ deltaAccountsOf T cur := by
-        unfold deltaAccountsOf
-        rw [List.mem_dedup, List.mem_filterMap]
-        refine ⟨deltaPre caller cur, hwritten, ?_⟩
-        have hwa0 : wordAddr (wordAt (deltaPre caller cur) 0) = caller := by
-          unfold deltaPre addrWord
-          rw [wordAt_toBytes_append, wordAddr_addrWord_toNat]
-        rw [ite_eq_left (congrArg (fun a => deltaPre a cur) hwa0)]
-        exact congrArg some hwa0
-      have hcaller_delta : delta w' caller cur = delta w caller cur + a.toInt := by
-        unfold delta
-        show Blanc.CL.wrapI 256 ((w'.transientStorage.getD manager Storage.empty).get (Nat.toU256 _)).toNat =
-          Blanc.CL.wrapI 256 ((w.transientStorage.getD manager Storage.empty).get (Nat.toU256 _)).toNat + a.toInt
-        rw [← deltaSlotU256_eq, hs.slotVal, wrapI_256_eq_toInt, wrapI_256_eq_toInt,
-          hs.intAdd]
-      let rest := (deltaAccountsOf T cur).erase caller
-      have hperm : (deltaAccountsOf T cur).Perm (caller :: rest) :=
-        List.perm_cons_erase hcaller_mem
-      have hrest_map : rest.map (fun x => (delta w' x cur : ℚ)) =
-          rest.map (fun x => (delta w x cur : ℚ)) :=
-        List.map_congr_left fun x hx => by
-          have hx' : x ∈ deltaAccountsOf T cur := List.erase_sublist.subset hx
-          have hne : x ≠ caller := fun h => by
-            subst h
-            exact ((List.nodup_cons.mp (hperm.nodup_iff.mp (List.nodup_dedup _))).1) hx
-          rw [bunchanged x hx' (Or.inr hne)]
-      rw [(hperm.map _).sum_eq, (hperm.map _).sum_eq]
-      simp only [List.map_cons, List.sum_cons, hrest_map, hcaller_delta, Int.cast_add]
-      ring
-    · rw [ite_eq_right hcur, add_zero]
-      exact congrArg List.sum (List.map_congr_left fun x hx => congrArg Int.cast (bunchanged x hx (Or.inl hcur)))
-
-theorem donateTStoreStep_deltaSum {T : List Bytes} (apart : PreApart (T ++ constantPres))
-    {caller cur : Address} {a : U256} {w w' : World}
-    (ha : a.toNat < 2 ^ 127)
-    (hmem : 0 - a ≠ 0 → deltaPre caller cur ∈ T)
-    (hs : DonateTStoreStep manager (deltaSlotU256 caller.toU256 cur.toU256) (0 - a) w w')
-    (c : Address) :
-    ((deltaAccountsOf T c).map fun x => (delta w' x c : ℚ)).sum =
-      ((deltaAccountsOf T c).map fun x => (delta w x c : ℚ)).sum -
-        (if cur = c then (a.toNat : ℚ) else 0) := by
-  rw [accountDelta_signed_sum apart hmem hs c, neg_u256_toInt_of_lt ha, Int.cast_neg, Int.cast_natCast]
-  split <;> ring
 
 /-! ## Segment-level accounting assembly -/
 
@@ -1436,14 +977,14 @@ private theorem donate_body_segment {F n u m_body : Frame.Run.Node} {prev : Opti
     have e := congrArg U256.toNat heq
     rw [U256.toNat_toU256_of_lt (hashSlot_lt _ _),
       U256.toNat_toU256_of_lt (by unfold countSlot stringSlot; exact Nat.mod_lt _ (by decide))] at e
-    exact delta_ne_const apart (hd0Mem hnz) (by decide) offset_max_mem e
+    exact deltaSlot_ne_constantSlot apart (hd0Mem hnz) (by decide) slotOffsets_max_mem e
   have hd1NeCount : 0 - a₁ ≠ 0 → deltaSlotU256 ctx.caller.toU256 key.currency1.toU256 ≠ countSlotU256 := by
     intro hnz heq
     rw [deltaSlotU256_eq, countSlotU256_eq] at heq
     have e := congrArg U256.toNat heq
     rw [U256.toNat_toU256_of_lt (hashSlot_lt _ _),
       U256.toNat_toU256_of_lt (by unfold countSlot stringSlot; exact Nat.mod_lt _ (by decide))] at e
-    exact delta_ne_const apart (hd1Mem hnz) (by decide) offset_max_mem e
+    exact deltaSlot_ne_constantSlot apart (hd1Mem hnz) (by decide) slotOffsets_max_mem e
   obtain ⟨wMid, hstep0, hstep1⟩ := htstore_imp hd0NeCount hd1NeCount
   rw [hmgr] at hg hstep0 hstep1
   have hL_ne := outcome.L_ne
@@ -1471,8 +1012,8 @@ private theorem donate_body_segment {F n u m_body : Frame.Run.Node} {prev : Opti
   have ht_const (s : String) (hs : s = "Unlocked" ∨ s = "Currency" ∨ s = "ReservesOf") :
       tload manager (nodeWorldN m_body) (stringSlot s) = tload manager (nodeWorldN n) (stringSlot s) := by
     rw [hmWorld,
-      donateTStoreStep_const_eq apart hd1Mem hstep1 s hs,
-      donateTStoreStep_const_eq apart hd0Mem hstep0 s hs,
+      deltaPosting_const_eq apart hd1Mem hstep1 s hs,
+      deltaPosting_const_eq apart hd0Mem hstep0 s hs,
       ht_growth, hw_eq.2]
   have hunlocked_m : Unlocked (nodeWorldN m_body) := by
     unfold Unlocked unlockedSlot
@@ -1498,8 +1039,8 @@ private theorem donate_body_segment {F n u m_body : Frame.Run.Node} {prev : Opti
         rw [← hw_eq.2, ← ht_growth])
     have hdc_u : deltaCount wGrowth = deltaCount (nodeWorldN n) := by
       unfold deltaCount; rw [ht_growth, hw_eq.2]
-    have hc0 := donateTStoreStep_count apart hd0Mem hstep0
-    have hc1 := donateTStoreStep_count apart hd1Mem hstep1
+    have hc0 := deltaPosting_count apart hd0Mem hstep0
+    have hc1 := deltaPosting_count apart hd1Mem hstep1
     rw [hmWorld, ← hdc_u, hnd_u]
     calc ((deltaCount wAfter157 : Int) - (deltaCount wGrowth : Int)) % 2 ^ 256
       _ = (((deltaCount wAfter157 : Int) - (deltaCount wMid : Int)) +
@@ -1522,8 +1063,8 @@ private theorem donate_body_segment {F n u m_body : Frame.Run.Node} {prev : Opti
           creditStatic F prev n (nodeWorldN n) (nodeWorldN m_body) c := by
     rw [hpending_m.1 c, hpending_m.2 c, hpend0 c, hcredit0 c, ← book0 c]
     simp only [Int.cast_zero, Nat.cast_zero, add_zero]
-    have hdSum0 := donateTStoreStep_deltaSum apart outcome.a₀Lt hd0Mem hstep0 c
-    have hdSum1 := donateTStoreStep_deltaSum apart outcome.a₁Lt hd1Mem hstep1 c
+    have hdSum0 := deltaPosting_deltaSum apart outcome.a₀Lt hd0Mem hstep0 c
+    have hdSum1 := deltaPosting_deltaSum apart outcome.a₁Lt hd1Mem hstep1 c
     have hdSumG : ((deltaAccountsOf T c).map fun x => (delta wGrowth x c : ℚ)).sum =
         ((deltaAccountsOf T c).map fun x => (delta (nodeWorldN u) x c : ℚ)).sum := by
       exact congrArg List.sum (List.map_congr_left fun x _ => by
@@ -1581,8 +1122,8 @@ private theorem donate_body_segment {F n u m_body : Frame.Run.Node} {prev : Opti
     · rw [hpersistent_eq]
       exact ((donationGrowth_persistent_frame hidPreT hpoolPreT hg').2 k hk hnot).trans (hw_eq.1 k)
     · rw [hmWorld]
-      rw [donateTStoreStep_frame hd1Mem hstep1 hk hnot,
-        donateTStoreStep_frame hd0Mem hstep0 hk hnot, ht_growth, hw_eq.2]
+      rw [deltaPosting_frame hd1Mem hstep1 hk hnot,
+        deltaPosting_frame hd0Mem hstep0 hk hnot, ht_growth, hw_eq.2]
   · intro k hk hn
     rw [hpersistent_eq]
     exact ((donationGrowth_persistent_frame hidPreT hpoolPreT hg').1 k hk hn).trans (hw_eq.1 k)
@@ -1608,7 +1149,7 @@ private theorem quietChain_after_segment {F n m m_body : Frame.Run.Node}
         nodeSpawn retNd = none := by
     rcases start with ⟨hp, _⟩ | ⟨c, hprev, _, hran, _⟩ | ⟨hprev, _, hdone⟩
     · exact absurd hp hnot_entry
-    · have hc := hc_mem c hprev (callNode_of_ranCall hran)
+    · have hc := hc_mem c hprev (isRanCall_isCallNode hran).1
       rcases hafter.branch with ⟨hf, _, _⟩ |
         ⟨spA, nxA, retNd, _, _, _, w', _, _, hcall, hspA, hnextA, hkindA, hvalA, hselA, _, hmW, _, hnxW, hqA, hf_ret, hretW, hretSp⟩
       · have hsp1 : Frame.Run.spine m_body.run = [m_body] := by
@@ -1618,9 +1159,9 @@ private theorem quietChain_after_segment {F n m m_body : Frame.Run.Node}
           | _ => cases hf
         rw [hsp1, List.mem_singleton] at hc
         subst hc
-        exact absurd (finishNode_not_call hf) (by rw [callNode_of_ranCall hran]; decide)
+        exact absurd (finishNode_not_call hf) (by rw [(isRanCall_isCallNode hran).1]; decide)
       · exact ⟨hcall, spA, nxA, retNd, w', hspA, hnextA, hkindA, hvalA, hselA, hmW, hnxW, hqA, hf_ret, hretW, hretSp⟩
-    · have hc := hc_mem n hprev (callNode_of_doneCall hdone)
+    · have hc := hc_mem n hprev (isDoneCall_isCall hdone)
       rcases hafter.branch with ⟨hf, _, _⟩ |
         ⟨spA, nxA, retNd, _, _, _, w', _, _, hcall, hspA, hnextA, hkindA, hvalA, hselA, _, hmW, _, hnxW, hqA, hf_ret, hretW, hretSp⟩
       · have hsp1 : Frame.Run.spine m_body.run = [m_body] := by
@@ -1630,7 +1171,7 @@ private theorem quietChain_after_segment {F n m m_body : Frame.Run.Node}
           | _ => cases hf
         rw [hsp1, List.mem_singleton] at hc
         subst hc
-        exact absurd (finishNode_not_call hf) (by rw [callNode_of_doneCall hdone]; decide)
+        exact absurd (finishNode_not_call hf) (by rw [isDoneCall_isCall hdone]; decide)
       · exact ⟨hcall, spA, nxA, retNd, w', hspA, hnextA, hkindA, hvalA, hselA, hmW, hnxW, hqA, hf_ret, hretW, hretSp⟩
   obtain ⟨_, spA, nxA, retNd, w', hspA, hnextA, hkindA, hvalA, hselA,
     _, hnxA_w, hqA, hf_ret, hret_w, hret_spawn⟩ := hm_body_call
@@ -1653,11 +1194,11 @@ private theorem quietChain_after_segment {F n m m_body : Frame.Run.Node}
     · exact False.elim (quietChain_after_noCall hqA hf_ret hmem hc_call)
   rcases start with ⟨hp, _⟩ | ⟨c, hprev, _, hran, hnext⟩ | ⟨hprev, _, hdone⟩
   · exact absurd hp hnot_entry
-  · have hc_eq_m := hc_eq c (hc_mem c hprev (callNode_of_ranCall hran)) (callNode_of_ranCall hran)
+  · have hc_eq_m := hc_eq c (hc_mem c hprev (isRanCall_isCallNode hran).1) (isRanCall_isCallNode hran).1
     subst c
     have hn_eq : n = nxA := Option.some.inj (hnext.symm.trans hnextA)
     subst n
-    have hm_eq : m = retNd := segEndN_uniq finish
+    have hm_eq : m = retNd := segEndN_unique finish
       (hqA.segEndN (by simp only [hf_ret, Bool.or_true]) (fun _ => finish_not_done hf_ret))
     subst m
     have hw_eq : WordsEq (nodeWorldN nxA) (nodeWorldN retNd) := by
@@ -1667,11 +1208,11 @@ private theorem quietChain_after_segment {F n m m_body : Frame.Run.Node}
       exact WordsEq.refl _
     exact quiet_segment_helper hw_eq (fun tok => by rw [hprev]; exact hpend_after m_body rfl tok)
       hpend_ret hopen_ret fresh parse rel
-  · have hmem_m := hc_mem n hprev (callNode_of_doneCall hdone)
-    have hn_eq' : n = m_body := hc_eq n hmem_m (callNode_of_doneCall hdone)
+  · have hmem_m := hc_mem n hprev (isDoneCall_isCall hdone)
+    have hn_eq' : n = m_body := hc_eq n hmem_m (isDoneCall_isCall hdone)
     subst n
     have hm_eq : m = retNd :=
-      segEndN_uniq finish (hqA.segEndN_done hdone hnextA (by simp only [hf_ret, Bool.or_true]))
+      segEndN_unique finish (hqA.segEndN_done hdone hnextA (by simp only [hf_ret, Bool.or_true]))
     subst m
     have hkept := parentNext_done_keeps hdone hnextA (Or.inr code)
     have hw_eq : WordsEq (nodeWorldN m_body) (nodeWorldN retNd) := by
@@ -1719,7 +1260,7 @@ theorem segmentRulesAt_donate {F : Frame.Run.Node}
       (outcome.worlds.choose_spec.choose_spec).2.2.2
     rcases start with ⟨hprev, hn⟩ | ⟨c, hprev, hmem, hran, hnext⟩ | ⟨hprev, hmem, hdone⟩
     · subst prev n
-      have hm_eq' : m = m_body := segEndN_uniq finish
+      have hm_eq' : m = m_body := segEndN_unique finish
         (hq_F.segEndN hafter_m.isCF (fun he => noCF_not_doneCall (he ▸ hnoCF_F)))
       subst m
       exact donate_body_segment frame hw_Fu
@@ -1767,7 +1308,7 @@ theorem segmentRulesAt_donate {F : Frame.Run.Node}
         rw [hcc] at hb; cases hb
     rcases start with ⟨hprev, hn⟩ | ⟨c, hprev, hmem, hran, hnext⟩ | ⟨hprev, hmem, hdone⟩
     · subst prev n
-      have hm_eq : m = cB := segEndN_uniq finish hsegF
+      have hm_eq : m = cB := segEndN_unique finish hsegF
       subst m
       have hw_eq : WordsEq (nodeWorldN F) (nodeWorldN cB) := by
         have hweq : nodeWorldN F = nodeWorldN cB := by
@@ -1786,12 +1327,12 @@ theorem segmentRulesAt_donate {F : Frame.Run.Node}
         rw [hsp_cB]
         exact openedAllow_eq_zero_of_call_val0 hkind_cB hval_cB (by rw [hsel_cB]; decide +kernel) tok
       exact quiet_segment_helper hw_eq (fun _ => le_refl 0) hpend_cB hopen_cB fresh parse rel
-    · have hc_cB := hc_in_cB c hmem (callNode_of_ranCall hran)
+    · have hc_cB := hc_in_cB c hmem (isRanCall_isCallNode hran).1
       by_cases hceq : c = cB
       · subst hceq
         have hn_eq : n = u := Option.some.inj (hnext.symm.trans hnext_cB)
         subst n
-        have hm_eq : m = m_body := segEndN_uniq finish
+        have hm_eq : m = m_body := segEndN_unique finish
           (hq_body.segEndN hafter_m.isCF (fun he => noCF_not_doneCall (he ▸ hnoCF_u)))
         subst m
         have hprior := priorFrameHashes_segPreN_call hmem_cB hnext_cB prior
@@ -1810,15 +1351,15 @@ theorem segmentRulesAt_donate {F : Frame.Run.Node}
             tok hprev hsp_cB hval_cB hsel_cB)
           apart fresh parse rel outcome
       · have hc_in_body : c ∈ Frame.Run.spine m_body.run :=
-          quietChain_noCall_in hq_body (spine_mem_of_parentNext hnext_cB hc_cB hceq) (callNode_of_ranCall hran)
+          quietChain_noCall_in hq_body (spine_mem_of_parentNext hnext_cB hc_cB hceq) (isRanCall_isCallNode hran).1
         exact quietChain_after_segment code
           (Or.inr (Or.inl ⟨c, hprev, hmem, hran, hnext⟩)) finish
           (fun c' hpc' hc_call => (Option.some.inj (hprev.symm.trans hpc')) ▸ hc_in_body)
           hafter_m fresh parse rel (by rw [hprev]; exact Option.some_ne_none _)
-    · have hnc_cB := hc_in_cB n hmem (callNode_of_doneCall hdone)
+    · have hnc_cB := hc_in_cB n hmem (isDoneCall_isCall hdone)
       by_cases hneq : n = cB
       · subst n
-        have hm_eq : m = m_body := segEndN_uniq finish
+        have hm_eq : m = m_body := segEndN_unique finish
           (hq_body.segEndN_done hdone hnext_cB hafter_m.isCF)
         subst m
         have hkept := parentNext_done_keeps hdone hnext_cB (Or.inr code)
@@ -1839,7 +1380,7 @@ theorem segmentRulesAt_donate {F : Frame.Run.Node}
             tok hprev hsp_cB hval_cB hsel_cB)
           apart fresh parse rel outcome
       · have hn_in_body : n ∈ Frame.Run.spine m_body.run :=
-          quietChain_noCall_in hq_body (spine_mem_of_parentNext hnext_cB hnc_cB hneq) (callNode_of_doneCall hdone)
+          quietChain_noCall_in hq_body (spine_mem_of_parentNext hnext_cB hnc_cB hneq) (isDoneCall_isCall hdone)
         exact quietChain_after_segment code
           (Or.inr (Or.inr ⟨hprev, hmem, hdone⟩)) finish
           (fun c' hpc' hc_call => (Option.some.inj (hprev.symm.trans hpc')) ▸ hn_in_body)

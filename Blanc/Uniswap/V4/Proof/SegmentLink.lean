@@ -106,11 +106,13 @@ theorem segLink_of_indices {hist : History} {p a b entry : hist.Place}
 
 /-! ## Identifying the next boundary from a located start -/
 
-private theorem spawn_flag (v : Frame.Run.Visit) : (spawnOf v).isSome = IsCallNode v.node := by
+/-- The visit and node readers agree on whether the step spawns a child. -/
+theorem spawn_flag (v : Frame.Run.Visit) : (spawnOf v).isSome = IsCallNode v.node := by
   unfold spawnOf IsCallNode
   cases v.node.head <;> rfl
 
-private theorem finish_flag (v : Frame.Run.Visit) :
+/-- A named finishing visit is a finishing node. -/
+theorem finish_flag (v : Frame.Run.Visit) :
     FinishedHalt v ↔ IsFinishNode v.node = true := by
   unfold FinishedHalt IsFinishNode
   cases v.node.head with
