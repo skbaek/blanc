@@ -1314,6 +1314,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.PoolSlotsApart",
     "Uniswap.V4.Proof.SwapFrame",
     "Uniswap.V4.Proof.PostingChain",
+    "Uniswap.V4.Proof.LiquidityPostings",
     "Uniswap.V4.Proof.SegmentSwap",
     "Uniswap.V4.Proof.SegmentFeeConfig",
     "Uniswap.V4.Proof.ClaimPermissionSlot",
