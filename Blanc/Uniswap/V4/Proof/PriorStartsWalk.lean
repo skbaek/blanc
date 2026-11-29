@@ -24,10 +24,23 @@ theorem PriorStartsRelated.viewSane {F n n₀ : Frame.Run.Node} {prev₀ : Optio
     (hashed : ∀ S₀, PriorFrameHashes F n₀ S₀ → frameKey F ∈ poolKeysOf S₀)
     (entry : sqrtPrice F.start.state.world (frameKey F) ≠ 0) :
     ViewSane (poolView (nodeWorldN n₀) (frameKey F)) := by
-  obtain ⟨S₀, G₀, prior, keep, rel⟩ := h prev₀ n₀ start before
+  obtain ⟨S₀, G₀, prior, keep, rel, -⟩ := h prev₀ n₀ start before
   have listed := hashed S₀ prior
   obtain ⟨hk, hp⟩ := mem_poolKeysOf_iff.mp listed
   exact viewSane_of_relOn hk hp rel (by rw [poolView_sqrtPrice]; exact keep.price listed entry)
+
+/-- **The pool's stored words are sane at an earlier segment start with a nonzero price.** If the
+frame's key is hashed on the spine before the later segment start `n` and its pool's stored price at
+`n₀` is nonzero, the pool's stored view at `n₀` is sane. Unlike `PriorStartsRelated.viewSane`, the
+key need not be hashed before `n₀`: at the frame's entry the nonzero price itself lists the key. -/
+theorem PriorStartsRelated.viewSane_of_price {F n n₀ : Frame.Run.Node} {prev₀ : Option Frame.Run.Node}
+    (h : PriorStartsRelated F n) (start : SegStartDone F prev₀ n₀) (before : n ∈ Frame.Run.spine n₀.run)
+    (hashedN : ∀ T, PriorFrameHashes F n T → frameKey F ∈ poolKeysOf T)
+    (price : sqrtPrice (nodeWorldN n₀) (frameKey F) ≠ 0) :
+    ViewSane (poolView (nodeWorldN n₀) (frameKey F)) := by
+  obtain ⟨S₀, G₀, -, -, rel, listedOf⟩ := h prev₀ n₀ start before
+  obtain ⟨hk, hp⟩ := mem_poolKeysOf_iff.mp (listedOf hashedN price)
+  exact viewSane_of_relOn hk hp rel (by rw [poolView_sqrtPrice]; exact price)
 
 /-- The hashes of the spine from the frame's entry through a call `c` are hashed before the node `c`
 resumes at. -/
