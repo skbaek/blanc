@@ -235,6 +235,7 @@ import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSlice
 import Blanc.Lift.UniswapV4.PoolManager.SettleEntry
 import Blanc.Lift.UniswapV4.PoolManager.SettleFunding
 import Blanc.Lift.UniswapV4.PoolManager.SettlePosting
+import Blanc.Lift.UniswapV4.PoolManager.SwapAfterCallback
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterDispatch
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterEvent
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterHook

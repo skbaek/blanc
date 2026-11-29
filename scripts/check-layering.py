@@ -1156,6 +1156,7 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.AccountDeltaCall",
     "Lift.UniswapV4.PoolManager.SwapTailPosting",
     "Lift.UniswapV4.PoolManager.SwapAfterHook",
+    "Lift.UniswapV4.PoolManager.SwapAfterCallback",
     "Lift.UniswapV4.PoolManager.DispatchEntry",
     "Lift.UniswapV4.PoolManager.DispatchSpine",
     "Lift.UniswapV4.PoolManager.ClearBody",

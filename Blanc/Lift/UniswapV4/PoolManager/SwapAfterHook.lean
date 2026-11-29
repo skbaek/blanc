@@ -132,7 +132,8 @@ theorem afterSwap_join {nd mid : Frame.Run.Node} {ctx : CallContext} {M : Memory
       exact decide59 hs hc hst hm hw
   exact reach (.refl nd)
 
-private def afterSwapCallees (i : Nat) : Bool :=
+/-- The routines `Hooks.afterSwap` can reach: each returns or reverts. -/
+def afterSwapCallees (i : Nat) : Bool :=
   [44, 52, 58, 59, 60, 61, 62, 138, 139, 160, 169, 173, 174, 195, 197, 199, 203].contains i
 
 /-- **A swap's tail when no `afterSwap` callback runs**: the hook is the caller, or its address
@@ -155,70 +156,51 @@ theorem swapTail_noCallback {call : Frame.Run.Node} {ctx : CallContext} {M : Mem
         V4.balanceDeltaPart delta.toNat i) ∧
       SwapPosted ctx first last W (M.wordAt hookPtr.toNat).toAddress (M.wordAt keyPtr.toNat)
         (M.wordAt (keyPtr.toNat + 32)) hookDelta callerDelta := by
-  have enter {inner : Frame.Run.Node} {dest : U256} (hn : call.parentNext = some inner)
-      (pop : PopBurn [dest] call.start.state inner.start.state) (op : call.start.getOp = some (.jump .jump)) :
-      QuietPrefix call inner ∧ inner.start.context = ctx ∧
-        inner.start.state.stack = hookW :: keyPtr :: params :: delta :: off :: len :: before ::
-          Bytes.toU256 [0x07,0x8f] :: keyPtr :: Bytes.toU256 [0x07,0xa2] :: hookPtr :: Bytes.toU256 [32] :: r0 :: rest ∧
-        inner.start.state.memory.ByteEq M ∧ inner.start.state.world = W ∧
-        inner.exit = .ok (.finished out sf) := by
-    have stack := pop.stack_eq
-    rw [hst, List.singleton_append] at stack
-    exact ⟨QuietPrefix.step hn ((congrArg OpQuiet op).trans rfl), (Blanc.Lift.parentNext_context hn).1.trans hc,
-      (List.cons.inj stack).2.symm, fun j => (congrArg (fun m => m.byteAt j) pop.memory_eq).trans (hm j),
-      pop.world_eq.trans hw, (Blanc.Lift.parentNext_context hn).2.trans finished⟩
-  have closed := SFunc.returnTree_closed (c := cert) (entry := afterSwapCallees) (messages := true) (by decide +kernel)
-  cases run with
-  | callHalt _ found op hn pop body =>
-    cases Option.some.inj (found.symm.trans (show cert.prog[156]? = some t_3d81_c156 from rfl))
-    obtain ⟨_, impossible⟩ := body.return_of_finished closed (by decide +kernel)
-      (by rw [(enter hn pop op).2.2.2.2.2]; rfl)
-    cases impossible
-  | @callRet _ inner mid _ _ _ _ _ _ _ found op hn pop body _ cont =>
-    cases Option.some.inj (found.symm.trans (show cert.prog[156]? = some t_3d81_c156 from rfl))
-    obtain ⟨toInner, cx, st, mem, world, fin⟩ := enter hn pop op
-    let G := ∃ hookDelta callerDelta, mid.start.context = ctx ∧
-      mid.start.state.stack = hookDelta :: callerDelta :: keyPtr :: Bytes.toU256 [0x07,0xa2] :: hookPtr ::
-        Bytes.toU256 [32] :: r0 :: rest ∧
-      mid.start.state.memory.ByteEq M ∧ mid.start.state.world = W ∧ QuietPrefix inner mid ∧
-      ∀ i : Fin 2, V4.balanceDeltaPart hookDelta.toNat i + V4.balanceDeltaPart callerDelta.toNat i =
-        V4.balanceDeltaPart delta.toNat i
-    let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
-    let R := WithQuietPrefix inner (fun _ _ => G)
-    have exitAt {x : Frame.Run.Node} (path : QuietPrefix inner x) : x.exit = .ok (.finished out sf) := by
-      obtain ⟨_, same, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine inner x).mpr (path.suffix.subset (spine_self_mem x))
-      exact same.trans fin
-    have reach : R inner (some mid) := by
-      have hs := body
-      have hc := cx
-      have hst := st
-      have hm := mem
-      have hw := world
-      dsimp only [t_3d81_c156] at hs
+  obtain ⟨inner, mid, body, cont, toInner, cx, st, mem, world, fin⟩ := finished_callee
+    (SFunc.returnTree_closed (entry := afterSwapCallees) (messages := true) (by decide +kernel))
+    (show cert.prog[156]? = some t_3d81_c156 from rfl) (by decide +kernel) run hc hst hm hw finished
+  let G := ∃ hookDelta callerDelta, mid.start.context = ctx ∧
+    mid.start.state.stack = hookDelta :: callerDelta :: keyPtr :: Bytes.toU256 [0x07,0xa2] :: hookPtr ::
+      Bytes.toU256 [32] :: r0 :: rest ∧
+    mid.start.state.memory.ByteEq M ∧ mid.start.state.world = W ∧ QuietPrefix inner mid ∧
+    ∀ i : Fin 2, V4.balanceDeltaPart hookDelta.toNat i + V4.balanceDeltaPart callerDelta.toNat i =
+      V4.balanceDeltaPart delta.toNat i
+  let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
+  let R := WithQuietPrefix inner (fun _ _ => G)
+  have exitAt {x : Frame.Run.Node} (path : QuietPrefix inner x) : x.exit = .ok (.finished out sf) := by
+    obtain ⟨_, same, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine inner x).mpr (path.suffix.subset (spine_self_mem x))
+    exact same.trans fin
+  have reach : R inner (some mid) := by
+    have hs := body
+    have hc := cx
+    have hst := st
+    have hm := mem
+    have hw := world
+    dsimp only [t_3d81_c156] at hs
+    step_spine_all
+    try norm_stack hst
+    refine cpsStep_branch hs hc hst hm hw ?_ ?_
+    · intro nx other hs hc hst hm hw
+      have notCaller : hookW.and mask160W ≠ ctx.caller.toU256 := Ne.symm (U256.eqCheck_eq_zero_iff.mp other)
+      dsimp only [t_3da6_c156] at hs
       step_spine_all
       try norm_stack hst
-      refine cpsStep_branch hs hc hst hm hw ?_ ?_
-      · intro nx other hs hc hst hm hw
-        have notCaller : hookW.and mask160W ≠ ctx.caller.toU256 := Ne.symm (U256.eqCheck_eq_zero_iff.mp other)
-        dsimp only [t_3da6_c156] at hs
-        step_spine_all
-        try norm_stack hst
-        refine cpsStep_branch hs hc hst hm hw ?_ (fun _ enabled _ _ _ _ _ => ((skip.resolve_left notCaller) ▸ enabled) rfl |>.elim)
-        intro nx _ hs hc hst hm hw path
-        obtain ⟨hookDelta, callerDelta, a, b, c, e, through, sum⟩ := afterSwap_join hs hc hst hm hw (exitAt path)
-        exact ⟨hookDelta, callerDelta, a, b, c, e, path.trans through, sum⟩
-      · intro nx _ hs hc hst hm hw
-        dsimp only [t_3f18_c156] at hs
-        step_spine_all
-        try norm_stack hst
-        apply cpsStep_ret hs hc hst hm hw
-        intro n eq hc hst hm hw path
-        cases Option.some.inj eq
-        refine ⟨_, _, hc, hst, hm, hw, path, fun i => ?_⟩
-        rw [balanceDeltaPart_zero i, Int.zero_add]
-    obtain ⟨hookDelta, callerDelta, midCtx, midStack, midMem, midWorld, through, sum⟩ := reach (.refl inner)
-    obtain ⟨last, tail, halt, posted⟩ := swapTail_posted cont midCtx midStack midMem midWorld
-      (body.end_context.2.trans fin) keyLo keyHi
-    exact ⟨mid, last, hookDelta, callerDelta, toInner.trans through, tail, halt, sum, posted⟩
+      refine cpsStep_branch hs hc hst hm hw ?_ (fun _ enabled _ _ _ _ _ => ((skip.resolve_left notCaller) ▸ enabled) rfl |>.elim)
+      intro nx _ hs hc hst hm hw path
+      obtain ⟨hookDelta, callerDelta, a, b, c, e, through, sum⟩ := afterSwap_join hs hc hst hm hw (exitAt path)
+      exact ⟨hookDelta, callerDelta, a, b, c, e, path.trans through, sum⟩
+    · intro nx _ hs hc hst hm hw
+      dsimp only [t_3f18_c156] at hs
+      step_spine_all
+      try norm_stack hst
+      apply cpsStep_ret hs hc hst hm hw
+      intro n eq hc hst hm hw path
+      cases Option.some.inj eq
+      refine ⟨_, _, hc, hst, hm, hw, path, fun i => ?_⟩
+      rw [balanceDeltaPart_zero i, Int.zero_add]
+  obtain ⟨hookDelta, callerDelta, midCtx, midStack, midMem, midWorld, through, sum⟩ := reach (.refl inner)
+  obtain ⟨last, tail, halt, posted⟩ := swapTail_posted cont midCtx midStack midMem midWorld
+    (body.end_context.2.trans fin) keyLo keyHi
+  exact ⟨mid, last, hookDelta, callerDelta, toInner.trans through, tail, halt, sum, posted⟩
 
 end Blanc.Lift.UniswapV4.PoolManager
