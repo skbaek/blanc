@@ -105,6 +105,8 @@ import Blanc.Chain.ScanAllow
 import Blanc.Chain.ScanFrames
 import Blanc.Chain.ScanFramesFacts
 import Blanc.Chain.ScanMarkers
+import Blanc.Chain.ScanRollback
+import Blanc.Chain.ScanRootedSites
 import Blanc.Chain.ScanStep
 import Blanc.Chain.ScanUndo
 import Blanc.Chain.ScanUndoPlaces
@@ -429,6 +431,7 @@ import Blanc.Uniswap.V4.Proof.PoolSlotsApart
 import Blanc.Uniswap.V4.Proof.PostingChain
 import Blanc.Uniswap.V4.Proof.PriorStartsWalk
 import Blanc.Uniswap.V4.Proof.Root
+import Blanc.Uniswap.V4.Proof.RuleBookExecution
 import Blanc.Uniswap.V4.Proof.SegmentAssembly
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyPending
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyScan
@@ -503,5 +506,6 @@ import Blanc.Uniswap.V4.Proof.V4Headlines
 import Blanc.Uniswap.V4.RuleBook
 import Blanc.Uniswap.V4.RuleBookCalls
 import Blanc.Uniswap.V4.RuleBookProof
+import Blanc.Uniswap.V4.RuleBookScan
 import Blanc.Uniswap.V4.Solvency
 import Blanc.Uniswap.V4.Witness
