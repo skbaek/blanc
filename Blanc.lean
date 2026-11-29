@@ -227,6 +227,7 @@ import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityJoin
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityModel
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityPosition
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityPrincipal
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityTail
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityTicks
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityUpper
 import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSlice
