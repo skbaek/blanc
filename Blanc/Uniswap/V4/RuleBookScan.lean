@@ -145,12 +145,58 @@ def v4_self_transfer_quiet : Prop :=
       B.ManagerCall hist.points (B.scan hist.points p.val t.index manager) role → role.isTransfer = true →
       B.token.balance t.before.world manager ≤ B.token.balance t.after.world manager
 
-/-- **The scan facts**, from the root and the self-transfer obligation. -/
+/-- **A static invocation keeps all storage** (contract-neutral; its proof belongs with
+`Blanc/Chain/StaticSubtree.lean` and the scan machinery). While an entry whose child is static is
+open on the scan stack, a transition that is not an undoing keeps every account's persistent
+storage: the frames inside the invocation are static (`closed_of_static`), the only value move
+into a static child is a self-transfer at a protected recipient (`static_value_self`,
+`history_static_ok`), the spawning step keeps storage, and a successful static child's world keeps
+its entered storage (`history_static_storage`); its failure is an undoing. -/
+def ScanStaticKeepsStatement : Prop :=
+  ∀ (m tok : Address) (bal : World → Nat) (start : Nat) (hist : History) (j : hist.Place)
+    (pt : Point) (e : Open), hist.points[j.val + 1]? = some pt → pt.restored = false →
+    e ∈ (scanAt m tok bal start hist.points j.val).stack → e.sp.child.message.context.isStatic = true →
+    ∀ a, (pt.world.state.get a).storage = ((hist.pt j).world.state.get a).storage
+
+/-- **The static clause** (`ScanFacts.staticQuiet`), from `ScanStaticKeepsStatement`: both readers
+depend only on storage. -/
+theorem RuleBook.staticQuiet_of {hist : History} (keeps : ScanStaticKeepsStatement) (B : RuleBook)
+    (p q : Nat) :
+    ∀ (t : RuleBook.Arrival hist.points p q) e, t.after.restored = false →
+      B.EntersToken hist.points e → B.InnerCall hist.points (B.scan hist.points p t.index manager) e →
+      e.sp.child.message.context.isStatic = true →
+      B.token.balance t.before.world manager ≤ B.token.balance t.after.world manager ∧
+        ∀ spender, B.allowance t.after.world manager spender ≤ B.allowance t.before.world manager spender := by
+  intro t e restored _ inner static
+  obtain ⟨above, below, hstack, -⟩ := inner
+  have hmem : e ∈ (B.scan hist.points p t.index manager).stack := by
+    rw [hstack]
+    exact List.mem_append_right _ List.mem_cons_self
+  rw [t.scan_eq] at hmem
+  have hnext : hist.points[t.prior.val + 1]? = some t.after := by
+    have h : t.prior.val + 1 = t.index := by
+      have := t.afterStart
+      show t.index - 1 + 1 = t.index
+      omega
+    rw [h]
+    exact t.currentPoint
+  have kept := keeps manager B.token.addr _ p hist t.prior t.after e hnext restored hmem static
+  have hbefore : hist.pt t.prior = t.before :=
+    Option.some.inj ((getElem?_pt hist t.prior).symm.trans t.priorPoint)
+  have same : ∀ (L : List Address), ∀ a ∈ L, ∀ k,
+      (t.after.world.state.get a).storage.get k = (t.before.world.state.get a).storage.get k :=
+    fun _ a _ k => by rw [kept a, hbefore]
+  rw [B.token.balance_local _ _ (same _), B.allowance_local _ _ (same _)]
+  exact ⟨Nat.le_refl _, fun _ => Nat.le_refl _⟩
+
+/-- **The scan facts**, from the root, the static-invocation fact and the self-transfer
+obligation. -/
 theorem RuleBook.scanFacts_of {hist : History} {p q : hist.Place} (rooted : ManagerRooted hist p)
-    (ordered : p ≤ q) (selfTransfer : v4_self_transfer_quiet) (B : RuleBook) :
-    B.ScanFacts hist.points p.val q.val where
+    (ordered : p ≤ q) (staticKeeps : ScanStaticKeepsStatement) (selfTransfer : v4_self_transfer_quiet)
+    (B : RuleBook) : B.ScanFacts hist.points p.val q.val where
   managerSite := B.managerSite_of_rooted rooted q.val
   rollback := B.rollback_of_rooted rooted q.val
+  staticQuiet := B.staticQuiet_of staticKeeps p.val q.val
   transfer t role restored call isTransfer := by
     by_cases hne : B.token.addr = manager
     · exact .inr (selfTransfer hist B p q rooted ordered hne t role restored call isTransfer)
