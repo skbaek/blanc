@@ -274,4 +274,171 @@ theorem manager_modifyLiquidity_pool {F m : Frame.Run.Node}
   exact ⟨observed _ (Or.inl rfl), observed _ (Or.inr rfl), price,
     final, len, off, keyMem, finalPath, lastRun, lastCtx, lastWorld, small, lastStack, decoded, lastMem⟩
 
+/-- The before-hook permission that applies to a signed liquidity change.
+A zero change uses the remove-liquidity permission. -/
+def liquidityBeforeFlag (amount : U256) : U256 := if 0 < amount.toInt then 0x800 else 0x200
+
+/-- Each candidate retains the ABI arguments beneath its control words on the EVM stack. -/
+inductive LiquidityBeforeTarget (ctx : CallContext) (raw amount : U256) (args : List U256) :
+    SFunc → List U256 → Prop where
+  | body (x y : U256) (skip : raw.toAddress = ctx.caller ∨ raw.and (liquidityBeforeFlag amount) = 0) :
+      LiquidityBeforeTarget ctx raw amount args t_1587_c16 (x :: y :: args)
+  | add (x : U256) (other : raw.toAddress ≠ ctx.caller) (positive : 0 < amount.toInt)
+      (enabled : raw.and 0x800 ≠ 0) :
+      LiquidityBeforeTarget ctx raw amount args t_1ef3_c31 (x :: raw :: raw.toAddress.toU256 :: args)
+  | remove (other : raw.toAddress ≠ ctx.caller) (nonpos : amount.toInt ≤ 0)
+      (enabled : raw.and 0x200 ≠ 0) :
+      LiquidityBeforeTarget ctx raw amount args t_1f7f_c33 (raw.toAddress.toU256 :: args)
+
+private theorem liquidityBefore_dispatch {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R]
+    {nd : Frame.Run.Node} {ctx : CallContext} {W : World} {M : Memory}
+    {off len pid sel raw amount : U256} {rest : List U256}
+    (hs : SFunc.RunSpine cert nd t_1562_c222 none) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = off :: Nat.toU256 0x140 :: len :: Nat.toU256 0xa0 :: pid :: sel :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (hook : M.wordAt 0x120 = raw) (delta : M.wordAt 0x180 = amount)
+    (k : ∀ nx f st, LiquidityBeforeTarget ctx raw amount
+        (off :: Nat.toU256 0x140 :: len :: Nat.toU256 0xa0 :: pid :: sel :: rest) f st →
+      SFunc.RunSpine cert nx f none → nx.start.context = ctx → nx.start.state.stack = st →
+      nx.start.state.memory.ByteEq M → nx.start.state.world = W → R nx none) : R nd none := by
+  dsimp only [t_1562_c222] at hs
+  step_spine_all
+  try norm_stack hst
+  change _ = _ :: (ctx.caller.toU256 - ((M.wordAt 0x120).and mask160)) :: M.wordAt 0x120 ::
+    (M.wordAt 0x120).and mask160 :: _ at hst
+  rw [hook, show raw.and mask160 = raw.toAddress.toU256 from mask160_and_toAddress_toU256 raw] at hst
+  refine cpsStep_branch hs hc hst hm hw ?_ ?_
+  · intro nx same hs hc hst hm hw
+    apply k _ _ _ (.body _ _ (.inl ?_)) hs hc hst hm hw
+    exact Address.toU256_inj (U256.sub_eq_zero_iff'.mp same).symm
+  intro nx different hs hc hst hm hw
+  have other : raw.toAddress ≠ ctx.caller := fun eq => different (U256.sub_eq_zero_iff'.mpr (by rw [eq]))
+  have skipTail {n : Frame.Run.Node} {x : U256}
+      (skip : raw.and (liquidityBeforeFlag amount) = 0) (hs : SFunc.RunSpine cert n t_1f79_c34 none)
+      (hc : n.start.context = ctx) (hst : n.start.state.stack =
+        x :: off :: Nat.toU256 0x140 :: len :: Nat.toU256 0xa0 :: pid :: sel :: rest)
+      (hm : n.start.state.memory.ByteEq M) (hw : n.start.state.world = W) : R n none := by
+    dsimp only [t_1f79_c34] at hs
+    step_spine_all
+    apply cpsStep_jump (f := t_1f64_c32) rfl hs hc hst hm hw
+    intro nx hs hc hst hm hw
+    dsimp only [t_1f64_c32] at hs
+    step_spine_all
+    apply cpsStep_jump (f := t_1587_c16) rfl hs hc hst hm hw
+    intro nx hs hc hst hm hw
+    exact k _ _ _ (.body _ _ (.inr skip)) hs hc hst hm hw
+  dsimp only [t_1ede_c222] at hs
+  step_spine_all
+  try norm_stack hst
+  change _ = _ :: (M.wordAt 0x180).sgtCheck 0 :: (M.wordAt 0x180).sgtCheck 0 ::
+    (M.wordAt 0x180).sgtCheck 0 :: _ at hst
+  rw [delta] at hst
+  apply cpsStep_branch hs hc hst hm hw
+  · intro nx nonpos hs hc hst hm hw
+    have le : amount.toInt ≤ 0 := by
+      have h := U256.sgtCheck_eq_zero_iff.mp nonpos
+      change ¬ (0 : Int) < amount.toInt at h
+      omega
+    rw [nonpos] at hst
+    dsimp only [t_1eed_c31] at hs
+    step_spine_all
+    refine cpsStep_branch hs hc hst hm hw (fun _ h => absurd h (by decide)) ?_
+    intro nx _ hs hc hst hm hw
+    dsimp only [t_1f6b_c31] at hs
+    step_spine_all
+    try norm_stack hst
+    refine cpsStep_branch hs hc hst hm hw (fun _ h => absurd h (by decide)) ?_
+    intro nx _ hs hc hst hm hw
+    dsimp only [t_1fc8_c31] at hs
+    step_spine_all
+    apply cpsStep_jump (f := t_1f73_c33) rfl hs hc hst hm hw
+    intro nx hs hc hst hm hw
+    dsimp only [t_1f73_c33] at hs
+    step_spine_all
+    apply cpsStep_branch hs hc hst hm hw
+    · intro nx disabled hs hc hst hm hw
+      apply skipTail ?_ hs hc hst hm hw
+      rw [liquidityBeforeFlag, ite_eq_right (by omega)]
+      exact U256.eqCheck_ne_zero_iff.mp (U256.eqCheck_eq_zero_iff.mp disabled)
+    · intro nx enabled hs hc hst hm hw
+      apply k _ _ _ (.remove other le ?_) hs hc hst hm hw
+      exact U256.eqCheck_eq_zero_iff.mp (U256.eqCheck_ne_zero_iff.mp enabled)
+  · intro nx pos hs hc hst hm hw
+    have gt : 0 < amount.toInt := U256.sgtCheck_ne_zero_iff.mp pos
+    dsimp only [t_1fd6_c222] at hs
+    step_spine_all
+    apply cpsStep_jump (f := t_1eed_c31) rfl hs hc hst hm hw
+    intro nx hs hc hst hm hw
+    dsimp only [t_1eed_c31] at hs
+    step_spine_all
+    apply cpsStep_branch hs hc hst hm hw
+    · intro nx enabled hs hc hst hm hw
+      apply k _ _ _ (.add _ other gt ?_) hs hc hst hm hw
+      exact U256.eqCheck_eq_zero_iff.mp (U256.eqCheck_ne_zero_iff.mp (U256.eqCheck_eq_zero_iff.mp enabled))
+    · intro nx disabled hs hc hst hm hw
+      have flags := U256.eqCheck_ne_zero_iff.mp disabled
+      dsimp only [t_1f6b_c31] at hs
+      step_spine_all
+      try norm_stack hst
+      refine cpsStep_branch hs hc hst hm hw ?_ (fun _ h => (pos (U256.eqCheck_ne_zero_iff.mp h)).elim)
+      intro nx z hs hc hst hm hw
+      dsimp only [t_1f73_c33] at hs
+      step_spine_all
+      refine cpsStep_branch hs hc hst hm hw ?_ (fun _ h => (h z).elim)
+      intro nx _ hs hc hst hm hw
+      apply skipTail ?_ hs hc hst hm hw
+      rw [liquidityBeforeFlag, ite_eq_left gt]
+      exact U256.eqCheck_ne_zero_iff.mp (U256.eqCheck_eq_zero_iff.mp flags)
+
+/-- Manager scratch memory after hashing the key and recording the pool storage base. -/
+def liquidityPoolMemory (keyMem : Memory) (cd : Bytes) : Memory :=
+  let key := V4.calldataKey cd 0
+  (((liquidityInputMemory keyMem cd).write 0 (keccakBytes key.idPre).toBytes).write 32
+    (Bytes.toU256 [6]).toBytes).write 128 (liftBase key).toBytes
+
+/-- The public frame reaches the selected before-hook encoder or the position body
+without a prior call or world change. The branch depends on the caller, the signed
+liquidity change and the permission bit in the decoded hook word. -/
+theorem manager_modifyLiquidity_before {F m : Frame.Run.Node}
+    (frame : V4.Proof.ManagerFrame F) (finish : Frame.rawFinished F.exit = true)
+    (sized : V4.Proof.FrameSized F) (entry : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
+    (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true) :
+    let cd := F.start.context.calldata
+    let key := V4.Proof.frameKey F
+    let raw := calldataWord cd 132
+    raw.toAddress = key.hooks ∧ key.idPre ∈ V4.Proof.segPreN F m ∧ V4.poolPre key ∈ V4.Proof.segPreN F m ∧
+      V4.sqrtPrice F.start.state.world key ≠ 0 ∧ ∃ nd f len off keyMem,
+        QuietPrefix F nd ∧ SFunc.RunSpine cert nd f none ∧ nd.start.context = F.start.context ∧
+        nd.start.state.world = F.start.state.world ∧ len.toNat < 2 ^ 64 ∧
+        LiquidityBeforeTarget F.start.context raw (liquidityInputParams cd).liquidityDelta
+          [off, Nat.toU256 0x140, len, Nat.toU256 0xa0, keccakBytes key.idPre, Nat.toU256 0x5a6bcfda] f
+          nd.start.state.stack ∧ SwapInputKey cd keyMem ∧ nd.start.state.memory.ByteEq (liquidityPoolMemory keyMem cd) := by
+  intro cd key raw
+  obtain ⟨hash, base, price, nd, len, off, keyMem, path, hs, hc, hw, small, hst, decoded, hm⟩ :=
+    manager_modifyLiquidity_pool frame finish sized entry member bound
+  refine ⟨?_, hash, base, price, ?_⟩
+  · change raw.toAddress = wordAddr (Blanc.Chain.calldataWord cd 4)
+    rw [← calldataWord_eq cd 4, wordAddr_eq_toAddress]
+  let M := liquidityPoolMemory keyMem cd
+  have hook : M.wordAt 0x120 = raw := by
+    unfold M liquidityPoolMemory
+    repeat rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; decide))]
+    exact (liquidityParams_key decoded).hooks
+  have delta : M.wordAt 0x180 = (liquidityInputParams cd).liquidityDelta := by
+    unfold M liquidityPoolMemory
+    repeat rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; decide))]
+    unfold liquidityInputMemory
+    rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by decide)), Memory.wordAt_write_self]
+  let G := ∃ nx f, QuietPrefix F nx ∧ SFunc.RunSpine cert nx f none ∧ nx.start.context = F.start.context ∧
+    nx.start.state.world = F.start.state.world ∧ LiquidityBeforeTarget F.start.context raw
+      (liquidityInputParams cd).liquidityDelta
+      [off, Nat.toU256 0x140, len, Nat.toU256 0xa0, keccakBytes key.idPre, Nat.toU256 0x5a6bcfda] f
+      nx.start.state.stack ∧ nx.start.state.memory.ByteEq M
+  let _ : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
+  have walk : WithQuietPrefix F (fun _ _ => G) nd none :=
+    liquidityBefore_dispatch hs hc hst hm hw hook delta (fun nx f st route run cx stack mem world pre =>
+      ⟨nx, f, pre, run, cx, world, stack.symm ▸ route, mem⟩)
+  obtain ⟨nx, f, pre, run, cx, world, route, mem⟩ := walk path
+  exact ⟨nx, f, len, off, keyMem, pre, run, cx, world, small, route, decoded, mem⟩
+
 end Blanc.Lift.UniswapV4.PoolManager
