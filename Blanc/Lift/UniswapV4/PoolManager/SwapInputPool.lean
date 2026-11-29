@@ -1,7 +1,8 @@
 import Blanc.Lift.UniswapV4.PoolManager.SwapInputParams
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapWords
+import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapTrace
 
-/-! # The initialized-pool guard of the deployed swap entry -/
+/-! # The initialized-pool guard of deployed swap and liquidity entries -/
 
 namespace Blanc.Lift.UniswapV4.PoolManager
 
@@ -165,5 +166,112 @@ theorem manager_swap_input {F m : Frame.Run.Node}
   dsimp only
   intro guard run cx st words world price pre _ _ _
   exact ⟨guard, len, off, run, cx, st, words, small, world, price, pre⟩
+
+private theorem liquidityParams_key {cd : Bytes} {M : Memory} (key : SwapInputKey cd M) :
+    SwapInputKey cd (liquidityInputMemory M cd) := by
+  apply key.of_agreeOn
+  unfold liquidityInputMemory
+  exact (Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans
+    ((Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans
+      ((Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans
+        ((Memory.agreeOn_write_of_ge _ _ _ _ _ (by decide)).trans
+          (Memory.agreeOn_write_of_lt _ _ _ _ _ (by rw [U256.length_toBytes]; decide)))))
+
+private theorem liquidity_hashes {nd : Frame.Run.Node} {ctx : CallContext} {M : Memory}
+    {key : V4.PoolKey} {len off : U256} {rest : List U256} {p : Bytes}
+    (run : SFunc.RunSpine cert nd t_1543_c222 none) (cx : nd.start.context = ctx)
+    (stack : nd.start.state.stack = Nat.toU256 0x140 :: len :: Nat.toU256 0xa0 :: off :: rest)
+    (mem : nd.start.state.memory.ByteEq M) (encoded : (M.read 0xa0 160).1 = key.idPre)
+    (which : p = key.idPre ∨ p = V4.poolPre key) : SpineHist (NodeOb.hashedBefore p) [] nd := by
+  apply SpineSegH.spineHist (Q := fun _ _ => False)
+  have hs := run
+  have hc := cx
+  have hst := stack
+  have hm := mem
+  dsimp only [t_1543_c222] at hs
+  step_h_nom_all
+  apply cpsH_keccak256 hs hc hst hm
+  intro nx hs hc hst hm
+  change _ = keccakBytes (M.read 0xa0 160).1 :: _ at hst
+  rw [encoded] at hst
+  rcases which with rfl | rfl
+  · apply SpineSegH.hashedBefore_of_mem
+    exact List.mem_singleton.mpr encoded.symm
+  · step_h_nom_all
+    refine cpsH_mstore_opaque hs hc hst hm fun nx M1 hs hc hst hm hm1 => ?_
+    step_h_nom_all
+    refine cpsH_mstore_opaque hs hc hst hm fun nx M2 hs hc hst hm hm2 => ?_
+    step_h_nom_all
+    apply cpsH_keccak256 hs hc hst hm
+    intro nx hs hc hst hm
+    apply SpineSegH.hashedBefore_of_mem
+    rw [scratch_pair_bytes hm1 hm2]
+    apply List.mem_append_right
+    apply List.mem_singleton.mpr
+    unfold V4.poolPre V4.PoolKey.id mapPre
+    change wordOf (keccakBytes _).toNat ++ wordOf 6 = _
+    rw [wordOf_toNat]
+    rfl
+
+/-- Before the first hook, the public liquidity change has hashed the complete
+pool key and mapping preimage, and checked the selected pool is initialized. -/
+theorem manager_modifyLiquidity_pool {F m : Frame.Run.Node}
+    (frame : V4.Proof.ManagerFrame F) (finish : Frame.rawFinished F.exit = true)
+    (sized : V4.Proof.FrameSized F) (entry : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
+    (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true) :
+    let key := V4.Proof.frameKey F
+    key.idPre ∈ V4.Proof.segPreN F m ∧ V4.poolPre key ∈ V4.Proof.segPreN F m ∧
+      V4.sqrtPrice F.start.state.world key ≠ 0 ∧ ∃ nd len off keyMem,
+        QuietPrefix F nd ∧ SFunc.RunSpine cert nd t_1562_c222 none ∧ nd.start.context = F.start.context ∧
+        nd.start.state.world = F.start.state.world ∧ len.toNat < 2 ^ 64 ∧
+        nd.start.state.stack = [off, Nat.toU256 0x140, len, Nat.toU256 0xa0, keccakBytes key.idPre, Nat.toU256 0x5a6bcfda] ∧
+        SwapInputKey F.start.context.calldata keyMem ∧
+        nd.start.state.memory.ByteEq ((((liquidityInputMemory keyMem F.start.context.calldata).write 0
+          (keccakBytes key.idPre).toBytes).write 32 (Bytes.toU256 [6]).toBytes).write 128 (liftBase key).toBytes) := by
+  intro key
+  obtain ⟨_, _, _, nd, keyMem, len, off, pre, run, cx, world, st, decoded, mem, small⟩ :=
+    manager_modifyLiquidity_parameters frame finish sized entry
+  let M := liquidityInputMemory keyMem F.start.context.calldata
+  refine (show SwapInputWalk F m _ nd none from ?_) pre pre.suffix (pre.boundary member bound) bound
+  have hs := run
+  have hc := cx
+  have hst := st
+  have hm := mem
+  have hw := world
+  dsimp only [t_153c_c222] at hs
+  step_spine_all
+  refine WithQuietPrefix.readCall (g := t_350f_c135) swapDecoder_closed rfl (by decide +kernel)
+    swapDecoder_world (by decide +kernel) hs hc hst hm hw
+    (fun _ _ body cx st mem _ => swapAddress_guard body cx st mem) ?_
+  intro atHash hs hc returned hw
+  obtain ⟨hst, hm⟩ := returned
+  have encoded : (M.read 0xa0 160).1 = key.idPre := (liquidityParams_key decoded).encoded
+  have trace := fun (p : Bytes) (which : p = key.idPre ∨ p = V4.poolPre key) =>
+    liquidity_hashes hs hc hst hm encoded which
+  intro path loc ahead boundary
+  have observed (p : Bytes) (which : p = key.idPre ∨ p = V4.poolPre key) : p ∈ V4.Proof.segPreN F m :=
+    observedHash_mem_segment (trace p which) (path.suffix.subset (spine_self_mem atHash)) ahead boundary
+  refine (show SwapInputWalk F m _ atHash none from ?_) path loc ahead boundary
+  dsimp only [t_1543_c222] at hs
+  iterate 4 step_spine
+  change _ = keccakBytes (M.read 0xa0 160).1 :: _ at hst
+  rw [encoded] at hst
+  step_spine_all
+  try norm_stack hst
+  let scratch := (M.write 0 (keccakBytes key.idPre).toBytes).write 32 (Bytes.toU256 [6]).toBytes
+  have digest : keccakBytes (scratch.read 0 64).1 = liftBase key :=
+    keccak_scratch (m1 := M) (a := keccakBytes key.idPre) (b := Bytes.toU256 [6]) (Memory.ByteEq.refl _) (Memory.ByteEq.refl _)
+  change _ = Bytes.toU256 [0x35,0x76] :: (scratch.write 128 (keccakBytes (scratch.read 0 64).1).toBytes).wordAt 128 :: _ at hst
+  change Memory.ByteEq _ (scratch.write 128 (keccakBytes (scratch.read 0 64).1).toBytes) at hm
+  rw [show ((scratch.write 128 (keccakBytes (scratch.read 0 64).1).toBytes).wordAt 128) =
+    keccakBytes (scratch.read 0 64).1 from Memory.wordAt_write_self _ _ _, digest] at hst
+  rw [digest] at hm
+  refine WithQuietPrefix.readCall (g := t_3576_c136) swapDecoder_closed rfl (by decide +kernel)
+    swapDecoder_world (by decide +kernel) hs hc hst hm hw
+    (fun _ _ body cx st mem same => swapPrice_guard body cx st mem same (eq_of_beq frame.runsAs)) ?_
+  intro final lastRun lastCtx facts lastWorld finalPath _ _ _
+  obtain ⟨lastStack, lastMem, price⟩ := facts
+  exact ⟨observed _ (Or.inl rfl), observed _ (Or.inr rfl), price,
+    final, len, off, keyMem, finalPath, lastRun, lastCtx, lastWorld, small, lastStack, decoded, lastMem⟩
 
 end Blanc.Lift.UniswapV4.PoolManager
