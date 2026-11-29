@@ -6190,10 +6190,11 @@ every shared module with its own summary and the branches that cite it.
 - [`Blanc/Lift/SpinePrefix.lean`](../Blanc/Lift/SpinePrefix.lean): locate **every** node of any run
   of a certified frame (finished, reverted, halted or faulted; no `Stops`, no `SFunc.RunSpine`) in
   the certificate. `treeScan` walks a tree position as `checkNode` does and lists its nodes' program
-  counters and the entries it enters; `ScanIn`/`ScanClosed` (decided by `scanInB`/`scanClosedB`)
-  close a set `K` of entries under a pc predicate `Q`. `prefix_scan`: from a checked position whose
-  frame matches the stack, every spine node is in `Q`, or the function returns at a spine node at
-  `ρ` and every node before it is in `Q`; `entry_spine_scan`/`frame_spine_scan` for an entry whose
+  counters with their abstract frames and the entries it enters; `ScanIn`/`ScanClosed` (decided by
+  `scanInB`/`scanClosedB`) close a set `K` of entries under a predicate `Q pc frame`.
+  `prefix_scan`: from a checked position whose frame matches the stack, every spine node is
+  `NodeIn Q` (at a position in `Q` whose frame matches its stack), or the function returns at a
+  spine node at `ρ` and every node before it is; `entry_spine_scan`/`frame_spine_scan` for an entry whose
   frame holds no `.ret` / a frame entered at pc `0`. With `Q := (· ≠ p)` this pins the last visit
   of a program point (`spine_reverse_find?`); with `Q` reading `getOp` it excludes an operation
   from a whole run. A constant `JUMPI` condition is followed on its taken side, so a start frame

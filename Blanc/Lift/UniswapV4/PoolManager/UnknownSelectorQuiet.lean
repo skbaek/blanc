@@ -72,16 +72,16 @@ def frame18 : List AVal := [.const transferSelector, .unk]
 theorem check18 : checkNode code cert.entries 0 0x18 frame18 tail18 = true :=
   checkNode_of_fast codeTrie (by decide +kernel)
 
-theorem quiet18 : scanInB (quietAt decT) [] (treeScan cert.entries 0x18 frame18 tail18) = true := by
+theorem quiet18 : scanInB (fun p _ => quietAt decT p) [] (treeScan cert.entries 0x18 frame18 tail18) = true := by
   decide +kernel
 
 theorem check0f : checkNode code cert.entries 0 0x0f [] t_000f_c0 = true :=
   checkNode_of_fast codeTrie (by decide +kernel)
 
-theorem quiet0f : scanInB (quietAt decT) [] (treeScan cert.entries 0x0f [] t_000f_c0) = true := by
+theorem quiet0f : scanInB (fun p _ => quietAt decT p) [] (treeScan cert.entries 0x0f [] t_000f_c0) = true := by
   decide +kernel
 
-private theorem closedNil (q : Nat → Bool) : ScanClosed cert (fun p => q p = true) [] :=
+private theorem closedNil (q : Nat → Bool) : ScanClosed cert (fun p _ => q p = true) [] :=
   fun _ hk => absurd hk List.not_mem_nil
 
 /-- **A frame called with `transfer`'s selector is quiet**: no node of its spine executes an
@@ -146,11 +146,11 @@ theorem unknownSelector_quiet {F : Frame.Run.Node} (hcode : F.start.context.code
   · -- short calldata: the revert at `0x0f`
     have hp10 : n10.start.pc = 0x0f := by rw [← hpc', hpcj, hp9]; simp only [hz, ↓reduceIte]; rfl
     have hchk := check0f
-    have hscan := (scanIn_of_scanInB quiet0f : ScanIn QuietT [] _)
+    have hscan := (scanIn_of_scanInB quiet0f : ScanIn (fun p _ => QuietT p) [] _)
     rw [← hp10] at hchk hscan
-    rcases prefix_scan hc ((closedNil (quietAt decT) : ScanClosed cert QuietT [])) _ n10 (Nat.lt_succ_self _) hcode10 0 [] t_000f_c0 0
+    rcases prefix_scan hc ((closedNil (quietAt decT) : ScanClosed cert (fun p _ => QuietT p) [])) _ n10 (Nat.lt_succ_self _) hcode10 0 [] t_000f_c0 0
         [] n10.start.state.stack hchk rfl .nil hscan with h | ⟨hret, -⟩
-    · exact h
+    · exact fun x hx => NodeIn.pc (Q := QuietT) (h x hx)
     · exact absurd hret List.not_mem_nil
   · have hp10 : n10.start.pc = 0x12 := by rw [← hpc', hpcj]; simp only [hz, ↓reduceIte]; rfl
     apply walk_jump (Q := QuietT) (j := .jumpdest) hc10 hp10 (by rw [hcode]; exact op_jump (by decide +kernel)) (by decide +kernel)
@@ -179,12 +179,12 @@ theorem unknownSelector_quiet {F : Frame.Run.Node} (hcode : F.start.context.code
         (Bytes.toU256 [0xe0]).toNat = transferSelector := hsel
     rw [hsel'] at hs15
     have hchk := check18
-    have hscan := (scanIn_of_scanInB quiet18 : ScanIn QuietT [] _)
+    have hscan := (scanIn_of_scanInB quiet18 : ScanIn (fun p _ => QuietT p) [] _)
     rw [← hp15'] at hchk hscan
-    rcases prefix_scan hc ((closedNil (quietAt decT) : ScanClosed cert QuietT [])) _ n15 (Nat.lt_succ_self _) hcode15 0 frame18
+    rcases prefix_scan hc ((closedNil (quietAt decT) : ScanClosed cert (fun p _ => QuietT p) [])) _ n15 (Nat.lt_succ_self _) hcode15 0 frame18
         tail18 0 [transferSelector, Bytes.toU256 [0xa0]] [] hchk (by rw [hs15]; rfl)
         (.cons rfl (.cons trivial .nil)) hscan with h | ⟨hret, -⟩
-    · exact h
+    · exact fun x hx => NodeIn.pc (Q := QuietT) (h x hx)
     · exact absurd hret (by decide)
 
 end Blanc.Lift.UniswapV4.PoolManager

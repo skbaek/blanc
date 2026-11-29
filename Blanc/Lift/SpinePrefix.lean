@@ -8,27 +8,28 @@ Contract-neutral. `lift_sound` and `node_sound_spine` (`Blanc/Lift/Sound.lean`) 
 that **stop** (`Stops`: finished or reverted): their spine relation `SFunc.RunSpine` exists only
 for such runs and records no program counters. This module states a fact about **every** run of
 a certified frame, finished, reverted, exceptionally halted, faulted, or ended by a child's
-failed resumption: each node of its spine lies at a program counter the certificate names, and
-inside the closure of the tree position it started from.
+failed resumption: each node of its spine lies at a tree position the certificate's closure from
+its start names (a program counter and an abstract frame), and the frame matches its stack.
 
 ## The statement
 
 * `treeScan es pc a f` walks a tree position exactly as `checkNode` does (same program counter
   arithmetic, same abstract frames, the branch and continuation targets read from the abstract
   frame's constants, a `JUMPI` on a constant condition followed on its taken side only) and
-  returns the program counters of its nodes together with the entries it enters (goto targets and
-  callees). Starting from a frame with more constants than the certificate's (a word the caller
+  returns the tree positions (program counter, abstract frame) of its nodes together with the
+  entries it enters (goto targets and callees). Starting from a frame with more constants than the certificate's (a word the caller
   has determined, e.g. a selector) makes the scan path-sensitive: `checkNode` skips dead sides, so
   the refined position still checks.
-* `ScanIn Q K s`: every program counter of the scan `s` satisfies `Q` and every entry it enters
-  lies in `K`. `ScanClosed c Q K`: every entry of `K` has a scan in `Q`/`K`. Both are decided by
+* `ScanIn Q K s`: every position `(pc, a)` of the scan `s` satisfies `Q pc a` and every entry it
+  enters lies in `K`. `ScanClosed c Q K`: every entry of `K` has a scan in `Q`/`K`. Both are decided by
   kernel evaluation (`scanInB`, `scanClosedB`) for a concrete certificate.
 * **`prefix_scan`** (the generic prefix lemma): for a checked certificate and a closed `(Q, K)`,
   a node of any run, at a checked tree position whose abstract frame matches its stack (the
   invariant of `node_sound_spine`, word for word), whose scan is in `Q`/`K`: either every node of
-  its spine runs at a program counter in `Q`, or the abstract frame holds `.ret` and the current
-  function returns at a node `mid` of the spine (at the return address `ρ`, leaving `m` words over
-  the base) with every node before `mid` in `Q`.
+  its spine is `NodeIn Q` (it runs at a `pc`, with a frame `a` matching its stack, and `Q pc a`),
+  or the abstract frame holds `.ret` and the current function returns at a node `mid` of the spine
+  (at the return address `ρ`, leaving `m` words over the base) with every node before `mid` in
+  `Q`. `NodeIn.pc` reads a pc-only `Q` back.
 * `frame_spine_scan`: a frame entered at pc `0` with `0 ∈ K` has every spine node in `Q`;
   `entry_spine_scan`: the same from any entry whose frame holds no `.ret`.
 * `walk_next`, `walk_jump`: carry `Q` through one node at a time where the abstract frame does not
@@ -50,11 +51,13 @@ It reuses `absNext_sound`, `jump_run`, `jumpi_run`, `jumpdest_run`, `frameMatche
 
 ## Uses
 
-* A **program-point anchor**: with `Q := (· ≠ p)` and a closure that never reaches `p`, no node
+* A **program-point anchor**: with `Q pc _ := pc ≠ p` and a closure that never reaches `p`, no node
   after a given one runs at `p` (the last visit of a program point is a known node).
-* An **opcode exclusion on every run**, halting runs included: with `Q p := code.getOp p ≠ some op`
-  a closure free of `op` (e.g. `SSTORE`, or any message operation) excludes it from the whole
-  spine.
+* An **opcode exclusion on every run**, halting runs included: with `Q pc _` reading the decoded
+  operation at `pc`, a closure free of `op` (e.g. `SSTORE`, or any message operation) excludes it
+  from the whole spine.
+* A **site census**: with `Q pc a` constraining the frame at message operations, every call a
+  frame makes, halting runs included, is at a listed site whose stack words the frame fixes.
 
 Cost: one strong recursion (about the size of `node_sound_spine`) and a decidable scan whose kernel
 evaluation is linear in the trees of the closure.
@@ -66,47 +69,52 @@ open Jaune Blanc.Chain
 
 /-! ### The scan of a tree position -/
 
-/-- A node at `pc`, then the scan `s`. -/
-def scanCons (pc : Nat) (s : List Nat × List Nat) : List Nat × List Nat := (pc :: s.1, s.2)
+/-- A scan: the tree positions of its nodes (program counter and abstract frame) and the entries
+it enters. -/
+abbrev Scan : Type := List (Nat × List AVal) × List Nat
 
-/-- A node at `pc` that enters entry `k`, then the scan `s`. -/
-def scanEnter (pc k : Nat) (s : List Nat × List Nat) : List Nat × List Nat := (pc :: s.1, k :: s.2)
+/-- A node at `pc` with frame `a`, then the scan `s`. -/
+def scanCons (pc : Nat) (a : List AVal) (s : Scan) : Scan := ((pc, a) :: s.1, s.2)
 
-/-- A node at `pc` with two continuations `s` and `t`. -/
-def scanJoin (pc : Nat) (s t : List Nat × List Nat) : List Nat × List Nat :=
-  (pc :: (s.1 ++ t.1), s.2 ++ t.2)
+/-- A node at `pc` with frame `a` that enters entry `k`, then the scan `s`. -/
+def scanEnter (pc : Nat) (a : List AVal) (k : Nat) (s : Scan) : Scan := ((pc, a) :: s.1, k :: s.2)
+
+/-- A node at `pc` with frame `a` and two continuations `s` and `t`. -/
+def scanJoin (pc : Nat) (a : List AVal) (s t : Scan) : Scan :=
+  ((pc, a) :: (s.1 ++ t.1), s.2 ++ t.2)
 
 /-- A `JUMPI` at `pc` on the condition `v`: a constant condition decides the side, as
 `checkNode` does (the dead side is not walked); otherwise both sides. -/
-def scanBranch (pc : Nat) (v : AVal) (s t : List Nat × List Nat) : List Nat × List Nat :=
+def scanBranch (pc : Nat) (a : List AVal) (v : AVal) (s t : Scan) : Scan :=
   match v with
-  | .const w => if w = 0 then scanCons pc s else scanCons pc t
-  | _ => scanJoin pc s t
+  | .const w => if w = 0 then scanCons pc a s else scanCons pc a t
+  | _ => scanJoin pc a s t
 
 /-- A `JUMPI` at `pc` to entry `k` on the condition `v`, falling through to `s`. -/
-def scanBranchTo (pc k : Nat) (v : AVal) (s : List Nat × List Nat) : List Nat × List Nat :=
+def scanBranchTo (pc : Nat) (a : List AVal) (k : Nat) (v : AVal) (s : Scan) : Scan :=
   match v with
-  | .const w => if w = 0 then scanCons pc s else ([pc], [k])
-  | _ => scanEnter pc k s
+  | .const w => if w = 0 then scanCons pc a s else ([(pc, a)], [k])
+  | _ => scanEnter pc a k s
 
-/-- The program counters of the nodes of a tree position and the entries it enters, walked as
+/-- The tree positions of the nodes of a tree position and the entries it enters, walked as
 `checkNode` walks them. -/
-def treeScan (es : List Entry) : Nat → List AVal → SFunc → List Nat × List Nat
+def treeScan (es : List Entry) : Nat → List AVal → SFunc → Scan
   | pc, a, .next n f =>
     match absNext n a with
-    | some a' => scanCons pc (treeScan es (pc + n.size) a' f)
-    | none => ([pc], [])
-  | pc, _, .last _ => ([pc], [])
-  | pc, a, .dest f => scanCons pc (treeScan es (pc + 1) a f)
+    | some a' => scanCons pc a (treeScan es (pc + n.size) a' f)
+    | none => ([(pc, a)], [])
+  | pc, a, .last _ => ([(pc, a)], [])
+  | pc, a, .dest f => scanCons pc a (treeScan es (pc + 1) a f)
   | pc, a, .branch f g =>
     match a with
-    | .const t :: v :: a' => scanBranch pc v (treeScan es (pc + 1) a' f) (treeScan es t.toNat a' g)
-    | _ => ([pc], [])
+    | .const t :: v :: a' =>
+      scanBranch pc a v (treeScan es (pc + 1) a' f) (treeScan es t.toNat a' g)
+    | _ => ([(pc, a)], [])
   | pc, a, .branchTo f k =>
     match a with
-    | _ :: v :: a' => scanBranchTo pc k v (treeScan es (pc + 1) a' f)
-    | _ => ([pc], [k])
-  | pc, _, .jump k => ([pc], [k])
+    | _ :: v :: a' => scanBranchTo pc a k v (treeScan es (pc + 1) a' f)
+    | _ => ([(pc, a)], [k])
+  | pc, a, .jump k => ([(pc, a)], [k])
   | pc, a, .callNext k f =>
     match a, es[k]? with
     | _ :: a', some e =>
@@ -114,48 +122,48 @@ def treeScan (es : List Entry) : Nat → List AVal → SFunc → List Nat × Lis
       | some i =>
         match a'[i]? with
         | some (.const r) =>
-          scanEnter pc k
+          scanEnter pc a k
             (treeScan es r.toNat (List.replicate e.rets .unk ++ a'.drop e.frame.length) f)
-        | _ => ([pc], [k])
-      | none => ([pc], [k])
-    | _, _ => ([pc], [k])
-  | pc, _, .ret => ([pc], [])
-  | pc, a, .pcAt _ f => scanCons pc (treeScan es (pc + 1) (.const pc.toU256 :: a) f)
-  | pc, _, .undefined => ([pc], [])
+        | _ => ([(pc, a)], [k])
+      | none => ([(pc, a)], [k])
+    | _, _ => ([(pc, a)], [k])
+  | pc, a, .ret => ([(pc, a)], [])
+  | pc, a, .pcAt _ f => scanCons pc a (treeScan es (pc + 1) (.const pc.toU256 :: a) f)
+  | pc, a, .undefined => ([(pc, a)], [])
 
 theorem treeScan_head (es : List Entry) (pc : Nat) (a : List AVal) (f : SFunc) :
-    pc ∈ (treeScan es pc a f).1 := by
+    (pc, a) ∈ (treeScan es pc a f).1 := by
   cases f <;> simp only [treeScan] <;> (repeat' split) <;>
     simp only [scanCons, scanEnter, scanJoin, scanBranch, scanBranchTo, List.mem_cons, true_or] <;>
     (repeat' split) <;> simp only [List.mem_cons, true_or]
 
-/-- Every program counter of the scan satisfies `Q`, and every entry it enters is in `K`. -/
-def ScanIn (Q : Nat → Prop) (K : List Nat) (s : List Nat × List Nat) : Prop :=
-  (∀ p ∈ s.1, Q p) ∧ ∀ k ∈ s.2, k ∈ K
+/-- Every tree position of the scan satisfies `Q`, and every entry it enters is in `K`. -/
+def ScanIn (Q : Nat → List AVal → Prop) (K : List Nat) (s : Scan) : Prop :=
+  (∀ pa ∈ s.1, Q pa.1 pa.2) ∧ ∀ k ∈ s.2, k ∈ K
 
-theorem ScanIn.head {Q : Nat → Prop} {K : List Nat} {es : List Entry} {pc : Nat} {a : List AVal}
-    {f : SFunc} (h : ScanIn Q K (treeScan es pc a f)) : Q pc :=
+theorem ScanIn.head {Q : Nat → List AVal → Prop} {K : List Nat} {es : List Entry} {pc : Nat}
+    {a : List AVal} {f : SFunc} (h : ScanIn Q K (treeScan es pc a f)) : Q pc a :=
   h.1 _ (treeScan_head es pc a f)
 
-theorem ScanIn.cons {Q : Nat → Prop} {K : List Nat} {pc : Nat} {s : List Nat × List Nat}
-    (h : ScanIn Q K (scanCons pc s)) : ScanIn Q K s :=
+theorem ScanIn.cons {Q : Nat → List AVal → Prop} {K : List Nat} {pc : Nat} {a : List AVal}
+    {s : Scan} (h : ScanIn Q K (scanCons pc a s)) : ScanIn Q K s :=
   ⟨fun p hp => h.1 p (List.mem_cons_of_mem _ hp), h.2⟩
 
-theorem ScanIn.enter {Q : Nat → Prop} {K : List Nat} {pc k : Nat} {s : List Nat × List Nat}
-    (h : ScanIn Q K (scanEnter pc k s)) : k ∈ K ∧ ScanIn Q K s :=
+theorem ScanIn.enter {Q : Nat → List AVal → Prop} {K : List Nat} {pc k : Nat} {a : List AVal}
+    {s : Scan} (h : ScanIn Q K (scanEnter pc a k s)) : k ∈ K ∧ ScanIn Q K s :=
   ⟨h.2 k List.mem_cons_self,
     ⟨fun p hp => h.1 p (List.mem_cons_of_mem _ hp), fun j hj => h.2 j (List.mem_cons_of_mem _ hj)⟩⟩
 
-theorem ScanIn.join {Q : Nat → Prop} {K : List Nat} {pc : Nat} {s t : List Nat × List Nat}
-    (h : ScanIn Q K (scanJoin pc s t)) : ScanIn Q K s ∧ ScanIn Q K t :=
+theorem ScanIn.join {Q : Nat → List AVal → Prop} {K : List Nat} {pc : Nat} {a : List AVal}
+    {s t : Scan} (h : ScanIn Q K (scanJoin pc a s t)) : ScanIn Q K s ∧ ScanIn Q K t :=
   ⟨⟨fun p hp => h.1 p (List.mem_cons_of_mem _ (List.mem_append_left _ hp)),
       fun j hj => h.2 j (List.mem_append_left _ hj)⟩,
     ⟨fun p hp => h.1 p (List.mem_cons_of_mem _ (List.mem_append_right _ hp)),
       fun j hj => h.2 j (List.mem_append_right _ hj)⟩⟩
 
-theorem ScanIn.branch_zero {Q : Nat → Prop} {K : List Nat} {ρ : U256} {pc : Nat} {v : AVal}
-    {s t : List Nat × List Nat} (hw : AVal.Matches ρ v 0) (h : ScanIn Q K (scanBranch pc v s t)) :
-    ScanIn Q K s := by
+theorem ScanIn.branch_zero {Q : Nat → List AVal → Prop} {K : List Nat} {ρ : U256} {pc : Nat}
+    {a : List AVal} {v : AVal} {s t : Scan} (hw : AVal.Matches ρ v 0)
+    (h : ScanIn Q K (scanBranch pc a v s t)) : ScanIn Q K s := by
   cases v with
   | const w =>
     simp only [AVal.Matches] at hw
@@ -165,9 +173,9 @@ theorem ScanIn.branch_zero {Q : Nat → Prop} {K : List Nat} {ρ : U256} {pc : N
   | ret => exact h.join.1
   | unk => exact h.join.1
 
-theorem ScanIn.branch_succ {Q : Nat → Prop} {K : List Nat} {ρ w : U256} {pc : Nat} {v : AVal}
-    {s t : List Nat × List Nat} (hw : AVal.Matches ρ v w) (hnz : w ≠ 0)
-    (h : ScanIn Q K (scanBranch pc v s t)) : ScanIn Q K t := by
+theorem ScanIn.branch_succ {Q : Nat → List AVal → Prop} {K : List Nat} {ρ w : U256} {pc : Nat}
+    {a : List AVal} {v : AVal} {s t : Scan} (hw : AVal.Matches ρ v w) (hnz : w ≠ 0)
+    (h : ScanIn Q K (scanBranch pc a v s t)) : ScanIn Q K t := by
   cases v with
   | const w' =>
     simp only [AVal.Matches] at hw
@@ -177,9 +185,9 @@ theorem ScanIn.branch_succ {Q : Nat → Prop} {K : List Nat} {ρ w : U256} {pc :
   | ret => exact h.join.2
   | unk => exact h.join.2
 
-theorem ScanIn.branchTo_zero {Q : Nat → Prop} {K : List Nat} {ρ : U256} {pc k : Nat} {v : AVal}
-    {s : List Nat × List Nat} (hw : AVal.Matches ρ v 0) (h : ScanIn Q K (scanBranchTo pc k v s)) :
-    ScanIn Q K s := by
+theorem ScanIn.branchTo_zero {Q : Nat → List AVal → Prop} {K : List Nat} {ρ : U256} {pc k : Nat}
+    {a : List AVal} {v : AVal} {s : Scan} (hw : AVal.Matches ρ v 0)
+    (h : ScanIn Q K (scanBranchTo pc a k v s)) : ScanIn Q K s := by
   cases v with
   | const w =>
     simp only [AVal.Matches] at hw
@@ -189,9 +197,9 @@ theorem ScanIn.branchTo_zero {Q : Nat → Prop} {K : List Nat} {ρ : U256} {pc k
   | ret => exact h.enter.2
   | unk => exact h.enter.2
 
-theorem ScanIn.branchTo_succ {Q : Nat → Prop} {K : List Nat} {ρ w : U256} {pc k : Nat} {v : AVal}
-    {s : List Nat × List Nat} (hw : AVal.Matches ρ v w) (hnz : w ≠ 0)
-    (h : ScanIn Q K (scanBranchTo pc k v s)) : k ∈ K := by
+theorem ScanIn.branchTo_succ {Q : Nat → List AVal → Prop} {K : List Nat} {ρ w : U256}
+    {pc k : Nat} {a : List AVal} {v : AVal} {s : Scan} (hw : AVal.Matches ρ v w) (hnz : w ≠ 0)
+    (h : ScanIn Q K (scanBranchTo pc a k v s)) : k ∈ K := by
   cases v with
   | const w' =>
     simp only [AVal.Matches] at hw
@@ -202,32 +210,44 @@ theorem ScanIn.branchTo_succ {Q : Nat → Prop} {K : List Nat} {ρ w : U256} {pc
   | unk => exact h.enter.1
 
 /-- Every entry of `K` has a scan in `Q`/`K`: the closure the entries of `K` reach is `K`. -/
-def ScanClosed (c : Cert) (Q : Nat → Prop) (K : List Nat) : Prop :=
+def ScanClosed (c : Cert) (Q : Nat → List AVal → Prop) (K : List Nat) : Prop :=
   ∀ k ∈ K, ∀ (e : Entry) (g : SFunc), c.entries[k]? = some e → c.prog[k]? = some g →
     ScanIn Q K (treeScan c.entries e.pc e.frame g)
 
 /-- `ScanIn` for a decidable `Q`, by evaluation. -/
-def scanInB (q : Nat → Bool) (K : List Nat) (s : List Nat × List Nat) : Bool :=
-  s.1.all q && s.2.all fun k => decide (k ∈ K)
+def scanInB (q : Nat → List AVal → Bool) (K : List Nat) (s : Scan) : Bool :=
+  s.1.all (fun pa => q pa.1 pa.2) && s.2.all fun k => decide (k ∈ K)
 
-theorem scanIn_of_scanInB {q : Nat → Bool} {K : List Nat} {s : List Nat × List Nat}
-    (h : scanInB q K s = true) : ScanIn (fun p => q p = true) K s := by
+theorem scanIn_of_scanInB {q : Nat → List AVal → Bool} {K : List Nat} {s : Scan}
+    (h : scanInB q K s = true) : ScanIn (fun p a => q p a = true) K s := by
   simp only [scanInB, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1, h.2⟩
 
 /-- `ScanClosed` for a decidable `Q`, by evaluation. -/
-def scanClosedB (c : Cert) (q : Nat → Bool) (K : List Nat) : Bool :=
+def scanClosedB (c : Cert) (q : Nat → List AVal → Bool) (K : List Nat) : Bool :=
   K.all fun k =>
     match c.entries[k]?, c.prog[k]? with
     | some e, some g => scanInB q K (treeScan c.entries e.pc e.frame g)
     | _, _ => true
 
-theorem scanClosed_of_scanClosedB {c : Cert} {q : Nat → Bool} {K : List Nat}
-    (h : scanClosedB c q K = true) : ScanClosed c (fun p => q p = true) K := by
+theorem scanClosed_of_scanClosedB {c : Cert} {q : Nat → List AVal → Bool} {K : List Nat}
+    (h : scanClosedB c q K = true) : ScanClosed c (fun p a => q p a = true) K := by
   intro k hk e g he hg
   have hk' := List.all_eq_true.mp h k hk
   simp only [he, hg] at hk'
   exact scanIn_of_scanInB hk'
+
+/-- **A node in `Q`**: its program counter and a frame matching its stack (over some base, with
+some return address) satisfy `Q`. -/
+def NodeIn (Q : Nat → List AVal → Prop) (x : Frame.Run.Node) : Prop :=
+  ∃ (a : List AVal) (ρ : U256) (S base : List U256),
+    Q x.start.pc a ∧ x.start.state.stack = S ++ base ∧ FrameMatches ρ a S
+
+/-- A node in a pc-only `Q`. -/
+theorem NodeIn.pc {Q : Nat → Prop} {x : Frame.Run.Node} (h : NodeIn (fun p _ => Q p) x) :
+    Q x.start.pc := by
+  obtain ⟨_, _, _, _, hq, _⟩ := h
+  exact hq
 
 /-! ### Node-level steps -/
 
@@ -331,31 +351,31 @@ theorem spine_context_of_mem {x y : Frame.Run.Node} (h : x ∈ Frame.Run.spine y
 /-- The claim `prefix_scan` proves of a node: from a checked tree position matching the node's
 stack, with its scan in `Q`/`K`, every spine node is in `Q`, or the current function returns at a
 spine node `mid` (at `ρ`, leaving `m` words over `base`) and every node before it is in `Q`. -/
-def PrefixScanClaim (code : ByteArray) (c : Cert) (Q : Nat → Prop) (K : List Nat)
+def PrefixScanClaim (code : ByteArray) (c : Cert) (Q : Nat → List AVal → Prop) (K : List Nat)
     (nd : Frame.Run.Node) : Prop :=
   nd.start.context.code = code →
   ∀ (m : Nat) (a : List AVal) (f : SFunc) (ρ : U256) (S base : List U256),
     checkNode code c.entries m nd.start.pc a f = true →
     nd.start.state.stack = S ++ base → FrameMatches ρ a S →
     ScanIn Q K (treeScan c.entries nd.start.pc a f) →
-    (∀ x ∈ Frame.Run.spine nd.run, Q x.start.pc) ∨
+    (∀ x ∈ Frame.Run.spine nd.run, NodeIn Q x) ∨
     (AVal.ret ∈ a ∧ ∃ mid ∈ Frame.Run.spine nd.run, mid.start.pc = ρ.toNat ∧
       (∃ S', mid.start.state.stack = S' ++ base ∧ S'.length = m) ∧
-      ∀ x ∈ Frame.Run.spine nd.run, Q x.start.pc ∨ x ∈ Frame.Run.spine mid.run)
+      ∀ x ∈ Frame.Run.spine nd.run, NodeIn Q x ∨ x ∈ Frame.Run.spine mid.run)
 
 /-- One node in front of a claim's conclusion. -/
-private theorem claim_cons {Q : Nat → Prop} {ρ : U256} {base : List U256} {m : Nat}
+private theorem claim_cons {Q : Nat → List AVal → Prop} {ρ : U256} {base : List U256} {m : Nat}
     {nd nx : Frame.Run.Node} {a a' : List AVal}
-    (hsp : Frame.Run.spine nd.run = nd :: Frame.Run.spine nx.run) (hQ : Q nd.start.pc)
+    (hsp : Frame.Run.spine nd.run = nd :: Frame.Run.spine nx.run) (hQ : NodeIn Q nd)
     (hret : AVal.ret ∈ a' → AVal.ret ∈ a)
-    (h : (∀ x ∈ Frame.Run.spine nx.run, Q x.start.pc) ∨
+    (h : (∀ x ∈ Frame.Run.spine nx.run, NodeIn Q x) ∨
       (AVal.ret ∈ a' ∧ ∃ mid ∈ Frame.Run.spine nx.run, mid.start.pc = ρ.toNat ∧
         (∃ S', mid.start.state.stack = S' ++ base ∧ S'.length = m) ∧
-        ∀ x ∈ Frame.Run.spine nx.run, Q x.start.pc ∨ x ∈ Frame.Run.spine mid.run)) :
-    (∀ x ∈ Frame.Run.spine nd.run, Q x.start.pc) ∨
+        ∀ x ∈ Frame.Run.spine nx.run, NodeIn Q x ∨ x ∈ Frame.Run.spine mid.run)) :
+    (∀ x ∈ Frame.Run.spine nd.run, NodeIn Q x) ∨
       (AVal.ret ∈ a ∧ ∃ mid ∈ Frame.Run.spine nd.run, mid.start.pc = ρ.toNat ∧
         (∃ S', mid.start.state.stack = S' ++ base ∧ S'.length = m) ∧
-        ∀ x ∈ Frame.Run.spine nd.run, Q x.start.pc ∨ x ∈ Frame.Run.spine mid.run) := by
+        ∀ x ∈ Frame.Run.spine nd.run, NodeIn Q x ∨ x ∈ Frame.Run.spine mid.run) := by
   rw [hsp]
   rcases h with h | ⟨hr, mid, hmid, hP, hS, hcov⟩
   · left
@@ -413,14 +433,14 @@ private theorem taken_succ {ρ w : U256} {v : AVal} {b : Bool} (hw : AVal.Matche
 /-- **The prefix lemma.** For a checked certificate and a closed `(Q, K)`, every node of any run
 (finished, reverted, halted or faulted) that starts at a checked tree position matching its stack,
 with its scan in `Q`/`K`, satisfies `PrefixScanClaim`. -/
-theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → Prop} {K : List Nat}
+theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Prop} {K : List Nat}
     (hc : Cert.Checked code c) (hK : ScanClosed c Q K) :
     ∀ (N : Nat) (nd : Frame.Run.Node), (Frame.Run.spine nd.run).length < N →
       PrefixScanClaim code c Q K nd
   | 0, _, hN => absurd hN (Nat.not_lt_zero _)
   | N + 1, nd, hN => by
     intro hcode m a f ρ S base hcheck hs hm hscan
-    have hQ : Q nd.start.pc := hscan.head
+    have hQ : NodeIn Q nd := ⟨a, ρ, S, base, hscan.head, hs, hm⟩
     rcases hpn : nd.parentNext with _ | nx
     · left
       rw [spine_of_parentNext_none hpn]
@@ -450,7 +470,7 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → Prop} {K : List N
           absNext_sound (fun x _ => messageStackLaw_all _ x) ha hm hs hrun
         have hsub : ScanIn Q K (treeScan c.entries nx.start.pc a' f) := by
           have he : treeScan c.entries nd.start.pc a (.next n f) =
-              scanCons nd.start.pc (treeScan c.entries (nd.start.pc + n.size) a' f) := by
+              scanCons nd.start.pc a (treeScan c.entries (nd.start.pc + n.size) a' f) := by
             simp only [treeScan, ha]
           rw [he] at hscan
           rw [hpc]
@@ -475,7 +495,7 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → Prop} {K : List N
       have hpc0 : nx.start.pc = nd.start.pc + 1 := by rw [← hpc', hpc]
       have hsub : ScanIn Q K (treeScan c.entries nx.start.pc a f) := by
         have he : treeScan c.entries nd.start.pc a (.dest f) =
-            scanCons nd.start.pc (treeScan c.entries (nd.start.pc + 1) a f) := by
+            scanCons nd.start.pc a (treeScan c.entries (nd.start.pc + 1) a f) := by
           simp only [treeScan]
         rw [he] at hscan
         rw [hpc0]
@@ -763,7 +783,7 @@ theorem prefix_scan {code : ByteArray} {c : Cert} {Q : Nat → Prop} {K : List N
       have hpc0 : nx.start.pc = nd.start.pc + 1 := hpc
       have hsub : ScanIn Q K (treeScan c.entries nx.start.pc (.const nd.start.pc.toU256 :: a) f) := by
         have he : treeScan c.entries nd.start.pc a (.pcAt p f) =
-            scanCons nd.start.pc
+            scanCons nd.start.pc a
               (treeScan c.entries (nd.start.pc + 1) (.const nd.start.pc.toU256 :: a) f) := by
           simp only [treeScan]
         rw [he] at hscan
@@ -864,13 +884,13 @@ theorem spine_reverse_find? {F nd : Frame.Run.Node} {p : Frame.Run.Node → Bool
 /-- **Every node of a run from an entry whose frame holds no `.ret`** runs at a program counter in
 `Q`, for a closed `(Q, K)` with the entry in `K`: the function never returns, so its closure covers
 the whole spine, whatever the run's exit. -/
-theorem entry_spine_scan {code : ByteArray} {c : Cert} {Q : Nat → Prop} {K : List Nat}
+theorem entry_spine_scan {code : ByteArray} {c : Cert} {Q : Nat → List AVal → Prop} {K : List Nat}
     (hc : Cert.Checked code c) (hK : ScanClosed c Q K) {k : Nat} {e : Entry} {g : SFunc}
     (hk : k ∈ K) (he : c.entries[k]? = some e) (hg : c.prog[k]? = some g)
     (hnr : AVal.ret ∉ e.frame) {nd : Frame.Run.Node} (hcode : nd.start.context.code = code)
     (hpc : nd.start.pc = e.pc) {ρ : U256} {S base : List U256}
     (hs : nd.start.state.stack = S ++ base) (hm : FrameMatches ρ e.frame S) :
-    ∀ x ∈ Frame.Run.spine nd.run, Q x.start.pc := by
+    ∀ x ∈ Frame.Run.spine nd.run, NodeIn Q x := by
   have hcg := hc k e g he hg
   have hsg := hK k hk e g he hg
   rw [← hpc] at hcg hsg
@@ -882,9 +902,9 @@ theorem entry_spine_scan {code : ByteArray} {c : Cert} {Q : Nat → Prop} {K : L
 /-- **Every node of a frame entered at pc `0`** runs at a program counter in `Q`, for a closed
 `(Q, K)` with entry `0` in `K`, whatever the run's exit. -/
 theorem frame_spine_scan {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
-    {Q : Nat → Prop} {K : List Nat} (hK : ScanClosed c Q K) (h0 : 0 ∈ K) {F : Frame.Run.Node}
-    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0) :
-    ∀ x ∈ Frame.Run.spine F.run, Q x.start.pc := by
+    {Q : Nat → List AVal → Prop} {K : List Nat} (hK : ScanClosed c Q K) (h0 : 0 ∈ K)
+    {F : Frame.Run.Node} (hcode : F.start.context.code = code) (hpc : F.start.pc = 0) :
+    ∀ x ∈ Frame.Run.spine F.run, NodeIn Q x := by
   match c, hc, hK with
   | (e, f) :: rest, hc, hK =>
     have hhead : e.pc = 0 ∧ e.frame = [] := by

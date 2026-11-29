@@ -37,10 +37,10 @@ theorem prog22 : cert.prog[22]? = some t_1857_c22 := rfl
 /-- The entries the tail of `t_1857_c22` reaches: `_accountPoolBalanceDelta` and its callees. -/
 def postEntries : List Nat := [157, 129, 193, 173]
 
-theorem postClosed : scanClosedB cert (· != 0x1857) postEntries = true := by decide +kernel
+theorem postClosed : scanClosedB cert (fun p _ => p != 0x1857) postEntries = true := by decide +kernel
 
 theorem postStart :
-    scanInB (· != 0x1857) postEntries (treeScan cert.entries (0x1857 + 1) frame22 tail22) = true := by
+    scanInB (fun p _ => p != 0x1857) postEntries (treeScan cert.entries (0x1857 + 1) frame22 tail22) = true := by
   decide +kernel
 
 /-- **The caller's posting site is visited once**: in any run entered at `0x1857` with a stack that
@@ -73,7 +73,7 @@ theorem callerPost_visited_once {nd : Frame.Run.Node} (hcode : nd.start.context.
     have hall : ∀ x ∈ Frame.Run.spine nx.run, (x.start.pc != 0x1857) = true := by
       rcases prefix_scan hc hK _ nx (Nat.lt_succ_self _) hcode' 0 frame22 tail22 ρ S base hrest hs'
         hm hscan with h | ⟨hret, -⟩
-      · exact h
+      · exact fun x hx => NodeIn.pc (Q := fun p => (p != 0x1857) = true) (h x hx)
       · exact absurd hret (by decide)
     rw [spine_of_parentNext_some hpn]
     intro x hx hne
