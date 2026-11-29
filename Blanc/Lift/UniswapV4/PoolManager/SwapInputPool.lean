@@ -986,19 +986,18 @@ theorem LowerTickWriteAt.values {F n : Frame.Run.Node} {pool : V4.PoolKey} {p : 
   exact ⟨sum, h.netAdd⟩
 
 private theorem lowerTick_net_store {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World}
-    {M : Memory} {slot packed gross delta : U256} {rest : List U256} {ks : List U256} {x : U256}
+    {M : Memory} {slot packed gross delta : U256} {rest : List U256} {ks : List U256} {pool : V4.PoolKey}
+    {x flip u params pid buf off len upper : U256}
     (hs : SFunc.RunSpine cert nd t_1b70_c26 none) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = x :: packed :: Bytes.toU256 [0x1b,0x7e] :: slot :: gross.and mask128W :: rest)
+    (hst : nd.start.state.stack = x :: packed :: Bytes.toU256 [0x1b,0x7e] :: slot :: gross.and mask128W :: flip ::
+      (liftBase pool + 4) :: u :: params :: pid :: buf :: off :: len :: upper :: delta :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
-    (atDelta : rest[9]? = some delta) (valid : Blanc.CL.InI 128 delta.toInt) (allowed : slot ∈ ks)
+    (upperLo : -(2 : Int)^23 ≤ upper.toInt) (upperHi : upper.toInt < 2^23) (valid : Blanc.CL.InI 128 delta.toInt) (allowed : slot ∈ ks)
     (k : ∀ nx (net : U256), nx.start.context = ctx → nx.start.state.memory.ByteEq M →
       net.toInt = (packed.arithmeticShiftRight 128).toInt + delta.toInt → Blanc.CL.InI 128 net.toInt →
       sget nx.start.state.world ctx.recipient slot = ((gross.and mask128W).or (net <<< 128)) →
-      WorldKeeps ctx.recipient ks W nx.start.state.world → SwapInputWalk F m G nx none) : SwapInputWalk F m G nd none := by
+      WorldKeeps ctx.recipient ks W nx.start.state.world → V4.tickPre pool upper.toInt ∈ V4.Proof.segPreN F m → SwapInputWalk F m G nx none) : SwapInputWalk F m G nd none := by
   dsimp only [t_1b70_c26] at hs
-  step_spine_all
-  apply cpsStep_dup (v := delta) hs hc hst atDelta hm hw
-  intro nx hs hc hst hm hw
   step_spine_all
   try norm_stack hst
   let old := packed.arithmeticShiftRight 128
@@ -1016,11 +1015,36 @@ private theorem lowerTick_net_store {F m nd : Frame.Run.Node} {G : Prop} {ctx : 
   step_spine_all
   try norm_stack hst
   refine liquidity_store (F := F) (m := m) (G := G) hs hc hst hm hw allowed ?_
-  intro nx _ cx _ mem stored keeps
+  intro nx run cx stack mem stored keeps pre loc ahead boundary
+  have hash : SpineHist (NodeOb.hashedBefore (V4.tickPre pool upper.toInt)) [] nx := by
+    have hs := run
+    have hc := cx
+    have hst := stack
+    have hm := mem
+    apply SpineSegH.spineHist (Q := fun _ _ => False)
+    step_h_nom_all
+    refine cpsH_mstore_opaque hs hc hst hm fun nx m1 hs hc hst hm _ => ?_
+    step_h_nom_all
+    refine cpsH_mstore_opaque hs hc hst hm fun nx m2 hs hc hst hm _ => ?_
+    step_h_nom_all
+    refine cpsH_mstore_opaque hs hc hst hm fun nx m3 hs hc hst hm first => ?_
+    step_h_nom_all
+    refine cpsH_mstore_opaque hs hc hst hm fun nx m4 hs hc hst hm second => ?_
+    step_h_nom_all
+    apply cpsH_keccak256 hs hc hst hm
+    intro nx hs hc hst hm
+    apply SpineSegH.hashedBefore_of_mem
+    rw [scratch_pair_bytes first second]
+    apply List.mem_singleton.mpr
+    have signed : (Bytes.toU256 [2]).signextend upper = wordOfInt upper.toInt := by
+      conv_lhs => rw [eq_wordOfInt (x := upper) rfl]
+      exact signextend_two_wordOfInt upperLo upperHi
+    rw [← tickPreAt_liftBase, tickPreAt, mapPre, wordOf_toNat, signed]
   exact k _ net cx mem addition fits stored keeps
+    (observedHash_mem_segment hash (pre.suffix.subset (spine_self_mem nx)) ahead boundary) pre loc ahead boundary
 
-/-- A public nonzero update writes the packed lower tick with the checked gross and net liquidity. -/
-theorem manager_modifyLiquidity_lower_write {F m : Frame.Run.Node}
+/-- The nonzero path writes the checked lower tick and observes the upper tick's preimage before the boundary. -/
+theorem manager_modifyLiquidity_nonzero_ticks {F m : Frame.Run.Node}
     (frame : V4.Proof.ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : V4.Proof.FrameSized F)
     (entry : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
     (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true)
@@ -1029,11 +1053,16 @@ theorem manager_modifyLiquidity_lower_write {F m : Frame.Run.Node}
     (change : (liquidityInputParams F.start.context.calldata).liquidityDelta ≠ 0) :
     let key := V4.Proof.frameKey F
     let p := liquidityInputParams F.start.context.calldata
-    V4.tickPre key p.tickLower.toInt ∈ V4.Proof.segPreN F m ∧ ∃ nx gross net, LowerTickWriteAt F nx key p gross net := by
+    V4.tickPre key p.tickLower.toInt ∈ V4.Proof.segPreN F m ∧ V4.tickPre key p.tickUpper.toInt ∈ V4.Proof.segPreN F m ∧
+      ∃ nx gross net, LowerTickWriteAt F nx key p gross net := by
   intro key p
   obtain ⟨observed, nd, gross, off, len, atGross⟩ := manager_modifyLiquidity_lower_gross frame finish sized entry member bound skip change
   refine ⟨observed, ?_⟩
-  let G := ∃ nx gross net, LowerTickWriteAt F nx key p gross net
+  obtain ⟨_, _, _, _, low, order, high, _⟩ := manager_modifyLiquidity_position_withoutBefore frame finish sized entry member bound skip
+  change -(887272 : Int) ≤ p.tickLower.toInt at low
+  change p.tickLower.toInt < p.tickUpper.toInt at order
+  change p.tickUpper.toInt ≤ 887272 at high
+  let G := V4.tickPre key p.tickUpper.toInt ∈ V4.Proof.segPreN F m ∧ ∃ nx gross net, LowerTickWriteAt F nx key p gross net
   have hs := atGross.run
   have hc := atGross.context
   have hst := atGross.stack
@@ -1055,12 +1084,12 @@ theorem manager_modifyLiquidity_lower_write {F m : Frame.Run.Node}
       (hst : n.start.state.stack = x :: args) (hm : n.start.state.memory.ByteEq nd.start.state.memory)
       (hw : n.start.state.world = W) (prior : WorldKeeps V4.manager ks F.start.state.world W) :
       SwapInputWalk F m G n none := by
-    refine lowerTick_net_store hs hc hst hm hw (delta := p.liquidityDelta) rfl atGross.amountFits
+    refine lowerTick_net_store (pool := key) hs hc hst hm hw (by omega) (by omega) atGross.amountFits
       (ks := ks) (List.mem_cons_self ..) ?_
-    intro nx net cx mem netSum netFits word footprint pre _ _ _
+    intro nx net cx mem netSum netFits word footprint upperHash pre _ _ _
     rw [manager] at word footprint
     rw [oldNet] at netSum
-    exact ⟨nx, gross, net, pre, cx, atGross.add, netSum, netFits, word, liquidityKeeps_trans prior footprint⟩
+    exact ⟨upperHash, nx, gross, net, pre, cx, atGross.add, netSum, netFits, word, liquidityKeeps_trans prior footprint⟩
   have joinAt {n : Frame.Run.Node} {W : World}
       (hs : SFunc.RunSpine cert n t_1dff_c30 none) (hc : n.start.context = F.start.context)
       (hst : n.start.state.stack = args) (hm : n.start.state.memory.ByteEq nd.start.state.memory)
@@ -1097,5 +1126,36 @@ theorem manager_modifyLiquidity_lower_write {F m : Frame.Run.Node}
         exact cpsStep_jump (f := t_1dff_c30) rfl hs hc hst hm hw
           (fun _ r c s mem w => joinAt r c s mem w (liquidityKeeps_trans first second))
   exact go atGross.path atGross.path.suffix (atGross.path.boundary member bound) bound
+
+/-- A public nonzero update writes the packed lower tick with the checked gross and net liquidity. -/
+theorem manager_modifyLiquidity_lower_write {F m : Frame.Run.Node}
+    (frame : V4.Proof.ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : V4.Proof.FrameSized F)
+    (entry : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
+    (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true)
+    (skip : (V4.Proof.frameKey F).hooks = F.start.context.caller ∨ (calldataWord F.start.context.calldata 132).and
+      (liquidityBeforeFlag (liquidityInputParams F.start.context.calldata).liquidityDelta) = 0)
+    (change : (liquidityInputParams F.start.context.calldata).liquidityDelta ≠ 0) :
+    let key := V4.Proof.frameKey F
+    let p := liquidityInputParams F.start.context.calldata
+    V4.tickPre key p.tickLower.toInt ∈ V4.Proof.segPreN F m ∧ ∃ nx gross net, LowerTickWriteAt F nx key p gross net := by
+  obtain ⟨lower, _, written⟩ := manager_modifyLiquidity_nonzero_ticks frame finish sized entry member bound skip change
+  exact ⟨lower, written⟩
+
+/-- The public position body observes both tick preimages for every liquidity delta. -/
+theorem manager_modifyLiquidity_tick_preimages {F m : Frame.Run.Node}
+    (frame : V4.Proof.ManagerFrame F) (finish : Frame.rawFinished F.exit = true) (sized : V4.Proof.FrameSized F)
+    (entry : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda)
+    (member : m ∈ Frame.Run.spine F.run) (bound : (IsCallNode m || IsFinishNode m) = true)
+    (skip : (V4.Proof.frameKey F).hooks = F.start.context.caller ∨ (calldataWord F.start.context.calldata 132).and
+      (liquidityBeforeFlag (liquidityInputParams F.start.context.calldata).liquidityDelta) = 0) :
+    let key := V4.Proof.frameKey F
+    let p := liquidityInputParams F.start.context.calldata
+    V4.tickPre key p.tickLower.toInt ∈ V4.Proof.segPreN F m ∧
+      V4.tickPre key p.tickUpper.toInt ∈ V4.Proof.segPreN F m := by
+  by_cases zero : (liquidityInputParams F.start.context.calldata).liquidityDelta = 0
+  · obtain ⟨_, _, lower, upper, _⟩ := manager_modifyLiquidity_tick_lookup frame finish sized entry member bound skip
+    exact ⟨lower, upper zero⟩
+  · obtain ⟨lower, upper, _⟩ := manager_modifyLiquidity_nonzero_ticks frame finish sized entry member bound skip zero
+    exact ⟨lower, upper⟩
 
 end Blanc.Lift.UniswapV4.PoolManager
