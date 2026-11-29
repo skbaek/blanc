@@ -16,7 +16,7 @@ private theorem feeConfig_runsAs_recipient {ctx : CallContext} (h : RunsAs manag
   unfold RunsAs at h
   exact beq_iff_eq.mp h
 
-private theorem calldataSelector_eq_of_managerSelectorWord {ctx : CallContext} {n : Nat}
+theorem calldataSelector_eq_of_managerSelectorWord {ctx : CallContext} {n : Nat}
     (hn : n < 2 ^ 32) (h : managerSelectorWord ctx = Nat.toU256 n) :
     calldataSelector ctx.calldata = n := by
   have hlt : calldataSelector ctx.calldata < 2 ^ 32 := by

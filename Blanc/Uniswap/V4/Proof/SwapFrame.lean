@@ -133,6 +133,13 @@ theorem SwapKept.others (kept : SwapKept T key cur W W') (apart : PreApart (T ++
   · exact kept.word apart m (lane_unwritten apart pool poolK (preBase_positionPre (posOf k p)) (by decide)
       (Or.inr (by decide))) width
 
+/-- Every other hashed pool keeps its stored price. -/
+theorem SwapKept.sqrtPrice_other (kept : SwapKept T key cur W W') (apart : PreApart (T ++ constantPres))
+    (pool : poolPre key ∈ T) {k : PoolKey} (listed : poolPre k ∈ T) (ne : poolPre k ≠ poolPre key) :
+    sqrtPrice W' k = sqrtPrice W k := by
+  unfold sqrtPrice slot0 poolBase
+  rw [kept.word apart listed (otherPool_unwritten apart pool ne) (by decide)]
+
 /-- Every touched holder's hashed claim is kept. -/
 theorem SwapKept.claim (kept : SwapKept T key cur W W') (apart : PreApart (T ++ constantPres))
     (pool : poolPre key ∈ T) (c h : Address) (holder : h ∈ claimHoldersOf T) (listed : claimOuterPre h c ∈ T) :
@@ -274,7 +281,7 @@ def swapPending (key : PoolKey) (res : Blanc.CL.SwapResult) (c : Address) : Int 
   | none => 0
 
 /-- Replacing one pool's model pool moves the potential sum by that pool's term. -/
-private theorem potentialSum_replace {T : List Bytes} {G G' : Ghost} {key : PoolKey} (listed : key ∈ poolKeysOf T)
+theorem potentialSum_replace {T : List Bytes} {G G' : Ghost} {key : PoolKey} (listed : key ∈ poolKeysOf T)
     (others : ∀ k, k ≠ key → G' k = G k) (f : PoolKey → Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW → ℚ) :
     ((poolKeysOf T).map fun k => f k (G' k)).sum =
       ((poolKeysOf T).map fun k => f k (G k)).sum + (f key (G' key) - f key (G key)) := by
