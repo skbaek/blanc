@@ -36,8 +36,11 @@ theorem RuleBook.Applies.poolRules {B : RuleBook} {pts : List Point} {p q : Nat}
 
 private theorem RuleBook.managerCallOfActor {B : RuleBook} {pts : List Point} {p q : Nat}
     (facts : B.CallFacts pts p q) (scanFacts : B.ScanFacts pts p q)
-    (t : RuleBook.Arrival pts p q) (actor : B.Actor pts (B.scan pts p t.index manager) t.before manager) :
-    ∃ role, B.ManagerCall pts (B.scan pts p t.index manager) role := by
+    (t : RuleBook.Arrival pts p q) (restored : t.after.restored = false)
+    (actor : B.Actor pts (B.scan pts p t.index manager) t.before manager) :
+    (∃ role, B.ManagerCall pts (B.scan pts p t.index manager) role) ∨
+      (B.token.balance t.before.world manager ≤ B.token.balance t.after.world manager ∧
+        ∀ spender, B.allowance t.after.world manager spender ≤ B.allowance t.before.world manager spender) := by
   rcases actor with ⟨e, enters, inner, caller⟩ | ⟨_, root, rootAt, _, caller⟩
   · have mem : e ∈ (B.scan pts p t.index manager).stack := by
       obtain ⟨inner, outer, eq, _⟩ := inner
@@ -46,8 +49,9 @@ private theorem RuleBook.managerCallOfActor {B : RuleBook} {pts : List Point} {p
     obtain ⟨hp, hlt, v, call, ctx⟩ := scanFacts.managerSite t e mem caller.symm
     have hq := t.throughEnd
     have recipient : v.node.start.context.recipient = manager := ctx ▸ caller.symm
-    obtain ⟨role, classified⟩ := facts.classifies e.site v e.sp hp (by omega) call recipient
-    exact ⟨role, e, v, enters, inner, call, ctx, classified⟩
+    rcases facts.classifies e.site v e.sp hp (by omega) call recipient with ⟨role, classified⟩ | static
+    · exact .inl ⟨role, e, v, enters, inner, call, ctx, classified⟩
+    · exact .inr (scanFacts.staticQuiet t e restored enters inner static)
   · have hp := t.afterStart
     have hq := t.throughEnd
     exact False.elim (facts.noRootCaller (t.index - 1) t.before root (by omega) (by omega)
@@ -75,8 +79,9 @@ private theorem RuleBook.noApprovalAt {B : RuleBook} {pts : List Point} {p q : N
         have growth : B.allowance before.world manager spender < B.allowance pt.world manager spender := by
           omega
         have actorAt := rules.approveBy t spender restored growth
-        obtain ⟨role, roleAt⟩ := B.managerCallOfActor facts scanFacts t actorAt
-        exact (Nat.not_le_of_lt growth) (rules.noAllowRaise t role spender restored roleAt)
+        rcases B.managerCallOfActor facts scanFacts t restored actorAt with ⟨role, roleAt⟩ | ⟨-, quiet⟩
+        · exact (Nat.not_le_of_lt growth) (rules.noAllowRaise t role spender restored roleAt)
+        · exact (Nat.not_le_of_lt growth) (quiet spender)
       · obtain ⟨k, earlier, hk, hkj, earlierAt, eq⟩ := scanFacts.rollback t restored
         rw [eq spender]
         exact ih k hkj earlier hk (Nat.le_trans (Nat.le_of_lt hkj) t.throughEnd) earlierAt
@@ -105,12 +110,13 @@ theorem RuleBook.PoolRules.givesHonest {B : RuleBook} {pts : List Point} {p q : 
     subst w
     obtain ⟨actor, actorAt, allowed⟩ := rules.debitBy t restored fall
     rcases allowed with rfl | approved
-    · obtain ⟨role, roleAt⟩ := B.managerCallOfActor facts scanFacts t actorAt
-      cases transfer : role.isTransfer
-      · exact False.elim ((Nat.not_le_of_lt fall) (rules.othersSafe t role restored roleAt transfer))
-      · rcases scanFacts.transfer t role restored roleAt transfer with ⟨remaining, left⟩ | safe
-        · exact ⟨remaining, left, rules.transferMost t remaining restored left⟩
-        · exact False.elim ((Nat.not_le_of_lt fall) safe)
+    · rcases B.managerCallOfActor facts scanFacts t restored actorAt with ⟨role, roleAt⟩ | ⟨quiet, -⟩
+      · cases transfer : role.isTransfer
+        · exact False.elim ((Nat.not_le_of_lt fall) (rules.othersSafe t role restored roleAt transfer))
+        · rcases scanFacts.transfer t role restored roleAt transfer with ⟨remaining, left⟩ | safe
+          · exact ⟨remaining, left, rules.transferMost t remaining restored left⟩
+          · exact False.elim ((Nat.not_le_of_lt fall) safe)
+      · exact False.elim ((Nat.not_le_of_lt fall) quiet)
     · have zero := B.noApprovalAt rules facts scanFacts actor (j - 1) before (by omega) (by omega)
         t.priorPoint
       exact False.elim ((Nat.ne_of_gt approved) zero)

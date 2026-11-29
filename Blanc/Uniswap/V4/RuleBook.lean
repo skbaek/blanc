@@ -188,10 +188,14 @@ structure RuleBook.Applies (B : RuleBook) (pts : List Point) (p q : Nat) : Prop 
   noApproval : ∀ spender, B.allowance (worldAt pts p) manager spender = 0
   noRecovery : ∀ k v sp, p ≤ k → k < q → CallAt pts k v sp → ¬ B.Recovers v sp manager
 
-/-- The deployed manager’s outgoing calls and the absence of transactions sent from it. -/
+/-- The deployed manager’s outgoing calls and the absence of transactions sent from it. Every
+message a manager frame spawns is classified or is static: a static invocation writes no storage
+(`ScanFacts.staticQuiet`), so it needs no role. A static frame's calls are all static, and an
+unlocked `take` of zero sends its token transfer from such a frame. -/
 structure RuleBook.CallFacts (_B : RuleBook) (pts : List Point) (p q : Nat) : Prop where
   classifies : ∀ k v sp, p ≤ k → k < q → CallAt pts k v sp →
-    v.node.start.context.recipient = manager → ∃ role : Sent, role.Matches v sp
+    v.node.start.context.recipient = manager →
+      (∃ role : Sent, role.Matches v sp) ∨ sp.child.message.context.isStatic = true
   noRootCaller : ∀ k pt ctx, p ≤ k → k < q → pts[k]? = some pt →
     pt.openFrames.getLast? = some ctx → ctx.caller ≠ manager
 
@@ -209,7 +213,7 @@ def RuleBook.HonestSpan (B : RuleBook) (pts : List Point) (p q : Nat) : Prop :=
 /-- Execution facts used by the bridge. Call provenance connects the scan to the
 classified bytecode sites. A rollback returns the allowance reader to a previous world in
 the span. A transfer is either tracked by the F4 scan or has no balance fall, an arm needed
-when the currency address is the manager itself. -/
+when the currency address is the manager itself. A static invocation changes neither reader. -/
 structure RuleBook.ScanFacts (B : RuleBook) (pts : List Point) (p q : Nat) : Prop where
   managerSite : ∀ (t : Arrival pts p q) e, e ∈ (B.scan pts p t.index manager).stack →
     e.siteCtx.recipient = manager → p ≤ e.site ∧ e.site < t.index ∧
@@ -221,6 +225,13 @@ structure RuleBook.ScanFacts (B : RuleBook) (pts : List Point) (p q : Nat) : Pro
     B.ManagerCall pts (B.scan pts p t.index manager) role → role.isTransfer = true →
     (∃ remaining, innermostAllow (B.scan pts p t.index manager).stack = some remaining) ∨
       B.token.balance t.before.world manager ≤ B.token.balance t.after.world manager
+  /-- While a static token invocation is the innermost open token entry, a transition that is
+  not an undoing neither lowers the manager's balance nor raises an allowance it granted. -/
+  staticQuiet : ∀ (t : Arrival pts p q) e, t.after.restored = false →
+    B.EntersToken pts e → B.InnerCall pts (B.scan pts p t.index manager) e →
+    e.sp.child.message.context.isStatic = true →
+    B.token.balance t.before.world manager ≤ B.token.balance t.after.world manager ∧
+      ∀ spender, B.allowance t.after.world manager spender ≤ B.allowance t.before.world manager spender
 
 /-- The remaining obligations on the deployed code and its history projection, from the
 manager's root and through the chosen stop. -/
