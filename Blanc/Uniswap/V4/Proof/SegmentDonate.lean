@@ -1,6 +1,7 @@
 import Blanc.Lift.UniswapV4.PoolManager.DonateSpine
 import Blanc.Uniswap.V4.Proof.DonateReadback
 import Blanc.Uniswap.V4.Proof.DeltaPosting
+import Blanc.Uniswap.V4.Proof.PoolSlotsApart
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccounting
 import Blanc.Uniswap.V4.Proof.SegmentParseInput
 import Blanc.Uniswap.V4.Proof.SolvencyDrop
@@ -288,40 +289,6 @@ private theorem spine_mem_of_parentNext {a u x : Frame.Run.Node}
 
 /-! ## Preimage and slot separation helpers -/
 
-private theorem poolKey_idPre_inj {k₁ k₂ : PoolKey} (h : k₁.idPre = k₂.idPre) : k₁ = k₂ := by
-  rw [← (keyOfPre_holds k₁).2, ← (keyOfPre_holds k₂).2, h]
-
-private theorem mapPre_base_ne_six_of_hash {P : List Bytes} (apart : PreApart P)
-    {x : Bytes} (hx : x ∈ P) (offset : Nat) (ho : offset ∈ slotOffsets)
-    {k k0 : Bytes} (hk : k.length = 32) (hk0 : k0.length = 32) :
-    mapPre k (hashSlot x offset) ≠ mapPre k0 6 := by
-  intro heq
-  have hb := mapPre_base_eq hk hk0 (hashSlot_lt x offset) (by decide) heq
-  exact apart.2 x hx offset ho 6 (by decide) hb
-
-private theorem mapPre_base_ne_six_of_plain {k k0 : Bytes} (hk : k.length = 32) (hk0 : k0.length = 32)
-    {b : Nat} (hb : b < 6) :
-    mapPre k b ≠ mapPre k0 6 := by
-  intro heq
-  have h := mapPre_base_eq hk hk0 (lt_trans hb (by decide)) (by decide) heq
-  omega
-
-private theorem poolPre_ne_of_ne {T : List Bytes} (apart : PreApart (T ++ constantPres))
-    {key k' : PoolKey} (hkey : key.idPre ∈ T) (hk' : k'.idPre ∈ T) (hne : k' ≠ key) :
-    poolPre k' ≠ poolPre key := by
-  intro heq
-  have hwa := congrArg (wordAt · 0) heq
-  unfold poolPre mapPre wordOf PoolKey.id keccakN at hwa
-  rw [wordAt_toBytes_append, wordAt_toBytes_append] at hwa
-  rw [U256.toNat_toU256_of_lt (U256.toNat_lt k'.idPre.keccak),
-    U256.toNat_toU256_of_lt (U256.toNat_lt key.idPre.keccak)] at hwa
-  have hid : hashSlot k'.idPre 0 = hashSlot key.idPre 0 := by
-    unfold hashSlot keccakN
-    rw [Nat.add_zero, Nat.add_zero, hwa]
-  have hpre := (apart.1 k'.idPre (List.mem_append_left _ hk') key.idPre (List.mem_append_left _ hkey)
-    0 (mem_slotOffsets (by decide)) 0 (mem_slotOffsets (by decide)) hid).1
-  exact hne (poolKey_idPre_inj hpre)
-
 private theorem poolBase_add_eq (key : PoolKey) (j : Nat) :
     (poolBase key + j) % 2 ^ 256 = hashSlot (poolPre key) j := by
   rw [poolBase_add]
@@ -378,92 +345,6 @@ private theorem donationGrowth_persistent_frame {T : List Bytes} {key : PoolKey}
   refine ⟨fun k hk hn => ?_, fun k hk hn => ?_⟩
   · exact donationGrowth_persistent_other hg hk (fun he => hn (he ▸ horig1)) (fun he => hn (he ▸ horig2))
   · exact donationGrowth_persistent_other hg hk (fun he => hn (he ▸ hattr1)) (fun he => hn (he ▸ hattr2))
-
-private theorem poolLanePre_ne_poolPre {T : List Bytes} (apart : PreApart (T ++ constantPres))
-    {k' key : PoolKey} (hk' : poolPre k' ∈ T) (h_word : Bytes) (hlen : h_word.length = 32)
-    (lane : Nat) (hlane : lane ∈ slotOffsets) :
-    mapPre h_word (hashSlot (poolPre k') lane) ≠ poolPre key := by
-  unfold poolPre
-  exact mapPre_base_ne_six_of_hash apart (List.mem_append_left _ hk') lane hlane hlen (U256.length_toBytes _)
-
-private theorem bitmapPre_ne_poolPre {T : List Bytes} (apart : PreApart (T ++ constantPres))
-    {k' key : PoolKey} (hk' : poolPre k' ∈ T) (pos : Int) :
-    bitmapPre k' pos ≠ poolPre key := by
-  unfold bitmapPre
-  rw [poolBase_add_eq]
-  exact poolLanePre_ne_poolPre apart hk' (intWord pos) (U256.length_toBytes _) 5 (mem_slotOffsets (by decide))
-
-private theorem tickPre_ne_poolPre {T : List Bytes} (apart : PreApart (T ++ constantPres))
-    {k' key : PoolKey} (hk' : poolPre k' ∈ T) (t : Int) :
-    tickPre k' t ≠ poolPre key := by
-  unfold tickPre
-  rw [poolBase_add_eq]
-  exact poolLanePre_ne_poolPre apart hk' (intWord t) (U256.length_toBytes _) 4 (mem_slotOffsets (by decide))
-
-private theorem positionPre_ne_poolPre {T : List Bytes} (apart : PreApart (T ++ constantPres))
-    {pos : Pos} {key : PoolKey} (hk' : poolPre pos.key ∈ T) :
-    positionPre pos ≠ poolPre key := by
-  unfold positionPre
-  rw [poolBase_add_eq]
-  exact poolLanePre_ne_poolPre apart hk' (wordOf pos.key32) (U256.length_toBytes _) 6 (mem_slotOffsets (by decide))
-
-private theorem viewOn_congr {S : List Bytes} {w1 w2 : World} {k : PoolKey}
-    (hs0 : poolPre k ∈ S → slot0 w1 k = slot0 w2 k)
-    (hfg0 : poolPre k ∈ S → feeGrowthGlobal w1 k 0 = feeGrowthGlobal w2 k 0)
-    (hfg1 : poolPre k ∈ S → feeGrowthGlobal w1 k 1 = feeGrowthGlobal w2 k 1)
-    (hliq : poolPre k ∈ S → liquidity w1 k = liquidity w2 k)
-    (hbm : ∀ pos, bitmapPre k pos ∈ S → bitmapWord w1 k pos = bitmapWord w2 k pos)
-    (htk : ∀ t, tickPre k t ∈ S → tickInfo w1 k t = tickInfo w2 k t) :
-    viewOn S w1 k = viewOn S w2 k := by
-  unfold viewOn
-  have h1 : (if poolPre k ∈ S then sqrtPrice w1 k else 0) =
-      if poolPre k ∈ S then sqrtPrice w2 k else 0 := by
-    by_cases hp : poolPre k ∈ S
-    · simp only [ite_eq_left hp, sqrtPrice, hs0 hp]
-    · simp only [ite_eq_right hp]
-  have h2 : (if poolPre k ∈ S then tick w1 k else 0) =
-      if poolPre k ∈ S then tick w2 k else 0 := by
-    by_cases hp : poolPre k ∈ S
-    · simp only [ite_eq_left hp, tick, hs0 hp]
-    · simp only [ite_eq_right hp]
-  have h3 : (if poolPre k ∈ S then protocolFee w1 k else 0) =
-      if poolPre k ∈ S then protocolFee w2 k else 0 := by
-    by_cases hp : poolPre k ∈ S
-    · simp only [ite_eq_left hp, protocolFee, hs0 hp]
-    · simp only [ite_eq_right hp]
-  have h4 : (if poolPre k ∈ S then lpFee w1 k else 0) =
-      if poolPre k ∈ S then lpFee w2 k else 0 := by
-    by_cases hp : poolPre k ∈ S
-    · simp only [ite_eq_left hp, lpFee, hs0 hp]
-    · simp only [ite_eq_right hp]
-  have h5 : (if poolPre k ∈ S then liquidity w1 k else 0) =
-      if poolPre k ∈ S then liquidity w2 k else 0 := by
-    by_cases hp : poolPre k ∈ S
-    · simp only [ite_eq_left hp, hliq hp]
-    · simp only [ite_eq_right hp]
-  have h6 : (if poolPre k ∈ S then feeGrowthGlobal w1 k 0 else 0) =
-      if poolPre k ∈ S then feeGrowthGlobal w2 k 0 else 0 := by
-    by_cases hp : poolPre k ∈ S
-    · simp only [ite_eq_left hp, hfg0 hp]
-    · simp only [ite_eq_right hp]
-  have h7 : (if poolPre k ∈ S then feeGrowthGlobal w1 k 1 else 0) =
-      if poolPre k ∈ S then feeGrowthGlobal w2 k 1 else 0 := by
-    by_cases hp : poolPre k ∈ S
-    · simp only [ite_eq_left hp, hfg1 hp]
-    · simp only [ite_eq_right hp]
-  have h8 : (fun pos => if bitmapPre k pos ∈ S then bitmapWord w1 k pos else 0) =
-      (fun pos => if bitmapPre k pos ∈ S then bitmapWord w2 k pos else 0) := by
-    funext pos
-    by_cases hp : bitmapPre k pos ∈ S
-    · simp only [ite_eq_left hp, hbm pos hp]
-    · simp only [ite_eq_right hp]
-  have h9 : (fun t => if tickPre k t ∈ S then tickInfo w1 k t else ⟨0, 0, 0, 0⟩) =
-      (fun t => if tickPre k t ∈ S then tickInfo w2 k t else ⟨0, 0, 0, 0⟩) := by
-    funext t
-    by_cases hp : tickPre k t ∈ S
-    · simp only [ite_eq_left hp, htk t hp]
-    · simp only [ite_eq_right hp]
-  rw [h1, h2, h3, h4, h5, h6, h7, h8, h9]
 
 private theorem viewOn_donationGrowth_eq_other {T : List Bytes} (apart : PreApart (T ++ constantPres))
     {key k' : PoolKey} (hidPre : key.idPre ∈ T) (hpoolPre : poolPre key ∈ T)

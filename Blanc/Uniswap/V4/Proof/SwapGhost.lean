@@ -155,8 +155,9 @@ theorem swap_relOn {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolKey} {
       positionLast W' (posOf key k) 1 = positionLast W (posOf key k) 1)
     (others : ∀ k ∈ poolKeysOf T, k ≠ key → poolStoreOn T W' k = poolStoreOn T W k) :
     ∃ G' : Ghost, RelOn T W' G' ∧ (∀ k, k ≠ key → G' k = G k) ∧
-      ∀ i, (G' key).potential i + ((swapCharge q res).protocol i : ℚ) ≤
-        (G key).potential i + ((swapCharge q res).amount i : ℚ) := by
+      (∀ i, (G' key).potential i + ((swapCharge q res).protocol i : ℚ) ≤
+        (G key).potential i + ((swapCharge q res).amount i : ℚ)) ∧
+      Blanc.CL.Model.Inv (G' key) ∧ Blanc.CL.Model.Refines (poolStoreOn T W' key) (G' key) := by
   classical
   have base : poolPre key ∈ T := (mem_poolKeysOf_iff.mp listed).2
   rcases rel key listed with ⟨I, R⟩ | ⟨blank, -⟩
@@ -170,7 +171,7 @@ theorem swap_relOn {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolKey} {
   obtain ⟨o, -, inv, refines, charge, law⟩ :=
     swap_refinesOn base I R lo hi reads swapped agrees protocol lp bitmap positions
   rw [charge] at law
-  refine ⟨fun k => if k = key then o.pool else G k, fun k hk => ?_, fun k ne => ite_eq_right ne, fun i => ?_⟩
+  refine ⟨fun k => if k = key then o.pool else G k, fun k hk => ?_, fun k ne => ite_eq_right ne, fun i => ?_, ?_⟩
   · by_cases same : k = key
     · subst same
       dsimp only
@@ -185,5 +186,51 @@ theorem swap_relOn {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolKey} {
   · dsimp only
     rw [ite_eq_left rfl]
     exact law i
+  · dsimp only
+    rw [ite_eq_left rfl]
+    exact ⟨inv, refines⟩
+
+/-- **A model pool that the masked store refines has its stored price in the price range**, when
+the pool's base preimage is listed: C2's invariant keeps the price a valid
+`getTickAtSqrtPrice` argument. -/
+theorem refinesOn_price_range {T : List Bytes} {W : World} {key : PoolKey}
+    {s : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW} (base : poolPre key ∈ T) (I : Blanc.CL.Model.Inv s)
+    (R : Blanc.CL.Model.Refines (poolStoreOn T W key) s) :
+    Blanc.CL.TickMath.minSqrtPrice ≤ sqrtPrice W key ∧ sqrtPrice W key < Blanc.CL.TickMath.maxSqrtPrice := by
+  have stored : (poolStoreOn T W key).view.sqrtPrice = sqrtPrice W key := by
+    unfold poolStoreOn viewOn
+    dsimp only
+    exact ite_eq_left base
+  rw [← stored, R.sqrtPrice]
+  exact I.1.price
+
+/-- **A swap leaves the pool's price in `[MIN_SQRT_PRICE, MAX_SQRT_PRICE)`**, so nonzero: the
+swapped pool's model pool keeps C2's invariant, and the masked store at the end refines it. -/
+theorem swap_price_range {T : List Bytes} {W W' : World} {G : Ghost} {key : PoolKey} {q : Blanc.CL.SwapParams}
+    {res : Blanc.CL.SwapResult} (rel : RelOn T W G) (listed : key ∈ poolKeysOf T)
+    (initialized : (poolView W key).sqrtPrice ≠ 0)
+    (lo : -2 ^ 255 ≤ q.amountSpecified) (hi : q.amountSpecified < 2 ^ 255)
+    (reads : SwapCoreListed T key (poolView W key) q)
+    (swapped : Blanc.CL.swap (poolView W key) q = .ok res)
+    (agrees : ViewAgreesOn T key (poolView W' key) res.view)
+    (protocol : Blanc.V4.protocolFee W' key = Blanc.V4.protocolFee W key)
+    (lp : Blanc.V4.lpFee W' key = Blanc.V4.lpFee W key)
+    (bitmap : ∀ pos, bitmapPre key pos ∈ T → bitmapWord W' key pos = bitmapWord W key pos)
+    (positions : ∀ k, positionPre (posOf key k) ∈ T →
+      positionLiquidity W' (posOf key k) = positionLiquidity W (posOf key k) ∧
+      positionLast W' (posOf key k) 0 = positionLast W (posOf key k) 0 ∧
+      positionLast W' (posOf key k) 1 = positionLast W (posOf key k) 1) :
+    Blanc.CL.TickMath.minSqrtPrice ≤ sqrtPrice W' key ∧ sqrtPrice W' key < Blanc.CL.TickMath.maxSqrtPrice := by
+  have base : poolPre key ∈ T := (mem_poolKeysOf_iff.mp listed).2
+  rcases rel key listed with ⟨I, R⟩ | ⟨blank, -⟩
+  · obtain ⟨o, -, inv, refines, -, -⟩ :=
+      swap_refinesOn base I R lo hi reads swapped agrees protocol lp bitmap positions
+    exact refinesOn_price_range base inv refines
+  · have zero := blank.sqrtPrice
+    unfold viewOn at zero
+    dsimp only at zero
+    rw [ite_eq_left base] at zero
+    unfold poolView at initialized
+    exact absurd zero initialized
 
 end Blanc.V4.Proof

@@ -3,6 +3,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapInputPool
 import Blanc.Lift.UniswapV4.PoolManager.SwapTailStorage
 import Blanc.Lift.UniswapV4.PoolManager.SwapHookUpdate
 import Blanc.Uniswap.V4.Proof.SegmentCollectProtocolFees
+import Blanc.Uniswap.V4.Proof.SwapFrame
 
 /-! # Agreement of the actual swap update endpoint with the internal pool result -/
 
@@ -125,9 +126,61 @@ theorem swapReturn_viewAtEnd {F n mid m : Frame.Run.Node} {S : List Bytes} {a : 
   rw [swapTail_poolView seg atEvent later run]
   exact viewAgrees_of_mask_eq base equal view
 
+/-- **The update's stored words at the segment's end.** From the internal swap's write frame at
+the caller's return, through the protocol credit and the storage-quiet tail: every manager word
+outside the swap's records is kept from the swap's world to the segment's end, the pool keeps its
+two fee fields, the accrued fees of the currency paid in rise by at most the returned share, and
+the manager's transient storage at the swap event is the swap's. -/
+theorem swapReturn_storedAtEnd {F n mid m : Frame.Run.Node} {S : List Bytes} {a : SwapCallerResult}
+    {ctx : CallContext} {key : V4.PoolKey} {q : Blanc.CL.SwapParams} {W : World}
+    (hs : SFunc.RunSpine cert mid t_06db_c236 none) (hc : mid.start.context = ctx)
+    (stack : mid.start.state.stack = a.stack) (recipient : ctx.recipient = manager)
+    (nInFrame : n ∈ Frame.Run.spine F.run) (start : mid ∈ Frame.Run.spine n.run)
+    (seg : SegEndN n m) (ahead : m ∈ Frame.Run.spine mid.run)
+    (apart : PreApart (S ++ segPreN F m ++ constantPres)) (base : poolPre key ∈ S ++ segPreN F m)
+    (frame : SwapCoreFrame (S ++ segPreN F m) key q W mid.start.state.world) :
+    SwapKept (S ++ segPreN F m) key a.currency.toAddress W (nodeWorldN m) ∧
+      (protocolFee (nodeWorldN m) key = protocolFee W key ∧ lpFee (nodeWorldN m) key = lpFee W key) ∧
+      (feesPre a.currency.toAddress ∈ S ++ segPreN F m →
+        protocolFeesAccrued (nodeWorldN m) a.currency.toAddress ≤
+          protocolFeesAccrued W a.currency.toAddress + a.protocol.toNat) ∧
+      ∃ event, event ∈ Frame.Run.spine n.run ∧ m ∈ Frame.Run.spine event.run ∧
+        SFunc.RunSpine cert event t_06e6_c7 none ∧
+        event.start.state.world.transientStorage = W.transientStorage := by
+  obtain ⟨pre, eq⟩ := Keys.spine_split_of_mem start
+  refine swapProtocol_record (F := n) (m := m) hs hc stack (Memory.ByteEq.refl _) rfl ?_
+    ⟨pre, eq.symm⟩ ahead seg.2.1
+  intro event _ _ _ run _ _ _ _ credit hash pos later _
+  have atEvent := pos.subset (spine_self_mem event)
+  have hashed : a.protocol ≠ 0 → feesPre a.currency.toAddress ∈ S ++ segPreN F m := fun nz =>
+    List.mem_append_right _ (segPreN_subset nInFrame seg.1 (hash nz))
+  have tail (k : Nat) : sload manager (nodeWorldN m) k = sload manager event.start.state.world k :=
+    congrArg U256.toNat (swapTail_sload seg atEvent later run manager (Nat.toU256 k))
+  exact ⟨swapUpdate_kept base frame credit recipient hashed tail,
+    swapUpdate_fees apart base frame credit recipient hashed tail,
+    fun listed => swapUpdate_accrued apart base frame credit recipient listed tail,
+    event, atEvent, later, run, credit.frame.transient.trans frame.transient⟩
+
+/-- The input currency the caller keeps on its stack is the key word the direction selects, when
+the key and the direction word lie between the scratch space and the parameter record. -/
+private theorem outerInputCurrency_caller {M : Memory} {ptr amount spacing dir limit fee keyPtr original : U256}
+    (fit : ptr.toNat + 160 < 2^64) (keyLo : 96 ≤ keyPtr.toNat) (keyHi : keyPtr.toNat + 64 ≤ ptr.toNat)
+    (origLo : 96 ≤ original.toNat) (origHi : original.toNat + 32 ≤ ptr.toNat) (free : U256) :
+    outerInputCurrency (outerSwapMemory (M.write 64 free.toBytes) ptr amount spacing dir limit fee) keyPtr original =
+      (if M.wordAt original.toNat ≠ 0 then M.wordAt keyPtr.toNat else M.wordAt (keyPtr.toNat + 32)).and mask160W := by
+  obtain ⟨_, _, lower⟩ := outerSwapMemory_reads (M := M.write 64 free.toBytes) (amount := amount)
+    (spacing := spacing) (dir := dir) (limit := limit) (fee := fee) fit
+  have read (j : Nat) (lo : 96 ≤ j) (hi : j + 32 ≤ ptr.toNat) :
+      (outerSwapMemory (M.write 64 free.toBytes) ptr amount spacing dir limit fee).wordAt j = M.wordAt j :=
+    (lower j hi).trans (wordAt_write_ne M free (Or.inl lo))
+  unfold outerInputCurrency
+  rw [read _ origLo origHi, addrB (n := 32) (by decide) (by omega), read _ keyLo (by omega), read _ (by omega) (by omega)]
+
 /-- From the manager's return from beforeSwap to its resumption after Pool.swap: the
 caller's stack, the allocation record, and the model result on the returned world, with the
-swap's write frame and its listed reads (what `swap_relOn` asks of the internal swap). -/
+swap's write frame and its listed reads (what `swap_relOn` asks of the internal swap). The
+caller's record holds the result's delta and protocol share, and the input currency is the key
+word the direction selects. -/
 theorem swapAfterBeforeHook_return {F n nd m : Frame.Run.Node} {S : List Bytes} {ctx : CallContext}
     {M : Memory} {W : World} {fee w1 amount off len limitPtr keyPtr pid hookPtr original : U256} {rest : List U256}
     (hF : ManagerFrame F) (finished : Frame.rawFinished F.exit = true)
@@ -153,7 +206,14 @@ theorem swapAfterBeforeHook_return {F n nd m : Frame.Run.Node} {S : List Bytes} 
       ViewAgreesOn (S ++ segPreN F m) key (poolView mid.start.state.world key) res.view ∧
       (∀ t, res.view.ticks t ≠ (poolView W key).ticks t → tickPre key t ∈ S ++ segPreN F m) ∧
       SwapCoreFrame (S ++ segPreN F m) key applied W mid.start.state.world ∧
-      SwapCoreListed (S ++ segPreN F m) key (poolView W key) applied) nd none := by
+      SwapCoreListed (S ++ segPreN F m) key (poolView W key) applied ∧
+      ∃ feeWord protocol currency, a = ⟨M.wordAt 64 + Nat.toU256 160, feeWord, protocol, swapDeltaWord res.delta, pid,
+          original, currency, off, len, w1, keyPtr, hookPtr, rest⟩ ∧
+        protocol.toNat = res.amountToProtocol ∧
+        (96 ≤ keyPtr.toNat → keyPtr.toNat + 64 ≤ (M.wordAt 64).toNat → 96 ≤ original.toNat →
+          original.toNat + 32 ≤ (M.wordAt 64).toNat →
+          currency = (if M.wordAt original.toNat ≠ 0 then M.wordAt keyPtr.toNat
+            else M.wordAt (keyPtr.toNat + 32)).and mask160W)) nd none := by
   intro key applied loc ahead boundary
   refine outerSwap_afterHookBoundary (F := n) (m := m) hs hc hst hm hw ?_ loc ahead boundary
   dsimp only
@@ -162,13 +222,70 @@ theorem swapAfterBeforeHook_return {F n nd m : Frame.Run.Node} {S : List Bytes} 
   have free := Memory.wordAt_write_self M 64 (ptr + Nat.toU256 160)
   obtain ⟨mid, input, cont, midCtx, afterMid, midHere, _, paramsEq, result⟩ :=
     manager_outerSwap_prepared_located hF finished sel inside run cx st mem world recipient lo fit free sp sane apart pos later bound
-  obtain ⟨res, feeWord, protocol, swapEq, stack, _, _, view, changed, frame, heap, listed⟩ := result
+  obtain ⟨res, feeWord, protocol, swapEq, stack, _, share, view, changed, frame, heap, listed⟩ := result
   have qEq : swapEntryParams input ptr = applied :=
     paramsEq.trans (beforeSwapWords amount (M.wordAt original.toNat) (M.wordAt limitPtr.toNat) fee)
   rw [qEq] at swapEq frame listed
   exact ⟨mid, ⟨ptr + Nat.toU256 160, feeWord, protocol, swapDeltaWord res.delta, pid, original, _, off, len, w1,
     keyPtr, hookPtr, rest⟩, res, input, cont, midCtx, stack, rfl, rfl, heap, midHere, afterMid, swapEq, view, changed,
-    frame, listed⟩
+    frame, listed, feeWord, protocol, _, rfl, share,
+    fun keyLo keyHi origLo origHi => outerInputCurrency_caller fit keyLo keyHi origLo origHi _⟩
+
+/-- **The update at its segment's end, from the manager's return from beforeSwap**: the model's
+swap on the update world, its listed reads, the stored view at the end agreeing with the result,
+and what `swapUpdate_book` asks of the stored words there (`SwapKept`, the fee fields, the accrued
+fees), with the currency paid in read off the caller's key words by the direction word. The
+manager's transient storage at the swap event is the update world's. -/
+theorem swapAfterBeforeHook_updateEnd {F n nd m : Frame.Run.Node} {S : List Bytes} {ctx : CallContext}
+    {M : Memory} {W : World} {fee w1 amount off len limitPtr keyPtr pid hookPtr original : U256} {rest : List U256}
+    (hF : ManagerFrame F) (finished : Frame.rawFinished F.exit = true)
+    (sel : calldataSelector F.start.context.calldata = selSwap)
+    (inside : n ∈ Frame.Run.spine F.run) (seg : SegEndN n m)
+    (hs : SFunc.RunSpine cert nd t_064e_c236 none) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = fee :: w1 :: amount :: off :: len :: liftBase (frameKey F) ::
+      limitPtr :: keyPtr :: pid :: hookPtr :: original :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (recipient : ctx.recipient = manager) (lo : 96 ≤ (M.wordAt 64).toNat)
+    (sp : Blanc.CL.wrapI 24 (U256.signextend 2 (M.wordAt (keyPtr + Bytes.toU256 [96]).toNat)).toNat =
+      (frameKey F).tickSpacing)
+    (keyLo : 96 ≤ keyPtr.toNat) (keyHi : keyPtr.toNat + 64 ≤ (M.wordAt 64).toNat)
+    (origLo : 96 ≤ original.toNat) (origHi : original.toNat + 32 ≤ (M.wordAt 64).toNat)
+    (sane : ViewSane (poolView W (frameKey F))) (apart : PreApart (S ++ segPreN F m ++ constantPres)) :
+    let key := frameKey F
+    let T := S ++ segPreN F m
+    let applied : Blanc.CL.SwapParams := ⟨amount.toInt, decide (M.wordAt original.toNat ≠ 0),
+      (M.wordAt limitPtr.toNat).toNat % 2^160, fee.toNat % 2^24⟩
+    let cur : Address := (if M.wordAt original.toNat ≠ 0 then M.wordAt keyPtr.toNat
+      else M.wordAt (keyPtr.toNat + 32)).toAddress
+    BeforeBoundary n m (∃ res, Blanc.CL.swap (poolView W key) applied = .ok res ∧
+      -2 ^ 255 ≤ applied.amountSpecified ∧ applied.amountSpecified < 2 ^ 255 ∧
+      SwapCoreListed T key (poolView W key) applied ∧
+      ViewAgreesOn T key (poolView (nodeWorldN m) key) res.view ∧
+      (∀ t, res.view.ticks t ≠ (poolView W key).ticks t → tickPre key t ∈ T) ∧
+      SwapKept T key cur W (nodeWorldN m) ∧
+      Blanc.V4.protocolFee (nodeWorldN m) key = Blanc.V4.protocolFee W key ∧
+      Blanc.V4.lpFee (nodeWorldN m) key = Blanc.V4.lpFee W key ∧
+      (feesPre cur ∈ T → protocolFeesAccrued (nodeWorldN m) cur ≤ protocolFeesAccrued W cur + res.amountToProtocol) ∧
+      ∃ event, event ∈ Frame.Run.spine n.run ∧ m ∈ Frame.Run.spine event.run ∧
+        SFunc.RunSpine cert event t_06e6_c7 none ∧
+        event.start.state.world.transientStorage = W.transientStorage) nd none := by
+  intro key T applied cur loc ahead boundary
+  obtain ⟨mid, a, res, _, cont, midCtx, stack, _, _, _, midHere, afterMid, swapEq, view, changed, frame, listed,
+    feeWord, protocol, currency, record, share, input⟩ :=
+    swapAfterBeforeHook_return hF finished sel inside hs hc hst hm hw recipient lo sp sane apart loc ahead boundary
+  have base := managerFrame_swapPool_hashed hF finished sel (mem_spine_trans inside seg.1) seg.2.1
+  have pool : poolPre key ∈ T := List.mem_append_right _ base
+  obtain ⟨kept, ⟨protocolFee, lpFee⟩, accrued, event⟩ :=
+    swapReturn_storedAtEnd cont midCtx stack recipient inside midHere seg afterMid apart pool frame
+  have paid : a.currency.toAddress = cur := by
+    rw [record, input keyLo keyHi origLo origHi]
+    exact (congrArg U256.toAddress (mask160_and_toAddress_toU256 _)).trans (toAddress_toU256 _)
+  have owed : a.protocol.toNat = res.amountToProtocol := by rw [record]; exact share
+  rw [paid] at kept accrued
+  rw [owed] at accrued
+  exact ⟨res, swapEq, U256.le_toInt amount, U256.toInt_lt amount, listed,
+    swapReturn_viewAtEnd cont midCtx stack recipient inside midHere seg afterMid apart pool view, changed,
+    kept, protocolFee, lpFee, accrued, event⟩
 
 /-- From the manager's return from beforeSwap, the decoded parameters drive the internal
 swap and its persistent pool view agrees with the model at the actual end of the update. -/
