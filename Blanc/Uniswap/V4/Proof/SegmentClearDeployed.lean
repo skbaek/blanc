@@ -149,17 +149,15 @@ private theorem clear_no_spawn {m : Frame.Run.Node} (h : IsCallNode m = false) :
   unfold IsCallNode at h
   cases hh : m.head <;> first | rfl | (rw [hh] at h; cases h)
 
-/-- Accounting for the deployed clear selector at the actual F4 segment boundary.
-The kept finished frame's calldata contains the selector, and its hash-separated segment
-clears only the caller's nonnegative delta and its count. -/
-theorem segment_clear {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {S : List Bytes} {G : Ghost}
+/-- The observed segment of a successful clear call only changes transient accounting. -/
+theorem clearSegment_words {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {S : List Bytes}
     (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true) (size : FrameSized F)
     (selector : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> 224 = Nat.toU256 0x80f0b44c)
     (start : SegStartDone F prev n) (finish : SegEndN n m)
     (apart : PreApart (S ++ segPreN n m ++ constantPres))
-    (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
-    (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n)) (rel : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+    : prev = none ∧ n = F ∧ nodeSpawn m = none ∧
+      deltaPre F.start.context.caller (clearCurrency F.start.context) ∈ S ++ segPreN n m ∧
+      ClearWorldEffect F.start.context.caller (clearCurrency F.start.context) (nodeWorldN n) (nodeWorldN m) := by
   have hist := clear_frame_spine frame finished selector
   have noCall (w : Frame.Run.Node) (hw : w ∈ Frame.Run.spine F.run) : IsCallNode w = false := by
     obtain ⟨_, _, h⟩ := hist.mem hw
@@ -197,7 +195,21 @@ theorem segment_clear {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {S
   have enough := (manager_frame_dispatch frame finished size).1
   have effect := clear_outcome frame raw selector ⟨enough, size.1⟩ offCount
   rw [hstop] at effect
-  exact effect.segment (clear_no_spawn no) apart written fresh parse rel
+  exact ⟨rfl, rfl, clear_no_spawn no, written, effect⟩
+
+/-- Accounting for the deployed clear selector at the actual F4 segment boundary.
+The kept finished frame's calldata contains the selector, and its hash-separated segment
+clears only the caller's nonnegative delta and its count. -/
+theorem segment_clear {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {S : List Bytes} {G : Ghost}
+    (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true) (size : FrameSized F)
+    (selector : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> 224 = Nat.toU256 0x80f0b44c)
+    (start : SegStartDone F prev n) (finish : SegEndN n m)
+    (apart : PreApart (S ++ segPreN n m ++ constantPres))
+    (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
+    (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n)) (rel : RelOn S (nodeWorldN n) G) :
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+  obtain ⟨rfl, rfl, noSpawn, written, effect⟩ := clearSegment_words frame finished size selector start finish apart
+  exact effect.segment noSpawn apart written fresh parse rel
 
 /-- The clear selector in the deployed manager's accounting case split. -/
 theorem segmentRulesAt_clear {F : Frame.Run.Node}

@@ -9,6 +9,7 @@ import Blanc.Uniswap.V4.Proof.StoreOrigin
 import Blanc.Chain.MessageTransient
 import Blanc.CL.Model.Export
 import Blanc.Uniswap.V4.Proof.SegmentStart
+import Blanc.Uniswap.V4.Proof.GrowthFrameWords
 
 /-!
 # Segment accounting for `PoolManager.initialize(PoolKey,uint160)` (`0x6276cbbe`)
@@ -1474,30 +1475,27 @@ private theorem segmentEffect_update_initPool {S : List Bytes} {F : Frame.Run.No
     exact hother k hk fun hbase => hnso (Or.inr ⟨poolPre key, hkey_base, 0, by decide,
       by rw [hbase, poolBase, hashSlot_zero_eq_keccakN], StorePreOrigin.pool key.idPre hkey_id⟩)
 
-/-- **Segment theorem for `PoolManager.initialize`**: every segment of `initialize` keeps `RelOn`
-and does what `SegmentEffectStatic` says. -/
-theorem initialize_segmentRules {F : Frame.Run.Node}
-    (selector : managerSelectorWord F.start.context = Nat.toU256 0x6276cbbe)
-    (S : List Bytes) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) (G : Ghost)
-    (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true)
-    (_staticKept : AllStaticProtectedKept F) (_sized : FrameSized F)
+/-- The segment either makes no persistent write or initialises the witnessed pool's
+base word. The other persistent slots and the previous zero price are shared
+by the solvency and fee-growth arguments. -/
+private theorem initialize_segment_writes {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
+    {S : List Bytes} {G : Ghost}
+    (hh : SpineHist (initializeOb (frameKey F)) [] F) (frame : ManagerFrame F)
     (start : SegStartDone F prev n) (finish : SegEndN n m)
     (prior : PriorFrameHashes F n S) (code : ((nodeWorldN n).state.get manager).code.size ≠ 0)
-    (apart : PreApart (S ++ segPreN n m ++ constantPres))
-    (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
-    (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
     (related : RelOn S (nodeWorldN n) G) :
-    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
-  obtain ⟨out, st, raw⟩ := rawFinished_form finished
-  have hh := initialize_spineHist frame.code frame.entered (beq_iff_eq.mp frame.runsAs)
-    frame.noStateGas raw trivial (calldataSelector_initialize selector)
+    (∀ w ∈ segNodes n m, w ≠ m → ¬ IsSStoreNode w) ∨
+    ∃ val : U256, (frameKey F).idPre ∈ S ++ segPreN n m ∧ poolPre (frameKey F) ∈ S ++ segPreN n m ∧
+      (∀ slot < 2 ^ 256, slot ≠ poolBase (frameKey F) → sload manager (nodeWorldN m) slot = sload manager (nodeWorldN n) slot) ∧
+      (nodeWorldN m).transientStorage = (nodeWorldN n).transientStorage ∧
+      sload manager (nodeWorldN m) (poolBase (frameKey F)) = val.toNat ∧ sqrtPrice (nodeWorldN n) (frameKey F) = 0 ∧
+      (∀ i, (extendGhost S G (frameKey F)).potential i = 0) ∧
+      Slot0Initialized (frameKey F).fee.toNat (frameKey F).tickSpacing.val val := by
   have hrec : F.start.context.recipient = manager := beq_iff_eq.mp frame.runsAs
   rcases init_segment_sstore_cases hh hrec start finish code with hno |
       ⟨ss, ssNext, hss_mem, hss_ne, hss, hpn, hm_ssNext, hsplit, hfirst, hno_after,
         hkey, hsqrt0, hslot⟩
-  · obtain ⟨G', hr, heff⟩ :=
-      quiet_segment_effect_of_noSStore hh start finish code fresh parse related hno
-    exact ⟨G', hr, heff⟩
+  · exact Or.inl hno
   · have hss_sp := segNodes_mem_pair _ n m (Nat.le_refl _) finish.1 ss hss_mem
     obtain ⟨Pn, hPn⟩ := spine_split_of_mem (segStartDone_mem_spine start)
     have hss_F : ss ∈ Frame.Run.spine F.run := by
@@ -1523,7 +1521,29 @@ theorem initialize_segmentRules {F : Frame.Run.Node}
     obtain ⟨hother, htr, hsl_base_m, hsqrt0_n, hpot_ext⟩ := sstore_world_delta_and_uninit
       hh hrec start finish code hss_mem hss_ne hss hpn hm_ssNext hsplit hfirst hno_after
       hkey hsqrt0 related
-    obtain ⟨pool, _, hpool_inv, hpot_pool, hsp_m, htk_m, hpf_m, hlp_m, hts_m,
+    exact Or.inr ⟨_, hkey_id_ext, hkey_base_ext, hother, htr, hsl_base_m, hsqrt0_n, hpot_ext, hslot⟩
+
+/-- **Segment theorem for `PoolManager.initialize`**: every segment of `initialize` keeps `RelOn`
+and does what `SegmentEffectStatic` says. -/
+theorem initialize_segmentRules {F : Frame.Run.Node}
+    (selector : managerSelectorWord F.start.context = Nat.toU256 0x6276cbbe)
+    (S : List Bytes) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node) (G : Ghost)
+    (frame : ManagerFrame F) (finished : Frame.rawFinished F.exit = true)
+    (_staticKept : AllStaticProtectedKept F) (_sized : FrameSized F)
+    (start : SegStartDone F prev n) (finish : SegEndN n m)
+    (prior : PriorFrameHashes F n S) (code : ((nodeWorldN n).state.get manager).code.size ≠ 0)
+    (apart : PreApart (S ++ segPreN n m ++ constantPres))
+    (fresh : FreshZero S (segPreN n m) (nodeWorldN n))
+    (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n))
+    (related : RelOn S (nodeWorldN n) G) :
+    ∃ G', RelOn (S ++ segPreN n m) (nodeWorldN m) G' ∧ SegmentEffectStatic F S prev n m G G' := by
+  obtain ⟨out, st, raw⟩ := rawFinished_form finished
+  have hh := initialize_spineHist frame.code frame.entered (beq_iff_eq.mp frame.runsAs)
+    frame.noStateGas raw trivial (calldataSelector_initialize selector)
+  rcases initialize_segment_writes hh frame start finish prior code related with noStore |
+      ⟨_, hkey_id_ext, hkey_base_ext, hother, htr, hsl_base_m, hsqrt0_n, hpot_ext, hslot⟩
+  · exact quiet_segment_effect_of_noSStore hh start finish code fresh parse related noStore
+  · obtain ⟨pool, _, hpool_inv, hpot_pool, hsp_m, htk_m, hpf_m, hlp_m, hts_m,
         hpl_liq, hpl_g0, hpl_g1, hpl_ticks, hpl_pos⟩ :=
       initPool_of_slot0Initialized hsl_base_m hslot
     refine ⟨Function.update (extendGhost S G) (frameKey F) pool, ?_, ?_⟩
@@ -1539,5 +1559,31 @@ theorem segmentRulesAt_initialize {F : Frame.Run.Node}
   fun S prev n m G frame finished staticKept sized start finish prior _ code apart fresh parse related =>
     initialize_segmentRules selector S prev n m G frame finished staticKept sized start finish
       prior code apart fresh parse related
+
+/-- Initialising a pool writes only that pool's base word, and the pool had no gross liquidity
+before: every segment keeps the fee growth inside every listed range with positive gross
+liquidity at its start. -/
+theorem growthFrameAt_initialize {F : Frame.Run.Node}
+    (selector : managerSelectorWord F.start.context = Nat.toU256 0x6276cbbe) : GrowthFrameAt F := by
+  intro S prev n m G frame finished _ _ start finish prior code apart _ related key r side _ hk base lo hi positive
+  intro _ _ _
+  obtain ⟨prev', start'⟩ := start.exists_done
+  obtain ⟨_, _, raw⟩ := rawFinished_form finished
+  have hh := initialize_spineHist frame.code frame.entered (beq_iff_eq.mp frame.runsAs)
+    frame.noStateGas raw trivial (calldataSelector_initialize selector)
+  have baseT : poolPre key ∈ S ++ segPreN n m := List.mem_append_left _ base
+  suffices reads : RangeReadsKept (S ++ segPreN n m) (nodeWorldN n) (nodeWorldN m) key from
+    reads.growth side (List.mem_append_left _ lo) (List.mem_append_left _ hi)
+  rcases initialize_segment_writes hh frame start' finish prior code related with noStore |
+      ⟨_, _, baseHash, other, _, _, zeroPrice, _, _⟩
+  · exact (RangeWordsKept.of_stores finish code fun w hw ne store => (noStore w hw ne store).elim).reads baseT
+  · refine .of_pool_record apart baseHash baseT (fun s hs ne => other s hs (ne 0 (by decide))) fun same => ?_
+    have zero : sqrtPrice (nodeWorldN n) key = 0 := by
+      unfold sqrtPrice slot0 poolBase at zeroPrice ⊢
+      rw [same]
+      exact zeroPrice
+    have empty := (relOn_pool_potential_zero_of_sqrt0 hk related zero).1.ticks r.lo
+    rw [viewOn_ticks lo] at empty
+    exact absurd positive (Nat.not_lt.mpr (Nat.le_of_eq (congrArg Blanc.CL.TickInfo.liquidityGross empty)))
 
 end Blanc.V4.Proof
