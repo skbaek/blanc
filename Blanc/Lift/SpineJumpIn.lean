@@ -201,4 +201,162 @@ theorem spine_jumpIn {code : ByteArray} {c : Cert} (hc : Cert.check code c = tru
         · exact ⟨hsite, .inr ⟨rfl, w, b, rest, hdb, hwp, hb⟩⟩
         · exact absurd hwp (hρ hr)
 
+/-! ### Return addresses read in their mode
+
+A program point `p` that is itself a return address (a function returns to `p`) fails
+`noRetTo p`. Read every node in the mode `ρ.toNat = p` of its return address
+(`frame_spine_scan_mode`, `Blanc/Lift/SpinePrefix.lean`): the functions entered with the return
+address `p` are the entries of the mode-`true` closure, and a jump to the return address is a jump
+to `p` only in that mode. `jumpInAtM` asks, in mode `true`, that such a jump be at one of
+`retSites` (the returns of the functions called with `p`). `retModeOk dec p tpcs` closes the modes:
+at a `JUMP`, a constant `p` below a constant top is read only where the top is at one of `tpcs` (the entries of
+the mode-`true` closure). -/
+
+/-- A jump's top in mode `m`: a constant (equal to `p` only at one of `sites`), or the return
+address (in mode `true` only at one of `retSites`). -/
+def jumpTopOkM (p : Nat) (sites retSites : List Nat) (m : Bool) (pc : Nat) : List AVal → Bool
+  | .const t :: _ => t.toNat != p || sites.contains pc
+  | .ret :: _ => !m || retSites.contains pc
+  | _ => false
+
+/-- **The jump-in census at `p` in mode `m`**, through the decoder `dec`. -/
+def jumpInAtM (dec : Nat → Option Op) (p : Nat) (sites retSites : List Nat) (m : Bool) (pc : Nat)
+    (a : List AVal) : Bool :=
+  match dec pc with
+  | some (.next n) => pc + n.size != p
+  | some (.jump .jumpdest) => pc + 1 != p
+  | some (.jump .jump) => jumpTopOkM p sites retSites m pc a
+  | some (.jump .jumpi) => pc + 1 != p && jumpTopOkM p sites retSites m pc a
+  | _ => true
+
+/-- Not a `JUMP`. -/
+def notJump : Option Op → Bool
+  | some (.jump .jump) => false
+  | _ => true
+
+/-- At a `JUMP` (read through `dec`), a constant `p` below a constant top only where the top is at
+one of `tpcs`. -/
+def retModeOk (dec : Nat → Option Op) (p : Nat) (tpcs : List Nat) (pc : Nat) : List AVal → Bool
+  | .const tv :: a' => notJump (dec pc) || tpcs.contains tv.toNat ||
+    a'.all fun v => match v with
+      | .const r => r.toNat != p
+      | _ => true
+  | _ => true
+
+/-- `CallsIn` for the mode of `ρ.toNat = p`: the mode-`false` closure holds every entry and the
+mode-`true` closure every entry at one of `tpcs`. -/
+theorem callsIn_retMode {code : ByteArray} {c : Cert} {dec : Nat → Option Op}
+    (hdec : ∀ pc, dec pc = code.getOp pc) {Q : Bool → Nat → List AVal → Prop}
+    {K : Bool → List Nat} {p : Nat} {tpcs : List Nat}
+    (hQ : ∀ m pc a, Q m pc a → retModeOk dec p tpcs pc a = true)
+    (hKf : ∀ k e, c.entries[k]? = some e → k ∈ K false)
+    (hKt : ∀ k e, c.entries[k]? = some e → tpcs.contains e.pc = true → k ∈ K true) :
+    CallsIn code c Q K (fun ρ => decide (ρ.toNat = p)) := by
+  intro m pc tv a' i rr k e hop hq hai he hepc _
+  by_cases hr : rr.toNat = p
+  · simp only [hr, decide_true]
+    have h := hQ _ _ _ hq
+    simp only [retModeOk, hdec, hop, notJump, Bool.false_or, Bool.or_eq_true,
+      List.all_eq_true] at h
+    rcases h with h | h
+    · exact hKt k e he (by rw [hepc]; exact h)
+    · have := h _ (List.mem_of_getElem? hai)
+      simp only [hr, bne_self_eq_false, Bool.false_eq_true] at this
+  · simp only [hr, decide_false]
+    exact hKf k e he
+
+/-- The stack top a matched jump frame names in mode `m`. -/
+private theorem jumpTopM_word {p : Nat} {sites retSites : List Nat} {m : Bool} {pc : Nat}
+    {a : List AVal} {ρ : U256} {S base stack : List U256}
+    (ht : jumpTopOkM p sites retSites m pc a = true) (hs : stack = S ++ base)
+    (hm : FrameMatches ρ a S) (hmode : m = decide (ρ.toNat = p)) :
+    ∃ w rest, stack = w :: rest ∧ (w.toNat = p → (sites ++ retSites).contains pc = true) := by
+  match a, hm, ht with
+  | .const t :: _, .cons hw _, ht =>
+    simp only [AVal.Matches] at hw
+    subst hw
+    refine ⟨_, _, by rw [hs]; rfl, fun he => ?_⟩
+    simp only [jumpTopOkM, Bool.or_eq_true, bne_iff_ne, ne_eq] at ht
+    simp only [List.contains_append, ht.resolve_left (fun h => h he), Bool.true_or]
+  | .ret :: _, .cons hw _, ht =>
+    simp only [AVal.Matches] at hw
+    subst hw
+    refine ⟨_, _, by rw [hs]; rfl, fun he => ?_⟩
+    simp only [jumpTopOkM, he, decide_true] at ht hmode
+    subst hmode
+    simp only [Bool.not_true, Bool.false_or] at ht
+    simp only [List.contains_append, ht, Bool.or_true]
+  | [], _, ht => simp only [jumpTopOkM, Bool.false_eq_true] at ht
+  | .unk :: _, _, ht => simp only [jumpTopOkM, Bool.false_eq_true] at ht
+
+/-- **The jump-in census, mode-indexed**: in any run of a frame entered at pc `0`, for closed
+`(Q m, K m)` implying the census at `p` in mode `m`, with entry `0` in the mode-`false` closure
+and calls entering their callee's mode, a spine node at `p ≠ 0` follows a spine node at one of
+`sites` or `retSites` that ran a `JUMP` to `p`, or a `JUMPI` to `p` whose condition is nonzero. -/
+theorem spine_jumpIn_mode {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
+    {dec : Nat → Option Op} (hdec : ∀ pc, dec pc = code.getOp pc) {p : Nat}
+    {sites retSites : List Nat} {Q : Bool → Nat → List AVal → Prop} {R : U256 → Prop}
+    {K : Bool → List Nat} (hK : ∀ m, ScanClosed c (Q m) (K m)) (hR : ∀ m, RetsIn (Q m) R)
+    (hC : CallsIn code c Q K (fun ρ => decide (ρ.toNat = p)))
+    (hQ : ∀ m pc a, Q m pc a → jumpInAtM dec p sites retSites m pc a = true) (h0 : 0 ∈ K false)
+    {F x : Frame.Run.Node} (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hx : x ∈ Frame.Run.spine F.run) (hxp : x.start.pc = p) (hp0 : p ≠ 0) :
+    ∃ y ∈ Frame.Run.spine F.run, y.parentNext = some x ∧
+      (sites ++ retSites).contains y.start.pc = true ∧
+      ((code.getOp y.start.pc = some (.jump .jump) ∧
+          ∃ t rest, y.start.state.stack = t :: rest ∧ t.toNat = p) ∨
+        (code.getOp y.start.pc = some (.jump .jumpi) ∧
+          ∃ t w rest, y.start.state.stack = t :: w :: rest ∧ t.toNat = p ∧ w ≠ 0)) := by
+  have hne : x ≠ F := fun h => hp0 (by rw [← hxp, h, hpc])
+  obtain ⟨y, hy, hyx⟩ := spine_pred_node hx hne
+  have h0' : 0 ∈ K (decide ((0 : U256).toNat = p)) := by
+    have : decide ((0 : U256).toNat = p) = false := decide_eq_false (fun h => hp0 h.symm)
+    rw [this]; exact h0
+  have hall := frame_spine_scan_mode hc hK hR hC h0' hcode hpc
+  obtain ⟨a, ρ, S, base, hq, hs, hm, -⟩ := hall y hy
+  have hyc : y.start.context.code = code := by rw [spine_context_of_mem hy]; exact hcode
+  have hq := hQ _ _ _ hq
+  simp only [jumpInAtM] at hq
+  rw [hdec] at hq
+  refine ⟨y, hy, hyx, ?_⟩
+  rcases hop : code.getOp y.start.pc with _ | l | n | j
+  · rw [← hyc] at hop
+    rw [parentNext_undefined hop] at hyx
+    cases hyx
+  · rw [← hyc] at hop
+    rw [parentNext_halt hop] at hyx
+    cases hyx
+  · rw [hop] at hq
+    rw [← hyc] at hop
+    obtain ⟨-, hpcx, -⟩ := parentNext_nextOp hop hyx
+    simp only [bne_iff_ne, ne_eq] at hq
+    exact absurd (hpcx.symm.trans hxp) hq
+  · have hop' : y.start.context.code.getOp y.start.pc = some (.jump j) := by rw [hyc]; exact hop
+    obtain ⟨r', hj, hpc', hst'⟩ := parentNext_jumpOp hop' hyx
+    rw [hop] at hq
+    cases j with
+    | jumpdest =>
+      obtain ⟨h1, -, -⟩ := jumpdest_run hj
+      simp only [bne_iff_ne, ne_eq] at hq
+      exact absurd (by rw [← hxp, ← hpc', h1]) hq
+    | jump =>
+      obtain ⟨w, rest, hwr, hw⟩ := jumpTopM_word hq hs hm rfl
+      obtain ⟨h1, -, -⟩ := jump_run hwr hj
+      have hwp : w.toNat = p := by rw [← h1, hpc', hxp]
+      exact ⟨hw hwp, .inl ⟨rfl, w, rest, hwr, hwp⟩⟩
+    | jumpi =>
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hq
+      obtain ⟨hfall, hq⟩ := hq
+      obtain ⟨w, rest0, hwr, hw⟩ := jumpTopM_word hq hs hm rfl
+      obtain ⟨d, b, rest, hdb⟩ := jumpi_run_words hj
+      have hwd : w = d := (List.cons.inj (hwr.symm.trans hdb)).1
+      subst hwd
+      obtain ⟨h1, -, -⟩ := jumpi_run hdb hj
+      by_cases hb : b = 0
+      · rw [if_pos hb] at h1
+        exact absurd (by rw [← hxp, ← hpc', h1]) hfall
+      · rw [if_neg hb] at h1
+        have hwp : w.toNat = p := by rw [← h1, hpc', hxp]
+        exact ⟨hw hwp, .inr ⟨rfl, w, b, rest, hdb, hwp, hb⟩⟩
+
 end Blanc.Lift
