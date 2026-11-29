@@ -443,6 +443,7 @@ import Blanc.Uniswap.V4.Proof.SegmentSettleCredit
 import Blanc.Uniswap.V4.Proof.SegmentStart
 import Blanc.Uniswap.V4.Proof.SegmentStretch
 import Blanc.Uniswap.V4.Proof.SegmentSwap
+import Blanc.Uniswap.V4.Proof.SegmentSwapRules
 import Blanc.Uniswap.V4.Proof.SegmentSync
 import Blanc.Uniswap.V4.Proof.SegmentSyncDeployed
 import Blanc.Uniswap.V4.Proof.SegmentSyncToken
