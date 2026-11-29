@@ -7,6 +7,7 @@ import Blanc.Uniswap.V4.Proof.SegmentDispatch
 import Blanc.Lift.UniswapV4.PoolManager.PoolStoreKeys
 import Blanc.Lift.UniswapV4.PoolManager.InitializeSpine
 import Blanc.Lift.UniswapV4.PoolManager.FeeConfigSpine
+import Blanc.Uniswap.V4.Proof.F7ExactStatement
 
 /-!
 # F2: v4 position and pool integrity, at the manager's level (internal)
@@ -70,12 +71,6 @@ def poolSelectors : List Nat :=
 /-- The byte strings the frame's own steps hash. -/
 def frameHashes (F : Frame.Run.Node) : List Bytes :=
   (Frame.Run.spine F.run).filterMap fun y => hashedAt? (bare y)
-
-/-- **The position a liquidity call names**: the calldata's pool key, the caller as owner, and the
-calldata's range (as `int24`, the words the record key packs) and salt. -/
-def liquidityPos (F : Frame.Run.Node) : Pos :=
-  toPos (frameKey F) F.start.context.caller (liquidityInputParams F.start.context.calldata).tickLower
-    (liquidityInputParams F.start.context.calldata).tickUpper (liquidityInputParams F.start.context.calldata).salt
 
 /-- The preimages of the records the frame's call names: a liquidity call's position's. -/
 def namedPre (F : Frame.Run.Node) : List Bytes :=
