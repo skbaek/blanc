@@ -327,7 +327,7 @@ private theorem wrapI_256_eq_toInt (u : U256) :
   rw [hmod]
   split <;> split <;> omega
 
-private theorem neg_u256_toInt_of_lt {a : U256} (ha : a.toNat < 2 ^ 127) :
+theorem neg_u256_toInt_of_lt {a : U256} (ha : a.toNat < 2 ^ 127) :
     (0 - a).toInt = -(a.toNat : Int) := by
   by_cases hz : a = 0
   · subst hz; decide

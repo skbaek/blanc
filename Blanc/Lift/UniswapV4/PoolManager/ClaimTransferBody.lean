@@ -26,7 +26,7 @@ theorem claim_read_two (m : Memory) (left right : U256) :
     show (Bytes.toU256 [0x40]).toNat = 64 by decide, clear_delta_preimage]
   rfl
 
-private theorem claim_runp_log4 {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
+theorem claim_runp_log4 {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.State}
     {f : SFunc} {off sz t0 t1 t2 t3 : U256} {rest : List U256} {mem : Memory} {w : World}
     {o : Outcome} {Q : Outcome → Prop}
     (hs : SFunc.RunP (StepIn T) cert.prog ctx s (.next (.plain (.log 4)) f) o)
