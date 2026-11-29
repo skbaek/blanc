@@ -73,4 +73,12 @@ theorem growthFrame_of_cases
     · exact unlockCase F unlock
   exact covered S prev n m G frame finished static sized
 
+/-- **The growth frame, from its two open cases** `swap` and `modifyLiquidity`. -/
+theorem growthFrame_of_swap_modify
+    (swapCase : ∀ F : Frame.Run.Node, managerSelectorWord F.start.context = Nat.toU256 0xf3cd914c →
+      GrowthFrameAt F)
+    (modifyCase : ∀ F : Frame.Run.Node, managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda →
+      GrowthFrameAt F) : GrowthFrame :=
+  growthFrame_of_cases swapCase modifyCase growthFrameAt_unlockCase
+
 end Blanc.V4.Proof

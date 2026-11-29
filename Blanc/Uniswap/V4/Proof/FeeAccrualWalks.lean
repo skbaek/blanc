@@ -26,4 +26,14 @@ theorem fees_accrue_of_cases
     (segments : SegmentRulesDone) : v4_fees_accrue :=
   fees_accrue_of_walks (growthFrame_of_cases swapCase modifyCase unlockCase) segments
 
+/-- Fee accrual from the completed segment accounting and the two growth-frame cases still owed:
+`swap` and `modifyLiquidity`. -/
+theorem fees_accrue_of_swap_modify
+    (swapCase : ∀ F : Frame.Run.Node, managerSelectorWord F.start.context = Nat.toU256 0xf3cd914c →
+      GrowthFrameAt F)
+    (modifyCase : ∀ F : Frame.Run.Node, managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda →
+      GrowthFrameAt F)
+    (segments : SegmentRulesDone) : v4_fees_accrue :=
+  fees_accrue_of_walks (growthFrame_of_swap_modify swapCase modifyCase) segments
+
 end Blanc.V4.Proof
