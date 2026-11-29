@@ -504,4 +504,5 @@ import Blanc.Uniswap.V4.RuleBook
 import Blanc.Uniswap.V4.RuleBookCalls
 import Blanc.Uniswap.V4.RuleBookProof
 import Blanc.Uniswap.V4.Solvency
+import Blanc.Uniswap.V4.Withdrawal
 import Blanc.Uniswap.V4.Witness

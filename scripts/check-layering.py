@@ -1394,6 +1394,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.SolvencyStatements",
     "Uniswap.V4.Proof.SolvencyTransport",
     "Uniswap.V4.Solvency",
+    "Uniswap.V4.Withdrawal",
     "Uniswap.V4.Witness",
 ]
 
