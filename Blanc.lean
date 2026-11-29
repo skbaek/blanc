@@ -225,6 +225,7 @@ import Blanc.Lift.UniswapV4.PoolManager.SettleFunding
 import Blanc.Lift.UniswapV4.PoolManager.SettlePosting
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterDispatch
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterEvent
+import Blanc.Lift.UniswapV4.PoolManager.SwapAfterHook
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterPacket
 import Blanc.Lift.UniswapV4.PoolManager.SwapBeforeHook
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmap
@@ -423,6 +424,7 @@ import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingGetterRule
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingSpine
 import Blanc.Uniswap.V4.Proof.SegmentSettleCredit
 import Blanc.Uniswap.V4.Proof.SegmentStart
+import Blanc.Uniswap.V4.Proof.SegmentStretch
 import Blanc.Uniswap.V4.Proof.SegmentSwap
 import Blanc.Uniswap.V4.Proof.SegmentSync
 import Blanc.Uniswap.V4.Proof.SegmentSyncDeployed

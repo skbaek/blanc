@@ -1,0 +1,133 @@
+import Blanc.Lift.UniswapV4.PoolManager.SwapTailPosting
+import Blanc.Lift.UniswapV4.PoolManager.SwapAfterPacket
+import Blanc.Lift.UniswapV4.PoolManager.HookBoundarySlice
+
+/-!
+# `Hooks.afterSwap` around its callback: the dispatch, the join, and the two deltas
+
+`t_3d81_c156` returns the swap's delta untouched when the hook is the caller. Otherwise it splits
+the before-callback's delta, runs the `afterSwap` callback when the hook's flag asks for it, and
+joins at `t_3db8_c58`, which subtracts the hook's delta from the swap's (`c174`, checked) and
+returns the caller's delta and the hook's. This module follows those blocks on the actual spine.
+-/
+
+namespace Blanc.Lift.UniswapV4.PoolManager
+
+open Jaune Blanc.Lift Blanc.Chain
+
+private def joinHelpers (i : Nat) : Bool := [59, 60, 61, 160, 174].contains i
+
+/-- **The join of `Hooks.afterSwap`.** From `t_3db8_c58` with the hook's two amounts and the swap's
+delta on the stack, a returning run hands its caller the hook's delta and the caller's, whose two
+halves add up to the swap's, with memory and world unchanged and no call in between. -/
+theorem afterSwap_join {nd mid : Frame.Run.Node} {ctx : CallContext} {M : Memory} {W : World}
+    {j1 j2 j3 j4 j5 unspec spec delta ret params : U256} {rest : List U256} {out : Bytes} {sf : Frame.State}
+    (run : SFunc.RunSpine cert nd t_3db8_c58 (some mid)) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = j1 :: j2 :: j3 :: j4 :: j5 :: unspec :: spec :: delta :: ret :: params :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (finished : nd.exit = .ok (.finished out sf)) :
+    ∃ hookDelta callerDelta, mid.start.context = ctx ∧
+      mid.start.state.stack = hookDelta :: callerDelta :: rest ∧ mid.start.state.memory.ByteEq M ∧
+      mid.start.state.world = W ∧ QuietPrefix nd mid ∧
+      ∀ i : Fin 2, V4.balanceDeltaPart hookDelta.toNat i + V4.balanceDeltaPart callerDelta.toNat i =
+        V4.balanceDeltaPart delta.toNat i := by
+  have path : QuietPrefix nd mid := run.quietPrefix
+    (SFunc.returnTree_closed (entry := joinHelpers) (messages := false) (by decide +kernel)) (by decide +kernel)
+  let G := ∃ hookDelta callerDelta, mid.start.context = ctx ∧
+      mid.start.state.stack = hookDelta :: callerDelta :: rest ∧ mid.start.state.memory.ByteEq M ∧
+      mid.start.state.world = W ∧ QuietPrefix nd mid ∧
+      ∀ i : Fin 2, V4.balanceDeltaPart hookDelta.toNat i + V4.balanceDeltaPart callerDelta.toNat i =
+        V4.balanceDeltaPart delta.toNat i
+  let : SpineStep (fun _ _ => G) := ⟨fun _ _ _ _ h => h⟩
+  let R := WithQuietPrefix nd (fun _ _ => G)
+  have exitAt {x : Frame.Run.Node} (path : QuietPrefix nd x) : x.exit = .ok (.finished out sf) := by
+    obtain ⟨_, same, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine nd x).mpr (path.suffix.subset (spine_self_mem x))
+    exact same.trans finished
+  have zeroPart (i : Fin 2) : V4.balanceDeltaPart (Bytes.toU256 []).toNat i = 0 := by
+    have zero : Blanc.CL.wrapI 128 ((0 : Nat) : Int) = 0 := Blanc.CL.wrapI_of_inI (by decide) (by decide)
+    unfold V4.balanceDeltaPart Blanc.Chain.bits
+    rw [show (Bytes.toU256 []).toNat = 0 by decide, Nat.zero_div, Nat.zero_div, Nat.zero_mod, ite_self, zero]
+  -- the return block: three pops and the two swaps
+  have leave {x : Frame.Run.Node} {a b c hookDelta callerDelta : U256}
+      (hs : SFunc.RunSpine cert x t_3dd1_c60 (some mid)) (hc : x.start.context = ctx)
+      (hst : x.start.state.stack = a :: b :: c :: callerDelta :: ret :: hookDelta :: rest)
+      (hm : x.start.state.memory.ByteEq M) (hw : x.start.state.world = W)
+      (sum : ∀ i : Fin 2, V4.balanceDeltaPart hookDelta.toNat i + V4.balanceDeltaPart callerDelta.toNat i =
+        V4.balanceDeltaPart delta.toNat i) : R x (some mid) := by
+    dsimp only [t_3dd1_c60] at hs
+    step_spine_all
+    try norm_stack hst
+    apply cpsStep_ret hs hc hst hm hw
+    intro n eq hc hst hm hw _
+    cases Option.some.inj eq
+    exact ⟨hookDelta, callerDelta, hc, hst, hm, hw, path, sum⟩
+  -- the checked subtraction of the hook's delta from the swap's
+  have atSub {x : Frame.Run.Node} {h : U256}
+      (hs : SFunc.RunSpine cert x (.callNext 174 t_3e0f_c61) (some mid)) (hc : x.start.context = ctx)
+      (hst : x.start.state.stack = Bytes.toU256 [0x45,0xbf] :: delta :: h :: Bytes.toU256 [0x3e,0x0f] :: ret ::
+        h :: rest)
+      (hm : x.start.state.memory.ByteEq M) (hw : x.start.state.world = W) : R x (some mid) := by
+    intro toX
+    obtain ⟨inner, back, body, cont, enter, cx, args, mem1, world1, _⟩ :=
+      returning_callee (g := t_45bf_c174) rfl hs hc hst hm hw (exitAt toX)
+    have rp := body.toRunP (ex := .reverted [] inner.start.state) (VisitOf.self inner.run) (fun h => by cases h)
+    obtain ⟨callerDelta, st, memB, worldB, sum⟩ := c174_balanceDelta_sub_spec rp args mem1 world1
+    clear hs hc hst hm hw
+    have hs := cont
+    have hc := body.end_context.1.trans cx
+    have hst := st
+    have hm := memB
+    have hw := worldB
+    refine (show R back (some mid) from ?_) ((toX.trans enter).trans (body.quietPrefix
+      (SFunc.returnTree_closed (entry := joinHelpers) (messages := false) (by decide +kernel)) (by decide +kernel)))
+    dsimp only [t_3e0f_c61] at hs
+    step_spine_all
+    apply cpsStep_jump (f := t_3dd1_c60) rfl hs hc hst hm hw
+    intro y hs hc hst hm hw
+    exact leave hs hc hst hm hw sum
+  have decide59 {x : Frame.Run.Node} {flag : U256}
+      (hs : SFunc.RunSpine cert x t_3dcc_c59 (some mid)) (hc : x.start.context = ctx)
+      (hst : x.start.state.stack = flag :: params :: unspec :: spec :: delta :: ret :: Bytes.toU256 [] :: rest)
+      (hm : x.start.state.memory.ByteEq M) (hw : x.start.state.world = W) : R x (some mid) := by
+    dsimp only [t_3dcc_c59] at hs
+    step_spine_all
+    apply cpsStep_branch hs hc hst hm hw
+    · intro y _ hs hc hst hm hw
+      exact leave hs hc hst hm hw (fun i => by
+        rw [zeroPart i, Int.zero_add])
+    · intro y _ hs hc hst hm hw
+      dsimp only [t_3dd8_c59] at hs
+      step_spine_all
+      try norm_stack hst
+      apply cpsStep_branch hs hc hst hm hw
+      · intro z _ hs hc hst hm hw
+        dsimp only [t_3df1_c59] at hs
+        step_spine_all
+        try norm_stack hst
+        exact atSub hs hc hst hm hw
+      · intro z _ hs hc hst hm hw
+        dsimp only [t_3e17_c59] at hs
+        step_spine_all
+        apply cpsStep_jump (f := t_3e08_c61) rfl hs hc hst hm hw
+        intro v hs hc hst hm hw
+        dsimp only [t_3e08_c61] at hs
+        step_spine_all
+        try norm_stack hst
+        exact atSub hs hc hst hm hw
+  have reach : R nd (some mid) := by
+    have hs := run
+    dsimp only [t_3db8_c58] at hs
+    step_spine_all
+    try norm_stack hst
+    apply cpsStep_branch hs hc hst hm hw
+    · intro x _ hs hc hst hm hw
+      exact decide59 hs hc hst hm hw
+    · intro x _ hs hc hst hm hw
+      dsimp only [t_3e34_c58] at hs
+      step_spine_all
+      apply cpsStep_jump (f := t_3dcc_c59) rfl hs hc hst hm hw
+      intro y hs hc hst hm hw
+      exact decide59 hs hc hst hm hw
+  exact reach (.refl nd)
+
+end Blanc.Lift.UniswapV4.PoolManager
