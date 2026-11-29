@@ -220,6 +220,7 @@ import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityClear
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityDelta
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityEntry
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityFees
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityFinish
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHook
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityInside
@@ -227,12 +228,14 @@ import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityJoin
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityModel
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityPosition
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityPrincipal
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityTail
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityTicks
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityUpper
 import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSlice
 import Blanc.Lift.UniswapV4.PoolManager.SettleEntry
 import Blanc.Lift.UniswapV4.PoolManager.SettleFunding
 import Blanc.Lift.UniswapV4.PoolManager.SettlePosting
+import Blanc.Lift.UniswapV4.PoolManager.SwapAfterCallback
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterDispatch
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterEvent
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterHook
@@ -382,6 +385,7 @@ import Blanc.Uniswap.V4.Proof.GrowthFrameWords
 import Blanc.Uniswap.V4.Proof.HistoryCallsKeepUnlocked
 import Blanc.Uniswap.V4.Proof.HistoryKeepsPrice
 import Blanc.Uniswap.V4.Proof.Interface
+import Blanc.Uniswap.V4.Proof.LiquidityPostings
 import Blanc.Uniswap.V4.Proof.NextWorldsHistory
 import Blanc.Uniswap.V4.Proof.NextWorldsOuter
 import Blanc.Uniswap.V4.Proof.NextWorldsOuterRoot

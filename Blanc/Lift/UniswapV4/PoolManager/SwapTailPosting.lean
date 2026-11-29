@@ -43,15 +43,18 @@ structure SwapPosted (ctx : CallContext) (first last : Frame.Run.Node) (W : Worl
       DonateTStoreStep ctx.recipient (deltaSlotU256 ctx.caller.toU256 c1) (deltaLow callerDelta) w3
         last.start.state.world
 
-private def poolDeltaHelpers (i : Nat) : Bool := [129, 173, 193].contains i
-
-/-- A call to `_accountPoolBalanceDelta` on a finished frame returns. -/
-private theorem poolDelta_returns {call : Frame.Run.Node} {endN : Option Frame.Run.Node} {k : SFunc}
-    {d : U256} {args : List U256} {ctx : CallContext} {mem : Memory} {w : World} {out : Bytes} {sf : Frame.State}
-    (hs : SFunc.RunSpine cert call (.callNext 157 k) endN) (hc : call.start.context = ctx)
+/-- **A call to a routine that returns or reverts, on a finished frame, returns**: the callee's
+actual run, its return node, the caller's continuation there (wherever that ends), and the call
+instruction's stack, memory, world and exit. -/
+theorem finished_callee {call : Frame.Run.Node} {endN : Option Frame.Run.Node} {i : Nat} {g k : SFunc}
+    {entry : Nat → Bool} {d : U256} {args : List U256} {ctx : CallContext} {mem : Memory} {w : World}
+    {out : Bytes} {sf : Frame.State}
+    (closure : ∀ j t, entry j = true → cert.prog[j]? = some t → t.returnsOrReverts entry = true)
+    (found : cert.prog[i]? = some g) (good : g.returnsOrReverts entry = true)
+    (hs : SFunc.RunSpine cert call (.callNext i k) endN) (hc : call.start.context = ctx)
     (hst : call.start.state.stack = d :: args) (hm : call.start.state.memory.ByteEq mem)
     (hw : call.start.state.world = w) (finished : call.exit = .ok (.finished out sf)) :
-    ∃ inner mid, SFunc.RunSpine cert inner t_3652_c157 (some mid) ∧ SFunc.RunSpine cert mid k endN ∧
+    ∃ inner mid, SFunc.RunSpine cert inner g (some mid) ∧ SFunc.RunSpine cert mid k endN ∧
       QuietPrefix call inner ∧ inner.start.context = ctx ∧ inner.start.state.stack = args ∧
       inner.start.state.memory.ByteEq mem ∧ inner.start.state.world = w ∧
       inner.exit = .ok (.finished out sf) := by
@@ -66,15 +69,28 @@ private theorem poolDelta_returns {call : Frame.Run.Node} {endN : Option Frame.R
       (List.cons.inj stack).2.symm, fun j => (congrArg (fun m => m.byteAt j) pop.memory_eq).trans (hm j),
       pop.world_eq.trans hw, (Blanc.Lift.parentNext_context hn).2.trans finished⟩
   cases hs with
-  | callHalt _ found op hn pop body =>
-    cases Option.some.inj (found.symm.trans (show cert.prog[157]? = some t_3652_c157 from rfl))
-    obtain ⟨_, impossible⟩ := body.return_of_finished
-      (SFunc.returnTree_closed (entry := poolDeltaHelpers) (messages := true) (by decide +kernel))
-      (by decide +kernel) (by rw [(enter hn pop op).2.2.2.2.2]; rfl)
+  | callHalt _ checked op hn pop body =>
+    cases Option.some.inj (checked.symm.trans found)
+    obtain ⟨_, impossible⟩ := body.return_of_finished closure good (by rw [(enter hn pop op).2.2.2.2.2]; rfl)
     cases impossible
-  | @callRet _ inner mid _ _ _ _ _ _ _ found op hn pop body _ cont =>
-    cases Option.some.inj (found.symm.trans (show cert.prog[157]? = some t_3652_c157 from rfl))
+  | @callRet _ inner mid _ _ _ _ _ _ _ checked op hn pop body _ cont =>
+    cases Option.some.inj (checked.symm.trans found)
     exact ⟨inner, mid, body, cont, enter hn pop op⟩
+
+private def poolDeltaHelpers (i : Nat) : Bool := [129, 173, 193].contains i
+
+/-- A call to `_accountPoolBalanceDelta` on a finished frame returns. -/
+private theorem poolDelta_returns {call : Frame.Run.Node} {endN : Option Frame.Run.Node} {k : SFunc}
+    {d : U256} {args : List U256} {ctx : CallContext} {mem : Memory} {w : World} {out : Bytes} {sf : Frame.State}
+    (hs : SFunc.RunSpine cert call (.callNext 157 k) endN) (hc : call.start.context = ctx)
+    (hst : call.start.state.stack = d :: args) (hm : call.start.state.memory.ByteEq mem)
+    (hw : call.start.state.world = w) (finished : call.exit = .ok (.finished out sf)) :
+    ∃ inner mid, SFunc.RunSpine cert inner t_3652_c157 (some mid) ∧ SFunc.RunSpine cert mid k endN ∧
+      QuietPrefix call inner ∧ inner.start.context = ctx ∧ inner.start.state.stack = args ∧
+      inner.start.state.memory.ByteEq mem ∧ inner.start.state.world = w ∧
+      inner.exit = .ok (.finished out sf) :=
+  finished_callee (SFunc.returnTree_closed (entry := poolDeltaHelpers) (messages := true) (by decide +kernel))
+    rfl (by decide +kernel) hs hc hst hm hw finished
 
 /-- **The end of a swap on the actual spine.** Entered at `t_078f_c7` with the hook's delta and the
 caller's on the stack, the key record at `keyPtr` and the hook's address word at `hookPtr`, a

@@ -75,23 +75,6 @@ private theorem claimEffect {ctx : CallContext} {T : List Bytes} {owner cur : Ad
     rw [recipient] at h
     exact congrArg U256.toNat h
 
-private theorem raw_delta_ne_count {T : List Bytes} {caller : Address} {currency : U256}
-    (apart : PreApart (T ++ constantPres))
-    (hashed : deltaPre caller (currency &&& mask160).toAddress ∈ T) :
-    deltaSlotU256 caller.toU256 currency ≠ countSlotU256 := by
-  let cur := (currency &&& mask160).toAddress
-  have masked : currency &&& mask160 = cur.toU256 := by
-    dsimp only [cur]
-    rw [mask160_and_toAddress_toU256, toAddress_toU256]
-  have slot : deltaSlotU256 caller.toU256 currency = deltaSlotU256 caller.toU256 cur.toU256 := by
-    unfold deltaSlotU256
-    rw [masked, mask160_and_toAddress_toU256 cur.toU256, toAddress_toU256]
-  rw [slot, deltaSlotU256_eq, Blanc.Lift.UniswapV4.PoolManager.countSlotU256_eq]
-  intro he
-  have h := congrArg U256.toNat he
-  rw [U256.toNat_toU256_of_lt (hashSlot_lt _ _), U256.toNat_toU256_of_lt (show countSlot < 2 ^ 256 from Nat.mod_lt _ (by decide))] at h
-  exact deltaSlot_ne_constantSlot apart hashed (s := "NonzeroDeltaCount") (by decide) slotOffsets_max_mem h
-
 /-- The claim supply and signed deltas change by opposite amounts in every successful mint and burn. -/
 theorem segmentRulesAt_claimMintBurn {F : Frame.Run.Node}
     (selector : calldataSelector F.start.context.calldata = 0x156e29f6 ∨
@@ -114,7 +97,7 @@ theorem segmentRulesAt_claimMintBurn {F : Frame.Run.Node}
     subst prev
     subst n
     have body := mint_outcome frame.code frame.entered raw hlen mint
-      (fun h => raw_delta_ne_count apart (hashed h))
+      (fun h => deltaSlotU256_ne_count apart (hashed h))
     change MintBodyEffect ctx owner _ amount (nodeWorldN F) st.world at body
     rw [← world, clean] at body
     obtain ⟨mid, credit, step, adds, store⟩ := body.claimStep
@@ -129,7 +112,7 @@ theorem segmentRulesAt_claimMintBurn {F : Frame.Run.Node}
     subst prev
     subst n
     have body := burn_outcome frame.code frame.entered raw hlen burn
-      (fun h => raw_delta_ne_count apart (hashed h))
+      (fun h => deltaSlotU256_ne_count apart (hashed h))
     change BurnBodyEffect ctx owner _ amount (nodeWorldN F) st.world at body
     rw [← world, clean] at body
     obtain ⟨mid, debit, step, branch⟩ := body.claimStep
@@ -207,7 +190,7 @@ theorem growthFrameAt_claimMintBurn {F : Frame.Run.Node}
       subst prev
       subst n
       have body := mint_outcome frame.code frame.entered raw hlen mint
-        (fun h => raw_delta_ne_count apart (hashed h))
+        (fun h => deltaSlotU256_ne_count apart (hashed h))
       change MintBodyEffect ctx owner _ amount (nodeWorldN F) st.world at body
       rw [← world, clean] at body
       obtain ⟨mid, credit, step, adds, store⟩ := body.claimStep
@@ -219,7 +202,7 @@ theorem growthFrameAt_claimMintBurn {F : Frame.Run.Node}
       subst prev
       subst n
       have body := burn_outcome frame.code frame.entered raw hlen burn
-        (fun h => raw_delta_ne_count apart (hashed h))
+        (fun h => deltaSlotU256_ne_count apart (hashed h))
       change BurnBodyEffect ctx owner _ amount (nodeWorldN F) st.world at body
       rw [← world, clean] at body
       obtain ⟨mid, debit, step, branch⟩ := body.claimStep
