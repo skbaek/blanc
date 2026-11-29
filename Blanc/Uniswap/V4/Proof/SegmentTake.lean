@@ -101,7 +101,7 @@ private theorem take_entry_segment {F m : Frame.Run.Node} {S : List Bytes} {G : 
 /-- Every segment of the deployed manager's public withdrawal obeys the accounting rule. -/
 theorem segmentRulesAt_take {F : Frame.Run.Node}
     (entry : managerSelectorWord F.start.context = Nat.toU256 0x0b0d9c09) : SegmentRulesAt F := by
-  intro S prev n m G frame fin _ sized start finish _ code apart fresh parse related
+  intro S prev n m G frame fin _ sized start finish _ _ code apart fresh parse related
   by_cases previous : prev = none
   case neg => exact take_resumed_segment frame fin sized entry start previous finish code fresh parse related
   subst prev

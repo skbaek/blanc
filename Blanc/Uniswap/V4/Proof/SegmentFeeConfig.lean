@@ -291,7 +291,7 @@ theorem feeConfig_segmentRulesAt (kind : FeeWriteKind) {F : Frame.Run.Node}
     (hsel : calldataSelector F.start.context.calldata =
       if kind = .protocol then selSetProtocolFee else selUpdateDynamicLPFee) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished _ size start finish _ code apart fresh parse related
+  intro S prev n m G frame finished _ size start finish _ _ code apart fresh parse related
   obtain ⟨out, st, raw⟩ : ∃ out st, F.exit = .ok (.finished out st) := by
     obtain ⟨e, he⟩ := rawFinished_ok finished
     rw [he] at finished

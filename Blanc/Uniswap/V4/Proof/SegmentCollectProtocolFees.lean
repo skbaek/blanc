@@ -743,7 +743,7 @@ private theorem preCall_collectFees_segment {F m : Frame.Run.Node} {S : List Byt
 theorem segmentRulesAt_collectProtocolFees {F : Frame.Run.Node}
     (selector : managerSelectorWord F.start.context = Nat.toU256 0x8161b874) :
     SegmentRulesAt F := by
-  intro S prev n m G frame finished _ _ start finish _ code apart fresh parse related
+  intro S prev n m G frame finished _ _ start finish _ _ code apart fresh parse related
   obtain ⟨out, st, raw⟩ : ∃ out st, F.exit = .ok (.finished out st) := by
     obtain ⟨e, he⟩ := rawFinished_ok finished
     rw [he] at finished

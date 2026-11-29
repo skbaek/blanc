@@ -322,6 +322,7 @@ theorem segment_token (hrules : SegmentRulesDone) {hist : History} {c : Token} {
     (hsz : FrameSized F) (hss : SegStartDone F prev n) (hse : SegEndN n m)
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hbq : b ≤ q) (hs : HashesApart hist p q L)
     (h : SegLink hist p a b n m) (prior : PriorFrameHashes F n (spanPre manager hist p a))
+    (keep : PriorCallsKeepUnlocked F prev n)
     (inv : SolvInvToken hist c p L a)
     (hu : effUnposted hist c.addr (fun w => c.balance w manager) p b c.addr +
         pendingOf c.addr F.start.context (startSpawnN prev) =
@@ -339,13 +340,13 @@ theorem segment_token (hrules : SegmentRulesDone) {hist : History} {c : Token} {
   have codeN : ((nodeWorldN n).state.get manager).code.size ≠ 0 := h.worldA ▸ inv.code.size_ne
   obtain ⟨parseS, parseT⟩ := h.parseInputs hbq hs inv.origins
   have hrelA : RelOn (seeded hist p L a) (nodeWorldN n) G := by rw [← h.worldA]; exact hrel
-  obtain ⟨G', hrel', eff⟩ := hrules F (seeded hist p L a) prev n m G hF hfin hstat hsz hss hse (prior.prepend _) codeN hpS hfS parseS hrelA
+  obtain ⟨G', hrel', eff⟩ := hrules F (seeded hist p L a) prev n m G hF hfin hstat hsz hss hse (prior.prepend _) keep codeN hpS hfS parseS hrelA
   -- the instance over what the manager hashed alone, for the kept words
   have hfr := freshIn_span_seeded hr hpa (le_trans h.le hbq) hs inv.kept
   have hrelT : RelOn (spanPre manager hist p a) (nodeWorldN n) G := by
     rw [← h.worldA]
     exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr hrel
-  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse prior codeN hpT hfT parseT hrelT
+  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse prior keep codeN hpT hfT parseT hrelT
   obtain ⟨f, ht, hbal⟩ := hfall
   have hS := h.seeds L
   unfold lhsToken at h1 h2
@@ -374,6 +375,7 @@ theorem segment_ether (hrules : SegmentRulesDone) {hist : History} {p q a b : hi
     (hsz : FrameSized F) (hss : SegStartDone F prev n) (hse : SegEndN n m)
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hbq : b ≤ q) (hs : HashesApart hist p q L)
     (h : SegLink hist p a b n m) (prior : PriorFrameHashes F n (spanPre manager hist p a))
+    (keep : PriorCallsKeepUnlocked F prev n)
     (inv : SolvInvEther hist p L a)
     (hu : effUnposted hist 0 etherBalance p b 0 + pendingOf 0 F.start.context (startSpawnN prev) =
       effUnposted hist 0 etherBalance p a 0 + pendingOf 0 F.start.context (nodeSpawn m))
@@ -387,12 +389,12 @@ theorem segment_ether (hrules : SegmentRulesDone) {hist : History} {p q a b : hi
   have codeN : ((nodeWorldN n).state.get manager).code.size ≠ 0 := h.worldA ▸ inv.code.size_ne
   obtain ⟨parseS, parseT⟩ := h.parseInputs hbq hs inv.origins
   have hrelA : RelOn (seeded hist p L a) (nodeWorldN n) G := by rw [← h.worldA]; exact hrel
-  obtain ⟨G', hrel', eff⟩ := hrules F (seeded hist p L a) prev n m G hF hfin hstat hsz hss hse (prior.prepend _) codeN hpS hfS parseS hrelA
+  obtain ⟨G', hrel', eff⟩ := hrules F (seeded hist p L a) prev n m G hF hfin hstat hsz hss hse (prior.prepend _) keep codeN hpS hfS parseS hrelA
   have hfr := freshIn_span_seeded hr hpa (le_trans h.le hbq) hs inv.kept
   have hrelT : RelOn (spanPre manager hist p a) (nodeWorldN n) G := by
     rw [← h.worldA]
     exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr hrel
-  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse prior codeN hpT hfT parseT hrelT
+  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse prior keep codeN hpT hfT parseT hrelT
   have hS := h.seeds L
   refine ⟨hcode, segment_kept h inv.kept effT.frame, segment_origins h inv.origins effT.persistentFrame,
     segment_lockFacts h hr hpa hbq hs inv.lock inv.kept eff.count (fun hl => (eff.lockedKeeps hl).1)
@@ -415,6 +417,7 @@ theorem segment_ghost (hrules : SegmentRulesDone) {hist : History} {p q a b : hi
     (hsz : FrameSized F) (hss : SegStartDone F prev n) (hse : SegEndN n m)
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hbq : b ≤ q) (hs : HashesApart hist p q L)
     (h : SegLink hist p a b n m) (prior : PriorFrameHashes F n (spanPre manager hist p a))
+    (keep : PriorCallsKeepUnlocked F prev n)
     (inv : GhostInv hist p L a) (hcode : ManagerCoded hist b) :
     GhostInv hist p L b := by
   obtain ⟨G, hrel⟩ := inv.ghost
@@ -422,12 +425,12 @@ theorem segment_ghost (hrules : SegmentRulesDone) {hist : History} {p q a b : hi
   have codeN : ((nodeWorldN n).state.get manager).code.size ≠ 0 := h.worldA ▸ inv.code.size_ne
   obtain ⟨parseS, parseT⟩ := h.parseInputs hbq hs inv.origins
   have hrelA : RelOn (seeded hist p L a) (nodeWorldN n) G := by rw [← h.worldA]; exact hrel
-  obtain ⟨G', hrel', -⟩ := hrules F (seeded hist p L a) prev n m G hF hfin hstat hsz hss hse (prior.prepend _) codeN hpS hfS parseS hrelA
+  obtain ⟨G', hrel', -⟩ := hrules F (seeded hist p L a) prev n m G hF hfin hstat hsz hss hse (prior.prepend _) keep codeN hpS hfS parseS hrelA
   have hfr := freshIn_span_seeded hr hpa (le_trans h.le hbq) hs inv.kept
   have hrelT : RelOn (spanPre manager hist p a) (nodeWorldN n) G := by
     rw [← h.worldA]
     exact relOn_restrict (fun x hx => List.mem_append_right _ hx) hfr hrel
-  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse prior codeN hpT hfT parseT hrelT
+  obtain ⟨_, _, effT⟩ := hrules F _ prev n m G hF hfin hstat hsz hss hse prior keep codeN hpT hfT parseT hrelT
   refine ⟨hcode, segment_kept h inv.kept effT.frame, segment_origins h inv.origins effT.persistentFrame, G', ?_⟩
   rw [h.seeds L, h.worldB]
   exact hrel'
