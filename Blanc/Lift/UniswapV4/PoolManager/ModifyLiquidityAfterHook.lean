@@ -2,22 +2,11 @@ import Blanc.Lift.UniswapV4.PoolManager.LiquidityAfterPacket
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityFinish
 import Blanc.Lift.UniswapV4.PoolManager.SwapHookCall
 import Blanc.Lift.UniswapV4.PoolManager.SwapHookPacket
+import Blanc.Lift.UniswapV4.PoolManager.SwapAfterPacket
 
 namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift Blanc.Chain
-
-/-- A complete ABI word of a calldata read out of memory is the memory word at its place. -/
-theorem calldataWord_read (M : Memory) (p n k : Nat) (fit : 4 + 32 * k + 32 ≤ n) :
-    Blanc.Chain.calldataWord (M.read p n).1 k = (M.wordAt (p + (4 + 32 * k))).toNat := by
-  have split : (M.read p n).1 = (M.read p (4 + 32 * k)).1 ++
-      ((M.read (p + (4 + 32 * k)) 32).1 ++ (M.read (p + (4 + 32 * k) + 32) (n - (4 + 32 * k) - 32)).1) := by
-    rw [← Memory.read_append, ← Memory.read_append,
-      show 4 + 32 * k + (32 + (n - (4 + 32 * k) - 32)) = n by omega]
-  unfold Blanc.Chain.calldataWord
-  rw [split, List.drop_left' (Memory.read_length M p _), List.append_assoc,
-    List.take_left' (Memory.read_length M _ 32)]
-  rfl
 
 /-- An internal call whose caller's run returns: the callee's run and its return node, the
 caller's continuation there, and the call instruction's stack, memory and world. -/
