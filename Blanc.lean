@@ -376,6 +376,7 @@ import Blanc.Uniswap.V4.Proof.OwedSizes
 import Blanc.Uniswap.V4.Proof.OwedStatic
 import Blanc.Uniswap.V4.Proof.OwedUpdatePrefix
 import Blanc.Uniswap.V4.Proof.PoolSlotsApart
+import Blanc.Uniswap.V4.Proof.PostingChain
 import Blanc.Uniswap.V4.Proof.Root
 import Blanc.Uniswap.V4.Proof.SegmentAssembly
 import Blanc.Uniswap.V4.Proof.SegmentAssemblyPending
@@ -414,6 +415,7 @@ import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingGetterRule
 import Blanc.Uniswap.V4.Proof.SegmentQuietAccountingSpine
 import Blanc.Uniswap.V4.Proof.SegmentSettleCredit
 import Blanc.Uniswap.V4.Proof.SegmentStart
+import Blanc.Uniswap.V4.Proof.SegmentSwap
 import Blanc.Uniswap.V4.Proof.SegmentSync
 import Blanc.Uniswap.V4.Proof.SegmentSyncDeployed
 import Blanc.Uniswap.V4.Proof.SegmentSyncToken
