@@ -184,7 +184,8 @@ theorem beforeSwap_helper_fromContinuation {F caller entry : Frame.Run.Node}
       ∃ (data hookRet target : U256) (rest : List U256),
         cont.start.state.stack = data :: hookRet :: target :: rest ∧
         entry.start.state.stack = target :: data :: hookRet :: target :: rest ∧
-        entry.start.state.memory = cont.start.state.memory := by
+        entry.start.state.memory = cont.start.state.memory ∧
+        entry ∈ Frame.Run.spine cont.run := by
   obtain ⟨push, hpush, pnext, pp, pc⟩ := spine_backT beforeSwapTailPreds_ok hcode hpc hc hcaller
     (by decide) (p0 := 0x3c62) ⟨by decide, by decide +kernel⟩
   obtain ⟨dup, hdup, dnext, dp, dc⟩ := spine_backT beforeSwapTailPreds_ok hcode hpc hpush pp
@@ -231,8 +232,12 @@ theorem beforeSwap_helper_fromContinuation {F caller entry : Frame.Run.Node}
   obtain ⟨_, _, callStep⟩ := jump_run callerStack hrun
   have pushed := callStep.stack_eq
   rw [hstate, callerStack] at pushed
-  refine ⟨cont, hcont, cp, data, hookRet, target, rest, contStack, (List.cons.inj pushed).2.symm, ?_⟩
-  rw [← hstate, callStep.memory_eq, pushStep.2.1, dupStep.2.1, ← cstate, destStep.memory_eq]
+  refine ⟨cont, hcont, cp, data, hookRet, target, rest, contStack, (List.cons.inj pushed).2.symm, ?_, ?_⟩
+  · rw [← hstate, callStep.memory_eq, pushStep.2.1, dupStep.2.1, ← cstate, destStep.memory_eq]
+  · rw [spine_of_parentNext_some cnext, spine_of_parentNext_some dnext,
+      spine_of_parentNext_some pnext, spine_of_parentNext_some hentry]
+    exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+      (List.mem_cons_of_mem _ (spine_self_mem entry))))
 
 /-- The beforeSwap hook caller copies the hook address from the allocator's
 returned stack and forwards the packet memory to the shared helper. -/
@@ -246,7 +251,7 @@ theorem beforeSwap_helper_fromAllocator {F caller entry : Frame.Run.Node}
         ret.toNat = 0x3c60 ∧
         entry.start.state.stack = target :: data :: hookRet :: target :: rest ∧
         entry.start.state.memory = returned.start.state.memory := by
-  obtain ⟨cont, hcont, cp, data, hookRet, target, rest, contStack, entryStack, entryMemory⟩ :=
+  obtain ⟨cont, hcont, cp, data, hookRet, target, rest, contStack, entryStack, entryMemory, _⟩ :=
     beforeSwap_helper_fromContinuation hcode hpc hc hcaller hentry
   have code' : F.start.context.code = code := by rw [hcode, code_eq_managerCode]
   obtain ⟨returned, hreturned, rnext, rp, ret, tail, stack, retPc⟩ :=

@@ -1,4 +1,6 @@
+import Blanc.Lift.UniswapV4.PoolManager.BeforeSwapCopyCheck
 import Blanc.Lift.WordInputs
+import Blanc.Lift.UniswapV4.PoolManager.HookPacketTrace
 import Blanc.Lift.UniswapV4.PoolManager.HookFreePtr
 import Blanc.Lift.UniswapV4.PoolManager.HookPacketOrigin
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
@@ -12,12 +14,14 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift
 
-private theorem beforeSwapAllocator_return_closed :
-    CallOriginClosed cert 0x3c60 [(0x391a, 138)] allEntries := by
-  refine callOriginClosed_of_batches _ allEntries_batches ?_
-  intro batch member
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with h | h | h | h | h | h | h | h | h | h | h | h <;> subst h <;> decide +kernel
+private theorem allocatorReturn_mem {nd nx last : Frame.Run.Node} {f : SFunc}
+    (hpn : nd.parentNext = some nx) (hrun : SFunc.RunSpine cert nx f (some last)) :
+    last ∈ Frame.Run.spine nd.run := by
+  have hs : (⟨some nd⟩ : SpineOrigin).At nd := by
+    intro root hroot
+    cases Option.some.inj hroot
+    exact List.suffix_rfl
+  exact ((hrun.returnAt (hs.next hpn)) nd rfl).subset (spine_self_mem last)
 
 /-- The beforeSwap continuation follows the exact packet-allocator run, which
 writes only the new free pointer and preserves the caller's remaining stack. -/
@@ -29,9 +33,9 @@ theorem beforeSwap_allocator_packet {F x : Frame.Run.Node}
         call.start.state.stack = dest :: ptr :: size :: ret :: rest ∧
         ret.toNat = 0x3c60 ∧ x.start.state.stack = rest ∧
         ∃ newPtr : U256, x.start.state.memory.ByteEq (call.start.state.memory.write 64 newPtr.toBytes) ∧
-          ptr.toNat ≤ newPtr.toNat ∧ newPtr.toNat < 2 ^ 64 := by
-  obtain ⟨call, hcall, k, sub, g, hsite, _, hg, hrun,
-    ⟨e, dest, he, _, _, _, hpop, ret, words, base, hret, hstack, hmatch⟩, _⟩ :=
+          ptr.toNat ≤ newPtr.toNat ∧ newPtr.toNat < 2 ^ 64 ∧ x ∈ Frame.Run.spine call.run := by
+  obtain ⟨call, hcall, k, sub, g, hsite, hpn, hg, hrun,
+    ⟨e, dest, he, _, _, _, hpop, ret, words, base, hret, hstack, hmatch, -⟩, _⟩ :=
       spine_callNext_origin_callee cert_check beforeSwapAllocator_return_closed (by decide) hcode hpc hx hxp
   obtain ⟨hcallPc, hk⟩ := Prod.mk.inj (List.mem_singleton.mp hsite)
   subst k
@@ -55,7 +59,7 @@ theorem beforeSwap_allocator_packet {F x : Frame.Run.Node}
   have hcallStack := hpop.stack_eq
   rw [hstack] at hcallStack
   refine ⟨call, hcall, hcallPc, ptr, size, ret, dest, base, hcallStack,
-    hret.symm.trans hxp, hxStack, _, ?_, hlow, hhigh⟩
+    hret.symm.trans hxp, hxStack, _, ?_, hlow, hhigh, allocatorReturn_mem hpn hrun⟩
   rw [← hpop.memory_eq]
   exact hxMem
 
@@ -118,6 +122,7 @@ private structure PacketFinalizerTrace (origin call : Frame.Run.Node) where
   dupAlloc : NextOp.Run n16.start.context n16.start.state (.plain (.dup 2)) n17.start.state
   pushAlloc : NextOp.Run n17.start.context n17.start.state (.push [0x2e, 0x2e] (by decide)) call.start.state
   potential : Machine.memoryPotential n16.start.state.machine < 2 ^ 63
+  reaches : call ∈ Frame.Run.spine origin.run
 
 private theorem packetFinalizer_trace {F call : Frame.Run.Node}
     (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
@@ -157,7 +162,7 @@ private theorem packetFinalizer_trace {F call : Frame.Run.Node}
     rw [← destState]
     exact destEffect.memory_eq
   refine ⟨origin, hOrigin, pDest, ⟨⟨nSub, nMask, n12, n13, n14, n15, n16, n17, hentryStack,
-    hentryMemory, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hpot n16 m16⟩⟩⟩
+    hentryMemory, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hpot n16 m16, ?_⟩⟩⟩
   · exact run_of_parentNext eSub cSub (by rw [pSub]; exact hopSub)
   · exact run_of_parentNext eMask cMask (by rw [pMask]; exact hopMask)
   · exact run_of_parentNext e12 c12 (by rw [p12]; exact hopDupRaw)
@@ -166,6 +171,10 @@ private theorem packetFinalizer_trace {F call : Frame.Run.Node}
   · exact run_of_parentNext e15 c15 (by rw [p15]; exact hopStore)
   · exact run_of_parentNext e16 c16 (by rw [p16]; exact hopAlloc)
   · exact run_of_parentNext e17 c17 (by rw [p17]; exact hopPush)
+  · rw [spine_of_parentNext_some eDest, spine_of_parentNext_some eSub, spine_of_parentNext_some eMask,
+      spine_of_parentNext_some e12, spine_of_parentNext_some e13, spine_of_parentNext_some e14,
+      spine_of_parentNext_some e15, spine_of_parentNext_some e16, spine_of_parentNext_some e17]
+    repeat (first | exact spine_self_mem _ | apply List.mem_cons_of_mem)
 
 /-- The packet finalizer subtracts the beginning from the end pointer, stores the
 ABI packet length, and forwards the raw extent to the allocator. -/
@@ -179,7 +188,7 @@ theorem packetFinalizer_beforeAllocator {F call : Frame.Run.Node}
         call.start.state.stack = Nat.toU256 0x2e2e :: data :: (endPtr - startPtr) :: ret :: data :: rest ∧
         call.start.state.memory = origin.start.state.memory.write data.toNat
           ((endPtr - startPtr) + Nat.toU256 (2 ^ 256 - 32)).toBytes ∧
-        data.toNat + 32 < 2 ^ 63 := by
+        data.toNat + 32 < 2 ^ 63 ∧ call ∈ Frame.Run.spine origin.run := by
   obtain ⟨origin, hOrigin, pDest, ⟨trace⟩⟩ := packetFinalizer_trace hcode hpc hcall hcallPc hpot
   have subRun := trace.subtract
   obtain ⟨endPtr, startPtr, tail, subStack⟩ := step_binary_inputs (op := .sub) rfl subRun
@@ -218,7 +227,7 @@ theorem packetFinalizer_beforeAllocator {F call : Frame.Run.Node}
   have pushAlloc := trace.pushAlloc
   have pushAllocEffect := step_push pushAlloc
   refine ⟨origin, hOrigin, pDest, endPtr, startPtr, ret, data, rest, ?_, ?_, ?_,
-    mstore_addr_lt_of_potential storeRun atStore trace.potential⟩
+    mstore_addr_lt_of_potential storeRun atStore trace.potential, trace.reaches⟩
   · rw [← trace.entryStack, subStack]
   · rw [pushAllocEffect.1, dupAllocEffect.1, storeEffect.1]
     rfl
@@ -239,14 +248,14 @@ theorem beforeSwap_packet_fromFinalizer {F caller entry : Frame.Run.Node}
         allocRet.toNat = 0x3c60 ∧ entry.start.state.stack = target :: data :: hookRet :: target :: rest ∧
         data.toNat + 32 < 2 ^ 63 ∧
         entry.start.state.memory.ByteEq ((origin.start.state.memory.write data.toNat
-          ((endPtr - startPtr) + Nat.toU256 (2 ^ 256 - 32)).toBytes).write 64 newPtr.toBytes) := by
-  obtain ⟨cont, hcont, hpcCont, data, hookRet, target, rest, hcontStack, hentryStack, hentryMem⟩ :=
+          ((endPtr - startPtr) + Nat.toU256 (2 ^ 256 - 32)).toBytes).write 64 newPtr.toBytes) ∧ entry ∈ Frame.Run.spine origin.run := by
+  obtain ⟨cont, hcont, hpcCont, data, hookRet, target, rest, hcontStack, hentryStack, hentryMem, hentryReach⟩ :=
     beforeSwap_helper_fromContinuation (hcode.trans code_eq_managerCode) hpc hc hcaller hentry
   obtain ⟨call, hcall, hcallPc, ptr, size, allocRet, dest, tail, allocStack,
-      hallocRet, contStack, newPtr, allocMem, _, _⟩ :=
+      hallocRet, contStack, newPtr, allocMem, _, _, hcontReach⟩ :=
     beforeSwap_allocator_packet hcode hpc hcont hpcCont
   obtain ⟨origin, hOrigin, hOriginPc, endPtr, startPtr, ret, base, rest', originStack,
-      finalStack, finalMem, dataBound⟩ :=
+      finalStack, finalMem, dataBound, hcallReach⟩ :=
     packetFinalizer_beforeAllocator hcode hpc hcall hcallPc hpot
   rw [hcontStack] at contStack
   subst tail
@@ -256,8 +265,238 @@ theorem beforeSwap_packet_fromFinalizer {F caller entry : Frame.Run.Node}
   rw [hret, hdata, hrest] at originStack
   rw [hdata] at finalMem dataBound
   refine ⟨origin, hOrigin, hOriginPc, endPtr, startPtr, allocRet, data, hookRet, target,
-    newPtr, rest, originStack, hallocRet, hentryStack, dataBound, ?_⟩
+    newPtr, rest, originStack, hallocRet, hentryStack, dataBound, ?_,
+    spine_mem_spine_trans hcallReach (spine_mem_spine_trans hcontReach hentryReach)⟩
   rw [hentryMem, ← finalMem]
   exact allocMem
+
+private theorem otherFinalizerReturn_ne {F x : Frame.Run.Node} {i : Nat} {ret : U256}
+    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hx : x ∈ Frame.Run.spine F.run) (hslot : otherFinalizerReturnSlot x.start.pc = some i)
+    (hget : x.start.state.stack[i]? = some ret) : ret.toNat ≠ 0x3c60 := by
+  obtain ⟨a, ρ, words, base, hcheck, hstack, hmatch⟩ :=
+    frame_spine_scan cert_check otherFinalizerReturn_closed (by decide) hcode hpc x hx
+  simp only [otherFinalizerReturnOk, hslot] at hcheck
+  cases ha : a[i]? with
+  | none => rw [ha] at hcheck; cases hcheck
+  | some v =>
+    rw [ha] at hcheck
+    cases v with
+    | ret | unk => cases hcheck
+    | const saved =>
+      obtain ⟨w, hw, hmatchw⟩ := forall₂_getElem? hmatch ha
+      have hi : i < words.length := (List.getElem?_eq_some_iff.mp hw).1
+      rw [hstack, List.getElem?_append_left hi, hw, Option.some.injEq] at hget
+      change w = saved at hmatchw
+      rw [← hget, hmatchw]
+      exact bne_iff_ne.mp hcheck
+
+private theorem callerFinalizerWord {call sub : Frame.Run.Node} {dest ptr ret : U256}
+    {frame rest : List U256} (hpop : PopBurn [dest] call.start.state sub.start.state)
+    (hs : sub.start.state.stack = frame ++ ptr :: ret :: rest) :
+    call.start.state.stack[frame.length + 2]? = some ret := by
+  rw [hpop.stack_eq, List.singleton_append, List.getElem?_cons_succ, hs,
+    List.getElem?_append_right (by omega), show frame.length + 1 - frame.length = 1 by omega]
+  rfl
+
+private theorem finalizerCallee_meta {k : Nat} {e : Entry} (hk : k = 44 ∨ k = 198)
+    (he : cert.entries[k]? = some e) :
+    e.rets = 1 ∧ e.frame.length = (if k = 44 then 4 else 9) := by
+  rcases hk with rfl | rfl
+  · have h : cert.entries[44]? = some ⟨0x306c, [.unk, .unk, .unk, .ret], 1⟩ := rfl
+    rw [h, Option.some.injEq] at he
+    subst e
+    exact ⟨rfl, rfl⟩
+  · have h : cert.entries[198]? =
+        some ⟨0x3793, [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .ret], 1⟩ := rfl
+    rw [h, Option.some.injEq] at he
+    subst e
+    exact ⟨rfl, rfl⟩
+
+/-- At the finalizer for beforeSwap, the preceding encoder call is the calldata
+copy at `0x3c5f`. Its exact local run preserves the packet head below the copy
+destination and returns its end pointer. -/
+theorem beforeSwap_copy_return {F origin : Frame.Run.Node} {endPtr startPtr allocRet : U256}
+    {rest : List U256}
+    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hOrigin : origin ∈ Frame.Run.spine F.run) (hOriginPc : origin.start.pc = 0x38ef)
+    (originStack : origin.start.state.stack = endPtr :: startPtr :: allocRet :: rest)
+    (hret : allocRet.toNat = 0x3c60)
+    (hpot : ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63) :
+    ∃ call ∈ Frame.Run.spine F.run, call.start.pc = 0x3c5f ∧
+      ∃ (dest off len dst localRet : U256),
+        call.start.state.stack = dest :: off :: len :: dst :: localRet :: startPtr :: allocRet :: rest ∧
+        dst.toNat ≤ endPtr.toNat ∧ endPtr.toNat < 2 ^ 101 + 64 ∧
+        origin.start.state.memory.AgreeOn 0 dst.toNat call.start.state.memory ∧
+        origin ∈ Frame.Run.spine call.run := by
+  obtain ⟨call, hcall, k, sub, g, hsite, hpn, hg, hrun,
+    ⟨e, dest, he, _, _, _, hpop, localRet, frame, base, _, calleeStack, hmatch, result, hlen, hresult⟩, _⟩ :=
+    origin_38ef_callee hcode hpc hOrigin hOriginPc
+  simp only [origin38efSites, List.mem_cons, List.not_mem_nil, or_false] at hsite
+  have hk : k = 44 ∨ k = 198 := by
+    rcases hsite with h | h | h | h
+    · exact .inl (congrArg Prod.snd h)
+    · exact .inl (congrArg Prod.snd h)
+    · exact .inr (congrArg Prod.snd h)
+    · exact .inr (congrArg Prod.snd h)
+  have hmeta := finalizerCallee_meta hk he
+  rw [hmeta.1] at hlen
+  rcases result with _ | ⟨out, _ | _⟩ <;>
+    simp only [List.length_cons, List.length_nil] at hlen <;> try omega
+  have hbase : base = startPtr :: allocRet :: rest := (List.cons.inj (hresult.symm.trans originStack)).2
+  rw [hbase] at calleeStack
+  have hget := callerFinalizerWord hpop calleeStack
+  rw [← hmatch.length, hmeta.2] at hget
+  have hgood : call.start.pc = 0x3c5f ∧ k = 44 := by
+    rcases hsite with h | h | h | h
+    · exact Prod.mk.inj h
+    · obtain ⟨hp, hk⟩ := Prod.mk.inj h
+      rw [hk, if_pos rfl] at hget
+      exact False.elim (otherFinalizerReturn_ne hcode hpc hcall (by rw [hp]; rfl) hget hret)
+    · obtain ⟨hp, hk⟩ := Prod.mk.inj h
+      rw [hk, if_neg (by decide : 198 ≠ 44)] at hget
+      exact False.elim (otherFinalizerReturn_ne hcode hpc hcall (by rw [hp]; rfl) hget hret)
+    · obtain ⟨hp, hk⟩ := Prod.mk.inj h
+      rw [hk, if_neg (by decide : 198 ≠ 44)] at hget
+      exact False.elim (otherFinalizerReturn_ne hcode hpc hcall (by rw [hp]; rfl) hget hret)
+  obtain ⟨hcallPc, rfl⟩ := hgood
+  have he44 : cert.entries[44]? = some ⟨0x306c, [.unk, .unk, .unk, .ret], 1⟩ := rfl
+  rw [he44, Option.some.injEq] at he
+  subst e
+  rw [show cert.prog[44]? = some t_306c_c44 from rfl, Option.some.injEq] at hg
+  subst g
+  have hframeLen : frame.length = 4 := hmatch.length.symm
+  rcases frame with _ | ⟨off, _ | ⟨len, _ | ⟨dst, _ | ⟨saved, _ | _⟩⟩⟩⟩ <;>
+    simp only [List.length_cons, List.length_nil] at hframeLen <;> try omega
+  have hsub : sub ∈ Frame.Run.spine F.run := spine_mem_spine_trans hcall (by
+    rw [spine_of_parentNext_some hpn]
+    exact List.mem_cons_of_mem _ (spine_self_mem sub))
+  obtain ⟨hdst, hlen⟩ := c44_bounds_lt_100 hrun calleeStack
+    (fun node hn => hpot node (spine_mem_spine_trans hsub hn))
+  obtain ⟨last, hlast, hlo, hhi, hbytes⟩ :=
+    (c44_prefix_spec (P := fun _ => True) hrun rfl calleeStack
+      (Memory.ByteEq.refl _) hdst hlen).2 origin rfl
+  have hEnd : last = endPtr := (List.cons.inj (hlast.symm.trans originStack)).1
+  subst last
+  refine ⟨call, hcall, hcallPc, dest, off, len, dst, saved, ?_, hlo, ?_, ?_, allocatorReturn_mem hpn hrun⟩
+  · rw [hpop.stack_eq, calleeStack, List.singleton_append]
+    rfl
+  · omega
+  · rw [← hpop.memory_eq]
+    exact hbytes
+
+private def beforeSwapCopyPath : List (Nat × NextOp) :=
+  [(0x3c4d, .push [0x01, 0x40] (by decide)), (0x3c50, .push [0x01, 0x44] (by decide)),
+   (0x3c53, .plain (.dup 5)), (0x3c54, .plain .add), (0x3c55, .plain .mstore),
+   (0x3c56, .push [0x01, 0x64] (by decide)), (0x3c59, .plain (.dup 4)),
+   (0x3c5a, .plain .add), (0x3c5b, .plain (.swap 1)),
+   (0x3c5c, .push [0x30, 0x6c] (by decide))]
+
+private def beforeSwapCopyTable : List (Nat × Nat) :=
+  (0x3c4d, 0x3c4c) :: hookTraceTable 0x3c5f beforeSwapCopyPath
+
+private theorem beforeSwapCopyTable_ok :
+    startsAllAt (predOkT beforeSwapCopyTable) 0 (starts code.data.toList 0) code.data.toList = true := by
+  decide +kernel
+
+private theorem beforeSwapCopyPath_ok :
+    nextTraceOk decT (hookTracePred beforeSwapCopyTable) 0x3c5f beforeSwapCopyPath = true := by
+  decide +kernel
+
+private theorem beforeSwap_copy_tail_trace {F call : Frame.Run.Node}
+    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hc : call ∈ Frame.Run.spine F.run) (hcall : call.start.pc = 0x3c5f) :
+    ∃ first ∈ Frame.Run.spine F.run, first.start.pc = 0x3c4c ∧
+      ∃ next, next.start.state.stack = first.start.state.stack ∧
+        next.start.state.memory = first.start.state.memory ∧
+        NextTrace (beforeSwapCopyPath.map Prod.snd) next call ∧ next ∈ Frame.Run.spine first.run := by
+  obtain ⟨next, hnext, hnextPc, htrace⟩ := hookNextTrace_back hcode hpc hc hcall
+    beforeSwapCopyTable_ok beforeSwapCopyPath_ok
+  change next.start.pc = 0x3c4d at hnextPc
+  obtain ⟨first, hfirst, hpn, hfirstPc, hfirstCode⟩ :=
+    spine_backT beforeSwapCopyTable_ok (hcode.trans code_eq_managerCode) hpc hnext hnextPc
+      (by decide) (p0 := 0x3c4c) ⟨by decide, by decide +kernel⟩
+  have hop : first.start.context.code.getOp first.start.pc = some (.jump .jumpdest) := by
+    rw [hfirstCode, hfirstPc, ← code_eq_managerCode]
+    exact op_jump (by decide +kernel)
+  obtain ⟨running, hrun, _, hstate⟩ := parentNext_jumpOp hop hpn
+  have hb := (jumpdest_run hrun).2.2
+  exact ⟨first, hfirst, hfirstPc, next, by rw [← hstate]; exact hb.stack_eq,
+    by rw [← hstate]; exact hb.memory_eq, htrace,
+    by rw [spine_of_parentNext_some hpn]; exact List.mem_cons_of_mem _ (spine_self_mem next)⟩
+
+/-- The tail of the beforeSwap builder sets the dynamic calldata offset and
+passes the copy destination computed from its original packet pointer. -/
+theorem beforeSwap_copy_tail_fields {F call : Frame.Run.Node}
+    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hc : call ∈ Frame.Run.spine F.run) (hcall : call.start.pc = 0x3c5f)
+    {dest off len dst localRet ptr : U256} {rest : List U256}
+    (hstack : call.start.state.stack = dest :: off :: len :: dst :: localRet :: ptr :: rest) :
+    ∃ head ∈ Frame.Run.spine F.run, head.start.pc = 0x3c4c ∧
+      head.start.state.stack = len :: off :: localRet :: ptr :: rest ∧
+      dst = ptr + Bytes.toU256 [0x01, 0x64] ∧
+      call.start.state.memory = head.start.state.memory.write
+        (ptr + Bytes.toU256 [0x01, 0x44]).toNat (Bytes.toU256 [0x01, 0x40]).toBytes ∧ call ∈ Frame.Run.spine head.run := by
+  obtain ⟨head, hhead, hpHead, first, hfirstStack, hfirstMem, htrace, hfirstReach⟩ :=
+    beforeSwap_copy_tail_trace hcode hpc hc hcall
+  have hReach := spine_mem_spine_trans hfirstReach htrace.end_mem
+  simp only [beforeSwapCopyPath, List.map_cons, List.map_nil] at htrace
+  obtain ⟨n1, _, _, push140, htrace⟩ := htrace
+  obtain ⟨n2, _, _, push144, htrace⟩ := htrace
+  obtain ⟨n3, _, _, dup5, htrace⟩ := htrace
+  obtain ⟨n4, _, _, add144, htrace⟩ := htrace
+  obtain ⟨n5, _, _, store, htrace⟩ := htrace
+  obtain ⟨n6, _, _, push164, htrace⟩ := htrace
+  obtain ⟨n7, _, _, dup4, htrace⟩ := htrace
+  obtain ⟨n8, _, _, add164, htrace⟩ := htrace
+  obtain ⟨n9, _, _, swap1, htrace⟩ := htrace
+  obtain ⟨last, _, _, pushCopy, heq⟩ := htrace
+  change last = call at heq
+  subst last
+  have push140Effect := step_push push140
+  have push144Effect := step_push push144
+  obtain ⟨packet, hpacket⟩ := step_dup_input dup5
+  rw [push144Effect.1, push140Effect.1, hfirstStack] at hpacket
+  change head.start.state.stack[3]? = some packet at hpacket
+  generalize hraw : head.start.state.stack = raw at hpacket
+  obtain ⟨copyLen, copyOff, copyRet, tail, hrawShape⟩ :
+      ∃ l o r tail, raw = l :: o :: r :: packet :: tail := by
+    rcases raw with _ | ⟨l, _ | ⟨o, _ | ⟨r, _ | ⟨w, tail⟩⟩⟩⟩ <;>
+      simp only [List.getElem?_nil, List.getElem?_cons_succ, List.getElem?_cons_zero,
+        Option.some.injEq, reduceCtorEq] at hpacket
+    subst w
+    exact ⟨l, o, r, tail, rfl⟩
+  have hheadStack := hraw.trans hrawShape
+  have dup5Effect := step_dup (by rw [push144Effect.1, push140Effect.1, hfirstStack, hheadStack]; rfl) dup5
+  have hAdd144 : n3.start.state.stack = packet :: Bytes.toU256 [0x01, 0x44] ::
+      Bytes.toU256 [0x01, 0x40] :: copyLen :: copyOff :: copyRet :: packet :: tail := by
+    rw [dup5Effect.1, push144Effect.1, push140Effect.1, hfirstStack, hheadStack]
+  have add144Effect := step_binary (op := .add) rfl hAdd144 add144
+  have storeEffect := step_mstore add144Effect.1 store
+  have push164Effect := step_push push164
+  have dup4Effect := step_dup (by rw [push164Effect.1, storeEffect.1]; rfl) dup4
+  have hAdd164 : n7.start.state.stack = packet :: Bytes.toU256 [0x01, 0x64] ::
+      copyLen :: copyOff :: copyRet :: packet :: tail := by
+    rw [dup4Effect.1, push164Effect.1, storeEffect.1]
+  have add164Effect := step_binary (op := .add) rfl hAdd164 add164
+  have swap1Effect := step_swap add164Effect.1 rfl swap1
+  have pushCopyEffect := step_push pushCopy
+  have hcalc : call.start.state.stack = Bytes.toU256 [0x30, 0x6c] ::
+      copyOff :: copyLen :: (packet + Bytes.toU256 [0x01, 0x64]) :: copyRet :: packet :: tail := by
+    rw [pushCopyEffect.1, swap1Effect.1]
+    rfl
+  have hm : call.start.state.memory = head.start.state.memory.write
+      (packet + Bytes.toU256 [0x01, 0x44]).toNat (Bytes.toU256 [0x01, 0x40]).toBytes := by
+    rw [pushCopyEffect.2.1, swap1Effect.2.1, add164Effect.2.1, dup4Effect.2.1, push164Effect.2.1,
+      storeEffect.2.1, add144Effect.2.1, dup5Effect.2.1, push144Effect.2.1, push140Effect.2.1, hfirstMem]
+  have heq := hcalc.symm.trans hstack
+  simp only [List.cons.injEq] at heq
+  obtain ⟨_, hoff, hlen, hdst, hret, hptr, htail⟩ := heq
+  refine ⟨head, hhead, hpHead, ?_, ?_, ?_, hReach⟩
+  · rw [hheadStack, hlen, hoff, hret, hptr, htail]
+  · rw [hptr] at hdst
+    exact hdst.symm
+  · rw [← hptr]
+    exact hm
 
 end Blanc.Lift.UniswapV4.PoolManager

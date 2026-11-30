@@ -6193,6 +6193,15 @@ every shared module with its own summary and the branches that cite it.
   `parentNext_step`. A byte property at every start is one linear evaluation (`startsAll`,
   `startsAll_spec`); `startOk`/`startOk_spec` give no `CALLCODE`, `DELEGATECALL` or `SELFDESTRUCT`
   and no message operation directly after another. `getOp_spec` reads `getOp` back to the byte.
+- [`Blanc/Lift/NextTrace.lean`](../Blanc/Lift/NextTrace.lean) recovers the
+  continuing instruction runs on a certified straight-line predecessor path.
+  `nextTrace_back` returns the actual intermediate states for a word or
+  memory calculation along the selected path.
+- [`Blanc/Lift/CallOrigin.lean`](../Blanc/Lift/CallOrigin.lean) locates the actual
+  internal call that returned to a certified continuation. The callee witness
+  includes the local `SFunc.RunSpine`, matched callee frame, and preserved
+  caller stack suffix. The independent batched checks are in
+  [`Blanc/Lift/CallOriginCheck.lean`](../Blanc/Lift/CallOriginCheck.lean).
 - [`Blanc/Lift/SpinePrefix.lean`](../Blanc/Lift/SpinePrefix.lean): locate **every** node of any run
   of a certified frame (finished, reverted, halted or faulted; no `Stops`, no `SFunc.RunSpine`) in
   the certificate. `treeScan` walks a tree position as `checkNode` does and lists its nodes' program

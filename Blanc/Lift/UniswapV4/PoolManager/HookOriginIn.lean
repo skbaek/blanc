@@ -1,3 +1,4 @@
+import Blanc.Lift.CallOrigin
 import Blanc.Lift.UniswapV4.PoolManager.HookOriginIn3
 import Blanc.Lift.UniswapV4.PoolManager.TransferBranchIn
 
@@ -174,6 +175,13 @@ theorem origin_38ef_pred {F x : Frame.Run.Node} (hcode : F.start.context.code = 
     (hpc : F.start.pc = 0) (hx : x ∈ Frame.Run.spine F.run) (hxp : x.start.pc = 0x38ef) :
     CallOriginWitness cert origin38efSites F x :=
   spine_callNext_origin cert_check origin38ef_closed (by decide) hcode hpc hx hxp
+
+/-- The local return at the shared finalizer also identifies the callee frame
+and the caller's stack suffix that the local execution preserved. -/
+theorem origin_38ef_callee {F x : Frame.Run.Node} (hcode : F.start.context.code = code)
+    (hpc : F.start.pc = 0) (hx : x ∈ Frame.Run.spine F.run) (hxp : x.start.pc = 0x38ef) :
+    CallOriginCalleeWitness cert origin38efSites F x :=
+  spine_callNext_origin_callee cert_check origin38ef_closed (by decide) hcode hpc hx hxp
 
 /-- Any spine node at `0x1f36` is the return of a `c171` (`0x1f35`, `0x1fc0`) or `c137` (`0x28e5`,
 `0x2993`) call, with `SFunc.RunSpine` from the callee entry to `x`. -/
