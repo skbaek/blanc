@@ -71,49 +71,6 @@ private theorem ne_of_callOriginScanB {es : List Entry} {p : Nat} {callSites : L
     simp only [callOriginScanB, bne_iff_ne, ne_eq] at h
     exact h
 
-private theorem tail_stack' {d : U256} {S0 base : List U256} {s s' : Frame.State}
-    (hs : s.stack = d :: S0 ++ base) (pb : PopBurn [d] s s') : s'.stack = S0 ++ base := by
-  have hst : s.stack = [d] ++ s'.stack := pb.machine.stack
-  rw [hs] at hst
-  simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using hst.symm
-
-private theorem tail2_stack' {d w : U256} {S0 base : List U256} {s s' : Frame.State}
-    (hs : s.stack = d :: w :: S0 ++ base) (pb : PopBurn [d, w] s s') : s'.stack = S0 ++ base := by
-  have hst : s.stack = [d, w] ++ s'.stack := pb.machine.stack
-  rw [hs] at hst
-  simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using hst.symm
-
-private theorem taken_zero' {ρ : U256} {v : AVal} {b : Bool} (hw : AVal.Matches ρ v 0)
-    (h : v.jumps? = some true ∨ b = true) : b = true := by
-  rcases h with h | h
-  · cases v with
-    | const w =>
-      simp only [AVal.Matches] at hw
-      subst hw
-      simp only [AVal.jumps?, bne_self_eq_false, Option.some.injEq, Bool.false_eq_true] at h
-    | ret => simp only [AVal.jumps?, reduceCtorEq] at h
-    | unk => simp only [AVal.jumps?, reduceCtorEq] at h
-  · exact h
-
-private theorem taken_succ' {ρ w : U256} {v : AVal} {b : Bool} (hw : AVal.Matches ρ v w) (hnz : w ≠ 0)
-    (h : v.jumps? = some false ∨ b = true) : b = true := by
-  rcases h with h | h
-  · cases v with
-    | const w' =>
-      simp only [AVal.Matches] at hw
-      subst hw
-      simp only [AVal.jumps?, Option.some.injEq, bne_eq_false_iff_eq] at h
-      exact absurd h hnz
-    | ret => simp only [AVal.jumps?, reduceCtorEq] at h
-    | unk => simp only [AVal.jumps?, reduceCtorEq] at h
-  · exact h
-
-private theorem ret_mem_of_return' {n k : Nat} {a' : List AVal} {tv : U256}
-    (h : AVal.ret ∈ List.replicate n AVal.unk ++ a'.drop k) : AVal.ret ∈ AVal.const tv :: a' := by
-  rcases List.mem_append.mp h with h | h
-  · simp only [List.mem_replicate, ne_eq, reduceCtorEq, and_false] at h
-  · exact List.mem_cons_of_mem _ (List.mem_of_mem_drop h)
-
 private def CallOriginClaim (code : ByteArray) (c : Cert) (p : Nat)
     (callSites : List (Nat × Nat)) (K : List Nat) (nd : Frame.Run.Node) : Prop :=
   nd.start.context.code = code →
@@ -242,21 +199,21 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
             obtain ⟨r', hj, hpc', hst'⟩ := parentNext_jumpOp hop hpn
             obtain ⟨hpc, -, pb⟩ := jumpi_run (by rw [hs]; rfl) hj
             have hs' : nx.start.state.stack = S0 ++ base := by
-              rw [← hst']; exact tail2_stack' hs pb
+              rw [← hst']; exact tail2_stack hs pb
             have hret : AVal.ret ∈ a' → AVal.ret ∈ AVal.const tv :: v :: a' :=
               fun h => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h)
             by_cases hw : w2 = 0
             · subst hw
-              have hf' := taken_zero' hw2 hf
-              have hsf' := taken_zero' hw2 hsf
+              have hf' := taken_zero hw2 hf
+              have hsf' := taken_zero hw2 hsf
               have hpc0 : nx.start.pc = nd.start.pc + 1 := by
                 rw [← hpc', hpc]; simp only [↓reduceIte]
               rw [← hpc0] at hf'
               exact callOrigin_cons hsp hne hret
                 (fun h => .zero tv hop hpn (by rw [← hst']; exact pb) h)
                 (IH hcode' m a' f ρ S0 base hf' hs' hm0 (by rw [hpc0]; exact hsf'))
-            · have hg' := taken_succ' hw2 hw hg
-              have hsg' := taken_succ' hw2 hw hsg
+            · have hg' := taken_succ hw2 hw hg
+              have hsg' := taken_succ hw2 hw hsg
               have hpc0 : nx.start.pc = tv.toNat := by
                 rw [← hpc', hpc]; simp only [hw, ↓reduceIte]
               rw [← hpc0] at hg'
@@ -293,11 +250,11 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
               obtain ⟨r', hj, hpc', hst'⟩ := parentNext_jumpOp hop hpn
               obtain ⟨hpc, -, pb⟩ := jumpi_run (by rw [hs]; rfl) hj
               have hs' : nx.start.state.stack = S0 ++ base := by
-                rw [← hst']; exact tail2_stack' hs pb
+                rw [← hst']; exact tail2_stack hs pb
               by_cases hw : w2 = 0
               · subst hw
-                have hf' := taken_zero' hw2 hf
-                have hsf' := taken_zero' hw2 hsf
+                have hf' := taken_zero hw2 hf
+                have hsf' := taken_zero hw2 hsf
                 have hpc0 : nx.start.pc = nd.start.pc + 1 := by
                   rw [← hpc', hpc]; simp only [↓reduceIte]
                 rw [← hpc0] at hf'
@@ -343,7 +300,7 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
             obtain ⟨r', hj, hpc', hst'⟩ := parentNext_jumpOp hop hpn
             obtain ⟨hpc, -, pb⟩ := jump_run (by rw [hs]; rfl) hj
             have hs' : nx.start.state.stack = S0 ++ base := by
-              rw [← hst']; exact tail_stack' hs pb
+              rw [← hst']; exact tail_stack hs pb
             have hpc0 : nx.start.pc = e.pc := by rw [← hpc', hpc, hepc]
             obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
             have hcg := hc k e g hes hg
@@ -380,7 +337,7 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
             obtain ⟨r', hj, hpc', hst'⟩ := parentNext_jumpOp hop hpn
             obtain ⟨hpc, -, pb⟩ := jump_run (by rw [hs]; rfl) hj
             have hs' : nx.start.state.stack = S0 ++ base := by
-              rw [← hst']; exact tail_stack' hs pb
+              rw [← hst']; exact tail_stack hs pb
             have hpc0 : nx.start.pc = e.pc := by rw [← hpc', hpc, hepc]
             obtain ⟨g, hg⟩ := cert_prog_of_entry c k e hes
             have hcg := hc k e g hes hg
@@ -505,7 +462,7 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
                               · exact hmidWitness
                               · exact callOriginWitness_mono hnx2Mem (h2 x hw hxp)
                         · right
-                          refine ⟨ret_mem_of_return' hret2, mid2, spine_mem_spine_trans hnx2Mem hmid2,
+                          refine ⟨ret_mem_of_return hret2, mid2, spine_mem_spine_trans hnx2Mem hmid2,
                             hP2, hS2, hsub hS1 hlen1 localRun (.dest hop2 hpn2 (by rw [← hst2']; exact hb2) continuation0),
                             fun x hx hxp => ?_⟩
                           rw [hsp] at hx
@@ -535,7 +492,7 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
                           · exact callOriginWitness_mono hnxMem hw
                           · exact callOriginWitness_mono hmidN (h2 x hw hxp)
                       · right
-                        refine ⟨ret_mem_of_return' hret2, mid2, spine_mem_spine_trans hmidN hmid2,
+                        refine ⟨ret_mem_of_return hret2, mid2, spine_mem_spine_trans hmidN hmid2,
                           hP2, hS2, hsub hS1 hlen1 localRun continuation, fun x hx hxp => ?_⟩
                         rw [hsp] at hx
                         rcases List.mem_cons.mp hx with rfl | hx
@@ -570,7 +527,7 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
           obtain ⟨r', hj, hpc', hst'⟩ := parentNext_jumpOp hop hpn
           obtain ⟨hpc, -, pb⟩ := jump_run (by rw [hs]; rfl) hj
           have hs' : nx.start.state.stack = S0 ++ base := by
-            rw [← hst']; exact tail_stack' hs pb
+            rw [← hst']; exact tail_stack hs pb
           right
           refine ⟨List.mem_cons_self, nx, hnxMem, by rw [← hpc', hpc],
             ⟨S0, hs', by rw [← hlenm]; exact (FrameMatches.length hm0).symm⟩,

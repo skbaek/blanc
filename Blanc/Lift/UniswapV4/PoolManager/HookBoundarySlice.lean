@@ -1195,12 +1195,6 @@ theorem c52_zero_delta_spec {T : Frame.Run.Node} {ctx : CallContext} {s : Frame.
   step_hook_all
   exact runp_ret hs hst hm hw (fun _ hstf hmf hwf => ⟨hstf, hmf, hwf⟩)
 
-private theorem list_sliceD_length (xs : List UInt8) (m n : Nat) (d : UInt8) :
-    (xs.sliceD m n d).length = n := by
-  induction n generalizing m with
-  | zero => rfl
-  | succ n ih => rw [List.sliceD_succ, List.length_cons, ih]
-
 private theorem list_sliceD_getElem?_of_lt (xs : List UInt8) (m n k : Nat) (d : UInt8)
     (hk : k < n) : (xs.sliceD m n d)[k]? = some (xs.getD (m + k) d) := by
   induction n generalizing m k with
@@ -1220,7 +1214,7 @@ private theorem list_sliceD_zero_length (xs : List UInt8) (d : UInt8) :
   by_cases hk : k < xs.length
   · rw [list_sliceD_getElem?_of_lt _ _ _ _ _ hk, Nat.zero_add]
     simp only [List.getD, List.getElem?_eq_getElem hk, Option.getD_some]
-  · rw [List.getElem?_eq_none (by rw [list_sliceD_length]; omega),
+  · rw [List.getElem?_eq_none (by simp only [List.sliceD, List.takeD_length]; omega),
       List.getElem?_eq_none (by omega)]
 
 private theorem c139_copyReturn_spec {T : Frame.Run.Node} {ctx : CallContext} {s_ok : Frame.State}
@@ -1372,7 +1366,7 @@ private theorem c139_copyReturn_spec {T : Frame.Run.Node} {ctx : CallContext} {s
           show resPtr.toNat + 0x20 + k - (resPtr.toNat + 0x20) = k by omega,
           list_sliceD_getElem?_of_lt _ _ _ _ _ hk, Nat.zero_add]
       · rw [List.getElem?_map, List.getElem?_eq_none (by rw [List.length_range]; omega),
-          Option.map_none, List.getElem?_eq_none (by rw [list_sliceD_length]; omega)]
+          Option.map_none, List.getElem?_eq_none (by simp only [List.sliceD, List.takeD_length]; omega)]
     have hw_40 : 0x40 ≤ out.length →
         s_f.memory.wordAt (resPtr.toNat + 0x40) = Bytes.toU256 (out.sliceD 0x20 32 0) := by
       intro hlen
@@ -1392,7 +1386,7 @@ private theorem c139_copyReturn_spec {T : Frame.Run.Node} {ctx : CallContext} {s
           show resPtr.toNat + 0x40 + k - (resPtr.toNat + 0x20) = 0x20 + k by omega,
           list_sliceD_getElem?_of_lt _ _ _ _ _ hk]
       · rw [List.getElem?_map, List.getElem?_eq_none (by rw [List.length_range]; omega),
-          Option.map_none, List.getElem?_eq_none (by rw [list_sliceD_length]; omega)]
+          Option.map_none, List.getElem?_eq_none (by simp only [List.sliceD, List.takeD_length]; omega)]
     exact ⟨hlt_ag, by rw [h40_m3]; omega, by rw [h40_m3]; exact hfmpNew_bounds.2,
       hres_m3, hdat_m3, hw_20, hw_40⟩
   rw [hmem_res_len] at hst

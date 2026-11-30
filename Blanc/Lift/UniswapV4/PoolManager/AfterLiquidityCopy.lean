@@ -1,6 +1,7 @@
 import Blanc.Lift.SpineStep
 import Blanc.Lift.UniswapV4.PoolManager.LiquidityAfterPacket
 import Blanc.Lift.UniswapV4.PoolManager.HookPacketOrigin
+import Blanc.Lift.UniswapV4.PoolManager.HookPacketRead
 import Blanc.Lift.UniswapV4.PoolManager.HookPacketRuns
 import Blanc.Lift.UniswapV4.PoolManager.SwapPacketCopy
 
@@ -9,14 +10,6 @@ import Blanc.Lift.UniswapV4.PoolManager.SwapPacketCopy
 namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift
-
-private def CopyLengthBound (len : U256) (node : Frame.Run.Node) (_ : Option Frame.Run.Node) : Prop :=
-  (∀ z ∈ Frame.Run.spine node.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63) →
-  len.toNat < 2 ^ 63
-
-private instance (len : U256) : SpineStep (CopyLengthBound len) where
-  step _ _ _ next bound potential :=
-    bound (fun z hz => potential z (spine_mem_spine_trans (hookPacketNext_mem next) hz))
 
 private theorem c206_copy_length {nd mid : Frame.Run.Node} {delta fees dst offset len off ret : U256}
     {rest : List U256}

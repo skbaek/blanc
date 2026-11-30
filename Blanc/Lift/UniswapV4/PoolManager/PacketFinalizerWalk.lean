@@ -37,12 +37,6 @@ private theorem finalizerBack {F x : Frame.Run.Node} (hcode : F.start.context.co
   have noJump := beq_iff_eq.mp (List.all_eq_true.mp finalizerPreds_noJump (q, p) member)
   exact spine_backT finalizerPreds_ok hcode hpc hx target nonzero ⟨named, noJump⟩
 
-private theorem finalizerStep {x y : Frame.Run.Node} {p : Nat}
-    (next : x.parentNext = some y) (ctx : x.start.context.code = Blanc.V4.managerCode) (pc : x.start.pc = p)
-    (op : NextOp) (checked : nextAtD decT p op = true) :
-    NextOp.Run x.start.context x.start.state op y.start.state :=
-  run_of_parentNext next ctx (by rw [pc]; exact checked)
-
 /-- After the bytes encoder returns, the packet finalizer writes the size and
 passes the packet pointer, allocation size and continuation to the allocator. -/
 theorem packetFinalizer_allocation {F caller allocation : Frame.Run.Node}
@@ -81,23 +75,23 @@ theorem packetFinalizer_allocation {F caller allocation : Frame.Run.Node}
     rw [← encState, encEffect.stack_eq]
   have subMemory : subBase.start.state.memory = encoded.start.state.memory := by
     rw [← encState, encEffect.memory_eq]
-  have subRun := finalizerStep subNext subCode subPc (.plain .sub) (by decide +kernel)
+  have subRun := run_of_parentNext_at subNext subCode subPc (.plain .sub) (by decide +kernel)
   obtain ⟨finish, base, tail, subStack⟩ := step_binary_inputs (by rfl) subRun
   let sz := finish - base
   have subEffect := step_binary (by rfl) subStack subRun
   have maskStack : pushMask.start.state.stack = sz :: tail := subEffect.1
   have maskEffect := step_push
-    (finalizerStep maskNext maskCode maskPc (.push sizeMask (by decide)) (by decide +kernel))
+    (run_of_parentNext_at maskNext maskCode maskPc (.push sizeMask (by decide)) (by decide +kernel))
   have sizeStack : dupSize.start.state.stack = sizeMask.toU256 :: sz :: tail := by
     rw [maskEffect.1, maskStack]
   have sizeEffect := step_dup (by rw [sizeStack]; rfl)
-    (finalizerStep sizeNext sizeCode sizePc (.plain (.dup 1)) (by decide +kernel))
+    (run_of_parentNext_at sizeNext sizeCode sizePc (.plain (.dup 1)) (by decide +kernel))
   have addStack : addSize.start.state.stack = sz :: sizeMask.toU256 :: sz :: tail := by
     rw [sizeEffect.1, sizeStack]
   have addEffect := step_binary (by rfl) addStack
-    (finalizerStep addNext addCode addPc (.plain .add) (by decide +kernel))
+    (run_of_parentNext_at addNext addCode addPc (.plain .add) (by decide +kernel))
   have posStack : dupPos.start.state.stack = (sz + sizeMask.toU256) :: sz :: tail := addEffect.1
-  have posRun := finalizerStep posNext posCode posPc (.plain (.dup 3)) (by decide +kernel)
+  have posRun := run_of_parentNext_at posNext posCode posPc (.plain (.dup 3)) (by decide +kernel)
   obtain ⟨data, readData⟩ := step_dup_input posRun
   rw [posStack] at readData
   change tail[1]? = some data at readData
@@ -115,13 +109,13 @@ theorem packetFinalizer_allocation {F caller allocation : Frame.Run.Node}
   have storeStack : store.start.state.stack = data :: (sz + sizeMask.toU256) :: sz :: ret :: data :: rest := by
     rw [posEffect.1, posStack]
   have write := step_mstore storeStack
-    (finalizerStep storeNext storeCode storePc (.plain .mstore) (by decide +kernel))
+    (run_of_parentNext_at storeNext storeCode storePc (.plain .mstore) (by decide +kernel))
   have dupEffect := step_dup (by rw [write.1]; rfl)
-    (finalizerStep dataNext dataCode dataPc (.plain (.dup 2)) (by decide +kernel))
+    (run_of_parentNext_at dataNext dataCode dataPc (.plain (.dup 2)) (by decide +kernel))
   have allocatorArgs : pushDest.start.state.stack = data :: sz :: ret :: data :: rest := by
     rw [dupEffect.1, write.1]
   have push := step_push
-    (finalizerStep destNext destCode destPc (.push [0x2e, 0x2e] (by decide)) (by decide +kernel))
+    (run_of_parentNext_at destNext destCode destPc (.push [0x2e, 0x2e] (by decide)) (by decide +kernel))
   have callerStack : caller.start.state.stack =
       Bytes.toU256 [0x2e, 0x2e] :: data :: sz :: ret :: data :: rest := by
     rw [push.1, allocatorArgs]

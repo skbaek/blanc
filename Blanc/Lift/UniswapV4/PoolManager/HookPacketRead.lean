@@ -1,3 +1,4 @@
+import Blanc.Lift.SpineStep
 import Blanc.Lift.UniswapV4.PoolManager.HookCallSite
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterPacket
 
@@ -49,18 +50,12 @@ theorem mstore_addr_lt_of_potential {z z' : Frame.Run.Node} {addr val : U256} {r
   change z'.start.state.memory.size < 2 ^ 63 at hlt
   omega
 
-private theorem list_sliceD_length (xs : List UInt8) (m n : Nat) (d : UInt8) :
-    (xs.sliceD m n d).length = n := by
-  induction n generalizing m with
-  | zero => rfl
-  | succ n ih => rw [List.sliceD_succ, List.length_cons, ih]
-
 private theorem sliceD_write_bounds_of_potential {z' : Frame.Run.Node} (m : Memory)
     (src : List UInt8) (d o sz : Nat) (hmem : z'.start.state.memory = m.write d (src.sliceD o sz 0))
     (hnz : sz ≠ 0) (hpot : Machine.memoryPotential z'.start.state.machine < 2 ^ 63) :
     d + sz < 2 ^ 63 := by
   let bs := src.sliceD o sz 0
-  have hbsLen : bs.length = sz := list_sliceD_length _ _ _ _
+  have hbsLen : bs.length = sz := List.takeD_length _ _ _
   have hbsNe : bs ≠ [] := by
     intro hnil
     rw [hnil, List.length_nil] at hbsLen
@@ -146,6 +141,15 @@ private theorem mem_spine_of_parentNext {nd nx : Frame.Run.Node} (hpn : nd.paren
     nx ∈ Frame.Run.spine nd.run := by
   rw [spine_of_parentNext_some hpn]
   exact List.mem_cons_of_mem _ (spine_self_mem nx)
+
+/-- A length bound derived from the memory potential of the observed copy run. -/
+def CopyLengthBound (len : U256) (node : Frame.Run.Node) (_ : Option Frame.Run.Node) : Prop :=
+  (∀ z ∈ Frame.Run.spine node.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63) →
+  len.toNat < 2 ^ 63
+
+instance (len : U256) : SpineStep (CopyLengthBound len) where
+  step _ _ _ next bound potential :=
+    bound (fun z hz => potential z (spine_mem_spine_trans (mem_spine_of_parentNext next) hz))
 
 /-- **Potential-based bounds for `c44` (`t_306c_c44`) without `Stops`**: if a spine run of `c44`
 reaches `some mid` (or even just through its `CALLDATACOPY`) while all spine nodes have

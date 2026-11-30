@@ -1737,6 +1737,48 @@ theorem c44_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame
 
 /-- `c205` (`encodeHookHeaderTail`): zero `SSTORE`s; writes at `dBase + 0x140` and delegates to
 `c44`, preserving the prefix below the destination. -/
+theorem c205_preserves_prefix {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
+    {ctx : CallContext} {dBase hdRel hdLen hdOff retAddr : U256} {rest : List U256} {mem : Memory}
+    (hs : SFunc.RunSpine cert nd t_3777_c205 endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = dBase :: hdRel :: hdLen :: hdOff :: retAddr :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (hdhi : dBase.toNat < 2 ^ 64 + 64)
+    (hrel : hdRel.toNat < 2 ^ 16) (hlen : hdLen.toNat < 2 ^ 64)
+    (keepEnd : Nat) (keepField : keepEnd ≤ dBase.toNat + 0x140)
+    (keepCopy : keepEnd ≤ dBase.toNat + hdRel.toNat) :
+    SpineSeg P
+      (fun mid =>
+        ∃ endPtr : U256,
+          mid.start.state.stack = endPtr :: rest ∧
+          dBase.toNat + hdRel.toNat ≤ endPtr.toNat ∧
+          endPtr.toNat ≤ dBase.toNat + hdRel.toNat + hdLen.toNat + 0x40 ∧
+          mid.start.state.memory.AgreeOn 0x40 keepEnd mem)
+      nd endN := by
+  dsimp only [t_3777_c205] at hs
+  step_cps_all
+  refine cps_jump hs hc hst hm fun nx g' hg' hs' hc' hst' hm' => ?_
+  rw [show cert.prog[44]? = some t_306c_c44 from rfl] at hg'
+  obtain ⟨rfl⟩ := Option.some.inj hg'
+  have h140 : Bytes.toU256 [0x01, 0x40] = Nat.toU256 0x140 := by decide
+  have h1f : (1 : Fin 16).val = 1 := rfl
+  rw [h1f] at hst'
+  dsimp only [List.set] at hst'
+  have hpow : (2 : Nat) ^ 64 + 64 + 2 ^ 16 + 0x200 < 2 ^ 256 := by decide
+  have hpow100 : (2 : Nat) ^ 64 + 64 + 2 ^ 16 < 2 ^ 100 := by decide
+  have hd140 : (dBase + Bytes.toU256 [0x01, 0x40]).toNat = dBase.toNat + 0x140 := by
+    rw [h140]
+    exact U256.toNat_add_toU256_of_lt (by omega)
+  have hptr : (dBase + hdRel).toNat = dBase.toNat + hdRel.toNat := by
+    rw [U256.toNat_add, Nat.lowBits_eq_of_lt (by omega)]
+  have hdhi' : (dBase + hdRel).toNat < 2 ^ 100 := by omega
+  have hres := c44_prefix_spec (P := P) hs' hc' hst' hm' hdhi' (by omega)
+  refine ⟨hres.1, fun mid hm => ?_⟩
+  obtain ⟨endPtr, hstk, hb1, hb2, hag⟩ := hres.2 mid hm
+  refine ⟨endPtr, hstk, by omega, by omega, ?_⟩
+  exact (hag.mono (by decide) (by omega : keepEnd ≤ (dBase + hdRel).toNat)).trans (Memory.agreeOn_write_of_ge _ 0x40 keepEnd _ _ (by omega))
+
+/-- `c205` (`encodeHookHeaderTail`): zero `SSTORE`s; writes at `dBase + 0x140` and delegates to
+`c44`, preserving the prefix below the destination. -/
 theorem c205_prefix_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
     {ctx : CallContext} {dBase hdRel hdLen hdOff retAddr : U256} {rest : List U256} {mem : Memory}
     (hs : SFunc.RunSpine cert nd t_3777_c205 endN) (hc : nd.start.context = ctx)
@@ -1753,28 +1795,11 @@ theorem c205_prefix_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P
           endPtr.toNat ≤ dBase.toNat + hdRel.toNat + hdLen.toNat + 0x40 ∧
           mid.start.state.memory.AgreeOn 0x40 keepEnd mem)
       nd endN := by
-  dsimp only [t_3777_c205] at hs
-  step_cps_all
-  refine cps_jump hs hc hst hm fun nx g' hg' hs' hc' hst' hm' => ?_
-  rw [show cert.prog[44]? = some t_306c_c44 from rfl] at hg'
-  obtain ⟨rfl⟩ := Option.some.inj hg'
-  have h140 : Bytes.toU256 [0x01, 0x40] = Nat.toU256 0x140 := by decide
-  have h1f : (1 : Fin 16).val = 1 := rfl
-  rw [h1f] at hst'
-  dsimp only [List.set] at hst'
-  have hpow : (2 : Nat) ^ 64 + 2 ^ 16 + 0x200 < 2 ^ 256 := by decide
-  have hpow100 : (2 : Nat) ^ 64 + 2 ^ 16 < 2 ^ 100 := by decide
-  have hd140 : (dBase + Bytes.toU256 [0x01, 0x40]).toNat = dBase.toNat + 0x140 := by
-    rw [h140]
-    exact U256.toNat_add_toU256_of_lt (by omega)
-  have hptr : (dBase + hdRel).toNat = dBase.toNat + hdRel.toNat := by
-    rw [U256.toNat_add, Nat.lowBits_eq_of_lt (by omega)]
-  have hdhi' : (dBase + hdRel).toNat < 2 ^ 100 := by omega
-  have hres := c44_prefix_spec (P := P) hs' hc' hst' hm' hdhi' (by omega)
-  refine ⟨hres.1, fun mid hm => ?_⟩
-  obtain ⟨endPtr, hstk, hb1, hb2, hag⟩ := hres.2 mid hm
-  refine ⟨endPtr, hstk, by omega, by omega, ?_⟩
-  exact (hag.mono (by decide) (by omega : keepEnd ≤ (dBase + hdRel).toNat)).trans (Memory.agreeOn_write_of_ge _ 0x40 keepEnd _ _ (by omega))
+  obtain ⟨stores, post⟩ := c205_preserves_prefix (P := P) hs hc hst hm (by omega) hrel hlen keepEnd
+    (by omega) (by omega)
+  refine ⟨stores, fun node eq => ?_⟩
+  obtain ⟨last, stack, lo, hi, kept⟩ := post node eq
+  exact ⟨last, stack, by omega, hi, kept⟩
 
 /-- The fixed manager-memory prefix before callback encoding. -/
 theorem c205_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
@@ -1796,22 +1821,22 @@ theorem c205_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Fram
 
 /-- `c200` (`encodeModifyLiquidityParams`): zero `SSTORE`s; encodes the 4 `ModifyLiquidityParams`
 words at `dst + 0xc0 .. dst + 0x120`, delegates to `c205`, preserves the requested prefix below the destination. -/
-theorem c200_prefix_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
+theorem c200_preserves_prefix {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
     {ctx : CallContext} {paramsPtr ret205 dst hdRel hdLen hdOff ret364f retAddr : U256}
     {rest : List U256} {mem : Memory}
     (hs : SFunc.RunSpine cert nd t_3748_c200 endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack =
       paramsPtr :: ret205 :: dst :: hdRel :: hdLen :: hdOff :: ret364f :: retAddr :: rest)
     (hm : nd.start.state.memory.ByteEq mem)
-    (_hplo : 0x40 ≤ paramsPtr.toNat) (_hphi : paramsPtr.toNat < 2 ^ 64)
-    (hdlo : 0x1c0 ≤ dst.toNat) (hdhi : dst.toNat < 2 ^ 64)
+    (hdhi : dst.toNat < 2 ^ 64 + 64)
     (hrel : hdRel.toNat < 2 ^ 16) (hlen : hdLen.toNat < 2 ^ 64)
-    (keepEnd : Nat) (keep : keepEnd ≤ dst.toNat) :
+    (keepEnd : Nat) (keepField : keepEnd ≤ dst.toNat + 0xc0)
+    (keepCopy : keepEnd ≤ dst.toNat + hdRel.toNat) :
     SpineSeg P
       (fun mid =>
         ∃ endPtr : U256,
           mid.start.state.stack = endPtr :: rest ∧
-          dst.toNat ≤ endPtr.toNat ∧
+          dst.toNat + hdRel.toNat ≤ endPtr.toNat ∧
           endPtr.toNat ≤ dst.toNat + hdRel.toNat + hdLen.toNat + 0x40 ∧
           mid.start.state.memory.AgreeOn 0x40 keepEnd mem)
       nd endN := by
@@ -1821,10 +1846,10 @@ theorem c200_prefix_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P
     (fun nx g' endK hg' hs' hc' hst' hm' => by
       rw [show cert.prog[205]? = some t_3777_c205 from rfl] at hg'
       obtain ⟨rfl⟩ := Option.some.inj hg'
-      exact c205_prefix_spec hs' hc' hst' hm' hdlo hdhi hrel hlen keepEnd keep) ?_
+      exact c205_preserves_prefix hs' hc' hst' hm' hdhi hrel hlen keepEnd (by omega) keepCopy) ?_
   intro nx mid e _ _ _ hm1 _ hmctx hq hs2
   obtain ⟨endPtr', hstk205, hb1, hb2, hag⟩ := hq
-  have hpow : (2 : Nat) ^ 64 + 0x200 < 2 ^ 256 := by decide
+  have hpow : (2 : Nat) ^ 64 + 64 + 0x200 < 2 ^ 256 := by decide
   have hlo1 : keepEnd ≤ (dst + Bytes.toU256 [0xc0]).toNat := by
     rw [show Bytes.toU256 [0xc0] = Nat.toU256 0xc0 from rfl,
       U256.toNat_add_toU256_of_lt (by omega)]
@@ -1852,6 +1877,33 @@ theorem c200_prefix_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P
   refine cps_swap hs hc hst rfl hm fun nx hs hc hst hm => ?_
   refine cps_ret hs hst hm fun fin _ _ hst'' hm'' => ?_
   exact ⟨endPtr', hst'', hb1, hb2, (Memory.agreeOn_of_byteEq_left hm'' hag0)⟩
+
+/-- `c200` (`encodeModifyLiquidityParams`): zero `SSTORE`s; encodes the 4 `ModifyLiquidityParams`
+words at `dst + 0xc0 .. dst + 0x120`, delegates to `c205`, preserves the requested prefix below the destination. -/
+theorem c200_prefix_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
+    {ctx : CallContext} {paramsPtr ret205 dst hdRel hdLen hdOff ret364f retAddr : U256}
+    {rest : List U256} {mem : Memory}
+    (hs : SFunc.RunSpine cert nd t_3748_c200 endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack =
+      paramsPtr :: ret205 :: dst :: hdRel :: hdLen :: hdOff :: ret364f :: retAddr :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (_hplo : 0x40 ≤ paramsPtr.toNat) (_hphi : paramsPtr.toNat < 2 ^ 64)
+    (hdlo : 0x1c0 ≤ dst.toNat) (hdhi : dst.toNat < 2 ^ 64)
+    (hrel : hdRel.toNat < 2 ^ 16) (hlen : hdLen.toNat < 2 ^ 64)
+    (keepEnd : Nat) (keep : keepEnd ≤ dst.toNat) :
+    SpineSeg P
+      (fun mid =>
+        ∃ endPtr : U256,
+          mid.start.state.stack = endPtr :: rest ∧
+          dst.toNat ≤ endPtr.toNat ∧
+          endPtr.toNat ≤ dst.toNat + hdRel.toNat + hdLen.toNat + 0x40 ∧
+          mid.start.state.memory.AgreeOn 0x40 keepEnd mem)
+      nd endN := by
+  obtain ⟨stores, post⟩ := c200_preserves_prefix (P := P) hs hc hst hm (by omega) hrel hlen keepEnd
+    (by omega) (by omega)
+  refine ⟨stores, fun node eq => ?_⟩
+  obtain ⟨last, stack, lo, hi, kept⟩ := post node eq
+  exact ⟨last, stack, by omega, hi, kept⟩
 
 /-- The fixed manager-memory prefix before callback encoding. -/
 theorem c200_spec {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {P : Frame.Run.Node → Prop}
