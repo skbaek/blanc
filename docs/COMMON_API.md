@@ -6193,6 +6193,8 @@ every shared module with its own summary and the branches that cite it.
   `parentNext_step`. A byte property at every start is one linear evaluation (`startsAll`,
   `startsAll_spec`); `startOk`/`startOk_spec` give no `CALLCODE`, `DELEGATECALL` or `SELFDESTRUCT`
   and no message operation directly after another. `getOp_spec` reads `getOp` back to the byte.
+- [`Blanc/Lift/ShuffleInputs.lean`](../Blanc/Lift/ShuffleInputs.lean) recovers
+  the required stack words of successful DUP and SWAP instructions.
 - [`Blanc/Lift/NextTrace.lean`](../Blanc/Lift/NextTrace.lean) recovers the
   continuing instruction runs on a certified straight-line predecessor path.
   `nextTrace_back` returns the actual intermediate states for a word or

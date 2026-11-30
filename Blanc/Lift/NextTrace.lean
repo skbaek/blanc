@@ -96,4 +96,16 @@ theorem NextTrace.end_mem {ops : List NextOp} {nd last : Frame.Run.Node}
     rw [spine_of_parentNext_some hpn]
     exact List.mem_cons_of_mem _ (ih tail)
 
+
+/-- Split a continuing trace at the boundary between two instruction lists. -/
+theorem NextTrace.split {xs ys : List NextOp} {first last : Frame.Run.Node}
+    (h : NextTrace (xs ++ ys) first last) :
+    ∃ mid, NextTrace xs first mid ∧ NextTrace ys mid last := by
+  induction xs generalizing first with
+  | nil => exact ⟨first, rfl, h⟩
+  | cons op xs ih =>
+    obtain ⟨nx, hn, hop, hr, tail⟩ := h
+    obtain ⟨mid, head, lastPart⟩ := ih tail
+    exact ⟨mid, ⟨nx, hn, hop, hr, head⟩, lastPart⟩
+
 end Blanc.Lift

@@ -1,6 +1,7 @@
 import Blanc.Lift.UniswapV4.PoolManager.BeforeSwapCopyCheck
 import Blanc.Lift.UniswapV4.PoolManager.BeforeSwapHeaderEffects
 import Blanc.Lift.UniswapV4.PoolManager.BeforeSwapParams
+import Blanc.Lift.UniswapV4.PoolManager.BeforeSwapTarget
 import Blanc.Lift.UniswapV4.PoolManager.HookPacketRead
 import Blanc.Lift.WordInputs
 import Blanc.Lift.UniswapV4.PoolManager.HookPacketTrace
@@ -603,7 +604,7 @@ theorem beforeSwap_packet_bytes {F caller entry : Frame.Run.Node}
     (hpot : ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63) :
     ∃ start ∈ Frame.Run.spine F.run, start.start.pc = 0x3b7e ∧
       ∃ off len raw hook key data hookRet tail, start.start.state.stack = off :: len :: raw :: hook :: key :: tail ∧
-        entry.start.state.stack = hook :: data :: hookRet :: hook :: key :: tail ∧
+        key.toNat = 0xa0 ∧ entry.start.state.stack = hook :: data :: hookRet :: hook :: key :: tail ∧
         data.toNat < 2 ^ 63 ∧ 196 ≤ (entry.start.state.memory.wordAt data.toNat).toNat ∧
         (entry.start.state.memory.read (data.toNat + 32) 4).1 = [0x57, 0x5e, 0x24, 0xb4] ∧
         entry.start.state.memory.wordAt (data.toNat + 0xc4) =
@@ -619,7 +620,7 @@ theorem beforeSwap_packet_bytes {F caller entry : Frame.Run.Node}
     beforeSwap_params_fromHead hcode hpc hCopyHead hpCopyHead copyHeadStack
   have wholeReach := spine_mem_spine_trans paramsReach
     (spine_mem_spine_trans copyReach (spine_mem_spine_trans originReach entryReach))
-  obtain ⟨start, hstart, hpS, hook, key, rest, startStack, _, fields, ptrLo, ptrHi, selector, keyWord⟩ :=
+  obtain ⟨start, hstart, hpS, hook, key, rest, startStack, keySlot, fields, ptrLo, ptrHi, selector, keyWord⟩ :=
     beforeSwap_header_fromParams hcode hpc hp hpP wholeReach hpEntry hpot paramsStack hret
   simp only [List.cons.injEq] at fields
   obtain ⟨sameData, _, sameHook, sameTail⟩ := fields
@@ -653,12 +654,31 @@ theorem beforeSwap_packet_bytes {F caller entry : Frame.Run.Node}
     omega
   have keepParams := beforeSwap_param_bytes ptrHi paramMem
   have keep := keepAlloc.trans (keepCopy.trans (keepTail.trans keepParams))
-  refine ⟨start, hstart, hpS, off, len, raw, hook, key, data, hookRet, rest, startStack, entryStack, by omega,
+  refine ⟨start, hstart, hpS, off, len, raw, hook, key, data, hookRet, rest, startStack, keySlot, entryStack, by omega,
     ?_, ?_, ?_⟩
   · rw [storedSize]
     change size.toNat = _ at sizeBound
     omega
   · exact (Memory.read_eq_of_agreeOn (keep.mono (Nat.le_refl _) (by omega))).trans selector
   · exact (Memory.wordAt_eq_of_agreeOn (keep.mono (by omega) (by omega))).trans keyWord
+
+
+private theorem beforeSwap_selector :
+    (Bytes.toU256 [0x57, 0x5e, 0x24, 0xb4]).toNat = Blanc.V4.HookCallback.beforeSwap.selector := by
+  decide +kernel
+
+/-- An actual helper entered from beforeSwap carries the matching callback
+selector and target in every manager frame run. -/
+theorem beforeSwap_packet_at_entry {F call entry : Frame.Run.Node}
+    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hc : call ∈ Frame.Run.spine F.run) (hcall : call.start.pc = 0x3c65)
+    (hn : call.parentNext = some entry) (hp : entry.start.pc = 0x3f25)
+    (hpot : ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63) :
+    HookPacketAtEntry entry := by
+  obtain ⟨head, hhead, hpcHead, off, len, raw, hook, key, data, ret, rest, headStack, keySlot, entryStack,
+    bound, size, selector, hookWord⟩ := beforeSwap_packet_bytes hcode hpc hc hcall hn hp hpot
+  have target := beforeSwap_target_fromHeader hcode hpc hhead hpcHead headStack keySlot
+  exact hookPacketAtEntry_of_reads .beforeSwap hook data ret (hook :: key :: rest) [0x57, 0x5e, 0x24, 0xb4]
+    entryStack bound size selector beforeSwap_selector (congrArg U256.toAddress (hookWord.trans target.symm))
 
 end Blanc.Lift.UniswapV4.PoolManager
