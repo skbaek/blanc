@@ -992,6 +992,7 @@ SHARED += [
     "Chain.FrameFacts",
     "Chain.FrameWindowFacts",
     "Chain.HashPremise",
+    "Chain.PremiseAlong",
     "Chain.History",
     "Chain.CodeHistoryDeletion",
     "Chain.CodeHistoryBody",
