@@ -1,0 +1,50 @@
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
+import Blanc.Lift.NextTrace
+
+/-! # Concrete stack effects along read-only packet guard traces -/
+
+namespace Blanc.Lift.UniswapV4.PoolManager
+
+open Jaune Blanc.Lift
+
+/-- Eliminate a straight-line read-only step using the concrete stack and memory
+equalities returned by the shared instruction lemmas. -/
+macro "step_hook_read" : tactic => do
+  let trace := Lean.mkIdent `trace
+  let stack := Lean.mkIdent `stack
+  let memory := Lean.mkIdent `memory
+  `(tactic|
+    (obtain ⟨_, _, _, run, tail⟩ := $trace
+     first
+     | have effect := step_push run
+       rw [($stack)] at effect
+       replace $stack := effect.1
+       replace $memory := fun i : Nat =>
+         (congrArg (fun M => M.byteAt i) effect.2.1).trans ($memory i)
+     | have effect := step_caller run
+       rw [($stack)] at effect
+       replace $stack := effect.1
+       replace $memory := fun i : Nat =>
+         (congrArg (fun M => M.byteAt i) effect.2.1).trans ($memory i)
+     | have effect := step_dup (by rw [($stack)]; rfl) run
+       rw [($stack)] at effect
+       replace $stack := effect.1
+       replace $memory := fun i : Nat =>
+         (congrArg (fun M => M.byteAt i) effect.2.1).trans ($memory i)
+     | have effect := step_swap $stack rfl run
+       simp only [fin16_0, fin16_1, fin16_2, fin16_3, fin16_4, fin16_5, List.set] at effect
+       replace $stack := effect.1
+       replace $memory := fun i : Nat =>
+         (congrArg (fun M => M.byteAt i) effect.2.1).trans ($memory i)
+     | have effect := step_binary rfl $stack run
+       replace $stack := effect.1
+       replace $memory := fun i : Nat =>
+         (congrArg (fun M => M.byteAt i) effect.2.1).trans ($memory i)
+     | have effect := step_mload $stack run
+       rw [Memory.wordAt_eq_of_byteEq $memory] at effect
+       replace $stack := effect.1
+       replace $memory := Memory.byteEq_trans effect.2.1 $memory
+     clear run
+     replace $trace := tail))
+
+end Blanc.Lift.UniswapV4.PoolManager

@@ -226,6 +226,31 @@ theorem hookSelector_agreeOn {M N : Memory} {off : Nat} {word : U256}
     (N.read off 4).1 = word.toBytes.take 4 :=
   (Memory.read_eq_of_agreeOn hag).trans (hookSelector_write M off word)
 
+/-- Assemble `HookPacketAtEntry` from the helper stack, a nonwrapping selector offset,
+packet size `≥ 196`, four-byte selector read, and hook address word at `data.toNat + 0xc4`. -/
+theorem hookPacketAtEntry_of_reads_no_wrap {entry : Frame.Run.Node}
+    (callback : Blanc.V4.HookCallback) (target data ret : U256) (rest : List U256)
+    (sel : Bytes)
+    (hstack : entry.start.state.stack = target :: data :: ret :: rest)
+    (hdata : data.toNat + 32 < 2 ^ 256)
+    (hsize : 196 ≤ (entry.start.state.memory.wordAt data.toNat).toNat)
+    (hsel : (entry.start.state.memory.read (data.toNat + 32) 4).1 = sel)
+    (hselEq : (Bytes.toU256 sel).toNat = callback.selector)
+    (hhooks : (entry.start.state.memory.wordAt (data.toNat + 0xc4)).toAddress = target.toAddress) :
+    HookPacketAtEntry entry := by
+  have hadd : (data + Bytes.toU256 [0x20]).toNat = data.toNat + 32 := by
+    rw [show (Bytes.toU256 [0x20] : U256) = Nat.toU256 32 from by decide,
+      U256.toNat_add_toU256_of_lt hdata]
+  refine ⟨callback, target, data, ret, rest, hstack, ?_, ?_⟩
+  · rw [hadd]
+    exact (donate_hook_packet_selector (by omega) hsel).trans hselEq
+  · unfold Blanc.V4.calldataKey
+    dsimp only
+    rw [hadd, calldataWord_read _ _ _ 5 (by omega),
+      show data.toNat + 32 + (4 + 32 * 5) = data.toNat + 0xc4 by omega,
+      wordAddr_eq_toAddress]
+    exact hhooks
+
 /-- **Shared `HookPacketAtEntry` assembly**: from the helper entry's stack, `data.toNat < 2^63`,
 packet size `≥ 196`, four-byte selector read, and hook address word at `data.toNat + 0xc4`. -/
 theorem hookPacketAtEntry_of_reads {entry : Frame.Run.Node}
@@ -237,19 +262,8 @@ theorem hookPacketAtEntry_of_reads {entry : Frame.Run.Node}
     (hsel : (entry.start.state.memory.read (data.toNat + 32) 4).1 = sel)
     (hselEq : (Bytes.toU256 sel).toNat = callback.selector)
     (hhooks : (entry.start.state.memory.wordAt (data.toNat + 0xc4)).toAddress = target.toAddress) :
-    HookPacketAtEntry entry := by
-  have hadd : (data + Bytes.toU256 [0x20]).toNat = data.toNat + 32 := by
-    rw [show (Bytes.toU256 [0x20] : U256) = Nat.toU256 32 from by decide,
-      U256.toNat_add_toU256_of_lt (by omega)]
-  refine ⟨callback, target, data, ret, rest, hstack, ?_, ?_⟩
-  · rw [hadd]
-    exact (donate_hook_packet_selector (by omega) hsel).trans hselEq
-  · unfold Blanc.V4.calldataKey
-    dsimp only
-    rw [hadd, calldataWord_read _ _ _ 5 (by omega),
-      show data.toNat + 32 + (4 + 32 * 5) = data.toNat + 0xc4 by omega,
-      wordAddr_eq_toAddress]
-    exact hhooks
+    HookPacketAtEntry entry :=
+  hookPacketAtEntry_of_reads_no_wrap callback target data ret rest sel hstack (by omega) hsize hsel hselEq hhooks
 
 /-- **Word-level `HookPacketAtEntry` assembly**: given the selector word written at `data.toNat + 32`
 and the hook word at `data.toNat + 0xc4` preserved into `entry.start.state.memory` (for instance via
