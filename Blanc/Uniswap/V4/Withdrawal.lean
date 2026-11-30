@@ -44,7 +44,7 @@ per-transaction gas cap of every covered fork that has one; what is then frozen 
 | The row | The statement |
 |---|---|
 | "at any observed moment when the manager is locked" | `hist.Observed q`, `Locked (hist.world q)` |
-| "and the position manager's own lock is clear" | `Lp.NoRequest (hist.world q)`: the lock word's low 160 bits are zero, as the bytecode reads it (`TLOAD` then `AND` with `2^160 − 1` at pc `0x154e`) |
+| "and the position manager's own lock is clear" | `Lp.NoRequest (hist.world q)`: the lock word's low 160 bits are zero, as the bytecode reads it (`TLOAD` at pc `0x211e`, then `AND` with `2^160 − 1` at pc `0x211f`) |
 | "the holder of a position token …, or a caller it has approved … its holder, the address approved for it, or an operator of the holder; it may be a contract. It is not the zero address" | `Lp.Eligible.side : Lp.OnHolderSide w a t` |
 | "whose position holds liquidity" | `Lp.Eligible.holds : 0 < Lp.liquidity w t` |
 | "a decrease of that position by any amount, from nothing up to all of its liquidity" | `x ≤ Lp.liquidity w t` (`Lp.Eligible.part`), and the request `Lp.withdrawal w t x r` |
@@ -78,7 +78,8 @@ per-transaction gas cap of every covered fork that has one; what is then frozen 
   linear sweep finds exactly the bases `2, 3, 4, 5, 6, 7, 9, 10` hashed); which mapping each base
   belongs to, and the packings, are from the source, and S1's comparison with `ownerOf`,
   `getPositionLiquidity` and `getPoolAndPositionInfo` checks them. The lock slot and its 160-bit
-  read are from the bytes (`PUSH32` at pc `0x152d`).
+  read are from the bytes (`PUSH32` at pc `0x20fd`, `TLOAD` at `0x211e`, `AND` at `0x211f`; the
+  same slot is pushed at pc `0x152d` and read at `0x154e` by `modifyLiquiditiesWithoutUnlock`).
 * The selectors are checked against their ABI derivation and found in the certified runtime. The
   actions' codes (`0x01` decrease, `0x11` take pair) are found as constants of the runtime's action
   dispatch; which handler each selects, and the ABI shape of their parameters, are from the source,
@@ -627,7 +628,9 @@ def Lp.withdrawsTxAtRemoval (G : Lp.GasFigure) : Prop := Lp.TxForm G Lp.Paid
 
 /-! ### Checks of the constants the bytes fix -/
 
--- The lock slot is the runtime's `PUSH32` operand (pc `0x152d`, read before the `TLOAD` at `0x154e`).
+-- The lock slot is the runtime's `PUSH32` operand (pc `0x20fd`, read by the `TLOAD` at `0x211e` and
+-- masked by the `AND` at `0x211f`, on the withdrawal's path; pc `0x152d` and `0x154e` are the same
+-- read in `modifyLiquiditiesWithoutUnlock`).
 #guard Posm.lockSlot = 0x0aedd6bde10e3aa2adec092b02a3e3e805795516cda41f27aa145b8f300af87a
 
 -- The certified runtime has the deployed length.
