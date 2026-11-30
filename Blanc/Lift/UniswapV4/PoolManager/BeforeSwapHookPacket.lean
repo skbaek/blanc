@@ -1,4 +1,7 @@
 import Blanc.Lift.UniswapV4.PoolManager.BeforeSwapCopyCheck
+import Blanc.Lift.UniswapV4.PoolManager.BeforeSwapHeaderEffects
+import Blanc.Lift.UniswapV4.PoolManager.BeforeSwapParams
+import Blanc.Lift.UniswapV4.PoolManager.HookPacketRead
 import Blanc.Lift.WordInputs
 import Blanc.Lift.UniswapV4.PoolManager.HookPacketTrace
 import Blanc.Lift.UniswapV4.PoolManager.HookFreePtr
@@ -498,5 +501,164 @@ theorem beforeSwap_copy_tail_fields {F call : Frame.Run.Node}
     exact hdst.symm
   · rw [← hptr]
     exact hm
+
+
+private theorem beforeSwap_key_stack {start : Frame.Run.Node} (hw : MemWatchNode start)
+    (hpc : start.start.pc = 0x3b7e) :
+    ∃ off len params hook key rest, start.start.state.stack = off :: len :: params :: hook :: key :: rest ∧
+      key.toNat = 0xa0 := by
+  obtain ⟨key, hk, hkNat⟩ := memWatch_const_at hw (idx := 4) (c := 0xa0) fun ptr st h => by
+    rw [hpc] at h
+    simp only [watchPcOk, if_neg (by decide : ¬ (0x3b7e : Nat) < 0x0623), Bool.and_eq_true] at h
+    exact h.2
+  generalize hs : start.start.state.stack = stack at hk
+  rcases stack with _ | ⟨off, _ | ⟨len, _ | ⟨params, _ | ⟨hook, _ | ⟨w, tail⟩⟩⟩⟩⟩ <;>
+    simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, List.getElem?_nil,
+      Option.some.injEq, reduceCtorEq] at hk
+  subst w
+  exact ⟨off, len, params, hook, key, tail, rfl, hkNat⟩
+
+/-- A parameter encoder carrying the beforeSwap allocator return comes from
+the beforeSwap header. The other physical jump carries a different return. -/
+theorem beforeSwap_header_fromParams {F params helper : Frame.Run.Node}
+    {raw dest len off localRet ptr allocRet : U256} {rest : List U256}
+    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hparams : params ∈ Frame.Run.spine F.run) (hpParams : params.start.pc = 0x3c16)
+    (hhelper : helper ∈ Frame.Run.spine params.run) (hpHelper : helper.start.pc = 0x3f25)
+    (hpot : ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63)
+    (hstack : params.start.state.stack = raw :: dest :: len :: off :: localRet :: ptr :: allocRet :: rest)
+    (hret : allocRet.toNat = 0x3c60) :
+    ∃ start ∈ Frame.Run.spine F.run, start.start.pc = 0x3b7e ∧
+      ∃ hook key tail, start.start.state.stack = off :: len :: raw :: hook :: key :: tail ∧
+        key.toNat = 0xa0 ∧
+        rest = ptr :: Bytes.toU256 [0x3c, 0x66] :: hook :: key :: tail ∧
+        0x140 ≤ ptr.toNat ∧ ptr.toNat < 2 ^ 64 ∧
+        (params.start.state.memory.read (ptr.toNat + 0x20) 4).1 = [0x57, 0x5e, 0x24, 0xb4] ∧
+        params.start.state.memory.wordAt (ptr.toNat + 0xc4) =
+          (start.start.state.memory.wordAt 0x120).and (Bytes.toU256 (List.replicate 20 0xff)) := by
+  obtain ⟨jump, hjump, hnext, alternatives, jumpDest, jumpTail, jumpStack, _, kept, _⟩ :=
+    jumpIn_3c16_pred hcode hpc hparams hpParams
+  have jumpPc : jump.start.pc = 0x3c15 := by
+    simp only [List.contains_cons, List.contains_nil, Bool.or_false, Bool.or_eq_true, beq_iff_eq] at alternatives
+    rcases alternatives with direct | after
+    · exact direct
+    · exfalso
+      have hget : jump.start.state.stack[7]? = some allocRet := by
+        rw [jumpStack, ← kept, hstack]
+        rfl
+      exact otherFinalizerReturn_ne hcode hpc hjump (by rw [after]; rfl) hget hret
+  obtain ⟨start, hstart, hStartPc, body, reaches⟩ :=
+    beforeSwap_header_trace hcode hpc hjump jumpPc hnext jumpStack
+  have hw := memWatch_of_reachesHook hcode hpc hpot hstart
+    ⟨helper, spine_mem_spine_trans reaches hhelper, hpHelper⟩
+  obtain ⟨plo, phi⟩ := memWatch_ge140 hw (by rw [hStartPc]; decide)
+  obtain ⟨oldOff, oldLen, oldParams, hook, key, tail, hStartStack, hk⟩ :=
+    beforeSwap_key_stack hw hStartPc
+  obtain ⟨encodedStack, sel, keyWord⟩ := beforeSwap_header_effect body hStartStack hk plo phi
+  have matched := encodedStack.symm.trans hstack
+  simp only [List.cons.injEq] at matched
+  obtain ⟨hraw, _, hlen, hoff, _, hptr, _, htail⟩ := matched
+  subst raw
+  subst len
+  subst off
+  subst ptr
+  subst rest
+  exact ⟨start, hstart, hStartPc, hook, key, tail, hStartStack, hk, rfl, plo, phi, sel, keyWord⟩
+
+
+private theorem beforeSwap_size_nat {data last : U256}
+    (lo : data.toNat + 0x164 ≤ last.toNat) (hi : last.toNat < 2 ^ 101 + 64) :
+    ((last - data) + Nat.toU256 (2 ^ 256 - 32)).toNat = last.toNat - (data.toNat + 32) := by
+  have hle := U256.le_iff_toNat_le_toNat.mpr (show data.toNat ≤ last.toNat by omega)
+  rw [WordBits.toNat_add_lt, U256.toNat_sub_eq_of_le _ _ hle, U256.toNat_toU256_of_lt (by decide)]
+  have hsum : last.toNat - data.toNat + (2 ^ 256 - 32) =
+      last.toNat - (data.toNat + 32) + 2 ^ 256 := by omega
+  rw [hsum, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+
+private theorem beforeSwap_param_bytes {P Q : Memory} {data a b c : U256}
+    (hi : data.toNat < 2 ^ 64)
+    (heffect : Q.ByteEq (((P.write (data + Bytes.toU256 [0xe4]).toNat a.toBytes).write
+      (data + Bytes.toU256 [0x01, 0x04]).toNat b.toBytes).write
+      (data + Bytes.toU256 [0x01, 0x24]).toNat c.toBytes)) :
+    Q.AgreeOn (data.toNat + 32) (data.toNat + 0xe4) P := by
+  have offset (bs : Bytes) (bound : bs.toU256.toNat < 0x200) :
+      (data + bs.toU256).toNat = data.toNat + bs.toU256.toNat := by
+    rw [WordBits.toNat_add_lt, Nat.mod_eq_of_lt (by omega)]
+  apply Memory.agreeOn_of_byteEq_left heffect
+  apply Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ _ _ _ _ ?_)
+  · apply Memory.AgreeOn.trans (Memory.agreeOn_write_of_ge _ _ _ _ _ ?_)
+    · apply Memory.agreeOn_write_of_ge
+      rw [offset _ (by decide), show (Bytes.toU256 [0xe4]).toNat = 0xe4 by decide]
+    · rw [offset _ (by decide), show (Bytes.toU256 [0x01, 0x04]).toNat = 0x104 by decide]
+      omega
+  · rw [offset _ (by decide), show (Bytes.toU256 [0x01, 0x24]).toNat = 0x124 by decide]
+    omega
+
+/-- The returned packet contains the beforeSwap selector and the masked hook
+word from the encoder's original pool key. -/
+theorem beforeSwap_packet_bytes {F caller entry : Frame.Run.Node}
+    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hc : caller ∈ Frame.Run.spine F.run) (hcaller : caller.start.pc = 0x3c65)
+    (hentry : caller.parentNext = some entry) (hpEntry : entry.start.pc = 0x3f25)
+    (hpot : ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63) :
+    ∃ start ∈ Frame.Run.spine F.run, start.start.pc = 0x3b7e ∧
+      ∃ off len raw hook key data hookRet tail, start.start.state.stack = off :: len :: raw :: hook :: key :: tail ∧
+        entry.start.state.stack = hook :: data :: hookRet :: hook :: key :: tail ∧
+        data.toNat < 2 ^ 63 ∧ 196 ≤ (entry.start.state.memory.wordAt data.toNat).toNat ∧
+        (entry.start.state.memory.read (data.toNat + 32) 4).1 = [0x57, 0x5e, 0x24, 0xb4] ∧
+        entry.start.state.memory.wordAt (data.toNat + 0xc4) =
+          (start.start.state.memory.wordAt 0x120).and (Bytes.toU256 (List.replicate 20 0xff)) := by
+  obtain ⟨origin, ho, hpO, last, ptr, allocRet, data, hookRet, target, newPtr, tail,
+    originStack, hret, entryStack, dataBound, finalMem, entryReach⟩ :=
+    beforeSwap_packet_fromFinalizer hcode hpc hc hcaller hentry hpot
+  obtain ⟨copy, hCopy, hpCopy, d, off, len, dst, localRet, copyStack, copyExtent, lastBound, copyMem,
+    originReach⟩ := beforeSwap_copy_return hcode hpc ho hpO originStack hret hpot
+  obtain ⟨copyHead, hCopyHead, hpCopyHead, copyHeadStack, copyDst, tailWrite, copyReach⟩ :=
+    beforeSwap_copy_tail_fields hcode hpc hCopy hpCopy copyStack
+  obtain ⟨params, hp, hpP, paramsReach, raw, paramRet, a, b, c, paramsStack, paramMem⟩ :=
+    beforeSwap_params_fromHead hcode hpc hCopyHead hpCopyHead copyHeadStack
+  have wholeReach := spine_mem_spine_trans paramsReach
+    (spine_mem_spine_trans copyReach (spine_mem_spine_trans originReach entryReach))
+  obtain ⟨start, hstart, hpS, hook, key, rest, startStack, _, fields, ptrLo, ptrHi, selector, keyWord⟩ :=
+    beforeSwap_header_fromParams hcode hpc hp hpP wholeReach hpEntry hpot paramsStack hret
+  simp only [List.cons.injEq] at fields
+  obtain ⟨sameData, _, sameHook, sameTail⟩ := fields
+  subst ptr
+  subst target
+  subst tail
+  have offset (bs : Bytes) (bound : bs.toU256.toNat < 0x200) :
+      (data + bs.toU256).toNat = data.toNat + bs.toU256.toNat := by
+    rw [WordBits.toNat_add_lt, Nat.mod_eq_of_lt (by omega)]
+  have dstNat : dst.toNat = data.toNat + 0x164 := by
+    rw [copyDst, offset _ (by decide)]
+    rfl
+  rw [dstNat] at copyExtent
+  let size := (last - data) + Nat.toU256 (2 ^ 256 - 32)
+  have storedSize : entry.start.state.memory.wordAt data.toNat = size := by
+    rw [Memory.wordAt_eq_of_byteEq finalMem, Memory.wordAt_write_disjoint, Memory.wordAt_write_self]
+    left
+    rw [U256.length_toBytes]
+    omega
+  have sizeBound := beforeSwap_size_nat copyExtent lastBound
+  have keepAlloc : entry.start.state.memory.AgreeOn (data.toNat + 32) (data.toNat + 0xe4)
+      origin.start.state.memory := Memory.agreeOn_of_byteEq_left finalMem
+    (agreeOn_packet_after_alloc_writes _ _ _ size newPtr (by omega))
+  have keepCopy := copyMem.mono (show 0 ≤ data.toNat + 32 by omega)
+    (show data.toNat + 0xe4 ≤ dst.toNat by rw [dstNat]; omega)
+  have keepTail : copy.start.state.memory.AgreeOn (data.toNat + 32) (data.toNat + 0xe4)
+      copyHead.start.state.memory := by
+    rw [tailWrite]
+    apply Memory.agreeOn_write_of_ge
+    rw [offset _ (by decide), show (Bytes.toU256 [0x01, 0x44]).toNat = 0x144 by decide]
+    omega
+  have keepParams := beforeSwap_param_bytes ptrHi paramMem
+  have keep := keepAlloc.trans (keepCopy.trans (keepTail.trans keepParams))
+  refine ⟨start, hstart, hpS, off, len, raw, hook, key, data, hookRet, rest, startStack, entryStack, by omega,
+    ?_, ?_, ?_⟩
+  · rw [storedSize]
+    change size.toNat = _ at sizeBound
+    omega
+  · exact (Memory.read_eq_of_agreeOn (keep.mono (Nat.le_refl _) (by omega))).trans selector
+  · exact (Memory.wordAt_eq_of_agreeOn (keep.mono (by omega) (by omega))).trans keyWord
 
 end Blanc.Lift.UniswapV4.PoolManager

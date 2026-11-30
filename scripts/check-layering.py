@@ -1080,6 +1080,8 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.Check",
     "Lift.UniswapV4.PoolManager.HookBoundarySlice",
     "Lift.UniswapV4.PoolManager.BeforeSwapCopyCheck",
+    "Lift.UniswapV4.PoolManager.BeforeSwapHeader",
+    "Lift.UniswapV4.PoolManager.BeforeSwapHeaderEffects",
     "Lift.UniswapV4.PoolManager.BeforeSwapParams",
     "Lift.UniswapV4.PoolManager.BeforeSwapHookPacket",
     "Lift.UniswapV4.PoolManager.HookPacketTrace",

@@ -20,6 +20,7 @@ theorem beforeSwapAllocator_return_closed :
 
 def otherFinalizerReturnSlot : Nat → Option Nat
   | 0x3efb => some 6
+  | 0x3ee0 => some 7
   | 0x38ee | 0x399f => some 11
   | _ => none
 
