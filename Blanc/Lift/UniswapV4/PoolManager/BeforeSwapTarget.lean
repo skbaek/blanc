@@ -3,7 +3,7 @@ import Blanc.Lift.UniswapV4.PoolManager.HookPacketOrigin
 import Blanc.Lift.ShuffleInputs
 import Blanc.Lift.WordInputs
 import Blanc.Lift.WordBits
-import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityHelpers
+import Blanc.Lift.UniswapV4.PoolManager.HookPacketReadSteps
 
 /-! # Origin of the beforeSwap call target
 
@@ -133,46 +133,6 @@ private theorem beforeSwap_guard_state {F src dst : Frame.Run.Node} {pc : Nat}
   · exact keep.stack_eq
   · exact keep.memory_eq
 
-/-- Eliminate a copy-free prefix step using the concrete stack and memory
-equalities returned by the shared instruction lemmas. -/
-local macro "step_target_trace" : tactic => do
-  let trace := Lean.mkIdent `trace
-  let stack := Lean.mkIdent `stack
-  let memory := Lean.mkIdent `memory
-  `(tactic|
-    (obtain ⟨_, _, _, run, tail⟩ := $trace
-     first
-     | have effect := step_push run
-       rw [($stack)] at effect
-       replace $stack := effect.1
-       replace $memory := fun i : Nat =>
-         (congrArg (fun M => M.byteAt i) effect.2.1).trans ($memory i)
-     | have effect := step_caller run
-       rw [($stack)] at effect
-       replace $stack := effect.1
-       replace $memory := fun i : Nat =>
-         (congrArg (fun M => M.byteAt i) effect.2.1).trans ($memory i)
-     | have effect := step_dup (by rw [($stack)]; rfl) run
-       rw [($stack)] at effect
-       replace $stack := effect.1
-       replace $memory := fun i : Nat =>
-         (congrArg (fun M => M.byteAt i) effect.2.1).trans ($memory i)
-     | have effect := step_swap $stack rfl run
-       simp only [fin16_1, fin16_3, fin16_4, fin16_5, List.set] at effect
-       replace $stack := effect.1
-       replace $memory := fun i : Nat =>
-         (congrArg (fun M => M.byteAt i) effect.2.1).trans ($memory i)
-     | have effect := step_binary rfl $stack run
-       replace $stack := effect.1
-       replace $memory := fun i : Nat =>
-         (congrArg (fun M => M.byteAt i) effect.2.1).trans ($memory i)
-     | have effect := step_mload $stack run
-       rw [Memory.wordAt_eq_of_byteEq $memory] at effect
-       replace $stack := effect.1
-       replace $memory := Memory.byteEq_trans effect.2.1 $memory
-     clear run
-     replace $trace := tail))
-
 private theorem flag_effect {first last : Frame.Run.Node} {off len params hook : U256}
     {rest : List U256} (trace : NextTrace (beforeSwapFlagPath.map Prod.snd) first last)
     (stack : first.start.state.stack = off :: len :: params :: hook :: rest) :
@@ -180,7 +140,7 @@ private theorem flag_effect {first last : Frame.Run.Node} {off len params hook :
       last.start.state.memory.ByteEq first.start.state.memory := by
   have memory := Memory.ByteEq.refl first.start.state.memory
   simp only [beforeSwapFlagPath, List.map_cons, List.map_nil] at trace
-  repeat step_target_trace
+  repeat step_hook_read
   change _ = last at trace
   subst last
   exact ⟨_, _, stack, memory⟩
@@ -193,7 +153,7 @@ private theorem dispatch_shuffles {first last : Frame.Run.Node} {hook key params
       last.start.state.memory.ByteEq first.start.state.memory := by
   have memory := Memory.ByteEq.refl first.start.state.memory
   simp only [beforeSwapDispatchShuffles, List.map_cons, List.map_nil] at trace
-  repeat step_target_trace
+  repeat step_hook_read
   change _ = last at trace
   subst last
   exact ⟨_, stack, memory⟩
@@ -205,7 +165,7 @@ private theorem dispatch_guard {first last : Frame.Run.Node} {hook key params of
       last.start.state.memory.ByteEq first.start.state.memory := by
   have memory := Memory.ByteEq.refl first.start.state.memory
   simp only [beforeSwapDispatchGuard, List.map_cons, List.map_nil] at trace
-  repeat step_target_trace
+  repeat step_hook_read
   change _ = last at trace
   subst last
   exact ⟨_, _, stack, memory⟩
@@ -233,7 +193,7 @@ private theorem target_effect {first last : Frame.Run.Node}
       last.start.state.memory.ByteEq first.start.state.memory := by
   have memory := Memory.ByteEq.refl first.start.state.memory
   simp only [beforeSwapTargetPath, List.map_cons, List.map_nil] at trace
-  repeat step_target_trace
+  repeat step_hook_read
   change _ = last at trace
   subst last
   exact ⟨_, _, _, stack, memory⟩

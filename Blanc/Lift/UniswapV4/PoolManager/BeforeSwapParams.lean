@@ -52,16 +52,14 @@ private theorem beforeSwapParamsPath_ok :
     nextTraceOk decT (hookTracePred beforeSwapParamsTable) 0x3c4b beforeSwapParamsPath = true := by
   decide +kernel
 
-/-- The actual tail that encodes the swap-parameter words then jumps to the
-copy-argument block. -/
-theorem beforeSwap_params_trace {F head : Frame.Run.Node}
+private theorem swap_params_trace_fromJump {F jump head : Frame.Run.Node}
+    {dest : U256} {rest : List U256}
     (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
-    (hhead : head ∈ Frame.Run.spine F.run) (hpcHead : head.start.pc = 0x3c4c) :
+    (hjump : jump ∈ Frame.Run.spine F.run) (hjumpPc : jump.start.pc = 0x3c4b)
+    (hnext : jump.parentNext = some head) (hjumpStack : jump.start.state.stack = dest :: rest) :
     ∃ start ∈ Frame.Run.spine F.run, start.start.pc = 0x3c16 ∧
       SFunc.RunSpine cert start (.dest ((beforeSwapParamsPath.map Prod.snd).foldr SFunc.next .ret))
         (some head) ∧ head ∈ Frame.Run.spine start.run := by
-  obtain ⟨jump, hjump, hnext, hjumpPc, dest, rest, hjumpStack, _, _, _⟩ :=
-    jumpIn_3c4c_pred hcode hpc hhead hpcHead
   obtain ⟨first, hfirst, hpFirst, htrace⟩ :=
     hookNextTrace_back hcode hpc hjump hjumpPc beforeSwapParamsTable_ok beforeSwapParamsPath_ok
   change first.start.pc = 0x3c17 at hpFirst
@@ -81,6 +79,29 @@ theorem beforeSwap_params_trace {F head : Frame.Run.Node}
   rw [spine_of_parentNext_some hpn]
   exact List.mem_cons_of_mem _ (spine_mem_spine_trans htrace.end_mem
     (by rw [spine_of_parentNext_some hnext]; exact List.mem_cons_of_mem _ (spine_self_mem head)))
+
+/-- The actual tail that encodes the swap-parameter words then jumps to the
+copy-argument block. -/
+theorem beforeSwap_params_trace {F head : Frame.Run.Node}
+    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hhead : head ∈ Frame.Run.spine F.run) (hpcHead : head.start.pc = 0x3c4c) :
+    ∃ start ∈ Frame.Run.spine F.run, start.start.pc = 0x3c16 ∧
+      SFunc.RunSpine cert start (.dest ((beforeSwapParamsPath.map Prod.snd).foldr SFunc.next .ret))
+        (some head) ∧ head ∈ Frame.Run.spine start.run := by
+  obtain ⟨jump, hjump, hn, hpcJump, dest, rest, stack, _, _, _⟩ :=
+    jumpIn_3c4c_pred hcode hpc hhead hpcHead
+  exact swap_params_trace_fromJump hcode hpc hjump hpcJump hn stack
+
+/-- The same parameter writer reaches the afterSwap copy-argument block. -/
+theorem afterSwap_params_trace {F head : Frame.Run.Node}
+    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hhead : head ∈ Frame.Run.spine F.run) (hpcHead : head.start.pc = 0x3ee1) :
+    ∃ start ∈ Frame.Run.spine F.run, start.start.pc = 0x3c16 ∧
+      SFunc.RunSpine cert start (.dest ((beforeSwapParamsPath.map Prod.snd).foldr SFunc.next .ret))
+        (some head) ∧ head ∈ Frame.Run.spine start.run := by
+  obtain ⟨jump, hjump, hn, hpcJump, dest, rest, stack, _, _, _⟩ :=
+    jumpIn_3ee1_pred hcode hpc hhead hpcHead
+  exact swap_params_trace_fromJump hcode hpc hjump hpcJump hn stack
 
 /-- The swap-parameter segment changes only its three packet words and removes
 its parameter pointer and jump destination from the stack. -/
@@ -145,9 +166,9 @@ theorem beforeSwap_params_length {nd head : Frame.Run.Node}
 
 /-- Read the parameter segment's inputs and memory effects from its observed
 copy continuation. -/
-theorem beforeSwap_params_fromHead {F head : Frame.Run.Node}
+theorem swap_params_fromHead {F head : Frame.Run.Node}
     (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
-    (hhead : head ∈ Frame.Run.spine F.run) (hpcHead : head.start.pc = 0x3c4c)
+    (hhead : head ∈ Frame.Run.spine F.run) (hpcHead : head.start.pc = 0x3c4c ∨ head.start.pc = 0x3ee1)
     {copyLen copyOff copyRet data : U256} {rest : List U256}
     (hstack : head.start.state.stack = copyLen :: copyOff :: copyRet :: data :: rest) :
     ∃ start ∈ Frame.Run.spine F.run, start.start.pc = 0x3c16 ∧
@@ -158,7 +179,8 @@ theorem beforeSwap_params_fromHead {F head : Frame.Run.Node}
           (data + Bytes.toU256 [0xe4]).toNat a.toBytes).write
           (data + Bytes.toU256 [0x01, 0x04]).toNat b.toBytes).write
           (data + Bytes.toU256 [0x01, 0x24]).toNat c.toBytes) := by
-  obtain ⟨start, hStart, hPcStart, hs, hReach⟩ := beforeSwap_params_trace hcode hpc hhead hpcHead
+  obtain ⟨start, hStart, hPcStart, hs, hReach⟩ :=
+    hpcHead.elim (beforeSwap_params_trace hcode hpc hhead) (afterSwap_params_trace hcode hpc hhead)
   have hlen := beforeSwap_params_length hs
   obtain ⟨stack, hstackStart⟩ : ∃ stack, start.start.state.stack = stack := ⟨_, rfl⟩
   rw [hstackStart] at hlen
@@ -172,5 +194,22 @@ theorem beforeSwap_params_fromHead {F head : Frame.Run.Node}
   · rw [hstackStart, hlen, hoff, hret, hptr, htail]
   · rw [← hptr]
     exact hm
+
+/-- Read the parameter segment's inputs and memory effects from its observed
+copy continuation. -/
+theorem beforeSwap_params_fromHead {F head : Frame.Run.Node}
+    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hhead : head ∈ Frame.Run.spine F.run) (hpcHead : head.start.pc = 0x3c4c)
+    {copyLen copyOff copyRet data : U256} {rest : List U256}
+    (hstack : head.start.state.stack = copyLen :: copyOff :: copyRet :: data :: rest) :
+    ∃ start ∈ Frame.Run.spine F.run, start.start.pc = 0x3c16 ∧
+      head ∈ Frame.Run.spine start.run ∧
+      ∃ rawParams dest a b c : U256,
+        start.start.state.stack = rawParams :: dest :: copyLen :: copyOff :: copyRet :: data :: rest ∧
+        head.start.state.memory.ByteEq (((start.start.state.memory.write
+          (data + Bytes.toU256 [0xe4]).toNat a.toBytes).write
+          (data + Bytes.toU256 [0x01, 0x04]).toNat b.toBytes).write
+          (data + Bytes.toU256 [0x01, 0x24]).toNat c.toBytes) :=
+  swap_params_fromHead hcode hpc hhead (.inl hpcHead) hstack
 
 end Blanc.Lift.UniswapV4.PoolManager
