@@ -253,7 +253,12 @@ of positions, in any pools, whose words are hash-separated from what the manager
     ≤ the manager's balance of the token.
 
 The rules range over every executed transition, kept or not; an undoing is exempt. No premise is
-made about any hook, any caller, any other token, or the order of anything. -/
+made about any hook, any caller, any other token, or the order of anything.
+
+For a token with signed approvals or transfers (EIP-2612 `permit`, EIP-3009), whether it obeys
+rules 2 and 3 on the manager's account also depends on nobody being able to sign as the manager:
+the rules are stated without signature semantics, so that assumption is part of "the token obeys
+the rules", not a separate premise. -/
 def v4_solvent_by_rules : Prop :=
   ∀ (hist : History), hist.Covered → ∀ (B : RuleBook) (p q : hist.Place),
     ManagerRooted hist p → p ≤ q → hist.Observed q → Locked (hist.world q) →
