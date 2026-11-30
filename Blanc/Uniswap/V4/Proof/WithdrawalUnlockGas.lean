@@ -178,8 +178,9 @@ depth left, whose call data is `unlock(bytes)` on the request's two actions
 its address; and `3690 ≤ g < 2^256`. Then the frame's run reaches pc `0x234b` with exactly
 `g − 1090` gas left (205 own steps, 1090 gas), and its next step is the `CALL` that opens a
 child: a call of the position manager's code as the position manager, from the manager, with no
-value, not static, one level deeper, on the call data of `unlockCallback` for the same two
-actions (`Lp.callbackCalldata`), entered from the world in which the manager's lock flag is
+value, not static, one level deeper, in the same block, on the call data of `unlockCallback` for
+the same two actions (`Lp.callbackCalldata`), entered from the world in which the manager's lock
+flag is
 raised (`Lp.unlockedWorld`); the child's gas is at least `except64th (g − 3690)` (all but one
 sixty-fourth of what is left after the own code and the account access, priced at most cold,
 `2600`) and at most `g`; and the child enters its code as a fresh frame `cr` with that gas. -/
@@ -202,6 +203,7 @@ theorem Lp.unlock_opens_callback {ctx : CallContext} {s : Frame.State} {g : Nat}
         child.message.context.value = 0 ∧
         child.message.context.isStatic = false ∧
         child.message.context.depthLeft = ctx.depthLeft - 1 ∧
+        child.message.context.block = ctx.block ∧
         child.message.context.calldata = Lp.callbackCalldata t x c0 c1 r ∧
         child.checkpoint.world = Lp.unlockedWorld W ∧
         enter child = .run cr ∧ cr.pc = 0 ∧ cr.context = child.message.context ∧
@@ -225,8 +227,8 @@ theorem Lp.unlock_opens_callback {ctx : CallContext} {s : Frame.State} {g : Nat}
     hpre
   rw [hw] at hsh0
   refine ⟨hpc, hctx, hsh.gas, _, _, cr, hstep, PoolManager.GasUnlock.callbackChild_gas_ge hacc,
-    PoolManager.GasUnlock.callbackChild_gas_le, rfl, hrec, hcaller, ?_, rfl, ?_, rfl, ?_, hw,
-    hent, hpc0, hctx0, hsh0⟩
+    PoolManager.GasUnlock.callbackChild_gas_le, rfl, hrec, hcaller, ?_, rfl, ?_, rfl, rfl, ?_,
+    hw, hent, hpc0, hctx0, hsh0⟩
   · show (W.state.get ctx.caller).code = Posm.code
     rw [hcaller]
     exact hposm
@@ -250,8 +252,8 @@ at its address; and `8006 ≤ G < 2^256`. Then:
   child that enters the manager's code as the manager (`cr`);
 * that frame's run reaches pc `0x234b` with exactly `1090` of its gas spent, and its next step
   opens a child: a call of the position manager's code as the position manager, from the manager,
-  with no value, not static, two levels deeper than the request, on the call data of
-  `unlockCallback` for the request's two actions (`Lp.callbackCalldata`);
+  with no value, not static, two levels deeper than the request, in the same block, on the call
+  data of `unlockCallback` for the request's two actions (`Lp.callbackCalldata`);
 * that child's gas is at least `except64th (except64th (G − 4258) − 3690)` and at most `G`; and
 * it enters its code as a fresh frame `cr'` with that gas, on the world in which the request's
   sender is written into the position manager's lock and the manager's lock flag is raised
@@ -285,6 +287,7 @@ theorem Lp.withdrawal_opens_callback {ctx : CallContext} {s : Frame.State} {G : 
             child'.message.context.value = 0 ∧
             child'.message.context.isStatic = false ∧
             child'.message.context.depthLeft = ctx.depthLeft - 2 ∧
+            child'.message.context.block = ctx.block ∧
             child'.message.context.calldata =
               Lp.callbackCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r ∧
             child'.checkpoint.world = Lp.callbackWorld W ctx.caller ∧
@@ -339,14 +342,15 @@ theorem Lp.withdrawal_opens_callback {ctx : CallContext} {s : Frame.State} {G : 
     (by rw [hw]; exact Lp.locked_lockedWorld hrec hlocked) (by rw [hw]; exact hposm) hsh0
     (by rw [hgas]; unfold except64th; omega) (by rw [hgas]; unfold except64th; omega)).mono ?_
   rintro q' ⟨hpc', hctx', hgas', child', pending', cr', hstep', hlo, hhi, hk, hcal, hrcp, hcode',
-    hval, hst, hdl, hcdata, hworld, hent', hpc0', hctx0', hsh0'⟩
+    hval, hst, hdl, hblk, hcdata, hworld, hent', hpc0', hctx0', hsh0'⟩
   have h1 : except64th (G - 4258) ≤ f.message.gas := by
     rw [hgas]
     exact except64th_mono (by omega)
   refine ⟨hpc', hctx', hgas', child', pending', cr', hstep',
     Nat.le_trans (except64th_mono (Nat.sub_le_sub_right h1 3690)) hlo,
     Nat.le_trans hhi (by rw [hgas]; unfold except64th; omega), hk, hcal, hrcp, hcode', hval, hst,
-    hdl.trans (by rw [hfdepth]; omega), hcdata, hworld.trans hcw, hent', hpc0', hctx0', ?_⟩
+    hdl.trans (by rw [hfdepth]; omega), hblk.trans (by rw [← hf]; rfl), hcdata,
+    hworld.trans hcw, hent', hpc0', hctx0', ?_⟩
   rw [← hcw]
   exact hsh0'
 
