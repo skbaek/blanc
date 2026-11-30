@@ -78,6 +78,13 @@ theorem run_of_parentNext {y x : Frame.Run.Node} (hyx : y.parentNext = some x)
     rw [hc]; exact getOp_managerCode hop
   exact (parentNext_nextOp hop' hyx).1.toNextOpRun
 
+/-- The step a node took at the named bytecode position. -/
+theorem run_of_parentNext_at {x y : Frame.Run.Node} {p : Nat}
+    (next : x.parentNext = some y) (ctx : x.start.context.code = Blanc.V4.managerCode) (pc : x.start.pc = p)
+    (op : NextOp) (checked : nextAtD decT p op = true) :
+    NextOp.Run x.start.context x.start.state op y.start.state :=
+  run_of_parentNext next ctx (by rw [pc]; exact checked)
+
 /-! ### Reading backwards -/
 
 /-- Straight-line predecessors used here: each position, and the instruction start before it. -/

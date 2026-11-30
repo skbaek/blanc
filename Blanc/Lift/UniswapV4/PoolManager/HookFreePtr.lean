@@ -1,3 +1,4 @@
+import Blanc.Lift.SpinePrefix
 import Blanc.Lift.FuncEq
 import Blanc.Lift.UniswapV4.PoolManager.HookFreePtrStep
 import Blanc.Lift.UniswapV4.PoolManager.UnlockIn
@@ -217,47 +218,6 @@ private theorem live_false_entry {k : Nat} (hk : k ∈ allEntries) (hl : liveEnt
   simp only [deadEntryOk, he, hg, hl, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true'] at hok
   exact hok.1.1.1
 
-private theorem tail_stack {d : U256} {S0 base : List U256} {s s' : Frame.State}
-    (hs : s.stack = d :: S0 ++ base) (pb : PopBurn [d] s s') : s'.stack = S0 ++ base := by
-  have hst : s.stack = [d] ++ s'.stack := pb.machine.stack
-  rw [hs] at hst
-  simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using hst.symm
-
-private theorem tail2_stack {d w : U256} {S0 base : List U256} {s s' : Frame.State}
-    (hs : s.stack = d :: w :: S0 ++ base) (pb : PopBurn [d, w] s s') : s'.stack = S0 ++ base := by
-  have hst : s.stack = [d, w] ++ s'.stack := pb.machine.stack
-  rw [hs] at hst
-  simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using hst.symm
-
-private theorem taken_zero_a {ρ : U256} {v : AVal} {b : Bool} (hw : AVal.Matches ρ v 0)
-    (h : v.jumps? = some true ∨ b = true) : b = true := by
-  rcases h with h | h
-  · cases v with
-    | const w =>
-      simp only [AVal.Matches] at hw; subst hw
-      simp only [AVal.jumps?, bne_self_eq_false, Option.some.injEq, Bool.false_eq_true] at h
-    | ret => simp only [AVal.jumps?, reduceCtorEq] at h
-    | unk => simp only [AVal.jumps?, reduceCtorEq] at h
-  · exact h
-
-private theorem taken_succ_a {ρ w : U256} {v : AVal} {b : Bool} (hw : AVal.Matches ρ v w) (hnz : w ≠ 0)
-    (h : v.jumps? = some false ∨ b = true) : b = true := by
-  rcases h with h | h
-  · cases v with
-    | const w' =>
-      simp only [AVal.Matches] at hw; subst hw
-      simp only [AVal.jumps?, Option.some.injEq, bne_eq_false_iff_eq] at h
-      exact absurd h hnz
-    | ret => simp only [AVal.jumps?, reduceCtorEq] at h
-    | unk => simp only [AVal.jumps?, reduceCtorEq] at h
-  · exact h
-
-private theorem ret_mem_of_return_a {n k : Nat} {a' : List AVal} {tv : U256}
-    (h : AVal.ret ∈ List.replicate n AVal.unk ++ a'.drop k) : AVal.ret ∈ AVal.const tv :: a' := by
-  rcases List.mem_append.mp h with h | h
-  · simp only [List.mem_replicate, ne_eq, reduceCtorEq, and_false] at h
-  · exact List.mem_cons_of_mem _ (List.mem_of_mem_drop h)
-
 private def DeadSubClaim (nd : Frame.Run.Node) : Prop :=
   nd.start.context.code = code →
   ∀ (m : Nat) (a : List AVal) (f : SFunc) (ρ : U256) (S base : List U256),
@@ -427,7 +387,7 @@ private theorem deadSub_prefix :
             simp only [treeScan] at hscan'
             by_cases hw : w2 = 0
             · subst hw
-              have hc1 := taken_zero_a hw2 h1
+              have hc1 := taken_zero hw2 h1
               have hsc1 := hscan'.branch_zero hw2
               have hpc0 : nx.start.pc = nd.start.pc + 1 := by rw [← hpc', hpc]; simp only [↓reduceIte]
               rw [← hpc0] at hc1 hsc1
@@ -441,7 +401,7 @@ private theorem deadSub_prefix :
                   simp only [List.cons_append, List.nil_append, List.cons.injEq] at hst1
                   exact absurd hst1.2.1.symm hnz)
                 (IH hcode' m a' f1 ρ S0 base hc1 hs' hm0 hdead.1 hsc1)
-            · have hc2 := taken_succ_a hw2 hw h2
+            · have hc2 := taken_succ hw2 hw h2
               have hsc2 := hscan'.branch_succ hw2 hw
               have hpc0 : nx.start.pc = tv.toNat := by rw [← hpc', hpc]; simp only [hw, ↓reduceIte]
               rw [← hpc0] at hc2 hsc2
@@ -486,7 +446,7 @@ private theorem deadSub_prefix :
               simp only [treeScan] at hscan'
               by_cases hw : w2 = 0
               · subst hw
-                have hc1 := taken_zero_a hw2 h1
+                have hc1 := taken_zero hw2 h1
                 have hsc1 := hscan'.branchTo_zero hw2
                 have hpc0 : nx.start.pc = nd.start.pc + 1 := by rw [← hpc', hpc]; simp only [↓reduceIte]
                 rw [← hpc0] at hc1 hsc1
@@ -1845,7 +1805,7 @@ private theorem memWatch_prefix :
           · subst hw
             have hsc1 := scanBranch_tail_zero hw2 (by simpa only [treeScan] using htail)
               (by simpa only [treeScan] using hall)
-            have hc1 := taken_zero_a hw2 (by simpa only [Bool.or_eq_true, beq_iff_eq] using h1)
+            have hc1 := taken_zero hw2 (by simpa only [Bool.or_eq_true, beq_iff_eq] using h1)
             have hpc0 : nx.start.pc = nd.start.pc + 1 := by rw [← hpc', hpc]; simp only [↓reduceIte]
             rw [← hpc0] at hc1 hsc1
             by_cases hhd : curIdx = 139 ∧ safe139Head rets outs nd.start.pc
@@ -1934,7 +1894,7 @@ private theorem memWatch_prefix :
                       (fun pa hpa => hsc1.1 pa (List.mem_of_mem_tail hpa)) hsc1.2)
           · have hsc2 := scanBranch_tail_succ hw2 hw (by simpa only [treeScan] using htail)
               (by simpa only [treeScan] using hall)
-            have hc2 := taken_succ_a hw2 hw (by simpa only [Bool.or_eq_true, beq_iff_eq] using h2)
+            have hc2 := taken_succ hw2 hw (by simpa only [Bool.or_eq_true, beq_iff_eq] using h2)
             have hpc0 : nx.start.pc = tv.toNat := by rw [← hpc', hpc]; simp only [hw, ↓reduceIte]
             rw [← hpc0] at hc2 hsc2
             by_cases hlive : subLive liveEntries f2 = false
@@ -2019,7 +1979,7 @@ private theorem memWatch_prefix :
                 · subst hw
                   have hsc1 := scanBranchTo_tail_zero hw2 (by simpa only [treeScan] using htail)
                     (by simpa only [treeScan] using hall)
-                  have hc1 := taken_zero_a hw2 h1
+                  have hc1 := taken_zero hw2 h1
                   have hpc0 : nx.start.pc = nd.start.pc + 1 := by rw [← hpc', hpc]; simp only [↓reduceIte]
                   rw [← hpc0] at hc1 hsc1
                   by_cases hlive : subLive liveEntries f1 = false
@@ -2347,7 +2307,7 @@ private theorem memWatch_prefix :
                                         rcases List.mem_cons.mp h with rfl | h
                                         · exact hmidw
                                         · exact h2 x h hrx
-                                  · refine .inr ⟨ret_mem_of_return_a hret2, mid2,
+                                  · refine .inr ⟨ret_mem_of_return hret2, mid2,
                                       by
                                         rw [hsp]
                                         exact List.mem_cons_of_mem _ (spine_mem_spine_trans hmidN

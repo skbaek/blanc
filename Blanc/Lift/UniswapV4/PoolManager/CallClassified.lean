@@ -2,6 +2,7 @@ import Blanc.Lift.UniswapV4.PoolManager.TransferSite
 import Blanc.Lift.UniswapV4.PoolManager.TransferBranchIn
 import Blanc.Lift.UniswapV4.PoolManager.UnlockSite
 import Blanc.Lift.UniswapV4.PoolManager.HookCallSite
+import Blanc.Lift.UniswapV4.PoolManager.HookPackets
 
 /-!
 # A manager frame's children: classified, static, or at the two callback sites
@@ -145,5 +146,17 @@ theorem managerFrame_classified_of_hookPackets {F : Frame.Run.Node}
   · exact .inr h
   · subst hv
     exact .inl (managerFrame_hook_site_of_packets hcode hpc hn hrec packets hx hp hsp)
+
+/-- Every child of a manager frame matches a registered send role or is static. -/
+theorem managerFrame_classified {F : Frame.Run.Node}
+    (hcode : F.start.context.code = Blanc.V4.managerCode) (hpc : F.start.pc = 0)
+    (hn : F.start.context.block.rules.stateGas = none)
+    (hrec : F.start.context.recipient = Blanc.V4.manager)
+    (hpot : ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63) :
+    ∀ x ∈ Frame.Run.spine F.run, ∀ (v : Frame.Run.Visit) (sp : Spawn), v.node = x →
+      spawnOf v = some sp → (∃ role : Blanc.V4.Sent, role.Matches v sp) ∨
+        sp.child.message.context.isStatic = true :=
+  managerFrame_classified_of_hookPackets hcode hpc hn hrec hpot
+    (managerFrame_hookPackets (hcode.trans code_eq_managerCode.symm) hpc hpot)
 
 end Blanc.Lift.UniswapV4.PoolManager

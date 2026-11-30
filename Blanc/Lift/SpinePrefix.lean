@@ -431,20 +431,20 @@ private theorem claim_cons {P : Frame.Run.Node → Prop} {ρ : U256} {base : Lis
 private theorem stack_of_popBurn {xs : List U256} {s s' : Frame.State} (h : PopBurn xs s s') :
     s.stack = xs ++ s'.stack := h.machine.stack
 
-private theorem tail_stack {d : U256} {S0 base : List U256} {s s' : Frame.State}
+theorem tail_stack {d : U256} {S0 base : List U256} {s s' : Frame.State}
     (hs : s.stack = d :: S0 ++ base) (pb : PopBurn [d] s s') : s'.stack = S0 ++ base := by
   have := stack_of_popBurn pb
   rw [hs] at this
   simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using this.symm
 
-private theorem tail2_stack {d w : U256} {S0 base : List U256} {s s' : Frame.State}
+theorem tail2_stack {d w : U256} {S0 base : List U256} {s s' : Frame.State}
     (hs : s.stack = d :: w :: S0 ++ base) (pb : PopBurn [d, w] s s') : s'.stack = S0 ++ base := by
   have := stack_of_popBurn pb
   rw [hs] at this
   simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using this.symm
 
 /-- The dead side of a decided `JUMPI` need not check: the side taken does. -/
-private theorem taken_zero {ρ : U256} {v : AVal} {b : Bool} (hw : AVal.Matches ρ v 0)
+theorem taken_zero {ρ : U256} {v : AVal} {b : Bool} (hw : AVal.Matches ρ v 0)
     (h : v.jumps? = some true ∨ b = true) : b = true := by
   rcases h with h | h
   · cases v with
@@ -456,7 +456,7 @@ private theorem taken_zero {ρ : U256} {v : AVal} {b : Bool} (hw : AVal.Matches 
     | unk => simp only [AVal.jumps?, reduceCtorEq] at h
   · exact h
 
-private theorem taken_succ {ρ w : U256} {v : AVal} {b : Bool} (hw : AVal.Matches ρ v w) (hnz : w ≠ 0)
+theorem taken_succ {ρ w : U256} {v : AVal} {b : Bool} (hw : AVal.Matches ρ v w) (hnz : w ≠ 0)
     (h : v.jumps? = some false ∨ b = true) : b = true := by
   rcases h with h | h
   · cases v with
@@ -470,7 +470,7 @@ private theorem taken_succ {ρ w : U256} {v : AVal} {b : Bool} (hw : AVal.Matche
   · exact h
 
 /-- A return constant read below a call's target is in the caller's frame. -/
-private theorem ret_mem_of_return {n k : Nat} {a' : List AVal} {tv : U256}
+theorem ret_mem_of_return {n k : Nat} {a' : List AVal} {tv : U256}
     (h : AVal.ret ∈ List.replicate n AVal.unk ++ a'.drop k) : AVal.ret ∈ AVal.const tv :: a' := by
   rcases List.mem_append.mp h with h | h
   · simp only [List.mem_replicate, ne_eq, reduceCtorEq, and_false] at h

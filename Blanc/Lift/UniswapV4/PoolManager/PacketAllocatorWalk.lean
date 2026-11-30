@@ -54,12 +54,6 @@ private theorem allocatorBack {F x : Frame.Run.Node}
   have noJump := beq_iff_eq.mp (List.all_eq_true.mp allocatorPreds_noJump (q, p) member)
   exact spine_backT allocatorPreds_ok hcode hpc hx hq hne ⟨hlookup, noJump⟩
 
-private theorem allocatorStep {x y : Frame.Run.Node} {p : Nat}
-    (next : x.parentNext = some y) (ctx : x.start.context.code = Blanc.V4.managerCode) (pc : x.start.pc = p)
-    (op : NextOp) (checked : nextAtD decT p op = true) :
-    NextOp.Run x.start.context x.start.state op y.start.state :=
-  run_of_parentNext next ctx (by rw [pc]; exact checked)
-
 /-- The allocator's return consumes its allocation arguments and updates only the
 free-memory word. The statement uses the actual prefix up to the return. -/
 theorem packetAllocator_return_state {F returned : Frame.Run.Node}
@@ -113,7 +107,7 @@ theorem packetAllocator_return_state {F returned : Frame.Run.Node}
   obtain ⟨_, atStart, _, startState⟩ := parentNext_jumpOp
     (by rw [startCode, startPc, ← code_eq_managerCode]; exact op_jump (j := .jumpdest) (by decide +kernel)) startNext
   have startEffect := (jumpdest_run atStart).2.2
-  have firstSwap := allocatorStep swapSizeNext swapSizeCode swapSizePc (.plain (.swap 0)) (by decide +kernel)
+  have firstSwap := run_of_parentNext_at swapSizeNext swapSizeCode swapSizePc (.plain (.swap 0)) (by decide +kernel)
   obtain ⟨ptr, size, rest, startStack⟩ := step_swap0_inputs firstSwap
   have input : start.start.state.stack = ptr :: size :: rest := by
     rw [← startEffect.stack_eq, startState]
@@ -127,49 +121,49 @@ theorem packetAllocator_return_state {F returned : Frame.Run.Node}
   have swapSizeEffect := step_swap startStack rfl firstSwap
   have swapSizeStack : pushRound.start.state.stack = size :: ptr :: rest := swapSizeEffect.1
   have pushRoundEffect := step_push
-    (allocatorStep pushRoundNext pushRoundCode pushRoundPc (.push [0x1f] (by decide)) (by decide +kernel))
+    (run_of_parentNext_at pushRoundNext pushRoundCode pushRoundPc (.push [0x1f] (by decide)) (by decide +kernel))
   have pushRoundStack : pushMask.start.state.stack = Bytes.toU256 [0x1f] :: size :: ptr :: rest := by rw [pushRoundEffect.1, swapSizeStack]
   have pushMaskEffect := step_push
-    (allocatorStep pushMaskNext pushMaskCode pushMaskPc (.push roundMask (by decide)) (by decide +kernel))
+    (run_of_parentNext_at pushMaskNext pushMaskCode pushMaskPc (.push roundMask (by decide)) (by decide +kernel))
   have pushMaskStack : swapRound.start.state.stack = roundMask.toU256 :: Bytes.toU256 [0x1f] :: size :: ptr :: rest := by rw [pushMaskEffect.1, pushRoundStack]
   have swapRoundEffect := step_swap pushMaskStack rfl
-    (allocatorStep swapRoundNext swapRoundCode swapRoundPc (.plain (.swap 1)) (by decide +kernel))
+    (run_of_parentNext_at swapRoundNext swapRoundCode swapRoundPc (.plain (.swap 1)) (by decide +kernel))
   have swapRoundStack : roundUp.start.state.stack = size :: Bytes.toU256 [0x1f] :: roundMask.toU256 :: ptr :: rest := swapRoundEffect.1
   have roundUpEffect := step_binary (by rfl) swapRoundStack
-    (allocatorStep roundUpNext roundUpCode roundUpPc (.plain .add) (by decide +kernel))
+    (run_of_parentNext_at roundUpNext roundUpCode roundUpPc (.plain .add) (by decide +kernel))
   have roundUpStack : roundSize.start.state.stack = (size + Bytes.toU256 [0x1f]) :: roundMask.toU256 :: ptr :: rest := roundUpEffect.1
   have roundSizeEffect := step_binary (by rfl) roundUpStack
-    (allocatorStep roundSizeNext roundSizeCode roundSizePc (.plain .and) (by decide +kernel))
+    (run_of_parentNext_at roundSizeNext roundSizeCode roundSizePc (.plain .and) (by decide +kernel))
   have roundSizeStack : dupStart.start.state.stack = rounded :: ptr :: rest := roundSizeEffect.1
   have dupStartEffect := step_dup (by rw [roundSizeStack]; rfl)
-    (allocatorStep dupStartNext dupStartCode dupStartPc (.plain (.dup 1)) (by decide +kernel))
+    (run_of_parentNext_at dupStartNext dupStartCode dupStartPc (.plain (.dup 1)) (by decide +kernel))
   have dupStartStack : advance.start.state.stack = ptr :: rounded :: ptr :: rest := by rw [dupStartEffect.1, roundSizeStack]
   have advanceEffect := step_binary (by rfl) dupStartStack
-    (allocatorStep advanceNext advanceCode advancePc (.plain .add) (by decide +kernel))
+    (run_of_parentNext_at advanceNext advanceCode advancePc (.plain .add) (by decide +kernel))
   have advanceStack : swapStart.start.state.stack = newPtr :: ptr :: rest := advanceEffect.1
   have swapStartEffect := step_swap advanceStack rfl
-    (allocatorStep swapStartNext swapStartCode swapStartPc (.plain (.swap 0)) (by decide +kernel))
+    (run_of_parentNext_at swapStartNext swapStartCode swapStartPc (.plain (.swap 0)) (by decide +kernel))
   have swapStartStack : dupNext.start.state.stack = ptr :: newPtr :: rest := swapStartEffect.1
   have dupNextEffect := step_dup (by rw [swapStartStack]; rfl)
-    (allocatorStep dupNextNext dupNextCode dupNextPc (.plain (.dup 1)) (by decide +kernel))
+    (run_of_parentNext_at dupNextNext dupNextCode dupNextPc (.plain (.dup 1)) (by decide +kernel))
   have dupNextStack : checkWrap.start.state.stack = newPtr :: ptr :: newPtr :: rest := by rw [dupNextEffect.1, swapStartStack]
   have checkWrapEffect := step_binary (by rfl) dupNextStack
-    (allocatorStep checkWrapNext checkWrapCode checkWrapPc (.plain .lt) (by decide +kernel))
+    (run_of_parentNext_at checkWrapNext checkWrapCode checkWrapPc (.plain .lt) (by decide +kernel))
   have checkWrapStack : pushMax.start.state.stack = wraps :: newPtr :: rest := checkWrapEffect.1
   have pushMaxEffect := step_push
-    (allocatorStep pushMaxNext pushMaxCode pushMaxPc (.push maxAlloc (by decide)) (by decide +kernel))
+    (run_of_parentNext_at pushMaxNext pushMaxCode pushMaxPc (.push maxAlloc (by decide)) (by decide +kernel))
   have pushMaxStack : dupCheck.start.state.stack = maxAlloc.toU256 :: wraps :: newPtr :: rest := by rw [pushMaxEffect.1, checkWrapStack]
   have dupCheckEffect := step_dup (by rw [pushMaxStack]; rfl)
-    (allocatorStep dupCheckNext dupCheckCode dupCheckPc (.plain (.dup 2)) (by decide +kernel))
+    (run_of_parentNext_at dupCheckNext dupCheckCode dupCheckPc (.plain (.dup 2)) (by decide +kernel))
   have dupCheckStack : checkMax.start.state.stack = newPtr :: maxAlloc.toU256 :: wraps :: newPtr :: rest := by rw [dupCheckEffect.1, pushMaxStack]
   have checkMaxEffect := step_binary (by rfl) dupCheckStack
-    (allocatorStep checkMaxNext checkMaxCode checkMaxPc (.plain .gt) (by decide +kernel))
+    (run_of_parentNext_at checkMaxNext checkMaxCode checkMaxPc (.plain .gt) (by decide +kernel))
   have checkMaxStack : combine.start.state.stack = tooLarge :: wraps :: newPtr :: rest := checkMaxEffect.1
   have combineEffect := step_binary (by rfl) checkMaxStack
-    (allocatorStep combineNext combineCode combinePc (.plain .or) (by decide +kernel))
+    (run_of_parentNext_at combineNext combineCode combinePc (.plain .or) (by decide +kernel))
   have combineStack : pushPanic.start.state.stack = (tooLarge ||| wraps) :: newPtr :: rest := combineEffect.1
   have pushPanicEffect := step_push
-    (allocatorStep pushPanicNext pushPanicCode pushPanicPc (.push [0x1e, 0xb1] (by decide)) (by decide +kernel))
+    (run_of_parentNext_at pushPanicNext pushPanicCode pushPanicPc (.push [0x1e, 0xb1] (by decide)) (by decide +kernel))
   have pushPanicStack : branch.start.state.stack = Bytes.toU256 [0x1e, 0xb1] :: (tooLarge ||| wraps) :: newPtr :: rest := by rw [pushPanicEffect.1, combineStack]
   obtain ⟨_, atBranch, _, branchState⟩ := parentNext_jumpOp
     (by rw [branchCode, branchPc, ← code_eq_managerCode]; exact op_jump (j := .jumpi) (by decide +kernel)) branchNext

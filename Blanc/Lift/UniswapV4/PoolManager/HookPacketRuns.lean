@@ -26,6 +26,23 @@ theorem hookPacket_dest_state {F src dst : Frame.Run.Node} {pc : Nat}
   rw [← state]
   exact ⟨(jumpdest_run run).2.2.stack_eq, (jumpdest_run run).2.2.memory_eq⟩
 
+/-- A checked unconditional jump forwards the stack after its destination. -/
+theorem hookPacket_jump_state {F src dst : Frame.Run.Node} {pc : Nat} {dest : U256} {rest : List U256}
+    (hcode : F.start.context.code = code) (hsrc : src ∈ Frame.Run.spine F.run)
+    (hp : src.start.pc = pc) (next : src.parentNext = some dst)
+    (decoded : jumpAtD decT pc .jump = true)
+    (stack : src.start.state.stack = dest :: rest) :
+    dst.start.state.stack = rest ∧ dst.start.state.memory = src.start.state.memory := by
+  have hop : src.start.context.code.getOp src.start.pc = some (.jump .jump) := by
+    rw [spine_context_of_mem hsrc, hcode, hp]
+    exact op_jump decoded
+  obtain ⟨_, run, _, state⟩ := parentNext_jumpOp hop next
+  have burned := (jump_run stack run).2.2
+  have remaining := burned.stack_eq
+  rw [stack, List.singleton_append] at remaining
+  rw [← state]
+  exact ⟨(List.cons.inj remaining).2.symm, burned.memory_eq⟩
+
 /-- A checked conditional branch drops its destination and condition. -/
 theorem hookPacket_jumpi_state {F src dst : Frame.Run.Node} {pc : Nat}
     (hcode : F.start.context.code = code) (hsrc : src ∈ Frame.Run.spine F.run)
