@@ -1239,6 +1239,7 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PositionManager.CheckTrie",
     "Lift.UniswapV4.PositionManager.Lift",
     "Lift.UniswapV4.PositionManager.GasEntry",
+    "Lift.UniswapV4.PositionManager.GasToCall",
     "Uniswap.V4.Checks",
     "Uniswap.V4.Code",
     "Uniswap.V4.CodeLines",

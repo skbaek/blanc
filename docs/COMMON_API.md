@@ -5683,10 +5683,14 @@ every shared module with its own summary and the branches that cite it.
   own frame steps (no synthetic tree, no exact kernel): `Reach` (a `Frame.Run.Prefix` to a state
   satisfying a predicate), `Reach.next`, `Reach.trans`, `GasFloor`, `GasExact`; the forward
   per-family steps `step_push`, `step_push0`, `step_binary`, `step_unary`, `step_context`,
-  `step_dup`, `step_shr`, `step_calldataload`, `step_mstore`, `step_jumpdest`, `step_jump`,
-  `step_jumpi_taken`, `step_jumpi_fall`; a `CALL`'s grant with no value, exact (`childGas_eq`) and
-  from a floor (`childGas_ge`); and the covered forks' one schedule (`forks_gas`,
-  `forks_opcodes`), in [`Blanc/Lift/GasReach.lean`](../Blanc/Lift/GasReach.lean).
+  `step_dup`, `step_swap`, `step_pop`, `step_shr`, `step_shl`, `step_calldataload`,
+  `step_calldatacopy`, `step_mload`, `step_mstore`, `step_tload`, `step_tstore` (`tstoreWorld`),
+  `step_jumpdest`, `step_jump`, `step_jumpi_taken`, `step_jumpi_fall`; a `CALL` with no value,
+  forward (`step_call`: the child's message and the caller's `callCheckpoint`, for a callee that
+  is not a delegation designator; `callQuote_eq`, `accessCost_le_cold`), its grant exact
+  (`childGas_eq`) and from a floor (`childGas_ge`); and the covered forks' one schedule and
+  opcodes (`forks_gas`, `forks_opcodes`, `forks_access`), in
+  [`Blanc/Lift/GasReach.lean`](../Blanc/Lift/GasReach.lean).
 - Lifted run to execution (liveness, exact gas): `SFunc.RunExact`,
   `Cert.jumpsOk` and `lift_exact` in [`Blanc/Lift/Exact.lean`](../Blanc/Lift/Exact.lean);
   on a fork with state gas, for a certificate with no call-family node, `lift_exact_noExec` (no fork
