@@ -1,5 +1,6 @@
 import Blanc.Lift.UniswapV4.PositionManager.GasEntry
 import Blanc.Lift.UniswapV4.PositionManager.CheckTrie
+import Blanc.Lift.MemFacts
 
 /-!
 # W12, continued: the body of `modifyLiquidities` to its first `CALL`, with its gas
@@ -145,6 +146,44 @@ theorem mem5_size (cd : Bytes) : (mem5 cd).size = 832 := by
   unfold mem5
   rw [MemoryEffect.write_size (by rw [mem4_size]; decide), mem4_size]
   decide +kernel
+
+/-- The bytes a read returns are the window of the memory's data. -/
+theorem read_fst (m : Memory) (i n : Nat) : (m.read i n).1 = Array.sliceD m.data i n 0 := rfl
+
+/-- **The `unlock(bytes)` call data the body builds**: the 644 bytes at `0x80` of the memory at
+the `CALL` are the selector `0x48c89491`, the offset word `0x20`, the length word `0x240`, and
+the 576 bytes of the `bytes` argument, copied from the call data at `0x64`. -/
+theorem mem5_unlock_calldata (cd : Bytes) :
+    Array.sliceD (mem5 cd).data (U256.toNat 0x80) (U256.toNat 0x284) 0 =
+      [0x48, 0xc8, 0x94, 0x91] ++ U256.toBytes 0x20 ++ U256.toBytes 0x240 ++
+        cd.sliceD (U256.toNat 0x64) (U256.toNat 0x240) 0 := by
+  have h54 : ∀ lo hi, hi ≤ U256.toNat 0x304 → (mem5 cd).AgreeOn lo hi (mem4 cd) :=
+    fun lo hi h => Memory.agreeOn_write_of_disjoint (mem4 cd) (U256.toNat 0x304) lo hi
+      (U256.toBytes 0x0) (Or.inr h)
+  have h43 : ∀ lo hi, hi ≤ U256.toNat 0xc4 → (mem4 cd).AgreeOn lo hi mem3 :=
+    fun lo hi h => Memory.agreeOn_write_of_disjoint mem3 (U256.toNat 0xc4) lo hi
+      (cd.sliceD (U256.toNat 0x64) (U256.toNat 0x240) 0) (Or.inr h)
+  have h53 : ∀ lo hi, hi ≤ U256.toNat 0xc4 → (mem5 cd).AgreeOn lo hi mem3 :=
+    fun lo hi h => (h54 lo hi (Nat.le_trans h (by decide +kernel))).trans (h43 lo hi h)
+  have hA : ((mem5 cd).read (U256.toNat 0x80) 4).1 = [0x48, 0xc8, 0x94, 0x91] := by
+    rw [Memory.read_eq_of_agreeOn (h53 _ _ (by decide +kernel))]
+    decide +kernel
+  have hB : ((mem5 cd).read (U256.toNat 0x80 + 4) 32).1 = U256.toBytes 0x20 := by
+    rw [Memory.read_eq_of_agreeOn (h53 _ _ (by decide +kernel))]
+    decide +kernel
+  have hC : ((mem5 cd).read (U256.toNat 0x80 + 4 + 32) 32).1 = U256.toBytes 0x240 := by
+    rw [Memory.read_eq_of_agreeOn (h53 _ _ (by decide +kernel))]
+    decide +kernel
+  have hD : ((mem5 cd).read (U256.toNat 0x80 + 4 + 32 + 32) (U256.toNat 0x240)).1 =
+      cd.sliceD (U256.toNat 0x64) (U256.toNat 0x240) 0 := by
+    rw [show U256.toNat 0x80 + 4 + 32 + 32 = U256.toNat 0xc4 from by decide +kernel,
+      Memory.read_eq_of_agreeOn (h54 _ _ (by decide +kernel))]
+    have hw := Memory.read_write_exact mem3 (U256.toNat 0xc4)
+      (cd.sliceD (U256.toNat 0x64) (U256.toNat 0x240) 0)
+    rw [sliceD_length] at hw
+    exact hw
+  rw [← read_fst, show U256.toNat 0x284 = 4 + 32 + 32 + U256.toNat 0x240 from by decide +kernel,
+    Memory.read_append, Memory.read_append, Memory.read_append, hA, hB, hC, hD]
 
 /-! ### The eight stretches, pc `0x20c5` to `0x21ba` -/
 
