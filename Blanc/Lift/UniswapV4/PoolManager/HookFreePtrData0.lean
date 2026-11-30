@@ -361,11 +361,14 @@ def memSpecs : List EntryMemSpec := [
 ]
 
 def isSafeNoMemWrite : NextOp → Bool
-  | .plain .keccak256 => true
   | .plain op =>
     match PlainOp.family op with
-    | .memory _ => false
+    | .memory _ => decide (op = .keccak256)
     | .shuffle _ => false
+    | .read row =>
+      match row.target, row.result with
+      | _, .push _ => true
+      | .account, .copyCode _ => false
     | _ => true
   | _ => false
 

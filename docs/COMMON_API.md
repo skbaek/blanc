@@ -5581,6 +5581,8 @@ every shared module with its own summary and the branches that cite it.
   `SFunc.RunP`/`SProg.RunP` in [`Blanc/Lift/Basic.lean`](../Blanc/Lift/Basic.lean).
   It is a sibling of `Func`, not a replacement: nothing in the compiler's
   language changes.
+- To compare the exact structure of two lifted trees in a certificate check, import
+  [`Blanc/Lift/FuncEq.lean`](../Blanc/Lift/FuncEq.lean) for `DecidableEq SFunc`.
 - The certificate and its checker: `Cert`, `Entry`, `checkNode` and
   `Cert.check` in [`Blanc/Lift/Check.lean`](../Blanc/Lift/Check.lean), with
   the per-instruction abstract transfer (`ninstTransfer`, `ninstTransfer_run`)

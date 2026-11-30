@@ -178,7 +178,7 @@ SHARED += ["MessageExecution", "MessageExecutionInversion",
 # The ladder over arbitrary code images and the generic bytecode lift
 # (solc-bytecode-v1): contract-neutral, no WETH9 name in any of them.
 SHARED += ["LadderBase", "LadderReached", "MessageDelegationGas", "LadderSem", "ContractAdmissionSem", "ExecutionAdmissionSem",
-           "Lift.Basic", "Lift.Check", "Lift.CallEffects", "Lift.Transfer", "Lift.Sound", "Lift.Exact",
+           "Lift.Basic", "Lift.FuncEq", "Lift.Check", "Lift.CallEffects", "Lift.Transfer", "Lift.Sound", "Lift.Exact",
            "Lift.ExactWalk", "Lift.Silent", "Lift.TreePredicate", "Lift.BalSilent"]
 SHARED += ["Lift.CertifiedOperands", "Lift.CallCodeResolution", "Lift.StaticPrecompileCall"]
 # Loops, kernel-economical checking, walk kits and solc idioms (beacon-deposit-bytecode-v1):
@@ -1076,6 +1076,18 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PoolManager.CheckBatch11",
     "Lift.UniswapV4.PoolManager.Check",
     "Lift.UniswapV4.PoolManager.HookBoundarySlice",
+    "Lift.UniswapV4.PoolManager.HookFreePtr",
+    "Lift.UniswapV4.PoolManager.HookFreePtrStep",
+    "Lift.UniswapV4.PoolManager.HookPacketOrigin",
+    "Lift.UniswapV4.PoolManager.HookPacketRead",
+    "Lift.UniswapV4.PoolManager.HookFreePtrData0",
+    "Lift.UniswapV4.PoolManager.HookFreePtrData1",
+    "Lift.UniswapV4.PoolManager.HookFreePtrData2",
+    "Lift.UniswapV4.PoolManager.HookFreePtrData3",
+    "Lift.UniswapV4.PoolManager.HookPacketOrigin0",
+    "Lift.UniswapV4.PoolManager.HookPacketOrigin1",
+    "Lift.UniswapV4.PoolManager.HookPacketOrigin2",
+    "Lift.UniswapV4.PoolManager.HookPacketOrigin3",
     "Lift.UniswapV4.PoolManager.KeyAnn.CheckLock",
     "Lift.UniswapV4.PoolManager.KeyAnn.CheckManager",
     "Lift.UniswapV4.PoolManager.KeyAnn.CheckPool",
