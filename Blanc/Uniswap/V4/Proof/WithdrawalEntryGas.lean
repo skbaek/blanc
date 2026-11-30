@@ -31,7 +31,7 @@ the own-code cost `1658` is exact.
 namespace Blanc.V4
 
 open Jaune Blanc.Chain Blanc.Lift
-open Blanc.Lift.UniswapV4.PositionManager.GasEntry (Sh SelectorIs)
+open Blanc.Lift.UniswapV4.PositionManager.GasEntry (SelectorIs selML)
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall
 
 /-! ### The request's shape -/
@@ -89,6 +89,13 @@ theorem sliceD_append_left {A B : Bytes} {m n : Nat} (h : m + n ≤ A.length) (d
     List.takeD_eq_take d (by rw [List.length_drop]; omega),
     List.take_append_of_le_length (by rw [List.length_drop]; omega)]
 
+/-- The window just after the first of two lists, as long as the second, reads the second. -/
+theorem sliceD_append_right {A B : Bytes} {m n : Nat} (hA : A.length = m) (hB : B.length = n)
+    (d : UInt8) : (A ++ B).sliceD m n d = B := by
+  subst hB
+  unfold List.sliceD
+  rw [List.drop_left' hA, List.takeD_eq_take d (Nat.le_refl _), List.take_length]
+
 /-- A word of the request read inside its first hundred bytes is a word of the head. -/
 theorem Lp.withdrawal_word (w : World) (t : U256) (x : Nat) (r : Address) {m : Nat}
     (h : m + 32 ≤ 100) :
@@ -101,12 +108,10 @@ the `unlock` call data. -/
 theorem Lp.withdrawal_data (w : World) (t : U256) (x : Nat) (r : Address) :
     (Lp.withdrawal w t x r).sliceD (U256.toNat 0x64) (U256.toNat 0x240) 0 =
       Lp.unlockData t x (Lp.currency w t 0) (Lp.currency w t 1) r := by
-  rw [Lp.withdrawal_eq, show U256.toNat 0x64 = 100 from by decide +kernel,
-    show U256.toNat 0x240 = 576 from by decide +kernel]
-  unfold List.sliceD
-  rw [List.drop_left' Lp.withdrawalHead_length,
-    ← Lp.unlockData_length t x (Lp.currency w t 0) (Lp.currency w t 1) r,
-    List.takeD_eq_take 0 (Nat.le_refl _), List.take_length]
+  rw [Lp.withdrawal_eq]
+  exact sliceD_append_right (Lp.withdrawalHead_length.trans (by decide +kernel))
+    ((Lp.unlockData_length t x (Lp.currency w t 0) (Lp.currency w t 1) r).trans
+      (by decide +kernel)) 0
 
 /-- `unlock(bytes)`. -/
 def selUnlock : Nat := selector "unlock(bytes)"
@@ -176,20 +181,51 @@ theorem Lp.lockClear_of_noRequest {ctx : CallContext} {W : World}
 /-- The `PUSH32` operand at pc `0x2197` is the manager. -/
 theorem managerWord_toAddress : managerWord.toAddress = manager := by decide +kernel
 
-/-- The manager's deployed runtime is not a delegation designator (EIP-7702): it is longer than
-23 bytes. -/
-theorem managerCode_not_designator : getDelegatedCodeAddress managerCode = none := by
-  have hsize : managerCode.size ≠ 23 := by
-    rw [managerCode_eq_returned]
-    show returnedRuntime.length ≠ 23
-    unfold returnedRuntime
-    rw [List.length_append, List.length_append,
-      show (addrWord manager).length = 32 from U256.length_toBytes _]
-    omega
+/-- Code that is not 23 bytes long is not a delegation designator (EIP-7702). -/
+theorem not_designator_of_size {code : ByteArray} (hsize : code.size ≠ 23) :
+    getDelegatedCodeAddress code = none := by
   unfold getDelegatedCodeAddress
   rw [ite_eq_right fun h => hsize h.1]
 
+/-- The manager's deployed runtime is not a delegation designator (EIP-7702): it is longer than
+23 bytes. -/
+theorem managerCode_not_designator : getDelegatedCodeAddress managerCode = none := by
+  refine not_designator_of_size ?_
+  rw [managerCode_eq_returned]
+  show returnedRuntime.length ≠ 23
+  unfold returnedRuntime
+  rw [List.length_append, List.length_append,
+    show (addrWord manager).length = 32 from U256.length_toBytes _]
+  omega
+
 /-! ### The headline of this slice -/
+
+/-- **The walk's own conclusion for a withdrawal request**: under the premises of
+`Lp.withdrawal_opens_unlock`, the frame reaches pc `0x21ba` in the walk's state (`Sh`: the stack
+of the `CALL`'s operands, the memory `mem5`, the world `lockedWorld W ctx`, exactly `G − 1658`
+gas), and its next step opens the child `unlockChild` for an access price `acc ≤ 2600`. The child
+is named, so that what follows it (its entry, its own walk) can be composed. -/
+theorem Lp.withdrawal_unlock_child {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
+    (w : World) (t : U256) (x : Nat) (r : Address)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false)
+    (hdepth : ctx.depthLeft ≠ 0) (hrec : ctx.recipient = Posm.addr)
+    (hlock : Lp.NoRequest W) (hmgr : W.state.getCode manager = managerCode)
+    (hfresh : Sh W s [] Memory.empty G 0) (hg : 4258 ≤ G) (hG : G < 2 ^ 256) :
+    Reach ⟨0, ctx, s⟩ fun q => q.pc = 0x21ba ∧ q.context = ctx ∧
+      Sh (lockedWorld W ctx) q.state
+        [(G - 1658).toU256, managerWord, 0x0, 0x80, 0x284, 0x80, 0x0, 0x80,
+          0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff, 0x240, 0x64, selML]
+        (mem5 ctx.calldata) G 1658 ∧
+      ∃ acc, acc ≤ 2600 ∧ step q = .ok (.spawn
+        (unlockChild ctx W q.state G
+          0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff acc)
+        ⟨.call (U256.toNat 0x80) (U256.toNat 0x0), false⟩ 0x21bb) := by
+  have R := Lp.withdrawal_req w t x r hcode hfork hcd hstatic
+  have hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none := by
+    rw [managerWord_toAddress, show (W.state.get manager).code = managerCode from hmgr]
+    exact managerCode_not_designator
+  exact to_unlock_call R (Lp.lockClear_of_noRequest hrec hlock) hnd hdepth hfresh hg hG
 
 /-- **A withdrawal request reaches the manager's `unlock` with a bounded grant.** A fresh frame
 (empty stack and memory, `G` gas, world `W`) running the position manager's code as the position
@@ -223,11 +259,8 @@ theorem Lp.withdrawal_opens_unlock {ctx : CallContext} {s : Frame.State} {G : Na
         child.message.context.calldata =
           Lp.unlockCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r ∧
         child.checkpoint.world = lockedWorld W ctx := by
-  have R := Lp.withdrawal_req w t x r hcode hfork hcd hstatic
-  have hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none := by
-    rw [managerWord_toAddress, show (W.state.get manager).code = managerCode from hmgr]
-    exact managerCode_not_designator
-  refine (to_unlock_call R (Lp.lockClear_of_noRequest hrec hlock) hnd hdepth hfresh hg hG).mono ?_
+  refine (Lp.withdrawal_unlock_child w t x r hcode hfork hcd hstatic hdepth hrec hlock hmgr hfresh
+    hg hG).mono ?_
   rintro q ⟨hpc, hctx, hsh, acc, hacc, hstep⟩
   refine ⟨hpc, hctx, hsh.gas, _, _, hstep, unlockChild_gas_ge hacc, rfl, hrec,
     managerWord_toAddress, ?_, rfl, ?_, rfl, ?_, hsh.world⟩

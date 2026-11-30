@@ -76,23 +76,8 @@ theorem Req.sizeWord {d : U256} (R : Req ctx d) : ctx.calldata.length.toU256 = 0
 
 `GasEntry` decodes by kernel evaluation of `ByteArray.getOp` over the 23,877 bytes, which costs
 a declaration its heartbeat budget in about ten steps. The body's steps decode through the
-certified trie of the same bytes (`codeTrie`, `getOpT_eq`), which reads one window. -/
-
-theorem nextAt_of_agree {code : ByteArray} {dec : Nat → Option Op}
-    (hd : ∀ pc, dec pc = code.getOp pc) {pc : Nat} {n : NextOp} (h : nextAtD dec pc n = true) :
-    nextAt code pc n = true := by
-  unfold nextAtD at h
-  unfold nextAt
-  rw [← hd]
-  exact h
-
-theorem jumpAt_of_agree {code : ByteArray} {dec : Nat → Option Op}
-    (hd : ∀ pc, dec pc = code.getOp pc) {pc : Nat} {j : JumpOp} (h : jumpAtD dec pc j = true) :
-    jumpAt code pc j = true := by
-  unfold jumpAtD at h
-  unfold jumpAt
-  rw [← hd]
-  exact h
+certified trie of the same bytes (`codeTrie`, `getOpT_eq`), which reads one window
+(`nextAt_of_agree`, `jumpAt_of_agree`). -/
 
 theorem nextAt_trie {pc : Nat} {n : NextOp}
     (h : nextAtD (getOpT 15 codeTrie.bytes) pc n = true) : nextAt code pc n = true :=
@@ -131,10 +116,6 @@ def mem5 (cd : Bytes) : Memory := (mem4 cd).write (U256.toNat 0x304) (U256.toByt
 
 theorem mem3_size : mem3.size = 224 := by decide +kernel
 
-theorem sliceD_length (cd : Bytes) (m n : Nat) : (cd.sliceD m n 0).length = n := by
-  unfold List.sliceD
-  exact List.takeD_length _ _ _
-
 /-- Twenty-five words after the copy. -/
 theorem mem4_size (cd : Bytes) : (mem4 cd).size = 800 := by
   unfold mem4
@@ -147,9 +128,6 @@ theorem mem5_size (cd : Bytes) : (mem5 cd).size = 832 := by
   rw [MemoryEffect.write_size (by rw [mem4_size]; decide), mem4_size]
   decide +kernel
 
-/-- The bytes a read returns are the window of the memory's data. -/
-theorem read_fst (m : Memory) (i n : Nat) : (m.read i n).1 = Array.sliceD m.data i n 0 := rfl
-
 /-- **The `unlock(bytes)` call data the body builds**: the 644 bytes at `0x80` of the memory at
 the `CALL` are the selector `0x48c89491`, the offset word `0x20`, the length word `0x240`, and
 the 576 bytes of the `bytes` argument, copied from the call data at `0x64`. -/
@@ -157,33 +135,13 @@ theorem mem5_unlock_calldata (cd : Bytes) :
     Array.sliceD (mem5 cd).data (U256.toNat 0x80) (U256.toNat 0x284) 0 =
       [0x48, 0xc8, 0x94, 0x91] ++ U256.toBytes 0x20 ++ U256.toBytes 0x240 ++
         cd.sliceD (U256.toNat 0x64) (U256.toNat 0x240) 0 := by
-  have h54 : ∀ lo hi, hi ≤ U256.toNat 0x304 → (mem5 cd).AgreeOn lo hi (mem4 cd) :=
-    fun lo hi h => Memory.agreeOn_write_of_disjoint (mem4 cd) (U256.toNat 0x304) lo hi
-      (U256.toBytes 0x0) (Or.inr h)
-  have h43 : ∀ lo hi, hi ≤ U256.toNat 0xc4 → (mem4 cd).AgreeOn lo hi mem3 :=
-    fun lo hi h => Memory.agreeOn_write_of_disjoint mem3 (U256.toNat 0xc4) lo hi
-      (cd.sliceD (U256.toNat 0x64) (U256.toNat 0x240) 0) (Or.inr h)
-  have h53 : ∀ lo hi, hi ≤ U256.toNat 0xc4 → (mem5 cd).AgreeOn lo hi mem3 :=
-    fun lo hi h => (h54 lo hi (Nat.le_trans h (by decide +kernel))).trans (h43 lo hi h)
-  have hA : ((mem5 cd).read (U256.toNat 0x80) 4).1 = [0x48, 0xc8, 0x94, 0x91] := by
-    rw [Memory.read_eq_of_agreeOn (h53 _ _ (by decide +kernel))]
-    decide +kernel
-  have hB : ((mem5 cd).read (U256.toNat 0x80 + 4) 32).1 = U256.toBytes 0x20 := by
-    rw [Memory.read_eq_of_agreeOn (h53 _ _ (by decide +kernel))]
-    decide +kernel
-  have hC : ((mem5 cd).read (U256.toNat 0x80 + 4 + 32) 32).1 = U256.toBytes 0x240 := by
-    rw [Memory.read_eq_of_agreeOn (h53 _ _ (by decide +kernel))]
-    decide +kernel
-  have hD : ((mem5 cd).read (U256.toNat 0x80 + 4 + 32 + 32) (U256.toNat 0x240)).1 =
-      cd.sliceD (U256.toNat 0x64) (U256.toNat 0x240) 0 := by
-    rw [show U256.toNat 0x80 + 4 + 32 + 32 = U256.toNat 0xc4 from by decide +kernel,
-      Memory.read_eq_of_agreeOn (h54 _ _ (by decide +kernel))]
-    have hw := Memory.read_write_exact mem3 (U256.toNat 0xc4)
-      (cd.sliceD (U256.toNat 0x64) (U256.toNat 0x240) 0)
-    rw [sliceD_length] at hw
-    exact hw
-  rw [← read_fst, show U256.toNat 0x284 = 4 + 32 + 32 + U256.toNat 0x240 from by decide +kernel,
-    Memory.read_append, Memory.read_append, Memory.read_append, hA, hB, hC, hD]
+  unfold mem5 mem4
+  rw [show U256.toNat 0xc4 = U256.toNat 0x80 + (4 + 32 + 32) from by decide +kernel,
+    show U256.toNat 0x284 =
+      4 + 32 + 32 + (cd.sliceD (U256.toNat 0x64) (U256.toNat 0x240) 0).length from
+        (by rw [sliceD_length]; decide +kernel)]
+  exact callData_window mem3 _ _ _ _ _ _ _ (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by rw [sliceD_length]; decide +kernel)
 
 /-! ### The eight stretches, pc `0x20c5` to `0x21ba` -/
 
@@ -698,50 +656,9 @@ theorem call_step {s : Frame.State} {G : Nat} {d : U256} (R : Req ctx d)
       (mem5 ctx.calldata) G 1658)
     (hg : 4258 ≤ G) :
     ∃ acc, acc ≤ 2600 ∧ step ⟨0x21ba, ctx, s⟩ = .ok (.spawn (unlockChild ctx W s G d acc)
-      ⟨.call (U256.toNat 0x80) (U256.toNat 0x0), false⟩ 0x21bb) := by
-  have hacc : ctx.block.rules.gas.accessCost managerWord.toAddress s.accessedAddresses ≤ 2600 := by
-    rw [show ctx.block.rules.gas = pragueGasSchedule from (forks_gas _ R.fork).1]
-    exact accessCost_le_cold _ _
-  have hgl : s.machine.gasLeft = G - 1658 := h.gas
-  have hcover : G - 1658 ≤ ((G - 1658).toU256).toNat := by
-    rw [U256.toNat_toU256_of_lt (by omega)]
-  have hext : calculateMemoryGasCost (memorySizeAfterAccesses s.machine.memory.size
-      [(U256.toNat 0x80, U256.toNat 0x284), (U256.toNat 0x80, U256.toNat 0x0)]) -
-        calculateMemoryGasCost s.machine.memory.size = 0 := by
-    rw [h.memory, mem5_size]
-    decide +kernel
-  have hq : MessageCall.gasCostAndChildGas 0 ((G - 1658).toU256).toNat s.machine.gasLeft 0
-      (ctx.block.rules.gas.accessCost managerWord.toAddress s.accessedAddresses) =
-        (except64th (G - 1658 -
-            ctx.block.rules.gas.accessCost managerWord.toAddress s.accessedAddresses) +
-          ctx.block.rules.gas.accessCost managerWord.toAddress s.accessedAddresses,
-        except64th (G - 1658 -
-          ctx.block.rules.gas.accessCost managerWord.toAddress s.accessedAddresses)) := by
-    have hq := callQuote_eq (gas := ((G - 1658).toU256).toNat) (gasLeft := G - 1658)
-      (memoryCost := 0)
-      (extraGas := ctx.block.rules.gas.accessCost managerWord.toAddress s.accessedAddresses)
-      (cs := Gas.callStipend) hcover (by omega)
-    rw [Nat.sub_zero] at hq
-    rw [hgl]
-    exact hq
-  have hs := step_call (r := ⟨0x21ba, ctx, s⟩)
-    (R.code ▸ getOp_of_nextAt (nextAt_trie (by decide +kernel) :
-      nextAt code 0x21ba (.message .call) = true))
-    (forks_gas _ R.fork).2 (forks_access _ R.fork).2 h.stack
-    (by
-      show getDelegatedCodeAddress (Jaune.State.get s.world.state _).code = none
-      rw [h.world]
-      exact hnd)
-    hdepth hext
-    (by
-      show ctx.block.rules.gas.accessCost managerWord.toAddress s.accessedAddresses + 0 ≤
-        s.machine.gasLeft
-      rw [hgl]
-      omega)
-    hq
-  dsimp only [Frame.State.code, Frame.State.account, Frame.State.state, Nat.add_zero] at hs
-  rw [h.memory, h.world] at hs
-  exact ⟨_, hacc, hs⟩
+      ⟨.call (U256.toNat 0x80) (U256.toNat 0x0), false⟩ 0x21bb) :=
+  h.call_step (pc := 0x21ba) R.code (nextAt_trie (by decide +kernel)) R.fork hnd hdepth
+    (by rw [mem5_size]; decide +kernel) (by omega) hG
 
 /-! ### From pc `0` to the child -/
 

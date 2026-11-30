@@ -900,6 +900,7 @@ SHARED += [
     "Lift.MemFacts",
     "Lift.StepFacts",
     "Lift.GasReach",
+    "Lift.GasWalk",
     "Lift.CodeStarts",
     "Lift.SpinePrefix",
     "Lift.SpinePred",
@@ -1240,6 +1241,7 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PositionManager.Lift",
     "Lift.UniswapV4.PositionManager.GasEntry",
     "Lift.UniswapV4.PositionManager.GasToCall",
+    "Lift.UniswapV4.PoolManager.GasUnlock",
     "Uniswap.V4.Checks",
     "Uniswap.V4.Code",
     "Uniswap.V4.CodeLines",
@@ -1436,6 +1438,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Solvency",
     "Uniswap.V4.Withdrawal",
     "Uniswap.V4.Proof.WithdrawalEntryGas",
+    "Uniswap.V4.Proof.WithdrawalUnlockGas",
     "Uniswap.V4.Witness",
 ]
 

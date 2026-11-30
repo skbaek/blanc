@@ -21,10 +21,10 @@ with no synthetic tree and no exact kernel:
 * The child's grant at a `CALL` with no value: `childGas_ge` bounds it from below by
   `except64th` of the floor, which is monotone (`except64th_mono`); `childGas_eq` is the exact
   grant. Both are facts about Jaune's `MessageCall.gasCostAndChildGas`.
-* A `CALL` with no value, forward (`step_call`): with its seven operands, a callee whose code is
-  not a delegation designator, depth left and gas for the access and the extension, the step
-  spawns the child with the message and checkpoint stated (`callCheckpoint`); the access price is
-  at most the cold one (`accessCost_le_cold`).
+* A `CALL` with no value, forward (`Forward.step_call`): with its seven operands, a callee whose
+  code is not a delegation designator, depth left and gas for the access and the extension, the
+  step spawns the child with the message and checkpoint stated (`callCheckpoint`); the access
+  price is at most the cold one (`accessCost_le_cold`).
 * `forks_gas`: the five covered forks charge by one schedule (`pragueGasSchedule`) with no state
   gas, decided over `Blanc.Chain.forks`; a figure for one is a figure for all five. They have
   `PUSH0`, the shifts, transient storage and EIP-2929 access (`forks_opcodes`, `forks_access`).
@@ -67,13 +67,15 @@ theorem Reach.trans {r : Frame.Running} {P Q : Frame.Running → Prop} (h : Reac
 Each lemma computes Jaune's `step` on a running frame whose decoded instruction is of one family,
 with the operands on the stack and the gas for its charge: the frame goes on at the next program
 counter in the state the family's step makes. They are the forward counterparts of the safety
-kernel's per-step facts (`Blanc/Lift/StepFacts.lean`), which read a step that happened. -/
+kernel's per-step facts (`Blanc/Lift/StepFacts.lean`), which read a step that happened; they
+live in `Blanc.Lift.Forward`, since the kernel's facts hold the bare names (`step_push`, …) and
+a module may import both. -/
 
 /-- A word or shuffle result: the stack replaced and the charge paid. -/
 def wordPost (s : Frame.State) (stack : List U256) (c : Nat) : Frame.State :=
   { s with machine := { s.machine with stack := stack, gasLeft := s.machine.gasLeft - c } }
 
-theorem step_push {r : Frame.Running} {bs : Bytes} {hb : bs.length ≤ 32}
+theorem Forward.step_push {r : Frame.Running} {bs : Bytes} {hb : bs.length ≤ 32}
     (hdec : NextOp.At r.context.code r.pc (.push bs hb)) (hne : bs ≠ [])
     (hg : Gas.veryLow ≤ r.state.machine.gasLeft) (hr : r.state.machine.stack.length < 1024) :
     step r = .ok (.next (r.pc + bs.length + 1)
@@ -83,7 +85,7 @@ theorem step_push {r : Frame.Running} {bs : Bytes} {hb : bs.length ≤ 32}
   rw [step_of_next hdec, SymbolicPush.step_success r bs hb (hc ▸ hg) hr (.inl hne)]
   simp only [SymbolicPush.post, wordPost, hc]
 
-theorem step_binary {r : Frame.Running} {op : PlainOp} {f : U256 → U256 → U256} {c : Nat}
+theorem Forward.step_binary {r : Frame.Running} {op : PlainOp} {f : U256 → U256 → U256} {c : Nat}
     (hf : PlainOp.family op = .word (WordRow.binary f c))
     (hdec : NextOp.At r.context.code r.pc (.plain op))
     {x y : U256} {rest : List U256} (hs : r.state.machine.stack = x :: y :: rest)
@@ -95,7 +97,7 @@ theorem step_binary {r : Frame.Running} {op : PlainOp} {f : U256 → U256 → U2
     hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hr]
   rfl
 
-theorem step_unary {r : Frame.Running} {op : PlainOp} {f : U256 → U256} {c : Nat}
+theorem Forward.step_unary {r : Frame.Running} {op : PlainOp} {f : U256 → U256} {c : Nat}
     (hf : PlainOp.family op = .word (WordRow.unary f c))
     (hdec : NextOp.At r.context.code r.pc (.plain op))
     {x : U256} {rest : List U256} (hs : r.state.machine.stack = x :: rest)
@@ -109,7 +111,7 @@ theorem step_unary {r : Frame.Running} {op : PlainOp} {f : U256 → U256} {c : N
 
 /-- A context read (`CALLDATASIZE`, `CALLER`, `GAS`, …): it pushes what it reads of the frame,
 the gas left read after its own charge. -/
-theorem step_context {r : Frame.Running} {op : PlainOp} {read : Word.View → U256} {c : Nat}
+theorem Forward.step_context {r : Frame.Running} {op : PlainOp} {read : Word.View → U256} {c : Nat}
     (hf : PlainOp.family op = .word (WordRow.context c read))
     (hdec : NextOp.At r.context.code r.pc (.plain op))
     (hg : c ≤ r.state.machine.gasLeft) (hr : r.state.machine.stack.length < 1024) :
@@ -122,7 +124,7 @@ theorem step_context {r : Frame.Running} {op : PlainOp} {read : Word.View → U2
     Except.bind, Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hr]
   rfl
 
-theorem step_dup {r : Frame.Running} {n : Fin 16} {v : U256}
+theorem Forward.step_dup {r : Frame.Running} {n : Fin 16} {v : U256}
     (hdec : NextOp.At r.context.code r.pc (.plain (.dup n)))
     (hv : r.state.machine.stack[n.val]? = some v)
     (hg : Gas.veryLow ≤ r.state.machine.gasLeft) (hr : r.state.machine.stack.length < 1024) :
@@ -134,7 +136,7 @@ theorem step_dup {r : Frame.Running} {n : Fin 16} {v : U256}
     Except.bind, Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hv, hr]
   rfl
 
-theorem step_jumpdest {r : Frame.Running}
+theorem Forward.step_jumpdest {r : Frame.Running}
     (hdec : r.context.code.getOp r.pc = some (.jump .jumpdest))
     (hg : Gas.jumpdest ≤ r.state.machine.gasLeft) :
     step r = .ok (.next (r.pc + 1) (wordPost r.state r.state.machine.stack Gas.jumpdest)) := by
@@ -145,7 +147,7 @@ theorem step_jumpdest {r : Frame.Running}
   rfl
 
 /-- A `JUMPI` whose condition is not zero, to a jump destination. -/
-theorem step_jumpi_taken {r : Frame.Running}
+theorem Forward.step_jumpi_taken {r : Frame.Running}
     (hdec : r.context.code.getOp r.pc = some (.jump .jumpi))
     {d w : U256} {rest : List U256} (hs : r.state.machine.stack = d :: w :: rest) (hw : w ≠ 0)
     (hj : jumpable r.context.code d.toNat = true) (hg : Gas.high ≤ r.state.machine.gasLeft) :
@@ -158,7 +160,7 @@ theorem step_jumpi_taken {r : Frame.Running}
   rfl
 
 /-- A `JUMPI` whose condition is zero falls through. -/
-theorem step_jumpi_fall {r : Frame.Running}
+theorem Forward.step_jumpi_fall {r : Frame.Running}
     (hdec : r.context.code.getOp r.pc = some (.jump .jumpi))
     {d : U256} {rest : List U256} (hs : r.state.machine.stack = d :: 0 :: rest)
     (hg : Gas.high ≤ r.state.machine.gasLeft) :
@@ -170,7 +172,7 @@ theorem step_jumpi_fall {r : Frame.Running}
     Machine.chargeGas, safeSub, hg, ↓reduceIte, Step.ofJump]
   rfl
 
-theorem step_jump {r : Frame.Running}
+theorem Forward.step_jump {r : Frame.Running}
     (hdec : r.context.code.getOp r.pc = some (.jump .jump))
     {d : U256} {rest : List U256} (hs : r.state.machine.stack = d :: rest)
     (hj : jumpable r.context.code d.toNat = true) (hg : Gas.mid ≤ r.state.machine.gasLeft) :
@@ -183,7 +185,7 @@ theorem step_jump {r : Frame.Running}
   rfl
 
 
-theorem step_push0 {r : Frame.Running} {hb : ([] : Bytes).length ≤ 32}
+theorem Forward.step_push0 {r : Frame.Running} {hb : ([] : Bytes).length ≤ 32}
     (hdec : NextOp.At r.context.code r.pc (.push [] hb))
     (hon : r.context.block.rules.opcodes.push0 = true)
     (hg : Gas.base ≤ r.state.machine.gasLeft) (hr : r.state.machine.stack.length < 1024) :
@@ -192,7 +194,7 @@ theorem step_push0 {r : Frame.Running} {hb : ([] : Bytes).length ≤ 32}
   rfl
 
 /-- `SHR` (available from Constantinople): the second word shifted right by the first. -/
-theorem step_shr {r : Frame.Running}
+theorem Forward.step_shr {r : Frame.Running}
     (hdec : NextOp.At r.context.code r.pc (.plain .shr))
     (hon : r.context.block.rules.opcodes.shifts = true)
     {x y : U256} {rest : List U256} (hs : r.state.machine.stack = x :: y :: rest)
@@ -206,7 +208,7 @@ theorem step_shr {r : Frame.Running}
   rfl
 
 /-- `CALLDATALOAD`: the 32 bytes of call data at the offset, zero-filled. -/
-theorem step_calldataload {r : Frame.Running}
+theorem Forward.step_calldataload {r : Frame.Running}
     (hdec : NextOp.At r.context.code r.pc (.plain .calldataload))
     {x : U256} {rest : List U256} (hs : r.state.machine.stack = x :: rest)
     (hg : Gas.veryLow ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
@@ -220,7 +222,7 @@ theorem step_calldataload {r : Frame.Running}
   rfl
 
 /-- `MSTORE`: the word is written, the charge is the base price and the extension. -/
-theorem step_mstore {r : Frame.Running}
+theorem Forward.step_mstore {r : Frame.Running}
     (hdec : NextOp.At r.context.code r.pc (.plain .mstore))
     {i y : U256} {rest : List U256} (hs : r.state.machine.stack = i :: y :: rest) {c : Nat}
     (hc : Gas.veryLow + (calculateMemoryGasCost
@@ -238,7 +240,7 @@ theorem step_mstore {r : Frame.Running}
     Step.ofHalt]
 
 /-- `SHL` (available from Constantinople): the second word shifted left by the first. -/
-theorem step_shl {r : Frame.Running}
+theorem Forward.step_shl {r : Frame.Running}
     (hdec : NextOp.At r.context.code r.pc (.plain .shl))
     (hon : r.context.block.rules.opcodes.shifts = true)
     {x y : U256} {rest : List U256} (hs : r.state.machine.stack = x :: y :: rest)
@@ -252,7 +254,7 @@ theorem step_shl {r : Frame.Running}
   rfl
 
 /-- `SWAP1`–`SWAP16`: the top word exchanged with the one `n + 1` below it. -/
-theorem step_swap {r : Frame.Running} {n : Fin 16} {S' : List U256}
+theorem Forward.step_swap {r : Frame.Running} {n : Fin 16} {S' : List U256}
     (hdec : NextOp.At r.context.code r.pc (.plain (.swap n)))
     (hsw : Jaune.List.swap r.state.machine.stack n.val = some S')
     (hg : Gas.veryLow ≤ r.state.machine.gasLeft) :
@@ -264,7 +266,7 @@ theorem step_swap {r : Frame.Running} {n : Fin 16} {S' : List U256}
   rfl
 
 /-- `POP`: the top word dropped. -/
-theorem step_pop {r : Frame.Running}
+theorem Forward.step_pop {r : Frame.Running}
     (hdec : NextOp.At r.context.code r.pc (.plain .pop))
     {x : U256} {rest : List U256} (hs : r.state.machine.stack = x :: rest)
     (hg : Gas.base ≤ r.state.machine.gasLeft) :
@@ -278,7 +280,7 @@ theorem step_pop {r : Frame.Running}
 
 /-- `MLOAD`: the word at the offset, the memory extended over it; the charge is the base price
 and the extension. -/
-theorem step_mload {r : Frame.Running}
+theorem Forward.step_mload {r : Frame.Running}
     (hdec : NextOp.At r.context.code r.pc (.plain .mload))
     {i : U256} {rest : List U256} (hs : r.state.machine.stack = i :: rest) {c : Nat}
     (hc : Gas.veryLow + (calculateMemoryGasCost
@@ -298,7 +300,7 @@ theorem step_mload {r : Frame.Running}
 
 /-- `CALLDATACOPY`: the call data's bytes written, zero-filled; the charge is the base price, the
 per-word price and the extension. -/
-theorem step_calldatacopy {r : Frame.Running}
+theorem Forward.step_calldatacopy {r : Frame.Running}
     (hdec : NextOp.At r.context.code r.pc (.plain .calldatacopy))
     {d o n : U256} {rest : List U256} (hs : r.state.machine.stack = d :: o :: n :: rest) {c : Nat}
     (hc : Gas.veryLow + Gas.copy * ceilDiv n.toNat 32 + (calculateMemoryGasCost
@@ -318,7 +320,7 @@ theorem step_calldatacopy {r : Frame.Running}
 
 /-- `TLOAD` (available from Cancun): the recipient's transient word at the key, at the warm
 price; nothing outside the machine changes. -/
-theorem step_tload {r : Frame.Running}
+theorem Forward.step_tload {r : Frame.Running}
     (hdec : NextOp.At r.context.code r.pc (.plain .tload))
     (hon : r.context.block.rules.opcodes.transient = true)
     {k : U256} {rest : List U256} (hs : r.state.machine.stack = k :: rest)
@@ -352,7 +354,7 @@ def tstorePost (s : Frame.State) (a : Address) (k v : U256) (rest : List U256) :
 
 /-- `TSTORE` (available from Cancun) in a frame that is not static: the recipient's transient
 word written, at the warm price. -/
-theorem step_tstore {r : Frame.Running}
+theorem Forward.step_tstore {r : Frame.Running}
     (hdec : NextOp.At r.context.code r.pc (.plain .tstore))
     (hon : r.context.block.rules.opcodes.transient = true)
     (hst : r.context.isStatic = false)
@@ -457,7 +459,7 @@ depth left, and gas for the access and the extension: the step spawns the child,
 and checkpoint are these. `cost` and `grant` are the two components of Jaune's
 `MessageCall.gasCostAndChildGas` (`callQuote_eq` gives them when the requested gas covers what is
 left). No balance premise: no value moves. -/
-theorem step_call {r : Frame.Running}
+theorem Forward.step_call {r : Frame.Running}
     (hdec : NextOp.At r.context.code r.pc (.message .call))
     (hsg : r.context.block.rules.stateGas = none)
     (hacc : r.context.block.rules.access = .eip2929)

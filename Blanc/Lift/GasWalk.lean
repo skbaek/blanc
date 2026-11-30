@@ -1,0 +1,565 @@
+import Blanc.Lift.GasReach
+import Blanc.Lift.Sound
+import Blanc.Lift.CheckFast
+import Blanc.Lift.MemFacts
+import Jaune.MessageCall.MessageExecution
+
+/-!
+# The forward gas walk's state and steps (W12, contract-neutral)
+
+`Blanc/Lift/GasReach.lean` computes Jaune's `step` for one instruction of each family. This
+module packages a walk over them for any certified code: `Sh W s S m G c` says the frame state
+`s` has stack `S`, memory `m`, world `W` and exactly `G − c` gas left, and each combinator takes
+one own step of a family and hands the continuation the next shape, so a walk is a chain of
+`refine`s with closed numerals for the gas spent. The code is a parameter, fixed by the walk's
+`ctx.code = code`; the position manager's walk (`UniswapV4/PositionManager/GasEntry.lean`,
+`GasToCall.lean`) and the pool manager's (`UniswapV4/PoolManager/GasUnlock.lean`) are its two
+users.
+
+* Decoding: by kernel evaluation of the code's bytes (`dec_push`, `dec_plain`, `dec_jump`), or
+  through any decoder that agrees with them (`nextAt_of_agree`, `jumpAt_of_agree`: the
+  certified trie of the code).
+* `Sh.call_step`: a `CALL` with no value whose requested gas is the `GAS` word and whose windows
+  lie inside the memory opens its child with all but one sixty-fourth of what the account access
+  leaves, the access priced at most cold (`2600`).
+* `callData_window`: the call data a caller builds in memory (a selector, two words and the
+  data), read back as the `CALL`'s input window.
+* `enter_call_fresh`: a call child that carries no value and whose code address is not a
+  precompile enters its code as a fresh frame on its checkpoint's world, with its message's gas.
+-/
+
+namespace Blanc.Lift
+
+open Jaune
+
+/-! ### Decoding, by kernel evaluation of the certified bytes -/
+
+theorem dec_push {code : ByteArray} {pc : Nat} {bs : Bytes} {hb : bs.length ≤ 32} {ctx : CallContext}
+    (hc : ctx.code = code) (h : nextAt code pc (.push bs hb) = true) :
+    NextOp.At ctx.code pc (.push bs hb) := hc ▸ getOp_of_nextAt h
+
+theorem dec_plain {code : ByteArray} {pc : Nat} {op : PlainOp} {ctx : CallContext}
+    (hc : ctx.code = code) (h : nextAt code pc (.plain op) = true) :
+    NextOp.At ctx.code pc (.plain op) := hc ▸ getOp_of_nextAt h
+
+theorem dec_next {code : ByteArray} {pc : Nat} {n : NextOp} {ctx : CallContext}
+    (hc : ctx.code = code) (h : nextAt code pc n = true) : NextOp.At ctx.code pc n :=
+  hc ▸ getOp_of_nextAt h
+
+theorem dec_jump {code : ByteArray} {pc : Nat} {j : JumpOp} {ctx : CallContext}
+    (hc : ctx.code = code) (h : jumpAt code pc j = true) :
+    ctx.code.getOp pc = some (.jump j) := hc ▸ getOp_of_jumpAt h
+
+theorem jumpable_of {code : ByteArray} {ctx : CallContext} {d : Nat} (hc : ctx.code = code)
+    (h : jumpdestOk code d = true) : jumpable ctx.code d = true := by
+  rw [hc, jumpable_eq_jumpdestOk]
+  exact h
+
+/-! ### The walk's state: stack, memory and gas spent from a start figure
+
+`Sh W s S m G c`: the frame state `s` has stack `S`, memory `m`, world `W`, and exactly `G − c` gas
+left, with `c ≤ G`; `c` is a closed numeral along the walk, so no side goal sees a chain of
+subtractions. Each combinator below takes one own step of the family and hands the continuation
+the next shape. The world is carried because the body reads and writes the lock's transient word
+and the `CALL` reads the callee's code; a word, shuffle, memory or jump step keeps it. -/
+
+structure Sh (W : World) (s : Frame.State) (S : List U256) (m : Memory) (G c : Nat) : Prop where
+  stack : s.machine.stack = S
+  memory : s.machine.memory = m
+  gas : s.machine.gasLeft = G - c
+  le : c ≤ G
+  world : s.world = W
+
+variable {code : ByteArray} {ctx : CallContext} {P : Frame.Running → Prop} {W : World}
+
+theorem Sh.push {pc : Nat} {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (hc : ctx.code = code) (bs : Bytes) (hb : bs.length ≤ 32)
+    (hdec : nextAt code pc (.push bs hb) = true) (hne : bs ≠ []) (hg : c + 3 ≤ G)
+    (hr : S.length < 1024)
+    (v : U256) (c' : Nat) (hv : bs.toU256 = v)
+    (hc' : c + 3 = c')
+    (k : ∀ s', Sh W s' (v :: S) m G c' → Reach ⟨pc + bs.length + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_push (r := ⟨pc, ctx, s⟩) (dec_push hc hdec) hne
+      (by dsimp only; rw [h.gas]; unfold Gas.veryLow; omega) (by dsimp only; rw [h.stack]; exact hr))
+    (k _ ⟨by dsimp only [wordPost]; rw [h.stack, hv], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.veryLow; omega, by omega, h.world⟩)
+
+theorem Sh.push0 {pc : Nat} {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (hc : ctx.code = code) (hb : ([] : Bytes).length ≤ 32)
+    (hdec : nextAt code pc (.push [] hb) = true)
+    (hon : ctx.block.rules.opcodes.push0 = true) (hg : c + 2 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 2 = c')
+    (k : ∀ s', Sh W s' (0 :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_push0 (r := ⟨pc, ctx, s⟩) (dec_push hc hdec) hon
+      (by dsimp only; rw [h.gas]; unfold Gas.base; omega) (by dsimp only; rw [h.stack]; exact hr))
+    (k _ ⟨by dsimp only [wordPost]; rw [h.stack], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.base; omega, by omega, h.world⟩)
+
+theorem Sh.binary {pc : Nat} {s : Frame.State} {x y : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (x :: y :: S) m G c) (hc : ctx.code = code) {op : PlainOp}
+    {f : U256 → U256 → U256} (hf : PlainOp.family op = .word (WordRow.binary f Gas.veryLow))
+    (hdec : nextAt code pc (.plain op) = true) (hg : c + 3 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 3 = c')
+    (k : ∀ s', Sh W s' (f x y :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_binary (r := ⟨pc, ctx, s⟩) hf (dec_plain hc hdec) h.stack
+      (by dsimp only; rw [h.gas]; unfold Gas.veryLow; omega) hr)
+    (k _ ⟨rfl, h.memory, by dsimp only [wordPost]; rw [h.gas]; unfold Gas.veryLow; omega,
+      by omega, h.world⟩)
+
+theorem Sh.unary {pc : Nat} {s : Frame.State} {x : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (x :: S) m G c) (hc : ctx.code = code) {op : PlainOp}
+    {f : U256 → U256} (hf : PlainOp.family op = .word (WordRow.unary f Gas.veryLow))
+    (hdec : nextAt code pc (.plain op) = true) (hg : c + 3 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 3 = c')
+    (k : ∀ s', Sh W s' (f x :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_unary (r := ⟨pc, ctx, s⟩) hf (dec_plain hc hdec) h.stack
+      (by dsimp only; rw [h.gas]; unfold Gas.veryLow; omega) hr)
+    (k _ ⟨rfl, h.memory, by dsimp only [wordPost]; rw [h.gas]; unfold Gas.veryLow; omega,
+      by omega, h.world⟩)
+
+theorem Sh.calldatasize {pc : Nat} {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (hc : ctx.code = code) (hdec : nextAt code pc (.plain .calldatasize) = true)
+    (hg : c + 2 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 2 = c')
+    (k : ∀ s', Sh W s' (ctx.calldata.length.toU256 :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_context (r := ⟨pc, ctx, s⟩) (op := .calldatasize) rfl (dec_plain hc hdec)
+      (by dsimp only; rw [h.gas]; unfold Gas.base; omega) (by dsimp only; rw [h.stack]; exact hr))
+    (k _ ⟨by dsimp only [wordPost]; rw [h.stack], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.base; omega, by omega, h.world⟩)
+
+theorem Sh.dup {pc : Nat} {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (hc : ctx.code = code) (n : Fin 16) {v : U256} (hv : S[n.val]? = some v)
+    (hdec : nextAt code pc (.plain (.dup n)) = true) (hg : c + 3 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 3 = c')
+    (k : ∀ s', Sh W s' (v :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_dup (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec) (by dsimp only; rw [h.stack]; exact hv)
+      (by dsimp only; rw [h.gas]; unfold Gas.veryLow; omega) (by dsimp only; rw [h.stack]; exact hr))
+    (k _ ⟨by dsimp only [wordPost]; rw [h.stack], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.veryLow; omega, by omega, h.world⟩)
+
+theorem Sh.jumpdest {pc : Nat} {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (hc : ctx.code = code) (hdec : jumpAt code pc .jumpdest = true)
+    (hg : c + 1 ≤ G) (c' : Nat) (hc' : c + 1 = c')
+    (k : ∀ s', Sh W s' S m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_jumpdest (r := ⟨pc, ctx, s⟩) (dec_jump hc hdec)
+      (by dsimp only; rw [h.gas]; unfold Gas.jumpdest; omega))
+    (k _ ⟨by dsimp only [wordPost]; rw [h.stack], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.jumpdest; omega, by omega, h.world⟩)
+
+theorem Sh.jumpi_taken {pc : Nat} {s : Frame.State} {d w : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (d :: w :: S) m G c) (hc : ctx.code = code)
+    (hdec : jumpAt code pc .jumpi = true) (hw : w ≠ 0) (hj : jumpdestOk code d.toNat = true)
+    (hg : c + 10 ≤ G) (t c' : Nat) (ht : d.toNat = t) (hc' : c + 10 = c')
+    (k : ∀ s', Sh W s' S m G c' → Reach ⟨t, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_jumpi_taken (r := ⟨pc, ctx, s⟩) (dec_jump hc hdec) h.stack hw
+      (jumpable_of hc hj) (by dsimp only; rw [h.gas]; unfold Gas.high; omega))
+    (ht ▸ k _ ⟨rfl, h.memory, by dsimp only [wordPost]; rw [h.gas]; unfold Gas.high; omega, by omega, h.world⟩)
+
+theorem Sh.jumpi_fall {pc : Nat} {s : Frame.State} {d : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (d :: 0 :: S) m G c) (hc : ctx.code = code)
+    (hdec : jumpAt code pc .jumpi = true) (hg : c + 10 ≤ G)
+    (c' : Nat) (hc' : c + 10 = c')
+    (k : ∀ s', Sh W s' S m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_jumpi_fall (r := ⟨pc, ctx, s⟩) (dec_jump hc hdec) h.stack
+      (by dsimp only; rw [h.gas]; unfold Gas.high; omega))
+    (k _ ⟨rfl, h.memory, by dsimp only [wordPost]; rw [h.gas]; unfold Gas.high; omega, by omega, h.world⟩)
+
+theorem Sh.jump {pc : Nat} {s : Frame.State} {d : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (d :: S) m G c) (hc : ctx.code = code)
+    (hdec : jumpAt code pc .jump = true) (hj : jumpdestOk code d.toNat = true)
+    (hg : c + 8 ≤ G) (t c' : Nat) (ht : d.toNat = t) (hc' : c + 8 = c')
+    (k : ∀ s', Sh W s' S m G c' → Reach ⟨t, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_jump (r := ⟨pc, ctx, s⟩) (dec_jump hc hdec) h.stack (jumpable_of hc hj)
+      (by dsimp only; rw [h.gas]; unfold Gas.mid; omega))
+    (ht ▸ k _ ⟨rfl, h.memory, by dsimp only [wordPost]; rw [h.gas]; unfold Gas.mid; omega, by omega, h.world⟩)
+
+theorem Sh.calldataload {pc : Nat} {s : Frame.State} {x : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (x :: S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain .calldataload) = true) (hg : c + 3 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 3 = c')
+    (k : ∀ s', Sh W s' (Bytes.toU256 (ctx.calldata.sliceD x.toNat 32 0) :: S) m G c' →
+      Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_calldataload (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec) h.stack
+      (by dsimp only; rw [h.gas]; unfold Gas.veryLow; omega) hr)
+    (k _ ⟨rfl, h.memory, by dsimp only [wordPost]; rw [h.gas]; unfold Gas.veryLow; omega,
+      by omega, h.world⟩)
+
+theorem Sh.shr {pc : Nat} {s : Frame.State} {x y : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (x :: y :: S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain .shr) = true)
+    (hon : ctx.block.rules.opcodes.shifts = true) (hg : c + 3 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 3 = c')
+    (k : ∀ s', Sh W s' ((y >>> x.toNat) :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_shr (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec) hon h.stack
+      (by dsimp only; rw [h.gas]; unfold Gas.veryLow; omega) hr)
+    (k _ ⟨rfl, h.memory, by dsimp only [wordPost]; rw [h.gas]; unfold Gas.veryLow; omega,
+      by omega, h.world⟩)
+
+theorem Sh.mstore {pc : Nat} {s : Frame.State} {i y : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (i :: y :: S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain .mstore) = true) {k : Nat}
+    (hk : Gas.veryLow + (calculateMemoryGasCost (memorySizeAfterAccesses m.size [(i.toNat, 32)]) -
+      calculateMemoryGasCost m.size) = k) (hg : c + k ≤ G)
+    (c' : Nat) (hc' : c + k = c')
+    (kont : ∀ s', Sh W s' S (m.write i.toNat y.toBytes) G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_mstore (r := ⟨pc, ctx, s⟩) (c := k) (dec_plain hc hdec) h.stack
+      (by rw [h.memory]; exact hk) (by dsimp only; rw [h.gas]; omega))
+    (kont _ ⟨rfl, by dsimp only; rw [h.memory], by dsimp only; rw [h.gas]; omega, by omega, h.world⟩)
+
+/-! ### The walk's steps, continued: the families the body adds -/
+
+/-- The stack restated. -/
+theorem Sh.stack_eq {s : Frame.State} {S S' : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (e : S = S') : Sh W s S' m G c := e ▸ h
+
+/-- The top word restated: a read of the call data or a computed word, as its value. -/
+theorem Sh.top_eq {s : Frame.State} {a b : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s (a :: S) m G c) (e : a = b) : Sh W s (b :: S) m G c := e ▸ h
+
+/-- The memory restated. -/
+theorem Sh.mem_eq {s : Frame.State} {S : List U256} {m m' : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (e : m = m') : Sh W s S m' G c := e ▸ h
+
+/-- A binary word step whose result is handed on as its value `v`. -/
+theorem Sh.bin {pc : Nat} {s : Frame.State} {x y : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (x :: y :: S) m G c) (hc : ctx.code = code) {op : PlainOp}
+    {f : U256 → U256 → U256} (hf : PlainOp.family op = .word (WordRow.binary f Gas.veryLow))
+    (hdec : nextAt code pc (.plain op) = true) (hg : c + 3 ≤ G) (hr : S.length < 1024)
+    (v : U256) (hv : f x y = v) (c' : Nat) (hc' : c + 3 = c')
+    (k : ∀ s', Sh W s' (v :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  h.binary hc hf hdec hg hr c' hc' fun s' h' => k s' (h'.top_eq hv)
+
+/-- A unary word step whose result is handed on as its value `v`. -/
+theorem Sh.un {pc : Nat} {s : Frame.State} {x : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (x :: S) m G c) (hc : ctx.code = code) {op : PlainOp}
+    {f : U256 → U256} (hf : PlainOp.family op = .word (WordRow.unary f Gas.veryLow))
+    (hdec : nextAt code pc (.plain op) = true) (hg : c + 3 ≤ G) (hr : S.length < 1024)
+    (v : U256) (hv : f x = v) (c' : Nat) (hc' : c + 3 = c')
+    (k : ∀ s', Sh W s' (v :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  h.unary hc hf hdec hg hr c' hc' fun s' h' => k s' (h'.top_eq hv)
+
+theorem Sh.shl {pc : Nat} {s : Frame.State} {x y : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (x :: y :: S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain .shl) = true)
+    (hon : ctx.block.rules.opcodes.shifts = true) (hg : c + 3 ≤ G) (hr : S.length < 1024)
+    (v : U256) (hv : y <<< x.toNat = v) (c' : Nat) (hc' : c + 3 = c')
+    (k : ∀ s', Sh W s' (v :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_shl (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec) hon h.stack
+      (by dsimp only; rw [h.gas]; unfold Gas.veryLow; omega) hr)
+    (k _ ⟨by dsimp only [wordPost]; rw [hv], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.veryLow; omega, by omega, h.world⟩)
+
+theorem Sh.swap {pc : Nat} {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (hc : ctx.code = code) (n : Fin 16) {S' : List U256}
+    (hsw : Jaune.List.swap S n.val = some S')
+    (hdec : nextAt code pc (.plain (.swap n)) = true) (hg : c + 3 ≤ G)
+    (c' : Nat) (hc' : c + 3 = c')
+    (k : ∀ s', Sh W s' S' m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_swap (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec)
+      (by dsimp only; rw [h.stack]; exact hsw)
+      (by dsimp only; rw [h.gas]; unfold Gas.veryLow; omega))
+    (k _ ⟨rfl, h.memory, by dsimp only [wordPost]; rw [h.gas]; unfold Gas.veryLow; omega,
+      by omega, h.world⟩)
+
+theorem Sh.caller {pc : Nat} {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (hc : ctx.code = code) (hdec : nextAt code pc (.plain .caller) = true)
+    (hg : c + 2 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 2 = c')
+    (k : ∀ s', Sh W s' (ctx.caller.toU256 :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_context (r := ⟨pc, ctx, s⟩) (op := .caller) rfl (dec_plain hc hdec)
+      (by dsimp only; rw [h.gas]; unfold Gas.base; omega) (by dsimp only; rw [h.stack]; exact hr))
+    (k _ ⟨by dsimp only [wordPost]; rw [h.stack], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.base; omega, by omega, h.world⟩)
+
+theorem Sh.timestamp {pc : Nat} {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (hc : ctx.code = code) (hdec : nextAt code pc (.plain .timestamp) = true)
+    (hg : c + 2 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 2 = c')
+    (k : ∀ s', Sh W s' (ctx.block.timestamp :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_context (r := ⟨pc, ctx, s⟩) (op := .timestamp) rfl (dec_plain hc hdec)
+      (by dsimp only; rw [h.gas]; unfold Gas.base; omega) (by dsimp only; rw [h.stack]; exact hr))
+    (k _ ⟨by dsimp only [wordPost]; rw [h.stack], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.base; omega, by omega, h.world⟩)
+
+/-- `GAS` pushes what is left after its own charge: exactly `G − c'`. -/
+theorem Sh.gasop {pc : Nat} {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (hc : ctx.code = code) (hdec : nextAt code pc (.plain .gas) = true)
+    (hg : c + 2 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 2 = c')
+    (k : ∀ s', Sh W s' ((G - c').toU256 :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_context (r := ⟨pc, ctx, s⟩) (op := .gas) rfl (dec_plain hc hdec)
+      (by dsimp only; rw [h.gas]; unfold Gas.base; omega) (by dsimp only; rw [h.stack]; exact hr))
+    (k _ ⟨by dsimp only [wordPost]; rw [h.stack, h.gas, ← hc', Nat.sub_sub]; rfl, h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.base; omega, by omega, h.world⟩)
+
+/-- `MLOAD` of a word already inside the memory: the word is handed on as its value `v`, and the
+memory is unchanged. -/
+theorem Sh.mload {pc : Nat} {s : Frame.State} {i : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (i :: S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain .mload) = true)
+    (hin : memorySizeAfterAccess m.size i.toNat 32 = m.size)
+    (hg : c + 3 ≤ G) (hr : S.length < 1024)
+    (v : U256) (hv : Bytes.toU256 (Array.sliceD m.data i.toNat 32 0) = v)
+    (c' : Nat) (hc' : c + 3 = c')
+    (k : ∀ s', Sh W s' (v :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_mload (r := ⟨pc, ctx, s⟩) (c := 3) (dec_plain hc hdec) h.stack
+      (by dsimp only; rw [h.memory]; simp only [memorySizeAfterAccesses, hin, Nat.sub_self]; rfl)
+      (by dsimp only; rw [h.gas]; omega) hr)
+    (k _ ⟨by dsimp only; rw [h.memory, hv], by dsimp only; rw [h.memory]; exact Memory.extend_eq_self hin,
+      by dsimp only; rw [h.gas]; omega, by omega, h.world⟩)
+
+theorem Sh.calldatacopy {pc : Nat} {s : Frame.State} {d o n : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (d :: o :: n :: S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain .calldatacopy) = true) {k : Nat}
+    (hk : Gas.veryLow + Gas.copy * ceilDiv n.toNat 32 + (calculateMemoryGasCost
+      (memorySizeAfterAccesses m.size [(d.toNat, n.toNat)]) - calculateMemoryGasCost m.size) = k)
+    (hg : c + k ≤ G) (c' : Nat) (hc' : c + k = c')
+    (kont : ∀ s', Sh W s' S (m.write d.toNat (ctx.calldata.sliceD o.toNat n.toNat 0)) G c' →
+      Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_calldatacopy (r := ⟨pc, ctx, s⟩) (c := k) (dec_plain hc hdec) h.stack
+      (by rw [h.memory]; exact hk) (by dsimp only; rw [h.gas]; omega))
+    (kont _ ⟨rfl, by dsimp only; rw [h.memory], by dsimp only; rw [h.gas]; omega, by omega,
+      h.world⟩)
+
+/-- `TLOAD`: the recipient's transient word in the walk's world, 100 gas. -/
+theorem Sh.tload {pc : Nat} {s : Frame.State} {key : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (key :: S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain .tload) = true)
+    (hon : ctx.block.rules.opcodes.transient = true) (hg : c + 100 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 100 = c')
+    (k : ∀ s', Sh W s' ((W.transientStorage.getD ctx.recipient .empty).get key :: S) m G c' →
+      Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_tload (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec) hon h.stack
+      (by dsimp only; rw [h.gas]; unfold Gas.warmStorageReadCost; omega) hr)
+    (k _ ⟨by dsimp only [wordPost]; rw [h.world], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.warmStorageReadCost; omega, by omega,
+      h.world⟩)
+
+/-- `TSTORE` in a frame that is not static: the walk's world with the recipient's transient word
+written (`tstoreWorld`), 100 gas. -/
+theorem Sh.tstore {pc : Nat} {s : Frame.State} {key v : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (key :: v :: S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain .tstore) = true)
+    (hon : ctx.block.rules.opcodes.transient = true) (hst : ctx.isStatic = false)
+    (hg : c + 100 ≤ G) (c' : Nat) (hc' : c + 100 = c')
+    (k : ∀ s', Sh (tstoreWorld W ctx.recipient key v) s' S m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_tstore (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec) hon hst h.stack
+      (by dsimp only; rw [h.gas]; unfold Gas.warmStorageReadCost; omega))
+    (k _ ⟨rfl, h.memory,
+      by
+        show s.machine.gasLeft - Gas.warmStorageReadCost = G - c'
+        rw [h.gas]; unfold Gas.warmStorageReadCost; omega,
+      by omega, by rw [← h.world]; rfl⟩)
+
+/-! ### The steps the pool manager's walk adds -/
+
+theorem Sh.callvalue {pc : Nat} {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (hc : ctx.code = code) (hdec : nextAt code pc (.plain .callvalue) = true)
+    (hg : c + 2 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 2 = c')
+    (k : ∀ s', Sh W s' (ctx.value :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_context (r := ⟨pc, ctx, s⟩) (op := .callvalue) rfl (dec_plain hc hdec)
+      (by dsimp only; rw [h.gas]; unfold Gas.base; omega) (by dsimp only; rw [h.stack]; exact hr))
+    (k _ ⟨by dsimp only [wordPost]; rw [h.stack], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.base; omega, by omega, h.world⟩)
+
+theorem Sh.pop {pc : Nat} {s : Frame.State} {x : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s (x :: S) m G c) (hc : ctx.code = code) (hdec : nextAt code pc (.plain .pop) = true)
+    (hg : c + 2 ≤ G) (c' : Nat) (hc' : c + 2 = c')
+    (k : ∀ s', Sh W s' S m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_pop (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec) h.stack
+      (by dsimp only; rw [h.gas]; unfold Gas.base; omega))
+    (k _ ⟨rfl, h.memory, by dsimp only [wordPost]; rw [h.gas]; unfold Gas.base; omega, by omega,
+      h.world⟩)
+
+/-! ### Decoding through a decoder that agrees with the bytes
+
+Kernel evaluation of `ByteArray.getOp` over a runtime of some twenty thousand bytes costs a
+declaration its heartbeat budget in about ten steps. A walk's steps decode through the certified
+trie of the same bytes (`CodeTrie`, `getOpT_eq`), which reads one window. -/
+
+theorem nextAt_of_agree {dec : Nat → Option Op}
+    (hd : ∀ pc, dec pc = code.getOp pc) {pc : Nat} {n : NextOp} (h : nextAtD dec pc n = true) :
+    nextAt code pc n = true := by
+  unfold nextAtD at h
+  unfold nextAt
+  rw [← hd]
+  exact h
+
+theorem jumpAt_of_agree {dec : Nat → Option Op}
+    (hd : ∀ pc, dec pc = code.getOp pc) {pc : Nat} {j : JumpOp} (h : jumpAtD dec pc j = true) :
+    jumpAt code pc j = true := by
+  unfold jumpAtD at h
+  unfold jumpAt
+  rw [← hd]
+  exact h
+
+/-! ### Two facts about windows -/
+
+theorem sliceD_length (cd : Bytes) (m n : Nat) : (cd.sliceD m n 0).length = n := by
+  unfold List.sliceD
+  exact List.takeD_length _ _ _
+
+/-- The bytes a read returns are the window of the memory's data. -/
+theorem read_fst (m : Memory) (i n : Nat) : (m.read i n).1 = Array.sliceD m.data i n 0 := rfl
+
+/-- **A call's data built in memory.** Over a memory whose bytes at `b`, `b + 4` and `b + 36` read
+a four-byte selector and two words, writing `data` at `b + 68` and then anything at or after the
+data's end leaves the window from `b` reading the selector, the two words and the data: the
+input window of the `CALL` a caller builds this way. -/
+theorem callData_window (m : Memory) (b e : Nat) (sel w1 w2 data z : Bytes)
+    (hs : (m.read b 4).1 = sel) (h1 : (m.read (b + 4) 32).1 = w1)
+    (h2 : (m.read (b + (4 + 32)) 32).1 = w2) (he : b + (4 + 32 + 32) + data.length ≤ e) :
+    Array.sliceD ((m.write (b + (4 + 32 + 32)) data).write e z).data b
+        (4 + 32 + 32 + data.length) 0 = sel ++ w1 ++ w2 ++ data := by
+  have h54 : ∀ lo hi, hi ≤ e → ((m.write (b + (4 + 32 + 32)) data).write e z).AgreeOn lo hi
+      (m.write (b + (4 + 32 + 32)) data) :=
+    fun lo hi h => Memory.agreeOn_write_of_disjoint _ e lo hi z (Or.inr h)
+  have h43 : ∀ lo hi, hi ≤ b + (4 + 32 + 32) →
+      (m.write (b + (4 + 32 + 32)) data).AgreeOn lo hi m :=
+    fun lo hi h => Memory.agreeOn_write_of_disjoint m _ lo hi data (Or.inr h)
+  have h53 : ∀ lo hi, hi ≤ b + (4 + 32 + 32) →
+      ((m.write (b + (4 + 32 + 32)) data).write e z).AgreeOn lo hi m :=
+    fun lo hi h => (h54 lo hi (by omega)).trans (h43 lo hi h)
+  have hA : (((m.write (b + (4 + 32 + 32)) data).write e z).read b 4).1 = sel := by
+    rw [Memory.read_eq_of_agreeOn (h53 _ _ (by omega)), hs]
+  have hB : (((m.write (b + (4 + 32 + 32)) data).write e z).read (b + 4) 32).1 = w1 := by
+    rw [Memory.read_eq_of_agreeOn (h53 _ _ (by omega)), h1]
+  have hC : (((m.write (b + (4 + 32 + 32)) data).write e z).read (b + (4 + 32)) 32).1 = w2 := by
+    rw [Memory.read_eq_of_agreeOn (h53 _ _ (by omega)), h2]
+  have hD : (((m.write (b + (4 + 32 + 32)) data).write e z).read (b + (4 + 32 + 32))
+      data.length).1 = data := by
+    rw [Memory.read_eq_of_agreeOn (h54 _ _ he)]
+    exact Memory.read_write_exact m _ data
+  rw [← read_fst, Memory.read_append, Memory.read_append, Memory.read_append, hA, hB, hC, hD]
+
+/-! ### A `CALL` with no value, at the walk's state -/
+
+/-- **The `CALL` step of a walk.** At an `Sh` whose stack holds the `GAS` word `G − c` (so the
+requested gas covers what is left), a callee, no value and two windows inside the memory, under a
+covered fork, with the callee's code not a delegation designator, depth left and
+`c + 2600 ≤ G < 2^256`: the step opens the child for an access price `acc ≤ 2600`. The child's
+message is a call of the callee's code as the callee, from the frame's account, with no value, on
+the bytes of the input window, with `except64th (G − c − acc)` gas; the caller's checkpoint
+(`callCheckpoint`) has paid that and the access. -/
+theorem Sh.call_step {pc : Nat} {s : Frame.State} {callee inI inS outI outS : U256}
+    {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s ((G - c).toU256 :: callee :: 0 :: inI :: inS :: outI :: outS :: S) m G c)
+    (hc : ctx.code = code) (hdec : nextAt code pc (.message .call) = true)
+    (hf : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hnd : getDelegatedCodeAddress (W.state.get callee.toAddress).code = none)
+    (hdepth : ctx.depthLeft ≠ 0)
+    (hext : calculateMemoryGasCost (memorySizeAfterAccesses m.size
+      [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]) - calculateMemoryGasCost m.size = 0)
+    (hg : c + 2600 ≤ G) (hG : G < 2 ^ 256) :
+    ∃ acc, acc ≤ 2600 ∧ step ⟨pc, ctx, s⟩ = .ok (.spawn
+      ⟨callMessage ctx (except64th (G - c - acc)) 0 ctx.recipient callee.toAddress
+          callee.toAddress true false (Array.sliceD m.data inI.toNat inS.toNat 0)
+          (W.state.get callee.toAddress).code false,
+        callCheckpoint s callee.toAddress S (except64th (G - c - acc) + acc)
+          [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]⟩
+      ⟨.call outI.toNat outS.toNat, false⟩ (pc + 1)) := by
+  have hacc : ctx.block.rules.gas.accessCost callee.toAddress s.accessedAddresses ≤ 2600 := by
+    rw [show ctx.block.rules.gas = pragueGasSchedule from (forks_gas _ hf).1]
+    exact accessCost_le_cold _ _
+  have hgl : s.machine.gasLeft = G - c := h.gas
+  have hcover : G - c ≤ ((G - c).toU256).toNat := by
+    rw [U256.toNat_toU256_of_lt (by omega)]
+  have hext' : calculateMemoryGasCost (memorySizeAfterAccesses s.machine.memory.size
+      [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]) -
+        calculateMemoryGasCost s.machine.memory.size = 0 := by
+    rw [h.memory]
+    exact hext
+  have hq : MessageCall.gasCostAndChildGas 0 ((G - c).toU256).toNat s.machine.gasLeft 0
+      (ctx.block.rules.gas.accessCost callee.toAddress s.accessedAddresses) =
+        (except64th (G - c -
+            ctx.block.rules.gas.accessCost callee.toAddress s.accessedAddresses) +
+          ctx.block.rules.gas.accessCost callee.toAddress s.accessedAddresses,
+        except64th (G - c -
+          ctx.block.rules.gas.accessCost callee.toAddress s.accessedAddresses)) := by
+    have hq := callQuote_eq (gas := ((G - c).toU256).toNat) (gasLeft := G - c)
+      (memoryCost := 0)
+      (extraGas := ctx.block.rules.gas.accessCost callee.toAddress s.accessedAddresses)
+      (cs := Gas.callStipend) hcover (by omega)
+    rw [Nat.sub_zero] at hq
+    rw [hgl]
+    exact hq
+  have hs := Forward.step_call (r := ⟨pc, ctx, s⟩)
+    (dec_next hc hdec)
+    (forks_gas _ hf).2 (forks_access _ hf).2 h.stack
+    (by
+      show getDelegatedCodeAddress (Jaune.State.get s.world.state _).code = none
+      rw [h.world]
+      exact hnd)
+    hdepth hext'
+    (by
+      show ctx.block.rules.gas.accessCost callee.toAddress s.accessedAddresses + 0 ≤
+        s.machine.gasLeft
+      rw [hgl]
+      omega)
+    hq
+  dsimp only [Frame.State.code, Frame.State.account, Frame.State.state, Nat.add_zero] at hs
+  rw [h.memory, h.world] at hs
+  exact ⟨_, hacc, hs⟩
+
+/-! ### Entering a call child -/
+
+/-- A call child that carries no value and whose code address is not a precompile under its
+rules enters its code, on its checkpoint's world. -/
+theorem enter_call {f : Frame} {a : Address} (hk : f.message.kind = .call)
+    (hv : f.message.context.value = 0) (hca : f.message.codeAddress = some a)
+    (hp : ¬ f.message.context.block.rules.isPrecompile a) :
+    enter f = .run (Frame.entered f f.startState f.checkpoint.world) := by
+  have hw : f.enteredWorld = f.checkpoint.world := by
+    unfold Frame.enteredWorld
+    rw [hk]
+  have hn : ¬ (f.message.transfersValue ∧ f.message.context.value ≠ 0) := fun h => h.2 hv
+  refine MessageExecution.enterWith_eq_run_of_notPrecompile f f.startState f.checkpoint.world a ?_
+    hca hp
+  unfold Message.transfer
+  rw [hw, ite_eq_right hn]
+
+/-- The frame a call child enters is fresh: empty stack and memory, its message's gas, its
+checkpoint's world. -/
+theorem Sh.entered (f : Frame) :
+    Sh f.checkpoint.world (Frame.entered f f.startState f.checkpoint.world).state [] Memory.empty
+      f.message.gas 0 :=
+  ⟨rfl, rfl, rfl, Nat.zero_le _, rfl⟩
+
+/-- **A call child enters fresh.** A call child that carries no value and whose code address is
+not a precompile enters its code at pc `0` in its message's context, with an empty stack and
+memory, its message's gas, and its checkpoint's world: the start of that frame's own walk. -/
+theorem enter_call_fresh {f : Frame} {a : Address} (hk : f.message.kind = .call)
+    (hv : f.message.context.value = 0) (hca : f.message.codeAddress = some a)
+    (hp : ¬ f.message.context.block.rules.isPrecompile a) :
+    ∃ cr, enter f = .run cr ∧ cr.pc = 0 ∧ cr.context = f.message.context ∧
+      Sh f.checkpoint.world cr.state [] Memory.empty f.message.gas 0 :=
+  ⟨_, enter_call hk hv hca hp, rfl, rfl, Sh.entered f⟩
+
+end Blanc.Lift
