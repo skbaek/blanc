@@ -83,8 +83,10 @@ def Side.idx : Side → Fin 2
   | .token0 => 0
   | .token1 => 1
 
-/-- An `int24` from an integer, wrapped at 24 bits (for the execution harness, whose ticks are
-`Int`s; it is the integer itself when that is an `int24`). Not used by the statements. -/
+/-- An `int24` from an integer, wrapped at 24 bits (it is the integer itself when that is an
+`int24`). Used by the execution harness, whose ticks are `Int`s, and by the withdrawal statement
+(`Blanc/Uniswap/V4/Withdrawal.lean`) to read the packed ticks and tick spacing of the position
+manager's records. -/
 def TickIndex.ofInt (t : Int) : TickIndex := ⟨Blanc.CL.wrapI 24 t, Blanc.CL.wrapI_inI (by decide) t⟩
 
 /-- A tick index literal, its width decided (for the harness and the checks). -/
