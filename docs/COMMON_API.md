@@ -1909,6 +1909,14 @@ bounds to give calldata and successful replies on the frame's spine below
 `History.kept_visit_finished` gives a successful finish at an entered frame whose
 visit is kept and whose root commits.
 
+For the token or hash premise over a list of points that runs past a history
+(the history's points up to a place, then a call's or a transaction's run), use
+[`Blanc/Chain/PremiseAlong.lean`](../Blanc/Chain/PremiseAlong.lean).
+`Token.HonestAlong` and `SlotsApartAlong` (over `spanPreAlong`) take the
+points and a starting index; `Token.honestOn_iff_honestAlong` and
+`slotsApart_iff_slotsApartAlong` show they are `Token.HonestOn` and
+`SlotsApart` on `hist.points.take (q + 1)`.
+
 To build a `Blanc.Chain.History` from a kept run of mainnet's blocks, use
 [`Blanc/Chain/MainnetForks.lean`](../Blanc/Chain/MainnetForks.lean).
 `mainnet_forkAt_mem_forks` puts every mainnet block from Cancun's activation on

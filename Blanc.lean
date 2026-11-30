@@ -96,6 +96,7 @@ import Blanc.Chain.MainnetForks
 import Blanc.Chain.MessageTransient
 import Blanc.Chain.NodeKindFacts
 import Blanc.Chain.PointPairs
+import Blanc.Chain.PremiseAlong
 import Blanc.Chain.Recipients
 import Blanc.Chain.RecipientsFacts
 import Blanc.Chain.ReturnStorage

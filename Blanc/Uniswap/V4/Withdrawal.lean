@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Solvency
 import Blanc.Lift.UniswapV4.PositionManager.Cert
+import Blanc.Chain.PremiseAlong
 
 /-!
 # Withdrawal by a liquidity provider (F5), as a statement
@@ -21,14 +22,22 @@ the block admits, succeeds in the same way.
 
 **The headlines.**
 
-* `v4_withdraws G` (the call form, end of call) and `v4_withdraws_at_removal G` (its interim form,
-  which says the liquidity fact at the removal's own update instead of at the return);
-* `v4_withdraws_tx G` and `v4_withdraws_tx_at_removal G` (the transaction form, and its interim).
+* `v4_withdraws G`, the call form, whose outcome `Lp.Withdrawn` says the liquidity fact when the
+  call returns;
+* `v4_withdraws_tx G`, the transaction form, with the same outcome.
+
+Two weaker forms are kept as lemma targets and are **not offered for freeze**:
+`Lp.withdrawsAtRemoval G` and `Lp.withdrawsTxAtRemoval G`, whose outcome `Lp.Paid` says the
+liquidity fact only where the books are updated for the removal, not again when the call returns.
+The headlines are proved from them and a lemma about the position manager's lock (goal row F5).
 
 `G` is the **gas figure** (`Lp.GasFigure`): one number per fork for the whole call, as a function of
 whether the token has a subscriber and of the outside code's costs. It is a parameter because it
-is not yet computed (owed by the walk, W12). What is frozen is `v4_withdraws withdrawGas` for the
-figure the walk delivers; `∀ G, v4_withdraws G` is false (take `G = 0`).
+is not yet computed: the walk (W12) owes it. **Nothing here is frozen yet.** F5 is frozen only once
+the walk delivers the figure `withdrawGas` as a closed term, checked to sit under the
+per-transaction gas cap of every covered fork that has one; what is then frozen is
+`v4_withdraws withdrawGas` and `v4_withdraws_tx withdrawGas`. `∀ G, v4_withdraws G` is false (take
+`G = 0`).
 
 **Clause by clause** (the row F5 of the goal, its words on the left, the Lean on the right).
 
@@ -36,40 +45,44 @@ figure the walk delivers; `∀ G, v4_withdraws G` is false (take `G = 0`).
 |---|---|
 | "at any observed moment when the manager is locked" | `hist.Observed q`, `Locked (hist.world q)` |
 | "and the position manager's own lock is clear" | `Lp.NoRequest (hist.world q)`: the lock word's low 160 bits are zero, as the bytecode reads it (`TLOAD` then `AND` with `2^160 − 1` at pc `0x154e`) |
-| "the holder of a position token …, or a caller it has approved … its holder, the address approved for it, or an operator of the holder; it may be a contract. It is not the zero address" | `Lp.CanWithdraw.side : Lp.OnHolderSide w a t` |
-| "whose position holds liquidity" | `Lp.CanWithdraw.some : 0 < Lp.liquidity w t` |
-| "a decrease of that position by any amount, from nothing up to all of its liquidity" | `x ≤ Lp.liquidity w t` (`Lp.CanWithdraw.part`), and the request `Lp.withdrawal w t x r` |
+| "the holder of a position token …, or a caller it has approved … its holder, the address approved for it, or an operator of the holder; it may be a contract. It is not the zero address" | `Lp.Eligible.side : Lp.OnHolderSide w a t` |
+| "whose position holds liquidity" | `Lp.Eligible.holds : 0 < Lp.liquidity w t` |
+| "a decrease of that position by any amount, from nothing up to all of its liquidity" | `x ≤ Lp.liquidity w t` (`Lp.Eligible.part`), and the request `Lp.withdrawal w t x r` |
 | "followed by a take of the pair to a recipient" | the request's second action (`Lp.takePairParams`) |
-| "The recipient is neither of the two contracts … those two values [1 and 2] are not recipients the statement admits" | `Lp.CanWithdraw.admits : Lp.Admits r` |
+| "The recipient is neither of the two contracts … those two values [1 and 2] are not recipients the statement admits" | `Lp.Eligible.admits : Lp.Admits r` |
 | "The request sets its deadline and its minimum amounts so that neither can fail" | `Lp.withdrawal`: deadline `2^256 − 1`, minima `0` |
-| "The pool's hook has no removal-time callback" | `Lp.CanWithdraw.quiet : Lp.NoRemovalHook (Lp.poolKey w t)` |
-| "Each token is well behaved over the history and over this transaction … every step of it" | `Lp.HonestAlong manager (R i) span p` for each currency that is a token, `span` the history's points up to the moment followed by every point of the call's run |
-| "and so is the hash premise" | `Lp.Apart w t a span p` |
+| "The pool's hook has no removal-time callback" | `Lp.Eligible.quiet : Lp.NoRemovalHook (Lp.poolKey w t)` |
+| "Each token is well behaved over the history and over this transaction … every step of it" | `Token.HonestAlong manager (R i) span p` for each currency that is a token, `span` the history's points up to the moment followed by every point of the call's run (on the history's points alone it is F4's `Token.HonestOn`: `Token.honestOn_iff_honestAlong`) |
+| "and so is the hash premise" | `Lp.Apart w t a span p`, over `SlotsApartAlong` (F4's `SlotsApart` on the history's points: `slotsApart_iff_slotsApartAlong`) |
 | "The code being paid cooperates … conditional" | `Lp.Asks … c` for every call `c` of the run; `Lp.Cooperates` for a paying call, `Lp.SubscriberAnswers` for the notice, nothing for any other |
-| "A subscriber, if the position has one, is neither of the two contracts and has code in the state the call starts from" | `Lp.CanWithdraw.sub` |
-| "The amounts fit the manager's integer widths" | `Lp.CanWithdraw.fits : ∀ i, Lp.owed w t x i < 2^127` |
+| "A subscriber, if the position has one, is neither of the two contracts and has code in the state the call starts from" | `Lp.Eligible.sub` |
+| "The amounts fit the manager's integer widths" | `Lp.Eligible.fits : ∀ i, Lp.owed w t x i < 2^127` |
 | "the call is given a stated gas, one figure for the whole transaction" | `G fork (Lp.hasSubscriber w t) g gs ≤ f.message.gas`, and the stated depth `Lp.withdrawDepth d ds ≤ f.message.context.depthLeft` |
 | "What the position manager records for the token … are read from the state at that moment" | every `Lp.` reader takes `w = hist.world q` |
-| "That the position manager's code is at its address follows from the histories the statement ranges over (I1)" | `Posm.Placed hist cut`, `cut ≤ q`: the histories are cut where the position manager's runtime is in place |
+| "That the position manager's code is at its address follows from the histories the statement ranges over (I1)" | goal row I1's fallback: the code is read from the state at the moment, `Lp.Eligible.placed : w.state.getCode Posm.addr = Posm.code`, inside the eligibility bundle, so that no history cut and no account proof is needed and the headline does not name the position manager |
 | "Solvency supplies the funds … no premise is made about the manager's balance" | no premise on any balance |
-| "Success means that the call returns with the manager locked again" | `Lp.Withdrawn`: `Lp.returned? root = some w'`, `Locked w'` (and `Lp.NoRequest w'`) |
+| "Success means that the call returns with the manager locked again" | `Lp.Paid` (inside `Lp.Withdrawn`): `Lp.returned? root = some w'`, `Locked w'` (and `Lp.NoRequest w'`) |
 | "for each currency owed a positive amount the manager made its payment … exactly one … named by its place in the execution" | `List.Forall₂ (Lp.Pays …) (Lp.owedSides w t x) (Lp.payments root)` |
 | "For ether the payment is the value the call to the recipient carries. For a token it is the `transfer` … whose reply it accepted … The conclusion states that the recipient was credited the amount at the paying call" | `Lp.PaysEther`, `Lp.PaysToken` (with `Lp.Accepted` and the credit under the token's reader; item E's reading) |
-| "Where the manager updates its books for this removal, the recorded liquidity falls by exactly the amount removed and, if liquidity remains, the fee snapshot is set to the growth inside the range as the books stand at that update" | `Lp.Removed`: the run's one `modifyLiquidity` call from the position manager, at the world it returns |
-| "the frozen headline says that when the call returns the token's liquidity is lower by exactly the amount" | `atReturn = true → Lp.liquidity w' t = Lp.liquidity w t − x` (`v4_withdraws`; absent in the interim `v4_withdraws_at_removal`) |
-| "*The transaction form* … processed and makes the same payments … for a block in progress … fee-market transactions … the gas asked for is what is left after the transaction's intrinsic cost" | `v4_withdraws_tx` over `Lp.Ahead hist`, `Transaction.admit … = .ok adm`, `adm.sender = a`, `Lp.FeeMarket tx`, `Lp.Carries tx …`, `G … ≤ (allocateEvmGas …).executionGas` |
+| "Where the manager updates its books for this removal, the recorded liquidity falls by exactly the amount removed and, if liquidity remains, the fee snapshot is set to the growth inside the range as the books stand at that update" | `Lp.Removed`: the run's one `modifyLiquidity` call from the position manager, kept, at the world it returns |
+| "the frozen headline says that when the call returns the token's liquidity is lower by exactly the amount" | `Lp.Withdrawn`: `Lp.Paid` and `Lp.liquidity w' t = Lp.liquidity w t − x` at the returned world (absent from the lemma target's `Lp.Paid`) |
+| "*The transaction form* … processed and makes the same payments … for a block in progress … fee-market transactions … the gas asked for is what is left after the transaction's intrinsic cost" | `v4_withdraws_tx` over `Lp.Ahead hist`, `Transaction.admit … = .ok adm`, `adm.sender = a`, `Lp.FeeMarket tx`, `Lp.Carries tx …`, `G … ≤ (allocateEvmGas …).executionGas`; the premises on outside code are stated over the root the prepared transaction enters (`Lp.Prepares`, `Lp.topRoot`), and `Transaction.run … = .ok …` is concluded under them |
 
 **Owed objects** (none is an axiom or an `opaque`; each is a definition or a parameter).
 
 * The gas figure `G` (a parameter: the walk's deliverable).
 * The position manager's layout constants (`Posm.ownerOfBase` … `Posm.poolKeysBase`, the packing of
   `Lp.poolKey` and of the position record) are read from the deployed source's declaration order and
-  the Solidity packing rules, with a linear sweep of the runtime agreeing on the mapping bases
-  (`2, 3, 4, 5, 6, 7, 9, 10` are the bases hashed); they are not yet checked against the bytes the
-  way `Blanc/Uniswap/V4/Checks.lean` checks the manager's. The lock slot and its 160-bit read are
-  from the bytes (`PUSH32` at pc `0x152d`).
-* The actions' codes (`0x01` decrease, `0x11` take pair) and the ABI shape of their parameters are
-  from the source; S1's witness checks the request against the deployed contract by execution.
+  the Solidity packing rules. The checks at the end of this module find each base the statements
+  use hashed in the certified runtime (`PUSH1 base PUSH1 0x20 MSTORE`, before a `KECCAK256`; a
+  linear sweep finds exactly the bases `2, 3, 4, 5, 6, 7, 9, 10` hashed); which mapping each base
+  belongs to, and the packings, are from the source, and S1's comparison with `ownerOf`,
+  `getPositionLiquidity` and `getPoolAndPositionInfo` checks them. The lock slot and its 160-bit
+  read are from the bytes (`PUSH32` at pc `0x152d`).
+* The selectors are checked against their ABI derivation and found in the certified runtime. The
+  actions' codes (`0x01` decrease, `0x11` take pair) are found as constants of the runtime's action
+  dispatch; which handler each selects, and the ABI shape of their parameters, are from the source,
+  and S1's witness checks the request against the deployed contract by execution.
 -/
 
 namespace Blanc.V4
@@ -243,10 +256,15 @@ def Lp.withdrawal (w : World) (t : U256) (x : Nat) (r : Address) : Bytes :=
 
 /-! ### The premises on the moment and the inputs -/
 
-/-- The premises of a withdrawal about the moment `w`, the token, the sender and the inputs. -/
-structure Lp.CanWithdraw (w : World) (t : U256) (a : Address) (x : Nat) (r : Address) : Prop where
+/-- **Eligibility**: the premises of a withdrawal about the moment `w`, the token, the sender and
+the inputs. -/
+structure Lp.Eligible (w : World) (t : U256) (a : Address) (x : Nat) (r : Address) : Prop where
+  /-- The position manager's code is in place, read from the state at the moment (goal row I1's
+  fallback: no history cut at its creation and no account proof for it). -/
+  placed : w.state.getCode Posm.addr = Posm.code
   side : Lp.OnHolderSide w a t
-  some : 0 < Lp.liquidity w t
+  /-- The token's position holds liquidity. -/
+  holds : 0 < Lp.liquidity w t
   part : x ≤ Lp.liquidity w t
   admits : Lp.Admits r
   quiet : Lp.NoRemovalHook (Lp.poolKey w t)
@@ -254,11 +272,6 @@ structure Lp.CanWithdraw (w : World) (t : U256) (a : Address) (x : Nat) (r : Add
   /-- Neither currency is one of the two contracts. -/
   cur : ∀ i, Lp.currency w t i ≠ manager ∧ Lp.currency w t i ≠ Posm.addr
   fits : ∀ i, Lp.owed w t x i < 2 ^ 127
-
-/-- The histories are cut where the position manager's runtime is in place: at `cut` its account
-holds `Posm.code` and an empty transient storage, and nothing there uses it or will be undone. -/
-def Posm.Placed (hist : History) (cut : hist.Place) : Prop :=
-  Rooted Posm.addr Posm.code (fun _ _ => True) hist cut
 
 /-- **The call**: a message call from `a` to the position manager running its code, with calldata
 `cd`, no value, not static, entered from world `w`, under a covered fork. -/
@@ -331,6 +344,12 @@ def Lp.PosmCalls (sel : Nat) (c : Frame.Run.Call) : Prop :=
 def Lp.FromTake (root : Root) (c : Frame.Run.Call) : Prop :=
   Lp.OwnLayer c ∧ ∃ tk ∈ root.run.calls, Lp.PosmCalls selTake tk ∧ c.site.path = tk.path
 
+/-- A call made by the frame of one of the run's takes of currency `cur` (the take's first argument
+is `cur`). -/
+def Lp.FromTakeOf (root : Root) (cur : Address) (c : Frame.Run.Call) : Prop :=
+  Lp.OwnLayer c ∧ ∃ tk ∈ root.run.calls, Lp.PosmCalls selTake tk ∧
+    calldataWord tk.child.message.context.calldata 0 = cur.toU256.toNat ∧ c.site.path = tk.path
+
 open Classical in
 /-- **The withdrawal's payments**, named by their place: the calls the frames of the run's own takes
 make, in execution order. -/
@@ -371,32 +390,38 @@ def Lp.Pays (R : Fin 2 → Token) (w : World) (t : U256) (x : Nat) (r : Address)
     (c : Frame.Run.Call) : Prop :=
   if Lp.currency w t i = 0 then Lp.PaysEther c r (Lp.owed w t x i) else Lp.PaysToken (R i) c r (Lp.owed w t x i)
 
-/-- **The removal left the position as it should**: the run makes exactly one removal, it succeeded,
-and at the world it hands back the recorded liquidity is lower by exactly `x` and, if liquidity
-remains, the fee snapshot on each side is the growth inside the range there. -/
+/-- **The removal left the position as it should**: the run makes exactly one removal, it succeeded
+and was kept, and at the world it hands back the recorded liquidity is lower by exactly `x` and, if
+liquidity remains, the fee snapshot on each side is the growth inside the range there. -/
 def Lp.Removed (root : Root) (w : World) (t : U256) (x : Nat) : Prop :=
   let p := Lp.position w t
-  ∃ c wr, Lp.removals root = [c] ∧ Lp.callWorld? c = some wr ∧
+  ∃ c wr, Lp.removals root = [c] ∧ Lp.callWorld? c = some wr ∧ c.site.kept = true ∧
     positionLiquidity wr p = Lp.liquidity w t - x ∧
     (x < Lp.liquidity w t → ∀ i, positionLast wr p i = feeGrowthInsideAt wr p.key i p.lo p.hi)
 
-/-- **The outcome**: the call returns with the manager locked again and no request in progress; the
-recipient is paid, once for each side owed something and in order, exactly what is owed; the
-removal left the position as it should; and, in the end-of-call form (`atReturn`), the token's
-liquidity at the return is lower by exactly `x`. -/
-def Lp.Withdrawn (R : Fin 2 → Token) (w : World) (t : U256) (x : Nat) (r : Address) (root : Root)
-    (atReturn : Bool) : Prop :=
+/-- An outcome of a withdrawal: of the token readers, the moment's world, the token, the amount, the
+recipient and the run. -/
+abbrev Lp.Outcome : Type := (Fin 2 → Token) → World → U256 → Nat → Address → Root → Prop
+
+/-- **The withdrawal is paid**: the call returns with the manager locked again and no request in
+progress; the recipient is paid, once for each side owed something and in order, exactly what is
+owed; and the removal left the position as it should, where the books were updated for it. -/
+def Lp.Paid : Lp.Outcome := fun R w t x r root =>
   ∃ w', Lp.returned? root = some w' ∧ Locked w' ∧ Lp.NoRequest w' ∧
     List.Forall₂ (Lp.Pays R w t x r) (Lp.owedSides w t x) (Lp.payments root) ∧
-    Lp.Removed root w t x ∧
-    (atReturn = true → Lp.liquidity w' t = Lp.liquidity w t - x)
+    Lp.Removed root w t x
+
+/-- **The withdrawal is made**: it is paid (`Lp.Paid`), and when the call returns the token's
+liquidity is lower by exactly `x`. -/
+def Lp.Withdrawn : Lp.Outcome := fun R w t x r root =>
+  Lp.Paid R w t x r root ∧ ∀ w', Lp.returned? root = some w' → Lp.liquidity w' t = Lp.liquidity w t - x
 
 /-! ### What is asked of outside code -/
 
-/-- A paying call on side `i`: made by a take's frame to code other than the two contracts, to the
-recipient for ether, to the currency for a token. -/
+/-- A paying call on side `i`: made by the frame of a take of side `i`'s currency to code other than
+the two contracts, to the recipient for ether, to the currency for a token. -/
 def Lp.PaymentOn (root : Root) (w : World) (t : U256) (r : Address) (i : Fin 2) (c : Frame.Run.Call) : Prop :=
-  Lp.FromTake root c ∧ ¬ Lp.Ours c.child.message.context ∧
+  Lp.FromTakeOf root (Lp.currency w t i) c ∧ ¬ Lp.Ours c.child.message.context ∧
     c.child.message.context.recipient = (if Lp.currency w t i = 0 then r else Lp.currency w t i)
 
 /-- The amount a paying call moves: its value for ether, its `transfer` amount for a token. -/
@@ -438,28 +463,11 @@ def Lp.Asks (R : Fin 2 → Token) (w : World) (t : U256) (r : Address) (g d : Fi
     (root : Root) (c : Frame.Run.Call) : Prop :=
   (∀ i, Lp.PaymentOn root w t r i c → Lp.Cooperates R w t r g d i c) ∧ (Lp.Notice w t c → Lp.SubscriberAnswers gs ds c)
 
-/-! ### The premises over the span: tokens and hashes -/
+/-! ### The premises over the span: tokens and hashes
 
-/-- **The token premise for holder `m` along a list of points**, from index `p` to its end: the
-premise of `Blanc.Chain.Token.HonestOn`, at every point after `p`. -/
-def Lp.HonestAlong (m : Address) (c : Token) (pts : List Point) (p : Nat) : Prop :=
-  ∀ (j : Nat) (h : j < pts.length), p < j →
-    HonestArrival m c p (scanBefore m c.addr (fun w => c.balance w m) p pts j) pts[j]
-
-/-- The preimages the frames running as `m` hash at the points from index `p` on. -/
-def Lp.spanPreAlong (m : Address) (pts : List Point) (p : Nat) : List Bytes :=
-  ((pts.zipIdx).filter fun (_, j) => p ≤ j).filterMap fun (pt, _) =>
-    match pt.visit with
-    | some v => if RunsAs m v.node.start.context = true then hashedAt? v else none
-    | none => none
-
-/-- **The hash premise for the contract at `m` along a list of points**, from index `p` on: the
-premise of `Blanc.Chain.SlotsApart`, over `Lp.spanPreAlong`. -/
-def Lp.SlotsApartAlong (m : Address) (consts : List Bytes) (fixed : Nat) (pts : List Point) (p : Nat)
-    (listed : List Bytes) : Prop :=
-  let P := Lp.spanPreAlong m pts p ++ listed ++ consts
-  (∀ x ∈ P, ∀ y ∈ P, ∀ i ∈ slotOffsets, ∀ j ∈ slotOffsets, hashSlot x i = hashSlot y j → x = y ∧ i = j) ∧
-    ∀ x ∈ P, ∀ i ∈ slotOffsets, ∀ n < fixed, hashSlot x i ≠ n
+The token premise is `Blanc.Chain.Token.HonestAlong` and the hash premise is built on
+`Blanc.Chain.SlotsApartAlong` (`Blanc/Chain/PremiseAlong.lean`): F4's `Token.HonestOn` and
+`SlotsApart` over a list of points that goes on past the history, into the withdrawal's run. -/
 
 /-- The position manager's words a withdrawal reads, by their preimages. -/
 def Posm.listedPre (w : World) (t : U256) (a : Address) : List Bytes :=
@@ -471,27 +479,26 @@ def Posm.listedPre (w : World) (t : U256) (a : Address) : List Bytes :=
 both currencies; for the position manager, over its words for the token and the sender, its lock's
 constant and its eleven plain slots. -/
 def Lp.Apart (w : World) (t : U256) (a : Address) (pts : List Point) (p : Nat) : Prop :=
-  Lp.SlotsApartAlong manager constantPres plainSlots pts p
+  SlotsApartAlong manager constantPres plainSlots pts p
       (listedPre (Lp.currency w t 0) ∅ {Lp.position w t} ∪ listedPre (Lp.currency w t 1) ∅ {Lp.position w t}).toList ∧
-    Lp.SlotsApartAlong Posm.addr [asciiBytes "LockedBy"] Posm.plainSlots pts p (Posm.listedPre w t a)
+    SlotsApartAlong Posm.addr [asciiBytes "LockedBy"] Posm.plainSlots pts p (Posm.listedPre w t a)
 
 /-! ### The call form -/
 
-/-- **F5, the call form** (`v4_withdraws_with G atReturn`). For every history, place `p` at which the
-manager is rooted, place `cut` at which the position manager's runtime is in place, and observed
-place `q` after both at which the manager is locked and no request is in progress; for every token
-`t`, sender `a`, amount `x` and recipient `r` meeting `Lp.CanWithdraw` at `q`'s world `w`; for every
-choice of token readers `R` for its currencies, and, where one is ether, the ether premise; for every
-gas and depth the outside code is to be given; and for every call `f` from `a` to the position
-manager carrying `Lp.withdrawal w t x r` from `w` with at least the stated gas and depth: the call
-enters code, and if the tokens are honest and the hashes apart over the history up to `q` and every
-point of the call's run, and every call of the run is answered as `Lp.Asks` asks, the withdrawal is
-made (`Lp.Withdrawn`). -/
-def v4_withdraws_with (G : Lp.GasFigure) (atReturn : Bool) : Prop :=
-  ∀ (hist : History) (p cut q : hist.Place),
-    ManagerRooted hist p → Posm.Placed hist cut → p ≤ q → cut ≤ q →
+/-- **The call form, for an outcome `Out`.** For every covered history, place `p` at which the
+manager is rooted, and observed place `q` after it at which the manager is locked and no request is
+in progress; for every token `t`, sender `a`, amount `x` and recipient `r` eligible at `q`'s world
+`w` (`Lp.Eligible`); for every choice of token readers `R` for its currencies, and, where one is
+ether, the ether premise; for every gas and depth the outside code is to be given; and for every
+call `f` that sends the withdrawal request `Lp.withdrawal w t x r` from `a` in `w` (`Lp.Sends`)
+with at least the stated gas and depth: the call enters code, and if the tokens are honest and the
+hashes apart over the history up to `q` followed by every point of the call's run, and every call
+of the run is answered as `Lp.Asks` asks, then `Out` holds of the run. -/
+def Lp.CallForm (G : Lp.GasFigure) (Out : Lp.Outcome) : Prop :=
+  ∀ (hist : History), hist.Covered → ∀ (p q : hist.Place),
+    ManagerRooted hist p → p ≤ q →
     hist.Observed q → Locked (hist.world q) → Lp.NoRequest (hist.world q) →
-    ∀ (t : U256) (a r : Address) (x : Nat), Lp.CanWithdraw (hist.world q) t a x r →
+    ∀ (t : U256) (a r : Address) (x : Nat), Lp.Eligible (hist.world q) t a x r →
     ∀ (R : Fin 2 → Token), (∀ i, Lp.currency (hist.world q) t i ≠ 0 → (R i).addr = Lp.currency (hist.world q) t i) →
     ((∃ i, Lp.currency (hist.world q) t i = 0) → hist.EtherBelowFrom p) →
     ∀ (g d : Fin 2 → Nat) (gs ds : Nat) (f : Frame),
@@ -500,21 +507,32 @@ def v4_withdraws_with (G : Lp.GasFigure) (atReturn : Bool) : Prop :=
       Lp.withdrawDepth d ds ≤ f.message.context.depthLeft →
       ∃ root, Lp.root f = some root ∧
         let span := hist.points.take (q.val + 1) ++ rootPoints (hist.pt q).block root
-        (∀ i, Lp.currency (hist.world q) t i ≠ 0 → Lp.HonestAlong manager (R i) span p.val) →
+        (∀ i, Lp.currency (hist.world q) t i ≠ 0 → Token.HonestAlong manager (R i) span p.val) →
         Lp.Apart (hist.world q) t a span p.val →
         (∀ c ∈ root.run.calls, Lp.Asks R (hist.world q) t r g d gs ds root c) →
-        Lp.Withdrawn R (hist.world q) t x r root atReturn
+        Out R (hist.world q) t x r root
 
-/-- **F5, the call form, the headline**: the end-of-call form. -/
-def v4_withdraws (G : Lp.GasFigure) : Prop := v4_withdraws_with G true
+/-- **F5, withdrawal, the call form** (`v4_withdraws G`). For every covered history, place at which
+the manager is rooted, and observed moment after it at which the manager is locked and no request
+is in progress; for every position token holding liquidity, account on its holder's side, amount
+from nothing up to all of its liquidity, and admitted recipient, eligible at that moment; for every
+call that sends the withdrawal request for them from that account with at least the stated gas and
+depth: the call enters code, and if the tokens are honest and the hashes apart over the history and
+the call, and the outside code the call reaches answers as asked, then the withdrawal is made
+(`Lp.Withdrawn`): the call returns with the manager locked and no request in progress, the
+recipient is paid exactly what the token is owed in each currency owed something, the removal
+updated the books as it should, and the token's liquidity at the return is lower by exactly the
+amount. -/
+def v4_withdraws (G : Lp.GasFigure) : Prop := Lp.CallForm G Lp.Withdrawn
 
-/-- **F5, the call form, the interim**: the liquidity fact at the removal's own update only. -/
-def v4_withdraws_at_removal (G : Lp.GasFigure) : Prop := v4_withdraws_with G false
+/-- The call form with the weaker outcome `Lp.Paid` (the liquidity fact at the removal's update
+only). **A lemma target, not offered for freeze**: `v4_withdraws` is proved from it. -/
+def Lp.withdrawsAtRemoval (G : Lp.GasFigure) : Prop := Lp.CallForm G Lp.Paid
 
 /-! ### The transaction form -/
 
-/-- **A block in progress on the history**: a next block, under a covered fork, whose pre-execution
-system calls and first transactions have run from the history's last state. -/
+/-- **A block in progress on the history**: any block context under a covered fork, whose
+pre-execution system calls and first transactions have run from the history's last state. -/
 structure Lp.Ahead (hist : History) where
   block : BlockContext
   fork_mem : block.fork ∈ forks
@@ -541,17 +559,40 @@ def Lp.FeeMarket (tx : Jaune.Transaction) : Prop :=
 def Lp.Carries (tx : Jaune.Transaction) (cd : Bytes) : Prop :=
   tx.type.to? = some Posm.addr ∧ tx.value = 0 ∧ tx.data = cd
 
-/-- **F5, the transaction form** (`v4_withdraws_tx_with G atReturn`). For every history rooted for
-the manager at `p` and cut at `cut`, every block in progress on it, every token, sender, amount and
-recipient meeting `Lp.CanWithdraw` at the state where the next transaction starts, and every
-fee-market transaction carrying the request that the block admits with sender `a` and whose gas left
-after its intrinsic cost covers the figure: the transaction is processed, its call enters code, and
-under the token, hash and outside premises over the history, the block so far and the transaction's
-own points, the withdrawal is made. Neither lock is asked about: both are clear when a transaction
-starts. -/
-def v4_withdraws_tx_with (G : Lp.GasFigure) (atReturn : Bool) : Prop :=
-  ∀ (hist : History) (p cut : hist.Place), ManagerRooted hist p → Posm.Placed hist cut →
-    ∀ (h : Lp.Ahead hist) (t : U256) (a r : Address) (x : Nat), Lp.CanWithdraw (stateWorld h.state) t a x r →
+/-- **The prepared transaction**: the admitted transaction `tx`, starting on `σ` in `block`, is
+prepared (`Transaction.prepare`: its nonce and fee taken) as `prep`, and its top-level input
+prepares the frame `f`. These are the steps of `Transaction.run` before any code runs. -/
+def Lp.Prepares (block : BlockContext) (σ : State) (tx : Jaune.Transaction) (adm : Transaction.Admitted)
+    (prep : Transaction.Prepared) (f : Frame) : Prop :=
+  Transaction.prepare block σ adm tx = .ok prep ∧
+    ∃ refund, TopLevel.prepare prep.input = .ok (.frame f.message f.checkpoint refund)
+
+/-- The root a top-level frame enters, as `Frame.runTopWithRoot` enters it (from its checkpoint),
+when it enters code. -/
+def Lp.topRoot (f : Frame) : Option Root :=
+  match enterWith f f.checkpoint with
+  | .run r => some (Root.ofEntry f r)
+  | .done _ => none
+
+/-- The points of a transaction from its start to the end of its root, as `txPoints` lists them:
+the state it starts from, the world after its nonce and fee are taken, the top frame's checkpoint,
+then the root's points. -/
+def Lp.txHeadPoints (b : Nat) (σ : State) (prep : Transaction.Prepared) (root : Root) : List Point :=
+  { world := stateWorld σ, block := b } :: { world := prep.input.checkpoint.world, block := b } ::
+    { world := root.frame.checkpoint.world, block := b } :: rootPoints b root
+
+/-- **The transaction form, for an outcome `Out`.** For every covered history rooted for the manager
+at `p`, every block in progress on it, every token, sender, amount and recipient eligible at the
+state where the next transaction starts, and every fee-market transaction carrying the request that
+the block admits with sender `a` and whose gas left after its intrinsic cost covers the figure: the
+transaction is prepared and its top frame enters code; and if the tokens are honest and the hashes
+apart over the history, the block so far and the transaction's points up to the end of that root,
+and every call of the root is answered as `Lp.Asks` asks, then the transaction runs (`Transaction.run
+… = .ok`), that root is the one its run enters, and `Out` holds of it. Neither lock is asked about:
+both are clear when a transaction starts. -/
+def Lp.TxForm (G : Lp.GasFigure) (Out : Lp.Outcome) : Prop :=
+  ∀ (hist : History), hist.Covered → ∀ (p : hist.Place), ManagerRooted hist p →
+    ∀ (h : Lp.Ahead hist) (t : U256) (a r : Address) (x : Nat), Lp.Eligible (stateWorld h.state) t a x r →
     ∀ (R : Fin 2 → Token),
       (∀ i, Lp.currency (stateWorld h.state) t i ≠ 0 → (R i).addr = Lp.currency (stateWorld h.state) t i) →
     ((∃ i, Lp.currency (stateWorld h.state) t i = 0) →
@@ -562,19 +603,27 @@ def v4_withdraws_tx_with (G : Lp.GasFigure) (atReturn : Bool) : Prop :=
       G h.block.fork (Lp.hasSubscriber (stateWorld h.state) t) g gs ≤
         (allocateEvmGas h.block.rules tx.gasLimit adm.intrinsicGas).executionGas →
       Lp.withdrawDepth d ds ≤ 1024 →
-      ∃ run bout, Transaction.run h.block h.state h.txs.final.toBlockOutput tx h.earlier.length = .ok (run, bout) ∧
-        ∃ root, run.message.enteredRoot = some root ∧
-          let span := hist.points ++ h.points ++ txPoints hist.runs.length run
-          (∀ i, Lp.currency (stateWorld h.state) t i ≠ 0 → Lp.HonestAlong manager (R i) span p.val) →
-          Lp.Apart (stateWorld h.state) t a span p.val →
-          (∀ c ∈ root.run.calls, Lp.Asks R (stateWorld h.state) t r g d gs ds root c) →
-          Lp.Withdrawn R (stateWorld h.state) t x r root atReturn
+      ∃ (prep : Transaction.Prepared) (f : Frame) (root : Root),
+        Lp.Prepares h.block h.state tx adm prep f ∧ Lp.topRoot f = some root ∧
+        let span := hist.points ++ h.points ++ Lp.txHeadPoints hist.runs.length h.state prep root
+        (∀ i, Lp.currency (stateWorld h.state) t i ≠ 0 → Token.HonestAlong manager (R i) span p.val) →
+        Lp.Apart (stateWorld h.state) t a span p.val →
+        (∀ c ∈ root.run.calls, Lp.Asks R (stateWorld h.state) t r g d gs ds root c) →
+        ∃ run bout, Transaction.run h.block h.state h.txs.final.toBlockOutput tx h.earlier.length = .ok (run, bout) ∧
+          run.message.enteredRoot = some root ∧ Out R (stateWorld h.state) t x r root
 
-/-- **F5, the transaction form, the headline**. -/
-def v4_withdraws_tx (G : Lp.GasFigure) : Prop := v4_withdraws_tx_with G true
+/-- **F5, withdrawal, the transaction form** (`v4_withdraws_tx G`). For every covered history from a
+place at which the manager is rooted, every block in progress on it, every position token, account
+on its holder's side, amount and recipient eligible where the next transaction starts, and every
+fee-market transaction from that account carrying the withdrawal request that the block admits,
+with gas enough after its intrinsic cost: if the tokens are honest and the hashes apart over the
+history, the block so far and the transaction, and the outside code the transaction reaches answers
+as asked, then the transaction is processed and the withdrawal is made (`Lp.Withdrawn`). -/
+def v4_withdraws_tx (G : Lp.GasFigure) : Prop := Lp.TxForm G Lp.Withdrawn
 
-/-- **F5, the transaction form, the interim**. -/
-def v4_withdraws_tx_at_removal (G : Lp.GasFigure) : Prop := v4_withdraws_tx_with G false
+/-- The transaction form with the weaker outcome `Lp.Paid`. **A lemma target, not offered for
+freeze**: `v4_withdraws_tx` is proved from it. -/
+def Lp.withdrawsTxAtRemoval (G : Lp.GasFigure) : Prop := Lp.TxForm G Lp.Paid
 
 /-! ### Checks of the constants the bytes fix -/
 
@@ -583,5 +632,31 @@ def v4_withdraws_tx_at_removal (G : Lp.GasFigure) : Prop := v4_withdraws_tx_with
 
 -- The certified runtime has the deployed length.
 #guard Posm.code.size = 23877
+
+-- The selectors, against their ABI derivation (`scripts/keccak.py`'s `selector` of the same
+-- signatures gives the same words), and where the certified runtime holds them: the incoming one in
+-- the dispatcher (`PUSH4` at byte 436), the outgoing ones as left-aligned `PUSH32` operands (bytes
+-- 16,156 and 17,123).
+#guard selModifyLiquidities = 0xdd46508f
+#guard selTake = 0x0b0d9c09
+#guard selModifyLiquidity = 0x5a6bcfda
+#guard (Posm.code.toList.drop 436).take 5 = 0x63 :: (wordOf selModifyLiquidities).drop 28
+#guard (Posm.code.toList.drop 16156).take 33 = 0x7f :: (wordOf (selTake * 2 ^ 224))
+#guard (Posm.code.toList.drop 17123).take 33 = 0x7f :: (wordOf (selModifyLiquidity * 2 ^ 224))
+
+-- The actions' codes are constants of the runtime's action dispatch (`PUSH1 code DUP2 SUB PUSH2 _
+-- JUMPI`, the test `action == code`): `0x01` at byte `0x3847`, `0x11` at byte `0x3934`.
+#guard Lp.actions = [0x01, 0x11]
+#guard (Posm.code.toList.drop 0x3847).take 4 = [0x60, 0x01, 0x81, 0x03]
+#guard (Posm.code.toList.drop 0x3934).take 4 = [0x60, 0x11, 0x81, 0x03]
+
+-- Each mapping base the statements use is hashed by the runtime: `PUSH1 base PUSH1 0x20 MSTORE`,
+-- before a `KECCAK256` (a linear sweep finds exactly the bases 2, 3, 4, 5, 6, 7, 9 and 10).
+#guard ((Posm.code.toList.drop 0xb30).take 5).map UInt8.toNat = [0x60, Posm.ownerOfBase, 0x60, 0x20, 0x52]
+#guard ((Posm.code.toList.drop 0xc4b).take 5).map UInt8.toNat = [0x60, Posm.approvedBase, 0x60, 0x20, 0x52]
+#guard ((Posm.code.toList.drop 0x8b4).take 5).map UInt8.toNat = [0x60, Posm.operatorBase, 0x60, 0x20, 0x52]
+#guard ((Posm.code.toList.drop 0xefe).take 5).map UInt8.toNat = [0x60, Posm.subscriberBase, 0x60, 0x20, 0x52]
+#guard ((Posm.code.toList.drop 0xcac).take 5).map UInt8.toNat = [0x60, Posm.infoBase, 0x60, 0x20, 0x52]
+#guard ((Posm.code.toList.drop 0x26c1).take 5).map UInt8.toNat = [0x60, Posm.poolKeysBase, 0x60, 0x20, 0x52]
 
 end Blanc.V4
