@@ -5581,6 +5581,8 @@ every shared module with its own summary and the branches that cite it.
   `SFunc.RunP`/`SProg.RunP` in [`Blanc/Lift/Basic.lean`](../Blanc/Lift/Basic.lean).
   It is a sibling of `Func`, not a replacement: nothing in the compiler's
   language changes.
+- To compare the exact structure of two lifted trees in a certificate check, import
+  [`Blanc/Lift/FuncEq.lean`](../Blanc/Lift/FuncEq.lean) for `DecidableEq SFunc`.
 - The certificate and its checker: `Cert`, `Entry`, `checkNode` and
   `Cert.check` in [`Blanc/Lift/Check.lean`](../Blanc/Lift/Check.lean), with
   the per-instruction abstract transfer (`ninstTransfer`, `ninstTransfer_run`)
@@ -6191,6 +6193,17 @@ every shared module with its own summary and the branches that cite it.
   `parentNext_step`. A byte property at every start is one linear evaluation (`startsAll`,
   `startsAll_spec`); `startOk`/`startOk_spec` give no `CALLCODE`, `DELEGATECALL` or `SELFDESTRUCT`
   and no message operation directly after another. `getOp_spec` reads `getOp` back to the byte.
+- [`Blanc/Lift/ShuffleInputs.lean`](../Blanc/Lift/ShuffleInputs.lean) recovers
+  the required stack words of successful DUP and SWAP instructions.
+- [`Blanc/Lift/NextTrace.lean`](../Blanc/Lift/NextTrace.lean) recovers the
+  continuing instruction runs on a certified straight-line predecessor path.
+  `nextTrace_back` returns the actual intermediate states for a word or
+  memory calculation along the selected path.
+- [`Blanc/Lift/CallOrigin.lean`](../Blanc/Lift/CallOrigin.lean) locates the actual
+  internal call that returned to a certified continuation. The callee witness
+  includes the local `SFunc.RunSpine`, matched callee frame, and preserved
+  caller stack suffix. The independent batched checks are in
+  [`Blanc/Lift/CallOriginCheck.lean`](../Blanc/Lift/CallOriginCheck.lean).
 - [`Blanc/Lift/SpinePrefix.lean`](../Blanc/Lift/SpinePrefix.lean): locate **every** node of any run
   of a certified frame (finished, reverted, halted or faulted; no `Stops`, no `SFunc.RunSpine`) in
   the certificate. `treeScan` walks a tree position as `checkNode` does and lists its nodes' program
