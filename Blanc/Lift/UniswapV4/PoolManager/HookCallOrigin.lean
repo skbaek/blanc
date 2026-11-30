@@ -115,9 +115,27 @@ def CallOriginWitness (c : Cert) (callSites : List (Nat × Nat))
     (∃ (a : List AVal) (ρ : U256) (S base : List U256),
       call.start.state.stack = S ++ base ∧ FrameMatches ρ a S)
 
+/-- An internal-call origin with the callee's matched entry stack and return word. -/
+def CallOriginCalleeWitness (c : Cert) (callSites : List (Nat × Nat))
+    (nd x : Frame.Run.Node) : Prop :=
+  ∃ call ∈ Frame.Run.spine nd.run, ∃ k sub g,
+    (call.start.pc, k) ∈ callSites ∧
+    call.parentNext = some sub ∧
+    c.prog[k]? = some g ∧
+    SFunc.RunSpine c sub g (some x) ∧
+    (∃ (e : Entry) (tv : U256),
+      c.entries[k]? = some e ∧ sub.start.pc = e.pc ∧ tv.toNat = e.pc ∧
+      call.start.context.code.getOp call.start.pc = some (.jump .jump) ∧
+      PopBurn [tv] call.start.state sub.start.state ∧
+      ∃ (ρ : U256) (frame base : List U256),
+        x.start.pc = ρ.toNat ∧ sub.start.state.stack = frame ++ base ∧
+        FrameMatches ρ e.frame frame) ∧
+    (∃ (a : List AVal) (ρ : U256) (S base : List U256),
+      call.start.state.stack = S ++ base ∧ FrameMatches ρ a S)
+
 private theorem callOriginWitness_mono {c : Cert} {callSites : List (Nat × Nat)}
     {nd nx x : Frame.Run.Node} (hmem : nx ∈ Frame.Run.spine nd.run)
-    (h : CallOriginWitness c callSites nx x) : CallOriginWitness c callSites nd x := by
+    (h : CallOriginCalleeWitness c callSites nx x) : CallOriginCalleeWitness c callSites nd x := by
   obtain ⟨call, hcall, k, sub, g, hsite, hsub, hg, hrun, hstep, hframe⟩ := h
   exact ⟨call, spine_mem_spine_trans hmem hcall, k, sub, g, hsite, hsub, hg, hrun, hstep, hframe⟩
 
@@ -186,30 +204,30 @@ private def CallOriginClaim (code : ByteArray) (c : Cert) (p : Nat)
     nd.start.state.stack = S ++ base → FrameMatches ρ a S →
     callOriginScanB c.entries p callSites K nd.start.pc a f = true →
     (∀ x ∈ Frame.Run.spine nd.run, x.start.pc = p →
-      CallOriginWitness c callSites nd x) ∨
+      CallOriginCalleeWitness c callSites nd x) ∨
     (AVal.ret ∈ a ∧ ∃ mid ∈ Frame.Run.spine nd.run, mid.start.pc = ρ.toNat ∧
       (∃ S', mid.start.state.stack = S' ++ base ∧ S'.length = m) ∧
       SFunc.RunSpine c nd f (some mid) ∧
       ∀ x ∈ Frame.Run.spine nd.run, x.start.pc = p →
-        CallOriginWitness c callSites nd x ∨ x ∈ Frame.Run.spine mid.run)
+        CallOriginCalleeWitness c callSites nd x ∨ x ∈ Frame.Run.spine mid.run)
 
 private theorem callOrigin_cons {c : Cert} {callSites : List (Nat × Nat)} {p m : Nat}
     {ρ : U256} {base : List U256} {f g : SFunc} {nd nx : Frame.Run.Node} {a a' : List AVal}
     (hsp : Frame.Run.spine nd.run = nd :: Frame.Run.spine nx.run)
     (hne : nd.start.pc ≠ p) (hret : AVal.ret ∈ a' → AVal.ret ∈ a)
     (prepend : ∀ {mid}, SFunc.RunSpine c nx g (some mid) → SFunc.RunSpine c nd f (some mid))
-    (h : (∀ x ∈ Frame.Run.spine nx.run, x.start.pc = p → CallOriginWitness c callSites nx x) ∨
+    (h : (∀ x ∈ Frame.Run.spine nx.run, x.start.pc = p → CallOriginCalleeWitness c callSites nx x) ∨
       (AVal.ret ∈ a' ∧ ∃ mid ∈ Frame.Run.spine nx.run, mid.start.pc = ρ.toNat ∧
         (∃ S', mid.start.state.stack = S' ++ base ∧ S'.length = m) ∧
         SFunc.RunSpine c nx g (some mid) ∧
         ∀ x ∈ Frame.Run.spine nx.run, x.start.pc = p →
-          CallOriginWitness c callSites nx x ∨ x ∈ Frame.Run.spine mid.run)) :
-    (∀ x ∈ Frame.Run.spine nd.run, x.start.pc = p → CallOriginWitness c callSites nd x) ∨
+          CallOriginCalleeWitness c callSites nx x ∨ x ∈ Frame.Run.spine mid.run)) :
+    (∀ x ∈ Frame.Run.spine nd.run, x.start.pc = p → CallOriginCalleeWitness c callSites nd x) ∨
       (AVal.ret ∈ a ∧ ∃ mid ∈ Frame.Run.spine nd.run, mid.start.pc = ρ.toNat ∧
         (∃ S', mid.start.state.stack = S' ++ base ∧ S'.length = m) ∧
         SFunc.RunSpine c nd f (some mid) ∧
         ∀ x ∈ Frame.Run.spine nd.run, x.start.pc = p →
-          CallOriginWitness c callSites nd x ∨ x ∈ Frame.Run.spine mid.run) := by
+          CallOriginCalleeWitness c callSites nd x ∨ x ∈ Frame.Run.spine mid.run) := by
   have hnx : nx ∈ Frame.Run.spine nd.run := by rw [hsp]; exact List.mem_cons_of_mem _ (spine_self_mem nx)
   rcases h with h | ⟨hr, mid, hmid, hP, hS, hrun, hcov⟩
   · left
@@ -513,9 +531,10 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
                     by_cases hrr : rr.toNat = p
                     · simp only [hrr, beq_self_eq_true, ↓reduceIte, Bool.and_eq_true, List.contains_iff_mem] at hsc
                       obtain ⟨hcallSite, hsc0⟩ := hsc
-                      have hmidWitness : CallOriginWitness c callSites nd mid :=
+                      have hmidWitness : CallOriginCalleeWitness c callSites nd mid :=
                         ⟨nd, spine_self_mem nd, k, nx, g, hcallSite, hpn, hg, localRun,
-                          ⟨e, tv, hes, hpc0, hepc.symm, hop, by rw [← hst']; exact pb⟩,
+                          ⟨e, tv, hes, hpc0, hepc.symm, hop, by rw [← hst']; exact pb,
+                            rr, sf, sr ++ base, hmidpc, by rw [hs', hsfsr, List.append_assoc], hmf⟩,
                           ⟨.const tv :: a', ρ, tv :: S0, base, hs,
                             .cons (show AVal.Matches ρ (.const tv) tv from rfl) hm0⟩⟩
                       simp only [checkNode, Bool.and_eq_true] at hcont
@@ -674,12 +693,12 @@ private theorem callOrigin_prefix {code : ByteArray} {c : Cert} {p : Nat}
 every entry of `K ∋ 0` passes `callOriginScanB` at `p` and `callSites`, then any spine node `x`
 at `p` comes from a call node `call` in `callSites` whose callee entry `sub` has a certified
 `SFunc.RunSpine` reaching `x`. -/
-theorem spine_callNext_origin {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
+theorem spine_callNext_origin_callee {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
     {p : Nat} {callSites : List (Nat × Nat)} {K : List Nat}
     (hK : CallOriginClosed c p callSites K) (h0 : 0 ∈ K)
     {F x : Frame.Run.Node} (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
     (hx : x ∈ Frame.Run.spine F.run) (hxp : x.start.pc = p) :
-    CallOriginWitness c callSites F x := by
+    CallOriginCalleeWitness c callSites F x := by
   match c, hc, hK with
   | (e, f) :: rest, hc, hK =>
     have hhead : e.pc = 0 ∧ e.frame = [] := by
@@ -693,5 +712,17 @@ theorem spine_callNext_origin {code : ByteArray} {c : Cert} (hc : Cert.check cod
         hcg rfl .nil hsg with h | ⟨hret, -⟩
     · exact h x hx hxp
     · exact absurd hret List.not_mem_nil
+
+theorem spine_callNext_origin {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
+    {p : Nat} {callSites : List (Nat × Nat)} {K : List Nat}
+    (hK : CallOriginClosed c p callSites K) (h0 : 0 ∈ K)
+    {F x : Frame.Run.Node} (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hx : x ∈ Frame.Run.spine F.run) (hxp : x.start.pc = p) :
+    CallOriginWitness c callSites F x := by
+  obtain ⟨call, hcall, k, sub, g, hsite, hsub, hg, hrun,
+    ⟨e, dest, he, hpcSub, hdest, hop, hpop, -⟩, hframe⟩ :=
+      spine_callNext_origin_callee hc hK h0 hcode hpc hx hxp
+  exact ⟨call, hcall, k, sub, g, hsite, hsub, hg, hrun,
+    ⟨e, dest, he, hpcSub, hdest, hop, hpop⟩, hframe⟩
 
 end Blanc.Lift
