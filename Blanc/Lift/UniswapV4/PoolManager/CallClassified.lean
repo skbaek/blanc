@@ -104,15 +104,6 @@ theorem managerFrame_classified_hook {F : Frame.Run.Node}
       exact .inl (managerFrame_unlock_site hcode hpc hn hrec hpot hx hp hsp)
     · exact .inr (.inr ⟨hs, hp⟩)
 
-/-- An ABI packet at entry to the shared helper, whose hook address is the
-target word on the helper's stack. -/
-def HookPacketAtEntry (entry : Frame.Run.Node) : Prop :=
-  ∃ (callback : Blanc.V4.HookCallback) (target data ret : U256) (rest : List U256),
-    entry.start.state.stack = target :: data :: ret :: rest ∧
-      let cd := (entry.start.state.memory.read (data + Bytes.toU256 [0x20]).toNat
-        (entry.start.state.memory.wordAt data.toNat).toNat).1
-      calldataSelector cd = callback.selector ∧ (Blanc.V4.calldataKey cd 1).hooks = target.toAddress
-
 /-- A helper's packet determines the hook role of its spawned child. -/
 theorem managerFrame_hook_site_of_packets {F : Frame.Run.Node}
     (hcode : F.start.context.code = Blanc.V4.managerCode) (hpc : F.start.pc = 0)

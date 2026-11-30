@@ -214,4 +214,13 @@ theorem managerFrame_hook_input_from_entry {F x : Frame.Run.Node} {sp : Spawn}
   obtain ⟨-, rfl, rfl, rfl, rfl, -⟩ := hs'
   exact ⟨hk, ht, hr, hc, hv, hd.trans (Memory.read_eq_of_byteEq' memory _ _)⟩
 
+/-- An ABI packet at entry to the shared helper, whose hook address is the
+target word on the helper's stack. -/
+def HookPacketAtEntry (entry : Frame.Run.Node) : Prop :=
+  ∃ (callback : Blanc.V4.HookCallback) (target data ret : U256) (rest : List U256),
+    entry.start.state.stack = target :: data :: ret :: rest ∧
+      let cd := (entry.start.state.memory.read (data + Bytes.toU256 [0x20]).toNat
+        (entry.start.state.memory.wordAt data.toNat).toNat).1
+      calldataSelector cd = callback.selector ∧ (Blanc.V4.calldataKey cd 1).hooks = target.toAddress
+
 end Blanc.Lift.UniswapV4.PoolManager

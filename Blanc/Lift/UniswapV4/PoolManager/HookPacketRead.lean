@@ -1,4 +1,4 @@
-import Blanc.Lift.UniswapV4.PoolManager.CallClassified
+import Blanc.Lift.UniswapV4.PoolManager.HookCallSite
 import Blanc.Lift.UniswapV4.PoolManager.SwapAfterPacket
 
 /-!
@@ -55,27 +55,43 @@ private theorem list_sliceD_length (xs : List UInt8) (m n : Nat) (d : UInt8) :
   | zero => rfl
   | succ n ih => rw [List.sliceD_succ, List.length_cons, ih]
 
+private theorem sliceD_write_bounds_of_potential {z' : Frame.Run.Node} (m : Memory)
+    (src : List UInt8) (d o sz : Nat) (hmem : z'.start.state.memory = m.write d (src.sliceD o sz 0))
+    (hnz : sz ≠ 0) (hpot : Machine.memoryPotential z'.start.state.machine < 2 ^ 63) :
+    d + sz < 2 ^ 63 := by
+  let bs := src.sliceD o sz 0
+  have hbsLen : bs.length = sz := list_sliceD_length _ _ _ _
+  have hbsNe : bs ≠ [] := by
+    intro hnil
+    rw [hnil, List.length_nil] at hbsLen
+    exact hnz hbsLen.symm
+  have hsz : d + bs.length ≤ z'.start.state.memory.size := by
+    rw [hmem]
+    exact memory_size_write_ge m d hbsNe
+  rw [hbsLen] at hsz
+  have hlt := memory_size_lt_of_potential hpot
+  change z'.start.state.memory.size < 2 ^ 63 at hlt
+  omega
+
 /-- Any nonempty `CALLDATACOPY` step whose successor's memory potential is below `2^63` satisfies
 `d.toNat + sz.toNat < 2^63`. -/
 theorem calldatacopy_bounds_of_potential {z z' : Frame.Run.Node} {d o sz : U256} {rest : List U256}
     (hrun : NextOp.Run z.start.context z.start.state (.plain .calldatacopy) z'.start.state)
     (hst : z.start.state.stack = d :: o :: sz :: rest) (hnz : sz.toNat ≠ 0)
     (hpot : Machine.memoryPotential z'.start.state.machine < 2 ^ 63) :
-    d.toNat + sz.toNat < 2 ^ 63 := by
-  have hstep := step_calldatacopy hst hrun
-  let bs := z.start.context.calldata.sliceD o.toNat sz.toNat 0
-  have hbsLen : bs.length = sz.toNat := list_sliceD_length _ _ _ _
-  have hbsNe : bs ≠ [] := by
-    intro hnil
-    rw [hnil, List.length_nil] at hbsLen
-    exact hnz hbsLen.symm
-  have hsz : d.toNat + bs.length ≤ z'.start.state.memory.size := by
-    rw [hstep.2.1]
-    exact memory_size_write_ge z.start.state.memory d.toNat hbsNe
-  rw [hbsLen] at hsz
-  have hlt := memory_size_lt_of_potential hpot
-  change z'.start.state.memory.size < 2 ^ 63 at hlt
-  omega
+    d.toNat + sz.toNat < 2 ^ 63 :=
+  sliceD_write_bounds_of_potential z.start.state.memory z.start.context.calldata d.toNat o.toNat sz.toNat
+    (step_calldatacopy hst hrun).2.1 hnz hpot
+
+/-- Any nonempty `RETURNDATACOPY` step whose successor's memory potential is below `2^63` satisfies
+`d.toNat + sz.toNat < 2^63`. -/
+theorem returndatacopy_bounds_of_potential {z z' : Frame.Run.Node} {d o sz : U256} {rest : List U256}
+    (hrun : NextOp.Run z.start.context z.start.state (.plain .returndatacopy) z'.start.state)
+    (hst : z.start.state.stack = d :: o :: sz :: rest) (hnz : sz.toNat ≠ 0)
+    (hpot : Machine.memoryPotential z'.start.state.machine < 2 ^ 63) :
+    d.toNat + sz.toNat < 2 ^ 63 :=
+  sliceD_write_bounds_of_potential z.start.state.memory z.start.state.machine.returnData d.toNat o.toNat sz.toNat
+    (step_returndatacopy hst hrun).2.1 hnz hpot
 
 private theorem spine_next_step {nd : Frame.Run.Node} {n : NextOp} {f : SFunc}
     {endN : Option Frame.Run.Node} (hs : SFunc.RunSpine cert nd (.next n f) endN) :
