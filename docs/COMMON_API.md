@@ -5679,6 +5679,14 @@ every shared module with its own summary and the branches that cite it.
   direct capability carriers; a general `SProg.Run` or `RunP` goal does not
   select this route from other constructive program proofs. These successful
   execution theorems assert neither opcode availability nor no-deletion.
+- Execution forward from a frame state, with the gas carried as a floor or exactly, over Jaune's
+  own frame steps (no synthetic tree, no exact kernel): `Reach` (a `Frame.Run.Prefix` to a state
+  satisfying a predicate), `Reach.next`, `Reach.trans`, `GasFloor`, `GasExact`; the forward
+  per-family steps `step_push`, `step_push0`, `step_binary`, `step_unary`, `step_context`,
+  `step_dup`, `step_shr`, `step_calldataload`, `step_mstore`, `step_jumpdest`, `step_jump`,
+  `step_jumpi_taken`, `step_jumpi_fall`; a `CALL`'s grant with no value, exact (`childGas_eq`) and
+  from a floor (`childGas_ge`); and the covered forks' one schedule (`forks_gas`,
+  `forks_opcodes`), in [`Blanc/Lift/GasReach.lean`](../Blanc/Lift/GasReach.lean).
 - Lifted run to execution (liveness, exact gas): `SFunc.RunExact`,
   `Cert.jumpsOk` and `lift_exact` in [`Blanc/Lift/Exact.lean`](../Blanc/Lift/Exact.lean);
   on a fork with state gas, for a certificate with no call-family node, `lift_exact_noExec` (no fork
