@@ -253,9 +253,9 @@ theorem beforeSwap_header_fromParams {F params helper : Frame.Run.Node}
   exact ⟨start, hstart, hStartPc, hook, key, tail, hStartStack, hk, rfl, plo, phi, sel, keyWord⟩
 
 
-/-- The packet writer stores the distance from the size word to the end of the packet. -/
-theorem swap_packet_size_nat {data last : U256}
-    (lo : data.toNat + 0x164 ≤ last.toNat) (hi : last.toNat < 2 ^ 101 + 64) :
+/-- A hook packet writer stores the distance from the size word to the end of the packet. -/
+theorem hook_packet_size_nat {data last : U256}
+    (lo : data.toNat + 32 ≤ last.toNat) (hi : last.toNat < 2 ^ 101 + 64) :
     ((last - data) + Nat.toU256 (2 ^ 256 - 32)).toNat = last.toNat - (data.toNat + 32) := by
   have hle := U256.le_iff_toNat_le_toNat.mpr (show data.toNat ≤ last.toNat by omega)
   rw [WordBits.toNat_add_lt, U256.toNat_sub_eq_of_le _ _ hle, U256.toNat_toU256_of_lt (by decide)]
@@ -328,7 +328,7 @@ theorem beforeSwap_packet_bytes {F caller entry : Frame.Run.Node}
     left
     rw [U256.length_toBytes]
     omega
-  have sizeBound := swap_packet_size_nat copyExtent lastBound
+  have sizeBound := hook_packet_size_nat (Nat.le_trans (Nat.add_le_add_left (by decide) _) copyExtent) lastBound
   have keepAlloc : entry.start.state.memory.AgreeOn (data.toNat + 32) (data.toNat + 0xe4)
       origin.start.state.memory := Memory.agreeOn_of_byteEq_left finalMem
     (agreeOn_packet_after_alloc_writes _ _ _ size newPtr (by omega))

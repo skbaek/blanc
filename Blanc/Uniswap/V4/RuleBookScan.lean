@@ -2,12 +2,15 @@ import Blanc.Uniswap.V4.RuleBook
 import Blanc.Chain.ScanRootedSites
 import Blanc.Chain.ScanAllow
 import Blanc.Chain.ScanRollback
+import Blanc.Chain.ScanStatic
+import Blanc.Chain.TransferSelector
 
 /-!
 # The scan clauses of the F6 execution facts
 
-Goal `blanc-uniswap-line-v1`, unit F6. Two clauses of `RuleBook.ScanFacts`, from the history's
-scan machinery alone:
+Goal `blanc-uniswap-line-v1`, unit F6. Three of the four clauses of `RuleBook.ScanFacts`, from the
+history's scan machinery alone (the fourth, `staticQuiet`, is `RuleBook.staticQuiet_of`, from
+`ScanStaticKeepsStatement`):
 
 * `managerSite`: a scan entry sited in a manager frame is an actual call at a position after the
   root and before the arrival (`scan_rooted_sites`, `scan_frames`);
@@ -64,14 +67,6 @@ theorem RuleBook.managerSite_of_rooted {hist : History} {p : hist.Place} (rooted
     show t.index - 1 < t.index
     omega
   exact ⟨Nat.le_of_lt hlt, Nat.lt_of_le_of_lt hle hidx, v, ⟨pt, hpt, hv, hsp⟩, hctx⟩
-
-/-- The selector of a transfer's calldata. -/
-theorem calldataSelector_transfer (rest : Bytes) :
-    calldataSelector ((wordOf selTransfer).drop 28 ++ rest) = selTransfer := by
-  have hw : (wordOf selTransfer).drop 28 = [0xa9, 0x05, 0x9c, 0xbb] := by decide +kernel
-  unfold calldataSelector
-  rw [hw, List.append_assoc, List.take_append_of_le_length (by decide)]
-  decide +kernel
 
 /-- A classified manager transfer to the token, for a token other than the manager, is a transfer
 the F4 scan tracks. -/
@@ -139,24 +134,11 @@ theorem RuleBook.rollback_of_rooted {hist : History} {p : hist.Place} (rooted : 
 manager transfer to the manager itself is the innermost token invocation, a transition that is
 not an undoing does not lower the manager's balance. -/
 def v4_self_transfer_quiet : Prop :=
-  ∀ (hist : History) (B : RuleBook) (p q : hist.Place), ManagerRooted hist p → p ≤ q →
+  ∀ (hist : History), hist.Covered → ∀ (B : RuleBook) (p q : hist.Place), ManagerRooted hist p → p ≤ q →
     B.token.addr = manager →
     ∀ (t : RuleBook.Arrival hist.points p.val q.val) role, t.after.restored = false →
       B.ManagerCall hist.points (B.scan hist.points p.val t.index manager) role → role.isTransfer = true →
       B.token.balance t.before.world manager ≤ B.token.balance t.after.world manager
-
-/-- **A static invocation keeps all storage** (contract-neutral; its proof belongs with
-`Blanc/Chain/StaticSubtree.lean` and the scan machinery). While an entry whose child is static is
-open on the scan stack, a transition that is not an undoing keeps every account's persistent
-storage: the frames inside the invocation are static (`closed_of_static`), the only value move
-into a static child is a self-transfer at a protected recipient (`static_value_self`,
-`history_static_ok`), the spawning step keeps storage, and a successful static child's world keeps
-its entered storage (`history_static_storage`); its failure is an undoing. -/
-def ScanStaticKeepsStatement : Prop :=
-  ∀ (m tok : Address) (bal : World → Nat) (start : Nat) (hist : History) (j : hist.Place)
-    (pt : Point) (e : Open), hist.points[j.val + 1]? = some pt → pt.restored = false →
-    e ∈ (scanAt m tok bal start hist.points j.val).stack → e.sp.child.message.context.isStatic = true →
-    ∀ a, (pt.world.state.get a).storage = ((hist.pt j).world.state.get a).storage
 
 /-- **The static clause** (`ScanFacts.staticQuiet`), from `ScanStaticKeepsStatement`: both readers
 depend only on storage. -/
@@ -191,7 +173,8 @@ theorem RuleBook.staticQuiet_of {hist : History} (keeps : ScanStaticKeepsStateme
 
 /-- **The scan facts**, from the root, the static-invocation fact and the self-transfer
 obligation. -/
-theorem RuleBook.scanFacts_of {hist : History} {p q : hist.Place} (rooted : ManagerRooted hist p)
+theorem RuleBook.scanFacts_of {hist : History} (hcov : hist.Covered) {p q : hist.Place}
+    (rooted : ManagerRooted hist p)
     (ordered : p ≤ q) (staticKeeps : ScanStaticKeepsStatement) (selfTransfer : v4_self_transfer_quiet)
     (B : RuleBook) : B.ScanFacts hist.points p.val q.val where
   managerSite := B.managerSite_of_rooted rooted q.val
@@ -199,7 +182,7 @@ theorem RuleBook.scanFacts_of {hist : History} {p q : hist.Place} (rooted : Mana
   staticQuiet := B.staticQuiet_of staticKeeps p.val q.val
   transfer t role restored call isTransfer := by
     by_cases hne : B.token.addr = manager
-    · exact .inr (selfTransfer hist B p q rooted ordered hne t role restored call isTransfer)
+    · exact .inr (selfTransfer hist hcov B p q rooted ordered hne t role restored call isTransfer)
     · exact .inl (B.transfer_tracked rooted q.val hne t role call isTransfer)
 
 end Blanc.V4

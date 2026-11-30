@@ -92,7 +92,7 @@ theorem afterSwap_packet_of_finalizer {F origin entry : Frame.Run.Node}
   have dstNat : dst.toNat = data.toNat + 0x184 := by
     rw [copyDst, offset _ (by decide)]
     rfl
-  have sizeBound := swap_packet_size_nat (data := data) (last := last) (by rw [dstNat] at copyExtent; omega) lastBound
+  have sizeBound := hook_packet_size_nat (data := data) (last := last) (by rw [dstNat] at copyExtent; omega) lastBound
   let size := (last - data) + Nat.toU256 (2 ^ 256 - 32)
   have storedSize : entry.start.state.memory.wordAt data.toNat = size := by
     rw [Memory.wordAt_eq_of_byteEq finalMem, Memory.wordAt_write_disjoint, Memory.wordAt_write_self]

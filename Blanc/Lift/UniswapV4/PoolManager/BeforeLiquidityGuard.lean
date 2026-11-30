@@ -9,13 +9,15 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift
 
-def beforeLiquidityMaskedHook (mem : Memory) : U256 :=
+/-- The hook address word of the pool key held at memory `0x120`, masked to its 20 address
+bytes. The liquidity and donate callback guards both test it. -/
+def keyMaskedHook (mem : Memory) : U256 :=
   (mem.wordAt 0x120).and (Bytes.toU256 (List.replicate 20 0xff))
 
 /-- Read-only guard instructions preserve the masked hook word. -/
-theorem beforeLiquidityMaskedHook_eq {A B : Memory} (keep : A.ByteEq B) :
-    beforeLiquidityMaskedHook A = beforeLiquidityMaskedHook B := by
-  unfold beforeLiquidityMaskedHook
+theorem keyMaskedHook_eq {A B : Memory} (keep : A.ByteEq B) :
+    keyMaskedHook A = keyMaskedHook B := by
+  unfold keyMaskedHook
   rw [Memory.wordAt_eq_of_byteEq keep]
 
 private def loadPath : List (Nat × NextOp) :=
@@ -96,7 +98,7 @@ private theorem load_effect {first guard : Frame.Run.Node} {addr : U256} {rest :
     (trace : NextTrace (loadPath.map Prod.snd) first guard)
     (stack : first.start.state.stack = addr :: rest) (addrNat : addr.toNat = 0x120) :
     ∃ d w, guard.start.state.stack = d :: w :: first.start.state.memory.wordAt 0x120 ::
-      beforeLiquidityMaskedHook first.start.state.memory :: rest ∧
+      keyMaskedHook first.start.state.memory :: rest ∧
       guard.start.state.memory.ByteEq first.start.state.memory := by
   have memory := Memory.ByteEq.refl first.start.state.memory
   simp only [loadPath, List.map_cons, List.map_nil] at trace
@@ -153,7 +155,7 @@ private theorem beforeLiquidity_fromLoad {F sign : Frame.Run.Node}
     (hpot : ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63)
     (hs : sign ∈ Frame.Run.spine F.run) (hp : sign.start.pc = 0x1ede) (reaches : ReachesHookCall sign) :
     ∃ raw off params len key pid sel tail,
-      sign.start.state.stack = raw :: beforeLiquidityMaskedHook sign.start.state.memory ::
+      sign.start.state.stack = raw :: keyMaskedHook sign.start.state.memory ::
         off :: params :: len :: key :: pid :: sel :: tail := by
   obtain ⟨cmp, hc, next, sites⟩ := directHookGuard_pred (by decide : 0x1ede ∈ directHookGuardPcs)
     hcode hpc hs hp
@@ -178,9 +180,9 @@ private theorem beforeLiquidity_fromLoad {F sign : Frame.Run.Node}
   obtain ⟨_, _, loaded, kept⟩ := load_effect trace loadStack addrNat
   obtain ⟨_, _, popped, mem⟩ := hookPacket_jumpi_state hcode hc hpCmp next (by decide +kernel)
   have actual := (List.cons.inj (List.cons.inj (popped.symm.trans loaded)).2).2
-  have same : beforeLiquidityMaskedHook sign.start.state.memory = beforeLiquidityMaskedHook load.start.state.memory := by
+  have same : keyMaskedHook sign.start.state.memory = keyMaskedHook load.start.state.memory := by
     rw [mem]
-    exact beforeLiquidityMaskedHook_eq kept
+    exact keyMaskedHook_eq kept
   exact ⟨_, off, params, len, key, pid, sel, tail, by rw [same]; exact actual⟩
 
 private theorem beforeLiquidity_afterSign {F guard out : Frame.Run.Node}
@@ -189,7 +191,7 @@ private theorem beforeLiquidity_afterSign {F guard out : Frame.Run.Node}
     (hg : guard ∈ Frame.Run.spine F.run) (hp : guard.start.pc = 0x1eec)
     (next : guard.parentNext = some out) (reaches : ReachesHookCall out) :
     ∃ x y raw off params len key pid sel tail,
-      out.start.state.stack = x :: y :: raw :: beforeLiquidityMaskedHook out.start.state.memory ::
+      out.start.state.stack = x :: y :: raw :: keyMaskedHook out.start.state.memory ::
         off :: params :: len :: key :: pid :: sel :: tail := by
   obtain ⟨first, hf, hpFirst, trace⟩ :=
     hookNextTrace_back_window hcode hpc hg hp guardTable_ok signPath_ok
@@ -203,9 +205,9 @@ private theorem beforeLiquidity_afterSign {F guard out : Frame.Run.Node}
   obtain ⟨_, _, x, y, checked, kept⟩ := sign_effect trace (stack.trans inputs)
   obtain ⟨_, _, popped, outMem⟩ := hookPacket_jumpi_state hcode hg hp next (by decide +kernel)
   have actual := (List.cons.inj (List.cons.inj (popped.symm.trans checked)).2).2
-  have same : beforeLiquidityMaskedHook out.start.state.memory = beforeLiquidityMaskedHook sign.start.state.memory := by
+  have same : keyMaskedHook out.start.state.memory = keyMaskedHook sign.start.state.memory := by
     rw [outMem]
-    apply beforeLiquidityMaskedHook_eq
+    apply keyMaskedHook_eq
     rw [← mem]
     exact kept
   exact ⟨x, y, raw, off, params, len, key, pid, sel, tail, by rw [same]; exact actual⟩
@@ -216,7 +218,7 @@ private theorem beforeLiquidity_permission_inputs {F permission : Frame.Run.Node
     (hr : permission ∈ Frame.Run.spine F.run) (hp : permission.start.pc = 0x1eed)
     (reaches : ReachesHookCall permission) :
     ∃ x y raw off params len key pid sel tail,
-      permission.start.state.stack = x :: y :: raw :: beforeLiquidityMaskedHook permission.start.state.memory ::
+      permission.start.state.stack = x :: y :: raw :: keyMaskedHook permission.start.state.memory ::
         off :: params :: len :: key :: pid :: sel :: tail := by
   obtain ⟨site, hs, next, sites⟩ := directHookGuard_pred (by decide : 0x1eed ∈ directHookGuardPcs)
     hcode hpc hr hp
@@ -237,9 +239,9 @@ private theorem beforeLiquidity_permission_inputs {F permission : Frame.Run.Node
     obtain ⟨stack, mem⟩ := hookPacket_dest_state hcode ha hpArm armNext (by decide +kernel)
     obtain ⟨_, cond, checked, kept⟩ := positive_effect trace (stack.trans args)
     obtain ⟨outStack, outMem⟩ := hookPacket_jump_state hcode hs viaPositive next (by decide +kernel) checked
-    have same : beforeLiquidityMaskedHook permission.start.state.memory = beforeLiquidityMaskedHook arm.start.state.memory := by
+    have same : keyMaskedHook permission.start.state.memory = keyMaskedHook arm.start.state.memory := by
       rw [outMem]
-      apply beforeLiquidityMaskedHook_eq
+      apply keyMaskedHook_eq
       rw [← mem]
       exact kept
     exact ⟨cond, y, raw, off, params, len, key, pid, sel, tail, by rw [same]; exact outStack⟩
@@ -252,7 +254,7 @@ theorem beforeLiquidity_afterPermission {F guard out : Frame.Run.Node}
     (hg : guard ∈ Frame.Run.spine F.run) (hp : guard.start.pc = 0x1ef2)
     (next : guard.parentNext = some out) (reaches : ReachesHookCall out) :
     ∃ x raw off params len key pid sel tail,
-      out.start.state.stack = x :: raw :: beforeLiquidityMaskedHook out.start.state.memory ::
+      out.start.state.stack = x :: raw :: keyMaskedHook out.start.state.memory ::
         off :: params :: len :: key :: pid :: sel :: tail := by
   obtain ⟨first, hf, hpFirst, trace⟩ :=
     hookNextTrace_back_window hcode hpc hg hp guardTable_ok permissionPath_ok
@@ -266,9 +268,9 @@ theorem beforeLiquidity_afterPermission {F guard out : Frame.Run.Node}
   obtain ⟨_, _, checked, kept⟩ := permission_effect trace (stack.trans inputs)
   obtain ⟨_, _, popped, outMem⟩ := hookPacket_jumpi_state hcode hg hp next (by decide +kernel)
   have actual := (List.cons.inj (List.cons.inj (popped.symm.trans checked)).2).2
-  have same : beforeLiquidityMaskedHook out.start.state.memory = beforeLiquidityMaskedHook check.start.state.memory := by
+  have same : keyMaskedHook out.start.state.memory = keyMaskedHook check.start.state.memory := by
     rw [outMem]
-    apply beforeLiquidityMaskedHook_eq
+    apply keyMaskedHook_eq
     rw [← mem]
     exact kept
   exact ⟨y, raw, off, params, len, key, pid, sel, tail, by rw [same]; exact actual⟩
@@ -280,7 +282,7 @@ theorem beforeAddLiquidity_header_inputs {F header : Frame.Run.Node}
     (hh : header ∈ Frame.Run.spine F.run) (hp : header.start.pc = 0x1ef3)
     (reaches : ReachesHookCall header) :
     ∃ x raw off params len key pid sel tail,
-      header.start.state.stack = x :: raw :: beforeLiquidityMaskedHook header.start.state.memory ::
+      header.start.state.stack = x :: raw :: keyMaskedHook header.start.state.memory ::
         off :: params :: len :: key :: pid :: sel :: tail := by
   obtain ⟨guard, hg, next, hpGuard⟩ := hookTrace_back_window guardTable_ok hcode hpc hh
     (p := 0x1ef2) hp (by decide +kernel)

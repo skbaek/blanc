@@ -108,7 +108,7 @@ theorem afterLiquidity_packet_of_finalizer {F origin entry : Frame.Run.Node} {ad
     left
     rw [U256.length_toBytes]
     omega
-  have sizeBound := swap_packet_size_nat (data := data) (last := last) (by omega) (by omega)
+  have sizeBound := hook_packet_size_nat (data := data) (last := last) (by omega) (by omega)
   have keepAlloc : entry.start.state.memory.AgreeOn (data.toNat + 32) (data.toNat + 0xe4)
       origin.start.state.memory := Memory.agreeOn_of_byteEq_left finalMem
     (agreeOn_packet_after_alloc_writes _ _ _ size newPtr (by omega))

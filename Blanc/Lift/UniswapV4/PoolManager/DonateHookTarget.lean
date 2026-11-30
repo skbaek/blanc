@@ -1,3 +1,4 @@
+import Blanc.Lift.UniswapV4.PoolManager.BeforeLiquidityGuard
 import Blanc.Lift.UniswapV4.PoolManager.DirectHookGuardChecks
 import Blanc.Lift.UniswapV4.PoolManager.DonateHookHeader
 import Blanc.Lift.UniswapV4.PoolManager.HookFreePtr
@@ -76,15 +77,12 @@ private theorem beforeDonateFlagPath_ok :
     nextTraceOk decT (hookTracePredWindow 0x27b0 0x294a donateGuardTable)
       0x294a beforeDonateFlagPath = true := by decide +kernel
 
-private def donateMaskedHook (m : Memory) : U256 :=
-  (m.wordAt 0x120).and (Bytes.toU256 (List.replicate 20 0xff))
-
 private theorem afterDonate_compare_effect {load cmp : Frame.Run.Node} {addr x y z : U256} {rest : List U256}
     (trace : NextTrace (afterDonateLoadPath.map Prod.snd) load cmp)
     (stack : load.start.state.stack = addr :: x :: y :: z :: rest)
     (addrNat : addr.toNat = 0x120) :
     ∃ d w, cmp.start.state.stack = d :: w :: load.start.state.memory.wordAt 0x120 ::
-      z :: x :: y :: donateMaskedHook load.start.state.memory :: rest ∧
+      z :: x :: y :: keyMaskedHook load.start.state.memory :: rest ∧
       cmp.start.state.memory.ByteEq load.start.state.memory := by
   have memory := Memory.ByteEq.refl load.start.state.memory
   simp only [afterDonateLoadPath, List.map_cons, List.map_nil] at trace
@@ -99,7 +97,7 @@ private theorem beforeDonate_compare_effect {load cmp : Frame.Run.Node} {addr : 
     (stack : load.start.state.stack = addr :: rest)
     (addrNat : addr.toNat = 0x120) :
     ∃ d w, cmp.start.state.stack = d :: w :: load.start.state.memory.wordAt 0x120 ::
-      donateMaskedHook load.start.state.memory :: rest ∧
+      keyMaskedHook load.start.state.memory :: rest ∧
       cmp.start.state.memory.ByteEq load.start.state.memory := by
   have memory := Memory.ByteEq.refl load.start.state.memory
   simp only [beforeDonateLoadPath, List.map_cons, List.map_nil] at trace
@@ -138,7 +136,7 @@ private theorem afterDonate_target {F header : Frame.Run.Node}
     (hpot : ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63)
     (hh : header ∈ Frame.Run.spine F.run) (hp : header.start.pc = 0x28a5)
     (reaches : ReachesHookCall header) :
-    header.start.state.stack[3]? = some (donateMaskedHook header.start.state.memory) := by
+    header.start.state.stack[3]? = some (keyMaskedHook header.start.state.memory) := by
   obtain ⟨flag, hf, flagNext, hpFlag, _, _, _, flagStack, _, _, headerStack, headerMem⟩ :=
     jumpIn_28a5_pred hcode hpc hh hp
   obtain ⟨first, hfirst, hpFirst, flagTrace⟩ :=
@@ -181,14 +179,14 @@ private theorem afterDonate_target {F header : Frame.Run.Node}
     apply Memory.byteEq_trans testedMem
     rw [firstMem, cmpMem]
     exact compareMem
-  rw [donateMaskedHook, Memory.wordAt_eq_of_byteEq keep, realHeader] <;> rfl
+  rw [keyMaskedHook, Memory.wordAt_eq_of_byteEq keep, realHeader] <;> rfl
 
 private theorem beforeDonate_target {F header : Frame.Run.Node}
     (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
     (hpot : ∀ z ∈ Frame.Run.spine F.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63)
     (hh : header ∈ Frame.Run.spine F.run) (hp : header.start.pc = 0x2951)
     (reaches : ReachesHookCall header) :
-    header.start.state.stack[0]? = some (donateMaskedHook header.start.state.memory) := by
+    header.start.state.stack[0]? = some (keyMaskedHook header.start.state.memory) := by
   obtain ⟨flag, hf, flagNext, hpFlag, _, _, _, flagStack, _, _, headerStack, headerMem⟩ :=
     jumpIn_2951_pred hcode hpc hh hp
   obtain ⟨first, hfirst, hpFirst, flagTrace⟩ :=
@@ -230,7 +228,7 @@ private theorem beforeDonate_target {F header : Frame.Run.Node}
     apply Memory.byteEq_trans testedMem
     rw [firstMem, cmpMem]
     exact compareMem
-  rw [donateMaskedHook, Memory.wordAt_eq_of_byteEq keep, realHeader] <;> rfl
+  rw [keyMaskedHook, Memory.wordAt_eq_of_byteEq keep, realHeader] <;> rfl
 
 /-- The concrete target word in each donate header is the masked key hook. -/
 theorem donateHeader_target {F header : Frame.Run.Node} {after : Bool}

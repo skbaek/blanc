@@ -17,8 +17,6 @@ private theorem RuleBook.noSignedFor {B : RuleBook} {pts : List Point} {p q j : 
 /-- The general-holder rules imply the conditions on the pool’s account. -/
 theorem RuleBook.Applies.poolRules {B : RuleBook} {pts : List Point} {p q : Nat}
     (applies : B.Applies pts p q) (facts : B.ManagerFacts pts p q) : B.PoolRules pts p q where
-  covered := applies.obeys.covered
-  outsideNoErase := applies.obeys.outsideNoErase
   initial := applies.noApproval
   debitBy t restored fall := by
     obtain ⟨actor, caller, permission⟩ := applies.obeys.debitBy t manager restored fall
@@ -86,8 +84,10 @@ private theorem RuleBook.noApprovalAt {B : RuleBook} {pts : List Point} {p q : N
         rw [eq spender]
         exact ih k hkj earlier hk (Nat.le_trans (Nat.le_of_lt hkj) t.throughEnd) earlierAt
 
-/-- Rules 1, 3, 4 and 5 exclude an unauthorized fall. Rule 2 then bounds the fall, and rule 6
-supplies each decoded answer. This argument works on any span with the execution facts above. -/
+/-- Rules 1, 2, 3, 5 and 6 exclude an unauthorized fall: by rule 2 a fall is made by the manager
+or by a spender it approved; rules 1, 3 and 6 keep every allowance from the manager at zero; and
+under the manager's own invocation a classified call other than a transfer cannot lower its balance
+(rule 5). Rule 4 then bounds the fall, and rule 7 supplies each decoded answer. This argument works on any span with the execution facts above. -/
 theorem RuleBook.PoolRules.givesHonest {B : RuleBook} {pts : List Point} {p q : Nat}
     (rules : B.PoolRules pts p q) (facts : B.CallFacts pts p q) (scanFacts : B.ScanFacts pts p q) :
     B.HonestSpan pts p q := by
@@ -154,7 +154,7 @@ and execution structure. Neither is a premise of the F6 headline. -/
 theorem solvent_by_rules_of (solvent : v4_solvent) (execution : v4_rule_book_execution) :
     v4_solvent_by_rules := by
   intro hist hcov B p q rooted ordered observed locked rules holders positions apart
-  obtain ⟨calls, scan⟩ := execution hist B p q rooted ordered
+  obtain ⟨calls, scan⟩ := execution hist hcov B p q rooted ordered
   exact solvent_of_pool_rules solvent hcov rooted ordered observed locked rules calls scan holders positions apart
 
 end Blanc.V4

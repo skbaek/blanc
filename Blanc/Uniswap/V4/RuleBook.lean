@@ -15,14 +15,12 @@ namespace Blanc.V4
 
 open Jaune Blanc.Chain
 
-/-- The token's balances, allowances and the worlds in which their readers apply. A coverage
-claim for a proxy must cover both sides of a change of implementation. -/
+/-- The token's balances and its spender allowances. The allowance of `owner` to `spender` is
+read from the persistent storage of the accounts in `allowanceReads` and from nothing else. -/
 structure RuleBook where
   token : Token
-  covers : World → Prop
   allowanceReads : List Address
   allowance : World → Address → Address → Nat
-  allowance_lt : ∀ w owner spender, allowance w owner spender < 2 ^ 256
   allowance_local : ∀ w w', (∀ a ∈ allowanceReads, ∀ k,
       (w.state.get a).storage.get k = (w'.state.get a).storage.get k) →
     allowance w = allowance w'
@@ -116,13 +114,6 @@ structure RuleBook.Arrival (pts : List Point) (p q : Nat) where
 /-- The six rules on a point span, with coverage of external state transitions. Each
 ledger change in the rules is a non-undoing arrival in the span. -/
 structure RuleBook.Obeys (B : RuleBook) (pts : List Point) (p q : Nat) : Prop where
-  covered : ∀ j pt, p ≤ j → j ≤ q → pts[j]? = some pt → B.covers pt.world
-  /-- Settlement and other operations outside frames preserve the reader accounts in the covered
-  Cancun–BPO2 histories. The numerical rules below constrain balances and allowances. -/
-  outsideNoErase : ∀ t : Arrival pts p q, t.after.restored = false →
-    t.before.openFrames = [] → t.after.openFrames = [] →
-    ∀ a ∈ B.token.reads ++ B.allowanceReads,
-      t.before.world.state.contains a = true → t.after.world.state.contains a = true
   debitBy : ∀ (t : Arrival pts p q) holder, t.after.restored = false →
     B.token.balance t.after.world holder < B.token.balance t.before.world holder →
     ∃ actor, B.Actor pts (B.scan pts p t.index holder) t.before actor ∧
@@ -146,31 +137,37 @@ structure RuleBook.Obeys (B : RuleBook) (pts : List Point) (p q : Nat) : Prop wh
     IsBalanceQuery holder B.token.addr e.siteCtx e.sp →
     ∀ x, decodedWord? e.sp.result = some x → x = B.token.balance e.sp.child.enteredWorld holder
 
-/-- Conditions on this pool's account throughout the span. A token can implement additional
-ways for its other holders to pay or grant allowances. -/
+/-- The seven rules on the manager's account throughout the span, at every arrival that is not
+an undoing. A token can implement additional ways for its other holders to pay or grant
+allowances. -/
 structure RuleBook.PoolRules (B : RuleBook) (pts : List Point) (p q : Nat) : Prop where
-  covered : ∀ j pt, p ≤ j → j ≤ q → pts[j]? = some pt → B.covers pt.world
-  outsideNoErase : ∀ t : Arrival pts p q, t.after.restored = false →
-    t.before.openFrames = [] → t.after.openFrames = [] →
-    ∀ a ∈ B.token.reads ++ B.allowanceReads,
-      t.before.world.state.contains a = true → t.after.world.state.contains a = true
+  /-- Rule 1: at the start the manager has granted no spender an allowance. -/
   initial : ∀ spender, B.allowance (worldAt pts p) manager spender = 0
+  /-- Rule 2: a fall of the manager's balance is made by an actor that is the manager or holds a
+  positive allowance from it. -/
   debitBy : ∀ t : Arrival pts p q, t.after.restored = false →
     B.token.balance t.after.world manager < B.token.balance t.before.world manager →
     ∃ actor, B.Actor pts (B.scan pts p t.index manager) t.before actor ∧
       (actor = manager ∨ 0 < B.allowance t.before.world manager actor)
+  /-- Rule 3: an allowance from the manager grows only when the manager is the actor. -/
   approveBy : ∀ (t : Arrival pts p q) spender, t.after.restored = false →
     B.allowance t.before.world manager spender < B.allowance t.after.world manager spender →
     B.Actor pts (B.scan pts p t.index manager) t.before manager
+  /-- Rule 4: a fall is at most what the innermost open manager transfer has left to take. -/
   transferMost : ∀ (t : Arrival pts p q) remaining, t.after.restored = false →
     innermostAllow (B.scan pts p t.index manager).stack = some remaining →
     B.token.balance t.before.world manager - B.token.balance t.after.world manager ≤ remaining
+  /-- Rule 5: under a classified manager call other than a transfer, the manager's balance does
+  not fall. -/
   othersSafe : ∀ (t : Arrival pts p q) role, t.after.restored = false →
     B.ManagerCall pts (B.scan pts p t.index manager) role → role.isTransfer = false →
     B.token.balance t.before.world manager ≤ B.token.balance t.after.world manager
+  /-- Rule 6: under a classified manager call, no allowance from the manager grows. -/
   noAllowRaise : ∀ (t : Arrival pts p q) role spender, t.after.restored = false →
     B.ManagerCall pts (B.scan pts p t.index manager) role →
     B.allowance t.after.world manager spender ≤ B.allowance t.before.world manager spender
+  /-- Rule 7: each decoded answer to a manager balance query is the manager's balance in the
+  world the query is entered in. -/
   balanceTrue : ∀ j after e, p < j → j ≤ q → pts[j]? = some after →
     e ∈ (B.scan pts p (j + 1) manager).closed → p ≤ e.site →
     IsBalanceQuery manager B.token.addr e.siteCtx e.sp →
@@ -236,11 +233,27 @@ structure RuleBook.ScanFacts (B : RuleBook) (pts : List Point) (p q : Nat) : Pro
 /-- The remaining obligations on the deployed code and its history projection, from the
 manager's root and through the chosen stop. -/
 def v4_rule_book_execution : Prop :=
-  ∀ (hist : History) (B : RuleBook) (p q : hist.Place),
+  ∀ (hist : History), hist.Covered → ∀ (B : RuleBook) (p q : hist.Place),
     ManagerRooted hist p → p ≤ q →
     B.CallFacts hist.points p.val q.val ∧ B.ScanFacts hist.points p.val q.val
 
-/-- Pool solvency for a token whose debits and spending permissions obey the rules for the manager account. -/
+/-- **F6, v4 solvency under token rules** (`v4_solvent_by_rules`). For every history (Cancun
+through BPO2), every token rule book `B` (a token, as in F4, with a spender allowance read from
+storage), every place `p` at which the manager is rooted ("the manager has just been deployed and
+nothing has used it yet", as in F4), and every observed place `q` at or after `p` at which the
+manager is locked: if the token obeys the seven rules on the manager's account from `p` to `q`
+(`RuleBook.PoolRules`: no allowance from the manager at `p`; a fall of the manager's balance only by
+the manager or a spender it approved; allowances from the manager raised only by the manager; each
+fall within the innermost open manager transfer; no fall and no allowance raise under any other
+classified manager call; each decoded balance answer true), then for any set of holders and any set
+of positions, in any pools, whose words are hash-separated from what the manager hashed from `p` to
+`q`,
+
+  their claim tokens of the token + the accrued protocol fees + their claims in the token
+    ≤ the manager's balance of the token.
+
+The rules range over every executed transition, kept or not; an undoing is exempt. No premise is
+made about any hook, any caller, any other token, or the order of anything. -/
 def v4_solvent_by_rules : Prop :=
   ∀ (hist : History), hist.Covered → ∀ (B : RuleBook) (p q : hist.Place),
     ManagerRooted hist p → p ≤ q → hist.Observed q → Locked (hist.world q) →

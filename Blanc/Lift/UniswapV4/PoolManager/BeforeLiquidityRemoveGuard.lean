@@ -98,7 +98,7 @@ private theorem beforeLiquidity_afterRemoveCheck {F check out : Frame.Run.Node}
     (hc : check ∈ Frame.Run.spine F.run) (hp : check.start.pc = 0x1f72)
     (next : check.parentNext = some out) (reaches : ReachesHookCall out) :
     ∃ raw cond off params len key pid sel tail,
-      out.start.state.stack = raw :: cond :: beforeLiquidityMaskedHook out.start.state.memory ::
+      out.start.state.stack = raw :: cond :: keyMaskedHook out.start.state.memory ::
         off :: params :: len :: key :: pid :: sel :: tail := by
   obtain ⟨first, hf, hpFirst, trace⟩ :=
     hookNextTrace_back_window hcode hpc hc hp removeTable_ok removeCheckPath_ok
@@ -115,9 +115,9 @@ private theorem beforeLiquidity_afterRemoveCheck {F check out : Frame.Run.Node}
   obtain ⟨_, _, cond, effects, kept⟩ := remove_check_effect trace (stack.trans inputs)
   obtain ⟨_, _, popped, outMem⟩ := hookPacket_jumpi_state hcode hc hp next (by decide +kernel)
   have actual := (List.cons.inj (List.cons.inj (popped.symm.trans effects)).2).2
-  have same : beforeLiquidityMaskedHook out.start.state.memory = beforeLiquidityMaskedHook arm.start.state.memory := by
+  have same : keyMaskedHook out.start.state.memory = keyMaskedHook arm.start.state.memory := by
     rw [outMem]
-    apply beforeLiquidityMaskedHook_eq
+    apply keyMaskedHook_eq
     rw [← mem]
     exact kept
   exact ⟨raw, cond, off, params, len, key, pid, sel, tail, by rw [same]; exact actual⟩
@@ -128,7 +128,7 @@ private theorem beforeLiquidity_removeFlag_inputs {F flag : Frame.Run.Node}
     (hf : flag ∈ Frame.Run.spine F.run) (hp : flag.start.pc = 0x1f73)
     (reaches : ReachesHookCall flag) :
     ∃ x y off params len key pid sel tail,
-      flag.start.state.stack = x :: y :: beforeLiquidityMaskedHook flag.start.state.memory ::
+      flag.start.state.stack = x :: y :: keyMaskedHook flag.start.state.memory ::
         off :: params :: len :: key :: pid :: sel :: tail := by
   obtain ⟨site, hs, next, sites⟩ := directHookGuard_pred (by decide : 0x1f73 ∈ directHookGuardPcs)
     hcode hpc hf hp
@@ -149,9 +149,9 @@ private theorem beforeLiquidity_removeFlag_inputs {F flag : Frame.Run.Node}
     obtain ⟨stack, mem⟩ := hookPacket_dest_state hcode he hpEnabled enabledNext (by decide +kernel)
     obtain ⟨_, ok, effects, kept⟩ := remove_enabled_effect trace (stack.trans input)
     obtain ⟨actual, outMem⟩ := hookPacket_jump_state hcode hs viaEnabled next (by decide +kernel) effects
-    have same : beforeLiquidityMaskedHook flag.start.state.memory = beforeLiquidityMaskedHook enabled.start.state.memory := by
+    have same : keyMaskedHook flag.start.state.memory = keyMaskedHook enabled.start.state.memory := by
       rw [outMem]
-      apply beforeLiquidityMaskedHook_eq
+      apply keyMaskedHook_eq
       rw [← mem]
       exact kept
     exact ⟨sel, ok, off, params, len, key, pid, sel, tail, by rw [same]; exact actual⟩
@@ -164,7 +164,7 @@ theorem beforeRemoveLiquidity_header_inputs {F header : Frame.Run.Node}
     (hh : header ∈ Frame.Run.spine F.run) (hp : header.start.pc = 0x1f7f)
     (reaches : ReachesHookCall header) :
     ∃ off params len key pid sel tail,
-      header.start.state.stack = beforeLiquidityMaskedHook header.start.state.memory ::
+      header.start.state.stack = keyMaskedHook header.start.state.memory ::
         off :: params :: len :: key :: pid :: sel :: tail := by
   obtain ⟨flag, hf, next, hpFlag, _, _, _, before, _, _, after, keptMem⟩ :=
     jumpIn_1f7f_pred hcode hpc hh hp
@@ -179,9 +179,9 @@ theorem beforeRemoveLiquidity_header_inputs {F header : Frame.Run.Node}
   obtain ⟨stack, mem⟩ := hookPacket_dest_state hcode hs hpStart startNext (by decide +kernel)
   obtain ⟨_, _, effects, kept⟩ := remove_flag_effect trace (stack.trans args)
   have actual := after.trans (List.cons.inj (List.cons.inj (before.symm.trans effects)).2).2
-  have same : beforeLiquidityMaskedHook header.start.state.memory = beforeLiquidityMaskedHook start.start.state.memory := by
+  have same : keyMaskedHook header.start.state.memory = keyMaskedHook start.start.state.memory := by
     rw [keptMem]
-    apply beforeLiquidityMaskedHook_eq
+    apply keyMaskedHook_eq
     rw [← mem]
     exact kept
   exact ⟨off, params, len, key, pid, sel, tail, by rw [same]; exact actual⟩

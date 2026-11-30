@@ -17,7 +17,7 @@ private theorem beforeLiquidity_header_inputs {F header : Frame.Run.Node} {add :
     (reaches : ReachesHookCall header) :
     ∃ x raw off params len key pid sel tail,
       header.start.state.stack =
-        beforeLiquidityHeaderStack add x raw (beforeLiquidityMaskedHook header.start.state.memory)
+        beforeLiquidityHeaderStack add x raw (keyMaskedHook header.start.state.memory)
           off params len key pid sel tail := by
   cases add
   · obtain ⟨off, params, len, key, pid, sel, tail, stack⟩ :=
@@ -103,7 +103,7 @@ theorem beforeLiquidity_packet_of_finalizer {F origin entry : Frame.Run.Node} {a
     left
     rw [U256.length_toBytes]
     omega
-  have sizeNat := swap_packet_size_nat copyLo copyHi
+  have sizeNat := hook_packet_size_nat (Nat.le_trans (Nat.add_le_add_left (by decide) _) copyLo) copyHi
   have keepAlloc : entry.start.state.memory.AgreeOn (data.toNat + 32) (data.toNat + 0xe4)
       origin.start.state.memory := Memory.agreeOn_of_byteEq_left finalMem
     (agreeOn_packet_after_alloc_writes _ _ _ size newPtr (by omega))

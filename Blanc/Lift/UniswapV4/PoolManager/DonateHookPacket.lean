@@ -56,16 +56,6 @@ private theorem donateHeader_inputs {F header : Frame.Run.Node} {after : Bool}
       (Option.some.inj atOffset).trans (U256.toNat_inj _ _ (offsetNat.trans (by decide)))
     exact ⟨key, off, len, a0, a1, extra, rest, by rw [hookEq, keyEq, relEq]; rfl, keyNat⟩
 
-/-- The donate packet's ABI length word: the copy ends at least `0x144` bytes past the packet. -/
-private theorem donate_packet_size_nat {data last : U256}
-    (lo : data.toNat + 0x144 ≤ last.toNat) (hi : last.toNat < 2 ^ 101 + 64) :
-    ((last - data) + Nat.toU256 (2 ^ 256 - 32)).toNat = last.toNat - (data.toNat + 32) := by
-  rw [WordBits.toNat_add_lt, U256.toNat_sub_eq_of_le _ _
-      (U256.le_iff_toNat_le_toNat.mpr (show data.toNat ≤ last.toNat by omega)),
-    U256.toNat_toU256_of_lt (by decide),
-    show last.toNat - data.toNat + (2 ^ 256 - 32) = last.toNat - (data.toNat + 32) + 2 ^ 256 by omega,
-    Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-
 /-- The `0x28e5` route tests `AFTER_DONATE_FLAG` (`0x10`) and writes selector `0xe1b4af69`;
 the `0x2993` route tests `BEFORE_DONATE_FLAG` (`0x20`) and writes `0xb6a8b0fa`. -/
 private def donateCallback (after : Bool) : Blanc.V4.HookCallback :=
@@ -125,7 +115,7 @@ theorem donate_packet_of_finalizer {F origin entry : Frame.Run.Node} {after : Bo
     left
     rw [U256.length_toBytes]
     omega
-  have sizeNat := donate_packet_size_nat copyLo copyHi
+  have sizeNat := hook_packet_size_nat (Nat.le_trans (Nat.add_le_add_left (by decide) _) copyLo) copyHi
   have keepAlloc : entry.start.state.memory.AgreeOn (data.toNat + 32) (data.toNat + 0xe4)
       origin.start.state.memory := Memory.agreeOn_of_byteEq_left finalMem
     (agreeOn_packet_after_alloc_writes _ _ _ size newPtr (by omega))

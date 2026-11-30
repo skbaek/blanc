@@ -20,7 +20,7 @@ open Jaune Blanc.Lift Blanc.Chain
 theorem transferCalldata_selectorWord (rest : Bytes) :
     Bytes.toU256 (((wordOf selTransfer).drop 28 ++ rest).sliceD 0 32 0) >>>
       (Bytes.toU256 [0xe0]).toNat = transferSelector := by
-  have h := calldataWord_shr_of_selector (Blanc.V4.calldataSelector_transfer rest)
+  have h := calldataWord_shr_of_selector (calldataSelector_transfer rest)
     (by unfold selTransfer; decide +kernel)
   have he0 : (Bytes.toU256 [0xe0]).toNat = 0xe0 := by decide +kernel
   have hts : transferSelector = Nat.toU256 selTransfer := by
