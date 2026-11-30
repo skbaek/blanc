@@ -213,6 +213,21 @@ theorem Forward.step_shr {r : Frame.Running}
     Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hr, ↓reduceIte]
   rfl
 
+/-- `SAR`, forward: the arithmetic shift of the second word by the first. -/
+theorem Forward.step_sar {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .sar))
+    (hon : r.context.block.rules.opcodes.shifts = true)
+    {x y : U256} {rest : List U256} (hs : r.state.machine.stack = x :: y :: rest)
+    (hg : Gas.veryLow ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1)
+      (wordPost r.state (U256.arithmeticShiftRight y x.toNat :: rest) Gas.veryLow)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, WordRow.step,
+    WordRow.binary, Frame.State.liftMachine, NextOp.size, hon, Machine.popWords,
+    Machine.pop, hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine,
+    Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hr, ↓reduceIte]
+  rfl
+
 /-- `CALLDATALOAD`: the 32 bytes of call data at the offset, zero-filled. -/
 theorem Forward.step_calldataload {r : Frame.Running}
     (hdec : NextOp.At r.context.code r.pc (.plain .calldataload))

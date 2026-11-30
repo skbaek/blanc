@@ -1249,6 +1249,15 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PositionManager.GasCallbackTailB",
     "Lift.UniswapV4.PositionManager.GasCallback",
     "Lift.UniswapV4.PoolManager.GasUnlock",
+    "Lift.UniswapV4.PoolManager.GasModifyKit",
+    "Lift.UniswapV4.PoolManager.GasModifyHeadA",
+    "Lift.UniswapV4.PoolManager.GasModifyHeadB",
+    "Lift.UniswapV4.PoolManager.GasModifyHeadC",
+    "Lift.UniswapV4.PoolManager.GasModifyHead",
+    "Lift.UniswapV4.PoolManager.GasModifyTicksKit",
+    "Lift.UniswapV4.PoolManager.GasModifyTicksA",
+    "Lift.UniswapV4.PoolManager.GasModifyTicksB",
+    "Lift.UniswapV4.PoolManager.GasModifyTicks",
     "Uniswap.V4.Checks",
     "Uniswap.V4.Code",
     "Uniswap.V4.CodeLines",
@@ -1448,6 +1457,7 @@ CONTRACTS["uniswap-v4"] = [
     "Uniswap.V4.Proof.WithdrawalUnlockGas",
     "Uniswap.V4.Proof.WithdrawalCallbackGas",
     "Uniswap.V4.Proof.WithdrawalModifyCalldata",
+    "Uniswap.V4.Proof.WithdrawalModifyGas",
     "Uniswap.V4.Witness",
 ]
 

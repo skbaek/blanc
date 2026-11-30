@@ -31,7 +31,9 @@ users.
   figure handed to the continuation (`G ≤ G'`), so the count stays a closed numeral, what is left
   is still exactly `G' − c`, and it is at least `G − c`. `Sh` carries no accessed set.
 * `Sh.keccak` (a range inside the memory; `twoWords_window` for a mapping slot's two words),
-  `Sh.address`, `Sh.binLow` (`SIGNEXTEND` and the other five-gas words), `Sh.regas`.
+  `Sh.address`, `Sh.binLow` (`SIGNEXTEND` and the other five-gas words), `Sh.regas`, `Sh.shrv`
+  and `Sh.sar` (the right shifts handed on as values), `Sh.snd_eq` (a `JUMPI`'s condition
+  restated) and `Sh.world_eq`.
 * Memory holding words that are variables: `size_mstore`, `wordAt_mstore`, `wordAt_mstore_ne`,
   `read_write_ne`, `read_prefix_of_wordAt`.
 -/
@@ -557,6 +559,37 @@ theorem Sh.binLow {pc : Nat} {s : Frame.State} {x y : U256} {S : List U256} {m :
       (by dsimp only; rw [h.gas]; unfold Gas.low; omega) hr)
     (k _ ⟨by dsimp only [wordPost]; rw [hv], h.memory,
       by dsimp only [wordPost]; rw [h.gas]; unfold Gas.low; omega, by omega, h.world⟩)
+
+/-- The second word restated: the condition a `JUMPI` pops, as its value. -/
+theorem Sh.snd_eq {s : Frame.State} {a b b' : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s (a :: b :: S) m G c) (e : b = b') : Sh W s (a :: b' :: S) m G c := e ▸ h
+
+/-- The world restated. -/
+theorem Sh.world_eq {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat} {W' : World}
+    (h : Sh W s S m G c) (e : W = W') : Sh W' s S m G c := e ▸ h
+
+/-- `SHR`, handed on as its value `v`. -/
+theorem Sh.shrv {pc : Nat} {s : Frame.State} {x y : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (x :: y :: S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain .shr) = true)
+    (hon : ctx.block.rules.opcodes.shifts = true) (hg : c + 3 ≤ G) (hr : S.length < 1024)
+    (v : U256) (hv : y >>> x.toNat = v) (c' : Nat) (hc' : c + 3 = c')
+    (k : ∀ s', Sh W s' (v :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  h.shr hc hdec hon hg hr c' hc' fun s' h' => k s' (h'.top_eq hv)
+
+/-- `SAR`, handed on as its value `v`. -/
+theorem Sh.sar {pc : Nat} {s : Frame.State} {x y : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (x :: y :: S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain .sar) = true)
+    (hon : ctx.block.rules.opcodes.shifts = true) (hg : c + 3 ≤ G) (hr : S.length < 1024)
+    (v : U256) (hv : U256.arithmeticShiftRight y x.toNat = v) (c' : Nat) (hc' : c + 3 = c')
+    (k : ∀ s', Sh W s' (v :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_sar (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec) hon h.stack
+      (by dsimp only; rw [h.gas]; unfold Gas.veryLow; omega) hr)
+    (k _ ⟨by dsimp only [wordPost]; rw [hv], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.veryLow; omega, by omega, h.world⟩)
 
 /-- `ADDRESS`: the frame's own account. -/
 theorem Sh.address {pc : Nat} {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
