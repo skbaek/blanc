@@ -2,6 +2,7 @@ import Jaune.FrameRun.Basic
 import Jaune.GasFacts
 import Blanc.Chain.History
 import Jaune.SymbolicPush
+import Jaune.MessageCall.KeccakFacts
 
 /-!
 # Forward reach with a gas floor (W12's first slice, contract-neutral)
@@ -27,7 +28,12 @@ with no synthetic tree and no exact kernel:
   price is at most the cold one (`accessCost_le_cold`).
 * `forks_gas`: the five covered forks charge by one schedule (`pragueGasSchedule`) with no state
   gas, decided over `Blanc.Chain.forks`; a figure for one is a figure for all five. They have
-  `PUSH0`, the shifts, transient storage and EIP-2929 access (`forks_opcodes`, `forks_access`).
+  `PUSH0`, the shifts, transient storage and EIP-2929 access (`forks_opcodes`, `forks_access`),
+  and price `SSTORE` by net metering with the stipend sentry (`forks_sstore`).
+* Storage and hashing, forward: `Forward.step_sload` (the access costs the warm price or the cold
+  one, and nothing else of the frame a walk carries changes), `Forward.step_sstore` (the charge
+  is at most `22100`, `sstoreCost_le`: a cold slot set from zero; the world is `sstoreWorld`),
+  and `Forward.step_keccak256` (the digest of the range, `Bytes.keccak`).
 -/
 
 namespace Blanc.Lift
@@ -368,6 +374,122 @@ theorem Forward.step_tstore {r : Frame.Running}
     hg, ↓reduceIte, Step.ofHalt, Bool.not_true, Bool.and_false, Bool.false_eq_true]
   rfl
 
+/-! ### Storage and hashing, forward -/
+
+/-- `SLOAD` under EIP-2929 access: the recipient's storage word at the key is pushed, for the warm
+price when the key is in the accessed set and the cold price otherwise; the stack, the memory and
+the world are otherwise as they were (the key is warmed, which no later step of a walk that prices
+every access cold reads). -/
+theorem Forward.step_sload {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .sload))
+    (hacc : r.context.block.rules.access = .eip2929)
+    {k : U256} {rest : List U256} (hs : r.state.machine.stack = k :: rest)
+    (hg : Gas.coldSloadCost ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    ∃ s' acc, (acc = Gas.warmStorageReadCost ∨ acc = Gas.coldSloadCost) ∧
+      step r = .ok (.next (r.pc + 1) s') ∧
+      s'.machine.stack = (Jaune.State.get r.state.world.state r.context.recipient).storage.get k
+        :: rest ∧
+      s'.machine.memory = r.state.machine.memory ∧
+      s'.machine.gasLeft = r.state.machine.gasLeft - acc ∧ s'.world = r.state.world := by
+  have hwarm : Gas.warmStorageReadCost ≤ r.state.machine.gasLeft :=
+    Nat.le_trans (by decide) hg
+  rw [step_of_next hdec]
+  by_cases hk : ((r.context.recipient, k) : Address × U256) ∈ r.state.accessedStorageKeys
+  · refine ⟨?s, Gas.warmStorageReadCost, .inl rfl, ?h1, ?h2⟩
+    case h1 =>
+      simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+        ReadRow.step, ReadTarget.pop, ReadPrice.quote, ReadResult.finish, ReadTarget.readKey,
+        Frame.State.liftRead, Frame.State.readView, NextOp.size, hacc, hk,
+        Machine.pop, hs, Frame.State.withMachine, Machine.chargeGas, safeSub, hwarm, ↓reduceIte,
+        Machine.push, hr, Step.ofHalt, Bool.not_true, Bool.false_eq_true]
+      rfl
+    case h2 => exact ⟨rfl, rfl, rfl, rfl⟩
+  · refine ⟨?t, Gas.coldSloadCost, .inr rfl, ?h1, ?h2⟩
+    case h1 =>
+      simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+        ReadRow.step, ReadTarget.pop, ReadPrice.quote, ReadResult.finish, ReadTarget.readKey,
+        Frame.State.liftRead, Frame.State.readView, NextOp.size, hacc, hk,
+        Machine.pop, hs, Frame.State.withMachine, Machine.chargeGas, safeSub, hg, ↓reduceIte,
+        Machine.push, hr, Step.ofHalt, Bool.not_true, Bool.false_eq_true]
+      rfl
+    case h2 => exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- Under Prague's schedule and EIP-2929 access an `SSTORE` costs at most `22100`: the cold
+surcharge and the price of setting a clear slot. -/
+theorem sstoreCost_le (isCold : Bool) (n o c : U256) :
+    sstoreRegimeGasCost istanbulSstore .eip2929 (if isCold then Gas.coldSloadCost else 0) n o c ≤
+      22100 := by
+  unfold sstoreRegimeGasCost
+  dsimp only [istanbulSstore]
+  unfold Gas.sstoreSetGas Gas.sstoreResetGas Gas.warmStorageReadCost Gas.coldSloadCost
+  cases isCold <;> simp only [↓reduceIte, Bool.false_eq_true] <;> split_ifs <;> omega
+
+/-- A world with one storage word of `a` written, as `SSTORE` writes it. -/
+def sstoreWorld (W : World) (a : Address) (k v : U256) : World :=
+  { W with state := W.state.setStorageValue a k v, storageWrites := W.storageWrites.insert (a, k) }
+
+/-- `SSTORE` in a frame that is not static, under a covered fork's rules (no state gas, EIP-2929
+access, net metering with the stipend sentry), with at least `22100` gas: the recipient's storage
+word is written, for a price of at most `22100` (the worst case: a cold slot set from zero); the
+refund counter is not read by a walk. -/
+theorem Forward.step_sstore {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .sstore))
+    (hsg : r.context.block.rules.stateGas = none)
+    (hacc : r.context.block.rules.access = .eip2929)
+    (hss : r.context.block.rules.sstore = istanbulSstore)
+    (hst : r.context.isStatic = false)
+    {k v : U256} {rest : List U256} (hs : r.state.machine.stack = k :: v :: rest)
+    (hg : 22100 ≤ r.state.machine.gasLeft) :
+    ∃ s' cost, cost ≤ 22100 ∧ step r = .ok (.next (r.pc + 1) s') ∧
+      s'.machine.stack = rest ∧ s'.machine.memory = r.state.machine.memory ∧
+      s'.machine.gasLeft = r.state.machine.gasLeft - cost ∧
+      s'.world = sstoreWorld r.state.world r.context.recipient k v := by
+  rw [step_of_next hdec]
+  have hcost := sstoreCost_le
+    (decide ((r.context.recipient, k) ∉ r.state.accessedStorageKeys)) v
+    (r.state.originalStorageValue r.context.tx.originalState r.context.recipient k)
+    (r.state.storageValue r.context.recipient k)
+  have hC := Nat.le_trans hcost hg
+  have hsentry : ¬ r.state.machine.gasLeft < Gas.callStipend + 1 := by
+    unfold Gas.callStipend
+    omega
+  refine ⟨?s, _, hcost, ?h1, ?h2⟩
+  case h1 =>
+    simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+      SstoreRow.step, SstoreRow.ofRules, Frame.State.liftStore, Frame.State.slotView, hsg, hacc,
+      hss, hst, NextOp.size, Machine.pop, hs, Frame.State.withMachine, Machine.chargeGas, safeSub,
+      ↓reduceIte, Step.ofHalt, Bool.true_and, Bool.false_eq_true, Bool.not_false,
+      Bool.and_false, show istanbulSstore.stipendSentry = true from rfl,
+      show istanbulSstore.netMetering = true from rfl, Machine.creditStateGasRefund, Nat.zero_min, Nat.add_zero,
+      Nat.sub_zero, hsentry, hC, Machine.chargeStateGas, Nat.zero_le]
+    rfl
+  case h2 =>
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · rw [Frame.State.applyStoreTouch_machine]
+    · rw [Frame.State.applyStoreTouch_machine]
+    · rw [Frame.State.applyStoreTouch_machine]
+    · cases decide ((r.context.recipient, k) ∉ r.state.accessedStorageKeys) <;> rfl
+
+/-- `KECCAK256`: the digest of the memory range is pushed and the memory extended over it; the
+charge is the base price, the per-word price and the extension. -/
+theorem Forward.step_keccak256 {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .keccak256))
+    {i n : U256} {rest : List U256} (hs : r.state.machine.stack = i :: n :: rest) {c : Nat}
+    (hc : Gas.keccak256 + Gas.keccak256Word * ceilDiv n.toNat 32 + (calculateMemoryGasCost
+      (memorySizeAfterAccesses r.state.machine.memory.size [(i.toNat, n.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size) = c)
+    (hg : c ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1) { r.state with machine := { r.state.machine with
+      stack := (r.state.machine.memory.read i.toNat n.toNat).1.keccak :: rest,
+      gasLeft := r.state.machine.gasLeft - c,
+      memory := r.state.machine.memory.extend i.toNat n.toNat } }) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+    MemoryRow.step, Frame.State.liftMachine, NextOp.size, Machine.popWords, Machine.pop,
+    hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, MemoryEffect.ranges,
+    MemoryEffect.apply_digest, Memory.read, Machine.memoryExpansionCost, hc, Machine.chargeGas,
+    safeSub, hg, ↓reduceIte, Machine.push, hr, Step.ofHalt]
+
 /-! ### The two gas invariants -/
 
 /-- The bounded form: at least `g − c` gas left. -/
@@ -532,6 +654,10 @@ theorem forks_opcodes : ∀ f ∈ Blanc.Chain.forks,
 /-- The five covered forks have transient storage and EIP-2929 access. -/
 theorem forks_access : ∀ f ∈ Blanc.Chain.forks,
     (Fork.ruleSet f).opcodes.transient = true ∧ (Fork.ruleSet f).access = .eip2929 := by
+  decide
+
+/-- The five covered forks price `SSTORE` by net metering with the stipend sentry. -/
+theorem forks_sstore : ∀ f ∈ Blanc.Chain.forks, (Fork.ruleSet f).sstore = istanbulSstore := by
   decide
 
 /-- Under Prague's schedule an account access costs at most the cold price, `2600`. -/

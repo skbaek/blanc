@@ -26,6 +26,14 @@ users.
   data), read back as the `CALL`'s input window.
 * `enter_call_fresh`: a call child that carries no value and whose code address is not a
   precompile enters its code as a fresh frame on its checkpoint's world, with its message's gas.
+* Storage, priced without an accessed set: `Sh.sload` counts the cold price `2100` and
+  `Sh.sstore` its worst case `22100`; what the step charged less is absorbed into the start
+  figure handed to the continuation (`G ≤ G'`), so the count stays a closed numeral, what is left
+  is still exactly `G' − c`, and it is at least `G − c`. `Sh` carries no accessed set.
+* `Sh.keccak` (a range inside the memory; `twoWords_window` for a mapping slot's two words),
+  `Sh.address`, `Sh.binLow` (`SIGNEXTEND` and the other five-gas words), `Sh.regas`.
+* Memory holding words that are variables: `size_mstore`, `wordAt_mstore`, `wordAt_mstore_ne`,
+  `read_write_ne`, `read_prefix_of_wordAt`.
 -/
 
 namespace Blanc.Lift
@@ -527,6 +535,161 @@ theorem Sh.call_step {pc : Nat} {s : Frame.State} {callee inI inS outI outS : U2
   dsimp only [Frame.State.code, Frame.State.account, Frame.State.state, Nat.add_zero] at hs
   rw [h.memory, h.world] at hs
   exact ⟨_, hacc, hs⟩
+
+/-! ### The walk's steps for storage, hashing and the frame's own address -/
+
+/-- The gas figure restated: a walk that has spent `c` of `G` is a walk that has spent `c'` of
+`G'` when `G − c = G' − c'`. -/
+theorem Sh.regas {s : Frame.State} {S : List U256} {m : Memory} {G c G' c' : Nat}
+    (h : Sh W s S m G c) (hle : c' ≤ G') (e : G - c = G' - c') : Sh W s S m G' c' :=
+  ⟨h.stack, h.memory, h.gas.trans e, hle, h.world⟩
+
+/-- A binary word step at the low price (`SIGNEXTEND`, `MUL`, `DIV`, `MOD`), handed on as its
+value `v`. -/
+theorem Sh.binLow {pc : Nat} {s : Frame.State} {x y : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (x :: y :: S) m G c) (hc : ctx.code = code) {op : PlainOp}
+    {f : U256 → U256 → U256} (hf : PlainOp.family op = .word (WordRow.binary f Gas.low))
+    (hdec : nextAt code pc (.plain op) = true) (hg : c + 5 ≤ G) (hr : S.length < 1024)
+    (v : U256) (hv : f x y = v) (c' : Nat) (hc' : c + 5 = c')
+    (k : ∀ s', Sh W s' (v :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_binary (r := ⟨pc, ctx, s⟩) hf (dec_plain hc hdec) h.stack
+      (by dsimp only; rw [h.gas]; unfold Gas.low; omega) hr)
+    (k _ ⟨by dsimp only [wordPost]; rw [hv], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.low; omega, by omega, h.world⟩)
+
+/-- `ADDRESS`: the frame's own account. -/
+theorem Sh.address {pc : Nat} {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (hc : ctx.code = code) (hdec : nextAt code pc (.plain .address) = true)
+    (hg : c + 2 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 2 = c')
+    (k : ∀ s', Sh W s' (ctx.recipient.toU256 :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_context (r := ⟨pc, ctx, s⟩) (op := .address) rfl (dec_plain hc hdec)
+      (by dsimp only; rw [h.gas]; unfold Gas.base; omega) (by dsimp only; rw [h.stack]; exact hr))
+    (k _ ⟨by dsimp only [wordPost]; rw [h.stack], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; unfold Gas.base; omega, by omega, h.world⟩)
+
+/-- **`SLOAD`, priced cold.** Under a covered fork the recipient's storage word in the walk's
+world is pushed. The access costs `100` when the key is warm and `2100` when it is cold; the walk
+counts `2100` and hands the continuation a start figure `G'` between `G` and `G + 2000` that
+absorbs the difference, so the count stays a closed numeral and what is left is still exactly
+`G' − c'`, at least `G − c'`. The walk carries no accessed set: every access is priced cold. -/
+theorem Sh.sload {pc : Nat} {s : Frame.State} {key : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (key :: S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain .sload) = true)
+    (hf : ctx.block.fork ∈ Blanc.Chain.forks) (hg : c + 2100 ≤ G) (hr : S.length < 1024)
+    (c' : Nat) (hc' : c + 2100 = c')
+    (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 →
+      Sh W s' ((Jaune.State.get W.state ctx.recipient).storage.get key :: S) m G' c' →
+        Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  obtain ⟨s', acc, hacc, hstep, hstk, hmem, hgas, hw⟩ :=
+    Forward.step_sload (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec) (forks_access _ hf).2 h.stack
+      (by dsimp only; rw [h.gas]; unfold Gas.coldSloadCost; omega) hr
+  dsimp only at hstk hmem hgas hw
+  have hacc' : 100 ≤ acc ∧ acc ≤ 2100 := by
+    unfold Gas.warmStorageReadCost Gas.coldSloadCost at hacc
+    omega
+  refine Reach.next hstep (k s' (G + (2100 - acc)) (by omega) (by omega) ⟨?_, ?_, ?_, by omega, ?_⟩)
+  · rw [hstk, h.world]
+  · rw [hmem, h.memory]
+  · rw [hgas, h.gas]
+    omega
+  · rw [hw, h.world]
+
+/-- **`SSTORE`, priced at its worst case.** Under a covered fork, in a frame that is not static,
+the recipient's storage word is written in the walk's world (`sstoreWorld`). The charge depends
+on the slot's original and current words and on its warmth; the walk counts `22100` (a cold slot
+set from zero under Prague's schedule) and hands the continuation a start figure `G'` between `G`
+and `G + 22100` that absorbs the difference. The refund counter is ignored. -/
+theorem Sh.sstore {pc : Nat} {s : Frame.State} {key v : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (key :: v :: S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain .sstore) = true)
+    (hf : ctx.block.fork ∈ Blanc.Chain.forks) (hst : ctx.isStatic = false)
+    (hg : c + 22100 ≤ G) (c' : Nat) (hc' : c + 22100 = c')
+    (k : ∀ s' G', G ≤ G' → G' ≤ G + 22100 →
+      Sh (sstoreWorld W ctx.recipient key v) s' S m G' c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  obtain ⟨s', cost, hcost, hstep, hstk, hmem, hgas, hw⟩ :=
+    Forward.step_sstore (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec) (forks_gas _ hf).2
+      (forks_access _ hf).2 (forks_sstore _ hf) hst h.stack
+      (by dsimp only; rw [h.gas]; omega)
+  dsimp only at hstk hmem hgas hw
+  refine Reach.next hstep (k s' (G + (22100 - cost)) (by omega) (by omega)
+    ⟨hstk, ?_, ?_, by omega, ?_⟩)
+  · rw [hmem, h.memory]
+  · rw [hgas, h.gas]
+    omega
+  · rw [hw, h.world]
+
+/-- `KECCAK256` of a range already inside the memory: the digest is handed on as its value `v`,
+the memory is unchanged, and the charge is `30` and `6` a word. -/
+theorem Sh.keccak {pc : Nat} {s : Frame.State} {i n : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (h : Sh W s (i :: n :: S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain .keccak256) = true)
+    (hin : memorySizeAfterAccess m.size i.toNat n.toNat = m.size) {k : Nat}
+    (hk : 30 + 6 * ceilDiv n.toNat 32 = k) (hg : c + k ≤ G) (hr : S.length < 1024)
+    (v : U256) (hv : keccakBytes (Array.sliceD m.data i.toNat n.toNat 0) = v)
+    (c' : Nat) (hc' : c + k = c')
+    (kont : ∀ s', Sh W s' (v :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_keccak256 (r := ⟨pc, ctx, s⟩) (c := k) (dec_plain hc hdec) h.stack
+      (by
+        dsimp only
+        rw [h.memory]
+        simp only [memorySizeAfterAccesses, hin, Nat.sub_self]
+        exact hk)
+      (by dsimp only; rw [h.gas]; omega) hr)
+    (kont _ ⟨by dsimp only; rw [h.memory, ← hv]; rfl,
+      by dsimp only; rw [h.memory]; exact Memory.extend_eq_self hin,
+      by dsimp only; rw [h.gas]; omega, by omega, h.world⟩)
+
+/-- The sixty-four bytes of two adjacent words of memory are the two words' bytes: the window a
+mapping slot's `KECCAK256` hashes. -/
+theorem twoWords_window (m : Memory) (i : Nat) (a b : U256) (ha : m.wordAt i = a)
+    (hb : m.wordAt (i + 32) = b) :
+    keccakBytes (Array.sliceD m.data i (32 + 32) 0) = keccakTwoWords a b := by
+  unfold keccakTwoWords
+  rw [← read_fst, Memory.read_append, Memory.read_wordAt_bytes, Memory.read_wordAt_bytes, ha, hb]
+
+/-! ### Memory that holds words the walk does not know
+
+A walk over call data or storage it does not know writes words into memory whose values are
+variables; the kernel then cannot evaluate a size or a read. These facts carry both through a
+write: the size by the extension rule, a word read by disjointness. -/
+
+/-- A word written into word-aligned memory extends it as the extension rule says. -/
+theorem size_mstore {m : Memory} {n : Nat} (hm : m.size = n) (hal : 32 ∣ n) (i : Nat) (y : U256) :
+    (m.write i y.toBytes).size = memorySizeAfterAccess n i 32 := by
+  rw [MemoryEffect.write_size (hm ▸ hal), hm]
+  rfl
+
+/-- Bytes written inside word-aligned memory leave its size as it was. -/
+theorem size_write_of_inside {m : Memory} {n : Nat} (hm : m.size = n) (hal : 32 ∣ n) (i : Nat)
+    (bs : Bytes) (hin : memorySizeAfterAccess n i bs.length = n) : (m.write i bs).size = n := by
+  rw [MemoryEffect.write_size (hm ▸ hal), hm, hin]
+
+/-- A word read back where it was written. -/
+theorem wordAt_mstore (m : Memory) (i : Nat) (y : U256) : (m.write i y.toBytes).wordAt i = y :=
+  Memory.wordAt_write_self m i y
+
+/-- A word read away from where a word was written. -/
+theorem wordAt_mstore_ne (m : Memory) (i j : Nat) (y : U256) (h : j + 32 ≤ i ∨ i + 32 ≤ j) :
+    (m.write j y.toBytes).wordAt i = m.wordAt i :=
+  Memory.wordAt_write_disjoint m i j y.toBytes h
+
+/-- Bytes read away from where bytes were written. -/
+theorem read_write_ne (m : Memory) (i n j : Nat) (bs : Bytes) (h : j + bs.length ≤ i ∨ i + n ≤ j) :
+    ((m.write j bs).read i n).1 = (m.read i n).1 :=
+  Memory.read_eq_of_agreeOn (Memory.agreeOn_write_of_disjoint m j i (i + n) bs h)
+
+/-- The first `a` bytes of a word of memory are the first `a` bytes of the word. -/
+theorem read_prefix_of_wordAt (m : Memory) (i a : Nat) (y : U256) (ha : a ≤ 32)
+    (h : m.wordAt i = y) : (m.read i a).1 = y.toBytes.take a := by
+  have e : (m.read i 32).1 = (m.read i a).1 ++ (m.read (i + a) (32 - a)).1 := by
+    rw [← Memory.read_append, show a + (32 - a) = 32 by omega]
+  rw [← h, ← Memory.read_wordAt_bytes, e, List.take_left' (Memory.read_length m i a)]
 
 /-! ### Entering a call child -/
 

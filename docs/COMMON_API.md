@@ -5689,8 +5689,10 @@ every shared module with its own summary and the branches that cite it.
   `step_jumpdest`, `step_jump`, `step_jumpi_taken`, `step_jumpi_fall`; a `CALL` with no value,
   forward (`Forward.step_call`: the child's message and the caller's `callCheckpoint`, for a
   callee that is not a delegation designator; `callQuote_eq`, `accessCost_le_cold`), its grant
-  exact (`childGas_eq`) and from a floor (`childGas_ge`); and the covered forks' one schedule and
-  opcodes (`forks_gas`, `forks_opcodes`, `forks_access`), in
+  exact (`childGas_eq`) and from a floor (`childGas_ge`); storage and hashing, forward
+  (`Forward.step_sload`: the warm or the cold price; `Forward.step_sstore`: at most `22100`,
+  `sstoreCost_le`, world `sstoreWorld`; `Forward.step_keccak256`); and the covered forks' one
+  schedule and opcodes (`forks_gas`, `forks_opcodes`, `forks_access`, `forks_sstore`), in
   [`Blanc/Lift/GasReach.lean`](../Blanc/Lift/GasReach.lean).
 - A forward walk of certified code with its gas, one `refine` per instruction: the walk's state
   `Sh W s S m G c` (stack, memory, world, exactly `G − c` gas left) and one combinator per family
@@ -5701,8 +5703,13 @@ every shared module with its own summary and the branches that cite it.
   kernel evaluation of the bytes (`dec_next`, `dec_jump`) or through a decoder that agrees with
   them, the certified trie (`nextAt_of_agree`, `jumpAt_of_agree`); the `CALL` step at the walk's
   state, with the access priced at most cold (`Sh.call_step`); the call data a caller builds in
-  memory read back as the input window (`callData_window`); and a call child that carries no
-  value and is not a precompile entering as a fresh frame (`enter_call_fresh`), in
+  memory read back as the input window (`callData_window`); a call child that carries no
+  value and is not a precompile entering as a fresh frame (`enter_call_fresh`); storage with no
+  accessed set, every access priced cold (`Sh.sload` counts `2100`, `Sh.sstore` its worst case
+  `22100`, and the continuation gets a start figure `G' ≥ G` that absorbs what the step charged
+  less); `Sh.keccak` (`twoWords_window` for a mapping slot), `Sh.address`, `Sh.binLow`,
+  `Sh.regas`; and memory holding words that are variables (`size_mstore`, `wordAt_mstore`,
+  `wordAt_mstore_ne`, `read_write_ne`, `read_prefix_of_wordAt`), in
   [`Blanc/Lift/GasWalk.lean`](../Blanc/Lift/GasWalk.lean).
 - Lifted run to execution (liveness, exact gas): `SFunc.RunExact`,
   `Cert.jumpsOk` and `lift_exact` in [`Blanc/Lift/Exact.lean`](../Blanc/Lift/Exact.lean);
