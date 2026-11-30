@@ -416,6 +416,7 @@ def watchPcOk (pc : Nat) (ptr : PtrMode) (st : List FVal) : Bool :=
     | 0x137a => stackConstAt st 6 0x120 && stackConstAt st 7 0xa0
     | 0x1562 => stackConstAt st 3 0xa0
     | 0x17c4 => stackConstAt st 10 0xa0
+    | 0x1848 => stackConstAt st 0 0x120
     | 0x1eed => stackConstAt st 7 0xa0
     | 0x1ef3 => stackConstAt st 6 0xa0
     | 0x1f73 => stackConstAt st 6 0xa0

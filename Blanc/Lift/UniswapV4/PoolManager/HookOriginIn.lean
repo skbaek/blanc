@@ -190,6 +190,12 @@ theorem origin_1f36_pred {F x : Frame.Run.Node} (hcode : F.start.context.code = 
     CallOriginWitness cert origin1f36Sites F x :=
   spine_callNext_origin cert_check origin1f36_closed (by decide) hcode hpc hx hxp
 
+/-- The finalizer return also exposes the encoder's actual frame and caller stack. -/
+theorem origin_1f36_callee {F x : Frame.Run.Node} (hcode : F.start.context.code = code)
+    (hpc : F.start.pc = 0) (hx : x ∈ Frame.Run.spine F.run) (hxp : x.start.pc = 0x1f36) :
+    CallOriginCalleeWitness cert origin1f36Sites F x :=
+  spine_callNext_origin_callee cert_check origin1f36_closed (by decide) hcode hpc hx hxp
+
 /-- A node at `0x459f` (`callHookWithReturnDelta`) follows a `JUMP` at `0x3f07`, `0x3926`, or `0x39ab`. -/
 theorem jumpIn_459f_pred {F x : Frame.Run.Node} (hcode : F.start.context.code = code)
     (hpc : F.start.pc = 0) (hx : x ∈ Frame.Run.spine F.run) (hxp : x.start.pc = 0x459f) :

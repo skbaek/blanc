@@ -1,3 +1,4 @@
+import Blanc.Lift.SpineJumpIn
 import Blanc.Lift.UniswapV4.PoolManager.HookPacketTrace
 
 /-! # Straight-line packet builder runs -/
@@ -5,6 +6,42 @@ import Blanc.Lift.UniswapV4.PoolManager.HookPacketTrace
 namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift
+
+/-- A continuing step stays on the same frame spine. -/
+theorem hookPacketNext_mem {src dst : Frame.Run.Node} (next : src.parentNext = some dst) :
+    dst ∈ Frame.Run.spine src.run := by
+  rw [spine_of_parentNext_some next]
+  exact List.mem_cons_of_mem _ (spine_self_mem dst)
+
+/-- A checked jump destination preserves the stack and memory at entry. -/
+theorem hookPacket_dest_state {F src dst : Frame.Run.Node} {pc : Nat}
+    (hcode : F.start.context.code = code) (hsrc : src ∈ Frame.Run.spine F.run)
+    (hp : src.start.pc = pc) (next : src.parentNext = some dst)
+    (decoded : jumpAtD decT pc .jumpdest = true) :
+    dst.start.state.stack = src.start.state.stack ∧ dst.start.state.memory = src.start.state.memory := by
+  have hop : src.start.context.code.getOp src.start.pc = some (.jump .jumpdest) := by
+    rw [spine_context_of_mem hsrc, hcode, hp]
+    exact op_jump decoded
+  obtain ⟨_, run, _, state⟩ := parentNext_jumpOp hop next
+  rw [← state]
+  exact ⟨(jumpdest_run run).2.2.stack_eq, (jumpdest_run run).2.2.memory_eq⟩
+
+/-- A checked conditional branch drops its destination and condition. -/
+theorem hookPacket_jumpi_state {F src dst : Frame.Run.Node} {pc : Nat}
+    (hcode : F.start.context.code = code) (hsrc : src ∈ Frame.Run.spine F.run)
+    (hp : src.start.pc = pc) (next : src.parentNext = some dst)
+    (decoded : jumpAtD decT pc .jumpi = true) :
+    ∃ d w, src.start.state.stack = d :: w :: dst.start.state.stack ∧
+      dst.start.state.memory = src.start.state.memory := by
+  have hop : src.start.context.code.getOp src.start.pc = some (.jump .jumpi) := by
+    rw [spine_context_of_mem hsrc, hcode, hp]
+    exact op_jump decoded
+  obtain ⟨_, run, _, state⟩ := parentNext_jumpOp hop next
+  obtain ⟨d, w, rest, stack⟩ := jumpi_run_words run
+  obtain ⟨_, _, keep⟩ := jumpi_run stack run
+  refine ⟨d, w, ?_, ?_⟩ <;> rw [← state]
+  · exact keep.stack_eq
+  · exact keep.memory_eq
 
 /-- Recover a packet segment from its destination through its observed
 unconditional jump, treating the latter as the segment's local return. -/

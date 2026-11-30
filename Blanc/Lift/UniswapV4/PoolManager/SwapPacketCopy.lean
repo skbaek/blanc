@@ -8,7 +8,8 @@ namespace Blanc.Lift.UniswapV4.PoolManager
 
 open Jaune Blanc.Lift
 
-private theorem allocatorReturn_mem {nd nx last : Frame.Run.Node} {f : SFunc}
+/-- The return of an observed internal call lies on the caller’s spine. -/
+theorem allocatorReturn_mem {nd nx last : Frame.Run.Node} {f : SFunc}
     (hpn : nd.parentNext = some nx) (hrun : SFunc.RunSpine cert nx f (some last)) :
     last ∈ Frame.Run.spine nd.run := by
   have hs : (⟨some nd⟩ : SpineOrigin).At nd := by
@@ -38,7 +39,8 @@ theorem packetFinalizer_ret_at {F x : Frame.Run.Node} {i expected : Nat} {ret : 
       rw [← hget, hmatchw]
       exact beq_iff_eq.mp hcheck
 
-private theorem callerFinalizerWord {call sub : Frame.Run.Node} {dest ptr ret : U256}
+/-- Read the original allocator return from behind the callee frame and packet pointer. -/
+theorem callerFinalizerWord {call sub : Frame.Run.Node} {dest ptr ret : U256}
     {frame rest : List U256} (hpop : PopBurn [dest] call.start.state sub.start.state)
     (hs : sub.start.state.stack = frame ++ ptr :: ret :: rest) :
     call.start.state.stack[frame.length + 2]? = some ret := by
@@ -46,7 +48,8 @@ private theorem callerFinalizerWord {call sub : Frame.Run.Node} {dest ptr ret : 
     List.getElem?_append_right (by omega), show frame.length + 1 - frame.length = 1 by omega]
   rfl
 
-private theorem finalizerCallee_meta {k : Nat} {e : Entry} (hk : k = 44 ∨ k = 198)
+/-- Stack frame lengths for the two callees of the shared packet finalizer. -/
+theorem finalizerCallee_meta {k : Nat} {e : Entry} (hk : k = 44 ∨ k = 198)
     (he : cert.entries[k]? = some e) :
     e.rets = 1 ∧ e.frame.length = (if k = 44 then 4 else 9) := by
   rcases hk with rfl | rfl
