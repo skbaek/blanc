@@ -8,9 +8,9 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.V4
 
 /-- Only the start's call that completes at entry can lower the manager's ether within a segment. -/
-theorem LocatedSegment.etherBalanceBound {hist : History} {p a b entry : hist.Place} {v : Frame.Run.Visit}
-    {prev : Option Frame.Run.Node} {n m : Frame.Run.Node} (h : LocatedSegment hist p a b entry v prev n m)
-    (hpa : p ≤ a) (hbelow : hist.EtherBelowFrom p) :
+theorem LocatedSegment.etherBalanceBound {hist : History} (hcov : hist.Covered) {p a b entry : hist.Place}
+    {v : Frame.Run.Visit} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
+    (h : LocatedSegment hist p a b entry v prev n m) (hpa : p ≤ a) (hbelow : hist.EtherBelowFrom p) :
     etherBalance (hist.world a) ≤ etherBalance (hist.world b) + etherInFlight hist a := by
   obtain ⟨i, k, d, place⟩ := h.spine
   rw [h.link.worldA, h.link.worldB]
@@ -54,7 +54,7 @@ theorem LocatedSegment.etherBalanceBound {hist : History} {p a b entry : hist.Pl
       rw [ite_eq_left hrun, hspawn]
       cases nodeSpawn n <;> rfl
     have bounded : totalEther n.start.state.world.state < 2 ^ 256 := by
-      have hh := hist.totalEther_lt_of_le hbelow hpa (Or.inl (visit_not_tip hv'))
+      have hh := hist.totalEther_lt_of_le hcov hbelow hpa (Or.inl (visit_not_tip hv'))
       rw [h.link.worldA] at hh
       exact hh
     rw [flight]
@@ -80,35 +80,35 @@ theorem LocatedSegment.coreSuffix {hist : History} {p a b entry : hist.Place} {v
     exact ⟨u, hu, hspawn⟩)
 
 /-- Apply the token segment rule using the actual scan and static reply. -/
-theorem LocatedSegment.tokenStep {hist : History} {p q a b entry : hist.Place} {v : Frame.Run.Visit}
-    {c : Token} {L : Finset Bytes} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
+theorem LocatedSegment.tokenStep {hist : History} (hcov : hist.Covered) {p q a b entry : hist.Place}
+    {v : Frame.Run.Visit} {c : Token} {L : Finset Bytes} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
     (h : LocatedSegment hist p a b entry v prev n m) (rules : SegmentRulesDone) (walk : WalkOwedFacts)
     (keepPrice : PriorKeepsPrice v.node n (seeded hist p L a)) (starts : PriorStartsRelated v.node n)
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a < b) (hka : (hist.pt a).kept = true) (hbq : b ≤ q)
     (honest : Token.HonestOn manager c hist p q) (hhash : HashesApart hist p q L)
     (inv : SolvInvToken hist c p L a) (hlocks : StackLocks hist c.addr (fun w => c.balance w manager) p b)
     (hcode : ManagerCoded hist b) : SolvInvToken hist c p L b := by
-  obtain ⟨frame, finish, static, sized⟩ := h.frameFacts hr walk.1
+  obtain ⟨frame, finish, static, sized⟩ := h.frameFacts hcov hr walk.1
   exact segment_token rules frame finish static sized h.start h.finish hr hpa hbq hhash h.link h.priorSpineHashes
-    (h.priorCallsKeepUnlocked hr hhash hbq) keepPrice starts
+    (h.priorCallsKeepUnlocked hcov hr hhash hbq) keepPrice starts
     (history_recipients hist entry v h.entryVisit) inv
     (h.unposted hab hka (walk.2.1 _ frame) c.addr (fun w => c.balance w manager) c.addr)
     (h.tokenFall hpa hab hbq honest) (h.tokenReply hpa hab hbq hka honest) hlocks hcode
 
 /-- Apply the ether segment rule using the actual ledger terms at its start and end. -/
-theorem LocatedSegment.etherStep {hist : History} {p q a b entry : hist.Place} {v : Frame.Run.Visit}
-    {L : Finset Bytes} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
+theorem LocatedSegment.etherStep {hist : History} (hcov : hist.Covered) {p q a b entry : hist.Place}
+    {v : Frame.Run.Visit} {L : Finset Bytes} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
     (h : LocatedSegment hist p a b entry v prev n m) (rules : SegmentRulesDone) (walk : WalkOwedFacts)
     (keepPrice : PriorKeepsPrice v.node n (seeded hist p L a)) (starts : PriorStartsRelated v.node n)
     (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a < b) (hka : (hist.pt a).kept = true) (hbq : b ≤ q)
     (hbelow : hist.EtherBelowFrom p) (hhash : HashesApart hist p q L)
     (inv : SolvInvEther hist p L a) (hlocks : StackLocks hist 0 etherBalance p b) (hcode : ManagerCoded hist b) :
     SolvInvEther hist p L b := by
-  obtain ⟨frame, finish, static, sized⟩ := h.frameFacts hr walk.1
+  obtain ⟨frame, finish, static, sized⟩ := h.frameFacts hcov hr walk.1
   exact segment_ether rules frame finish static sized h.start h.finish hr hpa hbq hhash h.link h.priorSpineHashes
-    (h.priorCallsKeepUnlocked hr hhash hbq) keepPrice starts
+    (h.priorCallsKeepUnlocked hcov hr hhash hbq) keepPrice starts
     (history_recipients hist entry v h.entryVisit) inv
     (h.unposted hab hka (walk.2.1 _ frame) 0 etherBalance 0) (le_of_eq (h.etherEnd hab)) h.etherCredit
-    (h.etherBalanceBound hpa hbelow) hlocks hcode
+    (h.etherBalanceBound hcov hpa hbelow) hlocks hcode
 
 end Blanc.V4.Proof

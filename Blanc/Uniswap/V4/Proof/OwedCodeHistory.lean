@@ -9,19 +9,19 @@ open Jaune Blanc.Chain Blanc.Lift
 
 /-- Both the stored-code and visit assertions hold at every place from the actual quiet root,
 including points of subsequently rolled-back frames. -/
-theorem manager_code_at_or_after_root (hist : History) (p j : hist.Place)
+theorem manager_code_at_or_after_root (hist : History) (hcov : hist.Covered) (p j : hist.Place)
     (hr : ManagerRooted hist p) (hle : p ≤ j) : PointCode manager managerCode (hist.pt j) :=
-  code_at_or_after_root hist p j hr hle
+  code_at_or_after_root hist hcov p j hr hle
 
 /-- From the frozen rooted place on, every frame running as the manager executes the manager
 runtime. -/
 theorem manager_code_statement : ManagerCodeStatement := by
-  intro hist p j v hr hle hv ha
-  exact ((manager_code_at_or_after_root hist p j hr hle).2 v hv ha).1
+  intro hist hcov p j v hr hle hv ha
+  exact ((manager_code_at_or_after_root hist hcov p j hr hle).2 v hv ha).1
 
 /-- From the frozen rooted place on, the manager's stored code is present at every point. -/
-theorem manager_stored_code_statement (hist : History) (p j : hist.Place)
+theorem manager_stored_code_statement (hist : History) (hcov : hist.Covered) (p j : hist.Place)
     (hr : ManagerRooted hist p) (hle : p ≤ j) : ManagerCoded hist j :=
-  (manager_code_at_or_after_root hist p j hr hle).1
+  (manager_code_at_or_after_root hist hcov p j hr hle).1
 
 end Blanc.V4.Proof.Owed

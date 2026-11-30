@@ -174,9 +174,10 @@ private theorem operation_root_transient {block : BlockContext} {q : Jaune.Body.
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
 
-private theorem accepted_root_transient {kb : KeptBlock} {root : Root} (hf : kb.fork ∈ forks)
-    (hr : root ∈ kb.run.roots) : root.running.state.world.transientStorage = .empty := by
-  have hex := kb.executed
+private theorem accepted_root_transient {cfg : ChainConfig} {r : Block.Run cfg} {root : Root}
+    (hf : r.fork ∈ forks) (hr : root ∈ r.body.roots) :
+    root.running.state.world.transientStorage = .empty := by
+  have hex := r.body_eq
   unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, _, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
@@ -184,20 +185,21 @@ private theorem accepted_root_transient {kb : KeptBlock} {root : Root} (hf : kb.
   rw [← Except.ok.inj hex] at hr
   obtain ⟨rec, hrec, hroot⟩ := List.mem_filterMap.mp hr
   obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec
-  have hnone : (initBlockContext kb.fork kb.parent kb.block.header).rules.stateGas = none := by
+  have hnone : (initBlockContext r.fork r.parent r.block.header).rules.stateGas = none := by
     simp only [forks, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with hf | hf | hf | hf | hf <;> rw [hf] <;> rfl
   exact operation_root_transient hnone hstep hroot
 
 /-- A top-level frame in the accepted history is entered locked. Its input starts a new
 transaction or system message, whose transient storage is empty. -/
-theorem topLevel_entry_locked {hist : History} {j : hist.Place} {v : Frame.Run.Visit}
-    (hv : (hist.pt j).visit = some v) (hs : v.frameStart = true) (he : v.enclosing = []) :
+theorem topLevel_entry_locked {hist : History} (hcov : hist.Covered) {j : hist.Place}
+    {v : Frame.Run.Visit} (hv : (hist.pt j).visit = some v)
+    (hs : v.frameStart = true) (he : v.enclosing = []) :
     Locked v.node.start.state.world := by
-  obtain ⟨kb, hkb, root, hr, hvis⟩ := hist.visit_mem_roots hv
+  obtain ⟨r, hr_mem, root, hr, hvis⟩ := hist.visit_mem_roots hv
   rw [root_entry_running hvis hs he]
   unfold Locked tload
-  rw [accepted_root_transient (hist.covered kb hkb) hr]
+  rw [accepted_root_transient (hcov r hr_mem) hr]
   rfl
 
 end Blanc.V4.Proof

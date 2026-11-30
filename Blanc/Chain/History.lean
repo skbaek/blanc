@@ -1,12 +1,13 @@
-import Jaune.FrameRun.CallsHistory
+import Jaune.Run.HistoryFacts
 
 /-!
-# Histories and their places, on Jaune's kept histories and frame runs
+# Histories and their places, on Jaune's `History` and frame runs
 
-A **history** is Jaune's `KeptHistory`: a list of accepted blocks (`KeptBlock`), each with the
-Checked run of its body (`BlockRun.operationRuns`), under a chain configuration, every block under
-a fork the manager has lived under (Cancun through BPO2). Nothing here re-executes anything: every
-world below is read off a record Jaune's run already holds.
+A **history** is Jaune's `History`: a list of accepted blocks (`Block.Run cfg`), each with the
+checked run of its body (`Block.BodyRecord.operationResults`), under a chain configuration. When a
+proof needs only the forks the manager has lived under (Cancun through BPO2), it takes
+`hist.Covered`. Nothing here re-executes anything: every world below is read off a record Jaune's
+run already holds.
 
 A **place** is a position in the history's list of points (`History.points`), never a visit taken
 as a value (Jaune has no lemma that a run's visits are duplicate-free). The points are, block by
@@ -49,17 +50,6 @@ open Jaune
 
 /-- The forks the manager has lived under: Cancun through BPO2 (goal I1). -/
 def forks : List Fork := [.cancun, .prague, .osaka, .bpo1, .bpo2]
-
-/-- A history of the chain under `cfg`, from `start` to `now`, every block under a covered fork.
-It is Jaune's `KeptHistory`, which admits a history crossing from one fork to the next (the
-fork of each block is `cfg.forkAt` of its number and timestamp, `KeptStep.forkAt`). -/
-structure History where
-  cfg : ChainConfig
-  start : BlockChain
-  blocks : List KeptBlock
-  now : BlockChain
-  kept : IsHistory cfg start blocks now
-  covered : ∀ b ∈ blocks, b.fork ∈ forks
 
 /-- One point of a history. -/
 structure Point where
@@ -264,17 +254,26 @@ def opsPoints (b : Nat) : State → List Body.OperationResult → List Point
 /-- A tip. -/
 def tipPoint (b : Nat) (s : State) : Point := { world := stateWorld s, block := b, tip := true }
 
+end Blanc.Chain
+
+namespace Jaune
+
+/-- Every block run's selected fork is covered (`Blanc.Chain.forks`, Cancun through BPO2). -/
+def History.Covered (hist : History) : Prop :=
+  ∀ r ∈ hist.runs, r.fork ∈ Blanc.Chain.forks
+
 /-- **The points of a history**, in execution order. -/
-def History.points (hist : History) : List Point :=
-  tipPoint 0 hist.start.state ::
-    hist.blocks.zipIdx.flatMap fun (kb, i) =>
-      opsPoints i kb.parent.state kb.run.operationResults ++ [tipPoint (i + 1) kb.post.state]
+def History.points (hist : History) : List Blanc.Chain.Point :=
+  Blanc.Chain.tipPoint 0 hist.start.state ::
+    hist.runs.zipIdx.flatMap fun (r, i) =>
+      Blanc.Chain.opsPoints i r.parent.state r.body.operationResults ++
+        [Blanc.Chain.tipPoint (i + 1) r.post.state]
 
 /-- A place: a position in the history's points. -/
 abbrev History.Place (hist : History) := Fin hist.points.length
 
 /-- The point at a place. -/
-def History.pt (hist : History) (q : hist.Place) : Point := hist.points.get q
+def History.pt (hist : History) (q : hist.Place) : Blanc.Chain.Point := hist.points.get q
 
 /-- The world at a place. -/
 def History.world (hist : History) (q : hist.Place) : World := (hist.pt q).world
@@ -284,6 +283,12 @@ its kept flag is set, and its root's own settlement commits). -/
 def History.Observed (hist : History) (q : hist.Place) : Prop :=
   (hist.pt q).tip = true ∨
     ∃ v, (hist.pt q).visit = some v ∧ v.frameStart = true ∧ v.kept = true ∧ (hist.pt q).rootCommits = true
+
+end Jaune
+
+namespace Blanc.Chain
+
+open Jaune
 
 /-- The child a visit spawns, with what its caller resumes from, whether it ran code, and whether
 its settlement commits; none when the visit's step spawns nothing. -/

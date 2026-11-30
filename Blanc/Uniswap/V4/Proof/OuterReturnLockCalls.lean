@@ -44,7 +44,7 @@ private theorem locked_spine_of_edges {F : Frame.Run.Node} (hentry : Locked F.st
 
 /-- The proof at a kept entry supplies both its call obligations and its locked raw exit. -/
 private theorem kept_frame_lock_induction (rule : ManagerFinishesLockedOfCalls)
-    {hist : History} {p : hist.Place} (rooted : ManagerRooted hist p) (F : Frame.Run.Node) :
+    {hist : History} (hcov : hist.Covered) {p : hist.Place} (rooted : ManagerRooted hist p) (F : Frame.Run.Node) :
     ∀ (entry : hist.Place) (v : Frame.Run.Visit), p ≤ entry → (hist.pt entry).visit = some v →
       v.frameStart = true → (hist.pt entry).kept = true → v.node = F →
       ManagerCallsKeepLocked F ∧
@@ -62,7 +62,7 @@ private theorem kept_frame_lock_induction (rule : ManagerFinishesLockedOfCalls)
         ⟨f, cr, raw, pc, s, head, hs⟩
       · rcases eligible with other | ⟨op, hop⟩
         · obtain ⟨site, current, hsite, hcurrent, hwNode, _⟩ := kept_spine_visit hv hstart hkept hw
-          have code := rooted_visit_code_size rooted (le_trans hp hsite) hcurrent
+          have code := rooted_visit_code_size hcov rooted (le_trans hp hsite) hcurrent
           rw [hwNode] at code
           have otherAt : w.start.context.recipient ≠ manager := by
             rw [spine_context v.node.run w hw]
@@ -89,7 +89,7 @@ private theorem kept_frame_lock_induction (rule : ManagerFinishesLockedOfCalls)
           have hchild : Frame.Run.Node.lt child.node v.node :=
             proper_child_of_spine hw (hwNode ▸ hsub)
           have hpSite := le_trans hp hsite
-          have code := rooted_visit_code_size rooted hpSite hcurrent
+          have code := rooted_visit_code_size hcov rooted hpSite hcurrent
           have childLock : Locked child.node.start.state.world := by
             rw [hcr]
             have words := (callRan_entry_words headAt code).2.1 unlockedSlot
@@ -99,7 +99,7 @@ private theorem kept_frame_lock_induction (rule : ManagerFinishesLockedOfCalls)
           have endLock := (ih child.node hchild childEntry child (le_trans hpSite hce) hc hcs hck rfl).2
             childLock ex (hraw.trans rawEq)
           obtain ⟨ret, hret, _, _, _, _, _, hworld, _⟩ := history_ran_return_paths hcurrent headAt hk
-          have returnCode := (Owed.manager_stored_code_statement hist p ret rooted
+          have returnCode := (Owed.manager_stored_code_statement hist hcov p ret rooted
             (le_trans hpSite (le_of_lt hret))).size_ne
           have returnWorld : hist.world ret = n.start.state.world := hworld n nextAt
           rw [returnWorld, hs] at returnCode
@@ -116,31 +116,31 @@ private theorem kept_frame_lock_induction (rule : ManagerFinishesLockedOfCalls)
     have lastMem := List.mem_of_getLast? hlast
     have lastLock : Locked (nodeWorldN last) := by
       by_cases own : v.node.start.context.recipient = manager
-      · have managerFrame := Owed.manager_frames Owed.manager_code_statement hist p entry v rooted hp hv hstart
+      · have managerFrame := Owed.manager_frames Owed.manager_code_statement hist hcov p entry v rooted hp hv hstart
           (beq_iff_eq.mpr own)
         exact rule v.node managerFrame raw locked calls last lastMem hfin
       · exact locked_spine_of_edges locked (fun w hw => edge w hw (Or.inl own)) last lastMem
     obtain ⟨site, finish, hs, hf, hfinish, _⟩ := kept_spine_visit hv hstart hkept lastMem
     obtain ⟨_, exitSame, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine v.node last).mpr lastMem
-    exact finishing_exit_locked rooted (le_trans hp hs) hf (by rwa [hfinish])
+    exact finishing_exit_locked hcov rooted (le_trans hp hs) hf (by rwa [hfinish])
       (by rwa [hfinish]) ((congrArg Frame.Run.Node.exit hfinish).trans (exitSame.trans exitEq))
 
 /-- Every message operation on the spine of a frame from an actual kept entry resumes locked
 whenever its start was locked. -/
 theorem manager_calls_keep_locked_in_history (rule : ManagerFinishesLockedOfCalls)
-    {hist : History} {p entry : hist.Place} {F : Frame.Run.Visit}
+    {hist : History} (hcov : hist.Covered) {p entry : hist.Place} {F : Frame.Run.Visit}
     (rooted : ManagerRooted hist p) (hp : p ≤ entry) (hv : (hist.pt entry).visit = some F)
     (hs : F.frameStart = true) (hk : (hist.pt entry).kept = true) : ManagerCallsKeepLocked F.node :=
-  (kept_frame_lock_induction rule rooted F.node entry F hp hv hs hk rfl).1
+  (kept_frame_lock_induction rule hcov rooted F.node entry F hp hv hs hk rfl).1
 
 /-- An actual kept manager frame entered locked reaches each finishing node locked. -/
 theorem finishing_manager_locked_in_history (rule : ManagerFinishesLockedOfCalls)
-    {hist : History} {p entry : hist.Place} {F : Frame.Run.Visit}
+    {hist : History} (hcov : hist.Covered) {p entry : hist.Place} {F : Frame.Run.Visit}
     (rooted : ManagerRooted hist p) (hp : p ≤ entry) (hv : (hist.pt entry).visit = some F)
     (hs : F.frameStart = true) (hk : (hist.pt entry).kept = true)
     (hm : RunsAs manager F.node.start.context = true) (hl : Locked F.node.start.state.world) :
     ∀ m ∈ Frame.Run.spine F.node.run, IsFinishNode m = true → Locked (nodeWorldN m) :=
-  rule F.node (Owed.manager_frames Owed.manager_code_statement hist p entry F rooted hp hv hs hm)
-    (history_kept_visit_finishes hv hk) hl (manager_calls_keep_locked_in_history rule rooted hp hv hs hk)
+  rule F.node (Owed.manager_frames Owed.manager_code_statement hist hcov p entry F rooted hp hv hs hm)
+    (history_kept_visit_finishes hv hk) hl (manager_calls_keep_locked_in_history rule hcov rooted hp hv hs hk)
 
 end Blanc.V4.Proof

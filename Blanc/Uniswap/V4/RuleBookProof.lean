@@ -139,22 +139,22 @@ theorem RuleBook.HonestSpan.onHistory {B : RuleBook} {hist : History} {p q : his
   fun j hp hq => honest j.val (hist.pt j) hp hq (List.getElem?_eq_getElem j.isLt)
 
 /-- Pool solvency under account-specific token rules and classified manager execution. -/
-theorem solvent_of_pool_rules (solvent : v4_solvent) {hist : History} {B : RuleBook}
+theorem solvent_of_pool_rules (solvent : v4_solvent) {hist : History} (hcov : hist.Covered) {B : RuleBook}
     {p q : hist.Place} (rooted : ManagerRooted hist p) (ordered : p ≤ q)
     (observed : hist.Observed q) (locked : Locked (hist.world q))
     (rules : B.PoolRules hist.points p.val q.val) (calls : B.CallFacts hist.points p.val q.val)
     (scan : B.ScanFacts hist.points p.val q.val) (holders : Finset Address) (positions : Finset Pos)
     (apart : HashesApart hist p q (listedPre B.token.addr holders positions)) :
     obligations (hist.world q) B.token.addr holders positions ≤ B.token.balance (hist.world q) manager :=
-  solvent hist B.token p q rooted ordered observed locked
+  solvent hist hcov B.token p q rooted ordered observed locked
     (rules.givesHonest calls scan).onHistory holders positions apart
 
 /-- The F6 reduction uses the F4 theorem and the obligations proved from the manager's code
 and execution structure. Neither is a premise of the F6 headline. -/
 theorem solvent_by_rules_of (solvent : v4_solvent) (execution : v4_rule_book_execution) :
     v4_solvent_by_rules := by
-  intro hist B p q rooted ordered observed locked rules holders positions apart
+  intro hist hcov B p q rooted ordered observed locked rules holders positions apart
   obtain ⟨calls, scan⟩ := execution hist B p q rooted ordered
-  exact solvent_of_pool_rules solvent rooted ordered observed locked rules calls scan holders positions apart
+  exact solvent_of_pool_rules solvent hcov rooted ordered observed locked rules calls scan holders positions apart
 
 end Blanc.V4

@@ -97,10 +97,11 @@ theorem locked_of_transient_eq {w w' : World} (h : w'.transientStorage = w.trans
   exact locked
 
 /-- A rooted visit's actual world has protected manager code. -/
-theorem rooted_visit_code_size {hist : History} {p site : hist.Place} {v : Frame.Run.Visit}
-    (rooted : ManagerRooted hist p) (hp : p ≤ site) (hv : (hist.pt site).visit = some v) :
+theorem rooted_visit_code_size {hist : History} (hcov : hist.Covered) {p site : hist.Place}
+    {v : Frame.Run.Visit} (rooted : ManagerRooted hist p) (hp : p ≤ site)
+    (hv : (hist.pt site).visit = some v) :
     (v.node.start.state.world.state.get manager).code.size ≠ 0 := by
-  have h := (Owed.manager_stored_code_statement hist p site rooted hp).size_ne
+  have h := (Owed.manager_stored_code_statement hist hcov p site rooted hp).size_ne
   rw [show hist.world site = _ from visit_world hist site.val (hist.pt site) v (getElem?_pt hist site) hv] at h
   exact h
 
@@ -112,13 +113,14 @@ private theorem halt_head_exit {n : Frame.Run.Node} {raw : Except Fault Frame.Ex
   | next | callRan | callDone | callDoneEnd | callRanEnd => cases h
 
 /-- A finishing node passes its lock state through its actual halt to the checked raw exit. -/
-theorem finishing_exit_locked {hist : History} {p site : hist.Place} {v : Frame.Run.Visit}
+theorem finishing_exit_locked {hist : History} (hcov : hist.Covered) {p site : hist.Place}
+    {v : Frame.Run.Visit}
     (rooted : ManagerRooted hist p) (hp : p ≤ site) (hv : (hist.pt site).visit = some v)
     (hfin : IsFinishNode v.node = true) (locked : Locked (nodeWorldN v.node))
     {e : Frame.Exit} (he : v.node.exit = .ok e) : Locked e.state.world := by
-  have code := rooted_visit_code_size rooted hp hv
+  have code := rooted_visit_code_size hcov rooted hp hv
   have safe : v.node.start.context.recipient = manager → v.node.start.getOp ≠ some (.halt .selfdestruct) :=
-    fun eq => ((Owed.manager_code_at_or_after_root hist p site rooted hp).2 v hv (beq_iff_eq.mpr eq)).2.1
+    fun eq => ((Owed.manager_code_at_or_after_root hist hcov p site rooted hp).2 v hv (beq_iff_eq.mpr eq)).2.1
   unfold IsFinishNode at hfin
   split at hfin
   · rename_i out s head

@@ -33,6 +33,7 @@ open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Exec
 
 structure TokenInstance (hist : History) (c : Token) (p q : hist.Place)
     (holders : Finset Address) (positions : Finset Pos) : Prop where
+  covered : hist.Covered
   rooted : ManagerRooted hist p
   le : p ≤ q
   observed : hist.Observed q
@@ -43,6 +44,7 @@ structure TokenInstance (hist : History) (c : Token) (p q : hist.Place)
 
 structure EtherInstance (hist : History) (p q : hist.Place) (holders : Finset Address) (positions : Finset Pos) :
     Prop where
+  covered : hist.Covered
   rooted : ManagerRooted hist p
   le : p ≤ q
   observed : hist.Observed q
@@ -53,6 +55,7 @@ structure EtherInstance (hist : History) (p q : hist.Place) (holders : Finset Ad
 
 structure FeeInstance (hist : History) (key : PoolKey) (r : TickRange) (side : Side) (p r₁ r₂ : hist.Place) :
     Prop where
+  covered : hist.Covered
   rooted : ManagerRooted hist p
   le₁ : p ≤ r₁
   le₂ : r₁ ≤ r₂
@@ -67,6 +70,7 @@ structure FeeInstance (hist : History) (key : PoolKey) (r : TickRange) (side : S
 
 structure LedgerTokenInstance (hist : History) (c : Token) (p q : hist.Place)
     (holders : Finset Address) (positions : Finset Pos) : Prop where
+  covered : hist.Covered
   rooted : ManagerRooted hist p
   le : p ≤ q
   named : Named hist q
@@ -76,6 +80,7 @@ structure LedgerTokenInstance (hist : History) (c : Token) (p q : hist.Place)
 
 structure LedgerEtherInstance (hist : History) (p q : hist.Place) (holders : Finset Address)
     (positions : Finset Pos) : Prop where
+  covered : hist.Covered
   rooted : ManagerRooted hist p
   le : p ≤ q
   named : Named hist q
@@ -92,23 +97,23 @@ to a statement, or a conclusion changed, breaks the build here. -/
 
 theorem tokenInstance_tie (h : v4_solvent) {hist : History} {c : Token}
     {p q : hist.Place} {hs : Finset Address} {ps : Finset Pos} (i : TokenInstance hist c p q hs ps) :
-    i.conclusion = h hist c p q i.rooted i.le i.observed i.locked i.honest hs ps i.slots := rfl
+    i.conclusion = h hist i.covered c p q i.rooted i.le i.observed i.locked i.honest hs ps i.slots := rfl
 
 theorem etherInstance_tie (h : v4_solvent_ether) {hist : History} {p q : hist.Place} {hs : Finset Address}
     {ps : Finset Pos} (i : EtherInstance hist p q hs ps) :
-    i.conclusion = h hist p q i.rooted i.le i.observed i.locked i.ether hs ps i.slots := rfl
+    i.conclusion = h hist i.covered p q i.rooted i.le i.observed i.locked i.ether hs ps i.slots := rfl
 
 theorem feeInstance_tie (h : v4_fees_accrue) {hist : History} {key : PoolKey} {r : TickRange} {k : Side}
     {p r₁ r₂ : hist.Place} (i : FeeInstance hist key r k p r₁ r₂) :
-    i.conclusion = h hist key r k p r₁ r₂ i.rooted i.le₁ i.le₂ i.observed₁ i.observed₂ i.ticks i.slots := rfl
+    i.conclusion = h hist i.covered key r k p r₁ r₂ i.rooted i.le₁ i.le₂ i.observed₁ i.observed₂ i.ticks i.slots := rfl
 
 theorem ledgerTokenInstance_tie (h : v4_ledger_token) {hist : History} {c : Token}
     {p q : hist.Place} {hs : Finset Address} {ps : Finset Pos} (i : LedgerTokenInstance hist c p q hs ps) :
-    i.conclusion = h hist c p q i.rooted i.le i.named i.honest hs ps i.slots := rfl
+    i.conclusion = h hist i.covered c p q i.rooted i.le i.named i.honest hs ps i.slots := rfl
 
 theorem ledgerEtherInstance_tie (h : v4_ledger_ether) {hist : History} {p q : hist.Place}
     {hs : Finset Address} {ps : Finset Pos} (i : LedgerEtherInstance hist p q hs ps) :
-    i.conclusion = h hist p q i.rooted i.le i.named i.ether hs ps i.slots := rfl
+    i.conclusion = h hist i.covered p q i.rooted i.le i.named i.ether hs ps i.slots := rfl
 
 /-! ### The root -/
 
@@ -171,7 +176,7 @@ def rootOf (hist : History) (tp : List (Point × Tag)) (htp : pointsT hist = tp)
             (by rw [hp, hpt]; exact hkept) he hd ho (fun k _ => tload_zero_of_empty ht k)
           if hdir : rootedB ((tp.map Prod.fst)[j]'(hpts ▸ hlt)) = true then
             let entered := match enter f with | .run _ => true | _ => false
-            let kbFork := (hist.blocks[b]?.map (·.fork)) == some f.message.context.block.fork
+            let kbFork := (hist.runs[b]?.map (·.fork)) == some f.message.context.block.fork
             pure ⟨p, byLemma, rooted_of_check hpts p hdir,
               [s!"place {j} of {tp.length}: the exit of the factory's CREATE2 visit, block index {b}",
                s!"caller frame: recipient {caller.node.start.context.recipient.toHex}, path {caller.path}, outer {o.length} (tail {o.tail.length})",
@@ -230,8 +235,8 @@ def honestAt {hist : History} {pts : List Point} (hpts : hist.points = pts) (p q
   else .error "token premise fails"
 
 def etherAt {hist : History} {pts : List Point} (hpts : hist.points = pts) (p : hist.Place) : Except String (PLift (hist.EtherBelowFrom p)) :=
-  if h : ∀ (i : Nat) (hi : i < hist.blocks.length), (pts[p.val]'(hpts ▸ p.isLt)).block ≤ i →
-      totalEther (hist.blocks[i].parent.state) + withdrawalTotal hist.blocks[i].block.withdrawals < 2 ^ 256 then
+  if h : ∀ (i : Nat) (hi : i < hist.runs.length), (pts[p.val]'(hpts ▸ p.isLt)).block ≤ i →
+      totalEther (hist.runs[i].parent.state) + withdrawalTotal hist.runs[i].block.withdrawals < 2 ^ 256 then
     .ok ⟨etherBelow_of hpts p h⟩
   else .error "ether premise fails"
 
@@ -240,6 +245,7 @@ def lePlace {hist : History} {pts : List Point} (_hpts : hist.points = pts) (p q
 
 def tokenInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (rt : RootOut hist) (q : hist.Place) (holder : Address) (position : Pos) :
     Except String (PLift (TokenInstance hist tokenT rt.p q {holder} {position})) := do
+  let ⟨cov⟩ ← covered? hist
   let ⟨le⟩ ← lePlace hpts rt.p q
   let ⟨obs⟩ ← observedAt hpts q
   let ⟨lk⟩ ← lockedAt hpts q
@@ -247,11 +253,12 @@ def tokenInstance {hist : History} {pts : List Point} (hpts : hist.points = pts)
   let ⟨sl⟩ ← slotsAt hpts rt.p q (listedPreList token holder position) _ (mem_listedPreList token holder position)
   if hc : obligations (pts[q.val]'(hpts ▸ q.isLt)).world token {holder} {position} ≤
       tokenT.balance (pts[q.val]'(hpts ▸ q.isLt)).world manager then
-    pure ⟨⟨rt.byLemma, le, obs, lk, hon, sl, by rw [world_eq hpts]; exact hc⟩⟩
+    pure ⟨⟨cov, rt.byLemma, le, obs, lk, hon, sl, by rw [world_eq hpts]; exact hc⟩⟩
   else throw "token conclusion fails"
 
 def etherInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (rt : RootOut hist) (q : hist.Place) (holder : Address) (position : Pos) :
     Except String (PLift (EtherInstance hist rt.p q {holder} {position})) := do
+  let ⟨cov⟩ ← covered? hist
   let ⟨le⟩ ← lePlace hpts rt.p q
   let ⟨obs⟩ ← observedAt hpts q
   let ⟨lk⟩ ← lockedAt hpts q
@@ -259,11 +266,12 @@ def etherInstance {hist : History} {pts : List Point} (hpts : hist.points = pts)
   let ⟨sl⟩ ← slotsAt hpts rt.p q (listedPreList 0 holder position) _ (mem_listedPreList 0 holder position)
   if hc : obligations (pts[q.val]'(hpts ▸ q.isLt)).world 0 {holder} {position} ≤
       etherBalance (pts[q.val]'(hpts ▸ q.isLt)).world then
-    pure ⟨⟨rt.byLemma, le, obs, lk, eth, sl, by rw [world_eq hpts]; exact hc⟩⟩
+    pure ⟨⟨cov, rt.byLemma, le, obs, lk, eth, sl, by rw [world_eq hpts]; exact hc⟩⟩
   else throw "ether conclusion fails"
 
 def feeInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (rt : RootOut hist) (key : PoolKey) (r : TickRange) (i : Side) (r₁ r₂ : hist.Place) :
     Except String (PLift (FeeInstance hist key r i rt.p r₁ r₂)) := do
+  let ⟨cov⟩ ← covered? hist
   let ⟨le₁⟩ ← lePlace hpts rt.p r₁
   let ⟨le₂⟩ ← lePlace hpts r₁ r₂
   let ⟨o₁⟩ ← observedAt hpts r₁
@@ -278,7 +286,7 @@ def feeInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (
       if heq : feeGrowthInside (pts[r₂.val]'(hpts ▸ r₂.isLt)).world key i r =
           feeGrowthInside (pts[r₁.val]'(hpts ▸ r₁.isLt)).world key i r +
             Nat.toU256 ((cs.filter fun c => decide (r.Contains c.tick)).map (·.growth)).sum then
-        pure ⟨⟨rt.byLemma, le₁, le₂, o₁, o₂,
+        pure ⟨⟨cov, rt.byLemma, le₁, le₂, o₁, o₂,
           ticks_of_check hpts key r r₁ r₂ ht, sl,
           ⟨cs, (credits_eq hpts key i rt.p r₁ r₂).trans hcr, by rw [world_eq hpts, world_eq hpts]; exact heq⟩⟩⟩
       else throw "fee equation fails"
@@ -287,24 +295,26 @@ def feeInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (
 
 def ledgerTokenInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (rt : RootOut hist) (q : hist.Place) (holder : Address) (position : Pos) :
     Except String (PLift (LedgerTokenInstance hist tokenT rt.p q {holder} {position})) := do
+  let ⟨cov⟩ ← covered? hist
   let ⟨le⟩ ← lePlace hpts rt.p q
   let ⟨hon⟩ ← honestAt hpts rt.p q
   let ⟨sl⟩ ← slotsAt hpts rt.p q (listedPreList token holder position) _ (mem_listedPreList token holder position)
   if hnm : namedB (pts[q.val]'(hpts ▸ q.isLt)) = true then
     if hc : BackedTokenOn pts tokenT rt.p.val q.val (pts[q.val]'(hpts ▸ q.isLt)).world {holder} {position} then
-      pure ⟨⟨rt.byLemma, le, named_of hpts q hnm, hon, sl,
+      pure ⟨⟨cov, rt.byLemma, le, named_of hpts q hnm, hon, sl,
         backedToken_of hpts tokenT rt.p q {holder} {position} hc⟩⟩
     else throw "token backing fails"
   else throw "not named"
 
 def ledgerEtherInstance {hist : History} {pts : List Point} (hpts : hist.points = pts) (rt : RootOut hist) (q : hist.Place) (holder : Address) (position : Pos) :
     Except String (PLift (LedgerEtherInstance hist rt.p q {holder} {position})) := do
+  let ⟨cov⟩ ← covered? hist
   let ⟨le⟩ ← lePlace hpts rt.p q
   let ⟨eth⟩ ← etherAt hpts rt.p
   let ⟨sl⟩ ← slotsAt hpts rt.p q (listedPreList 0 holder position) _ (mem_listedPreList 0 holder position)
   if hnm : namedB (pts[q.val]'(hpts ▸ q.isLt)) = true then
     if hc : BackedEtherOn pts rt.p.val q.val (pts[q.val]'(hpts ▸ q.isLt)) {holder} {position} then
-      pure ⟨⟨rt.byLemma, le, named_of hpts q hnm, eth, sl,
+      pure ⟨⟨cov, rt.byLemma, le, named_of hpts q hnm, eth, sl,
         backedEther_of hpts rt.p q {holder} {position} hc⟩⟩
     else throw "ether backing fails"
   else throw "not named"
@@ -350,8 +360,8 @@ def isTakeSite (pt : Point) : Bool :=
 
 /-- Whether each transaction root of block index 2 commits. -/
 def swapBlockStatus (hist : History) : List (Option Bool) :=
-  match hist.blocks[2]? with
-  | some kb => kb.run.operationResults.filterMap fun op => match op with
+  match hist.runs[2]? with
+  | some r => r.body.operationResults.filterMap fun op => match op with
     | .transaction run => some (run.message.enteredRoot.map fun r => Frame.settlementCommits r.frame r.outcome)
     | _ => none
   | none => []
@@ -396,10 +406,10 @@ def lines (title : String) (ls : List String) : IO Unit := do
   let pts := tp.map Prod.fst
   have hpts : hist.points = pts := (pointsT_map hist).symm
   let ex {α : Type} (e : Except String α) : IO α := IO.ofExcept (e.mapError IO.userError)
-  lines "history" ([s!"{hist.blocks.length} blocks, {pts.length} points, forks {hist.blocks.map (repr ·.fork |>.pretty)}, covered: yes (decided)"] ++
-    hist.blocks.map fun kb => s!"block {kb.block.header.number}: timestamp {kb.block.header.timestamp}, {kb.block.transactions.length} tx, gas used {kb.block.header.gasUsed}, base fee {kb.block.header.baseFeePerGas.getD 0}, state root {Bytes.toHex kb.block.header.stateRoot.toBytes}")
+  lines "history" ([s!"{hist.runs.length} blocks, {pts.length} points, forks {hist.runs.map (repr ·.fork |>.pretty)}, covered: yes (decided)"] ++
+    hist.runs.map fun kb => s!"block {kb.block.header.number}: timestamp {kb.block.header.timestamp}, {kb.block.transactions.length} tx, gas used {kb.block.header.gasUsed}, base fee {kb.block.header.baseFeePerGas.getD 0}, state root {Bytes.toHex kb.block.header.stateRoot.toBytes}")
   -- the creation transaction, as Jaune reads it
-  let creationGas := (hist.blocks[0]?.map (·.block.header.gasUsed)).getD 0
+  let creationGas := (hist.runs[0]?.map (·.block.header.gasUsed)).getD 0
   lines "creation transaction" [s!"gas used in Jaune {creationGas}, mainnet's receipt {Data.receiptGasUsed} (limit {Data.txGas}); test key's address {testEOA.toHex}"]
   need ((Bytes.keccak (2 :: creationTx.toRlpItem.toBytes)).toNat == Data.txHash) "transaction hash (Jaune's encoding) = mainnet's 0x747e…8528"
   need (recoverSender 1 creationTx == .ok deployer) "sender recovered by Jaune = 0x6b93…82c1"
@@ -410,7 +420,7 @@ def lines (title : String) (ls : List String) : IO Unit := do
   need (factoryRuntime.size == 2668 && Bytes.sha256 factoryRuntime.toList == 0x08f13092761361388c8c3cfea5e407a95d34e40f78a6ae73b36ddfdfec692fb3)
     "factory runtime = w1b's record (2,668 bytes, SHA-256 08f13092…2fb3)"
   -- the use transactions' signatures, for the offline cross-check
-  for kb in hist.blocks.drop 1 do
+  for kb in hist.runs.drop 1 do
     for t in kb.block.transactions do
       match t with
       | .inl bs => match decodeTransaction (initBlockContext kb.fork kb.parent kb.block.header).rules (.inl bs) with
@@ -456,7 +466,7 @@ def lines (title : String) (ls : List String) : IO Unit := do
       s!"span preimages hashed by the manager in [p, q]: {(spanPreOn manager pts rt.p.val q.val).length} ({(spanPreOn manager pts rt.p.val q.val).dedup.length} distinct), table {(wordTable (spanPreOn manager pts rt.p.val q.val ++ listedPreList token router posW ++ constantPres)).length} words"]
     let _ ← ex (etherInstance hpts rt q router posW)
     lines s!"v4_solvent_ether at {q.val}: every premise and the conclusion hold" [termsAt w 0,
-      s!"ether in existence per block (parent tip): {hist.blocks.map fun kb => totalEther kb.parent.state}"]
+      s!"ether in existence per block (parent tip): {hist.runs.map fun kb => totalEther kb.parent.state}"]
     if claim w 0 posW = 0 ∨ claim w token posW = 0 ∨ claimBalance w 0 router = 0 ∨ claimBalance w token router = 0 then
       throw (IO.userError "a claim is not positive")
   need (decide (0 < protocolFeesAccrued (pts[qTip.val]'(hpts ▸ qTip.isLt)).world 0)) "protocol fees accrued in ether at the last tip are positive"
@@ -540,7 +550,7 @@ def lines (title : String) (ls : List String) : IO Unit := do
   let trB ← IO.ofExcept (burnedHistory?.mapError IO.userError)
   let ptsB := trB.points
   let wB := ((ptsB.getLast?.map (·.world)).getD (stateWorld .empty))
-  lines "control: the position burned in a fourth block" [s!"{trB.blocks.length} blocks; at the last tip: " ++ termsAt wB 0, termsAt wB token]
+  lines "control: the position burned in a fourth block" [s!"{trB.runs.length} blocks; at the last tip: " ++ termsAt wB 0, termsAt wB token]
   if claim wB 0 posW != 0 || claim wB token posW != 0 then throw (IO.userError "control: burn")
   -- control: the lying token
   let trL ← IO.ofExcept (lyingHistory?.mapError IO.userError)
@@ -567,7 +577,7 @@ def lines (title : String) (ls : List String) : IO Unit := do
           decide (rtL.p.val ≤ e.site) && decide (IsBalanceQuery manager token e.siteCtx e.sp)).map fun e =>
         s!"balance query sited at {e.site}: decoded answer {decodedWord? e.sp.result}, the reader's balance in the entered world {bal e.sp.child.enteredWorld}"
     | none => []
-  lines "control: a token that lies in balanceOf" ([s!"{trL.blocks.length} blocks built; token premise over (p, last tip]: {b2s honest}; first failing arrival at place {badAt.map (·.2)}"] ++ detail)
+  lines "control: a token that lies in balanceOf" ([s!"{trL.runs.length} blocks built; token premise over (p, last tip]: {b2s honest}; first failing arrival at place {badAt.map (·.2)}"] ++ detail)
   if honest then throw (IO.userError "control: lying token")
   IO.println s!"== all checked in {(← IO.monoMsNow) - t0} ms"
 

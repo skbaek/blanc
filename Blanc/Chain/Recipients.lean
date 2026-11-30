@@ -107,7 +107,8 @@ def VisitsRecipientStatement : Prop :=
 
 /-- **At top level**, every root of a kept block starts as `RecipientOK` asks. -/
 def RootsRecipientStatement : Prop :=
-  ∀ (kb : KeptBlock) (root : Root), root ∈ kb.run.roots → RecipientOK root.running
+  ∀ {cfg : ChainConfig} (r : Block.Run cfg) (root : Root),
+    root ∈ r.body.roots → RecipientOK root.running
 
 /-- **In a history**, every visit's frame start satisfies `RecipientOK`. -/
 def HistoryRecipientsStatement : Prop :=

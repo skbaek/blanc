@@ -106,7 +106,8 @@ def VisitsStaticOKStatement : Prop :=
 
 /-- **(a) at top level.** No root of a kept block is static. -/
 def RootsDynamicStatement : Prop :=
-  ∀ (kb : KeptBlock) (root : Root), root ∈ kb.run.roots → root.running.context.isStatic = false
+  ∀ {cfg : ChainConfig} (r : Block.Run cfg) (root : Root),
+    root ∈ r.body.roots → root.running.context.isStatic = false
 
 /-- **(a) in a history.** Every visit of a history satisfies `StaticOK`: when its frame is static,
 its recipient is protected or its code is empty. -/
@@ -909,8 +910,8 @@ theorem stepRun_root_dynamic {block : BlockContext} {q : Jaune.Body.Prefix} {op 
 
 /-- **(a) at top level.** -/
 theorem roots_dynamic : RootsDynamicStatement := by
-  intro kb root hmem
-  have hex := kb.executed
+  intro _ kb root hmem
+  have hex := kb.run_eq
   unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex

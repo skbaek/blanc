@@ -51,8 +51,8 @@ private theorem body_depth {hist : History} (j : hist.Place) (tok : Address) (ba
 
 /-- An outermost finishing frame entered locked. At a nested entry, its actual incoming call
 stays on the stack through the finishing visit, with every site in its suffix outside the manager. -/
-theorem outer_finishing_entry_locked {hist : History} {p a entry : hist.Place} {F v : Frame.Run.Visit}
-    {tok : Address} {bal : World → Nat} {k d : Nat}
+theorem outer_finishing_entry_locked {hist : History} (hcov : hist.Covered) {p a entry : hist.Place}
+    {F v : Frame.Run.Visit} {tok : Address} {bal : World → Nat} {k d : Nat}
     (rooted : ManagerRooted hist p) (hpage : p ≤ entry) (hentry : (hist.pt entry).visit = some F)
     (hs : F.frameStart = true) (run : RunsAs manager F.node.start.context = true)
     (hv : (hist.pt a).visit = some v) (ha : entry.val + d = a.val)
@@ -61,7 +61,7 @@ theorem outer_finishing_entry_locked {hist : History} {p a entry : hist.Place} {
     (finished : IsFinishNode v.node = true) (outer : ∀ ctx ∈ F.enclosing, RunsAs manager ctx = false)
     (locks : StackLocks hist tok bal p a) : Locked F.node.start.state.world := by
   rcases frame_entry_site hentry hs with direct | ⟨j, w, sp, adj, hw, hsp, hmode, hent, henc⟩
-  · exact topLevel_entry_locked hentry hs direct
+  · exact topLevel_entry_locked hcov hentry hs direct
   have hpa : p < entry := by
     refine lt_of_le_of_ne hpage ?_
     intro equal
@@ -148,9 +148,9 @@ theorem outer_finishing_entry_locked {hist : History} {p a entry : hist.Place} {
   exact hlocked
 
 /-- Apply `FinishLocked` at the actual last visit of an outermost manager frame. -/
-theorem outer_finishing_visit_locked_of_history {hist : History} {p a : hist.Place} {v : Frame.Run.Visit}
-    {tok : Address} {bal : World → Nat} (rooted : ManagerRooted hist p) (hpa : p ≤ a)
-    (hv : (hist.pt a).visit = some v) (ha : (hist.pt a).kept = true)
+theorem outer_finishing_visit_locked_of_history {hist : History} (hcov : hist.Covered) {p a : hist.Place}
+    {v : Frame.Run.Visit} {tok : Address} {bal : World → Nat} (rooted : ManagerRooted hist p)
+    (hpa : p ≤ a) (hv : (hist.pt a).visit = some v) (ha : (hist.pt a).kept = true)
     (run : RunsAs manager v.node.start.context = true) (finish : IsFinishNode v.node = true)
     (outer : ∀ ctx ∈ v.enclosing, RunsAs manager ctx = false) (locks : StackLocks hist tok bal p a)
     (rule : HistoryFinishLocked) : Locked (hist.world a) := by
@@ -166,8 +166,8 @@ theorem outer_finishing_visit_locked_of_history {hist : History} {p a : hist.Pla
   have houter : ∀ ctx ∈ F.enclosing, RunsAs manager ctx = false := by
     rw [← (show v.enclosing = F.enclosing from cover)]
     exact outer
-  have hlocked := outer_finishing_entry_locked rooted hpe hentry hstart hrun hv atA hk hd sameVisit
+  have hlocked := outer_finishing_entry_locked hcov rooted hpe hentry hstart hrun hv atA hk hd sameVisit
     finish houter locks
-  exact locked_finishing_visit_of_history rooted hpe hentry hstart hrun hk' hv hk finish hlocked rule
+  exact locked_finishing_visit_of_history hcov rooted hpe hentry hstart hrun hk' hv hk finish hlocked rule
 
 end Blanc.V4.Proof

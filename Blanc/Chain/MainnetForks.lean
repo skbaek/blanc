@@ -49,37 +49,29 @@ theorem mainnet_forkAt_mem_forks {n t : Nat} {f : Fork} (ht : mainnetCancunTimes
     rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl <;> decide
 
-/-- In a kept history every block runs under the fork its configuration computes. -/
-theorem IsHistory.forkAt_of_mem {cfg : ChainConfig} {start now : BlockChain}
-    {blocks : List KeptBlock} (h : IsHistory cfg start blocks now) :
-    ∀ kb ∈ blocks, cfg.forkAt kb.block.header.number kb.block.header.timestamp = .ok kb.fork := by
-  induction h with
-  | refl => exact fun _ hm => absurd hm List.not_mem_nil
-  | @step blocks last _ checked ih =>
-    intro kb hkb
-    rcases List.mem_append.mp hkb with hm | hm
-    · exact ih kb hm
-    · rw [List.mem_singleton.mp hm]
-      exact checked.forkAt
+/-- In a run history every block runs under the fork its configuration computes. -/
+theorem Block.Run.forkAt_of_mem {cfg : ChainConfig} {runs : List (Block.Run cfg)} :
+    ∀ r ∈ runs, cfg.forkAt r.block.header.number r.block.header.timestamp = .ok r.fork :=
+  fun r _ => r.forkAt_eq
 
-/-- **A kept history of mainnet's blocks from the Cancun era on is covered**, whatever fork
+/-- **A history of mainnet's blocks from the Cancun era on is covered**, whatever fork
 boundaries it crosses. -/
-theorem mainnet_covered {start now : BlockChain} {blocks : List KeptBlock}
-    (h : IsHistory mainnetChainConfig start blocks now)
-    (hts : ∀ kb ∈ blocks, mainnetCancunTimestamp ≤ kb.block.header.timestamp) :
-    ∀ kb ∈ blocks, kb.fork ∈ forks :=
-  fun kb hkb => mainnet_forkAt_mem_forks (hts kb hkb) (IsHistory.forkAt_of_mem h kb hkb)
+theorem mainnet_covered (hist : History) (hcfg : hist.cfg = mainnetChainConfig)
+    (hts : ∀ r ∈ hist.runs, mainnetCancunTimestamp ≤ r.block.header.timestamp) :
+    hist.Covered := by
+  intro r hr
+  obtain ⟨cfg, start, runs, now, isH⟩ := hist
+  dsimp only at hcfg hr
+  cases hcfg
+  exact mainnet_forkAt_mem_forks (hts r hr) r.forkAt_eq
 
-/-- The history of a kept run of mainnet's blocks from the Cancun era on. -/
-def History.ofMainnet {start now : BlockChain} {blocks : List KeptBlock}
-    (h : IsHistory mainnetChainConfig start blocks now)
-    (hts : ∀ kb ∈ blocks, mainnetCancunTimestamp ≤ kb.block.header.timestamp) : History where
-  cfg := mainnetChainConfig
-  start := start
-  blocks := blocks
-  now := now
-  kept := h
-  covered := mainnet_covered h hts
+/-- The history of a run of mainnet's blocks from the Cancun era on, with its coverage proof. -/
+def History.ofMainnet {start now : BlockChain} {runs : List (Block.Run mainnetChainConfig)}
+    (h : IsHistory mainnetChainConfig start runs now)
+    (hts : ∀ r ∈ runs, mainnetCancunTimestamp ≤ r.block.header.timestamp) :
+    { hist : History // hist.Covered } :=
+  let hist : History := ⟨mainnetChainConfig, start, runs, now, h⟩
+  ⟨hist, mainnet_covered hist rfl hts⟩
 
 /-- **The crossings**: under mainnet's configuration the last second of each era of `forks` runs
 that era's fork and the next second the next one's. Together with `mainnet_covered`, a history may

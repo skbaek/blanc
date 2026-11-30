@@ -39,13 +39,11 @@ def createdState : State := (Std.TreeMap.empty : State).insert manager createdAc
 def createdChain : BlockChain := ⟨[], createdState, 1⟩
 
 /-- The history of no blocks from that chain, under mainnet's configuration. -/
-def createdHistory : History where
-  cfg := mainnetChainConfig
-  start := createdChain
-  blocks := []
-  now := createdChain
-  kept := .refl
-  covered := by simp only [List.not_mem_nil, IsEmpty.forall_iff, implies_true]
+def createdHistory : History := History.empty mainnetChainConfig createdChain
+
+theorem createdHistory_covered : createdHistory.Covered := by
+  intro r hr
+  cases hr
 
 /-- Its one place, the tip. -/
 def createdPlace : createdHistory.Place := ⟨0, by simp only [History.points, List.length_cons,

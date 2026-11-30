@@ -66,7 +66,7 @@ private theorem manager_spine_named_inside {hist : History} {entry j : hist.Plac
 
 /-- An ordinary solvency boundary lies outside every strict manager segment relevant to fees. -/
 theorem ordinary_boundary_outside {hist : History} {p j : hist.Place}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hbd : Boundary hist p j) :
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hbd : Boundary hist p j) :
     ¬ InManagerSegment hist p j.val := by
   rcases hbd with rfl | ⟨_, hnamed⟩ | hobs
   · rintro ⟨entry, v, hpe, hv, hs, hk, hc, hruns, i, k, d, hi, hend, hpos, hlo, hhi⟩
@@ -75,7 +75,7 @@ theorem ordinary_boundary_outside {hist : History} {p j : hist.Place}
     obtain ⟨_, _, d₀, hd₀, hendPos, _⟩ := segment_bridge hist entry v hv hs i k hi hend
     rw [hendPos, Option.some.injEq] at hpos
     rw [← hpos, ← Nat.add_assoc] at hhi
-    obtain ⟨hm, _, _⟩ := hyps.frames hist p entry.val v hr
+    obtain ⟨hm, _, _⟩ := hyps.frames hist hcov p entry.val v hr
       ⟨hpe, hist.pt entry, getElem?_pt hist entry, hv, hs, hk, hc, hruns⟩
     exact manager_spine_named_inside hm hv hs hi hend hd₀ hlo hhi hnamed
   · exact observed_outside_segment hobs
@@ -228,7 +228,7 @@ theorem inside_segment_of_kept_not_boundary {hist : History} {p j : hist.Place}
 /-- At or after the root, the fee boundary test removes an ordinary boundary exactly when
 some indexed entry contributes an outcome other than the empty credit list there. -/
 theorem feeBoundary_iff_ordinary {hist : History} {p j : hist.Place} {key : PoolKey} {side : Side}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hp : p ≤ j) :
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hp : p ≤ j) :
     FeeBoundary hist key side p.val j.val ↔ Boundary hist p j ∧
       ∀ k pt, hist.points[k]? = some pt → p.val ≤ k → updOf hist.points k pt = some j.val →
         frameCredits hist.points key side k pt = .ok [] := by
@@ -240,7 +240,7 @@ theorem feeBoundary_iff_ordinary {hist : History} {p j : hist.Place} {key : Pool
     have hkeep := h.2.1 (hist.pt j) (getElem?_pt hist j)
     exact h.2.2.1 (inside_segment_of_kept_not_boundary hr hp hkeep hb)
   · intro ⟨hb, hc⟩
-    refine ⟨j.isLt, ?_, ordinary_boundary_outside hyps hr hb, hc⟩
+    refine ⟨j.isLt, ?_, ordinary_boundary_outside hyps hr hcov hb, hc⟩
     intro pt hpt
     rw [getElem?_pt hist j, Option.some.injEq] at hpt
     exact hpt ▸ boundary_kept hr hb
@@ -248,14 +248,14 @@ theorem feeBoundary_iff_ordinary {hist : History} {p j : hist.Place} {key : Pool
 /-- An ordinary boundary skipped by the fee partition has a particular updating entry with
 a credit outcome that isn't empty. -/
 theorem update_of_skipped_ordinary_boundary {hist : History} {p q : hist.Place} {key : PoolKey} {side : Side}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hpq : p ≤ q) (hb : Boundary hist p q)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hpq : p ≤ q) (hb : Boundary hist p q)
     (hskip : ¬ FeeBoundary hist key side p.val q.val) :
     ∃ entry : hist.Place, p ≤ entry ∧ updOf hist.points entry.val (hist.pt entry) = some q.val ∧
       frameCredits hist.points key side entry.val (hist.pt entry) ≠ .ok [] := by
   classical
   by_contra hno
   apply hskip
-  apply (feeBoundary_iff_ordinary hyps hr hpq).mpr
+  apply (feeBoundary_iff_ordinary hyps hr hcov hpq).mpr
   refine ⟨hb, fun j pt hpt hp hu => ?_⟩
   let entry : hist.Place := ⟨j, (List.getElem?_eq_some_iff.mp hpt).1⟩
   have eq := pt_of_getElem? hpt entry.isLt

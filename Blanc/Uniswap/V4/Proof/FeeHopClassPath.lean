@@ -30,7 +30,7 @@ theorem ordinary_cuts_cover {hist : History} {p a b : hist.Place}
 /-- Between consecutive fee cuts, every intermediate ordinary boundary is the update of exactly
 one eligible entry. The ordinary edges themselves form a path up to the next fee cut. -/
 theorem fee_hop_ordinary_path {hist : History} {p a b : hist.Place} {key : PoolKey} {side : Side}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hpa : p ≤ a) (hab : a < b)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hpa : p ≤ a) (hab : a < b)
     (ha : FeeBoundary hist key side p.val a.val) (hb : FeeBoundary hist key side p.val b.val)
     (hno : ∀ s, a.val < s → s < b.val → ¬ FeeBoundary hist key side p.val s) :
     Boundary hist p a ∧ Boundary hist p b ∧
@@ -39,12 +39,12 @@ theorem fee_hop_ordinary_path {hist : History} {p a b : hist.Place} {key : PoolK
         ∃! entry : hist.Place,
           p ≤ entry ∧ updOf hist.points entry.val (hist.pt entry) = some q.val ∧
           frameCredits hist.points key side entry.val (hist.pt entry) ≠ .ok [] := by
-  have hba := ((feeBoundary_iff_ordinary hyps hr hpa).mp ha).1
-  have hbb := ((feeBoundary_iff_ordinary hyps hr (le_trans hpa hab.le)).mp hb).1
+  have hba := ((feeBoundary_iff_ordinary hyps hr hcov hpa).mp ha).1
+  have hbb := ((feeBoundary_iff_ordinary hyps hr hcov (le_trans hpa hab.le)).mp hb).1
   refine ⟨hba, hbb, ordinary_cuts_cover hab.le hbb, fun q haq hqb hqd => ?_⟩
-  obtain ⟨entry, hp, hu, hc⟩ := update_of_skipped_ordinary_boundary hyps hr
+  obtain ⟨entry, hp, hu, hc⟩ := update_of_skipped_ordinary_boundary hyps hr hcov
     (le_trans hpa haq.le) hqd (hno q.val haq hqb)
   refine ⟨entry, ⟨hp, hu, hc⟩, fun other h => ?_⟩
-  exact fee_credit_entry_unique hyps hr h.1 hp h.2.1 hu h.2.2 hc
+  exact fee_credit_entry_unique hyps hr hcov h.1 hp h.2.1 hu h.2.2 hc
 
 end Blanc.V4.Proof

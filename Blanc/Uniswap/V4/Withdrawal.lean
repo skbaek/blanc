@@ -518,10 +518,10 @@ system calls and first transactions have run from the history's last state. -/
 structure Lp.Ahead (hist : History) where
   block : BlockContext
   fork_mem : block.fork ∈ forks
-  pre : BodyPhase
+  pre : Body.Phase
   preRan : PreRoots block hist.now.state pre
   earlier : List Jaune.Transaction
-  txs : BodyPhase
+  txs : Body.Phase
   txsRan : txs.Ran block pre.final (Jaune.Body.transactionOperations earlier)
 
 /-- The state where the next transaction of the block in progress starts. -/
@@ -529,7 +529,7 @@ def Lp.Ahead.state {hist : History} (h : Lp.Ahead hist) : State := h.txs.final.s
 
 /-- The points of the block in progress so far. -/
 def Lp.Ahead.points {hist : History} (h : Lp.Ahead hist) : List Point :=
-  opsPoints hist.blocks.length hist.now.state (h.pre.records ++ h.txs.records)
+  opsPoints hist.runs.length hist.now.state (h.pre.records ++ h.txs.records)
 
 /-- A fee-market (EIP-1559) transaction. -/
 def Lp.FeeMarket (tx : Jaune.Transaction) : Prop :=
@@ -564,7 +564,7 @@ def v4_withdraws_tx_with (G : Lp.GasFigure) (atReturn : Bool) : Prop :=
       Lp.withdrawDepth d ds ≤ 1024 →
       ∃ run bout, Transaction.run h.block h.state h.txs.final.toBlockOutput tx h.earlier.length = .ok (run, bout) ∧
         ∃ root, run.message.enteredRoot = some root ∧
-          let span := hist.points ++ h.points ++ txPoints hist.blocks.length run
+          let span := hist.points ++ h.points ++ txPoints hist.runs.length run
           (∀ i, Lp.currency (stateWorld h.state) t i ≠ 0 → Lp.HonestAlong manager (R i) span p.val) →
           Lp.Apart (stateWorld h.state) t a span p.val →
           (∀ c ∈ root.run.calls, Lp.Asks R (stateWorld h.state) t r g d gs ds root c) →

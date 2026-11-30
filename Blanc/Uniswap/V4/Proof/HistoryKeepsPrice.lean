@@ -157,7 +157,8 @@ private theorem undo_price {hist : History} {p a b : hist.Place} {L : Finset Byt
     exact PriceKeptTo.of_sload (wordsEq_of_accounts ht (hacc manager).1).1
 
 /-- **The joint step**: the ghost invariant and the price relation across one boundary step. -/
-private theorem priceInv_step (hrules : SegmentRulesDone) {hist : History} {p q a b : hist.Place}
+private theorem priceInv_step (hrules : SegmentRulesDone) {hist : History} (hcov : hist.Covered)
+    {p q a b : hist.Place}
     {L : Finset Bytes} (rooted : ManagerRooted hist p) (hap : HashesApart hist p q L) (hpa : p ≤ a)
     (bound : Boundary hist p a) (next : NextBoundary hist p a b) (hbq : b ≤ q)
     (inv : PriceInv hist p L a) : PriceInv hist p L b := by
@@ -168,15 +169,15 @@ private theorem priceInv_step (hrules : SegmentRulesDone) {hist : History} {p q 
       (undo_price rooted hpa bound next restored)
   | false =>
     by_cases same : SameManagerFrame hist a b
-    · obtain ⟨entry, v, prev, n, m, located⟩ := segLink_of_same_manager rooted hpa bound next restored same
+    · obtain ⟨entry, v, prev, n, m, located⟩ := segLink_of_same_manager hcov rooted hpa bound next restored same
         (Owed.manager_frames hwalk.1) hwalk.2.1 hwalk.2.2
-      obtain ⟨hframe, hfin, hstatic, hsize⟩ := located.frameFacts rooted hwalk.1
+      obtain ⟨hframe, hfin, hstatic, hsize⟩ := located.frameFacts hcov rooted hwalk.1
       have keepPrice := located.priorKeepsPrice_of_inv hap hbq inv
       have starts := located.priorStartsRelated_of_inv hap hbq bound inv
       have recipients := history_recipients hist entry v located.entryVisit
-      have codeB := Owed.manager_stored_code_statement hist p b rooted (le_trans hpa located.link.le)
+      have codeB := Owed.manager_stored_code_statement hist hcov p b rooted (le_trans hpa located.link.le)
       have ghost := segment_ghost hrules hframe hfin hstatic hsize located.start located.finish rooted hpa hbq hap
-        located.link located.priorSpineHashes (located.priorCallsKeepUnlocked rooted hap hbq) keepPrice
+        located.link located.priorSpineHashes (located.priorCallsKeepUnlocked hcov rooted hap hbq) keepPrice
         starts recipients inv.ghost codeB
       obtain ⟨G, hrel⟩ := inv.ghost.ghost
       obtain ⟨hpS, hfS, -, -⟩ := located.link.antecedents rooted hpa hbq hap inv.ghost.kept
@@ -185,14 +186,14 @@ private theorem priceInv_step (hrules : SegmentRulesDone) {hist : History} {p q 
       have parseS := (located.link.parseInputs hbq hap inv.ghost.origins).1
       have hrelA : RelOn (seeded hist p L a) (nodeWorldN n) G := by rw [← located.link.worldA]; exact hrel
       obtain ⟨_, _, eff⟩ := hrules v.node (seeded hist p L a) prev n m G hframe hfin hstatic hsize located.start
-        located.finish (PriorFrameHashes.prepend (F := v.node) (n := n) located.priorSpineHashes _) (located.priorCallsKeepUnlocked rooted hap hbq)
+        located.finish (PriorFrameHashes.prepend (F := v.node) (n := n) located.priorSpineHashes _) (located.priorCallsKeepUnlocked hcov rooted hap hbq)
         keepPrice starts recipients codeN hpS hfS parseS hrelA
       refine inv.step next ghost (fun key hk hne => ?_)
       rw [located.link.worldB]
       rw [located.link.worldA] at hne
       exact eff.priceKept key hk hne
     · have cfg : OtherConfig hist p a b :=
-        ⟨rooted, hpa, bound, next_boundary_succ rooted next restored same, restored, same⟩
+        ⟨hcov, rooted, hpa, bound, next_boundary_succ rooted next restored same, restored, same⟩
       have hab := le_of_lt next.1
       rcases nextWorlds_history hist p a b cfg inv.ghost.code with ⟨hw, hc⟩ | ⟨_, _, hs, ht, hc⟩
       · exact inv.step next (stepNext_ghost rooted hpa hab hbq hap inv.ghost hw hc)
@@ -201,7 +202,8 @@ private theorem priceInv_step (hrules : SegmentRulesDone) {hist : History} {p q 
           (parseZero_seeded hab hbq hap inv.ghost.origins) inv.ghost hs ht hc) (PriceKeptTo.of_sload hs)
 
 /-- **The price relation at every boundary**, with the ghost invariant, from the segment rules. -/
-theorem priceInv_of_rules (hrules : SegmentRulesDone) {hist : History} {p q : hist.Place}
+theorem priceInv_of_rules (hrules : SegmentRulesDone) {hist : History} (hcov : hist.Covered)
+    {p q : hist.Place}
     {L : Finset Bytes} (rooted : ManagerRooted hist p) (hap : HashesApart hist p q L) :
     ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → PriceInv hist p L b := by
   have base : PriceInv hist p L p := by
@@ -212,12 +214,12 @@ theorem priceInv_of_rules (hrules : SegmentRulesDone) {hist : History} {p q : hi
     obtain rfl := le_antisymm ht't hpt'
     exact PriceKeptTo.refl _ _ _ _
   exact boundary_induction (q := q) _ base fun a b hpa had hnext hbq ha =>
-    priceInv_step hrules rooted hap hpa had hnext hbq ha
+    priceInv_step hrules hcov rooted hap hpa had hnext hbq ha
 
 /-- **`PriorKeepsPriceStatement` from the segment rules.** -/
 theorem priorKeepsPrice_of_rules (hrules : SegmentRulesDone) : PriorKeepsPriceStatement := by
-  intro hist p q a b entry L v prev n m seg rooted hap hbq hba hpa
-  have inv := priceInv_of_rules hrules rooted hap a hpa (le_trans seg.link.le hbq) hba
+  intro hist hcov p q a b entry L v prev n m seg rooted hap hbq hba hpa
+  have inv := priceInv_of_rules hrules hcov rooted hap a hpa (le_trans seg.link.le hbq) hba
   exact ⟨seg.priorKeepsPrice_of_inv hap hbq inv, seg.priorStartsRelated_of_inv hap hbq hba inv⟩
 
 end Blanc.V4.Proof

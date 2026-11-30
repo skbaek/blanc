@@ -21,7 +21,7 @@ the deployed code:
 
 namespace Blanc.V4.Proof
 
-open Blanc.Chain Blanc.V4
+open Jaune Blanc.Chain Blanc.V4
 
 /-- The manager's call obligations on every span from its root. -/
 def v4_manager_calls : Prop :=

@@ -173,10 +173,10 @@ theorem feeHistory_of_hops (hobs : FeeObservedBoundaryStatement) (hhop : FeeHopS
     FeeHistoryStatement := by
   intro hswap hdon hgrowth hmf hsize hghost hun hko hnc hnf
   have hyps : FeeHyps := ⟨hswap, hdon, hgrowth, hmf, hsize, hghost, hun, hko, hnc, hnf⟩
-  intro hist key r side p r₁ r₂ hroot hp h12 ho₁ ho₂ hticks happ
-  have hP : FeePremises hist key r p r₁ r₂ := ⟨hroot, hp, h12, ho₁, ho₂, hticks, happ⟩
-  have hb₁ := hobs hyps hist key side p r₁ hroot hp ho₁
-  have hb₂ := hobs hyps hist key side p r₂ hroot (le_trans hp h12) ho₂
+  intro hist hcov key r side p r₁ r₂ hroot hp h12 ho₁ ho₂ hticks happ
+  have hP : FeePremises hist key r p r₁ r₂ := ⟨hcov, hroot, hp, h12, ho₁, ho₂, hticks, happ⟩
+  have hb₁ := hobs hyps hist hcov key side p r₁ hroot hp ho₁
+  have hb₂ := hobs hyps hist hcov key side p r₂ hroot (le_trans hp h12) ho₂
   obtain ⟨-, hok, hg⟩ := telescope hyps hhop hP hb₂ _ r₁.val rfl (Nat.le_refl _) h12 hb₁
   -- the frozen list of credits
   let F : List (Point × Nat) := (hist.points.zipIdx).filter fun x =>

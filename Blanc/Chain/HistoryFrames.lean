@@ -101,26 +101,38 @@ private theorem visitsFrom_opsPoints (b : Nat) (roots : List Root)
     | depositRequests | buildAccessList | checkAccessListLimit =>
       exact visitsFrom_empty fun _ h => nomatch h
 
+end Blanc.Chain
+
+namespace Jaune
+
+open Blanc.Chain
+
 /-- A visit at a history place belongs to a root of an accepted block in that history. -/
 theorem History.visit_mem_roots (hist : History) {j : hist.Place} {v : Frame.Run.Visit}
     (hv : (hist.pt j).visit = some v) :
-    ∃ kb ∈ hist.blocks, ∃ root ∈ kb.run.roots, v ∈ root.run.visits := by
+    ∃ r ∈ hist.runs, ∃ root ∈ r.body.roots, v ∈ root.run.visits := by
   have hp : hist.pt j ∈ hist.points := List.get_mem _ _
   unfold History.points at hp
   rcases List.mem_cons.mp hp with htip | hp
   · rw [htip] at hv
     cases hv
-  obtain ⟨⟨kb, b⟩, hkb, hp⟩ := List.mem_flatMap.mp hp
-  have hop := visitsFrom_opsPoints b kb.run.roots kb.run.operationResults kb.parent.state
+  obtain ⟨⟨r, b⟩, hkb, hp⟩ := List.mem_flatMap.mp hp
+  have hop := visitsFrom_opsPoints b r.body.roots r.body.operationResults r.parent.state
     (fun op hm root hr => List.mem_filterMap.mpr ⟨op, hm, hr⟩)
-  have ht : VisitsFrom kb.run.roots [tipPoint (b + 1) kb.post.state] :=
+  have ht : VisitsFrom r.body.roots [tipPoint (b + 1) r.post.state] :=
     visitsFrom_empty fun _ hm => List.mem_singleton.mp hm ▸ rfl
-  have hblock : kb ∈ hist.blocks := by
-    have hm : kb ∈ (hist.blocks.zipIdx).map Prod.fst :=
-      List.mem_map.mpr ⟨(kb, b), hkb, rfl⟩
+  have hrun : r ∈ hist.runs := by
+    have hm : r ∈ (hist.runs.zipIdx).map Prod.fst :=
+      List.mem_map.mpr ⟨(r, b), hkb, rfl⟩
     rw [List.zipIdx_map_fst] at hm
     exact hm
-  exact ⟨kb, hblock, visitsFrom_append hop ht _ hp _ hv⟩
+  exact ⟨r, hrun, visitsFrom_append hop ht _ hp _ hv⟩
+
+end Jaune
+
+namespace Blanc.Chain
+
+open Jaune
 
 private theorem prepare_block {input : TopLevel.Input} {message : Message} {checkpoint : Frame.State}
     {refund : Nat} (hn : input.message.context.block.rules.stateGas = none)
@@ -185,9 +197,10 @@ private theorem topLevel_root_block {input : TopLevel.Input} {run : TopLevel.Res
           rw [hctx]
           exact hb
 
-private theorem root_noStateGas {kb : KeptBlock} {root : Root} (hr : root ∈ kb.run.roots)
-    (hf : kb.fork ∈ forks) : root.running.context.block.rules.stateGas = none := by
-  have hex := kb.executed
+private theorem root_noStateGas {cfg : ChainConfig} {r : Block.Run cfg} {root : Root}
+    (hr : root ∈ r.body.roots) (hf : r.fork ∈ forks) :
+    root.running.context.block.rules.stateGas = none := by
+  have hex := r.run_eq
   unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, _, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
@@ -196,27 +209,40 @@ private theorem root_noStateGas {kb : KeptBlock} {root : Root} (hr : root ∈ kb
   obtain ⟨rec, hrec, hentry⟩ := List.mem_filterMap.mp hr
   obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec
   obtain ⟨input, run, hrun, hroot, hb⟩ := stepRun_root_with_block hstep hentry
-  have hnone : (initBlockContext kb.fork kb.parent kb.block.header).rules.stateGas = none := by
+  have hnone : (initBlockContext r.fork r.parent r.block.header).rules.stateGas = none := by
     simp only [forks, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with hf | hf | hf | hf | hf <;> rw [hf] <;> rfl
   exact (congrArg (fun b : BlockContext => b.rules.stateGas)
     ((topLevel_root_block (hb ▸ hnone) hrun hroot).trans hb)).trans hnone
 
+end Blanc.Chain
+
+namespace Jaune
+
+open Blanc.Chain
+
 /-- Every actual visit uses its root's covered fork, which has no state gas. -/
-theorem History.visit_noStateGas (hist : History) {j : hist.Place} {v : Frame.Run.Visit}
-    (hv : (hist.pt j).visit = some v) : v.node.start.context.block.rules.stateGas = none := by
-  obtain ⟨kb, hkb, root, hr, hvisit⟩ := hist.visit_mem_roots hv
+theorem History.visit_noStateGas (hist : History) (hcov : hist.Covered) {j : hist.Place}
+    {v : Frame.Run.Visit} (hv : (hist.pt j).visit = some v) :
+    v.node.start.context.block.rules.stateGas = none := by
+  obtain ⟨r, hr, root, hroot, hvisit⟩ := hist.visit_mem_roots hv
   rw [Frame.Run.visits_block root.run hvisit]
-  exact root_noStateGas hr (hist.covered kb hkb)
+  exact root_noStateGas hroot (hcov r hr)
 
 /-- A frame-start place names a frame of an accepted root and uses a covered fork without state gas. -/
-theorem History.frame_start_mem_roots (hist : History) {j : hist.Place} {v : Frame.Run.Visit}
-    (hv : (hist.pt j).visit = some v) (hstart : v.frameStart = true) :
-    ∃ kb ∈ hist.blocks, ∃ root ∈ kb.run.roots, v.node ∈ root.run.frames ∧
+theorem History.frame_start_mem_roots (hist : History) (hcov : hist.Covered) {j : hist.Place}
+    {v : Frame.Run.Visit} (hv : (hist.pt j).visit = some v) (hstart : v.frameStart = true) :
+    ∃ r ∈ hist.runs, ∃ root ∈ r.body.roots, v.node ∈ root.run.frames ∧
       v.node.start.context.block.rules.stateGas = none := by
-  obtain ⟨kb, hkb, root, hr, hvisit⟩ := hist.visit_mem_roots hv
-  exact ⟨kb, hkb, root, hr, List.mem_map.mpr ⟨v, List.mem_filter.mpr ⟨hvisit, hstart⟩, rfl⟩,
-    hist.visit_noStateGas hv⟩
+  obtain ⟨r, hr, root, hroot, hvisit⟩ := hist.visit_mem_roots hv
+  exact ⟨r, hr, root, hroot, List.mem_map.mpr ⟨v, List.mem_filter.mpr ⟨hvisit, hstart⟩, rfl⟩,
+    hist.visit_noStateGas hcov hv⟩
+
+end Jaune
+
+namespace Blanc.Chain
+
+open Jaune
 
 private theorem nodeSpawn_childResult (x : Frame.Run.Node) :
     (nodeSpawn x).map Spawn.result = x.head.childResult? := by
@@ -235,19 +261,32 @@ private theorem replyBytes_result {result : Except Fault Frame.Result} {out : By
       cases h
       exact ⟨_, rfl, rfl⟩
 
+end Blanc.Chain
+
+namespace Jaune
+
+open Blanc.Chain
+
 /-- At a frame-start place, calldata and every successful reply on the frame's spine are shorter
 than `2 ^ 63` bytes. -/
-theorem History.frame_start_sizes (hist : History) {j : hist.Place} {v : Frame.Run.Visit}
-    (hv : (hist.pt j).visit = some v) (hstart : v.frameStart = true) :
+theorem History.frame_start_sizes (hist : History) (hcov : hist.Covered) {j : hist.Place}
+    {v : Frame.Run.Visit} (hv : (hist.pt j).visit = some v) (hstart : v.frameStart = true) :
     v.node.start.context.calldata.length < 2 ^ 63 ∧
       ∀ x ∈ Frame.Run.spine v.node.run, ∀ s, nodeSpawn x = some s →
         ∀ out, replyBytes? s.result = some out → out.length < 2 ^ 63 := by
-  obtain ⟨kb, hkb, root, hr, hn, hs⟩ := hist.frame_start_mem_roots hv hstart
-  refine ⟨hist.kept.frames_calldata_length_lt_two_pow_63 hkb hr hn hs, ?_⟩
+  obtain ⟨r, hrun, root, hr, hn, hs⟩ := hist.frame_start_mem_roots hcov hv hstart
+  have hroots : root ∈ hist.roots := List.mem_flatMap.mpr ⟨r, hrun, hr⟩
+  refine ⟨hist.frames_calldata_length_lt_two_pow_63 hroots hn hs, ?_⟩
   intro x hx s hspawn out hout
   obtain ⟨res, hres, rfl⟩ := replyBytes_result hout
-  apply hist.kept.frames_spine_childResult_output_length_lt_two_pow_63 hkb hr hn hs hx
+  apply hist.frames_spine_childResult_output_length_lt_two_pow_63 hroots hn hs hx
   rw [← nodeSpawn_childResult, hspawn, Option.map_some, hres]
+
+end Jaune
+
+namespace Blanc.Chain
+
+open Jaune
 
 private theorem eventsFrom_kept_finished {r : Frame.Running} {out : Except Fault Frame.Exit}
     (t : Frame.Run r (.exit out)) (path : List Nat) (kept start : Bool) (enclosing : List CallContext)
@@ -287,6 +326,12 @@ private theorem eventsFrom_kept_finished {r : Frame.Running} {out : Except Fault
         cases hexit
 termination_by sizeOf t
 
+end Blanc.Chain
+
+namespace Jaune
+
+open Blanc.Chain
+
 /-- The frame at a kept visit of a committing root finished. -/
 theorem History.kept_visit_finished (hist : History) {j : hist.Place} {v : Frame.Run.Visit}
     (hv : (hist.pt j).visit = some v) (hk : v.kept = true) (hc : (hist.pt j).rootCommits = true) :
@@ -295,4 +340,4 @@ theorem History.kept_visit_finished (hist : History) {j : hist.Place} {v : Frame
   exact eventsFrom_kept_finished root.run [] true true [] 0
     (fun _ => Frame.finished_of_settlementCommits (hroot.symm.trans hc)) (List.mem_of_getElem? he) hk
 
-end Blanc.Chain
+end Jaune

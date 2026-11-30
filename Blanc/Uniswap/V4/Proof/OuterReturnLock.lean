@@ -37,7 +37,7 @@ theorem outerReturnLocked_of_history (rule : HistoryFinishLocked) : OuterReturnL
     · rw [openB] at dropped
       exact False.elim (dropped inside)
   have hfin := popped_visit_finishes hv h.kept last noSpawn
-  have locked := outer_finishing_visit_locked_of_history h.rooted h.pa hv h.kept run hfin enclosing locks rule
+  have locked := outer_finishing_visit_locked_of_history h.covered h.rooted h.pa hv h.kept run hfin enclosing locks rule
   rcases nextWorlds_history hist p a b h coded with ⟨words, _⟩ | ⟨_, _, _, transient, _⟩
   · exact (locked_words words).mpr locked
   · exact transient unlockedSlot

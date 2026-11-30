@@ -1271,8 +1271,8 @@ theorem stepRun_root_recipientOK {block : BlockContext} {q : Jaune.Body.Prefix} 
 
 /-- **At top level.** -/
 theorem roots_recipientOK : RootsRecipientStatement := by
-  intro kb root hmem
-  have hex := kb.executed
+  intro _ kb root hmem
+  have hex := kb.run_eq
   unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex

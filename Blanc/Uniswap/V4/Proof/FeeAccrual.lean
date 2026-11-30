@@ -96,8 +96,8 @@ def KeptManagerEntry (hist : History) (p : hist.Place) (j : Nat) (v : Frame.Run.
 as the manager after the root is a finished manager frame whose static calls keep the protected
 accounts.** -/
 def KeptManagerFramesStatement : Prop :=
-  ∀ (hist : History) (p : hist.Place) (j : Nat) (v : Frame.Run.Visit), ManagerRooted hist p →
-    KeptManagerEntry hist p j v →
+  ∀ (hist : History), hist.Covered → ∀ (p : hist.Place) (j : Nat) (v : Frame.Run.Visit),
+    ManagerRooted hist p → KeptManagerEntry hist p j v →
     ManagerFrame v.node ∧ Frame.rawFinished v.node.exit = true ∧ AllStaticProtectedKept v.node
 
 /-- **Owed (bytecode): a manager frame's first step does not finish it.** With the last

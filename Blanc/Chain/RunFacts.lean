@@ -51,7 +51,7 @@ def ExitHeadStatement : Prop :=
 
 /-- **J7.** No root of a kept block faults, and no node of its run does. -/
 def KeptFaultFreeStatement : Prop :=
-  ∀ (kb : KeptBlock) (root : Root), root ∈ kb.run.roots →
+  ∀ {cfg : ChainConfig} (r : Block.Run cfg) (root : Root), root ∈ r.body.roots →
     (∃ e, root.outcome = .ok e) ∧ ∀ v ∈ Frame.Run.visits root.run, ∃ e, v.node.exit = .ok e
 
 /-- The state after the last settlement sub-step, as `txPoints` computes the sub-steps. -/
@@ -67,7 +67,8 @@ def txSettledState (run : Transaction.Result) : State :=
 
 /-- **J8.** The settlement sub-steps the history records end at the transaction's state. -/
 def SettleStepsStatement : Prop :=
-  ∀ (kb : KeptBlock) (run : Transaction.Result), Body.OperationResult.transaction run ∈ kb.run.operationResults →
+  ∀ {cfg : ChainConfig} (r : Block.Run cfg) (run : Transaction.Result),
+    Body.OperationResult.transaction run ∈ r.body.operationResults →
     txSettledState run = run.state
 
 /-! ## J8 -/
@@ -188,8 +189,8 @@ theorem stepRun_transaction {block : BlockContext} {q : Jaune.Body.Prefix} {op :
 
 /-- **J8.** -/
 theorem settle_steps : SettleStepsStatement := by
-  intro kb run hmem
-  have hex := kb.executed
+  intro _ kb run hmem
+  have hex := kb.run_eq
   unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
@@ -417,8 +418,8 @@ theorem stepRun_root {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOp
 
 /-- **J7.** -/
 theorem kept_fault_free : KeptFaultFreeStatement := by
-  intro kb root hmem
-  have hex := kb.executed
+  intro _ kb root hmem
+  have hex := kb.run_eq
   unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex

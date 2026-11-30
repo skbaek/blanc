@@ -167,7 +167,7 @@ theorem frameWindow_unique_owner {hist : History} {a b q : hist.Place} {v w : Fr
 
 /-- A credit-bearing entry updates at a point on its own path and inside its original window. -/
 theorem eligible_update_in_frameWindow {hist : History} {p entry q : hist.Place}
-    {key : PoolKey} {side : Side} (hyps : FeeHyps) (hr : ManagerRooted hist p) (hp : p ≤ entry)
+    {key : PoolKey} {side : Side} (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hp : p ≤ entry)
     (hupdate : updOf hist.points entry.val (hist.pt entry) = some q.val)
     (hcredit : frameCredits hist.points key side entry.val (hist.pt entry) ≠ .ok []) :
     ∃ v, (hist.pt entry).visit = some v ∧ v.frameStart = true ∧ (hist.pt q).path = some v.path ∧
@@ -176,14 +176,14 @@ theorem eligible_update_in_frameWindow {hist : History} {p entry q : hist.Place}
   obtain ⟨v, hv, hs, hk, hroot, hm, _, kind⟩ := eligible_of_frameCredits_ne_empty hcredit
   have hframe : frameUpdate hist.points entry.val v = q.val := by
     simpa only [updOf, hv, Option.map_some, Option.some.injEq] using hupdate
-  obtain ⟨hmanager, _, _⟩ := hyps.frames hist p entry.val v hr
+  obtain ⟨hmanager, _, _⟩ := hyps.frames hist hcov p entry.val v hr
     ⟨hp, hist.pt entry, getElem?_pt hist entry, hv, hs, hk, hroot, hm⟩
   refine ⟨v, hv, hs, ?_⟩
   have atUpdate (sel : Nat) (h : updatePlace hist.points entry.val v.path sel = q.val) :
       (hist.pt q).path = some v.path ∧
       (hist.pt q, q.val) ∈ frameWindow hist.points entry.val v.path ∧
       ((hist.pt q).closes = true ∨ ∃ w, (hist.pt q).visit = some w ∧ w.frameStart = false) := by
-    obtain ⟨u, hu⟩ := fee_updateNode_exists hyps hr hp hv hs hk hroot hm sel
+    obtain ⟨u, hu⟩ := fee_updateNode_exists hyps hr hcov hp hv hs hk hroot hm sel
     obtain ⟨actual, heq, _, _, hpath, hmem, hshape⟩ :=
       updatePlace_located_of_updateNode hv hs hk hroot (hyps.entryNotCall v.node hmanager) hu
     have eq : actual = q := Fin.ext (heq.trans h)
@@ -202,14 +202,14 @@ theorem eligible_update_in_frameWindow {hist : History} {p entry q : hist.Place}
 /-- At a particular history index there is at most one entry with a nonempty or failed credit
 outcome. The owning entry is identified by its actual window rather than just its frame path. -/
 theorem fee_credit_entry_unique {hist : History} {p a b q : hist.Place} {key : PoolKey} {side : Side}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hpa : p ≤ a) (hpb : p ≤ b)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hpa : p ≤ a) (hpb : p ≤ b)
     (hua : updOf hist.points a.val (hist.pt a) = some q.val)
     (hub : updOf hist.points b.val (hist.pt b) = some q.val)
     (ha : frameCredits hist.points key side a.val (hist.pt a) ≠ .ok [])
     (hb : frameCredits hist.points key side b.val (hist.pt b) ≠ .ok []) :
     a = b := by
-  obtain ⟨v, hv, hs, hpathA, hmemA, _⟩ := eligible_update_in_frameWindow hyps hr hpa hua ha
-  obtain ⟨w, hw, ht, hpathB, hmemB, _⟩ := eligible_update_in_frameWindow hyps hr hpb hub hb
+  obtain ⟨v, hv, hs, hpathA, hmemA, _⟩ := eligible_update_in_frameWindow hyps hr hcov hpa hua ha
+  obtain ⟨w, hw, ht, hpathB, hmemB, _⟩ := eligible_update_in_frameWindow hyps hr hcov hpb hub hb
   have eq : v.path = w.path := Option.some.inj (hpathA.symm.trans hpathB)
   exact frameWindow_unique_owner hv hs hw ht eq hmemA hmemB
 
@@ -248,7 +248,7 @@ theorem frameWindow_through_visit {hist : History} {entry q : hist.Place} {v : F
 /-- An eligible update strictly inside a manager segment belongs to the entry of that segment. -/
 theorem fee_credit_entry_inside_manager_segment {hist : History} {p entry candidate q : hist.Place}
     {key : PoolKey} {side : Side} {v : Frame.Run.Visit} {i k d : Nat}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcandidate : p ≤ candidate)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hcandidate : p ≤ candidate)
     (hv : (hist.pt entry).visit = some v) (hs : v.frameStart = true)
     (hi : SegStart (Frame.Run.spine v.node.run) i) (hk : SegEnd (Frame.Run.spine v.node.run) i k)
     (hd : (spinePos v.node.run)[i]? = some d)
@@ -268,7 +268,7 @@ theorem fee_credit_entry_inside_manager_segment {hist : History} {p entry candid
     change entry.val < q.val
     omega
   have hmem := frameWindow_through_visit hv hs hlast hend hqlo (by omega)
-  obtain ⟨w, hw, hwstart, hpath, hown, _⟩ := eligible_update_in_frameWindow hyps hr hcandidate hu hcredit
+  obtain ⟨w, hw, hwstart, hpath, hown, _⟩ := eligible_update_in_frameWindow hyps hr hcov hcandidate hu hcredit
   exact frameWindow_unique_owner hw hwstart hv hs (Option.some.inj (hpath.symm.trans hp)) hown hmem
 
 
@@ -306,7 +306,7 @@ private theorem segment_start_path {hist : History} {entry a : hist.Place} {v : 
 to that segment's frame. A contribution at the left return boundary has the caller's path. -/
 theorem fee_credit_entry_on_manager_segment {hist : History} {p entry candidate a b q : hist.Place}
     {key : PoolKey} {side : Side} {v : Frame.Run.Visit} {i k d : Nat}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcandidate : p ≤ candidate)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hcandidate : p ≤ candidate)
     (hv : (hist.pt entry).visit = some v) (hs : v.frameStart = true)
     (hi : SegStart (Frame.Run.spine v.node.run) i) (hk : SegEnd (Frame.Run.spine v.node.run) i k)
     (hd : (spinePos v.node.run)[i]? = some d)
@@ -322,7 +322,7 @@ theorem fee_credit_entry_on_manager_segment {hist : History} {p entry candidate 
   rcases eq_or_lt_of_le hlo with rfl | hlt
   · have hpa : entry ≤ a := by change entry.val ≤ a.val; omega
     obtain ⟨w, hw, hwstart, hpath, hown, _⟩ :=
-      eligible_update_in_frameWindow hyps hr hcandidate hu hcredit
+      eligible_update_in_frameWindow hyps hr hcov hcandidate hu hcredit
     rcases eq_or_lt_of_le hpa with rfl | hea
     · have hvpath := (visit_frame hist entry.val (hist.pt entry) v (getElem?_pt hist entry) hv).2.1
       have e : v.path = w.path := Option.some.inj (hvpath.symm.trans hpath)
@@ -338,7 +338,7 @@ theorem fee_credit_entry_on_manager_segment {hist : History} {p entry candidate 
       subst off
       have hmem := frameWindow_through_visit hv hs hlast hkd hea (by omega)
       exact frameWindow_unique_owner hw hwstart hv hs (Option.some.inj (hpath.symm.trans hap)) hown hmem
-  · exact fee_credit_entry_inside_manager_segment hyps hr hcandidate hv hs hi hk hd
+  · exact fee_credit_entry_inside_manager_segment hyps hr hcov hcandidate hv hs hi hk hd
       (by rw [← ha]; exact hlt) hqhi hu hcredit
 
 end Blanc.V4.Proof

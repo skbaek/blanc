@@ -49,7 +49,7 @@ open Jaune Blanc.Chain
 /-- **The creation lemma at an actual call site.** The fork clause of `creation_roots_manager` is
 dropped: the call site `caller` is a visit at some place `j` of the history, and every such visit runs
 on a fork without state gas. -/
-theorem creation_roots_manager_of_visit (hist : History) (p j : hist.Place) (b : Nat)
+theorem creation_roots_manager_of_visit (hist : History) (hcov : hist.Covered) (p j : hist.Place) (b : Nat)
     (commits : Bool) (outer : List (List Address)) (caller : Frame.Run.Visit) (f : Frame)
     (cr : Frame.Running) (raw : Except Fault Frame.Exit) (pc : Nat) (s : Frame.State)
     (hvisit : (hist.pt j).visit = some caller)
@@ -63,15 +63,15 @@ theorem creation_roots_manager_of_visit (hist : History) (p j : hist.Place) (b :
     (htr : ∀ k < 2 ^ 256, tload manager f.checkpoint.world k = 0) :
     ManagerRooted hist p :=
   creation_roots_manager_of_noStateGas hist p b commits outer caller f cr raw pc s hpt hhead hk hrec
-    hcode (hist.visit_noStateGas hvisit) hcommit hkept hencl hdel hdelout htr
+    hcode (hist.visit_noStateGas hcov hvisit) hcommit hkept hencl hdel hdelout htr
 
 /-- **The creation lemma for a creation made by a transaction's top-level frame** (mainnet's case:
 the factory's own frame runs the `CREATE2`). The hypotheses left are the creation's own (place,
 kind, address, code, settlement), the place's being kept, and the creator's self-destruct set and
 the manager's transient storage at the spawn. -/
-theorem creation_roots_manager_top (hist : History) (p j : hist.Place) (b : Nat) (commits : Bool)
-    (outer : List (List Address)) (caller : Frame.Run.Visit) (f : Frame) (cr : Frame.Running)
-    (raw : Except Fault Frame.Exit) (pc : Nat) (s : Frame.State)
+theorem creation_roots_manager_top (hist : History) (hcov : hist.Covered) (p j : hist.Place) (b : Nat)
+    (commits : Bool) (outer : List (List Address)) (caller : Frame.Run.Visit) (f : Frame)
+    (cr : Frame.Running) (raw : Except Fault Frame.Exit) (pc : Nat) (s : Frame.State)
     (hvisit : (hist.pt j).visit = some caller)
     (hpt : hist.pt p = (eventPoint b commits outer (.exit caller)).1)
     (hhead : caller.node.head = .callRan f cr raw pc s)
@@ -82,7 +82,7 @@ theorem creation_roots_manager_top (hist : History) (p j : hist.Place) (b : Nat)
     (hdel : manager ∉ selfDestructsOf f.checkpoint)
     (htr : ∀ k < 2 ^ 256, tload manager f.checkpoint.world k = 0) :
     ManagerRooted hist p :=
-  creation_roots_manager_of_visit hist p j b commits outer caller f cr raw pc s hvisit hpt hhead hk
+  creation_roots_manager_of_visit hist hcov p j b commits outer caller f cr raw pc s hvisit hpt hhead hk
     hrec hcode hcommit hkept (by rw [htop]; exact fun _ hm => absurd hm List.not_mem_nil) hdel
     (by rw [houter]; exact fun _ hm => absurd hm List.not_mem_nil) htr
 

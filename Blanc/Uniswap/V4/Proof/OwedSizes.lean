@@ -15,8 +15,8 @@ open Blanc.Chain
 
 /-- Every manager frame named by the history meets the walk's size requirements. -/
 theorem frame_sized : FrameSizedStatement := by
-  intro hist p j v _ _ hv hstart _
-  obtain ⟨hcalldata, hreplies⟩ := hist.frame_start_sizes hv hstart
+  intro hist hcov p j v _ _ hv hstart _
+  obtain ⟨hcalldata, hreplies⟩ := hist.frame_start_sizes hcov hv hstart
   exact ⟨hcalldata.trans (by decide), hreplies⟩
 
 /-- Both history obligations of the solvency interface follow from the history. -/

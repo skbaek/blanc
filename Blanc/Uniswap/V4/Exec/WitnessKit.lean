@@ -23,51 +23,11 @@ namespace Blanc.V4.Witness
 
 open Jaune Blanc.Chain Blanc.V4
 
-/-! ### A kept history built by evaluation -/
+/-! ### Covered-fork check for `Jaune.History` -/
 
-/-- A kept history under `cfg` from `start`, still growing. -/
-structure Built (cfg : ChainConfig) (start : BlockChain) where
-  blocks : List KeptBlock
-  now : BlockChain
-  kept : IsHistory cfg start blocks now
-
-/-- The empty history at its start. -/
-def Built.init (cfg : ChainConfig) (start : BlockChain) : Built cfg start := ⟨[], start, .refl⟩
-
-theorem finalState_of_run {fork : Fork} {parent post : BlockChain} {block : Block} {run : Block.BodyRecord}
-    {ε : Type} {embed : TransitionError → ε} {ommers : Unit → Except ε Unit}
-    (ha : stateTransitionCoreTyped embed fork parent block ommers = .ok post)
-    (hr : Block.runBodyRecorded fork parent block = .ok run) : run.final.state = post.state := by
-  obtain ⟨run', h1, h2⟩ := Block.exists_runBodyRecorded ha
-  rw [hr] at h1
-  cases h1
-  exact h2
-
-/-- Append a block: run the configured transition and the recorded block run; their equations are
-the kept step. -/
-def Built.extend? {cfg : ChainConfig} {start : BlockChain} (c : Built cfg start) (b : Block) :
-    Except String (Built cfg start) :=
-  match hc : cfg.checkChainId c.now with
-  | .error _ => .error "chain id"
-  | .ok u =>
-  match hf : cfg.forkAt b.header.number b.header.timestamp with
-  | .error _ => .error "fork lookup"
-  | .ok fork =>
-  match ha : stateTransitionCoreTyped (Sum.inr (α := RulesLookupError)) fork c.now b
-      (fun _ => checkBlockOmmersScheduledTyped cfg fork.ruleSet c.now b.header b.ommers) with
-  | .error (.inl _) => .error "rules lookup"
-  | .error (.inr e) => .error s!"transition: {repr e |>.pretty}"
-  | .ok post =>
-  match hr : Block.runBodyRecorded fork c.now b with
-  | .error _ => .error "block run"
-  | .ok run =>
-    let kb : KeptBlock := ⟨fork, c.now, b, post, run, hr, finalState_of_run ha hr⟩
-    .ok ⟨c.blocks ++ [kb], post, .step (last := kb) c.kept ⟨by cases u; exact hc, hf, ha⟩⟩
-
-/-- The history, once every block's fork is covered (decided). -/
-def Built.history? {cfg : ChainConfig} {start : BlockChain} (c : Built cfg start) :
-    Except String History :=
-  if h : ∀ b ∈ c.blocks, b.fork ∈ forks then .ok ⟨cfg, start, c.blocks, c.now, c.kept, h⟩
+/-- Decidable check that every block in `hist` ran under a covered fork (`Blanc.Chain.forks`). -/
+def covered? (hist : History) : Except String (PLift hist.Covered) :=
+  if h : ∀ r ∈ hist.runs, r.fork ∈ forks then .ok ⟨h⟩
   else .error "a block outside the covered forks"
 
 /-! ### Tagged points -/
@@ -225,8 +185,8 @@ theorem opsPointsT_ok (b : Nat) (σ : State) (ops : List Body.OperationResult) :
 /-- **The tagged points of a history**. -/
 def pointsT (hist : History) : List (Point × Tag) :=
   (tipPoint 0 hist.start.state, none) ::
-    hist.blocks.zipIdx.flatMap fun (kb, i) =>
-      opsPointsT i kb.parent.state kb.run.operationResults ++ untagged [tipPoint (i + 1) kb.post.state]
+    hist.runs.zipIdx.flatMap fun (r, i) =>
+      opsPointsT i r.parent.state r.body.operationResults ++ untagged [tipPoint (i + 1) r.post.state]
 
 theorem pointsT_map (hist : History) : (pointsT hist).map Prod.fst = hist.points := by
   simp only [pointsT, History.points, List.map_cons, List.map_flatMap, List.map_append,
@@ -236,7 +196,7 @@ theorem pointsT_ok (hist : History) : ∀ y ∈ pointsT hist, TagOK y := by
   intro y hy
   rcases List.mem_cons.mp hy with rfl | hy
   · intro _ _ _ _ h; cases h
-  · obtain ⟨⟨kb, i⟩, _, hy⟩ := List.mem_flatMap.mp hy
+  · obtain ⟨⟨r, i⟩, _, hy⟩ := List.mem_flatMap.mp hy
     rcases List.mem_append.mp hy with h | h
     · exact opsPointsT_ok _ _ _ y h
     · exact untagged_ok _ y h
@@ -606,8 +566,8 @@ theorem ticks_of_check {hist : History} {pts : List Point} (hpts : hist.points =
   exact this
 
 theorem etherBelow_of {hist : History} {pts : List Point} (hpts : hist.points = pts) (p : hist.Place)
-    (h : ∀ (i : Nat) (hi : i < hist.blocks.length), (pts[p.val]'(hpts ▸ p.isLt)).block ≤ i →
-      totalEther (hist.blocks[i].parent.state) + withdrawalTotal hist.blocks[i].block.withdrawals < 2 ^ 256) :
+    (h : ∀ (i : Nat) (hi : i < hist.runs.length), (pts[p.val]'(hpts ▸ p.isLt)).block ≤ i →
+      totalEther (hist.runs[i].parent.state) + withdrawalTotal hist.runs[i].block.withdrawals < 2 ^ 256) :
     hist.EtherBelowFrom p := by
   intro i hi hb; rw [pt_eq hpts] at hb; exact h i hi hb
 

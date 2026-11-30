@@ -239,37 +239,43 @@ def useTip : Nat := 10 ^ 9
 
 /-! ### The histories -/
 
+/-- Extend a Jaune `History` by one block, formatting run errors as strings. -/
+def extendHistory (hist : History) (b : Block) : Except String History :=
+  (hist.extend b).mapError fun
+    | .rules _ => "block run: rules error"
+    | .block _ => "block run: transition error"
+
 /-- The chain of blocks: creation, pool, swap, and `burn` the control block. -/
-def buildChain (tokenCode' : ByteArray) (burn : Bool) : Except String (Built mainnetChainConfig (startChain tokenCode')) := do
-  let c0 := Built.init mainnetChainConfig (startChain tokenCode')
+def buildChain (tokenCode' : ByteArray) (burn : Bool) : Except String History := do
+  let c0 := History.empty mainnetChainConfig (startChain tokenCode')
   let b1 ← sealBlock c0.now Data.blockTimestamp Data.blockBeaconRoot Data.blockPrevRandao
     (hexBytes Data.blockExtraDataHex) [creationTx]
-  let c1 ← c0.extend? b1
+  let c1 ← extendHistory c0 b1
   let d2 ← sessionData c1.now.state poolOps
   let t2 := signedTx 0 useGas router 0 d2 useTip useMaxFee
   let t2b := signedTx 1 useGas owner 0 (callSetController router) useTip useMaxFee
   let t2c := signedTx 2 useGas router 0 (callSetProtocolFee keyW protocolFeeW) useTip useMaxFee
   let b2 ← sealBlock c1.now (Data.blockTimestamp + 12) 2 2 [] [t2, t2b, t2c]
-  let c2 ← c1.extend? b2
+  let c2 ← extendHistory c1 b2
   let tf := signedTx 3 useGas router 0 failData useTip useMaxFee
   let d3 ← sessionData c2.now.state swapOps
   let t3 := signedTx 4 useGas router 0 d3 useTip useMaxFee
   let b3 ← sealBlock c2.now mainnetPragueTimestamp 3 3 [] [tf, t3]
-  let c3 ← c2.extend? b3
+  let c3 ← extendHistory c2 b3
   if burn then
     let d4 ← sessionData c3.now.state burnOps
     let t4 := signedTx 5 useGas router 0 d4 useTip useMaxFee
     let b4 ← sealBlock c3.now (mainnetPragueTimestamp + 12) 4 4 [] [t4]
-    c3.extend? b4
+    extendHistory c3 b4
   else pure c3
 
 /-- **The witness history**. -/
-def witnessHistory? : Except String History := do (← buildChain tokenCode false).history?
+def witnessHistory? : Except String History := buildChain tokenCode false
 
 /-- The control with the position burned in a fourth block. -/
-def burnedHistory? : Except String History := do (← buildChain tokenCode true).history?
+def burnedHistory? : Except String History := buildChain tokenCode true
 
 /-- The control whose token lies in `balanceOf`. -/
-def lyingHistory? : Except String History := do (← buildChain ⟨⟨hexBytes lyingTokenHex⟩⟩ false).history?
+def lyingHistory? : Except String History := buildChain ⟨⟨hexBytes lyingTokenHex⟩⟩ false
 
 end Blanc.V4.Witness

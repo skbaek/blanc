@@ -59,7 +59,7 @@ token premise holds from `p` to `q`, then for any set of holders and any set of 
 words are hash-separated from what the manager hashed from `p` to `q`, the backing inequality
 holds at `q`. -/
 def v4_ledger_token : Prop :=
-  ∀ (hist : History) (c : Token) (p q : hist.Place),
+  ∀ (hist : History), hist.Covered → ∀ (c : Token) (p q : hist.Place),
     ManagerRooted hist p → p ≤ q → Named hist q →
     Token.HonestOn manager c hist p q →
     ∀ (holders : Finset Address) (positions : Finset Pos),
@@ -69,7 +69,7 @@ def v4_ledger_token : Prop :=
 /-- **F3 for native ether** (`v4_ledger_ether`): the same, for currency `0`, with the ether premise
 in place of the token premise. -/
 def v4_ledger_ether : Prop :=
-  ∀ (hist : History) (p q : hist.Place), ManagerRooted hist p → p ≤ q → Named hist q →
+  ∀ (hist : History), hist.Covered → ∀ (p q : hist.Place), ManagerRooted hist p → p ≤ q → Named hist q →
     hist.EtherBelowFrom p →
     ∀ (holders : Finset Address) (positions : Finset Pos),
       HashesApart hist p q (listedPre 0 holders positions) →
@@ -90,7 +90,7 @@ manager hashed from `p` to `q`,
 Every field of a position is in the contract's widths by its type. No premise is made about any
 hook, any caller, any other token, or the order of anything. -/
 def v4_solvent : Prop :=
-  ∀ (hist : History) (c : Token) (p q : hist.Place),
+  ∀ (hist : History), hist.Covered → ∀ (c : Token) (p q : hist.Place),
     ManagerRooted hist p → p ≤ q → hist.Observed q → Locked (hist.world q) →
     Token.HonestOn manager c hist p q →
     ∀ (holders : Finset Address) (positions : Finset Pos),
@@ -101,7 +101,7 @@ def v4_solvent : Prop :=
 balance the manager's ether, with the per-block ether premise from `p`'s block on in place of the
 token premise. No token. -/
 def v4_solvent_ether : Prop :=
-  ∀ (hist : History) (p q : hist.Place), ManagerRooted hist p → p ≤ q →
+  ∀ (hist : History), hist.Covered → ∀ (p q : hist.Place), ManagerRooted hist p → p ≤ q →
     hist.Observed q → Locked (hist.world q) → hist.EtherBelowFrom p →
     ∀ (holders : Finset Address) (positions : Finset Pos),
       HashesApart hist p q (listedPre 0 holders positions) →

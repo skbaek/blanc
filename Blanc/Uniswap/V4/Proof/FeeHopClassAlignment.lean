@@ -143,7 +143,7 @@ structure FeeUpdateSegment (hist : History) (p entry a b : hist.Place) (v : Fram
 
 private theorem assemble_update_segment {hist : History} {p entry a : hist.Place}
     {v : Frame.Run.Visit} {sel i k d : Nat} {prev : Option Frame.Run.Node} {n : Frame.Run.Node}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered)
     (hp : p ≤ entry) (hv : (hist.pt entry).visit = some v) (hs : v.frameStart = true)
     (hk : v.kept = true) (hc : (hist.pt entry).rootCommits = true)
     (hruns : RunsAs manager v.node.start.context = true)
@@ -182,7 +182,7 @@ private theorem assemble_update_segment {hist : History} {p entry a : hist.Place
     · exact Or.inl ((spawn_flag endVisit).trans hcall)
     · exact Or.inr ((finish_flag endVisit).mpr hfinish)
   have next : NextBoundary hist p a b := by
-    refine ⟨hab, hboundB, fun q hqa hqb hq => ordinary_boundary_outside hyps hr hq ?_⟩
+    refine ⟨hab, hboundB, fun q hqa hqb hq => ordinary_boundary_outside hyps hr hcov hq ?_⟩
     refine ⟨entry, v, hp, hv, hs, hk, hc, hruns, i, k, d + (k - i), hi, hend, hbOff, ?_, ?_⟩
     · rw [← ha]
       exact hqa
@@ -280,16 +280,16 @@ private theorem ran_beforeCall_boundary {hist : History} {p entry site : hist.Pl
 /-- Locate the frozen update of a kept manager entry in its actual ordinary-boundary segment.
 The three cases follow the selected node: entry, a callback completed at entry, or a ran callback. -/
 theorem fee_updateSegment {hist : History} {p entry : hist.Place} {v : Frame.Run.Visit}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hp : p ≤ entry)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hp : p ≤ entry)
     (hv : (hist.pt entry).visit = some v) (hs : v.frameStart = true) (hk : v.kept = true)
     (hc : (hist.pt entry).rootCommits = true) (hruns : RunsAs manager v.node.start.context = true)
     (sel : Nat) :
     ∃ (a b : hist.Place) (prev : Option Frame.Run.Node) (n m : Frame.Run.Node),
       FeeUpdateSegment hist p entry a b v sel prev n m := by
-  obtain ⟨hF, hfin, _⟩ := hyps.frames hist p entry.val v hr
+  obtain ⟨hF, hfin, _⟩ := hyps.frames hist hcov p entry.val v hr
     ⟨hp, hist.pt entry, getElem?_pt hist entry, hv, hs, hk, hc, hruns⟩
   have hquiet := hyps.entryNotCall v.node hF
-  obtain ⟨u, hu⟩ := fee_updateNode_exists hyps hr hp hv hs hk hc hruns sel
+  obtain ⟨u, hu⟩ := fee_updateNode_exists hyps hr hcov hp hv hs hk hc hruns sel
   cases hb : beforeCall v.node sel with
   | none =>
     have hn : v.node.parentNext = some u := by rw [updateNode, hb] at hu; exact hu
@@ -316,7 +316,7 @@ theorem fee_updateSegment {hist : History} {p entry : hist.Place} {v : Frame.Run
     have hUpd : IsUpdateStart v.node sel none v.node := by rw [IsUpdateStart, hb]; exact ⟨rfl, rfl⟩
     have atUpdate : updatePlace hist.points entry.val v.path sel = entry.val + 1 := by
       rw [updatePlace, beforeCallback_none_of_beforeCall_none hv hs hquiet hb]
-    obtain ⟨b, m, aligned⟩ := assemble_update_segment hyps hr hp hv hs hk hc hruns hbd hhash
+    obtain ⟨b, m, aligned⟩ := assemble_update_segment hyps hr hcov hp hv hs hk hc hruns hbd hhash
       (.inl rfl) hend atZero zeroOffset hidx hUpd (by omega) (by omega) (fun _ => (Nat.add_zero _).symm)
     exact ⟨entry, b, none, v.node, m, aligned⟩
   | some c =>
@@ -349,7 +349,7 @@ theorem fee_updateSegment {hist : History} {p entry : hist.Place} {v : Frame.Run
         rw [updatePlace, callback]
         change returnPlace hist.points entry.val v.path site.val sp = _
         rw [returnPlace, atEntry, ite_eq_left rfl]
-      obtain ⟨b, m, aligned⟩ := assemble_update_segment hyps hr hp hv hs hk hc hruns
+      obtain ⟨b, m, aligned⟩ := assemble_update_segment hyps hr hcov hp hv hs hk hc hruns
         (call_has_visit_boundary hver siteKept hspawn) (named_call_no_hash hver hcaller hcall)
         (.inr (.inr ⟨caller.node, atCall, done⟩)) hend atCall callOffset hidx hUpd
         (by omega) (by omega) (fun _ => siteIndex)
@@ -380,7 +380,7 @@ theorem fee_updateSegment {hist : History} {p entry : hist.Place} {v : Frame.Run
             cases t <;> first | rfl | cases hd
           rw [hu'] at hNoCall
           cases hNoCall
-      obtain ⟨b, m, aligned⟩ := assemble_update_segment hyps hr hp hv hs hk hc hruns hA hhash
+      obtain ⟨b, m, aligned⟩ := assemble_update_segment hyps hr hcov hp hv hs hk hc hruns hA hhash
         hstart hend atNext atOffset hidx hUpd (by rw [atUpdate])
         (by rw [atUpdate]; omega) (fun hd => by rw [noDone] at hd; cases hd)
       exact ⟨a, b, some caller.node, u, m, aligned⟩

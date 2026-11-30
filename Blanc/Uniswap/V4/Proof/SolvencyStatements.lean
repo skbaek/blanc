@@ -45,9 +45,9 @@ open Classical
 /-- **The frame sizes** (the brief's `hsize`): every manager frame entered at or after a rooted
 place has calldata below `2^128` and replies below `2^63` bytes. Proved in `OwedSizes.lean` using Jaune’s bounds on frames of a kept history. -/
 def FrameSizedStatement : Prop :=
-  ∀ (hist : History) (p j : hist.Place) (v : Frame.Run.Visit), ManagerRooted hist p → p ≤ j →
-    (hist.pt j).visit = some v → v.frameStart = true → RunsAs manager v.node.start.context = true →
-    FrameSized v.node
+  ∀ (hist : History), hist.Covered → ∀ (p j : hist.Place) (v : Frame.Run.Visit),
+    ManagerRooted hist p → p ≤ j → (hist.pt j).visit = some v → v.frameStart = true →
+    RunsAs manager v.node.start.context = true → FrameSized v.node
 
 /-- **A static subtree keeps the token's balance** (Jaune, J2's strong form restricted to the
 token): a static child that succeeds, inside a history, returns a world in which every account the
@@ -213,8 +213,9 @@ has been proved there. The ghost used for fee accrual needs the segment rules al
 /-- **Step, a segment of a manager frame** (row 1: H0 with the bridge H3 and
 `SegmentNodesStatement`, the premise's charges inside the segment, `relOn` carried). -/
 def StepSegmentTokenStatement (rules : Prop := InterfaceHyps) : Prop :=
-  rules → OwedFacts → ∀ (hist : History) (c : Token) (p q a b : hist.Place) (L : Finset Bytes),
-    SameManagerFrame hist a b → TokenStepFrom hist c p q a b L
+  rules → OwedFacts → ∀ (hist : History), hist.Covered →
+    ∀ (c : Token) (p q a b : hist.Place) (L : Finset Bytes),
+      SameManagerFrame hist a b → TokenStepFrom hist c p q a b L
 
 /-- **Step, an undoing** (row 5: H7 `restore_skip`, the root rollback, `restoreAllows`). -/
 def StepUndoTokenStatement (rules : Prop := InterfaceHyps) : Prop :=
@@ -224,18 +225,20 @@ def StepUndoTokenStatement (rules : Prop := InterfaceHyps) : Prop :=
 /-- **Step, every other transition** (rows 2-4 and 7-11: J1 locality, frame entries, committing
 return boundaries, settlement sub-steps and the transient drop, withdrawals, tips). -/
 def StepOtherTokenStatement (rules : Prop := InterfaceHyps) : Prop :=
-  rules → OwedFacts → ∀ (hist : History) (c : Token) (p q a b : hist.Place) (L : Finset Bytes),
-    ¬ SameManagerFrame hist a b → (hist.pt b).restored = false → TokenStepFrom hist c p q a b L
+  rules → OwedFacts → ∀ (hist : History), hist.Covered →
+    ∀ (c : Token) (p q a b : hist.Place) (L : Finset Bytes),
+      ¬ SameManagerFrame hist a b → (hist.pt b).restored = false → TokenStepFrom hist c p q a b L
 
 /-- **The token step**, whole. -/
 def StepTokenStatement (rules : Prop := InterfaceHyps) : Prop :=
-  rules → OwedFacts → ∀ (hist : History) (c : Token) (p q a b : hist.Place) (L : Finset Bytes),
-    TokenStepFrom hist c p q a b L
+  rules → OwedFacts → ∀ (hist : History), hist.Covered →
+    ∀ (c : Token) (p q a b : hist.Place) (L : Finset Bytes), TokenStepFrom hist c p q a b L
 
 /-- Step, a segment of a manager frame, for ether. -/
 def StepSegmentEtherStatement (rules : Prop := InterfaceHyps) : Prop :=
-  rules → OwedFacts → ∀ (hist : History) (p q a b : hist.Place) (L : Finset Bytes),
-    SameManagerFrame hist a b → EtherStepFrom hist p q a b L
+  rules → OwedFacts → ∀ (hist : History), hist.Covered →
+    ∀ (p q a b : hist.Place) (L : Finset Bytes),
+      SameManagerFrame hist a b → EtherStepFrom hist p q a b L
 
 /-- Step, an undoing, for ether. -/
 def StepUndoEtherStatement (rules : Prop := InterfaceHyps) : Prop :=
@@ -244,19 +247,20 @@ def StepUndoEtherStatement (rules : Prop := InterfaceHyps) : Prop :=
 
 /-- Step, every other transition, for ether (with the ether premise, J12, H8). -/
 def StepOtherEtherStatement (rules : Prop := InterfaceHyps) : Prop :=
-  rules → OwedFacts → ∀ (hist : History) (p q a b : hist.Place) (L : Finset Bytes),
-    ¬ SameManagerFrame hist a b → (hist.pt b).restored = false → EtherStepFrom hist p q a b L
+  rules → OwedFacts → ∀ (hist : History), hist.Covered →
+    ∀ (p q a b : hist.Place) (L : Finset Bytes),
+      ¬ SameManagerFrame hist a b → (hist.pt b).restored = false → EtherStepFrom hist p q a b L
 
 /-- **The ether step**, whole. -/
 def StepEtherStatement (rules : Prop := InterfaceHyps) : Prop :=
-  rules → OwedFacts → ∀ (hist : History) (p q a b : hist.Place) (L : Finset Bytes),
-    EtherStepFrom hist p q a b L
+  rules → OwedFacts → ∀ (hist : History), hist.Covered →
+    ∀ (p q a b : hist.Place) (L : Finset Bytes), EtherStepFrom hist p q a b L
 
 /-- **The ghost step**, whole (the segment, undoing and other cases of the token step, without the
 backing inequality). -/
 def StepGhostStatement (rules : Prop := InterfaceHyps) : Prop :=
-  rules → OwedFacts → ∀ (hist : History) (p q a b : hist.Place) (L : Finset Bytes),
-    GhostStepFrom hist p q a b L
+  rules → OwedFacts → ∀ (hist : History), hist.Covered →
+    ∀ (p q a b : hist.Place) (L : Finset Bytes), GhostStepFrom hist p q a b L
 
 /-! ## 4. Base, induction, the ghost at every boundary, H4, H6, targets -/
 
@@ -278,32 +282,35 @@ def GhostBaseStatement : Prop :=
 
 /-- **The induction**: the invariant holds at every boundary from the rooted place up to `q`. -/
 def SolvInductionTokenStatement (rules : Prop := InterfaceHyps) : Prop :=
-  rules → OwedFacts → ∀ (hist : History) (c : Token) (p q : hist.Place) (L : Finset Bytes),
-    ManagerRooted hist p → p ≤ q → Token.HonestOn manager c hist p q → HashesApart hist p q L →
-    ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → SolvInvToken hist c p L b
+  rules → OwedFacts → ∀ (hist : History), hist.Covered →
+    ∀ (c : Token) (p q : hist.Place) (L : Finset Bytes),
+      ManagerRooted hist p → p ≤ q → Token.HonestOn manager c hist p q → HashesApart hist p q L →
+      ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → SolvInvToken hist c p L b
 
 /-- The induction, for ether. -/
 def SolvInductionEtherStatement (rules : Prop := InterfaceHyps) : Prop :=
-  rules → OwedFacts → ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes),
-    ManagerRooted hist p → p ≤ q → hist.EtherBelowFrom p → HashesApart hist p q L →
-    ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → SolvInvEther hist p L b
+  rules → OwedFacts → ∀ (hist : History), hist.Covered →
+    ∀ (p q : hist.Place) (L : Finset Bytes),
+      ManagerRooted hist p → p ≤ q → hist.EtherBelowFrom p → HashesApart hist p q L →
+      ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → SolvInvEther hist p L b
 
 /-- The induction, for the ghost. -/
 def GhostInductionStatement (rules : Prop := InterfaceHyps) : Prop :=
-  rules → OwedFacts → ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes),
-    ManagerRooted hist p → p ≤ q → HashesApart hist p q L →
-    ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → GhostInv hist p L b
+  rules → OwedFacts → ∀ (hist : History), hist.Covered →
+    ∀ (p q : hist.Place) (L : Finset Bytes),
+      ManagerRooted hist p → p ≤ q → HashesApart hist p q L →
+      ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → GhostInv hist p L b
 
 /-- The ghost relation used by fee accrual at a kept named boundary or an observation.
 The preimages include the hashes listed for the queried pool. -/
 def GhostAtStatement : Prop :=
-  ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
+  ∀ (hist : History), hist.Covered → ∀ (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
     HashesApart hist p q L → ∀ a : hist.Place, p ≤ a → a ≤ q → Boundary hist p a →
       ∃ G : Ghost, RelOn (spanPre manager hist p a ++ L.toList) (hist.world a) G
 
 /-- The word preservation used at the manager frame's entry when applying a fee segment law. -/
 def UnattributedAtStatement : Prop :=
-  ∀ (hist : History) (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
+  ∀ (hist : History), hist.Covered → ∀ (p q : hist.Place) (L : Finset Bytes), ManagerRooted hist p →
     HashesApart hist p q L → ∀ a : hist.Place, p ≤ a → a ≤ q → Boundary hist p a →
       UnattributedKept hist p a
 

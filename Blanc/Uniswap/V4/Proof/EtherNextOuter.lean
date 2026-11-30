@@ -129,71 +129,74 @@ private theorem records_etherTrace {block : BlockContext} (a : Address) (code : 
       exact Nat.lt_of_le_of_lt (Nat.add_le_add_right hs _) (hbudget hc)
     exact (record_etherTrace a code cut b hsize hsys hn hrec hrecB).append (ih _ htail htailB)
 
-private def blockEtherPoints (x : KeptBlock × Nat) : List Point :=
-  opsPoints x.2 x.1.parent.state x.1.run.operationResults ++ [tipPoint (x.2 + 1) x.1.post.state]
+private def blockEtherPoints {cfg : ChainConfig} (x : Block.Run cfg × Nat) : List Point :=
+  opsPoints x.2 x.1.parent.state x.1.body.operationResults ++ [tipPoint (x.2 + 1) x.1.post.state]
 
 private theorem block_etherTrace (a : Address) (code : ByteArray) (cut b : Nat)
-    (hsize : 23 < code.size) (hsys : systemAddress ≠ a) (kb : KeptBlock) (hf : kb.fork ∈ forks)
-    (hB : cut ≤ b → totalEther kb.parent.state + withdrawalTotal kb.block.withdrawals < 2 ^ 256) :
-    EtherOuterTrace a code cut kb.parent.state kb.post.state (blockEtherPoints (kb, b)) := by
+    (hsize : 23 < code.size) (hsys : systemAddress ≠ a) {cfg : ChainConfig} (r : Block.Run cfg)
+    (hf : r.fork ∈ forks)
+    (hB : cut ≤ b → totalEther r.parent.state + withdrawalTotal r.block.withdrawals < 2 ^ 256) :
+    EtherOuterTrace a code cut r.parent.state r.post.state (blockEtherPoints (r, b)) := by
   obtain ⟨hn, hpow⟩ := forks_rules hf
-  have hex := kb.executed
+  have hex := r.run_eq
   unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, _, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨records, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
   have hr := (Except.ok.inj hex).symm
-  have hstate := kb.finalState
+  have hstate := r.post_state
   rw [hr] at hstate
-  obtain ⟨hops, hsum⟩ := operations_facts (block := initBlockContext kb.fork kb.parent kb.block.header) hpow decoded kb.block.ommers kb.block.withdrawals
+  obtain ⟨hops, hsum⟩ := operations_facts (block := initBlockContext r.fork r.parent r.block.header) hpow decoded r.block.ommers r.block.withdrawals
   obtain ⟨ht, hrs⟩ := bodyRun_threaded _ _ _ _ hops hbody
   have hrecordB (hc : cut ≤ b) :
-      totalEther kb.parent.state + (records.map recW).sum < 2 ^ 256 := by
+      totalEther r.parent.state + (records.map recW).sum < 2 ^ 256 := by
     rw [hrs]
     exact Nat.lt_of_le_of_lt (Nat.add_le_add_left hsum _) (hB hc)
-  have htrace := records_etherTrace (block := initBlockContext kb.fork kb.parent kb.block.header)
+  have htrace := records_etherTrace (block := initBlockContext r.fork r.parent r.block.header)
     a code cut b hsize hsys hn records _ _ ht hrecordB
-  change EtherOuterTrace a code cut kb.parent.state final.state
-    (opsPoints b kb.parent.state records) at htrace
+  change EtherOuterTrace a code cut r.parent.state final.state
+    (opsPoints b r.parent.state records) at htrace
   rw [hstate] at htrace
   unfold blockEtherPoints
   rw [hr]
-  exact htrace.append (EtherOuterTrace.marker (p := tipPoint (b + 1) kb.post.state)
+  exact htrace.append (EtherOuterTrace.marker (p := tipPoint (b + 1) r.post.state)
     ⟨rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => le_refl _))
 
-private theorem keptHistory_etherTrace {cfg : ChainConfig} {start final : BlockChain} {blocks : List KeptBlock}
+private theorem runs_etherTrace {cfg : ChainConfig} {start final : BlockChain}
+    {runs : List (Block.Run cfg)}
     (a : Address) (code : ByteArray) (cut : Nat) (hsize : 23 < code.size) (hsys : systemAddress ≠ a)
-    (h : IsHistory cfg start blocks final) (covered : ∀ kb ∈ blocks, kb.fork ∈ forks)
-    (hB : ∀ (i : Nat) (hi : i < blocks.length), cut ≤ i →
-      totalEther blocks[i].parent.state + withdrawalTotal blocks[i].block.withdrawals < 2 ^ 256) :
-    EtherOuterTrace a code cut start.state final.state (blocks.zipIdx.flatMap blockEtherPoints) := by
+    (h : IsHistory cfg start runs final) (covered : ∀ r ∈ runs, r.fork ∈ forks)
+    (hB : ∀ (i : Nat) (hi : i < runs.length), cut ≤ i →
+      totalEther runs[i].parent.state + withdrawalTotal runs[i].block.withdrawals < 2 ^ 256) :
+    EtherOuterTrace a code cut start.state final.state (runs.zipIdx.flatMap blockEtherPoints) := by
   induction h with
   | refl => exact EtherOuterTrace.nil _ _ _ _
-  | @step blocks last _ _ ih =>
-    have hp : ∀ kb ∈ blocks, kb.fork ∈ forks :=
-      fun kb hmem => covered kb (List.mem_append_left _ hmem)
-    have hpB (i : Nat) (hi : i < blocks.length) (hc : cut ≤ i) :
-        totalEther blocks[i].parent.state + withdrawalTotal blocks[i].block.withdrawals < 2 ^ 256 := by
-      have hlen : i < (blocks ++ [last]).length := by rw [List.length_append]; omega
+  | @step runs last _ ih =>
+    have hp : ∀ r ∈ runs, r.fork ∈ forks :=
+      fun r hmem => covered r (List.mem_append_left _ hmem)
+    have hpB (i : Nat) (hi : i < runs.length) (hc : cut ≤ i) :
+        totalEther runs[i].parent.state + withdrawalTotal runs[i].block.withdrawals < 2 ^ 256 := by
+      have hlen : i < (runs ++ [last]).length := by rw [List.length_append]; omega
       have hh := hB i hlen hc
       rwa [List.getElem_append_left hi] at hh
-    have hlB (hc : cut ≤ blocks.length) :
+    have hlB (hc : cut ≤ runs.length) :
         totalEther last.parent.state + withdrawalTotal last.block.withdrawals < 2 ^ 256 := by
-      have hlen : blocks.length < (blocks ++ [last]).length := by rw [List.length_append]; simp only [List.length_singleton, Nat.lt_add_one]
-      have hh := hB blocks.length hlen hc
+      have hlen : runs.length < (runs ++ [last]).length := by rw [List.length_append]; simp only [List.length_singleton, Nat.lt_add_one]
+      have hh := hB runs.length hlen hc
       simpa only [List.getElem_append_right (Nat.le_refl _), Nat.sub_self, List.getElem_cons_zero] using hh
-    have hl := block_etherTrace a code cut blocks.length hsize hsys last
+    have hl := block_etherTrace a code cut runs.length hsize hsys last
       (covered last (List.mem_append_right _ (List.mem_singleton_self _))) hlB
     rw [List.zipIdx_append, List.flatMap_append]
     simp only [Nat.zero_add, List.zipIdx_cons, List.zipIdx_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil]
     exact (ih hp hpB).append hl
 
 /-- The accepted block budgets give exactly the local headroom needed by the outer successors. -/
-theorem history_etherOuterPairs (hist : History) (p : hist.Place) (a : Address) (code : ByteArray)
+theorem history_etherOuterPairs (hist : History) (hcov : hist.Covered) (p : hist.Place)
+    (a : Address) (code : ByteArray)
     (hsize : 23 < code.size) (hsys : systemAddress ≠ a) (hB : hist.EtherBelowFrom p) :
     EtherOuterPairs a code (hist.pt p).block hist.points := by
   have hi := EtherOuterTrace.marker (a := a) (code := code) (cut := (hist.pt p).block)
     (p := tipPoint 0 hist.start.state) ⟨rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ _ => le_refl _)
-  exact (hi.append (keptHistory_etherTrace a code (hist.pt p).block hsize hsys hist.kept hist.covered hB)).pairs
+  exact (hi.append (runs_etherTrace a code (hist.pt p).block hsize hsys hist.isHistory hcov hB)).pairs
 
 end Blanc.V4.Proof.Owed
 
@@ -220,7 +223,7 @@ theorem OtherConfig.no_manager_spawn {hist : History} {p a b : hist.Place} (h : 
   cases hfs : v.frameStart
   · rw [h.not_manager_cont hv hfs] at hm
     cases hm
-  · have hf := Owed.manager_frames Owed.manager_code_statement hist p b v h.rooted hpb hv hfs hm
+  · have hf := Owed.manager_frames Owed.manager_code_statement hist h.covered p b v h.rooted hpb hv hfs hm
     have hquiet := Blanc.Lift.UniswapV4.PoolManager.managerFrame_entry_not_call hf
     cases hsp : spawnOf v with
     | none => rfl
@@ -238,13 +241,13 @@ theorem OtherConfig.ether_outer {hist : History} {p a b : hist.Place}
     have : p.val ≤ a.val := h.pa
     have := h.next
     omega
-  have hcode' := Owed.manager_stored_code_statement hist p b h.rooted hpb
+  have hcode' := Owed.manager_stored_code_statement hist h.covered p b h.rooted hpb
   have hsafe : SafeTerminal manager (hist.pt a) :=
-    fun v hv ha => ((Owed.manager_code_at_or_after_root hist p a h.rooted h.pa).2 v hv (beq_iff_eq.mpr ha)).2.1
+    fun v hv ha => ((Owed.manager_code_at_or_after_root hist h.covered p a h.rooted h.pa).2 v hv (beq_iff_eq.mpr ha)).2.1
   have hb : hist.points[a.val + 1]? = some (hist.pt b) := by rw [← h.next]; exact getElem?_pt hist b
-  exact Owed.history_etherOuterPairs hist p manager managerCode managerCode_size_gt_designator
+  exact Owed.history_etherOuterPairs hist h.covered p manager managerCode managerCode_size_gt_designator
     (by decide +kernel) hB a.val _ _ (getElem?_pt hist a) hb h.kept h.notRestored hcode hcode' hsafe
-    (fun ht => hist.totalEther_lt_of_le hB h.pa (.inl ht))
+    (fun ht => hist.totalEther_lt_of_le h.covered hB h.pa (.inl ht))
     (fun _ hv hm => h.no_manager_spawn hv hm) hedge (hist.block_mono hpb)
 
 end Blanc.V4.Proof

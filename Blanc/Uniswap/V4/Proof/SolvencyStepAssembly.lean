@@ -177,9 +177,9 @@ theorem OtherConfig.worlds_child {hist : History} {p a b : hist.Place} (h : Othe
 /-- **`StepOtherTokenStatement`**, from the facts not yet proved. -/
 theorem stepOther_token {rules : Prop} (hMF : ManagerFramesStatement) (hW : NextWorldsStatement)
     (hRL : OuterReturnLockedStatement) : StepOtherTokenStatement rules := by
-  intro _ hO hist c p q a b L hseg hres hr hpa hba hnb hbq hhon hs inv
+  intro _ hO hist hcov c p q a b L hseg hres hr hpa hba hnb hbq hhon hs inv
   have hnx := next_boundary_succ hr hnb hres hseg
-  have h : OtherConfig hist p a b := ⟨hr, hpa, hba, hnx, hres, hseg⟩
+  have h : OtherConfig hist p a b := ⟨hcov, hr, hpa, hba, hnx, hres, hseg⟩
   have hab : a ≤ b := by show a.val ≤ b.val; omega
   rcases hW hist p a b h inv.code with ⟨hw, hcb⟩ | ⟨hoa, hob, hsl, htl, hcb⟩
   · exact stepNext_token hr hpa hnx hbq hhon hs inv hres hw hcb
@@ -192,9 +192,9 @@ theorem stepOther_token {rules : Prop} (hMF : ManagerFramesStatement) (hW : Next
 /-- **`StepOtherEtherStatement`**, from the facts not yet proved. -/
 theorem stepOther_ether {rules : Prop} (hMF : ManagerFramesStatement) (hW : NextWorldsStatement)
     (hRL : OuterReturnLockedStatement) (hE : EtherNextStatement) : StepOtherEtherStatement rules := by
-  intro _ hO hist p q a b L hseg hres hr hpa hba hnb hbq heth hs inv
+  intro _ hO hist hcov p q a b L hseg hres hr hpa hba hnb hbq heth hs inv
   have hnx := next_boundary_succ hr hnb hres hseg
-  have h : OtherConfig hist p a b := ⟨hr, hpa, hba, hnx, hres, hseg⟩
+  have h : OtherConfig hist p a b := ⟨hcov, hr, hpa, hba, hnx, hres, hseg⟩
   have hab : a ≤ b := by show a.val ≤ b.val; omega
   have hc := parseZero_seeded hab hbq hs inv.origins
   have hfl := hE hist p a b h heth inv.code
@@ -215,15 +215,15 @@ theorem ghostInduction_of_segments (stored : ManagerStoredCodeStatement) (worlds
     (price : PriorKeepsPriceStatement) :
     GhostInductionStatement SegmentRulesDone := by
   apply induction_ghost_of_step ghostBase
-  intro hI hO hist p q a b L
+  intro hI hO hist hcov p q a b L
   by_cases same : SameManagerFrame hist a b
-  · exact stepSame_ghost hI hO.1 stored price same
+  · exact stepSame_ghost hI hO.1 stored price hcov same
   cases restored : (hist.pt b).restored with
   | true => exact stepUndo_ghost restored
   | false =>
     intro rooted hpa bound next hbq apart inv
     have cfg : OtherConfig hist p a b :=
-      ⟨rooted, hpa, bound, next_boundary_succ rooted next restored same, restored, same⟩
+      ⟨hcov, rooted, hpa, bound, next_boundary_succ rooted next restored same, restored, same⟩
     have hab := le_of_lt next.1
     rcases worlds hist p a b cfg inv.code with ⟨hw, hc⟩ | ⟨_, _, hs, ht, hc⟩
     · exact stepNext_ghost rooted hpa hab hbq apart inv hw hc

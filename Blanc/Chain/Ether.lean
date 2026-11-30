@@ -54,12 +54,24 @@ def totalEther (s : State) : Nat := s.foldl (fun acc _ a => acc + a.balance.toNa
 /-- The ether a list of validator withdrawals pays out, each amount times `10^9`, as naturals. -/
 def withdrawalTotal (ws : List Withdrawal) : Nat := (ws.map fun wd => wd.amount.toNat * 10 ^ 9).sum
 
+end Blanc.Chain
+
+namespace Jaune
+
+open Blanc.Chain
+
 /-- **The ether premise, per block** (the user, 2026-11-28, item A): at every block from the one
 `p` lies in on, the ether in existence at its start (its parent tip), together with the validator
 withdrawals the block pays out, added as natural numbers, is below `2^256` wei. -/
 def History.EtherBelowFrom (hist : History) (p : hist.Place) : Prop :=
-  ∀ (i : Nat) (h : i < hist.blocks.length), (hist.pt p).block ≤ i →
-    totalEther (hist.blocks[i].parent.state) + withdrawalTotal hist.blocks[i].block.withdrawals < 2 ^ 256
+  ∀ (i : Nat) (_h : i < hist.runs.length), (hist.pt p).block ≤ i →
+    totalEther (hist.runs[i].parent.state) + withdrawalTotal hist.runs[i].block.withdrawals < 2 ^ 256
+
+end Jaune
+
+namespace Blanc.Chain
+
+open Jaune
 
 
 /-! ### The total as a finite sum -/
@@ -2113,25 +2125,25 @@ theorem operations_facts {block : BlockContext} (hpow : block.rules.proofOfWork 
 /-- **Lemma B, for an accepted block** under one of the manager's forks: if the parent's total
 plus the block's withdrawals is below `2^256`, every point of the block's operations is at most
 that sum, and so is the block's post-state. -/
-theorem keptBlock_bound (kb : KeptBlock) (hf : kb.fork ∈ forks) (i : Nat)
-    (hW : totalEther kb.parent.state + withdrawalTotal kb.block.withdrawals < 2 ^ 256) :
-    (∀ pt ∈ opsPoints i kb.parent.state kb.run.operationResults,
-        totalEther pt.world.state ≤ totalEther kb.parent.state + withdrawalTotal kb.block.withdrawals) ∧
-      totalEther kb.post.state ≤ totalEther kb.parent.state + withdrawalTotal kb.block.withdrawals := by
-  obtain ⟨fork, parent, block, post, run, executed, finalState⟩ := kb
-  dsimp only at hf hW ⊢
+theorem blockRun_bound {cfg : ChainConfig} (r : Block.Run cfg) (hf : r.fork ∈ forks) (i : Nat)
+    (hW : totalEther r.parent.state + withdrawalTotal r.block.withdrawals < 2 ^ 256) :
+    (∀ pt ∈ opsPoints i r.parent.state r.body.operationResults,
+        totalEther pt.world.state ≤ totalEther r.parent.state + withdrawalTotal r.block.withdrawals) ∧
+      totalEther r.post.state ≤ totalEther r.parent.state + withdrawalTotal r.block.withdrawals := by
+  have executed := r.run_eq
+  have finalState := r.post_state
   obtain ⟨hs, hpow⟩ := forks_rules hf
   unfold Block.runBodyRecorded at executed
   obtain ⟨decoded, _, executed⟩ := Except.bind_eq_ok executed
   obtain ⟨⟨ops, final⟩, hr, executed⟩ := Except.bind_eq_ok executed
-  cases executed
-  obtain ⟨hnr, hsum⟩ := operations_facts (block := initBlockContext fork parent block.header) hpow
-    decoded block.ommers block.withdrawals
+  rw [← Except.ok.inj executed] at finalState ⊢
+  obtain ⟨hnr, hsum⟩ := operations_facts (block := initBlockContext r.fork r.parent r.block.header) hpow
+    decoded r.block.ommers r.block.withdrawals
   obtain ⟨ht, hrec⟩ := bodyRun_threaded _ _ _ _ hnr hr
-  have hle : totalEther parent.state + (ops.map recW).sum ≤
-      totalEther parent.state + withdrawalTotal block.withdrawals := by omega
-  obtain ⟨hp, ha⟩ := opsPoints_le (block := initBlockContext fork parent block.header) (b := i) hs
-    ops parent.state final.state _ ht hle hW
+  have hle : totalEther r.parent.state + (ops.map recW).sum ≤
+      totalEther r.parent.state + withdrawalTotal r.block.withdrawals := by omega
+  obtain ⟨hp, ha⟩ := opsPoints_le (block := initBlockContext r.fork r.parent r.block.header) (b := i) hs
+    ops r.parent.state final.state _ ht hle hW
   refine ⟨hp, ?_⟩
   rw [← finalState]
   exact ha.trans hle
@@ -2235,20 +2247,20 @@ theorem opsPoints_block {b : Nat} :
 
 /-- The points of the blocks from index `k` on, in order, have nondecreasing block numbers, all at
 least `k`: the points of block `i` all carry `i`, its tip carries `i + 1`. -/
-theorem blocks_flatMap_block (bs : List KeptBlock) :
+theorem runs_flatMap_block {cfg : ChainConfig} (rs : List (Block.Run cfg)) :
     ∀ k : Nat,
-      ((bs.zipIdx k).flatMap fun (kb, i) =>
-          opsPoints i kb.parent.state kb.run.operationResults ++ [tipPoint (i + 1) kb.post.state]).Pairwise
+      ((rs.zipIdx k).flatMap fun (r, i) =>
+          opsPoints i r.parent.state r.body.operationResults ++ [tipPoint (i + 1) r.post.state]).Pairwise
         (fun a b => a.block ≤ b.block) ∧
-      ∀ pt ∈ (bs.zipIdx k).flatMap (fun (kb, i) =>
-          opsPoints i kb.parent.state kb.run.operationResults ++ [tipPoint (i + 1) kb.post.state]), k ≤ pt.block := by
-  induction bs with
+      ∀ pt ∈ (rs.zipIdx k).flatMap (fun (r, i) =>
+          opsPoints i r.parent.state r.body.operationResults ++ [tipPoint (i + 1) r.post.state]), k ≤ pt.block := by
+  induction rs with
   | nil => intro k; exact ⟨List.Pairwise.nil, fun pt h => by cases h⟩
-  | cons kb bs ih =>
+  | cons r rs ih =>
     intro k
     obtain ⟨ihp, ihb⟩ := ih (k + 1)
     rw [List.zipIdx_cons, List.flatMap_cons]
-    have hseg : ∀ pt ∈ opsPoints k kb.parent.state kb.run.operationResults ++ [tipPoint (k + 1) kb.post.state],
+    have hseg : ∀ pt ∈ opsPoints k r.parent.state r.body.operationResults ++ [tipPoint (k + 1) r.post.state],
         k ≤ pt.block ∧ pt.block ≤ k + 1 := by
       intro pt hpt
       rcases List.mem_append.mp hpt with hpt | hpt
@@ -2270,11 +2282,19 @@ theorem blocks_flatMap_block (bs : List KeptBlock) :
       · exact (hseg pt hpt).1
       · exact Nat.le_trans (Nat.le_succ k) (ihb pt hpt)
 
+end HistoryBound
+
+end Blanc.Chain
+
+namespace Jaune
+
+open Blanc.Chain
+
 /-- **The points of a history are in block order**: their block numbers never decrease. -/
 theorem History.points_pairwise_block (hist : History) :
     hist.points.Pairwise (fun a b => a.block ≤ b.block) := by
   unfold History.points
-  refine List.Pairwise.cons (fun b hb => ?_) (blocks_flatMap_block hist.blocks 0).1
+  refine List.Pairwise.cons (fun b hb => ?_) (runs_flatMap_block hist.runs 0).1
   exact Nat.zero_le _
 
 /-- **An earlier place of a history is in an earlier or the same block** (the lemma that lets
@@ -2293,8 +2313,8 @@ after such a block. So every balance there is below `2^256` with room for the bl
 a value transfer (`totalEther_move`, `totalEther_transfer`), a self-destruct's credit after its
 debit (`totalEther_move`), the refund and the tip (`TxBound.refund`, `TxBound.tip`) and each
 withdrawal (`withdrawal_credit_exact`) add exactly as natural numbers. -/
-theorem History.totalEther_lt (hist : History) (p : hist.Place) (h : hist.EtherBelowFrom p)
-    (q : hist.Place)
+theorem History.totalEther_lt (hist : History) (hcov : hist.Covered) (p : hist.Place)
+    (h : hist.EtherBelowFrom p) (q : hist.Place)
     (hq : ((hist.pt q).tip = false ∧ (hist.pt p).block ≤ (hist.pt q).block) ∨
       (hist.pt p).block < (hist.pt q).block) :
     totalEther (hist.world q).state < 2 ^ 256 := by
@@ -2309,34 +2329,35 @@ theorem History.totalEther_lt (hist : History) (p : hist.Place) (h : hist.EtherB
     rcases hq with ⟨ht, _⟩ | hl
     · cases ht
     · exact Nat.not_lt_zero _ hl
-  obtain ⟨⟨kb, i⟩, hki, hpt⟩ := List.mem_flatMap.mp hmem
+  obtain ⟨⟨r, i⟩, hki, hpt⟩ := List.mem_flatMap.mp hmem
   have hget := List.mem_zipIdx_iff_getElem?.mp hki
-  have hi : i < hist.blocks.length := (List.getElem?_eq_some_iff.mp hget).1
-  have hkb : hist.blocks[i] = kb := (List.getElem?_eq_some_iff.mp hget).2
-  have hf : kb.fork ∈ forks := hist.covered kb (List.mem_of_getElem? hget)
+  have hi : i < hist.runs.length := (List.getElem?_eq_some_iff.mp hget).1
+  have hr : hist.runs[i] = r := (List.getElem?_eq_some_iff.mp hget).2
+  have hf : r.fork ∈ forks := hcov r (List.mem_of_getElem? hget)
   rcases List.mem_append.mp hpt with hpt | hpt
   · have hb : pt.block = i := opsPoints_block _ _ pt hpt
     have hpi : (hist.pt p).block ≤ i := by
       rcases hq with ⟨_, hl⟩ | hl <;> omega
     have hW := h i hi hpi
-    rw [hkb] at hW
-    exact Nat.lt_of_le_of_lt ((keptBlock_bound kb hf i hW).1 pt hpt) hW
+    rw [hr] at hW
+    exact Nat.lt_of_le_of_lt ((blockRun_bound r hf i hW).1 pt hpt) hW
   · rcases List.mem_singleton.mp hpt with rfl
     have hpi : (hist.pt p).block ≤ i := by
       rcases hq with ⟨ht, _⟩ | hl
       · cases ht
       · exact Nat.le_of_lt_succ hl
     have hW := h i hi hpi
-    rw [hkb] at hW
-    exact Nat.lt_of_le_of_lt (keptBlock_bound kb hf i hW).2 hW
+    rw [hr] at hW
+    exact Nat.lt_of_le_of_lt (blockRun_bound r hf i hW).2 hW
 
 /-- **The ether corollary from `p ≤ q`**: under the per-block ether premise from `p` on, the total
 ether at every place `q` at or after `p` is below `2^256`, unless `q` is a tip in the block of
 `p` itself (that tip is `p`'s own; see `History.totalEther_lt`). -/
-theorem History.totalEther_lt_of_le (hist : History) {p q : hist.Place} (h : hist.EtherBelowFrom p)
+theorem History.totalEther_lt_of_le (hist : History) (hcov : hist.Covered) {p q : hist.Place}
+    (h : hist.EtherBelowFrom p)
     (hpq : p ≤ q) (hq : (hist.pt q).tip = false ∨ (hist.pt p).block < (hist.pt q).block) :
     totalEther (hist.world q).state < 2 ^ 256 :=
-  History.totalEther_lt hist p h q (by
+  History.totalEther_lt hist hcov p h q (by
     rcases hq with ht | hl
     · exact Or.inl ⟨ht, hist.block_mono hpq⟩
     · exact Or.inr hl)
@@ -2344,6 +2365,12 @@ theorem History.totalEther_lt_of_le (hist : History) {p q : hist.Place} (h : his
 /-- Every balance at such a place is at most the total, hence below `2^256` with the total. -/
 theorem History.bal_le_total (hist : History) (q : hist.Place) (a : Address) :
     bal (hist.world q).state a ≤ totalEther (hist.world q).state := bal_le_totalEther _ _
+
+end Jaune
+
+namespace Blanc.Chain
+
+open Jaune
 
 /-- **A value transfer's credit is exact** when the world's total is below `2^256` and the value
 moves between distinct accounts (`Message.transfer` at a frame's entry). -/
@@ -2373,7 +2400,5 @@ theorem transfer_credit_exact {m : Message} {w w' : World} (h : m.transfer w = .
             (writeAccount_get_ne w.state .erase _ (Ne.symm hne))
       show bal (st.addBalance _ _) _ = _
       rw [hm, hr]
-
-end HistoryBound
 
 end Blanc.Chain

@@ -82,7 +82,7 @@ theorem OtherConfig.worlds_return {hist : History} {p a b : hist.Place} (h : Oth
     (hc : ManagerCoded hist a) (closes : (hist.pt b).closes = true) (kept : (hist.pt b).kept = true) :
     WordsEq (hist.world a) (hist.world b) ∧ ManagerCoded hist b := by
   have le : p ≤ b := le_trans h.pa (show a ≤ b from Nat.le_of_lt (h.next ▸ Nat.lt_succ_self a.val))
-  have coded := Owed.manager_stored_code_statement hist p b h.rooted le
+  have coded := Owed.manager_stored_code_statement hist h.covered p b h.rooted le
   obtain ⟨v, caller, f, cr, out, raw, pc, st, hv, halt, call, cm, _, resumed⟩ :=
     history_committed_return h.next closes kept h.notRestored
   have start := visit_world hist a.val (hist.pt a) v (getElem?_pt hist a) hv
@@ -90,7 +90,7 @@ theorem OtherConfig.worlds_return {hist : History} {p a b : hist.Place} (h : Oth
   have hpCode := hc.prot
   rw [start] at hpCode
   have safe : v.node.start.context.recipient = manager → v.node.start.getOp ≠ some (.halt .selfdestruct) :=
-    fun eq => ((Owed.manager_code_at_or_after_root hist p a h.rooted h.pa).2 v hv (beq_iff_eq.mpr eq)).2.1
+    fun eq => ((Owed.manager_code_at_or_after_root hist h.covered p a h.rooted h.pa).2 v hv (beq_iff_eq.mpr eq)).2.1
   have first := finished_node_keeps_account hpCode safe halt
   have size := coded.size_ne
   rw [resumed] at size

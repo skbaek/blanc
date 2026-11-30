@@ -242,7 +242,7 @@ def v4_rule_book_execution : Prop :=
 
 /-- Pool solvency for a token whose debits and spending permissions obey the rules for the manager account. -/
 def v4_solvent_by_rules : Prop :=
-  ∀ (hist : History) (B : RuleBook) (p q : hist.Place),
+  ∀ (hist : History), hist.Covered → ∀ (B : RuleBook) (p q : hist.Place),
     ManagerRooted hist p → p ≤ q → hist.Observed q → Locked (hist.world q) →
     B.PoolRules hist.points p.val q.val →
     ∀ (holders : Finset Address) (positions : Finset Pos),

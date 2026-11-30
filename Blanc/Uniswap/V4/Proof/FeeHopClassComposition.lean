@@ -136,7 +136,7 @@ private theorem ordinary_feeJump {hist : History} {p a b r₁ r₂ : hist.Place}
     have hcase (sel : Nat) (hknd : (calldataSelector v.node.start.context.calldata = selSwap ∧ sel = selBeforeSwap) ∨
         (calldataSelector v.node.start.context.calldata = selDonate ∧ sel = selBeforeDonate)) :
         FeeJump hist key r side p.val a.val b.val := by
-      obtain ⟨c, d, prev, n, m, align⟩ := fee_updateSegment hyps prem.rooted hp hv hs hk hc rm sel
+      obtain ⟨c, d, prev, n, m, align⟩ := fee_updateSegment hyps prem.rooted prem.covered hp hv hs hk hc rm sel
       have ht : updatePlace hist.points entry.val v.path sel = j := (frameUpdate_eq hknd).symm.trans hup
       have bounds := align.updateBounds
       rw [ht] at bounds
@@ -159,7 +159,7 @@ private theorem ordinary_feeJump {hist : History} {p a b r₁ r₂ : hist.Place}
   | true => exact neutral_of_storage hn.1.le (restored_storage prem.rooted hpa hA hn hres) empty
   | false =>
     by_cases same : SameManagerFrame hist a b
-    · obtain ⟨entry, v, prev, n, m, located⟩ := segLink_of_same_manager prem.rooted hpa hA hn hres same
+    · obtain ⟨entry, v, prev, n, m, located⟩ := segLink_of_same_manager prem.covered prem.rooted hpa hA hn hres same
         (Owed.manager_frames Owed.manager_code_statement) hyps.entryNotCall
         (fun _ hF => managerFrame_resume_not_call hF)
       have hflags := located.entryKept
@@ -186,7 +186,7 @@ private theorem ordinary_feeJump {hist : History} {p a b r₁ r₂ : hist.Place}
             (hsel : (calldataSelector v.node.start.context.calldata = selSwap ∧ sel = selBeforeSwap) ∨
               (calldataSelector v.node.start.context.calldata = selDonate ∧ sel = selBeforeDonate)) :
             FeeJump hist key r side p.val a.val b.val := by
-          obtain ⟨c, d, pre', n', m', align⟩ := fee_updateSegment hyps prem.rooted located.fromRoot located.entryVisit
+          obtain ⟨c, d, pre', n', m', align⟩ := fee_updateSegment hyps prem.rooted prem.covered located.fromRoot located.entryVisit
             located.entryStart hflags.1 hflags.2 located.runsAs sel
           obtain ⟨ha', hb'⟩ := aligned_edge_of_update_start located hn hA hstart align
           subst c
@@ -197,10 +197,10 @@ private theorem ordinary_feeJump {hist : History} {p a b r₁ r₂ : hist.Place}
         · exact hcase selBeforeDonate hst (.inr ⟨hsel, rfl⟩)
       · exact hloc.nonupdate_feeJump hyps prem ha hb (boundary_kept prem.rooted hn.2.1) sp.segStart sp.segEnd
           sp.offset sp.atStart sp.atEnd hst isUpdate located.priorSpineHashes
-          (stored hist p a prem.rooted hpa) (empty _ _ (getElem?_pt hist entry))
+          (stored hist prem.covered p a prem.rooted hpa) (empty _ _ (getElem?_pt hist entry))
     · have next := next_boundary_succ prem.rooted hn hres same
-      have config : OtherConfig hist p a b := ⟨prem.rooted, hpa, hA, next, hres, same⟩
-      rcases worlds hist p a b config (stored hist p a prem.rooted hpa) with ⟨hw, _⟩ | ⟨_, _, hw, _, _⟩
+      have config : OtherConfig hist p a b := ⟨prem.covered, prem.rooted, hpa, hA, next, hres, same⟩
+      rcases worlds hist p a b config (stored hist prem.covered p a prem.rooted hpa) with ⟨hw, _⟩ | ⟨_, _, hw, _, _⟩
       · exact neutral_of_storage hn.1.le hw.1 empty
       · exact neutral_of_storage hn.1.le hw empty
 
@@ -210,7 +210,7 @@ theorem feeHop_of_nextWorlds (worlds : NextWorldsStatement) : FeeHopStatement :=
   let a : hist.Place := ⟨t, ha.1⟩
   let b : hist.Place := ⟨t', hb.1⟩
   have hpa : p ≤ a := le_trans prem.le₁ ht
-  obtain ⟨ba, _, cuts, _⟩ := fee_hop_ordinary_path hyps prem.rooted hpa (show a < b from htt') ha hb hno
+  obtain ⟨ba, _, cuts, _⟩ := fee_hop_ordinary_path hyps prem.rooted prem.covered hpa (show a < b from htt') ha hb hno
   have go {q : hist.Place}
       (steps : Relation.ReflTransGen (fun x y : hist.Place =>
         a ≤ x ∧ y ≤ b ∧ NextBoundary hist p x y) a q) :

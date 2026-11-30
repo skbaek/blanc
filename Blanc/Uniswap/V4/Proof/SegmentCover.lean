@@ -148,7 +148,7 @@ theorem segment_start_of_same_manager {hist : History} {p a b : hist.Place}
 
 /-- Every non-restored transition between consecutive boundaries in the same manager frame
 has the node segment and world and prefix identities required by the solvency step. -/
-theorem segLink_of_same_manager {hist : History} {p a b : hist.Place}
+theorem segLink_of_same_manager {hist : History} (hcov : hist.Covered) {p a b : hist.Place}
     (rooted : ManagerRooted hist p) (hpa : p ≤ a) (hbound : Boundary hist p a)
     (hnext : NextBoundary hist p a b) (hres : (hist.pt b).restored = false)
     (same : SameManagerFrame hist a b)
@@ -165,7 +165,7 @@ theorem segLink_of_same_manager {hist : History} {p a b : hist.Place}
       (hr : RunsAs manager v.node.start.context = true) :
       ManagerFrame v.node ∧ Frame.rawFinished v.node.exit = true := by
     rw [(point_shape hist j).visitKept v hv, Bool.and_eq_true_iff] at hk
-    exact ⟨managerFrames hist p j v rooted hp hv hs hr, hist.kept_visit_finished hv hk.1 hk.2⟩
+    exact ⟨managerFrames hist hcov p j v rooted hp hv hs hr, hist.kept_visit_finished hv hk.1 hk.2⟩
   rcases casesA with close | ⟨v, hv, entry | done⟩
   · obtain ⟨j, v, prev, n, m, located⟩ :=
       segLink_from_return rooted hpa hnext close keptA ⟨ctx, hframe, hrun⟩ managerFrame resumeNotCall

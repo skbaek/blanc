@@ -96,6 +96,7 @@ def FeeBoundary (hist : History) (key : PoolKey) (side : Side) (p t : Nat) : Pro
 
 /-- The frozen statement's premises, bundled. -/
 structure FeePremises (hist : History) (key : PoolKey) (r : TickRange) (p r₁ r₂ : hist.Place) : Prop where
+  covered : hist.Covered
   rooted : ManagerRooted hist p
   le₁ : p ≤ r₁
   le₂ : r₁ ≤ r₂
@@ -122,7 +123,7 @@ a frame-start visit, so it is kept, strictly inside no manager segment (whose in
 frame's non-entry spine visits), and no update place (a return boundary, or a non-entry spine
 visit of the updating frame). -/
 def FeeObservedBoundaryStatement : Prop :=
-  FeeHyps → ∀ (hist : History) (key : PoolKey) (side : Side) (p t : hist.Place),
+  FeeHyps → ∀ (hist : History), hist.Covered → ∀ (key : PoolKey) (side : Side) (p t : hist.Place),
     ManagerRooted hist p → p ≤ t → hist.Observed t → FeeBoundary hist key side p.val t.val
 
 /-- **One hop**: from a boundary `t` at or after `r₁` to the next boundary `t' ≤ r₂` (no boundary

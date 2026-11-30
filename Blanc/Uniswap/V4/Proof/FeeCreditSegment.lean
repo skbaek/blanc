@@ -98,13 +98,13 @@ structure FeeSegmentLocation (hist : History) (p entry a b : hist.Place) (v : Fr
 
 private theorem FeeSegmentLocation.managerFacts {hist : History} {p entry a b : hist.Place}
     {v : Frame.Run.Visit} {n m : Frame.Run.Node} (h : FeeSegmentLocation hist p entry a b v n m)
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) :
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) :
     ManagerFrame v.node ∧ RecipientOK v.node.start ∧ Frame.rawFinished v.node.exit = true ∧
       AllStaticProtectedKept v.node ∧ FrameSized v.node := by
   obtain ⟨hmanager, hfin, hstatic⟩ :=
-    hyps.frames hist p entry.val v hr
+    hyps.frames hist hcov p entry.val v hr
       ⟨h.afterRoot, hist.pt entry, getElem?_pt hist entry, h.visit, h.frameStart, h.kept, h.rootCommits, h.runs⟩
-  exact ⟨hmanager, history_recipients hist entry v h.visit, hfin, hstatic, hyps.sized hist p entry v hr
+  exact ⟨hmanager, history_recipients hist entry v h.visit, hfin, hstatic, hyps.sized hist hcov p entry v hr
     h.afterRoot h.visit h.frameStart h.runs⟩
 
 /-- The history's world at the frame's entry place is the world of its entry node. -/
@@ -129,14 +129,14 @@ frame's actual entry, against every preimage of its spine up to the update segme
 theorem FeeSegmentLocation.frameAntecedents {hist : History} {p entry a b q : hist.Place}
     {v : Frame.Run.Visit} {n m : Frame.Run.Node} {key : PoolKey} {r : TickRange}
     (h : FeeSegmentLocation hist p entry a b v n m) (hyps : FeeHyps) (hr : ManagerRooted hist p)
-    (hapart : HashesApart hist p q (feeSeeds key r)) (hbq : b ≤ q) :
+    (hcov : hist.Covered) (hapart : HashesApart hist p q (feeSeeds key r)) (hbq : b ≤ q) :
     PreApart (seeded hist p (feeSeeds key r) entry ++ segPreN v.node m ++ constantPres) ∧
       FreshZero (seeded hist p (feeSeeds key r) entry) (segPreN v.node m) (nodeWorldN v.node) := by
   obtain ⟨k, e, hm, he, hb⟩ := h.finishIndex
   have prefixHashes := framePrefix_preimages h.visit h.frameStart h.runs h.afterRoot hm he hb
   have heq := le_trans h.afterEntry (le_trans h.link.le hbq)
   have hobserved : hist.Observed entry := .inr ⟨v, h.visit, h.frameStart, h.kept, h.rootCommits⟩
-  have hkept := hyps.unattributed hist p q (feeSeeds key r) hr hapart entry h.afterRoot heq (Or.inr (Or.inr hobserved))
+  have hkept := hyps.unattributed hist hcov p q (feeSeeds key r) hr hapart entry h.afterRoot heq (Or.inr (Or.inr hobserved))
   have entryWorld := h.entryWorld
   refine ⟨preApart_sub (preApart_seeded hapart hbq) ?_, ?_⟩
   · intro x hx
@@ -163,19 +163,19 @@ theorem FeeSegmentLocation.swap_credit {hist : History} {p entry a b r₁ r₂ :
     (hsel : calldataSelector v.node.start.context.calldata = selSwap) (hid : (frameKey v.node).id = key.id)
     (hst : IsUpdateStart v.node selBeforeSwap prev n) (hu : updateNode v.node selBeforeSwap = some u) :
     FeeCreditJump hist key r side entry a b := by
-  obtain ⟨hm, hrec, hfin, hstatic, hsz⟩ := h.managerFacts hyps prem.rooted
-  obtain ⟨hapart, hfresh⟩ := h.frameAntecedents hyps prem.rooted prem.apart hb
+  obtain ⟨hm, hrec, hfin, hstatic, hsz⟩ := h.managerFacts hyps prem.rooted prem.covered
+  obtain ⟨hapart, hfresh⟩ := h.frameAntecedents hyps prem.rooted prem.covered prem.apart hb
   let L := feeSeeds key r
   let S := seeded hist p L entry
   let S' := spanPre manager hist p a ++ L.toList
   have hpa := le_trans h.afterRoot h.afterEntry
   have haq := le_trans h.link.le hb
-  obtain ⟨G, hghost⟩ := hyps.ghost hist p r₂ L prem.rooted prem.apart a hpa haq h.startBoundary
+  obtain ⟨G, hghost⟩ := hyps.ghost hist prem.covered p r₂ L prem.rooted prem.apart a hpa haq h.startBoundary
   rw [h.link.worldA] at hghost
   obtain ⟨hlo, hhi⟩ := prem.ticks a ha haq h.startKept
   rw [h.link.worldA] at hlo hhi
   obtain ⟨hk, hpool, hseedLo, hseedHi⟩ := seed_members key r
-  obtain ⟨G₀, hghost₀⟩ := hyps.ghost hist p r₂ L prem.rooted prem.apart entry h.afterRoot
+  obtain ⟨G₀, hghost₀⟩ := hyps.ghost hist prem.covered p r₂ L prem.rooted prem.apart entry h.afterRoot
     (le_trans h.afterEntry haq) (Or.inr (Or.inr (.inr ⟨v, h.visit, h.frameStart, h.kept, h.rootCommits⟩)))
   rw [h.entryWorld] at hghost₀
   obtain ⟨q, hq, res, hres, hjump⟩ := hyps.swapLaw v.node S S' (spanPre manager hist p entry ++ L.toList)
@@ -195,8 +195,8 @@ theorem FeeSegmentLocation.donate_credit {hist : History} {p entry a b r₁ r₂
     (hsel : calldataSelector v.node.start.context.calldata = selDonate) (hid : (frameKey v.node).id = key.id)
     (hst : IsUpdateStart v.node selBeforeDonate prev n) (hu : updateNode v.node selBeforeDonate = some u) :
     FeeCreditJump hist key r side entry a b := by
-  obtain ⟨hm, hrec, hfin, hstatic, hsz⟩ := h.managerFacts hyps prem.rooted
-  obtain ⟨hapart, hfresh⟩ := h.frameAntecedents hyps prem.rooted prem.apart hb
+  obtain ⟨hm, hrec, hfin, hstatic, hsz⟩ := h.managerFacts hyps prem.rooted prem.covered
+  obtain ⟨hapart, hfresh⟩ := h.frameAntecedents hyps prem.rooted prem.covered prem.apart hb
   obtain ⟨_, _, hseedLo, hseedHi⟩ := seed_members key r
   obtain ⟨cr, hcr, hjump⟩ := hyps.donateLaw v.node (seeded hist p (feeSeeds key r) entry) prev n m u key r
     hm hrec hfin hstatic hsz hsel hid hst h.finish hu hapart hfresh
@@ -214,12 +214,12 @@ theorem FeeSegmentLocation.growth_unchanged {hist : History} {p entry a b r₁ r
     (hnot : ¬ IsUpdateSegment v.node prev n key)
     (prior : PriorFrameHashes v.node n (spanPre manager hist p a)) (coded : ManagerCoded hist a) :
     growthAt hist key r side b.val = growthAt hist key r side a.val := by
-  obtain ⟨hm, _, hfin, hstatic, hsz⟩ := h.managerFacts hyps prem.rooted
+  obtain ⟨hm, _, hfin, hstatic, hsz⟩ := h.managerFacts hyps prem.rooted prem.covered
   let L := feeSeeds key r
   let S := spanPre manager hist p a ++ L.toList
   have hpa := le_trans h.afterRoot h.afterEntry
   have haq := le_trans h.link.le hb
-  have hwords := hyps.unattributed hist p r₂ L prem.rooted prem.apart a hpa haq h.startBoundary
+  have hwords := hyps.unattributed hist prem.covered p r₂ L prem.rooted prem.apart a hpa haq h.startBoundary
   obtain ⟨hapart, hfresh, _, _⟩ := h.link.antecedents prem.rooted hpa hb prem.apart hwords
   have hperm : ∀ x, x ∈ S ↔ x ∈ seeded hist p L a := by
     intro x
@@ -233,7 +233,7 @@ theorem FeeSegmentLocation.growth_unchanged {hist : History} {p entry a b r₁ r
     · exact Or.inr hx
   have hfresh' : FreshZero S (segPreN n m) (nodeWorldN n) :=
     fun x hx hs => hfresh x hx (fun hm => hs ((hperm x).2 hm))
-  obtain ⟨G, hghost⟩ := hyps.ghost hist p r₂ L prem.rooted prem.apart a hpa haq h.startBoundary
+  obtain ⟨G, hghost⟩ := hyps.ghost hist prem.covered p r₂ L prem.rooted prem.apart a hpa haq h.startBoundary
   rw [h.link.worldA] at hghost
   obtain ⟨alo, ahi⟩ := prem.ticks a ha haq h.startKept
   obtain ⟨blo, bhi⟩ := prem.ticks b (le_trans ha h.link.le) hb hkept

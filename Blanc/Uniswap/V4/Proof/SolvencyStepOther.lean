@@ -155,6 +155,7 @@ theorem stackLocks_next {hist : History} {tok : Address} {bal : World → Nat} {
 /-- **A step outside manager segments**: from a boundary `a` after the rooted place to the very next
 place `b`, not reached by an undoing, not in `a`'s frame running as the manager. -/
 structure OtherConfig (hist : History) (p a b : hist.Place) : Prop where
+  covered : hist.Covered
   rooted : ManagerRooted hist p
   pa : p ≤ a
   boundary : Boundary hist p a
@@ -185,9 +186,9 @@ theorem OtherConfig.not_manager_cont {hist : History} {p a b : hist.Place} (h : 
 on and running as the manager is a `ManagerFrame` (it runs `managerCode` by `ManagerCodeStatement`;
 it is entered fresh; its fork has no state gas). -/
 def ManagerFramesStatement : Prop :=
-  ∀ (hist : History) (p j : hist.Place) (v : Frame.Run.Visit), ManagerRooted hist p → p ≤ j →
-    (hist.pt j).visit = some v → v.frameStart = true → RunsAs manager v.node.start.context = true →
-    ManagerFrame v.node
+  ∀ (hist : History), hist.Covered → ∀ (p j : hist.Place) (v : Frame.Run.Visit),
+    ManagerRooted hist p → p ≤ j → (hist.pt j).visit = some v → v.frameStart = true →
+    RunsAs manager v.node.start.context = true → ManagerFrame v.node
 
 /-- A visit spawns only when its node is a call. -/
 theorem isCallNode_of_spawn {v : Frame.Run.Visit} {sp : Spawn} (h : spawnOf v = some sp) :
@@ -208,7 +209,7 @@ theorem OtherConfig.spawn_not_manager (hO : OwedFacts) (hMF : ManagerFramesState
     | false => rfl
     | true =>
       have hab : p ≤ b := by show p.val ≤ b.val; have : p.val ≤ a.val := h.pa; have := h.next; omega
-      have hF := hMF hist p b v h.rooted hab hv hfs hrun
+      have hF := hMF hist h.covered p b v h.rooted hab hv hfs hrun
       have := hO.1.2.1 v.node hF
       rw [isCallNode_of_spawn hsp] at this
       cases this

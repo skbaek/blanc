@@ -43,7 +43,7 @@ def BeforeCallbackLocated : Prop :=
 
 private theorem updatePlace_not_observed (loc : BeforeCallbackLocated) (hyps : FeeHyps)
     {hist : History} {p entry j : hist.Place} {v : Frame.Run.Visit} (hr : ManagerRooted hist p)
-    (hp : p ≤ entry) (hv : (hist.pt entry).visit = some v) (hstart : v.frameStart = true)
+    (hcov : hist.Covered) (hp : p ≤ entry) (hv : (hist.pt entry).visit = some v) (hstart : v.frameStart = true)
     (hk : v.kept = true) (hroot : (hist.pt entry).rootCommits = true)
     (hrun : RunsAs manager v.node.start.context = true) {sel : Nat}
     (hu : updatePlace hist.points entry.val v.path sel = j.val) : ¬ hist.Observed j := by
@@ -55,7 +55,7 @@ private theorem updatePlace_not_observed (loc : BeforeCallbackLocated) (hyps : F
   cases hb : beforeCallback hist.points entry.val v.path sel with
   | none =>
     rw [hb] at hu
-    obtain ⟨frame, finished, _⟩ := hyps.frames hist p entry.val v hr
+    obtain ⟨frame, finished, _⟩ := hyps.frames hist hcov p entry.val v hr
       ⟨hp, hist.pt entry, getElem?_pt hist entry, hv, hstart, hk, hroot, hrun⟩
     exact noAfter hv hu.symm (finished_stays_of_quiet finished
       (hyps.entryNotCall _ frame) (hyps.entryNotFinish _ frame))
@@ -75,7 +75,7 @@ private theorem updatePlace_not_observed (loc : BeforeCallbackLocated) (hyps : F
 
 /-- The callback placement is the remaining history fact for observed fee endpoints. -/
 theorem feeObservedBoundary_of_callback (loc : BeforeCallbackLocated) : FeeObservedBoundaryStatement := by
-  intro hyps hist key side p j hr hp obs
+  intro hyps hist hcov key side p j hr hp obs
   apply observed_fee_boundary_of_credits obs
   intro k pt hpt hpk hupd
   cases hv : pt.visit with
@@ -94,7 +94,7 @@ theorem feeObservedBoundary_of_callback (loc : BeforeCallbackLocated) : FeeObser
       obtain ⟨hstart, hk, hroot, hrun, _⟩ := active
       rw [← hentry] at hroot
       have hnot {sel : Nat} (hs : updatePlace hist.points k v.path sel = j.val) :=
-        updatePlace_not_observed loc hyps hr (show p ≤ entry from hpk) hva hstart hk hroot hrun hs obs
+        updatePlace_not_observed loc hyps hr hcov (show p ≤ entry from hpk) hva hstart hk hroot hrun hs obs
       unfold frameUpdate at hu
       dsimp only at hu
       split

@@ -137,52 +137,53 @@ theorem body_outerTrace {block : BlockContext} {q final : Jaune.Body.Prefix}
     rw [hnxt] at hp ht
     exact hp.append ht
 
-private def blockTracePoints (x : KeptBlock × Nat) : List Point :=
-  opsPoints x.2 x.1.parent.state x.1.run.operationResults ++ [tipPoint (x.2 + 1) x.1.post.state]
+private def blockTracePoints {cfg : ChainConfig} (x : Block.Run cfg × Nat) : List Point :=
+  opsPoints x.2 x.1.parent.state x.1.body.operationResults ++ [tipPoint (x.2 + 1) x.1.post.state]
 
-private theorem keptBlock_outerTrace (a : Address) (code : ByteArray) (b : Nat)
-    (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code) (kb : KeptBlock) (hf : kb.fork ∈ forks) :
-    OuterTrace a code kb.parent.state kb.post.state (blockTracePoints (kb, b)) := by
-  have hb := kb.executed
+private theorem blockRun_outerTrace (a : Address) (code : ByteArray) (b : Nat)
+    (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code) {cfg : ChainConfig} (r : Block.Run cfg)
+    (hf : r.fork ∈ forks) :
+    OuterTrace a code r.parent.state r.post.state (blockTracePoints (r, b)) := by
+  have hb := r.run_eq
   unfold Block.runBodyRecorded at hb
   obtain ⟨_, _, hb⟩ := Except.bind_eq_ok hb
   obtain ⟨⟨records, final⟩, hbody, hb⟩ := Except.bind_eq_ok hb
   have hr := (Except.ok.inj hb).symm
-  have hstate := kb.finalState
+  have hstate := r.post_state
   rw [hr] at hstate
-  have hn : (initBlockContext kb.fork kb.parent kb.block.header).rules.stateGas = none := by
+  have hn : (initBlockContext r.fork r.parent r.block.header).rules.stateGas = none := by
     simp only [forks, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with hf | hf | hf | hf | hf <;> rw [hf] <;> rfl
   have htrace := body_outerTrace a code b hs hd hn hbody
-  change OuterTrace a code kb.parent.state final.state (opsPoints b kb.parent.state records) at htrace
+  change OuterTrace a code r.parent.state final.state (opsPoints b r.parent.state records) at htrace
   rw [hstate] at htrace
   unfold blockTracePoints
   rw [hr]
-  exact htrace.append (OuterTrace.marker (pt := tipPoint (b + 1) kb.post.state)
+  exact htrace.append (OuterTrace.marker (pt := tipPoint (b + 1) r.post.state)
     ⟨rfl, rfl, rfl, rfl, rfl⟩ rfl rfl (fun _ => StorageUnchanged.refl a _))
 
-private theorem keptHistory_outerTrace {cfg : ChainConfig} {start final : BlockChain} {blocks : List KeptBlock}
+private theorem runs_outerTrace {cfg : ChainConfig} {start final : BlockChain} {runs : List (Block.Run cfg)}
     (a : Address) (code : ByteArray) (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code)
-    (h : IsHistory cfg start blocks final) (covered : ∀ kb ∈ blocks, kb.fork ∈ forks) :
-    OuterTrace a code start.state final.state (blocks.zipIdx.flatMap blockTracePoints) := by
+    (h : IsHistory cfg start runs final) (covered : ∀ r ∈ runs, r.fork ∈ forks) :
+    OuterTrace a code start.state final.state (runs.zipIdx.flatMap blockTracePoints) := by
   induction h with
   | refl => exact OuterTrace.nil _ _ _
-  | @step blocks last _ _ ih =>
-    have hp : ∀ kb ∈ blocks, kb.fork ∈ forks :=
-      fun kb hm => covered kb (List.mem_append_left _ hm)
-    have hlast := keptBlock_outerTrace a code blocks.length hs hd last
+  | @step runs last _ ih =>
+    have hp : ∀ r ∈ runs, r.fork ∈ forks :=
+      fun r hm => covered r (List.mem_append_left _ hm)
+    have hlast := blockRun_outerTrace a code runs.length hs hd last
       (covered last (List.mem_append_right _ (List.mem_singleton_self _)))
     rw [List.zipIdx_append, List.flatMap_append]
     simp only [Nat.zero_add, List.zipIdx_cons, List.zipIdx_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil]
     exact (ih hp).append hlast
 
 /-- The history links all outer adjacency cases across transaction and block boundaries. -/
-theorem history_outerPairs (hist : History) (a : Address) (code : ByteArray)
+theorem history_outerPairs (hist : History) (hcov : hist.Covered) (a : Address) (code : ByteArray)
     (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code) :
     OuterPairs a code hist.points := by
   have initial := OuterTrace.marker (code := code) (pt := tipPoint 0 hist.start.state)
     ⟨rfl, rfl, rfl, rfl, rfl⟩ rfl rfl (fun _ => StorageUnchanged.refl a _)
-  exact (initial.append (keptHistory_outerTrace a code hs hd hist.kept hist.covered)).pairs
+  exact (initial.append (runs_outerTrace a code hs hd hist.isHistory hcov)).pairs
 
 end Blanc.V4.Proof.Owed
 
@@ -202,13 +203,13 @@ theorem OtherConfig.worlds_outer {hist : History} {p a b : hist.Place}
     have hpa : p.val ≤ a.val := h.pa
     have hn := h.next
     omega
-  have hcode' := Owed.manager_stored_code_statement hist p b h.rooted hle
+  have hcode' := Owed.manager_stored_code_statement hist h.covered p b h.rooted hle
   have hsafe : SafeTerminal manager (hist.pt a) :=
-    fun v hv ha => ((Owed.manager_code_at_or_after_root hist p a h.rooted h.pa).2 v hv (beq_iff_eq.mpr ha)).2.1
+    fun v hv ha => ((Owed.manager_code_at_or_after_root hist h.covered p a h.rooted h.pa).2 v hv (beq_iff_eq.mpr ha)).2.1
   have hb : hist.points[a.val + 1]? = some (hist.pt b) := by
     rw [← h.next]
     exact getElem?_pt hist b
-  obtain ⟨hs, ht⟩ := Owed.history_outerPairs hist manager managerCode managerCode_size_ne
+  obtain ⟨hs, ht⟩ := Owed.history_outerPairs hist h.covered manager managerCode managerCode_size_ne
     Owed.managerCode_not_designator a.val _ _ (getElem?_pt hist a) hb
       h.kept h.notRestored hcode hcode' hsafe hedge
   have hstore (k : Nat) : sload manager (hist.world b) k = sload manager (hist.world a) k := by

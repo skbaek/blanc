@@ -230,15 +230,16 @@ donations that update strictly between `r₁` and `r₂` are an outcome `ok cs`,
 in `uint256` (the addition wraps). No token premise and no ether premise: the counters are the
 manager's own books. -/
 def v4_fees_accrue : Prop :=
-  ∀ (hist : History) (key : PoolKey) (r : TickRange) (side : Side) (p r₁ r₂ : hist.Place),
-    ManagerRooted hist p → p ≤ r₁ → r₁ ≤ r₂ →
-    hist.Observed r₁ → hist.Observed r₂ →
-    TicksInitialisedBetween hist key r r₁ r₂ →
-    HashesApart hist p r₂ {key.idPre, poolPre key, tickPre key r.lo, tickPre key r.hi} →
-    ∃ cs, credits hist key side p r₁ r₂ = .ok cs ∧
-      feeGrowthInside (hist.world r₂) key side r =
-        feeGrowthInside (hist.world r₁) key side r +
-          Nat.toU256 ((cs.filter fun c => decide (r.Contains c.tick)).map (·.growth)).sum
+  ∀ (hist : History), hist.Covered →
+    ∀ (key : PoolKey) (r : TickRange) (side : Side) (p r₁ r₂ : hist.Place),
+      ManagerRooted hist p → p ≤ r₁ → r₁ ≤ r₂ →
+      hist.Observed r₁ → hist.Observed r₂ →
+      TicksInitialisedBetween hist key r r₁ r₂ →
+      HashesApart hist p r₂ {key.idPre, poolPre key, tickPre key r.lo, tickPre key r.hi} →
+      ∃ cs, credits hist key side p r₁ r₂ = .ok cs ∧
+        feeGrowthInside (hist.world r₂) key side r =
+          feeGrowthInside (hist.world r₁) key side r +
+            Nat.toU256 ((cs.filter fun c => decide (r.Contains c.tick)).map (·.growth)).sum
 
 /-! ### What the arithmetic already gives about the outcome (finding D)
 

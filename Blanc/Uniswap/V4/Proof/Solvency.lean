@@ -358,21 +358,21 @@ theorem ghostBase : GhostBaseStatement := by
 /-- The token step, from its three cases. -/
 theorem step_token_of_cases {rules : Prop} (hs : StepSegmentTokenStatement rules) (hu : StepUndoTokenStatement rules)
     (ho : StepOtherTokenStatement rules) : StepTokenStatement rules := by
-  intro hI hO hist c p q a b L
+  intro hI hO hist hcov c p q a b L
   by_cases hm : SameManagerFrame hist a b
-  · exact hs hI hO hist c p q a b L hm
+  · exact hs hI hO hist hcov c p q a b L hm
   · cases hr : (hist.pt b).restored
-    · exact ho hI hO hist c p q a b L hm hr
+    · exact ho hI hO hist hcov c p q a b L hm hr
     · exact hu hI hO hist c p q a b L hm hr
 
 /-- The ether step, from its three cases. -/
 theorem step_ether_of_cases {rules : Prop} (hs : StepSegmentEtherStatement rules) (hu : StepUndoEtherStatement rules)
     (ho : StepOtherEtherStatement rules) : StepEtherStatement rules := by
-  intro hI hO hist p q a b L
+  intro hI hO hist hcov p q a b L
   by_cases hm : SameManagerFrame hist a b
-  · exact hs hI hO hist p q a b L hm
+  · exact hs hI hO hist hcov p q a b L hm
   · cases hr : (hist.pt b).restored
-    · exact ho hI hO hist p q a b L hm hr
+    · exact ho hI hO hist hcov p q a b L hm hr
     · exact hu hI hO hist p q a b L hm hr
 
 /-! ## The induction -/
@@ -405,23 +405,23 @@ theorem boundary_induction {hist : History} {p q : hist.Place} (I : hist.Place �
 /-- **The token induction** from the base and the step. -/
 theorem induction_token_of_step {rules : Prop} (hb : SolvBaseTokenStatement) (hs : StepTokenStatement rules) :
     SolvInductionTokenStatement rules := by
-  intro hI hO hist c p q L hr _hpq hhon hsep
+  intro hI hO hist hcov c p q L hr _hpq hhon hsep
   exact boundary_induction _ (hb hist c p q L hr hsep) fun a b hpa had hnext hbq ha =>
-    hs hI hO hist c p q a b L hr hpa had hnext hbq hhon hsep ha
+    hs hI hO hist hcov c p q a b L hr hpa had hnext hbq hhon hsep ha
 
 /-- **The ether induction** from the base and the step. -/
 theorem induction_ether_of_step {rules : Prop} (hb : SolvBaseEtherStatement) (hs : StepEtherStatement rules) :
     SolvInductionEtherStatement rules := by
-  intro hI hO hist p q L hr _hpq heth hsep
+  intro hI hO hist hcov p q L hr _hpq heth hsep
   exact boundary_induction _ (hb hist p q L hr hsep) fun a b hpa had hnext hbq ha =>
-    hs hI hO hist p q a b L hr hpa had hnext hbq heth hsep ha
+    hs hI hO hist hcov p q a b L hr hpa had hnext hbq heth hsep ha
 
 /-- **The ghost induction** from the base and the step. -/
 theorem induction_ghost_of_step {rules : Prop} (hb : GhostBaseStatement) (hs : StepGhostStatement rules) :
     GhostInductionStatement rules := by
-  intro hI hO hist p q L hr _hpq hsep
+  intro hI hO hist hcov p q L hr _hpq hsep
   exact boundary_induction _ (hb hist p q L hr hsep) fun a b hpa had hnext hbq ha =>
-    hs hI hO hist p q a b L hr hpa had hnext hbq hsep ha
+    hs hI hO hist hcov p q a b L hr hpa had hnext hbq hsep ha
 
 /-! ## The ghost in fee accrual's order -/
 
@@ -445,9 +445,9 @@ theorem relOn_congr {S S' : List Bytes} (h : ∀ x, x ∈ S ↔ x ∈ S') {w : W
 
 /-- **The ghost at every boundary, in fee accrual's order** (`GhostAtBoundaryStatement`). -/
 theorem ghostAt_of_induction {rules : Prop} (hg : GhostInductionStatement rules) : GhostAtBoundaryStatement rules := by
-  intro hI hO hist p q L hr hs a hpa haq had
+  intro hI hO hist hcov p q L hr hs a hpa haq had
   have hpq : p ≤ q := le_trans hpa haq
-  obtain ⟨G, hG⟩ := (hg hI hO hist p q L hr hpq hs a hpa haq had).ghost
+  obtain ⟨G, hG⟩ := (hg hI hO hist hcov p q L hr hpq hs a hpa haq had).ghost
   refine ⟨G, relOn_congr (fun x => ?_) hG⟩
   unfold seeded
   rw [List.mem_append, List.mem_append]
@@ -455,8 +455,8 @@ theorem ghostAt_of_induction {rules : Prop} (hg : GhostInductionStatement rules)
 
 /-- **The kept words at every boundary** (`UnattributedAtBoundaryStatement`). -/
 theorem unattributedAt_of_induction {rules : Prop} (hg : GhostInductionStatement rules) : UnattributedAtBoundaryStatement rules := by
-  intro hI hO hist p q L hr hs a hpa haq had
-  exact (hg hI hO hist p q L hr (le_trans hpa haq) hs a hpa haq had).kept
+  intro hI hO hist hcov p q L hr hs a hpa haq had
+  exact (hg hI hO hist hcov p q L hr (le_trans hpa haq) hs a hpa haq had).kept
 
 /-! ## The targets -/
 
@@ -465,8 +465,8 @@ every touched delta is zero, so the obligations are within the book, the book wi
 and the left side within the balance. -/
 theorem solvent_of_induction {rules : Prop} (hI : SolvInductionTokenStatement rules) (h4 : ObligationsLeBookStatement) :
     SolventOfInterfaceStatement rules := by
-  intro hif hO hist c p q hr hpq hobs hlock hhon holders positions hs
-  have inv := hI hif hO hist c p q _ hr hpq hhon hs q hpq (le_refl q) (Or.inr (Or.inr hobs))
+  intro hif hO hist hcov c p q hr hpq hobs hlock hhon holders positions hs
+  have inv := hI hif hO hist hcov c p q _ hr hpq hhon hs q hpq (le_refl q) (Or.inr (Or.inr hobs))
   obtain ⟨G, hrel, hle, -⟩ := inv.backed
   have hob := h4 hist c.addr p q holders positions G hr hpq hs inv.kept hrel (inv.lock.lockedZero hlock)
   have hu := effUnposted_locked inv.locks hlock c.addr
@@ -480,8 +480,8 @@ theorem solvent_of_induction {rules : Prop} (hI : SolvInductionTokenStatement ru
 /-- **`v4_solvent_ether` from the induction and H4.** -/
 theorem solvent_ether_of_induction {rules : Prop} (hI : SolvInductionEtherStatement rules) (h4 : ObligationsLeBookStatement) :
     SolventEtherOfInterfaceStatement rules := by
-  intro hif hO hist p q hr hpq hobs hlock heth holders positions hs
-  have inv := hI hif hO hist p q _ hr hpq heth hs q hpq (le_refl q) (Or.inr (Or.inr hobs))
+  intro hif hO hist hcov p q hr hpq hobs hlock heth holders positions hs
+  have inv := hI hif hO hist hcov p q _ hr hpq heth hs q hpq (le_refl q) (Or.inr (Or.inr hobs))
   obtain ⟨G, hrel, hle⟩ := inv.backed
   have hob := h4 hist 0 p q holders positions G hr hpq hs inv.kept hrel (inv.lock.lockedZero hlock)
   have hu := effUnposted_locked inv.locks hlock 0

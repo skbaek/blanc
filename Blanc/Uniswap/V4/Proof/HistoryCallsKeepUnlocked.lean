@@ -34,15 +34,15 @@ private theorem halt_head_exit {n : Frame.Run.Node} {raw : Except Fault Frame.Ex
   | halt => exact Frame.Run.Head.halt.inj h
   | next | callDone | callRan | callDoneEnd | callRanEnd => cases h
 
-private theorem finishing_exit_unlocked {hist : History} {p site : hist.Place}
+private theorem finishing_exit_unlocked {hist : History} (hcov : hist.Covered) {p site : hist.Place}
     {v : Frame.Run.Visit} (rooted : ManagerRooted hist p) (hp : p ≤ site)
     (hv : (hist.pt site).visit = some v) (hfin : IsFinishNode v.node = true)
     (hunl : Unlocked (nodeWorldN v.node)) {e : Frame.Exit} (he : v.node.exit = .ok e) :
     Unlocked e.state.world := by
-  have code := rooted_visit_code_size rooted hp hv
+  have code := rooted_visit_code_size hcov rooted hp hv
   have safe : v.node.start.context.recipient = manager →
       v.node.start.getOp ≠ some (.halt .selfdestruct) :=
-    fun eq => ((Owed.manager_code_at_or_after_root hist p site rooted hp).2 v hv
+    fun eq => ((Owed.manager_code_at_or_after_root hist hcov p site rooted hp).2 v hv
       (beq_iff_eq.mpr eq)).2.1
   unfold IsFinishNode at hfin
   split at hfin
@@ -292,7 +292,7 @@ private theorem callRan_uncommitted_unlocked {w nx : Frame.Run.Node}
     rw [← hs] at undo
     exact unlocked_of_transient_eq undo hunl
 
-private theorem kept_frame_unlock_induction {hist : History} {p q : hist.Place} {L : Finset Bytes}
+private theorem kept_frame_unlock_induction {hist : History} (hcov : hist.Covered) {p q : hist.Place} {L : Finset Bytes}
     (rooted : ManagerRooted hist p) (hap : HashesApart hist p q L) :
     ∀ (F : Frame.Run.Node) (entry : hist.Place) (v : Frame.Run.Visit),
       p ≤ entry → (hist.pt entry).visit = some v → v.frameStart = true →
@@ -340,7 +340,7 @@ private theorem kept_frame_unlock_induction {hist : History} {p q : hist.Place} 
       hsitePt ▸ hv_w
     have hk_w : (hist.pt site).kept = true := (hsitePt ▸ hkept_w).trans hkept
     have hpsite : p ≤ site := le_trans hp (Nat.le_add_right _ _)
-    have code_w := rooted_visit_code_size rooted hpsite hvs
+    have code_w := rooted_visit_code_size hcov rooted hpsite hvs
     rcases w with ⟨rw, raww, runw⟩
     cases runw with
     | halt | next =>
@@ -407,7 +407,7 @@ private theorem kept_frame_unlock_induction {hist : History} {p q : hist.Place} 
             hvC hfsC hkC rfl).2 hboundC hchildUnl exC (hexitC.trans hrawC)
         obtain ⟨ret, hltRet, _, _, _, _, _, hretWorld, _⟩ :=
           history_ran_return_paths hvs head hk_w
-        have hstored := Owed.manager_stored_code_statement hist p ret rooted (le_trans hpsite hltRet.le)
+        have hstored := Owed.manager_stored_code_statement hist hcov p ret rooted (le_trans hpsite hltRet.le)
         have hretWorldSt : (hist.pt ret).world = st_w.world :=
           hretWorld ⟨⟨pc_w, rw.context, st_w⟩, raww, rest_w⟩ rfl
         have hretCode : (st_w.world.state.get manager).code.size ≠ 0 := by
@@ -469,9 +469,9 @@ private theorem kept_frame_unlock_induction {hist : History} {p q : hist.Place} 
   obtain ⟨siteL, currentL, hsiteL, hvL, hwL, _⟩ := kept_spine_visit hv hstart hkept lastMem
   have hlastUnl : Unlocked (nodeWorldN last) := by
     by_cases own : v.node.start.context.recipient = manager
-    · have frame := Owed.manager_frames Owed.manager_code_statement hist p entry v rooted hp hv hstart
+    · have frame := Owed.manager_frames Owed.manager_code_statement hist hcov p entry v rooted hp hv hstart
         (beq_iff_eq.mpr own)
-      have sized := (Owed.frame_sized hist p entry v rooted hp hv hstart (beq_iff_eq.mpr own)).1
+      have sized := (Owed.frame_sized hist hcov p entry v rooted hp hv hstart (beq_iff_eq.mpr own)).1
       have apart : PreApart ((Frame.Run.spine v.node.run).filterMap
           (fun w => hashedAt? (bare w)) ++ constantPres) := by
         refine preApart_sub (preApart_span hap (le_refl q)) (fun x hx => ?_)
@@ -520,7 +520,7 @@ private theorem kept_frame_unlock_induction {hist : History} {p q : hist.Place} 
       rcases parentNext_head hpn with ⟨pc, s, head, hs⟩ | ⟨f, res, pc, s, head, _⟩ |
         ⟨f, cr, raw, pc, s, head, _⟩
       · obtain ⟨site, current, hsite, hcurrent, hwNode, _⟩ := kept_spine_visit hv hstart hkept hw
-        have code := rooted_visit_code_size rooted (le_trans hp hsite) hcurrent
+        have code := rooted_visit_code_size hcov rooted (le_trans hp hsite) hcurrent
         rw [hwNode] at code
         have otherAt : w.start.context.recipient ≠ manager := by
           rw [spine_context v.node.run w hw]
@@ -543,7 +543,7 @@ private theorem kept_frame_unlock_induction {hist : History} {p q : hist.Place} 
   obtain ⟨_, hlastExit, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine v.node last).mpr lastMem
   have hcurExit : currentL.node.exit = .ok e := by
     rw [hwL, hlastExit, he]
-  exact finishing_exit_unlocked rooted hpL hvL hfinL hunlL hcurExit
+  exact finishing_exit_unlocked hcov rooted hpL hvL hfinL hunlL hcurExit
 
 private theorem spine_tail_length :
     ∀ {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r e)
@@ -645,12 +645,12 @@ private theorem spinePos_mono :
 
 /-- Every call on a located segment's frame strictly before `n` (or `n` itself when `prev = some n`)
 preserves `Unlocked` across settled child calls and parent resumptions. -/
-theorem LocatedSegment.priorCallsKeepUnlocked {hist : History} {p q a b entry : hist.Place}
+theorem LocatedSegment.priorCallsKeepUnlocked {hist : History} (hcov : hist.Covered) {p q a b entry : hist.Place}
     {L : Finset Bytes} {v : Frame.Run.Visit} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
     (seg : LocatedSegment hist p a b entry v prev n m)
     (rooted : ManagerRooted hist p) (hap : HashesApart hist p q L) (hbq : b ≤ q) :
     PriorCallsKeepUnlocked v.node prev n := by
-  have hcalls := (kept_frame_unlock_induction rooted hap v.node entry v
+  have hcalls := (kept_frame_unlock_induction hcov rooted hap v.node entry v
     seg.fromRoot seg.entryVisit seg.entryStart seg.entryKept rfl).1
   obtain ⟨i, k, d, hs⟩ := seg.spine
   intro w hw hcall
@@ -689,7 +689,7 @@ so it is proved by the boundary induction itself (`priorKeepsPrice_of_rules`,
 segment start of the frame, which the same induction carries. The step lemmas take it as a
 hypothesis. -/
 def PriorKeepsPriceStatement : Prop :=
-  ∀ (hist : History) (p q a b entry : hist.Place) (L : Finset Bytes) (v : Frame.Run.Visit)
+  ∀ (hist : History), hist.Covered → ∀ (p q a b entry : hist.Place) (L : Finset Bytes) (v : Frame.Run.Visit)
     (prev : Option Frame.Run.Node) (n m : Frame.Run.Node),
     LocatedSegment hist p a b entry v prev n m → ManagerRooted hist p → HashesApart hist p q L →
     b ≤ q → Boundary hist p a → p ≤ a →
