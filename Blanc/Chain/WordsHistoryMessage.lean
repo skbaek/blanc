@@ -104,6 +104,31 @@ private theorem nextOp_not_finished (r : Frame.Running) (op : NextOp) (out : Byt
     · exact ofHalt_not_finished _ _ _
     · intro h; cases h
 
+/-- A successful terminal native instruction other than `SELFDESTRUCT` keeps the world's state and
+transient storage. A next instruction or jump cannot emit a successful exit. -/
+theorem finished_step_state {r : Frame.Running} {out : Bytes} {s : Frame.State}
+    (hself : r.getOp ≠ some (.halt .selfdestruct)) (h : step r = .ok (.exit (.finished out s))) :
+    s.world.state = r.state.world.state ∧ s.world.transientStorage = r.state.world.transientStorage := by
+  unfold step at h
+  split at h
+  · cases h
+  · exact (nextOp_not_finished _ _ _ _ (Except.ok.inj h)).elim
+  · unfold Step.ofJump at h
+    split at h
+    · rename_i p _
+      cases p
+      cases h
+    · cases h
+  · rename_i op hgo
+    have hno : op ≠ .selfdestruct := fun ho => hself (hgo.trans (congrArg (some ∘ Op.halt) ho))
+    cases hr : HaltOp.step r.context r.state op with
+    | error f => rw [hr] at h; cases h
+    | ok e =>
+      rw [hr] at h
+      cases h
+      exact HaltOp.run_wkNB (R := fun σ τ => σ = r.state.world.state ∧ τ = r.state.world.transientStorage)
+        r.context (s := r.state) ⟨rfl, rfl⟩ op hno hr
+
 /-- A successful terminal native instruction preserves a protected account's words if its own
 recipient did not execute `SELFDESTRUCT`. A next instruction or jump cannot emit a successful exit. -/
 theorem finished_step_keeps_account {a : Address} {r : Frame.Running} {out : Bytes} {s : Frame.State}
@@ -112,27 +137,8 @@ theorem finished_step_keeps_account {a : Address} {r : Frame.Running} {out : Byt
     (h : step r = .ok (.exit (.finished out s))) :
     AccountKept a r.state.world s.world := by
   by_cases he : r.context.recipient = a
-  · unfold step at h
-    split at h
-    · cases h
-    · exact (nextOp_not_finished _ _ _ _ (Except.ok.inj h)).elim
-    · unfold Step.ofJump at h
-      split at h
-      · rename_i p _
-        cases p
-        cases h
-      · cases h
-    · rename_i op hgo
-      have hno : op ≠ .selfdestruct := fun ho => hself he (hgo.trans (congrArg (some ∘ Op.halt) ho))
-      cases hr : HaltOp.step r.context r.state op with
-      | error f => rw [hr] at h; cases h
-      | ok e =>
-        rw [hr] at h
-        cases h
-        have hw := HaltOp.run_wkNB (R := fun σ τ => σ = r.state.world.state ∧ τ = r.state.world.transientStorage)
-          r.context (s := r.state) ⟨rfl, rfl⟩ op hno hr
-        have ht : s.world.transientStorage = r.state.world.transientStorage := hw.2
-        exact AccountKept.of_get (congrArg (fun state => State.get state a) hw.1) (by rw [ht])
+  · obtain ⟨hw, ht⟩ := finished_step_state (hself he) h
+    exact AccountKept.of_get (congrArg (fun state => State.get state a) hw) (by rw [ht])
   · exact step_keeps a r (.exit (.finished out s)) he hp h
 
 /-- An actual halted node with a successful raw result has the same account words before and
