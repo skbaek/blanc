@@ -1903,7 +1903,7 @@ For a visit read at a place of `Blanc.Chain.History`, use
 [`Blanc/Chain/HistoryFrames.lean`](../Blanc/Chain/HistoryFrames.lean).
 `History.visit_mem_roots` locates a visit in a root of an accepted block.
 `History.frame_start_mem_roots` gives frame membership and the no-state-gas
-rule from the covered fork. `History.frame_start_sizes` applies Jaune's gas
+rule from a `History.ForksSatisfy` premise. `History.frame_start_sizes` applies Jaune's gas
 bounds to give calldata and successful replies on the frame's spine below
 `2 ^ 63` bytes, including for frames that later roll back.
 `History.kept_visit_finished` gives a successful finish at an entered frame whose
@@ -1917,13 +1917,12 @@ points and a starting index; `Token.honestOn_iff_honestAlong` and
 `slotsApart_iff_slotsApartAlong` show they are `Token.HonestOn` and
 `SlotsApart` on `hist.points.take (q + 1)`.
 
-To build a `Blanc.Chain.History` from a kept run of mainnet's blocks, use
-[`Blanc/Chain/MainnetForks.lean`](../Blanc/Chain/MainnetForks.lean).
-`mainnet_forkAt_mem_forks` puts every mainnet block from Cancun's activation on
-under one of `forks`; `mainnet_covered` and `History.ofMainnet` discharge the
-`covered` field from the blocks' timestamps; `mainnet_crossings` names the fork on
-either side of each boundary; `amsterdam_not_mem_forks` marks where the coverage
-ends.
+To build a history from a kept run of mainnet's blocks, use
+`History.ofMainnet` in [`Blanc/Chain/MainnetForks.lean`](../Blanc/Chain/MainnetForks.lean).
+`mainnet_crossings` gives the selected fork on each side of each scheduled
+boundary through BPO2. Use `History.ForksSatisfy` from
+[`Blanc/Chain/History.lean`](../Blanc/Chain/History.lean) when a theorem needs
+a property of the selected forks.
 `parentNext_done_keeps` gives account preservation across a call that finishes at
 entry when the account was protected at its site. `spine_recipientOK` carries
 the starting frame’s recipient invariant to each node of its spine. Both are

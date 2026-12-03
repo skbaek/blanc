@@ -43,7 +43,7 @@ def BeforeCallbackLocated : Prop :=
 
 private theorem updatePlace_not_observed (loc : BeforeCallbackLocated) (hyps : FeeHyps)
     {hist : History} {p entry j : hist.Place} {v : Frame.Run.Visit} (hr : ManagerRooted hist p)
-    (hcov : hist.Covered) (hp : p ≤ entry) (hv : (hist.pt entry).visit = some v) (hstart : v.frameStart = true)
+    (hcov : UnderManagerForks hist) (hp : p ≤ entry) (hv : (hist.pt entry).visit = some v) (hstart : v.frameStart = true)
     (hk : v.kept = true) (hroot : (hist.pt entry).rootCommits = true)
     (hrun : RunsAs manager v.node.start.context = true) {sel : Nat}
     (hu : updatePlace hist.points entry.val v.path sel = j.val) : ¬ hist.Observed j := by

@@ -19,7 +19,7 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.V4
 
 /-- **Every message the manager sends from its root on is classified or static.** -/
-theorem manager_call_classified {hist : History} (hcov : hist.Covered) {p : hist.Place}
+theorem manager_call_classified {hist : History} (hcov : UnderManagerForks hist) {p : hist.Place}
     (rooted : ManagerRooted hist p) {k : Nat} {v : Frame.Run.Visit} {sp : Spawn} (hp : p.val ≤ k)
     (call : RuleBook.CallAt hist.points k v sp) (hrec : v.node.start.context.recipient = manager) :
     (∃ role : Sent, role.Matches v sp) ∨ sp.child.message.context.isStatic = true := by
@@ -28,7 +28,7 @@ theorem manager_call_classified {hist : History} (hcov : hist.Covered) {p : hist
   have hvK : (hist.pt ⟨k, hk⟩).visit = some v := by
     rw [pt_of_getElem? hpt hk]
     exact hv
-  obtain ⟨-, F, -, -, -, hx, hentered, hn, hpot⟩ := hist.visit_sized_frame hcov hvK
+  obtain ⟨-, F, -, -, -, hx, hentered, hn, hpot⟩ := hist.visit_sized_frame hcov.noStateGas hvK
   have hctx : v.node.start.context = F.node.start.context := Lift.spine_context_of_mem hx
   have hcode : F.node.start.context.code = managerCode := by
     rw [← hctx]

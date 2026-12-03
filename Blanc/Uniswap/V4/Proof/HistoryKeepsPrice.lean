@@ -157,7 +157,7 @@ private theorem undo_price {hist : History} {p a b : hist.Place} {L : Finset Byt
     exact PriceKeptTo.of_sload (wordsEq_of_accounts ht (hacc manager).1).1
 
 /-- **The joint step**: the ghost invariant and the price relation across one boundary step. -/
-private theorem priceInv_step (hrules : SegmentRulesDone) {hist : History} (hcov : hist.Covered)
+private theorem priceInv_step (hrules : SegmentRulesDone) {hist : History} (hcov : UnderManagerForks hist)
     {p q a b : hist.Place}
     {L : Finset Bytes} (rooted : ManagerRooted hist p) (hap : HashesApart hist p q L) (hpa : p ≤ a)
     (bound : Boundary hist p a) (next : NextBoundary hist p a b) (hbq : b ≤ q)
@@ -202,7 +202,7 @@ private theorem priceInv_step (hrules : SegmentRulesDone) {hist : History} (hcov
           (parseZero_seeded hab hbq hap inv.ghost.origins) inv.ghost hs ht hc) (PriceKeptTo.of_sload hs)
 
 /-- **The price relation at every boundary**, with the ghost invariant, from the segment rules. -/
-theorem priceInv_of_rules (hrules : SegmentRulesDone) {hist : History} (hcov : hist.Covered)
+theorem priceInv_of_rules (hrules : SegmentRulesDone) {hist : History} (hcov : UnderManagerForks hist)
     {p q : hist.Place}
     {L : Finset Bytes} (rooted : ManagerRooted hist p) (hap : HashesApart hist p q L) :
     ∀ b : hist.Place, p ≤ b → b ≤ q → Boundary hist p b → PriceInv hist p L b := by

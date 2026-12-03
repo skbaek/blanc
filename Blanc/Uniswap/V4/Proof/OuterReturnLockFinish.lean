@@ -58,7 +58,7 @@ theorem finishing_node_segment {F m : Frame.Run.Node} {k : Nat}
 
 /-- A kept manager frame that entered locked finishes locked at its actual history visit. -/
 def HistoryFinishLocked : Prop :=
-  ∀ {hist : History}, hist.Covered → ∀ {p entry : hist.Place} {F : Frame.Run.Visit},
+  ∀ {hist : History}, UnderManagerForks hist → ∀ {p entry : hist.Place} {F : Frame.Run.Visit},
     ManagerRooted hist p → p ≤ entry → (hist.pt entry).visit = some F → F.frameStart = true →
     (hist.pt entry).kept = true → RunsAs manager F.node.start.context = true →
     Locked F.node.start.state.world → ∀ m ∈ Frame.Run.spine F.node.run,
@@ -78,7 +78,7 @@ theorem historyFinishLocked_of_rule (code : ManagerCodeStatement) (rule : Finish
 
 /-- At the last visit of a kept manager frame that entered locked, `FinishLocked` applies to the
 frame's actual entry and final node. -/
-theorem locked_finishing_visit_of_history {hist : History} (hcov : hist.Covered) {p a entry : hist.Place}
+theorem locked_finishing_visit_of_history {hist : History} (hcov : UnderManagerForks hist) {p a entry : hist.Place}
     {F v : Frame.Run.Visit} {k : Nat} (rooted : ManagerRooted hist p) (hpage : p ≤ entry)
     (hentry : (hist.pt entry).visit = some F) (hstart : F.frameStart = true) (run : RunsAs manager F.node.start.context = true)
     (hkept : (hist.pt entry).kept = true) (hv : (hist.pt a).visit = some v)

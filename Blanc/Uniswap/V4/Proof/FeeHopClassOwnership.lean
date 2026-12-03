@@ -167,7 +167,7 @@ theorem frameWindow_unique_owner {hist : History} {a b q : hist.Place} {v w : Fr
 
 /-- A credit-bearing entry updates at a point on its own path and inside its original window. -/
 theorem eligible_update_in_frameWindow {hist : History} {p entry q : hist.Place}
-    {key : PoolKey} {side : Side} (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hp : p ≤ entry)
+    {key : PoolKey} {side : Side} (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : UnderManagerForks hist) (hp : p ≤ entry)
     (hupdate : updOf hist.points entry.val (hist.pt entry) = some q.val)
     (hcredit : frameCredits hist.points key side entry.val (hist.pt entry) ≠ .ok []) :
     ∃ v, (hist.pt entry).visit = some v ∧ v.frameStart = true ∧ (hist.pt q).path = some v.path ∧
@@ -202,7 +202,7 @@ theorem eligible_update_in_frameWindow {hist : History} {p entry q : hist.Place}
 /-- At a particular history index there is at most one entry with a nonempty or failed credit
 outcome. The owning entry is identified by its actual window rather than just its frame path. -/
 theorem fee_credit_entry_unique {hist : History} {p a b q : hist.Place} {key : PoolKey} {side : Side}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hpa : p ≤ a) (hpb : p ≤ b)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : UnderManagerForks hist) (hpa : p ≤ a) (hpb : p ≤ b)
     (hua : updOf hist.points a.val (hist.pt a) = some q.val)
     (hub : updOf hist.points b.val (hist.pt b) = some q.val)
     (ha : frameCredits hist.points key side a.val (hist.pt a) ≠ .ok [])
@@ -248,7 +248,7 @@ theorem frameWindow_through_visit {hist : History} {entry q : hist.Place} {v : F
 /-- An eligible update strictly inside a manager segment belongs to the entry of that segment. -/
 theorem fee_credit_entry_inside_manager_segment {hist : History} {p entry candidate q : hist.Place}
     {key : PoolKey} {side : Side} {v : Frame.Run.Visit} {i k d : Nat}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hcandidate : p ≤ candidate)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : UnderManagerForks hist) (hcandidate : p ≤ candidate)
     (hv : (hist.pt entry).visit = some v) (hs : v.frameStart = true)
     (hi : SegStart (Frame.Run.spine v.node.run) i) (hk : SegEnd (Frame.Run.spine v.node.run) i k)
     (hd : (spinePos v.node.run)[i]? = some d)
@@ -306,7 +306,7 @@ private theorem segment_start_path {hist : History} {entry a : hist.Place} {v : 
 to that segment's frame. A contribution at the left return boundary has the caller's path. -/
 theorem fee_credit_entry_on_manager_segment {hist : History} {p entry candidate a b q : hist.Place}
     {key : PoolKey} {side : Side} {v : Frame.Run.Visit} {i k d : Nat}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hcandidate : p ≤ candidate)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : UnderManagerForks hist) (hcandidate : p ≤ candidate)
     (hv : (hist.pt entry).visit = some v) (hs : v.frameStart = true)
     (hi : SegStart (Frame.Run.spine v.node.run) i) (hk : SegEnd (Frame.Run.spine v.node.run) i k)
     (hd : (spinePos v.node.run)[i]? = some d)

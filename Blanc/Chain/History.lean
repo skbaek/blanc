@@ -4,10 +4,9 @@ import Jaune.Run.HistoryFacts
 # Histories and their places, on Jaune's `History` and frame runs
 
 A **history** is Jaune's `History`: a list of accepted blocks (`Block.Run cfg`), each with the
-checked run of its body (`Block.BodyRecord.operationResults`), under a chain configuration. When a
-proof needs only the forks the manager has lived under (Cancun through BPO2), it takes
-`hist.Covered`. Nothing here re-executes anything: every world below is read off a record Jaune's
-run already holds.
+checked run of its body (`Block.BodyRecord.operationResults`), under a chain configuration.
+`History.ForksSatisfy` lets a proof require a property of each block's selected fork. Every world
+below is read from a record Jaune's run already holds.
 
 A **place** is a position in the history's list of points (`History.points`), never a visit taken
 as a value (Jaune has no lemma that a run's visits are duplicate-free). The points are, block by
@@ -47,9 +46,6 @@ world (`Transaction.prepare`, `systemInput`).
 namespace Blanc.Chain
 
 open Jaune
-
-/-- The forks the manager has lived under: Cancun through BPO2 (goal I1). -/
-def forks : List Fork := [.cancun, .prague, .osaka, .bpo1, .bpo2]
 
 /-- One point of a history. -/
 structure Point where
@@ -258,9 +254,9 @@ end Blanc.Chain
 
 namespace Jaune
 
-/-- Every block run's selected fork is covered (`Blanc.Chain.forks`, Cancun through BPO2). -/
-def History.Covered (hist : History) : Prop :=
-  ∀ r ∈ hist.runs, r.fork ∈ Blanc.Chain.forks
+/-- The selected fork of every accepted block satisfies the given property. -/
+def History.ForksSatisfy (hist : History) (property : Fork → Prop) : Prop :=
+  ∀ r ∈ hist.runs, property r.fork
 
 /-- **The points of a history**, in execution order. -/
 def History.points (hist : History) : List Blanc.Chain.Point :=

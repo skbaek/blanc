@@ -120,7 +120,7 @@ private theorem parentNext_exists_of_continuing {n : Frame.Run.Node}
 /-- The selected update node exists for every kept manager entry, including when the selected
 callback is absent or completed during entry. -/
 theorem fee_updateNode_exists {hist : History} {p entry : hist.Place} {v : Frame.Run.Visit}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hpe : p ≤ entry)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : UnderManagerForks hist) (hpe : p ≤ entry)
     (hv : (hist.pt entry).visit = some v) (hstart : v.frameStart = true) (hk : v.kept = true)
     (hroot : (hist.pt entry).rootCommits = true)
     (hruns : RunsAs manager v.node.start.context = true) (sel : Nat) :

@@ -49,7 +49,7 @@ manager before the spawn would have made the collision test fail):
 
 On mainnet they are immediate once the creator is the transaction's root frame.
 
-**Forks.** The creation runs under one of the statements' forks (`Blanc.Chain.forks`: Cancun,
+**Forks.** The creation runs under one of the statements' forks (`managerForks`: Cancun,
 Prague, Osaka, BPO1, BPO2), the forks without state gas there. Everything but the creator's frame
 clause holds on every fork, and that clause needs only that the call site runs on a fork without
 state gas (`creation_roots_manager_of_noStateGas`). At an actual call site of a history that holds
@@ -82,7 +82,7 @@ def CreationRootsManager : Prop :=
     f.message.kind = .create →
     f.message.context.recipient = manager →
     f.message.context.code = managerCreation →
-    f.message.context.block.fork ∈ forks →
+    f.message.context.block.fork ∈ managerForks →
     -- ... whose settlement commits.
     Frame.settlementCommits f raw = true →
     -- The creator's side.
@@ -223,7 +223,7 @@ theorem creation_roots_manager : CreationRootsManager := by
   obtain ⟨_, hx⟩ := step_spawn_message hstep
   have hsg : caller.node.start.context.block.rules.stateGas = none := by
     rw [← (MessageOp.step_spawn_context hx).1]
-    exact Blanc.Lift.CreationSettle.stateGas_none_of_forks hfork
+    exact (managerForks_rules hfork).1
   exact creation_roots_manager_of_noStateGas hist p b commits outer caller f cr raw pc s hpt hhead hk
     hrec hcode hsg hcommit hkept hencl hdel hdelout htr
 

@@ -230,7 +230,7 @@ donations that update strictly between `r₁` and `r₂` are an outcome `ok cs`,
 in `uint256` (the addition wraps). No token premise and no ether premise: the counters are the
 manager's own books. -/
 def v4_fees_accrue : Prop :=
-  ∀ (hist : History), hist.Covered →
+  ∀ (hist : History), UnderManagerForks hist →
     ∀ (key : PoolKey) (r : TickRange) (side : Side) (p r₁ r₂ : hist.Place),
       ManagerRooted hist p → p ≤ r₁ → r₁ ≤ r₂ →
       hist.Observed r₁ → hist.Observed r₂ →

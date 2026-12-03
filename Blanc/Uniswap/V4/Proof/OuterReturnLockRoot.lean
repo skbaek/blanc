@@ -175,7 +175,7 @@ private theorem operation_root_transient {block : BlockContext} {q : Jaune.Body.
     cases h; cases hr
 
 private theorem accepted_root_transient {cfg : ChainConfig} {r : Block.Run cfg} {root : Root}
-    (hf : r.fork ∈ forks) (hr : root ∈ r.body.roots) :
+    (hf : r.fork ∈ managerForks) (hr : root ∈ r.body.roots) :
     root.running.state.world.transientStorage = .empty := by
   have hex := r.body_eq
   unfold Block.runBodyRecorded at hex
@@ -186,13 +186,13 @@ private theorem accepted_root_transient {cfg : ChainConfig} {r : Block.Run cfg} 
   obtain ⟨rec, hrec, hroot⟩ := List.mem_filterMap.mp hr
   obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec
   have hnone : (initBlockContext r.fork r.parent r.block.header).rules.stateGas = none := by
-    simp only [forks, List.mem_cons, List.not_mem_nil, or_false] at hf
+    simp only [managerForks, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with hf | hf | hf | hf | hf <;> rw [hf] <;> rfl
   exact operation_root_transient hnone hstep hroot
 
 /-- A top-level frame in the accepted history is entered locked. Its input starts a new
 transaction or system message, whose transient storage is empty. -/
-theorem topLevel_entry_locked {hist : History} (hcov : hist.Covered) {j : hist.Place}
+theorem topLevel_entry_locked {hist : History} (hcov : UnderManagerForks hist) {j : hist.Place}
     {v : Frame.Run.Visit} (hv : (hist.pt j).visit = some v)
     (hs : v.frameStart = true) (he : v.enclosing = []) :
     Locked v.node.start.state.world := by

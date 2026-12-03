@@ -51,7 +51,7 @@ private theorem body_depth {hist : History} (j : hist.Place) (tok : Address) (ba
 
 /-- An outermost finishing frame entered locked. At a nested entry, its actual incoming call
 stays on the stack through the finishing visit, with every site in its suffix outside the manager. -/
-theorem outer_finishing_entry_locked {hist : History} (hcov : hist.Covered) {p a entry : hist.Place}
+theorem outer_finishing_entry_locked {hist : History} (hcov : UnderManagerForks hist) {p a entry : hist.Place}
     {F v : Frame.Run.Visit} {tok : Address} {bal : World → Nat} {k d : Nat}
     (rooted : ManagerRooted hist p) (hpage : p ≤ entry) (hentry : (hist.pt entry).visit = some F)
     (hs : F.frameStart = true) (run : RunsAs manager F.node.start.context = true)
@@ -148,7 +148,7 @@ theorem outer_finishing_entry_locked {hist : History} (hcov : hist.Covered) {p a
   exact hlocked
 
 /-- Apply `FinishLocked` at the actual last visit of an outermost manager frame. -/
-theorem outer_finishing_visit_locked_of_history {hist : History} (hcov : hist.Covered) {p a : hist.Place}
+theorem outer_finishing_visit_locked_of_history {hist : History} (hcov : UnderManagerForks hist) {p a : hist.Place}
     {v : Frame.Run.Visit} {tok : Address} {bal : World → Nat} (rooted : ManagerRooted hist p)
     (hpa : p ≤ a) (hv : (hist.pt a).visit = some v) (ha : (hist.pt a).kept = true)
     (run : RunsAs manager v.node.start.context = true) (finish : IsFinishNode v.node = true)

@@ -286,7 +286,7 @@ structure Lp.Sends (f : Frame) (a : Address) (cd : Bytes) (w : World) : Prop whe
   calldata : f.message.context.calldata = cd
   notStatic : f.message.context.isStatic = false
   world : f.checkpoint.world = w
-  fork : f.message.context.block.fork ∈ forks
+  fork : f.message.context.block.fork ∈ managerForks
 
 /-- The gas figure: one number per fork for the whole call, from whether the token has a
 subscriber, the gas `g i` each paying call is given and the gas `gs` the notice is given. -/
@@ -495,7 +495,7 @@ with at least the stated gas and depth: the call enters code, and if the tokens 
 hashes apart over the history up to `q` followed by every point of the call's run, and every call
 of the run is answered as `Lp.Asks` asks, then `Out` holds of the run. -/
 def Lp.CallForm (G : Lp.GasFigure) (Out : Lp.Outcome) : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (p q : hist.Place),
+  ∀ (hist : History), UnderManagerForks hist → ∀ (p q : hist.Place),
     ManagerRooted hist p → p ≤ q →
     hist.Observed q → Locked (hist.world q) → Lp.NoRequest (hist.world q) →
     ∀ (t : U256) (a r : Address) (x : Nat), Lp.Eligible (hist.world q) t a x r →
@@ -535,7 +535,7 @@ def Lp.withdrawsAtRemoval (G : Lp.GasFigure) : Prop := Lp.CallForm G Lp.Paid
 pre-execution system calls and first transactions have run from the history's last state. -/
 structure Lp.Ahead (hist : History) where
   block : BlockContext
-  fork_mem : block.fork ∈ forks
+  fork_mem : block.fork ∈ managerForks
   pre : Body.Phase
   preRan : PreRoots block hist.now.state pre
   earlier : List Jaune.Transaction
@@ -591,7 +591,7 @@ and every call of the root is answered as `Lp.Asks` asks, then the transaction r
 … = .ok`), that root is the one its run enters, and `Out` holds of it. Neither lock is asked about:
 both are clear when a transaction starts. -/
 def Lp.TxForm (G : Lp.GasFigure) (Out : Lp.Outcome) : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (p : hist.Place), ManagerRooted hist p →
+  ∀ (hist : History), UnderManagerForks hist → ∀ (p : hist.Place), ManagerRooted hist p →
     ∀ (h : Lp.Ahead hist) (t : U256) (a r : Address) (x : Nat), Lp.Eligible (stateWorld h.state) t a x r →
     ∀ (R : Fin 2 → Token),
       (∀ i, Lp.currency (stateWorld h.state) t i ≠ 0 → (R i).addr = Lp.currency (stateWorld h.state) t i) →

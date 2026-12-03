@@ -30,13 +30,13 @@ open Jaune Blanc.Chain Blanc.V4
 
 /-- The manager's call obligations on every span from its root. -/
 def v4_manager_calls : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (B : RuleBook) (p q : hist.Place), ManagerRooted hist p →
+  ∀ (hist : History), UnderManagerForks hist → ∀ (B : RuleBook) (p q : hist.Place), ManagerRooted hist p →
     p ≤ q → B.CallFacts hist.points p.val q.val
 
 /-- No top-level frame open at a place from the manager's root on has the manager as its caller:
 the manager sends no transaction. -/
 def v4_no_manager_root_caller : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (p : hist.Place), ManagerRooted hist p →
+  ∀ (hist : History), UnderManagerForks hist → ∀ (p : hist.Place), ManagerRooted hist p →
     ∀ k pt ctx, p.val ≤ k → hist.points[k]? = some pt → pt.openFrames.getLast? = some ctx →
       ctx.caller ≠ manager
 

@@ -531,7 +531,7 @@ theorem ether_headline_of_frozen (frozen : v4_solvent_ether) : v4_solvent_ether_
 premise here is the frozen instruction-level one, asked from every place at which the manager is
 rooted to every observed place. With `TokenHonest` in its place this is `v4_solvent_headline`. -/
 theorem token_headline_with_frozen_premise (frozen : v4_solvent) :
-    ∀ (hist : History), hist.Covered → ∀ (c : Token) (k n : Nat) (w : World),
+    ∀ (hist : History), UnderManagerForks hist → ∀ (c : Token) (k n : Nat) (w : World),
       DeploysManager hist k → k < n → ObservedIn hist n w → Locked w →
       (∀ p q : hist.Place, ManagerRooted hist p → hist.Observed q → Token.HonestOn manager c hist p q) →
       ∀ (holders : Finset Address) (positions : Finset Pos),

@@ -73,7 +73,7 @@ theorem witnessBook_poolRules :
 
 /-- **S1: the premises of `v4_solvent_by_rules` hold together at one witness.** -/
 theorem f6_premises_satisfiable :
-    ∃ (hist : History) (B : RuleBook) (p q : hist.Place), hist.Covered ∧ ManagerRooted hist p ∧
+    ∃ (hist : History) (B : RuleBook) (p q : hist.Place), UnderManagerForks hist ∧ ManagerRooted hist p ∧
       p ≤ q ∧ hist.Observed q ∧ Locked (hist.world q) ∧ B.PoolRules hist.points p.val q.val :=
   ⟨createdHistory, witnessBook, createdPlace, createdPlace, createdHistory_covered,
     createdHistory_rooted, le_refl _, createdPlace_observed, createdPlace_locked, witnessBook_poolRules⟩

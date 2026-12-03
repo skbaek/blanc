@@ -143,7 +143,7 @@ structure FeeUpdateSegment (hist : History) (p entry a b : hist.Place) (v : Fram
 
 private theorem assemble_update_segment {hist : History} {p entry a : hist.Place}
     {v : Frame.Run.Visit} {sel i k d : Nat} {prev : Option Frame.Run.Node} {n : Frame.Run.Node}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : UnderManagerForks hist)
     (hp : p ≤ entry) (hv : (hist.pt entry).visit = some v) (hs : v.frameStart = true)
     (hk : v.kept = true) (hc : (hist.pt entry).rootCommits = true)
     (hruns : RunsAs manager v.node.start.context = true)
@@ -280,7 +280,7 @@ private theorem ran_beforeCall_boundary {hist : History} {p entry site : hist.Pl
 /-- Locate the frozen update of a kept manager entry in its actual ordinary-boundary segment.
 The three cases follow the selected node: entry, a callback completed at entry, or a ran callback. -/
 theorem fee_updateSegment {hist : History} {p entry : hist.Place} {v : Frame.Run.Visit}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hp : p ≤ entry)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : UnderManagerForks hist) (hp : p ≤ entry)
     (hv : (hist.pt entry).visit = some v) (hs : v.frameStart = true) (hk : v.kept = true)
     (hc : (hist.pt entry).rootCommits = true) (hruns : RunsAs manager v.node.start.context = true)
     (sel : Nat) :

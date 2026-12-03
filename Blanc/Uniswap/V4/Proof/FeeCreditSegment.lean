@@ -98,7 +98,7 @@ structure FeeSegmentLocation (hist : History) (p entry a b : hist.Place) (v : Fr
 
 private theorem FeeSegmentLocation.managerFacts {hist : History} {p entry a b : hist.Place}
     {v : Frame.Run.Visit} {n m : Frame.Run.Node} (h : FeeSegmentLocation hist p entry a b v n m)
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) :
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : UnderManagerForks hist) :
     ManagerFrame v.node ∧ RecipientOK v.node.start ∧ Frame.rawFinished v.node.exit = true ∧
       AllStaticProtectedKept v.node ∧ FrameSized v.node := by
   obtain ⟨hmanager, hfin, hstatic⟩ :=
@@ -129,7 +129,7 @@ frame's actual entry, against every preimage of its spine up to the update segme
 theorem FeeSegmentLocation.frameAntecedents {hist : History} {p entry a b q : hist.Place}
     {v : Frame.Run.Visit} {n m : Frame.Run.Node} {key : PoolKey} {r : TickRange}
     (h : FeeSegmentLocation hist p entry a b v n m) (hyps : FeeHyps) (hr : ManagerRooted hist p)
-    (hcov : hist.Covered) (hapart : HashesApart hist p q (feeSeeds key r)) (hbq : b ≤ q) :
+    (hcov : UnderManagerForks hist) (hapart : HashesApart hist p q (feeSeeds key r)) (hbq : b ≤ q) :
     PreApart (seeded hist p (feeSeeds key r) entry ++ segPreN v.node m ++ constantPres) ∧
       FreshZero (seeded hist p (feeSeeds key r) entry) (segPreN v.node m) (nodeWorldN v.node) := by
   obtain ⟨k, e, hm, he, hb⟩ := h.finishIndex

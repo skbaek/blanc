@@ -281,15 +281,6 @@ def EtherFitsFrom (hist : History) (k : Nat) : Prop :=
   ∀ (i : Nat) (_ : i < hist.runs.length), k ≤ i →
     totalEther hist.runs[i].parent.state + withdrawalTotal hist.runs[i].block.withdrawals < 2 ^ 256
 
-/-- **The forks the manager has lived under**: mainnet's forks from the one the manager was
-deployed in, Cancun, through BPO2. This list belongs to the manager; another contract has its
-own. -/
-def managerForks : List Fork := [.cancun, .prague, .osaka, .bpo1, .bpo2]
-
-/-- **Every block of the history ran under one of the manager's forks.** -/
-def UnderManagerForks (hist : History) : Prop :=
-  ∀ r ∈ hist.runs, r.fork ∈ managerForks
-
 /-! ## 6. The statements -/
 
 /-- **Uniswap v4 solvency** (token). In every history under the manager's forks at the end of

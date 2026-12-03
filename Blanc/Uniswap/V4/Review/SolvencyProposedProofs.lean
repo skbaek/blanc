@@ -21,12 +21,6 @@ Beside `SolvencyProposed.lean`, which holds the statements. The check is defined
 #assurance_surface Blanc.V4.HeadlineV4.v4_solvent_headline
 #assurance_surface Blanc.V4.v4_solvent
 
-/-- The headline's fork premise is the one the existing proof library takes (`History.Covered`,
-over `Blanc.Chain.forks`), by unfolding. The headline states it with the manager's own list so
-that its surface does not pass through the contract-neutral library's name for it. -/
-theorem underManagerForks_iff (hist : Jaune.History) :
-    Blanc.V4.Headline.UnderManagerForks hist ↔ hist.Covered := Iff.rfl
-
 namespace Blanc.V4.Headline
 
 open Jaune Blanc.Chain Blanc.V4

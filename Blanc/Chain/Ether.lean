@@ -2031,21 +2031,6 @@ theorem opsPoints_le {block : BlockContext} {b : Nat} (hs : block.rules.stateGas
     · exact hp pt hpt
     · exact hp' pt hpt
 
-/-- The manager's forks (Cancun through BPO2) have no state gas and no proof-of-work rewards. -/
-theorem forks_rules {f : Fork} (hf : f ∈ forks) :
-    f.ruleSet.stateGas = none ∧ f.ruleSet.proofOfWork = none := by
-  unfold forks at hf
-  rcases List.mem_cons.mp hf with rfl | hf
-  · exact ⟨rfl, rfl⟩
-  rcases List.mem_cons.mp hf with rfl | hf
-  · exact ⟨rfl, rfl⟩
-  rcases List.mem_cons.mp hf with rfl | hf
-  · exact ⟨rfl, rfl⟩
-  rcases List.mem_cons.mp hf with rfl | hf
-  · exact ⟨rfl, rfl⟩
-  rcases List.mem_singleton.mp hf with rfl
-  exact ⟨rfl, rfl⟩
-
 private theorem sum_map_opW_eq_zero {L : List BodyOperation} (h : ∀ op ∈ L, opW op = 0) :
     (L.map opW).sum = 0 := by
   induction L with
@@ -2122,17 +2107,18 @@ theorem operations_facts {block : BlockContext} (hpow : block.rules.proofOfWork 
       sum_map_opW_eq_zero (fun o h => (hreq o h).2), sum_map_opW_eq_zero (fun o h => (hfin o h).2)]
     omega
 
-/-- **Lemma B, for an accepted block** under one of the manager's forks: if the parent's total
+/-- **Lemma B, for an accepted block** without state gas or proof-of-work rewards: if the parent's total
 plus the block's withdrawals is below `2^256`, every point of the block's operations is at most
 that sum, and so is the block's post-state. -/
-theorem blockRun_bound {cfg : ChainConfig} (r : Block.Run cfg) (hf : r.fork ∈ forks) (i : Nat)
+theorem blockRun_bound {cfg : ChainConfig} (r : Block.Run cfg) (i : Nat)
+    (hf : r.fork.ruleSet.stateGas = none ∧ r.fork.ruleSet.proofOfWork = none)
     (hW : totalEther r.parent.state + withdrawalTotal r.block.withdrawals < 2 ^ 256) :
     (∀ pt ∈ opsPoints i r.parent.state r.body.operationResults,
         totalEther pt.world.state ≤ totalEther r.parent.state + withdrawalTotal r.block.withdrawals) ∧
       totalEther r.post.state ≤ totalEther r.parent.state + withdrawalTotal r.block.withdrawals := by
   have executed := r.run_eq
   have finalState := r.post_state
-  obtain ⟨hs, hpow⟩ := forks_rules hf
+  obtain ⟨hs, hpow⟩ := hf
   unfold Block.runBodyRecorded at executed
   obtain ⟨decoded, _, executed⟩ := Except.bind_eq_ok executed
   obtain ⟨⟨ops, final⟩, hr, executed⟩ := Except.bind_eq_ok executed
@@ -2313,7 +2299,7 @@ after such a block. So every balance there is below `2^256` with room for the bl
 a value transfer (`totalEther_move`, `totalEther_transfer`), a self-destruct's credit after its
 debit (`totalEther_move`), the refund and the tip (`TxBound.refund`, `TxBound.tip`) and each
 withdrawal (`withdrawal_credit_exact`) add exactly as natural numbers. -/
-theorem History.totalEther_lt (hist : History) (hcov : hist.Covered) (p : hist.Place)
+theorem History.totalEther_lt (hist : History) (hcov : hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none ∧ f.ruleSet.proofOfWork = none)) (p : hist.Place)
     (h : hist.EtherBelowFrom p) (q : hist.Place)
     (hq : ((hist.pt q).tip = false ∧ (hist.pt p).block ≤ (hist.pt q).block) ∨
       (hist.pt p).block < (hist.pt q).block) :
@@ -2333,14 +2319,14 @@ theorem History.totalEther_lt (hist : History) (hcov : hist.Covered) (p : hist.P
   have hget := List.mem_zipIdx_iff_getElem?.mp hki
   have hi : i < hist.runs.length := (List.getElem?_eq_some_iff.mp hget).1
   have hr : hist.runs[i] = r := (List.getElem?_eq_some_iff.mp hget).2
-  have hf : r.fork ∈ forks := hcov r (List.mem_of_getElem? hget)
+  have hf := hcov r (List.mem_of_getElem? hget)
   rcases List.mem_append.mp hpt with hpt | hpt
   · have hb : pt.block = i := opsPoints_block _ _ pt hpt
     have hpi : (hist.pt p).block ≤ i := by
       rcases hq with ⟨_, hl⟩ | hl <;> omega
     have hW := h i hi hpi
     rw [hr] at hW
-    exact Nat.lt_of_le_of_lt ((blockRun_bound r hf i hW).1 pt hpt) hW
+    exact Nat.lt_of_le_of_lt ((blockRun_bound r i hf hW).1 pt hpt) hW
   · rcases List.mem_singleton.mp hpt with rfl
     have hpi : (hist.pt p).block ≤ i := by
       rcases hq with ⟨ht, _⟩ | hl
@@ -2348,12 +2334,12 @@ theorem History.totalEther_lt (hist : History) (hcov : hist.Covered) (p : hist.P
       · exact Nat.le_of_lt_succ hl
     have hW := h i hi hpi
     rw [hr] at hW
-    exact Nat.lt_of_le_of_lt (blockRun_bound r hf i hW).2 hW
+    exact Nat.lt_of_le_of_lt (blockRun_bound r i hf hW).2 hW
 
 /-- **The ether corollary from `p ≤ q`**: under the per-block ether premise from `p` on, the total
 ether at every place `q` at or after `p` is below `2^256`, unless `q` is a tip in the block of
 `p` itself (that tip is `p`'s own; see `History.totalEther_lt`). -/
-theorem History.totalEther_lt_of_le (hist : History) (hcov : hist.Covered) {p q : hist.Place}
+theorem History.totalEther_lt_of_le (hist : History) (hcov : hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none ∧ f.ruleSet.proofOfWork = none)) {p q : hist.Place}
     (h : hist.EtherBelowFrom p)
     (hpq : p ≤ q) (hq : (hist.pt q).tip = false ∨ (hist.pt p).block < (hist.pt q).block) :
     totalEther (hist.world q).state < 2 ^ 256 :=

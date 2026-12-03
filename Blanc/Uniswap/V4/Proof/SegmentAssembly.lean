@@ -13,10 +13,10 @@ open Jaune Blanc.Chain Blanc.V4
 
 /-- The code stored at the manager account is preserved from a manager-rooted place onward. -/
 def ManagerStoredCodeStatement : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (p b : hist.Place), ManagerRooted hist p → p ≤ b → ManagerCoded hist b
+  ∀ (hist : History), UnderManagerForks hist → ∀ (p b : hist.Place), ManagerRooted hist p → p ≤ b → ManagerCoded hist b
 
 /-- The located kept entry supplies the frame premises of all three segment rules. -/
-theorem LocatedSegment.frameFacts {hist : History} (hcov : hist.Covered) {p a b entry : hist.Place}
+theorem LocatedSegment.frameFacts {hist : History} (hcov : UnderManagerForks hist) {p a b entry : hist.Place}
     {v : Frame.Run.Visit}
     {prev : Option Frame.Run.Node} {n m : Frame.Run.Node} (h : LocatedSegment hist p a b entry v prev n m)
     (hroot : ManagerRooted hist p) (hcode : ManagerCodeStatement) :
@@ -29,7 +29,7 @@ theorem LocatedSegment.frameFacts {hist : History} (hcov : hist.Covered) {p a b 
 /-- The ghost step across consecutive boundaries of one manager frame, including restored returns. -/
 theorem stepSame_ghost (hrules : SegmentRulesDone) (hwalk : WalkOwedFacts)
     (hstored : ManagerStoredCodeStatement) (price : PriorKeepsPriceStatement) {hist : History}
-    (hcov : hist.Covered) {p q a b : hist.Place} {L : Finset Bytes}
+    (hcov : UnderManagerForks hist) {p q a b : hist.Place} {L : Finset Bytes}
     (same : SameManagerFrame hist a b) : GhostStepFrom hist p q a b L := by
   cases hres : (hist.pt b).restored with
   | true => exact stepSameUndo_ghost same hres

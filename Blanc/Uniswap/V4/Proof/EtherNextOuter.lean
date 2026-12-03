@@ -134,10 +134,10 @@ private def blockEtherPoints {cfg : ChainConfig} (x : Block.Run cfg × Nat) : Li
 
 private theorem block_etherTrace (a : Address) (code : ByteArray) (cut b : Nat)
     (hsize : 23 < code.size) (hsys : systemAddress ≠ a) {cfg : ChainConfig} (r : Block.Run cfg)
-    (hf : r.fork ∈ forks)
+    (hf : r.fork ∈ managerForks)
     (hB : cut ≤ b → totalEther r.parent.state + withdrawalTotal r.block.withdrawals < 2 ^ 256) :
     EtherOuterTrace a code cut r.parent.state r.post.state (blockEtherPoints (r, b)) := by
-  obtain ⟨hn, hpow⟩ := forks_rules hf
+  obtain ⟨hn, hpow⟩ := managerForks_rules hf
   have hex := r.run_eq
   unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, _, hex⟩ := Except.bind_eq_ok hex
@@ -164,14 +164,14 @@ private theorem block_etherTrace (a : Address) (code : ByteArray) (cut b : Nat)
 private theorem runs_etherTrace {cfg : ChainConfig} {start final : BlockChain}
     {runs : List (Block.Run cfg)}
     (a : Address) (code : ByteArray) (cut : Nat) (hsize : 23 < code.size) (hsys : systemAddress ≠ a)
-    (h : IsHistory cfg start runs final) (covered : ∀ r ∈ runs, r.fork ∈ forks)
+    (h : IsHistory cfg start runs final) (covered : ∀ r ∈ runs, r.fork ∈ managerForks)
     (hB : ∀ (i : Nat) (hi : i < runs.length), cut ≤ i →
       totalEther runs[i].parent.state + withdrawalTotal runs[i].block.withdrawals < 2 ^ 256) :
     EtherOuterTrace a code cut start.state final.state (runs.zipIdx.flatMap blockEtherPoints) := by
   induction h with
   | refl => exact EtherOuterTrace.nil _ _ _ _
   | @step runs last _ ih =>
-    have hp : ∀ r ∈ runs, r.fork ∈ forks :=
+    have hp : ∀ r ∈ runs, r.fork ∈ managerForks :=
       fun r hmem => covered r (List.mem_append_left _ hmem)
     have hpB (i : Nat) (hi : i < runs.length) (hc : cut ≤ i) :
         totalEther runs[i].parent.state + withdrawalTotal runs[i].block.withdrawals < 2 ^ 256 := by
@@ -190,7 +190,7 @@ private theorem runs_etherTrace {cfg : ChainConfig} {start final : BlockChain}
     exact (ih hp hpB).append hl
 
 /-- The accepted block budgets give exactly the local headroom needed by the outer successors. -/
-theorem history_etherOuterPairs (hist : History) (hcov : hist.Covered) (p : hist.Place)
+theorem history_etherOuterPairs (hist : History) (hcov : UnderManagerForks hist) (p : hist.Place)
     (a : Address) (code : ByteArray)
     (hsize : 23 < code.size) (hsys : systemAddress ≠ a) (hB : hist.EtherBelowFrom p) :
     EtherOuterPairs a code (hist.pt p).block hist.points := by
@@ -247,7 +247,7 @@ theorem OtherConfig.ether_outer {hist : History} {p a b : hist.Place}
   have hb : hist.points[a.val + 1]? = some (hist.pt b) := by rw [← h.next]; exact getElem?_pt hist b
   exact Owed.history_etherOuterPairs hist h.covered p manager managerCode managerCode_size_gt_designator
     (by decide +kernel) hB a.val _ _ (getElem?_pt hist a) hb h.kept h.notRestored hcode hcode' hsafe
-    (fun ht => hist.totalEther_lt_of_le h.covered hB h.pa (.inl ht))
+    (fun ht => hist.totalEther_lt_of_le h.covered.rules hB h.pa (.inl ht))
     (fun _ hv hm => h.no_manager_spawn hv hm) hedge (hist.block_mono hpb)
 
 end Blanc.V4.Proof

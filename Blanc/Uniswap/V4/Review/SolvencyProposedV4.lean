@@ -322,7 +322,7 @@ No premise is made about any hook, any caller, any other token, or the order of 
 
 **Statement only**: see the file header. -/
 def v4_solvent_headline : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (c : Token) (k n : Nat) (w : World),
+  ∀ (hist : History), UnderManagerForks hist → ∀ (c : Token) (k n : Nat) (w : World),
     DeploysManager hist k → k < n → ObservedIn hist n w → Locked w →
     TokenHonest c hist k n →
     ∀ (holders : Finset Address) (positions : Finset Pos),
@@ -333,7 +333,7 @@ def v4_solvent_headline : Prop :=
 premise. **Proved** from the frozen `v4_solvent_ether` (`ether_headline_of_frozen`,
 `SolvencyProposedProofs.lean`). -/
 def v4_solvent_ether_headline : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (k n : Nat) (w : World),
+  ∀ (hist : History), UnderManagerForks hist → ∀ (k n : Nat) (w : World),
     DeploysManager hist k → k < n → ObservedIn hist n w → Locked w →
     EtherFitsFrom hist k →
     ∀ (holders : Finset Address) (positions : Finset Pos),

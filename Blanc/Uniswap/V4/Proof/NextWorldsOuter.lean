@@ -142,7 +142,7 @@ private def blockTracePoints {cfg : ChainConfig} (x : Block.Run cfg × Nat) : Li
 
 private theorem blockRun_outerTrace (a : Address) (code : ByteArray) (b : Nat)
     (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code) {cfg : ChainConfig} (r : Block.Run cfg)
-    (hf : r.fork ∈ forks) :
+    (hf : r.fork ∈ managerForks) :
     OuterTrace a code r.parent.state r.post.state (blockTracePoints (r, b)) := by
   have hb := r.run_eq
   unfold Block.runBodyRecorded at hb
@@ -152,7 +152,7 @@ private theorem blockRun_outerTrace (a : Address) (code : ByteArray) (b : Nat)
   have hstate := r.post_state
   rw [hr] at hstate
   have hn : (initBlockContext r.fork r.parent r.block.header).rules.stateGas = none := by
-    simp only [forks, List.mem_cons, List.not_mem_nil, or_false] at hf
+    simp only [managerForks, List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with hf | hf | hf | hf | hf <;> rw [hf] <;> rfl
   have htrace := body_outerTrace a code b hs hd hn hbody
   change OuterTrace a code r.parent.state final.state (opsPoints b r.parent.state records) at htrace
@@ -164,12 +164,12 @@ private theorem blockRun_outerTrace (a : Address) (code : ByteArray) (b : Nat)
 
 private theorem runs_outerTrace {cfg : ChainConfig} {start final : BlockChain} {runs : List (Block.Run cfg)}
     (a : Address) (code : ByteArray) (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code)
-    (h : IsHistory cfg start runs final) (covered : ∀ r ∈ runs, r.fork ∈ forks) :
+    (h : IsHistory cfg start runs final) (covered : ∀ r ∈ runs, r.fork ∈ managerForks) :
     OuterTrace a code start.state final.state (runs.zipIdx.flatMap blockTracePoints) := by
   induction h with
   | refl => exact OuterTrace.nil _ _ _
   | @step runs last _ ih =>
-    have hp : ∀ r ∈ runs, r.fork ∈ forks :=
+    have hp : ∀ r ∈ runs, r.fork ∈ managerForks :=
       fun r hm => covered r (List.mem_append_left _ hm)
     have hlast := blockRun_outerTrace a code runs.length hs hd last
       (covered last (List.mem_append_right _ (List.mem_singleton_self _)))
@@ -178,7 +178,7 @@ private theorem runs_outerTrace {cfg : ChainConfig} {start final : BlockChain} {
     exact (ih hp).append hlast
 
 /-- The history links all outer adjacency cases across transaction and block boundaries. -/
-theorem history_outerPairs (hist : History) (hcov : hist.Covered) (a : Address) (code : ByteArray)
+theorem history_outerPairs (hist : History) (hcov : UnderManagerForks hist) (a : Address) (code : ByteArray)
     (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code) :
     OuterPairs a code hist.points := by
   have initial := OuterTrace.marker (code := code) (pt := tipPoint 0 hist.start.state)

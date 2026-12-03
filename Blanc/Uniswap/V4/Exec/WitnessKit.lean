@@ -25,9 +25,9 @@ open Jaune Blanc.Chain Blanc.V4
 
 /-! ### Covered-fork check for `Jaune.History` -/
 
-/-- Decidable check that every block in `hist` ran under a covered fork (`Blanc.Chain.forks`). -/
-def covered? (hist : History) : Except String (PLift hist.Covered) :=
-  if h : ∀ r ∈ hist.runs, r.fork ∈ forks then .ok ⟨h⟩
+/-- Decidable check that every block in `hist` ran under a covered fork (`managerForks`). -/
+def covered? (hist : History) : Except String (PLift (UnderManagerForks hist)) :=
+  if h : ∀ r ∈ hist.runs, r.fork ∈ managerForks then .ok ⟨h⟩
   else .error "a block outside the covered forks"
 
 /-! ### Tagged points -/

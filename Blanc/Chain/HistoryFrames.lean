@@ -7,7 +7,7 @@ import Jaune.FrameRun.Sized
 
 A visit in `History.points` comes from an actual root of an accepted block.
 The root and every visit of its run share the block's rules. Frame-start visits
-therefore inherit Jaune's calldata and child-output bounds on the covered forks.
+therefore inherit Jaune's calldata and child-output bounds when the fork has no state gas.
 -/
 
 namespace Blanc.Chain
@@ -198,7 +198,7 @@ private theorem topLevel_root_block {input : TopLevel.Input} {run : TopLevel.Res
           exact hb
 
 private theorem root_noStateGas {cfg : ChainConfig} {r : Block.Run cfg} {root : Root}
-    (hr : root ∈ r.body.roots) (hf : r.fork ∈ forks) :
+    (hr : root ∈ r.body.roots) (hf : r.fork.ruleSet.stateGas = none) :
     root.running.context.block.rules.stateGas = none := by
   have hex := r.run_eq
   unfold Block.runBodyRecorded at hex
@@ -209,9 +209,7 @@ private theorem root_noStateGas {cfg : ChainConfig} {r : Block.Run cfg} {root : 
   obtain ⟨rec, hrec, hentry⟩ := List.mem_filterMap.mp hr
   obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec
   obtain ⟨input, run, hrun, hroot, hb⟩ := stepRun_root_with_block hstep hentry
-  have hnone : (initBlockContext r.fork r.parent r.block.header).rules.stateGas = none := by
-    simp only [forks, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with hf | hf | hf | hf | hf <;> rw [hf] <;> rfl
+  have hnone : (initBlockContext r.fork r.parent r.block.header).rules.stateGas = none := hf
   exact (congrArg (fun b : BlockContext => b.rules.stateGas)
     ((topLevel_root_block (hb ▸ hnone) hrun hroot).trans hb)).trans hnone
 
@@ -221,16 +219,16 @@ namespace Jaune
 
 open Blanc.Chain
 
-/-- Every actual visit uses its root's covered fork, which has no state gas. -/
-theorem History.visit_noStateGas (hist : History) (hcov : hist.Covered) {j : hist.Place}
+/-- Every actual visit inherits the no-state-gas property of its root's block. -/
+theorem History.visit_noStateGas (hist : History) (hcov : hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none)) {j : hist.Place}
     {v : Frame.Run.Visit} (hv : (hist.pt j).visit = some v) :
     v.node.start.context.block.rules.stateGas = none := by
   obtain ⟨r, hr, root, hroot, hvisit⟩ := hist.visit_mem_roots hv
   rw [Frame.Run.visits_block root.run hvisit]
   exact root_noStateGas hroot (hcov r hr)
 
-/-- A frame-start place names a frame of an accepted root and uses a covered fork without state gas. -/
-theorem History.frame_start_mem_roots (hist : History) (hcov : hist.Covered) {j : hist.Place}
+/-- A frame-start place names a frame of an accepted root and runs without state gas. -/
+theorem History.frame_start_mem_roots (hist : History) (hcov : hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none)) {j : hist.Place}
     {v : Frame.Run.Visit} (hv : (hist.pt j).visit = some v) (hstart : v.frameStart = true) :
     ∃ r ∈ hist.runs, ∃ root ∈ r.body.roots, v.node ∈ root.run.frames ∧
       v.node.start.context.block.rules.stateGas = none := by
@@ -269,7 +267,7 @@ open Blanc.Chain
 
 /-- At a frame-start place, calldata and every successful reply on the frame's spine are shorter
 than `2 ^ 63` bytes. -/
-theorem History.frame_start_sizes (hist : History) (hcov : hist.Covered) {j : hist.Place}
+theorem History.frame_start_sizes (hist : History) (hcov : hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none)) {j : hist.Place}
     {v : Frame.Run.Visit} (hv : (hist.pt j).visit = some v) (hstart : v.frameStart = true) :
     v.node.start.context.calldata.length < 2 ^ 63 ∧
       ∀ x ∈ Frame.Run.spine v.node.run, ∀ s, nodeSpawn x = some s →

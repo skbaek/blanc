@@ -735,7 +735,7 @@ theorem body_rootCallerTrace {a : Address} {code : ByteArray} (hsize : 23 < code
     exact hp.append ht
 
 theorem blockRun_rootCallerTrace {a : Address} {code : ByteArray} (hsize : 23 < code.size)
-    (hsys : systemAddress ≠ a) {cfg : ChainConfig} (r : Block.Run cfg) (b : Nat) (hf : r.fork ∈ forks) :
+    (hsys : systemAddress ≠ a) {cfg : ChainConfig} (r : Block.Run cfg) (b : Nat) (hf : r.fork.ruleSet.stateGas = none) :
     RootCallerTrace a code
       (opsPoints b r.parent.state r.body.operationResults ++ [tipPoint (b + 1) r.post.state]) := by
   have hb := r.run_eq
@@ -743,9 +743,7 @@ theorem blockRun_rootCallerTrace {a : Address} {code : ByteArray} (hsize : 23 < 
   obtain ⟨_, _, hb⟩ := Except.bind_eq_ok hb
   obtain ⟨⟨records, final⟩, hbody, hb⟩ := Except.bind_eq_ok hb
   have hr := (Except.ok.inj hb).symm
-  have hn : (initBlockContext r.fork r.parent r.block.header).rules.stateGas = none := by
-    simp only [forks, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with hf | hf | hf | hf | hf <;> rw [hf] <;> rfl
+  have hn : (initBlockContext r.fork r.parent r.block.header).rules.stateGas = none := hf
   have htrace := body_rootCallerTrace (a := a) (code := code) hsize hsys b hn hbody
   change RootCallerTrace a code (opsPoints b r.parent.state records) at htrace
   rw [hr]
@@ -753,20 +751,20 @@ theorem blockRun_rootCallerTrace {a : Address} {code : ByteArray} (hsize : 23 < 
     rcases List.mem_singleton.mp hp with rfl; rfl)
 
 theorem history_rootCallerTrace {a : Address} {code : ByteArray} (hsize : 23 < code.size)
-    (hsys : systemAddress ≠ a) (hist : History) (hcov : hist.Covered) :
+    (hsys : systemAddress ≠ a) (hist : History) (hcov : hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none)) :
     RootCallerTrace a code hist.points := by
   unfold History.points
   refine RootCallerTrace.cons_closed rfl ?_
   exact RootCallerTrace.flatMap _ _ fun x hx =>
     blockRun_rootCallerTrace hsize hsys x.1 x.2 (hcov x.1 (List.fst_mem_of_mem_zipIdx hx))
 
-/-- **No root frame has a rooted contract as its caller.** In a covered history, from a place where
+/-- **No root frame has a rooted contract as its caller.** In a history without state gas, from a place where
 the contract at `a` is rooted with a steady runtime longer than a delegation designator, no
 outermost open frame of a later place has `a` as its caller: a transaction's sender holds at most a
 designator throughout the transaction's root, a system call's caller is the system address. -/
 theorem rooted_no_root_caller {a : Address} {code : ByteArray} [SteadyCode code]
     {store : Nat → Nat → Prop} (hsize : 23 < code.size) (hsys : systemAddress ≠ a) (hist : History)
-    (hcov : hist.Covered) (p : hist.Place) (hr : Rooted a code store hist p) :
+    (hcov : hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none)) (p : hist.Place) (hr : Rooted a code store hist p) :
     ∀ k pt ctx, p.val ≤ k → hist.points[k]? = some pt → pt.openFrames.getLast? = some ctx →
       ctx.caller ≠ a := by
   intro k pt ctx hpk hk hl

@@ -97,7 +97,7 @@ theorem locked_of_transient_eq {w w' : World} (h : w'.transientStorage = w.trans
   exact locked
 
 /-- A rooted visit's actual world has protected manager code. -/
-theorem rooted_visit_code_size {hist : History} (hcov : hist.Covered) {p site : hist.Place}
+theorem rooted_visit_code_size {hist : History} (hcov : UnderManagerForks hist) {p site : hist.Place}
     {v : Frame.Run.Visit} (rooted : ManagerRooted hist p) (hp : p ≤ site)
     (hv : (hist.pt site).visit = some v) :
     (v.node.start.state.world.state.get manager).code.size ≠ 0 := by
@@ -113,7 +113,7 @@ private theorem halt_head_exit {n : Frame.Run.Node} {raw : Except Fault Frame.Ex
   | next | callRan | callDone | callDoneEnd | callRanEnd => cases h
 
 /-- A finishing node passes its lock state through its actual halt to the checked raw exit. -/
-theorem finishing_exit_locked {hist : History} (hcov : hist.Covered) {p site : hist.Place}
+theorem finishing_exit_locked {hist : History} (hcov : UnderManagerForks hist) {p site : hist.Place}
     {v : Frame.Run.Visit}
     (rooted : ManagerRooted hist p) (hp : p ≤ site) (hv : (hist.pt site).visit = some v)
     (hfin : IsFinishNode v.node = true) (locked : Locked (nodeWorldN v.node))

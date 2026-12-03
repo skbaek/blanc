@@ -30,7 +30,7 @@ theorem ordinary_cuts_cover {hist : History} {p a b : hist.Place}
 /-- Between consecutive fee cuts, every intermediate ordinary boundary is the update of exactly
 one eligible entry. The ordinary edges themselves form a path up to the next fee cut. -/
 theorem fee_hop_ordinary_path {hist : History} {p a b : hist.Place} {key : PoolKey} {side : Side}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered) (hpa : p ≤ a) (hab : a < b)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : UnderManagerForks hist) (hpa : p ≤ a) (hab : a < b)
     (ha : FeeBoundary hist key side p.val a.val) (hb : FeeBoundary hist key side p.val b.val)
     (hno : ∀ s, a.val < s → s < b.val → ¬ FeeBoundary hist key side p.val s) :
     Boundary hist p a ∧ Boundary hist p b ∧

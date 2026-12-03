@@ -41,7 +41,7 @@ def createdChain : BlockChain := ⟨[], createdState, 1⟩
 /-- The history of no blocks from that chain, under mainnet's configuration. -/
 def createdHistory : History := History.empty mainnetChainConfig createdChain
 
-theorem createdHistory_covered : createdHistory.Covered := by
+theorem createdHistory_covered : UnderManagerForks createdHistory := by
   intro r hr
   cases hr
 

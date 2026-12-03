@@ -148,7 +148,7 @@ theorem segment_start_of_same_manager {hist : History} {p a b : hist.Place}
 
 /-- Every non-restored transition between consecutive boundaries in the same manager frame
 has the node segment and world and prefix identities required by the solvency step. -/
-theorem segLink_of_same_manager {hist : History} (hcov : hist.Covered) {p a b : hist.Place}
+theorem segLink_of_same_manager {hist : History} (hcov : UnderManagerForks hist) {p a b : hist.Place}
     (rooted : ManagerRooted hist p) (hpa : p ≤ a) (hbound : Boundary hist p a)
     (hnext : NextBoundary hist p a b) (hres : (hist.pt b).restored = false)
     (same : SameManagerFrame hist a b)

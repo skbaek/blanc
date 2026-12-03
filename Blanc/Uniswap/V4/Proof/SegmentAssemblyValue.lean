@@ -8,7 +8,7 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.V4
 
 /-- Only the start's call that completes at entry can lower the manager's ether within a segment. -/
-theorem LocatedSegment.etherBalanceBound {hist : History} (hcov : hist.Covered) {p a b entry : hist.Place}
+theorem LocatedSegment.etherBalanceBound {hist : History} (hcov : UnderManagerForks hist) {p a b entry : hist.Place}
     {v : Frame.Run.Visit} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
     (h : LocatedSegment hist p a b entry v prev n m) (hpa : p ≤ a) (hbelow : hist.EtherBelowFrom p) :
     etherBalance (hist.world a) ≤ etherBalance (hist.world b) + etherInFlight hist a := by
@@ -54,7 +54,7 @@ theorem LocatedSegment.etherBalanceBound {hist : History} (hcov : hist.Covered) 
       rw [ite_eq_left hrun, hspawn]
       cases nodeSpawn n <;> rfl
     have bounded : totalEther n.start.state.world.state < 2 ^ 256 := by
-      have hh := hist.totalEther_lt_of_le hcov hbelow hpa (Or.inl (visit_not_tip hv'))
+      have hh := hist.totalEther_lt_of_le hcov.rules hbelow hpa (Or.inl (visit_not_tip hv'))
       rw [h.link.worldA] at hh
       exact hh
     rw [flight]
@@ -80,7 +80,7 @@ theorem LocatedSegment.coreSuffix {hist : History} {p a b entry : hist.Place} {v
     exact ⟨u, hu, hspawn⟩)
 
 /-- Apply the token segment rule using the actual scan and static reply. -/
-theorem LocatedSegment.tokenStep {hist : History} (hcov : hist.Covered) {p q a b entry : hist.Place}
+theorem LocatedSegment.tokenStep {hist : History} (hcov : UnderManagerForks hist) {p q a b entry : hist.Place}
     {v : Frame.Run.Visit} {c : Token} {L : Finset Bytes} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
     (h : LocatedSegment hist p a b entry v prev n m) (rules : SegmentRulesDone) (walk : WalkOwedFacts)
     (keepPrice : PriorKeepsPrice v.node n (seeded hist p L a)) (starts : PriorStartsRelated v.node n)
@@ -96,7 +96,7 @@ theorem LocatedSegment.tokenStep {hist : History} (hcov : hist.Covered) {p q a b
     (h.tokenFall hpa hab hbq honest) (h.tokenReply hpa hab hbq hka honest) hlocks hcode
 
 /-- Apply the ether segment rule using the actual ledger terms at its start and end. -/
-theorem LocatedSegment.etherStep {hist : History} (hcov : hist.Covered) {p q a b entry : hist.Place}
+theorem LocatedSegment.etherStep {hist : History} (hcov : UnderManagerForks hist) {p q a b entry : hist.Place}
     {v : Frame.Run.Visit} {L : Finset Bytes} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
     (h : LocatedSegment hist p a b entry v prev n m) (rules : SegmentRulesDone) (walk : WalkOwedFacts)
     (keepPrice : PriorKeepsPrice v.node n (seeded hist p L a)) (starts : PriorStartsRelated v.node n)
