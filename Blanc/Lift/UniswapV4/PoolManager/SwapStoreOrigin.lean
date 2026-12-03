@@ -84,6 +84,11 @@ private theorem segNodes_spine_sub :
             hmx x hx'
           exact ⟨by rw [spine_of_parentNext_some hpn]; exact List.mem_cons_of_mem _ ih.1, ih.2⟩
 
+/-- A node of a segment has the end node in its remaining spine. -/
+theorem segNodes_reachesEnd {n m w : Frame.Run.Node} (finish : V4.Proof.SegEndN n m)
+    (member : w ∈ V4.Proof.segNodes n m) : m ∈ Frame.Run.spine w.run :=
+  (segNodes_spine_sub _ n m (Nat.le_refl _) finish.1 w member).2
+
 private theorem isRanCall_false_of_segEndN {n m x : Frame.Run.Node} (hend : V4.Proof.SegEndN n m)
     (hx : x ∈ V4.Proof.segNodes n m) (hne : x ≠ m) : IsRanCall x = false := by
   have hsp := segNodes_spine_sub _ n m (Nat.le_refl _) hend.1 x hx

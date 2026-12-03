@@ -49,6 +49,23 @@ theorem callRan_entry_words {n : Frame.Run.Node} {f : Frame} {cr : Frame.Running
       fun k => by rw [kept.tload_eq, tload, ht]; rfl, kept.code.trans hcode⟩
   | halt | next | callDone | callDoneEnd | callRanEnd => cases head
 
+/-- The entry world recorded for an immediate call keeps each persistent slot at the call site. -/
+theorem callDone_entry_words {n : Frame.Run.Node} {f : Frame} {res : Except Fault Frame.Result}
+    {pc : Nat} {s : Frame.State} {a : Address} (head : n.head = .callDone f res pc s) :
+    ∀ k, sload a f.enteredWorld k = sload a n.start.state.world k := by
+  rcases n with ⟨r, out, run⟩
+  cases run with
+  | callDone stepped entered returned rest =>
+    simp only [Frame.Run.Node.head, Frame.Run.Head.callDone.injEq] at head
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := head
+    obtain ⟨result, rfl, _⟩ := resumeCaller_ok_world returned
+    have kind := spawn_enter_done_kind stepped entered
+    obtain ⟨state, _⟩ := checkpoint_call_world stepped kind
+    intro k
+    unfold Frame.enteredWorld sload
+    rw [kind, state]
+  | halt | next | callRan | callDoneEnd | callRanEnd => cases head
+
 /-- A caller that resumes after a child finished at entry keeps every protected account at the
 call site, including its own. -/
 theorem parentNext_done_keeps {n next : Frame.Run.Node} {a : Address}

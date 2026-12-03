@@ -1639,6 +1639,59 @@ private theorem poolBooks_nonManagerSpine {S : List Bytes} {F : Frame.Run.Node} 
     obtain ⟨G'', booksM, priceM⟩ := after
     exact ⟨G'', booksM, fun key listed nonzero => priceM key listed (price key listed nonzero)⟩
 
+private theorem retainedFrame_resumeBooks {hist : History} {block : Block.Run hist.cfg}
+    {listed : List Bytes} {F : Frame.Run.Node}
+    (facts : FrameEntryFacts F)
+    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (descend : ∀ c : Frame.Run.Node, Frame.Run.Node.lt c F → FrameEntryFacts c →
+      Frame.rawFinished c.exit = true →
+      (∀ item ∈ everywhere (did c.run), item ∈ everywhere (blockDid block)) →
+      ∀ G, RelOn (managerHashed hist ++ listed) c.start.state.world G →
+        ∀ e, c.exit = .ok e →
+          ∃ G', RelOn (managerHashed hist ++ listed) e.state.world G' ∧
+            KeepsPoolPrices (managerHashed hist ++ listed) c.start.state.world e.state.world) :
+    let S := managerHashed hist ++ listed
+    ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
+      ∀ G, RelOn S (nodeWorldN m) G →
+        ∃ G', RelOn S (nodeWorldN u) G' ∧ KeepsPoolPrices S (nodeWorldN m) (nodeWorldN u) := by
+  intro S m onSpine u resumes ran GM atM
+  have code := facts.spineHasCode onSpine
+  rcases m with ⟨r, out, run⟩
+  cases run with
+  | halt | callDoneEnd | callRanEnd => cases resumes
+  | next | callDone => cases ran
+  | @callRan _ f pending pc cr raw state _ stepped entered child returned rest =>
+    let m : Frame.Run.Node := ⟨r, out, .callRan stepped entered child returned rest⟩
+    let c : Frame.Run.Node := ⟨cr, raw, child⟩
+    simp only [Frame.Run.Node.parentNext, Option.some.injEq] at resumes
+    subst u
+    have head : m.head = .callRan f cr raw pc state := rfl
+    by_cases commits : Frame.settlementCommits f raw = true
+    · obtain ⟨bytes, gas, sg, world, sub, trail, success⟩ := Frame.settlementCommits_iff.mp commits
+      have childOf : Frame.Run.Node.Sub c m := List.mem_cons_self
+      have smaller : Frame.Run.Node.lt c F := by
+        by_cases same : m = F
+        · exact .single (same ▸ childOf)
+        · exact Relation.TransGen.trans (.single childOf)
+            (((Frame.Run.Node.prefix_iff_mem_spine F m).mpr onSpine).lt same)
+      have childRetained : ∀ item ∈ everywhere (did child), item ∈ everywhere (blockDid block) := by
+        intro item seen
+        exact retained _ (everywhere_of_spine F.run onSpine item
+          (everywhere_of_keptChild stepped entered child returned rest
+            (by simp only [success, succeeded]) item seen))
+      have entryWords := (callRan_entry_words (a := manager) head code).1
+      obtain ⟨ex, rawExit, _⟩ := Except.bind_eq_ok success
+      obtain ⟨G', books, prices⟩ := descend c smaller
+        (facts.childAt onSpine child stepped entered) (Frame.finished_of_settlementCommits commits)
+        childRetained GM (relOn_sload entryWords atM) ex rawExit
+      have kept := (return_keeps manager m f cr raw pc state head).1 ex rawExit commits
+        (create_recipient_ne stepped code)
+      exact ⟨G', relOn_sload kept.sload_eq books, fun key listed nonzero =>
+        KeepsPoolPrices.of_words (S := S) kept.sload_eq key listed
+          (prices key listed (KeepsPoolPrices.of_words (S := S) entryWords key listed nonzero))⟩
+    · have undo := (undo_world_all m f cr raw pc state head (Bool.eq_false_iff.mpr commits)).2 manager
+      exact poolBooks_of_words (fun k => by unfold nodeWorldN sload; rw [undo.1]) atM
+
 /-- Carry the books from the entry to the raw finish of an actual retained frame. A child
 that rolled back keeps the caller's books and contributes no execution to the induction. -/
 theorem retainedFrame_poolBooks {hist : History} {block : Block.Run hist.cfg}
@@ -1654,45 +1707,7 @@ theorem retainedFrame_poolBooks {hist : History} {block : Block.Run hist.cfg}
   induction F using Frame.Run.Node.strongRec with
   | step F ih =>
     intro facts finished retained G initial e exited
-    have resumeBooks : ∀ m ∈ Frame.Run.spine F.run, ∀ u, m.parentNext = some u → IsRanCall m = true →
-        ∀ G, RelOn S (nodeWorldN m) G →
-          ∃ G', RelOn S (nodeWorldN u) G' ∧ KeepsPoolPrices S (nodeWorldN m) (nodeWorldN u) := by
-      intro m onSpine u resumes ran GM atM
-      have code := facts.spineHasCode onSpine
-      rcases m with ⟨r, out, run⟩
-      cases run with
-      | halt | callDoneEnd | callRanEnd => cases resumes
-      | next | callDone => cases ran
-      | @callRan _ f pending pc cr raw state _ stepped entered child returned rest =>
-        let m : Frame.Run.Node := ⟨r, out, .callRan stepped entered child returned rest⟩
-        let c : Frame.Run.Node := ⟨cr, raw, child⟩
-        simp only [Frame.Run.Node.parentNext, Option.some.injEq] at resumes
-        subst u
-        have head : m.head = .callRan f cr raw pc state := rfl
-        by_cases commits : Frame.settlementCommits f raw = true
-        · obtain ⟨bytes, gas, sg, world, sub, trail, success⟩ := Frame.settlementCommits_iff.mp commits
-          have childOf : Frame.Run.Node.Sub c m := List.mem_cons_self
-          have smaller : Frame.Run.Node.lt c F := by
-            by_cases same : m = F
-            · exact .single (same ▸ childOf)
-            · exact Relation.TransGen.trans (.single childOf)
-                (((Frame.Run.Node.prefix_iff_mem_spine F m).mpr onSpine).lt same)
-          have childRetained : ∀ item ∈ everywhere (did child), item ∈ everywhere (blockDid block) := by
-            intro item seen
-            exact retained _ (everywhere_of_spine F.run onSpine item
-              (everywhere_of_keptChild stepped entered child returned rest
-                (by simp only [success, succeeded]) item seen))
-          have entryWords := (callRan_entry_words (a := manager) head code).1
-          obtain ⟨ex, rawExit, _⟩ := Except.bind_eq_ok success
-          obtain ⟨G', books, prices⟩ := ih c smaller (facts.childAt onSpine child stepped entered)
-            (Frame.finished_of_settlementCommits commits) childRetained GM (relOn_sload entryWords atM) ex rawExit
-          have kept := (return_keeps manager m f cr raw pc state head).1 ex rawExit commits
-            (create_recipient_ne stepped code)
-          exact ⟨G', relOn_sload kept.sload_eq books, fun key listed nonzero =>
-            KeepsPoolPrices.of_words (S := S) kept.sload_eq key listed
-              (prices key listed (KeepsPoolPrices.of_words (S := S) entryWords key listed nonzero))⟩
-        · have undo := (undo_world_all m f cr raw pc state head (Bool.eq_false_iff.mpr commits)).2 manager
-          exact poolBooks_of_words (fun k => by unfold nodeWorldN sload; rw [undo.1]) atM
+    have resumeBooks := retainedFrame_resumeBooks facts retained ih
     have atFinish : ∃ m ∈ Frame.Run.spine F.run, IsFinishNode m = true ∧
         ∃ G', RelOn S (nodeWorldN m) G' ∧ KeepsPoolPrices S F.start.state.world (nodeWorldN m) := by
       by_cases asManager : F.start.context.recipient = manager
@@ -3259,5 +3274,287 @@ theorem retainedSegment_nonModify_tickGross {hist : History} {block : Block.Run 
       rw [same, U256.toNat_toU256_of_lt (show slot < 2 ^ 256 from hashSlot_lt _ _)])).elim)
   intro w member
   exact congrArg (fun word : U256 => bits word.toNat 0 128) (kept w member)
+
+end Blanc.V4.Headline
+
+namespace Blanc.V4.Headline
+
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Proof Blanc.Lift Blanc.Lift.Keys
+open Blanc.Lift.UniswapV4.PoolManager (mem_spine_trans segNodes_reachesEnd)
+
+/-- The list through the end node is the spine prefix preceding that node, with the
+end node included. -/
+private theorem segNodes_of_spineSplit {n m : Frame.Run.Node} {earlierNodes : List Frame.Run.Node}
+    (split : Frame.Run.spine n.run = earlierNodes ++ Frame.Run.spine m.run) :
+    segNodes n m = earlierNodes ++ [m] := by
+  unfold segNodes
+  rw [split, List.length_append, Nat.add_sub_cancel, List.take_length_add_append]
+  congr 1
+  cases next : m.parentNext with
+  | none => rw [spine_of_parentNext_none next]; rfl
+  | some after => rw [spine_of_parentNext_some next]; rfl
+
+/-- Every instruction of the manager's spine belongs to a segment with known pool books
+at both boundaries. The end of a ran call's segment precedes its continuation. -/
+theorem RelatedSegments.covers {S : List Bytes} {F n last : Frame.Run.Node}
+    {prev : Option Frame.Run.Node} (walk : RelatedSegments S F prev n last)
+    {w : Frame.Run.Node} (observed : w ∈ Frame.Run.spine n.run) :
+    ∃ prev' lo hi, RelatedSegment S F prev' lo hi ∧ w ∈ segNodes lo hi := by
+  induction walk with
+  | @finish prev n m segment finishes =>
+    have atEnd : m.parentNext = none := by
+      rcases m with ⟨r, out, run⟩
+      cases run <;> first | rfl | cases finishes
+    obtain ⟨earlierNodes, split⟩ := spine_split_of_mem segment.finish.1
+    refine ⟨prev, n, m, segment, ?_⟩
+    rw [segNodes_of_spineSplit split]
+    rwa [split, spine_of_parentNext_none atEnd] at observed
+  | @next prev n m u last segment edge tail ih =>
+    obtain ⟨earlierNodes, split⟩ := spine_split_of_mem segment.finish.1
+    rw [split, List.mem_append] at observed
+    rcases observed with prior | fromEnd
+    · exact ⟨prev, n, m, segment, by rw [segNodes_of_spineSplit split]; exact List.mem_append_left _ prior⟩
+    · rcases edge with ⟨rfl, _⟩ | ⟨next, _⟩
+      · exact ih fromEnd
+      · rw [spine_of_parentNext_some next, List.mem_cons] at fromEnd
+        rcases fromEnd with rfl | after
+        · exact ⟨prev, n, w, segment, by rw [segNodes_of_spineSplit split]; exact List.mem_append_right _ List.mem_cons_self⟩
+        · exact ih after
+
+/-- An instruction that ran a child is a segment boundary, where the pool books are related. -/
+theorem RelatedSegments.ranBooks {S : List Bytes} {F n last : Frame.Run.Node}
+    {prev : Option Frame.Run.Node} (walk : RelatedSegments S F prev n last)
+    {w : Frame.Run.Node} (member : w ∈ Frame.Run.spine n.run) (ran : IsRanCall w = true) :
+    ∃ G, RelOn S (nodeWorldN w) G := by
+  obtain ⟨prev', lo, hi, segment, inside⟩ := walk.covers member
+  have endHere : w = hi := by
+    by_contra ne
+    have atSpine : w ∈ Frame.Run.spine lo.run := List.mem_of_mem_take inside
+    have reaches := segNodes_reachesEnd segment.finish inside
+    rcases segment.finish.2.2.2 w atSpine reaches ne with quiet | ⟨_, done⟩
+    · rw [(isRanCall_isCallNode ran).1, Bool.true_or] at quiet
+      cases quiet
+    · rw [(isRanCall_isCallNode ran).2] at done
+      cases done
+  exact endHere.symm ▸ segment.atEnd
+
+/-- The gross liquidity of the two ticks bounding one position. -/
+private def PositionTicksLive (x : Pos) (w : World) : Prop :=
+  0 < (tickInfo w x.key x.lo).liquidityGross ∧ 0 < (tickInfo w x.key x.hi).liquidityGross
+
+/-- Turn the books at a related boundary into live tick facts using the position's observed
+liquidity at that boundary. -/
+private theorem PositionTicksLive.of_books {S : List Bytes} {w : World} {x : Pos}
+    (listed : ∀ pre ∈ x.readPre, pre ∈ S) (held : 0 < positionLiquidity w x)
+    (books : ∃ G, RelOn S w G) : PositionTicksLive x w := by
+  obtain ⟨_, related⟩ := books
+  exact (position_ticks_of_relOn related listed held).2
+
+/-- A local start-or-end gross law is sufficient for the held position at every manager
+instruction, because the position still has liquidity at both related boundaries. -/
+private theorem RelatedSegments.positionTicksLive {S : List Bytes} {F last : Frame.Run.Node}
+    {x : Pos} (walk : RelatedSegments S F none F last)
+    (listed : ∀ pre ∈ x.readPre, pre ∈ S)
+    (loListed : tickPre x.key x.lo ∈ x.readPre) (hiListed : tickPre x.key x.hi ∈ x.readPre)
+    (held : ∀ v ∈ Frame.Run.spine F.run, 0 < positionLiquidity (nodeWorldN v) x)
+    (localGross : ∀ {prev n m}, RelatedSegment S F prev n m → ∀ w ∈ segNodes n m,
+      ∀ t : Int, tickPre x.key t ∈ x.readPre → (tickInfo (nodeWorldN w) x.key t).liquidityGross =
+          (tickInfo (nodeWorldN n) x.key t).liquidityGross ∨
+        (tickInfo (nodeWorldN w) x.key t).liquidityGross =
+          (tickInfo (nodeWorldN m) x.key t).liquidityGross) :
+    ∀ w ∈ Frame.Run.spine F.run, PositionTicksLive x (nodeWorldN w) := by
+  intro w observed
+  obtain ⟨prev, lo, hi, segment, inside⟩ := walk.covers observed
+  have liveLo := PositionTicksLive.of_books listed (held lo segment.start.mem) segment.atStart
+  have liveHi := PositionTicksLive.of_books listed
+    (held hi (mem_spine_trans segment.start.mem segment.finish.1)) segment.atEnd
+  have tickLive (t : Int) (tracked : tickPre x.key t ∈ x.readPre)
+      (initial : 0 < (tickInfo (nodeWorldN lo) x.key t).liquidityGross)
+      (final : 0 < (tickInfo (nodeWorldN hi) x.key t).liquidityGross) :
+      0 < (tickInfo (nodeWorldN w) x.key t).liquidityGross := by
+    rcases localGross segment w inside t tracked with h | h
+    · exact h.symm ▸ initial
+    · exact h.symm ▸ final
+  exact ⟨tickLive x.lo loListed liveLo.1 liveHi.1, tickLive x.hi hiListed liveLo.2 liveHi.2⟩
+
+/-- The remaining local gross law for the bytecode of `modifyLiquidity`. The position's
+listed preimages and the hashes of actual retained manager instructions are separated. -/
+def ModifyLiquidityTickGrossLaw : Prop :=
+  ∀ {hist : History} {block : Block.Run hist.cfg}, block ∈ hist.runs →
+    ∀ {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {listed : List Bytes},
+      NoSlotCollision hist listed.toFinset →
+      (∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block)) →
+      ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
+      SegStartDone F prev n → SegEndN n m →
+      ((nodeWorldN n).state.get manager).code.size ≠ 0 →
+      calldataSelector F.start.context.calldata = 0x5a6bcfda →
+      ∀ {key : PoolKey} {t : Int}, poolPre key ∈ listed → tickPre key t ∈ listed →
+        ∀ w ∈ segNodes n m,
+          (tickInfo (nodeWorldN w) key t).liquidityGross =
+            (tickInfo (nodeWorldN n) key t).liquidityGross ∨
+          (tickInfo (nodeWorldN w) key t).liquidityGross =
+            (tickInfo (nodeWorldN m) key t).liquidityGross
+
+private theorem PositionTicksLive.of_words {x : Pos} {before after : World}
+    (words : ∀ k, sload manager after k = sload manager before k) (live : PositionTicksLive x before) :
+    PositionTicksLive x after := by
+  simpa only [PositionTicksLive, tickInfo, words] using live
+
+private theorem PositionTicksLive.step {x : Pos} {r : Frame.Running}
+    (live : PositionTicksLive x r.state.world) : ∀ w ∈ (Item.step r).worlds, PositionTicksLive x w := by
+  intro w member
+  change w ∈ [r.state.world] at member
+  obtain rfl := List.mem_singleton.mp member
+  exact live
+
+private theorem PositionTicksLive.call {x : Pos} {made : Call} {inside : List Item} {after : World}
+    (entry : PositionTicksLive x made.start) (exit : PositionTicksLive x after) :
+    ∀ w ∈ (Item.call made inside after).worlds, PositionTicksLive x w := by
+  intro w member
+  change w ∈ [made.start, after] at member
+  rcases List.mem_cons.mp member with rfl | later
+  · exact entry
+  · obtain rfl := List.mem_singleton.mp later
+    exact exit
+
+/-- A successful retained frame has live ticks throughout all worlds its recorded items
+show, from the local law for the modifying manager segment and the related pool books. -/
+private theorem retainedFrame_positionTicksLive
+    (modifyGross : ModifyLiquidityTickGrossLaw)
+    {hist : History} {block : Block.Run hist.cfg} (inHistory : block ∈ hist.runs)
+    {x : Pos} (separated : NoSlotCollision hist x.readPre.toFinset)
+    (held : ∀ item ∈ everywhere (blockDid block), ∀ w ∈ item.worlds, 0 < positionLiquidity w x) :
+    ∀ F : Frame.Run.Node, FrameEntryFacts F → Frame.rawFinished F.exit = true →
+      (∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block)) →
+      ∀ G, RelOn (managerHashed hist ++ x.readPre) F.start.state.world G →
+      ∀ item ∈ everywhere (did F.run), ∀ w ∈ item.worlds, PositionTicksLive x w := by
+  let S := managerHashed hist ++ x.readPre
+  have listed : ∀ p ∈ x.readPre, p ∈ S := fun _ member => List.mem_append_right _ member
+  have poolListed : poolPre x.key ∈ x.readPre := by simp only [Pos.readPre, List.mem_cons, true_or, or_true]
+  have loListed : tickPre x.key x.lo ∈ x.readPre := by simp only [Pos.readPre, List.mem_cons, true_or, or_true]
+  have hiListed : tickPre x.key x.hi ∈ x.readPre := by simp only [Pos.readPre, List.mem_cons, true_or, or_true]
+  intro F
+  induction F using Frame.Run.Node.strongRec with
+  | step F ih =>
+    intro facts finished retained G initial
+    have holdsAt : ∀ v ∈ Frame.Run.spine F.run, 0 < positionLiquidity (nodeWorldN v) x := by
+      intro v member
+      exact held (.step v.start) (retained _ (mem_everywhere (spine_step_mem_did F.run v member)))
+        (nodeWorldN v) List.mem_cons_self
+    have resumeBooks := retainedFrame_resumeBooks facts retained
+      (fun c _ entry finished seen G related =>
+        retainedFrame_poolBooks inHistory separated c entry finished seen G related)
+    have atSpine :
+        (∀ v ∈ Frame.Run.spine F.run, PositionTicksLive x (nodeWorldN v)) ∧
+        ∀ v ∈ Frame.Run.spine F.run, IsRanCall v = true → ∃ G, RelOn S (nodeWorldN v) G := by
+      by_cases recipient : F.start.context.recipient = manager
+      · have frame : ManagerFrame F :=
+          ⟨beq_iff_eq.mpr recipient, facts.executes recipient, facts.entered, facts.noStateGas⟩
+        obtain ⟨last, _, _, _, _, _, walk⟩ := retainedManager_spineWalk inHistory separated facts
+          frame finished facts.sized retained resumeBooks initial
+        refine ⟨walk.positionTicksLive listed loListed hiListed holdsAt ?_, fun v member ran => walk.ranBooks member ran⟩
+        intro prev n m segment w inside t tracked
+        by_cases selector : calldataSelector F.start.context.calldata = 0x5a6bcfda
+        · exact modifyGross inHistory separated retained frame finished facts.sized segment.start segment.finish
+            (facts.spineHasCode segment.start.mem) selector poolListed tracked w inside
+        · exact Or.inl (retainedSegment_nonModify_tickGross inHistory separated retained frame finished
+            segment.start segment.finish (facts.spineHasCode segment.start.mem) selector poolListed tracked w inside)
+      · have books := poolBooks_nonManagerSpine facts recipient resumeBooks initial
+        exact ⟨fun v member => PositionTicksLive.of_books listed (holdsAt v member)
+          (by obtain ⟨G', related, _⟩ := books v member; exact ⟨G', related⟩),
+          fun v member _ => by obtain ⟨G', related, _⟩ := books v member; exact ⟨G', related⟩⟩
+    intro item seen
+    rw [everywhere_did_eq_spine] at seen
+    obtain ⟨v, member, atNode⟩ := List.mem_flatMap.mp seen
+    have here := atSpine.1 v member
+    have afterNext {u : Frame.Run.Node} (resumes : v.parentNext = some u) : PositionTicksLive x (nodeWorldN u) :=
+      atSpine.1 u (mem_spine_trans member (by
+        rw [spine_of_parentNext_some resumes]; exact List.mem_cons_of_mem _ (spine_self_mem u)))
+    have code := facts.spineHasCode member
+    rcases v with ⟨r, out, run⟩
+    cases run with
+    | halt | next | callDoneEnd | callRanEnd =>
+      simp only [nodeItems, Frame.Run.Node.head, did, List.take_succ_cons, List.take_zero,
+        everywhere, List.mem_singleton] at atNode
+      subst item
+      exact here.step
+    | @callDone _ f pending pc result state _ stepped entered returned rest =>
+      let v : Frame.Run.Node := ⟨r, out, .callDone stepped entered returned rest⟩
+      have head : v.head = .callDone f result pc state := rfl
+      have started : PositionTicksLive x f.enteredWorld :=
+        PositionTicksLive.of_words (callDone_entry_words (a := manager) head) here
+      have resumed : PositionTicksLive x state.world := afterNext (u := ⟨_, out, rest⟩) rfl
+      simp only [nodeItems, Frame.Run.Node.head, did, List.take_succ_cons, List.take_zero,
+        everywhere, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at atNode
+      rcases atNode with rfl | rfl
+      · exact here.step
+      · exact PositionTicksLive.call (made := ⟨some r.context, f.message, false, f.enteredWorld, result⟩)
+          (inside := []) (after := state.world) started resumed
+    | @callRan _ f pending pc cr raw state _ stepped entered child returned rest =>
+      let v : Frame.Run.Node := ⟨r, out, .callRan stepped entered child returned rest⟩
+      let c : Frame.Run.Node := ⟨cr, raw, child⟩
+      have head : v.head = .callRan f cr raw pc state := rfl
+      have entryWords := (callRan_entry_words (a := manager) head code).1
+      have started : PositionTicksLive x cr.state.world := PositionTicksLive.of_words entryWords here
+      have resumed : PositionTicksLive x state.world := afterNext (u := ⟨_, out, rest⟩) rfl
+      simp only [nodeItems, Frame.Run.Node.head, did, List.take_succ_cons, List.take_zero,
+        everywhere, List.append_nil, List.mem_cons] at atNode
+      rcases atNode with rfl | rfl | childItem
+      · exact here.step
+      · exact PositionTicksLive.call (made := ⟨some r.context, f.message, true, cr.state.world, raw >>= settle f⟩)
+          (inside := if succeeded (raw >>= settle f) then did child else []) (after := state.world) started resumed
+      · by_cases ok : succeeded (raw >>= settle f) = true
+        · rw [if_pos ok] at childItem
+          have smaller : Frame.Run.Node.lt c F := by
+            have childOf : Frame.Run.Node.Sub c v := List.mem_cons_self
+            by_cases same : v = F
+            · exact .single (same ▸ childOf)
+            · exact Relation.TransGen.trans (.single childOf)
+                (((Frame.Run.Node.prefix_iff_mem_spine F v).mpr member).lt same)
+          have childRetained : ∀ item ∈ everywhere (did child), item ∈ everywhere (blockDid block) :=
+            fun item shown => retained _ (everywhere_of_spine F.run member item
+              (everywhere_of_keptChild stepped entered child returned rest ok item shown))
+          obtain ⟨GV, books⟩ := atSpine.2 v member rfl
+          exact ih c smaller (facts.childAt member child stepped entered)
+            (Frame.finished_of_settlementCommits ok) childRetained GV (relOn_sload entryWords books) item childItem
+        · rw [if_neg ok, everywhere] at childItem
+          exact (List.not_mem_nil childItem).elim
+
+/-- The instruction-level tick gross law supplies the held-liquidity obligation of the
+approved fee-accrual statement, through the native recorded call view. -/
+theorem heldLiquidityKeepsTicks_of_modifyGross (modifyGross : ModifyLiquidityTickGrossLaw) :
+    HeldLiquidityKeepsTicks := by
+  intro hist forks x ordered k m n mn nIn fresh km held separated
+  intro item inInterval w observed
+  obtain ⟨j, jIn, after, within, inBlock⟩ := mem_didAfter inInterval
+  let block := hist.runs[j]
+  have blockMem : block ∈ hist.runs := List.getElem_mem _
+  have afterFresh : k < j := by omega
+  obtain ⟨root, inBody, inRoot⟩ := mem_everywhere_blockDid.mp inBlock
+  have code := (managerCodeFromFresh forks fresh j jIn (Nat.le_of_lt afterFresh)).2 afterFresh root inBody
+  have books := (poolBooks_fromFresh forks separated fresh j jIn (Nat.le_of_lt afterFresh)).2 afterFresh root inBody
+  have heldBlock : ∀ item ∈ everywhere (blockDid block), ∀ w ∈ item.worlds, 0 < positionLiquidity w x :=
+    fun item seen w member => held.2 item (mem_didAfter_of_block jIn after within seen) w member
+  have listed : ∀ p ∈ x.readPre, p ∈ managerHashed hist ++ x.readPre :=
+    fun _ member => List.mem_append_right _ member
+  have rootSeen : rootDid root ∈ everywhere (blockDid block) :=
+    mem_everywhere (List.mem_map_of_mem (f := rootDid) inBody)
+  have entryLive : PositionTicksLive x root.running.state.world :=
+    PositionTicksLive.of_books listed (heldBlock _ rootSeen _ List.mem_cons_self) books.1
+  have endLive : PositionTicksLive x (settledWorld root) := PositionTicksLive.of_books listed
+    (heldBlock _ rootSeen _ (List.mem_cons_of_mem _ List.mem_cons_self)) books.2
+  simp only [rootDid, everywhere, List.append_nil, List.mem_cons] at inRoot
+  rcases inRoot with rfl | inside
+  · exact PositionTicksLive.call (made := ⟨none, root.frame.message, true, root.running.state.world, root.settled⟩)
+      (inside := if succeeded root.settled then did root.run else []) (after := settledWorld root)
+      entryLive endLive w observed
+  · by_cases ok : succeeded root.settled = true
+    · rw [if_pos ok] at inside
+      obtain ⟨G, initial⟩ := books.1
+      exact retainedFrame_positionTicksLive modifyGross blockMem separated heldBlock
+        ⟨root.running, root.outcome, root.run⟩ (FrameEntryFacts.ofRoot blockMem inBody code)
+        (Frame.finished_of_settlementCommits ok) (everywhere_of_keptRoot inBody ok) G initial item inside w observed
+    · rw [if_neg ok, everywhere] at inside
+      exact (List.not_mem_nil inside).elim
 
 end Blanc.V4.Headline
