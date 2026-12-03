@@ -280,7 +280,7 @@ theorem beforeSwap_reply_params {nd : Frame.Run.Node} {endN : Option Frame.Run.N
     (keyFee : (M.wordAt (Bytes.toU256 [64] + keyPtr).toNat).toNat % 2^24 = key.fee.val)
     (original : amount.toNat = Blanc.Chain.calldataWord cd 6) :
     SpineSeg P (fun mid => out.length = 96 ∧ ∃ fee delta adjusted : U256,
-      V4.swapParams cd key (some sp) = some ⟨adjusted.toInt, decide (Blanc.Chain.calldataWord cd 5 ≠ 0),
+      V4.swapParams cd key (some sp.result) = some ⟨adjusted.toInt, decide (Blanc.Chain.calldataWord cd 5 ≠ 0),
         Blanc.Chain.bits (Blanc.Chain.calldataWord cd 7) 0 160, fee.toNat % 2^24⟩ ∧
       delta.toNat = (if V4.hookHas key.hooks V4.beforeSwapReturnsDeltaBit then Blanc.Chain.replyWord out 1 else 0) ∧
       mid.start.state.stack = fee :: delta :: adjusted :: rest ∧ mid.start.state.memory.ByteEq M) nd endN := by

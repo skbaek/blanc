@@ -163,7 +163,7 @@ def specRows (k : PoolKey) (w w' : World) (rets : List Bytes) (ts : List Int)
       let dw := wordAt rets[0]! 0
       let inSide : Fin 2 := if zf then 0 else 1
       let sumIn (P : Int → Bool) : Nat :=
-        (r.credits.filter (P ·.tick)).foldl (fun acc c => addW acc c.growth) 0
+        (r.credits.filter (P ·.tick)).foldl (fun acc c => addW acc c.growth.toNat) 0
       [row "spec: swap price" (sqrtPrice w' k) r.view.sqrtPrice,
        row "spec: swap tick" (tick w' k) r.view.tick,
        row "spec: swap liquidity" (liquidity w' k) r.view.liquidity,
@@ -186,7 +186,7 @@ def specRows (k : PoolKey) (w w' : World) (rets : List Bytes) (ts : List Int)
     let dw := wordAt rets[0]! 0
     let g (i : Fin 2) : Nat :=
       match donateCredit (poolView w k) a0 a1 i with
-      | some c => addW (feeGrowthGlobal w k i) c.growth
+      | some c => addW (feeGrowthGlobal w k i) c.growth.toNat
       | none => 0
     [row "spec: donate growth 0 = donateCredit" (feeGrowthGlobal w' k 0) (g 0),
      row "spec: donate growth 1 = donateCredit" (feeGrowthGlobal w' k 1) (g 1),

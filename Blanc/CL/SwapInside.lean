@@ -50,7 +50,7 @@ def insideAt (v : PoolView) (lo hi : Int) (i : Fin 2) : Nat :=
 
 /-- The credits of `cs` at a tick in `[lo, hi)`, summed. -/
 def creditsIn (lo hi : Int) (cs : List StepCredit) : Nat :=
-  ((cs.filter fun c => decide (lo ≤ c.tick ∧ c.tick < hi)).map (·.growth)).sum
+  ((cs.filter fun c => decide (lo ≤ c.tick ∧ c.tick < hi)).map (·.growth.toNat)).sum
 
 /-- **H11, `swap_inside`.** A returning swap from a view whose stored tick and price agree, whose
 spacing is valid, whose active liquidity is a `uint128` and every bitmap word a `uint256`, and in
@@ -194,7 +194,7 @@ theorem swapStep_view_spec {v : PoolView} {q : SwapParams} {pf sf : Nat} {s s' :
       computeSwapStep s.sqrtPrice (getSqrtPriceTarget q.zeroForOne pNext q.sqrtPriceLimit)
         s.liquidity s.remaining sf = some st ∧
       s'.sqrtPrice = st.sqrtPriceNext ∧
-      (∃ g : Nat, ((s'.feeGrowth : Nat) : ZMod (2 ^ 256)) = (s.feeGrowth : ZMod (2 ^ 256)) + g ∧
+      (∃ g : Jaune.U256, ((s'.feeGrowth : Nat) : ZMod (2 ^ 256)) = (s.feeGrowth : ZMod (2 ^ 256)) + g.toNat ∧
         s'.credits = ⟨s.tick, g⟩ :: s.credits) ∧
       StepTicks v q s s' (clampNext tn) init pNext st.sqrtPriceNext := by
   rcases hN : TickBitmap.nextInitializedTickWithinOneWord v.bitmap s.tick v.tickSpacing
@@ -217,6 +217,15 @@ theorem swapStep_view_spec {v : PoolView} {q : SwapParams} {pf sf : Nat} {s s' :
     by_cases hl : 0 < s.liquidity
     · rw [if_pos hl, if_pos hl, addW_cast]
     · rw [if_neg hl, if_neg hl]; push_cast; ring
+  have hg : g < 2 ^ 256 := by
+    rw [← hG]
+    split
+    · exact growthCredit_lt _ _
+    · exact Nat.two_pow_pos 256
+  have hword : ((F : Nat) : ZMod (2 ^ 256)) =
+      (s.feeGrowth : ZMod (2 ^ 256)) + (Jaune.Nat.toU256 g).toNat := by
+    rw [Jaune.U256.toNat_toU256_of_lt hg]
+    exact hFg
   clear hG hF
   generalize clampNext tn = T at h ⊢
   by_cases hpos : 0 < q.amountSpecified
@@ -229,12 +238,12 @@ theorem swapStep_view_spec {v : PoolView} {q : SwapParams} {pf sf : Nat} {s s' :
       cases init
       · rw [if_neg Bool.false_ne_true, Option.bind_some, Option.some.injEq] at h
         subst h
-        exact ⟨rfl, ⟨g, hFg, rfl⟩, Or.inr (Or.inl ⟨hc, rfl, rfl, rfl, rfl⟩)⟩
+        exact ⟨rfl, ⟨Jaune.Nat.toU256 g, hword, rfl⟩, Or.inr (Or.inl ⟨hc, rfl, rfl, rfl, rfl⟩)⟩
       · rw [if_pos rfl] at h
         obtain ⟨liq, hliq, h⟩ := Option.bind_eq_some_iff.mp h
         rw [Option.bind_some, Option.some.injEq] at h
         subst h
-        exact ⟨rfl, ⟨g, hFg, rfl⟩, Or.inl ⟨hc, rfl, rfl, ⟨_, hliq⟩,
+        exact ⟨rfl, ⟨Jaune.Nat.toU256 g, hword, rfl⟩, Or.inl ⟨hc, rfl, rfl, ⟨_, hliq⟩,
           fun t i => crossed_outside v q s _ T F rfl t i⟩⟩
     · rw [if_neg hc] at h
       by_cases hm : st.sqrtPriceNext ≠ s.sqrtPrice
@@ -242,10 +251,10 @@ theorem swapStep_view_spec {v : PoolView} {q : SwapParams} {pf sf : Nat} {s s' :
         obtain ⟨t, ht, h⟩ := Option.bind_eq_some_iff.mp h
         rw [Option.some.injEq] at h
         subst h
-        exact ⟨rfl, ⟨g, hFg, rfl⟩, Or.inr (Or.inr ⟨hc, rfl, rfl, fun _ => ht, fun e => absurd e hm⟩)⟩
+        exact ⟨rfl, ⟨Jaune.Nat.toU256 g, hword, rfl⟩, Or.inr (Or.inr ⟨hc, rfl, rfl, fun _ => ht, fun e => absurd e hm⟩)⟩
       · rw [if_neg hm, Option.some.injEq] at h
         subst h
-        exact ⟨rfl, ⟨g, hFg, rfl⟩, Or.inr (Or.inr ⟨hc, rfl, rfl, fun e => absurd e hm, fun _ => rfl⟩)⟩
+        exact ⟨rfl, ⟨Jaune.Nat.toU256 g, hword, rfl⟩, Or.inr (Or.inr ⟨hc, rfl, rfl, fun e => absurd e hm, fun _ => rfl⟩)⟩
 
 /-! ### The bitmap search, against the ticks whose bits are set -/
 
@@ -302,7 +311,7 @@ structure InsideInv (v : PoolView) (q : SwapParams) (lo hi : Int) (s : SwapState
     if i = paidSide q.zeroForOne then ((creditsIn lo hi s.credits : Nat) : ZMod (2 ^ 256)) else 0
 
 theorem creditsIn_cons (lo hi : Int) (c : StepCredit) (cs : List StepCredit) :
-    creditsIn lo hi (c :: cs) = (if lo ≤ c.tick ∧ c.tick < hi then c.growth else 0) + creditsIn lo hi cs := by
+    creditsIn lo hi (c :: cs) = (if lo ≤ c.tick ∧ c.tick < hi then c.growth.toNat else 0) + creditsIn lo hi cs := by
   unfold creditsIn
   by_cases h : lo ≤ c.tick ∧ c.tick < hi
   · rw [List.filter_cons_of_pos (by rw [decide_eq_true_eq]; exact h), if_pos h, List.map_cons, List.sum_cons]
@@ -318,8 +327,8 @@ theorem creditsIn_reverse (lo hi : Int) (cs : List StepCredit) :
 credit `⟨tick, g⟩` is recorded, and the tick moves from `s.tick` to `s'.tick` either without
 passing an end of the range (`τc = s'.tick`, the two ends' records kept), or to a tick `τc` on
 the same side of both ends and then across one tick `T` whose outside growths are flipped. -/
-theorem inside_step {v : PoolView} {q : SwapParams} {lo hi : Int} {s s' : SwapState} {g : Nat}
-    (hF : ((s'.feeGrowth : Nat) : ZMod (2 ^ 256)) = (s.feeGrowth : ZMod (2 ^ 256)) + g)
+theorem inside_step {v : PoolView} {q : SwapParams} {lo hi : Int} {s s' : SwapState} {g : Jaune.U256}
+    (hF : ((s'.feeGrowth : Nat) : ZMod (2 ^ 256)) = (s.feeGrowth : ZMod (2 ^ 256)) + g.toNat)
     (hcr : s'.credits = ⟨s.tick, g⟩ :: s.credits) (τc : Int)
     (e1 : s.tick < lo ↔ τc < lo) (e2 : hi ≤ s.tick ↔ hi ≤ τc)
     (hmove : ((∀ i, (s'.ticks lo).outside i = (s.ticks lo).outside i ∧
@@ -334,7 +343,7 @@ theorem inside_step {v : PoolView} {q : SwapParams} {lo hi : Int} {s s' : SwapSt
       if i = paidSide q.zeroForOne then ((creditsIn lo hi s'.credits : Nat) : ZMod (2 ^ 256)) else 0 := by
   intro i
   have hG : ((sideGrowth v q s' i : Nat) : ZMod (2 ^ 256)) =
-      (sideGrowth v q s i : ZMod (2 ^ 256)) + if i = paidSide q.zeroForOne then (g : ZMod (2 ^ 256)) else 0 := by
+      (sideGrowth v q s i : ZMod (2 ^ 256)) + if i = paidSide q.zeroForOne then (g.toNat : ZMod (2 ^ 256)) else 0 := by
     unfold sideGrowth
     by_cases hp : i = paidSide q.zeroForOne
     · rw [if_pos hp, if_pos hp, if_pos hp, hF]
@@ -344,7 +353,7 @@ theorem inside_step {v : PoolView} {q : SwapParams} {lo hi : Int} {s s' : SwapSt
   rw [getFeeGrowthInside_cast] at Is ⊢
   have key : insideZ s'.tick lo hi (sideGrowth v q s' i) ((s'.ticks lo).outside i) ((s'.ticks hi).outside i)
       = insideZ τc lo hi ((sideGrowth v q s i : ZMod (2 ^ 256)) +
-          if i = paidSide q.zeroForOne then (g : ZMod (2 ^ 256)) else 0)
+          if i = paidSide q.zeroForOne then (g.toNat : ZMod (2 ^ 256)) else 0)
           ((s.ticks lo).outside i) ((s.ticks hi).outside i) := by
     rcases hmove with ⟨ho, hτ⟩ | ⟨T, hc, ho⟩
     · rw [(ho i).1, (ho i).2, hG, hτ]

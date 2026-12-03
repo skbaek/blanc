@@ -1899,6 +1899,12 @@ actual `ParentPrefix` decodes no execution instruction.
 differs from the selected address, retaining the child's descendants and the
 continuation in order.
 
+To carry an invariant over the instructions and calls retained after a chosen block end, use
+[`Blanc/Chain/HistoryFrames.lean`](../Blanc/Chain/HistoryFrames.lean). `CallView.did` records the call
+tree, including the resumed world of a failed call with an empty interior.
+`CallView.FrameCarry.run`, `carryBlock` and `carryHistoryFromEnd` lift preservation rules
+through a frame, a recorded block body and the subsequent blocks.
+
 For a visit read at a place of `Blanc.Chain.History`, use
 [`Blanc/Chain/HistoryFrames.lean`](../Blanc/Chain/HistoryFrames.lean).
 `History.visit_mem_roots` locates a visit in a root of an accepted block.

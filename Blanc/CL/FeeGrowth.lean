@@ -92,6 +92,14 @@ def initOutside (wasEmpty : Bool) (t tick : Int) (global outside : Nat) : Nat :=
 liquidity)`, the product unchecked. Used by `donate` and by a swap step's credit. -/
 def growthCredit (amount L : Nat) : Nat := UnsafeMath.simpleMulDiv amount (2 ^ 128) L
 
+/-- **The growth of a credit fits in a word**, so the conversion in `swapStep` and `donateCredit`
+loses nothing: `growthCredit` is a division of a product reduced modulo `2^256`. -/
+theorem growthCredit_lt (amount L : Nat) : growthCredit amount L < 2 ^ 256 := by
+  unfold growthCredit UnsafeMath.simpleMulDiv evmDiv mulW
+  split
+  · exact Nat.two_pow_pos 256
+  · exact lt_of_le_of_lt (Nat.div_le_self _ _) (Nat.mod_lt _ (Nat.two_pow_pos 256))
+
 /-- `Pool.donate`, one side: reverts on zero active liquidity (`NoLiquidityToReceiveFees`) and
 when either amount is `2^127` or more (`toInt128`); otherwise credits each positive amount's
 `growthCredit` to the global growth, wrapping. Returns the new global growth on this side. -/

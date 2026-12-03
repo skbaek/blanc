@@ -61,7 +61,7 @@ theorem BeforeSwapObservation.at_update_located {F fin n m u : Frame.Run.Node} {
       Frame.Run.spine fin.run <:+ Frame.Run.spine n.run ∧
       fin.start.state.world = V4.Proof.nodeWorldN u ∧ m ∈ Frame.Run.spine fin.run ∧
       (∃ g meter sub trail, sp.result = .ok (.success out g meter (V4.Proof.nodeWorldN u) sub trail)) ∧
-      V4.swapParams ctx.calldata key (some sp) = some ⟨adjusted.toInt,
+      V4.swapParams ctx.calldata key (some sp.result) = some ⟨adjusted.toInt,
         decide (Blanc.Chain.calldataWord ctx.calldata 5 ≠ 0), Blanc.Chain.bits (Blanc.Chain.calldataWord ctx.calldata 7) 0 160,
         fee.toNat % 2^24⟩ ∧
       delta.toNat = (if V4.hookHas key.hooks V4.beforeSwapReturnsDeltaBit then Blanc.Chain.replyWord out 1 else 0) ∧
@@ -111,7 +111,7 @@ theorem BeforeSwapObservation.at_update {F fin n m u : Frame.Run.Node} {prev : O
       Frame.Run.spine fin.run <:+ Frame.Run.spine F.run ∧
       fin.start.state.world = V4.Proof.nodeWorldN u ∧ m ∈ Frame.Run.spine fin.run ∧
       (∃ g meter sub trail, sp.result = .ok (.success out g meter (V4.Proof.nodeWorldN u) sub trail)) ∧
-      V4.swapParams ctx.calldata key (some sp) = some ⟨adjusted.toInt,
+      V4.swapParams ctx.calldata key (some sp.result) = some ⟨adjusted.toInt,
         decide (Blanc.Chain.calldataWord ctx.calldata 5 ≠ 0), Blanc.Chain.bits (Blanc.Chain.calldataWord ctx.calldata 7) 0 160,
         fee.toNat % 2^24⟩ ∧
       delta.toNat = (if V4.hookHas key.hooks V4.beforeSwapReturnsDeltaBit then Blanc.Chain.replyWord out 1 else 0) ∧
@@ -149,7 +149,7 @@ theorem manager_beforeSwap_update {F nd n m u : Frame.Run.Node} {prev : Option F
           Nat.toU256 0xa0 :: pid :: Nat.toU256 0x120 :: Nat.toU256 0x140 :: rest ∧
         fin.start.state.world = V4.Proof.nodeWorldN u ∧ 0x1c0 ≤ (fin.start.state.memory.wordAt 64).toNat ∧
         Blanc.CL.wrapI 24 (U256.signextend 2 (fin.start.state.memory.wordAt 0x100)).toNat = key.tickSpacing ∧
-        V4.swapParams F.start.context.calldata key (V4.Proof.beforeSpawn F V4.selBeforeSwap) =
+        V4.swapParams F.start.context.calldata key ((V4.Proof.beforeSpawn F V4.selBeforeSwap).map (·.result)) =
           some ⟨adj.toInt, decide (fin.start.state.memory.wordAt 0x140 ≠ 0),
             (fin.start.state.memory.wordAt 0x180).toNat % 2^160, fee.toNat % 2^24⟩ ∧
         Frame.Run.spine fin.run <:+ Frame.Run.spine F.run ∧ Frame.Run.spine fin.run <:+ Frame.Run.spine n.run ∧
@@ -176,10 +176,10 @@ theorem manager_beforeSwap_update {F nd n m u : Frame.Run.Node} {prev : Option F
     rw [spWord]; exact spacing
   have d0 : (M.wordAt 0x140).toNat ≠ 0 ↔ M.wordAt 0x140 ≠ 0 :=
     ⟨fun h eq => h (eq ▸ rfl), U256.toNat_ne_zero⟩
-  have qeq : V4.swapParams F.start.context.calldata key (V4.Proof.beforeSpawn F V4.selBeforeSwap) =
+  have qeq : V4.swapParams F.start.context.calldata key ((V4.Proof.beforeSpawn F V4.selBeforeSwap).map (·.result)) =
       some ⟨adj.toInt, decide (fin.start.state.memory.wordAt 0x140 ≠ 0),
         (fin.start.state.memory.wordAt 0x180).toNat % 2^160, fee.toNat % 2^24⟩ := by
-    rw [spawn, word 0x140 (by decide) (by decide), word 0x180 (by decide) (by decide)]
+    rw [spawn, Option.map_some, word 0x140 (by decide) (by decide), word 0x180 (by decide) (by decide)]
     simpa only [← direction, ← limit, Blanc.Chain.bits, Nat.pow_zero, Nat.div_one, d0] using model
   exact ⟨fin, fee, delta, adj, cont, cx, st, settled, freeFin, spFine, qeq, finLoc, finOnN, afterFin⟩
 
@@ -209,7 +209,7 @@ theorem manager_swap_withHook {F nd n m u : Frame.Run.Node} {prev : Option Frame
     let key := V4.Proof.frameKey F
     let allPre := S ++ V4.Proof.segPreN F m
     QuietPrefix F nd → ∃ mid q res,
-      V4.swapParams F.start.context.calldata key (V4.Proof.beforeSpawn F V4.selBeforeSwap) = some q ∧
+      V4.swapParams F.start.context.calldata key ((V4.Proof.beforeSpawn F V4.selBeforeSwap).map (·.result)) = some q ∧
       SFunc.RunSpine cert mid t_06db_c236 endN ∧ mid.start.context = F.start.context ∧ m ∈ Frame.Run.spine mid.run ∧
       Blanc.CL.swap (V4.poolView (V4.Proof.nodeWorldN u) key) q = .ok res ∧
       V4.Proof.ViewAgreesOn allPre key (V4.poolView mid.start.state.world key) res.view ∧

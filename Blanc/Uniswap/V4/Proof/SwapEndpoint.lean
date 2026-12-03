@@ -388,7 +388,7 @@ theorem swapEnabledHook_refinesEnd {F nd n m u : Frame.Run.Node} {prev : Option 
     (apart : V4.Proof.PreApart (S ++ V4.Proof.segPreN F m ++ V4.constantPres)) :
     let key := frameKey F
     QuietPrefix F nd → ∃ q res,
-      V4.swapParams F.start.context.calldata key (beforeSpawn F V4.selBeforeSwap) = some q ∧
+      V4.swapParams F.start.context.calldata key ((beforeSpawn F V4.selBeforeSwap).map (·.result)) = some q ∧
       Blanc.CL.swap (poolView (nodeWorldN u) key) q = .ok res ∧
       ViewAgreesOn (S ++ segPreN F m) key (poolView (nodeWorldN m) key) res.view ∧
       ∀ t, res.view.ticks t ≠ (poolView (nodeWorldN u) key).ticks t → tickPre key t ∈ S ++ segPreN F m := by
@@ -465,7 +465,7 @@ theorem swapRefines_skipped {F n m u : Frame.Run.Node} {S : List Bytes} {prev : 
     (skip : (frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256 ∨ (frameKey F).hooks.toU256.and 128 = 0)
     (absent : beforeCall F selBeforeSwap = none) :
     let key := frameKey F
-    ∃ q, V4.swapParams F.start.context.calldata key (beforeSpawn F selBeforeSwap) = some q ∧
+    ∃ q, V4.swapParams F.start.context.calldata key ((beforeSpawn F selBeforeSwap).map (·.result)) = some q ∧
       ∃ res, Blanc.CL.swap (poolView (nodeWorldN u) key) q = .ok res ∧
         ViewAgreesOn (S ++ segPreN F m) key (poolView (nodeWorldN m) key) res.view ∧
         ∀ t, res.view.ticks t ≠ (poolView (nodeWorldN u) key).ticks t → tickPre key t ∈ S ++ segPreN F m := by
@@ -502,7 +502,7 @@ theorem swapRefines_enabled {F n m u : Frame.Run.Node} {S : List Bytes} {prev : 
     (other : (frameKey F).hooks.toU256.and mask160W ≠ F.start.context.caller.toU256)
     (enabled : (frameKey F).hooks.toU256.and 128 ≠ 0) :
     let key := frameKey F
-    ∃ q, V4.swapParams F.start.context.calldata key (beforeSpawn F selBeforeSwap) = some q ∧
+    ∃ q, V4.swapParams F.start.context.calldata key ((beforeSpawn F selBeforeSwap).map (·.result)) = some q ∧
       ∃ res, Blanc.CL.swap (poolView (nodeWorldN u) key) q = .ok res ∧
         ViewAgreesOn (S ++ segPreN F m) key (poolView (nodeWorldN m) key) res.view ∧
         ∀ t, res.view.ticks t ≠ (poolView (nodeWorldN u) key).ticks t → tickPre key t ∈ S ++ segPreN F m := by
@@ -524,7 +524,7 @@ private theorem swapRefines_paths {F n m u : Frame.Run.Node} {S : List Bytes} {p
     (sane : ViewSane (poolView (nodeWorldN u) (frameKey F)))
     (absent : (frameKey F).hooks.toU256.and mask160W = F.start.context.caller.toU256 ∨
       (frameKey F).hooks.toU256.and 128 = 0 → beforeCall F selBeforeSwap = none) :
-    ∃ q, V4.swapParams F.start.context.calldata (frameKey F) (beforeSpawn F selBeforeSwap) = some q ∧
+    ∃ q, V4.swapParams F.start.context.calldata (frameKey F) ((beforeSpawn F selBeforeSwap).map (·.result)) = some q ∧
       ∃ res, Blanc.CL.swap (poolView (nodeWorldN u) (frameKey F)) q = .ok res ∧
         ViewAgreesOn (S ++ segPreN F m) (frameKey F) (poolView (nodeWorldN m) (frameKey F)) res.view ∧
         ∀ t, res.view.ticks t ≠ (poolView (nodeWorldN u) (frameKey F)).ticks t →

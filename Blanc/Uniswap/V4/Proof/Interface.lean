@@ -441,7 +441,7 @@ def SwapRefines : Prop :=
     FreshZero S (segPreN F m) (nodeWorldN F) →
     ViewSane (poolView (nodeWorldN u) (frameKey F)) →
     ((poolView (nodeWorldN F) (frameKey F)).sqrtPrice ≠ 0 → ViewSane (poolView (nodeWorldN F) (frameKey F))) →
-    ∃ q, swapParams F.start.context.calldata (frameKey F) (beforeSpawn F selBeforeSwap) = some q ∧
+    ∃ q, swapParams F.start.context.calldata (frameKey F) ((beforeSpawn F selBeforeSwap).map (·.result)) = some q ∧
       ∃ res, Blanc.CL.swap (poolView (nodeWorldN u) (frameKey F)) q = .ok res ∧
         ViewAgreesOn (S ++ segPreN F m) (frameKey F) (poolView (nodeWorldN m) (frameKey F)) res.view ∧
         ∀ t, res.view.ticks t ≠ (poolView (nodeWorldN u) (frameKey F)).ticks t →
@@ -461,7 +461,7 @@ def DonateRefines : Prop :=
     ∀ i : Fin 2, ∃ cr, Blanc.CL.donateCredit (poolView (nodeWorldN u) (frameKey F))
           (calldataWord F.start.context.calldata 5) (calldataWord F.start.context.calldata 6) i = some cr ∧
       (poolView (nodeWorldN m) (frameKey F)).feeGrowthGlobal i =
-        ((poolView (nodeWorldN u) (frameKey F)).feeGrowthGlobal i + cr.growth) % 2 ^ 256 ∧
+        ((poolView (nodeWorldN u) (frameKey F)).feeGrowthGlobal i + cr.growth.toNat) % 2 ^ 256 ∧
       (poolView (nodeWorldN m) (frameKey F)).tick = (poolView (nodeWorldN u) (frameKey F)).tick ∧
       ∀ t, tickPre (frameKey F) t ∈ S ++ segPreN F m →
         (poolView (nodeWorldN m) (frameKey F)).ticks t = (poolView (nodeWorldN u) (frameKey F)).ticks t

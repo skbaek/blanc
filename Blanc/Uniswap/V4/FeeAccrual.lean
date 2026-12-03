@@ -125,14 +125,14 @@ def updatePlace (pts : List Point) (j : Nat) (π : List Nat) (sel : Nat) : Nat :
 before-callback (if made): the amount after `Hooks.beforeSwap` (the hook's specified delta is
 applied only when the hook has `BEFORE_SWAP_RETURNS_DELTA_FLAG`), and the LP-fee override (read
 only for a dynamic-fee pool). A reply that is not a success leaves none (the frame then reverts). -/
-def swapParams (cd : Bytes) (k : PoolKey) (before : Option Spawn) : Option Blanc.CL.SwapParams :=
+def swapParams (cd : Bytes) (k : PoolKey) (before : Option (Except Fault Frame.Result)) : Option Blanc.CL.SwapParams :=
   let zeroForOne := calldataWord cd 5 ≠ 0
   let amount := Blanc.CL.wrapI 256 (calldataWord cd 6)
   let limit := bits (calldataWord cd 7) 0 160
   match before with
   | none => some ⟨amount, zeroForOne, limit, 0⟩
-  | some sp =>
-    match replyBytes? sp.result with
+  | some reply =>
+    match replyBytes? reply with
     | none => none
     | some out =>
       let specified := Blanc.CL.wrapI 128 (bits (replyWord out 1) 128 128)
@@ -156,15 +156,15 @@ def frameCredits (pts : List Point) (key : PoolKey) (side : Side) (j : Nat) (pt 
         let u := updatePlace pts j v.path selBeforeSwap
         let paid : Fin 2 := if calldataWord cd 5 ≠ 0 then 0 else 1
         if paid ≠ side.idx then .ok []
-        else match swapParams cd key before with
+        else match swapParams cd key (before.map (·.result)) with
           | none => .revert
           | some q =>
             (Blanc.CL.swapCredits (poolView (worldAt pts u) key) q).map fun cs =>
-              cs.map fun c => ⟨u, c.tick, c.growth⟩
+              cs.map fun c => ⟨u, c.tick, c.growth.toNat⟩
       else if calldataSelector cd = selDonate then
         let u := updatePlace pts j v.path selBeforeDonate
         match Blanc.CL.donateCredit (poolView (worldAt pts u) key) (calldataWord cd 5) (calldataWord cd 6) side.idx with
-        | some c => .ok [⟨u, c.tick, c.growth⟩]
+        | some c => .ok [⟨u, c.tick, c.growth.toNat⟩]
         | none => .revert
       else .ok []
     else .ok []
@@ -268,15 +268,15 @@ theorem beforeSwapAmount_inI {x d a : Int} (hx : Blanc.CL.InI 256 x)
 
 /-- Every swap the statement computes has an `int256` amount: the calldata word read as an
 `int256`, and after a before-callback's delta, the checked sum. -/
-theorem swapParams_amount_inI {cd : Bytes} {k : PoolKey} {before : Option Spawn}
+theorem swapParams_amount_inI {cd : Bytes} {k : PoolKey} {before : Option (Except Fault Frame.Result)}
     {q : Blanc.CL.SwapParams} (h : swapParams cd k before = some q) :
     Blanc.CL.InI 256 q.amountSpecified := by
   have hw := Blanc.CL.wrapI_inI (n := 256) (by norm_num only) (calldataWord cd 6)
-  rcases before with _ | sp
+  rcases before with _ | reply
   · simp only [swapParams, Option.some.injEq] at h
     rw [← h]; dsimp only; exact hw
   · simp only [swapParams] at h
-    rcases hr : replyBytes? sp.result with _ | out
+    rcases hr : replyBytes? reply with _ | out
     · simp only [hr, reduceCtorEq] at h
     · simp only [hr] at h
       obtain ⟨a, ha, he⟩ := Option.map_eq_some_iff.mp h

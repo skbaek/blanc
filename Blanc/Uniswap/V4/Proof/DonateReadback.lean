@@ -58,7 +58,7 @@ theorem donation_growth_readback {S : List Bytes} {key : V4.PoolKey} {before aft
     (i : Fin 2) :
     ∃ cr, Blanc.CL.donateCredit (poolView before key) a₀.toNat a₁.toNat i = some cr ∧
       (poolView after key).feeGrowthGlobal i =
-        ((poolView before key).feeGrowthGlobal i + cr.growth) % 2 ^ 256 ∧
+        ((poolView before key).feeGrowthGlobal i + cr.growth.toNat) % 2 ^ 256 ∧
       (poolView after key).tick = (poolView before key).tick ∧
       ∀ t, tickPre key t ∈ S → (poolView after key).ticks t = (poolView before key).ticks t := by
   let L := (sget before manager (liftBase key + 3)).and mask128W

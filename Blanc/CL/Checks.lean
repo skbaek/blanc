@@ -317,7 +317,7 @@ def rvB : List (List (Int × Nat) × Int × Int × Bool × Int × Bool) := [
 def rvFlat (keys : List Int) : Outcome SwapResult → Option (List Int)
   | .ok r => some ([r.delta.1, r.delta.2, (r.amountToProtocol : Int), (r.swapFee : Int), (r.view.sqrtPrice : Int),
       r.view.tick, (r.view.liquidity : Int), (r.view.feeGrowthGlobal0 : Int), (r.view.feeGrowthGlobal1 : Int),
-      (r.credits.length : Int)] ++ (r.credits.flatMap fun c => [c.tick, (c.growth : Int)]) ++
+      (r.credits.length : Int)] ++ (r.credits.flatMap fun c => [c.tick, (c.growth.toNat : Int)]) ++
       (keys.flatMap fun k => [k, ((r.view.ticks k).feeGrowthOutside0 : Int), ((r.view.ticks k).feeGrowthOutside1 : Int)]))
   | .revert => none
   | .outOfFuel => some [-424242]

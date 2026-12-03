@@ -51,7 +51,7 @@ every call inside that ran code and succeeded.
 
 namespace Blanc.V4.Headline.Tree
 
-open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Proof Blanc.V4.Headline
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Proof Blanc.V4.Headline
 
 /-! ## 1. The budget rule, unfolded -/
 
@@ -82,10 +82,10 @@ theorem within_call {m tok : Address} {bal : World → Nat} {left l' : Nat} {w w
     {c : Call} {inside : List Item} {after : World} {rest : List Item}
     (h : within m tok bal left w (.call c inside after :: rest) = some (l', w')) :
     ∃ l₁, fallTo bal left w c.start = some l₁ ∧
-      ((∃ a inner last x, c.transferBy? m tok = some a ∧
+      ((∃ a inner last x, transferBy? m tok c = some a ∧
           within m tok bal a c.start inside = some (inner, last) ∧
           fallTo bal inner last after = some x ∧ within m tok bal l₁ after rest = some (l', w')) ∨
-        (c.transferBy? m tok = none ∧ ∃ l₂ last l₃,
+        (transferBy? m tok c = none ∧ ∃ l₂ last l₃,
           within m tok bal l₁ c.start inside = some (l₂, last) ∧
           fallTo bal l₂ last after = some l₃ ∧ within m tok bal l₃ after rest = some (l', w'))) := by
   rw [within] at h
@@ -94,7 +94,7 @@ theorem within_call {m tok : Address} {bal : World → Nat} {left l' : Nat} {w w
   | some l₁ =>
     rw [hf] at h
     refine ⟨l₁, rfl, ?_⟩
-    cases ht : c.transferBy? m tok with
+    cases ht : transferBy? m tok c with
     | some a =>
       rw [ht] at h
       cases hi : within m tok bal a c.start inside with
@@ -118,9 +118,9 @@ theorem within_call {m tok : Address} {bal : World → Nat} {left l' : Nat} {w w
 the holder. -/
 theorem transferBy?_none_of {m tok : Address} {c : Call}
     (h : (∀ ctx, c.caller = some ctx → RunsAs m ctx = false) ∨ c.ranCode = false) :
-    c.transferBy? m tok = none := by
+    transferBy? m tok c = none := by
   rcases c with ⟨caller, message, ranCode, start, result⟩
-  unfold Call.transferBy?
+  unfold transferBy?
   dsimp only at h ⊢
   cases caller with
   | none => rfl
@@ -197,7 +197,7 @@ def headCall (ctx : CallContext) : Frame.Run.Head → Option Call
 
 /-- What the node's step opens: the amount, if it makes a `transfer` by the holder. -/
 def opened (m tok : Address) (n : Frame.Run.Node) : Nat :=
-  ((headCall n.start.context n.head).bind (Call.transferBy? m tok)).getD 0
+  ((headCall n.start.context n.head).bind (transferBy? m tok)).getD 0
 
 /-- **What the induction asks of an invariant** `Inv world slack`, where the slack is what the
 transfers in progress may still take. -/
@@ -387,7 +387,7 @@ theorem carry_aux {m tok : Address} {bal : World → Nat} {Inv : World → Nat �
     rw [did_callDone] at hw ⊢
     obtain ⟨L, h1, h2⟩ := within_step hw
     obtain ⟨L₁, h3, h4⟩ := within_call h2
-    have hnt : Call.transferBy? m tok
+    have hnt : transferBy? m tok
         ⟨some r.context, child.message, false, child.enteredWorld, result⟩ = none :=
       transferBy?_none_of (Or.inr rfl)
     rcases h4 with ⟨a, _, _, _, ha, -⟩ | ⟨-, L₂, last, L₃, h5, h6, h7⟩
@@ -481,7 +481,7 @@ theorem carry_aux {m tok : Address} {bal : World → Nat} {Inv : World → Nat �
     rcases hpre with ⟨hne, hinv, hsw⟩ | ⟨F, P, hm, hF, hsp, s, n₀, K₀, hsi, hss, hq, hn₀, hinv, hmar⟩
     · have hinv' : Inv r.state.world (L + C) := hI.frame hinv hsw (by omega)
       have hcode := hI.coded hinv'
-      have hnt : Call.transferBy? m tok
+      have hnt : transferBy? m tok
           ⟨some r.context, child.message, true, cr.state.world, raw >>= settle child⟩ = none :=
         transferBy?_none_of (Or.inl fun ctx h => by cases h; exact beq_false_of_ne hne)
       rcases h4 with ⟨a, _, _, _, ha, -⟩ | ⟨-, L₂, last, L₃, h5, h6, h7⟩
@@ -521,7 +521,7 @@ theorem carry_aux {m tok : Address} {bal : World → Nat} {Inv : World → Nat �
             fun j n h1 h2 _ => absurd h1 (by omega), hnext, hK, Nat.le_refl _⟩⟩
       rcases h4 with ⟨a, inner, last, y, ha, h5, h6, h7⟩ | ⟨hnone, L₂, last, L₃, h5, h6, h7⟩
       · have hop : opened m tok ⟨r, out, Frame.Run.callRan hs hen run hres rest⟩ = a := by
-          show (Option.bind (some _) (Call.transferBy? m tok)).getD 0 = a
+          show (Option.bind (some _) (transferBy? m tok)).getD 0 = a
           rw [Option.bind_some, ha]; rfl
         rw [hop] at hclose
         have hstart : Inv cr.state.world (a + (L₁ + C)) := hI.frame hclose hent (by omega)
@@ -530,7 +530,7 @@ theorem carry_aux {m tok : Address} {bal : World → Nat} {Inv : World → Nat �
         obtain ⟨g1, g2, g3⟩ := ih out rfl fin state.world L₁ C left' w' h7 (resume _ hafter')
         exact ⟨g1, g2, atCalls_step (atCalls_call (fun _ _ => ⟨_, hstart⟩) hic g3)⟩
       · have hop : opened m tok ⟨r, out, Frame.Run.callRan hs hen run hres rest⟩ = 0 := by
-          show (Option.bind (some _) (Call.transferBy? m tok)).getD 0 = 0
+          show (Option.bind (some _) (transferBy? m tok)).getD 0 = 0
           rw [Option.bind_some, hnone]; rfl
         rw [hop] at hclose
         have hstart : Inv cr.state.world (L₁ + C) := hI.frame hclose hent (by omega)
@@ -581,7 +581,7 @@ theorem carry_root {m tok : Address} {bal : World → Nat} {Inv : World → Nat 
   unfold rootDid at hw ⊢
   rw [if_pos hok] at hw ⊢
   obtain ⟨L₁, h3, h4⟩ := within_call hw
-  have hnt : Call.transferBy? m tok
+  have hnt : transferBy? m tok
       ⟨none, root.frame.message, true, root.running.state.world, root.settled⟩ = none := rfl
   rcases h4 with ⟨a, _, _, _, ha, -⟩ | ⟨-, L₂, last, L₃, h5, h6, h7⟩
   · rw [hnt] at ha; cases ha
