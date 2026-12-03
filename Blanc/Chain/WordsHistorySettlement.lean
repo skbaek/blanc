@@ -1,3 +1,5 @@
+import Blanc.Chain.CodeHistoryBody
+import Blanc.Chain.WordsHistoryMessage
 import Blanc.Chain.CodeHistoryStateCut
 import Blanc.Chain.CodeHistoryOperationInput
 
@@ -143,5 +145,105 @@ theorem scanl_adjacent {α β : Type} (f : β → α → β) (xs : List α) (s :
   | some x =>
     simp only [hx, Option.bind_some, Option.map_some, Option.some.injEq] at ha
     exact ⟨x, rfl, ha.symm⟩
+
+/-- The account's message settlement either has no interpreter root and preserves its storage,
+or exposes the recorded root with its actual entry and prepared checkpoint. -/
+theorem topLevel_settlement_storage {a : Address} {input : TopLevel.Input}
+    {run : TopLevel.Result} (contract : HoldsContractCode input.checkpoint.world a)
+    (noGas : input.message.context.block.rules.stateGas = none)
+    (ran : TopLevel.run input = .ok run) :
+    (run.enteredRoot = none ∧
+      StorageUnchanged a input.checkpoint.world.state (run.settlement input).state) ∨
+    ∃ root, run.enteredRoot = some root ∧
+      enterWith root.frame root.frame.checkpoint = .run root.running ∧
+      StorageUnchanged a input.checkpoint.world.state root.frame.checkpoint.world.state ∧
+      (run.settlement input).state = (settledWorld root).state := by
+  unfold TopLevel.run at ran
+  obtain ⟨prepared, accepted, ran⟩ := Except.bind_eq_ok ran
+  cases prepared with
+  | refused refusal =>
+    cases ran
+    cases refusal <;> exact Or.inl ⟨rfl, rfl⟩
+  | frame message checkpoint refund =>
+    let f : Frame := ⟨message, checkpoint⟩
+    have checkpoint := prepare_accountKept contract noGas accepted
+    have checkpointStorage : StorageUnchanged a input.checkpoint.world.state f.checkpoint.world.state :=
+      checkpoint.storage
+    have checkpointCode : (f.checkpoint.world.state.get a).code.size ≠ 0 := by
+      rw [show (f.checkpoint.world.state.get a).code = (input.checkpoint.world.state.get a).code from checkpoint.code]
+      exact contract.1
+    have target := prepared_deposit_other checkpointCode accepted
+    have protectedAccount := protected_of_code checkpointCode
+    change f.runTop.map (.frame f refund) = .ok run at ran
+    obtain ⟨top, frameRan, rfl⟩ := map_ok_source ran
+    cases entry : enterWith f f.checkpoint with
+    | done result =>
+      have unwrapped := frameRan
+      unfold Frame.runTop at unwrapped
+      rw [entry] at unwrapped
+      obtain ⟨result, succeeded, rfl⟩ := map_ok_source unwrapped
+      refine Or.inl ⟨rfl, ?_⟩
+      cases result with
+      | halt | revert =>
+        simpa only [TopLevel.Result.settlement, noGas] using checkpointStorage
+      | success bytes gas meter world sub trail =>
+        rw [succeeded] at entry
+        have kept := (enterWith_keeps_account a f f.checkpoint protectedAccount target).2
+          bytes gas meter world sub trail entry
+        simpa only [TopLevel.Result.settlement, noGas] using checkpointStorage.trans kept.storage
+    | run running =>
+      have topEntry := (Frame.runTop_root frameRan).trans (by rw [entry])
+      let root := Root.ofEntry f running
+      have topSettled : root.settled = .ok top.result := Frame.runTop_settled frameRan topEntry
+      refine Or.inr ⟨root, by simp only [TopLevel.Result.enteredRoot, topEntry, Option.map_some, root],
+        entry, checkpointStorage, ?_⟩
+      unfold settledWorld
+      rw [topSettled]
+      cases result : top.result <;> simp only [TopLevel.Result.settlement, result, noGas] <;> rfl
+
+/-- Fees, the deletion list and the touched-account sweep preserve persistent storage at a
+nonempty contract excluded from the transaction's deletions. -/
+theorem txSettledState_storageUnchanged {run : Transaction.Result} {a : Address} {code : ByteArray}
+    (nonempty : code.size ≠ 0) (noGas : run.entry.message.context.block.rules.stateGas = none)
+    (coded : (run.message.settlement run.entry).state.getCode a = code)
+    (noDeletion : a ∉ (run.message.settlement run.entry).accountsToDelete) :
+    StorageUnchanged a (run.message.settlement run.entry).state (txSettledState run) := by
+  let block := run.entry.message.context.block
+  let effects := run.message.settlement run.entry
+  let refund := (run.gasSettlement.gasLeft * run.effectiveGasPrice).toU256
+  let reward := (run.gasSettlement.gasUsed * (run.effectiveGasPrice - block.baseFeePerGas)).toU256
+  let refunded := effects.state.addBalance run.sender refund
+  let credited := refunded.addBalance block.coinbase reward
+  let deleted := (effects.accountsToDelete.toList.scanl (selfDestructStep block.rules) credited).getLast?.getD credited
+  have protectedOf {s : State} (hasCode : s.getCode a = code) : s.Protected a := by
+    apply protected_of_code
+    change (s.getCode a).size ≠ 0
+    rw [hasCode]
+    exact nonempty
+  have refundedCode : refunded.getCode a = code := code_addBalance nonempty coded _ _
+  have creditedCode : credited.getCode a = code := code_addBalance nonempty refundedCode _ _
+  have creditStorage : StorageUnchanged a effects.state credited :=
+    (addBalance_storageUnchanged a (protectedOf coded) _ _).trans
+      (addBalance_storageUnchanged a (protectedOf refundedCode) _ _)
+  have notListed : a ∉ effects.accountsToDelete.toList := fun h => noDeletion (Std.HashSet.mem_toList.mp h)
+  have deletedCode : deleted.getCode a = code := code_last creditedCode
+    (fun s hs => (selfDestructScan_keep_code notListed s hs).trans creditedCode)
+  have deletionStorage : StorageUnchanged a credited deleted := by
+    unfold deleted
+    rw [scanl_getLast]
+    refine List.foldlRecOn (motive := StorageUnchanged a credited) effects.accountsToDelete.toList
+      (selfDestructStep block.rules) (StorageUnchanged.refl a credited) ?_
+    intro s kept address member
+    exact kept.trans (selfDestructStep_storageUnchanged noGas (fun eq => notListed (eq ▸ member)))
+  have sweepStorage : StorageUnchanged a deleted (txSettledState run) := by
+    change StorageUnchanged a deleted
+      ((effects.touchedAccounts.toList.scanl (sweepStep block.rules) deleted).getLast?.getD deleted)
+    rw [scanl_getLast]
+    have h := List.foldlRecOn (motive := fun s => s.getCode a = code ∧ StorageUnchanged a deleted s)
+      effects.touchedAccounts.toList (sweepStep block.rules) ⟨deletedCode, StorageUnchanged.refl a deleted⟩
+      (fun s kept address _ => ⟨sweepStep_keep_code nonempty kept.1 address,
+        kept.2.trans (sweepStep_storageUnchanged (by rw [kept.1]; exact nonempty) address)⟩)
+    exact h.2
+  exact creditStorage.trans (deletionStorage.trans sweepStorage)
 
 end Blanc.Chain

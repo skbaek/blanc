@@ -134,22 +134,31 @@ private theorem poolWordSlot (idPre : Bytes) (off : Nat) (hoff : off < 2 ^ 256) 
   rw [← poolBytes]
   exact (hashSlot_mapPre (keccakBytes idPre) (Nat.toU256 6) off hoff).symm
 
+/-- A swap store has a hashed preimage and offset, and at offset zero belongs to the
+pool base record or an accrued protocol fee record. -/
+private def SwapStoreWord (H : List Bytes) (k : V4.PoolKey) (slot : Nat) : Prop :=
+  ∃ pre ∈ H, ∃ offset < 8, slot = hashSlot pre offset ∧
+    (pre = V4.poolPre k ∨ (∃ c, pre = V4.feesPre c) ∨ offset ≠ 0)
+
 private theorem pool_slot {k : V4.PoolKey} {H : List Bytes} {off : Nat} (hoff : off < 8)
     (hmem : (keccakBytes k.idPre + Nat.toU256 0).toBytes ++ (Nat.toU256 6).toBytes ∈ H) :
-    V4.Proof.PoolStoreSlot H k (keccakTwoWords (keccakBytes k.idPre + Nat.toU256 0) (Nat.toU256 6) +
-      Nat.toU256 off).toNat := by
+    let slot := (keccakTwoWords (keccakBytes k.idPre + Nat.toU256 0) (Nat.toU256 6) + Nat.toU256 off).toNat
+    V4.Proof.PoolStoreSlot H k slot ∧ SwapStoreWord H k slot := by
+  dsimp only
   rw [toU256_zero, U256.add_zero] at hmem ⊢
   rw [poolBytes] at hmem
   rw [poolWordSlot _ off (Nat.lt_trans hoff (by decide))]
-  exact .base off hoff hmem
+  exact ⟨.base off hoff hmem, ⟨V4.poolPre k, hmem, off, hoff, rfl, Or.inl rfl⟩⟩
 
 private theorem tick_slot {k : V4.PoolKey} {H : List Bytes} {x : U256} {off : Nat} (hoff : off < 8)
+    (nonzero : off ≠ 0)
     (hpmem : (keccakBytes k.idPre + Nat.toU256 0).toBytes ++ (Nat.toU256 6).toBytes ∈ H)
     (hmem : x.toBytes ++ (keccakTwoWords (keccakBytes k.idPre + Nat.toU256 0) (Nat.toU256 6) +
       Nat.toU256 4).toBytes ∈ H) :
-    V4.Proof.PoolStoreSlot H k (keccakTwoWords x
-      (keccakTwoWords (keccakBytes k.idPre + Nat.toU256 0) (Nat.toU256 6) + Nat.toU256 4) +
-      Nat.toU256 off).toNat := by
+    let slot := (keccakTwoWords x
+      (keccakTwoWords (keccakBytes k.idPre + Nat.toU256 0) (Nat.toU256 6) + Nat.toU256 4) + Nat.toU256 off).toNat
+    V4.Proof.PoolStoreSlot H k slot ∧ SwapStoreWord H k slot := by
+  dsimp only
   rw [toU256_zero, U256.add_zero] at hpmem hmem ⊢
   rw [poolBytes] at hpmem
   have hy : (keccakTwoWords (keccakBytes k.idPre) (Nat.toU256 6) + Nat.toU256 4).toNat =
@@ -162,15 +171,18 @@ private theorem tick_slot {k : V4.PoolKey} {H : List Bytes} {x : U256} {off : Na
     rw [← hy]
     exact (hashSlot_mapPre x _ off (Nat.lt_trans hoff (by decide))).symm
   rw [key]
-  exact .lane 4 (by decide) (by decide) x.toBytes (U256.length_toBytes _) hpmem hpre off hoff
+  exact ⟨.lane 4 (by decide) (by decide) x.toBytes (U256.length_toBytes _) hpmem hpre off hoff,
+    ⟨_, hpre, off, hoff, rfl, Or.inr (Or.inr nonzero)⟩⟩
 
 private theorem mask_eq : Nat.toU256 0xffffffffffffffffffffffffffffffffffffffff = mask160 := by decide
 
 private theorem fee_slot {k : V4.PoolKey} {H : List Bytes} {u : U256}
     (hmem : (u &&& Nat.toU256 0xffffffffffffffffffffffffffffffffffffffff &&&
       Nat.toU256 0xffffffffffffffffffffffffffffffffffffffff).toBytes ++ (Nat.toU256 1).toBytes ∈ H) :
-    V4.Proof.PoolStoreSlot H k (keccakTwoWords (u &&& Nat.toU256 0xffffffffffffffffffffffffffffffffffffffff &&&
-      Nat.toU256 0xffffffffffffffffffffffffffffffffffffffff) (Nat.toU256 1) + Nat.toU256 0).toNat := by
+    let slot := (keccakTwoWords (u &&& Nat.toU256 0xffffffffffffffffffffffffffffffffffffffff &&&
+      Nat.toU256 0xffffffffffffffffffffffffffffffffffffffff) (Nat.toU256 1) + Nat.toU256 0).toNat
+    V4.Proof.PoolStoreSlot H k slot ∧ SwapStoreWord H k slot := by
+  dsimp only
   rw [mask_eq] at hmem ⊢
   have hc := (mask160_and_toAddress_toU256 (u &&& mask160)).symm
   generalize (u &&& mask160).toAddress = c at hc
@@ -179,13 +191,13 @@ private theorem fee_slot {k : V4.PoolKey} {H : List Bytes} {u : U256}
   have key : (keccakTwoWords c.toU256 (Nat.toU256 1) + Nat.toU256 0).toNat = hashSlot (V4.feesPre c) 0 :=
     (hashSlot_mapPre c.toU256 (Nat.toU256 1) 0 (by decide)).symm
   rw [key]
-  exact .fees c hpre
+  exact ⟨.fees c hpre, ⟨V4.feesPre c, hpre, 0, by decide, rfl, Or.inr (Or.inl ⟨c, rfl⟩)⟩⟩
 
 /-- Every accepted `okS` key under the base `keccakBytes k.idPre` is a slot of the pool `k` or an
 accrued fee word, against the strings it matches. -/
-theorem okS_poolStoreSlot {k : V4.PoolKey} {w : U256} {H : List Bytes} {v : SVal}
+private theorem okS_swapStoreWord {k : V4.PoolKey} {w : U256} {H : List Bytes} {v : SVal}
     (hv : okS v = true) (hm : v.Matches (keccakBytes k.idPre) H w) :
-    V4.Proof.PoolStoreSlot H k w.toNat := by
+    V4.Proof.PoolStoreSlot H k w.toNat ∧ SwapStoreWord H k w.toNat := by
   simp only [okS, okSList, List.contains_cons, List.contains_nil, Bool.or_false,
     Bool.or_eq_true, beq_iff_eq] at hv
   rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
@@ -201,9 +213,14 @@ theorem okS_poolStoreSlot {k : V4.PoolKey} {w : U256} {H : List Bytes} {v : SVal
   · obtain ⟨x, y, rfl, rfl, hmem, rfl⟩ := hm
     exact pool_slot (by decide) hmem
   · obtain ⟨x, y, -, ⟨p, q, rfl, rfl, hpmem, rfl⟩, hmem, rfl⟩ := hm
-    exact tick_slot (by decide) hpmem hmem
+    exact tick_slot (by decide) (by decide) hpmem hmem
   · obtain ⟨x, y, -, ⟨p, q, rfl, rfl, hpmem, rfl⟩, hmem, rfl⟩ := hm
-    exact tick_slot (by decide) hpmem hmem
+    exact tick_slot (by decide) (by decide) hpmem hmem
+
+/-- Every accepted `okS` key is a slot of the pool or an accrued fee record. -/
+theorem okS_poolStoreSlot {k : V4.PoolKey} {w : U256} {H : List Bytes} {v : SVal}
+    (hv : okS v = true) (hm : v.Matches (keccakBytes k.idPre) H w) :
+    V4.Proof.PoolStoreSlot H k w.toNat := (okS_swapStoreWord hv hm).1
 
 /-- A pool store slot stays one when more strings are hashed. -/
 theorem PoolStoreSlot.mono {T T' : List Bytes} {k : V4.PoolKey} {s : Nat} (sub : ∀ x ∈ T, x ∈ T')
@@ -224,5 +241,53 @@ theorem swap_segment_poolStoreSlot {F n m : Frame.Run.Node}
       V4.Proof.PoolStoreSlot (S ++ V4.Proof.segPreN n m) (V4.Proof.frameKey F) (SStoreKey w).toNat :=
   swap_segment_slots (P := fun H k => V4.Proof.PoolStoreSlot H (V4.Proof.frameKey F) k)
     (fun sub h => PoolStoreSlot.mono sub h) (fun _ hv hm => okS_poolStoreSlot hv hm) hF hfin hsel hn hS
+
+private theorem SwapStoreWord.avoids_tickGross {H T : List Bytes} {owner key : V4.PoolKey}
+    {tick : Int} {slot : Nat} (store : SwapStoreWord H owner slot)
+    (apart : V4.Proof.PreApart T) (included : ∀ b ∈ H, b ∈ T)
+    (pool : V4.poolPre key ∈ T) (listed : V4.tickPre key tick ∈ T) :
+    slot ≠ hashSlot (V4.tickPre key tick) 0 := by
+  intro sameSlot
+  obtain ⟨pre, member, offset, small, stored, role⟩ := store
+  obtain ⟨samePre, sameOffset⟩ := apart.1 _ (included pre member) _ listed offset
+    (V4.Proof.mem_slotOffsets small) 0 (V4.Proof.mem_slotOffsets (by decide)) (stored.symm.trans sameSlot)
+  rcases role with base | ⟨c, fee⟩ | nonzero
+  · have preimage := samePre.symm.trans base
+    unfold V4.tickPre V4.poolPre at preimage
+    rw [V4.Proof.poolBase_add] at preimage
+    have word := V4.Proof.mapPre_base_eq (U256.length_toBytes _) (U256.length_toBytes _)
+      (V4.Proof.hashSlot_lt _ _) (by decide) preimage
+    exact apart.2 _ pool 4 (V4.Proof.mem_slotOffsets (by decide)) 6 (by decide) word
+  · have preimage := samePre.symm.trans fee
+    unfold V4.tickPre V4.feesPre at preimage
+    rw [V4.Proof.poolBase_add] at preimage
+    have word := V4.Proof.mapPre_base_eq (U256.length_toBytes _) (U256.length_toBytes _)
+      (V4.Proof.hashSlot_lt _ _) (by decide) preimage
+    exact apart.2 _ pool 4 (V4.Proof.mem_slotOffsets (by decide)) 1 (by decide) word
+  · exact nonzero sameOffset
+
+/-- An accepted swap or donation store key misses every tracked tick's packed gross/net word. -/
+theorem okS_avoids_tickGross {H T : List Bytes} {owner key : V4.PoolKey} {w : U256} {v : SVal}
+    (accepted : okS v = true) (matched : v.Matches (keccakBytes owner.idPre) H w)
+    (apart : V4.Proof.PreApart T) (included : ∀ b ∈ H, b ∈ T)
+    {tick : Int} (pool : V4.poolPre key ∈ T) (listed : V4.tickPre key tick ∈ T) :
+    w.toNat ≠ hashSlot (V4.tickPre key tick) 0 :=
+  (okS_swapStoreWord accepted matched).2.avoids_tickGross apart included pool listed
+
+/-- Separated swap stores miss the packed gross/net word of any tracked tick. -/
+theorem swap_segment_avoids_tickGross {F n m : Frame.Run.Node}
+    (frame : V4.Proof.ManagerFrame F) (finished : Frame.rawFinished F.exit = true)
+    (selector : calldataSelector F.start.context.calldata = V4.selSwap)
+    (start : n ∈ Frame.Run.spine F.run) {S T : List Bytes} (prior : V4.Proof.PriorFrameHashes F n S)
+    (apart : V4.Proof.PreApart T) (included : ∀ b ∈ S ++ V4.Proof.segPreN n m, b ∈ T)
+    {key : V4.PoolKey} {tick : Int} (pool : V4.poolPre key ∈ T) (listed : V4.tickPre key tick ∈ T) :
+    ∀ w ∈ V4.Proof.segNodes n m, IsSStoreNode w →
+      (SStoreKey w).toNat ≠ hashSlot (V4.tickPre key tick) 0 := by
+  have slots := swap_segment_slots (m := m) (P := fun H slot => SwapStoreWord H (V4.Proof.frameKey F) slot)
+    (fun sub ⟨pre, member, offset, small, stored, role⟩ =>
+      ⟨pre, sub pre member, offset, small, stored, role⟩) (fun _ hv hm => (okS_swapStoreWord hv hm).2)
+    frame finished selector start prior
+  intro w inSegment isStore
+  exact (slots w inSegment isStore).avoids_tickGross apart included pool listed
 
 end Blanc.Lift.UniswapV4.PoolManager

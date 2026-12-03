@@ -445,47 +445,6 @@ private theorem first_sstore_of_exists :
           · exact hss_n
           · exact hfirst x hx' hne_ss
 
-private theorem sstoreNode_post_world {ss ssNext : Frame.Run.Node}
-    (hss : IsSStoreNode ss) (hpn : ss.parentNext = some ssNext)
-    (hrec : ss.start.context.recipient = manager)
-    (hcode : (ss.start.state.world.state.get manager).code.size ≠ 0) :
-    (ssNext.start.state.world.state.get manager).storage.get (SStoreKey ss) = SStoreVal ss ∧
-      (∀ k', k' ≠ SStoreKey ss →
-        (ssNext.start.state.world.state.get manager).storage.get k' =
-          (ss.start.state.world.state.get manager).storage.get k') ∧
-      (ssNext.start.state.world.state.get manager).code.size ≠ 0 := by
-  rcases ss with ⟨r, out, run⟩
-  cases run with
-  | halt | callDoneEnd | callRanEnd | callDone | callRan =>
-    obtain ⟨_, _, _, hh⟩ := hss; simp only [Frame.Run.Node.head] at hh; cases hh
-  | next hs rest =>
-    have hnx : ssNext = ⟨_, out, rest⟩ := (Option.some.inj hpn).symm
-    have hop := hss.1
-    dsimp only at hrec
-    have hs_next : NextOp.step r (.plain .sstore) = .next ssNext.start.pc ssNext.start.state := by
-      rw [hnx]
-      rw [step_of_next hop] at hs
-      exact Except.ok.inj hs
-    have hrun : NextOp.Run r.context r.state (.plain .sstore) ssNext.start.state :=
-      ⟨r.pc, ssNext.start.pc, Or.inl hs_next⟩
-    obtain ⟨_, h0⟩ := nodeRun_plain (NodeRun.of_nextOpRun hrun)
-    simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftStore] at h0
-    split at h0
-    · cases h0
-    · rename_i m t hm
-      obtain ⟨k, v, rst, -, hstk, -⟩ := SstoreRow.step_ok hm
-      have hst : r.state.stack = k :: v :: rst := hstk
-      obtain ⟨_, _, _, hst_self, hst_ne, _, _⟩ := step_sstore_world hst hrun
-      have hk : SStoreKey ⟨r, out, .next hs rest⟩ = k := by unfold SStoreKey; rw [hst]; rfl
-      have hv : SStoreVal ⟨r, out, .next hs rest⟩ = v := by unfold SStoreVal; rw [hst]; rfl
-      have hcr : (r.state.world.state.get r.context.recipient).code.size ≠ 0 := by
-        dsimp only at hcode; rwa [← hrec] at hcode
-      have hc := step_code hcr hs
-      dsimp only [StepCode] at hc
-      subst ssNext
-      rw [hk, hv, ← hrec]
-      exact ⟨hst_self, hst_ne, by rw [hc]; exact hcr⟩
-
 private theorem slot0Initialized_sqrtPrice_pos {keyFee : Nat} {ts : Int} {w : U256}
     (hs : Slot0Initialized keyFee ts w) : 0 < bits w.toNat 0 160 := by
   rcases hs with ⟨pool, hinit, hsp, -⟩

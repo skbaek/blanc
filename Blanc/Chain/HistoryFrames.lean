@@ -259,6 +259,17 @@ private theorem replyBytes_result {result : Except Fault Frame.Result} {out : By
       cases h
       exact ⟨_, rfl, rfl⟩
 
+/-- Each successful reply on the spine fits in the legacy memory bound of the entered frame. -/
+theorem frame_spine_reply_length_lt {F : Frame.Run.Node}
+    (noGas : F.start.context.block.rules.stateGas = none)
+    (potential : Machine.memoryPotential F.start.state.machine < 2 ^ 63) :
+    ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s →
+      ∀ out, replyBytes? s.result = some out → out.length < 2 ^ 63 := by
+  intro x hx s spawned out reply
+  obtain ⟨res, result, rfl⟩ := replyBytes_result reply
+  apply Frame.Run.spine_childResult_output_length_lt_two_pow_63 F.run noGas potential hx
+  rw [← nodeSpawn_childResult, spawned, Option.map_some, result]
+
 end Blanc.Chain
 
 namespace Jaune
@@ -437,6 +448,48 @@ def everywhere : List Item → List Item
   | [] => []
   | .step before :: rest => .step before :: everywhere rest
   | .call call inside after :: rest => .call call inside after :: (everywhere inside ++ everywhere rest)
+
+/-- The flattened items contributed at one spine node. A call contributes its own item and
+its retained child items, before the caller's next instruction. -/
+def nodeItems (n : Frame.Run.Node) : List Item :=
+  everywhere ((did n.run).take
+    (match n.head with
+     | .callDone .. | .callRan .. => 2
+     | _ => 1))
+
+/-- Flattening a frame's view is the concatenation of the items at the nodes of its spine. -/
+theorem everywhere_did_eq_spine {r : Frame.Running} {out : Except Fault Frame.Exit}
+    (t : Frame.Run r (.exit out)) :
+    everywhere (did t) = (Frame.Run.spine t).flatMap nodeItems := by
+  suffices aux : ∀ {r e} (t : Frame.Run r e) (out : Except Fault Frame.Exit)
+      (exited : e = .exit out), everywhere (did t) = (Frame.Run.spine (exited ▸ t)).flatMap nodeItems
+    from aux t out rfl
+  intro r e t
+  induction t with
+  | stop => intro out exited; cases exited
+  | halt stepped | callDoneEnd stepped entered returned | callRanEnd stepped entered child returned ihChild =>
+    intro out exited
+    cases exited
+    simp only [Frame.Run.spine, List.flatMap_cons, List.flatMap_nil, List.append_nil, nodeItems,
+      Frame.Run.Node.head, did, List.take_succ_cons, List.take_zero]
+  | next stepped rest ih =>
+    intro out exited
+    cases exited
+    simp only [Frame.Run.spine, List.flatMap_cons, nodeItems, Frame.Run.Node.head, did,
+      List.take_succ_cons, List.take_zero, everywhere, List.singleton_append]
+    rw [← ih out rfl]
+  | callDone stepped entered returned rest ih =>
+    intro out exited
+    cases exited
+    simp only [Frame.Run.spine, List.flatMap_cons, nodeItems, Frame.Run.Node.head, did,
+      List.take_succ_cons, List.take_zero, everywhere, List.nil_append, List.cons_append]
+    rw [← ih out rfl]
+  | callRan stepped entered child returned rest ihChild ihRest =>
+    intro out exited
+    cases exited
+    simp only [Frame.Run.spine, List.flatMap_cons, nodeItems, Frame.Run.Node.head, did,
+      List.take_succ_cons, List.take_zero, everywhere, List.append_nil, List.cons_append, List.append_assoc]
+    rw [← ihRest out rfl]
 
 /-- The worlds an item shows: the one an instruction is about to execute in; the one a call
 starts in and the one its caller finds when it is over. -/
@@ -697,30 +750,33 @@ private theorem carryWithdrawalCredits {At : State → Prop}
   exact credit kept _ _
 
 /-- Lift transaction, system-message and balance-credit rules to one recorded body operation.
-Validation and receipt metadata leave the state intact and contribute no root. -/
-theorem carryRecordedOperation {At : State → Prop} {Seen : Root → Prop} {block : BlockContext}
+The message rules receive the required evidence about the operation's root. -/
+theorem carryRecordedOperationWithRoots {At : State → Prop} {Seen Relevant : Root → Prop} {block : BlockContext}
     (credit : ∀ {s : State}, At s → ∀ address amount, At (s.addBalance address amount))
     (transaction : ∀ {s output tx index run nextOutput},
       Transaction.run block s output tx index = .ok (run, nextOutput) →
+      (∀ root, run.message.enteredRoot = some root → Relevant root) →
       At s → At run.state ∧ ∀ root, run.message.enteredRoot = some root → Seen root)
     (system : ∀ {s : State} {address data run},
       SystemCall.run block s address (s.getCode address) data = .ok run →
+      (∀ root, run.message.enteredRoot = some root → Relevant root) →
       At s → At run.settlement.state ∧ ∀ root, run.message.enteredRoot = some root → Seen root)
     {before after : Body.Prefix} {op : BodyOperation} {record : Body.OperationResult}
-    (ran : Body.stepRecorded block before op = .ok (record, after)) (initial : At before.state) :
+    (ran : Body.stepRecorded block before op = .ok (record, after))
+    (covered : ∀ root, record.enteredRoot = some root → Relevant root) (initial : At before.state) :
     At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root := by
   cases op with
   | transaction tx index =>
     simp only [Body.stepRecorded, Body.stepWith] at ran
     obtain ⟨⟨run, nextOutput⟩, accepted, ran⟩ := Except.bind_eq_ok ran
     cases ran
-    exact transaction accepted initial
+    exact transaction accepted covered initial
   | systemCall address data index =>
     simp only [Body.stepRecorded, Body.stepWith] at ran
     obtain ⟨bytes, _, ran⟩ := Except.bind_eq_ok ran
     obtain ⟨run, accepted, ran⟩ := Except.bind_eq_ok ran
     cases ran
-    exact system (Except.mapError_eq_ok_iff.mp accepted) initial
+    exact system (Except.mapError_eq_ok_iff.mp accepted) covered initial
   | requestCall kind address index =>
     simp only [Body.stepRecorded, Body.stepWith] at ran
     obtain ⟨run, accepted, ran⟩ := Except.bind_eq_ok ran
@@ -733,7 +789,7 @@ theorem carryRecordedOperation {At : State → Prop} {Seen : Root → Prop} {blo
       split at accepted
       · cases accepted
       · cases accepted
-        exact system (Except.mapError_eq_ok_iff.mp executed) initial
+        exact system (Except.mapError_eq_ok_iff.mp executed) covered initial
   | withdrawals payments index =>
     simp only [Body.stepRecorded, Body.stepWith] at ran
     cases ran
@@ -759,14 +815,30 @@ theorem carryRecordedOperation {At : State → Prop} {Seen : Root → Prop} {blo
     cases ran
     exact ⟨initial, fun _ root => by cases root⟩
 
+/-- Lift transaction, system-message and balance-credit rules to one recorded body operation.
+Validation and receipt metadata leave the state intact and contribute no root. -/
+theorem carryRecordedOperation {At : State → Prop} {Seen : Root → Prop} {block : BlockContext}
+    (credit : ∀ {s : State}, At s → ∀ address amount, At (s.addBalance address amount))
+    (transaction : ∀ {s output tx index run nextOutput},
+      Transaction.run block s output tx index = .ok (run, nextOutput) →
+      At s → At run.state ∧ ∀ root, run.message.enteredRoot = some root → Seen root)
+    (system : ∀ {s : State} {address data run},
+      SystemCall.run block s address (s.getCode address) data = .ok run →
+      At s → At run.settlement.state ∧ ∀ root, run.message.enteredRoot = some root → Seen root)
+    {before after : Body.Prefix} {op : BodyOperation} {record : Body.OperationResult}
+    (ran : Body.stepRecorded block before op = .ok (record, after)) (initial : At before.state) :
+    At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root :=
+  carryRecordedOperationWithRoots (Relevant := fun _ => True) credit (fun h _ => transaction h)
+    (fun h _ => system h) ran (fun _ _ => trivial) initial
+
 /-- Fold the state rule for recorded body operations in order. Only operations with an entered
-root contribute a root observation. -/
-theorem carryBody {At : State → Prop} {Seen : Root → Prop} {block : BlockContext}
-    (stepRule : ∀ {before : Body.Prefix} {op record} {after : Body.Prefix},
-      Body.stepRecorded block before op = .ok (record, after) →
-      At before.state → At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root)
+root contribute a root observation. The step rule sees each record in the actual list. -/
+private theorem carryBodyWithMembership {At : State → Prop} {Seen : Root → Prop} {block : BlockContext}
     {before final : Body.Prefix} {ops : List BodyOperation} {records : List Body.OperationResult}
     (run : Body.runRecorded block before ops = .ok (records, final))
+    (stepRule : ∀ {before : Body.Prefix} {op record} {after : Body.Prefix},
+      Body.stepRecorded block before op = .ok (record, after) → record ∈ records →
+      At before.state → At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root)
     (initial : At before.state) :
     At final.state ∧ ∀ root ∈ records.filterMap Body.OperationResult.enteredRoot, Seen root := by
   induction ops generalizing before records with
@@ -779,8 +851,8 @@ theorem carryBody {At : State → Prop} {Seen : Root → Prop} {block : BlockCon
     obtain ⟨⟨record, next⟩, first, rest⟩ := Except.bind_eq_ok run
     obtain ⟨⟨tail, final'⟩, rest, linked⟩ := Except.bind_eq_ok rest
     cases linked
-    obtain ⟨after, firstSeen⟩ := stepRule first initial
-    obtain ⟨finalInv, tailSeen⟩ := ih rest after
+    obtain ⟨after, firstSeen⟩ := stepRule first List.mem_cons_self initial
+    obtain ⟨finalInv, tailSeen⟩ := ih rest (fun ran member => stepRule ran (List.mem_cons_of_mem _ member)) after
     refine ⟨finalInv, ?_⟩
     rw [List.filterMap_cons]
     split
@@ -789,13 +861,25 @@ theorem carryBody {At : State → Prop} {Seen : Root → Prop} {block : BlockCon
       rw [List.forall_mem_cons]
       exact ⟨firstSeen root entered, tailSeen⟩
 
+/-- Fold the state rule for recorded body operations in order. Only operations with an entered
+root contribute a root observation. -/
+theorem carryBody {At : State → Prop} {Seen : Root → Prop} {block : BlockContext}
+    (stepRule : ∀ {before : Body.Prefix} {op record} {after : Body.Prefix},
+      Body.stepRecorded block before op = .ok (record, after) →
+      At before.state → At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root)
+    {before final : Body.Prefix} {ops : List BodyOperation} {records : List Body.OperationResult}
+    (run : Body.runRecorded block before ops = .ok (records, final))
+    (initial : At before.state) :
+    At final.state ∧ ∀ root ∈ records.filterMap Body.OperationResult.enteredRoot, Seen root :=
+  carryBodyWithMembership run (fun ran _ => stepRule ran) initial
+
 /-- Carry recorded-body invariants through an accepted block. The final body state is the
-committed state at the end of the block. -/
-theorem carryBlock {At : State → Prop} {Seen : Root → Prop} {cfg : ChainConfig}
+committed state at the end of the block. Each step has its actual operation record. -/
+theorem carryBlockWithMembership {At : State → Prop} {Seen : Root → Prop} {cfg : ChainConfig}
     (r : Block.Run cfg) (initial : At r.parent.state)
     (stepRule : ∀ {before : Body.Prefix} {op record} {after : Body.Prefix},
       Body.stepRecorded (initBlockContext r.fork r.parent r.block.header) before op =
-        .ok (record, after) →
+        .ok (record, after) → record ∈ r.body.operationResults →
       At before.state → At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root) :
     At r.post.state ∧ ∀ root ∈ r.body.roots, Seen root := by
   have run := r.run_eq
@@ -806,11 +890,24 @@ theorem carryBlock {At : State → Prop} {Seen : Root → Prop} {cfg : ChainConf
   have post := r.post_state
   rw [record] at post
   change final.state = r.post.state at post
-  obtain ⟨terminal, seen⟩ := carryBody stepRule body initial
+  obtain ⟨terminal, seen⟩ := carryBodyWithMembership body (fun ran member => stepRule ran (by
+    rw [record]
+    exact member)) initial
   refine ⟨post ▸ terminal, ?_⟩
   unfold Block.BodyRecord.roots
   rw [record]
   exact seen
+
+/-- Carry recorded-body invariants through an accepted block. The final body state is the
+committed state at the end of the block. -/
+theorem carryBlock {At : State → Prop} {Seen : Root → Prop} {cfg : ChainConfig}
+    (r : Block.Run cfg) (initial : At r.parent.state)
+    (stepRule : ∀ {before : Body.Prefix} {op record} {after : Body.Prefix},
+      Body.stepRecorded (initBlockContext r.fork r.parent r.block.header) before op =
+        .ok (record, after) →
+      At before.state → At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root) :
+    At r.post.state ∧ ∀ root ∈ r.body.roots, Seen root :=
+  carryBlockWithMembership r initial (fun ran _ => stepRule ran)
 
 /-- Start at any retained block end. Carry the invariant into each later block and obtain root
 observations only in blocks after the starting end. -/
@@ -860,7 +957,8 @@ private theorem everywhere_append (left right : List Item) :
   | cons head tail ih =>
     cases head <;> simp only [List.cons_append, everywhere, ih, List.append_assoc]
 
-private theorem everywhere_roots (roots : List Root) :
+/-- Flatten a block's roots in their recorded order, keeping each root's retained items. -/
+theorem everywhere_roots (roots : List Root) :
     everywhere (roots.map rootDid) = roots.flatMap (fun root => everywhere [rootDid root]) := by
   induction roots with
   | nil => simp only [List.map_nil, everywhere, List.flatMap_nil]
@@ -897,6 +995,19 @@ theorem mem_didAfter {hist : History} {m n : Nat} {item : Item} (seen : item ∈
   rw [List.getElem_drop, List.getElem_take] at atIndex
   rw [atIndex]
   exact seen
+
+
+/-- The items of any block strictly after the start and through the end belong to the call view
+of that interval. -/
+theorem mem_didAfter_of_block {hist : History} {m n j : Nat} {item : Item}
+    (jIn : j < hist.runs.length) (after : m < j) (within : j ≤ n)
+    (seen : item ∈ everywhere (blockDid hist.runs[j])) : item ∈ didAfter hist m n := by
+  have index : (hist.runs.take (n + 1))[j]? = some hist.runs[j] := by
+    rw [List.getElem?_take_of_lt (by omega), List.getElem?_eq_getElem jIn]
+  have dropped : ((hist.runs.take (n + 1)).drop (m + 1))[j - (m + 1)]? = some hist.runs[j] := by
+    rw [List.getElem?_drop, Nat.add_sub_cancel' (by omega : m + 1 ≤ j)]
+    exact index
+  exact List.mem_flatMap_of_mem (List.mem_of_getElem? dropped) seen
 
 /-- Lift a recorded-root preservation rule to the block ends and to all items of a history
 interval after the starting end. -/
