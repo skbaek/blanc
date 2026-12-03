@@ -309,7 +309,8 @@ How each premise is accepted:
 * `TokenHonest`: none of the four kinds as it stands. It is about how the token's code behaved
   over the history; the rule-abiding form (`v4_solvent_by_rules`) replaces it by rules that are
   checked against the token's code.
-* `NoSlotCollision`: virtually certain (its failure is a collision of `keccak256`).
+* `NoSlotCollision`: virtually certain (it fails only if two of the hashes land within 8 slots
+  of each other or of an end of the slot space).
 
 **Statement only**: see the file header. -/
 def v4_solvent_headline : Prop :=

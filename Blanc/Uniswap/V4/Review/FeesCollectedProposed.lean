@@ -194,7 +194,8 @@ How each premise is accepted:
 
 * `UnderManagerForks hist`: anyone can check it (a block's fork follows from its timestamp).
 * `FreshAtBlockEnd hist k`: anyone can check it (an account proof against the block's header).
-* `NoSlotCollision`: virtually certain (its failure is a collision of `keccak256`).
+* `NoSlotCollision`: virtually certain (it fails only if two of the hashes land within 8 slots
+  of each other or of an end of the slot space).
 
 **Statement only**: see the file header. -/
 def v4_fees_collected_headline : Prop :=
