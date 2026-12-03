@@ -337,7 +337,7 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAtB.growth {T : Lis
         omega
       obtain ⟨_, _, _, _, _, _, _, _, _, clr⟩ := J.written zero
       obtain ⟨Wl, cl, cu⟩ := clr neg
-      exact ⟨_, _, Wl, cl, cu⟩) J.kept J.amounts.keeps
+      exact ⟨_, _, Wl, cl.worlds, cu.worlds⟩) J.kept J.amounts.keeps
   have tickKept (t : TickIndex) (seen : tickPre (frameKey F) t ∈ T)
       (after : 0 < (tickInfo nj.start.state.world (frameKey F) t).liquidityGross) :
       tickInfo nj.start.state.world (frameKey F) t = tickInfo ne.start.state.world (frameKey F) t := by

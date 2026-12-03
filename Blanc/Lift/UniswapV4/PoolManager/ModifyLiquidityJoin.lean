@@ -38,9 +38,9 @@ structure LiquidityJoinAt (F ne nf nj : Frame.Run.Node) (pool : V4.PoolKey) (p :
   written : p.liquidityDelta ≠ 0 → ∃ nU gross net grossU netU Wi W2 W3,
     TicksWrittenAt F nU ne pool p gross net grossU netU off len Wi W2 W3 ∧
     (p.liquidityDelta.toInt < 0 → ∃ Wl,
-      ClearAt V4.manager pool (liquidityFlipWord (sget F.start.state.world V4.manager
+      ClearAtPrefix F V4.manager pool (liquidityFlipWord (sget F.start.state.world V4.manager
         (keccakBytes (V4.tickPre pool p.tickLower.toInt))) gross) p.tickLower Wf Wl ∧
-      ClearAt V4.manager pool (liquidityFlipWord (sget nU.start.state.world V4.manager
+      ClearAtPrefix F V4.manager pool (liquidityFlipWord (sget nU.start.state.world V4.manager
         (keccakBytes (V4.tickPre pool p.tickUpper.toInt))) grossU) p.tickUpper Wl Wc)
   kept : ¬ p.liquidityDelta.toInt < 0 → Wc = Wf
   amounts : AmountsAt V4.manager (liftBase pool) p.tickLower p.tickUpper p.liquidityDelta pd Wc nj.start.state.world
@@ -85,9 +85,9 @@ structure LiquidityJoinAtB (F ne nf nj : Frame.Run.Node) (pool : V4.PoolKey) (p 
   written : p.liquidityDelta ≠ 0 → ∃ nU gross net grossU netU Wi W2 W3,
     TicksWrittenAtB F nU ne pool p r gross net grossU netU off len Wi W2 W3 ∧
     (p.liquidityDelta.toInt < 0 → ∃ Wl,
-      ClearAt V4.manager pool (liquidityFlipWord (sget F.start.state.world V4.manager
+      ClearAtPrefix F V4.manager pool (liquidityFlipWord (sget F.start.state.world V4.manager
         (keccakBytes (V4.tickPre pool p.tickLower.toInt))) gross) p.tickLower Wf Wl ∧
-      ClearAt V4.manager pool (liquidityFlipWord (sget nU.start.state.world V4.manager
+      ClearAtPrefix F V4.manager pool (liquidityFlipWord (sget nU.start.state.world V4.manager
         (keccakBytes (V4.tickPre pool p.tickUpper.toInt))) grossU) p.tickUpper Wl Wc)
   kept : ¬ p.liquidityDelta.toInt < 0 → Wc = Wf
   amounts : AmountsAt V4.manager (liftBase pool) p.tickLower p.tickUpper p.liquidityDelta pd Wc nj.start.state.world
@@ -125,7 +125,7 @@ theorem TicksWrittenAt.toB {F nU nd : Frame.Run.Node} {pool : V4.PoolKey} {p : M
     {gross net grossU netU off len : U256} {Wi W2 W3 : World}
     (h : TicksWrittenAt F nU nd pool p gross net grossU netU off len Wi W2 W3) :
     TicksWrittenAtB F nU nd pool p 0x1c0 gross net grossU netU off len Wi W2 W3 :=
-  ⟨h.upper.toB, h.path, h.run, h.context, h.stack, h.outside, h.netSub, h.netFits, h.stored, h.storeKeeps, h.cap,
+  ⟨h.upper.toB, h.path, h.run, h.context, h.stack, h.outside, h.netSub, h.netFits, h.storeSite, h.stored, h.storeKeeps, h.cap,
     h.lowerFlip, h.upperFlip, h.memory, h.free, h.lowerHashed, h.upperHashed⟩
 
 theorem InsideEntryAt.toB {F nd : Frame.Run.Node} {pool : V4.PoolKey} {p : ModifyLiquidityParams} {off len : U256}
@@ -202,9 +202,9 @@ theorem LiquidityBodyAt.join {F m n0 : Frame.Run.Node} {r : Nat} {off len : U256
       (written' : p.liquidityDelta ≠ 0 → ∃ nU gross net grossU netU Wi W2 W3,
         TicksWrittenAtB F nU ne key p r gross net grossU netU off len Wi W2 W3 ∧
         (p.liquidityDelta.toInt < 0 → ∃ Wl,
-          ClearAt V4.manager key (liquidityFlipWord (sget F.start.state.world V4.manager
+          ClearAtPrefix F V4.manager key (liquidityFlipWord (sget F.start.state.world V4.manager
             (keccakBytes (V4.tickPre key p.tickLower.toInt))) gross) p.tickLower n1.start.state.world Wl ∧
-          ClearAt V4.manager key (liquidityFlipWord (sget nU.start.state.world V4.manager
+          ClearAtPrefix F V4.manager key (liquidityFlipWord (sget nU.start.state.world V4.manager
             (keccakBytes (V4.tickPre key p.tickUpper.toInt))) grossU) p.tickUpper Wl Wc))
       (kept' : ¬ p.liquidityDelta.toInt < 0 → Wc = n1.start.state.world) : SwapInputWalk F m G n none := by
     refine liquidity_amounts_walk hs hc hst hm hw ?_

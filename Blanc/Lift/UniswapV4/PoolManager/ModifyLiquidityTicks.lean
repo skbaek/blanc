@@ -617,6 +617,37 @@ private theorem liquidity_net_add {nd mid : Frame.Run.Node} {ctx : CallContext} 
     exact cps_ret hs hst hm (fun _ _ _ st mem => ⟨sum, st, mem, total, (by constructor <;> omega)⟩)
   exact reach.2 _ rfl
 
+/-- A concrete store on the quiet prefix of a liquidity update, with its actual successor
+and stack operands. -/
+def LiquidityStoreSite (F : Frame.Run.Node) (slot value : U256) : Prop :=
+  ∃ site after, QuietPrefix F site ∧ site.parentNext = some after ∧ IsSStoreNode site ∧
+    SStoreKey site = slot ∧ SStoreVal site = value
+
+theorem liquidity_store_withSite {F m n : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World} {M : Memory}
+    {f : SFunc} {slot value : U256} {rest : List U256} {ks : List U256} {endN : Option Frame.Run.Node}
+    (hs : SFunc.RunSpine cert n (.next (.plain .sstore) f) endN) (hc : n.start.context = ctx)
+    (hst : n.start.state.stack = slot :: value :: rest) (hm : n.start.state.memory.ByteEq M) (hw : n.start.state.world = W)
+    (allowed : slot ∈ ks)
+    (k : ∀ nx, SFunc.RunSpine cert nx f endN → nx.start.context = ctx → nx.start.state.stack = rest →
+      nx.start.state.memory.ByteEq M → LiquidityStoreSite F slot value →
+      sget nx.start.state.world ctx.recipient slot = value →
+      WorldKeeps ctx.recipient ks W nx.start.state.world → SwapInputWalk F m G nx endN) : SwapInputWalk F m G n endN := by
+  cases hs with
+  | next hop run next stepped tail =>
+    obtain ⟨stack, mem, tr, wrote, other, accounts, _⟩ := step_sstore_world hst run
+    rw [hc] at wrote accounts other
+    rw [hw] at accounts other tr
+    have step := QuietPrefix.step next (show OpQuiet n.start.getOp = true from
+      (show n.start.getOp = some (.next (.plain .sstore)) from hop) ▸ rfl)
+    intro pre loc ahead bound
+    have site : LiquidityStoreSite F slot value := by
+      refine ⟨n, _, pre, next, (isSStore_of_runSpine_sstore hop run next stepped).1, ?_, ?_⟩
+      · simp only [SStoreKey, hst, List.headD_cons]
+      · simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
+    exact k _ tail ((Blanc.Lift.parentNext_context next).1.trans hc) stack (mem ▸ hm) site wrote
+      ⟨tr, accounts, fun j hj => other j (fun eq => hj (eq ▸ allowed))⟩
+      (pre.trans step) (step.suffix.trans loc) (step.boundary ahead bound) bound
+
 theorem liquidity_store {F m n : Frame.Run.Node} {G : Prop} {ctx : CallContext} {W : World} {M : Memory}
     {f : SFunc} {slot value : U256} {rest : List U256} {ks : List U256} {endN : Option Frame.Run.Node}
     (hs : SFunc.RunSpine cert n (.next (.plain .sstore) f) endN) (hc : n.start.context = ctx)
@@ -624,18 +655,9 @@ theorem liquidity_store {F m n : Frame.Run.Node} {G : Prop} {ctx : CallContext} 
     (allowed : slot ∈ ks)
     (k : ∀ nx, SFunc.RunSpine cert nx f endN → nx.start.context = ctx → nx.start.state.stack = rest →
       nx.start.state.memory.ByteEq M → sget nx.start.state.world ctx.recipient slot = value →
-      WorldKeeps ctx.recipient ks W nx.start.state.world → SwapInputWalk F m G nx endN) : SwapInputWalk F m G n endN := by
-  cases hs with
-  | next hop run next _ tail =>
-    obtain ⟨stack, mem, tr, wrote, other, accounts, _⟩ := step_sstore_world hst run
-    rw [hc] at wrote accounts other
-    rw [hw] at accounts other tr
-    have step := QuietPrefix.step next (show OpQuiet n.start.getOp = true from
-      (show n.start.getOp = some (.next (.plain .sstore)) from hop) ▸ rfl)
-    intro pre loc ahead bound
-    exact k _ tail ((Blanc.Lift.parentNext_context next).1.trans hc) stack (mem ▸ hm) wrote
-      ⟨tr, accounts, fun j hj => other j (fun eq => hj (eq ▸ allowed))⟩
-      (pre.trans step) (step.suffix.trans loc) (step.boundary ahead bound) bound
+      WorldKeeps ctx.recipient ks W nx.start.state.world → SwapInputWalk F m G nx endN) : SwapInputWalk F m G n endN :=
+  liquidity_store_withSite hs hc hst hm hw allowed
+    (fun nx run cx stack mem _ written kept => k nx run cx stack mem written kept)
 
 theorem liquidityKeeps_trans {a : Address} {ks : List U256} {W X Y : World}
     (first : WorldKeeps a ks W X) (second : WorldKeeps a ks X Y) : WorldKeeps a ks W Y :=
@@ -699,6 +721,8 @@ structure LowerTickWriteAt (F n : Frame.Run.Node) (pool : V4.PoolKey) (p : Modif
     p.liquidityDelta.toInt = some gross.toNat
   netAdd : net.toInt = (V4.tickInfo F.start.state.world pool p.tickLower.toInt).liquidityNet + p.liquidityDelta.toInt
   netFits : Blanc.CL.InI 128 net.toInt
+  storeSite : LiquidityStoreSite F (keccakBytes (V4.tickPre pool p.tickLower.toInt))
+    ((gross.and mask128W).or (net <<< 128))
   stored : sget n.start.state.world V4.manager (keccakBytes (V4.tickPre pool p.tickLower.toInt)) =
     ((gross.and mask128W).or (net <<< 128))
   keeps : let slot := keccakBytes (V4.tickPre pool p.tickLower.toInt)
@@ -748,6 +772,7 @@ private theorem lowerTick_net_store {F m nd : Frame.Run.Node} {G : Prop} {ctx : 
       nx.start.state.memory.ByteEq ((((M.write (buf + 32).toNat (gross.and mask128W).toBytes).write buf.toNat
         flip.toBytes).write 0 (U256.signextend 2 upper).toBytes).write 32 (liftBase pool + 4).toBytes) →
       net.toInt = (packed.arithmeticShiftRight 128).toInt + delta.toInt → Blanc.CL.InI 128 net.toInt →
+      LiquidityStoreSite F slot ((gross.and mask128W).or (net <<< 128)) →
       sget nx.start.state.world ctx.recipient slot = ((gross.and mask128W).or (net <<< 128)) →
       WorldKeeps ctx.recipient ks W nx.start.state.world → V4.tickPre pool upper.toInt ∈ V4.Proof.segPreN F m →
       Blanc.CL.LiquidityMath.addDelta (upPacked.toNat % 2^128) delta.toInt = some grossU.toNat →
@@ -769,8 +794,8 @@ private theorem lowerTick_net_store {F m nd : Frame.Run.Node} {G : Prop} {ctx : 
   dsimp only [t_1b7e_c26] at hs
   step_spine_all
   try norm_stack hst
-  refine liquidity_store (F := F) (m := m) (G := G) hs hc hst hm hw allowed ?_
-  intro nx run cx stack mem stored keeps pre loc ahead boundary
+  refine liquidity_store_withSite (F := F) (m := m) (G := G) hs hc hst hm hw allowed ?_
+  intro nx run cx stack mem site stored keeps pre loc ahead boundary
   have hash : SpineHist (NodeOb.hashedBefore (V4.tickPre pool upper.toInt)) [] nx := by
     have hs := run
     have hc := cx
@@ -825,7 +850,7 @@ private theorem lowerTick_net_store {F m nd : Frame.Run.Node} {G : Prop} {ctx : 
   intro nx' run' cx' data world'
   obtain ⟨grossU, add, stack', mem'⟩ := data
   subst world'
-  refine k nx' net grossU run' cx' ?_ mem' addition fits ?_ ?_ seen ?_
+  refine k nx' net grossU run' cx' ?_ mem' addition fits site ?_ ?_ seen ?_
   · exact stack'
   · exact stored
   · exact keeps
@@ -930,7 +955,7 @@ theorem LowerTickGrossAtB.upperGross {F m nd : Frame.Run.Node} {r : Nat} {gross 
       SwapInputWalk F m G n none := by
     refine lowerTick_net_store (pool := key) hs hc hst hm hw (by omega) (by omega) atGross.amountFits
       (ks := [slot]) (List.mem_singleton_self _) ?_
-    intro nx net grossU run cx upSlot upPacked stack mem netSum netFits word footprint upperHash add pre _ _ _
+    intro nx net grossU run cx upSlot upPacked stack mem netSum netFits site word footprint upperHash add pre _ _ _
     dsimp only [upPacked, upSlot] at stack add
     rw [manager] at word footprint stack add
     rw [oldNet] at netSum
@@ -940,7 +965,7 @@ theorem LowerTickGrossAtB.upperGross {F m nd : Frame.Run.Node} {r : Nat} {gross 
       U256.toNat_toU256_of_lt (show r + 0xc0 < 2 ^ 256 by omega)] at mem
     have nearby := Memory.agreeOn_of_byteEq (lo := r + 0xc0) (hi := r + 0x100) mem
     refine ⟨upperHash, nx, net, grossU,
-      ⟨⟨pre, cx, atGross.add, netSum, netFits, word,
+      ⟨⟨pre, cx, atGross.add, netSum, netFits, site, word,
         liquidityKeeps_trans prior (footprint.widen (fun j h => by
           rw [List.mem_singleton.mp h]; exact List.mem_cons_self ..)), outside.keep footprint⟩, run, add,
         atGross.amountFits, atGross.length, stack, ?_, ?_, ?_, ?_, fits⟩⟩

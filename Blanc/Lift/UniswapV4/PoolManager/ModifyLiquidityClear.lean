@@ -20,6 +20,13 @@ def ClearAt (a : Address) (pool : V4.PoolKey) (flag tick : U256) (W W' : World) 
       sget W' a (liquidityTickKey pool tick + 2) = 0 ∧
       WorldKeeps a [liquidityTickKey pool tick, liquidityTickKey pool tick + 1, liquidityTickKey pool tick + 2] W W')
 
+/-- The storage outcome of a conditional clear and its concrete packed-word store
+when the clear is taken. -/
+structure ClearAtPrefix (F : Frame.Run.Node) (a : Address) (pool : V4.PoolKey)
+    (flag tick : U256) (W W' : World) : Prop where
+  worlds : ClearAt a pool flag tick W W'
+  storeSite : flag ≠ 0 → LiquidityStoreSite F (liquidityTickKey pool tick) 0
+
 /-- The scratch pair `clearTick` hashes is the tick's storage key. -/
 theorem liquidity_clear_digest {N : Memory} {pool : V4.PoolKey} {tick : U256} (base : N.wordAt 128 = liftBase pool)
     (lo : -(2 : Int)^23 ≤ tick.toInt) (hi : tick.toInt < 2^23) :
@@ -50,13 +57,14 @@ private theorem liquidity_clear_stores {F m n : Frame.Run.Node} {G : Prop} {ctx 
     (hst : n.start.state.stack = key :: Bytes.toU256 [] :: key :: Bytes.toU256 [2] :: Bytes.toU256 [] :: rest)
     (hm : n.start.state.memory.ByteEq M) (hw : n.start.state.world = W)
     (k : ∀ nx, SFunc.RunSpine cert nx f none → nx.start.context = ctx → nx.start.state.stack = rest →
-      nx.start.state.memory.ByteEq M → sget nx.start.state.world ctx.recipient key = 0 →
+      nx.start.state.memory.ByteEq M → LiquidityStoreSite F key 0 →
+      sget nx.start.state.world ctx.recipient key = 0 →
       sget nx.start.state.world ctx.recipient (key + 1) = 0 → sget nx.start.state.world ctx.recipient (key + 2) = 0 →
       WorldKeeps ctx.recipient [key, key + 1, key + 2] W nx.start.state.world → SwapInputWalk F m G nx none) :
     SwapInputWalk F m G n none := by
   obtain ⟨ne01, ne02, ne12⟩ := liquidity_slot_ne key
-  refine liquidity_store (ks := [key]) hs hc hst hm hw (List.mem_singleton_self _) ?_
-  intro nx hs hc hst hm z0 keeps0
+  refine liquidity_store_withSite (ks := [key]) hs hc hst hm hw (List.mem_singleton_self _) ?_
+  intro nx hs hc hst hm site z0 keeps0
   obtain ⟨W0, hw⟩ : ∃ W0, nx.start.state.world = W0 := ⟨_, rfl⟩
   rw [hw] at z0 keeps0
   step_spine_all
@@ -70,10 +78,10 @@ private theorem liquidity_clear_stores {F m n : Frame.Run.Node} {G : Prop} {ctx 
   refine liquidity_store (ks := [key + 2]) hs hc hst hm hw (List.mem_singleton_self _) ?_
   intro nx hs hc hst hm z2 keeps2
   have zero : Bytes.toU256 [] = (0 : U256) := by decide
-  rw [zero] at z0 z1 z2
+  rw [zero] at site z0 z1 z2
   have w3 (j : U256) (h : j ∈ [key]) : j ∈ [key, key + 1, key + 2] := by
     rw [List.mem_singleton.mp h]; exact List.mem_cons_self ..
-  refine k nx hs hc hst hm ?_ ?_ z2 ?_
+  refine k nx hs hc hst hm site ?_ ?_ z2 ?_
   · rw [keeps2.storage _ (fun h => ne02 (List.mem_singleton.mp h)),
       keeps1.storage _ (fun h => ne01 (List.mem_singleton.mp h))]
     exact z0
@@ -103,8 +111,8 @@ theorem liquidity_clear_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCon
         Bytes.toU256 [0x18, 0x4e], Bytes.toU256 [0x18, 0x60], fees, Nat.toU256 0xa0,
         Bytes.toU256 [0x40], Nat.toU256 0x5a6bcfda] →
       (∀ hi, nx.start.state.memory.AgreeOn 0x40 hi M) →
-      ClearAt ctx.recipient pool (M.wordAt (r + 0xc0)) lo W Wl →
-      ClearAt ctx.recipient pool (M.wordAt (r + 0x100)) up Wl nx.start.state.world →
+      ClearAtPrefix F ctx.recipient pool (M.wordAt (r + 0xc0)) lo W Wl →
+      ClearAtPrefix F ctx.recipient pool (M.wordAt (r + 0x100)) up Wl nx.start.state.world →
       SwapInputWalk F m G nx none) :
     SwapInputWalk F m G nd none := by
   have baseAt {N : Memory} (agree : ∀ hi, N.AgreeOn 0x40 hi M) : N.wordAt 128 = liftBase pool :=
@@ -115,8 +123,8 @@ theorem liquidity_clear_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCon
         Bytes.toU256 [0x18, 0x4e], Bytes.toU256 [0x18, 0x60], fees, Nat.toU256 0xa0,
         Bytes.toU256 [0x40], Nat.toU256 0x5a6bcfda])
       (hm : n.start.state.memory.ByteEq N) (agree : ∀ hi, N.AgreeOn 0x40 hi M)
-      (lower : ClearAt ctx.recipient pool (M.wordAt (r + 0xc0)) lo W Wl)
-      (upper : ClearAt ctx.recipient pool (M.wordAt (r + 0x100)) up Wl n.start.state.world) :
+      (lower : ClearAtPrefix F ctx.recipient pool (M.wordAt (r + 0xc0)) lo W Wl)
+      (upper : ClearAtPrefix F ctx.recipient pool (M.wordAt (r + 0x100)) up Wl n.start.state.world) :
       SwapInputWalk F m G n none := by
     have hw := rfl (a := n.start.state.world)
     dsimp only [t_19ec_c25] at hs
@@ -131,20 +139,20 @@ theorem liquidity_clear_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCon
         off, len, Bytes.toU256 [0x18, 0x4e], Bytes.toU256 [0x18, 0x60], fees, Nat.toU256 0xa0,
         Bytes.toU256 [0x40], Nat.toU256 0x5a6bcfda])
       (hm : n.start.state.memory.ByteEq N) (agree : ∀ hi, N.AgreeOn 0x40 hi M) (hw : n.start.state.world = Wl)
-      (lower : ClearAt ctx.recipient pool (M.wordAt (r + 0xc0)) lo W Wl) : SwapInputWalk F m G n none := by
+      (lower : ClearAtPrefix F ctx.recipient pool (M.wordAt (r + 0xc0)) lo W Wl) : SwapInputWalk F m G n none := by
     dsimp only [t_19e5_c24] at hs
     step_spine_all
     rw [show (Nat.toU256 (r + 0xc0) + Bytes.toU256 [0x40]).toNat = r + 0x100 from toU256_off (c := 64) rfl (by omega) (by omega),
       Memory.wordAt_eq_of_agreeOn_off (i := r + 0x100) (agree (r + 0x140)) (by omega) (by omega)] at hst
     apply cpsStep_branch hs hc hst hm hw
     · intro nx keepU hs hc hst hm hw
-      exact tail hs hc hst hm agree lower ⟨fun _ => hw, fun h => absurd keepU h⟩
+      exact tail hs hc hst hm agree lower ⟨⟨fun _ => hw, fun h => absurd keepU h⟩, fun h => absurd keepU h⟩
     · intro nx clearU hs hc hst hm hw
       dsimp only [t_19f2_c24] at hs
       step_spine_all
       rw [liquidity_clear_digest (baseAt agree) upLow upHigh] at hst
       refine liquidity_clear_stores hs hc hst hm hw ?_
-      intro nx hs hc hst hm z0 z1 z2 keeps
+      intro nx hs hc hst hm site z0 z1 z2 keeps
       have hw := rfl (a := nx.start.state.world)
       refine cpsStep_jump (f := t_1a19_c168) rfl hs hc hst hm hw ?_
       intro nx hs hc hst hm hw
@@ -154,7 +162,7 @@ theorem liquidity_clear_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCon
       intro nx hs hc hst hm hw
       rw [← hw] at z0 z1 z2 keeps
       exact tail hs hc hst hm (fun hi => (liquidity_clear_scratch _ _ hi).trans (agree hi)) lower
-        ⟨fun h => absurd h clearU, fun _ => ⟨z0, z1, z2, keeps⟩⟩
+        ⟨⟨fun h => absurd h clearU, fun _ => ⟨z0, z1, z2, keeps⟩⟩, fun _ => site⟩
   dsimp only [t_19dc_c19] at hs
   step_spine_all
   rw [show (Nat.toU256 (r + 0xc0)).toNat = r + 0xc0 from U256.toNat_toU256_of_lt (by omega)] at hst
@@ -162,13 +170,13 @@ theorem liquidity_clear_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCon
   · intro nx keepL hs hc hst hm hw
     norm_stack hst
     exact upperStage hs hc hst hm (fun _ => Memory.agreeOn_of_byteEq (Memory.ByteEq.refl M)) hw
-      ⟨fun _ => rfl, fun h => absurd keepL h⟩
+      ⟨⟨fun _ => rfl, fun h => absurd keepL h⟩, fun h => absurd keepL h⟩
   · intro nx clearL hs hc hst hm hw
     dsimp only [t_1a1e_c19] at hs
     step_spine_all
     rw [liquidity_clear_digest (show M.wordAt 128 = liftBase pool from base) loLow loHigh] at hst
     refine liquidity_clear_stores hs hc hst hm hw ?_
-    intro nx hs hc hst hm z0 z1 z2 keeps
+    intro nx hs hc hst hm site z0 z1 z2 keeps
     have hw := rfl (a := nx.start.state.world)
     refine cpsStep_jump (f := t_1a45_c163) rfl hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
@@ -178,6 +186,6 @@ theorem liquidity_clear_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallCon
     intro nx hs hc hst hm hw
     norm_stack hst
     exact upperStage hs hc hst hm (fun hi => liquidity_clear_scratch _ _ hi) hw
-      ⟨fun h => absurd h clearL, fun _ => ⟨z0, z1, z2, keeps⟩⟩
+      ⟨⟨fun h => absurd h clearL, fun _ => ⟨z0, z1, z2, keeps⟩⟩, fun _ => site⟩
 
 end Blanc.Lift.UniswapV4.PoolManager

@@ -49,6 +49,7 @@ private theorem upper_net_store {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
         Nat.toU256 0xa0, Nat.toU256 r, Nat.toU256 0x5a6bcfda] →
       nx.start.state.memory.ByteEq ((M.write (r + 0x120) (gU.and mask128W).toBytes).write (r + 0x100) flipU.toBytes) →
       netU.toInt = (uP.arithmeticShiftRight 128).toInt - d.toInt → Blanc.CL.InI 128 netU.toInt →
+      LiquidityStoreSite F uS ((gU.and mask128W).or (netU <<< 128)) →
       sget nx.start.state.world ctx.recipient uS = (gU.and mask128W).or (netU <<< 128) →
       WorldKeeps ctx.recipient [uS] W nx.start.state.world →
       (0 ≤ d.toInt → ((M.wordAt (r + 0xe0)).and mask128W).toNat ≤ (liquidityCapWord (M.wordAt (r + 0x80))).toNat ∧
@@ -77,9 +78,9 @@ private theorem upper_net_store {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
   dsimp only [t_1c25_c27] at hs
   step_spine_all
   try norm_stack hst
-  refine liquidity_store (ks := [uS]) hs hc hst hm hw (List.mem_singleton_self _) ?_
-  intro nx hs hc hst hm stored keeps
-  rw [show (Bytes.toU256 [128]).toNat = 128 by decide] at stored
+  refine liquidity_store_withSite (ks := [uS]) hs hc hst hm hw (List.mem_singleton_self _) ?_
+  intro nx hs hc hst hm site stored keeps
+  rw [show (Bytes.toU256 [128]).toNat = 128 by decide] at site stored
   generalize hw : nx.start.state.world = W1 at stored keeps
   step_spine_all
   rw [signextend15_self valid] at hst
@@ -106,7 +107,7 @@ private theorem upper_net_store {F m nd : Frame.Run.Node} {G : Prop} {ctx : Call
       SwapInputWalk F m G n none := by
     rw [hN'] at hm
     rw [← hw] at stored keeps
-    exact k n netU hs hc hst hm diff fits stored keeps cap
+    exact k n netU hs hc hst hm diff fits site stored keeps cap
   apply cpsStep_branch hs hc hst hm hw
   · intro nx negative hs hc hst hm hw
     refine final ?_ hs hc hst hm hw
@@ -387,6 +388,8 @@ structure TicksWrittenAt (F nU nd : Frame.Run.Node) (pool : V4.PoolKey) (p : Mod
   outside : UpperOutsideAt pool p nU.start.state.world Wi
   netSub : netU.toInt = (V4.tickInfo nU.start.state.world pool p.tickUpper.toInt).liquidityNet - p.liquidityDelta.toInt
   netFits : Blanc.CL.InI 128 netU.toInt
+  storeSite : LiquidityStoreSite F (keccakBytes (V4.tickPre pool p.tickUpper.toInt))
+    ((grossU.and mask128W).or (netU <<< 128))
   stored : sget W2 V4.manager (keccakBytes (V4.tickPre pool p.tickUpper.toInt)) = (grossU.and mask128W).or (netU <<< 128)
   storeKeeps : WorldKeeps V4.manager [keccakBytes (V4.tickPre pool p.tickUpper.toInt)] Wi W2
   cap : 0 ≤ p.liquidityDelta.toInt →
@@ -423,6 +426,8 @@ structure TicksWrittenAtB (F nU nd : Frame.Run.Node) (pool : V4.PoolKey) (p : Mo
   outside : UpperOutsideAt pool p nU.start.state.world Wi
   netSub : netU.toInt = (V4.tickInfo nU.start.state.world pool p.tickUpper.toInt).liquidityNet - p.liquidityDelta.toInt
   netFits : Blanc.CL.InI 128 netU.toInt
+  storeSite : LiquidityStoreSite F (keccakBytes (V4.tickPre pool p.tickUpper.toInt))
+    ((grossU.and mask128W).or (netU <<< 128))
   stored : sget W2 V4.manager (keccakBytes (V4.tickPre pool p.tickUpper.toInt)) = (grossU.and mask128W).or (netU <<< 128)
   storeKeeps : WorldKeeps V4.manager [keccakBytes (V4.tickPre pool p.tickUpper.toInt)] Wi W2
   cap : 0 ≤ p.liquidityDelta.toInt →
@@ -451,7 +456,7 @@ theorem TicksWrittenAtB.toOld {F nU nd : Frame.Run.Node} {pool : V4.PoolKey} {p 
     {gross net grossU netU off len : U256} {Wi W2 W3 : World}
     (h : TicksWrittenAtB F nU nd pool p 0x1c0 gross net grossU netU off len Wi W2 W3) :
     TicksWrittenAt F nU nd pool p gross net grossU netU off len Wi W2 W3 :=
-  ⟨h.upper.toOld, h.path, h.run, h.context, h.stack, h.outside, h.netSub, h.netFits, h.stored, h.storeKeeps, h.cap,
+  ⟨h.upper.toOld, h.path, h.run, h.context, h.stack, h.outside, h.netSub, h.netFits, h.storeSite, h.stored, h.storeKeeps, h.cap,
     h.lowerFlip, h.upperFlip, h.memory, h.free, h.lowerHashed, h.upperHashed⟩
 
 /-- From the upper tick's gross result at a record base `r`, a nonzero liquidity change reaches the shared
@@ -481,7 +486,7 @@ theorem UpperTickGrossAtB.ticksWritten {F m nU : Frame.Run.Node} {r : Nat} {gros
       (hm : n.start.state.memory.ByteEq M) (hw : n.start.state.world = Wi) (outside : UpperOutsideAt key p W1 Wi) :
       SwapInputWalk F m G n none := by
     refine upper_net_store hs hc hst hm hw atU.amountFits rlo (by omega) ?_
-    intro nx netU run cx st mem netSub fits stored keeps cap
+    intro nx netU run cx st mem netSub fits site stored keeps cap
     rw [manager] at stored keeps
     refine liquidity_flips run cx st mem rfl rlo (by omega) ?_
     intro nd Wl run cx st agree lowerFlip upperFlip lowerHashed upperHashed pre _ _ _
@@ -504,7 +509,7 @@ theorem UpperTickGrossAtB.ticksWritten {F m nU : Frame.Run.Node} {r : Nat} {gros
       rw [toNat_and_mask128, toNat_and_mask128, Nat.mod_mod]
     rw [twice] at cap
     refine ⟨nd, netU, Wi, nx.start.state.world, Wl, atU, pre, run, cx, st, outside,
-      netSub, fits, stored, keeps, cap, lowerFlip, upperFlip, agree, ?_, lowerHashed, upperHashed⟩
+      netSub, fits, site, stored, keeps, cap, lowerFlip, upperFlip, agree, ?_, lowerHashed, upperHashed⟩
     rw [Memory.wordAt_eq_of_agreeOn_off agree (by omega) (by omega)]
     iterate 2 rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega))]
     exact atU.free
