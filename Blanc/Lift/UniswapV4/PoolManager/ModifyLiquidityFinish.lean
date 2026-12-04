@@ -1470,4 +1470,65 @@ private theorem modifyZero_finish_fromPrefix {s : Frame.State} {m : Memory} {G :
     (slot := slot) (pid := poolId ctx) (off := 0x164) (len := 0) (up := up) (lo := lo) (tp := 0x280)
     R walked atFeeState lower upper paid free other nonpositive off enough
 
+private theorem freshZero_returnMemory (F : Facts W ctx)
+    (zero : U256.signextend 0xf (cw ctx 0xe4) = 0)
+    (disabled : ((cw ctx 0x84).and mask160W).and 0x100 = 0) :
+    let m := freshZeroPositionMemory ctx
+    m.size = 864 ∧ m.wordAt 0x40 = 0x300 ∧
+      ctx.caller.toU256 ≠ (m.wordAt 0x120).and mask160W ∧
+      (m.wordAt 0x180).toInt ≤ 0 ∧ ((m.wordAt 0x120).and mask160W).and 0x100 = 0 := by
+  intro m
+  let entry := match (false : Bool) with
+    | false => mm27 ctx
+    | true => tickFlagsMemory W ctx
+  have selected : entry = mm27 ctx := rfl
+  have observedMemory : positionFeeEntryMemory ctx entry = m :=
+    congrArg (positionFeeEntryMemory ctx) selected
+  let observations := positionFeeMemory_facts W ctx false
+  have paid : m.size = 864 :=
+    Eq.mp (congrArg (fun memory : Memory => memory.size = 864) observedMemory) observations.1
+  have free : m.wordAt 0x40 = 0x300 :=
+    Eq.mp (congrArg (fun memory : Memory => memory.wordAt 0x40 = 0x300) observedMemory) observations.2.1
+  have hook : m.wordAt 0x120 = cw ctx 0x84 :=
+    Eq.mp (congrArg (fun memory : Memory => memory.wordAt 0x120 = cw ctx 0x84) observedMemory)
+      observations.2.2.2.1
+  have delta : m.wordAt 0x180 = cw ctx 0xe4 :=
+    Eq.mp (congrArg (fun memory : Memory => memory.wordAt 0x180 = cw ctx 0xe4) observedMemory)
+      observations.2.2.2.2.1
+  have rawZero : cw ctx 0xe4 = 0 :=
+    (Blanc.Lift.WordBits.U256.sub_eq_zero_iff'.mp F.deltaWidth).symm.trans zero
+  have other : ctx.caller.toU256 ≠ (cw ctx 0x84).and mask160W :=
+    fun eq => F.callerNotHook (Blanc.Lift.WordBits.U256.sub_eq_zero_iff'.mpr eq)
+  refine ⟨paid, free, ?_, ?_, ?_⟩
+  · exact Eq.mp (congrArg (fun word : U256 => ctx.caller.toU256 ≠ word.and mask160W) hook.symm) other
+  · exact (congrArg U256.toInt (delta.trans rawZero)).le
+  · exact Eq.mp (congrArg (fun word : U256 => (word.and mask160W).and 0x100 = 0) hook.symm) disabled
+
+/-- A fresh zero-liquidity modification posts both fee lanes and returns the two ABI words. -/
+theorem modifyZero_fresh_finish {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
+    (initial : Sh W s [] Memory.empty G 0)
+    (zero : U256.signextend 0xf (cw ctx 0xe4) = 0)
+    (disabled : ((cw ctx 0x84).and mask160W).and 0x100 = 0) (gas : 75573 ≤ G) :
+    ZeroModifyRawResult W ctx (freshZeroPositionMemory ctx) s G := by
+  let WalksToFees (m : Memory) : Prop :=
+    (sget W ctx (positionSlot (poolSlot ctx) ctx.caller (U256.signextend 2 (cw ctx 0xa4))
+      (U256.signextend 2 (cw ctx 0xc4)) (cw ctx 0x104))).and mask128W ≠ 0 →
+    Reach ⟨0, ctx, s⟩ fun t => t.pc = 0x173e ∧ t.context = ctx ∧
+      ∃ G', G ≤ G' ∧ G' ≤ G + 18000 ∧
+        Sh W t.state (freshZeroPositionStack W ctx) m G' (freshZeroPositionCharge W ctx)
+  let MemoryReady (m : Memory) : Prop :=
+    m.size = 864 ∧ m.wordAt 0x40 = 0x300 ∧
+      ctx.caller.toU256 ≠ (m.wordAt 0x120).and mask160W ∧
+      (m.wordAt 0x180).toInt ≤ 0 ∧ ((m.wordAt 0x120).and mask160W).and 0x100 = 0
+  have prefixGas : 22013 ≤ G := (show 22013 ≤ 75573 by decide).trans gas
+  have concreteWalk : WalksToFees (freshZeroPositionMemory ctx) :=
+    fun live => freshZero_toFees R F initial zero live prefixGas
+  have concreteMemory : MemoryReady (freshZeroPositionMemory ctx) := freshZero_returnMemory F zero disabled
+  generalize chosenMemory : freshZeroPositionMemory ctx = m
+  have beforeFees : WalksToFees m := Eq.mp (congrArg WalksToFees chosenMemory) concreteWalk
+  have observed : MemoryReady m := Eq.mp (congrArg MemoryReady chosenMemory) concreteMemory
+  obtain ⟨paid, free, other, nonpositive, off⟩ := observed
+  exact modifyZero_finish_fromPrefix (ctx := ctx) (W := W) (m := m)
+    (s := s) (G := G) R beforeFees paid free other nonpositive off gas
+
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
