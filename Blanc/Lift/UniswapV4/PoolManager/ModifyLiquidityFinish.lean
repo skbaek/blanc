@@ -1,4 +1,4 @@
-import Blanc.Lift.UniswapV4.PoolManager.GasModifyHead
+import Blanc.Lift.UniswapV4.PoolManager.GasModifyTicks
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityJoin
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityTail
 
@@ -1148,5 +1148,110 @@ theorem principalJoin_finish {s : Frame.State} {m : Memory} {G c : Nat}
   have spent : c + 3085 + (132 + accountDeltaGas old0 high + accountDeltaGas old1 low) =
       c + 3217 + accountDeltaGas old0 high + accountDeltaGas old1 low := by omega
   exact ⟨out, ⟨Frame.Run.append beforePosting afterPosting⟩, world, by rw [gasLeft, spent]⟩
+
+/-- The zero-delta fee-growth body reaches position fees without changing the world. -/
+theorem zeroPosition_fromInside {s : Frame.State} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
+    {base lo up salt pid tp off len : U256} (R : Req ctx)
+    (entry : Sh W s [0, 0x140, pid, tp, off, len, up, 0, lo, 0xa0, 0x1c0, 0x5a6bcfda] m G c)
+    (paid : m.size = 768) (free : m.wordAt 0x40 = 0x300)
+    (ownerWord : m.wordAt 0x1c0 = ctx.caller.toU256) (saltWord : m.wordAt 0x260 = salt)
+    (baseWord : m.wordAt 0x80 = base)
+    (live : (sget W ctx (positionSlot base ctx.caller lo up salt)).and mask128W ≠ 0)
+    (gas : c + 4746 + insideBranchReserve (insideCurrentTick W ctx base) lo up ≤ G) :
+    let slot := positionSlot base ctx.caller lo up salt
+    let scratch := insideScratch (insideScratch m base lo) base up
+    let result := positionLoadMemory (positionKeyMemory scratch ctx.caller lo up salt)
+      (positionKey ctx.caller lo up salt) base
+    let spent := c + 4746 + insideBranchReserve (insideCurrentTick W ctx base) lo up
+    (∀ t G', G ≤ G' → G' ≤ G + 16000 →
+      Sh W t (positionFeeStack (sget W ctx slot) slot up 0 pid tp off len
+        (insideWord W ctx.recipient base lo up 1) lo (insideWord W ctx.recipient base lo up 2))
+        result G' spent → Reach ⟨0x173e, ctx, t⟩ P) →
+    Reach ⟨0x165a, ctx, s⟩ P := by
+  intro slot scratch result spent k
+  let ct := insideCurrentTick W ctx base
+  let branch := insideBranchReserve ct lo up
+  let firstSpent := c + 2297
+  let positionSpent := firstSpent + branch
+  let loadedSpent := positionSpent + 2365
+  let in0 := insideWord W ctx.recipient base lo up 1
+  let in1 := insideWord W ctx.recipient base lo up 2
+  change c + 4746 + branch ≤ G at gas
+  have scratchPaid : scratch.size = 768 :=
+    insideScratch_size (insideScratch_size paid base lo) base up
+  have scratchWord (i : Nat) (outside : 64 ≤ i) : scratch.wordAt i = m.wordAt i :=
+    (insideScratch_wordAt (insideScratch m base lo) base up i outside).trans
+      (insideScratch_wordAt m base lo i outside)
+  have scratchBase : scratch.wordAt 0x80 = base :=
+    (scratchWord 0x80 (by decide)).trans baseWord
+  have reads : insideBranchReads ct lo up ≤ 6 := by
+    unfold insideBranchReads
+    split
+    · decide
+    · split <;> decide
+  have launch : firstSpent ≤ G := by
+    change c + 2297 ≤ G
+    omega
+  refine inside_to_first_branch (ctx := ctx) (P := P) (W := W) (s := s) (m := m) (G := G) (c := c)
+    (base := base) (pid := pid) (tp := tp) (off := off) (len := len) (up := up) (d := 0)
+    (lo := lo) (rp := 0x1c0) R.code R.fork entry paid baseWord launch
+    fun atBranch G1 lower1 upper1 rawBranch => ?_
+  have branchReady : Sh W atBranch [0x1acf, U256.eqCheck 0 (U256.sltCheck ct lo),
+      ct, tickSlot base up, 0, 0, 0x140, pid, tp, off, len, up, tickSlot base lo, lo, 0xa0,
+      0x1c0, 0x5a6bcfda] scratch G1 firstSpent := rawBranch
+  have branchGas : positionSpent ≤ G1 := by
+    change c + 2297 + branch ≤ G1
+    omega
+  refine inside_branch_to_position (ctx := ctx) (P := P) (W := W) (s := atBranch)
+    (m := scratch) (G := G1) (c := firstSpent) (base := base) (pid := pid) (tp := tp)
+    (off := off) (len := len) (up := up) (d := 0) (lo := lo) (rp := 0x1c0)
+    R.code R.fork branchReady scratchPaid scratchBase branchGas
+    fun atPosition G2 lower2 upper2 rawPosition => ?_
+  have positionReady : Sh W atPosition [0x1c0, 0, 0, 0x140, pid, tp, off, len, up, in0, lo,
+      0xa0, in1, 0x5a6bcfda] scratch G2 positionSpent := rawPosition
+  have upper2' : G2 ≤ G1 + 2000 * insideBranchReads ct lo up := upper2
+  have loadGas : loadedSpent ≤ G2 := by
+    change c + 2297 + branch + 2365 ≤ G2
+    omega
+  refine positionLoad_walk (ctx := ctx) (P := P) (W := W) (s := atPosition) (m := scratch)
+    (G := G2) (c := positionSpent) (up := up) (d := 0) (pid := pid) (tp := tp) (off := off)
+    (len := len) (in0 := in0) (lo := lo) (in1 := in1) (owner := ctx.caller) (base := base)
+    (salt := salt) R positionReady scratchPaid ((scratchWord 0x40 (by decide)).trans free)
+    ((scratchWord 0x1c0 (by decide)).trans ownerWord) ((scratchWord 0x260 (by decide)).trans saltWord)
+    scratchBase loadGas fun atLoaded G3 lower3 upper3 rawLoaded => ?_
+  let old := sget W ctx slot
+  have loadReady : Sh W atLoaded (positionLoadedStack old slot up 0 pid tp off len in0 lo in1)
+      result G3 loadedSpent := by
+    change Sh W atLoaded [old, mask128W, up, 0, 0, 0x140, pid, tp, off, len, slot, in0, lo, 0xa0,
+      in1, 0x5a6bcfda] result G3 loadedSpent
+    exact rawLoaded
+  have zero : (0 : U256) = 0 := rfl
+  have zeroCharge : (if (0 : U256) = 0 then 84 else 24387) = 84 := ite_eq_left zero
+  have zeroRefund : (if (0 : U256) = 0 then 0 else 24100) = 0 := ite_eq_left zero
+  have zeroWorld :
+      (if (0 : U256) = 0 then W else sstoreWorld W ctx.recipient slot
+        (positionLiquidityStoreWord old (positionLiquiditySum old 0))) = W := ite_eq_left zero
+  have updateGas : loadedSpent + (if (0 : U256) = 0 then 84 else 24387) ≤ G3 := by
+    rw [zeroCharge]
+    change c + 2297 + branch + 2365 + 84 ≤ G3
+    omega
+  refine positionUpdate_walk (ctx := ctx) (P := P) (W := W) (s := atLoaded) (m := result)
+    (G := G3) (c := loadedSpent) (slot := slot) (up := up) (d := 0) (pid := pid) (tp := tp)
+    (off := off) (len := len) (in0 := in0) (lo := lo) (in1 := in1) R loadReady
+    (show U256.signextend 0xf 0 = 0 by decide) (fun _ => live) (fun impossible => absurd zero impossible)
+    updateGas fun t G4 lower4 upper4 rawUpdated => ?_
+  have rawUpper4 : G4 ≤ G3 + 0 :=
+    Eq.mp (congrArg (fun refund : Nat => G4 ≤ G3 + refund) zeroRefund) upper4
+  have upper4' : G4 ≤ G3 := rawUpper4.trans (Nat.le_of_eq (Nat.add_zero G3))
+  have exactSpent : loadedSpent + (if (0 : U256) = 0 then 84 else 24387) = spent := by
+    rw [zeroCharge]
+    change c + 2297 + branch + 2365 + 84 = c + 4746 + branch
+    omega
+  have lower : G ≤ G4 := lower1.trans (lower2.trans (lower3.trans lower4))
+  have upper : G4 ≤ G + 16000 := by omega
+  exact k t G4 lower upper
+    ⟨rawUpdated.stack, rawUpdated.memory,
+      rawUpdated.gas.trans (congrArg (fun n : Nat => G4 - n) exactSpent),
+      exactSpent ▸ rawUpdated.le, rawUpdated.world.trans zeroWorld⟩
 
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
