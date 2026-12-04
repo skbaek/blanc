@@ -325,3 +325,230 @@ theorem liquidity_amounts_walk {F m nd : Frame.Run.Node} {G : Prop} {ctx : CallC
           amt, cast, rfl⟩)⟩)
 
 end Blanc.Lift.UniswapV4.PoolManager
+
+namespace Blanc.Lift.UniswapV4.PoolManager.GasModify
+
+open Jaune Blanc.Lift
+open Blanc.Lift.UniswapV4.PoolManager.GasUnlock (nextAt_trie jumpAt_trie)
+
+/-- Load slot0 in the current world and separate its price and signed tick. -/
+private theorem principal_readSlot0 {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {base lo up d : U256} {S : List U256}
+    {P : Frame.Running → Prop}
+    (R : Req ctx) (h : Sh W s (lo :: up :: d :: 0 :: S) m G c)
+    (paid : m.size = 864) (baseWord : m.wordAt 0x80 = base)
+    (gas : c + 2147 ≤ G) (room : S.length + 12 < 1024)
+    (k :
+      let slot0 := sget W ctx base
+      let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+      let sqrtP := slot0.and mask160W
+      ∀ t G', G ≤ G' → G' ≤ G + 2000 →
+        Sh W t (tick :: sqrtP :: lo :: up :: d :: S) m G' (c + 2147) →
+        Reach ⟨0x18c0, ctx, t⟩ P) :
+    Reach ⟨0x1898, ctx, s⟩ P := by
+  have hc := R.code
+  let slot0 := sget W ctx base
+  let sqrtP := slot0.and mask160W
+  let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+  have inside : memorySizeAfterAccess m.size 0x80 32 = m.size := by rw [paid] <;> decide
+  refine h.jumpdest hc (pc := 0x1898) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.push hc (pc := 0x1899) [0x80] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x80 (c + 4) rfl (by omega) fun _ h4 => ?_
+  refine h4.mload hc (pc := 0x189b) (nextAt_trie (by decide +kernel)) inside
+    (by omega) (by simp only [List.length_cons]; omega) base baseWord
+    (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.sload hc (pc := 0x189c) (nextAt_trie (by decide +kernel)) R.fork
+    (by omega) (by simp only [List.length_cons]; omega) (c + 2107) (by omega)
+    fun _ G' lower upper h2107 => ?_
+  refine h2107.swap hc (pc := 0x189d) 2 (S' := d :: lo :: up :: slot0 :: 0 :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 2110) (by omega) fun _ h2110 => ?_
+  refine h2110.swap hc (pc := 0x189e) 3 (S' := 0 :: lo :: up :: slot0 :: d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 2113) (by omega) fun _ h2113 => ?_
+  refine h2113.pop hc (pc := 0x189f) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 2115) (by omega) fun _ h2115 => ?_
+  refine h2115.swap hc (pc := 0x18a0) 0 (S' := up :: lo :: slot0 :: d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 2118) (by omega) fun _ h2118 => ?_
+  refine h2118.swap hc (pc := 0x18a1) 1 (S' := slot0 :: lo :: up :: d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 2121) (by omega) fun _ h2121 => ?_
+  refine h2121.push hc (pc := 0x18a2)
+    [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons]; omega)
+    mask160W (c + 2124) rfl (by omega) fun _ h2124 => ?_
+  refine h2124.dup hc (pc := 0x18b7) 1 (v := slot0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 2127) (by omega) fun _ h2127 => ?_
+  refine h2127.bin hc (pc := 0x18b8) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) sqrtP rfl
+    (c + 2130) (by omega) fun _ h2130 => ?_
+  refine h2130.swap hc (pc := 0x18b9) 0 (S' := slot0 :: sqrtP :: lo :: up :: d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 2133) (by omega) fun _ h2133 => ?_
+  refine h2133.push hc (pc := 0x18ba) [0xa0] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0xa0 (c + 2136) rfl (by omega) fun _ h2136 => ?_
+  refine h2136.shr hc (pc := 0x18bc) (nextAt_trie (by decide +kernel)) (forks_opcodes _ R.fork).2
+    (by omega) (by simp only [List.length_cons]; omega) (c + 2139) (by omega) fun _ h2139 => ?_
+  refine h2139.push hc (pc := 0x18bd) [0x02] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    2 (c + 2142) rfl (by omega) fun _ h2142 => ?_
+  exact h2142.binLow hc (pc := 0x18bf) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) tick rfl
+    (c + 2147) (by omega) fun t ready => k t G' lower upper ready
+
+private theorem principal_testLower {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {tick sqrtP lo up d : U256} {S : List U256}
+    {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s (tick :: sqrtP :: lo :: up :: d :: S) m G c)
+    (gas : c + 25 ≤ G) (room : S.length + 12 < 1024)
+    (below : ∀ t, tick.toInt < lo.toInt → Sh W t (tick :: sqrtP :: lo :: up :: d :: S) m G (c + 25) →
+      Reach ⟨0x18c8, ctx, t⟩ P)
+    (next : ∀ t, ¬ tick.toInt < lo.toInt → Sh W t (tick :: sqrtP :: lo :: up :: d :: S) m G (c + 25) →
+      Reach ⟨0x18fe, ctx, t⟩ P) :
+    Reach ⟨0x18c0, ctx, s⟩ P := by
+  refine h.dup hc (pc := 0x18c0) 2 (v := lo) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 3) (by omega) fun _ h3 => ?_
+  refine h3.dup hc (pc := 0x18c1) 1 (v := tick) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 6) (by omega) fun _ h6 => ?_
+  refine h6.bin hc (pc := 0x18c2) (op := .slt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    (U256.sltCheck tick lo) rfl (c + 9) (by omega) fun _ h9 => ?_
+  refine h9.un hc (pc := 0x18c3) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    (U256.eqCheck (U256.sltCheck tick lo) 0) rfl (c + 12) (by omega) fun _ h12 => ?_
+  refine h12.push hc (pc := 0x18c4) [0x18, 0xfe] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x18fe (c + 15) rfl (by omega) fun _ h15 => ?_
+  by_cases lt : tick.toInt < lo.toInt
+  · have zero : U256.eqCheck (U256.sltCheck tick lo) 0 = 0 :=
+      U256.eqCheck_eq_zero_iff.mpr (U256.sltCheck_ne_zero_iff.mpr lt)
+    exact (h15.snd_eq zero).jumpi_fall hc (pc := 0x18c7) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 25) (by omega) fun t h25 => below t lt h25
+  · have slt : U256.sltCheck tick lo = 0 := U256.sltCheck_eq_zero_iff.mpr lt
+    have nonzero : U256.eqCheck (U256.sltCheck tick lo) 0 ≠ 0 :=
+      U256.eqCheck_ne_zero_iff.mpr slt
+    exact h15.jumpi_taken hc (pc := 0x18c7) (jumpAt_trie (by decide +kernel)) nonzero
+      (by decide +kernel) (by omega) 0x18fe (c + 25) rfl (by omega) fun t h25 => next t lt h25
+
+private theorem principal_testUpper {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {tick sqrtP lo up d : U256} {S : List U256}
+    {P : Frame.Running → Prop}
+    (R : Req ctx) (h : Sh W s (tick :: sqrtP :: lo :: up :: d :: S) m G c)
+    (gas : c + 34 ≤ G) (room : S.length + 12 < 1024)
+    (inside : ∀ t, tick.toInt < up.toInt → Sh W t (up :: lo :: sqrtP :: d :: S) m G (c + 34) →
+      Reach ⟨0x190a, ctx, t⟩ P)
+    (above : ∀ t, ¬ tick.toInt < up.toInt → Sh W t (up :: lo :: sqrtP :: d :: S) m G (c + 34) →
+      Reach ⟨0x19a9, ctx, t⟩ P) :
+    Reach ⟨0x18fe, ctx, s⟩ P := by
+  have hc := R.code
+  refine h.jumpdest hc (pc := 0x18fe) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.swap hc (pc := 0x18ff) 2 (S' := up :: sqrtP :: lo :: tick :: d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.dup hc (pc := 0x1900) 0 (v := up) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.swap hc (pc := 0x1901) 1 (S' := sqrtP :: up :: up :: lo :: tick :: d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.swap hc (pc := 0x1902) 3 (S' := tick :: up :: up :: lo :: sqrtP :: d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 13) (by omega) fun _ h13 => ?_
+  refine h13.bin hc (pc := 0x1903) (op := .slt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    (U256.sltCheck tick up) rfl (c + 16) (by omega) fun _ h16 => ?_
+  refine h16.push0 hc (pc := 0x1904) (by decide) (nextAt_trie (by decide +kernel)) (forks_opcodes _ R.fork).1
+    (by omega) (by simp only [List.length_cons]; omega) (c + 18) (by omega) fun _ h18 => ?_
+  refine h18.bin hc (pc := 0x1905) (op := .eq) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    (U256.eqCheck 0 (U256.sltCheck tick up)) rfl (c + 21) (by omega) fun _ h21 => ?_
+  refine h21.push hc (pc := 0x1906) [0x19, 0xa9] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x19a9 (c + 24) rfl (by omega) fun _ h24 => ?_
+  by_cases lt : tick.toInt < up.toInt
+  · have zero : U256.eqCheck 0 (U256.sltCheck tick up) = 0 :=
+      U256.eqCheck_eq_zero_iff.mpr (U256.sltCheck_ne_zero_iff.mpr lt).symm
+    exact (h24.snd_eq zero).jumpi_fall hc (pc := 0x1909) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 34) (by omega) fun t h34 => inside t lt h34
+  · have slt : U256.sltCheck tick up = 0 := U256.sltCheck_eq_zero_iff.mpr lt
+    have nonzero : U256.eqCheck 0 (U256.sltCheck tick up) ≠ 0 :=
+      U256.eqCheck_ne_zero_iff.mpr slt.symm
+    exact h24.jumpi_taken hc (pc := 0x1909) (jumpAt_trie (by decide +kernel)) nonzero
+      (by decide +kernel) (by omega) 0x19a9 (c + 34) rfl (by omega) fun t h34 => above t lt h34
+
+/-- The zero and nonzero principal paths share this initial jump setup. -/
+theorem principal_deltaBranchHead {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {head lo up d : U256} {S : List U256}
+    {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s (head :: lo :: up :: d :: 0 :: S) m G c)
+    (gas : c + 17 ≤ G) (room : S.length + 12 < 1024)
+    (k : ∀ t, Sh W t (0x1898 :: U256.signextend 0xf d :: lo :: up :: d :: 0 :: S) m G (c + 17) →
+      Reach ⟨0x179d, ctx, t⟩ P) :
+    Reach ⟨0x1794, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x1794) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.pop hc (pc := 0x1795) (nextAt_trie (by decide +kernel))
+    (by omega) (c + 3) (by omega) fun _ h3 => ?_
+  refine h3.dup hc (pc := 0x1796) 2 (v := d) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 6) (by omega) fun _ h6 => ?_
+  refine h6.push hc (pc := 0x1797) [0x0f] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0xf (c + 9) rfl (by omega) fun _ h9 => ?_
+  refine h9.binLow hc (pc := 0x1799) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    (U256.signextend 0xf d) rfl (c + 14) (by omega) fun _ h14 => ?_
+  exact h14.push hc (pc := 0x179a) [0x18, 0x98] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x1898 (c + 17) rfl (by omega) k
+
+/-- Route a nonzero change by the pool's current tick. The single SLOAD
+is charged as cold in the nominal count and adjusts the budget if warm.
+The continuations receive the actual slot0-derived values in the current
+world, with exact and unchanged caller memory. -/
+theorem principal_nonzero_route {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {base head lo up d : U256} {S : List U256}
+    {P : Frame.Running → Prop}
+    (R : Req ctx) (h : Sh W s (head :: lo :: up :: d :: 0 :: S) m G c)
+    (nonzero : U256.signextend 0xf d ≠ 0)
+    (paid : m.size = 864) (baseWord : m.wordAt 0x80 = base)
+    (gas : c + 2233 ≤ G) (room : S.length + 12 < 1024)
+    (below :
+      let slot0 := sget W ctx base
+      let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+      let sqrtP := slot0.and mask160W
+      ∀ t G', G ≤ G' → G' ≤ G + 2000 → tick.toInt < lo.toInt →
+        Sh W t (tick :: sqrtP :: lo :: up :: d :: S) m G' (c + 2199) →
+        Reach ⟨0x18c8, ctx, t⟩ P)
+    (inside :
+      let slot0 := sget W ctx base
+      let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+      let sqrtP := slot0.and mask160W
+      ∀ t G', G ≤ G' → G' ≤ G + 2000 → ¬ tick.toInt < lo.toInt → tick.toInt < up.toInt →
+        Sh W t (up :: lo :: sqrtP :: d :: S) m G' (c + 2233) →
+        Reach ⟨0x190a, ctx, t⟩ P)
+    (above :
+      let slot0 := sget W ctx base
+      let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+      let sqrtP := slot0.and mask160W
+      ∀ t G', G ≤ G' → G' ≤ G + 2000 → ¬ tick.toInt < lo.toInt → ¬ tick.toInt < up.toInt →
+        Sh W t (up :: lo :: sqrtP :: d :: S) m G' (c + 2233) →
+        Reach ⟨0x19a9, ctx, t⟩ P) :
+    Reach ⟨0x1794, ctx, s⟩ P := by
+  refine principal_deltaBranchHead R.code h (by omega) room fun _ h17 => ?_
+  refine h17.jumpi_taken R.code (pc := 0x179d) (jumpAt_trie (by decide +kernel)) nonzero
+    (by decide +kernel) (by omega) 0x1898 (c + 27) rfl (by omega) fun _ h27 => ?_
+  refine principal_readSlot0 R h27 paid baseWord (by omega) room fun _ G' lower upper loaded => ?_
+  have h2174 := loaded.regas (G' := G') (c' := c + 2174) (by omega) (by omega)
+  refine principal_testLower R.code h2174 (by omega) room ?_ ?_
+  · intro t lt ready
+    exact below t G' lower upper lt
+      (ready.regas (G' := G') (c' := c + 2199) (by omega) (by omega))
+  · intro _ ge ready
+    have h2199 := ready.regas (G' := G') (c' := c + 2199) (by omega) (by omega)
+    refine principal_testUpper R h2199 (by omega) room ?_ ?_
+    · intro t lt last
+      exact inside t G' lower upper ge lt
+        (last.regas (G' := G') (c' := c + 2233) (by omega) (by omega))
+    · intro t noLt last
+      exact above t G' lower upper ge noLt
+        (last.regas (G' := G') (c' := c + 2233) (by omega) (by omega))
+
+end Blanc.Lift.UniswapV4.PoolManager.GasModify
