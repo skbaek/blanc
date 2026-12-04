@@ -1316,6 +1316,167 @@ private theorem mm27_salt (ctx : CallContext) : (mm27 ctx).wordAt 0x260 = cw ctx
   iterate 5 rw [wordAt_mstore_ne _ 0x260 _ _ (by decide)]
   exact wordAt_mstore _ 0x260 _
 
+/-- Free pointer, owner and salt in the memory of the deployed zero-delta head. -/
+theorem zero_mm27_positionWords (ctx : CallContext) :
+    (mm27 ctx).wordAt 0x40 = 0x300 ∧
+    (mm27 ctx).wordAt 0x1c0 = ctx.caller.toU256 ∧
+    (mm27 ctx).wordAt 0x260 = cw ctx 0x104 :=
+  ⟨mm27_free ctx, mm27_owner ctx, mm27_salt ctx⟩
+
+private theorem positionMemory_wordAt (m : Memory) (owner : Address) (lo up salt base : U256)
+    (i : Nat) (afterScratch : 64 ≤ i) (beforeHash : i + 32 ≤ 0x300) :
+    (positionLoadMemory (positionKeyMemory m owner lo up salt)
+      (positionKey owner lo up salt) base).wordAt i = m.wordAt i := by
+  let k1 := m.write 0x326 salt.toBytes
+  let k2 := k1.write 0x306 up.toBytes
+  let k3 := k2.write 0x303 lo.toBytes
+  let packed := positionKeyMemory m owner lo up salt
+  let l1 := packed.write 0x340 (0 : U256).toBytes
+  let l2 := l1.write 0x320 (0 : U256).toBytes
+  let l3 := l2.write 0x300 (0 : U256).toBytes
+  let l4 := l3.write 0 (positionKey owner lo up salt).toBytes
+  have packedKeeps : packed.wordAt i = m.wordAt i :=
+    (wordAt_mstore_ne k3 i 0x300 owner.toU256 (Or.inr beforeHash)).trans <|
+    (wordAt_mstore_ne k2 i 0x303 lo (Or.inr (beforeHash.trans (by decide)))).trans <|
+    (wordAt_mstore_ne k1 i 0x306 up (Or.inr (beforeHash.trans (by decide)))).trans <|
+    wordAt_mstore_ne m i 0x326 salt (Or.inr (beforeHash.trans (by decide)))
+  exact
+    (wordAt_mstore_ne l4 i 32 (base + 6) (Or.inl afterScratch)).trans <|
+    (wordAt_mstore_ne l3 i 0 (positionKey owner lo up salt)
+      (Or.inl ((show 0 + 32 ≤ 64 by decide).trans afterScratch))).trans <|
+    (wordAt_mstore_ne l2 i 0x300 0 (Or.inr beforeHash)).trans <|
+    (wordAt_mstore_ne l1 i 0x320 0 (Or.inr (beforeHash.trans (by decide)))).trans <|
+    (wordAt_mstore_ne packed i 0x340 0 (Or.inr (beforeHash.trans (by decide)))).trans
+      packedKeeps
+
+private theorem positionMemory_size {m : Memory} (paid : m.size = 768) (owner : Address)
+    (lo up salt base : U256) :
+    (positionLoadMemory (positionKeyMemory m owner lo up salt)
+      (positionKey owner lo up salt) base).size = 864 := by
+  have m1 := (size_mstore paid (by decide) 0x326 salt).trans
+    (by decide : memorySizeAfterAccess 768 0x326 32 = 864)
+  have m2 := (size_mstore m1 (by decide) 0x306 up).trans
+    (by decide : memorySizeAfterAccess 864 0x306 32 = 864)
+  have m3 := (size_mstore m2 (by decide) 0x303 lo).trans
+    (by decide : memorySizeAfterAccess 864 0x303 32 = 864)
+  have packed : (positionKeyMemory m owner lo up salt).size = 864 :=
+    (size_mstore m3 (by decide) 0x300 owner.toU256).trans
+      (by decide : memorySizeAfterAccess 864 0x300 32 = 864)
+  have m5 := (size_mstore packed (by decide) 0x340 0).trans
+    (by decide : memorySizeAfterAccess 864 0x340 32 = 864)
+  have m6 := (size_mstore m5 (by decide) 0x320 0).trans
+    (by decide : memorySizeAfterAccess 864 0x320 32 = 864)
+  have m7 := (size_mstore m6 (by decide) 0x300 0).trans
+    (by decide : memorySizeAfterAccess 864 0x300 32 = 864)
+  have m8 := (size_mstore m7 (by decide) 0 (positionKey owner lo up salt)).trans
+    (by decide : memorySizeAfterAccess 864 0 32 = 864)
+  exact (size_mstore m8 (by decide) 32 (base + 6)).trans (by decide)
+
+private theorem mm27_params_word (ctx : CallContext) (i : Nat)
+    (withinParams : 0xa0 ≤ i) (beforeOwner : i + 32 ≤ 0x1c0) :
+    (mm27 ctx).wordAt i = (mm15 ctx).wordAt i := by
+  have afterFree : 0x40 + 32 ≤ i := (show 0x40 + 32 ≤ 0xa0 by decide).trans withinParams
+  exact
+    (wordAt_mstore_ne (mm26 ctx) i 0x2e0 0 (Or.inr (beforeOwner.trans (by decide)))).trans <|
+    (wordAt_mstore_ne (mm25 ctx) i 0x2c0 0 (Or.inr (beforeOwner.trans (by decide)))).trans <|
+    (wordAt_mstore_ne (mm24 ctx) i 0x2a0 0 (Or.inr (beforeOwner.trans (by decide)))).trans <|
+    (wordAt_mstore_ne (mm23 ctx) i 0x280 0 (Or.inr (beforeOwner.trans (by decide)))).trans <|
+    (wordAt_mstore_ne (mm22 ctx) i 0x40 0x300 (Or.inl afterFree)).trans <|
+    (wordAt_mstore_ne (mm21 ctx) i 0x260 (cw ctx 0x104) (Or.inr (beforeOwner.trans (by decide)))).trans <|
+    (wordAt_mstore_ne (mm20 ctx) i 0x240 (U256.signextend 2 (cw ctx 0x64))
+      (Or.inr (beforeOwner.trans (by decide)))).trans <|
+    (wordAt_mstore_ne (mm19 ctx) i 0x220 (U256.signextend 0xf (U256.signextend 0xf (cw ctx 0xe4)))
+      (Or.inr (beforeOwner.trans (by decide)))).trans <|
+    (wordAt_mstore_ne (mm18 ctx) i 0x200 (U256.signextend 2 (cw ctx 0xc4))
+      (Or.inr (beforeOwner.trans (by decide)))).trans <|
+    (wordAt_mstore_ne (mm17 ctx) i 0x1e0 (U256.signextend 2 (cw ctx 0xa4))
+      (Or.inr (beforeOwner.trans (by decide)))).trans <|
+    (wordAt_mstore_ne (mm16 ctx) i 0x1c0 ctx.caller.toU256 (Or.inr beforeOwner)).trans <|
+    wordAt_mstore_ne (mm15 ctx) i 0x40 0x280 (Or.inl afterFree)
+
+private theorem mm15_currency_word (ctx : CallContext) (i : Nat)
+    (afterBase : 0xa0 ≤ i) (beforeFee : i + 32 ≤ 0xe0) :
+    (mm15 ctx).wordAt i = (mm4 ctx).wordAt i := by
+  have after (j : Nat) (h : j + 32 ≤ 0xa0) : j + 32 ≤ i := h.trans afterBase
+  have before (j : Nat) (h : 0xe0 ≤ j) : i + 32 ≤ j := beforeFee.trans h
+  exact
+    (wordAt_mstore_ne (mm14 ctx) i 0x80 (poolSlot ctx) (Or.inl afterBase)).trans <|
+    (wordAt_mstore_ne (mm13 ctx) i 0x20 0x6 (Or.inl (after 0x20 (by decide)))).trans <|
+    (wordAt_mstore_ne (mm12 ctx) i 0 (poolId ctx) (Or.inl (after 0 (by decide)))).trans <|
+    (wordAt_mstore_ne (mm11 ctx) i 0x1a0 (cw ctx 0x104) (Or.inr (before 0x1a0 (by decide)))).trans <|
+    (wordAt_mstore_ne (mm10 ctx) i 0x180 (cw ctx 0xe4) (Or.inr (before 0x180 (by decide)))).trans <|
+    (wordAt_mstore_ne (mm9 ctx) i 0x160 (cw ctx 0xc4) (Or.inr (before 0x160 (by decide)))).trans <|
+    (wordAt_mstore_ne (mm8 ctx) i 0x140 (cw ctx 0xa4) (Or.inr (before 0x140 (by decide)))).trans <|
+    (wordAt_mstore_ne (mm7 ctx) i 0x40 0x1c0 (Or.inl (after 0x40 (by decide)))).trans <|
+    (wordAt_mstore_ne (mm6 ctx) i 0x120 (cw ctx 0x84) (Or.inr (before 0x120 (by decide)))).trans <|
+    (wordAt_mstore_ne (mm5 ctx) i 0x100 (cw ctx 0x64) (Or.inr (before 0x100 (by decide)))).trans <|
+    wordAt_mstore_ne (mm4 ctx) i 0xe0 (cw ctx 0x44) (Or.inr beforeFee)
+
+/-- The fee-entry memory after both inside-growth reads and the position hash. -/
+def positionFeeEntryMemory (ctx : CallContext) (entry : Memory) : Memory :=
+  let base := poolSlot ctx
+  let lo := U256.signextend 2 (cw ctx 0xa4)
+  let up := U256.signextend 2 (cw ctx 0xc4)
+  let salt := cw ctx 0x104
+  let scratch := insideScratch (insideScratch entry base lo) base up
+  positionLoadMemory (positionKeyMemory scratch ctx.caller lo up salt)
+    (positionKey ctx.caller lo up salt) base
+
+private theorem positionFeeMemory_from (ctx : CallContext) (entry : Memory)
+    (paid : entry.size = 768)
+    (entryKeeps : ∀ i : Nat, 64 ≤ i → i + 32 ≤ 0x280 → entry.wordAt i = (mm27 ctx).wordAt i) :
+    let result := positionFeeEntryMemory ctx entry
+    result.size = 864 ∧ result.wordAt 0x40 = 0x300 ∧ result.wordAt 0x80 = poolSlot ctx ∧
+      result.wordAt 0x120 = cw ctx 0x84 ∧ result.wordAt 0x180 = cw ctx 0xe4 ∧
+      result.wordAt 0xa0 = cw ctx 0x4 ∧ result.wordAt 0xc0 = cw ctx 0x24 := by
+  intro result
+  let base := poolSlot ctx
+  let lo := U256.signextend 2 (cw ctx 0xa4)
+  let up := U256.signextend 2 (cw ctx 0xc4)
+  let salt := cw ctx 0x104
+  let scratch := insideScratch (insideScratch entry base lo) base up
+  have scratchPaid : scratch.size = 768 :=
+    insideScratch_size (insideScratch_size paid base lo) base up
+  have common (i : Nat) (outside : 64 ≤ i) (beforeFlags : i + 32 ≤ 0x280) :
+      result.wordAt i = (mm27 ctx).wordAt i :=
+    (positionMemory_wordAt scratch ctx.caller lo up salt base i outside
+      (beforeFlags.trans (by decide))).trans <|
+    (insideScratch_wordAt (insideScratch entry base lo) base up i outside).trans <|
+    (insideScratch_wordAt entry base lo i outside).trans <|
+    entryKeeps i outside beforeFlags
+  have param (i : Nat) (afterBase : 0xa0 ≤ i) (beforeOwner : i + 32 ≤ 0x1c0) :
+      result.wordAt i = (mm15 ctx).wordAt i :=
+    (common i ((show 64 ≤ 0xa0 by decide).trans afterBase)
+      (beforeOwner.trans (by decide))).trans (mm27_params_word ctx i afterBase beforeOwner)
+  have c0 : (mm4 ctx).wordAt 0xa0 = cw ctx 0x4 :=
+    (wordAt_mstore_ne (mm3 ctx) 0xa0 0xc0 (cw ctx 0x24) (by decide)).trans
+      (wordAt_mstore mm2 0xa0 (cw ctx 0x4))
+  have c1 : (mm4 ctx).wordAt 0xc0 = cw ctx 0x24 :=
+    wordAt_mstore (mm3 ctx) 0xc0 (cw ctx 0x24)
+  exact ⟨positionMemory_size scratchPaid ctx.caller lo up salt base,
+    (common 0x40 (by decide) (by decide)).trans (mm27_free ctx),
+    (common 0x80 (by decide) (by decide)).trans (mm27_w80 ctx),
+    (param 0x120 (by decide) (by decide)).trans (mm15_w120 ctx),
+    (param 0x180 (by decide) (by decide)).trans (mm15_w180 ctx),
+    (param 0xa0 (by decide) (by decide)).trans
+      ((mm15_currency_word ctx 0xa0 (by decide) (by decide)).trans c0),
+    (param 0xc0 (by decide) (by decide)).trans
+      ((mm15_currency_word ctx 0xc0 (by decide) (by decide)).trans c1)⟩
+
+/-- The fee-entry memory retains the pool and position arguments on both deployed paths. -/
+theorem positionFeeMemory_facts (W : World) (ctx : CallContext) (updated : Bool) :
+    let entry := match updated with
+      | false => mm27 ctx
+      | true => tickFlagsMemory W ctx
+    let result := positionFeeEntryMemory ctx entry
+    result.size = 864 ∧ result.wordAt 0x40 = 0x300 ∧ result.wordAt 0x80 = poolSlot ctx ∧
+      result.wordAt 0x120 = cw ctx 0x84 ∧ result.wordAt 0x180 = cw ctx 0xe4 ∧
+      result.wordAt 0xa0 = cw ctx 0x4 ∧ result.wordAt 0xc0 = cw ctx 0x24 := by
+  cases updated
+  · exact positionFeeMemory_from ctx (mm27 ctx) (mm27_size ctx) (fun _ _ _ => rfl)
+  · exact positionFeeMemory_from ctx (tickFlagsMemory W ctx) (tickFlagsMemory_paid W ctx).1
+      (tickFlagsMemory_wordAt W ctx)
+
 /-- A fresh deployed call reaches the fee calculation with its position liquidity step performed.
 The two successful branches either keep the existing position or update its packed liquidity
 word. Both pass the original liquidity to the fee calculation. -/
