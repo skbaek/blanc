@@ -1037,6 +1037,357 @@ private theorem selectorProbe_hit {pc spent G : Nat} {a b c d e f : UInt8}
   exact ready.jumpi_taken hc (pc := pc + 10) (jumpAt_trie branch.2)
     (U256.eqCheck_ne_zero_iff.mpr rfl) dest (by omega) _ (spent + 22) rfl rfl k
 
+/-- The three-word ABI packet passed to the deployed PoolManager take entry. -/
+def takePacket (currency recipient amount : U256) : Bytes :=
+  [0x0b, 0x0d, 0x9c, 0x09] ++ currency.toBytes ++ recipient.toBytes ++ amount.toBytes
+
+private theorem takePacket_size (currency recipient amount : U256) :
+    (takePacket currency recipient amount).length = 100 := by
+  simp only [takePacket, List.length_append, U256.length_toBytes]
+  rfl
+
+private theorem takePacket_selector (currency recipient amount : U256) :
+    Blanc.Chain.calldataSelector (takePacket currency recipient amount) = 0x0b0d9c09 := by
+  unfold Blanc.Chain.calldataSelector takePacket
+  rw [List.append_assoc, List.append_assoc, List.append_assoc,
+    List.take_append_of_le_length (by decide : 4 ≤ ([0x0b, 0x0d, 0x9c, 0x09] : Bytes).length)]
+  decide +kernel
+
+/-- The real PoolManager dispatcher enters take in 150 gas and retains
+the paid prologue memory. -/
+theorem take_dispatch {ctx : CallContext} {s : Frame.State} {W : World}
+    {G : Nat} {currency recipient amount : U256}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (packet : ctx.calldata = takePacket currency recipient amount)
+    (initial : Sh W s [] Memory.empty G 0) (gas : 150 ≤ G) :
+    Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x2ae0 ∧ r.context = ctx ∧
+      Sh W r.state [0x0b0d9c09] mem0 G 150 := by
+  have enoughData : U256.ltCheck ctx.calldata.length.toU256 4 = 0 := by
+    rw [packet, takePacket_size]
+    decide +kernel
+  have selector : Blanc.Chain.calldataSelector ctx.calldata = 0x0b0d9c09 :=
+    by rw [packet]; exact takePacket_selector currency recipient amount
+  have selectorRead : Bytes.toU256 (ctx.calldata.sliceD (0 : U256).toNat 32 0) >>>
+      (0xe0 : U256).toNat = (0x0b0d9c09 : U256) :=
+    calldataWord_shr_of_selector selector (by decide)
+  refine prologueWord hc enoughData initial (by omega) fun _ h45 => ?_
+  refine selectorFirstMiss hc fork selectorRead (by decide +kernel) h45 (by omega) fun _ h84 => ?_
+  refine selectorProbe_miss (pc := 0x24) (a := 0x01) (b := 0xff) (c := 0xc9) (d := 0xa7)
+    (e := 0x2c) (f := 0x16) (by decide +kernel) hc (by decide +kernel) h84 (by omega) fun _ h106 => ?_
+  refine selectorProbe_miss (pc := 0x2f) (a := 0x09) (b := 0x5b) (c := 0xcd) (d := 0xb6)
+    (e := 0x2b) (f := 0x6c) (by decide +kernel) hc (by decide +kernel) h106 (by omega) fun _ h128 => ?_
+  exact selectorProbe_hit (pc := 0x3a) (a := 0x0b) (b := 0x0d) (c := 0x9c) (d := 0x09)
+    (e := 0x2a) (f := 0xe0) (by decide +kernel) hc (by decide +kernel) h128 (by omega)
+    (fun _ ready => Reach.here ⟨rfl, rfl, ready⟩)
+
+/-- A fresh zero-value call carrying the take packet reaches the deployed
+dispatcher branch with the child frame's own gas grant. -/
+theorem take_callDispatch {f : Frame} {a : Address} {currency recipient amount : U256}
+    (kind : f.message.kind = .call)
+    (callee : f.message.codeAddress = some a)
+    (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
+    (hc : f.message.context.code = code)
+    (fork : f.message.context.block.fork ∈ Blanc.Chain.forks)
+    (noValue : f.message.context.value = 0)
+    (packet : f.message.context.calldata = takePacket currency recipient amount)
+    (gas : 150 ≤ f.message.gas) :
+    ∃ running, enter f = .run running ∧
+      Reach running fun r => r.pc = 0x2ae0 ∧ r.context = f.message.context ∧
+        Sh f.checkpoint.world r.state [0x0b0d9c09] mem0 f.message.gas 150 := by
+  obtain ⟨⟨pc, context, state⟩, entered, atEntry, sameContext, initial⟩ :=
+    enter_call_fresh kind noValue callee notPrecompile
+  change pc = 0 at atEntry
+  change context = f.message.context at sameContext
+  subst pc
+  subst context
+  exact ⟨_, entered, take_dispatch hc fork packet initial gas⟩
+
+private def takeAddressMask : U256 := 0xffffffffffffffffffffffffffffffffffffffff
+
+/-- The two take address arguments use the same checked instruction sequence
+with different calldata offsets. -/
+private def takeAddressDecoder (pc : Nat) (off : UInt8) : Bool :=
+  let table := getOpT 15 codeTrie.bytes
+  jumpAtD table pc .jumpdest &&
+    nextAtD table (pc + 1) (.push [off] (by change 1 ≤ 32; decide)) &&
+    nextAtD table (pc + 3) (.plain .calldataload) &&
+    nextAtD table (pc + 4) (.plain (.swap 0)) &&
+    nextAtD table (pc + 5) (.push (List.replicate 20 0xff) (by decide)) &&
+    nextAtD table (pc + 26) (.plain (.dup 2)) &&
+    nextAtD table (pc + 27) (.plain .and) &&
+    nextAtD table (pc + 28) (.plain (.dup 2)) &&
+    nextAtD table (pc + 29) (.plain .sub) &&
+    nextAtD table (pc + 30) (.push [0x03, 0x30] (by decide)) &&
+    jumpAtD table (pc + 33) .jumpi &&
+    jumpAtD table (pc + 34) .jump
+
+private theorem take_readAddress {ctx : CallContext} {s : Frame.State} {W : World}
+    {pc c G : Nat} {off : UInt8} {arg ret : U256} {S : List U256} {m : Memory}
+    {P : Frame.Running → Prop}
+    (checked : takeAddressDecoder pc off = true) (hc : ctx.code = code)
+    (h : Sh W s (ret :: S) m G c)
+    (word : Bytes.toU256 (ctx.calldata.sliceD (Bytes.toU256 [off]).toNat 32 0) = arg)
+    (canonical : U256.and arg takeAddressMask = arg) (dest : jumpdestOk code ret.toNat = true)
+    (gas : c + 46 ≤ G) (room : S.length + 5 < 1024)
+    (k : ∀ t, Sh W t (arg :: S) m G (c + 46) → Reach ⟨ret.toNat, ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  simp only [takeAddressDecoder, Bool.and_eq_true] at checked
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨entry, pushOff⟩, load⟩, swap⟩, pushMask⟩, dupArg⟩,
+    maskArg⟩, dupMasked⟩, sub⟩, pushFail⟩, check⟩, jump⟩ := checked
+  refine h.jumpdest hc (pc := pc) (jumpAt_trie entry) (by omega) (c + 1) rfl fun _ h1 => ?_
+  refine h1.push hc (pc := pc + 1) [off] (by change 1 ≤ 32; decide) (nextAt_trie pushOff)
+    (by intro h; cases h) (by omega) (by simp only [List.length_cons]; omega)
+    (Bytes.toU256 [off]) (c + 4) rfl (by omega) fun _ h4 => ?_
+  refine h4.calldataload hc (pc := pc + 3) (nextAt_trie load)
+    (by omega) (by simp only [List.length_cons]; omega) (c + 7) (by omega) fun _ h7 => ?_
+  refine (h7.top_eq word).swap hc (pc := pc + 4) 0 (S' := ret :: arg :: S) rfl
+    (nextAt_trie swap) (by omega) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.push hc (pc := pc + 5) (List.replicate 20 0xff) (by decide) (nextAt_trie pushMask)
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    takeAddressMask (c + 13) (by decide +kernel) (by omega) fun _ h13 => ?_
+  refine h13.dup hc (pc := pc + 26) 2 (v := arg) rfl (nextAt_trie dupArg)
+    (by omega) (by simp only [List.length_cons]; omega) (c + 16) (by omega) fun _ h16 => ?_
+  refine h16.bin hc (pc := pc + 27) (op := .and) rfl (nextAt_trie maskArg)
+    (by omega) (by simp only [List.length_cons]; omega) arg canonical
+    (c + 19) (by omega) fun _ h19 => ?_
+  refine h19.dup hc (pc := pc + 28) 2 (v := arg) rfl (nextAt_trie dupMasked)
+    (by omega) (by simp only [List.length_cons]; omega) (c + 22) (by omega) fun _ h22 => ?_
+  refine h22.bin hc (pc := pc + 29) (op := .sub) rfl (nextAt_trie sub)
+    (by omega) (by simp only [List.length_cons]; omega) 0 (U256.sub_self arg)
+    (c + 25) (by omega) fun _ h25 => ?_
+  refine h25.push hc (pc := pc + 30) [0x03, 0x30] (by decide) (nextAt_trie pushFail)
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x0330 (c + 28) rfl (by omega) fun _ h28 => ?_
+  refine h28.jumpi_fall hc (pc := pc + 33) (jumpAt_trie check)
+    (by omega) (c + 38) (by omega) fun _ h38 => ?_
+  exact h38.jump hc (pc := pc + 34) (jumpAt_trie jump) dest
+    (by omega) ret.toNat (c + 46) rfl (by omega) k
+
+private theorem takePacket_readWord (head suffix : Bytes) (word : U256) :
+    Bytes.toU256 ((head ++ (word.toBytes ++ suffix)).sliceD head.length 32 0) = word := by
+  have enough : 32 ≤ (word.toBytes ++ suffix).length := by
+    rw [List.length_append, U256.length_toBytes]
+    omega
+  rw [List.sliceD, List.drop_left, List.takeD_eq_take _ enough,
+    List.take_append_of_le_length (by rw [U256.length_toBytes]), ← U256.length_toBytes word,
+    List.take_length, U256.toU256_toBytes]
+
+/-- The take child decodes its two addresses and amount and passes the
+deployed unlocked-manager test. This prefix preserves the child world. -/
+theorem take_entryChecks {ctx : CallContext} {s : Frame.State} {W : World}
+    {G : Nat} {currency recipient amount : U256}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (packet : ctx.calldata = takePacket currency recipient amount)
+    (canonicalCurrency : U256.and currency 0xffffffffffffffffffffffffffffffffffffffff = currency)
+    (canonicalRecipient : U256.and recipient 0xffffffffffffffffffffffffffffffffffffffff = recipient)
+    (noValue : ctx.value = 0) (unlocked : lockFlag W ctx ≠ 0)
+    (h : Sh W s [0x0b0d9c09] mem0 G 150) (gas : 443 ≤ G) :
+    Reach ⟨0x2ae0, ctx, s⟩ fun r => r.pc = 0x2b4b ∧ r.context = ctx ∧
+      Sh W r.state [recipient, amount, currency, 0x0b0d9c09] mem0 G 443 := by
+  let selector : Bytes := [0x0b, 0x0d, 0x9c, 0x09]
+  let minusFour : U256 := 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc
+  have sizeWord : ctx.calldata.length.toU256 = 0x64 := by
+    rw [packet, takePacket_size]
+    rfl
+  have currencyWord : Bytes.toU256 (ctx.calldata.sliceD (Bytes.toU256 [0x04]).toNat 32 0) = currency := by
+    rw [packet]
+    exact takePacket_readWord selector (recipient.toBytes ++ amount.toBytes) currency
+  have recipientWord : Bytes.toU256 (ctx.calldata.sliceD (Bytes.toU256 [0x24]).toNat 32 0) = recipient := by
+    have index : (selector ++ currency.toBytes).length = (Bytes.toU256 [0x24]).toNat := by
+      rw [List.length_append, U256.length_toBytes]
+      decide +kernel
+    have read := takePacket_readWord (selector ++ currency.toBytes) amount.toBytes recipient
+    rw [index] at read
+    rw [packet]
+    simpa only [takePacket, selector, List.append_assoc] using read
+  have amountWord : Bytes.toU256 (ctx.calldata.sliceD (0x44 : U256).toNat 32 0) = amount := by
+    have index : (selector ++ currency.toBytes ++ recipient.toBytes).length = (0x44 : U256).toNat := by
+      simp only [List.length_append, U256.length_toBytes]
+      decide
+    have read := takePacket_readWord (selector ++ currency.toBytes ++ recipient.toBytes) [] amount
+    rw [index] at read
+    rw [packet]
+    simpa only [takePacket, selector, List.append_assoc, List.append_nil] using read
+  refine h.jumpdest hc (pc := 0x2ae0) (jumpAt_trie (by decide +kernel))
+    (by omega) 151 rfl fun _ h151 => ?_
+  refine h151.callvalue hc (pc := 0x2ae1) (nextAt_trie (by decide +kernel))
+    (by omega) (by decide) 153 rfl fun _ h153 => ?_
+  refine (h153.top_eq noValue).push hc (pc := 0x2ae2) [0x03, 0x30] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by decide)
+    0x0330 156 rfl rfl fun _ h156 => ?_
+  refine h156.jumpi_fall hc (pc := 0x2ae5) (jumpAt_trie (by decide +kernel))
+    (by omega) 166 rfl fun _ h166 => ?_
+  refine h166.push hc (pc := 0x2ae6) [0x60] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by decide)
+    0x60 169 rfl rfl fun _ h169 => ?_
+  refine h169.push hc (pc := 0x2ae8)
+    [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfc]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by decide)
+    minusFour 172 rfl rfl fun _ h172 => ?_
+  refine h172.calldatasize hc (pc := 0x2b09) (nextAt_trie (by decide +kernel))
+    (by omega) (by decide) 174 rfl fun _ h174 => ?_
+  refine (h174.top_eq sizeWord).bin hc (pc := 0x2b0a) (op := .add) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (by decide)
+    0x60 (by decide +kernel) 177 rfl fun _ h177 => ?_
+  refine h177.bin hc (pc := 0x2b0b) (op := .slt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by decide) 0 (by decide +kernel) 180 rfl fun _ h180 => ?_
+  refine h180.push hc (pc := 0x2b0c) [0x03, 0x30] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by decide)
+    0x0330 183 rfl rfl fun _ h183 => ?_
+  refine h183.jumpi_fall hc (pc := 0x2b0f) (jumpAt_trie (by decide +kernel))
+    (by omega) 193 rfl fun _ h193 => ?_
+  refine h193.push hc (pc := 0x2b10) [0x2b, 0x17] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by decide)
+    0x2b17 196 rfl rfl fun _ h196 => ?_
+  refine h196.push hc (pc := 0x2b13) [0x2d, 0x3f] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by decide)
+    0x2d3f 199 rfl rfl fun _ h199 => ?_
+  refine h199.jump hc (pc := 0x2b16) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x2d3f 207 rfl rfl fun _ h207 => ?_
+  refine take_readAddress (off := 0x04) (by decide +kernel) hc h207 currencyWord canonicalCurrency
+    (by decide +kernel) (by omega) (by decide) fun _ h253 => ?_
+  refine h253.jumpdest hc (pc := 0x2b17) (jumpAt_trie (by decide +kernel))
+    (by omega) 254 rfl fun _ h254 => ?_
+  refine h254.push hc (pc := 0x2b18) [0x2b, 0x1f] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    0x2b1f 257 rfl rfl fun _ h257 => ?_
+  refine h257.push hc (pc := 0x2b1b) [0x2d, 0x62] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    0x2d62 260 rfl rfl fun _ h260 => ?_
+  refine h260.jump hc (pc := 0x2b1e) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x2d62 268 rfl rfl fun _ h268 => ?_
+  refine take_readAddress (off := 0x24) (by decide +kernel) hc h268 recipientWord canonicalRecipient
+    (by decide +kernel) (by omega) (by simp only [List.length_cons, List.length_nil]; decide) fun _ h314 => ?_
+  refine h314.jumpdest hc (pc := 0x2b1f) (jumpAt_trie (by decide +kernel))
+    (by omega) 315 rfl fun _ h315 => ?_
+  refine h315.push hc (pc := 0x2b20) [0x44] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    0x44 318 rfl rfl fun _ h318 => ?_
+  refine h318.calldataload hc (pc := 0x2b22) (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 321 rfl fun _ h321 => ?_
+  refine (h321.top_eq amountWord).swap hc (pc := 0x2b23) 0
+    (S' := [recipient, amount, currency, 0x0b0d9c09]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) 324 rfl fun _ h324 => ?_
+  refine h324.push hc (pc := 0x2b24)
+    [0xc0, 0x90, 0xfc, 0x46, 0x83, 0x62, 0x4c, 0xfc, 0x38, 0x84, 0xe9, 0xd8, 0xde, 0x5e, 0xca, 0x13,
+      0x2f, 0x2d, 0x0e, 0xc0, 0x62, 0xaf, 0xf7, 0x5d, 0x43, 0xc0, 0x46, 0x5d, 0x5c, 0xee, 0xab, 0x23]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    unlockKey 327 rfl rfl fun _ h327 => ?_
+  refine h327.tload hc (pc := 0x2b45) (nextAt_trie (by decide +kernel))
+    (forks_access _ fork).1 (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    427 rfl fun _ h427 => ?_
+  refine h427.un hc (pc := 0x2b46) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0 (U256.eqCheck_eq_zero_iff.mpr unlocked) 430 rfl fun _ h430 => ?_
+  refine h430.push hc (pc := 0x2b47) [0x04, 0xd7] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide) 0x04d7 433 rfl rfl fun _ h433 => ?_
+  exact h433.jumpi_fall hc (pc := 0x2b4a) (jumpAt_trie (by decide +kernel))
+    (by omega) 443 rfl (fun _ ready => Reach.here ⟨rfl, rfl, ready⟩)
+
+/-- A valid take amount passes the int128 cast and enters the deployed
+transient accounting helper with its negated signed word. -/
+theorem take_debitEntry {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency recipient amount : U256} {G : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s [recipient, amount, currency, 0x0b0d9c09] mem0 G 443)
+    (fits : amount < (0x80000000000000000000000000000000 : U256)) (gas : 547 ≤ G) :
+    let debit := U256.signextend 0xf (0 - U256.signextend 0xf amount)
+    Reach ⟨0x2b4b, ctx, s⟩ fun r => r.pc = 0x30f0 ∧ r.context = ctx ∧
+      Sh W r.state [currency, debit, ctx.caller.toU256, 0x2b67, currency, recipient, amount,
+        0x0e2f, 0x0b0d9c09] mem0 G 547 := by
+  let limit : U256 := 0x80000000000000000000000000000000
+  let signed := U256.signextend 0xf amount
+  let debit := U256.signextend 0xf (0 - signed)
+  have push0 := (forks_opcodes _ fork).1
+  refine h.push hc (pc := 0x2b4b) [0x0e, 0x2f] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    0x0e2f 446 rfl rfl fun _ h446 => ?_
+  refine h446.swap hc (pc := 0x2b4e) 2 (S' := [currency, recipient, amount, 0x0e2f, 0x0b0d9c09]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) 449 rfl fun _ h449 => ?_
+  refine h449.push hc (pc := 0x2b4f) [0x2b, 0x67] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    0x2b67 452 rfl rfl fun _ h452 => ?_
+  refine h452.push hc (pc := 0x2b52) [0x2b, 0x5a] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    0x2b5a 455 rfl rfl fun _ h455 => ?_
+  refine h455.dup hc (pc := 0x2b55) 4 (v := amount) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 458 rfl fun _ h458 => ?_
+  refine h458.push hc (pc := 0x2b56) [0x30, 0xaa] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    0x30aa 461 rfl rfl fun _ h461 => ?_
+  refine h461.jump hc (pc := 0x2b59) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x30aa 469 rfl rfl fun _ h469 => ?_
+  refine h469.jumpdest hc (pc := 0x30aa) (jumpAt_trie (by decide +kernel))
+    (by omega) 470 rfl fun _ h470 => ?_
+  refine h470.push hc (pc := 0x30ab)
+    [0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    limit 473 rfl rfl fun _ h473 => ?_
+  refine h473.dup hc (pc := 0x30bc) 1 (v := amount) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 476 rfl fun _ h476 => ?_
+  refine h476.bin hc (pc := 0x30bd) (op := .lt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    1 (by rw [U256.ltCheck, ite_eq_left fits]) 479 rfl fun _ h479 => ?_
+  refine h479.un hc (pc := 0x30be) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0 (by decide +kernel) 482 rfl fun _ h482 => ?_
+  refine h482.push hc (pc := 0x30bf) [0x30, 0xc8] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    0x30c8 485 rfl rfl fun _ h485 => ?_
+  refine h485.jumpi_fall hc (pc := 0x30c2) (jumpAt_trie (by decide +kernel))
+    (by omega) 495 rfl fun _ h495 => ?_
+  refine h495.push hc (pc := 0x30c3) [0x0f] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    0xf 498 rfl rfl fun _ h498 => ?_
+  refine h498.binLow hc (pc := 0x30c5) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    signed rfl 503 rfl fun _ h503 => ?_
+  refine h503.swap hc (pc := 0x30c6) 0
+    (S' := [0x2b5a, signed, 0x2b67, currency, recipient, amount, 0x0e2f, 0x0b0d9c09]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) 506 rfl fun _ h506 => ?_
+  refine h506.jump hc (pc := 0x30c7) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x2b5a 514 rfl rfl fun _ h514 => ?_
+  refine h514.jumpdest hc (pc := 0x2b5a) (jumpAt_trie (by decide +kernel))
+    (by omega) 515 rfl fun _ h515 => ?_
+  refine h515.push0 hc (pc := 0x2b5b) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 517 rfl fun _ h517 => ?_
+  refine h517.bin hc (pc := 0x2b5c) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    (0 - signed) rfl 520 rfl fun _ h520 => ?_
+  refine h520.push hc (pc := 0x2b5d) [0x0f] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    0xf 523 rfl rfl fun _ h523 => ?_
+  refine h523.binLow hc (pc := 0x2b5f) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    debit rfl 528 rfl fun _ h528 => ?_
+  refine h528.caller hc (pc := 0x2b60) (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 530 rfl fun _ h530 => ?_
+  refine h530.swap hc (pc := 0x2b61) 0
+    (S' := [debit, ctx.caller.toU256, 0x2b67, currency, recipient, amount, 0x0e2f, 0x0b0d9c09]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) 533 rfl fun _ h533 => ?_
+  refine h533.dup hc (pc := 0x2b62) 3 (v := currency) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 536 rfl fun _ h536 => ?_
+  refine h536.push hc (pc := 0x2b63) [0x30, 0xf0] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+    0x30f0 539 rfl rfl fun _ h539 => ?_
+  exact h539.jump hc (pc := 0x2b66) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x30f0 547 rfl rfl (fun _ ready => Reach.here ⟨rfl, rfl, ready⟩)
+
 private theorem exttload_dispatchRows0 {ctx : CallContext} {s : Frame.State} {W : World}
     {m : Memory} {G : Nat} {P : Frame.Running → Prop}
     (hc : ctx.code = code) (h : Sh W s [0xf135baaa] m G 84) (gas : 194 ≤ G)

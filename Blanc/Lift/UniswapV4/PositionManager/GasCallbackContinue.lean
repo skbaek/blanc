@@ -2168,4 +2168,25 @@ theorem takePair_exitLoop {ctx : CallContext} {s : Frame.State} {W : World}
     (by omega) 0x1957 (c + 81) rfl (by omega) fun _ returned => ?_
   exact Reach.here ⟨rfl, rfl, returned⟩
 
+/-- After the second take returns, the deployed PositionManager exits the
+two-action callback and returns the ABI encoding of empty bytes. -/
+theorem takePair_returnAfterLoop {ctx : CallContext} {s : Frame.State} {W : World}
+    {q : U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s [0x2b5, 0x379e, 1, 1, 0x1957, 0xa4, 2, 2, 0xe4, 0x91dd7346] m G c)
+    (size : m.size = 992) (free : m.wordAt 0x40 = q)
+    (pointer : q = 0x2c0 ∨ q = 0x360) (gas : c + 408 ≤ G) :
+    ∃ out, Nonempty (Frame.Run ⟨0x2b5, ctx, s⟩
+      (.exit (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = G - (c + 408) := by
+  obtain ⟨⟨pc, actual, state⟩, ⟨loop⟩, atReturn, sameContext, ready⟩ :=
+    takePair_exitLoop hc h (by omega)
+  change pc = 0x1957 at atReturn
+  change actual = ctx at sameContext
+  subst pc
+  subst actual
+  obtain ⟨out, ⟨returned⟩, world, left⟩ :=
+    callback_returnEmpty hc fork ready size free pointer (by omega)
+  exact ⟨out, ⟨Frame.Run.append loop returned⟩, world, left⟩
+
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback

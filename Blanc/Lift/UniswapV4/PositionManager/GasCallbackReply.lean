@@ -1700,4 +1700,402 @@ theorem takePair_takeReply {ctx : CallContext} {child : Frame} {resumed : Frame.
     (by omega) ret.toNat 162 rfl rfl fun _ ready => ?_
   exact Reach.here ⟨rfl, rfl, newSize, wordAt_mstore _ _ _, ready⟩
 
+/-- The empty ABI byte string copies zero bytes at the deployed MCOPY. -/
+private theorem callbackEmptyMcopy {ctx : CallContext} {s : Frame.State}
+    {W : World} {d src : U256} {S : List U256} {m : Memory} {G c : Nat}
+    {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (enabled : ctx.block.rules.opcodes.mcopy = true)
+    (h : Sh W s (d :: src :: 0 :: S) m G c) (gas : c + 3 ≤ G)
+    (k : ∀ t, Sh W t S m G (c + 3) → Reach ⟨0x031b, ctx, t⟩ P) :
+    Reach ⟨0x031a, ctx, s⟩ P := by
+  have decoded : NextOp.At ctx.code 0x031a (.plain .mcopy) :=
+    dec_plain hc (nextAt_trie (by decide +kernel))
+  have charge (machine : Machine) : Gas.veryLow + Gas.copy * ceilDiv (0 : U256).toNat 32 +
+      machine.memoryExpansionCost [(src.toNat, (0 : U256).toNat), (d.toNat, (0 : U256).toNat)] =
+      3 := by
+    change 3 + 0 + (calculateMemoryGasCost machine.memory.size -
+      calculateMemoryGasCost machine.memory.size) = 3
+    rw [Nat.sub_self]
+  have enough : 3 ≤ s.machine.gasLeft := by rw [h.gas]; omega
+  have advance : step ⟨0x031a, ctx, s⟩ = .ok (.next 0x031b (wordPost s S 3)) := by
+    rw [step_of_next (r := ⟨0x031a, ctx, s⟩) decoded]
+    simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+      MemoryRow.step, Frame.State.liftMachine, NextOp.size, Machine.popWords, Machine.pop,
+      h.stack, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, MemoryEffect.ranges,
+      MemoryEffect.apply, charge, Machine.chargeGas, safeSub, enough, enabled, ↓reduceIte, Step.ofHalt] <;> rfl
+  refine Reach.next advance (k _ ⟨rfl, h.memory, ?_, gas, h.world⟩)
+  change s.machine.gasLeft - 3 = G - (c + 3)
+  rw [h.gas, Nat.sub_sub]
+
+/-- Allocate the empty bytes object before the Solidity ABI return encoder. -/
+private theorem callbackAllocateEmptyReturn {ctx : CallContext} {s : Frame.State} {W : World}
+    {q : U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s [0x91dd7346] m G c) (size : m.size = 992) (free : m.wordAt 0x40 = q)
+    (pointer : q = 0x2c0 ∨ q = 0x360) (gas : c + 138 ≤ G)
+    (k : ∀ t empty, empty.size = 992 → empty.wordAt 0x40 = q + 0x20 →
+      empty.wordAt q.toNat = 0 → Sh W t [q, 0x04f3, 0x91dd7346] empty G (c + 138) →
+      Reach ⟨0x04e7, ctx, t⟩ P) :
+    Reach ⟨0x1957, ctx, s⟩ P := by
+  have push0 := (forks_opcodes _ fork).1
+  let base := q + 0x20
+  let allocated := m.write 0x40 base.toBytes
+  let empty := allocated.write q.toNat (0 : U256).toBytes
+  have advance : q + U256.and (0x20 + 0x1f)
+      0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0 = base := by
+    rcases pointer with rfl | rfl <;> decide +kernel
+  have noWrap : ¬ base < q := by rcases pointer with rfl | rfl <;> decide +kernel
+  have belowLimit : ¬ base > (0xffffffffffffffff : U256) := by
+    rcases pointer with rfl | rfl <;> decide +kernel
+  have freeInside : memorySizeAfterAccess m.size 0x40 32 = m.size := by rw [size]; decide
+  have allocatedSize : allocated.size = 992 :=
+    (size_mstore size (by decide) 0x40 base).trans (by decide)
+  have qInside : memorySizeAfterAccess 992 q.toNat 32 = 992 := by
+    rcases pointer with rfl | rfl <;> decide
+  have emptySize : empty.size = 992 :=
+    (size_mstore allocatedSize (by decide) q.toNat 0).trans qInside
+  have storeEmpty : Gas.veryLow + (calculateMemoryGasCost
+      (memorySizeAfterAccesses allocated.size [(q.toNat, 32)]) -
+        calculateMemoryGasCost allocated.size) = 3 := by
+    rw [allocatedSize]
+    simp only [memorySizeAfterAccesses, qInside, Nat.sub_self]
+    rfl
+  have newFree : empty.wordAt 0x40 = base :=
+    (wordAt_mstore_ne allocated 0x40 q.toNat 0 (Or.inr (by
+      rcases pointer with rfl | rfl <;> decide))).trans (wordAt_mstore m 0x40 base)
+  refine h.jumpdest hc (pc := 0x1957) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.push hc (pc := 0x1958) [0x04, 0xf3] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x4f3 (c + 4) rfl (by omega) fun _ h4 => ?_
+  refine h4.push hc (pc := 0x195b) [0x04, 0xe7] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x4e7 (c + 7) rfl (by omega) fun _ h7 => ?_
+  refine h7.push hc (pc := 0x195e) [0x24, 0x52] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x2452 (c + 10) rfl (by omega) fun _ h10 => ?_
+  refine h10.jump hc (pc := 0x1961) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x2452 (c + 18) rfl (by omega) fun _ h18 => ?_
+  refine h18.jumpdest hc (pc := 0x2452) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 19) (by omega) fun _ h19 => ?_
+  refine h19.push hc (pc := 0x2453) [0x40] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x40 (c + 22) rfl (by omega) fun _ h22 => ?_
+  refine h22.mload hc (pc := 0x2455) (nextAt_trie (by decide +kernel)) freeInside
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) q free (c + 25) (by omega) fun _ h25 => ?_
+  refine h25.swap hc (pc := 0x2456) 0 (S' := [0x4e7, q, 0x4f3, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 28) (by omega) fun _ h28 => ?_
+  refine h28.push hc (pc := 0x2457) [0x24, 0x61] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x2461 (c + 31) rfl (by omega) fun _ h31 => ?_
+  refine h31.push hc (pc := 0x245a) [0x20] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x20 (c + 34) rfl (by omega) fun _ h34 => ?_
+  refine h34.dup hc (pc := 0x245c) 3 (v := q) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 37) (by omega) fun _ h37 => ?_
+  refine h37.push hc (pc := 0x245d) [0x06, 0xae] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x6ae (c + 40) rfl (by omega) fun _ h40 => ?_
+  refine h40.jump hc (pc := 0x2460) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x6ae (c + 48) rfl (by omega) fun _ h48 => ?_
+  refine callbackAllocate hc h48 advance noWrap belowLimit (by decide +kernel) size
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (spent := c + 121) (by omega) fun _ h121 => ?_
+  refine h121.jumpdest hc (pc := 0x2461) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 122) (by omega) fun _ h122 => ?_
+  refine h122.push0 hc (pc := 0x2462) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 124) (by omega) fun _ h124 => ?_
+  refine h124.dup hc (pc := 0x2463) 2 (v := q) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 127) (by omega) fun _ h127 => ?_
+  refine h127.mstore hc (pc := 0x2464) (nextAt_trie (by decide +kernel)) storeEmpty
+    (by omega) (c + 130) (by omega) fun _ h130 => ?_
+  refine h130.jump hc (pc := 0x2465) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x4e7 (c + 138) rfl (by omega) fun _ h138 => ?_
+  exact k _ empty emptySize newFree (wordAt_mstore _ _ _) h138
+
+/-- Write the dynamic offset and pass the empty object to the bytes encoder. -/
+private theorem callbackEncodeEmptyHead {ctx : CallContext} {s : Frame.State} {W : World}
+    {q : U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
+    (hc : ctx.code = code)
+    (h : Sh W s [q, 0x04f3, 0x91dd7346] m G (c + 138))
+    (size : m.size = 992) (newFree : m.wordAt 0x40 = q + 0x20)
+    (emptyLength : m.wordAt q.toNat = 0)
+    (pointer : q = 0x2c0 ∨ q = 0x360) (gas : c + 207 ≤ G)
+    (k : ∀ t offset, offset.size = 992 → offset.wordAt (q + 0x20).toNat = 0x20 →
+      offset.wordAt q.toNat = 0 →
+      Sh W t [q, q + 0x40, 0x0339, 0x04f3, q + 0x20, q + 0x20, 0x91dd7346]
+        offset G (c + 207) → Reach ⟨0x02e5, ctx, t⟩ P) :
+    Reach ⟨0x04e7, ctx, s⟩ P := by
+  let base := q + 0x20
+  let lengthSlot := q + 0x40
+  let offset := m.write base.toNat (0x20 : U256).toBytes
+  have newFreeInside : memorySizeAfterAccess m.size 0x40 32 = m.size := by rw [size]; decide
+  have baseInside : memorySizeAfterAccess 992 base.toNat 32 = 992 := by
+    rcases pointer with rfl | rfl <;> decide
+  have offsetSize : offset.size = 992 :=
+    (size_mstore size (by decide) base.toNat 0x20).trans baseInside
+  have storeOffset : Gas.veryLow + (calculateMemoryGasCost
+      (memorySizeAfterAccesses m.size [(base.toNat, 32)]) -
+        calculateMemoryGasCost m.size) = 3 := by
+    rw [size]
+    simp only [memorySizeAfterAccesses, baseInside, Nat.sub_self]
+    rfl
+  have bytesLength : offset.wordAt q.toNat = 0 :=
+    (wordAt_mstore_ne m q.toNat base.toNat 0x20 (Or.inr (by
+      rcases pointer with rfl | rfl <;> decide))).trans emptyLength
+  refine h.jumpdest hc (pc := 0x04e7) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 139) (by omega) fun _ h139 => ?_
+  refine h139.push hc (pc := 0x04e8) [0x40] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x40 (c + 142) rfl (by omega) fun _ h142 => ?_
+  refine h142.mload hc (pc := 0x04ea) (nextAt_trie (by decide +kernel)) newFreeInside
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) base newFree (c + 145) (by omega) fun _ h145 => ?_
+  refine h145.swap hc (pc := 0x04eb) 1 (S' := [0x4f3, q, base, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 148) (by omega) fun _ h148 => ?_
+  refine h148.dup hc (pc := 0x04ec) 2 (v := base) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 151) (by omega) fun _ h151 => ?_
+  refine h151.swap hc (pc := 0x04ed) 1 (S' := [q, 0x4f3, base, base, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 154) (by omega) fun _ h154 => ?_
+  refine h154.dup hc (pc := 0x04ee) 2 (v := base) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 157) (by omega) fun _ h157 => ?_
+  refine h157.push hc (pc := 0x04ef) [0x03, 0x28] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x328 (c + 160) rfl (by omega) fun _ h160 => ?_
+  refine h160.jump hc (pc := 0x04f2) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x328 (c + 168) rfl (by omega) fun _ h168 => ?_
+  refine h168.jumpdest hc (pc := 0x0328) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 169) (by omega) fun _ h169 => ?_
+  refine h169.swap hc (pc := 0x0329) 0 (S' := [q, base, 0x4f3, base, base, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 172) (by omega) fun _ h172 => ?_
+  refine h172.push hc (pc := 0x032a) [0x20] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x20 (c + 175) rfl (by omega) fun _ h175 => ?_
+  refine h175.push hc (pc := 0x032c) [0x03, 0x39] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x339 (c + 178) rfl (by omega) fun _ h178 => ?_
+  refine h178.swap hc (pc := 0x032f) 2 (S' := [base, 0x20, q, 0x339, 0x4f3, base, base, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 181) (by omega) fun _ h181 => ?_
+  refine h181.dup hc (pc := 0x0330) 1 (v := 0x20) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 184) (by omega) fun _ h184 => ?_
+  refine h184.dup hc (pc := 0x0331) 1 (v := base) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 187) (by omega) fun _ h187 => ?_
+  refine h187.mstore hc (pc := 0x0332) (nextAt_trie (by decide +kernel)) storeOffset
+    (by omega) (c + 190) (by omega) fun _ h190 => ?_
+  refine h190.bin hc (pc := 0x0333) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) lengthSlot (by rcases pointer with rfl | rfl <;> decide +kernel)
+    (c + 193) (by omega) fun _ h193 => ?_
+  refine h193.swap hc (pc := 0x0334) 0 (S' := [q, lengthSlot, 0x339, 0x4f3, base, base, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 196) (by omega) fun _ h196 => ?_
+  refine h196.push hc (pc := 0x0335) [0x02, 0xe5] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x2e5 (c + 199) rfl (by omega) fun _ h199 => ?_
+  refine h199.jump hc (pc := 0x0338) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x2e5 (c + 207) rfl (by omega) fun _ h207 => ?_
+  exact k _ offset offsetSize (wordAt_mstore _ _ _) bytesLength h207
+
+/-- Encode the zero length, execute the empty MCOPY and reach RETURN
+with both ABI words and the complete return window. -/
+private theorem callbackEncodeEmptyTail {ctx : CallContext} {s : Frame.State} {W : World}
+    {q : U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s [q, q + 0x40, 0x0339, 0x04f3, q + 0x20, q + 0x20, 0x91dd7346]
+      m G (c + 207)) (size : m.size = 992) (offsetWord : m.wordAt (q + 0x20).toNat = 0x20)
+    (bytesLength : m.wordAt q.toNat = 0)
+    (pointer : q = 0x2c0 ∨ q = 0x360) (gas : c + 327 ≤ G)
+    (k : ∀ t encoded, encoded.size = 992 →
+      encoded.wordAt (q + 0x20).toNat = 0x20 →
+      encoded.wordAt ((q + 0x20).toNat + 32) = 0 →
+      Sh W t [q + 0x20, 0x40, 0x91dd7346] encoded G (c + 327) →
+      Reach ⟨0x04f6, ctx, t⟩ P) :
+    Reach ⟨0x02e5, ctx, s⟩ P := by
+  have push0 := (forks_opcodes _ fork).1
+  have copyFork : ∀ f ∈ Blanc.Chain.forks, (Fork.ruleSet f).opcodes.mcopy = true := by decide +kernel
+  have copyEnabled : ctx.block.rules.opcodes.mcopy = true := copyFork _ fork
+  let base := q + 0x20
+  let lengthSlot := q + 0x40
+  let endSlot := q + 0x60
+  let length := m.write lengthSlot.toNat (0 : U256).toBytes
+  let encoded := length.write endSlot.toNat (0 : U256).toBytes
+  have bytesInside : memorySizeAfterAccess m.size q.toNat 32 = m.size := by
+    rw [size]
+    rcases pointer with rfl | rfl <;> decide
+  have lengthInside : memorySizeAfterAccess 992 lengthSlot.toNat 32 = 992 := by
+    rcases pointer with rfl | rfl <;> decide
+  have endInside : memorySizeAfterAccess 992 endSlot.toNat 32 = 992 := by
+    rcases pointer with rfl | rfl <;> decide
+  have lengthSize : length.size = 992 :=
+    (size_mstore size (by decide) lengthSlot.toNat 0).trans lengthInside
+  have encodedSize : encoded.size = 992 :=
+    (size_mstore lengthSize (by decide) endSlot.toNat 0).trans endInside
+  have storeLength : Gas.veryLow + (calculateMemoryGasCost
+      (memorySizeAfterAccesses m.size [(lengthSlot.toNat, 32)]) -
+        calculateMemoryGasCost m.size) = 3 := by
+    rw [size]
+    simp only [memorySizeAfterAccesses, lengthInside, Nat.sub_self]
+    rfl
+  have storePadding : Gas.veryLow + (calculateMemoryGasCost
+      (memorySizeAfterAccesses length.size [(endSlot.toNat, 32)]) -
+        calculateMemoryGasCost length.size) = 3 := by
+    rw [lengthSize]
+    simp only [memorySizeAfterAccesses, endInside, Nat.sub_self]
+    rfl
+  have encodedOffset : encoded.wordAt base.toNat = 0x20 :=
+    (wordAt_mstore_ne length base.toNat endSlot.toNat 0 (Or.inr (by
+      rcases pointer with rfl | rfl <;> decide))).trans
+      ((wordAt_mstore_ne m base.toNat lengthSlot.toNat 0 (Or.inr (by
+        rcases pointer with rfl | rfl <;> decide))).trans offsetWord)
+  have lengthIndex : base.toNat + 32 = lengthSlot.toNat := by
+    rcases pointer with rfl | rfl <;> decide
+  have encodedLength : encoded.wordAt (base.toNat + 32) = 0 := by
+    rw [lengthIndex]
+    exact (wordAt_mstore_ne length lengthSlot.toNat endSlot.toNat 0 (Or.inr (by
+      rcases pointer with rfl | rfl <;> decide))).trans (wordAt_mstore m lengthSlot.toNat 0)
+  refine h.jumpdest hc (pc := 0x02e5) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 208) (by omega) fun _ h208 => ?_
+  refine h208.swap hc (pc := 0x02e6) 0 (S' := [lengthSlot, q, 0x339, 0x4f3, base, base, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 211) (by omega) fun _ h211 => ?_
+  refine h211.push hc (pc := 0x02e7) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xe0] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0 (c + 214) rfl (by omega) fun _ h214 => ?_
+  refine h214.push hc (pc := 0x0308) [0x1f] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x1f (c + 217) rfl (by omega) fun _ h217 => ?_
+  refine h217.push hc (pc := 0x030a) [0x20] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x20 (c + 220) rfl (by omega) fun _ h220 => ?_
+  refine h220.dup hc (pc := 0x030c) 0 (v := 0x20) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 223) (by omega) fun _ h223 => ?_
+  refine h223.swap hc (pc := 0x030d) 4 (S' := [q, 0x20, 0x1f, 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0, lengthSlot, 0x20, 0x339, 0x4f3, base, base, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 226) (by omega) fun _ h226 => ?_
+  refine h226.dup hc (pc := 0x030e) 0 (v := q) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 229) (by omega) fun _ h229 => ?_
+  refine h229.mload hc (pc := 0x030f) (nextAt_trie (by decide +kernel)) bytesInside
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0 bytesLength (c + 232) (by omega) fun _ h232 => ?_
+  refine h232.swap hc (pc := 0x0310) 1 (S' := [0x20, q, 0, 0x1f, 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0, lengthSlot, 0x20, 0x339, 0x4f3, base, base, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 235) (by omega) fun _ h235 => ?_
+  refine h235.dup hc (pc := 0x0311) 2 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 238) (by omega) fun _ h238 => ?_
+  refine h238.swap hc (pc := 0x0312) 1 (S' := [q, 0x20, 0, 0, 0x1f, 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0, lengthSlot, 0x20, 0x339, 0x4f3, base, base, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 241) (by omega) fun _ h241 => ?_
+  refine h241.dup hc (pc := 0x0313) 2 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 244) (by omega) fun _ h244 => ?_
+  refine h244.dup hc (pc := 0x0314) 7 (v := lengthSlot) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 247) (by omega) fun _ h247 => ?_
+  refine h247.mstore hc (pc := 0x0315) (nextAt_trie (by decide +kernel)) storeLength
+    (by omega) (c + 250) (by omega) fun _ h250 => ?_
+  refine h250.bin hc (pc := 0x0316) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) base (by rcases pointer with rfl | rfl <;> decide +kernel)
+    (c + 253) (by omega) fun _ h253 => ?_
+  refine h253.dup hc (pc := 0x0317) 6 (v := 0x20) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 256) (by omega) fun _ h256 => ?_
+  refine h256.dup hc (pc := 0x0318) 6 (v := lengthSlot) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 259) (by omega) fun _ h259 => ?_
+  refine h259.bin hc (pc := 0x0319) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) endSlot (by rcases pointer with rfl | rfl <;> decide +kernel)
+    (c + 262) (by omega) fun _ h262 => ?_
+  refine callbackEmptyMcopy hc copyEnabled h262 (by omega) fun _ h265 => ?_
+  refine h265.push0 hc (pc := 0x031b) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 267) (by omega) fun _ h267 => ?_
+  refine h267.dup hc (pc := 0x031c) 5 (v := 0x20) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 270) (by omega) fun _ h270 => ?_
+  refine h270.dup hc (pc := 0x031d) 2 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 273) (by omega) fun _ h273 => ?_
+  refine h273.dup hc (pc := 0x031e) 6 (v := lengthSlot) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 276) (by omega) fun _ h276 => ?_
+  refine h276.bin hc (pc := 0x031f) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) lengthSlot (by rcases pointer with rfl | rfl <;> decide +kernel)
+    (c + 279) (by omega) fun _ h279 => ?_
+  refine h279.bin hc (pc := 0x0320) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) endSlot (by rcases pointer with rfl | rfl <;> decide +kernel)
+    (c + 282) (by omega) fun _ h282 => ?_
+  refine h282.mstore hc (pc := 0x0321) (nextAt_trie (by decide +kernel)) storePadding
+    (by omega) (c + 285) (by omega) fun _ h285 => ?_
+  refine h285.bin hc (pc := 0x0322) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x1f (by rcases pointer with rfl | rfl <;> decide +kernel)
+    (c + 288) (by omega) fun _ h288 => ?_
+  refine h288.bin hc (pc := 0x0323) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0 (by rcases pointer with rfl | rfl <;> decide +kernel)
+    (c + 291) (by omega) fun _ h291 => ?_
+  refine h291.bin hc (pc := 0x0324) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) lengthSlot (by rcases pointer with rfl | rfl <;> decide +kernel)
+    (c + 294) (by omega) fun _ h294 => ?_
+  refine h294.bin hc (pc := 0x0325) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) endSlot (by rcases pointer with rfl | rfl <;> decide +kernel)
+    (c + 297) (by omega) fun _ h297 => ?_
+  refine h297.swap hc (pc := 0x0326) 0 (S' := [0x339, endSlot, 0x4f3, base, base, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 300) (by omega) fun _ h300 => ?_
+  refine h300.jump hc (pc := 0x0327) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x339 (c + 308) rfl (by omega) fun _ h308 => ?_
+  refine h308.jumpdest hc (pc := 0x0339) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 309) (by omega) fun _ h309 => ?_
+  refine h309.swap hc (pc := 0x033a) 0 (S' := [0x4f3, endSlot, base, base, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 312) (by omega) fun _ h312 => ?_
+  refine h312.jump hc (pc := 0x033b) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x4f3 (c + 320) rfl (by omega) fun _ h320 => ?_
+  refine h320.jumpdest hc (pc := 0x04f3) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 321) (by omega) fun _ h321 => ?_
+  refine h321.bin hc (pc := 0x04f4) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x40 (by rcases pointer with rfl | rfl <;> decide +kernel)
+    (c + 324) (by omega) fun _ h324 => ?_
+  refine h324.swap hc (pc := 0x04f5) 0 (S' := [base, 0x40, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 327) (by omega) fun _ h327 => ?_
+  exact k _ encoded encodedSize encodedOffset encodedLength h327
+
+/-- The two-action callback returns the 64-byte ABI encoding of empty bytes
+from the deployed RETURN. The caller uses 327 gas after leaving the action loop. -/
+theorem callback_returnEmpty {ctx : CallContext} {s : Frame.State} {W : World}
+    {q : U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s [0x91dd7346] m G c) (size : m.size = 992) (free : m.wordAt 0x40 = q)
+    (pointer : q = 0x2c0 ∨ q = 0x360) (gas : c + 327 ≤ G) :
+    ∃ out, Nonempty (Frame.Run ⟨0x1957, ctx, s⟩
+      (.exit (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = G - (c + 327) := by
+  let base := q + 0x20
+  have walk : Reach ⟨0x1957, ctx, s⟩ fun r => r.pc = 0x04f6 ∧ r.context = ctx ∧
+      ∃ encoded, encoded.size = 992 ∧ encoded.wordAt base.toNat = 0x20 ∧
+        encoded.wordAt (base.toNat + 32) = 0 ∧
+        Sh W r.state [base, 0x40, 0x91dd7346] encoded G (c + 327) :=
+    by
+      refine callbackAllocateEmptyReturn hc fork h size free pointer (by omega)
+        fun _ _ paid newFree len allocated => ?_
+      refine callbackEncodeEmptyHead hc allocated paid newFree len pointer (by omega)
+        fun _ _ paid offset len head => ?_
+      exact callbackEncodeEmptyTail hc fork head paid offset len pointer gas
+        (fun _ encoded paid offset len ready => Reach.here ⟨rfl, rfl, encoded, paid, offset, len, ready⟩)
+  obtain ⟨⟨pc, actual, state⟩, ⟨path⟩, atReturn, sameContext, encoded, paid, offset, len, ready⟩ := walk
+  change pc = 0x04f6 at atReturn
+  change actual = ctx at sameContext
+  subst pc
+  subst actual
+  let out := wordPost state [0x91dd7346] 0
+  have decoded : HaltOp.At ctx.code 0x04f6 .return_ := by
+    rw [HaltOp.At, hc, ← getOpT_eq codeTrie]
+    rfl
+  have inside : memorySizeAfterAccess state.machine.memory.size base.toNat 64 =
+      state.machine.memory.size := by
+    rw [ready.memory, paid]
+    rcases pointer with rfl | rfl <;> decide
+  have ext : (state.machine.memory.read base.toNat 64).2 = state.machine.memory :=
+    Memory.extend_eq_self inside
+  have readBytes : (state.machine.memory.read base.toNat 64).1 =
+      (0x20 : U256).toBytes ++ (0 : U256).toBytes := by
+    rw [ready.memory, show (64 : Nat) = 32 + 32 by decide, Memory.read_append,
+      Memory.read_wordAt_bytes, Memory.read_wordAt_bytes, offset, len]
+  have noCharge : calculateMemoryGasCost
+      (memorySizeAfterAccesses state.machine.memory.size [(base.toNat, 64)]) -
+      calculateMemoryGasCost state.machine.memory.size = 0 := by
+    simp only [memorySizeAfterAccesses, inside, Nat.sub_self]
+  have halted : step ⟨0x04f6, ctx, state⟩ =
+      .ok (.exit (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out)) := by
+    have stack : state.machine.stack = [base, 0x40, 0x91dd7346] := ready.stack
+    have width : (0x40 : U256).toNat = 64 := rfl
+    rw [step_of_halt (r := ⟨0x04f6, ctx, state⟩) decoded]
+    simp only [HaltOp.step, Frame.Exit.catchHalt, Frame.State.popToNat, Frame.State.liftMachineValue,
+      Frame.State.liftMachine, Frame.State.chargeGas, Machine.popToNat, Machine.pop, stack,
+      Frame.State.withMachine, Machine.memoryExpansionCost, width, noCharge,
+      Machine.chargeGas, safeSub, Nat.zero_le, Nat.sub_zero, bind, Except.bind, pure, Except.pure,
+      Machine.readMemory, readBytes, ext, Except.map, wordPost, out, ↓reduceIte]
+  exact ⟨out, ⟨Frame.Run.append path (.halt halted)⟩, ready.world, (Nat.sub_zero _).trans ready.gas⟩
+
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback
