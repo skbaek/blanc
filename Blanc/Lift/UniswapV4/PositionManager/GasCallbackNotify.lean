@@ -162,6 +162,7 @@ theorem subscriber_call {ctx : CallContext} {s : Frame.State} {W : World}
     (payload : (m.read 0x2a0 100).1 = input)
     (gas : c + 5257 ≤ G) (width : G + 2500 < 2 ^ 256) (room : S.length + 10 < 1024) :
     Reach ⟨0x334b, ctx, s⟩ fun r => r.pc = 0x3361 ∧ r.context = ctx ∧ r.state.world = W ∧
+      r.state.machine.memory = m ∧
       ∃ available charge, G - (c + 2657) ≤ available ∧ available ≤ G + 2500 - (c + 2657) ∧
         charge ≤ 2600 ∧ r.state.machine.gasLeft = available ∧
         step r = .ok (.spawn (subscriberChild ctx W r.state callee S input available charge)
@@ -177,7 +178,7 @@ theorem subscriber_call {ctx : CallContext} {s : Frame.State} {W : World}
     (by omega) (by omega)
   change Array.sliceD m.data (0x2a0 : U256).toNat (100 : U256).toNat 0 = input at payload
   rw [payload] at spawn
-  exact ⟨rfl, rfl, ready.world, G' - (c + 2657), charge, by omega, by omega, bounded,
+  exact ⟨rfl, rfl, ready.world, ready.memory, G' - (c + 2657), charge, by omega, by omega, bounded,
     ready.gas, spawn⟩
 
 /-- A successful subscriber result follows the deployed success branch and
@@ -291,6 +292,7 @@ theorem modifyChild_reply64_notifyCall {ctx : CallContext} {s returnedState : Fr
     let input := [0xd8, 0x86, 0x5c, 0x27] ++ v.t.toBytes ++ (0x0 - v.x).toBytes ++ second.toBytes
     Reach ⟨0x5792, ctx, returnedState⟩ fun r =>
       r.pc = 0x3361 ∧ r.context = ctx ∧ r.state.world = afterWorld ∧
+        r.state.machine.memory.size = 992 ∧ r.state.machine.memory.wordAt 0x40 = 0x320 ∧
         ∃ available charge, G - 5362 ≤ available ∧ available ≤ G + 4500 - 5362 ∧
           charge ≤ 2600 ∧ r.state.machine.gasLeft = available ∧
           step r = .ok (.spawn
@@ -320,7 +322,7 @@ theorem modifyChild_reply64_notifyCall {ctx : CallContext} {s returnedState : Fr
   refine (subscriber_call (callee := callee) (S := 0x2b5 :: 0x4a73 :: second :: first ::
     (callRest v).drop 5) (m := prepared) R.code R.fork ready present ordinary depth
     preparedSize lengthWord bytes (by omega) (by omega) (by change 28 < 1024; decide)).mono ?_
-  rintro r ⟨callPC, callContext, world, available, charge, low, high, charged, left, spawn⟩
+  rintro r ⟨callPC, callContext, world, memory, available, charge, low, high, charged, left, spawn⟩
   change G ≤ G' at lower
   change G' ≤ G + 2000 at upper
   change G' - 5362 ≤ available at low
@@ -329,7 +331,11 @@ theorem modifyChild_reply64_notifyCall {ctx : CallContext} {s returnedState : Fr
   have ceiling : G' + 2500 ≤ G + 4500 := by
     simpa only [Nat.add_assoc] using Nat.add_le_add_right upper 2500
   have budgetHigh : available ≤ G + 4500 - 5362 := high.trans (Nat.sub_le_sub_right ceiling 5362)
-  exact ⟨callPC, callContext, world, available, charge, budgetLow, budgetHigh, charged, left, spawn⟩
+  have paid : r.state.machine.memory.size = 992 :=
+    (congrArg Memory.size memory).trans preparedSize
+  have free : r.state.machine.memory.wordAt 0x40 = 0x320 :=
+    (congrArg (fun mem : Memory => mem.wordAt 0x40) memory).trans (wordAt_mstore _ _ _)
+  exact ⟨callPC, callContext, world, paid, free, available, charge, budgetLow, budgetHigh, charged, left, spawn⟩
 
 /-- The deployed code check reverts with its four-byte error selector when
 the subscriber's code-size word is zero. Account access is priced cold in

@@ -332,6 +332,194 @@ theorem modifyChild_reply64_noSubscriberNextAction {ctx : CallContext} {s return
   exact packed_zeroMinima (S := (callRest v).drop 11) R.code opcodes.1 opcodes.2
     (checked.top_eq stackValue) upperOK lowerOK gas (by change 22 < 1024; decide)
 
+
+private theorem modifyChild_resumeSuccess {ctx : CallContext} {state : Frame.State}
+    {before after : World} {v : Vals} {L acc childGas : Nat} {output : Bytes}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail} (R : Req ctx v) :
+    ∃ resumed, resumeCaller ctx.block.rules (modifyChild ctx before state v L acc)
+      ⟨.call 0x240 64, false⟩ (.ok (.success output childGas meter after sub trail)) =
+        .ok resumed := by
+  let child := modifyChild ctx before state v L acc
+  let pending : Pending := ⟨.call 0x240 64, false⟩
+  let result : Frame.Result := .success output childGas meter after sub trail
+  have noStateGas : ctx.block.rules.stateGas = none := (forks_gas _ R.fork).2
+  have room : child.checkpoint.machine.stack.length < 1024 := by
+    change 19 < 1024
+    decide
+  have resumed := resume_success ctx.block.rules pending child.checkpoint output childGas
+    meter after sub trail room (by rw [noStateGas]; intro impossible; cases impossible)
+  refine ⟨resumedState ctx.block.rules pending child.checkpoint result, ?_⟩
+  change resumeCaller ctx.block.rules child pending (.ok result) = .ok _
+  simp only [resumeCaller, show resume ctx.block.rules pending child.checkpoint result = _ from resumed]
+  rfl
+
+/-- The actual unnotified modification child and its successful settlement
+lead to the TAKE_PAIR decoder with the returned world, paid memory and
+841 caller gas spent since resumption. -/
+theorem callback_unnotifiedToTakePair {r : Frame.Running} {v : Vals}
+    {before after : World} {L acc childGas : Nat} {output : Bytes}
+    {modifyRunning : Frame.Running} {modifyRaw : Frame.Exit}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    {packed : U256}
+    (R : Req r.context v) (paid : r.state.memory.size = 992) (reply : output.length = 64)
+    (flag : U256.and 0xff v.info = 0)
+    (upperFits :
+      let diff := U256.arithmeticShiftRight (Bytes.toU256 (output.take 32)) 128 -
+        U256.arithmeticShiftRight (Bytes.toU256 (output.drop 32)) 128
+      U256.signextend 0xf diff = diff)
+    (lowerFits :
+      let diff := U256.signextend 0xf (Bytes.toU256 (output.take 32)) -
+        U256.signextend 0xf (Bytes.toU256 (output.drop 32))
+      U256.signextend 0xf diff = diff)
+    (packed_eq :
+      let first := Bytes.toU256 (output.take 32)
+      let second := Bytes.toU256 (output.drop 32)
+      packed = U256.or
+        ((U256.arithmeticShiftRight first 128 - U256.arithmeticShiftRight second 128) <<< (128 : Nat))
+        (U256.and laneMask (U256.signextend 0xf first - U256.signextend 0xf second)))
+    (upperOK : U256.sltCheck (U256.signextend 0xf (U256.arithmeticShiftRight packed 128)) 0 = 0)
+    (lowerOK : U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0)
+    (spawn : step r = .ok (.spawn (modifyChild r.context before r.state v L acc)
+      ⟨.call 0x240 64, false⟩ 0x5792))
+    (entered : enter (modifyChild r.context before r.state v L acc) = .run modifyRunning)
+    (run : Frame.Run modifyRunning (.exit (.ok modifyRaw)))
+    (settled : settle (modifyChild r.context before r.state v L acc) modifyRaw =
+      .ok (.success output childGas meter after sub trail))
+    (gas : 841 ≤ (modifyChild r.context before r.state v L acc).checkpoint.gasLeft + childGas) :
+    let m := (r.state.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes
+    let G := (modifyChild r.context before r.state v L acc).checkpoint.gasLeft + childGas
+    Reach r fun q => q.pc = 0x379e ∧ q.context = r.context ∧ m.size = 992 ∧
+      m.wordAt 0x40 = 0x280 ∧ Sh after q.state ((callRest v).drop 11) m G 841 := by
+  dsimp only
+  obtain ⟨resumed, restart⟩ := modifyChild_resumeSuccess (before := before) (after := after)
+    (state := r.state) (L := L) (acc := acc) (output := output) (childGas := childGas)
+    (meter := meter) (sub := sub) (trail := trail) R
+  obtain ⟨q, ⟨path⟩, atDecode, sameContext, ready⟩ :=
+    modifyChild_reply64_noSubscriberNextAction R paid reply restart flag upperFits lowerFits
+      packed_eq upperOK lowerOK gas
+  have replyPaid : (r.state.memory.write 0x240 output).size = 992 :=
+    size_write_of_inside paid (by decide) 0x240 output (by rw [reply]; decide)
+  have memoryPaid : ((r.state.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes).size = 992 :=
+    (size_mstore replyPaid (by decide) 0x40 0x280).trans (by decide)
+  exact ⟨q, followSettledCall spawn entered run settled restart path, atDecode, sameContext,
+    memoryPaid, wordAt_mstore _ _ _, ready⟩
+
+/-- The notified first action follows both actual successful child runs to the
+second-action entry. The subscriber's settled result provides the world and
+gas at that boundary, and its zero-sized output window preserves caller memory.
+The requested continuation budget is checked against the actual refund. -/
+theorem callback_notifiedToTakePair {r : Frame.Running} {v : Vals}
+    {before after : World} {L acc childGas : Nat} {output : Bytes}
+    {modifyRunning : Frame.Running} {modifyRaw : Frame.Exit}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    {packed : U256} {subscriberPost : World → Prop} {continuationGas : Nat}
+    (R : Req r.context v) (paid : r.state.memory.size = 992) (reply : output.length = 64)
+    (flag : U256.and 0xff v.info ≠ 0)
+    (present : (after.state.get (subscriberWord after r.context v.t).toAddress).code.size.toU256 ≠ 0)
+    (ordinary : getDelegatedCodeAddress
+      (after.state.get (subscriberWord after r.context v.t).toAddress).code = none)
+    (depth : r.context.depthLeft ≠ 0)
+    (upperFits :
+      let diff := U256.arithmeticShiftRight (Bytes.toU256 (output.take 32)) 128 -
+        U256.arithmeticShiftRight (Bytes.toU256 (output.drop 32)) 128
+      U256.signextend 0xf diff = diff)
+    (lowerFits :
+      let diff := U256.signextend 0xf (Bytes.toU256 (output.take 32)) -
+        U256.signextend 0xf (Bytes.toU256 (output.drop 32))
+      U256.signextend 0xf diff = diff)
+    (packed_eq :
+      let first := Bytes.toU256 (output.take 32)
+      let second := Bytes.toU256 (output.drop 32)
+      packed = U256.or
+        ((U256.arithmeticShiftRight first 128 - U256.arithmeticShiftRight second 128) <<< (128 : Nat))
+        (U256.and laneMask (U256.signextend 0xf first - U256.signextend 0xf second)))
+    (upperOK : U256.sltCheck (U256.signextend 0xf (U256.arithmeticShiftRight packed 128)) 0 = 0)
+    (lowerOK : U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0)
+    (spawn : step r = .ok (.spawn (modifyChild r.context before r.state v L acc)
+      ⟨.call 0x240 64, false⟩ 0x5792))
+    (entered : enter (modifyChild r.context before r.state v L acc) = .run modifyRunning)
+    (run : Frame.Run modifyRunning (.exit (.ok modifyRaw)))
+    (settled : settle (modifyChild r.context before r.state v L acc) modifyRaw =
+      .ok (.success output childGas meter after sub trail))
+    (gas : 7962 ≤ (modifyChild r.context before r.state v L acc).checkpoint.gasLeft + childGas)
+    (width : (modifyChild r.context before r.state v L acc).checkpoint.gasLeft + childGas + 4500 < 2 ^ 256)
+    (subscriberSuccess : ∀ site child, Nonempty (Frame.Run.Prefix r site) →
+      site.pc = 0x3361 → step site = .ok (.spawn child ⟨.call 0 0, false⟩ 0x3362) →
+      ∃ running raw reply refund stateGas W substate touches,
+        enter child = .run running ∧ Nonempty (Frame.Run running (.exit (.ok raw))) ∧
+        settle child raw = .ok (.success reply refund stateGas W substate touches) ∧
+        subscriberPost W ∧ 559 + continuationGas ≤ child.checkpoint.gasLeft + refund) :
+    Reach r fun site => site.pc = 0x379e ∧ site.context = r.context ∧
+      ∃ W m G, subscriberPost W ∧ m.size = 992 ∧ m.wordAt 0x40 = (0x320 : Nat).toU256 ∧
+        559 + continuationGas ≤ G ∧ G < 2 ^ 256 ∧
+        Sh W site.state ((callRest v).drop 11) m G 559 := by
+  let modify := modifyChild r.context before r.state v L acc
+  let G := modify.checkpoint.gasLeft + childGas
+  let first := Bytes.toU256 (output.take 32)
+  let second := Bytes.toU256 (output.drop 32)
+  let callee := subscriberWord after r.context v.t
+  let input := [0xd8, 0x86, 0x5c, 0x27] ++ v.t.toBytes ++ (0x0 - v.x).toBytes ++ second.toBytes
+  let tail := 0x2b5 :: 0x4a73 :: second :: first :: (callRest v).drop 5
+  obtain ⟨resumed, restart⟩ := modifyChild_resumeSuccess
+    (state := r.state) (before := before) (after := after) (L := L) (acc := acc)
+    (output := output) (childGas := childGas) (meter := meter) (sub := sub) (trail := trail) R
+  obtain ⟨⟨pc, actual, state⟩, ⟨notifyPath⟩, atNotify, sameContext, _, notifyPaid, free,
+      available, charge, _, high, _, left, notifySpawn⟩ :=
+    modifyChild_reply64_notifyCall R paid reply restart flag present ordinary depth gas width
+  change pc = 0x3361 at atNotify
+  change actual = r.context at sameContext
+  subst pc
+  subst actual
+  let child := subscriberChild r.context after state callee tail input available charge
+  have actualSpawn : step ⟨0x3361, r.context, state⟩ = .ok (.spawn child ⟨.call 0 0, false⟩ 0x3362) :=
+    notifySpawn
+  obtain ⟨path⟩ := followSettledCall spawn entered run settled restart notifyPath
+  obtain ⟨running, raw, bytes, refund, stateGas, W, substate, touches, childEntered, ⟨childRun⟩,
+      childSettled, post, enough⟩ := subscriberSuccess _ child ⟨path⟩ rfl actualSpawn
+  have memory : child.checkpoint.memory = state.machine.memory := by
+    change state.machine.memory.extends [(0x2a0, 100), (0, 0)] = state.machine.memory
+    generalize state.machine.memory = m at notifyPaid ⊢
+    cases m with
+    | mk data size wf =>
+      change size = 992 at notifyPaid
+      subst size
+      have inside : memorySizeAfterAccesses 992 [(0x2a0, 100), (0, 0)] = 992 := by decide
+      simp only [Memory.extends, inside]
+  have reserve : child.checkpoint.gasLeft = (available - charge) / 64 := by
+    change state.machine.gasLeft - (except64th (available - charge) + charge) = _
+    rw [left]
+    unfold except64th
+    omega
+  have refunded : refund ≤ except64th (available - charge) := by
+    have accounted := settle_gasLe childRun.settledGasLe childSettled
+    rw [enter_run_gasMeasure childEntered] at accounted
+    change refund + stateGas.spilled + stateGas.committedSpill ≤
+      except64th (available - charge) at accounted
+    omega
+  have budgetWidth : child.checkpoint.gasLeft + refund < 2 ^ 256 := by
+    change available ≤ G + 4500 - 5362 at high
+    change G + 4500 < 2 ^ 256 at width
+    rw [reserve]
+    unfold except64th at refunded
+    omega
+  have suffixGas : 559 ≤ child.checkpoint.gasLeft + refund := by omega
+  obtain ⟨next, subscriberRestart, _, _⟩ := resumeCallSuccessNoCopy
+    (ctx := r.context) (child := child) (offset := 0) (S := 0x5a6a :: callee :: tail)
+    (output := bytes) (returnedGas := refund) (W := W) (meter := stateGas) (sub := substate)
+    (trail := touches) R.fork rfl (by change 20 < 1024; decide)
+  obtain ⟨⟨pc, actual, nextState⟩, ⟨suffix⟩, atTake, sameTakeContext, ready⟩ :=
+    subscriberChild_toNextAction (S := (callRest v).drop 11) (packed := packed)
+      R.code R.fork subscriberRestart upperFits lowerFits packed_eq upperOK lowerOK suffixGas (by change 22 < 1024; decide)
+  change pc = 0x379e at atTake
+  change actual = r.context at sameTakeContext
+  subst pc
+  subst actual
+  obtain ⟨afterNotify⟩ :=
+    followSettledCall actualSpawn childEntered childRun childSettled subscriberRestart suffix
+  exact ⟨⟨0x379e, r.context, nextState⟩, ⟨Frame.Run.append path afterNotify⟩, rfl, rfl,
+    W, state.machine.memory, child.checkpoint.gasLeft + refund, post, notifyPaid, free,
+    enough, budgetWidth, ready.mem_eq memory⟩
+
 private def takePairWord (ctx : CallContext) (offset : Nat) : U256 :=
   Bytes.toU256 (ctx.calldata.sliceD offset 32 0)
 
@@ -2595,5 +2783,46 @@ theorem takePair_decodeAndReturn {ctx : CallContext} {s : Frame.State} {W : Worl
       (fun site child ⟨beforeCall⟩ atCall spawn stack =>
         transfer1 site child ⟨Frame.Run.append decode beforeCall⟩ atCall spawn stack)
   exact ⟨out, ⟨Frame.Run.append decode run⟩, post⟩
+
+/-- From a callback prefix ending at the deployed second action, decode
+TAKE_PAIR and run it through the ABI return. The transfer premises refer
+to the actual calls in the original callback execution. -/
+theorem takePair_finishFromPrefix {r : Frame.Running} {W : World} {v : Vals}
+    {m : Memory} {G c p : Nat} {postWorld : World → Prop}
+    (R : Req r.context v)
+    (reached : Reach r fun q => q.pc = 0x379e ∧ q.context = r.context ∧
+      Sh W q.state ((callRest v).drop 11) m G c)
+    (notStatic : r.context.isStatic = false) (depth : 2 ≤ r.context.depthLeft)
+    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
+    (pointer : p = 0x280 ∨ p = 0x320) (gas : c + 650 + 2890093 ≤ G) (width : G < 2 ^ 256) :
+    let ctx := r.context
+    let currency0 := takePairWord ctx 0x224
+    let currency1 := takePairWord ctx 0x244
+    let selected := takePairRecipient ctx W (takePairWord ctx 0x264)
+    TakePairStage ctx W currency0 selected →
+    (takePairCredit ctx W currency0 = 0 → TakePairStage ctx W currency1 selected) →
+    (∀ W', TakePairStage ctx W' currency1 selected →
+      takePairCredit ctx W' currency1 = 0 → postWorld W') →
+    (∀ site child, Nonempty (Frame.Run.Prefix r site) →
+      site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call (p + 32) 0, false⟩ 0x3f52) →
+      child.checkpoint.stack[1]? = some 0x413e →
+      TakePairTransfer child (recipientTag currency0) (fun W' => TakePairStage ctx W' currency1 selected)) →
+    (∀ site child, Nonempty (Frame.Run.Prefix r site) →
+      site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call (p + 64) 0, false⟩ 0x3f52) →
+      child.checkpoint.stack[1]? = some 0x2b5 →
+      TakePairTransfer child (recipientTag currency1) postWorld) →
+    ∃ out, Nonempty (Frame.Run r
+      (.exit (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out)))) ∧ postWorld out.world := by
+  intro ctx currency0 currency1 selected stage0 skip0 skip1 transfer0 transfer1
+  obtain ⟨⟨pc, actual, state⟩, ⟨pre⟩, atTake, sameContext, ready⟩ := reached
+  change pc = 0x379e at atTake
+  change actual = r.context at sameContext
+  subst pc
+  subst actual
+  obtain ⟨out, ⟨tail⟩, post⟩ := takePair_decodeAndReturn (postWorld := postWorld)
+    R ready notStatic depth size free pointer gas width stage0 skip0 skip1
+    (fun site child ⟨path⟩ => transfer0 site child ⟨Frame.Run.append pre path⟩)
+    (fun site child ⟨path⟩ => transfer1 site child ⟨Frame.Run.append pre path⟩)
+  exact ⟨out, ⟨Frame.Run.append pre tail⟩, post⟩
 
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback
