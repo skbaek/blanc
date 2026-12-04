@@ -9,7 +9,7 @@ open Jaune Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall (nextAt_trie jumpAt_trie)
 
 /-- One caller instruction that only changes the stack and gas preserves the actual reply. -/
-private theorem replyWordStep {ctx : CallContext} {s : Frame.State} {W : World}
+theorem replyWordStep {ctx : CallContext} {s : Frame.State} {W : World}
     {before post : List U256} {m : Memory} {G used cost spent pc nextPc : Nat}
     {output : Bytes} {P : Frame.Running → Prop}
     (h : Sh W s before m G used) (reply : s.machine.returnData = output)
