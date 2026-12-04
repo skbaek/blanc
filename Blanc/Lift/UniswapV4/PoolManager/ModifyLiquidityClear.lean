@@ -564,4 +564,26 @@ theorem clearTicks_walk {ctx : CallContext} {s : Frame.State} {W : World}
     (by omega) 0x1794 (c + lowerCost + upperCost + 15) rfl (by omega) fun t done =>
       k t G2 (lower1.trans lower2) (by omega) done
 
+/-- The two conditional tick clears retain the paid memory and every word outside
+their two-word hashing scratch space. -/
+theorem clearTicks_memory_keeps {m : Memory} (base lo up : U256) (paid : m.size = 864) :
+    let m1 := if m.wordAt 0x280 = 0 then m else insideScratch m base lo
+    let m2 := if m.wordAt 0x2c0 = 0 then m1 else insideScratch m1 base up
+    m2.size = 864 ∧ ∀ i : Nat, 64 ≤ i → m2.wordAt i = m.wordAt i := by
+  intro m1 m2
+  have first : m1.size = 864 ∧ ∀ i : Nat, 64 ≤ i → m1.wordAt i = m.wordAt i := by
+    by_cases lower : m.wordAt 0x280 = 0
+    · have same : m1 = m := ite_eq_left lower
+      rw [same]
+      exact ⟨paid, fun _ _ => rfl⟩
+    · simp only [m1, ite_eq_right lower]
+      exact ⟨clearTick_scratchSize paid base lo, insideScratch_wordAt m base lo⟩
+  by_cases upper : m.wordAt 0x2c0 = 0
+  · simpa only [m2, ite_eq_left upper] using first
+  · have other : (insideScratch m1 base up).size = 864 ∧
+        ∀ i : Nat, 64 ≤ i → (insideScratch m1 base up).wordAt i = m.wordAt i :=
+      ⟨clearTick_scratchSize first.1 base up, fun i room =>
+        (insideScratch_wordAt m1 base up i room).trans (first.2 i room)⟩
+    simpa only [m2, ite_eq_right upper] using other
+
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
