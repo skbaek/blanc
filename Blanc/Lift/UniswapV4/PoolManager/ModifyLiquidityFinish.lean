@@ -1336,4 +1336,94 @@ theorem freshZero_toFees {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W 
     _ = G + 18000 := Nat.add_assoc G 2000 16000
   exact Reach.here ⟨rfl, rfl, G2, lower1.trans lower2, upper, ready⟩
 
+/-- Repacking the two signed int128 lanes of any fee word yields the original word. -/
+theorem feesDeltaWord_roundtrip (w : U256) :
+    feesDeltaWord (w.arithmeticShiftRight 128) (U256.signextend 0xf w) = w := by
+  have shift : (Bytes.toU256 [128]).toNat = 128 := by decide
+  have modulus : (2 : Nat) ^ 256 = 2 ^ 128 * 2 ^ 128 := by decide
+  have signFill : (2 : Nat) ^ 256 - 2 ^ 128 = (2 ^ 128 - 1) * 2 ^ 128 := by decide
+  have highWidth : w.toNat >>> (128 : Nat) < (2 : Nat) ^ 128 := by
+    rw [Nat.shiftRight_eq_div_pow, Nat.div_lt_iff_lt_mul (Nat.two_pow_pos 128), ← modulus]
+    exact U256.toNat_lt w
+  have highMod :
+      (w.arithmeticShiftRight 128).toNat % 2 ^ 128 = w.toNat >>> (128 : Nat) := by
+    rw [U256.toNat_arithmeticShiftRight]
+    change (if w.isNegative then
+        (w.toNat >>> (128 : Nat)) + (2 ^ 256 - 2 ^ 128)
+      else w.toNat >>> (128 : Nat)) % 2 ^ 128 = w.toNat >>> (128 : Nat)
+    split
+    · rw [signFill, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt highWidth]
+    · exact Nat.mod_eq_of_lt highWidth
+  have high : ((w.arithmeticShiftRight 128) <<< (128 : Nat)).toNat =
+      Nat.clearLowBits w.toNat 128 := by
+    calc
+      ((w.arithmeticShiftRight 128) <<< (128 : Nat)).toNat =
+          ((w.arithmeticShiftRight 128).toNat % 2 ^ 128) * 2 ^ 128 := by
+        rw [U256.toNat_shiftLeft, Nat.shiftLeft_eq, modulus, Nat.mul_mod_mul_right]
+      _ = (w.toNat >>> (128 : Nat)) * 2 ^ 128 :=
+        congrArg (fun n : Nat => n * 2 ^ 128) highMod
+      _ = Nat.clearLowBits w.toNat 128 := by
+        change (w.toNat >>> (128 : Nat)) * 2 ^ 128 = w.toNat >>> 128 <<< 128
+        rw [Nat.shiftLeft_eq]
+  have low : (mask128W.and (U256.signextend 0xf w)).toNat = w.toNat % 2 ^ 128 := by
+    rw [toNat_mask128_and, U256.toNat_signextend, ite_eq_left (show (0xf : U256).toNat < 31 by decide)]
+    change (if w.toNat.testBit 127 then 2 ^ 256 - 2 ^ 128 + w.toNat % 2 ^ 128
+      else w.toNat % 2 ^ 128) % 2 ^ 128 = w.toNat % 2 ^ 128
+    split
+    · rw [signFill, Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_mod]
+    · exact Nat.mod_mod _ _
+  apply U256.toNat_inj
+  rw [feesDeltaWord, shift, U256.toNat_or, high, low]
+  exact Nat.clearLowBits_or_lowBits w.toNat 128
+
+/-- The exact zero-modification return, with the fee-entry operands carried symbolically. -/
+private def ZeroModifyRawAt
+    (W : World) (ctx : CallContext) (m : Memory) (start : Frame.Running) (G c : Nat)
+    (liq in0 in1 slot : U256) : Prop :=
+  let fees := feesDeltaWord (feeMulDivWord (in0 - sget W ctx (slot + 1)) liq)
+    (feeMulDivWord (in1 - sget W ctx (slot + 2)) liq)
+  let delta := feesDeltaWord (fees.arithmeticShiftRight 128) (U256.signextend 0xf fees)
+  let events := modifyEventMemory m
+  let high := delta.arithmeticShiftRight 128
+  let low := U256.signextend 0xf delta
+  let key0 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xa0)
+  let key1 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xc0)
+  let checkpoints := positionCheckpointWorld W ctx.recipient slot in0 in1
+  let w1 := accountDeltaWorld checkpoints ctx key0 high
+  let w2 := accountDeltaWorld w1 ctx key1 low
+  let old0 := tget checkpoints ctx key0
+  let old1 := tget w1 ctx key1
+  (in0 - sget W ctx (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+  (in1 - sget W ctx (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+  (high ≠ 0 → old0.sltCheck 0 = (old0 + high).sltCheck high) →
+  (low ≠ 0 → old1.sltCheck 0 = (old1 + low).sltCheck low) →
+  ∃ out G', Nonempty (Frame.Run start (.exit (.ok (.finished (delta.toBytes ++ fees.toBytes) out)))) ∧
+    out.world = w2 ∧ G ≤ G' ∧ G' ≤ G + 66200 ∧
+    out.machine.gasLeft = G' - (c + 52168 + accountDeltaGas old0 high + accountDeltaGas old1 low)
+
+/-- Compose a witnessed prefix with the zero-delta suffix using symbolic fee operands. -/
+private theorem positionZero_prepend
+    {start : Frame.Running} {state : Frame.State} {m : Memory} {G G1 c : Nat}
+    {old in0 in1 slot pid off len up lo tp : U256} (R : Req ctx)
+    (beforeFees : Frame.Run.Prefix start ⟨0x173e, ctx, state⟩)
+    (atFees : Sh W state (positionFeeStack old slot up 0 pid tp off len in0 lo in1) m G1 c)
+    (lower : G ≤ G1) (upper : G1 ≤ G + 18000)
+    (paid : m.size = 864) (free : m.wordAt 0x40 = 0x300)
+    (other : ctx.caller.toU256 ≠ (m.wordAt 0x120).and mask160W)
+    (nonpositive : (m.wordAt 0x180).toInt ≤ 0)
+    (offFlag : ((m.wordAt 0x120).and mask160W).and 0x100 = 0)
+    (gas : c + 53560 ≤ G1) : ZeroModifyRawAt W ctx m start G c (old.and mask128W) in0 in1 slot := by
+  unfold ZeroModifyRawAt
+  intro fees delta events high low key0 key1 checkpoints w1 w2 old0 old1 fits0 fits1 guard0 guard1
+  obtain ⟨out, G2, ⟨afterFees⟩, world, lower2, upper2, left⟩ :=
+    positionZero_finish (ctx := ctx) (W := W) (s := state) (m := m) (G := G1) (c := c)
+      (liq := old.and mask128W) (in0 := in0) (in1 := in1) (slot := slot)
+      (pid := pid) (off := off) (len := len) (up := up) (lo := lo) (tp := tp)
+      R atFees paid free fits0 fits1 other nonpositive offFlag gas guard0 guard1
+  have rebate : G2 ≤ G + 66200 := calc
+    G2 ≤ G1 + 48200 := upper2
+    _ ≤ (G + 18000) + 48200 := Nat.add_le_add_right upper 48200
+    _ = G + 66200 := Nat.add_assoc G 18000 48200
+  exact ⟨out, G2, ⟨Frame.Run.append beforeFees afterFees⟩, world, lower.trans lower2, rebate, left⟩
+
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
