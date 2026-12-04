@@ -2646,7 +2646,7 @@ structure TakeTransferReturn (child : Frame) (postWorld : World → Prop) where
 transfer and continue to the take's actual STOP. The caller retains a
 sufficient reserve to finish even when the child returns no gas. -/
 private theorem take_nativeTransferRun {postWorld : World → Prop} {ctx : CallContext} {s : Frame.State} {W : World}
-    {recipient amount : U256} {S : List U256} {m : Memory} {G c : Nat}
+    {recipient amount : U256} {S : List U256} {m : Memory} {G c spend : Nat}
     (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
     (h : Sh W s (0 :: recipient :: amount :: 0x0e2f :: S) m G c)
     (notStatic : ctx.isStatic = false) (nonzero : amount ≠ 0)
@@ -2655,9 +2655,14 @@ private theorem take_nativeTransferRun {postWorld : World → Prop} {ctx : CallC
     (gas : c + 38389 ≤ G) (width : G < 2 ^ 256) (room : S.length + 10 < 1024)
     (success : ∀ site child, Nonempty (Frame.Run.Prefix ⟨0x31f8, ctx, s⟩ site) →
       site.pc = 0x3222 → step site = .ok (.spawn child ⟨.call 0 0, false⟩ 0x3223) →
-      child.checkpoint.world = W → Nonempty (TakeTransferReturn child postWorld)) :
+      child.checkpoint.world = W →
+      except64th (G - (c + 36661)) + 2300 ≤ child.message.gas →
+      child.message.gas ≤ G + 2300 →
+      child.message.context.depthLeft = ctx.depthLeft - 1 →
+      child.message.context.isStatic = false →
+      ∃ result : TakeTransferReturn child postWorld, child.message.gas ≤ result.gas + spend) :
     ∃ out, Nonempty (Frame.Run ⟨0x31f8, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
-      postWorld out.world := by
+      postWorld out.world ∧ G - (c + 34388) - spend ≤ out.machine.gasLeft := by
   obtain ⟨⟨pc, actual, state⟩, ⟨pre⟩, atCall, sameContext, sameWorld, left, bounded, spawned⟩ :=
     take_nativeTransferCallWithWorld hc fork h notStatic nonzero ordinary depth funds (by omega) width (by omega)
   change pc = 0x3222 at atCall
@@ -2672,7 +2677,21 @@ private theorem take_nativeTransferRun {postWorld : World → Prop} {ctx : CallC
       callCheckpoint state recipient.toAddress (recipient :: 0x0e2f :: S) (forwarded + tariff) [(0, 0), (0, 0)]⟩
   have stepEq : step ⟨0x3222, ctx, state⟩ = .ok (.spawn child ⟨.call 0 0, false⟩ 0x3223) := spawned
   have checkpointWorld : child.checkpoint.world = W := sameWorld
-  obtain ⟨result⟩ := success _ child ⟨pre⟩ rfl stepEq checkpointWorld
+  have gasFloor : except64th (G - (c + 36661)) + 2300 ≤ child.message.gas := by
+    change except64th (G - (c + 36661)) + 2300 ≤ forwarded + Gas.callStipend
+    change tariff ≤ 36600 at bounded
+    exact Nat.add_le_add_right (except64th_mono (by omega)) 2300
+  have gasUpper : child.message.gas ≤ G + 2300 := by
+    change forwarded + Gas.callStipend ≤ G + 2300
+    have fwdLe : forwarded ≤ G - (c + 61) - tariff := except64th_le _
+    change forwarded + 2300 ≤ G + 2300
+    omega
+  have childDepth : child.message.context.depthLeft = ctx.depthLeft - 1 := rfl
+  have childStatic : child.message.context.isStatic = false := by
+    change (false || ctx.isStatic) = false
+    simp only [Bool.false_or, notStatic]
+  obtain ⟨result, spendCap⟩ :=
+    success _ child ⟨pre⟩ rfl stepEq checkpointWorld gasFloor gasUpper childDepth childStatic
   have reserve : 27 ≤ child.checkpoint.gasLeft + result.gas := by
     change 27 ≤ state.machine.gasLeft - (forwarded + tariff) + result.gas
     change state.machine.gasLeft = G - (c + 61) at left
@@ -2680,16 +2699,26 @@ private theorem take_nativeTransferRun {postWorld : World → Prop} {ctx : CallC
     rw [left]
     unfold forwarded except64th
     omega
-  obtain ⟨out, ⟨suffix⟩, world, _⟩ :=
+  obtain ⟨out, ⟨suffix⟩, world, leftGas⟩ :=
     take_finishNativeSpawn hc fork stepEq rfl result.settled reserve (by omega)
-  exact ⟨out, ⟨Frame.Run.append pre suffix⟩, world.symm ▸ result.post⟩
+  have outGas : G - (c + 34388) - spend ≤ out.machine.gasLeft := by
+    rw [leftGas]
+    change G - (c + 34388) - spend ≤ state.machine.gasLeft - (forwarded + tariff) + result.gas - 27
+    change state.machine.gasLeft = G - (c + 61) at left
+    change tariff ≤ 36600 at bounded
+    change forwarded + 2300 ≤ result.gas + spend at spendCap
+    have fwdLe : forwarded ≤ G - (c + 61) - tariff := except64th_le _
+    rw [left]
+    omega
+  exact ⟨out, ⟨Frame.Run.append pre suffix⟩, world.symm ▸ result.post, outGas⟩
 
 /-- Starting at the ERC-20 transfer routine, execute a successful nested
 transfer and continue to the take's actual STOP. -/
 private theorem take_erc20TransferRun {postWorld : World → Prop} {ctx : CallContext} {s : Frame.State} {W : World}
-    {currency recipient amount : U256} {S : List U256} {m : Memory} {G c : Nat}
+    {currency recipient amount : U256} {S : List U256} {m : Memory} {G c spend : Nat}
     (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
     (h : Sh W s (currency :: recipient :: amount :: 0x0e2f :: S) m G c)
+    (notStatic : ctx.isStatic = false)
     (nonzero : currency ≠ 0) (canonicalCurrency : U256.and currency mask160 = currency)
     (canonicalRecipient : U256.and recipient mask160 = recipient)
     (size : m.size = 96) (pointer : m.wordAt 0x40 = 0xa0)
@@ -2699,10 +2728,16 @@ private theorem take_erc20TransferRun {postWorld : World → Prop} {ctx : CallCo
     (success : ∀ site child, Nonempty (Frame.Run.Prefix ⟨0x31f8, ctx, s⟩ site) →
       site.pc = 0x3341 → step site = .ok (.spawn child ⟨.call 0 32, false⟩ 0x3342) →
       child.checkpoint.world = W →
-      ∃ result : TakeTransferReturn child postWorld, result.output.length < 2 ^ 256 ∧
+      except64th (G - (c + 2739)) ≤ child.message.gas →
+      child.message.gas ≤ G →
+      child.message.context.depthLeft = ctx.depthLeft - 1 →
+      child.message.context.isStatic = false →
+      ∃ result : TakeTransferReturn child postWorld,
+        child.message.gas ≤ result.gas + spend ∧
+        result.output.length < 2 ^ 256 ∧
         (result.output.length = 0 ∨ 32 ≤ result.output.length ∧ Bytes.toU256 (result.output.take 32) = 1)) :
     ∃ out, Nonempty (Frame.Run ⟨0x31f8, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
-      postWorld out.world := by
+      postWorld out.world ∧ G - (c + 2833) - spend ≤ out.machine.gasLeft := by
   obtain ⟨⟨pc, actual, state⟩, ⟨pre⟩, atCall, sameContext, sameWorld, left, paid, access, bounded, spawned⟩ :=
     take_erc20TransferCallWithWorld hc fork h nonzero canonicalCurrency canonicalRecipient size pointer
       depth ordinary (by omega) width (by omega)
@@ -2718,7 +2753,16 @@ private theorem take_erc20TransferRun {postWorld : World → Prop} {ctx : CallCo
         (forwarded + access) [(0xa0, 68), (0, 32)]⟩
   have stepEq : step ⟨0x3341, ctx, state⟩ = .ok (.spawn child ⟨.call 0 32, false⟩ 0x3342) := spawned
   have checkpointWorld : child.checkpoint.world = W := sameWorld
-  obtain ⟨result, outputWidth, accepted⟩ := success _ child ⟨pre⟩ rfl stepEq checkpointWorld
+  have gasFloor : except64th (G - (c + 2739)) ≤ child.message.gas :=
+    except64th_mono (by omega)
+  have gasUpper : child.message.gas ≤ G :=
+    (except64th_le _).trans (by omega)
+  have childDepth : child.message.context.depthLeft = ctx.depthLeft - 1 := rfl
+  have childStatic : child.message.context.isStatic = false := by
+    change (false || ctx.isStatic) = false
+    simp only [Bool.false_or, notStatic]
+  obtain ⟨result, spendCap, outputWidth, accepted⟩ :=
+    success _ child ⟨pre⟩ rfl stepEq checkpointWorld gasFloor gasUpper childDepth childStatic
   have savedPaid : child.checkpoint.memory.size = 256 := by
     change ((state.machine.memory.extend 0xa0 68).extend 0 32).size = 256
     have inputPaid : memorySizeAfterAccess state.machine.memory.size 0xa0 68 =
@@ -2732,14 +2776,23 @@ private theorem take_erc20TransferRun {postWorld : World → Prop} {ctx : CallCo
     rw [left]
     unfold forwarded except64th
     omega
-  obtain ⟨out, ⟨suffix⟩, world, _⟩ :=
+  obtain ⟨out, ⟨suffix⟩, world, leftGas⟩ :=
     take_finishERC20Spawn hc fork stepEq rfl result.settled savedPaid outputWidth accepted reserve (by omega)
-  exact ⟨out, ⟨Frame.Run.append pre suffix⟩, world.symm ▸ result.post⟩
+  have outGas : G - (c + 2833) - spend ≤ out.machine.gasLeft := by
+    rw [leftGas]
+    change G - (c + 2833) - spend ≤ state.machine.gasLeft - (forwarded + access) + result.gas - 94
+    change state.machine.gasLeft = G - (c + 139) at left
+    change forwarded ≤ result.gas + spend at spendCap
+    have fwdLe : forwarded ≤ G - (c + 139) - access := except64th_le _
+    rw [left]
+    omega
+  exact ⟨out, ⟨Frame.Run.append pre suffix⟩, world.symm ▸ result.post, outGas⟩
 
 /-- A fresh take runs to settlement and gives the actual nested transfer's
-checkpoint world after the take's debit and count update. -/
+checkpoint world, forwarded gas floor, depth, and staticity after the take's
+debit and count update. -/
 theorem take_successfulCallWithPostedWorld {f : Frame} {a : Address} {currency recipient amount : U256}
-    {postWorld : World → Prop}
+    {postWorld : World → Prop} {spend : Nat}
     (kind : f.message.kind = .call) (callee : f.message.codeAddress = some a)
     (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
     (hc : f.message.context.code = code) (fork : f.message.context.block.fork ∈ Blanc.Chain.forks)
@@ -2765,14 +2818,22 @@ theorem take_successfulCallWithPostedWorld {f : Frame} {a : Address} {currency r
         (if currency = 0 then 0x3223 else 0x3342)) →
       child.checkpoint.world = takePostedWorld f.checkpoint.world f.message.context.recipient
         (deltaSlotU256 f.message.context.caller.toU256 currency) →
-      ∃ result : TakeTransferReturn child postWorld, currency ≠ 0 →
-        result.output.length < 2 ^ 256 ∧
-          (result.output.length = 0 ∨ 32 ≤ result.output.length ∧
-            Bytes.toU256 (result.output.take 32) = 1)) :
+      (if currency = 0 then except64th (f.message.gas - 37901) + 2300
+        else except64th (f.message.gas - 3979)) ≤ child.message.gas →
+      child.message.gas ≤ f.message.gas + (if currency = 0 then 2300 else 0) →
+      child.message.context.depthLeft = f.message.context.depthLeft - 1 →
+      child.message.context.isStatic = false →
+      ∃ result : TakeTransferReturn child postWorld,
+        child.message.gas ≤ result.gas + spend ∧
+        (currency ≠ 0 →
+          result.output.length < 2 ^ 256 ∧
+            (result.output.length = 0 ∨ 32 ≤ result.output.length ∧
+              Bytes.toU256 (result.output.take 32) = 1))) :
     ∃ running out meter sub trail, enter f = .run running ∧
       Nonempty (Frame.Run running (.exit (.ok (.finished [] out)))) ∧
       settle f (.finished [] out) = .ok (.success [] out.machine.gasLeft meter out.world sub trail) ∧
-      postWorld out.world := by
+      postWorld out.world ∧
+      f.message.gas - (if currency = 0 then 35628 else 4073) - spend ≤ out.machine.gasLeft := by
   obtain ⟨running, entered, posted⟩ := take_callPosted kind callee notPrecompile hc fork
     noValue notStatic packet canonicalCurrency canonicalRecipient unlocked positive fits distinct credit (by
       split at gas <;> omega)
@@ -2782,14 +2843,15 @@ theorem take_successfulCallWithPostedWorld {f : Frame} {a : Address} {currency r
   subst pc
   subst actual
   have complete : ∃ out, Nonempty (Frame.Run ⟨0x31f8, f.message.context, state⟩
-        (.exit (.ok (.finished [] out)))) ∧ postWorld out.world := by
+        (.exit (.ok (.finished [] out)))) ∧ postWorld out.world ∧
+        f.message.gas - (if currency = 0 then 35628 else 4073) - spend ≤ out.machine.gasLeft := by
     let postedWorld := takePostedWorld f.checkpoint.world f.message.context.recipient
       (deltaSlotU256 f.message.context.caller.toU256 currency)
     have sameState : postedWorld.state = f.checkpoint.world.state := by
       simp only [postedWorld, takePostedWorld, tstoreWorld]
     have remaining := gas
     by_cases native : currency = 0
-    · rw [ite_eq_left native] at ordinary remaining
+    · rw [ite_eq_left native] at ordinary remaining ⊢
       have nativeReady : Sh postedWorld state [0, recipient, amount, 0x0e2f, 0x0b0d9c09]
           memory f.message.gas 1240 := ready.stack_eq (by rw [native])
       have nativeOrdinary :
@@ -2800,32 +2862,41 @@ theorem take_successfulCallWithPostedWorld {f : Frame} {a : Address} {currency r
         rw [sameState]
         exact funds native
       refine take_nativeTransferRun (postWorld := postWorld) (W := postedWorld) (S := [0x0b0d9c09])
-        hc fork nativeReady notStatic positive nativeOrdinary depth nativeFunds remaining width
-        (by simp only [List.length_cons, List.length_nil]; decide) ?_
-      intro site child ⟨beforeCall⟩ atCall stepEq checkpointWorld
-      obtain ⟨result, _⟩ := success running site child entered
+        (spend := spend) hc fork nativeReady notStatic positive nativeOrdinary depth nativeFunds
+        remaining width (by simp only [List.length_cons, List.length_nil]; decide) ?_
+      intro site child ⟨beforeCall⟩ atCall stepEq checkpointWorld gasFloor gasUpper childDepth childStatic
+      obtain ⟨result, spendCap, _⟩ := success running site child entered
         ⟨Frame.Run.append posting beforeCall⟩
         (by simpa only [native, ↓reduceIte] using atCall)
-        (by simpa only [native, ↓reduceIte] using stepEq) checkpointWorld
-      exact ⟨result⟩
-    · rw [ite_eq_right native] at ordinary remaining
+        (by simpa only [native, ↓reduceIte] using stepEq)
+        checkpointWorld
+        (by simpa only [native, ↓reduceIte] using gasFloor)
+        (by simpa only [native, ↓reduceIte] using gasUpper)
+        childDepth childStatic
+      exact ⟨result, spendCap⟩
+    · rw [ite_eq_right native] at ordinary remaining ⊢
       have tokenOrdinary :
           getDelegatedCodeAddress (postedWorld.state.get currency.toAddress).code = none := by
         rw [sameState]
         exact ordinary
       refine take_erc20TransferRun (postWorld := postWorld) (W := postedWorld) (S := [0x0b0d9c09])
-        hc fork ready native canonicalCurrency canonicalRecipient size pointer depth tokenOrdinary
-        remaining width (by simp only [List.length_cons, List.length_nil]; decide) ?_
-      intro site child ⟨beforeCall⟩ atCall stepEq checkpointWorld
-      obtain ⟨result, accepted⟩ := success running site child entered
+        (spend := spend) hc fork ready notStatic native canonicalCurrency canonicalRecipient size
+        pointer depth tokenOrdinary remaining width
+        (by simp only [List.length_cons, List.length_nil]; decide) ?_
+      intro site child ⟨beforeCall⟩ atCall stepEq checkpointWorld gasFloor gasUpper childDepth childStatic
+      obtain ⟨result, spendCap, accepted⟩ := success running site child entered
         ⟨Frame.Run.append posting beforeCall⟩
         (by simpa only [native, ↓reduceIte] using atCall)
-        (by simpa only [native, ↓reduceIte] using stepEq) checkpointWorld
-      exact ⟨result, accepted native⟩
-  obtain ⟨out, ⟨suffix⟩, post⟩ := complete
+        (by simpa only [native, ↓reduceIte] using stepEq)
+        checkpointWorld
+        (by simpa only [native, ↓reduceIte] using gasFloor)
+        (by simpa only [native, ↓reduceIte, Nat.add_zero] using gasUpper)
+        childDepth childStatic
+      exact ⟨result, spendCap, accepted native⟩
+  obtain ⟨out, ⟨suffix⟩, post, outGas⟩ := complete
   let touched := out.recordTouch f.message.context.block.rules true f.message.context.recipient
   refine ⟨running, out, touched.machine.stateGas, touched.substate, touched.trail, entered,
-    ⟨Frame.Run.append posting suffix⟩, ?_, post⟩
+    ⟨Frame.Run.append posting suffix⟩, ?_, post, outGas⟩
   rw [MessageExecution.settle_ok_call f [] out kind] <;> rfl
 
 /-- A fresh PoolManager take runs to settlement when its actual external
@@ -2862,11 +2933,20 @@ theorem take_successfulCall {f : Frame} {a : Address} {currency recipient amount
     ∃ running out meter sub trail, enter f = .run running ∧
       Nonempty (Frame.Run running (.exit (.ok (.finished [] out)))) ∧
       settle f (.finished [] out) = .ok (.success [] out.machine.gasLeft meter out.world sub trail) ∧
-      postWorld out.world :=
-  take_successfulCallWithPostedWorld kind callee notPrecompile hc fork noValue notStatic packet
-    canonicalCurrency canonicalRecipient unlocked positive fits distinct credit ordinary funds depth gas width
-    (fun running site child entered walk atCall spawned _ =>
-      success running site child entered walk atCall spawned)
+      postWorld out.world := by
+  obtain ⟨running, out, meter, sub, trail, entered, run, settled, post, _⟩ :=
+    take_successfulCallWithPostedWorld (spend := f.message.gas + 2300) kind callee notPrecompile
+      hc fork noValue notStatic packet canonicalCurrency canonicalRecipient unlocked positive fits
+      distinct credit ordinary funds depth gas width
+      (fun running site child entered walk atCall spawned _ _ gasUpper _ _ => by
+        obtain ⟨result, accepted⟩ := success running site child entered walk atCall spawned
+        refine ⟨result, ?_, accepted⟩
+        by_cases h0 : currency = 0
+        · rw [ite_eq_left h0] at gasUpper
+          exact gasUpper.trans (Nat.le_add_left _ _)
+        · rw [ite_eq_right h0] at gasUpper
+          exact gasUpper.trans ((Nat.add_le_add_left (Nat.zero_le 2300) _).trans (Nat.le_add_left _ _)))
+  exact ⟨running, out, meter, sub, trail, entered, run, settled, post⟩
 
 private theorem exttload_dispatchRows0 {ctx : CallContext} {s : Frame.State} {W : World}
     {m : Memory} {G : Nat} {P : Frame.Running → Prop}
