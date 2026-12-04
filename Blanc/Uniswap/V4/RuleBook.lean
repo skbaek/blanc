@@ -233,7 +233,7 @@ structure RuleBook.ScanFacts (B : RuleBook) (pts : List Point) (p q : Nat) : Pro
 /-- The remaining obligations on the deployed code and its history projection, from the
 manager's root and through the chosen stop. -/
 def v4_rule_book_execution : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (B : RuleBook) (p q : hist.Place),
+  ∀ (hist : History), UnderManagerForks hist → ∀ (B : RuleBook) (p q : hist.Place),
     ManagerRooted hist p → p ≤ q →
     B.CallFacts hist.points p.val q.val ∧ B.ScanFacts hist.points p.val q.val
 
@@ -260,7 +260,7 @@ rules 2 and 3 on the manager's account also depends on nobody being able to sign
 the rules are stated without signature semantics, so that assumption is part of "the token obeys
 the rules", not a separate premise. -/
 def v4_solvent_by_rules : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (B : RuleBook) (p q : hist.Place),
+  ∀ (hist : History), UnderManagerForks hist → ∀ (B : RuleBook) (p q : hist.Place),
     ManagerRooted hist p → p ≤ q → hist.Observed q → Locked (hist.world q) →
     B.PoolRules hist.points p.val q.val →
     ∀ (holders : Finset Address) (positions : Finset Pos),

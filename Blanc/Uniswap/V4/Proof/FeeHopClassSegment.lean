@@ -10,7 +10,7 @@ open Jaune Blanc.Chain Blanc.V4
 half-open history interval. -/
 theorem frameCredits_other_empty_on_segment {hist : History} {p entry a b : hist.Place}
     {key : PoolKey} {side : Side} {v : Frame.Run.Visit} {i k d j : Nat} {pt : Point}
-    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : hist.Covered)
+    (hyps : FeeHyps) (hr : ManagerRooted hist p) (hcov : UnderManagerForks hist)
     (hv : (hist.pt entry).visit = some v) (hs : v.frameStart = true)
     (hi : SegStart (Frame.Run.spine v.node.run) i) (hk : SegEnd (Frame.Run.spine v.node.run) i k)
     (hd : (spinePos v.node.run)[i]? = some d)

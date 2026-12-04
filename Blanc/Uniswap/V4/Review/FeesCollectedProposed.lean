@@ -49,7 +49,7 @@ The proof owes that case split; the reader is asked for nothing.
 
 namespace Blanc.V4.Headline
 
-open Jaune Blanc.Chain Blanc.V4
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
 
 /-! ## 1. Calls in the order they took effect -/
 
@@ -128,7 +128,7 @@ structure Collection where
 /-- **One thing that happened to a position's fees.** -/
 inductive FeeEvent where
   /-- A swap or a donation in the position's pool made these credits on the side. -/
-  | earned (credits : List Blanc.CL.Next.StepCredit)
+  | earned (credits : List Blanc.CL.StepCredit)
   /-- A liquidity call on the position. -/
   | collected (collection : Collection)
 

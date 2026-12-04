@@ -227,9 +227,4 @@ theorem getCode_setCode_self {w : State} {a : Address} {c : ByteArray} (hc : c.s
   · simp only [State.get]
     rw [Std.TreeMap.getD_insert_self]
 
-theorem stateGas_none_of_forks {b : BlockContext} (h : b.fork ∈ forks) : b.rules.stateGas = none := by
-  simp only [forks, List.mem_cons, List.not_mem_nil, or_false] at h
-  unfold BlockContext.rules
-  rcases h with h | h | h | h | h <;> rw [h] <;> rfl
-
 end Blanc.Lift.CreationSettle

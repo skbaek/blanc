@@ -34,7 +34,7 @@ private theorem halt_head_exit {n : Frame.Run.Node} {raw : Except Fault Frame.Ex
   | halt => exact Frame.Run.Head.halt.inj h
   | next | callDone | callRan | callDoneEnd | callRanEnd => cases h
 
-private theorem finishing_exit_unlocked {hist : History} (hcov : hist.Covered) {p site : hist.Place}
+private theorem finishing_exit_unlocked {hist : History} (hcov : UnderManagerForks hist) {p site : hist.Place}
     {v : Frame.Run.Visit} (rooted : ManagerRooted hist p) (hp : p ≤ site)
     (hv : (hist.pt site).visit = some v) (hfin : IsFinishNode v.node = true)
     (hunl : Unlocked (nodeWorldN v.node)) {e : Frame.Exit} (he : v.node.exit = .ok e) :
@@ -292,7 +292,7 @@ private theorem callRan_uncommitted_unlocked {w nx : Frame.Run.Node}
     rw [← hs] at undo
     exact unlocked_of_transient_eq undo hunl
 
-private theorem kept_frame_unlock_induction {hist : History} (hcov : hist.Covered) {p q : hist.Place} {L : Finset Bytes}
+private theorem kept_frame_unlock_induction {hist : History} (hcov : UnderManagerForks hist) {p q : hist.Place} {L : Finset Bytes}
     (rooted : ManagerRooted hist p) (hap : HashesApart hist p q L) :
     ∀ (F : Frame.Run.Node) (entry : hist.Place) (v : Frame.Run.Visit),
       p ≤ entry → (hist.pt entry).visit = some v → v.frameStart = true →
@@ -645,7 +645,7 @@ private theorem spinePos_mono :
 
 /-- Every call on a located segment's frame strictly before `n` (or `n` itself when `prev = some n`)
 preserves `Unlocked` across settled child calls and parent resumptions. -/
-theorem LocatedSegment.priorCallsKeepUnlocked {hist : History} (hcov : hist.Covered) {p q a b entry : hist.Place}
+theorem LocatedSegment.priorCallsKeepUnlocked {hist : History} (hcov : UnderManagerForks hist) {p q a b entry : hist.Place}
     {L : Finset Bytes} {v : Frame.Run.Visit} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
     (seg : LocatedSegment hist p a b entry v prev n m)
     (rooted : ManagerRooted hist p) (hap : HashesApart hist p q L) (hbq : b ≤ q) :
@@ -689,7 +689,7 @@ so it is proved by the boundary induction itself (`priorKeepsPrice_of_rules`,
 segment start of the frame, which the same induction carries. The step lemmas take it as a
 hypothesis. -/
 def PriorKeepsPriceStatement : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (p q a b entry : hist.Place) (L : Finset Bytes) (v : Frame.Run.Visit)
+  ∀ (hist : History), UnderManagerForks hist → ∀ (p q a b entry : hist.Place) (L : Finset Bytes) (v : Frame.Run.Visit)
     (prev : Option Frame.Run.Node) (n m : Frame.Run.Node),
     LocatedSegment hist p a b entry v prev n m → ManagerRooted hist p → HashesApart hist p q L →
     b ≤ q → Boundary hist p a → p ≤ a →

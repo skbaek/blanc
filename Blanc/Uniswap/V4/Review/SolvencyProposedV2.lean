@@ -161,7 +161,7 @@ At the end of a block the manager is always locked (`Moment.locked_of_blockEnd`)
 lock premise costs nothing. Any contract that reads the manager's books or a token balance does so
 by making a call, so the state it sees is the state at a call's start. -/
 def v4_solvent_at_moments : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (c : Token) (d : Deployment hist) (m : Moment hist),
+  ∀ (hist : History), UnderManagerForks hist → ∀ (c : Token) (d : Deployment hist) (m : Moment hist),
     d.NoLaterThan m → Locked m.world →
     TokenHonest c d m →
     ∀ (holders : Finset Address) (positions : Finset Pos),
@@ -171,7 +171,7 @@ def v4_solvent_at_moments : Prop :=
 /-- **v4 solvency at block ends and at call starts** (native ether): the same, with the ether
 premise in place of the token premise. -/
 def v4_solvent_ether_at_moments : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (d : Deployment hist) (m : Moment hist),
+  ∀ (hist : History), UnderManagerForks hist → ∀ (d : Deployment hist) (m : Moment hist),
     d.NoLaterThan m → Locked m.world →
     EtherFits d →
     ∀ (holders : Finset Address) (positions : Finset Pos),

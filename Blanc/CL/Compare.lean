@@ -204,7 +204,7 @@ def famSwap (n : Nat) : G Nat := do
     let res : Option (List Int) := match swap v ⟨amt, zf, lim, ov⟩ with
       | .ok r => some ([r.delta.1, r.delta.2, r.amountToProtocol, r.swapFee, r.view.sqrtPrice,
           r.view.tick, r.view.liquidity, r.view.feeGrowthGlobal0, r.view.feeGrowthGlobal1,
-          r.credits.length] ++ (r.credits.flatMap fun c => [c.tick, (c.growth : Int)]) ++
+          r.credits.length] ++ (r.credits.flatMap fun c => [c.tick, (c.growth.toNat : Int)]) ++
           (keys.flatMap fun k => [k, ((r.view.ticks k).feeGrowthOutside0 : Int),
             (r.view.ticks k).feeGrowthOutside1]))
       | .revert => none
@@ -404,7 +404,7 @@ def famSwapEdge (n : Nat) : G Nat := do
     let res : Option (List Int) := match swap v ⟨amt, zf, lim, ov⟩ with
       | .ok r => some ([r.delta.1, r.delta.2, r.amountToProtocol, r.swapFee, r.view.sqrtPrice,
           r.view.tick, r.view.liquidity, r.view.feeGrowthGlobal0, r.view.feeGrowthGlobal1,
-          r.credits.length] ++ (r.credits.flatMap fun c => [c.tick, (c.growth : Int)]) ++
+          r.credits.length] ++ (r.credits.flatMap fun c => [c.tick, (c.growth.toNat : Int)]) ++
           (keys.flatMap fun k => [k, ((r.view.ticks k).feeGrowthOutside0 : Int),
             (r.view.ticks k).feeGrowthOutside1]))
       | .revert => none

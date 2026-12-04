@@ -121,7 +121,9 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAtB.refinesOn {T : 
         tw.refinesOn apart clean spacingWord base lowSeen upSeen ck bmL bmU I.1 R
       exact ⟨s1, flL, flU, _, _, by rw [ite_eq_left nz]; exact model, R1, hL, hU,
         fun neg => (Blanc.CL.Model.updateTicks_cleared distinct model neg).1,
-        fun neg => (Blanc.CL.Model.updateTicks_cleared distinct model neg).2, clr⟩
+        fun neg => (Blanc.CL.Model.updateTicks_cleared distinct model neg).2, fun neg => by
+          obtain ⟨Wl, cl, cu⟩ := clr neg
+          exact ⟨Wl, cl.worlds, cu.worlds⟩⟩
   obtain ⟨s1, flL, flU, flagL, flagU, hT, R1, hL, hU, emptyL, emptyU, clr⟩ := ticked
   have fees := J.fees
   dsimp only at fees

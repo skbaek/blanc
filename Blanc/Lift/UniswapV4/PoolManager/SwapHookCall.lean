@@ -148,7 +148,7 @@ theorem beforeSwap_call_params {nd fin : Frame.Run.Node} {M : Memory} {ctx : Cal
       (∃ resumed, site.parentNext = some resumed ∧ resumed.start.state.world = fin.start.state.world ∧
         QuietPrefix resumed fin) ∧
       (∃ g meter sub trail, sp.result = .ok (.success out g meter fin.start.state.world sub trail)) ∧
-      out.length = 96 ∧ V4.swapParams ctx.calldata key (some sp) = some ⟨adjusted.toInt,
+      out.length = 96 ∧ V4.swapParams ctx.calldata key (some sp.result) = some ⟨adjusted.toInt,
         decide (Blanc.Chain.calldataWord ctx.calldata 5 ≠ 0), bits (Blanc.Chain.calldataWord ctx.calldata 7) 0 160, fee.toNat % 2^24⟩ ∧
       delta.toNat = (if V4.hookHas key.hooks V4.beforeSwapReturnsDeltaBit then replyWord out 1 else 0) ∧
       fin.start.state.stack = fee :: delta :: adjusted :: rest ∧ fin.start.state.memory.AgreeOn 0x80 0x1c0 M ∧

@@ -139,7 +139,7 @@ theorem RuleBook.HonestSpan.onHistory {B : RuleBook} {hist : History} {p q : his
   fun j hp hq => honest j.val (hist.pt j) hp hq (List.getElem?_eq_getElem j.isLt)
 
 /-- Pool solvency under account-specific token rules and classified manager execution. -/
-theorem solvent_of_pool_rules (solvent : v4_solvent) {hist : History} (hcov : hist.Covered) {B : RuleBook}
+theorem solvent_of_pool_rules (solvent : v4_solvent) {hist : History} (hcov : UnderManagerForks hist) {B : RuleBook}
     {p q : hist.Place} (rooted : ManagerRooted hist p) (ordered : p ≤ q)
     (observed : hist.Observed q) (locked : Locked (hist.world q))
     (rules : B.PoolRules hist.points p.val q.val) (calls : B.CallFacts hist.points p.val q.val)

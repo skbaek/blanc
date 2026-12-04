@@ -1,7 +1,7 @@
 import Blanc.Chain.CodeHistoryOperationCut
 import Blanc.Chain.Root
 
-/-! Steady code at every point and visit of a covered history after a quiet root. -/
+/-! Steady code at every point and visit of a history without state gas after a quiet root. -/
 
 namespace Blanc.Chain
 
@@ -37,16 +37,14 @@ private def blockRunPoints {cfg : ChainConfig} (x : Block.Run cfg × Nat) : List
 
 /-- The recorded block operations followed by the tip give one continuous trace. -/
 theorem blockRun_code_propagates {cfg : ChainConfig} (r : Block.Run cfg) (b : Nat)
-    (hf : r.fork ∈ forks) :
+    (hf : r.fork.ruleSet.stateGas = none) :
     CodePropagation a code (blockRunPoints (r, b)) r.parent.state r.post.state := by
   have hb := r.run_eq
   unfold Block.runBodyRecorded at hb
   obtain ⟨_, _, hb⟩ := Except.bind_eq_ok hb
   obtain ⟨⟨records, final⟩, hbody, hb⟩ := Except.bind_eq_ok hb
   have hr := (Except.ok.inj hb).symm
-  have hn : (initBlockContext r.fork r.parent r.block.header).rules.stateGas = none := by
-    simp only [forks, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with hf | hf | hf | hf | hf <;> rw [hf] <;> rfl
+  have hn : (initBlockContext r.fork r.parent r.block.header).rules.stateGas = none := hf
   have hstate := r.post_state
   rw [hr] at hstate
   have htrace := body_code_propagates (a := a) (code := code) b hn hbody
@@ -58,12 +56,12 @@ theorem blockRun_code_propagates {cfg : ChainConfig} (r : Block.Run cfg) (b : Na
 
 private theorem runs_code_propagates {cfg : ChainConfig} {start final : BlockChain}
     {runs : List (Block.Run cfg)} (h : IsHistory cfg start runs final)
-    (covered : ∀ r ∈ runs, r.fork ∈ forks) :
+    (covered : ∀ r ∈ runs, r.fork.ruleSet.stateGas = none) :
     CodePropagation a code (runs.zipIdx.flatMap blockRunPoints) start.state final.state := by
   induction h with
   | refl => exact CodePropagation.nil _
   | @step runs last hpre ih =>
-    have hcovered : ∀ r ∈ runs, r.fork ∈ forks :=
+    have hcovered : ∀ r ∈ runs, r.fork.ruleSet.stateGas = none :=
       fun r hm => covered r (List.mem_append_left _ hm)
     have hlast := blockRun_code_propagates (a := a) (code := code) last runs.length
       (covered last (List.mem_append_right _ (List.mem_singleton_self _)))
@@ -71,7 +69,7 @@ private theorem runs_code_propagates {cfg : ChainConfig} {start final : BlockCha
     simp only [Nat.zero_add, List.zipIdx_cons, List.zipIdx_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil]
     exact (ih hcovered).append hlast
 
-private theorem history_code_propagates (hist : History) (hcov : hist.Covered) :
+private theorem history_code_propagates (hist : History) (hcov : hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none)) :
     CodePropagation a code hist.points hist.start.state hist.now.state := by
   unfold History.points
   exact (CodePropagation.mark (tipPoint 0 hist.start.state) rfl).append
@@ -79,7 +77,7 @@ private theorem history_code_propagates (hist : History) (hcov : hist.Covered) :
 
 /-- Both the stored-code and visit assertions hold at every place from the actual quiet root,
 including points of subsequently rolled-back frames. -/
-theorem code_at_or_after_root {store : Nat → Nat → Prop} (hist : History) (hcov : hist.Covered)
+theorem code_at_or_after_root {store : Nat → Nat → Prop} (hist : History) (hcov : hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none))
     (p j : hist.Place) (hr : Rooted a code store hist p) (hle : p ≤ j) :
     PointCode a code (hist.pt j) := by
   have hp : hist.points[p.val]? = some (hist.pt p) := List.getElem?_eq_getElem p.isLt

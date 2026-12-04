@@ -138,7 +138,7 @@ theorem _root_.Blanc.Lift.UniswapV4.PoolManager.LiquidityJoinAtB.footprint {F ne
         omega
       obtain ⟨_, _, _, _, _, _, _, _, _, clr⟩ := J.written zero
       obtain ⟨Wl, cl, cu⟩ := clr neg
-      refine (cl.keeps.widen fun x hx => ?_).append (cu.keeps.widen fun x hx => ?_)
+      refine (cl.worlds.keeps.widen fun x hx => ?_).append (cu.worlds.keeps.widen fun x hx => ?_)
       · split at hx
         · exact absurd hx List.not_mem_nil
         · exact hx

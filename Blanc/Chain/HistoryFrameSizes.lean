@@ -5,7 +5,7 @@ import Jaune.FrameRun.Entered
 /-!
 # The frame of a history visit, with its size facts
 
-Contract-neutral facts about a covered history (`History.Covered`). Every actual visit lies on the
+Contract-neutral facts about a history whose blocks run without state gas. Every actual visit lies on the
 spine of an actual frame entry at or before it (`visit_on_spine`). That entry is entered
 (`Frame.Running.Entered`), runs on a fork without state gas (`History.visit_noStateGas`), and every
 node of its spine has memory potential below `2 ^ 63`: each visit's potential is within its root's
@@ -31,8 +31,8 @@ namespace Jaune
 
 open Blanc.Chain
 
-/-- Every actual visit of a covered history has memory potential below `2 ^ 63`. -/
-theorem History.visit_memoryPotential_lt (hist : History) (hcov : hist.Covered) {j : hist.Place}
+/-- Every actual visit of a history without state gas has memory potential below `2 ^ 63`. -/
+theorem History.visit_memoryPotential_lt (hist : History) (hcov : hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none)) {j : hist.Place}
     {v : Frame.Run.Visit} (hv : (hist.pt j).visit = some v) :
     Machine.memoryPotential v.node.start.state.machine < 2 ^ 63 := by
   obtain ⟨r, hr, root, hroot, hvisit⟩ := hist.visit_mem_roots hv
@@ -45,9 +45,9 @@ theorem History.visit_memoryPotential_lt (hist : History) (hcov : hist.Covered) 
   exact Nat.lt_of_le_of_lt (Frame.Run.visits_memoryPotential_le root.run hn hvisit)
     (entered_memoryPotential_lt (hist.roots_run_entered root hmem).2)
 
-/-- Every frame entry of a covered history has every spine node's memory potential below
+/-- Every frame entry of a history without state gas has every spine node's memory potential below
 `2 ^ 63`. -/
-theorem History.spine_memoryPotential_lt (hist : History) (hcov : hist.Covered) {entry : hist.Place}
+theorem History.spine_memoryPotential_lt (hist : History) (hcov : hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none)) {entry : hist.Place}
     {F : Frame.Run.Visit} (hentry : (hist.pt entry).visit = some F) (hstart : F.frameStart = true) :
     ∀ z ∈ Frame.Run.spine F.node.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63 := by
   intro z hz
@@ -64,10 +64,10 @@ theorem History.spine_memoryPotential_lt (hist : History) (hcov : hist.Covered) 
     exact hv
   exact hist.visit_memoryPotential_lt hcov hv'
 
-/-- **The sized frame of a visit.** Every actual visit of a covered history lies on the spine of an
+/-- **The sized frame of a visit.** Every actual visit of a history without state gas lies on the spine of an
 actual frame entry at or before it; the entry is entered, has no state gas, and every node of its
 spine has memory potential below `2 ^ 63`. -/
-theorem History.visit_sized_frame (hist : History) (hcov : hist.Covered) {j : hist.Place}
+theorem History.visit_sized_frame (hist : History) (hcov : hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none)) {j : hist.Place}
     {v : Frame.Run.Visit} (hv : (hist.pt j).visit = some v) :
     ∃ (entryAt : hist.Place) (F : Frame.Run.Visit), entryAt ≤ j ∧ (hist.pt entryAt).visit = some F ∧
       F.frameStart = true ∧ v.node ∈ Frame.Run.spine F.node.run ∧ F.node.start.Entered ∧

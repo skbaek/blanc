@@ -56,7 +56,7 @@ conclusion is the solvency statement's. `by_rules_of_solvency` proves that step.
 
 namespace Blanc.V4.Headline
 
-open Jaune Blanc.Chain Blanc.V4
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
 
 /-! ## 0. The token and its allowances -/
 

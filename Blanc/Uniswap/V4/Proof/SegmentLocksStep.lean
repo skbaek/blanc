@@ -7,7 +7,7 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.V4
 
 /-- The segment rules give the endpoint stack locks using the actual incoming frame and scan. -/
-theorem LocatedSegment.endpointStackLocks_of_rules {hist : History} (hcov : hist.Covered) {p q a b entry : hist.Place}
+theorem LocatedSegment.endpointStackLocks_of_rules {hist : History} (hcov : UnderManagerForks hist) {p q a b entry : hist.Place}
     {v : Frame.Run.Visit} {prev : Option Frame.Run.Node} {n m : Frame.Run.Node}
     {tok : Address} {bal : World → Nat} {L : Finset Bytes} {G : Ghost}
     (h : LocatedSegment hist p a b entry v prev n m) (rules : SegmentRulesDone) (walk : WalkOwedFacts)

@@ -20,7 +20,7 @@ theorem donate_div_eq_floor {amount liquidity : U256}
 private theorem donate_credit_floor {v : Blanc.CL.PoolView} {a₀ a₁ : Nat}
     (hL : v.liquidity ≠ 0) (h₀ : a₀ < 2 ^ 127) (h₁ : a₁ < 2 ^ 127) (i : Fin 2) :
     Blanc.CL.donateCredit v a₀ a₁ i =
-      some ⟨v.tick, (if i = 0 then a₀ else a₁) * 2 ^ 128 / v.liquidity⟩ := by
+      some ⟨v.tick, Nat.toU256 ((if i = 0 then a₀ else a₁) * 2 ^ 128 / v.liquidity)⟩ := by
   unfold Blanc.CL.donateCredit
   rw [ite_eq_right (by omega)]
   dsimp only
@@ -36,13 +36,13 @@ theorem donate_credit_word {v : Blanc.CL.PoolView} {a₀ a₁ L : U256}
     (hL : L ≠ 0) (hview : v.liquidity = L.toNat)
     (h₀ : a₀.toNat < 2 ^ 127) (h₁ : a₁.toNat < 2 ^ 127) (i : Fin 2) :
     Blanc.CL.donateCredit v a₀.toNat a₁.toNat i =
-      some ⟨v.tick, (((if i = 0 then a₀ else a₁) <<< 128) / L).toNat⟩ := by
+      some ⟨v.tick, ((if i = 0 then a₀ else a₁) <<< 128) / L⟩ := by
   have hL' : v.liquidity ≠ 0 := fun h => hL (U256.toNat_inj _ 0 (hview.symm.trans h))
   rw [donate_credit_floor hL' h₀ h₁]
   by_cases hi : i = 0
   · simp only [ite_eq_left hi, hview]
-    exact congrArg (fun n => some (⟨v.tick, n⟩ : Blanc.CL.StepCredit)) (donate_div_eq_floor h₀ hL).symm
+    rw [← donate_div_eq_floor h₀ hL, toU256_toNat]
   · simp only [ite_eq_right hi, hview]
-    exact congrArg (fun n => some (⟨v.tick, n⟩ : Blanc.CL.StepCredit)) (donate_div_eq_floor h₁ hL).symm
+    rw [← donate_div_eq_floor h₁ hL, toU256_toNat]
 
 end Blanc.Lift.UniswapV4.PoolManager

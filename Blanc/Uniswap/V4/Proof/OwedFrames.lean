@@ -18,7 +18,7 @@ open Jaune Blanc.Chain
 /-- A frame entered as the manager satisfies the interface under its code identity assumption. -/
 theorem manager_frames (hcode : ManagerCodeStatement) : ManagerFramesStatement := by
   intro hist hcov p j v hroot hp hv hstart hmanager
-  obtain ⟨r, hrun, root, hr, hn, hs⟩ := hist.frame_start_mem_roots hcov hv hstart
+  obtain ⟨r, hrun, root, hr, hn, hs⟩ := hist.frame_start_mem_roots hcov.noStateGas hv hstart
   exact ⟨hmanager, hcode hist hcov p j v hroot hp hv hmanager,
     (hist.frames_run_entered (List.mem_flatMap.mpr ⟨r, hrun, hr⟩) _ hn).2, hs⟩
 

@@ -341,7 +341,7 @@ positions whose slots do not collide, the manager is solvent in the token at `q`
 At the end of a block or of a transaction the manager is always locked, because transient storage
 is empty there. -/
 def v4_solvent_on_trace : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (c : Token) (d q : Fin hist.trace.length),
+  ∀ (hist : History), UnderManagerForks hist → ∀ (c : Token) (d q : Fin hist.trace.length),
     ManagerDeployed hist.trace[d] → d ≤ q →
     hist.trace[q].Observable → Locked hist.trace[q].world →
     TokenHonest c hist d q →
@@ -352,7 +352,7 @@ def v4_solvent_on_trace : Prop :=
 /-- **v4 solvency over the call trace** (native ether): the same, with the ether premise from the
 deployment's block on in place of the token premise. -/
 def v4_solvent_ether_on_trace : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (d q : Fin hist.trace.length),
+  ∀ (hist : History), UnderManagerForks hist → ∀ (d q : Fin hist.trace.length),
     ManagerDeployed hist.trace[d] → d ≤ q →
     hist.trace[q].Observable → Locked hist.trace[q].world →
     hist.EtherFitsFrom hist.trace[d].block →

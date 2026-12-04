@@ -24,7 +24,7 @@ open Jaune Blanc.Chain Blanc.V4
 
 /-- The frozen `v4_solvent`, copied. -/
 def current_v4_solvent : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (c : Token) (p q : hist.Place),
+  ∀ (hist : History), UnderManagerForks hist → ∀ (c : Token) (p q : hist.Place),
     ManagerRooted hist p → p ≤ q → hist.Observed q → Locked (hist.world q) →
     Token.HonestOn manager c hist p q →
     ∀ (holders : Finset Address) (positions : Finset Pos),
@@ -33,7 +33,7 @@ def current_v4_solvent : Prop :=
 
 /-- The frozen `v4_solvent_ether`, copied. -/
 def current_v4_solvent_ether : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (p q : hist.Place), ManagerRooted hist p → p ≤ q →
+  ∀ (hist : History), UnderManagerForks hist → ∀ (p q : hist.Place), ManagerRooted hist p → p ≤ q →
     hist.Observed q → Locked (hist.world q) → hist.EtherBelowFrom p →
     ∀ (holders : Finset Address) (positions : Finset Pos),
       HashesApart hist p q (listedPre 0 holders positions) →
@@ -55,7 +55,7 @@ In the order the statements use them. "Jaune" marks what Jaune's adequacy file
 -- Jaune. A list of blocks the block function accepted, from `start` to `now`.
 #check @Jaune.History
 -- Every block is under a fork from Cancun through BPO2.
-#print Jaune.History.Covered
+#print Blanc.V4.UnderManagerForks
 
 /-! ### Places: the project's own vocabulary for "a moment of the history" -/
 

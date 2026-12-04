@@ -155,7 +155,7 @@ theorem stackLocks_next {hist : History} {tok : Address} {bal : World → Nat} {
 /-- **A step outside manager segments**: from a boundary `a` after the rooted place to the very next
 place `b`, not reached by an undoing, not in `a`'s frame running as the manager. -/
 structure OtherConfig (hist : History) (p a b : hist.Place) : Prop where
-  covered : hist.Covered
+  covered : UnderManagerForks hist
   rooted : ManagerRooted hist p
   pa : p ≤ a
   boundary : Boundary hist p a
@@ -186,7 +186,7 @@ theorem OtherConfig.not_manager_cont {hist : History} {p a b : hist.Place} (h : 
 on and running as the manager is a `ManagerFrame` (it runs `managerCode` by `ManagerCodeStatement`;
 it is entered fresh; its fork has no state gas). -/
 def ManagerFramesStatement : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (p j : hist.Place) (v : Frame.Run.Visit),
+  ∀ (hist : History), UnderManagerForks hist → ∀ (p j : hist.Place) (v : Frame.Run.Visit),
     ManagerRooted hist p → p ≤ j → (hist.pt j).visit = some v → v.frameStart = true →
     RunsAs manager v.node.start.context = true → ManagerFrame v.node
 

@@ -28,4 +28,38 @@ yet" (`Blanc.Chain.Rooted`, for the manager's address, its deployed runtime and 
 creation leaves). -/
 def ManagerRooted (hist : History) (p : hist.Place) : Prop := Rooted manager managerCode OwnerOnly hist p
 
+/-- **The forks the manager has lived under**: mainnet's forks from the one the manager was
+deployed in, Cancun, through BPO2. This list belongs to the manager; another contract has its
+own. -/
+def managerForks : List Fork := [.cancun, .prague, .osaka, .bpo1, .bpo2]
+
+/-- **Every block of the history ran under one of the manager's forks.** -/
+def UnderManagerForks (hist : History) : Prop :=
+  ∀ r ∈ hist.runs, r.fork ∈ managerForks
+
+/-- The manager's forks (Cancun through BPO2) have no state gas and no proof-of-work rewards. -/
+theorem managerForks_rules {f : Fork} (hf : f ∈ managerForks) :
+    f.ruleSet.stateGas = none ∧ f.ruleSet.proofOfWork = none := by
+  unfold managerForks at hf
+  rcases List.mem_cons.mp hf with rfl | hf
+  · exact ⟨rfl, rfl⟩
+  rcases List.mem_cons.mp hf with rfl | hf
+  · exact ⟨rfl, rfl⟩
+  rcases List.mem_cons.mp hf with rfl | hf
+  · exact ⟨rfl, rfl⟩
+  rcases List.mem_cons.mp hf with rfl | hf
+  · exact ⟨rfl, rfl⟩
+  rcases List.mem_singleton.mp hf with rfl
+  exact ⟨rfl, rfl⟩
+
+/-- The manager's covered blocks have neither state gas nor proof-of-work rewards. -/
+theorem UnderManagerForks.rules {hist : History} (h : UnderManagerForks hist) :
+    hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none ∧ f.ruleSet.proofOfWork = none) :=
+  fun r hr => managerForks_rules (h r hr)
+
+/-- The manager's covered blocks have no state gas. -/
+theorem UnderManagerForks.noStateGas {hist : History} (h : UnderManagerForks hist) :
+    hist.ForksSatisfy (fun f => f.ruleSet.stateGas = none) :=
+  fun r hr => (h.rules r hr).1
+
 end Blanc.V4

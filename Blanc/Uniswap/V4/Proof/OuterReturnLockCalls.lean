@@ -44,7 +44,7 @@ private theorem locked_spine_of_edges {F : Frame.Run.Node} (hentry : Locked F.st
 
 /-- The proof at a kept entry supplies both its call obligations and its locked raw exit. -/
 private theorem kept_frame_lock_induction (rule : ManagerFinishesLockedOfCalls)
-    {hist : History} (hcov : hist.Covered) {p : hist.Place} (rooted : ManagerRooted hist p) (F : Frame.Run.Node) :
+    {hist : History} (hcov : UnderManagerForks hist) {p : hist.Place} (rooted : ManagerRooted hist p) (F : Frame.Run.Node) :
     ∀ (entry : hist.Place) (v : Frame.Run.Visit), p ≤ entry → (hist.pt entry).visit = some v →
       v.frameStart = true → (hist.pt entry).kept = true → v.node = F →
       ManagerCallsKeepLocked F ∧
@@ -128,14 +128,14 @@ private theorem kept_frame_lock_induction (rule : ManagerFinishesLockedOfCalls)
 /-- Every message operation on the spine of a frame from an actual kept entry resumes locked
 whenever its start was locked. -/
 theorem manager_calls_keep_locked_in_history (rule : ManagerFinishesLockedOfCalls)
-    {hist : History} (hcov : hist.Covered) {p entry : hist.Place} {F : Frame.Run.Visit}
+    {hist : History} (hcov : UnderManagerForks hist) {p entry : hist.Place} {F : Frame.Run.Visit}
     (rooted : ManagerRooted hist p) (hp : p ≤ entry) (hv : (hist.pt entry).visit = some F)
     (hs : F.frameStart = true) (hk : (hist.pt entry).kept = true) : ManagerCallsKeepLocked F.node :=
   (kept_frame_lock_induction rule hcov rooted F.node entry F hp hv hs hk rfl).1
 
 /-- An actual kept manager frame entered locked reaches each finishing node locked. -/
 theorem finishing_manager_locked_in_history (rule : ManagerFinishesLockedOfCalls)
-    {hist : History} (hcov : hist.Covered) {p entry : hist.Place} {F : Frame.Run.Visit}
+    {hist : History} (hcov : UnderManagerForks hist) {p entry : hist.Place} {F : Frame.Run.Visit}
     (rooted : ManagerRooted hist p) (hp : p ≤ entry) (hv : (hist.pt entry).visit = some F)
     (hs : F.frameStart = true) (hk : (hist.pt entry).kept = true)
     (hm : RunsAs manager F.node.start.context = true) (hl : Locked F.node.start.state.world) :

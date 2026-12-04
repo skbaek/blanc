@@ -133,7 +133,7 @@ positions whose slots do not collide, the manager is solvent in the token at the
 
 No lock premise: between transactions the manager is always locked. -/
 def v4_solvent_at_block_ends : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (d : Deployment hist) (c : Token)
+  ∀ (hist : History), UnderManagerForks hist → ∀ (d : Deployment hist) (c : Token)
     (n : Nat) (inHist : n < hist.runs.length), d.ByEndOfBlock n →
     TokenHonest c d n →
     ∀ (holders : Finset Address) (positions : Finset Pos),
@@ -149,7 +149,7 @@ whose slots do not collide, the manager is solvent in the token when the call st
 Any contract that reads the manager's books or a token balance does so by making a call, so the
 state it sees is the state at a call's start. -/
 def v4_solvent_at_call_starts : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (d : Deployment hist) (c : Token)
+  ∀ (hist : History), UnderManagerForks hist → ∀ (d : Deployment hist) (c : Token)
     (n : Nat) (inHist : n < hist.runs.length), d.BeforeBlock n →
     TokenHonest c d n →
     ∀ call ∈ hist.committedCalls n inHist, Locked call.entryWorld →
@@ -160,7 +160,7 @@ def v4_solvent_at_call_starts : Prop :=
 /-- **Solvency at the end of every block** (native ether): the same, with the ether premise in
 place of the token premise. -/
 def v4_solvent_ether_at_block_ends : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (d : Deployment hist)
+  ∀ (hist : History), UnderManagerForks hist → ∀ (d : Deployment hist)
     (n : Nat) (inHist : n < hist.runs.length), d.ByEndOfBlock n →
     EtherFits d →
     ∀ (holders : Finset Address) (positions : Finset Pos),
@@ -170,7 +170,7 @@ def v4_solvent_ether_at_block_ends : Prop :=
 /-- **Solvency at the start of every call** (native ether): the same, with the ether premise in
 place of the token premise. -/
 def v4_solvent_ether_at_call_starts : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (d : Deployment hist)
+  ∀ (hist : History), UnderManagerForks hist → ∀ (d : Deployment hist)
     (n : Nat) (inHist : n < hist.runs.length), d.BeforeBlock n →
     EtherFits d →
     ∀ call ∈ hist.committedCalls n inHist, Locked call.entryWorld →

@@ -34,7 +34,7 @@ theorem transfer_words_of_zero {m : Message} {w w' : World} (h : m.transfer w = 
 
 /-- **Every point of the window of a manager transfer to the manager holds the storage words of the
 child's checkpoint**, for a call site at or after the manager's root. -/
-theorem self_transfer_window_words {hist : History} (hcov : hist.Covered) {p : hist.Place}
+theorem self_transfer_window_words {hist : History} (hcov : UnderManagerForks hist) {p : hist.Place}
     (rooted : ManagerRooted hist p) {i : hist.Place} (hpi : p ≤ i) {v : Frame.Run.Visit} {sp : Spawn}
     (hv : (hist.pt i).visit = some v) (hsp : spawnOf v = some sp)
     (hrec : v.node.start.context.recipient = manager) (hkind : sp.child.message.kind = .call)
@@ -49,7 +49,7 @@ theorem self_transfer_window_words {hist : History} (hcov : hist.Covered) {p : h
   have hstored : v.node.start.state.world.state.getCode manager = managerCode := by
     rw [← hworld]; exact hpc.1
   have hcode : sp.child.message.context.code = managerCode :=
-    spawn_code_at_recipient hs (hist.visit_noStateGas hcov hv) htarget managerCode_size_ne hstored
+    spawn_code_at_recipient hs (hist.visit_noStateGas hcov.noStateGas hv) htarget managerCode_size_ne hstored
       Owed.managerCode_not_designator (fun _ => hnd.2.2) (fun _ => hnd.2.1)
   have hcp : WordsKept v.node.start.state.world sp.child.checkpoint.world :=
     WordsKept.of_state (checkpoint_call_world hs hkind).1

@@ -134,7 +134,7 @@ theorem RuleBook.rollback_of_rooted {hist : History} {p : hist.Place} (rooted : 
 manager transfer to the manager itself is the innermost token invocation, a transition that is
 not an undoing does not lower the manager's balance. -/
 def v4_self_transfer_quiet : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (B : RuleBook) (p q : hist.Place), ManagerRooted hist p → p ≤ q →
+  ∀ (hist : History), UnderManagerForks hist → ∀ (B : RuleBook) (p q : hist.Place), ManagerRooted hist p → p ≤ q →
     B.token.addr = manager →
     ∀ (t : RuleBook.Arrival hist.points p.val q.val) role, t.after.restored = false →
       B.ManagerCall hist.points (B.scan hist.points p.val t.index manager) role → role.isTransfer = true →
@@ -173,7 +173,7 @@ theorem RuleBook.staticQuiet_of {hist : History} (keeps : ScanStaticKeepsStateme
 
 /-- **The scan facts**, from the root, the static-invocation fact and the self-transfer
 obligation. -/
-theorem RuleBook.scanFacts_of {hist : History} (hcov : hist.Covered) {p q : hist.Place}
+theorem RuleBook.scanFacts_of {hist : History} (hcov : UnderManagerForks hist) {p q : hist.Place}
     (rooted : ManagerRooted hist p)
     (ordered : p ≤ q) (staticKeeps : ScanStaticKeepsStatement) (selfTransfer : v4_self_transfer_quiet)
     (B : RuleBook) : B.ScanFacts hist.points p.val q.val where

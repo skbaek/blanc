@@ -84,7 +84,7 @@ def OutSim {α β : Type} (R : α → β → Prop) : Outcome α → Outcome β �
   | _, _ => False
 
 /-- The specification's credit of a model step record. -/
-def StepRecord.credit' (e : StepRecord) : StepCredit := ⟨e.tick, e.credit⟩
+def StepRecord.credit' (e : StepRecord) : StepCredit := ⟨e.tick, Jaune.Nat.toU256 e.credit⟩
 
 theorem OptSim.bind_same {α β γ : Type} {R : β → γ → Prop} (A : Option α) {f : α → Option β}
     {g : α → Option γ} (h : ∀ a, A = some a → OptSim R (f a) (g a)) :

@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Solvency
 import Blanc.Uniswap.V4.Review.Edited.Ledger
+import Blanc.Chain.HistoryFrames
 
 /-!
 # Uniswap v4 solvency: the headline, over calls and what their code did
@@ -17,16 +18,16 @@ property does not need. The rule is applied to every definition, Jaune's as well
 
 ## How this form reads execution
 
-Through one definition, section 1: **a call, and what its code did**. What code did is a list of
+Through the shared call view in `Blanc/Chain/HistoryFrames.lean`. What code did is a list of
 items, and an item is either an instruction about to execute or a call the code made, which holds
 what the callee's code did in turn. So calls nest in the type itself.
 
 **A call that did not succeed holds nothing.** Whatever its code did was rolled back, so the
-caller finds its own world from before the call. Nothing in this file says anything about the
+caller resumes after the failed result. Nothing in this file says anything about the
 inside of such a call: no premise ranges over it, and the conclusion is never read in it. The
 fourth form listed those instructions and asked the token and hash premises to hold of them too.
 
-Under section 1 the reader meets Jaune's record of one call's execution (`Frame.Run`: its seven
+Under the call view the reader meets Jaune's record of one call's execution (`Frame.Run`: its seven
 constructors are one instruction, a call that completes at once, a call that runs code, and the
 ways a frame ends), a transaction's top-level call (`Root`), a block's execution (`Block.Run`),
 and a history (`History`).
@@ -56,76 +57,11 @@ failed call crossed without opening it. What a direct proof still needs is liste
 
 namespace Blanc.V4.Headline
 
-open Jaune Blanc.Chain Blanc.V4
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
 
-/-! ## 1. Calls, and what their code did -/
+/-! ## 1. Calls, and what their code did
 
-/-- **A call**, as a call tracer shows it. -/
-structure Call where
-  /-- The call context of the code that made the call; none for a transaction's own top-level
-  call and for a system call. -/
-  caller : Option CallContext
-  /-- What was sent: a call or a creation, and the context the callee runs in (sender, recipient,
-  value, input, whether static). -/
-  message : Message
-  /-- Whether the callee's code ran. A precompile, an account with no code, and a creation with
-  empty code complete at once, and so does a call refused on entry. -/
-  ranCode : Bool
-  /-- The world the call starts in: the caller's, with the call's value moved. -/
-  start : World
-  /-- How the call ended: success with its output and world, a revert, or a failure. -/
-  result : Except Fault Frame.Result
-
-/-- A result is a success. -/
-def succeeded : Except Fault Frame.Result → Bool
-  | .ok (.success ..) => true
-  | _ => false
-
-/-- **One thing a call's code did.** -/
-inductive Item where
-  /-- It was about to execute an instruction: the program counter, call context and machine
-  state. -/
-  | step (before : Frame.Running)
-  /-- It made a call. `inside` is what the callee's code did, in order; it is empty when the
-  callee's code did not run, and when the call did not succeed, since nothing it did is left.
-  `after` is the world the caller resumes in once the call's result is settled. If the call
-  succeeded, that is the callee's last world with the settlement's own effects (a creation's
-  code deposit, for one). If it did not, the callee's effects are rolled back to the checkpoint
-  saved when the call was made, which can already hold what making the call did on the caller's
-  side (a creation's nonce increment). -/
-  | call (call : Call) (inside : List Item) (after : World)
-
-/-- **What a frame's code did**, in order, for a frame that succeeds. Each instruction is an item,
-and an instruction that makes a call is followed by that call. -/
-def did {r e} (t : Frame.Run r e) : List Item :=
-  match t with
-  | .stop _ => []
-  | .halt _ => [.step r]
-  | .next _ rest => .step r :: did rest
-  | .callDone (child := f) (result := res) (state := s) _ _ _ rest =>
-    .step r :: .call ⟨some r.context, f.message, false, f.enteredWorld, res⟩ [] s.world :: did rest
-  | .callRan (child := f) (cr := cr) (raw := raw) (state := s) _ _ child _ rest =>
-    let res := raw >>= settle f
-    .step r :: .call ⟨some r.context, f.message, true, cr.state.world, res⟩
-        (if succeeded res then did child else []) s.world :: did rest
-  -- The caller fails taking the call's reply. This ends a frame that fails, which is in no trace.
-  | .callDoneEnd .. | .callRanEnd .. => [.step r]
-termination_by sizeOf t
-
-/-- **A top-level call**: a transaction's own call, or a system call. -/
-def rootDid (root : Root) : Item :=
-  .call ⟨none, root.frame.message, true, root.running.state.world, root.settled⟩
-    (if succeeded root.settled then did root.run else []) (settledWorld root)
-
-/-- **What a block did**: its top-level calls that ran code, in order. -/
-def blockDid {cfg : ChainConfig} (r : Block.Run cfg) : List Item :=
-  r.body.roots.map rootDid
-
-/-- Every item of a list, with the items inside its calls, and inside those. -/
-def everywhere : List Item → List Item
-  | [] => []
-  | .step before :: rest => .step before :: everywhere rest
-  | .call call inside after :: rest => .call call inside after :: (everywhere inside ++ everywhere rest)
+The call view is defined in `Blanc.Chain.CallView`. -/
 
 /-! ## 2. Where the conclusion is read -/
 
@@ -172,7 +108,7 @@ def FreshAtBlockEnd (hist : History) (k : Nat) : Prop :=
 
 /-- The amount, if the call is a `transfer(to, amount)` of the token sent by the holder's own
 code, and the token's code ran: a plain call to the token, not static and not a delegate call. -/
-def Call.transferBy? (holder tok : Address) (call : Call) : Option Nat :=
+def transferBy? (holder tok : Address) (call : Call) : Option Nat :=
   match call.caller, call.message.kind with
   | some ctx, .call =>
     if RunsAs holder ctx = true ∧ call.ranCode = true ∧ call.message.context.isStatic = false ∧
@@ -183,7 +119,7 @@ def Call.transferBy? (holder tok : Address) (call : Call) : Option Nat :=
   | _, _ => none
 
 /-- The call is the holder's own code asking the token `balanceOf(holder)`. -/
-def Call.IsBalanceQueryBy (holder tok : Address) (call : Call) : Prop :=
+def IsBalanceQueryBy (holder tok : Address) (call : Call) : Prop :=
   ∃ ctx, call.caller = some ctx ∧ RunsAs holder ctx = true ∧ call.message.kind = .call ∧
     call.message.context.recipient = tok ∧
     calldataSelector call.message.context.calldata = selBalanceOf ∧
@@ -207,7 +143,7 @@ def within (holder tok : Address) (bal : World → Nat) :
     within holder tok bal left before.state.world rest
   | left, w, .call call inside after :: rest => do
     let left ← fallTo bal left w call.start
-    match call.transferBy? holder tok with
+    match transferBy? holder tok call with
     | some amount =>
       let (inner, last) ← within holder tok bal amount call.start inside
       let _ ← fallTo bal inner last after
@@ -228,7 +164,7 @@ def HonestInBlock (holder : Address) (c : Token) {cfg : ChainConfig} (r : Block.
   (∃ left last, within holder c.addr bal 0 (stateWorld r.parent.state) (blockDid r) = some (left, last) ∧
       bal last ≤ bal (stateWorld r.post.state)) ∧
     ∀ call inside after, Item.call call inside after ∈ everywhere (blockDid r) →
-      call.IsBalanceQueryBy holder c.addr →
+      IsBalanceQueryBy holder c.addr call →
         ∀ x, decodedWord? call.result = some x → x = bal call.start
 
 /-- **The token is honest towards the manager in blocks `k` through `n`**: in what stands of
@@ -251,13 +187,13 @@ def hashInput? (before : Frame.Running) : Option Bytes :=
 
 /-- What the manager's code hashes at an item: the input, if the item is a `KECCAK256`
 instruction in code running as the manager. -/
-def Item.managerHash? : Item → Option Bytes
+def managerHash? : Item → Option Bytes
   | .step before => if RunsAs manager before.context = true then hashInput? before else none
   | .call .. => none
 
 /-- **Everything the manager hashed in a history**, in what stands of its execution. -/
 def managerHashed (hist : History) : List Bytes :=
-  hist.runs.flatMap fun r => (everywhere (blockDid r)).filterMap Item.managerHash?
+  hist.runs.flatMap fun r => (everywhere (blockDid r)).filterMap managerHash?
 
 /-- **How far apart two storage slots are**: the difference of their numbers. -/
 def slotDistance (a b : Nat) : Nat := max (a - b) (b - a)
@@ -284,15 +220,6 @@ wei. -/
 def EtherFitsFrom (hist : History) (k : Nat) : Prop :=
   ∀ (i : Nat) (_ : i < hist.runs.length), k ≤ i →
     totalEther hist.runs[i].parent.state + withdrawalTotal hist.runs[i].block.withdrawals < 2 ^ 256
-
-/-- **The forks the manager has lived under**: mainnet's forks from the one the manager was
-deployed in, Cancun, through BPO2. This list belongs to the manager; another contract has its
-own. -/
-def managerForks : List Fork := [.cancun, .prague, .osaka, .bpo1, .bpo2]
-
-/-- **Every block of the history ran under one of the manager's forks.** -/
-def UnderManagerForks (hist : History) : Prop :=
-  ∀ r ∈ hist.runs, r.fork ∈ managerForks
 
 /-! ## 6. The statements -/
 

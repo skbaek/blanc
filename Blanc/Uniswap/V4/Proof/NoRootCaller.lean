@@ -23,7 +23,7 @@ open private managerCode_size_gt_designator from Blanc.Uniswap.V4.Proof.EtherNex
 /-- **No top-level frame from the manager's root on has the manager as its caller.** -/
 theorem v4_no_manager_root_caller_holds : v4_no_manager_root_caller :=
   fun hist hcov p rooted =>
-    rooted_no_root_caller managerCode_size_gt_designator (by decide +kernel) hist hcov p rooted
+    rooted_no_root_caller managerCode_size_gt_designator (by decide +kernel) hist hcov.noStateGas p rooted
 
 /-- **The draft F6 statement**, from the frozen F4 theorem, the static fact and the self-transfer
 obligation. -/

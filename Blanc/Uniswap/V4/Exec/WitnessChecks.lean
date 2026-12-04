@@ -33,7 +33,7 @@ open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Exec
 
 structure TokenInstance (hist : History) (c : Token) (p q : hist.Place)
     (holders : Finset Address) (positions : Finset Pos) : Prop where
-  covered : hist.Covered
+  covered : UnderManagerForks hist
   rooted : ManagerRooted hist p
   le : p ≤ q
   observed : hist.Observed q
@@ -44,7 +44,7 @@ structure TokenInstance (hist : History) (c : Token) (p q : hist.Place)
 
 structure EtherInstance (hist : History) (p q : hist.Place) (holders : Finset Address) (positions : Finset Pos) :
     Prop where
-  covered : hist.Covered
+  covered : UnderManagerForks hist
   rooted : ManagerRooted hist p
   le : p ≤ q
   observed : hist.Observed q
@@ -55,7 +55,7 @@ structure EtherInstance (hist : History) (p q : hist.Place) (holders : Finset Ad
 
 structure FeeInstance (hist : History) (key : PoolKey) (r : TickRange) (side : Side) (p r₁ r₂ : hist.Place) :
     Prop where
-  covered : hist.Covered
+  covered : UnderManagerForks hist
   rooted : ManagerRooted hist p
   le₁ : p ≤ r₁
   le₂ : r₁ ≤ r₂
@@ -70,7 +70,7 @@ structure FeeInstance (hist : History) (key : PoolKey) (r : TickRange) (side : S
 
 structure LedgerTokenInstance (hist : History) (c : Token) (p q : hist.Place)
     (holders : Finset Address) (positions : Finset Pos) : Prop where
-  covered : hist.Covered
+  covered : UnderManagerForks hist
   rooted : ManagerRooted hist p
   le : p ≤ q
   named : Named hist q
@@ -80,7 +80,7 @@ structure LedgerTokenInstance (hist : History) (c : Token) (p q : hist.Place)
 
 structure LedgerEtherInstance (hist : History) (p q : hist.Place) (holders : Finset Address)
     (positions : Finset Pos) : Prop where
-  covered : hist.Covered
+  covered : UnderManagerForks hist
   rooted : ManagerRooted hist p
   le : p ≤ q
   named : Named hist q
@@ -165,7 +165,7 @@ def rootOf (hist : History) (tp : List (Point × Tag)) (htp : pointsT hist = tp)
         if hk : f.message.kind = .create then
         if hr : f.message.context.recipient = manager then
         if hc : f.message.context.code = managerCreation then
-        if hf : f.message.context.block.fork ∈ forks then
+        if hf : f.message.context.block.fork ∈ managerForks then
         if hs : Frame.settlementCommits f raw = true then
         if hkept : (eventPoint b c o (.exit caller)).1.kept = true then
         if he : ∀ ctx ∈ caller.enclosing, ctx.recipient ≠ manager then
@@ -192,7 +192,7 @@ def rootOf (hist : History) (tp : List (Point × Tag)) (htp : pointsT hist = tp)
                ("spawned recipient = derivedAddress (computed in Lean)", f.message.context.recipient == derivedAddress),
                ("spawned code = managerCreation", f.message.context.code == managerCreation),
                ("entry of the spawned frame is .run", entered),
-               ("spawned fork ∈ forks", decide (f.message.context.block.fork ∈ forks)),
+               ("spawned fork ∈ managerForks", decide (f.message.context.block.fork ∈ managerForks)),
                ("spawned fork = the kept block's fork", kbFork),
                ("settlementCommits", Frame.settlementCommits f raw),
                ("installed code = managerCode", decide (pt.world.state.getCode manager = managerCode)),

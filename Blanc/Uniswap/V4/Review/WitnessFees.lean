@@ -18,7 +18,7 @@ histories.
 
 namespace Blanc.V4.Headline.WitnessFees
 
-open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Exec Blanc.V4.WitnessCopy Blanc.V4.Headline
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Exec Blanc.V4.WitnessCopy Blanc.V4.Headline
 
 def describe : FeeEvent → String
   | .earned credits =>

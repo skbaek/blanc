@@ -268,16 +268,16 @@ theorem bitSet_of_model {s : Blanc.CL.Model.Pool Blanc.CL.Model.V4KeyW} (wf : Bl
   exact hb
 
 /-- The paid side of the effective parameters is the calldata's. -/
-theorem swapParams_zeroForOne {cd : Bytes} {k : PoolKey} {b : Option Spawn} {q : Blanc.CL.SwapParams}
+theorem swapParams_zeroForOne {cd : Bytes} {k : PoolKey} {b : Option (Except Fault Frame.Result)} {q : Blanc.CL.SwapParams}
     (h : swapParams cd k b = some q) : Blanc.CL.paidSide q.zeroForOne = paidOf cd := by
   have hz : q.zeroForOne = decide (calldataWord cd 5 ≠ 0) := by
-    rcases b with _ | sp
+    rcases b with _ | reply
     · unfold swapParams at h
       rw [Option.some.injEq] at h
       rw [← h]
     · unfold swapParams at h
       dsimp only at h
-      rcases hr : replyBytes? sp.result with _ | out
+      rcases hr : replyBytes? reply with _ | out
       · rw [hr] at h; cases h
       · rw [hr] at h
         dsimp only at h

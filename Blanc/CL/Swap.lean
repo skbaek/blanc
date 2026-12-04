@@ -74,12 +74,12 @@ structure SwapParams where
   sqrtPriceLimit : Nat
   lpFeeOverride : Nat
 
-/-- One step's credit: the stored tick the step starts in, and the growth it adds to the fee
-growth of the side paid in (before the counter's wrap). -/
+/-- One step's credit: the stored tick the step starts in, and the fee growth it adds on the
+input side. Growth is a `uint256` scaled by `2^128` per unit of active liquidity. -/
 structure StepCredit where
   tick : Int
-  growth : Nat
-deriving DecidableEq, Repr
+  growth : Jaune.U256
+deriving DecidableEq
 
 /-- The state `Pool.swap` carries through its loop. -/
 structure SwapState where
@@ -153,7 +153,7 @@ def swapStep (v : PoolView) (q : SwapParams) (protocolFee swapFee : Nat) (s : Sw
   let fee := lpPart protocolFee swapFee r.amountIn r.feeAmount   -- `feeAmount -= delta`
   let growth := if 0 < s.liquidity then growthCredit fee s.liquidity else 0
   let feeGrowth := if 0 < s.liquidity then addW s.feeGrowth growth else s.feeGrowth
-  let credit : StepCredit := ⟨s.tick, growth⟩
+  let credit : StepCredit := ⟨s.tick, Jaune.Nat.toU256 growth⟩
   let base : SwapState :=
     { s with remaining := remaining, calculated := calculated, sqrtPrice := r.sqrtPriceNext,
              feeGrowth := feeGrowth,
@@ -308,7 +308,7 @@ def donateCredit (v : PoolView) (amount0 amount1 : Nat) (i : Fin 2) : Option Ste
   if v.liquidity = 0 ∨ 2 ^ 127 ≤ amount0 ∨ 2 ^ 127 ≤ amount1 then none
   else
     let amount := if i = 0 then amount0 else amount1
-    some ⟨v.tick, if 0 < amount then growthCredit amount v.liquidity else 0⟩
+    some ⟨v.tick, Jaune.Nat.toU256 (if 0 < amount then growthCredit amount v.liquidity else 0)⟩
 
 /-- `Hooks.beforeSwap`'s change to the amount: the callback's specified delta is added (checked
 `int256`); the swap's kind may not change (`HookDeltaExceedsSwapAmount`), and an amount of zero

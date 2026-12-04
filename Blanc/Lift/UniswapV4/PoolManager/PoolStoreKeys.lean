@@ -202,15 +202,17 @@ private theorem donate_liftBase (k : V4.PoolKey) :
   rw [encode160_ofV4]
   rfl
 
-/-- **Every `SSTORE` on a stopping PoolManager `donate` frame writes a slot of its calldata pool**
-(its base record) or an accrued fee word, against the strings hashed before it. -/
-theorem donate_spine_slots {r : Frame.Running} {ex : Frame.Exit}
+/-- Every store on a stopping `donate` spine meets a predicate of the accepted keys and hashes. -/
+theorem donate_spine_slotPredicate {P : List Bytes → Nat → Prop}
+    {r : Frame.Running} {ex : Frame.Exit}
     (hcode : r.context.code = code) (hpc : r.pc = 0) (hstops : Stops ex)
     (hst0 : r.state.stack = [])
     (hsel : Blanc.Chain.calldataSelector r.context.calldata = Blanc.V4.selDonate)
+    (conv : ∀ {H : List Bytes} {v : SVal} {w : U256},
+      (V4.calldataKey r.context.calldata 0).idPre ∈ H → okS v = true →
+      v.Matches (keccakBytes (V4.calldataKey r.context.calldata 0).idPre) H w → P H w.toNat)
     (t : Frame.Run r (.exit (.ok ex))) :
-    SpineHist (swapSlotOb fun H k => V4.Proof.PoolStoreSlot H (V4.calldataKey r.context.calldata 0) k)
-      [] ⟨r, .ok ex, t⟩ := by
+    SpineHist (swapSlotOb P) [] ⟨r, .ok ex, t⟩ := by
   obtain ⟨f, hf, hsp⟩ := lift_sound_spine cert_check (cert_law _) hcode hpc hstops t
   rw [show cert.prog[0]? = some t_0000_c0 from rfl] at hf
   obtain ⟨rfl⟩ := Option.some.inj hf
@@ -238,7 +240,38 @@ theorem donate_spine_slots {r : Frame.Running} {ex : Frame.Exit}
           (.cons ⟨_, _, rfl, rfl, by rw [donate_poolBytes]; exact hpool, donate_liftBase k⟩
           (.cons (U256.add_zero _).symm (.cons trivial .nil)))))))⟩, trivial, trivial⟩
       (fun _ h => by cases h)
-  exact ⟨[], fun _ => histOk_of_slotKeys (fun _ hv hm => okS_poolStoreSlot hv hm) hid hk,
+  exact ⟨[], fun _ => histOk_of_slotKeys conv hid hk,
     fun _ h => by cases h⟩
+
+/-- **Every `SSTORE` on a stopping PoolManager `donate` frame writes a slot of its calldata pool**
+(its base record) or an accrued fee word, against the strings hashed before it. -/
+theorem donate_spine_slots {r : Frame.Running} {ex : Frame.Exit}
+    (hcode : r.context.code = code) (hpc : r.pc = 0) (hstops : Stops ex)
+    (hst0 : r.state.stack = [])
+    (hsel : Blanc.Chain.calldataSelector r.context.calldata = Blanc.V4.selDonate)
+    (t : Frame.Run r (.exit (.ok ex))) :
+    SpineHist (swapSlotOb fun H k => V4.Proof.PoolStoreSlot H (V4.calldataKey r.context.calldata 0) k)
+      [] ⟨r, .ok ex, t⟩ :=
+  donate_spine_slotPredicate hcode hpc hstops hst0 hsel
+    (fun _ hv hm => okS_poolStoreSlot hv hm) t
+
+/-- A stopping donation's stores miss every tracked tick's packed gross/net word. -/
+theorem donate_spine_avoids_tickGross {r : Frame.Running} {ex : Frame.Exit}
+    (codeEq : r.context.code = code) (pc : r.pc = 0) (stops : Stops ex) (stack : r.state.stack = [])
+    (selector : calldataSelector r.context.calldata = V4.selDonate)
+    (t : Frame.Run r (.exit (.ok ex))) {T : List Bytes} (apart : V4.Proof.PreApart T)
+    (included : ∀ b ∈ (Frame.Run.spine t).filterMap (fun y => hashedAt? (bare y)), b ∈ T)
+    {key : V4.PoolKey} {tick : Int} (pool : V4.poolPre key ∈ T) (listed : V4.tickPre key tick ∈ T) :
+    ∀ w ∈ Frame.Run.spine t, IsSStoreNode w → (SStoreKey w).toNat ≠ hashSlot (V4.tickPre key tick) 0 := by
+  have stores := donate_spine_slotPredicate
+    (P := fun H slot => (∀ b ∈ H, b ∈ T) → slot ≠ hashSlot (V4.tickPre key tick) 0)
+    codeEq pc stops stack selector
+    (fun _ accepted matched subset => okS_avoids_tickGross accepted matched apart subset pool listed) t
+  intro w member store
+  obtain ⟨j, _, atStore⟩ := stores.mem member
+  refine (atStore.1 store) fun b hashed => included b ?_
+  rw [List.nil_append] at hashed
+  obtain ⟨node, earlier, yields⟩ := List.mem_filterMap.mp hashed
+  exact List.mem_filterMap.mpr ⟨node, List.mem_of_mem_take earlier, yields⟩
 
 end Blanc.Lift.UniswapV4.PoolManager

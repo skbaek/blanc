@@ -48,6 +48,13 @@ private theorem segNodes_cons_of_parentNext {n nx m : Frame.Run.Node}
       ((Frame.Run.spine nx.run).length - (Frame.Run.spine m.run).length + 1) + 1 by omega,
     List.take_succ_cons]
 
+private theorem segNodes_self {n : Frame.Run.Node} : V4.Proof.segNodes n n = [n] := by
+  unfold V4.Proof.segNodes
+  rw [Nat.sub_self, Nat.zero_add]
+  cases hpn : n.parentNext with
+  | none => rw [spine_of_parentNext_none hpn]; rfl
+  | some nx => rw [spine_of_parentNext_some hpn]; rfl
+
 private theorem segNodes_spine_sub :
     ∀ k (n m : Frame.Run.Node), (Frame.Run.spine n.run).length ≤ k →
       m ∈ Frame.Run.spine n.run →
@@ -58,20 +65,7 @@ private theorem segNodes_spine_sub :
   | k + 1, n, m, hl, hm, x, hx => by
     by_cases hmn : m = n
     · subst hmn
-      have hhead : (Frame.Run.spine m.run).head? = some m := by
-        cases hpn : m.parentNext with
-        | none => rw [spine_of_parentNext_none hpn]; rfl
-        | some nx => rw [spine_of_parentNext_some hpn]; rfl
-      have hseg : V4.Proof.segNodes m m = [m] := by
-        unfold V4.Proof.segNodes
-        rw [Nat.sub_self, Nat.zero_add]
-        cases hsp : Frame.Run.spine m.run with
-        | nil => rw [hsp] at hhead; cases hhead
-        | cons hd tl =>
-          rw [hsp] at hhead
-          obtain ⟨rfl⟩ := Option.some.inj hhead
-          rfl
-      rw [hseg, List.mem_singleton] at hx
+      rw [segNodes_self, List.mem_singleton] at hx
       subst hx
       exact ⟨hm, hm⟩
     · cases hpn : n.parentNext with
@@ -90,6 +84,11 @@ private theorem segNodes_spine_sub :
             hmx x hx'
           exact ⟨by rw [spine_of_parentNext_some hpn]; exact List.mem_cons_of_mem _ ih.1, ih.2⟩
 
+/-- A node of a segment has the end node in its remaining spine. -/
+theorem segNodes_reachesEnd {n m w : Frame.Run.Node} (finish : V4.Proof.SegEndN n m)
+    (member : w ∈ V4.Proof.segNodes n m) : m ∈ Frame.Run.spine w.run :=
+  (segNodes_spine_sub _ n m (Nat.le_refl _) finish.1 w member).2
+
 private theorem isRanCall_false_of_segEndN {n m x : Frame.Run.Node} (hend : V4.Proof.SegEndN n m)
     (hx : x ∈ V4.Proof.segNodes n m) (hne : x ≠ m) : IsRanCall x = false := by
   have hsp := segNodes_spine_sub _ n m (Nat.le_refl _) hend.1 x hx
@@ -107,21 +106,27 @@ private theorem isRanCall_false_of_segEndN {n m x : Frame.Run.Node} (hend : V4.P
     all_goals simp only [ht] at hd ⊢
     all_goals cases hd
 
-private theorem segment_sload_eq_aux :
-    ∀ len (n m : Frame.Run.Node) {a : Address} {k : U256},
+private theorem segment_storage_aux {a : Address} {k : U256} {P : U256 → Prop} :
+    ∀ len (n m : Frame.Run.Node),
       (Frame.Run.spine n.run).length ≤ len →
       m ∈ Frame.Run.spine n.run →
-      ((n.start.state.world.state.get a).code.size ≠ 0) →
+      (n.start.state.world.state.get a).code.size ≠ 0 →
       (∀ x ∈ V4.Proof.segNodes n m, x ≠ m → IsRanCall x = false) →
-      (∀ x ∈ V4.Proof.segNodes n m, x ≠ m → IsSStoreNode x → SStoreKey x ≠ k) →
-      ((m.start.state.world.state.get a).storage.get k =
-        (n.start.state.world.state.get a).storage.get k)
-  | 0, n, m, _, _, hl, hm, _, _, _ => by
+      P ((n.start.state.world.state.get a).storage.get k) →
+      (∀ x ∈ V4.Proof.segNodes n m, x ≠ m → IsSStoreNode x →
+        x.start.context.recipient = a → SStoreKey x = k →
+        (x.start.state.world.state.get a).code.size ≠ 0 →
+        ∀ nx, x.parentNext = some nx → P ((nx.start.state.world.state.get a).storage.get k)) →
+      (∀ x ∈ V4.Proof.segNodes n m, P ((x.start.state.world.state.get a).storage.get k) ∧
+        (x.start.state.world.state.get a).code.size ≠ 0) ∧
+        P ((m.start.state.world.state.get a).storage.get k)
+  | 0, n, m, hl, hm, _, _, _, _ => by
     rw [Nat.le_zero, List.length_eq_zero_iff] at hl
     rw [hl] at hm; cases hm
-  | len + 1, n, m, a, k, hl, hm, hcode, hnoran, hnos => by
+  | len + 1, n, m, hl, hm, hcode, hnoran, initial, writes => by
     by_cases hmn : m = n
-    · subst hmn; rfl
+    · subst hmn
+      exact ⟨by simpa only [segNodes_self, List.mem_singleton, forall_eq] using ⟨initial, hcode⟩, initial⟩
     · have hne_nm : n ≠ m := Ne.symm hmn
       cases hpn : n.parentNext with
       | none =>
@@ -131,13 +136,12 @@ private theorem segment_sload_eq_aux :
         have hmx : m ∈ Frame.Run.spine nx.run := by
           rw [spine_of_parentNext_some hpn] at hm
           exact (List.mem_cons.mp hm).resolve_left hmn
+        have split := segNodes_cons_of_parentNext hpn hmx
         have hn_seg : n ∈ V4.Proof.segNodes n m := by
-          rw [segNodes_cons_of_parentNext hpn hmx]
+          rw [split]
           exact List.mem_cons_self
         have hnr : IsRanCall n = false := hnoran n hn_seg hne_nm
-        have hstep_code_sload :
-            (nx.start.state.world.state.get a).storage.get k =
-              (n.start.state.world.state.get a).storage.get k ∧
+        have next_ok : P ((nx.start.state.world.state.get a).storage.get k) ∧
             (nx.start.state.world.state.get a).code.size ≠ 0 := by
           rcases parentNext_head_not_ran hpn hnr with ⟨pc', s', hh, hs'⟩ | ⟨f, res, pc', s', hh, hs'⟩
           · rcases n with ⟨st, ex, run⟩
@@ -146,17 +150,25 @@ private theorem segment_sload_eq_aux :
               rename_i pcNext stNext
               simp only [Frame.Run.Node.head, Frame.Run.Head.next.injEq] at hh
               obtain ⟨rfl, rfl⟩ := hh
-              simp only [Frame.Run.Node.parentNext, Option.some.injEq] at hpn
-              subst hpn
               have hsc := step_code hcode hst_step
               dsimp only [StepCode] at hsc
-              have hsl : (stNext.world.state.get a).storage.get k =
-                  (st.state.world.state.get a).storage.get k := by
-                refine step_next_sload_eq_of_ne hcode hst_step fun hgo _ => ?_
-                have his : IsSStoreNode ⟨st, ex, .next hst_step rest⟩ :=
-                  ⟨by change st.context.code.getOp st.pc = _; exact hgo, pcNext, stNext, rfl⟩
-                exact hnos ⟨st, ex, .next hst_step rest⟩ hn_seg hne_nm his
-              exact ⟨hsl, by rw [hsc]; exact hcode⟩
+              have result : P ((stNext.world.state.get a).storage.get k) := by
+                by_cases touches : st.context.code.getOp st.pc = some (.next (.plain .sstore)) ∧
+                    st.context.recipient = a ∧ st.state.stack.headD 0 = k
+                · obtain ⟨op, recipient, key⟩ := touches
+                  have store : IsSStoreNode ⟨st, ex, .next hst_step rest⟩ :=
+                    ⟨op, pcNext, stNext, rfl⟩
+                  have written := writes _ hn_seg hne_nm store recipient key hcode nx hpn
+                  simp only [Frame.Run.Node.parentNext, Option.some.injEq] at hpn
+                  subst nx
+                  exact written
+                · have storage := step_next_sload_eq_of_ne hcode hst_step
+                    (fun op recipient key => touches ⟨op, recipient, key⟩)
+                  rw [storage]
+                  exact initial
+              simp only [Frame.Run.Node.parentNext, Option.some.injEq] at hpn
+              subst nx
+              exact ⟨result, by rw [hsc]; exact hcode⟩
             | halt _ => cases hh
             | callDone _ _ _ _ => cases hh
             | callRan _ _ _ _ _ => cases hh
@@ -165,17 +177,158 @@ private theorem segment_sload_eq_aux :
           · have hd : IsDoneCall n = true := by
               unfold IsDoneCall; rw [hh]
             have hkept := parentNext_done_keeps hd hpn (protected_of_code hcode)
-            exact ⟨by rw [hkept.storage], by rw [hkept.code]; exact hcode⟩
-        have hseg_tail : ∀ x ∈ V4.Proof.segNodes nx m, x ∈ V4.Proof.segNodes n m := by
+            exact ⟨by rw [hkept.storage]; exact initial, by rw [hkept.code]; exact hcode⟩
+        have inFull : ∀ x ∈ V4.Proof.segNodes nx m, x ∈ V4.Proof.segNodes n m := by
           intro x hx
-          rw [segNodes_cons_of_parentNext hpn hmx]
+          rw [split]
           exact List.mem_cons_of_mem _ hx
-        have ih := segment_sload_eq_aux len nx m
+        have ih := segment_storage_aux len nx m
           (by rw [spine_of_parentNext_some hpn, List.length_cons] at hl; omega)
-          hmx hstep_code_sload.2
-          (fun x hx => hnoran x (hseg_tail x hx))
-          (fun x hx => hnos x (hseg_tail x hx))
-        exact ih.trans hstep_code_sload.1
+          hmx next_ok.2 (fun x hx => hnoran x (inFull x hx)) next_ok.1
+          (fun x hx => writes x (inFull x hx))
+        refine ⟨?_, ih.2⟩
+        intro x hx
+        rw [split, List.mem_cons] at hx
+        rcases hx with rfl | hx
+        · exact ⟨initial, hcode⟩
+        · exact ih.1 x hx
+
+/-- The successor of a storing node contains its stack value at the stored key of the
+recipient's account. Other keys and existing code are preserved. -/
+theorem sstoreNode_post_world {ss ssNext : Frame.Run.Node} {a : Address}
+    (hss : IsSStoreNode ss) (hpn : ss.parentNext = some ssNext)
+    (hrec : ss.start.context.recipient = a)
+    (hcode : (ss.start.state.world.state.get a).code.size ≠ 0) :
+    (ssNext.start.state.world.state.get a).storage.get (SStoreKey ss) = SStoreVal ss ∧
+      (∀ k', k' ≠ SStoreKey ss →
+        (ssNext.start.state.world.state.get a).storage.get k' =
+          (ss.start.state.world.state.get a).storage.get k') ∧
+      (ssNext.start.state.world.state.get a).code.size ≠ 0 := by
+  rcases ss with ⟨r, out, run⟩
+  cases run with
+  | halt | callDoneEnd | callRanEnd | callDone | callRan =>
+    obtain ⟨_, _, _, hh⟩ := hss; simp only [Frame.Run.Node.head] at hh; cases hh
+  | next hs rest =>
+    have hnx : ssNext = ⟨_, out, rest⟩ := (Option.some.inj hpn).symm
+    have hop := hss.1
+    dsimp only at hrec
+    have hs_next : NextOp.step r (.plain .sstore) = .next ssNext.start.pc ssNext.start.state := by
+      rw [hnx]
+      rw [step_of_next hop] at hs
+      exact Except.ok.inj hs
+    have hrun : NextOp.Run r.context r.state (.plain .sstore) ssNext.start.state :=
+      ⟨r.pc, ssNext.start.pc, Or.inl hs_next⟩
+    obtain ⟨_, h0⟩ := nodeRun_plain (NodeRun.of_nextOpRun hrun)
+    simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftStore] at h0
+    split at h0
+    · cases h0
+    · rename_i m t hm
+      obtain ⟨k, v, rst, -, hstk, -⟩ := SstoreRow.step_ok hm
+      have hst : r.state.stack = k :: v :: rst := hstk
+      obtain ⟨_, _, _, hst_self, hst_ne, _, _⟩ := step_sstore_world hst hrun
+      have hk : SStoreKey ⟨r, out, .next hs rest⟩ = k := by unfold SStoreKey; rw [hst]; rfl
+      have hv : SStoreVal ⟨r, out, .next hs rest⟩ = v := by unfold SStoreVal; rw [hst]; rfl
+      have hcr : (r.state.world.state.get r.context.recipient).code.size ≠ 0 := by
+        dsimp only at hcode; rwa [← hrec] at hcode
+      have hc := step_code hcr hs
+      dsimp only [StepCode] at hc
+      subst ssNext
+      rw [hk, hv, ← hrec]
+      exact ⟨hst_self, hst_ne, by rw [hc]; exact hcr⟩
+
+/-- An invariant on a protected account's slot holds at every instruction when it holds at
+entry and for each value stored at that slot. -/
+theorem segment_storage_invariant {n m : Frame.Run.Node} (finish : V4.Proof.SegEndN n m)
+    {a : Address} {k : U256} {P : U256 → Prop}
+    (code : (n.start.state.world.state.get a).code.size ≠ 0)
+    (initial : P ((n.start.state.world.state.get a).storage.get k))
+    (writes : ∀ x ∈ V4.Proof.segNodes n m, x ≠ m → IsSStoreNode x →
+      x.start.context.recipient = a → SStoreKey x = k → P (SStoreVal x)) :
+    ∀ x ∈ V4.Proof.segNodes n m, P ((x.start.state.world.state.get a).storage.get k) := by
+  intro x member
+  refine ((segment_storage_aux (P := P) _ n m (Nat.le_refl _) finish.1 code
+    (fun _ hx hne => isRanCall_false_of_segEndN finish hx hne) initial ?_).1 x member).1
+  intro y hy notEnd store recipient key coded nx next
+  rw [← key, (sstoreNode_post_world store next recipient coded).1]
+  exact writes y hy notEnd store recipient key
+
+private theorem segNodes_suffix_subset {n mid m : Frame.Run.Node}
+    (midIn : mid ∈ Frame.Run.spine n.run) (endIn : m ∈ Frame.Run.spine mid.run) :
+    V4.Proof.segNodes mid m ⊆ V4.Proof.segNodes n m := by
+  obtain ⟨pre, split⟩ := spine_split_of_mem midIn
+  obtain ⟨tail, splitTail⟩ := spine_split_of_mem endIn
+  have lengths : (Frame.Run.spine m.run).length ≤ (Frame.Run.spine mid.run).length := by
+    rw [splitTail, List.length_append]
+    omega
+  intro x member
+  unfold V4.Proof.segNodes at member ⊢
+  rw [split, List.length_append,
+    show pre.length + (Frame.Run.spine mid.run).length - (Frame.Run.spine m.run).length + 1 =
+      pre.length + ((Frame.Run.spine mid.run).length - (Frame.Run.spine m.run).length + 1) by omega,
+    List.take_length_add_append]
+  exact List.mem_append_right _ member
+
+/-- After a matching store, the segment ends with any slot predicate preserved by the
+subsequent matching stores. The caller supplies the predicate on the write's stack value. -/
+theorem segment_storage_invariant_after_store {n m w : Frame.Run.Node}
+    (finish : V4.Proof.SegEndN n m) {a : Address} {k : U256} {P : U256 → Prop}
+    (code : (n.start.state.world.state.get a).code.size ≠ 0)
+    (member : w ∈ V4.Proof.segNodes n m) (ne : w ≠ m)
+    (store : IsSStoreNode w) (recipient : w.start.context.recipient = a) (key : SStoreKey w = k)
+    (stored : P (SStoreVal w))
+    (writes : ∀ x ∈ V4.Proof.segNodes n m, x ∈ Frame.Run.spine w.run → x ≠ m → IsSStoreNode x →
+      x.start.context.recipient = a → SStoreKey x = k → P (SStoreVal x)) :
+    P ((m.start.state.world.state.get a).storage.get k) := by
+  have protectedCode : (w.start.state.world.state.get a).code.size ≠ 0 :=
+    ((segment_storage_aux (k := k) (P := fun _ => True) _ n m (Nat.le_refl _) finish.1 code
+      (fun _ hx hne => isRanCall_false_of_segEndN finish hx hne) trivial
+      (fun _ _ _ _ _ _ _ _ _ => trivial)).1 w member).2
+  have toEnd := segNodes_reachesEnd finish member
+  cases edge : w.parentNext with
+  | none =>
+    rw [spine_of_parentNext_none edge, List.mem_singleton] at toEnd
+    exact (ne toEnd.symm).elim
+  | some next =>
+    have endNext : m ∈ Frame.Run.spine next.run := by
+      rw [spine_of_parentNext_some edge, List.mem_cons] at toEnd
+      exact toEnd.resolve_left ne.symm
+    have after : Frame.Run.spine next.run ⊆ Frame.Run.spine w.run := by
+      rw [spine_of_parentNext_some edge]
+      exact fun _ h => List.mem_cons_of_mem _ h
+    have nextIn := mem_spine_trans (List.mem_of_mem_take member) (after (spine_self_mem _))
+    have members := segNodes_suffix_subset nextIn endNext
+    have posted := sstoreNode_post_world store edge recipient protectedCode
+    refine (segment_storage_aux (P := P) _ next m (Nat.le_refl _) endNext posted.2.2
+      (fun _ hx hne => isRanCall_false_of_segEndN finish (members hx) hne) ?_ ?_).2
+    · rw [← key, posted.1]
+      exact stored
+    · intro x hx hne st rec hk hcode u hu
+      rw [← hk, (sstoreNode_post_world st hu rec hcode).1]
+      exact writes x (members hx) (after (List.mem_of_mem_take hx)) hne st rec hk
+
+/-- If every write to a segment's protected slot has the same observed value,
+the observation at each instruction agrees with entry or with the endpoint. -/
+theorem segment_storage_observation_eq_start_or_end {n m : Frame.Run.Node}
+    (finish : V4.Proof.SegEndN n m) {a : Address} {k : U256} {β : Type*}
+    (observe : U256 → β) (value : β) (code : (n.start.state.world.state.get a).code.size ≠ 0)
+    (writes : ∀ x ∈ V4.Proof.segNodes n m, x ≠ m → IsSStoreNode x →
+      x.start.context.recipient = a → SStoreKey x = k → observe (SStoreVal x) = value) :
+    ∀ x ∈ V4.Proof.segNodes n m,
+      observe ((x.start.state.world.state.get a).storage.get k) =
+        observe ((n.start.state.world.state.get a).storage.get k) ∨
+      observe ((x.start.state.world.state.get a).storage.get k) =
+        observe ((m.start.state.world.state.get a).storage.get k) := by
+  let read (x : Frame.Run.Node) := observe ((x.start.state.world.state.get a).storage.get k)
+  by_cases endValue : read m = value
+  · exact segment_storage_invariant finish (P := fun word => observe word = read n ∨ observe word = read m)
+      code (Or.inl rfl) (fun x member ne store recipient key =>
+        Or.inr ((writes x member ne store recipient key).trans endValue.symm))
+  · exact fun x member => Or.inl (segment_storage_invariant finish (P := fun word => observe word = read n)
+      code rfl (fun y hy ne store recipient key => (endValue
+        (segment_storage_invariant_after_store finish (P := fun word => observe word = value)
+          code hy ne store recipient key (writes y hy ne store recipient key)
+          (fun u hu _ => writes u hu))).elim) x member)
+
 
 /-- **Segment `sload` preservation.** Along a segment `n … m` (`SegEndN n m`) whose start world
 gives `a` nonempty code, if no `SSTORE` strictly before `m` writes slot `k`, then `a`'s storage
@@ -185,11 +338,12 @@ theorem segment_sload_eq_of_sstore_ne {n m : Frame.Run.Node} (hend : V4.Proof.Se
     (hcode : ((V4.Proof.nodeWorldN n).state.get a).code.size ≠ 0)
     (hnos : ∀ w ∈ V4.Proof.segNodes n m, w ≠ m → IsSStoreNode w → (SStoreKey w).toNat ≠ k) :
     sload a (V4.Proof.nodeWorldN m) k = sload a (V4.Proof.nodeWorldN n) k := by
-  have heq := segment_sload_eq_aux (Frame.Run.spine n.run).length n m (k := k.toU256)
-    (Nat.le_refl _) hend.1 hcode
-    (fun x hx hne => isRanCall_false_of_segEndN hend hx hne)
-    (fun w hw hne hss heqk => hnos w hw hne hss (by
-      rw [heqk, U256.toNat_toU256_of_lt hk]))
+  have heq := (segment_storage_aux (a := a) (k := k.toU256)
+    (P := fun word => word = (n.start.state.world.state.get a).storage.get k.toU256)
+    _ n m (Nat.le_refl _) hend.1 hcode
+    (fun x hx hne => isRanCall_false_of_segEndN hend hx hne) rfl
+    (fun w hw hne hss _ heqk _ _ _ => (hnos w hw hne hss (by
+      rw [heqk, U256.toNat_toU256_of_lt hk])).elim)).2
   unfold sload V4.Proof.nodeWorldN
   rw [heq]
 

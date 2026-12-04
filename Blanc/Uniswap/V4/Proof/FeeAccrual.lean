@@ -96,7 +96,7 @@ def KeptManagerEntry (hist : History) (p : hist.Place) (j : Nat) (v : Frame.Run.
 as the manager after the root is a finished manager frame whose static calls keep the protected
 accounts.** -/
 def KeptManagerFramesStatement : Prop :=
-  ∀ (hist : History), hist.Covered → ∀ (p : hist.Place) (j : Nat) (v : Frame.Run.Visit),
+  ∀ (hist : History), UnderManagerForks hist → ∀ (p : hist.Place) (j : Nat) (v : Frame.Run.Visit),
     ManagerRooted hist p → KeptManagerEntry hist p j v →
     ManagerFrame v.node ∧ Frame.rawFinished v.node.exit = true ∧ AllStaticProtectedKept v.node
 
@@ -130,7 +130,7 @@ def SwapSegmentLawStatement : Prop :=
     key.idPre ∈ S₀ → poolPre key ∈ S₀ → RelOn S₀ (nodeWorldN F) G₀ →
     0 < (tickInfo (nodeWorldN n) key r.lo).liquidityGross →
     0 < (tickInfo (nodeWorldN n) key r.hi).liquidityGross →
-    ∃ q, swapParams F.start.context.calldata key (beforeSpawn F selBeforeSwap) = some q ∧
+    ∃ q, swapParams F.start.context.calldata key ((beforeSpawn F selBeforeSwap).map (·.result)) = some q ∧
       ∃ res, Blanc.CL.swap (poolView (nodeWorldN u) key) q = .ok res ∧
         ∀ i : Fin 2, feeGrowthInsideAt (nodeWorldN m) key i r.lo r.hi =
           (feeGrowthInsideAt (nodeWorldN n) key i r.lo r.hi +
@@ -153,7 +153,7 @@ def DonateSegmentLawStatement : Prop :=
         (calldataWord F.start.context.calldata 5) (calldataWord F.start.context.calldata 6) i = some cr ∧
       feeGrowthInsideAt (nodeWorldN m) key i r.lo r.hi =
         (feeGrowthInsideAt (nodeWorldN n) key i r.lo r.hi +
-          if r.Contains cr.tick then cr.growth else 0) % 2 ^ 256
+          if r.Contains cr.tick then cr.growth.toNat else 0) % 2 ^ 256
 
 /-! ## The history assembly and the target -/
 

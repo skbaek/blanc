@@ -116,6 +116,85 @@ private theorem wordAt_of_mstore_self {ma mb : Memory} {addr : Nat} {val : U256}
     mb.wordAt addr = val := by
   rw [Memory.wordAt_eq_of_byteEq hmb, Memory.wordAt_write_self]
 
+/-- The next instruction at a recorded node, when it is of the `next` kind. -/
+def spineNextOp (w : Frame.Run.Node) : Option NextOp :=
+  match w.start.context.code.getOp w.start.pc with
+  | some (.next op) => some op
+  | _ => none
+
+/-- A store and the first two instructions that execute after it on the same spine. -/
+def tickStoreFollows (w : Frame.Run.Node) (first second : NextOp) : Bool :=
+  decide (spineNextOp w = some (.plain .sstore)) &&
+    decide (w.parentNext.bind spineNextOp = some first) &&
+    decide ((w.parentNext.bind Frame.Run.Node.parentNext).bind spineNextOp = some second)
+
+def tickPackedLower (w : Frame.Run.Node) : Bool :=
+  tickStoreFollows w (.push [0x20] (by decide)) (.plain (.dup 7))
+
+def tickPackedUpper (w : Frame.Run.Node) : Bool :=
+  tickStoreFollows w (.plain .and) (.push [0x60] (by decide))
+
+theorem tickStoreFollows_of_run {c : Cert} {w : Frame.Run.Node} {endN : Option Frame.Run.Node}
+    {first second : NextOp} {tail : SFunc}
+    (run : SFunc.RunSpine c w (.next (.plain .sstore) (.next first (.next second tail))) endN) :
+    tickStoreFollows w first second = true := by
+  cases run with
+  | next op0 _ next0 _ run =>
+    cases run with
+    | next op1 _ next1 _ run =>
+      cases run with
+      | next op2 _ _ _ _ =>
+        simp only [NextOp.At] at op0 op1 op2
+        simp only [tickStoreFollows, spineNextOp, next0, next1, Option.bind_some, op0, op1, op2,
+          decide_true, Bool.and_self]
+
+/-- The three clearing stores followed by the jump that returns to the clearing sequence. -/
+def clearTickStoreTree (target : Nat) : SFunc :=
+  .next (.plain .sstore) <| .next (.plain (.dup 2)) <| .next (.push [0x01] (by decide)) <|
+  .next (.plain (.dup 2)) <| .next (.plain .add) <| .next (.plain .sstore) <|
+  .next (.plain .add) <| .next (.plain .sstore) <| .jump target
+
+/-- A store attributed to a tick either writes outside growth, packs the updated tick, or
+begins the corresponding clear with a zero store. -/
+def tickStoreKind (lower : Bool) (off : Fin 3) (w : Frame.Run.Node) : Prop :=
+  off.val ≠ 0 ∨ (if lower then tickPackedLower w else tickPackedUpper w) = true ∨
+    (SStoreVal w = 0 ∧ SFunc.RunSpine cert w (clearTickStoreTree (if lower then 163 else 168)) none)
+
+theorem tickStoreKind.packedLower {w : Frame.Run.Node} {tail : SFunc}
+    (run : SFunc.RunSpine cert w
+      (.next (.plain .sstore) (.next (.push [0x20] (by decide)) (.next (.plain (.dup 7)) tail))) none) :
+    tickStoreKind true 0 w :=
+  .inr (.inl (tickStoreFollows_of_run run))
+
+theorem tickStoreKind.packedUpper {w : Frame.Run.Node} {tail : SFunc}
+    (run : SFunc.RunSpine cert w
+      (.next (.plain .sstore) (.next (.plain .and) (.next (.push [0x60] (by decide)) tail))) none) :
+    tickStoreKind false 0 w :=
+  .inr (.inl (tickStoreFollows_of_run run))
+
+private theorem cps_sstore_at {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
+    {P Q : Frame.Run.Node → Prop} {ctx : CallContext} {slot val : U256} {rest : List U256}
+    {mem : Memory} (hs : SFunc.RunSpine c nd (.next (.plain .sstore) f) endN)
+    (hctx : nd.start.context = ctx) (hst : nd.start.state.stack = slot :: val :: rest)
+    (hmem : nd.start.state.memory.ByteEq mem)
+    (hp : IsSStoreNode nd → SStoreKey nd = slot → SStoreVal nd = val → P nd)
+    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
+      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
+      SpineSeg P Q nx endN) :
+    SpineSeg P Q nd endN := by
+  cases hs with
+  | next hop hrun hpn hstep tail =>
+    have store := (isSStore_of_runSpine_sstore hop hrun hpn hstep).1
+    obtain ⟨stack, memory⟩ := step_sstore hst hrun
+    have hnext := k _ tail ((parentNext_context hpn).trans hctx) stack
+      (fun j => (congrArg (fun m => m.byteAt j) memory).trans (hmem j))
+    refine ⟨fun hend w hw hwst => ?_, hnext.2⟩
+    rw [spine_of_parentNext_some hpn, List.mem_cons] at hw
+    rcases hw with rfl | hw
+    · exact hp store (by simp only [SStoreKey, hst, List.headD_cons])
+        (by simp only [SStoreVal, hst, List.tail_cons, List.headD_cons])
+    · exact (hnext.1 hend) w hw hwst
+
 private theorem tickWord_0 (pSlot tick : U256) : tickSlot pSlot tick = tickWord pSlot tick 0 := by
   rw [tickWord, show Nat.toU256 (0 : Fin 3).val = 0 from rfl, U256.add_zero]
 
@@ -322,7 +401,7 @@ private theorem c24_spec {nd : Frame.Run.Node}
         u11 :: u12 :: u13 :: u14 :: u15 :: u16 :: rest)
     (hm : nd.start.state.memory.ByteEq mem)
     (hpSlot : mem.wordAt 0x80 = pSlot)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
     SpineSeg P (fun _ => False) nd none := by
   dsimp only [t_19e5_c24] at hs
@@ -351,16 +430,17 @@ private theorem c24_spec {nd : Frame.Run.Node}
         rfl
     rw [h40n, h0n, h20n, h80n, hts] at hst
     rw [h0n, h20n] at hm
-    apply cps_sstore hs hc hst hm (fun w hw hkey =>
-      htickU 0 w hw (hkey.trans (tickWord_0 pSlot tickUpper)))
+    apply cps_sstore_at hs hc hst hm (fun hw hkey hval =>
+      htickU 0 _ hw (hkey.trans (tickWord_0 pSlot tickUpper))
+        (.inr (.inr ⟨hval.trans (by decide), hs⟩)))
     intro nx hs hc hst hm
     step_cps_all
     apply cps_sstore hs hc hst hm (fun w hw hkey =>
-      htickU 1 w hw (hkey.trans (tickWord_1 pSlot tickUpper)))
+      htickU 1 w hw (hkey.trans (tickWord_1 pSlot tickUpper)) (.inl (by decide)))
     intro nx hs hc hst hm
     step_cps_all
     apply cps_sstore hs hc hst hm (fun w hw hkey =>
-      htickU 2 w hw (hkey.trans (tickWord_2 pSlot tickUpper)))
+      htickU 2 w hw (hkey.trans (tickWord_2 pSlot tickUpper)) (.inl (by decide)))
     intro nx hs hc hst hm
     refine cps_jump hs hc hst hm fun nx g' hg' hs' hc' hst' hm' => ?_
     rw [show cert.prog[168]? = some t_1a19_c168 from rfl] at hg'
@@ -382,7 +462,7 @@ private theorem c163_spec {nd : Frame.Run.Node}
         u11 :: u12 :: u13 :: u14 :: u15 :: u16 :: rest)
     (hm : nd.start.state.memory.ByteEq mem)
     (hpSlot : mem.wordAt 0x80 = pSlot)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
     SpineSeg P (fun _ => False) nd none := by
   dsimp only [t_1a45_c163] at hs
@@ -402,8 +482,8 @@ private theorem c19_t1a1e_spec {nd : Frame.Run.Node}
         u11 :: u12 :: u13 :: u14 :: u15 :: u16 :: rest)
     (hm : nd.start.state.memory.ByteEq mem)
     (hpSlot : mem.wordAt 0x80 = pSlot)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
     SpineSeg P (fun _ => False) nd none := by
   dsimp only [t_1a1e_c19] at hs
@@ -426,16 +506,17 @@ private theorem c19_t1a1e_spec {nd : Frame.Run.Node}
       rfl
   rw [h40n, h0n, h20n, h80n, hts] at hst
   rw [h0n, h20n] at hm
-  apply cps_sstore hs hc hst hm (fun w hw hkey =>
-    htickL 0 w hw (hkey.trans (tickWord_0 pSlot tickLower)))
+  apply cps_sstore_at hs hc hst hm (fun hw hkey hval =>
+    htickL 0 _ hw (hkey.trans (tickWord_0 pSlot tickLower))
+      (.inr (.inr ⟨hval.trans (by decide), hs⟩)))
   intro nx hs hc hst hm
   step_cps_all
   apply cps_sstore hs hc hst hm (fun w hw hkey =>
-    htickL 1 w hw (hkey.trans (tickWord_1 pSlot tickLower)))
+    htickL 1 w hw (hkey.trans (tickWord_1 pSlot tickLower)) (.inl (by decide)))
   intro nx hs hc hst hm
   step_cps_all
   apply cps_sstore hs hc hst hm (fun w hw hkey =>
-    htickL 2 w hw (hkey.trans (tickWord_2 pSlot tickLower)))
+    htickL 2 w hw (hkey.trans (tickWord_2 pSlot tickLower)) (.inl (by decide)))
   intro nx hs hc hst hm
   refine cps_jump hs hc hst hm fun nx g' hg' hs' hc' hst' hm' => ?_
   rw [show cert.prog[163]? = some t_1a45_c163 from rfl] at hg'
@@ -460,8 +541,8 @@ private theorem c19_spec {nd : Frame.Run.Node}
     (hpSlot : mem.wordAt 0x80 = pSlot)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
     SpineSeg P (fun _ => False) nd none := by
   dsimp only [t_173e_c19] at hs
@@ -528,8 +609,8 @@ private theorem c18_branch_spec {nd : Frame.Run.Node}
     (hpSlot : mem.wordAt 0x80 = pSlot)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
     SpineSeg P (fun _ => False) nd none := by
   subst hposSlot
@@ -580,8 +661,8 @@ private theorem c18_spec {nd : Frame.Run.Node}
     (hpos_lt : posParamsPtr.toNat < 2 ^ 64)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
     SpineSeg P (fun _ => False) nd none := by
   have h40n : (Bytes.toU256 [0x40]).toNat = 0x40 := rfl
@@ -722,8 +803,8 @@ private theorem c17_t1691_spec {nd : Frame.Run.Node}
     (hpos_lt : posParamsPtr.toNat < 2 ^ 64)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
     SpineSeg P (fun _ => False) nd none := by
   dsimp only [t_1691_c17] at hs
@@ -750,8 +831,8 @@ private theorem c17_t1acf_spec {nd : Frame.Run.Node}
     (hpos_lt : posParamsPtr.toNat < 2 ^ 64)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
     SpineSeg P (fun _ => False) nd none := by
   dsimp only [t_1acf_c17] at hs
@@ -794,8 +875,8 @@ private theorem c17_spec {nd : Frame.Run.Node}
     (hpos_lo : 0x40 ≤ posParamsPtr.toNat) (hpos_lt : posParamsPtr.toNat < 2 ^ 64)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
     SpineSeg P (fun _ => False) nd none := by
   dsimp only [t_165a_c17] at hs
@@ -879,8 +960,8 @@ private theorem c29_spec {nd : Frame.Run.Node}
     (hdelta_lt : deltaPtr.toNat < 2 ^ 64)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -955,8 +1036,8 @@ private theorem c28_spec {nd : Frame.Run.Node}
     (hdelta_lt : deltaPtr.toNat < 2 ^ 64)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -1025,8 +1106,8 @@ private theorem c27_t1ca1_spec {nd : Frame.Run.Node}
     (hdelta_lt : deltaPtr.toNat < 2 ^ 64)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -1069,8 +1150,8 @@ private theorem c27_spec {nd : Frame.Run.Node}
     (hdelta_hi : deltaPtr.toNat + 0x80 ≤ pFmp.toNat)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -1086,8 +1167,8 @@ private theorem c27_spec {nd : Frame.Run.Node}
   · intro nx _ hs hc hst hm
     dsimp only [t_1c25_c27] at hs
     step_slice_all
-    apply cps_sstore hs hc hst hm (fun w hw hkey =>
-      htickU 0 w hw (hkey.trans (tickWord_0 pSlot tickUpper)))
+    apply cps_sstore_at hs hc hst hm (fun hw hkey _ =>
+      htickU 0 _ hw (hkey.trans (tickWord_0 pSlot tickUpper)) (tickStoreKind.packedUpper hs))
     intro nx hs hc hst hm
     step_slice_nom_all
     refine cps_mstore_opaque hs hc hst hm fun nx m1 hs hc hst hm hm1 => ?_
@@ -1139,8 +1220,8 @@ private theorem c26_t1bbc_spec {nd : Frame.Run.Node}
     (hdelta_hi : deltaPtr.toNat + 0x80 ≤ pFmp.toNat)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -1161,11 +1242,11 @@ private theorem c26_t1bbc_spec {nd : Frame.Run.Node}
       dsimp only [t_1dd2_c26] at hs
       step_slice_all
       apply cps_sstore hs hc hst hm (fun w hw hkey =>
-        htickU 1 w hw (hkey.trans (tickWord_1 pSlot tickUpper)))
+        htickU 1 w hw (hkey.trans (tickWord_1 pSlot tickUpper)) (.inl (by decide)))
       intro nx hs hc hst hm
       step_slice_all
       apply cps_sstore hs hc hst hm (fun w hw hkey =>
-        htickU 2 w hw (hkey.trans (tickWord_2 pSlot tickUpper)))
+        htickU 2 w hw (hkey.trans (tickWord_2 pSlot tickUpper)) (.inl (by decide)))
       intro nx hs hc hst hm
       step_slice_all
       refine cps_jump hs hc hst hm fun nx g' hg' hs' hc' hst' hm' => ?_
@@ -1202,8 +1283,8 @@ private theorem c26_spec {nd : Frame.Run.Node}
     (hdelta_hi : deltaPtr.toNat + 0x80 ≤ pFmp.toNat)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -1224,8 +1305,8 @@ private theorem c26_spec {nd : Frame.Run.Node}
   dsimp only [t_1b7e_c26] at hs
   step_slice_all
   norm_stack hst
-  apply cps_sstore hs hc hst hm (fun w hw hkey =>
-    htickL 0 w hw (hkey.trans (tickWord_0 pSlot tickLower)))
+  apply cps_sstore_at hs hc hst hm (fun hw hkey _ =>
+    htickL 0 _ hw (hkey.trans (tickWord_0 pSlot tickLower)) (tickStoreKind.packedLower hs))
   intro nx hs hc hst hm
   step_slice_nom_all
   refine cps_mstore_opaque hs hc hst hm fun nx m1 hs hc hst hm hm1 => ?_
@@ -1305,8 +1386,8 @@ private theorem c30_spec {nd : Frame.Run.Node}
     (hdelta_hi : deltaPtr.toNat + 0x80 ≤ pFmp.toNat)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -1341,8 +1422,8 @@ private theorem c16_t1b25_spec {nd : Frame.Run.Node}
     (hdelta_hi : deltaPtr.toNat + 0x80 ≤ pFmp.toNat)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot owner tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -1416,10 +1497,10 @@ private theorem c16_t1b25_spec {nd : Frame.Run.Node}
       have hskey2 : keccakBytes (m2.read 0 0x40).1 + Bytes.toU256 [0x02] =
           tickWord pSlot tickLower 2 := by
         rw [htl]; exact tickWord_2 pSlot tickLower
-      apply cps_sstore hs hc hst hm (fun w hw hkey => htickL 1 w hw (hkey.trans hskey1))
+      apply cps_sstore hs hc hst hm (fun w hw hkey => htickL 1 w hw (hkey.trans hskey1) (.inl (by decide)))
       intro nx hs hc hst hm
       step_slice_all
-      apply cps_sstore hs hc hst hm (fun w hw hkey => htickL 2 w hw (hkey.trans hskey2))
+      apply cps_sstore hs hc hst hm (fun w hw hkey => htickL 2 w hw (hkey.trans hskey2) (.inl (by decide)))
       intro nx hs hc hst hm
       step_slice_all
       refine cps_jump hs hc hst hm fun nx g' hg' hs' hc' hst' hm' => ?_
@@ -1443,8 +1524,8 @@ private theorem c16_t15d0_spec {nd : Frame.Run.Node}
     (hpos_lo : 0x1c0 ≤ posParamsPtr.toNat) (hpos_lt : posParamsPtr.toNat < 2 ^ 64)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot ctx.caller tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -1622,8 +1703,8 @@ private theorem c16_spec {nd : Frame.Run.Node}
     (htU_se : (Bytes.toU256 [0x02]).signextend tickUpper = tickUpper)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot ctx.caller tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -1684,8 +1765,8 @@ private theorem c32_spec {nd : Frame.Run.Node}
     (htU_se : (Bytes.toU256 [0x02]).signextend tickUpper = tickUpper)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot ctx.caller tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -1716,8 +1797,8 @@ private theorem c34_spec {nd : Frame.Run.Node}
     (htU_se : (Bytes.toU256 [0x02]).signextend tickUpper = tickUpper)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot ctx.caller tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -1751,8 +1832,8 @@ private theorem c33_spec {nd : Frame.Run.Node}
     (htU_se : (Bytes.toU256 [0x02]).signextend tickUpper = tickUpper)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot ctx.caller tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -1916,8 +1997,8 @@ private theorem c31_spec {nd : Frame.Run.Node}
     (htU_se : (Bytes.toU256 [0x02]).signextend tickUpper = tickUpper)
     (hposW : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
       SStoreKey w = positionWord pSlot ctx.caller tickLower tickUpper salt off → P w)
-    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → P w)
-    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → P w)
+    (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickLower off → tickStoreKind true off w → P w)
+    (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w → SStoreKey w = tickWord pSlot tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node),
       IsSStoreNode w → SStoreKey w = tickBitmapSlot pSlot wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot pSlot → P w) :
@@ -2081,9 +2162,9 @@ private theorem c222_spec {nd : Frame.Run.Node}
         positionWord (poolSlot (poolId key)) ctx.caller
           params.tickLower params.tickUpper params.salt off → P w)
     (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
-      SStoreKey w = tickWord (poolSlot (poolId key)) params.tickLower off → P w)
+      SStoreKey w = tickWord (poolSlot (poolId key)) params.tickLower off → tickStoreKind true off w → P w)
     (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
-      SStoreKey w = tickWord (poolSlot (poolId key)) params.tickUpper off → P w)
+      SStoreKey w = tickWord (poolSlot (poolId key)) params.tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node), IsSStoreNode w →
       SStoreKey w = tickBitmapSlot (poolSlot (poolId key)) wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot (poolSlot (poolId key)) → P w) :
@@ -2392,9 +2473,9 @@ private theorem c0_spec {nd : Frame.Run.Node}
         positionWord (poolSlot (poolId key)) ctx.caller
           params.tickLower params.tickUpper params.salt off → P w)
     (htickL : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
-      SStoreKey w = tickWord (poolSlot (poolId key)) params.tickLower off → P w)
+      SStoreKey w = tickWord (poolSlot (poolId key)) params.tickLower off → tickStoreKind true off w → P w)
     (htickU : ∀ off : Fin 3, ∀ w, IsSStoreNode w →
-      SStoreKey w = tickWord (poolSlot (poolId key)) params.tickUpper off → P w)
+      SStoreKey w = tickWord (poolSlot (poolId key)) params.tickUpper off → tickStoreKind false off w → P w)
     (hbitmap : ∀ (wordPos : U256) (w : Frame.Run.Node), IsSStoreNode w →
       SStoreKey w = tickBitmapSlot (poolSlot (poolId key)) wordPos → P w)
     (hpool : ∀ w, IsSStoreNode w → SStoreKey w = poolLiquiditySlot (poolSlot (poolId key)) → P w) :
@@ -2490,8 +2571,8 @@ private theorem modifyLiquidity_spine_sstoreP {r : Frame.Running} {ex : Frame.Ex
   obtain ⟨rfl⟩ := Option.some.inj hf
   exact (c0_spec hsp rfl hst0 (Memory.byteEq_refl _) hn hcall
     (fun off _ _ hk => .inl ⟨off, hk⟩)
-    (fun off _ _ hk => .inr (.inl ⟨off, hk⟩))
-    (fun off _ _ hk => .inr (.inr (.inl ⟨off, hk⟩)))
+    (fun off _ _ hk _ => .inr (.inl ⟨off, hk⟩))
+    (fun off _ _ hk _ => .inr (.inr (.inl ⟨off, hk⟩)))
     (fun wp _ _ hk => .inr (.inr (.inr (.inl ⟨wp, hk⟩))))
     (fun _ _ hk => .inr (.inr (.inr (.inr hk))))).spineSStore
 

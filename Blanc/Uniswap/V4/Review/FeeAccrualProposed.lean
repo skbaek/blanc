@@ -1,6 +1,5 @@
 import Blanc.Uniswap.V4.FeeAccrual
 import Blanc.Uniswap.V4.Review.SolvencyProposed
-import Blanc.Uniswap.V4.Review.Edited.Swap
 import Blanc.Uniswap.V4.Review.SurfaceCheck
 
 /-!
@@ -34,10 +33,9 @@ liquidity-call exactness result (`f7`), not of this statement. Nor does this sta
 the pool's active liquidity is the sum of the positions in range; that is a separate invariant.
 
 What a swap or a donation credits is computed by the arithmetic specification of the pool
-(`Blanc.CL.Next.swapCredits`, `Blanc.CL.Next.donateCredit`) from the pool as that call read it and
-from the call's own arguments. It is never read back from the counter. Those two are an edited
-copy of the model's (`Edited/Swap.lean`) in which a credit's growth is a 256-bit word, so the
-sum of credits below wraps by its type, as the contract's counter does.
+(`Blanc.CL.swapCredits`, `Blanc.CL.donateCredit`) from the pool as that call read it and
+from the call's own arguments. Each credit's growth is a 256-bit word, so the sum of the
+credits wraps by its type, as the contract's counter does.
 
 ## What changed against the frozen statement
 
@@ -75,7 +73,7 @@ wraps. No premise about any token: the counters are the manager's own books.
 
 namespace Blanc.V4.Headline
 
-open Jaune Blanc.Chain Blanc.V4
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
 
 /-! ## 1. What a swap or a donation credits -/
 
@@ -101,26 +99,6 @@ def poolReadIn (call : Call) (inside : List Item) (sel : Nat) : World :=
   | some (_, after) => after
   | none => call.start
 
-/-- **A swap's effective parameters**, from its calldata on a key and its before-callback's reply
-if it made one: the amount after `Hooks.beforeSwap` (the hook's specified delta is applied only
-when the hook has the return-delta flag) and the LP-fee override (read only for a dynamic-fee
-pool). A reply that is not a success leaves none. -/
-def swapParamsOf (cd : Bytes) (key : PoolKey) (reply : Option (Except Fault Frame.Result)) :
-    Option Blanc.CL.SwapParams :=
-  let zeroForOne := calldataWord cd 5 ≠ 0
-  let amount := Blanc.CL.wrapI 256 (calldataWord cd 6)
-  let limit := bits (calldataWord cd 7) 0 160
-  match reply with
-  | none => some ⟨amount, zeroForOne, limit, 0⟩
-  | some result =>
-    match replyBytes? result with
-    | none => none
-    | some out =>
-      let specified := Blanc.CL.wrapI 128 (bits (replyWord out 1) 128 128)
-      let amount' := if hookHas key.hooks beforeSwapReturnsDeltaBit then
-          Blanc.CL.beforeSwapAmount amount specified else some amount
-      amount'.map fun a => ⟨a, zeroForOne, limit, Blanc.CL.beforeSwapFeeOverride key.fee (replyWord out 2)⟩
-
 /-- **What one item credits** to a side of the pool with key `key`. A successful call to the
 manager that ran its code, whose calldata names a key with the pool's id:
 
@@ -130,7 +108,7 @@ manager that ran its code, whose calldata names a key with the pool's id:
 
 Anything else credits nothing. The result is an outcome: a specification swap that reverts or
 runs out of fuel is not read as no credits. -/
-def itemCredits (key : PoolKey) (side : Side) : Item → Blanc.CL.Outcome (List Blanc.CL.Next.StepCredit)
+def itemCredits (key : PoolKey) (side : Side) : Item → Blanc.CL.Outcome (List Blanc.CL.StepCredit)
   | .step _ => .ok []
   | .call call inside _ =>
     let cd := call.message.context.calldata
@@ -140,11 +118,11 @@ def itemCredits (key : PoolKey) (side : Side) : Item → Blanc.CL.Outcome (List 
         let paid : Fin 2 := if calldataWord cd 5 ≠ 0 then 0 else 1
         if paid ≠ side.idx then .ok []
         else
-          match swapParamsOf cd key ((beforeCallback inside selBeforeSwap).map (·.1.result)) with
+          match swapParams cd key ((beforeCallback inside selBeforeSwap).map (·.1.result)) with
           | none => .revert
-          | some q => Blanc.CL.Next.swapCredits (poolView (poolReadIn call inside selBeforeSwap) key) q
+          | some q => Blanc.CL.swapCredits (poolView (poolReadIn call inside selBeforeSwap) key) q
       else if calldataSelector cd = selDonate then
-        match Blanc.CL.Next.donateCredit (poolView (poolReadIn call inside selBeforeDonate) key)
+        match Blanc.CL.donateCredit (poolView (poolReadIn call inside selBeforeDonate) key)
             (calldataWord cd 5) (calldataWord cd 6) side.idx with
         | some c => .ok [c]
         | none => .revert
@@ -153,12 +131,12 @@ def itemCredits (key : PoolKey) (side : Side) : Item → Blanc.CL.Outcome (List 
 
 /-- **The growth a list of credits adds**: a `uint256`, the additions wrapping as the contract's
 counter does. -/
-def totalGrowth (cs : List Blanc.CL.Next.StepCredit) : U256 :=
+def totalGrowth (cs : List Blanc.CL.StepCredit) : U256 :=
   cs.foldr (fun c total => c.growth + total) 0
 
 /-- Outcomes in order, as one: the first that is not `ok` decides. -/
-def collect : List (Blanc.CL.Outcome (List Blanc.CL.Next.StepCredit)) →
-    Blanc.CL.Outcome (List Blanc.CL.Next.StepCredit)
+def collect : List (Blanc.CL.Outcome (List Blanc.CL.StepCredit)) →
+    Blanc.CL.Outcome (List Blanc.CL.StepCredit)
   | [] => .ok []
   | .ok cs :: rest => (collect rest).map (cs ++ ·)
   | .revert :: _ => .revert
@@ -166,25 +144,14 @@ def collect : List (Blanc.CL.Outcome (List Blanc.CL.Next.StepCredit)) →
 
 /-! ## 2. The blocks in between -/
 
-/-- **What the blocks after `m` through `n` did**: every item, with the items inside its calls,
-in order. -/
-def didAfter (hist : History) (m n : Nat) : List Item :=
-  ((hist.runs.take (n + 1)).drop (m + 1)).flatMap fun r => everywhere (blockDid r)
-
 /-- **The credits** to a side of a pool in the blocks after `m` through `n`: those of every swap
 and donation there, one made inside another's callback included. Each is growth per unit of
 active liquidity. They are listed with a call before the calls made inside it, which is not
 always the order they were earned in (a donation inside a swap's before-callback comes first in
 time); their sum does not depend on the order. -/
 def creditsAfter (hist : History) (key : PoolKey) (side : Side) (m n : Nat) :
-    Blanc.CL.Outcome (List Blanc.CL.Next.StepCredit) :=
+    Blanc.CL.Outcome (List Blanc.CL.StepCredit) :=
   collect ((didAfter hist m n).map (itemCredits key side))
-
-/-- The worlds an item shows: the one an instruction is about to execute in; the one a call
-starts in and the one its caller finds when it is over. -/
-def Item.worlds : Item → List World
-  | .step before => [before.state.world]
-  | .call made _ after => [made.start, after]
 
 /-- **The range's two ticks stay initialised** in the blocks after `m` through `n`: each has
 positive gross liquidity in every world of what those blocks did. So neither is cleared and
@@ -230,7 +197,7 @@ def growthInsideAfter {cfg : ChainConfig} (r : Block.Run cfg) (x : Pos) (side : 
 
 /-- **A credit was earned in the position's range**: the tick it was earned at lies from the
 position's lower tick up to, not including, its upper. -/
-def isInRange (x : Pos) (c : Blanc.CL.Next.StepCredit) : Bool :=
+def isInRange (x : Pos) (c : Blanc.CL.StepCredit) : Bool :=
   decide ((x.lo : Int) ≤ c.tick ∧ c.tick < (x.hi : Int))
 
 /-- **The position holds liquidity** from the end of block `m` through block `n`: its recorded

@@ -324,7 +324,7 @@ def stepBase (pf sf : Nat) (s : SwapState) (r : StepResult) (rc : Int × Int) : 
   { s with remaining := rc.1, calculated := rc.2, sqrtPrice := r.sqrtPriceNext,
            feeGrowth := feeGrowth,
            amountToProtocol := addW s.amountToProtocol delta,
-           credits := ⟨s.tick, growth⟩ :: s.credits }
+           credits := ⟨s.tick, Nat.toU256 growth⟩ :: s.credits }
 
 /-- The end of the step: the crossing of an initialised tick and the stored tick. -/
 def stepTail (v : PoolView) (zf : Bool) (tickNext : Int) (initialized : Bool) (pNext start : Nat)
