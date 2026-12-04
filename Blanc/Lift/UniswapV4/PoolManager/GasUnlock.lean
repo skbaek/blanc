@@ -1,6 +1,9 @@
 import Blanc.Lift.GasWalk
+import Blanc.Lift.WordSigned
 import Blanc.Lift.UniswapV4.PoolManager.CheckTrie
+import Blanc.Lift.UniswapV4.PoolManager.ClearDelta
 import Blanc.Lift.UniswapV4.PoolManager.SwapKeyHashed
+import Jaune.MessageCall.ResumeFacts
 import Jaune.WordFacts
 
 /-!
@@ -1527,6 +1530,960 @@ theorem take_debitKey {ctx : CallContext} {s : Frame.State} {W : World}
   exact h122.jump hc (pc := 0x3125) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
     (by omega) 0x3126 (c + 130) rfl (by omega)
     (fun _ ready => Reach.here ⟨rfl, rfl, wordsSize, free, ready⟩)
+
+/-- The signed sum guard accepts a full debit of the positive stored
+credit and returns zero, leaving the old amount for the count update. -/
+private theorem take_checkedDebitSum {ctx : CallContext} {s : Frame.State} {W : World}
+    {key amount : U256} {S : List U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (push0 : ctx.block.rules.opcodes.push0 = true)
+    (h : Sh W s (amount :: (0 - amount) :: 0x3132 :: key :: amount :: 0x2b67 :: S) m G (c + 124))
+    (negativeDebit : U256.sltCheck 0 (0 - amount) = 0)
+    (nonnegativeAmount : U256.sltCheck amount 0 = 0)
+    (gas : c + 208 ≤ G) (room : S.length + 14 < 1024)
+    (k : ∀ t, Sh W t (0 :: key :: amount :: 0x2b67 :: S) m G (c + 208) →
+      Reach ⟨0x3132, ctx, t⟩ P) :
+    Reach ⟨0x3b29, ctx, s⟩ P := by
+  let debit : U256 := 0 - amount
+  have sumZero : amount + debit = 0 := by
+    rw [U256.add_comm]
+    exact U256.sub_add_cancel
+  refine h.jumpdest hc (pc := 0x3b29) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 125) (by omega) fun _ h125 => ?_
+  refine h125.swap hc (pc := 0x3b2a) 1 (S' := 0x3132 :: debit :: amount :: key :: amount :: 0x2b67 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 128) (by omega) fun _ h128 => ?_
+  refine h128.swap hc (pc := 0x3b2b) 0 (S' := debit :: 0x3132 :: amount :: key :: amount :: 0x2b67 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 131) (by omega) fun _ h131 => ?_
+  refine h131.swap hc (pc := 0x3b2c) 1 (S' := amount :: 0x3132 :: debit :: key :: amount :: 0x2b67 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 134) (by omega) fun _ h134 => ?_
+  refine h134.push0 hc (pc := 0x3b2d) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons]; omega) (c + 136) (by omega) fun _ h136 => ?_
+  refine h136.dup hc (pc := 0x3b2e) 3 (v := debit) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 139) (by omega) fun _ h139 => ?_
+  refine h139.dup hc (pc := 0x3b2f) 2 (v := amount) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 142) (by omega) fun _ h142 => ?_
+  refine h142.bin hc (pc := 0x3b30) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0 sumZero (c + 145) (by omega) fun _ h145 => ?_
+  refine h145.swap hc (pc := 0x3b31) 3 (S' := debit :: 0 :: amount :: 0x3132 :: 0 :: key :: amount :: 0x2b67 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 148) (by omega) fun _ h148 => ?_
+  refine h148.dup hc (pc := 0x3b32) 4 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 151) (by omega) fun _ h151 => ?_
+  refine h151.bin hc (pc := 0x3b33) (op := .slt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0 negativeDebit (c + 154) (by omega) fun _ h154 => ?_
+  refine h154.swap hc (pc := 0x3b34) 1 (S' := amount :: 0 :: 0 :: 0x3132 :: 0 :: key :: amount :: 0x2b67 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 157) (by omega) fun _ h157 => ?_
+  refine h157.bin hc (pc := 0x3b35) (op := .slt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0 nonnegativeAmount (c + 160) (by omega) fun _ h160 => ?_
+  refine h160.swap hc (pc := 0x3b36) 0 (S' := 0 :: 0 :: 0x3132 :: 0 :: key :: amount :: 0x2b67 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 163) (by omega) fun _ h163 => ?_
+  refine h163.dup hc (pc := 0x3b37) 0 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 166) (by omega) fun _ h166 => ?_
+  refine h166.un hc (pc := 0x3b38) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 1 (by decide +kernel) (c + 169) (by omega) fun _ h169 => ?_
+  refine h169.dup hc (pc := 0x3b39) 2 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 172) (by omega) fun _ h172 => ?_
+  refine h172.bin hc (pc := 0x3b3a) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0 (by decide +kernel) (c + 175) (by omega) fun _ h175 => ?_
+  refine h175.swap hc (pc := 0x3b3b) 1 (S' := 0 :: 0 :: 0 :: 0x3132 :: 0 :: key :: amount :: 0x2b67 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 178) (by omega) fun _ h178 => ?_
+  refine h178.un hc (pc := 0x3b3c) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 1 (by decide +kernel) (c + 181) (by omega) fun _ h181 => ?_
+  refine h181.bin hc (pc := 0x3b3d) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0 (by decide +kernel) (c + 184) (by omega) fun _ h184 => ?_
+  refine h184.bin hc (pc := 0x3b3e) (op := .or) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0 (by decide +kernel) (c + 187) (by omega) fun _ h187 => ?_
+  refine h187.push hc (pc := 0x3b3f) [0x1d, 0x94]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x1d94 (c + 190) rfl (by omega) fun _ h190 => ?_
+  refine h190.jumpi_fall hc (pc := 0x3b42) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 200) (by omega) fun _ h200 => ?_
+  refine h200.jump hc (pc := 0x3b43) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x3132 (c + 208) rfl (by omega) fun _ h208 => ?_
+  exact k _ h208
+
+/-- Transient writes performed when a take consumes the full positive credit. -/
+def takePostedWorld (W : World) (recipient : Address) (key : U256) : World :=
+  tstoreWorld (tstoreWorld W recipient key 0) recipient countSlotU256
+    ((W.transientStorage.getD recipient .empty).get countSlotU256 + U256.max)
+
+private theorem take_postedRow (W : World) (a : Address) (key value : U256) :
+    ((tstoreWorld W a key value).transientStorage.getD a .empty) =
+      (W.transientStorage.getD a .empty).set key value := by
+  change (W.transientStorage.setStorageValue a key value).getD a .empty = _
+  unfold TransientStorage.setStorageValue
+  rw [Std.TreeMap.getD_eq_getD_getElem?, TransientStorage.getElem?_set, ite_eq_left rfl]
+  split
+  · rename_i empty
+    exact (Std.TreeMap.eq_empty_iff_isEmpty.mpr empty).symm
+  · rfl
+
+/-- The posted credit is zero and the count is decremented at its distinct slot. -/
+theorem takePostedWorld_words (W : World) (recipient : Address) {key : U256}
+    (distinct : key ≠ countSlotU256) :
+    let row := (takePostedWorld W recipient key).transientStorage.getD recipient .empty
+    row.get key = 0 ∧
+      row.get countSlotU256 = (W.transientStorage.getD recipient .empty).get countSlotU256 + U256.max := by
+  dsimp only [takePostedWorld]
+  rw [take_postedRow, take_postedRow, Storage.get_set_ne _ distinct.symm,
+    Storage.get_set_self, Storage.get_set_self]
+  exact ⟨rfl, rfl⟩
+
+/-- Debit the full positive credit and decrement the nonzero delta count.
+The deployed take reaches its transfer helper with the two writes applied. -/
+theorem take_postExactCredit {ctx : CallContext} {s : Frame.State} {W : World}
+    {key amount : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks) (notStatic : ctx.isStatic = false)
+    (h : Sh W s (key :: (0 - amount) :: 0x2b67 :: S) m G c)
+    (credit : (W.transientStorage.getD ctx.recipient .empty).get key = amount)
+    (fits : amount.toNat < 2 ^ 127) (distinct : key ≠ countSlotU256)
+    (gas : c + 563 ≤ G) (room : S.length + 14 < 1024) :
+    Reach ⟨0x3126, ctx, s⟩ fun r => r.pc = 0x31f8 ∧ r.context = ctx ∧
+      Sh (takePostedWorld W ctx.recipient key) r.state S m G (c + 563) := by
+  let debit : U256 := 0 - amount
+  have push0 := (forks_opcodes _ fork).1
+  have transient := (forks_access _ fork).1
+  have amountSigned : amount.toInt = (amount.toNat : Int) := by
+    unfold U256.toInt
+    rw [ite_eq_left (by omega)]
+  have debitSigned : debit.toInt = -(amount.toNat : Int) := by
+    rw [show debit = 0 - amount from rfl, Blanc.Lift.WordBits.U256.toInt_sub,
+      show (0 : U256).toInt = 0 from rfl, amountSigned, Int.zero_sub]
+    apply Int.bmod_eq_of_le <;> omega
+  have negativeDebit : U256.sltCheck 0 debit = 0 := U256.sltCheck_eq_zero_iff.mpr (by
+    rw [show (0 : U256).toInt = 0 from rfl, debitSigned]
+    omega)
+  have nonnegativeAmount : U256.sltCheck amount 0 = 0 := U256.sltCheck_eq_zero_iff.mpr (by
+    rw [show (0 : U256).toInt = 0 from rfl, amountSigned]
+    omega)
+  let cleared := tstoreWorld W ctx.recipient key 0
+  let oldCount := (W.transientStorage.getD ctx.recipient .empty).get countSlotU256
+  let newCount := oldCount + U256.max
+  have readCount : (cleared.transientStorage.getD ctx.recipient .empty).get countSlotU256 =
+      oldCount := by
+    rw [take_postedRow, Storage.get_set_ne _ distinct]
+  refine h.jumpdest hc (pc := 0x3126) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.push hc (pc := 0x3127) [0x31, 0x32]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x3132 (c + 4) rfl (by omega) fun _ h4 => ?_
+  refine h4.dup hc (pc := 0x312a) 1 (v := key) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.tload hc (pc := 0x312b) (nextAt_trie (by decide +kernel)) transient
+    (by omega) (by simp only [List.length_cons]; omega) (c + 107) (by omega) fun _ h107 => ?_
+  refine (h107.top_eq credit).swap hc (pc := 0x312c) 2 (S' := debit :: 0x3132 :: key :: amount :: 0x2b67 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 110) (by omega) fun _ h110 => ?_
+  refine h110.dup hc (pc := 0x312d) 3 (v := amount) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 113) (by omega) fun _ h113 => ?_
+  refine h113.push hc (pc := 0x312e) [0x3b, 0x29]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x3b29 (c + 116) rfl (by omega) fun _ h116 => ?_
+  refine h116.jump hc (pc := 0x3131) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x3b29 (c + 124) rfl (by omega) fun _ h124 => ?_
+  refine take_checkedDebitSum hc push0 h124 negativeDebit nonnegativeAmount
+    (by omega) room fun _ h208 => ?_
+  refine h208.jumpdest hc (pc := 0x3132) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 209) (by omega) fun _ h209 => ?_
+  refine h209.dup hc (pc := 0x3133) 0 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 212) (by omega) fun _ h212 => ?_
+  refine h212.swap hc (pc := 0x3134) 1 (S' := key :: 0 :: 0 :: amount :: 0x2b67 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 215) (by omega) fun _ h215 => ?_
+  refine h215.tstore hc (pc := 0x3135) (nextAt_trie (by decide +kernel)) transient notStatic
+    (by omega) (c + 315) (by omega) fun _ h315 => ?_
+  refine h315.push hc (pc := 0x3136) [0x31, 0xa3]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x31a3 (c + 318) rfl (by omega) fun _ h318 => ?_
+  refine h318.jumpi_fall hc (pc := 0x3139) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 328) (by omega) fun _ h328 => ?_
+  refine h328.pop hc (pc := 0x313a) (nextAt_trie (by decide +kernel)) (by omega) (c + 330) (by omega) fun _ h330 => ?_
+  refine h330.push hc (pc := 0x313b) (List.replicate 32 0xff)
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    U256.max (c + 333) (by decide +kernel) (by omega) fun _ h333 => ?_
+  refine h333.push hc (pc := 0x315c) [0x7d, 0x4b, 0x31, 0x64, 0xc6, 0xe4, 0x5b, 0x97, 0xe7, 0xd8, 0x7b, 0x71, 0x25, 0xa4, 0x4c, 0x58,
+      0x28, 0xd0, 0x05, 0xaf, 0x88, 0xf9, 0xd7, 0x51, 0xcf, 0xd7, 0x87, 0x29, 0xc5, 0xd9, 0x9a, 0x0b]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    countSlotU256 (c + 336) (by decide +kernel) (by omega) fun _ h336 => ?_
+  refine h336.tload hc (pc := 0x317d) (nextAt_trie (by decide +kernel)) transient
+    (by omega) (by simp only [List.length_cons]; omega) (c + 436) (by omega) fun _ h436 => ?_
+  refine (h436.top_eq readCount).bin hc (pc := 0x317e) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) newCount rfl (c + 439) (by omega) fun _ h439 => ?_
+  refine h439.push hc (pc := 0x317f) [0x7d, 0x4b, 0x31, 0x64, 0xc6, 0xe4, 0x5b, 0x97, 0xe7, 0xd8, 0x7b, 0x71, 0x25, 0xa4, 0x4c, 0x58,
+      0x28, 0xd0, 0x05, 0xaf, 0x88, 0xf9, 0xd7, 0x51, 0xcf, 0xd7, 0x87, 0x29, 0xc5, 0xd9, 0x9a, 0x0b]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    countSlotU256 (c + 442) (by decide +kernel) (by omega) fun _ h442 => ?_
+  refine h442.tstore hc (pc := 0x31a0) (nextAt_trie (by decide +kernel)) transient notStatic
+    (by omega) (c + 542) (by omega) fun _ h542 => ?_
+  refine h542.jumpdest hc (pc := 0x31a1) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 543) (by omega) fun _ h543 => ?_
+  refine h543.jump hc (pc := 0x31a2) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x2b67 (c + 551) rfl (by omega) fun _ h551 => ?_
+  refine h551.jumpdest hc (pc := 0x2b67) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 552) (by omega) fun _ h552 => ?_
+  refine h552.push hc (pc := 0x2b68) [0x31, 0xf8]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by omega)
+    0x31f8 (c + 555) rfl (by omega) fun _ h555 => ?_
+  refine h555.jump hc (pc := 0x2b6b) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x31f8 (c + 563) rfl (by omega) fun _ h563 => ?_
+  exact Reach.here ⟨rfl, rfl, h563⟩
+
+/-- The transfer entry masks the currency before selecting the native or ERC-20 arm. -/
+private theorem take_transferCheck {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency recipient amount : U256} {S : List U256} {m : Memory} {G c : Nat}
+    {P : Frame.Running → Prop} (hc : ctx.code = code)
+    (h : Sh W s (currency :: recipient :: amount :: S) m G c)
+    (canonicalCurrency : U256.and currency mask160 = currency)
+    (gas : c + 28 ≤ G) (room : S.length + 7 < 1024)
+    (k : ∀ t, Sh W t (0x32ea :: currency :: currency :: currency :: amount :: recipient :: S)
+      m G (c + 28) → Reach ⟨0x3218, ctx, t⟩ P) :
+    Reach ⟨0x31f8, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x31f8) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.swap hc (pc := 0x31f9) 0 (S' := recipient :: currency :: amount :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.swap hc (pc := 0x31fa) 1 (S' := amount :: currency :: recipient :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.swap hc (pc := 0x31fb) 0 (S' := currency :: amount :: recipient :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.push hc (pc := 0x31fc) (List.replicate 20 0xff)
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    mask160 (c + 13) (by decide +kernel) (by omega) fun _ h13 => ?_
+  refine h13.dup hc (pc := 0x3211) 1 (v := currency) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 16) (by omega) fun _ h16 => ?_
+  refine h16.bin hc (pc := 0x3212) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) currency canonicalCurrency (c + 19) (by omega) fun _ h19 => ?_
+  refine h19.swap hc (pc := 0x3213) 0 (S' := currency :: currency :: amount :: recipient :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 22) (by omega) fun _ h22 => ?_
+  refine h22.dup hc (pc := 0x3214) 1 (v := currency) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 25) (by omega) fun _ h25 => ?_
+  refine h25.push hc (pc := 0x3215) [0x32, 0xea]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x32ea (c + 28) rfl (by omega) fun _ h28 => ?_
+  exact k _ h28
+
+/-- The native transfer arm reaches its value CALL with zero-length
+input and output windows and the remaining gas as the requested gas. -/
+theorem take_nativeTransferReady {ctx : CallContext} {s : Frame.State} {W : World}
+    {recipient amount : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (0 :: recipient :: amount :: S) m G c)
+    (gas : c + 61 ≤ G) (room : S.length + 9 < 1024) :
+    Reach ⟨0x31f8, ctx, s⟩ fun r => r.pc = 0x3222 ∧ r.context = ctx ∧
+      Sh W r.state ((G - (c + 61)).toU256 :: recipient :: amount :: 0 :: 0 :: 0 :: 0 ::
+        recipient :: S) m G (c + 61) := by
+  have push0 := (forks_opcodes _ fork).1
+  refine take_transferCheck hc h (by decide +kernel) (by omega) (by omega) fun _ h => ?_
+  refine h.jumpi_fall hc (pc := 0x3218) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 38) (by omega) fun _ h38 => ?_
+  refine h38.pop hc (pc := 0x3219) (nextAt_trie (by decide +kernel)) (by omega) (c + 40) (by omega) fun _ h40 => ?_
+  refine h40.pop hc (pc := 0x321a) (nextAt_trie (by decide +kernel)) (by omega) (c + 42) (by omega) fun _ h42 => ?_
+  refine h42.push0 hc (pc := 0x321b) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons]; omega) (c + 44) (by omega) fun _ h44 => ?_
+  refine h44.dup hc (pc := 0x321c) 0 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 47) (by omega) fun _ h47 => ?_
+  refine h47.dup hc (pc := 0x321d) 0 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 50) (by omega) fun _ h50 => ?_
+  refine h50.dup hc (pc := 0x321e) 0 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 53) (by omega) fun _ h53 => ?_
+  refine h53.swap hc (pc := 0x321f) 3 (S' := amount :: 0 :: 0 :: 0 :: 0 :: recipient :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 56) (by omega) fun _ h56 => ?_
+  refine h56.dup hc (pc := 0x3220) 5 (v := recipient) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 59) (by omega) fun _ h59 => ?_
+  refine h59.gasop hc (pc := 0x3221) (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 61) (by omega) fun _ h61 => ?_
+  exact Reach.here ⟨rfl, rfl, h61⟩
+
+private def takeTransferSelector : U256 :=
+  0xa9059cbb00000000000000000000000000000000000000000000000000000000
+
+/-- The two-word payload supplied to the ERC-20 transfer child. -/
+def takeTransferPacket (recipient amount : U256) : Bytes :=
+  [0xa9, 0x05, 0x9c, 0xbb] ++ recipient.toBytes ++ amount.toBytes
+
+/-- The ERC-20 arm writes the transfer payload and opens a 32-byte
+output window at zero. The three writes pay the memory expansion. -/
+theorem take_erc20TransferReady {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency recipient amount : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (currency :: recipient :: amount :: S) m G c)
+    (nonzero : currency ≠ 0) (canonicalCurrency : U256.and currency mask160 = currency)
+    (canonicalRecipient : U256.and recipient mask160 = recipient)
+    (size : m.size = 96) (pointer : m.wordAt 0x40 = 0xa0)
+    (gas : c + 139 ≤ G) (room : S.length + 15 < 1024) :
+    Reach ⟨0x31f8, ctx, s⟩ fun r => r.pc = 0x3341 ∧ r.context = ctx ∧
+      ∃ encoded, encoded.size = 256 ∧ Array.sliceD encoded.data 0xa0 68 0 = takeTransferPacket recipient amount ∧
+        Sh W r.state ((G - (c + 139)).toU256 :: currency :: 0 :: 0xa0 :: 0x44 :: 0 :: 0x20 ::
+          0x40 :: 0 :: 0xa0 :: currency :: S) encoded G (c + 139) := by
+  have push0 := (forks_opcodes _ fork).1
+  let header := m.write 0xa0 takeTransferSelector.toBytes
+  let withRecipient := header.write 0xa4 recipient.toBytes
+  let encoded := withRecipient.write 0xc4 amount.toBytes
+  have headerSize : header.size = 192 :=
+    (size_mstore size (by decide) 0xa0 takeTransferSelector).trans (by decide)
+  have recipientSize : withRecipient.size = 224 :=
+    (size_mstore headerSize (by decide) 0xa4 recipient).trans (by decide)
+  have encodedSize : encoded.size = 256 :=
+    (size_mstore recipientSize (by decide) 0xc4 amount).trans (by decide)
+  have pointerIn : memorySizeAfterAccess m.size 0x40 32 = m.size := by rw [size]; decide
+  have storeHead : Gas.veryLow + (calculateMemoryGasCost (memorySizeAfterAccesses m.size [(0xa0, 32)]) -
+      calculateMemoryGasCost m.size) = 12 := by rw [size]; decide
+  have storeRecipient : Gas.veryLow + (
+      calculateMemoryGasCost (memorySizeAfterAccesses header.size [(0xa4, 32)]) -
+        calculateMemoryGasCost header.size) = 6 := by rw [headerSize]; decide
+  have storeAmount : Gas.veryLow + (
+      calculateMemoryGasCost (memorySizeAfterAccesses withRecipient.size [(0xc4, 32)]) -
+        calculateMemoryGasCost withRecipient.size) = 6 := by rw [recipientSize]; decide
+  have selectorBytes : (encoded.read 0xa0 4).1 = [0xa9, 0x05, 0x9c, 0xbb] := by
+    change ((withRecipient.write 0xc4 amount.toBytes).read 0xa0 4).1 = _
+    rw [read_write_ne withRecipient 0xa0 4 0xc4 _ (Or.inr (by decide))]
+    change ((header.write 0xa4 recipient.toBytes).read 0xa0 4).1 = _
+    rw [read_write_ne header 0xa0 4 0xa4 _ (Or.inr (by decide))]
+    exact (read_prefix_of_wordAt header 0xa0 4 takeTransferSelector (by decide)
+      (wordAt_mstore m 0xa0 takeTransferSelector)).trans (by decide +kernel)
+  have recipientBytes : (encoded.read 0xa4 32).1 = recipient.toBytes := by
+    change ((withRecipient.write 0xc4 amount.toBytes).read 0xa4 32).1 = _
+    rw [read_write_ne withRecipient 0xa4 32 0xc4 _ (Or.inr (by decide))]
+    rw [Memory.read_wordAt_bytes, show withRecipient.wordAt 0xa4 = recipient from
+      wordAt_mstore header 0xa4 recipient]
+  have amountBytes : (encoded.read 0xc4 32).1 = amount.toBytes := by
+    rw [Memory.read_wordAt_bytes, show encoded.wordAt 0xc4 = amount from
+      wordAt_mstore withRecipient 0xc4 amount]
+  have payload : Array.sliceD encoded.data 0xa0 68 0 = takeTransferPacket recipient amount := by
+    rw [← read_fst, Memory.read_append encoded 0xa0 36 32,
+      Memory.read_append encoded 0xa0 4 32, selectorBytes, recipientBytes, amountBytes, takeTransferPacket]
+  refine take_transferCheck hc h canonicalCurrency (by omega) (by omega) fun _ h => ?_
+  refine h.jumpi_taken hc (pc := 0x3218) (jumpAt_trie (by decide +kernel)) nonzero
+    (by decide +kernel) (by omega) 0x32ea (c + 38) rfl (by omega) fun _ h38 => ?_
+  refine h38.jumpdest hc (pc := 0x32ea) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 39) (by omega) fun _ h39 => ?_
+  refine h39.push hc (pc := 0x32eb) [0x20]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x20 (c + 42) rfl (by omega) fun _ h42 => ?_
+  refine h42.push0 hc (pc := 0x32ed) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons]; omega) (c + 44) (by omega) fun _ h44 => ?_
+  refine h44.push hc (pc := 0x32ee) [0x44]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x44 (c + 47) rfl (by omega) fun _ h47 => ?_
+  refine h47.dup hc (pc := 0x32f0) 1 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 50) (by omega) fun _ h50 => ?_
+  refine h50.swap hc (pc := 0x32f1) 4 (S' := currency :: 0x44 :: 0 :: 0x20 :: currency :: 0 :: amount :: recipient :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 53) (by omega) fun _ h53 => ?_
+  refine h53.swap hc (pc := 0x32f2) 6 (S' := recipient :: 0x44 :: 0 :: 0x20 :: currency :: 0 :: amount :: currency :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 56) (by omega) fun _ h56 => ?_
+  refine h56.dup hc (pc := 0x32f3) 2 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 59) (by omega) fun _ h59 => ?_
+  refine h59.push hc (pc := 0x32f4) [0x40]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x40 (c + 62) rfl (by omega) fun _ h62 => ?_
+  refine h62.swap hc (pc := 0x32f6) 5 (S' := currency :: 0 :: recipient :: 0x44 :: 0 :: 0x20 :: 0x40 :: 0 :: amount :: currency :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 65) (by omega) fun _ h65 => ?_
+  refine h65.push hc (pc := 0x32f7) (List.replicate 20 0xff)
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    mask160 (c + 68) (by decide +kernel) (by omega) fun _ h68 => ?_
+  refine h68.swap hc (pc := 0x330c) 8 (S' := amount :: currency :: 0 :: recipient :: 0x44 :: 0 :: 0x20 :: 0x40 :: 0 :: mask160 :: currency :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 71) (by omega) fun _ h71 => ?_
+  refine h71.dup hc (pc := 0x330d) 7 (v := 0x40) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 74) (by omega) fun _ h74 => ?_
+  refine h74.mload hc (pc := 0x330e) (nextAt_trie (by decide +kernel)) pointerIn
+    (by omega) (by simp only [List.length_cons]; omega) 0xa0 pointer (c + 77) (by omega) fun _ h77 => ?_
+  refine h77.swap hc (pc := 0x330f) 9 (S' := mask160 :: amount :: currency :: 0 :: recipient :: 0x44 :: 0 :: 0x20 :: 0x40 :: 0 :: 0xa0 :: currency :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 80) (by omega) fun _ h80 => ?_
+  refine h80.dup hc (pc := 0x3310) 10 (v := 0xa0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 83) (by omega) fun _ h83 => ?_
+  refine h83.swap hc (pc := 0x3311) 4 (S' := recipient :: mask160 :: amount :: currency :: 0 :: 0xa0 :: 0x44 :: 0 :: 0x20 :: 0x40 :: 0 :: 0xa0 :: currency :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 86) (by omega) fun _ h86 => ?_
+  refine h86.push hc (pc := 0x3312) [0xa9, 0x05, 0x9c, 0xbb, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    takeTransferSelector (c + 89) (by decide +kernel) (by omega) fun _ h89 => ?_
+  refine h89.dup hc (pc := 0x3333) 6 (v := 0xa0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 92) (by omega) fun _ h92 => ?_
+  refine h92.mstore hc (pc := 0x3334) (nextAt_trie (by decide +kernel)) (k := 12) storeHead
+    (by omega) (c + 104) (by omega) fun _ h104 => ?_
+  refine h104.bin hc (pc := 0x3335) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) recipient canonicalRecipient (c + 107) (by omega) fun _ h107 => ?_
+  refine h107.push hc (pc := 0x3336) [0x04]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    4 (c + 110) rfl (by omega) fun _ h110 => ?_
+  refine h110.dup hc (pc := 0x3338) 5 (v := 0xa0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 113) (by omega) fun _ h113 => ?_
+  refine h113.bin hc (pc := 0x3339) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0xa4 (by decide +kernel) (c + 116) (by omega) fun _ h116 => ?_
+  refine h116.mstore hc (pc := 0x333a) (nextAt_trie (by decide +kernel)) (k := 6) storeRecipient
+    (by omega) (c + 122) (by omega) fun _ h122 => ?_
+  refine h122.push hc (pc := 0x333b) [0x24]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x24 (c + 125) rfl (by omega) fun _ h125 => ?_
+  refine h125.dup hc (pc := 0x333d) 4 (v := 0xa0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 128) (by omega) fun _ h128 => ?_
+  refine h128.bin hc (pc := 0x333e) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0xc4 (by decide +kernel) (c + 131) (by omega) fun _ h131 => ?_
+  refine h131.mstore hc (pc := 0x333f) (nextAt_trie (by decide +kernel)) (k := 6) storeAmount
+    (by omega) (c + 137) (by omega) fun _ h137 => ?_
+  refine h137.gasop hc (pc := 0x3340) (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 139) (by omega) fun _ h139 => ?_
+  exact Reach.here ⟨rfl, rfl, encoded, encodedSize, payload, h139⟩
+
+/-- The deployed ERC-20 transfer CALL sends the checked packet, with
+zero value and the EIP-150 gas grant. -/
+theorem take_erc20TransferCall {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency recipient amount : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (currency :: recipient :: amount :: S) m G c)
+    (nonzero : currency ≠ 0) (canonicalCurrency : U256.and currency mask160 = currency)
+    (canonicalRecipient : U256.and recipient mask160 = recipient)
+    (size : m.size = 96) (pointer : m.wordAt 0x40 = 0xa0)
+    (depth : ctx.depthLeft ≠ 0)
+    (ordinary : getDelegatedCodeAddress (W.state.get currency.toAddress).code = none)
+    (gas : c + 2739 ≤ G) (width : G < 2 ^ 256) (room : S.length + 15 < 1024) :
+    Reach ⟨0x31f8, ctx, s⟩ fun r => r.pc = 0x3341 ∧ r.context = ctx ∧
+      ∃ access, access ≤ 2600 ∧
+        step r = .ok (.spawn
+          ⟨callMessage ctx (except64th (G - (c + 139) - access)) 0 ctx.recipient currency.toAddress
+              currency.toAddress true false (takeTransferPacket recipient amount)
+              (W.state.get currency.toAddress).code false,
+            callCheckpoint r.state currency.toAddress (0x40 :: 0 :: 0xa0 :: currency :: S)
+              (except64th (G - (c + 139) - access) + access) [(0xa0, 68), (0, 32)]⟩
+          ⟨.call 0 32, false⟩ 0x3342) := by
+  refine (take_erc20TransferReady hc fork h nonzero canonicalCurrency canonicalRecipient
+    size pointer (by omega) room).mono ?_
+  rintro ⟨pc, context, state⟩ ⟨atCall, sameContext, encoded, encodedSize, payload, ready⟩
+  change pc = 0x3341 at atCall
+  change context = ctx at sameContext
+  subst pc
+  subst context
+  have inside : calculateMemoryGasCost (memorySizeAfterAccesses encoded.size
+      [((0xa0 : U256).toNat, (0x44 : U256).toNat), ((0 : U256).toNat, (0x20 : U256).toNat)]) -
+      calculateMemoryGasCost encoded.size = 0 := by
+    rw [encodedSize]
+    decide
+  obtain ⟨access, bounded, spawned⟩ := ready.call_step (pc := 0x3341) hc (nextAt_trie (by decide +kernel))
+    fork ordinary depth inside (by omega) width
+  change Array.sliceD encoded.data (0xa0 : U256).toNat (0x44 : U256).toNat 0 =
+    takeTransferPacket recipient amount at payload
+  rw [payload] at spawned
+  exact ⟨rfl, rfl, access, bounded, spawned⟩
+
+/-- The native CALL's access, possible account creation, and value transfer charge. -/
+def takeNativeTariff (ctx : CallContext) (s : Frame.State) (callee : Address) : Nat :=
+  ctx.block.rules.gas.accessCost callee s.accessedAddresses +
+    (if ¬ (s.account callee).isEmpty then 0 else Gas.newAccount) + ctx.block.rules.gas.callValue
+
+private theorem take_nativeCallStep {ctx : CallContext} {s : Frame.State}
+    {requested recipient amount : U256} {S : List U256} {cost childGas : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (notStatic : ctx.isStatic = false)
+    (stack : s.machine.stack = requested :: recipient :: amount :: 0 :: 0 :: 0 :: 0 :: S)
+    (ordinary : getDelegatedCodeAddress (s.code recipient.toAddress) = none)
+    (depth : ctx.depthLeft ≠ 0) (nonzero : amount ≠ 0)
+    (funds : ¬ (s.account ctx.recipient).balance < amount)
+    (pay : cost ≤ s.machine.gasLeft)
+    (quote : MessageCall.gasCostAndChildGas amount.toNat requested.toNat s.machine.gasLeft
+      0 (takeNativeTariff ctx s recipient.toAddress) = (cost, childGas)) :
+    step ⟨0x3222, ctx, s⟩ = .ok (.spawn
+      ⟨callMessage ctx childGas amount ctx.recipient recipient.toAddress recipient.toAddress true false
+          [] (s.code recipient.toAddress) false,
+        callCheckpoint s recipient.toAddress S cost [(0, 0), (0, 0)]⟩
+      ⟨.call 0 0, false⟩ 0x3223) := by
+  have decoded : NextOp.At ctx.code 0x3222 (.message .call) :=
+    dec_next hc (nextAt_trie (by decide +kernel))
+  have hsg : ctx.block.rules.stateGas = none := (forks_gas _ fork).2
+  have hacc : ctx.block.rules.access = .eip2929 := (forks_access _ fork).2
+  obtain ⟨⟨stk, mem, gl, sg, rd⟩, w, sub, tr⟩ := s
+  dsimp only [Frame.State.code, Frame.State.account, Frame.State.state,
+    Frame.State.accessedAddresses, takeNativeTariff] at stack ordinary funds pay quote ⊢
+  subst stk
+  have extension (machine : Machine) : machine.memoryExpansionCost [(0, 0), (0, 0)] = 0 := by
+    change calculateMemoryGasCost machine.memory.size - calculateMemoryGasCost machine.memory.size = 0
+    exact Nat.sub_self _
+  have ownCode (machine : Machine) : ForkRules.accessDelegation ctx.block.rules
+      (Frame.State.addAccessedAddress ⟨machine, w, sub, tr⟩ recipient.toAddress) recipient.toAddress =
+        ⟨false, recipient.toAddress, Frame.State.code ⟨machine, w, sub, tr⟩ recipient.toAddress, 0,
+          Frame.State.addAccessedAddress ⟨machine, w, sub, tr⟩ recipient.toAddress⟩ :=
+    accessDelegation_of_none _ _ _ ordinary
+  rw [step_of_next decoded]
+  simp only [NextOp.step, MessageOp.step, hsg, hacc, MessageOp.Outcome.ofExcept,
+    MessageOp.Outcome.toStep, NextOp.size, Frame.State.pop, Frame.State.popToAddress,
+    Frame.State.popToNat, Frame.State.liftMachineValue, Machine.pop, Machine.popToAddress,
+    Machine.popToNat, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, ownCode]
+  simp only [Frame.State.gasLeft, Frame.State.memoryExpansionCost, Frame.State.accessedAddresses,
+    Frame.State.addAccessedAddress, Frame.State.withSubstate, Frame.State.account, Frame.State.state,
+    extension, U256.toNat_zero, nonzero, or_false, ↓reduceIte, Nat.add_zero, Frame.State.chargeGas,
+    Frame.State.liftMachine, Machine.chargeGas, safeSub, quote, pay, Frame.State.withMachine,
+    Except.assert, funds, notStatic, Bool.not_false, Bool.true_or, prepareCall.step, depth]
+  rfl
+
+/-- The native arm opens the actual value CALL, with the transfer stipend
+and the fork's applicable access and account-creation charges. -/
+theorem take_nativeTransferCall {ctx : CallContext} {s : Frame.State} {W : World}
+    {recipient amount : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (0 :: recipient :: amount :: S) m G c)
+    (notStatic : ctx.isStatic = false) (nonzero : amount ≠ 0)
+    (ordinary : getDelegatedCodeAddress (W.state.get recipient.toAddress).code = none)
+    (depth : ctx.depthLeft ≠ 0) (funds : ¬ (W.state.get ctx.recipient).balance < amount)
+    (gas : c + 61 + 36600 ≤ G) (width : G < 2 ^ 256) (room : S.length + 9 < 1024) :
+    Reach ⟨0x31f8, ctx, s⟩ fun r => r.pc = 0x3222 ∧ r.context = ctx ∧
+      let tariff := takeNativeTariff ctx r.state recipient.toAddress
+      let forwarded := except64th (G - (c + 61) - tariff)
+      tariff ≤ 36600 ∧ step r = .ok (.spawn
+        ⟨callMessage ctx (forwarded + Gas.callStipend) amount ctx.recipient recipient.toAddress
+            recipient.toAddress true false [] (W.state.get recipient.toAddress).code false,
+          callCheckpoint r.state recipient.toAddress (recipient :: S) (forwarded + tariff)
+            [(0, 0), (0, 0)]⟩
+        ⟨.call 0 0, false⟩ 0x3223) := by
+  refine (take_nativeTransferReady hc fork h (by omega) room).mono ?_
+  rintro ⟨pc, context, state⟩ ⟨atCall, sameContext, ready⟩
+  change pc = 0x3222 at atCall
+  change context = ctx at sameContext
+  subst pc
+  subst context
+  let tariff := takeNativeTariff ctx state recipient.toAddress
+  let forwarded := except64th (G - (c + 61) - tariff)
+  have tariffBound : tariff ≤ 36600 := by
+    have schedule : ctx.block.rules.gas = pragueGasSchedule := (forks_gas _ fork).1
+    have access : pragueGasSchedule.accessCost recipient.toAddress state.accessedAddresses ≤ 2600 :=
+      accessCost_le_cold _ _
+    unfold tariff takeNativeTariff
+    rw [schedule]
+    change pragueGasSchedule.accessCost recipient.toAddress state.accessedAddresses +
+      (if ¬ (state.account recipient.toAddress).isEmpty then 0 else 25000) + 9000 ≤ 36600
+    split <;> omega
+  have pay : tariff + 0 ≤ state.machine.gasLeft := by rw [ready.gas]; omega
+  have covered : state.machine.gasLeft ≤ ((G - (c + 61)).toU256).toNat := by
+    rw [ready.gas, U256.toNat_toU256_of_lt (by omega)]
+  have grant : except64th (state.machine.gasLeft - tariff) ≤ ((G - (c + 61)).toU256).toNat := by
+    unfold except64th
+    omega
+  have positive : amount.toNat ≠ 0 := by
+    intro zero
+    apply nonzero
+    apply U256.toNat_inj
+    rw [zero, U256.toNat_zero]
+  have quote : MessageCall.gasCostAndChildGas amount.toNat ((G - (c + 61)).toU256).toNat
+      state.machine.gasLeft 0 tariff = (forwarded + tariff, forwarded + Gas.callStipend) := by
+    simp only [MessageCall.gasCostAndChildGas, positive, Nat.not_lt.mpr pay, ↓reduceIte, Nat.sub_zero]
+    have left : state.machine.gasLeft = G - (c + 61) := ready.gas
+    rw [Nat.min_eq_right grant, left]
+  have priced : forwarded + tariff ≤ state.machine.gasLeft := by
+    rw [ready.gas]
+    dsimp only [forwarded]
+    have cap := except64th_le (G - (c + 61) - tariff)
+    omega
+  have actualCode : state.code recipient.toAddress = (W.state.get recipient.toAddress).code := by
+    change (state.world.state.get recipient.toAddress).code = _
+    rw [ready.world]
+  have canPay : ¬ (state.account ctx.recipient).balance < amount := by
+    change ¬ (state.world.state.get ctx.recipient).balance < amount
+    rw [ready.world]
+    exact funds
+  have stepEq := take_nativeCallStep hc fork notStatic ready.stack
+    (by rw [actualCode]; exact ordinary) depth nonzero canPay priced quote
+  rw [actualCode] at stepEq
+  exact ⟨rfl, rfl, tariffBound, stepEq⟩
+
+/-- A successful transfer child restores the saved stack and writes up to
+the caller's zero-based output capacity. -/
+theorem take_resumeSuccessfulTransfer {ctx : CallContext} {child : Frame} {W : World}
+    {S : List U256} {capacity returnedGas : Nat} {output : Bytes}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (checkpoint : child.checkpoint.stack = S) (room : S.length < 1024) :
+    let result := Frame.Result.success output returnedGas meter W sub trail
+    ∃ resumed, resumeCaller ctx.block.rules child ⟨.call 0 capacity, false⟩ (.ok result) = .ok resumed ∧
+      Sh W resumed (1 :: S) (child.checkpoint.memory.write 0 (output.take capacity))
+        (child.checkpoint.gasLeft + returnedGas) 0 ∧ resumed.machine.returnData = output := by
+  let pending : Pending := ⟨.call 0 capacity, false⟩
+  let result := Frame.Result.success output returnedGas meter W sub trail
+  let saved := child.checkpoint
+  let resumed := resumedState ctx.block.rules pending saved result
+  have noStateGas : ctx.block.rules.stateGas = none := (forks_gas _ fork).2
+  have fits : saved.machine.stack.length < 1024 := by
+    change saved.stack.length < 1024
+    rw [checkpoint]
+    exact room
+  have settled := resume_success ctx.block.rules pending saved output returnedGas meter W sub trail
+    fits (by rw [noStateGas]; intro impossible; cases impossible)
+  have actual : resumeCaller ctx.block.rules child pending (.ok result) = .ok resumed := by
+    simp only [resumeCaller, show resume ctx.block.rules pending child.checkpoint result = _ from settled]
+    rfl
+  have ready : Sh W resumed (1 :: S) (saved.memory.write 0 (output.take capacity))
+      (saved.gasLeft + returnedGas) 0 := by
+    dsimp only [resumed, resumedState, returnedMachine, absorbMeters]
+    rw [noStateGas]
+    refine ⟨?_, rfl, ?_, Nat.zero_le _, rfl⟩
+    · change 1 :: saved.stack = 1 :: S
+      rw [checkpoint]
+    · change saved.gasLeft + returnedGas = saved.gasLeft + returnedGas - 0
+      rw [Nat.sub_zero]
+  have reply : resumed.machine.returnData = output := by
+    dsimp only [resumed, resumedState, returnedMachine, absorbMeters]
+    rw [noStateGas]
+    rfl
+  exact ⟨resumed, actual, ready, reply⟩
+
+private theorem take_stopAfterTransfer {ctx : CallContext} {s : Frame.State} {W : World}
+    {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (h : Sh W s S m G c) (gas : c + 1 ≤ G) :
+    ∃ out, Nonempty (Frame.Run ⟨0x0e2f, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = G - (c + 1) := by
+  have enough : Gas.jumpdest ≤ s.machine.gasLeft := by
+    rw [h.gas]
+    unfold Gas.jumpdest
+    omega
+  let out := wordPost s s.machine.stack Gas.jumpdest
+  have advance : step ⟨0x0e2f, ctx, s⟩ = .ok (.next 0x0e30 out) :=
+    Forward.step_jumpdest (r := ⟨0x0e2f, ctx, s⟩)
+      (dec_jump hc (pc := 0x0e2f) (jumpAt_trie (by decide +kernel))) enough
+  have decoded : HaltOp.At ctx.code 0x0e30 .stop := by
+    rw [HaltOp.At, hc, ← getOpT_eq codeTrie]
+    rfl
+  have finished : step ⟨0x0e30, ctx, out⟩ = .ok (.exit (.finished [] out)) := by
+    rw [step_of_halt (r := ⟨0x0e30, ctx, out⟩) decoded]
+    rfl
+  refine ⟨out, ⟨.next advance (.halt finished)⟩, h.world, ?_⟩
+  change s.machine.gasLeft - 1 = _
+  rw [h.gas, Nat.sub_sub]
+
+/-- A successful native child hands control back to the take, which stops
+with empty output after 27 caller gas. -/
+theorem take_nativeTransferReply {ctx : CallContext} {s : Frame.State} {W : World}
+    {recipient : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (h : Sh W s (1 :: recipient :: 0x0e2f :: S) m G c)
+    (gas : c + 27 ≤ G) (room : S.length + 4 < 1024) :
+    ∃ out, Nonempty (Frame.Run ⟨0x3223, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = G - (c + 27) := by
+  have reachesStop : Reach ⟨0x3223, ctx, s⟩ fun r => r.pc = 0x0e2f ∧ r.context = ctx ∧
+      Sh W r.state S m G (c + 26) := by
+    refine h.un hc (pc := 0x3223) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega)
+      0 (by decide +kernel) (c + 3) (by omega) fun _ h3 => ?_
+    refine h3.push hc (pc := 0x3224) [0x32, 0x2a] (by decide)
+      (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+      0x322a (c + 6) rfl (by omega) fun _ h6 => ?_
+    refine h6.jumpi_fall hc (pc := 0x3227) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 16) (by omega) fun _ h16 => ?_
+    refine h16.pop hc (pc := 0x3228) (nextAt_trie (by decide +kernel))
+      (by omega) (c + 18) (by omega) fun _ h18 => ?_
+    exact h18.jump hc (pc := 0x3229) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+      (by omega) 0x0e2f (c + 26) rfl (by omega) fun _ ready => Reach.here ⟨rfl, rfl, ready⟩
+  obtain ⟨⟨pc, actual, state⟩, ⟨path⟩, atStop, sameContext, ready⟩ := reachesStop
+  change pc = 0x0e2f at atStop
+  change actual = ctx at sameContext
+  subst pc
+  subst actual
+  obtain ⟨out, ⟨tail⟩, world, left⟩ := take_stopAfterTransfer hc ready (by omega)
+  exact ⟨out, ⟨Frame.Run.append path tail⟩, world, left⟩
+
+private theorem take_erc20ReplyFlags {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency : U256} {S : List U256} {m : Memory} {G c : Nat} {output : Bytes}
+    {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s (1 :: 0x40 :: 0 :: 0xa0 :: currency :: 0x0e2f :: S) m G c)
+    (reply : s.machine.returnData = output) (gas : c + 13 ≤ G) (room : S.length + 10 < 1024)
+    (k : ∀ t, Sh W t (U256.gtCheck output.length.toU256 0x1f :: U256.eqCheck output.length.toU256 0 ::
+      1 :: 0x40 :: 0 :: 0xa0 :: currency :: 0x0e2f :: S) m G (c + 13) →
+      Reach ⟨0x3348, ctx, t⟩ P) :
+    Reach ⟨0x3342, ctx, s⟩ P := by
+  let rest : List U256 := 1 :: 0x40 :: 0 :: 0xa0 :: currency :: 0x0e2f :: S
+  let len := output.length.toU256
+  let flag := U256.eqCheck len 0
+  let s2 := wordPost s (len :: rest) 2
+  let s5 := wordPost s2 (flag :: rest) 3
+  let s8 := wordPost s5 (0x1f :: flag :: rest) 3
+  let s10 := wordPost s8 (len :: 0x1f :: flag :: rest) 2
+  have d2 : step ⟨0x3342, ctx, s⟩ = .ok (.next 0x3343 s2) := by
+    have advance := Forward.step_context (r := ⟨0x3342, ctx, s⟩) (op := .returndatasize) rfl
+      (dec_plain hc (nextAt_trie (pc := 0x3342) (by decide +kernel)))
+      (by change 2 ≤ s.machine.gasLeft; rw [h.gas]; omega)
+      (by rw [h.stack]; simp only [List.length_cons]; omega)
+    dsimp only at advance
+    rw [reply, h.stack] at advance
+    exact advance
+  have d5 : step ⟨0x3343, ctx, s2⟩ = .ok (.next 0x3344 s5) :=
+    Forward.step_unary (r := ⟨0x3343, ctx, s2⟩) (op := .iszero) rfl
+      (dec_plain hc (nextAt_trie (pc := 0x3343) (by decide +kernel))) rfl
+      (by change 3 ≤ s.machine.gasLeft - 2; rw [h.gas]; omega)
+      (by dsimp only [rest]; simp only [List.length_cons]; omega)
+  have d8 : step ⟨0x3344, ctx, s5⟩ = .ok (.next 0x3346 s8) := by
+    have advance := Forward.step_push (r := ⟨0x3344, ctx, s5⟩)
+      (dec_push hc (bs := [0x1f]) (hb := by decide) (nextAt_trie (pc := 0x3344) (by decide +kernel))) (by decide)
+      (by change 3 ≤ s.machine.gasLeft - 2 - 3; rw [h.gas]; omega)
+      (by change (flag :: rest).length < 1024; dsimp only [rest]; simp only [List.length_cons]; omega)
+    exact advance
+  have d10 : step ⟨0x3346, ctx, s8⟩ = .ok (.next 0x3347 s10) := by
+    have advance := Forward.step_context (r := ⟨0x3346, ctx, s8⟩) (op := .returndatasize) rfl
+      (dec_plain hc (nextAt_trie (pc := 0x3346) (by decide +kernel)))
+      (by change 2 ≤ s.machine.gasLeft - 2 - 3 - 3; rw [h.gas]; omega)
+      (by change (0x1f :: flag :: rest).length < 1024
+          dsimp only [rest]
+          simp only [List.length_cons]
+          omega)
+    change step ⟨0x3346, ctx, s8⟩ =
+      .ok (.next 0x3347 (wordPost s8 (s.machine.returnData.length.toU256 :: 0x1f :: flag :: rest) 2)) at advance
+    rw [reply] at advance
+    exact advance
+  refine Reach.next d2 (Reach.next d5 (Reach.next d8 (Reach.next d10 ?_)))
+  have h10 : Sh W s10 (len :: 0x1f :: flag :: rest) m G (c + 10) := by
+    refine ⟨rfl, h.memory, ?_, by omega, h.world⟩
+    change s.machine.gasLeft - 2 - 3 - 3 - 2 = G - (c + 10)
+    rw [h.gas]
+    omega
+  exact h10.bin hc (pc := 0x3347) (op := .gt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by dsimp only [rest]; simp only [List.length_cons]; omega)
+    (U256.gtCheck len 0x1f) rfl (c + 13) (by omega) k
+
+/-- A successful ERC-20 child with empty return data or a leading true
+word reaches the take's successful STOP in 94 caller gas. -/
+theorem take_erc20TransferReply {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency : U256} {S : List U256} {m : Memory} {G c : Nat} {output : Bytes}
+    (hc : ctx.code = code) (h : Sh W s (1 :: 0x40 :: 0 :: 0xa0 :: currency :: 0x0e2f :: S) m G c)
+    (reply : s.machine.returnData = output) (size : m.size = 256)
+    (acceptedReply : output.length.toU256 = 0 ∨ 0x1f < output.length.toU256 ∧ m.wordAt 0 = 1)
+    (gas : c + 94 ≤ G) (room : S.length + 13 < 1024) :
+    ∃ out, Nonempty (Frame.Run ⟨0x3342, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = G - (c + 94) := by
+  let noData := U256.eqCheck output.length.toU256 0
+  let hasWord := U256.gtCheck output.length.toU256 0x1f
+  let replyWord := m.wordAt 0
+  let wordIsTrue := U256.eqCheck replyWord 1
+  let trueWord := U256.and wordIsTrue hasWord
+  let acceptedWord := U256.or trueWord noData
+  have accepted : U256.and acceptedWord 1 = 1 := by
+    dsimp only [acceptedWord, trueWord, wordIsTrue, replyWord, noData, hasWord]
+    rcases acceptedReply with empty | ⟨long, val⟩
+    · rw [empty, show U256.eqCheck 0 0 = 1 by decide +kernel,
+        show U256.gtCheck 0 0x1f = 0 by decide +kernel]
+      unfold U256.eqCheck
+      split <;> decide +kernel
+    · have nonempty : output.length.toU256 ≠ 0 := by
+        intro zero
+        rw [zero] at long
+        exact (by decide : ¬ (0x1f : U256) < 0) long
+      rw [U256.eqCheck_eq_zero_iff.mpr nonempty, val, show U256.eqCheck 1 1 = 1 by decide +kernel]
+      rw [U256.gtCheck, ite_eq_left long]
+      decide +kernel
+  let first := m.write 0xa0 (0 : U256).toBytes
+  let second := first.write 0xc0 (0 : U256).toBytes
+  let cleared := second.write 0xe0 (0 : U256).toBytes
+  have firstSize : first.size = 256 := (size_mstore size (by decide) 0xa0 0).trans (by decide)
+  have secondSize : second.size = 256 := (size_mstore firstSize (by decide) 0xc0 0).trans (by decide)
+  have replyIn : memorySizeAfterAccess m.size 0 32 = m.size := by rw [size]; decide
+  have storeFirst : Gas.veryLow + (calculateMemoryGasCost (memorySizeAfterAccesses m.size [(0xa0, 32)]) -
+      calculateMemoryGasCost m.size) = 3 := by rw [size]; decide
+  have storeSecond : Gas.veryLow + (calculateMemoryGasCost (memorySizeAfterAccesses first.size [(0xc0, 32)]) -
+      calculateMemoryGasCost first.size) = 3 := by rw [firstSize]; decide
+  have storeThird : Gas.veryLow + (calculateMemoryGasCost (memorySizeAfterAccesses second.size [(0xe0, 32)]) -
+      calculateMemoryGasCost second.size) = 3 := by rw [secondSize]; decide
+  have reachesStop : Reach ⟨0x3342, ctx, s⟩ fun r => r.pc = 0x0e2f ∧ r.context = ctx ∧
+      Sh W r.state S cleared G (c + 93) := by
+    refine take_erc20ReplyFlags hc h reply (by omega) (by omega) fun _ h13 => ?_
+    refine h13.push hc (pc := 0x3348) [0x01]
+      (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+      1 (c + 16) rfl (by omega) fun _ h16 => ?_
+    refine h16.dup hc (pc := 0x334a) 5 (v := 0) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega) (c + 19) (by omega) fun _ h19 => ?_
+    refine h19.mload hc (pc := 0x334b) (nextAt_trie (by decide +kernel)) replyIn
+      (by omega) (by simp only [List.length_cons]; omega) replyWord rfl (c + 22) (by omega) fun _ h22 => ?_
+    refine h22.bin hc (pc := 0x334c) (op := .eq) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega) wordIsTrue rfl (c + 25) (by omega) fun _ h25 => ?_
+    refine h25.bin hc (pc := 0x334d) (op := .and) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega) trueWord rfl (c + 28) (by omega) fun _ h28 => ?_
+    refine h28.bin hc (pc := 0x334e) (op := .or) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega) acceptedWord rfl (c + 31) (by omega) fun _ h31 => ?_
+    refine h31.bin hc (pc := 0x334f) (op := .and) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega) 1 accepted (c + 34) (by omega) fun _ h34 => ?_
+    refine h34.swap hc (pc := 0x3350) 2 (S' := 0xa0 :: 0x40 :: 0 :: 1 :: currency :: 0xe2f :: S) rfl
+      (nextAt_trie (by decide +kernel)) (by omega) (c + 37) (by omega) fun _ h37 => ?_
+    refine h37.dup hc (pc := 0x3351) 2 (v := 0) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega) (c + 40) (by omega) fun _ h40 => ?_
+    refine h40.dup hc (pc := 0x3352) 1 (v := 0xa0) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega) (c + 43) (by omega) fun _ h43 => ?_
+    refine h43.mstore hc (pc := 0x3353) (nextAt_trie (by decide +kernel)) (k := 3) storeFirst
+      (by omega) (c + 46) (by omega) fun _ h46 => ?_
+    refine h46.dup hc (pc := 0x3354) 2 (v := 0) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega) (c + 49) (by omega) fun _ h49 => ?_
+    refine h49.push hc (pc := 0x3355) [0x20]
+      (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+      0x20 (c + 52) rfl (by omega) fun _ h52 => ?_
+    refine h52.dup hc (pc := 0x3357) 2 (v := 0xa0) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega) (c + 55) (by omega) fun _ h55 => ?_
+    refine h55.bin hc (pc := 0x3358) (op := .add) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega) 0xc0 rfl (c + 58) (by omega) fun _ h58 => ?_
+    refine h58.mstore hc (pc := 0x3359) (nextAt_trie (by decide +kernel)) (k := 3) storeSecond
+      (by omega) (c + 61) (by omega) fun _ h61 => ?_
+    refine h61.bin hc (pc := 0x335a) (op := .add) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega) 0xe0 rfl (c + 64) (by omega) fun _ h64 => ?_
+    refine h64.mstore hc (pc := 0x335b) (nextAt_trie (by decide +kernel)) (k := 3) storeThird
+      (by omega) (c + 67) (by omega) fun _ h67 => ?_
+    refine h67.un hc (pc := 0x335c) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega) 0 (by decide +kernel) (c + 70) (by omega) fun _ h70 => ?_
+    refine h70.push hc (pc := 0x335d) [0x33, 0x63]
+      (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+      0x3363 (c + 73) rfl (by omega) fun _ h73 => ?_
+    refine h73.jumpi_fall hc (pc := 0x3360) (jumpAt_trie (by decide +kernel)) (by omega)
+      (c + 83) (by omega) fun _ h83 => ?_
+    refine h83.pop hc (pc := 0x3361) (nextAt_trie (by decide +kernel)) (by omega) (c + 85) (by omega) fun _ h85 => ?_
+    refine h85.jump hc (pc := 0x3362) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+      (by omega) 0x0e2f (c + 93) rfl (by omega) fun _ h93 => ?_
+    exact Reach.here ⟨rfl, rfl, h93⟩
+  obtain ⟨⟨pc, actual, state⟩, ⟨path⟩, atStop, sameContext, ready⟩ := reachesStop
+  change pc = 0x0e2f at atStop
+  change actual = ctx at sameContext
+  subst pc
+  subst actual
+  obtain ⟨out, ⟨tail⟩, world, left⟩ := take_stopAfterTransfer hc ready (by omega)
+  exact ⟨out, ⟨Frame.Run.append path tail⟩, world, left⟩
+
+/-- With a positive amount equal to the queried transient credit, the
+fresh PoolManager take consumes that credit and reaches its transfer arm. -/
+theorem take_callPosted {f : Frame} {a : Address} {currency recipient amount : U256}
+    (kind : f.message.kind = .call) (callee : f.message.codeAddress = some a)
+    (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
+    (hc : f.message.context.code = code) (fork : f.message.context.block.fork ∈ Blanc.Chain.forks)
+    (noValue : f.message.context.value = 0) (notStatic : f.message.context.isStatic = false)
+    (packet : f.message.context.calldata = takePacket currency recipient amount)
+    (canonicalCurrency : U256.and currency mask160 = currency)
+    (canonicalRecipient : U256.and recipient mask160 = recipient)
+    (unlocked : lockFlag f.checkpoint.world f.message.context ≠ 0)
+    (positive : amount ≠ 0) (fits : amount.toNat < 2 ^ 127)
+    (distinct : deltaSlotU256 f.message.context.caller.toU256 currency ≠ countSlotU256)
+    (credit : ((f.checkpoint.world.transientStorage.getD f.message.context.recipient .empty).get
+      (deltaSlotU256 f.message.context.caller.toU256 currency)) = amount)
+    (gas : 1240 ≤ f.message.gas) :
+    let key := deltaSlotU256 f.message.context.caller.toU256 currency
+    let posted := takePostedWorld f.checkpoint.world f.message.context.recipient key
+    ∃ running, enter f = .run running ∧
+      Reach running fun r => r.pc = 0x31f8 ∧ r.context = f.message.context ∧
+        ∃ memory, memory.size = 96 ∧ memory.wordAt 0x40 = 0xa0 ∧
+          Sh posted r.state [currency, recipient, amount, 0x0e2f, 0x0b0d9c09] memory
+            f.message.gas 1240 := by
+  have fitsWord : amount < (0x80000000000000000000000000000000 : U256) :=
+    U256.lt_iff_toNat_lt_toNat.mpr fits
+  have debitSigned : U256.signextend 0xf (0 - amount) = 0 - amount := clear_neg_signextend fits
+  have amountSigned : U256.signextend 0xf amount = amount := clear_amount_signextend fits
+  have debitNonzero : (0 - amount : U256) ≠ 0 := by
+    intro zero
+    have recovered := clear_add_neg amount
+    rw [zero] at recovered
+    apply positive
+    change amount = 0
+    apply U256.toNat_inj
+    have zeroNat := congrArg U256.toNat recovered
+    rw [U256.toNat_add, U256.toNat_zero, Nat.add_zero, Nat.lowBits,
+      Nat.mod_eq_of_lt amount.toNat_lt] at zeroNat
+    exact zeroNat
+  obtain ⟨running, entered, debit⟩ :=
+    take_callDebitEntry kind callee notPrecompile hc fork noValue packet canonicalCurrency
+      canonicalRecipient unlocked fitsWord (by omega)
+  refine ⟨running, entered, debit.trans ?_⟩
+  rintro ⟨pc, context, state⟩ ⟨atDebit, sameContext, ready⟩
+  change pc = 0x30f0 at atDebit
+  change context = f.message.context at sameContext
+  subst pc
+  subst context
+  have normalize : U256.signextend 0xf (0 - U256.signextend 0xf amount) = 0 - amount := by
+    rw [amountSigned, debitSigned]
+  have ready := ready.stack_eq (by rw [normalize])
+  have signNonzero : U256.signextend 0xf (0 - amount) ≠ 0 := by rw [debitSigned]; exact debitNonzero
+  have key := take_debitKey hc fork ready signNonzero (by decide) (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)
+  refine key.trans ?_
+  rintro ⟨pc, context, state⟩ ⟨atKey, sameContext, size, pointer, ready⟩
+  change pc = 0x3126 at atKey
+  change context = f.message.context at sameContext
+  subst pc
+  subst context
+  have ready := ready.stack_eq (by rw [debitSigned])
+  refine (take_postExactCredit hc fork notStatic ready credit fits distinct (by omega)
+    (by simp only [List.length_cons, List.length_nil]; decide)).mono ?_
+  intro state ⟨atTransfer, sameContext, posted⟩
+  exact ⟨atTransfer, sameContext, _, size, pointer.trans (by decide +kernel), posted⟩
+
+/-- An actual transfer child can settle at entry or execute a frame before settling. -/
+def TakeTransferSettles (child : Frame) (result : Frame.Result) : Prop :=
+  enter child = .done (.ok result) ∨
+    ∃ running raw, enter child = .run running ∧
+      Nonempty (Frame.Run running (.exit (.ok raw))) ∧ settle child raw = .ok result
+
+private theorem take_followTransfer {r : Frame.Running} {child : Frame} {pending : Pending}
+    {pc : Nat} {resumed : Frame.State} {result : Frame.Result} {last : Frame.Run.End}
+    (spawn : step r = .ok (.spawn child pending pc))
+    (settled : TakeTransferSettles child result)
+    (restart : resumeCaller r.context.block.rules child pending (.ok result) = .ok resumed)
+    (tail : Frame.Run ⟨pc, r.context, resumed⟩ last) :
+    Nonempty (Frame.Run r last) := by
+  rcases settled with finished | ⟨running, raw, entered, ⟨run⟩, resultEq⟩
+  · exact ⟨.callDone spawn finished restart tail⟩
+  · have resumeRaw : resumeCaller r.context.block.rules child pending
+        (.ok raw >>= settle child) = .ok resumed := by
+      change resumeCaller r.context.block.rules child pending (settle child raw) = .ok resumed
+      rw [resultEq]
+      exact restart
+    exact ⟨.callRan spawn entered run resumeRaw tail⟩
+
+/-- A settled native child resumes the deployed take, which stops
+successfully with the world returned by that child. -/
+theorem take_finishNativeSpawn {r : Frame.Running} {child : Frame} {W : World}
+    {recipient : U256} {S : List U256} {returnedGas : Nat} {output : Bytes}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (hc : r.context.code = code) (fork : r.context.block.fork ∈ Blanc.Chain.forks)
+    (spawn : step r = .ok (.spawn child ⟨.call 0 0, false⟩ 0x3223))
+    (checkpoint : child.checkpoint.stack = recipient :: 0x0e2f :: S)
+    (settled : TakeTransferSettles child (.success output returnedGas meter W sub trail))
+    (gas : 27 ≤ child.checkpoint.gasLeft + returnedGas) (room : S.length + 4 < 1024) :
+    ∃ out, Nonempty (Frame.Run r (.exit (.ok (.finished [] out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = child.checkpoint.gasLeft + returnedGas - 27 := by
+  obtain ⟨resumed, restart, ready, _⟩ :=
+    take_resumeSuccessfulTransfer (capacity := 0) (output := output) (meter := meter) (sub := sub)
+      (trail := trail) (returnedGas := returnedGas) (W := W) fork checkpoint
+      (by simp only [List.length_cons]; omega)
+  obtain ⟨out, ⟨tail⟩, world, left⟩ := take_nativeTransferReply hc ready gas room
+  exact ⟨out, take_followTransfer spawn settled restart tail, world, left⟩
+
+/-- A settled ERC-20 child whose output the deployed take accepts
+resumes the take and stops with that child's world. -/
+theorem take_finishERC20Spawn {r : Frame.Running} {child : Frame} {W : World}
+    {currency : U256} {S : List U256} {returnedGas : Nat} {output : Bytes}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (hc : r.context.code = code) (fork : r.context.block.fork ∈ Blanc.Chain.forks)
+    (spawn : step r = .ok (.spawn child ⟨.call 0 32, false⟩ 0x3342))
+    (checkpoint : child.checkpoint.stack = 0x40 :: 0 :: 0xa0 :: currency :: 0x0e2f :: S)
+    (settled : TakeTransferSettles child (.success output returnedGas meter W sub trail))
+    (paid : child.checkpoint.memory.size = 256)
+    (width : output.length < 2 ^ 256)
+    (accepted : output.length = 0 ∨ 32 ≤ output.length ∧ Bytes.toU256 (output.take 32) = 1)
+    (gas : 94 ≤ child.checkpoint.gasLeft + returnedGas) (room : S.length + 13 < 1024) :
+    ∃ out, Nonempty (Frame.Run r (.exit (.ok (.finished [] out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = child.checkpoint.gasLeft + returnedGas - 94 := by
+  obtain ⟨resumed, restart, ready, reply⟩ :=
+    take_resumeSuccessfulTransfer (capacity := 32) (output := output) (meter := meter) (sub := sub)
+      (trail := trail) (returnedGas := returnedGas) (W := W) fork checkpoint
+      (by simp only [List.length_cons]; omega)
+  let encoded := child.checkpoint.memory.write 0 (output.take 32)
+  have short : (output.take 32).length ≤ 32 := by rw [List.length_take]; exact Nat.min_le_left _ _
+  have inside : memorySizeAfterAccess 256 0 (output.take 32).length = 256 := by
+    unfold memorySizeAfterAccess
+    split
+    · rfl
+    · have le : ceilDiv (0 + (output.take 32).length) 32 ≤ 8 := by
+        unfold ceilDiv
+        split <;> omega
+      rw [show ceilDiv 256 32 = 8 by decide, Nat.max_eq_left le]
+  have size : encoded.size = 256 :=
+    size_write_of_inside paid (by decide) 0 (output.take 32) inside
+  have valid : output.length.toU256 = 0 ∨ 0x1f < output.length.toU256 ∧ encoded.wordAt 0 = 1 := by
+    rcases accepted with empty | ⟨length, truth⟩
+    · exact .inl (by rw [empty]; rfl)
+    · have hasWord : (output.take 32).length = 32 := by
+        rw [List.length_take, Nat.min_eq_left length]
+      refine .inr ⟨?_, ?_⟩
+      · apply U256.lt_iff_toNat_lt_toNat.mpr
+        rw [U256.toNat_toU256_of_lt width]
+        exact length
+      · change Bytes.toU256 (encoded.read 0 32).1 = 1
+        have bytes : (encoded.read 0 32).1 = output.take 32 := by
+          simpa only [hasWord] using Memory.read_write_exact child.checkpoint.memory 0 (output.take 32)
+        rw [bytes]
+        exact truth
+  obtain ⟨out, ⟨tail⟩, world, left⟩ := take_erc20TransferReply hc ready reply size valid gas room
+  exact ⟨out, take_followTransfer spawn settled restart tail, world, left⟩
 
 private theorem exttload_dispatchRows0 {ctx : CallContext} {s : Frame.State} {W : World}
     {m : Memory} {G : Nat} {P : Frame.Running → Prop}
