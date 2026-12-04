@@ -318,4 +318,125 @@ theorem modifyChild_reply64_notifyCall {ctx : CallContext} {s returnedState : Fr
   have budgetHigh : available ≤ G + 4500 - 5362 := high.trans (Nat.sub_le_sub_right ceiling 5362)
   exact ⟨callPC, callContext, world, available, charge, budgetLow, budgetHigh, charged, left, spawn⟩
 
+/-- The deployed code check reverts with its four-byte error selector when
+the subscriber's code-size word is zero. Account access is priced cold in
+the 2634-gas bound. -/
+theorem subscriber_emptyCode {ctx : CallContext} {s : Frame.State} {W : World}
+    {callee : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (callee :: 0x280 :: 0x5a6a :: callee :: S) m G c)
+    (empty : (W.state.get callee.toAddress).code.size.toU256 = 0)
+    (size : m.size = 992) (gas : c + 2634 ≤ G) (room : S.length + 7 < 1024) :
+    Reach ⟨0x334b, ctx, s⟩ fun r => r.pc = 0x338b ∧ r.context = ctx ∧
+      ∃ failed G', G ≤ G' ∧ G' ≤ G + 2500 ∧
+        step r = .ok (.exit (.reverted [0x7c, 0x40, 0x2b, 0x21] failed)) ∧
+        failed.world = W ∧ failed.machine.gasLeft = G' - (c + 2634) := by
+  have push0 := (forks_opcodes _ fork).1
+  let errorWord : U256 := 0x7c402b2100000000000000000000000000000000000000000000000000000000
+  let written := m.write 0 errorWord.toBytes
+  have writtenSize : written.size = 992 :=
+    (size_mstore size (by decide) 0 errorWord).trans (by decide)
+  have payload : (written.read 0 4).1 = [0x7c, 0x40, 0x2b, 0x21] :=
+    (read_prefix_of_wordAt written 0 4 errorWord (by decide) (wordAt_mstore m 0 errorWord)).trans
+      (by decide +kernel)
+  refine h.jumpdest hc (pc := 0x334b) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) rfl fun _ h1 => ?_
+  refine h1.dup hc (pc := 0x334c) 0 (v := callee) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine notifyCodeSize (spent := c + 2604) hc fork h4 (by omega)
+    (by simp only [List.length_cons]; omega) (by omega) fun _ G' lower upper h2604 => ?_
+  refine (h2604.top_eq empty).un hc (pc := 0x334e) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 1 rfl (c + 2607) (by omega) fun _ h2607 => ?_
+  refine h2607.push hc (pc := 0x334f) [0x33, 0x64] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x3364 (c + 2610) rfl (by omega) fun _ h2610 => ?_
+  refine h2610.jumpi_taken hc (pc := 0x3352) (jumpAt_trie (by decide +kernel))
+    (by decide) (by decide +kernel) (by omega) 0x3364 (c + 2620) rfl (by omega) fun _ h2620 => ?_
+  refine h2620.jumpdest hc (pc := 0x3364) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 2621) (by omega) fun _ h2621 => ?_
+  refine h2621.push hc (pc := 0x3365) [0x7c, 0x40, 0x2b, 0x21,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons]; omega)
+    errorWord (c + 2624) (by decide +kernel) (by omega) fun _ h2624 => ?_
+  refine h2624.push0 hc (pc := 0x3386) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons]; omega) (c + 2626) (by omega) fun _ h2626 => ?_
+  refine h2626.mstore hc (pc := 0x3387) (nextAt_trie (by decide +kernel))
+    (k := 3) (by rw [size]; decide) (by omega) (c + 2629) (by omega) fun _ h2629 => ?_
+  have stored : Sh W _ (callee :: 0x280 :: 0x5a6a :: callee :: S) written G' (c + 2629) := h2629
+  refine stored.push hc (pc := 0x3388) [4] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    4 (c + 2632) rfl (by omega) fun _ h2632 => ?_
+  refine h2632.push0 hc (pc := 0x338a) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons]; omega) (c + 2634) (by omega) fun state ready => ?_
+  let failed := wordPost state (callee :: 0x280 :: 0x5a6a :: callee :: S) 0
+  refine Reach.here ⟨rfl, rfl, failed, G', lower, upper, ?_, ready.world,
+    (Nat.sub_zero _).trans ready.gas⟩
+  have decoded : HaltOp.At ctx.code 0x338b .revert := by
+    rw [HaltOp.At, hc, ← getOpT_eq codeTrie]
+    rfl
+  have inside : memorySizeAfterAccess state.machine.memory.size 0 4 = state.machine.memory.size := by
+    rw [ready.memory, writtenSize]
+    decide
+  have ext : (state.machine.memory.read 0 4).2 = state.machine.memory :=
+    Memory.extend_eq_self inside
+  have readBytes : (state.machine.memory.read 0 4).1 = [0x7c, 0x40, 0x2b, 0x21] := by
+    rw [ready.memory]
+    exact payload
+  have noCharge : calculateMemoryGasCost
+      (memorySizeAfterAccesses state.machine.memory.size [(0, 4)]) -
+      calculateMemoryGasCost state.machine.memory.size = 0 := by
+    simp only [memorySizeAfterAccesses, inside, Nat.sub_self]
+  have zeroNat : (0 : U256).toNat = 0 := rfl
+  have fourNat : (4 : U256).toNat = 4 := rfl
+  rw [step_of_halt (r := ⟨0x338b, ctx, state⟩) decoded]
+  simp only [HaltOp.step, Frame.Exit.catchHalt, Frame.State.popToNat, Frame.State.liftMachineValue, Frame.State.liftMachine,
+    Frame.State.chargeGas, Machine.popToNat, Machine.pop, ready.stack, Frame.State.withMachine,
+    Machine.memoryExpansionCost, zeroNat, fourNat, noCharge, Machine.chargeGas, safeSub, Nat.zero_le, Nat.sub_zero,
+    bind, Except.bind, pure, Except.pure, Machine.readMemory, readBytes, ext,
+    Except.map, wordPost, failed, ↓reduceIte]
+
+/-- When a modification reply requests notification but the selected
+subscriber has a zero code-size word, the concrete path reaches the
+four-byte revert with a sufficient 5339-gas caller budget. -/
+theorem modifyChild_reply64_notifyEmptyCode {ctx : CallContext} {s returnedState : Frame.State}
+    {beforeWorld afterWorld : World} {v : Vals} {L acc childGas : Nat} {output : Bytes}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (R : Req ctx v) (memorySize : s.memory.size = 992) (reply : output.length = 64)
+    (returned : resumeCaller ctx.block.rules (modifyChild ctx beforeWorld s v L acc)
+      ⟨.call 0x240 64, false⟩ (.ok (.success output childGas meter afterWorld sub trail)) =
+        .ok returnedState)
+    (flag : U256.and 0xff v.info ≠ 0)
+    (empty : (afterWorld.state.get (subscriberWord afterWorld ctx v.t).toAddress).code.size.toU256 = 0)
+    (gas : 5339 ≤ (modifyChild ctx beforeWorld s v L acc).checkpoint.gasLeft + childGas) :
+    let G := (modifyChild ctx beforeWorld s v L acc).checkpoint.gasLeft + childGas
+    Reach ⟨0x5792, ctx, returnedState⟩ fun r => r.pc = 0x338b ∧ r.context = ctx ∧
+      ∃ failed G', G ≤ G' ∧ G' ≤ G + 4500 ∧
+        step r = .ok (.exit (.reverted [0x7c, 0x40, 0x2b, 0x21] failed)) ∧
+        failed.world = afterWorld ∧ failed.machine.gasLeft = G' - 5339 := by
+  dsimp only
+  let first := Bytes.toU256 (output.take 32)
+  let second := Bytes.toU256 (output.drop 32)
+  let callee := subscriberWord afterWorld ctx v.t
+  let m := (s.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes
+  let prepared := (subscriberCallMemory (subscriberScratch m v.t) v.t (0x0 - v.x) second).write
+    0x40 (0x320 : U256).toBytes
+  have copiedSize : (s.memory.write 0x240 output).size = 992 :=
+    size_write_of_inside memorySize (by decide) 0x240 output (by rw [reply]; decide)
+  have mSize : m.size = 992 := (size_mstore copiedSize (by decide) 0x40 0x280).trans (by decide)
+  have preparedSize : prepared.size = 992 := subscriberPrepared_size mSize v.t (0x0 - v.x) second
+  refine (modifyChild_reply64_notifyCodecheck R memorySize reply returned flag (by omega)).trans ?_
+  rintro ⟨pc, context, state⟩ ⟨hpc, hctx, _, _, _, G', lower, upper, ready⟩
+  change pc = 0x334b at hpc
+  change context = ctx at hctx
+  subst pc
+  subst context
+  refine (subscriber_emptyCode (callee := callee) (S := 0x2b5 :: 0x4a73 :: second :: first ::
+    (callRest v).drop 5) (m := prepared) R.code R.fork ready empty
+    preparedSize (by omega) (by change 25 < 1024; decide)).mono ?_
+  rintro r ⟨revertPC, revertContext, failed, G'', low, high, halted, world, left⟩
+  have ceiling := high.trans (Nat.add_le_add_right upper 2500)
+  exact ⟨revertPC, revertContext, failed, G'', lower.trans low,
+    (by simpa only [Nat.add_assoc] using ceiling), halted, world, left⟩
+
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback
