@@ -1,7 +1,7 @@
 import Blanc.Lift.UniswapV4.PositionManager.GasCallback
 import Jaune.MessageCall.ResumeFacts
 
-/-! The deployed position manager's return-data size check after modifying liquidity. -/
+/-! The deployed PositionManager's successful modification reply and continuation dispatch. -/
 
 namespace Blanc.Lift.UniswapV4.PositionManager.GasCallback
 
@@ -454,5 +454,128 @@ theorem modifyChild_reply64 {ctx : CallContext} {s returnedState : Frame.State}
     R.code (forks_opcodes _ R.fork).1 (forks_gas _ R.fork).2 rfl
     (by rw [memory]; exact memorySize) reply returned gas (by change 25 < 1024; decide)
   rwa [memory] at decoded
+
+/-- The continuation tests the low byte of the position info word. A zero byte
+returns to `0x4a73` in 65 gas with the two decoded words. A nonzero byte
+enters `0x5a00` in 69 gas with the arguments for the next call. -/
+theorem modifyReply_dispatch {ctx : CallContext} {s : Frame.State} {W : World}
+    {high low token delta info : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (enabled : ctx.block.rules.opcodes.push0 = true)
+    (h : Sh W s (high :: low :: token :: 0x4a73 :: delta :: info :: S) m G c)
+    (gas : c + (if U256.and 0xff info = 0 then 65 else 69) ≤ G)
+    (room : S.length + 8 < 1024) :
+    Reach ⟨0x57d6, ctx, s⟩ fun r => r.context = ctx ∧
+      ((U256.and 0xff info = 0 ∧ r.pc = 0x4a73 ∧
+          Sh W r.state (high :: low :: S) m G (c + 65)) ∨
+        (U256.and 0xff info ≠ 0 ∧ r.pc = 0x5a00 ∧
+          Sh W r.state (token :: delta :: high :: 0x2b5 :: 0x4a73 :: high :: low :: S)
+            m G (c + 69))) := by
+  have commonGas : c + 65 ≤ G := by split at gas <;> omega
+  refine h.jumpdest hc (pc := 0x57d6) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) rfl fun _ h1 => ?_
+  refine h1.swap hc (pc := 0x57d7) 0 rfl (nextAt_trie (by decide +kernel))
+    (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  have swapped : Sh W _ (low :: high :: token :: 0x4a73 :: delta :: info :: S) m G (c + 4) := h4
+  refine swapped.swap hc (pc := 0x57d8) 3 rfl (nextAt_trie (by decide +kernel))
+    (by omega) (c + 7) (by omega) fun _ h7 => ?_
+  have reordered : Sh W _ (delta :: high :: token :: 0x4a73 :: low :: info :: S) m G (c + 7) := h7
+  refine reordered.push0 hc (pc := 0x57d9) (by decide) (nextAt_trie (by decide +kernel)) enabled
+    (by omega) (by simp only [List.length_cons]; omega) (c + 9) (by omega) fun _ h9 => ?_
+  refine h9.push hc (pc := 0x57da) [0x57, 0xa1] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x57a1 (c + 12) rfl (by omega) fun _ h12 => ?_
+  refine h12.jump hc (pc := 0x57dd) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x57a1 (c + 20) rfl (by omega) fun _ h20 => ?_
+  refine h20.jumpdest hc (pc := 0x57a1) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 21) (by omega) fun _ h21 => ?_
+  refine h21.pop hc (pc := 0x57a2) (nextAt_trie (by decide +kernel))
+    (by omega) (c + 23) (by omega) fun _ h23 => ?_
+  refine h23.dup hc (pc := 0x57a3) 1 rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 26) (by omega) fun _ h26 => ?_
+  have copied : Sh W _ (high :: delta :: high :: token :: 0x4a73 :: low :: info :: S) m G
+      (c + 26) := h26
+  refine copied.swap hc (pc := 0x57a4) 4 rfl (nextAt_trie (by decide +kernel))
+    (by omega) (c + 29) (by omega) fun _ h29 => ?_
+  have reordered : Sh W _ (low :: delta :: high :: token :: 0x4a73 :: high :: info :: S) m G
+      (c + 29) := h29
+  refine reordered.swap hc (pc := 0x57a5) 5 rfl (nextAt_trie (by decide +kernel))
+    (by omega) (c + 32) (by omega) fun _ h32 => ?_
+  have infoOnTop : Sh W _ (info :: delta :: high :: token :: 0x4a73 :: high :: low :: S) m G
+      (c + 32) := h32
+  refine infoOnTop.push hc (pc := 0x57a6) [0xff] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0xff (c + 35) rfl (by omega) fun _ h35 => ?_
+  refine h35.binary hc (pc := 0x57a8) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 38) (by omega) fun _ h38 => ?_
+  have masked : Sh W _ (U256.and 0xff info :: delta :: high :: token :: 0x4a73 :: high :: low :: S)
+      m G (c + 38) := h38
+  refine masked.push hc (pc := 0x57a9) [0x57, 0xb1] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x57b1 (c + 41) rfl (by omega) fun _ h41 => ?_
+  by_cases flag : U256.and 0xff info = 0
+  · rw [flag] at h41
+    refine h41.jumpi_fall hc (pc := 0x57ac) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 51) (by omega) fun _ h51 => ?_
+    refine h51.pop hc (pc := 0x57ad) (nextAt_trie (by decide +kernel))
+      (by omega) (c + 53) (by omega) fun _ h53 => ?_
+    refine h53.pop hc (pc := 0x57ae) (nextAt_trie (by decide +kernel))
+      (by omega) (c + 55) (by omega) fun _ h55 => ?_
+    refine h55.pop hc (pc := 0x57af) (nextAt_trie (by decide +kernel))
+      (by omega) (c + 57) (by omega) fun _ h57 => ?_
+    refine h57.jump hc (pc := 0x57b0) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+      (by omega) 0x4a73 (c + 65) rfl (by omega) fun _ h65 => ?_
+    exact Reach.here ⟨rfl, Or.inl ⟨flag, rfl, h65⟩⟩
+  · rw [if_neg flag] at gas
+    refine h41.jumpi_taken hc (pc := 0x57ac) (jumpAt_trie (by decide +kernel)) flag
+      (by decide +kernel) (by omega) 0x57b1 (c + 51) rfl (by omega) fun _ h51 => ?_
+    refine h51.jumpdest hc (pc := 0x57b1) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 52) (by omega) fun _ h52 => ?_
+    refine h52.push hc (pc := 0x57b2) [0x02, 0xb5] (by decide) (nextAt_trie (by decide +kernel))
+      (by decide) (by omega) (by simp only [List.length_cons]; omega)
+      0x2b5 (c + 55) rfl (by omega) fun _ h55 => ?_
+    refine h55.swap hc (pc := 0x57b5) 2 rfl (nextAt_trie (by decide +kernel))
+      (by omega) (c + 58) (by omega) fun _ h58 => ?_
+    have callArgs : Sh W _ (token :: delta :: high :: 0x2b5 :: 0x4a73 :: high :: low :: S) m G
+        (c + 58) := h58
+    refine callArgs.push hc (pc := 0x57b6) [0x5a, 0x00] (by decide) (nextAt_trie (by decide +kernel))
+      (by decide) (by omega) (by simp only [List.length_cons]; omega)
+      0x5a00 (c + 61) rfl (by omega) fun _ h61 => ?_
+    refine h61.jump hc (pc := 0x57b9) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+      (by omega) 0x5a00 (c + 69) rfl (by omega) fun _ h69 => ?_
+    exact Reach.here ⟨rfl, Or.inr ⟨flag, rfl, h69⟩⟩
+
+/-- After Jaune resumes the actual deployed CALL with a two-word success, the
+position info dispatch takes 329 gas in total for a zero low byte and 333 gas
+for a nonzero low byte. -/
+theorem modifyChild_reply64_dispatch {ctx : CallContext} {s returnedState : Frame.State}
+    {beforeWorld afterWorld : World} {v : Vals} {L acc childGas : Nat} {output : Bytes}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (R : Req ctx v) (memorySize : s.memory.size = 992) (reply : output.length = 64)
+    (returned : resumeCaller ctx.block.rules (modifyChild ctx beforeWorld s v L acc)
+      ⟨.call 0x240 64, false⟩ (.ok (.success output childGas meter afterWorld sub trail)) =
+        .ok returnedState)
+    (gas : (if U256.and 0xff v.info = 0 then 329 else 333) ≤
+      (modifyChild ctx beforeWorld s v L acc).checkpoint.gasLeft + childGas) :
+    let G := (modifyChild ctx beforeWorld s v L acc).checkpoint.gasLeft + childGas
+    let m := (s.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes
+    let high := Bytes.toU256 (output.drop 32)
+    let low := Bytes.toU256 (output.take 32)
+    let S := (callRest v).drop 5
+    Reach ⟨0x5792, ctx, returnedState⟩ fun r => r.context = ctx ∧
+      ((U256.and 0xff v.info = 0 ∧ r.pc = 0x4a73 ∧
+          Sh afterWorld r.state (high :: low :: S) m G 329) ∨
+        (U256.and 0xff v.info ≠ 0 ∧ r.pc = 0x5a00 ∧
+          Sh afterWorld r.state
+            (v.t :: (0x0 - v.x) :: high :: 0x2b5 :: 0x4a73 :: high :: low :: S) m G 333)) := by
+  dsimp only
+  refine (modifyChild_reply64 R memorySize reply returned (by split at gas <;> omega)).trans ?_
+  rintro ⟨_, _, _⟩ ⟨rfl, rfl, decoded⟩
+  refine modifyReply_dispatch (info := v.info) (S := (callRest v).drop 5)
+    R.code (forks_opcodes _ R.fork).1 decoded ?_ (by change 22 < 1024; decide)
+  split <;> rename_i flag
+  · rw [if_pos flag] at gas
+    exact gas
+  · rw [if_neg flag] at gas
+    exact gas
 
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback
