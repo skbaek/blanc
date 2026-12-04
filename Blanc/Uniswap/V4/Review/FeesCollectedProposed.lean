@@ -1,5 +1,4 @@
 import Blanc.Uniswap.V4.Review.FeeAccrualProposed
-import Blanc.Uniswap.V4.Review.Edited.CallViewOrder
 
 /-!
 # Uniswap v4: the fees a position collects (a draft for the user's review)

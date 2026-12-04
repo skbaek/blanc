@@ -443,11 +443,77 @@ def rootDid (root : Root) : Item :=
 def blockDid {cfg : ChainConfig} (r : Block.Run cfg) : List Item :=
   r.body.roots.map rootDid
 
-/-- Every item of a list, with the items inside its calls, and inside those. -/
+/-- **Everything that happened, nested calls included, in the order it started.** Each
+instruction is listed where it ran; each call is listed when it starts, just before what its own
+code did, and that code's calls the same way. It is the case of `everywhereBy` in which no call is
+listed late (`everywhereBy_never`). -/
 def everywhere : List Item → List Item
   | [] => []
   | .step before :: rest => .step before :: everywhere rest
   | .call call inside after :: rest => .call call inside after :: (everywhere inside ++ everywhere rest)
+
+/-- **A list split just after its first call**: the items up to and including that call, and
+the items after it. -/
+def splitAfterFirstCall : List Item → List Item × List Item
+  | [] => ([], [])
+  | .step before :: rest =>
+    let (upTo, after) := splitAfterFirstCall rest
+    (.step before :: upTo, after)
+  | .call made inside after :: rest => ([.call made inside after], rest)
+
+theorem splitAfterFirstCall_size (items : List Item) :
+    sizeOf (splitAfterFirstCall items).1 ≤ sizeOf items ∧
+      sizeOf (splitAfterFirstCall items).2 ≤ sizeOf items := by
+  induction items with
+  | nil => simp [splitAfterFirstCall]
+  | cons item rest ih =>
+    cases item with
+    | step before => simp only [splitAfterFirstCall, List.cons.sizeOf_spec]; omega
+    | call made inside after =>
+      have : 1 ≤ sizeOf rest := by cases rest <;> simp <;> omega
+      simp only [splitAfterFirstCall, List.cons.sizeOf_spec, List.nil.sizeOf_spec]; omega
+
+/-- **Everything that happened, nested calls included, as one list in time order.**
+
+Read what code did as a timeline. Each instruction is listed where it ran. Each call is listed
+once, at one moment, and what its own code did follows from there. The only choice is *which
+moment* a call is listed at:
+
+* normally, the moment it starts: the call comes just before what its code did. With no call
+  treated otherwise this is `everywhere`, the order things started in (`everywhereBy_never`);
+* for a call that `late` picks out, the moment its first call returns: the call comes just after
+  that first call and what it did. For the Uniswap v4 manager, `late` picks out a swap, donation or
+  liquidity call whose hook's before-callback runs first, because the manager reads and changes
+  the pool only once that callback has returned; that is when such a call takes effect.
+
+Nothing is left out and nothing is listed twice: only the place of those calls changes. -/
+def everywhereBy (late : Call → List Item → Bool) : List Item → List Item
+  | [] => []
+  | .step before :: rest => .step before :: everywhereBy late rest
+  | .call made inside after :: rest =>
+    if late made inside then
+      everywhereBy late (splitAfterFirstCall inside).1 ++
+        .call made inside after :: everywhereBy late (splitAfterFirstCall inside).2 ++
+          everywhereBy late rest
+    else
+      .call made inside after :: (everywhereBy late inside ++ everywhereBy late rest)
+termination_by items => sizeOf items
+decreasing_by
+  all_goals simp_wf
+  all_goals first
+    | omega
+    | (have := (splitAfterFirstCall_size inside).1; omega)
+    | (have := (splitAfterFirstCall_size inside).2; omega)
+
+/-- **Where no call is listed late, the walk is `everywhere`.** -/
+theorem everywhereBy_never : ∀ items : List Item, everywhereBy (fun _ _ => false) items = everywhere items
+  | [] => by rw [everywhereBy, everywhere]
+  | .step before :: rest => by rw [everywhereBy, everywhere, everywhereBy_never rest]
+  | .call made inside after :: rest => by
+    rw [everywhereBy, everywhere]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [everywhereBy_never inside, everywhereBy_never rest]
+termination_by items => sizeOf items
 
 /-- The flattened items contributed at one spine node. A call contributes its own item and
 its retained child items, before the caller's next instruction. -/
