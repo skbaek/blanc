@@ -2549,4 +2549,51 @@ theorem takePair_finishCallback {ctx : CallContext} {s : Frame.State} {W : World
     (Frame.Run.append take0 (Frame.Run.append query1 (Frame.Run.append take1 tail)))⟩,
     world.symm ▸ post⟩
 
+/-- Decode the deployed second action and the actual recipient from the
+callback input, then execute both takes through the ABI return. -/
+theorem takePair_decodeAndReturn {ctx : CallContext} {s : Frame.State} {W : World}
+    {v : Vals} {m : Memory} {G c p : Nat} {postWorld : World → Prop}
+    (R : Req ctx v) (h : Sh W s ((callRest v).drop 11) m G c)
+    (notStatic : ctx.isStatic = false) (depth : 2 ≤ ctx.depthLeft)
+    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
+    (pointer : p = 0x280 ∨ p = 0x320) (gas : c + 650 + 2890093 ≤ G) (width : G < 2 ^ 256) :
+    let currency0 := takePairWord ctx 0x224
+    let currency1 := takePairWord ctx 0x244
+    let selected := takePairRecipient ctx W (takePairWord ctx 0x264)
+    TakePairStage ctx W currency0 selected →
+    (takePairCredit ctx W currency0 = 0 → TakePairStage ctx W currency1 selected) →
+    (∀ W', TakePairStage ctx W' currency1 selected →
+      takePairCredit ctx W' currency1 = 0 → postWorld W') →
+    (∀ site child, Nonempty (Frame.Run.Prefix ⟨0x379e, ctx, s⟩ site) →
+      site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call (p + 32) 0, false⟩ 0x3f52) →
+      child.checkpoint.stack[1]? = some 0x413e →
+      TakePairTransfer child (recipientTag currency0) (fun W' => TakePairStage ctx W' currency1 selected)) →
+    (∀ site child, Nonempty (Frame.Run.Prefix ⟨0x379e, ctx, s⟩ site) →
+      site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call (p + 64) 0, false⟩ 0x3f52) →
+      child.checkpoint.stack[1]? = some 0x2b5 →
+      TakePairTransfer child (recipientTag currency1) postWorld) →
+    ∃ out, Nonempty (Frame.Run ⟨0x379e, ctx, s⟩
+      (.exit (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out)))) ∧ postWorld out.world := by
+  intro currency0 currency1 selected stage0 skip0 skip1 transfer0 transfer1
+  obtain ⟨⟨pc, actual, state⟩, ⟨decode⟩, atHelper, sameContext, ready⟩ :=
+    takePair_toTakeHelper R h (by omega)
+  change pc = 0x412c at atHelper
+  change actual = ctx at sameContext
+  subst pc
+  subst actual
+  have resolverBudget : takePairRecipientGas (takePairWord ctx 0x264) ≤ 201 := by
+    unfold takePairRecipientGas
+    split
+    · decide
+    · split <;> decide
+  obtain ⟨out, ⟨run⟩, post⟩ :=
+    takePair_finishCallback (currency0 := currency0) (currency1 := currency1)
+      (selected := selected) (postWorld := postWorld) R.code R.fork ready notStatic depth size free
+      pointer (by omega) width stage0 skip0 skip1
+      (fun site child ⟨beforeCall⟩ atCall spawn stack =>
+        transfer0 site child ⟨Frame.Run.append decode beforeCall⟩ atCall spawn stack)
+      (fun site child ⟨beforeCall⟩ atCall spawn stack =>
+        transfer1 site child ⟨Frame.Run.append decode beforeCall⟩ atCall spawn stack)
+  exact ⟨out, ⟨Frame.Run.append decode run⟩, post⟩
+
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback
