@@ -162,8 +162,19 @@ def allOk {α : Type} : List (Blanc.CL.Outcome α) → Blanc.CL.Outcome (List α
 effect: every credit in its pool and every liquidity call on it, to the end of the history. -/
 def feeTimeline (hist : History) (x : Pos) (side : Side) (k : Nat) :
     Blanc.CL.Outcome (List FeeEvent) :=
-  allOk ((listInEffectOrder ((hist.runs.drop (k + 1)).flatMap fun r => blockDid r)).map
-    (feeEvent x side))
+  -- The blocks after block `k`, in order, to the end of the history.
+  let blocksAfter := hist.runs.drop (k + 1)
+  -- What those blocks did: their top-level calls, one block after another. Each call holds,
+  -- nested inside it, what its code did.
+  let topLevelCalls := blocksAfter.flatMap fun block => blockDid block
+  -- Every call, the nested ones included, in the order they took effect.
+  let callsInEffectOrder := listInEffectOrder topLevelCalls
+  -- What each call is to the position's fees on this side: credits earned, or a collection.
+  -- Each is an outcome, since working out a swap's credits can fail.
+  let events := callsInEffectOrder.map (feeEvent x side)
+  -- One outcome for the whole list: `ok` with every event if each one is `ok`; otherwise the
+  -- first that is not.
+  allOk events
 
 /-! ## 3. Each collection with what was earned before it -/
 
