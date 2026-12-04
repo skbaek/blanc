@@ -1,4 +1,4 @@
-import Blanc.Lift.UniswapV4.PositionManager.GasToCall
+import Blanc.Lift.UniswapV4.PositionManager.GasCallback
 import Jaune.MessageCall.ResumeFacts
 
 /-! The deployed position manager's return-data size check after modifying liquidity. -/
@@ -422,5 +422,37 @@ theorem modifyReply_afterResume64 {ctx : CallContext} {child : Frame} {s : Frame
     rwa [reply] at high
   rintro r ⟨pc, context, read⟩
   exact ⟨pc, context, read.stack_eq (by simp only [Memory.wordAt, lowBytes, highBytes])⟩
+
+/-- The successful reply of the concrete child opened by the deployed modification call
+reaches its continuation with both returned words and 264 gas spent by the caller. -/
+theorem modifyChild_reply64 {ctx : CallContext} {s returnedState : Frame.State}
+    {beforeWorld afterWorld : World} {v : Vals} {L acc childGas : Nat} {output : Bytes}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (R : Req ctx v) (memorySize : s.memory.size = 992) (reply : output.length = 64)
+    (returned : resumeCaller ctx.block.rules (modifyChild ctx beforeWorld s v L acc)
+      ⟨.call 0x240 64, false⟩ (.ok (.success output childGas meter afterWorld sub trail)) =
+        .ok returnedState)
+    (gas : 264 ≤ (modifyChild ctx beforeWorld s v L acc).checkpoint.gasLeft + childGas) :
+    Reach ⟨0x5792, ctx, returnedState⟩ fun r => r.pc = 0x57d6 ∧ r.context = ctx ∧
+      Sh afterWorld r.state
+        (Bytes.toU256 (output.drop 32) :: Bytes.toU256 (output.take 32) ::
+          v.t :: 0x4a73 :: (0x0 - v.x) :: (callRest v).drop 4)
+        ((s.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes)
+        ((modifyChild ctx beforeWorld s v L acc).checkpoint.gasLeft + childGas) 264 := by
+  let child := modifyChild ctx beforeWorld s v L acc
+  have memory : child.checkpoint.memory = s.memory := by
+    change s.memory.extends [(0x240, 0x164), (0x240, 64)] = s.memory
+    generalize s.memory = m at memorySize ⊢
+    cases m with
+    | mk data size wf =>
+      change size = 992 at memorySize
+      subst size
+      have sizeEq : memorySizeAfterAccesses 992 [(0x240, 0x164), (0x240, 64)] = 992 := by
+        decide
+      simp only [Memory.extends, sizeEq]
+  have decoded := modifyReply_afterResume64 (child := child) (S := (callRest v).drop 4)
+    R.code (forks_opcodes _ R.fork).1 (forks_gas _ R.fork).2 rfl
+    (by rw [memory]; exact memorySize) reply returned gas (by change 25 < 1024; decide)
+  rwa [memory] at decoded
 
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback
