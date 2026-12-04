@@ -3518,4 +3518,512 @@ theorem callback_zeroModify_finishCountZero {r : Frame.Running} {v : Vals}
     (p := 0x280) R reached notStatic depth memorySize free (Or.inl rfl) resumedGas resumedWidth
     rfl rfl rfl distinct firstKey secondKey observed0 observed1 observedCount stage0 skip0 transfer0 transfer1
 
+private theorem modifyReply_twoWordChecks (delta fees packed : U256) :
+    let output := delta.toBytes ++ fees.toBytes
+    let upper := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
+    let lower := U256.signextend 0xf delta - U256.signextend 0xf fees
+    let first := Bytes.toU256 (output.take 32)
+    let second := Bytes.toU256 (output.drop 32)
+    let upperRead := first.arithmeticShiftRight 128 - second.arithmeticShiftRight 128
+    let lowerRead := U256.signextend 0xf first - U256.signextend 0xf second
+    U256.signextend 0xf upper = upper →
+    U256.signextend 0xf lower = lower →
+    packed = U256.or (upper <<< (128 : Nat)) (U256.and laneMask lower) →
+    output.length = 64 ∧
+      U256.signextend 0xf upperRead = upperRead ∧
+      U256.signextend 0xf lowerRead = lowerRead ∧
+      packed = U256.or (upperRead <<< (128 : Nat)) (U256.and laneMask lowerRead) := by
+  intro output upper lower first second upperRead lowerRead upperFits lowerFits packedEq
+  have readFirst : first = delta :=
+    (congrArg Bytes.toU256
+      (List.take_left' (l₁ := delta.toBytes) (l₂ := fees.toBytes) (U256.length_toBytes delta))).trans
+        (U256.toU256_toBytes delta)
+  have readSecond : second = fees :=
+    (congrArg Bytes.toU256
+      (List.drop_left' (l₁ := delta.toBytes) (l₂ := fees.toBytes) (U256.length_toBytes delta))).trans
+        (U256.toU256_toBytes fees)
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · change (delta.toBytes ++ fees.toBytes).length = 64
+    simp only [List.length_append, U256.length_toBytes]
+  · simpa only [upperRead, readFirst, readSecond] using upperFits
+  · simpa only [lowerRead, readFirst, readSecond] using lowerFits
+  · simpa only [upperRead, lowerRead, readFirst, readSecond] using packedEq
+
+/-- Continue an unnotified negative modification through the actual two TAKE_PAIR
+arms and return with the manager's nonzero-delta count cleared. -/
+theorem callback_negativeModify_finishCountZero
+    {r : Frame.Running} {v : Vals} {before after : World} {L acc childGas : Nat}
+    {delta fees packed : U256} {modifyRunning : Frame.Running} {modifyOut : Frame.State}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (R : Req r.context v) (paid : r.state.memory.size = 992)
+    (notStatic : r.context.isStatic = false) (depth : 2 ≤ r.context.depthLeft)
+    (flag : U256.and 0xff v.info = 0)
+    (spawn : step r = .ok (.spawn (modifyChild r.context before r.state v L acc)
+      ⟨.call 0x240 64, false⟩ 0x5792))
+    (entered : enter (modifyChild r.context before r.state v L acc) = .run modifyRunning)
+    (run : Frame.Run modifyRunning
+      (.exit (.ok (.finished (delta.toBytes ++ fees.toBytes) modifyOut))))
+    (settled : settle (modifyChild r.context before r.state v L acc)
+      (.finished (delta.toBytes ++ fees.toBytes) modifyOut) =
+      .ok (.success (delta.toBytes ++ fees.toBytes) childGas meter after sub trail)) :
+    let ctx := r.context
+    let child := modifyChild ctx before r.state v L acc
+    let managerCtx := child.message.context
+    let output := delta.toBytes ++ fees.toBytes
+    let m := (r.state.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes
+    let G := child.checkpoint.gasLeft + childGas
+    let upperDiff := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
+    let lowerDiff := U256.signextend 0xf delta - U256.signextend 0xf fees
+    let credit0 := delta.arithmeticShiftRight 128
+    let credit1 := U256.signextend 0xf delta
+    let currency0 := takePairWord ctx 0x224
+    let currency1 := takePairWord ctx 0x244
+    let key0 := currencyDeltaKey ctx currency0
+    let key1 := currencyDeltaKey ctx currency1
+    let selected := takePairRecipient ctx after (takePairWord ctx 0x264)
+    let count := fun w => PoolManager.GasModify.tget w managerCtx PoolManager.countSlotU256
+    let lowCredit := fun w => PoolManager.GasModify.tget w managerCtx key1
+    let posted0 := PoolManager.GasUnlock.takePostedWorld after managerWord.toAddress key0
+    let posted1 := fun w => PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key1
+    U256.signextend 0xf upperDiff = upperDiff →
+    U256.signextend 0xf lowerDiff = lowerDiff →
+    packed = U256.or (upperDiff <<< (128 : Nat)) (U256.and laneMask lowerDiff) →
+    U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 →
+    U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 →
+    841 + 650 + 2890093 ≤ G → G < 2 ^ 256 →
+    key0 ≠ key1 → key0 ≠ PoolManager.countSlotU256 → key1 ≠ PoolManager.countSlotU256 →
+    PoolManager.GasModify.tget after managerCtx key0 = credit0 →
+    lowCredit after = credit1 →
+    count after = (if credit0 = 0 then 0 else 1) + (if credit1 = 0 then 0 else 1) →
+    TakePairStage ctx after currency0 selected →
+    (takePairCredit ctx after currency0 = 0 → TakePairStage ctx after currency1 selected) →
+    (∀ site take, Nonempty (Frame.Run.Prefix r site) →
+      site.pc = 0x3f51 → step site = .ok (.spawn take ⟨.call 0x2a0 0, false⟩ 0x3f52) →
+      take.checkpoint.stack[1]? = some 0x413e → take.checkpoint.world = after →
+      takePairCredit ctx after currency0 ≠ 0 →
+      TakePairTransferWithPostedWorld take (recipientTag currency0) posted0
+        (fun w => TakePairStage ctx w currency1 selected ∧
+          count w = count posted0 ∧ lowCredit w = lowCredit posted0)) →
+    (∀ site take, Nonempty (Frame.Run.Prefix r site) →
+      site.pc = 0x3f51 → step site = .ok (.spawn take ⟨.call 0x2c0 0, false⟩ 0x3f52) →
+      take.checkpoint.stack[1]? = some 0x2b5 → lowCredit take.checkpoint.world = credit1 →
+      count take.checkpoint.world = (if credit1 = 0 then 0 else 1) →
+      takePairCredit ctx take.checkpoint.world currency1 ≠ 0 →
+      TakePairTransferWithPostedWorld take (recipientTag currency1) (posted1 take.checkpoint.world)
+        (fun w => count w = count (posted1 take.checkpoint.world))) →
+    ∃ out, Nonempty (Frame.Run r
+      (.exit (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out)))) ∧
+      (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
+  intro ctx child managerCtx output m G upperDiff lowerDiff credit0 credit1 currency0 currency1 key0 key1
+    selected count lowCredit posted0 posted1 upperFits lowerFits packedEq upperOK lowerOK
+    gas width keys firstKey secondKey firstCredit secondCredit initialCount stage0 skip0 transfer0 transfer1
+  obtain ⟨reply, upperWordFits, lowerWordFits, packedWordEq⟩ :=
+    modifyReply_twoWordChecks delta fees packed upperFits lowerFits packedEq
+  have resumeGas : 841 ≤ G := (show 841 ≤ 841 + 650 + 2890093 by decide).trans gas
+  have decoder : Reach r fun q => q.pc = 0x379e ∧ q.context = r.context ∧
+      m.size = 992 ∧ m.wordAt 0x40 = 0x280 ∧ Sh after q.state ((callRest v).drop 11) m G 841 :=
+    callback_unnotifiedToTakePair
+      (r := r) (v := v) (before := before) (after := after) (L := L) (acc := acc) (childGas := childGas)
+      (output := output) (modifyRunning := modifyRunning) (modifyRaw := .finished output modifyOut)
+      (meter := meter) (sub := sub) (trail := trail) (packed := packed)
+      R paid reply flag upperWordFits lowerWordFits packedWordEq upperOK lowerOK
+      spawn entered run settled resumeGas
+  obtain ⟨q, trace, atTake, sameContext, size, free, ready⟩ := decoder
+  have reached : Reach r fun q => q.pc = 0x379e ∧ q.context = r.context ∧
+      Sh after q.state ((callRest v).drop 11) m G 841 :=
+    ⟨q, trace, atTake, sameContext, ready⟩
+  exact takePair_finishFromPrefix_countZero
+    (r := r) (v := v) (managerCtx := managerCtx) (W := after) (m := m) (G := G) (c := 841) (p := 0x280)
+    (key0 := key0) (key1 := key1) (credit0 := credit0) (credit1 := credit1)
+    R reached notStatic depth size free (Or.inl rfl) gas width rfl rfl rfl
+    keys firstKey secondKey firstCredit secondCredit initialCount stage0 skip0 transfer0 transfer1
+
+/-- Finish the notified negative-modification callback after its actual two-word
+settlement. The subscriber's actual reply preserves the observed credits and
+count, and the two subsequent TAKE_PAIR transfers run from their witnessed
+call sites. -/
+theorem callback_negativeModify_notifiedFinishCountZero
+    {r : Frame.Running} {v : Vals} {before after : World} {L acc childGas : Nat}
+    {delta fees : U256} {modifyRunning : Frame.Running} {modifyOut : Frame.State}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (R : Req r.context v) (paid : r.state.memory.size = 992)
+    (notStatic : r.context.isStatic = false) (depth : 2 ≤ r.context.depthLeft)
+    (flag : U256.and 0xff v.info ≠ 0)
+    (present : (after.state.get (subscriberWord after r.context v.t).toAddress).code.size.toU256 ≠ 0)
+    (ordinary : getDelegatedCodeAddress
+      (after.state.get (subscriberWord after r.context v.t).toAddress).code = none) :
+    let child := modifyChild r.context before r.state v L acc
+    let managerCtx := child.message.context
+    let output := delta.toBytes ++ fees.toBytes
+    let credit0 := delta.arithmeticShiftRight 128
+    let credit1 := U256.signextend 0xf delta
+    let upper := credit0 - fees.arithmeticShiftRight 128
+    let lower := credit1 - U256.signextend 0xf fees
+    let packed := U256.or (upper <<< (128 : Nat)) (U256.and laneMask lower)
+    let currency0 := takePairWord r.context 0x224
+    let currency1 := takePairWord r.context 0x244
+    let key0 := currencyDeltaKey r.context currency0
+    let key1 := currencyDeltaKey r.context currency1
+    let highCredit := fun w => PoolManager.GasModify.tget w managerCtx key0
+    let lowCredit := fun w => PoolManager.GasModify.tget w managerCtx key1
+    let count := fun w => PoolManager.GasModify.tget w managerCtx PoolManager.countSlotU256
+    let subscriberPost := fun returned : World =>
+      let selected := takePairRecipient r.context returned (takePairWord r.context 0x264)
+      let posted0 := PoolManager.GasUnlock.takePostedWorld returned managerWord.toAddress key0
+      let posted1 := fun w => PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key1
+      highCredit returned = highCredit after ∧ lowCredit returned = lowCredit after ∧
+      count returned = count after ∧
+      TakePairStage r.context returned currency0 selected ∧
+      (takePairCredit r.context returned currency0 = 0 →
+        TakePairStage r.context returned currency1 selected) ∧
+      (∀ site take, Nonempty (Frame.Run.Prefix r site) →
+        site.pc = 0x3f51 → step site = .ok (.spawn take ⟨.call 0x340 0, false⟩ 0x3f52) →
+        take.checkpoint.stack[1]? = some 0x413e → take.checkpoint.world = returned →
+        takePairCredit r.context returned currency0 ≠ 0 →
+        TakePairTransferWithPostedWorld take (recipientTag currency0) posted0
+          (fun w => TakePairStage r.context w currency1 selected ∧
+            count w = count posted0 ∧ lowCredit w = lowCredit posted0)) ∧
+      (∀ site take, Nonempty (Frame.Run.Prefix r site) →
+        site.pc = 0x3f51 → step site = .ok (.spawn take ⟨.call 0x360 0, false⟩ 0x3f52) →
+        take.checkpoint.stack[1]? = some 0x2b5 → lowCredit take.checkpoint.world = credit1 →
+        count take.checkpoint.world = (if credit1 = 0 then 0 else 1) →
+        takePairCredit r.context take.checkpoint.world currency1 ≠ 0 →
+        TakePairTransferWithPostedWorld take (recipientTag currency1) (posted1 take.checkpoint.world)
+          (fun w => count w = count (posted1 take.checkpoint.world)))
+    U256.signextend 0xf upper = upper →
+    U256.signextend 0xf lower = lower →
+    U256.sltCheck (U256.signextend 0xf (U256.arithmeticShiftRight packed 128)) 0 = 0 →
+    U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 →
+    step r = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
+    enter child = .run modifyRunning →
+    Frame.Run modifyRunning (.exit (.ok (.finished output modifyOut))) →
+    settle child (.finished output modifyOut) = .ok (.success output childGas meter after sub trail) →
+    7962 ≤ child.checkpoint.gasLeft + childGas →
+    child.checkpoint.gasLeft + childGas + 4500 < 2 ^ 256 →
+    key0 ≠ key1 → key0 ≠ PoolManager.countSlotU256 → key1 ≠ PoolManager.countSlotU256 →
+    highCredit after = credit0 → lowCredit after = credit1 →
+    count after = (if credit0 = 0 then 0 else 1) + (if credit1 = 0 then 0 else 1) →
+    (∀ site subscriber, Nonempty (Frame.Run.Prefix r site) →
+      site.pc = 0x3361 → step site = .ok (.spawn subscriber ⟨.call 0 0, false⟩ 0x3362) →
+      ∃ running raw reply refund stateGas returned substate touches,
+        enter subscriber = .run running ∧ Nonempty (Frame.Run running (.exit (.ok raw))) ∧
+        settle subscriber raw = .ok (.success reply refund stateGas returned substate touches) ∧
+        subscriberPost returned ∧ 559 + (650 + 2890093) ≤ subscriber.checkpoint.gasLeft + refund) →
+    ∃ out, Nonempty (Frame.Run r (.exit (.ok (.finished modifyLiquiditiesUnlockReply out)))) ∧
+      (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
+  intro child managerCtx output credit0 credit1 upper lower packed currency0 currency1 key0 key1
+    highCredit lowCredit count subscriberPost upperFits lowerFits upperOK lowerOK
+    spawn entered run settled gas width keys firstKey secondKey observed0 observed1 observedCount
+    subscriberSuccess
+  obtain ⟨bytes, upperWordFits, lowerWordFits, packedEq⟩ :=
+    modifyReply_twoWordChecks delta fees packed upperFits lowerFits
+      (show packed = U256.or (upper <<< (128 : Nat)) (U256.and laneMask lower) from rfl)
+  obtain ⟨q, path, atTake, sameContext, returned, m, G, subscriberKept,
+      size, free, remaining, fits, ready⟩ :=
+    callback_notifiedToTakePair (r := r) (v := v) (before := before) (after := after)
+      (L := L) (acc := acc) (childGas := childGas) (output := output) (packed := packed)
+      (modifyRunning := modifyRunning) (modifyRaw := .finished output modifyOut)
+      (meter := meter) (sub := sub) (trail := trail)
+      (subscriberPost := subscriberPost) (continuationGas := 650 + 2890093)
+      R paid bytes flag present ordinary (by omega)
+      upperWordFits lowerWordFits packedEq upperOK lowerOK spawn entered run settled gas width
+      subscriberSuccess
+  have reached : Reach r fun site => site.pc = 0x379e ∧ site.context = r.context ∧
+      Sh returned site.state ((callRest v).drop 11) m G 559 :=
+    ⟨q, path, atTake, sameContext, ready⟩
+  dsimp only [subscriberPost] at subscriberKept
+  obtain ⟨same0, same1, sameCount, stage0, skip0, transfer0, transfer1⟩ := subscriberKept
+  exact takePair_finishFromPrefix_countZero
+    (managerCtx := managerCtx) (key0 := key0) (key1 := key1) (credit0 := credit0) (credit1 := credit1)
+    (p := 0x320) R reached notStatic depth size free (Or.inr rfl) remaining fits
+    rfl rfl rfl keys firstKey secondKey
+    (same0.trans observed0) (same1.trans observed1) (sameCount.trans observedCount)
+    stage0 skip0 transfer0 transfer1
+
+/-- Observe the two TAKE_PAIR credits and count after a negative modification's
+caller postings. The packed position write, fee-growth words and active store
+are symbolic, while the clear branches select the actual event memory and world. -/
+private theorem negativeModify_postedTakePairCredits
+    {ctx childCtx : CallContext} {W : World} {m : Memory}
+    {slot packed growth0 growth1 base lo up tick liquidityKey liquidityWord delta : U256}
+    (payer : childCtx.caller = ctx.recipient) (paid : m.size = 864) :
+    let currency0 := takePairWord ctx 0x224
+    let currency1 := takePairWord ctx 0x244
+    let takeKey0 := currencyDeltaKey ctx currency0
+    let takeKey1 := currencyDeltaKey ctx currency1
+    let lower := m.wordAt 0x280
+    let upper := m.wordAt 0x2c0
+    let m1 := if lower = 0 then m else PoolManager.GasModify.insideScratch m base lo
+    let m2 := if upper = 0 then m1 else PoolManager.GasModify.insideScratch m1 base up
+    let events := PoolManager.GasModify.modifyEventMemory m2
+    let postKey0 := PoolManager.deltaSlotU256 childCtx.caller.toU256 (events.wordAt 0xa0)
+    let postKey1 := PoolManager.deltaSlotU256 childCtx.caller.toU256 (events.wordAt 0xc0)
+    let tickWorld := PoolManager.GasModify.tickFlagsWorld W childCtx
+    let written := sstoreWorld tickWorld childCtx.recipient slot packed
+    let checkpoints := PoolManager.GasModify.positionCheckpointWorld written childCtx.recipient
+      slot growth0 growth1
+    let W1 := if lower = 0 then checkpoints else
+      PoolManager.GasModify.clearTickWorld checkpoints childCtx.recipient (PoolManager.tickSlot base lo)
+    let W2 := if upper = 0 then W1 else
+      PoolManager.GasModify.clearTickWorld W1 childCtx.recipient (PoolManager.tickSlot base up)
+    let beforePosts := if tick.toInt < lo.toInt then W2 else if tick.toInt < up.toInt then
+      sstoreWorld W2 childCtx.recipient liquidityKey liquidityWord else W2
+    let high := delta.arithmeticShiftRight 128
+    let low := U256.signextend 0xf delta
+    let w1 := PoolManager.GasModify.accountDeltaWorld beforePosts childCtx postKey0 high
+    let w2 := PoolManager.GasModify.accountDeltaWorld w1 childCtx postKey1 low
+    m.wordAt 0xa0 = recipientTag currency0 →
+    m.wordAt 0xc0 = recipientTag currency1 →
+    takeKey0 ≠ takeKey1 →
+    takeKey0 ≠ PoolManager.countSlotU256 →
+    takeKey1 ≠ PoolManager.countSlotU256 →
+    PoolManager.GasModify.tget W childCtx takeKey0 = 0 →
+    PoolManager.GasModify.tget W childCtx takeKey1 = 0 →
+    PoolManager.GasModify.tget W childCtx PoolManager.countSlotU256 = 0 →
+    PoolManager.GasModify.tget w2 childCtx takeKey0 = high ∧
+      PoolManager.GasModify.tget w2 childCtx takeKey1 = low ∧
+      PoolManager.GasModify.tget w2 childCtx PoolManager.countSlotU256 =
+        (if high = 0 then 0 else 1) + (if low = 0 then 0 else 1) := by
+  intro currency0 currency1 takeKey0 takeKey1 lower upper m1 m2 events postKey0 postKey1
+    tickWorld written checkpoints W1 W2 beforePosts high low w1 w2
+    currencyWord0 currencyWord1 distinct firstKey secondKey old0 old1 oldCount
+  obtain ⟨_, keeps⟩ := PoolManager.GasModify.clearTicks_memory_keeps (m := m) base lo up paid
+  change ∀ i : Nat, 64 ≤ i → m2.wordAt i = m.wordAt i at keeps
+  have mapWord (offset : Nat) (currency : U256) (outside : 64 ≤ offset)
+      (beforeEvent : offset + 32 ≤ 0x300)
+      (word : m.wordAt offset = recipientTag currency) :
+      PoolManager.deltaSlotU256 childCtx.caller.toU256 (events.wordAt offset) =
+        currencyDeltaKey ctx currency := by
+    have eventWord : events.wordAt offset = recipientTag currency :=
+      (PoolManager.GasModify.modifyEventMemory_wordAt m2 offset beforeEvent).trans
+        ((keeps offset outside).trans word)
+    calc
+      PoolManager.deltaSlotU256 childCtx.caller.toU256 (events.wordAt offset) =
+          PoolManager.deltaSlotU256 ctx.recipient.toU256 (events.wordAt offset) :=
+        congrArg (fun a : Address => PoolManager.deltaSlotU256 a.toU256 (events.wordAt offset)) payer
+      _ = PoolManager.deltaSlotU256 ctx.recipient.toU256 (recipientTag currency) :=
+        congrArg (PoolManager.deltaSlotU256 ctx.recipient.toU256) eventWord
+      _ = currencyDeltaKey ctx currency := takePair_debitSlot ctx currency
+  have mapped0 : postKey0 = takeKey0 :=
+    mapWord 0xa0 currency0 (by decide) (by decide) currencyWord0
+  have mapped1 : postKey1 = takeKey1 :=
+    mapWord 0xc0 currency1 (by decide) (by decide) currencyWord1
+  have preserved : beforePosts.transientStorage = W.transientStorage :=
+    PoolManager.GasModify.modifyNegative_storagePrefix_transientStorage W childCtx
+      slot packed growth0 growth1 base lo up lower upper tick liquidityKey liquidityWord
+  have beforePosting (key : U256) :
+      PoolManager.GasModify.tget beforePosts childCtx key =
+        PoolManager.GasModify.tget W childCtx key :=
+    congrArg (fun rows : TransientStorage => (rows.getD childCtx.recipient .empty).get key) preserved
+  have empty0 : PoolManager.GasModify.tget beforePosts childCtx postKey0 = 0 :=
+    (beforePosting postKey0).trans
+      ((congrArg (PoolManager.GasModify.tget W childCtx) mapped0).trans old0)
+  have empty1 : PoolManager.GasModify.tget beforePosts childCtx postKey1 = 0 :=
+    (beforePosting postKey1).trans
+      ((congrArg (PoolManager.GasModify.tget W childCtx) mapped1).trans old1)
+  have countEmpty : PoolManager.GasModify.tget beforePosts childCtx PoolManager.countSlotU256 = 0 :=
+    (beforePosting _).trans oldCount
+  obtain ⟨credit0, credit1, count⟩ :=
+    PoolManager.GasModify.equalFees_postedWords (key0 := postKey0) (key1 := postKey1)
+      (high := high) (low := low) beforePosts childCtx
+      (fun eq => distinct (mapped0.symm.trans (eq.trans mapped1)))
+      (fun eq => firstKey (mapped0.symm.trans eq))
+      (fun eq => secondKey (mapped1.symm.trans eq))
+      empty0 empty1 countEmpty
+  exact ⟨(congrArg (PoolManager.GasModify.tget w2 childCtx) mapped0.symm).trans credit0,
+    (congrArg (PoolManager.GasModify.tget w2 childCtx) mapped1.symm).trans credit1, count⟩
+
+def NegativeModifyCallbackReceipt
+    (r : Frame.Running) (child : Frame) (delta fees : U256) (after : World)
+    (finalCharge : Nat) : Prop :=
+  let childCtx := child.message.context
+  let key0 := currencyDeltaKey r.context (takePairWord r.context 0x224)
+  let key1 := currencyDeltaKey r.context (takePairWord r.context 0x244)
+  let high := delta.arithmeticShiftRight 128
+  let low := U256.signextend 0xf delta
+  let output := delta.toBytes ++ fees.toBytes
+  step r = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) ∧
+    PoolManager.GasModify.tget after childCtx key0 = high ∧
+    PoolManager.GasModify.tget after childCtx key1 = low ∧
+    PoolManager.GasModify.tget after childCtx PoolManager.countSlotU256 =
+      (if high = 0 then 0 else 1) + (if low = 0 then 0 else 1) ∧
+    ∃ running out G' meter sub trail, enter child = .run running ∧
+      Nonempty (Frame.Run running (.exit (.ok (.finished output out)))) ∧
+      settle child (.finished output out) =
+        .ok (.success output (G' - finalCharge) meter after sub trail) ∧
+      child.message.gas ≤ G' ∧ G' ≤ child.message.gas + 347400 ∧ finalCharge ≤ 363165
+
+/-- Settle the actual negative modification child with its two ABI words and
+observe the two TAKE_PAIR credits and count in the settled world. -/
+theorem callback_negativeModify_settlesWithCredits
+    {r : Frame.Running} {v : Vals} {before : World} {L acc : Nat} {pLo pUp a0 a1 : U256}
+    (R : Req r.context v) (notStatic : r.context.isStatic = false)
+    (installed : (before.state.get managerWord.toAddress).code = PoolManager.code)
+    (negativeInput : (U256.signextend 0xf (0 - v.x)).toInt < 0) :
+    let child := modifyChild r.context before r.state v L acc
+    let ctx := child.message.context
+    let W := child.checkpoint.world
+    let d := U256.signextend 0xf (PoolManager.GasModify.cw ctx 0xe4)
+    let base := PoolManager.GasModify.poolSlot ctx
+    let lo := U256.signextend 2 (PoolManager.GasModify.cw ctx 0xa4)
+    let up := U256.signextend 2 (PoolManager.GasModify.cw ctx 0xc4)
+    let salt := PoolManager.GasModify.cw ctx 0x104
+    let slot := PoolManager.positionSlot base ctx.caller lo up salt
+    let tickWorld := PoolManager.GasModify.tickFlagsWorld W ctx
+    let tickMemory := PoolManager.GasModify.tickFlagsMemory W ctx
+    let old := PoolManager.GasModify.sget tickWorld ctx slot
+    let liq := old.and PoolManager.mask128W
+    let in0 := PoolManager.insideWord tickWorld ctx.recipient base lo up 1
+    let in1 := PoolManager.insideWord tickWorld ctx.recipient base lo up 2
+    let scratch := PoolManager.GasModify.insideScratch (PoolManager.GasModify.insideScratch tickMemory base lo) base up
+    let m := PoolManager.GasModify.positionLoadMemory (PoolManager.GasModify.positionKeyMemory scratch ctx.caller lo up salt)
+      (PoolManager.positionKey ctx.caller lo up salt) base
+    let written := sstoreWorld tickWorld ctx.recipient slot
+      (PoolManager.GasModify.positionLiquidityStoreWord old (PoolManager.GasModify.positionLiquiditySum old d))
+    let spent := PoolManager.GasModify.tickFlagsCharge W ctx + 2297 +
+      PoolManager.GasModify.insideBranchReserve (PoolManager.GasModify.insideCurrentTick tickWorld ctx base) lo up + 2365 + 24387
+    let fees := PoolManager.feesDeltaWord (PoolManager.GasModify.feeMulDivWord (in0 - PoolManager.GasModify.sget written ctx (slot + 1)) liq)
+      (PoolManager.GasModify.feeMulDivWord (in1 - PoolManager.GasModify.sget written ctx (slot + 2)) liq)
+    let checkpoints := PoolManager.GasModify.positionCheckpointWorld written ctx.recipient slot in0 in1
+    let lower := m.wordAt 0x280
+    let upper := m.wordAt 0x2c0
+    let W1 := if lower = 0 then checkpoints else PoolManager.GasModify.clearTickWorld checkpoints ctx.recipient (PoolManager.tickSlot base lo)
+    let m1 := if lower = 0 then m else PoolManager.GasModify.insideScratch m base lo
+    let W2 := if upper = 0 then W1 else PoolManager.GasModify.clearTickWorld W1 ctx.recipient (PoolManager.tickSlot base up)
+    let m2 := if upper = 0 then m1 else PoolManager.GasModify.insideScratch m1 base up
+    let lowerCost := if lower = 0 then 26 else 66461
+    let upperCost := if upper = 0 then 20 else 66455
+    let slot0 := PoolManager.GasModify.sget W2 ctx base
+    let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+    let sqrtP := slot0.and PoolManager.mask160W
+    let key := PoolManager.poolLiquiditySlot (m2.wordAt 0x80)
+    let current := PoolManager.GasModify.sget W2 ctx key
+    let new := PoolManager.GasModify.positionLiquiditySum current d
+    let principal := if tick.toInt < lo.toInt then a0 <<< (Bytes.toU256 [0x80]).toNat
+      else if tick.toInt < up.toInt then PoolManager.feesDeltaWord a0 a1 else PoolManager.mask128W.and a1
+    let finalWorld := if tick.toInt < lo.toInt then W2
+      else if tick.toInt < up.toInt then
+        sstoreWorld W2 ctx.recipient key (PoolManager.GasModify.positionLiquidityStoreWord current new)
+      else W2
+    let routeCharge := if tick.toInt < lo.toInt then
+        2361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
+      else if tick.toInt < up.toInt then
+        29256 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo + PoolManager.amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 2730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
+    let charge := lowerCost + upperCost + 15 + routeCharge
+    let delta := PoolManager.joinDeltaWord principal fees
+    let events := PoolManager.GasModify.modifyEventMemory m2
+    let high := delta.arithmeticShiftRight 128
+    let low := U256.signextend 0xf delta
+    let key0 := PoolManager.deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xa0)
+    let key1 := PoolManager.deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xc0)
+    let w1 := PoolManager.GasModify.accountDeltaWorld finalWorld ctx key0 high
+    let w2 : World := PoolManager.GasModify.accountDeltaWorld w1 ctx key1 low
+    let old0 := PoolManager.GasModify.tget finalWorld ctx key0
+    let old1 := PoolManager.GasModify.tget w1 ctx key1
+    let finalCharge : Nat :=
+      spent + 48924 + charge + 3217 + PoolManager.GasModify.accountDeltaGas old0 high + PoolManager.GasModify.accountDeltaGas old1 low
+    let takeKey0 := currencyDeltaKey r.context (takePairWord r.context 0x224)
+    let takeKey1 := currencyDeltaKey r.context (takePairWord r.context 0x244)
+    step r = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
+    PoolManager.GasModify.Facts W ctx →
+    PoolManager.GasModify.TickFacts W ctx →
+    (U256.eqCheck (PoolManager.GasModify.lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (U256.signextend 2 (PoolManager.GasModify.cw ctx 0xa4))).smod
+        (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (PoolManager.GasModify.cw ctx 0x64)))) = 0) →
+    (U256.eqCheck (PoolManager.GasModify.upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (U256.signextend 2 (PoolManager.GasModify.cw ctx 0xc4))).smod
+        (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (PoolManager.GasModify.cw ctx 0x64)))) = 0) →
+    ((PoolManager.GasModify.cw ctx 0x84).and PoolManager.mask160W).and 0x100 = 0 →
+    363165 ≤ child.message.gas →
+    PoolManager.GasModify.positionLiquiditySum old d >>> (128 : Nat) = 0 →
+    U256.gtCheck (PoolManager.c164A lo) (Bytes.toU256 [13, 137, 232]) = 0 →
+    U256.gtCheck (PoolManager.c164A up) (Bytes.toU256 [13, 137, 232]) = 0 →
+    Blanc.CL.TickMath.getSqrtPriceAtTick (lo.toInt.bmod (2 ^ 24)) = some pLo.toNat →
+    Blanc.CL.TickMath.getSqrtPriceAtTick (up.toInt.bmod (2 ^ 24)) = some pUp.toNat →
+    (in0 - PoolManager.GasModify.sget written ctx (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+    (in1 - PoolManager.GasModify.sget written ctx (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+    (tick.toInt < lo.toInt → 0 < min pLo.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧ Blanc.CL.toInt128 a0.toInt = some a0.toInt) →
+    (¬ tick.toInt < lo.toInt → tick.toInt < up.toInt →
+      0 < min sqrtP.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned sqrtP.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat sqrtP.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧
+      Blanc.CL.toInt128 a0.toInt = some a0.toInt ∧
+      Blanc.CL.toInt128 a1.toInt = some a1.toInt ∧ new >>> (128 : Nat) = 0) →
+    (¬ tick.toInt < lo.toInt → ¬ tick.toInt < up.toInt →
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧ Blanc.CL.toInt128 a1.toInt = some a1.toInt) →
+    U256.signextend 0xf (principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128) =
+      principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128 →
+    U256.signextend 0xf (U256.signextend 0xf principal + U256.signextend 0xf fees) =
+      U256.signextend 0xf principal + U256.signextend 0xf fees →
+    (high ≠ 0 → old0.sltCheck 0 = (old0 + high).sltCheck high) →
+    (low ≠ 0 → old1.sltCheck 0 = (old1 + low).sltCheck low) →
+    PoolManager.GasModify.cw ctx 0x4 = recipientTag (takePairWord r.context 0x224) →
+    PoolManager.GasModify.cw ctx 0x24 = recipientTag (takePairWord r.context 0x244) →
+    takeKey0 ≠ takeKey1 →
+    takeKey0 ≠ PoolManager.countSlotU256 →
+    takeKey1 ≠ PoolManager.countSlotU256 →
+    PoolManager.GasModify.tget W ctx takeKey0 = 0 →
+    PoolManager.GasModify.tget W ctx takeKey1 = 0 →
+    PoolManager.GasModify.tget W ctx PoolManager.countSlotU256 = 0 →
+    NegativeModifyCallbackReceipt r child delta fees w2 finalCharge := by
+  intro child ctx W d base lo up salt slot tickWorld tickMemory old liq in0 in1 scratch m written spent
+    fees checkpoints lower upper W1 m1 W2 m2 lowerCost upperCost slot0 tick sqrtP key
+    current new principal finalWorld routeCharge charge delta events high low key0 key1 w1 w2 old0 old1
+    finalCharge takeKey0 takeKey1 spawn facts ticks lowerAligned upperAligned disabled childGasFloor
+    positionFits loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath aboveMath highFits lowFits
+    guard0 guard1 matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount
+  let bytes : Bytes := delta.toBytes ++ fees.toBytes
+  have request : PoolManager.GasModify.Req ctx :=
+    modifyChild_req (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
+      R installed notStatic
+  have rawArg : PoolManager.GasModify.cw ctx 0xe4 = 0 - v.x :=
+    modifyChild_deltaWord (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
+  have negativeChild : (U256.signextend 0xf (PoolManager.GasModify.cw ctx 0xe4)).toInt < 0 :=
+    Eq.mp (congrArg (fun word : U256 => (U256.signextend 0xf word).toInt < 0) rawArg.symm) negativeInput
+  have ordinary : ∀ f ∈ Blanc.Chain.forks,
+      ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress := by decide +kernel
+  have notPrecompile : ¬ ctx.block.rules.isPrecompile managerWord.toAddress := ordinary _ R.fork
+  obtain ⟨_, running, out, G', meter, sub, trail, entered, run, _, lowerGas, upperGas, _, chargeBound, settled⟩ :=
+    PoolManager.GasModify.modifyNegative_successfulCall (f := child) (a := managerWord.toAddress)
+      (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
+      rfl rfl notPrecompile request facts negativeChild ticks lowerAligned upperAligned disabled
+      childGasFloor positionFits loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath
+      aboveMath highFits lowFits guard0 guard1
+  have sameMemory : PoolManager.GasModify.positionFeeEntryMemory ctx tickMemory = m := rfl
+  obtain ⟨memorySize, _, _, _, _, word0, word1⟩ :=
+    PoolManager.GasModify.positionFeeMemory_facts W ctx true
+  have memoryPaid : m.size = 864 :=
+    Eq.mp (congrArg (fun memory : Memory => memory.size = 864) sameMemory) memorySize
+  have currencyWord0 : m.wordAt 0xa0 = PoolManager.GasModify.cw ctx 0x4 :=
+    Eq.mp (congrArg
+      (fun memory : Memory => memory.wordAt 0xa0 = PoolManager.GasModify.cw ctx 0x4) sameMemory) word0
+  have currencyWord1 : m.wordAt 0xc0 = PoolManager.GasModify.cw ctx 0x24 :=
+    Eq.mp (congrArg
+      (fun memory : Memory => memory.wordAt 0xc0 = PoolManager.GasModify.cw ctx 0x24) sameMemory) word1
+  obtain ⟨observed0, observed1, observedCount⟩ :=
+    negativeModify_postedTakePairCredits (ctx := r.context) (childCtx := ctx) (W := W) (m := m)
+      (slot := slot) (packed := PoolManager.GasModify.positionLiquidityStoreWord old
+        (PoolManager.GasModify.positionLiquiditySum old d))
+      (growth0 := in0) (growth1 := in1) (base := base) (lo := lo) (up := up)
+      (tick := tick) (liquidityKey := key)
+      (liquidityWord := PoolManager.GasModify.positionLiquidityStoreWord current new) (delta := delta)
+      rfl memoryPaid (currencyWord0.trans matches0) (currencyWord1.trans matches1)
+      distinct firstKey secondKey empty0 empty1 emptyCount
+  change Nonempty (Frame.Run running (.exit (.ok (.finished bytes out)))) at run
+  change settle child (.finished bytes out) =
+    .ok (.success bytes (G' - finalCharge) meter w2 sub trail) at settled
+  change finalCharge ≤ 363165 at chargeBound
+  change PoolManager.GasModify.tget w2 ctx takeKey0 = high at observed0
+  change PoolManager.GasModify.tget w2 ctx takeKey1 = low at observed1
+  change PoolManager.GasModify.tget w2 ctx PoolManager.countSlotU256 =
+    (if high = 0 then 0 else 1) + (if low = 0 then 0 else 1) at observedCount
+  exact ⟨spawn, observed0, observed1, observedCount, running, out, G', meter, sub, trail,
+    entered, run, settled, lowerGas, upperGas, chargeBound⟩
+
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback
