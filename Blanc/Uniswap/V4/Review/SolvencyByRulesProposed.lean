@@ -168,7 +168,7 @@ structure RulesInBlock (B : RuleBook) {cfg : ChainConfig} (r : Block.Run cfg) : 
   /-- Rule 4: during a `transfer` sent by the manager, its balance falls by no more than the
   amount; what falls during a transfer nested in it counts against the nested one. -/
   transferMost : ∀ made inside after, Item.call made inside after ∈ everywhere (blockDid r) →
-    ∀ amount, made.transferBy? manager B.token.addr = some amount →
+    ∀ amount, transferBy? manager B.token.addr made = some amount →
       ∃ left last,
         within manager B.token.addr (fun w => B.token.balance w manager) amount made.start inside
             = some (left, last) ∧
@@ -186,7 +186,7 @@ structure RulesInBlock (B : RuleBook) {cfg : ChainConfig} (r : Block.Run cfg) : 
   /-- Rule 7: each `balanceOf` the manager asks about itself is answered with its balance in the
   world that call started in. -/
   balanceTrue : ∀ made inside after, Item.call made inside after ∈ everywhere (blockDid r) →
-    made.IsBalanceQueryBy manager B.token.addr →
+    IsBalanceQueryBy manager B.token.addr made →
       ∀ x, decodedWord? made.result = some x → x = B.token.balance made.start manager
 
 /-- **The token obeys the seven rules on the manager's account from the end of block `k`
