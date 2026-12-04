@@ -1,5 +1,7 @@
 import Blanc.Lift.GasWalk
 import Blanc.Lift.UniswapV4.PoolManager.CheckTrie
+import Blanc.Lift.UniswapV4.PoolManager.SwapKeyHashed
+import Jaune.WordFacts
 
 /-!
 # W12, continued: the pool manager's `unlock(bytes)` to its callback `CALL`, with its gas
@@ -146,13 +148,13 @@ theorem mem5_callback_calldata (cd : Bytes) :
 
 /-- The prologue (pc `0` to `0x12`, 45 gas): the free-memory pointer `0xa0` is written at `0x40`
 (three words of memory), and the call data is found at least four bytes long. -/
-theorem prologue {s : Frame.State} {G : Nat} (R : Req ctx)
+private theorem prologueWord {s : Frame.State} {G : Nat} (hc : ctx.code = code)
+    (enoughData : U256.ltCheck ctx.calldata.length.toU256 4 = 0)
     (h0 : Sh W s [] Memory.empty G 0)
     (hg : 45 ≤ G)
     (k : ∀ s', Sh W s' [0xa0]
       mem0 G 45 → Reach ⟨0x12, ctx, s'⟩ P) :
     Reach ⟨0, ctx, s⟩ P := by
-  have hc := R.code
   refine h0.push hc (pc := 0) [0xa0] (by decide) (nextAt_trie (by decide +kernel)) (by decide)
     (by omega) (of_decide_eq_true rfl)
     0xa0 3 (by decide +kernel) rfl fun s1 h1 => ?_
@@ -168,10 +170,9 @@ theorem prologue {s : Frame.State} {G : Nat} (R : Req ctx)
     0x4 24 (by decide +kernel) rfl fun s5 h5 => ?_
   refine h5.calldatasize hc (pc := 0x8) (nextAt_trie (by decide +kernel)) (by omega)
     (of_decide_eq_true rfl) 26 rfl fun s6 h6r => ?_
-  have h6 := h6r.top_eq R.sizeWord
-  refine h6.bin hc (op := .lt) rfl (pc := 0x9) (nextAt_trie (by decide +kernel)) (by omega)
+  refine h6r.bin hc (op := .lt) rfl (pc := 0x9) (nextAt_trie (by decide +kernel)) (by omega)
     (of_decide_eq_true rfl)
-    0x0 (by decide +kernel) 29 rfl fun s7 h7 => ?_
+    0x0 enoughData 29 rfl fun s7 h7 => ?_
   refine h7.un hc (op := .iszero) rfl (pc := 0xa) (nextAt_trie (by decide +kernel)) (by omega)
     (of_decide_eq_true rfl)
     0x1 (by decide +kernel) 32 rfl fun s8 h8 => ?_
@@ -183,16 +184,25 @@ theorem prologue {s : Frame.State} {G : Nat} (R : Req ctx)
     (by decide +kernel) rfl fun s10 h10 => ?_
   exact k _ h10
 
+/-- The `unlock(bytes)` request reaches pc `0x12` with its free-memory pointer in 45 gas. -/
+theorem prologue {s : Frame.State} {G : Nat} (R : Req ctx)
+    (h0 : Sh W s [] Memory.empty G 0) (hg : 45 ≤ G)
+    (k : ∀ s', Sh W s' [0xa0] mem0 G 45 → Reach ⟨0x12, ctx, s'⟩ P) :
+    Reach ⟨0, ctx, s⟩ P :=
+  prologueWord R.code (by rw [R.sizeWord]; decide +kernel) h0 hg k
+
 /-- The selector read and the first comparison (pc `0x12` to `0x24`, 39 gas): the selector is
 read off the call data's first word, and is not `0x00fdd58e`. -/
-theorem selector_read {s : Frame.State} {G : Nat} (R : Req ctx)
+private theorem selectorFirstMiss {s : Frame.State} {G : Nat} {selector : U256}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (read : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0) 32 0) >>> (U256.toNat 0xe0) = selector)
+    (miss : U256.eqCheck 0xfdd58e selector = 0)
     (h10 : Sh W s [0xa0] mem0 G 45)
     (hg : 84 ≤ G)
-    (k : ∀ s', Sh W s' [0x48c89491]
+    (k : ∀ s', Sh W s' [selector]
       mem0 G 84 → Reach ⟨0x24, ctx, s'⟩ P) :
     Reach ⟨0x12, ctx, s⟩ P := by
-  have hc := R.code
-  have hop := forks_opcodes _ R.fork
+  have hop := forks_opcodes _ fork
   refine h10.jumpdest hc (pc := 0x12) (jumpAt_trie (by decide +kernel)) (by omega) 46 rfl fun s11
     h11 => ?_
   refine h11.push0 hc (pc := 0x13) (by decide) (nextAt_trie (by decide +kernel)) hop.1 (by omega)
@@ -204,17 +214,17 @@ theorem selector_read {s : Frame.State} {G : Nat} (R : Req ctx)
     0xe0 54 (by decide +kernel) rfl fun s14 h14 => ?_
   refine h14.shr hc (pc := 0x17) (nextAt_trie (by decide +kernel)) hop.2 (by omega)
     (of_decide_eq_true rfl) 57 rfl fun s15 h15r => ?_
-  have h15 := h15r.top_eq R.sel
-  refine h15.swap hc 0 (S' := [0xa0, 0x48c89491]) rfl (pc := 0x18) (nextAt_trie (by decide +kernel))
+  have h15 := h15r.top_eq read
+  refine h15.swap hc 0 (S' := [0xa0, selector]) rfl (pc := 0x18) (nextAt_trie (by decide +kernel))
     (by omega) 60 rfl fun s16 h16 => ?_
-  refine h16.dup hc 1 (v := 0x48c89491) rfl (pc := 0x19) (nextAt_trie (by decide +kernel))
+  refine h16.dup hc 1 (v := selector) rfl (pc := 0x19) (nextAt_trie (by decide +kernel))
     (by omega) (of_decide_eq_true rfl) 63 rfl fun s17 h17 => ?_
   refine h17.push hc (pc := 0x1a) [0xfd, 0xd5, 0x8e] (by decide) (nextAt_trie (by decide +kernel))
     (by decide) (by omega) (of_decide_eq_true rfl)
     0xfdd58e 66 (by decide +kernel) rfl fun s18 h18 => ?_
   refine h18.bin hc (op := .eq) rfl (pc := 0x1e) (nextAt_trie (by decide +kernel)) (by omega)
     (of_decide_eq_true rfl)
-    0x0 (by decide +kernel) 69 rfl fun s19 h19 => ?_
+    0x0 miss 69 rfl fun s19 h19 => ?_
   refine h19.push hc (pc := 0x1f) [0x2c, 0xd5] (by decide) (nextAt_trie (by decide +kernel))
     (by decide) (by omega) (of_decide_eq_true rfl)
     0x2cd5 72 (by decide +kernel) rfl fun s20 h20 => ?_
@@ -223,6 +233,13 @@ theorem selector_read {s : Frame.State} {G : Nat} (R : Req ctx)
   refine h21.pop hc (pc := 0x23) (nextAt_trie (by decide +kernel)) (by omega) 84 rfl fun s22 h22 =>
     ?_
   exact k _ h22
+
+/-- The `unlock(bytes)` selector reaches the regular dispatch table at pc `0x24`. -/
+theorem selector_read {s : Frame.State} {G : Nat} (R : Req ctx)
+    (h10 : Sh W s [0xa0] mem0 G 45) (hg : 84 ≤ G)
+    (k : ∀ s', Sh W s' [0x48c89491] mem0 G 84 → Reach ⟨0x24, ctx, s'⟩ P) :
+    Reach ⟨0x12, ctx, s⟩ P :=
+  selectorFirstMiss R.code R.fork R.sel (by decide +kernel) h10 hg k
 
 /-- Five comparisons of the dispatcher that miss (pc `0x24` to `0x5b`, 110 gas, 22 each). -/
 theorem dispatch_a {s : Frame.State} {G : Nat} (R : Req ctx)
@@ -932,5 +949,364 @@ theorem to_callback_call {s : Frame.State} {G : Nat} (R : Req ctx) (hlock : Flag
   refine encode_bytes_b R h11 (by omega) fun s12 h12 => ?_
   refine call_operands R h12 (by omega) fun s13 h13 => ?_
   exact Reach.here ⟨rfl, rfl, h13, call_step R hnd hdepth hG h13 hg⟩
+
+/-- With the getter's exact ABI packet, the dispatcher reads its selector and
+keeps the prologue's paid memory. -/
+private theorem exttload_dispatchPrefix {ctx : CallContext} {s : Frame.State} {W : World}
+    {G : Nat} {key : U256} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (packet : ctx.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
+    (initial : Sh W s [] Memory.empty G 0) (gas : 84 ≤ G)
+    (k : ∀ t, Sh W t [0xf135baaa] mem0 G 84 → Reach ⟨0x24, ctx, t⟩ P) :
+    Reach ⟨0, ctx, s⟩ P := by
+  have sizeWord : ctx.calldata.length.toU256 = (0x24 : U256) := by
+    rw [packet, List.length_append, U256.length_toBytes]
+    rfl
+  have selNat : Blanc.Chain.calldataSelector ctx.calldata = 0xf135baaa := by
+    unfold Blanc.Chain.calldataSelector
+    rw [packet]
+    have first : (([0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes) ++
+        List.replicate 4 (0 : UInt8)).take 4 = [0xf1, 0x35, 0xba, 0xaa] := by
+      rw [List.append_assoc, List.take_append_of_le_length (by decide)]
+      rfl
+    rw [first]
+    decide +kernel
+  have readSelector : Bytes.toU256 (ctx.calldata.sliceD (0 : U256).toNat 32 0) >>>
+      (0xe0 : U256).toNat = (0xf135baaa : U256) :=
+    calldataWord_shr_of_selector selNat (by decide)
+  refine prologueWord hc (by rw [sizeWord]; decide +kernel) initial (by omega) fun _ h45 => ?_
+  exact selectorFirstMiss hc fork readSelector (by decide +kernel) h45 gas k
+
+/-- Check the deployed byte windows for one regular selector comparison. -/
+private def selectorProbe (pc : Nat) (a b c d e f : UInt8) : Bool :=
+  let dec := getOpT 15 codeTrie.bytes
+  nextAtD dec pc (.plain (.dup 0)) &&
+    nextAtD dec (pc + 1) (.push [a, b, c, d] (by change 4 ≤ 32; decide)) &&
+    nextAtD dec (pc + 6) (.plain .eq) &&
+    nextAtD dec (pc + 7) (.push [e, f] (by change 2 ≤ 32; decide)) &&
+    jumpAtD dec (pc + 10) .jumpi
+
+private theorem selectorProbe_ready {pc spent G : Nat} {a b c d e f : UInt8}
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {sel : U256}
+    {P : Frame.Running → Prop}
+    (checked : selectorProbe pc a b c d e f = true) (hc : ctx.code = code)
+    (h : Sh W s [sel] m G spent) (gas : spent + 22 ≤ G)
+    (k : ∀ t, Sh W t (Bytes.toU256 [e, f] :: (Bytes.toU256 [a, b, c, d]).eqCheck sel :: [sel])
+      m G (spent + 12) → Reach ⟨pc + 10, ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  simp only [selectorProbe, Bool.and_eq_true] at checked
+  obtain ⟨⟨⟨⟨dupOp, selectorOp⟩, eqOp⟩, targetOp⟩, _⟩ := checked
+  refine h.dup hc 0 (v := sel) rfl (pc := pc) (nextAt_trie dupOp)
+    (by omega) (by change 1 < 1024; decide) (spent + 3) rfl fun _ h3 => ?_
+  refine h3.push hc (pc := pc + 1) [a, b, c, d] (by change 4 ≤ 32; decide) (nextAt_trie selectorOp)
+    (by intro h; cases h) (by omega) (by change 2 < 1024; decide)
+    (Bytes.toU256 [a, b, c, d]) (spent + 6) rfl rfl fun _ h6 => ?_
+  refine h6.binary hc (pc := pc + 6) (op := .eq) rfl (nextAt_trie eqOp)
+    (by omega) (by change 1 < 1024; decide) (spent + 9) rfl fun _ h9 => ?_
+  exact h9.push hc (pc := pc + 7) [e, f] (by change 2 ≤ 32; decide) (nextAt_trie targetOp)
+    (by intro h; cases h) (by omega) (by change 2 < 1024; decide)
+    (Bytes.toU256 [e, f]) (spent + 12) rfl rfl k
+
+private theorem selectorProbe_miss {pc spent G : Nat} {a b c d e f : UInt8}
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {sel : U256}
+    {P : Frame.Running → Prop}
+    (checked : selectorProbe pc a b c d e f = true) (hc : ctx.code = code)
+    (miss : Bytes.toU256 [a, b, c, d] ≠ sel)
+    (h : Sh W s [sel] m G spent) (gas : spent + 22 ≤ G)
+    (k : ∀ t, Sh W t [sel] m G (spent + 22) → Reach ⟨pc + 11, ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  have branch := checked
+  simp only [selectorProbe, Bool.and_eq_true] at branch
+  refine selectorProbe_ready checked hc h gas fun _ ready => ?_
+  have zero := U256.eqCheck_eq_zero_iff.mpr miss
+  exact (ready.stack_eq (by rw [zero])).jumpi_fall hc (pc := pc + 10)
+    (jumpAt_trie branch.2) (by omega) (spent + 22) rfl k
+
+private theorem selectorProbe_hit {pc spent G : Nat} {a b c d e f : UInt8}
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory}
+    {P : Frame.Running → Prop}
+    (checked : selectorProbe pc a b c d e f = true) (hc : ctx.code = code)
+    (dest : jumpdestOk code (Bytes.toU256 [e, f]).toNat = true)
+    (h : Sh W s [Bytes.toU256 [a, b, c, d]] m G spent) (gas : spent + 22 ≤ G)
+    (k : ∀ t, Sh W t [Bytes.toU256 [a, b, c, d]] m G (spent + 22) →
+      Reach ⟨(Bytes.toU256 [e, f]).toNat, ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  have branch := checked
+  simp only [selectorProbe, Bool.and_eq_true] at branch
+  refine selectorProbe_ready checked hc h gas fun _ ready => ?_
+  exact ready.jumpi_taken hc (pc := pc + 10) (jumpAt_trie branch.2)
+    (U256.eqCheck_ne_zero_iff.mpr rfl) dest (by omega) _ (spent + 22) rfl rfl k
+
+private theorem exttload_dispatchRows0 {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G : Nat} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s [0xf135baaa] m G 84) (gas : 194 ≤ G)
+    (k : ∀ t, Sh W t [0xf135baaa] m G 194 → Reach ⟨0x5b, ctx, t⟩ P) :
+    Reach ⟨0x24, ctx, s⟩ P := by
+  refine selectorProbe_miss (pc := 0x24) (a := 0x01) (b := 0xff) (c := 0xc9) (d := 0xa7) (e := 0x2c) (f := 0x16)
+    (by decide +kernel) hc (by decide +kernel) h (by omega) fun _ h1 => ?_
+  refine selectorProbe_miss (pc := 0x2f) (a := 0x09) (b := 0x5b) (c := 0xcd) (d := 0xb6) (e := 0x2b) (f := 0x6c)
+    (by decide +kernel) hc (by decide +kernel) h1 (by omega) fun _ h2 => ?_
+  refine selectorProbe_miss (pc := 0x3a) (a := 0x0b) (b := 0x0d) (c := 0x9c) (d := 0x09) (e := 0x2a) (f := 0xe0)
+    (by decide +kernel) hc (by decide +kernel) h2 (by omega) fun _ h3 => ?_
+  refine selectorProbe_miss (pc := 0x45) (a := 0x11) (b := 0xda) (c := 0x60) (d := 0xb4) (e := 0x2a) (f := 0x85)
+    (by decide +kernel) hc (by decide +kernel) h3 (by omega) fun _ h4 => ?_
+  exact selectorProbe_miss (pc := 0x50) (a := 0x15) (b := 0x6e) (c := 0x29) (d := 0xf6) (e := 0x29) (f := 0xd5)
+    (by decide +kernel) hc (by decide +kernel) h4 (by omega) k
+
+private theorem exttload_dispatchRows5 {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G : Nat} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s [0xf135baaa] m G 194) (gas : 304 ≤ G)
+    (k : ∀ t, Sh W t [0xf135baaa] m G 304 → Reach ⟨0x92, ctx, t⟩ P) :
+    Reach ⟨0x5b, ctx, s⟩ P := by
+  refine selectorProbe_miss (pc := 0x5b) (a := 0x1e) (b := 0x2e) (c := 0xae) (d := 0xaf) (e := 0x29) (f := 0x9b)
+    (by decide +kernel) hc (by decide +kernel) h (by omega) fun _ h6 => ?_
+  refine selectorProbe_miss (pc := 0x66) (a := 0x23) (b := 0x42) (c := 0x66) (d := 0xd7) (e := 0x26) (f := 0xfc)
+    (by decide +kernel) hc (by decide +kernel) h6 (by omega) fun _ h7 => ?_
+  refine selectorProbe_miss (pc := 0x71) (a := 0x2d) (b := 0x77) (c := 0x13) (d := 0x89) (e := 0x26) (f := 0x51)
+    (by decide +kernel) hc (by decide +kernel) h7 (by omega) fun _ h8 => ?_
+  refine selectorProbe_miss (pc := 0x7c) (a := 0x35) (b := 0xfd) (c := 0x63) (d := 0x1a) (e := 0x25) (f := 0xdd)
+    (by decide +kernel) hc (by decide +kernel) h8 (by omega) fun _ h9 => ?_
+  exact selectorProbe_miss (pc := 0x87) (a := 0x3d) (b := 0xd4) (c := 0x5a) (d := 0xdb) (e := 0x25) (f := 0x79)
+    (by decide +kernel) hc (by decide +kernel) h9 (by omega) k
+
+private theorem exttload_dispatchRows10 {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G : Nat} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s [0xf135baaa] m G 304) (gas : 414 ≤ G)
+    (k : ∀ t, Sh W t [0xf135baaa] m G 414 → Reach ⟨0xc9, ctx, t⟩ P) :
+    Reach ⟨0x92, ctx, s⟩ P := by
+  refine selectorProbe_miss (pc := 0x92) (a := 0x42) (b := 0x6a) (c := 0x84) (d := 0x93) (e := 0x24) (f := 0xf5)
+    (by decide +kernel) hc (by decide +kernel) h (by omega) fun _ h11 => ?_
+  refine selectorProbe_miss (pc := 0x9d) (a := 0x48) (b := 0xc8) (c := 0x94) (d := 0x91) (e := 0x22) (f := 0x6a)
+    (by decide +kernel) hc (by decide +kernel) h11 (by omega) fun _ h12 => ?_
+  refine selectorProbe_miss (pc := 0xa8) (a := 0x52) (b := 0x75) (c := 0x96) (d := 0x51) (e := 0x21) (f := 0x52)
+    (by decide +kernel) hc (by decide +kernel) h12 (by omega) fun _ h13 => ?_
+  refine selectorProbe_miss (pc := 0xb3) (a := 0x55) (b := 0x8a) (c := 0x72) (d := 0x97) (e := 0x20) (f := 0x7b)
+    (by decide +kernel) hc (by decide +kernel) h13 (by omega) fun _ h14 => ?_
+  exact selectorProbe_miss (pc := 0xbe) (a := 0x59) (b := 0x8a) (c := 0xf9) (d := 0xe7) (e := 0x1f) (f := 0xe3)
+    (by decide +kernel) hc (by decide +kernel) h14 (by omega) k
+
+private theorem exttload_dispatchRows15 {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G : Nat} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s [0xf135baaa] m G 414) (gas : 524 ≤ G)
+    (k : ∀ t, Sh W t [0xf135baaa] m G 524 → Reach ⟨0x100, ctx, t⟩ P) :
+    Reach ⟨0xc9, ctx, s⟩ P := by
+  refine selectorProbe_miss (pc := 0xc9) (a := 0x5a) (b := 0x6b) (c := 0xcf) (d := 0xda) (e := 0x14) (f := 0x4f)
+    (by decide +kernel) hc (by decide +kernel) h (by omega) fun _ h16 => ?_
+  refine selectorProbe_miss (pc := 0xd4) (a := 0x62) (b := 0x76) (c := 0xcb) (d := 0xbe) (e := 0x0f) (f := 0x96)
+    (by decide +kernel) hc (by decide +kernel) h16 (by omega) fun _ h17 => ?_
+  refine selectorProbe_miss (pc := 0xdf) (a := 0x7e) (b := 0x87) (c := 0xce) (d := 0x7d) (e := 0x0e) (f := 0x59)
+    (by decide +kernel) hc (by decide +kernel) h17 (by omega) fun _ h18 => ?_
+  refine selectorProbe_miss (pc := 0xea) (a := 0x80) (b := 0xf0) (c := 0xb4) (d := 0x4c) (e := 0x0d) (f := 0x87)
+    (by decide +kernel) hc (by decide +kernel) h18 (by omega) fun _ h19 => ?_
+  exact selectorProbe_miss (pc := 0xf5) (a := 0x81) (b := 0x61) (c := 0xb8) (d := 0x74) (e := 0x0c) (f := 0x31)
+    (by decide +kernel) hc (by decide +kernel) h19 (by omega) k
+
+private theorem exttload_dispatchRows20 {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G : Nat} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s [0xf135baaa] m G 524) (gas : 634 ≤ G)
+    (k : ∀ t, Sh W t [0xf135baaa] m G 634 → Reach ⟨0x137, ctx, t⟩ P) :
+    Reach ⟨0x100, ctx, s⟩ P := by
+  refine selectorProbe_miss (pc := 0x100) (a := 0x8d) (b := 0xa5) (c := 0xcb) (d := 0x5b) (e := 0x0b) (f := 0xe1)
+    (by decide +kernel) hc (by decide +kernel) h (by omega) fun _ h21 => ?_
+  refine selectorProbe_miss (pc := 0x10b) (a := 0x97) (b := 0xe8) (c := 0xcd) (d := 0x4e) (e := 0x0b) (f := 0x7e)
+    (by decide +kernel) hc (by decide +kernel) h21 (by omega) fun _ h22 => ?_
+  refine selectorProbe_miss (pc := 0x116) (a := 0x9b) (b := 0xf6) (c := 0x64) (d := 0x5f) (e := 0x0b) (f := 0x31)
+    (by decide +kernel) hc (by decide +kernel) h22 (by omega) fun _ h23 => ?_
+  refine selectorProbe_miss (pc := 0x121) (a := 0xa5) (b := 0x84) (c := 0x11) (d := 0x94) (e := 0x0a) (f := 0x66)
+    (by decide +kernel) hc (by decide +kernel) h23 (by omega) fun _ h24 => ?_
+  exact selectorProbe_miss (pc := 0x12c) (a := 0xb6) (b := 0x36) (c := 0x3c) (d := 0xf2) (e := 0x09) (f := 0xd5)
+    (by decide +kernel) hc (by decide +kernel) h24 (by omega) k
+
+private theorem exttload_dispatchRows25 {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G : Nat} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s [0xf135baaa] m G 634) (gas : 700 ≤ G)
+    (k : ∀ t, Sh W t [0xf135baaa] m G 700 → Reach ⟨0x8f4, ctx, t⟩ P) :
+    Reach ⟨0x137, ctx, s⟩ P := by
+  refine selectorProbe_miss (pc := 0x137) (a := 0xdb) (b := 0xd0) (c := 0x35) (d := 0xff) (e := 0x09) (f := 0x7f)
+    (by decide +kernel) hc (by decide +kernel) h (by omega) fun _ h26 => ?_
+  refine selectorProbe_miss (pc := 0x142) (a := 0xf0) (b := 0x2d) (c := 0xe3) (d := 0xb2) (e := 0x09) (f := 0x2e)
+    (by decide +kernel) hc (by decide +kernel) h26 (by omega) fun _ h27 => ?_
+  exact selectorProbe_hit (pc := 0x14d) (a := 0xf1) (b := 0x35) (c := 0xba) (d := 0xaa) (e := 0x08) (f := 0xf4)
+    (by decide +kernel) hc (by decide +kernel) h27 (by omega) k
+
+/-- A fresh frame on the deployed lookup packet reaches the getter branch
+with the selector on the stack, the prologue memory and 700 gas spent. -/
+theorem exttload_dispatch {ctx : CallContext} {s : Frame.State} {W : World}
+    {G : Nat} {key : U256}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (packet : ctx.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
+    (initial : Sh W s [] Memory.empty G 0) (gas : 700 ≤ G) :
+    Reach ⟨0, ctx, s⟩ fun r =>
+      r.pc = 0x08f4 ∧ r.context = ctx ∧ Sh W r.state [0xf135baaa] mem0 G 700 := by
+  refine exttload_dispatchPrefix hc fork packet initial (by omega) fun _ h0 => ?_
+  refine exttload_dispatchRows0 hc h0 (by omega) fun _ h5 => ?_
+  refine exttload_dispatchRows5 hc h5 (by omega) fun _ h10 => ?_
+  refine exttload_dispatchRows10 hc h10 (by omega) fun _ h15 => ?_
+  refine exttload_dispatchRows15 hc h15 (by omega) fun _ h20 => ?_
+  refine exttload_dispatchRows20 hc h20 (by omega) fun _ h25 => ?_
+  exact exttload_dispatchRows25 hc h25 gas fun _ h28 => Reach.here ⟨rfl, rfl, h28⟩
+
+/-- At the deployed `exttload(bytes32)` branch, the one-word lookup returns the
+recipient's transient word at the supplied key. The prologue has paid for 96
+bytes of memory, so this body spends 159 gas and preserves the world. -/
+theorem exttload_body {ctx : CallContext} {s : Frame.State} {W : World} {S : List U256}
+    {m : Memory} {G : Nat} {key : U256}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (noValue : ctx.value = 0) (packet : ctx.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
+    (initial : Sh W s S m G 0) (memSize : m.size = 96)
+    (gas : 159 ≤ G) (room : S.length + 3 < 1024) :
+    ∃ out, Nonempty (Frame.Run ⟨0x08f4, ctx, s⟩
+      (.exit (.ok (.finished ((W.transientStorage.getD ctx.recipient .empty).get key).toBytes out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = G - 159 := by
+  let value : U256 := (W.transientStorage.getD ctx.recipient .empty).get key
+  let written := m.write 0 value.toBytes
+  let minusFour : U256 := 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc
+  have enabled := (forks_opcodes _ fork).1
+  have transient := (forks_access _ fork).1
+  have packetSize : ctx.calldata.length.toU256 = (0x24 : U256) := by
+    rw [packet, List.length_append, U256.length_toBytes]
+    rfl
+  have savedKey : Bytes.toU256 (ctx.calldata.sliceD (0x04 : U256).toNat 32 0) = key := by
+    have rest : ([0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes).drop 4 = key.toBytes := by
+      rw [List.drop_append_of_le_length (by decide)]
+      rfl
+    rw [packet, show (0x04 : U256).toNat = 4 from rfl, List.sliceD, rest,
+      List.takeD_eq_self 0 (U256.length_toBytes _).symm, U256.toU256_toBytes]
+  have writtenSize : written.size = 96 :=
+    (size_mstore memSize (by decide) 0 value).trans (by decide)
+  have walk : Reach ⟨0x08f4, ctx, s⟩ fun r =>
+      r.pc = 0x092d ∧ r.context = ctx ∧ Sh W r.state (0 :: 32 :: S) written G 159 := by
+    refine initial.jumpdest hc (pc := 0x08f4) (jumpAt_trie (by decide +kernel))
+      (by omega) 1 rfl fun _ h1 => ?_
+    refine h1.callvalue hc (pc := 0x08f5) (nextAt_trie (by decide +kernel))
+      (by omega) (by omega) 3 rfl fun _ h3 => ?_
+    refine (h3.top_eq noValue).push hc (pc := 0x08f6) [0x03, 0x30] (by decide)
+      (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+      (by simp only [List.length_cons]; omega) 0x0330 6 rfl rfl fun _ h6 => ?_
+    refine h6.jumpi_fall hc (pc := 0x08f9) (jumpAt_trie (by decide +kernel))
+      (by omega) 16 rfl fun _ h16 => ?_
+    refine h16.push hc (pc := 0x08fa) [0x20] (by decide)
+      (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by omega)
+      0x20 19 rfl rfl fun _ h19 => ?_
+    refine h19.push hc (pc := 0x08fc) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfc] (by decide)
+      (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+      (by simp only [List.length_cons]; omega) minusFour 22 (by decide +kernel) rfl fun _ h22 => ?_
+    refine h22.calldatasize hc (pc := 0x091d) (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega) 24 rfl fun _ h24 => ?_
+    refine (h24.top_eq packetSize).bin hc (pc := 0x091e) (op := .add) rfl
+      (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons]; omega)
+      0x20 (by decide +kernel) 27 rfl fun _ h27 => ?_
+    refine h27.bin hc (pc := 0x091f) (op := .slt) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by omega) 0 (by decide +kernel) 30 rfl fun _ h30 => ?_
+    refine h30.push hc (pc := 0x0920) [0x03, 0x30] (by decide)
+      (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+      (by simp only [List.length_cons]; omega) 0x0330 33 rfl rfl fun _ h33 => ?_
+    refine h33.jumpi_fall hc (pc := 0x0923) (jumpAt_trie (by decide +kernel))
+      (by omega) 43 rfl fun _ h43 => ?_
+    refine h43.push hc (pc := 0x0924) [0x04] (by decide)
+      (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by omega)
+      0x04 46 rfl rfl fun _ h46 => ?_
+    refine h46.calldataload hc (pc := 0x0926) (nextAt_trie (by decide +kernel))
+      (by omega) (by omega) 49 rfl fun _ h49 => ?_
+    refine (h49.top_eq savedKey).tload hc (pc := 0x0927) (nextAt_trie (by decide +kernel))
+      transient (by omega) (by omega) 149 rfl fun _ h149 => ?_
+    refine h149.push0 hc (pc := 0x0928) (by decide) (nextAt_trie (by decide +kernel)) enabled
+      (by omega) (by simp only [List.length_cons]; omega) 151 rfl fun _ h151 => ?_
+    refine h151.mstore hc (pc := 0x0929) (nextAt_trie (by decide +kernel))
+      (k := 3) (by rw [memSize]; decide) (by omega) 154 rfl fun _ h154 => ?_
+    refine h154.push hc (pc := 0x092a) [0x20] (by decide)
+      (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by omega)
+      0x20 157 rfl rfl fun _ h157 => ?_
+    refine h157.push0 hc (pc := 0x092c) (by decide) (nextAt_trie (by decide +kernel)) enabled
+      (by omega) (by simp only [List.length_cons]; omega) 159 rfl fun _ ready => ?_
+    exact Reach.here ⟨rfl, rfl, ready⟩
+  obtain ⟨⟨pc, actual, state⟩, ⟨path⟩, hpc, hctx, ready⟩ := walk
+  change pc = 0x092d at hpc
+  change actual = ctx at hctx
+  subst pc
+  subst actual
+  let out := wordPost state S 0
+  have decoded : HaltOp.At ctx.code 0x092d .return_ := by
+    rw [HaltOp.At, hc, ← getOpT_eq codeTrie]
+    rfl
+  have inside : memorySizeAfterAccess state.machine.memory.size 0 32 = state.machine.memory.size := by
+    rw [ready.memory, writtenSize]
+    decide
+  have ext : (state.machine.memory.read 0 32).2 = state.machine.memory :=
+    Memory.extend_eq_self inside
+  have readBytes : (state.machine.memory.read 0 32).1 = value.toBytes := by
+    rw [ready.memory, ← U256.length_toBytes value]
+    exact Memory.read_write_exact m 0 value.toBytes
+  have noCharge : calculateMemoryGasCost
+      (memorySizeAfterAccesses state.machine.memory.size [(0, 32)]) -
+      calculateMemoryGasCost state.machine.memory.size = 0 := by
+    simp only [memorySizeAfterAccesses, inside, Nat.sub_self]
+  have halted : step ⟨0x092d, ctx, state⟩ = .ok (.exit (.finished value.toBytes out)) := by
+    have stack : state.machine.stack = 0 :: 32 :: S := ready.stack
+    have zeroNat : (0 : U256).toNat = 0 := rfl
+    have thirtyTwoNat : (32 : U256).toNat = 32 := rfl
+    rw [step_of_halt (r := ⟨0x092d, ctx, state⟩) decoded]
+    simp only [HaltOp.step, Frame.Exit.catchHalt, Frame.State.popToNat, Frame.State.liftMachineValue,
+      Frame.State.liftMachine, Frame.State.chargeGas, Machine.popToNat, Machine.pop, stack,
+      Frame.State.withMachine, Machine.memoryExpansionCost, zeroNat, thirtyTwoNat, noCharge,
+      Machine.chargeGas, safeSub, Nat.zero_le, Nat.sub_zero, bind, Except.bind, pure, Except.pure,
+      Machine.readMemory, readBytes, ext, Except.map, wordPost, out, ↓reduceIte]
+  refine ⟨out, ⟨Frame.Run.append path (.halt halted)⟩, ready.world, ?_⟩
+  exact (Nat.sub_zero _).trans ready.gas
+
+/-- From fresh PoolManager frame entry, the deployed single-key query
+returns the current recipient's transient word in exactly 859 gas. -/
+theorem exttload_run {ctx : CallContext} {s : Frame.State} {W : World}
+    {G : Nat} {key : U256} (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (noValue : ctx.value = 0) (packet : ctx.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
+    (initial : Sh W s [] Memory.empty G 0) (gas : 859 ≤ G) :
+    ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩
+      (.exit (.ok (.finished ((W.transientStorage.getD ctx.recipient .empty).get key).toBytes out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = G - 859 := by
+  obtain ⟨⟨pc, context, state⟩, ⟨path⟩, atLookup, sameContext, ready⟩ :=
+    exttload_dispatch hc fork packet initial (by omega)
+  change pc = 0x08f4 at atLookup
+  change context = ctx at sameContext
+  subst pc
+  subst context
+  have fromBranch := ready.regas (G' := G - 700) (c' := 0)
+    (Nat.zero_le _) (Nat.sub_zero _).symm
+  obtain ⟨out, ⟨body⟩, world, left⟩ :=
+    exttload_body hc fork noValue packet fromBranch (by decide +kernel) (by omega) (by decide)
+  exact ⟨out, ⟨Frame.Run.append path body⟩, world, left.trans (Nat.sub_sub _ _ _)⟩
+
+/-- The deployed lookup enters and settles a non-precompile call with its
+32-byte result and exact remaining child gas. -/
+theorem exttload_call {f : Frame} {a : Address} {key : U256}
+    (kind : f.message.kind = .call)
+    (callee : f.message.codeAddress = some a)
+    (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
+    (hc : f.message.context.code = code)
+    (fork : f.message.context.block.fork ∈ Blanc.Chain.forks)
+    (noValue : f.message.context.value = 0)
+    (packet : f.message.context.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
+    (gas : 859 ≤ f.message.gas) :
+    let bytes := ((f.checkpoint.world.transientStorage.getD f.message.context.recipient .empty).get key).toBytes
+    ∃ running out meter sub trail, enter f = .run running ∧
+      Nonempty (Frame.Run running (.exit (.ok (.finished bytes out)))) ∧
+      settle f (.finished bytes out) =
+        .ok (.success bytes (f.message.gas - 859) meter f.checkpoint.world sub trail) := by
+  obtain ⟨⟨pc, context, state⟩, entered, atEntry, sameContext, initial⟩ :=
+    enter_call_fresh kind noValue callee notPrecompile
+  change pc = 0 at atEntry
+  change context = f.message.context at sameContext
+  subst pc
+  subst context
+  obtain ⟨out, ⟨run⟩, world, left⟩ := exttload_run hc fork noValue packet initial gas
+  let bytes := ((f.checkpoint.world.transientStorage.getD f.message.context.recipient .empty).get key).toBytes
+  let touched := out.recordTouch f.message.context.block.rules true f.message.context.recipient
+  refine ⟨_, out, touched.machine.stateGas, touched.substate, touched.trail, entered, ⟨run⟩, ?_⟩
+  rw [MessageExecution.settle_ok_call f bytes out kind]
+  change (Except.ok (.success bytes out.machine.gasLeft touched.machine.stateGas out.world
+      touched.substate touched.trail) : Except Fault Frame.Result) = _
+  rw [left, world]
 
 end Blanc.Lift.UniswapV4.PoolManager.GasUnlock
