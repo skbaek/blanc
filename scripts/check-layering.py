@@ -1249,6 +1249,7 @@ CONTRACTS["uniswap-v4"] = [
     "Lift.UniswapV4.PositionManager.GasCallbackTailB",
     "Lift.UniswapV4.PositionManager.GasCallback",
     "Lift.UniswapV4.PositionManager.GasCallbackReply",
+    "Lift.UniswapV4.PositionManager.GasCallbackNotify",
     "Lift.UniswapV4.PoolManager.GasUnlock",
     "Lift.UniswapV4.PoolManager.GasModifyKit",
     "Lift.UniswapV4.PoolManager.GasModifyHeadA",
