@@ -1426,4 +1426,48 @@ private theorem positionZero_prepend
     _ = G + 66200 := Nat.add_assoc G 18000 48200
   exact ⟨out, G2, ⟨Frame.Run.append beforeFees afterFees⟩, world, lower.trans lower2, rebate, left⟩
 
+/-- Exact raw result of a zero-liquidity modification, including both caller postings. -/
+def ZeroModifyRawResult (W : World) (ctx : CallContext) (m : Memory) (s : Frame.State) (G : Nat) : Prop :=
+  let base := poolSlot ctx
+  let lo := U256.signextend 2 (cw ctx 0xa4)
+  let up := U256.signextend 2 (cw ctx 0xc4)
+  let slot := positionSlot base ctx.caller lo up (cw ctx 0x104)
+  let old := sget W ctx slot
+  let in0 := insideWord W ctx.recipient base lo up 1
+  let in1 := insideWord W ctx.recipient base lo up 2
+  old.and mask128W ≠ 0 →
+  ZeroModifyRawAt W ctx m ⟨0, ctx, s⟩ G (freshZeroPositionCharge W ctx) (old.and mask128W) in0 in1 slot
+
+private theorem modifyZero_finish_fromPrefix {s : Frame.State} {m : Memory} {G : Nat} (R : Req ctx)
+    (beforeFees : (sget W ctx
+      (positionSlot (poolSlot ctx) ctx.caller (U256.signextend 2 (cw ctx 0xa4))
+        (U256.signextend 2 (cw ctx 0xc4)) (cw ctx 0x104))).and mask128W ≠ 0 →
+      Reach ⟨0, ctx, s⟩ fun t => t.pc = 0x173e ∧ t.context = ctx ∧
+        ∃ G', G ≤ G' ∧ G' ≤ G + 18000 ∧
+          Sh W t.state (freshZeroPositionStack W ctx) m G' (freshZeroPositionCharge W ctx))
+    (paid : m.size = 864) (free : m.wordAt 0x40 = 0x300)
+    (other : ctx.caller.toU256 ≠ (m.wordAt 0x120).and mask160W)
+    (nonpositive : (m.wordAt 0x180).toInt ≤ 0)
+    (off : ((m.wordAt 0x120).and mask160W).and 0x100 = 0)
+    (gas : 75573 ≤ G) : ZeroModifyRawResult W ctx m s G := by
+  unfold ZeroModifyRawResult
+  intro base lo up slot old in0 in1 live
+  obtain ⟨⟨pc, actual, state⟩, ⟨walked⟩, atFees, sameContext, G1, lower, upper, ready⟩ :=
+    beforeFees live
+  change pc = 0x173e at atFees
+  change actual = ctx at sameContext
+  subst pc
+  subst actual
+  let c := freshZeroPositionCharge W ctx
+  have sameStack : freshZeroPositionStack W ctx =
+      positionFeeStack old slot up 0 (poolId ctx) 0x280 0x164 0 in0 lo in1 := rfl
+  have atFeeState : Sh W state (positionFeeStack old slot up 0 (poolId ctx) 0x280 0x164 0 in0 lo in1)
+      m G1 c := ready.stack_eq sameStack
+  have reserve : c ≤ 22013 := freshZeroPositionCharge_le W ctx
+  have enough : c + 53560 ≤ G1 := (Nat.add_le_add_right reserve 53560).trans (gas.trans lower)
+  exact positionZero_prepend (ctx := ctx) (W := W) (start := ⟨0, ctx, s⟩) (state := state)
+    (m := m) (G := G) (G1 := G1) (c := c) (old := old) (in0 := in0) (in1 := in1)
+    (slot := slot) (pid := poolId ctx) (off := 0x164) (len := 0) (up := up) (lo := lo) (tp := 0x280)
+    R walked atFeeState lower upper paid free other nonpositive off enough
+
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
