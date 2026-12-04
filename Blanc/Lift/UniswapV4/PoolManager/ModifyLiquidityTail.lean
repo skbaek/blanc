@@ -1085,4 +1085,48 @@ theorem callerDelta_finish {ctx : CallContext} {W : World} {s : Frame.State} {m 
     omega
   exact ⟨out, ⟨Frame.Run.append beforeReturnRun tail⟩, world, by rw [left, spent]⟩
 
+private theorem takeCount_zeroAdd (x : U256) : 0 + x = x :=
+  (U256.add_comm (xs := 0) (ys := x)).trans (U256.add_zero x)
+
+/-- One initially empty delta slot contributes one to the deployed count precisely
+when the amount posted to it is nonzero. -/
+private theorem takeCount_postFromEmpty (W : World) (ctx : CallContext) {key delta : U256}
+    (distinct : key ≠ countSlotU256) (empty : tget W ctx key = 0) :
+    let posted := accountDeltaWorld W ctx key delta
+    tget posted ctx key = delta ∧
+    tget posted ctx countSlotU256 = tget W ctx countSlotU256 + (if delta = 0 then 0 else 1) ∧
+    ∀ slot, slot ≠ key → slot ≠ countSlotU256 → tget posted ctx slot = tget W ctx slot := by
+  have writes : accountDeltaWorld W ctx key delta =
+      if delta = 0 then W else
+        let credited := tstoreWorld W ctx.recipient key delta
+        tstoreWorld credited ctx.recipient countSlotU256 (tget credited ctx countSlotU256 + 1) := by
+    by_cases zero : delta = 0
+    · simp only [accountDeltaWorld, if_pos zero]
+    · simp only [accountDeltaWorld, accountDeltaCountWorld, empty, takeCount_zeroAdd, ite_eq_right zero]
+      exact ite_eq_left True.intro
+  dsimp only
+  rw [writes]
+  exact GasUnlock.creditEmptySlot_words W ctx.recipient distinct empty
+
+/-- The two actual accountDelta postings for the equal-fees modification yield
+both credits and the sum of their contributions to `NonzeroDeltaCount`.
+The keys are the two exact bytecode keys, with separation given as a premise. -/
+theorem equalFees_postedWords (W : World) (ctx : CallContext) {key0 key1 high low : U256}
+    (keys : key0 ≠ key1) (firstKey : key0 ≠ countSlotU256) (secondKey : key1 ≠ countSlotU256)
+    (old0 : tget W ctx key0 = 0) (old1 : tget W ctx key1 = 0)
+    (oldCount : tget W ctx countSlotU256 = 0) :
+    let W1 := accountDeltaWorld W ctx key0 high
+    let W2 := accountDeltaWorld W1 ctx key1 low
+    tget W2 ctx key0 = high ∧ tget W2 ctx key1 = low ∧
+      tget W2 ctx countSlotU256 = ((if high = 0 then 0 else 1) + (if low = 0 then 0 else 1)) := by
+  intro W1 W2
+  obtain ⟨highCredit, firstCount, firstOther⟩ := takeCount_postFromEmpty (delta := high) W ctx firstKey old0
+  have nextEmpty : tget W1 ctx key1 = 0 := (firstOther key1 keys.symm secondKey).trans old1
+  obtain ⟨lowCredit, secondCount, secondOther⟩ := takeCount_postFromEmpty (delta := low) W1 ctx secondKey nextEmpty
+  refine ⟨(secondOther key0 keys firstKey).trans highCredit, lowCredit, ?_⟩
+  change tget (accountDeltaWorld W1 ctx key1 low) ctx countSlotU256 = _
+  rw [secondCount]
+  change tget (accountDeltaWorld W ctx key0 high) ctx countSlotU256 + _ = _
+  rw [firstCount, oldCount, takeCount_zeroAdd]
+
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
