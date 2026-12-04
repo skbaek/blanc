@@ -3,19 +3,27 @@ import Blanc.Uniswap.V4.Review.SolvencyProposed
 import Blanc.Uniswap.V4.Review.SurfaceCheck
 
 /-!
-# Uniswap v4 fee accrual: the headline, restated (a draft for the user's review)
+# Uniswap v4 fee accrual, restated: an internal step, not a headline
+
+**Status (the user, 2026-12-05):** not a headline. The fees-owed headline
+(`FeesOwedProposed.lean`, `v4_fees_owed_headline`) says, for every position, how its accrued
+growth moves from moment to moment, with each credit worked out on the pool as its positions make
+it; that contains this statement's content for any range a position holds. This statement stays
+as the lemma the fees-owed proof is built on, and WSL has proved it
+(`FeeAccrualProof.lean`). The surface rule does not bind it.
 
 The frozen statement is `Blanc.V4.v4_fees_accrue` (`Blanc/Uniswap/V4/FeeAccrual.lean`), which is
 proved. This file restates it under the principles the user settled on the solvency headlines
 (Plans `reports/v4-headline-principles-20261203.md`). Nothing here is frozen, and the statements
 in sections 3 and 4 are **statements only**.
 
-The headline is `v4_fees_accrue_headline` (section 4). Its one premise about the pool is that
+The main statement is `v4_fee_growth_accrues` (section 4); it was this draft's headline until
+2026-12-05. Its one premise about the pool is that
 the position holds liquidity in between, which a liquidity provider makes true by keeping their
 liquidity in. It does not ask that the position's ticks be in order: that follows from the
 position holding liquidity. `v4_fees_accrue_by_range` (section 3) is its precursor, about any
 range whose two ticks stay initialised; the headline follows from it and two owed facts
-(`headline_of_by_range`, proved in section 5).
+(`growth_accrues_of_by_range`, proved in section 5).
 
 ## What it says
 
@@ -208,7 +216,7 @@ def HoldsLiquidity (hist : History) (x : Pos) (m n : Nat)
   0 < positionLiquidity (stateWorld hist.runs[m].post.state) x ∧
     ∀ item ∈ didAfter hist m n, ∀ w ∈ item.worlds, 0 < positionLiquidity w x
 
-/-- **Uniswap v4 fee accrual.** In every history under the manager's forks at the end of whose
+/-- **Uniswap v4 fee accrual** (an internal step since 2026-12-05; see the file header). In every history under the manager's forks at the end of whose
 block `k` the manager is fresh, for every position, side, and blocks `k ≤ m ≤ n`: if the position
 holds liquidity from the end of block `m` through block `n`, and its storage slots do not
 collide, then the credits of the swaps and donations of the blocks after `m` through `n` in the
@@ -234,7 +242,7 @@ How each premise is accepted:
   of each other or of an end of the slot space).
 
 **Statement only**: see the file header. -/
-def v4_fees_accrue_headline : Prop :=
+def v4_fee_growth_accrues : Prop :=
   ∀ (hist : History), UnderManagerForks hist →
     ∀ (x : Pos) (side : Side) (k m n : Nat) (mn : m ≤ n) (nIn : n < hist.runs.length),
       FreshAtBlockEnd hist k → k ≤ m →
@@ -285,10 +293,10 @@ theorem NoSlotCollision.mono {hist : History} {a b : Finset Bytes} (sub : a ⊆ 
   exact ⟨fun x hx y hy ne => h.1 x (mem x hx) y (mem y hy) ne,
     fun x hx => h.2 x (mem x hx)⟩
 
-/-- **The headline follows from the precursor and the two owed facts.** -/
-theorem headline_of_by_range (byRange : v4_fees_accrue_by_range)
+/-- **The statement follows from the precursor and the two owed facts.** -/
+theorem growth_accrues_of_by_range (byRange : v4_fees_accrue_by_range)
     (inOrder : LiquidityOnlyInOrder) (keeps : HeldLiquidityKeepsTicks) :
-    v4_fees_accrue_headline := by
+    v4_fee_growth_accrues := by
   intro hist forks x side k m n mn nIn fresh km holds apart
   have ordered : x.lo < x.hi := inOrder hist forks x k m (by omega) fresh km apart holds.1
   obtain ⟨cs, credits, growth⟩ :=
@@ -311,18 +319,3 @@ theorem headline_of_by_range (byRange : v4_fees_accrue_by_range)
   exact growth
 
 end Blanc.V4.Headline
-
-/-! ## The machine check of the surface -/
-
-#assert_surface_clean Blanc.V4.Headline.v4_fees_accrue_headline
-#assurance_surface Blanc.V4.Headline.v4_fees_accrue_headline
-#assurance_surface Blanc.V4.Headline.v4_fees_accrue_by_range
-
--- For comparison: the frozen statement.
-#assurance_surface Blanc.V4.v4_fees_accrue
-
-/--
-error: the assurance surface of Blanc.V4.v4_fees_accrue reaches 6 of the 6 point-list names and 7 of the 21 view names
--/
-#guard_msgs in
-#assert_surface_clean Blanc.V4.v4_fees_accrue

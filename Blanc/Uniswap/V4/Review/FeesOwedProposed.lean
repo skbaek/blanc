@@ -3,10 +3,10 @@ import Blanc.Uniswap.V4.Review.FeeAccrualProposed
 /-!
 # Uniswap v4: the fees owed to a position (a draft for the user's review)
 
-A follow-up to the fee accrual headline (`FeeAccrualProposed.lean`), drafted on 2026-12-04 after
-an independent review of that statement, and rewritten on 2026-12-05 at the user's request so that
-it reads from moment to moment. Nothing here is frozen, and the statement in section 4 is a
-**statement only**.
+Drafted on 2026-12-04 after an independent review of the fee accrual statement; restated on
+2026-12-05 from moment to moment; strengthened the same day after a second independent review,
+with the user's approval of five changes. Nothing here is frozen, and the statement in section 5
+is a **statement only**.
 
 ## How Uniswap v4 keeps a position's fees
 
@@ -20,29 +20,51 @@ quantities follow from storage at any moment:
   (`feesOwed`). This is what the manager pays the position when it is next updated, by the
   formula of `Position.update`.
 
-## What it says
+## The moments
 
 The fees owed to a position change only when an operation on its pool takes effect: a swap, a
-donation, or a liquidity call. So the moments that matter are the moments at which those
-operations read the pool, one after another (`opsOnPool`, `Consecutive`). From one such moment to
-the next:
+donation or a liquidity call. The statement looks at the pool at every moment that matters: the
+end of the block at which the history is taken up, each moment at which an operation reads the
+pool, and the end of every later block (`momentsOnPool`). A block's end is where the chain
+commits to its state, so the fees owed to a position at the chain's tip are among them.
 
-* a swap or a donation adds to the position's accrued growth exactly the growth it credits in the
-  position's range, as the pool's arithmetic specification computes it from the pool as the
-  operation read it and from the operation's own arguments;
-* a liquidity call on the position reports, as the position's fees, exactly the fees owed to it
-  at that moment, and its accrued growth starts again from zero;
-* anything else leaves the accrued growth as it was.
+## What it says
 
-The law is stated for the accrued growth, not for the fees owed, because the fees owed are
-rounded down from it: a credit can raise them by its own share or by one more, depending on
-what the earlier credits left over. The accrued growth moves exactly. It is a `uint256`, and its
-additions wrap, as the contract's do.
+1. **The position's liquidity** at every moment is what its own liquidity calls before that moment
+   asked for, added up from their arguments (`replayedLiquidity`).
+2. **Each liquidity call on the position** reports, as the position's fees, exactly the fees owed
+   to it at the moment the call reads the pool. The report is the second word of the call's
+   reply, which must be there.
+3. **From each moment to the next**, while the position holds liquidity, its accrued growth
+   changes exactly as the moment says (`accruedGrowthAfter`): a liquidity call on the position
+   starts it again from zero; a swap or a donation adds the growth it credits in the position's
+   range; nothing else changes it.
 
-The accrued growth is a fact about the position only while the position holds liquidity: with
-none, the manager may clear its two ticks, and the growth inside its range is then not kept. So
-the second law is stated at the moments at which the position holds liquidity. The fees owed to a
-position with no liquidity are zero.
+## The share is worked out from the positions
+
+A swap step or a donation credits each unit of the pool's active liquidity with its fee divided
+by the active liquidity. For that to be a fair share, the active liquidity must be the liquidity
+of the positions that are in range, and a position's liquidity must be what its owner put in. The
+statement does not take either from the manager's books. It computes each credit on the pool as
+its positions make it (`positionsView`): the pool's price, tick and fees as stored, but its active
+liquidity, each tick's net liquidity and which ticks are initialised summed from the positions on
+the pool, each holding what its own liquidity calls asked for. If the manager's books disagreed
+with the positions, its counters would move by credits other than these, and the statement would
+be false.
+
+## Read in token amounts
+
+The accrued growth is a `uint256`, and its additions wrap, as the contract's do; the law is exact
+in that arithmetic. While less than `2^256` of growth accrues between two updates of the
+position, the accrued growth is the plain sum of the credits since its last update, so the fees
+owed are its liquidity times that sum, over `2^128`, rounded down (`Blanc.CL.feesOwed_eq_floor`).
+A full `2^256` of growth per unit of liquidity between two updates would be lost, as it is in the
+contract. A call whose fees reach `2^127` on a side cannot report them and fails, so it is not
+among the operations.
+
+Rounding happens at each update: the fees owed are rounded down when the position is updated, and
+the remainder is dropped. So what a position collects depends on when it is updated, as it does in
+Uniswap.
 
 ## What it does not say
 
@@ -71,7 +93,7 @@ down. -/
 def feesOwed (w : World) (x : Pos) (side : Side) : Nat :=
   (accruedGrowth w x side).toNat * positionLiquidity w x / 2 ^ 128
 
-/-! ## 2. The operations on a pool, one after another -/
+/-! ## 2. The operations on a pool, and the moments -/
 
 /-- `modifyLiquidity`'s selector. -/
 def selModifyLiquidity : Nat :=
@@ -141,24 +163,31 @@ def PoolOp.reads (op : PoolOp) : World :=
   | some sel => poolReadIn op.call op.inside sel
   | none => op.call.start
 
-/-- **The operations on a pool after block `k`**, in the order they took effect, to the end of the
-history. -/
-def opsOnPool (hist : History) (key : PoolKey) (k : Nat) : List PoolOp :=
-  -- The blocks after block `k`, in order.
-  let blocksAfter := hist.runs.drop (k + 1)
-  -- What they did, every call included, in the order it took effect.
-  let happened := inEffectOrder (blocksAfter.flatMap fun block => blockDid block)
-  -- Of that, the operations on the pool.
-  happened.filterMap fun
+/-- **The operations on a pool in one block**, in the order they took effect. -/
+def opsIn {cfg : ChainConfig} (block : Block.Run cfg) (key : PoolKey) : List PoolOp :=
+  (inEffectOrder (blockDid block)).filterMap fun
     | .call made inside after => if isOpOn key made then some ⟨made, inside, after⟩ else none
     | .step _ => none
 
-/-- **`op` and `next` are consecutive operations on the pool after block `k`**: `next` is the
-first operation on the pool to take effect after `op`. -/
-def Consecutive (hist : History) (key : PoolKey) (k : Nat) (op next : PoolOp) : Prop :=
-  ∃ i, (opsOnPool hist key k)[i]? = some op ∧ (opsOnPool hist key k)[i + 1]? = some next
+/-- **A moment at which the pool is looked at**: an operation on it, at the moment it reads the
+pool; or the end of a block. -/
+inductive Moment where
+  | op (op : PoolOp)
+  | blockEnd (world : World)
 
-/-! ## 3. What an operation does to a position's fees -/
+/-- The world at a moment. -/
+def Moment.world : Moment → World
+  | .op operation => operation.reads
+  | .blockEnd world => world
+
+/-- **The moments of a pool from the end of block `k`**, in order: the end of block `k`, then,
+block by block, the operations on the pool in the order they took effect and the block's end. -/
+def momentsOnPool (hist : History) (key : PoolKey) (k : Nat) : List Moment :=
+  let start := hist.runs[k]?.toList.map fun block => Moment.blockEnd (stateWorld block.post.state)
+  start ++ (hist.runs.drop (k + 1)).flatMap fun block =>
+    (opsIn block key).map .op ++ [.blockEnd (stateWorld block.post.state)]
+
+/-! ## 3. Liquidity calls, and the pool as its positions make it -/
 
 /-- **The operation is a liquidity call on the position**: a `modifyLiquidity` naming it. -/
 def PoolOp.IsLiquidityCallOn (op : PoolOp) (x : Pos) : Prop :=
@@ -167,39 +196,112 @@ def PoolOp.IsLiquidityCallOn (op : PoolOp) (x : Pos) : Prop :=
 instance (op : PoolOp) (x : Pos) : Decidable (op.IsLiquidityCallOn x) := by
   unfold PoolOp.IsLiquidityCallOn; infer_instance
 
-/-- **The fees a liquidity call reports** on a side: the side's part of the second value
-`modifyLiquidity` returns (`feesAccrued`). -/
-def PoolOp.feesReported (op : PoolOp) (side : Side) : Int :=
-  match replyBytes? op.call.result with
-  | some out => balanceDeltaPart (replyWord out 1) side.idx
-  | none => 0
+/-- **The change of liquidity a liquidity call asks for**: its signed `liquidityDelta`. -/
+def PoolOp.liquidityAsked (op : PoolOp) : Int :=
+  Blanc.CL.wrapI 256 (calldataWord op.call.message.context.calldata 7)
 
-/-- **What an operation does to a position's accrued growth** on a side, from the moment it reads
-the pool to the moment the next operation does:
+/-- **The fees a liquidity call reports** on a side: the side's part of the second word of its
+reply (`feesAccrued`); none if the reply has no second word. -/
+def PoolOp.feesReported (op : PoolOp) (side : Side) : Option Int :=
+  match replyBytes? op.call.result with
+  | some out => if 64 ≤ out.length then some (balanceDeltaPart (replyWord out 1) side.idx) else none
+  | none => none
+
+/-- **The liquidity a position holds at the `i`-th moment**, replayed from the moments before it:
+the sum of the changes its own liquidity calls asked for. -/
+def replayedLiquidity (moments : List Moment) (y : Pos) (i : Nat) : Int :=
+  ((moments.take i).map fun
+    | .op op => if op.IsLiquidityCallOn y then op.liquidityAsked else 0
+    | .blockEnd _ => 0).sum
+
+/-- **The positions on the pool**: every position named by a liquidity call among the moments. -/
+def positionsOn (moments : List Moment) : Finset Pos :=
+  (moments.filterMap fun
+    | .op op =>
+      if calldataSelector op.call.message.context.calldata = selModifyLiquidity then
+        some (positionNamed op.call)
+      else none
+    | .blockEnd _ => none).toFinset
+
+/-- **The pool at the `i`-th moment as its positions make it**: the pool as stored in world `w`
+(its price, tick, fee settings and fee counters), except that its active liquidity, each tick's
+gross and net liquidity, and which ticks are initialised are summed from the liquidity the
+positions on the pool hold at that moment, as replayed from their liquidity calls. -/
+def positionsView (moments : List Moment) (i : Nat) (w : World) (key : PoolKey) :
+    Blanc.CL.PoolView :=
+  let stored := poolView w key
+  -- What each position on the pool holds at this moment.
+  let held := fun y => (replayedLiquidity moments y i).toNat
+  let positions := positionsOn moments
+  -- The liquidity of the positions whose range contains tick `t`.
+  let activeAt := fun (t : Int) =>
+    ∑ y ∈ positions, if (y.lo : Int) ≤ t ∧ t < (y.hi : Int) then held y else 0
+  -- The liquidity of the positions that start or end at tick `t`.
+  let usedAt := fun (t : Int) =>
+    ∑ y ∈ positions, if (y.lo : Int) = t ∨ (y.hi : Int) = t then held y else 0
+  -- Added where a position starts, removed where it ends.
+  let netAt := fun (t : Int) =>
+    ∑ y ∈ positions, ((if (y.lo : Int) = t then (held y : Int) else 0) -
+      (if (y.hi : Int) = t then (held y : Int) else 0))
+  { stored with
+    liquidity := activeAt stored.tick
+    ticks := fun t => { stored.ticks t with liquidityGross := usedAt t, liquidityNet := netAt t }
+    -- A tick is initialised when some position starts or ends there with liquidity; bit `b` of
+    -- word `word` is the tick `(256 · word + b) · spacing`.
+    bitmap := fun word => (List.range 256).foldl
+      (fun (acc b : Nat) =>
+        if 0 < usedAt ((word * 256 + (b : Int)) * stored.tickSpacing) then acc + 2 ^ b else acc) 0 }
+
+/-! ## 4. What a moment does to a position's accrued growth -/
+
+/-- **The credits an operation makes** on a side, as the pool's arithmetic specification computes
+them on the pool view `v` from the operation's own arguments: a swap's step credits, on the side
+it pays in; a donation's credit; nothing for a liquidity call. An outcome, since the computation
+can fail. -/
+def opCredits (v : Blanc.CL.PoolView) (key : PoolKey) (side : Side) (op : PoolOp) :
+    Blanc.CL.Outcome (List Blanc.CL.StepCredit) :=
+  let cd := op.call.message.context.calldata
+  if calldataSelector cd = selSwap then
+    let paid : Fin 2 := if calldataWord cd 5 ≠ 0 then 0 else 1
+    if paid ≠ side.idx then .ok []
+    else
+      match swapParams cd key ((beforeCallback op.inside selBeforeSwap).map (·.1.result)) with
+      | none => .revert
+      | some q => Blanc.CL.swapCredits v q
+  else if calldataSelector cd = selDonate then
+    match Blanc.CL.donateCredit v (calldataWord cd 5) (calldataWord cd 6) side.idx with
+    | some c => .ok [c]
+    | none => .revert
+  else .ok []
+
+/-- **What the `i`-th moment does to a position's accrued growth** on a side, up to the next
+moment:
 
 * a liquidity call on the position starts it again from zero (the call pays out the fees owed);
-* a swap or a donation adds the growth it credits in the position's range;
-* any other operation on the pool leaves it as it was.
+* a swap or a donation adds the growth it credits in the position's range, computed on the pool
+  as its positions make it at this moment;
+* anything else, the end of a block included, leaves it as it was. -/
+def accruedGrowthAfter (moments : List Moment) (i : Nat) (x : Pos) (side : Side) :
+    Moment → U256 → Blanc.CL.Outcome U256
+  | .blockEnd _, before => .ok before
+  | .op op, before =>
+    if calldataSelector op.call.message.context.calldata = selModifyLiquidity then
+      if positionNamed op.call = x then .ok 0 else .ok before
+    else
+      (opCredits (positionsView moments i op.reads x.key) x.key side op).map fun credits =>
+        before + totalGrowth (credits.filter (isInRange x))
 
-An outcome, since working out a swap's credits can fail. -/
-def accruedGrowthAfter (x : Pos) (side : Side) (op : PoolOp) (before : U256) :
-    Blanc.CL.Outcome U256 :=
-  if calldataSelector op.call.message.context.calldata = selModifyLiquidity then
-    if positionNamed op.call = x then .ok 0 else .ok before
-  else
-    (itemCredits x.key side (.call op.call op.inside op.after)).map fun credits =>
-      before + totalGrowth (credits.filter (isInRange x))
-
-/-! ## 4. The statement -/
+/-! ## 5. The statement -/
 
 /-- **Uniswap v4: the fees owed to a position.** In every history under the manager's forks at
 the end of whose block `k` the manager is fresh, for every position and side whose storage slots
-do not collide, over the operations on its pool after block `k`:
+do not collide, at the moments of its pool from the end of block `k` on:
 
-1. each liquidity call on the position reports, as its fees, exactly the fees owed to the
-   position when the call read the pool;
-2. from each operation to the next, while the position holds liquidity, its accrued growth
-   changes exactly as the operation says (`accruedGrowthAfter`).
+1. the position's liquidity is what its own liquidity calls before that moment asked for;
+2. each liquidity call on the position reports, as its fees, exactly the fees owed to the position
+   when the call read the pool;
+3. from each moment to the next, while the position holds liquidity, its accrued growth changes
+   exactly as the moment says, with every credit worked out on the pool as its positions make it.
 
 No premise is made about any token, any hook, any caller, or the position itself.
 
@@ -216,12 +318,15 @@ def v4_fees_owed_headline : Prop :=
     ∀ (x : Pos) (side : Side) (k : Nat),
       FreshAtBlockEnd hist k →
       NoSlotCollision hist x.readPre.toFinset →
-      (∀ op ∈ opsOnPool hist x.key k, op.IsLiquidityCallOn x →
-          op.feesReported side = feesOwed op.reads x side) ∧
-      (∀ op next, Consecutive hist x.key k op next →
-          0 < positionLiquidity next.reads x →
-          accruedGrowthAfter x side op (accruedGrowth op.reads x side) =
-            .ok (accruedGrowth next.reads x side))
+      let moments := momentsOnPool hist x.key k
+      (∀ (i : Nat) (m : Moment), moments[i]? = some m →
+          (positionLiquidity m.world x : Int) = replayedLiquidity moments x i) ∧
+      (∀ (i : Nat) (op : PoolOp), moments[i]? = some (Moment.op op) → op.IsLiquidityCallOn x →
+          op.feesReported side = some (feesOwed op.reads x side : Int)) ∧
+      (∀ (i : Nat) (m next : Moment), moments[i]? = some m → moments[i + 1]? = some next →
+          0 < positionLiquidity next.world x →
+          accruedGrowthAfter moments i x side m (accruedGrowth m.world x side) =
+            .ok (accruedGrowth next.world x side))
 
 end Blanc.V4.Headline
 

@@ -1,7 +1,7 @@
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityGross
 import Blanc.Uniswap.V4.Review.FeeAccrualCallBooks
 
-/-! The approved v4 fee accrual statement, proved on the recorded call view. -/
+/-! The v4 fee accrual statement (an internal step since 2026-12-05), proved on the recorded call view. -/
 
 namespace Blanc.V4.Headline
 
@@ -41,7 +41,7 @@ private theorem modifyLiquidity_tickGross_native : ModifyLiquidityTickGrossLaw :
 theorem heldLiquidityKeepsTicks_native : HeldLiquidityKeepsTicks :=
   heldLiquidityKeepsTicks_of_modifyGross modifyLiquidity_tickGross_native
 
-theorem v4_fees_accrue_headline_native : v4_fees_accrue_headline :=
-  headline_of_by_range v4_fees_accrue_by_range_native liquidityOnlyInOrder_native heldLiquidityKeepsTicks_native
+theorem v4_fee_growth_accrues_native : v4_fee_growth_accrues :=
+  growth_accrues_of_by_range v4_fees_accrue_by_range_native liquidityOnlyInOrder_native heldLiquidityKeepsTicks_native
 
 end Blanc.V4.Headline
