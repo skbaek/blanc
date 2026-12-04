@@ -411,6 +411,26 @@ def modifyEventMemory (m : Memory) : Memory :=
     0x320 (U256.signextend 2 (m.wordAt 0x160)).toBytes).write 0x340 (m.wordAt 0x180).toBytes).write
     0x360 (m.wordAt 0x1a0).toBytes
 
+/-- The last word of the event payload is the only one above the previously paid memory. -/
+theorem modifyEventMemory_size {m : Memory} (paid : m.size = 864) :
+    (modifyEventMemory m).size = 896 := by
+  have first := (size_mstore paid (by decide) 0x300 (U256.signextend 2 (m.wordAt 0x140))).trans
+    (by decide : memorySizeAfterAccess 864 0x300 32 = 864)
+  have second := (size_mstore first (by decide) 0x320 (U256.signextend 2 (m.wordAt 0x160))).trans
+    (by decide : memorySizeAfterAccess 864 0x320 32 = 864)
+  have third := (size_mstore second (by decide) 0x340 (m.wordAt 0x180)).trans
+    (by decide : memorySizeAfterAccess 864 0x340 32 = 864)
+  exact (size_mstore third (by decide) 0x360 (m.wordAt 0x1a0)).trans (by decide)
+
+/-- The event payload begins at the free pointer, above the key and params words. -/
+theorem modifyEventMemory_wordAt (m : Memory) (i : Nat) (before : i + 32 ≤ 0x300) :
+    (modifyEventMemory m).wordAt i = m.wordAt i := by
+  unfold modifyEventMemory
+  rw [wordAt_mstore_ne _ i 0x360 _ (Or.inr (by omega)),
+    wordAt_mstore_ne _ i 0x340 _ (Or.inr (by omega)),
+    wordAt_mstore_ne _ i 0x320 _ (Or.inr (by omega)),
+    wordAt_mstore_ne _ i 0x300 _ (Or.inr before)]
+
 /-- Pack the signed caller lanes, emit the modification event and enter the after-hook dispatch. -/
 theorem modifyEvent_walk {s : Frame.State} {m : Memory} {G c : Nat}
     {f0 f1 pid fees off len : U256} (R : Req ctx)

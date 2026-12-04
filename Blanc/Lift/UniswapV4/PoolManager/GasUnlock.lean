@@ -1427,17 +1427,16 @@ theorem take_callDebitEntry {f : Frame} {a : Address} {currency recipient amount
   subst context
   exact take_debitEntry hc fork ready fits gas
 
-/-- On the nonzero debit route, hash the masked caller and currency
-words in the paid scratch memory and enter the transient slot updater. -/
-theorem take_debitKey {ctx : CallContext} {s : Frame.State} {W : World}
+/-- Hash the account-delta mapping key in two already-paid scratch words. -/
+theorem accountDelta_keyWalk {ctx : CallContext} {s : Frame.State} {W : World}
     {currency target debit ret : U256} {S : List U256} {m : Memory} {G c : Nat}
     (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
     (h : Sh W s (currency :: debit :: target :: ret :: S) m G c)
     (nonzero : U256.signextend 0xf debit ≠ 0)
-    (size : m.size = 96) (gas : c + 130 ≤ G) (room : S.length + 12 < 1024) :
+    (aligned : 32 ∣ m.size) (paid : 64 ≤ m.size) (gas : c + 130 ≤ G) (room : S.length + 12 < 1024) :
     let words := (m.write 0 (U256.and target mask160).toBytes).write 0x20
       (U256.and currency mask160).toBytes
-    Reach ⟨0x30f0, ctx, s⟩ fun r => r.pc = 0x3126 ∧ r.context = ctx ∧ words.size = 96 ∧
+    Reach ⟨0x30f0, ctx, s⟩ fun r => r.pc = 0x3126 ∧ r.context = ctx ∧ words.size = m.size ∧
       words.wordAt 0x40 = m.wordAt 0x40 ∧
       Sh W r.state (deltaSlotU256 target currency :: U256.signextend 0xf debit :: ret :: S)
         words G (c + 130) := by
@@ -1447,17 +1446,27 @@ theorem take_debitKey {ctx : CallContext} {s : Frame.State} {W : World}
   let first := m.write 0 addressWord.toBytes
   let words := first.write 0x20 currencyWord.toBytes
   have push0 := (forks_opcodes _ fork).1
-  have firstSize : first.size = 96 := (size_mstore size (by decide) 0 addressWord).trans (by decide)
-  have wordsSize : words.size = 96 := (size_mstore firstSize (by decide) 0x20 currencyWord).trans (by decide)
+  have rounded : 32 * ceilDiv m.size 32 = m.size := by
+    obtain ⟨n, size⟩ := aligned
+    rw [size, show 32 * n = n * 32 from Nat.mul_comm 32 n, ceilDiv_mul_self (by decide)]
+    exact Nat.mul_comm _ _
+  have inside (i n : Nat) (bound : i + n ≤ m.size) :
+      memorySizeAfterAccess m.size i n = m.size := by
+    have le := ceilDiv_le_ceilDiv_right bound (by decide : 32 ≠ 0)
+    simp only [memorySizeAfterAccess, Nat.max_eq_left le, rounded, ite_self]
+  have insideFirst : memorySizeAfterAccess m.size 0 32 = m.size := inside 0 32 (by omega)
+  have insideSecond : memorySizeAfterAccess m.size 0x20 32 = m.size := inside 0x20 32 (by omega)
+  have firstSize : first.size = m.size := (size_mstore rfl aligned 0 addressWord).trans insideFirst
+  have wordsSize : words.size = m.size := (size_mstore firstSize aligned 0x20 currencyWord).trans insideSecond
   have free : words.wordAt 0x40 = m.wordAt 0x40 :=
     (wordAt_mstore_ne first 0x40 0x20 currencyWord (Or.inl (by decide))).trans
       (wordAt_mstore_ne m 0x40 0 addressWord (Or.inl (by decide)))
   have storeAddress : Gas.veryLow + (calculateMemoryGasCost (memorySizeAfterAccesses m.size [(0, 32)]) -
-      calculateMemoryGasCost m.size) = 3 := by rw [size]; decide
+      calculateMemoryGasCost m.size) = 3 := by simp only [memorySizeAfterAccesses, insideFirst, Nat.sub_self]; decide
   have storeCurrency : Gas.veryLow + (
       calculateMemoryGasCost (memorySizeAfterAccesses first.size [(0x20, 32)]) -
-        calculateMemoryGasCost first.size) = 3 := by rw [firstSize]; decide
-  have hashInside : memorySizeAfterAccess words.size 0 0x40 = words.size := by rw [wordsSize]; decide
+        calculateMemoryGasCost first.size) = 3 := by simp only [memorySizeAfterAccesses, firstSize, insideSecond, Nat.sub_self]; decide
+  have hashInside : memorySizeAfterAccess words.size 0 0x40 = words.size := by rw [wordsSize]; exact inside 0 0x40 (by omega)
   have firstWord : words.wordAt 0 = addressWord :=
     (wordAt_mstore_ne first 0 0x20 currencyWord (Or.inr (by decide))).trans
       (wordAt_mstore m 0 addressWord)
@@ -1531,6 +1540,101 @@ theorem take_debitKey {ctx : CallContext} {s : Frame.State} {W : World}
     (by omega) 0x3126 (c + 130) rfl (by omega)
     (fun _ ready => Reach.here ⟨rfl, rfl, wordsSize, free, ready⟩)
 
+/-- The take path uses the account-delta key walk with its 96-byte memory. -/
+theorem take_debitKey {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency target debit ret : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (currency :: debit :: target :: ret :: S) m G c)
+    (nonzero : U256.signextend 0xf debit ≠ 0)
+    (size : m.size = 96) (gas : c + 130 ≤ G) (room : S.length + 12 < 1024) :
+    let words := (m.write 0 (U256.and target mask160).toBytes).write 0x20
+      (U256.and currency mask160).toBytes
+    Reach ⟨0x30f0, ctx, s⟩ fun r => r.pc = 0x3126 ∧ r.context = ctx ∧ words.size = 96 ∧
+      words.wordAt 0x40 = m.wordAt 0x40 ∧
+      Sh W r.state (deltaSlotU256 target currency :: U256.signextend 0xf debit :: ret :: S)
+        words G (c + 130) := by
+  have aligned : 32 ∣ m.size := size.symm ▸ (by decide : 32 ∣ 96)
+  have paid : 64 ≤ m.size := size.symm ▸ (by decide : 64 ≤ 96)
+  obtain ⟨t, run, pc, context, wordsSize, free, ready⟩ :=
+    accountDelta_keyWalk hc fork h nonzero aligned paid gas room
+  exact ⟨t, run, pc, context, wordsSize.trans size, free, ready⟩
+
+/-- The accounting routine's signed sum under its deployed overflow guard at `0x3b29`. -/
+theorem accountDelta_sum_walk {ctx : CallContext} {W : World} {P : Frame.Running → Prop}
+    {s : Frame.State} {m : Memory} {G c : Nat}
+    {old delta : U256} {S : List U256} (hc : ctx.code = code)
+    (push0 : ctx.block.rules.opcodes.push0 = true)
+    (h : Sh W s (old :: delta :: 0x3132 :: S) m G c)
+    (sameFlag : U256.sltCheck old 0 = U256.sltCheck (old + delta) delta)
+    (gas : c + 84 ≤ G) (room : S.length + 8 < 1024)
+    (k : ∀ t, Sh W t ((old + delta) :: S) m G (c + 84) → Reach ⟨0x3132, ctx, t⟩ P) :
+    Reach ⟨0x3b29, ctx, s⟩ P := by
+  let sum := old + delta
+  let flag := U256.sltCheck old 0
+  have flagValues : flag = 0 ∨ flag = 1 := by
+    unfold flag U256.sltCheck
+    split
+    · exact Or.inr rfl
+    · exact Or.inl rfl
+  have guardBits : flag.and (U256.eqCheck flag 0) = 0 ∧ (U256.eqCheck flag 0).and flag = 0 := by
+    rcases flagValues with bits | bits
+    · rw [bits]
+      decide
+    · rw [bits]
+      decide
+  refine h.jumpdest hc (pc := 0x3b29) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.swap hc (pc := 0x3b2a) 1 (S' := 0x3132 :: delta :: old :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.swap hc (pc := 0x3b2b) 0 (S' := delta :: 0x3132 :: old :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.swap hc (pc := 0x3b2c) 1 (S' := old :: 0x3132 :: delta :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.push0 hc (pc := 0x3b2d) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons]; omega) (c + 12) (by omega) fun _ h12 => ?_
+  refine h12.dup hc (pc := 0x3b2e) 3 (v := delta) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 15) (by omega) fun _ h15 => ?_
+  refine h15.dup hc (pc := 0x3b2f) 2 (v := old) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 18) (by omega) fun _ h18 => ?_
+  refine h18.bin hc (pc := 0x3b30) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) sum rfl (c + 21) (by omega) fun _ h21 => ?_
+  refine h21.swap hc (pc := 0x3b31) 3 (S' := delta :: 0 :: old :: 0x3132 :: sum :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 24) (by omega) fun _ h24 => ?_
+  refine h24.dup hc (pc := 0x3b32) 4 (v := sum) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 27) (by omega) fun _ h27 => ?_
+  refine h27.bin hc (pc := 0x3b33) (op := .slt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) flag sameFlag.symm (c + 30) (by omega) fun _ h30 => ?_
+  refine h30.swap hc (pc := 0x3b34) 1 (S' := old :: 0 :: flag :: 0x3132 :: sum :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 33) (by omega) fun _ h33 => ?_
+  refine h33.bin hc (pc := 0x3b35) (op := .slt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) flag rfl (c + 36) (by omega) fun _ h36 => ?_
+  refine h36.swap hc (pc := 0x3b36) 0 (S' := flag :: flag :: 0x3132 :: sum :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 39) (by omega) fun _ h39 => ?_
+  refine h39.dup hc (pc := 0x3b37) 0 (v := flag) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 42) (by omega) fun _ h42 => ?_
+  refine h42.un hc (pc := 0x3b38) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (U256.eqCheck flag 0) rfl (c + 45) (by omega) fun _ h45 => ?_
+  refine h45.dup hc (pc := 0x3b39) 2 (v := flag) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 48) (by omega) fun _ h48 => ?_
+  refine h48.bin hc (pc := 0x3b3a) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0 guardBits.1 (c + 51) (by omega) fun _ h51 => ?_
+  refine h51.swap hc (pc := 0x3b3b) 1 (S' := flag :: flag :: 0 :: 0x3132 :: sum :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 54) (by omega) fun _ h54 => ?_
+  refine h54.un hc (pc := 0x3b3c) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (U256.eqCheck flag 0) rfl (c + 57) (by omega) fun _ h57 => ?_
+  refine h57.bin hc (pc := 0x3b3d) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0 guardBits.2 (c + 60) (by omega) fun _ h60 => ?_
+  refine h60.bin hc (pc := 0x3b3e) (op := .or) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0 (by decide +kernel) (c + 63) (by omega) fun _ h63 => ?_
+  refine h63.push hc (pc := 0x3b3f) [0x1d, 0x94]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x1d94 (c + 66) rfl (by omega) fun _ h66 => ?_
+  refine h66.jumpi_fall hc (pc := 0x3b42) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 76) (by omega) fun _ h76 => ?_
+  refine h76.jump hc (pc := 0x3b43) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x3132 (c + 84) rfl (by omega) fun _ h84 => ?_
+  exact k _ h84
+
 /-- The signed sum guard accepts a full debit of the positive stored
 credit and returns zero, leaving the old amount for the count update. -/
 private theorem take_checkedDebitSum {ctx : CallContext} {s : Frame.State} {W : World}
@@ -1547,58 +1651,11 @@ private theorem take_checkedDebitSum {ctx : CallContext} {s : Frame.State} {W : 
   have sumZero : amount + debit = 0 := by
     rw [U256.add_comm]
     exact U256.sub_add_cancel
-  refine h.jumpdest hc (pc := 0x3b29) (jumpAt_trie (by decide +kernel)) (by omega)
-    (c + 125) (by omega) fun _ h125 => ?_
-  refine h125.swap hc (pc := 0x3b2a) 1 (S' := 0x3132 :: debit :: amount :: key :: amount :: 0x2b67 :: S) rfl
-    (nextAt_trie (by decide +kernel)) (by omega) (c + 128) (by omega) fun _ h128 => ?_
-  refine h128.swap hc (pc := 0x3b2b) 0 (S' := debit :: 0x3132 :: amount :: key :: amount :: 0x2b67 :: S) rfl
-    (nextAt_trie (by decide +kernel)) (by omega) (c + 131) (by omega) fun _ h131 => ?_
-  refine h131.swap hc (pc := 0x3b2c) 1 (S' := amount :: 0x3132 :: debit :: key :: amount :: 0x2b67 :: S) rfl
-    (nextAt_trie (by decide +kernel)) (by omega) (c + 134) (by omega) fun _ h134 => ?_
-  refine h134.push0 hc (pc := 0x3b2d) (by decide) (nextAt_trie (by decide +kernel)) push0
-    (by omega) (by simp only [List.length_cons]; omega) (c + 136) (by omega) fun _ h136 => ?_
-  refine h136.dup hc (pc := 0x3b2e) 3 (v := debit) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 139) (by omega) fun _ h139 => ?_
-  refine h139.dup hc (pc := 0x3b2f) 2 (v := amount) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 142) (by omega) fun _ h142 => ?_
-  refine h142.bin hc (pc := 0x3b30) (op := .add) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 0 sumZero (c + 145) (by omega) fun _ h145 => ?_
-  refine h145.swap hc (pc := 0x3b31) 3 (S' := debit :: 0 :: amount :: 0x3132 :: 0 :: key :: amount :: 0x2b67 :: S) rfl
-    (nextAt_trie (by decide +kernel)) (by omega) (c + 148) (by omega) fun _ h148 => ?_
-  refine h148.dup hc (pc := 0x3b32) 4 (v := 0) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 151) (by omega) fun _ h151 => ?_
-  refine h151.bin hc (pc := 0x3b33) (op := .slt) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 0 negativeDebit (c + 154) (by omega) fun _ h154 => ?_
-  refine h154.swap hc (pc := 0x3b34) 1 (S' := amount :: 0 :: 0 :: 0x3132 :: 0 :: key :: amount :: 0x2b67 :: S) rfl
-    (nextAt_trie (by decide +kernel)) (by omega) (c + 157) (by omega) fun _ h157 => ?_
-  refine h157.bin hc (pc := 0x3b35) (op := .slt) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 0 nonnegativeAmount (c + 160) (by omega) fun _ h160 => ?_
-  refine h160.swap hc (pc := 0x3b36) 0 (S' := 0 :: 0 :: 0x3132 :: 0 :: key :: amount :: 0x2b67 :: S) rfl
-    (nextAt_trie (by decide +kernel)) (by omega) (c + 163) (by omega) fun _ h163 => ?_
-  refine h163.dup hc (pc := 0x3b37) 0 (v := 0) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 166) (by omega) fun _ h166 => ?_
-  refine h166.un hc (pc := 0x3b38) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 1 (by decide +kernel) (c + 169) (by omega) fun _ h169 => ?_
-  refine h169.dup hc (pc := 0x3b39) 2 (v := 0) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 172) (by omega) fun _ h172 => ?_
-  refine h172.bin hc (pc := 0x3b3a) (op := .and) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 0 (by decide +kernel) (c + 175) (by omega) fun _ h175 => ?_
-  refine h175.swap hc (pc := 0x3b3b) 1 (S' := 0 :: 0 :: 0 :: 0x3132 :: 0 :: key :: amount :: 0x2b67 :: S) rfl
-    (nextAt_trie (by decide +kernel)) (by omega) (c + 178) (by omega) fun _ h178 => ?_
-  refine h178.un hc (pc := 0x3b3c) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 1 (by decide +kernel) (c + 181) (by omega) fun _ h181 => ?_
-  refine h181.bin hc (pc := 0x3b3d) (op := .and) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 0 (by decide +kernel) (c + 184) (by omega) fun _ h184 => ?_
-  refine h184.bin hc (pc := 0x3b3e) (op := .or) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 0 (by decide +kernel) (c + 187) (by omega) fun _ h187 => ?_
-  refine h187.push hc (pc := 0x3b3f) [0x1d, 0x94]
-    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    0x1d94 (c + 190) rfl (by omega) fun _ h190 => ?_
-  refine h190.jumpi_fall hc (pc := 0x3b42) (jumpAt_trie (by decide +kernel)) (by omega)
-    (c + 200) (by omega) fun _ h200 => ?_
-  refine h200.jump hc (pc := 0x3b43) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
-    (by omega) 0x3132 (c + 208) rfl (by omega) fun _ h208 => ?_
-  exact k _ h208
+  have guard : amount.sltCheck 0 = (amount + debit).sltCheck debit := by
+    rw [sumZero, nonnegativeAmount, negativeDebit]
+  refine accountDelta_sum_walk hc push0 h guard (by omega)
+    (by simp only [List.length_cons]; omega) fun t done => ?_
+  exact k t ((done.top_eq sumZero).regas (G' := G) (c' := c + 208) (by omega) (by omega))
 
 /-- Transient writes performed when a take consumes the full positive credit. -/
 def takePostedWorld (W : World) (recipient : Address) (key : U256) : World :=
