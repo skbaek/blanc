@@ -1,12 +1,15 @@
 import Blanc.Lift.UniswapV4.PositionManager.GasCallbackNotify
 import Jaune.WordFacts
+import Blanc.Lift.WordBits
+import Jaune.WordBits
+import Jaune.KeccakSpec
 
 /-! The deployed packed-difference continuation used by both subscriber branches. -/
 
 namespace Blanc.Lift.UniswapV4.PositionManager.GasCallback
 
 open Jaune Blanc.Lift
-open Blanc.Lift.UniswapV4.PositionManager.GasToCall (nextAt_trie jumpAt_trie)
+open Blanc.Lift.UniswapV4.PositionManager.GasToCall (nextAt_trie jumpAt_trie lockKey)
 
 private def laneMask : U256 := 0xffffffffffffffffffffffffffffffff
 
@@ -325,5 +328,602 @@ theorem modifyChild_reply64_noSubscriberNextAction {ctx : CallContext} {s return
   have stackValue := Eq.symm packed_eq
   exact packed_zeroMinima (S := (callRest v).drop 11) R.code opcodes.1 opcodes.2
     (checked.top_eq stackValue) upperOK lowerOK gas (by change 22 < 1024; decide)
+
+private def takePairWord (ctx : CallContext) (offset : Nat) : U256 :=
+  Bytes.toU256 (ctx.calldata.sliceD offset 32 0)
+
+/-- The unaligned load at `0xa5` reads the second action byte from the
+same action word already read by the first decoder. -/
+private theorem takePair_actionByte {ctx : CallContext} {v : Vals} (R : Req ctx v) :
+    takePairWord ctx 0xa5 >>> (248 : Nat) = 0x11 := by
+  let pair := ctx.calldata.sliceD 0xa4 32 0
+  let second := ctx.calldata.sliceD 0xa5 32 0
+  have pairLength : pair.length = 32 := sliceD_length ..
+  have secondLength : second.length = 32 := sliceD_length ..
+  have pairBytes : pair =
+      (0x111000000000000000000000000000000000000000000000000000000000000 : U256).toBytes :=
+    (Bytes.toBytes_toU256 pair pairLength).symm.trans (congrArg U256.toBytes R.wa4)
+  have same : second.getD 0 0 = pair.getD 1 0 := by
+    rw [← List.getElem_eq_getD (l := second) (i := 0) (h := by rw [secondLength]; decide) 0,
+      ← List.getElem_eq_getD (l := pair) (i := 1) (h := by rw [pairLength]; decide) 0]
+    simp only [second, pair, List.sliceD, Jaune.Keccak.FIPS.takeD_getElem', List.getD,
+      List.getElem?_drop]
+  have firstByte : second.getD 0 0 = 0x11 := by
+    rw [same, pairBytes]
+    rfl
+  let word := takePairWord ctx 0xa5
+  have decoded : word.toBytes = second := Bytes.toBytes_toU256 second secondLength
+  have digit := U256.toNat_getD_toBytes word 0
+  rw [decoded, firstByte] at digit
+  change 17 = (word.toNat >>> 248) % 256 at digit
+  have bound : word.toNat >>> 248 < 256 := by
+    rw [Nat.shiftRight_eq_div_pow]
+    apply (Nat.div_lt_iff_lt_mul (by decide)).mpr
+    exact U256.toNat_lt word
+  apply U256.toNat_inj
+  rw [U256.toNat_shiftRight]
+  change word.toNat >>> 248 = 17
+  rw [Nat.mod_eq_of_lt bound] at digit
+  exact digit.symm
+
+/-- Increment the action index and enter the parameter-array decoder. -/
+private theorem takePair_index {ctx : CallContext} {s : Frame.State} {W : World} {v : Vals}
+    {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
+    (R : Req ctx v) (h : Sh W s [0, 1, 0x1957, 0xa4, 2, 2, 0xe4, 0x91dd7346] m G c)
+    (gas : c + 82 ≤ G)
+    (k : ∀ s', Sh W s' [0xe4, 0x2, 0x1, 0x3794, 0xa5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346] m G (c + 82) →
+      Reach ⟨0x278c, ctx, s'⟩ P) :
+    Reach ⟨0x379e, ctx, s⟩ P := by
+  have hc := R.code
+  refine h.jumpdest hc (pc := 0x379e) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.bin hc (pc := 0x379f) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x1 (by decide +kernel) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.push hc (pc := 0x37a0) [0x37, 0x78] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x3778 (c + 7) (by decide +kernel) (by omega) fun _ h7 => ?_
+  refine h7.jump hc (pc := 0x37a3) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x3778 (c + 15) rfl (by omega) fun _ h15 => ?_
+  refine h15.jumpdest hc (pc := 0x3778) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 16) (by omega) fun _ h16 => ?_
+  refine h16.dup hc (pc := 0x3779) 4 (v := 0x2) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 19) (by omega) fun _ h19 => ?_
+  refine h19.dup hc (pc := 0x377a) 1 (v := 0x1) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 22) (by omega) fun _ h22 => ?_
+  refine h22.bin hc (pc := 0x377b) (op := .lt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x1 (by decide +kernel) (c + 25) (by omega) fun _ h25 => ?_
+  refine h25.un hc (pc := 0x377c) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x0 (by decide +kernel) (c + 28) (by omega) fun _ h28 => ?_
+  refine h28.push hc (pc := 0x377d) [0x37, 0xa4] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x37a4 (c + 31) (by decide +kernel) (by omega) fun _ h31 => ?_
+  refine h31.jumpi_fall hc (pc := 0x3780) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 41) (by omega) fun _ h41 => ?_
+  refine h41.push hc (pc := 0x3781) [0x01] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x1 (c + 44) (by decide +kernel) (by omega) fun _ h44 => ?_
+  refine h44.swap hc (pc := 0x3783) 0 (S' := [0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 47) (by omega) fun _ h47 => ?_
+  refine h47.push hc (pc := 0x3784) [0x37, 0x9e] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x379e (c + 50) (by decide +kernel) (by omega) fun _ h50 => ?_
+  refine h50.dup hc (pc := 0x3787) 1 (v := 0x1) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 53) (by omega) fun _ h53 => ?_
+  refine h53.dup hc (pc := 0x3788) 5 (v := 0xa4) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 56) (by omega) fun _ h56 => ?_
+  refine h56.bin hc (pc := 0x3789) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0xa5 (by decide +kernel) (c + 59) (by omega) fun _ h59 => ?_
+  refine h59.push hc (pc := 0x378a) [0x37, 0x94] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x3794 (c + 62) (by decide +kernel) (by omega) fun _ h62 => ?_
+  refine h62.dup hc (pc := 0x378d) 3 (v := 0x1) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 65) (by omega) fun _ h65 => ?_
+  refine h65.dup hc (pc := 0x378e) 8 (v := 0x2) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 68) (by omega) fun _ h68 => ?_
+  refine h68.dup hc (pc := 0x378f) 11 (v := 0xe4) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 71) (by omega) fun _ h71 => ?_
+  refine h71.push hc (pc := 0x3790) [0x27, 0x8c] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x278c (c + 74) (by decide +kernel) (by omega) fun _ h74 => ?_
+  refine h74.jump hc (pc := 0x3793) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x278c (c + 82) rfl (by omega) fun _ h82 => ?_
+  exact k _ h82
+
+/-- Read the second parameter offset and apply the calldata bound. -/
+private theorem takePair_parameterHead {ctx : CallContext} {s : Frame.State} {W : World} {v : Vals}
+    {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
+    (R : Req ctx v) (h82 : Sh W s [0xe4, 0x2, 0x1, 0x3794, 0xa5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346] m G (c + 82))
+    (gas : c + 168 ≤ G)
+    (k : ∀ s', Sh W s' [0x204, 0x3794, 0xa5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346] m G (c + 168) →
+      Reach ⟨0x27ca, ctx, s'⟩ P) :
+    Reach ⟨0x278c, ctx, s⟩ P := by
+  have hc := R.code
+  have shifts := (forks_opcodes _ R.fork).2
+  refine h82.jumpdest hc (pc := 0x278c) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 83) (by omega) fun _ h83 => ?_
+  refine h83.swap hc (pc := 0x278d) 1 (S' := [0x1, 0x2, 0xe4, 0x3794, 0xa5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 86) (by omega) fun _ h86 => ?_
+  refine h86.swap hc (pc := 0x278e) 0 (S' := [0x2, 0x1, 0xe4, 0x3794, 0xa5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 89) (by omega) fun _ h89 => ?_
+  refine h89.dup hc (pc := 0x278f) 1 (v := 0x1) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 92) (by omega) fun _ h92 => ?_
+  refine h92.bin hc (pc := 0x2790) (op := .lt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x1 (by decide +kernel) (c + 95) (by omega) fun _ h95 => ?_
+  refine h95.un hc (pc := 0x2791) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x0 (by decide +kernel) (c + 98) (by omega) fun _ h98 => ?_
+  refine h98.push hc (pc := 0x2792) [0x27, 0xec] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x27ec (c + 101) (by decide +kernel) (by omega) fun _ h101 => ?_
+  refine h101.jumpi_fall hc (pc := 0x2795) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 111) (by omega) fun _ h111 => ?_
+  refine h111.push hc (pc := 0x2796) [0x05] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x5 (c + 114) (by decide +kernel) (by omega) fun _ h114 => ?_
+  refine h114.shl hc (pc := 0x2798) (nextAt_trie (by decide +kernel)) shifts
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x20 (by decide +kernel) (c + 117) (by omega) fun _ h117 => ?_
+  refine h117.dup hc (pc := 0x2799) 1 (v := 0xe4) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 120) (by omega) fun _ h120 => ?_
+  refine h120.bin hc (pc := 0x279a) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x104 (by decide +kernel) (c + 123) (by omega) fun _ h123 => ?_
+  refine h123.calldataload hc (pc := 0x279b) (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    (c + 126) (by omega) fun _ loaded => ?_
+  have h126 := loaded.top_eq R.w104
+  refine h126.swap hc (pc := 0x279c) 0 (S' := [0xe4, 0x120, 0x3794, 0xa5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 129) (by omega) fun _ h129 => ?_
+  refine h129.push hc (pc := 0x279d) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xe1] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe1 (c + 132) (by decide +kernel) (by omega) fun _ h132 => ?_
+  refine h132.dup hc (pc := 0x27be) 1 (v := 0xe4) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 135) (by omega) fun _ h135 => ?_
+  refine h135.calldatasize hc (pc := 0x27bf) (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    (c + 137) (by omega) fun _ loaded => ?_
+  have h137 := loaded.top_eq R.sizeWord
+  refine h137.bin hc (pc := 0x27c0) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x1a0 (by decide +kernel) (c + 140) (by omega) fun _ h140 => ?_
+  refine h140.bin hc (pc := 0x27c1) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x181 (by decide +kernel) (c + 143) (by omega) fun _ h143 => ?_
+  refine h143.dup hc (pc := 0x27c2) 2 (v := 0x120) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 146) (by omega) fun _ h146 => ?_
+  refine h146.bin hc (pc := 0x27c3) (op := .slt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x1 (by decide +kernel) (c + 149) (by omega) fun _ h149 => ?_
+  refine h149.un hc (pc := 0x27c4) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x0 (by decide +kernel) (c + 152) (by omega) fun _ h152 => ?_
+  refine h152.push hc (pc := 0x27c5) [0x02, 0xa6] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x2a6 (c + 155) (by decide +kernel) (by omega) fun _ h155 => ?_
+  refine h155.jumpi_fall hc (pc := 0x27c8) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 165) (by omega) fun _ h165 => ?_
+  refine h165.bin hc (pc := 0x27c9) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x204 (by decide +kernel) (c + 168) (by omega) fun _ h168 => ?_
+  exact k _ h168
+
+/-- Read the 96-byte parameter window and the second action byte. -/
+private theorem takePair_action {ctx : CallContext} {s : Frame.State} {W : World} {v : Vals}
+    {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
+    (R : Req ctx v) (h168 : Sh W s [0x204, 0x3794, 0xa5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346] m G (c + 168))
+    (gas : c + 273 ≤ G)
+    (k : ∀ s', Sh W s' [0x11, 0x224, 0x60, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346] m G (c + 273) →
+      Reach ⟨0x37fc, ctx, s'⟩ P) :
+    Reach ⟨0x27ca, ctx, s⟩ P := by
+  have hc := R.code
+  have shifts := (forks_opcodes _ R.fork).2
+  let actionWord := takePairWord ctx 0xa5
+  have actionByte : actionWord >>> (248 : Nat) = 0x11 := takePair_actionByte R
+  refine h168.swap hc (pc := 0x27ca) 0 (S' := [0x3794, 0x204, 0xa5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 171) (by omega) fun _ h171 => ?_
+  refine h171.dup hc (pc := 0x27cb) 1 (v := 0x204) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 174) (by omega) fun _ h174 => ?_
+  refine h174.calldataload hc (pc := 0x27cc) (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    (c + 177) (by omega) fun _ loaded => ?_
+  have h177 := loaded.top_eq R.w204
+  refine h177.swap hc (pc := 0x27cd) 1 (S' := [0x204, 0x3794, 0x60, 0xa5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 180) (by omega) fun _ h180 => ?_
+  refine h180.push hc (pc := 0x27ce) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0xffffffffffffffff (c + 183) (by decide +kernel) (by omega) fun _ h183 => ?_
+  refine h183.dup hc (pc := 0x27d7) 3 (v := 0x60) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 186) (by omega) fun _ h186 => ?_
+  refine h186.bin hc (pc := 0x27d8) (op := .gt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x0 (by decide +kernel) (c + 189) (by omega) fun _ h189 => ?_
+  refine h189.push hc (pc := 0x27d9) [0x02, 0xa6] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x2a6 (c + 192) (by decide +kernel) (by omega) fun _ h192 => ?_
+  refine h192.jumpi_fall hc (pc := 0x27dc) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 202) (by omega) fun _ h202 => ?_
+  refine h202.push hc (pc := 0x27dd) [0x20] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x20 (c + 205) (by decide +kernel) (by omega) fun _ h205 => ?_
+  refine h205.bin hc (pc := 0x27df) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x224 (by decide +kernel) (c + 208) (by omega) fun _ h208 => ?_
+  refine h208.dup hc (pc := 0x27e0) 2 (v := 0x60) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 211) (by omega) fun _ h211 => ?_
+  refine h211.calldatasize hc (pc := 0x27e1) (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    (c + 213) (by omega) fun _ loaded => ?_
+  have h213 := loaded.top_eq R.sizeWord
+  refine h213.bin hc (pc := 0x27e2) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x224 (by decide +kernel) (c + 216) (by omega) fun _ h216 => ?_
+  refine h216.dup hc (pc := 0x27e3) 1 (v := 0x224) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 219) (by omega) fun _ h219 => ?_
+  refine h219.bin hc (pc := 0x27e4) (op := .sgt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x0 (by decide +kernel) (c + 222) (by omega) fun _ h222 => ?_
+  refine h222.push hc (pc := 0x27e5) [0x02, 0xa6] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x2a6 (c + 225) (by decide +kernel) (by omega) fun _ h225 => ?_
+  refine h225.jumpi_fall hc (pc := 0x27e8) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 235) (by omega) fun _ h235 => ?_
+  refine h235.swap hc (pc := 0x27e9) 1 (S' := [0x60, 0x3794, 0x224, 0xa5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 238) (by omega) fun _ h238 => ?_
+  refine h238.swap hc (pc := 0x27ea) 0 (S' := [0x3794, 0x60, 0x224, 0xa5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 241) (by omega) fun _ h241 => ?_
+  refine h241.jump hc (pc := 0x27eb) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x3794 (c + 249) rfl (by omega) fun _ h249 => ?_
+  refine h249.jumpdest hc (pc := 0x3794) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 250) (by omega) fun _ h250 => ?_
+  refine h250.swap hc (pc := 0x3795) 1 (S' := [0xa5, 0x224, 0x60, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 253) (by omega) fun _ h253 => ?_
+  refine h253.calldataload hc (pc := 0x3796) (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    (c + 256) (by omega) fun _ h256 => ?_
+  refine h256.push hc (pc := 0x3797) [0xf8] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0xf8 (c + 259) (by decide +kernel) (by omega) fun _ h259 => ?_
+  refine h259.shrv hc (pc := 0x3799) (nextAt_trie (by decide +kernel)) shifts
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x11 actionByte (c + 262) (by omega) fun _ h262 => ?_
+  refine h262.push hc (pc := 0x379a) [0x37, 0xfc] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x37fc (c + 265) (by decide +kernel) (by omega) fun _ h265 => ?_
+  refine h265.jump hc (pc := 0x379d) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x37fc (c + 273) rfl (by omega) fun _ h273 => ?_
+  exact k _ h273
+
+/-- Route the second action through the large-action dispatcher. -/
+private theorem takePair_largeAction {ctx : CallContext} {s : Frame.State} {W : World} {v : Vals}
+    {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
+    (R : Req ctx v) (h273 : Sh W s [0x11, 0x224, 0x60, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346] m G (c + 273))
+    (gas : c + 331 ≤ G)
+    (k : ∀ s', Sh W s' [0x11, 0x60, 0x224, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346] m G (c + 331) →
+      Reach ⟨0x3933, ctx, s'⟩ P) :
+    Reach ⟨0x37fc, ctx, s⟩ P := by
+  have hc := R.code
+  refine h273.jumpdest hc (pc := 0x37fc) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 274) (by omega) fun _ h274 => ?_
+  refine h274.swap hc (pc := 0x37fd) 0 (S' := [0x224, 0x11, 0x60, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 277) (by omega) fun _ h277 => ?_
+  refine h277.swap hc (pc := 0x37fe) 1 (S' := [0x60, 0x11, 0x224, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 280) (by omega) fun _ h280 => ?_
+  refine h280.swap hc (pc := 0x37ff) 0 (S' := [0x11, 0x60, 0x224, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 283) (by omega) fun _ h283 => ?_
+  refine h283.push hc (pc := 0x3800) [0x0b] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0xb (c + 286) (by decide +kernel) (by omega) fun _ h286 => ?_
+  refine h286.dup hc (pc := 0x3802) 1 (v := 0x11) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 289) (by omega) fun _ h289 => ?_
+  refine h289.bin hc (pc := 0x3803) (op := .lt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x0 (by decide +kernel) (c + 292) (by omega) fun _ h292 => ?_
+  refine h292.un hc (pc := 0x3804) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x1 (by decide +kernel) (c + 295) (by omega) fun _ h295 => ?_
+  refine h295.push hc (pc := 0x3805) [0x39, 0x17] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x3917 (c + 298) (by decide +kernel) (by omega) fun _ h298 => ?_
+  refine h298.jumpi_taken hc (pc := 0x3808) (jumpAt_trie (by decide +kernel)) (by decide) (by decide +kernel)
+    (by omega) 0x3917 (c + 308) rfl (by omega) fun _ h308 => ?_
+  refine h308.jumpdest hc (pc := 0x3917) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 309) (by omega) fun _ h309 => ?_
+  refine h309.push hc (pc := 0x3918) [0x0d] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0xd (c + 312) (by decide +kernel) (by omega) fun _ h312 => ?_
+  refine h312.dup hc (pc := 0x391a) 1 (v := 0x11) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 315) (by omega) fun _ h315 => ?_
+  refine h315.bin hc (pc := 0x391b) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x4 (by decide +kernel) (c + 318) (by omega) fun _ h318 => ?_
+  refine h318.push hc (pc := 0x391c) [0x39, 0x33] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x3933 (c + 321) (by decide +kernel) (by omega) fun _ h321 => ?_
+  refine h321.jumpi_taken hc (pc := 0x391f) (jumpAt_trie (by decide +kernel)) (by decide) (by decide +kernel)
+    (by omega) 0x3933 (c + 331) rfl (by omega) fun _ h331 => ?_
+  exact k _ h331
+
+/-- Select TAKE_PAIR and enter its three-word decoder. -/
+private theorem takePair_select {ctx : CallContext} {s : Frame.State} {W : World} {v : Vals}
+    {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
+    (R : Req ctx v) (h331 : Sh W s [0x11, 0x60, 0x224, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346] m G (c + 331))
+    (gas : c + 382 ≤ G)
+    (k : ∀ s', Sh W s' [0x224, 0x60, 0x394c, 0x3955, 0x2b5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346] m G (c + 382) →
+      Reach ⟨0x3e9e, ctx, s'⟩ P) :
+    Reach ⟨0x3933, ctx, s⟩ P := by
+  have hc := R.code
+  refine h331.jumpdest hc (pc := 0x3933) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 332) (by omega) fun _ h332 => ?_
+  refine h332.push hc (pc := 0x3934) [0x11] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x11 (c + 335) (by decide +kernel) (by omega) fun _ h335 => ?_
+  refine h335.dup hc (pc := 0x3936) 1 (v := 0x11) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 338) (by omega) fun _ h338 => ?_
+  refine h338.bin hc (pc := 0x3937) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x0 (by decide +kernel) (c + 341) (by omega) fun _ h341 => ?_
+  refine h341.push hc (pc := 0x3938) [0x39, 0x5b] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x395b (c + 344) (by decide +kernel) (by omega) fun _ h344 => ?_
+  refine h344.jumpi_fall hc (pc := 0x393b) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 354) (by omega) fun _ h354 => ?_
+  refine h354.pop hc (pc := 0x393c) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 356) (by omega) fun _ h356 => ?_
+  refine h356.push hc (pc := 0x393d) [0x39, 0x4c] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x394c (c + 359) (by decide +kernel) (by omega) fun _ h359 => ?_
+  refine h359.push hc (pc := 0x3940) [0x39, 0x55] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x3955 (c + 362) (by decide +kernel) (by omega) fun _ h362 => ?_
+  refine h362.swap hc (pc := 0x3943) 1 (S' := [0x60, 0x394c, 0x3955, 0x224, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 365) (by omega) fun _ h365 => ?_
+  refine h365.push hc (pc := 0x3944) [0x02, 0xb5] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x2b5 (c + 368) (by decide +kernel) (by omega) fun _ h368 => ?_
+  refine h368.swap hc (pc := 0x3947) 3 (S' := [0x224, 0x60, 0x394c, 0x3955, 0x2b5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 371) (by omega) fun _ h371 => ?_
+  refine h371.push hc (pc := 0x3948) [0x3e, 0x9e] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x3e9e (c + 374) (by decide +kernel) (by omega) fun _ h374 => ?_
+  refine h374.jump hc (pc := 0x394b) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x3e9e (c + 382) rfl (by omega) fun _ h382 => ?_
+  exact k _ h382
+
+/-- Read the two currency words and recipient from their deployed offsets. -/
+private theorem takePair_threeWords {ctx : CallContext} {s : Frame.State} {W : World} {v : Vals}
+    {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
+    (R : Req ctx v) (h382 : Sh W s [0x224, 0x60, 0x394c, 0x3955, 0x2b5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346] m G (c + 382))
+    (gas : c + 449 ≤ G)
+    (k : ∀ s', Sh W s' [(takePairWord ctx 0x264), (takePairWord ctx 0x244), (takePairWord ctx 0x224), 0x3955, 0x2b5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346] m G (c + 449) →
+      Reach ⟨0x394c, ctx, s'⟩ P) :
+    Reach ⟨0x3e9e, ctx, s⟩ P := by
+  have hc := R.code
+  refine h382.jumpdest hc (pc := 0x3e9e) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 383) (by omega) fun _ h383 => ?_
+  refine h383.swap hc (pc := 0x3e9f) 0 (S' := [0x60, 0x224, 0x394c, 0x3955, 0x2b5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 386) (by omega) fun _ h386 => ?_
+  refine h386.push hc (pc := 0x3ea0) [0x60] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x60 (c + 389) (by decide +kernel) (by omega) fun _ h389 => ?_
+  refine h389.bin hc (pc := 0x3ea2) (op := .gt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x0 (by decide +kernel) (c + 392) (by omega) fun _ h392 => ?_
+  refine h392.push hc (pc := 0x3ea3) [0x19, 0x62] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x1962 (c + 395) (by decide +kernel) (by omega) fun _ h395 => ?_
+  refine h395.jumpi_fall hc (pc := 0x3ea6) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 405) (by omega) fun _ h405 => ?_
+  refine h405.dup hc (pc := 0x3ea7) 0 (v := 0x224) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 408) (by omega) fun _ h408 => ?_
+  refine h408.calldataload hc (pc := 0x3ea8) (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    (c + 411) (by omega) fun _ h411 => ?_
+  refine h411.swap hc (pc := 0x3ea9) 1 (S' := [0x394c, 0x224, (takePairWord ctx 0x224), 0x3955, 0x2b5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 414) (by omega) fun _ h414 => ?_
+  refine h414.push hc (pc := 0x3eaa) [0x40] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x40 (c + 417) (by decide +kernel) (by omega) fun _ h417 => ?_
+  refine h417.push hc (pc := 0x3eac) [0x20] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    0x20 (c + 420) (by decide +kernel) (by omega) fun _ h420 => ?_
+  refine h420.dup hc (pc := 0x3eae) 3 (v := 0x224) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) (c + 423) (by omega) fun _ h423 => ?_
+  refine h423.bin hc (pc := 0x3eaf) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x244 (by decide +kernel) (c + 426) (by omega) fun _ h426 => ?_
+  refine h426.calldataload hc (pc := 0x3eb0) (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    (c + 429) (by omega) fun _ h429 => ?_
+  refine h429.swap hc (pc := 0x3eb1) 2 (S' := [0x224, 0x40, 0x394c, (takePairWord ctx 0x244), (takePairWord ctx 0x224), 0x3955, 0x2b5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 432) (by omega) fun _ h432 => ?_
+  refine h432.bin hc (pc := 0x3eb2) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons, List.length_nil]; decide) 0x264 (by decide +kernel) (c + 435) (by omega) fun _ h435 => ?_
+  refine h435.calldataload hc (pc := 0x3eb3) (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons, List.length_nil]; decide)
+    (c + 438) (by omega) fun _ h438 => ?_
+  refine h438.swap hc (pc := 0x3eb4) 0 (S' := [0x394c, (takePairWord ctx 0x264), (takePairWord ctx 0x244), (takePairWord ctx 0x224), 0x3955, 0x2b5, 0x379e, 0x1, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 441) (by omega) fun _ h441 => ?_
+  refine h441.jump hc (pc := 0x3eb5) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x394c (c + 449) rfl (by omega) fun _ h449 => ?_
+  exact k _ h449
+
+
+/-- The fixed two-action callback advances to its second action and decodes
+the three TAKE_PAIR words at `0x224`, `0x244`, and `0x264`.
+The decoder preserves the caller's memory and world. -/
+theorem takePair_decode {ctx : CallContext} {s : Frame.State} {W : World} {v : Vals}
+    {m : Memory} {G c : Nat} (R : Req ctx v)
+    (h : Sh W s ((callRest v).drop 11) m G c) (gas : c + 449 ≤ G) :
+    Reach ⟨0x379e, ctx, s⟩ fun r => r.pc = 0x394c ∧ r.context = ctx ∧
+      Sh W r.state
+        [takePairWord ctx 0x264, takePairWord ctx 0x244, takePairWord ctx 0x224, 0x3955,
+          0x2b5, 0x379e, 1, 1, 0x1957, 0xa4, 2, 2, 0xe4, 0x91dd7346] m G (c + 449) := by
+  refine takePair_index R h (by omega) fun _ h82 => ?_
+  refine takePair_parameterHead R h82 (by omega) fun _ h168 => ?_
+  refine takePair_action R h168 (by omega) fun _ h273 => ?_
+  refine takePair_largeAction R h273 (by omega) fun _ h331 => ?_
+  refine takePair_select R h331 (by omega) fun _ h382 => ?_
+  exact takePair_threeWords R h382 gas fun _ h449 => Reach.here ⟨rfl, rfl, h449⟩
+
+private def recipientMask : U256 := 0xffffffffffffffffffffffffffffffffffffffff
+
+private def recipientTag (raw : U256) : U256 := U256.and raw recipientMask
+
+/-- The deployed TAKE_PAIR recipient resolver interprets the two tagged
+addresses through the locker and the current frame's recipient. -/
+def takePairRecipient (ctx : CallContext) (W : World) (raw : U256) : U256 :=
+  if recipientTag raw = 1 then (W.transientStorage.getD ctx.recipient .empty).get lockKey
+  else if recipientTag raw = 2 then ctx.recipient.toU256 else raw
+
+/-- Caller gas from the decoded tuple to its two-take helper, through
+the deployed recipient resolver. -/
+def takePairRecipientGas (raw : U256) : Nat :=
+  if recipientTag raw = 1 then 201 else if recipientTag raw = 2 then 118 else 115
+
+private theorem takePair_recipientPrefix {ctx : CallContext} {s : Frame.State} {W : World}
+    {raw currency0 currency1 : U256} {S : List U256} {m : Memory} {G c : Nat}
+    {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (shifts : ctx.block.rules.opcodes.shifts = true)
+    (h : Sh W s (raw :: currency1 :: currency0 :: 0x3955 :: 0x2b5 :: S) m G c)
+    (gas : c + 58 ≤ G) (room : S.length + 9 < 1024)
+    (k : ∀ s', Sh W s'
+      (0x3cfb :: (recipientTag raw - 1) :: recipientTag raw :: raw :: 0x3955 ::
+        currency1 :: currency0 :: 0x2b5 :: S) m G (c + 58) → Reach ⟨0x3cd4, ctx, s'⟩ P) :
+    Reach ⟨0x394c, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x394c) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.swap hc (pc := 0x394d) 2 (S' := 0x3955 :: currency1 :: currency0 :: raw :: 0x2b5 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.swap hc (pc := 0x394e) 0 (S' := currency1 :: 0x3955 :: currency0 :: raw :: 0x2b5 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.swap hc (pc := 0x394f) 1 (S' := currency0 :: 0x3955 :: currency1 :: raw :: 0x2b5 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.swap hc (pc := 0x3950) 2 (S' := raw :: 0x3955 :: currency1 :: currency0 :: 0x2b5 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 13) (by omega) fun _ h13 => ?_
+  refine h13.push hc (pc := 0x3951) [0x3c, 0xc2] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x3cc2 (c + 16) rfl (by omega) fun _ h16 => ?_
+  refine h16.jump hc (pc := 0x3954) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x3cc2 (c + 24) rfl (by omega) fun _ h24 => ?_
+  refine h24.jumpdest hc (pc := 0x3cc2) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 25) (by omega) fun _ h25 => ?_
+  refine h25.push hc (pc := 0x3cc3) [0x01] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    1 (c + 28) rfl (by omega) fun _ h28 => ?_
+  refine h28.push hc (pc := 0x3cc5) [0x01] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    1 (c + 31) rfl (by omega) fun _ h31 => ?_
+  refine h31.push hc (pc := 0x3cc7) [0xa0] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0xa0 (c + 34) rfl (by omega) fun _ h34 => ?_
+  refine h34.shl hc (pc := 0x3cc9) (nextAt_trie (by decide +kernel)) shifts
+    (by omega) (by simp only [List.length_cons]; omega)
+    0x10000000000000000000000000000000000000000 (by decide +kernel) (c + 37) (by omega) fun _ h37 => ?_
+  refine h37.bin hc (pc := 0x3cca) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    recipientMask (by decide +kernel) (c + 40) (by omega) fun _ h40 => ?_
+  refine h40.dup hc (pc := 0x3ccb) 1 (v := raw) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 43) (by omega) fun _ h43 => ?_
+  refine h43.bin hc (pc := 0x3ccc) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    (recipientTag raw) rfl (c + 46) (by omega) fun _ h46 => ?_
+  refine h46.push hc (pc := 0x3ccd) [0x01] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    1 (c + 49) rfl (by omega) fun _ h49 => ?_
+  refine h49.dup hc (pc := 0x3ccf) 1 (v := (recipientTag raw)) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 52) (by omega) fun _ h52 => ?_
+  refine h52.bin hc (pc := 0x3cd0) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    (recipientTag raw - 1) rfl (c + 55) (by omega) fun _ h55 => ?_
+  refine h55.push hc (pc := 0x3cd1) [0x3c, 0xfb] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x3cfb (c + 58) rfl (by omega) fun _ h58 => ?_
+  exact k _ h58
+
+private theorem takePair_recipientJoin {ctx : CallContext} {s : Frame.State} {W : World}
+    {selected currency0 currency1 : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (h : Sh W s (selected :: currency1 :: currency0 :: 0x2b5 :: S) m G c)
+    (gas : c + 15 ≤ G) (room : S.length + 8 < 1024) :
+    Reach ⟨0x3955, ctx, s⟩ fun r => r.pc = 0x412c ∧ r.context = ctx ∧
+      Sh W r.state (currency0 :: currency1 :: selected :: 0x2b5 :: S) m G (c + 15) := by
+  refine h.jumpdest hc (pc := 0x3955) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) rfl fun _ h1 => ?_
+  refine h1.swap hc (pc := 0x3956) 1 (S' := currency0 :: currency1 :: selected :: 0x2b5 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.push hc (pc := 0x3957) [0x41, 0x2c] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x412c (c + 7) rfl (by omega) fun _ h7 => ?_
+  refine h7.jump hc (pc := 0x395a) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x412c (c + 15) rfl (by omega) fun _ ready => ?_
+  exact Reach.here ⟨rfl, rfl, ready⟩
+
+/-- All three deployed recipient branches produce the currency pair and
+resolved word used at the entrance to the two-take helper. -/
+theorem takePair_resolveRecipient {ctx : CallContext} {s : Frame.State} {W : World}
+    {raw currency0 currency1 : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (raw :: currency1 :: currency0 :: 0x3955 :: 0x2b5 :: S) m G c)
+    (gas : c + 201 ≤ G) (room : S.length + 9 < 1024) :
+    Reach ⟨0x394c, ctx, s⟩ fun r => r.pc = 0x412c ∧ r.context = ctx ∧
+      Sh W r.state (currency0 :: currency1 :: takePairRecipient ctx W raw :: 0x2b5 :: S)
+        m G (c + takePairRecipientGas raw) := by
+  refine takePair_recipientPrefix hc (forks_opcodes _ fork).2 h (by omega) room fun _ h58 => ?_
+  by_cases locker : recipientTag raw = 1
+  · simp only [takePairRecipient, takePairRecipientGas, ite_eq_left locker]
+    have isZero : recipientTag raw - 1 = 0 := WordBits.U256.sub_eq_zero_iff'.mpr locker
+    refine (h58.snd_eq isZero).jumpi_fall hc (pc := 0x3cd4) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 68) (by omega) fun _ h68 => ?_
+    refine h68.pop hc (pc := 0x3cd5) (nextAt_trie (by decide +kernel))
+      (by omega) (c + 70) (by omega) fun _ h70 => ?_
+    refine h70.pop hc (pc := 0x3cd6) (nextAt_trie (by decide +kernel))
+      (by omega) (c + 72) (by omega) fun _ h72 => ?_
+    refine h72.push hc (pc := 0x3cd7)
+      [0x0a, 0xed, 0xd6, 0xbd, 0xe1, 0x0e, 0x3a, 0xa2, 0xad, 0xec, 0x09, 0x2b, 0x02, 0xa3, 0xe3, 0xe8,
+        0x05, 0x79, 0x55, 0x16, 0xcd, 0xa4, 0x1f, 0x27, 0xaa, 0x14, 0x5b, 0x8f, 0x30, 0x0a, 0xf8, 0x7a]
+      (by decide) (nextAt_trie (by decide +kernel))
+      (by decide) (by omega) (by simp only [List.length_cons]; omega)
+      lockKey (c + 75) (by decide +kernel) (by omega) fun _ h75 => ?_
+    refine h75.tload hc (pc := 0x3cf8) (nextAt_trie (by decide +kernel)) (forks_access _ fork).1
+      (by omega) (by simp only [List.length_cons]; omega) (c + 175) (by omega) fun _ h175 => ?_
+    refine h175.swap hc (pc := 0x3cf9) 0
+      (S' := 0x3955 :: (W.transientStorage.getD ctx.recipient .empty).get lockKey ::
+        currency1 :: currency0 :: 0x2b5 :: S) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (c + 178) (by omega) fun _ h178 => ?_
+    refine h178.jump hc (pc := 0x3cfa) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+      (by omega) 0x3955 (c + 186) rfl (by omega) fun _ ready => ?_
+    exact takePair_recipientJoin hc ready (by omega) (by omega)
+  · have notZero : recipientTag raw - 1 ≠ 0 := fun h => locker (WordBits.U256.sub_eq_zero_iff'.mp h)
+    refine h58.jumpi_taken hc (pc := 0x3cd4) (jumpAt_trie (by decide +kernel)) notZero
+      (by decide +kernel) (by omega) 0x3cfb (c + 68) rfl (by omega) fun _ h68 => ?_
+    refine h68.jumpdest hc (pc := 0x3cfb) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 69) (by omega) fun _ h69 => ?_
+    refine h69.push hc (pc := 0x3cfc) [0x02] (by decide) (nextAt_trie (by decide +kernel))
+      (by decide) (by omega) (by simp only [List.length_cons]; omega)
+      2 (c + 72) rfl (by omega) fun _ h72 => ?_
+    refine h72.bin hc (pc := 0x3cfe) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by simp only [List.length_cons]; omega)
+      (2 - recipientTag raw) rfl (c + 75) (by omega) fun _ h75 => ?_
+    refine h75.push hc (pc := 0x3cff) [0x03, 0x39] (by decide) (nextAt_trie (by decide +kernel))
+      (by decide) (by omega) (by simp only [List.length_cons]; omega)
+      0x0339 (c + 78) rfl (by omega) fun _ h78 => ?_
+    by_cases ownAddress : recipientTag raw = 2
+    · simp only [takePairRecipient, takePairRecipientGas, ite_eq_right locker, ite_eq_left ownAddress]
+      have isZero : 2 - recipientTag raw = 0 := WordBits.U256.sub_eq_zero_iff'.mpr ownAddress.symm
+      refine (h78.snd_eq isZero).jumpi_fall hc (pc := 0x3d02) (jumpAt_trie (by decide +kernel))
+        (by omega) (c + 88) (by omega) fun _ h88 => ?_
+      refine h88.pop hc (pc := 0x3d03) (nextAt_trie (by decide +kernel))
+        (by omega) (c + 90) (by omega) fun _ h90 => ?_
+      refine h90.address hc (pc := 0x3d04) (nextAt_trie (by decide +kernel))
+        (by omega) (by simp only [List.length_cons]; omega) (c + 92) (by omega) fun _ h92 => ?_
+      refine h92.swap hc (pc := 0x3d05) 0
+        (S' := 0x3955 :: ctx.recipient.toU256 :: currency1 :: currency0 :: 0x2b5 :: S) rfl
+        (nextAt_trie (by decide +kernel)) (by omega) (c + 95) (by omega) fun _ h95 => ?_
+      refine h95.jump hc (pc := 0x3d06) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+        (by omega) 0x3955 (c + 103) rfl (by omega) fun _ ready => ?_
+      exact takePair_recipientJoin hc ready (by omega) (by omega)
+    · simp only [takePairRecipient, takePairRecipientGas, ite_eq_right locker, ite_eq_right ownAddress]
+      have nonzero : 2 - recipientTag raw ≠ 0 :=
+        fun h => ownAddress (WordBits.U256.sub_eq_zero_iff'.mp h).symm
+      refine h78.jumpi_taken hc (pc := 0x3d02) (jumpAt_trie (by decide +kernel)) nonzero
+        (by decide +kernel) (by omega) 0x0339 (c + 88) rfl (by omega) fun _ h88 => ?_
+      refine h88.jumpdest hc (pc := 0x0339) (jumpAt_trie (by decide +kernel))
+        (by omega) (c + 89) (by omega) fun _ h89 => ?_
+      refine h89.swap hc (pc := 0x033a) 0
+        (S' := 0x3955 :: raw :: currency1 :: currency0 :: 0x2b5 :: S) rfl
+        (nextAt_trie (by decide +kernel)) (by omega) (c + 92) (by omega) fun _ h92 => ?_
+      refine h92.jump hc (pc := 0x033b) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+        (by omega) 0x3955 (c + 100) rfl (by omega) fun _ ready => ?_
+      exact takePair_recipientJoin hc ready (by omega) (by omega)
+
+/-- With the actual second-action calldata, reach the two-take helper
+with its resolved recipient and both currency words. -/
+theorem takePair_toTakeHelper {ctx : CallContext} {s : Frame.State} {W : World} {v : Vals}
+    {m : Memory} {G c : Nat} (R : Req ctx v)
+    (h : Sh W s ((callRest v).drop 11) m G c) (gas : c + 650 ≤ G) :
+    Reach ⟨0x379e, ctx, s⟩ fun r => r.pc = 0x412c ∧ r.context = ctx ∧
+      Sh W r.state
+        [takePairWord ctx 0x224, takePairWord ctx 0x244,
+          takePairRecipient ctx W (takePairWord ctx 0x264), 0x2b5, 0x379e, 1, 1, 0x1957, 0xa4, 2, 2,
+          0xe4, 0x91dd7346] m G (c + 449 + takePairRecipientGas (takePairWord ctx 0x264)) := by
+  refine (takePair_decode R h (by omega)).trans ?_
+  rintro ⟨pc, context, state⟩ ⟨atResolver, sameContext, decoded⟩
+  change pc = 0x394c at atResolver
+  change context = ctx at sameContext
+  subst pc
+  subst context
+  exact takePair_resolveRecipient R.code R.fork decoded gas (by decide)
 
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback
