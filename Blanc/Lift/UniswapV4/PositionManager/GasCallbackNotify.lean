@@ -7,6 +7,28 @@ namespace Blanc.Lift.UniswapV4.PositionManager.GasCallback
 open Jaune Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall (nextAt_trie jumpAt_trie)
 
+/-- A deployed code-size read of an already warm account charges 100 gas. -/
+theorem positionCodeSizeWarmStep {ctx : CallContext} {s : Frame.State} {pc : Nat}
+    {callee : U256} {S : List U256}
+    (decoded : NextOp.At ctx.code pc (.plain .extcodesize))
+    (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (stack : s.machine.stack = callee :: S) (room : S.length < 1024)
+    (gas : 100 ≤ s.machine.gasLeft) (warm : callee.toAddress ∈ s.accessedAddresses) :
+    step ⟨pc, ctx, s⟩ = .ok (.next (pc + 1)
+      ((wordPost s ((s.world.state.get callee.toAddress).code.size.toU256 :: S) 100).recordAccountRead
+        ctx.block.rules callee.toAddress)) := by
+  have schedule : ctx.block.rules.gas = pragueGasSchedule := (forks_gas _ fork).1
+  have access : ctx.block.rules.access = .eip2929 := (forks_access _ fork).2
+  have warmGas : Gas.warmStorageReadCost ≤ s.machine.gasLeft := gas
+  rw [step_of_next (r := ⟨pc, ctx, s⟩) decoded]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+    ReadRow.step, ReadTarget.pop, Machine.popToAddress, ReadPrice.quote, ReadResult.finish,
+    ReadTarget.readKey, Frame.State.liftRead, Frame.State.readView, NextOp.size, access,
+    warm, schedule, Machine.pop, stack, Frame.State.withMachine, Machine.chargeGas,
+    safeSub, Machine.push, room, Step.ofHalt, Bool.not_true, Bool.false_eq_true,
+    pragueGasSchedule, Nat.add_zero, warmGas, ↓reduceIte]
+  rfl
+
 /-- Read the subscriber's code-size word at the notification's deployed account check. -/
 private theorem notifyCodeSizeStep {ctx : CallContext} {s : Frame.State}
     {callee : U256} {S : List U256}
@@ -20,26 +42,17 @@ private theorem notifyCodeSizeStep {ctx : CallContext} {s : Frame.State}
       t.machine.gasLeft = s.machine.gasLeft - charge ∧ t.world = s.world := by
   have schedule : ctx.block.rules.gas = pragueGasSchedule := (forks_gas _ fork).1
   have access : ctx.block.rules.access = .eip2929 := (forks_access _ fork).2
-  have warmGas : Gas.warmStorageReadCost ≤ s.machine.gasLeft := by
-    change 100 ≤ _
-    omega
   have decoded : NextOp.At ctx.code 0x334d (.plain .extcodesize) :=
     dec_plain hc (nextAt_trie (by decide +kernel))
-  rw [step_of_next (r := ⟨0x334d, ctx, s⟩) decoded]
   let stk := (s.world.state.get callee.toAddress).code.size.toU256 :: S
   by_cases warm : callee.toAddress ∈ s.accessedAddresses
   · let t := (wordPost s stk 100).recordAccountRead ctx.block.rules callee.toAddress
-    refine ⟨t, 100, .inl rfl, ?_, rfl, rfl, rfl, rfl⟩
-    simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
-      ReadRow.step, ReadTarget.pop, Machine.popToAddress, ReadPrice.quote, ReadResult.finish,
-      ReadTarget.readKey, Frame.State.liftRead, Frame.State.readView, NextOp.size, access,
-      warm, schedule, Machine.pop, stack, Frame.State.withMachine, Machine.chargeGas,
-      safeSub, Machine.push, room, Step.ofHalt, Bool.not_true, Bool.false_eq_true,
-      pragueGasSchedule, Nat.add_zero, warmGas, ↓reduceIte]
-    rfl
+    exact ⟨t, 100, .inl rfl, positionCodeSizeWarmStep decoded fork stack room (by omega) warm,
+      rfl, rfl, rfl, rfl⟩
   · let t := Frame.State.recordAccountRead ctx.block.rules callee.toAddress
       ((wordPost s stk 2600).addAccessedAddress callee.toAddress)
     refine ⟨t, 2600, .inr rfl, ?_, rfl, rfl, rfl, rfl⟩
+    rw [step_of_next (r := ⟨0x334d, ctx, s⟩) decoded]
     simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
       ReadRow.step, ReadTarget.pop, Machine.popToAddress, ReadPrice.quote, ReadResult.finish,
       ReadTarget.readKey, Frame.State.liftRead, Frame.State.readView, NextOp.size, access,

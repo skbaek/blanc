@@ -1599,4 +1599,105 @@ theorem currencyDelta_reply32 {ctx : CallContext} {child : Frame} {resumed : Fra
     (by omega) (by simp only [List.length_cons]; omega) (spent := 166) rfl fun _ allocated => ?_
   exact currencyDelta_replyDecode hc allocated covered readBack words (by omega) (by omega)
 
+/-- A successful PoolManager take copies no bytes into its zero-capacity
+output window. The callback allocates zero bytes and jumps to its
+supplied continuation, preserving the free pointer. -/
+theorem takePair_takeReply {ctx : CallContext} {child : Frame} {resumed : Frame.State}
+    {W : World} {ret : U256} {S : List U256} {q gasReturned : Nat} {output : Bytes}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (checkpoint : child.checkpoint.stack = q.toU256 :: ret :: S)
+    (size : child.checkpoint.memory.size = 992)
+    (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
+    (returned : resumeCaller ctx.block.rules child ⟨.call q 0, false⟩
+      (.ok (.success output gasReturned meter W sub trail)) = .ok resumed)
+    (dest : jumpdestOk code ret.toNat = true)
+    (gas : 162 ≤ child.checkpoint.gasLeft + gasReturned) (room : S.length + 9 < 1024) :
+    let m := child.checkpoint.memory.write 0x40 q.toU256.toBytes
+    Reach ⟨0x3f52, ctx, resumed⟩ fun r => r.pc = ret.toNat ∧ r.context = ctx ∧
+      m.size = 992 ∧ m.wordAt 0x40 = q.toU256 ∧
+      Sh W r.state S m (child.checkpoint.gasLeft + gasReturned) 162 := by
+  let pending : Pending := ⟨.call q 0, false⟩
+  let reply : Frame.Result := .success output gasReturned meter W sub trail
+  let saved := child.checkpoint
+  let G := saved.gasLeft + gasReturned
+  let after := resumedState ctx.block.rules pending saved reply
+  have noStateGas : ctx.block.rules.stateGas = none := (forks_gas _ fork).2
+  have fits : saved.machine.stack.length < 1024 := by
+    change saved.stack.length < 1024
+    rw [checkpoint]
+    simp only [List.length_cons]
+    omega
+  have resumeEq := resume_success ctx.block.rules pending saved output gasReturned meter W sub trail
+    fits (by rw [noStateGas]; intro impossible; cases impossible)
+  have checked : resumeCaller ctx.block.rules child pending (.ok reply) = .ok after := by
+    simp only [resumeCaller, show resume ctx.block.rules pending child.checkpoint reply = _ from resumeEq]
+    rfl
+  have same : resumed = after := Except.ok.inj (returned.symm.trans checked)
+  subst resumed
+  have initial : Sh W after (1 :: q.toU256 :: ret :: S) saved.memory G 0 := by
+    dsimp only [after, resumedState, returnedMachine, absorbMeters]
+    rw [noStateGas]
+    refine ⟨?_, rfl, ?_, Nat.zero_le _, rfl⟩
+    · change 1 :: saved.stack = _
+      rw [checkpoint]
+    · change saved.gasLeft + gasReturned = saved.gasLeft + gasReturned - 0
+      rw [Nat.sub_zero]
+  have advance : q.toU256 + U256.and (0 + 0x1f)
+      0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0 = q.toU256 := by
+    rcases pointer with rfl | rfl | rfl | rfl <;> decide +kernel
+  have noWrap : ¬ q.toU256 < q.toU256 := by
+    rcases pointer with rfl | rfl | rfl | rfl <;> decide +kernel
+  have belowLimit : ¬ q.toU256 > (0xffffffffffffffff : U256) := by
+    rcases pointer with rfl | rfl | rfl | rfl <;> decide +kernel
+  have newSize : (saved.memory.write 0x40 q.toU256.toBytes).size = 992 :=
+    (size_mstore size (by decide) 0x40 q.toU256).trans (by decide)
+  have enough : 162 ≤ G := gas
+  have push0 := (forks_opcodes _ fork).1
+  refine initial.dup hc (pc := 0x3f52) 0 (v := 1) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 3 rfl fun _ h3 => ?_
+  refine h3.un hc (pc := 0x3f53) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0 (by decide +kernel) 6 rfl fun _ h6 => ?_
+  refine h6.push hc (pc := 0x3f54) [0x13, 0xc9] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega) 0x13c9 9 rfl rfl fun _ h9 => ?_
+  refine h9.jumpi_fall hc (pc := 0x3f57) (jumpAt_trie (by decide +kernel))
+    (by omega) 19 rfl fun _ h19 => ?_
+  refine h19.push hc (pc := 0x3f58) [0x3f, 0x5e] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega) 0x3f5e 22 rfl rfl fun _ h22 => ?_
+  refine h22.jumpi_taken hc (pc := 0x3f5b) (jumpAt_trie (by decide +kernel)) (by decide)
+    (by decide +kernel) (by omega) 0x3f5e 32 rfl rfl fun _ h32 => ?_
+  refine h32.jumpdest hc (pc := 0x3f5e) (jumpAt_trie (by decide +kernel))
+    (by omega) 33 rfl fun _ h33 => ?_
+  refine h33.dup hc (pc := 0x3f5f) 0 (v := q.toU256) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 36 rfl fun _ h36 => ?_
+  refine h36.push hc (pc := 0x3f60) [0x3f, 0x6a] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega) 0x3f6a 39 rfl rfl fun _ h39 => ?_
+  refine h39.push0 hc (pc := 0x3f63) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons]; omega) 41 rfl fun _ h41 => ?_
+  refine h41.dup hc (pc := 0x3f64) 0 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 44 rfl fun _ h44 => ?_
+  refine h44.swap hc (pc := 0x3f65) 3 (S' := q.toU256 :: 0 :: 0x3f6a :: q.toU256 :: 0 :: ret :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) 47 rfl fun _ h47 => ?_
+  refine h47.push hc (pc := 0x3f66) [0x06, 0xae] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega) 0x6ae 50 rfl rfl fun _ h50 => ?_
+  refine h50.jump hc (pc := 0x3f69) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x6ae 58 rfl rfl fun _ h58 => ?_
+  refine callbackAllocate hc h58 advance noWrap belowLimit (by decide +kernel) size
+    (by omega) (by simp only [List.length_cons]; omega) (spent := 131) rfl fun _ h131 => ?_
+  refine h131.jumpdest hc (pc := 0x3f6a) (jumpAt_trie (by decide +kernel))
+    (by omega) 132 rfl fun _ h132 => ?_
+  refine h132.dup hc (pc := 0x3f6b) 0 (v := q.toU256) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 135 rfl fun _ h135 => ?_
+  refine h135.bin hc (pc := 0x3f6c) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0 (U256.sub_self _) 138 rfl fun _ h138 => ?_
+  refine h138.bin hc (pc := 0x3f6d) (op := .slt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0 (by decide +kernel) 141 rfl fun _ h141 => ?_
+  refine h141.push hc (pc := 0x3f6e) [0x02, 0xa6] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega) 0x2a6 144 rfl rfl fun _ h144 => ?_
+  refine h144.jumpi_fall hc (pc := 0x3f71) (jumpAt_trie (by decide +kernel))
+    (by omega) 154 rfl fun _ h154 => ?_
+  refine h154.jump hc (pc := 0x3f72) (jumpAt_trie (by decide +kernel)) dest
+    (by omega) ret.toNat 162 rfl rfl fun _ ready => ?_
+  exact Reach.here ⟨rfl, rfl, newSize, wordAt_mstore _ _ _, ready⟩
+
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback
