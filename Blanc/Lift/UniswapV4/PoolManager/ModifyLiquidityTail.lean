@@ -350,3 +350,356 @@ theorem liquidityAfterSkip_toFinish {F m nd : Frame.Run.Node} {G : Prop} {ctx : 
   exact liquidityTail_toFinish finish (cont mid he) cx st' mem w k
 
 end Blanc.Lift.UniswapV4.PoolManager
+
+namespace Blanc.Lift.UniswapV4.PoolManager.GasModify
+
+open Jaune Blanc.Lift
+open Blanc.Lift.UniswapV4.PoolManager.GasUnlock (nextAt_trie jumpAt_trie)
+
+variable {ctx : CallContext} {P : Frame.Running → Prop} {W : World}
+
+/-- Skip the after-removal hook and return the caller delta and a zero hook delta. -/
+theorem after_removal_skip_forward {s : Frame.State} {m : Memory} {G c : Nat}
+    {rawHooks delta fees off len : U256}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s [rawHooks.and mask160W, 0xa0, 0x140, delta, fees, off, len, 0x184e,
+      0x1860, fees, 0xa0, 0x40, 0x5a6bcfda] m G c)
+    (paid : m.size = 896)
+    (other : ctx.caller.toU256 ≠ rawHooks.and mask160W)
+    (nonpositive : (m.wordAt 0x180).toInt ≤ 0)
+    (disabled : (rawHooks.and mask160W).and 0x100 = 0)
+    (gas : c + 155 ≤ G)
+    (k : ∀ t, Sh W t [0, delta, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda] m G (c + 155) →
+      Reach ⟨0x184e, ctx, t⟩ P) :
+    Reach ⟨0x385b, ctx, s⟩ P := by
+  let hooks := rawHooks.and mask160W
+  let d := m.wordAt 0x180
+  have push0 := (forks_opcodes _ fork).1
+  have hookAgain : hooks.and mask160W = hooks := mask160_twice rawHooks
+  have callerFlag : U256.eqCheck ctx.caller.toU256 hooks = 0 := U256.eqCheck_eq_zero_iff.mpr other
+  have removalFlag : U256.sgtCheck d 0 = 0 := by
+    apply U256.sgtCheck_eq_zero_iff.mpr
+    change ¬ 0 < d.toInt
+    exact Int.not_lt.mpr nonpositive
+  have load : Bytes.toU256 (Array.sliceD m.data (U256.toNat 0x180) 32 0) = d := by
+    change Bytes.toU256 (Array.sliceD m.data 0x180 32 0) = m.wordAt 0x180
+    rw [← read_fst] <;> rfl
+  refine h.jumpdest hc (pc := 0x385b) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.swap hc 3 (pc := 0x385c)
+    (S' := [fees, 0xa0, 0x140, delta, hooks, off, len, 0x184e, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.swap hc 5 (pc := 0x385d)
+    (S' := [len, 0xa0, 0x140, delta, hooks, off, fees, 0x184e, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.swap hc 0 (pc := 0x385e)
+    (S' := [0xa0, len, 0x140, delta, hooks, off, fees, 0x184e, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.swap hc 1 (pc := 0x385f)
+    (S' := [0x140, len, 0xa0, delta, hooks, off, fees, 0x184e, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 13) (by omega) fun _ h13 => ?_
+  refine h13.swap hc 2 (pc := 0x3860)
+    (S' := [delta, len, 0xa0, 0x140, hooks, off, fees, 0x184e, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 16) (by omega) fun _ h16 => ?_
+  refine h16.swap hc 6 (pc := 0x3861)
+    (S' := [0x184e, len, 0xa0, 0x140, hooks, off, fees, delta, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 19) (by omega) fun _ h19 => ?_
+  refine h19.swap hc 4 (pc := 0x3862)
+    (S' := [off, len, 0xa0, 0x140, hooks, 0x184e, fees, delta, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 22) (by omega) fun _ h22 => ?_
+  refine h22.push0 hc (pc := 0x3863) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by change 13 < 1024; decide)
+    (c + 24) (by omega) fun _ h24 => ?_
+  refine h24.swap hc 6 (pc := 0x3864)
+    (S' := [fees, off, len, 0xa0, 0x140, hooks, 0x184e, 0, delta, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 27) (by omega) fun _ h27 => ?_
+  refine h27.push hc (pc := 0x3865)
+    [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 14 < 1024; decide) mask160W
+    (c + 30) rfl (by omega) fun _ h30 => ?_
+  refine h30.dup hc 6 (v := hooks) rfl (pc := 0x387a) (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide)
+    (c + 33) (by omega) fun _ h33 => ?_
+  refine h33.bin hc (pc := 0x387b) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 14 < 1024; decide) hooks hookAgain
+    (c + 36) (by omega) fun _ h36 => ?_
+  refine h36.caller hc (pc := 0x387c) (nextAt_trie (by decide +kernel)) (by omega) (by change 15 < 1024; decide)
+    (c + 38) (by omega) fun _ h38 => ?_
+  refine h38.bin hc (pc := 0x387d) (op := .eq) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 14 < 1024; decide) 0 callerFlag
+    (c + 41) (by omega) fun _ h41 => ?_
+  refine h41.push hc (pc := 0x387e) [0x39, 0xac] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 15 < 1024; decide) 0x39ac
+    (c + 44) rfl (by omega) fun _ h44 => ?_
+  refine h44.jumpi_fall hc (pc := 0x3881) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 54) (by omega) fun _ h54 => ?_
+  refine h54.dup hc 8 (v := delta) rfl (pc := 0x3882) (nextAt_trie (by decide +kernel))
+    (by omega) (by change 14 < 1024; decide)
+    (c + 57) (by omega) fun _ h57 => ?_
+  refine h57.push0 hc (pc := 0x3883) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by change 15 < 1024; decide)
+    (c + 59) (by omega) fun _ h59 => ?_
+  refine h59.push hc (pc := 0x3884) [0x40] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 16 < 1024; decide) 0x40
+    (c + 62) rfl (by omega) fun _ h62 => ?_
+  refine h62.dup hc 7 (v := 0x140) rfl (pc := 0x3886) (nextAt_trie (by decide +kernel))
+    (by omega) (by change 17 < 1024; decide)
+    (c + 65) (by omega) fun _ h65 => ?_
+  refine h65.bin hc (pc := 0x3887) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 16 < 1024; decide) 0x180 (by decide)
+    (c + 68) (by omega) fun _ h68 => ?_
+  refine h68.mload hc (pc := 0x3888) (nextAt_trie (by decide +kernel))
+    (by
+      change memorySizeAfterAccess m.size 0x180 32 = m.size
+      rw [paid] <;> decide) (by omega) (by change 16 < 1024; decide) d load
+    (c + 71) (by omega) fun _ h71 => ?_
+  refine h71.bin hc (pc := 0x3889) (op := .sgt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) 0 removalFlag
+    (c + 74) (by omega) fun _ h74 => ?_
+  refine h74.push0 hc (pc := 0x388a) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by change 16 < 1024; decide)
+    (c + 76) (by omega) fun _ h76 => ?_
+  refine h76.bin hc (pc := 0x388b) (op := .eq) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) 1 (by decide)
+    (c + 79) (by omega) fun _ h79 => ?_
+  refine h79.push hc (pc := 0x388c) [0x39, 0x3b] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 16 < 1024; decide) 0x393b
+    (c + 82) rfl (by omega) fun _ h82 => ?_
+  refine h82.jumpi_taken hc (pc := 0x388f) (jumpAt_trie (by decide +kernel)) (by decide)
+    (by decide +kernel) (by omega) 0x393b
+    (c + 92) rfl (by omega) fun _ h92 => ?_
+  refine h92.jumpdest hc (pc := 0x393b) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 93) (by omega) fun _ h93 => ?_
+  refine h93.swap hc 5 (pc := 0x393c)
+    (S' := [hooks, fees, off, len, 0xa0, 0x140, delta, 0x184e, 0, delta, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 96) (by omega) fun _ h96 => ?_
+  refine h96.swap hc 4 (pc := 0x393d)
+    (S' := [0x140, fees, off, len, 0xa0, hooks, delta, 0x184e, 0, delta, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 99) (by omega) fun _ h99 => ?_
+  refine h99.swap hc 3 (pc := 0x393e)
+    (S' := [0xa0, fees, off, len, 0x140, hooks, delta, 0x184e, 0, delta, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 102) (by omega) fun _ h102 => ?_
+  refine h102.swap hc 2 (pc := 0x393f)
+    (S' := [len, fees, off, 0xa0, 0x140, hooks, delta, 0x184e, 0, delta, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 105) (by omega) fun _ h105 => ?_
+  refine h105.swap hc 1 (pc := 0x3940)
+    (S' := [off, fees, len, 0xa0, 0x140, hooks, delta, 0x184e, 0, delta, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 108) (by omega) fun _ h108 => ?_
+  refine h108.swap hc 0 (pc := 0x3941)
+    (S' := [fees, off, len, 0xa0, 0x140, hooks, delta, 0x184e, 0, delta, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 111) (by omega) fun _ h111 => ?_
+  refine h111.push hc (pc := 0x3942) [0x01, 0x00] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 15 < 1024; decide) 0x0100
+    (c + 114) rfl (by omega) fun _ h114 => ?_
+  refine h114.dup hc 6 (v := hooks) rfl (pc := 0x3945) (nextAt_trie (by decide +kernel))
+    (by omega) (by change 16 < 1024; decide)
+    (c + 117) (by omega) fun _ h117 => ?_
+  refine h117.bin hc (pc := 0x3946) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) 0 disabled
+    (c + 120) (by omega) fun _ h120 => ?_
+  refine h120.push hc (pc := 0x3947) [0x39, 0x53] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 16 < 1024; decide) 0x3953
+    (c + 123) rfl (by omega) fun _ h123 => ?_
+  refine h123.jumpi_fall hc (pc := 0x394a) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 133) (by omega) fun _ h133 => ?_
+  refine h133.pop hc (pc := 0x394b) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 135) (by omega) fun _ h135 => ?_
+  refine h135.pop hc (pc := 0x394c) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 137) (by omega) fun _ h137 => ?_
+  refine h137.pop hc (pc := 0x394d) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 139) (by omega) fun _ h139 => ?_
+  refine h139.pop hc (pc := 0x394e) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 141) (by omega) fun _ h141 => ?_
+  refine h141.pop hc (pc := 0x394f) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 143) (by omega) fun _ h143 => ?_
+  refine h143.pop hc (pc := 0x3950) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 145) (by omega) fun _ h145 => ?_
+  refine h145.pop hc (pc := 0x3951) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 147) (by omega) fun _ h147 => ?_
+  exact h147.jump hc (pc := 0x3952) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x184e
+    (c + 155) rfl (by omega) k
+
+/-- A zero hook delta skips the hook posting and enters the caller posting wrapper. -/
+theorem after_skip_caller_post_forward {s : Frame.State} {m : Memory} {G c : Nat}
+    {delta fees : U256}
+    (hc : ctx.code = code)
+    (h : Sh W s [0, delta, 0x1860, fees, 0xa0, 0x40, 0x5a6bcfda] m G c)
+    (gas : c + 48 ≤ G)
+    (k : ∀ t, Sh W t [0xa0, delta, ctx.caller.toU256, 0x1860, fees, delta, 0x40,
+      0x5a6bcfda] m G (c + 48) → Reach ⟨0x3652, ctx, t⟩ P) :
+    Reach ⟨0x184e, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x184e) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.dup hc 0 (v := 0) rfl (pc := 0x184f) (nextAt_trie (by decide +kernel))
+    (by omega) (by change 7 < 1024; decide)
+    (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.swap hc 4 (pc := 0x1850)
+    (S' := [0xa0, 0, delta, 0x1860, fees, 0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.swap hc 1 (pc := 0x1851)
+    (S' := [delta, 0, 0xa0, 0x1860, fees, 0, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.swap hc 4 (pc := 0x1852)
+    (S' := [0, 0, 0xa0, 0x1860, fees, delta, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 13) (by omega) fun _ h13 => ?_
+  refine h13.push hc (pc := 0x1853) [0x18, 0x6c] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 8 < 1024; decide) 0x186c
+    (c + 16) rfl (by omega) fun _ h16 => ?_
+  refine h16.jumpi_fall hc (pc := 0x1856) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 26) (by omega) fun _ h26 => ?_
+  refine h26.jumpdest hc (pc := 0x1857) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 27) (by omega) fun _ h27 => ?_
+  refine h27.pop hc (pc := 0x1858) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 29) (by omega) fun _ h29 => ?_
+  refine h29.dup hc 3 (v := delta) rfl (pc := 0x1859) (nextAt_trie (by decide +kernel))
+    (by omega) (by change 6 < 1024; decide)
+    (c + 32) (by omega) fun _ h32 => ?_
+  refine h32.caller hc (pc := 0x185a) (nextAt_trie (by decide +kernel)) (by omega) (by change 7 < 1024; decide)
+    (c + 34) (by omega) fun _ h34 => ?_
+  refine h34.swap hc 1 (pc := 0x185b)
+    (S' := [0xa0, delta, ctx.caller.toU256, 0x1860, fees, delta, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 37) (by omega) fun _ h37 => ?_
+  refine h37.push hc (pc := 0x185c) [0x36, 0x52] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 8 < 1024; decide) 0x3652
+    (c + 40) rfl (by omega) fun _ h40 => ?_
+  exact h40.jump hc (pc := 0x185f) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x3652
+    (c + 48) rfl (by omega) k
+
+/-- From the ordinary no-after-removal-hook entry through the caller posting dispatch. -/
+theorem after_removal_skip_to_post {s : Frame.State} {m : Memory} {G c : Nat}
+    {rawHooks delta fees off len : U256}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s [rawHooks.and mask160W, 0xa0, 0x140, delta, fees, off, len, 0x184e,
+      0x1860, fees, 0xa0, 0x40, 0x5a6bcfda] m G c)
+    (paid : m.size = 896)
+    (other : ctx.caller.toU256 ≠ rawHooks.and mask160W)
+    (nonpositive : (m.wordAt 0x180).toInt ≤ 0)
+    (disabled : (rawHooks.and mask160W).and 0x100 = 0)
+    (gas : c + 203 ≤ G)
+    (k : ∀ t, Sh W t [0xa0, delta, ctx.caller.toU256, 0x1860, fees, delta, 0x40,
+      0x5a6bcfda] m G (c + 203) → Reach ⟨0x3652, ctx, t⟩ P) :
+    Reach ⟨0x385b, ctx, s⟩ P := by
+  refine after_removal_skip_forward hc fork h paid other nonpositive disabled (by omega) fun _ skipped => ?_
+  refine after_skip_caller_post_forward hc skipped (by omega) fun t posted => ?_
+  exact k t (posted.regas (G' := G) (c' := c + 203) (by omega) (by omega))
+
+/-- Read currency0 and open the first caller-accounting leg with the high signed delta lane. -/
+theorem callerDelta_first {s : Frame.State} {m : Memory} {G c : Nat} {delta fees target : U256}
+    (R : Req ctx)
+    (h : Sh W s [0xa0, delta, target, 0x1860, fees, delta, 0x40, 0x5a6bcfda] m G c)
+    (paid : m.size = 896) (gas : c + 60 ≤ G)
+    (k : ∀ t, Sh W t [(m.wordAt 0xa0).and mask160W, delta.arithmeticShiftRight 128, target, 0x3681,
+        0xa0, 0x20, mask160W, delta, target, 0x31a1, 0x1860, fees, delta, 0x40, 0x5a6bcfda]
+      m G (c + 60) → Reach ⟨0x30f0, ctx, t⟩ P) :
+    Reach ⟨0x3652, ctx, s⟩ P := by
+  let currency0 := m.wordAt 0xa0
+  let high := delta.arithmeticShiftRight 128
+  refine h.jumpdest R.code (pc := 0x3652) (jumpAt_trie (by decide +kernel)) (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.swap R.code (pc := 0x3653) 0 (S' := [delta, 0xa0, target, 0x1860, fees, delta, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.push R.code (pc := 0x3654) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 8 < 1024; decide) mask160W
+    (c + 7) rfl (by omega) fun _ h7 => ?_
+  refine h7.push R.code (pc := 0x3669) [0x20] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 9 < 1024; decide) 0x20
+    (c + 10) rfl (by omega) fun _ h10 => ?_
+  refine h10.push R.code (pc := 0x366b) [0x31, 0xa1] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 10 < 1024; decide) 0x31a1
+    (c + 13) rfl (by omega) fun _ h13 => ?_
+  refine h13.swap R.code (pc := 0x366e) 4 (S' := [target, 0x20, mask160W, delta, 0xa0, 0x31a1, 0x1860, fees, delta, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 16) (by omega) fun _ h16 => ?_
+  refine h16.swap R.code (pc := 0x366f) 3 (S' := [0xa0, 0x20, mask160W, delta, target, 0x31a1, 0x1860, fees, delta, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 19) (by omega) fun _ h19 => ?_
+  refine h19.push R.code (pc := 0x3670) [0x36, 0x81] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 11 < 1024; decide) 0x3681
+    (c + 22) rfl (by omega) fun _ h22 => ?_
+  refine h22.dup R.code (pc := 0x3673) 5 (v := target) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (by change 12 < 1024; decide) (c + 25) (by omega) fun _ h25 => ?_
+  refine h25.dup R.code (pc := 0x3674) 4 (v := mask160W) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (by change 13 < 1024; decide) (c + 28) (by omega) fun _ h28 => ?_
+  refine h28.dup R.code (pc := 0x3675) 3 (v := 0xa0) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (by change 14 < 1024; decide) (c + 31) (by omega) fun _ h31 => ?_
+  refine h31.mload R.code (pc := 0x3676) (nextAt_trie (by decide +kernel)) (by rw [paid]; decide)
+    (by omega) (by change 14 < 1024; decide) currency0 rfl (c + 34) (by omega) fun _ h34 => ?_
+  refine h34.bin R.code (pc := 0x3677) (op := .and) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (by change 13 < 1024; decide) (currency0.and mask160W) rfl (c + 37) (by omega) fun _ h37 => ?_
+  refine h37.dup R.code (pc := 0x3678) 6 (v := delta) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (by change 14 < 1024; decide) (c + 40) (by omega) fun _ h40 => ?_
+  refine h40.push R.code (pc := 0x3679) [0x80] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 15 < 1024; decide) 0x80
+    (c + 43) rfl (by omega) fun _ h43 => ?_
+  refine h43.sar R.code (pc := 0x367b) (nextAt_trie (by decide +kernel)) (forks_opcodes _ R.fork).2
+    (by omega) (by change 14 < 1024; decide) high rfl (c + 46) (by omega) fun _ h46 => ?_
+  refine h46.swap R.code (pc := 0x367c) 0 (S' := [(currency0.and mask160W), high, target, 0x3681, 0xa0, 0x20, mask160W, delta, target, 0x31a1, 0x1860, fees, delta, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 49) (by omega) fun _ h49 => ?_
+  refine h49.push R.code (pc := 0x367d) [0x30, 0xf0] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 15 < 1024; decide) 0x30f0
+    (c + 52) rfl (by omega) fun _ h52 => ?_
+  exact h52.jump R.code (pc := 0x3680) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x30f0 (c + 60) rfl (by omega) k
+
+/-- Read currency1 in the first leg's continuation and open the low signed delta leg. -/
+theorem callerDelta_second {s : Frame.State} {m : Memory} {G c : Nat} {delta fees target : U256}
+    (R : Req ctx)
+    (h : Sh W s [0xa0, 0x20, mask160W, delta, target, 0x31a1, 0x1860, fees, delta, 0x40, 0x5a6bcfda]
+      m G c)
+    (paid : m.size = 896) (gas : c + 35 ≤ G)
+    (k : ∀ t, Sh W t [(m.wordAt 0xc0).and mask160W, U256.signextend 0xf delta, target, 0x31a1,
+        0x1860, fees, delta, 0x40, 0x5a6bcfda] m G (c + 35) → Reach ⟨0x30f0, ctx, t⟩ P) :
+    Reach ⟨0x3681, ctx, s⟩ P := by
+  let currency1 := m.wordAt 0xc0
+  let low := U256.signextend 0xf delta
+  refine h.jumpdest R.code (pc := 0x3681) (jumpAt_trie (by decide +kernel)) (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.bin R.code (pc := 0x3682) (op := .add) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (by change 9 < 1024; decide) 0xc0 rfl (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.mload R.code (pc := 0x3683) (nextAt_trie (by decide +kernel)) (by rw [paid]; decide)
+    (by omega) (by change 9 < 1024; decide) currency1 rfl (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.bin R.code (pc := 0x3684) (op := .and) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (by change 8 < 1024; decide) (currency1.and mask160W) rfl (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.swap R.code (pc := 0x3685) 0 (S' := [delta, (currency1.and mask160W), target, 0x31a1, 0x1860, fees, delta, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 13) (by omega) fun _ h13 => ?_
+  refine h13.push R.code (pc := 0x3686) [0x0f] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 9 < 1024; decide) 0xf
+    (c + 16) rfl (by omega) fun _ h16 => ?_
+  refine h16.binLow R.code (pc := 0x3688) (op := .signextend) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (by change 8 < 1024; decide) low rfl (c + 21) (by omega) fun _ h21 => ?_
+  refine h21.swap R.code (pc := 0x3689) 0 (S' := [(currency1.and mask160W), low, target, 0x31a1, 0x1860, fees, delta, 0x40, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 24) (by omega) fun _ h24 => ?_
+  refine h24.push R.code (pc := 0x368a) [0x30, 0xf0] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 9 < 1024; decide) 0x30f0
+    (c + 27) rfl (by omega) fun _ h27 => ?_
+  exact h27.jump R.code (pc := 0x368d) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x30f0 (c + 35) rfl (by omega) k
+
+/-- The second accounting leg returns through the shared jump thunk to the ABI encoder. -/
+theorem callerDelta_toReturn {s : Frame.State} {m : Memory} {G c : Nat} {delta fees : U256}
+    (R : Req ctx) (h : Sh W s [0x1860, fees, delta, 0x40, 0x5a6bcfda] m G c)
+    (gas : c + 9 ≤ G)
+    (k : ∀ t, Sh W t [fees, delta, 0x40, 0x5a6bcfda] m G (c + 9) → Reach ⟨0x1860, ctx, t⟩ P) :
+    Reach ⟨0x31a1, ctx, s⟩ P := by
+  refine h.jumpdest R.code (pc := 0x31a1) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) (by omega) fun _ h1 => ?_
+  exact h1.jump R.code (pc := 0x31a2) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x1860 (c + 9) rfl (by omega) k
+
+end Blanc.Lift.UniswapV4.PoolManager.GasModify

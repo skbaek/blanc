@@ -5712,7 +5712,7 @@ every shared module with its own summary and the branches that cite it.
   accessed set, every access priced cold (`Sh.sload` counts `2100`, `Sh.sstore` its worst case
   `22100`, and the continuation gets a start figure `G' ≥ G` that absorbs what the step charged
   less); `Sh.keccak` (`twoWords_window` for a mapping slot), `Sh.address`, `Sh.binLow`,
-  `Sh.tern` (three-operand word rows),
+  `Sh.tern` (three-operand word rows), `Sh.log_paid` (log emission from paid memory),
   `Sh.regas`, `Sh.shrv`, `Sh.sar`, `Sh.snd_eq` (the condition a `JUMPI` pops restated, for a test
   a hypothesis decides) and `Sh.world_eq`; and memory holding words that are variables (`size_mstore`, `wordAt_mstore`,
   `wordAt_mstore_ne`, `read_write_ne`, `read_prefix_of_wordAt`), in

@@ -1,3 +1,4 @@
+import Blanc.Lift.UniswapV4.PoolManager.GasModifyKit
 import Blanc.Lift.UniswapV4.PoolManager.AccountDeltaCall
 import Blanc.Lift.AbsSound
 
@@ -59,3 +60,83 @@ theorem liquidityReturn_out {nd : Frame.Run.Node} {M : Memory} {fees callerDelta
     rw [e0, e1]
 
 end Blanc.Lift.UniswapV4.PoolManager
+
+namespace Blanc.Lift.UniswapV4.PoolManager.GasModify
+
+open Jaune Blanc.Lift
+open Blanc.Lift.UniswapV4.PoolManager.GasUnlock (nextAt_trie jumpAt_trie)
+
+variable {ctx : CallContext} {P : Frame.Running → Prop} {W : World}
+
+/-- ABI encoding for the deployed two-word modification reply. -/
+def modifyReturnMemory (m : Memory) (delta fees : U256) : Memory :=
+  (m.write 0x300 delta.toBytes).write 0x320 fees.toBytes
+
+private theorem modifyReturn_encode {s : Frame.State} {m : Memory} {G c : Nat}
+    {delta fees : U256} (R : Req ctx)
+    (h : Sh W s [fees, delta, 0x40, 0x5a6bcfda] m G c)
+    (paid : m.size = 896) (free : m.wordAt 0x40 = 0x300) (gas : c + 28 ≤ G)
+    (k : ∀ t, Sh W t [0x300, 0x40, 0x5a6bcfda] (modifyReturnMemory m delta fees) G (c + 28) →
+      Reach ⟨0x186b, ctx, t⟩ P) :
+    Reach ⟨0x1860, ctx, s⟩ P := by
+  let m1 := m.write 0x300 delta.toBytes
+  have firstPaid : m1.size = 896 := (size_mstore paid (by decide) 0x300 delta).trans (by decide)
+  refine h.jumpdest R.code (pc := 0x1860) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.dup R.code (pc := 0x1861) 2 (v := 0x40) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 4 < 1024; decide) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.mload R.code (pc := 0x1862) (nextAt_trie (by decide +kernel)) (by rw [paid]; decide)
+    (by omega) (by change 4 < 1024; decide) 0x300 (show m.wordAt 0x40 = _ from free)
+    (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.swap R.code (pc := 0x1863) 1 (S' := [delta, fees, 0x300, 0x40, 0x5a6bcfda])
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.dup R.code (pc := 0x1864) 2 (v := 0x300) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 5 < 1024; decide) (c + 13) (by omega) fun _ h13 => ?_
+  refine h13.mstore R.code (pc := 0x1865) (k := 3) (nextAt_trie (by decide +kernel)) (by rw [paid]; decide)
+    (by omega) (c + 16) (by omega) fun _ h16 => ?_
+  refine h16.push R.code (pc := 0x1866) [0x20] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 4 < 1024; decide) 0x20 (c + 19) rfl (by omega) fun _ h19 => ?_
+  refine h19.dup R.code (pc := 0x1868) 2 (v := 0x300) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 5 < 1024; decide) (c + 22) (by omega) fun _ h22 => ?_
+  refine h22.bin R.code (pc := 0x1869) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 4 < 1024; decide) 0x320 rfl (c + 25) (by omega) fun _ h25 => ?_
+  change Sh W _ [0x320, fees, 0x300, 0x40, 0x5a6bcfda] m1 G (c + 25) at h25
+  exact h25.mstore R.code (pc := 0x186a) (k := 3) (nextAt_trie (by decide +kernel))
+    (by rw [firstPaid]; decide) (by omega) (c + 28) (by omega) k
+
+/-- The deployed modification reaches a successful RETURN with the two exact output words
+after its caller postings. The return keeps the world supplied at entry. -/
+theorem modifyReturn_finish {s : Frame.State} {m : Memory} {G c : Nat}
+    {delta fees : U256} (R : Req ctx)
+    (h : Sh W s [fees, delta, 0x40, 0x5a6bcfda] m G c)
+    (paid : m.size = 896) (free : m.wordAt 0x40 = 0x300) (gas : c + 28 ≤ G) :
+    ∃ out, Nonempty (Frame.Run ⟨0x1860, ctx, s⟩ (.exit (.ok (.finished (delta.toBytes ++ fees.toBytes) out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = G - (c + 28) := by
+  let encoded := modifyReturnMemory m delta fees
+  have path : Reach ⟨0x1860, ctx, s⟩ (fun t => t.pc = 0x186b ∧ t.context = ctx ∧
+      Sh W t.state [0x300, 0x40, 0x5a6bcfda] encoded G (c + 28)) :=
+    modifyReturn_encode R h paid free gas fun _ ready => Reach.here ⟨rfl, rfl, ready⟩
+  obtain ⟨⟨pc, actual, state⟩, ⟨run⟩, atReturn, sameContext, ready⟩ := path
+  change pc = 0x186b at atReturn
+  change actual = ctx at sameContext
+  subst pc
+  subst actual
+  have decoded : HaltOp.At ctx.code 0x186b .return_ := by
+    rw [HaltOp.At, R.code, ← getOpT_eq codeTrie]
+    rfl
+  let m1 := m.write 0x300 delta.toBytes
+  have firstPaid : m1.size = 896 := (size_mstore paid (by decide) 0x300 delta).trans (by decide)
+  have finalPaid : encoded.size = 896 := (size_mstore firstPaid (by decide) 0x320 fees).trans (by decide)
+  have inside : memorySizeAfterAccess encoded.size 0x300 64 = encoded.size := by
+    rw [finalPaid]
+    decide
+  have firstWord : encoded.wordAt 0x300 = delta :=
+    (wordAt_mstore_ne m1 0x300 0x320 fees (by decide)).trans (wordAt_mstore m 0x300 delta)
+  have secondWord : encoded.wordAt 0x320 = fees := wordAt_mstore m1 0x320 fees
+  have bytes : (encoded.read 0x300 64).1 = delta.toBytes ++ fees.toBytes := by
+    rw [show (64 : Nat) = 32 + 32 by decide, Memory.read_append,
+      Memory.read_wordAt_bytes, Memory.read_wordAt_bytes, firstWord, secondWord]
+  obtain ⟨out, ⟨tail⟩, world, left⟩ := ready.returnBytes decoded inside bytes
+  exact ⟨out, ⟨Frame.Run.append run tail⟩, world, left⟩
+
+end Blanc.Lift.UniswapV4.PoolManager.GasModify

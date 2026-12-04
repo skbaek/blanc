@@ -670,6 +670,23 @@ theorem Sh.sstore {pc : Nat} {s : Frame.State} {key v : U256} {S : List U256} {m
     omega
   · rw [hw, h.world]
 
+/-- Emit a log using an already-paid memory window and continue with the same world and memory. -/
+theorem Sh.log_paid {pc : Nat} {s : Frame.State} {i n : U256} {topics S : List U256}
+    {m : Memory} {G c cost : Nat} {count : Fin 5}
+    (h : Sh W s (i :: n :: topics ++ S) m G c) (hc : ctx.code = code)
+    (hdec : nextAt code pc (.plain (.log count)) = true) (notStatic : ctx.isStatic = false)
+    (length : topics.length = count.val) (paid : memorySizeAfterAccess m.size i.toNat n.toNat = m.size)
+    (charge : Gas.log + Gas.logData * n.toNat + Gas.logTopic * count.val = cost)
+    (gas : c + cost ≤ G) (c' : Nat) (spent : c + cost = c')
+    (k : ∀ t, Sh W t S m G c' → Reach ⟨pc + 1, ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_log_paid (r := ⟨pc, ctx, s⟩) (dec_plain hc hdec) notStatic h.stack
+    length (by dsimp only; rw [h.memory]; exact paid) charge (by dsimp only; rw [h.gas]; omega))
+    (k _ ⟨rfl, h.memory, by
+      change s.machine.gasLeft - cost = G - c'
+      rw [h.gas]
+      omega, by omega, h.world⟩)
+
 /-- `KECCAK256` of a range already inside the memory: the digest is handed on as its value `v`,
 the memory is unchanged, and the charge is `30` and `6` a word. -/
 theorem Sh.keccak {pc : Nat} {s : Frame.State} {i n : U256} {S : List U256} {m : Memory}

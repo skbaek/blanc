@@ -398,6 +398,64 @@ theorem Memory.extend_eq_self {m : Memory} {i n : Nat}
   simp only [Memory.extend] at h ⊢
   congr
 
+private theorem popList_prefix {m : Machine} {topics rest : List U256}
+    (stack : m.stack = topics ++ rest) :
+    m.popList topics.length = .ok (topics, { m with stack := rest }) := by
+  cases h : m.popList topics.length with
+  | error e =>
+    rcases e with ⟨err, stopped⟩
+    obtain ⟨_, short, _⟩ := InstructionStep.popList_eq_error h
+    rw [stack, List.length_append] at short
+    omega
+  | ok out =>
+    rcases out with ⟨words, next⟩
+    obtain ⟨suffix, stack', length, rfl⟩ := InstructionStep.popList_eq_ok h
+    obtain ⟨rfl, rfl⟩ := List.append_inj (stack'.symm.trans stack) length
+    rfl
+
+/-- A log from memory that has already been paid for. The emitted data and topics are exactly
+the ones supplied to the machine instruction. -/
+theorem Forward.step_log_paid {r : Frame.Running} {n : Fin 5}
+    (hdec : NextOp.At r.context.code r.pc (.plain (.log n)))
+    (notStatic : r.context.isStatic = false)
+    {i sz : U256} {topics rest : List U256} (hs : r.state.machine.stack = i :: sz :: topics ++ rest)
+    (count : topics.length = n.val)
+    (paid : memorySizeAfterAccess r.state.machine.memory.size i.toNat sz.toNat = r.state.machine.memory.size)
+    {c : Nat} (cost : Gas.log + Gas.logData * sz.toNat + Gas.logTopic * n.val = c)
+    (hg : c ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next (r.pc + 1) ((wordPost r.state rest c).addLog
+      ⟨r.context.recipient, topics, Array.sliceD r.state.machine.memory.data i.toNat sz.toNat 0⟩)) := by
+  let afterOffset := { r.state.machine with stack := sz :: topics ++ rest }
+  let afterSize := { r.state.machine with stack := topics ++ rest }
+  let afterTopics := { r.state.machine with stack := rest }
+  let charged := { afterTopics with gasLeft := r.state.machine.gasLeft - c }
+  have popOffset : r.state.machine.popToNat = .ok (i.toNat, afterOffset) := by
+    unfold Machine.popToNat Machine.pop
+    rw [hs]
+    rfl
+  have popSize : afterOffset.popToNat = .ok (sz.toNat, afterSize) := rfl
+  have popTopics : afterSize.popList n.val = .ok (topics, afterTopics) := by
+    rw [← count]
+    exact popList_prefix (m := afterSize) rfl
+  have charge : afterTopics.chargeGas (({ topics := n } : LogRow).cost afterTopics i.toNat sz.toNat) =
+      .ok charged := by
+    unfold LogRow.cost Machine.memoryExpansionCost
+    change afterTopics.chargeGas (Gas.log + Gas.logData * sz.toNat + Gas.logTopic * n.val +
+      (calculateMemoryGasCost (memorySizeAfterAccesses r.state.machine.memory.size [(i.toNat, sz.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size)) = .ok charged
+    simp only [memorySizeAfterAccesses, paid, Nat.sub_self, Nat.add_zero, cost]
+    exact InstructionStep.chargeGas_of_le hg
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, NextOp.size,
+    Frame.State.liftLog, LogRow.step, bind, Except.bind, popOffset, popSize, popTopics, charge,
+    notStatic, Bool.not_false, Except.assert, ↓reduceIte]
+  have readBack : charged.readMemory i.toNat sz.toNat =
+      (Array.sliceD r.state.machine.memory.data i.toNat sz.toNat 0, charged) := by
+    unfold Machine.readMemory Memory.read
+    rw [show charged.memory = r.state.machine.memory from rfl, Memory.extend_eq_self paid]
+  rw [readBack]
+  rfl
+
 /-- A world with one transient word of `a` written. -/
 def tstoreWorld (W : World) (a : Address) (k v : U256) : World :=
   { W with transientStorage := W.transientStorage.setStorageValue a k v }
