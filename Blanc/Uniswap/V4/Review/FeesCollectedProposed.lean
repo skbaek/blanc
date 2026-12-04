@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Review.FeeAccrualProposed
+import Blanc.Uniswap.V4.Review.Edited.CallViewOrder
 
 /-!
 # Uniswap v4: the fees a position collects (a draft for the user's review)
@@ -29,7 +30,8 @@ the growth credited in its range since its previous liquidity call, over `2^128`
 
 "Since its previous liquidity call" needs the calls in the order they took effect, which is not
 the order they started in: a swap made inside a liquidity call's before-callback takes effect
-before that liquidity call does. Section 1 puts the calls in that order.
+before that liquidity call does. Section 1 gets that order from the call view's one walk through
+what calls did, of which `everywhere` is the case where every call takes effect when it starts.
 
 ## What it does not say
 
@@ -76,37 +78,18 @@ def beforeSelOf (made : Call) : Option Nat :=
     some (if 0 < Blanc.CL.wrapI 256 (calldataWord cd 7) then selBeforeAdd else selBeforeRemove)
   else none
 
-/-- Whether a call's code first called its before-callback. -/
-def startsWithCallback (made : Call) (inside : List Item) : Bool :=
+/-- **Whether a call takes effect late**: it is one of the manager's three calls that make a
+before-callback, and its code made that callback first. Such a call reads and updates the pool
+only when the callback has returned. -/
+def takesEffectLate (made : Call) (inside : List Item) : Bool :=
   match beforeSelOf made with
   | some sel => (beforeCallback inside sel).isSome
   | none => false
 
-mutual
-
-/-- **The calls of one item, in the order they took effect.** A call takes effect when its code
-starts, except that a call which first makes its before-callback takes effect when that callback
-returns: the manager reads and updates the pool only then. Instructions are left out. -/
-def itemInEffectOrder : Item → List Item
-  | .step _ => []
-  | .call made inside after =>
-    if startsWithCallback made inside then afterFirstCall (.call made inside after) inside
-    else .call made inside after :: listInEffectOrder inside
-
-/-- The calls of a list whose first call is a before-callback, with their `owner` (the call that
-made them) placed after that callback and what it did. -/
-def afterFirstCall (owner : Item) : List Item → List Item
-  | [] => [owner]
-  | .step _ :: rest => afterFirstCall owner rest
-  | .call made inside after :: rest =>
-    itemInEffectOrder (.call made inside after) ++ owner :: listInEffectOrder rest
-
-/-- The calls of a list of items, in the order they took effect. -/
-def listInEffectOrder : List Item → List Item
-  | [] => []
-  | item :: rest => itemInEffectOrder item ++ listInEffectOrder rest
-
-end
+/-- **Everything the calls did, in the order it took effect**: the call view's walk
+(`everywhereBy`), with a call that takes effect late listed after its before-callback and what that
+callback did. With no call late, the same walk is `everywhere`, the order things started in. -/
+def inEffectOrder (items : List Item) : List Item := everywhereBy takesEffectLate items
 
 /-! ## 2. What happens to a position's fees -/
 
@@ -167,8 +150,9 @@ def feeTimeline (hist : History) (x : Pos) (side : Side) (k : Nat) :
   -- What those blocks did: their top-level calls, one block after another. Each call holds,
   -- nested inside it, what its code did.
   let topLevelCalls := blocksAfter.flatMap fun block => blockDid block
-  -- Every call, the nested ones included, in the order they took effect.
-  let callsInEffectOrder := listInEffectOrder topLevelCalls
+  -- Everything those calls did, the nested calls included, in the order it took effect.
+  -- (An instruction is neither a credit nor a collection, so it changes nothing below.)
+  let callsInEffectOrder := inEffectOrder topLevelCalls
   -- What each call is to the position's fees on this side: credits earned, or a collection.
   -- Each is an outcome, since working out a swap's credits can fail.
   let events := callsInEffectOrder.map (feeEvent x side)
