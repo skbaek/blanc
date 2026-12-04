@@ -578,4 +578,214 @@ theorem modifyChild_reply64_dispatch {ctx : CallContext} {s returnedState : Fram
   · rw [if_neg flag] at gas
     exact gas
 
+/-- The shared checked-narrowing routine at `0x592c` returns a signed
+128-bit value when sign extension leaves it unchanged. -/
+private theorem replyCheckInt128 {ctx : CallContext} {s : Frame.State} {W : World}
+    {x ret : U256} {S : List U256} {m : Memory} {G c spent : Nat} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s (x :: ret :: S) m G c)
+    (fits : U256.signextend 0xf x = x) (jumpable : jumpdestOk code ret.toNat = true)
+    (gas : c + 45 ≤ G) (room : S.length + 4 < 1024) (cost : c + 45 = spent)
+    (k : ∀ s', Sh W s' (x :: S) m G spent → Reach ⟨ret.toNat, ctx, s'⟩ P) :
+    Reach ⟨0x592c, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x592c) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) rfl fun _ h1 => ?_
+  refine h1.swap hc (pc := 0x592d) 0 (S' := ret :: x :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.dup hc (pc := 0x592e) 1 (v := x) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.push hc (pc := 0x592f) [0x0f] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0xf (c + 10) rfl (by omega) fun _ h10 => ?_
+  refine h10.binLow hc (pc := 0x5931) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    x fits (c + 15) (by omega) fun _ h15 => ?_
+  refine h15.swap hc (pc := 0x5932) 1 (S' := x :: ret :: x :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 18) (by omega) fun _ h18 => ?_
+  refine h18.dup hc (pc := 0x5933) 2 (v := x) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 21) (by omega) fun _ h21 => ?_
+  refine h21.bin hc (pc := 0x5934) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    0 (U256.sub_self x) (c + 24) (by omega) fun _ h24 => ?_
+  refine h24.push hc (pc := 0x5935) [0x50, 0x88] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x5088 (c + 27) rfl (by omega) fun _ h27 => ?_
+  refine h27.jumpi_fall hc (pc := 0x5938) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 37) (by omega) fun _ h37 => ?_
+  refine h37.jump hc (pc := 0x5939) (jumpAt_trie (by decide +kernel)) jumpable
+    (by omega) ret.toNat spent rfl (by omega) k
+
+/-- The first signed subtraction and width check leave the lower halves
+to be processed at `0x50c5`. -/
+private theorem replySubtractUpper {ctx : CallContext} {s : Frame.State} {W : World}
+    {first second : U256} {S : List U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (enabled : ctx.block.rules.opcodes.shifts = true)
+    (h : Sh W s (second :: first :: 0x435d :: S) m G c)
+    (upperFits : let diff := U256.arithmeticShiftRight first 128 - U256.arithmeticShiftRight second 128
+      U256.signextend 0xf diff = diff)
+    (gas : c + 102 ≤ G) (room : S.length + 9 < 1024)
+    (k : ∀ s', Sh W s'
+      ((U256.arithmeticShiftRight first 128 - U256.arithmeticShiftRight second 128) ::
+        first :: 0x50d3 :: second :: 0x435d :: S) m G (c + 102) → Reach ⟨0x50c5, ctx, s'⟩ P) :
+    Reach ⟨0x4a73, ctx, s⟩ P := by
+  let upper := U256.arithmeticShiftRight first 128 - U256.arithmeticShiftRight second 128
+  refine h.jumpdest hc (pc := 0x4a73) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.swap hc (pc := 0x4a74) 0 (S' := (first :: second :: 0x435d :: S)) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.push hc (pc := 0x4a75) [0x50, 0xb0] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x50b0 (c + 7) rfl (by omega) fun _ h7 => ?_
+  refine h7.jump hc (pc := 0x4a78) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x50b0 (c + 15) rfl (by omega) fun _ h15 => ?_
+  refine h15.jumpdest hc (pc := 0x50b0) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 16) (by omega) fun _ h16 => ?_
+  refine h16.push hc (pc := 0x50b1) [0x50, 0xd3] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x50d3 (c + 19) rfl (by omega) fun _ h19 => ?_
+  refine h19.swap hc (pc := 0x50b4) 0 (S' := (first :: 0x50d3 :: second :: 0x435d :: S)) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 22) (by omega) fun _ h22 => ?_
+  refine h22.push hc (pc := 0x50b5) [0x50, 0xc5] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x50c5 (c + 25) rfl (by omega) fun _ h25 => ?_
+  refine h25.dup hc (pc := 0x50b8) 3 (v := second) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 28) (by omega) fun _ h28 => ?_
+  refine h28.push hc (pc := 0x50b9) [0x80] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x80 (c + 31) rfl (by omega) fun _ h31 => ?_
+  refine h31.sar hc (pc := 0x50bb) (nextAt_trie (by decide +kernel)) enabled
+    (by omega) (by simp only [List.length_cons]; omega)
+    (U256.arithmeticShiftRight second 128) rfl (c + 34) (by omega) fun _ h34 => ?_
+  refine h34.dup hc (pc := 0x50bc) 2 (v := first) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 37) (by omega) fun _ h37 => ?_
+  refine h37.push hc (pc := 0x50bd) [0x80] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x80 (c + 40) rfl (by omega) fun _ h40 => ?_
+  refine h40.sar hc (pc := 0x50bf) (nextAt_trie (by decide +kernel)) enabled
+    (by omega) (by simp only [List.length_cons]; omega)
+    (U256.arithmeticShiftRight first 128) rfl (c + 43) (by omega) fun _ h43 => ?_
+  refine h43.bin hc (pc := 0x50c0) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    upper rfl (c + 46) (by omega) fun _ h46 => ?_
+  refine h46.push hc (pc := 0x50c1) [0x59, 0x2c] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x592c (c + 49) rfl (by omega) fun _ h49 => ?_
+  refine h49.jump hc (pc := 0x50c4) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x592c (c + 57) rfl (by omega) fun _ h57 => ?_
+  refine replyCheckInt128 (ret := 0x50c5) (spent := c + 102) hc h57 upperFits (by decide +kernel)
+    (by omega) (by simp only [List.length_cons]; omega) (by omega) k
+
+/-- On the zero-byte continuation the deployed caller subtracts the signed
+128-bit halves of the first reply word and the corresponding second word.
+When both differences fit, it returns their packed representation at
+`0x435d` after 214 gas, preserving memory and world. -/
+theorem modifyReply_subtractPacked {ctx : CallContext} {s : Frame.State} {W : World}
+    {first second : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (enabled : ctx.block.rules.opcodes.shifts = true)
+    (h : Sh W s (second :: first :: 0x435d :: S) m G c)
+    (upperFits : let diff := U256.arithmeticShiftRight first 128 - U256.arithmeticShiftRight second 128
+      U256.signextend 0xf diff = diff)
+    (lowerFits : let diff := U256.signextend 0xf first - U256.signextend 0xf second
+      U256.signextend 0xf diff = diff)
+    (gas : c + 214 ≤ G) (room : S.length + 9 < 1024) :
+    let upper := U256.arithmeticShiftRight first 128 - U256.arithmeticShiftRight second 128
+    let lower := U256.signextend 0xf first - U256.signextend 0xf second
+    Reach ⟨0x4a73, ctx, s⟩ fun r => r.pc = 0x435d ∧ r.context = ctx ∧
+      Sh W r.state (U256.or (upper <<< (128 : Nat)) (U256.and 0xffffffffffffffffffffffffffffffff lower) :: S)
+        m G (c + 214) := by
+  dsimp only
+  let upper := U256.arithmeticShiftRight first 128 - U256.arithmeticShiftRight second 128
+  let lower := U256.signextend 0xf first - U256.signextend 0xf second
+  let mask : U256 := 0xffffffffffffffffffffffffffffffff
+  refine replySubtractUpper hc enabled h upperFits (by omega) room fun _ h102 => ?_
+  refine h102.jumpdest hc (pc := 0x50c5) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 103) (by omega) fun _ h103 => ?_
+  refine h103.swap hc (pc := 0x50c6) 2 (S' := (second :: first :: 0x50d3 :: upper :: 0x435d :: S)) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 106) (by omega) fun _ h106 => ?_
+  refine h106.push hc (pc := 0x50c7) [0x0f] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0xf (c + 109) rfl (by omega) fun _ h109 => ?_
+  refine h109.binLow hc (pc := 0x50c9) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    (U256.signextend 0xf second) rfl (c + 114) (by omega) fun _ h114 => ?_
+  refine h114.swap hc (pc := 0x50ca) 0 (S' := (first :: (U256.signextend 0xf second) :: 0x50d3 :: upper :: 0x435d :: S)) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 117) (by omega) fun _ h117 => ?_
+  refine h117.push hc (pc := 0x50cb) [0x0f] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0xf (c + 120) rfl (by omega) fun _ h120 => ?_
+  refine h120.binLow hc (pc := 0x50cd) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    (U256.signextend 0xf first) rfl (c + 125) (by omega) fun _ h125 => ?_
+  refine h125.bin hc (pc := 0x50ce) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    lower rfl (c + 128) (by omega) fun _ h128 => ?_
+  refine h128.push hc (pc := 0x50cf) [0x59, 0x2c] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x592c (c + 131) rfl (by omega) fun _ h131 => ?_
+  refine h131.jump hc (pc := 0x50d2) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x592c (c + 139) rfl (by omega) fun _ h139 => ?_
+  refine replyCheckInt128 (ret := 0x50d3) (spent := c + 184) hc h139 lowerFits (by decide +kernel)
+    (by omega) (by simp only [List.length_cons]; omega) (by omega) fun _ h184 => ?_
+  refine h184.jumpdest hc (pc := 0x50d3) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 185) (by omega) fun _ h185 => ?_
+  refine h185.push hc (pc := 0x50d4) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    mask (c + 188) rfl (by omega) fun _ h188 => ?_
+  refine h188.bin hc (pc := 0x50e5) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    (U256.and mask lower) rfl (c + 191) (by omega) fun _ h191 => ?_
+  refine h191.swap hc (pc := 0x50e6) 0 (S' := (upper :: (U256.and mask lower) :: 0x435d :: S)) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 194) (by omega) fun _ h194 => ?_
+  refine h194.push hc (pc := 0x50e7) [0x80] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x80 (c + 197) rfl (by omega) fun _ h197 => ?_
+  refine h197.shl hc (pc := 0x50e9) (nextAt_trie (by decide +kernel)) enabled
+    (by omega) (by simp only [List.length_cons]; omega)
+    (upper <<< (128 : Nat)) rfl (c + 200) (by omega) fun _ h200 => ?_
+  refine h200.bin hc (pc := 0x50ea) (op := .or) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    (U256.or (upper <<< (128 : Nat)) (U256.and mask lower)) rfl (c + 203) (by omega) fun _ h203 => ?_
+  refine h203.swap hc (pc := 0x50eb) 0 (S' := (0x435d :: (U256.or (upper <<< (128 : Nat)) (U256.and mask lower)) :: S)) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 206) (by omega) fun _ h206 => ?_
+  refine h206.jump hc (pc := 0x50ec) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x435d (c + 214) rfl (by omega) fun _ h214 => ?_
+  exact Reach.here ⟨rfl, rfl, h214⟩
+
+/-- On the zero-byte branch, the deployed caller takes 543 gas from
+successful resumption through both signed-width checks to the packed
+difference at pc `0x435d`. -/
+theorem modifyChild_reply64_subtractPacked {ctx : CallContext} {s returnedState : Frame.State}
+    {beforeWorld afterWorld : World} {v : Vals} {L acc childGas : Nat} {output : Bytes}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (R : Req ctx v) (memorySize : s.memory.size = 992) (reply : output.length = 64)
+    (returned : resumeCaller ctx.block.rules (modifyChild ctx beforeWorld s v L acc)
+      ⟨.call 0x240 64, false⟩ (.ok (.success output childGas meter afterWorld sub trail)) =
+        .ok returnedState)
+    (flag : U256.and 0xff v.info = 0)
+    (upperFits :
+      let diff := U256.arithmeticShiftRight (Bytes.toU256 (output.take 32)) 128 -
+        U256.arithmeticShiftRight (Bytes.toU256 (output.drop 32)) 128
+      U256.signextend 0xf diff = diff)
+    (lowerFits :
+      let diff := U256.signextend 0xf (Bytes.toU256 (output.take 32)) -
+        U256.signextend 0xf (Bytes.toU256 (output.drop 32))
+      U256.signextend 0xf diff = diff)
+    (gas : 543 ≤ (modifyChild ctx beforeWorld s v L acc).checkpoint.gasLeft + childGas) :
+    let first := Bytes.toU256 (output.take 32)
+    let second := Bytes.toU256 (output.drop 32)
+    let upper := U256.arithmeticShiftRight first 128 - U256.arithmeticShiftRight second 128
+    let lower := U256.signextend 0xf first - U256.signextend 0xf second
+    Reach ⟨0x5792, ctx, returnedState⟩ fun r => r.pc = 0x435d ∧ r.context = ctx ∧
+      Sh afterWorld r.state
+        (U256.or (upper <<< (128 : Nat)) (U256.and 0xffffffffffffffffffffffffffffffff lower) ::
+          (callRest v).drop 6)
+        ((s.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes)
+        ((modifyChild ctx beforeWorld s v L acc).checkpoint.gasLeft + childGas) 543 := by
+  dsimp only
+  refine (modifyChild_reply64_dispatch R memorySize reply returned (by rw [if_pos flag]; omega)).trans ?_
+  rintro ⟨_, _, _⟩ ⟨rfl, zero | nonzero⟩
+  · rcases zero with ⟨_, rfl, ready⟩
+    exact modifyReply_subtractPacked (S := (callRest v).drop 6)
+      R.code (forks_opcodes _ R.fork).2 ready upperFits lowerFits gas (by change 22 < 1024; decide)
+  · exact (nonzero.1 flag).elim
+
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback
