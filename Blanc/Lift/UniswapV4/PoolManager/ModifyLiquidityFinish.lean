@@ -1,3 +1,4 @@
+import Blanc.Lift.UniswapV4.PoolManager.GasModifyHead
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityJoin
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityTail
 
@@ -132,6 +133,219 @@ theorem LiquidityJoinAtB.afterSkip_finish {F ne nf nj m : Frame.Run.Node} {pool 
     ((Memory.wordAt_eq_of_agreeOn_off J.record.memory (by decide) (by have := J.record.entry.fits; omega)).trans
       J.record.entry.free) (by have := J.record.entry.positionMemory.low; omega) J.record.entry.fits finish ahead bound skip
 
+/-! ### Above-range principal after a negative liquidity change -/
+
+open Blanc.Lift.WordBits
+open Blanc.Lift.UniswapV4.PoolManager.GasUnlock (nextAt_trie jumpAt_trie)
+
+/-- The above-range caller drops the current price and calls TickMath on the lower endpoint. -/
+private theorem principal_above_tick_entry
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {up lo sqrtP d : U256} {S : List U256} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s (up :: lo :: sqrtP :: d :: S) m G c)
+    (gas : c + 38 ≤ G) (room : S.length + 8 < 1024)
+    (k : ∀ t, Sh W t (lo :: 0x18dd :: 0x19bf :: d :: up :: 0x18ed :: 0x19c5 :: S)
+      m G (c + 38) → Reach ⟨0x4158, ctx, t⟩ P) :
+    Reach ⟨0x19a9, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x19a9) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.swap hc (pc := 0x19aa) 0 (S' := lo :: up :: sqrtP :: d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.push hc (pc := 0x19ab) [0x18, 0xed] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x18ed (c + 7) rfl (by omega) fun _ h7 => ?_
+  refine h7.swap hc (pc := 0x19ae) 2 (S' := sqrtP :: lo :: up :: 0x18ed :: d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.pop hc (pc := 0x19af) (nextAt_trie (by decide +kernel))
+    (by omega) (c + 12) (by omega) fun _ h12 => ?_
+  refine h12.swap hc (pc := 0x19b0) 2 (S' := d :: up :: 0x18ed :: lo :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 15) (by omega) fun _ h15 => ?_
+  refine h15.push hc (pc := 0x19b1) [0x19, 0xbf] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x19bf (c + 18) rfl (by omega) fun _ h18 => ?_
+  refine h18.push hc (pc := 0x19b4) [0x18, 0xdd] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x18dd (c + 21) rfl (by omega) fun _ h21 => ?_
+  refine h21.push hc (pc := 0x19b7) [0x19, 0xc5] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x19c5 (c + 24) rfl (by omega) fun _ h24 => ?_
+  refine h24.swap hc (pc := 0x19ba) 5 (S' := lo :: 0x18dd :: 0x19bf :: d :: up :: 0x18ed :: 0x19c5 :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 27) (by omega) fun _ h27 => ?_
+  refine h27.push hc (pc := 0x19bb) [0x41, 0x58] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x4158 (c + 30) rfl (by omega) fun _ h30 => ?_
+  exact h30.jump hc (pc := 0x19be) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x4158 (c + 38) rfl (by omega) k
+
+/-- Set up the second endpoint TickMath call after the first price returns. -/
+private theorem principal_second_tick_entry
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {p0 ret d up : U256} {S : List U256} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s (p0 :: ret :: d :: up :: S) m G c)
+    (gas : c + 26 ≤ G) (room : S.length + 6 < 1024)
+    (k : ∀ t, Sh W t (up :: ret :: p0 :: U256.signextend 0xf d :: S)
+      m G (c + 26) → Reach ⟨0x4158, ctx, t⟩ P) :
+    Reach ⟨0x18dd, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x18dd) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.swap hc (pc := 0x18de) 1 (S' := d :: ret :: p0 :: up :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.push hc (pc := 0x18df) [0x0f] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0xf (c + 7) rfl (by omega) fun _ h7 => ?_
+  refine h7.binLow hc (pc := 0x18e1) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (U256.signextend 0xf d) rfl
+    (c + 12) (by omega) fun _ h12 => ?_
+  refine h12.swap hc (pc := 0x18e2) 2 (S' := up :: ret :: p0 :: U256.signextend 0xf d :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 15) (by omega) fun _ h15 => ?_
+  refine h15.push hc (pc := 0x18e3) [0x41, 0x58] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x4158 (c + 18) rfl (by omega) fun _ h18 => ?_
+  exact h18.jump hc (pc := 0x18e6) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x4158 (c + 26) rfl (by omega) k
+
+/-- The upper endpoint return sets up the signed token-1 helper. -/
+private theorem principal_above_amount_entry
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {a b d ret : U256} {S : List U256} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s (b :: a :: d :: ret :: S) m G c)
+    (gas : c + 15 ≤ G) (room : S.length + 5 < 1024)
+    (k : ∀ t, Sh W t (a :: b :: d :: ret :: S) m G (c + 15) → Reach ⟨0x44ca, ctx, t⟩ P) :
+    Reach ⟨0x19bf, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x19bf) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.swap hc (pc := 0x19c0) 0 (S' := a :: b :: d :: ret :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.push hc (pc := 0x19c1) [0x44, 0xca] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x44ca (c + 7) rfl (by omega) fun _ h7 => ?_
+  exact h7.jump hc (pc := 0x19c4) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x44ca (c + 15) rfl (by omega) k
+
+/-- Deployed dispatch from an amount helper's return address to the signed cast. -/
+private theorem principal_amount_cast_entry
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {S : List U256} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s S m G c)
+    (gas : c + 12 ≤ G) (room : S.length < 1024)
+    (k : ∀ t, Sh W t S m G (c + 12) → Reach ⟨0x3785, ctx, t⟩ P) :
+    Reach ⟨0x18ed, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x18ed) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.push hc (pc := 0x18ee) [0x37, 0x85] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) room 0x3785 (c + 4) rfl (by omega) fun _ h4 => ?_
+  exact h4.jump hc (pc := 0x18f1) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x3785 (c + 12) rfl (by omega) k
+
+/-- The three principal arms use the same jump back to the fee and principal join. -/
+private theorem principal_amount_join
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {principal pid fees off len : U256} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s (principal :: amountsTail pid fees off len) m G c)
+    (gas : c + 21 ≤ G)
+    (k : ∀ t, Sh W t (0x5a6bcfda :: 0x5a6bcfda :: 0x5a6bcfda :: principal :: amountsTail pid fees off len)
+      m G (c + 21) → Reach ⟨0x179e, ctx, t⟩ P) :
+    Reach ⟨0x18f6, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x18f6) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.dup hc (pc := 0x18f7) 11 (v := 0x5a6bcfda) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 12 < 1024; decide) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.dup hc (pc := 0x18f8) 0 (v := 0x5a6bcfda) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 13 < 1024; decide) (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.dup hc (pc := 0x18f9) 0 (v := 0x5a6bcfda) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 14 < 1024; decide) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.push hc (pc := 0x18fa) [0x17, 0x9e] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 15 < 1024; decide) 0x179e (c + 13) rfl (by omega) fun _ h13 => ?_
+  exact h13.jump hc (pc := 0x18fd) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x179e (c + 21) rfl (by omega) k
+
+/-- The above-range amount occupies the low lane of the principal word. -/
+private theorem principal_above_pack
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {a pid fees off len : U256} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s (a :: amountsTail pid fees off len) m G c)
+    (gas : c + 39 ≤ G)
+    (k : ∀ t, Sh W t (0x5a6bcfda :: 0x5a6bcfda :: 0x5a6bcfda :: mask128W.and a :: amountsTail pid fees off len)
+      m G (c + 39) → Reach ⟨0x179e, ctx, t⟩ P) :
+    Reach ⟨0x19c5, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x19c5) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.push hc (pc := 0x19c6) (List.replicate 16 255) (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 12 < 1024; decide) mask128W (c + 4) rfl (by omega) fun _ h4 => ?_
+  refine h4.bin hc (pc := 0x19d7) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 11 < 1024; decide) (mask128W.and a) rfl (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.push hc (pc := 0x19d8) [0x18, 0xf6] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 12 < 1024; decide) 0x18f6 (c + 10) rfl (by omega) fun _ h10 => ?_
+  refine h10.jump hc (pc := 0x19db) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x18f6 (c + 18) rfl (by omega) fun _ h18 => ?_
+  refine principal_amount_join hc h18 (by omega) fun t ht => k t ?_
+  have charge : c + 18 + 21 = c + 39 := by omega
+  exact charge ▸ ht
+
+/-- Execute the above-range negative principal arm up to the fee-and-principal join.
+The gas premise admits both TickMath calls at their verified worst case. The
+checkpoint records the exact cost of the observed ticks and principal path. -/
+theorem principal_above_negative_forward
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {up lo sqrtP d pid fees off len pLo pUp a1 : U256} {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (up :: lo :: sqrtP :: d :: amountsTail pid fees off len) m G c)
+    (neg : d.toInt.bmod (2 ^ 128) < 0)
+    (loValid : U256.gtCheck (c164A lo) (Bytes.toU256 [13, 137, 232]) = 0)
+    (upValid : U256.gtCheck (c164A up) (Bytes.toU256 [13, 137, 232]) = 0)
+    (loPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (lo.toInt.bmod (2 ^ 24)) = some pLo.toNat)
+    (upPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (up.toInt.bmod (2 ^ 24)) = some pUp.toNat)
+    (amount : Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+      some a1.toInt)
+    (cast : Blanc.CL.toInt128 a1.toInt = some a1.toInt)
+    (gas : c + 2891 ≤ G)
+    (k : ∀ t, Sh W t
+      (0x5a6bcfda :: 0x5a6bcfda :: 0x5a6bcfda :: mask128W.and a1 :: amountsTail pid fees off len)
+      m G (c + (497 + tickMathGas lo + tickMathGas up)) → Reach ⟨0x179e, ctx, t⟩ P) :
+    Reach ⟨0x19a9, ctx, s⟩ P := by
+  let dz := U256.signextend 0xf d
+  have dSame : dz.toInt.bmod (2 ^ 128) = d.toInt.bmod (2 ^ 128) := by
+    change (U256.signextend (Bytes.toU256 [15]) d).toInt.bmod (2 ^ 128) = _
+    rw [toInt_sx15, Int.bmod_bmod]
+  have loClean := getSqrtPriceAtTick_lt loPrice
+  have upClean := getSqrtPriceAtTick_lt upPrice
+  have math : Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat pUp.toNat (dz.toInt.bmod (2 ^ 128)) =
+      some a1.toInt := by
+    rw [dSame]
+    exact amount
+  have dzNeg : dz.toInt.bmod (2 ^ 128) < 0 := by rwa [dSame]
+  have productFits := amount1_negative_product_fits_of_cast loClean upClean dzNeg math cast
+  have a1Fits : U256.signextend 0xf a1 = a1 := by
+    apply U256.toInt_inj
+    change (U256.signextend (Bytes.toU256 [15]) a1).toInt = a1.toInt
+    rw [toInt_sx15]
+    have width := (Blanc.CL.toInt128_some cast).2
+    exact bmod_eq_self (k := 128) (by decide) width.1 width.2
+  have loGas := tickMathGas_le lo
+  have upGas := tickMathGas_le up
+  refine principal_above_tick_entry hc h (by omega) (by change 19 < 1024; decide) fun _ h38 => ?_
+  refine tickMath_forward hc fork h38 loValid (by decide +kernel) (by omega)
+    (by change 24 < 1024; decide) fun _ p0 p0Price hLo => ?_
+  have loEq : p0 = pLo := U256.toNat_inj _ _ (Option.some.inj (p0Price.symm.trans loPrice))
+  subst p0
+  refine principal_second_tick_entry hc hLo (by omega) (by change 19 < 1024; decide) fun _ h26 => ?_
+  refine tickMath_forward hc fork h26 upValid (by decide +kernel) (by omega)
+    (by change 23 < 1024; decide) fun _ p1 p1Price hUp => ?_
+  have upEq : p1 = pUp := U256.toNat_inj _ _ (Option.some.inj (p1Price.symm.trans upPrice))
+  subst p1
+  refine principal_above_amount_entry hc hUp (by omega) (by change 17 < 1024; decide) fun _ h15 => ?_
+  refine amount1_negative_forward (z := dz) hc fork h15 loClean upClean dzNeg productFits
+    (by decide +kernel) (by omega) (by change 22 < 1024; decide) fun _ r rMath h322 => ?_
+  have amountEq : r = a1 := U256.toInt_inj (Option.some.inj (rMath.symm.trans math))
+  subst r
+  refine principal_amount_cast_entry hc h322 (by omega) (by change 13 < 1024; decide) fun _ h12 => ?_
+  refine GasModify.signed_cast128_forward hc h12 a1Fits (by decide +kernel) (by omega)
+    (by change 15 < 1024; decide) fun _ h45 => ?_
+  refine principal_above_pack hc h45 (by omega) fun t h39 => k t ?_
+  have exactGas : c + 38 + tickMathGas lo + 26 + tickMathGas up + 15 + 322 + 12 + 45 + 39 =
+      c + (497 + tickMathGas lo + tickMathGas up) := by omega
+  exact exactGas ▸ h39
+
 end Blanc.Lift.UniswapV4.PoolManager
 
 namespace Blanc.Lift.UniswapV4.PoolManager.GasModify
@@ -218,5 +432,24 @@ theorem positionZero_finish {s : Frame.State} {m : Memory} {G c : Nat}
     dsimp only [charge]
     omega
   exact ⟨out, G', ⟨Frame.Run.append beforePostingRun tail⟩, world, lower, upper, by rw [left, spent]⟩
+
+/-- A fresh zero-delta modification enters the fee-growth body at the deployed fall-through. -/
+theorem headZero_walk {s : Frame.State} {G : Nat} {P : Frame.Running → Prop} (R : Req ctx) (F : Facts W ctx)
+    (initial : Sh W s [] Memory.empty G 0)
+    (zero : U256.signextend 0xf (cw ctx 0xe4) = 0) (gas : 4523 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
+      Sh W t [0, 0x140, poolId ctx, 0x280, 0x164, 0, U256.signextend 2 (cw ctx 0xc4), 0,
+        U256.signextend 2 (cw ctx 0xa4), 0xa0, 0x1c0, 0x5a6bcfda] (mm27 ctx) G' 4523 →
+      Reach ⟨0x165a, ctx, t⟩ P) :
+    Reach ⟨0, ctx, s⟩ P := by
+  have sign : U256.signextend 0xf (U256.signextend 0xf (cw ctx 0xe4)) = 0 :=
+    (congrArg (U256.signextend 0xf) zero).trans (by decide)
+  have stackZero := congrArg (fun d : U256 =>
+    [0, 0x140, poolId ctx, 0x280, 0x164, 0, U256.signextend 2 (cw ctx 0xc4), d,
+      U256.signextend 2 (cw ctx 0xa4), 0xa0, 0x1c0, 0x5a6bcfda]) zero
+  refine head_walk R F initial (by omega) fun _ G' lower upper atTest => ?_
+  refine (atTest.snd_eq sign).jumpi_fall R.code (pc := 0x1659)
+    (GasUnlock.jumpAt_trie (by decide +kernel)) (by omega) 4523 rfl fun t inside => ?_
+  exact k t G' lower upper (inside.stack_eq stackZero)
 
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
