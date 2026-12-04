@@ -117,7 +117,8 @@ private theorem segment_storage_aux {a : Address} {k : U256} {P : U256 → Prop}
         x.start.context.recipient = a → SStoreKey x = k →
         (x.start.state.world.state.get a).code.size ≠ 0 →
         ∀ nx, x.parentNext = some nx → P ((nx.start.state.world.state.get a).storage.get k)) →
-      (∀ x ∈ V4.Proof.segNodes n m, P ((x.start.state.world.state.get a).storage.get k)) ∧
+      (∀ x ∈ V4.Proof.segNodes n m, P ((x.start.state.world.state.get a).storage.get k) ∧
+        (x.start.state.world.state.get a).code.size ≠ 0) ∧
         P ((m.start.state.world.state.get a).storage.get k)
   | 0, n, m, hl, hm, _, _, _, _ => by
     rw [Nat.le_zero, List.length_eq_zero_iff] at hl
@@ -125,7 +126,7 @@ private theorem segment_storage_aux {a : Address} {k : U256} {P : U256 → Prop}
   | len + 1, n, m, hl, hm, hcode, hnoran, initial, writes => by
     by_cases hmn : m = n
     · subst hmn
-      exact ⟨by simpa only [segNodes_self, List.mem_singleton, forall_eq], initial⟩
+      exact ⟨by simpa only [segNodes_self, List.mem_singleton, forall_eq] using ⟨initial, hcode⟩, initial⟩
     · have hne_nm : n ≠ m := Ne.symm hmn
       cases hpn : n.parentNext with
       | none =>
@@ -189,7 +190,7 @@ private theorem segment_storage_aux {a : Address} {k : U256} {P : U256 → Prop}
         intro x hx
         rw [split, List.mem_cons] at hx
         rcases hx with rfl | hx
-        · exact initial
+        · exact ⟨initial, hcode⟩
         · exact ih.1 x hx
 
 /-- The successor of a storing node contains its stack value at the stored key of the
@@ -244,11 +245,90 @@ theorem segment_storage_invariant {n m : Frame.Run.Node} (finish : V4.Proof.SegE
     (writes : ∀ x ∈ V4.Proof.segNodes n m, x ≠ m → IsSStoreNode x →
       x.start.context.recipient = a → SStoreKey x = k → P (SStoreVal x)) :
     ∀ x ∈ V4.Proof.segNodes n m, P ((x.start.state.world.state.get a).storage.get k) := by
-  refine (segment_storage_aux (P := P) _ n m (Nat.le_refl _) finish.1 code
-    (fun _ hx hne => isRanCall_false_of_segEndN finish hx hne) initial ?_).1
-  intro x member notEnd store recipient key coded nx next
+  intro x member
+  refine ((segment_storage_aux (P := P) _ n m (Nat.le_refl _) finish.1 code
+    (fun _ hx hne => isRanCall_false_of_segEndN finish hx hne) initial ?_).1 x member).1
+  intro y hy notEnd store recipient key coded nx next
   rw [← key, (sstoreNode_post_world store next recipient coded).1]
-  exact writes x member notEnd store recipient key
+  exact writes y hy notEnd store recipient key
+
+private theorem segNodes_suffix_subset {n mid m : Frame.Run.Node}
+    (midIn : mid ∈ Frame.Run.spine n.run) (endIn : m ∈ Frame.Run.spine mid.run) :
+    V4.Proof.segNodes mid m ⊆ V4.Proof.segNodes n m := by
+  obtain ⟨pre, split⟩ := spine_split_of_mem midIn
+  obtain ⟨tail, splitTail⟩ := spine_split_of_mem endIn
+  have lengths : (Frame.Run.spine m.run).length ≤ (Frame.Run.spine mid.run).length := by
+    rw [splitTail, List.length_append]
+    omega
+  intro x member
+  unfold V4.Proof.segNodes at member ⊢
+  rw [split, List.length_append,
+    show pre.length + (Frame.Run.spine mid.run).length - (Frame.Run.spine m.run).length + 1 =
+      pre.length + ((Frame.Run.spine mid.run).length - (Frame.Run.spine m.run).length + 1) by omega,
+    List.take_length_add_append]
+  exact List.mem_append_right _ member
+
+/-- After a matching store, the segment ends with any slot predicate preserved by the
+subsequent matching stores. The caller supplies the predicate on the write's stack value. -/
+theorem segment_storage_invariant_after_store {n m w : Frame.Run.Node}
+    (finish : V4.Proof.SegEndN n m) {a : Address} {k : U256} {P : U256 → Prop}
+    (code : (n.start.state.world.state.get a).code.size ≠ 0)
+    (member : w ∈ V4.Proof.segNodes n m) (ne : w ≠ m)
+    (store : IsSStoreNode w) (recipient : w.start.context.recipient = a) (key : SStoreKey w = k)
+    (stored : P (SStoreVal w))
+    (writes : ∀ x ∈ V4.Proof.segNodes n m, x ∈ Frame.Run.spine w.run → x ≠ m → IsSStoreNode x →
+      x.start.context.recipient = a → SStoreKey x = k → P (SStoreVal x)) :
+    P ((m.start.state.world.state.get a).storage.get k) := by
+  have protectedCode : (w.start.state.world.state.get a).code.size ≠ 0 :=
+    ((segment_storage_aux (k := k) (P := fun _ => True) _ n m (Nat.le_refl _) finish.1 code
+      (fun _ hx hne => isRanCall_false_of_segEndN finish hx hne) trivial
+      (fun _ _ _ _ _ _ _ _ _ => trivial)).1 w member).2
+  have toEnd := segNodes_reachesEnd finish member
+  cases edge : w.parentNext with
+  | none =>
+    rw [spine_of_parentNext_none edge, List.mem_singleton] at toEnd
+    exact (ne toEnd.symm).elim
+  | some next =>
+    have endNext : m ∈ Frame.Run.spine next.run := by
+      rw [spine_of_parentNext_some edge, List.mem_cons] at toEnd
+      exact toEnd.resolve_left ne.symm
+    have after : Frame.Run.spine next.run ⊆ Frame.Run.spine w.run := by
+      rw [spine_of_parentNext_some edge]
+      exact fun _ h => List.mem_cons_of_mem _ h
+    have nextIn := mem_spine_trans (List.mem_of_mem_take member) (after (spine_self_mem _))
+    have members := segNodes_suffix_subset nextIn endNext
+    have posted := sstoreNode_post_world store edge recipient protectedCode
+    refine (segment_storage_aux (P := P) _ next m (Nat.le_refl _) endNext posted.2.2
+      (fun _ hx hne => isRanCall_false_of_segEndN finish (members hx) hne) ?_ ?_).2
+    · rw [← key, posted.1]
+      exact stored
+    · intro x hx hne st rec hk hcode u hu
+      rw [← hk, (sstoreNode_post_world st hu rec hcode).1]
+      exact writes x (members hx) (after (List.mem_of_mem_take hx)) hne st rec hk
+
+/-- If every write to a segment's protected slot has the same observed value,
+the observation at each instruction agrees with entry or with the endpoint. -/
+theorem segment_storage_observation_eq_start_or_end {n m : Frame.Run.Node}
+    (finish : V4.Proof.SegEndN n m) {a : Address} {k : U256} {β : Type*}
+    (observe : U256 → β) (value : β) (code : (n.start.state.world.state.get a).code.size ≠ 0)
+    (writes : ∀ x ∈ V4.Proof.segNodes n m, x ≠ m → IsSStoreNode x →
+      x.start.context.recipient = a → SStoreKey x = k → observe (SStoreVal x) = value) :
+    ∀ x ∈ V4.Proof.segNodes n m,
+      observe ((x.start.state.world.state.get a).storage.get k) =
+        observe ((n.start.state.world.state.get a).storage.get k) ∨
+      observe ((x.start.state.world.state.get a).storage.get k) =
+        observe ((m.start.state.world.state.get a).storage.get k) := by
+  let read (x : Frame.Run.Node) := observe ((x.start.state.world.state.get a).storage.get k)
+  by_cases endValue : read m = value
+  · exact segment_storage_invariant finish (P := fun word => observe word = read n ∨ observe word = read m)
+      code (Or.inl rfl) (fun x member ne store recipient key =>
+        Or.inr ((writes x member ne store recipient key).trans endValue.symm))
+  · exact fun x member => Or.inl (segment_storage_invariant finish (P := fun word => observe word = read n)
+      code rfl (fun y hy ne store recipient key => (endValue
+        (segment_storage_invariant_after_store finish (P := fun word => observe word = value)
+          code hy ne store recipient key (writes y hy ne store recipient key)
+          (fun u hu _ => writes u hu))).elim) x member)
+
 
 /-- **Segment `sload` preservation.** Along a segment `n … m` (`SegEndN n m`) whose start world
 gives `a` nonempty code, if no `SSTORE` strictly before `m` writes slot `k`, then `a`'s storage

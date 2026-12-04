@@ -6139,6 +6139,10 @@ every shared module with its own summary and the branches that cite it.
   and world-carrying CPS steppers (`cpsW_sstore`, `cpsW_jump`, `cpsW_branchTo`, `cpsW_ternary`).
   `SpineSegAt` carries the optional `SpineOrigin` through those steppers.
   `SFunc.RunSpine.returnAt` transports the same spine-suffix evidence across an internal return.
+- [`Blanc/Lift/SpineStoreCount.lean`](../Blanc/Lift/SpineStoreCount.lean) bounds occurrences of
+  selected stores on a certified spine. `checkStoreCountBounds` checks the entry bounds against the
+  certificate, and `SFunc.RunSpine.count_stores_le_of_stop` transfers them to recorded nodes when
+  each counted node's executed instruction and tree continuation satisfy the marker.
 - [`Blanc/Lift/StoresFirst.lean`](../Blanc/Lift/StoresFirst.lean): **stores before calls**.
   `StoresFirst nd` says no `SSTORE` on `nd`'s spine lies at or after a call node. The kernel check
   `SFunc.storesFirst pre post msgFree` (with `entriesStoresFirst` for jump targets) lets a tree store

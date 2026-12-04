@@ -3350,35 +3350,27 @@ private theorem PositionTicksLive.of_books {S : List Bytes} {w : World} {x : Pos
   obtain ⟨_, related⟩ := books
   exact (position_ticks_of_relOn related listed held).2
 
-/-- A local start-or-end gross law is sufficient for the held position at every manager
-instruction, because the position still has liquidity at both related boundaries. -/
+/-- Positive gross at both related boundaries gives live ticks throughout each manager segment. -/
 private theorem RelatedSegments.positionTicksLive {S : List Bytes} {F last : Frame.Run.Node}
     {x : Pos} (walk : RelatedSegments S F none F last)
     (listed : ∀ pre ∈ x.readPre, pre ∈ S)
     (loListed : tickPre x.key x.lo ∈ x.readPre) (hiListed : tickPre x.key x.hi ∈ x.readPre)
     (held : ∀ v ∈ Frame.Run.spine F.run, 0 < positionLiquidity (nodeWorldN v) x)
-    (localGross : ∀ {prev n m}, RelatedSegment S F prev n m → ∀ w ∈ segNodes n m,
-      ∀ t : Int, tickPre x.key t ∈ x.readPre → (tickInfo (nodeWorldN w) x.key t).liquidityGross =
-          (tickInfo (nodeWorldN n) x.key t).liquidityGross ∨
-        (tickInfo (nodeWorldN w) x.key t).liquidityGross =
-          (tickInfo (nodeWorldN m) x.key t).liquidityGross) :
+    (localGross : ∀ {prev n m}, RelatedSegment S F prev n m → ∀ t : Int, tickPre x.key t ∈ x.readPre →
+      0 < (tickInfo (nodeWorldN n) x.key t).liquidityGross →
+      0 < (tickInfo (nodeWorldN m) x.key t).liquidityGross →
+      ∀ w ∈ segNodes n m, 0 < (tickInfo (nodeWorldN w) x.key t).liquidityGross) :
     ∀ w ∈ Frame.Run.spine F.run, PositionTicksLive x (nodeWorldN w) := by
   intro w observed
   obtain ⟨prev, lo, hi, segment, inside⟩ := walk.covers observed
   have liveLo := PositionTicksLive.of_books listed (held lo segment.start.mem) segment.atStart
   have liveHi := PositionTicksLive.of_books listed
     (held hi (mem_spine_trans segment.start.mem segment.finish.1)) segment.atEnd
-  have tickLive (t : Int) (tracked : tickPre x.key t ∈ x.readPre)
-      (initial : 0 < (tickInfo (nodeWorldN lo) x.key t).liquidityGross)
-      (final : 0 < (tickInfo (nodeWorldN hi) x.key t).liquidityGross) :
-      0 < (tickInfo (nodeWorldN w) x.key t).liquidityGross := by
-    rcases localGross segment w inside t tracked with h | h
-    · exact h.symm ▸ initial
-    · exact h.symm ▸ final
-  exact ⟨tickLive x.lo loListed liveLo.1 liveHi.1, tickLive x.hi hiListed liveLo.2 liveHi.2⟩
+  exact ⟨localGross segment x.lo loListed liveLo.1 liveHi.1 w inside,
+    localGross segment x.hi hiListed liveLo.2 liveHi.2 w inside⟩
 
-/-- The remaining local gross law for the bytecode of `modifyLiquidity`. The position's
-listed preimages and the hashes of actual retained manager instructions are separated. -/
+/-- A tracked tick with positive gross at both ends of a retained `modifyLiquidity` segment
+has positive gross at each recorded instruction. -/
 def ModifyLiquidityTickGrossLaw : Prop :=
   ∀ {hist : History} {block : Block.Run hist.cfg}, block ∈ hist.runs →
     ∀ {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node} {listed : List Bytes},
@@ -3389,11 +3381,9 @@ def ModifyLiquidityTickGrossLaw : Prop :=
       ((nodeWorldN n).state.get manager).code.size ≠ 0 →
       calldataSelector F.start.context.calldata = 0x5a6bcfda →
       ∀ {key : PoolKey} {t : Int}, poolPre key ∈ listed → tickPre key t ∈ listed →
-        ∀ w ∈ segNodes n m,
-          (tickInfo (nodeWorldN w) key t).liquidityGross =
-            (tickInfo (nodeWorldN n) key t).liquidityGross ∨
-          (tickInfo (nodeWorldN w) key t).liquidityGross =
-            (tickInfo (nodeWorldN m) key t).liquidityGross
+        0 < (tickInfo (nodeWorldN n) key t).liquidityGross →
+        0 < (tickInfo (nodeWorldN m) key t).liquidityGross →
+        ∀ w ∈ segNodes n m, 0 < (tickInfo (nodeWorldN w) key t).liquidityGross
 
 private theorem PositionTicksLive.of_words {x : Pos} {before after : World}
     (words : ∀ k, sload manager after k = sload manager before k) (live : PositionTicksLive x before) :
@@ -3453,12 +3443,13 @@ private theorem retainedFrame_positionTicksLive
         obtain ⟨last, _, _, _, _, _, walk⟩ := retainedManager_spineWalk inHistory separated facts
           frame finished facts.sized retained resumeBooks initial
         refine ⟨walk.positionTicksLive listed loListed hiListed holdsAt ?_, fun v member ran => walk.ranBooks member ran⟩
-        intro prev n m segment w inside t tracked
+        intro prev n m segment t tracked positive atEnd w inside
         by_cases selector : calldataSelector F.start.context.calldata = 0x5a6bcfda
         · exact modifyGross inHistory separated retained frame finished facts.sized segment.start segment.finish
-            (facts.spineHasCode segment.start.mem) selector poolListed tracked w inside
-        · exact Or.inl (retainedSegment_nonModify_tickGross inHistory separated retained frame finished
-            segment.start segment.finish (facts.spineHasCode segment.start.mem) selector poolListed tracked w inside)
+            (facts.spineHasCode segment.start.mem) selector poolListed tracked positive atEnd w inside
+        · have same := retainedSegment_nonModify_tickGross inHistory separated retained frame finished
+            segment.start segment.finish (facts.spineHasCode segment.start.mem) selector poolListed tracked w inside
+          exact same.symm ▸ positive
       · have books := poolBooks_nonManagerSpine facts recipient resumeBooks initial
         exact ⟨fun v member => PositionTicksLive.of_books listed (holdsAt v member)
           (by obtain ⟨G', related, _⟩ := books v member; exact ⟨G', related⟩),
