@@ -1254,4 +1254,86 @@ theorem zeroPosition_fromInside {s : Frame.State} {m : Memory} {G c : Nat} {P : 
       rawUpdated.gas.trans (congrArg (fun n : Nat => G4 - n) exactSpent),
       exactSpent ▸ rawUpdated.le, rawUpdated.world.trans zeroWorld⟩
 
+/-- Exact position-fee memory of a fresh zero-delta call. -/
+def freshZeroPositionMemory (ctx : CallContext) : Memory :=
+  positionFeeEntryMemory ctx (mm27 ctx)
+
+/-- Exact position-fee stack of a fresh zero-delta call. -/
+def freshZeroPositionStack (W : World) (ctx : CallContext) : List U256 :=
+  let base := poolSlot ctx
+  let lo := U256.signextend 2 (cw ctx 0xa4)
+  let up := U256.signextend 2 (cw ctx 0xc4)
+  let slot := positionSlot base ctx.caller lo up (cw ctx 0x104)
+  positionFeeStack (sget W ctx slot) slot up 0 (poolId ctx) 0x280 0x164 0
+    (insideWord W ctx.recipient base lo up 1) lo (insideWord W ctx.recipient base lo up 2)
+
+/-- Charge of the fresh zero prefix at the position-fee entry. -/
+def freshZeroPositionCharge (W : World) (ctx : CallContext) : Nat :=
+  9269 + insideBranchReserve (insideCurrentTick W ctx (poolSlot ctx))
+    (U256.signextend 2 (cw ctx 0xa4)) (U256.signextend 2 (cw ctx 0xc4))
+
+theorem freshZeroPositionCharge_le (W : World) (ctx : CallContext) :
+    freshZeroPositionCharge W ctx ≤ 22013 := by
+  unfold freshZeroPositionCharge insideBranchReserve
+  split
+  · decide
+  · split <;> decide
+
+private theorem zeroPosition_fromHead {s : Frame.State} {m : Memory} {G : Nat}
+    {P : Frame.Running → Prop} (R : Req ctx)
+    (h : Sh W s [0, 0x140, poolId ctx, 0x280, 0x164, 0, U256.signextend 2 (cw ctx 0xc4), 0,
+      U256.signextend 2 (cw ctx 0xa4), 0xa0, 0x1c0, 0x5a6bcfda] m G 4523)
+    (paid : m.size = 768) (free : m.wordAt 0x40 = 0x300)
+    (owner : m.wordAt 0x1c0 = ctx.caller.toU256) (salt : m.wordAt 0x260 = cw ctx 0x104)
+    (pool : m.wordAt 0x80 = poolSlot ctx)
+    (live : (sget W ctx
+      (positionSlot (poolSlot ctx) ctx.caller (U256.signextend 2 (cw ctx 0xa4))
+        (U256.signextend 2 (cw ctx 0xc4)) (cw ctx 0x104))).and mask128W ≠ 0)
+    (gas : freshZeroPositionCharge W ctx ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 16000 →
+      Sh W t (freshZeroPositionStack W ctx) (positionFeeEntryMemory ctx m)
+        G' (freshZeroPositionCharge W ctx) → Reach ⟨0x173e, ctx, t⟩ P) :
+    Reach ⟨0x165a, ctx, s⟩ P := by
+  let base := poolSlot ctx
+  let lower := U256.signextend 2 (cw ctx 0xa4)
+  let upper := U256.signextend 2 (cw ctx 0xc4)
+  have enough : 4523 + 4746 + insideBranchReserve (insideCurrentTick W ctx base) lower upper ≤ G := gas
+  refine zeroPosition_fromInside (ctx := ctx) (W := W) (P := P) (s := s) (m := m) (G := G) (c := 4523)
+    (base := base) (lo := lower) (up := upper) (salt := cw ctx 0x104) (pid := poolId ctx)
+    (tp := 0x280) (off := 0x164) (len := 0) R h paid free owner salt pool live enough ?_
+  intro t G' lowerGas upperGas atFees
+  exact k t G' lowerGas upperGas atFees
+
+/-- Reach the exact position-fee entry and retain the savings from both pieces of the walk. -/
+theorem freshZero_toFees {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
+    (initial : Sh W s [] Memory.empty G 0)
+    (zero : U256.signextend 0xf (cw ctx 0xe4) = 0)
+    (live : (sget W ctx
+      (positionSlot (poolSlot ctx) ctx.caller (U256.signextend 2 (cw ctx 0xa4))
+        (U256.signextend 2 (cw ctx 0xc4)) (cw ctx 0x104))).and mask128W ≠ 0)
+    (gas : 22013 ≤ G) :
+    Reach ⟨0, ctx, s⟩ (fun t => t.pc = 0x173e ∧ t.context = ctx ∧
+      ∃ G', G ≤ G' ∧ G' ≤ G + 18000 ∧
+        Sh W t.state (freshZeroPositionStack W ctx) (freshZeroPositionMemory ctx)
+          G' (freshZeroPositionCharge W ctx)) := by
+  let Cut (t : Frame.Running) : Prop := t.pc = 0x173e ∧ t.context = ctx ∧
+    ∃ G', G ≤ G' ∧ G' ≤ G + 18000 ∧
+      Sh W t.state (freshZeroPositionStack W ctx) (freshZeroPositionMemory ctx)
+        G' (freshZeroPositionCharge W ctx)
+  change Reach ⟨0, ctx, s⟩ Cut
+  have enough : 4523 ≤ G := (show 4523 ≤ 22013 by decide).trans gas
+  refine headZero_walk (ctx := ctx) (W := W) (P := Cut) (s := s) (G := G)
+    R F initial zero enough ?_
+  intro t G1 lower1 upper1 atInside
+  obtain ⟨free, owner, salt⟩ := zero_mm27_positionWords ctx
+  have bodyGas := (freshZeroPositionCharge_le W ctx).trans (gas.trans lower1)
+  refine zeroPosition_fromHead (ctx := ctx) (W := W) (P := Cut) (s := t) (m := mm27 ctx) (G := G1)
+    R atInside (mm27_size ctx) free owner salt (mm27_w80 ctx) live bodyGas ?_
+  intro result G2 lower2 upper2 ready
+  have upper : G2 ≤ G + 18000 := calc
+    G2 ≤ G1 + 16000 := upper2
+    _ ≤ (G + 2000) + 16000 := Nat.add_le_add_right upper1 16000
+    _ = G + 18000 := Nat.add_assoc G 2000 16000
+  exact Reach.here ⟨rfl, rfl, G2, lower1.trans lower2, upper, ready⟩
+
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
