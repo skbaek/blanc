@@ -155,6 +155,76 @@ theorem modifyReply_size64 {ctx : CallContext} {s : Frame.State} {W : World}
   exact branch.jumpi_fall hc (pc := 0x57cc) (jumpAt_trie (by decide +kernel)) (by omega) 21 rfl
     fun resume ready => Reach.here ⟨rfl, rfl, ready⟩
 
+/-- The deployed allocator rounds the requested length to 32 bytes, advances
+the free-memory pointer without wrapping, and returns with the tail intact.
+Both the reply decoder and the notification use this routine. -/
+private theorem callbackAllocate {ctx : CallContext} {s : Frame.State} {W : World}
+    {base length ret top : U256} {S : List U256} {m : Memory} {G c spent : Nat}
+    {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (h : Sh W s (base :: length :: ret :: S) m G c)
+    (advance : base + U256.and (length + 0x1f)
+      0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0 = top)
+    (noWrap : ¬ top < base) (belowLimit : ¬ top > (0xffffffffffffffff : U256))
+    (jumpOk : jumpdestOk code ret.toNat = true) (size : m.size = 992)
+    (gas : c + 73 ≤ G) (room : S.length + 4 < 1024) (cost : c + 73 = spent)
+    (k : ∀ s', Sh W s' S (m.write 0x40 top.toBytes) G spent → Reach ⟨ret.toNat, ctx, s'⟩ P) :
+    Reach ⟨0x6ae, ctx, s⟩ P := by
+  let mask : U256 := 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0
+  let rounded := U256.and (length + 0x1f) mask
+  refine h.jumpdest hc (pc := 0x6ae) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.swap hc (pc := 0x6af) 0 (S' := length :: base :: ret :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.push hc (pc := 0x6b0) [0x1f] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x1f (c + 7) rfl (by omega) fun _ h7 => ?_
+  refine h7.push hc (pc := 0x6b2) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xe0] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    mask (c + 10) rfl (by omega) fun _ h10 => ?_
+  refine h10.swap hc (pc := 0x6d3) 1 (S' := length :: 0x1f :: mask :: base :: ret :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 13) (by omega) fun _ h13 => ?_
+  refine h13.bin hc (pc := 0x6d4) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    (length + 0x1f) rfl (c + 16) (by omega) fun _ h16 => ?_
+  refine h16.bin hc (pc := 0x6d5) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    rounded rfl (c + 19) (by omega) fun _ h19 => ?_
+  refine h19.dup hc (pc := 0x6d6) 1 (v := base) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 22) (by omega) fun _ h22 => ?_
+  refine h22.bin hc (pc := 0x6d7) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    top advance (c + 25) (by omega) fun _ h25 => ?_
+  refine h25.swap hc (pc := 0x6d8) 0 (S' := base :: top :: ret :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 28) (by omega) fun _ h28 => ?_
+  refine h28.dup hc (pc := 0x6d9) 1 (v := top) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 31) (by omega) fun _ h31 => ?_
+  refine h31.bin hc (pc := 0x6da) (op := .lt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    0 (by rw [U256.ltCheck, ite_eq_right noWrap]) (c + 34) (by omega) fun _ h34 => ?_
+  refine h34.push hc (pc := 0x6db) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0xffffffffffffffff (c + 37) rfl (by omega) fun _ h37 => ?_
+  refine h37.dup hc (pc := 0x6e4) 2 (v := top) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 40) (by omega) fun _ h40 => ?_
+  refine h40.bin hc (pc := 0x6e5) (op := .gt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    0 (by rw [U256.gtCheck, ite_eq_right belowLimit]) (c + 43) (by omega) fun _ h43 => ?_
+  refine h43.bin hc (pc := 0x6e6) (op := .or) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    0 rfl (c + 46) (by omega) fun _ h46 => ?_
+  refine h46.push hc (pc := 0x6e7) [0x06, 0xa9] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x6a9 (c + 49) rfl (by omega) fun _ h49 => ?_
+  refine h49.jumpi_fall hc (pc := 0x6ea) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 59) (by omega) fun _ h59 => ?_
+  refine h59.push hc (pc := 0x6eb) [0x40] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x40 (c + 62) rfl (by omega) fun _ h62 => ?_
+  refine h62.mstore hc (pc := 0x6ed) (nextAt_trie (by decide +kernel))
+    (k := 3) (by rw [size]; decide) (by omega) (c + 65) (by omega) fun _ h65 => ?_
+  exact h65.jump hc (pc := 0x6ee) (jumpAt_trie (by decide +kernel)) jumpOk
+    (by omega) ret.toNat spent rfl (by omega) k
+
 /-- The fixed-size reply path advances Solidity's free-memory pointer and enters the
 decoder with the two-word reply window. -/
 theorem modifyReply_allocate64 {ctx : CallContext} {s : Frame.State} {W : World}
@@ -178,63 +248,9 @@ theorem modifyReply_allocate64 {ctx : CallContext} {s : Frame.State} {W : World}
   have step4 : Sh W _ (0x6ae :: 0x240 :: 0x40 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 12 := next
   refine step4.jump hc (pc := 0x57d5) (jumpAt_trie (by decide +kernel)) (by decide +kernel) (by omega) 0x6ae 20 rfl rfl fun _ next => ?_
   have step5 : Sh W _ (0x240 :: 0x40 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 20 := next
-  refine step5.jumpdest hc (pc := 0x6ae) (jumpAt_trie (by decide +kernel)) (by omega) 21 rfl fun _ next => ?_
-  have step6 : Sh W _ (0x240 :: 0x40 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 21 := next
-  refine step6.swap hc (pc := 0x6af) 0 rfl (nextAt_trie (by decide +kernel)) (by omega) 24 rfl fun _ next => ?_
-  have step7 : Sh W _ (0x40 :: 0x240 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 24 := next
-  refine step7.push hc (pc := 0x6b0) [0x1f] (by decide)
-    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega) 0x1f 27 rfl rfl fun _ next => ?_
-  have step8 : Sh W _ (0x1f :: 0x40 :: 0x240 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 27 := next
-  refine step8.push hc (pc := 0x6b2) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xe0] (by decide)
-    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega) 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0 30 rfl rfl fun _ next => ?_
-  have step9 : Sh W _ (0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0 :: 0x1f :: 0x40 :: 0x240 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 30 := next
-  refine step9.swap hc (pc := 0x6d3) 1 rfl (nextAt_trie (by decide +kernel)) (by omega) 33 rfl fun _ next => ?_
-  have step10 : Sh W _ (0x40 :: 0x1f :: 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0 :: 0x240 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 33 := next
-  refine step10.binary hc (pc := 0x6d4) (op := .add) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 36 rfl fun _ next => ?_
-  have step11 : Sh W _ (0x5f :: 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0 :: 0x240 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 36 := next
-  refine step11.binary hc (pc := 0x6d5) (op := .and) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 39 rfl fun _ next => ?_
-  have step12 : Sh W _ (0x40 :: 0x240 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 39 := next
-  refine step12.dup hc (pc := 0x6d6) 1 rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 42 rfl fun _ next => ?_
-  have step13 : Sh W _ (0x240 :: 0x40 :: 0x240 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 42 := next
-  refine step13.binary hc (pc := 0x6d7) (op := .add) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 45 rfl fun _ next => ?_
-  have step14 : Sh W _ (0x280 :: 0x240 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 45 := next
-  refine step14.swap hc (pc := 0x6d8) 0 rfl (nextAt_trie (by decide +kernel)) (by omega) 48 rfl fun _ next => ?_
-  have step15 : Sh W _ (0x240 :: 0x280 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 48 := next
-  refine step15.dup hc (pc := 0x6d9) 1 rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 51 rfl fun _ next => ?_
-  have step16 : Sh W _ (0x280 :: 0x240 :: 0x280 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 51 := next
-  refine step16.binary hc (pc := 0x6da) (op := .lt) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 54 rfl fun _ next => ?_
-  have step17 : Sh W _ (0x0 :: 0x280 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 54 := next
-  refine step17.push hc (pc := 0x6db) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] (by decide)
-    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega) 0xffffffffffffffff 57 rfl rfl fun _ next => ?_
-  have step18 : Sh W _ (0xffffffffffffffff :: 0x0 :: 0x280 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 57 := next
-  refine step18.dup hc (pc := 0x6e4) 2 rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 60 rfl fun _ next => ?_
-  have step19 : Sh W _ (0x280 :: 0xffffffffffffffff :: 0x0 :: 0x280 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 60 := next
-  refine step19.binary hc (pc := 0x6e5) (op := .gt) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 63 rfl fun _ next => ?_
-  have step20 : Sh W _ (0x0 :: 0x0 :: 0x280 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 63 := next
-  refine step20.binary hc (pc := 0x6e6) (op := .or) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) 66 rfl fun _ next => ?_
-  have step21 : Sh W _ (0x0 :: 0x280 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 66 := next
-  refine step21.push hc (pc := 0x6e7) [0x06, 0xa9] (by decide)
-    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega) 0x6a9 69 rfl rfl fun _ next => ?_
-  have step22 : Sh W _ (0x6a9 :: 0x0 :: 0x280 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 69 := next
-  refine step22.jumpi_fall hc (pc := 0x6ea) (jumpAt_trie (by decide +kernel)) (by omega) 79 rfl fun _ next => ?_
-  have step23 : Sh W _ (0x280 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 79 := next
-  refine step23.push hc (pc := 0x6eb) [0x40] (by decide)
-    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega) 0x40 82 rfl rfl fun _ next => ?_
-  have step24 : Sh W _ (0x40 :: 0x280 :: 0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) m G 82 := next
-  refine step24.mstore hc (pc := 0x6ed) (nextAt_trie (by decide +kernel))
-    (k := 3) (by rw [memorySize]; decide) (by omega) 85 rfl fun _ next => ?_
-  have step25 : Sh W _ (0x4393 :: 0x40 :: 0x240 :: 0x57d6 :: S) allocated G 85 := next
-  refine step25.jump hc (pc := 0x6ee) (jumpAt_trie (by decide +kernel)) (by decide +kernel) (by omega) 0x4393 93 rfl rfl fun _ next => ?_
-  have step26 : Sh W _ (0x40 :: 0x240 :: 0x57d6 :: S) allocated G 93 := next
+  refine callbackAllocate (top := 0x280) (spent := 93) hc step5 (by decide +kernel)
+    (by decide) (by decide) (by decide +kernel) memorySize (by omega)
+    (by simp only [List.length_cons]; omega) rfl fun _ step26 => ?_
   refine step26.jumpdest hc (pc := 0x4393) (jumpAt_trie (by decide +kernel)) (by omega) 94 rfl fun _ next => ?_
   have step27 : Sh W _ (0x40 :: 0x240 :: 0x57d6 :: S) allocated G 94 := next
   refine step27.dup hc (pc := 0x4394) 1 rfl (nextAt_trie (by decide +kernel))
@@ -525,7 +541,7 @@ theorem modifyReply_dispatch {ctx : CallContext} {s : Frame.State} {W : World}
     refine h57.jump hc (pc := 0x57b0) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
       (by omega) 0x4a73 (c + 65) rfl (by omega) fun _ h65 => ?_
     exact Reach.here ⟨rfl, Or.inl ⟨flag, rfl, h65⟩⟩
-  · rw [if_neg flag] at gas
+  · rw [ite_eq_right flag] at gas
     refine h41.jumpi_taken hc (pc := 0x57ac) (jumpAt_trie (by decide +kernel)) flag
       (by decide +kernel) (by omega) 0x57b1 (c + 51) rfl (by omega) fun _ h51 => ?_
     refine h51.jumpdest hc (pc := 0x57b1) (jumpAt_trie (by decide +kernel))
@@ -573,9 +589,9 @@ theorem modifyChild_reply64_dispatch {ctx : CallContext} {s returnedState : Fram
   refine modifyReply_dispatch (info := v.info) (S := (callRest v).drop 5)
     R.code (forks_opcodes _ R.fork).1 decoded ?_ (by change 22 < 1024; decide)
   split <;> rename_i flag
-  · rw [if_pos flag] at gas
+  · rw [ite_eq_left flag] at gas
     exact gas
-  · rw [if_neg flag] at gas
+  · rw [ite_eq_right flag] at gas
     exact gas
 
 /-- The shared checked-narrowing routine at `0x592c` returns a signed
@@ -781,11 +797,430 @@ theorem modifyChild_reply64_subtractPacked {ctx : CallContext} {s returnedState 
         ((s.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes)
         ((modifyChild ctx beforeWorld s v L acc).checkpoint.gasLeft + childGas) 543 := by
   dsimp only
-  refine (modifyChild_reply64_dispatch R memorySize reply returned (by rw [if_pos flag]; omega)).trans ?_
+  refine (modifyChild_reply64_dispatch R memorySize reply returned (by rw [ite_eq_left flag]; omega)).trans ?_
   rintro ⟨_, _, _⟩ ⟨rfl, zero | nonzero⟩
   · rcases zero with ⟨_, rfl, ready⟩
     exact modifyReply_subtractPacked (S := (callRest v).drop 6)
       R.code (forks_opcodes _ R.fork).2 ready upperFits lowerFits gas (by change 22 < 1024; decide)
   · exact (nonzero.1 flag).elim
+
+/-- The call target read from the PositionManager's subscriber mapping at slot 7. -/
+def subscriberWord (W : World) (ctx : CallContext) (token : U256) : U256 :=
+  U256.and ((Jaune.State.get W.state ctx.recipient).storage.get (keccakTwoWords token 7))
+    0xffffffffffffffffffffffffffffffffffffffff
+
+/-- The scratch memory hashed to find the subscriber for this token. -/
+def subscriberScratch (m : Memory) (token : U256) : Memory :=
+  (m.write 0 token.toBytes).write 0x20 (7 : U256).toBytes
+
+/-- The notification path hashes the two scratch words, reads the subscriber
+address from slot 7, and loads the existing free-memory pointer. The caller
+pays at most 2201 gas, with the storage access priced cold in this bound. -/
+theorem subscriber_lookup {ctx : CallContext} {s : Frame.State} {W : World}
+    {token delta first second : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (token :: delta :: second :: 0x2b5 :: 0x4a73 :: second :: first :: S) m G c)
+    (size : m.size = 992) (free : m.wordAt 0x40 = 0x280)
+    (gas : c + 2201 ≤ G) (room : S.length + 12 < 1024) :
+    Reach ⟨0x5a00, ctx, s⟩ fun r => r.pc = 0x5a20 ∧ r.context = ctx ∧
+      ∃ G', G ≤ G' ∧ G' ≤ G + 2000 ∧
+        Sh W r.state (0x280 :: delta :: second :: token :: 0x5a6a ::
+          subscriberWord W ctx token :: 0x2b5 :: 0x4a73 :: second :: first :: S)
+          (subscriberScratch m token) G' (c + 2201) := by
+  have push0 := (forks_opcodes _ fork).1
+  have shifts := (forks_opcodes _ fork).2
+  let tokenMemory := m.write 0 token.toBytes
+  let scratch := subscriberScratch m token
+  have tokenSize : tokenMemory.size = 992 :=
+    (size_mstore size (by decide) 0 token).trans (by decide)
+  have scratchSize : scratch.size = 992 :=
+    (size_mstore tokenSize (by decide) 0x20 7).trans (by decide)
+  have tokenWord : scratch.wordAt 0 = token :=
+    (wordAt_mstore_ne tokenMemory 0 0x20 7 (Or.inr (by decide))).trans
+      (wordAt_mstore m 0 token)
+  have slotWord : scratch.wordAt 0x20 = 7 := wordAt_mstore tokenMemory 0x20 7
+  have scratchFree : scratch.wordAt 0x40 = 0x280 :=
+    (wordAt_mstore_ne tokenMemory 0x40 0x20 7 (Or.inl (by decide))).trans
+      ((wordAt_mstore_ne m 0x40 0 token (Or.inl (by decide))).trans free)
+  let subscriber := subscriberWord W ctx token
+  refine h.jumpdest hc (pc := 0x5a00) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.push hc (pc := 0x5a01) [0x5a, 0x6a] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x5a6a (c + 4) rfl (by omega) fun _ h4 => ?_
+  refine h4.swap hc (pc := 0x5a04) 1 (S' := delta :: token :: 0x5a6a :: second :: 0x2b5 :: 0x4a73 :: second :: first :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.swap hc (pc := 0x5a05) 2 (S' := second :: token :: 0x5a6a :: delta :: 0x2b5 :: 0x4a73 :: second :: first :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.dup hc (pc := 0x5a06) 1 (v := token) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 13) (by omega) fun _ h13 => ?_
+  refine h13.push0 hc (pc := 0x5a07) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons]; omega) (c + 15) (by omega) fun _ h15 => ?_
+  refine h15.mstore hc (pc := 0x5a08) (nextAt_trie (by decide +kernel))
+    (k := 3) (by rw [size]; decide) (by omega) (c + 18) (by omega) fun _ h18 => ?_
+  have withToken : Sh W _ (second :: token :: 0x5a6a :: delta :: 0x2b5 :: 0x4a73 ::
+      second :: first :: S) tokenMemory G (c + 18) := h18
+  refine withToken.push hc (pc := 0x5a09) [0x07] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    7 (c + 21) rfl (by omega) fun _ h21 => ?_
+  refine h21.push hc (pc := 0x5a0b) [0x20] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x20 (c + 24) rfl (by omega) fun _ h24 => ?_
+  refine h24.mstore hc (pc := 0x5a0d) (nextAt_trie (by decide +kernel))
+    (k := 3) (by rw [tokenSize]; decide) (by omega) (c + 27) (by omega) fun _ h27 => ?_
+  have withScratch : Sh W _ (second :: token :: 0x5a6a :: delta :: 0x2b5 :: 0x4a73 ::
+      second :: first :: S) scratch G (c + 27) := h27
+  refine withScratch.push hc (pc := 0x5a0e) [0x01] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    1 (c + 30) rfl (by omega) fun _ h30 => ?_
+  refine h30.push hc (pc := 0x5a10) [0x01] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    1 (c + 33) rfl (by omega) fun _ h33 => ?_
+  refine h33.push hc (pc := 0x5a12) [0xa0] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0xa0 (c + 36) rfl (by omega) fun _ h36 => ?_
+  refine h36.shl hc (pc := 0x5a14) (nextAt_trie (by decide +kernel)) shifts
+    (by omega) (by simp only [List.length_cons]; omega)
+    0x10000000000000000000000000000000000000000 (by decide +kernel) (c + 39) (by omega) fun _ h39 => ?_
+  refine h39.bin hc (pc := 0x5a15) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    0xffffffffffffffffffffffffffffffffffffffff (by decide +kernel) (c + 42) (by omega) fun _ h42 => ?_
+  refine h42.push hc (pc := 0x5a16) [0x40] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x40 (c + 45) rfl (by omega) fun _ h45 => ?_
+  refine h45.push0 hc (pc := 0x5a18) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons]; omega) (c + 47) (by omega) fun _ h47 => ?_
+  refine h47.keccak hc (pc := 0x5a19) (nextAt_trie (by decide +kernel))
+    (by rw [scratchSize]; decide) (k := 42) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    (keccakTwoWords token 7) (twoWords_window _ 0 token 7 tokenWord slotWord) (c + 89) (by omega) fun _ h89 => ?_
+  refine h89.sload hc (pc := 0x5a1a) (nextAt_trie (by decide +kernel)) fork (by omega)
+    (by simp only [List.length_cons]; omega) (c + 2189) (by omega) fun _ G' remaining remainingMax h2189 => ?_
+  refine h2189.bin hc (pc := 0x5a1b) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    subscriber rfl (c + 2192) (by omega) fun _ h2192 => ?_
+  refine h2192.swap hc (pc := 0x5a1c) 3 (S' := delta :: second :: token :: 0x5a6a :: subscriber :: 0x2b5 :: 0x4a73 :: second :: first :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 2195) (by omega) fun _ h2195 => ?_
+  refine h2195.push hc (pc := 0x5a1d) [0x40] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x40 (c + 2198) rfl (by omega) fun _ h2198 => ?_
+  refine h2198.mload hc (pc := 0x5a1f) (nextAt_trie (by decide +kernel))
+    (by rw [scratchSize]; decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x280 scratchFree (c + 2201) (by omega) fun _ h2201 => ?_
+  exact Reach.here ⟨rfl, rfl, G', remaining, remainingMax, h2201⟩
+
+/-- The selector word written before the three notification arguments. -/
+private def subscriberSelectorWord : U256 :=
+  0xd8865c2700000000000000000000000000000000000000000000000000000000
+
+/-- The notification's bytes object at `0x280`, with its length word and
+100 bytes of data beginning at `0x2a0`. -/
+def subscriberCallMemory (m : Memory) (token delta second : U256) : Memory :=
+  let withSelector := m.write 0x2a0 subscriberSelectorWord.toBytes
+  let withToken := withSelector.write 0x2a4 token.toBytes
+  let withDelta := withToken.write 0x2c4 delta.toBytes
+  let withSecond := withDelta.write 0x2e4 second.toBytes
+  withSecond.write 0x280 (0x64 : U256).toBytes
+
+/-- Before updating Solidity's free-memory pointer, the nonzero-byte path
+writes the selector, token, liquidity delta, and second reply word into the
+notification's input buffer. -/
+theorem subscriber_payload {ctx : CallContext} {s : Frame.State} {W : World}
+    {token delta first second subscriber : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code)
+    (h : Sh W s (0x280 :: delta :: second :: token :: 0x5a6a :: subscriber ::
+      0x2b5 :: 0x4a73 :: second :: first :: S) m G c)
+    (size : m.size = 992) (gas : c + 83 ≤ G) (room : S.length + 14 < 1024) :
+    Reach ⟨0x5a20, ctx, s⟩ fun r => r.pc = 0x6ae ∧ r.context = ctx ∧
+      r.state.machine.memory.size = 992 ∧ Sh W r.state (0x280 :: 0x84 :: 0x5a64 :: 0x280 :: 0x5a6a :: subscriber ::
+        0x2b5 :: 0x4a73 :: second :: first :: S) (subscriberCallMemory m token delta second)
+        G (c + 83) := by
+  let selectorMemory := m.write 0x2a0 subscriberSelectorWord.toBytes
+  let tokenMemory := selectorMemory.write 0x2a4 token.toBytes
+  let deltaMemory := tokenMemory.write 0x2c4 delta.toBytes
+  let secondMemory := deltaMemory.write 0x2e4 second.toBytes
+  let callMemory := subscriberCallMemory m token delta second
+  have selectorSize : selectorMemory.size = 992 :=
+    (size_mstore size (by decide) 0x2a0 subscriberSelectorWord).trans (by decide)
+  have tokenSize : tokenMemory.size = 992 :=
+    (size_mstore selectorSize (by decide) 0x2a4 token).trans (by decide)
+  have deltaSize : deltaMemory.size = 992 :=
+    (size_mstore tokenSize (by decide) 0x2c4 delta).trans (by decide)
+  have secondSize : secondMemory.size = 992 :=
+    (size_mstore deltaSize (by decide) 0x2e4 second).trans (by decide)
+  refine h.swap hc (pc := 0x5a20) 2 (S' := token :: delta :: second :: 0x280 :: 0x5a6a :: subscriber :: 0x2b5 :: 0x4a73 :: second :: first :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 3) (by omega) fun _ h3 => ?_
+  refine h3.push hc (pc := 0x5a21) [0xd8, 0x86, 0x5c, 0x27, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    subscriberSelectorWord (c + 6) (by decide +kernel) (by omega) fun _ h6 => ?_
+  refine h6.push hc (pc := 0x5a42) [0x20] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x20 (c + 9) rfl (by omega) fun _ h9 => ?_
+  refine h9.dup hc (pc := 0x5a44) 5 (v := 0x280) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 12) (by omega) fun _ h12 => ?_
+  refine h12.bin hc (pc := 0x5a45) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    0x2a0 rfl (c + 15) (by omega) fun _ h15 => ?_
+  refine h15.mstore hc (pc := 0x5a46) (nextAt_trie (by decide +kernel))
+    (k := 3) (by rw [size]; decide) (by omega) (c + 18) (by omega) fun _ h18 => ?_
+  have withSelector : Sh W _ (token :: delta :: second :: 0x280 :: 0x5a6a :: subscriber :: 0x2b5 :: 0x4a73 :: second :: first :: S)
+      selectorMemory G (c + 18) := h18
+  refine withSelector.push hc (pc := 0x5a47) [0x24] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x24 (c + 21) rfl (by omega) fun _ h21 => ?_
+  refine h21.dup hc (pc := 0x5a49) 4 (v := 0x280) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 24) (by omega) fun _ h24 => ?_
+  refine h24.bin hc (pc := 0x5a4a) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    0x2a4 rfl (c + 27) (by omega) fun _ h27 => ?_
+  refine h27.mstore hc (pc := 0x5a4b) (nextAt_trie (by decide +kernel))
+    (k := 3) (by rw [selectorSize]; decide) (by omega) (c + 30) (by omega) fun _ h30 => ?_
+  have withToken : Sh W _ (delta :: second :: 0x280 :: 0x5a6a :: subscriber :: 0x2b5 :: 0x4a73 :: second :: first :: S)
+      tokenMemory G (c + 30) := h30
+  refine withToken.push hc (pc := 0x5a4c) [0x44] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x44 (c + 33) rfl (by omega) fun _ h33 => ?_
+  refine h33.dup hc (pc := 0x5a4e) 3 (v := 0x280) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 36) (by omega) fun _ h36 => ?_
+  refine h36.bin hc (pc := 0x5a4f) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    0x2c4 rfl (c + 39) (by omega) fun _ h39 => ?_
+  refine h39.mstore hc (pc := 0x5a50) (nextAt_trie (by decide +kernel))
+    (k := 3) (by rw [tokenSize]; decide) (by omega) (c + 42) (by omega) fun _ h42 => ?_
+  have withDelta : Sh W _ (second :: 0x280 :: 0x5a6a :: subscriber :: 0x2b5 :: 0x4a73 :: second :: first :: S)
+      deltaMemory G (c + 42) := h42
+  refine withDelta.push hc (pc := 0x5a51) [0x64] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x64 (c + 45) rfl (by omega) fun _ h45 => ?_
+  refine h45.dup hc (pc := 0x5a53) 2 (v := 0x280) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 48) (by omega) fun _ h48 => ?_
+  refine h48.bin hc (pc := 0x5a54) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega)
+    0x2e4 rfl (c + 51) (by omega) fun _ h51 => ?_
+  refine h51.mstore hc (pc := 0x5a55) (nextAt_trie (by decide +kernel))
+    (k := 3) (by rw [deltaSize]; decide) (by omega) (c + 54) (by omega) fun _ h54 => ?_
+  have withSecond : Sh W _ (0x280 :: 0x5a6a :: subscriber :: 0x2b5 :: 0x4a73 :: second :: first :: S)
+      secondMemory G (c + 54) := h54
+  refine withSecond.push hc (pc := 0x5a56) [0x64] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x64 (c + 57) rfl (by omega) fun _ h57 => ?_
+  refine h57.dup hc (pc := 0x5a58) 1 (v := 0x280) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 60) (by omega) fun _ h60 => ?_
+  refine h60.mstore hc (pc := 0x5a59) (nextAt_trie (by decide +kernel))
+    (k := 3) (by rw [secondSize]; decide) (by omega) (c + 63) (by omega) fun _ h63 => ?_
+  have withLength : Sh W _ (0x280 :: 0x5a6a :: subscriber :: 0x2b5 :: 0x4a73 :: second :: first :: S)
+      callMemory G (c + 63) := h63
+  refine withLength.push hc (pc := 0x5a5a) [0x5a, 0x64] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x5a64 (c + 66) rfl (by omega) fun _ h66 => ?_
+  refine h66.push hc (pc := 0x5a5d) [0x84] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x84 (c + 69) rfl (by omega) fun _ h69 => ?_
+  refine h69.dup hc (pc := 0x5a5f) 2 (v := 0x280) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 72) (by omega) fun _ h72 => ?_
+  refine h72.push hc (pc := 0x5a60) [0x06, 0xae] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x6ae (c + 75) rfl (by omega) fun _ h75 => ?_
+  refine h75.jump hc (pc := 0x5a63) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x6ae (c + 83) rfl (by omega) fun _ h83 => ?_
+  have callSize : callMemory.size = 992 :=
+    (size_mstore secondSize (by decide) 0x280 0x64).trans (by decide)
+  exact Reach.here ⟨rfl, rfl, (by rw [h83.memory]; exact callSize), h83⟩
+
+/-- The deployed writes produce a length of 100 and the ABI selector followed
+by the three arguments in the notification's bytes object. -/
+theorem subscriberCallMemory_bytes (m : Memory) (token delta second : U256) :
+    let prepared := subscriberCallMemory m token delta second
+    prepared.wordAt 0x280 = 100 ∧
+      (prepared.read 0x2a0 100).1 =
+        [0xd8, 0x86, 0x5c, 0x27] ++ token.toBytes ++ delta.toBytes ++ second.toBytes := by
+  dsimp only
+  let mSel := m.write 0x2a0 subscriberSelectorWord.toBytes
+  let mTok := mSel.write 0x2a4 token.toBytes
+  let mDelta := mTok.write 0x2c4 delta.toBytes
+  let mSecond := mDelta.write 0x2e4 second.toBytes
+  let prepared := mSecond.write 0x280 (0x64 : U256).toBytes
+  change prepared.wordAt 0x280 = 100 ∧ _
+  refine ⟨wordAt_mstore mSecond 0x280 0x64, ?_⟩
+  have sel : (prepared.read 0x2a0 4).1 = [0xd8, 0x86, 0x5c, 0x27] := by
+    change ((mSecond.write 0x280 (0x64 : U256).toBytes).read 0x2a0 4).1 = _
+    rw [read_write_ne mSecond 0x2a0 4 0x280 _ (Or.inl (by decide))]
+    change ((mDelta.write 0x2e4 second.toBytes).read 0x2a0 4).1 = _
+    rw [read_write_ne mDelta 0x2a0 4 0x2e4 _ (Or.inr (by decide))]
+    change ((mTok.write 0x2c4 delta.toBytes).read 0x2a0 4).1 = _
+    rw [read_write_ne mTok 0x2a0 4 0x2c4 _ (Or.inr (by decide))]
+    change ((mSel.write 0x2a4 token.toBytes).read 0x2a0 4).1 = _
+    rw [read_write_ne mSel 0x2a0 4 0x2a4 _ (Or.inr (by decide))]
+    exact (read_prefix_of_wordAt mSel 0x2a0 4 subscriberSelectorWord (by decide)
+      (wordAt_mstore m 0x2a0 subscriberSelectorWord)).trans (by decide +kernel)
+  have tok : (prepared.read 0x2a4 32).1 = token.toBytes := by
+    change ((mSecond.write 0x280 (0x64 : U256).toBytes).read 0x2a4 32).1 = _
+    rw [read_write_ne mSecond 0x2a4 32 0x280 _ (Or.inl (by decide))]
+    change ((mDelta.write 0x2e4 second.toBytes).read 0x2a4 32).1 = _
+    rw [read_write_ne mDelta 0x2a4 32 0x2e4 _ (Or.inr (by decide))]
+    change ((mTok.write 0x2c4 delta.toBytes).read 0x2a4 32).1 = _
+    rw [read_write_ne mTok 0x2a4 32 0x2c4 _ (Or.inr (by decide))]
+    rw [Memory.read_wordAt_bytes, show mTok.wordAt 0x2a4 = token from wordAt_mstore mSel 0x2a4 token]
+  have liq : (prepared.read 0x2c4 32).1 = delta.toBytes := by
+    change ((mSecond.write 0x280 (0x64 : U256).toBytes).read 0x2c4 32).1 = _
+    rw [read_write_ne mSecond 0x2c4 32 0x280 _ (Or.inl (by decide))]
+    change ((mDelta.write 0x2e4 second.toBytes).read 0x2c4 32).1 = _
+    rw [read_write_ne mDelta 0x2c4 32 0x2e4 _ (Or.inr (by decide))]
+    rw [Memory.read_wordAt_bytes, show mDelta.wordAt 0x2c4 = delta from wordAt_mstore mTok 0x2c4 delta]
+  have snd : (prepared.read 0x2e4 32).1 = second.toBytes := by
+    change ((mSecond.write 0x280 (0x64 : U256).toBytes).read 0x2e4 32).1 = _
+    rw [read_write_ne mSecond 0x2e4 32 0x280 _ (Or.inl (by decide))]
+    rw [Memory.read_wordAt_bytes, show mSecond.wordAt 0x2e4 = second from wordAt_mstore mDelta 0x2e4 second]
+  change (prepared.read 0x2a0 100).1 = _
+  rw [Memory.read_append prepared 0x2a0 4 96, Memory.read_append prepared 0x2a4 32 64,
+    Memory.read_append prepared 0x2c4 32 32, sel, tok, liq, snd]
+  simp only [List.append_assoc]
+
+/-- From the deployed notification entry, the caller obtains the subscriber
+and constructs the exact input bytes before entering the allocation helper.
+The storage access accounts for up to 2000 gas of variation in the bound. -/
+theorem subscriber_prepare {ctx : CallContext} {s : Frame.State} {W : World}
+    {token delta first second : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (token :: delta :: second :: 0x2b5 :: 0x4a73 :: second :: first :: S) m G c)
+    (size : m.size = 992) (free : m.wordAt 0x40 = 0x280)
+    (gas : c + 2284 ≤ G) (room : S.length + 14 < 1024) :
+    let prepared := subscriberCallMemory (subscriberScratch m token) token delta second
+    Reach ⟨0x5a00, ctx, s⟩ fun r => r.pc = 0x6ae ∧ r.context = ctx ∧
+      (r.state.machine.memory.read 0x2a0 100).1 =
+        [0xd8, 0x86, 0x5c, 0x27] ++ token.toBytes ++ delta.toBytes ++ second.toBytes ∧
+      r.state.machine.memory.wordAt 0x280 = 100 ∧ r.state.machine.memory.size = 992 ∧
+      ∃ G', G ≤ G' ∧ G' ≤ G + 2000 ∧
+        Sh W r.state (0x280 :: 0x84 :: 0x5a64 :: 0x280 :: 0x5a6a ::
+          subscriberWord W ctx token :: 0x2b5 :: 0x4a73 :: second :: first :: S)
+          prepared G' (c + 2284) := by
+  dsimp only
+  have firstSize : (m.write 0 token.toBytes).size = 992 :=
+    (size_mstore size (by decide) 0 token).trans (by decide)
+  have scratchSize : (subscriberScratch m token).size = 992 :=
+    (size_mstore firstSize (by decide) 0x20 7).trans (by decide)
+  refine (subscriber_lookup hc fork h size free (by omega) (by omega)).trans ?_
+  rintro ⟨_, _, _⟩ ⟨rfl, rfl, G', remaining, remainingMax, lookedUp⟩
+  refine (subscriber_payload hc lookedUp scratchSize (by omega) room).mono ?_
+  rintro r ⟨pc, context, preparedSize, prepared⟩
+  obtain ⟨len, bytes⟩ := subscriberCallMemory_bytes (subscriberScratch m token) token delta second
+  exact ⟨pc, context, (by rw [prepared.memory]; exact bytes), (by rw [prepared.memory]; exact len), preparedSize, G',
+    remaining, remainingMax, prepared⟩
+
+/-- The allocation helper advances the pointer and returns to the subscriber
+path, which jumps to the code check with the prepared bytes object. -/
+private theorem subscriber_allocateAndJump {ctx : CallContext} {s : Frame.State} {W : World}
+    {callee : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code)
+    (h : Sh W s (0x280 :: 0x84 :: 0x5a64 :: 0x280 :: 0x5a6a :: callee :: S) m G c)
+    (size : m.size = 992) (gas : c + 88 ≤ G) (room : S.length + 9 < 1024) :
+    Reach ⟨0x6ae, ctx, s⟩ fun r => r.pc = 0x334b ∧ r.context = ctx ∧
+      Sh W r.state (callee :: 0x280 :: 0x5a6a :: callee :: S)
+        (m.write 0x40 (0x320 : U256).toBytes) G (c + 88) := by
+  refine callbackAllocate (top := 0x320) (spent := c + 73) hc h (by decide +kernel)
+    (by decide) (by decide) (by decide +kernel) size (by omega)
+    (by simp only [List.length_cons]; omega) (by omega) fun _ allocated => ?_
+  refine allocated.jumpdest hc (pc := 0x5a64) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 74) (by omega) fun _ h74 => ?_
+  refine h74.dup hc (pc := 0x5a65) 2 (v := callee) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 77) (by omega) fun _ h77 => ?_
+  refine h77.push hc (pc := 0x5a66) [0x33, 0x4b] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x334b (c + 80) rfl (by omega) fun _ h80 => ?_
+  refine h80.jump hc (pc := 0x5a69) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x334b (c + 88) rfl (by omega) fun _ readyCode => ?_
+  exact Reach.here ⟨rfl, rfl, readyCode⟩
+
+/-- The notification payload survives the allocation helper. When the caller
+reaches the deployed code check at `0x334b`, the free pointer is `0x320` and
+the target and bytes object remain on the stack. -/
+theorem subscriber_to_codecheck {ctx : CallContext} {s : Frame.State} {W : World}
+    {token delta first second : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (token :: delta :: second :: 0x2b5 :: 0x4a73 :: second :: first :: S) m G c)
+    (size : m.size = 992) (free : m.wordAt 0x40 = 0x280)
+    (gas : c + 2372 ≤ G) (room : S.length + 14 < 1024) :
+    let callee := subscriberWord W ctx token
+    let prepared := subscriberCallMemory (subscriberScratch m token) token delta second
+    Reach ⟨0x5a00, ctx, s⟩ fun r => r.pc = 0x334b ∧ r.context = ctx ∧
+      (r.state.machine.memory.read 0x2a0 100).1 =
+        [0xd8, 0x86, 0x5c, 0x27] ++ token.toBytes ++ delta.toBytes ++ second.toBytes ∧
+      r.state.machine.memory.wordAt 0x280 = 100 ∧
+      r.state.machine.memory.wordAt 0x40 = 0x320 ∧
+      ∃ G', G ≤ G' ∧ G' ≤ G + 2000 ∧
+        Sh W r.state (callee :: 0x280 :: 0x5a6a :: callee :: 0x2b5 ::
+          0x4a73 :: second :: first :: S) (prepared.write 0x40 (0x320 : U256).toBytes)
+          G' (c + 2372) := by
+  dsimp only
+  let prepared := subscriberCallMemory (subscriberScratch m token) token delta second
+  let callee := subscriberWord W ctx token
+  let tail := 0x2b5 :: 0x4a73 :: second :: first :: S
+  obtain ⟨objectLength, inputBytes⟩ :=
+    subscriberCallMemory_bytes (subscriberScratch m token) token delta second
+  have readyGas : c + 2284 ≤ G := by omega
+  refine (subscriber_prepare hc fork h size free readyGas room).trans ?_
+  rintro ⟨pc0, ctx0, state⟩ ⟨stepPC, stepCtx, _, _, preparedSize, G', remaining, remainingMax, ready⟩
+  change pc0 = 0x6ae at stepPC
+  change ctx0 = ctx at stepCtx
+  subst pc0
+  subst ctx0
+  have enough : c + 2284 + 88 ≤ G' := by omega
+  have tailRoom : tail.length + 9 < 1024 := by
+    dsimp only [tail]
+    simp only [List.length_cons]
+    omega
+  have payloadSize : prepared.size = 992 :=
+    (congrArg Memory.size ready.memory).symm.trans preparedSize
+  refine (subscriber_allocateAndJump (callee := callee) (S := tail) (m := prepared)
+    hc ready payloadSize enough tailRoom).mono ?_
+  rintro r ⟨pc, context, readyCode⟩
+  have readMemory := congrArg (fun m : Memory => (m.read 0x2a0 100).1) readyCode.memory
+  have lenMemory := congrArg (fun m : Memory => m.wordAt 0x280) readyCode.memory
+  have freeMemory := congrArg (fun m : Memory => m.wordAt 0x40) readyCode.memory
+  have storedBytes := (read_write_ne prepared 0x2a0 100 0x40 (0x320 : U256).toBytes
+    (Or.inl (by decide))).trans inputBytes
+  have storedLen := (wordAt_mstore_ne prepared 0x280 0x40 0x320 (Or.inl (by decide))).trans objectLength
+  have priced := readyCode.regas (G' := G') (c' := c + 2372) (by omega) (by omega)
+  exact ⟨pc, context, readMemory.trans storedBytes, lenMemory.trans storedLen,
+    freeMemory.trans (wordAt_mstore prepared 0x40 0x320), G', remaining, remainingMax, priced⟩
+
+/-- A successful concrete modification reply on the nonzero-byte branch
+reaches the subscriber code check with the exact input bytes within a
+2705-gas caller budget, accounting for the slot-7 access. -/
+theorem modifyChild_reply64_notifyCodecheck {ctx : CallContext} {s returnedState : Frame.State}
+    {beforeWorld afterWorld : World} {v : Vals} {L acc childGas : Nat} {output : Bytes}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (R : Req ctx v) (memorySize : s.memory.size = 992) (reply : output.length = 64)
+    (returned : resumeCaller ctx.block.rules (modifyChild ctx beforeWorld s v L acc)
+      ⟨.call 0x240 64, false⟩ (.ok (.success output childGas meter afterWorld sub trail)) =
+        .ok returnedState)
+    (flag : U256.and 0xff v.info ≠ 0)
+    (gas : 2705 ≤ (modifyChild ctx beforeWorld s v L acc).checkpoint.gasLeft + childGas) :
+    let G := (modifyChild ctx beforeWorld s v L acc).checkpoint.gasLeft + childGas
+    let first := Bytes.toU256 (output.take 32)
+    let second := Bytes.toU256 (output.drop 32)
+    let delta := 0x0 - v.x
+    let callee := subscriberWord afterWorld ctx v.t
+    let m := (s.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes
+    let prepared := subscriberCallMemory (subscriberScratch m v.t) v.t delta second
+    Reach ⟨0x5792, ctx, returnedState⟩ fun r => r.pc = 0x334b ∧ r.context = ctx ∧
+      (r.state.machine.memory.read 0x2a0 100).1 =
+        [0xd8, 0x86, 0x5c, 0x27] ++ v.t.toBytes ++ delta.toBytes ++ second.toBytes ∧
+      r.state.machine.memory.wordAt 0x280 = 100 ∧
+      r.state.machine.memory.wordAt 0x40 = 0x320 ∧
+      ∃ G', G ≤ G' ∧ G' ≤ G + 2000 ∧
+        Sh afterWorld r.state (callee :: 0x280 :: 0x5a6a :: callee :: 0x2b5 ::
+          0x4a73 :: second :: first :: (callRest v).drop 5) (prepared.write 0x40 (0x320 : U256).toBytes)
+          G' 2705 := by
+  dsimp only
+  have copiedSize : (s.memory.write 0x240 output).size = 992 :=
+    size_write_of_inside memorySize (by decide) 0x240 output (by rw [reply]; decide)
+  have allocatedSize : ((s.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes).size = 992 :=
+    (size_mstore copiedSize (by decide) 0x40 0x280).trans (by decide)
+  refine (modifyChild_reply64_dispatch R memorySize reply returned (by rw [ite_eq_right flag]; omega)).trans ?_
+  rintro ⟨_, _, _⟩ ⟨rfl, zero | nonzero⟩
+  · exact (flag zero.1).elim
+  · rcases nonzero with ⟨_, rfl, ready⟩
+    exact subscriber_to_codecheck (S := (callRest v).drop 5)
+      R.code R.fork ready allocatedSize (wordAt_mstore _ _ _) gas (by change 28 < 1024; decide)
 
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback
