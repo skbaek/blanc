@@ -934,4 +934,256 @@ theorem subscriberChild_failureToCopy {ctx : CallContext} {s resumed : Frame.Sta
   rintro r ⟨atCopy, sameContext, header, returnData, size⟩
   exact ⟨atCopy, sameContext, header.regas (by omega) (by rw [Nat.sub_sub]), returnData, size⟩
 
+/-- The charge for copying the entire failed subscriber reply into the error encoder. -/
+def subscriberFailureCopyGas (m : Memory) (output : Bytes) : Nat :=
+  Gas.veryLow + Gas.returnDataCopy * ceilDiv output.length 32 +
+    (calculateMemoryGasCost (memorySizeAfterAccess m.size 0x3c4 output.length) -
+      calculateMemoryGasCost m.size)
+
+/-- The failure encoder copies the entire returned payload, preserving the source buffer. -/
+theorem subscriber_failureCopy {ctx : CallContext} {s : Frame.State} {W : World}
+    {S : List U256} {m : Memory} {G used : Nat} {output : Bytes}
+    (hc : ctx.code = code)
+    (h : Sh W s (0x3c4 :: 0 :: output.length.toU256 :: subscriberFailureRounded output ::
+      0x320 :: 0x2b5 :: 0x4a73 :: S) m G used)
+    (reply : s.machine.returnData = output) (width : output.length < 2 ^ 256)
+    (gas : used + subscriberFailureCopyGas m output ≤ G) :
+    ∃ post,
+      step ⟨0x5b07, ctx, s⟩ = .ok (.next 0x5b08 post) ∧
+      Sh W post (subscriberFailureRounded output :: 0x320 :: 0x2b5 :: 0x4a73 :: S)
+        (m.write 0x3c4 output) G (used + subscriberFailureCopyGas m output) ∧
+      post.machine.returnData = output := by
+  have nNat := U256.toNat_toU256_of_lt width
+  have decode : NextOp.At ctx.code 0x5b07 (.plain .returndatacopy) :=
+    dec_plain hc (nextAt_trie (by decide +kernel))
+  have within : (0 : U256).toNat + output.length.toU256.toNat ≤ s.machine.returnData.length := by
+    simpa only [reply, nNat, show (0 : U256).toNat = 0 from rfl, Nat.zero_add] using
+      Nat.le_refl output.length
+  have cost : Gas.veryLow + Gas.returnDataCopy * ceilDiv output.length.toU256.toNat 32 +
+      (calculateMemoryGasCost (memorySizeAfterAccesses s.machine.memory.size
+        [((0x3c4 : U256).toNat, output.length.toU256.toNat)]) -
+        calculateMemoryGasCost s.machine.memory.size) = subscriberFailureCopyGas m output := by
+    rw [h.memory, nNat]
+    rfl
+  have enough : subscriberFailureCopyGas m output ≤ s.machine.gasLeft := by
+    rw [h.gas]
+    omega
+  have advance := Forward.step_returndatacopy (r := ⟨0x5b07, ctx, s⟩) decode h.stack within cost enough
+  have allBytes : output.sliceD (0 : U256).toNat output.length.toU256.toNat 0 = output := by
+    rw [nNat]
+    exact List.takeD_eq_self (xs := output) 0 rfl
+  dsimp only at advance
+  rw [h.memory, reply, allBytes] at advance
+  refine ⟨_, advance, ⟨rfl, rfl, ?_, gas, h.world⟩, rfl⟩
+  change s.machine.gasLeft - subscriberFailureCopyGas m output = G - (used + subscriberFailureCopyGas m output)
+  rw [h.gas, Nat.sub_sub]
+
+/-- An empty subscriber reply writes no bytes and costs only the copy's base charge. -/
+theorem subscriberFailureCopy_empty (m : Memory) :
+    m.write 0x3c4 [] = m ∧ subscriberFailureCopyGas m [] = Gas.veryLow := by
+  refine ⟨rfl, ?_⟩
+  have words : ceilDiv 0 32 = 0 := by decide
+  change Gas.veryLow + Gas.returnDataCopy * ceilDiv 0 32 +
+    (calculateMemoryGasCost m.size - calculateMemoryGasCost m.size) = Gas.veryLow
+  simp only [words, Nat.mul_zero, Nat.sub_self, Nat.add_zero]
+
+/-- The two trailer stores use the encoder's rounded returndata size as a word. -/
+def subscriberFailureTrailerLengthSlot (rounded : U256) : U256 :=
+  (0x320 + rounded) + 0xa4
+
+def subscriberFailureTrailerSelectorSlot (rounded : U256) : U256 :=
+  0xc4 + (0x320 + rounded)
+
+def subscriberFailureTrailerSelector : U256 :=
+  0xe94f10e200000000000000000000000000000000000000000000000000000000
+
+def subscriberFailureTrailerLengthWord (rounded : U256) : U256 := 0xe4 + rounded
+
+def subscriberFailureTrailerFirstMemory (m : Memory) (rounded : U256) : Memory :=
+  m.write (subscriberFailureTrailerLengthSlot rounded).toNat (4 : U256).toBytes
+
+def subscriberFailureTrailerMemory (m : Memory) (rounded : U256) : Memory :=
+  (subscriberFailureTrailerFirstMemory m rounded).write
+    (subscriberFailureTrailerSelectorSlot rounded).toNat subscriberFailureTrailerSelector.toBytes
+
+/-- The exact return window, including whatever bytes the copy left between the payload
+and the length of the four-byte context. -/
+def subscriberFailureReturn (m : Memory) (rounded : U256) : Bytes :=
+  ((subscriberFailureTrailerMemory m rounded).read 0x320
+    (subscriberFailureTrailerLengthWord rounded).toNat).1
+
+private def subscriberFailureExpansion (m : Memory) (i n : Nat) : Nat :=
+  calculateMemoryGasCost (memorySizeAfterAccess m.size i n) - calculateMemoryGasCost m.size
+
+/-- The static 45 gas and the expansions for the two writes and the return window. -/
+def subscriberFailureTrailerGas (m : Memory) (rounded : U256) : Nat :=
+  45 + subscriberFailureExpansion m (subscriberFailureTrailerLengthSlot rounded).toNat 32 +
+    subscriberFailureExpansion (subscriberFailureTrailerFirstMemory m rounded)
+      (subscriberFailureTrailerSelectorSlot rounded).toNat 32 +
+    subscriberFailureExpansion (subscriberFailureTrailerMemory m rounded) 0x320
+      (subscriberFailureTrailerLengthWord rounded).toNat
+
+/-- The deployed trailer writes the nested error length and selector, then reverts over the
+exact memory window. All address arithmetic here is in EVM words. -/
+theorem subscriber_failureTrailer {ctx : CallContext} {s : Frame.State} {W : World}
+    {S : List U256} {m : Memory} {G used : Nat} {rounded : U256}
+    (hc : ctx.code = code)
+    (h : Sh W s (rounded :: 0x320 :: 0x2b5 :: 0x4a73 :: S) m G used)
+    (gas : used + subscriberFailureTrailerGas m rounded ≤ G)
+    (room : S.length + 9 < 1024) :
+    Reach ⟨0x5b08, ctx, s⟩ fun r => r.pc = 0x5b3b ∧ r.context = ctx ∧
+      ∃ failed, step r = .ok (.exit (.reverted (subscriberFailureReturn m rounded) failed)) ∧
+        failed.world = W ∧ failed.machine.stack = 0x2b5 :: 0x4a73 :: S ∧
+        failed.machine.gasLeft = G - (used + subscriberFailureTrailerGas m rounded) := by
+  let e₁ := subscriberFailureExpansion m (subscriberFailureTrailerLengthSlot rounded).toNat 32
+  let e₂ := subscriberFailureExpansion (subscriberFailureTrailerFirstMemory m rounded)
+    (subscriberFailureTrailerSelectorSlot rounded).toNat 32
+  let e₃ := subscriberFailureExpansion (subscriberFailureTrailerMemory m rounded) 0x320
+    (subscriberFailureTrailerLengthWord rounded).toNat
+  change used + (45 + e₁ + e₂ + e₃) ≤ G at gas
+  refine h.push hc (pc := 0x5b08) [0xe9, 0x4f, 0x10, 0xe2,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons]; omega) subscriberFailureTrailerSelector (used + 3)
+    (by decide +kernel) rfl fun _ h3 => ?_
+  refine h3.push hc (pc := 0x5b29) [0xc4] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega) 0xc4 (used + 6) rfl (by omega)
+    fun _ h6 => ?_
+  refine h6.dup hc (pc := 0x5b2b) 2 (v := rounded) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (used + 9) (by omega) fun _ h9 => ?_
+  refine h9.dup hc (pc := 0x5b2c) 4 (v := 0x320) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (used + 12) (by omega) fun _ h12 => ?_
+  refine h12.bin hc (pc := 0x5b2d) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (0x320 + rounded) rfl (used + 15) (by omega)
+    fun _ h15 => ?_
+  refine h15.push hc (pc := 0x5b2e) [0x04] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega) 4 (used + 18) rfl (by omega)
+    fun _ h18 => ?_
+  refine h18.push hc (pc := 0x5b30) [0xa4] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega) 0xa4 (used + 21) rfl (by omega)
+    fun _ h21 => ?_
+  refine h21.dup hc (pc := 0x5b32) 2 (v := 0x320 + rounded) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (used + 24) (by omega) fun _ h24 => ?_
+  refine h24.bin hc (pc := 0x5b33) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (subscriberFailureTrailerLengthSlot rounded)
+    rfl (used + 27) (by omega) fun _ h27 => ?_
+  refine h27.mstore hc (pc := 0x5b34) (nextAt_trie (by decide +kernel)) (k := 3 + e₁)
+    rfl (by omega) (used + 30 + e₁) (by omega) fun _ h30 => ?_
+  refine h30.bin hc (pc := 0x5b35) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (subscriberFailureTrailerSelectorSlot rounded)
+    (by unfold subscriberFailureTrailerSelectorSlot; rw [U256.add_comm]) (used + 33 + e₁)
+    (by omega) fun _ h33 => ?_
+  refine h33.mstore hc (pc := 0x5b36) (nextAt_trie (by decide +kernel)) (k := 3 + e₂)
+    rfl (by omega) (used + 36 + e₁ + e₂) (by omega) fun _ h36 => ?_
+  refine h36.push hc (pc := 0x5b37) [0xe4] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega) 0xe4 (used + 39 + e₁ + e₂)
+    rfl (by omega) fun _ h39 => ?_
+  refine h39.bin hc (pc := 0x5b39) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (subscriberFailureTrailerLengthWord rounded)
+    rfl (used + 42 + e₁ + e₂) (by omega) fun _ h42 => ?_
+  refine h42.swap hc (pc := 0x5b3a) 0
+    (S' := 0x320 :: subscriberFailureTrailerLengthWord rounded :: 0x2b5 :: 0x4a73 :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (used + 45 + e₁ + e₂)
+    (by omega) fun state ready => ?_
+  let mt := subscriberFailureTrailerMemory m rounded
+  let total := (subscriberFailureTrailerLengthWord rounded).toNat
+  let failed : Frame.State := { state with machine := { state.machine with
+    stack := 0x2b5 :: 0x4a73 :: S, gasLeft := state.machine.gasLeft - e₃,
+    memory := (mt.read 0x320 total).2 } }
+  refine Reach.here ⟨rfl, rfl, failed, ?_, ready.world, rfl, ?_⟩
+  · have decoded : HaltOp.At ctx.code 0x5b3b .revert := by
+      rw [HaltOp.At, hc, ← getOpT_eq codeTrie]
+      rfl
+    have mem : state.machine.memory = subscriberFailureTrailerMemory m rounded := ready.memory
+    have charge : calculateMemoryGasCost
+        (memorySizeAfterAccesses (subscriberFailureTrailerMemory m rounded).size [(0x320, total)]) -
+        calculateMemoryGasCost (subscriberFailureTrailerMemory m rounded).size = e₃ := rfl
+    have enough : e₃ ≤ state.machine.gasLeft := by rw [ready.gas]; omega
+    have offset : (0x320 : U256).toNat = 0x320 := rfl
+    have count : (subscriberFailureTrailerLengthWord rounded).toNat = total := rfl
+    rw [step_of_halt (r := ⟨0x5b3b, ctx, state⟩) decoded]
+    simp only [HaltOp.step, Frame.Exit.catchHalt, Frame.State.popToNat, Frame.State.liftMachineValue,
+      Frame.State.liftMachine, Frame.State.chargeGas, Machine.popToNat, Machine.pop, ready.stack,
+      Frame.State.withMachine, offset, count, Machine.memoryExpansionCost, Machine.chargeGas, safeSub, bind,
+      Except.bind, pure, Except.pure, Machine.readMemory, mem, Except.map, failed, subscriberFailureReturn,
+      mt, total]
+    rw [charge]
+    simp only [enough, ↓reduceIte]
+  · change state.machine.gasLeft - e₃ = G - (used + (45 + e₁ + e₂ + e₃))
+    rw [ready.gas, Nat.sub_sub]
+    omega
+
+
+/-- The remaining caller charge after preparing the failed subscriber header. -/
+def subscriberFailureRemainingGas (m : Memory) (output : Bytes) : Nat :=
+  subscriberFailureCopyGas m output +
+    subscriberFailureTrailerGas (m.write 0x3c4 output) (subscriberFailureRounded output)
+
+/-- The complete bytes emitted by the deployed failed-subscriber encoder. -/
+def subscriberFailurePayload (savedMemory : Memory) (callee : U256) (output : Bytes) : Bytes :=
+  subscriberFailureReturn ((subscriberFailureHeader savedMemory callee output).write 0x3c4 output)
+    (subscriberFailureRounded output)
+
+/-- Starting with the header in memory, copy the actual return data and
+take the deployed REVERT exit with its complete payload and gas charge. -/
+theorem subscriber_failureCopyToRevert {ctx : CallContext} {s : Frame.State} {W : World}
+    {S : List U256} {m : Memory} {G used : Nat} {output : Bytes}
+    (hc : ctx.code = code)
+    (h : Sh W s (0x3c4 :: 0 :: output.length.toU256 :: subscriberFailureRounded output ::
+      0x320 :: 0x2b5 :: 0x4a73 :: S) m G used)
+    (reply : s.machine.returnData = output) (width : output.length < 2 ^ 256)
+    (gas : used + subscriberFailureRemainingGas m output ≤ G) (room : S.length + 9 < 1024) :
+    Reach ⟨0x5b07, ctx, s⟩ fun r => r.pc = 0x5b3b ∧ r.context = ctx ∧
+      ∃ failed, step r = .ok (.exit (.reverted
+        (subscriberFailureReturn (m.write 0x3c4 output) (subscriberFailureRounded output)) failed)) ∧
+        failed.world = W ∧ failed.machine.stack = 0x2b5 :: 0x4a73 :: S ∧
+        failed.machine.gasLeft = G - (used + subscriberFailureRemainingGas m output) := by
+  unfold subscriberFailureRemainingGas at gas ⊢
+  obtain ⟨post, copy, copied, _⟩ := subscriber_failureCopy hc h reply width (by omega)
+  refine Reach.next copy ?_
+  simpa only [Nat.add_assoc] using
+    subscriber_failureTrailer hc copied (by omega) room
+
+/-- From actual failed-child resumption the deployed caller reverts with
+the wrapper around the subscriber's returned bytes. The residual caller
+gas includes the branch, fixed writing work, copy and memory expansion. -/
+theorem subscriberChild_failureToRevert {ctx : CallContext} {s resumed : Frame.State}
+    {before : World} {callee : U256} {S : List U256} {input : Bytes}
+    {available charge : Nat} {result : Frame.Result}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (failed : result.failed = true)
+    (returned : resumeCaller ctx.block.rules
+      (subscriberChild ctx before s callee (0x2b5 :: 0x4a73 :: S) input available charge)
+      ⟨.call 0 0, false⟩ (.ok result) = .ok resumed)
+    (prepared : let saved :=
+        (subscriberChild ctx before s callee (0x2b5 :: 0x4a73 :: S) input available charge).checkpoint
+      saved.memory.size = 992 ∧ saved.memory.wordAt 0x40 = 0x320)
+    (width : result.output.length < 2 ^ 256)
+    (gas : let saved :=
+        (subscriberChild ctx before s callee (0x2b5 :: 0x4a73 :: S) input available charge).checkpoint
+      151 + subscriberFailureRemainingGas (subscriberFailureHeader saved.memory callee result.output)
+          result.output ≤ saved.gasLeft + result.gasLeft)
+    (room : S.length + 9 < 1024) :
+    let saved :=
+      (subscriberChild ctx before s callee (0x2b5 :: 0x4a73 :: S) input available charge).checkpoint
+    Reach ⟨0x3362, ctx, resumed⟩ fun r => r.pc = 0x5b3b ∧ r.context = ctx ∧
+      ∃ halted, step r = .ok (.exit
+        (.reverted (subscriberFailurePayload saved.memory callee result.output) halted)) ∧
+        halted.world = saved.world ∧ halted.machine.stack = 0x2b5 :: 0x4a73 :: S ∧
+        halted.machine.gasLeft = saved.gasLeft + result.gasLeft -
+          (151 + subscriberFailureRemainingGas (subscriberFailureHeader saved.memory callee result.output)
+            result.output) := by
+  have enough : let saved :=
+      (subscriberChild ctx before s callee (0x2b5 :: 0x4a73 :: S) input available charge).checkpoint
+    151 ≤ saved.gasLeft + result.gasLeft := by
+    dsimp only at gas ⊢
+    omega
+  refine (subscriberChild_failureToCopy hc fork failed returned prepared enough room).trans ?_
+  rintro ⟨pc, context, state⟩ ⟨atCopy, sameContext, header, bytes, _⟩
+  change pc = 0x5b07 at atCopy
+  change context = ctx at sameContext
+  subst pc
+  subst context
+  exact subscriber_failureCopyToRevert hc header bytes width gas room
+
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback

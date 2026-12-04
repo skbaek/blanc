@@ -1229,4 +1229,96 @@ theorem takePair_firstDeltaOperands {ctx : CallContext} {s : Frame.State} {W : W
     (by simp only [List.length_cons]; omega) fun _ callMemory callSize callFree calldataEq ready => ?_
   exact Reach.here ⟨rfl, rfl, callMemory, callSize, callFree, calldataEq, ready⟩
 
+/-- The prepared six operands open the static PoolManager query and retain
+the caller's actual access charge and EIP-150 gas grant. -/
+private theorem positionLookup_staticcall_step {ctx : CallContext} {W : World} {s : Frame.State}
+    {m : Memory} {b : U256} {rest : List U256} {G c : Nat}
+    (h : Sh W s ((G - c).toU256 :: managerWord :: b :: 0x24 :: b :: 0x20 :: rest) m G c)
+    (hc : ctx.code = code) (hf : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
+    (depth : ctx.depthLeft ≠ 0)
+    (hext : calculateMemoryGasCost (memorySizeAfterAccesses m.size
+      [(b.toNat, U256.toNat 0x24), (b.toNat, U256.toNat 0x20)]) - calculateMemoryGasCost m.size = 0)
+    (gas : c + 2600 ≤ G) (width : G < 2 ^ 256) :
+    ∃ access, access ≤ 2600 ∧ step ⟨0x4e96, ctx, s⟩ = .ok (.spawn
+      ⟨callMessage ctx (except64th (G - c - access)) 0 ctx.recipient managerWord.toAddress
+          managerWord.toAddress true true (Array.sliceD m.data b.toNat (U256.toNat 0x24) 0)
+          (W.state.get managerWord.toAddress).code false,
+        callCheckpoint s managerWord.toAddress rest (except64th (G - c - access) + access)
+          [(b.toNat, U256.toNat 0x24), (b.toNat, U256.toNat 0x20)]⟩
+      ⟨.call b.toNat (U256.toNat 0x20), false⟩ 0x4e97) := by
+  have decoded : NextOp.At ctx.code 0x4e96 (.message .staticcall) :=
+    dec_next hc (nextAt_trie (by decide +kernel))
+  let access := ctx.block.rules.gas.accessCost managerWord.toAddress s.accessedAddresses
+  have bounded : access ≤ 2600 := by
+    change ctx.block.rules.gas.accessCost managerWord.toAddress s.accessedAddresses ≤ 2600
+    rw [show ctx.block.rules.gas = pragueGasSchedule from (forks_gas _ hf).1]
+    exact accessCost_le_cold _ _
+  have payable : access + 0 ≤ s.machine.gasLeft := by rw [h.gas]; omega
+  have covered : s.machine.gasLeft ≤ ((G - c).toU256).toNat := by
+    rw [h.gas, U256.toNat_toU256_of_lt (by omega)]
+  have quoted : MessageCall.gasCostAndChildGas 0 ((G - c).toU256).toNat s.machine.gasLeft 0 access =
+      (except64th (G - c - access) + access, except64th (G - c - access)) := by
+    rw [callQuote_eq (cs := Gas.callStipend) covered payable, h.gas, Nat.sub_zero]
+  have expansion : calculateMemoryGasCost (memorySizeAfterAccesses s.machine.memory.size
+      [(b.toNat, U256.toNat 0x24), (b.toNat, U256.toNat 0x20)]) -
+      calculateMemoryGasCost s.machine.memory.size = 0 := by
+    rw [h.memory]
+    exact hext
+  have ordinary : getDelegatedCodeAddress (s.code managerWord.toAddress) = none := by
+    change getDelegatedCodeAddress (s.world.state.get managerWord.toAddress).code = none
+    rw [h.world]
+    exact hnd
+  have spawn := Forward.step_staticcall (r := ⟨0x4e96, ctx, s⟩) decoded (forks_gas _ hf).2
+    (forks_access _ hf).2 h.stack ordinary depth expansion payable quoted
+  dsimp only [Frame.State.code, Frame.State.account, Frame.State.state, Nat.add_zero] at spawn
+  rw [h.memory, h.world] at spawn
+  exact ⟨access, bounded, spawn⟩
+
+
+/-- The first TAKE_PAIR currency query opens the concrete PoolManager
+static child with the selector and the actual currency0 key. -/
+theorem takePair_firstDeltaCall {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency0 currency1 selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (currency0 :: currency1 :: selected :: 0x2b5 :: S) m G c)
+    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
+    (pointer : p = 0x280 ∨ p = 0x320) (gas : c + 2801 ≤ G)
+    (width : G < 2 ^ 256) (room : S.length + 20 < 1024)
+    (ordinary : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
+    (depth : ctx.depthLeft ≠ 0) :
+    Reach ⟨0x412c, ctx, s⟩ fun r => r.pc = 0x4e96 ∧ r.context = ctx ∧
+      ∃ charge, charge ≤ 2600 ∧
+        step r = .ok (.spawn
+          ⟨callMessage ctx (except64th (G - (c + 201) - charge)) 0
+              ctx.recipient managerWord.toAddress managerWord.toAddress true true
+              ([0xf1, 0x35, 0xba, 0xaa] ++ (currencyDeltaKey ctx currency0).toBytes)
+              (W.state.get managerWord.toAddress).code false,
+            callCheckpoint r.state managerWord.toAddress
+              (p.toU256 :: 0x4e08 :: currency0 :: 0x39bb :: selected :: currency0 ::
+                0x413e :: selected :: currency1 :: 0x2b5 :: 0x2b5 :: S)
+              (except64th (G - (c + 201) - charge) + charge) [(p, 36), (p, 32)]⟩
+          ⟨.call p 32, false⟩ 0x4e97) := by
+  have pointerNat : p.toU256.toNat = p := by rcases pointer with rfl | rfl <;> decide
+  refine (takePair_firstDeltaOperands hc fork h size free pointer (by omega) room).mono ?_
+  rintro ⟨pc, context, state⟩ ⟨atStaticcall, sameContext, callMemory, callSize, _, payload, ready⟩
+  change pc = 0x4e96 at atStaticcall
+  change context = ctx at sameContext
+  subst pc
+  subst context
+  have expansion : calculateMemoryGasCost
+      (memorySizeAfterAccesses callMemory.size [(p.toU256.toNat, (0x24 : U256).toNat),
+        (p.toU256.toNat, (0x20 : U256).toNat)]) - calculateMemoryGasCost callMemory.size = 0 := by
+    rw [callSize, pointerNat]
+    rcases pointer with rfl | rfl <;> decide
+  obtain ⟨charge, bounded, spawn⟩ :=
+    positionLookup_staticcall_step ready hc fork ordinary depth expansion (by omega) width
+  have window : Array.sliceD callMemory.data p.toU256.toNat (0x24 : U256).toNat 0 =
+      [0xf1, 0x35, 0xba, 0xaa] ++ (currencyDeltaKey ctx currency0).toBytes := by
+    rw [pointerNat]
+    exact payload
+  rw [window, pointerNat] at spawn
+  exact ⟨rfl, rfl, charge, bounded, spawn⟩
+
+
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback

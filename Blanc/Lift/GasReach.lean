@@ -339,6 +339,25 @@ theorem Forward.step_calldatacopy {r : Frame.Running}
     MemoryEffect.apply, Machine.memoryExpansionCost, hc, Machine.chargeGas, safeSub, hg, ↓reduceIte,
     Step.ofHalt]
 
+/-- Perform an in-bounds `RETURNDATACOPY` with its exact base, per-word and expansion charges. -/
+theorem Forward.step_returndatacopy {r : Frame.Running}
+    (decode : NextOp.At r.context.code r.pc (.plain .returndatacopy))
+    {d o n : U256} {rest : List U256} (stack : r.state.machine.stack = d :: o :: n :: rest)
+    (within : o.toNat + n.toNat ≤ r.state.machine.returnData.length) {charge : Nat}
+    (cost : Gas.veryLow + Gas.returnDataCopy * ceilDiv n.toNat 32 +
+      (calculateMemoryGasCost (memorySizeAfterAccesses r.state.machine.memory.size [(d.toNat, n.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size) = charge)
+    (enough : charge ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next (r.pc + 1) { r.state with machine := { r.state.machine with
+      stack := rest, gasLeft := r.state.machine.gasLeft - charge,
+      memory := r.state.machine.memory.write d.toNat (r.state.machine.returnData.sliceD o.toNat n.toNat 0) } }) := by
+  rw [step_of_next decode]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+    MemoryRow.step, Frame.State.liftMachine, NextOp.size, Machine.popWords, Machine.pop,
+    stack, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, MemoryEffect.ranges,
+    MemoryEffect.apply, Machine.memoryExpansionCost, cost, Machine.chargeGas, safeSub, enough,
+    ite_eq_right (Nat.not_lt.mpr within), ↓reduceIte, Step.ofHalt]
+
 /-- `TLOAD` (available from Cancun): the recipient's transient word at the key, at the warm
 price; nothing outside the machine changes. -/
 theorem Forward.step_tload {r : Frame.Running}
@@ -652,6 +671,63 @@ theorem Forward.step_call {r : Frame.Running}
     U256.toNat_zero, or_true, ↓reduceIte, Nat.add_zero, Frame.State.chargeGas,
     Frame.State.liftMachine, Machine.chargeGas, safeSub, hcost, Frame.State.withMachine,
     Except.assert, hbal, prepareCall.step, hdepth]
+  rfl
+
+/-- A six-operand `STATICCALL` opens a zero-value static child under EIP-2929
+when depth and gas suffice and the target has no delegation designator.
+The supplied memory extension and gas quote determine the caller checkpoint. -/
+theorem Forward.step_staticcall {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.message .staticcall))
+    (hsg : r.context.block.rules.stateGas = none)
+    (hacc : r.context.block.rules.access = .eip2929)
+    {gas callee inI inS outI outS : U256} {rest : List U256}
+    (hs : r.state.machine.stack = gas :: callee :: inI :: inS :: outI :: outS :: rest)
+    (hnd : getDelegatedCodeAddress (r.state.code callee.toAddress) = none)
+    (hdepth : r.context.depthLeft ≠ 0)
+    {ext : Nat} (hext : calculateMemoryGasCost (memorySizeAfterAccesses r.state.machine.memory.size
+      [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size = ext)
+    (hpay : r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses + ext ≤
+      r.state.machine.gasLeft)
+    {cost grant : Nat}
+    (hq : MessageCall.gasCostAndChildGas 0 gas.toNat r.state.machine.gasLeft ext
+      (r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses) =
+        (cost, grant)) :
+    step r = .ok (.spawn
+      ⟨callMessage r.context grant 0 r.context.recipient callee.toAddress callee.toAddress true true
+        (Array.sliceD r.state.machine.memory.data inI.toNat inS.toNat 0)
+        (r.state.code callee.toAddress) false,
+        callCheckpoint r.state callee.toAddress rest (cost + ext)
+          [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]⟩
+      ⟨.call outI.toNat outS.toNat, false⟩ (r.pc + 1)) := by
+  have e1 : cost = (MessageCall.gasCostAndChildGas 0 gas.toNat r.state.machine.gasLeft ext
+      (r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses)).1 := by
+    rw [hq]
+  have e2 : grant = (MessageCall.gasCostAndChildGas 0 gas.toNat r.state.machine.gasLeft ext
+      (r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses)).2 := by
+    rw [hq]
+  subst e1 e2
+  clear hq
+  obtain ⟨pc, ctx, ⟨⟨stk, mem, gl, sg, rd⟩, w, sub, tr⟩⟩ := r
+  dsimp only [Frame.State.code, Frame.State.account, Frame.State.state,
+    Frame.State.accessedAddresses] at hdec hsg hacc hs hnd hdepth hext hpay ⊢
+  subst hs
+  have hcost := callCost_le (gas := gas.toNat) (cs := Gas.callStipend) hpay
+  have hd : ∀ m : Machine, ForkRules.accessDelegation ctx.block.rules
+      (Frame.State.addAccessedAddress ⟨m, w, sub, tr⟩ callee.toAddress) callee.toAddress =
+        ⟨false, callee.toAddress, Frame.State.code ⟨m, w, sub, tr⟩ callee.toAddress, 0,
+          Frame.State.addAccessedAddress ⟨m, w, sub, tr⟩ callee.toAddress⟩ :=
+    fun m => accessDelegation_of_none _ _ _ hnd
+  rw [step_of_next hdec]
+  simp only [NextOp.step, MessageOp.step, hsg, hacc, MessageOp.Outcome.ofExcept,
+    MessageOp.Outcome.toStep, NextOp.size, Frame.State.pop, Frame.State.popToAddress,
+    Frame.State.popToNat, Frame.State.liftMachineValue, Machine.pop, Machine.popToAddress,
+    Machine.popToNat, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, hd]
+  simp only [Frame.State.gasLeft, Frame.State.memoryExpansionCost, Frame.State.accessedAddresses,
+    Frame.State.addAccessedAddress, Frame.State.withSubstate, Machine.memoryExpansionCost, hext,
+    Nat.add_zero, Frame.State.chargeGas,
+    Frame.State.liftMachine, Machine.chargeGas, safeSub, hcost, Frame.State.withMachine,
+    prepareCall.step, hdepth]
   rfl
 
 /-! ### The covered forks share one schedule -/
