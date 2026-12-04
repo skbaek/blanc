@@ -940,6 +940,35 @@ private def currencyDeltaScratch (m : Memory) (ctx : CallContext) (currency : U2
   (m.write 0 (recipientTag ctx.recipient.toU256).toBytes).write
     0x20 (recipientTag currency).toBytes
 
+/-- Both currency branches enter the same delta routine with different
+return addresses and an otherwise opaque continuation stack. -/
+private theorem currencyDelta_enter {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency : U256} {S : List U256} {m : Memory} {G c : Nat}
+    {P : Frame.Running → Prop} (hc : ctx.code = code)
+    (h : Sh W s (currency :: S) m G c)
+    (gas : c + 23 ≤ G) (room : S.length + 6 < 1024)
+    (k : ∀ s', Sh W s' (managerWord :: ctx.recipient.toU256 :: currency :: 0x4e08 :: currency :: S)
+      m G (c + 23) → Reach ⟨0x4e49, ctx, s'⟩ P) :
+    Reach ⟨0x4ddd, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x4ddd) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.push hc (pc := 0x4dde) [0x4e, 0x08] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x4e08 (c + 4) rfl (by omega) fun _ h4 => ?_
+  refine h4.dup hc (pc := 0x4de1) 1 (v := currency) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.address hc (pc := 0x4de2) (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 9) (by omega) fun _ h9 => ?_
+  refine h9.push hc (pc := 0x4de3) [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x44, 0x4c, 0x5d, 0xc7, 0x5c, 0xb3, 0x58, 0x38, 0x0d, 0x2e, 0x3d, 0xe0, 0x8a, 0x90] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    managerWord (c + 12) (by decide +kernel) (by omega) fun _ h12 => ?_
+  refine h12.push hc (pc := 0x4e04) [0x4e, 0x49] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x4e49 (c + 15) rfl (by omega) fun _ h15 => ?_
+  refine h15.jump hc (pc := 0x4e07) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x4e49 (c + 23) rfl (by omega) fun _ h23 => ?_
+  exact k _ h23
+
 /-- The first delta query passes currency0 and the PositionManager's own
 address to the common query encoder, keeping the second currency on the stack. -/
 private theorem takePair_firstDeltaEntry {ctx : CallContext} {s : Frame.State} {W : World}
@@ -976,33 +1005,42 @@ private theorem takePair_firstDeltaEntry {ctx : CallContext} {s : Frame.State} {
     0x4ddd (c + 25) rfl (by omega) fun _ h25 => ?_
   refine h25.jump hc (pc := 0x413d) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
     (by omega) 0x4ddd (c + 33) rfl (by omega) fun _ h33 => ?_
-  refine h33.jumpdest hc (pc := 0x4ddd) (jumpAt_trie (by decide +kernel))
-    (by omega) (c + 34) (by omega) fun _ h34 => ?_
-  refine h34.push hc (pc := 0x4dde) [0x4e, 0x08] (by decide)
+  exact currencyDelta_enter hc h33 (by omega) (by simp only [List.length_cons]; omega) k
+
+/-- The continuation after the first currency requests the second currency's
+delta, using the same deployed helper and the final take return address. -/
+private theorem takePair_secondDeltaEntry {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency selected : U256} {S : List U256} {m : Memory} {G c : Nat}
+    {P : Frame.Running → Prop} (hc : ctx.code = code)
+    (h : Sh W s (selected :: currency :: 0x2b5 :: 0x2b5 :: S) m G c)
+    (gas : c + 41 ≤ G) (room : S.length + 16 < 1024)
+    (k : ∀ s', Sh W s'
+      (managerWord :: ctx.recipient.toU256 :: currency :: 0x4e08 :: currency :: 0x39bb ::
+        selected :: currency :: 0x2b5 :: 0x2b5 :: S)
+      m G (c + 41) → Reach ⟨0x4e49, ctx, s'⟩ P) :
+    Reach ⟨0x413e, ctx, s⟩ P := by
+  refine h.jumpdest hc (pc := 0x413e) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) rfl fun _ h1 => ?_
+  refine h1.push hc (pc := 0x413f) [0x39, 0xbb] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    0x4e08 (c + 37) rfl (by omega) fun _ h37 => ?_
-  refine h37.dup hc (pc := 0x4de1) 1 (v := currency0) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 40) (by omega) fun _ h40 => ?_
-  refine h40.address hc (pc := 0x4de2) (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 42) (by omega) fun _ h42 => ?_
-  refine h42.push hc (pc := 0x4de3) [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x44, 0x4c, 0x5d, 0xc7, 0x5c, 0xb3, 0x58, 0x38, 0x0d, 0x2e, 0x3d, 0xe0, 0x8a, 0x90] (by decide)
+    0x39bb (c + 4) rfl (by omega) fun _ h4 => ?_
+  refine h4.dup hc (pc := 0x4142) 2 (v := currency) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.push hc (pc := 0x4143) [0x4d, 0xdd] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    managerWord (c + 45) (by decide +kernel) (by omega) fun _ h45 => ?_
-  refine h45.push hc (pc := 0x4e04) [0x4e, 0x49] (by decide)
-    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    0x4e49 (c + 48) rfl (by omega) fun _ h48 => ?_
-  refine h48.jump hc (pc := 0x4e07) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
-    (by omega) 0x4e49 (c + 56) rfl (by omega) fun _ h56 => ?_
-  exact k _ h56
+    0x4ddd (c + 10) rfl (by omega) fun _ h10 => ?_
+  refine h10.jump hc (pc := 0x4146) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x4ddd (c + 18) rfl (by omega) fun _ entered => ?_
+  exact currencyDelta_enter hc entered (by omega) (by simp only [List.length_cons]; omega) k
 
 private theorem currencyDelta_hash {ctx : CallContext} {s : Frame.State} {W : World}
     {currency0 : U256} {S : List U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
     (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
-    (h : Sh W s (managerWord :: ctx.recipient.toU256 :: currency0 :: S) m G (c + 56))
-    (size : m.size = 992) (gas : c + 154 ≤ G) (room : S.length + 9 < 1024)
+    (h : Sh W s (managerWord :: ctx.recipient.toU256 :: currency0 :: S) m G c)
+    (size : m.size = 992) (gas : c + 98 ≤ G) (room : S.length + 9 < 1024)
     (k : ∀ s', Sh W s'
       (currencyDeltaKey ctx currency0 :: 0x24 :: managerWord :: 0x20 :: recipientMask :: S)
-      (currencyDeltaScratch m ctx currency0) G (c + 154) → Reach ⟨0x4e64, ctx, s'⟩ P) :
+      (currencyDeltaScratch m ctx currency0) G (c + 98) → Reach ⟨0x4e64, ctx, s'⟩ P) :
     Reach ⟨0x4e49, ctx, s⟩ P := by
   have push0 := (forks_opcodes _ fork).1
   have shifts := (forks_opcodes _ fork).2
@@ -1034,55 +1072,55 @@ private theorem currencyDelta_hash {ctx : CallContext} {s : Frame.State} {W : Wo
   have hashed : keccakBytes (Array.sliceD scratch.data 0 64 0) = currencyDeltaKey ctx currency0 :=
     twoWords_window scratch 0 account currency accountWord currencyWord
   refine h.jumpdest hc (pc := 0x4e49) (jumpAt_trie (by decide +kernel))
-    (by omega) (c + 57) (by omega) fun _ h57 => ?_
-  refine h57.push hc (pc := 0x4e4a) [0x01] (by decide)
+    (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.push hc (pc := 0x4e4a) [0x01] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    0x1 (c + 60) rfl (by omega) fun _ h60 => ?_
-  refine h60.push hc (pc := 0x4e4c) [0x01] (by decide)
+    0x1 (c + 4) rfl (by omega) fun _ h4 => ?_
+  refine h4.push hc (pc := 0x4e4c) [0x01] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    0x1 (c + 63) rfl (by omega) fun _ h63 => ?_
-  refine h63.push hc (pc := 0x4e4e) [0xa0] (by decide)
+    0x1 (c + 7) rfl (by omega) fun _ h7 => ?_
+  refine h7.push hc (pc := 0x4e4e) [0xa0] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    0xa0 (c + 66) rfl (by omega) fun _ h66 => ?_
-  refine h66.shl hc (pc := 0x4e50) (nextAt_trie (by decide +kernel)) shifts
-    (by omega) (by simp only [List.length_cons]; omega) 0x10000000000000000000000000000000000000000 (by decide +kernel) (c + 69) (by omega) fun _ h69 => ?_
-  refine h69.bin hc (pc := 0x4e51) (op := .sub) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) recipientMask (by decide +kernel) (c + 72) (by omega) fun _ h72 => ?_
-  refine h72.dup hc (pc := 0x4e52) 0 (v := recipientMask) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 75) (by omega) fun _ h75 => ?_
-  refine h75.swap hc (pc := 0x4e53) 3 (S' := currency0 :: recipientMask :: managerWord :: ctx.recipient.toU256 :: recipientMask :: S) rfl
-    (nextAt_trie (by decide +kernel)) (by omega) (c + 78) (by omega) fun _ h78 => ?_
-  refine h78.dup hc (pc := 0x4e54) 1 (v := recipientMask) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 81) (by omega) fun _ h81 => ?_
-  refine h81.push hc (pc := 0x4e55) [0x20] (by decide)
+    0xa0 (c + 10) rfl (by omega) fun _ h10 => ?_
+  refine h10.shl hc (pc := 0x4e50) (nextAt_trie (by decide +kernel)) shifts
+    (by omega) (by simp only [List.length_cons]; omega) 0x10000000000000000000000000000000000000000 (by decide +kernel) (c + 13) (by omega) fun _ h13 => ?_
+  refine h13.bin hc (pc := 0x4e51) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) recipientMask (by decide +kernel) (c + 16) (by omega) fun _ h16 => ?_
+  refine h16.dup hc (pc := 0x4e52) 0 (v := recipientMask) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 19) (by omega) fun _ h19 => ?_
+  refine h19.swap hc (pc := 0x4e53) 3 (S' := currency0 :: recipientMask :: managerWord :: ctx.recipient.toU256 :: recipientMask :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 22) (by omega) fun _ h22 => ?_
+  refine h22.dup hc (pc := 0x4e54) 1 (v := recipientMask) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 25) (by omega) fun _ h25 => ?_
+  refine h25.push hc (pc := 0x4e55) [0x20] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    0x20 (c + 84) rfl (by omega) fun _ h84 => ?_
-  refine h84.swap hc (pc := 0x4e57) 4 (S' := ctx.recipient.toU256 :: recipientMask :: currency0 :: recipientMask :: managerWord :: 0x20 :: recipientMask :: S) rfl
-    (nextAt_trie (by decide +kernel)) (by omega) (c + 87) (by omega) fun _ h87 => ?_
-  refine h87.bin hc (pc := 0x4e58) (op := .and) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (recipientTag ctx.recipient.toU256) rfl (c + 90) (by omega) fun _ h90 => ?_
-  refine h90.push0 hc (pc := 0x4e59) (by decide) (nextAt_trie (by decide +kernel)) push0
-    (by omega) (by simp only [List.length_cons]; omega) (c + 92) (by omega) fun _ h92 => ?_
-  refine h92.mstore hc (pc := 0x4e5a) (nextAt_trie (by decide +kernel))
-    storeAccount (by omega) (c + 95) (by omega) fun _ h95 => ?_
-  refine h95.bin hc (pc := 0x4e5b) (op := .and) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (recipientTag currency0) rfl (c + 98) (by omega) fun _ h98 => ?_
-  refine h98.dup hc (pc := 0x4e5c) 2 (v := 0x20) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 101) (by omega) fun _ h101 => ?_
-  refine h101.mstore hc (pc := 0x4e5d) (nextAt_trie (by decide +kernel))
-    storeCurrency (by omega) (c + 104) (by omega) fun _ h104 => ?_
-  refine h104.push hc (pc := 0x4e5e) [0x24] (by decide)
+    0x20 (c + 28) rfl (by omega) fun _ h28 => ?_
+  refine h28.swap hc (pc := 0x4e57) 4 (S' := ctx.recipient.toU256 :: recipientMask :: currency0 :: recipientMask :: managerWord :: 0x20 :: recipientMask :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 31) (by omega) fun _ h31 => ?_
+  refine h31.bin hc (pc := 0x4e58) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (recipientTag ctx.recipient.toU256) rfl (c + 34) (by omega) fun _ h34 => ?_
+  refine h34.push0 hc (pc := 0x4e59) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons]; omega) (c + 36) (by omega) fun _ h36 => ?_
+  refine h36.mstore hc (pc := 0x4e5a) (nextAt_trie (by decide +kernel))
+    storeAccount (by omega) (c + 39) (by omega) fun _ h39 => ?_
+  refine h39.bin hc (pc := 0x4e5b) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (recipientTag currency0) rfl (c + 42) (by omega) fun _ h42 => ?_
+  refine h42.dup hc (pc := 0x4e5c) 2 (v := 0x20) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 45) (by omega) fun _ h45 => ?_
+  refine h45.mstore hc (pc := 0x4e5d) (nextAt_trie (by decide +kernel))
+    storeCurrency (by omega) (c + 48) (by omega) fun _ h48 => ?_
+  refine h48.push hc (pc := 0x4e5e) [0x24] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    0x24 (c + 107) rfl (by omega) fun _ h107 => ?_
-  refine h107.push hc (pc := 0x4e60) [0x40] (by decide)
+    0x24 (c + 51) rfl (by omega) fun _ h51 => ?_
+  refine h51.push hc (pc := 0x4e60) [0x40] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    0x40 (c + 110) rfl (by omega) fun _ h110 => ?_
-  refine h110.push0 hc (pc := 0x4e62) (by decide) (nextAt_trie (by decide +kernel)) push0
-    (by omega) (by simp only [List.length_cons]; omega) (c + 112) (by omega) fun _ h112 => ?_
-  refine h112.keccak hc (pc := 0x4e63) (k := 42) (nextAt_trie (by decide +kernel)) hashIn (by decide)
+    0x40 (c + 54) rfl (by omega) fun _ h54 => ?_
+  refine h54.push0 hc (pc := 0x4e62) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by simp only [List.length_cons]; omega) (c + 56) (by omega) fun _ h56 => ?_
+  refine h56.keccak hc (pc := 0x4e63) (k := 42) (nextAt_trie (by decide +kernel)) hashIn (by decide)
     (by omega) (by simp only [List.length_cons]; omega)
-    (currencyDeltaKey ctx currency0) hashed (c + 154) (by omega) fun _ h154 => ?_
-  exact k _ h154
+    (currencyDeltaKey ctx currency0) hashed (c + 98) (by omega) fun _ h98 => ?_
+  exact k _ h98
 
 /-- Encode the transient storage query and obtain the operands for the
 deployed STATICCALL at `0x4e96`. The input and output windows both fit
@@ -1092,15 +1130,15 @@ private theorem currencyDelta_prepare {ctx : CallContext} {s : Frame.State} {W :
     {P : Frame.Running → Prop} (hc : ctx.code = code)
     (h : Sh W s
       (currencyDeltaKey ctx currency0 :: 0x24 :: managerWord :: 0x20 :: recipientMask :: S)
-      (currencyDeltaScratch m ctx currency0) G (c + 154))
+      (currencyDeltaScratch m ctx currency0) G c)
     (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
-    (pointer : p = 0x280 ∨ p = 0x320) (gas : c + 201 ≤ G) (room : S.length + 10 < 1024)
+    (pointer : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340) (gas : c + 47 ≤ G) (room : S.length + 10 < 1024)
     (k : ∀ s' callMemory,
       callMemory.size = 992 → callMemory.wordAt 0x40 = p.toU256 →
       Array.sliceD callMemory.data p 36 0 =
         [0xf1, 0x35, 0xba, 0xaa] ++ (currencyDeltaKey ctx currency0).toBytes →
-      Sh W s' ((G - (c + 201)).toU256 :: managerWord :: p.toU256 :: 0x24 ::
-        p.toU256 :: 0x20 :: p.toU256 :: S) callMemory G (c + 201) →
+      Sh W s' ((G - (c + 47)).toU256 :: managerWord :: p.toU256 :: 0x24 ::
+        p.toU256 :: 0x20 :: p.toU256 :: S) callMemory G (c + 47) →
       Reach ⟨0x4e96, ctx, s'⟩ P) :
     Reach ⟨0x4e64, ctx, s⟩ P := by
   let account := recipientTag ctx.recipient.toU256
@@ -1122,15 +1160,15 @@ private theorem currencyDelta_prepare {ctx : CallContext} {s : Frame.State} {W :
   have loadPointer : Bytes.toU256 (Array.sliceD scratch.data 0x40 32 0) = p.toU256 :=
     scratchFree
   have wordBase : p.toU256.toNat = p := by
-    rcases pointer with rfl | rfl <;> decide
+    rcases pointer with rfl | rfl | rfl | rfl <;> decide
   have wordEnd : (p + 4).toU256.toNat = p + 4 := by
-    rcases pointer with rfl | rfl <;> decide
+    rcases pointer with rfl | rfl | rfl | rfl <;> decide
   have pointerAdd : p.toU256 + (0x4 : U256) = (p + 4).toU256 := by
-    rcases pointer with rfl | rfl <;> decide +kernel
+    rcases pointer with rfl | rfl | rfl | rfl <;> decide +kernel
   have headerInside : memorySizeAfterAccess 992 p 32 = 992 := by
-    rcases pointer with rfl | rfl <;> decide
+    rcases pointer with rfl | rfl | rfl | rfl <;> decide
   have keyInside : memorySizeAfterAccess 992 (p + 4) 32 = 992 := by
-    rcases pointer with rfl | rfl <;> decide
+    rcases pointer with rfl | rfl | rfl | rfl <;> decide
   have headerSize : header.size = 992 :=
     (size_mstore scratchSize (by decide) p currencyDeltaSelector).trans headerInside
   have callSize : callMemory.size = 992 :=
@@ -1156,7 +1194,7 @@ private theorem currencyDelta_prepare {ctx : CallContext} {s : Frame.State} {W :
     rw [Memory.read_wordAt_bytes, show callMemory.wordAt (p + 4) = currencyDeltaKey ctx currency0
       from wordAt_mstore header (p + 4) (currencyDeltaKey ctx currency0)]
   have callFree : callMemory.wordAt 0x40 = p.toU256 := by
-    have headerDisjoint : 0x40 + 32 ≤ p := by rcases pointer with rfl | rfl <;> decide
+    have headerDisjoint : 0x40 + 32 ≤ p := by rcases pointer with rfl | rfl | rfl | rfl <;> decide
     have keyDisjoint : 0x40 + 32 ≤ p + 4 := by omega
     exact (wordAt_mstore_ne header 0x40 (p + 4) (currencyDeltaKey ctx currency0)
       (Or.inr keyDisjoint)).trans
@@ -1167,45 +1205,45 @@ private theorem currencyDelta_prepare {ctx : CallContext} {s : Frame.State} {W :
     rw [← read_fst, Memory.read_append callMemory p 4 32, selectorBytes, keyBytes]
   refine h.push hc (pc := 0x4e64) [0x40] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    0x40 (c + 157) rfl (by omega) fun _ h157 => ?_
-  refine h157.mload hc (pc := 0x4e66) (nextAt_trie (by decide +kernel)) loadIn
-    (by omega) (by simp only [List.length_cons]; omega) p.toU256 loadPointer (c + 160) (by omega) fun _ h160 => ?_
-  refine h160.swap hc (pc := 0x4e67) 4 (S' := recipientMask :: (currencyDeltaKey ctx currency0) :: 0x24 :: managerWord :: 0x20 :: p.toU256 :: S) rfl
-    (nextAt_trie (by decide +kernel)) (by omega) (c + 163) (by omega) fun _ h163 => ?_
-  refine h163.dup hc (pc := 0x4e68) 5 (v := p.toU256) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 166) (by omega) fun _ h166 => ?_
-  refine h166.swap hc (pc := 0x4e69) 3 (S' := managerWord :: recipientMask :: (currencyDeltaKey ctx currency0) :: 0x24 :: p.toU256 :: 0x20 :: p.toU256 :: S) rfl
-    (nextAt_trie (by decide +kernel)) (by omega) (c + 169) (by omega) fun _ h169 => ?_
-  refine h169.dup hc (pc := 0x4e6a) 4 (v := p.toU256) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 172) (by omega) fun _ h172 => ?_
-  refine h172.swap hc (pc := 0x4e6b) 2 (S' := (currencyDeltaKey ctx currency0) :: managerWord :: recipientMask :: p.toU256 :: 0x24 :: p.toU256 :: 0x20 :: p.toU256 :: S) rfl
-    (nextAt_trie (by decide +kernel)) (by omega) (c + 175) (by omega) fun _ h175 => ?_
-  refine h175.push hc (pc := 0x4e6c) [0xf1, 0x35, 0xba, 0xaa, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00] (by decide)
+    0x40 (c + 3) rfl (by omega) fun _ h3 => ?_
+  refine h3.mload hc (pc := 0x4e66) (nextAt_trie (by decide +kernel)) loadIn
+    (by omega) (by simp only [List.length_cons]; omega) p.toU256 loadPointer (c + 6) (by omega) fun _ h6 => ?_
+  refine h6.swap hc (pc := 0x4e67) 4 (S' := recipientMask :: (currencyDeltaKey ctx currency0) :: 0x24 :: managerWord :: 0x20 :: p.toU256 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 9) (by omega) fun _ h9 => ?_
+  refine h9.dup hc (pc := 0x4e68) 5 (v := p.toU256) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 12) (by omega) fun _ h12 => ?_
+  refine h12.swap hc (pc := 0x4e69) 3 (S' := managerWord :: recipientMask :: (currencyDeltaKey ctx currency0) :: 0x24 :: p.toU256 :: 0x20 :: p.toU256 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 15) (by omega) fun _ h15 => ?_
+  refine h15.dup hc (pc := 0x4e6a) 4 (v := p.toU256) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 18) (by omega) fun _ h18 => ?_
+  refine h18.swap hc (pc := 0x4e6b) 2 (S' := (currencyDeltaKey ctx currency0) :: managerWord :: recipientMask :: p.toU256 :: 0x24 :: p.toU256 :: 0x20 :: p.toU256 :: S) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 21) (by omega) fun _ h21 => ?_
+  refine h21.push hc (pc := 0x4e6c) [0xf1, 0x35, 0xba, 0xaa, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    currencyDeltaSelector (c + 178) (by decide +kernel) (by omega) fun _ h178 => ?_
-  refine h178.dup hc (pc := 0x4e8d) 4 (v := p.toU256) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 181) (by omega) fun _ h181 => ?_
-  refine h181.mstore hc (pc := 0x4e8e) (nextAt_trie (by decide +kernel))
-    storeSelector (by omega) (c + 184) (by omega) fun _ h184 => ?_
-  have storedHeader := h184.mem_eq (show
+    currencyDeltaSelector (c + 24) (by decide +kernel) (by omega) fun _ h24 => ?_
+  refine h24.dup hc (pc := 0x4e8d) 4 (v := p.toU256) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 27) (by omega) fun _ h27 => ?_
+  refine h27.mstore hc (pc := 0x4e8e) (nextAt_trie (by decide +kernel))
+    storeSelector (by omega) (c + 30) (by omega) fun _ h30 => ?_
+  have storedHeader := h30.mem_eq (show
       scratch.write p.toU256.toNat currencyDeltaSelector.toBytes = header by rw [wordBase])
   refine storedHeader.push hc (pc := 0x4e8f) [0x04] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
-    0x4 (c + 187) rfl (by omega) fun _ h187 => ?_
-  refine h187.dup hc (pc := 0x4e91) 4 (v := p.toU256) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 190) (by omega) fun _ h190 => ?_
-  refine h190.bin hc (pc := 0x4e92) (op := .add) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (p + 4).toU256 pointerAdd (c + 193) (by omega) fun _ h193 => ?_
-  refine h193.mstore hc (pc := 0x4e93) (nextAt_trie (by decide +kernel))
-    storeKey (by omega) (c + 196) (by omega) fun _ h196 => ?_
-  have storedCall := h196.mem_eq (show
+    0x4 (c + 33) rfl (by omega) fun _ h33 => ?_
+  refine h33.dup hc (pc := 0x4e91) 4 (v := p.toU256) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 36) (by omega) fun _ h36 => ?_
+  refine h36.bin hc (pc := 0x4e92) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (p + 4).toU256 pointerAdd (c + 39) (by omega) fun _ h39 => ?_
+  refine h39.mstore hc (pc := 0x4e93) (nextAt_trie (by decide +kernel))
+    storeKey (by omega) (c + 42) (by omega) fun _ h42 => ?_
+  have storedCall := h42.mem_eq (show
       header.write (p + 4).toU256.toNat (currencyDeltaKey ctx currency0).toBytes = callMemory by
     rw [wordEnd])
   refine storedCall.bin hc (pc := 0x4e94) (op := .and) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) managerWord (by decide +kernel) (c + 199) (by omega) fun _ h199 => ?_
-  refine h199.gasop hc (pc := 0x4e95) (nextAt_trie (by decide +kernel))
-    (by omega) (by simp only [List.length_cons]; omega) (c + 201) (by omega) fun _ h201 => ?_
-  exact k _ callMemory callSize callFree calldataEq h201
+    (by omega) (by simp only [List.length_cons]; omega) managerWord (by decide +kernel) (c + 45) (by omega) fun _ h45 => ?_
+  refine h45.gasop hc (pc := 0x4e95) (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 47) (by omega) fun _ h47 => ?_
+  exact k _ callMemory callSize callFree calldataEq h47
 
 /-- From the deployed two-take entry, the first PoolManager lookup
 prepares the `exttload(bytes32)` selector and currency0's transient key. -/
@@ -1227,9 +1265,35 @@ theorem takePair_firstDeltaOperands {ctx : CallContext} {s : Frame.State} {W : W
   refine takePair_firstDeltaEntry hc h (by omega) (by omega) fun _ entered => ?_
   refine currencyDelta_hash hc fork entered size (by omega)
     (by simp only [List.length_cons]; omega) fun _ hashed => ?_
-  refine currencyDelta_prepare hc hashed size free pointer gas
+  have pointers : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340 := by
+    rcases pointer with rfl | rfl <;> decide
+  refine currencyDelta_prepare hc hashed size free pointers (by omega)
     (by simp only [List.length_cons]; omega) fun _ callMemory callSize callFree calldataEq ready => ?_
   exact Reach.here ⟨rfl, rfl, callMemory, callSize, callFree, calldataEq, ready⟩
+
+/-- The second PoolManager lookup uses currency1's transient key in the
+same deployed STATICCALL, with the final return label in the caller stack. -/
+theorem takePair_secondDeltaOperands {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (selected :: currency :: 0x2b5 :: 0x2b5 :: S) m G c)
+    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
+    (pointer : p = 0x2a0 ∨ p = 0x340) (gas : c + 186 ≤ G)
+    (room : S.length + 20 < 1024) :
+    Reach ⟨0x413e, ctx, s⟩ fun r => r.pc = 0x4e96 ∧ r.context = ctx ∧
+      ∃ callMemory, callMemory.size = 992 ∧ callMemory.wordAt 0x40 = p.toU256 ∧
+        Array.sliceD callMemory.data p 36 0 = [0xf1, 0x35, 0xba, 0xaa] ++ (currencyDeltaKey ctx currency).toBytes ∧
+        Sh W r.state ((G - (c + 186)).toU256 :: managerWord :: p.toU256 :: 0x24 ::
+          p.toU256 :: 0x20 :: p.toU256 :: 0x4e08 :: currency :: 0x39bb ::
+          selected :: currency :: 0x2b5 :: 0x2b5 :: S) callMemory G (c + 186) := by
+  refine takePair_secondDeltaEntry hc h (by omega) (by omega) fun _ entered => ?_
+  refine currencyDelta_hash hc fork entered size (by omega)
+    (by simp only [List.length_cons]; omega) fun _ hashed => ?_
+  have pointers : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340 := by
+    rcases pointer with rfl | rfl <;> decide
+  refine currencyDelta_prepare hc hashed size free pointers (by omega)
+    (by simp only [List.length_cons]; omega) fun _ memory paid free payload ready => ?_
+  exact Reach.here ⟨rfl, rfl, memory, paid, free, payload, ready⟩
 
 /-- The prepared six operands open the static PoolManager query and retain
 the caller's actual access charge and EIP-150 gas grant. -/
@@ -1323,25 +1387,26 @@ theorem takePair_firstDeltaCall {ctx : CallContext} {s : Frame.State} {W : World
   exact ⟨rfl, rfl, charge, bounded, spawn⟩
 
 
-/-- The first lookup actually runs the deployed PoolManager code and
-resumes the PositionManager's signed guard with the stored delta. -/
-theorem takePair_firstDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W : World}
-    {currency0 currency1 selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
+/-- Run the deployed PoolManager lookup from its prepared STATICCALL and
+resume the PositionManager with the transient storage word. -/
+private theorem currencyDelta_execute {ctx : CallContext} {state : Frame.State} {W : World}
+    {currency : U256} {tail : List U256} {callMemory : Memory} {G c p : Nat}
     (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
-    (h : Sh W s (currency0 :: currency1 :: selected :: 0x2b5 :: S) m G c)
-    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
-    (pointer : p = 0x280 ∨ p = 0x320) (gas : c + 4000 ≤ G)
-    (width : G < 2 ^ 256) (room : S.length + 20 < 1024)
+    (ready : Sh W state ((G - c).toU256 :: managerWord :: p.toU256 :: 0x24 ::
+      p.toU256 :: 0x20 :: p.toU256 :: 0x4e08 :: tail) callMemory G c)
+    (callSize : callMemory.size = 992) (callFree : callMemory.wordAt 0x40 = p.toU256)
+    (payload : Array.sliceD callMemory.data p 36 0 =
+      [0xf1, 0x35, 0xba, 0xaa] ++ (currencyDeltaKey ctx currency).toBytes)
+    (pointer : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340)
+    (gas : c + 3799 ≤ G) (width : G < 2 ^ 256) (tailRoom : tail.length + 10 < 1024)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (depth : ctx.depthLeft ≠ 0) :
-    let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency0)
-    Reach ⟨0x412c, ctx, s⟩ fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
+    let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency)
+    Reach ⟨0x4e96, ctx, state⟩ fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
       managerWord.toAddress ∈ r.state.accessedAddresses ∧
       ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
         finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
-        Sh W r.state (delta :: currency0 :: 0x39bb :: selected :: currency0 ::
-          0x413e :: selected :: currency1 :: 0x2b5 :: 0x2b5 :: S)
-          finalMemory G (c + 1305 + charge) := by
+        Sh W r.state (delta :: tail) finalMemory G (c + 1104 + charge) := by
   have ordinary : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none := by
     rw [installed]
     have sizeDiffers : PoolManager.code.size ≠ eoaDelegatedCodeLength := by decide +kernel
@@ -1351,26 +1416,13 @@ theorem takePair_firstDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W : 
       ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress := by decide +kernel
   have notPrecompile : ¬ ctx.block.rules.isPrecompile managerWord.toAddress :=
     nonnative _ fork
-  let key := currencyDeltaKey ctx currency0
+  let key := currencyDeltaKey ctx currency
   let delta := (W.transientStorage.getD managerWord.toAddress .empty).get key
   let output := delta.toBytes
   let input : Bytes := [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes
-  let tail := currency0 :: 0x39bb :: selected :: currency0 ::
-    0x413e :: selected :: currency1 :: 0x2b5 :: 0x2b5 :: S
-  have pointerNat : p.toU256.toNat = p := by rcases pointer with rfl | rfl <;> decide
-  have pointers : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340 := by
-    rcases pointer with rfl | rfl <;> decide
-  have tailRoom : tail.length + 10 < 1024 := by
-    simp only [tail, List.length_cons]
-    omega
-  refine (takePair_firstDeltaOperands hc fork h size free pointer (by omega) room).trans ?_
-  rintro ⟨pc, context, state⟩ ⟨atStaticcall, sameContext, callMemory, callSize, callFree, payload, ready⟩
-  change pc = 0x4e96 at atStaticcall
-  change context = ctx at sameContext
-  subst pc
-  subst context
+  have pointerNat : p.toU256.toNat = p := by rcases pointer with rfl | rfl | rfl | rfl <;> decide
   have extension : memorySizeAfterAccesses 992 [(p, 36), (p, 32)] = 992 := by
-    rcases pointer with rfl | rfl <;> decide
+    rcases pointer with rfl | rfl | rfl | rfl <;> decide
   have expansion : calculateMemoryGasCost
       (memorySizeAfterAccesses callMemory.size [(p.toU256.toNat, (0x24 : U256).toNat),
         (p.toU256.toNat, (0x20 : U256).toNat)]) - calculateMemoryGasCost callMemory.size = 0 := by
@@ -1384,7 +1436,7 @@ theorem takePair_firstDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W : 
     rw [pointerNat]
     exact payload
   rw [window, pointerNat] at spawn
-  let remaining := G - (c + 201) - charge
+  let remaining := G - c - charge
   let grant := except64th remaining
   let child : Frame :=
     ⟨callMessage ctx grant 0 ctx.recipient managerWord.toAddress managerWord.toAddress true true
@@ -1432,7 +1484,7 @@ theorem takePair_firstDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W : 
     Std.HashSet.mem_insert.2 (Or.inl (by rfl))
   have resumedWarm : managerWord.toAddress ∈ resumed.accessedAddresses :=
     resume_accessedAddresses resumedOK savedWarm
-  have charged : child.checkpoint.gasLeft + (grant - 859) = G - (c + 201 + charge + 859) := by
+  have charged : child.checkpoint.gasLeft + (grant - 859) = G - (c + charge + 859) := by
     change state.machine.gasLeft - (grant + charge) + (grant - 859) = _
     rw [ready.gas]
     have fitsGrant : grant ≤ remaining := except64th_le _
@@ -1441,14 +1493,14 @@ theorem takePair_firstDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W : 
     omega
   have enoughReply : 245 ≤ child.checkpoint.gasLeft + (grant - 859) := by rw [charged]; omega
   obtain ⟨done, ⟨continuation⟩, atGuard, sameContext, decoded⟩ :=
-    currencyDelta_reply32 hc fork savedStack savedSize savedFree pointers (U256.length_toBytes delta)
+    currencyDelta_reply32 hc fork savedStack savedSize savedFree pointer (U256.length_toBytes delta)
       success enoughReply tailRoom
-  have newCost : child.checkpoint.gasLeft + (grant - 859) - 245 = G - (c + 1305 + charge) := by
+  have newCost : child.checkpoint.gasLeft + (grant - 859) - 245 = G - (c + 1104 + charge) := by
     rw [charged]
     omega
   have beforeFits : memorySizeAfterAccess 992 p output.length = 992 := by
     rw [U256.length_toBytes delta]
-    rcases pointer with rfl | rfl <;> decide
+    rcases pointer with rfl | rfl | rfl | rfl <;> decide
   have copySize : (child.checkpoint.memory.write p output).size = 992 :=
     size_write_of_inside savedSize (by decide) p output beforeFits
   have finalSize : ((child.checkpoint.memory.write p output).write 0x40 (p + 32).toU256.toBytes).size = 992 :=
@@ -1457,6 +1509,65 @@ theorem takePair_firstDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W : 
   have validRead := decoded.top_eq (U256.toU256_toBytes delta)
   exact ⟨done, ⟨.callRan spawning entered childRun restart continuation⟩, atGuard, sameContext,
     continuation.warm resumedWarm, charge, _, bounded, finalSize, finalFree, validRead.regas (by omega) newCost⟩
+
+/-- The first lookup actually runs the deployed PoolManager code and
+resumes the PositionManager's signed guard with the stored delta. -/
+theorem takePair_firstDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency0 currency1 selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (currency0 :: currency1 :: selected :: 0x2b5 :: S) m G c)
+    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
+    (pointer : p = 0x280 ∨ p = 0x320) (gas : c + 4000 ≤ G)
+    (width : G < 2 ^ 256) (room : S.length + 20 < 1024)
+    (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
+    (depth : ctx.depthLeft ≠ 0) :
+    let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency0)
+    Reach ⟨0x412c, ctx, s⟩ fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
+      managerWord.toAddress ∈ r.state.accessedAddresses ∧
+      ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
+        finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
+        Sh W r.state (delta :: currency0 :: 0x39bb :: selected :: currency0 ::
+          0x413e :: selected :: currency1 :: 0x2b5 :: 0x2b5 :: S)
+          finalMemory G (c + 1305 + charge) := by
+  have pointers : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340 := by
+    rcases pointer with rfl | rfl <;> decide
+  refine (takePair_firstDeltaOperands hc fork h size free pointer (by omega) room).trans ?_
+  rintro ⟨pc, context, state⟩ ⟨atCall, sameContext, callMemory, callSize, callFree, payload, ready⟩
+  change pc = 0x4e96 at atCall
+  change context = ctx at sameContext
+  subst pc
+  subst context
+  exact currencyDelta_execute hc fork ready callSize callFree payload pointers
+    (by omega) width (by simp only [List.length_cons]; omega) installed depth
+
+/-- Execute the lookup for the second currency from the continuation after
+the first take. The returned word is ready for the same signed guard. -/
+theorem takePair_secondDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s (selected :: currency :: 0x2b5 :: 0x2b5 :: S) m G c)
+    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
+    (pointer : p = 0x2a0 ∨ p = 0x340) (gas : c + 3985 ≤ G)
+    (width : G < 2 ^ 256) (room : S.length + 20 < 1024)
+    (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
+    (depth : ctx.depthLeft ≠ 0) :
+    let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency)
+    Reach ⟨0x413e, ctx, s⟩ fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
+      managerWord.toAddress ∈ r.state.accessedAddresses ∧
+      ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
+        finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
+        Sh W r.state (delta :: currency :: 0x39bb :: selected :: currency :: 0x2b5 :: 0x2b5 :: S)
+          finalMemory G (c + 1290 + charge) := by
+  have pointers : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340 := by
+    rcases pointer with rfl | rfl <;> decide
+  refine (takePair_secondDeltaOperands hc fork h size free pointer (by omega) room).trans ?_
+  rintro ⟨pc, context, state⟩ ⟨atCall, sameContext, callMemory, callSize, callFree, payload, ready⟩
+  change pc = 0x4e96 at atCall
+  change context = ctx at sameContext
+  subst pc
+  subst context
+  exact currencyDelta_execute hc fork ready callSize callFree payload pointers
+    (by omega) width (by simp only [List.length_cons]; omega) installed depth
 
 /-- The nonnegative delta branch passes the queried amount to the common
 take helper without modifying the caller's memory or world. -/
@@ -1950,5 +2061,111 @@ theorem takePair_takeCall {ctx : CallContext} {s : Frame.State} {W : World}
   rw [window, pointerNat, actualCode] at spawn
   exact ⟨_, ⟨Frame.Run.append branch (Frame.Run.append checkPath encoding)⟩,
     rfl, rfl, takeMemory, paid, sameFree, ready.memory, ready.gas, spawn⟩
+
+/-- Compose the caller's successful take continuation with a concrete
+PoolManager child run and settlement. The resumed caller uses the
+world committed by the child. -/
+theorem takePair_takeSettled {r running : Frame.Running} {child : Frame} {out : Frame.State}
+    {W : World} {ret : U256} {S : List U256} {q gasReturned : Nat} {output : Bytes}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (hc : r.context.code = code) (fork : r.context.block.fork ∈ Blanc.Chain.forks)
+    (spawn : step r = .ok (.spawn child ⟨.call q 0, false⟩ 0x3f52))
+    (entered : enter child = .run running)
+    (run : Frame.Run running (.exit (.ok (.finished output out))))
+    (settled : settle child (.finished output out) = .ok (.success output gasReturned meter W sub trail))
+    (checkpoint : child.checkpoint.stack = q.toU256 :: ret :: S)
+    (size : child.checkpoint.memory.size = 992)
+    (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
+    (warm : managerWord.toAddress ∈ child.checkpoint.accessedAddresses)
+    (dest : jumpdestOk code ret.toNat = true)
+    (gas : 162 ≤ child.checkpoint.gasLeft + gasReturned) (room : S.length + 9 < 1024) :
+    let m := child.checkpoint.memory.write 0x40 q.toU256.toBytes
+    Reach r fun e => e.pc = ret.toNat ∧ e.context = r.context ∧
+      managerWord.toAddress ∈ e.state.accessedAddresses ∧
+      m.size = 992 ∧ m.wordAt 0x40 = q.toU256 ∧
+      Sh W e.state S m (child.checkpoint.gasLeft + gasReturned) 162 := by
+  let pending : Pending := ⟨.call q 0, false⟩
+  let result : Frame.Result := .success output gasReturned meter W sub trail
+  let resumed := resumedState r.context.block.rules pending child.checkpoint result
+  have noStateGas : r.context.block.rules.stateGas = none := (forks_gas _ fork).2
+  have fits : child.checkpoint.machine.stack.length < 1024 := by
+    change child.checkpoint.stack.length < 1024
+    rw [checkpoint]
+    simp only [List.length_cons]
+    omega
+  have resumedOK := resume_success r.context.block.rules pending child.checkpoint
+    output gasReturned meter W sub trail fits (by rw [noStateGas]; intro impossible; cases impossible)
+  have success : resumeCaller r.context.block.rules child pending (.ok result) = .ok resumed := by
+    simp only [resumeCaller, show resume r.context.block.rules pending child.checkpoint result = _ from resumedOK]
+    rfl
+  have restart : resumeCaller r.context.block.rules child pending
+      (.ok (.finished output out) >>= settle child) = .ok resumed := by
+    change resumeCaller r.context.block.rules child pending (settle child (.finished output out)) = .ok resumed
+    rw [settled]
+    exact success
+  obtain ⟨last, ⟨next⟩, atDest, sameContext, memorySize, free, ready⟩ :=
+    takePair_takeReply hc fork checkpoint size pointer success dest gas room
+  have stillWarm : managerWord.toAddress ∈ resumed.accessedAddresses :=
+    resume_accessedAddresses resumedOK warm
+  exact ⟨last, ⟨.callRan spawn entered run restart next⟩,
+    atDest, sameContext, next.warm stillWarm, memorySize, free, ready⟩
+
+/-- The return from the second take advances the callback action counter
+to two, exhausts the two-action input, and reaches the ABI return routine. -/
+theorem takePair_exitLoop {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} (hc : ctx.code = code)
+    (h : Sh W s [0x2b5, 0x379e, 1, 1, 0x1957, 0xa4, 2, 2, 0xe4, 0x91dd7346] m G c)
+    (gas : c + 81 ≤ G) :
+    Reach ⟨0x2b5, ctx, s⟩ fun r => r.pc = 0x1957 ∧ r.context = ctx ∧
+      Sh W r.state [0x91dd7346] m G (c + 81) := by
+  refine h.jumpdest hc (pc := 0x2b5) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 1) rfl fun _ h1 => ?_
+  refine h1.jump hc (pc := 0x2b6) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x2b5 (c + 9) rfl (by omega) fun _ h9 => ?_
+  refine h9.jumpdest hc (pc := 0x2b5) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.jump hc (pc := 0x2b6) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x379e (c + 18) rfl (by omega) fun _ h18 => ?_
+  refine h18.jumpdest hc (pc := 0x379e) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 19) (by omega) fun _ h19 => ?_
+  refine h19.bin hc (pc := 0x379f) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by decide) 2 (by decide +kernel) (c + 22) (by omega) fun _ h22 => ?_
+  refine h22.push hc (pc := 0x37a0) [0x37, 0x78] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by decide)
+    0x3778 (c + 25) rfl (by omega) fun _ h25 => ?_
+  refine h25.jump hc (pc := 0x37a3) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x3778 (c + 33) rfl (by omega) fun _ h33 => ?_
+  refine h33.jumpdest hc (pc := 0x3778) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 34) (by omega) fun _ h34 => ?_
+  refine h34.dup hc (pc := 0x3779) 4 (v := 2) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by decide) (c + 37) (by omega) fun _ h37 => ?_
+  refine h37.dup hc (pc := 0x377a) 1 (v := 2) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by decide) (c + 40) (by omega) fun _ h40 => ?_
+  refine h40.bin hc (pc := 0x377b) (op := .lt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by decide) 0 (by decide +kernel) (c + 43) (by omega) fun _ h43 => ?_
+  refine h43.un hc (pc := 0x377c) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by decide) 1 (by decide +kernel) (c + 46) (by omega) fun _ h46 => ?_
+  refine h46.push hc (pc := 0x377d) [0x37, 0xa4] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by decide)
+    0x37a4 (c + 49) rfl (by omega) fun _ h49 => ?_
+  refine h49.jumpi_taken hc (pc := 0x3780) (jumpAt_trie (by decide +kernel)) (by decide)
+    (by decide +kernel) (by omega) 0x37a4 (c + 59) rfl (by omega) fun _ h59 => ?_
+  refine h59.jumpdest hc (pc := 0x37a4) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 60) (by omega) fun _ h60 => ?_
+  refine h60.pop hc (pc := 0x37a5) (nextAt_trie (by decide +kernel))
+    (by omega) (c + 62) (by omega) fun _ h62 => ?_
+  refine h62.swap hc (pc := 0x37a6) 3 (S' := [0xe4, 0xa4, 2, 2, 0x1957, 0x91dd7346]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 65) (by omega) fun _ h65 => ?_
+  refine h65.pop hc (pc := 0x37a7) (nextAt_trie (by decide +kernel))
+    (by omega) (c + 67) (by omega) fun _ h67 => ?_
+  refine h67.pop hc (pc := 0x37a8) (nextAt_trie (by decide +kernel))
+    (by omega) (c + 69) (by omega) fun _ h69 => ?_
+  refine h69.pop hc (pc := 0x37a9) (nextAt_trie (by decide +kernel))
+    (by omega) (c + 71) (by omega) fun _ h71 => ?_
+  refine h71.pop hc (pc := 0x37aa) (nextAt_trie (by decide +kernel))
+    (by omega) (c + 73) (by omega) fun _ h73 => ?_
+  refine h73.jump hc (pc := 0x37ab) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x1957 (c + 81) rfl (by omega) fun _ returned => ?_
+  exact Reach.here ⟨rfl, rfl, returned⟩
 
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback
