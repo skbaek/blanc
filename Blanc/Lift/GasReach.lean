@@ -103,6 +103,21 @@ theorem Forward.step_binary {r : Frame.Running} {op : PlainOp} {f : U256 → U25
     hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hr]
   rfl
 
+/-- Execute a three-operand word instruction with its row's gas charge. -/
+theorem Forward.step_ternary {r : Frame.Running} {op : PlainOp}
+    {f : U256 → U256 → U256 → U256} {c : Nat}
+    (hf : PlainOp.family op = .word (WordRow.ternary f c))
+    (hdec : NextOp.At r.context.code r.pc (.plain op))
+    {x y z : U256} {rest : List U256} (hs : r.state.machine.stack = x :: y :: z :: rest)
+    (hg : c ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state (f x y z :: rest) c)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, hf, Family.step, WordRow.step,
+    WordRow.ternary, Frame.State.liftMachine, NextOp.size, ite_true, Machine.popWords, Machine.pop,
+    hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, Machine.chargeGas,
+    safeSub, Step.ofHalt, hg, Machine.push, hr]
+  rfl
+
 theorem Forward.step_unary {r : Frame.Running} {op : PlainOp} {f : U256 → U256} {c : Nat}
     (hf : PlainOp.family op = .word (WordRow.unary f c))
     (hdec : NextOp.At r.context.code r.pc (.plain op))

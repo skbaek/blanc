@@ -254,6 +254,19 @@ theorem Sh.bin {pc : Nat} {s : Frame.State} {x y : U256} {S : List U256} {m : Me
     Reach ⟨pc, ctx, s⟩ P :=
   h.binary hc hf hdec hg hr c' hc' fun s' h' => k s' (h'.top_eq hv)
 
+/-- Execute a three-operand word row and hand its result on as `v`. -/
+theorem Sh.tern {pc : Nat} {s : Frame.State} {x y z : U256} {S : List U256} {m : Memory}
+    {G c cost : Nat} (h : Sh W s (x :: y :: z :: S) m G c) (hc : ctx.code = code) {op : PlainOp}
+    {f : U256 → U256 → U256 → U256} (hf : PlainOp.family op = .word (WordRow.ternary f cost))
+    (hdec : nextAt code pc (.plain op) = true) (hg : c + cost ≤ G) (hr : S.length < 1024)
+    (v : U256) (hv : f x y z = v) (c' : Nat) (hc' : c + cost = c')
+    (k : ∀ s', Sh W s' (v :: S) m G c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next (Forward.step_ternary (r := ⟨pc, ctx, s⟩) hf (dec_plain hc hdec) h.stack
+    (by dsimp only; rw [h.gas]; omega) hr)
+    (k _ ⟨by dsimp only [wordPost]; rw [hv], h.memory,
+      by dsimp only [wordPost]; rw [h.gas]; omega, by omega, h.world⟩)
+
 /-- A unary word step whose result is handed on as its value `v`. -/
 theorem Sh.un {pc : Nat} {s : Frame.State} {x : U256} {S : List U256} {m : Memory}
     {G c : Nat} (h : Sh W s (x :: S) m G c) (hc : ctx.code = code) {op : PlainOp}
