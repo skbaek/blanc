@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Solvency
+import Blanc.Uniswap.V4.Review.Edited.Ledger
 
 /-!
 # Uniswap v4 solvency: the headline, over calls and what their code did
@@ -87,8 +88,11 @@ inductive Item where
   | step (before : Frame.Running)
   /-- It made a call. `inside` is what the callee's code did, in order; it is empty when the
   callee's code did not run, and when the call did not succeed, since nothing it did is left.
-  `after` is the world the caller finds when the call is over: the callee's last world if the
-  call succeeded, the caller's own world from before the call if it did not. -/
+  `after` is the world the caller resumes in once the call's result is settled. If the call
+  succeeded, that is the callee's last world with the settlement's own effects (a creation's
+  code deposit, for one). If it did not, the callee's effects are rolled back to the checkpoint
+  saved when the call was made, which can already hold what making the call did on the caller's
+  side (a creation's nonce increment). -/
   | call (call : Call) (inside : List Item) (after : World)
 
 /-- **What a frame's code did**, in order, for a frame that succeeds. Each instruction is an item,
@@ -135,9 +139,9 @@ inductive ObservedIn (hist : History) (n : Nat) : World → Prop
       (ranCode : call.ranCode = true) (succeeded : succeeded call.result = true) :
       ObservedIn hist n call.start
 
-/-- **Solvent in a token**, for chosen holders and positions: their claim tokens of it, the
-accrued protocol fees in it, and the positions' claims in it are covered by the manager's balance
-of it. -/
+/-- **Solvent in a token**, for chosen holders and positions: the holders' claim tokens of it,
+the accrued protocol fees in it, and what the positions are owed in it are covered by the
+manager's balance of it. -/
 def Solvent (c : Token) (w : World) (holders : Finset Address) (positions : Finset Pos) : Prop :=
   obligations w c.addr holders positions ≤ c.balance w manager
 
