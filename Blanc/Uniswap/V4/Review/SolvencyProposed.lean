@@ -223,7 +223,13 @@ def EtherFitsFrom (hist : History) (k : Nat) : Prop :=
 
 /-! ## 6. The statements -/
 
-/-- **Uniswap v4 solvency** (token). In every history under the manager's forks at the end of
+/-- **Solvency for a token, given that the token was honest: an internal step, not a headline**
+(the user, 2026-12-04). It is what the by-rules headline (`v4_solvent_by_rules_headline`) and
+withdrawal are proved from. Its token premise fits none of the four kinds a reader can accept,
+so it is not offered to readers; the by-rules headline is, with rules that are checked against
+the token's code.
+
+In every history under the manager's forks at the end of
 whose block `k` the manager is fresh, at every world observed in a later block `n` at which the
 manager is locked: if the token is honest towards the manager in the blocks after `k` through `n`, then for any holders and
 any positions whose storage slots do not collide, the manager is solvent in the token.
@@ -244,7 +250,7 @@ How each premise is accepted:
   of each other or of an end of the slot space).
 
 **Statement only**: see the file header. -/
-def v4_solvent_headline : Prop :=
+def v4_solvent_given_honesty : Prop :=
   ∀ (hist : History), UnderManagerForks hist → ∀ (c : Token) (k n : Nat) (w : World),
     FreshAtBlockEnd hist k → k < n → ObservedIn hist n w → Locked w →
     TokenHonest c hist (k + 1) n →
@@ -252,12 +258,25 @@ def v4_solvent_headline : Prop :=
       NoSlotCollision hist (listedPre c.addr holders positions) →
       Solvent c w holders positions
 
-/-- **Uniswap v4 solvency** (native ether): the same, with the ether premise in place of the token
-premise.
+/-- **Uniswap v4 solvency in native ether** (a headline; promoted by the user on 2026-12-04).
+In every history under the manager's forks at the end of whose block `k` the manager is fresh, at
+every world observed in a later block `n` at which the manager is locked: if the ether in
+existence fits in a word in the blocks after `k`, then for any holders and any positions whose
+storage slots do not collide, the manager's ether balance covers the holders' claim tokens of
+ether, the accrued protocol fees in ether, and what the positions are owed in ether.
 
-How each premise is accepted: as for the token statement, with `EtherFitsFrom` in place of
-`TokenHonest`. `EtherFitsFrom` is virtually certain (the ether in existence is far below `2^256`
-wei).
+No premise is made about any hook, any caller, any token, the order of anything, or what happened
+inside a call that failed.
+
+How each premise is accepted:
+
+* `UnderManagerForks hist`: anyone can check it (a block's fork follows from its timestamp).
+* `FreshAtBlockEnd hist k`: anyone can check it (an account proof against the block's header).
+* `Locked w` says where the conclusion is read; it holds at every block's end and at the start
+  of every transaction.
+* `EtherFitsFrom`: virtually certain (the ether in existence is far below `2^256` wei).
+* `NoSlotCollision`: virtually certain (it fails only if two of the hashes land within 8 slots
+  of each other or of an end of the slot space).
 
 **Statement only**: see the file header. -/
 def v4_solvent_ether_headline : Prop :=

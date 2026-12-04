@@ -11,10 +11,10 @@ Beside `SolvencyProposed.lean`, which holds the statements. The check is defined
 `TreePrototype.lean`; what was proved about the fourth form is in `SolvencyProposedV4Proofs.lean`.
 -/
 
-#assert_surface_clean Blanc.V4.Headline.v4_solvent_headline
+#assert_surface_clean Blanc.V4.Headline.v4_solvent_given_honesty
 #assert_surface_clean Blanc.V4.Headline.v4_solvent_ether_headline
 
-#assurance_surface Blanc.V4.Headline.v4_solvent_headline
+#assurance_surface Blanc.V4.Headline.v4_solvent_given_honesty
 #assurance_surface Blanc.V4.Headline.v4_solvent_ether_headline
 
 -- For comparison: the fourth form, and the frozen statement.
@@ -54,7 +54,7 @@ top-level calls are collected. Pinned: the file fails if either list changes. -/
 info: Jaune.Block.BodyRecord.roots Jaune.Body.OperationResult.enteredRoot Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Root Jaune.Root.ofEntry Jaune.Root.settled Jaune.TopLevel.Result.enteredRoot Jaune.resumeCaller
 -/
 #guard_msgs in
-#frame_run_names Blanc.V4.Headline.v4_solvent_headline
+#frame_run_names Blanc.V4.Headline.v4_solvent_given_honesty
 
 /--
 info: Jaune.Block.BodyRecord.roots Jaune.Body.OperationResult.enteredRoot Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Root Jaune.Root.ofEntry Jaune.Root.settled Jaune.TopLevel.Result.enteredRoot Jaune.resumeCaller

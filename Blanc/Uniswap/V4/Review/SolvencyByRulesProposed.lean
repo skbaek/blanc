@@ -11,7 +11,7 @@ is frozen, and the statement in section 4 is a **statement only**.
 
 ## What it is for
 
-The solvency statement for a token (`v4_solvent_headline`) assumes that the token was honest
+The solvency statement for a token (`v4_solvent_given_honesty`, an internal step) assumes that the token was honest
 towards the manager over the history: the manager's balance fell only inside the manager's own
 transfers, by no more than their amounts, and its balance queries were answered truly. That
 premise fits none of the four kinds a reader can accept directly. This statement replaces it by
@@ -246,7 +246,7 @@ def RulesGiveHonesty : Prop :=
     FreshAtBlockEnd hist k → ObeysRules B hist k n → TokenHonest B.token hist (k + 1) n
 
 /-- **The statement follows from the solvency statement and the owed fact.** -/
-theorem by_rules_of_solvency (solvency : v4_solvent_headline) (gives : RulesGiveHonesty) :
+theorem by_rules_of_solvency (solvency : v4_solvent_given_honesty) (gives : RulesGiveHonesty) :
     v4_solvent_by_rules_headline :=
   fun hist forks B k n w fresh later observed locked rules holders positions apart =>
     solvency hist forks B.token k n w fresh later observed locked
