@@ -1,3 +1,4 @@
+import Blanc.Lift.UniswapV4.PoolManager.GasModifyHead
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyTicksA
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyTicksB
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityUpper
@@ -578,5 +579,105 @@ theorem tickFlags_walk {ctx : CallContext} {s : Frame.State} {W : World} {G c : 
     Reach ⟨0x1c5e, ctx, s⟩ P :=
   flipCallerBoth R h (mm35_size W ctx) (mm35_w80 W ctx) (mm35_w240 W ctx) (mm35_w2c0 W ctx)
     lowerAligned upperAligned gas k
+
+private def flipMemoryIf (flag : U256) (m : Memory) (bitmapBase tick spacing : U256) : Memory :=
+  if flag = 0 then m else flipTickMemory m bitmapBase tick spacing
+
+/-- The world at the shared liquidity body after a nonzero-delta tick update. -/
+def tickFlagsWorld (W : World) (ctx : CallContext) : World :=
+  let base := poolSlot ctx + 5
+  let spacing := tickFlagSpacing ctx
+  let lowerFlag := U256.eqCheck (lowerSame W ctx) 0
+  let upperFlag := U256.eqCheck (upperSame W ctx) 0
+  let initial := worldTicks W ctx
+  let lower := if lowerFlag = 0 then initial
+    else flipTickWorld initial ctx base (tickFlagTick ctx 0xa4) spacing
+  if upperFlag = 0 then lower else flipTickWorld lower ctx base (tickFlagTick ctx 0xc4) spacing
+
+/-- The memory at the shared liquidity body after a nonzero-delta tick update. -/
+def tickFlagsMemory (W : World) (ctx : CallContext) : Memory :=
+  let base := poolSlot ctx + 5
+  let spacing := tickFlagSpacing ctx
+  let lower := flipMemoryIf (U256.eqCheck (lowerSame W ctx) 0) (mm35 W ctx)
+    base (tickFlagTick ctx 0xa4) spacing
+  flipMemoryIf (U256.eqCheck (upperSame W ctx) 0) lower base (tickFlagTick ctx 0xc4) spacing
+
+/-- The nominal caller gas spent through both nonzero-delta bitmap tests and any taken flips. -/
+def tickFlagsCharge (W : World) (ctx : CallContext) : Nat :=
+  53692 + (if U256.eqCheck (lowerSame W ctx) 0 = 0 then 10 else 24432) +
+    (if U256.eqCheck (upperSame W ctx) 0 = 0 then 29 else 24450)
+
+private theorem flipMemoryIf_paid (flag : U256) (m : Memory) (bitmap tick spacing base : U256)
+    (paid : m.size = 768 ∧ m.wordAt 0x80 = base) :
+    (flipMemoryIf flag m bitmap tick spacing).size = 768 ∧
+      (flipMemoryIf flag m bitmap tick spacing).wordAt 0x80 = base := by
+  unfold flipMemoryIf
+  split
+  · exact paid
+  · exact ⟨flipTickMemory_size paid.1 bitmap tick spacing,
+      (flipCaller_scratchWord m bitmap tick spacing 0x80 (by decide)).trans paid.2⟩
+
+theorem tickFlagsMemory_paid (W : World) (ctx : CallContext) :
+    (tickFlagsMemory W ctx).size = 768 ∧ (tickFlagsMemory W ctx).wordAt 0x80 = poolSlot ctx := by
+  let base := poolSlot ctx
+  let spacing := tickFlagSpacing ctx
+  have afterLower := flipMemoryIf_paid (U256.eqCheck (lowerSame W ctx) 0) (mm35 W ctx)
+    (base + 5) (tickFlagTick ctx 0xa4) spacing base ⟨mm35_size W ctx, mm35_w80 W ctx⟩
+  exact flipMemoryIf_paid (U256.eqCheck (upperSame W ctx) 0) _ (base + 5)
+    (tickFlagTick ctx 0xc4) spacing base afterLower
+
+/-- From a fresh deployed modification, execute the shared head and the appropriate
+tick-update path to the body at `0x165a`. The zero-delta branch enters the body directly. -/
+theorem to_inside {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
+    (initial : Sh W s [] Memory.empty G 0) :
+    let delta := U256.signextend 0xf (U256.signextend 0xf (cw ctx 0xe4))
+    let entryWorld := if delta = 0 then W else tickFlagsWorld W ctx
+    let entryMemory := if delta = 0 then mm27 ctx else tickFlagsMemory W ctx
+    (delta ≠ 0 → TickFacts W ctx) →
+    (U256.eqCheck (lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xa4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0) →
+    (U256.eqCheck (upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xc4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0) →
+    (if delta = 0 then 4523 else 102574) ≤ G →
+    (∀ state G', G ≤ G' → G' ≤ G + 98400 →
+      entryMemory.size = 768 → entryMemory.wordAt 0x80 = poolSlot ctx →
+      Sh entryWorld state (tickFlagTail ctx) entryMemory G'
+        (if delta = 0 then 4523 else tickFlagsCharge W ctx) →
+      Reach ⟨0x165a, ctx, state⟩ P) →
+    Reach ⟨0, ctx, s⟩ P := by
+  intro delta entryWorld entryMemory tickFacts lowerAligned upperAligned budget k
+  have headGas : 4513 ≤ G := by split at budget <;> omega
+  refine head_walk R F initial headGas fun state G1 headLower headUpper ready => ?_
+  by_cases zero : delta = 0
+  · have gas : 4523 ≤ G1 := by
+      rw [ite_eq_left zero] at budget
+      omega
+    have atTest : Sh W state (0x1b25 :: delta :: tickFlagTail ctx) (mm27 ctx) G1 4513 := ready
+    refine (atTest.snd_eq zero).jumpi_fall R.code (pc := 0x1659)
+      (jumpAt_trie (by decide +kernel)) gas 4523 rfl fun state inside => ?_
+    have hm : entryMemory = mm27 ctx := ite_eq_left zero
+    have hw : entryWorld = W := ite_eq_left zero
+    refine k state G1 headLower (by omega) ?_ ?_ ?_
+    · rw [hm]
+      exact mm27_size ctx
+    · rw [hm]
+      exact mm27_w80 ctx
+    · rw [hw, hm, ite_eq_left zero]
+      exact inside
+  · have gas : 102574 ≤ G1 := by
+      rw [ite_eq_right zero] at budget
+      omega
+    refine ticks_walk R (tickFacts zero) ready (by omega) fun state G2 ticksLower ticksUpper atFlags => ?_
+    refine tickFlags_walk R atFlags lowerAligned upperAligned (by omega) fun state G3 flagsLower flagsUpper inside => ?_
+    have hm : entryMemory = tickFlagsMemory W ctx := ite_eq_right zero
+    have hw : entryWorld = tickFlagsWorld W ctx := ite_eq_right zero
+    have paid := tickFlagsMemory_paid W ctx
+    refine k state G3 (headLower.trans (ticksLower.trans flagsLower)) (by omega) ?_ ?_ ?_
+    · rw [hm]
+      exact paid.1
+    · rw [hm]
+      exact paid.2
+    · rw [hw, hm, ite_eq_right zero]
+      exact inside
 
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
