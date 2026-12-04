@@ -1,7 +1,7 @@
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyHead
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyTicksA
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyTicksB
-import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityUpper
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityInside
 
 /-!
 # W12: the manager's `modifyLiquidity`, the two tick updates of a removal walked with their gas
@@ -679,5 +679,602 @@ theorem to_inside {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
       exact paid.2
     · rw [hw, hm, ite_eq_right zero]
       exact inside
+
+/-- Scratch memory used to derive one fee-growth tick's storage slot. -/
+def insideScratch (m : Memory) (base tick : U256) : Memory :=
+  (m.write 0 (U256.signextend 2 tick).toBytes).write 32 (base + 4).toBytes
+
+private theorem insideScratch_firstSize {m : Memory} (paid : m.size = 768) (tick : U256) :
+    (m.write 0 (U256.signextend 2 tick).toBytes).size = 768 :=
+  (size_mstore paid (by decide) 0 (U256.signextend 2 tick)).trans (by decide)
+
+theorem insideScratch_size {m : Memory} (paid : m.size = 768) (base tick : U256) :
+    (insideScratch m base tick).size = 768 :=
+  (size_mstore (insideScratch_firstSize paid tick) (by decide) 32 (base + 4)).trans (by decide)
+
+theorem insideScratch_wordAt (m : Memory) (base tick : U256) (i : Nat) (outside : 64 ≤ i) :
+    (insideScratch m base tick).wordAt i = m.wordAt i :=
+  (wordAt_mstore_ne _ i 32 (base + 4) (Or.inl outside)).trans
+    (wordAt_mstore_ne _ i 0 _ (Or.inl (by omega)))
+
+private theorem insideScratch_hash (m : Memory) (base tick : U256) :
+    keccakBytes (Array.sliceD (insideScratch m base tick).data (U256.toNat 0) (U256.toNat 0x40) 0) =
+      tickSlot base tick :=
+  scratch_hash _ _ _
+    ((wordAt_mstore_ne _ 0 32 (base + 4) (by decide)).trans (wordAt_mstore _ 0 _))
+    (wordAt_mstore _ 32 (base + 4))
+
+/-- The signed tick read from the pool's first storage word. -/
+def insideCurrentTick (W : World) (ctx : CallContext) (base : U256) : U256 :=
+  U256.signextend 2 (sget W ctx base >>> U256.toNat 0xa0)
+
+private theorem inside_lower_slot {s : Frame.State} {m : Memory} {G c : Nat}
+    {base pid tp off len up d lo rp : U256}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s [0, 0x140, pid, tp, off, len, up, d, lo, 0xa0, rp, 0x5a6bcfda] m G c)
+    (paid : m.size = 768) (hb : m.wordAt 0x80 = base) (gas : c + 88 ≤ G)
+    (k : ∀ t, Sh W t [tickSlot base lo, d, 0, 0x140, pid, tp, off, len, up, base + 4,
+      lo, 0xa0, rp, 0x5a6bcfda] (insideScratch m base lo) G (c + 88) →
+      Reach ⟨0x1670, ctx, t⟩ P) : Reach ⟨0x165a, ctx, s⟩ P := by
+  have opcodes := forks_opcodes _ fork
+  let ml := insideScratch m base lo
+  let m1 := m.write 0 (U256.signextend 2 lo).toBytes
+  have m1Size : m1.size = 768 := insideScratch_firstSize paid lo
+  have mlSize : ml.size = 768 := insideScratch_size paid base lo
+  have baseLoad : Bytes.toU256 (Array.sliceD m.data (U256.toNat 0x80) 32 0) = base := hb
+  refine h.jumpdest hc (pc := 0x165a) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) rfl fun _ h1 => ?_
+  refine h1.push hc (pc := 0x165b) [0x04] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 12 < 1024; decide) 0x04 (c + 4) rfl rfl fun _ h4 => ?_
+  refine h4.push hc (pc := 0x165d) [0x80] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 13 < 1024; decide) 0x80 (c + 7) rfl rfl fun _ h7 => ?_
+  refine h7.mload hc (pc := 0x165f) (nextAt_trie (by decide +kernel))
+    (by
+      change memorySizeAfterAccess m.size 128 32 = m.size
+      rw [paid] <;> decide) (by omega) (by change 13 < 1024; decide) base baseLoad
+    (c + 10) rfl fun _ h10 => ?_
+  refine h10.bin hc (pc := 0x1660) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 12 < 1024; decide) (base + 4) rfl
+    (c + 13) rfl fun _ h13 => ?_
+  refine h13.swap hc 7 rfl (pc := 0x1661) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 16) rfl fun _ h16 => ?_
+  refine h16.dup hc 9 rfl (pc := 0x1662) (nextAt_trie (by decide +kernel)) (by omega) (by change 13 < 1024; decide)
+    (c + 19) rfl fun _ h19 => ?_
+  refine h19.push hc (pc := 0x1663) [0x02] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 14 < 1024; decide) 0x02 (c + 22) rfl rfl fun _ h22 => ?_
+  refine h22.binLow hc (pc := 0x1665) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 13 < 1024; decide) (U256.signextend 2 lo) rfl
+    (c + 27) rfl fun _ h27 => ?_
+  refine h27.push0 hc (pc := 0x1666) (by decide) (nextAt_trie (by decide +kernel)) opcodes.1 (by omega) (by change 14 < 1024; decide)
+    (c + 29) rfl fun _ h29 => ?_
+  refine h29.mstore hc (pc := 0x1667) (nextAt_trie (by decide +kernel)) (k := 3)
+    (by
+      change Gas.veryLow + (calculateMemoryGasCost
+        (memorySizeAfterAccesses m.size [(0, 32)]) - calculateMemoryGasCost m.size) = 3
+      rw [paid] <;> decide) (by omega)
+    (c + 32) rfl fun _ h32 => ?_
+  refine h32.dup hc 8 rfl (pc := 0x1668) (nextAt_trie (by decide +kernel)) (by omega) (by change 13 < 1024; decide)
+    (c + 35) rfl fun _ h35 => ?_
+  refine h35.push hc (pc := 0x1669) [0x20] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 14 < 1024; decide) 0x20 (c + 38) rfl rfl fun _ h38 => ?_
+  refine h38.mstore hc (pc := 0x166b) (nextAt_trie (by decide +kernel)) (k := 3)
+    (by
+      change Gas.veryLow + (calculateMemoryGasCost
+        (memorySizeAfterAccesses m1.size [(32, 32)]) - calculateMemoryGasCost m1.size) = 3
+      rw [m1Size] <;> decide) (by omega)
+    (c + 41) rfl fun _ h41 => ?_
+  refine h41.push hc (pc := 0x166c) [0x40] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 13 < 1024; decide) 0x40 (c + 44) rfl rfl fun _ h44 => ?_
+  refine h44.push0 hc (pc := 0x166e) (by decide) (nextAt_trie (by decide +kernel)) opcodes.1 (by omega) (by change 14 < 1024; decide)
+    (c + 46) rfl fun _ h46 => ?_
+  refine h46.keccak hc (pc := 0x166f) (nextAt_trie (by decide +kernel))
+    (by
+      change memorySizeAfterAccess ml.size 0 64 = ml.size
+      rw [mlSize] <;> decide) (k := 42) (by decide) (by omega) (by change 13 < 1024; decide)
+    (tickSlot base lo) (insideScratch_hash m base lo)
+    (c + 88) rfl fun _ h88 => ?_
+  exact k _ h88
+
+private theorem inside_upper_slot_branch {s : Frame.State} {m : Memory} {G c : Nat}
+    {base pid tp off len up d lo rp : U256}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s [tickSlot base lo, d, 0, 0x140, pid, tp, off, len, up, base + 4,
+      lo, 0xa0, rp, 0x5a6bcfda] (insideScratch m base lo) G (c + 88))
+    (paid : m.size = 768) (hb : m.wordAt 0x80 = base) (gas : c + 2297 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
+      Sh W t [0x1acf, U256.eqCheck 0 (U256.sltCheck (insideCurrentTick W ctx base) lo),
+        insideCurrentTick W ctx base, tickSlot base up, d, 0, 0x140, pid, tp, off, len, up,
+        tickSlot base lo, lo, 0xa0, rp, 0x5a6bcfda]
+        (insideScratch (insideScratch m base lo) base up) G' (c + 2297) →
+      Reach ⟨0x1690, ctx, t⟩ P) :
+    Reach ⟨0x1670, ctx, s⟩ P := by
+  have opcodes := forks_opcodes _ fork
+  let ml := insideScratch m base lo
+  let mu := insideScratch ml base up
+  let m3 := ml.write 0 (U256.signextend 2 up).toBytes
+  have mlSize : ml.size = 768 := insideScratch_size paid base lo
+  have m3Size : m3.size = 768 := insideScratch_firstSize mlSize up
+  have muSize : mu.size = 768 := insideScratch_size mlSize base up
+  have muBase : mu.wordAt 0x80 = base :=
+    (insideScratch_wordAt ml base up 0x80 (by decide)).trans
+      ((insideScratch_wordAt m base lo 0x80 (by decide)).trans hb)
+  have upperBaseLoad : Bytes.toU256 (Array.sliceD mu.data (U256.toNat 0x80) 32 0) = base := muBase
+  refine h.swap hc 8 rfl (pc := 0x1670) (nextAt_trie (by decide +kernel)) (by omega)
+    (c + 91) rfl fun _ h91 => ?_
+  refine h91.dup hc 8 rfl (pc := 0x1671) (nextAt_trie (by decide +kernel)) (by omega) (by change 14 < 1024; decide)
+    (c + 94) rfl fun _ h94 => ?_
+  refine h94.push hc (pc := 0x1672) [0x02] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 15 < 1024; decide) 0x02 (c + 97) rfl rfl fun _ h97 => ?_
+  refine h97.binLow hc (pc := 0x1674) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 14 < 1024; decide) (U256.signextend 2 up) rfl
+    (c + 102) rfl fun _ h102 => ?_
+  refine h102.push0 hc (pc := 0x1675) (by decide) (nextAt_trie (by decide +kernel)) opcodes.1 (by omega) (by change 15 < 1024; decide)
+    (c + 104) rfl fun _ h104 => ?_
+  refine h104.mstore hc (pc := 0x1676) (nextAt_trie (by decide +kernel)) (k := 3)
+    (by
+      change Gas.veryLow + (calculateMemoryGasCost
+        (memorySizeAfterAccesses ml.size [(0, 32)]) - calculateMemoryGasCost ml.size) = 3
+      rw [mlSize] <;> decide) (by omega)
+    (c + 107) rfl fun _ h107 => ?_
+  refine h107.push hc (pc := 0x1677) [0x20] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 14 < 1024; decide) 0x20 (c + 110) rfl rfl fun _ h110 => ?_
+  refine h110.mstore hc (pc := 0x1679) (nextAt_trie (by decide +kernel)) (k := 3)
+    (by
+      change Gas.veryLow + (calculateMemoryGasCost
+        (memorySizeAfterAccesses m3.size [(32, 32)]) - calculateMemoryGasCost m3.size) = 3
+      rw [m3Size] <;> decide) (by omega)
+    (c + 113) rfl fun _ h113 => ?_
+  refine h113.push hc (pc := 0x167a) [0x40] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 13 < 1024; decide) 0x40 (c + 116) rfl rfl fun _ h116 => ?_
+  refine h116.push0 hc (pc := 0x167c) (by decide) (nextAt_trie (by decide +kernel)) opcodes.1 (by omega) (by change 14 < 1024; decide)
+    (c + 118) rfl fun _ h118 => ?_
+  refine h118.keccak hc (pc := 0x167d) (nextAt_trie (by decide +kernel))
+    (by
+      change memorySizeAfterAccess mu.size 0 64 = mu.size
+      rw [muSize] <;> decide) (k := 42) (by decide) (by omega) (by change 13 < 1024; decide)
+    (tickSlot base up) (insideScratch_hash ml base up)
+    (c + 160) rfl fun _ h160 => ?_
+  refine h160.push hc (pc := 0x167e) [0x80] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 14 < 1024; decide) 0x80 (c + 163) rfl rfl fun _ h163 => ?_
+  refine h163.mload hc (pc := 0x1680) (nextAt_trie (by decide +kernel))
+    (by
+      change memorySizeAfterAccess mu.size 128 32 = mu.size
+      rw [muSize] <;> decide) (by omega) (by change 14 < 1024; decide) base upperBaseLoad
+    (c + 166) rfl fun _ h166 => ?_
+  refine h166.sload hc (pc := 0x1681) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 14 < 1024; decide)
+    (c + 2266) (by omega) fun _ G' hG hG' h2266 => ?_
+  refine h2266.push hc (pc := 0x1682) [0xa0] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 15 < 1024; decide) 0xa0 (c + 2269) rfl rfl fun _ h2269 => ?_
+  refine h2269.shrv hc (pc := 0x1684) (nextAt_trie (by decide +kernel)) opcodes.2 (by omega) (by change 14 < 1024; decide)
+    (sget W ctx base >>> U256.toNat 0xa0) rfl
+    (c + 2272) rfl fun _ h2272 => ?_
+  refine h2272.push hc (pc := 0x1685) [0x02] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 15 < 1024; decide) 0x02 (c + 2275) rfl rfl fun _ h2275 => ?_
+  refine h2275.binLow hc (pc := 0x1687) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 14 < 1024; decide) (insideCurrentTick W ctx base) rfl
+    (c + 2280) rfl fun _ h2280 => ?_
+  refine h2280.dup hc 11 rfl (pc := 0x1688) (nextAt_trie (by decide +kernel)) (by omega) (by change 15 < 1024; decide)
+    (c + 2283) rfl fun _ h2283 => ?_
+  refine h2283.dup hc 1 rfl (pc := 0x1689) (nextAt_trie (by decide +kernel)) (by omega) (by change 16 < 1024; decide)
+    (c + 2286) rfl fun _ h2286 => ?_
+  refine h2286.bin hc (pc := 0x168a) (op := .slt) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) (U256.sltCheck (insideCurrentTick W ctx base) lo) rfl
+    (c + 2289) rfl fun _ h2289 => ?_
+  refine h2289.push0 hc (pc := 0x168b) (by decide) (nextAt_trie (by decide +kernel)) opcodes.1 (by omega) (by change 16 < 1024; decide)
+    (c + 2291) rfl fun _ h2291 => ?_
+  refine h2291.bin hc (pc := 0x168c) (op := .eq) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) (U256.eqCheck 0 (U256.sltCheck (insideCurrentTick W ctx base) lo)) rfl
+    (c + 2294) rfl fun _ h2294 => ?_
+  refine h2294.push hc (pc := 0x168d) [0x1a, 0xcf] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 16 < 1024; decide) 0x1acf (c + 2297) rfl rfl fun _ h2297 => ?_
+  exact k _ G' hG hG' h2297
+
+/-- From the shared fee-growth entry to the first fee-growth branch. The static charge is 197
+and the storage read is priced at 2100, returning any warm-read saving in `G'`. -/
+theorem inside_to_first_branch {s : Frame.State} {m : Memory} {G c : Nat}
+    {base pid tp off len up d lo rp : U256}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s [0, 0x140, pid, tp, off, len, up, d, lo, 0xa0, rp, 0x5a6bcfda] m G c)
+    (paid : m.size = 768) (hb : m.wordAt 0x80 = base) (gas : c + 2297 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
+      Sh W t [0x1acf, U256.eqCheck 0 (U256.sltCheck (insideCurrentTick W ctx base) lo),
+        insideCurrentTick W ctx base, tickSlot base up, d, 0, 0x140, pid, tp, off, len, up,
+        tickSlot base lo, lo, 0xa0, rp, 0x5a6bcfda]
+        (insideScratch (insideScratch m base lo) base up) G' (c + 2297) →
+      Reach ⟨0x1690, ctx, t⟩ P) :
+    Reach ⟨0x165a, ctx, s⟩ P := by
+  refine inside_lower_slot hc fork h paid hb (by omega) fun _ lower => ?_
+  exact inside_upper_slot_branch hc fork lower paid hb gas k
+
+/-- Reserve from the first fee-growth branch to the position record. -/
+def insideBranchReserve (ct lo up : U256) : Nat :=
+  if ct.toInt < lo.toInt then 8463 else if ct.toInt < up.toInt then 12744 else 8501
+
+/-- The number of reads from the first fee-growth branch to the position record. -/
+def insideBranchReads (ct lo up : U256) : Nat :=
+  if ct.toInt < lo.toInt then 4 else if ct.toInt < up.toInt then 6 else 4
+
+/-- From the first fee-growth branch to the position record. The known reserve charges each
+read as cold and the continuation gets back any warm-read saving. -/
+theorem inside_branch_to_position {s : Frame.State} {m : Memory} {G c : Nat}
+    {base pid tp off len up d lo rp : U256}
+    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (h : Sh W s [0x1acf, U256.eqCheck 0 (U256.sltCheck (insideCurrentTick W ctx base) lo),
+      insideCurrentTick W ctx base, tickSlot base up, d, 0, 0x140, pid, tp, off, len, up,
+      tickSlot base lo, lo, 0xa0, rp, 0x5a6bcfda] m G c)
+    (paid : m.size = 768) (hb : m.wordAt 0x80 = base)
+    (gas : c + insideBranchReserve (insideCurrentTick W ctx base) lo up ≤ G)
+    (k : ∀ t G', G ≤ G' →
+      G' ≤ G + 2000 * insideBranchReads (insideCurrentTick W ctx base) lo up →
+      Sh W t [rp, d, 0, 0x140, pid, tp, off, len, up, insideWord W ctx.recipient base lo up 1,
+        lo, 0xa0, insideWord W ctx.recipient base lo up 2, 0x5a6bcfda] m G'
+        (c + insideBranchReserve (insideCurrentTick W ctx base) lo up) →
+      Reach ⟨0x16aa, ctx, t⟩ P) :
+    Reach ⟨0x1690, ctx, s⟩ P := by
+  let ct := insideCurrentTick W ctx base
+  let lower := tickSlot base lo
+  let upper := tickSlot base up
+  change Sh W s [0x1acf, U256.eqCheck 0 (U256.sltCheck ct lo), ct, upper, d, 0, 0x140,
+    pid, tp, off, len, up, lower, lo, 0xa0, rp, 0x5a6bcfda] m G c at h
+  change c + insideBranchReserve ct lo up ≤ G at gas
+  change ∀ t G', G ≤ G' → G' ≤ G + 2000 * insideBranchReads ct lo up →
+    Sh W t [rp, d, 0, 0x140, pid, tp, off, len, up, insideWord W ctx.recipient base lo up 1,
+      lo, 0xa0, insideWord W ctx.recipient base lo up 2, 0x5a6bcfda] m G'
+      (c + insideBranchReserve ct lo up) → Reach ⟨0x16aa, ctx, t⟩ P at k
+  have baseLoad : Bytes.toU256 (Array.sliceD m.data (U256.toNat 0x80) 32 0) = base := hb
+  have insideFormula (i : U256) :
+      insideWord W ctx.recipient base lo up i =
+        if ct.toInt < lo.toInt then sget W ctx (lower + i) - sget W ctx (upper + i)
+        else if up.toInt ≤ ct.toInt then sget W ctx (upper + i) - sget W ctx (lower + i)
+        else sget W ctx (base + i) - sget W ctx (lower + i) - sget W ctx (upper + i) := rfl
+  by_cases below : ct.toInt < lo.toInt
+  · simp only [insideBranchReserve, insideBranchReads, if_pos below] at gas k
+    have fall : U256.eqCheck 0 (U256.sltCheck ct lo) = 0 := by
+      rw [Blanc.Lift.WordBits.sltCheck_eq, if_pos below] <;> decide
+    refine (h.snd_eq fall).jumpi_fall hc (pc := 0x1690) (jumpAt_trie (by decide +kernel)) (by omega)
+      (c + 10) rfl fun _ h10 => ?_
+    refine h10.pop hc (pc := 0x1691) (nextAt_trie (by decide +kernel)) (by omega)
+      (c + 12) rfl fun _ h12 => ?_
+    refine h12.push hc (pc := 0x1692) [0x02] (by decide) (nextAt_trie (by decide +kernel))
+      (by decide) (by omega) (by change 14 < 1024; decide) 0x02
+      (c + 15) rfl rfl fun _ h15 => ?_
+    refine h15.dup hc 0 rfl (pc := 0x1694) (nextAt_trie (by decide +kernel)) (by omega) (by change 15 < 1024; decide)
+      (c + 18) rfl fun _ h18 => ?_
+    refine h18.push hc (pc := 0x1695) [0x01] (by decide) (nextAt_trie (by decide +kernel))
+      (by decide) (by omega) (by change 16 < 1024; decide) 0x01
+      (c + 21) rfl rfl fun _ h21 => ?_
+    refine h21.dup hc 12 rfl (pc := 0x1697) (nextAt_trie (by decide +kernel)) (by omega) (by change 17 < 1024; decide)
+      (c + 24) rfl fun _ h24 => ?_
+    refine h24.bin hc (pc := 0x1698) (op := .add) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by change 16 < 1024; decide) (lower + 1) rfl
+      (c + 27) rfl fun _ h27 => ?_
+    refine h27.sload hc (pc := 0x1699) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 16 < 1024; decide)
+      (c + 2127) (by omega) fun _ G1 hG1 hG1' h2127 => ?_
+    refine h2127.push hc (pc := 0x169a) [0x01] (by decide) (nextAt_trie (by decide +kernel))
+      (by decide) (by omega) (by change 17 < 1024; decide) 0x01
+      (c + 2130) rfl rfl fun _ h2130 => ?_
+    refine h2130.dup hc 4 rfl (pc := 0x169c) (nextAt_trie (by decide +kernel)) (by omega) (by change 18 < 1024; decide)
+      (c + 2133) rfl fun _ h2133 => ?_
+    refine h2133.bin hc (pc := 0x169d) (op := .add) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by change 17 < 1024; decide) (upper + 1) rfl
+      (c + 2136) rfl fun _ h2136 => ?_
+    refine h2136.sload hc (pc := 0x169e) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 17 < 1024; decide)
+      (c + 4236) (by omega) fun _ G2 hG2 hG2' h4236 => ?_
+    refine h4236.swap hc 0 rfl (pc := 0x169f) (nextAt_trie (by decide +kernel)) (by omega)
+      (c + 4239) rfl fun _ h4239 => ?_
+    refine h4239.bin hc (pc := 0x16a0) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by change 16 < 1024; decide) ((sget W ctx (lower + 1)) - (sget W ctx (upper + 1))) rfl
+      (c + 4242) rfl fun _ h4242 => ?_
+    refine h4242.swap hc 11 rfl (pc := 0x16a1) (nextAt_trie (by decide +kernel)) (by omega)
+      (c + 4245) rfl fun _ h4245 => ?_
+    refine h4245.bin hc (pc := 0x16a2) (op := .add) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by change 15 < 1024; decide) (lower + 2) rfl
+      (c + 4248) rfl fun _ h4248 => ?_
+    refine h4248.sload hc (pc := 0x16a3) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 15 < 1024; decide)
+      (c + 6348) (by omega) fun _ G3 hG3 hG3' h6348 => ?_
+    refine h6348.swap hc 1 rfl (pc := 0x16a4) (nextAt_trie (by decide +kernel)) (by omega)
+      (c + 6351) rfl fun _ h6351 => ?_
+    refine h6351.bin hc (pc := 0x16a5) (op := .add) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by change 14 < 1024; decide) (upper + 2) rfl
+      (c + 6354) rfl fun _ h6354 => ?_
+    refine h6354.sload hc (pc := 0x16a6) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 14 < 1024; decide)
+      (c + 8454) (by omega) fun _ G4 hG4 hG4' h8454 => ?_
+    refine h8454.swap hc 0 rfl (pc := 0x16a7) (nextAt_trie (by decide +kernel)) (by omega)
+      (c + 8457) rfl fun _ h8457 => ?_
+    refine h8457.bin hc (pc := 0x16a8) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by change 13 < 1024; decide) ((sget W ctx (lower + 2)) - (sget W ctx (upper + 2))) rfl
+      (c + 8460) rfl fun _ h8460 => ?_
+    refine h8460.swap hc 11 rfl (pc := 0x16a9) (nextAt_trie (by decide +kernel)) (by omega)
+      (c + 8463) rfl fun _ h8463 => ?_
+    have side1 : ((sget W ctx (lower + 1)) - (sget W ctx (upper + 1))) = insideWord W ctx.recipient base lo up 1 := by
+      rw [insideFormula 1, ite_eq_left below]
+    have side2 : ((sget W ctx (lower + 2)) - (sget W ctx (upper + 2))) = insideWord W ctx.recipient base lo up 2 := by
+      rw [insideFormula 2, ite_eq_left below]
+    exact k _ G4 (by omega) (by omega) (h8463.stack_eq (by rw [side1, side2]; rfl))
+  · have firstTaken : U256.eqCheck 0 (U256.sltCheck ct lo) ≠ 0 := by
+      rw [Blanc.Lift.WordBits.sltCheck_eq, if_neg below] <;> decide
+    have prefixGas : c + 29 ≤ G := by
+      unfold insideBranchReserve at gas
+      rw [if_neg below] at gas
+      split at gas <;> omega
+    refine h.jumpi_taken hc (pc := 0x1690) (jumpAt_trie (by decide +kernel)) firstTaken
+      (by decide +kernel) (by omega) 0x1acf
+      (c + 10) rfl rfl fun _ h10 => ?_
+    refine h10.jumpdest hc (pc := 0x1acf) (jumpAt_trie (by decide +kernel)) (by omega)
+      (c + 11) rfl fun _ h11 => ?_
+    refine h11.swap hc 0 rfl (pc := 0x1ad0) (nextAt_trie (by decide +kernel)) (by omega)
+      (c + 14) rfl fun _ h14 => ?_
+    refine h14.swap hc 9 rfl (pc := 0x1ad1) (nextAt_trie (by decide +kernel)) (by omega)
+      (c + 17) rfl fun _ h17 => ?_
+    refine h17.swap hc 0 rfl (pc := 0x1ad2) (nextAt_trie (by decide +kernel)) (by omega)
+      (c + 20) rfl fun _ h20 => ?_
+    refine h20.dup hc 9 rfl (pc := 0x1ad3) (nextAt_trie (by decide +kernel)) (by omega) (by change 15 < 1024; decide)
+      (c + 23) rfl fun _ h23 => ?_
+    refine h23.bin hc (pc := 0x1ad4) (op := .sgt) rfl (nextAt_trie (by decide +kernel))
+      (by omega) (by change 14 < 1024; decide) (U256.sgtCheck up ct) rfl
+      (c + 26) rfl fun _ h26 => ?_
+    refine h26.push hc (pc := 0x1ad5) [0x1a, 0xf5] (by decide) (nextAt_trie (by decide +kernel))
+      (by decide) (by omega) (by change 15 < 1024; decide) 0x1af5
+      (c + 29) rfl rfl fun _ h29 => ?_
+    by_cases inRange : ct.toInt < up.toInt
+    · simp only [insideBranchReserve, insideBranchReads, if_neg below, if_pos inRange] at gas k
+      have notAbove : ¬ up.toInt ≤ ct.toInt := Int.not_le.mpr inRange
+      have secondTaken : U256.sgtCheck up ct ≠ 0 := by
+        rw [Blanc.Lift.WordBits.sgtCheck_eq, if_pos inRange] <;> decide
+      refine h29.jumpi_taken hc (pc := 0x1ad8) (jumpAt_trie (by decide +kernel)) secondTaken
+        (by decide +kernel) (by omega) 0x1af5
+        (c + 39) rfl rfl fun _ h39 => ?_
+      refine h39.jumpdest hc (pc := 0x1af5) (jumpAt_trie (by decide +kernel)) (by omega)
+        (c + 40) rfl fun _ h40 => ?_
+      refine h40.swap hc 8 rfl (pc := 0x1af6) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 43) rfl fun _ h43 => ?_
+      refine h43.push hc (pc := 0x1af7) [0x02] (by decide) (nextAt_trie (by decide +kernel))
+        (by decide) (by omega) (by change 14 < 1024; decide) 0x02
+        (c + 46) rfl rfl fun _ h46 => ?_
+      refine h46.push hc (pc := 0x1af9) [0x01] (by decide) (nextAt_trie (by decide +kernel))
+        (by decide) (by omega) (by change 15 < 1024; decide) 0x01
+        (c + 49) rfl rfl fun _ h49 => ?_
+      refine h49.push hc (pc := 0x1afb) [0x80] (by decide) (nextAt_trie (by decide +kernel))
+        (by decide) (by omega) (by change 16 < 1024; decide) 0x80
+        (c + 52) rfl rfl fun _ h52 => ?_
+      refine h52.mload hc (pc := 0x1afd) (nextAt_trie (by decide +kernel))
+        (by change memorySizeAfterAccess m.size 128 32 = m.size; rw [paid] <;> decide)
+        (by omega) (by change 16 < 1024; decide) base baseLoad
+        (c + 55) rfl fun _ h55 => ?_
+      refine h55.bin hc (pc := 0x1afe) (op := .add) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 15 < 1024; decide) (base + 1) rfl
+        (c + 58) rfl fun _ h58 => ?_
+      refine h58.sload hc (pc := 0x1aff) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 15 < 1024; decide)
+        (c + 2158) (by omega) fun _ G1 hG1 hG1' h2158 => ?_
+      refine h2158.push hc (pc := 0x1b00) [0x01] (by decide) (nextAt_trie (by decide +kernel))
+        (by decide) (by omega) (by change 16 < 1024; decide) 0x01
+        (c + 2161) rfl rfl fun _ h2161 => ?_
+      refine h2161.dup hc 12 rfl (pc := 0x1b02) (nextAt_trie (by decide +kernel)) (by omega) (by change 17 < 1024; decide)
+        (c + 2164) rfl fun _ h2164 => ?_
+      refine h2164.bin hc (pc := 0x1b03) (op := .add) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 16 < 1024; decide) (lower + 1) rfl
+        (c + 2167) rfl fun _ h2167 => ?_
+      refine h2167.sload hc (pc := 0x1b04) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 16 < 1024; decide)
+        (c + 4267) (by omega) fun _ G2 hG2 hG2' h4267 => ?_
+      refine h4267.swap hc 0 rfl (pc := 0x1b05) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 4270) rfl fun _ h4270 => ?_
+      refine h4270.bin hc (pc := 0x1b06) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 15 < 1024; decide) ((sget W ctx (base + 1)) - (sget W ctx (lower + 1))) rfl
+        (c + 4273) rfl fun _ h4273 => ?_
+      refine h4273.push hc (pc := 0x1b07) [0x01] (by decide) (nextAt_trie (by decide +kernel))
+        (by decide) (by omega) (by change 16 < 1024; decide) 0x01
+        (c + 4276) rfl rfl fun _ h4276 => ?_
+      refine h4276.dup hc 3 rfl (pc := 0x1b09) (nextAt_trie (by decide +kernel)) (by omega) (by change 17 < 1024; decide)
+        (c + 4279) rfl fun _ h4279 => ?_
+      refine h4279.bin hc (pc := 0x1b0a) (op := .add) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 16 < 1024; decide) (upper + 1) rfl
+        (c + 4282) rfl fun _ h4282 => ?_
+      refine h4282.sload hc (pc := 0x1b0b) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 16 < 1024; decide)
+        (c + 6382) (by omega) fun _ G3 hG3 hG3' h6382 => ?_
+      refine h6382.swap hc 0 rfl (pc := 0x1b0c) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 6385) rfl fun _ h6385 => ?_
+      refine h6385.bin hc (pc := 0x1b0d) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 15 < 1024; decide) (((sget W ctx (base + 1)) - (sget W ctx (lower + 1))) - (sget W ctx (upper + 1))) rfl
+        (c + 6388) rfl fun _ h6388 => ?_
+      refine h6388.swap hc 10 rfl (pc := 0x1b0e) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 6391) rfl fun _ h6391 => ?_
+      refine h6391.dup hc 1 rfl (pc := 0x1b0f) (nextAt_trie (by decide +kernel)) (by omega) (by change 16 < 1024; decide)
+        (c + 6394) rfl fun _ h6394 => ?_
+      refine h6394.dup hc 0 rfl (pc := 0x1b10) (nextAt_trie (by decide +kernel)) (by omega) (by change 17 < 1024; decide)
+        (c + 6397) rfl fun _ h6397 => ?_
+      refine h6397.push hc (pc := 0x1b11) [0x80] (by decide) (nextAt_trie (by decide +kernel))
+        (by decide) (by omega) (by change 18 < 1024; decide) 0x80
+        (c + 6400) rfl rfl fun _ h6400 => ?_
+      refine h6400.mload hc (pc := 0x1b13) (nextAt_trie (by decide +kernel))
+        (by change memorySizeAfterAccess m.size 128 32 = m.size; rw [paid] <;> decide)
+        (by omega) (by change 18 < 1024; decide) base baseLoad
+        (c + 6403) rfl fun _ h6403 => ?_
+      refine h6403.bin hc (pc := 0x1b14) (op := .add) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 17 < 1024; decide) (base + 2) rfl
+        (c + 6406) rfl fun _ h6406 => ?_
+      refine h6406.sload hc (pc := 0x1b15) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 17 < 1024; decide)
+        (c + 8506) (by omega) fun _ G4 hG4 hG4' h8506 => ?_
+      refine h8506.swap hc 1 rfl (pc := 0x1b16) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 8509) rfl fun _ h8509 => ?_
+      refine h8509.bin hc (pc := 0x1b17) (op := .add) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 16 < 1024; decide) (lower + 2) rfl
+        (c + 8512) rfl fun _ h8512 => ?_
+      refine h8512.sload hc (pc := 0x1b18) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 16 < 1024; decide)
+        (c + 10612) (by omega) fun _ G5 hG5 hG5' h10612 => ?_
+      refine h10612.swap hc 0 rfl (pc := 0x1b19) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 10615) rfl fun _ h10615 => ?_
+      refine h10615.bin hc (pc := 0x1b1a) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 15 < 1024; decide) ((sget W ctx (base + 2)) - (sget W ctx (lower + 2))) rfl
+        (c + 10618) rfl fun _ h10618 => ?_
+      refine h10618.swap hc 1 rfl (pc := 0x1b1b) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 10621) rfl fun _ h10621 => ?_
+      refine h10621.bin hc (pc := 0x1b1c) (op := .add) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 14 < 1024; decide) (upper + 2) rfl
+        (c + 10624) rfl fun _ h10624 => ?_
+      refine h10624.sload hc (pc := 0x1b1d) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 14 < 1024; decide)
+        (c + 12724) (by omega) fun _ G6 hG6 hG6' h12724 => ?_
+      refine h12724.swap hc 0 rfl (pc := 0x1b1e) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 12727) rfl fun _ h12727 => ?_
+      refine h12727.bin hc (pc := 0x1b1f) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 13 < 1024; decide) (((sget W ctx (base + 2)) - (sget W ctx (lower + 2))) - (sget W ctx (upper + 2))) rfl
+        (c + 12730) rfl fun _ h12730 => ?_
+      refine h12730.swap hc 11 rfl (pc := 0x1b20) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 12733) rfl fun _ h12733 => ?_
+      refine h12733.push hc (pc := 0x1b21) [0x16, 0xaa] (by decide) (nextAt_trie (by decide +kernel))
+        (by decide) (by omega) (by change 14 < 1024; decide) 0x16aa
+        (c + 12736) rfl rfl fun _ h12736 => ?_
+      refine h12736.jump hc (pc := 0x1b24) (jumpAt_trie (by decide +kernel)) (by decide +kernel) (by omega) 0x16aa
+        (c + 12744) rfl rfl fun _ h12744 => ?_
+      have side1 : (((sget W ctx (base + 1)) - (sget W ctx (lower + 1))) - (sget W ctx (upper + 1))) = insideWord W ctx.recipient base lo up 1 := by
+        rw [insideFormula 1, ite_eq_right below, ite_eq_right notAbove]
+      have side2 : (((sget W ctx (base + 2)) - (sget W ctx (lower + 2))) - (sget W ctx (upper + 2))) = insideWord W ctx.recipient base lo up 2 := by
+        rw [insideFormula 2, ite_eq_right below, ite_eq_right notAbove]
+      exact k _ G6 (by omega) (by omega) (h12744.stack_eq (by rw [side1, side2]; rfl))
+    · simp only [insideBranchReserve, insideBranchReads, if_neg below, if_neg inRange] at gas k
+      have above : up.toInt ≤ ct.toInt := Int.not_lt.mp inRange
+      have fallInside : U256.sgtCheck up ct = 0 := by
+        rw [Blanc.Lift.WordBits.sgtCheck_eq, if_neg inRange]
+      refine (h29.snd_eq fallInside).jumpi_fall hc (pc := 0x1ad8) (jumpAt_trie (by decide +kernel)) (by omega)
+        (c + 39) rfl fun _ h39 => ?_
+      refine h39.push hc (pc := 0x1ad9) [0x02] (by decide) (nextAt_trie (by decide +kernel))
+        (by decide) (by omega) (by change 14 < 1024; decide) 0x02
+        (c + 42) rfl rfl fun _ h42 => ?_
+      refine h42.dup hc 0 rfl (pc := 0x1adb) (nextAt_trie (by decide +kernel)) (by omega) (by change 15 < 1024; decide)
+        (c + 45) rfl fun _ h45 => ?_
+      refine h45.push hc (pc := 0x1adc) [0x01] (by decide) (nextAt_trie (by decide +kernel))
+        (by decide) (by omega) (by change 16 < 1024; decide) 0x01
+        (c + 48) rfl rfl fun _ h48 => ?_
+      refine h48.dup hc 12 rfl (pc := 0x1ade) (nextAt_trie (by decide +kernel)) (by omega) (by change 17 < 1024; decide)
+        (c + 51) rfl fun _ h51 => ?_
+      refine h51.bin hc (pc := 0x1adf) (op := .add) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 16 < 1024; decide) (upper + 1) rfl
+        (c + 54) rfl fun _ h54 => ?_
+      refine h54.sload hc (pc := 0x1ae0) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 16 < 1024; decide)
+        (c + 2154) (by omega) fun _ G1 hG1 hG1' h2154 => ?_
+      refine h2154.push hc (pc := 0x1ae1) [0x01] (by decide) (nextAt_trie (by decide +kernel))
+        (by decide) (by omega) (by change 17 < 1024; decide) 0x01
+        (c + 2157) rfl rfl fun _ h2157 => ?_
+      refine h2157.dup hc 4 rfl (pc := 0x1ae3) (nextAt_trie (by decide +kernel)) (by omega) (by change 18 < 1024; decide)
+        (c + 2160) rfl fun _ h2160 => ?_
+      refine h2160.bin hc (pc := 0x1ae4) (op := .add) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 17 < 1024; decide) (lower + 1) rfl
+        (c + 2163) rfl fun _ h2163 => ?_
+      refine h2163.sload hc (pc := 0x1ae5) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 17 < 1024; decide)
+        (c + 4263) (by omega) fun _ G2 hG2 hG2' h4263 => ?_
+      refine h4263.swap hc 0 rfl (pc := 0x1ae6) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 4266) rfl fun _ h4266 => ?_
+      refine h4266.bin hc (pc := 0x1ae7) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 16 < 1024; decide) ((sget W ctx (upper + 1)) - (sget W ctx (lower + 1))) rfl
+        (c + 4269) rfl fun _ h4269 => ?_
+      refine h4269.swap hc 11 rfl (pc := 0x1ae8) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 4272) rfl fun _ h4272 => ?_
+      refine h4272.bin hc (pc := 0x1ae9) (op := .add) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 15 < 1024; decide) (upper + 2) rfl
+        (c + 4275) rfl fun _ h4275 => ?_
+      refine h4275.sload hc (pc := 0x1aea) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 15 < 1024; decide)
+        (c + 6375) (by omega) fun _ G3 hG3 hG3' h6375 => ?_
+      refine h6375.swap hc 1 rfl (pc := 0x1aeb) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 6378) rfl fun _ h6378 => ?_
+      refine h6378.bin hc (pc := 0x1aec) (op := .add) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 14 < 1024; decide) (lower + 2) rfl
+        (c + 6381) rfl fun _ h6381 => ?_
+      refine h6381.sload hc (pc := 0x1aed) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 14 < 1024; decide)
+        (c + 8481) (by omega) fun _ G4 hG4 hG4' h8481 => ?_
+      refine h8481.swap hc 0 rfl (pc := 0x1aee) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 8484) rfl fun _ h8484 => ?_
+      refine h8484.bin hc (pc := 0x1aef) (op := .sub) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change 13 < 1024; decide) ((sget W ctx (upper + 2)) - (sget W ctx (lower + 2))) rfl
+        (c + 8487) rfl fun _ h8487 => ?_
+      refine h8487.swap hc 11 rfl (pc := 0x1af0) (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 8490) rfl fun _ h8490 => ?_
+      refine h8490.push hc (pc := 0x1af1) [0x16, 0xaa] (by decide) (nextAt_trie (by decide +kernel))
+        (by decide) (by omega) (by change 14 < 1024; decide) 0x16aa
+        (c + 8493) rfl rfl fun _ h8493 => ?_
+      refine h8493.jump hc (pc := 0x1af4) (jumpAt_trie (by decide +kernel)) (by decide +kernel) (by omega) 0x16aa
+        (c + 8501) rfl rfl fun _ h8501 => ?_
+      have side1 : ((sget W ctx (upper + 1)) - (sget W ctx (lower + 1))) = insideWord W ctx.recipient base lo up 1 := by
+        rw [insideFormula 1, ite_eq_right below, ite_eq_left above]
+      have side2 : ((sget W ctx (upper + 2)) - (sget W ctx (lower + 2))) = insideWord W ctx.recipient base lo up 2 := by
+        rw [insideFormula 2, ite_eq_right below, ite_eq_left above]
+      exact k _ G4 (by omega) (by omega) (h8501.stack_eq (by rw [side1, side2]; rfl))
+
+private theorem tickFlagsCharge_le (W : World) (ctx : CallContext) :
+    tickFlagsCharge W ctx ≤ 102574 := by
+  unfold tickFlagsCharge
+  split <;> split <;> omega
+
+private theorem insideBranchReserve_le (ct lo up : U256) : insideBranchReserve ct lo up ≤ 12744 := by
+  unfold insideBranchReserve
+  split
+  · decide
+  · split <;> decide
+
+private theorem insideBranchReads_le (ct lo up : U256) : insideBranchReads ct lo up ≤ 6 := by
+  unfold insideBranchReads
+  split
+  · decide
+  · split <;> decide
+
+/-- A fresh deployed modification reaches the position record with the fee growth computed
+for the actual range. Both zero and nonzero amounts use the shared fee-growth body. -/
+theorem to_position {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
+    (initial : Sh W s [] Memory.empty G 0) :
+    let delta := U256.signextend 0xf (U256.signextend 0xf (cw ctx 0xe4))
+    let entryWorld := if delta = 0 then W else tickFlagsWorld W ctx
+    let entryMemory := if delta = 0 then mm27 ctx else tickFlagsMemory W ctx
+    let spent := if delta = 0 then 4523 else tickFlagsCharge W ctx
+    let base := poolSlot ctx
+    let lo := U256.signextend 2 (cw ctx 0xa4)
+    let up := U256.signextend 2 (cw ctx 0xc4)
+    (delta ≠ 0 → TickFacts W ctx) →
+    (U256.eqCheck (lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xa4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0) →
+    (U256.eqCheck (upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xc4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0) →
+    (if delta = 0 then 19564 else 117615) ≤ G →
+    (∀ state G', G ≤ G' → G' ≤ G + 112400 →
+      Sh entryWorld state [0x1c0, U256.signextend 0xf (cw ctx 0xe4), 0, 0x140, poolId ctx,
+        0x280, 0x164, 0, up, insideWord entryWorld ctx.recipient base lo up 1,
+        lo, 0xa0, insideWord entryWorld ctx.recipient base lo up 2, 0x5a6bcfda]
+        (insideScratch (insideScratch entryMemory base lo) base up) G'
+        (spent + 2297 + insideBranchReserve (insideCurrentTick entryWorld ctx base) lo up) →
+      Reach ⟨0x16aa, ctx, state⟩ P) →
+    Reach ⟨0, ctx, s⟩ P := by
+  intro delta entryWorld entryMemory spent base lo up tickFacts lowerAligned upperAligned budget k
+  have remaining : spent + 2297 + 12744 ≤ G := by
+    have charges := tickFlagsCharge_le W ctx
+    by_cases zero : delta = 0
+    · rw [if_pos zero] at budget
+      dsimp only [spent]
+      rw [if_pos zero]
+      omega
+    · rw [if_neg zero] at budget
+      dsimp only [spent]
+      rw [if_neg zero]
+      omega
+  have headBudget : (if delta = 0 then 4523 else 102574) ≤ G := by
+    by_cases zero : delta = 0
+    · simp only [if_pos zero] at budget ⊢
+      omega
+    · simp only [if_neg zero] at budget ⊢
+      omega
+  refine to_inside R F initial tickFacts lowerAligned upperAligned headBudget
+    fun state G1 headLower headUpper paid baseWord ready => ?_
+  change Sh entryWorld state (tickFlagTail ctx) entryMemory G1 spent at ready
+  refine inside_to_first_branch R.code R.fork (base := base) ready paid baseWord (by omega)
+    fun state G2 firstLower firstUpper atBranch => ?_
+  let m := insideScratch (insideScratch entryMemory base lo) base up
+  have branchPaid : m.size = 768 := insideScratch_size (insideScratch_size paid base lo) base up
+  have branchBase : m.wordAt 0x80 = base :=
+    (insideScratch_wordAt _ _ _ 0x80 (by decide)).trans
+      ((insideScratch_wordAt _ _ _ 0x80 (by decide)).trans baseWord)
+  have branchReserve := insideBranchReserve_le (insideCurrentTick entryWorld ctx base) lo up
+  have branchReads := insideBranchReads_le (insideCurrentTick entryWorld ctx base) lo up
+  have branchGas : spent + 2297 + insideBranchReserve (insideCurrentTick entryWorld ctx base) lo up ≤ G2 := by
+    omega
+  refine inside_branch_to_position R.code R.fork (base := base) (lo := lo) (up := up)
+    atBranch branchPaid branchBase branchGas fun state G3 branchLower branchUpper atPosition => ?_
+  change G3 ≤ G2 + 2000 * insideBranchReads (insideCurrentTick entryWorld ctx base) lo up at branchUpper
+  exact k state G3 (headLower.trans (firstLower.trans branchLower)) (by omega) atPosition
 
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
