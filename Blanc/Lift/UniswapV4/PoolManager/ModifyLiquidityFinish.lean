@@ -1531,4 +1531,79 @@ theorem modifyZero_fresh_finish {s : Frame.State} {G : Nat} (R : Req ctx) (F : F
   exact modifyZero_finish_fromPrefix (ctx := ctx) (W := W) (m := m)
     (s := s) (G := G) R beforeFees paid free other nonpositive off gas
 
+/-- A fresh zero-liquidity modification enters and settles the supplied non-precompile call
+child with its two ABI words, both caller postings, and its exact remaining gas. -/
+theorem modifyZero_successfulCall {f : Frame} {a : Address}
+    (kind : f.message.kind = .call) (callee : f.message.codeAddress = some a)
+    (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
+    (R : Req f.message.context) (F : Facts f.checkpoint.world f.message.context)
+    (zero : U256.signextend 0xf (cw f.message.context 0xe4) = 0)
+    (disabled : ((cw f.message.context 0x84).and mask160W).and 0x100 = 0)
+    (gas : 75573 ≤ f.message.gas) :
+    let ctx := f.message.context
+    let W := f.checkpoint.world
+    let base := poolSlot ctx
+    let lo := U256.signextend 2 (cw ctx 0xa4)
+    let up := U256.signextend 2 (cw ctx 0xc4)
+    let slot := positionSlot base ctx.caller lo up (cw ctx 0x104)
+    let liq := (sget W ctx slot).and mask128W
+    let in0 := insideWord W ctx.recipient base lo up 1
+    let in1 := insideWord W ctx.recipient base lo up 2
+    let m := freshZeroPositionMemory ctx
+    let fees := feesDeltaWord (feeMulDivWord (in0 - sget W ctx (slot + 1)) liq)
+      (feeMulDivWord (in1 - sget W ctx (slot + 2)) liq)
+    let delta := feesDeltaWord (fees.arithmeticShiftRight 128) (U256.signextend 0xf fees)
+    let events := modifyEventMemory m
+    let high := delta.arithmeticShiftRight 128
+    let low := U256.signextend 0xf delta
+    let key0 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xa0)
+    let key1 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xc0)
+    let checkpoints := positionCheckpointWorld W ctx.recipient slot in0 in1
+    let w1 := accountDeltaWorld checkpoints ctx key0 high
+    let w2 := accountDeltaWorld w1 ctx key1 low
+    let old0 := tget checkpoints ctx key0
+    let old1 := tget w1 ctx key1
+    let bytes := delta.toBytes ++ fees.toBytes
+    let charge := freshZeroPositionCharge W ctx + 52168
+      + accountDeltaGas old0 high + accountDeltaGas old1 low
+    liq ≠ 0 →
+    (in0 - sget W ctx (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+    (in1 - sget W ctx (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+    (high ≠ 0 → old0.sltCheck 0 = (old0 + high).sltCheck high) →
+    (low ≠ 0 → old1.sltCheck 0 = (old1 + low).sltCheck low) →
+    bytes.length = 64 ∧ ∃ running out G' meter sub trail, enter f = .run running ∧
+      Nonempty (Frame.Run running (.exit (.ok (.finished bytes out)))) ∧
+      out.world = w2 ∧ f.message.gas ≤ G' ∧ G' ≤ f.message.gas + 66200 ∧
+      out.machine.gasLeft = G' - charge ∧ charge ≤ 75573 ∧
+      settle f (.finished bytes out) = .ok (.success bytes (G' - charge) meter w2 sub trail) := by
+  intro ctx W base lo up slot liq in0 in1 m fees delta events high low key0 key1
+    checkpoints w1 w2 old0 old1 bytes charge live fits0 fits1 guard0 guard1
+  obtain ⟨⟨pc, context, state⟩, entered, atEntry, sameContext, initial⟩ :=
+    enter_call_fresh kind R.noValue callee notPrecompile
+  change pc = 0 at atEntry
+  change context = ctx at sameContext
+  subst pc
+  subst context
+  obtain ⟨out, G', run, world, lower, upper, left⟩ :=
+    modifyZero_fresh_finish (ctx := ctx) (W := W) (s := state) (G := f.message.gas)
+      R F initial zero disabled gas live fits0 fits1 guard0 guard1
+  change Nonempty (Frame.Run ⟨0, ctx, state⟩ (.exit (.ok (.finished bytes out)))) at run
+  change out.world = w2 at world
+  change out.machine.gasLeft = G' - charge at left
+  have bounded : charge ≤ 75573 := by
+    change freshZeroPositionCharge W ctx + 52168 + accountDeltaGas old0 high + accountDeltaGas old1 low ≤ 75573
+    have startBound := freshZeroPositionCharge_le W ctx
+    have firstBound := accountDeltaGas_le old0 high
+    have secondBound := accountDeltaGas_le old1 low
+    omega
+  let touched := out.recordTouch ctx.block.rules true ctx.recipient
+  refine ⟨?_, ⟨0, ctx, state⟩, out, G', touched.machine.stateGas, touched.substate,
+    touched.trail, entered, run, world, lower, upper, left, bounded, ?_⟩
+  · change (delta.toBytes ++ fees.toBytes).length = 64
+    simp only [List.length_append, U256.length_toBytes]
+  · rw [MessageExecution.settle_ok_call f bytes out kind]
+    change (Except.ok (.success bytes out.machine.gasLeft touched.machine.stateGas out.world
+        touched.substate touched.trail) : Except Fault Frame.Result) = _
+    rw [left, world]
+
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
