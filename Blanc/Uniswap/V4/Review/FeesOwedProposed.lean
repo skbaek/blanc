@@ -17,8 +17,9 @@ quantities follow from storage at any moment:
 * **the growth the position has accrued** since its last update: the fee growth inside its range
   now, less that snapshot (`accruedGrowth`);
 * **the fees owed to it**: that growth times its liquidity, over `2^128`, rounded down
-  (`feesOwed`). This is what the manager pays the position when it is next updated, by the
-  formula of `Position.update`.
+  (`feesOwed`). These are the gross fees that a successful liquidity update of the position
+  reports, by the formula of `Position.update`. What the position's owner ends up with can
+  differ: a hook may take part of the caller's credit.
 
 ## The moments
 
@@ -49,8 +50,12 @@ statement does not take either from the manager's books. It computes each credit
 its positions make it (`positionsView`): the pool's price, tick and fees as stored, but its active
 liquidity, each tick's net liquidity and which ticks are initialised summed from the positions on
 the pool, each holding what its own liquidity calls asked for. If the manager's books disagreed
-with the positions, its counters would move by credits other than these, and the statement would
-be false.
+with the positions in a way that changed a position's liquidity, its accrued growth or a fee
+report, the statement would be false. (A wrong figure that no swap or donation reads, such as an
+aggregate at a tick no swap reaches, changes none of them and is not caught.)
+
+The price, the tick and the fee settings, a hook's permitted fee override included, are taken as
+the pool holds them. That the pool charges the fee it was configured with is a separate claim.
 
 ## Read in token amounts
 
@@ -87,9 +92,9 @@ per unit of liquidity, scaled by `2^128`. -/
 def accruedGrowth (w : World) (x : Pos) (side : Side) : U256 :=
   (feeGrowthInsideAt w x.key side.idx x.lo x.hi).toU256 - (positionLast w x side.idx).toU256
 
-/-- **The fees owed to a position** on a side: what the manager pays it when it is next updated,
-by `Position.update`'s formula: its accrued growth times its liquidity, over `2^128`, rounded
-down. -/
+/-- **The fees owed to a position** on a side: the gross fees a successful liquidity update of the
+position reports, by `Position.update`'s formula: its accrued growth times its liquidity, over
+`2^128`, rounded down. -/
 def feesOwed (w : World) (x : Pos) (side : Side) : Nat :=
   (accruedGrowth w x side).toNat * positionLiquidity w x / 2 ^ 128
 
@@ -277,7 +282,7 @@ def opCredits (v : Blanc.CL.PoolView) (key : PoolKey) (side : Side) (op : PoolOp
 /-- **What the `i`-th moment does to a position's accrued growth** on a side, up to the next
 moment:
 
-* a liquidity call on the position starts it again from zero (the call pays out the fees owed);
+* a liquidity call on the position starts it again from zero (the call reports the fees owed);
 * a swap or a donation adds the growth it credits in the position's range, computed on the pool
   as its positions make it at this moment;
 * anything else, the end of a block included, leaves it as it was. -/
@@ -319,10 +324,21 @@ def v4_fees_owed_headline : Prop :=
       FreshAtBlockEnd hist k →
       NoSlotCollision hist x.readPre.toFinset →
       let moments := momentsOnPool hist x.key k
+      -- 1. At every moment, the liquidity the manager records for the position is exactly the
+      --    sum of the changes its own successful liquidity calls before that moment asked for.
       (∀ (i : Nat) (m : Moment), moments[i]? = some m →
           (positionLiquidity m.world x : Int) = replayedLiquidity moments x i) ∧
+      -- 2. Every successful liquidity call on the position reports, as the position's gross fees
+      --    on this side, exactly the fees owed to it at the moment the call reads the pool: the
+      --    growth accrued since its last update times its liquidity before the call, over 2^128,
+      --    rounded down.
       (∀ (i : Nat) (op : PoolOp), moments[i]? = some (Moment.op op) → op.IsLiquidityCallOn x →
           op.feesReported side = some (feesOwed op.reads x side : Int)) ∧
+      -- 3. From each moment to the next, while the position holds liquidity, the growth it has
+      --    accrued since its last update changes exactly as that moment says: a liquidity call on
+      --    the position restarts it from zero; a swap or a donation adds what it credits in the
+      --    position's range, each credit being the fee divided by the liquidity of the positions
+      --    in range; a block end, or any other operation, leaves it unchanged.
       (∀ (i : Nat) (m next : Moment), moments[i]? = some m → moments[i + 1]? = some next →
           0 < positionLiquidity next.world x →
           accruedGrowthAfter moments i x side m (accruedGrowth m.world x side) =
