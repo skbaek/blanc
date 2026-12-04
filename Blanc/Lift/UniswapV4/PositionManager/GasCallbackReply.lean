@@ -1,3 +1,4 @@
+import Blanc.Lift.UniswapV4.PoolManager.GasModifyKit
 import Blanc.Lift.UniswapV4.PositionManager.GasCallback
 import Jaune.MessageCall.ResumeFacts
 
@@ -2773,5 +2774,85 @@ theorem modifyLiquidities_successfulRun {ctx : CallContext} {s : Frame.State} {W
   refine ⟨acc, unlockOut, out, bounded, ⟨Frame.Run.append preCall tail⟩, post, ?_, finalSize, cleared⟩
   simpa only [checkpoint, reserve, selML] using finished
 
+
+private theorem modifyCalldata_size (v : Vals) : (modifyCalldata v).length = 0x164 := by
+  simp only [modifyCalldata, List.length_append, List.length_cons, List.length_nil,
+    U256.length_toBytes] <;> decide
+
+private theorem modifyCalldata_selector (v : Vals) :
+    Blanc.Chain.calldataSelector (modifyCalldata v) = 0x5a6bcfda := by
+  unfold Blanc.Chain.calldataSelector
+  have first : ((modifyCalldata v ++ List.replicate 4 (0 : UInt8)).take 4) =
+      [0x5a, 0x6b, 0xcf, 0xda] := by
+    simp only [modifyCalldata, List.append_assoc,
+      List.take_append_of_le_length (by decide : 4 ≤ ([0x5a, 0x6b, 0xcf, 0xda] : Bytes).length)] <;> rfl
+  rw [first] <;> decide +kernel
+
+/-- Decode the delta, hook-data offset and hook-data length from the actual packet. -/
+private theorem modifyCalldata_words (v : Vals) :
+    Bytes.toU256 ((modifyCalldata v).sliceD 0x124 32 0) = 0x140 ∧
+    Bytes.toU256 ((modifyCalldata v).sliceD 0x144 32 0) = 0 ∧
+    Bytes.toU256 ((modifyCalldata v).sliceD 0xe4 32 0) = 0 - v.x := by
+  let head : Bytes := [0x5a, 0x6b, 0xcf, 0xda] ++
+    (U256.and (U256.and v.k0 0xffffffffffffffffffffffffffffffffffffffff)
+      0xffffffffffffffffffffffffffffffffffffffff).toBytes ++
+    (U256.and (U256.and v.k1 0xffffffffffffffffffffffffffffffffffffffff)
+      0xffffffffffffffffffffffffffffffffffffffff).toBytes ++
+    (U256.and (U256.and (v.k1 >>> U256.toNat 0xa0) 0xffffff) 0xffffff).toBytes ++
+    (U256.signextend 0x2 (U256.signextend 0x2 (U256.signextend 0x2 (v.k1 >>> U256.toNat 0xb8)))).toBytes ++
+    (U256.and (U256.and 0xffffffffffffffffffffffffffffffffffffffff (U256.and
+      0xffffffffffffffffffffffffffffffffffffffff v.k2)) 0xffffffffffffffffffffffffffffffffffffffff).toBytes ++
+    (U256.signextend 0x2 (U256.signextend 0x2 (v.info >>> U256.toNat 0x8))).toBytes ++
+    (U256.signextend 0x2 (U256.signextend 0x2 (v.info >>> U256.toNat 0x20))).toBytes
+  let offPrefix := head ++ (0 - v.x).toBytes ++ v.t.toBytes
+  let lenPrefix := offPrefix ++ (0x140 : U256).toBytes
+  have packet : modifyCalldata v =
+      head ++ ((0 - v.x).toBytes ++ v.t.toBytes ++ (0x140 : U256).toBytes ++ (0 : U256).toBytes) := by
+    simp only [modifyCalldata, head, List.append_assoc]
+  have deltaIndex : head.length = 0xe4 := by
+    simp only [head, List.length_append, List.length_cons, List.length_nil,
+      U256.length_toBytes] <;> decide
+  have offIndex : offPrefix.length = 0x124 := by
+    simp only [offPrefix, List.length_append, deltaIndex, U256.length_toBytes] <;> decide
+  have lenIndex : lenPrefix.length = 0x144 := by
+    simp only [lenPrefix, List.length_append, offIndex, U256.length_toBytes] <;> decide
+  have offsetPacket : modifyCalldata v = offPrefix ++ ((0x140 : U256).toBytes ++ (0 : U256).toBytes) := by
+    simpa only [offPrefix, List.append_assoc] using packet
+  have lengthPacket : modifyCalldata v = lenPrefix ++ ((0 : U256).toBytes ++ []) := by
+    simpa only [lenPrefix, offPrefix, List.append_nil, List.append_assoc] using packet
+  refine ⟨?_, ?_, ?_⟩
+  · rw [offsetPacket, List.sliceD, List.drop_left' offIndex,
+      List.takeD_left' (U256.length_toBytes (0x140 : U256)), U256.toU256_toBytes]
+  · rw [lengthPacket, List.sliceD, List.drop_left' lenIndex,
+      List.takeD_left' (U256.length_toBytes (0 : U256)), U256.toU256_toBytes]
+  · rw [packet, List.sliceD, List.drop_left' deltaIndex]
+    let suffix := v.t.toBytes ++ (0x140 : U256).toBytes ++ (0 : U256).toBytes
+    have taken : List.takeD 32 ((0 - v.x).toBytes ++ suffix) 0 = (0 - v.x).toBytes :=
+      List.takeD_left' (l₁ := (0 - v.x).toBytes) (l₂ := suffix) (U256.length_toBytes (0 - v.x))
+    have decoded := (congrArg Bytes.toU256 taken).trans (U256.toU256_toBytes (0 - v.x))
+    simpa only [suffix, List.append_assoc] using decoded
+
+/-- The actual PositionManager child enters PoolManager with the deployed
+`modifyLiquidity` request and an empty hook-data argument. -/
+theorem modifyChild_req {ctx : CallContext} {W : World} {s : Frame.State}
+    {v : Vals} {L acc : Nat} (R : Req ctx v)
+    (installed : (W.state.get GasToCall.managerWord.toAddress).code = PoolManager.code)
+    (notStatic : ctx.isStatic = false) :
+    PoolManager.GasModify.Req (modifyChild ctx W s v L acc).message.context := by
+  obtain ⟨hookOff, hookLen, _⟩ := modifyCalldata_words v
+  have sel : Bytes.toU256 ((modifyCalldata v).sliceD 0 32 0) >>> (224 : Nat) = 0x5a6bcfda :=
+    PoolManager.calldataWord_shr_of_selector (modifyCalldata_selector v) (by decide +kernel)
+  refine ⟨installed, R.fork, modifyCalldata_size v, sel, hookOff, hookLen, rfl, ?_, ?_⟩
+  · change (false || ctx.isStatic) = false
+    simp only [Bool.false_or, notStatic]
+  · change GasToCall.managerWord.toAddress.toU256 = 0x4444c5dc75cb358380d2e3de08a90
+    decide +kernel
+
+/-- The signed liquidity-delta argument of the actual child is the word `0 - v.x`. -/
+theorem modifyChild_deltaWord {ctx : CallContext} {W : World} {s : Frame.State}
+    {v : Vals} {L acc : Nat} :
+    PoolManager.GasModify.cw (modifyChild ctx W s v L acc).message.context 0xe4 = 0 - v.x := by
+  change Bytes.toU256 ((modifyCalldata v).sliceD 0xe4 32 0) = 0 - v.x
+  exact (modifyCalldata_words v).2.2
 
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback
