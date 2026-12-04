@@ -933,6 +933,22 @@ theorem takePair_toTakeHelper {ctx : CallContext} {s : Frame.State} {W : World} 
 def currencyDeltaKey (ctx : CallContext) (currency : U256) : U256 :=
   keccakTwoWords (recipientTag ctx.recipient.toU256) (recipientTag currency)
 
+/-- PoolManager debits the same transient slot that PositionManager read,
+including when the currency word is masked by the take encoder. -/
+theorem takePair_debitSlot (ctx : CallContext) (currency : U256) :
+    PoolManager.deltaSlotU256 ctx.recipient.toU256 (recipientTag currency) =
+      currencyDeltaKey ctx currency := by
+  have sameMask : recipientMask = PoolManager.mask160 := by decide +kernel
+  have maskEq (word : U256) : (word &&& PoolManager.mask160) = recipientTag word := by
+    change U256.and word PoolManager.mask160 = U256.and word recipientMask
+    rw [sameMask]
+  have masked (word : U256) : recipientTag word = word.toAddress.toU256 :=
+    (maskEq word).symm.trans (PoolManager.mask160_and_toAddress_toU256 word)
+  have canonical : (recipientTag currency &&& PoolManager.mask160) = recipientTag currency := by
+    rw [PoolManager.mask160_and_toAddress_toU256, masked currency, toAddress_toU256]
+  unfold PoolManager.deltaSlotU256 currencyDeltaKey keccakTwoWords keccakBytes
+  rw [maskEq ctx.recipient.toU256, canonical]
+
 private def currencyDeltaSelector : U256 :=
   0xf135baaa00000000000000000000000000000000000000000000000000000000
 
