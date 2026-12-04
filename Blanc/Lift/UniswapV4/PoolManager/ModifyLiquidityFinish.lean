@@ -1606,4 +1606,303 @@ theorem modifyZero_successfulCall {f : Frame} {a : Address}
         touched.substate touched.trail) : Except Fault Frame.Result) = _
     rw [left, world]
 
+private theorem negativePositionPrefixCharge_le
+    (W : World) (ctx : CallContext) (beforeTick lo up : U256) :
+    tickFlagsCharge W ctx + 2297 + insideBranchReserve beforeTick lo up + 2365 + 24387 ≤ 144367 := by
+  have headMax : tickFlagsCharge W ctx ≤ 102574 := by
+    unfold tickFlagsCharge
+    split <;> split <;> decide
+  have insideMax : insideBranchReserve beforeTick lo up ≤ 12744 := by
+    unfold insideBranchReserve
+    split
+    · decide
+    · split <;> decide
+  omega
+
+private theorem negativeClearRouteCharge_le
+    (lower upper tick lo up pLo pUp sqrtP d : U256) :
+    let lowerCost := if lower = 0 then 26 else 66461
+    let upperCost := if upper = 0 then 20 else 66455
+    let routeCharge := if tick.toInt < lo.toInt then
+        2361 + amount0NegativeGas pLo pUp (U256.signextend 0xf d) + tickMathGas lo + tickMathGas up
+      else if tick.toInt < up.toInt then
+        29256 + tickMathGas up + tickMathGas lo + amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 2730 + tickMathGas lo + tickMathGas up
+    lowerCost + upperCost + 15 + routeCharge ≤ 165265 := by
+  intro lowerCost upperCost routeCharge
+  have lowerMax : lowerCost ≤ 66461 := by
+    change (if lower = 0 then 26 else 66461 : Nat) ≤ 66461
+    split <;> decide
+  have upperMax : upperCost ≤ 66455 := by
+    change (if upper = 0 then 20 else 66455 : Nat) ≤ 66455
+    split <;> decide
+  have loMax := tickMathGas_le lo
+  have upMax := tickMathGas_le up
+  have extMax := amount0NegativeGas_le pLo pUp (U256.signextend 0xf d)
+  have intMax := amount0NegativeGas_le sqrtP pUp (U256.signextend 0xf d)
+  have routeMax : routeCharge ≤ 32334 := by
+    unfold routeCharge
+    split
+    · omega
+    · split <;> omega
+  change lowerCost + upperCost + 15 + routeCharge ≤ 165265
+  omega
+
+/-- A successful negative position update runs the deployed fee checkpoints, tick
+clears, principal calculation, event, both caller postings and 64-byte return. -/
+theorem positionNegative_finish {s : Frame.State} {m : Memory} {G c : Nat}
+    {base liq in0 in1 slot d pid off len up lo pLo pUp a0 a1 : U256} (R : Req ctx)
+    (h : Sh W s [liq, in1, slot, 0x1769, 0x176f, in0, up, d, 0, 0x140, pid, 0x280, off, len,
+      0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G c)
+    (paid : m.size = 864) (free : m.wordAt 0x40 = 0x300) (baseWord : m.wordAt 0x80 = base)
+    (other : ctx.caller.toU256 ≠ (m.wordAt 0x120).and mask160W)
+    (nonpositive : (m.wordAt 0x180).toInt ≤ 0)
+    (disabled : ((m.wordAt 0x120).and mask160W).and 0x100 = 0)
+    (neg : d.toInt.bmod (2 ^ 128) < 0) (valid : Blanc.CL.InI 128 d.toInt)
+    (loValid : U256.gtCheck (c164A lo) (Bytes.toU256 [13, 137, 232]) = 0)
+    (upValid : U256.gtCheck (c164A up) (Bytes.toU256 [13, 137, 232]) = 0)
+    (loPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (lo.toInt.bmod (2 ^ 24)) = some pLo.toNat)
+    (upPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (up.toInt.bmod (2 ^ 24)) = some pUp.toNat)
+    (fits0 : (in0 - sget W ctx (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127)
+    (fits1 : (in1 - sget W ctx (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127)
+    (gas : c + 218798 ≤ G) :
+    let fees := feesDeltaWord (feeMulDivWord (in0 - sget W ctx (slot + 1)) liq)
+      (feeMulDivWord (in1 - sget W ctx (slot + 2)) liq)
+    let checkpoints := positionCheckpointWorld W ctx.recipient slot in0 in1
+    let lower := m.wordAt 0x280
+    let upper := m.wordAt 0x2c0
+    let W1 := if lower = 0 then checkpoints else clearTickWorld checkpoints ctx.recipient (tickSlot base lo)
+    let m1 := if lower = 0 then m else insideScratch m base lo
+    let W2 := if upper = 0 then W1 else clearTickWorld W1 ctx.recipient (tickSlot base up)
+    let m2 := if upper = 0 then m1 else insideScratch m1 base up
+    let lowerCost := if lower = 0 then 26 else 66461
+    let upperCost := if upper = 0 then 20 else 66455
+    let slot0 := sget W2 ctx base
+    let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+    let sqrtP := slot0.and mask160W
+    let key := poolLiquiditySlot (m2.wordAt 0x80)
+    let old := sget W2 ctx key
+    let new := positionLiquiditySum old d
+    let principal := if tick.toInt < lo.toInt then a0 <<< (Bytes.toU256 [0x80]).toNat
+      else if tick.toInt < up.toInt then feesDeltaWord a0 a1 else mask128W.and a1
+    let finalWorld := if tick.toInt < lo.toInt then W2
+      else if tick.toInt < up.toInt then
+        sstoreWorld W2 ctx.recipient key (positionLiquidityStoreWord old new)
+      else W2
+    let routeCharge := if tick.toInt < lo.toInt then
+        2361 + amount0NegativeGas pLo pUp (U256.signextend 0xf d) + tickMathGas lo + tickMathGas up
+      else if tick.toInt < up.toInt then
+        29256 + tickMathGas up + tickMathGas lo + amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 2730 + tickMathGas lo + tickMathGas up
+    let charge := lowerCost + upperCost + 15 + routeCharge
+    let delta := joinDeltaWord principal fees
+    let events := modifyEventMemory m2
+    let high := delta.arithmeticShiftRight 128
+    let low := U256.signextend 0xf delta
+    let key0 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xa0)
+    let key1 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xc0)
+    let w1 := accountDeltaWorld finalWorld ctx key0 high
+    let w2 := accountDeltaWorld w1 ctx key1 low
+    let old0 := tget finalWorld ctx key0
+    let old1 := tget w1 ctx key1
+    (tick.toInt < lo.toInt → 0 < min pLo.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧ Blanc.CL.toInt128 a0.toInt = some a0.toInt) →
+    (¬ tick.toInt < lo.toInt → tick.toInt < up.toInt →
+      0 < min sqrtP.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned sqrtP.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat sqrtP.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧
+      Blanc.CL.toInt128 a0.toInt = some a0.toInt ∧
+      Blanc.CL.toInt128 a1.toInt = some a1.toInt ∧ new >>> (128 : Nat) = 0) →
+    (¬ tick.toInt < lo.toInt → ¬ tick.toInt < up.toInt →
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧ Blanc.CL.toInt128 a1.toInt = some a1.toInt) →
+    U256.signextend 0xf (principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128) =
+      principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128 →
+    U256.signextend 0xf (U256.signextend 0xf principal + U256.signextend 0xf fees) =
+      U256.signextend 0xf principal + U256.signextend 0xf fees →
+    (high ≠ 0 → old0.sltCheck 0 = (old0 + high).sltCheck high) →
+    (low ≠ 0 → old1.sltCheck 0 = (old1 + low).sltCheck low) →
+    ∃ out G', Nonempty (Frame.Run ⟨0x173e, ctx, s⟩
+        (.exit (.ok (.finished (delta.toBytes ++ fees.toBytes) out)))) ∧
+      out.world = w2 ∧ G ≤ G' ∧ G' ≤ G + 208900 ∧
+      out.machine.gasLeft = G' -
+        (c + 48924 + charge + 3217 + accountDeltaGas old0 high + accountDeltaGas old1 low) := by
+  intro fees checkpoints lower upper W1 m1 W2 m2 lowerCost upperCost slot0 tick sqrtP key old new
+    principal finalWorld routeCharge charge delta events high low key0 key1 w1 w2 old0 old1
+    belowMath insideMath aboveMath highFits lowFits guard0 guard1
+  have signed : d.toInt.bmod (2 ^ 128) = d.toInt := by
+    unfold Blanc.CL.InI at valid
+    exact bmod_eq_self (k := 128) (by decide) valid.1 valid.2
+  have signWord : U256.signextend 0xf d = d := clear_signextend valid.1 valid.2
+  have negative : d.toInt < 0 := Eq.mp (congrArg (fun x : Int => x < 0) signed) neg
+  have exitPc : positionFeeExitPc d = 0x19dc := by
+    simp only [positionFeeExitPc, ite_eq_left negative]
+  let Joined (t : Frame.Running) : Prop := t.pc = 0x179e ∧ t.context = ctx ∧
+    ∃ G', G ≤ G' ∧ G' ≤ G + 208900 ∧
+      Sh finalWorld t.state
+        (0x5a6bcfda :: 0x5a6bcfda :: 0x5a6bcfda :: principal :: amountsTail pid fees off len)
+        m2 G' (c + 48924 + charge)
+  have beforeJoin : Reach ⟨0x173e, ctx, s⟩ Joined := by
+    refine position_fees_forward (ctx := ctx) (P := Joined) (W := W) (s := s) (m := m)
+      (G := G) (c := c) (liq := liq) (in0 := in0) (in1 := in1) (slot := slot)
+      (d := d) (pid := pid) (off := off) (len := len) (up := up) (lo := lo) (tp := 0x280)
+      R.code R.fork R.notStatic h fits0 fits1 valid (by omega) ?_
+    intro atClear G1 f0 f1 start1 rebate1 owed ready
+    rw [exitPc]
+    have canonical := position_checkpoint_fees_owed W ctx slot liq in0 in1 fits0 fits1
+    let fee0 := feeMulDivWord (in0 - sget W ctx (slot + 1)) liq
+    let fee1 := feeMulDivWord (in1 - sget W ctx (slot + 2)) liq
+    have f0Eq : f0 = fee0 :=
+      U256.toNat_inj f0 fee0 (Option.some.inj (owed.1.symm.trans canonical.1))
+    have f1Eq : f1 = fee1 :=
+      U256.toNat_inj f1 fee1 (Option.some.inj (owed.2.1.symm.trans canonical.2.1))
+    have packedEq : feesDeltaWord f0 f1 = fees :=
+      (congrArg (fun word : U256 => feesDeltaWord word f1) f0Eq).trans
+        (congrArg (feesDeltaWord fee0) f1Eq)
+    have stackEq := congrArg (fun word : U256 =>
+      0x280 :: lo :: up :: d :: 0 :: amountsTail pid word off len) packedEq
+    have nextReady :
+        Sh checkpoints atClear (0x280 :: lo :: up :: d :: 0 :: amountsTail pid fees off len)
+          m G1 (c + 48924) := ready.stack_eq stackEq
+    refine principal_negative_clear_forward (ctx := ctx) (P := Joined) (W := checkpoints)
+      (s := atClear) (m := m) (G := G1) (c := c + 48924) (base := base) (lo := lo) (up := up)
+      (d := d) (pid := pid) (fees := fees) (off := off) (len := len)
+      (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1) R nextReady paid baseWord neg loValid upValid loPrice upPrice (by omega)
+      belowMath (fun notBelow inside => ⟨signWord, insideMath notBelow inside⟩) aboveMath ?_
+    intro t G2 start2 rebate2 joined
+    exact Reach.here ⟨rfl, rfl, G2, start1.trans start2, by omega, joined⟩
+  obtain ⟨⟨pc, actual, state⟩, ⟨beforeJoinRun⟩, atJoin, sameContext, G', start, rebate, ready⟩ := beforeJoin
+  change pc = 0x179e at atJoin
+  change actual = ctx at sameContext
+  subst pc
+  subst actual
+  obtain ⟨paid2, keeps⟩ := clearTicks_memory_keeps (m := m) base lo up paid
+  change m2.size = 864 at paid2
+  change ∀ i : Nat, 64 ≤ i → m2.wordAt i = m.wordAt i at keeps
+  have free2 := (keeps 0x40 (by decide)).trans free
+  have hook2 : m2.wordAt 0x120 = m.wordAt 0x120 := keeps 0x120 (by decide)
+  have other2 : ctx.caller.toU256 ≠ (m2.wordAt 0x120).and mask160W :=
+    Eq.mp (congrArg (fun h : U256 => ctx.caller.toU256 ≠ h.and mask160W) hook2.symm) other
+  have disabled2 : ((m2.wordAt 0x120).and mask160W).and 0x100 = 0 :=
+    Eq.mp (congrArg (fun h : U256 => (h.and mask160W).and 0x100 = 0) hook2.symm) disabled
+  have nonpositive2 : (m2.wordAt 0x180).toInt ≤ 0 :=
+    (congrArg U256.toInt (keeps 0x180 (by decide))).le.trans nonpositive
+  have clearBound : charge ≤ 165265 :=
+    negativeClearRouteCharge_le lower upper tick lo up pLo pUp sqrtP d
+  have suffixGas : c + 48924 + charge + 4609 ≤ G' := by omega
+  obtain ⟨out, ⟨suffix⟩, world, left⟩ :=
+    principalJoin_finish (ctx := ctx) (W := finalWorld) (s := state) (m := m2)
+      (G := G') (c := c + 48924 + charge) (pd := principal) (pid := pid) (fees := fees)
+      (off := off) (len := len) R ready paid2 free2 other2 nonpositive2 disabled2
+      suffixGas highFits lowFits guard0 guard1
+  exact ⟨out, G', ⟨Frame.Run.append beforeJoinRun suffix⟩, world, start, rebate, left⟩
+
+private theorem modifyPrefix_sstoreTransient (W : World) (recipient : Address) (key value : U256) :
+    (sstoreWorld W recipient key value).transientStorage = W.transientStorage := rfl
+
+private theorem modifyPrefix_conditionalTransient (keep : Prop) [Decidable keep]
+    (W updated : World) (same : updated.transientStorage = W.transientStorage) :
+    (if keep then W else updated).transientStorage = W.transientStorage := by
+  by_cases h : keep
+  · exact congrArg World.transientStorage (ite_eq_left h)
+  · exact (congrArg World.transientStorage (ite_eq_right h)).trans same
+
+private theorem modifyPrefix_tickWordsTransient (W : World) (ctx : CallContext) :
+    (worldTicks W ctx).transientStorage = W.transientStorage := by
+  unfold worldTicks
+  exact (modifyPrefix_sstoreTransient (worldLower W ctx) ctx.recipient _ _).trans
+    (by rfl : (worldLower W ctx).transientStorage = W.transientStorage)
+
+private theorem modifyPrefix_flipTransient
+    (W : World) (ctx : CallContext) (base tick spacing : U256) :
+    (flipTickWorld W ctx base tick spacing).transientStorage = W.transientStorage := by
+  unfold flipTickWorld
+  exact modifyPrefix_sstoreTransient W ctx.recipient _ _
+
+private theorem modifyPrefix_tickFlagsTransient (W : World) (ctx : CallContext) :
+    (tickFlagsWorld W ctx).transientStorage = W.transientStorage := by
+  let base := poolSlot ctx + 5
+  let spacing := U256.signextend 2 (U256.signextend 2 (cw ctx 0x64))
+  let initial := worldTicks W ctx
+  let lower := if U256.eqCheck (lowerSame W ctx) 0 = 0 then initial
+    else flipTickWorld initial ctx base (U256.signextend 2 (cw ctx 0xa4)) spacing
+  change (if U256.eqCheck (upperSame W ctx) 0 = 0 then lower
+    else flipTickWorld lower ctx base (U256.signextend 2 (cw ctx 0xc4)) spacing).transientStorage =
+      W.transientStorage
+  have lowerKeeps : lower.transientStorage = initial.transientStorage :=
+    modifyPrefix_conditionalTransient _ initial _
+      (modifyPrefix_flipTransient initial ctx base (U256.signextend 2 (cw ctx 0xa4)) spacing)
+  have upperKeeps : (if U256.eqCheck (upperSame W ctx) 0 = 0 then lower
+      else flipTickWorld lower ctx base (U256.signextend 2 (cw ctx 0xc4)) spacing).transientStorage =
+      lower.transientStorage :=
+    modifyPrefix_conditionalTransient _ lower _
+      (modifyPrefix_flipTransient lower ctx base (U256.signextend 2 (cw ctx 0xc4)) spacing)
+  exact upperKeeps.trans (lowerKeeps.trans (modifyPrefix_tickWordsTransient W ctx))
+
+private theorem modifyPrefix_checkpointsTransient
+    (W : World) (recipient : Address) (key growth0 growth1 : U256) :
+    (positionCheckpointWorld W recipient key growth0 growth1).transientStorage =
+      W.transientStorage := by
+  unfold positionCheckpointWorld
+  exact (modifyPrefix_sstoreTransient (sstoreWorld W recipient (key + 1) growth0)
+    recipient (key + 2) growth1).trans
+      (modifyPrefix_sstoreTransient W recipient (key + 1) growth0)
+
+private theorem modifyPrefix_clearTransient (W : World) (recipient : Address) (key : U256) :
+    (clearTickWorld W recipient key).transientStorage = W.transientStorage := by
+  unfold clearTickWorld
+  exact (modifyPrefix_sstoreTransient
+    (sstoreWorld (sstoreWorld W recipient key 0) recipient (key + 1) 0)
+    recipient (key + 2) 0).trans
+      ((modifyPrefix_sstoreTransient (sstoreWorld W recipient key 0) recipient (key + 1) 0).trans
+        (modifyPrefix_sstoreTransient W recipient key 0))
+
+private theorem modifyPrefix_activeTransient (W : World) (recipient : Address)
+    (tick lo up key value : U256) :
+    (if tick.toInt < lo.toInt then W else if tick.toInt < up.toInt then
+      sstoreWorld W recipient key value else W).transientStorage = W.transientStorage := by
+  have inside : (if tick.toInt < up.toInt then sstoreWorld W recipient key value
+      else W).transientStorage = W.transientStorage := by
+    by_cases h : tick.toInt < up.toInt
+    · exact (congrArg World.transientStorage (ite_eq_left h)).trans
+        (modifyPrefix_sstoreTransient W recipient key value)
+    · exact congrArg World.transientStorage (ite_eq_right h)
+  exact modifyPrefix_conditionalTransient _ W _ inside
+
+/-- Every world update before the negative modification's account-delta postings
+preserves transient storage, regardless of the tick-clear flags and principal route. -/
+theorem modifyNegative_storagePrefix_transientStorage (W : World) (ctx : CallContext)
+    (slot packed growth0 growth1 base lo up lower upper tick liquidityKey liquidityWord : U256) :
+    let tickWorld := tickFlagsWorld W ctx
+    let written := sstoreWorld tickWorld ctx.recipient slot packed
+    let checkpoints := positionCheckpointWorld written ctx.recipient slot growth0 growth1
+    let W1 := if lower = 0 then checkpoints else clearTickWorld checkpoints ctx.recipient (tickSlot base lo)
+    let W2 := if upper = 0 then W1 else clearTickWorld W1 ctx.recipient (tickSlot base up)
+    let finalWorld := if tick.toInt < lo.toInt then W2
+      else if tick.toInt < up.toInt then sstoreWorld W2 ctx.recipient liquidityKey liquidityWord else W2
+    finalWorld.transientStorage = W.transientStorage := by
+  intro tickWorld written checkpoints W1 W2 finalWorld
+  have packedSame : written.transientStorage = tickWorld.transientStorage :=
+    modifyPrefix_sstoreTransient tickWorld ctx.recipient slot packed
+  have checkpointSame : checkpoints.transientStorage = written.transientStorage :=
+    modifyPrefix_checkpointsTransient written ctx.recipient slot growth0 growth1
+  have lowerKeeps : W1.transientStorage = checkpoints.transientStorage :=
+    modifyPrefix_conditionalTransient (lower = 0) checkpoints _
+      (modifyPrefix_clearTransient checkpoints ctx.recipient (tickSlot base lo))
+  have upperKeeps : W2.transientStorage = W1.transientStorage :=
+    modifyPrefix_conditionalTransient (upper = 0) W1 _
+      (modifyPrefix_clearTransient W1 ctx.recipient (tickSlot base up))
+  have activeSame : finalWorld.transientStorage = W2.transientStorage :=
+    modifyPrefix_activeTransient W2 ctx.recipient tick lo up liquidityKey liquidityWord
+  calc
+    finalWorld.transientStorage = W2.transientStorage := activeSame
+    _ = W1.transientStorage := upperKeeps
+    _ = checkpoints.transientStorage := lowerKeeps
+    _ = written.transientStorage := checkpointSame
+    _ = tickWorld.transientStorage := packedSame
+    _ = W.transientStorage := modifyPrefix_tickFlagsTransient W ctx
+
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
