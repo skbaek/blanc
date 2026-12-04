@@ -3,6 +3,7 @@ import Blanc.Lift.Sound
 import Blanc.Lift.CheckFast
 import Blanc.Lift.MemFacts
 import Jaune.MessageCall.MessageExecution
+import Jaune.MessageCall.ResumeFacts
 
 /-!
 # The forward gas walk's state and steps (W12, contract-neutral)
@@ -757,5 +758,159 @@ theorem enter_call_fresh {f : Frame} {a : Address} (hk : f.message.kind = .call)
     ∃ cr, enter f = .run cr ∧ cr.pc = 0 ∧ cr.context = f.message.context ∧
       Sh f.checkpoint.world cr.state [] Memory.empty f.message.gas 0 :=
   ⟨_, enter_call hk hv hca hp, rfl, rfl, Sh.entered f⟩
+
+/-- One caller instruction that only changes the stack and gas preserves the actual reply. -/
+theorem replyWordStep {ctx : CallContext} {s : Frame.State} {W : World}
+    {before post : List U256} {m : Memory} {G used cost spent pc nextPc : Nat}
+    {output : Bytes} {P : Frame.Running → Prop}
+    (h : Sh W s before m G used) (reply : s.machine.returnData = output)
+    (advance : step ⟨pc, ctx, s⟩ = .ok (.next nextPc (wordPost s post cost)))
+    (gas : spent ≤ G) (spentEq : used + cost = spent)
+    (next : ∀ after, Sh W after post m G spent → after.machine.returnData = output →
+      Reach ⟨nextPc, ctx, after⟩ P) : Reach ⟨pc, ctx, s⟩ P :=
+  Reach.next advance (next _ ⟨rfl, h.memory, by
+    change s.machine.gasLeft - cost = G - spent
+    rw [h.gas, Nat.sub_sub, spentEq], gas, h.world⟩ reply)
+
+/-- Copy a returned slice, charging its exact base, copy and memory costs. -/
+theorem Sh.returndatacopy {ctx : CallContext} {s : Frame.State} {W : World}
+    {S : List U256} {d o n : U256} {m : Memory} {G c c' charge pc : Nat}
+    {output : Bytes} {P : Frame.Running → Prop}
+    (h : Sh W s (d :: o :: n :: S) m G c)
+    (decode : NextOp.At ctx.code pc (.plain .returndatacopy))
+    (reply : s.machine.returnData = output)
+    (within : o.toNat + n.toNat ≤ output.length)
+    (price : Gas.veryLow + Gas.returnDataCopy * ceilDiv n.toNat 32 +
+      (calculateMemoryGasCost (memorySizeAfterAccesses m.size [(d.toNat, n.toNat)]) -
+        calculateMemoryGasCost m.size) = charge)
+    (gas : c + charge ≤ G) (spent : c + charge = c')
+    (k : ∀ t, Sh W t S (m.write d.toNat (output.sliceD o.toNat n.toNat 0)) G c' →
+      Reach ⟨pc + 1, ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  refine Reach.next (Forward.step_returndatacopy (r := ⟨pc, ctx, s⟩) decode h.stack
+    (by change _ ≤ s.machine.returnData.length; rw [reply]; exact within)
+    (by change Gas.veryLow + Gas.returnDataCopy * ceilDiv n.toNat 32 +
+          (calculateMemoryGasCost
+              (memorySizeAfterAccesses s.machine.memory.size [(d.toNat, n.toNat)]) -
+            calculateMemoryGasCost s.machine.memory.size) = charge
+        rw [h.memory]
+        exact price)
+    (by change charge ≤ s.machine.gasLeft; rw [h.gas]; omega)) ?_
+  refine k _ ⟨rfl, ?_, ?_, by omega, h.world⟩
+  · dsimp only
+    rw [h.memory, reply]
+  · change s.machine.gasLeft - charge = G - c'
+    rw [h.gas, Nat.sub_sub, spent]
+
+/-- A zero-length `MCOPY` changes neither memory nor the world and costs three gas. -/
+theorem Sh.mcopyEmpty {ctx : CallContext} {s : Frame.State} {W : World}
+    {d src : U256} {S : List U256} {m : Memory} {G c c' pc : Nat}
+    {P : Frame.Running → Prop} (h : Sh W s (d :: src :: 0 :: S) m G c)
+    (decode : NextOp.At ctx.code pc (.plain .mcopy))
+    (enabled : ctx.block.rules.opcodes.mcopy = true)
+    (gas : c + 3 ≤ G) (spent : c + 3 = c')
+    (k : ∀ t, Sh W t S m G c' → Reach ⟨pc + 1, ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  have charge (machine : Machine) : Gas.veryLow + Gas.copy * ceilDiv (0 : U256).toNat 32 +
+      machine.memoryExpansionCost [(src.toNat, (0 : U256).toNat), (d.toNat, (0 : U256).toNat)] =
+      3 := by
+    change 3 + 0 + (calculateMemoryGasCost machine.memory.size -
+      calculateMemoryGasCost machine.memory.size) = 3
+    rw [Nat.sub_self]
+  have enough : 3 ≤ s.machine.gasLeft := by rw [h.gas]; omega
+  have advance : step ⟨pc, ctx, s⟩ = .ok (.next (pc + 1) (wordPost s S 3)) := by
+    rw [step_of_next (r := ⟨pc, ctx, s⟩) decode]
+    simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+      MemoryRow.step, Frame.State.liftMachine, NextOp.size, Machine.popWords, Machine.pop,
+      h.stack, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, MemoryEffect.ranges,
+      MemoryEffect.apply, charge, Machine.chargeGas, safeSub, enough, enabled, ↓reduceIte, Step.ofHalt]
+    rfl
+  refine Reach.next advance (k _ ⟨rfl, h.memory, ?_, by omega, h.world⟩)
+  change s.machine.gasLeft - 3 = G - c'
+  rw [h.gas, Nat.sub_sub, spent]
+
+/-- Returning paid-for memory finishes with its exact bytes, unchanged gas and world. -/
+theorem Sh.returnBytes {ctx : CallContext} {s : Frame.State} {W : World}
+    {offset length : U256} {S : List U256} {m : Memory} {G c pc : Nat} {output : Bytes}
+    (h : Sh W s (offset :: length :: S) m G c)
+    (decode : HaltOp.At ctx.code pc .return_)
+    (inside : memorySizeAfterAccess m.size offset.toNat length.toNat = m.size)
+    (bytes : (m.read offset.toNat length.toNat).1 = output) :
+    ∃ out, Nonempty (Frame.Run ⟨pc, ctx, s⟩ (.exit (.ok (.finished output out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = G - c := by
+  let out := wordPost s S 0
+  have paid : memorySizeAfterAccess s.machine.memory.size offset.toNat length.toNat =
+      s.machine.memory.size := by rw [h.memory]; exact inside
+  have ext : (s.machine.memory.read offset.toNat length.toNat).2 = s.machine.memory :=
+    Memory.extend_eq_self paid
+  have readBytes : (s.machine.memory.read offset.toNat length.toNat).1 = output := by
+    rw [h.memory]
+    exact bytes
+  have noCharge : calculateMemoryGasCost
+      (memorySizeAfterAccesses s.machine.memory.size [(offset.toNat, length.toNat)]) -
+      calculateMemoryGasCost s.machine.memory.size = 0 := by
+    simp only [memorySizeAfterAccesses, paid, Nat.sub_self]
+  have halted : step ⟨pc, ctx, s⟩ = .ok (.exit (.finished output out)) := by
+    have stack : s.machine.stack = offset :: length :: S := h.stack
+    rw [step_of_halt (r := ⟨pc, ctx, s⟩) decode]
+    simp only [HaltOp.step, Frame.Exit.catchHalt, Frame.State.popToNat, Frame.State.liftMachineValue,
+      Frame.State.liftMachine, Frame.State.chargeGas, Machine.popToNat, Machine.pop, stack,
+      Frame.State.withMachine, Machine.memoryExpansionCost, noCharge,
+      Machine.chargeGas, safeSub, Nat.zero_le, Nat.sub_zero, bind, Except.bind, pure, Except.pure,
+      Machine.readMemory, readBytes, ext, Except.map, wordPost, out, ↓reduceIte]
+  exact ⟨out, ⟨.halt halted⟩, h.world, (Nat.sub_zero _).trans h.gas⟩
+
+/-- The actual successful CALL resumption with an empty output window keeps the
+checkpoint's paid memory and imports the child's world, full reply and unused gas. -/
+theorem resumeCallSuccessNoCopy {ctx : CallContext} {child : Frame} {W : World}
+    {S : List U256} {offset returnedGas : Nat} {output : Bytes}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (stack : child.checkpoint.stack = S) (room : S.length < 1024) :
+    ∃ resumed, resumeCaller ctx.block.rules child ⟨.call offset 0, false⟩
+      (.ok (.success output returnedGas meter W sub trail)) = .ok resumed ∧
+      Sh W resumed (1 :: S) child.checkpoint.memory (child.checkpoint.gasLeft + returnedGas) 0 ∧
+      resumed.machine.returnData = output := by
+  let pending : Pending := ⟨.call offset 0, false⟩
+  let result : Frame.Result := .success output returnedGas meter W sub trail
+  let saved := child.checkpoint
+  let resumed := resumedState ctx.block.rules pending saved result
+  have noStateGas : ctx.block.rules.stateGas = none := (forks_gas _ fork).2
+  have fits : saved.machine.stack.length < 1024 := by
+    change saved.stack.length < 1024
+    rw [stack]
+    exact room
+  have settled := resume_success ctx.block.rules pending saved output returnedGas meter W sub trail
+    fits (by rw [noStateGas]; intro impossible; cases impossible)
+  have actual : resumeCaller ctx.block.rules child pending (.ok result) = .ok resumed := by
+    simp only [resumeCaller, show resume ctx.block.rules pending child.checkpoint result = _ from settled]
+    rfl
+  refine ⟨resumed, actual, ?_, ?_⟩
+  · dsimp only [resumed, resumedState, returnedMachine, absorbMeters]
+    rw [noStateGas]
+    refine ⟨?_, rfl, ?_, Nat.zero_le _, rfl⟩
+    · change 1 :: saved.stack = 1 :: S
+      rw [stack]
+    · change saved.gasLeft + returnedGas = saved.gasLeft + returnedGas - 0
+      rw [Nat.sub_zero]
+  · dsimp only [resumed, resumedState, returnedMachine, absorbMeters]
+    rw [noStateGas]
+    rfl
+
+/-- Continue a spawning frame with its actual entered child run and checked settlement. -/
+theorem followSettledCall {r : Frame.Running} {child : Frame} {pending : Pending}
+    {pc : Nat} {running : Frame.Running} {raw : Frame.Exit} {result : Frame.Result}
+    {resumed : Frame.State} {last : Frame.Run.End}
+    (spawn : step r = .ok (.spawn child pending pc)) (entered : enter child = .run running)
+    (run : Frame.Run running (.exit (.ok raw))) (settled : settle child raw = .ok result)
+    (restart : resumeCaller r.context.block.rules child pending (.ok result) = .ok resumed)
+    (tail : Frame.Run ⟨pc, r.context, resumed⟩ last) :
+    Nonempty (Frame.Run r last) := by
+  have restartRaw : resumeCaller r.context.block.rules child pending
+      (.ok raw >>= settle child) = .ok resumed := by
+    change resumeCaller r.context.block.rules child pending (settle child raw) = .ok resumed
+    rw [settled]
+    exact restart
+  exact ⟨.callRan spawn entered run restartRaw tail⟩
 
 end Blanc.Lift
