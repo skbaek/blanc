@@ -1,3 +1,5 @@
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityPosition
+import Blanc.Lift.UniswapV4.PoolManager.AccountDeltaCall
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyHead
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyTicksA
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyTicksB
@@ -1276,5 +1278,126 @@ theorem to_position {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
     atBranch branchPaid branchBase branchGas fun state G3 branchLower branchUpper atPosition => ?_
   change G3 ≤ G2 + 2000 * insideBranchReads (insideCurrentTick entryWorld ctx base) lo up at branchUpper
   exact k state G3 (headLower.trans (firstLower.trans branchLower)) (by omega) atPosition
+
+private theorem flipMemoryIf_wordAt (flag : U256) (m : Memory) (bitmap tick spacing : U256)
+    (i : Nat) (outside : 64 ≤ i) :
+    (flipMemoryIf flag m bitmap tick spacing).wordAt i = m.wordAt i := by
+  unfold flipMemoryIf
+  split
+  · rfl
+  · exact flipCaller_scratchWord m bitmap tick spacing i outside
+
+private theorem tickFlagsMemory_wordAt (W : World) (ctx : CallContext) (i : Nat)
+    (outside : 64 ≤ i) (beforeFlags : i + 32 ≤ 0x280) :
+    (tickFlagsMemory W ctx).wordAt i = (mm27 ctx).wordAt i := by
+  unfold tickFlagsMemory
+  rw [flipMemoryIf_wordAt _ _ _ _ _ i outside, flipMemoryIf_wordAt _ _ _ _ _ i outside]
+  exact (wordAt_mstore_ne _ i (U256.toNat 0x2c0) _ (Or.inr (by change i + 32 ≤ 0x2c0; omega))).trans <|
+    (wordAt_mstore_ne _ i (U256.toNat 0x2e0) _ (Or.inr (by change i + 32 ≤ 0x2e0; omega))).trans <|
+    (wordAt_mstore_ne _ i (U256.toNat 0x20) _ (Or.inl outside)).trans <|
+    (wordAt_mstore_ne _ i (U256.toNat 0) _ (Or.inl (by change 32 ≤ i; omega))).trans <|
+    (wordAt_mstore_ne _ i (U256.toNat 0x280) _ (Or.inr beforeFlags)).trans <|
+    (wordAt_mstore_ne _ i (U256.toNat 0x2a0) _ (Or.inr (by change i + 32 ≤ 0x2a0; omega))).trans <|
+    (wordAt_mstore_ne _ i (U256.toNat 0x20) _ (Or.inl outside)).trans <|
+    wordAt_mstore_ne _ i (U256.toNat 0) _ (Or.inl (by change 32 ≤ i; omega))
+
+private theorem mm27_free (ctx : CallContext) : (mm27 ctx).wordAt 0x40 = 0x300 := by
+  unfold mm27 mm26 mm25 mm24 mm23
+  iterate 4 rw [wordAt_mstore_ne _ 0x40 _ _ (by decide)]
+  exact wordAt_mstore _ 0x40 _
+
+private theorem mm27_owner (ctx : CallContext) : (mm27 ctx).wordAt 0x1c0 = ctx.caller.toU256 := by
+  unfold mm27 mm26 mm25 mm24 mm23 mm22 mm21 mm20 mm19 mm18 mm17
+  iterate 10 rw [wordAt_mstore_ne _ 0x1c0 _ _ (by decide)]
+  exact wordAt_mstore _ 0x1c0 _
+
+private theorem mm27_salt (ctx : CallContext) : (mm27 ctx).wordAt 0x260 = cw ctx 0x104 := by
+  unfold mm27 mm26 mm25 mm24 mm23 mm22
+  iterate 5 rw [wordAt_mstore_ne _ 0x260 _ _ (by decide)]
+  exact wordAt_mstore _ 0x260 _
+
+/-- A fresh deployed call reaches the fee calculation with its position liquidity step performed.
+The two successful branches either keep the existing position or update its packed liquidity
+word. Both pass the original liquidity to the fee calculation. -/
+theorem to_position_fees {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
+    (initial : Sh W s [] Memory.empty G 0) :
+    let d := U256.signextend 0xf (cw ctx 0xe4)
+    let delta := U256.signextend 0xf d
+    let entryWorld := if delta = 0 then W else tickFlagsWorld W ctx
+    let entryMemory := if delta = 0 then mm27 ctx else tickFlagsMemory W ctx
+    let headCharge := if delta = 0 then 4523 else tickFlagsCharge W ctx
+    let base := poolSlot ctx
+    let lo := U256.signextend 2 (cw ctx 0xa4)
+    let up := U256.signextend 2 (cw ctx 0xc4)
+    let salt := cw ctx 0x104
+    let slot := positionSlot base ctx.caller lo up salt
+    let old := sget entryWorld ctx slot
+    let m := insideScratch (insideScratch entryMemory base lo) base up
+    let written := if d = 0 then entryWorld else sstoreWorld entryWorld ctx.recipient slot
+      (positionLiquidityStoreWord old (positionLiquiditySum old d))
+    (delta ≠ 0 → TickFacts W ctx) →
+    (U256.eqCheck (lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xa4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0) →
+    (U256.eqCheck (upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xc4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0) →
+    (d = 0 → old.and mask128W ≠ 0) →
+    (d ≠ 0 → positionLiquiditySum old d >>> (128 : Nat) = 0) →
+    (if d = 0 then 22013 else 144367) ≤ G →
+    (∀ t G', G ≤ G' → G' ≤ G + 114400 + (if d = 0 then 0 else 24100) →
+      Sh written t (positionFeeStack old slot up d (poolId ctx) 0x280 0x164 0
+        (insideWord entryWorld ctx.recipient base lo up 1) lo (insideWord entryWorld ctx.recipient base lo up 2))
+        (positionLoadMemory (positionKeyMemory m ctx.caller lo up salt) (positionKey ctx.caller lo up salt) base)
+        G' (headCharge + 2297 + insideBranchReserve (insideCurrentTick entryWorld ctx base) lo up
+          + 2365 + (if d = 0 then 84 else 24387)) →
+      Reach ⟨0x173e, ctx, t⟩ P) →
+    Reach ⟨0, ctx, s⟩ P := by
+  intro d delta entryWorld entryMemory headCharge base lo up salt slot old m written
+    tickFacts lowerAligned upperAligned live fits budget k
+  have sign : U256.signextend 0xf d = d := signextend_15_idem _
+  have sameDelta : delta = d := sign
+  have headBudget : (if delta = 0 then 19564 else 117615) ≤ G := by
+    rw [sameDelta]
+    by_cases zero : d = 0
+    · simp only [ite_eq_left zero] at budget ⊢
+      omega
+    · simp only [ite_eq_right zero] at budget ⊢
+      omega
+  let cursor := headCharge + 2297 + insideBranchReserve (insideCurrentTick entryWorld ctx base) lo up
+  have totalBudget : cursor + 2365 + (if d = 0 then 84 else 24387) ≤ G := by
+    have branchBound := insideBranchReserve_le (insideCurrentTick entryWorld ctx base) lo up
+    have headBound := tickFlagsCharge_le W ctx
+    dsimp only [cursor, headCharge]
+    rw [sameDelta]
+    by_cases zero : d = 0
+    · simp only [ite_eq_left zero] at budget ⊢
+      omega
+    · simp only [ite_eq_right zero] at budget ⊢
+      omega
+  have paid : m.size = 768 := by
+    apply insideScratch_size (insideScratch_size ?_ _ _) _ _
+    dsimp only [entryMemory]
+    split
+    · exact mm27_size ctx
+    · exact (tickFlagsMemory_paid W ctx).1
+  have wordAt (i : Nat) (outside : 64 ≤ i) (beforeFlags : i + 32 ≤ 0x280) :
+      m.wordAt i = (mm27 ctx).wordAt i := by
+    dsimp only [m, entryMemory]
+    rw [insideScratch_wordAt _ _ _ i outside, insideScratch_wordAt _ _ _ i outside]
+    split
+    · rfl
+    · exact tickFlagsMemory_wordAt W ctx i outside beforeFlags
+  refine to_position R F initial tickFacts lowerAligned upperAligned headBudget fun t G1 low1 high1 ready => ?_
+  have ready' : Sh entryWorld t [0x1c0, d, 0, 0x140, poolId ctx, 0x280, 0x164, 0, up,
+      insideWord entryWorld ctx.recipient base lo up 1, lo, 0xa0,
+      insideWord entryWorld ctx.recipient base lo up 2, 0x5a6bcfda] m G1 cursor := ready
+  refine positionLoad_walk (owner := ctx.caller) (base := base) (salt := salt) R ready' paid
+    ((wordAt 0x40 (by decide) (by decide)).trans (mm27_free ctx))
+    ((wordAt 0x1c0 (by decide) (by decide)).trans (mm27_owner ctx))
+    ((wordAt 0x260 (by decide) (by decide)).trans (mm27_salt ctx))
+    ((wordAt 0x80 (by decide) (by decide)).trans (mm27_w80 ctx)) (by omega)
+    fun _ G2 low2 high2 loaded => ?_
+  refine positionUpdate_walk (slot := slot) R loaded sign live fits (by omega)
+    fun t G3 low3 high3 fees => ?_
+  exact k t G3 (low1.trans (low2.trans low3)) (by omega) fees
 
 end Blanc.Lift.UniswapV4.PoolManager.GasModify

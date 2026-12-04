@@ -1,3 +1,4 @@
+import Blanc.Lift.UniswapV4.PoolManager.GasModifyKit
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityInside
 
 /-!
@@ -389,3 +390,612 @@ theorem manager_modifyLiquidity_position {F m : Frame.Run.Node}
   exact ⟨nU, gross, net, grossU, netU, Wi, W2, W3, tw.toOld⟩
 
 end Blanc.Lift.UniswapV4.PoolManager
+
+namespace Blanc.Lift.UniswapV4.PoolManager.GasModify
+
+open Jaune Blanc.Lift
+open Blanc.Lift.UniswapV4.PoolManager.GasUnlock (nextAt_trie jumpAt_trie)
+
+variable {ctx : CallContext} {P : Frame.Running → Prop} {W : World}
+
+/-- The caller stack immediately after the position slot SLOAD at `0x1718`. -/
+def positionLoadedStack (old slot up d pid tp off len in0 lo in1 : U256) : List U256 :=
+  [old, mask128W, up, d, 0, 0x140, pid, tp, off, len, slot, in0, lo, 0xa0, in1, 0x5a6bcfda]
+
+private def positionBranchStack (old slot up d pid tp off len in0 lo in1 : U256) : List U256 :=
+  [in0, up, d, 0, 0x140, pid, tp, off, len, slot, old.and mask128W, lo, 0xa0, in1, 0x5a6bcfda]
+
+/-- The fee computation uses the old masked liquidity on both branches. -/
+def positionFeeStack (old slot up d pid tp off len in0 lo in1 : U256) : List U256 :=
+  [old.and mask128W, in1, slot, 0x1769, 0x176f, in0, up, d, 0, 0x140, pid, tp, off, len,
+    0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda]
+
+/-- The deployed addDelta masks its old-liquidity operand and adds the sign-extended delta. -/
+def positionLiquiditySum (old d : U256) : U256 :=
+  ((old.and mask128W).and mask128W) + d
+
+/-- Pack the updated low half with the existing high half of the position word. -/
+def positionLiquidityStoreWord (old new : U256) : U256 :=
+  (old.and highMask128W).or (new.and mask128W)
+
+private theorem positionUpdate_branch {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {old slot up d pid tp off len in0 lo in1 : U256}
+    {P : Frame.Running → Prop}
+    (R : Req ctx) (h : Sh W s (positionLoadedStack old slot up d pid tp off len in0 lo in1) m G c)
+    (sign : U256.signextend 0xf d = d) (gas : c + 38 ≤ G)
+    (k : ∀ t, Sh W t (positionBranchStack old slot up d pid tp off len in0 lo in1) m G (c + 38) →
+      Reach ⟨if d = 0 then 0x1726 else 0x1a72, ctx, t⟩ P) :
+    Reach ⟨0x1719, ctx, s⟩ P := by
+  have hc := R.code
+  have push0 := (forks_opcodes _ R.fork).1
+  refine h.bin hc (pc := 0x1719) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 14 < 1024; decide) (old.and mask128W) rfl
+    (c + 3) (by omega) fun _ h3 => ?_
+  refine h3.swap hc (pc := 0x171a) 9
+    (S' := positionBranchStack old slot up d pid tp off len in0 lo in1)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 6) (by omega) fun _ h6 => ?_
+  refine h6.dup hc (pc := 0x171b) 2 (v := d) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) (c + 9) (by omega) fun _ h9 => ?_
+  refine h9.push hc (pc := 0x171c) [0x0f] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 16 < 1024; decide) 0xf (c + 12) rfl (by omega) fun _ h12 => ?_
+  refine h12.binLow hc (pc := 0x171e) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) d sign (c + 17) (by omega) fun _ h17 => ?_
+  refine h17.un hc (pc := 0x171f) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) (U256.eqCheck d 0) rfl
+    (c + 20) (by omega) fun _ h20 => ?_
+  refine h20.push0 hc (pc := 0x1720) (by decide) (nextAt_trie (by decide +kernel)) push0
+    (by omega) (by change 16 < 1024; decide) (c + 22) (by omega) fun _ h22 => ?_
+  refine h22.bin hc (pc := 0x1721) (op := .eq) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) (U256.eqCheck 0 (U256.eqCheck d 0)) rfl
+    (c + 25) (by omega) fun _ h25 => ?_
+  refine h25.push hc (pc := 0x1722) [0x1a, 0x72] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 16 < 1024; decide) 0x1a72 (c + 28) rfl (by omega) fun _ h28 => ?_
+  by_cases zero : d = 0
+  · simp only [if_pos zero] at k
+    have fall : U256.eqCheck 0 (U256.eqCheck d 0) = 0 := by rw [zero] <;> decide
+    exact (h28.snd_eq fall).jumpi_fall hc (pc := 0x1725) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 38) (by omega) k
+  · simp only [if_neg zero] at k
+    have taken : U256.eqCheck 0 (U256.eqCheck d 0) ≠ 0 := by
+      rw [U256.eqCheck_eq_zero_iff.mpr zero] <;> decide
+    exact h28.jumpi_taken hc (pc := 0x1725) (jumpAt_trie (by decide +kernel)) taken (by decide +kernel)
+      (by omega) 0x1a72 (c + 38) rfl (by omega) k
+
+private theorem positionUpdate_zeroGuard {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {old slot up d pid tp off len in0 lo in1 : U256}
+    {P : Frame.Running → Prop}
+    (hc : ctx.code = code)
+    (h : Sh W s (positionBranchStack old slot up d pid tp off len in0 lo in1) m G c)
+    (live : old.and mask128W ≠ 0) (gas : c + 19 ≤ G)
+    (k : ∀ t, Sh W t (positionBranchStack old slot up d pid tp off len in0 lo in1) m G (c + 19) →
+      Reach ⟨0x172c, ctx, t⟩ P) :
+    Reach ⟨0x1726, ctx, s⟩ P := by
+  refine h.dup hc (pc := 0x1726) 10 (v := old.and mask128W) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) (c + 3) (by omega) fun _ h3 => ?_
+  refine h3.un hc (pc := 0x1727) (op := .iszero) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) 0 (U256.eqCheck_eq_zero_iff.mpr live)
+    (c + 6) (by omega) fun _ h6 => ?_
+  refine h6.push hc (pc := 0x1728) [0x1a, 0x4a] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 16 < 1024; decide) 0x1a4a (c + 9) rfl (by omega) fun _ h9 => ?_
+  exact h9.jumpi_fall hc (pc := 0x172b) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 19) (by omega) k
+
+/-- The two branches contain the same position-to-fee stack permutation. -/
+private theorem positionUpdate_reorder {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c pc : Nat} {old slot up d pid tp off len in0 lo in1 : U256}
+    {P : Frame.Running → Prop}
+    (hc : ctx.code = code) (entry : pc = 0x172c ∨ pc = 0x1a73)
+    (h : Sh W s (positionBranchStack old slot up d pid tp off len in0 lo in1) m G c)
+    (gas : c + 27 ≤ G)
+    (k : ∀ t, Sh W t (positionFeeStack old slot up d pid tp off len in0 lo in1) m G (c + 27) →
+      Reach ⟨pc + 18, ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  refine h.push hc (pc := pc) [0x17, 0x6f] (by decide)
+    (nextAt_trie (by rcases entry with rfl | rfl <;> decide +kernel))
+    (by decide) (by omega) (by change 15 < 1024; decide) 0x176f (c + 3) rfl (by omega) fun _ h3 => ?_
+  refine h3.push hc (pc := pc + 3) [0x17, 0x69] (by decide)
+    (nextAt_trie (by rcases entry with rfl | rfl <;> decide +kernel))
+    (by decide) (by omega) (by change 16 < 1024; decide) 0x1769 (c + 6) rfl (by omega) fun _ h6 => ?_
+  refine h6.push hc (pc := pc + 6) [0x40] (by decide)
+    (nextAt_trie (by rcases entry with rfl | rfl <;> decide +kernel))
+    (by decide) (by omega) (by change 17 < 1024; decide) 0x40 (c + 9) rfl (by omega) fun _ h9 => ?_
+  refine h9.swap hc (pc := pc + 8) 15 rfl
+    (nextAt_trie (by rcases entry with rfl | rfl <;> decide +kernel))
+    (by omega) (c + 12) (by omega) fun _ h12 => ?_
+  refine h12.swap hc (pc := pc + 9) 11 rfl
+    (nextAt_trie (by rcases entry with rfl | rfl <;> decide +kernel))
+    (by omega) (c + 15) (by omega) fun _ h15 => ?_
+  refine h15.push hc (pc := pc + 10) [0x18, 0x4e] (by decide)
+    (nextAt_trie (by rcases entry with rfl | rfl <;> decide +kernel))
+    (by decide) (by omega) (by change 18 < 1024; decide) 0x184e (c + 18) rfl (by omega) fun _ h18 => ?_
+  refine h18.swap hc (pc := pc + 13) 12 rfl
+    (nextAt_trie (by rcases entry with rfl | rfl <;> decide +kernel))
+    (by omega) (c + 21) (by omega) fun _ h21 => ?_
+  refine h21.push hc (pc := pc + 14) [0x18, 0x60] (by decide)
+    (nextAt_trie (by rcases entry with rfl | rfl <;> decide +kernel))
+    (by decide) (by omega) (by change 19 < 1024; decide) 0x1860 (c + 24) rfl (by omega) fun _ h24 => ?_
+  exact h24.swap hc (pc := pc + 17) 14
+    (S' := positionFeeStack old slot up d pid tp off len in0 lo in1) rfl
+    (nextAt_trie (by rcases entry with rfl | rfl <;> decide +kernel))
+    (by omega) (c + 27) (by omega) k
+
+private theorem positionUpdate_openAdd {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {old slot up d pid tp off len in0 lo in1 : U256}
+    {P : Frame.Running → Prop}
+    (hc : ctx.code = code)
+    (h : Sh W s (positionFeeStack old slot up d pid tp off len in0 lo in1) m G c)
+    (sign : U256.signextend 0xf d = d) (gas : c + 31 ≤ G)
+    (k : ∀ t, Sh W t (old.and mask128W :: d :: 0x1aa2 :: mask128W ::
+          positionFeeStack old slot up d pid tp off len in0 lo in1) m G (c + 31) →
+      Reach ⟨0x456e, ctx, t⟩ P) :
+    Reach ⟨0x1a85, ctx, s⟩ P := by
+  refine h.push hc (pc := 0x1a85)
+    [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by change 20 < 1024; decide) mask128W (c + 3) rfl (by omega) fun _ h3 => ?_
+  refine h3.push hc (pc := 0x1a96) [0x1a, 0xa2] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 21 < 1024; decide) 0x1aa2 (c + 6) rfl (by omega) fun _ h6 => ?_
+  refine h6.dup hc (pc := 0x1a99) 9 (v := d) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 22 < 1024; decide) (c + 9) (by omega) fun _ h9 => ?_
+  refine h9.push hc (pc := 0x1a9a) [0x0f] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 23 < 1024; decide) 0xf (c + 12) rfl (by omega) fun _ h12 => ?_
+  refine h12.binLow hc (pc := 0x1a9c) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 22 < 1024; decide) d sign (c + 17) (by omega) fun _ h17 => ?_
+  refine h17.dup hc (pc := 0x1a9d) 3 (v := old.and mask128W) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 23 < 1024; decide) (c + 20) (by omega) fun _ h20 => ?_
+  refine h20.push hc (pc := 0x1a9e) [0x45, 0x6e] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 24 < 1024; decide) 0x456e (c + 23) rfl (by omega) fun _ h23 => ?_
+  exact h23.jump hc (pc := 0x1aa1) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x456e (c + 31) rfl (by omega) k
+
+/-- The deployed checked liquidity addition from its entry through the supplied return PC. -/
+private theorem positionUpdate_addDelta {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {liquidity d ret : U256} {S : List U256}
+    {P : Frame.Running → Prop}
+    (R : Req ctx) (h : Sh W s (liquidity :: d :: ret :: S) m G c)
+    (sign : U256.signextend 0xf d = d)
+    (fits : ((liquidity.and mask128W) + d) >>> (128 : Nat) = 0)
+    (dest : jumpdestOk code ret.toNat = true)
+    (gas : c + 60 ≤ G) (room : S.length + 6 < 1024)
+    (k : ∀ t, Sh W t (((liquidity.and mask128W) + d) :: S) m G (c + 60) →
+      Reach ⟨ret.toNat, ctx, t⟩ P) :
+    Reach ⟨0x456e, ctx, s⟩ P := by
+  have hc := R.code
+  let sum := (liquidity.and mask128W) + d
+  refine h.jumpdest hc (pc := 0x456e) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.swap hc (pc := 0x456f) 0 (S' := d :: liquidity :: ret :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.push hc (pc := 0x4570)
+    [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by simp only [List.length_cons]; omega) mask128W (c + 7) rfl (by omega) fun _ h7 => ?_
+  refine h7.swap hc (pc := 0x4581) 0 (S' := d :: mask128W :: liquidity :: ret :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.push hc (pc := 0x4582) [0x0f] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega) 0xf
+    (c + 13) rfl (by omega) fun _ h13 => ?_
+  refine h13.binLow hc (pc := 0x4584) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) d sign (c + 18) (by omega) fun _ h18 => ?_
+  refine h18.swap hc (pc := 0x4585) 1 (S' := liquidity :: mask128W :: d :: ret :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 21) (by omega) fun _ h21 => ?_
+  refine h21.bin hc (pc := 0x4586) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (liquidity.and mask128W) rfl
+    (c + 24) (by omega) fun _ h24 => ?_
+  refine h24.bin hc (pc := 0x4587) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) sum rfl (c + 27) (by omega) fun _ h27 => ?_
+  refine h27.swap hc (pc := 0x4588) 0 (S' := ret :: sum :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 30) (by omega) fun _ h30 => ?_
+  refine h30.dup hc (pc := 0x4589) 1 (v := sum) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 33) (by omega) fun _ h33 => ?_
+  refine h33.push hc (pc := 0x458a) [0x80] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega) 0x80
+    (c + 36) rfl (by omega) fun _ h36 => ?_
+  refine h36.shrv hc (pc := 0x458c) (nextAt_trie (by decide +kernel)) (forks_opcodes _ R.fork).2
+    (by omega) (by simp only [List.length_cons]; omega) 0 fits (c + 39) (by omega) fun _ h39 => ?_
+  refine h39.push hc (pc := 0x458d) [0x45, 0x92] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega) 0x4592
+    (c + 42) rfl (by omega) fun _ h42 => ?_
+  refine h42.jumpi_fall hc (pc := 0x4590) (jumpAt_trie (by decide +kernel))
+    (by omega) (c + 52) (by omega) fun _ h52 => ?_
+  exact h52.jump hc (pc := 0x4591) (jumpAt_trie (by decide +kernel)) dest
+    (by omega) ret.toNat (c + 60) rfl (by omega) k
+
+private theorem positionUpdate_store {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {new slot up d pid tp off len in0 lo in1 : U256}
+    {P : Frame.Running → Prop}
+    (R : Req ctx)
+    (h : Sh W s (new :: mask128W :: positionFeeStack (sget W ctx slot) slot up d pid tp off len in0 lo in1) m G c)
+    (gas : c + 24230 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 24100 →
+      Sh (sstoreWorld W ctx.recipient slot (positionLiquidityStoreWord (sget W ctx slot) new))
+        t (positionFeeStack (sget W ctx slot) slot up d pid tp off len in0 lo in1) m G' (c + 24230) →
+      Reach ⟨0x173e, ctx, t⟩ P) :
+    Reach ⟨0x1aa2, ctx, s⟩ P := by
+  have hc := R.code
+  let old := sget W ctx slot
+  refine h.jumpdest hc (pc := 0x1aa2) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.bin hc (pc := 0x1aa3) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 20 < 1024; decide) (new.and mask128W) rfl
+    (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.push hc (pc := 0x1aa4)
+    [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    (by decide) (nextAt_trie (by decide +kernel)) (by decide) (by omega)
+    (by change 21 < 1024; decide) highMask128W (c + 7) rfl (by omega) fun _ h7 => ?_
+  refine h7.dup hc (pc := 0x1ac5) 4 (v := slot) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 22 < 1024; decide) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.sload hc (pc := 0x1ac6) (nextAt_trie (by decide +kernel)) R.fork
+    (by omega) (by change 22 < 1024; decide) (c + 2110) (by omega)
+    fun _ G1 lower1 upper1 h2110 => ?_
+  refine h2110.bin hc (pc := 0x1ac7) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 21 < 1024; decide) (old.and highMask128W) rfl
+    (c + 2113) (by omega) fun _ h2113 => ?_
+  refine h2113.bin hc (pc := 0x1ac8) (op := .or) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 20 < 1024; decide) (positionLiquidityStoreWord old new) rfl
+    (c + 2116) (by omega) fun _ h2116 => ?_
+  refine h2116.dup hc (pc := 0x1ac9) 3 (v := slot) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 21 < 1024; decide) (c + 2119) (by omega) fun _ h2119 => ?_
+  refine h2119.sstore hc (pc := 0x1aca) (nextAt_trie (by decide +kernel)) R.fork R.notStatic
+    (by omega) (c + 24219) (by omega) fun _ G2 lower2 upper2 h24219 => ?_
+  refine h24219.push hc (pc := 0x1acb) [0x17, 0x3e] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (by change 20 < 1024; decide) 0x173e
+    (c + 24222) rfl (by omega) fun _ h24222 => ?_
+  exact h24222.jump hc (pc := 0x1ace) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x173e (c + 24230) rfl (by omega) fun t ready =>
+      k t G2 (lower1.trans lower2) (by omega) ready
+
+private theorem positionUpdate_storeDest :
+    jumpdestOk code (0x1aa2 : U256).toNat = true := by decide +kernel
+
+private theorem positionUpdate_applyFromZero {s : Frame.State} {m : Memory} {G : Nat}
+    {slot up d pid tp off len in0 lo in1 : U256} (R : Req ctx)
+    (h : Sh W s (positionFeeStack (sget W ctx slot) slot up d pid tp off len in0 lo in1)
+      m G 0)
+    (sign : U256.signextend 0xf d = d)
+    (fits : positionLiquiditySum (sget W ctx slot) d >>> (128 : Nat) = 0)
+    (gas : 24321 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 24100 →
+      Sh (sstoreWorld W ctx.recipient slot
+          (positionLiquidityStoreWord (sget W ctx slot) (positionLiquiditySum (sget W ctx slot) d)))
+        t (positionFeeStack (sget W ctx slot) slot up d pid tp off len in0 lo in1)
+        m G' (24321) → Reach ⟨0x173e, ctx, t⟩ P) :
+    Reach ⟨0x1a85, ctx, s⟩ P := by
+  refine positionUpdate_openAdd R.code h sign (by omega) fun _ opened => ?_
+  refine positionUpdate_addDelta R opened sign fits positionUpdate_storeDest
+    (by omega) (by change 21 + 6 < 1024; decide) fun _ added => ?_
+  exact positionUpdate_store R added (by omega) k
+
+private theorem positionUpdate_apply {s : Frame.State} {m : Memory} {G c : Nat}
+    {slot up d pid tp off len in0 lo in1 : U256} (R : Req ctx)
+    (h : Sh W s (positionFeeStack (sget W ctx slot) slot up d pid tp off len in0 lo in1)
+      m G (c + 66))
+    (sign : U256.signextend 0xf d = d)
+    (fits : positionLiquiditySum (sget W ctx slot) d >>> (128 : Nat) = 0)
+    (gas : c + 24387 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 24100 →
+      Sh (sstoreWorld W ctx.recipient slot
+          (positionLiquidityStoreWord (sget W ctx slot) (positionLiquiditySum (sget W ctx slot) d)))
+        t (positionFeeStack (sget W ctx slot) slot up d pid tp off len in0 lo in1)
+        m G' (c + 24387) → Reach ⟨0x173e, ctx, t⟩ P) :
+    Reach ⟨0x1a85, ctx, s⟩ P := by
+  have h0 := h.regas (G' := G - (c + 66)) (c' := 0) (Nat.zero_le _) (Nat.sub_zero _).symm
+  refine positionUpdate_applyFromZero R h0 sign fits (by omega) fun t rest lower upper done => ?_
+  exact k t (rest + (c + 66)) (by omega) (by omega)
+    (done.regas (G' := rest + (c + 66)) (c' := c + 24387) (by omega) (by omega))
+
+private theorem positionUpdate_nonzero {s : Frame.State} {m : Memory} {G c : Nat}
+    {slot up d pid tp off len in0 lo in1 : U256} (R : Req ctx)
+    (h : Sh W s (positionBranchStack (sget W ctx slot) slot up d pid tp off len in0 lo in1)
+      m G (c + 38))
+    (sign : U256.signextend 0xf d = d)
+    (fits : positionLiquiditySum (sget W ctx slot) d >>> (128 : Nat) = 0)
+    (gas : c + 24387 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 24100 →
+      Sh (sstoreWorld W ctx.recipient slot
+          (positionLiquidityStoreWord (sget W ctx slot) (positionLiquiditySum (sget W ctx slot) d)))
+        t (positionFeeStack (sget W ctx slot) slot up d pid tp off len in0 lo in1)
+        m G' (c + 24387) → Reach ⟨0x173e, ctx, t⟩ P) :
+    Reach ⟨0x1a72, ctx, s⟩ P := by
+  refine h.jumpdest R.code (pc := 0x1a72) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 39) (by omega) fun _ h39 => ?_
+  refine positionUpdate_reorder (pc := 0x1a73) R.code (.inr rfl) h39 (by omega) fun _ ordered => ?_
+  have h66 := ordered.regas (G' := G) (c' := c + 66) (by omega) (by omega)
+  exact positionUpdate_apply R h66 sign fits gas k
+
+/-- From the loaded position word to the fee-owed computation. A zero change
+checks that the position is nonempty and keeps the world. A nonzero change
+checks the new liquidity and writes its low half, keeping the old liquidity
+on the stack for the fee computation and preserving memory. -/
+theorem positionUpdate_walk {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {slot up d pid tp off len in0 lo in1 : U256}
+    {P : Frame.Running → Prop}
+    (R : Req ctx)
+    (h : Sh W s (positionLoadedStack (sget W ctx slot) slot up d pid tp off len in0 lo in1) m G c)
+    (sign : U256.signextend 0xf d = d)
+    (live : d = 0 → (sget W ctx slot).and mask128W ≠ 0)
+    (fits : d ≠ 0 → positionLiquiditySum (sget W ctx slot) d >>> (128 : Nat) = 0)
+    (gas : c + (if d = 0 then 84 else 24387) ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + (if d = 0 then 0 else 24100) →
+      Sh (if d = 0 then W else sstoreWorld W ctx.recipient slot
+          (positionLiquidityStoreWord (sget W ctx slot) (positionLiquiditySum (sget W ctx slot) d)))
+        t (positionFeeStack (sget W ctx slot) slot up d pid tp off len in0 lo in1)
+        m G' (c + (if d = 0 then 84 else 24387)) →
+      Reach ⟨0x173e, ctx, t⟩ P) :
+    Reach ⟨0x1719, ctx, s⟩ P := by
+  have branchGas : c + 38 ≤ G := by
+    by_cases zero : d = 0
+    · simp only [ite_eq_left zero] at gas
+      omega
+    · simp only [ite_eq_right zero] at gas
+      omega
+  refine positionUpdate_branch R h sign branchGas fun _ branch => ?_
+  by_cases zero : d = 0
+  · simp only [ite_eq_left zero] at gas k ⊢
+    refine positionUpdate_zeroGuard R.code branch (live zero) (by omega) fun _ checked => ?_
+    have h57 := checked.regas (G' := G) (c' := c + 57) (by omega) (by omega)
+    refine positionUpdate_reorder (pc := 0x172c) R.code (.inl rfl) h57 (by omega) fun t ordered => ?_
+    exact k t G (Nat.le_refl _) (by omega)
+      (ordered.regas (G' := G) (c' := c + 84) (by omega) (by omega))
+  · simp only [ite_eq_right zero] at gas k ⊢
+    exact positionUpdate_nonzero R branch sign (fits zero) gas k
+
+private abbrev ownerMask : U256 := Nat.toU256 (2 ^ 160 - 1)
+
+/-- The 58-byte key is written at the free pointer by four overlapping word stores. -/
+def positionKeyMemory (m : Memory) (owner : Address) (lo up salt : U256) : Memory :=
+  (((m.write 0x326 salt.toBytes).write 0x306 up.toBytes).write 0x303 lo.toBytes).write
+    0x300 owner.toU256.toBytes
+
+/-- After hashing the packed key, the code clears the allocation and builds the mapping preimage
+in the first two scratch words. -/
+def positionLoadMemory (m : Memory) (key base : U256) : Memory :=
+  ((((m.write 0x340 (0 : U256).toBytes).write 0x320 (0 : U256).toBytes).write
+    0x300 (0 : U256).toBytes).write 0 key.toBytes).write 32 (base + 6).toBytes
+
+private theorem positionKey_walk {s : Frame.State} {m : Memory} {G c : Nat}
+    {up d pid tp off len in0 lo in1 salt : U256} {owner : Address} (R : Req ctx)
+    (h : Sh W s [0x1c0, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] m G c)
+    (paid : m.size = 768) (free : m.wordAt 0x40 = 0x300) (ownerWord : m.wordAt 0x1c0 = owner.toU256)
+    (saltWord : m.wordAt 0x260 = salt) (gas : c + 150 ≤ G)
+    (k : ∀ t, Sh W t [positionKey owner lo up salt, 0, 0x300, d, 0, 0x140, pid, tp, off, len, up,
+      in0, lo, 0xa0, in1, 0x5a6bcfda] (positionKeyMemory m owner lo up salt) G (c + 150) →
+      Reach ⟨0x16e8, ctx, t⟩ P) :
+    Reach ⟨0x16aa, ctx, s⟩ P := by
+  have push0On := (forks_opcodes _ R.fork).1
+  let key := positionKey owner lo up salt
+  let m1 := m.write 0x326 salt.toBytes
+  let m2 := m1.write 0x306 up.toBytes
+  let m3 := m2.write 0x303 lo.toBytes
+  let packedMemory := positionKeyMemory m owner lo up salt
+  have m1Size : m1.size = 864 := (size_mstore paid (by decide) 0x326 salt).trans (by decide)
+  have m2Size : m2.size = 864 := (size_mstore m1Size (by decide) 0x306 up).trans (by decide)
+  have m3Size : m3.size = 864 := (size_mstore m2Size (by decide) 0x303 lo).trans (by decide)
+  have packedSize : packedMemory.size = 864 :=
+    (size_mstore m3Size (by decide) 0x300 owner.toU256).trans (by decide)
+  have keyHash : keccakBytes (Array.sliceD packedMemory.data 0x30c 0x3a 0) = key := by
+    rw [← read_fst]
+    have packedBytes := Memory.read_positionKeyBytes_eq m 0x300 owner up lo salt
+    rw [Address.toU256_and_mask160] at packedBytes
+    exact congrArg keccakBytes packedBytes
+  refine h.jumpdest R.code (pc := 0x16aa) (jumpAt_trie (by decide +kernel)) (by omega) (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.push R.code (pc := 0x16ab) [0xa0] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 14 < 1024; decide) 0xa0
+    (c + 4) rfl (by omega) fun _ h4 => ?_
+  refine h4.push R.code (pc := 0x16ad) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 15 < 1024; decide) ownerMask
+    (c + 7) rfl (by omega) fun _ h7 => ?_
+  refine h7.dup R.code (pc := 0x16c2) 2 (v := 0x1c0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 16 < 1024; decide) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.mload R.code (pc := 0x16c3) (nextAt_trie (by decide +kernel)) (by rw [paid]; decide)
+    (by omega) (by change 16 < 1024; decide) (owner.toU256) (show m.wordAt 0x1c0 = _ from ownerWord) (c + 13) (by omega) fun _ h13 => ?_
+  refine h13.bin R.code (pc := 0x16c4) (op := .and) rfl (nextAt_trie (by decide +kernel)) (by omega)
+    (by change 15 < 1024; decide) (owner.toU256) (Address.toU256_and_mask160 owner) (c + 16) (by omega) fun _ h16 => ?_
+  refine h16.swap R.code (pc := 0x16c5) 1
+    (S' := [0x1c0, 0xa0, owner.toU256, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 19) (by omega) fun _ h19 => ?_
+  refine h19.bin R.code (pc := 0x16c6) (op := .add) rfl (nextAt_trie (by decide +kernel)) (by omega)
+    (by change 14 < 1024; decide) 0x260 rfl (c + 22) (by omega) fun _ h22 => ?_
+  refine h22.mload R.code (pc := 0x16c7) (nextAt_trie (by decide +kernel)) (by rw [paid]; decide)
+    (by omega) (by change 14 < 1024; decide) salt (show m.wordAt 0x260 = _ from saltWord) (c + 25) (by omega) fun _ h25 => ?_
+  refine h25.swap R.code (pc := 0x16c8) 0
+    (S' := [owner.toU256, salt, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 28) (by omega) fun _ h28 => ?_
+  refine h28.push R.code (pc := 0x16c9) [0x40] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 15 < 1024; decide) 0x40
+    (c + 31) rfl (by omega) fun _ h31 => ?_
+  refine h31.mload R.code (pc := 0x16cb) (nextAt_trie (by decide +kernel)) (by rw [paid]; decide)
+    (by omega) (by change 15 < 1024; decide) 0x300 (show m.wordAt 0x40 = _ from free) (c + 34) (by omega) fun _ h34 => ?_
+  refine h34.swap R.code (pc := 0x16cc) 1
+    (S' := [salt, owner.toU256, 0x300, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 37) (by omega) fun _ h37 => ?_
+  refine h37.push R.code (pc := 0x16cd) [0x26] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 16 < 1024; decide) 0x26
+    (c + 40) rfl (by omega) fun _ h40 => ?_
+  refine h40.dup R.code (pc := 0x16cf) 3 (v := 0x300) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 17 < 1024; decide) (c + 43) (by omega) fun _ h43 => ?_
+  refine h43.bin R.code (pc := 0x16d0) (op := .add) rfl (nextAt_trie (by decide +kernel)) (by omega)
+    (by change 16 < 1024; decide) 0x326 rfl (c + 46) (by omega) fun _ h46 => ?_
+  change Sh W _ [0x326, salt, owner.toU256, 0x300, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] m G (c + 46) at h46
+  refine h46.mstore R.code (pc := 0x16d1) (k := 12) (nextAt_trie (by decide +kernel))
+    (by rw [paid]; decide) (by omega) (c + 58) (by omega) fun _ h58 => ?_
+  refine h58.dup R.code (pc := 0x16d2) 9 (v := up) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) (c + 61) (by omega) fun _ h61 => ?_
+  refine h61.push R.code (pc := 0x16d3) [0x06] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 16 < 1024; decide) 0x6
+    (c + 64) rfl (by omega) fun _ h64 => ?_
+  refine h64.dup R.code (pc := 0x16d5) 3 (v := 0x300) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 17 < 1024; decide) (c + 67) (by omega) fun _ h67 => ?_
+  refine h67.bin R.code (pc := 0x16d6) (op := .add) rfl (nextAt_trie (by decide +kernel)) (by omega)
+    (by change 16 < 1024; decide) 0x306 rfl (c + 70) (by omega) fun _ h70 => ?_
+  change Sh W _ [0x306, up, owner.toU256, 0x300, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] m1 G (c + 70) at h70
+  refine h70.mstore R.code (pc := 0x16d7) (k := 3) (nextAt_trie (by decide +kernel))
+    (by rw [m1Size]; decide) (by omega) (c + 73) (by omega) fun _ h73 => ?_
+  refine h73.dup R.code (pc := 0x16d8) 11 (v := lo) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) (c + 76) (by omega) fun _ h76 => ?_
+  refine h76.push R.code (pc := 0x16d9) [0x03] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 16 < 1024; decide) 0x3
+    (c + 79) rfl (by omega) fun _ h79 => ?_
+  refine h79.dup R.code (pc := 0x16db) 3 (v := 0x300) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 17 < 1024; decide) (c + 82) (by omega) fun _ h82 => ?_
+  refine h82.bin R.code (pc := 0x16dc) (op := .add) rfl (nextAt_trie (by decide +kernel)) (by omega)
+    (by change 16 < 1024; decide) 0x303 rfl (c + 85) (by omega) fun _ h85 => ?_
+  change Sh W _ [0x303, lo, owner.toU256, 0x300, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] m2 G (c + 85) at h85
+  refine h85.mstore R.code (pc := 0x16dd) (k := 3) (nextAt_trie (by decide +kernel))
+    (by rw [m2Size]; decide) (by omega) (c + 88) (by omega) fun _ h88 => ?_
+  refine h88.dup R.code (pc := 0x16de) 1 (v := 0x300) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) (c + 91) (by omega) fun _ h91 => ?_
+  change Sh W _ [0x300, owner.toU256, 0x300, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] m3 G (c + 91) at h91
+  refine h91.mstore R.code (pc := 0x16df) (k := 3) (nextAt_trie (by decide +kernel))
+    (by rw [m3Size]; decide) (by omega) (c + 94) (by omega) fun _ h94 => ?_
+  refine h94.push0 R.code (pc := 0x16e0) (by decide) (nextAt_trie (by decide +kernel)) push0On
+    (by omega) (by change 14 < 1024; decide) (c + 96) (by omega) fun _ h96 => ?_
+  refine h96.push R.code (pc := 0x16e1) [0x3a] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 15 < 1024; decide) 0x3a
+    (c + 99) rfl (by omega) fun _ h99 => ?_
+  refine h99.push R.code (pc := 0x16e3) [0x0c] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 16 < 1024; decide) 0xc
+    (c + 102) rfl (by omega) fun _ h102 => ?_
+  refine h102.dup R.code (pc := 0x16e5) 3 (v := 0x300) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 17 < 1024; decide) (c + 105) (by omega) fun _ h105 => ?_
+  refine h105.bin R.code (pc := 0x16e6) (op := .add) rfl (nextAt_trie (by decide +kernel)) (by omega)
+    (by change 16 < 1024; decide) 0x30c rfl (c + 108) (by omega) fun _ h108 => ?_
+  change Sh W _ [0x30c, 0x3a, 0, 0x300, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] packedMemory G (c + 108) at h108
+  refine h108.keccak R.code (pc := 0x16e7) (k := 42) (nextAt_trie (by decide +kernel))
+    (by rw [packedSize]; decide) (by decide) (by omega) (by change 15 < 1024; decide) key keyHash
+    (c + 150) (by omega) fun _ h150 => ?_
+  exact k _ h150
+
+private theorem positionSlot_walk {s : Frame.State} {m : Memory} {G c : Nat}
+    {up d pid tp off len in0 lo in1 key base : U256} (R : Req ctx)
+    (h150 : Sh W s [key, 0, 0x300, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda]
+      m G (c + 150))
+    (packedSize : m.size = 864) (baseWordAtEntry : m.wordAt 0x80 = base) (gas : c + 2365 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
+      let slot := keccakTwoWords key (base + 6)
+      Sh W t [(sget W ctx slot), mask128W, up, d, 0, 0x140, pid, tp, off, len, slot, in0, lo, 0xa0,
+        in1, 0x5a6bcfda] (positionLoadMemory m key base) G' (c + 2365) → Reach ⟨0x1719, ctx, t⟩ P) :
+    Reach ⟨0x16e8, ctx, s⟩ P := by
+  have push0On := (forks_opcodes _ R.fork).1
+  let packedMemory := m
+  let m5 := m.write 0x340 (0 : U256).toBytes
+  let m6 := m5.write 0x320 (0 : U256).toBytes
+  let m7 := m6.write 0x300 (0 : U256).toBytes
+  let m8 := m7.write 0 key.toBytes
+  let finalMemory := positionLoadMemory m key base
+  let slot := keccakTwoWords key (base + 6)
+  have m5Size : m5.size = 864 := (size_mstore packedSize (by decide) 0x340 0).trans (by decide)
+  have m6Size : m6.size = 864 := (size_mstore m5Size (by decide) 0x320 0).trans (by decide)
+  have m7Size : m7.size = 864 := (size_mstore m6Size (by decide) 0x300 0).trans (by decide)
+  have m8Size : m8.size = 864 := (size_mstore m7Size (by decide) 0 key).trans (by decide)
+  have finalSize : finalMemory.size = 864 := (size_mstore m8Size (by decide) 32 (base + 6)).trans (by decide)
+  have baseWord : m8.wordAt 0x80 = base := by
+    dsimp only [m8, m7, m6, m5]
+    iterate 4 rw [wordAt_mstore_ne _ 0x80 _ _ (by decide)]
+    exact baseWordAtEntry
+  have slotHash : keccakBytes (Array.sliceD finalMemory.data 0 64 0) = slot :=
+    scratch_hash finalMemory key (base + 6)
+      ((wordAt_mstore_ne m8 0 32 (base + 6) (by decide)).trans (wordAt_mstore m7 0 key))
+      (wordAt_mstore m8 32 (base + 6))
+  refine h150.swap R.code (pc := 0x16e8) 1
+    (S' := [0x300, 0, key, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 153) (by omega) fun _ h153 => ?_
+  refine h153.dup R.code (pc := 0x16e9) 1 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 16 < 1024; decide) (c + 156) (by omega) fun _ h156 => ?_
+  refine h156.push R.code (pc := 0x16ea) [0x40] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 17 < 1024; decide) 0x40
+    (c + 159) rfl (by omega) fun _ h159 => ?_
+  refine h159.dup R.code (pc := 0x16ec) 2 (v := 0x300) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 18 < 1024; decide) (c + 162) (by omega) fun _ h162 => ?_
+  refine h162.bin R.code (pc := 0x16ed) (op := .add) rfl (nextAt_trie (by decide +kernel)) (by omega)
+    (by change 17 < 1024; decide) 0x340 rfl (c + 165) (by omega) fun _ h165 => ?_
+  change Sh W _ [0x340, 0, 0x300, 0, key, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] packedMemory G (c + 165) at h165
+  refine h165.mstore R.code (pc := 0x16ee) (k := 3) (nextAt_trie (by decide +kernel))
+    (by rw [packedSize]; decide) (by omega) (c + 168) (by omega) fun _ h168 => ?_
+  refine h168.dup R.code (pc := 0x16ef) 1 (v := 0) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 16 < 1024; decide) (c + 171) (by omega) fun _ h171 => ?_
+  refine h171.push R.code (pc := 0x16f0) [0x20] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 17 < 1024; decide) 0x20
+    (c + 174) rfl (by omega) fun _ h174 => ?_
+  refine h174.dup R.code (pc := 0x16f2) 2 (v := 0x300) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 18 < 1024; decide) (c + 177) (by omega) fun _ h177 => ?_
+  refine h177.bin R.code (pc := 0x16f3) (op := .add) rfl (nextAt_trie (by decide +kernel)) (by omega)
+    (by change 17 < 1024; decide) 0x320 rfl (c + 180) (by omega) fun _ h180 => ?_
+  change Sh W _ [0x320, 0, 0x300, 0, key, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] m5 G (c + 180) at h180
+  refine h180.mstore R.code (pc := 0x16f4) (k := 3) (nextAt_trie (by decide +kernel))
+    (by rw [m5Size]; decide) (by omega) (c + 183) (by omega) fun _ h183 => ?_
+  change Sh W _ [0x300, 0, key, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] m6 G (c + 183) at h183
+  refine h183.mstore R.code (pc := 0x16f5) (k := 3) (nextAt_trie (by decide +kernel))
+    (by rw [m6Size]; decide) (by omega) (c + 186) (by omega) fun _ h186 => ?_
+  refine h186.push0 R.code (pc := 0x16f6) (by decide) (nextAt_trie (by decide +kernel)) push0On
+    (by omega) (by change 14 < 1024; decide) (c + 188) (by omega) fun _ h188 => ?_
+  change Sh W _ [0, key, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] m7 G (c + 188) at h188
+  refine h188.mstore R.code (pc := 0x16f7) (k := 3) (nextAt_trie (by decide +kernel))
+    (by rw [m7Size]; decide) (by omega) (c + 191) (by omega) fun _ h191 => ?_
+  refine h191.push R.code (pc := 0x16f8) [0x06] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 13 < 1024; decide) 0x6
+    (c + 194) rfl (by omega) fun _ h194 => ?_
+  refine h194.push R.code (pc := 0x16fa) [0x80] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 14 < 1024; decide) 0x80
+    (c + 197) rfl (by omega) fun _ h197 => ?_
+  change Sh W _ [0x80, 0x6, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] m8 G (c + 197) at h197
+  refine h197.mload R.code (pc := 0x16fc) (nextAt_trie (by decide +kernel)) (by rw [m8Size]; decide)
+    (by omega) (by change 14 < 1024; decide) base (show m8.wordAt 0x80 = _ from baseWord) (c + 200) (by omega) fun _ h200 => ?_
+  refine h200.bin R.code (pc := 0x16fd) (op := .add) rfl (nextAt_trie (by decide +kernel)) (by omega)
+    (by change 13 < 1024; decide) (base + 6) rfl (c + 203) (by omega) fun _ h203 => ?_
+  refine h203.push R.code (pc := 0x16fe) [0x20] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 14 < 1024; decide) 0x20
+    (c + 206) rfl (by omega) fun _ h206 => ?_
+  change Sh W _ [0x20, (base + 6), d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] m8 G (c + 206) at h206
+  refine h206.mstore R.code (pc := 0x1700) (k := 3) (nextAt_trie (by decide +kernel))
+    (by rw [m8Size]; decide) (by omega) (c + 209) (by omega) fun _ h209 => ?_
+  refine h209.push R.code (pc := 0x1701) [0x40] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 13 < 1024; decide) 0x40
+    (c + 212) rfl (by omega) fun _ h212 => ?_
+  refine h212.push0 R.code (pc := 0x1703) (by decide) (nextAt_trie (by decide +kernel)) push0On
+    (by omega) (by change 14 < 1024; decide) (c + 214) (by omega) fun _ h214 => ?_
+  change Sh W _ [0, 0x40, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] finalMemory G (c + 214) at h214
+  refine h214.keccak R.code (pc := 0x1704) (k := 42) (nextAt_trie (by decide +kernel))
+    (by rw [finalSize]; decide) (by decide) (by omega) (by change 13 < 1024; decide) slot slotHash
+    (c + 256) (by omega) fun _ h256 => ?_
+  refine h256.swap R.code (pc := 0x1705) 7
+    (S' := [up, d, 0, 0x140, pid, tp, off, len, slot, in0, lo, 0xa0, in1, 0x5a6bcfda]) rfl
+    (nextAt_trie (by decide +kernel)) (by omega) (c + 259) (by omega) fun _ h259 => ?_
+  refine h259.push R.code (pc := 0x1706) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change 14 < 1024; decide) mask128W
+    (c + 262) rfl (by omega) fun _ h262 => ?_
+  refine h262.dup R.code (pc := 0x1717) 9 (v := slot) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change 15 < 1024; decide) (c + 265) (by omega) fun _ h265 => ?_
+  exact h265.sload R.code (pc := 0x1718) (nextAt_trie (by decide +kernel)) R.fork (by omega)
+    (by change 15 < 1024; decide) (c + 2365) (by omega) k
+
+/-- The deployed bytecode packs and hashes the position key, hashes the position mapping slot,
+and loads its liquidity word. The gas bound charges the storage read at the cold rate. -/
+theorem positionLoad_walk {s : Frame.State} {m : Memory} {G c : Nat}
+    {up d pid tp off len in0 lo in1 base salt : U256} {owner : Address} (R : Req ctx)
+    (h : Sh W s [0x1c0, d, 0, 0x140, pid, tp, off, len, up, in0, lo, 0xa0, in1, 0x5a6bcfda] m G c)
+    (paid : m.size = 768) (free : m.wordAt 0x40 = 0x300) (ownerWord : m.wordAt 0x1c0 = owner.toU256)
+    (saltWord : m.wordAt 0x260 = salt) (baseWord : m.wordAt 0x80 = base) (gas : c + 2365 ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
+      let slot := positionSlot base owner lo up salt
+      Sh W t [(sget W ctx slot), mask128W, up, d, 0, 0x140, pid, tp, off, len, slot, in0, lo, 0xa0,
+        in1, 0x5a6bcfda] (positionLoadMemory (positionKeyMemory m owner lo up salt)
+          (positionKey owner lo up salt) base) G' (c + 2365) → Reach ⟨0x1719, ctx, t⟩ P) :
+    Reach ⟨0x16aa, ctx, s⟩ P := by
+  have m1 := (size_mstore paid (by decide) 0x326 salt).trans
+    (by decide : memorySizeAfterAccess 768 0x326 32 = 864)
+  have m2 := (size_mstore m1 (by decide) 0x306 up).trans
+    (by decide : memorySizeAfterAccess 864 0x306 32 = 864)
+  have m3 := (size_mstore m2 (by decide) 0x303 lo).trans
+    (by decide : memorySizeAfterAccess 864 0x303 32 = 864)
+  have packedSize : (positionKeyMemory m owner lo up salt).size = 864 :=
+    (size_mstore m3 (by decide) 0x300 owner.toU256).trans (by decide)
+  have packedBase : (positionKeyMemory m owner lo up salt).wordAt 0x80 = base := by
+    unfold positionKeyMemory
+    iterate 4 rw [wordAt_mstore_ne _ 0x80 _ _ (by decide)]
+    exact baseWord
+  refine positionKey_walk R h paid free ownerWord saltWord (by omega) fun _ hk => ?_
+  exact positionSlot_walk R hk packedSize packedBase gas k
+
+end Blanc.Lift.UniswapV4.PoolManager.GasModify
