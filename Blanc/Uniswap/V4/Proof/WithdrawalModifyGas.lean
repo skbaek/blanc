@@ -2244,12 +2244,12 @@ theorem Lp.withdrawal_zero_notified_finishesCounted {ctx : CallContext} {s : Fra
   have resumedGas :
       7962 + max (inv64 gs) (gs + 559 + 650 + PositionManager.GasCallback.takePairBodyGas g0 g1) ≤
       child.checkpoint.gasLeft + (G' - charge) := by
-    dsimp only [child] at childSumLo ⊢
+    change _ ≤ child.checkpoint.gasLeft + child.message.gas at childSumLo
     change child.message.gas ≤ G' at lowerGas
     change charge ≤ 75573 at chargeBound
     omega
   have resumedWidth : child.checkpoint.gasLeft + (G' - charge) + 4500 < 2 ^ 256 := by
-    dsimp only [child] at childSumHi ⊢
+    change child.checkpoint.gasLeft + child.message.gas ≤ _ at childSumHi
     change G' ≤ child.message.gas + 66200 at upperGas
     omega
   obtain ⟨out, ⟨tail⟩, countZero⟩ :=

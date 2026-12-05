@@ -425,6 +425,16 @@ theorem callback_unnotifiedToTakePair {r : Frame.Running} {v : Vals}
   exact ⟨q, followSettledCall spawn entered run settled restart path, atDecode, sameContext,
     memoryPaid, wordAt_mstore _ _ _, ready⟩
 
+private theorem sub_budget_le {g a c : Nat} (h1 : g - 5362 ≤ a) (h2 : c ≤ 2600) :
+    g - 7962 ≤ a - c := by
+  have h0 : g - 7962 = g - 5362 - 2600 := (Nat.sub_sub g 5362 2600).symm
+  rw [h0]
+  exact Nat.le_trans (Nat.sub_le_sub_left h2 (g - 5362)) (Nat.sub_le_sub_right h1 c)
+
+private theorem sub_total_le {a b c e : Nat} (h1 : a ≤ b - c) (h2 : e ≤ b - c) :
+    a ≤ b - (e + c) + e := by
+  omega
+
 /-- The notified first action follows both actual successful child runs to the
 second-action entry. The subscriber's settled result provides the world and
 gas at that boundary, and its zero-sized output window preserves caller memory.
@@ -502,15 +512,15 @@ theorem callback_notifiedToTakePair {r : Frame.Running} {v : Vals}
   have actualSpawn : step ⟨0x3361, r.context, state⟩ = .ok (.spawn child ⟨.call 0 0, false⟩ 0x3362) :=
     notifySpawn
   obtain ⟨path⟩ := followSettledCall spawn entered run settled restart notifyPath
+  have hBudget : G - 7962 ≤ available - charge := sub_budget_le budgetLow charged
   have subGasFloor : except64th (G - 7962) ≤ child.message.gas :=
-    except64th_mono (by omega)
+    except64th_mono hBudget
   have subTotal : G - 7962 ≤ child.checkpoint.gasLeft + child.message.gas := by
     change G - 7962 ≤
       state.machine.gasLeft - (except64th (available - charge) + charge) +
         except64th (available - charge)
     rw [left]
-    unfold except64th
-    omega
+    exact sub_total_le hBudget (Nat.sub_le _ _)
   have subDepth : child.message.context.depthLeft = r.context.depthLeft - 1 := rfl
   have subStatic : child.message.context.isStatic = false := by
     change (false || r.context.isStatic) = false
@@ -2597,8 +2607,10 @@ private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.S
       change grant - (if recipientTag currency = 0 then 35628 else 4073) - spend ≤
         out.machine.gasLeft at outGas
       by_cases h0 : recipientTag currency = 0
-      · rw [ite_eq_left h0] at outGas; omega
-      · rw [ite_eq_right h0] at outGas; omega
+      · rw [ite_eq_left h0] at outGas
+        exact outGas
+      · rw [ite_eq_right h0] at outGas
+        exact Nat.le_trans (Nat.sub_le_sub_right (Nat.sub_le_sub_left (by decide : 4073 ≤ 35628) grant) spend) outGas
     have ckptEq : child.checkpoint.gasLeft = available - grant := by
       rw [reserve]
       dsimp only [grant, except64th]
@@ -3727,6 +3739,7 @@ theorem callback_zeroModify_finishCountZero {r : Frame.Running} {v : Vals}
     ⟨q, trace, atTake, sameContext, ready⟩
   have grantLower : child.message.gas ≤ G' := lower
   have grantUpper : G' ≤ child.message.gas + 66200 := upper
+  have chargeLe : charge ≤ 75573 := chargeBound
   have resumedGas : 841 + 650 + takePairBodyGas g0 g1 ≤ G := by
     dsimp only [G]
     omega
@@ -3945,6 +3958,7 @@ theorem callback_negativeModify_notifiedFinishCountZero
   obtain ⟨bytes, upperWordFits, lowerWordFits, packedEq⟩ :=
     modifyReply_twoWordChecks delta fees packed upperFits lowerFits
       (show packed = U256.or (upper <<< (128 : Nat)) (U256.and laneMask lower) from rfl)
+  dsimp only [child] at gas width
   obtain ⟨q, path, atTake, sameContext, returned, m, G, subscriberKept,
       size, free, remaining, fits, ready⟩ :=
     callback_notifiedToTakePair (r := r) (v := v) (before := before) (after := after)
@@ -3973,7 +3987,7 @@ theorem callback_negativeModify_notifiedFinishCountZero
   exact takePair_finishFromPrefix_countZero
     (managerCtx := managerCtx) (key0 := key0) (key1 := key1) (credit0 := credit0) (credit1 := credit1)
     (p := 0x320) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1)
-    R reached notStatic (by omega) size free (Or.inr rfl) remaining fits
+    R reached notStatic (by omega) size free (Or.inr rfl) (by omega) fits
     rfl rfl rfl keys firstKey secondKey
     (same0.trans observed0) (same1.trans observed1) (sameCount.trans observedCount)
     stage0 skip0 transfer0 transfer1
