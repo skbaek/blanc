@@ -1,6 +1,5 @@
 import Blanc.Uniswap.V4.Withdrawal
 import Blanc.Uniswap.V4.Review.SolvencyByRulesProposed
-import Blanc.Uniswap.V4.Review.Edited.Eligible
 
 /-!
 # Uniswap v4 withdrawal by a liquidity provider: restated (a draft for the user's review)
@@ -30,8 +29,10 @@ same of a transaction that carries the request.
 * **The position manager's code is taken at a block's end** (`PosmPlacedAtBlockEnd`), shown by an
   account proof as the manager's freshness is, instead of being read at the moment
   (`Lp.Eligible.placed`, the old fallback). That it is still there at the moment is a fact to
-  prove. `Eligible` is the old `Lp.Eligible` without `placed` (an edited copy,
-  `Edited/Eligible.lean`).
+  prove.
+* **Each item of the statement is on its own line, with a comment** saying what it is and, for a
+  premise that could fail, how it is met in practice. The other fields of `Lp.Eligible` are listed
+  as premises of their own, and the conclusion is listed conjunct by conjunct.
 * **The token premise is the rules** (`ObeysRules`, approved with `v4_solvent_by_rules_headline`),
   not the token's honesty over the history. The rules are checked against a token's code, which is
   also how the statement will be applied to a real token. They are asked over the history after
@@ -46,8 +47,10 @@ same of a transaction that carries the request.
   two contracts. The payments are the calls the manager's takes made; the removal is the position
   manager's call of `modifyLiquidity`. What a failed call's code did is not in the call view, so
   every call listed inside a run that succeeded stands.
-* **One outcome** (`Withdrawn`): the earlier draft's `Lp.Paid` and its liquidity at the return,
-  together; the weaker lemma targets are left out.
+* **One conclusion**: the earlier draft's `Lp.Paid` and its liquidity at the return, together; the
+  weaker lemma targets are left out. Two conjuncts of the old `Lp.Removed` are dropped: that the
+  removal succeeded (the run would not return otherwise) and the liquidity just after it (the
+  liquidity when the call returns is what the provider is left with).
 
 ## What is kept
 
@@ -171,25 +174,6 @@ def Pays (R : Fin 2 → RuleBook) (w : World) (t : U256) (x : Nat) (r : Address)
   if Lp.currency w t i = 0 then PaysEther c r (Lp.owed w t x i)
   else PaysToken (R i) c r (Lp.owed w t x i)
 
-/-- **The removal left the position as it should**: there is exactly one removal; at the world
-it hands back, the recorded liquidity is lower by exactly `x`, and, if liquidity remains, the fee
-snapshot on each side is the growth inside the range there (the fees are counted afresh). -/
-def Removed (run : Item) (w : World) (t : U256) (x : Nat) : Prop :=
-  let p := Lp.position w t
-  ∃ c, removalsIn run = [c] ∧ succeeded c.call.result = true ∧
-    positionLiquidity c.after p = Lp.liquidity w t - x ∧
-    (x < Lp.liquidity w t → ∀ i, positionLast c.after p i = feeGrowthInsideAt c.after p.key i p.lo p.hi)
-
-/-- **The withdrawal is made**: the call returns, with the manager locked again and no request in
-progress; the recipient is paid, once for each side owed something and in order, exactly what the
-token is owed there; the removal left the position as it should; and when the call returns the
-token's liquidity is lower by exactly `x`. -/
-def Withdrawn (R : Fin 2 → RuleBook) (w : World) (t : U256) (x : Nat) (r : Address) (root : Root) :
-    Prop :=
-  ∃ w', Lp.returned? root = some w' ∧ Locked w' ∧ Lp.NoRequest w' ∧
-    List.Forall₂ (Pays R w t x r) (Lp.owedSides w t x) (paymentsIn (rootDid root)) ∧
-    Removed (rootDid root) w t x ∧ Lp.liquidity w' t = Lp.liquidity w t - x
-
 /-! ## 4. What is asked of outside code -/
 
 /-- **A paying call on side `i`**: a call made by a take of side `i`'s currency, to code other
@@ -287,96 +271,275 @@ def PosmPlacedAtBlockEnd (hist : History) (j : Nat) : Prop :=
 /-- **Uniswap v4: a liquidity provider can withdraw** (the call form). In every history under the
 manager's forks, at the end of whose block `k` the manager is fresh and at the end of whose block
 `j` the position manager is in place, at every world `w` observed in a block `n` after both at
-which the manager is locked and no request is in progress: for every position token, account on
-its holder's side, amount from nothing up to the token's liquidity and admitted recipient that are
-eligible at `w`; for every rule book of each currency that is a token; for every gas and depth the
-outside code is to be given; and for every call that sends the withdrawal request for them from
-that account in `w` with at least the stated gas and depth: the call enters code, and if the tokens
-obey the rules over the history and over the call, the hashes are apart, and the outside code the
-call reaches answers as asked, then the withdrawal is made.
+which neither contract is in the middle of a session: for every position token, sender on its
+holder's side, amount up to the token's liquidity and recipient that meet the premises below; for
+every rule book of each currency that is a token; for every gas and depth the outside code is to be
+given; and for every call that sends the withdrawal request for them from that sender in `w` with
+at least the stated gas and depth: the call enters code, and if the tokens obey the rules over the
+call, the hashes are apart, and the outside code the call reaches answers as asked, then the call
+returns, the recipient is paid exactly what the token is owed, and the token's liquidity is lower by
+exactly the amount.
 
-How each premise is accepted:
+Each item is on its own line, with a comment above it saying what it is and, for a premise that
+could fail, how it is met in practice.
 
-* `UnderManagerForks hist`, `FreshAtBlockEnd hist k`, `PosmPlacedAtBlockEnd hist j`: anyone can
-  check them (the last two by an account proof each).
-* `ObservedIn hist n w`, `Locked w`, `Lp.NoRequest w`: where the call is sent.
-* `Eligible`: its fields `side`, `part` and `admits` the provider makes true, by the account it
-  sends from, the amount and the recipient it picks; `holds`, `quiet`, `sub`, `cur` and `fits`
-  anyone can check, from the two contracts' storage at the moment and the pool's key.
-* `ObeysRules`, `RulesOver`: anyone can check them, against the token's code.
-* The ether premise and `WithdrawalSlotsApart`: virtually certain.
-* `Lp.Sends`, the gas and the depth: the sender makes them true by sending the call so.
-* `OutsideCooperates`: the provider makes it true, or checks it: it asks only of code the provider
-  picks or can read (the recipient, the subscriber the holder set, the token's `transfer`), and
-  only when the call gives that code the stated gas and depth.
-
-**Statement only**: `G` is a parameter until the walk delivers the gas figure. -/
+**Statement only**: `G` is a parameter until the walk of the position manager delivers the gas
+figure. -/
 def v4_withdraws_headline (G : Lp.GasFigure) : Prop :=
-  ∀ (hist : History), UnderManagerForks hist → ∀ (k j n : Nat) (w : World),
-    FreshAtBlockEnd hist k → PosmPlacedAtBlockEnd hist j → k < n → j < n →
-    ObservedIn hist n w → Locked w → Lp.NoRequest w →
-    ∀ (t : U256) (a r : Address) (x : Nat), Eligible w t a x r →
-    ∀ (R : Fin 2 → RuleBook), (∀ i, Lp.currency w t i ≠ 0 → (R i).token.addr = Lp.currency w t i) →
+  -- The history: blocks as Jaune runs them.
+  ∀ (hist : History),
+    -- Every block of the history ran under one of the forks the manager has run under since it
+    -- was deployed: Cancun, Prague, Osaka, BPO1, BPO2.
+    -- How it is met: by reading; a block's fork follows from its timestamp. (A history that runs
+    -- into a later fork is outside the statement until the list grows.)
+    UnderManagerForks hist →
+  ∀ (k j n : Nat) (w : World),
+    -- At the end of block `k` the manager is fresh: its code is the certified runtime, and every
+    -- storage slot but its owner's is zero.
+    -- How it is met: once, by an account proof (`eth_getProof`) for the manager at the end of the
+    -- block it was deployed in, checked against the state root in that block's header. Done for
+    -- block 21,688,329 (Plans `evidence/blanc-uniswap-line-v1/account-proof-20261203/`).
+    FreshAtBlockEnd hist k →
+    -- At the end of block `j` the position manager's code is the certified runtime.
+    -- How it is met: once, by an account proof of its code hash, the same way. Done for block
+    -- 21,689,089 (same evidence).
+    PosmPlacedAtBlockEnd hist j →
+    -- The moment is in a block after both.
+    k < n →
+    j < n →
+    -- `w` is a world observed in block `n`: the world at its end, or the world a call of the block
+    -- that ran code and succeeded started in. The withdrawal call is sent in `w`.
+    ObservedIn hist n w →
+    -- At `w` the manager is locked: no session of the manager is in progress.
+    -- How it is met: it holds at every block's end and at the start of every transaction, since
+    -- the lock is in transient storage, which is cleared after every transaction.
+    Locked w →
+    -- At `w` no request of the position manager is in progress.
+    -- How it is met: as the lock, for the same reason.
+    Lp.NoRequest w →
+  ∀ (t : U256) (a r : Address) (x : Nat),
+    -- The sender `a` is on the holder's side of token `t`: the token exists, and `a` is not zero
+    -- and is its holder, the address approved for it, or an operator of the holder.
+    -- How it is met: by the provider's action: send from the holder's account, or from an account
+    -- the holder approved (`ownerOf`, `getApproved`, `isApprovedForAll` show which).
+    Lp.OnHolderSide w a t →
+    -- The token's position holds liquidity.
+    -- How it is met: by reading (`getPositionLiquidity(t)` on the position manager).
+    0 < Lp.liquidity w t →
+    -- The amount `x` is at most the token's liquidity.
+    -- How it is met: by the provider's choice of `x`.
+    x ≤ Lp.liquidity w t →
+    -- The recipient `r` is neither contract, nor `1` or `2` (which the position manager reads as
+    -- "the caller" and "the position manager itself").
+    -- How it is met: by the provider's choice of `r`.
+    Lp.Admits r →
+    -- The pool's hook has no callback at removal time: bits 8 and 9 of the hook's address are
+    -- clear. (A hook with such a callback can refuse a removal, so its pools are left out.)
+    -- How it is met: by reading the pool's key, which is fixed when the pool is created.
+    Lp.NoRemovalHook (Lp.poolKey w t) →
+    -- Neither currency of the pool is one of the two contracts.
+    -- How it is met: by reading the pool's key.
+    (∀ i, Lp.currency w t i ≠ manager ∧ Lp.currency w t i ≠ Posm.addr) →
+    -- If the token has a subscriber, the position manager can call it: it is neither contract,
+    -- and it has code.
+    -- How it is met: by reading (`subscriber(t)`, and the code at that address). The holder can
+    -- also unsubscribe before withdrawing.
+    (Lp.hasSubscriber w t = true → Lp.SubscriberCallable w t) →
+    -- What the token is owed on each side for `x` (the principal for removing `x` at the pool's
+    -- current price, rounded down, plus all its fees owed) fits the manager's signed 128-bit
+    -- amounts.
+    -- How it is met: by reading, or by this argument: by the solvency headlines the manager holds
+    -- at least what it owes the token, so this holds whenever the manager holds less than `2^127`
+    -- of the currency: for ether always (about `2^87` wei exist), and for a token whenever its
+    -- supply is below `2^127` base units.
+    (∀ i, Lp.owed w t x i < 2 ^ 127) →
+  ∀ (R : Fin 2 → RuleBook),
+    -- For each currency that is a token, `R i` is a rule book for it: the token, and how its
+    -- allowances are read.
+    (∀ i, Lp.currency w t i ≠ 0 → (R i).token.addr = Lp.currency w t i) →
+    -- Each token obeys the rules over the history: none of the manager's allowances is set at the
+    -- end of block `k`, and each later block up to `n` keeps rules 2 to 7 (the manager's balance
+    -- falls only through its own use, its transfers move at most their amounts, its balance
+    -- queries answer truly, ...).
+    -- How it is met: once per token, by a proof about the token's bytecode that every execution of
+    -- it keeps the rules, and that its allowances start at zero and are raised only by an approval
+    -- the owner sends (the manager sent none by the end of block `k`).
     (∀ i, Lp.currency w t i ≠ 0 → ObeysRules (R i) hist k n) →
+    -- If a currency is ether: in each block from `k + 1` on, the ether in existence plus the
+    -- withdrawals the block pays is below `2^256`.
+    -- How it is met: virtually certain. About `2^87` wei exist; reaching `2^256` would take more
+    -- than `2^160` times all the ether there is.
     ((∃ i, Lp.currency w t i = 0) → EtherFitsFrom hist (k + 1)) →
-    ∀ (g d : Fin 2 → Nat) (gs ds : Nat) (f : Frame),
-      Lp.Sends f a (Lp.withdrawal w t x r) w →
-      G f.message.context.block.fork (Lp.hasSubscriber w t) g gs ≤ f.message.gas →
-      Lp.withdrawDepth d ds ≤ f.message.context.depthLeft →
-      ∃ root, Lp.root f = some root ∧
-        (∀ i, Lp.currency w t i ≠ 0 → RulesOver (R i) w [rootDid root] (settledWorld root)) →
-        WithdrawalSlotsApart hist w t a [rootDid root] →
-        OutsideCooperates R w t r g d gs ds (rootDid root) →
-        Withdrawn R w t x r root
+  -- The gas and depth the provider undertakes to give outside code: `g i` and `d i` to the paying
+  -- call on side `i`, `gs` and `ds` to the subscriber's notice.
+  ∀ (g d : Fin 2 → Nat) (gs ds : Nat) (f : Frame),
+    -- `f` sends the withdrawal request for `t`, `x` and `r` from `a` in `w`: a plain call to the
+    -- position manager running its code, with the request as its data, no value, not static, under
+    -- one of the manager's forks.
+    -- How it is met: by the provider's action: the request is fixed by `t`, `x` and `r`
+    -- (`modifyLiquidities` with a decrease of `x` and a take of the pair to `r`).
+    Lp.Sends f a (Lp.withdrawal w t x r) w →
+    -- The call carries at least the gas figure.
+    -- How it is met: by the provider's action, setting the gas.
+    G f.message.context.block.fork (Lp.hasSubscriber w t) g gs ≤ f.message.gas →
+    -- The call has at least the stated depth left.
+    -- How it is met: a transaction's call has 1024 frames of depth, which is enough whenever each
+    -- `d i` is at most 1020 and `ds` at most 1021.
+    Lp.withdrawDepth d ds ≤ f.message.context.depthLeft →
+  -- The call enters code; its run is `root`.
+  ∃ root, Lp.root f = some root ∧
+    -- Each token obeys rules 2 to 7 over the call too.
+    -- How it is met: by the same proof about the token's bytecode.
+    (∀ i, Lp.currency w t i ≠ 0 → RulesOver (R i) w [rootDid root] (settledWorld root)) →
+    -- For each of the two contracts, what it hashed in the history and in the call, the storage
+    -- words the withdrawal reads, and its constants are more than 8 slots apart, clear of its
+    -- plain slots, and clear of the top of the slot space.
+    -- How it is met: virtually certain. It fails only if two of the contracts' hashes land within
+    -- 8 of each other. Taking Keccak-256 as random, with even `2^60` hashes (far more than were
+    -- ever computed) the chance is below `2^-132`; making it happen on purpose is a near-collision
+    -- of Keccak-256, about `2^126` hash computations.
+    WithdrawalSlotsApart hist w t a [rootDid root] →
+    -- The outside code the call reaches answers as asked, when it is given the stated gas and
+    -- depth: each paying call (the token's `transfer` to `r`, or the ether sent to `r`) succeeds
+    -- within `g i` when the manager holds enough, for a token with a reply the manager accepts
+    -- and crediting `r` exactly the amount, and leaves the manager's books as it found them; and
+    -- the subscriber's notice, if any, returns within `gs` and leaves the manager's books as it
+    -- found them.
+    -- How it is met: for a token, from its code (a plain ERC-20 `transfer` does this; a token that
+    -- takes a fee on transfer does not, and is outside the statement); for ether, by the
+    -- provider's choice of recipient (an account without code always accepts; a contract must
+    -- accept within `g i`); for the subscriber, by the holder, who set it and can unsubscribe.
+    OutsideCooperates R w t r g d gs ds (rootDid root) →
+  -- The token's position.
+  let p := Lp.position w t
+  ∃ (w' : World) (removal : CallMade),
+    -- 1. The call returns successfully, to the world `w'`.
+    Lp.returned? root = some w' ∧
+    -- 2. The manager is locked again.
+    Locked w' ∧
+    -- 3. No request of the position manager is in progress.
+    Lp.NoRequest w' ∧
+    -- 4. The recipient is paid exactly what the token is owed for `x`, once on each side on which
+    --    something is owed, side 0 first: in ether by a call carrying the value; in a token by a
+    --    `transfer` that succeeded with a reply the manager accepts and across which the
+    --    recipient's balance rose by exactly the amount.
+    List.Forall₂ (Pays R w t x r) (Lp.owedSides w t x) (paymentsIn (rootDid root)) ∧
+    -- 5. The position manager called the manager's `modifyLiquidity` exactly once.
+    removalsIn (rootDid root) = [removal] ∧
+    -- 6. If liquidity remains, that call left the position's fee snapshot at the growth inside its
+    --    range on each side: the fees owed to it count afresh from there (those before were paid
+    --    in 4).
+    (x < Lp.liquidity w t →
+      ∀ i, positionLast removal.after p i = feeGrowthInsideAt removal.after p.key i p.lo p.hi) ∧
+    -- 7. When the call returns, the token's liquidity is lower by exactly `x`.
+    Lp.liquidity w' t = Lp.liquidity w t - x
 
 /-- **What a block in progress has done so far**: the top-level calls of its pre-execution calls
 and its earlier transactions, in order. -/
 def didSoFar {hist : History} (h : Lp.Ahead hist) : List Item :=
   (h.pre.roots ++ h.txs.roots).map rootDid
 
-/-- **Uniswap v4: a liquidity provider can withdraw** (the transaction form). In every history
-under the manager's forks, at the end of whose block `k` the manager is fresh and at the end of
-whose block `j` the position manager is in place, and every block in progress on it: for every
-position token, account, amount and recipient eligible where the next transaction starts, and every
-fee-market transaction from that account carrying the withdrawal request that the block admits,
-with gas enough after its intrinsic cost: the transaction is prepared and its top-level call enters
-code; and if the tokens obey the rules over the history, the block so far and the transaction, the
-hashes are apart, and the outside code it reaches answers as asked, then the transaction runs and
-the withdrawal is made. Neither lock is asked about: both are clear when a transaction starts.
+/-- **Uniswap v4: a liquidity provider can withdraw** (the transaction form). The call form's
+claim, for a transaction: in every history under the manager's forks, at the end of whose block `k`
+the manager is fresh and at the end of whose block `j` the position manager is in place, and every
+block in progress on it, for every token, sender, amount and recipient that meet the premises where
+the next transaction starts, and every fee-market transaction from that sender carrying the
+withdrawal request that the block admits, with gas enough after its intrinsic cost: the transaction
+is prepared and its top-level call enters code; and if the tokens obey the rules over the block so
+far and the transaction, the hashes are apart, and the outside code it reaches answers as asked,
+then the transaction runs and the withdrawal is made. Neither lock is asked about: both are clear
+when a transaction starts.
 
-The premises are accepted as in the call form; the transaction's sender, data, fee type and gas
-the provider makes true by sending it so.
+Items that are also in the call form are met as there.
 
 **Statement only**: as the call form. -/
 def v4_withdraws_tx_headline (G : Lp.GasFigure) : Prop :=
-  ∀ (hist : History), UnderManagerForks hist → ∀ (k j : Nat),
-    FreshAtBlockEnd hist k → PosmPlacedAtBlockEnd hist j →
-    ∀ (h : Lp.Ahead hist) (t : U256) (a r : Address) (x : Nat),
-      Eligible (stateWorld h.state) t a x r →
-    ∀ (R : Fin 2 → RuleBook),
-      (∀ i, Lp.currency (stateWorld h.state) t i ≠ 0 →
-        (R i).token.addr = Lp.currency (stateWorld h.state) t i) →
-      (∀ i, Lp.currency (stateWorld h.state) t i ≠ 0 →
-        ObeysRules (R i) hist k (hist.runs.length - 1) ∧
-          RulesOver (R i) (stateWorld hist.now.state) (didSoFar h) (stateWorld h.state)) →
-      ((∃ i, Lp.currency (stateWorld h.state) t i = 0) →
-        EtherFitsFrom hist (k + 1) ∧ totalEther hist.now.state < 2 ^ 256) →
-    ∀ (g d : Fin 2 → Nat) (gs ds : Nat) (tx : Jaune.Transaction) (adm : Transaction.Admitted),
-      Transaction.admit h.block h.state h.txs.final.toBlockOutput tx h.earlier.length = .ok adm →
-      adm.sender = a → Lp.FeeMarket tx →
-      Lp.Carries tx (Lp.withdrawal (stateWorld h.state) t x r) →
-      G h.block.fork (Lp.hasSubscriber (stateWorld h.state) t) g gs ≤
-        (allocateEvmGas h.block.rules tx.gasLimit adm.intrinsicGas).executionGas →
-      Lp.withdrawDepth d ds ≤ 1024 →
-      ∃ (prep : Transaction.Prepared) (f : Frame) (root : Root),
-        Lp.Prepares h.block h.state tx adm prep f ∧ Lp.topRoot f = some root ∧
-        (∀ i, Lp.currency (stateWorld h.state) t i ≠ 0 →
-          RulesOver (R i) (stateWorld h.state) [rootDid root] (settledWorld root)) →
-        WithdrawalSlotsApart hist (stateWorld h.state) t a (didSoFar h ++ [rootDid root]) →
-        OutsideCooperates R (stateWorld h.state) t r g d gs ds (rootDid root) →
-        ∃ run bout,
-          Transaction.run h.block h.state h.txs.final.toBlockOutput tx h.earlier.length = .ok (run, bout) ∧
-          run.message.enteredRoot = some root ∧ Withdrawn R (stateWorld h.state) t x r root
+  -- The history, its forks, the manager fresh at the end of block `k`, the position manager in
+  -- place at the end of block `j`: as in the call form.
+  ∀ (hist : History),
+    UnderManagerForks hist →
+  ∀ (k j : Nat),
+    FreshAtBlockEnd hist k →
+    PosmPlacedAtBlockEnd hist j →
+  -- A block in progress on the history: any block under one of the manager's forks, whose system
+  -- calls before its transactions, and its first transactions, have run from the state the history
+  -- ends in.
+  ∀ (h : Lp.Ahead hist),
+  -- The world where the block's next transaction starts.
+  let w := stateWorld h.state
+  ∀ (t : U256) (a r : Address) (x : Nat),
+    -- The token, the sender, the amount and the recipient, at `w`: as in the call form.
+    Lp.OnHolderSide w a t →
+    0 < Lp.liquidity w t →
+    x ≤ Lp.liquidity w t →
+    Lp.Admits r →
+    Lp.NoRemovalHook (Lp.poolKey w t) →
+    (∀ i, Lp.currency w t i ≠ manager ∧ Lp.currency w t i ≠ Posm.addr) →
+    (Lp.hasSubscriber w t = true → Lp.SubscriberCallable w t) →
+    (∀ i, Lp.owed w t x i < 2 ^ 127) →
+  ∀ (R : Fin 2 → RuleBook),
+    -- The rule books: as in the call form.
+    (∀ i, Lp.currency w t i ≠ 0 → (R i).token.addr = Lp.currency w t i) →
+    -- Each token obeys the rules over the whole history after block `k`, and over what the block in
+    -- progress has done so far.
+    -- How it is met: by the same proof about the token's bytecode.
+    (∀ i, Lp.currency w t i ≠ 0 →
+      ObeysRules (R i) hist k (hist.runs.length - 1) ∧
+        RulesOver (R i) (stateWorld hist.now.state) (didSoFar h) w) →
+    -- If a currency is ether: the ether in existence fits, as in the call form, and also at the end
+    -- of the history.
+    -- How it is met: virtually certain, as in the call form.
+    ((∃ i, Lp.currency w t i = 0) →
+      EtherFitsFrom hist (k + 1) ∧ totalEther hist.now.state < 2 ^ 256) →
+  -- The gas and depth for outside code, as in the call form; the transaction, and what the block
+  -- makes of it.
+  ∀ (g d : Fin 2 → Nat) (gs ds : Nat) (tx : Jaune.Transaction) (adm : Transaction.Admitted),
+    -- The block admits the transaction as its next one (its signature, nonce, fee and gas are good
+    -- there).
+    -- How it is met: by the provider, who signs and sends it; a transaction in a block was
+    -- admitted.
+    Transaction.admit h.block h.state h.txs.final.toBlockOutput tx h.earlier.length = .ok adm →
+    -- Its sender is `a`.
+    adm.sender = a →
+    -- It is a fee-market (EIP-1559) transaction.
+    -- How it is met: by the provider's choice (what wallets send by default).
+    Lp.FeeMarket tx →
+    -- It is sent to the position manager, with no value, and the withdrawal request as its data.
+    -- How it is met: by the provider's action.
+    Lp.Carries tx (Lp.withdrawal w t x r) →
+    -- Its gas, less its intrinsic cost, covers the gas figure.
+    -- How it is met: by the provider's action, setting the gas limit.
+    G h.block.fork (Lp.hasSubscriber w t) g gs ≤
+      (allocateEvmGas h.block.rules tx.gasLimit adm.intrinsicGas).executionGas →
+    -- The stated depth fits in a transaction's 1024 frames.
+    -- How it is met: whenever each `d i` is at most 1020 and `ds` at most 1021.
+    Lp.withdrawDepth d ds ≤ 1024 →
+  -- The transaction is prepared (its nonce and fee taken), and its top-level call `f` enters code;
+  -- its run is `root`.
+  ∃ (prep : Transaction.Prepared) (f : Frame) (root : Root),
+    Lp.Prepares h.block h.state tx adm prep f ∧ Lp.topRoot f = some root ∧
+    -- Over the transaction, too, each token obeys rules 2 to 7: as in the call form.
+    (∀ i, Lp.currency w t i ≠ 0 → RulesOver (R i) w [rootDid root] (settledWorld root)) →
+    -- The hashes are apart, over the history, the block so far and the transaction: as in the call
+    -- form.
+    WithdrawalSlotsApart hist w t a (didSoFar h ++ [rootDid root]) →
+    -- The outside code the transaction reaches answers as asked: as in the call form.
+    OutsideCooperates R w t r g d gs ds (rootDid root) →
+  -- The token's position.
+  let p := Lp.position w t
+  ∃ (run : _) (bout : _) (w' : World) (removal : CallMade),
+    -- The transaction runs, and its top-level call's run is `root`.
+    Transaction.run h.block h.state h.txs.final.toBlockOutput tx h.earlier.length = .ok (run, bout) ∧
+    run.message.enteredRoot = some root ∧
+    -- 1 to 7, as in the call form.
+    Lp.returned? root = some w' ∧
+    Locked w' ∧
+    Lp.NoRequest w' ∧
+    List.Forall₂ (Pays R w t x r) (Lp.owedSides w t x) (paymentsIn (rootDid root)) ∧
+    removalsIn (rootDid root) = [removal] ∧
+    (x < Lp.liquidity w t →
+      ∀ i, positionLast removal.after p i = feeGrowthInsideAt removal.after p.key i p.lo p.hi) ∧
+    Lp.liquidity w' t = Lp.liquidity w t - x
 
 end Blanc.V4.Headline
 
