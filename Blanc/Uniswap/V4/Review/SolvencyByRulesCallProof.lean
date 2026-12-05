@@ -11,12 +11,10 @@ import Blanc.Lift.UniswapV4.PoolManager.CallClassified
 import Blanc.Lift.UniswapV4.PoolManager.SelfTransferSelector
 
 /-!
-# Native call-view proof of `RulesGiveHonesty` and `v4_solvent_by_rules_fixed`
+# Native call-view proof of `RulesGiveHonesty` and `v4_solvent_by_rules_headline`
 
-Proves the restated by-rules solvency theorem directly on Jaune's `Frame.Run` and
-`Blanc.Chain.CallView` (no points list, no `Scan`, no `StackLocks`), using the 1-line
-repaired token-entry predicate `entersTokenFixed` (which excludes `DELEGATECALL`s via
-`made.caller.isNone || made.message.transfersValue`).
+Proves the restated by-rules solvency headline directly on Jaune's `Frame.Run` and
+`Blanc.Chain.CallView` (no points list, no `Scan`, no `StackLocks`).
 
 Main deliverables:
 * `no_manager_root_caller_call`: after `FreshAtBlockEnd hist k`, no root in block `n > k`
@@ -24,12 +22,12 @@ Main deliverables:
 * `frame_did_calls_classified`: every child call in `everywhere (did F.run)` has caller-route
   semantics (`transfersValue → caller = ctx.recipient`) and, when sent by `manager`, matches a
   classified `Sent` role (`IsManagerCall`) or is static.
-* `did_static_storage` & `movesFromFixed_wordsKept`: static calls preserve all storage words
-  (hence `B.token.reads` and `B.allowanceReads`) across `movesFromFixed`.
+* `did_static_storage` & `movesFrom_wordsKept`: static calls preserve all storage words
+  (hence `B.token.reads` and `B.allowanceReads`) across `movesFrom`.
 * `quiet_did_words` & `self_transfer_quiet_call`: when `B.token.addr = manager`, a manager
-  `transfer` to `manager` preserves all storage words across `movesFromFixed`.
-* `rulesGiveHonesty_fixed`: `FreshAtBlockEnd hist k → ObeysRulesFixed B hist k n → TokenHonest B.token hist (k + 1) n`.
-* `v4_solvent_by_rules_fixed_native : v4_solvent_by_rules_fixed`.
+  `transfer` to `manager` preserves all storage words across `movesFrom`.
+* `rulesGiveHonesty_native : RulesGiveHonesty`.
+* `v4_solvent_by_rules_headline_native : v4_solvent_by_rules_headline`.
 -/
 
 namespace Blanc.V4.Headline
@@ -37,78 +35,7 @@ namespace Blanc.V4.Headline
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.V4 Blanc.V4.Proof
 open Blanc.Lift.UniswapV4.PoolManager
 
-/-! ## 1. Repaired token-entry predicate and fixed rules -/
-
-/-- **A call enters the token (repaired)**: it is a call, not a creation, whose target and
-recipient are the token, and either it is a top-level call (`made.caller.isNone`) or it is not
-a `DELEGATECALL` (`made.message.transfersValue = true`, which holds for `CALL`, `CALLCODE`,
-and `STATICCALL`). -/
-def entersTokenFixed (tok : Address) (made : Call) : Bool :=
-  match made.message.kind with
-  | .call =>
-    decide (made.message.target = some tok ∧ made.message.context.recipient = tok ∧
-      (made.caller.isNone || made.message.transfersValue))
-  | _ => false
-
-/-- **The changes of world along what code did** using `entersTokenFixed`. -/
-def movesFromFixed (tok : Address) (use : Option Call) : World → List Item → List Move × World
-  | w, [] => ([], w)
-  | w, .step before :: rest =>
-    let (later, last) := movesFromFixed tok use before.state.world rest
-    (⟨w, before.state.world, use⟩ :: later, last)
-  | w, .call made inside after :: rest =>
-    let (inner, innerLast) :=
-      movesFromFixed tok (if entersTokenFixed tok made then some made else use) made.start inside
-    let (later, last) := movesFromFixed tok use after rest
-    (⟨w, made.start, use⟩ :: inner ++ ⟨innerLast, after, use⟩ :: later, last)
-
-/-- **The changes of world in a block** using `movesFromFixed`. -/
-def blockMovesFixed (tok : Address) {cfg : ChainConfig} (r : Block.Run cfg) : List Move :=
-  let (moves, last) := movesFromFixed tok none (stateWorld r.parent.state) (blockDid r)
-  moves ++ [⟨last, stateWorld r.post.state, none⟩]
-
-/-- **Rules 2 to 7 in one block** using `blockMovesFixed`. -/
-structure RulesInBlockFixed (B : RuleBook) {cfg : ChainConfig} (r : Block.Run cfg) : Prop where
-  debitBy : ∀ move ∈ blockMovesFixed B.token.addr r,
-    B.token.balance move.after manager < B.token.balance move.before manager →
-    ∃ made, move.use = some made ∧
-      (sentBy made = manager ∨ 0 < B.allowance move.before manager (sentBy made))
-  approveBy : ∀ move ∈ blockMovesFixed B.token.addr r, ∀ spender,
-    B.allowance move.before manager spender < B.allowance move.after manager spender →
-    ∃ made, move.use = some made ∧ sentBy made = manager
-  transferMost : ∀ made inside after, Item.call made inside after ∈ everywhere (blockDid r) →
-    ∀ amount, transferBy? manager B.token.addr made = some amount →
-      ∃ left last,
-        within manager B.token.addr (fun w => B.token.balance w manager) amount made.start inside
-            = some (left, last) ∧
-          (fallTo (fun w => B.token.balance w manager) left last after).isSome
-  othersSafe : ∀ move ∈ blockMovesFixed B.token.addr r, ∀ made role, move.use = some made →
-    IsManagerCall role made → role.isTransfer = false →
-    B.token.balance move.before manager ≤ B.token.balance move.after manager
-  noAllowRaise : ∀ move ∈ blockMovesFixed B.token.addr r, ∀ made role spender, move.use = some made →
-    IsManagerCall role made →
-    B.allowance move.after manager spender ≤ B.allowance move.before manager spender
-  balanceTrue : ∀ made inside after, Item.call made inside after ∈ everywhere (blockDid r) →
-    IsBalanceQueryBy manager B.token.addr made →
-      ∀ x, decodedWord? made.result = some x → x = B.token.balance made.start manager
-
-/-- **The token obeys the seven rules (with `entersTokenFixed`) from the end of block `k`
-through block `n`.** -/
-def ObeysRulesFixed (B : RuleBook) (hist : History) (k n : Nat) : Prop :=
-  (∀ (kIn : k < hist.runs.length) (spender : Address),
-      B.allowance (stateWorld hist.runs[k].post.state) manager spender = 0) ∧
-    ∀ (i : Nat) (_ : i < hist.runs.length), k < i → i ≤ n → RulesInBlockFixed B hist.runs[i]
-
-/-- **Uniswap v4 solvency for a token that plays by the rules (with `entersTokenFixed`).** -/
-def v4_solvent_by_rules_fixed : Prop :=
-  ∀ (hist : History), UnderManagerForks hist → ∀ (B : RuleBook) (k n : Nat) (w : World),
-    FreshAtBlockEnd hist k → k < n → ObservedIn hist n w → Locked w →
-    ObeysRulesFixed B hist k n →
-    ∀ (holders : Finset Address) (positions : Finset Pos),
-      NoSlotCollision hist (listedPre B.token.addr holders positions) →
-      Solvent B.token w holders positions
-
-/-! ## 2. No root frame has `manager` as its caller (`no_manager_root_caller_call`) -/
+/-! ## 1. No root frame has `manager` as its caller (`no_manager_root_caller_call`) -/
 
 private theorem managerCode_size_gt_designator_call : 23 < managerCode.size := by
   rw [managerCode_eq_returned]
@@ -437,7 +364,7 @@ theorem frame_did_calls_classified :
     intro facts made inside after hm
     exact spine_did_calls_classified facts ih F.run (Blanc.Lift.spine_self_mem F) made inside after hm
 
-/-! ## 4. Static calls and quiet frames preserve all storage words across `movesFromFixed` -/
+/-! ## 4. Static calls and quiet frames preserve all storage words across `movesFrom` -/
 
 private theorem wordsKept_symm {w w' : World} (h : WordsKept w w') : WordsKept w' w :=
   fun a k => (h a k).symm
@@ -465,24 +392,24 @@ private theorem allWorldsKept_of_wordsKept {w₁ w₂ : World} (h : WordsKept w�
       allWorldsKept_of_wordsKept h h'.2.2.2⟩
 
 /-- **If every world in `items` agrees on all storage words with `wRef` (and so does `w`), then
-every move produced by `movesFromFixed` preserves all storage words — in particular every account
+every move produced by `movesFrom` preserves all storage words — in particular every account
 in `B.token.reads` and `B.allowanceReads` — and the final world also agrees with `wRef`.** -/
-theorem movesFromFixed_wordsKept (tok : Address) :
+theorem movesFrom_wordsKept (tok : Address) :
     ∀ (items : List Item) (use : Option Call) (wRef w : World),
       WordsKept wRef w → AllWorldsKept wRef items →
-      (∀ m ∈ (movesFromFixed tok use w items).1,
+      (∀ m ∈ (movesFrom tok use w items).1,
         WordsKept m.before m.after ∧
           ∀ (B : RuleBook), B.token.balance m.after = B.token.balance m.before ∧
             B.allowance m.after = B.allowance m.before) ∧
-        WordsKept wRef (movesFromFixed tok use w items).2
+        WordsKept wRef (movesFrom tok use w items).2
   | [], use, wRef, w, hw, _ => by
-    rw [movesFromFixed]
+    rw [movesFrom]
     exact ⟨(fun _ hm => by cases hm), hw⟩
   | .step before :: rest, use, wRef, w, hw, hall => by
     rw [AllWorldsKept] at hall
     obtain ⟨hb, hr⟩ := hall
-    have ⟨ihm, ihl⟩ := movesFromFixed_wordsKept tok rest use wRef before.state.world hb hr
-    rw [movesFromFixed]
+    have ⟨ihm, ihl⟩ := movesFrom_wordsKept tok rest use wRef before.state.world hb hr
+    rw [movesFrom]
     dsimp only
     refine ⟨fun m hm => ?_, ihl⟩
     rcases List.mem_cons.mp hm with rfl | hm
@@ -493,10 +420,10 @@ theorem movesFromFixed_wordsKept (tok : Address) :
   | .call made inside after :: rest, use, wRef, w, hw, hall => by
     rw [AllWorldsKept] at hall
     obtain ⟨hs, hi, ha, hr⟩ := hall
-    have ⟨ihInM, ihInL⟩ := movesFromFixed_wordsKept tok inside
-      (if entersTokenFixed tok made then some made else use) wRef made.start hs hi
-    have ⟨ihRestM, ihRestL⟩ := movesFromFixed_wordsKept tok rest use wRef after ha hr
-    rw [movesFromFixed]
+    have ⟨ihInM, ihInL⟩ := movesFrom_wordsKept tok inside
+      (if entersToken tok made then some made else use) wRef made.start hs hi
+    have ⟨ihRestM, ihRestL⟩ := movesFrom_wordsKept tok rest use wRef after ha hr
+    rw [movesFrom]
     dsimp only
     refine ⟨fun m hm => ?_, ihRestL⟩
     rcases List.mem_cons.mp hm with rfl | hm
@@ -506,8 +433,8 @@ theorem movesFromFixed_wordsKept (tok : Address) :
     · rcases List.mem_append.mp hm with hm | hm
       · exact ihInM m hm
       · rcases List.mem_cons.mp hm with rfl | hm
-        · have hk : WordsKept (movesFromFixed tok
-              (if entersTokenFixed tok made then some made else use) made.start inside).2 after :=
+        · have hk : WordsKept (movesFrom tok
+              (if entersToken tok made then some made else use) made.start inside).2 after :=
             (wordsKept_symm ihInL).trans ha
           exact ⟨hk, fun B => ⟨B.token.balance_local _ _ (fun a _ k => hk a k),
             B.allowance_local _ _ (fun a _ k => hk a k)⟩⟩
@@ -629,14 +556,14 @@ theorem quiet_did_words :
     exact ((hq ⟨r0, _, .callRanEnd hs he' child hr⟩ (by rw [Frame.Run.spine]; exact List.mem_singleton_self _)).1 op hop).elim
 
 /-- **When `B.token.addr = manager`, a manager `transfer` call to `manager` preserves every
-storage word across `movesFromFixed` of its body `did childRun`.** -/
+storage word across `movesFrom` of its body `did childRun`.** -/
 theorem self_transfer_quiet_call {F : Frame.Run.Node} (facts : FrameEntryFacts F)
     {recipient : Address} {amount : U256}
     (hrec : F.start.context.recipient = manager)
     (hcd : F.start.context.calldata = (wordOf selTransfer).drop 28 ++ addrWord recipient ++ amount.toBytes)
     (tok : Address) (use : Option Call) :
     AllWorldsKept F.start.state.world (did F.run) ∧
-      ∀ m ∈ (movesFromFixed tok use F.start.state.world (did F.run)).1, WordsKept m.before m.after := by
+      ∀ m ∈ (movesFrom tok use F.start.state.world (did F.run)).1, WordsKept m.before m.after := by
   have hcode : F.start.context.code = managerCode := facts.executes hrec
   have hq : ∀ x ∈ Frame.Run.spine F.run, QuietNode x := by
     intro x hx
@@ -649,7 +576,7 @@ theorem self_transfer_quiet_call {F : Frame.Run.Node} (facts : FrameEntryFacts F
     rw [← hxc] at hqa
     refine ⟨fun op h => ?_, fun h => ?_⟩ <;> rw [h] at hqa <;> cases hqa
   have hawk : AllWorldsKept F.start.state.world (did F.run) := quiet_did_words F.run hq
-  exact ⟨hawk, fun m hm => ((movesFromFixed_wordsKept tok (did F.run) use F.start.state.world
+  exact ⟨hawk, fun m hm => ((movesFrom_wordsKept tok (did F.run) use F.start.state.world
     F.start.state.world (WordsKept.refl _) hawk).1 m hm).1⟩
 
 /-! ## 5. Combined call-view facts per block -/
@@ -833,7 +760,7 @@ private theorem block_everyCallOK {hist : History} (forks : UnderManagerForks hi
     · rw [ite_eq_right hsucc, everywhere] at hin
       cases hin
 
-/-! ## 6. Properties of `movesFromFixed` and `blockMovesFixed` -/
+/-! ## 6. Properties of `movesFrom` and `blockMoves` -/
 
 private def MoveChain (w₀ : World) : List Move → World → Prop
   | [], wEnd => w₀ = wEnd
@@ -845,49 +772,49 @@ private theorem moveChain_append {w₀ w₁ w₂ : World} {xs ys : List Move}
   | nil => exact hx ▸ hy
   | cons m ms ih => exact ⟨hx.1, ih hx.2⟩
 
-private theorem movesFromFixed_chain (tok : Address) :
+private theorem movesFrom_chain (tok : Address) :
     ∀ (items : List Item) (use : Option Call) (w : World),
-      MoveChain w (movesFromFixed tok use w items).1 (movesFromFixed tok use w items).2
-  | [], _, _ => by rw [movesFromFixed]; rfl
+      MoveChain w (movesFrom tok use w items).1 (movesFrom tok use w items).2
+  | [], _, _ => by rw [movesFrom]; rfl
   | .step before :: rest, use, w => by
-    rw [movesFromFixed]
+    rw [movesFrom]
     dsimp only
-    exact ⟨rfl, movesFromFixed_chain tok rest use before.state.world⟩
+    exact ⟨rfl, movesFrom_chain tok rest use before.state.world⟩
   | .call made inside after :: rest, use, w => by
-    rw [movesFromFixed]
+    rw [movesFrom]
     dsimp only
-    refine ⟨rfl, moveChain_append (movesFromFixed_chain tok inside _ made.start) ?_⟩
-    exact ⟨rfl, movesFromFixed_chain tok rest use after⟩
+    refine ⟨rfl, moveChain_append (movesFrom_chain tok inside _ made.start) ?_⟩
+    exact ⟨rfl, movesFrom_chain tok rest use after⟩
 
-private theorem blockMovesFixed_chain (tok : Address) {cfg : ChainConfig} (r : Block.Run cfg) :
-    MoveChain (stateWorld r.parent.state) (blockMovesFixed tok r) (stateWorld r.post.state) := by
-  unfold blockMovesFixed
-  exact moveChain_append (movesFromFixed_chain tok (blockDid r) none (stateWorld r.parent.state)) ⟨rfl, rfl⟩
+private theorem blockMoves_chain (tok : Address) {cfg : ChainConfig} (r : Block.Run cfg) :
+    MoveChain (stateWorld r.parent.state) (blockMoves tok r) (stateWorld r.post.state) := by
+  unfold blockMoves
+  exact moveChain_append (movesFrom_chain tok (blockDid r) none (stateWorld r.parent.state)) ⟨rfl, rfl⟩
 
-private theorem movesFromFixed_enters_ranCode (tok : Address) :
+private theorem movesFrom_enters_ranCode (tok : Address) :
     ∀ (items : List Item) (use : Option Call) (w : World),
       (∀ c i a, Item.call c i a ∈ everywhere items → c.ranCode = false → i = []) →
-      (∀ made, use = some made → entersTokenFixed tok made = true ∧ made.ranCode = true) →
-      ∀ m ∈ (movesFromFixed tok use w items).1,
-        ∀ made, m.use = some made → entersTokenFixed tok made = true ∧ made.ranCode = true
-  | [], _, _, _, _, _, hm => by rw [movesFromFixed] at hm; cases hm
+      (∀ made, use = some made → entersToken tok made = true ∧ made.ranCode = true) →
+      ∀ m ∈ (movesFrom tok use w items).1,
+        ∀ made, m.use = some made → entersToken tok made = true ∧ made.ranCode = true
+  | [], _, _, _, _, _, hm => by rw [movesFrom] at hm; cases hm
   | .step before :: rest, use, w, hitems, huse, m, hm => by
-    rw [movesFromFixed] at hm
+    rw [movesFrom] at hm
     dsimp only at hm
     rcases List.mem_cons.mp hm with rfl | hm
     · exact huse
-    · exact movesFromFixed_enters_ranCode tok rest use before.state.world
+    · exact movesFrom_enters_ranCode tok rest use before.state.world
         (fun c i a h => hitems c i a (by rw [everywhere]; exact List.mem_cons_of_mem _ h)) huse m hm
   | .call made inside after :: rest, use, w, hitems, huse, m, hm => by
-    rw [movesFromFixed] at hm
+    rw [movesFrom] at hm
     dsimp only at hm
     rcases List.mem_cons.mp hm with rfl | hm
     · exact huse
     · rcases List.mem_append.mp hm with hm | hm
-      · by_cases hen : entersTokenFixed tok made = true
+      · by_cases hen : entersToken tok made = true
         · rw [ite_eq_left hen] at hm
           cases inside with
-          | nil => rw [movesFromFixed] at hm; cases hm
+          | nil => rw [movesFrom] at hm; cases hm
           | cons hd tl =>
             have hran : made.ranCode = true := by
               cases hr : made.ranCode
@@ -895,54 +822,54 @@ private theorem movesFromFixed_enters_ranCode (tok : Address) :
                   (by rw [everywhere]; exact List.mem_cons_self) hr
                 cases hnil
               · rfl
-            exact movesFromFixed_enters_ranCode tok (hd :: tl) (some made) made.start
+            exact movesFrom_enters_ranCode tok (hd :: tl) (some made) made.start
               (fun c i a h => hitems c i a (by
                 rw [everywhere]; exact List.mem_cons_of_mem _ (List.mem_append_left _ h)))
               (fun c hc => by cases hc; exact ⟨hen, hran⟩) m hm
         · rw [ite_eq_right hen] at hm
-          exact movesFromFixed_enters_ranCode tok inside use made.start
+          exact movesFrom_enters_ranCode tok inside use made.start
             (fun c i a h => hitems c i a (by
               rw [everywhere]; exact List.mem_cons_of_mem _ (List.mem_append_left _ h)))
             huse m hm
       · rcases List.mem_cons.mp hm with rfl | hm
         · exact huse
-        · exact movesFromFixed_enters_ranCode tok rest use after
+        · exact movesFrom_enters_ranCode tok rest use after
             (fun c i a h => hitems c i a (by
               rw [everywhere]; exact List.mem_cons_of_mem _ (List.mem_append_right _ h)))
             huse m hm
 
-private theorem entersTokenFixed_true_iff {tok : Address} {made : Call} :
-    entersTokenFixed tok made = true ↔
+private theorem entersToken_true_iff {tok : Address} {made : Call} :
+    entersToken tok made = true ↔
       made.message.kind = .call ∧ made.message.target = some tok ∧
         made.message.context.recipient = tok ∧
         (made.caller.isNone || made.message.transfersValue) = true := by
-  unfold entersTokenFixed
+  unfold entersToken
   cases hk : made.message.kind with
   | create =>
     simp only [Bool.false_eq_true, reduceCtorEq, false_and]
   | call =>
     simp only [decide_eq_true_eq, true_and]
 
-private theorem movesFromFixed_manager_or_quiet (tok : Address) :
+private theorem movesFrom_manager_or_quiet (tok : Address) :
     ∀ (items : List Item) (use : Option Call) (w : World),
       EveryCallOK tok items →
       (∀ made, use = some made → sentBy made = manager →
         (∃ role : Sent, IsManagerCall role made ∧ (tok = manager → role.isTransfer = false)) ∨
         AllWorldsKept w items) →
-      ∀ m ∈ (movesFromFixed tok use w items).1,
+      ∀ m ∈ (movesFrom tok use w items).1,
         ∀ made, m.use = some made → sentBy made = manager →
           (∃ role : Sent, IsManagerCall role made ∧ (tok = manager → role.isTransfer = false)) ∨
           WordsKept m.before m.after
-  | [], _, _, _, _, _, hm => by rw [movesFromFixed] at hm; cases hm
+  | [], _, _, _, _, _, hm => by rw [movesFrom] at hm; cases hm
   | .step before :: rest, use, w, hok, huse, m, hm => by
-    rw [movesFromFixed] at hm
+    rw [movesFrom] at hm
     dsimp only at hm
     rcases List.mem_cons.mp hm with rfl | hm
     · intro made hmu hsent
       rcases huse made hmu hsent with h | h
       · exact Or.inl h
       · rw [AllWorldsKept] at h; exact Or.inr h.1
-    · refine movesFromFixed_manager_or_quiet tok rest use before.state.world (everyCallOK_step hok) ?_ m hm
+    · refine movesFrom_manager_or_quiet tok rest use before.state.world (everyCallOK_step hok) ?_ m hm
       intro made hmu hsent
       rcases huse made hmu hsent with h | h
       · exact Or.inl h
@@ -951,7 +878,7 @@ private theorem movesFromFixed_manager_or_quiet (tok : Address) :
   | .call made inside after :: rest, use, w, hok, huse, m, hm => by
     have ⟨hokIn, hokRest⟩ := everyCallOK_call hok
     have hthis := hok made inside after (by rw [everywhere]; exact List.mem_cons_self)
-    rw [movesFromFixed] at hm
+    rw [movesFrom] at hm
     dsimp only at hm
     rcases List.mem_cons.mp hm with rfl | hm
     · intro c hmu hsent
@@ -959,12 +886,12 @@ private theorem movesFromFixed_manager_or_quiet (tok : Address) :
       · exact Or.inl h
       · rw [AllWorldsKept] at h; exact Or.inr h.1
     · rcases List.mem_append.mp hm with hm | hm
-      · by_cases hen : entersTokenFixed tok made = true
+      · by_cases hen : entersToken tok made = true
         · rw [ite_eq_left hen] at hm
-          refine movesFromFixed_manager_or_quiet tok inside (some made) made.start hokIn ?_ m hm
+          refine movesFrom_manager_or_quiet tok inside (some made) made.start hokIn ?_ m hm
           intro c hc hsent
           cases hc
-          obtain ⟨_, _, hrecip, hor⟩ := entersTokenFixed_true_iff.mp hen
+          obtain ⟨_, _, hrecip, hor⟩ := entersToken_true_iff.mp hen
           cases hcaller : made.caller with
           | none => exact absurd hsent (hthis.2.1 hcaller)
           | some ctx =>
@@ -990,7 +917,7 @@ private theorem movesFromFixed_manager_or_quiet (tok : Address) :
                 · exact absurd ⟨htok, htr⟩ hcond
             · exact Or.inr (hstat hst)
         · rw [ite_eq_right hen] at hm
-          refine movesFromFixed_manager_or_quiet tok inside use made.start hokIn ?_ m hm
+          refine movesFrom_manager_or_quiet tok inside use made.start hokIn ?_ m hm
           intro c hmu hsent
           rcases huse c hmu hsent with h | h
           · exact Or.inl h
@@ -1001,30 +928,30 @@ private theorem movesFromFixed_manager_or_quiet (tok : Address) :
           rcases huse c hmu hsent with h | h
           · exact Or.inl h
           · rw [AllWorldsKept] at h
-            have hlast := (movesFromFixed_wordsKept tok inside
-              (if entersTokenFixed tok made then some made else use) w made.start h.1 h.2.1).2
+            have hlast := (movesFrom_wordsKept tok inside
+              (if entersToken tok made then some made else use) w made.start h.1 h.2.1).2
             exact Or.inr ((wordsKept_symm hlast).trans h.2.2.1)
-        · refine movesFromFixed_manager_or_quiet tok rest use after hokRest ?_ m hm
+        · refine movesFrom_manager_or_quiet tok rest use after hokRest ?_ m hm
           intro c hmu hsent
           rcases huse c hmu hsent with h | h
           · exact Or.inl h
           · rw [AllWorldsKept] at h
             exact Or.inr (allWorldsKept_of_wordsKept (wordsKept_symm h.2.2.1) h.2.2.2)
 
-/-! ## 7. Zero allowance and `within` from the fixed rules (`rulesGiveHonesty_fixed`) -/
+/-! ## 7. Zero allowance and `within` from the rules (`rulesGiveHonesty_native`) -/
 
 private theorem block_noAllowRaise {B : RuleBook} {cfg : ChainConfig} {r : Block.Run cfg}
-    (rules : RulesInBlockFixed B r) (hok : EveryCallOK B.token.addr (blockDid r)) :
-    ∀ m ∈ blockMovesFixed B.token.addr r, ∀ spender,
+    (rules : RulesInBlock B r) (hok : EveryCallOK B.token.addr (blockDid r)) :
+    ∀ m ∈ blockMoves B.token.addr r, ∀ spender,
       B.allowance m.after manager spender ≤ B.allowance m.before manager spender := by
   intro m hm spender
   by_contra hlt
   have hgt : B.allowance m.before manager spender < B.allowance m.after manager spender := by omega
   obtain ⟨made, huse, hsent⟩ := rules.approveBy m hm spender hgt
   have hm' := hm
-  unfold blockMovesFixed at hm'
+  unfold blockMoves at hm'
   rcases List.mem_append.mp hm' with hm' | hm'
-  · have hmq := movesFromFixed_manager_or_quiet B.token.addr (blockDid r) none
+  · have hmq := movesFrom_manager_or_quiet B.token.addr (blockDid r) none
       (stateWorld r.parent.state) hok (fun _ h => by cases h) m hm' made huse hsent
     rcases hmq with ⟨role, hmc, -⟩ | hwk
     · exact hlt (rules.noAllowRaise m hm made role spender huse hmc)
@@ -1060,9 +987,9 @@ private theorem chain_zero_allowance {B : RuleBook} {w₀ wEnd : World} {moves :
     · exact ih1 m' hm' sp
 
 private theorem block_move_no_fall_unless_transfer {B : RuleBook} {cfg : ChainConfig} {r : Block.Run cfg}
-    (rules : RulesInBlockFixed B r) (hok : EveryCallOK B.token.addr (blockDid r))
-    (hzero : ∀ m ∈ blockMovesFixed B.token.addr r, ∀ spender, B.allowance m.before manager spender = 0) :
-    ∀ m ∈ blockMovesFixed B.token.addr r,
+    (rules : RulesInBlock B r) (hok : EveryCallOK B.token.addr (blockDid r))
+    (hzero : ∀ m ∈ blockMoves B.token.addr r, ∀ spender, B.allowance m.before manager spender = 0) :
+    ∀ m ∈ blockMoves B.token.addr r,
       B.token.balance m.after manager < B.token.balance m.before manager →
       ∃ made, m.use = some made ∧ (transferBy? manager B.token.addr made).isSome = true := by
   intro m hm hlt
@@ -1073,12 +1000,12 @@ private theorem block_move_no_fall_unless_transfer {B : RuleBook} {cfg : ChainCo
     · rw [hzero m hm (sentBy made)] at hallow
       cases hallow
   have hm' := hm
-  unfold blockMovesFixed at hm'
+  unfold blockMoves at hm'
   rcases List.mem_append.mp hm' with hm' | hm'
-  · obtain ⟨hent, hran⟩ := movesFromFixed_enters_ranCode B.token.addr (blockDid r) none
+  · obtain ⟨hent, hran⟩ := movesFrom_enters_ranCode B.token.addr (blockDid r) none
       (stateWorld r.parent.state) (fun c i a h => (hok c i a h).1) (fun _ h => by cases h)
       m hm' made huse
-    have hmq := movesFromFixed_manager_or_quiet B.token.addr (blockDid r) none
+    have hmq := movesFrom_manager_or_quiet B.token.addr (blockDid r) none
       (stateWorld r.parent.state) hok (fun _ h => by cases h) m hm' made huse hsent
     rcases hmq with ⟨role, hmc, hself⟩ | hwk
     · cases htr : role.isTransfer with
@@ -1091,7 +1018,7 @@ private theorem block_move_no_fall_unless_transfer {B : RuleBook} {cfg : ChainCo
         cases role with
         | transfer currency recipient amount =>
           obtain ⟨ctx, hcaller, hrec, _, hkind, ⟨_, hrc⟩, _, hst, _, hcd⟩ := hmc
-          obtain ⟨_, _, hrecip, _⟩ := entersTokenFixed_true_iff.mp hent
+          obtain ⟨_, _, hrecip, _⟩ := entersToken_true_iff.mp hent
           have hruns : RunsAs manager ctx = true := beq_iff_eq.mpr hrec
           have hsel : calldataSelector made.message.context.calldata = selTransfer := by
             rw [hcd, List.append_assoc]
@@ -1118,7 +1045,7 @@ private theorem fallTo_zero_of_le {bal : World → Nat} {w w' : World} (h : bal 
 private theorem within_zero_of_moves (B : RuleBook) :
     ∀ (items : List Item) (use : Option Call) (w : World),
       (∀ c, use = some c → transferBy? manager B.token.addr c = none) →
-      (∀ m ∈ (movesFromFixed B.token.addr use w items).1,
+      (∀ m ∈ (movesFrom B.token.addr use w items).1,
         B.token.balance m.after manager < B.token.balance m.before manager →
         ∃ made, m.use = some made ∧ (transferBy? manager B.token.addr made).isSome = true) →
       (∀ made inside after, Item.call made inside after ∈ everywhere items →
@@ -1128,32 +1055,32 @@ private theorem within_zero_of_moves (B : RuleBook) :
               = some (left, last) ∧
             (fallTo (fun w => B.token.balance w manager) left last after).isSome) →
       within manager B.token.addr (fun w => B.token.balance w manager) 0 w items =
-        some (0, (movesFromFixed B.token.addr use w items).2)
-  | [], _, _, _, _, _ => by rw [within, movesFromFixed]
+        some (0, (movesFrom B.token.addr use w items).2)
+  | [], _, _, _, _, _ => by rw [within, movesFrom]
   | .step before :: rest, use, w, huse, hmoves, htr => by
     have hle : B.token.balance w manager ≤ B.token.balance before.state.world manager := by
       by_contra hlt
       obtain ⟨made, hmu, his⟩ := hmoves ⟨w, before.state.world, use⟩
-        (by rw [movesFromFixed]; exact List.mem_cons_self) (Nat.lt_of_not_ge hlt)
+        (by rw [movesFrom]; exact List.mem_cons_self) (Nat.lt_of_not_ge hlt)
       rw [huse made hmu] at his
       cases his
-    rw [within, fallTo_zero_of_le hle, movesFromFixed]
+    rw [within, fallTo_zero_of_le hle, movesFrom]
     dsimp only [bind, Option.bind]
     exact within_zero_of_moves B rest use before.state.world huse
-      (fun m hm => hmoves m (by rw [movesFromFixed]; exact List.mem_cons_of_mem _ hm))
+      (fun m hm => hmoves m (by rw [movesFrom]; exact List.mem_cons_of_mem _ hm))
       (fun c i a h => htr c i a (by rw [everywhere]; exact List.mem_cons_of_mem _ h))
   | .call made inside after :: rest, use, w, huse, hmoves, htr => by
     have hle0 : B.token.balance w manager ≤ B.token.balance made.start manager := by
       by_contra hlt
       obtain ⟨c, hmu, his⟩ := hmoves ⟨w, made.start, use⟩
-        (by rw [movesFromFixed]; exact List.mem_cons_self) (Nat.lt_of_not_ge hlt)
+        (by rw [movesFrom]; exact List.mem_cons_self) (Nat.lt_of_not_ge hlt)
       rw [huse c hmu] at his
       cases his
-    rw [within, fallTo_zero_of_le hle0, movesFromFixed]
+    rw [within, fallTo_zero_of_le hle0, movesFrom]
     dsimp only [bind, Option.bind]
     have hrest := within_zero_of_moves B rest use after huse
       (fun m hm => hmoves m (by
-        rw [movesFromFixed]
+        rw [movesFrom]
         exact List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_cons_of_mem _ hm))))
       (fun c i a h => htr c i a (by
         rw [everywhere]; exact List.mem_cons_of_mem _ (List.mem_append_right _ h)))
@@ -1169,16 +1096,16 @@ private theorem within_zero_of_moves (B : RuleBook) :
       dsimp only
       exact hrest
     | none =>
-      have huseIn : ∀ c, (if entersTokenFixed B.token.addr made then some made else use) = some c →
+      have huseIn : ∀ c, (if entersToken B.token.addr made then some made else use) = some c →
           transferBy? manager B.token.addr c = none := by
         intro c hc
         split at hc
         · cases hc; exact ht
         · exact huse c hc
       have hin := within_zero_of_moves B inside
-        (if entersTokenFixed B.token.addr made then some made else use) made.start huseIn
+        (if entersToken B.token.addr made then some made else use) made.start huseIn
         (fun m hm => hmoves m (by
-          rw [movesFromFixed]
+          rw [movesFrom]
           exact List.mem_cons_of_mem _ (List.mem_append_left _ hm)))
         (fun c i a h => htr c i a (by
           rw [everywhere]; exact List.mem_cons_of_mem _ (List.mem_append_left _ h)))
@@ -1186,16 +1113,16 @@ private theorem within_zero_of_moves (B : RuleBook) :
       rw [hin]
       dsimp only
       have hle1 : B.token.balance
-            (movesFromFixed B.token.addr
-              (if entersTokenFixed B.token.addr made then some made else use) made.start inside).2
+            (movesFrom B.token.addr
+              (if entersToken B.token.addr made then some made else use) made.start inside).2
             manager ≤
           B.token.balance after manager := by
         by_contra hlt
         obtain ⟨c, hmu, his⟩ := hmoves
-          ⟨(movesFromFixed B.token.addr
-            (if entersTokenFixed B.token.addr made then some made else use) made.start inside).2,
+          ⟨(movesFrom B.token.addr
+            (if entersToken B.token.addr made then some made else use) made.start inside).2,
             after, use⟩
-          (by rw [movesFromFixed]; exact List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self))
+          (by rw [movesFrom]; exact List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self))
           (Nat.lt_of_not_ge hlt)
         rw [huse c hmu] at his
         cases his
@@ -1203,13 +1130,12 @@ private theorem within_zero_of_moves (B : RuleBook) :
       dsimp only
       exact hrest
 
-/-- **The seven rules (with `entersTokenFixed`) imply `TokenHonest`.** -/
-theorem rulesGiveHonesty_fixed {hist : History} (forks : UnderManagerForks hist)
-    {B : RuleBook} {k n : Nat} (fresh : FreshAtBlockEnd hist k)
-    (obeys : ObeysRulesFixed B hist k n) : TokenHonest B.token hist (k + 1) n := by
+/-- **The seven rules imply `TokenHonest` (`RulesGiveHonesty`).** -/
+theorem rulesGiveHonesty_native : RulesGiveHonesty := by
+  intro hist forks B k n fresh obeys
   have hZeroBlocks : ∀ m (hm : m < hist.runs.length), k ≤ m → m ≤ n →
       (∀ spender, B.allowance (stateWorld hist.runs[m].post.state) manager spender = 0) ∧
-        (k < m → ∀ mv ∈ blockMovesFixed B.token.addr hist.runs[m],
+        (k < m → ∀ mv ∈ blockMoves B.token.addr hist.runs[m],
           ∀ spender, B.allowance mv.before manager spender = 0) := by
     intro m hm hkm hmn
     induction m, hkm using Nat.le_induction with
@@ -1226,7 +1152,7 @@ theorem rulesGiveHonesty_fixed {hist : History} (forks : UnderManagerForks hist)
       have hOK := block_everyCallOK forks hm fresh (by omega) B.token.addr
       have hMono := block_noAllowRaise hRules hOK
       obtain ⟨hZeroMoves, hZeroEnd⟩ := chain_zero_allowance
-        (blockMovesFixed_chain B.token.addr hist.runs[j + 1]) hStart hMono
+        (blockMoves_chain B.token.addr hist.runs[j + 1]) hStart hMono
       exact ⟨hZeroEnd, fun _ => hZeroMoves⟩
   intro i hi hki hin
   have hRules := obeys.2 i hi (by omega) hin
@@ -1236,28 +1162,26 @@ theorem rulesGiveHonesty_fixed {hist : History} (forks : UnderManagerForks hist)
   have hWithin := within_zero_of_moves B (blockDid hist.runs[i]) none
     (stateWorld hist.runs[i].parent.state)
     (fun _ h => by cases h)
-    (fun m hm => hNoFall m (by unfold blockMovesFixed; exact List.mem_append_left _ hm))
+    (fun m hm => hNoFall m (by unfold blockMoves; exact List.mem_append_left _ hm))
     hRules.transferMost
   have hEndLe : B.token.balance
-        (movesFromFixed B.token.addr none (stateWorld hist.runs[i].parent.state)
+        (movesFrom B.token.addr none (stateWorld hist.runs[i].parent.state)
           (blockDid hist.runs[i])).2 manager ≤
       B.token.balance (stateWorld hist.runs[i].post.state) manager := by
     by_contra hlt
     obtain ⟨_, hmu, _⟩ := hNoFall
-      ⟨(movesFromFixed B.token.addr none (stateWorld hist.runs[i].parent.state)
+      ⟨(movesFrom B.token.addr none (stateWorld hist.runs[i].parent.state)
         (blockDid hist.runs[i])).2, stateWorld hist.runs[i].post.state, none⟩
-      (by unfold blockMovesFixed; exact List.mem_append_right _ (List.mem_singleton_self _))
+      (by unfold blockMoves; exact List.mem_append_right _ (List.mem_singleton_self _))
       (Nat.lt_of_not_ge hlt)
     cases hmu
   exact ⟨⟨0, _, hWithin, hEndLe⟩, hRules.balanceTrue⟩
 
-/-! ## 8. The native by-rules solvency theorem (`v4_solvent_by_rules_fixed_native`) -/
+/-! ## 8. The native by-rules solvency headline (`v4_solvent_by_rules_headline_native`) -/
 
-/-- **Native call-view proof of `v4_solvent_by_rules_fixed`**, directly composing
-`v4_solvent_given_honesty_native` with `rulesGiveHonesty_fixed`. -/
-theorem v4_solvent_by_rules_fixed_native : v4_solvent_by_rules_fixed :=
-  fun hist forks B k n w fresh later observed locked rules holders positions apart =>
-    v4_solvent_given_honesty_native hist forks B.token k n w fresh later observed locked
-      (rulesGiveHonesty_fixed forks fresh rules) holders positions apart
+/-- **Native call-view proof of `v4_solvent_by_rules_headline`**, directly composing
+`v4_solvent_given_honesty_native` with `rulesGiveHonesty_native`. -/
+theorem v4_solvent_by_rules_headline_native : v4_solvent_by_rules_headline :=
+  by_rules_of_solvency v4_solvent_given_honesty_native rulesGiveHonesty_native
 
 end Blanc.V4.Headline
