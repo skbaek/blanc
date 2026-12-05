@@ -143,7 +143,7 @@ theorem obligations_rooted_zero {hist : History} {p q : hist.Place} {c : Address
     exact hz (claimOuterPre h c) (Finset.mem_insert_of_mem (Finset.mem_union_left _
       (Finset.mem_biUnion.mpr ⟨h, hh, Finset.mem_insert_of_mem (Finset.mem_singleton_self _)⟩)))
   have h2 : protocolFeesAccrued (hist.world p) c = 0 := hz (feesPre c) (Finset.mem_insert_self _ _)
-  have h3 : ∑ x ∈ positions, claim (hist.world p) c x = 0 := by
+  have h3 : ∑ x ∈ positions, owedToPosition (hist.world p) c x = 0 := by
     apply Finset.sum_eq_zero
     intro x hx
     have hmem : positionPre x ∈ listedPre c holders positions :=
@@ -154,9 +154,9 @@ theorem obligations_rooted_zero {hist : History} {p q : hist.Place} {c : Address
       unfold positionLiquidity bits
       rw [hz (positionPre x) hmem, Nat.zero_div, Nat.zero_mod]
     rcases hside : x.key.side c with _ | i
-    · simp only [claim, hside]
-    · simp only [claim, fees, hside, hL, Blanc.CL.principalDown_zero_liquidity, Blanc.CL.feesOwed_zero_liquidity,
-        Nat.add_zero]
+    · simp only [owedToPosition, hside]
+    · simp only [owedToPosition, feesOwedToPosition, hside, hL, Blanc.CL.principalDown_zero_liquidity,
+        Blanc.CL.feesOwed_zero_liquidity, Nat.add_zero]
   unfold obligations
   rw [h1, h2, h3]
 

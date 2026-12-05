@@ -1493,7 +1493,7 @@ theorem v4_solvent_given_honesty_native : Blanc.V4.Headline.v4_solvent_given_hon
   | blockEnd inHist =>
     obtain ⟨⟨_, G, hrel, hle⟩, -⟩ := hChain n inHist (Nat.le_of_lt hkn) (Nat.le_refl _)
     have hob := obligations_le_book_on hLS hrel (fun x _ => tload_stateWorld_zero _ _)
-    have hq : (Blanc.V4.Headline.obligations (stateWorld hist.runs[n].post.state) c.addr holders positions : ℚ) ≤
+    have hq : (Blanc.V4.obligations (stateWorld hist.runs[n].post.state) c.addr holders positions : ℚ) ≤
         (c.balance (stateWorld hist.runs[n].post.state) manager : ℚ) := le_trans hob hle
     exact_mod_cast hq
   | callStart inHist call inside after inBlock ranCode succ =>
@@ -1502,7 +1502,7 @@ theorem v4_solvent_given_honesty_native : Blanc.V4.Headline.v4_solvent_given_hon
     have hob := obligations_le_book_on hLS hrel (hlf.lockedZero hlock)
     rw [hlu hlock, Int.cast_zero, add_zero] at hle
     have hK0 : (0 : ℚ) ≤ (K : ℚ) := Nat.cast_nonneg _
-    have hq : (Blanc.V4.Headline.obligations call.start c.addr holders positions : ℚ) ≤
+    have hq : (Blanc.V4.obligations call.start c.addr holders positions : ℚ) ≤
         (c.balance call.start manager : ℚ) := by linarith
     exact_mod_cast hq
 

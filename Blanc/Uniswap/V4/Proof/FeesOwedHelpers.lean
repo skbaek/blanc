@@ -54,7 +54,7 @@ private theorem modifyLiquidity_feesOwed_ofJoin {F R ne nf nj m : Frame.Run.Node
           feeGrowthInsideAt (nodeWorldN m) (frameKey F) i (liquidityPos F).lo.val (liquidityPos F).hi.val) ∧
       (∃ out sf, F.exit = .ok (.finished out sf) ∧ out.length = 64 ∧
         ∀ i : Fin 2, balanceDeltaPart (replyWord out 1) i =
-          (fees (nodeWorldN R) (sideCurrency (frameKey F) i) (liquidityPos F) : Int)) ∧
+          (feesOwedToPosition (nodeWorldN R) (sideCurrency (frameKey F) i) (liquidityPos F) : Int)) ∧
       SpineSStoreP m (fun _ => False) ∧
       (frameKey F).currency0 ≠ (frameKey F).currency1 := by
   have member : m ∈ Frame.Run.spine F.run := mem_spine_trans RF finish.1
@@ -96,7 +96,7 @@ private theorem modifyLiquidity_feesOwed_ofJoin {F R ne nf nj m : Frame.Run.Node
       (room : ok) (lastF : last ∈ Frame.Run.spine F.run) :
       ∃ out sf, F.exit = .ok (.finished out sf) ∧ out.length = 64 ∧
         ∀ i : Fin 2, balanceDeltaPart (replyWord out 1) i =
-          (fees (nodeWorldN R) (sideCurrency (frameKey F) i) (liquidityPos F) : Int) := by
+          (feesOwedToPosition (nodeWorldN R) (sideCurrency (frameKey F) i) (liquidityPos F) : Int) := by
     obtain ⟨_, sameLast, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F last).mpr lastF
     obtain ⟨out, sf, ex⟩ := exit_of_spine_finished (F := F) (nd := F) finished List.suffix_rfl
     have hout := posted.returns room out sf (sameLast.trans ex)
@@ -186,7 +186,7 @@ theorem modifyLiquidity_feesOwed {F : Frame.Run.Node} {S : List Bytes} {prev : O
           feeGrowthInsideAt (nodeWorldN m) (frameKey F) i (liquidityPos F).lo.val (liquidityPos F).hi.val) ∧
       (∃ out sf, F.exit = .ok (.finished out sf) ∧ out.length = 64 ∧
         ∀ i : Fin 2, balanceDeltaPart (replyWord out 1) i =
-          (fees (nodeWorldN n) (sideCurrency (frameKey F) i) (liquidityPos F) : Int)) ∧
+          (feesOwedToPosition (nodeWorldN n) (sideCurrency (frameKey F) i) (liquidityPos F) : Int)) ∧
       SpineSStoreP m (fun _ => False) ∧
       (frameKey F).currency0 ≠ (frameKey F).currency1 := by
   by_cases runs : hookRunsBefore F
@@ -665,8 +665,8 @@ theorem settle_call_output {f : Frame} {raw : Except Fault Frame.Exit} {out : By
 
 theorem feesOwed_eq_fees {w : World} {x : Pos} {side : Side}
     (distinct : x.key.currency0 ≠ x.key.currency1) :
-    Blanc.V4.Headline.feesOwed w x side = fees w (sideCurrency x.key side.idx) x := by
-  unfold Blanc.V4.Headline.feesOwed Blanc.V4.Headline.accruedGrowth fees
+    Blanc.V4.Headline.feesOwed w x side = feesOwedToPosition w (sideCurrency x.key side.idx) x := by
+  unfold Blanc.V4.Headline.feesOwed Blanc.V4.Headline.accruedGrowth feesOwedToPosition
   rw [side_sideCurrency distinct side.idx]
   dsimp only
   unfold Blanc.CL.feesOwed

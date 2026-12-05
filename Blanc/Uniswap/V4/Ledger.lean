@@ -100,10 +100,11 @@ def etherInFlight (hist : History) (q : hist.Place) : Nat :=
     else 0
   | none => 0
 
-/-- The obligations at a world, over a set of holders and a set of positions: their claim
-tokens, the accrued protocol fees as stored, and the positions' claims. -/
+/-- **What the manager owes** in currency `c` at a world, to a set of holders and a set of
+positions: the holders' claim tokens (its ERC-6909 balances), the accrued protocol fees as
+stored, and what the positions are owed. -/
 def obligations (w : World) (c : Address) (holders : Finset Address) (positions : Finset Pos) : Nat :=
-  (∑ h ∈ holders, claimBalance w c h) + protocolFeesAccrued w c + (∑ x ∈ positions, claim w c x)
+  (∑ h ∈ holders, claimBalance w c h) + protocolFeesAccrued w c + (∑ x ∈ positions, owedToPosition w c x)
 
 /-- The preimages of the words the obligations read. -/
 def listedPre (c : Address) (holders : Finset Address) (positions : Finset Pos) : Finset Bytes :=

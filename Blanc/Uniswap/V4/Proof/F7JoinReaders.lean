@@ -121,11 +121,11 @@ theorem liquidityJoin_readers {T : List Bytes} {W W' : World} {key : PoolKey} {o
     let pos := toPos key owner lo hi salt
     ((positionLiquidity W' pos : Int) = positionLiquidity W pos + d) ∧
     (∀ i : Fin 2, (if i = 0 then a0 else a1) =
-      Blanc.CL.principalSigned i d pos.lo.val pos.hi.val (sqrtPrice W key) (tick W key) + (fees W (sideCurrency key i) pos : Int)) ∧
-    (d = -(positionLiquidity W pos : Int) → ∀ i : Fin 2, (if i = 0 then a0 else a1) = (claim W (sideCurrency key i) pos : Int)) ∧
+      Blanc.CL.principalSigned i d pos.lo.val pos.hi.val (sqrtPrice W key) (tick W key) + (feesOwedToPosition W (sideCurrency key i) pos : Int)) ∧
+    (d = -(positionLiquidity W pos : Int) → ∀ i : Fin 2, (if i = 0 then a0 else a1) = (owedToPosition W (sideCurrency key i) pos : Int)) ∧
     (0 < positionLiquidity W' pos → ∀ i : Fin 2,
       positionLast W' pos i = feeGrowthInsideAt W' key i pos.lo.val pos.hi.val) ∧
-    (∀ i : Fin 2, fees W (sideCurrency key i) pos = Blanc.CL.feesOwed
+    (∀ i : Fin 2, feesOwedToPosition W (sideCurrency key i) pos = Blanc.CL.feesOwed
       (Blanc.CL.wrapU 256 (s.insideU i (Blanc.CL.Model.PositionKey.lower (liquidityKeyOf owner lo hi salt))
         (Blanc.CL.Model.PositionKey.upper (liquidityKeyOf owner lo hi salt))))
       (Blanc.CL.wrapU 256 ((s.pos (liquidityKeyOf owner lo hi salt)).last i))
@@ -157,16 +157,16 @@ theorem liquidityJoin_readers {T : List Bytes} {W W' : World} {key : PoolKey} {o
     rw [← R.tick]
     show tick W key = if poolPre key ∈ T then _ else _
     rw [ite_eq_left base]
-  have feesAt (i : Fin 2) : fees W (sideCurrency key i) pos = Blanc.CL.feesOwed
+  have feesAt (i : Fin 2) : feesOwedToPosition W (sideCurrency key i) pos = Blanc.CL.feesOwed
       (Blanc.CL.wrapU 256 (s.insideU i (Blanc.CL.Model.PositionKey.lower k) (Blanc.CL.Model.PositionKey.upper k)))
       (Blanc.CL.wrapU 256 ((s.pos k).last i)) (s.pos k).liquidity := by
     obtain ⟨liq, last, inside⟩ := at0 i
-    unfold fees
+    unfold feesOwedToPosition
     rw [show pos.key = key from rfl, side_sideCurrency distinct i]
     dsimp only
     rw [loVal, hiVal, ← hk, inside, last, liq]
   have sums (i : Fin 2) : (if i = 0 then a0 else a1) =
-      Blanc.CL.principalSigned i d pos.lo.val pos.hi.val (sqrtPrice W key) (tick W key) + (fees W (sideCurrency key i) pos : Int) := by
+      Blanc.CL.principalSigned i d pos.lo.val pos.hi.val (sqrtPrice W key) (tick W key) + (feesOwedToPosition W (sideCurrency key i) pos : Int) := by
     have charge := Blanc.CL.Model.modifyLiquidity_charge I.1 step i
     rw [feesAt i, price, tk, loVal, hiVal]
     unfold Blanc.CL.Model.Charge.amount at charge
@@ -180,7 +180,7 @@ theorem liquidityJoin_readers {T : List Bytes} {W W' : World} {key : PoolKey} {o
   · rw [← hk, (at1 0).1, (at0 0).1, hpk]
     exact hL'
   · rw [sums i, all, principalSigned_neg]
-    unfold claim
+    unfold owedToPosition
     rw [show pos.key = key from rfl, side_sideCurrency distinct i, Nat.cast_add]
   · obtain ⟨-, last, inside⟩ := at1 i
     rw [loVal, hiVal]

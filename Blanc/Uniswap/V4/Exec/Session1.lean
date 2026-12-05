@@ -96,8 +96,8 @@ def bitOf (t spacing : Int) : Int × Nat := TickBitmap.position (TickBitmap.comp
     row "positionLast 0" (positionLast w pos1 0) 0,
     row "positionLast 1" (positionLast w pos1 1) 0,
     row "feeGrowthInside 0" (feeGrowthInsideAt w key1 0 lo1 hi1) 0,
-    row "claim (ether) = principalDown 0" (claim w 0 pos1) (principalDown 0 L1 lo1 hi1 sqrtP1 t0),
-    row "claim (token) = principalDown 1" (claim w token pos1) (principalDown 1 L1 lo1 hi1 sqrtP1 t0),
+    row "claim (ether) = principalDown 0" (owedToPosition w 0 pos1) (principalDown 0 L1 lo1 hi1 sqrtP1 t0),
+    row "claim (token) = principalDown 1" (owedToPosition w token pos1) (principalDown 1 L1 lo1 hi1 sqrtP1 t0),
     -- the end of the session
     row "locked (unlocked slot 0)" (tload manager w unlockedSlot) 0,
     row "nonzero delta count" (deltaCount w) 0,

@@ -121,7 +121,7 @@ In the order the statements use them. "Jaune" marks what Jaune's adequacy file
 #print Blanc.V4.obligations
 #print Blanc.V4.claimBalance
 #print Blanc.V4.protocolFeesAccrued
-#print Blanc.V4.claim
+#print Blanc.V4.owedToPosition
 #print Blanc.V4.Pos
 #print Blanc.V4.etherBalance
 

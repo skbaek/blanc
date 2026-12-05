@@ -197,7 +197,7 @@ theorem f7Core_beforeHook {F : Frame.Run.Node} {S : List Bytes} {prev : Option F
     (runs : hookRunsBefore F) :
     F7Core F m ∧ (∀ i, callerPosted F i = liquidityReturned F 0 i) ∧
       ∀ u, liquidityUpdateNode F = some u → ∀ i,
-        liquidityReturned F 1 i = (fees (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int) := by
+        liquidityReturned F 1 i = (feesOwedToPosition (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int) := by
   have mF : m ∈ Frame.Run.spine F.run := mem_spine_trans (isUpdateStart_mem start) finish.1
   obtain ⟨addr, -, -, -, -⟩ := manager_modifyLiquidity_before frame finished sized sel mF finish.2.1
   obtain ⟨other, enabled⟩ := (hookRunsBefore_iff addr).mp runs

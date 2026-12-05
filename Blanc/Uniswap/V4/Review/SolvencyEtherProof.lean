@@ -1331,7 +1331,7 @@ theorem v4_solvent_ether_headline_native : Blanc.V4.Headline.v4_solvent_ether_he
   | blockEnd inHist =>
     obtain ⟨⟨_, G, hrel, hle⟩, -⟩ := hChain n inHist (Nat.le_of_lt hkn)
     have hob := obligations_le_book_on hLS hrel (fun x _ => tload_stateWorld_zero _ _)
-    have hq : (Blanc.V4.Headline.obligations (stateWorld hist.runs[n].post.state) 0 holders positions : ℚ) ≤
+    have hq : (Blanc.V4.obligations (stateWorld hist.runs[n].post.state) 0 holders positions : ℚ) ≤
         (etherBalance (stateWorld hist.runs[n].post.state) : ℚ) := le_trans hob hle
     exact_mod_cast hq
   | callStart inHist call inside after inBlock ranCode succ =>
@@ -1340,7 +1340,7 @@ theorem v4_solvent_ether_headline_native : Blanc.V4.Headline.v4_solvent_ether_he
     have hob := obligations_le_book_on hLS hrel (hlf.lockedZero hlock)
     rw [hlu hlock, Int.cast_zero, add_zero] at hle
     have hM0 : (0 : ℚ) ≤ (M : ℚ) := Nat.cast_nonneg _
-    have hq : (Blanc.V4.Headline.obligations call.start 0 holders positions : ℚ) ≤
+    have hq : (Blanc.V4.obligations call.start 0 holders positions : ℚ) ≤
         (etherBalance call.start : ℚ) := by linarith
     exact_mod_cast hq
 

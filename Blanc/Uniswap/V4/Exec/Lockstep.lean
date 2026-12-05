@@ -196,7 +196,7 @@ def specRows (k : PoolKey) (w w' : World) (rets : List Bytes) (ts : List Int)
 /-- The solvency check: balance, obligations (claims plus protocol fees), and slack, per side. -/
 def solvency (k : PoolKey) (w : World) (keys : List Model.V4Key) (i : Fin 2) : Nat × Nat × Int :=
   let c := currencies k i
-  let owed := (keys.map fun mk => claim w c (posOf k mk)).sum + protocolFeesAccrued w c
+  let owed := (keys.map fun mk => owedToPosition w c (posOf k mk)).sum + protocolFeesAccrued w c
   let bal := balanceOf w c
   (bal, owed, (bal : Int) - owed)
 

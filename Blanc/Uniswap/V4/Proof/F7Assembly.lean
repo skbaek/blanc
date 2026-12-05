@@ -36,7 +36,7 @@ is the fees at the update world (4). -/
 def F7Output (F : Frame.Run.Node) : Prop :=
   (∀ i, callerPosted F i = liquidityReturned F 0 i) ∧
     ∀ u, liquidityUpdateNode F = some u → ∀ i,
-      liquidityReturned F 1 i = (fees (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int)
+      liquidityReturned F 1 i = (feesOwedToPosition (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int)
 
 /-- **The output after an after hook**, for a frame that skips the before hook. -/
 def F7AfterHookOutput : Prop :=

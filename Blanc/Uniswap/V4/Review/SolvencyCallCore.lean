@@ -269,8 +269,7 @@ theorem obligations_le_book_on {S : List Bytes} {w : World} {c : Address}
     (hLS : ∀ x ∈ listedPre c holders positions, x ∈ S)
     (hrel : RelOn S w G)
     (hdz : ∀ x ∈ deltaPresOf S, tload manager w (hashSlot x 0) = 0) :
-    (Blanc.V4.Headline.obligations w c holders positions : ℚ) ≤ book S w G c := by
-  rw [obligations_eq]
+    (Blanc.V4.obligations w c holders positions : ℚ) ≤ book S w G c := by
   have hinner : ∀ h ∈ holders, claimInnerPre h ∈ S := fun h hh => hLS _ (Finset.mem_insert_of_mem
     (Finset.mem_union_left _ (Finset.mem_biUnion.mpr ⟨h, hh, Finset.mem_insert_self _ _⟩)))
   have houter : ∀ h ∈ holders, claimOuterPre h c ∈ S := fun h hh => hLS _ (Finset.mem_insert_of_mem
@@ -291,7 +290,7 @@ theorem obligations_le_book_on {S : List Bytes} {w : World} {c : Address}
   have hfees : ((protocolFeesAccrued w c : ℕ) : ℚ) =
       if feesPre c ∈ S then (protocolFeesAccrued w c : ℚ) else 0 := by
     rw [ite_eq_left (hLS _ (Finset.mem_insert_self _ _))]
-  have hpos : ((∑ x ∈ positions, claim w c x : ℕ) : ℚ) ≤ ((poolKeysOf S).map (poolTerm G c)).sum := by
+  have hpos : ((∑ x ∈ positions, owedToPosition w c x : ℕ) : ℚ) ≤ ((poolKeysOf S).map (poolTerm G c)).sum := by
     rw [Nat.cast_sum, ← Finset.sum_fiberwise_of_maps_to (g := Pos.key) (t := positions.image Pos.key)
       (fun x hx => Finset.mem_image_of_mem _ hx)]
     have hkey : ∀ key ∈ positions.image Pos.key, key ∈ poolKeysOf S := by

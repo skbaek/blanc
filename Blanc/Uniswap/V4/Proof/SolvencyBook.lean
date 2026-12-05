@@ -52,13 +52,13 @@ reads has its preimage in `S`. -/
 theorem claim_eq_store {S : List Bytes} {w : World} {c : Address} {x : Pos} {i : Fin 2}
     (hi : x.key.side c = some i) (hb : poolPre x.key ∈ S) (hlo : tickPre x.key x.lo ∈ S)
     (hhi : tickPre x.key x.hi ∈ S) (hp : positionPre x ∈ S) (hkey : x.keyPre ∈ S) :
-    claim w c x = (poolStoreOn S w x.key).claim i (kOf x) := by
+    owedToPosition w c x = (poolStoreOn S w x.key).claim i (kOf x) := by
   have hpos : (poolStoreOn S w x.key).positions (kOf x) =
       ⟨positionLiquidity w x, positionLast w x 0, positionLast w x 1⟩ := by
     show (if positionPre (posOf x.key (kOf x)) ∈ S ∧ (posOf x.key (kOf x)).keyPre ∈ S then _ else _) = _
     rw [posOf_kOf, ite_eq_left (show _ ∧ _ from ⟨hp, hkey⟩)]
   have hv : (poolStoreOn S w x.key).view = viewOn S w x.key := rfl
-  unfold Blanc.CL.Model.Store.claim claim fees feeGrowthInsideAt
+  unfold Blanc.CL.Model.Store.claim owedToPosition feesOwedToPosition feeGrowthInsideAt
   rw [hi, hpos, hv]
   dsimp only
   have e1 : Blanc.CL.Model.PositionKey.lower (kOf x) = x.lo.val := rfl
@@ -125,12 +125,12 @@ claim at most the pool's term of the book. -/
 theorem fiber_le_poolTerm {S : List Bytes} {w : World} {G : Ghost} (hrel : RelOn S w G) (c : Address)
     {key : PoolKey} (hk : key ∈ poolKeysOf S) (F : Finset Pos) (hF : ∀ x ∈ F, x.key = key)
     (hS : ∀ x ∈ F, ∀ y ∈ x.readPre, y ∈ S) :
-    ∑ x ∈ F, (claim w c x : ℚ) ≤ poolTerm G c key := by
+    ∑ x ∈ F, (owedToPosition w c x : ℚ) ≤ poolTerm G c key := by
   unfold poolTerm
   split
   · rename_i i hi
     have hmem : ∀ x ∈ F, ∀ y ∈ x.readPre, y ∈ S := hS
-    have hst : ∀ x ∈ F, claim w c x = (poolStoreOn S w key).claim i (kOf x) := by
+    have hst : ∀ x ∈ F, owedToPosition w c x = (poolStoreOn S w key).claim i (kOf x) := by
       intro x hx
       have hxk := hF x hx
       have r := hmem x hx
@@ -141,7 +141,7 @@ theorem fiber_le_poolTerm {S : List Bytes} {w : World} {G : Ghost} (hrel : RelOn
         (r _ (by simp only [Pos.readPre, List.mem_cons, true_or, or_true]))
         (r _ (by simp only [Pos.readPre, List.mem_cons, true_or, or_true]))
       rw [e, hxk]
-    have hsum : ∑ x ∈ F, (claim w c x : ℚ) =
+    have hsum : ∑ x ∈ F, (owedToPosition w c x : ℚ) =
         ((((F.toList.map kOf).map ((poolStoreOn S w key).claim i)).sum : ℕ) : ℚ) := by
       rw [List.map_map, Finset.sum_map_toList, Nat.cast_sum]
       exact Finset.sum_congr rfl fun x hx => by rw [hst x hx]; rfl
@@ -162,7 +162,7 @@ theorem fiber_le_poolTerm {S : List Bytes} {w : World} {G : Ghost} (hrel : RelOn
         Nat.add_zero, Nat.cast_zero]
   · rename_i hi
     refine le_of_eq (Finset.sum_eq_zero fun x hx => ?_)
-    unfold claim
+    unfold owedToPosition
     rw [hF x hx, hi, Nat.cast_zero]
 
 /-! ## H4 -/
@@ -195,7 +195,7 @@ theorem obligations_le_book : ObligationsLeBookStatement := by
       if feesPre c ∈ S then (protocolFeesAccrued w c : ℚ) else 0 := by
     rw [if_pos (hLS _ (Finset.mem_insert_self _ _))]
   -- positions, grouped by pool
-  have hpos : ((∑ x ∈ positions, claim w c x : ℕ) : ℚ) ≤ ((poolKeysOf S).map (poolTerm G c)).sum := by
+  have hpos : ((∑ x ∈ positions, owedToPosition w c x : ℕ) : ℚ) ≤ ((poolKeysOf S).map (poolTerm G c)).sum := by
     rw [Nat.cast_sum, ← Finset.sum_fiberwise_of_maps_to (g := Pos.key) (t := positions.image Pos.key)
       (fun x hx => Finset.mem_image_of_mem _ hx)]
     have hkey : ∀ key ∈ positions.image Pos.key, key ∈ poolKeysOf S := by
