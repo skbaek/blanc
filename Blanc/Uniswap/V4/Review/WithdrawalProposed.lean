@@ -311,11 +311,14 @@ def v4_withdraws_headline (G : Lp.GasFigure) : Prop :=
     -- that ran code and succeeded started in. The withdrawal call is sent in `w`.
     ObservedIn hist n w →
     -- At `w` the manager is locked: no session of the manager is in progress.
-    -- How it is met: it holds at every block's end and at the start of every transaction, since
-    -- the lock is in transient storage, which is cleared after every transaction.
+    -- How it is met: at a block's end it holds by definition (transient storage is empty there).
+    -- Inside a block, by where the call is sent from: not from inside a session of the manager
+    -- (an `unlock` in progress), where the manager would refuse it.
     Locked w →
     -- At `w` no request of the position manager is in progress.
-    -- How it is met: as the lock, for the same reason.
+    -- How it is met: at a block's end, by definition, as the lock. Inside a block, by not sending
+    -- from inside a request of the position manager (such as its subscriber's notice), where the
+    -- position manager would refuse it.
     Lp.NoRequest w →
   ∀ (t : U256) (a r : Address) (x : Nat),
     -- The sender `a` is on the holder's side of token `t`: the token exists, and `a` is not zero
