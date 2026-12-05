@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Withdrawal
 import Blanc.Uniswap.V4.Review.SolvencyByRulesProposed
+import Blanc.Uniswap.V4.Review.Edited.Owner
 
 /-!
 # Uniswap v4 withdrawal by a liquidity provider: restated (a draft for the user's review)
@@ -14,7 +15,7 @@ Take a position token of Uniswap's position manager whose position holds liquidi
 from nothing up to all of its liquidity, and a recipient. There is a withdrawal request for them,
 fixed by the token, the amount and the recipient: `modifyLiquidities` with a decrease and a take of
 the pair (`Lp.withdrawal`). At any moment of the history at which the manager is locked and no
-request is in progress, an account on the holder's side can send it, and the call succeeds. The
+request is in progress, an account that may act on the token can send it, and the call succeeds. The
 recipient is paid, in each currency in which something is owed, exactly what the token is owed
 for that part. When the call returns, the token's liquidity is lower by exactly the amount, and
 the fees owed to the token are counted afresh from the removal. The transaction form says the
@@ -54,7 +55,7 @@ same of a transaction that carries the request.
 
 ## What is kept
 
-The position manager's vocabulary and the request (`Lp.holder`, `Lp.position`, `Lp.owed`,
+The position manager's vocabulary and the request (`Lp.position`, `Lp.owed`,
 `Lp.withdrawal`, `Lp.Sends`, ... in `Withdrawal.lean`, read from storage at the moment, with no
 points); the gas figure `G`, a parameter until the walk of the position manager delivers it; the
 stated depth; and what is asked of outside code (a paying call cooperates; the subscriber, if any,
@@ -271,9 +272,9 @@ def PosmPlacedAtBlockEnd (hist : History) (j : Nat) : Prop :=
 /-- **Uniswap v4: a liquidity provider can withdraw** (the call form). In every history under the
 manager's forks, at the end of whose block `k` the manager is fresh and at the end of whose block
 `j` the position manager is in place, at every world `w` observed in a block `n` after both at
-which neither contract is in the middle of a session: for every position token, sender on its
-holder's side, amount up to the token's liquidity and recipient that meet the premises below; for
-every rule book of each currency that is a token; for every gas and depth the outside code is to be
+which neither contract is in the middle of a session: for every position token, sender that may
+act on it, amount up to the token's liquidity and recipient that meet the premises below; for every
+rule book of each currency that is a token; for every gas and depth the outside code is to be
 given; and for every call that sends the withdrawal request for them from that sender in `w` with
 at least the stated gas and depth: the call enters code, and if the tokens obey the rules over the
 call, the hashes are apart, and the outside code the call reaches answers as asked, then the call
@@ -321,11 +322,13 @@ def v4_withdraws_headline (G : Lp.GasFigure) : Prop :=
     -- position manager would refuse it.
     Lp.NoRequest w →
   ∀ (t : U256) (a r : Address) (x : Nat),
-    -- The sender `a` is on the holder's side of token `t`: the token exists, and `a` is not zero
-    -- and is its holder, the address approved for it, or an operator of the holder.
-    -- How it is met: by the provider's action: send from the holder's account, or from an account
-    -- the holder approved (`ownerOf`, `getApproved`, `isApprovedForAll` show which).
-    Lp.OnHolderSide w a t →
+    -- The sender `a` may act on position token `t`, by the position manager's own check
+    -- (`_isApprovedOrOwner`): `t` exists (it has an owner), `a` is not the zero address, and `a` is
+    -- the owner of `t`, the address approved for `t`, or an operator the owner approved for all
+    -- its tokens.
+    -- How it is met: by the provider's action: send from the owner's account, or approve the sending
+    -- account first (`ownerOf`, `getApproved` and `isApprovedForAll` show who may).
+    Lp.ApprovedOrOwner w a t →
     -- The token's position holds liquidity.
     -- How it is met: by reading (`getPositionLiquidity(t)` on the position manager).
     0 < Lp.liquidity w t →
@@ -345,7 +348,7 @@ def v4_withdraws_headline (G : Lp.GasFigure) : Prop :=
     (∀ i, Lp.currency w t i ≠ manager ∧ Lp.currency w t i ≠ Posm.addr) →
     -- If the token has a subscriber, the position manager can call it: it is neither contract,
     -- and it has code.
-    -- How it is met: by reading (`subscriber(t)`, and the code at that address). The holder can
+    -- How it is met: by reading (`subscriber(t)`, and the code at that address). The owner can
     -- also unsubscribe before withdrawing.
     (Lp.hasSubscriber w t = true → Lp.SubscriberCallable w t) →
     -- What the token is owed on each side for `x` (the principal for removing `x` at the pool's
@@ -411,7 +414,7 @@ def v4_withdraws_headline (G : Lp.GasFigure) : Prop :=
     -- How it is met: for a token, from its code (a plain ERC-20 `transfer` does this; a token that
     -- takes a fee on transfer does not, and is outside the statement); for ether, by the
     -- provider's choice of recipient (an account without code always accepts; a contract must
-    -- accept within `g i`); for the subscriber, by the holder, who set it and can unsubscribe.
+    -- accept within `g i`); for the subscriber, by the owner, who set it and can unsubscribe.
     OutsideCooperates R w t r g d gs ds (rootDid root) →
   -- The token's position.
   let p := Lp.position w t
@@ -472,7 +475,7 @@ def v4_withdraws_tx_headline (G : Lp.GasFigure) : Prop :=
   let w := stateWorld h.state
   ∀ (t : U256) (a r : Address) (x : Nat),
     -- The token, the sender, the amount and the recipient, at `w`: as in the call form.
-    Lp.OnHolderSide w a t →
+    Lp.ApprovedOrOwner w a t →
     0 < Lp.liquidity w t →
     x ≤ Lp.liquidity w t →
     Lp.Admits r →
