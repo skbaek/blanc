@@ -103,6 +103,21 @@ theorem Forward.step_binary {r : Frame.Running} {op : PlainOp} {f : U256 → U25
     hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hr]
   rfl
 
+/-- Execute a three-operand word instruction with its row's gas charge. -/
+theorem Forward.step_ternary {r : Frame.Running} {op : PlainOp}
+    {f : U256 → U256 → U256 → U256} {c : Nat}
+    (hf : PlainOp.family op = .word (WordRow.ternary f c))
+    (hdec : NextOp.At r.context.code r.pc (.plain op))
+    {x y z : U256} {rest : List U256} (hs : r.state.machine.stack = x :: y :: z :: rest)
+    (hg : c ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state (f x y z :: rest) c)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, hf, Family.step, WordRow.step,
+    WordRow.ternary, Frame.State.liftMachine, NextOp.size, ite_true, Machine.popWords, Machine.pop,
+    hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, Machine.chargeGas,
+    safeSub, Step.ofHalt, hg, Machine.push, hr]
+  rfl
+
 theorem Forward.step_unary {r : Frame.Running} {op : PlainOp} {f : U256 → U256} {c : Nat}
     (hf : PlainOp.family op = .word (WordRow.unary f c))
     (hdec : NextOp.At r.context.code r.pc (.plain op))
@@ -339,6 +354,25 @@ theorem Forward.step_calldatacopy {r : Frame.Running}
     MemoryEffect.apply, Machine.memoryExpansionCost, hc, Machine.chargeGas, safeSub, hg, ↓reduceIte,
     Step.ofHalt]
 
+/-- Perform an in-bounds `RETURNDATACOPY` with its exact base, per-word and expansion charges. -/
+theorem Forward.step_returndatacopy {r : Frame.Running}
+    (decode : NextOp.At r.context.code r.pc (.plain .returndatacopy))
+    {d o n : U256} {rest : List U256} (stack : r.state.machine.stack = d :: o :: n :: rest)
+    (within : o.toNat + n.toNat ≤ r.state.machine.returnData.length) {charge : Nat}
+    (cost : Gas.veryLow + Gas.returnDataCopy * ceilDiv n.toNat 32 +
+      (calculateMemoryGasCost (memorySizeAfterAccesses r.state.machine.memory.size [(d.toNat, n.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size) = charge)
+    (enough : charge ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next (r.pc + 1) { r.state with machine := { r.state.machine with
+      stack := rest, gasLeft := r.state.machine.gasLeft - charge,
+      memory := r.state.machine.memory.write d.toNat (r.state.machine.returnData.sliceD o.toNat n.toNat 0) } }) := by
+  rw [step_of_next decode]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+    MemoryRow.step, Frame.State.liftMachine, NextOp.size, Machine.popWords, Machine.pop,
+    stack, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, MemoryEffect.ranges,
+    MemoryEffect.apply, Machine.memoryExpansionCost, cost, Machine.chargeGas, safeSub, enough,
+    ite_eq_right (Nat.not_lt.mpr within), ↓reduceIte, Step.ofHalt]
+
 /-- `TLOAD` (available from Cancun): the recipient's transient word at the key, at the warm
 price; nothing outside the machine changes. -/
 theorem Forward.step_tload {r : Frame.Running}
@@ -363,6 +397,64 @@ theorem Memory.extend_eq_self {m : Memory} {i n : Nat}
   obtain ⟨data, size, wf⟩ := m
   simp only [Memory.extend] at h ⊢
   congr
+
+private theorem popList_prefix {m : Machine} {topics rest : List U256}
+    (stack : m.stack = topics ++ rest) :
+    m.popList topics.length = .ok (topics, { m with stack := rest }) := by
+  cases h : m.popList topics.length with
+  | error e =>
+    rcases e with ⟨err, stopped⟩
+    obtain ⟨_, short, _⟩ := InstructionStep.popList_eq_error h
+    rw [stack, List.length_append] at short
+    omega
+  | ok out =>
+    rcases out with ⟨words, next⟩
+    obtain ⟨suffix, stack', length, rfl⟩ := InstructionStep.popList_eq_ok h
+    obtain ⟨rfl, rfl⟩ := List.append_inj (stack'.symm.trans stack) length
+    rfl
+
+/-- A log from memory that has already been paid for. The emitted data and topics are exactly
+the ones supplied to the machine instruction. -/
+theorem Forward.step_log_paid {r : Frame.Running} {n : Fin 5}
+    (hdec : NextOp.At r.context.code r.pc (.plain (.log n)))
+    (notStatic : r.context.isStatic = false)
+    {i sz : U256} {topics rest : List U256} (hs : r.state.machine.stack = i :: sz :: topics ++ rest)
+    (count : topics.length = n.val)
+    (paid : memorySizeAfterAccess r.state.machine.memory.size i.toNat sz.toNat = r.state.machine.memory.size)
+    {c : Nat} (cost : Gas.log + Gas.logData * sz.toNat + Gas.logTopic * n.val = c)
+    (hg : c ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next (r.pc + 1) ((wordPost r.state rest c).addLog
+      ⟨r.context.recipient, topics, Array.sliceD r.state.machine.memory.data i.toNat sz.toNat 0⟩)) := by
+  let afterOffset := { r.state.machine with stack := sz :: topics ++ rest }
+  let afterSize := { r.state.machine with stack := topics ++ rest }
+  let afterTopics := { r.state.machine with stack := rest }
+  let charged := { afterTopics with gasLeft := r.state.machine.gasLeft - c }
+  have popOffset : r.state.machine.popToNat = .ok (i.toNat, afterOffset) := by
+    unfold Machine.popToNat Machine.pop
+    rw [hs]
+    rfl
+  have popSize : afterOffset.popToNat = .ok (sz.toNat, afterSize) := rfl
+  have popTopics : afterSize.popList n.val = .ok (topics, afterTopics) := by
+    rw [← count]
+    exact popList_prefix (m := afterSize) rfl
+  have charge : afterTopics.chargeGas (({ topics := n } : LogRow).cost afterTopics i.toNat sz.toNat) =
+      .ok charged := by
+    unfold LogRow.cost Machine.memoryExpansionCost
+    change afterTopics.chargeGas (Gas.log + Gas.logData * sz.toNat + Gas.logTopic * n.val +
+      (calculateMemoryGasCost (memorySizeAfterAccesses r.state.machine.memory.size [(i.toNat, sz.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size)) = .ok charged
+    simp only [memorySizeAfterAccesses, paid, Nat.sub_self, Nat.add_zero, cost]
+    exact InstructionStep.chargeGas_of_le hg
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, NextOp.size,
+    Frame.State.liftLog, LogRow.step, bind, Except.bind, popOffset, popSize, popTopics, charge,
+    notStatic, Bool.not_false, Except.assert, ↓reduceIte]
+  have readBack : charged.readMemory i.toNat sz.toNat =
+      (Array.sliceD r.state.machine.memory.data i.toNat sz.toNat 0, charged) := by
+    unfold Machine.readMemory Memory.read
+    rw [show charged.memory = r.state.machine.memory from rfl, Memory.extend_eq_self paid]
+  rw [readBack]
+  rfl
 
 /-- A world with one transient word of `a` written. -/
 def tstoreWorld (W : World) (a : Address) (k v : U256) : World :=
@@ -652,6 +744,63 @@ theorem Forward.step_call {r : Frame.Running}
     U256.toNat_zero, or_true, ↓reduceIte, Nat.add_zero, Frame.State.chargeGas,
     Frame.State.liftMachine, Machine.chargeGas, safeSub, hcost, Frame.State.withMachine,
     Except.assert, hbal, prepareCall.step, hdepth]
+  rfl
+
+/-- A six-operand `STATICCALL` opens a zero-value static child under EIP-2929
+when depth and gas suffice and the target has no delegation designator.
+The supplied memory extension and gas quote determine the caller checkpoint. -/
+theorem Forward.step_staticcall {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.message .staticcall))
+    (hsg : r.context.block.rules.stateGas = none)
+    (hacc : r.context.block.rules.access = .eip2929)
+    {gas callee inI inS outI outS : U256} {rest : List U256}
+    (hs : r.state.machine.stack = gas :: callee :: inI :: inS :: outI :: outS :: rest)
+    (hnd : getDelegatedCodeAddress (r.state.code callee.toAddress) = none)
+    (hdepth : r.context.depthLeft ≠ 0)
+    {ext : Nat} (hext : calculateMemoryGasCost (memorySizeAfterAccesses r.state.machine.memory.size
+      [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size = ext)
+    (hpay : r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses + ext ≤
+      r.state.machine.gasLeft)
+    {cost grant : Nat}
+    (hq : MessageCall.gasCostAndChildGas 0 gas.toNat r.state.machine.gasLeft ext
+      (r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses) =
+        (cost, grant)) :
+    step r = .ok (.spawn
+      ⟨callMessage r.context grant 0 r.context.recipient callee.toAddress callee.toAddress true true
+        (Array.sliceD r.state.machine.memory.data inI.toNat inS.toNat 0)
+        (r.state.code callee.toAddress) false,
+        callCheckpoint r.state callee.toAddress rest (cost + ext)
+          [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]⟩
+      ⟨.call outI.toNat outS.toNat, false⟩ (r.pc + 1)) := by
+  have e1 : cost = (MessageCall.gasCostAndChildGas 0 gas.toNat r.state.machine.gasLeft ext
+      (r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses)).1 := by
+    rw [hq]
+  have e2 : grant = (MessageCall.gasCostAndChildGas 0 gas.toNat r.state.machine.gasLeft ext
+      (r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses)).2 := by
+    rw [hq]
+  subst e1 e2
+  clear hq
+  obtain ⟨pc, ctx, ⟨⟨stk, mem, gl, sg, rd⟩, w, sub, tr⟩⟩ := r
+  dsimp only [Frame.State.code, Frame.State.account, Frame.State.state,
+    Frame.State.accessedAddresses] at hdec hsg hacc hs hnd hdepth hext hpay ⊢
+  subst hs
+  have hcost := callCost_le (gas := gas.toNat) (cs := Gas.callStipend) hpay
+  have hd : ∀ m : Machine, ForkRules.accessDelegation ctx.block.rules
+      (Frame.State.addAccessedAddress ⟨m, w, sub, tr⟩ callee.toAddress) callee.toAddress =
+        ⟨false, callee.toAddress, Frame.State.code ⟨m, w, sub, tr⟩ callee.toAddress, 0,
+          Frame.State.addAccessedAddress ⟨m, w, sub, tr⟩ callee.toAddress⟩ :=
+    fun m => accessDelegation_of_none _ _ _ hnd
+  rw [step_of_next hdec]
+  simp only [NextOp.step, MessageOp.step, hsg, hacc, MessageOp.Outcome.ofExcept,
+    MessageOp.Outcome.toStep, NextOp.size, Frame.State.pop, Frame.State.popToAddress,
+    Frame.State.popToNat, Frame.State.liftMachineValue, Machine.pop, Machine.popToAddress,
+    Machine.popToNat, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, hd]
+  simp only [Frame.State.gasLeft, Frame.State.memoryExpansionCost, Frame.State.accessedAddresses,
+    Frame.State.addAccessedAddress, Frame.State.withSubstate, Machine.memoryExpansionCost, hext,
+    Nat.add_zero, Frame.State.chargeGas,
+    Frame.State.liftMachine, Machine.chargeGas, safeSub, hcost, Frame.State.withMachine,
+    prepareCall.step, hdepth]
   rfl
 
 /-! ### The covered forks share one schedule -/
