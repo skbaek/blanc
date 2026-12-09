@@ -425,6 +425,16 @@ runtime. An account proof of it against the block's state root shows it (its cod
 def PosmPlacedAtBlockEnd (hist : History) (j : Nat) : Prop :=
   ∃ inHist : j < hist.runs.length, hist.runs[j].post.state.getCode Posm.addr = Posm.code
 
+/-- **The two contracts are in place.** How it is settled: read, once each, by an account proof at
+a block's end (done for blocks 21,688,329 and 21,689,089; Plans
+`evidence/blanc-uniswap-line-v1/account-proof-20261203/`).
+
+1. At the end of block `freshAt` the manager is fresh: its code is the certified runtime and every
+   storage slot but its owner's is zero.
+2. At the end of some block the position manager's code is the certified runtime. -/
+def ContractsInPlace (hist : History) (freshAt : Nat) : Prop :=
+  FreshAtBlockEnd hist freshAt ∧ ∃ j, PosmPlacedAtBlockEnd hist j
+
 /-- **What the owner reads of a position.** -/
 structure Holding where
   /-- The position: its number in the position manager. -/

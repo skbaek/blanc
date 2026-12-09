@@ -77,16 +77,6 @@ def SamePosition (t : U256) (before after : World) : Prop :=
 
 /-! ## 2. What is read -/
 
-/-- **The two contracts are in place.** How it is settled: read, once each, by an account proof at
-a block's end (done for blocks 21,688,329 and 21,689,089; Plans
-`evidence/blanc-uniswap-line-v1/account-proof-20261203/`).
-
-1. At the end of block `freshAt` the manager is fresh: its code is the certified runtime and every
-   storage slot but its owner's is zero.
-2. At the end of some block the position manager's code is the certified runtime. -/
-def ContractsInPlace (hist : History) (freshAt : Nat) : Prop :=
-  FreshAtBlockEnd hist freshAt ∧ ∃ j, PosmPlacedAtBlockEnd hist j
-
 /-- **At the end of block `readAt` the position exists, in world `w`.** How it is settled: read. -/
 def ExistsAtBlockEnd (hist : History) (readAt : Nat) (t : U256) (w : World) : Prop :=
   AtBlockEnd hist readAt w ∧ Lp.owner w t ≠ 0

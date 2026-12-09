@@ -17,7 +17,9 @@ proof that a revision breaks is left broken and listed here.
 | `v4_fees_owed_headline` | `FeesOwed.lean` | approved 2026-12-05; its derivation under the situated-reasoner test is owed | `Proof/FeesOwedProof.lean`, not rebuilt since the move |
 | `v4_withdraws_headline` | `Withdrawal.lean` | the user took the current form on 2026-12-10 unless a special reason made it unusable; two defects were found and fixed the same day on the user's word (next section); **the fixed form awaits the user's review** | none. The walk of the position manager's code (`Proof/Withdrawal*.lean`) was written toward the earlier statements |
 | `weth_behaves`, `usdc_behaves` | `TokenTheorems.lean` | first drafts | none |
-| call-level withdrawal | not stated | planned first; to be stated over what a call tried (`tried`), as the transaction form now is | none |
+| `v4_withdraws_in_call_headline` | `WithdrawalCall.lean` | first draft, 2026-12-10: any call carrying the request, by an account that may act on the position, anywhere in a transaction; an enabling result for the three below and above | none |
+| `v4_withdraws_through_alm_proxy` | `WithdrawalVia.lean` | first draft, 2026-12-10: `ALMProxy.doCall` by a `CONTROLLER` account forwarding the request | none; `ALMProxy`'s code is not in the tree |
+| `v4_withdraws_through_safe` | `WithdrawalVia.lean` | first draft, 2026-12-10: `execTransaction` on a Safe 1.4.1 with no guard, signed by approved hashes | none; the Safe's code is not in the tree |
 | `v4_position_untouched_headline` | `Integrity.lean` | first draft, 2026-12-10: nobody but an account that may act on a position changes it | none |
 | `v4_no_new_actor_headline` | `Integrity.lean` | first draft, 2026-12-10: nobody new may act on a position unless its owner's side lets them, or the owner signed | none |
 | integrity, "a move does what it asks", for additions | not stated | not drafted: an addition is paid through Permit2, which has no vocabulary here | none |
@@ -30,7 +32,7 @@ proof that a revision breaks is left broken and listed here.
    `transfer` the withdrawal fails and nothing is listed, so every premise about the transaction
    held with nothing to be about while `Withdrawn` was false. Fixed: those premises now read what
    the transaction tried (`attempt`, built on `tried` in `Blanc/Chain/HistoryFrames.lean`), which
-   lists what the two contracts' code did whether or not it was kept. Nothing new is asked of a
+   lists what the two contracts' code did whether or not it was kept (`tried` lists everything; `keeping` leaves out what failed calls to other code did). Nothing new is asked of a
    token; `TokenPaysOut` already said each `transfer` succeeds. The token's rules inside the
    transaction are asked call by call (`KeepsRules`, part 3), because a transaction that fails is
    undone as a whole. USDC's conduct premise in `TokenTheorems.lean` reads `attempt` too. The
