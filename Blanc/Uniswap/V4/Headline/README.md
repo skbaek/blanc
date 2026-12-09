@@ -55,6 +55,9 @@ Every proof file that imports one of them is blocked behind it, so the proof tab
 read as: no native proof builds at present. The files the statements import were repaired
 (`Blanc/Chain/History`, `HistoryFrames`, `Ether`, `SpineBridgeFacts`) and build.
 
+`Exec/WitnessFees.lean` runs the two fee statements' definitions on the executed witness; it builds
+under the present pin.
+
 `SurfaceCheck.lean` defines the machine check of what a statement reaches; `SolvencyChecks.lean`
 runs it on the solvency statements. The other files run it on their own statement.
 
