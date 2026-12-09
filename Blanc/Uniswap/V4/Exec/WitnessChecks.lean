@@ -390,7 +390,7 @@ def rangeW : TickRange := ⟨tickIx loW, tickIx hiW, by show loW < hiW; decide�
 def balOf (w : World) (c : Address) : Nat := if c = 0 then etherBalance w else tokenT.balance w manager
 
 def termsAt (w : World) (c : Address) : String :=
-  s!"claimBalance(router) {claimBalance w c router}, protocolFeesAccrued {protocolFeesAccrued w c}, claim(position) {claim w c posW} (principalDown {(match posW.key.side c with | some i => Blanc.CL.principalDown i (positionLiquidity w posW) posW.lo posW.hi (sqrtPrice w posW.key) (tick w posW.key) | none => 0)}, fees {fees w c posW}), obligations {obligations w c {router} {posW}}, balance {balOf w c}"
+  s!"claimBalance(router) {claimBalance w c router}, protocolFeesAccrued {protocolFeesAccrued w c}, owedToPosition {owedToPosition w c posW} (principalDown {(match posW.key.side c with | some i => Blanc.CL.principalDown i (positionLiquidity w posW) posW.lo posW.hi (sqrtPrice w posW.key) (tick w posW.key) | none => 0)}, fees {feesOwedToPosition w c posW}), obligations {obligations w c {router} {posW}}, balance {balOf w c}"
 
 def lines (title : String) (ls : List String) : IO Unit := do
   IO.println s!"== {title}"
@@ -467,7 +467,7 @@ def lines (title : String) (ls : List String) : IO Unit := do
     let _ ← ex (etherInstance hpts rt q router posW)
     lines s!"v4_solvent_ether at {q.val}: every premise and the conclusion hold" [termsAt w 0,
       s!"ether in existence per block (parent tip): {hist.runs.map fun kb => totalEther kb.parent.state}"]
-    if claim w 0 posW = 0 ∨ claim w token posW = 0 ∨ claimBalance w 0 router = 0 ∨ claimBalance w token router = 0 then
+    if owedToPosition w 0 posW = 0 ∨ owedToPosition w token posW = 0 ∨ claimBalance w 0 router = 0 ∨ claimBalance w token router = 0 then
       throw (IO.userError "a claim is not positive")
   need (decide (0 < protocolFeesAccrued (pts[qTip.val]'(hpts ▸ qTip.isLt)).world 0)) "protocol fees accrued in ether at the last tip are positive"
   -- what is undone between r₁ and r₂
@@ -551,7 +551,7 @@ def lines (title : String) (ls : List String) : IO Unit := do
   let ptsB := trB.points
   let wB := ((ptsB.getLast?.map (·.world)).getD (stateWorld .empty))
   lines "control: the position burned in a fourth block" [s!"{trB.runs.length} blocks; at the last tip: " ++ termsAt wB 0, termsAt wB token]
-  if claim wB 0 posW != 0 || claim wB token posW != 0 then throw (IO.userError "control: burn")
+  if owedToPosition wB 0 posW != 0 || owedToPosition wB token posW != 0 then throw (IO.userError "control: burn")
   -- control: the lying token
   let trL ← IO.ofExcept (lyingHistory?.mapError IO.userError)
   let tpL := pointsT trL

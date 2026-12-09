@@ -40,7 +40,7 @@ def plainSession (w : World) (ops : List Op) : Except String World :=
 def solvRows (w : World) (tag : String) : List Row :=
   [0, 1].map fun (i : Fin 2) =>
     let c := currencies keyC i
-    let owed := claim w c posC + protocolFeesAccrued w c + claimBalance w c router
+    let owed := owedToPosition w c posC + protocolFeesAccrued w c + claimBalance w c router
     row s!"{tag}: solvent on side {i.val} (balance - claims - protocol fees - claim tokens = {(balanceOf w c : Int) - owed})"
       (decide (owed ≤ balanceOf w c)) true
 

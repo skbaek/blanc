@@ -238,26 +238,26 @@ def feeGrowthInsideAt (w : World) (k : PoolKey) (i : Fin 2) (lo hi : Int) : Nat 
   Blanc.CL.getFeeGrowthInside (tick w k) lo hi (feeGrowthGlobal w k i)
     ((tickInfo w k lo).outside i) ((tickInfo w k hi).outside i)
 
-/-- The position's uncollected fees in currency `c`, as the contract computes them
-(`Blanc.CL.feesOwed`: the wrapped difference times the liquidity, over `2^128`, rounded down);
-zero unless `c` is one of its pool's currencies. -/
-def fees (w : World) (c : Address) (p : Pos) : Nat :=
+/-- **The fees owed to a position** in currency `c`: its uncollected fees, as the contract
+computes them (`Blanc.CL.feesOwed`: the growth inside its range since its snapshot, times its
+liquidity, over `2^128`, rounded down); zero unless `c` is one of its pool's currencies. -/
+def feesOwedToPosition (w : World) (c : Address) (p : Pos) : Nat :=
   match p.key.side c with
   | none => 0
   | some i => Blanc.CL.feesOwed (feeGrowthInsideAt w p.key i p.lo p.hi) (positionLast w p i)
       (positionLiquidity w p)
 
-/-- **A position's claim** in currency `c`: its principal on that side rounded down
-(`Blanc.CL.principalDown`, what removing all its liquidity at the stored price and tick credits)
-plus its uncollected fees; zero unless `c` is one of its pool's currencies. -/
-def claim (w : World) (c : Address) (p : Pos) : Nat :=
+/-- **What a position is owed** in currency `c`: its principal on that side, rounded down
+(`Blanc.CL.principalDown`: what removing all its liquidity at the pool's price and tick credits),
+plus the fees owed to it; zero unless `c` is one of its pool's currencies. -/
+def owedToPosition (w : World) (c : Address) (p : Pos) : Nat :=
   match p.key.side c with
   | none => 0
   | some i =>
     Blanc.CL.principalDown i (positionLiquidity w p) p.lo p.hi (sqrtPrice w p.key) (tick w p.key) +
-      fees w c p
+      feesOwedToPosition w c p
 
-/-- The preimages a position's claim reads through: the pool id, the pool's base, the two tick
+/-- The preimages what a position is owed reads through: the pool id, the pool's base, the two tick
 records, the position key and the position's record. -/
 def Pos.readPre (p : Pos) : List Bytes :=
   [p.key.idPre, poolPre p.key, tickPre p.key p.lo, tickPre p.key p.hi, p.keyPre, positionPre p]

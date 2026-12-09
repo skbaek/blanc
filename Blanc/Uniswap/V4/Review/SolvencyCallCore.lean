@@ -1,0 +1,482 @@
+import Blanc.Uniswap.V4.Review.FeeAccrualCallBooks
+import Blanc.Uniswap.V4.Review.SolvencyProposed
+import Blanc.Lift.UniswapV4.PoolManager.LockFlag
+
+/-!
+# Shared call-view core for native Uniswap v4 solvency proofs
+
+Provides the shared fixed-seed infrastructure used by both `SolvencyTokenProof.lean` and
+`SolvencyEtherProof.lean`, working natively on Jaune's `Frame.Run` and `Blanc.Chain.CallView`
+without point lists, `Scan`, or `StackLocks`:
+
+* equal-membership congruence for `book`, `deltaPresOf`, and `nonzeroDeltas`;
+* `LockFactsOn S w` and its transport across `WordsEq`, transient drops, and manager segments;
+* `book_freshManager_zero` and `obligations_le_book_on`;
+* `retainedFrame_locked` (dual of `retainedFrame_unlocked` via `managerFrame_finishLocked`);
+* the 1-line pending-amount lock invariant helpers (`segment_pending_lock`, `callRan_locked_back`).
+-/
+
+namespace Blanc.V4.Headline
+
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Proof
+open Blanc.Lift.UniswapV4.PoolManager
+
+open Classical
+
+/-! ## 1. Small helpers on `WordsEq`, `FrameEntryFacts`, and `KeepsPoolPrices` -/
+
+theorem wordsEq_symm {w w' : World} (h : WordsEq w w') : WordsEq w' w :=
+  ⟨fun k => (h.1 k).symm, fun k => (h.2 k).symm⟩
+
+theorem FrameEntryFacts.spineHasCode_core {F w : Frame.Run.Node} (facts : FrameEntryFacts F)
+    (inSpine : w ∈ Frame.Run.spine F.run) : (w.start.state.world.state.get manager).code.size ≠ 0 := by
+  change (w.start.state.world.state.getCode manager).size ≠ 0
+  rw [facts.spineCode inSpine]
+  exact managerCode_size_ne
+
+theorem FrameEntryFacts.frameSized_core {F : Frame.Run.Node} (facts : FrameEntryFacts F) :
+    FrameSized F :=
+  ⟨facts.calldata.trans (by decide), frame_spine_reply_length_lt facts.noStateGas
+    (Blanc.Chain.entered_memoryPotential_lt facts.entered)⟩
+
+theorem finishNode_managerKept_core {F w : Frame.Run.Node} (facts : FrameEntryFacts F)
+    (inSpine : w ∈ Frame.Run.spine F.run) (finishes : IsFinishNode w = true)
+    {e : Frame.Exit} (exited : F.exit = .ok e) :
+    AccountKept manager (nodeWorldN w) e.state.world := by
+  have safe := code_spine_safe facts.entered.pc facts.executes w inSpine
+  have code := facts.spineHasCode_core inSpine
+  obtain ⟨_, eqExit, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F w).mpr inSpine
+  have exitHere := eqExit.trans exited
+  unfold IsFinishNode at finishes
+  split at finishes
+  · rename_i out s head
+    have exitHead : w.exit = .ok (.finished out s) := by
+      rcases w with ⟨r, raw, run⟩
+      cases run with
+      | halt => exact Frame.Run.Head.halt.inj head
+      | next | callDone | callRan | callDoneEnd | callRanEnd => cases head
+    have eq := Except.ok.inj (exitHere.symm.trans exitHead)
+    rw [eq]
+    exact finished_node_keeps_account (protected_of_code code) (fun h => (safe h).1) head
+  · cases finishes
+
+theorem keepsPoolPrices_of_sload {S : List Bytes} {before after : World}
+    (words : ∀ k, sload manager after k = sload manager before k) :
+    KeepsPoolPrices S before after := by
+  intro key _ nonzero
+  simpa only [sqrtPrice, slot0, words] using nonzero
+
+theorem keepsPoolPrices_trans {S : List Bytes} {w₁ w₂ w₃ : World}
+    (h₁ : KeepsPoolPrices S w₁ w₂) (h₂ : KeepsPoolPrices S w₂ w₃) :
+    KeepsPoolPrices S w₁ w₃ :=
+  fun key hkey hnz => h₂ key hkey (h₁ key hkey hnz)
+
+theorem isFinishNode_nodeSpawn_none {w : Frame.Run.Node} (h : IsFinishNode w = true) :
+    nodeSpawn w = none := by
+  rcases w with ⟨r, out, run⟩
+  cases run <;> simp only [IsFinishNode, Frame.Run.Node.head, reduceCtorEq] at h
+  rfl
+
+theorem pendingOf_finishNode {c : Address} {ctx : CallContext} {w : Frame.Run.Node}
+    (h : IsFinishNode w = true) : pendingOf c ctx (nodeSpawn w) = 0 := by
+  rw [isFinishNode_nodeSpawn_none h]
+  rfl
+
+theorem openedAllow_finishNode {c : Address} {ctx : CallContext} {w : Frame.Run.Node}
+    (h : IsFinishNode w = true) : openedAllow c ctx (nodeSpawn w) = 0 := by
+  rw [isFinishNode_nodeSpawn_none h]
+  rfl
+
+/-! ## 2. Equal-membership congruence over fixed seeds -/
+
+theorem deltaPresOf_congr {S S' : List Bytes} (heq : ∀ x, x ∈ S ↔ x ∈ S') (x : Bytes) :
+    x ∈ deltaPresOf S' ↔ x ∈ deltaPresOf S := by
+  simp only [mem_deltaPresOf_iff, heq]
+
+theorem nonzeroDeltas_congr {S S' : List Bytes} (heq : ∀ x, x ∈ S ↔ x ∈ S') (w : World) :
+    nonzeroDeltas S' w = nonzeroDeltas S w := by
+  unfold nonzeroDeltas
+  refine List.Perm.length_eq ((List.perm_ext_iff_of_nodup ((List.nodup_dedup _).filter _)
+    ((List.nodup_dedup _).filter _)).mpr fun x => ?_)
+  show x ∈ (deltaPresOf S').filter _ ↔ x ∈ (deltaPresOf S).filter _
+  simp only [List.mem_filter, deltaPresOf_congr heq]
+
+theorem book_congr {S S' : List Bytes} (heq : ∀ x, x ∈ S ↔ x ∈ S') (w : World) (G : Ghost)
+    (c : Address) : book S' w G c = book S w G c := by
+  have hsub : ∀ x ∈ S, x ∈ S' := fun x hx => (heq x).mp hx
+  have hsub' : ∀ x ∈ S', x ∈ S := fun x hx => (heq x).mpr hx
+  unfold book
+  have h1 : ((claimHoldersOf S').map fun h =>
+      if claimOuterPre h c ∈ S' then (claimBalance w c h : ℚ) else 0).sum =
+      ((claimHoldersOf S).map fun h =>
+        if claimOuterPre h c ∈ S then (claimBalance w c h : ℚ) else 0).sum := by
+    unfold claimHoldersOf
+    refine sum_dedup_ext (mem_filterMap_sub hsub _) (fun h hh hn => ?_) (fun h _ => ?_)
+    · exact absurd (mem_filterMap_sub hsub' _ h hh) hn
+    · simp only [heq]
+  have h2 : (if feesPre c ∈ S' then (protocolFeesAccrued w c : ℚ) else 0) =
+      (if feesPre c ∈ S then (protocolFeesAccrued w c : ℚ) else 0) := by
+    simp only [heq]
+  have h3 : ((poolKeysOf S').map fun key => match key.side c with
+      | some i => (G key).potential i | none => 0).sum =
+      ((poolKeysOf S).map fun key => match key.side c with
+      | some i => (G key).potential i | none => 0).sum := by
+    unfold poolKeysOf
+    refine sum_dedup_ext (fun key hk => List.mem_dedup.mp (poolKeysOf_mono hsub key (List.mem_dedup.mpr hk)))
+      (fun key hk hn => absurd (List.mem_dedup.mp (poolKeysOf_mono hsub' key (List.mem_dedup.mpr hk))) hn)
+      (fun _ _ => rfl)
+  have h4 : ((deltaAccountsOf S' c).map fun a => (delta w a c : ℚ)).sum =
+      ((deltaAccountsOf S c).map fun a => (delta w a c : ℚ)).sum := by
+    unfold deltaAccountsOf
+    refine sum_dedup_ext (mem_filterMap_sub hsub _)
+      (fun a ha hn => absurd (mem_filterMap_sub hsub' _ a ha) hn) (fun _ _ => rfl)
+  rw [h1, h2, h4, add_left_inj, add_right_inj]
+  exact h3
+
+theorem segPreN_mem_fixed {hist : History} {block : Block.Run hist.cfg}
+    (inHistory : block ∈ hist.runs) {F n m : Frame.Run.Node} {prev : Option Frame.Run.Node}
+    {listed : List Bytes}
+    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (runsAs : RunsAs manager F.start.context = true)
+    (start : SegStartDone F prev n) :
+    ∀ pre ∈ segPreN n m, pre ∈ managerHashed hist ++ listed := by
+  intro pre member
+  obtain ⟨node, inSegment, hashed⟩ := List.mem_filterMap.mp member
+  have inSpine : node ∈ Frame.Run.spine n.run := List.mem_of_mem_take inSegment
+  obtain ⟨earlierNodes, suffix⟩ := Blanc.Lift.Keys.spine_split_of_mem start.mem
+  have inFrame : node ∈ Frame.Run.spine F.run := suffix.symm ▸ List.mem_append_right _ inSpine
+  exact List.mem_append_left _
+    (spine_hashes_mem_managerHashed inHistory retained runsAs node inFrame pre hashed)
+
+theorem mem_fixed_append_segPreN {S seg : List Bytes} (tracked : ∀ x ∈ seg, x ∈ S) (x : Bytes) :
+    x ∈ S ↔ x ∈ S ++ seg := by
+  rw [List.mem_append]
+  exact ⟨Or.inl, fun h => h.elim id (tracked x)⟩
+
+theorem preApart_of_noSlotCollision {hist : History} {listed : Finset Bytes}
+    (separated : NoSlotCollision hist listed) :
+    PreApart (managerHashed hist ++ listed.toList) := by
+  apply separated.preApart
+  intro pre member
+  exact List.mem_append_left _ member
+
+/-! ## 3. Lock facts over fixed seeds -/
+
+/-- The delta count matches the number of nonzero tracked deltas, and while locked every tracked
+delta slot holds zero. -/
+structure LockFactsOn (S : List Bytes) (w : World) : Prop where
+  count : deltaCount w = nonzeroDeltas S w
+  lockedZero : Locked w → ∀ x ∈ deltaPresOf S, tload manager w (hashSlot x 0) = 0
+
+theorem LockFactsOn.of_words {S : List Bytes} {w w' : World} (h : LockFactsOn S w)
+    (hw : WordsEq w w') : LockFactsOn S w' where
+  count := by rw [deltaCount_words hw, h.count, nonzeroDeltas_words hw]
+  lockedZero := fun hl x hx => by
+    rw [hw.2]
+    exact h.lockedZero ((locked_words hw).mp hl) x hx
+
+theorem LockFactsOn.of_emptyTransient {S : List Bytes} {w : World}
+    (ht : ∀ k, tload manager w k = 0) : LockFactsOn S w where
+  count := by rw [nonzeroDeltas_drop ht]; exact ht _
+  lockedZero := fun _ _ _ => ht _
+
+theorem tload_of_emptyTransient (a : Address) {w : World} (he : w.transientStorage = .empty)
+    (k : Nat) : tload a w k = 0 := by
+  have h : (w.transientStorage.getD a Storage.empty).isEmpty = true := by rw [he]; rfl
+  unfold tload Storage.get
+  rw [Std.TreeMap.getD_of_isEmpty h]
+  rfl
+
+theorem tload_stateWorld_zero (s : State) (k : Nat) : tload manager (stateWorld s) k = 0 :=
+  tload_of_emptyTransient manager rfl k
+
+theorem locked_stateWorld (s : State) : Locked (stateWorld s) :=
+  tload_stateWorld_zero s unlockedSlot
+
+theorem LockFactsOn.of_segment {F n m : Frame.Run.Node} {S : List Bytes}
+    {prev : Option Frame.Run.Node} {G G' : Ghost}
+    (h : LockFactsOn S (nodeWorldN n)) (apart : PreApart S)
+    (tracked : ∀ x ∈ segPreN n m, x ∈ S)
+    (eff : SegmentEffectStatic F S prev n m G G') : LockFactsOn S (nodeWorldN m) := by
+  have heq := mem_fixed_append_segPreN tracked
+  refine ⟨?_, ?_⟩
+  · have hcount := eff.count
+    rw [nonzeroDeltas_congr heq, h.count] at hcount
+    have hlt1 := tload_lt manager (nodeWorldN m) countSlot
+    have hlt2 := count_fits S (nodeWorldN m) apart
+    unfold deltaCount at hcount hlt1 ⊢
+    omega
+  · intro hl x hx
+    have hx' : x ∈ deltaPresOf (S ++ segPreN n m) := (deltaPresOf_congr heq x).mpr hx
+    by_cases hln : Locked (nodeWorldN n)
+    · rw [(eff.lockedKeeps hln).1 x hx']
+      exact h.lockedZero hln x hx
+    · obtain ⟨-, hcnt0, hkeep⟩ := eff.relock hln hl
+      rw [hkeep x hx']
+      have hnz0 : nonzeroDeltas S (nodeWorldN n) = 0 := h.count.symm.trans hcnt0
+      exact deltas_zero_of_count hnz0 x hx
+
+/-! ## 4. Fresh manager book zero and obligations bound -/
+
+/-- At a fresh block end, every tracked record slot holds zero, so the book of the empty ghost
+is zero. -/
+theorem book_freshManager_zero {s : State} {S : List Bytes} (fresh : FreshManager s)
+    (apart : PreApart S) (c : Address) : book S (stateWorld s) emptyGhost c = 0 := by
+  have zero {pre : Bytes} (member : pre ∈ S) :
+      sload manager (stateWorld s) (hashSlot pre 0) = 0 := by
+    have clear := apart.2 pre member 0 (mem_slotOffsets (by decide)) ownerSlot (by decide)
+    rcases fresh.2 (hashSlot pre 0).toU256 with atOwner | empty
+    · rw [U256.toNat_toU256_of_lt (hashSlot_lt pre 0)] at atOwner
+      exact (clear atOwner).elim
+    · change ((s.getStorage manager).get (hashSlot pre 0).toU256).toNat = 0
+      rw [empty, U256.toNat_zero]
+  unfold book
+  have h1 : ((claimHoldersOf S).map fun h =>
+      if claimOuterPre h c ∈ S then (claimBalance (stateWorld s) c h : ℚ) else 0).sum = 0 := by
+    refine List.sum_eq_zero fun y hy => ?_
+    obtain ⟨h, -, rfl⟩ := List.mem_map.mp hy
+    by_cases hm : claimOuterPre h c ∈ S
+    · rw [ite_eq_left hm]
+      unfold claimBalance
+      rw [zero hm, Nat.cast_zero]
+    · rw [ite_eq_right hm]
+  have h2 : (if feesPre c ∈ S then (protocolFeesAccrued (stateWorld s) c : ℚ) else 0) = 0 := by
+    by_cases hm : feesPre c ∈ S
+    · rw [ite_eq_left hm]
+      unfold protocolFeesAccrued
+      rw [zero hm, Nat.cast_zero]
+    · rw [ite_eq_right hm]
+  have h3 : ((poolKeysOf S).map fun key => match key.side c with
+      | some i => (emptyGhost key).potential i | none => 0).sum = 0 := by
+    refine List.sum_eq_zero fun y hy => ?_
+    obtain ⟨key, -, rfl⟩ := List.mem_map.mp hy
+    rcases key.side c with _ | i
+    · rfl
+    · exact emptyGhost_potential key i
+  have h4 : ((deltaAccountsOf S c).map fun a => (delta (stateWorld s) a c : ℚ)).sum = 0 := by
+    refine List.sum_eq_zero fun y hy => ?_
+    obtain ⟨a, -, rfl⟩ := List.mem_map.mp hy
+    unfold delta
+    rw [tload_stateWorld_zero]
+    rfl
+  rw [h1, h2, h4, zero_add, zero_add, add_zero]
+  exact h3
+
+/-- At any world with a related ghost and zero tracked deltas, the headline obligations for listed
+holders and positions are bounded by the book. -/
+theorem obligations_le_book_on {S : List Bytes} {w : World} {c : Address}
+    {holders : Finset Address} {positions : Finset Pos} {G : Ghost}
+    (hLS : ∀ x ∈ listedPre c holders positions, x ∈ S)
+    (hrel : RelOn S w G)
+    (hdz : ∀ x ∈ deltaPresOf S, tload manager w (hashSlot x 0) = 0) :
+    (Blanc.V4.obligations w c holders positions : ℚ) ≤ book S w G c := by
+  have hinner : ∀ h ∈ holders, claimInnerPre h ∈ S := fun h hh => hLS _ (Finset.mem_insert_of_mem
+    (Finset.mem_union_left _ (Finset.mem_biUnion.mpr ⟨h, hh, Finset.mem_insert_self _ _⟩)))
+  have houter : ∀ h ∈ holders, claimOuterPre h c ∈ S := fun h hh => hLS _ (Finset.mem_insert_of_mem
+    (Finset.mem_union_left _ (Finset.mem_biUnion.mpr
+      ⟨h, hh, Finset.mem_insert_of_mem (Finset.mem_singleton_self _)⟩)))
+  have hread : ∀ x ∈ positions, ∀ y ∈ x.readPre, y ∈ S := fun x hx y hy => hLS _ (Finset.mem_insert_of_mem
+    (Finset.mem_union_right _ (Finset.mem_biUnion.mpr ⟨x, hx, List.mem_toFinset.mpr hy⟩)))
+  have hclaims : ((∑ h ∈ holders, claimBalance w c h : ℕ) : ℚ) ≤
+      ((claimHoldersOf S).map fun h =>
+        if claimOuterPre h c ∈ S then (claimBalance w c h : ℚ) else 0).sum := by
+    rw [Nat.cast_sum]
+    refine finset_sum_le_list_sum (List.nodup_dedup _)
+      (fun h hh => mem_claimHoldersOf_iff.mpr (hinner h hh))
+      (fun h hh => le_of_eq (ite_eq_left (houter h hh)).symm) (fun h _ => ?_)
+    split
+    · exact Nat.cast_nonneg _
+    · exact le_refl _
+  have hfees : ((protocolFeesAccrued w c : ℕ) : ℚ) =
+      if feesPre c ∈ S then (protocolFeesAccrued w c : ℚ) else 0 := by
+    rw [ite_eq_left (hLS _ (Finset.mem_insert_self _ _))]
+  have hpos : ((∑ x ∈ positions, owedToPosition w c x : ℕ) : ℚ) ≤ ((poolKeysOf S).map (poolTerm G c)).sum := by
+    rw [Nat.cast_sum, ← Finset.sum_fiberwise_of_maps_to (g := Pos.key) (t := positions.image Pos.key)
+      (fun x hx => Finset.mem_image_of_mem _ hx)]
+    have hkey : ∀ key ∈ positions.image Pos.key, key ∈ poolKeysOf S := by
+      intro key hk
+      obtain ⟨x, hx, rfl⟩ := Finset.mem_image.mp hk
+      exact mem_poolKeysOf_iff.mpr ⟨hread x hx _ (List.mem_cons_self ..),
+        hread x hx _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))⟩
+    refine finset_sum_le_list_sum (List.nodup_dedup _) hkey (fun key hk => ?_)
+      (fun key hk => poolTerm_nonneg hrel c hk)
+    exact fiber_le_poolTerm hrel c (hkey key hk) _ (fun x hx => (Finset.mem_filter.mp hx).2)
+      (fun x hx => hread x (Finset.mem_filter.mp hx).1)
+  have hdel : ((deltaAccountsOf S c).map fun a => (delta w a c : ℚ)).sum = 0 := by
+    refine List.sum_eq_zero fun y hy => ?_
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hy
+    unfold deltaAccountsOf at ha
+    rw [List.mem_dedup, List.mem_filterMap] at ha
+    obtain ⟨x, hx, hxa⟩ := ha
+    split at hxa
+    · rename_i he
+      rw [Option.some.injEq] at hxa
+      subst hxa
+      have hz := hdz x (mem_deltaPresOf_of hx he)
+      unfold delta
+      rw [he, hz, Nat.cast_zero, wrapI_zero, Int.cast_zero]
+    · cases hxa
+  unfold Blanc.V4.obligations book
+  rw [Nat.cast_add, Nat.cast_add, hdel, add_zero]
+  exact add_le_add (add_le_add hclaims (le_of_eq hfees)) hpos
+
+/-! ## 5. Lock preservation across finished frames (`retainedFrame_locked`) -/
+
+private theorem spine_locked_of_edges {F : Frame.Run.Node}
+    (initial : Locked F.start.state.world)
+    (edge : ∀ w ∈ Frame.Run.spine F.run, ∀ n, w.parentNext = some n →
+      Locked (nodeWorldN w) → Locked (nodeWorldN n)) :
+    ∀ n ∈ Frame.Run.spine F.run, Locked (nodeWorldN n) := by
+  intro n mem
+  obtain ⟨i, atIndex⟩ := List.mem_iff_getElem?.mp mem
+  clear mem
+  induction i generalizing n with
+  | zero =>
+    rcases F with ⟨r, out, run⟩
+    rw [spine_zero run, Option.some.injEq] at atIndex
+    exact atIndex ▸ initial
+  | succ i ih =>
+    have before : i < (Frame.Run.spine F.run).length :=
+      Nat.lt_of_succ_lt (List.getElem?_eq_some_iff.mp atIndex).1
+    let w := (Frame.Run.spine F.run)[i]
+    have atPrior : (Frame.Run.spine F.run)[i]? = some w := List.getElem?_eq_getElem before
+    exact edge w (List.mem_of_getElem? atPrior) n (spine_next F.run i w n atPrior atIndex) (ih w atPrior)
+
+/-- Every finished frame entered with the manager locked exits with the manager locked. -/
+theorem retainedFrame_locked :
+    ∀ F : Frame.Run.Node, FrameEntryFacts F → Frame.rawFinished F.exit = true →
+      Locked F.start.state.world → ∀ e, F.exit = .ok e → Locked e.state.world := by
+  intro F
+  induction F using Frame.Run.Node.strongRec with
+  | step F ih =>
+    intro facts finished initial e exited
+    have callLocked : ∀ w ∈ Frame.Run.spine F.run, IsCallNode w = true →
+        ∀ next, w.parentNext = some next → Locked (nodeWorldN w) → Locked (nodeWorldN next) := by
+      intro w inSpine isCall next resumes locked
+      have code := facts.spineHasCode_core inSpine
+      obtain ⟨_, eqExit, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F w).mpr inSpine
+      rcases w with ⟨r, out, run⟩
+      cases run with
+      | halt | next => cases isCall
+      | callDoneEnd stepped entered returned | callRanEnd stepped entered _ returned =>
+        rw [← eqExit] at finished
+        change Frame.rawFinished _ = true at finished
+        rw [resumeCaller_error_raw returned] at finished
+        cases finished
+      | callDone stepped entered returned rest =>
+        have kept := parentNext_done_keeps (by rfl) resumes (protected_of_code code)
+        unfold Locked nodeWorldN
+        rw [kept.tload_eq unlockedSlot]
+        exact locked
+      | @callRan _ f pending pc cr raw state _ stepped entered child returned rest =>
+        let w : Frame.Run.Node := ⟨r, out, .callRan stepped entered child returned rest⟩
+        let c : Frame.Run.Node := ⟨cr, raw, child⟩
+        simp only [Frame.Run.Node.parentNext, Option.some.injEq] at resumes
+        subst next
+        have head : w.head = .callRan f cr raw pc state := rfl
+        change Locked state.world
+        cases commits : Frame.settlementCommits f raw with
+        | false =>
+          unfold Locked tload at locked ⊢
+          rw [(undo_world_all w f cr raw pc state head commits).1]
+          exact locked
+        | true =>
+          have childOf : Frame.Run.Node.Sub c w := List.mem_cons_self
+          have smaller : Frame.Run.Node.lt c F := by
+            by_cases same : w = F
+            · exact .single (same ▸ childOf)
+            · exact Relation.TransGen.trans (.single childOf)
+                (((Frame.Run.Node.prefix_iff_mem_spine F w).mpr inSpine).lt same)
+          have entersLocked : Locked c.start.state.world := by
+            unfold Locked at locked ⊢
+            rw [(callRan_entry_words (a := manager) head code).2.1 unlockedSlot]
+            exact locked
+          obtain ⟨bytes, gas, sg, world, sub, trail, success⟩ := Frame.settlementCommits_iff.mp commits
+          obtain ⟨ex, rawExit, _⟩ := Except.bind_eq_ok success
+          have exitsLocked := ih c smaller (facts.childAt inSpine child stepped entered)
+            (Frame.finished_of_settlementCommits commits) entersLocked ex rawExit
+          have kept := (return_keeps manager w f cr raw pc state head).1 ex rawExit commits
+            (create_recipient_ne stepped code)
+          unfold Locked at exitsLocked ⊢
+          rw [kept.tload_eq unlockedSlot]
+          exact exitsLocked
+    obtain ⟨last, atEnd, finishes⟩ := spine_last_finish F.run finished
+    have lastMem := List.mem_of_getLast? atEnd
+    have keptEnd := finishNode_managerKept_core facts lastMem finishes exited
+    unfold Locked
+    rw [keptEnd.tload_eq unlockedSlot]
+    have callCases {w next : Frame.Run.Node} (onSpine : w ∈ Frame.Run.spine F.run)
+        (resumes : w.parentNext = some next) (locked : Locked (nodeWorldN w))
+        (plain : ∀ pc s, w.head = .next pc s → next.start.state = s → Locked (nodeWorldN next)) :
+        Locked (nodeWorldN next) := by
+      rcases parentNext_head resumes with ⟨pc, s, head, state⟩ | ⟨f, res, pc, s, head, _⟩ |
+        ⟨f, cr, raw, pc, s, head, _⟩
+      · exact plain pc s head state
+      · exact callLocked w onSpine
+          (by simp only [IsCallNode, head, Frame.Run.Head.spawned?, Option.isSome_some])
+          next resumes locked
+      · exact callLocked w onSpine
+          (by simp only [IsCallNode, head, Frame.Run.Head.spawned?, Option.isSome_some])
+          next resumes locked
+    by_cases managerRecipient : F.start.context.recipient = manager
+    · have running : RunsAs manager F.start.context = true := beq_iff_eq.mpr managerRecipient
+      have frame : ManagerFrame F := ⟨running, facts.executes managerRecipient, facts.entered, facts.noStateGas⟩
+      refine managerFrame_finishLocked frame finished initial ?_ last lastMem finishes
+      intro w onSpine ⟨op, opcode⟩ locked next resumes
+      refine callCases onSpine resumes locked fun pc s head _ => ?_
+      unfold nodeWorldN Locked tload at locked ⊢
+      rw [parentNext_message_next_transient opcode head resumes]
+      exact locked
+    · refine spine_locked_of_edges initial (fun w onSpine next resumes locked => ?_) last lastMem
+      refine callCases onSpine resumes locked fun pc s head state => ?_
+      have other : w.start.context.recipient ≠ manager := by
+        rw [spine_context F.run w onSpine]
+        exact managerRecipient
+      have kept := head_keeps manager w other (protected_of_code (facts.spineHasCode_core onSpine))
+      unfold HeadKeeps at kept
+      rw [head] at kept
+      unfold nodeWorldN Locked
+      rw [state, kept.tload_eq unlockedSlot]
+      exact locked
+
+/-! ## 6. Pending-amount lock invariant helpers -/
+
+/-- Across a manager segment, if `Locked` implies `U₀ = 0` at frame entry and at segment start,
+then `Locked` at segment end implies both `U₀ = 0` and `pendingOf = 0` at the end node. -/
+theorem segment_pending_lock {F n m : Frame.Run.Node} {S : List Bytes}
+    {prev : Option Frame.Run.Node} {G G' : Ghost} {c : Address} {U₀ : Int}
+    (eff : SegmentEffectStatic F S prev n m G G')
+    (hLockF : Locked F.start.state.world → U₀ = 0)
+    (hLockN : Locked (nodeWorldN n) → U₀ = 0)
+    (hLm : Locked (nodeWorldN m)) :
+    U₀ = 0 ∧ pendingOf c F.start.context (nodeSpawn m) = 0 := by
+  have hp : pendingOf c F.start.context (nodeSpawn m) = 0 := by
+    by_contra hne
+    exact eff.hookUnlocked c hne hLm
+  have hu : U₀ = 0 := by
+    by_cases hLn : Locked (nodeWorldN n)
+    · exact hLockN hLn
+    · exact hLockF (eff.relock hLn hLm).1
+  exact ⟨hu, hp⟩
+
+/-- If a retained manager frame resumes locked after a `callRan` node `m`, then `m` started locked
+(contrapositive of `retainedSegment_priorUnlock`). -/
+theorem callRan_locked_back {hist : History} {block : Block.Run hist.cfg}
+    (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
+    {F m u : Frame.Run.Node} (facts : FrameEntryFacts F)
+    (finished : Frame.rawFinished F.exit = true)
+    (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
+    (mMem : m ∈ Frame.Run.spine F.run) (ran : IsRanCall m = true)
+    (resumes : m.parentNext = some u) (hLu : Locked (nodeWorldN u)) :
+    Locked (nodeWorldN m) := by
+  by_contra hUm
+  have startU : SegStartDone F (some m) u := Or.inr (Or.inl ⟨m, rfl, mMem, ran, resumes⟩)
+  have prior := retainedSegment_priorUnlock inHistory separated facts finished retained startU
+  obtain ⟨P, hP⟩ := Blanc.Lift.Keys.spine_split_of_mem mMem
+  have hPu : Frame.Run.spine F.run = (P ++ [m]) ++ Frame.Run.spine u.run := by
+    rw [hP, Blanc.Lift.spine_of_parentNext_some resumes, List.append_assoc, List.singleton_append]
+  have hUu := (prior m (Or.inl ⟨P ++ [m], hPu, List.mem_append_right _ (List.mem_singleton_self _)⟩)
+    (isRanCall_isCallNode ran).1).2 u resumes hUm
+  exact hUu hLu
+
+end Blanc.V4.Headline

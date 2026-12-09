@@ -43,9 +43,12 @@ reach the token only when the token's address is also a hook, an opener or a rec
   an exemption where a rollback restores a world.
 * **Rule 4 is the solvency statement's own budget rule** (`within`), applied to each of the
   manager's transfers with that transfer's amount.
-* **A call is told from a delegate call by its target and recipient**, not by the opcode at the
-  call site. A call the token makes to itself by `CALLCODE` therefore counts as a new use of the
-  token by the token; the frozen statement did not count it. (My choice, to be reviewed.)
+* **A call is told from a delegate call by its target, recipient, and `transfersValue`** (with
+  `caller = none` admitting top-level calls), not by the opcode at the call site: in Jaune a
+  `DELEGATECALL` keeps `target = some recipient` with `transfersValue = false`, whereas `CALL`,
+  `CALLCODE`, and `STATICCALL` set `transfersValue = true`. A call the token makes to itself by
+  `CALLCODE` therefore counts as a new use of the token by the token; the frozen statement did not
+  count it. (My choice, to be reviewed.)
 
 ## How it is cut into units (2026-12-07)
 
@@ -97,11 +100,16 @@ structure RuleBook where
 /-! ## 1. Who is using the token -/
 
 /-- **A call enters the token**: it is a call, not a creation, whose target and recipient are
-the token. A delegate call made by the token's own code has another target, so it is not a new
-entry: the token is still being used by whoever entered it. -/
+the token, and either it is a top-level call (`made.caller.isNone`) or it is not a `DELEGATECALL`
+(`made.message.transfersValue = true`, which holds for `CALL`, `CALLCODE`, and `STATICCALL`). A
+delegate call made by the token's own code keeps the token as `target` and `recipient` with
+`transfersValue = false`, so it is not a new entry: the token is still being used by whoever
+entered it. -/
 def entersToken (tok : Address) (made : Call) : Bool :=
   match made.message.kind with
-  | .call => decide (made.message.target = some tok ∧ made.message.context.recipient = tok)
+  | .call =>
+    decide (made.message.target = some tok ∧ made.message.context.recipient = tok ∧
+      (made.caller.isNone || made.message.transfersValue))
   | _ => false
 
 /-- **Who a call was sent by** (`msg.sender` in the callee). -/

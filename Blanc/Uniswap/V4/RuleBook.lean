@@ -18,9 +18,21 @@ open Jaune Blanc.Chain
 /-- The token's balances and its spender allowances. The allowance of `owner` to `spender` is
 read from the persistent storage of the accounts in `allowanceReads` and from nothing else. -/
 structure RuleBook where
+  /-- The token: its address, and its balances as read from storage. -/
   token : Token
+  /-- **Where the token keeps its allowance table**: the accounts whose storage the allowances
+  are read from. For an ordinary token this is the token's own address and nothing else, and the
+  same goes for a token behind a proxy, whose storage is at the token's address. It is a list
+  only because some tokens keep their tables in a separate storage contract; that contract is
+  then what is listed. Holders and spenders are never listed here. -/
   allowanceReads : List Address
+  /-- **The allowance `owner` has given `spender`** in a world: the token's ERC-20 allowance,
+  read from the storage of the accounts in `allowanceReads`. The statement does not tie this to
+  what the token's `allowance` function answers; it is whatever storage-recorded quantity the
+  seven rules hold of. -/
   allowance : World → Address → Address → Nat
+  /-- The allowances depend on the storage of the accounts in `allowanceReads` and on nothing
+  else: two worlds that agree on that storage give the same allowances. -/
   allowance_local : ∀ w w', (∀ a ∈ allowanceReads, ∀ k,
       (w.state.get a).storage.get k = (w'.state.get a).storage.get k) →
     allowance w = allowance w'

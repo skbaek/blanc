@@ -260,7 +260,7 @@ def imageRowsK (k : PoolKey) (w : World) (m : MPool) (keys : List Model.V4Key) :
 /-- Balance minus obligations (every position's claim, protocol fees, claim tokens of the
 router and the hook), per currency. -/
 def slackAt (w : World) (hook : Address) (keys : List (PoolKey × Model.V4Key)) (c : Address) : Int :=
-  let owed := (keys.map fun (k, mk) => claim w c (posOfKey k mk)).sum + protocolFeesAccrued w c +
+  let owed := (keys.map fun (k, mk) => owedToPosition w c (posOfKey k mk)).sum + protocolFeesAccrued w c +
     claimBalance w c router + claimBalance w c hook
   (balanceOf w c : Int) - owed
 

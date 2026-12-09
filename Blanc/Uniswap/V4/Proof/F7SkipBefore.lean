@@ -41,10 +41,10 @@ def F7Core (F m : Frame.Run.Node) : Prop :=
       let c := sideCurrency key i
       ((positionLiquidity wm p : Int) = positionLiquidity wu p + d) ∧
       (callerPosted F i + hookPosted F i =
-        Blanc.CL.principalSigned i d p.lo.val p.hi.val (sqrtPrice wu key) (tick wu key) + (fees wu c p : Int)) ∧
+        Blanc.CL.principalSigned i d p.lo.val p.hi.val (sqrtPrice wu key) (tick wu key) + (feesOwedToPosition wu c p : Int)) ∧
       (¬ hookMayAdjust F → hookPosted F i = 0) ∧
       (hookMayAdjust F → hookPosted F i = hookReturned F i) ∧
-      (d = -(positionLiquidity wu p : Int) → callerPosted F i + hookPosted F i = (claim wu c p : Int)) ∧
+      (d = -(positionLiquidity wu p : Int) → callerPosted F i + hookPosted F i = (owedToPosition wu c p : Int)) ∧
       (0 < positionLiquidity wm p → positionLast wm p i = feeGrowthInsideAt wm key i p.lo.val p.hi.val) ∧
       (¬ hookRunsBefore F → wu = nodeWorldN F)
 
@@ -52,7 +52,7 @@ def F7Core (F m : Frame.Run.Node) : Prop :=
 theorem f7_of_core {F m : Frame.Run.Node} (core : F7Core F m)
     (returned : ∀ i, callerPosted F i = liquidityReturned F 0 i)
     (feesReturned : ∀ u, liquidityUpdateNode F = some u → ∀ i,
-      liquidityReturned F 1 i = (fees (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int)) :
+      liquidityReturned F 1 i = (feesOwedToPosition (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int)) :
     ∃ u, liquidityUpdateNode F = some u ∧ liquidityUpdatedNode F = some m ∧
       ∀ i : Fin 2,
         let key := frameKey F
@@ -63,13 +63,13 @@ theorem f7_of_core {F m : Frame.Run.Node} (core : F7Core F m)
         let c := sideCurrency key i
         ((positionLiquidity wm p : Int) = positionLiquidity wu p + d) ∧
         (liquidityReturned F 0 i + hookPosted F i =
-          Blanc.CL.principalSigned i d p.lo.val p.hi.val (sqrtPrice wu key) (tick wu key) + (fees wu c p : Int)) ∧
+          Blanc.CL.principalSigned i d p.lo.val p.hi.val (sqrtPrice wu key) (tick wu key) + (feesOwedToPosition wu c p : Int)) ∧
         callerPosted F i = liquidityReturned F 0 i ∧
-        liquidityReturned F 1 i = (fees wu c p : Int) ∧
+        liquidityReturned F 1 i = (feesOwedToPosition wu c p : Int) ∧
         (¬ hookMayAdjust F → hookPosted F i = 0) ∧
         (hookMayAdjust F → hookPosted F i = hookReturned F i) ∧
         (d = -(positionLiquidity wu p : Int) →
-          liquidityReturned F 0 i + hookPosted F i = (claim wu c p : Int)) ∧
+          liquidityReturned F 0 i + hookPosted F i = (owedToPosition wu c p : Int)) ∧
         (0 < positionLiquidity wm p → positionLast wm p i = feeGrowthInsideAt wm key i p.lo.val p.hi.val) ∧
         (¬ hookRunsBefore F → wu = nodeWorldN F) := by
   obtain ⟨u, hu, hm, all⟩ := core

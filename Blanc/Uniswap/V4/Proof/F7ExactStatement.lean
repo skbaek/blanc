@@ -23,7 +23,7 @@ this outcome is the account that calls the manager"), the calldata's key `frameK
    change (rounded up for an addition, down for a removal) plus the position's uncollected fees,
    all measured where the books are updated. The two shares are signed"* — the caller's share
    plus the hook's share is `Blanc.CL.principalSigned` at the update world's price and tick plus
-   `Blanc.V4.fees` at the update world, side by side.
+   `Blanc.V4.feesOwedToPosition` at the update world, side by side.
 3. *"The caller's share is pinned twice: it is the amount the call returns, and it is the amount
    the manager posts to the caller's account in this call's own steps, and the two are equal"* —
    the caller's share is the first returned word's side (`liquidityReturned F 0`), and
@@ -37,7 +37,7 @@ this outcome is the account that calls the manager"), the calldata's key `frameK
    never the reply when the bit is clear.
 6. *"when a removal takes all the position holds there, what is credited is its claim"* — when
    `liquidityAsked F` is minus the liquidity at the update world, the two shares sum to
-   `Blanc.V4.claim` at the update world.
+   `Blanc.V4.owedToPosition` at the update world.
 7. *"when the position holds liquidity after the call, its fee snapshot equals the growth inside
    its range as the books then stand"* — at the updated world, positive liquidity implies
    `positionLast = feeGrowthInsideAt` on each side.
@@ -259,17 +259,17 @@ def F7Statement : Prop :=
         -- 2. the two signed shares sum to the formula amount plus the uncollected fees
         (liquidityReturned F 0 i + hookPosted F i =
           Blanc.CL.principalSigned i d p.lo.val p.hi.val (sqrtPrice wu key) (tick wu key) +
-            (fees wu c p : Int)) ∧
+            (feesOwedToPosition wu c p : Int)) ∧
         -- 3. the caller's share, returned, is what is posted to the caller
         callerPosted F i = liquidityReturned F 0 i ∧
         -- 4. the second returned value is the uncollected fees
-        liquidityReturned F 1 i = (fees wu c p : Int) ∧
+        liquidityReturned F 1 i = (feesOwedToPosition wu c p : Int) ∧
         -- 5. the hook's share: nothing without the bit, what it returned with it
         (¬ hookMayAdjust F → hookPosted F i = 0) ∧
         (hookMayAdjust F → hookPosted F i = hookReturned F i) ∧
-        -- 6. a removal of everything is credited the claim
+        -- 6. a removal of everything is credited what is owed to the position
         (d = -(positionLiquidity wu p : Int) →
-          liquidityReturned F 0 i + hookPosted F i = (claim wu c p : Int)) ∧
+          liquidityReturned F 0 i + hookPosted F i = (owedToPosition wu c p : Int)) ∧
         -- 7. a position that keeps liquidity has its snapshot at the growth inside its range
         (0 < positionLiquidity wm p → positionLast wm p i = feeGrowthInsideAt wm key i p.lo.val p.hi.val) ∧
         -- 8. with no hook before, the books are the entry's

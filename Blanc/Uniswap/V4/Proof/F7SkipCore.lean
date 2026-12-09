@@ -127,7 +127,7 @@ theorem f7Core_ofJoin {F R u ne nf nj : Frame.Run.Node} {S : List Bytes} {m last
     (priceR : sqrtPrice F.start.state.world (frameKey F) ≠ 0 → sqrtPrice (nodeWorldN R) (frameKey F) ≠ 0) :
     F7Core F m ∧ (∀ i, callerPosted F i = liquidityReturned F 0 i) ∧
       ∀ u, liquidityUpdateNode F = some u → ∀ i,
-        liquidityReturned F 1 i = (fees (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int) := by
+        liquidityReturned F 1 i = (feesOwedToPosition (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int) := by
   have member : m ∈ Frame.Run.spine F.run := mem_spine_trans RF finish.1
   have bound := finish.2.1
   obtain ⟨_, sameExit, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F R).mpr RF
@@ -234,7 +234,7 @@ theorem f7Core_ofJoin {F R u ne nf nj : Frame.Run.Node} {S : List Bytes} {m last
       (firstF : first ∈ Frame.Run.spine F.run) :
       (∀ i, callerPosted F i = liquidityReturned F 0 i) ∧
         ∀ u', liquidityUpdateNode F = some u' → ∀ i,
-          liquidityReturned F 1 i = (fees (nodeWorldN u') (sideCurrency (frameKey F) i) (liquidityPos F) : Int) := by
+          liquidityReturned F 1 i = (feesOwedToPosition (nodeWorldN u') (sideCurrency (frameKey F) i) (liquidityPos F) : Int) := by
     obtain ⟨-, -, hc⟩ := callerPosted_tail posted firstF hcode recipient final cur0 cur1 distinct apart
       (fun _ => callerCell0) (fun _ => callerCell1) callerCell
     refine ⟨fun i => (hc i).trans (liquidityReturned_tail posted room finished final i).1.symm, fun u' hu' i => ?_⟩
@@ -381,7 +381,7 @@ theorem f7Core_skipBefore {F : Frame.Run.Node} {S : List Bytes} {prev : Option F
     (parse : ParseZero S (S ++ segPreN n m) (nodeWorldN n)) (rel : RelOn S (nodeWorldN n) G) :
     F7Core F m ∧ (∀ i, callerPosted F i = liquidityReturned F 0 i) ∧
       ∀ u, liquidityUpdateNode F = some u → ∀ i,
-        liquidityReturned F 1 i = (fees (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int) := by
+        liquidityReturned F 1 i = (feesOwedToPosition (nodeWorldN u) (sideCurrency (frameKey F) i) (liquidityPos F) : Int) := by
   obtain ⟨-, hn, updateEq, entryWorld⟩ := liquidity_skip_update frame finished sized sel skip start
   subst n
   have member : m ∈ Frame.Run.spine F.run := finish.1
