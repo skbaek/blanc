@@ -121,8 +121,8 @@ private theorem transaction_entry_transient {block st bout tx index run next}
   cases hp
   exact ⟨rfl, rfl⟩
 
-private theorem operation_root_transient {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {rec : Body.OperationResult} {next : Jaune.Body.Prefix} {root : Root}
+private theorem operation_root_transient {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
+    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : Root}
     (hn : block.rules.stateGas = none) (h : Body.stepRecorded block q op = .ok (rec, next))
     (hr : rec.enteredRoot = some root) : root.running.state.world.transientStorage = .empty := by
   cases op with

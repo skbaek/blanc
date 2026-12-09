@@ -69,7 +69,7 @@ private theorem rewards_outerTrace (a : Address) (code : ByteArray) (b : Nat) (h
 
 /-- Every accepted body operation links its actual points to its before and after state, including
 operations with no recorded point. -/
-theorem stepRun_outerTrace {block : BlockContext} {q next : Jaune.Body.Prefix}
+theorem stepRun_outerTrace {block : BlockContext} {q next : Jaune.Body.InterimResult}
     {op : BodyOperation} {rec : Body.OperationResult} (a : Address) (code : ByteArray) (b : Nat)
     (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code) (hn : block.rules.stateGas = none)
     (h : Body.stepRecorded block q op = .ok (rec, next)) :
@@ -118,7 +118,7 @@ theorem stepRun_outerTrace {block : BlockContext} {q next : Jaune.Body.Prefix}
     cases h
     exact ⟨rfl, OuterTrace.nil _ _ _⟩
 
-theorem body_outerTrace {block : BlockContext} {q final : Jaune.Body.Prefix}
+theorem body_outerTrace {block : BlockContext} {q final : Jaune.Body.InterimResult}
     {ops : List BodyOperation} {records : List Body.OperationResult}
     (a : Address) (code : ByteArray) (b : Nat) (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code)
     (hn : block.rules.stateGas = none) (h : Body.runRecorded block q ops = .ok (records, final)) :

@@ -1275,7 +1275,7 @@ private theorem recordedBody_token {hist : History} {block : Block.Run hist.cfg}
     (inHistory : block ∈ hist.runs) (noGas : block.fork.ruleSet.stateGas = none)
     {c : Token} (honest : HonestInBlock manager c block)
     {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
-    {ops : List BodyOperation} {before after : Body.Prefix} {records : List Body.OperationResult}
+    {ops : List BodyOperation} {before after : Body.InterimResult} {records : List Body.OperationResult}
     (executed : Body.runRecorded (initBlockContext block.fork block.parent block.block.header) before ops =
       .ok (records, after))
     (inBody : ∀ r ∈ records, r ∈ block.body.operationResults)

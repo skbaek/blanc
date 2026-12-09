@@ -670,7 +670,7 @@ private theorem withdrawals_closed (b : Nat) (q : State) (ws : List Withdrawal) 
 
 /-- **One recorded body operation** (no state gas). -/
 theorem stepRun_rootCallerTrace {a : Address} {code : ByteArray} (hsize : 23 < code.size)
-    (hsys : systemAddress ≠ a) {block : BlockContext} (b : Nat) {q next : Jaune.Body.Prefix}
+    (hsys : systemAddress ≠ a) {block : BlockContext} (b : Nat) {q next : Jaune.Body.InterimResult}
     {op : BodyOperation} {rec : Body.OperationResult} (hn : block.rules.stateGas = none)
     (h : Body.stepRecorded block q op = .ok (rec, next)) :
     next.state = opAfter q.state rec ∧ RootCallerTrace a code (opPoints b q.state rec) := by
@@ -716,7 +716,7 @@ theorem stepRun_rootCallerTrace {a : Address} {code : ByteArray} (hsize : 23 < c
     exact ⟨rfl, RootCallerTrace.of_closed fun _ hp => nomatch hp⟩
 
 theorem body_rootCallerTrace {a : Address} {code : ByteArray} (hsize : 23 < code.size)
-    (hsys : systemAddress ≠ a) {block : BlockContext} (b : Nat) {q final : Jaune.Body.Prefix}
+    (hsys : systemAddress ≠ a) {block : BlockContext} (b : Nat) {q final : Jaune.Body.InterimResult}
     {ops : List BodyOperation} {records : List Body.OperationResult}
     (hn : block.rules.stateGas = none) (h : Body.runRecorded block q ops = .ok (records, final)) :
     RootCallerTrace a code (opsPoints b q.state records) := by

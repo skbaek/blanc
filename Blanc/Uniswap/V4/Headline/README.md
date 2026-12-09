@@ -25,7 +25,7 @@ imports rewritten, and has not been elaborated on this branch since. Its imports
 
 ## The Jaune this branch builds against
 
-The branch pins Jaune at `f4b77fa` on Jaune's branch `claude/blanc-uniswap-line-v1` (worktree
+The branch pins Jaune at `9b02094` on Jaune's branch `claude/blanc-uniswap-line-v1` (worktree
 `~/jaune/.worktrees/v4-jaune-surgery`), which is Blanc `main`'s pin `eadc6fc` plus this goal's changes to
 Jaune. A change to Jaune is made there, pushed, and the pin here moved in the same sitting. So far:
 
@@ -34,6 +34,10 @@ Jaune. A change to Jaune is made there, pushed, and the pin here moved in the sa
   `TopLevel.Result.frame` holds it directly. The machine a top-level frame enters with is no longer
   stored; `Frame.enteredRoot` computes the code root from the frame. Blanc's `Lp.topRoot` is
   replaced by it.
+- `9b02094`: `Body.Prefix`, what a block body has produced after some of its operations, is
+  `Body.InterimResult`; `Block.Commitments.ofPrefix` is `Block.Commitments.ofInterimResult`; the modules
+  `Jaune.Run.Prefix` and `Jaune.Run.PrefixFacts` are `Jaune.Run.InterimResult` and
+  `Jaune.Run.InterimResultFacts`. A rename only; every use in Blanc is renamed with it.
 
 Blanc records its Jaune pin in four more places that a gate checks at landing
 (`python3 scripts/report-pin-readers.py` lists them). They still name `eadc6fc` and are brought up

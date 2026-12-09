@@ -196,7 +196,7 @@ def sealBlock (chain : BlockChain) (ts beacon prevRandao : Nat) (extra : Bytes) 
   let slots ← txs.mapM fun tx => (tx.toTypedEnvelope?.map BlockTransactionSlot.entry).toExcept "not typed"
   let draft : Block := ⟨draftHeader fork parent.header ts beacon prevRandao extra, slots, [], []⟩
   let run ← (Block.runBodyRecorded fork chain draft).mapError fun e => s!"draft run: {repr e |>.pretty}"
-  let c := Block.Commitments.ofPrefix fork.ruleSet run.final
+  let c := Block.Commitments.ofInterimResult fork.ruleSet run.final
   pure { draft with header := { draft.header with
     gasUsed := c.gasUsed, transactionsRoot := c.transactionsRoot, stateRoot := c.stateRoot,
     receiptsRoot := c.receiptsRoot, logsBloom := c.logsBloom, withdrawalsRoot := some c.withdrawalsRoot,

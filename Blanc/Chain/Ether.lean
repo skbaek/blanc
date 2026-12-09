@@ -1728,7 +1728,7 @@ def NotReward : BodyOperation → Prop
   | .rewards .. => False
   | _ => True
 
-theorem stepRun_facts {block : BlockContext} {p next : Body.Prefix} {op : BodyOperation}
+theorem stepRun_facts {block : BlockContext} {p next : Body.InterimResult} {op : BodyOperation}
     {rec : Body.OperationResult} (hop : NotReward op)
     (h : Body.stepRecorded block p op = .ok (rec, next)) :
     RecValid block p.state rec ∧ next.state = opAfter p.state rec ∧ recW rec = opW op := by
@@ -1775,8 +1775,8 @@ def Threaded (block : BlockContext) : State → List Body.OperationResult → St
   | σ, r :: rs, τ => RecValid block σ r ∧ Threaded block (opAfter σ r) rs τ
 
 theorem bodyRun_threaded {block : BlockContext} :
-    ∀ (ops : List BodyOperation) (p : Body.Prefix) (records : List Body.OperationResult)
-      (final : Body.Prefix), (∀ op ∈ ops, NotReward op) →
+    ∀ (ops : List BodyOperation) (p : Body.InterimResult) (records : List Body.OperationResult)
+      (final : Body.InterimResult), (∀ op ∈ ops, NotReward op) →
       Body.runRecorded block p ops = .ok (records, final) →
         Threaded block p.state records final.state ∧ (records.map recW).sum = (ops.map opW).sum
   | [], p, records, final, _, h => by

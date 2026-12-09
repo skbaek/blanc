@@ -233,8 +233,8 @@ private theorem systemRun_root_code {block : BlockContext} {state : State} {targ
 
 /-- Every actual top-level interpreter root selected by a body operation inherits nonempty
 contract code from the operation's starting world, and runs it if its recipient is the account. -/
-theorem stepRun_root_code {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {rec : Body.OperationResult} {next : Jaune.Body.Prefix} {root : Root} {a : Address} {code : ByteArray}
+theorem stepRun_root_code {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
+    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : Root} {a : Address} {code : ByteArray}
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code) (hn : block.rules.stateGas = none)
     (hcode : q.state.getCode a = code)
     (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :

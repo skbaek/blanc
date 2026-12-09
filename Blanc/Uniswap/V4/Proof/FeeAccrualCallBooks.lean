@@ -962,9 +962,9 @@ private def operationItems (record : Body.OperationResult) : List Item :=
   | none => []
 
 private theorem feeSpan_recordedBody {key : PoolKey} {side : Side} {r : TickRange} {ctx : BlockContext}
-    {At : State → Prop} {before after : Body.Prefix} {ops : List BodyOperation} {records : List Body.OperationResult}
+    {At : State → Prop} {before after : Body.InterimResult} {ops : List BodyOperation} {records : List Body.OperationResult}
     (executed : Body.runRecorded ctx before ops = .ok (records, after))
-    (preserve : ∀ {before after : Body.Prefix} {op record},
+    (preserve : ∀ {before after : Body.InterimResult} {op record},
       Body.stepRecorded ctx before op = .ok (record, after) → record ∈ records → At before.state →
         At after.state ∧ FeeSpan key side r (stateWorld before.state) (stateWorld after.state) (operationItems record))
     (initial : At before.state) :
@@ -997,7 +997,7 @@ in order, evaluated between the parent and committed block states. -/
 theorem feeSpan_recordedBlock {cfg : ChainConfig} (block : Block.Run cfg)
     {key : PoolKey} {side : Side} {r : TickRange} {At : State → Prop}
     (initial : At block.parent.state)
-    (preserve : ∀ {before after : Body.Prefix} {op record},
+    (preserve : ∀ {before after : Body.InterimResult} {op record},
       Body.stepRecorded (initBlockContext block.fork block.parent block.block.header) before op =
         .ok (record, after) → record ∈ block.body.operationResults → At before.state →
         At after.state ∧ FeeSpan key side r (stateWorld before.state) (stateWorld after.state) (operationItems record)) :
@@ -1013,7 +1013,7 @@ theorem feeSpan_recordedBlock {cfg : ChainConfig} (block : Block.Run cfg)
   change final.state = block.post.state at post
   obtain ⟨_, folded⟩ := feeSpan_recordedBody (key := key) (side := side) (r := r)
     (ctx := initBlockContext block.fork block.parent block.block.header)
-    (before := Body.Prefix.init block.parent.state) (after := final) (records := records)
+    (before := Body.InterimResult.init block.parent.state) (after := final) (records := records)
     executed (fun ran member => preserve ran (by rw [body]; exact member)) initial
   change FeeSpan key side r (stateWorld block.parent.state) (stateWorld final.state)
     ((records.filterMap Body.OperationResult.enteredRoot).flatMap fun root => everywhere [rootDid root]) at folded
@@ -3058,7 +3058,7 @@ private theorem rewards_feeSpan {key : PoolKey} {side : Side} {r : TickRange}
   exact FeeSpan.noStateChange (balance.trans rest)
 
 private theorem recordedOperation_feeSpan {key : PoolKey} {side : Side} {r : TickRange} {ctx : BlockContext}
-    (noGas : ctx.rules.stateGas = none) {before after : Body.Prefix} {op record}
+    (noGas : ctx.rules.stateGas = none) {before after : Body.InterimResult} {op record}
     (accepted : Body.stepRecorded ctx before op = .ok (record, after))
     (code : before.state.getCode manager = managerCode)
     (rootSpan : ∀ root, record.enteredRoot = some root →

@@ -842,8 +842,8 @@ theorem run_root_static {input : TopLevel.Input} {run : TopLevel.Result} {root :
           rw [hctx]
           exact hstat
 
-theorem stepRun_root_dynamic {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {rec : Body.OperationResult} {next : Jaune.Body.Prefix} {root : Root}
+theorem stepRun_root_dynamic {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
+    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : Root}
     (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
     root.running.context.isStatic = false := by
   cases op with

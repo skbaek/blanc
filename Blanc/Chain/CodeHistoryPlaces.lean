@@ -13,7 +13,7 @@ variable [SteadyCode code]
 
 /-- The trace of an accepted sequence of body operations can be seeded from the body prefix or
 from any quiet coded point in its operation records. -/
-theorem body_code_propagates {block : BlockContext} (b : Nat) {q final : Jaune.Body.Prefix}
+theorem body_code_propagates {block : BlockContext} (b : Nat) {q final : Jaune.Body.InterimResult}
     {ops : List BodyOperation} {records : List Body.OperationResult}
     (hn : block.rules.stateGas = none) (h : Body.runRecorded block q ops = .ok (records, final)) :
     CodePropagation a code (opsPoints b q.state records) q.state final.state := by

@@ -1708,10 +1708,10 @@ private def opItems (key : PoolKey) (record : Body.OperationResult) : List PoolO
   | none => []
 
 private theorem opChain_recordedBody {S : List Bytes} {key : PoolKey} {ctx : BlockContext}
-    {At : State → Prop} {before after : Body.Prefix} {ops : List BodyOperation}
+    {At : State → Prop} {before after : Body.InterimResult} {ops : List BodyOperation}
     {records : List Body.OperationResult}
     (executed : Body.runRecorded ctx before ops = .ok (records, after))
-    (preserve : ∀ {before after : Body.Prefix} {op record},
+    (preserve : ∀ {before after : Body.InterimResult} {op record},
       Body.stepRecorded ctx before op = .ok (record, after) → record ∈ records → At before.state →
         At after.state ∧ OpChain S key (stateWorld before.state) (stateWorld after.state) (opItems key record))
     (initial : At before.state) :
@@ -1797,7 +1797,7 @@ theorem recordedBlock_opChain {hist : History} (forks : UnderManagerForks hist)
   change final.state = block.post.state at post
   obtain ⟨_, folded⟩ := opChain_recordedBody (S := S) (key := key) (ctx := ctx)
     (At := fun s => s.getCode manager = managerCode)
-    (before := Body.Prefix.init block.parent.state) (after := final) (records := records)
+    (before := Body.InterimResult.init block.parent.state) (after := final) (records := records)
     executed (fun {before after op record} stepOk inRecs code => by
       have inBody : record ∈ block.body.operationResults := by rw [body]; exact inRecs
       have rootIn (root) (entered : record.enteredRoot = some root) : root ∈ block.body.roots :=

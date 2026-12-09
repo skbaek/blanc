@@ -166,7 +166,7 @@ private theorem rewards_code_propagates (b : Nat) (q : State) (cb : Address)
 
 /-- The actual next prefix agrees with the operation points' settlement state. Its trace allows
 either incoming code at `a` or a quiet interior seed. -/
-theorem stepRun_code_propagates {block : BlockContext} (b : Nat) {q next : Jaune.Body.Prefix}
+theorem stepRun_code_propagates {block : BlockContext} (b : Nat) {q next : Jaune.Body.InterimResult}
     {op : BodyOperation} {rec : Body.OperationResult} (hn : block.rules.stateGas = none)
     (h : Body.stepRecorded block q op = .ok (rec, next)) :
     next.state = opAfter q.state rec ∧ CodePropagation a code (opPoints b q.state rec) q.state next.state := by

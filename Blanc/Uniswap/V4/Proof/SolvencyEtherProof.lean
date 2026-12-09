@@ -1052,7 +1052,7 @@ private theorem txSettledState_balance_mono {B0 : Nat} {run : Transaction.Result
 private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
     (inHistory : block ∈ hist.runs) (noGas : block.fork.ruleSet.stateGas = none)
     {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
-    {ops : List BodyOperation} {before after : Body.Prefix} {records : List Body.OperationResult}
+    {ops : List BodyOperation} {before after : Body.InterimResult} {records : List Body.OperationResult}
     (noRew : ∀ op ∈ ops, NotReward op)
     (hBudget : totalEther before.state + (ops.map opW).sum < 2 ^ 256)
     (executed : Body.runRecorded (initBlockContext block.fork block.parent block.block.header) before ops =

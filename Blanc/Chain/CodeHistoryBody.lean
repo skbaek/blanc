@@ -129,7 +129,7 @@ def operationDeletions : Body.OperationResult → AddressSet
 /-- Starting with nonempty contract code, an accepted operation keeps the code at its next prefix
 and leaves the address off the reported deletion set when all its visits at that recipient
 exclude `SELFDESTRUCT`. -/
-theorem stepRun_code_noDeletion {block : BlockContext} {q next : Jaune.Body.Prefix}
+theorem stepRun_code_noDeletion {block : BlockContext} {q next : Jaune.Body.InterimResult}
     {op : BodyOperation} {rec : Body.OperationResult} {a : Address} {code : ByteArray}
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hn : block.rules.stateGas = none) (hc : q.state.getCode a = code)

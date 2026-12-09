@@ -1203,8 +1203,8 @@ theorem systemInput_codeOK (block : BlockContext) (state : State) (recipient : A
   dsimp only
   split <;> exact ⟨rfl, rfl⟩
 
-theorem stepRun_root_recipientOK {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {rec : Body.OperationResult} {next : Jaune.Body.Prefix} {root : Root}
+theorem stepRun_root_recipientOK {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
+    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : Root}
     (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
     RecipientOK root.running := by
   cases op with

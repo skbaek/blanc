@@ -136,8 +136,8 @@ theorem txSettledState_of_run {block : BlockContext} {st : State} {bout : BlockO
   dsimp only
   rw [scanl_getLast, scanl_getLast, settleSelfDestructs_eq, sweepTouched_eq]
 
-theorem body_run_records {block : BlockContext} {p : Jaune.Body.Prefix} {ops : List BodyOperation}
-    {records : List Body.OperationResult} {final : Jaune.Body.Prefix}
+theorem body_run_records {block : BlockContext} {p : Jaune.Body.InterimResult} {ops : List BodyOperation}
+    {records : List Body.OperationResult} {final : Jaune.Body.InterimResult}
     (h : Body.runRecorded block p ops = .ok (records, final)) :
     ∀ rec ∈ records, ∃ q op next, Body.stepRecorded block q op = .ok (rec, next) := by
   induction ops generalizing p records with
@@ -156,8 +156,8 @@ theorem body_run_records {block : BlockContext} {p : Jaune.Body.Prefix} {ops : L
     · exact ⟨p, op, next, hstep⟩
     · exact ih hrest rec hr
 
-theorem stepRun_transaction {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {run : Transaction.Result} {next : Jaune.Body.Prefix}
+theorem stepRun_transaction {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
+    {run : Transaction.Result} {next : Jaune.Body.InterimResult}
     (h : Body.stepRecorded block q op = .ok (.transaction run, next)) :
     ∃ st bout tx index out, Transaction.run block st bout tx index = .ok (run, out) := by
   cases op with
@@ -346,8 +346,8 @@ theorem eventsFrom_visits_ok {r : Frame.Running} {out : Except Fault Frame.Exit}
         cases hv
 
 /-- The top-level input of a recorded body root uses the body's block context. -/
-theorem stepRun_root_with_block {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {rec : Body.OperationResult} {next : Jaune.Body.Prefix} {root : Root}
+theorem stepRun_root_with_block {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
+    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : Root}
     (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
     ∃ input run, TopLevel.run input = .ok run ∧ run.enteredRoot = some root ∧
       input.message.context.block = block := by
@@ -409,8 +409,8 @@ theorem stepRun_root_with_block {block : BlockContext} {q : Jaune.Body.Prefix} {
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
 
-theorem stepRun_root {block : BlockContext} {q : Jaune.Body.Prefix} {op : BodyOperation}
-    {rec : Body.OperationResult} {next : Jaune.Body.Prefix} {root : Root}
+theorem stepRun_root {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
+    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : Root}
     (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
     ∃ input run, TopLevel.run input = .ok run ∧ run.enteredRoot = some root := by
   obtain ⟨input, run, hrun, hroot, _⟩ := stepRun_root_with_block h hr

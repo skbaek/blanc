@@ -815,7 +815,7 @@ theorem carryRecordedOperationWithRoots {At : State → Prop} {Seen Relevant : R
       SystemCall.run block s address (s.getCode address) data = .ok run →
       (∀ root, run.messageResult.enteredRoot = some root → Relevant root) →
       At s → At run.settlement.state ∧ ∀ root, run.messageResult.enteredRoot = some root → Seen root)
-    {before after : Body.Prefix} {op : BodyOperation} {record : Body.OperationResult}
+    {before after : Body.InterimResult} {op : BodyOperation} {record : Body.OperationResult}
     (ran : Body.stepRecorded block before op = .ok (record, after))
     (covered : ∀ root, record.enteredRoot = some root → Relevant root) (initial : At before.state) :
     At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root := by
@@ -879,7 +879,7 @@ theorem carryRecordedOperation {At : State → Prop} {Seen : Root → Prop} {blo
     (system : ∀ {s : State} {address data run},
       SystemCall.run block s address (s.getCode address) data = .ok run →
       At s → At run.settlement.state ∧ ∀ root, run.messageResult.enteredRoot = some root → Seen root)
-    {before after : Body.Prefix} {op : BodyOperation} {record : Body.OperationResult}
+    {before after : Body.InterimResult} {op : BodyOperation} {record : Body.OperationResult}
     (ran : Body.stepRecorded block before op = .ok (record, after)) (initial : At before.state) :
     At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root :=
   carryRecordedOperationWithRoots (Relevant := fun _ => True) credit (fun h _ => transaction h)
@@ -888,9 +888,9 @@ theorem carryRecordedOperation {At : State → Prop} {Seen : Root → Prop} {blo
 /-- Fold the state rule for recorded body operations in order. Only operations with an entered
 root contribute a root observation. The step rule sees each record in the actual list. -/
 private theorem carryBodyWithMembership {At : State → Prop} {Seen : Root → Prop} {block : BlockContext}
-    {before final : Body.Prefix} {ops : List BodyOperation} {records : List Body.OperationResult}
+    {before final : Body.InterimResult} {ops : List BodyOperation} {records : List Body.OperationResult}
     (run : Body.runRecorded block before ops = .ok (records, final))
-    (stepRule : ∀ {before : Body.Prefix} {op record} {after : Body.Prefix},
+    (stepRule : ∀ {before : Body.InterimResult} {op record} {after : Body.InterimResult},
       Body.stepRecorded block before op = .ok (record, after) → record ∈ records →
       At before.state → At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root)
     (initial : At before.state) :
@@ -918,10 +918,10 @@ private theorem carryBodyWithMembership {At : State → Prop} {Seen : Root → P
 /-- Fold the state rule for recorded body operations in order. Only operations with an entered
 root contribute a root observation. -/
 theorem carryBody {At : State → Prop} {Seen : Root → Prop} {block : BlockContext}
-    (stepRule : ∀ {before : Body.Prefix} {op record} {after : Body.Prefix},
+    (stepRule : ∀ {before : Body.InterimResult} {op record} {after : Body.InterimResult},
       Body.stepRecorded block before op = .ok (record, after) →
       At before.state → At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root)
-    {before final : Body.Prefix} {ops : List BodyOperation} {records : List Body.OperationResult}
+    {before final : Body.InterimResult} {ops : List BodyOperation} {records : List Body.OperationResult}
     (run : Body.runRecorded block before ops = .ok (records, final))
     (initial : At before.state) :
     At final.state ∧ ∀ root ∈ records.filterMap Body.OperationResult.enteredRoot, Seen root :=
@@ -931,7 +931,7 @@ theorem carryBody {At : State → Prop} {Seen : Root → Prop} {block : BlockCon
 committed state at the end of the block. Each step has its actual operation record. -/
 theorem carryBlockWithMembership {At : State → Prop} {Seen : Root → Prop} {cfg : ChainConfig}
     (r : Block.Run cfg) (initial : At r.parent.state)
-    (stepRule : ∀ {before : Body.Prefix} {op record} {after : Body.Prefix},
+    (stepRule : ∀ {before : Body.InterimResult} {op record} {after : Body.InterimResult},
       Body.stepRecorded (initBlockContext r.fork r.parent r.block.header) before op =
         .ok (record, after) → record ∈ r.body.operationResults →
       At before.state → At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root) :
@@ -956,7 +956,7 @@ theorem carryBlockWithMembership {At : State → Prop} {Seen : Root → Prop} {c
 committed state at the end of the block. -/
 theorem carryBlock {At : State → Prop} {Seen : Root → Prop} {cfg : ChainConfig}
     (r : Block.Run cfg) (initial : At r.parent.state)
-    (stepRule : ∀ {before : Body.Prefix} {op record} {after : Body.Prefix},
+    (stepRule : ∀ {before : Body.InterimResult} {op record} {after : Body.InterimResult},
       Body.stepRecorded (initBlockContext r.fork r.parent r.block.header) before op =
         .ok (record, after) →
       At before.state → At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root) :
