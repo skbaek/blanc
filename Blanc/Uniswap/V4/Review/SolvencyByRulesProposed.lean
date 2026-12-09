@@ -47,6 +47,18 @@ reach the token only when the token's address is also a hook, an opener or a rec
   call site. A call the token makes to itself by `CALLCODE` therefore counts as a new use of the
   token by the token; the frozen statement did not count it. (My choice, to be reviewed.)
 
+## How it is cut into units (2026-12-07)
+
+Every definition the statement reaches in this file has at most nine parts and about nine lines.
+The content is that of the statement approved on 2026-12-05; only the cutting changed.
+
+* **Each rule is its own definition** (section 3), about one change of world or one call.
+  `RulesOver` says the six hold along a stretch of execution, and `RulesInBlock` is the stretch
+  that is one block. It was a structure with the six rules written out in its fields.
+* **Each kind of call the manager makes is its own definition** (section 2). `IsManagerCall` is
+  "the manager's code sent it" and "it is of the kind named". It was one definition with a
+  five-way case split.
+
 ## How it relates to the solvency statement
 
 It is a corollary: the seven rules, with what the manager's code is known to do, give the
@@ -118,76 +130,149 @@ def movesFrom (tok : Address) (use : Option Call) : World → List Item → List
     let (later, last) := movesFrom tok use after rest
     (⟨w, made.start, use⟩ :: inner ++ ⟨innerLast, after, use⟩ :: later, last)
 
-/-- **The changes of world in a block**, from the world it starts in to the world it ends in. -/
-def blockMoves (tok : Address) {cfg : ChainConfig} (r : Block.Run cfg) : List Move :=
-  let (moves, last) := movesFrom tok none (stateWorld r.parent.state) (blockDid r)
-  moves ++ [⟨last, stateWorld r.post.state, none⟩]
+/-- **The changes of world from `start`, along what code did, to `finish`.** -/
+def movesOver (tok : Address) (start : World) (items : List Item) (finish : World) : List Move :=
+  let (moves, last) := movesFrom tok none start items
+  moves ++ [⟨last, finish, none⟩]
 
-/-! ## 2. The calls the manager makes -/
+/-! ## 2. The calls the manager makes
 
-/-- **A call is one of the manager's**, of the kind `role` says: sent by the manager's own code,
-a call to the role's target, with the role's value and calldata. The five kinds are a token
-`transfer`, a token `balanceOf` of the manager, a hook callback, an unlock callback to the
-account that opened the session, and a plain payment of ether. -/
+The manager's code sends five kinds of call. Each kind is one definition below; `IsOfKind` picks
+the one a `Sent` names, and `IsManagerCall` adds that the manager's code sent it. -/
+
+/-- **A call goes to account `a`**: `a` is its target and the account its code runs as. -/
+def GoesTo (made : Call) (a : Address) : Prop :=
+  made.message.target = some a ∧ made.message.context.recipient = a
+
+/-- **A call is sent by the manager's own code**: (1) code made it, (2) that code runs as the
+manager, (3) the callee sees the manager as its sender, and (4) it is a call, not a delegate call
+or a creation. -/
+def SentByManagerCode (made : Call) : Prop :=
+  ∃ ctx, made.caller = some ctx ∧ ctx.recipient = manager ∧
+    made.message.context.caller = manager ∧ made.message.kind = .call
+
+/-- **A token `transfer`** of `amount` to `recipient`: (1) it goes to the token, (2) which is not
+ether, (3) it is not static, (4) it carries no value, and (5) its calldata is
+`transfer(recipient, amount)`. -/
+def IsTransferCall (made : Call) (currency recipient : Address) (amount : U256) : Prop :=
+  GoesTo made currency ∧ currency ≠ 0 ∧ made.message.context.isStatic = false ∧
+    made.message.context.value = 0 ∧
+    made.message.context.calldata =
+      (wordOf selTransfer).drop 28 ++ addrWord recipient ++ amount.toBytes
+
+/-- **A token `balanceOf` of the manager**: (1) it goes to the token, (2) which is not ether,
+(3) it is static, (4) it carries no value, and (5) its calldata is `balanceOf(manager)`. -/
+def IsBalanceCall (made : Call) (currency : Address) : Prop :=
+  GoesTo made currency ∧ currency ≠ 0 ∧ made.message.context.isStatic = true ∧
+    made.message.context.value = 0 ∧
+    made.message.context.calldata = (wordOf selBalanceOf).drop 28 ++ addrWord manager
+
+/-- **A hook callback** `callback` for the pool `key`: (1) it goes to the pool's hook, (2) it
+carries no value, (3) its calldata starts with the callback's selector, and (4) names the pool. -/
+def IsHookCall (made : Call) (key : PoolKey) (callback : HookCallback) : Prop :=
+  GoesTo made key.hooks ∧ made.message.context.value = 0 ∧
+    calldataSelector made.message.context.calldata = callback.selector ∧
+    calldataKey made.message.context.calldata 1 = key
+
+/-- **An unlock callback to `opener`**: (1) it goes to `opener`, (2) `opener` is the account that
+called the code which sent it (so it opened the session), (3) it carries no value, and (4) its
+calldata starts with the selector of `unlockCallback(bytes)`. -/
+def IsUnlockCallback (made : Call) (opener : Address) : Prop :=
+  GoesTo made opener ∧ (∃ ctx, made.caller = some ctx ∧ ctx.caller = opener) ∧
+    made.message.context.value = 0 ∧
+    calldataSelector made.message.context.calldata = selector "unlockCallback(bytes)"
+
+/-- **A plain payment of ether** of `amount` to `recipient`: (1) it goes to `recipient`, (2) it
+carries `amount`, and (3) it has no calldata. -/
+def IsEtherPayment (made : Call) (recipient : Address) (amount : U256) : Prop :=
+  GoesTo made recipient ∧ made.message.context.value = amount ∧
+    made.message.context.calldata = []
+
+/-- **A call is of the kind `role` names**, one of the five the manager's code sends. -/
+def IsOfKind (role : Sent) (made : Call) : Prop :=
+  match role with
+  | .transfer currency recipient amount => IsTransferCall made currency recipient amount
+  | .balanceOf currency => IsBalanceCall made currency
+  | .hook key callback => IsHookCall made key callback
+  | .unlockCallback opener => IsUnlockCallback made opener
+  | .payEther recipient amount => IsEtherPayment made recipient amount
+
+/-- **A call is one of the manager's**, of the kind `role` names: the manager's own code sent it,
+and it is of that kind. -/
 def IsManagerCall (role : Sent) (made : Call) : Prop :=
-  let msg := made.message
-  let cd := msg.context.calldata
-  let target := fun a => msg.target = some a ∧ msg.context.recipient = a
-  ∃ ctx, made.caller = some ctx ∧ ctx.recipient = manager ∧ msg.context.caller = manager ∧
-    msg.kind = .call ∧
-    match role with
-    | .transfer currency recipient amount =>
-      target currency ∧ currency ≠ 0 ∧ msg.context.isStatic = false ∧ msg.context.value = 0 ∧
-        cd = (wordOf selTransfer).drop 28 ++ addrWord recipient ++ amount.toBytes
-    | .balanceOf currency =>
-      target currency ∧ currency ≠ 0 ∧ msg.context.isStatic = true ∧ msg.context.value = 0 ∧
-        cd = (wordOf selBalanceOf).drop 28 ++ addrWord manager
-    | .hook key callback =>
-      target key.hooks ∧ msg.context.value = 0 ∧ calldataSelector cd = callback.selector ∧
-        calldataKey cd 1 = key
-    | .unlockCallback opener =>
-      target opener ∧ opener = ctx.caller ∧ msg.context.value = 0 ∧
-        calldataSelector cd = selector "unlockCallback(bytes)"
-    | .payEther recipient amount => target recipient ∧ msg.context.value = amount ∧ cd = []
+  SentByManagerCode made ∧ IsOfKind role made
 
-/-! ## 3. The rules -/
+/-! ## 3. The rules
 
-/-- **Rules 2 to 7 in one block**, on the manager's account. -/
-structure RulesInBlock (B : RuleBook) {cfg : ChainConfig} (r : Block.Run cfg) : Prop where
-  /-- Rule 2: the manager's balance falls only while the token is being used by the manager or
-  by a spender the manager has given an allowance. -/
-  debitBy : ∀ move ∈ blockMoves B.token.addr r,
-    B.token.balance move.after manager < B.token.balance move.before manager →
+Rules 2, 3, 5 and 6 are each about one change of world; rules 4 and 7 are each about one call.
+`RulesOver` says they hold along a stretch of execution, and `RulesInBlock` is the stretch that
+is one block. -/
+
+/-- **Rule 2, for one change of world**: the manager's balance falls only while the token is being
+used by the manager or by a spender the manager has given an allowance. -/
+def FallsOnlyInUse (B : RuleBook) (move : Move) : Prop :=
+  B.token.balance move.after manager < B.token.balance move.before manager →
     ∃ made, move.use = some made ∧
       (sentBy made = manager ∨ 0 < B.allowance move.before manager (sentBy made))
-  /-- Rule 3: an allowance from the manager grows only while the token is being used by the
-  manager. -/
-  approveBy : ∀ move ∈ blockMoves B.token.addr r, ∀ spender,
-    B.allowance move.before manager spender < B.allowance move.after manager spender →
+
+/-- **Rule 3, for one change of world**: an allowance from the manager grows only while the token
+is being used by the manager. -/
+def AllowanceGrowsOnlyByManager (B : RuleBook) (move : Move) : Prop :=
+  ∀ spender, B.allowance move.before manager spender < B.allowance move.after manager spender →
     ∃ made, move.use = some made ∧ sentBy made = manager
-  /-- Rule 4: during a `transfer` sent by the manager, its balance falls by no more than the
-  amount; what falls during a transfer nested in it counts against the nested one. -/
-  transferMost : ∀ made inside after, Item.call made inside after ∈ everywhere (blockDid r) →
-    ∀ amount, transferBy? manager B.token.addr made = some amount →
-      ∃ left last,
-        within manager B.token.addr (fun w => B.token.balance w manager) amount made.start inside
-            = some (left, last) ∧
-          (fallTo (fun w => B.token.balance w manager) left last after).isSome
-  /-- Rule 5: while the token is being used through one of the manager's calls other than a
-  transfer, the manager's balance does not fall. -/
-  othersSafe : ∀ move ∈ blockMoves B.token.addr r, ∀ made role, move.use = some made →
-    IsManagerCall role made → role.isTransfer = false →
+
+/-- **Rule 4, for one call**: during a `transfer` sent by the manager, its balance falls by no
+more than the amount; what falls during a transfer nested in it counts against the nested one. -/
+def TransferTakesAtMost (B : RuleBook) (made : Call) (inside : List Item) (after : World) : Prop :=
+  ∀ amount, transferBy? manager B.token.addr made = some amount →
+    ∃ left last,
+      within manager B.token.addr (fun w => B.token.balance w manager) amount made.start inside
+          = some (left, last) ∧
+        (fallTo (fun w => B.token.balance w manager) left last after).isSome
+
+/-- **Rule 5, for one change of world**: while the token is being used through one of the
+manager's calls other than a transfer, the manager's balance does not fall. -/
+def OtherCallsKeepBalance (B : RuleBook) (move : Move) : Prop :=
+  ∀ made role, move.use = some made → IsManagerCall role made → role.isTransfer = false →
     B.token.balance move.before manager ≤ B.token.balance move.after manager
-  /-- Rule 6: while the token is being used through one of the manager's calls, no allowance
-  from the manager grows. -/
-  noAllowRaise : ∀ move ∈ blockMoves B.token.addr r, ∀ made role spender, move.use = some made →
-    IsManagerCall role made →
+
+/-- **Rule 6, for one change of world**: while the token is being used through one of the
+manager's calls, no allowance from the manager grows. -/
+def ManagerCallsRaiseNoAllowance (B : RuleBook) (move : Move) : Prop :=
+  ∀ made role spender, move.use = some made → IsManagerCall role made →
     B.allowance move.after manager spender ≤ B.allowance move.before manager spender
-  /-- Rule 7: each `balanceOf` the manager asks about itself is answered with its balance in the
-  world that call started in. -/
-  balanceTrue : ∀ made inside after, Item.call made inside after ∈ everywhere (blockDid r) →
-    IsBalanceQueryBy manager B.token.addr made →
-      ∀ x, decodedWord? made.result = some x → x = B.token.balance made.start manager
+
+/-- **Rule 7, for one call**: a `balanceOf` the manager asks about itself is answered with its
+balance in the world that call started in. -/
+def BalanceAnsweredTruly (B : RuleBook) (made : Call) : Prop :=
+  IsBalanceQueryBy manager B.token.addr made →
+    ∀ x, decodedWord? made.result = some x → x = B.token.balance made.start manager
+
+/-- **Rules 2 to 7 on the manager's account**, over what code did from world `start` to world
+`finish` (for a block: from the world it starts in to the world it ends in; for a call: from the
+world it is sent in to the world it returns to). Rules 2, 3, 5 and 6 are about every change of
+world along the way; rules 4 and 7 about every call. -/
+structure RulesOver (B : RuleBook) (start : World) (items : List Item) (finish : World) : Prop where
+  /-- Rule 2: the manager's balance falls only in the manager's or an allowed spender's use. -/
+  debitBy : ∀ move ∈ movesOver B.token.addr start items finish, FallsOnlyInUse B move
+  /-- Rule 3: an allowance from the manager grows only in the manager's use. -/
+  approveBy : ∀ move ∈ movesOver B.token.addr start items finish, AllowanceGrowsOnlyByManager B move
+  /-- Rule 4: a `transfer` sent by the manager takes at most its amount. -/
+  transferMost : ∀ made inside after, Item.call made inside after ∈ everywhere items →
+    TransferTakesAtMost B made inside after
+  /-- Rule 5: the manager's other calls do not lower its balance. -/
+  othersSafe : ∀ move ∈ movesOver B.token.addr start items finish, OtherCallsKeepBalance B move
+  /-- Rule 6: the manager's calls raise none of its allowances. -/
+  noAllowRaise : ∀ move ∈ movesOver B.token.addr start items finish,
+    ManagerCallsRaiseNoAllowance B move
+  /-- Rule 7: the manager's balance queries are answered truly. -/
+  balanceTrue : ∀ made inside after, Item.call made inside after ∈ everywhere items →
+    BalanceAnsweredTruly B made
+
+/-- **Rules 2 to 7 in one block**, on the manager's account: over what the block did, from the
+world it starts in to the world it ends in. -/
+def RulesInBlock (B : RuleBook) {cfg : ChainConfig} (r : Block.Run cfg) : Prop :=
+  RulesOver B (stateWorld r.parent.state) (blockDid r) (stateWorld r.post.state)
 
 /-- **The token obeys the seven rules on the manager's account from the end of block `k`
 through block `n`**: at the end of block `k` the manager has given no spender an allowance
