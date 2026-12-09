@@ -104,13 +104,6 @@ def LeftUntouched (t : U256) (items : List Item) : Prop :=
     Lp.RunsPosm made.message.context → Lp.ApprovedOrOwner made.start (sentBy made) t →
     SamePosition t made.start after
 
-/-- **No call reaches the position manager from the zero address.** The position manager's own
-check lets a caller at the zero address act on any position with no approved address, because
-"no approved address" is stored as zero. -/
-def NoCallFromZero (items : List Item) : Prop :=
-  ∀ made inside after, Item.call made inside after ∈ everywhere items →
-    Lp.RunsPosm made.message.context → sentBy made ≠ 0
-
 /-- **After block `readAt`, no account that may act on position `t` touches it, and none calls from
 the zero address.**
 

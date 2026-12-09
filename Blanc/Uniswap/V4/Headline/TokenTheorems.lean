@@ -235,11 +235,11 @@ manager or the recipient, and does not mint the supply up to `2^127`.
 
 1. In every block after `readAt`.
 2. In the withdrawal's own block, before it.
-3. In the withdrawal. -/
+3. In what the withdrawal tried (`attempt`), so also in one that would fail. -/
 def UsdcKeptInOrder (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) (r : Address) : Prop :=
   (∀ blk ∈ hist.runs.drop (readAt + 1), KeepsUsdcInOrder r (blockDid blk)) ∧
-    KeepsUsdcInOrder r (didSoFar landing) ∧ KeepsUsdcInOrder r [rootDid execution]
+    KeepsUsdcInOrder r (didSoFar landing) ∧ KeepsUsdcInOrder r [attempt execution]
 
 /-- **Owed, statement only: USDC behaves.** In every history under the manager's forks in which
 the manager is fresh at the end of block `freshAt` (its code validates no signature, so nobody can

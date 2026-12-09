@@ -427,6 +427,46 @@ def rootDid (root : TopLevel.Execution) : Item :=
   .call ⟨none, root.frame.message, true, root.running.state.world, root.settled⟩
     (if succeeded root.settled then did root.run else []) (settledWorld root)
 
+open Classical in
+/-- **What a frame's code tried**, in order, for a frame that succeeds or fails. It is `did`,
+except that what a callee's code did is listed also when the call failed, if the callee is one
+`followed` names; there it is listed the same way. A call to any other code is listed as in `did`:
+with what its code did when the call succeeded, and with nothing when it failed.
+
+`did` lists what was kept, which is what a statement about the state needs. A statement that
+something succeeds asks things of the calls made on the way, and has to ask them also of an
+execution that fails; it reads those calls here.
+
+When the caller fails taking a call's reply, the call is still listed, with the world it started
+in as the world after it: the caller's frame fails there, and nothing after it is kept. -/
+noncomputable def tried (followed : CallContext → Prop) {r e} (t : Frame.Run r e) : List Item :=
+  match t with
+  | .stop _ => []
+  | .halt _ => [.step r]
+  | .next _ rest => .step r :: tried followed rest
+  | .callDone (child := f) (result := res) (state := s) _ _ _ rest =>
+    .step r :: .call ⟨some r.context, f.message, false, f.enteredWorld, res⟩ [] s.world ::
+      tried followed rest
+  | .callRan (child := f) (cr := cr) (raw := raw) (state := s) _ _ child _ rest =>
+    let res := raw >>= settle f
+    .step r :: .call ⟨some r.context, f.message, true, cr.state.world, res⟩
+        (if followed f.message.context then tried followed child
+          else if succeeded res then did child else []) s.world :: tried followed rest
+  | .callDoneEnd (child := f) (result := res) _ _ _ =>
+    [.step r, .call ⟨some r.context, f.message, false, f.enteredWorld, res⟩ [] f.enteredWorld]
+  | .callRanEnd (child := f) (cr := cr) (raw := raw) _ _ child _ =>
+    let res := raw >>= settle f
+    [.step r, .call ⟨some r.context, f.message, true, cr.state.world, res⟩
+        (if followed f.message.context then tried followed child
+          else if succeeded res then did child else []) cr.state.world]
+termination_by sizeOf t
+
+/-- **A top-level call, with what it tried**: as `rootDid`, but what its code did is listed
+whether or not the call succeeded, and so is what the code of the callees `followed` names did. -/
+noncomputable def rootTried (followed : CallContext → Prop) (root : TopLevel.Execution) : Item :=
+  .call ⟨none, root.frame.message, true, root.running.state.world, root.settled⟩
+    (tried followed root.run) (settledWorld root)
+
 /-- **What a block did**: its top-level calls that ran code, in order. -/
 def blockDid {cfg : ChainConfig} (r : Block.Run cfg) : List Item :=
   r.body.executions.map rootDid
