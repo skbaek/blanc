@@ -1,0 +1,684 @@
+import Jaune.FrameRun.Basic
+import Jaune.GasFacts
+import Blanc.Chain.History
+import Jaune.SymbolicPush
+import Jaune.MessageCall.KeccakFacts
+
+/-!
+# Forward reach with a gas floor (W12's first slice, contract-neutral)
+
+The lifting theorem (`Blanc/Lift/Sound.lean`) reads a run that **stops** back into the certified
+program; it cannot say that a run with enough gas gets anywhere, since an out-of-gas halt does not
+stop in its sense. A gas figure (F5's `Lp.GasFigure`) is the converse: with at least so much gas
+the frame reaches a point. This module states that converse directly over Jaune's own frame runs,
+with no synthetic tree and no exact kernel:
+
+* `Reach r P`: some prefix of the frame run from `r` (Jaune's `Frame.Run.Prefix`) ends at a
+  running frame satisfying `P`. `Reach.here` and `Reach.next` build it one own step at a time;
+  `Reach.trans` composes two stretches.
+* The gas is carried as a **floor** (`GasFloor g c s`: at least `g − c` left, the bounded form) or
+  as an **equation** (`GasExact g c s`: exactly `g − c` left, the exact form). Both are predicates
+  on the state the reach ends at; the walk that builds them is the same.
+* The child's grant at a `CALL` with no value: `childGas_ge` bounds it from below by
+  `except64th` of the floor, which is monotone (`except64th_mono`); `childGas_eq` is the exact
+  grant. Both are facts about Jaune's `MessageCall.gasCostAndChildGas`.
+* A `CALL` with no value, forward (`Forward.step_call`): with its seven operands, a callee whose
+  code is not a delegation designator, depth left and gas for the access and the extension, the
+  step spawns the child with the message and checkpoint stated (`callCheckpoint`); the access
+  price is at most the cold one (`accessCost_le_cold`).
+* `forks_gas`: the five covered forks charge by one schedule (`pragueGasSchedule`) with no state
+  gas, decided over `Blanc.Chain.forks`; a figure for one is a figure for all five. They have
+  `PUSH0`, the shifts, transient storage and EIP-2929 access (`forks_opcodes`, `forks_access`),
+  and price `SSTORE` by net metering with the stipend sentry (`forks_sstore`).
+* Storage and hashing, forward: `Forward.step_sload` (the access costs the warm price or the cold
+  one, and nothing else of the frame a walk carries changes), `Forward.step_sstore` (the charge
+  is at most `22100`, `sstoreCost_le`: a cold slot set from zero; the world is `sstoreWorld`),
+  and `Forward.step_keccak256` (the digest of the range, `Bytes.keccak`).
+-/
+
+namespace Blanc.Lift
+
+open Jaune
+
+/-! ### Reach -/
+
+/-- Some prefix of the frame run from `r` ends at a running frame satisfying `P`. -/
+def Reach (r : Frame.Running) (P : Frame.Running → Prop) : Prop :=
+  ∃ s, Nonempty (Frame.Run.Prefix r s) ∧ P s
+
+theorem Reach.here {r : Frame.Running} {P : Frame.Running → Prop} (h : P r) : Reach r P :=
+  ⟨r, ⟨.stop r⟩, h⟩
+
+/-- One own step that goes on in the same frame. -/
+theorem Reach.next {r : Frame.Running} {P : Frame.Running → Prop} {pc : Nat} {s : Frame.State}
+    (h : step r = .ok (.next pc s)) (rest : Reach ⟨pc, r.context, s⟩ P) : Reach r P := by
+  obtain ⟨e, ⟨p⟩, he⟩ := rest
+  exact ⟨e, ⟨.next h p⟩, he⟩
+
+theorem Reach.mono {r : Frame.Running} {P Q : Frame.Running → Prop} (h : Reach r P)
+    (hPQ : ∀ s, P s → Q s) : Reach r Q := by
+  obtain ⟨e, p, he⟩ := h
+  exact ⟨e, p, hPQ e he⟩
+
+/-- Two stretches compose. -/
+theorem Reach.trans {r : Frame.Running} {P Q : Frame.Running → Prop} (h : Reach r P)
+    (k : ∀ s, P s → Reach s Q) : Reach r Q := by
+  obtain ⟨m, ⟨p⟩, hm⟩ := h
+  obtain ⟨e, ⟨q⟩, he⟩ := k m hm
+  exact ⟨e, ⟨Frame.Run.append p q⟩, he⟩
+
+
+/-! ### One own step, forward, by family
+
+Each lemma computes Jaune's `step` on a running frame whose decoded instruction is of one family,
+with the operands on the stack and the gas for its charge: the frame goes on at the next program
+counter in the state the family's step makes. They are the forward counterparts of the safety
+kernel's per-step facts (`Blanc/Lift/StepFacts.lean`), which read a step that happened; they
+live in `Blanc.Lift.Forward`, since the kernel's facts hold the bare names (`step_push`, …) and
+a module may import both. -/
+
+/-- A word or shuffle result: the stack replaced and the charge paid. -/
+def wordPost (s : Frame.State) (stack : List U256) (c : Nat) : Frame.State :=
+  { s with machine := { s.machine with stack := stack, gasLeft := s.machine.gasLeft - c } }
+
+theorem Forward.step_push {r : Frame.Running} {bs : Bytes} {hb : bs.length ≤ 32}
+    (hdec : NextOp.At r.context.code r.pc (.push bs hb)) (hne : bs ≠ [])
+    (hg : Gas.veryLow ≤ r.state.machine.gasLeft) (hr : r.state.machine.stack.length < 1024) :
+    step r = .ok (.next (r.pc + bs.length + 1)
+      (wordPost r.state (bs.toU256 :: r.state.machine.stack) Gas.veryLow)) := by
+  have hc : SymbolicPush.cost bs = Gas.veryLow := by
+    simp only [SymbolicPush.cost, hne, ↓reduceIte]
+  rw [step_of_next hdec, SymbolicPush.step_success r bs hb (hc ▸ hg) hr (.inl hne)]
+  simp only [SymbolicPush.post, wordPost, hc]
+
+theorem Forward.step_binary {r : Frame.Running} {op : PlainOp} {f : U256 → U256 → U256} {c : Nat}
+    (hf : PlainOp.family op = .word (WordRow.binary f c))
+    (hdec : NextOp.At r.context.code r.pc (.plain op))
+    {x y : U256} {rest : List U256} (hs : r.state.machine.stack = x :: y :: rest)
+    (hg : c ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state (f x y :: rest) c)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, hf, Family.step, WordRow.step,
+    WordRow.binary, Frame.State.liftMachine, NextOp.size, ite_true, Machine.popWords, Machine.pop,
+    hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hr]
+  rfl
+
+theorem Forward.step_unary {r : Frame.Running} {op : PlainOp} {f : U256 → U256} {c : Nat}
+    (hf : PlainOp.family op = .word (WordRow.unary f c))
+    (hdec : NextOp.At r.context.code r.pc (.plain op))
+    {x : U256} {rest : List U256} (hs : r.state.machine.stack = x :: rest)
+    (hg : c ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state (f x :: rest) c)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, hf, Family.step, WordRow.step,
+    WordRow.unary, Frame.State.liftMachine, NextOp.size, ite_true, Machine.popWords, Machine.pop,
+    hs, bind, Except.bind, Frame.State.withMachine, Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hr]
+  rfl
+
+/-- A context read (`CALLDATASIZE`, `CALLER`, `GAS`, …): it pushes what it reads of the frame,
+the gas left read after its own charge. -/
+theorem Forward.step_context {r : Frame.Running} {op : PlainOp} {read : Word.View → U256} {c : Nat}
+    (hf : PlainOp.family op = .word (WordRow.context c read))
+    (hdec : NextOp.At r.context.code r.pc (.plain op))
+    (hg : c ≤ r.state.machine.gasLeft) (hr : r.state.machine.stack.length < 1024) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state
+      (read ⟨⟨r.pc, r.context⟩, r.state.machine.memory.size, r.state.machine.returnData,
+        r.state.machine.gasLeft - c⟩ :: r.state.machine.stack) c)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, hf, Family.step, WordRow.step,
+    WordRow.context, Frame.State.liftMachine, NextOp.size, ite_true, Machine.popWords, bind,
+    Except.bind, Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hr]
+  rfl
+
+theorem Forward.step_dup {r : Frame.Running} {n : Fin 16} {v : U256}
+    (hdec : NextOp.At r.context.code r.pc (.plain (.dup n)))
+    (hv : r.state.machine.stack[n.val]? = some v)
+    (hg : Gas.veryLow ≤ r.state.machine.gasLeft) (hr : r.state.machine.stack.length < 1024) :
+    step r = .ok (.next (r.pc + 1)
+      (wordPost r.state (v :: r.state.machine.stack) Gas.veryLow)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+    ShuffleRow.step, Shuffle.step, Frame.State.liftMachine, NextOp.size, ite_true, bind,
+    Except.bind, Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hv, hr]
+  rfl
+
+theorem Forward.step_jumpdest {r : Frame.Running}
+    (hdec : r.context.code.getOp r.pc = some (.jump .jumpdest))
+    (hg : Gas.jumpdest ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state r.state.machine.stack Gas.jumpdest)) := by
+  unfold step
+  rw [show r.getOp = some (.jump .jumpdest) from hdec]
+  simp only [JumpOp.step, JumpOp.stepCore, bind, Except.bind, Frame.State.withMachine, Frame.State.chargeGas,
+    Frame.State.liftMachine, Machine.chargeGas, safeSub, hg, ↓reduceIte, Step.ofJump]
+  rfl
+
+/-- A `JUMPI` whose condition is not zero, to a jump destination. -/
+theorem Forward.step_jumpi_taken {r : Frame.Running}
+    (hdec : r.context.code.getOp r.pc = some (.jump .jumpi))
+    {d w : U256} {rest : List U256} (hs : r.state.machine.stack = d :: w :: rest) (hw : w ≠ 0)
+    (hj : jumpable r.context.code d.toNat = true) (hg : Gas.high ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next d.toNat (wordPost r.state rest Gas.high)) := by
+  unfold step
+  rw [show r.getOp = some (.jump .jumpi) from hdec]
+  simp only [JumpOp.step, JumpOp.stepCore, bind, Except.bind, Frame.State.pop,
+    Frame.State.liftMachineValue, Frame.State.withMachine, Machine.pop, hs, Frame.State.chargeGas, Frame.State.liftMachine,
+    Machine.chargeGas, safeSub, hg, ↓reduceIte, hw, hj, Except.assert, Step.ofJump]
+  rfl
+
+/-- A `JUMPI` whose condition is zero falls through. -/
+theorem Forward.step_jumpi_fall {r : Frame.Running}
+    (hdec : r.context.code.getOp r.pc = some (.jump .jumpi))
+    {d : U256} {rest : List U256} (hs : r.state.machine.stack = d :: 0 :: rest)
+    (hg : Gas.high ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state rest Gas.high)) := by
+  unfold step
+  rw [show r.getOp = some (.jump .jumpi) from hdec]
+  simp only [JumpOp.step, JumpOp.stepCore, bind, Except.bind, Frame.State.pop,
+    Frame.State.liftMachineValue, Frame.State.withMachine, Machine.pop, hs, Frame.State.chargeGas, Frame.State.liftMachine,
+    Machine.chargeGas, safeSub, hg, ↓reduceIte, Step.ofJump]
+  rfl
+
+theorem Forward.step_jump {r : Frame.Running}
+    (hdec : r.context.code.getOp r.pc = some (.jump .jump))
+    {d : U256} {rest : List U256} (hs : r.state.machine.stack = d :: rest)
+    (hj : jumpable r.context.code d.toNat = true) (hg : Gas.mid ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next d.toNat (wordPost r.state rest Gas.mid)) := by
+  unfold step
+  rw [show r.getOp = some (.jump .jump) from hdec]
+  simp only [JumpOp.step, JumpOp.stepCore, bind, Except.bind, Frame.State.pop,
+    Frame.State.liftMachineValue, Frame.State.withMachine, Machine.pop, hs, Frame.State.chargeGas, Frame.State.liftMachine,
+    Machine.chargeGas, safeSub, hg, ↓reduceIte, hj, Except.assert, Step.ofJump]
+  rfl
+
+
+theorem Forward.step_push0 {r : Frame.Running} {hb : ([] : Bytes).length ≤ 32}
+    (hdec : NextOp.At r.context.code r.pc (.push [] hb))
+    (hon : r.context.block.rules.opcodes.push0 = true)
+    (hg : Gas.base ≤ r.state.machine.gasLeft) (hr : r.state.machine.stack.length < 1024) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state (0 :: r.state.machine.stack) Gas.base)) := by
+  rw [step_of_next hdec, SymbolicPush.step_success r [] hb hg hr (.inr hon)]
+  rfl
+
+/-- `SHR` (available from Constantinople): the second word shifted right by the first. -/
+theorem Forward.step_shr {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .shr))
+    (hon : r.context.block.rules.opcodes.shifts = true)
+    {x y : U256} {rest : List U256} (hs : r.state.machine.stack = x :: y :: rest)
+    (hg : Gas.veryLow ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state ((y >>> x.toNat) :: rest) Gas.veryLow)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, WordRow.step,
+    WordRow.binary, Frame.State.liftMachine, NextOp.size, hon, Machine.popWords,
+    Machine.pop, hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine,
+    Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hr, ↓reduceIte]
+  rfl
+
+/-- `SAR`, forward: the arithmetic shift of the second word by the first. -/
+theorem Forward.step_sar {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .sar))
+    (hon : r.context.block.rules.opcodes.shifts = true)
+    {x y : U256} {rest : List U256} (hs : r.state.machine.stack = x :: y :: rest)
+    (hg : Gas.veryLow ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1)
+      (wordPost r.state (U256.arithmeticShiftRight y x.toNat :: rest) Gas.veryLow)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, WordRow.step,
+    WordRow.binary, Frame.State.liftMachine, NextOp.size, hon, Machine.popWords,
+    Machine.pop, hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine,
+    Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hr, ↓reduceIte]
+  rfl
+
+/-- `CALLDATALOAD`: the 32 bytes of call data at the offset, zero-filled. -/
+theorem Forward.step_calldataload {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .calldataload))
+    {x : U256} {rest : List U256} (hs : r.state.machine.stack = x :: rest)
+    (hg : Gas.veryLow ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state
+      (Bytes.toU256 (r.context.calldata.sliceD x.toNat 32 0) :: rest) Gas.veryLow)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, WordRow.step,
+    Frame.State.liftMachine, NextOp.size, ite_true, Machine.popWords, Machine.pop, hs, bind,
+    Except.bind, Frame.State.withMachine, Machine.chargeGas, safeSub, Step.ofHalt,
+    hg, Machine.push, hr]
+  rfl
+
+/-- `MSTORE`: the word is written, the charge is the base price and the extension. -/
+theorem Forward.step_mstore {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .mstore))
+    {i y : U256} {rest : List U256} (hs : r.state.machine.stack = i :: y :: rest) {c : Nat}
+    (hc : Gas.veryLow + (calculateMemoryGasCost
+      (memorySizeAfterAccesses r.state.machine.memory.size [(i.toNat, 32)]) -
+        calculateMemoryGasCost r.state.machine.memory.size) = c)
+    (hg : c ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next (r.pc + 1) { r.state with machine := { r.state.machine with
+      stack := rest, gasLeft := r.state.machine.gasLeft - c,
+      memory := r.state.machine.memory.write i.toNat y.toBytes } }) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+    MemoryRow.step, Frame.State.liftMachine, NextOp.size, Machine.popWords, Machine.pop,
+    hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, MemoryEffect.ranges,
+    MemoryEffect.apply, Machine.memoryExpansionCost, hc, Machine.chargeGas, safeSub, hg, ↓reduceIte,
+    Step.ofHalt]
+
+/-- `SHL` (available from Constantinople): the second word shifted left by the first. -/
+theorem Forward.step_shl {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .shl))
+    (hon : r.context.block.rules.opcodes.shifts = true)
+    {x y : U256} {rest : List U256} (hs : r.state.machine.stack = x :: y :: rest)
+    (hg : Gas.veryLow ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state ((y <<< x.toNat) :: rest) Gas.veryLow)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, WordRow.step,
+    WordRow.binary, Frame.State.liftMachine, NextOp.size, hon, Machine.popWords,
+    Machine.pop, hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine,
+    Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hr, ↓reduceIte]
+  rfl
+
+/-- `SWAP1`–`SWAP16`: the top word exchanged with the one `n + 1` below it. -/
+theorem Forward.step_swap {r : Frame.Running} {n : Fin 16} {S' : List U256}
+    (hdec : NextOp.At r.context.code r.pc (.plain (.swap n)))
+    (hsw : Jaune.List.swap r.state.machine.stack n.val = some S')
+    (hg : Gas.veryLow ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state S' Gas.veryLow)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+    ShuffleRow.step, Shuffle.step, Frame.State.liftMachine, NextOp.size, ite_true, bind,
+    Except.bind, Machine.chargeGas, safeSub, Step.ofHalt, hg, hsw]
+  rfl
+
+/-- `POP`: the top word dropped. -/
+theorem Forward.step_pop {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .pop))
+    {x : U256} {rest : List U256} (hs : r.state.machine.stack = x :: rest)
+    (hg : Gas.base ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state rest Gas.base)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, WordRow.step,
+    Frame.State.liftMachine, NextOp.size, ite_true, Machine.popWords, Machine.pop, hs, bind,
+    Except.bind, pure, Except.pure, Frame.State.withMachine, Machine.chargeGas, safeSub,
+    Step.ofHalt, hg]
+  rfl
+
+/-- `MLOAD`: the word at the offset, the memory extended over it; the charge is the base price
+and the extension. -/
+theorem Forward.step_mload {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .mload))
+    {i : U256} {rest : List U256} (hs : r.state.machine.stack = i :: rest) {c : Nat}
+    (hc : Gas.veryLow + (calculateMemoryGasCost
+      (memorySizeAfterAccesses r.state.machine.memory.size [(i.toNat, 32)]) -
+        calculateMemoryGasCost r.state.machine.memory.size) = c)
+    (hg : c ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1) { r.state with machine := { r.state.machine with
+      stack := Bytes.toU256 (Array.sliceD r.state.machine.memory.data i.toNat 32 0) :: rest,
+      gasLeft := r.state.machine.gasLeft - c,
+      memory := r.state.machine.memory.extend i.toNat 32 } }) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+    MemoryRow.step, Frame.State.liftMachine, NextOp.size, Machine.popWords, Machine.pop,
+    hs, bind, Except.bind, Frame.State.withMachine, MemoryEffect.ranges,
+    MemoryEffect.apply, Memory.read, Machine.memoryExpansionCost, hc, Machine.chargeGas, safeSub,
+    hg, ↓reduceIte, Machine.push, hr, Step.ofHalt]
+
+/-- `CALLDATACOPY`: the call data's bytes written, zero-filled; the charge is the base price, the
+per-word price and the extension. -/
+theorem Forward.step_calldatacopy {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .calldatacopy))
+    {d o n : U256} {rest : List U256} (hs : r.state.machine.stack = d :: o :: n :: rest) {c : Nat}
+    (hc : Gas.veryLow + Gas.copy * ceilDiv n.toNat 32 + (calculateMemoryGasCost
+      (memorySizeAfterAccesses r.state.machine.memory.size [(d.toNat, n.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size) = c)
+    (hg : c ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next (r.pc + 1) { r.state with machine := { r.state.machine with
+      stack := rest, gasLeft := r.state.machine.gasLeft - c,
+      memory := r.state.machine.memory.write d.toNat
+        (r.context.calldata.sliceD o.toNat n.toNat 0) } }) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+    MemoryRow.step, Frame.State.liftMachine, NextOp.size, Machine.popWords, Machine.pop,
+    hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, MemoryEffect.ranges,
+    MemoryEffect.apply, Machine.memoryExpansionCost, hc, Machine.chargeGas, safeSub, hg, ↓reduceIte,
+    Step.ofHalt]
+
+/-- `TLOAD` (available from Cancun): the recipient's transient word at the key, at the warm
+price; nothing outside the machine changes. -/
+theorem Forward.step_tload {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .tload))
+    (hon : r.context.block.rules.opcodes.transient = true)
+    {k : U256} {rest : List U256} (hs : r.state.machine.stack = k :: rest)
+    (hg : Gas.warmStorageReadCost ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state
+      ((r.state.world.transientStorage.getD r.context.recipient .empty).get k :: rest)
+      Gas.warmStorageReadCost)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+    ReadRow.step, ReadTarget.pop, ReadPrice.quote, ReadResult.finish, ReadTarget.readKey,
+    Frame.State.liftRead, Frame.State.readView, Frame.State.applyReadTouch, NextOp.size, hon,
+    Machine.pop, hs, Frame.State.withMachine, Machine.chargeGas, safeSub, hg, ↓reduceIte,
+    Machine.push, hr, Step.ofHalt, Bool.not_true, Bool.false_eq_true]
+  rfl
+
+/-- A read inside the memory leaves it as it was. -/
+theorem Memory.extend_eq_self {m : Memory} {i n : Nat}
+    (h : memorySizeAfterAccess m.size i n = m.size) : m.extend i n = m := by
+  obtain ⟨data, size, wf⟩ := m
+  simp only [Memory.extend] at h ⊢
+  congr
+
+/-- A world with one transient word of `a` written. -/
+def tstoreWorld (W : World) (a : Address) (k v : U256) : World :=
+  { W with transientStorage := W.transientStorage.setStorageValue a k v }
+
+/-- The state a `TSTORE` makes: the charge paid, the two words popped, the recipient's transient
+word written. -/
+def tstorePost (s : Frame.State) (a : Address) (k v : U256) (rest : List U256) : Frame.State :=
+  (wordPost s rest Gas.warmStorageReadCost).setTransientValue a k v
+
+/-- `TSTORE` (available from Cancun) in a frame that is not static: the recipient's transient
+word written, at the warm price. -/
+theorem Forward.step_tstore {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .tstore))
+    (hon : r.context.block.rules.opcodes.transient = true)
+    (hst : r.context.isStatic = false)
+    {k v : U256} {rest : List U256} (hs : r.state.machine.stack = k :: v :: rest)
+    (hg : Gas.warmStorageReadCost ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next (r.pc + 1) (tstorePost r.state r.context.recipient k v rest)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+    TstoreRow.step, TstoreRow.ofRules, Frame.State.liftStore, Frame.State.applyStoreTouch,
+    NextOp.size, hon, hst, Machine.pop, hs, Frame.State.withMachine, Machine.chargeGas, safeSub,
+    hg, ↓reduceIte, Step.ofHalt, Bool.not_true, Bool.and_false, Bool.false_eq_true]
+  rfl
+
+/-! ### Storage and hashing, forward -/
+
+/-- `SLOAD` under EIP-2929 access: the recipient's storage word at the key is pushed, for the warm
+price when the key is in the accessed set and the cold price otherwise; the stack, the memory and
+the world are otherwise as they were (the key is warmed, which no later step of a walk that prices
+every access cold reads). -/
+theorem Forward.step_sload {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .sload))
+    (hacc : r.context.block.rules.access = .eip2929)
+    {k : U256} {rest : List U256} (hs : r.state.machine.stack = k :: rest)
+    (hg : Gas.coldSloadCost ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    ∃ s' acc, (acc = Gas.warmStorageReadCost ∨ acc = Gas.coldSloadCost) ∧
+      step r = .ok (.next (r.pc + 1) s') ∧
+      s'.machine.stack = (Jaune.State.get r.state.world.state r.context.recipient).storage.get k
+        :: rest ∧
+      s'.machine.memory = r.state.machine.memory ∧
+      s'.machine.gasLeft = r.state.machine.gasLeft - acc ∧ s'.world = r.state.world := by
+  have hwarm : Gas.warmStorageReadCost ≤ r.state.machine.gasLeft :=
+    Nat.le_trans (by decide) hg
+  rw [step_of_next hdec]
+  by_cases hk : ((r.context.recipient, k) : Address × U256) ∈ r.state.accessedStorageKeys
+  · refine ⟨?s, Gas.warmStorageReadCost, .inl rfl, ?h1, ?h2⟩
+    case h1 =>
+      simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+        ReadRow.step, ReadTarget.pop, ReadPrice.quote, ReadResult.finish, ReadTarget.readKey,
+        Frame.State.liftRead, Frame.State.readView, NextOp.size, hacc, hk,
+        Machine.pop, hs, Frame.State.withMachine, Machine.chargeGas, safeSub, hwarm, ↓reduceIte,
+        Machine.push, hr, Step.ofHalt, Bool.not_true, Bool.false_eq_true]
+      rfl
+    case h2 => exact ⟨rfl, rfl, rfl, rfl⟩
+  · refine ⟨?t, Gas.coldSloadCost, .inr rfl, ?h1, ?h2⟩
+    case h1 =>
+      simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+        ReadRow.step, ReadTarget.pop, ReadPrice.quote, ReadResult.finish, ReadTarget.readKey,
+        Frame.State.liftRead, Frame.State.readView, NextOp.size, hacc, hk,
+        Machine.pop, hs, Frame.State.withMachine, Machine.chargeGas, safeSub, hg, ↓reduceIte,
+        Machine.push, hr, Step.ofHalt, Bool.not_true, Bool.false_eq_true]
+      rfl
+    case h2 => exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- Under Prague's schedule and EIP-2929 access an `SSTORE` costs at most `22100`: the cold
+surcharge and the price of setting a clear slot. -/
+theorem sstoreCost_le (isCold : Bool) (n o c : U256) :
+    sstoreRegimeGasCost istanbulSstore .eip2929 (if isCold then Gas.coldSloadCost else 0) n o c ≤
+      22100 := by
+  unfold sstoreRegimeGasCost
+  dsimp only [istanbulSstore]
+  unfold Gas.sstoreSetGas Gas.sstoreResetGas Gas.warmStorageReadCost Gas.coldSloadCost
+  cases isCold <;> simp only [↓reduceIte, Bool.false_eq_true] <;> split_ifs <;> omega
+
+/-- A world with one storage word of `a` written, as `SSTORE` writes it. -/
+def sstoreWorld (W : World) (a : Address) (k v : U256) : World :=
+  { W with state := W.state.setStorageValue a k v, storageWrites := W.storageWrites.insert (a, k) }
+
+/-- `SSTORE` in a frame that is not static, under a covered fork's rules (no state gas, EIP-2929
+access, net metering with the stipend sentry), with at least `22100` gas: the recipient's storage
+word is written, for a price of at most `22100` (the worst case: a cold slot set from zero); the
+refund counter is not read by a walk. -/
+theorem Forward.step_sstore {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .sstore))
+    (hsg : r.context.block.rules.stateGas = none)
+    (hacc : r.context.block.rules.access = .eip2929)
+    (hss : r.context.block.rules.sstore = istanbulSstore)
+    (hst : r.context.isStatic = false)
+    {k v : U256} {rest : List U256} (hs : r.state.machine.stack = k :: v :: rest)
+    (hg : 22100 ≤ r.state.machine.gasLeft) :
+    ∃ s' cost, cost ≤ 22100 ∧ step r = .ok (.next (r.pc + 1) s') ∧
+      s'.machine.stack = rest ∧ s'.machine.memory = r.state.machine.memory ∧
+      s'.machine.gasLeft = r.state.machine.gasLeft - cost ∧
+      s'.world = sstoreWorld r.state.world r.context.recipient k v := by
+  rw [step_of_next hdec]
+  have hcost := sstoreCost_le
+    (decide ((r.context.recipient, k) ∉ r.state.accessedStorageKeys)) v
+    (r.state.originalStorageValue r.context.tx.originalState r.context.recipient k)
+    (r.state.storageValue r.context.recipient k)
+  have hC := Nat.le_trans hcost hg
+  have hsentry : ¬ r.state.machine.gasLeft < Gas.callStipend + 1 := by
+    unfold Gas.callStipend
+    omega
+  refine ⟨?s, _, hcost, ?h1, ?h2⟩
+  case h1 =>
+    simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+      SstoreRow.step, SstoreRow.ofRules, Frame.State.liftStore, Frame.State.slotView, hsg, hacc,
+      hss, hst, NextOp.size, Machine.pop, hs, Frame.State.withMachine, Machine.chargeGas, safeSub,
+      ↓reduceIte, Step.ofHalt, Bool.true_and, Bool.false_eq_true, Bool.not_false,
+      Bool.and_false, show istanbulSstore.stipendSentry = true from rfl,
+      show istanbulSstore.netMetering = true from rfl, Machine.creditStateGasRefund, Nat.zero_min, Nat.add_zero,
+      Nat.sub_zero, hsentry, hC, Machine.chargeStateGas, Nat.zero_le]
+    rfl
+  case h2 =>
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · rw [Frame.State.applyStoreTouch_machine]
+    · rw [Frame.State.applyStoreTouch_machine]
+    · rw [Frame.State.applyStoreTouch_machine]
+    · cases decide ((r.context.recipient, k) ∉ r.state.accessedStorageKeys) <;> rfl
+
+/-- `KECCAK256`: the digest of the memory range is pushed and the memory extended over it; the
+charge is the base price, the per-word price and the extension. -/
+theorem Forward.step_keccak256 {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.plain .keccak256))
+    {i n : U256} {rest : List U256} (hs : r.state.machine.stack = i :: n :: rest) {c : Nat}
+    (hc : Gas.keccak256 + Gas.keccak256Word * ceilDiv n.toNat 32 + (calculateMemoryGasCost
+      (memorySizeAfterAccesses r.state.machine.memory.size [(i.toNat, n.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size) = c)
+    (hg : c ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1) { r.state with machine := { r.state.machine with
+      stack := (r.state.machine.memory.read i.toNat n.toNat).1.keccak :: rest,
+      gasLeft := r.state.machine.gasLeft - c,
+      memory := r.state.machine.memory.extend i.toNat n.toNat } }) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+    MemoryRow.step, Frame.State.liftMachine, NextOp.size, Machine.popWords, Machine.pop,
+    hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, MemoryEffect.ranges,
+    MemoryEffect.apply_digest, Memory.read, Machine.memoryExpansionCost, hc, Machine.chargeGas,
+    safeSub, hg, ↓reduceIte, Machine.push, hr, Step.ofHalt]
+
+/-! ### The two gas invariants -/
+
+/-- The bounded form: at least `g − c` gas left. -/
+def GasFloor (g c : Nat) (s : Frame.Running) : Prop := g - c ≤ s.state.gasLeft ∧ c ≤ g
+
+/-- The exact form: exactly `g − c` gas left. -/
+def GasExact (g c : Nat) (s : Frame.Running) : Prop := s.state.gasLeft = g - c ∧ c ≤ g
+
+theorem GasExact.floor {g c : Nat} {s : Frame.Running} (h : GasExact g c s) : GasFloor g c s :=
+  ⟨Nat.le_of_eq h.1.symm, h.2⟩
+
+/-! ### The child's grant -/
+
+theorem except64th_mono {a b : Nat} (h : a ≤ b) : except64th a ≤ except64th b := by
+  unfold except64th
+  omega
+
+/-- **The exact grant** of a call with no value whose requested gas covers what is left. -/
+theorem childGas_eq {gas gasLeft memoryCost extraGas cs : Nat}
+    (hcover : gasLeft ≤ gas) (hpay : extraGas + memoryCost ≤ gasLeft) :
+    (MessageCall.gasCostAndChildGas 0 gas gasLeft memoryCost extraGas cs).2 =
+      except64th (gasLeft - memoryCost - extraGas) := by
+  have hle : except64th (gasLeft - memoryCost - extraGas) ≤ gas := by
+    unfold except64th
+    omega
+  simp only [MessageCall.gasCostAndChildGas, ↓reduceIte, Nat.not_lt.mpr hpay,
+    Nat.min_eq_right hle, Nat.add_zero]
+
+/-- **The bounded grant**: with at least `L` left and `L` covering the call's own costs from
+above (`mem ≤ memUpper`, `extra ≤ extraUpper`), the child gets at least
+`except64th (L − memUpper − extraUpper)`. -/
+theorem childGas_ge {gas gasLeft memoryCost extraGas cs L memUpper extraUpper : Nat}
+    (hcover : gasLeft ≤ gas) (hfloor : L ≤ gasLeft) (hmem : memoryCost ≤ memUpper)
+    (hextra : extraGas ≤ extraUpper) (hpay : extraUpper + memUpper ≤ L) :
+    except64th (L - memUpper - extraUpper) ≤
+      (MessageCall.gasCostAndChildGas 0 gas gasLeft memoryCost extraGas cs).2 := by
+  rw [childGas_eq hcover (by omega)]
+  exact except64th_mono (by omega)
+
+/-! ### A `CALL` with no value, forward -/
+
+/-- With a callee whose code is not a delegation designator (EIP-7702), the nested code access
+resolves to the callee's own code, at no charge and with nothing more warmed. -/
+theorem accessDelegation_of_none (rules : ForkRules) (s : Frame.State) (a : Address)
+    (h : getDelegatedCodeAddress (s.code a) = none) :
+    ForkRules.accessDelegation rules s a = ⟨false, a, s.code a, 0, s⟩ := by
+  unfold ForkRules.accessDelegation GasSchedule.accessDelegation
+  split
+  · simp only [h]
+  · rfl
+
+/-- A call with no value that can pay its access and extension can pay its whole charge. -/
+theorem callCost_le {gas gasLeft memoryCost extraGas cs : Nat}
+    (hpay : extraGas + memoryCost ≤ gasLeft) :
+    (MessageCall.gasCostAndChildGas 0 gas gasLeft memoryCost extraGas cs).1 + memoryCost ≤
+      gasLeft := by
+  have hle : min gas (except64th (gasLeft - memoryCost - extraGas)) ≤
+      gasLeft - memoryCost - extraGas :=
+    Nat.le_trans (Nat.min_le_right _ _) (by unfold except64th; omega)
+  simp only [MessageCall.gasCostAndChildGas, ↓reduceIte, Nat.not_lt.mpr hpay]
+  omega
+
+/-- The two components of the charge of a call with no value whose requested gas covers what is
+left: all but one sixty-fourth of what is left after the extension and the access goes to the
+child, and the caller pays that and the access. -/
+theorem callQuote_eq {gas gasLeft memoryCost extraGas cs : Nat}
+    (hcover : gasLeft ≤ gas) (hpay : extraGas + memoryCost ≤ gasLeft) :
+    MessageCall.gasCostAndChildGas 0 gas gasLeft memoryCost extraGas cs =
+      (except64th (gasLeft - memoryCost - extraGas) + extraGas,
+        except64th (gasLeft - memoryCost - extraGas)) := by
+  have hle : except64th (gasLeft - memoryCost - extraGas) ≤ gas := by
+    unfold except64th
+    omega
+  simp only [MessageCall.gasCostAndChildGas, ↓reduceIte, Nat.not_lt.mpr hpay,
+    Nat.min_eq_right hle, Nat.add_zero]
+
+/-- The caller of a `CALL` while its child runs: the seven operands popped, the charge paid, the
+memory extended over both windows, the callee warm, the return data cleared. -/
+def callCheckpoint (s : Frame.State) (callee : Address) (rest : List U256) (cost : Nat)
+    (ranges : List (Nat × Nat)) : Frame.State :=
+  { s with
+    machine := { s.machine with stack := rest, gasLeft := s.machine.gasLeft - cost,
+                                memory := s.machine.memory.extends ranges, returnData := [] }
+    substate := s.substate.addAccessedAddress callee }
+
+/-- **A `CALL` with no value opens its child.** Under a fork with no state gas and EIP-2929
+access, with the seven operands on the stack, a callee whose code is not a delegation designator,
+depth left, and gas for the access and the extension: the step spawns the child, whose message
+and checkpoint are these. `cost` and `grant` are the two components of Jaune's
+`MessageCall.gasCostAndChildGas` (`callQuote_eq` gives them when the requested gas covers what is
+left). No balance premise: no value moves. -/
+theorem Forward.step_call {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.message .call))
+    (hsg : r.context.block.rules.stateGas = none)
+    (hacc : r.context.block.rules.access = .eip2929)
+    {gas callee inI inS outI outS : U256} {rest : List U256}
+    (hs : r.state.machine.stack = gas :: callee :: 0 :: inI :: inS :: outI :: outS :: rest)
+    (hnd : getDelegatedCodeAddress (r.state.code callee.toAddress) = none)
+    (hdepth : r.context.depthLeft ≠ 0)
+    {ext : Nat} (hext : calculateMemoryGasCost (memorySizeAfterAccesses r.state.machine.memory.size
+      [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size = ext)
+    (hpay : r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses + ext ≤
+      r.state.machine.gasLeft)
+    {cost grant : Nat}
+    (hq : MessageCall.gasCostAndChildGas 0 gas.toNat r.state.machine.gasLeft ext
+      (r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses) =
+        (cost, grant)) :
+    step r = .ok (.spawn
+      ⟨callMessage r.context grant 0 r.context.recipient callee.toAddress callee.toAddress true false
+        (Array.sliceD r.state.machine.memory.data inI.toNat inS.toNat 0)
+        (r.state.code callee.toAddress) false,
+        callCheckpoint r.state callee.toAddress rest (cost + ext)
+          [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]⟩
+      ⟨.call outI.toNat outS.toNat, false⟩ (r.pc + 1)) := by
+  have e1 : cost = (MessageCall.gasCostAndChildGas 0 gas.toNat r.state.machine.gasLeft ext
+      (r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses)).1 := by
+    rw [hq]
+  have e2 : grant = (MessageCall.gasCostAndChildGas 0 gas.toNat r.state.machine.gasLeft ext
+      (r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses)).2 := by
+    rw [hq]
+  subst e1 e2
+  clear hq
+  obtain ⟨pc, ctx, ⟨⟨stk, mem, gl, sg, rd⟩, w, sub, tr⟩⟩ := r
+  dsimp only [Frame.State.code, Frame.State.account, Frame.State.state,
+    Frame.State.accessedAddresses] at hdec hsg hacc hs hnd hdepth hext hpay ⊢
+  subst hs
+  have hcost := callCost_le (gas := gas.toNat) (cs := Gas.callStipend) hpay
+  have hbal : ∀ b : U256, ¬ b < 0 := fun b h => by
+    have := U256.lt_iff_toNat_lt_toNat.mp h
+    rw [U256.toNat_zero] at this
+    omega
+  have hd : ∀ m : Machine, ForkRules.accessDelegation ctx.block.rules
+      (Frame.State.addAccessedAddress ⟨m, w, sub, tr⟩ callee.toAddress) callee.toAddress =
+        ⟨false, callee.toAddress, Frame.State.code ⟨m, w, sub, tr⟩ callee.toAddress, 0,
+          Frame.State.addAccessedAddress ⟨m, w, sub, tr⟩ callee.toAddress⟩ :=
+    fun m => accessDelegation_of_none _ _ _ hnd
+  rw [step_of_next hdec]
+  simp only [NextOp.step, MessageOp.step, hsg, hacc, MessageOp.Outcome.ofExcept,
+    MessageOp.Outcome.toStep, NextOp.size, Frame.State.pop, Frame.State.popToAddress,
+    Frame.State.popToNat, Frame.State.liftMachineValue, Machine.pop, Machine.popToAddress,
+    Machine.popToNat, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, hd]
+  simp only [Frame.State.gasLeft, Frame.State.memoryExpansionCost, Frame.State.accessedAddresses,
+    Frame.State.addAccessedAddress, Frame.State.withSubstate, Machine.memoryExpansionCost, hext,
+    U256.toNat_zero, or_true, ↓reduceIte, Nat.add_zero, Frame.State.chargeGas,
+    Frame.State.liftMachine, Machine.chargeGas, safeSub, hcost, Frame.State.withMachine,
+    Except.assert, hbal, prepareCall.step, hdepth]
+  rfl
+
+/-! ### The covered forks share one schedule -/
+
+/-- The five covered forks charge by Prague's schedule and have no state gas. -/
+theorem forks_gas : ∀ f ∈ Blanc.Chain.forks,
+    (Fork.ruleSet f).gas = pragueGasSchedule ∧ (Fork.ruleSet f).stateGas = none := by
+  decide
+
+/-- The five covered forks have `PUSH0` and the shifts. -/
+theorem forks_opcodes : ∀ f ∈ Blanc.Chain.forks,
+    (Fork.ruleSet f).opcodes.push0 = true ∧ (Fork.ruleSet f).opcodes.shifts = true := by
+  decide
+
+/-- The five covered forks have transient storage and EIP-2929 access. -/
+theorem forks_access : ∀ f ∈ Blanc.Chain.forks,
+    (Fork.ruleSet f).opcodes.transient = true ∧ (Fork.ruleSet f).access = .eip2929 := by
+  decide
+
+/-- The five covered forks price `SSTORE` by net metering with the stipend sentry. -/
+theorem forks_sstore : ∀ f ∈ Blanc.Chain.forks, (Fork.ruleSet f).sstore = istanbulSstore := by
+  decide
+
+/-- Under Prague's schedule an account access costs at most the cold price, `2600`. -/
+theorem accessCost_le_cold (x : Address) (a : AddressSet) :
+    pragueGasSchedule.accessCost x a ≤ 2600 := by
+  unfold GasSchedule.accessCost
+  split <;> decide
+
+end Blanc.Lift

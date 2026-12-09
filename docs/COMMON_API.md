@@ -5686,6 +5686,40 @@ every shared module with its own summary and the branches that cite it.
   direct capability carriers; a general `SProg.Run` or `RunP` goal does not
   select this route from other constructive program proofs. These successful
   execution theorems assert neither opcode availability nor no-deletion.
+- Execution forward from a frame state, with the gas carried as a floor or exactly, over Jaune's
+  own frame steps (no synthetic tree, no exact kernel): `Reach` (a `Frame.Run.Prefix` to a state
+  satisfying a predicate), `Reach.next`, `Reach.trans`, `GasFloor`, `GasExact`; the forward
+  per-family steps, in `Blanc.Lift.Forward` (the safety kernel's `StepFacts` holds the bare
+  names): `Forward.step_push`, `step_push0`, `step_binary`, `step_unary`, `step_context`,
+  `step_dup`, `step_swap`, `step_pop`, `step_shr`, `step_shl`, `step_calldataload`,
+  `step_calldatacopy`, `step_mload`, `step_mstore`, `step_tload`, `step_tstore` (`tstoreWorld`),
+  `step_jumpdest`, `step_jump`, `step_jumpi_taken`, `step_jumpi_fall`; a `CALL` with no value,
+  forward (`Forward.step_call`: the child's message and the caller's `callCheckpoint`, for a
+  callee that is not a delegation designator; `callQuote_eq`, `accessCost_le_cold`), its grant
+  exact (`childGas_eq`) and from a floor (`childGas_ge`); storage and hashing, forward
+  (`Forward.step_sload`: the warm or the cold price; `Forward.step_sstore`: at most `22100`,
+  `sstoreCost_le`, world `sstoreWorld`; `Forward.step_keccak256`); `SAR` forward
+  (`Forward.step_sar`); and the covered forks' one
+  schedule and opcodes (`forks_gas`, `forks_opcodes`, `forks_access`, `forks_sstore`), in
+  [`Blanc/Lift/GasReach.lean`](../Blanc/Lift/GasReach.lean).
+- A forward walk of certified code with its gas, one `refine` per instruction: the walk's state
+  `Sh W s S m G c` (stack, memory, world, exactly `G − c` gas left) and one combinator per family
+  (`Sh.push`, `Sh.push0`, `Sh.bin`, `Sh.un`, `Sh.dup`, `Sh.swap`, `Sh.pop`, `Sh.shl`, `Sh.shr`,
+  `Sh.calldatasize`, `Sh.calldataload`, `Sh.calldatacopy`, `Sh.callvalue`, `Sh.caller`,
+  `Sh.timestamp`, `Sh.gasop`, `Sh.mload`, `Sh.mstore`, `Sh.tload`, `Sh.tstore`, `Sh.jumpdest`,
+  `Sh.jump`, `Sh.jumpi_taken`, `Sh.jumpi_fall`), for any code (`ctx.code = code`); decoding by
+  kernel evaluation of the bytes (`dec_next`, `dec_jump`) or through a decoder that agrees with
+  them, the certified trie (`nextAt_of_agree`, `jumpAt_of_agree`); the `CALL` step at the walk's
+  state, with the access priced at most cold (`Sh.call_step`); the call data a caller builds in
+  memory read back as the input window (`callData_window`); a call child that carries no
+  value and is not a precompile entering as a fresh frame (`enter_call_fresh`); storage with no
+  accessed set, every access priced cold (`Sh.sload` counts `2100`, `Sh.sstore` its worst case
+  `22100`, and the continuation gets a start figure `G' ≥ G` that absorbs what the step charged
+  less); `Sh.keccak` (`twoWords_window` for a mapping slot), `Sh.address`, `Sh.binLow`,
+  `Sh.regas`, `Sh.shrv`, `Sh.sar`, `Sh.snd_eq` (the condition a `JUMPI` pops restated, for a test
+  a hypothesis decides) and `Sh.world_eq`; and memory holding words that are variables (`size_mstore`, `wordAt_mstore`,
+  `wordAt_mstore_ne`, `read_write_ne`, `read_prefix_of_wordAt`), in
+  [`Blanc/Lift/GasWalk.lean`](../Blanc/Lift/GasWalk.lean).
 - Lifted run to execution (liveness, exact gas): `SFunc.RunExact`,
   `Cert.jumpsOk` and `lift_exact` in [`Blanc/Lift/Exact.lean`](../Blanc/Lift/Exact.lean);
   on a fork with state gas, for a certificate with no call-family node, `lift_exact_noExec` (no fork

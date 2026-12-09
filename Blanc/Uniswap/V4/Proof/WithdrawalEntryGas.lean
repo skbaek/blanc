@@ -1,0 +1,277 @@
+import Blanc.Uniswap.V4.Withdrawal
+import Blanc.Uniswap.V4.CreationCodeEq
+import Blanc.Lift.UniswapV4.PositionManager.GasToCall
+import Jaune.WordFacts
+import Jaune.WordBits
+
+/-!
+# W12: a withdrawal request reaches the manager's `unlock` with a bounded grant
+
+The position manager entered with the withdrawal request `Lp.withdrawal w t x r`
+(`Blanc/Uniswap/V4/Withdrawal.lean`) and at least `4258` gas reaches its first `CALL`, the
+manager's `unlock(bytes)`, after exactly `1658` gas of its own code, and opens the child with at
+least `except64th (G − 4258)` (`Lp.withdrawal_opens_unlock`). The walk is
+`GasToCall.to_unlock_call`; this module discharges what it asks of the frame from the request's
+concrete shape:
+
+* the call data is 676 bytes, its selector is `modifyLiquidities`', its `bytes` argument starts at
+  offset `0x40` and is `0x240` bytes long, and its deadline word is `2^256 − 1`, which no
+  timestamp exceeds (`Lp.withdrawal_req`): each word is read off the request's first hundred
+  bytes (`Lp.withdrawalHead`), which do not depend on the token, the amount or the recipient;
+* the 644 bytes the position manager writes at `0x80` are `unlock(bytes)` on the request's two
+  actions (`Lp.unlock_calldata`);
+* `Lp.NoRequest` is the lock test the bytecode makes at pc `0x211f` (`Lp.lockClear_of_noRequest`):
+  the same slot, the same 160-bit mask;
+* the manager's deployed runtime is not a delegation designator (`managerCode_not_designator`).
+
+The figures are bounded from above only at the `CALL`'s account access (`2600`, the cold price);
+the own-code cost `1658` is exact.
+-/
+
+namespace Blanc.V4
+
+open Jaune Blanc.Chain Blanc.Lift
+open Blanc.Lift.UniswapV4.PositionManager.GasEntry (SelectorIs selML)
+open Blanc.Lift.UniswapV4.PositionManager.GasToCall
+
+/-! ### The request's shape -/
+
+theorem selModifyLiquidities_eq : selModifyLiquidities = 0xdd46508f := by decide +kernel
+
+theorem Lp.abiBytes_length (b : Bytes) :
+    (Lp.abiBytes b).length = 32 + b.length + (32 - b.length % 32) % 32 := by
+  unfold Lp.abiBytes
+  rw [List.length_append, List.length_append, List.length_replicate,
+    show (wordOf b.length).length = 32 from U256.length_toBytes _]
+
+/-- The two actions' data is 576 bytes, whatever the token, the amount, the currencies and the
+recipient. -/
+theorem Lp.unlockData_length (t : U256) (x : Nat) (c0 c1 r : Address) :
+    (Lp.unlockData t x c0 c1 r).length = 576 := by
+  have hw : ∀ n, (wordOf n).length = 32 := fun n => U256.length_toBytes _
+  have ha : ∀ a, (addrWord a).length = 32 := fun a => U256.length_toBytes _
+  have hd : (Lp.decreaseParams t x).length = 192 := by
+    unfold Lp.decreaseParams
+    simp only [List.length_append, hw]
+  have hp : (Lp.takePairParams c0 c1 r).length = 96 := by
+    unfold Lp.takePairParams
+    simp only [List.length_append, ha]
+  unfold Lp.unlockData
+  simp only [List.length_append, Lp.abiBytes_length, hw, hd, hp, Lp.actions, List.length_cons,
+    List.length_nil]
+
+/-- **The request's first hundred bytes**: the selector, the offset `0x40` of the `bytes`
+argument, the deadline `2^256 − 1`, and the length `0x240` of the argument. -/
+def Lp.withdrawalHead : Bytes :=
+  (wordOf 0xdd46508f).drop 28 ++ wordOf 64 ++ wordOf (2 ^ 256 - 1) ++ wordOf 576
+
+theorem Lp.withdrawalHead_length : Lp.withdrawalHead.length = 100 := by decide +kernel
+
+/-- The request is its head followed by the two actions' data. -/
+theorem Lp.withdrawal_eq (w : World) (t : U256) (x : Nat) (r : Address) :
+    Lp.withdrawal w t x r =
+      Lp.withdrawalHead ++ Lp.unlockData t x (Lp.currency w t 0) (Lp.currency w t 1) r := by
+  unfold Lp.withdrawal Lp.abiBytes Lp.withdrawalHead
+  rw [Lp.unlockData_length, selModifyLiquidities_eq,
+    show List.replicate ((32 - 576 % 32) % 32) (0 : UInt8) = [] from rfl, List.append_nil]
+  simp only [List.append_assoc]
+
+theorem Lp.withdrawal_length (w : World) (t : U256) (x : Nat) (r : Address) :
+    (Lp.withdrawal w t x r).length = 676 := by
+  rw [Lp.withdrawal_eq, List.length_append, Lp.unlockData_length, Lp.withdrawalHead_length]
+
+/-- A window inside the first of two lists reads the first alone. -/
+theorem sliceD_append_left {A B : Bytes} {m n : Nat} (h : m + n ≤ A.length) (d : UInt8) :
+    (A ++ B).sliceD m n d = A.sliceD m n d := by
+  unfold List.sliceD
+  rw [List.drop_append_of_le_length (by omega),
+    List.takeD_eq_take d (by rw [List.length_append, List.length_drop]; omega),
+    List.takeD_eq_take d (by rw [List.length_drop]; omega),
+    List.take_append_of_le_length (by rw [List.length_drop]; omega)]
+
+/-- The window just after the first of two lists, as long as the second, reads the second. -/
+theorem sliceD_append_right {A B : Bytes} {m n : Nat} (hA : A.length = m) (hB : B.length = n)
+    (d : UInt8) : (A ++ B).sliceD m n d = B := by
+  subst hB
+  unfold List.sliceD
+  rw [List.drop_left' hA, List.takeD_eq_take d (Nat.le_refl _), List.take_length]
+
+/-- A word of the request read inside its first hundred bytes is a word of the head. -/
+theorem Lp.withdrawal_word (w : World) (t : U256) (x : Nat) (r : Address) {m : Nat}
+    (h : m + 32 ≤ 100) :
+    (Lp.withdrawal w t x r).sliceD m 32 0 = Lp.withdrawalHead.sliceD m 32 0 := by
+  rw [Lp.withdrawal_eq]
+  exact sliceD_append_left (by rw [Lp.withdrawalHead_length]; exact h) 0
+
+/-- The 576 bytes after the request's head are the two actions' data: what the body copies into
+the `unlock` call data. -/
+theorem Lp.withdrawal_data (w : World) (t : U256) (x : Nat) (r : Address) :
+    (Lp.withdrawal w t x r).sliceD (U256.toNat 0x64) (U256.toNat 0x240) 0 =
+      Lp.unlockData t x (Lp.currency w t 0) (Lp.currency w t 1) r := by
+  rw [Lp.withdrawal_eq]
+  exact sliceD_append_right (Lp.withdrawalHead_length.trans (by decide +kernel))
+    ((Lp.unlockData_length t x (Lp.currency w t 0) (Lp.currency w t 1) r).trans
+      (by decide +kernel)) 0
+
+/-- `unlock(bytes)`. -/
+def selUnlock : Nat := selector "unlock(bytes)"
+
+/-- **The call data of the manager's `unlock` for a withdrawal**: the selector, the offset word
+of the `bytes` argument, and the two actions' data as `bytes`. -/
+def Lp.unlockCalldata (t : U256) (x : Nat) (c0 c1 r : Address) : Bytes :=
+  (wordOf selUnlock).drop 28 ++ wordOf 32 ++ Lp.abiBytes (Lp.unlockData t x c0 c1 r)
+
+/-- **What the position manager writes at `0x80` is the `unlock` call data** of the request: the
+644 bytes of the memory at the `CALL` (`GasToCall.mem5`). -/
+theorem Lp.unlock_calldata (w : World) (t : U256) (x : Nat) (r : Address) :
+    Array.sliceD (mem5 (Lp.withdrawal w t x r)).data (U256.toNat 0x80) (U256.toNat 0x284) 0 =
+      Lp.unlockCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r := by
+  rw [mem5_unlock_calldata, Lp.withdrawal_data]
+  unfold Lp.unlockCalldata Lp.abiBytes
+  rw [Lp.unlockData_length,
+    show List.replicate ((32 - 576 % 32) % 32) (0 : UInt8) = [] from rfl, List.append_nil,
+    show ([0x48, 0xc8, 0x94, 0x91] : Bytes) = (wordOf selUnlock).drop 28 from by decide +kernel]
+  simp only [List.append_assoc]
+  rfl
+
+/-- **The request is what the body's walk reads** (`GasToCall.Req`), with the deadline word
+`2^256 − 1`: a frame of the position manager's code under a covered fork, not static, whose call
+data is the withdrawal request. -/
+theorem Lp.withdrawal_req {ctx : CallContext} (w : World) (t : U256) (x : Nat) (r : Address)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false) :
+    Req ctx 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff := by
+  refine ⟨hcode, hfork, ?_, ?_, ?_, ?_, ?_, ?_, hstatic⟩
+  · rw [hcd]
+    exact Lp.withdrawal_length w t x r
+  · unfold SelectorIs
+    rw [hcd, Lp.withdrawal_word w t x r (by decide +kernel)]
+    decide +kernel
+  · rw [hcd, Lp.withdrawal_word w t x r (by decide +kernel)]
+    decide +kernel
+  · rw [hcd, Lp.withdrawal_word w t x r (by decide +kernel)]
+    decide +kernel
+  · rw [hcd, Lp.withdrawal_word w t x r (by decide +kernel)]
+    decide +kernel
+  · refine U256.gtCheck_eq_zero_of_toNat_le ?_
+    have hlt := U256.toNat_lt ctx.block.timestamp
+    rw [show (0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff : U256).toNat =
+      2 ^ 256 - 1 from by decide +kernel]
+    omega
+
+/-! ### The lock and the manager -/
+
+/-- The lock's slot, as the word the bytecode pushes. -/
+theorem lockSlot_word : Nat.toU256 Posm.lockSlot = lockKey := by decide +kernel
+
+/-- **`Lp.NoRequest` is the bytecode's lock test** at pc `0x211f`: for a frame running as the
+position manager, the lock word's low 160 bits are zero. -/
+theorem Lp.lockClear_of_noRequest {ctx : CallContext} {W : World}
+    (hrec : ctx.recipient = Posm.addr) (h : Lp.NoRequest W) : LockClear W ctx := by
+  unfold Lp.NoRequest bits tload at h
+  unfold LockClear lockWord
+  rw [hrec, ← lockSlot_word]
+  apply U256.toNat_inj
+  rw [U256.toNat_and,
+    show (0xffffffffffffffffffffffffffffffffffffffff : U256).toNat = 2 ^ 160 - 1 from by
+      decide +kernel,
+    Nat.and_two_pow_sub_one_eq_mod, U256.toNat_zero]
+  simpa only [Nat.pow_zero, Nat.div_one] using h
+
+/-- The `PUSH32` operand at pc `0x2197` is the manager. -/
+theorem managerWord_toAddress : managerWord.toAddress = manager := by decide +kernel
+
+/-- Code that is not 23 bytes long is not a delegation designator (EIP-7702). -/
+theorem not_designator_of_size {code : ByteArray} (hsize : code.size ≠ 23) :
+    getDelegatedCodeAddress code = none := by
+  unfold getDelegatedCodeAddress
+  rw [ite_eq_right fun h => hsize h.1]
+
+/-- The manager's deployed runtime is not a delegation designator (EIP-7702): it is longer than
+23 bytes. -/
+theorem managerCode_not_designator : getDelegatedCodeAddress managerCode = none := by
+  refine not_designator_of_size ?_
+  rw [managerCode_eq_returned]
+  show returnedRuntime.length ≠ 23
+  unfold returnedRuntime
+  rw [List.length_append, List.length_append,
+    show (addrWord manager).length = 32 from U256.length_toBytes _]
+  omega
+
+/-! ### The headline of this slice -/
+
+/-- **The walk's own conclusion for a withdrawal request**: under the premises of
+`Lp.withdrawal_opens_unlock`, the frame reaches pc `0x21ba` in the walk's state (`Sh`: the stack
+of the `CALL`'s operands, the memory `mem5`, the world `lockedWorld W ctx`, exactly `G − 1658`
+gas), and its next step opens the child `unlockChild` for an access price `acc ≤ 2600`. The child
+is named, so that what follows it (its entry, its own walk) can be composed. -/
+theorem Lp.withdrawal_unlock_child {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
+    (w : World) (t : U256) (x : Nat) (r : Address)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false)
+    (hdepth : ctx.depthLeft ≠ 0) (hrec : ctx.recipient = Posm.addr)
+    (hlock : Lp.NoRequest W) (hmgr : W.state.getCode manager = managerCode)
+    (hfresh : Sh W s [] Memory.empty G 0) (hg : 4258 ≤ G) (hG : G < 2 ^ 256) :
+    Reach ⟨0, ctx, s⟩ fun q => q.pc = 0x21ba ∧ q.context = ctx ∧
+      Sh (lockedWorld W ctx) q.state
+        [(G - 1658).toU256, managerWord, 0x0, 0x80, 0x284, 0x80, 0x0, 0x80,
+          0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff, 0x240, 0x64, selML]
+        (mem5 ctx.calldata) G 1658 ∧
+      ∃ acc, acc ≤ 2600 ∧ step q = .ok (.spawn
+        (unlockChild ctx W q.state G
+          0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff acc)
+        ⟨.call (U256.toNat 0x80) (U256.toNat 0x0), false⟩ 0x21bb) := by
+  have R := Lp.withdrawal_req w t x r hcode hfork hcd hstatic
+  have hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none := by
+    rw [managerWord_toAddress, show (W.state.get manager).code = managerCode from hmgr]
+    exact managerCode_not_designator
+  exact to_unlock_call R (Lp.lockClear_of_noRequest hrec hlock) hnd hdepth hfresh hg hG
+
+/-- **A withdrawal request reaches the manager's `unlock` with a bounded grant.** A fresh frame
+(empty stack and memory, `G` gas, world `W`) running the position manager's code as the position
+manager, under a covered fork, not static, with depth left, whose call data is the withdrawal
+request `Lp.withdrawal w t x r`; no request in progress in `W` (`Lp.NoRequest`) and the manager's
+code at its address; and `4258 ≤ G < 2^256`. Then the frame's run reaches pc `0x21ba` with
+exactly `G − 1658` gas left (338 own steps, 1658 gas), and its next step is the `CALL` that opens
+a child: a call of the manager's code as the manager, from the position manager, with no value,
+not static, one level deeper, on the call data of `unlock` for the request's two actions
+(`Lp.unlockCalldata`), entered from the world in which the caller is written into the lock; and
+the child's gas is at least
+`except64th (G − 4258)`: all but one sixty-fourth of what is left after the own code and the
+account access, priced at most cold (`2600`). -/
+theorem Lp.withdrawal_opens_unlock {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
+    (w : World) (t : U256) (x : Nat) (r : Address)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false)
+    (hdepth : ctx.depthLeft ≠ 0) (hrec : ctx.recipient = Posm.addr)
+    (hlock : Lp.NoRequest W) (hmgr : W.state.getCode manager = managerCode)
+    (hfresh : Sh W s [] Memory.empty G 0) (hg : 4258 ≤ G) (hG : G < 2 ^ 256) :
+    Reach ⟨0, ctx, s⟩ fun q => q.pc = 0x21ba ∧ q.context = ctx ∧ q.state.gasLeft = G - 1658 ∧
+      ∃ child pending, step q = .ok (.spawn child pending 0x21bb) ∧
+        except64th (G - 4258) ≤ child.message.gas ∧
+        child.message.kind = .call ∧
+        child.message.context.caller = Posm.addr ∧
+        child.message.context.recipient = manager ∧
+        child.message.context.code = managerCode ∧
+        child.message.context.value = 0 ∧
+        child.message.context.isStatic = false ∧
+        child.message.context.depthLeft = ctx.depthLeft - 1 ∧
+        child.message.context.calldata =
+          Lp.unlockCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r ∧
+        child.checkpoint.world = lockedWorld W ctx := by
+  refine (Lp.withdrawal_unlock_child w t x r hcode hfork hcd hstatic hdepth hrec hlock hmgr hfresh
+    hg hG).mono ?_
+  rintro q ⟨hpc, hctx, hsh, acc, hacc, hstep⟩
+  refine ⟨hpc, hctx, hsh.gas, _, _, hstep, unlockChild_gas_ge hacc, rfl, hrec,
+    managerWord_toAddress, ?_, rfl, ?_, rfl, ?_, hsh.world⟩
+  · show (W.state.get managerWord.toAddress).code = managerCode
+    rw [managerWord_toAddress]
+    exact hmgr
+  · show (false || ctx.isStatic) = false
+    rw [hstatic]
+    rfl
+  · dsimp only [unlockChild, callMessage]
+    rw [hcd]
+    exact Lp.unlock_calldata w t x r
+
+end Blanc.V4
