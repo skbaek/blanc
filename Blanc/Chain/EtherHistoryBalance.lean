@@ -89,7 +89,7 @@ private theorem bal_addBalance_ne {s : State} {a recipient : Address} {v : U256}
 
 /-- An accepted transaction's exact refund cannot lower a balance. -/
 theorem TxBound.refund_balance_mono {B : Nat} {run : Transaction.Result} (h : TxBound B run) (a : Address) :
-    bal (run.message.settlement run.entry).state a ≤ bal (refundState run) a := by
+    bal (run.messageResult.settlement run.entry).state a ≤ bal (refundState run) a := by
   by_cases ha : run.sender = a
   · rw [← ha, h.refund.2]
     exact Nat.le_add_right _ _

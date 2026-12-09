@@ -502,7 +502,7 @@ theorem winSeg_top (b : Nat) (run : TopLevel.Result)
     | none => exact winSeg_neutral m tok bal start ⟨rfl, rfl, rfl⟩
 
 theorem winSeg_tx (b : Nat) (run : Transaction.Result)
-    (h : ∀ root, run.message.enteredRoot = some root → ∃ x, root.outcome = .ok x) :
+    (h : ∀ root, run.messageResult.enteredRoot = some root → ∃ x, root.outcome = .ok x) :
     WinSeg m tok bal start (txPoints b run) := by
   unfold txPoints
   dsimp only

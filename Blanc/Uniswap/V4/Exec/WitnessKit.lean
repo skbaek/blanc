@@ -119,8 +119,8 @@ theorem topPointsT_ok (b : Nat) (t : TopLevel.Result) : ∀ y ∈ topPointsT b t
       | some r => rw [h] at hy; exact rootPointsT_ok _ _ y hy
 
 def txPointsT (b : Nat) (run : Transaction.Result) : List (Point × Tag) :=
-  untagged ((txPoints b run).take 2) ++ topPointsT b run.message ++
-    untagged ((txPoints b run).drop (2 + (topPoints b run.message).length))
+  untagged ((txPoints b run).take 2) ++ topPointsT b run.messageResult ++
+    untagged ((txPoints b run).drop (2 + (topPoints b run.messageResult).length))
 
 theorem txPointsT_map (b : Nat) (run : Transaction.Result) : (txPointsT b run).map Prod.fst = txPoints b run := by
   simp only [txPointsT, List.map_append, untagged_map, topPointsT_map]
@@ -137,7 +137,7 @@ theorem txPointsT_ok (b : Nat) (run : Transaction.Result) : ∀ y ∈ txPointsT 
   · exact untagged_ok _ y h
 
 def sysPointsT (b : Nat) (sr : SystemCall.Result) : List (Point × Tag) :=
-  ({ world := sr.input.checkpoint.world, block := b }, none) :: topPointsT b sr.message
+  ({ world := sr.input.checkpoint.world, block := b }, none) :: topPointsT b sr.messageResult
 
 theorem sysPointsT_map (b : Nat) (sr : SystemCall.Result) : (sysPointsT b sr).map Prod.fst = sysPoints b sr := by
   simp only [sysPointsT, sysPoints, List.map_cons, topPointsT_map]

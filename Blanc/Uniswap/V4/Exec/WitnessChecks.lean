@@ -363,7 +363,7 @@ def isTakeSite (pt : Point) : Bool :=
 def swapBlockStatus (hist : History) : List (Option Bool) :=
   match hist.runs[2]? with
   | some r => r.body.operationResults.filterMap fun op => match op with
-    | .transaction run => some (run.message.enteredRoot.map fun r => Frame.settlementCommits r.frame r.outcome)
+    | .transaction run => some (run.messageResult.enteredRoot.map fun r => Frame.settlementCommits r.frame r.outcome)
     | _ => none
   | none => []
 

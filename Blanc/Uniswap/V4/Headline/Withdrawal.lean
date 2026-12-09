@@ -695,7 +695,7 @@ def Ran {hist : History} (landing : BlockInProgress hist) (tx : Jaune.Transactio
   ∃ run bout,
     Transaction.run landing.block landing.state landing.txs.final.toBlockOutput tx
       landing.earlier.length = .ok (run, bout) ∧
-      run.message.enteredRoot = some execution
+      run.messageResult.enteredRoot = some execution
 
 /-- **The call returns successfully to world `w'`, with both contracts at rest**: the manager is
 locked again, and no request of the position manager is in progress. -/

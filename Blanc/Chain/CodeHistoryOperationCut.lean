@@ -59,7 +59,7 @@ the transaction's prepared checkpoint to the accepted output. -/
 private theorem tx_code_after_checkpoint {block : BlockContext} (b : Nat) {q : State} {bout : BlockOutput}
     {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {bo : BlockOutput}
     (hn : block.rules.stateGas = none) (h : Transaction.run block q bout tx index = .ok (run, bo)) :
-    CodePropagation a code (topPoints b run.message ++ txSettlementPoints b run)
+    CodePropagation a code (topPoints b run.messageResult ++ txSettlementPoints b run)
       run.entry.checkpoint.world.state run.state := by
   obtain ⟨_, prepared, hp, hentry, htop⟩ := transaction_run_input h
   obtain ⟨_, hb, hin, hinit⟩ := transaction_prepare_start hp
@@ -113,7 +113,7 @@ private theorem sys_code_propagates {block : BlockContext} (b : Nat) {q : State}
     CodePropagation a code (sysPoints b sr) q sr.settlement.state := by
   obtain ⟨hstate, hblock, hin, hinit, htop⟩ := systemRun_input h
   have hn' : sr.input.message.context.block.rules.stateGas = none := by rw [hblock]; exact hn
-  have hmessage : CodePropagation a code (topPoints b sr.message) sr.input.checkpoint.world.state sr.settlement.state :=
+  have hmessage : CodePropagation a code (topPoints b sr.messageResult) sr.input.checkpoint.world.state sr.settlement.state :=
     ⟨fun hc =>
         let ht := top_code_from_input b hn' hin (hinit _) hc htop
         ⟨ht.1, ht.2.1⟩,

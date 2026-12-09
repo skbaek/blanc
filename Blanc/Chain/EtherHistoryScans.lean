@@ -126,7 +126,7 @@ theorem txSettlement_etherTrace {block : BlockContext} {s : State} {outcome : Bl
     (hn : block.rules.stateGas = none)
     (h : Transaction.run block s outcome tx index = .ok (run, bout))
     (hb : cut ≤ b → totalEther s < 2 ^ 256) :
-    EtherOuterTrace a code cut (run.message.settlement run.entry).state run.state (txSettlementPoints b run) := by
+    EtherOuterTrace a code cut (run.messageResult.settlement run.entry).state run.state (txSettlementPoints b run) := by
   obtain ⟨_, _, hp, he, _⟩ := transaction_run_input h
   obtain ⟨_, hcontext, _, _⟩ := transaction_prepare_start hp
   rw [← he] at hcontext

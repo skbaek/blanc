@@ -1827,7 +1827,7 @@ theorem recordedBlock_opChain {hist : History} (forks : UnderManagerForks hist)
         refine chain.extendStorage ?_ ?_
         · rw [show (stateWorld before.state).state = before.state from rfl, entryEq]
           exact transaction_prepare_storageUnchanged (by rw [code]; exact managerCode_size_ne) preparedOk
-        · change StorageUnchanged manager (run.message.settlement run.entry).state run.state
+        · change StorageUnchanged manager (run.messageResult.settlement run.entry).state run.state
           rw [← txSettledState_of_run ran]
           exact txSettledState_storageUnchanged managerCode_size_ne inputNoGas settledCode noDelete
       | systemCall target data index =>

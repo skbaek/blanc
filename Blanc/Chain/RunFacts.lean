@@ -57,7 +57,7 @@ def KeptFaultFreeStatement : Prop :=
 /-- The state after the last settlement sub-step, as `txPoints` computes the sub-steps. -/
 def txSettledState (run : Transaction.Result) : State :=
   let block := run.entry.message.context.block
-  let effects := run.message.settlement run.entry
+  let effects := run.messageResult.settlement run.entry
   let s1 := effects.state.addBalance run.sender
     (run.gasSettlement.gasLeft * run.effectiveGasPrice).toU256
   let s2 := s1.addBalance block.coinbase
@@ -123,7 +123,7 @@ theorem txSettledState_of_run {block : BlockContext} {st : State} {bout : BlockO
   obtain ⟨message, -, h⟩ := Except.bind_eq_ok h
   have hstate := Transaction.settle_state admitted prepared tx index message h
   obtain ⟨hsender, hprice⟩ := prepare_sender_price hprep
-  have hrec : run.entry = prepared.input ∧ run.message = message ∧ run.sender = admitted.sender ∧
+  have hrec : run.entry = prepared.input ∧ run.messageResult = message ∧ run.sender = admitted.sender ∧
       run.effectiveGasPrice = admitted.effectiveGasPrice := by
     unfold Transaction.settle at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h

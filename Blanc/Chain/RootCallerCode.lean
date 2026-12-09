@@ -588,7 +588,7 @@ theorem tx_rootCallerTrace {a : Address} {code : ByteArray} (hsize : 23 < code.s
   unfold Transaction.settle at hex
   obtain ⟨_, _, hex⟩ := Except.bind_eq_ok hex
   have he : run.entry = prepared.input := by cases hex; rfl
-  have htop : TopLevel.run run.entry = .ok run.message := by
+  have htop : TopLevel.run run.entry = .ok run.messageResult := by
     cases hex
     exact Except.mapError_eq_ok_iff.mp hm
   obtain ⟨horig, hblock, _, _⟩ := transaction_prepare_start hp
@@ -605,7 +605,7 @@ theorem tx_rootCallerTrace {a : Address} {code : ByteArray} (hsize : 23 < code.s
   rw [txPoints_eq_settlement, ← List.cons_append, ← List.cons_append]
   unfold RootCallerTrace
   intro i j pi pj ctx hij hi hj hint hlast
-  have hjl : j < 2 + (topPoints b run.message).length := by
+  have hjl : j < 2 + (topPoints b run.messageResult).length := by
     by_contra hge
     rw [List.getElem?_append_right (by simp only [List.length_cons]; omega)] at hj
     have hmem := List.mem_of_getElem? hj
@@ -652,7 +652,7 @@ theorem sys_rootCallerTrace {a : Address} {code : ByteArray} (hsys : systemAddre
   obtain ⟨msg, hm, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨_, _, hex⟩ := Except.bind_eq_ok hex
   have he : sr.input = TopLevel.systemInput block q target codeIn data := by cases hex; rfl
-  have htop : TopLevel.run sr.input = .ok sr.message := by cases hex; exact hm
+  have htop : TopLevel.run sr.input = .ok sr.messageResult := by cases hex; exact hm
   have hn' : sr.input.message.context.block.rules.stateGas = none := by rw [he]; exact hn
   unfold sysPoints
   refine RootCallerTrace.cons_closed rfl ?_

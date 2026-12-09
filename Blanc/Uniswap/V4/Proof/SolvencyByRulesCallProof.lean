@@ -71,7 +71,7 @@ private theorem systemCall_root_caller_ne {block : BlockContext} {s : State} {ad
     {data : Bytes} {run : SystemCall.Result}
     (hn : block.rules.stateGas = none)
     (hsys : SystemCall.run block s address (s.getCode address) data = .ok run) :
-    ∀ root, run.message.enteredRoot = some root → root.frame.message.context.caller ≠ manager := by
+    ∀ root, run.messageResult.enteredRoot = some root → root.frame.message.context.caller ≠ manager := by
   intro root hr
   obtain ⟨-, hblock, -, -, htop⟩ := systemRun_input hsys
   have hcaller : run.input.message.context.caller = systemAddress := by
@@ -87,7 +87,7 @@ private theorem transaction_root_caller_ne {block : BlockContext} {s : State} {o
     {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {nextOutput : BlockOutput}
     (hn : block.rules.stateGas = none) (hcode : s.getCode manager = managerCode)
     (htx : Transaction.run block s output tx index = .ok (run, nextOutput)) :
-    ∀ root, run.message.enteredRoot = some root → root.frame.message.context.caller ≠ manager := by
+    ∀ root, run.messageResult.enteredRoot = some root → root.frame.message.context.caller ≠ manager := by
   intro root hr
   unfold Transaction.run at htx
   obtain ⟨admitted, had, htx⟩ := Except.bind_eq_ok htx
@@ -95,7 +95,7 @@ private theorem transaction_root_caller_ne {block : BlockContext} {s : State} {o
   obtain ⟨msg, hmsg, htx⟩ := Except.bind_eq_ok htx
   unfold Transaction.settle at htx
   obtain ⟨_, _, htx⟩ := Except.bind_eq_ok htx
-  have htop : TopLevel.run prepared.input = .ok run.message := by
+  have htop : TopLevel.run prepared.input = .ok run.messageResult := by
     cases htx
     exact Except.mapError_eq_ok_iff.mp hmsg
   have hne : admitted.sender ≠ manager :=

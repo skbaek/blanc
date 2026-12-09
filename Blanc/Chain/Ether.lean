@@ -1431,7 +1431,7 @@ def tipOf (run : Transaction.Result) : Nat :=
 
 /-- The state after the refund credit (`Transaction.settleRun`'s first credit). -/
 def refundState (run : Transaction.Result) : State :=
-  (run.message.settlement run.entry).state.addBalance run.sender (refundOf run).toU256
+  (run.messageResult.settlement run.entry).state.addBalance run.sender (refundOf run).toU256
 
 /-- The state after the tip credit (`Transaction.settleRun`'s second credit). -/
 def tipState (run : Transaction.Result) : State :=
@@ -1444,12 +1444,12 @@ transaction's final state is the sweep of the self-destruct settlement of the ti
 structure TxBound (B0 : Nat) (run : Transaction.Result) : Prop where
   lt : B0 < 2 ^ 256
   orig : totalEther run.entry.message.context.tx.originalState = B0
-  frames : ∃ B1, FLe B1 run.entry.checkpoint ∧ TopOk B1 run.message ∧
+  frames : ∃ B1, FLe B1 run.entry.checkpoint ∧ TopOk B1 run.messageResult ∧
     B1 + refundOf run + tipOf run ≤ B0
   final : run.state = sweepTouchedAccounts run.entry.message.context.block.rules
-    (run.message.settlement run.entry).touchedAccounts.toList
+    (run.messageResult.settlement run.entry).touchedAccounts.toList
     (settleSelfDestructs run.entry.message.context.block.rules
-      (run.message.settlement run.entry).accountsToDelete.toList (tipState run))
+      (run.messageResult.settlement run.entry).accountsToDelete.toList (tipState run))
 
 theorem gas_settle_le {rules : ForkRules} (hs : rules.stateGas = none) {txGas floor gl sgl rc : Nat}
     {nsu : Int} (hf : floor ≤ txGas) :
@@ -1560,20 +1560,20 @@ variable {B0 : Nat} {run : Transaction.Result}
 
 /-- The settled world of the message is at most `B0` less the refund and the tip. -/
 theorem settled (hb : TxBound B0 run) :
-    totalEther (run.message.settlement run.entry).state + refundOf run + tipOf run ≤ B0 := by
+    totalEther (run.messageResult.settlement run.entry).state + refundOf run + tipOf run ≤ B0 := by
   obtain ⟨B1, h1, h2, h3⟩ := hb.frames
   have := settlement_le h1 h2
   omega
 
 /-- **The refund credit is exact and the total stays at most `B0`.** -/
 theorem refund (hb : TxBound B0 run) :
-    totalEther (refundState run) = totalEther (run.message.settlement run.entry).state + refundOf run ∧
+    totalEther (refundState run) = totalEther (run.messageResult.settlement run.entry).state + refundOf run ∧
       bal (refundState run) run.sender =
-        bal (run.message.settlement run.entry).state run.sender + refundOf run := by
+        bal (run.messageResult.settlement run.entry).state run.sender + refundOf run := by
   have hs := hb.settled
   have hlt := hb.lt
   have hv : (refundOf run).toU256.toNat = refundOf run := U256.toNat_toU256_of_lt (by omega)
-  have := totalEther_addBalance_of_lt (w := (run.message.settlement run.entry).state)
+  have := totalEther_addBalance_of_lt (w := (run.messageResult.settlement run.entry).state)
     (a := run.sender) (v := (refundOf run).toU256) (by omega)
   rw [hv] at this
   exact this
@@ -1620,7 +1620,7 @@ theorem systemRun_bound {block : BlockContext} {state : State} {target : Address
     (hB : totalEther state < 2 ^ 256)
     (h : SystemCall.run block state target code data = .ok sr) :
     totalEther sr.input.checkpoint.world.state = totalEther state ∧
-      TopOk (totalEther state) sr.message := by
+      TopOk (totalEther state) sr.messageResult := by
   unfold SystemCall.run at h
   obtain ⟨run, hr, h⟩ := Except.bind_eq_ok h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
@@ -1910,13 +1910,13 @@ theorem txPoints_le {B0 : Nat} {b : Nat} {run : Transaction.Result} (hb : TxBoun
   have hlt := hb.lt
   have hB1 : B1 < 2 ^ 256 := by omega
   have hs2 : totalEther (tipState run) ≤ B0 := hb.tip_le
-  have hdest : ∀ t ∈ (run.message.settlement run.entry).accountsToDelete.toList.scanl
+  have hdest : ∀ t ∈ (run.messageResult.settlement run.entry).accountsToDelete.toList.scanl
       (selfDestructStep run.entry.message.context.block.rules) (tipState run), totalEther t ≤ B0 :=
     fun t ht => (scanl_le _ (selfDestructStep_le hs) _ _ t ht).trans hs2
   have hs3 := getLast_getD_le hs2 hdest
-  have hswept : ∀ t ∈ (run.message.settlement run.entry).touchedAccounts.toList.scanl
+  have hswept : ∀ t ∈ (run.messageResult.settlement run.entry).touchedAccounts.toList.scanl
       (sweepStep run.entry.message.context.block.rules)
-      (((run.message.settlement run.entry).accountsToDelete.toList.scanl
+      (((run.messageResult.settlement run.entry).accountsToDelete.toList.scanl
         (selfDestructStep run.entry.message.context.block.rules) (tipState run)).getLast?.getD
           (tipState run)), totalEther t ≤ B0 :=
     fun t ht => (scanl_le _ (sweepStep_le _) _ _ t ht).trans hs3
@@ -1959,7 +1959,7 @@ theorem transaction_block {block : BlockContext} {state : State} {bout : BlockOu
 
 theorem sysPoints_le {b : Nat} {sr : SystemCall.Result} {σ : State} (hB : totalEther σ < 2 ^ 256)
     (hc : totalEther sr.input.checkpoint.world.state = totalEther σ)
-    (ho : TopOk (totalEther σ) sr.message) :
+    (ho : TopOk (totalEther σ) sr.messageResult) :
     (∀ pt ∈ sysPoints b sr, totalEther pt.world.state ≤ totalEther σ) ∧
       totalEther sr.settlement.state ≤ totalEther σ := by
   refine ⟨?_, settlement_le (le_of_eq hc) ho⟩

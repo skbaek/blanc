@@ -219,7 +219,7 @@ private theorem systemRun_root_code {block : BlockContext} {state : State} {targ
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code) (hn : block.rules.stateGas = none)
     (hcode : state.getCode a = code)
     (h : SystemCall.run block state target (state.getCode target) inputData = .ok sr)
-    (hr : sr.message.enteredRoot = some root) : RootCodeAt root a code := by
+    (hr : sr.messageResult.enteredRoot = some root) : RootCodeAt root a code := by
   unfold SystemCall.run at h
   obtain ⟨run, hrun, h⟩ := Except.bind_eq_ok h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h

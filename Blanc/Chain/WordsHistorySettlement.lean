@@ -205,11 +205,11 @@ theorem topLevel_settlement_storage {a : Address} {input : TopLevel.Input}
 nonempty contract excluded from the transaction's deletions. -/
 theorem txSettledState_storageUnchanged {run : Transaction.Result} {a : Address} {code : ByteArray}
     (nonempty : code.size ≠ 0) (noGas : run.entry.message.context.block.rules.stateGas = none)
-    (coded : (run.message.settlement run.entry).state.getCode a = code)
-    (noDeletion : a ∉ (run.message.settlement run.entry).accountsToDelete) :
-    StorageUnchanged a (run.message.settlement run.entry).state (txSettledState run) := by
+    (coded : (run.messageResult.settlement run.entry).state.getCode a = code)
+    (noDeletion : a ∉ (run.messageResult.settlement run.entry).accountsToDelete) :
+    StorageUnchanged a (run.messageResult.settlement run.entry).state (txSettledState run) := by
   let block := run.entry.message.context.block
-  let effects := run.message.settlement run.entry
+  let effects := run.messageResult.settlement run.entry
   let refund := (run.gasSettlement.gasLeft * run.effectiveGasPrice).toU256
   let reward := (run.gasSettlement.gasUsed * (run.effectiveGasPrice - block.baseFeePerGas)).toU256
   let refunded := effects.state.addBalance run.sender refund

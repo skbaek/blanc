@@ -24,7 +24,7 @@ private theorem transaction_etherTrace {block : BlockContext} {s : State} {tx : 
   unfold Transaction.settle at hex
   obtain ⟨_, _, hex⟩ := Except.bind_eq_ok hex
   have he : run.entry = prepared.input := by cases hex; rfl
-  have htop : TopLevel.run run.entry = .ok run.message := by
+  have htop : TopLevel.run run.entry = .ok run.messageResult := by
     cases hex
     exact Except.mapError_eq_ok_iff.mp hm
   obtain ⟨horig, hblock, _, _⟩ := transaction_prepare_start hp
@@ -74,7 +74,7 @@ private theorem system_etherTrace {block : BlockContext} {s : State} {target : A
   obtain ⟨msg, hm, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨_, _, hex⟩ := Except.bind_eq_ok hex
   have he : run.input = TopLevel.systemInput block s target codeIn data := by cases hex; rfl
-  have htop : TopLevel.run run.input = .ok run.message := by cases hex; exact hm
+  have htop : TopLevel.run run.input = .ok run.messageResult := by cases hex; exact hm
   have hby : run.input.checkpoint.world.state = s := by rw [he]; rfl
   have hnr : run.input.message.context.block.rules.stateGas = none := by rw [he]; exact hn
   have hcaller (_ : run.input.checkpoint.world.state.getCode a = code) :

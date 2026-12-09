@@ -201,7 +201,7 @@ def sweepStep (rules : ForkRules) (s : State) (a : Address) : State :=
 `Transaction.settleRun`'s, computed from the run's own record. -/
 def txPoints (b : Nat) (run : Transaction.Result) : List Point :=
   let block := run.entry.message.context.block
-  let effects := run.message.settlement run.entry
+  let effects := run.messageResult.settlement run.entry
   let s1 := effects.state.addBalance run.sender
     (run.gasSettlement.gasLeft * run.effectiveGasPrice).toU256
   let s2 := s1.addBalance block.coinbase
@@ -213,12 +213,12 @@ def txPoints (b : Nat) (run : Transaction.Result) : List Point :=
   let pt (s : State) : Point := { world := stateWorld s, block := b }
   let ptD (s : State) (d : List Address) : Point := { world := stateWorld s, block := b, deleting := d }
   pt run.entry.message.context.tx.originalState :: { world := run.entry.checkpoint.world, block := b } ::
-    topPoints b run.message ++ [ptD s1 dels, ptD s2 dels] ++
+    topPoints b run.messageResult ++ [ptD s1 dels, ptD s2 dels] ++
       (destroyed.tail.zipIdx.map fun (s, i) => ptD s (dels.drop (i + 1))) ++ swept.tail.map pt
 
 /-- The points of a system call or request call. -/
 def sysPoints (b : Nat) (sr : SystemCall.Result) : List Point :=
-  { world := sr.input.checkpoint.world, block := b } :: topPoints b sr.message
+  { world := sr.input.checkpoint.world, block := b } :: topPoints b sr.messageResult
 
 /-- The state an operation leaves, from the state it starts in. -/
 def opAfter (σ : State) : Body.OperationResult → State

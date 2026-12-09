@@ -70,7 +70,7 @@ theorem scan_tail_map_cut {α β γ : Type} (f : β → α → β) (mark : β �
 
 /-- The two fee credits and the deletion and sweep scans that follow the message trace. -/
 def txRefundState (run : Transaction.Result) : State :=
-  (run.message.settlement run.entry).state.addBalance run.sender
+  (run.messageResult.settlement run.entry).state.addBalance run.sender
     (run.gasSettlement.gasLeft * run.effectiveGasPrice).toU256
 
 def txTipState (run : Transaction.Result) : State :=
@@ -79,7 +79,7 @@ def txTipState (run : Transaction.Result) : State :=
     (run.gasSettlement.gasUsed * (run.effectiveGasPrice - b.baseFeePerGas)).toU256
 
 def txDeleting (run : Transaction.Result) : List Address :=
-  (run.message.settlement run.entry).accountsToDelete.toList
+  (run.messageResult.settlement run.entry).accountsToDelete.toList
 
 def txDeletionScan (run : Transaction.Result) : List State :=
   (txDeleting run).scanl (selfDestructStep run.entry.message.context.block.rules) (txTipState run)
@@ -88,7 +88,7 @@ def txDeletedState (run : Transaction.Result) : State :=
   (txDeletionScan run).getLast?.getD (txTipState run)
 
 def txSwept (run : Transaction.Result) : List Address :=
-  (run.message.settlement run.entry).touchedAccounts.toList
+  (run.messageResult.settlement run.entry).touchedAccounts.toList
 
 def txSweepScan (run : Transaction.Result) : List State :=
   (txSwept run).scanl (sweepStep run.entry.message.context.block.rules) (txDeletedState run)
@@ -110,7 +110,7 @@ theorem txPoints_eq_settlement (b : Nat) (run : Transaction.Result) :
     txPoints b run =
       {world := stateWorld run.entry.message.context.tx.originalState, block := b} ::
       {world := run.entry.checkpoint.world, block := b} ::
-      (topPoints b run.message ++ txSettlementPoints b run) := by
+      (topPoints b run.messageResult ++ txSettlementPoints b run) := by
   unfold txPoints txSettlementPoints txDeletionPoints txSweepPoints txDeletionScan txSweepScan
     txDeleting txSwept txDeletedState txTipState txRefundState settlementPoint
   dsimp only

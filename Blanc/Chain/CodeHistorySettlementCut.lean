@@ -105,8 +105,8 @@ private theorem txCodeFromRefund {run : Transaction.Result} (b : Nat)
 
 /-- After the message settlement, the actual fee, deletion and sweep points preserve the code. -/
 theorem tx_settlement_code_from_message {run : Transaction.Result} (b : Nat)
-    (hc : (run.message.settlement run.entry).state.getCode a = code)
-    (hd : a ∉ (run.message.settlement run.entry).accountsToDelete) :
+    (hc : (run.messageResult.settlement run.entry).state.getCode a = code)
+    (hd : a ∉ (run.messageResult.settlement run.entry).accountsToDelete) :
     CodePoints a code (txSettlementPoints b run) ∧
       ((txSweepScan run).getLast?.getD (txDeletedState run)).getCode a = code :=
   txCodeFromRefund b (code_addBalance SteadyCode.size_ne hc _ _)

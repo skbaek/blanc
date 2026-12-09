@@ -1336,7 +1336,7 @@ private theorem recordedBody_token {hist : History} {block : Block.Run hist.cfg}
           rw [entryEq]; exact transaction_prepare_transient_empty acceptedPrep
         have hAtIn : BlockTokenAt S c run.entry.checkpoint.world.state wCur :=
           blockTokenAt_storage hAt (entryEq.symm ▸ codeAtInput) (entryEq.symm ▸ preparedWords)
-        have rootsTx (root : Root) (h : run.message.enteredRoot = some root) :
+        have rootsTx (root : Root) (h : run.messageResult.enteredRoot = some root) :
             root ∈ block.body.roots := recordedRoot root h
         obtain ⟨hrest, hAtSet, noDel, hatOp⟩ := recordedMessage_token inHistory honest separated
           inputNoGas (entryEq.symm ▸ inputCode) (entryEq.symm ▸ codeAtInput) htrPrep messageRan
@@ -1344,7 +1344,7 @@ private theorem recordedBody_token {hist : History} {block : Block.Run hist.cfg}
         have hcodeFin : run.state.getCode manager = managerCode := by
           rw [← txSettledState_of_run acceptedTx]
           exact txSettledState_keep_code managerCode_size_ne hAtSet.1 noDel
-        have hstoFin : StorageUnchanged manager (run.message.settlement run.entry).state run.state := by
+        have hstoFin : StorageUnchanged manager (run.messageResult.settlement run.entry).state run.state := by
           rw [← txSettledState_of_run acceptedTx]
           exact txSettledState_storageUnchanged managerCode_size_ne inputNoGas hAtSet.1 noDel
         exact ⟨hrest, blockTokenAt_storage hAtSet hcodeFin hstoFin, hatOp⟩
@@ -1358,7 +1358,7 @@ private theorem recordedBody_token {hist : History} {block : Block.Run hist.cfg}
         have htrSys := systemRun_transient_empty acceptedSys
         have hAtIn : BlockTokenAt S c run.input.checkpoint.world.state wCur := by
           rw [stateEq]; exact hAt
-        have rootsSys (root : Root) (h : run.message.enteredRoot = some root) :
+        have rootsSys (root : Root) (h : run.messageResult.enteredRoot = some root) :
             root ∈ block.body.roots := recordedRoot root h
         obtain ⟨hrest, hAtSet, _, hatOp⟩ := recordedMessage_token inHistory honest separated
           (by rw [inputBlock, ctxNoGas]) inputCode (by rw [stateEq, hAt.1]) htrSys messageRan
@@ -1373,7 +1373,7 @@ private theorem recordedBody_token {hist : History} {block : Block.Run hist.cfg}
         have htrSys := systemRun_transient_empty acceptedSys
         have hAtIn : BlockTokenAt S c run.input.checkpoint.world.state wCur := by
           rw [stateEq]; exact hAt
-        have rootsSys (root : Root) (h : run.message.enteredRoot = some root) :
+        have rootsSys (root : Root) (h : run.messageResult.enteredRoot = some root) :
             root ∈ block.body.roots := recordedRoot root h
         obtain ⟨hrest, hAtSet, _, hatOp⟩ := recordedMessage_token inHistory honest separated
           (by rw [inputBlock, ctxNoGas]) inputCode (by rw [stateEq, hAt.1]) htrSys messageRan

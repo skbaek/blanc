@@ -59,11 +59,11 @@ theorem code_last {α : Type} {a : Address} {s : State} {code : ByteArray}
 /-- The account survives the actual settlement's two fee credits, deletion scan, and touched
 account sweep. -/
 theorem txSettledState_keep_code {run : Transaction.Result} {a : Address} {code : ByteArray}
-    (hsize : code.size ≠ 0) (hc : (run.message.settlement run.entry).state.getCode a = code)
-    (hd : a ∉ (run.message.settlement run.entry).accountsToDelete) :
+    (hsize : code.size ≠ 0) (hc : (run.messageResult.settlement run.entry).state.getCode a = code)
+    (hd : a ∉ (run.messageResult.settlement run.entry).accountsToDelete) :
     (txSettledState run).getCode a = code := by
   let block := run.entry.message.context.block
-  let effects := run.message.settlement run.entry
+  let effects := run.messageResult.settlement run.entry
   let credited := (effects.state.addBalance run.sender
     (run.gasSettlement.gasLeft * run.effectiveGasPrice).toU256).addBalance block.coinbase
     (run.gasSettlement.gasUsed * (run.effectiveGasPrice - block.baseFeePerGas)).toU256
@@ -80,10 +80,10 @@ private theorem transaction_code_after {block : BlockContext} {q : State} {bout 
     {a : Address} {code : ByteArray} (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hn : block.rules.stateGas = none) (hc : q.getCode a = code)
     (h : Transaction.run block q bout tx index = .ok (run, next))
-    (safe : ∀ root, run.message.enteredRoot = some root →
+    (safe : ∀ root, run.messageResult.enteredRoot = some root →
       ∀ v ∈ root.run.visits, v.node.start.context.recipient = a →
         v.node.start.getOp ≠ some (.halt .selfdestruct)) :
-    run.state.getCode a = code ∧ a ∉ (run.message.settlement run.entry).accountsToDelete := by
+    run.state.getCode a = code ∧ a ∉ (run.messageResult.settlement run.entry).accountsToDelete := by
   rw [← txSettledState_of_run h]
   unfold Transaction.run at h
   obtain ⟨admitted, _, h⟩ := Except.bind_eq_ok h
@@ -107,7 +107,7 @@ private theorem systemRun_code_after {block : BlockContext} {q : State} {target 
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hn : block.rules.stateGas = none) (hc : q.getCode a = code)
     (h : SystemCall.run block q target (q.getCode target) data = .ok sr)
-    (safe : ∀ root, sr.message.enteredRoot = some root →
+    (safe : ∀ root, sr.messageResult.enteredRoot = some root →
       ∀ v ∈ root.run.visits, v.node.start.context.recipient = a →
         v.node.start.getOp ≠ some (.halt .selfdestruct)) :
     sr.settlement.state.getCode a = code ∧ a ∉ sr.settlement.accountsToDelete := by
@@ -122,7 +122,7 @@ private theorem systemRun_code_after {block : BlockContext} {q : State} {target 
 
 /-- The pending deletions produced by an operation's message, if it ran one. -/
 def operationDeletions : Body.OperationResult → AddressSet
-  | .transaction run => (run.message.settlement run.entry).accountsToDelete
+  | .transaction run => (run.messageResult.settlement run.entry).accountsToDelete
   | .systemCall _ _ run | .requestCall _ _ _ run => run.settlement.accountsToDelete
   | _ => .emptyWithCapacity
 

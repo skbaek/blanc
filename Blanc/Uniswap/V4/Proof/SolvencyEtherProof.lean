@@ -1009,11 +1009,11 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
 
 private theorem txSettledState_balance_mono {B0 : Nat} {run : Transaction.Result}
     (hb : TxBound B0 run) (noGas : run.entry.message.context.block.rules.stateGas = none)
-    (coded : (run.message.settlement run.entry).state.getCode manager = managerCode)
-    (noDeletion : manager ∉ (run.message.settlement run.entry).accountsToDelete) :
-    bal (run.message.settlement run.entry).state manager ≤ bal (txSettledState run) manager := by
+    (coded : (run.messageResult.settlement run.entry).state.getCode manager = managerCode)
+    (noDeletion : manager ∉ (run.messageResult.settlement run.entry).accountsToDelete) :
+    bal (run.messageResult.settlement run.entry).state manager ≤ bal (txSettledState run) manager := by
   let block := run.entry.message.context.block
-  let effects := run.message.settlement run.entry
+  let effects := run.messageResult.settlement run.entry
   let deleted := (effects.accountsToDelete.toList.scanl (selfDestructStep block.rules) (tipState run)).getLast?.getD (tipState run)
   have h1 := hb.refund_balance_mono manager
   have h2 := hb.tip_balance_mono manager
@@ -1115,7 +1115,7 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
         unfold Transaction.settle at hex
         obtain ⟨_, _, hex⟩ := Except.bind_eq_ok hex
         have entryEq : run.entry = prepared.input := by cases hex; rfl
-        have messageRan : TopLevel.run run.entry = .ok run.message := by
+        have messageRan : TopLevel.run run.entry = .ok run.messageResult := by
           cases hex; exact Except.mapError_eq_ok_iff.mp hmsg
         obtain ⟨inputCode, inputBlock, codeAtInput⟩ := transaction_prepare_code managerCode_size_ne hAt.1 acceptedPrep
         obtain ⟨_, _, _, noDelete⟩ := transaction_prepare_start acceptedPrep
@@ -1133,7 +1133,7 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
           rw [entryEq, hcaller]; exact hpayer
         have hpayIn : run.entry.message.transfersValue = false → run.entry.message.context.value = 0 := by
           rw [entryEq, hpay]; intro hf; cases hf
-        have rootsTx (root : Root) (h : run.message.enteredRoot = some root) :
+        have rootsTx (root : Root) (h : run.messageResult.enteredRoot = some root) :
             root ∈ block.body.roots := recordedRoot root h
         obtain ⟨hAtSet, noDel, hatOp⟩ := recordedMessage_ether inHistory separated hB1Lt
           htxNoGas (entryEq.symm ▸ inputCode) (entryEq.symm ▸ codeAtInput) htrPrep
@@ -1141,10 +1141,10 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
         have hcodeFin : run.state.getCode manager = managerCode := by
           rw [← txSettledState_of_run acceptedTx]
           exact txSettledState_keep_code managerCode_size_ne hAtSet.1 noDel
-        have hstoFin : StorageUnchanged manager (run.message.settlement run.entry).state run.state := by
+        have hstoFin : StorageUnchanged manager (run.messageResult.settlement run.entry).state run.state := by
           rw [← txSettledState_of_run acceptedTx]
           exact txSettledState_storageUnchanged managerCode_size_ne htxNoGas hAtSet.1 noDel
-        have hbalFin : bal (run.message.settlement run.entry).state manager ≤ bal run.state manager := by
+        have hbalFin : bal (run.messageResult.settlement run.entry).state manager ≤ bal run.state manager := by
           rw [← txSettledState_of_run acceptedTx]
           exact txSettledState_balance_mono hb htxNoGas hAtSet.1 noDel
         exact ⟨(hb.final_le htxNoGas).trans (Nat.le_add_right _ _),
@@ -1172,7 +1172,7 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
           intro _; rfl
         have hAtIn : BlockEtherAt S run.input.checkpoint.world.state := by
           rw [stateEq]; exact hAt
-        have rootsSys (root : Root) (h : run.message.enteredRoot = some root) :
+        have rootsSys (root : Root) (h : run.messageResult.enteredRoot = some root) :
             root ∈ block.body.roots := recordedRoot root h
         obtain ⟨hAtSet, _, hatOp⟩ := recordedMessage_ether inHistory separated hBeforeB
           (by rw [inputBlock, ctxNoGas]) inputCode (by rw [stateEq, hAt.1]) htrSys
@@ -1202,7 +1202,7 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
           intro _; rfl
         have hAtIn : BlockEtherAt S run.input.checkpoint.world.state := by
           rw [stateEq]; exact hAt
-        have rootsSys (root : Root) (h : run.message.enteredRoot = some root) :
+        have rootsSys (root : Root) (h : run.messageResult.enteredRoot = some root) :
             root ∈ block.body.roots := recordedRoot root h
         obtain ⟨hAtSet, _, hatOp⟩ := recordedMessage_ether inHistory separated hBeforeB
           (by rw [inputBlock, ctxNoGas]) inputCode (by rw [stateEq, hAt.1]) htrSys

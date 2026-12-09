@@ -11,7 +11,7 @@ theorem transaction_run_input {block : BlockContext} {q : State} {bout : BlockOu
     {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {output : BlockOutput}
     (h : Transaction.run block q bout tx index = .ok (run, output)) :
     ∃ admitted prepared, Transaction.prepare block q admitted tx = .ok prepared ∧
-      run.entry = prepared.input ∧ TopLevel.run run.entry = .ok run.message := by
+      run.entry = prepared.input ∧ TopLevel.run run.entry = .ok run.messageResult := by
   unfold Transaction.run at h
   obtain ⟨admitted, _, h⟩ := Except.bind_eq_ok h
   obtain ⟨prepared, hp, h⟩ := Except.bind_eq_ok h
@@ -41,7 +41,7 @@ theorem systemRun_input {block : BlockContext} {q : State} {target : Address} {d
     {sr : SystemCall.Result} (h : SystemCall.run block q target (q.getCode target) data = .ok sr) :
     sr.input.checkpoint.world.state = q ∧ sr.input.message.context.block = block ∧
       InputCodeOK sr.input ∧ (∀ a : Address, a ∉ sr.input.checkpoint.selfDestructs) ∧
-      TopLevel.run sr.input = .ok sr.message := by
+      TopLevel.run sr.input = .ok sr.messageResult := by
   unfold SystemCall.run at h
   obtain ⟨run, hrun, h⟩ := Except.bind_eq_ok h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h

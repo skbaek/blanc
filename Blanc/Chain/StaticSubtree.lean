@@ -970,7 +970,7 @@ theorem vd_topPoints (b : Nat) {run : TopLevel.Result}
     | none => exact vd_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
 
 theorem vd_txPoints (b : Nat) {run : Transaction.Result}
-    (h : ∀ root, run.message.enteredRoot = some root → root.running.context.isStatic = false) :
+    (h : ∀ root, run.messageResult.enteredRoot = some root → root.running.context.isStatic = false) :
     VisitsDynamic (txPoints b run) := by
   unfold txPoints
   dsimp only

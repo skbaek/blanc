@@ -23,6 +23,18 @@ proof that a revision breaks is left broken and listed here.
 "Not rebuilt since the move" means the proof file was moved here from `Review/` with only its
 imports rewritten, and has not been elaborated on this branch since. Its imports resolve.
 
+## The Jaune this branch builds against
+
+The branch pins Jaune at `62f4c6f` on Jaune's branch `claude/blanc-uniswap-line-v1` (worktree
+`~/jaune/.worktrees/v4-jaune-surgery`), which is Blanc `main`'s pin `eadc6fc` plus this goal's changes to
+Jaune. A change to Jaune is made there, pushed, and the pin here moved in the same sitting. So far:
+
+- the field `message` of `Transaction.Result` and `SystemCall.Result` is `messageResult`.
+
+Blanc records its Jaune pin in four more places that a gate checks at landing
+(`python3 scripts/report-pin-readers.py` lists them). They still name `eadc6fc` and are brought up
+once, when the branch lands.
+
 `SurfaceCheck.lean` defines the machine check of what a statement reaches; `SolvencyChecks.lean`
 runs it on the solvency statements. The other files run it on their own statement.
 

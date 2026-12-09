@@ -64,7 +64,7 @@ private theorem visitsFrom_topPoints (b : Nat) {roots : List Root} {run : TopLev
         simp only [TopLevel.Result.enteredRoot, ht, Option.map_some]))
 
 private theorem visitsFrom_txPoints (b : Nat) {roots : List Root} {run : Transaction.Result}
-    (hr : ∀ root, run.message.enteredRoot = some root → root ∈ roots) :
+    (hr : ∀ root, run.messageResult.enteredRoot = some root → root ∈ roots) :
     VisitsFrom roots (txPoints b run) := by
   unfold txPoints
   dsimp only
@@ -821,12 +821,12 @@ theorem carryRecordedOperationWithRoots {At : State → Prop} {Seen Relevant : R
     (credit : ∀ {s : State}, At s → ∀ address amount, At (s.addBalance address amount))
     (transaction : ∀ {s output tx index run nextOutput},
       Transaction.run block s output tx index = .ok (run, nextOutput) →
-      (∀ root, run.message.enteredRoot = some root → Relevant root) →
-      At s → At run.state ∧ ∀ root, run.message.enteredRoot = some root → Seen root)
+      (∀ root, run.messageResult.enteredRoot = some root → Relevant root) →
+      At s → At run.state ∧ ∀ root, run.messageResult.enteredRoot = some root → Seen root)
     (system : ∀ {s : State} {address data run},
       SystemCall.run block s address (s.getCode address) data = .ok run →
-      (∀ root, run.message.enteredRoot = some root → Relevant root) →
-      At s → At run.settlement.state ∧ ∀ root, run.message.enteredRoot = some root → Seen root)
+      (∀ root, run.messageResult.enteredRoot = some root → Relevant root) →
+      At s → At run.settlement.state ∧ ∀ root, run.messageResult.enteredRoot = some root → Seen root)
     {before after : Body.Prefix} {op : BodyOperation} {record : Body.OperationResult}
     (ran : Body.stepRecorded block before op = .ok (record, after))
     (covered : ∀ root, record.enteredRoot = some root → Relevant root) (initial : At before.state) :
@@ -887,10 +887,10 @@ theorem carryRecordedOperation {At : State → Prop} {Seen : Root → Prop} {blo
     (credit : ∀ {s : State}, At s → ∀ address amount, At (s.addBalance address amount))
     (transaction : ∀ {s output tx index run nextOutput},
       Transaction.run block s output tx index = .ok (run, nextOutput) →
-      At s → At run.state ∧ ∀ root, run.message.enteredRoot = some root → Seen root)
+      At s → At run.state ∧ ∀ root, run.messageResult.enteredRoot = some root → Seen root)
     (system : ∀ {s : State} {address data run},
       SystemCall.run block s address (s.getCode address) data = .ok run →
-      At s → At run.settlement.state ∧ ∀ root, run.message.enteredRoot = some root → Seen root)
+      At s → At run.settlement.state ∧ ∀ root, run.messageResult.enteredRoot = some root → Seen root)
     {before after : Body.Prefix} {op : BodyOperation} {record : Body.OperationResult}
     (ran : Body.stepRecorded block before op = .ok (record, after)) (initial : At before.state) :
     At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root :=

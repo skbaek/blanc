@@ -2991,11 +2991,11 @@ private theorem system_feeSpan {key : PoolKey} {side : Side} {r : TickRange}
     {ctx : BlockContext} (noGas : ctx.rules.stateGas = none)
     {s : State} {address data run} (ran : SystemCall.run ctx s address (s.getCode address) data = .ok run)
       (coded : s.getCode manager = managerCode)
-      (rootSpan : ∀ root, run.message.enteredRoot = some root →
+      (rootSpan : ∀ root, run.messageResult.enteredRoot = some root →
         enterWith root.frame root.frame.checkpoint = .run root.running → RootCodeAt root manager managerCode →
           FeeSpan key side r root.frame.checkpoint.world (settledWorld root) (everywhere [rootDid root])) :
       FeeSpan key side r (stateWorld s) (stateWorld run.settlement.state)
-        (match run.message.enteredRoot with | some root => everywhere [rootDid root] | none => []) := by
+        (match run.messageResult.enteredRoot with | some root => everywhere [rootDid root] | none => []) := by
   obtain ⟨stateEq, atBlock, inputCode, noDelete, messageRan⟩ := systemRun_input ran
   obtain ⟨_, span⟩ := topLevel_feeSpan (by rw [atBlock, noGas]) inputCode (by rw [stateEq, coded])
     (noDelete manager) messageRan rootSpan
@@ -3006,11 +3006,11 @@ private theorem transaction_feeSpan {key : PoolKey} {side : Side} {r : TickRange
     {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result}
     (ran : Transaction.run ctx s bout tx index = .ok (run, output))
     (code : s.getCode manager = managerCode)
-    (rootSpan : ∀ root, run.message.enteredRoot = some root →
+    (rootSpan : ∀ root, run.messageResult.enteredRoot = some root →
       enterWith root.frame root.frame.checkpoint = .run root.running → RootCodeAt root manager managerCode →
         FeeSpan key side r root.frame.checkpoint.world (settledWorld root) (everywhere [rootDid root])) :
     FeeSpan key side r (stateWorld s) (stateWorld run.state)
-      (match run.message.enteredRoot with | some root => everywhere [rootDid root] | none => []) := by
+      (match run.messageResult.enteredRoot with | some root => everywhere [rootDid root] | none => []) := by
   obtain ⟨admitted, prepared, preparedOk, entryEq, messageRan⟩ := transaction_run_input ran
   obtain ⟨inputCode, inputBlock, codeAtInput⟩ := transaction_prepare_code managerCode_size_ne code preparedOk
   obtain ⟨_, _, _, noDelete⟩ := transaction_prepare_start preparedOk
@@ -3020,7 +3020,7 @@ private theorem transaction_feeSpan {key : PoolKey} {side : Side} {r : TickRange
   refine span.extendStorage ?_ ?_
   · rw [show (stateWorld s).state = s from rfl, entryEq]
     exact transaction_prepare_storageUnchanged (by rw [code]; exact managerCode_size_ne) preparedOk
-  · change StorageUnchanged manager (run.message.settlement run.entry).state run.state
+  · change StorageUnchanged manager (run.messageResult.settlement run.entry).state run.state
     rw [← txSettledState_of_run ran]
     exact txSettledState_storageUnchanged managerCode_size_ne inputNoGas settledCode noDelete
 

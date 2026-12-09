@@ -1332,7 +1332,7 @@ theorem vo_topPoints (b : Nat) {run : TopLevel.Result}
     | none => exact vo_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
 
 theorem vo_txPoints (b : Nat) {run : Transaction.Result}
-    (h : ∀ root, run.message.enteredRoot = some root → RecipientOK root.running) :
+    (h : ∀ root, run.messageResult.enteredRoot = some root → RecipientOK root.running) :
     VisitsOK (txPoints b run) := by
   unfold txPoints
   dsimp only

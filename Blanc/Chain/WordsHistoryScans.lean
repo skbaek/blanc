@@ -96,10 +96,10 @@ theorem txSettlement_outerTrace {block : BlockContext} {s : State} {outcome : Bl
     (a : Address) (code : ByteArray) (b : Nat) (hc : code.size ≠ 0)
     (hn : run.entry.message.context.block.rules.stateGas = none)
     (h : Transaction.run block s outcome tx index = .ok (run, bout)) :
-    OuterTrace a code (run.message.settlement run.entry).state run.state (txSettlementPoints b run) := by
-  have hcredit1 (hcode : (run.message.settlement run.entry).state.getCode a = code) :
-      StorageUnchanged a (run.message.settlement run.entry).state (txRefundState run) :=
-    addBalance_storageUnchanged a (Or.inr (by change ((run.message.settlement run.entry).state.getCode a).size ≠ 0; rwa [hcode])) _ _
+    OuterTrace a code (run.messageResult.settlement run.entry).state run.state (txSettlementPoints b run) := by
+  have hcredit1 (hcode : (run.messageResult.settlement run.entry).state.getCode a = code) :
+      StorageUnchanged a (run.messageResult.settlement run.entry).state (txRefundState run) :=
+    addBalance_storageUnchanged a (Or.inr (by change ((run.messageResult.settlement run.entry).state.getCode a).size ≠ 0; rwa [hcode])) _ _
   have hcredit2 (hcode : (txRefundState run).getCode a = code) :
       StorageUnchanged a (txRefundState run) (txTipState run) :=
     addBalance_storageUnchanged a (Or.inr (by change ((txRefundState run).getCode a).size ≠ 0; rwa [hcode])) _ _
