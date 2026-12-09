@@ -15,10 +15,32 @@ proof that a revision breaks is left broken and listed here.
 | `v4_solvent_by_rules_headline` | `SolvencyByRules.lean` | approved 2026-12-04; restructured 2026-12-07 without change of meaning; shown as an enabling result | `Proof/SolvencyByRulesCallProof.lean`, **broken**: written against the definitions before the restructure (`blockMoves`, the shape of `IsManagerCall`) |
 | `v4_fee_growth_accrues`, `v4_fees_accrue_by_range` | `FeeAccrual.lean` | internal steps | `Proof/FeeAccrualProof.lean`, not rebuilt since the move |
 | `v4_fees_owed_headline` | `FeesOwed.lean` | approved 2026-12-05; its derivation under the situated-reasoner test is owed | `Proof/FeesOwedProof.lean`, not rebuilt since the move |
-| `v4_withdraws_headline` | `Withdrawal.lean` | under review; final approval pending | none. The walk of the position manager's code (`Proof/Withdrawal*.lean`) was written toward the earlier statements |
+| `v4_withdraws_headline` | `Withdrawal.lean` | the user took the current form on 2026-12-10 "unless there is a special reason that the current form is unusable"; two such reasons were found the same day (next section); **not approved, awaiting the user** | none. The walk of the position manager's code (`Proof/Withdrawal*.lean`) was written toward the earlier statements |
 | `weth_behaves`, `usdc_behaves` | `TokenTheorems.lean` | first drafts | none |
-| call-level withdrawal | not stated | planned first | none |
-| integrity | not stated | last | none |
+| call-level withdrawal | not stated | planned first; waits on the first defect below, since it needs the same view of a run | none |
+| `v4_position_untouched_headline` | `Integrity.lean` | first draft, 2026-12-10: nobody but an account that may act on a position changes it | none |
+| `v4_no_new_actor_headline` | `Integrity.lean` | first draft, 2026-12-10: nobody new may act on a position unless its owner's side lets them, or the owner signed | none |
+| integrity, "a move does what it asks", for additions | not stated | not drafted: an addition is paid through Permit2, which has no vocabulary here | none |
+
+## Two defects found in `v4_withdraws_headline` (2026-12-10)
+
+Both are in the statement as it stands. Neither is fixed; the fixes are the user's to decide.
+
+1. **It is false for a token that refuses the payment.** What is asked of outside code inside the
+   transaction (`TokenPaysOut`, `EtherPaysOut`, the third part of `LeftAloneThroughout`, the third
+   part of `KeepsRules`, `BelowLimit`) is asked of the calls listed in `rootDid execution`. That
+   record lists what a call's code did only when the call succeeded
+   (`Blanc/Chain/HistoryFrames.lean`, `did` and `rootDid`). If a token reverts on the manager's
+   `transfer`, the take fails, the withdrawal fails, and the record of the transaction is the
+   top-level call alone. Every premise about the transaction is then true with nothing to be about,
+   and `Withdrawn` is false. The premises need a record of the run that also lists what failed
+   calls did. The record as it is suits the safety statements, which speak of what was kept.
+2. **A caller at the zero address is not covered.** The position manager lets a caller at the zero
+   address act on any position with no approved address. `Lp.ApprovedOrOwner` leaves the zero
+   address out, so `LeftAlone` does not cover its calls, and a transaction whose sender is the zero
+   address could remove the liquidity first. The integrity statements carry the premise that no
+   call reaches the position manager from the zero address (`NoCallFromZero`, virtually certain);
+   the withdrawal statement needs the same.
 
 "Not rebuilt since the move" means the proof file was moved here from `Review/` with only its
 imports rewritten, and has not been elaborated on this branch since. Its imports resolve.
