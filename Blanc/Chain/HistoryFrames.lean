@@ -422,10 +422,11 @@ def did {r e} (t : Frame.Run r e) : List Item :=
   | .callDoneEnd .. | .callRanEnd .. => [.step r]
 termination_by sizeOf t
 
-/-- **A top-level call**: a transaction's own call, or a system call. -/
-def rootDid (root : TopLevel.Execution) : Item :=
-  .call ⟨none, root.frame.message, true, root.running.state.world, root.settled⟩
-    (if succeeded root.settled then did root.run else []) (settledWorld root)
+/-- **A top-level call, with what it did**: a transaction's own call, or a system call. What its
+code did is listed only if the call succeeded, as for any call. -/
+def executionDid (execution : TopLevel.Execution) : Item :=
+  .call ⟨none, execution.frame.message, true, execution.running.state.world, execution.settled⟩
+    (if succeeded execution.settled then did execution.run else []) (settledWorld execution)
 
 /-- **What a frame's code tried**, in order, for a frame that succeeds or fails: everything, kept
 or not, as a call tracer shows it. It is `did`, except that what a callee's code did is listed
@@ -470,16 +471,9 @@ noncomputable def keeping : (CallContext → Prop) → List Item → List Item
         else if succeeded made.result then keeping (fun _ => False) inside else []) after ::
       keeping followed rest
 
-/-- **A top-level call, with what it tried**: as `rootDid`, but what its code did is listed
-whether or not the call succeeded, and so is what the code of the callees `followed` names did
-(`keeping`). -/
-noncomputable def rootTried (followed : CallContext → Prop) (root : TopLevel.Execution) : Item :=
-  .call ⟨none, root.frame.message, true, root.running.state.world, root.settled⟩
-    (keeping followed (tried root.run)) (settledWorld root)
-
 /-- **What a block did**: its top-level calls that ran code, in order. -/
 def blockDid {cfg : ChainConfig} (r : Block.Run cfg) : List Item :=
-  r.body.executions.map rootDid
+  r.body.executions.map executionDid
 
 /-- **Everything that happened, nested calls included, in the order it started.** Each
 instruction is listed where it ran; each call is listed when it starts, just before what its own
@@ -829,16 +823,16 @@ the root receives no fact about its exit or its interior. -/
 theorem FrameCarry.root {At : Frame.Running → Prop} {OnExit : Except Fault Frame.Exit → Prop}
     {Seen : Item → Prop} (rules : FrameCarry At OnExit Seen) (root : TopLevel.Execution)
     (entry : succeeded root.settled = true → At root.running)
-    (observe : (succeeded root.settled = true → OnExit root.outcome) → Seen (rootDid root)) :
-    ∀ item ∈ everywhere [rootDid root], Seen item := by
+    (observe : (succeeded root.settled = true → OnExit root.outcome) → Seen (executionDid root)) :
+    ∀ item ∈ everywhere [executionDid root], Seen item := by
   have inside (ok : succeeded root.settled = true) := rules.run root.run (entry ok)
   have atRoot := observe fun ok => (inside ok).1
   by_cases ok : succeeded root.settled = true
-  · unfold rootDid at atRoot ⊢
+  · unfold executionDid at atRoot ⊢
     rw [ite_eq_left ok] at atRoot ⊢
     simp only [everywhere, List.append_nil, List.forall_mem_cons]
     exact ⟨atRoot, (inside ok).2⟩
-  · unfold rootDid at atRoot ⊢
+  · unfold executionDid at atRoot ⊢
     rw [ite_eq_right ok] at atRoot ⊢
     simp only [everywhere, List.nil_append, List.mem_singleton]
     rintro _ rfl
@@ -1063,7 +1057,7 @@ private theorem everywhere_append (left right : List Item) :
 
 /-- Flatten a block's roots in their recorded order, keeping each root's retained items. -/
 theorem everywhere_roots (roots : List TopLevel.Execution) :
-    everywhere (roots.map rootDid) = roots.flatMap (fun root => everywhere [rootDid root]) := by
+    everywhere (roots.map executionDid) = roots.flatMap (fun root => everywhere [executionDid root]) := by
   induction roots with
   | nil => simp only [List.map_nil, everywhere, List.flatMap_nil]
   | cons root roots ih =>
@@ -1072,7 +1066,7 @@ theorem everywhere_roots (roots : List TopLevel.Execution) :
 /-- Every observation of a block belongs to the view of one of its recorded roots. -/
 theorem mem_everywhere_blockDid {cfg : ChainConfig} {r : Block.Run cfg} {item : Item} :
     item ∈ everywhere (blockDid r) ↔
-      ∃ root ∈ r.body.executions, item ∈ everywhere [rootDid root] := by
+      ∃ root ∈ r.body.executions, item ∈ everywhere [executionDid root] := by
   rw [blockDid, everywhere_roots, List.mem_flatMap]
 
 /-- The interior of a successful root belongs to its block's call view. -/
@@ -1082,7 +1076,7 @@ theorem everywhere_of_keptRoot {cfg : ChainConfig} {block : Block.Run cfg} {root
   intro item seen
   apply mem_everywhere_blockDid.mpr
   refine ⟨root, inBlock, ?_⟩
-  simp only [rootDid, ite_eq_left kept, everywhere, List.append_nil]
+  simp only [executionDid, ite_eq_left kept, everywhere, List.append_nil]
   exact List.mem_cons_of_mem _ seen
 
 /-- Every item of a history interval is retained by a block within that interval. -/
@@ -1117,7 +1111,7 @@ theorem mem_didAfter_of_block {hist : History} {m n j : Nat} {item : Item}
 interval after the starting end. -/
 theorem carryHistoryItems {At : State → Prop} {Seen : Item → Prop} {hist : History}
     (preserve : ∀ r ∈ hist.runs, At r.parent.state →
-      At r.post.state ∧ ∀ root ∈ r.body.executions, ∀ item ∈ everywhere [rootDid root], Seen item)
+      At r.post.state ∧ ∀ root ∈ r.body.executions, ∀ item ∈ everywhere [executionDid root], Seen item)
     {k n : Nat} (hk : k < hist.runs.length) (hn : n < hist.runs.length) (ordered : k ≤ n)
     (initial : At hist.runs[k].post.state) :
     At hist.runs[n].post.state ∧ ∀ item ∈ didAfter hist k n, Seen item := by

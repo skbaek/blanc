@@ -280,7 +280,7 @@ theorem splitAfterFirstCall_did_firstCall (key : PoolKey) {F c u : Frame.Run.Nod
     rw [resumeCaller_error_raw returned] at fin; cases fin
 
 theorem opsOf_roots (key : PoolKey) (roots : List TopLevel.Execution) :
-    opsOf key (roots.map rootDid) = roots.flatMap fun r => opsOf key [rootDid r] := by
+    opsOf key (roots.map executionDid) = roots.flatMap fun r => opsOf key [executionDid r] := by
   induction roots with
   | nil => exact opsOf_nil key
   | cons r rest ih =>
@@ -1658,7 +1658,7 @@ private theorem recordedRoot_opChain {hist : History} {block : Block.Run hist.cf
     (code : RootCodeAt root manager managerCode) (books : PoolBooksAtRoot (managerHashed hist ++ listed) root)
     {key : PoolKey} (idListed : key.idPre ∈ listed) :
     OpChain (managerHashed hist ++ listed) key root.frame.checkpoint.world (settledWorld root)
-      (opsOf key [rootDid root]) := by
+      (opsOf key [executionDid root]) := by
   let S := managerHashed hist ++ listed
   cases kept : succeeded root.settled with
   | false =>
@@ -1669,7 +1669,7 @@ private theorem recordedRoot_opChain {hist : History} {block : Block.Run hist.cf
       rw [success] at kept; cases kept
     have notOp : isOpOn key ⟨none, root.frame.message, true, root.running.state.world, root.settled⟩ = false := by
       simp only [isOpOn, kept, Bool.false_eq_true, false_and, and_false, decide_false]
-    simp only [rootDid, kept, Bool.false_eq_true, ↓reduceIte, opsOf_nonOp_call key notOp, opsOf_nil]
+    simp only [executionDid, kept, Bool.false_eq_true, ↓reduceIte, opsOf_nonOp_call key notOp, opsOf_nil]
     rw [settledWorld_of_not_commits failed]
     exact .quiet (.refl S key _)
   | true =>
@@ -1698,13 +1698,13 @@ private theorem recordedRoot_opChain {hist : History} {block : Block.Run hist.cf
       (Frame.finished_of_settlementCommits commits) (everywhere_of_keptRoot inBlock kept) G initial
       ⟨none, root.frame.message, true, root.running.state.world, root.settled⟩ (settledWorld root)
       context.symm rfl rfl kept rootReply ex rawExit
-    simp only [rootDid, kept, ↓reduceIte]
+    simp only [executionDid, kept, ↓reduceIte]
     refine chain.extendStorage entryKept.storage ?_
     rw [settledState]; exact exitKept.storage
 
 private def opItems (key : PoolKey) (record : Body.OperationResult) : List PoolOp :=
   match record.execution? with
-  | some root => opsOf key [rootDid root]
+  | some root => opsOf key [executionDid root]
   | none => []
 
 private theorem opChain_recordedBody {S : List Bytes} {key : PoolKey} {ctx : BlockContext}
@@ -1716,7 +1716,7 @@ private theorem opChain_recordedBody {S : List Bytes} {key : PoolKey} {ctx : Blo
         At after.state ∧ OpChain S key (stateWorld before.state) (stateWorld after.state) (opItems key record))
     (initial : At before.state) :
     At after.state ∧ OpChain S key (stateWorld before.state) (stateWorld after.state)
-      ((records.filterMap Body.OperationResult.execution?).flatMap fun root => opsOf key [rootDid root]) := by
+      ((records.filterMap Body.OperationResult.execution?).flatMap fun root => opsOf key [executionDid root]) := by
   induction ops generalizing before records with
   | nil =>
     rw [Body.runRecorded] at executed
@@ -1741,11 +1741,11 @@ private theorem topLevel_opChain {S : List Bytes} {key : PoolKey} {input : TopLe
     (noDeletion : manager ∉ input.checkpoint.selfDestructs) (accepted : TopLevel.run input = .ok run)
     (rootChain : ∀ root, run.execution? = some root →
       enterWith root.frame root.frame.checkpoint = .run root.running → RootCodeAt root manager managerCode →
-        OpChain S key root.frame.checkpoint.world (settledWorld root) (opsOf key [rootDid root])) :
+        OpChain S key root.frame.checkpoint.world (settledWorld root) (opsOf key [executionDid root])) :
     ((run.settlement input).state.getCode manager = managerCode ∧
       manager ∉ (run.settlement input).accountsToDelete) ∧
     OpChain S key input.checkpoint.world (stateWorld (run.settlement input).state)
-      (match run.execution? with | some root => opsOf key [rootDid root] | none => []) := by
+      (match run.execution? with | some root => opsOf key [executionDid root] | none => []) := by
   have rootCode {root : TopLevel.Execution} (entered : run.execution? = some root) : RootCodeAt root manager managerCode :=
     topLevel_root_code_noStateGas managerCode_size_ne Owed.managerCode_not_designator noGas inputCode code accepted entered
   refine ⟨topLevel_settlement_code_noDeletion managerCode_size_ne Owed.managerCode_not_designator noGas
@@ -1805,7 +1805,7 @@ theorem recordedBlock_opChain {hist : History} (forks : UnderManagerForks hist)
       have rootChain (root) (entered : record.execution? = some root)
           (entry : enterWith root.frame root.frame.checkpoint = .run root.running)
           (rcode : RootCodeAt root manager managerCode) :
-          OpChain S key root.frame.checkpoint.world (settledWorld root) (opsOf key [rootDid root]) :=
+          OpChain S key root.frame.checkpoint.world (settledWorld root) (opsOf key [executionDid root]) :=
         recordedRoot_opChain inHistory separated (rootIn root entered) entry rcode
           (rootBooks root (rootIn root entered)) idListed
       have codeAtRoot {root : TopLevel.Execution} (entered : record.execution? = some root) : RootCodeAt root manager managerCode :=

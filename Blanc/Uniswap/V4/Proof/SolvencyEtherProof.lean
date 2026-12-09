@@ -831,7 +831,7 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
     BlockEtherAt S (run.settlement input).state ∧
       manager ∉ (run.settlement input).accountsToDelete ∧
       AtCallsEth (fun w => ∃ U' M', EtherState S U' w M')
-        (match run.execution? with | some r => [rootDid r] | none => []) := by
+        (match run.execution? with | some r => [executionDid r] | none => []) := by
   intro S
   have contract : HoldsContractCode input.checkpoint.world manager := by
     change (input.checkpoint.world.state.getCode manager).size ≠ 0 ∧
@@ -997,14 +997,14 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
           · rw [hSettledState, hwEq, hbkDrop]
             rw [Int.cast_zero, Nat.cast_zero, add_zero, add_zero] at hleW
             exact hleW
-        · simp only [hEntRoot, rootDid, ite_eq_left hsucc]
+        · simp only [hEntRoot, executionDid, ite_eq_left hsucc]
           exact atCallsEth_call (fun _ _ => ⟨0, entrySlack running.context, hethStart⟩) g2 atCallsEth_nil
       · have hcom : Frame.settlementCommits root.frame root.outcome = false := by
           rw [← succeeded_settle_eth]; exact Bool.eq_false_iff.mpr hsucc
         have hwEq : settledWorld root = f.checkpoint.world := settledWorld_of_not_commits hcom
         refine ⟨?_, noDeletion, ?_⟩
         · rw [hSettledState, hwEq]; exact hAtCk
-        · simp only [hEntRoot, rootDid, ite_eq_right hsucc]
+        · simp only [hEntRoot, executionDid, ite_eq_right hsucc]
           exact atCallsEth_call (fun _ h => absurd h hsucc) atCallsEth_nil atCallsEth_nil
 
 private theorem txSettledState_balance_mono {B0 : Nat} {run : Transaction.Result}
@@ -1062,7 +1062,7 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
     let S := managerHashed hist ++ listed
     BlockEtherAt S after.state ∧
       AtCallsEth (fun w => ∃ U' M', EtherState S U' w M')
-        ((records.filterMap Body.OperationResult.execution?).map rootDid) := by
+        ((records.filterMap Body.OperationResult.execution?).map executionDid) := by
   intro S
   let ctx := initBlockContext block.fork block.parent block.block.header
   have ctxNoGas : ctx.rules.stateGas = none := noGas
@@ -1083,9 +1083,9 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
     have recordedRoot (root : TopLevel.Execution) (entered : record.execution? = some root) :
         root ∈ block.body.executions :=
       List.mem_filterMap.mpr ⟨record, recInBody, entered⟩
-    let restItems := (later.filterMap Body.OperationResult.execution?).map rootDid
-    let opItems := match record.execution? with | some r => [rootDid r] | none => []
-    have hItemsEq : ((record :: later).filterMap Body.OperationResult.execution?).map rootDid =
+    let restItems := (later.filterMap Body.OperationResult.execution?).map executionDid
+    let opItems := match record.execution? with | some r => [executionDid r] | none => []
+    have hItemsEq : ((record :: later).filterMap Body.OperationResult.execution?).map executionDid =
         opItems ++ restItems := by
       cases he : record.execution? with
       | none =>
@@ -1283,7 +1283,7 @@ private theorem recordedBlock_ether {hist : History} (forks : UnderManagerForks 
   change final.state = block.post.state at postEq
   obtain ⟨noRew, hsum⟩ := operations_facts (block := initBlockContext block.fork block.parent block.block.header)
     noPow decoded block.block.ommers block.block.withdrawals
-  have hdidEq : blockDid block = (records.filterMap Body.OperationResult.execution?).map rootDid := by
+  have hdidEq : blockDid block = (records.filterMap Body.OperationResult.execution?).map executionDid := by
     rw [blockDid, Block.BodyRecord.executions, bodyEq]
   rw [hdidEq]
   obtain ⟨hAtFin, hat⟩ := recordedBody_ether inHistory noGas separated noRew

@@ -427,7 +427,7 @@ def WithdrawnThroughTx (books : RuleBooks) (held : Holding) (ask : Ask) {hist : 
     (landing : BlockInProgress hist) (tx : Jaune.Transaction) (execution : TopLevel.Execution)
     (a : Address) : Prop :=
   Ran landing tx execution ∧ succeeded execution.settled = true ∧
-    ∃ made inside after, Item.call made inside after ∈ everywhere [rootDid execution] ∧
+    ∃ made inside after, Item.call made inside after ∈ everywhere [executionDid execution] ∧
       sentBy made = a ∧ Lp.RunsPosm made.message.context ∧
       WithdrawnIn books held ask made.result (.call made inside after)
 

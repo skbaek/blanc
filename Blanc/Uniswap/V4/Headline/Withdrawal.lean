@@ -141,7 +141,7 @@ def BlockInProgress.world {hist : History}
 /-- **What a block in progress has done so far**: the top-level calls of its pre-execution calls
 and its earlier transactions, in order. -/
 def didSoFar {hist : History} (landing : BlockInProgress hist) : List Item :=
-  (landing.pre.executions ++ landing.txs.executions).map rootDid
+  (landing.pre.executions ++ landing.txs.executions).map executionDid
 
 /-! ## 1. The token rules
 
@@ -204,7 +204,7 @@ def ownCall (execution : TopLevel.Execution) : CallTried where
       after := settledWorld execution }
 
 /-- **What the transaction's call tried** (`CallMade.attempt` of its own call). What the
-withdrawal did, in the conclusion, is read from `rootDid`, which lists what was kept. -/
+withdrawal did, in the conclusion, is read from `executionDid`, which lists what was kept. -/
 noncomputable def attempt (execution : TopLevel.Execution) : Item := (ownCall execution).made.attempt
 
 /-- **A call the position manager made to the manager**, selecting `sel`. -/
@@ -825,13 +825,13 @@ def WithdrawnIn (books : RuleBooks) (held : Holding) (ask : Ask)
 
 1. The transaction runs, and `execution` is its top-level call's run.
 2. The withdrawal is made in that call (`WithdrawnIn`), read from what the call did and kept
-   (`rootDid`): it returns successfully with both contracts at rest; the recipient is paid exactly
+   (`executionDid`): it returns successfully with both contracts at rest; the recipient is paid exactly
    what the position is owed where the removal starts; the position's liquidity is lower by
    exactly the amount; the fees owed count afresh; and it has no subscriber. -/
 def Withdrawn (books : RuleBooks) (held : Holding) (ask : Ask) {hist : History}
     (landing : BlockInProgress hist)
     (tx : Jaune.Transaction) (execution : TopLevel.Execution) : Prop :=
-  Ran landing tx execution ∧ WithdrawnIn books held ask execution.settled (rootDid execution)
+  Ran landing tx execution ∧ WithdrawnIn books held ask execution.settled (executionDid execution)
 
 /-! ## 11. The statement -/
 

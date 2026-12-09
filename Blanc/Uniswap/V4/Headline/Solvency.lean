@@ -5,7 +5,7 @@ import Blanc.Chain.HistoryFrames
 # Uniswap v4 solvency: the headline, over calls and what their code did
 
 The current statements (the fifth form drafted; the four earlier ones are in the branch's Git
-history under `Review/`). Nothing here is frozen.
+history, in a directory `Review/` that the tree no longer has). Nothing here is frozen.
 
 ## The rule this file follows
 

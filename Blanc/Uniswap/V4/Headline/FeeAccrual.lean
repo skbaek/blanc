@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.FeeAccrual
+import Blanc.Uniswap.V4.LiquidityCall
 import Blanc.Uniswap.V4.Headline.Solvency
 import Blanc.Uniswap.V4.Headline.SurfaceCheck
 
@@ -107,34 +108,71 @@ def poolReadIn (call : Call) (inside : List Item) (sel : Nat) : World :=
   | some (_, after) => after
   | none => call.start
 
-/-- **What one item credits** to a side of the pool with key `key`. A successful call to the
-manager that ran its code, whose calldata names a key with the pool's id:
+/-- The hook's `beforeAddLiquidity` selector. -/
+def selBeforeAdd : Nat :=
+  selector ("beforeAddLiquidity(address," ++ keySig ++ ",(int24,int24,int256,bytes32),bytes)")
+
+/-- The hook's `beforeRemoveLiquidity` selector. -/
+def selBeforeRemove : Nat :=
+  selector ("beforeRemoveLiquidity(address," ++ keySig ++ ",(int24,int24,int256,bytes32),bytes)")
+
+/-- **The before-callback a call makes first**, by its selector, if it is one of the manager's
+three calls that make one: a swap, a donation, or a liquidity call (which calls
+`beforeAddLiquidity` for a positive change and `beforeRemoveLiquidity` otherwise). -/
+def beforeSelOf (made : Call) : Option Nat :=
+  let cd := made.message.context.calldata
+  if calldataSelector cd = selSwap then some selBeforeSwap
+  else if calldataSelector cd = selDonate then some selBeforeDonate
+  else if calldataSelector cd = selModifyLiquidity then
+    some (if 0 < Blanc.CL.wrapI 256 (calldataWord cd 7) then selBeforeAdd else selBeforeRemove)
+  else none
+
+/-- **The world in which a call to the manager reads the pool**: the one in which its
+before-callback has returned, if its code made that callback first, and otherwise the one the
+call starts in. The manager reads and updates the pool there and nowhere earlier in the call. -/
+def readsPoolIn (call : Call) (inside : List Item) : World :=
+  match beforeSelOf call with
+  | some sel => poolReadIn call inside sel
+  | none => call.start
+
+/-- **What a call credits** on a side of the pool with key `key`, as the pool's arithmetic
+specification computes it on the pool view `v` from the call's own arguments (and, for a swap,
+the reply of its before-callback, found in `inside`, what the call's code did):
 
 * a `swap` that pays in on the side credits what the specification's swap gives, step by step,
-  from the pool as the swap read it, each credit with the tick its step starts in;
-* a `donate` credits the specification's donation credit at the pool's tick.
+  each credit with the tick its step starts in;
+* a `donate` credits the specification's donation credit at the pool's tick;
+* any other call credits nothing.
 
-Anything else credits nothing. The result is an outcome: a specification swap that reverts or
-runs out of fuel is not read as no credits. -/
+The result is an outcome: a specification swap that reverts or runs out of fuel is not read as no
+credits. -/
+def callCredits (v : Blanc.CL.PoolView) (key : PoolKey) (side : Side) (call : Call)
+    (inside : List Item) : Blanc.CL.Outcome (List Blanc.CL.StepCredit) :=
+  let cd := call.message.context.calldata
+  if calldataSelector cd = selSwap then
+    let paid : Fin 2 := if calldataWord cd 5 ≠ 0 then 0 else 1
+    if paid ≠ side.idx then .ok []
+    else
+      match swapParams cd key ((beforeCallback inside selBeforeSwap).map (·.1.result)) with
+      | none => .revert
+      | some q => Blanc.CL.swapCredits v q
+  else if calldataSelector cd = selDonate then
+    match Blanc.CL.donateCredit v (calldataWord cd 5) (calldataWord cd 6) side.idx with
+    | some c => .ok [c]
+    | none => .revert
+  else .ok []
+
+/-- **What one item credits** to a side of the pool with key `key`: for a successful call to the
+manager that ran its code, whose calldata names a key with the pool's id, what the call credits
+(`callCredits`) on the pool as stored where the call read it (`readsPoolIn`). Anything else credits
+nothing. -/
 def itemCredits (key : PoolKey) (side : Side) : Item → Blanc.CL.Outcome (List Blanc.CL.StepCredit)
   | .step _ => .ok []
   | .call call inside _ =>
-    let cd := call.message.context.calldata
     if RunsAs manager call.message.context = true ∧ call.ranCode = true ∧
-        succeeded call.result = true ∧ (calldataKey cd 0).id = key.id then
-      if calldataSelector cd = selSwap then
-        let paid : Fin 2 := if calldataWord cd 5 ≠ 0 then 0 else 1
-        if paid ≠ side.idx then .ok []
-        else
-          match swapParams cd key ((beforeCallback inside selBeforeSwap).map (·.1.result)) with
-          | none => .revert
-          | some q => Blanc.CL.swapCredits (poolView (poolReadIn call inside selBeforeSwap) key) q
-      else if calldataSelector cd = selDonate then
-        match Blanc.CL.donateCredit (poolView (poolReadIn call inside selBeforeDonate) key)
-            (calldataWord cd 5) (calldataWord cd 6) side.idx with
-        | some c => .ok [c]
-        | none => .revert
-      else .ok []
+        succeeded call.result = true ∧
+        (calldataKey call.message.context.calldata 0).id = key.id then
+      callCredits (poolView (readsPoolIn call inside) key) key side call inside
     else .ok []
 
 /-- **The growth a list of credits adds**: a `uint256`, the additions wrapping as the contract's

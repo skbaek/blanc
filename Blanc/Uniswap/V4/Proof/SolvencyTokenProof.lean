@@ -1088,7 +1088,7 @@ private theorem recordedRoot_token {hist : History} {block : Block.Run hist.cfg}
     (entry : enterWith root.frame root.frame.checkpoint = .run root.running)
     (htr : ∀ k, tload manager root.frame.checkpoint.world k = 0)
     {wCur : World} {rest : List Item} {last : World} {left' : Nat}
-    (hw : within manager c.addr (fun w => c.balance w manager) 0 wCur (rootDid root :: rest) =
+    (hw : within manager c.addr (fun w => c.balance w manager) 0 wCur (executionDid root :: rest) =
       some (left', last))
     {G : Ghost} (hrel : RelOn (managerHashed hist ++ listed) root.frame.checkpoint.world G)
     (hle : book (managerHashed hist ++ listed) root.frame.checkpoint.world G c.addr ≤
@@ -1097,9 +1097,9 @@ private theorem recordedRoot_token {hist : History} {block : Block.Run hist.cfg}
     within manager c.addr (fun w => c.balance w manager) 0 (settledWorld root) rest = some (left', last) ∧
       (∃ G', RelOn S (stateWorld (settledWorld root).state) G' ∧
         book S (stateWorld (settledWorld root).state) G' c.addr ≤ (c.balance (settledWorld root) manager : ℚ)) ∧
-      AtCalls (fun w => ∃ U' K', TokenState S c U' w K') [rootDid root] := by
+      AtCalls (fun w => ∃ U' K', TokenState S c U' w K') [executionDid root] := by
   intro S
-  unfold rootDid at hw ⊢
+  unfold executionDid at hw ⊢
   obtain ⟨L₁, h1, h2⟩ := within_call hw
   have hnt : transferBy? manager c.addr
       ⟨none, root.frame.message, true, root.running.state.world, root.settled⟩ = none := rfl
@@ -1204,7 +1204,7 @@ private theorem recordedMessage_token {hist : History} {block : Block.Run hist.c
     (noDeletionAtInput : manager ∉ input.checkpoint.selfDestructs)
     {wCur last : World} {rest : List Item} {left' : Nat}
     (hw : within manager c.addr (fun w => c.balance w manager) 0 wCur
-      ((match run.execution? with | some r => [rootDid r] | none => []) ++ rest) = some (left', last))
+      ((match run.execution? with | some r => [executionDid r] | none => []) ++ rest) = some (left', last))
     (hAt : BlockTokenAt (managerHashed hist ++ listed) c input.checkpoint.world.state wCur) :
     let S := managerHashed hist ++ listed
     let wNext := match run.execution? with | some r => settledWorld r | none => wCur
@@ -1212,7 +1212,7 @@ private theorem recordedMessage_token {hist : History} {block : Block.Run hist.c
       BlockTokenAt S c (run.settlement input).state wNext ∧
       manager ∉ (run.settlement input).accountsToDelete ∧
       AtCalls (fun w => ∃ U' K', TokenState S c U' w K')
-        (match run.execution? with | some r => [rootDid r] | none => []) := by
+        (match run.execution? with | some r => [executionDid r] | none => []) := by
   intro S wNext
   have contract : HoldsContractCode input.checkpoint.world manager := by
     change (input.checkpoint.world.state.getCode manager).size ≠ 0 ∧
@@ -1234,7 +1234,7 @@ private theorem recordedMessage_token {hist : History} {block : Block.Run hist.c
     · simpa only [wNext, noRoot] using hw'
     · simpa only [wNext, noRoot] using blockTokenAt_storage hAt codeAfter words
     · simp only [noRoot]; exact atCalls_nil
-  · have hw' : within manager c.addr (fun w => c.balance w manager) 0 wCur (rootDid root :: rest) =
+  · have hw' : within manager c.addr (fun w => c.balance w manager) 0 wCur (executionDid root :: rest) =
         some (left', last) := by
       simpa only [entered, List.singleton_append] using hw
     obtain ⟨_, G, hrelIn, hleIn⟩ := hAt
@@ -1281,12 +1281,12 @@ private theorem recordedBody_token {hist : History} {block : Block.Run hist.cfg}
     (inBody : ∀ r ∈ records, r ∈ block.body.operationResults)
     {wCur last : World} {left' : Nat}
     (hw : within manager c.addr (fun w => c.balance w manager) 0 wCur
-      ((records.filterMap Body.OperationResult.execution?).map rootDid) = some (left', last))
+      ((records.filterMap Body.OperationResult.execution?).map executionDid) = some (left', last))
     (hAt : BlockTokenAt (managerHashed hist ++ listed) c before.state wCur) :
     let S := managerHashed hist ++ listed
     BlockTokenAt S c after.state last ∧
       AtCalls (fun w => ∃ U' K', TokenState S c U' w K')
-        ((records.filterMap Body.OperationResult.execution?).map rootDid) := by
+        ((records.filterMap Body.OperationResult.execution?).map executionDid) := by
   intro S
   let ctx := initBlockContext block.fork block.parent block.block.header
   have ctxNoGas : ctx.rules.stateGas = none := noGas
@@ -1306,9 +1306,9 @@ private theorem recordedBody_token {hist : History} {block : Block.Run hist.cfg}
     have recordedRoot (root : TopLevel.Execution) (entered : record.execution? = some root) :
         root ∈ block.body.executions :=
       List.mem_filterMap.mpr ⟨record, recInBody, entered⟩
-    let restItems := (later.filterMap Body.OperationResult.execution?).map rootDid
-    let opItems := match record.execution? with | some r => [rootDid r] | none => []
-    have hItemsEq : ((record :: later).filterMap Body.OperationResult.execution?).map rootDid =
+    let restItems := (later.filterMap Body.OperationResult.execution?).map executionDid
+    let opItems := match record.execution? with | some r => [executionDid r] | none => []
+    have hItemsEq : ((record :: later).filterMap Body.OperationResult.execution?).map executionDid =
         opItems ++ restItems := by
       cases he : record.execution? with
       | none =>
@@ -1442,7 +1442,7 @@ private theorem recordedBlock_token {hist : History} (forks : UnderManagerForks 
   have postEq := block.post_state
   rw [bodyEq] at postEq
   change final.state = block.post.state at postEq
-  have hdidEq : blockDid block = (records.filterMap Body.OperationResult.execution?).map rootDid := by
+  have hdidEq : blockDid block = (records.filterMap Body.OperationResult.execution?).map executionDid := by
     rw [blockDid, Block.BodyRecord.executions, bodyEq]
   rw [hdidEq] at hwithin ⊢
   obtain ⟨hAtFin, hat⟩ := recordedBody_token inHistory (forks.noStateGas block inHistory)

@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Solvency
+import Blanc.Uniswap.V4.LiquidityCall
 import Blanc.Lift.UniswapV4.PositionManager.Cert
 import Blanc.Chain.PremiseAlong
 
@@ -253,8 +254,8 @@ abbrev Lp.GasFigure : Type := Fork → Bool → Lp.PayGas → Nat
 /-! ### The run -/
 
 /-- The world a run returns to, when it settles successfully. -/
-def Lp.returned? (root : TopLevel.Execution) : Option World :=
-  match root.settled with
+def Lp.returned? (execution : TopLevel.Execution) : Option World :=
+  match execution.settled with
   | .ok (.success _ _ _ w _ _) => some w
   | _ => none
 
@@ -267,9 +268,6 @@ def Lp.RunsPosm (ctx : CallContext) : Prop := ctx.recipient = Posm.addr ∧ ctx.
 
 /-- `take(address,address,uint256)`. -/
 def selTake : Nat := selector "take(address,address,uint256)"
-
-/-- `modifyLiquidity((address,address,uint24,int24,address),(int24,int24,int256,bytes32),bytes)`. -/
-def selModifyLiquidity : Nat := selector ("modifyLiquidity(" ++ keySig ++ ",(int24,int24,int256,bytes32),bytes)")
 
 open Classical in
 open Classical in

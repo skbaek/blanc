@@ -15,7 +15,7 @@ instruction with bookkeeping (`viewNames`). `#frame_run_names X` prints the fram
 
 /-! ## 1. The check -/
 
-namespace Blanc.V4.Review.Surface
+namespace Blanc.V4.Headline.Surface
 
 open Lean Elab Command
 
@@ -126,4 +126,4 @@ elab "#assert_surface_clean " id:ident : command => do
   unless points.isEmpty && views.isEmpty do
     throwError "the assurance surface of {root} reaches {points.length} of the {pointNames.length} point-list names and {views.length} of the {viewNames.length} view names"
 
-end Blanc.V4.Review.Surface
+end Blanc.V4.Headline.Surface

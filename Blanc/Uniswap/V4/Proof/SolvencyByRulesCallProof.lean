@@ -743,7 +743,7 @@ private theorem block_everyCallOK {hist : History} (forks : UnderManagerForks hi
     (tok : Address) : EveryCallOK tok (blockDid hist.runs[n]) := by
   intro made inside after hm
   obtain ⟨root, hroot, hin⟩ := mem_everywhere_blockDid.mp hm
-  simp only [rootDid, everywhere, List.append_nil] at hin
+  simp only [executionDid, everywhere, List.append_nil] at hin
   rcases List.mem_cons.mp hin with h | hin
   · cases h
     refine ⟨(fun h => by cases h),
