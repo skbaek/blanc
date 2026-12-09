@@ -21,8 +21,7 @@ proof that a revision breaks is left broken and listed here.
 | `v4_withdraws_in_call_headline` | `WithdrawalCall.lean` | first draft, 2026-12-10: any call carrying the request, by an account that may act on the position, anywhere in a transaction, with a deadline that has not passed; an enabling result for the two below | none |
 | `v4_withdraws_through_safe` | `WithdrawalVia.lean` | first draft, restated on 2026-12-10 for a reader at a block's end: a transaction to a Safe 1.4.1 that owns the position | none; the Safe's code is a parameter |
 | `v4_withdraws_through_alm_proxy` | `WithdrawalVia.lean` | first draft, 2026-12-10, for a call: `ALMProxy.doCall` by an account with the `CONTROLLER` role. Only contracts have held that role, so its user is a theorem about a controller, which is not planned | none; `ALMProxy`'s code is a parameter |
-| `v4_position_untouched_headline`, `v4_no_new_actor_headline` | `Integrity.lean` | first drafts, 2026-12-10: conduct asked of whoever may act on the position when its call starts | none |
-| `v4_position_kept_headline` | `Integrity.lean` | first draft, 2026-12-10, from the situated-reasoner test: both conclusions, with conduct asked of the accounts that may act at the reading. Proposed in place of the two above. **The choice is the user's** | none |
+| `v4_position_kept_headline` | `Integrity.lean` | first draft, 2026-12-10: a position read at a block's end stays as read, and nobody new may act on it, while the accounts that may act on it at the reading leave it alone and let nobody in. **The user chose it on 2026-12-10** in place of the two statements first drafted (`v4_position_untouched_headline`, `v4_no_new_actor_headline`), which are removed. Its text awaits the user's review | none |
 | integrity, "a move does what it asks", for additions | not stated | not drafted. The goal keeps the payment for an addition out of this clause, so it can be stated on the present vocabulary. **Whether to draft it is the user's decision** | none |
 
 Facts about the past that the statements take as premises, and that no single read shows. Each is
@@ -52,7 +51,8 @@ currency and inside the call (shared by the transaction and call statements); th
 
 Added, from the two derivations written on 2026-12-10 (goal store,
 `reports/v4-fees-owed-situated-test-20261210.md` and `reports/v4-integrity-situated-test-20261210.md`):
-`v4_fees_accrue_undisturbed` with its proof, and `v4_position_kept_headline`.
+`v4_fees_accrue_undisturbed` with its proof, and `v4_position_kept_headline`, which the user then
+chose as the integrity statement. The two integrity statements drafted before it are removed.
 
 **Changes to text the user had approved, each without change of meaning, for the user to see:**
 
@@ -80,7 +80,7 @@ Added, from the two derivations written on 2026-12-10 (goal store,
    kept. The safety statements keep the kept-only record.
 2. **A caller at the zero address was not covered.** Fixed: `NoCallFromZeroThroughout` is a
    premise (virtually certain), over the blocks after the reading, the block so far, and what the
-   withdrawal tried. The integrity statements carry the same premise over later blocks.
+   withdrawal tried. The integrity statement carries the same premise over later blocks.
 
 "Not rebuilt since the move" means the proof file was moved here from `Review/` with only its
 imports rewritten, and has not been elaborated on this branch since. Its imports resolve.

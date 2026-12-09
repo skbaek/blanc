@@ -606,8 +606,10 @@ def LeftAloneBefore (hist : History) (readAt : Nat) (landing : BlockInProgress h
 inside it.** How it is settled: conduct, of whoever may act on the position when its call starts:
 the owner, the accounts the owner approved, and any account approved through a permit the owner
 signed. That nobody else comes to be among them is integrity's statement
-(`Headline/Integrity.lean`), which is owed. Given it, an owner who has approved no one and signed
-no permit makes this true alone, by sending nothing else that touches the position.
+(`v4_position_kept_headline`, `Headline/Integrity.lean`), which is owed and speaks of the blocks
+after the reading. Once it is carried to the block in progress and to the inside of the
+withdrawal, which is not stated yet, an owner who has approved no one and signed no permit makes
+this true alone, by sending nothing else that touches the position.
 
 1. From the reading up to the withdrawal: in every block after `readAt`, and in the withdrawal's
    own block before it.
