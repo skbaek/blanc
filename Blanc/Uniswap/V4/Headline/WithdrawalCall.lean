@@ -41,6 +41,9 @@ This statement supplies them with other things:
   undertakes to leave.
 * **A recipient of ether that is a plain account is one where the call starts** (`PlainAt`), not at
   a past block's end.
+* **The request's deadline is chosen** (`deadline`, `NotPast`). A provider who sends a transaction
+  names the largest deadline there is; a contract that calls names its own, often the timestamp of
+  the block it runs in, as the controller of `ALMProxy` does.
 
 ## What it does not say
 
@@ -121,19 +124,28 @@ def AskFits (held : Holding) (ask : Ask) : Prop :=
   ask.amount ≤ held.liquidity ∧ 0 < held.liquidity ∧ Lp.Admits ask.recipient ∧
     PoolCovered held.pool
 
+/-- **The deadline has not passed in the block the call runs in**, and it is a word: the block's
+timestamp is at most `deadline`. Chosen, by the caller: a contract that names the block's own
+timestamp makes it true, and so does the largest deadline there is (`noDeadline`). -/
+def NotPast (deadline : Nat) (made : Call) : Prop :=
+  made.message.context.block.timestamp.toNat ≤ deadline ∧ deadline < 2 ^ 256
+
 /-- **The call carries the withdrawal request to the position manager.** Chosen, by the caller.
 
 1. It is a plain call to the position manager.
 2. The position manager's code is what runs.
-3. Its data is the withdrawal request for the position, the amount and the recipient.
-4. It is given at least the gas figure.
-5. It leaves each paying call at least `depth` call levels: the position manager, the manager's
+3. Its data is the withdrawal request for the position, the amount, the recipient and the
+   deadline.
+4. The deadline has not passed.
+5. It is given at least the gas figure.
+6. It leaves each paying call at least `depth` call levels: the position manager, the manager's
    `unlock`, the callback and the manager's `take` use four, and the bundle one more.
-6. The ask fits the position as read. -/
-def Asks (gasFigure : Lp.GasFigure) (held : Holding) (ask : Ask) (depth : Nat) (made : Call) :
-    Prop :=
+7. The ask fits the position as read. -/
+def Asks (gasFigure : Lp.GasFigure) (held : Holding) (ask : Ask) (deadline depth : Nat)
+    (made : Call) : Prop :=
   IsPlainCallTo made Posm.addr ∧ Lp.RunsPosm made.message.context ∧
-    made.message.context.calldata = requestFor held ask.amount ask.recipient ∧
+    made.message.context.calldata = requestFor held ask.amount ask.recipient deadline ∧
+    NotPast deadline made ∧
     gasFigure made.message.context.block.fork held.subscribed ask.gas ≤ made.message.gas ∧
     depth + 5 ≤ made.message.context.depthLeft ∧ AskFits held ask
 
@@ -184,8 +196,8 @@ The statement, part by part, with how each is settled:
 2. `ContractsInPlace`: the two contracts are in place, each read fresh at a block's end. Read.
 3. `TriedInNext`: `c` is a call tried in the next transaction of a block in progress. It names the
    call; nothing is asked.
-4. `Asks`: the call carries the withdrawal request, with the gas and the depth. Chosen, by the
-   caller.
+4. `Asks`: the call carries the withdrawal request, with a deadline that has not passed, the gas
+   and the depth. Chosen, by the caller.
 5. `ReadyAt`: where the call starts the position is as read, the caller may act on it, and both
    contracts are at rest. The caller.
 6. `UntouchedInside`: inside the call nobody who may act on the position touches it, and no call
@@ -203,9 +215,9 @@ def v4_withdraws_in_call_headline (gasFigure : Lp.GasFigure) : Prop :=
   ∀ -- The chain so far, and the two blocks at whose ends the manager and the position manager
     -- are read fresh.
     (hist : History) (freshAt posmFreshAt : Nat)
-    -- The position as read where the call starts, what is asked for, and the call depth the
-    -- caller leaves each paying call.
-    (held : Holding) (ask : Ask) (depth : Nat)
+    -- The position as read where the call starts, what is asked for, the request's deadline, and
+    -- the call depth the caller leaves each paying call.
+    (held : Holding) (ask : Ask) (deadline depth : Nat)
     -- The block in progress, its next transaction, and the run of that transaction's call.
     (landing : BlockInProgress hist) (tx : Jaune.Transaction) (admitted : Transaction.Admitted)
     (execution : TopLevel.Execution)
@@ -213,7 +225,7 @@ def v4_withdraws_in_call_headline (gasFigure : Lp.GasFigure) : Prop :=
     (c : CallTried),
     UnderManagerForks hist → ContractsInPlace hist freshAt posmFreshAt →
     TriedInNext landing tx admitted execution c →
-    Asks gasFigure held ask depth c.made.call →
+    Asks gasFigure held ask deadline depth c.made.call →
     ReadyAt c.made.call.start held (sentBy c.made.call) →
     -- For any rule books for the pool's two currencies:
     ∀ books : RuleBooks,

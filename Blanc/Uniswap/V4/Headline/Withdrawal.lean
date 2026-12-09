@@ -340,26 +340,34 @@ theorem managerHashed_eq (hist : History) :
     managerHashed hist = hist.runs.flatMap fun r => hashedBy manager (blockDid r) :=
   rfl
 
+/-- **An account's storage slots are kept apart**: what the code that runs as the account hashed
+in the history and in `run`, with the storage words a statement watches (`watched`, by the bytes
+hashed for their slots), are more than 8 slots apart, clear of the account's `plain` first slots,
+and clear of the top of the slot space (`SlotsApart`, in `Headline/Solvency.lean`). A contract
+keeps each entry of a mapping at a slot it computes by hashing; if two such slots met, a change to
+one entry would change another. -/
+def AccountSlotsApart (acct : Address) (plain : Nat) (hist : History) (run : List Item)
+    (watched : List Bytes) : Prop :=
+  SlotsApart plain
+    ((hist.runs.flatMap fun r => hashedBy acct (blockDid r)) ++ hashedBy acct run ++ watched)
+
 /-- **The manager's storage slots for a position are kept apart**: what the manager hashed in the
-history and in `run`, the storage words that hold position `t` of world `w` in the manager (its
-liquidity and fee snapshots, and what its pool's two currencies record), and the manager's
-constants (`SlotsApart`, in `Headline/Solvency.lean`). -/
+history and in `run`, with the storage words that hold position `t` of world `w` in the manager
+(its liquidity and fee snapshots, and what its pool's two currencies record) and the manager's
+constants. -/
 def ManagerSlotsApart (hist : History) (w : World) (t : U256) (run : List Item) : Prop :=
   let position := Lp.position w t
   let managerWords := (listedPre (Lp.currency w t 0) ∅ {position} ∪
     listedPre (Lp.currency w t 1) ∅ {position}).toList
-  SlotsApart plainSlots
-    ((hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++ hashedBy manager run ++
-      managerWords ++ constantPres)
+  AccountSlotsApart manager plainSlots hist run (managerWords ++ constantPres)
 
 /-- **The position manager's storage slots for a position are kept apart**: what the position
-manager hashed in the history and in `run`, the storage words that hold position `t` in world `w`
-(its owner, its approved address, its subscriber, its record, its pool's key, and the operator
-word of its owner for account `a`), and the position manager's lock constant. -/
+manager hashed in the history and in `run`, with the storage words that hold position `t` in world
+`w` (its owner, its approved address, its subscriber, its record, its pool's key, and the operator
+word of its owner for account `a`) and the position manager's lock constant. -/
 def PosmSlotsApart (hist : History) (w : World) (t : U256) (a : Address) (run : List Item) : Prop :=
-  SlotsApart Posm.plainSlots
-    ((hist.runs.flatMap fun r => hashedBy Posm.addr (blockDid r)) ++ hashedBy Posm.addr run ++
-      Posm.listedPre w t a ++ [asciiBytes "LockedBy"])
+  AccountSlotsApart Posm.addr Posm.plainSlots hist run
+    (Posm.listedPre w t a ++ [asciiBytes "LockedBy"])
 
 /-- **The hash premise of a withdrawal**: for the manager and for the position manager, what it
 hashed in the history and in `run`, the storage words that hold position `t` in world `w` (with
@@ -464,16 +472,21 @@ structure Ask where
   /-- The gas the provider undertakes to give the paying call for each of the pool's currencies. -/
   gas : Lp.PayGas
 
-/-- **The removal call** for a position of pool `K`, an amount and a recipient: `modifyLiquidities`
-with a decrease of `x` (minima zero) and a take of the pool's pair to `r`, with the largest
-deadline there is. -/
-def removalCall (K : PoolKey) (t : U256) (x : Nat) (r : Address) : Bytes :=
-  (wordOf selModifyLiquidities).drop 28 ++ wordOf 64 ++ wordOf (2 ^ 256 - 1) ++
+/-- **The removal call** for a position of pool `K`, an amount, a recipient and a deadline:
+`modifyLiquidities` with a decrease of `x` (minima zero) and a take of the pool's pair to `r`. The
+position manager refuses it in a block whose timestamp is past the deadline. -/
+def removalCall (K : PoolKey) (t : U256) (x : Nat) (r : Address) (deadline : Nat) : Bytes :=
+  (wordOf selModifyLiquidities).drop 28 ++ wordOf 64 ++ wordOf deadline ++
     Lp.abiBytes (Lp.unlockData t x K.currency0 K.currency1 r)
 
-/-- It is the request of `Withdrawal.lean`, read at any world in which the position is in `K`. -/
+/-- **The largest deadline there is**: no block's timestamp is past it. It is what a provider
+chooses who cannot know which block the withdrawal lands in. -/
+def noDeadline : Nat := 2 ^ 256 - 1
+
+/-- With no deadline it is the request of `Withdrawal.lean`, read at any world in which the
+position is in `K`. -/
 theorem withdrawal_eq_removalCall (w : World) (t : U256) (x : Nat) (r : Address) :
-    Lp.withdrawal w t x r = removalCall (Lp.poolKey w t) t x r :=
+    Lp.withdrawal w t x r = removalCall (Lp.poolKey w t) t x r noDeadline :=
   rfl
 
 /-- `unsubscribe(uint256)`. -/
@@ -494,11 +507,11 @@ def bundle (first second : Bytes) : Bytes :=
   (wordOf selMulticall).drop 28 ++ wordOf 32 ++
     (wordOf 2 ++ wordOf 64 ++ wordOf (64 + e0.length) ++ e0 ++ e1)
 
-/-- **The withdrawal request** for a position, an amount and a recipient: the removal call; for a
-position with a subscriber, the unsubscribe call and then the removal call, bundled. -/
-def requestFor (held : Holding) (x : Nat) (r : Address) : Bytes :=
-  if held.subscribed then bundle (unsubscribeCall held.t) (removalCall held.pool held.t x r)
-  else removalCall held.pool held.t x r
+/-- **The withdrawal request** for a position, an amount, a recipient and a deadline: the removal
+call; for a position with a subscriber, the unsubscribe call and then the removal call, bundled. -/
+def requestFor (held : Holding) (x : Nat) (r : Address) (deadline : Nat) : Bytes :=
+  let removal := removalCall held.pool held.t x r deadline
+  if held.subscribed then bundle (unsubscribeCall held.t) removal else removal
 
 /-- **The block in progress admits `tx` as its next transaction**, as `adm`: its signature, nonce,
 fee and gas are good there. -/
@@ -526,7 +539,8 @@ chosen, except part 3.
    speaks of it once it is included.)
 4. Its sender is the owner.
 5. It is a fee-market (EIP-1559) transaction, what wallets send by default.
-6. It is sent to the position manager, with no value and the withdrawal request as its data.
+6. It is sent to the position manager, with no value; its data is the withdrawal request, with
+   the largest deadline there is (`noDeadline`).
 7. Its gas covers the gas figure (the figure for the costliest listed fork covers whichever fork
    the block is under). -/
 def Sends (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress hist)
@@ -534,7 +548,7 @@ def Sends (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress
     (admitted : Transaction.Admitted) (held : Holding) (ask : Ask) : Prop :=
   ask.amount ≤ held.liquidity ∧ Lp.Admits ask.recipient ∧ AdmittedNext landing tx admitted ∧
     admitted.sender = held.owner ∧
-    Lp.FeeMarket tx ∧ Lp.Carries tx (requestFor held ask.amount ask.recipient) ∧
+    Lp.FeeMarket tx ∧ Lp.Carries tx (requestFor held ask.amount ask.recipient noDeadline) ∧
     CoversGas gasFigure landing tx admitted held.subscribed ask.gas
 
 /-- **`execution` is the run of the transaction's top-level call**: the transaction is prepared (its
@@ -579,30 +593,46 @@ def NoCallFromZero (items : List Item) : Prop :=
   ∀ made inside after, Item.call made inside after ∈ everywhere items →
     Lp.RunsPosm made.message.context → sentBy made ≠ 0
 
+/-- **Nobody who may act on position `t` touches it, from the reading up to the block's next
+transaction.**
+
+1. In every block after `readAt`.
+2. In the block in progress, before the transaction. -/
+def LeftAloneBefore (hist : History) (readAt : Nat) (landing : BlockInProgress hist) (t : U256) :
+    Prop :=
+  (∀ blk ∈ hist.runs.drop (readAt + 1), LeftAlone t (blockDid blk)) ∧ LeftAlone t (didSoFar landing)
+
 /-- **Nobody who may act on position `t` touches it, from the reading to the withdrawal and
 inside it.** How it is settled: conduct, of the owner, the accounts the owner approved, and any
 account approved through a permit the owner signed. An owner who has approved no one and signed
 no permit makes it true alone, by sending nothing else that touches the position.
 
-1. In every block after `readAt`.
-2. In the withdrawal's own block, before it.
-3. Inside the withdrawal, in whatever outside code called by the two contracts does. -/
+1. From the reading up to the withdrawal: in every block after `readAt`, and in the withdrawal's
+   own block before it.
+2. Inside the withdrawal, in whatever outside code called by the two contracts does. -/
 def LeftAloneThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) (t : U256) :
     Prop :=
-  (∀ blk ∈ hist.runs.drop (readAt + 1), LeftAlone t (blockDid blk)) ∧
-    LeftAlone t (didSoFar landing) ∧ LeftAloneInside t (attempt execution)
+  LeftAloneBefore hist readAt landing t ∧ LeftAloneInside t (attempt execution)
+
+/-- **No call reaches the position manager from the zero address, from the reading up to the
+block's next transaction.**
+
+1. In every block after `readAt`.
+2. In the block in progress, before the transaction. -/
+def NoCallFromZeroBefore (hist : History) (readAt : Nat) (landing : BlockInProgress hist) : Prop :=
+  (∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)) ∧
+    NoCallFromZero (didSoFar landing)
 
 /-- **No call reaches the position manager from the zero address, from the reading to the
 withdrawal and inside it.** How it is settled: virtually certain. Nobody holds a key for the zero
 address (a chance of `2^-160` per key), and no code is there to call from it.
 
-1. In every block after `readAt`.
-2. In the withdrawal's own block, before it, and in what the withdrawal tried. -/
+1. From the reading up to the withdrawal.
+2. In what the withdrawal tried. -/
 def NoCallFromZeroThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) : Prop :=
-  (∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)) ∧
-    NoCallFromZero (didSoFar landing ++ [attempt execution])
+  NoCallFromZeroBefore hist readAt landing ∧ NoCallFromZero [attempt execution]
 
 /-! ## 9. What is asked of the pool's currencies -/
 
@@ -726,17 +756,17 @@ def CurrenciesBehave (books : RuleBooks) (hist : History) (freshAt : Nat)
         depth
 
 /-- **The hash premise of the withdrawal, for the position as read.** For each of the two
-contracts: what it hashed in the history, in the block so far and in what the withdrawal tried,
-the storage words that hold the position at the end of block `readAt`, and its constants are more
-than 8 slots apart, clear of its plain slots, and clear of the top of the slot space
-(`WithdrawalSlotsApart`). How it is settled: virtually certain. Taking Keccak-256 as random, with
-even `2^60` hashes the chance is below `2^-132`; making it happen on purpose is a near-collision,
-about `2^126` hash computations. -/
+contracts: what it hashed in the history, in the block so far and in what the transaction tried
+(`attempted`, which the statement supplies), the storage words that hold the position at the end of
+block `readAt`, and its constants are more than 8 slots apart, clear of its plain slots, and clear
+of the top of the slot space (`WithdrawalSlotsApart`). How it is settled: virtually certain. Taking
+Keccak-256 as random, with even `2^60` hashes the chance is below `2^-132`; making it happen on
+purpose is a near-collision, about `2^126` hash computations. -/
 def SlotsApartAsRead (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
-    (execution : TopLevel.Execution) (held : Holding) : Prop :=
+    (held : Holding) (attempted : Item) : Prop :=
   ∀ inHist : readAt < hist.runs.length,
     WithdrawalSlotsApart hist (stateWorld hist.runs[readAt].post.state) held.t held.owner
-      (didSoFar landing ++ [attempt execution])
+      (didSoFar landing ++ [attempted])
 
 /-! ## 10. The outcome -/
 
@@ -878,7 +908,7 @@ def v4_withdraws_headline (gasFigure : Lp.GasFigure) : Prop :=
         NoCallFromZeroThroughout hist readAt landing execution →
         CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
           (PlainRecipient hist readAt landing ask.recipient) →
-        SlotsApartAsRead hist readAt landing execution held →
+        SlotsApartAsRead hist readAt landing held (attempt execution) →
         Withdrawn books held ask landing tx execution
 
 end Blanc.V4.Headline

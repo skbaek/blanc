@@ -61,7 +61,7 @@ bytes with the same hash cannot be ruled out. The bytes enter the tree with each
 * **Chosen**: the recipient is not the manager (for USDC, nor the zero address, which USDC
   refuses); the gas allowed the payment; for USDC, one call level for the payment, which its proxy
   uses to reach the implementation.
-* **Virtually certain**: the token's storage slots are kept apart (`TokenSlotsApart`), the
+* **Virtually certain**: the token's storage slots are kept apart (`AccountSlotsApart`), the
   manager's hash premise for the token's own storage; for WETH, that the ether in existence fits
   (`EtherFits`), so that no credit of ether wraps around and WETH stays backed.
 -/
@@ -88,17 +88,6 @@ def BalancesWithin (T : Token) (w : World) (cap : Nat) : Prop :=
 state root shows the hash of the code there; the bytes are checked against that hash. -/
 def CodeAtBlockEnd (hist : History) (j : Nat) (a : Address) (code : ByteArray) : Prop :=
   ∃ inHist : j < hist.runs.length, hist.runs[j].post.state.getCode a = code
-
-/-- **A token's storage slots are kept apart**: what the code that runs as the token hashed in the
-history and in `run`, with the storage words the theorem watches (`watched`), are more than 8
-slots apart, clear of the token's `plain` first slots, and clear of the top of the slot space
-(`SlotsApart`, the manager's hash premise, in `Headline/Solvency.lean`). A token keeps each
-balance and each allowance at a slot it computes by hashing; if two of those slots met, a change
-to one account's word would change another's. -/
-def TokenSlotsApart (tok : Address) (plain : Nat) (hist : History) (run : List Item)
-    (watched : List Bytes) : Prop :=
-  SlotsApart plain
-    ((hist.runs.flatMap fun r => hashedBy tok (blockDid r)) ++ hashedBy tok run ++ watched)
 
 /-! ## 1. WETH -/
 
@@ -155,8 +144,10 @@ def WethGiven (code : ByteArray) (hist : History) (freshAt : Nat) (landing : Blo
 
 /-- **WETH's storage slots are kept apart**, for a payment to `r`: what the code at WETH's address
 hashed in the history and in `run`, with the words that hold the manager's balance, `r`'s balance,
-and the manager's allowance to any spender. How it is settled: virtually certain, as the manager's
-own hash premise is.
+and the manager's allowance to any spender (`AccountSlotsApart`). A token keeps each balance and
+each allowance at a slot it computes by hashing; if two of those slots met, a change to one
+account's word would change another's. How it is settled: virtually certain, as the manager's own
+hash premise is.
 
 It is asked for every spender, because rule 3 speaks of every allowance from the manager. Taking
 Keccak-256 as random, the chance that some spender's word is met by accident is about `2^-92` for
@@ -164,7 +155,7 @@ each hash WETH's code has computed (there are `2^160` spenders), so below `2^-50
 `2^40` hashes; making it happen on purpose is a near-collision, about `2^126` hash computations. -/
 def WethSlotsApart (hist : History) (run : List Item) (r : Address) : Prop :=
   ∀ spender : Address,
-    TokenSlotsApart weth wethPlainSlots hist run
+    AccountSlotsApart weth wethPlainSlots hist run
       [mapPre (addrWord manager) 3, mapPre (addrWord r) 3, mapPre (addrWord manager) 4,
         mapPre (addrWord spender) (hashSlot (mapPre (addrWord manager) 4) 0)]
 
@@ -337,7 +328,7 @@ the manager's allowance to any spender, and the proxy's two named slots. How it 
 virtually certain, as `WethSlotsApart` is. -/
 def UsdcSlotsApart (hist : History) (run : List Item) (r : Address) : Prop :=
   ∀ spender : Address,
-    TokenSlotsApart usdc usdcPlainSlots hist run
+    AccountSlotsApart usdc usdcPlainSlots hist run
       [mapPre (addrWord manager) 9, mapPre (addrWord r) 9, mapPre (addrWord manager) 10,
         mapPre (addrWord spender) (hashSlot (mapPre (addrWord manager) 10) 0),
         usdcImplSlotName, usdcAdminSlotName]
