@@ -1203,34 +1203,38 @@ theorem runTopWithRoot_ok {f : Frame} {result : Frame.Result} (hB : B < 2 ^ 256)
     ResultFLe B result ∧ ∀ root, f.enteredRoot = some root → FLe B root.running.state := by
   have he := enterWith_fle hf hB f.checkpoint
   unfold Frame.runTop at h
-  unfold Frame.enteredRoot
-  revert he h
-  cases enterWith f f.checkpoint with
+  cases hent : enterWith f f.checkpoint with
   | done settled =>
-    intro h he
+    rw [hent] at h he
     dsimp only at h
     cases settled with
     | error => cases h
-    | ok v => cases h; exact ⟨he, fun _ hr => by simp [Frame.Entry.running?] at hr⟩
+    | ok v =>
+      cases h
+      refine ⟨he, fun root hr => ?_⟩
+      obtain ⟨running, entered, -⟩ := Frame.enteredRoot_eq_some hr
+      rw [hent] at entered
+      cases entered
   | run r =>
-    intro h he
+    rw [hent] at h he
     dsimp only at h
     cases hx : Frame.run r >>= settle f with
     | error => rw [hx] at h; cases h
     | ok v =>
       rw [hx] at h
       cases h
-      refine ⟨?_, fun root hr => by
-        simp only [Frame.Entry.running?, Option.map_some, Option.some.injEq] at hr
-        subst hr
-        exact he⟩
-      cases hex : Frame.run r with
-      | error => rw [hex] at hx; cases hx
-      | ok ex =>
-        rw [hex] at hx
-        have hrun : ExitOk B (Frame.run r) := run_fle hB (Frame.Run.canonical r) he
-        rw [hex] at hrun
-        exact settle_fle hrun hx
+      refine ⟨?_, fun root hr => ?_⟩
+      · cases hex : Frame.run r with
+        | error => rw [hex] at hx; cases hx
+        | ok ex =>
+          rw [hex] at hx
+          have hrun : ExitOk B (Frame.run r) := run_fle hB (Frame.Run.canonical r) he
+          rw [hex] at hrun
+          exact settle_fle hrun hx
+      · obtain ⟨running, entered, rfl⟩ := Frame.enteredRoot_eq_some hr
+        have same : Frame.Entry.run running = .run r := entered.symm.trans hent
+        cases same
+        exact he
 
 /-- **A top-level message keeps the bound** (no state gas). -/
 theorem topLevel_ok {input : TopLevel.Input} {run : TopLevel.Result} (hB : B < 2 ^ 256)
@@ -1841,23 +1845,23 @@ theorem eventPoints_le {b : Nat} {commits : Bool} :
     · exact eventPoint_le (he e List.mem_cons_self)
     · exact eventPoints_le es _ (fun e' h' => he e' (List.mem_cons_of_mem _ h')) pt hpt
 
-theorem rootPoints_le (hB : B < 2 ^ 256) {b : Nat} {f : Frame} {r : Frame.Running}
-    (hf : FLe B f.checkpoint) (hr : FLe B r.state) :
-    ∀ pt ∈ rootPoints b (Root.ofEntry f r), totalEther pt.world.state ≤ B := by
+theorem rootPoints_le (hB : B < 2 ^ 256) {b : Nat} (root : Root)
+    (hf : FLe B root.frame.checkpoint) (hr : FLe B root.running.state) :
+    ∀ pt ∈ rootPoints b root, totalEther pt.world.state ≤ B := by
   intro pt hpt
   unfold rootPoints at hpt
   rcases List.mem_append.mp hpt with hpt | hpt
-  · exact eventPoints_le _ _ (events_ok hB (Frame.Run.canonical r) hr) pt hpt
-  · have hx : ExitOk B (Frame.run r) := run_fle hB (Frame.Run.canonical r) hr
+  · exact eventPoints_le _ _ (events_ok hB root.run hr) pt hpt
+  · have hx : ExitOk B (Frame.run root.running) := run_fle hB root.run hr
     rcases List.mem_cons.mp hpt with rfl | hpt
     · exact exitWorld_le hx hr
     rcases List.mem_singleton.mp hpt with rfl
-    show totalEther (settledWorld (Root.ofEntry f r)).state ≤ B
+    show totalEther (settledWorld root).state ≤ B
     unfold settledWorld Root.settled
     split
     · rename_i heq
-      change Frame.run r >>= settle f = _ at heq
-      cases hex : Frame.run r with
+      change Frame.run root.running >>= settle root.frame = _ at heq
+      cases hex : Frame.run root.running with
       | error => rw [hex] at heq; cases heq
       | ok ex =>
         rw [hex] at hx heq
@@ -1879,8 +1883,8 @@ theorem topPoints_le (hB : B < 2 ^ 256) {b : Nat} {run : TopLevel.Result} (ho : 
     | some root =>
       intro hpt
       have hstart := hroot root hr
-      obtain ⟨running, -, rfl⟩ := Frame.enteredRoot_eq_some hr
-      exact rootPoints_le hB hf hstart pt hpt
+      obtain ⟨running, entered, rfl⟩ := Frame.enteredRoot_eq_some hr
+      exact rootPoints_le hB _ hf hstart pt hpt
     | none =>
       intro hpt
       rcases List.mem_singleton.mp hpt with rfl

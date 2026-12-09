@@ -25,7 +25,7 @@ imports rewritten, and has not been elaborated on this branch since. Its imports
 
 ## The Jaune this branch builds against
 
-The branch pins Jaune at `b81bc70` on Jaune's branch `claude/blanc-uniswap-line-v1` (worktree
+The branch pins Jaune at `4052e0c` on Jaune's branch `claude/blanc-uniswap-line-v1` (worktree
 `~/jaune/.worktrees/v4-jaune-surgery`), which is Blanc `main`'s pin `eadc6fc` plus this goal's changes to
 Jaune. A change to Jaune is made there, pushed, and the pin here moved in the same sitting. So far:
 
@@ -42,6 +42,11 @@ Jaune. A change to Jaune is made there, pushed, and the pin here moved in the sa
   records and the interim result at the end) in place of a bare pair. `Body.Phase`, `Body.Phase.Ran`,
   `PreRoots` and `RequestRoots` are gone; `BlockInProgress` in `Withdrawal.lean` states its two runs as
   `Body.runRecorded … = .ok …` directly.
+- `4052e0c`: `Root` has three fields: the frame, the machine at the first instruction of the called
+  code, and the equation saying that entering the frame from its checkpoint gives that machine. A
+  `Root` can no longer pair a frame with an unrelated run. `Root.outcome` and `Root.run` are computed
+  from the machine. `Root.ofEntry` takes the equation. Blanc's unused `Lp.root`, which built a root
+  from a nested call's entry, is deleted.
 
 Blanc records its Jaune pin in four more places that a gate checks at landing
 (`python3 scripts/report-pin-readers.py` lists them). They still name `eadc6fc` and are brought up

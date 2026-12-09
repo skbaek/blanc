@@ -231,12 +231,6 @@ abbrev Lp.GasFigure : Type := Fork → Bool → (Fin 2 → Nat) → Nat → Nat
 
 /-! ### The run -/
 
-/-- The run of the call, when it enters code. -/
-def Lp.root (f : Frame) : Option Root :=
-  match enter f with
-  | .run r => some (Root.ofEntry f r)
-  | .done _ => none
-
 /-- The world a run returns to, when it settles successfully. -/
 def Lp.returned? (root : Root) : Option World :=
   match root.settled with
