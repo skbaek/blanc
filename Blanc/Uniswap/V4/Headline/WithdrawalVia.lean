@@ -83,7 +83,8 @@ def BehavesInside (books : RuleBooks) (hist : History) (freshAt : Nat)
     (depth : Nat) (outer : CallTried) (a : Address) : Prop :=
   ∀ inner, RequestBy outer a inner →
     UntouchedInside held.t inner.made.attempt ∧
-    CurrenciesBehaveInCall books hist freshAt landing inner held ask depth ∧
+    CurrenciesBehave books hist freshAt landing inner held ask depth
+      (PlainAt inner.made.call.start ask.recipient) ∧
     WithdrawalSlotsApart hist inner.made.call.start held.t a
       (didSoFar landing ++ [allTried execution])
 
@@ -91,11 +92,12 @@ def BehavesInside (books : RuleBooks) (hist : History) (freshAt : Nat)
 
 1. The holder's call succeeds.
 2. Its code made a call to the position manager in which the withdrawal is made
-   (`WithdrawnInCall`). -/
+   (`WithdrawnIn`). -/
 def WithdrawnThrough (books : RuleBooks) (held : Holding) (ask : Ask) (outer : CallTried)
     (a : Address) : Prop :=
   succeeded outer.made.call.result = true ∧
-    ∃ inner, RequestBy outer a inner ∧ WithdrawnInCall books held ask inner.made
+    ∃ inner, RequestBy outer a inner ∧
+      WithdrawnIn books held ask inner.made.call.result inner.made.kept
 
 /-! ## 2. Through `ALMProxy` -/
 
@@ -135,7 +137,7 @@ def AsksAlmProxy (gasFigure : Lp.GasFigure) (held : Holding) (ask : Ask) (depth 
   IsPlainCallTo made almProxy ∧ keccakN made.message.context.code.toList = almProxyCodeHash ∧
     made.message.context.calldata =
       doCallData Posm.addr (requestFor held ask.amount ask.recipient) ∧
-    gasFigure made.message.context.block.fork held.subscribed ask.gas 0 ≤ made.message.gas ∧
+    gasFigure made.message.context.block.fork held.subscribed ask.gas ≤ made.message.gas ∧
     depth + 6 ≤ made.message.context.depthLeft ∧ AskFits held ask
 
 /-- **Uniswap v4: a withdrawal through `ALMProxy` succeeds.** A call of `ALMProxy.doCall` by an
@@ -157,8 +159,9 @@ The statement, part by part, with how each is settled:
 
 **Statement only**: `gasFigure` is a parameter until the walks deliver it. -/
 def v4_withdraws_through_alm_proxy (gasFigure : Lp.GasFigure) : Prop :=
-  ∀ -- The chain so far, and the block at whose end the manager is read fresh.
-    (hist : History) (freshAt : Nat)
+  ∀ -- The chain so far, and the two blocks at whose ends the manager and the position manager
+    -- are read fresh.
+    (hist : History) (freshAt posmFreshAt : Nat)
     -- The position as read where the call starts, what is asked for, and the call depth left to
     -- each paying call.
     (held : Holding) (ask : Ask) (depth : Nat)
@@ -167,7 +170,7 @@ def v4_withdraws_through_alm_proxy (gasFigure : Lp.GasFigure) : Prop :=
     (execution : TopLevel.Execution)
     -- The call to `ALMProxy`, with what the transaction had done before it.
     (c : CallTried),
-    UnderManagerForks hist → ContractsInPlace hist freshAt →
+    UnderManagerForks hist → ContractsInPlace hist freshAt posmFreshAt →
     TriedInNext landing tx admitted execution c →
     AsksAlmProxy gasFigure held ask depth c.made.call →
     HasControllerRole c.made.call.start (sentBy c.made.call) →
@@ -305,7 +308,7 @@ def SafeReady (made : Call) (safe : Address) (signers : List SafeSigner) (reques
 /-- The gas figure for a withdrawal through a Safe: one number per fork for the whole call, from
 whether the position has a subscriber, the gas each paying call is given, and the number of
 signers. -/
-abbrev SafeGasFigure : Type := Fork → Bool → (Fin 2 → Nat) → Nat → Nat
+abbrev SafeGasFigure : Type := Fork → Bool → Lp.PayGas → (signers : Nat) → Nat
 
 /-- **The call asks the Safe to execute the withdrawal request.** Chosen, by the sender.
 
@@ -345,8 +348,9 @@ The statement, part by part, with how each is settled:
 
 **Statement only**: `gasFigure` is a parameter until the walks deliver it. -/
 def v4_withdraws_through_safe (gasFigure : SafeGasFigure) : Prop :=
-  ∀ -- The chain so far, and the block at whose end the manager is read fresh.
-    (hist : History) (freshAt : Nat)
+  ∀ -- The chain so far, and the two blocks at whose ends the manager and the position manager
+    -- are read fresh.
+    (hist : History) (freshAt posmFreshAt : Nat)
     -- The position as read where the call starts, what is asked for, and the call depth left to
     -- each paying call.
     (held : Holding) (ask : Ask) (depth : Nat)
@@ -357,7 +361,7 @@ def v4_withdraws_through_safe (gasFigure : SafeGasFigure) : Prop :=
     (execution : TopLevel.Execution)
     -- The call to the Safe, with what the transaction had done before it.
     (c : CallTried),
-    UnderManagerForks hist → ContractsInPlace hist freshAt →
+    UnderManagerForks hist → ContractsInPlace hist freshAt posmFreshAt →
     TriedInNext landing tx admitted execution c →
     AsksSafe gasFigure safe signers held ask depth c.made.call →
     SafeReady c.made.call safe signers (requestFor held ask.amount ask.recipient) →

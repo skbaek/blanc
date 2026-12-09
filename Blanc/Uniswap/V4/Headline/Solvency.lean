@@ -192,21 +192,24 @@ def managerHashed (hist : History) : List Bytes :=
 /-- **How far apart two storage slots are**: the difference of their numbers. -/
 def slotDistance (a b : Nat) : Nat := max (a - b) (b - a)
 
-/-- **No storage slot collides.** Take what the manager hashed in the history, the listed
-preimages of the slots the conclusion reads, and the manager's four constant preimages. Any two
-different ones have hashes more than 8 slots apart, and every one's hash is at least 8 slots from
-both ends of the `2^256` slots.
+/-- **Storage slots kept apart**, for a contract whose plain slots are `0` to `plain - 1`. Any two
+different preimages have hashes more than 8 slots apart, and every hash is above the plain slots
+and at least 8 slots from the end of the `2^256` slots.
 
-A record in the manager's storage starts at a hash and takes up to 8 consecutive slots from it,
-and the manager's transient constants sit one slot below a hash. So two records share a slot
-exactly when their hashes are 8 or fewer apart: the first part says the records do not overlap,
-which is more than that `keccak256` gives different inputs different hashes. The second part
-keeps every record clear of the manager's seven plain slots, `0` to `6`, and means that no record
-wraps round the end of the slots. -/
+A record in such a contract's storage starts at a hash and takes up to 8 consecutive slots from
+it, and a transient constant sits one slot below a hash. So two records share a slot exactly when
+their hashes are 8 or fewer apart: the first part says the records do not overlap, which is more
+than that `keccak256` gives different inputs different hashes. The second part keeps every record
+clear of the plain slots and means that no record wraps round the end of the slots. -/
+def SlotsApart (plain : Nat) (preimages : List Bytes) : Prop :=
+  (∀ x ∈ preimages, ∀ y ∈ preimages, x ≠ y → 8 < slotDistance (keccakN x) (keccakN y)) ∧
+    ∀ x ∈ preimages, plain + 1 ≤ keccakN x ∧ keccakN x + 8 ≤ 2 ^ 256
+
+/-- **No storage slot of the manager collides.** What the manager hashed in the history, the listed
+preimages of the slots the conclusion reads, and the manager's four constant preimages are kept
+apart (`SlotsApart`), clear of the manager's seven plain slots, `0` to `6`. -/
 def NoSlotCollision (hist : History) (listed : Finset Bytes) : Prop :=
-  let all := managerHashed hist ++ listed.toList ++ constantPres
-  (∀ x ∈ all, ∀ y ∈ all, x ≠ y → 8 < slotDistance (keccakN x) (keccakN y)) ∧
-    ∀ x ∈ all, 8 ≤ keccakN x ∧ keccakN x + 8 ≤ 2 ^ 256
+  SlotsApart plainSlots (managerHashed hist ++ listed.toList ++ constantPres)
 
 /-- **The ether in existence fits in a word**, from block `k` on: in every such block, the ether
 in existence when the block starts, plus the validator withdrawals it pays, is below `2^256`
@@ -223,9 +226,9 @@ withdrawal are proved from. Its token premise fits none of the four kinds a read
 so it is not offered to readers; the by-rules headline is, with rules that are checked against
 the token's code.
 
-In every history under the manager's forks at the end of
-whose block `k` the manager is fresh, at every world observed in a later block `n` at which the
-manager is locked: if the token is honest towards the manager in the blocks after `k` through `n`, then for any holders and
+In every history under the manager's forks at the end of whose block `freshAt` the manager is
+fresh, at every world seen in a later block `later` at which the manager is locked: if the token is
+honest towards the manager in the blocks after `freshAt` through `later`, then for any holders and
 any positions whose storage slots do not collide, the manager is solvent in the token.
 
 No premise is made about any hook, any caller, any other token, the order of anything, or what
@@ -234,7 +237,7 @@ happened inside a call that failed.
 How each premise is accepted:
 
 * `UnderManagerForks hist`: anyone can check it (a block's fork follows from its timestamp).
-* `FreshAtBlockEnd hist k`: anyone can check it (an account proof against the block's header).
+* `FreshAtBlockEnd hist freshAt`: anyone can check it (an account proof against the block's header).
 * `Locked w` says where the conclusion is read; it holds at every block's end and at the start
   of every transaction.
 * `TokenHonest`: none of the four kinds as it stands. It is about how the token's code behaved
@@ -245,17 +248,26 @@ How each premise is accepted:
 
 **Statement only**: see the file header. -/
 def v4_solvent_given_honesty : Prop :=
-  ∀ (hist : History), UnderManagerForks hist → ∀ (c : Token) (k n : Nat) (w : World),
-    FreshAtBlockEnd hist k → k < n → ObservedIn hist n w → Locked w →
-    TokenHonest c hist (k + 1) n →
-    ∀ (holders : Finset Address) (positions : Finset Pos),
-      NoSlotCollision hist (listedPre c.addr holders positions) →
-      Solvent c w holders positions
+  ∀ -- The chain so far.
+    (hist : History),
+    UnderManagerForks hist →
+    ∀ -- The token.
+      (token : Token)
+      -- Two blocks of the history: the one at whose end the manager is read fresh, and a later one.
+      (freshAt later : Nat)
+      -- A world seen in the later block: its end, or the start of a call in it that succeeded.
+      (seen : World),
+      FreshAtBlockEnd hist freshAt → freshAt < later → ObservedIn hist later seen → Locked seen →
+      TokenHonest token hist (freshAt + 1) later →
+      ∀ -- Any holders of claim tokens and any positions.
+        (holders : Finset Address) (positions : Finset Pos),
+        NoSlotCollision hist (listedPre token.addr holders positions) →
+        Solvent token seen holders positions
 
 /-- **Uniswap v4 solvency in native ether** (a headline; promoted by the user on 2026-12-04).
-In every history under the manager's forks at the end of whose block `k` the manager is fresh, at
-every world observed in a later block `n` at which the manager is locked: if the ether in
-existence fits in a word in the blocks after `k`, then for any holders and any positions whose
+In every history under the manager's forks at the end of whose block `freshAt` the manager is
+fresh, at every world seen in a later block `later` at which the manager is locked: if the ether in
+existence fits in a word in the blocks after `freshAt`, then for any holders and any positions whose
 storage slots do not collide, the manager's ether balance covers the holders' claim tokens of
 ether, the accrued protocol fees in ether, and what the positions are owed in ether.
 
@@ -265,7 +277,7 @@ inside a call that failed.
 How each premise is accepted:
 
 * `UnderManagerForks hist`: anyone can check it (a block's fork follows from its timestamp).
-* `FreshAtBlockEnd hist k`: anyone can check it (an account proof against the block's header).
+* `FreshAtBlockEnd hist freshAt`: anyone can check it (an account proof against the block's header).
 * `Locked w` says where the conclusion is read; it holds at every block's end and at the start
   of every transaction.
 * `EtherFitsFrom`: virtually certain (the ether in existence is far below `2^256` wei).
@@ -274,11 +286,18 @@ How each premise is accepted:
 
 **Statement only**: see the file header. -/
 def v4_solvent_ether_headline : Prop :=
-  ∀ (hist : History), UnderManagerForks hist → ∀ (k n : Nat) (w : World),
-    FreshAtBlockEnd hist k → k < n → ObservedIn hist n w → Locked w →
-    EtherFitsFrom hist (k + 1) →
-    ∀ (holders : Finset Address) (positions : Finset Pos),
-      NoSlotCollision hist (listedPre 0 holders positions) →
-      SolventInEther w holders positions
+  ∀ -- The chain so far.
+    (hist : History),
+    UnderManagerForks hist →
+    ∀ -- Two blocks of the history: the one at whose end the manager is read fresh, and a later one.
+      (freshAt later : Nat)
+      -- A world seen in the later block: its end, or the start of a call in it that succeeded.
+      (seen : World),
+      FreshAtBlockEnd hist freshAt → freshAt < later → ObservedIn hist later seen → Locked seen →
+      EtherFitsFrom hist (freshAt + 1) →
+      ∀ -- Any holders of claim tokens and any positions.
+        (holders : Finset Address) (positions : Finset Pos),
+        NoSlotCollision hist (listedPre 0 holders positions) →
+        SolventInEther seen holders positions
 
 end Blanc.V4.Headline

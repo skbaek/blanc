@@ -15,9 +15,10 @@ approved and neither is proved.
   it, shrink it, collect its fees, or re-point it.
 * `v4_no_new_actor_headline`. Take an account that may not act on the position at that block's
   end. If the accounts that may act on it do not let that account in, and the position manager
-  accepts no signature by the owner, then at the end of every later block that account still may
-  not act on it. So the set of accounts the first statement's premise is about grows only by what
-  the owner's side does, or by a permit the owner signed.
+  accepts no signature by the owner, then that account still may not act on it at the end of every
+  later block and where every call of a later block starts. So the set of accounts the first
+  statement's premise is about grows only by what the owner's side does, or by a permit the owner
+  signed.
 
 Together they are the goal's second integrity clause, in the user's words of 2026-11-27: "when I
 did *NOT* make a legitimate liquidity-changing move, my liquidity does not change."
@@ -27,26 +28,47 @@ did *NOT* make a legitimate liquidity-changing move, my liquidity does not chang
 As the withdrawal statement is, for a reader who stands at the end of a block. Each premise's
 comment says how such a reader settles it: **read**, **conduct**, or **virtually certain**.
 
-The moments are the ends of blocks. A world inside a block is not spoken of: the withdrawal
-statement's own step from a block's end to the start of a transaction is for its proof.
+## Where each conclusion is read
+
+* **The second statement is read wherever a call of a later block starts**, and at later blocks'
+  ends (`SeenAfter`). The conduct premises of the first statement and of the withdrawal statement
+  ask something of each call to the position manager by an account that may act on the position
+  *where that call starts*. So this is the form that lets a reader set aside the calls of an
+  account that was never let in.
+* **The first statement is read at later blocks' ends only.** Inside a call by an account that may
+  act on the position, the position can differ from the reading and be put back before the call
+  returns (a decrease and an increase in one request); the conduct premise speaks of the call as a
+  whole.
+
+## What the second statement does not need
+
+It is about who may act on a position, which only the position manager's storage says. So it asks
+nothing of the manager: the position manager is read fresh, and the hash premise lists the
+position manager's words alone.
 
 ## What is not here
 
 * **The first clause**, "a move does what it asks", for moves that add liquidity (a minting, an
-  increase). A decrease is covered by the withdrawal statement. An addition is paid for through a
-  contract that is not in the tree (Permit2), and what the mover is charged is read from the
-  manager's answer to the position manager; neither has vocabulary yet. Not drafted.
+  increase). A decrease is covered by the withdrawal statement. Not drafted. The goal keeps the
+  payment for an addition (the position manager's settling code and Permit2) out of this clause
+  (goal section 2), so nothing about Permit2 is needed to state it: it would say that the move
+  changes the position's liquidity by exactly the amount asked, and that the pool charges the
+  position manager for it within the maxima the move named. Whether to draft it is open
+  (`Headline/README.md`).
 * **Operators as a set.** The second statement is about one account at a time, because the hash
-  premise lists the storage words it reads and an operator's word depends on the account.
+  premise lists the storage words it reads and an operator's word depends on the account. A reader
+  cannot read that word for every account, so it does not by itself give "only these accounts may
+  act"; how to state that is to be settled when the statement's derivation is written.
 
-## Owed by the proof, and a risk
+## Why the position manager is read fresh
 
 That a position's pool and range are never rewritten needs the pool's key, once filed under the
 first 25 bytes of its id, to stay as filed. The position manager rewrites a filed key only while
-its tick spacing reads zero. That a position that exists has a filed key with a tick spacing that
-is not zero follows from how the position manager mints, from its storage as deployed. If the
-proof needs that storage read at a block's end (an account proof at block 21,689,089, already
-verified), a premise like the manager's `FreshAtBlockEnd` joins part 2 of both statements.
+its tick spacing reads zero, and a position that exists has a filed key whose tick spacing is not
+zero because of how the position manager mints, from its storage as deployed. In a history that
+starts from other storage, a stranger's mint can overwrite the key. So both statements take the
+position manager fresh at a block's end, no later than the reading (an account proof at block
+21,689,089, verified).
 -/
 
 namespace Blanc.V4.Headline
@@ -71,7 +93,8 @@ def AtBlockEnd (hist : History) (n : Nat) (w : World) : Prop :=
 def SamePosition (t : U256) (before after : World) : Prop :=
   Lp.owner after t = Lp.owner before t ∧ Lp.position after t = Lp.position before t ∧
     Lp.liquidity after t = Lp.liquidity before t ∧
-    (∀ i, positionLast after (Lp.position after t) i = positionLast before (Lp.position before t) i) ∧
+    (∀ side : Side, positionLast after (Lp.position after t) side.idx =
+      positionLast before (Lp.position before t) side.idx) ∧
     Lp.hasSubscriber after t = Lp.hasSubscriber before t ∧
     Lp.subscriber after t = Lp.subscriber before t
 
@@ -80,6 +103,12 @@ def SamePosition (t : U256) (before after : World) : Prop :=
 /-- **At the end of block `readAt` the position exists, in world `w`.** How it is settled: read. -/
 def ExistsAtBlockEnd (hist : History) (readAt : Nat) (t : U256) (w : World) : Prop :=
   AtBlockEnd hist readAt w ∧ Lp.owner w t ≠ 0
+
+/-- **The position manager is in place by the end of block `readAt`**: it is fresh at the end of
+block `posmFreshAt`, which is no later than `readAt`. How it is settled: read, once, by an account
+proof at the end of the block the position manager was deployed in (done for block 21,689,089). -/
+def PosmInPlaceBy (hist : History) (posmFreshAt readAt : Nat) : Prop :=
+  PosmFreshAtBlockEnd hist posmFreshAt ∧ posmFreshAt ≤ readAt
 
 /-! ## 3. The conduct asked, and what is virtually certain -/
 
@@ -127,7 +156,8 @@ The statement, part by part, with how a reader standing at the end of a block se
 1. `UnderManagerForks`: every block of the history ran under one of the forks the manager has run
    under since it was deployed. Read, for the blocks so far; for those to come it bounds how far
    ahead the statement speaks.
-2. `ContractsInPlace`: the two contracts are in place. Read.
+2. `ContractsInPlaceBy`: the two contracts are in place by the end of block `readAt`: each is read
+   fresh at a block no later than it. Read.
 3. `ExistsAtBlockEnd`: at the end of block `readAt` the position exists. Read.
 4. `UntouchedAfter`: afterwards no account that may act on it touches it, and none calls from the
    zero address. Conduct, and virtually certain.
@@ -145,18 +175,18 @@ statement (`v4_fees_owed_headline`) says by how much. Here they are counted from
 def v4_position_untouched_headline : Prop :=
   ∀ -- The chain so far, with whatever blocks come after the reading.
     (hist : History)
-    -- Two blocks of it: the one at whose end the manager is read fresh, and the one at whose end
-    -- the owner reads the position.
-    (freshAt readAt : Nat)
+    -- Three blocks of it: the two at whose ends the manager and the position manager are read
+    -- fresh, and the one at whose end the owner reads the position.
+    (freshAt posmFreshAt readAt : Nat)
     -- The position, and the world it is read in.
     (t : U256) (read : World),
-    UnderManagerForks hist → ContractsInPlace hist freshAt →
+    UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt →
     ExistsAtBlockEnd hist readAt t read →
     UntouchedAfter hist readAt t →
     PositionSlotsApart hist read t (Lp.owner read t) →
     -- A later block, and the world at its end.
-    ∀ (later : Nat) (then_ : World), readAt ≤ later → AtBlockEnd hist later then_ →
-      SamePosition t read then_
+    ∀ (later : Nat) (atEnd : World), readAt ≤ later → AtBlockEnd hist later atEnd →
+      SamePosition t read atEnd
 
 /-! ## 5. Nobody new may act on a position -/
 
@@ -201,38 +231,52 @@ def NotLetInAfter (hist : History) (readAt : Nat) (t : U256) (owner a : Address)
     (∀ blk ∈ hist.runs.drop (readAt + 1), NoSignatureAccepted owner (blockDid blk)) ∧
     ∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)
 
+/-- **A world seen after block `readAt`**: the end of block `readAt` or of a later block; or the
+world in which a call made in a later block starts, wherever the call is nested and whether or not
+it succeeded. The second is where the conduct premises ask who may act on a position. -/
+inductive SeenAfter (hist : History) (readAt : Nat) : World → Prop
+  /-- The end of block `later`, which is `readAt` or after it. -/
+  | blockEnd (later : Nat) (notBefore : readAt ≤ later) (inHist : later < hist.runs.length) :
+      SeenAfter hist readAt (stateWorld hist.runs[later].post.state)
+  /-- Where a call starts, among what block `later`, which is after `readAt`, did. -/
+  | callStart (later : Nat) (isLater : readAt < later) (inHist : later < hist.runs.length)
+      (made : Call) (inside : List Item) (after : World)
+      (inBlock : Item.call made inside after ∈ everywhere (blockDid hist.runs[later])) :
+      SeenAfter hist readAt made.start
+
 /-- **Uniswap v4: nobody new may act on a position unless its owner's side lets them.** Take an
 account that may not act on a position at the end of a block. If no account that may act on the
 position lets it in or hands the position on, and the position manager accepts no signature by the
-owner, then at the end of every later block that account still may not act on the position.
+owner, then that account still may not act on the position at the end of every later block, and
+where every call of a later block starts.
 
 The statement, part by part, with how a reader standing at the end of a block settles each:
 
 1. `UnderManagerForks`. Read, as above.
-2. `ContractsInPlace`. Read.
+2. `PosmInPlaceBy`: the position manager is in place by the end of block `readAt`. Read. Nothing
+   is asked of the manager.
 3. `ExistsAtBlockEnd`: at the end of block `readAt` the position exists. Read.
 4. At that block's end, `a` may not act on it. Read: `a` is not its owner, not the address approved
    for it, and not an operator of its owner (`ownerOf`, `getApproved`, `isApprovedForAll`).
 5. `NotLetInAfter`: afterwards `a` is not let in. Conduct, and virtually certain.
-6. `PositionSlotsApart`: the hash premise. Virtually certain.
-7. Then at the end of every later block `a` may not act on the position.
+6. `PosmSlotsApart`: the hash premise, for the position manager's storage alone. Virtually certain.
+7. Then in every world seen afterwards (`SeenAfter`), `a` may not act on the position.
 
 **Statement only.** -/
 def v4_no_new_actor_headline : Prop :=
   ∀ -- The chain so far, with whatever blocks come after the reading.
     (hist : History)
-    -- Two blocks of it: the one at whose end the manager is read fresh, and the one at whose end
-    -- the owner reads the position.
-    (freshAt readAt : Nat)
+    -- Two blocks of it: the one at whose end the position manager is read fresh, and the one at
+    -- whose end the owner reads the position.
+    (posmFreshAt readAt : Nat)
     -- The position, the world it is read in, and an account.
     (t : U256) (read : World) (a : Address),
-    UnderManagerForks hist → ContractsInPlace hist freshAt →
+    UnderManagerForks hist → PosmInPlaceBy hist posmFreshAt readAt →
     ExistsAtBlockEnd hist readAt t read → ¬ Lp.ApprovedOrOwner read a t →
     NotLetInAfter hist readAt t (Lp.owner read t) a →
-    PositionSlotsApart hist read t a →
-    -- A later block, and the world at its end.
-    ∀ (later : Nat) (then_ : World), readAt ≤ later → AtBlockEnd hist later then_ →
-      ¬ Lp.ApprovedOrOwner then_ a t
+    PosmSlotsApart hist read t a [] →
+    -- A world seen afterwards: a later block's end, or where a call of a later block starts.
+    ∀ seen : World, SeenAfter hist readAt seen → ¬ Lp.ApprovedOrOwner seen a t
 
 end Blanc.V4.Headline
 

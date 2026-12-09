@@ -2,11 +2,10 @@ import Blanc.Uniswap.V4.Withdrawal
 import Blanc.Uniswap.V4.Headline.SolvencyByRules
 
 /-!
-# Uniswap v4 withdrawal by a liquidity provider: restated (a draft for the user's review)
+# Uniswap v4 withdrawal by a liquidity provider (a draft for the user's review)
 
-The statement this restates is the withdrawal draft `Blanc.V4.v4_withdraws_tx`
-(`Blanc/Uniswap/V4/Withdrawal.lean`), which was never frozen and is not proved. Nothing here is
-frozen, and the statement in section 7 is a **statement only**.
+`v4_withdraws_headline`, in section 11, is a **statement only**: it is not proved, and nothing here
+is frozen. `Headline/README.md` says where it stands and what changed last.
 
 ## What it says
 
@@ -26,8 +25,8 @@ position. Below, "position" is that token and "token" is a currency of the pool.
 ## How it is laid out (the situated-reasoner test)
 
 The statement is laid out for a reader who stands at the end of a block and asks what will happen
-to a withdrawal sent now (Plans `reports/situated-reasoner-test-20261206.md`, which replaces
-principle 14). Each premise's comment says how such a reader settles it:
+to a withdrawal sent now (Plans `reports/situated-reasoner-test-20261206.md`). Each premise's
+comment says how such a reader settles it:
 
 * **read**: from the chain as it stands, at a past block's end;
 * **chosen**: fixed by the provider's own choice of inputs;
@@ -36,159 +35,72 @@ principle 14). Each premise's comment says how such a reader settles it:
 * **the token**: how a currency's code behaves, to be settled by a theorem about that token;
 * **virtually certain**, with the argument.
 
-## How the statement is cut into units (2026-12-07)
+## How the statement is cut into units
 
-The statement has eight parts, and every definition it reaches in this file has at most nine
+The statement has nine parts, and every definition it reaches in this file has at most nine
 parts, each a unit with a one-sentence meaning (the public statement form of
 `goals/curve-3pool-flagship-v1.md` §2a in Plans). The units follow who settles them:
 
-* `ReadAtBlockEnds`: what is read (the contracts in place, the position as held, its pool);
+* `ReadAtBlockEnds`: what is read (the two contracts fresh, the position as held, its pool);
 * `Sends`: what the provider chooses and sends (the ask, the transaction, its gas);
-* `LeftAloneThroughout`: the conduct asked, before the withdrawal and inside it;
-* `CurrenciesBehave`: per currency, `TokenBehaves` or `EtherBehaves` (the ether in existence,
-  and `RecipientTakesEther`);
-* `WithdrawalSlotsApart`: the hash premise;
+* `LeftAloneThroughout`, `NoCallFromZeroThroughout`: the conduct asked, before the withdrawal and
+  inside it;
+* `CurrenciesBehave`: per currency, `TokenBehaves` or `EtherBehaves`;
+* `SlotsApartAsRead`: the hash premise;
 * `Withdrawn`: the outcome.
 
 `Holding` is what the owner reads of the position and `Ask` what the provider chooses. Each
-unit's comment numbers its parts and says how each is settled. The regrouping changes no content,
-with one exception that can only strengthen it: the run of the transaction's top-level call is
-named by `IsRun`, and the statement speaks of every such run.
+unit's comment numbers its parts and says how each is settled.
 
-## The ether payment, for a recipient without code (2026-12-07, user's decision)
+## What the definitions here are shared with
 
-The payment of ether to the recipient was the one premise a reader at a block's end could not
-settle. For a recipient that is a plain account it is now settled by a read and conduct
-(`PlainRecipient`): at the end of the block read it has no code and has sent a transaction; it is
-not a precompile; and no delegation signed by it is included before the withdrawal. The proof
-owes that such an account still has no code when the payment reaches it, and that a payment to an
-account without code succeeds. A recipient with code stays covered as before, by a premise about
-that code (`EtherPaysOut`), as the second case of `RecipientTakesEther`.
+A withdrawal can also be made by a call inside a transaction (`Headline/WithdrawalCall.lean`).
+What is asked of a currency, of the conduct inside the call, and what "the withdrawal is made"
+says are the same for both, so each is defined once, here, over three things a statement supplies:
+the call with what the transaction did before it (`CallTried`), the call depth left to each
+payment, and how the statement says the recipient of ether is a plain account. This statement
+supplies the transaction's own call (`ownCall`), the depth a transaction always leaves
+(`payDepth`), and a recipient read at a block's end (`PlainRecipient`). A theorem about a token
+(`Headline/TokenTheorems.lean`) concludes `TokenBehaves` for any call, and so serves both.
 
-`TokenBehaves` is now about one rule book, a recipient and a gas, so that a token's
-theorem can conclude it as it stands (`Headline/TokenTheorems.lean`); which rule book
-serves which side is said in `CurrenciesBehave`.
+## Choices to judge
 
-## What is asked inside the transaction is read from what it tried (2026-12-10)
-
-Two defects found while the integrity statements were drafted, both fixed here on the user's word
-of the same day.
-
-* **The premises about the transaction were read from what it kept.** `rootDid` lists what a
-  call's code did only when the call succeeded. For a token that reverts on the manager's
-  `transfer` the withdrawal fails, nothing is listed, every premise about the transaction held
-  with nothing to be about, and the conclusion was false. The premises now read what the
-  transaction tried (`attempt`): what the two contracts' code did, kept or not. Nothing new is
-  asked of a token: `TokenPaysOut` already said each `transfer` succeeds. The token's rules inside
-  the transaction are now asked call by call (`KeepsRules`, part 3).
-* **A caller at the zero address was not covered.** The position manager lets it act on any
-  position with no approved address. `NoCallFromZeroThroughout` is the new premise.
-
-## Names, types and the shape of the conclusion (2026-12-09, user's decisions)
-
-* **The conclusion is one existential**: there is an execution of the transaction's call such
-  that, if the premises about it hold, the withdrawal is made. Before, it said "there is a
-  run" and "for every run"; the two agree, since a transaction's call has one execution.
-* **Each argument of the statement has a comment** saying what it stands for.
-* **The arguments have names that say what they are**: `freshAt` and `readAt` for the two blocks
-  (were `k`, `m`), `held` and `ask` (were `P`, `A`), `landing` for the block in progress (was `h`),
-  `admitted` (was `adm`), `execution` (was `root`), `books` (was `R`), `gasFigure` (was `G`). The
-  units use the same names.
-* **Two types are named for what they are**: `RuleBooks`, a rule book for each of the pool's two
-  currencies (was a function from `Fin 2`), and `BlockInProgress` (was `Ahead`).
-
-## The call depth is no longer chosen (2026-12-09, user's decision)
-
-`Ask` had a field for the call depth the provider undertakes to give each paying call, and `Sends`
-asked that it fit in a transaction's 1024 levels. That came from the call form, where a
-withdrawal could be made at any depth. A transaction always leaves a paying call 1019 levels or
-more, so the field decided nothing. It is gone; what is asked of a token or a recipient is asked
-on condition of that fixed depth (`payDepth`).
-
-## What changed when the derivation was written out (2026-12-07)
-
-Writing the reasoner's derivation line by line (Plans
-`reports/v4-withdrawal-situated-test-20261207.md`) showed three places where the statement still
-read the world at the moment, or asked of a token what only a proof about the two contracts could
-show. All three are fixed here:
-
-* **What is asked of a token's payment is conditional on the call being the manager's
-  `transfer(recipient, amount)`** (`TransferAnswers`), and likewise for ether
-  (`EtherPaymentAnswers`). Before, it was asked of every call a take made to the currency,
-  whatever its calldata, with the amount read from the calldata's second word. That is true of
-  the calls the manager makes, but a theorem about a token cannot know what the manager sends, so
-  it could not deliver the premise.
-* **Which currency is on each side is taken from the pool as read** (`currencyOf P.pool i`), in
-  what is asked of the payments and in the conclusion's "paid as owed". Before, both read the
-  position's currency in the world where the transaction starts, which the reader cannot see. The
-  amounts owed are still computed where the removal starts.
-* The premise is asked of every such payment among the calls the two contracts made, not only
-  those inside a take. In a withdrawal there are no others, and a token's theorem gives it for
-  all alike.
-
-## What changed for the test (2026-12-07)
-
-The previous version (`179092033`) asked, in the world where the transaction starts, that the
-sender may act on the token, that the token holds liquidity, that the amount is within it, that a
-subscriber is callable, and that what is owed is below `2^127`. A reader cannot see that world,
-and the step from what they can read to it was argued in comments only. Now:
-
-* **The owner's side is read at a past block's end** (`HeldAtBlockEnd`), as the position's pool
-  already was, and **one conduct premise** (`LeftAlone`) covers the blocks from there to the
-  withdrawal: no call to the position manager by an account that may act on the position changes
-  its owner, lowers its liquidity, or gives or takes its subscriber. That nobody else can do those
-  things is owed by the proof. An account that gains approval in between, through the owner or
-  through a permit the owner signed, is an account that may act on the position from then on, so
-  its calls are covered.
-* **The sender is the position's owner.** A sender who is only approved can lose that approval to
-  a permit the owner signed earlier and anyone carries; covering it takes a further premise (the
-  sender's approval is not changed), which is left for later.
+* **Both contracts are read fresh, at or before the block the position is read at.** A history may
+  start from any state, and a creation clears the storage of the account it lands on. So a position
+  read at an address before its contract exists says nothing about the position after: the manager
+  and the position manager are each read as their creation leaves them (`FreshAtBlockEnd`,
+  `PosmFreshAtBlockEnd`), at blocks no later than `readAt`. The position manager's freshness also
+  gives what its own code keeps true from there: a position flagged as subscribed has a subscriber,
+  and a pool key once filed is not rewritten.
+* **The sender is the position's owner** (accepted by the user, 2026-12-07). A sender who is only
+  approved can lose that approval to a permit the owner signed earlier and anyone carries; covering
+  it takes a further conduct premise.
 * **A position with a subscriber is covered by a bundled request**: `multicall` of `unsubscribe`
   and the removal call, in one transaction. The subscriber is told of its removal with a fixed
-  allowance of gas and its failure is ignored, so nothing is asked of its code; the premises on
-  the subscriber's code and its notice are gone. Because that code runs before the removal:
-  * the recipient is paid what the position is owed **where the removal starts** (the start of
-    the position manager's one call of the manager's `modifyLiquidity`), not where the
-    transaction starts;
-  * the conduct premise also covers what outside code does inside the transaction;
-  * the bound on the manager's holding of each token is stated where the removal starts.
-* **The request is written from the pool's key** (`requestFor`), not read at the moment.
-* **The `2^127` limit is no longer a premise on what is owed.** It is replaced by bounds on how
-  much of each currency there is; that what is owed is then below the limit is owed by the proof,
-  from the solvency headlines.
-
-## What changed in the version before (`179092033`), in that version's names
-
-* **The transaction form is the headline, and the call form is gone.** The call form's moments
-  were worlds observed in the history: a block's end, or the start of a call that succeeded. A
-  provider's own withdrawal is sent in a world that is observed only through that withdrawal, so
-  for it the premise contained "the withdrawal succeeded". Those moments also leave out the world
-  where a transaction in a block in progress starts, so the call form was not the step the
-  transaction form needs; the proof chooses its own call-level step. A withdrawal sent by a
-  contract (a Safe, a vault) is not covered; a form for calls made by the provider's own code
-  could be added later.
-* **The token's pool is read at a past block's end** (`InPoolAtBlockEnd`), and the hook and
-  currency premises are about that pool's key (`currencyOf K`), so they are settled before the
-  moment. That a token's pool never changes afterwards is owed by the proof.
-* **What is asked of outside code is split by who answers it**: the tokens' payments, the ether
-  payments to the recipient, and the subscriber's notice (`PaymentsAnswer`, `NoticeAnswered`).
-* **A parsing error is fixed.** The previous versions read `∃ root, Lp.root f = some root ∧ P → Q`
-  (and `∃ prep f root, … ∧ f.topLevelExecution? = some root ∧ P → Q`), which Lean parses as
-  `∃ root, (Lp.root f = some root ∧ P) → Q`: any other `root` makes it true, so those versions
-  were trivially true. The statement now reads
-  `(f.topLevelExecution?).isSome ∧ ∀ root, f.topLevelExecution? = some root → P → Q`.
-* Kept from the previous version: the position manager's code at a block's end
-  (`PosmPlacedAtBlockEnd`); the rules as the token premise (`ObeysRules`, `RulesOver`); the
-  slot-distance hash premise for both contracts; the run read as the calls the two contracts made
-  (`ownCalls`); the seven conjuncts of the conclusion; Uniswap's names for the token's owner
-  (`Lp.owner`, `Lp.ApprovedOrOwner`).
-
-## What is kept from `Withdrawal.lean`
-
-The position manager's vocabulary and the request (`Lp.position`, `Lp.owed`, `Lp.withdrawal`, ...,
-read from storage at the moment, with no points); the block in progress and the transaction's
-preparation (`BlockInProgress`, `Lp.Prepares`, `Frame.topLevelExecution?`); the gas figure `gasFigure`, a parameter until
-the walk of the position manager delivers it. -/
+  allowance of gas and its failure is ignored, so nothing is asked of its code. Because that code
+  runs before the removal, the recipient is paid what the position is owed **where the removal
+  starts**, the conduct premise covers what outside code does inside the transaction, and the bound
+  on the manager's holding of each token is stated where the removal starts.
+* **A recipient of ether that is a plain account is settled by a read and conduct**
+  (`PlainRecipient`; the user's decision, 2026-12-07): at the end of the block read it has no code
+  and has sent a transaction, it is not a precompile, and no delegation signed by it is included
+  before the withdrawal. A recipient with code is covered by a premise about that code
+  (`EtherPaysOut`). A recipient that has never sent a transaction is covered by neither.
+* **What is asked inside the transaction is read from what it tried** (`attempt`), kept or not. A
+  withdrawal that fails keeps nothing, so a premise read from what was kept would hold of it with
+  nothing to be about.
+* **What is asked of a token's payment is conditional** on the call being the manager's
+  `transfer(recipient, amount)` (`TransferAnswers`), and likewise for ether, so that a theorem
+  about the token's code alone can deliver it.
+* **The `2^127` limit is not a premise on what is owed.** It is replaced by bounds on how much of
+  each currency there is; that what is owed is then below the limit is owed by the proof, from the
+  solvency headlines.
+* **The conclusion is one existential** (the user's decision, 2026-12-09): there is an execution
+  of the transaction's call such that, if the premises about it hold, the withdrawal is made.
+* **The block in progress has a valid gas limit** (`BlockInProgress.gasLimit_lt`), as every block
+  of a history has by the validation of its header. Jaune's facts about a transaction's execution
+  are stated for such blocks.
+-/
 
 namespace Blanc.V4.Headline
 
@@ -204,6 +116,9 @@ structure BlockInProgress (hist : History) where
   block : BlockContext
   /-- It is under one of the manager's forks. -/
   fork_mem : block.fork ∈ managerForks
+  /-- Its gas limit is below `2^63`, the most the validation of a block's header allows (Jaune's
+  `gasLimitMaximum`). -/
+  gasLimit_lt : block.gasLimit < 2 ^ 63
   /-- What the system calls the block makes before its transactions recorded. -/
   pre : Body.RecordedResult
   /-- They ran from the state the history ends in. -/
@@ -223,13 +138,18 @@ def BlockInProgress.state {hist : History}
 def BlockInProgress.world {hist : History}
     (landing : BlockInProgress hist) : World := stateWorld landing.state
 
+/-- **What a block in progress has done so far**: the top-level calls of its pre-execution calls
+and its earlier transactions, in order. -/
+def didSoFar {hist : History} (landing : BlockInProgress hist) : List Item :=
+  (landing.pre.executions ++ landing.txs.executions).map rootDid
+
 /-! ## 1. The token rules
 
 The seven rules, each as its own definition, and their form over any stretch of execution
 (`RulesOver`) are the approved by-rules statement's own: see section 3 of
 `Headline/SolvencyByRules.lean`. A block is one such stretch (`RulesInBlock`). -/
 
-/-! ## 2. The calls the two contracts made -/
+/-! ## 2. The withdrawal's call, and the calls the two contracts made in it -/
 
 /-- A call, with what its callee's code did and the world its caller resumed in. -/
 structure CallMade where
@@ -254,15 +174,38 @@ noncomputable def ownCalls : List Item → List Item
     .call made inside after ::
       ((if Lp.Ours made.message.context then ownCalls inside else []) ++ ownCalls rest)
 
-/-- **What the transaction's call tried**: everything its code did, with what the manager's and
-the position manager's code did listed whether or not it was kept. What outside code did inside a
-call is listed when that call succeeded.
+/-- **A call tried in a transaction, with what had been done before it.** -/
+structure CallTried where
+  /-- What code had done in the transaction when the call was made, in order, as far as it stood
+  then: everything the frames still running had done, and, of each call that had returned, what
+  it did if it succeeded and nothing if it failed. Empty for the transaction's own call. -/
+  before : List Item
+  /-- The call, with everything its callee's code tried, kept or not, and the world its caller
+  resumed in. -/
+  made : CallMade
 
-A withdrawal that fails keeps nothing, so `rootDid` lists nothing inside it. What is asked of
-outside code inside the transaction is asked of the calls listed here, so it is asked also of a
-withdrawal that would fail: a token that refuses the payment breaks `TokenPaysOut`. What the
-withdrawal did, in the conclusion, is still read from `rootDid`. -/
-noncomputable def attempt (execution : TopLevel.Execution) : Item := rootTried Lp.Ours execution
+/-- **What a call tried**, as the withdrawal's premises read it: what the manager's and the
+position manager's code did inside it, kept or not; what outside code did inside a call, when that
+call succeeded.
+
+A withdrawal that fails keeps nothing. What is asked of outside code inside a withdrawal is asked
+of the calls listed here, so it is asked also of a withdrawal that would fail: a token that refuses
+the payment breaks `TokenPaysOut`. -/
+noncomputable def CallMade.attempt (c : CallMade) : Item :=
+  .call c.call (keeping Lp.Ours c.inside) c.after
+
+/-- **The transaction's own call**: its top-level call, with everything its code tried, kept or
+not. Nothing was done before it in the transaction. -/
+def ownCall (execution : TopLevel.Execution) : CallTried where
+  before := []
+  made :=
+    { call := ⟨none, execution.frame.message, true, execution.running.state.world, execution.settled⟩
+      inside := tried execution.run
+      after := settledWorld execution }
+
+/-- **What the transaction's call tried** (`CallMade.attempt` of its own call). What the
+withdrawal did, in the conclusion, is read from `rootDid`, which lists what was kept. -/
+noncomputable def attempt (execution : TopLevel.Execution) : Item := (ownCall execution).made.attempt
 
 /-- **A call the position manager made to the manager**, selecting `sel`. -/
 def ByPosmToManager (sel : Nat) (made : Call) : Prop :=
@@ -284,16 +227,17 @@ open Classical in
 noncomputable def removalsIn (run : Item) : List CallMade :=
   (callsAmong (ownCalls [run])).filter fun c => decide (ByPosmToManager selModifyLiquidity c.call)
 
-/-! ## 3. The outcome -/
+/-! ## 3. The payments -/
 
-/-- **Currency `i` of pool `K`**: `currency0` on side 0, `currency1` on side 1. -/
-def currencyOf (K : PoolKey) (i : Fin 2) : Address :=
-  if i = 0 then K.currency0 else K.currency1
+/-- **The currency of pool `K` on a side**: `currency0` or `currency1`. -/
+def currencyOf (K : PoolKey) : Side → Address
+  | .token0 => K.currency0
+  | .token1 => K.currency1
 
-/-- A position's currency on side `i` is that of its pool. -/
-theorem currency_eq_currencyOf (w : World) (t : U256) (i : Fin 2) :
-    Lp.currency w t i = currencyOf (Lp.poolKey w t) i :=
-  rfl
+/-- A position's currency on a side is that of its pool. -/
+theorem currency_eq_currencyOf (w : World) (t : U256) (side : Side) :
+    Lp.currency w t side.idx = currencyOf (Lp.poolKey w t) side := by
+  cases side <;> rfl
 
 /-- **A payment of `x` wei to `r`**: the manager's call to `r` carrying the value, which
 succeeded. -/
@@ -319,16 +263,17 @@ structure RuleBooks where
   /-- For currency 1, when it is a token. -/
   forCurrency1 : RuleBook
 
-/-- The rule book for side `i`. -/
-def RuleBooks.forSide (books : RuleBooks) (i : Fin 2) : RuleBook :=
-  if i = 0 then books.forCurrency0 else books.forCurrency1
+/-- The rule book for a side. -/
+def RuleBooks.forSide (books : RuleBooks) : Side → RuleBook
+  | .token0 => books.forCurrency0
+  | .token1 => books.forCurrency1
 
-/-- **The payment on side `i`** of a position of pool `K`: of what the position is owed there at
+/-- **The payment on a side** of a position of pool `K`: of what the position is owed there at
 world `w`, in the pool's currency on that side. -/
 def Pays (books : RuleBooks) (K : PoolKey) (w : World) (t : U256) (x : Nat) (r : Address)
-    (i : Fin 2) (c : CallMade) : Prop :=
-  if currencyOf K i = 0 then PaysEther c r (Lp.owed w t x i)
-  else PaysToken (books.forSide i) c r (Lp.owed w t x i)
+    (side : Side) (c : CallMade) : Prop :=
+  if currencyOf K side = 0 then PaysEther c r (Lp.owed w t x side.idx)
+  else PaysToken (books.forSide side) c r (Lp.owed w t x side.idx)
 
 /-! ## 4. What is asked of outside code
 
@@ -342,45 +287,44 @@ def ReturnsWithin (c : CallMade) (gas : Nat) (out : Bytes) (w' : World) : Prop :
       c.call.message.gas ≤ gl + gas) ∧
     ∀ a cur, delta w' a cur = delta c.call.start a cur
 
-/-- **The call depth a payment is given**: where the manager pays, at least 1019 of a
+/-- **The call depth a transaction leaves a payment**: where the manager pays, at least 1019 of a
 transaction's 1024 call levels are left. The position manager, the manager's `unlock`, the
 callback and the manager's `take` use four, and the bundle one more. That a paying call has this
 much is for the proof; what is asked of a token or a recipient is asked on condition of it. -/
 def payDepth : Nat := 1019
 
 /-- **A token's `transfer` to `r` answers as asked** (on condition): if the call is the manager's
-`transfer(r, amount)` to the token, is given at least `gas` gas and the depth a payment is given,
-and finds the manager holding at least the amount, then it returns within `gas`, the manager's
-books untouched, with a reply the manager accepts, and the recipient is credited exactly the
-amount across it. -/
-def TransferAnswers (B : RuleBook) (r : Address) (gas : Nat) (c : CallMade) : Prop :=
+`transfer(r, amount)` to the token, is given at least `gas` gas and `depth` call levels, and finds
+the manager holding at least the amount, then it returns within `gas`, the manager's books
+untouched, with a reply the manager accepts, and the recipient is credited exactly the amount
+across it. -/
+def TransferAnswers (B : RuleBook) (r : Address) (gas depth : Nat) (c : CallMade) : Prop :=
   ∀ amount, IsManagerCall (.transfer B.token.addr r amount) c.call →
-    gas ≤ c.call.message.gas → payDepth ≤ c.call.message.context.depthLeft →
+    gas ≤ c.call.message.gas → depth ≤ c.call.message.context.depthLeft →
     amount.toNat ≤ B.token.balance c.call.start manager →
     ∃ out w', ReturnsWithin c gas out w' ∧ Lp.Accepted out ∧
       B.token.balance w' r = B.token.balance c.call.start r + amount.toNat
 
 /-- **A payment of ether to `r` answers as asked** (on condition): if the call is the manager's
-plain payment of ether to `r`, is given at least `gas` gas and the depth a payment is given, and
-is not static, then it returns within `gas`, the manager's books untouched. -/
-def EtherPaymentAnswers (r : Address) (gas : Nat) (c : CallMade) : Prop :=
+plain payment of ether to `r`, is given at least `gas` gas and `depth` call levels, and is not
+static, then it returns within `gas`, the manager's books untouched. -/
+def EtherPaymentAnswers (r : Address) (gas depth : Nat) (c : CallMade) : Prop :=
   ∀ amount, IsManagerCall (.payEther r amount) c.call →
-    gas ≤ c.call.message.gas → payDepth ≤ c.call.message.context.depthLeft →
+    gas ≤ c.call.message.gas → depth ≤ c.call.message.context.depthLeft →
     c.call.message.context.isStatic = false →
     ∃ out w', ReturnsWithin c gas out w'
 
-/-- **The token pays out in the run**: every `transfer` to the recipient among the calls the two
-contracts made answers as asked (`TransferAnswers`). Nothing is asked of any other call. The
-statement reads the calls from what the transaction tried (`attempt`), so a `transfer` that
-reverts breaks this. -/
-def TokenPaysOut (B : RuleBook) (r : Address) (gas : Nat) (run : Item) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), TransferAnswers B r gas c
+/-- **The token pays out in what a call tried**: every `transfer` to the recipient among the
+calls the two contracts made answers as asked (`TransferAnswers`). Nothing is asked of any other
+call. The calls are read from what was tried, so a `transfer` that reverts breaks this. -/
+def TokenPaysOut (B : RuleBook) (r : Address) (gas depth : Nat) (run : Item) : Prop :=
+  ∀ c ∈ callsAmong (ownCalls [run]), TransferAnswers B r gas depth c
 
-/-- **The recipient takes ether in the run**: every payment of ether to the recipient among the
-calls the two contracts made answers as asked (`EtherPaymentAnswers`). Nothing is asked of any
-other call. The statement reads the calls from what the transaction tried (`attempt`). -/
-def EtherPaysOut (r : Address) (gas : Nat) (run : Item) : Prop :=
-  ∀ c ∈ callsAmong (ownCalls [run]), EtherPaymentAnswers r gas c
+/-- **The recipient's code takes ether in what a call tried**: every payment of ether to the
+recipient among the calls the two contracts made answers as asked (`EtherPaymentAnswers`). Nothing
+is asked of any other call. -/
+def EtherPaysOut (r : Address) (gas depth : Nat) (run : Item) : Prop :=
+  ∀ c ∈ callsAmong (ownCalls [run]), EtherPaymentAnswers r gas depth c
 
 /-! ## 5. The hash premise of a withdrawal -/
 
@@ -396,44 +340,73 @@ theorem managerHashed_eq (hist : History) :
     managerHashed hist = hist.runs.flatMap fun r => hashedBy manager (blockDid r) :=
   rfl
 
-/-- **Storage slots kept apart**, for an account with `plain` plain slots: any two different
-preimages hash more than 8 slots apart, and every hash is clear of the plain slots and at least 8
-slots from the end of the slot space. -/
-def SlotsApart (plain : Nat) (preimages : List Bytes) : Prop :=
-  (∀ x ∈ preimages, ∀ y ∈ preimages, x ≠ y → 8 < slotDistance (keccakN x) (keccakN y)) ∧
-    ∀ x ∈ preimages, plain + 1 ≤ keccakN x ∧ keccakN x + 8 ≤ 2 ^ 256
-
-/-- **The hash premise of a withdrawal**: for the manager and for the position manager, what it
-hashed in the history and in `run`, the words the withdrawal reads in it, and its constants are
-kept apart. -/
-def WithdrawalSlotsApart (hist : History) (w : World) (t : U256) (a : Address) (run : List Item) :
-    Prop :=
+/-- **The manager's storage slots for a position are kept apart**: what the manager hashed in the
+history and in `run`, the storage words that hold position `t` of world `w` in the manager (its
+liquidity and fee snapshots, and what its pool's two currencies record), and the manager's
+constants (`SlotsApart`, in `Headline/Solvency.lean`). -/
+def ManagerSlotsApart (hist : History) (w : World) (t : U256) (run : List Item) : Prop :=
   let position := Lp.position w t
   let managerWords := (listedPre (Lp.currency w t 0) ∅ {position} ∪
     listedPre (Lp.currency w t 1) ∅ {position}).toList
   SlotsApart plainSlots
-      ((hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++ hashedBy manager run ++
-        managerWords ++ constantPres) ∧
-    SlotsApart Posm.plainSlots
-      ((hist.runs.flatMap fun r => hashedBy Posm.addr (blockDid r)) ++ hashedBy Posm.addr run ++
-        Posm.listedPre w t a ++ [asciiBytes "LockedBy"])
+    ((hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++ hashedBy manager run ++
+      managerWords ++ constantPres)
+
+/-- **The position manager's storage slots for a position are kept apart**: what the position
+manager hashed in the history and in `run`, the storage words that hold position `t` in world `w`
+(its owner, its approved address, its subscriber, its record, its pool's key, and the operator
+word of its owner for account `a`), and the position manager's lock constant. -/
+def PosmSlotsApart (hist : History) (w : World) (t : U256) (a : Address) (run : List Item) : Prop :=
+  SlotsApart Posm.plainSlots
+    ((hist.runs.flatMap fun r => hashedBy Posm.addr (blockDid r)) ++ hashedBy Posm.addr run ++
+      Posm.listedPre w t a ++ [asciiBytes "LockedBy"])
+
+/-- **The hash premise of a withdrawal**: for the manager and for the position manager, what it
+hashed in the history and in `run`, the storage words that hold position `t` in world `w` (with
+the operator word of account `a`), and its constants are kept apart. -/
+def WithdrawalSlotsApart (hist : History) (w : World) (t : U256) (a : Address) (run : List Item) :
+    Prop :=
+  ManagerSlotsApart hist w t run ∧ PosmSlotsApart hist w t a run
 
 /-! ## 6. What is read at past blocks' ends -/
 
-/-- **The position manager is in place at the end of block `j`**: its code there is the certified
-runtime. An account proof of it against the block's state root shows it (its code hash). -/
-def PosmPlacedAtBlockEnd (hist : History) (j : Nat) : Prop :=
-  ∃ inHist : j < hist.runs.length, hist.runs[j].post.state.getCode Posm.addr = Posm.code
+/-- **The position manager as its creation leaves it**: its code is the certified runtime, and
+every storage slot other than the three its constructor writes (its name, its symbol, and the
+number of the next position) is zero. So no position exists, nobody is approved, no pool key is
+filed, and nothing is subscribed. -/
+def FreshPosm (s : State) : Prop :=
+  s.getCode Posm.addr = Posm.code ∧
+    ∀ slot : U256, slot.toNat = Posm.nameSlot ∨ slot.toNat = Posm.symbolSlot ∨
+      slot.toNat = Posm.nextTokenIdSlot ∨ (s.getStorage Posm.addr).get slot = 0
+
+/-- **At the end of block `j` the position manager is fresh.** An account proof against the
+block's state root shows it: the code hash is the certified runtime's, and the storage root is
+that of the constructor's three words alone. -/
+def PosmFreshAtBlockEnd (hist : History) (j : Nat) : Prop :=
+  ∃ inHist : j < hist.runs.length, FreshPosm hist.runs[j].post.state
 
 /-- **The two contracts are in place.** How it is settled: read, once each, by an account proof at
-a block's end (done for blocks 21,688,329 and 21,689,089; Plans
-`evidence/blanc-uniswap-line-v1/account-proof-20261203/`).
+the end of the block the contract was deployed in (done for blocks 21,688,329 and 21,689,089;
+Plans `evidence/blanc-uniswap-line-v1/account-proof-20261203/`).
 
 1. At the end of block `freshAt` the manager is fresh: its code is the certified runtime and every
    storage slot but its owner's is zero.
-2. At the end of some block the position manager's code is the certified runtime. -/
-def ContractsInPlace (hist : History) (freshAt : Nat) : Prop :=
-  FreshAtBlockEnd hist freshAt ∧ ∃ j, PosmPlacedAtBlockEnd hist j
+2. At the end of block `posmFreshAt` the position manager is fresh: its code is the certified
+   runtime and every storage slot but its constructor's three is zero. -/
+def ContractsInPlace (hist : History) (freshAt posmFreshAt : Nat) : Prop :=
+  FreshAtBlockEnd hist freshAt ∧ PosmFreshAtBlockEnd hist posmFreshAt
+
+/-- **The two contracts are in place by the end of block `readAt`**, so what is read of them there
+is read of the contracts themselves. How it is settled: read.
+
+1. The two contracts are in place.
+2. The manager is fresh no later than block `readAt`.
+3. So is the position manager.
+
+Without parts 2 and 3 a position could be read from storage that sits at an address before its
+contract is created there; the creation clears that storage. -/
+def ContractsInPlaceBy (hist : History) (freshAt posmFreshAt readAt : Nat) : Prop :=
+  ContractsInPlace hist freshAt posmFreshAt ∧ freshAt ≤ readAt ∧ posmFreshAt ≤ readAt
 
 /-- **What the owner reads of a position.** -/
 structure Holding where
@@ -450,7 +423,8 @@ structure Holding where
 
 /-- **In world `w` the position is held as `held` says**: it exists, and its owner, pool, liquidity
 and subscriber flag are `held`'s (`ownerOf(t)`, `getPoolAndPositionInfo(t)`,
-`getPositionLiquidity(t)`, `subscriber(t)`). -/
+`getPositionLiquidity(t)`; the flag is the low byte of the position's info, which
+`getPoolAndPositionInfo(t)` returns with the pool). -/
 def HeldAs (w : World) (held : Holding) : Prop :=
   held.owner ≠ 0 ∧ Lp.owner w held.t = held.owner ∧ Lp.poolKey w held.t = held.pool ∧
     Lp.liquidity w held.t = held.liquidity ∧ Lp.hasSubscriber w held.t = held.subscribed
@@ -465,23 +439,18 @@ def HeldAtBlockEnd (hist : History) (readAt : Nat) (held : Holding) : Prop :=
 its address are clear; a hook with one can refuse a removal), and neither of its currencies is
 one of the two contracts. -/
 def PoolCovered (K : PoolKey) : Prop :=
-  Lp.NoRemovalHook K ∧ ∀ i, currencyOf K i ≠ manager ∧ currencyOf K i ≠ Posm.addr
+  Lp.NoRemovalHook K ∧ ∀ side, currencyOf K side ≠ manager ∧ currencyOf K side ≠ Posm.addr
 
 /-- **What is read at past blocks' ends.** How each part is settled: read.
 
-1. At the end of block `freshAt` the manager is fresh: its code is the certified runtime and every
-   storage slot but its owner's is zero. Read once, by an account proof at the end of the block
-   it was deployed in; done for block 21,688,329 (Plans
-   `evidence/blanc-uniswap-line-v1/account-proof-20261203/`).
-2. At the end of some block the position manager's code is the certified runtime. Read once, by
-   an account proof of its code hash; done for block 21,689,089 (same evidence).
-3. At the end of block `readAt`, the latest block the provider has seen, the position is held as
+1. The two contracts are in place by the end of block `readAt`: each is read fresh, once, at the
+   end of the block it was deployed in, and neither of those blocks is later than `readAt`.
+2. At the end of block `readAt`, the latest block the provider has seen, the position is held as
    `held` says.
-4. It holds liquidity.
-5. Its pool is one the statement covers. -/
-def ReadAtBlockEnds (hist : History) (freshAt readAt : Nat) (held : Holding) : Prop :=
-  FreshAtBlockEnd hist freshAt ∧ (∃ j, PosmPlacedAtBlockEnd hist j) ∧
-    HeldAtBlockEnd hist readAt held ∧
+3. It holds liquidity.
+4. Its pool is one the statement covers. -/
+def ReadAtBlockEnds (hist : History) (freshAt posmFreshAt readAt : Nat) (held : Holding) : Prop :=
+  ContractsInPlaceBy hist freshAt posmFreshAt readAt ∧ HeldAtBlockEnd hist readAt held ∧
     0 < held.liquidity ∧ PoolCovered held.pool
 
 /-! ## 7. The request and the transaction -/
@@ -492,8 +461,8 @@ structure Ask where
   amount : Nat
   /-- Who is paid. -/
   recipient : Address
-  /-- The gas the provider undertakes to give the paying call on each side. -/
-  gas : Fin 2 → Nat
+  /-- The gas the provider undertakes to give the paying call for each of the pool's currencies. -/
+  gas : Lp.PayGas
 
 /-- **The removal call** for a position of pool `K`, an amount and a recipient: `modifyLiquidities`
 with a decrease of `x` (minima zero) and a take of the pool's pair to `r`, with the largest
@@ -542,8 +511,8 @@ def AdmittedNext {hist : History} (landing : BlockInProgress hist) (tx : Jaune.T
 position with a subscriber, which includes the subscriber's allowance, or for one without. -/
 def CoversGas (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress hist)
     (tx : Jaune.Transaction)
-    (admitted : Transaction.Admitted) (subscribed : Bool) (g : Fin 2 → Nat) : Prop :=
-  gasFigure landing.block.fork subscribed g 0 ≤
+    (admitted : Transaction.Admitted) (subscribed : Bool) (gas : Lp.PayGas) : Prop :=
+  gasFigure landing.block.fork subscribed gas ≤
     (allocateEvmGas landing.block.rules tx.gasLimit admitted.intrinsicGas).executionGas
 
 /-- **The owner sends the withdrawal as the block's next transaction.** How each part is settled:
@@ -597,17 +566,18 @@ def LeftAlone (t : U256) (items : List Item) : Prop :=
     Lp.RunsPosm made.message.context → Lp.ApprovedOrOwner made.start (sentBy made) t →
     Keeps t made.start after
 
+/-- **Inside what a call tried, nobody who may act on position `t` touches it**: in whatever
+outside code called by the two contracts does (the subscriber being told of its removal, a token,
+the recipient). -/
+def LeftAloneInside (t : U256) (run : Item) : Prop :=
+  ∀ c ∈ callsAmong (ownCalls [run]), ¬ Lp.Ours c.call.message.context → LeftAlone t c.inside
+
 /-- **No call reaches the position manager from the zero address**, in what code did. The position
 manager's own check lets a caller at the zero address act on any position with no approved
 address, because "no approved address" is stored as zero. -/
 def NoCallFromZero (items : List Item) : Prop :=
   ∀ made inside after, Item.call made inside after ∈ everywhere items →
     Lp.RunsPosm made.message.context → sentBy made ≠ 0
-
-/-- **What a block in progress has done so far**: the top-level calls of its pre-execution calls
-and its earlier transactions, in order. -/
-def didSoFar {hist : History} (landing : BlockInProgress hist) : List Item :=
-  (landing.pre.executions ++ landing.txs.executions).map rootDid
 
 /-- **Nobody who may act on position `t` touches it, from the reading to the withdrawal and
 inside it.** How it is settled: conduct, of the owner, the accounts the owner approved, and any
@@ -616,15 +586,12 @@ no permit makes it true alone, by sending nothing else that touches the position
 
 1. In every block after `readAt`.
 2. In the withdrawal's own block, before it.
-3. Inside the withdrawal, in whatever outside code called by the two contracts does (the
-   subscriber being told of its removal, a token, the recipient). -/
+3. Inside the withdrawal, in whatever outside code called by the two contracts does. -/
 def LeftAloneThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (execution : TopLevel.Execution) (t : U256) :
     Prop :=
   (∀ blk ∈ hist.runs.drop (readAt + 1), LeftAlone t (blockDid blk)) ∧
-    LeftAlone t (didSoFar landing) ∧
-    ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
-      LeftAlone t c.inside
+    LeftAlone t (didSoFar landing) ∧ LeftAloneInside t (attempt execution)
 
 /-- **No call reaches the position manager from the zero address, from the reading to the
 withdrawal and inside it.** How it is settled: virtually certain. Nobody holds a key for the zero
@@ -639,49 +606,56 @@ def NoCallFromZeroThroughout (hist : History) (readAt : Nat) (landing : BlockInP
 
 /-! ## 9. What is asked of the pool's currencies -/
 
-/-- **A token keeps the seven rules up to and through the withdrawal.**
+/-- **A token keeps the seven rules up to a call of the block's next transaction.**
 
 1. Over the history: none of the manager's allowances is set at the end of block `freshAt`, and
    every later block keeps rules 2 to 7.
 2. Over what the block in progress has done so far.
-3. In the withdrawal: over each call the two contracts make to outside code in what it tried, from
-   the world the call starts in to the world its caller resumes in.
-
-Part 3 is call by call, not over the whole transaction, because a transaction that fails is undone
-as a whole: the balances go back, which no rule about a token's code speaks of. -/
-def KeepsRules (B : RuleBook) (hist : History) (freshAt : Nat) (landing : BlockInProgress hist)
-    (execution : TopLevel.Execution) : Prop :=
+3. Over what the transaction did before the call, up to the world the call starts in. For the
+   transaction's own call that is its preparation alone (the fee and the nonce), which touches no
+   token's storage. -/
+def KeepsRulesToCall (B : RuleBook) (hist : History) (freshAt : Nat)
+    (landing : BlockInProgress hist) (c : CallTried) : Prop :=
   ObeysRules B hist freshAt (hist.runs.length - 1) ∧
     RulesOver B (stateWorld hist.now.state) (didSoFar landing) landing.world ∧
-    ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
-      RulesOver B c.call.start [.call c.call c.inside c.after] c.after
+    RulesOver B landing.world c.before c.made.call.start
+
+/-- **A token keeps rules 2 to 7 inside what a call tried**: over each call the two contracts make
+to outside code in it, from the world that call starts in to the world its caller resumes in.
+
+It is asked call by call, not over the whole call, because a call that fails is undone as a whole:
+the balances go back, which no rule about a token's code speaks of. -/
+def KeepsRulesInside (B : RuleBook) (run : Item) : Prop :=
+  ∀ c ∈ callsAmong (ownCalls [run]), ¬ Lp.Ours c.call.message.context →
+    RulesOver B c.call.start [.call c.call c.inside c.after] c.after
 
 /-- **Where the removal starts, the manager holds less than `2^127` base units of the token.**
 `2^127` is the limit of the manager's signed 128-bit amounts: a removal owed more than that
 reverts. The manager owes no more than it holds, by the solvency headlines, so below the limit
 nothing owed reaches it; the proof shows this. -/
-def BelowLimit (B : RuleBook) (execution : TopLevel.Execution) : Prop :=
-  ∀ c ∈ removalsIn (attempt execution), B.token.balance c.call.start manager < 2 ^ 127
+def BelowLimit (B : RuleBook) (run : Item) : Prop :=
+  ∀ c ∈ removalsIn run, B.token.balance c.call.start manager < 2 ^ 127
 
-/-- **A token behaves**, for a recipient and the gas allowed its payment. How it is
-settled: the token, by a theorem about its bytecode: outright for a token whose code no one can
-change or stop (WETH); for USDC, given what its controller does (keeps the installed code, does
-not pause the token or blacklist the manager or the recipient, keeps the supply below `2^127`). A
-token that takes a fee on transfer fails part 3 and is outside the statement.
+/-- **A token behaves**, for a withdrawal's call, a recipient, the gas allowed its payment and the
+call depth left to it. How it is settled: the token, by a theorem about its bytecode: outright for
+a token whose code no one can change or stop (WETH); for USDC, given what its controller does
+(keeps the installed code, does not pause the token or blacklist the manager or the recipient,
+keeps the supply below `2^127`). A token that takes a fee on transfer fails part 4 and is outside
+the statement.
 
-1. It keeps the seven rules up to and through the withdrawal.
-2. Where the removal starts, the manager holds less than `2^127` of it.
-3. It pays out: given the gas, and the manager holding enough, each `transfer` the
+1. It keeps the seven rules up to the call.
+2. It keeps rules 2 to 7 inside what the call tried.
+3. Where the removal starts, the manager holds less than `2^127` of it.
+4. It pays out: given the gas and the depth, and the manager holding enough, each `transfer` the
    manager sends it for the recipient succeeds with a reply the manager accepts, credits the
    recipient exactly the amount, and leaves the manager's books as it found them.
 
-All three are about the token's code alone: none mentions the position, the pool's state, or what
+All four are about the token's code alone: none mentions the position, the pool's state, or what
 the two contracts do. -/
 def TokenBehaves (B : RuleBook) (hist : History) (freshAt : Nat) (landing : BlockInProgress hist)
-    (execution : TopLevel.Execution)
-    (r : Address) (gas : Nat) : Prop :=
-  KeepsRules B hist freshAt landing execution ∧ BelowLimit B execution ∧
-    TokenPaysOut B r gas (attempt execution)
+    (c : CallTried) (r : Address) (gas depth : Nat) : Prop :=
+  KeepsRulesToCall B hist freshAt landing c ∧ KeepsRulesInside B c.made.attempt ∧
+    BelowLimit B c.made.attempt ∧ TokenPaysOut B r gas depth c.made.attempt
 
 /-- **The ether in existence fits in the manager's numbers.** How it is settled: virtually
 certain; about `2^87` wei exist.
@@ -724,31 +698,45 @@ def PlainRecipient (hist : History) (readAt : Nat) (landing : BlockInProgress hi
     (∀ blk ∈ hist.runs.drop (readAt + 1), NoDelegationBy r blk.body.transactions) ∧
     NoDelegationBy r landing.earlier
 
-/-- **The recipient takes ether** on side `i`: it is a plain account and stays one
-(`PlainRecipient`: read and conduct, nothing asked of any code); or it has code, and that code
-takes each payment of ether the manager sends it, given the gas of the ask
-(`EtherPaysOut`: to be settled by a theorem about that code). -/
-def RecipientTakesEther (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
-    (execution : TopLevel.Execution) (ask : Ask)
-    (i : Fin 2) : Prop :=
-  PlainRecipient hist readAt landing ask.recipient ∨
-    EtherPaysOut ask.recipient (ask.gas i) (attempt execution)
+/-- **Ether behaves**, for a withdrawal's call, a recipient, the gas allowed its payment and the
+call depth left to it.
 
-/-- **Ether, as the currency on side `i`, behaves**: the ether in existence fits (virtually
-certain), and the recipient takes ether (read and conduct for a plain account). -/
-def EtherBehaves (hist : History) (freshAt readAt : Nat) (landing : BlockInProgress hist)
-    (execution : TopLevel.Execution) (ask : Ask)
-    (i : Fin 2) : Prop :=
-  EtherFits hist freshAt landing ∧ RecipientTakesEther hist readAt landing execution ask i
+1. The ether in existence fits in the manager's numbers. Virtually certain.
+2. The recipient takes ether: it is a plain account, as the statement that uses this says it
+   (`plainRecipient`: nothing is then asked of any code); or it has code, and that code takes each
+   payment of ether the manager sends it, given the gas and the depth (`EtherPaysOut`: to be
+   settled by a theorem about that code). -/
+def EtherBehaves (hist : History) (freshAt : Nat) (landing : BlockInProgress hist)
+    (c : CallTried) (r : Address) (gas depth : Nat) (plainRecipient : Prop) : Prop :=
+  EtherFits hist freshAt landing ∧ (plainRecipient ∨ EtherPaysOut r gas depth c.made.attempt)
 
-/-- **Each currency of the pool behaves**: ether as ether (`EtherBehaves`); a token as a token,
-under the rule book given for its side (`TokenBehaves`). -/
-def CurrenciesBehave (books : RuleBooks) (hist : History) (freshAt readAt : Nat)
-    (landing : BlockInProgress hist)
-    (execution : TopLevel.Execution) (held : Holding) (ask : Ask) : Prop :=
-  ∀ i, if currencyOf held.pool i = 0 then EtherBehaves hist freshAt readAt landing execution ask i
-    else (books.forSide i).token.addr = currencyOf held.pool i ∧
-      TokenBehaves (books.forSide i) hist freshAt landing execution ask.recipient (ask.gas i)
+/-- **Each currency of the pool behaves**, for a withdrawal's call: ether as ether
+(`EtherBehaves`); a token as a token, under the rule book given for its side (`TokenBehaves`).
+
+`depth` is the call depth left to each payment, and `plainRecipient` how the statement that uses
+this says the recipient of ether is a plain account: read at a block's end (`PlainRecipient`) for
+a withdrawal sent as a transaction. -/
+def CurrenciesBehave (books : RuleBooks) (hist : History) (freshAt : Nat)
+    (landing : BlockInProgress hist) (c : CallTried) (held : Holding) (ask : Ask) (depth : Nat)
+    (plainRecipient : Prop) : Prop :=
+  ∀ side, if currencyOf held.pool side = 0 then
+      EtherBehaves hist freshAt landing c ask.recipient (ask.gas.forSide side) depth plainRecipient
+    else (books.forSide side).token.addr = currencyOf held.pool side ∧
+      TokenBehaves (books.forSide side) hist freshAt landing c ask.recipient (ask.gas.forSide side)
+        depth
+
+/-- **The hash premise of the withdrawal, for the position as read.** For each of the two
+contracts: what it hashed in the history, in the block so far and in what the withdrawal tried,
+the storage words that hold the position at the end of block `readAt`, and its constants are more
+than 8 slots apart, clear of its plain slots, and clear of the top of the slot space
+(`WithdrawalSlotsApart`). How it is settled: virtually certain. Taking Keccak-256 as random, with
+even `2^60` hashes the chance is below `2^-132`; making it happen on purpose is a near-collision,
+about `2^126` hash computations. -/
+def SlotsApartAsRead (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
+    (execution : TopLevel.Execution) (held : Holding) : Prop :=
+  ∀ inHist : readAt < hist.runs.length,
+    WithdrawalSlotsApart hist (stateWorld hist.runs[readAt].post.state) held.t held.owner
+      (didSoFar landing ++ [attempt execution])
 
 /-! ## 10. The outcome -/
 
@@ -760,49 +748,60 @@ def Ran {hist : History} (landing : BlockInProgress hist) (tx : Jaune.Transactio
       landing.earlier.length = .ok (run, bout) ∧
       run.messageResult.execution? = some execution
 
-/-- **The call returns successfully to world `w'`, with both contracts at rest**: the manager is
-locked again, and no request of the position manager is in progress. -/
-def ReturnsTo (execution : TopLevel.Execution) (w' : World) : Prop :=
-  Lp.returned? execution = some w' ∧ Locked w' ∧ Lp.NoRequest w'
+/-- **A call's result is a success in world `w'`, with both contracts at rest there**: the manager
+is locked again, and no request of the position manager is in progress. -/
+def ReturnsTo (result : Except Fault Frame.Result) (w' : World) : Prop :=
+  (∃ out gl sg sub tr, result = .ok (.success out gl sg w' sub tr)) ∧ Locked w' ∧ Lp.NoRequest w'
 
 /-- **The recipient is paid exactly what the position is owed for the amount at world `w`**, once
 on each side on which something is owed, side 0 first, in the currencies of the pool as read: in
 ether by a call carrying the value; in a token by a `transfer` that succeeded with a reply the
-manager accepts and across which the recipient's balance rose by exactly the amount. -/
-def PaidAsOwedAt (books : RuleBooks) (held : Holding) (ask : Ask) (w : World)
-    (execution : TopLevel.Execution) : Prop :=
+manager accepts and across which the recipient's balance rose by exactly the amount. `kept` is the
+withdrawal's call with what it did, as far as it was kept. -/
+def PaidAsOwedAt (books : RuleBooks) (held : Holding) (ask : Ask) (w : World) (kept : Item) : Prop :=
   List.Forall₂ (Pays books held.pool w held.t ask.amount ask.recipient)
     (Lp.owedSides w held.t ask.amount)
-    (paymentsIn (rootDid execution))
+    (paymentsIn kept)
 
 /-- **The fees owed to the position count afresh from the removal**: it left the position's fee
 snapshot at the growth inside its range on each side. -/
 def FeesCountAfresh (removal : CallMade) (t : U256) : Prop :=
   let p := Lp.position removal.call.start t
-  ∀ i, positionLast removal.after p i = feeGrowthInsideAt removal.after p.key i p.lo p.hi
+  ∀ side : Side,
+    positionLast removal.after p side.idx = feeGrowthInsideAt removal.after p.key side.idx p.lo p.hi
+
+/-- **The withdrawal is made in a call**, given the call's result and the call with what it did,
+as far as it was kept (`kept`).
+
+1. The call returns successfully, with both contracts at rest.
+2. The position manager called the manager's `modifyLiquidity` exactly once in it: the removal. The
+   world that call starts in is where the removal starts.
+3. The recipient is paid exactly what the position is owed for the amount where the removal
+   starts.
+4. If liquidity remains, the fees owed to the position count afresh from the removal (those
+   before were paid in 3).
+5. When the call returns, the position's liquidity is lower by exactly the amount than where the
+   removal starts.
+6. And it has no subscriber. -/
+def WithdrawnIn (books : RuleBooks) (held : Holding) (ask : Ask)
+    (result : Except Fault Frame.Result) (kept : Item) : Prop :=
+  ∃ w' removal, ReturnsTo result w' ∧ removalsIn kept = [removal] ∧
+    PaidAsOwedAt books held ask removal.call.start kept ∧
+    (ask.amount < Lp.liquidity removal.call.start held.t → FeesCountAfresh removal held.t) ∧
+    Lp.liquidity w' held.t = Lp.liquidity removal.call.start held.t - ask.amount ∧
+    Lp.hasSubscriber w' held.t = false
 
 /-- **The withdrawal is made.**
 
 1. The transaction runs, and `execution` is its top-level call's run.
-2. The call returns successfully, with both contracts at rest.
-3. The position manager called the manager's `modifyLiquidity` exactly once: the removal. The
-   world that call starts in is where the removal starts.
-4. The recipient is paid exactly what the position is owed for the amount where the removal
-   starts.
-5. If liquidity remains, the fees owed to the position count afresh from the removal (those
-   before were paid in 4).
-6. When the call returns, the position's liquidity is lower by exactly the amount than where the
-   removal starts.
-7. And it has no subscriber. -/
+2. The withdrawal is made in that call (`WithdrawnIn`), read from what the call did and kept
+   (`rootDid`): it returns successfully with both contracts at rest; the recipient is paid exactly
+   what the position is owed where the removal starts; the position's liquidity is lower by
+   exactly the amount; the fees owed count afresh; and it has no subscriber. -/
 def Withdrawn (books : RuleBooks) (held : Holding) (ask : Ask) {hist : History}
     (landing : BlockInProgress hist)
     (tx : Jaune.Transaction) (execution : TopLevel.Execution) : Prop :=
-  Ran landing tx execution ∧ ∃ w' removal, ReturnsTo execution w' ∧
-    removalsIn (rootDid execution) = [removal] ∧
-    PaidAsOwedAt books held ask removal.call.start execution ∧
-    (ask.amount < Lp.liquidity removal.call.start held.t → FeesCountAfresh removal held.t) ∧
-    Lp.liquidity w' held.t = Lp.liquidity removal.call.start held.t - ask.amount ∧
-    Lp.hasSubscriber w' held.t = false
+  Ran landing tx execution ∧ WithdrawnIn books held ask execution.settled (rootDid execution)
 
 /-! ## 11. The statement -/
 
@@ -824,7 +823,8 @@ The statement, part by part, with how a reader standing at the end of a block se
    run under since it was deployed (Cancun, Prague, Osaka, BPO1, BPO2). Read, for the blocks so
    far; for the blocks still to come it bounds when the withdrawal lands: before the next fork
    not on the list activates, and forks are announced months ahead.
-2. `ReadAtBlockEnds`: what is read. Read.
+2. `ReadAtBlockEnds`: what is read: the two contracts fresh, each at a block no later than the
+   reading, and the position at the end of block `readAt`. Read.
 3. `Sends`: the owner sends the withdrawal as the next transaction of a block in progress `landing`.
    Chosen; that it is included is conduct, of the provider and of whoever builds the block.
 4. Then there is an `execution` of the transaction's top-level call (`IsRun`): everything that
@@ -833,19 +833,17 @@ The statement, part by part, with how a reader standing at the end of a block se
 5. `LeftAloneThroughout`: nobody who may act on the position touches it. Conduct.
 6. `NoCallFromZeroThroughout`: no call reaches the position manager from the zero address.
    Virtually certain.
-7. `CurrenciesBehave`: each currency of the pool behaves. The token, for a token; for ether,
-   virtually certain and, for a recipient that is a plain account, read and conduct.
-8. `WithdrawalSlotsApart`: for each of the two contracts, what it hashed in the history, in the
-   block so far and in the transaction, the storage words the withdrawal reads, and its constants
-   are more than 8 slots apart, clear of its plain slots, and clear of the top of the slot space.
-   Virtually certain: taking Keccak-256 as random, with even `2^60` hashes the chance is below
-   `2^-132`; making it happen on purpose is a near-collision, about `2^126` hash computations.
+7. `CurrenciesBehave`: each currency of the pool behaves, in the transaction's own call
+   (`ownCall`), at the call depth a transaction leaves a payment (`payDepth`). The token, for a
+   token; for ether, virtually certain and, for a recipient that is a plain account as read at the
+   block's end (`PlainRecipient`), read and conduct.
+8. `SlotsApartAsRead`: the hash premise, for the position as read. Virtually certain.
 9. `Withdrawn`: the withdrawal is made.
 
-So it succeeds unless: a call reaches the position manager from the zero address; an account that may act on the position touches it first or inside the
-withdrawal; a token breaks the rules, does not pay out, or exists in such quantity that the
-manager holds `2^127` of it; the recipient of ether has code that refuses it, or delegates to
-code before the withdrawal lands; the transaction
+So it succeeds unless: a call reaches the position manager from the zero address; an account that
+may act on the position touches it first or inside the withdrawal; a token breaks the rules, does
+not pay out, or exists in such quantity that the manager holds `2^127` of it; the recipient of
+ether has code that refuses it, or delegates to code before the withdrawal lands; the transaction
 carries less gas than the figure `gasFigure`; two hashes land within 8 slots of each other; or the
 chain has moved to a fork not on the list.
 
@@ -861,16 +859,16 @@ gas figure. -/
 def v4_withdraws_headline (gasFigure : Lp.GasFigure) : Prop :=
   ∀ -- The chain so far, with whatever blocks come before the one the withdrawal lands in.
     (hist : History)
-    -- Two blocks of it: the one at whose end the manager is read fresh, and the one at whose end
-    -- the provider reads the position (the latest she has seen).
-    (freshAt readAt : Nat)
+    -- Three blocks of it: the two at whose ends the manager and the position manager are read
+    -- fresh, and the one at whose end the provider reads the position (the latest she has seen).
+    (freshAt posmFreshAt readAt : Nat)
     -- What she read of the position there, and what she asks for.
     (held : Holding) (ask : Ask)
     -- The block the withdrawal lands in, as far as it has run when the withdrawal's turn comes.
     (landing : BlockInProgress hist)
     -- Her transaction, and what the block's admission of it records (its sender, its gas).
     (tx : Jaune.Transaction) (admitted : Transaction.Admitted),
-    UnderManagerForks hist → ReadAtBlockEnds hist freshAt readAt held →
+    UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
     Sends gasFigure landing tx admitted held ask →
     -- The execution of the transaction's call: everything it did, from start to finish.
     ∃ execution, IsRun landing tx admitted execution ∧
@@ -878,9 +876,9 @@ def v4_withdraws_headline (gasFigure : Lp.GasFigure) : Prop :=
       ∀ books : RuleBooks,
         LeftAloneThroughout hist readAt landing execution held.t →
         NoCallFromZeroThroughout hist readAt landing execution →
-        CurrenciesBehave books hist freshAt readAt landing execution held ask →
-        WithdrawalSlotsApart hist landing.world held.t held.owner
-          (didSoFar landing ++ [attempt execution]) →
+        CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
+          (PlainRecipient hist readAt landing ask.recipient) →
+        SlotsApartAsRead hist readAt landing execution held →
         Withdrawn books held ask landing tx execution
 
 end Blanc.V4.Headline
@@ -889,4 +887,3 @@ end Blanc.V4.Headline
 
 #assert_surface_clean Blanc.V4.Headline.v4_withdraws_headline
 #assurance_surface Blanc.V4.Headline.v4_withdraws_headline
-

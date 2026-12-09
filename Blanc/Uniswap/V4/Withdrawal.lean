@@ -69,6 +69,15 @@ def Posm.poolKeysBase : Nat := 10
 /-- The position manager's plain slots, `0` to `10` (`nextTokenId` is slot 8). -/
 def Posm.plainSlots : Nat := 11
 
+/-- The slot of the position manager's `name` (the ERC-721 name, "Uniswap v4 Positions NFT"). -/
+def Posm.nameSlot : Nat := 0
+
+/-- The slot of its `symbol` ("UNI-V4-POSM"). -/
+def Posm.symbolSlot : Nat := 1
+
+/-- The slot of `nextTokenId`: the number the next position minted gets. -/
+def Posm.nextTokenIdSlot : Nat := 8
+
 /-- The preimage of a token-keyed mapping entry at `base`. -/
 def Posm.tokenPre (t : U256) (base : Nat) : Bytes := mapPre (wordOf t.toNat) base
 
@@ -154,8 +163,8 @@ def Lp.owed (w : World) (t : U256) (x : Nat) (i : Fin 2) : Nat :=
   Blanc.CL.principalDown i x p.lo p.hi (sqrtPrice w p.key) (tick w p.key) + Lp.feesOwed w t i
 
 /-- The sides on which something is owed, in the order the position manager takes them. -/
-def Lp.owedSides (w : World) (t : U256) (x : Nat) : List (Fin 2) :=
-  ([0, 1] : List (Fin 2)).filter fun i => 0 < Lp.owed w t x i
+def Lp.owedSides (w : World) (t : U256) (x : Nat) : List Side :=
+  ([.token0, .token1] : List Side).filter fun side => 0 < Lp.owed w t x side.idx
 
 /-- The token has a subscriber (the record's flag). -/
 def Lp.hasSubscriber (w : World) (t : U256) : Bool := bits (Posm.info w t) 0 8 ≠ 0
@@ -225,9 +234,21 @@ structure Lp.Eligible (w : World) (t : U256) (a : Address) (x : Nat) (r : Addres
   cur : ∀ i, Lp.currency w t i ≠ manager ∧ Lp.currency w t i ≠ Posm.addr
   fits : ∀ i, Lp.owed w t x i < 2 ^ 127
 
+/-- **The gas given to the paying call for each of a pool's two currencies.** -/
+structure Lp.PayGas where
+  /-- For the payment in currency 0. -/
+  forCurrency0 : Nat
+  /-- For the payment in currency 1. -/
+  forCurrency1 : Nat
+
+/-- The gas given to the paying call on a side. -/
+def Lp.PayGas.forSide (gas : Lp.PayGas) : Side → Nat
+  | .token0 => gas.forCurrency0
+  | .token1 => gas.forCurrency1
+
 /-- The gas figure: one number per fork for the whole call, from whether the token has a
-subscriber, the gas `g i` each paying call is given and the gas `gs` the notice is given. -/
-abbrev Lp.GasFigure : Type := Fork → Bool → (Fin 2 → Nat) → Nat → Nat
+subscriber and the gas each paying call is given. -/
+abbrev Lp.GasFigure : Type := Fork → Bool → Lp.PayGas → Nat
 
 /-! ### The run -/
 

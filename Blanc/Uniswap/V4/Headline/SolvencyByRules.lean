@@ -73,29 +73,13 @@ namespace Blanc.V4.Headline
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
 
-/-! ## 0. The token and its allowances -/
+/-! ## 0. The token and its allowances
 
-/-- **A token with its allowances.** The same fields as the frozen tree's `Blanc.V4.RuleBook`,
-copied here so that each is explained where a reader opens it. -/
-structure RuleBook where
-  /-- The token: its address, and its balances as read from storage. -/
-  token : Token
-  /-- **Where the token keeps its allowance table**: the accounts whose storage the allowances
-  are read from. For an ordinary token this is the token's own address and nothing else, and the
-  same goes for a token behind a proxy, whose storage is at the token's address. It is a list
-  only because some tokens keep their tables in a separate storage contract; that contract is
-  then what is listed. Holders and spenders are never listed here. -/
-  allowanceReads : List Address
-  /-- **The allowance `owner` has given `spender`** in a world: the token's ERC-20 allowance,
-  read from the storage of the accounts in `allowanceReads`. The statement does not tie this to
-  what the token's `allowance` function answers; it is whatever storage-recorded quantity the
-  seven rules hold of. -/
-  allowance : World → Address → Address → Nat
-  /-- The allowances depend on the storage of the accounts in `allowanceReads` and on nothing
-  else: two worlds that agree on that storage give the same allowances. -/
-  allowance_local : ∀ w w', (∀ a ∈ allowanceReads, ∀ k,
-      (w.state.get a).storage.get k = (w'.state.get a).storage.get k) →
-    allowance w = allowance w'
+A token with its allowances is a `RuleBook` (`Blanc.V4.RuleBook`, in
+`Blanc/Uniswap/V4/RuleBook.lean`): the token, with its balances as read from storage; the accounts
+whose storage holds its allowance table; the allowance an owner has given a spender, read from
+that storage; and the fact that the allowances depend on that storage alone. Each field is
+explained where it is declared. -/
 
 /-! ## 1. Who is using the token -/
 
@@ -153,8 +137,12 @@ def GoesTo (made : Call) (a : Address) : Prop :=
   made.message.target = some a ∧ made.message.context.recipient = a
 
 /-- **A call is sent by the manager's own code**: (1) code made it, (2) that code runs as the
-manager, (3) the callee sees the manager as its sender, and (4) it is a call, not a delegate call
-or a creation. -/
+manager, (3) the callee sees the manager as its sender, and (4) it is a call, not a creation.
+
+Part 4 does not tell a call from a delegate call: Jaune records both with `kind = .call`. A
+delegate call made by code that runs as the manager has the manager as its target and as the
+account it runs as, so of the five kinds in `IsOfKind`, each of which asks where the call goes
+(`GoesTo`), it can only be one whose callee is the manager's own address. -/
 def SentByManagerCode (made : Call) : Prop :=
   ∃ ctx, made.caller = some ctx ∧ ctx.recipient = manager ∧
     made.message.context.caller = manager ∧ made.message.kind = .call
@@ -293,10 +281,10 @@ def ObeysRules (B : RuleBook) (hist : History) (k n : Nat) : Prop :=
 /-! ## 4. The statement -/
 
 /-- **Uniswap v4 solvency for a token that plays by the rules.** In every history under the
-manager's forks at the end of whose block `k` the manager is fresh, for every token with its
-allowances (`RuleBook`), at every world observed in a later block `n` at which the manager is
-locked: if the token obeys the seven rules on the manager's account from the end of block `k`
-through block `n`, then for any holders and any positions whose storage slots do not collide,
+manager's forks at the end of whose block `freshAt` the manager is fresh, for every token with its
+allowances (`RuleBook`), at every world seen in a later block `later` at which the manager is
+locked: if the token obeys the seven rules on the manager's account from the end of block `freshAt`
+through block `later`, then for any holders and any positions whose storage slots do not collide,
 the manager is solvent in the token.
 
 No premise is made about any hook, any caller, any other token, or the order of anything.
@@ -309,7 +297,7 @@ rules", not a separate premise.
 How each premise is accepted:
 
 * `UnderManagerForks hist`: anyone can check it (a block's fork follows from its timestamp).
-* `FreshAtBlockEnd hist k`: anyone can check it (an account proof against the block's header).
+* `FreshAtBlockEnd hist freshAt`: anyone can check it (an account proof against the block's header).
 * `Locked w` says where the conclusion is read; it holds at every block's end and at the start
   of every transaction.
 * `ObeysRules`: anyone can check it, against the token's code: each rule is about how that code
@@ -320,12 +308,21 @@ How each premise is accepted:
 
 **Statement only**: see the file header. -/
 def v4_solvent_by_rules_headline : Prop :=
-  ∀ (hist : History), UnderManagerForks hist → ∀ (B : RuleBook) (k n : Nat) (w : World),
-    FreshAtBlockEnd hist k → k < n → ObservedIn hist n w → Locked w →
-    ObeysRules B hist k n →
-    ∀ (holders : Finset Address) (positions : Finset Pos),
-      NoSlotCollision hist (listedPre B.token.addr holders positions) →
-      Solvent B.token w holders positions
+  ∀ -- The chain so far.
+    (hist : History),
+    UnderManagerForks hist →
+    ∀ -- The token, with its allowances.
+      (book : RuleBook)
+      -- Two blocks of the history: the one at whose end the manager is read fresh, and a later one.
+      (freshAt later : Nat)
+      -- A world seen in the later block: its end, or the start of a call in it that succeeded.
+      (seen : World),
+      FreshAtBlockEnd hist freshAt → freshAt < later → ObservedIn hist later seen → Locked seen →
+      ObeysRules book hist freshAt later →
+      ∀ -- Any holders of claim tokens and any positions.
+        (holders : Finset Address) (positions : Finset Pos),
+        NoSlotCollision hist (listedPre book.token.addr holders positions) →
+        Solvent book.token seen holders positions
 
 /-! ## 5. How it follows from the solvency statement -/
 
@@ -335,15 +332,16 @@ or is static; no transaction is sent from its address): no allowance from the ma
 grows (rules 1, 3, 6), so its balance falls only while it is itself using the token (rule 2),
 which is only inside its transfers (rule 5), by no more than their amounts (rule 4). -/
 def RulesGiveHonesty : Prop :=
-  ∀ (hist : History), UnderManagerForks hist → ∀ (B : RuleBook) (k n : Nat),
-    FreshAtBlockEnd hist k → ObeysRules B hist k n → TokenHonest B.token hist (k + 1) n
+  ∀ (hist : History), UnderManagerForks hist → ∀ (book : RuleBook) (freshAt later : Nat),
+    FreshAtBlockEnd hist freshAt → ObeysRules book hist freshAt later →
+    TokenHonest book.token hist (freshAt + 1) later
 
 /-- **The statement follows from the solvency statement and the owed fact.** -/
 theorem by_rules_of_solvency (solvency : v4_solvent_given_honesty) (gives : RulesGiveHonesty) :
     v4_solvent_by_rules_headline :=
-  fun hist forks B k n w fresh later observed locked rules holders positions apart =>
-    solvency hist forks B.token k n w fresh later observed locked
-      (gives hist forks B k n fresh rules) holders positions apart
+  fun hist forks book freshAt later seen fresh after observed locked rules holders positions apart =>
+    solvency hist forks book.token freshAt later seen fresh after observed locked
+      (gives hist forks book freshAt later fresh rules) holders positions apart
 
 end Blanc.V4.Headline
 
