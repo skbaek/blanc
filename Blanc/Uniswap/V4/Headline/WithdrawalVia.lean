@@ -12,8 +12,8 @@ approved and neither is proved. Each is to follow from the call statement
   `ALMProxy` at `0x1601843c5e9bc251a3272907010afa41fa18347e` held 46.3% of the position manager's
   liquidity by the goal's estimate.
 * `v4_withdraws_through_safe`: a call of `execTransaction` on a Safe (version 1.4.1, no guard),
-  carrying the withdrawal request for a position the Safe may act on, approved by as many owners
-  as the Safe's threshold. Safes held at least 5.2% by the same estimate.
+  carrying the withdrawal request for a position the Safe may act on, signed or approved by as
+  many owners as the Safe's threshold. Safes held at least 5.2% by the same estimate.
 
 ## What was read, and where
 
@@ -31,10 +31,15 @@ approved and neither is proved. Each is to follow from the call statement
 
 ## Choices to judge
 
-* **The Safe is signed by approved hashes**, not by ECDSA signatures: each signer either sends the
-  transaction or has called `approveHash` for it. This is one of the four ways a Safe accepts, it
-  is open to every owner, and its premises are all read from the Safe's storage. A statement for
-  signatures made off chain would need the signature-recovery precompile in the premises.
+* **Each signer signs in one of two ways** (user's decision, 2026-12-10): off chain, with an
+  ECDSA signature over the Safe's hash of the transaction; or on chain, by sending the transaction
+  or by having called `approveHash` for it. In a sample of 49 recent transactions of seven Safe
+  holders, 47 carried at least one signature made off chain, and every other signature was the
+  sender's. The Safe's two other ways (a contract's signature, and `eth_sign`) did not occur and
+  are left out.
+* **A signature made off chain is good when the recovery function gives the owner**
+  (`RecoversTo`): Jaune's `secp256k1.recover`, under the conditions its recovery precompile checks.
+  A signer settles it by running the recovery.
 * **The Safe's payment fields are zero** (`safeTxGas`, `baseGas`, `gasPrice`, `gasToken`,
   `refundReceiver`). Then the Safe passes on all the gas it has less 2,500, and fails as a whole if
   the withdrawal fails.
@@ -206,10 +211,34 @@ def safeTxHash (chainId : Nat) (safe target : Address) (data : Bytes) (nonce : N
     wordOf 0 ++ wordOf 0 ++ wordOf 0 ++ wordOf 0 ++ wordOf 0 ++ wordOf 0 ++ wordOf nonce)
   keccakN ([0x19, 0x01] ++ wordOf domain ++ wordOf body)
 
-/-- **The signatures that name approved hashes**: for each signer, its address, a zero word, and
-the byte `1`. -/
-def approvalSignatures (signers : List Address) : Bytes :=
-  signers.flatMap fun a => addrWord a ++ wordOf 0 ++ [1]
+/-- **How one owner signs a Safe transaction.** -/
+inductive SafeSigner where
+  /-- On chain: the owner sends the transaction, or has called `approveHash` for it. -/
+  | approved (owner : Address)
+  /-- Off chain: the owner's ECDSA signature `(v, r, s)` over the transaction's hash. -/
+  | signed (owner : Address) (v : Nat) (r s : U256)
+
+/-- The owner who signs. -/
+def SafeSigner.owner : SafeSigner → Address
+  | .approved owner => owner
+  | .signed owner _ _ _ => owner
+
+/-- **A signer's 65 bytes in the Safe's signatures**: for an approved hash, the owner's address, a
+zero word, and the byte `1`; for a signature, `r`, `s`, and the byte `v`. -/
+def SafeSigner.bytes : SafeSigner → Bytes
+  | .approved owner => addrWord owner ++ wordOf 0 ++ [1]
+  | .signed _ v r s => r.toBytes ++ s.toBytes ++ [v.toUInt8]
+
+/-- **The Safe's signatures**: the signers' bytes, in order. -/
+def safeSignatures (signers : List SafeSigner) : Bytes := signers.flatMap SafeSigner.bytes
+
+/-- **The signature `(v, r, s)` over hash `h` recovers to account `a`**, as the recovery
+precompile (address `1`) finds it: `v` is 27 or 28, `r` and `s` are not zero and are below the
+curve's order, and recovery gives `a`. -/
+def RecoversTo (h v : Nat) (r s : U256) (a : Address) : Prop :=
+  (v = 27 ∨ v = 28) ∧ r ≠ 0 ∧ s ≠ 0 ∧ r < secp256k1.curveOrder.toU256 ∧
+    s < secp256k1.curveOrder.toU256 ∧
+    secp256k1.recover h.toU256 (decide (v = 28)) r s = some a
 
 /-- `execTransaction(...)`. -/
 def selExecTransaction : Nat :=
@@ -239,26 +268,35 @@ def IsPlainSafe (w : World) (safe : Address) : Prop :=
     keccakN (w.state.getCode safeSingleton).toList = safeSingletonCodeHash ∧
     sload safe w safeGuardSlot = 0
 
+/-- **The signer stands behind hash `h`**, for a transaction sent by `sender`, in world `w`: an
+owner signing on chain is the sender or has approved the hash; an owner signing off chain gave a
+signature that recovers to it. -/
+def SafeSigner.Approves (w : World) (safe sender : Address) (h : Nat) : SafeSigner → Prop
+  | .approved owner => owner = sender ∨ HasApproved w safe owner h
+  | .signed owner v r s => RecoversTo h v r s owner
+
 /-- **In world `w` the signers carry the Safe's threshold for hash `h`, sent by `sender`.**
 
 1. There are as many signers as the Safe's threshold, and at least one.
 2. They are in ascending order of address, as the Safe asks.
 3. Each is an owner.
-4. Each is the sender or has approved the hash. -/
-def SignersApprove (w : World) (safe sender : Address) (signers : List Address) (h : Nat) :
+4. Each stands behind the hash: by a signature made off chain, by being the sender, or by having
+   approved the hash on chain. -/
+def SignersApprove (w : World) (safe sender : Address) (signers : List SafeSigner) (h : Nat) :
     Prop :=
   (signers.length = sload safe w 4 ∧ 0 < signers.length) ∧
-    signers.Pairwise (fun a b => a.toU256.toNat < b.toU256.toNat) ∧
-    (∀ a ∈ signers, IsSafeOwner w safe a) ∧
-    ∀ a ∈ signers, a = sender ∨ HasApproved w safe a h
+    signers.Pairwise (fun a b => a.owner.toU256.toNat < b.owner.toU256.toNat) ∧
+    (∀ a ∈ signers, IsSafeOwner w safe a.owner) ∧
+    ∀ a ∈ signers, a.Approves w safe sender h
 
 /-- **Where the call starts the Safe is ready to execute the request.** How it is settled: read
-from the Safe's storage, and conduct of its owners until the call (no other transaction of the
-Safe first, no change of owners, threshold, guard or singleton).
+from the Safe's storage, the owners' signatures checked by running the recovery, and conduct of the
+owners until the call (no other transaction of the Safe first, no change of owners, threshold,
+guard or singleton).
 
 1. It is a Safe 1.4.1 with no guard.
 2. The signers carry its threshold for the hash of the request at the Safe's nonce. -/
-def SafeReady (made : Call) (safe : Address) (signers : List Address) (request : Bytes) : Prop :=
+def SafeReady (made : Call) (safe : Address) (signers : List SafeSigner) (request : Bytes) : Prop :=
   IsPlainSafe made.start safe ∧
     SignersApprove made.start safe (sentBy made) signers
       (safeTxHash made.message.context.block.chainId.toNat safe Posm.addr request
@@ -274,23 +312,23 @@ abbrev SafeGasFigure : Type := Fork → Bool → (Fin 2 → Nat) → Nat → Nat
 1. It is a plain call to the Safe.
 2. The code that runs is one of the Safe proxy runtimes.
 3. Its data is `execTransaction` with the position manager, the withdrawal request, and the
-   signatures that name the signers' approved hashes.
+   signers' signatures.
 4. It is given at least the gas figure.
 5. It leaves each paying call at least `depth` call levels: the Safe's proxy and its singleton
    use two more than a call straight to the position manager.
 6. The ask fits the position as read. -/
-def AsksSafe (gasFigure : SafeGasFigure) (safe : Address) (signers : List Address) (held : Holding)
+def AsksSafe (gasFigure : SafeGasFigure) (safe : Address) (signers : List SafeSigner) (held : Holding)
     (ask : Ask) (depth : Nat) (made : Call) : Prop :=
   IsPlainCallTo made safe ∧ keccakN made.message.context.code.toList ∈ safeProxyCodeHashes ∧
     made.message.context.calldata = execTransactionData Posm.addr
-      (requestFor held ask.amount ask.recipient) (approvalSignatures signers) ∧
+      (requestFor held ask.amount ask.recipient) (safeSignatures signers) ∧
     gasFigure made.message.context.block.fork held.subscribed ask.gas signers.length ≤
       made.message.gas ∧
     depth + 7 ≤ made.message.context.depthLeft ∧ AskFits held ask
 
 /-- **Uniswap v4: a withdrawal through a Safe succeeds.** A call of `execTransaction` on a Safe
-1.4.1 with no guard, carrying the withdrawal request for a position the Safe may act on, approved
-by as many owners as the Safe's threshold, succeeds, and the withdrawal is made.
+1.4.1 with no guard, carrying the withdrawal request for a position the Safe may act on, signed or
+approved by as many owners as the Safe's threshold, succeeds, and the withdrawal is made.
 
 The statement, part by part, with how each is settled:
 
@@ -298,7 +336,8 @@ The statement, part by part, with how each is settled:
 2. `ContractsInPlace`. Read.
 3. `TriedInNext`: `c` is a call tried in the next transaction of a block in progress.
 4. `AsksSafe`: the call asks the Safe to execute the request. Chosen, by the sender.
-5. `SafeReady`: where the call starts the Safe is ready. Read, and conduct of its owners.
+5. `SafeReady`: where the call starts the Safe is ready. Read; the signatures by running the
+   recovery; and conduct of its owners.
 6. `ReadyAt`: where the call starts the position is as read, the Safe may act on it, and both
    contracts are at rest. Read and conduct until then; the caller, for the two locks.
 7. `BehavesInside`: what is asked of others inside the call.
@@ -311,8 +350,8 @@ def v4_withdraws_through_safe (gasFigure : SafeGasFigure) : Prop :=
     -- The position as read where the call starts, what is asked for, and the call depth left to
     -- each paying call.
     (held : Holding) (ask : Ask) (depth : Nat)
-    -- The Safe, and the owners who approve, in ascending order of address.
-    (safe : Address) (signers : List Address)
+    -- The Safe, and the owners who sign, each off chain or on chain, in ascending order of address.
+    (safe : Address) (signers : List SafeSigner)
     -- The block in progress, its next transaction, and the run of that transaction's call.
     (landing : BlockInProgress hist) (tx : Jaune.Transaction) (admitted : Transaction.Admitted)
     (execution : TopLevel.Execution)
@@ -329,6 +368,24 @@ def v4_withdraws_through_safe (gasFigure : SafeGasFigure) : Prop :=
       WithdrawnThrough books held ask c safe
 
 end Blanc.V4.Headline
+
+/-! ## A check on a signature made in practice
+
+The first signature of mainnet transaction
+`0xd043b5668995ffbd445de36f754b4ef3ecc46261fcc187b8d3ce4922fdf27d98`, an `execTransaction` of the
+Safe at `0x6cb5094cfe45ee97938702637478fe7146a8fa0f`, over the hash that transaction's
+`ExecutionSuccess` event records, recovers under `secp256k1.recover` to one of that Safe's five
+owners. So `RecoversTo` is what a signature made by the Safe app satisfies (`v` was 27). -/
+
+open Jaune in
+#guard ((secp256k1.recover
+    (0x8169af94545691d17c40bf17136281fb83ffb9c866843ac7f220cb603a9fc0ad : Nat).toU256 false
+    (0xcbb7f802b68cf6955e8ce04efbcea847897d4aa83347dcb97277e152d191c831 : Nat).toU256
+    (0x2a476a54a4745c3e7d49c6d2fdbd2830a985f74ae577ddf5b13695a5ac2dc069 : Nat).toU256).map
+      (·.toU256.toNat)).any
+  (· ∈ [0x912167042a81806bb037ef12b07acadfa5afa50f, 0xa75739d08dae3c5ce18951776ac3642035bbe0a3,
+    0xcad56fae244546d0a53e8afe285acd37a49e2760, 0x7f071693d0995de5ddbca6e468c07630ccced449,
+    0x697dc983a570b5b8c119ead0e6c79eb4363a768e])
 
 /-! ## The machine check of the surface -/
 

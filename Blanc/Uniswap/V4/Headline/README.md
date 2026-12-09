@@ -19,7 +19,7 @@ proof that a revision breaks is left broken and listed here.
 | `weth_behaves`, `usdc_behaves` | `TokenTheorems.lean` | first drafts | none |
 | `v4_withdraws_in_call_headline` | `WithdrawalCall.lean` | first draft, 2026-12-10: any call carrying the request, by an account that may act on the position, anywhere in a transaction; an enabling result for the three below and above | none |
 | `v4_withdraws_through_alm_proxy` | `WithdrawalVia.lean` | first draft, 2026-12-10: `ALMProxy.doCall` by a `CONTROLLER` account forwarding the request | none; `ALMProxy`'s code is not in the tree |
-| `v4_withdraws_through_safe` | `WithdrawalVia.lean` | first draft, 2026-12-10: `execTransaction` on a Safe 1.4.1 with no guard, signed by approved hashes | none; the Safe's code is not in the tree |
+| `v4_withdraws_through_safe` | `WithdrawalVia.lean` | first draft, 2026-12-10: `execTransaction` on a Safe 1.4.1 with no guard, each signer signing off chain (ECDSA) or on chain (the sender, or an approved hash) | none; the Safe's code is not in the tree |
 | `v4_position_untouched_headline` | `Integrity.lean` | first draft, 2026-12-10: nobody but an account that may act on a position changes it | none |
 | `v4_no_new_actor_headline` | `Integrity.lean` | first draft, 2026-12-10: nobody new may act on a position unless its owner's side lets them, or the owner signed | none |
 | integrity, "a move does what it asks", for additions | not stated | not drafted: an addition is paid through Permit2, which has no vocabulary here | none |
