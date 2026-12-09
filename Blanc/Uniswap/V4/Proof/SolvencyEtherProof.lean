@@ -1056,7 +1056,7 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
     (noRew : ∀ op ∈ ops, NotReward op)
     (hBudget : totalEther before.state + (ops.map opW).sum < 2 ^ 256)
     (executed : Body.runRecorded (initBlockContext block.fork block.parent block.block.header) before ops =
-      .ok (records, after))
+      .ok ⟨records, after⟩)
     (inBody : ∀ r ∈ records, r ∈ block.body.operationResults)
     (hAt : BlockEtherAt (managerHashed hist ++ listed) before.state) :
     let S := managerHashed hist ++ listed

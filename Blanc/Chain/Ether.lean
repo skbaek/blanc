@@ -1777,7 +1777,7 @@ def Threaded (block : BlockContext) : State → List Body.OperationResult → St
 theorem bodyRun_threaded {block : BlockContext} :
     ∀ (ops : List BodyOperation) (p : Body.InterimResult) (records : List Body.OperationResult)
       (final : Body.InterimResult), (∀ op ∈ ops, NotReward op) →
-      Body.runRecorded block p ops = .ok (records, final) →
+      Body.runRecorded block p ops = .ok ⟨records, final⟩ →
         Threaded block p.state records final.state ∧ (records.map recW).sum = (ops.map opW).sum
   | [], p, records, final, _, h => by
     cases h; exact ⟨rfl, rfl⟩
@@ -1788,7 +1788,7 @@ theorem bodyRun_threaded {block : BlockContext} :
     cases h
     obtain ⟨hv, hn, hw⟩ := stepRun_facts (hops op List.mem_cons_self) hs
     obtain ⟨ht, hsum⟩ :=
-      bodyRun_threaded ops next recs final (fun o ho => hops o (List.mem_cons_of_mem _ ho)) hr
+      bodyRun_threaded ops next recs fin (fun o ho => hops o (List.mem_cons_of_mem _ ho)) hr
     refine ⟨⟨hv, ?_⟩, ?_⟩
     · rw [← hn]; exact ht
     · rw [List.map_cons, List.map_cons, List.sum_cons, List.sum_cons, hw, hsum]

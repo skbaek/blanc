@@ -963,7 +963,7 @@ private def operationItems (record : Body.OperationResult) : List Item :=
 
 private theorem feeSpan_recordedBody {key : PoolKey} {side : Side} {r : TickRange} {ctx : BlockContext}
     {At : State → Prop} {before after : Body.InterimResult} {ops : List BodyOperation} {records : List Body.OperationResult}
-    (executed : Body.runRecorded ctx before ops = .ok (records, after))
+    (executed : Body.runRecorded ctx before ops = .ok ⟨records, after⟩)
     (preserve : ∀ {before after : Body.InterimResult} {op record},
       Body.stepRecorded ctx before op = .ok (record, after) → record ∈ records → At before.state →
         At after.state ∧ FeeSpan key side r (stateWorld before.state) (stateWorld after.state) (operationItems record))

@@ -1710,7 +1710,7 @@ private def opItems (key : PoolKey) (record : Body.OperationResult) : List PoolO
 private theorem opChain_recordedBody {S : List Bytes} {key : PoolKey} {ctx : BlockContext}
     {At : State → Prop} {before after : Body.InterimResult} {ops : List BodyOperation}
     {records : List Body.OperationResult}
-    (executed : Body.runRecorded ctx before ops = .ok (records, after))
+    (executed : Body.runRecorded ctx before ops = .ok ⟨records, after⟩)
     (preserve : ∀ {before after : Body.InterimResult} {op record},
       Body.stepRecorded ctx before op = .ok (record, after) → record ∈ records → At before.state →
         At after.state ∧ OpChain S key (stateWorld before.state) (stateWorld after.state) (opItems key record))

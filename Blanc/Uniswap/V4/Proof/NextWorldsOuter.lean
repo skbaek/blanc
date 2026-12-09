@@ -121,7 +121,7 @@ theorem stepRun_outerTrace {block : BlockContext} {q next : Jaune.Body.InterimRe
 theorem body_outerTrace {block : BlockContext} {q final : Jaune.Body.InterimResult}
     {ops : List BodyOperation} {records : List Body.OperationResult}
     (a : Address) (code : ByteArray) (b : Nat) (hs : code.size ≠ 0) (hd : ¬ isValidDelegation code)
-    (hn : block.rules.stateGas = none) (h : Body.runRecorded block q ops = .ok (records, final)) :
+    (hn : block.rules.stateGas = none) (h : Body.runRecorded block q ops = .ok ⟨records, final⟩) :
     OuterTrace a code q.state final.state (opsPoints b q.state records) := by
   induction ops generalizing q records with
   | nil =>

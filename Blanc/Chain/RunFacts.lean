@@ -138,7 +138,7 @@ theorem txSettledState_of_run {block : BlockContext} {st : State} {bout : BlockO
 
 theorem body_run_records {block : BlockContext} {p : Jaune.Body.InterimResult} {ops : List BodyOperation}
     {records : List Body.OperationResult} {final : Jaune.Body.InterimResult}
-    (h : Body.runRecorded block p ops = .ok (records, final)) :
+    (h : Body.runRecorded block p ops = .ok ⟨records, final⟩) :
     ∀ rec ∈ records, ∃ q op next, Body.stepRecorded block q op = .ok (rec, next) := by
   induction ops generalizing p records with
   | nil =>

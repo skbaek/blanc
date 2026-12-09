@@ -718,7 +718,7 @@ theorem stepRun_rootCallerTrace {a : Address} {code : ByteArray} (hsize : 23 < c
 theorem body_rootCallerTrace {a : Address} {code : ByteArray} (hsize : 23 < code.size)
     (hsys : systemAddress ≠ a) {block : BlockContext} (b : Nat) {q final : Jaune.Body.InterimResult}
     {ops : List BodyOperation} {records : List Body.OperationResult}
-    (hn : block.rules.stateGas = none) (h : Body.runRecorded block q ops = .ok (records, final)) :
+    (hn : block.rules.stateGas = none) (h : Body.runRecorded block q ops = .ok ⟨records, final⟩) :
     RootCallerTrace a code (opsPoints b q.state records) := by
   induction ops generalizing q records with
   | nil =>

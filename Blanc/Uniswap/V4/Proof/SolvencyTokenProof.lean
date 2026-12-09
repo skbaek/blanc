@@ -1277,7 +1277,7 @@ private theorem recordedBody_token {hist : History} {block : Block.Run hist.cfg}
     {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
     {ops : List BodyOperation} {before after : Body.InterimResult} {records : List Body.OperationResult}
     (executed : Body.runRecorded (initBlockContext block.fork block.parent block.block.header) before ops =
-      .ok (records, after))
+      .ok ⟨records, after⟩)
     (inBody : ∀ r ∈ records, r ∈ block.body.operationResults)
     {wCur last : World} {left' : Nat}
     (hw : within manager c.addr (fun w => c.balance w manager) 0 wCur

@@ -889,7 +889,7 @@ theorem carryRecordedOperation {At : State → Prop} {Seen : Root → Prop} {blo
 root contribute a root observation. The step rule sees each record in the actual list. -/
 private theorem carryBodyWithMembership {At : State → Prop} {Seen : Root → Prop} {block : BlockContext}
     {before final : Body.InterimResult} {ops : List BodyOperation} {records : List Body.OperationResult}
-    (run : Body.runRecorded block before ops = .ok (records, final))
+    (run : Body.runRecorded block before ops = .ok ⟨records, final⟩)
     (stepRule : ∀ {before : Body.InterimResult} {op record} {after : Body.InterimResult},
       Body.stepRecorded block before op = .ok (record, after) → record ∈ records →
       At before.state → At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root)
@@ -903,10 +903,10 @@ private theorem carryBodyWithMembership {At : State → Prop} {Seen : Root → P
   | cons op ops ih =>
     unfold Body.runRecorded at run
     obtain ⟨⟨record, next⟩, first, rest⟩ := Except.bind_eq_ok run
-    obtain ⟨⟨tail, final'⟩, rest, linked⟩ := Except.bind_eq_ok rest
+    obtain ⟨⟨tail, final'⟩, tailRan, linked⟩ := Except.bind_eq_ok rest
     cases linked
     obtain ⟨after, firstSeen⟩ := stepRule first List.mem_cons_self initial
-    obtain ⟨finalInv, tailSeen⟩ := ih rest (fun ran member => stepRule ran (List.mem_cons_of_mem _ member)) after
+    obtain ⟨finalInv, tailSeen⟩ := ih tailRan (fun ran member => stepRule ran (List.mem_cons_of_mem _ member)) after
     refine ⟨finalInv, ?_⟩
     rw [List.filterMap_cons]
     split
@@ -922,7 +922,7 @@ theorem carryBody {At : State → Prop} {Seen : Root → Prop} {block : BlockCon
       Body.stepRecorded block before op = .ok (record, after) →
       At before.state → At after.state ∧ ∀ root, record.enteredRoot = some root → Seen root)
     {before final : Body.InterimResult} {ops : List BodyOperation} {records : List Body.OperationResult}
-    (run : Body.runRecorded block before ops = .ok (records, final))
+    (run : Body.runRecorded block before ops = .ok ⟨records, final⟩)
     (initial : At before.state) :
     At final.state ∧ ∀ root ∈ records.filterMap Body.OperationResult.enteredRoot, Seen root :=
   carryBodyWithMembership run (fun ran _ => stepRule ran) initial

@@ -189,16 +189,16 @@ structure BlockInProgress (hist : History) where
   block : BlockContext
   /-- It is under one of the manager's forks. -/
   fork_mem : block.fork ∈ managerForks
-  /-- The system calls the block makes before its transactions. -/
-  pre : Body.Phase
+  /-- What the system calls the block makes before its transactions recorded. -/
+  pre : Body.RecordedResult
   /-- They ran from the state the history ends in. -/
-  preRan : PreRoots block hist.now.state pre
+  preRan : Body.runRecorded block (.init hist.now.state) (Body.preExecutionOperations block) = .ok pre
   /-- The transactions already in the block. -/
   earlier : List Jaune.Transaction
-  /-- What those transactions did. -/
-  txs : Body.Phase
+  /-- What those transactions recorded. -/
+  txs : Body.RecordedResult
   /-- They ran in order, after the system calls. -/
-  txsRan : txs.Ran block pre.final (Jaune.Body.transactionOperations earlier)
+  txsRan : Body.runRecorded block pre.final (Jaune.Body.transactionOperations earlier) = .ok txs
 
 /-- **The state where the block's next transaction starts.** -/
 def BlockInProgress.state {hist : History}
