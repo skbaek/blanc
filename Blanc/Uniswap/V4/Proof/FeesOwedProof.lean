@@ -1,5 +1,5 @@
 import Blanc.CL.SwapCreditsCongr
-import Blanc.Uniswap.V4.Review.FeesOwedMoments
+import Blanc.Uniswap.V4.Proof.FeesOwedMoments
 
 /-!
 # Native proof of `Blanc.V4.Headline.v4_fees_owed_headline`

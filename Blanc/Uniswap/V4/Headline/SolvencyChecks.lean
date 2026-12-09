@@ -1,14 +1,11 @@
-import Blanc.Uniswap.V4.Review.SolvencyProposed
-import Blanc.Uniswap.V4.Review.SolvencyProposedV3
-import Blanc.Uniswap.V4.Review.SolvencyProposedV4
-import Blanc.Uniswap.V4.Review.SurfaceCheck
+import Blanc.Uniswap.V4.Headline.Solvency
+import Blanc.Uniswap.V4.Headline.SurfaceCheck
 
 /-!
-# The solvency headline: the machine check of its surface
+# The solvency statements: the machine check of what they reach
 
-Beside `SolvencyProposed.lean`, which holds the statements. The check is defined in
-`SurfaceCheck.lean`. What is proved toward a direct proof of these statements is in
-`TreePrototype.lean`; what was proved about the fourth form is in `SolvencyProposedV4Proofs.lean`.
+Beside `Headline/Solvency.lean`, which holds the statements. The check is defined in
+`Headline/SurfaceCheck.lean`.
 -/
 
 #assert_surface_clean Blanc.V4.Headline.v4_solvent_given_honesty
@@ -17,8 +14,7 @@ Beside `SolvencyProposed.lean`, which holds the statements. The check is defined
 #assurance_surface Blanc.V4.Headline.v4_solvent_given_honesty
 #assurance_surface Blanc.V4.Headline.v4_solvent_ether_headline
 
--- For comparison: the fourth form, and the frozen statement.
-#assurance_surface Blanc.V4.HeadlineV4.v4_solvent_headline
+-- For comparison: the earlier statement over the point list.
 #assurance_surface Blanc.V4.v4_solvent
 
 namespace Blanc.V4.Headline
@@ -62,17 +58,11 @@ info: Jaune.Block.BodyRecord.roots Jaune.Body.OperationResult.enteredRoot Jaune.
 #guard_msgs in
 #frame_run_names Blanc.V4.Headline.v4_solvent_ether_headline
 
-/-! The check bites: it fails on the frozen statement and on the third form. `#guard_msgs` keeps
-this file green only while they do fail. -/
+/-! The check bites: it fails on the earlier statement over the point list. `#guard_msgs` keeps
+this file green only while it does fail. -/
 
 /--
 error: the assurance surface of Blanc.V4.v4_solvent reaches 6 of the 6 point-list names and 7 of the 21 view names
 -/
 #guard_msgs in
 #assert_surface_clean Blanc.V4.v4_solvent
-
-/--
-error: the assurance surface of Blanc.V4.HeadlineV3.v4_solvent_headline reaches 0 of the 6 point-list names and 13 of the 21 view names
--/
-#guard_msgs in
-#assert_surface_clean Blanc.V4.HeadlineV3.v4_solvent_headline

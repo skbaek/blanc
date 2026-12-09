@@ -1,24 +1,23 @@
-import Blanc.Uniswap.V4.Review.Edited.WitnessHistory
-import Blanc.Uniswap.V4.Review.FeesOwedProposed
+import Blanc.Uniswap.V4.Exec.WitnessHistory
+import Blanc.Uniswap.V4.Headline.FeesOwed
 
 /-!
 # The fee statements' definitions, run on the executed witness (a sanity check, 2026-12-04)
 
-`burnedHistory?` (`Exec/WitnessHistory.lean`, here through the copy `Edited/WitnessHistory.lean`,
-which drops an unused heavy import) is a history executed by Jaune on the deployed
+`burnedHistory?` (`Exec/WitnessHistory.lean`) is a history executed by Jaune on the deployed
 manager's bytes: the manager's creation; a pool with a hook (`afterAddLiquidity`, `beforeSwap`,
 `afterSwap`), a position minted through a router, claims; a failing session, then a swap and a
 second swap that reverts inside a swallowing contract; and the position burned.
 
-This module evaluates the definitions of `FeeAccrualProposed.lean` and
-`FeesOwedProposed.lean` on it and fails to build unless the two conclusions hold there. It
+This module evaluates the definitions of `Headline/FeeAccrual.lean` and
+`Headline/FeesOwed.lean` on it and fails to build unless the two conclusions hold there. It
 is evidence that the definitions decode and order what really ran; it proves nothing about other
 histories.
 -/
 
 namespace Blanc.V4.Headline.WitnessFees
 
-open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Exec Blanc.V4.WitnessCopy Blanc.V4.Headline
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Exec Blanc.V4.Witness Blanc.V4.Headline
 
 def kind : Moment → String
   | .blockEnd _ => "block end"

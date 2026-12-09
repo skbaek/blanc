@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Review.WithdrawalProposed
+import Blanc.Uniswap.V4.Headline.Withdrawal
 
 /-!
 # What is owed for WETH and USDC: two statements (a first draft for the user's review)

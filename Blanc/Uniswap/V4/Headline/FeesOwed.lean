@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Review.FeeAccrualProposed
+import Blanc.Uniswap.V4.Headline.FeeAccrual
 
 /-!
 # Uniswap v4: the fees owed to a position (a draft for the user's review)

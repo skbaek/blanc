@@ -1,7 +1,5 @@
 import Blanc.Uniswap.V4.Withdrawal
-import Blanc.Uniswap.V4.Review.SolvencyByRulesProposed
-import Blanc.Uniswap.V4.Review.Edited.Owner
-import Blanc.Uniswap.V4.Review.Edited.Ahead
+import Blanc.Uniswap.V4.Headline.SolvencyByRules
 
 /-!
 # Uniswap v4 withdrawal by a liquidity provider: restated (a draft for the user's review)
@@ -68,7 +66,7 @@ account without code succeeds. A recipient with code stays covered as before, by
 that code (`EtherPaysOut`), as the second case of `RecipientTakesEther`.
 
 `TokenBehaves` is now about one rule book, a recipient and a gas, so that a token's
-theorem can conclude it as it stands (`Review/TokenTheoremsProposed.lean`); which rule book
+theorem can conclude it as it stands (`Headline/TokenTheorems.lean`); which rule book
 serves which side is said in `CurrenciesBehave`.
 
 ## Names, types and the shape of the conclusion (2026-12-09, user's decisions)
@@ -174,18 +172,47 @@ and the step from what they can read to it was argued in comments only. Now:
 
 The position manager's vocabulary and the request (`Lp.position`, `Lp.owed`, `Lp.withdrawal`, ...,
 read from storage at the moment, with no points); the block in progress and the transaction's
-preparation (`Lp.Ahead`, `Lp.Prepares`, `Lp.topRoot`); the gas figure `gasFigure`, a parameter until
+preparation (`BlockInProgress`, `Lp.Prepares`, `Lp.topRoot`); the gas figure `gasFigure`, a parameter until
 the walk of the position manager delivers it. -/
 
 namespace Blanc.V4.Headline
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
 
+/-! ## 0. The block the withdrawal lands in -/
+
+/-- **A block in progress on the history**: a block under one of the manager's forks, whose system
+calls before its transactions, and its first transactions, have run from the state the history
+ends in. A transaction starts at such a point wherever it lands in its block. -/
+structure BlockInProgress (hist : History) where
+  /-- The block: its number, time, fork and the rest of its context. -/
+  block : BlockContext
+  /-- It is under one of the manager's forks. -/
+  fork_mem : block.fork ∈ managerForks
+  /-- The system calls the block makes before its transactions. -/
+  pre : Body.Phase
+  /-- They ran from the state the history ends in. -/
+  preRan : PreRoots block hist.now.state pre
+  /-- The transactions already in the block. -/
+  earlier : List Jaune.Transaction
+  /-- What those transactions did. -/
+  txs : Body.Phase
+  /-- They ran in order, after the system calls. -/
+  txsRan : txs.Ran block pre.final (Jaune.Body.transactionOperations earlier)
+
+/-- **The state where the block's next transaction starts.** -/
+def BlockInProgress.state {hist : History}
+    (landing : BlockInProgress hist) : State := landing.txs.final.state
+
+/-- **The world where the block's next transaction starts.** -/
+def BlockInProgress.world {hist : History}
+    (landing : BlockInProgress hist) : World := stateWorld landing.state
+
 /-! ## 1. The token rules
 
 The seven rules, each as its own definition, and their form over any stretch of execution
 (`RulesOver`) are the approved by-rules statement's own: see section 3 of
-`SolvencyByRulesProposed.lean`. A block is one such stretch (`RulesInBlock`). -/
+`Headline/SolvencyByRules.lean`. A block is one such stretch (`RulesInBlock`). -/
 
 /-! ## 2. The calls the two contracts made -/
 
@@ -796,5 +823,3 @@ end Blanc.V4.Headline
 #assert_surface_clean Blanc.V4.Headline.v4_withdraws_headline
 #assurance_surface Blanc.V4.Headline.v4_withdraws_headline
 
--- For comparison: the earlier draft's transaction form.
-#assurance_surface Blanc.V4.v4_withdraws_tx

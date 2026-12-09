@@ -1,6 +1,6 @@
 import Blanc.Uniswap.V4.RuleBook
-import Blanc.Uniswap.V4.Review.SolvencyProposed
-import Blanc.Uniswap.V4.Review.SurfaceCheck
+import Blanc.Uniswap.V4.Headline.Solvency
+import Blanc.Uniswap.V4.Headline.SurfaceCheck
 
 /-!
 # Uniswap v4 solvency for a token that plays by the rules: restated (a draft for the user's review)

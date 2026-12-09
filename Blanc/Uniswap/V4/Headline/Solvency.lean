@@ -4,9 +4,8 @@ import Blanc.Chain.HistoryFrames
 /-!
 # Uniswap v4 solvency: the headline, over calls and what their code did
 
-A draft for the user's review (fifth form; the earlier ones are `SolvencyProposedV1.lean` to
-`SolvencyProposedV4.lean`). Nothing here is frozen. Written against Blanc `9e21dc644` (Jaune
-`eadc6fcf1`).
+The current statements (the fifth form drafted; the four earlier ones are in the branch's Git
+history under `Review/`). Nothing here is frozen.
 
 ## The rule this file follows
 
@@ -38,11 +37,7 @@ proved by wrapping the frozen theorem; that proof does not carry over, because t
 assume less than the frozen ones (nothing about failed calls), so the frozen theorem no longer
 applies.
 
-`TreePrototype.lean` proves the part of a direct proof that does not depend on the manager: an
-invariant is carried along what code did, by induction on `Frame.Run`, with the manager's own
-frames handled one segment at a time in the vocabulary of the existing bytecode half, and with a
-failed call crossed without opening it. What a direct proof still needs is listed there.
-`SolvencyProposedProofs.lean` checks this file's surface by machine.
+`Headline/SolvencyChecks.lean` checks this file's surface by machine.
 
 ## What this form gives up, against the frozen statements
 

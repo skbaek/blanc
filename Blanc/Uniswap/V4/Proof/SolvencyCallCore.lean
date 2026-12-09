@@ -1,5 +1,5 @@
-import Blanc.Uniswap.V4.Review.FeeAccrualCallBooks
-import Blanc.Uniswap.V4.Review.SolvencyProposed
+import Blanc.Uniswap.V4.Proof.FeeAccrualCallBooks
+import Blanc.Uniswap.V4.Headline.Solvency
 import Blanc.Lift.UniswapV4.PoolManager.LockFlag
 
 /-!

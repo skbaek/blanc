@@ -27,7 +27,7 @@ import Blanc.Lift.WordBits
 import Blanc.Chain.WordsHistorySettlement
 import Blanc.CL.SwapInside
 import Jaune.WordFacts
-import Blanc.Uniswap.V4.Review.FeeAccrualProposed
+import Blanc.Uniswap.V4.Headline.FeeAccrual
 import Blanc.Uniswap.V4.Proof.Solvency
 import Blanc.Uniswap.V4.Proof.SolvencyBook
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityRefines

@@ -1,5 +1,5 @@
-import Blanc.Uniswap.V4.Review.SolvencyByRulesProposed
-import Blanc.Uniswap.V4.Review.SolvencyTokenProof
+import Blanc.Uniswap.V4.Headline.SolvencyByRules
+import Blanc.Uniswap.V4.Proof.SolvencyTokenProof
 import Blanc.Chain.EtherHistoryCalls
 import Blanc.Chain.EtherHistoryBalance
 import Blanc.Chain.RootCallerCode

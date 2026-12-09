@@ -2,7 +2,7 @@ import Blanc.Uniswap.V4.Proof.F7Assembly
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityGross
 import Blanc.Uniswap.V4.Proof.GrowthFrameModify
 import Blanc.Uniswap.V4.Proof.FeeAccrualFacts
-import Blanc.Uniswap.V4.Review.FeesOwedProposed
+import Blanc.Uniswap.V4.Headline.FeesOwed
 import Blanc.Lift.UniswapV4.PoolManager.LayoutBridgeSlices
 import Blanc.Lift.UniswapV4.PoolManager.FeeSwapKeyFacts
 
@@ -17,7 +17,7 @@ import Blanc.Lift.UniswapV4.PoolManager.FeeSwapKeyFacts
   lies in `frameHashes F`.
 * `swapRefines_listed` and `swap_segment_listed`: mirror `swapRefines` and `swap_segment` while
   retaining `SwapCoreListed` from `swapAfterBeforeHook_return`.
-* Small bridges between the call-view definitions in `FeesOwedProposed` and the bytecode-level
+* Small bridges between the call-view definitions in `Headline/FeesOwed.lean` and the bytecode-level
   readers (`positionNamed_eq_liquidityPos`, `liquidityAsked_eq`, `beforeSelOf_eq`,
   `settle_call_output`, `feesOwed_eq_fees`).
 -/
@@ -556,7 +556,7 @@ theorem swap_segment_listed {F n m u : Frame.Run.Node} {S : List Bytes} {prev : 
     insideAt_of_agree hagree r.lo.2 r.hi.2 (List.mem_append_left _ hloS) (List.mem_append_left _ hhiS), H, hv,
     swapParams_zeroForOne hq]
 
-/-! ## 4. Small bridges to `FeesOwedProposed` -/
+/-! ## 4. Small bridges to `Headline/FeesOwed.lean` -/
 
 theorem tickOf_eq_ofInt_bits (x : U256) :
     TickIndex.ofInt (bits x.toNat 0 24) = tickOf x := by

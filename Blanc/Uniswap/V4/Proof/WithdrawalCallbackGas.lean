@@ -19,7 +19,7 @@ this module discharges what it asks:
   the recipient vary (`Lp.callback_req`);
 * of the world (`GasCallback.Reads`): the lock's word is the sender, and the storage words are
   the position manager's own, at the slots its bytecode hashes (`Lp.vals`, `Lp.callback_reads`);
-* of the tests the path makes, from `Withdrawal.lean`'s vocabulary: `Lp.OnHolderSide W a t`
+* of the tests the path makes, from `Withdrawal.lean`'s vocabulary: `Lp.ApprovedOrOwner W a t`
   (`Lp.Eligible.side`) says the token has an owner and selects which of the three approval paths
   is walked (`Lp.callback_case`); `x ≤ Lp.liquidity W t` (`Lp.Eligible.part`) bounds the amount
   below `2^128`, so the cast to a signed word and the negation do not revert
@@ -154,9 +154,9 @@ theorem and_mask160_addr (a : Address) : U256.and a.toU256 addrMask = a.toU256 :
   rw [and_mask160, toAddress_toU256]
 
 /-- The token's holder is the address of `_ownerOf[t]`'s word. -/
-theorem Lp.holder_eq (W : World) (t : U256) :
-    Lp.holder W t = (Posm.word W (keccakTwoWords t 0x2)).toAddress := by
-  unfold Lp.holder
+theorem Lp.owner_eq (W : World) (t : U256) :
+    Lp.owner W t = (Posm.word W (keccakTwoWords t 0x2)).toAddress := by
+  unfold Lp.owner
   rw [Posm.sload_hash, Posm.tokenPre_eq, PoolManager.wordAddr_eq_toAddress]
   rfl
 
@@ -336,30 +336,30 @@ theorem Lp.liquidity_lt (W : World) (t : U256) : Lp.liquidity W t < 2 ^ 128 := b
 /-- **The tests every path makes** (`GasCallback.Facts`): the token has a holder, and the amount
 is below `2^255`. -/
 theorem Lp.callback_facts (W : World) (a : Address) (t : U256) (x : Nat)
-    (hown : Lp.holder W t ≠ 0) (hx : x < 2 ^ 255) : Facts (Lp.vals W a t x) := by
+    (hown : Lp.owner W t ≠ 0) (hx : x < 2 ^ 255) : Facts (Lp.vals W a t x) := by
   refine ⟨?_, sltCheck_zero_of_lt hx, eqCheck_min_of_lt hx⟩
   show U256.eqCheck (U256.and (Posm.word W (keccakTwoWords t 0x2)) addrMask) 0 = 0x0
-  rw [and_mask160, ← Lp.holder_eq]
+  rw [and_mask160, ← Lp.owner_eq]
   exact eqCheck_of_ne (addr_toU256_ne_zero hown)
 
-/-- **The holder's side selects the approval path** (`Lp.OnHolderSide`, `Lp.Eligible.side`): the
+/-- **The holder's side selects the approval path** (`Lp.ApprovedOrOwner`, `Lp.Eligible.side`): the
 sender is the holder; or it is not and is the approved address; or it is neither and is an
 operator of the holder. These are the three ways the bytecode's check at pc `0x32d6` to `0x4a44`
 succeeds, in the order it tries them. -/
 theorem Lp.callback_case (W : World) (a : Address) (t : U256) (x : Nat)
-    (hside : Lp.OnHolderSide W a t) :
+    (hside : Lp.ApprovedOrOwner W a t) :
     PositionManager.GasCallback.IsHolder (Lp.vals W a t x) ∨
       PositionManager.GasCallback.IsApproved (Lp.vals W a t x) ∨
       PositionManager.GasCallback.IsOperator (Lp.vals W a t x) := by
   obtain ⟨-, -, hcase⟩ := hside
   have hlock : U256.and a.toU256 addrMask = a.toU256 := and_mask160_addr a
   have hown : U256.and (U256.and (Posm.word W (keccakTwoWords t 0x2)) addrMask) addrMask =
-      (Lp.holder W t).toU256 := by
-    rw [and_mask160 (Posm.word W _), ← Lp.holder_eq, and_mask160_addr]
+      (Lp.owner W t).toU256 := by
+    rw [and_mask160 (Posm.word W _), ← Lp.owner_eq, and_mask160_addr]
   have happ : U256.and (Posm.word W (keccakTwoWords t 0x4)) addrMask =
       (Lp.approved W t).toU256 := by
     rw [and_mask160, ← Lp.approved_eq]
-  by_cases h1 : a = Lp.holder W t
+  by_cases h1 : a = Lp.owner W t
   · refine .inl ⟨?_⟩
     show U256.eqCheck (U256.and a.toU256 addrMask)
       (U256.and (U256.and (Posm.word W (keccakTwoWords t 0x2)) addrMask) addrMask) = 0x1
@@ -375,7 +375,7 @@ theorem Lp.callback_case (W : World) (a : Address) (t : U256) (x : Nat)
         (U256.and a.toU256 addrMask) = 0x1
       rw [hlock, happ, ← h2]
       exact eqCheck_self _
-    · have hop : Lp.IsOperator W (Lp.holder W t) a := by
+    · have hop : Lp.IsOperator W (Lp.owner W t) a := by
         rcases hcase with h | h | h
         · exact absurd h h1
         · exact absurd h h2
@@ -400,7 +400,7 @@ callback is entered from (`Lp.callbackWorld W a`: the sender `a` in the position
 running the position manager's code as the position manager, called by the manager with no value,
 under a covered fork, with depth left, whose call data is `unlockCallback(bytes)` on the
 request's two actions (`Lp.callbackCalldata`); the sender on the token's holder's side in `W`
-(`Lp.OnHolderSide`, `Lp.Eligible.side`) and the amount at most the token's liquidity
+(`Lp.ApprovedOrOwner`, `Lp.Eligible.side`) and the amount at most the token's liquidity
 (`Lp.Eligible.part`); the manager's code at its address; and `23971 ≤ g < 2^256`. Then the
 frame's run reaches pc `0x5791` with at least `g − 21371` gas left (its own code, every storage
 read priced cold: seven reads on the operator's path), and its next step is the `CALL` that opens
@@ -414,7 +414,7 @@ theorem Lp.callback_opens_modify {ctx : CallContext} {s : Frame.State} {g : Nat}
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
     (hcd : ctx.calldata = Lp.callbackCalldata t x c0 c1 r) (hvalue : ctx.value = 0)
     (hdepth : ctx.depthLeft ≠ 0) (hrec : ctx.recipient = Posm.addr)
-    (hcaller : ctx.caller = manager) (hside : Lp.OnHolderSide W a t)
+    (hcaller : ctx.caller = manager) (hside : Lp.ApprovedOrOwner W a t)
     (hpart : x ≤ Lp.liquidity W t) (hmgr : W.state.getCode manager = managerCode)
     (hfresh : Sh (Lp.callbackWorld W a) s [] Memory.empty g 0) (hg : 23971 ≤ g)
     (hG : g < 2 ^ 256) :
@@ -475,7 +475,7 @@ grant.** A fresh frame (empty stack and memory, `G` gas, world `W`) running the 
 code as the position manager, under a covered fork, not static, with three levels of depth left,
 whose call data is the withdrawal request `Lp.withdrawal w t x r`; no request in progress in `W`
 (`Lp.NoRequest`), the manager locked in `W` (`Locked`), each contract's code at its address, the
-request's sender on the token's holder's side in `W` (`Lp.OnHolderSide`) and the amount at most
+request's sender on the token's holder's side in `W` (`Lp.ApprovedOrOwner`) and the amount at most
 the token's liquidity in `W`; and `32744 ≤ G < 2^256`. Then:
 
 * the frame's run reaches pc `0x21ba` with exactly `G − 1658` gas left, and its next step opens a
@@ -503,7 +503,7 @@ theorem Lp.withdrawal_opens_modify {ctx : CallContext} {s : Frame.State} {G : Na
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
     (hmgr : W.state.getCode manager = managerCode)
     (hposm : W.state.getCode Posm.addr = Posm.code)
-    (hside : Lp.OnHolderSide W ctx.caller t) (hpart : x ≤ Lp.liquidity W t)
+    (hside : Lp.ApprovedOrOwner W ctx.caller t) (hpart : x ≤ Lp.liquidity W t)
     (hfresh : Sh W s [] Memory.empty G 0) (hg : 32744 ≤ G) (hG : G < 2 ^ 256) :
     Reach ⟨0, ctx, s⟩ fun q => q.pc = 0x21ba ∧ q.context = ctx ∧ q.state.gasLeft = G - 1658 ∧
       ∃ child pending cr, step q = .ok (.spawn child pending 0x21bb) ∧ enter child = .run cr ∧

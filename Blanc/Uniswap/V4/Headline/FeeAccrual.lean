@@ -1,12 +1,12 @@
 import Blanc.Uniswap.V4.FeeAccrual
-import Blanc.Uniswap.V4.Review.SolvencyProposed
-import Blanc.Uniswap.V4.Review.SurfaceCheck
+import Blanc.Uniswap.V4.Headline.Solvency
+import Blanc.Uniswap.V4.Headline.SurfaceCheck
 
 /-!
 # Uniswap v4 fee accrual, restated: an internal step, not a headline
 
 **Status (the user, 2026-12-05):** not a headline. The fees-owed headline
-(`FeesOwedProposed.lean`, `v4_fees_owed_headline`) says, for every position, how its accrued
+(`Headline/FeesOwed.lean`, `v4_fees_owed_headline`) says, for every position, how its accrued
 growth moves from moment to moment, with each credit worked out on the pool as its positions make
 it; that contains this statement's content for any range a position holds. This statement stays
 as the lemma the fees-owed proof is built on, and WSL has proved it

@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Review.SolvencyCallCore
+import Blanc.Uniswap.V4.Proof.SolvencyCallCore
 import Blanc.Chain.EtherHistoryFrames
 import Blanc.Chain.EtherHistoryTerminal
 
