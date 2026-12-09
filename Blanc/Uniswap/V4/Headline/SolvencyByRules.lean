@@ -3,11 +3,11 @@ import Blanc.Uniswap.V4.Headline.Solvency
 import Blanc.Uniswap.V4.Headline.SurfaceCheck
 
 /-!
-# Uniswap v4 solvency for a token that plays by the rules: restated (a draft for the user's review)
+# Uniswap v4 solvency for a token that plays by the rules
 
-The statement this restates is `Blanc.V4.v4_solvent_by_rules` (`Blanc/Uniswap/V4/RuleBook.lean`),
-frozen on 2026-11-30 and rescinded with the other frozen statements on 2026-12-04. Nothing here
-is frozen, and the statement in section 4 is a **statement only**.
+`v4_solvent_by_rules_headline`, in section 4, was approved by the user on 2026-12-04. It is a
+**statement only** on this branch: `Headline/README.md` names the proof written for it and says
+why it does not build. Nothing here is frozen.
 
 ## What it is for
 
@@ -33,34 +33,35 @@ The calls the manager makes (rules 5 and 6) are the five kinds its code can send
 a `balanceOf`, a hook callback, an unlock callback and a plain payment of ether. The last three
 reach the token only when the token's address is also a hook, an opener or a recipient.
 
-## What changed against the frozen statement
+## Choices to judge
 
-* **The same vocabulary as the other restated headlines**: the manager's forks, the manager fresh
-  at a block's end, the observation, the hash premise, and the calls of what a block did. No
-  place, point, visit or scan is on the surface.
+* **The same vocabulary as the other headlines**: the manager's forks, the manager fresh at a
+  block's end, the observation, the hash premise, and the calls of what a block did.
 * **The rules are read over what stands of the execution**, as the token premise of the solvency
-  statement is. The frozen rules ranged over every executed transition, rolled back or not, with
-  an exemption where a rollback restores a world.
+  statement is. Nothing is asked of what the code of a failed call did.
 * **Rule 4 is the solvency statement's own budget rule** (`within`), applied to each of the
   manager's transfers with that transfer's amount.
 * **A call is told from a delegate call by its target, recipient, and `transfersValue`** (with
   `caller = none` admitting top-level calls), not by the opcode at the call site: in Jaune a
   `DELEGATECALL` keeps `target = some recipient` with `transfersValue = false`, whereas `CALL`,
   `CALLCODE`, and `STATICCALL` set `transfersValue = true`. A call the token makes to itself by
-  `CALLCODE` therefore counts as a new use of the token by the token; the frozen statement did not
-  count it. (My choice, to be reviewed.)
+  `CALLCODE` therefore counts as a new use of the token by the token. (A choice made in drafting.)
 
-## How it is cut into units (2026-12-07)
+The statement this one replaced is `Blanc.V4.v4_solvent_by_rules`
+(`Blanc/Uniswap/V4/RuleBook.lean`), frozen on 2026-11-30 and rescinded on 2026-12-04. Its rules
+range over every executed transition, rolled back or not, and it does not count a `CALLCODE` the
+token makes to itself as a new use.
+
+## How it is cut into units
 
 Every definition the statement reaches in this file has at most nine parts and about nine lines.
-The content is that of the statement approved on 2026-12-05; only the cutting changed.
+The statement was cut this way on 2026-12-07, without change of content.
 
 * **Each rule is its own definition** (section 3), about one change of world or one call.
   `RulesOver` says the six hold along a stretch of execution, and `RulesInBlock` is the stretch
-  that is one block. It was a structure with the six rules written out in its fields.
+  that is one block.
 * **Each kind of call the manager makes is its own definition** (section 2). `IsManagerCall` is
-  "the manager's code sent it" and "it is of the kind named". It was one definition with a
-  five-way case split.
+  "the manager's code sent it" and "it is of the kind named".
 
 ## How it relates to the solvency statement
 

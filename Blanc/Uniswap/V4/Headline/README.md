@@ -10,34 +10,75 @@ proof that a revision breaks is left broken and listed here.
 
 | Statement | File | Standing | Proof |
 |---|---|---|---|
-| `v4_solvent_ether_headline` | `Solvency.lean` | approved 2026-12-04; shown as an enabling result | `Proof/SolvencyEtherProof.lean`, not rebuilt since the move |
-| `v4_solvent_given_honesty` | `Solvency.lean` | internal step | `Proof/SolvencyTokenProof.lean`, not rebuilt since the move |
-| `v4_solvent_by_rules_headline` | `SolvencyByRules.lean` | approved 2026-12-04; restructured 2026-12-07 without change of meaning; shown as an enabling result | `Proof/SolvencyByRulesCallProof.lean`, **broken**: written against the definitions before the restructure (`blockMoves`, the shape of `IsManagerCall`) |
+| `v4_solvent_ether_headline` | `Solvency.lean` | approved 2026-12-04; shown as an enabling result; binders named on 2026-12-10 (change 1 below) | `Proof/SolvencyEtherProof.lean`, does not elaborate |
+| `v4_solvent_given_honesty` | `Solvency.lean` | internal step | `Proof/SolvencyTokenProof.lean`, does not elaborate |
+| `v4_solvent_by_rules_headline` | `SolvencyByRules.lean` | approved 2026-12-04; restructured 2026-12-07 without change of meaning; shown as an enabling result; changes 1 to 3 below | `Proof/SolvencyByRulesCallProof.lean`, **broken**: written against the definitions before the restructure |
 | `v4_fee_growth_accrues`, `v4_fees_accrue_by_range` | `FeeAccrual.lean` | internal steps | `Proof/FeeAccrualProof.lean`, not rebuilt since the move |
-| `v4_fees_owed_headline` | `FeesOwed.lean` | approved 2026-12-05; its derivation under the situated-reasoner test is owed | `Proof/FeesOwedProof.lean`, not rebuilt since the move |
-| `v4_withdraws_headline` | `Withdrawal.lean` | the user took the current form on 2026-12-10 unless a special reason made it unusable; two defects were found and fixed the same day on the user's word (next section); **the fixed form awaits the user's review** | none. The walk of the position manager's code (`Proof/Withdrawal*.lean`) was written toward the earlier statements |
-| `weth_behaves`, `usdc_behaves` | `TokenTheorems.lean` | first drafts | none |
-| `v4_withdraws_in_call_headline` | `WithdrawalCall.lean` | first draft, 2026-12-10: any call carrying the request, by an account that may act on the position, anywhere in a transaction; an enabling result for the three below and above | none |
-| `v4_withdraws_through_alm_proxy` | `WithdrawalVia.lean` | first draft, 2026-12-10: `ALMProxy.doCall` by a `CONTROLLER` account forwarding the request | none; `ALMProxy`'s code is not in the tree |
-| `v4_withdraws_through_safe` | `WithdrawalVia.lean` | first draft, 2026-12-10: `execTransaction` on a Safe 1.4.1 with no guard, each signer signing off chain (ECDSA) or on chain (the sender, or an approved hash) | none; the Safe's code is not in the tree |
-| `v4_position_untouched_headline` | `Integrity.lean` | first draft, 2026-12-10: nobody but an account that may act on a position changes it | none |
-| `v4_no_new_actor_headline` | `Integrity.lean` | first draft, 2026-12-10: nobody new may act on a position unless its owner's side lets them, or the owner signed | none |
-| integrity, "a move does what it asks", for additions | not stated | not drafted: an addition is paid through Permit2, which has no vocabulary here | none |
+| `v4_fees_owed_headline` | `FeesOwed.lean` | approved 2026-12-05; changes 4 and 5 below; put through the situated-reasoner test on 2026-12-10: alone it gives a reader only the step from one moment to the next | `Proof/FeesOwedProof.lean`, not rebuilt since the move |
+| `v4_fees_accrue_undisturbed` | `FeesOwed.lean` | new on 2026-12-10, from that test: a position read at a block's end, and any later moment before which no liquidity call on it took effect. **Awaits the user's review** | proved from `v4_fees_owed_headline` in `Proof/FeesAccrueUndisturbed.lean`, which builds |
+| `v4_withdraws_headline` | `Withdrawal.lean` | the user took the form of 2026-12-09; repaired on 2026-12-10 (the two defects below, and the review's points 1, 2 and 6). **The repaired form awaits the user's review** | none. The walk of the position manager's code (`Proof/Withdrawal*.lean`) was written toward the earlier statements |
+| `weth_behaves`, `usdc_behaves` | `TokenTheorems.lean` | first drafts, restated on 2026-12-10: for any call tried in a block's next transaction, with the token's code as a parameter | none; neither token's code is in the tree |
+| `v4_withdraws_in_call_headline` | `WithdrawalCall.lean` | first draft, 2026-12-10: any call carrying the request, by an account that may act on the position, anywhere in a transaction, with a deadline that has not passed; an enabling result for the two below | none |
+| `v4_withdraws_through_safe` | `WithdrawalVia.lean` | first draft, restated on 2026-12-10 for a reader at a block's end: a transaction to a Safe 1.4.1 that owns the position | none; the Safe's code is a parameter |
+| `v4_withdraws_through_alm_proxy` | `WithdrawalVia.lean` | first draft, 2026-12-10, for a call: `ALMProxy.doCall` by an account with the `CONTROLLER` role. Only contracts have held that role, so its user is a theorem about a controller, which is not planned | none; `ALMProxy`'s code is a parameter |
+| `v4_position_untouched_headline`, `v4_no_new_actor_headline` | `Integrity.lean` | first drafts, 2026-12-10: conduct asked of whoever may act on the position when its call starts | none |
+| `v4_position_kept_headline` | `Integrity.lean` | first draft, 2026-12-10, from the situated-reasoner test: both conclusions, with conduct asked of the accounts that may act at the reading. Proposed in place of the two above. **The choice is the user's** | none |
+| integrity, "a move does what it asks", for additions | not stated | not drafted. The goal keeps the payment for an addition out of this clause, so it can be stated on the present vocabulary. **Whether to draft it is the user's decision** | none |
+
+Facts about the past that the statements take as premises, and that no single read shows. Each is
+owed as a theorem of its own, and none is stated in the present vocabulary:
+
+| Fact | Used by | State |
+|---|---|---|
+| Before the block it is read fresh at, nothing acted as the manager but its creation code and its runtime | rule 1 of `v4_solvent_by_rules_headline`, through the token theorems | the manager's creation is walked and proved over the earlier point list (`Creation.lean`); not restated |
+| Over a token's whole life, an allowance from an owner arises only by that owner's call or signature, and its balances are covered | `usdc_behaves` (`UsdcFromCreation`), `weth_behaves` (`WethGiven`) | not stated; for USDC it spans four implementations |
+| An owner's operators in the position manager come only from the owner's own `setApprovalForAll` calls and from signatures by the owner that it accepted | saying who may act on a position at a reading (`v4_position_kept_headline`) | not stated |
+
+## What the independent review of 2026-12-10 changed
+
+The review is in the goal store (`reports/v4-independent-review-20261210.md`), with the verdict the
+user accepted and what was applied (`reports/v4-review-verdict-20261210.md`).
+
+False as written, repaired: a position could be read before its contract existed
+(`ContractsInPlaceBy`); the position manager's storage was unconstrained (`FreshPosm`); the token
+theorems concluded for an execution tied to nothing (`TriedInNext`); WETH's backing could wrap
+before the landing (`EtherFits`); USDC with recipient zero. Unprovable as written, repaired: code
+named by hash (now a parameter); a block in progress without its gas limit bound.
+
+Restated for a reader at a block's end: the Safe statement, with signature recovery in place and a
+hash premise for the Safe's own storage. Stated once where there were two: what is asked of a
+currency and inside the call (shared by the transaction and call statements); the hash premise
+(`AccountSlotsApart`, for any account); what a call credits (`callCredits`); `selModifyLiquidity`.
+
+Added, from the two derivations written on 2026-12-10 (goal store,
+`reports/v4-fees-owed-situated-test-20261210.md` and `reports/v4-integrity-situated-test-20261210.md`):
+`v4_fees_accrue_undisturbed` with its proof, and `v4_position_kept_headline`.
+
+**Changes to text the user had approved, each without change of meaning, for the user to see:**
+
+1. The binders of the two solvency statements are named and commented (`freshAt`, `later`, `seen`,
+   `book`).
+2. `NoSlotCollision` is defined by `SlotsApart` (`Solvency.lean`), which the other hash premises
+   share. A proof that takes `NoSlotCollision` apart must unfold `SlotsApart` first.
+3. `SolvencyByRules.lean` uses the vocabulary's `RuleBook` in place of a copy.
+4. The binders of `v4_fees_owed_headline` are named and commented (`position`, `freshAt`, `place`,
+   `moment`, `call`).
+5. `positionsView` is split into `heldAt`, `liquidityInRange`, `liquidityUsing`, `liquidityNet` and
+   `usedTicksWord`; `itemCredits` and the fees-owed statement share `callCredits`, read where
+   `readsPoolIn` says.
 
 ## Two defects found and fixed in `v4_withdraws_headline` (2026-12-10)
 
 1. **It was false for a token that refuses the payment.** What the statement asks of outside code
-   inside the transaction was asked of the calls listed in `rootDid execution`, which lists what a
-   call's code did only when the call succeeded. For a token that reverts on the manager's
+   inside the transaction was asked of what was kept (`executionDid`, then `rootDid`), which lists
+   what a call's code did only when the call succeeded. For a token that reverts on the manager's
    `transfer` the withdrawal fails and nothing is listed, so every premise about the transaction
-   held with nothing to be about while `Withdrawn` was false. Fixed: those premises now read what
-   the transaction tried (`attempt`, built on `tried` in `Blanc/Chain/HistoryFrames.lean`), which
-   lists what the two contracts' code did whether or not it was kept (`tried` lists everything; `keeping` leaves out what failed calls to other code did). Nothing new is asked of a
-   token; `TokenPaysOut` already said each `transfer` succeeds. The token's rules inside the
-   transaction are asked call by call (`KeepsRules`, part 3), because a transaction that fails is
-   undone as a whole. USDC's conduct premise in `TokenTheorems.lean` reads `attempt` too. The
-   conclusion still reads `rootDid`. The safety statements keep the kept-only record.
-2. **A caller at the zero address was not covered.** Fixed: `NoCallFromZeroThroughout` is a new
+   held with nothing to be about while `Withdrawn` was false. Fixed: those premises read what the
+   transaction tried (`attempt`, built on `tried` in `Blanc/Chain/HistoryFrames.lean`), kept or
+   not. The token's rules inside the transaction are asked call by call (`KeepsRulesInside`),
+   because a transaction that fails is undone as a whole. The conclusion still reads what was
+   kept. The safety statements keep the kept-only record.
+2. **A caller at the zero address was not covered.** Fixed: `NoCallFromZeroThroughout` is a
    premise (virtually certain), over the blocks after the reading, the block so far, and what the
    withdrawal tried. The integrity statements carry the same premise over later blocks.
 
@@ -72,8 +113,9 @@ Jaune. A change to Jaune is made there, pushed, and the pin here moved in the sa
   `Frame.enteredRoot` is `Frame.topLevelExecution?`, the `enteredRoot` of a top-level result and of an
   operation result is `execution?`, every `roots` is `executions`, and the module
   `Jaune.FrameRun.EnteredRoots` is `Jaune.FrameRun.EnteredExecutions`. A rename only; the entries above
-  are written with the new names. Blanc's own names that say "root" for the same thing (`rootPoints`,
-  `rootDid`, `RootCodeAt`, binders named `root`) are not renamed.
+  are written with the new names. Of Blanc's own names that say "root" for the same thing,
+  `rootDid` is now `executionDid` and the unused `rootTried` is gone; `rootPoints`, `RootCodeAt`
+  and binders named `root` in files the statements do not read are not renamed.
 
 Blanc records its Jaune pin in four more places that a gate checks at landing
 (`python3 scripts/report-pin-readers.py` lists them). They still name `eadc6fc` and are brought up
@@ -95,11 +137,25 @@ Every proof file that imports one of them is blocked behind it, so the proof tab
 read as: no native proof builds at present. The files the statements import were repaired
 (`Blanc/Chain/History`, `HistoryFrames`, `Ether`, `SpineBridgeFacts`) and build.
 
-`Exec/WitnessFees.lean` runs the two fee statements' definitions on the executed witness; it builds
-under the present pin.
+The one proof file that builds is `Proof/FeesAccrueUndisturbed.lean`, which imports statements
+only.
 
-`SurfaceCheck.lean` defines the machine check of what a statement reaches; `SolvencyChecks.lean`
-runs it on the solvency statements. The other files run it on their own statement.
+Written against definitions this revision changed, and to be repaired when proof work resumes:
+`Proof/FeeAccrualCallBooks.lean` unfolds `itemCredits`, which now reads through `callCredits`;
+`Proof/FeesOwedHelpers.lean` names `Blanc.V4.Headline.selModifyLiquidity`, which is now
+`Blanc.V4.selModifyLiquidity` (`Blanc/Uniswap/V4/LiquidityCall.lean`); `Proof/F2Integrity.lean`
+keeps a copy of that selector in its own namespace.
+
+`Exec/WitnessFees.lean` runs the two fee statements' definitions on the executed witness; it builds
+under the present pin. It does not run `v4_fees_accrue_undisturbed`.
+
+`SurfaceCheck.lean` defines the machine check of what a statement reaches. Each statement's file
+asserts that its surface is clean. `SolvencyChecks.lean` and `SurfaceChecks.lean` pin, for every
+statement, which of Jaune's names for the record of a run it reaches.
+
+Not registered in `Blanc.lean`: the modules under `Headline/`, `Blanc/Uniswap/V4/LiquidityCall.lean`
+and `Proof/FeesAccrueUndisturbed.lean`. The root is generated (`scripts/generate-root.py`) and is
+brought up once, when the branch lands.
 
 Still in the vocabulary files, and no longer current: the earlier statements over the point list
 (`v4_solvent`, `v4_solvent_ether`, `v4_ledger_token`, `v4_ledger_ether`, `v4_fees_accrue`,

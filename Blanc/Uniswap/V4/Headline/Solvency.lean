@@ -4,8 +4,10 @@ import Blanc.Chain.HistoryFrames
 /-!
 # Uniswap v4 solvency: the headline, over calls and what their code did
 
-The current statements (the fifth form drafted; the four earlier ones are in the branch's Git
-history, in a directory `Review/` that the tree no longer has). Nothing here is frozen.
+`v4_solvent_ether_headline`, approved by the user on 2026-12-04, and `v4_solvent_given_honesty`,
+an internal step, are in section 6. Nothing here is frozen. This file also holds what the other
+statements share: where a conclusion is read, the manager fresh at a block's end, and the hash
+premise (`SlotsApart`).
 
 ## The rule this file follows
 
@@ -22,8 +24,7 @@ what the callee's code did in turn. So calls nest in the type itself.
 
 **A call that did not succeed holds nothing.** Whatever its code did was rolled back, so the
 caller resumes after the failed result. Nothing in this file says anything about the
-inside of such a call: no premise ranges over it, and the conclusion is never read in it. The
-fourth form listed those instructions and asked the token and hash premises to hold of them too.
+inside of such a call: no premise ranges over it, and the conclusion is never read in it.
 
 Under the call view the reader meets Jaune's record of one call's execution (`Frame.Run`: its seven
 constructors are one instruction, a call that completes at once, a call that runs code, and the
@@ -32,21 +33,22 @@ and a history (`History`).
 
 ## What is proved and what is not
 
-Both statements in section 6 are **statements only**. The fourth form's ether statement was
-proved by wrapping the frozen theorem; that proof does not carry over, because these premises
-assume less than the frozen ones (nothing about failed calls), so the frozen theorem no longer
-applies.
+Both statements in section 6 are **statements only** on this branch. `Headline/README.md` names
+the proof written for each and says why none builds at present.
 
 `Headline/SolvencyChecks.lean` checks this file's surface by machine.
 
-## What this form gives up, against the frozen statements
+## Choices to judge
 
 * The history is taken up at the end of a block at which the manager's account is as its
-  deployment leaves it. The frozen statements take any quiet place at which it is, the return of
-  the creating call for one. A block's end is where the chain commits to its state, so there the
+  deployment leaves it. A block's end is where the chain commits to its state, so there the
   premise is checked by one account proof against the block's header.
 * Observations start in the block after that one.
 * The hash premise covers what the manager hashed in the whole history, not a stretch of it.
+
+The statements these replaced are `Blanc.V4.v4_solvent` and `Blanc.V4.v4_solvent_ether`
+(`Blanc/Uniswap/V4/Solvency.lean`), frozen and then rescinded on 2026-12-04. They take up the
+history at any quiet place at which the manager is fresh, the return of the creating call for one.
 -/
 
 namespace Blanc.V4.Headline

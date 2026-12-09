@@ -4,27 +4,25 @@ import Blanc.Uniswap.V4.Headline.Solvency
 import Blanc.Uniswap.V4.Headline.SurfaceCheck
 
 /-!
-# Uniswap v4 fee accrual, restated: an internal step, not a headline
+# Uniswap v4 fee accrual between two block ends: an internal step, not a headline
 
-**Status (the user, 2026-12-05):** not a headline. The fees-owed headline
+**Standing (the user, 2026-12-05):** not a headline. The fees-owed headline
 (`Headline/FeesOwed.lean`, `v4_fees_owed_headline`) says, for every position, how its accrued
 growth moves from moment to moment, with each credit worked out on the pool as its positions make
 it; that contains this statement's content for any range a position holds. This statement stays
-as the lemma the fees-owed proof is built on, and WSL has proved it
-(`FeeAccrualProof.lean`). The surface rule does not bind it.
+as the lemma the fees-owed proof is built on. The rule about a headline's surface does not bind
+it. The statements in sections 3 and 4 are **statements only** on this branch: the proof written
+for them is `Proof/FeeAccrualProof.lean`, and `Headline/README.md` says why no such proof builds
+at present.
 
-The frozen statement is `Blanc.V4.v4_fees_accrue` (`Blanc/Uniswap/V4/FeeAccrual.lean`), which is
-proved. This file restates it under the principles the user settled on the solvency headlines
-(Plans `reports/v4-headline-principles-20261203.md`). Nothing here is frozen, and the statements
-in sections 3 and 4 are **statements only**.
-
-The main statement is `v4_fee_growth_accrues` (section 4); it was this draft's headline until
-2026-12-05. Its one premise about the pool is that
+The main statement is `v4_fee_growth_accrues` (section 4). Its one premise about the pool is that
 the position holds liquidity in between, which a liquidity provider makes true by keeping their
-liquidity in. It does not ask that the position's ticks be in order: that follows from the
-position holding liquidity. `v4_fees_accrue_by_range` (section 3) is its precursor, about any
-range whose two ticks stay initialised; the headline follows from it and two owed facts
+liquidity in. `v4_fees_accrue_by_range` (section 3) is its precursor, about any range whose two
+ticks stay initialised; the main statement follows from it and two owed facts
 (`growth_accrues_of_by_range`, proved in section 5).
+
+Section 1 also defines what a call to the manager credits (`callCredits`) and the pool it reads
+(`readsPoolIn`). The fees-owed statements use both.
 
 ## What it says
 
@@ -46,38 +44,35 @@ What a swap or a donation credits is computed by the arithmetic specification of
 from the call's own arguments. Each credit's growth is a 256-bit word, so the sum of the
 credits wraps by its type, as the contract's counter does.
 
-## What changed against the frozen statement
+## Choices to judge
 
 * **The same vocabulary as the solvency headlines.** The history is taken up at a block's end at
   which the manager is fresh (`FreshAtBlockEnd`), under the manager's forks
   (`UnderManagerForks`), with the hash premise over what the manager hashed (`NoSlotCollision`).
   Swaps and donations are found among the calls of what a block did (`Call`, `Item`, `blockDid`,
-  `everywhere`). No place, point or visit is on the surface.
-* **Read at block ends only.** The frozen statement compares any two observed places. This one
-  compares the ends of two blocks. A block's end is where the chain commits to its state, so the
-  counter can be read there by anyone, and no swap or donation is half done there. It gives up
-  the moments inside a block.
+  `everywhere`).
+* **Read at block ends only.** The statement compares the ends of two blocks. A block's end is
+  where the chain commits to its state, so the counter can be read there by anyone, and no swap
+  or donation is half done there. It says nothing of the moments inside a block; the fees-owed
+  headline does.
 * **The pool as the call read it.** A swap or donation reads the pool after its before-callback
-  returns, if it makes one, and otherwise as it starts. The frozen statement names this by a
-  position in the point list; here it is the world the manager finds after that callback, or the
-  world the call starts in.
-* **The hash premise** covers the whole history, as in the solvency headlines; the frozen one
-  stops at the later moment.
+  returns, if it makes one, and otherwise as it starts: the world the manager finds after that
+  callback, or the world the call starts in.
+* **The hash premise** covers the whole history, as in the solvency headlines.
+* **The position holds liquidity, in place of a premise about its ticks.** That a range's two
+  ticks stay initialised cannot be checked from two readings, it is not certain for an arbitrary
+  range, and if it fails the conclusion is false. The main statement asks instead that the
+  position holds liquidity, and owes the proof that such a position keeps its two ticks
+  initialised (`HeldLiquidityKeepsTicks`).
+* **No ordering of the ticks is asked.** A position that holds liquidity after the manager was
+  fresh has its ticks in order by the manager's own code (`LiquidityOnlyInOrder`, owed).
+* **The credits are an outcome** that the conclusion asserts to be `ok`. The counter is read as a
+  `uint256`, whose addition wraps. No premise is made about any token: the counters are the
+  manager's own books.
 
-* **The premise about the ticks is replaced in the headline.** The frozen statement asks that
-  the range's two ticks stay initialised. That cannot be checked from two readings, it is not
-  certain for an arbitrary range, and if it fails the conclusion is false. The headline asks
-  instead that the position holds liquidity, and owes the proof that such a position keeps its
-  two ticks initialised (`HeldLiquidityKeepsTicks`).
-* **No ordering of the ticks is asked.** The frozen statement takes a range with its lower tick
-  below its upper. The headline takes any position: one that holds liquidity after the manager
-  was fresh has its ticks in order by the manager's own code (`LiquidityOnlyInOrder`, owed).
-
-## What is kept
-
-The credits carried as an
-outcome that the conclusion asserts to be `ok`; the counter read as a `uint256`, whose addition
-wraps. No premise about any token: the counters are the manager's own books.
+The statement this one replaced is `Blanc.V4.v4_fees_accrue` (`Blanc/Uniswap/V4/FeeAccrual.lean`),
+frozen and then rescinded on 2026-12-04. It compares any two observed places of the point list and
+asks that the range's two ticks stay initialised.
 -/
 
 namespace Blanc.V4.Headline

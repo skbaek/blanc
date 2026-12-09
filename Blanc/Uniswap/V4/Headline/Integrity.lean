@@ -3,8 +3,9 @@ import Blanc.Uniswap.V4.Headline.Withdrawal
 /-!
 # Uniswap v4 integrity for a liquidity provider: nothing else touches a position (a first draft)
 
-Two statements, both **statements only**, drafted on 2026-12-10 for the user's review. Neither is
-approved and neither is proved.
+Three statements, all **statements only**, drafted on 2026-12-10 for the user's review. None is
+approved and none is proved. The third was written after the first two were put through the
+situated-reasoner test, and is proposed in their place (see "Whose conduct is asked" below).
 
 ## What they say
 
@@ -20,8 +21,34 @@ approved and neither is proved.
   statement's premise is about grows only by what the owner's side does, or by a permit the owner
   signed.
 
+* `v4_position_kept_headline`. Both conclusions at once, with the conduct asked of the accounts
+  that may act on the position *at the reading*. If they leave it alone and let nobody in, and the
+  owner signs no permit, then at the end of every later block the position is exactly as read, and
+  nobody may act on it who could not at the reading.
+
 Together they are the goal's second integrity clause, in the user's words of 2026-11-27: "when I
 did *NOT* make a legitimate liquidity-changing move, my liquidity does not change."
+
+## Whose conduct is asked
+
+The first two statements ask conduct of "an account that may act on the position when its call
+starts". Who that is depends on everything that happened before the call. An owner at a block's
+end cannot say whose conduct she is asking for unless she knows that nobody new has come to act on
+the position, which is the second statement, needed for every later caller at once, with a
+premise about the same accounts. Putting the two together takes an induction over time that the
+test does not give her, and that cannot be done from the second statement either, since it speaks
+of whole blocks. The derivation is in the goal store,
+`reports/v4-integrity-situated-test-20261210.md`.
+
+The third statement asks conduct of the accounts that may act on the position at the reading: a
+set fixed by one world, in which any account's membership is three reads (`ownerOf`,
+`getApproved`, `isApprovedForAll`). Its price is one more hash premise: for each account that
+calls the position manager afterwards, the word that would make that account an operator is kept
+apart from every other slot (`CallersSlotsApart`). The first two statements do not need it,
+because their premise reads who may act in the world each call starts in, whatever put it there.
+
+Which form stands is the user's decision. The withdrawal statement's conduct premise
+(`LeftAlone`) has the first form.
 
 ## How they are laid out
 
@@ -55,10 +82,13 @@ position manager's words alone.
   changes the position's liquidity by exactly the amount asked, and that the pool charges the
   position manager for it within the maxima the move named. Whether to draft it is open
   (`Headline/README.md`).
-* **Operators as a set.** The second statement is about one account at a time, because the hash
-  premise lists the storage words it reads and an operator's word depends on the account. A reader
-  cannot read that word for every account, so it does not by itself give "only these accounts may
-  act"; how to state that is to be settled when the statement's derivation is written.
+* **Operators as a list.** Whether one account is an operator of the owner is one read. That no
+  account other than those a reader knows of is one is not: the operators are a mapping, and no
+  single read shows it empty. The third statement does not need the list, because it asks conduct
+  of whoever may act at the reading. An owner who wants to say "that is only me" needs a fact
+  about the past: an owner's operators come only from the owner's own `setApprovalForAll` calls
+  and from signatures by the owner that the position manager accepted. That statement is not
+  drafted.
 
 ## Why the position manager is read fresh
 
@@ -278,6 +308,99 @@ def v4_no_new_actor_headline : Prop :=
     -- A world seen afterwards: a later block's end, or where a call of a later block starts.
     ∀ seen : World, SeenAfter hist readAt seen → ¬ Lp.ApprovedOrOwner seen a t
 
+/-! ## 6. For an owner at a block's end: the position stays as it is, and closed -/
+
+/-- **The accounts that may act on position `t` at the reading leave it alone and let nobody in**,
+in what code did: every call to the position manager sent by an account that may act on `t` in
+world `read` (its owner there, the address approved for it there, an operator of its owner there)
+
+1. leaves `t` the same (`SamePosition`), from the world the call starts in to the world its caller
+   resumes in, and
+2. lets nobody in: whoever may act on `t` when its caller resumes could when the call started.
+
+Calls by anyone else are not mentioned: that they can do neither is the statement. An account
+that sends the position manager nothing makes this true of itself. -/
+def KeptBy (read : World) (t : U256) (items : List Item) : Prop :=
+  ∀ made inside after, Item.call made inside after ∈ everywhere items →
+    Lp.RunsPosm made.message.context → Lp.ApprovedOrOwner read (sentBy made) t →
+    SamePosition t made.start after ∧
+      ∀ account, Lp.ApprovedOrOwner after account t → Lp.ApprovedOrOwner made.start account t
+
+/-- **After block `readAt`, position `t` is kept by the accounts that may act on it at the
+reading.**
+
+1. In every block after `readAt`, the accounts that may act on `t` in `read` leave it alone and let
+   nobody in. Conduct, of the owner and of the accounts the owner's side had let in by the reading.
+   Whether a given account is one of them is read (`ownerOf`, `getApproved`, `isApprovedForAll`).
+2. In every block after `readAt`, the position manager accepts no signature by the owner. Conduct,
+   of whoever holds the owner's key: sign no permit. For an owner that has signed one, the
+   statement does not speak. (That nobody else can produce such a signature is virtually certain.)
+3. In every block after `readAt`, no call reaches the position manager from the zero address.
+   Virtually certain. -/
+def KeptAfter (hist : History) (readAt : Nat) (t : U256) (read : World) : Prop :=
+  (∀ blk ∈ hist.runs.drop (readAt + 1), KeptBy read t (blockDid blk)) ∧
+    (∀ blk ∈ hist.runs.drop (readAt + 1), NoSignatureAccepted (Lp.owner read t) (blockDid blk)) ∧
+    ∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)
+
+/-- **The hash premise for whoever calls the position manager after block `readAt`**: for each
+account that sends it a call in a later block, the position manager's storage slots are kept apart
+with that account's operator word for the owner among the watched words (`PosmSlotsApart`). So no
+write lands on the word that would make the caller an operator. Virtually certain, for the
+accounts that do call: it fails only if a hash lands within 8 slots of another. -/
+def CallersSlotsApart (hist : History) (readAt : Nat) (read : World) (t : U256) : Prop :=
+  ∀ blk ∈ hist.runs.drop (readAt + 1), ∀ made inside after,
+    Item.call made inside after ∈ everywhere (blockDid blk) → Lp.RunsPosm made.message.context →
+    PosmSlotsApart hist read t (sentBy made) []
+
+/-- **Uniswap v4: a position stays as it is, and closed, while those who may act on it keep it
+so.** The owner of a position reads it at the end of a block. If the accounts that may act on it
+then leave it alone and let nobody in, and the owner signs no permit, then at the end of every
+later block it is exactly as read, and nobody may act on it who could not at the reading.
+
+The statement, part by part, with how a reader standing at the end of a block settles each:
+
+1. `UnderManagerForks`. Read, for the blocks so far; for those to come it bounds how far ahead the
+   statement speaks.
+2. `ContractsInPlaceBy`: the two contracts are in place by the end of block `readAt`. Read.
+3. `ExistsAtBlockEnd`: at the end of block `readAt` the position exists. Read.
+4. `KeptAfter`: afterwards the accounts that may act on it at the reading leave it alone and let
+   nobody in, no signature by the owner is accepted, and no call comes from the zero address.
+   Conduct, and virtually certain.
+5. `PositionSlotsApart`: the hash premise of the position. Virtually certain.
+6. `CallersSlotsApart`: the hash premise for whoever calls the position manager afterwards.
+   Virtually certain.
+7. Then at the end of every later block the position is the same (`SamePosition`), and
+8. in every world seen afterwards (`SeenAfter`), an account whose operator word is kept apart may
+   act on the position only if it could at the reading.
+
+So a position changes, or lets somebody new in, only if an account that could act on it at the
+reading does that; the owner signed a permit; two hashes land within 8 slots of each other; a call
+comes from the zero address; or the chain has moved to a fork not on the list.
+
+What it does not say: that the fees owed stay the same (they grow as the pool trades); and who the
+accounts that may act at the reading are, beyond what a reader reads of any one account.
+
+**Statement only.** -/
+def v4_position_kept_headline : Prop :=
+  ∀ -- The chain so far, with whatever blocks come after the reading.
+    (hist : History)
+    -- Three blocks of it: the two at whose ends the manager and the position manager are read
+    -- fresh, and the one at whose end the owner reads the position.
+    (freshAt posmFreshAt readAt : Nat)
+    -- The position, and the world it is read in.
+    (t : U256) (read : World),
+    UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt →
+    ExistsAtBlockEnd hist readAt t read →
+    KeptAfter hist readAt t read →
+    PositionSlotsApart hist read t (Lp.owner read t) → CallersSlotsApart hist readAt read t →
+    -- A later block, and the world at its end.
+    (∀ (later : Nat) (atEnd : World), readAt ≤ later → AtBlockEnd hist later atEnd →
+        SamePosition t read atEnd) ∧
+      -- A world seen afterwards, and an account.
+      ∀ (seen : World) (account : Address), SeenAfter hist readAt seen →
+        PosmSlotsApart hist read t account [] →
+        Lp.ApprovedOrOwner seen account t → Lp.ApprovedOrOwner read account t
+
 end Blanc.V4.Headline
 
 /-! ## The machine check of the surface -/
@@ -286,3 +409,5 @@ end Blanc.V4.Headline
 #assurance_surface Blanc.V4.Headline.v4_position_untouched_headline
 #assert_surface_clean Blanc.V4.Headline.v4_no_new_actor_headline
 #assurance_surface Blanc.V4.Headline.v4_no_new_actor_headline
+#assert_surface_clean Blanc.V4.Headline.v4_position_kept_headline
+#assurance_surface Blanc.V4.Headline.v4_position_kept_headline
