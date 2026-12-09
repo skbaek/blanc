@@ -243,8 +243,8 @@ How each premise is accepted:
 * `Locked w` says where the conclusion is read; it holds at every block's end and at the start
   of every transaction.
 * `TokenHonest`: none of the four kinds as it stands. It is about how the token's code behaved
-  over the history; the rule-abiding form (`v4_solvent_by_rules`) replaces it by rules that are
-  checked against the token's code.
+  over the history; the rule-abiding form (`v4_solvent_by_rules_headline`) replaces it by rules
+  that are checked against the token's code.
 * `NoSlotCollision`: virtually certain (it fails only if two of the hashes land within 8 slots
   of each other or of an end of the slot space).
 

@@ -53,8 +53,8 @@ bytes with the same hash cannot be ruled out. The bytes enter the tree with each
   the token records no allowance from the manager, and its recorded balances are covered (WETH: by
   the ether it holds; USDC: by its total supply). No read shows either: one ranges over every
   spender and the other over every holder. They are owed by a proof from the token's creation, the
-  goal's follow-up "No approval at creation, proved" (`blanc-uniswap-line-v6.md`, section 12, item
-  3), which is not stated here. The second fact was not in that follow-up: without it a token's
+  goal's follow-up "No approval at creation, proved" (Plans `goals/blanc-uniswap-line-v1.md`,
+  section 8, follow-up 3), which is not stated here. The second fact was not in that follow-up: without it a token's
   theorem ranges over starting states in which a balance is so large that a credit wraps around or
   the manager holds more than `2^127`.
 * **Conduct**, for USDC: every call that runs as USDC leaves it in order (`UsdcKeptInOrder`).
