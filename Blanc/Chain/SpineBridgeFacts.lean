@@ -454,10 +454,10 @@ theorem vir_rootPoints (b : Nat) (root : Root) : VisitsInRoots (rootPoints b roo
 theorem vir_topPoints (b : Nat) (run : TopLevel.Result) : VisitsInRoots (topPoints b run) := by
   cases run with
   | refused => exact vir_nil
-  | frame f refund top =>
+  | frame f refund result =>
     unfold topPoints
     refine vir_cons_none rfl ?_
-    cases top.root with
+    cases f.enteredRoot with
     | some r => exact vir_rootPoints b _
     | none => exact vir_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
 

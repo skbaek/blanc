@@ -54,14 +54,12 @@ private theorem visitsFrom_topPoints (b : Nat) {roots : List Root} {run : TopLev
     VisitsFrom roots (topPoints b run) := by
   cases run with
   | refused => exact visitsFrom_empty fun _ h => nomatch h
-  | frame f refund top =>
+  | frame f refund result =>
     unfold topPoints
     refine visitsFrom_cons rfl ?_
-    cases ht : top.root with
+    cases ht : f.enteredRoot with
     | none => exact visitsFrom_empty fun _ hm => List.mem_singleton.mp hm ▸ rfl
-    | some r =>
-      exact visitsFrom_rootPoints b (hr _ (by
-        simp only [TopLevel.Result.enteredRoot, ht, Option.map_some]))
+    | some root => exact visitsFrom_rootPoints b (hr _ ht)
 
 private theorem visitsFrom_txPoints (b : Nat) {roots : List Root} {run : Transaction.Result}
     (hr : ∀ root, run.messageResult.enteredRoot = some root → root ∈ roots) :
@@ -180,22 +178,12 @@ private theorem topLevel_root_block {input : TopLevel.Input} {run : TopLevel.Res
     | ok top =>
       rw [htop] at accepted
       cases accepted
-      have hroot := Frame.runTop_root htop
-      cases hr : top.root with
-      | none => simp only [TopLevel.Result.enteredRoot, hr, Option.map_none, reduceCtorEq] at entry
-      | some running =>
-        simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, Option.some.injEq] at entry
-        subst root
-        rw [hr] at hroot
-        cases he : enterWith ⟨message, checkpoint⟩ (Frame.mk message checkpoint).checkpoint with
-        | done => rw [he] at hroot; cases hroot
-        | run r =>
-          rw [he] at hroot
-          cases hroot
-          show running.context.block = _
-          obtain ⟨_, hctx, _⟩ := Frame.enterWith_run he
-          rw [hctx]
-          exact hb
+      have entered : Frame.enteredRoot ⟨message, checkpoint⟩ = some root := entry
+      obtain ⟨running, he, rfl⟩ := Frame.enteredRoot_eq_some entered
+      show running.context.block = _
+      obtain ⟨_, hctx, _⟩ := Frame.enterWith_run he
+      rw [hctx]
+      exact hb
 
 private theorem root_noStateGas {cfg : ChainConfig} {r : Block.Run cfg} {root : Root}
     (hr : root ∈ r.body.roots) (hf : r.fork.ruleSet.stateGas = none) :

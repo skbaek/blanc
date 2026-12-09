@@ -94,29 +94,29 @@ theorem rootPointsT_ok (b : Nat) (root : Root) : ∀ y ∈ rootPointsT b root, T
 
 def topPointsT (b : Nat) : TopLevel.Result → List (Point × Tag)
   | .refused _ => []
-  | .frame f _ top =>
+  | .frame f _ result =>
     ({ world := f.checkpoint.world, block := b }, none) ::
-      match top.root with
-      | some r => rootPointsT b (Root.ofEntry f r)
-      | none => untagged [{ world := resultWorld f top.result, block := b, restored := top.result.failed }]
+      match f.enteredRoot with
+      | some root => rootPointsT b root
+      | none => untagged [{ world := resultWorld f result, block := b, restored := result.failed }]
 
 theorem topPointsT_map (b : Nat) (t : TopLevel.Result) : (topPointsT b t).map Prod.fst = topPoints b t := by
   cases t with
   | refused => rfl
-  | frame f _ top =>
-    cases h : top.root <;> simp only [topPointsT, topPoints, h, List.map_cons, rootPointsT_map, untagged_map]
+  | frame f _ result =>
+    cases h : f.enteredRoot <;> simp only [topPointsT, topPoints, h, List.map_cons, rootPointsT_map, untagged_map]
 
 theorem topPointsT_ok (b : Nat) (t : TopLevel.Result) : ∀ y ∈ topPointsT b t, TagOK y := by
   cases t with
   | refused => intro y hy; cases hy
-  | frame f _ top =>
+  | frame f _ result =>
     intro y hy
     simp only [topPointsT] at hy
     rcases List.mem_cons.mp hy with rfl | hy
     · intro _ _ _ _ h; cases h
-    · cases h : top.root with
+    · cases h : f.enteredRoot with
       | none => rw [h] at hy; exact untagged_ok _ y hy
-      | some r => rw [h] at hy; exact rootPointsT_ok _ _ y hy
+      | some root => rw [h] at hy; exact rootPointsT_ok _ _ y hy
 
 def txPointsT (b : Nat) (run : Transaction.Result) : List (Point × Tag) :=
   untagged ((txPoints b run).take 2) ++ topPointsT b run.messageResult ++

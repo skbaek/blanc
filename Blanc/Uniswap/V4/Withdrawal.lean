@@ -293,13 +293,6 @@ def Lp.Prepares (block : BlockContext) (σ : State) (tx : Jaune.Transaction) (ad
   Transaction.prepare block σ adm tx = .ok prep ∧
     ∃ refund, TopLevel.prepare prep.input = .ok (.frame f.message f.checkpoint refund)
 
-/-- The root a top-level frame enters, as `Frame.runTopWithRoot` enters it (from its checkpoint),
-when it enters code. -/
-def Lp.topRoot (f : Frame) : Option Root :=
-  match enterWith f f.checkpoint with
-  | .run r => some (Root.ofEntry f r)
-  | .done _ => none
-
 /-! ### Checks of the constants the bytes fix -/
 
 -- The lock slot is the runtime's `PUSH32` operand (pc `0x20fd`, read by the `TLOAD` at `0x211e` and

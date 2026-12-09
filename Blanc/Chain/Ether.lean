@@ -1195,22 +1195,23 @@ theorem prepare_fle {input : TopLevel.Input} {m : Message} {cp : Frame.State} {r
 /-- What a top-level run keeps: its frame's checkpoint, its settled result, and its root's start. -/
 def TopOk (B : Nat) : TopLevel.Result → Prop
   | .refused _ => True
-  | .frame f _ top => FLe B f.checkpoint ∧ ResultFLe B top.result ∧
-      ∀ r, top.root = some r → FLe B r.state
+  | .frame f _ result => FLe B f.checkpoint ∧ ResultFLe B result ∧
+      ∀ root, f.enteredRoot = some root → FLe B root.running.state
 
-theorem runTopWithRoot_ok {f : Frame} {top : Frame.TopResult} (hB : B < 2 ^ 256)
-    (hf : FLe B f.checkpoint) (h : f.runTop = .ok top) :
-    ResultFLe B top.result ∧ ∀ r, top.root = some r → FLe B r.state := by
+theorem runTopWithRoot_ok {f : Frame} {result : Frame.Result} (hB : B < 2 ^ 256)
+    (hf : FLe B f.checkpoint) (h : f.runTop = .ok result) :
+    ResultFLe B result ∧ ∀ root, f.enteredRoot = some root → FLe B root.running.state := by
   have he := enterWith_fle hf hB f.checkpoint
   unfold Frame.runTop at h
+  unfold Frame.enteredRoot
   revert he h
   cases enterWith f f.checkpoint with
-  | done result =>
+  | done settled =>
     intro h he
     dsimp only at h
-    cases result with
+    cases settled with
     | error => cases h
-    | ok v => cases h; exact ⟨he, fun _ hr => by cases hr⟩
+    | ok v => cases h; exact ⟨he, fun _ hr => by simp [Frame.Entry.running?] at hr⟩
   | run r =>
     intro h he
     dsimp only at h
@@ -1219,7 +1220,10 @@ theorem runTopWithRoot_ok {f : Frame} {top : Frame.TopResult} (hB : B < 2 ^ 256)
     | ok v =>
       rw [hx] at h
       cases h
-      refine ⟨?_, fun _ hr => by cases hr; exact he⟩
+      refine ⟨?_, fun root hr => by
+        simp only [Frame.Entry.running?, Option.map_some, Option.some.injEq] at hr
+        subst hr
+        exact he⟩
       cases hex : Frame.run r with
       | error => rw [hex] at hx; cases hx
       | ok ex =>
@@ -1252,9 +1256,8 @@ theorem settlement_le {input : TopLevel.Input} {run : TopLevel.Result}
     totalEther (run.settlement input).state ≤ B := by
   cases run with
   | refused reason => cases reason <;> exact hi
-  | frame f refund top =>
+  | frame f refund result =>
     obtain ⟨hf, hr, _⟩ := ho
-    obtain ⟨root, result⟩ := top
     unfold TopLevel.Result.settlement
     cases hsg : input.message.context.block.rules.stateGas <;>
       (cases result <;> first | exact hr | exact hf)
@@ -1866,22 +1869,24 @@ theorem topPoints_le (hB : B < 2 ^ 256) {b : Nat} {run : TopLevel.Result} (ho : 
   intro pt hpt
   cases run with
   | refused => cases hpt
-  | frame f refund top =>
+  | frame f refund result =>
     obtain ⟨hf, hres, hroot⟩ := ho
     unfold topPoints at hpt
     rcases List.mem_cons.mp hpt with rfl | hpt
     · exact hf
     revert hpt
-    cases hr : top.root with
-    | some r =>
+    cases hr : f.enteredRoot with
+    | some root =>
       intro hpt
-      exact rootPoints_le hB hf (hroot r hr) pt hpt
+      have hstart := hroot root hr
+      obtain ⟨running, -, rfl⟩ := Frame.enteredRoot_eq_some hr
+      exact rootPoints_le hB hf hstart pt hpt
     | none =>
       intro hpt
       rcases List.mem_singleton.mp hpt with rfl
-      show totalEther (resultWorld f top.result).state ≤ B
+      show totalEther (resultWorld f result).state ≤ B
       revert hres
-      cases top.result <;> intro hres <;> first | exact hres | exact hf
+      cases result <;> intro hres <;> first | exact hres | exact hf
 
 theorem selfDestructStep_le {rules : ForkRules} (hs : rules.stateGas = none) (s : State) (a : Address) :
     totalEther (selfDestructStep rules s a) ≤ totalEther s := by
@@ -2174,12 +2179,12 @@ theorem topPoints_block {b : Nat} (run : TopLevel.Result) : ∀ pt ∈ topPoints
   intro pt hpt
   cases run with
   | refused => cases hpt
-  | frame f refund top =>
+  | frame f refund result =>
     unfold topPoints at hpt
     rcases List.mem_cons.mp hpt with rfl | hpt
     · rfl
     revert hpt
-    cases top.root with
+    cases f.enteredRoot with
     | some r => exact rootPoints_block _ pt
     | none => intro hpt; rcases List.mem_singleton.mp hpt with rfl; rfl
 

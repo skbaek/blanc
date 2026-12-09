@@ -158,10 +158,10 @@ and the step from what they can read to it was argued in comments only. Now:
 * **What is asked of outside code is split by who answers it**: the tokens' payments, the ether
   payments to the recipient, and the subscriber's notice (`PaymentsAnswer`, `NoticeAnswered`).
 * **A parsing error is fixed.** The previous versions read `∃ root, Lp.root f = some root ∧ P → Q`
-  (and `∃ prep f root, … ∧ Lp.topRoot f = some root ∧ P → Q`), which Lean parses as
+  (and `∃ prep f root, … ∧ f.enteredRoot = some root ∧ P → Q`), which Lean parses as
   `∃ root, (Lp.root f = some root ∧ P) → Q`: any other `root` makes it true, so those versions
   were trivially true. The statement now reads
-  `(Lp.topRoot f).isSome ∧ ∀ root, Lp.topRoot f = some root → P → Q`.
+  `(f.enteredRoot).isSome ∧ ∀ root, f.enteredRoot = some root → P → Q`.
 * Kept from the previous version: the position manager's code at a block's end
   (`PosmPlacedAtBlockEnd`); the rules as the token premise (`ObeysRules`, `RulesOver`); the
   slot-distance hash premise for both contracts; the run read as the calls the two contracts made
@@ -172,7 +172,7 @@ and the step from what they can read to it was argued in comments only. Now:
 
 The position manager's vocabulary and the request (`Lp.position`, `Lp.owed`, `Lp.withdrawal`, ...,
 read from storage at the moment, with no points); the block in progress and the transaction's
-preparation (`BlockInProgress`, `Lp.Prepares`, `Lp.topRoot`); the gas figure `gasFigure`, a parameter until
+preparation (`BlockInProgress`, `Lp.Prepares`, `Frame.enteredRoot`); the gas figure `gasFigure`, a parameter until
 the walk of the position manager delivers it. -/
 
 namespace Blanc.V4.Headline
@@ -537,7 +537,7 @@ def IsRun {hist : History} (landing : BlockInProgress hist) (tx : Jaune.Transact
     (admitted : Transaction.Admitted)
     (execution : Root) : Prop :=
   ∃ prep f, Lp.Prepares landing.block landing.state tx admitted prep f ∧
-    Lp.topRoot f = some execution
+    f.enteredRoot = some execution
 
 /-! ## 8. The conduct asked -/
 

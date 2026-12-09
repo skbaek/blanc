@@ -179,11 +179,11 @@ def resultWorld (f : Frame) : Frame.Result → World
 /-- The points of a top-level run. -/
 def topPoints (b : Nat) : TopLevel.Result → List Point
   | .refused _ => []
-  | .frame f _ top =>
+  | .frame f _ result =>
     { world := f.checkpoint.world, block := b } ::
-      match top.root with
-      | some r => rootPoints b (Root.ofEntry f r)
-      | none => [{ world := resultWorld f top.result, block := b, restored := top.result.failed }]
+      match f.enteredRoot with
+      | some root => rootPoints b root
+      | none => [{ world := resultWorld f result, block := b, restored := result.failed }]
 
 /-- One account of `settleSelfDestructs`. -/
 def selfDestructStep (rules : ForkRules) (s : State) (a : Address) : State :=

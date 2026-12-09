@@ -99,7 +99,7 @@ def runCall (w : World) (caller dst : Address) (value : Nat) (data : Bytes) : Ru
   let accessed : AddressSet := (Std.HashSet.emptyWithCapacity.insert caller).insert dst
   let f : Frame := ⟨message, message.initialCheckpoint w accessed .emptyWithCapacity
     .emptyWithCapacity .emptyWithCapacity⟩
-  match f.runTop.map Frame.TopResult.result with
+  match f.runTop with
   | .error e => .fault (repr e.toEvmError |>.pretty)
   | .ok (.success out gasLeft _ world sub _) => .success out (msgGas - gasLeft) world sub.logs
   | .ok (.revert out gasLeft _ _) => .revert out (msgGas - gasLeft)
