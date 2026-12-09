@@ -5,8 +5,8 @@ the only place they are stated. The vocabulary they read is in the files beside 
 (`Layout.lean`, `Ledger.lean`, `Solvency.lean`, `FeeAccrual.lean`, `RuleBook.lean`,
 `Withdrawal.lean`); proofs are in `Proof/`.
 
-Statements and definitions are under revision and proof work is halted until they are settled. A
-proof that a revision breaks is left broken and listed here.
+Proof work resumed on 2026-12-10, on WSL, by the user's direction. A proof starts only on a statement
+the user has approved. A proof that a statement change breaks is listed here until it is repaired.
 
 | Statement | File | Standing | Proof |
 |---|---|---|---|
