@@ -22,7 +22,7 @@ the user has approved. A proof that a statement change breaks is listed here unt
 | `v4_withdraws_through_safe` | `WithdrawalVia.lean` | first draft, restated on 2026-12-10 for a reader at a block's end: a transaction to a Safe 1.4.1 that owns the position | none; the Safe's code is a parameter |
 | `v4_withdraws_through_alm_proxy` | `WithdrawalVia.lean` | first draft, 2026-12-10, for a call: `ALMProxy.doCall` by an account with the `CONTROLLER` role. Only contracts have held that role, so its user is a theorem about a controller, which is not planned | none; `ALMProxy`'s code is a parameter |
 | `v4_position_kept_headline` | `Integrity.lean` | first draft, 2026-12-10: a position read at a block's end stays as read, and nobody new may act on it, while the accounts that may act on it at the reading leave it alone and let nobody in. **The user chose it on 2026-12-10** in place of the two statements first drafted (`v4_position_untouched_headline`, `v4_no_new_actor_headline`), which are removed. Its text awaits the user's review | none |
-| integrity, "a move does what it asks", for additions | not stated | not drafted. The goal keeps the payment for an addition out of this clause, so it can be stated on the present vocabulary. **Whether to draft it is the user's decision** | none |
+| integrity, "a move does what it asks", for additions | not stated | not yet drafted. The user decided on 2026-12-10 that it is drafted on the present vocabulary, with the payment for an addition (the position manager's settling code, Permit2) outside it | none |
 
 Facts about the past that the statements take as premises, and that no single read shows. Each is
 owed as a theorem of its own, and none is stated in the present vocabulary:
