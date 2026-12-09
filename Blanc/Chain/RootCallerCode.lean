@@ -327,7 +327,7 @@ theorem topLevel_prepare_designator {input : TopLevel.Input} {m : Message}
 /-- **A root's entry** keeps an account with a nonzero nonce holding at most a designator, from
 its prepared checkpoint to its running start. -/
 theorem root_entry_designator {a : Address} {input : TopLevel.Input} {run : TopLevel.Result}
-    {root : Root} (accepted : TopLevel.run input = .ok run) (hr : run.enteredRoot = some root)
+    {root : TopLevel.Execution} (accepted : TopLevel.run input = .ok run) (hr : run.execution? = some root)
     (hd : AtMostDesignator a root.frame.checkpoint.world.state) :
     AtMostDesignator a root.running.state.world.state := by
   obtain ⟨⟨refund, hp⟩, he⟩ := topLevel_root_prepared accepted hr
@@ -429,7 +429,7 @@ termination_by sizeOf t
 
 /-- At a root's points, the outermost open frame is the root's own; every such point is one of
 its events. -/
-theorem rootPoints_last {b : Nat} {root : Root} {j : Nat} {pt : Point} {ctx : CallContext}
+theorem rootPoints_last {b : Nat} {root : TopLevel.Execution} {j : Nat} {pt : Point} {ctx : CallContext}
     (hj : (rootPoints b root)[j]? = some pt) (hl : pt.openFrames.getLast? = some ctx) :
     ctx = root.running.context ∧
       j < (eventPoints b (Frame.settlementCommits root.frame root.outcome) [] root.run.events).length := by
@@ -450,7 +450,7 @@ theorem rootPoints_last {b : Nat} {root : Root} {j : Nat} {pt : Point} {ctx : Ca
 
 /-- Every event point of a root (no state gas) keeps an account that holds at most a designator at
 the root's start within that bound. -/
-theorem rootEvents_designator {b : Nat} {root : Root} {a : Address}
+theorem rootEvents_designator {b : Nat} {root : TopLevel.Execution} {a : Address}
     (legacy : root.running.context.block.rules.stateGas = none)
     (hd : AtMostDesignator a root.running.state.world.state) {c : Bool} {i : Nat} {pt : Point}
     (hi : (eventPoints b c [] root.run.events)[i]? = some pt) : (pt.world.state.getCode a).size ≤ 23 := by
@@ -477,10 +477,10 @@ theorem topPoints_rootCaller {input : TopLevel.Input} {run : TopLevel.Result} (b
       simp only [topPoints, hroot, List.mem_cons, List.not_mem_nil, or_false] at hm
       rcases hm with rfl | rfl <;> cases hl
     | some r =>
-      have hr : (TopLevel.Result.frame f refund top).enteredRoot = some (Root.ofEntry f r) := by
-        simp only [TopLevel.Result.enteredRoot, hroot, Option.map_some]
+      have hr : (TopLevel.Result.frame f refund top).execution? = some (TopLevel.Execution.ofEntry f r) := by
+        simp only [TopLevel.Result.execution?, hroot, Option.map_some]
       have hpts : topPoints b (.frame f refund top) =
-          { world := f.checkpoint.world, block := b } :: rootPoints b (Root.ofEntry f r) := by
+          { world := f.checkpoint.world, block := b } :: rootPoints b (TopLevel.Execution.ofEntry f r) := by
         simp only [topPoints, hroot]
       rw [hpts] at hj
       obtain ⟨⟨refund', hp⟩, _⟩ := topLevel_root_prepared htop hr

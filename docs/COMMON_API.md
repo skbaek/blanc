@@ -2661,8 +2661,8 @@ a bare set-membership goal does not identify this execution-specific route.
   fold; `Exec.retained_induction`, the recursor on committing runs; `Xinst.step_spawn_form`, every spawn shape at once.
   [`Blanc/ExecutionKeptFacts.lean`](../Blanc/ExecutionKeptFacts.lean): `Exec.keptAt_entry`, `Exec.keptAccount`,
   `Exec.descendantFrames_caller_excluded_neutral`.
-  [`Blanc/ExecutionKeptTop.lean`](../Blanc/ExecutionKeptTop.lean): `MessageRoots`, both lanes of `processMessageCall`.
-  [`Blanc/ExecutionKeptChain.lean`](../Blanc/ExecutionKeptChain.lean): `TransactionRoots`, `BodyRoots`, `KeptHistory`.
+  [`Blanc/ExecutionKeptTop.lean`](../Blanc/ExecutionKeptTop.lean): `MessageExecutions`, both lanes of `processMessageCall`.
+  [`Blanc/ExecutionKeptChain.lean`](../Blanc/ExecutionKeptChain.lean): `TransactionExecutions`, `BodyRoots`, `KeptHistory`.
   For empty entry stack and memory on the actual kept carrier, use
   [`Blanc/ExecutionKeptFresh.lean`](../Blanc/ExecutionKeptFresh.lean):
   `Root.keptAt_fresh` transports a supplied fresh root to every kept frame;
@@ -2671,20 +2671,20 @@ a bare set-membership goal does not identify this execution-specific route.
   without a code, fork or budget premise. Entry output has its separate API below.
   For installed runtime transport on the original kept transaction carrier, use
   [`Blanc/ExecutionKeptRuntime.lean`](../Blanc/ExecutionKeptRuntime.lean):
-  `MessageRoots.runtime_entry` retains pc zero, target, installed nonempty nondelegating code,
+  `MessageExecutions.runtime_entry` retains pc zero, target, installed nonempty nondelegating code,
   actual message stat and `Exec.FreshEntry`, from the actual routed message.
-  `TransactionRoots.runtime_of_runtimeSafety` and `TransactionsRoots.runtime_of_runtimeSafety`
+  `TransactionExecutions.runtime_of_runtimeSafety` and `TransactionsRoots.runtime_of_runtimeSafety`
   use `InstalledRuntimeSafety`, installed code, `rules.stateGas = none` and
   `rules.settle.touchedSweep = false`; they preserve the installed code through settlement
   and give pc zero, target, code, fork and actual fresh-entry facts for every kept target frame.
   The target may already belong to the created-account set; no calldata-size bound is required.
-  At an arbitrary message boundary, `MessageRoots.not_deleted_of_runtimeSafety` additionally
+  At an arbitrary message boundary, `MessageExecutions.not_deleted_of_runtimeSafety` additionally
   requires the target absent from `msg.inheritedDeletions`; the transaction producer derives
   this opening exclusion from the actual preparation. It does not erase inherited deletions.
   For cleared entry output in a covered-fork kept history, use
   [`Blanc/ExecutionKeptEntered.lean`](../Blanc/ExecutionKeptEntered.lean):
   `KeptHistory.keptAt_output` gives `f.pre.output = []` for every frame actually kept at the selected address.
-  Its top-level `MessageRoots`, transaction, request and body lemmas require `rules.stateGas = none`;
+  Its top-level `MessageExecutions`, transaction, request and body lemmas require `rules.stateGas = none`;
   the history theorem discharges that from its covered-fork premise. Its history scope excludes Amsterdam.
   The per-block SYSTEM_ADDRESS premises a request-contract history theorem takes (no sender, no authority, no
   creation there) are one structure, [`Blanc/ExecutionKeptClean.lean`](../Blanc/ExecutionKeptClean.lean):
@@ -2693,8 +2693,8 @@ a bare set-membership goal does not identify this execution-specific route.
   record: [`Blanc/ExecutionKeptValue.lean`](../Blanc/ExecutionKeptValue.lean): `Exec.kept_bal_ge_keptPaid` (at least
   the balance plus every kept frame's value, `Exec.keptPaid`), `Exec.kept_bal_neverFalls`; the spawn balance facts
   `Xinst.step_spawn_bal_neutral`, `Evm.step_spawn_enter_bal`, `Evm.step_spawn_settled_getBal`,
-  `Evm.step_spawn_rolled_getBal`. Up the levels of a kept history: `MessageRoots.bal_covers`,
-  `TransactionRoots.bal_covers`, `BodyRoots.bal_covers`, `KeptHistory.bal_covers` (premises `HistoryRootsFit`,
+  `Evm.step_spawn_rolled_getBal`. Up the levels of a kept history: `MessageExecutions.bal_covers`,
+  `TransactionExecutions.bal_covers`, `BodyRoots.bal_covers`, `KeptHistory.bal_covers` (premises `HistoryRootsFit`,
   `HistoryCreditsFit`).
   `ConfiguredBlockTraceIn` has no Amsterdam inhabitant, since its request stage fixes two contracts: use `KeptHistory`.
   To carry a covered-fork `ConfiguredHistoryTrace` onto `KeptHistory`, and splice it with later (Amsterdam) kept
@@ -2702,7 +2702,7 @@ a bare set-membership goal does not identify this execution-specific route.
   (same parents, blocks, forks and outputs), `ConfiguredHistoryTrace.keptHistory`, `ConfiguredHistoryTrace.splice`,
   `KeptHistory.append`; the kept carrier is determined by its start and blocks (`KeptStep.unique`,
   `KeptHistory.unique`, `ConfiguredHistoryTrace.kept_unique`), so frames read off it do not depend on the derivation.
-  `MessageRoots.keptAt_nil_of_entry_halt` discards retained frames at an address when the actual message
+  `MessageExecutions.keptAt_nil_of_entry_halt` discards retained frames at an address when the actual message
   entry immediately halts at a different target, using that same root uniqueness.
   For the pre-execution system calls of a kept step (EIP-4788 beacon roots and EIP-2935 history storage, header
   parent/number/timestamp/block-hash links, and prefix/suffix/tip/step splits of `KeptHistory`), use
@@ -4318,7 +4318,7 @@ consumer needs canonical interpreter ingress as one conjunct:
   has a code address and runs the callee's own code when it holds no designator.
   `Lift.WithdrawalRequest.FeeCounterexample.blockOk_of` is the worked consumer.
 - For creation exclusion at an account with nonempty installed code, use
-  `Root.noCreateAt_of_code` and `MessageRoots.noCreateAt_of_code` in
+  `Root.noCreateAt_of_code` and `MessageExecutions.noCreateAt_of_code` in
   [`Blanc/KeptCreateAvoid.lean`](../Blanc/KeptCreateAvoid.lean). They transport
   the original execution exclusion to kept roots under `rules.stateGas = none`
   and the stated entry/target guards; the message wrapper also requires
@@ -4884,7 +4884,7 @@ For the ordered receipts and selected logs of original indexed transaction roots
 positional `Forall₂` final-trie lookups and equality of address-filtered receipt
 logs with the original kept-frame added-log sequence. It requires `stateGas = none`,
 `bal = none` and the indexed list's strict order; `putIndex_pairwise` supplies that
-order for the actual `putIndex` list. `MessageRoots.keptAt_logs` gives the original
+order for the actual `putIndex` list. `MessageExecutions.keptAt_logs` gives the original
 message-to-kept log equality under `stateGas = none` and the address-filter implication.
 Receipt completeness and log attribution are derived from the supplied original
 carrier, with no installed-code, calldata-bound or entry-freshness premise.
@@ -5772,7 +5772,7 @@ every shared module with its own summary and the branches that cite it.
   bound, not a whole-tree instruction budget. Its returned derivation uses
   Jaune's existing `exec_iff_exec_eq` adequacy bridge. The builder applicability
   consumer `Checks.replaySystem` uses `ConcreteRun.deriveMessage` to certify
-  the actual system-message dispatch and its `MessageRoots`, on either lane
+  the actual system-message dispatch and its `MessageExecutions`, on either lane
   including Amsterdam's prepared meters. This is not a full `ValidJointG` witness.
 - For retained frames after a concrete continuing prefix, use
   [`Blanc/ConcreteRunKept.lean`](../Blanc/ConcreteRunKept.lean)'s
@@ -5782,7 +5782,7 @@ every shared module with its own summary and the branches that cite it.
   The same module provides `deriveEntries`, `deriveMessage`, `derivePre`,
   `deriveTransactions`, `deriveRequests`, `deriveRequestPass` and `deriveBody`.
   They reconstruct actual original `Exec` data and return the corresponding
-  `MessageRoots`, `PreRoots`, `TransactionsRoots`, `RequestRoots`, `RequestPass`
+  `MessageExecutions`, `PreRoots`, `TransactionsRoots`, `RequestRoots`, `RequestPass`
   and `BodyRoots` certificates. Original protocol calls determine acceptance;
   proof-only existence lemmas identify their message results, while every
   retained root is computed by `deriveEntries`. No classical choice enters

@@ -25,14 +25,14 @@ imports rewritten, and has not been elaborated on this branch since. Its imports
 
 ## The Jaune this branch builds against
 
-The branch pins Jaune at `4052e0c` on Jaune's branch `claude/blanc-uniswap-line-v1` (worktree
+The branch pins Jaune at `127729c` on Jaune's branch `claude/blanc-uniswap-line-v1` (worktree
 `~/jaune/.worktrees/v4-jaune-surgery`), which is Blanc `main`'s pin `eadc6fc` plus this goal's changes to
 Jaune. A change to Jaune is made there, pushed, and the pin here moved in the same sitting. So far:
 
 - `62f4c6f`: the field `message` of `Transaction.Result` and `SystemCall.Result` is `messageResult`.
 - `f4b77fa`: `Frame.TopResult` is gone. `Frame.runTop` returns the settled `Frame.Result`, and
   `TopLevel.Result.frame` holds it directly. The machine a top-level frame enters with is no longer
-  stored; `Frame.enteredRoot` computes the code root from the frame. Blanc's `Lp.topRoot` is
+  stored; `Frame.topLevelExecution?` computes the code root from the frame. Blanc's `Lp.topRoot` is
   replaced by it.
 - `9b02094`: `Body.Prefix`, what a block body has produced after some of its operations, is
   `Body.InterimResult`; `Block.Commitments.ofPrefix` is `Block.Commitments.ofInterimResult`; the modules
@@ -47,6 +47,12 @@ Jaune. A change to Jaune is made there, pushed, and the pin here moved in the sa
   `Root` can no longer pair a frame with an unrelated run. `Root.outcome` and `Root.run` are computed
   from the machine. `Root.ofEntry` takes the equation. Blanc's unused `Lp.root`, which built a root
   from a nested call's entry, is deleted.
+- `127729c`: `Root` is `TopLevel.Execution`: one top-level message call that ran code. With it,
+  `Frame.enteredRoot` is `Frame.topLevelExecution?`, the `enteredRoot` of a top-level result and of an
+  operation result is `execution?`, every `roots` is `executions`, and the module
+  `Jaune.FrameRun.EnteredRoots` is `Jaune.FrameRun.EnteredExecutions`. A rename only; the entries above
+  are written with the new names. Blanc's own names that say "root" for the same thing (`rootPoints`,
+  `rootDid`, `RootCodeAt`, binders named `root`) are not renamed.
 
 Blanc records its Jaune pin in four more places that a gate checks at landing
 (`python3 scripts/report-pin-readers.py` lists them). They still name `eadc6fc` and are brought up

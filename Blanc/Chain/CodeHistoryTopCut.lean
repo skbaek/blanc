@@ -76,9 +76,9 @@ theorem prepare_checkpoint_block {input : TopLevel.Input} {m : Message} {cp : Fr
     split <;> exact hb
 
 /-- The executing root uses the block of its actual message input and the prepared context. -/
-theorem topLevel_root_context {input : TopLevel.Input} {run : TopLevel.Result} {root : Root}
+theorem topLevel_root_context {input : TopLevel.Input} {run : TopLevel.Result} {root : TopLevel.Execution}
     (hn : input.message.context.block.rules.stateGas = none)
-    (h : TopLevel.run input = .ok run) (hr : run.enteredRoot = some root) :
+    (h : TopLevel.run input = .ok run) (hr : run.execution? = some root) :
     root.running.context = root.frame.message.context ∧ root.running.context.block.rules.stateGas = none := by
   obtain ⟨⟨refund, hp⟩, he⟩ := topLevel_root_prepared h hr
   have hctx := (Frame.enterWith_run he).2.1

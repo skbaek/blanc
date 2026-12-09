@@ -350,7 +350,7 @@ theorem modifyLiquidity_spine_inWidth {r : Frame.Running} {ex : Frame.Exit}
       c222_inWidth hs hc hst hm hfmp hcall.2.2.2.2.1 hcall.2.2.2.2.2.1)).spineSStore
 
 /-- The `swap` frame of a kept store decoded an in-width key. -/
-theorem swap_kept_inWidth (root : Root)
+theorem swap_kept_inWidth (root : TopLevel.Execution)
     {v₀ : Frame.Run.Visit} (hv₀ : v₀ ∈ Frame.Run.visits root.run) (hfs₀ : v₀.frameStart = true)
     (hcode : v₀.node.start.context.code = code) (hpc : v₀.node.start.pc = 0)
     (hst0 : v₀.node.start.state.stack = []) {key : PoolKey}
@@ -383,7 +383,7 @@ theorem swap_spine_stores_attributed_v4' {r : Frame.Running} {ex : Frame.Exit}
     (swap_spine_inWidth hcode hpc hstops hst0 hsel hcall t w hw hs) t w hw hs
 
 /-- Slice 3's kept stores over the statement's slots, premise-free. -/
-theorem swap_kept_store_attributed_v4' (root : Root)
+theorem swap_kept_store_attributed_v4' (root : TopLevel.Execution)
     {v₀ : Frame.Run.Visit} (hv₀ : v₀ ∈ Frame.Run.visits root.run) (hfs₀ : v₀.frameStart = true)
     (hcode : v₀.node.start.context.code = code) (hpc : v₀.node.start.pc = 0)
     (hst0 : v₀.node.start.state.stack = []) {key : PoolKey}

@@ -133,7 +133,7 @@ termination_by sizeOf t
 
 /-- All visits running as `a` in a root whose actual entry carries the code execute that code.
 Their current opcode excludes `SELFDESTRUCT`, `DELEGATECALL`, and `CALLCODE`. -/
-theorem code_in_root {root : Root} (hroot : RootCodeAt root a code)
+theorem code_in_root {root : TopLevel.Execution} (hroot : RootCodeAt root a code)
     {v : Frame.Run.Visit} (hv : v ∈ root.run.visits) (ha : RunsAs a v.node.start.context = true) :
     v.node.start.context.code = code ∧ NoDelegateOrDestruct v.node := by
   obtain ⟨ev, he, hvisit⟩ := List.mem_filterMap.mp hv

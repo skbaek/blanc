@@ -50,7 +50,7 @@ theorem finalEvent_head_halt {out : Except Fault Frame.Exit} {v : Frame.Run.Visi
   | callRan | callDoneEnd | callRanEnd =>
     simp only [spawnOf, hh, reduceCtorEq] at hspawn
 
-private theorem root_raw_to_settled {a : Address} {code : ByteArray} (b : Nat) (root : Root)
+private theorem root_raw_to_settled {a : Address} {code : ByteArray} (b : Nat) (root : TopLevel.Execution)
     (hsize : code.size ≠ 0)
     (creation : root.frame.message.kind = .create → ∀ e, root.outcome = .ok e →
       (e.state.world.state.getCode root.frame.message.context.recipient).size = 0) :
@@ -83,7 +83,7 @@ private theorem root_raw_to_settled {a : Address} {code : ByteArray} (b : Nat) (
 
 /-- The edges from an actual root's last event to its raw outcome, and from that raw outcome
 to its committed settlement, retain the protected account's words. -/
-theorem root_outerPairs {a : Address} {code : ByteArray} (b : Nat) (root : Root)
+theorem root_outerPairs {a : Address} {code : ByteArray} (b : Nat) (root : TopLevel.Execution)
     (hsize : code.size ≠ 0)
     (creation : root.frame.message.kind = .create → ∀ e, root.outcome = .ok e →
       (e.state.world.state.getCode root.frame.message.context.recipient).size = 0) :
@@ -127,7 +127,7 @@ theorem root_outerPairs {a : Address} {code : ByteArray} (b : Nat) (root : Root)
       rwa [hc])) (hsafe v rfl) hh
 
 /-- The very first point of an entered native root is its running world's first visit. -/
-theorem root_first_world {root : Root} (b : Nat) {pt : Point}
+theorem root_first_world {root : TopLevel.Execution} (b : Nat) {pt : Point}
     (h : (rootPoints b root).head? = some pt) : pt.world = root.running.state.world := by
   obtain ⟨events, he⟩ := eventsFrom_head root.run [] true true [] 0
   rw [rootPoints_eq, Frame.Run.events, he, List.head?_append, eventPoints_head?, Option.some_or,
@@ -275,9 +275,9 @@ theorem top_outerTrace {input : TopLevel.Input} {run : TopLevel.Result} (a : Add
         subst p
         exact ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, (topSettlement_state input f refund top).symm⟩
     | some r =>
-      let root := Root.ofEntry f r
-      have hent : (TopLevel.Result.frame f refund top).enteredRoot = some root := by
-        simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, root]
+      let root := TopLevel.Execution.ofEntry f r
+      have hent : (TopLevel.Result.frame f refund top).execution? = some root := by
+        simp only [TopLevel.Result.execution?, hr, Option.map_some, root]
       obtain ⟨_, hen⟩ := topLevel_root_prepared h hent
       obtain ⟨_, hnr⟩ := topLevel_root_context hn h hent
       refine ⟨?_, hfirst, ?_, fun h => (hnonempty h).elim⟩

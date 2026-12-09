@@ -30,7 +30,7 @@ private theorem eventPoints_etherOuterPairs {a : Address} {code : ByteArray} {cu
       split at hc <;> cases hc
 
 private theorem root_raw_settled_ether {a : Address} {code : ByteArray} {cut : Nat}
-    (b : Nat) (root : Root) : EtherOuterPair a code cut (rawPoint b root) (settledPoint b root) := by
+    (b : Nat) (root : TopLevel.Execution) : EtherOuterPair a code cut (rawPoint b root) (settledPoint b root) := by
   intro hkept _ _ _ _ _ _ _ _
   have hcmt : Frame.settlementCommits root.frame root.outcome = true := hkept
   obtain ⟨out, gas, m, w, sub, trail, h⟩ := Frame.settlementCommits_iff.mp hcmt
@@ -49,7 +49,7 @@ private theorem root_raw_settled_ether {a : Address} {code : ByteArray} {cut : N
   rw [hraw, hset, settle_success_balance hs a]
 
 private theorem root_etherOuterPairs {a : Address} {code : ByteArray} {cut : Nat}
-    (b : Nat) (root : Root) (hn : root.running.context.block.rules.stateGas = none) :
+    (b : Nat) (root : TopLevel.Execution) (hn : root.running.context.block.rules.stateGas = none) :
     EtherOuterPairs a code cut (rootPoints b root) := by
   rw [rootPoints_eq]
   have hm : EtherOuterPairs a code cut [rawPoint b root, settledPoint b root] :=
@@ -124,7 +124,7 @@ private theorem top_enter_bound {input : TopLevel.Input} {f : Frame} {refund : N
   rw [totalEther_enteredWorld]
   exact lt_of_le_of_lt (prepare_fle hn (le_refl (totalEther input.checkpoint.world.state)) h) hB
 
-private theorem topEntry_etherMove {a : Address} {f : Frame} {root : Root} {b : Nat} {q : Point}
+private theorem topEntry_etherMove {a : Address} {f : Frame} {root : TopLevel.Execution} {b : Nat} {q : Point}
     (h : (rootPoints b root).head? = some q)
     (ht : f.message.transfer f.enteredWorld = .ok root.running.state.world)
     (hB : totalEther f.enteredWorld.state < 2 ^ 256)
@@ -240,9 +240,9 @@ theorem top_etherTrace {input : TopLevel.Input} {run : TopLevel.Result} (a : Add
         subst p
         exact ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, (topSettlement_state input f refund top).symm⟩
     | some r =>
-      let root := Root.ofEntry f r
-      have hent : (TopLevel.Result.frame f refund top).enteredRoot = some root := by
-        simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, root]
+      let root := TopLevel.Execution.ofEntry f r
+      have hent : (TopLevel.Result.frame f refund top).execution? = some root := by
+        simp only [TopLevel.Result.execution?, hr, Option.map_some, root]
       obtain ⟨_, hen⟩ := topLevel_root_prepared h hent
       obtain ⟨hctx, hnr⟩ := topLevel_root_context hn h hent
       refine ⟨?_, hfirst, ?_, fun h => (hnonempty h).elim⟩

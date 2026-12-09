@@ -80,7 +80,7 @@ private theorem transaction_code_after {block : BlockContext} {q : State} {bout 
     {a : Address} {code : ByteArray} (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hn : block.rules.stateGas = none) (hc : q.getCode a = code)
     (h : Transaction.run block q bout tx index = .ok (run, next))
-    (safe : ∀ root, run.messageResult.enteredRoot = some root →
+    (safe : ∀ root, run.messageResult.execution? = some root →
       ∀ v ∈ root.run.visits, v.node.start.context.recipient = a →
         v.node.start.getOp ≠ some (.halt .selfdestruct)) :
     run.state.getCode a = code ∧ a ∉ (run.messageResult.settlement run.entry).accountsToDelete := by
@@ -107,7 +107,7 @@ private theorem systemRun_code_after {block : BlockContext} {q : State} {target 
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hn : block.rules.stateGas = none) (hc : q.getCode a = code)
     (h : SystemCall.run block q target (q.getCode target) data = .ok sr)
-    (safe : ∀ root, sr.messageResult.enteredRoot = some root →
+    (safe : ∀ root, sr.messageResult.execution? = some root →
       ∀ v ∈ root.run.visits, v.node.start.context.recipient = a →
         v.node.start.getOp ≠ some (.halt .selfdestruct)) :
     sr.settlement.state.getCode a = code ∧ a ∉ sr.settlement.accountsToDelete := by
@@ -134,7 +134,7 @@ theorem stepRun_code_noDeletion {block : BlockContext} {q next : Jaune.Body.Inte
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hn : block.rules.stateGas = none) (hc : q.state.getCode a = code)
     (h : Body.stepRecorded block q op = .ok (rec, next))
-    (safe : ∀ root, rec.enteredRoot = some root → ∀ v ∈ root.run.visits,
+    (safe : ∀ root, rec.execution? = some root → ∀ v ∈ root.run.visits,
       v.node.start.context.recipient = a → v.node.start.getOp ≠ some (.halt .selfdestruct)) :
     next.state.getCode a = code ∧ a ∉ operationDeletions rec := by
   cases op with

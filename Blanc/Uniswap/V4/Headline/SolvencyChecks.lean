@@ -43,17 +43,17 @@ theorem freshManager_iff (s : State) :
 end Blanc.V4.Headline
 
 /-! What the headlines reach of Jaune's own vocabulary for one call's execution: the record of a
-run (`Frame.Run`, with how a caller resumes), a top-level call (`Root`), and how a block's
+run (`Frame.Run`, with how a caller resumes), a top-level call (`TopLevel.Execution`), and how a block's
 top-level calls are collected. Pinned: the file fails if either list changes. -/
 
 /--
-info: Jaune.Block.BodyRecord.roots Jaune.Body.OperationResult.enteredRoot Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Frame.enteredRoot Jaune.Root Jaune.Root.outcome Jaune.Root.run Jaune.Root.settled Jaune.TopLevel.Result.enteredRoot Jaune.resumeCaller
+info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Frame.topLevelExecution? Jaune.TopLevel.Execution Jaune.TopLevel.Execution.outcome Jaune.TopLevel.Execution.run Jaune.TopLevel.Execution.settled Jaune.TopLevel.Result.execution? Jaune.resumeCaller
 -/
 #guard_msgs in
 #frame_run_names Blanc.V4.Headline.v4_solvent_given_honesty
 
 /--
-info: Jaune.Block.BodyRecord.roots Jaune.Body.OperationResult.enteredRoot Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Frame.enteredRoot Jaune.Root Jaune.Root.outcome Jaune.Root.run Jaune.Root.settled Jaune.TopLevel.Result.enteredRoot Jaune.resumeCaller
+info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Frame.topLevelExecution? Jaune.TopLevel.Execution Jaune.TopLevel.Execution.outcome Jaune.TopLevel.Execution.run Jaune.TopLevel.Execution.settled Jaune.TopLevel.Result.execution? Jaune.resumeCaller
 -/
 #guard_msgs in
 #frame_run_names Blanc.V4.Headline.v4_solvent_ether_headline

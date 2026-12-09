@@ -214,7 +214,7 @@ theorem eventsFrom_following {r out} (t : Frame.Run r (.exit out)) :
         | succ k => rw [hsub, List.getElem?_cons_succ, List.getElem?_nil] at h; cases h
 
 private theorem rootPoint_get {hist : History} {X Y : List Point} {bn k : Nat}
-    {root : Root} {pt : Point} (split : hist.points = X ++ rootPoints bn root ++ Y)
+    {root : TopLevel.Execution} {pt : Point} (split : hist.points = X ++ rootPoints bn root ++ Y)
     (hit : (rootPoints bn root)[k]? = some pt) :
     hist.points[X.length + k]? = some pt := by
   rw [split, List.append_assoc, Nat.add_comm, getElem?_append_shift,
@@ -222,7 +222,7 @@ private theorem rootPoint_get {hist : History} {X Y : List Point} {bn k : Nat}
   exact hit
 
 theorem rootEvent_get {hist : History} {X Y : List Point} {bn k : Nat}
-    {root : Root} {ev : Frame.Run.Event} (split : hist.points = X ++ rootPoints bn root ++ Y)
+    {root : TopLevel.Execution} {ev : Frame.Run.Event} (split : hist.points = X ++ rootPoints bn root ++ Y)
     (event : (Frame.Run.events root.run)[k]? = some ev) :
     ∃ outer, hist.points[X.length + k]? =
       some (eventPoint bn (Frame.settlementCommits root.frame root.outcome) outer ev).1 := by

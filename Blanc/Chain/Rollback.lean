@@ -65,7 +65,7 @@ theorem rf_flatMap {α : Type} (f : α → List Point) :
     exact rf_append (h x (List.mem_cons_self ..)) (rf_flatMap f l fun y hy => h y (List.mem_cons_of_mem _ hy))
 
 /-- A root whose settlement does not commit settles at its checkpoint. -/
-theorem settledWorld_of_not_commits {root : Root} (h : Frame.settlementCommits root.frame root.outcome = false) :
+theorem settledWorld_of_not_commits {root : TopLevel.Execution} (h : Frame.settlementCommits root.frame root.outcome = false) :
     settledWorld root = root.frame.checkpoint.world := by
   unfold settledWorld
   rcases hs : root.settled with _ | ⟨o, g, m, w, sub, tr⟩ | _ | _
@@ -124,8 +124,8 @@ theorem rf_topPoints (b : Nat) (run : TopLevel.Result) : RollbackFits (topPoints
       intro hj
       unfold rootPoints at hj
       dsimp only at hj
-      set c := Frame.settlementCommits (Root.ofEntry f r).frame (Root.ofEntry f r).outcome with hcdef
-      set EP := eventPoints b c [] (Frame.Run.events (Root.ofEntry f r).run)
+      set c := Frame.settlementCommits (TopLevel.Execution.ofEntry f r).frame (TopLevel.Execution.ofEntry f r).outcome with hcdef
+      set EP := eventPoints b c [] (Frame.Run.events (TopLevel.Execution.ofEntry f r).run)
       by_cases hl : j < EP.length
       · rw [List.getElem?_append_left hl] at hj
         obtain ⟨o', ev, -, rfl⟩ := eventPoints_getElem _ _ _ _ _ _ hj
@@ -138,7 +138,7 @@ theorem rf_topPoints (b : Nat) (run : TopLevel.Result) : RollbackFits (topPoints
         subst hj
         have hc0 : c = false := by simpa only [Bool.not_eq_true'] using hr
         refine ⟨0, _, by omega, rfl, ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl⟩, fun k h1 h2 => ?_⟩
-        · show f.checkpoint.world = settledWorld (Root.ofEntry f r)
+        · show f.checkpoint.world = settledWorld (TopLevel.Execution.ofEntry f r)
           rw [settledWorld_of_not_commits hc0]; rfl
         · rcases k with _ | k
           · omega

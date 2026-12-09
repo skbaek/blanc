@@ -118,7 +118,7 @@ at least `gas` gas for each payment, WETH keeps the seven rules from block `fres
 transaction, the manager holds less than `2^127` of it where the removal starts, and it pays out.
 Nothing is asked of anyone's conduct: WETH's code cannot be changed or stopped. -/
 def weth_behaves (gas : Nat) : Prop :=
-  ∀ (hist : History) (freshAt : Nat) (landing : BlockInProgress hist) (execution : Root)
+  ∀ (hist : History) (freshAt : Nat) (landing : BlockInProgress hist) (execution : TopLevel.Execution)
     (r : Address) (g : Nat),
     UnderManagerForks hist → WethGiven hist freshAt landing → r ≠ manager → gas ≤ g →
     TokenBehaves wethBook hist freshAt landing execution r g
@@ -237,7 +237,7 @@ manager or the recipient, and does not mint the supply up to `2^127`.
 2. In the withdrawal's own block, before it.
 3. In the withdrawal. -/
 def UsdcKeptInOrder (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
-    (execution : Root) (r : Address) : Prop :=
+    (execution : TopLevel.Execution) (r : Address) : Prop :=
   (∀ blk ∈ hist.runs.drop (readAt + 1), KeepsUsdcInOrder r (blockDid blk)) ∧
     KeepsUsdcInOrder r (didSoFar landing) ∧ KeepsUsdcInOrder r [rootDid execution]
 
@@ -250,7 +250,7 @@ rules from block `freshAt` through the transaction, the manager holds less than 
 the removal starts, and it pays out. (Its `transfer` needs one call level, to reach the
 implementation; a payment is given 1019.) -/
 def usdc_behaves (gas : Nat) : Prop :=
-  ∀ (hist : History) (freshAt readAt : Nat) (landing : BlockInProgress hist) (execution : Root)
+  ∀ (hist : History) (freshAt readAt : Nat) (landing : BlockInProgress hist) (execution : TopLevel.Execution)
     (r : Address) (g : Nat),
     UnderManagerForks hist → FreshAtBlockEnd hist freshAt → UsdcRead hist freshAt readAt r →
     UsdcFromCreation hist freshAt → UsdcKeptInOrder hist readAt landing execution r →

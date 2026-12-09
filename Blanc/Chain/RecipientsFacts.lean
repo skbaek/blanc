@@ -1167,8 +1167,8 @@ theorem enterWith_recipientOK {m : Message} {cp start : Frame.State} {r : Frame.
     exact .inr (.inl ((hpt _).1 (createSetUp_protects (hok.2 hk)).2))
 
 /-- A top-level run's root starts as `RecipientOK` asks. -/
-theorem run_root_recipientOK {input : TopLevel.Input} {run : TopLevel.Result} {root : Root}
-    (accepted : TopLevel.run input = .ok run) (entry : run.enteredRoot = some root) (hin : InputCodeOK input) :
+theorem run_root_recipientOK {input : TopLevel.Input} {run : TopLevel.Result} {root : TopLevel.Execution}
+    (accepted : TopLevel.run input = .ok run) (entry : run.execution? = some root) (hin : InputCodeOK input) :
     RecipientOK root.running := by
   unfold TopLevel.run at accepted
   obtain ⟨prepared, hp, accepted⟩ := Except.bind_eq_ok accepted
@@ -1184,9 +1184,9 @@ theorem run_root_recipientOK {input : TopLevel.Input} {run : TopLevel.Result} {r
       cases accepted
       have hroot := Frame.runTop_root htop
       cases hr : top.root with
-      | none => simp only [TopLevel.Result.enteredRoot, hr, Option.map_none, reduceCtorEq] at entry
+      | none => simp only [TopLevel.Result.execution?, hr, Option.map_none, reduceCtorEq] at entry
       | some running =>
-        simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, Option.some.injEq] at entry
+        simp only [TopLevel.Result.execution?, hr, Option.map_some, Option.some.injEq] at entry
         subst entry
         rw [hr] at hroot
         cases he : enterWith ⟨message, checkpoint⟩ (Frame.mk message checkpoint).checkpoint with
@@ -1204,15 +1204,15 @@ theorem systemInput_codeOK (block : BlockContext) (state : State) (recipient : A
   split <;> exact ⟨rfl, rfl⟩
 
 theorem stepRun_root_recipientOK {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
-    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : Root}
-    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
+    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : TopLevel.Execution}
+    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.execution? = some root) :
     RecipientOK root.running := by
   cases op with
   | transaction tx index =>
     simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨⟨trun, bo⟩, htr, h⟩ := Except.bind_eq_ok h
     cases h
-    refine run_root_recipientOK (Transaction.run_messageRoots htr).1 hr ?_
+    refine run_root_recipientOK (Transaction.run_messageExecutions htr).1 hr ?_
     unfold Transaction.run at htr
     obtain ⟨admitted, _, htr⟩ := Except.bind_eq_ok htr
     obtain ⟨prepared, hp, htr⟩ := Except.bind_eq_ok htr
@@ -1276,7 +1276,7 @@ theorem roots_recipientOK : RootsRecipientStatement := by
   unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
-  unfold Block.BodyRecord.roots at hmem
+  unfold Block.BodyRecord.executions at hmem
   rw [← Except.ok.inj hex] at hmem
   obtain ⟨rec, hrec, hroot⟩ := List.mem_filterMap.mp hmem
   obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec
@@ -1288,7 +1288,7 @@ theorem roots_recipientOK : RootsRecipientStatement := by
 /-- Every visit of `L` is a visit of a root satisfying `RecipientOK`'s events. -/
 def VisitsOK (L : List Point) : Prop :=
   ∀ pt ∈ L, ∀ v, pt.visit = some v →
-    ∃ root : Root, RecipientOK root.running ∧ Frame.Run.Event.visit v ∈ Frame.Run.events root.run
+    ∃ root : TopLevel.Execution, RecipientOK root.running ∧ Frame.Run.Event.visit v ∈ Frame.Run.events root.run
 
 theorem vo_append {A B : List Point} (hA : VisitsOK A) (hB : VisitsOK B) : VisitsOK (A ++ B) :=
   fun pt hpt => (List.mem_append.mp hpt).elim (hA pt) (hB pt)
@@ -1303,7 +1303,7 @@ theorem vo_cons_none {pt : Point} {L : List Point} (hp : pt.visit = none) (h : V
   rw [← List.singleton_append]
   exact vo_append (vo_of_none fun x hx => by rcases List.mem_singleton.mp hx with rfl; exact hp) h
 
-theorem vo_rootPoints (b : Nat) {root : Root} (hroot : RecipientOK root.running) :
+theorem vo_rootPoints (b : Nat) {root : TopLevel.Execution} (hroot : RecipientOK root.running) :
     VisitsOK (rootPoints b root) := by
   intro pt hpt v hv
   unfold rootPoints at hpt
@@ -1317,7 +1317,7 @@ theorem vo_rootPoints (b : Nat) {root : Root} (hroot : RecipientOK root.running)
     rcases hpt with rfl | rfl <;> cases hv
 
 theorem vo_topPoints (b : Nat) {run : TopLevel.Result}
-    (h : ∀ root, run.enteredRoot = some root → RecipientOK root.running) :
+    (h : ∀ root, run.execution? = some root → RecipientOK root.running) :
     VisitsOK (topPoints b run) := by
   cases run with
   | refused => exact vo_of_none fun pt hpt => nomatch hpt
@@ -1328,11 +1328,11 @@ theorem vo_topPoints (b : Nat) {run : TopLevel.Result}
     cases hr : top.root with
     | some r =>
       refine vo_rootPoints b (h _ ?_)
-      simp only [TopLevel.Result.enteredRoot, hr, Option.map_some]
+      simp only [TopLevel.Result.execution?, hr, Option.map_some]
     | none => exact vo_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
 
 theorem vo_txPoints (b : Nat) {run : Transaction.Result}
-    (h : ∀ root, run.messageResult.enteredRoot = some root → RecipientOK root.running) :
+    (h : ∀ root, run.messageResult.execution? = some root → RecipientOK root.running) :
     VisitsOK (txPoints b run) := by
   unfold txPoints
   dsimp only
@@ -1348,7 +1348,7 @@ theorem vo_txPoints (b : Nat) {run : Transaction.Result}
 
 theorem vo_opsPoints (b : Nat) :
     ∀ (rs : List Body.OperationResult) (σ : State),
-      (∀ op ∈ rs, ∀ root, op.enteredRoot = some root → RecipientOK root.running) →
+      (∀ op ∈ rs, ∀ root, op.execution? = some root → RecipientOK root.running) →
         VisitsOK (opsPoints b σ rs)
   | [], _, _ => by rw [opsPoints]; exact vo_of_none fun pt hpt => nomatch hpt
   | r :: rs, σ, h => by

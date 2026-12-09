@@ -36,14 +36,14 @@ theorem History.visit_memoryPotential_lt (hist : History) (hcov : hist.ForksSati
     {v : Frame.Run.Visit} (hv : (hist.pt j).visit = some v) :
     Machine.memoryPotential v.node.start.state.machine < 2 ^ 63 := by
   obtain ⟨r, hr, root, hroot, hvisit⟩ := hist.visit_mem_roots hv
-  have hmem : root ∈ hist.roots := by
-    change root ∈ hist.runs.flatMap (fun r => r.body.roots)
+  have hmem : root ∈ hist.executions := by
+    change root ∈ hist.runs.flatMap (fun r => r.body.executions)
     exact List.mem_flatMap.mpr ⟨r, hr, hroot⟩
   have hn : root.running.context.block.rules.stateGas = none := by
     rw [← Frame.Run.visits_block root.run hvisit]
     exact hist.visit_noStateGas hcov hv
   exact Nat.lt_of_le_of_lt (Frame.Run.visits_memoryPotential_le root.run hn hvisit)
-    (entered_memoryPotential_lt (hist.roots_run_entered root hmem).2)
+    (entered_memoryPotential_lt (hist.executions_run_entered root hmem).2)
 
 /-- Every frame entry of a history without state gas has every spine node's memory potential below
 `2 ^ 63`. -/
@@ -75,11 +75,11 @@ theorem History.visit_sized_frame (hist : History) (hcov : hist.ForksSatisfy (fu
       ∀ z ∈ Frame.Run.spine F.node.run, Machine.memoryPotential z.start.state.machine < 2 ^ 63 := by
   obtain ⟨entryAt, F, offset, hsum, hentry, hstart, i, hi, -, -⟩ := visit_on_spine hist j v hv
   obtain ⟨r, hr, root, hroot, hvisit⟩ := hist.visit_mem_roots hentry
-  have hmem : root ∈ hist.roots := by
-    change root ∈ hist.runs.flatMap (fun r => r.body.roots)
+  have hmem : root ∈ hist.executions := by
+    change root ∈ hist.runs.flatMap (fun r => r.body.executions)
     exact List.mem_flatMap.mpr ⟨r, hr, hroot⟩
   refine ⟨entryAt, F, ?_, hentry, hstart, List.mem_of_getElem? hi,
-    Frame.Run.visits_entered root.run (hist.roots_run_entered root hmem).2 hvisit hstart,
+    Frame.Run.visits_entered root.run (hist.executions_run_entered root hmem).2 hvisit hstart,
     hist.visit_noStateGas hcov hentry, hist.spine_memoryPotential_lt hcov hentry hstart⟩
   change entryAt.val ≤ j.val
   omega

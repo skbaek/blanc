@@ -1196,11 +1196,11 @@ theorem prepare_fle {input : TopLevel.Input} {m : Message} {cp : Frame.State} {r
 def TopOk (B : Nat) : TopLevel.Result → Prop
   | .refused _ => True
   | .frame f _ result => FLe B f.checkpoint ∧ ResultFLe B result ∧
-      ∀ root, f.enteredRoot = some root → FLe B root.running.state
+      ∀ root, f.topLevelExecution? = some root → FLe B root.running.state
 
 theorem runTopWithRoot_ok {f : Frame} {result : Frame.Result} (hB : B < 2 ^ 256)
     (hf : FLe B f.checkpoint) (h : f.runTop = .ok result) :
-    ResultFLe B result ∧ ∀ root, f.enteredRoot = some root → FLe B root.running.state := by
+    ResultFLe B result ∧ ∀ root, f.topLevelExecution? = some root → FLe B root.running.state := by
   have he := enterWith_fle hf hB f.checkpoint
   unfold Frame.runTop at h
   cases hent : enterWith f f.checkpoint with
@@ -1212,7 +1212,7 @@ theorem runTopWithRoot_ok {f : Frame} {result : Frame.Result} (hB : B < 2 ^ 256)
     | ok v =>
       cases h
       refine ⟨he, fun root hr => ?_⟩
-      obtain ⟨running, entered, -⟩ := Frame.enteredRoot_eq_some hr
+      obtain ⟨running, entered, -⟩ := Frame.topLevelExecution?_eq_some hr
       rw [hent] at entered
       cases entered
   | run r =>
@@ -1231,7 +1231,7 @@ theorem runTopWithRoot_ok {f : Frame} {result : Frame.Result} (hB : B < 2 ^ 256)
           have hrun : ExitOk B (Frame.run r) := run_fle hB (Frame.Run.canonical r) he
           rw [hex] at hrun
           exact settle_fle hrun hx
-      · obtain ⟨running, entered, rfl⟩ := Frame.enteredRoot_eq_some hr
+      · obtain ⟨running, entered, rfl⟩ := Frame.topLevelExecution?_eq_some hr
         have same : Frame.Entry.run running = .run r := entered.symm.trans hent
         cases same
         exact he
@@ -1845,7 +1845,7 @@ theorem eventPoints_le {b : Nat} {commits : Bool} :
     · exact eventPoint_le (he e List.mem_cons_self)
     · exact eventPoints_le es _ (fun e' h' => he e' (List.mem_cons_of_mem _ h')) pt hpt
 
-theorem rootPoints_le (hB : B < 2 ^ 256) {b : Nat} (root : Root)
+theorem rootPoints_le (hB : B < 2 ^ 256) {b : Nat} (root : TopLevel.Execution)
     (hf : FLe B root.frame.checkpoint) (hr : FLe B root.running.state) :
     ∀ pt ∈ rootPoints b root, totalEther pt.world.state ≤ B := by
   intro pt hpt
@@ -1857,7 +1857,7 @@ theorem rootPoints_le (hB : B < 2 ^ 256) {b : Nat} (root : Root)
     · exact exitWorld_le hx hr
     rcases List.mem_singleton.mp hpt with rfl
     show totalEther (settledWorld root).state ≤ B
-    unfold settledWorld Root.settled
+    unfold settledWorld TopLevel.Execution.settled
     split
     · rename_i heq
       change Frame.run root.running >>= settle root.frame = _ at heq
@@ -1879,11 +1879,11 @@ theorem topPoints_le (hB : B < 2 ^ 256) {b : Nat} {run : TopLevel.Result} (ho : 
     rcases List.mem_cons.mp hpt with rfl | hpt
     · exact hf
     revert hpt
-    cases hr : f.enteredRoot with
+    cases hr : f.topLevelExecution? with
     | some root =>
       intro hpt
       have hstart := hroot root hr
-      obtain ⟨running, entered, rfl⟩ := Frame.enteredRoot_eq_some hr
+      obtain ⟨running, entered, rfl⟩ := Frame.topLevelExecution?_eq_some hr
       exact rootPoints_le hB _ hf hstart pt hpt
     | none =>
       intro hpt
@@ -2169,7 +2169,7 @@ theorem eventPoints_block {b : Nat} {commits : Bool} :
     · exact eventPoint_block e
     · exact eventPoints_block es _ pt hpt
 
-theorem rootPoints_block {b : Nat} (root : Root) : ∀ pt ∈ rootPoints b root, pt.block = b := by
+theorem rootPoints_block {b : Nat} (root : TopLevel.Execution) : ∀ pt ∈ rootPoints b root, pt.block = b := by
   intro pt hpt
   unfold rootPoints at hpt
   rcases List.mem_append.mp hpt with hpt | hpt
@@ -2188,7 +2188,7 @@ theorem topPoints_block {b : Nat} (run : TopLevel.Result) : ∀ pt ∈ topPoints
     rcases List.mem_cons.mp hpt with rfl | hpt
     · rfl
     revert hpt
-    cases f.enteredRoot with
+    cases f.topLevelExecution? with
     | some r => exact rootPoints_block _ pt
     | none => intro hpt; rcases List.mem_singleton.mp hpt with rfl; rfl
 

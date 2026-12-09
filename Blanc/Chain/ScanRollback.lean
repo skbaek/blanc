@@ -205,7 +205,7 @@ private theorem split_at {α : Type} {E : List α} {j : Nat} {x : α} (h : E[j]?
   rw [List.drop_eq_getElem_cons hlt, hx]
 
 /-- The undoings of a root's event points. -/
-theorem rollback_eventPoints (b : Nat) (c : Bool) (root : Root) :
+theorem rollback_eventPoints (b : Nat) (c : Bool) (root : TopLevel.Execution) :
     RollbackFrom (eventPoints b c [] (Frame.Run.events root.run)) := by
   intro j pt hj hr
   obtain ⟨o', ev, hev, rfl⟩ := eventPoints_getElem _ _ _ _ _ _ hj
@@ -266,14 +266,14 @@ theorem rollback_topPoints (b : Nat) (run : TopLevel.Result) : RollbackFrom (top
       · rw [List.getElem?_cons_succ, List.getElem?_cons_succ, List.getElem?_nil] at hj
         cases hj
     · dsimp only
-      have hframe : (Root.ofEntry f r).frame = f := rfl
-      generalize Root.ofEntry f r = root at hframe ⊢
+      have hframe : (TopLevel.Execution.ofEntry f r).frame = f := rfl
+      generalize TopLevel.Execution.ofEntry f r = root at hframe ⊢
       unfold rootPoints
       dsimp only
       have hset : ∀ x, ((settledWorld root).state.get x).storage = (f.checkpoint.world.state.get x).storage ∨
           Frame.settlementCommits root.frame root.outcome = true := by
         intro x
-        unfold settledWorld Root.settled
+        unfold settledWorld TopLevel.Execution.settled
         unfold Frame.settlementCommits
         split
         · rename_i heq

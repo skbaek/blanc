@@ -232,7 +232,7 @@ abbrev Lp.GasFigure : Type := Fork → Bool → (Fin 2 → Nat) → Nat → Nat
 /-! ### The run -/
 
 /-- The world a run returns to, when it settles successfully. -/
-def Lp.returned? (root : Root) : Option World :=
+def Lp.returned? (root : TopLevel.Execution) : Option World :=
   match root.settled with
   | .ok (.success _ _ _ w _ _) => some w
   | _ => none

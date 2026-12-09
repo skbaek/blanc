@@ -5,7 +5,7 @@ import Blanc.Chain.Root
 # The manager's root: what pins `Blanc.Chain.Rooted` to the PoolManager
 
 The starting condition is contract-neutral (`Blanc.Chain.Rooted`, `Fresh`, `Quiet` in
-`Blanc/Chain/Root.lean`, over the history view of `Blanc/Chain/History.lean`). The statements root
+`Blanc/Chain/TopLevel.Execution.lean`, over the history view of `Blanc/Chain/History.lean`). The statements root
 the manager with `Rooted manager managerCode OwnerOnly hist p`: the manager's address, its deployed
 runtime (`Blanc.V4.managerCode`), and the storage shape its creation leaves, defined here: the owner
 alone, at slot 0. The user's decision of 2026-11-28 (item F: rooted at the manager's creation, with

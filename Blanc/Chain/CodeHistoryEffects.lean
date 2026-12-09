@@ -104,7 +104,7 @@ theorem topLevel_settlement_code_noDeletion {input : TopLevel.Input} {run : TopL
     (hn : input.message.context.block.rules.stateGas = none) (hin : InputCodeOK input)
     (hc : input.checkpoint.world.state.getCode a = code) (hd : a ∉ input.checkpoint.selfDestructs)
     (h : TopLevel.run input = .ok run)
-    (safe : ∀ root, run.enteredRoot = some root →
+    (safe : ∀ root, run.execution? = some root →
       ∀ v ∈ root.run.visits, v.node.start.context.recipient = a →
         v.node.start.getOp ≠ some (.halt .selfdestruct)) :
     (run.settlement input).state.getCode a = code ∧ a ∉ (run.settlement input).accountsToDelete := by
@@ -140,9 +140,9 @@ theorem topLevel_settlement_code_noDeletion {input : TopLevel.Input} {run : TopL
           exact ⟨enterWith_done_code hsize hck hdeposit henter,
             fun ha => hcd (enterWith_done_success_deletions hnc henter ▸ ha)⟩
     | some running =>
-      let root := Root.ofEntry f running
-      have hroot : (TopLevel.Result.frame f refund top).enteredRoot = some root := by
-        simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, root]
+      let root := TopLevel.Execution.ofEntry f running
+      have hroot : (TopLevel.Result.frame f refund top).execution? = some root := by
+        simp only [TopLevel.Result.execution?, hr, Option.map_some, root]
       have hcode := topLevel_root_code_noStateGas hsize hnd hn hin hc accepted hroot
       have hsettle := Frame.runTop_settled htop hr
       have hentry : enterWith f cp = .run running := by

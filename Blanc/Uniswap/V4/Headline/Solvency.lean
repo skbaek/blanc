@@ -27,7 +27,7 @@ fourth form listed those instructions and asked the token and hash premises to h
 
 Under the call view the reader meets Jaune's record of one call's execution (`Frame.Run`: its seven
 constructors are one instruction, a call that completes at once, a call that runs code, and the
-ways a frame ends), a transaction's top-level call (`Root`), a block's execution (`Block.Run`),
+ways a frame ends), a transaction's top-level call (`TopLevel.Execution`), a block's execution (`Block.Run`),
 and a history (`History`).
 
 ## What is proved and what is not

@@ -134,7 +134,7 @@ theorem frame_entry_site {hist : History} {q : hist.Place} {entry : Frame.Run.Vi
     rfl
 
 /-- A genuine frame entry with no enclosing frames is the top-level root's running frame. -/
-theorem root_entry_running {root : Root} {entry : Frame.Run.Visit} (hv : entry ∈ root.run.visits)
+theorem root_entry_running {root : TopLevel.Execution} {entry : Frame.Run.Visit} (hv : entry ∈ root.run.visits)
     (hs : entry.frameStart = true) (he : entry.enclosing = []) : entry.node.start = root.running := by
   obtain ⟨ev, hm, hv⟩ := List.mem_filterMap.mp hv
   cases ev with

@@ -661,7 +661,7 @@ theorem segOK_single {pt : Point} (h : Plain pt) : SegOK [pt] :=
   segOK_plain fun q hq => by rw [List.mem_singleton.mp hq]; exact h
 
 /-- **A root's points.** -/
-theorem segOK_root (b : Nat) (root : Root) : SegOK (rootPoints b root) := by
+theorem segOK_root (b : Nat) (root : TopLevel.Execution) : SegOK (rootPoints b root) := by
   unfold rootPoints
   dsimp only
   have hk : ((true && Frame.settlementCommits root.frame root.outcome) = true →

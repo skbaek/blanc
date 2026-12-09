@@ -458,7 +458,7 @@ theorem winSeg_neutrals : ∀ L : List Point, (∀ pt ∈ L, Neutral pt) → Win
   | pt :: L, h => winSeg_append m tok bal start (A := [pt]) (winSeg_neutral m tok bal start (h pt List.mem_cons_self))
       (winSeg_neutrals L fun q hq => h q (List.mem_cons_of_mem _ hq))
 
-theorem winSeg_root (b : Nat) (root : Root) (hout : ∃ x, root.outcome = .ok x) :
+theorem winSeg_root (b : Nat) (root : TopLevel.Execution) (hout : ∃ x, root.outcome = .ok x) :
     WinSeg m tok bal start (rootPoints b root) := by
   refine ⟨seg_root b root, fun s hs => ?_⟩
   unfold rootPoints
@@ -488,7 +488,7 @@ theorem winSeg_root (b : Nat) (root : Root) (hout : ∃ x, root.outcome = .ok x)
     exact hw
 
 theorem winSeg_top (b : Nat) (run : TopLevel.Result)
-    (h : ∀ root, run.enteredRoot = some root → ∃ x, root.outcome = .ok x) :
+    (h : ∀ root, run.execution? = some root → ∃ x, root.outcome = .ok x) :
     WinSeg m tok bal start (topPoints b run) := by
   cases run with
   | refused _ => exact winSeg_nil m tok bal start
@@ -498,11 +498,11 @@ theorem winSeg_top (b : Nat) (run : TopLevel.Result)
     cases hr : top.root with
     | some r =>
       refine winSeg_root m tok bal start b _ (h _ ?_)
-      simp only [TopLevel.Result.enteredRoot, hr, Option.map_some]
+      simp only [TopLevel.Result.execution?, hr, Option.map_some]
     | none => exact winSeg_neutral m tok bal start ⟨rfl, rfl, rfl⟩
 
 theorem winSeg_tx (b : Nat) (run : Transaction.Result)
-    (h : ∀ root, run.messageResult.enteredRoot = some root → ∃ x, root.outcome = .ok x) :
+    (h : ∀ root, run.messageResult.execution? = some root → ∃ x, root.outcome = .ok x) :
     WinSeg m tok bal start (txPoints b run) := by
   unfold txPoints
   dsimp only
@@ -526,7 +526,7 @@ theorem winSeg_tx (b : Nat) (run : Transaction.Result)
 
 theorem winSeg_ops (b : Nat) :
     ∀ (rs : List Body.OperationResult) (σ : State),
-      (∀ op ∈ rs, ∀ root, op.enteredRoot = some root → ∃ x, root.outcome = .ok x) →
+      (∀ op ∈ rs, ∀ root, op.execution? = some root → ∃ x, root.outcome = .ok x) →
         WinSeg m tok bal start (opsPoints b σ rs)
   | [], _, _ => by rw [opsPoints]; exact winSeg_nil m tok bal start
   | r :: rs, σ, h => by

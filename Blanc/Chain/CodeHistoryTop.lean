@@ -92,7 +92,7 @@ theorem prepare_code_noStateGas {a : Address} {code : ByteArray}
 
 /-- An actual top-level code entry carries the protected code through checkpoint and entry and
 has the matching execution code when its recipient is the account. -/
-structure RootCodeAt (root : Root) (a : Address) (code : ByteArray) : Prop where
+structure RootCodeAt (root : TopLevel.Execution) (a : Address) (code : ByteArray) : Prop where
   checkpoint : root.frame.checkpoint.world.state.getCode a = code
   entry : root.running.state.world.state.getCode a = code
   executes : root.running.context.recipient = a → root.running.context.code = code
@@ -133,11 +133,11 @@ theorem enterWith_keeps_code {a : Address} {code : ByteArray} {f : Frame}
 /-- Top-level interpreter entry takes the prepared message's context. A transfer keeps nonempty
 code and a creation's setup affects only its own recipient. -/
 theorem topLevel_root_code_noStateGas {a : Address} {code : ByteArray}
-    {input : TopLevel.Input} {run : TopLevel.Result} {root : Root}
+    {input : TopLevel.Input} {run : TopLevel.Result} {root : TopLevel.Execution}
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hn : input.message.context.block.rules.stateGas = none) (hin : InputCodeOK input)
     (hcode : input.checkpoint.world.state.getCode a = code)
-    (accepted : TopLevel.run input = .ok run) (entry : run.enteredRoot = some root) :
+    (accepted : TopLevel.run input = .ok run) (entry : run.execution? = some root) :
     RootCodeAt root a code := by
   unfold TopLevel.run at accepted
   obtain ⟨prepared, hp, accepted⟩ := Except.bind_eq_ok accepted
@@ -153,9 +153,9 @@ theorem topLevel_root_code_noStateGas {a : Address} {code : ByteArray}
       cases accepted
       have hroot := Frame.runTop_root htop
       cases hr : top.root with
-      | none => simp only [TopLevel.Result.enteredRoot, hr, Option.map_none, reduceCtorEq] at entry
+      | none => simp only [TopLevel.Result.execution?, hr, Option.map_none, reduceCtorEq] at entry
       | some running =>
-        simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, Option.some.injEq] at entry
+        simp only [TopLevel.Result.execution?, hr, Option.map_some, Option.some.injEq] at entry
         subst root
         rw [hr] at hroot
         cases he : enterWith ⟨message, checkpoint⟩ checkpoint with
@@ -215,11 +215,11 @@ theorem transaction_prepare_code {block : BlockContext} {state : State}
   · exact ⟨fun _ => ⟨rfl, rfl⟩, rfl, hpaid⟩
 
 private theorem systemRun_root_code {block : BlockContext} {state : State} {target a : Address}
-    {inputData : Bytes} {sr : SystemCall.Result} {root : Root} {code : ByteArray}
+    {inputData : Bytes} {sr : SystemCall.Result} {root : TopLevel.Execution} {code : ByteArray}
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code) (hn : block.rules.stateGas = none)
     (hcode : state.getCode a = code)
     (h : SystemCall.run block state target (state.getCode target) inputData = .ok sr)
-    (hr : sr.messageResult.enteredRoot = some root) : RootCodeAt root a code := by
+    (hr : sr.messageResult.execution? = some root) : RootCodeAt root a code := by
   unfold SystemCall.run at h
   obtain ⟨run, hrun, h⟩ := Except.bind_eq_ok h
   obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
@@ -234,10 +234,10 @@ private theorem systemRun_root_code {block : BlockContext} {state : State} {targ
 /-- Every actual top-level interpreter root selected by a body operation inherits nonempty
 contract code from the operation's starting world, and runs it if its recipient is the account. -/
 theorem stepRun_root_code {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
-    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : Root} {a : Address} {code : ByteArray}
+    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : TopLevel.Execution} {a : Address} {code : ByteArray}
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code) (hn : block.rules.stateGas = none)
     (hcode : q.state.getCode a = code)
-    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
+    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.execution? = some root) :
     RootCodeAt root a code := by
   cases op with
   | transaction tx index =>

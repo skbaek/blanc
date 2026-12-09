@@ -158,10 +158,10 @@ and the step from what they can read to it was argued in comments only. Now:
 * **What is asked of outside code is split by who answers it**: the tokens' payments, the ether
   payments to the recipient, and the subscriber's notice (`PaymentsAnswer`, `NoticeAnswered`).
 * **A parsing error is fixed.** The previous versions read `∃ root, Lp.root f = some root ∧ P → Q`
-  (and `∃ prep f root, … ∧ f.enteredRoot = some root ∧ P → Q`), which Lean parses as
+  (and `∃ prep f root, … ∧ f.topLevelExecution? = some root ∧ P → Q`), which Lean parses as
   `∃ root, (Lp.root f = some root ∧ P) → Q`: any other `root` makes it true, so those versions
   were trivially true. The statement now reads
-  `(f.enteredRoot).isSome ∧ ∀ root, f.enteredRoot = some root → P → Q`.
+  `(f.topLevelExecution?).isSome ∧ ∀ root, f.topLevelExecution? = some root → P → Q`.
 * Kept from the previous version: the position manager's code at a block's end
   (`PosmPlacedAtBlockEnd`); the rules as the token premise (`ObeysRules`, `RulesOver`); the
   slot-distance hash premise for both contracts; the run read as the calls the two contracts made
@@ -172,7 +172,7 @@ and the step from what they can read to it was argued in comments only. Now:
 
 The position manager's vocabulary and the request (`Lp.position`, `Lp.owed`, `Lp.withdrawal`, ...,
 read from storage at the moment, with no points); the block in progress and the transaction's
-preparation (`BlockInProgress`, `Lp.Prepares`, `Frame.enteredRoot`); the gas figure `gasFigure`, a parameter until
+preparation (`BlockInProgress`, `Lp.Prepares`, `Frame.topLevelExecution?`); the gas figure `gasFigure`, a parameter until
 the walk of the position manager delivers it. -/
 
 namespace Blanc.V4.Headline
@@ -535,9 +535,9 @@ def Sends (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress
 nonce and fee taken), and its call enters code and runs as `execution`. -/
 def IsRun {hist : History} (landing : BlockInProgress hist) (tx : Jaune.Transaction)
     (admitted : Transaction.Admitted)
-    (execution : Root) : Prop :=
+    (execution : TopLevel.Execution) : Prop :=
   ∃ prep f, Lp.Prepares landing.block landing.state tx admitted prep f ∧
-    f.enteredRoot = some execution
+    f.topLevelExecution? = some execution
 
 /-! ## 8. The conduct asked -/
 
@@ -563,7 +563,7 @@ def LeftAlone (t : U256) (items : List Item) : Prop :=
 /-- **What a block in progress has done so far**: the top-level calls of its pre-execution calls
 and its earlier transactions, in order. -/
 def didSoFar {hist : History} (landing : BlockInProgress hist) : List Item :=
-  (landing.pre.roots ++ landing.txs.roots).map rootDid
+  (landing.pre.executions ++ landing.txs.executions).map rootDid
 
 /-- **Nobody who may act on position `t` touches it, from the reading to the withdrawal and
 inside it.** How it is settled: conduct, of the owner, the accounts the owner approved, and any
@@ -575,7 +575,7 @@ no permit makes it true alone, by sending nothing else that touches the position
 3. Inside the withdrawal, in whatever outside code called by the two contracts does (the
    subscriber being told of its removal, a token, the recipient). -/
 def LeftAloneThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
-    (execution : Root) (t : U256) :
+    (execution : TopLevel.Execution) (t : U256) :
     Prop :=
   (∀ blk ∈ hist.runs.drop (readAt + 1), LeftAlone t (blockDid blk)) ∧
     LeftAlone t (didSoFar landing) ∧
@@ -588,7 +588,7 @@ def LeftAloneThroughout (hist : History) (readAt : Nat) (landing : BlockInProgre
 the manager's allowances is set at the end of block `freshAt`, and every later block keeps rules 2
 to 7), over what the block in progress has done so far, and over the transaction. -/
 def KeepsRules (B : RuleBook) (hist : History) (freshAt : Nat) (landing : BlockInProgress hist)
-    (execution : Root) : Prop :=
+    (execution : TopLevel.Execution) : Prop :=
   ObeysRules B hist freshAt (hist.runs.length - 1) ∧
     RulesOver B (stateWorld hist.now.state) (didSoFar landing) landing.world ∧
     RulesOver B landing.world [rootDid execution] (settledWorld execution)
@@ -597,7 +597,7 @@ def KeepsRules (B : RuleBook) (hist : History) (freshAt : Nat) (landing : BlockI
 `2^127` is the limit of the manager's signed 128-bit amounts: a removal owed more than that
 reverts. The manager owes no more than it holds, by the solvency headlines, so below the limit
 nothing owed reaches it; the proof shows this. -/
-def BelowLimit (B : RuleBook) (execution : Root) : Prop :=
+def BelowLimit (B : RuleBook) (execution : TopLevel.Execution) : Prop :=
   ∀ c ∈ removalsIn (rootDid execution), B.token.balance c.call.start manager < 2 ^ 127
 
 /-- **A token behaves**, for a recipient and the gas allowed its payment. How it is
@@ -615,7 +615,7 @@ token that takes a fee on transfer fails part 3 and is outside the statement.
 All three are about the token's code alone: none mentions the position, the pool's state, or what
 the two contracts do. -/
 def TokenBehaves (B : RuleBook) (hist : History) (freshAt : Nat) (landing : BlockInProgress hist)
-    (execution : Root)
+    (execution : TopLevel.Execution)
     (r : Address) (gas : Nat) : Prop :=
   KeepsRules B hist freshAt landing execution ∧ BelowLimit B execution ∧
     TokenPaysOut B r gas (rootDid execution)
@@ -666,7 +666,7 @@ def PlainRecipient (hist : History) (readAt : Nat) (landing : BlockInProgress hi
 takes each payment of ether the manager sends it, given the gas of the ask
 (`EtherPaysOut`: to be settled by a theorem about that code). -/
 def RecipientTakesEther (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
-    (execution : Root) (ask : Ask)
+    (execution : TopLevel.Execution) (ask : Ask)
     (i : Fin 2) : Prop :=
   PlainRecipient hist readAt landing ask.recipient ∨
     EtherPaysOut ask.recipient (ask.gas i) (rootDid execution)
@@ -674,7 +674,7 @@ def RecipientTakesEther (hist : History) (readAt : Nat) (landing : BlockInProgre
 /-- **Ether, as the currency on side `i`, behaves**: the ether in existence fits (virtually
 certain), and the recipient takes ether (read and conduct for a plain account). -/
 def EtherBehaves (hist : History) (freshAt readAt : Nat) (landing : BlockInProgress hist)
-    (execution : Root) (ask : Ask)
+    (execution : TopLevel.Execution) (ask : Ask)
     (i : Fin 2) : Prop :=
   EtherFits hist freshAt landing ∧ RecipientTakesEther hist readAt landing execution ask i
 
@@ -682,7 +682,7 @@ def EtherBehaves (hist : History) (freshAt readAt : Nat) (landing : BlockInProgr
 under the rule book given for its side (`TokenBehaves`). -/
 def CurrenciesBehave (books : RuleBooks) (hist : History) (freshAt readAt : Nat)
     (landing : BlockInProgress hist)
-    (execution : Root) (held : Holding) (ask : Ask) : Prop :=
+    (execution : TopLevel.Execution) (held : Holding) (ask : Ask) : Prop :=
   ∀ i, if currencyOf held.pool i = 0 then EtherBehaves hist freshAt readAt landing execution ask i
     else (books.forSide i).token.addr = currencyOf held.pool i ∧
       TokenBehaves (books.forSide i) hist freshAt landing execution ask.recipient (ask.gas i)
@@ -691,15 +691,15 @@ def CurrenciesBehave (books : RuleBooks) (hist : History) (freshAt readAt : Nat)
 
 /-- **The transaction runs, and `execution` is its top-level call's run.** -/
 def Ran {hist : History} (landing : BlockInProgress hist) (tx : Jaune.Transaction)
-    (execution : Root) : Prop :=
+    (execution : TopLevel.Execution) : Prop :=
   ∃ run bout,
     Transaction.run landing.block landing.state landing.txs.final.toBlockOutput tx
       landing.earlier.length = .ok (run, bout) ∧
-      run.messageResult.enteredRoot = some execution
+      run.messageResult.execution? = some execution
 
 /-- **The call returns successfully to world `w'`, with both contracts at rest**: the manager is
 locked again, and no request of the position manager is in progress. -/
-def ReturnsTo (execution : Root) (w' : World) : Prop :=
+def ReturnsTo (execution : TopLevel.Execution) (w' : World) : Prop :=
   Lp.returned? execution = some w' ∧ Locked w' ∧ Lp.NoRequest w'
 
 /-- **The recipient is paid exactly what the position is owed for the amount at world `w`**, once
@@ -707,7 +707,7 @@ on each side on which something is owed, side 0 first, in the currencies of the 
 ether by a call carrying the value; in a token by a `transfer` that succeeded with a reply the
 manager accepts and across which the recipient's balance rose by exactly the amount. -/
 def PaidAsOwedAt (books : RuleBooks) (held : Holding) (ask : Ask) (w : World)
-    (execution : Root) : Prop :=
+    (execution : TopLevel.Execution) : Prop :=
   List.Forall₂ (Pays books held.pool w held.t ask.amount ask.recipient)
     (Lp.owedSides w held.t ask.amount)
     (paymentsIn (rootDid execution))
@@ -733,7 +733,7 @@ def FeesCountAfresh (removal : CallMade) (t : U256) : Prop :=
 7. And it has no subscriber. -/
 def Withdrawn (books : RuleBooks) (held : Holding) (ask : Ask) {hist : History}
     (landing : BlockInProgress hist)
-    (tx : Jaune.Transaction) (execution : Root) : Prop :=
+    (tx : Jaune.Transaction) (execution : TopLevel.Execution) : Prop :=
   Ran landing tx execution ∧ ∃ w' removal, ReturnsTo execution w' ∧
     removalsIn (rootDid execution) = [removal] ∧
     PaidAsOwedAt books held ask removal.call.start execution ∧

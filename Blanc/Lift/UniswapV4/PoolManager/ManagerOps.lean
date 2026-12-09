@@ -70,7 +70,7 @@ theorem nested_noDelegateOrDestruct {r : Frame.Running}
 
 /-- J9 for the frame of a kept store: the PoolManager frame a kept store executes in runs none of
 the three itself (the frame committed, `FrameStore.kept_frame_stops`). -/
-theorem kept_noDelegateOrDestruct (root : Root)
+theorem kept_noDelegateOrDestruct (root : TopLevel.Execution)
     {v₀ : Frame.Run.Visit} (hv₀ : v₀ ∈ Frame.Run.visits root.run) (hfs₀ : v₀.frameStart = true)
     (hcode : v₀.node.start.context.code = code) (hpc : v₀.node.start.pc = 0)
     {target : Address} (s : FrameStore root.run target) (hkept : s.Kept root)

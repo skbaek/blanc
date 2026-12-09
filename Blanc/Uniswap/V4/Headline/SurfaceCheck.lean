@@ -53,7 +53,7 @@ def viewNames : List Name :=
     `Jaune.Frame.Run.Event, `Jaune.Frame.Run.eventsFrom, `Jaune.Frame.Run.events,
     `Jaune.Frame.Run.visits, `Jaune.Frame.Run.Visit.toKept?, `Jaune.Frame.Run.committedFrames,
     `Jaune.Frame.Run.descendantFrames, `Jaune.Frame.Run.retainedNodes, `Jaune.Frame.Run.frames,
-    `Jaune.Frame.Run.Call, `Jaune.Frame.Run.calls, `Jaune.Frame.Run.keptCalls, `Jaune.Root.frames,
+    `Jaune.Frame.Run.Call, `Jaune.Frame.Run.calls, `Jaune.Frame.Run.keptCalls, `Jaune.TopLevel.Execution.frames,
     `Jaune.Block.BodyRecord.frames, `Jaune.History.frames, `Blanc.Chain.Spawn, `Blanc.Chain.spawnOf]
 
 /-- The module that defines a name. -/

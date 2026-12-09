@@ -67,7 +67,7 @@ def val {r out} {t : Frame.Run r (.exit out)} {target : Address}
   SStoreVal s.node
 
 /-- A root-run store is kept iff its visit survived its enclosing frames and the root committed. -/
-def Kept (root : Root) {target : Address} (s : FrameStore root.run target) : Prop :=
+def Kept (root : TopLevel.Execution) {target : Address} (s : FrameStore root.run target) : Prop :=
   s.visit.kept = true ∧ Frame.settlementCommits root.frame root.outcome = true
 
 end FrameStore
@@ -479,7 +479,7 @@ theorem stops_of_settlementCommits {f : Frame} {raw : Except Fault Frame.Exit}
 
 /-- **A kept store's frame finished**: the frame-start visit at a kept store's path exited
 `.ok ex` with `Stops ex` (it committed, or it is the committed root). -/
-theorem FrameStore.kept_frame_stops (root : Root) {v₀ : Frame.Run.Visit}
+theorem FrameStore.kept_frame_stops (root : TopLevel.Execution) {v₀ : Frame.Run.Visit}
     (hv₀ : v₀ ∈ Frame.Run.visits root.run) {target : Address}
     (s : FrameStore root.run target) (hk : s.Kept root) (hpath : s.path = v₀.path) :
     ∃ ex, v₀.node.exit = .ok ex ∧ Stops ex := by

@@ -181,7 +181,7 @@ termination_by sizeOf t
 
 /-- Every point of a root preserves nonempty code present at both checkpoint and interpreter
 entry, provided any code deposit is at a different address. -/
-theorem root_points_keep_code {a : Address} {code : ByteArray} (root : Root) (b : Nat)
+theorem root_points_keep_code {a : Address} {code : ByteArray} (root : TopLevel.Execution) (b : Nat)
     (hsize : code.size ≠ 0) (hck : root.frame.checkpoint.world.state.getCode a = code)
     (hentry : root.running.state.world.state.getCode a = code)
     (hdeposit : root.frame.message.kind = .call ∨ root.frame.message.context.recipient ≠ a) :
@@ -204,7 +204,7 @@ theorem root_points_keep_code {a : Address} {code : ByteArray} (root : Root) (b 
       unfold settledWorld
       split
       · rename_i output gas meter w sub trail hs
-        unfold Root.settled at hs
+        unfold TopLevel.Execution.settled at hs
         obtain ⟨e, he, hsettle⟩ := Except.bind_eq_ok hs
         exact ((settle_world hsettle).2 a hdeposit).code.trans (hout e he)
       · exact hck

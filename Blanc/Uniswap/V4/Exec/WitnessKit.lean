@@ -75,7 +75,7 @@ theorem eventPointsT_ok (b : Nat) (commits : Bool) (outer : List (List Address))
       rfl
     · exact ih _ y hy
 
-def rootPointsT (b : Nat) (root : Root) : List (Point × Tag) :=
+def rootPointsT (b : Nat) (root : TopLevel.Execution) : List (Point × Tag) :=
   let commits := Frame.settlementCommits root.frame root.outcome
   eventPointsT b commits [] (Frame.Run.events root.run) ++
     untagged
@@ -83,10 +83,10 @@ def rootPointsT (b : Nat) (root : Root) : List (Point × Tag) :=
          deleting := ((exitState? root.outcome).map selfDestructsOf).getD [] },
        { world := settledWorld root, block := b, restored := !commits, deleting := settledDeleting root }]
 
-theorem rootPointsT_map (b : Nat) (root : Root) : (rootPointsT b root).map Prod.fst = rootPoints b root := by
+theorem rootPointsT_map (b : Nat) (root : TopLevel.Execution) : (rootPointsT b root).map Prod.fst = rootPoints b root := by
   simp only [rootPointsT, rootPoints, List.map_append, eventPointsT_map, untagged_map]
 
-theorem rootPointsT_ok (b : Nat) (root : Root) : ∀ y ∈ rootPointsT b root, TagOK y := by
+theorem rootPointsT_ok (b : Nat) (root : TopLevel.Execution) : ∀ y ∈ rootPointsT b root, TagOK y := by
   intro y hy
   rcases List.mem_append.mp hy with h | h
   · exact eventPointsT_ok _ _ _ _ y h
@@ -96,7 +96,7 @@ def topPointsT (b : Nat) : TopLevel.Result → List (Point × Tag)
   | .refused _ => []
   | .frame f _ result =>
     ({ world := f.checkpoint.world, block := b }, none) ::
-      match f.enteredRoot with
+      match f.topLevelExecution? with
       | some root => rootPointsT b root
       | none => untagged [{ world := resultWorld f result, block := b, restored := result.failed }]
 
@@ -104,7 +104,7 @@ theorem topPointsT_map (b : Nat) (t : TopLevel.Result) : (topPointsT b t).map Pr
   cases t with
   | refused => rfl
   | frame f _ result =>
-    cases h : f.enteredRoot <;> simp only [topPointsT, topPoints, h, List.map_cons, rootPointsT_map, untagged_map]
+    cases h : f.topLevelExecution? <;> simp only [topPointsT, topPoints, h, List.map_cons, rootPointsT_map, untagged_map]
 
 theorem topPointsT_ok (b : Nat) (t : TopLevel.Result) : ∀ y ∈ topPointsT b t, TagOK y := by
   cases t with
@@ -114,7 +114,7 @@ theorem topPointsT_ok (b : Nat) (t : TopLevel.Result) : ∀ y ∈ topPointsT b t
     simp only [topPointsT] at hy
     rcases List.mem_cons.mp hy with rfl | hy
     · intro _ _ _ _ h; cases h
-    · cases h : f.enteredRoot with
+    · cases h : f.topLevelExecution? with
       | none => rw [h] at hy; exact untagged_ok _ y hy
       | some root => rw [h] at hy; exact rootPointsT_ok _ _ y hy
 

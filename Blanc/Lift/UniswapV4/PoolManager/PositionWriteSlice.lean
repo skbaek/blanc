@@ -2641,7 +2641,7 @@ theorem modifyLiquidity_nested_position_store_attributed {r : Frame.Running}
 /-- Any kept store (`s.Kept root`) executed directly inside a PoolManager `modifyLiquidity` frame
 in a root execution writes one of that frame caller's 3 position words (when apart from ticks,
 bitmap, and pool liquidity). -/
-theorem modifyLiquidity_kept_position_store_attributed (root : Root)
+theorem modifyLiquidity_kept_position_store_attributed (root : TopLevel.Execution)
     {v₀ : Frame.Run.Visit} (hv₀ : v₀ ∈ Frame.Run.visits root.run) (hfs₀ : v₀.frameStart = true)
     (hcode : v₀.node.start.context.code = code) (hpc : v₀.node.start.pc = 0)
     {ex : Frame.Exit} (hexit : v₀.node.exit = .ok ex) (hstops : Stops ex)

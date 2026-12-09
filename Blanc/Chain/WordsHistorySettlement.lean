@@ -152,9 +152,9 @@ theorem topLevel_settlement_storage {a : Address} {input : TopLevel.Input}
     {run : TopLevel.Result} (contract : HoldsContractCode input.checkpoint.world a)
     (noGas : input.message.context.block.rules.stateGas = none)
     (ran : TopLevel.run input = .ok run) :
-    (run.enteredRoot = none ∧
+    (run.execution? = none ∧
       StorageUnchanged a input.checkpoint.world.state (run.settlement input).state) ∨
-    ∃ root, run.enteredRoot = some root ∧
+    ∃ root, run.execution? = some root ∧
       enterWith root.frame root.frame.checkpoint = .run root.running ∧
       StorageUnchanged a input.checkpoint.world.state root.frame.checkpoint.world.state ∧
       (run.settlement input).state = (settledWorld root).state := by
@@ -193,9 +193,9 @@ theorem topLevel_settlement_storage {a : Address} {input : TopLevel.Input}
         simpa only [TopLevel.Result.settlement, noGas] using checkpointStorage.trans kept.storage
     | run running =>
       have topEntry := (Frame.runTop_root frameRan).trans (by rw [entry])
-      let root := Root.ofEntry f running
+      let root := TopLevel.Execution.ofEntry f running
       have topSettled : root.settled = .ok top.result := Frame.runTop_settled frameRan topEntry
-      refine Or.inr ⟨root, by simp only [TopLevel.Result.enteredRoot, topEntry, Option.map_some, root],
+      refine Or.inr ⟨root, by simp only [TopLevel.Result.execution?, topEntry, Option.map_some, root],
         entry, checkpointStorage, ?_⟩
       unfold settledWorld
       rw [topSettled]

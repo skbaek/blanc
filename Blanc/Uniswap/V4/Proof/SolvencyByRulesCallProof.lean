@@ -58,9 +58,9 @@ private theorem sender_ne_of_code_call {s : State} {a sender : Address} {code : 
 
 private theorem systemAddress_ne_manager_call : systemAddress ≠ manager := by decide +kernel
 
-private theorem rootCaller_of_topLevel {input : TopLevel.Input} {run : TopLevel.Result} {root : Root}
+private theorem rootCaller_of_topLevel {input : TopLevel.Input} {run : TopLevel.Result} {root : TopLevel.Execution}
     (hn : input.message.context.block.rules.stateGas = none)
-    (htop : TopLevel.run input = .ok run) (hr : run.enteredRoot = some root)
+    (htop : TopLevel.run input = .ok run) (hr : run.execution? = some root)
     (hne : input.message.context.caller ≠ manager) :
     root.frame.message.context.caller ≠ manager := by
   obtain ⟨⟨_, hp⟩, _⟩ := topLevel_root_prepared htop hr
@@ -71,7 +71,7 @@ private theorem systemCall_root_caller_ne {block : BlockContext} {s : State} {ad
     {data : Bytes} {run : SystemCall.Result}
     (hn : block.rules.stateGas = none)
     (hsys : SystemCall.run block s address (s.getCode address) data = .ok run) :
-    ∀ root, run.messageResult.enteredRoot = some root → root.frame.message.context.caller ≠ manager := by
+    ∀ root, run.messageResult.execution? = some root → root.frame.message.context.caller ≠ manager := by
   intro root hr
   obtain ⟨-, hblock, -, -, htop⟩ := systemRun_input hsys
   have hcaller : run.input.message.context.caller = systemAddress := by
@@ -87,7 +87,7 @@ private theorem transaction_root_caller_ne {block : BlockContext} {s : State} {o
     {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result} {nextOutput : BlockOutput}
     (hn : block.rules.stateGas = none) (hcode : s.getCode manager = managerCode)
     (htx : Transaction.run block s output tx index = .ok (run, nextOutput)) :
-    ∀ root, run.messageResult.enteredRoot = some root → root.frame.message.context.caller ≠ manager := by
+    ∀ root, run.messageResult.execution? = some root → root.frame.message.context.caller ≠ manager := by
   intro root hr
   unfold Transaction.run at htx
   obtain ⟨admitted, had, htx⟩ := Except.bind_eq_ok htx
@@ -108,13 +108,13 @@ private theorem no_manager_root_caller_block {cfg : ChainConfig} (block : Block.
     (noGas : block.fork.ruleSet.stateGas = none)
     (initial : block.parent.state.getCode manager = managerCode) :
     block.post.state.getCode manager = managerCode ∧
-      ∀ root ∈ block.body.roots, root.frame.message.context.caller ≠ manager := by
+      ∀ root ∈ block.body.executions, root.frame.message.context.caller ≠ manager := by
   refine carryBlock (At := fun state => state.getCode manager = managerCode)
     (Seen := fun root => root.frame.message.context.caller ≠ manager) block initial ?_
   intro before op record after accepted code
   let ctx := initBlockContext block.fork block.parent block.block.header
   have blockNoGas : ctx.rules.stateGas = none := noGas
-  have seenCode (root : Root) (entered : record.enteredRoot = some root) :
+  have seenCode (root : TopLevel.Execution) (entered : record.execution? = some root) :
       RootCodeAt root manager managerCode :=
     stepRun_root_code (block := ctx) managerCode_size_ne Owed.managerCode_not_designator blockNoGas code accepted entered
   have nextCode : after.state.getCode manager = managerCode :=
@@ -165,7 +165,7 @@ private theorem no_manager_root_caller_block {cfg : ChainConfig} (block : Block.
 /-- **After `FreshAtBlockEnd hist k`, no root in a later block `n > k` has `manager` as its caller.** -/
 theorem no_manager_root_caller_call {hist : History} (forks : UnderManagerForks hist)
     {k n : Nat} (hn : n < hist.runs.length) (fresh : FreshAtBlockEnd hist k) (hkn : k < n) :
-    ∀ root ∈ hist.runs[n].body.roots, root.frame.message.context.caller ≠ manager := by
+    ∀ root ∈ hist.runs[n].body.executions, root.frame.message.context.caller ≠ manager := by
   obtain ⟨hk, freshState⟩ := fresh
   exact ((carryHistoryFromEnd (At := fun state => state.getCode manager = managerCode)
     (Seen := fun root => root.frame.message.context.caller ≠ manager) hist.isHistory

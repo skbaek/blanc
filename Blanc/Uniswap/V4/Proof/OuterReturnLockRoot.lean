@@ -76,9 +76,9 @@ theorem enterWith_transient {f : Frame} {s : Frame.State} {r : Frame.Running}
       · cases h
         exact hw
 
-private theorem topLevel_root_transient {input : TopLevel.Input} {run : TopLevel.Result} {root : Root}
+private theorem topLevel_root_transient {input : TopLevel.Input} {run : TopLevel.Result} {root : TopLevel.Execution}
     (hn : input.message.context.block.rules.stateGas = none) (accepted : TopLevel.run input = .ok run)
-    (entry : run.enteredRoot = some root) :
+    (entry : run.execution? = some root) :
     root.running.state.world.transientStorage = input.checkpoint.world.transientStorage := by
   unfold TopLevel.run at accepted
   obtain ⟨prepared, hp, accepted⟩ := Except.bind_eq_ok accepted
@@ -94,9 +94,9 @@ private theorem topLevel_root_transient {input : TopLevel.Input} {run : TopLevel
       cases accepted
       have hr := Frame.runTop_root htop
       cases hroot : top.root with
-      | none => simp only [TopLevel.Result.enteredRoot, hroot, Option.map_none, reduceCtorEq] at entry
+      | none => simp only [TopLevel.Result.execution?, hroot, Option.map_none, reduceCtorEq] at entry
       | some r =>
-        simp only [TopLevel.Result.enteredRoot, hroot, Option.map_some, Option.some.injEq] at entry
+        simp only [TopLevel.Result.execution?, hroot, Option.map_some, Option.some.injEq] at entry
         subst root
         rw [hroot] at hr
         cases he : enterWith ⟨msg, s⟩ s with
@@ -122,9 +122,9 @@ private theorem transaction_entry_transient {block st bout tx index run next}
   exact ⟨rfl, rfl⟩
 
 private theorem operation_root_transient {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
-    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : Root}
+    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : TopLevel.Execution}
     (hn : block.rules.stateGas = none) (h : Body.stepRecorded block q op = .ok (rec, next))
-    (hr : rec.enteredRoot = some root) : root.running.state.world.transientStorage = .empty := by
+    (hr : rec.execution? = some root) : root.running.state.world.transientStorage = .empty := by
   cases op with
   | transaction tx index =>
     simp only [Body.stepRecorded, Body.stepWith] at h
@@ -132,7 +132,7 @@ private theorem operation_root_transient {block : BlockContext} {q : Jaune.Body.
     cases h
     obtain ⟨hb, hτ⟩ := transaction_entry_transient htr
     have hs : run.entry.message.context.block.rules.stateGas = none := by rw [hb]; exact hn
-    exact (topLevel_root_transient hs (Transaction.run_messageRoots htr).1 hr).trans hτ
+    exact (topLevel_root_transient hs (Transaction.run_messageExecutions htr).1 hr).trans hτ
   | systemCall address data index =>
     simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
@@ -174,14 +174,14 @@ private theorem operation_root_transient {block : BlockContext} {q : Jaune.Body.
     obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h; cases hr
 
-private theorem accepted_root_transient {cfg : ChainConfig} {r : Block.Run cfg} {root : Root}
-    (hf : r.fork ∈ managerForks) (hr : root ∈ r.body.roots) :
+private theorem accepted_root_transient {cfg : ChainConfig} {r : Block.Run cfg} {root : TopLevel.Execution}
+    (hf : r.fork ∈ managerForks) (hr : root ∈ r.body.executions) :
     root.running.state.world.transientStorage = .empty := by
   have hex := r.body_eq
   unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, _, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
-  unfold Block.BodyRecord.roots at hr
+  unfold Block.BodyRecord.executions at hr
   rw [← Except.ok.inj hex] at hr
   obtain ⟨rec, hrec, hroot⟩ := List.mem_filterMap.mp hr
   obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec

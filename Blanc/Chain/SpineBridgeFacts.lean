@@ -434,7 +434,7 @@ theorem eventPoints_getElem' (b : Nat) (c : Bool) :
     · rw [List.getElem?_cons_succ] at h ⊢
       exact eventPoints_getElem' b c es _ k e h
 
-theorem vir_rootPoints (b : Nat) (root : Root) : VisitsInRoots (rootPoints b root) := by
+theorem vir_rootPoints (b : Nat) (root : TopLevel.Execution) : VisitsInRoots (rootPoints b root) := by
   intro j pt v hj hv
   unfold rootPoints at hj
   dsimp only at hj
@@ -457,7 +457,7 @@ theorem vir_topPoints (b : Nat) (run : TopLevel.Result) : VisitsInRoots (topPoin
   | frame f refund result =>
     unfold topPoints
     refine vir_cons_none rfl ?_
-    cases f.enteredRoot with
+    cases f.topLevelExecution? with
     | some r => exact vir_rootPoints b _
     | none => exact vir_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
 

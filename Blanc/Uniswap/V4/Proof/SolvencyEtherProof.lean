@@ -824,21 +824,21 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
     (hpay : input.message.transfersValue = false → input.message.context.value = 0)
     (hfleIn : FLe B input.checkpoint)
     (accepted : TopLevel.run input = .ok run)
-    (recorded : ∀ root, run.enteredRoot = some root → root ∈ block.body.roots)
+    (recorded : ∀ root, run.execution? = some root → root ∈ block.body.executions)
     (noDeletionAtInput : manager ∉ input.checkpoint.selfDestructs)
     (hAt : BlockEtherAt (managerHashed hist ++ listed) input.checkpoint.world.state) :
     let S := managerHashed hist ++ listed
     BlockEtherAt S (run.settlement input).state ∧
       manager ∉ (run.settlement input).accountsToDelete ∧
       AtCallsEth (fun w => ∃ U' M', EtherState S U' w M')
-        (match run.enteredRoot with | some r => [rootDid r] | none => []) := by
+        (match run.execution? with | some r => [rootDid r] | none => []) := by
   intro S
   have contract : HoldsContractCode input.checkpoint.world manager := by
     change (input.checkpoint.world.state.getCode manager).size ≠ 0 ∧
       ¬ isValidDelegation (input.checkpoint.world.state.getCode manager)
     rw [coded]
     exact ⟨managerCode_size_ne, Owed.managerCode_not_designator⟩
-  have rootCode (root) (entered : run.enteredRoot = some root) : RootCodeAt root manager managerCode :=
+  have rootCode (root) (entered : run.execution? = some root) : RootCodeAt root manager managerCode :=
     topLevel_root_code_noStateGas managerCode_size_ne Owed.managerCode_not_designator noGas inputCode coded accepted entered
   obtain ⟨codeAfter, noDeletion⟩ := topLevel_settlement_code_noDeletion managerCode_size_ne
     Owed.managerCode_not_designator noGas inputCode coded
@@ -851,7 +851,7 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
   cases prepared with
   | refused refusal =>
     cases hrun
-    have hnoRoot : (TopLevel.Result.refused refusal).enteredRoot = none := rfl
+    have hnoRoot : (TopLevel.Result.refused refusal).execution? = none := rfl
     have hst : ((TopLevel.Result.refused refusal).settlement input).state =
         input.checkpoint.world.state := by cases refusal <;> rfl
     refine ⟨?_, noDeletion, ?_⟩
@@ -887,7 +887,7 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
       unfold Frame.runTop at unwrapped
       rw [entry] at unwrapped
       obtain ⟨result, hsuc, rfl⟩ := map_ok_source unwrapped
-      have hnoRoot : (TopLevel.Result.frame f refund ⟨none, result⟩).enteredRoot = none := rfl
+      have hnoRoot : (TopLevel.Result.frame f refund ⟨none, result⟩).execution? = none := rfl
       refine ⟨?_, noDeletion, by simp only [hnoRoot]; exact atCallsEth_nil⟩
       cases result with
       | halt _ _ _ | revert _ _ _ _ =>
@@ -912,9 +912,9 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
         exact blockEtherAt_storage_bal hAtCk (by rw [← hst]; exact codeAfter) kept.storage hbalMono
     | run running =>
       have topEntry := (Frame.runTop_root frameRan).trans (by rw [entry])
-      let root := Root.ofEntry f running
-      have hEntRoot : (TopLevel.Result.frame f refund top).enteredRoot = some root := by
-        simp only [TopLevel.Result.enteredRoot, topEntry, Option.map_some, root]
+      let root := TopLevel.Execution.ofEntry f running
+      have hEntRoot : (TopLevel.Result.frame f refund top).execution? = some root := by
+        simp only [TopLevel.Result.execution?, topEntry, Option.map_some, root]
       have topSettled : root.settled = .ok top.result := Frame.runTop_settled frameRan topEntry
       have hSettledState : ((TopLevel.Result.frame f refund top).settlement input).state =
           (settledWorld root).state := by
@@ -980,7 +980,7 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
         have hSetBal : etherBalance world = etherBalance st.world :=
           settle_success_balance settledOk manager
         have hwEq : settledWorld root = world := by
-          unfold settledWorld Root.settled
+          unfold settledWorld TopLevel.Execution.settled
           rw [hset]
         have hWorldLocked : Locked world := by
           unfold Locked
@@ -1062,7 +1062,7 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
     let S := managerHashed hist ++ listed
     BlockEtherAt S after.state ∧
       AtCallsEth (fun w => ∃ U' M', EtherState S U' w M')
-        ((records.filterMap Body.OperationResult.enteredRoot).map rootDid) := by
+        ((records.filterMap Body.OperationResult.execution?).map rootDid) := by
   intro S
   let ctx := initBlockContext block.fork block.parent block.block.header
   have ctxNoGas : ctx.rules.stateGas = none := noGas
@@ -1080,14 +1080,14 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
     have hOpB : totalEther before.state + opW op < 2 ^ 256 := by omega
     have hBeforeB : totalEther before.state < 2 ^ 256 := by omega
     have recInBody : record ∈ block.body.operationResults := inBody record List.mem_cons_self
-    have recordedRoot (root : Root) (entered : record.enteredRoot = some root) :
-        root ∈ block.body.roots :=
+    have recordedRoot (root : TopLevel.Execution) (entered : record.execution? = some root) :
+        root ∈ block.body.executions :=
       List.mem_filterMap.mpr ⟨record, recInBody, entered⟩
-    let restItems := (later.filterMap Body.OperationResult.enteredRoot).map rootDid
-    let opItems := match record.enteredRoot with | some r => [rootDid r] | none => []
-    have hItemsEq : ((record :: later).filterMap Body.OperationResult.enteredRoot).map rootDid =
+    let restItems := (later.filterMap Body.OperationResult.execution?).map rootDid
+    let opItems := match record.execution? with | some r => [rootDid r] | none => []
+    have hItemsEq : ((record :: later).filterMap Body.OperationResult.execution?).map rootDid =
         opItems ++ restItems := by
-      cases he : record.enteredRoot with
+      cases he : record.execution? with
       | none =>
         simp only [opItems, restItems, List.filterMap_cons, he, List.nil_append]
       | some root =>
@@ -1133,8 +1133,8 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
           rw [entryEq, hcaller]; exact hpayer
         have hpayIn : run.entry.message.transfersValue = false → run.entry.message.context.value = 0 := by
           rw [entryEq, hpay]; intro hf; cases hf
-        have rootsTx (root : Root) (h : run.messageResult.enteredRoot = some root) :
-            root ∈ block.body.roots := recordedRoot root h
+        have rootsTx (root : TopLevel.Execution) (h : run.messageResult.execution? = some root) :
+            root ∈ block.body.executions := recordedRoot root h
         obtain ⟨hAtSet, noDel, hatOp⟩ := recordedMessage_ether inHistory separated hB1Lt
           htxNoGas (entryEq.symm ▸ inputCode) (entryEq.symm ▸ codeAtInput) htrPrep
           hcallerIn hpayIn hB1Fle messageRan rootsTx (by rw [entryEq]; exact noDelete manager) hAtIn
@@ -1172,8 +1172,8 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
           intro _; rfl
         have hAtIn : BlockEtherAt S run.input.checkpoint.world.state := by
           rw [stateEq]; exact hAt
-        have rootsSys (root : Root) (h : run.messageResult.enteredRoot = some root) :
-            root ∈ block.body.roots := recordedRoot root h
+        have rootsSys (root : TopLevel.Execution) (h : run.messageResult.execution? = some root) :
+            root ∈ block.body.executions := recordedRoot root h
         obtain ⟨hAtSet, _, hatOp⟩ := recordedMessage_ether inHistory separated hBeforeB
           (by rw [inputBlock, ctxNoGas]) inputCode (by rw [stateEq, hAt.1]) htrSys
           hcallerSys hpaySys (le_of_eq hckEq) messageRan rootsSys (noDelete manager) hAtIn
@@ -1202,8 +1202,8 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
           intro _; rfl
         have hAtIn : BlockEtherAt S run.input.checkpoint.world.state := by
           rw [stateEq]; exact hAt
-        have rootsSys (root : Root) (h : run.messageResult.enteredRoot = some root) :
-            root ∈ block.body.roots := recordedRoot root h
+        have rootsSys (root : TopLevel.Execution) (h : run.messageResult.execution? = some root) :
+            root ∈ block.body.executions := recordedRoot root h
         obtain ⟨hAtSet, _, hatOp⟩ := recordedMessage_ether inHistory separated hBeforeB
           (by rw [inputBlock, ctxNoGas]) inputCode (by rw [stateEq, hAt.1]) htrSys
           hcallerSys hpaySys (le_of_eq hckEq) messageRan rootsSys (noDelete manager) hAtIn
@@ -1283,8 +1283,8 @@ private theorem recordedBlock_ether {hist : History} (forks : UnderManagerForks 
   change final.state = block.post.state at postEq
   obtain ⟨noRew, hsum⟩ := operations_facts (block := initBlockContext block.fork block.parent block.block.header)
     noPow decoded block.block.ommers block.block.withdrawals
-  have hdidEq : blockDid block = (records.filterMap Body.OperationResult.enteredRoot).map rootDid := by
-    rw [blockDid, Block.BodyRecord.roots, bodyEq]
+  have hdidEq : blockDid block = (records.filterMap Body.OperationResult.execution?).map rootDid := by
+    rw [blockDid, Block.BodyRecord.executions, bodyEq]
   rw [hdidEq]
   obtain ⟨hAtFin, hat⟩ := recordedBody_ether inHistory noGas separated noRew
     (lt_of_le_of_lt (Nat.add_le_add_left hsum _) hFits) executed

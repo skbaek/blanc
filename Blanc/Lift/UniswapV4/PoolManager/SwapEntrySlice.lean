@@ -386,7 +386,7 @@ theorem swap_nested_store_attributed {r : Frame.Running}
 execution writes a word of the pool that frame's calldata names, or a `protocolFeesAccrued`
 word. The frame's stopping exit is not assumed: a kept store's frame committed
 (`FrameStore.kept_frame_stops`). -/
-theorem swap_kept_store_attributed (root : Root)
+theorem swap_kept_store_attributed (root : TopLevel.Execution)
     {v₀ : Frame.Run.Visit} (hv₀ : v₀ ∈ Frame.Run.visits root.run) (hfs₀ : v₀.frameStart = true)
     (hcode : v₀.node.start.context.code = code) (hpc : v₀.node.start.pc = 0)
     (hst0 : v₀.node.start.state.stack = []) {key : PoolKey}

@@ -1,5 +1,5 @@
 import Blanc.Lift.Sound
-import Jaune.FrameRun.EnteredRoots
+import Jaune.FrameRun.EnteredExecutions
 import Jaune.Run.HistoryFacts
 import Jaune.FrameRun.Adequacy
 
@@ -109,7 +109,7 @@ theorem VisitOf.of_frames {T n : Frame.Run.Node} (hn : n ∈ Frame.Run.frames T.
 /-- **A frame of a history running certified code is a run of the certified program, with
 every lifted step located in its root's run.** Any frame of any root of any block, at any depth,
 that runs certified code and stops. -/
-theorem kept_frame_lift_in (hist : History) {root : Root} (hr : root ∈ hist.roots)
+theorem kept_frame_lift_in (hist : History) {root : TopLevel.Execution} (hr : root ∈ hist.executions)
     {n : Frame.Run.Node} (hn : n ∈ Frame.Run.frames root.run)
     {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
     (hlaw : ProgMessageLaw n.start.context.block.rules c.prog)
@@ -126,7 +126,7 @@ theorem kept_frame_lift_in (hist : History) {root : Root} (hr : root ∈ hist.ro
 
 /-- **A lifted call step of a history is one of the history's calls**, with the child frame
 it opened and the result its caller resumed from. -/
-theorem StepIn.kept_call (hist : History) {root : Root} (hr : root ∈ hist.roots)
+theorem StepIn.kept_call (hist : History) {root : TopLevel.Execution} (hr : root ∈ hist.executions)
     {ctx : CallContext} {s s' : Frame.State}
     {n : NextOp} (h : StepIn ⟨root.running, root.outcome, root.run⟩ ctx s n s') :
     (∃ pc pc', NextOp.step ⟨pc, ctx, s⟩ n = .next pc' s') ∨
@@ -140,7 +140,7 @@ theorem StepIn.kept_call (hist : History) {root : Root} (hr : root ∈ hist.root
 
 /-- **A frame of a history running certified code is a run of the certified program**, and
 it is the history's root frame or the run of one of the history's calls. -/
-theorem kept_frame_lift (hist : History) {root : Root} (hr : root ∈ hist.roots)
+theorem kept_frame_lift (hist : History) {root : TopLevel.Execution} (hr : root ∈ hist.executions)
     {n : Frame.Run.Node} (hn : n ∈ Frame.Run.frames root.run)
     {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
     (hlaw : ProgMessageLaw n.start.context.block.rules c.prog)

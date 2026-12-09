@@ -217,7 +217,7 @@ theorem eir_flatMap {α : Type} (f : α → List Point) :
     rw [List.flatMap_cons]
     exact eir_append (h x (List.mem_cons_self ..)) (eir_flatMap f l fun y hy => h y (List.mem_cons_of_mem _ hy))
 
-theorem eir_rootPoints (b : Nat) (root : Root) : ExitsInRoots (rootPoints b root) := by
+theorem eir_rootPoints (b : Nat) (root : TopLevel.Execution) : ExitsInRoots (rootPoints b root) := by
   intro j pt hj hv
   unfold rootPoints at hj
   dsimp only at hj

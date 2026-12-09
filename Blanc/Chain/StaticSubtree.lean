@@ -106,8 +106,8 @@ def VisitsStaticOKStatement : Prop :=
 
 /-- **(a) at top level.** No root of a kept block is static. -/
 def RootsDynamicStatement : Prop :=
-  ∀ {cfg : ChainConfig} (r : Block.Run cfg) (root : Root),
-    root ∈ r.body.roots → root.running.context.isStatic = false
+  ∀ {cfg : ChainConfig} (r : Block.Run cfg) (root : TopLevel.Execution),
+    root ∈ r.body.executions → root.running.context.isStatic = false
 
 /-- **(a) in a history.** Every visit of a history satisfies `StaticOK`: when its frame is static,
 its recipient is protected or its code is empty. -/
@@ -810,8 +810,8 @@ theorem prepare_static {input : TopLevel.Input} {message : Message} {checkpoint 
     · cases h
 
 /-- A top-level run's root runs under its input message's static flag. -/
-theorem run_root_static {input : TopLevel.Input} {run : TopLevel.Result} {root : Root}
-    (accepted : TopLevel.run input = .ok run) (entry : run.enteredRoot = some root) :
+theorem run_root_static {input : TopLevel.Input} {run : TopLevel.Result} {root : TopLevel.Execution}
+    (accepted : TopLevel.run input = .ok run) (entry : run.execution? = some root) :
     root.running.context.isStatic = input.message.context.isStatic := by
   unfold TopLevel.run at accepted
   obtain ⟨prepared, hp, accepted⟩ := Except.bind_eq_ok accepted
@@ -827,9 +827,9 @@ theorem run_root_static {input : TopLevel.Input} {run : TopLevel.Result} {root :
       cases accepted
       have hroot := Frame.runTop_root htop
       cases hr : top.root with
-      | none => simp only [TopLevel.Result.enteredRoot, hr, Option.map_none, reduceCtorEq] at entry
+      | none => simp only [TopLevel.Result.execution?, hr, Option.map_none, reduceCtorEq] at entry
       | some running =>
-        simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, Option.some.injEq] at entry
+        simp only [TopLevel.Result.execution?, hr, Option.map_some, Option.some.injEq] at entry
         subst entry
         rw [hr] at hroot
         cases he : enterWith ⟨message, checkpoint⟩ (Frame.mk message checkpoint).checkpoint with
@@ -843,15 +843,15 @@ theorem run_root_static {input : TopLevel.Input} {run : TopLevel.Result} {root :
           exact hstat
 
 theorem stepRun_root_dynamic {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
-    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : Root}
-    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
+    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : TopLevel.Execution}
+    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.execution? = some root) :
     root.running.context.isStatic = false := by
   cases op with
   | transaction tx index =>
     simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨⟨trun, bo⟩, htr, h⟩ := Except.bind_eq_ok h
     cases h
-    rw [run_root_static (Transaction.run_messageRoots htr).1 hr]
+    rw [run_root_static (Transaction.run_messageExecutions htr).1 hr]
     unfold Transaction.run at htr
     obtain ⟨admitted, _, htr⟩ := Except.bind_eq_ok htr
     obtain ⟨prepared, hp, htr⟩ := Except.bind_eq_ok htr
@@ -915,7 +915,7 @@ theorem roots_dynamic : RootsDynamicStatement := by
   unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
-  unfold Block.BodyRecord.roots at hmem
+  unfold Block.BodyRecord.executions at hmem
   rw [← Except.ok.inj hex] at hmem
   obtain ⟨rec, hrec, hroot⟩ := List.mem_filterMap.mp hmem
   obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec
@@ -926,7 +926,7 @@ theorem roots_dynamic : RootsDynamicStatement := by
 /-- Every visit of `L` is a visit of a non-static root's events. -/
 def VisitsDynamic (L : List Point) : Prop :=
   ∀ pt ∈ L, ∀ v, pt.visit = some v →
-    ∃ root : Root, root.running.context.isStatic = false ∧ Frame.Run.Event.visit v ∈ Frame.Run.events root.run
+    ∃ root : TopLevel.Execution, root.running.context.isStatic = false ∧ Frame.Run.Event.visit v ∈ Frame.Run.events root.run
 
 theorem vd_append {A B : List Point} (hA : VisitsDynamic A) (hB : VisitsDynamic B) : VisitsDynamic (A ++ B) :=
   fun pt hpt => (List.mem_append.mp hpt).elim (hA pt) (hB pt)
@@ -941,7 +941,7 @@ theorem vd_cons_none {pt : Point} {L : List Point} (hp : pt.visit = none) (h : V
   rw [← List.singleton_append]
   exact vd_append (vd_of_none fun x hx => by rcases List.mem_singleton.mp hx with rfl; exact hp) h
 
-theorem vd_rootPoints (b : Nat) {root : Root} (hroot : root.running.context.isStatic = false) :
+theorem vd_rootPoints (b : Nat) {root : TopLevel.Execution} (hroot : root.running.context.isStatic = false) :
     VisitsDynamic (rootPoints b root) := by
   intro pt hpt v hv
   unfold rootPoints at hpt
@@ -955,7 +955,7 @@ theorem vd_rootPoints (b : Nat) {root : Root} (hroot : root.running.context.isSt
     rcases hpt with rfl | rfl <;> cases hv
 
 theorem vd_topPoints (b : Nat) {run : TopLevel.Result}
-    (h : ∀ root, run.enteredRoot = some root → root.running.context.isStatic = false) :
+    (h : ∀ root, run.execution? = some root → root.running.context.isStatic = false) :
     VisitsDynamic (topPoints b run) := by
   cases run with
   | refused => exact vd_of_none fun pt hpt => nomatch hpt
@@ -966,11 +966,11 @@ theorem vd_topPoints (b : Nat) {run : TopLevel.Result}
     cases hr : top.root with
     | some r =>
       refine vd_rootPoints b (h _ ?_)
-      simp only [TopLevel.Result.enteredRoot, hr, Option.map_some]
+      simp only [TopLevel.Result.execution?, hr, Option.map_some]
     | none => exact vd_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
 
 theorem vd_txPoints (b : Nat) {run : Transaction.Result}
-    (h : ∀ root, run.messageResult.enteredRoot = some root → root.running.context.isStatic = false) :
+    (h : ∀ root, run.messageResult.execution? = some root → root.running.context.isStatic = false) :
     VisitsDynamic (txPoints b run) := by
   unfold txPoints
   dsimp only
@@ -986,7 +986,7 @@ theorem vd_txPoints (b : Nat) {run : Transaction.Result}
 
 theorem vd_opsPoints (b : Nat) :
     ∀ (rs : List Body.OperationResult) (σ : State),
-      (∀ op ∈ rs, ∀ root, op.enteredRoot = some root → root.running.context.isStatic = false) →
+      (∀ op ∈ rs, ∀ root, op.execution? = some root → root.running.context.isStatic = false) →
         VisitsDynamic (opsPoints b σ rs)
   | [], _, _ => by rw [opsPoints]; exact vd_of_none fun pt hpt => nomatch hpt
   | r :: rs, σ, h => by

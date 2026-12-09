@@ -42,10 +42,10 @@ private theorem frameEffects_noStateGas {input : TopLevel.Input} {f : Frame} {re
 private theorem rootEffects_noStateGas {input : TopLevel.Input} {f : Frame} {refund : Nat}
     {top : Frame.TopResult} {r : Frame.Running}
     (hn : input.message.context.block.rules.stateGas = none)
-    (h : (Root.ofEntry f r).settled = .ok top.result) :
-    ((TopLevel.Result.frame f refund top).settlement input).state = (settledWorld (Root.ofEntry f r)).state ∧
+    (h : (TopLevel.Execution.ofEntry f r).settled = .ok top.result) :
+    ((TopLevel.Result.frame f refund top).settlement input).state = (settledWorld (TopLevel.Execution.ofEntry f r)).state ∧
       ((TopLevel.Result.frame f refund top).settlement input).accountsToDelete.toList =
-        settledDeleting (Root.ofEntry f r) := by
+        settledDeleting (TopLevel.Execution.ofEntry f r) := by
   unfold settledWorld settledDeleting
   rw [h]
   apply frameEffects_noStateGas hn <;> cases top.result <;> rfl
@@ -107,9 +107,9 @@ theorem top_frame_code_from_checkpoint {input : TopLevel.Input} {f : Frame}
       rw [he]
       exact hw
   | some running =>
-    let root := Root.ofEntry f running
-    have hr' : (TopLevel.Result.frame f refund top).enteredRoot = some root := by
-      simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, root]
+    let root := TopLevel.Execution.ofEntry f running
+    have hr' : (TopLevel.Result.frame f refund top).execution? = some root := by
+      simp only [TopLevel.Result.execution?, hr, Option.map_some, root]
     obtain ⟨_, he⟩ := topLevel_root_prepared h hr'
     obtain ⟨hctx, hnf⟩ := topLevel_root_context hn h hr'
     obtain ⟨hm, hdep⟩ := prepare_checkpoint_code hn hin SteadyCode.size_ne SteadyCode.not_designator hc hp
@@ -156,7 +156,7 @@ theorem top_frame_code_from_checkpoint {input : TopLevel.Input} {f : Frame}
     · rw [hs]
       exact hw
 where
-  topPoint_visit_mem_root {root : Root} {b : Nat} {p : Point} {v : Frame.Run.Visit}
+  topPoint_visit_mem_root {root : TopLevel.Execution} {b : Nat} {p : Point} {v : Frame.Run.Visit}
       (h : p ∈ rootPoints b root) (hv : p.visit = some v) : v ∈ root.run.visits := by
     rw [rootPoints_eq] at h
     rcases List.mem_append.mp h with h | h
@@ -251,9 +251,9 @@ theorem top_code_quiet_suffix {input : TopLevel.Input} {run : TopLevel.Result} (
         | succ i => simp only [List.getElem?_cons_succ, List.getElem?_nil, reduceCtorEq] at hi
       | some running =>
         rw [hr] at hi
-        let root := Root.ofEntry f running
-        have hr' : (TopLevel.Result.frame f refund top).enteredRoot = some root := by
-          simp only [TopLevel.Result.enteredRoot, hr, Option.map_some, root]
+        let root := TopLevel.Execution.ofEntry f running
+        have hr' : (TopLevel.Result.frame f refund top).execution? = some root := by
+          simp only [TopLevel.Result.execution?, hr, Option.map_some, root]
         obtain ⟨hctx, hnf⟩ := topLevel_root_context hn h hr'
         obtain ⟨hpts, hw, hd⟩ := root_quiet_code_suffix b root hctx hnf
           (topLevel_create_raw_empty h hr' hnf) hi hq hc

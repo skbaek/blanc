@@ -10,16 +10,16 @@ variable {a : Address} {code : ByteArray}
 
 variable [SteadyCode code]
 
-def rawPoint (b : Nat) (root : Root) : Point :=
+def rawPoint (b : Nat) (root : TopLevel.Execution) : Point :=
   { world := (exitWorld? root.outcome).getD root.running.state.world, block := b,
     kept := Frame.settlementCommits root.frame root.outcome,
     deleting := ((exitState? root.outcome).map selfDestructsOf).getD [] }
 
-def settledPoint (b : Nat) (root : Root) : Point :=
+def settledPoint (b : Nat) (root : TopLevel.Execution) : Point :=
   { world := settledWorld root, block := b,
     restored := !Frame.settlementCommits root.frame root.outcome, deleting := settledDeleting root }
 
-theorem rootPoints_eq (b : Nat) (root : Root) :
+theorem rootPoints_eq (b : Nat) (root : TopLevel.Execution) :
     rootPoints b root =
       eventPoints b (Frame.settlementCommits root.frame root.outcome) [] root.run.events ++
         [rawPoint b root, settledPoint b root] := rfl
@@ -31,7 +31,7 @@ theorem pointCode_of_noVisit {pt : Point} (hv : pt.visit = none)
   ⟨hc, fun _ h => by rw [hv] at h; cases h⟩
 
 omit [SteadyCode code] in
-private theorem root_marker_code (b : Nat) (root : Root)
+private theorem root_marker_code (b : Nat) (root : TopLevel.Execution)
     (hn : root.frame.message.context.block.rules.stateGas = none)
     (hcommit : Frame.settlementCommits root.frame root.outcome = true)
     (hdep : root.frame.message.kind = .call ∨ root.frame.message.context.recipient ≠ a)
@@ -64,7 +64,7 @@ private theorem root_marker_code (b : Nat) (root : Root)
 /-- Starting from a coded, quiet point of the root's event list or raw/settled markers, its
 remaining points and returned world have the code at `a`. The raw-marker case uses the fact that a
 creation has no code at its own address until its deposit. -/
-theorem root_quiet_code_suffix (b : Nat) (root : Root)
+theorem root_quiet_code_suffix (b : Nat) (root : TopLevel.Execution)
     (hctx : root.running.context = root.frame.message.context)
     (hn : root.running.context.block.rules.stateGas = none)
     (creation : root.frame.message.kind = .create → ∀ e, root.outcome = .ok e →

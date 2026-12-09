@@ -106,9 +106,9 @@ namespace Jaune
 theorem History.visit_gasMeasure_lt (hist : History) {j : hist.Place} {v : Frame.Run.Visit}
     (hv : (hist.pt j).visit = some v) : v.node.start.state.machine.gasMeasure < 2 ^ 63 := by
   obtain ⟨r, hr, root, hroot, hvisit⟩ := hist.visit_mem_roots hv
-  have hmem : root ∈ hist.roots := by
-    change root ∈ hist.runs.flatMap (fun r => r.body.roots)
+  have hmem : root ∈ hist.executions := by
+    change root ∈ hist.runs.flatMap (fun r => r.body.executions)
     exact List.mem_flatMap.mpr ⟨r, hr, hroot⟩
-  exact Frame.Run.visits_gasMeasure_lt root.run (hist.roots_run_entered root hmem).2 hvisit
+  exact Frame.Run.visits_gasMeasure_lt root.run (hist.executions_run_entered root hmem).2 hvisit
 
 end Jaune

@@ -51,7 +51,7 @@ def ExitHeadStatement : Prop :=
 
 /-- **J7.** No root of a kept block faults, and no node of its run does. -/
 def KeptFaultFreeStatement : Prop :=
-  ∀ {cfg : ChainConfig} (r : Block.Run cfg) (root : Root), root ∈ r.body.roots →
+  ∀ {cfg : ChainConfig} (r : Block.Run cfg) (root : TopLevel.Execution), root ∈ r.body.executions →
     (∃ e, root.outcome = .ok e) ∧ ∀ v ∈ Frame.Run.visits root.run, ∃ e, v.node.exit = .ok e
 
 /-- The state after the last settlement sub-step, as `txPoints` computes the sub-steps. -/
@@ -347,16 +347,16 @@ theorem eventsFrom_visits_ok {r : Frame.Running} {out : Except Fault Frame.Exit}
 
 /-- The top-level input of a recorded body root uses the body's block context. -/
 theorem stepRun_root_with_block {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
-    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : Root}
-    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
-    ∃ input run, TopLevel.run input = .ok run ∧ run.enteredRoot = some root ∧
+    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : TopLevel.Execution}
+    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.execution? = some root) :
+    ∃ input run, TopLevel.run input = .ok run ∧ run.execution? = some root ∧
       input.message.context.block = block := by
   cases op with
   | transaction tx index =>
     simp only [Body.stepRecorded, Body.stepWith] at h
     obtain ⟨⟨trun, bo⟩, htr, h⟩ := Except.bind_eq_ok h
     cases h
-    refine ⟨_, _, (Transaction.run_messageRoots htr).1, hr, ?_⟩
+    refine ⟨_, _, (Transaction.run_messageExecutions htr).1, hr, ?_⟩
     unfold Transaction.run at htr
     obtain ⟨_, _, htr⟩ := Except.bind_eq_ok htr
     obtain ⟨prepared, hp, htr⟩ := Except.bind_eq_ok htr
@@ -410,9 +410,9 @@ theorem stepRun_root_with_block {block : BlockContext} {q : Jaune.Body.InterimRe
     cases h; cases hr
 
 theorem stepRun_root {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
-    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : Root}
-    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.enteredRoot = some root) :
-    ∃ input run, TopLevel.run input = .ok run ∧ run.enteredRoot = some root := by
+    {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : TopLevel.Execution}
+    (h : Body.stepRecorded block q op = .ok (rec, next)) (hr : rec.execution? = some root) :
+    ∃ input run, TopLevel.run input = .ok run ∧ run.execution? = some root := by
   obtain ⟨input, run, hrun, hroot, _⟩ := stepRun_root_with_block h hr
   exact ⟨input, run, hrun, hroot⟩
 
@@ -423,14 +423,14 @@ theorem kept_fault_free : KeptFaultFreeStatement := by
   unfold Block.runBodyRecorded at hex
   obtain ⟨decoded, -, hex⟩ := Except.bind_eq_ok hex
   obtain ⟨⟨ops, final⟩, hbody, hex⟩ := Except.bind_eq_ok hex
-  unfold Block.BodyRecord.roots at hmem
+  unfold Block.BodyRecord.executions at hmem
   rw [← Except.ok.inj hex] at hmem
   obtain ⟨rec, hrec, hroot⟩ := List.mem_filterMap.mp hmem
   obtain ⟨q, op, next, hstep⟩ := body_run_records hbody _ hrec
   obtain ⟨input, run, hrun, hentry⟩ := stepRun_root hstep hroot
-  obtain ⟨top, refund, -, hsettled⟩ := TopLevel.run_root_settled hrun hentry
+  obtain ⟨top, refund, -, hsettled⟩ := TopLevel.run_execution_settled hrun hentry
   have hout : ∃ e, root.outcome = .ok e := by
-    unfold Root.settled at hsettled
+    unfold TopLevel.Execution.settled at hsettled
     obtain ⟨e, he, -⟩ := Except.bind_eq_ok hsettled
     exact ⟨e, he⟩
   refine ⟨hout, fun v hv => ?_⟩

@@ -19,14 +19,14 @@ block, in the order of the block's operations (`BlockRun.operationRuns`, `Body.r
   `Transaction.settleRun` in its order: the refund credit, the tip credit, each account
   `settleSelfDestructs` erases, each account `sweepTouchedAccounts` visits;
 * for a **system call** or **request call** (`SystemRun`): its entry world and its top-level run's
-  points, with no fee preparation and no settlement sub-steps (`BodyOperationRun.enteredRoot`
+  points, with no fee preparation and no settlement sub-steps (`BodyOperationRun.execution?`
   returns a root for them as for a transaction);
 * for **withdrawals**: one point after each credit (`processWithdrawalsState`'s fold); for
   pre-merge **rewards** one point; deposit requests and access-list operations change no state and
   have none;
 * a **top-level run** (`TopLevel.Run`): a refusal has none; a frame that finishes at entry (a
   precompile) has one point, its settled world; a frame that ran code has the points of its root
-  (`Root.ofEntry`, exactly the root `TopLevel.Run.enteredRoot` gives): one per event of
+  (`TopLevel.Execution.ofEntry`, exactly the root `TopLevel.Run.execution?` gives): one per event of
   `Frame.Run.events` (every visit, kept or not, and every return boundary), then the root's raw
   outcome, then its settled world.
 
@@ -66,7 +66,7 @@ structure Point where
   return boundary); none outside every frame run. -/
   path : Option (List Nat) := none
   /-- The point's root's own settlement commits (`Frame.settlementCommits root.frame
-  root.outcome`, the test `Root.frames` and `Root.keptCalls` apply). -/
+  root.outcome`, the test `TopLevel.Execution.frames` and `TopLevel.Execution.keptCalls` apply). -/
   rootCommits : Bool := false
   /-- **Never undone**: in a root's run, the frame the point lies in and every frame enclosing it
   commit (Jaune's `Visit.kept`, of the visit or, at a return boundary, of the resumed caller), and
@@ -152,19 +152,19 @@ def eventPoints (b : Nat) (commits : Bool) : List (List Address) → List Frame.
 
 /-- The world a root's settlement leaves: the success world, or its checkpoint's on failure
 (`TopLevel.Run.settlement`). -/
-def settledWorld (root : Root) : World :=
+def settledWorld (root : TopLevel.Execution) : World :=
   match root.settled with
   | .ok (.success _ _ _ w _ _) => w
   | _ => root.frame.checkpoint.world
 
 /-- The self-destruct set a root's settlement hands to the transaction (`accountsToDelete`). -/
-def settledDeleting (root : Root) : List Address :=
+def settledDeleting (root : TopLevel.Execution) : List Address :=
   match root.settled with
   | .ok (.success _ _ _ _ sub _) => sub.selfDestructs.toList
   | _ => []
 
 /-- The points of a root: its events, its raw outcome, its settled world. -/
-def rootPoints (b : Nat) (root : Root) : List Point :=
+def rootPoints (b : Nat) (root : TopLevel.Execution) : List Point :=
   let commits := Frame.settlementCommits root.frame root.outcome
   eventPoints b commits [] (Frame.Run.events root.run) ++
     [{ world := (exitWorld? root.outcome).getD root.running.state.world, block := b, kept := commits,
@@ -181,7 +181,7 @@ def topPoints (b : Nat) : TopLevel.Result → List Point
   | .refused _ => []
   | .frame f _ result =>
     { world := f.checkpoint.world, block := b } ::
-      match f.enteredRoot with
+      match f.topLevelExecution? with
       | some root => rootPoints b root
       | none => [{ world := resultWorld f result, block := b, restored := result.failed }]
 

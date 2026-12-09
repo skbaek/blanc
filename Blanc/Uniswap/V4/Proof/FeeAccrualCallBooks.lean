@@ -740,7 +740,7 @@ theorem failedChild_poolBooks {n : Frame.Run.Node} {f : Frame} {cr : Frame.Runni
 
 /-- A root's failed settlement restores the prepared checkpoint. Its call-entry books come
 from the same checkpoint by the entry rule. -/
-theorem failedRoot_poolBooks {root : Root} {S : List Bytes} {G : Ghost}
+theorem failedRoot_poolBooks {root : TopLevel.Execution} {S : List Bytes} {G : Ghost}
     (entry : enter root.frame = .run root.running)
     (failed : Frame.settlementCommits root.frame root.outcome = false)
     (account : root.frame.checkpoint.world.state.Protected manager)
@@ -773,7 +773,7 @@ open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Proof
 recipient facts. Its executing code is supplied by the history's code invariant. -/
 theorem managerFrameInputs_of_root {hist : History} (forks : UnderManagerForks hist)
     {block : Block.Run hist.cfg} (recorded : block ∈ hist.runs)
-    {root : Root} (inBlock : root ∈ block.body.roots) {F : Frame.Run.Node}
+    {root : TopLevel.Execution} (inBlock : root ∈ block.body.executions) {F : Frame.Run.Node}
     (inRoot : F ∈ root.run.frames) (runsAs : RunsAs manager F.start.context = true)
     (code : F.start.context.code = managerCode) :
     ManagerFrame F ∧ FrameSized F ∧ RecipientOK F.start ∧ AllStaticProtectedKept F := by
@@ -792,13 +792,13 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Proof
 
 private theorem managerCode_block {cfg : ChainConfig} (block : Block.Run cfg)
     (noGas : block.fork.ruleSet.stateGas = none) (initial : block.parent.state.getCode manager = managerCode) :
-    block.post.state.getCode manager = managerCode ∧ ∀ root ∈ block.body.roots, RootCodeAt root manager managerCode := by
+    block.post.state.getCode manager = managerCode ∧ ∀ root ∈ block.body.executions, RootCodeAt root manager managerCode := by
   refine carryBlock (At := fun state => state.getCode manager = managerCode)
     (Seen := fun root => RootCodeAt root manager managerCode) block initial ?_
   intro before op record after accepted code
   let ctx := initBlockContext block.fork block.parent block.block.header
   have blockNoGas : ctx.rules.stateGas = none := noGas
-  have seen (root : Root) (entered : record.enteredRoot = some root) :
+  have seen (root : TopLevel.Execution) (entered : record.execution? = some root) :
       RootCodeAt root manager managerCode :=
     stepRun_root_code (block := ctx) managerCode_size_ne Owed.managerCode_not_designator blockNoGas code accepted entered
   refine ⟨(stepRun_code_noDeletion (block := ctx) managerCode_size_ne Owed.managerCode_not_designator blockNoGas code accepted ?_).1, seen⟩
@@ -811,7 +811,7 @@ theorem managerCodeFromFresh {hist : History} (forks : UnderManagerForks hist)
     {k : Nat} (fresh : FreshAtBlockEnd hist k) :
     ∀ n (hn : n < hist.runs.length), k ≤ n →
       hist.runs[n].post.state.getCode manager = managerCode ∧
-        (k < n → ∀ root ∈ hist.runs[n].body.roots, RootCodeAt root manager managerCode) := by
+        (k < n → ∀ root ∈ hist.runs[n].body.executions, RootCodeAt root manager managerCode) := by
   obtain ⟨hk, freshState⟩ := fresh
   exact (carryHistoryFromEnd (At := fun state => state.getCode manager = managerCode)
     (Seen := fun root => RootCodeAt root manager managerCode) hist.isHistory
@@ -821,7 +821,7 @@ theorem managerCodeFromFresh {hist : History} (forks : UnderManagerForks hist)
 code, entry, size, recipient and static-call requirements. -/
 theorem managerFrameInputs_afterFresh {hist : History} (forks : UnderManagerForks hist)
     {k n : Nat} (hn : n < hist.runs.length) (fresh : FreshAtBlockEnd hist k) (after : k < n)
-    {root : Root} (inBlock : root ∈ hist.runs[n].body.roots)
+    {root : TopLevel.Execution} (inBlock : root ∈ hist.runs[n].body.executions)
     {F : Frame.Run.Node} (inRoot : F ∈ root.run.frames) (runsAs : RunsAs manager F.start.context = true) :
     ManagerFrame F ∧ FrameSized F ∧ RecipientOK F.start ∧ AllStaticProtectedKept F := by
   have rootCode := (managerCodeFromFresh forks fresh n hn (Nat.le_of_lt after)).2 after root inBlock
@@ -957,7 +957,7 @@ theorem FeeSpan.append {key : PoolKey} {side : Side} {r : TickRange}
   · rw [List.filter_append, totalGrowth_append, last, next, Blanc.Lift.WordBits.U256.add_assoc]
 
 private def operationItems (record : Body.OperationResult) : List Item :=
-  match record.enteredRoot with
+  match record.execution? with
   | some root => everywhere [rootDid root]
   | none => []
 
@@ -969,7 +969,7 @@ private theorem feeSpan_recordedBody {key : PoolKey} {side : Side} {r : TickRang
         At after.state ∧ FeeSpan key side r (stateWorld before.state) (stateWorld after.state) (operationItems record))
     (initial : At before.state) :
     At after.state ∧ FeeSpan key side r (stateWorld before.state) (stateWorld after.state)
-      ((records.filterMap Body.OperationResult.enteredRoot).flatMap fun root => everywhere [rootDid root]) := by
+      ((records.filterMap Body.OperationResult.execution?).flatMap fun root => everywhere [rootDid root]) := by
   induction ops generalizing before records with
   | nil =>
     rw [Body.runRecorded] at executed
@@ -986,7 +986,7 @@ private theorem feeSpan_recordedBody {key : PoolKey} {side : Side} {r : TickRang
     obtain ⟨last, restSpan⟩ := ih followed (fun ran member => preserve ran (List.mem_cons_of_mem _ member)) mid
     have combined := firstSpan.append restSpan
     refine ⟨last, ?_⟩
-    cases entered : record.enteredRoot with
+    cases entered : record.execution? with
     | none =>
       simpa only [operationItems, entered, List.filterMap_cons, List.nil_append] using combined
     | some root =>
@@ -1016,8 +1016,8 @@ theorem feeSpan_recordedBlock {cfg : ChainConfig} (block : Block.Run cfg)
     (before := Body.InterimResult.init block.parent.state) (after := final) (records := records)
     executed (fun ran member => preserve ran (by rw [body]; exact member)) initial
   change FeeSpan key side r (stateWorld block.parent.state) (stateWorld final.state)
-    ((records.filterMap Body.OperationResult.enteredRoot).flatMap fun root => everywhere [rootDid root]) at folded
-  rw [blockDid, everywhere_roots, Block.BodyRecord.roots, body, ← post]
+    ((records.filterMap Body.OperationResult.execution?).flatMap fun root => everywhere [rootDid root]) at folded
+  rw [blockDid, everywhere_roots, Block.BodyRecord.executions, body, ← post]
   exact folded
 
 end Blanc.V4.Headline
@@ -1037,12 +1037,12 @@ structure FrameEntryFacts (F : Frame.Run.Node) : Prop where
 
 /-- A recorded root starts with the entry facts for walking its call tree. -/
 theorem FrameEntryFacts.ofRoot {hist : History} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) {root : Root} (inBlock : root ∈ block.body.roots)
+    (inHistory : block ∈ hist.runs) {root : TopLevel.Execution} (inBlock : root ∈ block.body.executions)
     (code : RootCodeAt root manager managerCode) :
     FrameEntryFacts ⟨root.running, root.outcome, root.run⟩ := by
-  have member : root ∈ hist.roots := List.mem_flatMap_of_mem inHistory inBlock
-  exact ⟨(hist.roots_run_entered root member).2, code.noStateGas,
-    hist.roots_calldata_length_lt_two_pow_63 member, roots_recipientOK block root inBlock,
+  have member : root ∈ hist.executions := List.mem_flatMap_of_mem inHistory inBlock
+  exact ⟨(hist.executions_run_entered root member).2, code.noStateGas,
+    hist.executions_calldata_length_lt_two_pow_63 member, roots_recipientOK block root inBlock,
     code.entry, code.executes⟩
 
 private theorem spine_event_exists {F w : Frame.Run.Node} (found : w ∈ Frame.Run.spine F.run) :
@@ -1732,7 +1732,7 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Proof
 restores the checkpoint, and a successful root uses the induction over its retained call tree. -/
 theorem recordedRoot_poolBooks {hist : History} {block : Block.Run hist.cfg}
     (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
-    {root : Root} (inBlock : root ∈ block.body.roots) (code : RootCodeAt root manager managerCode)
+    {root : TopLevel.Execution} (inBlock : root ∈ block.body.executions) (code : RootCodeAt root manager managerCode)
     (entry : enterWith root.frame root.frame.checkpoint = .run root.running) {G : Ghost}
     (initial : RelOn (managerHashed hist ++ listed) root.frame.checkpoint.world G) :
     ∃ G', RelOn (managerHashed hist ++ listed) (settledWorld root) G' ∧
@@ -1758,7 +1758,7 @@ theorem recordedRoot_poolBooks {hist : History} {block : Block.Run hist.cfg}
       G (relOn_sload entryKept.sload_eq initial) ex rawExit
     have exitKept := (settle_world settled).2 manager code.depositOther
     have settledWorldEq : settledWorld root = world := by
-      unfold settledWorld Root.settled
+      unfold settledWorld TopLevel.Execution.settled
       rw [success]
     rw [settledWorldEq]
     exact ⟨G', relOn_sload exitKept.sload_eq books, fun key listed nonzero =>
@@ -1778,7 +1778,7 @@ def PoolBooksAtState (S : List Bytes) (s : State) : Prop :=
   s.getCode manager = managerCode ∧ ∃ G, RelOn S (stateWorld s) G
 
 /-- A recorded root has related books at entry and after settlement. -/
-def PoolBooksAtRoot (S : List Bytes) (r : Root) : Prop :=
+def PoolBooksAtRoot (S : List Bytes) (r : TopLevel.Execution) : Prop :=
   (∃ G, RelOn S r.running.state.world G) ∧ ∃ G', RelOn S (settledWorld r) G'
 
 private theorem recordedMessage_poolBooks {hist : History} {block : Block.Run hist.cfg}
@@ -1787,18 +1787,18 @@ private theorem recordedMessage_poolBooks {hist : History} {block : Block.Run hi
     (noGas : input.message.context.block.rules.stateGas = none) (inputCode : InputCodeOK input)
     (coded : input.checkpoint.world.state.getCode manager = managerCode)
     (accepted : TopLevel.run input = .ok run)
-    (recorded : ∀ root, run.enteredRoot = some root → root ∈ block.body.roots)
+    (recorded : ∀ root, run.execution? = some root → root ∈ block.body.executions)
     (noDeletionAtInput : manager ∉ input.checkpoint.selfDestructs)
     {G : Ghost} (initial : RelOn (managerHashed hist ++ listed) input.checkpoint.world G) :
     PoolBooksAtState (managerHashed hist ++ listed) (run.settlement input).state ∧
       manager ∉ (run.settlement input).accountsToDelete ∧
-      ∀ root, run.enteredRoot = some root → PoolBooksAtRoot (managerHashed hist ++ listed) root := by
+      ∀ root, run.execution? = some root → PoolBooksAtRoot (managerHashed hist ++ listed) root := by
   have contract : HoldsContractCode input.checkpoint.world manager := by
     change (input.checkpoint.world.state.getCode manager).size ≠ 0 ∧
       ¬ isValidDelegation (input.checkpoint.world.state.getCode manager)
     rw [coded]
     exact ⟨managerCode_size_ne, Owed.managerCode_not_designator⟩
-  have rootCode (root) (entered : run.enteredRoot = some root) : RootCodeAt root manager managerCode :=
+  have rootCode (root) (entered : run.execution? = some root) : RootCodeAt root manager managerCode :=
     topLevel_root_code_noStateGas managerCode_size_ne Owed.managerCode_not_designator noGas inputCode coded accepted entered
   obtain ⟨codeAfter, noDeletion⟩ := topLevel_settlement_code_noDeletion managerCode_size_ne
     Owed.managerCode_not_designator noGas inputCode coded
@@ -1837,15 +1837,15 @@ theorem recordedBlock_poolBooks {hist : History} (forks : UnderManagerForks hist
     {block : Block.Run hist.cfg} (inHistory : block ∈ hist.runs)
     (initial : PoolBooksAtState (managerHashed hist ++ listed) block.parent.state) :
     PoolBooksAtState (managerHashed hist ++ listed) block.post.state ∧
-      ∀ root ∈ block.body.roots, PoolBooksAtRoot (managerHashed hist ++ listed) root := by
+      ∀ root ∈ block.body.executions, PoolBooksAtRoot (managerHashed hist ++ listed) root := by
   let S := managerHashed hist ++ listed
   let ctx := initBlockContext block.fork block.parent block.block.header
   have noGas : ctx.rules.stateGas = none := forks.noStateGas block inHistory
   refine carryBlockWithMembership (At := PoolBooksAtState S) (Seen := PoolBooksAtRoot S) block initial ?_
   intro before op record after accepted inBody books
-  have recorded (root) (entered : record.enteredRoot = some root) : root ∈ block.body.roots :=
+  have recorded (root) (entered : record.execution? = some root) : root ∈ block.body.executions :=
     List.mem_filterMap.mpr ⟨record, inBody, entered⟩
-  refine carryRecordedOperationWithRoots (block := ctx) (Relevant := fun root => root ∈ block.body.roots)
+  refine carryRecordedOperationWithRoots (block := ctx) (Relevant := fun root => root ∈ block.body.executions)
     (fun ⟨code, G, atState⟩ address amount => by
       obtain ⟨keptCode, keptBooks⟩ := poolBooks_addBalance code atState address amount
       exact ⟨keptCode, G, keptBooks⟩) ?_ ?_ accepted recorded books
@@ -1883,7 +1883,7 @@ theorem poolBooks_fromFresh {hist : History} (forks : UnderManagerForks hist) {l
     (separated : NoSlotCollision hist listed.toFinset) {k : Nat} (fresh : FreshAtBlockEnd hist k) :
     ∀ n (nIn : n < hist.runs.length), k ≤ n →
       PoolBooksAtState (managerHashed hist ++ listed) hist.runs[n].post.state ∧
-        (k < n → ∀ root ∈ hist.runs[n].body.roots, PoolBooksAtRoot (managerHashed hist ++ listed) root) := by
+        (k < n → ∀ root ∈ hist.runs[n].body.executions, PoolBooksAtRoot (managerHashed hist ++ listed) root) := by
   obtain ⟨kIn, code, books⟩ := poolBooks_atFreshEnd fresh separated
   exact (carryHistoryFromEnd hist.isHistory (fun block member => recordedBlock_poolBooks forks separated member)
     k kIn ⟨code, emptyGhost, books⟩).2
@@ -1978,7 +1978,7 @@ theorem retainedManager_updateStart {F : Frame.Run.Node} (frame : ManagerFrame F
       exact ⟨trivial, trivial⟩
 
 /-- A retained top-level manager call has the context and result used by the fee walk. -/
-theorem ManagerCallOnView.ofRoot {root : Root}
+theorem ManagerCallOnView.ofRoot {root : TopLevel.Execution}
     (entered : enterWith root.frame root.frame.checkpoint = .run root.running)
     (retained : Frame.settlementCommits root.frame root.outcome = true)
     (frame : ManagerFrame ⟨root.running, root.outcome, root.run⟩) :
@@ -2072,7 +2072,7 @@ theorem FeeSpan.extendStorage {key : PoolKey} {side : Side} {r : TickRange}
 
 /-- A recorded root's fee span uses its checkpoint and settlement. A retained root uses the fee
 proof of its interpreter frame; a failed root contributes an empty credit list. -/
-theorem recordedRoot_feeSpan {root : Root} {key : PoolKey} {side : Side} {r : TickRange}
+theorem recordedRoot_feeSpan {root : TopLevel.Execution} {key : PoolKey} {side : Side} {r : TickRange}
     (entry : enterWith root.frame root.frame.checkpoint = .run root.running)
     (code : RootCodeAt root manager managerCode)
     (frameSpan : Frame.settlementCommits root.frame root.outcome = true →
@@ -2114,7 +2114,7 @@ theorem recordedRoot_feeSpan {root : Root} {key : PoolKey} {side : Side} {r : Ti
     have entryKept := (enterWith_keeps_account manager root.frame root.frame.checkpoint
       (protected_of_code codeSize) code.depositOther).1 root.running entry
     have exitKept := (settle_world settlement).2 manager code.depositOther
-    have settledState : settledWorld root = world := by unfold settledWorld Root.settled; rw [success]
+    have settledState : settledWorld root = world := by unfold settledWorld TopLevel.Execution.settled; rw [success]
     simp only [rootDid, kept, ↓reduceIte, everywhere, List.append_nil]
     refine (frameSpan commits ex rawExit).extendStorage entryKept.storage ?_
     rw [settledState]
@@ -2911,7 +2911,7 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
 the exact credits of its visible call tree. -/
 theorem retainedRoot_feeSpan {hist : History} {block : Block.Run hist.cfg}
     (inHistory : block ∈ hist.runs) {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
-    {root : Root} (inBlock : root ∈ block.body.roots)
+    {root : TopLevel.Execution} (inBlock : root ∈ block.body.executions)
     (entry : enterWith root.frame root.frame.checkpoint = .run root.running)
     (code : RootCodeAt root manager managerCode) (books : PoolBooksAtRoot (managerHashed hist ++ listed) root)
     {key : PoolKey} {side : Side} {r : TickRange}
@@ -2945,14 +2945,14 @@ private theorem topLevel_feeSpan {key : PoolKey} {side : Side} {r : TickRange} {
     {run : TopLevel.Result} (noGas : input.message.context.block.rules.stateGas = none)
     (inputCode : InputCodeOK input) (code : input.checkpoint.world.state.getCode manager = managerCode)
     (noDeletion : manager ∉ input.checkpoint.selfDestructs) (accepted : TopLevel.run input = .ok run)
-    (rootSpan : ∀ root, run.enteredRoot = some root →
+    (rootSpan : ∀ root, run.execution? = some root →
       enterWith root.frame root.frame.checkpoint = .run root.running → RootCodeAt root manager managerCode →
         FeeSpan key side r root.frame.checkpoint.world (settledWorld root) (everywhere [rootDid root])) :
     ((run.settlement input).state.getCode manager = managerCode ∧
       manager ∉ (run.settlement input).accountsToDelete) ∧
     FeeSpan key side r input.checkpoint.world (stateWorld (run.settlement input).state)
-      (match run.enteredRoot with | some root => everywhere [rootDid root] | none => []) := by
-  have rootCode {root : Root} (entered : run.enteredRoot = some root) : RootCodeAt root manager managerCode :=
+      (match run.execution? with | some root => everywhere [rootDid root] | none => []) := by
+  have rootCode {root : TopLevel.Execution} (entered : run.execution? = some root) : RootCodeAt root manager managerCode :=
     topLevel_root_code_noStateGas managerCode_size_ne Owed.managerCode_not_designator noGas inputCode code accepted entered
   refine ⟨topLevel_settlement_code_noDeletion managerCode_size_ne Owed.managerCode_not_designator noGas
     inputCode code noDeletion accepted
@@ -2991,11 +2991,11 @@ private theorem system_feeSpan {key : PoolKey} {side : Side} {r : TickRange}
     {ctx : BlockContext} (noGas : ctx.rules.stateGas = none)
     {s : State} {address data run} (ran : SystemCall.run ctx s address (s.getCode address) data = .ok run)
       (coded : s.getCode manager = managerCode)
-      (rootSpan : ∀ root, run.messageResult.enteredRoot = some root →
+      (rootSpan : ∀ root, run.messageResult.execution? = some root →
         enterWith root.frame root.frame.checkpoint = .run root.running → RootCodeAt root manager managerCode →
           FeeSpan key side r root.frame.checkpoint.world (settledWorld root) (everywhere [rootDid root])) :
       FeeSpan key side r (stateWorld s) (stateWorld run.settlement.state)
-        (match run.messageResult.enteredRoot with | some root => everywhere [rootDid root] | none => []) := by
+        (match run.messageResult.execution? with | some root => everywhere [rootDid root] | none => []) := by
   obtain ⟨stateEq, atBlock, inputCode, noDelete, messageRan⟩ := systemRun_input ran
   obtain ⟨_, span⟩ := topLevel_feeSpan (by rw [atBlock, noGas]) inputCode (by rw [stateEq, coded])
     (noDelete manager) messageRan rootSpan
@@ -3006,11 +3006,11 @@ private theorem transaction_feeSpan {key : PoolKey} {side : Side} {r : TickRange
     {tx : Jaune.Transaction} {index : Nat} {run : Transaction.Result}
     (ran : Transaction.run ctx s bout tx index = .ok (run, output))
     (code : s.getCode manager = managerCode)
-    (rootSpan : ∀ root, run.messageResult.enteredRoot = some root →
+    (rootSpan : ∀ root, run.messageResult.execution? = some root →
       enterWith root.frame root.frame.checkpoint = .run root.running → RootCodeAt root manager managerCode →
         FeeSpan key side r root.frame.checkpoint.world (settledWorld root) (everywhere [rootDid root])) :
     FeeSpan key side r (stateWorld s) (stateWorld run.state)
-      (match run.messageResult.enteredRoot with | some root => everywhere [rootDid root] | none => []) := by
+      (match run.messageResult.execution? with | some root => everywhere [rootDid root] | none => []) := by
   obtain ⟨admitted, prepared, preparedOk, entryEq, messageRan⟩ := transaction_run_input ran
   obtain ⟨inputCode, inputBlock, codeAtInput⟩ := transaction_prepare_code managerCode_size_ne code preparedOk
   obtain ⟨_, _, _, noDelete⟩ := transaction_prepare_start preparedOk
@@ -3061,12 +3061,12 @@ private theorem recordedOperation_feeSpan {key : PoolKey} {side : Side} {r : Tic
     (noGas : ctx.rules.stateGas = none) {before after : Body.InterimResult} {op record}
     (accepted : Body.stepRecorded ctx before op = .ok (record, after))
     (code : before.state.getCode manager = managerCode)
-    (rootSpan : ∀ root, record.enteredRoot = some root →
+    (rootSpan : ∀ root, record.execution? = some root →
       enterWith root.frame root.frame.checkpoint = .run root.running → RootCodeAt root manager managerCode →
         FeeSpan key side r root.frame.checkpoint.world (settledWorld root) (everywhere [rootDid root])) :
     after.state.getCode manager = managerCode ∧
       FeeSpan key side r (stateWorld before.state) (stateWorld after.state) (operationItems record) := by
-  have codeAtRoot {root : Root} (entered : record.enteredRoot = some root) : RootCodeAt root manager managerCode :=
+  have codeAtRoot {root : TopLevel.Execution} (entered : record.execution? = some root) : RootCodeAt root manager managerCode :=
     stepRun_root_code managerCode_size_ne Owed.managerCode_not_designator noGas code accepted entered
   have codeAfter := (stepRun_code_noDeletion managerCode_size_ne Owed.managerCode_not_designator noGas code accepted
     (fun _ entered v seen recipient => (code_in_root (codeAtRoot entered) seen (beq_iff_eq.mpr recipient)).2.1)).1
@@ -3137,7 +3137,7 @@ theorem v4_fees_accrue_by_range_native : v4_fees_accrue_by_range := by
     exact feeSpan_recordedBlock (At := fun s => s.getCode manager = managerCode) block atParent
       (fun accepted inBody coded => recordedOperation_feeSpan noGas accepted coded
         (fun root entered entry code => by
-          have inBlock : root ∈ block.body.roots := List.mem_filterMap.mpr ⟨_, inBody, entered⟩
+          have inBlock : root ∈ block.body.executions := List.mem_filterMap.mpr ⟨_, inBody, entered⟩
           exact retainedRoot_feeSpan blockMem spare inBlock entry code (rootBooks root inBlock)
             idListed poolListed loListed hiListed localLive))
 

@@ -698,7 +698,7 @@ theorem rawFinished_ok {out : Except Fault Frame.Exit} (h : Frame.rawFinished ou
   | error f => cases h
   | ok x => exact ⟨x, rfl⟩
 
-theorem seg_root (b : Nat) (root : Root) : Seg (rootPoints b root) := by
+theorem seg_root (b : Nat) (root : TopLevel.Execution) : Seg (rootPoints b root) := by
   intro s hs
   unfold rootPoints
   dsimp only
