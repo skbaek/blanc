@@ -1,6 +1,7 @@
 import Blanc.Uniswap.V4.Proof.IntegrityModifyCalls
 import Blanc.Uniswap.V4.Proof.WithdrawalEntryGas
 import Blanc.Lift.CallKeepSite
+import Blanc.Uniswap.V4.Proof.IntegrityRequestReach
 
 /-!
 # Row B2e (H-unlock): `modifyLiquidities` forwards exactly its request to the manager
@@ -19,8 +20,7 @@ the next word).
 * `posmUnlockForwards`: `PosmUnlockForwards`, for every spawn (the recipient and selector premises
   are not needed).
 
-`unlockRequest` and `PosmUnlockForwards` are copies of the agreed interface; they move to
-`Proof/IntegrityInterface.lean` on merge, and these copies are then deleted.
+`unlockRequest` and `PosmUnlockForwards` are the interface's (`Proof/IntegrityRequestReach.lean`).
 -/
 
 namespace Blanc.V4.Proof
@@ -28,20 +28,6 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager (cert cert_check t_0000_c0)
 open Blanc.Lift.UniswapV4.PositionManager.ModifyCallHead (unlockWindow modifyFrameSends)
-
-/-- The data `modifyLiquidities` sends the manager's `unlock` for a request whose actions are
-`acts`: the request's `bytes` argument, as an ABI `bytes`. (Copy of the agreed interface; delete
-on merge with `Proof/IntegrityInterface.lean`.) -/
-def unlockRequest (acts : List PosmAction) : Bytes := (wordOf selUnlockSent).drop 28 ++ wordOf 32 ++ Lp.abiBytes (encodeActions acts)
-
-/-- **H-unlock: `modifyLiquidities` forwards exactly its request.** A frame of the position
-manager entered with `actionsRequest (.unlocking deadline) acts`, under the antecedents of the
-frame rules, sends the manager's `unlock` exactly `unlockRequest acts`. (Copy of the agreed
-interface; delete on merge with `Proof/IntegrityInterface.lean`.) -/
-def PosmUnlockForwards : Prop := ∀ F, PosmFrame F → AllStaticProtectedKept F → FrameSized F → ∀ deadline acts,
-    F.start.context.calldata = actionsRequest (.unlocking deadline) acts → ∀ c s, c ∈ Frame.Run.spine F.run → nodeSpawn c = some s →
-    s.child.message.context.recipient = manager → calldataSelector s.child.message.context.calldata = selUnlockSent →
-    s.child.message.context.calldata = unlockRequest acts
 
 /-- **On the plain request, the window `modifyLiquidities` sends is `unlockRequest`.** -/
 theorem unlockWindow_actionsRequest (deadline : Nat) (acts : List PosmAction)
