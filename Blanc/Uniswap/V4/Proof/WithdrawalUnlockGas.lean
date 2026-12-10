@@ -102,11 +102,11 @@ theorem Lp.callback_calldata (t : U256) (x : Nat) (c0 c1 r : Address) :
 frame of the manager's code under a covered fork, with no value, not static, whose call data is
 `unlock(bytes)` on the request's two actions. -/
 theorem Lp.unlock_req {ctx : CallContext} (t : U256) (x : Nat) (c0 c1 r : Address)
-    (hcode : ctx.code = managerCode) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = managerCode) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.unlockCalldata t x c0 c1 r) (hvalue : ctx.value = 0)
     (hstatic : ctx.isStatic = false) : PoolManager.GasUnlock.Req ctx := by
-  refine ⟨hcode.trans PoolManager.code_eq_managerCode.symm, hfork, ?_, ?_, ?_, ?_, hvalue,
-    hstatic⟩
+  refine ⟨hcode.trans PoolManager.code_eq_managerCode.symm, managerForks_walkRules hfork,
+    ?_, ?_, ?_, ?_, hvalue, hstatic⟩
   · rw [hcd]
     exact Lp.unlockCalldata_length t x c0 c1 r
   · rw [hcd, Lp.unlockCalldata_word t x c0 c1 r (by decide +kernel)]
@@ -146,7 +146,7 @@ theorem Posm.code_not_designator : getDelegatedCodeAddress Posm.code = none :=
   not_designator_of_size (by decide +kernel)
 
 /-- Neither contract's address is a precompile under a covered fork. -/
-theorem forks_notPrecompile : ∀ f ∈ forks,
+theorem forks_notPrecompile : ∀ f ∈ managerForks,
     manager ∉ (Fork.ruleSet f).precompiles ∧ Posm.addr ∉ (Fork.ruleSet f).precompiles := by
   decide +kernel
 
@@ -186,7 +186,7 @@ sixty-fourth of what is left after the own code and the account access, priced a
 `2600`) and at most `g`; and the child enters its code as a fresh frame `cr` with that gas. -/
 theorem Lp.unlock_opens_callback {ctx : CallContext} {s : Frame.State} {g : Nat} {W : World}
     (t : U256) (x : Nat) (c0 c1 r : Address)
-    (hcode : ctx.code = managerCode) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = managerCode) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.unlockCalldata t x c0 c1 r) (hvalue : ctx.value = 0)
     (hstatic : ctx.isStatic = false) (hdepth : ctx.depthLeft ≠ 0)
     (hrec : ctx.recipient = manager) (hcaller : ctx.caller = Posm.addr)
@@ -264,7 +264,7 @@ frame's own code (`1658`, `1090`, exact) and its `CALL`'s account access priced 
 from above). -/
 theorem Lp.withdrawal_opens_callback {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
     (w : World) (t : U256) (x : Nat) (r : Address)
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false)
     (hdepth : 2 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
@@ -324,7 +324,7 @@ theorem Lp.withdrawal_opens_callback {ctx : CallContext} {s : Frame.State} {G : 
     rw [hstatic]
     rfl
   have hfdepth : f.message.context.depthLeft = ctx.depthLeft - 1 := by rw [← hf]; rfl
-  have hffork : f.message.context.block.fork ∈ forks := by rw [← hf]; exact hfork
+  have hffork : f.message.context.block.fork ∈ managerForks := by rw [← hf]; exact hfork
   have hpre : ¬ f.message.context.block.rules.isPrecompile manager := by
     rw [← hf]
     exact (forks_notPrecompile _ hfork).1

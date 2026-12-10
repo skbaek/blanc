@@ -73,7 +73,7 @@ caller with no value, 644 bytes of call data, and the words of it the path reads
 is the word at that offset); `v.t` is the token and `v.x` the amount of the decrease. -/
 structure Req (ctx : CallContext) (v : Vals) : Prop where
   code : ctx.code = code
-  fork : ctx.block.fork ∈ Blanc.Chain.forks
+  fork : WalkRules ctx.block.fork
   sizeWord : ctx.calldata.length.toU256 = 0x284
   noValue : ctx.value = 0x0
   callerWord : ctx.caller.toU256 = managerWord
