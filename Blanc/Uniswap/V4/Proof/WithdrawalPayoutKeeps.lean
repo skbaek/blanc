@@ -197,7 +197,7 @@ theorem withdrawal_payout_keeps {min0 min1 : Nat} {f : Frame} {root : CallMade} 
           (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)
         delta fees after charge) →
       Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount min0 min1 ask.recipient
-        books.forCurrency1 seeds site access after)
+        books.forCurrency0 books.forCurrency1 seeds site access after)
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key))
     (ofState : ∀ w w', w'.state = w.state → carry w → carry w')
     (kept : ∀ callback state site access after,
@@ -215,18 +215,20 @@ theorem withdrawal_payout_keeps {min0 min1 : Nat} {f : Frame} {root : CallMade} 
       seeds ++ [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr] :=
     List.mem_append_right _ (.tail _ (.head _))
   obtain ⟨out, run, _, cleared, locked, opens, recorded⟩ :=
-    Lp.withdrawalUntil_negative_fundedExactOfBooksKept (g1 := gas) (d1 := depth) (U := 0)
+    Lp.withdrawalUntil_negative_fundedExactOfBooksKept (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := 0)
+      (B0 := books.forCurrency0)
       held.t ask.amount ask.recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
       hlocked hmgr hposm hside hx hpart quiet minima hfresh hG hgas related positionListed owedFits facts
       preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
-      (by rw [pool]; exact native) (by rw [pool]; exact token) seedsApart
-      (List.mem_append_right _ (.head _)) tokenMember (le_refl 0)
+      (by rw [pool]; exact token) seedsApart
+      (by rw [pool, native]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
       (Or.inr ⟨by rw [ctxEq]; exact hrec, by rw [ctxEq]; exact hcode⟩) admitted
       (fun c hc mine => by
         rcases mine with ⟨h, _⟩ | ⟨h, _⟩
         · exact apart.1 (hc.symm.trans h)
         · exact apart.2 (hc.symm.trans h))
-      nativePays pays rules layout covered zero code fits payments posted kept
+      (by rw [Lp.FirstPaysOut, pool, native, ite_eq_left rfl]; exact nativePays) pays rules layout covered
+      zero code (by rw [Lp.FirstAt, pool, native, ite_eq_left rfl]; exact fits) payments posted kept
   obtain ⟨returns, inside⟩ := withdrawal_returnsTo_of_run item entered kind run hrec cleared locked
   rw [← inside, ← ctxEq] at opens recorded
   intro removal w' only returned
@@ -293,7 +295,7 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
           (Lp.vals W f.message.context.caller held.t ask.amount) site.state.machine.gasLeft access)
         delta fees after charge) →
       Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount 0 0 ask.recipient
-        books.forCurrency1 seeds site access after)
+        books.forCurrency0 books.forCurrency1 seeds site access after)
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key))
     (ofState : ∀ w w', w'.state = w.state → carry w → carry w')
     (kept : ∀ callback state site access after,
@@ -314,18 +316,20 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
       seeds ++ [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr] :=
     List.mem_append_right _ (.tail _ (.head _))
   obtain ⟨out, run, _, cleared, locked, opens, recorded⟩ :=
-    Lp.withdrawalUntil_zero_fundedExactOfBooksKept (g1 := gas) (d1 := depth) (U := 0)
+    Lp.withdrawalUntil_zero_fundedExactOfBooksKept (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := 0)
+      (B0 := books.forCurrency0)
       held.t recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
       hlocked hmgr hposm hside holds quiet hfresh hG hgas related positionListed feesFit facts
       preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
-      (by rw [pool]; exact native) (by rw [pool]; exact token) seedsApart
-      (List.mem_append_right _ (.head _)) tokenMember (le_refl 0)
+      (by rw [pool]; exact token) seedsApart
+      (by rw [pool, native]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
       (Or.inr ⟨by rw [ctxEq]; exact hrec, by rw [ctxEq]; exact hcode⟩) admitted
       (fun c hc mine => by
         rcases mine with ⟨h, _⟩ | ⟨h, _⟩
         · exact apart.1 (hc.symm.trans h)
         · exact apart.2 (hc.symm.trans h))
-      nativePays pays rules layout covered zero code fits payments posted kept
+      (by rw [Lp.FirstPaysOut, pool, native, ite_eq_left rfl]; exact nativePays) pays rules layout covered
+      zero code (by rw [Lp.FirstAt, pool, native, ite_eq_left rfl]; exact fits) payments posted kept
   obtain ⟨returns, inside⟩ := withdrawal_returnsTo_of_run item entered kind run hrec cleared locked
   rw [← inside, ← ctxEq] at opens recorded
   intro removal w' only returned
@@ -394,7 +398,7 @@ theorem withdrawal_payout_keeps_any {min0 min1 : Nat} {f : Frame} {root : CallMa
           (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)
         delta fees after charge) →
       Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount min0 min1 ask.recipient
-        books.forCurrency1 seeds site access after)
+        books.forCurrency0 books.forCurrency1 seeds site access after)
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key))
     (ofState : ∀ w w', w'.state = w.state → carry w → carry w')
     (kept : ∀ callback state site access after,

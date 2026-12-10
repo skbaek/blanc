@@ -22,18 +22,18 @@ with the same caller obligations read at the settled world `after`, and its call
 rows `Lp.etherToken_finishRemoval` records (`Lp.WithdrawalFundedCalls`). -/
 theorem Lp.etherToken_finishZeroRemovalKept {root : CallMade} {site : Frame.Running} {W : World}
     {a r : Address} {t : U256} {access g0 g1 d0 d1 : Nat}
-    {B : RuleBook} {seeds listed : List Bytes} {U : Int} {K : Nat} {carry : World → Prop}
+    {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat} {carry : World → Prop}
     (packet : site.context.calldata =
       Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) r)
-    (native : (Lp.poolKey W t).currency0 = 0) (token : (Lp.poolKey W t).currency1 = B.token.addr)
+    (token : (Lp.poolKey W t).currency1 = B.token.addr)
     (paid : site.state.memory.size = 992) (notStatic : site.context.isStatic = false)
     (depth : 2 + max d0 d1 ≤ site.context.depthLeft) (siteGas : site.state.machine.gasMeasure < 2 ^ 63)
     (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
-    (nativeMember : deltaPre site.context.recipient 0 ∈ seeds ++ listed)
+    (member0 : deltaPre site.context.recipient (Lp.poolKey W t).currency0 ∈ seeds ++ listed)
     (tokenMember : deltaPre site.context.recipient B.token.addr ∈ seeds ++ listed)
-    (pending : 0 ≤ U) (ours : Lp.Ours root.call.message.context) (admitted : Lp.Admits r)
+    (pending : 0 ≤ U) (pending0 : 0 ≤ U0) (ours : Lp.Ours root.call.message.context) (admitted : Lp.Admits r)
     (tokenOutside : ∀ ctx : CallContext, ctx.recipient = B.token.addr → ¬ Lp.Ours ctx)
-    (nativePays : EtherPaysOut r g0 d0 root.attempt) (tokenPays : TokenPaysOut B r g1 d1 root.attempt)
+    (firstPays : Lp.FirstPaysOut (Lp.poolKey W t).currency0 B0 B r g0 d0 root.attempt) (tokenPays : TokenPaysOut B r g1 d1 root.attempt)
     (rules : KeepsRulesInside B root.attempt)
     (hmgr : W.state.getCode manager = managerCode) (hook : Lp.NoRemovalHook (Lp.poolKey W t))
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key)) :
@@ -71,41 +71,41 @@ theorem Lp.etherToken_finishZeroRemovalKept {root : CallMade} {site : Frame.Runn
     TokenState (seeds ++ listed) B.token U child.checkpoint.world K →
     (∀ s, B.allowance child.checkpoint.world manager s = 0) →
     (child.checkpoint.world.state.get B.token.addr).code.size ≠ 0 →
-    totalEther child.checkpoint.world.state < 2 ^ 256 →
+    Lp.FirstAt (Lp.poolKey W t).currency0 B0 (seeds ++ listed) U0 K0 child.checkpoint.world →
     TakePairStage ctx after (cw ctx 0x224) selected → TakePairStage ctx after (cw ctx 0x244) selected →
-    Lp.EtherTokenPaymentSites root site 0x280 after seeds B B r → Lp.EtherTokenKeepSites site 0x280 after carry →
+    Lp.EtherTokenPaymentSites root site 0x280 after seeds B0 B r → Lp.EtherTokenKeepSites site 0x280 after carry →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCallsKept carry (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t 0 0 0 r out.world) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child C V base lo up slot liq in0 in1 fees delta events postKey0 postKey1 first after
     selected req flag childCaller childRec childPacket childWorld spawn enough owed reserve width
-    tracked layout covered zero code fits stage0 stage1 sites keeps
+    tracked layout covered zero code firstAt stage0 stage1 sites keeps
   obtain ⟨receipt, quiet, same, bounded⟩ :=
     Lp.callback_zeroModify_settleQuiet (access := access) hmgr hook notStatic packet req
       childCaller childRec childPacket childWorld spawn enough owed
   obtain ⟨upperFits, lowerFits, upperOK, lowerOK⟩ := zeroModifyReply_checks same
-  exact Lp.etherToken_finishRemovalKept packet native token paid notStatic depth siteGas
-    apart nativeMember tokenMember pending ours admitted tokenOutside nativePays tokenPays rules posted req flag receipt
+  exact Lp.etherToken_finishRemovalKept packet token paid notStatic depth siteGas
+    apart member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules posted req flag receipt
     quiet upperFits lowerFits upperOK lowerOK (PositionManager.GasCallback.lanesMeet_zero _)
     ((Nat.add_le_add_left bounded _).trans reserve) width tracked layout
-    covered zero code fits stage0 stage1 sites keeps
+    covered zero code firstAt stage0 stage1 sites keeps
 
 /-- `Lp.etherToken_finishZeroRemovalKept` with no carry. -/
 theorem Lp.etherToken_finishZeroRemovalFunded {root : CallMade} {site : Frame.Running} {W : World}
     {a r : Address} {t : U256} {access g0 g1 d0 d1 : Nat}
-    {B : RuleBook} {seeds listed : List Bytes} {U : Int} {K : Nat}
+    {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat}
     (packet : site.context.calldata =
       Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) r)
-    (native : (Lp.poolKey W t).currency0 = 0) (token : (Lp.poolKey W t).currency1 = B.token.addr)
+    (token : (Lp.poolKey W t).currency1 = B.token.addr)
     (paid : site.state.memory.size = 992) (notStatic : site.context.isStatic = false)
     (depth : 2 + max d0 d1 ≤ site.context.depthLeft) (siteGas : site.state.machine.gasMeasure < 2 ^ 63)
     (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
-    (nativeMember : deltaPre site.context.recipient 0 ∈ seeds ++ listed)
+    (member0 : deltaPre site.context.recipient (Lp.poolKey W t).currency0 ∈ seeds ++ listed)
     (tokenMember : deltaPre site.context.recipient B.token.addr ∈ seeds ++ listed)
-    (pending : 0 ≤ U) (ours : Lp.Ours root.call.message.context) (admitted : Lp.Admits r)
+    (pending : 0 ≤ U) (pending0 : 0 ≤ U0) (ours : Lp.Ours root.call.message.context) (admitted : Lp.Admits r)
     (tokenOutside : ∀ ctx : CallContext, ctx.recipient = B.token.addr → ¬ Lp.Ours ctx)
-    (nativePays : EtherPaysOut r g0 d0 root.attempt) (tokenPays : TokenPaysOut B r g1 d1 root.attempt)
+    (firstPays : Lp.FirstPaysOut (Lp.poolKey W t).currency0 B0 B r g0 d0 root.attempt) (tokenPays : TokenPaysOut B r g1 d1 root.attempt)
     (rules : KeepsRulesInside B root.attempt)
     (hmgr : W.state.getCode manager = managerCode) (hook : Lp.NoRemovalHook (Lp.poolKey W t)) :
     let ctx := site.context
@@ -142,20 +142,20 @@ theorem Lp.etherToken_finishZeroRemovalFunded {root : CallMade} {site : Frame.Ru
     TokenState (seeds ++ listed) B.token U child.checkpoint.world K →
     (∀ s, B.allowance child.checkpoint.world manager s = 0) →
     (child.checkpoint.world.state.get B.token.addr).code.size ≠ 0 →
-    totalEther child.checkpoint.world.state < 2 ^ 256 →
+    Lp.FirstAt (Lp.poolKey W t).currency0 B0 (seeds ++ listed) U0 K0 child.checkpoint.world →
     TakePairStage ctx after (cw ctx 0x224) selected → TakePairStage ctx after (cw ctx 0x244) selected →
-    Lp.EtherTokenPaymentSites root site 0x280 after seeds B B r →
+    Lp.EtherTokenPaymentSites root site 0x280 after seeds B0 B r →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCalls (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t 0 0 0 r) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child C V base lo up slot liq in0 in1 fees delta events postKey0 postKey1 first after
     selected req flag childCaller childRec childPacket childWorld spawn enough owed reserve width
-    tracked layout covered zero code fits stage0 stage1 sites
+    tracked layout covered zero code firstAt stage0 stage1 sites
   obtain ⟨out, run, countZero⟩ := Lp.etherToken_finishZeroRemovalKept (carry := fun _ => True) packet
-    native token paid notStatic depth siteGas apart nativeMember tokenMember pending ours admitted
-    tokenOutside nativePays tokenPays rules hmgr hook (fun _ _ _ => trivial) req flag childCaller childRec
-    childPacket childWorld spawn enough owed reserve width tracked layout covered zero code fits stage0
+    token paid notStatic depth siteGas apart member0 tokenMember pending pending0 ours admitted
+    tokenOutside firstPays tokenPays rules hmgr hook (fun _ _ _ => trivial) req flag childCaller childRec
+    childPacket childWorld spawn enough owed reserve width tracked layout covered zero code firstAt stage0
     stage1 sites (Lp.EtherTokenKeepSites.trivial site 0x280 after)
   exact ⟨out, run.mono fun _ kept => kept.funded, countZero⟩
 
@@ -166,18 +166,18 @@ token callback then finishes as on the nonzero path, with the same caller obliga
 the settled world `after`. -/
 theorem Lp.etherToken_finishZeroRemoval {root : CallMade} {site : Frame.Running} {W : World}
     {a r : Address} {t : U256} {access g0 g1 d0 d1 : Nat}
-    {B : RuleBook} {seeds listed : List Bytes} {U : Int} {K : Nat}
+    {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat}
     (packet : site.context.calldata =
       Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) r)
-    (native : (Lp.poolKey W t).currency0 = 0) (token : (Lp.poolKey W t).currency1 = B.token.addr)
+    (token : (Lp.poolKey W t).currency1 = B.token.addr)
     (paid : site.state.memory.size = 992) (notStatic : site.context.isStatic = false)
     (depth : 2 + max d0 d1 ≤ site.context.depthLeft) (siteGas : site.state.machine.gasMeasure < 2 ^ 63)
     (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
-    (nativeMember : deltaPre site.context.recipient 0 ∈ seeds ++ listed)
+    (member0 : deltaPre site.context.recipient (Lp.poolKey W t).currency0 ∈ seeds ++ listed)
     (tokenMember : deltaPre site.context.recipient B.token.addr ∈ seeds ++ listed)
-    (pending : 0 ≤ U) (ours : Lp.Ours root.call.message.context) (admitted : Lp.Admits r)
+    (pending : 0 ≤ U) (pending0 : 0 ≤ U0) (ours : Lp.Ours root.call.message.context) (admitted : Lp.Admits r)
     (tokenOutside : ∀ ctx : CallContext, ctx.recipient = B.token.addr → ¬ Lp.Ours ctx)
-    (nativePays : EtherPaysOut r g0 d0 root.attempt) (tokenPays : TokenPaysOut B r g1 d1 root.attempt)
+    (firstPays : Lp.FirstPaysOut (Lp.poolKey W t).currency0 B0 B r g0 d0 root.attempt) (tokenPays : TokenPaysOut B r g1 d1 root.attempt)
     (rules : KeepsRulesInside B root.attempt)
     (hmgr : W.state.getCode manager = managerCode) (hook : Lp.NoRemovalHook (Lp.poolKey W t)) :
     let ctx := site.context
@@ -214,19 +214,19 @@ theorem Lp.etherToken_finishZeroRemoval {root : CallMade} {site : Frame.Running}
     TokenState (seeds ++ listed) B.token U child.checkpoint.world K →
     (∀ s, B.allowance child.checkpoint.world manager s = 0) →
     (child.checkpoint.world.state.get B.token.addr).code.size ≠ 0 →
-    totalEther child.checkpoint.world.state < 2 ^ 256 →
+    Lp.FirstAt (Lp.poolKey W t).currency0 B0 (seeds ++ listed) U0 K0 child.checkpoint.world →
     TakePairStage ctx after (cw ctx 0x224) selected → TakePairStage ctx after (cw ctx 0x244) selected →
-    Lp.EtherTokenPaymentSites root site 0x280 after seeds B B r →
+    Lp.EtherTokenPaymentSites root site 0x280 after seeds B0 B r →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalCallbackCalls W a t 0 0 0 r) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child C V base lo up slot liq in0 in1 fees delta events postKey0 postKey1 first after
     selected req flag childCaller childRec childPacket childWorld spawn enough owed reserve width
-    tracked layout covered zero code fits stage0 stage1 sites
-  obtain ⟨out, keeps, countZero⟩ := Lp.etherToken_finishZeroRemovalFunded packet native token paid
-    notStatic depth siteGas apart nativeMember tokenMember pending ours admitted tokenOutside nativePays
+    tracked layout covered zero code firstAt stage0 stage1 sites
+  obtain ⟨out, keeps, countZero⟩ := Lp.etherToken_finishZeroRemovalFunded packet token paid
+    notStatic depth siteGas apart member0 tokenMember pending pending0 ours admitted tokenOutside firstPays
     tokenPays rules hmgr hook req flag childCaller childRec childPacket childWorld spawn enough owed
-    reserve width tracked layout covered zero code fits stage0 stage1 sites
+    reserve width tracked layout covered zero code firstAt stage0 stage1 sites
   exact ⟨out, keeps.mono fun _ funded => funded.forgetFloors.forget, countZero⟩
 
 end Blanc.V4
