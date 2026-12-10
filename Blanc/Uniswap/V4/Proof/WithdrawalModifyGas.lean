@@ -666,6 +666,39 @@ def Lp.ZeroModifyContinuation (W : World) (a : Address) (t : U256)
     TakePairTransferWithPostedWorld take (currency1.and addrMask) (posted1 take.checkpoint.world)
       g1 d1 (fun world => count world = count (posted1 take.checkpoint.world)))
 
+/-- **What the walk of a zero-amount removal takes of the manager's books**: the ten conditions of
+`Lp.ZeroModifyContinuation` that precede the two takes' transfers, over the same words. -/
+def Lp.ZeroModifyBooks (W : World) (a : Address) (t : U256) (site : Frame.Running)
+    (access : Nat) : Prop :=
+  let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    (Lp.vals W a t 0) site.state.machine.gasLeft access
+  let C := child.message.context
+  let V := child.checkpoint.world
+  let base := poolSlot C
+  let lo := U256.signextend 2 (cw C 0xa4)
+  let hi := U256.signextend 2 (cw C 0xc4)
+  let slot := PoolManager.positionSlot base C.caller lo hi (cw C 0x104)
+  let liq := (sget V C slot).and PoolManager.mask128W
+  let growth0 := PoolManager.insideWord V C.recipient base lo hi 1
+  let growth1 := PoolManager.insideWord V C.recipient base lo hi 2
+  let key0 := currencyDeltaKey site.context (cw site.context 0x224)
+  let key1 := currencyDeltaKey site.context (cw site.context 0x244)
+  Lp.ModifyOwed W a t 0 C ∧ liq ≠ 0 ∧
+  (growth0 - sget V C (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 ∧
+  (growth1 - sget V C (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 ∧
+  key0 ≠ key1 ∧ key0 ≠ PoolManager.countSlotU256 ∧ key1 ≠ PoolManager.countSlotU256 ∧
+  tget V C key0 = 0 ∧ tget V C key1 = 0 ∧ tget V C PoolManager.countSlotU256 = 0
+
+/-- The book conditions are the walk's own: its first ten. -/
+theorem Lp.ZeroModifyContinuation.books {W : World} {a : Address} {t : U256}
+    {site : Frame.Running} {access g0 g1 d0 d1 : Nat}
+    (inputs : Lp.ZeroModifyContinuation W a t site access g0 g1 d0 d1) :
+    Lp.ZeroModifyBooks W a t site access := by
+  unfold Lp.ZeroModifyContinuation at inputs
+  obtain ⟨owed, held, fits0, fits1, keys, keyCount0, keyCount1, empty0, empty1, countEmpty, _⟩ :=
+    inputs
+  exact ⟨owed, held, fits0, fits1, keys, keyCount0, keyCount1, empty0, empty1, countEmpty⟩
+
 private theorem zeroCallback_afterHookDisabled (h : Address) (off : hookHas h 8 = false) :
     h.toU256.and 0x100 = 0 := by
   apply U256.toNat_inj
@@ -1021,12 +1054,14 @@ def Lp.ZeroModifyReturns (W : World) (a : Address) (t : U256) (site : Frame.Runn
   ∃ gas meter sub trail,
     result = .ok (.success (delta.toBytes ++ fees.toBytes) gas meter final sub trail)
 
-/-- **The zero-amount removal returns in the world its lets compute.** At the removal `CALL` of a
-zero-amount request's callback frame, with the premises `Lp.withdrawalUntil_zero_finishesCounted`
-has there and the accounting conditions `Lp.ZeroModifyContinuation`, any run of the entered
-modification child ends, once settled, as `Lp.ZeroModifyReturns` says. -/
-theorem Lp.zeroModify_returns {W : World} {a : Address} {t : U256} {recipient : Address}
-    {site : Frame.Running} {access G g g0 g1 d0 d1 : Nat}
+/-- **The zero-amount removal returns in the world its lets compute, from the books.** At the
+removal `CALL` of a zero-amount request's callback frame, with the premises
+`Lp.withdrawalUntil_zero_finishesCounted` has there and the walk's book conditions
+`Lp.ZeroModifyBooks` (the first ten of `Lp.ZeroModifyContinuation`; the takes' transfers are not
+needed), any run of the entered modification child ends, once settled, as `Lp.ZeroModifyReturns`
+says. -/
+theorem Lp.zeroModifyBooks_returns {W : World} {a : Address} {t : U256} {recipient : Address}
+    {site : Frame.Running} {access G g g0 g1 : Nat}
     (hmgr : W.state.getCode manager = managerCode)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
@@ -1043,7 +1078,7 @@ theorem Lp.zeroModify_returns {W : World} {a : Address} {t : U256} {recipient : 
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t 0 →
     child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.ZeroModifyContinuation W a t site access g0 g1 d0 d1 →
+    Lp.ZeroModifyBooks W a t site access →
     enter child = .run cr → Frame.Run cr (.exit raw) →
     Lp.ZeroModifyReturns W a t site access (raw >>= settle child) := by
   intro child childFloor childCaller childRec childPacket childWorld inputs entered run
@@ -1052,7 +1087,7 @@ theorem Lp.zeroModify_returns {W : World} {a : Address} {t : U256} {recipient : 
     have hmod :=
       (modGrant.trans (except64th_mono (Nat.sub_le_sub_right callbackFloor 23971))).trans childFloor
     omega
-  unfold Lp.ZeroModifyContinuation at inputs
+  unfold Lp.ZeroModifyBooks at inputs
   let C := child.message.context
   let V := child.checkpoint.world
   let base := poolSlot C
@@ -1078,8 +1113,8 @@ theorem Lp.zeroModify_returns {W : World} {a : Address} {t : U256} {recipient : 
   let currency1 := cw site.context 0x244
   let key0 := currencyDeltaKey site.context currency0
   let key1 := currencyDeltaKey site.context currency1
-  obtain ⟨owed, live, fits0, fits1, keys, keyCount0, keyCount1, empty0, empty1, countEmpty,
-      _, _, _, _⟩ := inputs
+  obtain ⟨owed, live, fits0, fits1, keys, keyCount0, keyCount1, empty0, empty1, countEmpty⟩ :=
+    inputs
   have installed : ((Lp.callbackWorld W a).state.get managerWord.toAddress).code =
       PoolManager.code := by
     rw [Lp.callbackWorld_state, managerWord_toAddress, PoolManager.code_eq_managerCode]
@@ -1158,6 +1193,35 @@ theorem Lp.zeroModify_returns {W : World} {a : Address} {t : U256} {recipient : 
   cases entered.symm.trans entered'
   cases Frame.Run.exit_unique run modRun
   exact ⟨_, meter, sub, trail, settled⟩
+
+/-- **The zero-amount removal returns in the world its lets compute.** At the removal `CALL` of a
+zero-amount request's callback frame, with the premises `Lp.withdrawalUntil_zero_finishesCounted`
+has there and the accounting conditions `Lp.ZeroModifyContinuation`, any run of the entered
+modification child ends, once settled, as `Lp.ZeroModifyReturns` says. -/
+theorem Lp.zeroModify_returns {W : World} {a : Address} {t : U256} {recipient : Address}
+    {site : Frame.Running} {access G g g0 g1 d0 d1 : Nat}
+    (hmgr : W.state.getCode manager = managerCode)
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ g)
+    (siteStatic : site.context.isStatic = false)
+    (sitePacket : site.context.calldata =
+      Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
+    (request : PositionManager.GasCallback.Req site.context (Lp.vals W a t 0))
+    {cr : Frame.Running} {raw : Except Fault Frame.Exit} :
+    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+      (Lp.vals W a t 0) site.state.machine.gasLeft access
+    except64th (g - 23971) ≤ child.message.gas →
+    child.message.context.caller = Posm.addr →
+    child.message.context.recipient = manager →
+    child.message.context.calldata = Lp.modifyCalldata W t 0 →
+    child.checkpoint.world = Lp.callbackWorld W a →
+    Lp.ZeroModifyContinuation W a t site access g0 g1 d0 d1 →
+    enter child = .run cr → Frame.Run cr (.exit raw) →
+    Lp.ZeroModifyReturns W a t site access (raw >>= settle child) := by
+  intro _ childFloor childCaller childRec childPacket childWorld inputs entered run
+  exact Lp.zeroModifyBooks_returns hmgr quiet hgas callbackFloor siteStatic sitePacket request
+    childFloor childCaller childRec childPacket childWorld inputs.books entered run
 
 /-! ### Negative-liquidity and notified withdrawals -/
 

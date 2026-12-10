@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.WithdrawalRequestReceipts
+import Blanc.Uniswap.V4.Proof.WithdrawalFundedRun
 import AxiomAudit
 
 /-! # Axiom checks for the actual withdrawal request and callback -/
@@ -22,4 +23,7 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.withdrawalCallback_committedRemoval_after
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.withdrawalUntil_negative_fundedExact
   [propext, Classical.choice, Quot.sound]
