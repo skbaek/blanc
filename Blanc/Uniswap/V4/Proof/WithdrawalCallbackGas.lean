@@ -86,25 +86,32 @@ def Lp.callbackWords (t : U256) (x : Nat) (c0 c1 r : Address) : List U256 :=
     0x0111000000000000000000000000000000000000000000000000000000000000, 0x2, 0x40, 0x120, 0xc0,
     t, x.toU256, 0x0, 0x0, 0xa0, 0x0, 0x60, c0.toU256, c1.toU256, r.toU256]
 
-/-- The call data is the selector followed by its twenty words. -/
-theorem Lp.callbackCalldata_eq (t : U256) (x : Nat) (c0 c1 r : Address) :
-    Lp.callbackCalldata t x c0 c1 r =
-      [0x91, 0xdd, 0x73, 0x46] ++ wordsBytes (Lp.callbackWords t x c0 c1 r) := by
+/-- The twenty words of `Lp.callbackCalldataWith` after its selector: those of
+`Lp.callbackWords`, with the decrease's minima `min0`, `min1` in place of its two zeros. -/
+def Lp.callbackWordsWith (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) : List U256 :=
+  [0x20, 0x240, 0x40, 0x80, 0x2,
+    0x0111000000000000000000000000000000000000000000000000000000000000, 0x2, 0x40, 0x120, 0xc0,
+    t, x.toU256, min0.toU256, min1.toU256, 0xa0, 0x0, 0x60, c0.toU256, c1.toU256, r.toU256]
+
+/-- The call data with minima is the selector followed by its twenty words. -/
+theorem Lp.callbackCalldataWith_eq (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) :
+    Lp.callbackCalldataWith t x min0 min1 c0 c1 r =
+      [0x91, 0xdd, 0x73, 0x46] ++ wordsBytes (Lp.callbackWordsWith t x min0 min1 c0 c1 r) := by
   have hw : ∀ n, (wordOf n).length = 32 := fun n => U256.length_toBytes _
   have ha : ∀ a, (addrWord a).length = 32 := fun a => U256.length_toBytes _
-  have hd : (Lp.decreaseParams t x).length = 192 := by
-    unfold Lp.decreaseParams
+  have hd : (Lp.decreaseParamsWith t x min0 min1).length = 192 := by
+    unfold Lp.decreaseParamsWith
     simp only [List.length_append, hw]
   have hp : (Lp.takePairParams c0 c1 r).length = 96 := by
     unfold Lp.takePairParams
     simp only [List.length_append, ha]
-  unfold Lp.callbackCalldata Lp.unlockData Lp.abiBytes
+  unfold Lp.callbackCalldataWith Lp.unlockDataWith Lp.abiBytes
   simp only [hd, hp, hw, Lp.actions, List.length_append, List.length_cons, List.length_nil,
     List.length_replicate, Nat.reduceAdd, Nat.reduceMod, Nat.reduceSub, List.replicate_zero,
     List.append_nil]
   rw [show List.drop 28 (wordOf selUnlockCallback) = [0x91, 0xdd, 0x73, 0x46] from by
       decide +kernel]
-  unfold Lp.decreaseParams Lp.takePairParams Lp.callbackWords
+  unfold Lp.decreaseParamsWith Lp.takePairParams Lp.callbackWordsWith
   simp only [wordsBytes]
   rw [show U256.toBytes 0x0111000000000000000000000000000000000000000000000000000000000000 =
       [1, 17] ++ List.replicate 30 0 from by decide +kernel,
@@ -112,12 +119,25 @@ theorem Lp.callbackCalldata_eq (t : U256) (x : Nat) (c0 c1 r : Address) :
   simp only [List.append_assoc, List.append_nil]
   rfl
 
+/-- The call data is the selector followed by its twenty words. -/
+theorem Lp.callbackCalldata_eq (t : U256) (x : Nat) (c0 c1 r : Address) :
+    Lp.callbackCalldata t x c0 c1 r =
+      [0x91, 0xdd, 0x73, 0x46] ++ wordsBytes (Lp.callbackWords t x c0 c1 r) :=
+  Lp.callbackCalldataWith_eq t x 0 0 c0 c1 r
+
+/-- A word of the call data with minima after the selector. -/
+theorem Lp.callback_wordWith (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) (o : U256) (k : Nat)
+    (w : U256) (ho : o.toNat = 4 + 32 * k)
+    (hk : (Lp.callbackWordsWith t x min0 min1 c0 c1 r)[k]? = some w) :
+    Bytes.toU256 ((Lp.callbackCalldataWith t x min0 min1 c0 c1 r).sliceD o.toNat 32 0) = w := by
+  rw [Lp.callbackCalldataWith_eq, ho]
+  exact wordsBytes_word [0x91, 0xdd, 0x73, 0x46] _ k w hk
+
 /-- A word of the call data after the selector. -/
 theorem Lp.callback_word (t : U256) (x : Nat) (c0 c1 r : Address) (o : U256) (k : Nat) (w : U256)
     (ho : o.toNat = 4 + 32 * k) (hk : (Lp.callbackWords t x c0 c1 r)[k]? = some w) :
-    Bytes.toU256 ((Lp.callbackCalldata t x c0 c1 r).sliceD o.toNat 32 0) = w := by
-  rw [Lp.callbackCalldata_eq, ho]
-  exact wordsBytes_word [0x91, 0xdd, 0x73, 0x46] _ k w hk
+    Bytes.toU256 ((Lp.callbackCalldata t x c0 c1 r).sliceD o.toNat 32 0) = w :=
+  Lp.callback_wordWith t x 0 0 c0 c1 r o k w ho hk
 
 
 /-! ### The position manager's storage words, and the lock -/
@@ -239,9 +259,10 @@ theorem eqCheck_min_of_lt {x : Nat} (hx : x < 2 ^ 255) :
 /-! ### The words the walk does not fix, from the world -/
 
 /-- **The words of a withdrawal's callback** (`GasCallback.Vals`), read from the world `W`, the
-sender `a`, the token `t` and the amount `x`: the storage words are the position manager's, at
+sender `a`, the token `t`, the amount `x` and the decrease's least principals `min0`, `min1` (as
+the walk carries them to the slippage check): the storage words are the position manager's, at
 the slots its bytecode hashes. -/
-def Lp.vals (W : World) (a : Address) (t : U256) (x : Nat) : Vals :=
+def Lp.valsWith (W : World) (a : Address) (t : U256) (x min0 min1 : Nat) : Vals :=
   let ow := Posm.word W (keccakTwoWords t 0x2)
   let info := Posm.word W (keccakTwoWords t 0x9)
   let pk := keccakTwoWords
@@ -256,7 +277,12 @@ def Lp.vals (W : World) (a : Address) (t : U256) (x : Nat) : Vals :=
     info := info
     k0 := Posm.word W pk
     k1 := Posm.word W (pk + 0x1)
-    k2 := Posm.word W (pk + 0x2) }
+    k2 := Posm.word W (pk + 0x2)
+    m0 := min0.toU256
+    m1 := min1.toU256 }
+
+/-- **The words of a withdrawal's callback with no minima**: `Lp.valsWith` at `0`, `0`. -/
+abbrev Lp.vals (W : World) (a : Address) (t : U256) (x : Nat) : Vals := Lp.valsWith W a t x 0 0
 
 /-- **The call data of `modifyLiquidity` for a withdrawal**, from the position manager's storage
 in `W`, the token `t` and the amount `x` (`GasCallback.modifyCalldata`): the selector; the pool
@@ -266,8 +292,9 @@ liquidity delta `−x`; the token as salt; and empty hook data. It does not depe
 def Lp.modifyCalldata (W : World) (t : U256) (x : Nat) : Bytes :=
   PositionManager.GasCallback.modifyCalldata (Lp.vals W 0 t x)
 
-theorem Lp.modifyCalldata_vals (W : World) (a : Address) (t : U256) (x : Nat) :
-    PositionManager.GasCallback.modifyCalldata (Lp.vals W a t x) = Lp.modifyCalldata W t x := rfl
+theorem Lp.modifyCalldata_vals (W : World) (a : Address) (t : U256) (x : Nat) {min0 min1 : Nat} :
+    PositionManager.GasCallback.modifyCalldata (Lp.valsWith W a t x min0 min1) = Lp.modifyCalldata W t x :=
+  rfl
 
 /-! ### What the walk asks, discharged -/
 
@@ -278,24 +305,27 @@ theorem wordsBytes_length : ∀ ws : List U256, (wordsBytes ws).length = 32 * ws
     rw [List.length_append, U256.length_toBytes, wordsBytes_length ws, List.length_cons]
     omega
 
-theorem Lp.callbackCalldata_length (t : U256) (x : Nat) (c0 c1 r : Address) :
-    (Lp.callbackCalldata t x c0 c1 r).length = 644 := by
-  rw [Lp.callbackCalldata_eq, List.length_append, wordsBytes_length,
-    show (Lp.callbackWords t x c0 c1 r).length = 20 from rfl]
+theorem Lp.callbackCalldataWith_length (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) :
+    (Lp.callbackCalldataWith t x min0 min1 c0 c1 r).length = 644 := by
+  rw [Lp.callbackCalldataWith_eq, List.length_append, wordsBytes_length,
+    show (Lp.callbackWordsWith t x min0 min1 c0 c1 r).length = 20 from rfl]
   rfl
 
-/-- **The `unlockCallback` call data is what the walk reads** (`GasCallback.Req`): a frame of the
-position manager's code under a covered fork, called by the manager with no value, whose call
-data is `unlockCallback(bytes)` on the request's two actions. -/
-theorem Lp.callback_req {ctx : CallContext} (W : World) (a : Address) (t : U256) (x : Nat)
-    (c0 c1 r : Address) (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.callbackCalldata t x c0 c1 r) (hvalue : ctx.value = 0)
-    (hcaller : ctx.caller = manager) : Req ctx (Lp.vals W a t x) := by
+theorem Lp.callbackCalldata_length (t : U256) (x : Nat) (c0 c1 r : Address) :
+    (Lp.callbackCalldata t x c0 c1 r).length = 644 :=
+  Lp.callbackCalldataWith_length t x 0 0 c0 c1 r
+
+/-- **The `unlockCallback` call data with minima is what the walk reads** (`GasCallback.Req`), the
+walk carrying the minima (`Lp.valsWith`): as `Lp.callback_req`. -/
+theorem Lp.callback_reqWith {ctx : CallContext} (W : World) (a : Address) (t : U256)
+    (x min0 min1 : Nat) (c0 c1 r : Address) (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.callbackCalldataWith t x min0 min1 c0 c1 r) (hvalue : ctx.value = 0)
+    (hcaller : ctx.caller = manager) : Req ctx (Lp.valsWith W a t x min0 min1) := by
   have hw : ∀ (o : U256) (k : Nat) (w : U256), o.toNat = 4 + 32 * k →
-      (Lp.callbackWords t x c0 c1 r)[k]? = some w →
+      (Lp.callbackWordsWith t x min0 min1 c0 c1 r)[k]? = some w →
         Bytes.toU256 (ctx.calldata.sliceD o.toNat 32 0) = w := fun o k w ho hk => by
     rw [hcd]
-    exact Lp.callback_word t x c0 c1 r o k w ho hk
+    exact Lp.callback_wordWith t x min0 min1 c0 c1 r o k w ho hk
   refine ⟨hcode, managerForks_walkRules hfork, ?_, hvalue, ?_, ?_, hw 0x4 0 _ (by decide +kernel) rfl,
     hw 0x24 1 _ (by decide +kernel) rfl, hw 0x44 2 _ (by decide +kernel) rfl,
     hw 0x64 3 _ (by decide +kernel) rfl, hw 0x84 4 _ (by decide +kernel) rfl,
@@ -305,22 +335,32 @@ theorem Lp.callback_req {ctx : CallContext} (W : World) (a : Address) (t : U256)
     hw 0x164 11 _ (by decide +kernel) rfl, hw 0x184 12 _ (by decide +kernel) rfl,
     hw 0x1a4 13 _ (by decide +kernel) rfl, hw 0x1c4 14 _ (by decide +kernel) rfl,
     hw 0x1e4 15 _ (by decide +kernel) rfl, hw 0x204 16 _ (by decide +kernel) rfl⟩
-  · rw [hcd, Lp.callbackCalldata_length]
+  · rw [hcd, Lp.callbackCalldataWith_length]
     rfl
   · rw [hcaller]
     decide +kernel
-  · rw [hcd, Lp.callbackCalldata_eq]
-    unfold Lp.callbackWords
+  · rw [hcd, Lp.callbackCalldataWith_eq]
+    unfold Lp.callbackWordsWith
     rw [wordsBytes, ← List.append_assoc,
       sliceD_append_left (A := [0x91, 0xdd, 0x73, 0x46] ++ U256.toBytes 0x20)
         (m := U256.toNat 0x0) (n := 32) (by decide +kernel) 0]
     decide +kernel
 
+/-- **The `unlockCallback` call data is what the walk reads** (`GasCallback.Req`): a frame of the
+position manager's code under a covered fork, called by the manager with no value, whose call
+data is `unlockCallback(bytes)` on the request's two actions. -/
+theorem Lp.callback_req {ctx : CallContext} (W : World) (a : Address) (t : U256) (x : Nat)
+    (c0 c1 r : Address) (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.callbackCalldata t x c0 c1 r) (hvalue : ctx.value = 0)
+    (hcaller : ctx.caller = manager) : Req ctx (Lp.vals W a t x) :=
+  Lp.callback_reqWith W a t x 0 0 c0 c1 r hcode hfork hcd hvalue hcaller
+
 /-- **The callback's world is what the walk reads** (`GasCallback.Reads`): in
 `Lp.callbackWorld W a` the position manager's lock holds the sender `a`, and its storage is
 `W`'s. -/
 theorem Lp.callback_reads {ctx : CallContext} (W : World) (a : Address) (t : U256) (x : Nat)
-    (hrec : ctx.recipient = Posm.addr) : Reads (Lp.callbackWorld W a) ctx (Lp.vals W a t x) := by
+    {min0 min1 : Nat} (hrec : ctx.recipient = Posm.addr) :
+    Reads (Lp.callbackWorld W a) ctx (Lp.valsWith W a t x min0 min1) := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> rw [hrec]
   · show ((TransientStorage.setStorageValue
         (TransientStorage.setStorageValue W.transientStorage Posm.addr lockKey a.toU256) manager
@@ -336,8 +376,8 @@ theorem Lp.liquidity_lt (W : World) (t : U256) : Lp.liquidity W t < 2 ^ 128 := b
 
 /-- **The tests every path makes** (`GasCallback.Facts`): the token has a holder, and the amount
 is below `2^255`. -/
-theorem Lp.callback_facts (W : World) (a : Address) (t : U256) (x : Nat)
-    (hown : Lp.owner W t ≠ 0) (hx : x < 2 ^ 255) : Facts (Lp.vals W a t x) := by
+theorem Lp.callback_facts (W : World) (a : Address) (t : U256) (x : Nat) {min0 min1 : Nat}
+    (hown : Lp.owner W t ≠ 0) (hx : x < 2 ^ 255) : Facts (Lp.valsWith W a t x min0 min1) := by
   refine ⟨?_, sltCheck_zero_of_lt hx, eqCheck_min_of_lt hx⟩
   show U256.eqCheck (U256.and (Posm.word W (keccakTwoWords t 0x2)) addrMask) 0 = 0x0
   rw [and_mask160, ← Lp.owner_eq]
@@ -347,11 +387,11 @@ theorem Lp.callback_facts (W : World) (a : Address) (t : U256) (x : Nat)
 sender is the holder; or it is not and is the approved address; or it is neither and is an
 operator of the holder. These are the three ways the bytecode's check at pc `0x32d6` to `0x4a44`
 succeeds, in the order it tries them. -/
-theorem Lp.callback_case (W : World) (a : Address) (t : U256) (x : Nat)
+theorem Lp.callback_case (W : World) (a : Address) (t : U256) (x : Nat) {min0 min1 : Nat}
     (hside : Lp.ApprovedOrOwner W a t) :
-    PositionManager.GasCallback.IsHolder (Lp.vals W a t x) ∨
-      PositionManager.GasCallback.IsApproved (Lp.vals W a t x) ∨
-      PositionManager.GasCallback.IsOperator (Lp.vals W a t x) := by
+    PositionManager.GasCallback.IsHolder (Lp.valsWith W a t x min0 min1) ∨
+      PositionManager.GasCallback.IsApproved (Lp.valsWith W a t x min0 min1) ∨
+      PositionManager.GasCallback.IsOperator (Lp.valsWith W a t x min0 min1) := by
   obtain ⟨-, -, hcase⟩ := hside
   have hlock : U256.and a.toU256 addrMask = a.toU256 := and_mask160_addr a
   have hown : U256.and (U256.and (Posm.word W (keccakTwoWords t 0x2)) addrMask) addrMask =
@@ -411,9 +451,9 @@ as static as the frame, one level deeper, in the same block, on the call data of
 from the same world; the child's gas is at least `except64th (g − 23971)` and at most `g`; and
 the child enters its code as a fresh frame `cr` with that gas. -/
 theorem Lp.callback_opens_modify {ctx : CallContext} {s : Frame.State} {g : Nat} {W : World}
-    (a : Address) (t : U256) (x : Nat) (c0 c1 r : Address)
+    (a : Address) (t : U256) (x : Nat) (c0 c1 r : Address) {min0 min1 : Nat}
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.callbackCalldata t x c0 c1 r) (hvalue : ctx.value = 0)
+    (hcd : ctx.calldata = Lp.callbackCalldataWith t x min0 min1 c0 c1 r) (hvalue : ctx.value = 0)
     (hdepth : ctx.depthLeft ≠ 0) (hrec : ctx.recipient = Posm.addr)
     (hcaller : ctx.caller = manager) (hside : Lp.ApprovedOrOwner W a t)
     (hpart : x ≤ Lp.liquidity W t) (hmgr : W.state.getCode manager = managerCode)
@@ -438,31 +478,31 @@ theorem Lp.callback_opens_modify {ctx : CallContext} {s : Frame.State} {g : Nat}
         Sh (Lp.callbackWorld W a) cr.state [] Memory.empty child.message.gas 0 ∧
         q.state.memory.size = 992 ∧
         ∃ access, access ≤ 2600 ∧
-          child = modifyChild ctx (Lp.callbackWorld W a) q.state (Lp.vals W a t x)
+          child = modifyChild ctx (Lp.callbackWorld W a) q.state (Lp.valsWith W a t x min0 min1)
             q.state.machine.gasLeft access ∧ pending = ⟨.call 0x240 64, false⟩ := by
   have hx : x < 2 ^ 255 :=
     Nat.lt_of_le_of_lt hpart (Nat.lt_trans (Lp.liquidity_lt W t) (by decide))
-  have R := Lp.callback_req W a t x c0 c1 r hcode hfork hcd hvalue hcaller
-  have Rd := Lp.callback_reads (ctx := ctx) W a t x hrec
-  have F := Lp.callback_facts W a t x hside.1 hx
+  have R := Lp.callback_reqWith W a t x min0 min1 c0 c1 r hcode hfork hcd hvalue hcaller
+  have Rd := Lp.callback_reads (ctx := ctx) W a t x (min0 := min0) (min1 := min1) hrec
+  have F := Lp.callback_facts W a t x (min0 := min0) (min1 := min1) hside.1 hx
   have hnd : getDelegatedCodeAddress
       ((Lp.callbackWorld W a).state.get managerWord.toAddress).code = none := by
     rw [managerWord_toAddress]
     show getDelegatedCodeAddress (W.state.get manager).code = none
     rw [show (W.state.get manager).code = managerCode from hmgr]
     exact managerCode_not_designator
-  refine (to_modify_call_paid R Rd F (Lp.callback_case W a t x hside) hnd hdepth hfresh hg hG).mono ?_
+  refine (to_modify_call_paid R Rd F (Lp.callback_case W a t x (min0 := min0) (min1 := min1) hside) hnd hdepth hfresh hg hG).mono ?_
   rintro q ⟨hpc, hctx, hw, paid, L, acc, hlo, hhi, hgas, hacc, hstep⟩
   subst hgas
-  have hpre : ¬ (modifyChild ctx (Lp.callbackWorld W a) q.state (Lp.vals W a t x)
+  have hpre : ¬ (modifyChild ctx (Lp.callbackWorld W a) q.state (Lp.valsWith W a t x min0 min1)
       q.state.machine.gasLeft acc).message.context.block.rules.isPrecompile manager := by
     show manager ∉ ctx.block.rules.precompiles
     exact (forks_notPrecompile _ hfork).1
   obtain ⟨cr, hent, hpc0, hctx0, hsh0⟩ := enter_call_fresh
-    (f := modifyChild ctx (Lp.callbackWorld W a) q.state (Lp.vals W a t x) q.state.machine.gasLeft
+    (f := modifyChild ctx (Lp.callbackWorld W a) q.state (Lp.valsWith W a t x min0 min1) q.state.machine.gasLeft
       acc) (a := manager)
     rfl rfl (congrArg some managerWord_toAddress) hpre
-  have hcw : (modifyChild ctx (Lp.callbackWorld W a) q.state (Lp.vals W a t x)
+  have hcw : (modifyChild ctx (Lp.callbackWorld W a) q.state (Lp.valsWith W a t x min0 min1)
       q.state.machine.gasLeft acc).checkpoint.world = Lp.callbackWorld W a := hw
   rw [hcw] at hsh0
   refine ⟨hpc, hctx, Nat.sub_le_iff_le_add.mpr hlo, hhi, _, _, cr, hstep,
@@ -478,7 +518,7 @@ theorem Lp.callback_opens_modify {ctx : CallContext} {s : Frame.State} {g : Nat}
 /-- **A withdrawal request reaches the entry of the manager's `modifyLiquidity`, with a bounded
 grant.** A fresh frame (empty stack and memory, `G` gas, world `W`) running the position manager's
 code as the position manager, under a covered fork, not static, with three levels of depth left,
-whose call data is the withdrawal request `Lp.withdrawalUntil w t x r deadline` with its deadline
+whose call data is the withdrawal request `Lp.withdrawalWith w t x deadline min0 min1 r` with its deadline
 not past the block's timestamp (`timestamp ≤ deadline < 2^256`); no request in progress in `W`
 (`Lp.NoRequest`), the manager locked in `W` (`Locked`), each contract's code at its address, the
 request's sender on the token's holder's side in `W` (`Lp.ApprovedOrOwner`) and the amount at most
@@ -502,9 +542,9 @@ The bound withholds one sixty-fourth at each of the three `CALL`s; `4258`, `3690
 each frame's own code (`1658` and `1090`, exact; at most `21371`, its seven storage reads priced
 cold) and its `CALL`'s account access priced cold (`2600`, from above). -/
 theorem Lp.withdrawalUntil_opens_modify {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
-    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat)
+    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat) {min0 min1 : Nat}
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.withdrawalUntil w t x r deadline)
+    (hcd : ctx.calldata = Lp.withdrawalWith w t x deadline min0 min1 r)
     (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
     (hstatic : ctx.isStatic = false)
     (hdepth : 3 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
@@ -673,14 +713,14 @@ theorem Lp.withdrawal_finishesWithCallback {ctx : CallContext} {s : Frame.State}
           change (W.state.get managerWord.toAddress).code = managerCode
           rw [managerWord_toAddress]
           exact hmgr
-        have packet : child.message.context.calldata = Lp.unlockCalldata t x c0 c1 r := by
+        have packet : child.message.context.calldata = Lp.unlockCalldata t x 0 0 c0 c1 r := by
           dsimp only [child, PositionManager.GasToCall.unlockChild, callMessage]
           rw [hcd]
           exact Lp.unlock_calldata w t x r
         have static : child.message.context.isStatic = false := by
           change (false || ctx.isStatic) = false
           simp only [Bool.false_or, hstatic]
-        have managerReq := Lp.unlock_req t x c0 c1 r mgrCode hfork packet rfl static
+        have managerReq := Lp.unlock_req t x 0 0 c0 c1 r mgrCode hfork packet rfl static
         have ordinary : getDelegatedCodeAddress
             (child.checkpoint.world.state.get child.message.context.caller).code = none := by
           change getDelegatedCodeAddress (child.checkpoint.world.state.get ctx.recipient).code = none
@@ -722,7 +762,7 @@ theorem Lp.withdrawal_finishesWithCallback {ctx : CallContext} {s : Frame.State}
                   Lp.callbackCalldata t x c0 c1 r := by
                 dsimp only [actualCallback, PoolManager.GasUnlock.callbackChild, callMessage]
                 rw [packet]
-                exact Lp.callback_calldata t x c0 c1 r
+                exact Lp.callback_calldata t x 0 0 c0 c1 r
               have actualWorld : actualCallback.checkpoint.world = Lp.callbackWorld W ctx.caller := by
                 rw [callbackWorld, saved]
                 unfold PoolManager.GasUnlock.unlockedWorld PositionManager.GasToCall.lockedWorld

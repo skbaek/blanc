@@ -55,6 +55,11 @@ structure Vals where
   k1 : U256
   /-- `poolKeys[poolId]`, third word: `hooks` (`SLOAD` at pc `0x2728`). -/
   k2 : U256
+  /-- The decrease's least principal of currency 0 (call data offset `0x184`): carried on the
+  stack to the slippage check after the removal returns. A withdrawal with no minima has `0`. -/
+  m0 : U256 := 0
+  /-- The decrease's least principal of currency 1 (call data offset `0x1a4`). -/
+  m1 : U256 := 0
 
 /-- The slot of `poolKeys[poolId]`: the record's upper 200 bits, left-aligned, hashed with base
 slot `10` (pc `0x26c9`). -/
@@ -70,7 +75,8 @@ def Vals.opInner (v : Vals) : U256 :=
 
 /-- **What the walk reads of the frame**: the certified code, a covered fork, the manager as
 caller with no value, 644 bytes of call data, and the words of it the path reads (each `w<offset>`
-is the word at that offset); `v.t` is the token and `v.x` the amount of the decrease. -/
+is the word at that offset); `v.t` is the token, `v.x` the amount of the decrease, and `v.m0`,
+`v.m1` its two minima. -/
 structure Req (ctx : CallContext) (v : Vals) : Prop where
   code : ctx.code = code
   fork : WalkRules ctx.block.fork
@@ -90,8 +96,8 @@ structure Req (ctx : CallContext) (v : Vals) : Prop where
   w124 : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0x124) 32 0) = 0xc0
   w144 : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0x144) 32 0) = v.t
   w164 : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0x164) 32 0) = v.x
-  w184 : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0x184) 32 0) = 0x0
-  w1a4 : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0x1a4) 32 0) = 0x0
+  w184 : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0x184) 32 0) = v.m0
+  w1a4 : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0x1a4) 32 0) = v.m1
   w1c4 : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0x1c4) 32 0) = 0xa0
   w1e4 : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0x1e4) 32 0) = 0x0
   w204 : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0x204) 32 0) = 0x60

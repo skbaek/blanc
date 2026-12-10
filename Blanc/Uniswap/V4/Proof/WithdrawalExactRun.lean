@@ -100,7 +100,7 @@ theorem Lp.withdrawalUntil_negative_runExact {ctx : CallContext} {s : Frame.Stat
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world ∧
       (∀ e, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit e)) → e = .ok (.finished [] out)) ∧
-      Lp.RemovalOpensThen W ctx t x (Lp.currency W t 0) (Lp.currency W t 1) recipient
+      Lp.RemovalOpensThen W ctx t x 0 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
         (fun removal _ => Lp.RemovalExact W t x removal) (CallView.tried run) := by
   obtain ⟨out, ⟨run⟩, size, cleared, locked⟩ :=
     Lp.withdrawalUntil_negative_finishesCounted t x recipient deadline hcode hfork hcd hlive hdl
@@ -133,7 +133,7 @@ theorem Lp.withdrawalUntil_negative_runExact {ctx : CallContext} {s : Frame.Stat
       core)
   unfold Lp.NegativeModifyCore at kept
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, tl⟩ := kept
-  obtain ⟨delta, fees, _, receipt, _, _, _, _, _, _, _, _, _, ⟨exactly, tie⟩, _⟩ := tl
+  obtain ⟨delta, fees, _, receipt, _, _, _, _, _, _, _, _, _, ⟨exactly, tie, _⟩, _⟩ := tl
   obtain ⟨_, cred0, cred1, _, running, out', G', meter, sub, trail, entered', ⟨modRun⟩, settled, _⟩ :=
     receipt
   cases entered.symm.trans entered'
@@ -182,7 +182,7 @@ theorem Lp.withdrawalUntil_zero_runExact {ctx : CallContext} {s : Frame.State}
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world ∧
       (∀ e, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit e)) → e = .ok (.finished [] out)) ∧
-      Lp.RemovalOpensThen W ctx t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
+      Lp.RemovalOpensThen W ctx t 0 0 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
         (fun removal _ => Lp.RemovalExact W t 0 removal) (CallView.tried run) := by
   obtain ⟨out, ⟨run⟩, size, cleared, locked⟩ :=
     Lp.withdrawalUntil_zero_finishesCounted t recipient deadline hcode hfork hcd hlive hdl hstatic

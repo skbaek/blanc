@@ -8,3 +8,4 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.withdrawalUntil_negative_fundedExactOfBooks [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.flag_of_hasSubscriber [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.withdrawal_join_of_frame_books [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.lanesMeet_of_principal [propext, Classical.choice, Quot.sound]

@@ -47,7 +47,7 @@ As `Lp.negativeModifyCore_of_books`, with the lock facts and the ghost those of
 `Headline.CoveredAt`. -/
 theorem Lp.negativeModifyCore_of_covered
     {S : List Bytes} {c : Address} {U : Int} {K balance : Nat} {W : World} {a : Address}
-    {t : U256} {x : Nat} {recipient : Address} {site : Frame.Running} {access : Nat}
+    {t : U256} {x min0 min1 : Nat} {recipient : Address} {site : Frame.Running} {access : Nat}
     (hx : 0 < x) (part : x ≤ Lp.liquidity W t)
     (covered : Headline.CoveredAt S c U K W balance) (locked : Locked W)
     (listed : ∀ pre ∈ (Lp.position W t).readPre, pre ∈ S)
@@ -57,14 +57,14 @@ theorem Lp.negativeModifyCore_of_covered
     (tracked1 : deltaPre Posm.addr (Lp.poolKey W t).currency1 ∈ S)
     (apart : Lp.WordsApart W t)
     (sitePacket : site.context.calldata =
-      Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
     let child := modifyChild site.context (Lp.callbackWorld W a) site.state
-      (Lp.vals W a t x) site.state.machine.gasLeft access
+      (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
     child.message.context.caller = Posm.addr →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.NegativeModifyCore W a t x site access fun _ _ _ _ => True := by
+    Lp.NegativeModifyCore W a t x min0 min1 site access fun _ _ _ _ => True := by
   obtain ⟨facts, G, related, -⟩ := covered
   exact Lp.negativeModifyCore_of_books hx part related listed fits facts locked preApart tracked0
     tracked1 apart sitePacket

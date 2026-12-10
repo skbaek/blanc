@@ -74,9 +74,9 @@ theorem Lp.withdrawalUntil_zero_runCalls {ctx : CallContext} {s : Frame.State}
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world ∧
       (∀ e, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit e)) → e = .ok (.finished [] out)) ∧
-      Lp.RemovalOpensThen W ctx t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
+      Lp.RemovalOpensThen W ctx t 0 0 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
         (fun removal _ => Lp.ZeroRemovalReturns W ctx.caller t removal) (CallView.tried run) ∧
-      Lp.WithdrawalCalls W ctx t 0 recipient (CallView.calls (CallView.tried run)) := by
+      Lp.WithdrawalCalls W ctx t 0 0 0 recipient (CallView.calls (CallView.tried run)) := by
   obtain ⟨out, run, size, cleared, locked, unique, opens⟩ :=
     Lp.withdrawalUntil_zero_runReturns t recipient deadline hcode hfork hcd hlive hdl
       hstatic hdepth hrec hlock hlocked hmgr hposm hside quiet flag hfresh hG hgas accounting
@@ -124,9 +124,9 @@ theorem Lp.withdrawalUntil_negative_runCalls {ctx : CallContext} {s : Frame.Stat
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world ∧
       (∀ e, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit e)) → e = .ok (.finished [] out)) ∧
-      Lp.RemovalOpensThen W ctx t x (Lp.currency W t 0) (Lp.currency W t 1) recipient
+      Lp.RemovalOpensThen W ctx t x 0 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
         (fun removal _ => Lp.RemovalReturns W ctx.caller t x removal) (CallView.tried run) ∧
-      Lp.WithdrawalCalls W ctx t x recipient (CallView.calls (CallView.tried run)) := by
+      Lp.WithdrawalCalls W ctx t x 0 0 recipient (CallView.calls (CallView.tried run)) := by
   obtain ⟨out, run, size, cleared, locked, unique, opens⟩ :=
     Lp.withdrawalUntil_negative_runReturns t x recipient deadline hcode hfork hcd hlive hdl
       hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet flag hfresh hG hgas accounting
