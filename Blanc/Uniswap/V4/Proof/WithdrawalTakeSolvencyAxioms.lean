@@ -1,3 +1,4 @@
+import Blanc.Uniswap.V4.Proof.WithdrawalPaymentReceipts
 import Blanc.Uniswap.V4.Proof.WithdrawalRemovalCallback
 import Blanc.Uniswap.V4.Proof.WithdrawalSubscriberSolvency
 import AxiomAudit
@@ -103,4 +104,31 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.negativeRemoval_keeps_tokenState
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.etherToken_finishRemoval
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.paysEther_of_takeTransferCall
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.tokenRole_of_takeTransferCall
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.paysToken_of_secondTake
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.etherTake_committedReceipt
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.tokenTake_committedReceipt
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.paidAsOwedAt_etherToken
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.negativeRemoval_keeps_etherState
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.firstEtherTake_funded
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.negativeRemoval_etherFunds
   [propext, Classical.choice, Quot.sound]

@@ -2704,7 +2704,9 @@ what the nested run tried, or nothing when the callee's code did not run). -/
 def TakeTransferCall (ctx : CallContext) (currency recipient amount : U256) (W : World)
     (made : CallView.Call) (inside : List CallView.Item) : Prop :=
   (∃ nested : Frame, made.message = nested.message ∧ nested.checkpoint.world = W ∧
-    CallItemOf nested made inside) ∧
+    CallItemOf nested made inside ∧
+    made.message.target = some made.message.context.recipient ∧ made.message.transfersValue = true ∧
+    made.message.context.isStatic = false ∧ CallView.succeeded made.result = true) ∧
   made.caller = some ctx ∧ made.message.kind = .call ∧
   made.message.context.caller = ctx.recipient ∧
   if currency = 0 then
@@ -2724,6 +2726,20 @@ structure TakeTransferReturn (child : Frame) (postWorld : World → Prop) where
   trail : Trail
   settled : TakeTransferSettles child (.success output gas meter world sub trail)
   post : postWorld world
+
+/-- The call record and the transfer's settled frame give the same result. -/
+theorem TakeTransferReturn.recorded {child : Frame} {made : CallView.Call} {inside : List CallView.Item}
+    {P : World → Prop} (result : TakeTransferReturn child P) (item : CallItemOf child made inside) :
+    made.result = .ok (.success result.output result.gas result.meter result.world result.sub result.trail) := by
+  rcases item with ⟨_, enterDone, _, _⟩ | ⟨_, running, raw, run, enterRan, _, recorded, _⟩
+  · rcases result.settled with done | ⟨_, _, ran, _⟩
+    · exact Frame.Entry.done.inj (enterDone.symm.trans done)
+    · cases enterDone.symm.trans ran
+  · rcases result.settled with done | ⟨other, _, entered, ⟨actual⟩, settled⟩
+    · cases enterRan.symm.trans done
+    · cases Frame.Entry.run.inj (enterRan.symm.trans entered)
+      cases Frame.Run.exit_unique run actual
+      exact recorded.trans settled
 
 private theorem take_nativeTransferRunKeeps {postWorld : World → Prop} {ctx : CallContext} {s : Frame.State} {W : World}
     {recipient amount : U256} {S : List U256} {m : Memory} {G c spend : Nat}
@@ -2793,7 +2809,11 @@ private theorem take_nativeTransferRunKeeps {postWorld : World → Prop} {ctx : 
     omega
   exact ⟨out, RunKeeps.prefix pre (suffix.mono fun _ hL => CallView.CallsAre.mono
     (.cons (fun made _ h => by
-      refine ⟨⟨child, h.2.1, checkpointWorld, h.2.2⟩, h.1, ?_⟩
+      have ok : CallView.succeeded made.result = true := by rw [result.recorded h.2.2]; rfl
+      refine ⟨⟨child, h.2.1, checkpointWorld, h.2.2, ?_, ?_, ?_, ok⟩, h.1, ?_⟩
+      · rw [h.2.1]; rfl
+      · rw [h.2.1]; rfl
+      · rw [h.2.1]; exact childStatic
       rw [h.2.1]
       exact ⟨rfl, rfl, ite_eq_left rfl ▸ ⟨rfl, rfl, rfl⟩⟩) .nil) hL),
     world.symm ▸ result.post, outGas⟩
@@ -2897,7 +2917,11 @@ private theorem take_erc20TransferRunKeeps {postWorld : World → Prop} {ctx : C
     omega
   exact ⟨out, RunKeeps.prefix pre (suffix.mono fun _ hL => CallView.CallsAre.mono
     (.cons (fun made _ h => by
-      refine ⟨⟨child, h.2.1, checkpointWorld, h.2.2⟩, h.1, ?_⟩
+      have ok : CallView.succeeded made.result = true := by rw [result.recorded h.2.2]; rfl
+      refine ⟨⟨child, h.2.1, checkpointWorld, h.2.2, ?_, ?_, ?_, ok⟩, h.1, ?_⟩
+      · rw [h.2.1]; rfl
+      · rw [h.2.1]; rfl
+      · rw [h.2.1]; exact childStatic
       rw [h.2.1]
       exact ⟨rfl, rfl, ite_eq_right nonzero ▸ ⟨rfl, rfl, rfl⟩⟩) .nil) hL),
     world.symm ▸ result.post, outGas⟩

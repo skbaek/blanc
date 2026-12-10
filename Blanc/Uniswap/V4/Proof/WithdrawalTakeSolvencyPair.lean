@@ -72,15 +72,7 @@ when the child runs code before returning. -/
 theorem Lp.takeReturn_result {child : Frame} {made : CallView.Call} {inside : List CallView.Item}
     {P : World → Prop} (item : CallItemOf child made inside) (result : TakeTransferReturn child P) :
     made.result = .ok (.success result.output result.gas result.meter result.world result.sub result.trail) := by
-  rcases item with ⟨_, enterDone, _, _⟩ | ⟨_, running, raw, run, enterRan, _, recorded, _⟩
-  · rcases result.settled with done | ⟨_, _, ran, _⟩
-    · exact Frame.Entry.done.inj (enterDone.symm.trans done)
-    · cases enterDone.symm.trans ran
-  · rcases result.settled with done | ⟨other, _, entered, ⟨actual⟩, settled⟩
-    · cases enterRan.symm.trans done
-    · cases Frame.Entry.run.inj (enterRan.symm.trans entered)
-      cases Frame.Run.exit_unique run actual
-      exact recorded.trans settled
+  exact result.recorded item
 
 /-- Read the native-payment response at the ETH call the take actually
 reaches. The recipient may itself call the manager during that payment. -/
