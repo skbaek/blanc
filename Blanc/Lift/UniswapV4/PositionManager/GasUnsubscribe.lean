@@ -365,4 +365,270 @@ theorem query_roundTrip {s : Frame.State} {rest : List U256} {G c : Nat}
   exact ⟨done, ⟨.callRan spawning entered childRun restart continuation⟩, atEnd, sameContext,
     charge, m0, bounded, m0Size, m0Word, final.regas (by omega) (by rw [charged]; omega)⟩
 
+/-! ### The memory at the end of the approval check -/
+
+theorem qm3_w40 (m0 : Memory) (v : Vals) : (qm3 m0 v).wordAt (U256.toNat 0x40) = 0xa0 :=
+  (wordAt_mstore_ne _ (U256.toNat 0x40) (U256.toNat 0x20) _ (by decide +kernel)).trans <|
+    (wordAt_mstore_ne _ (U256.toNat 0x40) (U256.toNat 0x0) _ (by decide +kernel)).trans <|
+    wordAt_mstore _ _ _
+
+theorem am5_w40 (m0 : Memory) (v : Vals) : (am5 m0 v).wordAt (U256.toNat 0x40) = 0xa0 :=
+  (wordAt_mstore_ne _ (U256.toNat 0x40) (U256.toNat 0x20) _ (by decide +kernel)).trans <|
+    (wordAt_mstore_ne _ (U256.toNat 0x40) (U256.toNat 0x0) _ (by decide +kernel)).trans <|
+    qm3_w40 m0 v
+
+theorem om11_w40 (m0 : Memory) (v : Vals) : (om11 m0 v).wordAt (U256.toNat 0x40) = 0xa0 :=
+  (wordAt_mstore_ne _ (U256.toNat 0x40) (U256.toNat 0x20) _ (by decide +kernel)).trans <|
+    (wordAt_mstore_ne _ (U256.toNat 0x40) (U256.toNat 0x0) _ (by decide +kernel)).trans <|
+    (wordAt_mstore_ne _ (U256.toNat 0x40) (U256.toNat 0x20) _ (by decide +kernel)).trans <|
+    (wordAt_mstore_ne _ (U256.toNat 0x40) (U256.toNat 0x0) _ (by decide +kernel)).trans <|
+    (wordAt_mstore_ne _ (U256.toNat 0x40) (U256.toNat 0x20) _ (by decide +kernel)).trans <|
+    (wordAt_mstore_ne _ (U256.toNat 0x40) (U256.toNat 0x0) _ (by decide +kernel)).trans <|
+    (wordAt_mstore_ne _ (U256.toNat 0x40) (U256.toNat 0x20) _ (by decide +kernel)).trans <|
+    (wordAt_mstore_ne _ (U256.toNat 0x40) (U256.toNat 0x0) _ (by decide +kernel)).trans <|
+    qm3_w40 m0 v
+
+/-- The approval check, whichever of the three ways the caller is allowed. -/
+theorem approval_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v)
+    (Rd : Reads W ctx v) (F : Facts v) (A : IsHolder v ∨ IsApproved v ∨ IsOperator v)
+    (h0 : m0.size = 192)
+    (h : Sh W s [(U256.and v.cw 0xffffffffffffffffffffffffffffffffffffffff), (U256.and (U256.and v.ow 0xffffffffffffffffffffffffffffffffffffffff) 0xffffffffffffffffffffffffffffffffffffffff), v.t, v.cw,
+      (U256.and v.cw 0xffffffffffffffffffffffffffffffffffffffff), 0x1c6e, v.t, 0xad0b27fb] (qm3 m0 v) G 0)
+    (hg : 6818 ≤ G)
+    (k : ∀ s' m1 G', G ≤ G' → G' ≤ G + 6818 → m1.size = 192 →
+      m1.wordAt (U256.toNat 0x40) = 0xa0 →
+      Sh W s' [0x0, v.t, 0xad0b27fb] m1 G' 6818 → Reach ⟨0x1c70, ctx, s'⟩ P) :
+    Reach ⟨0x32d6, ctx, s⟩ P := by
+  rcases A with B | B | B
+  · exact holder_walk R B h (by omega) fun s' h' =>
+      k s' _ (G + 6752) (by omega) (by omega) (qm3_size m0 v h0) (qm3_w40 m0 v)
+        (h'.regas (by omega) (by omega))
+  · exact approved_walk R Rd B h0 h (by omega) fun s' G' l u h' =>
+      k s' _ (G' + 4542) (by omega) (by omega) (am5_size m0 v h0) (am5_w40 m0 v)
+        (h'.regas (by omega) (by omega))
+  · exact operator_walk R Rd F B h0 h (by omega) fun s' G' l u h' =>
+      k s' _ G' l (by omega) (om11_size m0 v h0) (om11_w40 m0 v) h'
+
+/-! ### Generic steps -/
+
+/-- The gas word compared with the notification's bound `150000` (`0x249f0`). -/
+theorem gas_ltCheck {g : Nat} (hg : 150000 ≤ g) (hw : g < 2 ^ 256) :
+    U256.ltCheck g.toU256 0x249f0 = 0 := by
+  have below : ¬ g < (0x249f0 : U256).toNat := by
+    rw [show (0x249f0 : U256).toNat = 150000 by decide]
+    omega
+  rw [WordBits.ltCheck_eq, U256.toNat_toU256_of_lt hw, ite_eq_right_iff.mpr (fun c => absurd c below)]
+  decide
+
+/-- `EXTCODESIZE` at `pc`, priced cold (`2600`) and refunding the difference when warm. -/
+theorem codeSize_step {pc : Nat} {s : Frame.State} {callee : U256} {S : List U256} {m : Memory}
+    {G c : Nat} (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (hdec : nextAt code pc (.plain .extcodesize) = true)
+    (h : Sh W s (callee :: S) m G c) (gas : c + 2600 ≤ G) (room : S.length < 1024)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2500 →
+      Sh W t ((W.state.get callee.toAddress).code.size.toU256 :: S) m G' (c + 2600) →
+      Reach ⟨pc + 1, ctx, t⟩ P) : Reach ⟨pc, ctx, s⟩ P := by
+  have schedule : ctx.block.rules.gas = pragueGasSchedule := (forks_gas _ fork).1
+  have access : ctx.block.rules.access = .eip2929 := (forks_access _ fork).2
+  have decoded : NextOp.At ctx.code pc (.plain .extcodesize) := dec_plain hc hdec
+  have enough : 2600 ≤ s.machine.gasLeft := by rw [h.gas]; omega
+  have stack := h.stack
+  let stk := (s.world.state.get callee.toAddress).code.size.toU256 :: S
+  have finish : ∀ (t : Frame.State) (charge : Nat), (charge = 100 ∨ charge = 2600) →
+      step ⟨pc, ctx, s⟩ = .ok (.next (pc + 1) t) → t.machine.stack = stk →
+      t.machine.memory = s.machine.memory → t.machine.gasLeft = s.machine.gasLeft - charge →
+      t.world = s.world → Reach ⟨pc, ctx, s⟩ P := by
+    intro t charge price next stk' mem left world
+    have bounds : 100 ≤ charge ∧ charge ≤ 2600 := by rcases price with rfl | rfl <;> omega
+    refine Reach.next next (k t (G + (2600 - charge)) (by omega) (by omega) ⟨?_, ?_, ?_, by omega, ?_⟩)
+    · rw [stk']
+      show (s.world.state.get callee.toAddress).code.size.toU256 :: S = _
+      rw [h.world]
+    · exact mem.trans h.memory
+    · rw [left, h.gas]; omega
+    · exact world.trans h.world
+  by_cases warm : callee.toAddress ∈ s.accessedAddresses
+  · exact finish _ 100 (.inl rfl)
+      (GasCallback.positionCodeSizeWarmStep decoded fork stack room (by omega) warm) rfl rfl rfl rfl
+  · let t := Frame.State.recordAccountRead ctx.block.rules callee.toAddress
+      ((wordPost s stk 2600).addAccessedAddress callee.toAddress)
+    refine finish t 2600 (.inr rfl) ?_ rfl rfl rfl rfl
+    rw [step_of_next (r := ⟨pc, ctx, s⟩) decoded]
+    simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+      ReadRow.step, ReadTarget.pop, Machine.popToAddress, ReadPrice.quote, ReadResult.finish,
+      ReadTarget.readKey, Frame.State.liftRead, Frame.State.readView, NextOp.size, access,
+      warm, schedule, Machine.pop, stack, Frame.State.withMachine, Machine.chargeGas,
+      safeSub, Machine.push, room, Step.ofHalt, Bool.not_true, Bool.false_eq_true,
+      pragueGasSchedule, Nat.add_zero, enough, ↓reduceIte]
+    rfl
+
+/-- A child opened by `step` whose result is a `Frame.Result` (no fault), whichever way it is
+produced (at entry, or by a run of its frame), hands the caller on to its resumption. -/
+theorem reach_spawn {r : Frame.Running} {child : Frame} {pending : Pending} {pc : Nat}
+    {x : Except Fault Frame.Result} {res : Frame.Result} {s' : Frame.State}
+    (hs : step r = .ok (.spawn child pending pc)) (hres : Frame.ChildResult child x)
+    (hx : x = .ok res)
+    (resumed : resumeCaller r.context.block.rules child pending (.ok res) = .ok s')
+    (rest : Reach ⟨pc, r.context, s'⟩ P) : Reach r P := by
+  obtain ⟨e, ⟨p⟩, he⟩ := rest
+  cases hres with
+  | done he' =>
+    subst hx
+    exact ⟨e, ⟨.callDone hs he' resumed p⟩, he⟩
+  | @ran cr he' =>
+    obtain ⟨run⟩ := Frame.Run.nonempty cr
+    exact ⟨e, ⟨.callRan hs he' run (by rw [hx]; exact resumed) p⟩, he⟩
+
+theorem extends_of_inside {m : Memory} {pairs : List (Nat × Nat)}
+    (h : memorySizeAfterAccesses m.size pairs = m.size) : m.extends pairs = m := by
+  obtain ⟨d, n, wf⟩ := m
+  change Memory.mk d (memorySizeAfterAccesses n pairs) _ = Memory.mk d n wf
+  rw [Memory.mk.injEq]
+  exact ⟨rfl, h⟩
+
+/-! ### The two writes -/
+
+/-- The world after the first `SSTORE`: `positionInfo[t]` with its subscriber flag cleared. -/
+def world1 (W : World) (ctx : CallContext) (v : Vals) : World :=
+  sstoreWorld W ctx.recipient (keccakTwoWords v.t 0x9)
+    (U256.and 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00 v.info)
+
+/-- The world after the second `SSTORE`: `_subscriber[t]` with its address cleared. -/
+def world2 (W : World) (ctx : CallContext) (v : Vals) : World :=
+  sstoreWorld (world1 W ctx v) ctx.recipient (keccakTwoWords v.t 0x7)
+    (U256.and 0xffffffffffffffffffffffff0000000000000000000000000000000000000000 v.sw2)
+
+/-- The notification's operands at the `CALL` (pc `0x326a`). -/
+abbrev callStack (v : Vals) : List U256 :=
+  [0x249f0, v.subWord, 0x0, 0xa0, 0x24, 0xa0, 0x0, 0xa0, v.t, v.subWord, 0x20, 0xad0b27fb]
+
+/-- The `Unsubscription` log's operands (pc `0x31f6`). -/
+abbrev logStack (v : Vals) : List U256 :=
+  [0x0, 0x0, 0xa0ebb1de82db929a9153472f37d3a66dbede4436258311ad0f52a35a2c91d150, v.t,
+    v.subWord, 0x20, 0xad0b27fb]
+
+/-! ### From pc `0` to the notification or, without subscriber code, to the log -/
+
+/-- **From pc `0` to the end of the approval check** (pc `0x1c70`): the entry, the lock query,
+the owner read and the approval check. `Gr` is the gas left, at least `G` less the worst-case
+price `13789`. -/
+theorem toApproved {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (F : Facts v)
+    (A : IsHolder v ∨ IsApproved v ∨ IsOperator v) (hcd : ctx.calldata.length = 36)
+    (hsel : SelectorIs ctx.calldata)
+    (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
+    (depth : ctx.depthLeft ≠ 0)
+    (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
+    (h : Sh W s [] Memory.empty G 0) (gas : 20000 ≤ G) (width : G < 2 ^ 256) :
+    Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x1c70 ∧ r.context = ctx ∧ ∃ m1 Gr, m1.size = 192 ∧
+      m1.wordAt (U256.toNat 0x40) = 0xa0 ∧ G ≤ Gr + 13789 ∧ Gr ≤ G ∧
+      Sh W r.state [0x0, v.t, 0xad0b27fb] m1 Gr 0 := by
+  have hc := R.code
+  have fork := R.fork
+  refine entry_walk hc fork hcd hsel h (by omega) fun s1 h1 => ?_
+  refine head_walk R h1 (by omega) fun s2 h2 => ?_
+  have room : ([0x1c60, v.t, 0xad0b27fb] : List U256).length + 10 < 1024 := by
+    simp only [List.length_cons, List.length_nil]; omega
+  refine (query_roundTrip hc fork h2 (by omega) width room installed depth).trans ?_
+  rintro ⟨pc, context, s3⟩ ⟨hpc, hctx, charge, m0, bounded, h0, hret, h3⟩
+  change pc = 0x3019 at hpc
+  change context = ctx at hctx
+  subst pc context
+  rw [lock] at hret
+  refine query_walk R Rd F h0 hret (h3.regas (G' := G - (905 + charge + 913)) (c' := 0) (by omega)
+    (by omega)) (by omega) fun s4 G4 l4 u4 h4 => ?_
+  refine approval_walk R Rd F A h0 (h4.regas (G' := G4 - 2553) (c' := 0) (by omega) (by omega))
+    (by omega) fun s5 m1 G5 l5 u5 size1 free1 h5 => ?_
+  have lo : G ≤ G5 - 6818 + 13789 := by clear * - gas bounded l4 u4 l5 u5; omega
+  have up : G5 - 6818 ≤ G :=
+    Nat.sub_le_iff_le_add.mpr (by clear * - gas bounded l4 u4 l5 u5; omega)
+  exact Reach.here ⟨rfl, rfl, m1, G5 - 6818, size1, free1, lo, up,
+    h5.regas (by omega) (by omega)⟩
+
+/-- **The two writes and the first code read** (pc `0x1c70` to `0x31ce`): the subscriber read,
+`positionInfo[t]`'s flag cleared, `_subscriber[t]`'s address cleared, and the subscriber's code
+size read in the written world `world2`. At most `53469` gas. -/
+theorem toCodeCheck {s : Frame.State} {m1 : Memory} {Gr : Nat} (R : Req ctx v)
+    (Rd : Reads W ctx v) (F : Facts v) (Re : Reads1 (world1 W ctx v) ctx v)
+    (notStatic : ctx.isStatic = false) (size1 : m1.size = 192)
+    (h : Sh W s [0x0, v.t, 0xad0b27fb] m1 Gr 0) (gas : 60000 ≤ Gr) :
+    Reach ⟨0x1c70, ctx, s⟩ fun r => r.pc = 0x31ce ∧ r.context = ctx ∧ ∃ Gq,
+      Gr ≤ Gq + 53469 ∧ Gq ≤ Gr ∧
+      Sh (world2 W ctx v) r.state
+        (((world2 W ctx v).state.get v.subWord.toAddress).code.size.toU256 ::
+          [v.t, v.subWord, 0x20, 0xad0b27fb]) (tm6 m1 v) Gq 0 := by
+  have hc := R.code
+  have fork := R.fork
+  refine clear_walk R Rd F size1 h (by omega) fun s6 G6 l6 u6 h6 => ?_
+  have h6' := h6.regas (G' := G6 - 4463) (c' := 0) (by omega) (by omega)
+  have b6 : Gr ≤ G6 - 4463 + 4463 ∧ G6 - 4463 ≤ Gr :=
+    ⟨by clear * - gas l6 u6; omega, Nat.sub_le_iff_le_add.mpr (by clear * - gas l6 u6; omega)⟩
+  generalize G6 - 4463 = a6 at h6' b6
+  clear l6 u6 h6
+  refine h6'.sstore hc (nextAt_trie (by decide +kernel)) fork notStatic (by omega) 22100 rfl
+    fun s7 G7 l7 u7 h7 => ?_
+  refine unset_walk R Re size1 (h7.regas (G' := G7 - 22100) (c' := 0) (by omega) (by omega))
+    (by omega) fun s8 G8 l8 u8 h8 => ?_
+  have h8' := h8.regas (G' := G8 - 2194) (c' := 0) (by omega) (by omega)
+  have b8 : Gr ≤ G8 - 2194 + 28757 ∧ G8 - 2194 ≤ Gr :=
+    ⟨by clear * - gas b6 l7 u7 l8 u8; omega,
+      Nat.sub_le_iff_le_add.mpr (by clear * - gas b6 l7 u7 l8 u8; omega)⟩
+  generalize G8 - 2194 = a8 at h8' b8
+  clear l7 u7 h7 l8 u8 h8 h6' b6
+  refine h8'.sstore hc (nextAt_trie (by decide +kernel)) fork notStatic (by omega) 22100 rfl
+    fun s9 G9 l9 u9 h9 => ?_
+  refine codecheck_walk R (h9.regas (G' := G9 - 22100) (c' := 0) (by omega) (by omega))
+    (by omega) fun s10 h10 => ?_
+  refine codeSize_step hc fork (nextAt_trie (by decide +kernel)) h10 (by omega)
+    (by simp only [List.length_cons, List.length_nil]; omega) fun s11 G11 l11 u11 h11 => ?_
+  have lo : Gr ≤ G11 - 2612 + 53469 := by clear * - gas b8 l9 u9 l11 u11; omega
+  have up : G11 - 2612 ≤ Gr :=
+    Nat.sub_le_iff_le_add.mpr (by clear * - gas b8 l9 u9 l11 u11; omega)
+  exact Reach.here ⟨rfl, rfl, G11 - 2612, lo, up, h11.regas (by omega) (by omega)⟩
+
+/-- **The code test, the gas test and the notification's operands** (pc `0x31ce` to the `CALL` at
+`0x326a`, or, without code, to the log at `0x31f6`). -/
+theorem toNotify {s : Frame.State} {m1 : Memory} {Gq : Nat} {W2 : World} (R : Req ctx v)
+    (size1 : m1.size = 192) (free1 : m1.wordAt (U256.toNat 0x40) = 0xa0)
+    (h : Sh W2 s ((W2.state.get v.subWord.toAddress).code.size.toU256 ::
+      [v.t, v.subWord, 0x20, 0xad0b27fb]) (tm6 m1 v) Gq 0)
+    (gas : 160000 ≤ Gq) (width : Gq < 2 ^ 256)
+    (kCall : ∀ s' Gr, Gq ≤ Gr + 2766 → Gr ≤ Gq →
+      (W2.state.get v.subWord.toAddress).code.size.toU256 ≠ 0 →
+      Sh W2 s' (callStack v) (tm8 m1 v) Gr 0 → Reach ⟨0x326a, ctx, s'⟩ P)
+    (kNone : ∀ s' Gr, Gq ≤ Gr + 22 → Gr ≤ Gq →
+      (W2.state.get v.subWord.toAddress).code.size.toU256 = 0 →
+      Sh W2 s' (logStack v) (tm6 m1 v) Gr 0 → Reach ⟨0x31f6, ctx, s'⟩ P) :
+    Reach ⟨0x31ce, ctx, s⟩ P := by
+  have hc := R.code
+  have fork := R.fork
+  refine h.push hc (pc := 0x31ce) [0x31, 0xf8] (by decide) (nextAt_trie (by decide +kernel))
+    (by decide) (by omega) (of_decide_eq_true rfl) 0x31f8 3 (by decide +kernel) rfl
+    fun s12 h12 => ?_
+  by_cases present : (W2.state.get v.subWord.toAddress).code.size.toU256 = 0
+  · refine (h12.snd_eq present).jumpi_fall hc (pc := 0x31d1) (jumpAt_trie (by decide +kernel))
+      (by omega) 13 rfl fun s13 h13 => ?_
+    refine noCode_walk R (h13.regas (G' := Gq - 13) (c' := 0) (by omega) (by omega))
+      (by omega) fun s14 h14 => ?_
+    exact kNone s14 (Gq - 13 - 9) (by omega) (Nat.le_trans (Nat.sub_le _ _) (Nat.sub_le _ _))
+      present (h14.regas (by omega) (by omega))
+  · refine h12.jumpi_taken hc (pc := 0x31d1) (jumpAt_trie (by decide +kernel)) present
+      (by decide +kernel) (by omega) 0x31f8 13 (by decide +kernel) rfl fun s13 h13 => ?_
+    refine td0 R (gas_ltCheck (g := Gq - 13 - 3) (by omega) (by omega))
+      (h13.regas (G' := Gq - 13) (c' := 0) (by omega) (by omega)) (by omega) fun s14 h14 => ?_
+    refine codeSize_step hc fork (nextAt_trie (by decide +kernel)) h14 (by omega)
+      (by simp only [List.length_cons, List.length_nil]; omega) fun s15 G15 l15 u15 h15 => ?_
+    refine h15.un hc (op := .iszero) rfl (pc := 0x3224) (nextAt_trie (by decide +kernel)) (by omega)
+      (of_decide_eq_true rfl) 0x0 (ite_eq_right_iff.mpr fun c => absurd c present) (31 + 2600 + 3) rfl fun s16 h16 => ?_
+    refine h16.push hc (pc := 0x3225) [0x02, 0xa6] (by decide) (nextAt_trie (by decide +kernel))
+      (by decide) (by omega) (of_decide_eq_true rfl) 0x2a6 (31 + 2600 + 6) (by decide +kernel) rfl
+      fun s17 h17 => ?_
+    refine h17.jumpi_fall hc (pc := 0x3228) (jumpAt_trie (by decide +kernel)) (by omega)
+      (31 + 2600 + 16) rfl fun s18 h18 => ?_
+    refine notifyArgs_walk R size1 free1 (h18.regas (G' := G15 - (31 + 2600 + 16)) (c' := 0)
+      (by omega) (by omega)) (by omega) fun s19 h19 => ?_
+    have lo : Gq ≤ G15 - (31 + 2600 + 16) - 89 + 2766 := by clear * - gas l15 u15; omega
+    have up : G15 - (31 + 2600 + 16) - 89 ≤ Gq :=
+      Nat.sub_le_iff_le_add.mpr (Nat.sub_le_iff_le_add.mpr (by clear * - gas l15 u15; omega))
+    exact kCall s19 (G15 - (31 + 2600 + 16) - 89) lo up present (h19.regas (by omega) (by omega))
+
 end Blanc.Lift.UniswapV4.PositionManager.GasUnsubscribe

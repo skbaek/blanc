@@ -1963,4 +1963,208 @@ theorem tz0 {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v)
     (of_decide_eq_true rfl) 9 rfl fun s288 h288 => ?_
   exact k _ h288
 
+/-! ### The segments, composed -/
+
+/-- From the dispatcher's hit to the PoolManager query (pc `0x17c` to `0x2ffc`): the length check,
+  the token read, and the query's packet `exttload(slot)` built at `0x80`. -/
+theorem head_walk {s : Frame.State} {G : Nat} (R : Req ctx v)
+    (h : Sh W s [0xad0b27fb]
+      GasEntry.mem0 G 736)
+    (hg : 905 ≤ G)
+    (k : ∀ s', Sh W s' [(G - 905).toU256, managerWord, 0x80, 0x24, 0x80, 0x20, 0x80, 0x1c60, v.t,
+      0xad0b27fb]
+      um2 G 905 → Reach ⟨0x2ffc, ctx, s'⟩ P) :
+    Reach ⟨0x17c, ctx, s⟩ P := by
+  refine hd0 R h (by omega) fun s1 h1 => ?_
+  refine hd1 R h1 (by omega) fun s2 h2 => ?_
+  exact k _ h2
+
+/-- From the query's reply to the owner comparison (pc `0x3019` to `0x32d6`): the reply's length
+  check and decode, the lock test, and the owner read (one `SLOAD`, priced cold). -/
+theorem query_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v) (Rd : Reads W ctx v)
+  (F : Facts v) (h0 : m0.size = 192) (hret : m0.wordAt (U256.toNat 0x80) = v.unl)
+    (h : Sh W s [0x20, 0x20, 0x80, 0x3029, 0x1c60, v.t, 0xad0b27fb]
+      m0 G 0)
+    (hg : 2553 ≤ G)
+    (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Sh W s' [(U256.and v.cw
+      0xffffffffffffffffffffffffffffffffffffffff), (U256.and (U256.and v.ow
+      0xffffffffffffffffffffffffffffffffffffffff) 0xffffffffffffffffffffffffffffffffffffffff), v.t,
+      v.cw, (U256.and v.cw 0xffffffffffffffffffffffffffffffffffffffff), 0x1c6e, v.t, 0xad0b27fb]
+      (qm3 m0 v) G' 2553 → Reach ⟨0x32d6, ctx, s'⟩ P) :
+    Reach ⟨0x3019, ctx, s⟩ P := by
+  refine qr0 R h (by omega) fun s1 h1 => ?_
+  refine qr1 R h0 hret h1 (by omega) fun s2 h2 => ?_
+  refine qr2 R F h2 (by omega) fun s3 h3 => ?_
+  refine qr3 R Rd F h0 h3 (by omega) fun s4 G4 hG4 hG4' h4 => ?_
+  refine qr4 R h4 (by omega) fun s5 h5 => ?_
+  exact k _ _ (by omega) (by omega) h5
+
+/-- The approval check when the caller is the owner (pc `0x32d6` to `0x1c70`). -/
+theorem holder_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v) (B : IsHolder v)
+    (h : Sh W s [(U256.and v.cw 0xffffffffffffffffffffffffffffffffffffffff), (U256.and (U256.and
+      v.ow 0xffffffffffffffffffffffffffffffffffffffff) 0xffffffffffffffffffffffffffffffffffffffff),
+      v.t, v.cw, (U256.and v.cw 0xffffffffffffffffffffffffffffffffffffffff), 0x1c6e, v.t,
+      0xad0b27fb]
+      (qm3 m0 v) G 0)
+    (hg : 66 ≤ G)
+    (k : ∀ s', Sh W s' [0x0, v.t, 0xad0b27fb]
+      (qm3 m0 v) G 66 → Reach ⟨0x1c70, ctx, s'⟩ P) :
+    Reach ⟨0x32d6, ctx, s⟩ P := by
+  refine bh0 R B h (by omega) fun s1 h1 => ?_
+  exact k _ h1
+
+/-- The approval check when the caller is the approved address (pc `0x32d6` to `0x1c70`): one more
+  `SLOAD`, priced cold. -/
+theorem approved_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v) (Rd : Reads W ctx
+  v) (B : IsApproved v) (h0 : m0.size = 192)
+    (h : Sh W s [(U256.and v.cw 0xffffffffffffffffffffffffffffffffffffffff), (U256.and (U256.and
+      v.ow 0xffffffffffffffffffffffffffffffffffffffff) 0xffffffffffffffffffffffffffffffffffffffff),
+      v.t, v.cw, (U256.and v.cw 0xffffffffffffffffffffffffffffffffffffffff), 0x1c6e, v.t,
+      0xad0b27fb]
+      (qm3 m0 v) G 0)
+    (hg : 2276 ≤ G)
+    (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Sh W s' [0x0, v.t, 0xad0b27fb]
+      (am5 m0 v) G' 2276 → Reach ⟨0x1c70, ctx, s'⟩ P) :
+    Reach ⟨0x32d6, ctx, s⟩ P := by
+  refine ba0 R B h0 h (by omega) fun s1 h1 => ?_
+  refine ba1 R Rd B h1 (by omega) fun s2 G2 hG2 hG2' h2 => ?_
+  exact k _ _ (by omega) (by omega) h2
+
+/-- The approval check when the caller is an operator of the owner (pc `0x32d6` to `0x1c70`): three
+  more `SLOAD`s, each priced cold. -/
+theorem operator_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v) (Rd : Reads W ctx
+  v) (F : Facts v) (B : IsOperator v) (h0 : m0.size = 192)
+    (h : Sh W s [(U256.and v.cw 0xffffffffffffffffffffffffffffffffffffffff), (U256.and (U256.and
+      v.ow 0xffffffffffffffffffffffffffffffffffffffff) 0xffffffffffffffffffffffffffffffffffffffff),
+      v.t, v.cw, (U256.and v.cw 0xffffffffffffffffffffffffffffffffffffffff), 0x1c6e, v.t,
+      0xad0b27fb]
+      (qm3 m0 v) G 0)
+    (hg : 6818 ≤ G)
+    (k : ∀ s' G', G ≤ G' → G' ≤ G + 6000 → Sh W s' [0x0, v.t, 0xad0b27fb]
+      (om11 m0 v) G' 6818 → Reach ⟨0x1c70, ctx, s'⟩ P) :
+    Reach ⟨0x32d6, ctx, s⟩ P := by
+  refine bo0 R B h0 h (by omega) fun s1 h1 => ?_
+  refine bo1 R Rd B h1 (by omega) fun s2 G2 hG2 hG2' h2 => ?_
+  refine bo2 R Rd F h0 h2 (by omega) fun s3 G3 hG3 hG3' h3 => ?_
+  refine bo3 R h0 h3 (by omega) fun s4 h4 => ?_
+  refine bo4 R Rd B h0 h4 (by omega) fun s5 G5 hG5 hG5' h5 => ?_
+  exact k _ _ (by omega) (by omega) h5
+
+/-- From the approval check to the first `SSTORE` (pc `0x1c70` to `0x31b6`): the subscriber read
+  and its test, and the record read with its subscriber flag cleared (two `SLOAD`s, each priced
+  cold). -/
+theorem clear_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v) (Rd : Reads W ctx v)
+  (F : Facts v) (h0 : m0.size = 192)
+    (h : Sh W s [0x0, v.t, 0xad0b27fb]
+      m0 G 0)
+    (hg : 4463 ≤ G)
+    (k : ∀ s' G', G ≤ G' → G' ≤ G + 4000 → Sh W s' [(keccakTwoWords v.t 0x9), (U256.and
+      0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00 v.info), v.t, (U256.and
+      (U256.and 0xffffffffffffffffffffffffffffffffffffffff v.sw)
+      0xffffffffffffffffffffffffffffffffffffffff), 0x20, 0xad0b27fb]
+      (tm4 m0 v) G' 4463 → Reach ⟨0x31b6, ctx, s'⟩ P) :
+    Reach ⟨0x1c70, ctx, s⟩ P := by
+  refine ta0 R h0 h (by omega) fun s1 h1 => ?_
+  refine ta1 R Rd F h0 h1 (by omega) fun s2 G2 hG2 hG2' h2 => ?_
+  refine ta2 R Rd h0 h2 (by omega) fun s3 G3 hG3 hG3' h3 => ?_
+  exact k _ _ (by omega) (by omega) h3
+
+/-- From the first `SSTORE` to the second (pc `0x31b7` to `0xc7c`): the subscriber slot read again
+  and its address cleared (one `SLOAD`, priced cold). -/
+theorem unset_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v) (Re : Reads1 W ctx v)
+  (h0 : m0.size = 192)
+    (h : Sh W s [v.t, (U256.and (U256.and 0xffffffffffffffffffffffffffffffffffffffff v.sw)
+      0xffffffffffffffffffffffffffffffffffffffff), 0x20, 0xad0b27fb]
+      (tm4 m0 v) G 0)
+    (hg : 2194 ≤ G)
+    (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Sh W s' [(keccakTwoWords v.t 0x7), (U256.and
+      0xffffffffffffffffffffffff0000000000000000000000000000000000000000 v.sw2), 0x31cb, v.t,
+      (U256.and (U256.and 0xffffffffffffffffffffffffffffffffffffffff v.sw)
+      0xffffffffffffffffffffffffffffffffffffffff), 0x20, 0xad0b27fb]
+      (tm6 m0 v) G' 2194 → Reach ⟨0xc7c, ctx, s'⟩ P) :
+    Reach ⟨0x31b7, ctx, s⟩ P := by
+  refine tb0 R Re h0 h (by omega) fun s1 G1 hG1 hG1' h1 => ?_
+  exact k _ _ (by omega) (by omega) h1
+
+/-- From the second `SSTORE` to the first code-size read (pc `0xc7d` to `0x31cd`). -/
+theorem codecheck_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v)
+    (h : Sh W s [0x31cb, v.t, (U256.and (U256.and 0xffffffffffffffffffffffffffffffffffffffff v.sw)
+      0xffffffffffffffffffffffffffffffffffffffff), 0x20, 0xad0b27fb]
+      (tm6 m0 v) G 0)
+    (hg : 12 ≤ G)
+    (k : ∀ s', Sh W s' [(U256.and (U256.and 0xffffffffffffffffffffffffffffffffffffffff v.sw)
+      0xffffffffffffffffffffffffffffffffffffffff), v.t, (U256.and (U256.and
+      0xffffffffffffffffffffffffffffffffffffffff v.sw) 0xffffffffffffffffffffffffffffffffffffffff),
+      0x20, 0xad0b27fb]
+      (tm6 m0 v) G 12 → Reach ⟨0x31cd, ctx, s'⟩ P) :
+    Reach ⟨0xc7d, ctx, s⟩ P := by
+  refine tc0 R h (by omega) fun s1 h1 => ?_
+  exact k _ h1
+
+/-- From the second code-size read to the `CALL` (pc `0x3229` to `0x326a`): `notifyUnsubscribe(t)`
+  built at `0xa0`. -/
+theorem notifyArgs_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v) (h0 : m0.size =
+  192) (hfp : m0.wordAt (U256.toNat 0x40) = 0xa0)
+    (h : Sh W s [0x249f0, v.t, (U256.and (U256.and 0xffffffffffffffffffffffffffffffffffffffff v.sw)
+      0xffffffffffffffffffffffffffffffffffffffff), 0x20, 0xad0b27fb]
+      (tm6 m0 v) G 0)
+    (hg : 89 ≤ G)
+    (k : ∀ s', Sh W s' [0x249f0, (U256.and (U256.and 0xffffffffffffffffffffffffffffffffffffffff
+      v.sw) 0xffffffffffffffffffffffffffffffffffffffff), 0x0, 0xa0, 0x24, 0xa0, 0x0, 0xa0, v.t,
+      (U256.and (U256.and 0xffffffffffffffffffffffffffffffffffffffff v.sw)
+      0xffffffffffffffffffffffffffffffffffffffff), 0x20, 0xad0b27fb]
+      (tm8 m0 v) G 89 → Reach ⟨0x326a, ctx, s'⟩ P) :
+    Reach ⟨0x3229, ctx, s⟩ P := by
+  refine te0 R h0 hfp h (by omega) fun s1 h1 => ?_
+  refine te1 R h1 (by omega) fun s2 h2 => ?_
+  exact k _ h2
+
+/-- After a successful notification, to the `LOG3` (pc `0x326b` to `0x31f6`): the empty reply
+  decoded. -/
+theorem notifyOk_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v) (h0 : m0.size = 192)
+    (h : Sh W s [0x1, 0xa0, v.t, (U256.and (U256.and 0xffffffffffffffffffffffffffffffffffffffff
+      v.sw) 0xffffffffffffffffffffffffffffffffffffffff), 0x20, 0xad0b27fb]
+      (tm8 m0 v) G 0)
+    (hg : 197 ≤ G)
+    (k : ∀ s', Sh W s' [0x0, 0x0,
+      0xa0ebb1de82db929a9153472f37d3a66dbede4436258311ad0f52a35a2c91d150, v.t, (U256.and (U256.and
+      0xffffffffffffffffffffffffffffffffffffffff v.sw) 0xffffffffffffffffffffffffffffffffffffffff),
+      0x20, 0xad0b27fb]
+      (tm9 m0 v) G 197 → Reach ⟨0x31f6, ctx, s'⟩ P) :
+    Reach ⟨0x326b, ctx, s⟩ P := by
+  refine tf0 R h (by omega) fun s1 h1 => ?_
+  refine tf1 R h0 h1 (by omega) fun s2 h2 => ?_
+  refine tf2 R h2 (by omega) fun s3 h3 => ?_
+  exact k _ h3
+
+/-- After a failed notification, to the `LOG3` (pc `0x326b` to `0x31f6`). -/
+theorem notifyFail_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v)
+    (h : Sh W s [0x0, 0xa0, v.t, (U256.and (U256.and 0xffffffffffffffffffffffffffffffffffffffff
+      v.sw) 0xffffffffffffffffffffffffffffffffffffffff), 0x20, 0xad0b27fb]
+      (tm8 m0 v) G 0)
+    (hg : 36 ≤ G)
+    (k : ∀ s', Sh W s' [0x0, 0x0,
+      0xa0ebb1de82db929a9153472f37d3a66dbede4436258311ad0f52a35a2c91d150, v.t, (U256.and (U256.and
+      0xffffffffffffffffffffffffffffffffffffffff v.sw) 0xffffffffffffffffffffffffffffffffffffffff),
+      0x20, 0xad0b27fb]
+      (tm8 m0 v) G 36 → Reach ⟨0x31f6, ctx, s'⟩ P) :
+    Reach ⟨0x326b, ctx, s⟩ P := by
+  refine tg0 R h (by omega) fun s1 h1 => ?_
+  exact k _ h1
+
+/-- Without code at the subscriber, to the `LOG3` (pc `0x31d2` to `0x31f6`). -/
+theorem noCode_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v)
+    (h : Sh W s [v.t, (U256.and (U256.and 0xffffffffffffffffffffffffffffffffffffffff v.sw)
+      0xffffffffffffffffffffffffffffffffffffffff), 0x20, 0xad0b27fb]
+      (tm6 m0 v) G 0)
+    (hg : 9 ≤ G)
+    (k : ∀ s', Sh W s' [0x0, 0x0,
+      0xa0ebb1de82db929a9153472f37d3a66dbede4436258311ad0f52a35a2c91d150, v.t, (U256.and (U256.and
+      0xffffffffffffffffffffffffffffffffffffffff v.sw) 0xffffffffffffffffffffffffffffffffffffffff),
+      0x20, 0xad0b27fb]
+      (tm6 m0 v) G 9 → Reach ⟨0x31f6, ctx, s'⟩ P) :
+    Reach ⟨0x31d2, ctx, s⟩ P := by
+  refine tz0 R h (by omega) fun s1 h1 => ?_
+  exact k _ h1
+
 end Blanc.Lift.UniswapV4.PositionManager.GasUnsubscribe
