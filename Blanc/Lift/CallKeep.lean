@@ -17,7 +17,7 @@ level, as Chain's call-tracer view lists them (`CallView.tried`):
   ends in `e` and made calls satisfying `Q` (`RunKeeps.calls`).
 * Building it as a walk does, from the end back: a halting step made no call
   (`RunKeeps.halt`); a prefix that makes no call adds none (`RunKeeps.prefix`, `RunKeeps.reach`); a call whose
-  callee's code ran, or completed at once (a precompile, an account with no code), adds itself in
+  child ran, or completed at entry (a value-transfer fault or a precompile), adds itself in
   front, with its caller's context, message, start world, result, what the callee tried and the
   world the caller resumed in (`RunKeeps.ran`, `RunKeeps.done`).
 -/
@@ -150,8 +150,8 @@ theorem RunKeeps.ran {r : Frame.Running} {child : Frame} {pending : Pending} {pc
   exact ⟨.callRan spawn entered c restart t, _, by
     simp only [CallView.tried, CallView.calls], ht⟩
 
-/-- **A call that completed at once** (a precompile, an account with no code, or a call refused
-on entry), followed by the caller's resumed run. -/
+/-- **A call that completed at entry** through a value-transfer fault or a precompile,
+followed by the caller's resumed run. -/
 theorem RunKeeps.done {r : Frame.Running} {child : Frame} {pending : Pending} {pc : Nat}
     {result : Except Fault Frame.Result} {state : Frame.State}
     {e : Except Fault Frame.Exit} {Q : List CallView.Item → Prop}

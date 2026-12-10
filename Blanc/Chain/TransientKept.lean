@@ -38,6 +38,71 @@ theorem NoCodeRunsAs.mono {a : Address} {xs ys : List Item}
     NoCodeRunsAs a xs :=
   fun made inside after mem => quiet made inside after (listed _ mem)
 
+/-- **Each call a frame's code did is a call it tried**, nested calls included: the same call and
+world after it, with what its callee tried inside (`did` lists a failed call's inside as empty,
+`tried` lists what the callee's code tried). -/
+theorem call_did_tried {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r e) :
+    ∀ made inside after, Item.call made inside after ∈ everywhere (did t) →
+      ∃ inside', Item.call made inside' after ∈ everywhere (tried t) := by
+  induction t with
+  | stop r =>
+    intro made inside after seen
+    simp only [did, everywhere, List.not_mem_nil] at seen
+  | halt hs =>
+    intro made inside after seen
+    simp only [did, everywhere, List.mem_cons, List.not_mem_nil, reduceCtorEq, or_false] at seen
+  | @next r pc state e hs rest ih =>
+    intro made inside after seen
+    rw [did] at seen
+    simp only [everywhere, List.mem_cons, reduceCtorEq, false_or] at seen
+    obtain ⟨inside', h⟩ := ih made inside after seen
+    refine ⟨inside', ?_⟩
+    rw [tried]
+    simp only [everywhere, List.mem_cons, reduceCtorEq, false_or]
+    exact h
+  | @callDone r f pending pc result state e hs hen hres rest ih =>
+    intro made inside after seen
+    rw [did] at seen
+    simp only [everywhere, List.mem_cons, List.mem_append, List.not_mem_nil, reduceCtorEq,
+      false_or] at seen
+    rw [tried]
+    simp only [everywhere, List.mem_cons, List.mem_append, List.not_mem_nil, reduceCtorEq,
+      false_or]
+    rcases seen with same | inRest
+    · exact ⟨[], .inl (by rw [Item.call.injEq] at same ⊢; exact ⟨same.1, rfl, same.2.2⟩)⟩
+    · obtain ⟨inside', h⟩ := ih made inside after inRest
+      exact ⟨inside', .inr h⟩
+  | @callRan r f pending pc cr raw state e hs hen child hres rest ihChild ihRest =>
+    intro made inside after seen
+    rw [did] at seen
+    simp only [everywhere, List.mem_cons, List.mem_append, reduceCtorEq, false_or] at seen
+    rw [tried]
+    simp only [everywhere, List.mem_cons, List.mem_append, reduceCtorEq, false_or]
+    rcases seen with same | inChild | inRest
+    · exact ⟨tried child, .inl (by rw [Item.call.injEq] at same ⊢; exact ⟨same.1, rfl, same.2.2⟩)⟩
+    · by_cases kept : succeeded (raw >>= settle f) = true
+      · rw [ite_eq_left kept] at inChild
+        obtain ⟨inside', h⟩ := ihChild made inside after inChild
+        exact ⟨inside', .inr (.inl h)⟩
+      · rw [ite_eq_right kept] at inChild
+        simp only [everywhere, List.not_mem_nil] at inChild
+    · obtain ⟨inside', h⟩ := ihRest made inside after inRest
+      exact ⟨inside', .inr (.inr h)⟩
+  | callDoneEnd hs hen hres =>
+    intro made inside after seen
+    simp only [did, everywhere, List.mem_cons, List.not_mem_nil, reduceCtorEq, or_false] at seen
+  | callRanEnd hs hen child hres =>
+    intro made inside after seen
+    simp only [did, everywhere, List.mem_cons, List.not_mem_nil, reduceCtorEq, or_false] at seen
+
+/-- **No call tried runs code as `a`, so no call kept does**: the premise on what a run tried
+passes to what it did. -/
+theorem NoCodeRunsAs.did_of_tried {a : Address} {r : Frame.Running} {e : Frame.Run.End}
+    {t : Frame.Run r e} (quiet : NoCodeRunsAs a (tried t)) : NoCodeRunsAs a (did t) := by
+  intro made inside after mem
+  obtain ⟨inside', mem'⟩ := call_did_tried t made inside after mem
+  exact quiet made inside' after mem'
+
 /-- The premise on a frame's run passes to what remains of it at each node of its spine. -/
 theorem NoCodeRunsAs.of_spine {a : Address} {r : Frame.Running} {out : Except Fault Frame.Exit}
     (t : Frame.Run r (.exit out)) {n : Frame.Run.Node} (member : n ∈ Frame.Run.spine t)
@@ -193,9 +258,8 @@ theorem call_keeps {a : Address} {child : Frame} {running : Frame.Running} {raw 
   exact kent.trans ((kexit raw rfl (settle_success_rawFinished settled)).trans
     ((settle_world settled).2 a (.inr callee)))
 
-/-- **A call that finishes at entry keeps `a`**: a child whose callee is not `a` (a precompile, or
-an account with no code), on a world where `a` is protected, succeeds on a world that has `a` as
-the child's checkpoint has it. -/
+/-- **A call that succeeds at entry keeps `a`**. If the callee differs from the protected
+account `a`, a successful precompile leaves that account as it was at the child's checkpoint. -/
 theorem callDone_keeps {a : Address} {child : Frame} {out : Bytes} {gas : Nat}
     {meters : StateGasMeter} {w : World} {sub : Substate} {trail : Trail}
     (prot : child.checkpoint.world.state.Protected a)

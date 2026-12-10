@@ -381,8 +381,8 @@ structure Call where
   /-- What was sent: a call or a creation, and the context the callee runs in (sender, recipient,
   value, input, whether static). -/
   message : Message
-  /-- Whether the callee's code ran. A precompile, an account with no code, and a creation with
-  empty code complete at once, and so does a call refused on entry. -/
+  /-- Whether frame entry returned a running frame. A value-transfer fault or a precompile
+  completes at entry. An ordinary call to empty code enters a running frame. -/
   ranCode : Bool
   /-- The world the call starts in: the caller's, with the call's value moved. -/
   start : World

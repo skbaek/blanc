@@ -1,5 +1,5 @@
 import Blanc.Lift.UniswapV4.PositionManager.GasCallbackContinue
-import Blanc.Lift.CallKeepRun
+import Blanc.Uniswap.V4.Proof.WithdrawalTransferItems
 import AxiomAudit
 
 /-!
@@ -9,8 +9,9 @@ Each row fails this file's elaboration unless the named proof reaches exactly `p
 `Classical.choice` and `Quot.sound`, by the pinned Jaune's from-scratch walk (`#expect_axioms`,
 module `AxiomAudit`), as `WithdrawalTransferPostAxioms.lean` does for the transfers' post-worlds.
 A `sorry` anywhere under a proof shows here as `sorryAx`. The rows cover the TAKE_PAIR finish
-chain's call-keeping twins and the unnotified removal callback's (`GasCallbackContinue.lean`),
-the originals reproved as their projections, and `ReachKeeps.settledRan` (`CallKeepRun.lean`).
+chain's call-keeping twins (`GasCallbackContinue.lean`), the site of a run's one call
+(`CallKeepSite.lean`), what a run did against what it tried (`TransientKept.lean`), and the take
+transfers' item form (`WithdrawalTransferItems.lean`).
 -/
 
 #expect_axioms Blanc.Lift.ReachKeeps.settledRan
@@ -48,4 +49,22 @@ the originals reproved as their projections, and `ReachKeeps.settledRan` (`CallK
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_negativeModify_finishCountZero
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_zeroModify_finishCountZero
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.call_did_tried
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.NoCodeRunsAs.did_of_tried
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.CallView.callItem_of_site
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.CallItemOf.noCodeRunsAs
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.TakeItem.nested
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.takeItem_of_transferItem
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.TakeTransfersItems.avoid
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.unnotifiedTakePairTail_of_items
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.notifiedTakePairTail_of_items
   [propext, Classical.choice, Quot.sound]

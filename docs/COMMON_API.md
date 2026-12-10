@@ -2904,6 +2904,9 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   the frame's spine dropped at its index (`spine_drop`, `spine_drop_length`), so spine nodes are
   pairwise distinct (`spine_index_unique`) and a node of a spine node's spine sits at a later index
   of the frame's (`mem_spine_drop`, `spine_mem_drop`); about any contract.
+- If no successful call in a frame's attempted execution runs code as a given account,
+  `NoCodeRunsAs.did_of_tried` gives the same property for the calls the frame kept.
+  [TransientKept.lean](../Blanc/Chain/TransientKept.lean)
 - [`Blanc/Chain/SiteFacts.lean`](../Blanc/Chain/SiteFacts.lean): a call site's visit and its
   child: a visit's point holds the visit's world (`visit_world`), a spawning visit's step spawns
   exactly the spawn's child (`spawnOf_step`), and a spawning step of a frame not running as `a`
@@ -5813,6 +5816,9 @@ every shared module with its own summary and the branches that cite it.
   addresses. `Checks.replayKept` is the builder consumer of these checks.
   Whole-history budgets and joint-run coupling are checked by the builder
   applicability consumer described above; nontrivial activity remains separate.
+- When a frame's trace lists exactly one direct call, `CallView.callItem_of_site` identifies its
+  caller, message and child execution at any spawn site a prefix reaches.
+  [CallKeepSite.lean](../Blanc/Lift/CallKeepSite.lean)
 - To compose original continuing prefixes and actual settled child runs, use
   [`Blanc/ConcreteRunSegments.lean`](../Blanc/ConcreteRunSegments.lean)'s
   `ConcreteRun.KeptSegment start stop`. Its `extend` accepts the actual
