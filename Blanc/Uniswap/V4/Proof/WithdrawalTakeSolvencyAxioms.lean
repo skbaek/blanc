@@ -1,3 +1,4 @@
+import Blanc.Uniswap.V4.Proof.WithdrawalCallbackReceipts
 import Blanc.Uniswap.V4.Proof.WithdrawalUsdcLayout
 import Blanc.Uniswap.V4.Proof.WithdrawalCommittedTakes
 import Blanc.Uniswap.V4.Proof.WithdrawalPaymentReceipts
@@ -154,4 +155,13 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.usdc_negativeRemoval_keeps_tokenState
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.withdrawalCallback_removalAndTakes
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.removalExact_at_reply
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.withdrawalCallback_paidAsOwedAt
   [propext, Classical.choice, Quot.sound]
