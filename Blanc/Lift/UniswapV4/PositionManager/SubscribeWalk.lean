@@ -106,7 +106,7 @@ theorem FmpOk.set {M : Memory} {n : U256} (lo : 0x80 ≤ n.toNat) (hi : n.toNat 
 and reverts unless the new pointer is at least `x` and below `2^64`. -/
 theorem fmpUpdate {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
     {W : World} {x y ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd t_06ae_c118 ek) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd t_06ae_c118 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = x :: y :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid (n : U256), ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
@@ -115,7 +115,7 @@ theorem fmpUpdate {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
   dsimp only [t_06ae_c118] at hs
   step_spine_all
   simp only [List.set] at hst
-  refine cpsStep_branchTo (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branchTo (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   · intro nx fits hs hc hst hm hw
     obtain ⟨high, wraps⟩ := PoolManager.u256_or_eq_zero_iff.mp fits
     have bound := PoolManager.toNat_lt_64_of_gtCheck_max64_eq_zero high
@@ -123,7 +123,7 @@ theorem fmpUpdate {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
     dsimp only [t_06eb_c118] at hs
     show Ahead F (SubWrite F) SubCall nx ek
     step_spine_all
-    refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+    refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
     exact k mid _ same hc hst hm hw above bound
   · intro nx g _ found hs _ _ _ _
@@ -133,17 +133,17 @@ theorem fmpUpdate {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
 /-- The word decoder at `0x2f8d` reads one word of memory or reverts; it keeps memory and world. -/
 theorem decodeWord {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
     {W : World} {a b ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd t_2f8d_c142 ek) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd t_2f8d_c142 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = a :: b :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid (v : U256), ek = some mid → mid.start.context = ctx → mid.start.state.stack = v :: rest →
       mid.start.state.memory.ByteEq M → mid.start.state.world = W → Walk F mid none) : Walk F nd ek := by
   dsimp only [t_2f8d_c142] at hs
   step_spine_all
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   · intro nx _ hs hc hst hm hw
     step_spine_all
-    refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+    refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
     exact k mid _ same hc hst hm hw
   · intro nx _ hs _ _ _ _
@@ -161,7 +161,7 @@ theorem wordMask (x : U256) :
 /-- The owner read at `0x2648` hashes `(token, 2)`, loads the owner and reverts if it is zero. -/
 theorem ownerRead {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
     {W : World} {tok ret : U256} {rest : List U256} (fmp : FmpOk M)
-    (hs : SFunc.RunSpine cert nd t_2648_c137 ek) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd t_2648_c137 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = tok :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = ctx →
@@ -180,17 +180,17 @@ theorem ownerRead {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
   intro nx ek' hs hc hst hm hw cont
   dsimp only [t_25e3_c209] at hs
   step_spine_all
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   · intro nx _ hs hc hst hm hw
     show Ahead F (SubWrite F) SubCall nx ek'
     dsimp only [t_25e9_c209] at hs
-    refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+    refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
     have hs := cont mid same
     show Ahead F (SubWrite F) SubCall mid ek
     dsimp only [t_02b5_c137] at hs
     step_spine_all
-    refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+    refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
     rw [show (Bytes.toU256 []).toNat = 0 from rfl, show (Bytes.toU256 [32]).toNat = 32 from rfl] at hm
     exact k mid _ same hc hst hm (fmp.scratch _ _) hw seen
@@ -202,7 +202,7 @@ theorem ownerRead {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
 check passes, with the words it read hashed. -/
 theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
     {W : World} {tok ret : U256} {rest : List U256} (fmp : FmpOk M)
-    (hs : SFunc.RunSpine cert nd t_32b6_c167 ek) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_32b6_c167 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = F.start.context.caller.toU256 :: tok :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
     (k : ∀ mid (v : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
@@ -220,17 +220,17 @@ theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
   step_spine_all
   rw [callerMask, callerMask] at hst
   simp only [List.set] at hst
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   · intro nx owns hs hc hst hm hw
     show Ahead F (SubWrite F) SubCall nx ek
     dsimp only [t_32de_c33] at hs
     step_spine_all
-    refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+    refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
     · intro nx _ hs hc hst hm hw
       show Ahead F (SubWrite F) SubCall nx ek
       dsimp only [t_32e6_c33] at hs
       step_spine_all
-      refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+      refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
       intro mid same hc hst hm hw
       refine k mid _ M1 same hc hst hm fmp1 hw (fun pass => ⟨seen2, Or.inl ?_⟩)
       have h := U256.eqCheck_ne_zero_iff.mp pass
@@ -248,18 +248,18 @@ theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
     step_spine_all
     rw [wordMask] at hst
     simp only [List.set] at hst
-    refine cpsStep_jump (show cert.prog[33]? = some t_32de_c33 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[33]? = some t_32de_c33 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     show Ahead F (SubWrite F) SubCall nx ek
     dsimp only [t_32de_c33] at hs
     step_spine_all
     rw [show (Bytes.toU256 []).toNat = 0 from rfl, show (Bytes.toU256 [32]).toNat = 32 from rfl] at hm
-    refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+    refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
     · intro nx _ hs hc hst hm hw
       show Ahead F (SubWrite F) SubCall nx ek
       dsimp only [t_32e6_c33] at hs
       step_spine_all
-      refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+      refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
       intro mid same hc hst hm hw
       refine k mid _ _ same hc hst hm (fmp1.scratch _ _) hw (fun pass => ⟨seen2, Or.inr (Or.inl ⟨seen4, ?_⟩)⟩)
       have h := congrArg U256.toAddress (U256.eqCheck_ne_zero_iff.mp pass)
@@ -287,12 +287,12 @@ theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
       show Ahead F (SubWrite F) SubCall nx ek
       step_spine_all
       simp only [callerMask, stackAddressMask, toAddress_toU256, List.set] at seen5 seenC hst hm
-      refine cpsStep_jump (show cert.prog[138]? = some t_3325_c138 from rfl) hs hc hst hm hw ?_
+      refine cpsPre_jump (show cert.prog[138]? = some t_3325_c138 from rfl) hs hc hst hm hw ?_
       intro nx hs hc hst hm hw
       show Ahead F (SubWrite F) SubCall nx ek
       dsimp only [t_3325_c138] at hs
       step_spine_all
-      refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+      refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
       intro mid same hc hst hm hw
       rw [show (Bytes.toU256 []).toNat = 0 from rfl, show (Bytes.toU256 [32]).toNat = 32 from rfl] at hm
       refine k mid _ _ same hc hst hm ((((fmp2.scratch _ _).scratch _ _))) hw
@@ -390,7 +390,7 @@ and the subscriber word as `SubWrite` says, and its one call is `notifyUnsubscri
 theorem unsubscribeBody {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
     {W : World} {tok ret : U256} {rest : List U256}
     (hn : F.start.context.block.rules.stateGas = none) (fmp : FmpOk M) (guard : GuardRead F W tok)
-    (hs : SFunc.RunSpine cert nd t_315e_c189 ek) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_315e_c189 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = tok :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
     (k : ∀ mid, ek = some mid → Walk F mid none) : Walk F nd ek := by
@@ -405,14 +405,14 @@ theorem unsubscribeBody {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : 
   show Ahead F (SubWrite F) SubCall nx ek'
   dsimp only [t_0b3b_c122] at hs
   step_spine_all
-  refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
   show Ahead F (SubWrite F) SubCall mid ek
   dsimp only [t_317b_c189] at hs
   step_spine_all
   simp only [List.set] at hst
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   · intro nx _ hs hc hst hm hw
     show Ahead F (SubWrite F) SubCall nx ek
     dsimp only [t_3184_c189] at hs
@@ -458,17 +458,17 @@ theorem unsubscribeBody {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : 
     have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
     have hw : nx.start.state.world = nx.start.state.world := rfl
     show Ahead F (SubWrite F) SubCall nx ek'
-    refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+    refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
     have hs := cont mid same
     show Ahead F (SubWrite F) SubCall mid ek
     dsimp only [t_31cb_c189] at hs
     step_spine_all
-    apply cpsStep_extcodesize hs hc hst hm hw
+    apply cpsPre_extcodesize hs hc hst hm hw
     intro nx _ hs hc hst hm hw
     show Ahead F (SubWrite F) SubCall nx ek
     step_spine_all
-    refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+    refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
     · intro nx _ hs _ _ _ _
       show Ahead F (SubWrite F) SubCall nx ek
       exact hs.ahead_of_quiet quiet_checked (by decide +kernel) k
@@ -476,11 +476,11 @@ theorem unsubscribeBody {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : 
     show Ahead F (SubWrite F) SubCall nx ek
     dsimp only [t_31f8_c189] at hs
     step_spine_all
-    apply cpsStep_gas hs hc hst hm hw
+    apply cpsPre_gas hs hc hst hm hw
     intro nx _ hs hc hst hm hw
     show Ahead F (SubWrite F) SubCall nx ek
     step_spine_all
-    refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+    refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
     swap
     · intro nx _ hs _ _ _ _
       show Ahead F (SubWrite F) SubCall nx ek
@@ -489,11 +489,11 @@ theorem unsubscribeBody {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : 
     show Ahead F (SubWrite F) SubCall nx ek
     dsimp only [t_3222_c189] at hs
     step_spine_all
-    apply cpsStep_extcodesize hs hc hst hm hw
+    apply cpsPre_extcodesize hs hc hst hm hw
     intro nx _ hs hc hst hm hw
     show Ahead F (SubWrite F) SubCall nx ek
     step_spine_all
-    refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+    refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
     swap
     · intro nx _ hs _ _ _ _
       show Ahead F (SubWrite F) SubCall nx ek
@@ -505,7 +505,7 @@ theorem unsubscribeBody {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : 
     obtain ⟨M2, hm, fmp2⟩ : ∃ M2, nx.start.state.memory.ByteEq M2 ∧ FmpOk M2 :=
       ⟨_, hm, ((fmp.scratch _ _).scratch _ _).scratch _ _⟩
     step_spine_all
-    refine cpsStep_jump (show cert.prog[245]? = some t_3267_c245 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[245]? = some t_3267_c245 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     show Ahead F (SubWrite F) SubCall nx ek
     dsimp only [t_3267_c245] at hs
@@ -531,7 +531,7 @@ theorem unsubscribeBody {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : 
 
 theorem queryWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
     {W : World} {mgr ret : U256} {rest : List U256} (hn : ctx.block.rules.stateGas = none)
-    (hs : SFunc.RunSpine cert nd t_2f9c_c163 ek) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd t_2f9c_c163 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = mgr :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W) (fmp : FmpOk M)
     (k : ∀ mid (v : U256) (M' : Memory), ek = some mid → mid.start.context = ctx →
@@ -540,7 +540,7 @@ theorem queryWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
   dsimp only [t_2f9c_c163] at hs
   step_spine_all
   simp only [List.set] at hst
-  apply cpsStep_gas hs hc hst hm hw
+  apply cpsPre_gas hs hc hst hm hw
   intro nx g hs hc hst hm hw
   rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
   have lo := fmp.1
@@ -566,31 +566,31 @@ theorem queryWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
     show Ahead F (SubWrite F) SubCall nx ek
     step_spine_all
     simp only [List.set] at hst
-    refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+    refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
     · intro nx _ hs hc hst hm hw
       show Ahead F (SubWrite F) SubCall nx ek
       dsimp only [t_3004_c163] at hs
       step_spine_all
       simp only [List.set] at hst
-      refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+      refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
       · intro nx _ hs hc hst hm hw
         show Ahead F (SubWrite F) SubCall nx ek
         dsimp only [t_300a_c30] at hs
         step_spine_all
         simp only [List.set] at hst
-        refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+        refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
         intro mid same hc hst hm _
         exact k mid _ _ same hc hst hm f3.1
       · intro nx _ hs hc hst hm hw
         show Ahead F (SubWrite F) SubCall nx ek
         dsimp only [t_3010_c163] at hs
         step_spine_all
-        apply cpsStep_returndatasize hs hc hst hm hw
+        apply cpsPre_returndatasize hs hc hst hm hw
         intro nx r hs hc hst hm hw
         show Ahead F (SubWrite F) SubCall nx ek
         step_spine_all
         simp only [List.set] at hst
-        refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+        refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
         · intro nx _ hs hc hst hm hw
           show Ahead F (SubWrite F) SubCall nx ek
           dsimp only [t_3020_c163] at hs
@@ -611,20 +611,20 @@ theorem queryWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
           show Ahead F (SubWrite F) SubCall mid ek
           dsimp only [t_3029_c163] at hs
           step_spine_all
-          refine cpsStep_jump (show cert.prog[30]? = some t_300a_c30 from rfl) hs hc hst hm hw ?_
+          refine cpsPre_jump (show cert.prog[30]? = some t_300a_c30 from rfl) hs hc hst hm hw ?_
           intro nx hs hc hst hm hw
           show Ahead F (SubWrite F) SubCall nx ek
           dsimp only [t_300a_c30] at hs
           step_spine_all
           simp only [List.set] at hst
-          refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+          refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
           intro mid same hc hst hm _
           exact k mid _ _ same hc hst hm (FmpOk.set (le_trans lo above) bound)
         · intro nx _ hs hc hst hm hw
           show Ahead F (SubWrite F) SubCall nx ek
           dsimp only [t_2f86_c163] at hs
           step_spine_all
-          apply cpsStep_returndatasize hs hc hst hm hw
+          apply cpsPre_returndatasize hs hc hst hm hw
           intro nx r hs hc hst hm hw
           show Ahead F (SubWrite F) SubCall nx ek
           step_spine_all
@@ -640,7 +640,7 @@ theorem queryWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
           show Ahead F (SubWrite F) SubCall mid ek'
           dsimp only [t_2f7a_c143] at hs
           step_spine_all
-          refine cpsStep_jump (show cert.prog[142]? = some t_2f8d_c142 from rfl) hs hc hst hm hw ?_
+          refine cpsPre_jump (show cert.prog[142]? = some t_2f8d_c142 from rfl) hs hc hst hm hw ?_
           intro nx hs hc hst hm hw
           refine decodeWord hs hc hst hm hw ?_
           intro mid v same hc hst hm hw
@@ -648,13 +648,13 @@ theorem queryWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
           show Ahead F (SubWrite F) SubCall mid ek
           dsimp only [t_3029_c163] at hs
           step_spine_all
-          refine cpsStep_jump (show cert.prog[30]? = some t_300a_c30 from rfl) hs hc hst hm hw ?_
+          refine cpsPre_jump (show cert.prog[30]? = some t_300a_c30 from rfl) hs hc hst hm hw ?_
           intro nx hs hc hst hm hw
           show Ahead F (SubWrite F) SubCall nx ek
           dsimp only [t_300a_c30] at hs
           step_spine_all
           simp only [List.set] at hst
-          refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+          refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
           intro mid same hc hst hm _
           exact k mid _ _ same hc hst hm (FmpOk.set (le_trans lo above) bound)
     · intro nx _ hs _ _ _ _
@@ -665,12 +665,12 @@ its calls are `exttload` or `notifyUnsubscribe`. -/
 theorem unsubscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
     {W : World} {st : List U256}
     (hn : F.start.context.block.rules.stateGas = none) (fmp : FmpOk M)
-    (hs : SFunc.RunSpine cert nd t_1c28_c103 ek) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_1c28_c103 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = st) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W) : Walk F nd ek := by
   dsimp only [t_1c28_c103] at hs
   repeat step_spine_input
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     show Ahead F (SubWrite F) SubCall nx ek
@@ -688,7 +688,7 @@ theorem unsubscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M :
   dsimp only [t_1c60_c103] at hs
   show Ahead F (SubWrite F) SubCall mid ek
   step_spine_all
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     show Ahead F (SubWrite F) SubCall nx ek
@@ -705,7 +705,7 @@ theorem unsubscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M :
   show Ahead F (SubWrite F) SubCall mid ek
   dsimp only [t_1c6e_c103] at hs
   step_spine_all
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     show Ahead F (SubWrite F) SubCall nx ek
@@ -726,12 +726,12 @@ stores and its calls are `exttload` or `notifySubscribe`. -/
 theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
     {W : World} {st : List U256}
     (hn : F.start.context.block.rules.stateGas = none) (fmp : FmpOk M)
-    (hs : SFunc.RunSpine cert nd t_0e72_c84 ek) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_0e72_c84 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = st) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W) : Walk F nd ek := by
   dsimp only [t_0e72_c84] at hs
   repeat step_spine_input
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     show Ahead F (SubWrite F) SubCall nx ek
@@ -745,7 +745,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   show Ahead F (SubWrite F) SubCall nx ek'
   dsimp only [t_0295_c155] at hs
   step_spine_all
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     show Ahead F (SubWrite F) SubCall nx ek'
@@ -753,7 +753,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   intro nx _ hs hc hst hm hw
   show Ahead F (SubWrite F) SubCall nx ek'
   dsimp only [t_02a5_c155] at hs
-  refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
   show Ahead F (SubWrite F) SubCall mid ek
@@ -763,7 +763,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   generalize Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [36]).toNat 32 0) = sub at hst
   generalize Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [68]).toNat 32 0) = off at hst
   clear * - hs hc hst hm hw hn fmp
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     show Ahead F (SubWrite F) SubCall nx ek
@@ -780,7 +780,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   repeat step_spine_input
   clear * - hs hc hst hm hw hn fmp cont
   simp only [List.set] at hst
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     show Ahead F (SubWrite F) SubCall nx ek'
@@ -790,7 +790,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   dsimp only [t_02c4_c157] at hs
   repeat step_spine_input
   generalize Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [4] + off).toNat 32 0) = len at hst
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     show Ahead F (SubWrite F) SubCall nx ek'
@@ -800,7 +800,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   show Ahead F (SubWrite F) SubCall nx ek'
   dsimp only [t_02d6_c157] at hs
   repeat step_spine_input
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     show Ahead F (SubWrite F) SubCall nx ek'
@@ -808,7 +808,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   intro nx _ hs hc hst hm hw
   show Ahead F (SubWrite F) SubCall nx ek'
   dsimp only [t_02e4_c157] at hs
-  refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
   show Ahead F (SubWrite F) SubCall mid ek
@@ -825,7 +825,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   dsimp only [t_0ed9_c84] at hs
   show Ahead F (SubWrite F) SubCall mid ek
   step_spine_all
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     show Ahead F (SubWrite F) SubCall nx ek
@@ -842,7 +842,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   show Ahead F (SubWrite F) SubCall mid ek
   dsimp only [t_0ee7_c84] at hs
   step_spine_all
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     show Ahead F (SubWrite F) SubCall nx ek
@@ -863,13 +863,13 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   show Ahead F (SubWrite F) SubCall nx ek'
   dsimp only [t_0b3b_c122] at hs
   step_spine_all
-  refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
   show Ahead F (SubWrite F) SubCall mid ek
   dsimp only [t_0f09_c84] at hs
   step_spine_all
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     show Ahead F (SubWrite F) SubCall nx ek
@@ -923,7 +923,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   have hw : nx.start.state.world = nx.start.state.world := rfl
   show Ahead F (SubWrite F) SubCall nx ek'
-  refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
   show Ahead F (SubWrite F) SubCall mid ek
@@ -995,7 +995,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   have hH32 : (H + Bytes.toU256 [32]).toNat = P.toNat + 132 := by
     rw [toNat_add_small (by rw [hH, show (Bytes.toU256 [32]).toNat = 32 from rfl]; omega), hH]
     rfl
-  refine cpsStep_calldatacopy (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  refine cpsPre_calldatacopy (R := fun n e => Walk F n e) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   rw [hH32] at hm
   obtain ⟨M8, hm, inv⟩ := keepAbove hm (by omega) inv
@@ -1036,13 +1036,13 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
     omega
   generalize ((len + Bytes.toU256 [31]).and _) + H + Bytes.toU256 [32] = E at hst hE
   clear hH
-  refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont2 mid same
   show Ahead F (SubWrite F) SubCall mid ek'
   dsimp only [t_0339_c2] at hs
   iterate 2 step_spine
-  refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
   show Ahead F (SubWrite F) SubCall mid ek
@@ -1080,11 +1080,11 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   show Ahead F (SubWrite F) SubCall nx ek'
   dsimp only [t_334b_c170] at hs
   step_spine_all
-  apply cpsStep_extcodesize hs hc hst hm hw
+  apply cpsPre_extcodesize hs hc hst hm hw
   intro nx _ hs hc hst hm hw
   show Ahead F (SubWrite F) SubCall nx ek'
   step_spine_all
-  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     show Ahead F (SubWrite F) SubCall nx ek'
@@ -1096,7 +1096,7 @@ theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : M
   clear * - hs hc hst hm hw hn lo hi inv hE hx hlen cont
   simp only [List.set] at hst
   rw [hlen] at hst
-  apply cpsStep_gas hs hc hst hm hw
+  apply cpsPre_gas hs hc hst hm hw
   intro nx _ hs hc hst hm hw
   show Ahead F (SubWrite F) SubCall nx ek'
   have p32 : (P + Bytes.toU256 [32]).toNat = P.toNat + 32 :=
