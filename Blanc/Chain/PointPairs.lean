@@ -721,7 +721,7 @@ theorem segOK_top (b : Nat) (run : TopLevel.Result) : SegOK (topPoints b run) :=
   | frame f _ top =>
     unfold topPoints
     refine segOK_append (A := [_]) (segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩) ?_
-    cases top.root with
+    cases f.topLevelExecution? with
     | some r => exact segOK_root b _
     | none => exact segOK_single ⟨rfl, rfl, rfl, rfl, rfl⟩
 

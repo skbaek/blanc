@@ -242,7 +242,7 @@ theorem eir_topPoints (b : Nat) (run : TopLevel.Result) : ExitsInRoots (topPoint
   | frame f refund top =>
     unfold topPoints
     refine eir_cons_none rfl ?_
-    cases top.root with
+    cases f.topLevelExecution? with
     | some r => exact eir_rootPoints b _
     | none => exact eir_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
 

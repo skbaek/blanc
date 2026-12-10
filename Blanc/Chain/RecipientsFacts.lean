@@ -1182,19 +1182,9 @@ theorem run_root_recipientOK {input : TopLevel.Input} {run : TopLevel.Result} {r
     | ok top =>
       rw [htop] at accepted
       cases accepted
-      have hroot := Frame.runTop_root htop
-      cases hr : top.root with
-      | none => simp only [TopLevel.Result.execution?, hr, Option.map_none, reduceCtorEq] at entry
-      | some running =>
-        simp only [TopLevel.Result.execution?, hr, Option.map_some, Option.some.injEq] at entry
-        subst entry
-        rw [hr] at hroot
-        cases he : enterWith ⟨message, checkpoint⟩ (Frame.mk message checkpoint).checkpoint with
-        | done => rw [he] at hroot; cases hroot
-        | run r =>
-          rw [he] at hroot
-          cases hroot
-          exact enterWith_recipientOK hok he
+      have entered : Frame.topLevelExecution? ⟨message, checkpoint⟩ = some root := entry
+      obtain ⟨running, he, rfl⟩ := Frame.topLevelExecution?_eq_some entered
+      exact enterWith_recipientOK hok he
 
 theorem systemInput_codeOK (block : BlockContext) (state : State) (recipient : Address) (data : Bytes) :
     InputCodeOK (TopLevel.systemInput block state recipient (state.getCode recipient) data) := by
@@ -1325,10 +1315,8 @@ theorem vo_topPoints (b : Nat) {run : TopLevel.Result}
     unfold topPoints
     dsimp only
     refine vo_cons_none rfl ?_
-    cases hr : top.root with
-    | some r =>
-      refine vo_rootPoints b (h _ ?_)
-      simp only [TopLevel.Result.execution?, hr, Option.map_some]
+    cases hr : f.topLevelExecution? with
+    | some r => exact vo_rootPoints b (h _ hr)
     | none => exact vo_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
 
 theorem vo_txPoints (b : Nat) {run : Transaction.Result}
