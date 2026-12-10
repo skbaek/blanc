@@ -1001,6 +1001,7 @@ SHARED += [
     "Chain.FrameFacts",
     "Chain.FrameWindowFacts",
     "Chain.HashPremise",
+    "Chain.HashPremiseFacts",
     "Chain.PremiseAlong",
     "Chain.History",
     "Chain.CodeHistoryDeletion",

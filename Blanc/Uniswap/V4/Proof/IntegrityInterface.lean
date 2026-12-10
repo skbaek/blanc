@@ -1,3 +1,5 @@
+import Blanc.Chain.HashPremiseFacts
+import Blanc.Chain.SpineBridgeFacts
 import Blanc.Uniswap.V4.Headline.Conduct
 import Blanc.Uniswap.V4.Proof.Interface
 import Blanc.Lift.Sound
@@ -130,6 +132,52 @@ the operator word of its owner for account `a`, and the lock's constant. It is t
 with what a frame hashed. -/
 def watchedPre (ref : World) (t : U256) (a : Address) : List Bytes :=
   Posm.listedPre ref t a ++ [asciiBytes "LockedBy"]
+
+/-- A frame's own hash inputs appear in the call view whenever that view contains its
+spine steps. The account is the one whose code executes those steps. -/
+theorem ownHashes_mem_hashedBy {F : Frame.Run.Node} {acct : Address} {items : List Item}
+    (runs : RunsAs acct F.start.context = true)
+    (seen : ∀ n ∈ Frame.Run.spine F.run, Item.step n.start ∈ everywhere items) :
+    ∀ x ∈ ownHashes F, x ∈ hashedBy acct items := by
+  intro x member
+  obtain ⟨n, inSpine, hashed⟩ := List.mem_filterMap.mp member
+  apply List.mem_filterMap.mpr
+  refine ⟨Item.step n.start, seen n inSpine, ?_⟩
+  have atStep : RunsAs acct n.start.context = true := by
+    rw [spine_context F.run n inSpine]
+    exact runs
+  change (if RunsAs acct n.start.context = true then hashInput? n.start else none) = some x
+  rw [ite_eq_left atStep]
+  exact hashed
+
+/-- Specialize the withdrawal's position-manager hash premise to one frame's own
+hashes and the words watched for this position and observer. -/
+theorem preApart_of_posmSlotsApart {hist : History} {ref : World} {t : U256} {a : Address}
+    {run : List Item} {F : Frame.Run.Node} (apart : PosmSlotsApart hist ref t a run)
+    (included : ∀ x ∈ ownHashes F, x ∈
+      (hist.runs.flatMap fun r => hashedBy Posm.addr (blockDid r)) ++ hashedBy Posm.addr run) :
+    PosmPreApart (ownHashes F ++ watchedPre ref t a) := by
+  apply hashSlotsApart_of_spacing apart.1 apart.2
+  intro x member
+  rcases List.mem_append.mp member with own | watched
+  · exact List.mem_append_left _ (included x own)
+  · exact List.mem_append_right _ watched
+
+/-- A position-manager frame observed either in a completed block or in the specified
+call view inherits slot separation for its own hashes and the observer's words. -/
+theorem PosmFrame.preApart_of_seen {hist : History} {ref : World} {t : U256} {a : Address}
+    {run : List Item} {F : Frame.Run.Node} (frame : PosmFrame F)
+    (apart : PosmSlotsApart hist ref t a run)
+    (seen : (∃ r ∈ hist.runs, ∀ n ∈ Frame.Run.spine F.run,
+        Item.step n.start ∈ everywhere (blockDid r)) ∨
+      (∀ n ∈ Frame.Run.spine F.run, Item.step n.start ∈ everywhere run)) :
+    PosmPreApart (ownHashes F ++ watchedPre ref t a) := by
+  apply preApart_of_posmSlotsApart apart
+  intro x member
+  rcases seen with ⟨r, inHist, inBlock⟩ | inRun
+  · exact List.mem_append_left _ (List.mem_flatMap.mpr
+      ⟨r, inHist, ownHashes_mem_hashedBy frame.runsAs inBlock x member⟩)
+  · exact List.mem_append_right _ (ownHashes_mem_hashedBy frame.runsAs inRun x member)
 
 /-! ## 2. The words of a position, and the position manager's own check -/
 
