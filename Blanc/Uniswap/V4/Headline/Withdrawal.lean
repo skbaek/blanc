@@ -607,14 +607,15 @@ def LeftAloneBefore (hist : History) (readAt : Nat) (landing : BlockInProgress h
 /-- **Nobody who may act on position `t` touches it, from the reading to the withdrawal and
 inside it.** How it is settled: conduct, of whoever may act on the position when its call starts:
 the owner, the accounts the owner approved, and any account approved through a permit the owner
-signed. That nobody else comes to be among them is integrity's statement
-(`v4_position_kept_headline`, `Headline/Integrity.lean`), which is owed and speaks of the blocks
-after the reading. `Headline/Conduct.lean` states the two lemmas that close the gap:
-`v4_kept_gives_left_alone` carries integrity to the block in progress and to the inside of the
-withdrawal and concludes this premise's two parts exactly, and `v4_conduct_gives_left_alone`
-gives this premise from what the owner's side sends and signs (`OwnersSideSendsNothing`). Neither
-is proved. With them, an owner who has approved no one and signed no permit makes this true
-alone, by sending nothing else that names the position.
+signed. That nobody else comes to be among them is integrity's statement: for the blocks after
+the reading, `v4_position_kept_headline`, and over the withdrawal's own span (the block in
+progress up to the landing and the calls tried inside the withdrawal), its companion
+`v4_position_kept_throughout` (`Headline/Integrity.lean`); neither is proved.
+`Headline/Conduct.lean` joins them to this premise: `v4_kept_gives_left_alone` concludes this premise's two parts exactly
+from the companion's conclusion alone, and `v4_conduct_gives_left_alone` gives this premise from
+what the owner's side sends and signs (`OwnersSideSendsNothing`). With them, an owner who has
+approved no one and signed no permit makes this true alone, by sending nothing else that names the
+position.
 
 It is phrased by what the calls do, and stays as the premise the theorem is proved from.
 
