@@ -2761,9 +2761,9 @@ finishes with empty output when the actual child executes the expected reply.
 The premise receives the concrete child checkpoint and grant at the spawn.
 The caller's retained one sixty-fourth pays for its own reply path even if
 the child returns no gas. -/
-theorem modifyLiquidities_successfulRunKeeps {ctx : CallContext} {s : Frame.State} {W : World}
+theorem modifyLiquidities_successfulRunKeepsAt {ctx : CallContext} {s : Frame.State} {W : World}
     {G : Nat} {deadline : U256} {unlockPost : Frame.State → Prop}
-    {Qu : List Blanc.Chain.CallView.Item → Prop}
+    {Qu : World → List Blanc.Chain.CallView.Item → Prop}
     (request : GasToCall.Req ctx deadline) (lock : LockClear W ctx)
     (ordinary : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
     (depth : ctx.depthLeft ≠ 0)
@@ -2776,12 +2776,12 @@ theorem modifyLiquidities_successfulRunKeeps {ctx : CallContext} {s : Frame.Stat
       except64th (G - 4258) ≤ child.message.gas →
       child.message.gas < 2 ^ 256 →
       ∃ running unlockOut, enter child = .run running ∧
-        RunKeeps running (.ok (.finished modifyLiquiditiesUnlockReply unlockOut)) Qu ∧
+        RunKeeps running (.ok (.finished modifyLiquiditiesUnlockReply unlockOut)) (Qu unlockOut.world) ∧
         unlockPost unlockOut) :
     ∃ acc unlockOut out, acc ≤ 2600 ∧
       RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out)) (Blanc.Chain.CallView.CallsAre · [fun made inside =>
         made.caller = some ctx ∧ made.ranCode = true ∧ Blanc.Chain.CallView.succeeded made.result = true ∧
-        Qu (Blanc.Chain.CallView.calls inside)]) ∧
+        Qu unlockOut.world (Blanc.Chain.CallView.calls inside)]) ∧
       unlockPost unlockOut ∧
       Sh (tstoreWorld unlockOut.world ctx.recipient lockKey 0) out
         [deadline, deadline, 0x240, 0x64, selML]
@@ -2844,6 +2844,38 @@ theorem modifyLiquidities_successfulRunKeeps {ctx : CallContext} {s : Frame.Stat
         rw [settled]
         rfl, hrun⟩) .nil) hL), post, ?_, finalSize, cleared⟩
   simpa only [checkpoint, reserve, selML] using finished
+
+/-- `modifyLiquidities_successfulRunKeepsAt` with the unlock's calls read without its returned
+world. -/
+theorem modifyLiquidities_successfulRunKeeps {ctx : CallContext} {s : Frame.State} {W : World}
+    {G : Nat} {deadline : U256} {unlockPost : Frame.State → Prop}
+    {Qu : List Blanc.Chain.CallView.Item → Prop}
+    (request : GasToCall.Req ctx deadline) (lock : LockClear W ctx)
+    (ordinary : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
+    (depth : ctx.depthLeft ≠ 0)
+    (initial : Sh W s [] Memory.empty G 0) (gas : 48610 ≤ G) (width : G < 2 ^ 256)
+    (executeUnlock : ∀ atCall acc,
+      Nonempty (Frame.Run.Prefix ⟨0, ctx, s⟩ atCall) →
+      let child := unlockChild ctx W atCall.state G deadline acc
+      step atCall = .ok (.spawn child ⟨.call 0x80 0, false⟩ 0x21bb) →
+      child.checkpoint.world = lockedWorld W ctx →
+      except64th (G - 4258) ≤ child.message.gas →
+      child.message.gas < 2 ^ 256 →
+      ∃ running unlockOut, enter child = .run running ∧
+        RunKeeps running (.ok (.finished modifyLiquiditiesUnlockReply unlockOut)) Qu ∧
+        unlockPost unlockOut) :
+    ∃ acc unlockOut out, acc ≤ 2600 ∧
+      RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out)) (Blanc.Chain.CallView.CallsAre · [fun made inside =>
+        made.caller = some ctx ∧ made.ranCode = true ∧ Blanc.Chain.CallView.succeeded made.result = true ∧
+        Qu (Blanc.Chain.CallView.calls inside)]) ∧
+      unlockPost unlockOut ∧
+      Sh (tstoreWorld unlockOut.world ctx.recipient lockKey 0) out
+        [deadline, deadline, 0x240, 0x64, selML]
+        (modifyLiquiditiesReplyMemory (mem5 ctx.calldata))
+        ((G - 1658 - acc) / 64 + unlockOut.machine.gasLeft) 693 ∧
+      out.machine.memory.size = 832 ∧ lockWord out.world ctx = 0 :=
+  modifyLiquidities_successfulRunKeepsAt (Qu := fun _ => Qu) request lock ordinary depth initial gas
+    width executeUnlock
 
 /-- `modifyLiquidities_successfulRunKeeps` without the calls. -/
 theorem modifyLiquidities_successfulRun {ctx : CallContext} {s : Frame.State} {W : World}
