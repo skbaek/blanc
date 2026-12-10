@@ -73,7 +73,7 @@ theorem Lp.etherToken_finishRemovalKept {root : CallMade} {site : Frame.Running}
     (child.checkpoint.world.state.get B.token.addr).code.size ≠ 0 →
     totalEther child.checkpoint.world.state < 2 ^ 256 →
     TakePairStage ctx after first selected → TakePairStage ctx after other selected →
-    Lp.EtherTokenPaymentSites root site 0x280 after seeds B r → Lp.EtherTokenKeepSites site 0x280 after carry →
+    Lp.EtherTokenPaymentSites root site 0x280 after seeds B B r → Lp.EtherTokenKeepSites site 0x280 after carry →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCallsKept carry (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 r out.world) ∧
@@ -109,9 +109,11 @@ theorem Lp.etherToken_finishRemovalKept {root : CallMade} {site : Frame.Running}
     ⟨q, prefixPath, calls, pc, same, ready⟩
   obtain ⟨out, middle, tail, middleState, openCount, countZero, kept⟩ := Lp.etherToken_finishTakePairKept .leaf
     (C := child.message.context) (p := 0x280) req reached notStatic depth size free (.inl rfl)
-    budget (by dsimp only [G]; omega) siteGas rfl (afterBound.trans_lt fits) apart nativeMember tokenMember
-    atPayout pending zeroAtPayout ours admitted tokenOutside nativePays tokenPays rules posted
-    (by change first.and addrMask = 0; rw [nativeWord, and_mask160_addr, native]; rfl)
+    budget (by dsimp only [G]; omega) siteGas rfl (fun _ => afterBound.trans_lt fits) apart nativeMember
+    tokenMember (U0 := 0) (K0 := 0) (fun nonzero => absurd rfl nonzero) (le_refl 0)
+    atPayout pending zeroAtPayout ours admitted tokenOutside
+    (by rw [Lp.FirstPaysOut, ite_eq_left rfl]; exact nativePays) tokenPays rules posted
+    (by change first.toAddress = _; rw [nativeWord, toAddress_toU256, native])
     (by change other.toAddress = _; rw [tokenWord, toAddress_toU256, token]) B.token.addr_ne_zero
     (by change (after.state.get (other.and addrMask).toAddress).code.size ≠ 0
         rw [tokenWord, and_mask160_addr, toAddress_toU256, token, tokenCode]; exact code)
@@ -161,7 +163,7 @@ theorem Lp.etherToken_finishRemoval {root : CallMade} {site : Frame.Running} {W 
     (child.checkpoint.world.state.get B.token.addr).code.size ≠ 0 →
     totalEther child.checkpoint.world.state < 2 ^ 256 →
     TakePairStage ctx after first selected → TakePairStage ctx after other selected →
-    Lp.EtherTokenPaymentSites root site 0x280 after seeds B r →
+    Lp.EtherTokenPaymentSites root site 0x280 after seeds B B r →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCalls (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 r) ∧

@@ -36,13 +36,16 @@ theorem Lp.balance_at_takeTransfer {B : Token} {before : World} {key : U256}
   rw [checkpoint, takePostedWorld_state] at same
   exact same
 
-/-- The second take reads the one remaining credit from the manager.
-Coverage of its books at that unlocked world bounds this whole credit,
-including when the first payment entered the manager. -/
-theorem Lp.secondTake_credit_funded {S : List Bytes} {B : RuleBook} {w : World}
+/-- **A take's credit is funded with at most one other credit open.** The take reads its credit
+in the token from the manager. Where the delta count is at most one, or at most two with the other
+open delta the same account's in a tracked currency `c1` other than the token, coverage of the
+token's books at that unlocked world bounds this whole credit. -/
+theorem Lp.takeCredit_funded {S : List Bytes} {B : RuleBook} {w : World}
     {ctx : CallContext} {cur : U256} {U : Int} {K : Nat}
     (covered : Headline.CoveredAt S B.token.addr U K w (B.token.balance w manager))
-    (pending : 0 ≤ U) (single : deltaCount w ≤ 1)
+    (pending : 0 ≤ U)
+    (count : deltaCount w ≤ 1 ∨ ∃ c1, deltaCount w ≤ 2 ∧ deltaPre ctx.recipient c1 ∈ S ∧
+      B.token.addr ≠ c1 ∧ delta w ctx.recipient c1 ≠ 0)
     (mine : deltaPre ctx.recipient B.token.addr ∈ S) (token : cur.toAddress = B.token.addr)
     (small : (takePairCredit ctx w cur).toNat < 2 ^ 127)
     (positive : takePairCredit ctx w cur ≠ 0) :
@@ -60,23 +63,60 @@ theorem Lp.secondTake_credit_funded {S : List Bytes} {B : RuleBook} {w : World}
     apply positive
     apply U256.toNat_inj
     exact hz.trans (by decide)
-  have h := covered.credit_le_of_count pending
-    (opened := [(ctx.recipient, B.token.addr)]) (by simp only [List.nodup_cons, List.not_mem_nil,
-      not_false_eq_true, List.nodup_nil, and_self])
-    (by intro p hp; rcases List.mem_singleton.mp hp with rfl; exact mine)
-    (by intro p hp; rcases List.mem_singleton.mp hp with rfl; rw [reading]; omega)
-    single mine (by intro b hb; exact congrArg Prod.fst (List.mem_singleton.mp hb))
+  have h : delta w ctx.recipient B.token.addr + (K : Int) ≤ (B.token.balance w manager : Int) := by
+    rcases count with single | ⟨c1, double, otherMember, distinct, otherOpen⟩
+    · exact covered.credit_le_of_count pending
+        (opened := [(ctx.recipient, B.token.addr)]) (by simp only [List.nodup_cons, List.not_mem_nil,
+          not_false_eq_true, List.nodup_nil, and_self])
+        (by intro p hp; rcases List.mem_singleton.mp hp with rfl; exact mine)
+        (by intro p hp; rcases List.mem_singleton.mp hp with rfl; rw [reading]; omega)
+        single mine (by intro b hb; exact congrArg Prod.fst (List.mem_singleton.mp hb))
+    · apply covered.credit_le_of_count pending
+        (opened := [(ctx.recipient, B.token.addr), (ctx.recipient, c1)])
+      · simp only [List.nodup_cons, List.mem_singleton, Prod.mk.injEq, true_and, distinct,
+          not_false_eq_true, List.not_mem_nil, List.nodup_nil, and_self]
+      · intro p hp
+        rcases List.mem_cons.mp hp with rfl | hp
+        · exact mine
+        · rcases List.mem_singleton.mp hp with rfl
+          exact otherMember
+      · intro p hp
+        rcases List.mem_cons.mp hp with rfl | hp
+        · rw [reading]; omega
+        · rcases List.mem_singleton.mp hp with rfl
+          exact otherOpen
+      · exact double
+      · exact mine
+      · intro b hb
+        rcases List.mem_cons.mp hb with hb | hb
+        · exact congrArg Prod.fst hb
+        · exact (distinct (congrArg Prod.snd (List.mem_singleton.mp hb))).elim
   rw [reading] at h
   omega
 
-/-- At the token's real call site the second take meets the funds premise
-of the public token-payment rule. This reads coverage before the debit,
-then follows the balance through the debit and zero-value call entry. -/
-theorem Lp.secondTake_paymentReturns {S : List Bytes} {B : RuleBook} {w : World}
+/-- The second take reads the one remaining credit from the manager.
+Coverage of its books at that unlocked world bounds this whole credit,
+including when the first payment entered the manager. -/
+theorem Lp.secondTake_credit_funded {S : List Bytes} {B : RuleBook} {w : World}
+    {ctx : CallContext} {cur : U256} {U : Int} {K : Nat}
+    (covered : Headline.CoveredAt S B.token.addr U K w (B.token.balance w manager))
+    (pending : 0 ≤ U) (single : deltaCount w ≤ 1)
+    (mine : deltaPre ctx.recipient B.token.addr ∈ S) (token : cur.toAddress = B.token.addr)
+    (small : (takePairCredit ctx w cur).toNat < 2 ^ 127)
+    (positive : takePairCredit ctx w cur ≠ 0) :
+    (takePairCredit ctx w cur).toNat ≤ B.token.balance w manager :=
+  Lp.takeCredit_funded covered pending (.inl single) mine token small positive
+
+/-- **At the token's real call site a take meets the funds premise** of the public token-payment
+rule, with at most one other credit open (`Lp.takeCredit_funded`). This reads coverage before the
+debit, then follows the balance through the debit and zero-value call entry. -/
+theorem Lp.takePaymentReturns {S : List Bytes} {B : RuleBook} {w : World}
     {ctx : CallContext} {cur : U256} {U : Int} {K : Nat} {r : Address}
     {nested : Frame} {c : Headline.CallMade} {gas depth : Nat}
     (covered : Headline.CoveredAt S B.token.addr U K w (B.token.balance w manager))
-    (pending : 0 ≤ U) (single : deltaCount w ≤ 1)
+    (pending : 0 ≤ U)
+    (count : deltaCount w ≤ 1 ∨ ∃ c1, deltaCount w ≤ 2 ∧ deltaPre ctx.recipient c1 ∈ S ∧
+      B.token.addr ≠ c1 ∧ delta w ctx.recipient c1 ≠ 0)
     (mine : deltaPre ctx.recipient B.token.addr ∈ S) (token : cur.toAddress = B.token.addr)
     (small : (takePairCredit ctx w cur).toNat < 2 ^ 127) (positive : takePairCredit ctx w cur ≠ 0)
     (message : c.call.message = nested.message) (item : CallItemOf nested c.call c.inside)
@@ -90,7 +130,26 @@ theorem Lp.secondTake_paymentReturns {S : List Bytes} {B : RuleBook} {w : World}
   have balance := Lp.balance_at_takeTransfer (B := B.token) message item checkpoint kind role.2.2.2.2.1
   apply Lp.PaymentReturns.token answers role _ width
   rw [balance]
-  exact Lp.secondTake_credit_funded covered pending single mine token small positive
+  exact Lp.takeCredit_funded covered pending count mine token small positive
+
+/-- At the token's real call site the second take meets the funds premise
+of the public token-payment rule (`Lp.takePaymentReturns` with one credit open). -/
+theorem Lp.secondTake_paymentReturns {S : List Bytes} {B : RuleBook} {w : World}
+    {ctx : CallContext} {cur : U256} {U : Int} {K : Nat} {r : Address}
+    {nested : Frame} {c : Headline.CallMade} {gas depth : Nat}
+    (covered : Headline.CoveredAt S B.token.addr U K w (B.token.balance w manager))
+    (pending : 0 ≤ U) (single : deltaCount w ≤ 1)
+    (mine : deltaPre ctx.recipient B.token.addr ∈ S) (token : cur.toAddress = B.token.addr)
+    (small : (takePairCredit ctx w cur).toNat < 2 ^ 127) (positive : takePairCredit ctx w cur ≠ 0)
+    (message : c.call.message = nested.message) (item : CallItemOf nested c.call c.inside)
+    (checkpoint : nested.checkpoint.world =
+      PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress (currencyDeltaKey ctx cur))
+    (role : Headline.IsManagerCall (.transfer B.token.addr r (takePairCredit ctx w cur)) c.call)
+    (answers : Headline.TransferAnswers B r gas depth c)
+    (width : ∀ out world, Headline.ReturnsWithin c gas out world → out.length < 2 ^ 256) :
+    Lp.PaymentReturns c (cur.and addrMask) gas depth :=
+  Lp.takePaymentReturns covered pending (.inl single) mine token small positive message item
+    checkpoint role answers width
 
 namespace Headline
 

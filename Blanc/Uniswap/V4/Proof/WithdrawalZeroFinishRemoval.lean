@@ -73,7 +73,7 @@ theorem Lp.etherToken_finishZeroRemovalKept {root : CallMade} {site : Frame.Runn
     (child.checkpoint.world.state.get B.token.addr).code.size ≠ 0 →
     totalEther child.checkpoint.world.state < 2 ^ 256 →
     TakePairStage ctx after (cw ctx 0x224) selected → TakePairStage ctx after (cw ctx 0x244) selected →
-    Lp.EtherTokenPaymentSites root site 0x280 after seeds B r → Lp.EtherTokenKeepSites site 0x280 after carry →
+    Lp.EtherTokenPaymentSites root site 0x280 after seeds B B r → Lp.EtherTokenKeepSites site 0x280 after carry →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCallsKept carry (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t 0 0 0 r out.world) ∧
@@ -144,7 +144,7 @@ theorem Lp.etherToken_finishZeroRemovalFunded {root : CallMade} {site : Frame.Ru
     (child.checkpoint.world.state.get B.token.addr).code.size ≠ 0 →
     totalEther child.checkpoint.world.state < 2 ^ 256 →
     TakePairStage ctx after (cw ctx 0x224) selected → TakePairStage ctx after (cw ctx 0x244) selected →
-    Lp.EtherTokenPaymentSites root site 0x280 after seeds B r →
+    Lp.EtherTokenPaymentSites root site 0x280 after seeds B B r →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCalls (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t 0 0 0 r) ∧
@@ -216,7 +216,7 @@ theorem Lp.etherToken_finishZeroRemoval {root : CallMade} {site : Frame.Running}
     (child.checkpoint.world.state.get B.token.addr).code.size ≠ 0 →
     totalEther child.checkpoint.world.state < 2 ^ 256 →
     TakePairStage ctx after (cw ctx 0x224) selected → TakePairStage ctx after (cw ctx 0x244) selected →
-    Lp.EtherTokenPaymentSites root site 0x280 after seeds B r →
+    Lp.EtherTokenPaymentSites root site 0x280 after seeds B B r →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalCallbackCalls W a t 0 0 0 r) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by

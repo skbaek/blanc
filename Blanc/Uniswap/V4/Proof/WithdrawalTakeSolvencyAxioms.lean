@@ -19,6 +19,18 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.secondTake_paymentReturns
   [propext, Classical.choice, Quot.sound]
 
+#expect_axioms Blanc.V4.Lp.takeCredit_funded
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.takePaymentReturns
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.tokenTake_returnsWithin
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.firstTokenTake_countPost
+  [propext, Classical.choice, Quot.sound]
+
 #expect_axioms Blanc.V4.Headline.firstPayment_tokenState
   [propext, Classical.choice, Quot.sound]
 

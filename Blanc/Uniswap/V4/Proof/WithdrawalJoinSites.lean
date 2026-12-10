@@ -42,7 +42,7 @@ def Lp.RemovalPaymentSite (root : CallMade) (W : World) (a : Address) (t : U256)
       (Lp.valsWith W a t x min0 min1)
       site.state.machine.gasLeft access) ∧
     TakePairStage ctx after (cw ctx 0x224) selected ∧ TakePairStage ctx after (cw ctx 0x244) selected ∧
-    Lp.EtherTokenPaymentSites root site 0x280 after seeds B r
+    Lp.EtherTokenPaymentSites root site 0x280 after seeds B B r
 
 /-- **The removal's principal meets minima at most the principal.** When the two lanes of a
 packed difference hold the principal of the amount on each side (`Lp.principal`), minima at most
