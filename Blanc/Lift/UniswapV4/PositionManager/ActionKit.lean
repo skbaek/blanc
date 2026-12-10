@@ -105,7 +105,7 @@ theorem Ahead.callSafe {ctx : CallContext} {mem : Memory} {gas target value ii s
       if size.toNat = 0 then 0 else mem.byteAt ii.toNat := by
     rw [data, Memory.read_headD]
   rcases head with zero | ⟨h1, h2⟩
-  · rw [zero, if_pos rfl] at first
+  · rw [zero] at first; simp only [↓reduceIte] at first
     exact safe _ s sp (by rw [first]; decide) (by rw [first]; decide)
   · refine safe _ s sp ?_ ?_ <;> rw [first] <;> split
     all_goals first | decide | assumption

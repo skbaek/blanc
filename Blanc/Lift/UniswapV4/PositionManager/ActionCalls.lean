@@ -336,7 +336,7 @@ theorem spec39 : FnSpec F S C t_3dc7_c39 1 0 fun args => 0x80 ≤ (args.getD 0 0
   show Ahead F S C _ _
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_02b5_c39] at hs
-  simp only [List.drop, List.nil_append] at hst
+  simp only [List.nil_append] at hst
   act_walk
   refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
   intro mid same hc hst hm _
@@ -376,7 +376,7 @@ theorem spec43 : FnSpec F S C t_40b3_c43 1 0 fun args => 0x80 ≤ (args.getD 0 0
     show Ahead F S C _ _
     obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
     dsimp only [t_40cb_c43] at hs
-    simp only [List.drop, List.cons_append, List.nil_append] at hst
+    simp only [List.cons_append, List.nil_append] at hst
     act_walk
     refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
     intro mid same hc hst hm _
@@ -631,7 +631,7 @@ theorem spec279 (rules : F.start.context.block.rules.stateGas = none) (safe : Se
   show Ahead F S C _ _
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
   dsimp only [t_4126_c279] at hs
-  simp only [List.drop, List.nil_append] at hst
+  simp only [List.nil_append] at hst
   act_walk
   refine cpsPre_jump (show cert.prog[42]? = some t_4064_c42 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
@@ -744,7 +744,7 @@ theorem spec283 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
     show Ahead F S C _ _
     obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
     dsimp only [t_3989_c283] at hs
-    simp only [List.drop, List.cons_append, List.nil_append] at hst
+    simp only [List.cons_append, List.nil_append] at hst
     act_walk
     refine Ahead.enterCall (show cert.prog[279]? = some t_3fe2_c279 from rfl) hs hc hst hm hw ?_
     intro nx ek' hs hc hst hm hw cont

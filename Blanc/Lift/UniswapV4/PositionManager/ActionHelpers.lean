@@ -90,7 +90,7 @@ theorem spec47 : FnSpec F S C t_4c46_c47 2 1 fun args => 0x80 ≤ (args.getD 0 0
     show Ahead F S C _ _
     obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
     dsimp only [t_0339_c2] at hs
-    simp only [List.drop, List.cons_append, List.nil_append] at hst
+    simp only [List.cons_append, List.nil_append] at hst
     act_walk
     refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
     intro mid same hc hst hm _
@@ -305,7 +305,7 @@ theorem spec304 (rules : F.start.context.block.rules.stateGas = none)
     show Ahead F S C _ _
     obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
     dsimp only [t_0339_c2] at hs
-    simp only [List.drop, List.cons_append, List.nil_append] at hst
+    simp only [List.cons_append, List.nil_append] at hst
     act_walk
     refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
     intro mid same hc hst hm _
