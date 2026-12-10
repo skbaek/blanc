@@ -112,7 +112,9 @@ theorem removedLiquidity_toNat {old d : U256} {x : Nat} (hx : x ≤ 2 ^ 127)
 
 /-- **The world a removal returns in, read as the statements read it.** The walk's conditions for
 the withdrawal's `modifyLiquidity` call (`Lp.NegativeModifyCore`) hold with `Lp.RemovedExactly`
-added to what they say of the world the call returns in, when the removal's words are apart. -/
+added to what they say of the world the call returns in, when the removal's words are apart; and
+any word whose two halves are the two credits posted there (as the word the call returns is) reads,
+half by half, as what the token is owed. -/
 theorem Lp.NegativeModifyCore.exact
     {W : World} {a : Address} {t : U256} {x : Nat} {recipient : Address}
     {site : Frame.Running} {access : Nat}
@@ -128,7 +130,16 @@ theorem Lp.NegativeModifyCore.exact
     child.checkpoint.world = Lp.callbackWorld W a →
     Lp.NegativeModifyCore W a t x site access tail →
     Lp.NegativeModifyCore W a t x site access fun child' after low finalCharge =>
-      Lp.RemovedExactly W t x after ∧ tail child' after low finalCharge := by
+      (Lp.RemovedExactly W t x after ∧
+        ∀ word : U256,
+          tget after child'.message.context
+            (currencyDeltaKey site.context (cw site.context 0x224)) =
+              word.arithmeticShiftRight 128 →
+          tget after child'.message.context
+            (currencyDeltaKey site.context (cw site.context 0x244)) =
+              U256.signextend 0xf word →
+          ∀ i : Fin 2, balanceDeltaPart word.toNat i = (Lp.owed W t x i : Int)) ∧
+      tail child' after low finalCharge := by
   intro child childCaller childRec childPacket childWorld core
   unfold Lp.NegativeModifyCore at core
   let C := child.message.context
@@ -636,11 +647,22 @@ theorem Lp.NegativeModifyCore.exact
     · rw [show Lp.currency W t 1 = (Lp.poolKey W t).currency1 from ite_eq_right (by decide),
         deltaAt _ key1 hk1, credit1w]
       exact lowInt
+  have tie : ∀ word : U256, tget w2 C takeKey0 = word.arithmeticShiftRight 128 →
+      tget w2 C takeKey1 = U256.signextend 0xf word →
+      ∀ i : Fin 2, balanceDeltaPart word.toNat i = (Lp.owed W t x i : Int) := by
+    intro word h0 h1
+    have e0 : word.arithmeticShiftRight 128 = high :=
+      h0.symm.trans ((congrArg (tget w2 C) mapped0.symm).trans credit0w)
+    have e1 : U256.signextend 0xf word = low :=
+      h1.symm.trans ((congrArg (tget w2 C) mapped1.symm).trans credit1w)
+    refine Fin.forall_fin_two.mpr ⟨?_, ?_⟩
+    · exact (balanceDeltaPart_word word).1.trans ((congrArg U256.toInt e0).trans highInt)
+    · exact (balanceDeltaPart_word word).2.trans ((congrArg U256.toInt e1).trans lowInt)
   have exactly : Lp.RemovedExactly W t x w2 :=
     ⟨by rw [liqW]; exact hle, by rw [posLiq w2, liqWord, hnew, liqW], snap,
       fun gl gu => keptGrowth (lowerKept gl) (upperKept gu), credit⟩
   exact ⟨a0, a1, owed, ticks, lowerAligned, upperAligned, positionFits, fits0, fits1,
     belowMath, insideMath, aboveMath, highFits, lowFits, keys, keyCount0, keyCount1,
-    empty0, empty1, countEmpty, exactly, tailGoal⟩
+    empty0, empty1, countEmpty, ⟨exactly, tie⟩, tailGoal⟩
 
 end Blanc.V4

@@ -23,6 +23,26 @@ theorem wrapI256_word (w : U256) : Blanc.CL.wrapI 256 w.toNat = w.toInt := by
   rw [show (256 : Nat) - 1 = 255 from rfl]
   split <;> split <;> omega
 
+/-- The signed low 128 bits of a word: its sixteen-byte sign extension read signed. -/
+theorem wrapI128_low (w : U256) :
+    Blanc.CL.wrapI 128 (bits w.toNat 0 128) = (U256.signextend 0xf w).toInt := by
+  have e := PoolManager.toInt_sx15 w
+  rw [show Bytes.toU256 [15] = (0xf : U256) from by decide] at e
+  rw [e, ← PoolManager.bmod_toNat_eq w (by decide)]
+  have hx := U256.toNat_lt w
+  unfold Blanc.CL.wrapI bits Int.bmod
+  norm_num only
+  split <;> split <;> omega
+
+/-- **The two parts of a `BalanceDelta` word, as its halves read signed**: side 0 is the
+arithmetic shift by 128 bits, side 1 the sign extension from sixteen bytes. -/
+theorem balanceDeltaPart_word (w : U256) :
+    balanceDeltaPart w.toNat 0 = (w.arithmeticShiftRight 128).toInt ∧
+      balanceDeltaPart w.toNat 1 = (U256.signextend 0xf w).toInt := by
+  unfold balanceDeltaPart
+  rw [ite_eq_left rfl, ite_eq_right (by decide), PoolManager.wrapI128_high, wrapI128_low]
+  exact ⟨rfl, rfl⟩
+
 /-- A word below `2^127` reads the same signed, as an `int128`. -/
 theorem toInt_of_lt_127 {w : U256} (h : w.toNat < 2 ^ 127) :
     w.toInt = (w.toNat : Int) ∧ Blanc.CL.InI 128 w.toInt := by
