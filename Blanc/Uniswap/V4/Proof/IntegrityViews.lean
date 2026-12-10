@@ -9,17 +9,22 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.V4 Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager.ViewSites
 
-/-- All six storage clauses, both protected call clauses, and the lock clause hold for every
-frame entered with any of the twenty listed ABI signatures. -/
-theorem view_frame_rules : PosmFrameRulesOn (· ∈ selectors) := by
-  intro F member frame _static _sized
+/-- **A frame entered with one of the twenty call-free views** runs only quiet instructions: no
+store and no message operation. -/
+theorem view_quiet {F : Frame.Run.Node} (member : entrySelector F ∈ selectors) (frame : PosmFrame F) :
+    ∀ w ∈ Frame.Run.spine F.run, quiet (w.start.context.code.getOp w.start.pc) = true := by
   have small : entrySelector F < 2 ^ 32 :=
     of_decide_eq_true (List.all_eq_true.mp (show selectors.all (fun n => decide (n < 2 ^ 32)) = true
       by decide +kernel) _ member)
   have word := Blanc.Lift.UniswapV4.PoolManager.calldataWord_shr_of_selector
     (n := entrySelector F) rfl small
-  have permitted := fun (w : Frame.Run.Node) (hw : w ∈ Frame.Run.spine F.run) =>
-    view_spine member frame.code frame.entered.pc frame.entered.stack word hw
+  exact fun w hw => view_spine member frame.code frame.entered.pc frame.entered.stack word hw
+
+/-- All six storage clauses, both protected call clauses, and the lock clause hold for every
+frame entered with any of the twenty listed ABI signatures. -/
+theorem view_frame_rules : PosmFrameRulesOn (· ∈ selectors) := by
+  intro F member frame _static _sized
+  have permitted := view_quiet member frame
   obtain ⟨shape, stores⟩ := frame_rules_without_stores (F := F)
     (fun w hw op => by have h := permitted w hw; rw [op] at h; cases h)
     (fun w hw op => by have h := permitted w hw; rw [op] at h; cases h)

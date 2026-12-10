@@ -20,10 +20,13 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.V4 Blanc.V4.Headline Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager (cert cert_check t_0000_c0)
 
-/-- **`modifyLiquidities` sends no `modifyLiquidity`**: every spawn of its frame, to any
-recipient, carries call data whose first byte is `unlock`'s `0x48`. -/
-theorem modifyCallsApart : ModifyCallsApart := by
-  intro F e frame _ sized c s hc spawn _
+/-- **Every spawn of a `modifyLiquidities` frame**, to any recipient, carries call data whose first
+byte is `unlock`'s `0x48`. -/
+theorem modify_spawn_head {F : Frame.Run.Node} (e : entrySelector F = selModifyLiquidities)
+    (frame : PosmFrame F) (sized : FrameSized F) :
+    ∀ c ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn c = some s →
+      s.child.message.context.calldata.headD 0 = 0x48 := by
+  intro c hc s spawn
   obtain ⟨tree, found, spine⟩ := lift_prefix_node cert_check frame.code frame.entered.pc
   cases Option.some.inj (found.symm.trans (show cert.prog[0]? = some t_0000_c0 from rfl))
   have memory : F.start.state.memory.ByteEq Memory.empty :=
@@ -36,7 +39,13 @@ theorem modifyCallsApart : ModifyCallsApart := by
     (S := [0xdd, 0x46, 0x50, 0x8f]) rfl (by decide) (e.trans (by decide +kernel))
   have ahead := Blanc.Lift.UniswapV4.PositionManager.ModifyCallHead.modifyFrame (S := fun _ => True)
     frame.noStateGas word long sized.1 spine rfl frame.entered.stack memory rfl List.suffix_rfl
-  have head : s.child.message.context.calldata.headD 0 = 0x48 := (ahead c hc).2 s spawn
+  exact (ahead c hc).2 s spawn
+
+/-- **`modifyLiquidities` sends no `modifyLiquidity`**: every spawn of its frame, to any
+recipient, carries call data whose first byte is `unlock`'s `0x48`. -/
+theorem modifyCallsApart : ModifyCallsApart := by
+  intro F e frame _ sized c s hc spawn _
+  have head := modify_spawn_head e frame sized c hc s spawn
   rw [show selModifyLiquidity = (Bytes.toU256 [0x5a, 0x6b, 0xcf, 0xda]).toNat by decide +kernel]
   exact calldataSelector_ne_of_head rfl (by rw [head]; decide)
 

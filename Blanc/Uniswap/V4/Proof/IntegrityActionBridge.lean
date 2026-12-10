@@ -56,7 +56,7 @@ theorem burnAndPlain_rule {F : Frame.Run.Node} (frame : PosmFrame F)
 /-- **The stronger rule is safe for the actions' calls.** -/
 theorem apart_sendsSafe {F : Frame.Run.Node} :
     SendsSafe (fun x s => HandlerCallRule F x s ∧ SelectorsApart s) :=
-  fun _ _ _ h5a h48 => ⟨HandlerCallRule.of_head_ne h5a h48, SelectorsApart.of_head_ne h5a h48⟩
+  fun _ _ _ h5a h48 _ => ⟨HandlerCallRule.of_head_ne h5a h48, SelectorsApart.of_head_ne h5a h48⟩
 
 /-- **Requests of non-handler actions send neither selector**, by any spawn, static or not: their
 action specs at the stronger rule, any `S`. -/

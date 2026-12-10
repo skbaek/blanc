@@ -17,7 +17,8 @@ module adds what lets it name the check's node:
   `SAhead.store`, `SAhead.staticcall`, `SAhead.call` and `SAhead.enterCall` pass the operations
   a `SpineStep` walk cannot.
 * `SendsSafe C`: the obligation on spawns whose data's first byte is neither `modifyLiquidity`'s
-  `0x5a` nor `unlock`'s `0x48`; `SAhead.staticcallSafe` passes a `STATICCALL` whose input window
+  `0x5a` nor `unlock`'s `0x48`, nor the first byte of a row entry of the position manager
+  (`rowHeads`); `SAhead.staticcallSafe` passes a `STATICCALL` whose input window
   starts at such a byte (`head_simp` reads it through the writes after the selector), so a walk
   asks nothing of static spawns beyond their data.
 * `EAhead F g S C`: `Ahead F S C` after the check's node `g` with calls allowed since (after a
@@ -187,15 +188,25 @@ theorem SAhead.staticcall {ctx : CallContext} {mem : Memory} {gas target ii size
       (byteEq_of_eq memory (byteEq_write (fun j => (Memory.byteAt_extends _ _ j).trans (hm j)) _ _))
       loc (pre.trans (StaticPrefix.step next static))
 
-/-- **The obligation on calls whose data cannot carry `modifyLiquidity` or `unlock`**: a spawn
-whose data's first byte (zero when it is empty) is neither `modifyLiquidity`'s `0x5a` nor
-`unlock`'s `0x48`. -/
+/-- **The first bytes of the position manager's own row entries**: the first byte of each selector
+that a row of the integrity frame rules licenses (`approve` `0x09`, `setApprovalForAll` `0xa2`,
+`revokeNonce` `0x05`, `permit` `0x0f`, `permitForAll` `0x3a`, `transferFrom` `0x23`, the two
+`safeTransferFrom` `0x42` and `0xb8`, `subscribe` `0x2b`, `unsubscribe` `0xad`, `modifyLiquidities`
+`0xdd`, `modifyLiquiditiesWithoutUnlock` `0x4a`, `unlockCallback` `0x91`, `multicall` `0xac`). A
+call whose data begins with none of them sends the position manager no row's entry (F2, H-self). -/
+def rowHeads : List UInt8 :=
+  [0x09, 0xa2, 0x05, 0x0f, 0x3a, 0x23, 0x42, 0xb8, 0x2b, 0xad, 0xdd, 0x4a, 0x91, 0xac]
+
+/-- **The obligation on calls whose data cannot carry `modifyLiquidity`, `unlock` or a row's
+entry**: a spawn whose data's first byte (zero when it is empty) is neither `modifyLiquidity`'s
+`0x5a` nor `unlock`'s `0x48`, nor in `rowHeads`. -/
 def SendsSafe (C : Frame.Run.Node → Spawn → Prop) : Prop :=
   ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 ≠ 0x5a →
-    s.child.message.context.calldata.headD 0 ≠ 0x48 → C x s
+    s.child.message.context.calldata.headD 0 ≠ 0x48 →
+    s.child.message.context.calldata.headD 0 ∉ rowHeads → C x s
 
-/-- A first byte that is neither `0x5a` nor `0x48`. -/
-def SafeHead (b : UInt8) : Prop := b ≠ 0x5a ∧ b ≠ 0x48
+/-- A first byte that is neither `0x5a` nor `0x48`, nor in `rowHeads`. -/
+def SafeHead (b : UInt8) : Prop := b ≠ 0x5a ∧ b ≠ 0x48 ∧ b ∉ rowHeads
 
 /-- **A spawn whose data is a memory window starting at a safe byte**, or empty, meets `C`. -/
 theorem SendsSafe.of_window {x : Frame.Run.Node} {s : Spawn} {mem : Memory} {ii size : U256}
@@ -205,10 +216,10 @@ theorem SendsSafe.of_window {x : Frame.Run.Node} {s : Spawn} {mem : Memory} {ii 
   have first : s.child.message.context.calldata.headD 0 =
       if size.toNat = 0 then 0 else mem.byteAt ii.toNat := by
     rw [data, Memory.read_headD]
-  rcases head with zero | ⟨h1, h2⟩
+  rcases head with zero | ⟨h1, h2, h3⟩
   · rw [zero] at first; simp only [↓reduceIte] at first
-    exact safe _ s sp (by rw [first]; decide) (by rw [first]; decide)
-  · refine safe _ s sp ?_ ?_ <;> rw [first] <;> split
+    exact safe _ s sp (by rw [first]; decide) (by rw [first]; decide) (by rw [first]; decide)
+  · refine safe _ s sp ?_ ?_ ?_ <;> rw [first] <;> split
     all_goals first | decide | assumption
 
 /-- **Pass a `STATICCALL` whose input starts with a safe byte**, or is empty, keeping the check's
