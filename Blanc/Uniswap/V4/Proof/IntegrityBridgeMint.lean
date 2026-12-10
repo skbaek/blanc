@@ -1,4 +1,5 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerMintCall
+import Blanc.Lift.UniswapV4.PositionManager.HandlerMintDeltas
 import Blanc.Uniswap.V4.Proof.IntegrityBurnBridge
 
 /-!
@@ -17,6 +18,9 @@ those into the interface's terms:
   that the token has no owner, the record's pool-id bits those of the key the frame hashed; the
   three filed words after the check that the tick spacing filed reads zero), and hits neither the
   approval, operator nor subscriber words.
+* `mintDeltas_spec`: `mintFromDeltas` (action `0x05`, `HandlerMintDeltas.mintDeltasSpec`) meets
+  the handler spec with stores `MintStore` (so `mintStore_clauses` applies unchanged) and calls
+  `HandlerCallRule` (its manager reads static, its `modifyLiquidity` call by `mint_hCall`).
 -/
 
 namespace Blanc.V4.Proof
@@ -201,5 +205,16 @@ theorem mintStore_clauses {F w : Frame.Run.Node} {ref : World} {t : U256} {a : A
     unfold filedSlot sload bits nodeWorldN
     rw [keyEq, ← keccakTwoWords_add_toNat _ _ (by decide), toU256_toNat, ← beq_iff_eq.mp frame.runsAs]
     exact file.2.2
+
+/-- **`mintFromDeltas` meets the handler spec in the interface's terms**: every store of the
+handler is a `MintStore` (whose clauses `mintStore_clauses` gives) and every spawn meets
+`HandlerCallRule`: the manager reads are static, and the `modifyLiquidity` call is the mint
+body's, checked by `mint_hCall`. -/
+theorem mintDeltas_spec {F : Frame.Run.Node} (frame : PosmFrame F)
+    (rules : F.start.context.block.rules.stateGas = none) :
+    Blanc.Lift.UniswapV4.PositionManager.HandlerMintCall.HandlerSpec F (MintStore F) (HandlerCallRule F)
+      Blanc.Lift.UniswapV4.PositionManager.t_4543_c270 8 :=
+  Blanc.Lift.UniswapV4.PositionManager.HandlerMintDeltas.mintDeltasSpec rules (fun _ h => h)
+    (fun _ _ h => HandlerCallRule.static h) (mint_hCall frame)
 
 end Blanc.V4.Proof
