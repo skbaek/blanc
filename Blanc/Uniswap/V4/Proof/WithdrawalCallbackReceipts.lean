@@ -103,7 +103,7 @@ private theorem token_arm_at_root {items : List Item} {root arm : CallMade} {ctx
     takePairCredit ctx w cur = amount ∧ arm.call.start = w ∧
       ∀ made inside after, Item.call made inside after ∈ arm.inside →
         Item.call made inside after ∈ ownCalls root.inside := by
-  obtain ⟨_, _, _, _, atManager, _, _, ⟨start, _, credit, code⟩, _⟩ := record
+  obtain ⟨_, _, _, _, atManager, _, _, ⟨start, _, credit, code, _⟩, _⟩ := record
   have own : Lp.Ours arm.call.message.context :=
     .inl ⟨atManager.trans managerWord_toAddress, code.trans PoolManager.code_eq_managerCode⟩
   exact ⟨credit, start, fun _ _ _ found => scope _ (own_item_of_immediate present
