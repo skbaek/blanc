@@ -15,7 +15,7 @@ for the interface's `HandlerCallRule` and states the walks with it:
 * `decrease_rules`, `increase_rules`, `deltas_rules`: per node of the handler run, every spawn
   meets `HandlerCallRule` (so `liquidityCalls`, `HandlersSendNoUnlock`), using the burn's
   `burn_hLiq` (which is the guard's bridge, not the burn's); `increaseLiquidityFromDeltas`'s manager
-  reads are static (`HandlerCallRule.static`).
+  reads begin with `0x1e` or `0xf1` (`handlerCallRule_sendsSafe`).
 * The stores: the three handlers store nothing, so the walks hold for every `S`; with
   `S := NoStore F` (`False`), `noStore_clauses` gives `BurnStoreClauses` (the stores' clauses of
   `PosmFrameStores`) vacuously.
@@ -32,14 +32,8 @@ open Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecDeltas (deltasWalk)
 /-- **A call whose data begins with `0xd8`** (the subscriber's `notifyModifyLiquidity`) meets the
 rule: it sends neither `modifyLiquidity` nor `unlock`. -/
 theorem HandlerCallRule.of_head_d8 {F x : Frame.Run.Node} {s : Spawn}
-    (head : s.child.message.context.calldata.headD 0 = 0xd8) : HandlerCallRule F x s := by
-  have modify : selModifyLiquidity = (Bytes.toU256 [0x5a, 0x6b, 0xcf, 0xda]).toNat := by decide +kernel
-  have unlock : selUnlockSent = (Bytes.toU256 [0x48, 0xc8, 0x94, 0x91]).toNat := by decide +kernel
-  refine Or.inr ⟨?_, fun t sel => ?_⟩
-  · rw [unlock]
-    exact calldataSelector_ne_of_head rfl (by rw [head]; decide)
-  · rw [modify] at sel
-    exact (calldataSelector_ne_of_head rfl (by rw [head]; decide) sel).elim
+    (head : s.child.message.context.calldata.headD 0 = 0xd8) : HandlerCallRule F x s :=
+  HandlerCallRule.of_head_ne (by rw [head]; decide) (by rw [head]; decide)
 
 /-- **No store**: the store obligation of the increase and decrease walks. -/
 def NoStore (_F _x : Frame.Run.Node) : Prop := False
@@ -108,7 +102,7 @@ theorem deltas_rules (frame : PosmFrame F) (reads : LockerIsAtHandlerReads)
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
       Ahead F S (HandlerCallRule F) mid none) :
     Ahead F S (HandlerCallRule F) nd ek :=
-  deltasWalk rules (fun _ _ h => HandlerCallRule.static h) (burn_hLiq frame reads entry static sized)
+  deltasWalk rules handlerCallRule_sendsSafe (burn_hLiq frame reads entry static sized)
     (fun _ _ _ head => HandlerCallRule.of_head_d8 head) fmp len hs hc hst hm hw k
 
 end

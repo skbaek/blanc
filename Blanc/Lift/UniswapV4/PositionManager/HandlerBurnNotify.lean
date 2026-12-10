@@ -12,7 +12,8 @@ without one, the handler returns (`0x4277`).
 manager's `modifyLiquidity` may have been called): its one store is a `BurnSubStore` and its one
 call sends data whose first byte is `0xb1`. `burnWalk` composes the front walk, the liquidity walk
 and this one: per node of a burn handler run from `0x41c1` to its return, every store is a
-`BurnStore` or a `BurnSubStore`, every spawn is static, the `modifyLiquidity` call (selector and the
+`BurnStore` or a `BurnSubStore`, every spawn is a static read whose data begins with `0x1e`
+(`SendsSafe`), the `modifyLiquidity` call (selector and the
 token as the salt), or the `notifyBurn` call; its inputs are a valid free-memory pointer at the
 entry and the hook data's length bound.
 -/
@@ -313,14 +314,15 @@ variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node 
 /-- **The burn handler, from `0x41c1` to its return.** Every store ahead of the entry is a
 `BurnStore` (a balance word, or a word of the token written after the check passed, only static
 calls between) or a `BurnSubStore` (the token's subscriber word, cleared after the check); every
-spawn is static, or the manager's `modifyLiquidity` called after the check (only static calls
+spawn is a static read whose data begins with `0x1e` (meeting `C` by `SendsSafe C`), or the
+manager's `modifyLiquidity` called after the check (only static calls
 between) with the token `x0` as the salt, or a call whose data begins with `notifyBurn`'s first
 byte `0xb1`. The handler returns with a valid free-memory pointer. Its two inputs are the entry's
 valid free-memory pointer (`fmp`) and the hook data's length bound (`len`), which the action loop
 and its decoder supply. -/
 theorem burnWalk (rules : F.start.context.block.rules.stateGas = none)
     (hS : ∀ x, BurnStore F x → S x) (hSub : ∀ x, BurnSubStore F x → S x)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
+    (safe : SendsSafe C)
     {x0 x1 x2 x3 x4 ret : U256}
     (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
@@ -337,7 +339,7 @@ theorem burnWalk (rules : F.start.context.block.rules.stateGas = none)
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
       Ahead F S C mid none) :
     Ahead F S C nd ek := by
-  refine burnFront rules hS hC hs hc hst hm hw ?_ fmp
+  refine burnFront rules hS safe hs hc hst hm hw ?_ fmp
   intro g mid p1 tl o info liq tu M' guard hs hc hst hm f
   obtain ⟨W', hw⟩ : ∃ W', mid.start.state.world = W' := ⟨_, rfl⟩
   refine burnLiquidity rules (fun x s loc pre sp sel word => hLiq g x s guard loc pre sp sel word) len f

@@ -53,7 +53,7 @@ theorem increaseSpec (rules : F.start.context.block.rules.stateGas = none)
 /-- **Increase-from-deltas' handler spec**: at every token, the handler (`264`, `0x4a79`) meets
 `HandlerSpec`; it stores nothing, and its manager reads are static calls. -/
 theorem deltasSpec (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
+    (safe : SendsSafe C)
     (hLiq : ∀ (x0 : U256) g x s, GuardAt F g x0 →
       Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
@@ -65,6 +65,6 @@ theorem deltasSpec (rules : F.start.context.block.rules.stateGas = none)
   intro nd ek M args ret rest len pre fmp hs hc hst hm k
   match args, len, pre, hst with
   | [x0, x1, x2, x3, x4], _, pre, hst =>
-    exact deltasWalk rules hC (hLiq x0) hNotify fmp pre hs hc hst hm rfl k
+    exact deltasWalk rules safe (hLiq x0) hNotify fmp pre hs hc hst hm rfl k
 
 end Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecSpec

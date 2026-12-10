@@ -20,7 +20,8 @@ those into the interface's terms:
   approval, operator nor subscriber words.
 * `mintDeltas_spec`: `mintFromDeltas` (action `0x05`, `HandlerMintDeltas.mintDeltasSpec`) meets
   the handler spec with stores `MintStore` (so `mintStore_clauses` applies unchanged) and calls
-  `HandlerCallRule` (its manager reads static, its `modifyLiquidity` call by `mint_hCall`).
+  `HandlerCallRule` (its manager reads by `handlerCallRule_sendsSafe`, its `modifyLiquidity` call
+  by `mint_hCall`).
 -/
 
 namespace Blanc.V4.Proof
@@ -51,7 +52,7 @@ theorem mint_hCall {F : Frame.Run.Node} (frame : PosmFrame F) :
       calldataSelector s.child.message.context.calldata = selModifyLiquidity →
       calldataWord s.child.message.context.calldata 8 = T.toNat → HandlerCallRule F x s := by
   intro g T x s mint _ loc pre _ sel salt
-  refine Or.inr ⟨by rw [sel]; exact selModifyLiquidity_ne_unlock, fun t _ salt' => Or.inr ?_⟩
+  refine ⟨by rw [sel]; exact selModifyLiquidity_ne_unlock, fun t _ salt' => Or.inr ?_⟩
   have same : t = T := U256.toNat_inj _ _ (salt'.symm.trans salt)
   subst same
   exact mint_checked frame mint loc pre
@@ -208,13 +209,13 @@ theorem mintStore_clauses {F w : Frame.Run.Node} {ref : World} {t : U256} {a : A
 
 /-- **`mintFromDeltas` meets the handler spec in the interface's terms**: every store of the
 handler is a `MintStore` (whose clauses `mintStore_clauses` gives) and every spawn meets
-`HandlerCallRule`: the manager reads are static, and the `modifyLiquidity` call is the mint
-body's, checked by `mint_hCall`. -/
+`HandlerCallRule`: the manager reads' data begin with `0x1e` or `0xf1`, and the
+`modifyLiquidity` call is the mint body's, checked by `mint_hCall`. -/
 theorem mintDeltas_spec {F : Frame.Run.Node} (frame : PosmFrame F)
     (rules : F.start.context.block.rules.stateGas = none) :
     Blanc.Lift.UniswapV4.PositionManager.HandlerEntry.HandlerSpec F (MintStore F) (HandlerCallRule F)
       Blanc.Lift.UniswapV4.PositionManager.t_4543_c270 8 :=
   Blanc.Lift.UniswapV4.PositionManager.HandlerMintDeltas.mintDeltasSpec rules (fun _ h => h)
-    (fun _ _ h => HandlerCallRule.static h) (mint_hCall frame)
+    handlerCallRule_sendsSafe (mint_hCall frame)
 
 end Blanc.V4.Proof

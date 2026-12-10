@@ -17,6 +17,18 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.burn_hLiq
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerKit.SendsSafe.of_window
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerKit.SAhead.staticcallSafe
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerFmp.liquidityS
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.selectors_ne_of_head
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.HandlerCallRule.of_head_ne
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.handlerCallRule_sendsSafe
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.HandlerCallRule.of_head_b1
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.burnStore_clauses

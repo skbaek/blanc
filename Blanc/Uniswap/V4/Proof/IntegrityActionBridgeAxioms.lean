@@ -23,8 +23,6 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerEntryActions.burnAndPlainSpecs
   [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Proof.HandlerCallRule.of_head_ne
-  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.burnAndPlain_rule
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.SelectorsApart.of_head_ne

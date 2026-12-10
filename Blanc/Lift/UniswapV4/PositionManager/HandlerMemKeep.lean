@@ -1,4 +1,5 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerBurn
+import Blanc.Lift.SpineAll
 
 /-! # Pure helpers keep memory on every path that returns
 
@@ -12,9 +13,11 @@ that; this module refines it:
   `SFunc.RunSpine.not_halts` shows such a tree has no returning run.
 * `SFunc.noMemWriteR`: every instruction keeps memory unless all paths after it halt;
   `SFunc.RunSpine.noMemWriteR_of_tree` shows a returning run keeps every byte.
-* `SAhead.staticOverMem`: pass such a helper from the check's node, keeping memory, when it is also
-  static-only (`HandlerKit.entriesStaticOnly`); `memMask`/`haltMask` and their checks cover the
-  closure of entries 294, 298 and 300.
+* `SFunc.RunPrefix.sahead_of_quiet`: a region with neither a store nor a message (`quietOp`,
+  `SFunc.opsOk`) passes `SAhead` to its return; no obligation is asked of its spawns (it has none).
+* `SAhead.staticOverMem`: pass such a helper from the check's node, keeping memory;
+  `memMask`/`haltMask` and their checks cover the closure of entries 294, 298 and 300, which run
+  neither a store nor a message (`memQuiet_checked`).
 
 Contract-neutral but for the masks (candidates for hoisting next to `noMemWrite`).
 -/
@@ -185,19 +188,52 @@ theorem halt_checked : entriesHalt cert.prog haltMask = true := by decide +kerne
 
 theorem mem_checked : entriesNoMemWriteR cert.prog haltMask memMask = true := by decide +kernel
 
-theorem memStatic_checked : entriesStaticOnly cert.prog memMask = true := by decide +kernel
+/-- Admits every operation but a store and a message. -/
+def quietOp : Option Op → Bool
+  | some (.next (.message _)) => false
+  | some (.next (.plain .sstore)) => false
+  | _ => true
+
+/-- The pure helpers run neither a store nor a message. -/
+theorem memQuiet_checked : entriesOpsOk quietOp cert.prog memMask = true := by decide +kernel
+
+/-- A node whose operation `quietOp` admits neither stores nor spawns. -/
+theorem quietOp_node {x : Frame.Run.Node}
+    (ok : quietOp (x.start.context.code.getOp x.start.pc) = true) :
+    ¬ IsSStoreNode x ∧ ∀ s, nodeSpawn x ≠ some s := by
+  refine ⟨fun st => ?_, fun s sp => ?_⟩
+  · rw [st.1] at ok
+    cases ok
+  · obtain ⟨m, hm⟩ := nodeSpawn_getOp sp
+    rw [hm] at ok
+    cases ok
 
 section
 
 variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
   {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
 
+/-- **A region with neither a store nor a message passes `SAhead` to its return**: every node of
+it is quiet, and its steps keep the static prefix from the check's node. -/
+theorem _root_.Blanc.Lift.SFunc.RunPrefix.sahead_of_quiet {c : Cert} {mask : List Bool}
+    (hent : entriesOpsOk quietOp c.prog mask = true) (hs : SFunc.RunPrefix c nd f endN)
+    (hf : f.opsOk quietOp mask = true) (hend : ∀ mid, endN = some mid → SAhead F g S C mid none) :
+    SAhead F g S C nd endN := by
+  intro loc pre sfx
+  refine hs.spineAll_of_tree
+    (Φ := fun x => (IsSStoreNode x → S x) ∧ ∀ s, nodeSpawn x = some s → C x s)
+    (inv := fun x => StaticPrefix g x ∧ Frame.Run.spine x.run <:+ Frame.Run.spine F.run) hent
+    (fun _ _ ok => ⟨fun st => ((quietOp_node ok).1 st).elim,
+      fun s sp => ((quietOp_node ok).2 s sp).elim⟩) ?_ hf ⟨pre, sfx⟩
+    (fun mid h inv => hend mid h loc inv.1 inv.2)
+  intro x y inv ok next
+  refine ⟨inv.1.trans (StaticPrefix.step next fun s sp => ((quietOp_node ok).2 s sp).elim), ?_⟩
+  exact (List.suffix_cons _ _).trans (spine_of_parentNext_some next ▸ inv.2)
+
 /-- **Pass a pure helper from the check's node, keeping memory**: one of `memMask`'s entries; its
 result is not tracked. -/
 theorem SAhead.staticOverMem {idx : Nat} {gf : SFunc} {e : Entry} {M : Memory} {d : U256}
     {rest : List U256}
-    (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
     (found : cert.prog[idx]? = some gf) (entry : cert.entries[idx]? = some e)
     (mk : memMask.getD idx false = true)
     (run : SFunc.RunPrefix cert nd (.callNext idx f) endN) (hc : nd.start.context = F.start.context)
@@ -205,14 +241,13 @@ theorem SAhead.staticOverMem {idx : Nat} {gf : SFunc} {e : Entry} {M : Memory} {
     (k : ∀ mid (out : List U256), out.length = e.rets → mid.start.context = F.start.context →
       mid.start.state.stack = out ++ rest.drop e.frame.length → mid.start.state.memory.ByteEq M →
       SFunc.RunPrefix cert mid f endN → SAhead F g S C mid endN) : SAhead F g S C nd endN := by
-  have static : gf.staticOnly memMask = true := entry_staticOnly memStatic_checked mk found
+  have quiet : gf.opsOk quietOp memMask = true := entry_opsOk memQuiet_checked mk found
   cases run with
   | cut hop hpn => exact SpineCut.cut (R := SAhead F g S C) hop rfl (by intro h; cases h) hpn
   | callHalt d hg hop next burn subrun =>
     cases Option.some.inj (hg.symm.trans found)
     exact SpineStep.step (R := SAhead F g S C) hop rfl (by intro h; cases h) next
-      (subrun.sahead_of_static (by rw [(parentNext_context next).1, hc]; exact rules) memStatic_checked
-        static hC (fun _ h => by cases h))
+      (subrun.sahead_of_quiet memQuiet_checked quiet (fun _ h => by cases h))
   | @callRet _ nx mid _ e' _ _ _ d he hg hop next burn subrun hstack cont =>
     cases Option.some.inj (hg.symm.trans found)
     cases Option.some.inj (he.symm.trans entry)
@@ -228,8 +263,8 @@ theorem SAhead.staticOverMem {idx : Nat} {gf : SFunc} {e : Entry} {M : Memory} {
     rw [enterStack] at stack
     have midCtx := subrun.end_context.1.trans enterCtx
     have body : SAhead F g S C nx (some mid) :=
-      subrun.sahead_of_static (by rw [enterCtx]; exact rules) memStatic_checked static hC
-        (fun _ h => by cases Option.some.inj h; exact k mid out len midCtx stack midMem cont)
+      subrun.sahead_of_quiet memQuiet_checked quiet (fun _ h => by
+        cases Option.some.inj h; exact k mid out len midCtx stack midMem cont)
     exact SpineStep.step (R := SAhead F g S C) hop rfl (by intro h; cases h) next body
 
 end

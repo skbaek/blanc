@@ -18,6 +18,8 @@ store freedom, every action's walk at the frame obligations, and the rows -/
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.requestAhead
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.handlerStaticSpawnsSafe
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.handlersSendNoUnlock
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.posmHandlerRules_rowB2ef

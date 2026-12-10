@@ -15,6 +15,8 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.HandlerCallRule.of_head_d8
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.SFunc.RunPrefix.sahead_of_quiet
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.noStore_clauses
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.decrease_rules

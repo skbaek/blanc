@@ -28,7 +28,7 @@ obligations: its manager reads are static, its `modifyLiquidity` call has salt t
 checked, and its subscriber call is a `notifyModifyLiquidity`; it returns with `FmpOk`. -/
 theorem deltasWalk (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 ret : U256}
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
+    (safe : SendsSafe C)
     (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
@@ -58,7 +58,7 @@ theorem deltasWalk (rules : F.start.context.block.rules.stateGas = none)
   refine cpsPre_tload (R := SAhead F r S C) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   step_spine_all
-  clear * - rules hC hLiq hNotify k hs hc hst hm hw fmp len pcR hwR
+  clear * - rules safe hLiq hNotify k hs hc hst hm hw fmp len pcR hwR
   refine SAhead.enterCall (show cert.prog[167]? = some t_32b6_c167 from rfl) hs hc hst hm hw ?_
   intro gN ek' _ gpc hs hc hst hm gw cont
   refine SAhead.rebaseFrom fun locR _ => ?_
@@ -88,7 +88,7 @@ theorem deltasWalk (rules : F.start.context.block.rules.stateGas = none)
   have pass' := pass v0
   rw [key] at pass'
   have guard : GuardAt F gN x0 := ⟨pc, gc, by rw [gw]; exact pass', lockRead⟩
-  clear * - rules hC hLiq hNotify k hs hc hst hm hw guard f1 len
+  clear * - rules safe hLiq hNotify k hs hc hst hm hw guard f1 len
   show SAhead F gN S C nx ek
   dsimp only [t_4ab2_c264] at hs
   step_spine_all
@@ -98,7 +98,7 @@ theorem deltasWalk (rules : F.start.context.block.rules.stateGas = none)
   refine positionS f1 hs hc hst hm hw ?_
   intro mid i0 i1 M2 same hc hst hm f2
   have hs := cont mid same
-  clear * - rules hC hLiq hNotify k hs hc hst hm guard f2 len
+  clear * - rules safe hLiq hNotify k hs hc hst hm guard f2 len
   obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
   show SAhead F gN S C mid ek
   dsimp only [t_4ac8_c264] at hs
@@ -106,15 +106,15 @@ theorem deltasWalk (rules : F.start.context.block.rules.stateGas = none)
   simp only [List.set] at hst
   refine SAhead.enterCall (show cert.prog[297]? = some t_5264_c297 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
-  refine slot0S rules hC f2 hs hc hst hm hw ?_
+  refine slot0S rules safe f2 hs hc hst hm hw ?_
   intro mid v0 v1 v2 v3 M3 same hc hst hm f3
   have hs := cont mid same
-  clear * - rules hC hLiq hNotify k hs hc hst hm guard f3 len
+  clear * - rules safe hLiq hNotify k hs hc hst hm guard f3 len
   obtain ⟨W3, hw⟩ : ∃ W3, mid.start.state.world = W3 := ⟨_, rfl⟩
   show SAhead F gN S C mid ek
   dsimp only [t_4b0d_c264] at hs
   step_spine_all
-  refine SAhead.staticOverMem rules hC (show cert.prog[298]? = some t_5303_c298 from rfl)
+  refine SAhead.staticOverMem (show cert.prog[298]? = some t_5303_c298 from rfl)
     (show cert.entries[298]? = some ⟨0x5303, [.unk, .ret], 1⟩ from rfl) (by decide +kernel)
     hs hc hst hm ?_
   intro mid out ol hc hst hm hs
@@ -125,7 +125,7 @@ theorem deltasWalk (rules : F.start.context.block.rules.stateGas = none)
   show SAhead F gN S C mid ek
   dsimp only [t_4b1f_c264] at hs
   step_spine_all
-  refine SAhead.staticOverMem rules hC (show cert.prog[298]? = some t_5303_c298 from rfl)
+  refine SAhead.staticOverMem (show cert.prog[298]? = some t_5303_c298 from rfl)
     (show cert.entries[298]? = some ⟨0x5303, [.unk, .ret], 1⟩ from rfl) (by decide +kernel)
     hs hc hst hm ?_
   intro mid out ol hc hst hm hs
@@ -138,10 +138,10 @@ theorem deltasWalk (rules : F.start.context.block.rules.stateGas = none)
   step_spine_all
   refine SAhead.enterCall (show cert.prog[299]? = some t_4ddd_c299 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
-  refine deltaS rules hC f3 hs hc hst hm hw ?_
+  refine deltaS rules safe f3 hs hc hst hm hw ?_
   intro mid d0 M4 same hc hst hm f4
   have hs := cont mid same
-  clear * - rules hC hLiq hNotify k hs hc hst hm guard f4 len
+  clear * - rules safe hLiq hNotify k hs hc hst hm guard f4 len
   obtain ⟨W4, hw⟩ : ∃ W4, mid.start.state.world = W4 := ⟨_, rfl⟩
   show SAhead F gN S C mid ek
   dsimp only [t_4b41_c264] at hs
@@ -149,15 +149,15 @@ theorem deltasWalk (rules : F.start.context.block.rules.stateGas = none)
   have f4 := fmpOk_carry hm (by fmp_simp) f4
   refine SAhead.enterCall (show cert.prog[299]? = some t_4ddd_c299 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
-  refine deltaS rules hC f4 hs hc hst hm hw ?_
+  refine deltaS rules safe f4 hs hc hst hm hw ?_
   intro mid d1 M5 same hc hst hm f5
   have hs := cont mid same
-  clear * - rules hC hLiq hNotify k hs hc hst hm guard f5 len
+  clear * - rules safe hLiq hNotify k hs hc hst hm guard f5 len
   obtain ⟨W5, hw⟩ : ∃ W5, mid.start.state.world = W5 := ⟨_, rfl⟩
   show SAhead F gN S C mid ek
   dsimp only [t_45d2_c264] at hs
   step_spine_all
-  refine SAhead.staticOverMem rules hC (show cert.prog[300]? = some t_564f_c300 from rfl)
+  refine SAhead.staticOverMem (show cert.prog[300]? = some t_564f_c300 from rfl)
     (show cert.entries[300]? = some ⟨0x564f, [.unk, .unk, .unk, .unk, .unk, .ret], 1⟩ from rfl)
     (by decide +kernel) hs hc hst hm ?_
   intro mid out ol hc hst hm hs

@@ -4,11 +4,12 @@ import Blanc.Lift.UniswapV4.PositionManager.HandlerKit
 
 Row B2f of goal `blanc-uniswap-line-v1`. The liquidity handlers read a position's key and record
 (`0x2669`) and its liquidity (`0x2e68`, whose one message is a `STATICCALL` to the manager) before
-they encode a call to the manager. `HandlerBurn.SAhead.staticOver` passes such a helper without
-tracking memory; the encoding needs the free-memory pointer afterwards (`FmpOk`). This module walks
-both helpers from the check's node and shows that they keep `FmpOk`: every pointer move is the
-allocator's, which never lowers it, and every word they write lies at or above the pointer, or in
-the scratch words below `0x40`.
+they encode a call to the manager; the encoding needs the free-memory pointer afterwards (`FmpOk`).
+This module walks both helpers from the check's node and shows that they keep `FmpOk`: every
+pointer move is the allocator's, which never lowers it, and every word they write lies at or above
+the pointer, or in the scratch words below `0x40`. The `STATICCALL`'s data begins with
+`extsload`'s first byte `0x1e`, so the spawn meets any `SendsSafe` obligation
+(`HandlerKit.SAhead.staticcallSafe`).
 -/
 
 namespace Blanc.Lift.UniswapV4.PositionManager.HandlerFmp
@@ -228,33 +229,12 @@ theorem decodeWordS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Ca
   · intro nx _ hs _ _ _ _
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
 
-/-- Pass a `STATICCALL` whose spawn `C` admits because it is static. -/
-theorem SAhead.staticcallC {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
-    {ctx : CallContext} {mem : Memory} {gas target ii size oi os : U256}
-    {rest : List U256} (hn : ctx.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
-    (run : SFunc.RunPrefix c nd (.next (.message .staticcall) f) endN) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = gas :: target :: ii :: size :: oi :: os :: rest)
-    (hm : nd.start.state.memory.ByteEq mem)
-    (k : ∀ nx (flag : U256) (bytes : Bytes), SFunc.RunPrefix c nx f endN →
-      nx.start.context = ctx → nx.start.state.stack = flag :: rest → bytes.length ≤ os.toNat →
-      nx.start.state.memory.ByteEq (mem.write oi.toNat bytes) → SAhead F g S C nx endN) :
-    SAhead F g S C nd endN := by
-  have hop : nd.start.context.code.getOp nd.start.pc = some (.next (.message .staticcall)) := by
-    cases run with
-    | cut hop _ => exact hop
-    | next hop _ _ _ _ => exact hop
-  refine SAhead.staticcall hn run hc hst hm (fun s sp _ => hC _ s ?_)
-    (fun nx flag bytes _ => k nx flag bytes)
-  obtain ⟨pending, actual⟩ := message_spawn_of_nodeSpawn hop sp
-  exact staticcall_spawn_static hst (by rw [hc]; exact hn) actual
-
 /-- **The liquidity read at `0x2e68`, from the check's node**: it keeps `FmpOk`; its one message is
-a static call. -/
+a static call of the manager's `extsload` (`0x1e2eaeaf`), whose data begins with `0x1e`. -/
 theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
     {W : World} {a1 a2 a3 a4 ret : U256} {rest : List U256}
     (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (fmp : FmpOk M)
+    (safe : SendsSafe C) (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_2e68_c161 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = a1 :: a2 :: a3 :: a4 :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
@@ -269,17 +249,17 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
   intro nx hs hc hst hm hw
   show SAhead F g S C nx ek
   step_spine_all
-  clear * - rules hC k hs hc hst hm hw lo hi hx
+  clear * - rules safe k hs hc hst hm hw lo hi hx
   rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl, hx] at hst hm
   obtain ⟨M1, hm, e1⟩ : ∃ M1, nx.start.state.memory.ByteEq M1 ∧ M1.wordAt 0x40 = x :=
     ⟨_, hm, by fmp_simp; exact hx⟩
-  clear * - rules hC k hs hc hst hm hw lo hi e1
+  clear * - rules safe k hs hc hst hm hw lo hi e1
   refine SAhead.enterCall (show cert.prog[228]? = some t_4bbf_c228 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   dsimp only [t_4bbf_c228] at hs
   show SAhead F g S C nx ek'
   step_spine_all
-  clear * - rules hC k hs hc hst hm hw lo hi e1 cont
+  clear * - rules safe k hs hc hst hm hw lo hi e1 cont
   rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl, e1] at hst hm
   refine SAhead.enterCall (show cert.prog[118]? = some t_06ae_c118 from rfl) hs hc hst hm hw ?_
   intro nx ek'' _ _ hs hc hst hm hw cont'
@@ -297,7 +277,7 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
   obtain ⟨M2, hm, e2⟩ : ∃ M2, mid.start.state.memory.ByteEq M2 ∧ M2.wordAt 0x40 = n :=
     ⟨_, hm, by fmp_simp⟩
   have lo2 : 0x80 ≤ n.toNat := by omega
-  clear * - rules hC k hs hc hst hm hw lo2 bound e2
+  clear * - rules safe k hs hc hst hm hw lo2 bound e2
   show SAhead F g S C mid ek
   dsimp only [t_2ea3_c161] at hs
   step_spine_all
@@ -315,7 +295,7 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
     step_spine_all
     exact SAhead.drop (Ahead.last hs)
   intro nx _ hs hc hst hm hw
-  clear * - rules hC k hs hc hst hm hw lo2 bound e2
+  clear * - rules safe k hs hc hst hm hw lo2 bound e2
   show SAhead F g S C nx ek
   dsimp only [t_2eaf_c161] at hs
   step_spine_all
@@ -337,9 +317,10 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
   rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
   fmp_simp at hst
   have lo3 : 0x80 ≤ n3.toNat := by omega
-  obtain ⟨M3, hm, e3⟩ : ∃ M3, nx.start.state.memory.ByteEq M3 ∧ M3.wordAt 0x40 = n3 :=
-    ⟨_, hm, by fmp_simp⟩
-  clear * - rules hC k hs hc hst hm hw lo3 bound3 e3
+  obtain ⟨M3, hm, e3, h3⟩ : ∃ M3, nx.start.state.memory.ByteEq M3 ∧ M3.wordAt 0x40 = n3 ∧
+      SafeHead (M3.byteAt n3.toNat) :=
+    ⟨_, hm, by fmp_simp, by unfold SafeHead; fmp_simp; head_simp; decide +kernel⟩
+  clear * - rules safe k hs hc hst hm hw lo3 bound3 e3 h3
   refine cpsPre_jump (show cert.prog[260]? = some t_2f0f_c260 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_2f0f_c260] at hs
@@ -348,7 +329,7 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
   apply cpsPre_gas hs hc hst hm hw
   intro nx _ hs hc hst hm hw
   show SAhead F g S C nx ek
-  refine SAhead.staticcallC rules hC hs hc hst hm ?_
+  refine SAhead.staticcallSafe rules safe hs hc hst hm (Or.inr h3) ?_
   intro nx flag bytes hs hc hst _ hm
   have hw : nx.start.state.world = nx.start.state.world := rfl
   obtain ⟨M4, hm, e4⟩ : ∃ M4, nx.start.state.memory.ByteEq M4 ∧ M4.wordAt 0x40 = n3 :=

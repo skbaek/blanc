@@ -16,6 +16,10 @@ module adds what lets it name the check's node:
   calls since `g`. It has a `SpineStep` instance, so the generic step lemmas and tactics run on it;
   `SAhead.store`, `SAhead.staticcall`, `SAhead.call` and `SAhead.enterCall` pass the operations
   a `SpineStep` walk cannot.
+* `SendsSafe C`: the obligation on spawns whose data's first byte is neither `modifyLiquidity`'s
+  `0x5a` nor `unlock`'s `0x48`; `SAhead.staticcallSafe` passes a `STATICCALL` whose input window
+  starts at such a byte (`head_simp` reads it through the writes after the selector), so a walk
+  asks nothing of static spawns beyond their data.
 * `EAhead F g S C`: `Ahead F S C` after the check's node `g` with calls allowed since (after a
   `CALL`, `SAhead.callE`); `EAhead.enterCall` enters a helper in that mode.
 * `guardWalk`: the deployed `onlyIfApproved` check (`0x32b6`) for any spender word, walked for any
@@ -183,6 +187,45 @@ theorem SAhead.staticcall {ctx : CallContext} {mem : Memory} {gas target ii size
       (byteEq_of_eq memory (byteEq_write (fun j => (Memory.byteAt_extends _ _ j).trans (hm j)) _ _))
       loc (pre.trans (StaticPrefix.step next static))
 
+/-- **The obligation on calls whose data cannot carry `modifyLiquidity` or `unlock`**: a spawn
+whose data's first byte (zero when it is empty) is neither `modifyLiquidity`'s `0x5a` nor
+`unlock`'s `0x48`. -/
+def SendsSafe (C : Frame.Run.Node → Spawn → Prop) : Prop :=
+  ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 ≠ 0x5a →
+    s.child.message.context.calldata.headD 0 ≠ 0x48 → C x s
+
+/-- A first byte that is neither `0x5a` nor `0x48`. -/
+def SafeHead (b : UInt8) : Prop := b ≠ 0x5a ∧ b ≠ 0x48
+
+/-- **A spawn whose data is a memory window starting at a safe byte**, or empty, meets `C`. -/
+theorem SendsSafe.of_window {x : Frame.Run.Node} {s : Spawn} {mem : Memory} {ii size : U256}
+    (safe : SendsSafe C) (sp : nodeSpawn x = some s)
+    (data : s.child.message.context.calldata = (mem.read ii.toNat size.toNat).1)
+    (head : size.toNat = 0 ∨ SafeHead (mem.byteAt ii.toNat)) : C x s := by
+  have first : s.child.message.context.calldata.headD 0 =
+      if size.toNat = 0 then 0 else mem.byteAt ii.toNat := by
+    rw [data, Memory.read_headD]
+  rcases head with zero | ⟨h1, h2⟩
+  · rw [zero] at first; simp only [↓reduceIte] at first
+    exact safe _ s sp (by rw [first]; decide) (by rw [first]; decide)
+  · refine safe _ s sp ?_ ?_ <;> rw [first] <;> split
+    all_goals first | decide | assumption
+
+/-- **Pass a `STATICCALL` whose input starts with a safe byte**, or is empty, keeping the check's
+node: the spawn meets `C` by `SendsSafe`. -/
+theorem SAhead.staticcallSafe {ctx : CallContext} {mem : Memory} {gas target ii size oi os : U256}
+    {rest : List U256} (hn : ctx.block.rules.stateGas = none) (safe : SendsSafe C)
+    (run : SFunc.RunPrefix c nd (.next (.message .staticcall) f) endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = gas :: target :: ii :: size :: oi :: os :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (head : size.toNat = 0 ∨ SafeHead (mem.byteAt ii.toNat))
+    (k : ∀ nx (flag : U256) (bytes : Bytes), SFunc.RunPrefix c nx f endN →
+      nx.start.context = ctx → nx.start.state.stack = flag :: rest → bytes.length ≤ os.toNat →
+      nx.start.state.memory.ByteEq (mem.write oi.toNat bytes) → SAhead F g S C nx endN) :
+    SAhead F g S C nd endN :=
+  SAhead.staticcall hn run hc hst hm (fun _ sp data => safe.of_window sp data head)
+    (fun nx flag bytes _ => k nx flag bytes)
+
 /-- The continuation of a `JUMP` is at the popped target. -/
 theorem jump_target_pc {nd nx : Frame.Run.Node} {d : U256} {rest : List U256}
     (hop : nd.start.context.code.getOp nd.start.pc = some (.jump .jump))
@@ -260,6 +303,33 @@ theorem SAhead.mappingHash {ctx : CallContext} {mem : Memory} {W : World}
   exact k nx next cx stack memory world observed
 
 end
+
+/-! ### A call's first byte through the writes after its selector -/
+
+/-- The byte at `Q` survives a write strictly above it, at `Q + c` (no wrap below `2^64`). -/
+theorem byteAt_write_add {M : Memory} {Q c : U256} (bs : Bytes) (hi : Q.toNat < 2 ^ 64)
+    (pos : 0 < c.toNat) (hc : c.toNat < 2 ^ 64) :
+    (M.write (Q + c).toNat bs).byteAt Q.toNat = M.byteAt Q.toNat := by
+  apply Memory.byteAt_write_of_lt
+  rw [toNat_add_small (by omega)]
+  omega
+
+/-- `byteAt_write_add` with the offset first. -/
+theorem byteAt_write_add' {M : Memory} {Q c : U256} (bs : Bytes) (hi : Q.toNat < 2 ^ 64)
+    (pos : 0 < c.toNat) (hc : c.toNat < 2 ^ 64) :
+    (M.write (c + Q).toNat bs).byteAt Q.toNat = M.byteAt Q.toNat := by
+  rw [U256.add_comm]
+  exact byteAt_write_add bs hi pos hc
+
+/-- The byte at `Q` after a word written at `Q`: the word's first byte. -/
+theorem byteAt_write_word (M : Memory) (Q v : U256) :
+    (M.write Q.toNat v.toBytes).byteAt Q.toNat = v.toBytes.getD 0 0 := by
+  rw [Memory.byteAt_write_in (Nat.le_refl _) (by rw [U256.length_toBytes]; omega), Nat.sub_self]
+
+/-- The simp set that reads the call data's first byte through the writes after its selector. -/
+macro "head_simp" : tactic =>
+  `(tactic| simp (disch := first | assumption | decide | omega) only
+    [byteAt_write_add, byteAt_write_add', byteAt_write_word])
 
 /-! ### The deployed `onlyIfApproved` check, for any spender -/
 

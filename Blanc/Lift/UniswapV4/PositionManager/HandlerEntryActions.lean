@@ -5,9 +5,9 @@ import Blanc.Lift.UniswapV4.PositionManager.ActionBodies
 
 Row B2f of goal `blanc-uniswap-line-v1`: the burn handler (`HandlerEntryBurn.burnSpec`) and the nine
 non-handler action bodies (`ActionBodies`) discharge the fields of `HandlerEntry.ActionSpecs` for
-codes `0x03` and `nonHandlerCodes`. The bodies add one premise to burn's: `SendsSafe C`, every spawn
-(static or not) whose data is empty or begins with neither `0x5a` (`modifyLiquidity`) nor `0x48`
-(`unlock`) meets `C`.
+codes `0x03` and `nonHandlerCodes`. Both ask `SendsSafe C` of their calls: every spawn (static or
+not) whose data is empty or begins with neither `0x5a` (`modifyLiquidity`) nor `0x48` (`unlock`)
+meets `C`.
 -/
 
 namespace Blanc.Lift.UniswapV4.PositionManager.HandlerEntryActions
@@ -23,26 +23,25 @@ def nonHandlerCodes : List U256 := [0x0b, 0x0d, 0x0e, 0x11, 0x12, 0x13, 0x14, 0x
 
 variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
 
-/-- **Requests of burns and non-handler actions**: under `burnSpec`'s premises and `SendsSafe C`,
-the action specs for requests whose every action is a burn (`0x03`) or in `nonHandlerCodes`; the
+/-- **Requests of burns and non-handler actions**: under `burnSpec`'s premises (`SendsSafe C`
+among them), the action specs for requests whose every action is a burn (`0x03`) or in `nonHandlerCodes`; the
 other handlers' codes are excluded by `ActOk`, so their fields are vacuous. Widens
 `HandlerEntryBurn.burnOnlySpecs`. -/
 theorem burnAndPlainSpecs (rules : F.start.context.block.rules.stateGas = none)
     (hS : ∀ x, BurnStore F x → S x) (hSub : ∀ x, BurnSubStore F x → S x)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
+    (safe : SendsSafe C)
     (hLiq : ∀ (x0 : U256) g x s, GuardAt F g x0 →
       Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
       calldataWord s.child.message.context.calldata 8 = x0.toNat → C x s)
     (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xb1 →
-      C x s)
-    (safe : SendsSafe C) :
+      C x s) :
     ActionSpecs F S C (fun a => a = 0x03 ∨ a ∈ nonHandlerCodes) where
   increase h := absurd h (by decide)
   decrease h := absurd h (by decide)
   mint h := absurd h (by decide)
-  burn _ := burnSpec rules hS hSub hC hLiq hNotify
+  burn _ := burnSpec rules hS hSub safe hLiq hNotify
   increaseDeltas h := absurd h (by decide)
   mintDeltas h := absurd h (by decide)
   settle _ := body0b rules safe

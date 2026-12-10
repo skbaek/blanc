@@ -15,7 +15,8 @@ returning through `0x02b5`.
 
 The stretch before the mint body stores nothing and spawns only static calls, so `mintDeltasSpec`
 is `HandlerMintCall.mintSpec`'s statement for entry 270: the same store obligation (`MintStore`),
-the same call obligation (`hCall`), and `hC` for the static reads.
+the same call obligation (`hCall`), and `SendsSafe` for the static reads (their data begins with
+`extsload`'s `0x1e` or `exttload`'s `0xf1`).
 -/
 
 namespace Blanc.Lift.UniswapV4.PositionManager.HandlerMintDeltas
@@ -33,7 +34,7 @@ call, made after the `ALREADY_MINTED` check (`hCall`, as for `mintSpec`); it ret
 `FmpOk`. -/
 theorem mintDeltasWalk (rules : F.start.context.block.rules.stateGas = none)
     (hS : ∀ x, MintStore F x → S x)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
+    (safe : SendsSafe C)
     (hCall : ∀ g (T : U256) x s, MintAt F g T → T.toBytes ++ (2 : U256).toBytes ∈ hashed F →
       Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
@@ -58,21 +59,21 @@ theorem mintDeltasWalk (rules : F.start.context.block.rules.stateGas = none)
   refine decodeKeyS fmp hs hc hst hm hw ?_
   intro mid K M1 same hc hst hm hw f1
   have hs := cont mid same
-  clear * - rules hS hC hCall k hs hc hst hm hw f1 len
+  clear * - rules hS safe hCall k hs hc hst hm hw f1 len
   show SAhead F g0 S C mid ek
   dsimp only [t_4571_c270] at hs
   step_spine_all
   refine SAhead.enterCall (show cert.prog[297]? = some t_5264_c297 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
-  refine slot0S rules hC f1 hs hc hst hm hw ?_
+  refine slot0S rules safe f1 hs hc hst hm hw ?_
   intro mid v0 v1 v2 v3 M2 same hc hst hm f2
   have hs := cont mid same
-  clear * - rules hS hC hCall k hs hc hst hm f2 len
+  clear * - rules hS safe hCall k hs hc hst hm f2 len
   have hw : mid.start.state.world = mid.start.state.world := rfl
   show SAhead F g0 S C mid ek
   dsimp only [t_4598_c270] at hs
   step_spine_all
-  refine SAhead.staticOverMem rules hC (show cert.prog[298]? = some t_5303_c298 from rfl)
+  refine SAhead.staticOverMem (show cert.prog[298]? = some t_5303_c298 from rfl)
     (show cert.entries[298]? = some ⟨0x5303, [.unk, .ret], 1⟩ from rfl) (by decide +kernel)
     hs hc hst hm ?_
   intro mid out ol hc hst hm hs
@@ -83,7 +84,7 @@ theorem mintDeltasWalk (rules : F.start.context.block.rules.stateGas = none)
   show SAhead F g0 S C mid ek
   dsimp only [t_45a4_c270] at hs
   step_spine_all
-  refine SAhead.staticOverMem rules hC (show cert.prog[298]? = some t_5303_c298 from rfl)
+  refine SAhead.staticOverMem (show cert.prog[298]? = some t_5303_c298 from rfl)
     (show cert.entries[298]? = some ⟨0x5303, [.unk, .ret], 1⟩ from rfl) (by decide +kernel)
     hs hc hst hm ?_
   intro mid out ol hc hst hm hs
@@ -107,10 +108,10 @@ theorem mintDeltasWalk (rules : F.start.context.block.rules.stateGas = none)
   step_spine_all
   refine SAhead.enterCall (show cert.prog[299]? = some t_4ddd_c299 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
-  refine deltaS rules hC f2 hs hc hst hm hw ?_
+  refine deltaS rules safe f2 hs hc hst hm hw ?_
   intro mid d0 M3 same hc hst hm f3
   have hs := cont mid same
-  clear * - rules hS hC hCall k hs hc hst hm f3 len
+  clear * - rules hS safe hCall k hs hc hst hm f3 len
   have hw : mid.start.state.world = mid.start.state.world := rfl
   show SAhead F g0 S C mid ek
   dsimp only [t_45c0_c270] at hs
@@ -128,15 +129,15 @@ theorem mintDeltasWalk (rules : F.start.context.block.rules.stateGas = none)
   step_spine_all
   refine SAhead.enterCall (show cert.prog[299]? = some t_4ddd_c299 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
-  refine deltaS rules hC f3 hs hc hst hm hw ?_
+  refine deltaS rules safe f3 hs hc hst hm hw ?_
   intro mid d1 M4 same hc hst hm f4
   have hs := cont mid same
-  clear * - rules hS hC hCall k hs hc hst hm f4 len
+  clear * - rules hS safe hCall k hs hc hst hm f4 len
   have hw : mid.start.state.world = mid.start.state.world := rfl
   show SAhead F g0 S C mid ek
   dsimp only [t_45d2_c270] at hs
   step_spine_all
-  refine SAhead.staticOverMem rules hC (show cert.prog[300]? = some t_564f_c300 from rfl)
+  refine SAhead.staticOverMem (show cert.prog[300]? = some t_564f_c300 from rfl)
     (show cert.entries[300]? = some ⟨0x564f, [.unk, .unk, .unk, .unk, .unk, .ret], 1⟩ from rfl)
     (by decide +kernel) hs hc hst hm ?_
   intro mid out ol hc hst hm hs
@@ -167,7 +168,7 @@ last the hook data's length, it meets `HandlerSpec` with `mintSpec`'s obligation
 of the manager. -/
 theorem mintDeltasSpec (rules : F.start.context.block.rules.stateGas = none)
     (hS : ∀ x, MintStore F x → S x)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
+    (safe : SendsSafe C)
     (hCall : ∀ g (T : U256) x s, MintAt F g T → T.toBytes ++ (2 : U256).toBytes ∈ hashed F →
       Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
@@ -176,6 +177,6 @@ theorem mintDeltasSpec (rules : F.start.context.block.rules.stateGas = none)
   intro nd ek M args ret rest hlen pre fmp hs hc hst hm k
   match args, hlen, pre, hst with
   | [x0, x1, x2, x3, x4, x5, x6, x7], _, pre, hst =>
-    exact mintDeltasWalk rules hS hC hCall fmp pre hs hc hst hm rfl k
+    exact mintDeltasWalk rules hS safe hCall fmp pre hs hc hst hm rfl k
 
 end Blanc.Lift.UniswapV4.PositionManager.HandlerMintDeltas

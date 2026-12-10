@@ -10,9 +10,9 @@ and show of each `CALL` that its data's first byte is neither `modifyLiquidity`'
 
 * `FnSpec F S C body n m pre`: a helper's walk from its entry, with `n` arguments (satisfying
   `pre`) above the return address, a valid free-memory pointer in and out, and `m` results.
-* `SendsSafe C`: the obligation on spawns whose data's first byte is neither `0x5a` nor `0x48`;
-  `Ahead.callSafe` passes a `CALL` whose input window starts at such a byte (or is empty),
-  `Ahead.staticcallC` a `STATICCALL` for a `C` that admits static spawns.
+* `HandlerKit.SendsSafe C` (the obligation on spawns whose data's first byte is neither `0x5a`
+  nor `0x48`, shared with the handler walks): `Ahead.callSafe` and `Ahead.staticcallSafe` pass a
+  `CALL` or `STATICCALL` whose input window starts at such a byte (or is empty).
 * the masks of the helpers crossed without a walk (`actQuiet`, `actMem`, `actClosed`), and steps
   the shared set lacks (`ADDRESS`, `BALANCE`, `SELFBALANCE`), the allocator (`allocA`).
 -/
@@ -74,15 +74,6 @@ def FnSpec (F : Frame.Run.Node) (S : Frame.Run.Node → Prop) (C : Frame.Run.Nod
       FmpOk M' → Ahead F S C mid none) →
     Ahead F S C nd ek
 
-/-- **The obligation on calls the actions make**: a spawn whose data's first byte (zero when it is
-empty) is neither `modifyLiquidity`'s `0x5a` nor `unlock`'s `0x48`. -/
-def SendsSafe (C : Frame.Run.Node → Spawn → Prop) : Prop :=
-  ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 ≠ 0x5a →
-    s.child.message.context.calldata.headD 0 ≠ 0x48 → C x s
-
-/-- A first byte that is neither `0x5a` nor `0x48`. -/
-def SafeHead (b : UInt8) : Prop := b ≠ 0x5a ∧ b ≠ 0x48
-
 section
 
 variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
@@ -98,17 +89,8 @@ theorem Ahead.callSafe {ctx : CallContext} {mem : Memory} {gas target value ii s
     (k : ∀ nx (flag : U256) (bytes : Bytes), SFunc.RunPrefix c nx f endN → nx.start.context = ctx →
       nx.start.state.stack = flag :: rest → bytes.length ≤ os.toNat →
       nx.start.state.memory.ByteEq (mem.write oi.toNat bytes) → Ahead F S C nx endN) :
-    Ahead F S C nd endN := by
-  refine Ahead.call hn run hc hst hm ?_ k
-  intro s sp data
-  have first : s.child.message.context.calldata.headD 0 =
-      if size.toNat = 0 then 0 else mem.byteAt ii.toNat := by
-    rw [data, Memory.read_headD]
-  rcases head with zero | ⟨h1, h2⟩
-  · rw [zero] at first; simp only [↓reduceIte] at first
-    exact safe _ s sp (by rw [first]; decide) (by rw [first]; decide)
-  · refine safe _ s sp ?_ ?_ <;> rw [first] <;> split
-    all_goals first | decide | assumption
+    Ahead F S C nd endN :=
+  Ahead.call hn run hc hst hm (fun _ sp data => safe.of_window sp data head) k
 
 /-- **Pass a `STATICCALL` whose input starts with a safe byte**, or is empty: the spawn meets `C`
 by `SendsSafe`, static or not. -/
@@ -121,36 +103,8 @@ theorem Ahead.staticcallSafe {ctx : CallContext} {mem : Memory} {gas target ii s
     (k : ∀ nx (flag : U256) (bytes : Bytes), SFunc.RunPrefix c nx f endN →
       nx.start.context = ctx → nx.start.state.stack = flag :: rest → bytes.length ≤ os.toNat →
       nx.start.state.memory.ByteEq (mem.write oi.toNat bytes) → Ahead F S C nx endN) :
-    Ahead F S C nd endN := by
-  refine Ahead.staticcall hn run hc hst hm ?_ k
-  intro s sp data
-  have first : s.child.message.context.calldata.headD 0 =
-      if size.toNat = 0 then 0 else mem.byteAt ii.toNat := by
-    rw [data, Memory.read_headD]
-  rcases head with zero | ⟨h1, h2⟩
-  · rw [zero] at first; simp only [↓reduceIte] at first
-    exact safe _ s sp (by rw [first]; decide) (by rw [first]; decide)
-  · refine safe _ s sp ?_ ?_ <;> rw [first] <;> split
-    all_goals first | decide | assumption
-
-/-- Pass a `STATICCALL` whose spawn `C` admits because it is static. -/
-theorem Ahead.staticcallC {ctx : CallContext} {mem : Memory} {gas target ii size oi os : U256}
-    {rest : List U256} (hn : ctx.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
-    (run : SFunc.RunPrefix c nd (.next (.message .staticcall) f) endN) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = gas :: target :: ii :: size :: oi :: os :: rest)
-    (hm : nd.start.state.memory.ByteEq mem)
-    (k : ∀ nx (flag : U256) (bytes : Bytes), SFunc.RunPrefix c nx f endN →
-      nx.start.context = ctx → nx.start.state.stack = flag :: rest → bytes.length ≤ os.toNat →
-      nx.start.state.memory.ByteEq (mem.write oi.toNat bytes) → Ahead F S C nx endN) :
-    Ahead F S C nd endN := by
-  have hop : nd.start.context.code.getOp nd.start.pc = some (.next (.message .staticcall)) := by
-    cases run with
-    | cut hop _ => exact hop
-    | next hop _ _ _ _ => exact hop
-  refine Ahead.staticcall hn run hc hst hm (fun s sp _ => hC _ s ?_) k
-  obtain ⟨pending, actual⟩ := message_spawn_of_nodeSpawn hop sp
-  exact staticcall_spawn_static hst (by rw [hc]; exact hn) actual
+    Ahead F S C nd endN :=
+  Ahead.staticcall hn run hc hst hm (fun _ sp data => safe.of_window sp data head) k
 
 /-- **Cross a quiet helper that writes no memory** on its returning paths (the masks of this
 module). -/
@@ -313,31 +267,6 @@ theorem fmpOk_reply {M : Memory} {oi os : U256} {bytes : Bytes} (fmp : FmpOk M)
   refine fmpOk_of_wordAt (Memory.wordAt_eq_of_agreeOn
     (Memory.agreeOn_write_of_disjoint M oi.toNat _ _ bytes ?_)) fmp
   omega
-
-/-- The byte at `Q` survives a write strictly above it, at `Q + c` (no wrap below `2^64`). -/
-theorem byteAt_write_add {M : Memory} {Q c : U256} (bs : Bytes) (hi : Q.toNat < 2 ^ 64)
-    (pos : 0 < c.toNat) (hc : c.toNat < 2 ^ 64) :
-    (M.write (Q + c).toNat bs).byteAt Q.toNat = M.byteAt Q.toNat := by
-  apply Memory.byteAt_write_of_lt
-  rw [toNat_add_small (by omega)]
-  omega
-
-/-- `byteAt_write_add` with the offset first. -/
-theorem byteAt_write_add' {M : Memory} {Q c : U256} (bs : Bytes) (hi : Q.toNat < 2 ^ 64)
-    (pos : 0 < c.toNat) (hc : c.toNat < 2 ^ 64) :
-    (M.write (c + Q).toNat bs).byteAt Q.toNat = M.byteAt Q.toNat := by
-  rw [U256.add_comm]
-  exact byteAt_write_add bs hi pos hc
-
-/-- The byte at `Q` after a word written at `Q`: the word's first byte. -/
-theorem byteAt_write_word (M : Memory) (Q v : U256) :
-    (M.write Q.toNat v.toBytes).byteAt Q.toNat = v.toBytes.getD 0 0 := by
-  rw [Memory.byteAt_write_in (Nat.le_refl _) (by rw [U256.length_toBytes]; omega), Nat.sub_self]
-
-/-- The simp set that reads the call data's first byte through the writes after its selector. -/
-macro "head_simp" : tactic =>
-  `(tactic| simp (disch := first | assumption | decide | omega) only
-    [byteAt_write_add, byteAt_write_add', byteAt_write_word])
 
 /-! ### The allocator -/
 

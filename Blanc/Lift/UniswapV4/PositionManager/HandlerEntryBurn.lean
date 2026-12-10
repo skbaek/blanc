@@ -19,7 +19,7 @@ variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node 
 (`272`, `0x41c1`) meets `HandlerSpec`, the interface the action loop plugs handlers into. -/
 theorem burnSpec (rules : F.start.context.block.rules.stateGas = none)
     (hS : ∀ x, BurnStore F x → S x) (hSub : ∀ x, BurnSubStore F x → S x)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
+    (safe : SendsSafe C)
     (hLiq : ∀ (x0 : U256) g x s, GuardAt F g x0 →
       Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
@@ -31,7 +31,7 @@ theorem burnSpec (rules : F.start.context.block.rules.stateGas = none)
   intro nd ek M args ret rest len pre fmp hs hc hst hm k
   match args, len, pre, hst with
   | [x0, x1, x2, x3, x4], _, pre, hst =>
-    exact burnWalk rules hS hSub hC (hLiq x0) hNotify fmp pre hs hc hst hm rfl k
+    exact burnWalk rules hS hSub safe (hLiq x0) hNotify fmp pre hs hc hst hm rfl k
 
 
 /-- **Burn-only requests**: under `burnSpec`'s premises, the action specs for requests whose every
@@ -39,7 +39,7 @@ action is a burn (code `0x03`); the other codes are excluded by `ActOk`, so thei
 vacuous. -/
 theorem burnOnlySpecs (rules : F.start.context.block.rules.stateGas = none)
     (hS : ∀ x, BurnStore F x → S x) (hSub : ∀ x, BurnSubStore F x → S x)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
+    (safe : SendsSafe C)
     (hLiq : ∀ (x0 : U256) g x s, GuardAt F g x0 →
       Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
@@ -51,7 +51,7 @@ theorem burnOnlySpecs (rules : F.start.context.block.rules.stateGas = none)
   increase h := absurd h (by decide)
   decrease h := absurd h (by decide)
   mint h := absurd h (by decide)
-  burn _ := burnSpec rules hS hSub hC hLiq hNotify
+  burn _ := burnSpec rules hS hSub safe hLiq hNotify
   increaseDeltas h := absurd h (by decide)
   mintDeltas h := absurd h (by decide)
   settle h := absurd h (by decide)

@@ -19,9 +19,10 @@ terms:
 * `burn_checked`: with B2e's `LockerIsAtHandlerReads` (taken as a hypothesis here), the call is
   `CheckedBefore F x (LockerPasses F x0)`.
 * `HandlerCallRule`: the `C` the handler walks carry, which gives `PosmHandlerRulesOn`'s
-  `liquidityCalls` clause and `HandlersSendNoUnlock`'s conclusion for every call that is not static;
+  `liquidityCalls` clause and `HandlersSendNoUnlock`'s conclusion for every call, static or not;
   `burn_hCall` is burn's `hCall` for it (`burn_hLiq` the composed walk's `hLiq`),
-  `HandlerCallRule.static` its `hC`, `HandlerCallRule.of_head_b1` its `hNotify`.
+  `handlerCallRule_sendsSafe` its `SendsSafe` (a call whose data begins with neither `0x5a` nor
+  `0x48`: `HandlerCallRule.of_head_ne`), `HandlerCallRule.of_head_b1` its `hNotify`.
 * `BurnStoreClauses`, `burnStore_clauses`, `burnSubStore_clauses`: each store of the burn
   (`BurnStore`, `BurnSubStore`) meets `PosmFrameStores`' clause for the word it hits, in the
   locker's disjunct, and hits neither the operator word nor the filed key.
@@ -32,7 +33,7 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.V4 Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager (code)
 open Blanc.Lift.UniswapV4.PositionManager.CallSites (code_startClosed)
-open Blanc.Lift.UniswapV4.PositionManager.HandlerKit (StaticPrefix GuardPass)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerKit (StaticPrefix GuardPass SendsSafe)
 open Blanc.Lift.UniswapV4.PositionManager.HandlerBurn (GuardAt BurnStore)
 open Blanc.Lift.UniswapV4.PositionManager.HandlerBurnNotify (BurnSubStore)
 open Blanc.Lift.UniswapV4.PositionManager.SubscribeWalk (hashed)
@@ -114,40 +115,15 @@ theorem burn_checked {F g x : Frame.Run.Node} {x0 : U256} (frame : PosmFrame F)
   ⟨g, ⟨loc.subset (spine_self_mem g), pre.mem⟩, quietUpto_of_staticPrefix pre,
     guard_lockerPasses frame reads entry static sized guard⟩
 
-/-- **What a handler walk proves of each spawn**: it is static; or it does not send `unlock`, and a
-`modifyLiquidity` with salt `t` follows the locker's check for `t` or a minting's check that `t` has
-no owner. -/
+/-- **What a handler walk proves of each spawn**: it does not send `unlock`, and a `modifyLiquidity`
+with salt `t` follows the locker's check for `t` or a minting's check that `t` has no owner. The
+walks prove it of every spawn, static or not: a static read's data begins with its selector's first
+byte (`HandlerKit.SendsSafe`, `handlerCallRule_sendsSafe`). -/
 def HandlerCallRule (F x : Frame.Run.Node) (s : Spawn) : Prop :=
-  s.child.message.context.isStatic = true ∨
-    (calldataSelector s.child.message.context.calldata ≠ selUnlockSent ∧
-      ∀ t : U256, calldataSelector s.child.message.context.calldata = selModifyLiquidity →
-        calldataWord s.child.message.context.calldata 8 = t.toNat →
-          CheckedBefore F x (LockerPasses F t) ∨ CheckedBefore F x (Unminted t))
-
-/-- A static spawn meets the rule (the walks' `hC`). -/
-theorem HandlerCallRule.static {F x : Frame.Run.Node} {s : Spawn}
-    (h : s.child.message.context.isStatic = true) : HandlerCallRule F x s :=
-  Or.inl h
-
-/-- **The rule gives `liquidityCalls`** for a call that is not static. -/
-theorem HandlerCallRule.liquidityCalls {F x : Frame.Run.Node} {s : Spawn} {t : U256}
-    (rule : HandlerCallRule F x s) (notStatic : s.child.message.context.isStatic = false)
-    (sel : calldataSelector s.child.message.context.calldata = selModifyLiquidity)
-    (salt : calldataWord s.child.message.context.calldata 8 = t.toNat) :
-    CheckedBefore F x (LockerPasses F t) ∨ CheckedBefore F x (Unminted t) := by
-  rcases rule with h | ⟨-, h⟩
-  · rw [notStatic] at h
-    cases h
-  · exact h t sel salt
-
-/-- **The rule gives `HandlersSendNoUnlock`'s conclusion** for a call that is not static. -/
-theorem HandlerCallRule.noUnlock {F x : Frame.Run.Node} {s : Spawn}
-    (rule : HandlerCallRule F x s) (notStatic : s.child.message.context.isStatic = false) :
-    calldataSelector s.child.message.context.calldata ≠ selUnlockSent := by
-  rcases rule with h | ⟨h, -⟩
-  · rw [notStatic] at h
-    cases h
-  · exact h
+  calldataSelector s.child.message.context.calldata ≠ selUnlockSent ∧
+    ∀ t : U256, calldataSelector s.child.message.context.calldata = selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 8 = t.toNat →
+        CheckedBefore F x (LockerPasses F t) ∨ CheckedBefore F x (Unminted t)
 
 theorem selModifyLiquidity_ne_unlock : selModifyLiquidity ≠ selUnlockSent := by
   decide +kernel
@@ -163,7 +139,7 @@ theorem burn_hCall {F g : Frame.Run.Node} {x0 : U256} (frame : PosmFrame F)
       nodeSpawn x = some s → calldataSelector s.child.message.context.calldata = selModifyLiquidity →
       calldataWord s.child.message.context.calldata 8 = x0.toNat → HandlerCallRule F x s := by
   intro x s loc pre _ sel salt
-  refine Or.inr ⟨by rw [sel]; exact selModifyLiquidity_ne_unlock, fun t _ salt' => Or.inl ?_⟩
+  refine ⟨by rw [sel]; exact selModifyLiquidity_ne_unlock, fun t _ salt' => Or.inl ?_⟩
   have same : t = x0 := U256.toNat_inj _ _ (salt'.symm.trans salt)
   subst same
   exact burn_checked frame reads entry static sized guard loc pre
@@ -328,17 +304,34 @@ theorem burnSubStore_clauses {F w : Frame.Run.Node} {ref : World} {t : U256} {a 
   obtain ⟨rfl, -⟩ := tokenStore_align apart seen key mem_subscriber s
   exact ⟨g, ⟨loc.subset (spine_self_mem g), inG⟩, guard_lockerPasses frame reads entry static sized guard⟩
 
+/-- **Data beginning with neither `0x5a` nor `0x48`** carries neither `modifyLiquidity`
+(`0x5a6bcfda`) nor `unlock` (`0x48c89491`). Empty data qualifies (its first byte reads as `0`). -/
+theorem selectors_ne_of_head {s : Spawn}
+    (h5a : s.child.message.context.calldata.headD 0 ≠ 0x5a)
+    (h48 : s.child.message.context.calldata.headD 0 ≠ 0x48) :
+    calldataSelector s.child.message.context.calldata ≠ selModifyLiquidity ∧
+      calldataSelector s.child.message.context.calldata ≠ selUnlockSent := by
+  have modify : selModifyLiquidity = (Bytes.toU256 [0x5a, 0x6b, 0xcf, 0xda]).toNat := by decide +kernel
+  have unlock : selUnlockSent = (Bytes.toU256 [0x48, 0xc8, 0x94, 0x91]).toNat := by decide +kernel
+  exact ⟨by rw [modify]; exact calldataSelector_ne_of_head rfl h5a,
+    by rw [unlock]; exact calldataSelector_ne_of_head rfl h48⟩
+
+/-- **A call whose data begins with neither `0x5a` nor `0x48`** meets the rule. -/
+theorem HandlerCallRule.of_head_ne {F x : Frame.Run.Node} {s : Spawn}
+    (h5a : s.child.message.context.calldata.headD 0 ≠ 0x5a)
+    (h48 : s.child.message.context.calldata.headD 0 ≠ 0x48) : HandlerCallRule F x s :=
+  have apart := selectors_ne_of_head h5a h48
+  ⟨apart.2, fun _ sel => (apart.1 sel).elim⟩
+
+/-- **The rule is safe for the walks' calls** (`HandlerKit.SendsSafe`). -/
+theorem handlerCallRule_sendsSafe {F : Frame.Run.Node} : SendsSafe (HandlerCallRule F) :=
+  fun _ _ _ h5a h48 => HandlerCallRule.of_head_ne h5a h48
+
 /-- **A call whose data begins with `0xb1`** (the subscriber's `notifyBurn`) meets the rule: it
 sends neither `modifyLiquidity` nor `unlock`. -/
 theorem HandlerCallRule.of_head_b1 {F x : Frame.Run.Node} {s : Spawn}
-    (head : s.child.message.context.calldata.headD 0 = 0xb1) : HandlerCallRule F x s := by
-  have modify : selModifyLiquidity = (Bytes.toU256 [0x5a, 0x6b, 0xcf, 0xda]).toNat := by decide +kernel
-  have unlock : selUnlockSent = (Bytes.toU256 [0x48, 0xc8, 0x94, 0x91]).toNat := by decide +kernel
-  refine Or.inr ⟨?_, fun t sel => ?_⟩
-  · rw [unlock]
-    exact calldataSelector_ne_of_head rfl (by rw [head]; decide)
-  · rw [modify] at sel
-    exact (calldataSelector_ne_of_head rfl (by rw [head]; decide) sel).elim
+    (head : s.child.message.context.calldata.headD 0 = 0xb1) : HandlerCallRule F x s :=
+  HandlerCallRule.of_head_ne (by rw [head]; decide) (by rw [head]; decide)
 
 /-- **Burn's `hLiq` for the rule** (`HandlerBurnNotify.burnWalk`'s obligation at the manager's
 `modifyLiquidity`). -/

@@ -19,9 +19,12 @@ frame `F`:
 * `FrameStore F x`: for every `ref`, `t`, `a` under the hash premise, the store at `x` meets the
   burn's clauses (`BurnStoreClauses`) or the minting's (`MintStoreClauses`); `storesOf` turns
   either into `PosmFrameStores`.
-* `HandlerCallRule F` (the burn bridge's): the spawn is static, or it is `SafeCall`: it sends no
-  `unlock`, and a `modifyLiquidity` with salt `t` follows the locker's check for `t` or a minting's
-  check that `t` has no owner.
+* `HandlerCallRule F` (the burn bridge's): the spawn sends no `unlock`, and a `modifyLiquidity`
+  with salt `t` follows the locker's check for `t` or a minting's check that `t` has no owner
+  (`SafeCall`). The walks prove it of every spawn, static or not: their static reads of the
+  manager (`extsload`, `exttload`) and the bodies' (`exttload`, tokens' `balanceOf`) send data
+  whose first byte is neither `0x5a` nor `0x48` (`HandlerKit.SendsSafe`,
+  `handlerCallRule_sendsSafe`).
 
 `frameSpecs` gives every action's walk at these obligations: the six handlers' from their
 bridges (burn, mint, `mintFromDeltas`, increase, decrease, increase from deltas, with B2e's
@@ -29,16 +32,15 @@ bridges (burn, mint, `mintFromDeltas`, increase, decrease, increase from deltas,
 `requestAhead` walks the two entries that run the actions in their own frame from the frame's
 first instruction (`ShellLoop`).
 
-**Two named hypotheses remain.**
+**The handlers' static spawns.** `HandlerStaticSpawnsSafe` (a static spawn of the two entries
+that run the actions in their own frame, to the manager, is `SafeCall`) is proved
+(`handlerStaticSpawnsSafe`): `requestAhead` gives `HandlerCallRule`, which is `SafeCall`, at every
+spawn. It is stated as `SafeCall`, not as "neither selector": in a static frame (the callback
+entered under a static context) a handler's `CALL` of `modifyLiquidity` spawns a static child,
+whose selector is `modifyLiquidity`; `SafeCall` still holds there (the handler checked first).
 
-* `HandlerStaticSpawnsSafe`: a static spawn of these two entries' frames to the manager is
-  `SafeCall`. The rule's static disjunct says nothing of a static spawn's data, and the handler
-  walks' obligation at static spawns (`hC`) receives only the child's static flag. The bodies' static
-  spawns are covered by their head bytes (`IntegrityActionBridge.plain_apart`); the handlers' (the
-  burn's, and the `extsload`/`exttload` reads of the mint, `mintFromDeltas` and the deltas handler)
-  are not. It is stated as `SafeCall`, not as "neither selector": in a static frame (the callback
-  entered under a static context) a handler's `CALL` of `modifyLiquidity` spawns a static child,
-  whose selector is `modifyLiquidity`; `SafeCall` still holds there (the handler checked first).
+**One named hypothesis remains.**
+
 * `ModifyCallsApart`: a `modifyLiquidities` frame sends the manager no `modifyLiquidity`. Its one
   call is `unlock` at `0x21ba` (`CallSites.modifyLiquidities_spawn_at_unlock`), whose data the
   selector word at the free-memory pointer and the encoder `166` build; the encoder's memory
@@ -66,21 +68,17 @@ def FrameStore (F x : Frame.Run.Node) : Prop :=
   ∀ (ref : World) (t : U256) (a : Address), PosmPreApart (ownHashes F ++ watchedPre ref t a) →
     BurnStoreClauses F ref t a x ∨ MintStoreClauses F ref t a x
 
-/-- **A safe call**: `HandlerCallRule`'s second disjunct. It sends no `unlock`, and a
-`modifyLiquidity` with salt `t` follows the locker's check for `t` or a minting's check that `t`
-has no owner. -/
+/-- **A safe call**: `HandlerCallRule`. It sends no `unlock`, and a `modifyLiquidity` with salt `t`
+follows the locker's check for `t` or a minting's check that `t` has no owner. -/
 def SafeCall (F x : Frame.Run.Node) (s : Spawn) : Prop :=
-  calldataSelector s.child.message.context.calldata ≠ selUnlockSent ∧
-    ∀ t : U256, calldataSelector s.child.message.context.calldata = selModifyLiquidity →
-      calldataWord s.child.message.context.calldata 8 = t.toNat →
-        CheckedBefore F x (LockerPasses F t) ∨ CheckedBefore F x (Unminted t)
+  HandlerCallRule F x s
 
-/-- The rule is safe where its spawn is not static, and wherever its static spawns are. -/
-theorem HandlerCallRule.safe {F x : Frame.Run.Node} {s : Spawn} (rule : HandlerCallRule F x s)
-    (statics : s.child.message.context.isStatic = true → SafeCall F x s) : SafeCall F x s :=
-  rule.elim statics id
+/-- The rule is `SafeCall`. -/
+theorem HandlerCallRule.safe {F x : Frame.Run.Node} {s : Spawn} (rule : HandlerCallRule F x s) :
+    SafeCall F x s :=
+  rule
 
-/-- **Named hypothesis: the handlers' static spawns are safe.** In a frame entered by
+/-- **The handlers' static spawns are safe** (formerly a named hypothesis). In a frame entered by
 `modifyLiquiditiesWithoutUnlock` or `unlockCallback`, under the antecedents of the frame rules,
 every static spawn to the manager is a `SafeCall`. -/
 def HandlerStaticSpawnsSafe : Prop :=
@@ -141,8 +139,6 @@ theorem frameSpecs {F : Frame.Run.Node} (frame : PosmFrame F) (entry : entrySele
   have rules := frame.noStateGas
   have reads := lockerIsAtHandlerReads
   have hLiq := fun x0 => burn_hLiq (x0 := x0) frame reads entry static sized
-  have hC : ∀ x s, s.child.message.context.isStatic = true → HandlerCallRule F x s :=
-    fun _ _ h => HandlerCallRule.static h
   have hMint : ∀ x, MintStore F x → FrameStore F x :=
     fun _ st _ _ _ apart => Or.inr (mintStore_clauses frame apart st)
   Blanc.Lift.UniswapV4.PositionManager.ShellLoop.allSpecs
@@ -154,11 +150,11 @@ theorem frameSpecs {F : Frame.Run.Node} (frame : PosmFrame F) (entry : entrySele
     (Blanc.Lift.UniswapV4.PositionManager.HandlerEntryBurn.burnSpec rules
       (fun _ st _ _ _ apart => Or.inl (burnStore_clauses frame reads entry static sized apart st))
       (fun _ st _ _ _ apart => Or.inl (burnSubStore_clauses frame reads entry static sized apart st))
-      hC hLiq (fun _ _ _ head => HandlerCallRule.of_head_b1 head))
-    (Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecSpec.deltasSpec rules hC hLiq
+      handlerCallRule_sendsSafe hLiq (fun _ _ _ head => HandlerCallRule.of_head_b1 head))
+    (Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecSpec.deltasSpec rules handlerCallRule_sendsSafe hLiq
       (fun _ _ _ head => HandlerCallRule.of_head_d8 head))
-    (Blanc.Lift.UniswapV4.PositionManager.HandlerMintDeltas.mintDeltasSpec rules hMint hC
-      (mint_hCall frame))
+    (Blanc.Lift.UniswapV4.PositionManager.HandlerMintDeltas.mintDeltasSpec rules hMint
+      handlerCallRule_sendsSafe (mint_hCall frame))
     ⟨body0b rules handlerCallRule_sendsSafe, body0d rules handlerCallRule_sendsSafe,
       body0e rules handlerCallRule_sendsSafe, body11 rules handlerCallRule_sendsSafe,
       body12 rules handlerCallRule_sendsSafe, body13 rules handlerCallRule_sendsSafe,
@@ -202,15 +198,19 @@ theorem requestAhead {F : Frame.Run.Node}
 
 /-! ### The rows -/
 
-/-- **Row B2f: no handler sends `unlock`**, given the handlers' static spawns. -/
-theorem handlersSendNoUnlock (statics : HandlerStaticSpawnsSafe) : HandlersSendNoUnlock := by
-  intro F e frame static sized c s hc spawn toManager
-  have rule := (requestAhead e frame static sized c hc).2 s spawn
-  exact (rule.safe fun st => statics F e frame static sized c s hc spawn st toManager).1
+/-- **The handlers' static spawns are safe**: every spawn of these frames meets
+`HandlerCallRule` (`requestAhead`), static or not. -/
+theorem handlerStaticSpawnsSafe : HandlerStaticSpawnsSafe :=
+  fun _ e frame static sized c s hc spawn _ _ => ((requestAhead e frame static sized c hc).2 s spawn).safe
+
+/-- **Row B2f: no handler sends `unlock`.** -/
+theorem handlersSendNoUnlock : HandlersSendNoUnlock := by
+  intro F e frame static sized c s hc spawn _
+  exact ((requestAhead e frame static sized c hc).2 s spawn).1
 
 /-- **Row B2f's part of the request entries' frame rules** (`liquidityCalls` and
-`PosmFrameStores`), given the handlers' static spawns and `modifyLiquidities`' one call. -/
-theorem posmHandlerRules_rowB2ef (statics : HandlerStaticSpawnsSafe) (modifyCalls : ModifyCallsApart) :
+`PosmFrameStores`), given `modifyLiquidities`' one call. -/
+theorem posmHandlerRules_rowB2ef (modifyCalls : ModifyCallsApart) :
     PosmHandlerRulesOn (· ∈ rowB2ef) := by
   intro F selected frame static sized
   simp only [rowB2ef, List.mem_cons, List.not_mem_nil, or_false] at selected
@@ -230,15 +230,14 @@ theorem posmHandlerRules_rowB2ef (statics : HandlerStaticSpawnsSafe) (modifyCall
         entrySelector F = selCallbackEntry := by
       first | exact Or.inl e | exact Or.inr e
     have ahead := requestAhead e' frame static sized
-    refine ⟨fun t c s hc spawn toManager sel salt => ?_, storesOf fun w hw st => (ahead w hw).1 st⟩
-    exact (((ahead c hc).2 s spawn).safe
-      fun st => statics F e' frame static sized c s hc spawn st toManager).2 t sel salt
+    refine ⟨fun t c s hc spawn _ sel salt => ?_, storesOf fun w hw st => (ahead w hw).1 st⟩
+    exact ((ahead c hc).2 s spawn).2 t sel salt
 
-/-- **The request entries' frame rules** (rows B2e and B2f), given the handlers' static spawns
-and `modifyLiquidities`' one call. -/
-theorem posmFrameRules_rowB2ef (statics : HandlerStaticSpawnsSafe) (modifyCalls : ModifyCallsApart) :
+/-- **The request entries' frame rules** (rows B2e and B2f), given `modifyLiquidities`' one
+call. -/
+theorem posmFrameRules_rowB2ef (modifyCalls : ModifyCallsApart) :
     PosmFrameRulesOn (· ∈ rowB2ef) :=
-  posmFrameRulesOn_rowB2ef (posmShellRules_rowB2ef (handlersSendNoUnlock statics))
-    (posmHandlerRules_rowB2ef statics modifyCalls)
+  posmFrameRulesOn_rowB2ef (posmShellRules_rowB2ef handlersSendNoUnlock)
+    (posmHandlerRules_rowB2ef modifyCalls)
 
 end Blanc.V4.Proof
