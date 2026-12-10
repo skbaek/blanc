@@ -1,0 +1,292 @@
+import Blanc.Lift.CallKeepSite
+import Blanc.Uniswap.V4.Headline.Withdrawal
+import Blanc.Uniswap.V4.Proof.WithdrawalCallList
+
+/-! # Reading the ordered takes from the withdrawal callback's actual call list -/
+
+namespace Blanc.V4.Headline
+
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.Lift.UniswapV4
+open PositionManager.GasCallback
+open PositionManager.GasToCall (managerWord)
+open PoolManager.GasUnlock (TakeTransferCall takePostedWorld)
+
+open Classical
+
+/-- The headline's take selection on the committed part of a frame's raw trace. -/
+noncomputable def committedTakes (items : List Item) : List CallMade :=
+  (callsAmong (ownCalls (keeping (fun _ => False) items))).filter
+    fun c => decide (ByPosmToManager selTake c.call)
+
+private theorem committed_nil : committedTakes [] = [] := by
+  rw [committedTakes, keeping, ownCalls]
+  rfl
+
+private theorem committed_step (r : Frame.Running) (rest : List Item) :
+    committedTakes (.step r :: rest) = committedTakes rest := by
+  rw [committedTakes, keeping, ownCalls]
+  rfl
+
+private theorem committed_call (made : Call) (inside : List Item) (after : World) (rest : List Item) :
+    let body := if succeeded made.result then keeping (fun _ => False) inside else []
+    committedTakes (.call made inside after :: rest) =
+      (if ByPosmToManager selTake made then [⟨made, body, after⟩] else []) ++
+      ((if Lp.Ours made.message.context ∧ succeeded made.result = true then committedTakes inside else []) ++
+        committedTakes rest) := by
+  classical
+  intro body
+  by_cases own : Lp.Ours made.message.context <;> by_cases ok : succeeded made.result = true <;>
+    by_cases role : ByPosmToManager selTake made <;>
+    simp only [committedTakes, keeping, ok, own, ownCalls, body, callsAmong,
+      List.filterMap_cons, List.filterMap_append, List.filter_append,
+      List.filter_cons, role, decide_true, decide_false, Bool.false_eq_true,
+      and_true, and_false, ↓reduceIte, List.nil_append, List.cons_append]
+
+private theorem committed_quiet {items : List Item} (quiet : CallsAre (calls items) []) :
+    committedTakes items = [] := by
+  induction items with
+  | nil => exact committed_nil
+  | cons item rest ih =>
+    cases item with
+    | step r => rw [committed_step]; exact ih quiet
+    | call => exact quiet.elim
+
+private abbrev Role := Call → List Item → Prop
+
+/-- The selected calls retain their actual call and commit the successful take's interior.
+The role itself is checked on the raw interior, which the response rules use. -/
+def CommittedTakeMatches (items : List Item) (role : Call → List Item → Prop) (kept : CallMade) : Prop :=
+  ∃ raw, Item.call kept.call raw kept.after ∈ items ∧ role kept.call raw ∧ kept.inside = keeping (fun _ => False) raw
+
+private def ReadsAs (keep : Bool) (role : Role) : Prop :=
+  ∀ made inside after, role made inside →
+    committedTakes [.call made inside after] =
+      if keep then [⟨made, keeping (fun _ => False) inside, after⟩] else []
+
+private theorem split_call (made : Call) (inside : List Item) (after : World) (rest : List Item) :
+    committedTakes (.call made inside after :: rest) =
+      committedTakes [.call made inside after] ++ committedTakes rest := by
+  classical
+  rw [committed_call, committed_call, committed_nil, List.append_nil, List.append_assoc]
+
+private theorem read_rows {items all : List Item} {rows : List (Bool × Role)}
+    (scope : ∀ i ∈ items, i ∈ all) (read : ∀ row ∈ rows, ReadsAs row.1 row.2)
+    (actual : CallsAre (calls items) (rows.map Prod.snd)) :
+    List.Forall₂ (CommittedTakeMatches all) ((rows.filter Prod.fst).map Prod.snd) (committedTakes items) := by
+  induction items generalizing rows with
+  | nil =>
+    cases rows with
+    | nil => rw [committed_nil]; exact .nil
+    | cons => exact actual.elim
+  | cons item rest ih =>
+    cases item with
+    | step r => rw [committed_step]; exact ih (fun i hi => scope i (List.mem_cons_of_mem _ hi)) read actual
+    | call made inside after =>
+      cases rows with
+      | nil => exact actual.elim
+      | cons row tail =>
+        obtain ⟨keep, role⟩ := row
+        obtain ⟨first, following⟩ := actual
+        have head := read (keep, role) List.mem_cons_self made inside after first
+        have suffix := ih (fun i hi => scope i (List.mem_cons_of_mem _ hi)) (fun r hr => read r (List.mem_cons_of_mem _ hr)) following
+        rw [split_call, head]
+        cases keep with
+        | false => exact suffix
+        | true => exact .cons ⟨inside, scope _ List.mem_cons_self, first, rfl⟩ suffix
+
+private theorem skip_leaf {role : Role}
+    (skip : ∀ made inside, role made inside → ¬ ByPosmToManager selTake made)
+    (leaf : ∀ made inside, role made inside → CallsAre (calls inside) []) : ReadsAs false role := by
+  classical
+  intro made inside after observed
+  rw [committed_call, ite_eq_right (skip _ _ observed), committed_quiet (leaf _ _ observed), committed_nil]
+  simp only [ite_self, List.nil_append, Bool.false_eq_true, ↓reduceIte]
+
+private theorem selector_four (a b c d : UInt8) (rest : Bytes) :
+    calldataSelector ([a,b,c,d] ++ rest) = (Bytes.toU256 [a,b,c,d]).toNat := by
+  unfold calldataSelector
+  rw [List.append_assoc, List.take_append_of_le_length (show 4 ≤ ([a,b,c,d] : Bytes).length from Nat.le_refl 4)]
+  rfl
+
+private theorem query_skipped (ctx : CallContext) (cur : U256) :
+    ReadsAs false (ExttloadLeaf ctx cur) := by
+  apply skip_leaf _ (fun _ _ h => h.2)
+  intro made inside seen isTake
+  have sel := isTake.2.2
+  rw [seen.1.2.2.2, selector_four] at sel
+  exact (by decide +kernel : (0xf135baaa : Nat) ≠ selTake) sel
+
+private theorem transfer_skipped {ctx : CallContext} {cur selected amt : U256} {posted : World}
+    (managerCtx : ctx.recipient = manager)
+    (outside : ∀ made inside, TakeTransferCall ctx cur selected amt posted made inside →
+      ¬ Lp.Ours made.message.context) : ReadsAs false (TakeTransferCall ctx cur selected amt posted) := by
+  classical
+  intro made inside after seen
+  have skip : ¬ ByPosmToManager selTake made := by
+    rintro ⟨⟨source, sender, posm⟩, _⟩
+    have eq := Option.some.inj (sender.symm.trans seen.2.1)
+    exact (by decide +kernel : Posm.addr ≠ manager) (posm.1.symm.trans (eq ▸ managerCtx))
+  rw [committed_call, ite_eq_right skip, ite_eq_right (fun h => outside _ _ seen h.1), committed_nil]
+  rfl
+
+private theorem take_selected {ctx : CallContext} {cur selected amount : U256} {w : World}
+    (posm : Lp.RunsPosm ctx)
+    (outside : ∀ cr : CallContext, cr.recipient = (if cur.toAddress = 0 then selected.toAddress else cur.toAddress) →
+      ¬ Lp.Ours cr) : ReadsAs true (TakeCall ctx cur selected amount w) := by
+  classical
+  intro made inside after seen
+  obtain ⟨sender, _, _, _, managerAt, _, packet, ⟨_, ok⟩, payment⟩ := seen
+  have mgr := managerAt.trans managerWord_toAddress
+  have role : ByPosmToManager selTake made := by
+    refine ⟨⟨ctx, sender, posm⟩, mgr, ?_⟩
+    simp only [packet, PoolManager.GasUnlock.takePacket, List.append_assoc, selector_four]
+    exact (by decide +kernel : (0x0b0d9c09 : Nat) = selTake)
+  let transfer := TakeTransferCall made.message.context cur.toAddress.toU256 selected.toAddress.toU256
+    amount (takePostedWorld w managerWord.toAddress (currencyDeltaKey ctx cur))
+  have reads : ReadsAs false transfer := by
+    apply transfer_skipped mgr
+    intro c xs h
+    apply outside
+    have branch := h.2.2.2.2
+    by_cases isEth : cur.toAddress = 0
+    · rw [ite_eq_left isEth]
+      rw [isEth, ite_eq_left (by decide +kernel : (0 : Address).toU256 = (0 : U256))] at branch
+      exact branch.1.trans (toAddress_toU256 _)
+    · rw [ite_eq_right isEth]
+      have word : cur.toAddress.toU256 ≠ (0 : U256) := fun eq => isEth (Address.toU256_inj eq)
+      rw [ite_eq_right word] at branch
+      exact branch.1.trans (toAddress_toU256 _)
+  have none := read_rows (rows := [(false, transfer)]) (items := inside)
+    (fun i hi => hi : ∀ i ∈ inside, i ∈ inside) (fun row hr => List.mem_singleton.mp hr ▸ reads) payment
+  have empty : committedTakes inside = [] := List.forall₂_nil_left_iff.mp none
+  rw [committed_call, ite_eq_left role, ok, empty, committed_nil]
+  simp only [ite_self, ↓reduceIte, List.append_nil]
+
+private def armRows (ctx : CallContext) (cur selected amount : U256) (w : World) : List (Bool × Role) :=
+  (false, ExttloadLeaf ctx cur) :: (if amount = 0 then [] else [(true, TakeCall ctx cur selected amount w)])
+
+private theorem read_arm {ctx : CallContext} {cur selected amount : U256} {w : World}
+    (posm : Lp.RunsPosm ctx)
+    (outside : ∀ cr : CallContext, cr.recipient = (if cur.toAddress = 0 then selected.toAddress else cur.toAddress) →
+      ¬ Lp.Ours cr) :
+    ∀ row ∈ armRows ctx cur selected amount w, ReadsAs row.1 row.2 := by
+  intro row present
+  rcases List.mem_cons.mp present with rfl | tail
+  · exact query_skipped ctx cur
+  · by_cases zero : amount = 0
+    · rw [ite_eq_left zero] at tail
+      exact (List.not_mem_nil tail).elim
+    · rw [ite_eq_right zero] at tail
+      exact List.mem_singleton.mp tail ▸ take_selected posm outside
+
+/-- From the removal, the two lookup rows and the conditional takes, select the actual
+take messages and their committed interiors. A lookup or removal contains no calls.
+The take's own transfer is outside, so its nested behavior is unrestricted. -/
+theorem committedTakes_of_removalRows {items : List Item} {ctx : CallContext}
+    {cur0 cur1 selected high low : U256} {after middle : World} {remove : Call → List Item → Prop}
+    (posm : Lp.RunsPosm ctx)
+    (removalSelector : ∀ made inside, remove made inside → ¬ ByPosmToManager selTake made)
+    (removalLeaf : ∀ made inside, remove made inside → CallsAre (calls inside) [])
+    (outside0 : ∀ cr : CallContext, cr.recipient = (if cur0.toAddress = 0 then selected.toAddress else cur0.toAddress) →
+      ¬ Lp.Ours cr)
+    (outside1 : ∀ cr : CallContext, cr.recipient = (if cur1.toAddress = 0 then selected.toAddress else cur1.toAddress) →
+      ¬ Lp.Ours cr)
+    (seen : CallsAre (calls items) (remove :: takePairObservedCalls .leaf ctx cur0 cur1 selected high low after middle)) :
+    List.Forall₂ (CommittedTakeMatches items) (takeCalls ctx cur0 selected high after ++ takeCalls ctx cur1 selected low middle)
+      (committedTakes items) := by
+  let rows := (false, remove) :: (armRows ctx cur0 selected high after ++ armRows ctx cur1 selected low middle)
+  have read : ∀ row ∈ rows, ReadsAs row.1 row.2 := by
+    intro row present
+    rcases List.mem_cons.mp present with rfl | tail
+    · exact skip_leaf removalSelector removalLeaf
+    · rcases List.mem_append.mp tail with first | second
+      · exact read_arm posm outside0 row first
+      · exact read_arm posm outside1 row second
+  have actual : CallsAre (calls items) (rows.map Prod.snd) := by
+    by_cases hi : high = 0 <;> by_cases lo : low = 0 <;>
+      simpa only [rows, armRows, takePairObservedCalls, QueryObservation.leaf, takeCalls, hi, lo, ↓reduceIte,
+        List.cons_append, List.nil_append, List.map_cons, List.map_nil] using seen
+  have result := read_rows (fun i hi => hi : ∀ i ∈ items, i ∈ items) read actual
+  by_cases hi : high = 0 <;> by_cases lo : low = 0 <;>
+    simpa only [rows, armRows, takeCalls, hi, lo, ↓reduceIte, List.cons_append, List.nil_append,
+      List.filter_cons, List.filter_nil, List.map_cons, List.map_nil, Bool.false_eq_true] using result
+
+private theorem first_record {items : List Item} {role : Role} {tail : List Role}
+    (seen : CallsAre items (role :: tail)) :
+    ∃ c : CallMade, Item.call c.call c.inside c.after ∈ items ∧ role c.call c.inside := by
+  cases items with
+  | nil => exact seen.elim
+  | cons item rest =>
+    cases item with
+    | step => exact seen.elim
+    | call made inside after => exact ⟨⟨made, inside, after⟩, List.mem_cons_self, seen.1⟩
+
+private theorem outside_at {a : Address} (managerApart : a ≠ manager) (posmApart : a ≠ Posm.addr)
+    {cr : CallContext} (atAddress : cr.recipient = a) : ¬ Lp.Ours cr := by
+  rintro (m | p)
+  · exact managerApart (atAddress.symm.trans m.1)
+  · exact posmApart (atAddress.symm.trans p.1)
+
+/-- Read the committed ETH/token takes directly from the running position manager's withdrawal
+callback. The removal call and its two-word reply are the ones in that same trace. Execution
+determines the sender and the order, including either or both zero-credit skips. -/
+theorem withdrawalCallback_committedTakes {running : Frame.Running} {e : Frame.Run.End} (run : Frame.Run running e)
+    {W : World} {a r token : Address} {t : U256} {x : Nat}
+    (posm : Lp.RunsPosm running.context) (admitted : Lp.Admits r)
+    (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token)
+    (erc20 : token ≠ 0) (apart : token ≠ manager ∧ token ≠ Posm.addr)
+    (recorded : Lp.WithdrawalCallbackCalls W a t x r (calls (tried run))) :
+    ∃ (removal : CallMade) (after middle : World) (delta fees : U256),
+      Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
+      removal.call.caller = some running.context ∧
+      (∃ gas meter sub trail, removal.call.result =
+        .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail)) ∧
+      List.Forall₂ (CommittedTakeMatches (tried run))
+        (takeCalls running.context 0 r.toU256 (delta.arithmeticShiftRight 128) after ++
+          takeCalls running.context token.toU256 r.toU256 (U256.signextend 0xf delta) middle)
+        (committedTakes (tried run)) := by
+  obtain ⟨site, access, after, middle, delta, fees, packet, seen⟩ := recorded
+  obtain ⟨removal, atCall, actual⟩ := first_record seen
+  have caller := caller_of_mem_calls_tried run atCall
+  have ctx : site.context = running.context := Option.some.inj (actual.1.1.symm.trans caller)
+  let C := site.context
+  let w0 := PoolManager.GasModify.cw C 0x224
+  let w1 := PoolManager.GasModify.cw C 0x244
+  let chosen := takePairRecipient C after (PoolManager.GasModify.cw C 0x264)
+  have word0 : w0 = 0 := by
+    change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x224) 32 0) = _
+    rw [packet, Lp.callback_word t x _ _ r 0x224 17 (Lp.currency W t 0).toU256 (by decide +kernel) rfl, native]
+    rfl
+  have word1 : w1 = token.toU256 := by
+    change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x244) 32 0) = _
+    rw [packet, Lp.callback_word t x _ _ r 0x244 18 (Lp.currency W t 1).toU256 (by decide +kernel) rfl, currency]
+  have chosenWord : chosen = r.toU256 := by
+    have raw : PoolManager.GasModify.cw C 0x264 = r.toU256 := by
+      change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x264) 32 0) = _
+      rw [packet]
+      exact Lp.callback_word t x _ _ r 0x264 19 _ (by decide +kernel) rfl
+    change takePairRecipient C after _ = _
+    rw [raw]
+    unfold takePairRecipient
+    change (if r.toU256.and addrMask = 1 then _ else if r.toU256.and addrMask = 2 then _ else _) = _
+    have one : r.toU256 ≠ 1 := fun eq => admitted.2.2.1 (Address.toU256_inj eq)
+    have two : r.toU256 ≠ 2 := fun eq => admitted.2.2.2 (Address.toU256_inj eq)
+    rw [and_mask160_addr, ite_eq_right one, ite_eq_right two]
+  have taken := committedTakes_of_removalRows (ctx := C) (cur0 := w0) (cur1 := w1) (selected := chosen)
+    (by change Lp.RunsPosm site.context; rw [ctx]; exact posm) (fun made inside row take => by
+      have selector := take.2.2
+      rw [row.1.2.1] at selector
+      change calldataSelector (modifyCalldata _) = selTake at selector
+      simp only [modifyCalldata, List.append_assoc, selector_four] at selector
+      exact (by decide +kernel : (0x5a6bcfda : Nat) ≠ selTake) selector)
+    (fun _ _ row => row.2.2.1)
+    (fun cr dest => by
+      rw [word0, ite_eq_left (by decide +kernel : (0 : U256).toAddress = 0), chosenWord, toAddress_toU256] at dest
+      exact outside_at admitted.1 admitted.2.1 dest)
+    (fun cr dest => by
+      rw [word1, toAddress_toU256, ite_eq_right erc20] at dest
+      exact outside_at apart.1 apart.2 dest) seen
+  rw [word0, word1, chosenWord, show C = running.context from ctx] at taken
+  exact ⟨removal, after, middle, delta, fees, atCall, caller, actual.2.2.2, taken⟩
+
+end Blanc.V4.Headline

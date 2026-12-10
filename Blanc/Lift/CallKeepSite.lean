@@ -84,6 +84,30 @@ theorem CallView.callItem_of_site {r s : Frame.Running} {E : Except Fault Frame.
   obtain ⟨caller, message, item, _⟩ := CallView.callItem_at_site t p spawn single
   exact ⟨caller, message, item⟩
 
+/-- Every immediate message in a frame's run was sent in that frame's context.
+Calls made by a callee belong to the callee's own interior. -/
+theorem CallView.caller_of_mem_calls_tried {r : Frame.Running} {e : Frame.Run.End} (run : Frame.Run r e)
+    {made : CallView.Call} {inside : List CallView.Item} {after : World}
+    (seen : CallView.Item.call made inside after ∈ CallView.calls (CallView.tried run)) :
+    made.caller = some r.context := by
+  cases run with
+  | stop | halt => simp only [CallView.tried, CallView.calls, List.not_mem_nil] at seen
+  | next _ rest =>
+    rw [CallView.tried, CallView.calls] at seen
+    exact CallView.caller_of_mem_calls_tried rest seen
+  | callDone _ _ _ rest | callRan _ _ _ _ rest =>
+    simp only [CallView.tried, CallView.calls] at seen
+    rcases List.mem_cons.mp seen with first | later
+    · cases first
+      rfl
+    · exact CallView.caller_of_mem_calls_tried rest later
+  | callDoneEnd | callRanEnd =>
+    simp only [CallView.tried, CallView.calls] at seen
+    have first := List.mem_singleton.mp seen
+    cases first
+    rfl
+termination_by sizeOf run
+
 end Blanc.Chain
 
 namespace Blanc.Lift

@@ -1,3 +1,5 @@
+import Blanc.Uniswap.V4.Proof.WithdrawalUsdcLayout
+import Blanc.Uniswap.V4.Proof.WithdrawalCommittedTakes
 import Blanc.Uniswap.V4.Proof.WithdrawalPaymentReceipts
 import Blanc.Uniswap.V4.Proof.WithdrawalRemovalCallback
 import Blanc.Uniswap.V4.Proof.WithdrawalSubscriberSolvency
@@ -131,4 +133,25 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.negativeRemoval_etherFunds
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.Chain.CallView.caller_of_mem_calls_tried
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.committedTakes_of_removalRows
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.withdrawalCallback_committedTakes
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.usdc_unsubscribe_readLayout
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.usdc_removal_readLayout
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.usdc_unsubscribe_stores
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.usdc_negativeRemoval_keeps_tokenState
   [propext, Classical.choice, Quot.sound]
