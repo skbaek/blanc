@@ -1,6 +1,7 @@
 import Blanc.Lift.SpineStoreWalk
 import Blanc.Lift.SpineHashes
 import Blanc.Lift.SpinePred
+import Blanc.Lift.SpineTransient
 
 /-! # Walking to where a frame finishes, and to its calls
 
@@ -64,6 +65,29 @@ theorem not_spawn_of_op {x : Frame.Run.Node} {op : Option Op}
     (s : Spawn) : nodeSpawn x ≠ some s := fun sp => by
   obtain ⟨m, hm⟩ := nodeSpawn_getOp sp
   exact notMsg m (hop.symm.trans hm)
+
+/-- A step at a jump operation keeps the transient storage. -/
+theorem transient_of_jump {nd nx : Frame.Run.Node} {j : JumpOp}
+    (hop : nd.start.context.code.getOp nd.start.pc = some (.jump j)) (next : nd.parentNext = some nx) :
+    nx.start.state.world.transientStorage = nd.start.state.world.transientStorage := by
+  apply quiet_parentNext_transient _ next (by rw [hop]; intro h; cases h)
+  cases hc : IsCallNode nd
+  · rfl
+  · obtain ⟨m, hm⟩ := isCallNode_getOp hc
+    rw [hop] at hm
+    cases hm
+
+/-- A step at a non-message operation other than `TSTORE` keeps the transient storage. -/
+theorem transient_of_next {nd nx : Frame.Run.Node} {n : NextOp}
+    (hop : nd.start.context.code.getOp nd.start.pc = some (.next n)) (notMsg : ∀ m, n ≠ .message m)
+    (notT : n ≠ .plain .tstore) (next : nd.parentNext = some nx) :
+    nx.start.state.world.transientStorage = nd.start.state.world.transientStorage := by
+  apply quiet_parentNext_transient _ next (by rw [hop]; intro h; exact notT (Op.next.inj (Option.some.inj h)))
+  cases hc : IsCallNode nd
+  · rfl
+  · obtain ⟨m, hm⟩ := isCallNode_getOp hc
+    rw [hop] at hm
+    exact (notMsg m (Op.next.inj (Option.some.inj hm))).elim
 
 section
 
@@ -147,10 +171,14 @@ theorem FinishAhead.message {op : MessageOp} (run : SFunc.RunPrefix c nd (.next 
       cases fin), atNode⟩
   | next _ hrun hpn _ hs' => exact finishAhead_cons hpn atNode (k _ hpn hrun hs')
 
-/-- Any non-message, non-halting operation, its effect unread. -/
+/-- Any non-message operation, its effect unread but for the transient storage, which it keeps
+unless it is a `TSTORE`. -/
 theorem FinishAhead.next {n : NextOp} (notMsg : ∀ m, n ≠ .message m)
     (run : SFunc.RunPrefix c nd (.next n f) endN)
-    (k : ∀ nx, nd.parentNext = some nx → SFunc.RunPrefix c nx f endN → FinishAhead Q C nx endN) :
+    (k : ∀ nx, SFunc.RunPrefix c nx f endN → nx.start.context = nd.start.context →
+      (n ≠ .plain .tstore →
+        nx.start.state.world.transientStorage = nd.start.state.world.transientStorage) →
+      FinishAhead Q C nx endN) :
     FinishAhead Q C nd endN := by
   cases run with
   | cut hop hpn =>
@@ -158,36 +186,48 @@ theorem FinishAhead.next {n : NextOp} (notMsg : ∀ m, n ≠ .message m)
       (fun m h => notMsg m (Op.next.inj (Option.some.inj h))))
   | next hop _ hpn _ hs' =>
     exact finishAhead_cons hpn (fun s sp => (not_spawn_of_op (op := some (.next n)) hop
-      (fun m h => notMsg m (Op.next.inj (Option.some.inj h))) s sp).elim) (k _ hpn hs')
+      (fun m h => notMsg m (Op.next.inj (Option.some.inj h))) s sp).elim)
+      (k _ hs' (parentNext_context hpn).1 (fun notT => transient_of_next hop notMsg notT hpn))
 
 /-- A conditional jump, its condition unread: both ways on. -/
 theorem FinishAhead.branch {g : SFunc} (run : SFunc.RunPrefix c nd (.branch f g) endN)
-    (kz : ∀ nx, nd.parentNext = some nx → SFunc.RunPrefix c nx f endN → FinishAhead Q C nx endN)
-    (knz : ∀ nx, nd.parentNext = some nx → SFunc.RunPrefix c nx g endN → FinishAhead Q C nx endN) :
+    (kz : ∀ nx, SFunc.RunPrefix c nx f endN → nx.start.context = nd.start.context →
+      nx.start.state.world.transientStorage = nd.start.state.world.transientStorage → FinishAhead Q C nx endN)
+    (knz : ∀ nx, SFunc.RunPrefix c nx g endN → nx.start.context = nd.start.context →
+      nx.start.state.world.transientStorage = nd.start.state.world.transientStorage → FinishAhead Q C nx endN) :
     FinishAhead Q C nd endN := by
   cases run with
   | cut hop hpn => exact SpineCut.cut (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn
-  | zero _ hop hpn _ hs' => exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn (kz _ hpn hs')
-  | succ _ _ _ hop hpn _ hs' => exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn (knz _ hpn hs')
+  | zero _ hop hpn _ hs' =>
+    exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn
+      (kz _ hs' (parentNext_context hpn).1 (transient_of_jump hop hpn))
+  | succ _ _ _ hop hpn _ hs' =>
+    exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn
+      (knz _ hs' (parentNext_context hpn).1 (transient_of_jump hop hpn))
 
 /-- A jump into a checked entry, the stack unread. -/
 theorem FinishAhead.jump {idx : Nat} (entry : c.prog[idx]? = some f)
     (run : SFunc.RunPrefix c nd (.jump idx) endN)
-    (k : ∀ nx, nd.parentNext = some nx → SFunc.RunPrefix c nx f endN → FinishAhead Q C nx endN) :
+    (k : ∀ nx, SFunc.RunPrefix c nx f endN → nx.start.context = nd.start.context →
+      nx.start.state.world.transientStorage = nd.start.state.world.transientStorage → FinishAhead Q C nx endN) :
     FinishAhead Q C nd endN := by
   cases run with
   | cut hop hpn => exact SpineCut.cut (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn
   | jump _ hg hop hpn _ hs' =>
     cases Option.some.inj (hg.symm.trans entry)
-    exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn (k _ hpn hs')
+    exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn
+      (k _ hs' (parentNext_context hpn).1 (transient_of_jump hop hpn))
 
 /-- A `JUMPDEST`. -/
 theorem FinishAhead.dest (run : SFunc.RunPrefix c nd (.dest f) endN)
-    (k : ∀ nx, nd.parentNext = some nx → SFunc.RunPrefix c nx f endN → FinishAhead Q C nx endN) :
+    (k : ∀ nx, SFunc.RunPrefix c nx f endN → nx.start.context = nd.start.context →
+      nx.start.state.world.transientStorage = nd.start.state.world.transientStorage → FinishAhead Q C nx endN) :
     FinishAhead Q C nd endN := by
   cases run with
   | cut hop hpn => exact SpineCut.cut (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn
-  | dest hop hpn _ hs' => exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn (k _ hpn hs')
+  | dest hop hpn _ hs' =>
+    exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn
+      (k _ hs' (parentNext_context hpn).1 (transient_of_jump hop hpn))
 
 end
 
@@ -371,6 +411,68 @@ theorem FinishAhead.call {c : Cert} {mask : List Bool} {nd : Frame.Run.Node}
       (subrun.finishAhead_of_tree (endN := some mid) hent hcalls hg (fun _ h => by
         cases Option.some.inj h
         exact k nx mid subrun.toSpine burn.world_eq enterStack midCtx ⟨S1, len, stack⟩ cont))
+
+/-- **Cross an internal helper with no finishing leaf**, the stack unread: the walk goes on at its
+return node, in the caller's context. -/
+theorem FinishAhead.callAny {c : Cert} {mask : List Bool} {nd : Frame.Run.Node}
+    {f g : SFunc} {endN : Option Frame.Run.Node} {idx : Nat}
+    (hent : entriesNoFinish calls c.prog mask = true) (hcalls : calls = true → ∀ x s, C x s)
+    (hmk : mask.getD idx false = true) (found : c.prog[idx]? = some g)
+    (run : SFunc.RunPrefix c nd (.callNext idx f) endN)
+    (k : ∀ mid, SFunc.RunPrefix c mid f endN → mid.start.context = nd.start.context →
+      FinishAhead Q C mid endN) :
+    FinishAhead Q C nd endN := by
+  have hg := entry_noFinish hent hmk found
+  cases run with
+  | cut hop hpn => exact SpineCut.cut (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn
+  | callHalt _ hg' hop next _ subrun =>
+    cases Option.some.inj (hg'.symm.trans found)
+    exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) next
+      (subrun.finishAhead_of_tree hent hcalls hg (fun _ h => by cases h))
+  | @callRet _ nx mid _ e' _ _ _ _ he hg' hop next burn subrun hstack cont =>
+    cases Option.some.inj (hg'.symm.trans found)
+    have midCtx := subrun.end_context.1.trans (parentNext_context next).1
+    exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) next
+      (subrun.finishAhead_of_tree (endN := some mid) hent hcalls hg (fun _ h => by
+        cases Option.some.inj h
+        exact k mid cont midCtx))
+
+end
+
+/-! ### Entering an internal helper -/
+
+section
+
+variable {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
+  {Q : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
+
+/-- Enter an internal helper, keeping its return continuation (`Ahead.enterCall`). -/
+theorem FinishAhead.enterCall {idx : Nat} {g : SFunc} {ctx : CallContext} {mem : Memory} {W : World}
+    {d : U256} {rest : List U256} (found : c.prog[idx]? = some g)
+    (run : SFunc.RunPrefix c nd (.callNext idx f) endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = d :: rest) (hm : nd.start.state.memory.ByteEq mem)
+    (hw : nd.start.state.world = W)
+    (k : ∀ nx ek, SFunc.RunPrefix c nx g ek → nx.start.context = ctx →
+      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem → nx.start.state.world = W →
+      (∀ mid, ek = some mid → SFunc.RunPrefix c mid f endN) → FinishAhead Q C nx ek) :
+    FinishAhead Q C nd endN := by
+  cases run with
+  | cut hop hpn => exact SpineCut.cut (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn
+  | callHalt d hg hop next burn subrun =>
+    cases Option.some.inj (hg.symm.trans found)
+    have st := burn.stack_eq
+    rw [hst, List.singleton_append] at st
+    exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) next
+      (k _ none subrun ((parentNext_context next).1.trans hc) (List.cons.inj st).2.symm
+        (byteEq_of_eq burn.memory_eq hm) (burn.world_eq.trans hw) (fun _ h => by cases h))
+  | @callRet _ nx mid _ e _ _ _ d _ hg hop next burn subrun _ cont =>
+    cases Option.some.inj (hg.symm.trans found)
+    have st := burn.stack_eq
+    rw [hst, List.singleton_append] at st
+    exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) next
+      (k nx (some mid) subrun ((parentNext_context next).1.trans hc) (List.cons.inj st).2.symm
+        (byteEq_of_eq burn.memory_eq hm) (burn.world_eq.trans hw)
+        (fun _ h => by cases Option.some.inj h; exact cont))
 
 end
 
