@@ -21,7 +21,7 @@ request's frame. This module bridges to the transaction that carries the request
   negative (`Lp.ran_of_isRun`).
 
 `withdrawal_join_of_execution` is the join for the transaction's own call, with the request's
-deadline left general; `v4_withdrawn_of_sends` states it with the premises phrased as
+deadline and minima left general; `v4_withdrawn_of_sends` states it with the premises phrased as
 `v4_withdraws_headline` phrases them.
 -/
 
@@ -260,7 +260,7 @@ from what the call did (`executionDid`). The request's deadline is any `deadline
 Still taken, as in `withdrawal_join_of_frame`: the per-site `core` and `funded`, the facts about
 `W` the walk reads, the public pool, recipient and token facts, the seed bookkeeping, and T3
 (`endpoints`, WSL's). -/
-theorem withdrawal_join_of_execution {execution : TopLevel.Execution} {ctx : CallContext} {W : World}
+theorem withdrawal_join_of_execution {min0 min1 : Nat} {execution : TopLevel.Execution} {ctx : CallContext} {W : World}
     {G : Nat} {books : RuleBooks} {held : Holding} {ask : Ask} {seeds : List Bytes} {U : Int}
     {K g0 d0 gas depth : Nat} (deadline : Nat)
     (entered : execution.running.Entered) (context : execution.running.context = ctx)
@@ -268,7 +268,7 @@ theorem withdrawal_join_of_execution {execution : TopLevel.Execution} {ctx : Cal
     (budget : execution.running.state.machine.gasLeft = G)
     (kind : execution.frame.message.kind = .call)
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.withdrawalUntil W held.t ask.amount ask.recipient deadline)
+    (hcd : ctx.calldata = Lp.withdrawalWith W held.t ask.amount deadline min0 min1 ask.recipient)
     (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
     (hstatic : ctx.isStatic = false)
     (hdepth : 4 + max d0 depth ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
@@ -279,13 +279,13 @@ theorem withdrawal_join_of_execution {execution : TopLevel.Execution} {ctx : Cal
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t)) (wordsApart : Lp.WordsApart W held.t)
     (hgas : Lp.withdrawGasFloor false g0 gas 0 ≤ G)
     (core : ∀ callback state site access,
-      Lp.NegativeRemovalSite W ctx G held.t ask.amount 0 0 ask.recipient callback state site access →
-      Lp.NegativeModifyCore W ctx.caller held.t ask.amount 0 0 site access fun _ _ _ _ => True)
+      Lp.NegativeRemovalSite W ctx G held.t ask.amount min0 min1 ask.recipient callback state site access →
+      Lp.NegativeModifyCore W ctx.caller held.t ask.amount min0 min1 site access fun _ _ _ _ => True)
     (funded : ∀ callback state site access,
-      Lp.NegativeRemovalSite W ctx G held.t ask.amount 0 0 ask.recipient callback state site access →
+      Lp.NegativeRemovalSite W ctx G held.t ask.amount min0 min1 ask.recipient callback state site access →
       ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
         (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
-          deltaCount w ≤ 1) g0 d0 gas depth W ctx.caller held.t ask.amount 0 0 ask.recipient) ∧
+          deltaCount w ≤ 1) g0 d0 gas depth W ctx.caller held.t ask.amount min0 min1 ask.recipient) ∧
         (out.world.transientStorage.getD PositionManager.GasToCall.managerWord.toAddress .empty).get
           PoolManager.countSlotU256 = 0)
     (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
@@ -329,21 +329,12 @@ theorem withdrawal_join_of_execution {execution : TopLevel.Execution} {ctx : Cal
 
 /-! ### The transaction -/
 
-/-- **The request for a position with no subscriber is the request the walk reads**, at a world
-where the position is in the pool as read. -/
-theorem requestFor_eq_withdrawalUntil {held : Holding} {W : World} (x : Nat) (r : Address) (deadline : Nat)
-    (unsubscribed : held.subscribed = false) (pool : Lp.poolKey W held.t = held.pool) :
-    requestFor held x r deadline = Lp.withdrawalUntil W held.t x r deadline := by
-  unfold requestFor removalCall Lp.withdrawalUntil Lp.withdrawalWith Lp.currency
-  rw [unsubscribed, pool]
-  rfl
-
 /-- **The withdrawal is made by the transaction** (a positive amount, a position with no
 subscriber, ether as currency 0 and a token as currency 1), for a request with any deadline not
-yet past where the transaction lands. The transaction is admitted next in `landing`, is a
+yet past where the transaction lands and any minima. The transaction is admitted next in `landing`, is a
 fee-market transaction to the position manager carrying data `cd`, which is the request the walk
 reads at the world the call starts in (`request`; for the headline's request,
-`requestFor_eq_withdrawalUntil`), and is sent by the owner;
+`requestOf_eq_withdrawalWith`), and is sent by the owner;
 its gas less its intrinsic cost covers `gasFigure`, which covers the walk's floor; `execution` is
 its call. Then `Withdrawn`, given:
 
@@ -358,12 +349,13 @@ its call. Then `Withdrawn`, given:
 * T3 (`endpoints`, WSL's);
 * `refund`: a successful call leaves a refund counter that is not negative (the one fault
   `Transaction.settle` can raise after a successful call). -/
-theorem withdrawn_of_carries (gasFigure : Lp.GasFigure) {hist : History} {landing : BlockInProgress hist}
+theorem withdrawn_of_carries {min0 min1 : Nat} (gasFigure : Lp.GasFigure) {hist : History} {landing : BlockInProgress hist}
     {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
     {books : RuleBooks} {held : Holding} {ask : Ask} {seeds : List Bytes} {U : Int} {K freshAt : Nat}
     {plainRecipient : Prop} {cd : Bytes} (deadline : Nat)
     (admits : AdmittedNext landing tx admitted) (fee : Lp.FeeMarket tx) (carries : Lp.Carries tx cd)
-    (request : cd = Lp.withdrawalUntil execution.running.state.world held.t ask.amount ask.recipient deadline)
+    (request : cd = Lp.withdrawalWith execution.running.state.world held.t ask.amount deadline min0 min1
+      ask.recipient)
     (owner : admitted.sender = held.owner) (recipient : Lp.Admits ask.recipient)
     (covers : CoversGas gasFigure landing tx admitted held.subscribed ask.gas)
     (run : IsRunAs landing tx admitted execution)
@@ -380,16 +372,16 @@ theorem withdrawn_of_carries (gasFigure : Lp.GasFigure) {hist : History} {landin
     (wordsApart : Lp.WordsApart execution.running.state.world held.t)
     (core : ∀ callback state site access,
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
-        execution.running.state.machine.gasLeft held.t ask.amount 0 0 ask.recipient callback state site access →
-      Lp.NegativeModifyCore execution.running.state.world held.owner held.t ask.amount 0 0 site access
+        execution.running.state.machine.gasLeft held.t ask.amount min0 min1 ask.recipient callback state site access →
+      Lp.NegativeModifyCore execution.running.state.world held.owner held.t ask.amount min0 min1 site access
         fun _ _ _ _ => True)
     (funded : ∀ callback state site access,
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
-        execution.running.state.machine.gasLeft held.t ask.amount 0 0 ask.recipient callback state site access →
+        execution.running.state.machine.gasLeft held.t ask.amount min0 min1 ask.recipient callback state site access →
       ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
         (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
           deltaCount w ≤ 1) (ask.gas.forSide .token0) payDepth (ask.gas.forSide .token1) payDepth
-          execution.running.state.world held.owner held.t ask.amount 0 0 ask.recipient) ∧
+          execution.running.state.world held.owner held.t ask.amount min0 min1 ask.recipient) ∧
         (out.world.transientStorage.getD PositionManager.GasToCall.managerWord.toAddress .empty).get
           PoolManager.countSlotU256 = 0)
     (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
@@ -444,7 +436,7 @@ theorem withdrawn_of_carries (gasFigure : Lp.GasFigure) {hist : History} {landin
 /-- **The withdrawal is made by the transaction**, with the premises phrased as
 `v4_withdraws_headline` phrases them (`SendsAs`, `IsRunAs`, `CurrenciesBehave` with `PlainRecipient`),
 for a positive amount and a position with no subscriber, in a pool of ether and a token: the
-request carries the ask's deadline, no minima and a plain recipient word (`plain`). The remaining
+request carries the ask's deadline and minima and a plain recipient word (`plain`). The remaining
 hypotheses are those of
 `withdrawn_of_carries`. -/
 theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {freshAt readAt : Nat}
@@ -452,9 +444,9 @@ theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {fresh
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     {seeds : List Bytes} {U : Int} {K : Nat}
     (sends : SendsAs gasFigure landing tx admitted held ask)
-    -- No minima and a plain recipient word, until the walk reads the request's minima and the
-    -- sender alias (the widened request of 2026-12-11); the deadline is the ask's.
-    (plain : ask.min0.val = 0 ∧ ask.min1.val = 0 ∧ ask.toSender = false)
+    -- A plain recipient word, until the walk reads the sender alias; the minima and the deadline
+    -- are the ask's.
+    (plain : ask.toSender = false)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -470,16 +462,16 @@ theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {fresh
     (wordsApart : Lp.WordsApart execution.running.state.world held.t)
     (core : ∀ callback state site access,
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
-        execution.running.state.machine.gasLeft held.t ask.amount 0 0 ask.recipient callback state site access →
-      Lp.NegativeModifyCore execution.running.state.world held.owner held.t ask.amount 0 0 site access
+        execution.running.state.machine.gasLeft held.t ask.amount ask.min0.val ask.min1.val ask.recipient callback state site access →
+      Lp.NegativeModifyCore execution.running.state.world held.owner held.t ask.amount ask.min0.val ask.min1.val site access
         fun _ _ _ _ => True)
     (funded : ∀ callback state site access,
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
-        execution.running.state.machine.gasLeft held.t ask.amount 0 0 ask.recipient callback state site access →
+        execution.running.state.machine.gasLeft held.t ask.amount ask.min0.val ask.min1.val ask.recipient callback state site access →
       ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
         (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
           deltaCount w ≤ 1) (ask.gas.forSide .token0) payDepth (ask.gas.forSide .token1) payDepth
-          execution.running.state.world held.owner held.t ask.amount 0 0 ask.recipient) ∧
+          execution.running.state.world held.owner held.t ask.amount ask.min0.val ask.min1.val ask.recipient) ∧
         (out.world.transientStorage.getD PositionManager.GasToCall.managerWord.toAddress .empty).get
           PoolManager.countSlotU256 = 0)
     (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
@@ -493,13 +485,13 @@ theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {fresh
       0 ≤ sub.refund) :
     Withdrawn books held ask landing tx execution := by
   obtain ⟨_, recipient, admits, owner, ⟨live, hdl⟩, fee, carries, covers⟩ := sends
-  obtain ⟨min0, min1, plainWord⟩ := plain
-  have request : requestOf held ask = requestFor held ask.amount ask.recipient ask.deadline := by
-    unfold requestOf removalCallWith requestFor removalCall Ask.recipientWord
-    rw [min0, min1, plainWord, Lp.unlockDataWith_zero]
-  rw [request] at carries
+  have word : ask.recipientWord = ask.recipient := by
+    unfold Ask.recipientWord
+    rw [plain]
   exact withdrawn_of_carries gasFigure ask.deadline admits fee carries
-    (requestFor_eq_withdrawalUntil _ _ _ unsubscribed pool) owner recipient.1 covers run
+    ((requestOf_eq_withdrawalWith _ held ask pool unsubscribed).trans
+      (congrArg (Lp.withdrawalWith _ held.t ask.amount ask.deadline ask.min0.val ask.min1.val) word))
+    owner recipient.1 covers run
     live hdl unsubscribed figure managerInPlace posmInPlace pool hside hx
     hpart quiet wordsApart core funded native token apart pending member behave endpoints refund
 

@@ -31,10 +31,10 @@ private theorem selector_of_take {c : Call} {inside : List Item} {ctx : CallCont
 
 /-- A raw positive token take is the second arm. The actual manager call therefore carries
 the grant and the depth checked in that arm, including when the native arm also ran. -/
-theorem funded_token_take_grant {P : World → Prop} {g0 d0 gas depth : Nat}
+theorem funded_token_take_grant {min0 min1 : Nat} {P : World → Prop} {g0 d0 gas depth : Nat}
     {W : World} {a recipient token : Address} {t : U256} {x : Nat} {items : List Item}
     {ctx : CallContext} {arm : CallMade} {amount : U256}
-    (recorded : Lp.WithdrawalFundedCalls P g0 d0 gas depth W a t x 0 0 recipient items)
+    (recorded : Lp.WithdrawalFundedCalls P g0 d0 gas depth W a t x min0 min1 recipient items)
     (admitted : Lp.Admits recipient) (native : Lp.currency W t 0 = 0)
     (currency : Lp.currency W t 1 = token) (nonzero : token ≠ 0)
     (found : Item.call arm.call arm.inside arm.after ∈ items)

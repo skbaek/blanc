@@ -17,13 +17,13 @@ open PositionManager.GasCallback (modifyChild NegativeModifyCallbackReceipt)
 /-- **T3 part 3, for any amount**: under the join's premises and the per-transfer-child premise,
 the position the token names at the removal's return is kept to the world the request returns in
 (`Lp.PositionKept removal.after t w'`). -/
-theorem withdrawal_payout_positionKept_any {f : Frame} {root : CallMade} {s : Frame.State}
+theorem withdrawal_payout_positionKept_any {min0 min1 : Nat} {f : Frame} {root : CallMade} {s : Frame.State}
     {G : Nat} {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
     {Gh : Proof.Ghost} {K g0 d0 gas depth : Nat} (deadline : Nat)
     (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
     (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
     (hcode : f.message.context.code = Posm.code) (hfork : f.message.context.block.fork ∈ managerForks)
-    (hcd : f.message.context.calldata = Lp.withdrawalUntil W held.t ask.amount ask.recipient deadline)
+    (hcd : f.message.context.calldata = Lp.withdrawalWith W held.t ask.amount deadline min0 min1 ask.recipient)
     (hlive : f.message.context.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
     (hstatic : f.message.context.isStatic = false)
     (hdepth : 4 + max d0 depth ≤ f.message.context.depthLeft)
@@ -34,6 +34,7 @@ theorem withdrawal_payout_positionKept_any {f : Frame} {root : CallMade} {s : Fr
     (holds : 0 < Lp.liquidity W held.t)
     (hpart : ask.amount ≤ Lp.liquidity W held.t) (unsubscribed : Lp.hasSubscriber W held.t = false)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
+    (minima : min0 ≤ Lp.principal W held.t ask.amount 0 ∧ min1 ≤ Lp.principal W held.t ask.amount 1)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
     (hgas : Lp.withdrawGasFloor false g0 gas 0 ≤ G)
     (related : Proof.RelOn S W Gh)
@@ -67,26 +68,26 @@ theorem withdrawal_payout_positionKept_any {f : Frame} {root : CallMade} {s : Fr
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
     (rules : KeepsRulesInside books.forCurrency1 root.attempt)
     (payments : ∀ callback state site access after,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 ask.recipient callback state
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 ask.recipient callback state
         site access →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
-          (Lp.vals W f.message.context.caller held.t ask.amount) site.state.machine.gasLeft access)
+          (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)
         delta fees after charge) →
-      Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount 0 0 ask.recipient
+      Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount min0 min1 ask.recipient
         books.forCurrency1 seeds site access after)
     (kept : ∀ ref callback state site access after,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 ask.recipient callback state
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 ask.recipient callback state
         site access →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
-          (Lp.vals W f.message.context.caller held.t ask.amount) site.state.machine.gasLeft access)
+          (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)
         delta fees after charge) →
       Lp.EtherTokenKeepSites site 0x280 after (Lp.PositionKept ref held.t)) :
     ∀ (removal : CallMade) (w' : World), liquidityCallsIn root.kept = [removal] →
       ReturnsTo root.call.result w' → Lp.PositionKept removal.after held.t w' := by
   intro removal w' only returned
-  exact withdrawal_payout_keeps_any (carry := Lp.PositionKept removal.after held.t) deadline item message entered kind hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet hfresh hG hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code fits native token pool admitted apart nativePays pays rules payments
+  exact withdrawal_payout_keeps_any (carry := Lp.PositionKept removal.after held.t) deadline item message entered kind hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code fits native token pool admitted apart nativePays pays rules payments
     (fun _ _ k => k.takePosted) (fun _ _ same k => k.of_state same) (kept removal.after) removal w' only
     returned (Lp.PositionKept.refl _ _)
 

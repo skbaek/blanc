@@ -12,11 +12,11 @@ open PositionManager.GasCallback (TakeCall)
 
 /-- The callback resumed after the removal and queried both deltas. Its call item therefore
 records the same world as the successful liquidity removal returned. -/
-theorem withdrawalCallback_removal_after {r : Frame.Running} {e : Frame.Run.End} (run : Frame.Run r e)
+theorem withdrawalCallback_removal_after {min0 min1 : Nat} {r : Frame.Running} {e : Frame.Run.End} (run : Frame.Run r e)
     {W : World} {a recipient : Address} {t : U256} {x : Nat} {removal : CallMade}
     {output : Bytes} {gas : Nat} {meter : StateGasMeter} {world : World} {sub : Substate} {trail : Trail}
     (posm : Lp.RunsPosm r.context)
-    (recorded : Lp.WithdrawalCallbackCalls W a t x 0 0 recipient (calls (tried run)))
+    (recorded : Lp.WithdrawalCallbackCalls W a t x min0 min1 recipient (calls (tried run)))
     (found : Item.call removal.call removal.inside removal.after ∈ calls (tried run))
     (role : ByPosmToManager selModifyLiquidity removal.call)
     (success : removal.call.result = .ok (.success output gas meter world sub trail)) :
@@ -48,12 +48,12 @@ theorem withdrawalCallback_removal_after {r : Frame.Running} {e : Frame.Run.End}
 
 /-- The callback's singleton committed removal returned a two-word reply in some world, and
 the callback's recorded call item for it resumed in exactly that world. -/
-theorem withdrawalCallback_committedRemoval_after {r : Frame.Running} {e : Frame.Run.End}
+theorem withdrawalCallback_committedRemoval_after {min0 min1 : Nat} {r : Frame.Running} {e : Frame.Run.End}
     (run : Frame.Run r e) {W : World} {a recipient token : Address} {t : U256} {x : Nat}
     (posm : Lp.RunsPosm r.context) (admitted : Lp.Admits recipient)
     (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token) (erc20 : token ≠ 0)
     (apart : token ≠ manager ∧ token ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCalls W a t x 0 0 recipient (calls (tried run))) :
+    (recorded : Lp.WithdrawalCallbackCalls W a t x min0 min1 recipient (calls (tried run))) :
     ∃ (removal : CallMade) (after : World) (delta fees : U256),
       committedBy selModifyLiquidity (tried run) = [removal] ∧
       Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
@@ -70,7 +70,7 @@ theorem withdrawalCallback_committedRemoval_after {r : Frame.Running} {e : Frame
 /-- The two positive payments of a request, omitting either zero lane, are read at the removal
 reached in that very request. Its reserve and open count come from the funded callback, and
 the token payment's gas and depth from the grant its take records. -/
-theorem withdrawalRequest_paidAsOwedAt {W : World} {root : CallMade} {books : RuleBooks}
+theorem withdrawalRequest_paidAsOwedAt {min0 min1 : Nat} {W : World} {root : CallMade} {books : RuleBooks}
     {held : Holding} {ask : Ask} {seeds : List Bytes} {U : Int} {K g0 d0 gas depth : Nat}
     (posm : Lp.RunsPosm root.call.message.context)
     (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
@@ -78,9 +78,9 @@ theorem withdrawalRequest_paidAsOwedAt {W : World} {root : CallMade} {books : Ru
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
     (recorded : Lp.WithdrawalEnvelopeCalls root.call.message.context
       (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
-        deltaCount w ≤ 1) g0 d0 gas depth W root.call.message.context.caller held.t ask.amount 0 0 ask.recipient)
+        deltaCount w ≤ 1) g0 d0 gas depth W root.call.message.context.caller held.t ask.amount min0 min1 ask.recipient)
       (calls root.inside))
-    (opens : Lp.RemovalOpensThen W root.call.message.context held.t ask.amount 0 0
+    (opens : Lp.RemovalOpensThen W root.call.message.context held.t ask.amount min0 min1
       (Lp.currency W held.t 0) (Lp.currency W held.t 1) ask.recipient
       (fun c _ => Lp.RemovalExact W held.t ask.amount c) root.inside)
     (pending : 0 ≤ U) (member : deltaPre Posm.addr books.forCurrency1.token.addr ∈ seeds)

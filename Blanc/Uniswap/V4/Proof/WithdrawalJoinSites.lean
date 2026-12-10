@@ -494,6 +494,8 @@ off `Lp.hasSubscriber`. Still taken:
 * public parts of the headline: the pool as read with ether and the token (`native`, `token`,
   `pool`), the recipient admissible, the token neither contract, the two payout rules and the
   token's rules inside the call (`CurrenciesBehave`);
+* the request's minima at most the principal of the amount at `W` (`minima`; from `MinimaMet` by
+  `minima_of_minimaMet`), which the callback's slippage check reads;
 * the books at `W` (a ghost related to `W` over preimages `S` listing the position's and its two
   bitmap words', the lock facts, `S` apart with the constants, the two deltas tracked);
 * the token's state at the callback's world (`layout`, `covered`, `zero`, `code`, `fits`) and the
@@ -501,13 +503,13 @@ off `Lp.hasSubscriber`. Still taken:
 * at each actual removal site, `payments`: what the site owes the two takes
   (`Lp.RemovalPaymentSite`);
 * T3 (`endpoints`, WSL's). -/
-theorem withdrawal_join_of_frame_books {f : Frame} {root : CallMade} {s : Frame.State} {G : Nat}
+theorem withdrawal_join_of_frame_books {min0 min1 : Nat} {f : Frame} {root : CallMade} {s : Frame.State} {G : Nat}
     {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
     {Gh : Proof.Ghost} {K g0 d0 gas depth : Nat} (deadline : Nat)
     (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
     (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
     (hcode : f.message.context.code = Posm.code) (hfork : f.message.context.block.fork ∈ managerForks)
-    (hcd : f.message.context.calldata = Lp.withdrawalUntil W held.t ask.amount ask.recipient deadline)
+    (hcd : f.message.context.calldata = Lp.withdrawalWith W held.t ask.amount deadline min0 min1 ask.recipient)
     (hlive : f.message.context.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
     (hstatic : f.message.context.isStatic = false)
     (hdepth : 4 + max d0 depth ≤ f.message.context.depthLeft)
@@ -517,6 +519,7 @@ theorem withdrawal_join_of_frame_books {f : Frame} {root : CallMade} {s : Frame.
     (hside : Lp.ApprovedOrOwner W f.message.context.caller held.t) (hx : 0 < ask.amount)
     (hpart : ask.amount ≤ Lp.liquidity W held.t) (unsubscribed : Lp.hasSubscriber W held.t = false)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
+    (minima : min0 ≤ Lp.principal W held.t ask.amount 0 ∧ min1 ≤ Lp.principal W held.t ask.amount 1)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
     (hgas : Lp.withdrawGasFloor false g0 gas 0 ≤ G)
     (related : Proof.RelOn S W Gh)
@@ -550,13 +553,13 @@ theorem withdrawal_join_of_frame_books {f : Frame} {root : CallMade} {s : Frame.
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
     (rules : KeepsRulesInside books.forCurrency1 root.attempt)
     (payments : ∀ callback state site access after,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 ask.recipient callback state
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 ask.recipient callback state
         site access →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
-          (Lp.vals W f.message.context.caller held.t ask.amount) site.state.machine.gasLeft access)
+          (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)
         delta fees after charge) →
-      Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount 0 0 ask.recipient
+      Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount min0 min1 ask.recipient
         books.forCurrency1 seeds site access after)
     (endpoints : ∀ (removal : CallMade) (w' : World), liquidityCallsIn root.kept = [removal] →
       removal.call.start = Lp.callbackWorld W root.call.message.context.caller →
@@ -570,7 +573,7 @@ theorem withdrawal_join_of_frame_books {f : Frame} {root : CallMade} {s : Frame.
   obtain ⟨out, run, _, cleared, locked, opens, recorded⟩ :=
     Lp.withdrawalUntil_negative_fundedExactOfBooks (g1 := gas) (d1 := depth) (U := 0)
       held.t ask.amount ask.recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
-      hlocked hmgr hposm hside hx hpart quiet ⟨Nat.zero_le _, Nat.zero_le _⟩ hfresh hG hgas related positionListed owedFits facts
+      hlocked hmgr hposm hside hx hpart quiet minima hfresh hG hgas related positionListed owedFits facts
       preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
       (by rw [pool]; exact native) (by rw [pool]; exact token) seedsApart
       (List.mem_append_right _ (.head _)) tokenMember (le_refl 0)
