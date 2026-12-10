@@ -25,7 +25,7 @@ private def verifyRun (label : String) (σ : State) (amount : Word128) (min0 min
     (previousRead : Option World := none) (t : U256 := 1) : IO State := do
   let read := stateWorld σ
   let held := holdingAt read t
-  let ask : Ask := ⟨amount.val, recipientR, ⟨0, 0⟩⟩
+  let ask : Ask := Ask.canonical amount.val recipientR ⟨0, 0⟩
   let req : RemoveAsk := ⟨amount, min0, min1, [], by decide⟩
   let pay : Payment := ⟨[], [⟨0x11, Lp.takePairParams 0 token recipientR⟩]⟩
   let entry := Entry.unlocking noDeadline

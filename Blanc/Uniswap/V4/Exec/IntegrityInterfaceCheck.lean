@@ -5,12 +5,13 @@ import Blanc.Uniswap.V4.Proof.IntegrityInterface
 /-!
 # The integrity interface's frame rules, checked by execution
 
-Goal rule 4.1.14 for `PosmFrameRules`, `PosmPastRules` and `PosmDelegatesToSelf`
-(`Proof/IntegrityInterface.lean`), the hypotheses the position manager's code walks are to prove.
-Jaune runs the deployed position manager against the deployed manager, and every frame of it that
-stops (finishes or reverts) is read against the clauses: each `SSTORE` of the frame's own steps to
-a watched word, each call it makes to the manager's `modifyLiquidity` or `unlock`, the lock, and
-each call it makes to itself.
+Goal rule 4.1.14 for `PosmFrameRules`, `PosmPastRules`, `PosmDelegatesToSelf` and
+`PosmRequestSpares` (`Proof/IntegrityInterface.lean`), the hypotheses the position manager's code
+walks are to prove. Jaune runs the deployed position manager against the deployed manager, and
+every frame of it, whatever its exit (the prefix form, revised 2026-12-11), is read against the
+clauses: each `SSTORE` of the frame's own steps to a watched word, each call it makes to the
+manager's `modifyLiquidity` or `unlock`, the lock, and each message instruction it executes. The
+clauses of `PosmFramePast` are read on the frames that stop, as `PosmPastRules` asks.
 
 **The runs.** Three mintings (the first files the pool key, in four stores to its three words;
 the others find it filed and store nothing to it), `setApprovalForAll`, `approve` by an operator,
@@ -19,9 +20,33 @@ inside `onERC721Received`), a burn of a subscribed position, an increase,
 `multicall[permit, transferFrom]` by a stranger, the request of `Exec/WitnessCountercase.lean`'s
 first countercase (an approved relay's `multicall[unsubscribe, modifyLiquidities]`, during which
 the subscriber, an operator, withdraws the approval, and which reverts), and a stranger's
-increase, which reverts before any call to the manager's `modifyLiquidity`. Not run:
-`permitForAll`, `modifyLiquiditiesWithoutUnlock`, a decrease that succeeds, the two from-deltas
-actions.
+increase, which reverts before any call to the manager's `modifyLiquidity`. Added on 2026-12-11
+for the I0 revision:
+
+* **the countercase of `LockerIs`** (Neon finding 2): the frame of the position manager's
+  `receive()` entered from the manager's address with no data, as the manager's `take` of ether
+  enters it (here sent directly from that address, with no value: the frame's sender, data and
+  lock are those of the `take`). The old `LockerIs` holds at every node of it, and with the token's
+  approval clear the old `LockerPasses` licenses a handler store; the revised one fails at every
+  node.
+* **a permit that halts after its store** (Neon findings 4 and 6): `permit` sent through a
+  contract that gives it too little gas, so that the frame stores the approval and halts at the
+  event after it. The frame does not finish, so "the frame finishes" alone would be false of it;
+  the revised clause (`FinishesOrQuietAfter`) holds, since no call follows the store.
+* **a frame that makes a call and then halts** (Neon finding 6): `subscribe` sent through a
+  contract with too little gas, so that the frame notifies the subscriber and then halts. The old
+  rules (`FrameStops`) did not read it; the prefix form does, and every clause holds on it.
+* **H-req on the requests** (Neon finding 7, `PosmRequestSpares`): on the increase, a request with
+  no burn and no minting, its conclusion holds in both frames of the request; on the burn it fails,
+  so the hypothesis's exclusion of burns is not idle.
+* two **controls of the permit clause**: a stub store under `permit`'s selector to a token with no
+  owner (the old disjunct admits it, the revised one does not), and a stub store under `permit`'s
+  selector that then makes a call and reverts (likewise).
+
+Not run: `permitForAll`, `modifyLiquiditiesWithoutUnlock`, a decrease that succeeds, the two
+from-deltas actions, the manager's actual `take` of ether, an EIP-7702 delegation at the position
+manager's address (C1a's, not the walks'), and a `CALLCODE` (the deployed code has none, so the
+operand form's first part is checked only as no instance being false).
 
 **What is decided.** The clauses are decided by a search written here (`storeVerdicts`,
 `shapeVerdicts`), which is *not proved* equal to the definitions: it mirrors them by eye. A check
@@ -30,7 +55,10 @@ of something stronger than its clause: `minted` asks that the tick spacing filed
 the call sends (in a run that finishes neither is zero, so the clause's own last part would be
 read vacuously). The clauses' conclusions are read whether or not the antecedents hold. Of the
 antecedents, the hash one (`PosmPreApart`, decided by `preApartB`) and `LockKept` hold on every
-frame read; `AllStaticProtectedKept` and `FrameSized` are not evaluated.
+frame read; `AllStaticProtectedKept` and `FrameSized` are not evaluated. `PosmDelegatesToSelf` is
+read in its operand form: every `DELEGATECALL` a frame executes has the frame's own address as its
+target operand, and no other message instruction than `CALL` and `STATICCALL` is executed (one
+instance per `DELEGATECALL`, `CALLCODE` or creation).
 
 **What the runs show besides.** In the burn, the store that removes the subscriber follows the
 manager's liquidity call: read with `CheckedBefore` the `subscriber` clause is false there, and
@@ -107,10 +135,46 @@ def passesB (w : World) (a : Address) (t : U256) : Bool :=
 def lockKeptB (sp : List Node) : Bool :=
   (sp.zip sp.tail).all fun (c, n) => !IsCallNode c || locker (nodeWorldN n) == locker (nodeWorldN c)
 
-/-- `LockerPasses`, decided, given whether the frame's calls keep the lock. -/
+/-- `LockerIs`, decided: the revised form, gated on the entry. -/
+def lockerIsB (F : Node) (w : World) : Bool :=
+  (entrySelector F == selModifyLiquiditiesWithoutUnlock && locker w == senderOf F) ||
+    (entrySelector F == selCallbackEntry && senderOf F == manager && locker w == locker (nodeWorldN F))
+
+/-- `LockerIs` as first stated, with no entry: kept for the countercase. -/
+def lockerIsOldB (F : Node) (w : World) : Bool :=
+  locker w == senderOf F || (senderOf F == manager && locker w == locker (nodeWorldN F))
+
+/-- `LockerPasses`, decided, given whether the frame's calls keep the lock, with `LockerIs` as
+`isB` decides it. -/
+def lockerPassesWithB (isB : Node → World → Bool) (F : Node) (kept : Bool) (t : U256) (w : World) : Bool :=
+  passesB w (locker w) t && (!kept || isB F w)
+
+/-- `LockerPasses`, decided (the revised `LockerIs`). -/
 def lockerPassesB (F : Node) (kept : Bool) (t : U256) (w : World) : Bool :=
-  passesB w (locker w) t &&
-    (!kept || locker w == senderOf F || (senderOf F == manager && locker w == locker (nodeWorldN F)))
+  lockerPassesWithB lockerIsB F kept t w
+
+/-- The message instruction a node executes, if any. -/
+def messageOp? (n : Node) : Option MessageOp :=
+  match n.start.context.code.getOp n.start.pc with
+  | some (.next (.message m)) => some m
+  | _ => none
+
+/-- `FinishesOrQuietAfter`, decided: `rest` is the frame's spine from the store on. -/
+def finishesOrQuietB (F : Node) (rest : List Node) : Bool :=
+  Frame.rawFinished F.exit || rest.all fun x => (nodeSpawn x).isNone
+
+/-- `RecordOfHashedKey`, decided: some node at or before the store hashed 160 bytes whose hash
+has the stored word's pool-id bits as its top 200 bits. -/
+def recordOfHashedKeyB (upTo : List Node) (val : Nat) : Bool :=
+  upTo.any fun g => match hashedAt? (bare g) with
+    | some pre => pre.length == 160 && idBits val == keccakN pre / 2 ^ 56
+    | none => false
+
+/-- The frame stops: it finishes or reverts (`FrameStops`). -/
+def stops (n : Node) : Bool :=
+  match n.exit with
+  | .ok (.halted ..) | .error _ => false
+  | .ok _ => true
 
 /-- The clauses of `PosmFrameStores F ref t a`, one verdict for each store to a watched word. -/
 def storeVerdicts (F : Node) (ref : World) (t : U256) (a : Address) : List (Clause × Bool) :=
@@ -132,12 +196,13 @@ def storeVerdicts (F : Node) (ref : World) (t : U256) (a : Address) : List (Clau
       let val := storedWord w
       let upTo := (sp.take (i + 1)).reverse
       let after := quietAfter (sp.drop (i + 1))
+      let finOrQuiet := finishesOrQuietB F (sp.drop i)
       (slots.filter (·.2 == key)).flatMap fun (clause, _) =>
         match clause with
         | .owner => (clause, (transferSelectors.contains sel && checkedBefore upTo sender) ||
             (wordAddr val == 0 && checkedBefore upTo lockerG) || checkedBefore upTo unminted) ::
           -- `PosmFramePast.minted`, with the two tick spacings equal (which gives its last part)
-          (if transferSelectors.contains sel || wordAddr val == 0 || !Frame.rawFinished F.exit then []
+          (if !stops F || transferSelectors.contains sel || wordAddr val == 0 || !Frame.rawFinished F.exit then []
            else [(.minted, after.any fun c =>
               match nodeSpawn c with
               | none => false
@@ -149,10 +214,12 @@ def storeVerdicts (F : Node) (ref : World) (t : U256) (a : Address) : List (Clau
                   spacingBits (nodeWorldN c) (nodeWorldN c) t == bits (calldataWord ccd 3) 0 24)])
         | .approved => [(clause, (approvalSelectors.contains sel && checkedBefore upTo sender) ||
             (wordAddr val == 0 && checkedBefore upTo lockerG) ||
-            (sel == selPermit && calldataWord cd 1 == t.toNat))]
+            (sel == selPermit && calldataWord cd 1 == t.toNat &&
+              checkedBefore upTo (fun x => Lp.owner x t != 0) && finOrQuiet))]
         | .operator => [(clause, (sel == selSetApprovalForAll && senderOf F == Lp.owner ref t) ||
             (sel == selPermitForAll && wordAddr (calldataWord cd 0) == Lp.owner ref t &&
-              (calldataWord cd 2 != 0 || bits val 0 8 == 0)))]
+              wordAddr (calldataWord cd 0) != 0 &&
+              (calldataWord cd 2 != 0 || bits val 0 8 == 0) && finOrQuiet))]
         | .subscriber =>
           let bySender := subscriptionSelectors.contains sel && checkedBefore upTo sender
           [(clause, bySender || checkedEarlier upTo lockerG),
@@ -160,8 +227,9 @@ def storeVerdicts (F : Node) (ref : World) (t : U256) (a : Address) : List (Clau
         | .info =>
           let flagOnly := val / 2 ^ 8 == sload Posm.addr (nodeWorldN w) (tokenSlot t Posm.infoBase) / 2 ^ 8
           (clause, (subscriptionSelectors.contains sel && checkedBefore upTo sender && flagOnly) ||
-            checkedBefore upTo lockerG || checkedBefore upTo unminted) ::
-          (if flagOnly then [] else [(.recordChange, checkedBefore upTo unminted || after.any fun w' =>
+            (val == 0 && checkedBefore upTo lockerG) ||
+            (checkedBefore upTo unminted && recordOfHashedKeyB upTo val)) ::
+          (if flagOnly || !stops F then [] else [(.recordChange, checkedBefore upTo unminted || after.any fun w' =>
             isStore w' && (Blanc.Lift.SStoreKey w').toNat == tokenSlot t Posm.ownerOfBase &&
               wordAddr (storedWord w') == 0)])
         | .filed => [(clause, checkedBefore upTo fun x => spacingBits x ref t == 0)]
@@ -186,10 +254,18 @@ def shapeVerdicts (F : Node) : List (Clause × Bool) :=
         else if calldataSelector ctx.calldata == selUnlockSent then
           [(.unlockCalls, locker (nodeWorldN c) == senderOf F)]
         else []
-      toManager ++ (if ctx.recipient == Posm.addr then
-        [(Clause.delegates, s.child.message.codeAddress == some Posm.addr)] else [])
+      toManager
+  -- `PosmDelegatesToSelf`, operand form: one instance per message instruction other than `CALL`
+  -- and `STATICCALL`; it holds of a `DELEGATECALL` whose target operand is the frame's address.
+  let delegates := sp.filterMap fun x => (messageOp? x).bind fun m =>
+    match m with
+    | .call | .staticcall => none
+    | .delegatecall => some (Clause.delegates, match x.start.state.stack with
+        | _ :: target :: _ => target == F.start.context.recipient.toU256
+        | _ => false)
+    | _ => some (Clause.delegates, false)
   (.lockRestored, !kept || sp.all fun m => !IsFinishNode m || locker (nodeWorldN m) == locker (nodeWorldN F))
-    :: calls
+    :: calls ++ delegates
 
 /-- `PosmPreApart`, decided: over the distinct preimages, the slots at the offsets are distinct
 and none is a plain slot. -/
@@ -197,17 +273,32 @@ def preApartB (P : List Bytes) : Bool :=
   let hs := P.eraseDups.flatMap fun x => slotOffsets.map fun i => hashSlot x i
   hs.length == (Std.HashSet.ofList hs).size && hs.all fun h => Posm.plainSlots ≤ h
 
-/-- The frame stops: it finishes or reverts (`FrameStops`). -/
-def stops (n : Node) : Bool :=
-  match n.exit with
-  | .ok (.halted ..) | .error _ => false
-  | .ok _ => true
-
 /-- The frames the rules are about: every frame of the run, the root's and the nested ones, kept
-or not, that runs the position manager's code as the position manager and stops. -/
+or not, that runs the position manager's code as the position manager, whatever its exit. -/
 def posmFrames (ex : TopLevel.Execution) : List Node :=
   (Frame.Run.frames ex.run).filter fun n =>
-    RunsAs Posm.addr n.start.context && decide (n.start.context.code = Posm.code) && stops n
+    RunsAs Posm.addr n.start.context && decide (n.start.context.code = Posm.code)
+
+/-- `PosmRequestSpares`'s conclusion for token `t`, decided: no store of the frame's own steps to
+the owner, approval or subscriber word of `t`, and every store to its record word keeps the bits
+from bit 8 up. -/
+def sparesB (F : Node) (t : U256) : Bool :=
+  (Frame.Run.spine F.run).all fun w =>
+    !isStore w ||
+      let key := (Blanc.Lift.SStoreKey w).toNat
+      key != tokenSlot t Posm.ownerOfBase && key != tokenSlot t Posm.approvedBase &&
+        key != tokenSlot t Posm.subscriberBase &&
+        (key != tokenSlot t Posm.infoBase ||
+          storedWord w / 2 ^ 8 == sload Posm.addr (nodeWorldN w) (tokenSlot t Posm.infoBase) / 2 ^ 8)
+
+/-- `PosmAction.Spares`, decided. -/
+def sparesActB (act : PosmAction) : Bool := act.code != 0x02 && act.code != 0x03 && act.code != 0x05
+
+/-- The frames entered with the request whose actions are `acts` (`RunsRequest`, with the
+harness's deadline). -/
+def requestFrames (frames : List Node) (acts : List PosmAction) : List Node :=
+  frames.filter fun F => F.start.context.calldata == actionsRequest (.unlocking Additions.deadline) acts ||
+    F.start.context.calldata == callbackRequest acts
 
 def verdictsOf (F : Node) (ref : World) (tokens : List Nat) (a : Address) : List (Clause × Bool) :=
   shapeVerdicts F ++ tokens.flatMap fun t =>
@@ -219,22 +310,39 @@ def clauses : List Clause := [.owner, .approved, .operator, .subscriber, .info, 
   .liquidityCalls, .unlockCalls, .lockRestored, .delegates, .preApart, .subscriberQuiet, .minted,
   .recordChange]
 
-def executionOf (w : World) (caller : Address) (data : Bytes) : IO TopLevel.Execution :=
-  match (frameOf w caller Posm.addr 0 data).topLevelExecution? with
+def executionTo (w : World) (caller dst : Address) (data : Bytes) : IO TopLevel.Execution :=
+  match (frameOf w caller dst 0 data).topLevelExecution? with
   | some ex => pure ex
   | none => throw (IO.userError "no code ran")
+
+def executionOf (w : World) (caller : Address) (data : Bytes) : IO TopLevel.Execution :=
+  executionTo w caller Posm.addr data
 
 /-- One call to the position manager from `caller`: read every frame of the position manager in
 it against the clauses, for the tokens named and account `a`, with the positions named as the
 world before the call names them (after it, for a minting). `expect` is the number of instances
 of each clause named; a clause not named must have none, but for the lock, the hash antecedent
-and `subscriberQuiet`. Returns the world after, as the next transaction finds it. -/
+and `subscriberQuiet`. `via` sends the call through a contract at that address (whose code
+forwards it); `halted` is the number of frames of the position manager that do not stop; `request`
+names a request's actions and token, and whether `PosmRequestSpares`'s conclusion is to hold in
+both of the request's frames (or fail in one). Returns the world after, as the next transaction finds it. -/
 def step (name : String) (w : World) (caller : Address) (data : Bytes) (tokens : List Nat) (a : Address)
     (expect : List (Clause × Nat)) (succeeds : Bool := true) (refAfter : Bool := false)
-    (quiet : Bool := true) : IO World := do
-  let ex ← executionOf w caller data
+    (quiet : Bool := true) (via : Option Address := none) (halted : Nat := 0)
+    (request : Option (List PosmAction × Nat × Bool) := none) : IO World := do
+  let ex ← executionTo w caller (via.getD Posm.addr) data
   let after := nextTx (settledWorld ex)
   let frames := posmFrames ex
+  check ((frames.filter fun F => !stops F).length == halted)
+    s!"{halted} of the frames do not stop (read by the prefix form)"
+  match request with
+  | none => pure ()
+  | some (acts, t, holds) =>
+    let rf := requestFrames frames acts
+    check (rf.length == 2) "the request's two frames (modifyLiquidities, unlockCallback) are found"
+    check (acts.all sparesActB == holds && (rf.all fun F => sparesB F t.toU256) == holds)
+      (if holds then "H-req: the request burns and mints nothing, and stores none of the token's words"
+       else "H-req: the request burns, and its frames store the token's words (the exclusion is not idle)")
   let vs := frames.flatMap fun F => verdictsOf F (if refAfter then after else w) tokens a
   let shown := (clauses.filter fun c => count c vs != 0).map fun c => s!"{c.name} {count c vs}"
   IO.println s!"== {name}: {frames.length} frames of the position manager; instances: {", ".intercalate shown}"
@@ -262,6 +370,25 @@ def withPosmCode (w : World) (code : ByteArray) : World :=
   match w.state.get Posm.addr with
   | ⟨nonce, balance, storage, _⟩ =>
     ⟨w.state.insert Posm.addr ⟨nonce, balance, storage, code⟩, w.transientStorage, w.storageWrites⟩
+
+/-- A store that then calls and reverts: `PUSH20 who; PUSH32 slot; SSTORE; CALL(gas, who); REVERT`. -/
+def stubCallRevertCode (slot : Nat) (who : Address) : ByteArray :=
+  ⟨(([0x73] ++ (addrWord who).drop 12 ++ [0x7f] ++ wordOf slot ++ [0x55] ++
+    [0x60, 0, 0x60, 0, 0x60, 0, 0x60, 0, 0x60, 0, 0x73] ++ (addrWord who).drop 12 ++
+    [0x5a, 0xf1, 0x50, 0x60, 0, 0x60, 0, 0xfd] : List UInt8)).toArray⟩
+
+/-- A contract that forwards its call data to the position manager with `gas` gas:
+`CALLDATACOPY(0, 0, CALLDATASIZE); CALL(gas, posm, 0, 0, CALLDATASIZE, 0, 0); STOP`. -/
+def forwarderCode (gas : Nat) : ByteArray :=
+  ⟨(([0x36, 0x60, 0, 0x60, 0, 0x37, 0x60, 0, 0x60, 0, 0x36, 0x60, 0, 0x60, 0, 0x73] ++
+    (addrWord Posm.addr).drop 12 ++ [0x63] ++ (wordOf gas).drop 28 ++ [0xf1, 0x00] : List UInt8)).toArray⟩
+
+/-- The two forwarders, and the gas each gives (found by a search over the gas, so that the
+frame halts where the comment of its run says). -/
+def fwdPermit : Address := Nat.toAddress 0xf0a4d001
+def fwdSubscribe : Address := Nat.toAddress 0xf0a4d002
+def gasPermit : Nat := 22300
+def gasSubscribe : Nat := 39800
 
 /-- What a minting stores and calls, but for the pool key; what `subscribe` stores. -/
 def minted : List (Clause × Nat) :=
@@ -294,12 +421,15 @@ def burnParams (t : Nat) : Bytes := wordOf t ++ wordOf 0 ++ wordOf 0 ++ wordOf 1
     (sel4 "safeTransferFrom(address,address,uint256)" ++ a32 testEOA ++ a32 bob ++ w32 1) [1] bob
     [(.owner, 2), (.approved, 2), (.subscriber, 1), (.info, 1)]
   let w ← step "subscribe(1) again" w testEOA (Withdrawal.subscribeData 1 Withdrawal.subOk) [1] bob subscribed
-  let w ← step "burn 1" w testEOA (actionsRequest (.unlocking Additions.deadline)
-    [⟨0x03, burnParams 1⟩, ⟨0x11, Lp.takePairParams 0 token testEOA⟩]) [1, 2] bob
+  let burnActs : List PosmAction := [⟨0x03, burnParams 1⟩, ⟨0x11, Lp.takePairParams 0 token testEOA⟩]
+  let w ← step "burn 1" w testEOA (actionsRequest (.unlocking Additions.deadline) burnActs) [1, 2] bob
     [(.owner, 1), (.approved, 1), (.subscriber, 1), (.info, 1), (.liquidityCalls, 1), (.unlockCalls, 1),
-      (.recordChange, 1)] (quiet := false)
+      (.recordChange, 1)] (quiet := false) (request := some (burnActs, 1, false))
+  let increaseActs : List PosmAction := Additions.paySettling.before ++
+    (Addition.increase 2).action (Withdrawal.askL Withdrawal.big) :: Additions.paySettling.after
   let w ← step "increase 2" w testEOA (additionRequest (.unlocking Additions.deadline) (.increase 2)
     (Withdrawal.askL Withdrawal.big) Additions.paySettling) [2] bob [(.liquidityCalls, 1), (.unlockCalls, 1)]
+    (request := some (increaseActs, 2, true))
   let domain ← match runCall w Withdrawal.stranger Posm.addr 0 (sel4 "DOMAIN_SEPARATOR()") with
     | .success out .. => pure (Exec.wordAt out 0)
     | _ => throw (IO.userError "DOMAIN_SEPARATOR failed")
@@ -317,6 +447,34 @@ def burnParams (t : Nat) : Bytes := wordOf t ++ wordOf 0 ++ wordOf 0 ++ wordOf 1
   let w ← step "increase 3 by a stranger" w Withdrawal.stranger (additionRequest
     (.unlocking Additions.deadline) (.increase 3) (Withdrawal.askL Withdrawal.big) Additions.paySettling)
     [3] sub [(.unlockCalls, 1)] (succeeds := false)
+  -- The countercase of `LockerIs`
+  IO.println "== countercase of LockerIs: receive() entered from the manager's address, the lock clear"
+  let exR ← executionOf w manager []
+  let framesR := posmFrames exR
+  check (framesR.length == 1 && framesR.all fun F => entrySelector F != selCallbackEntry)
+    "one frame of the position manager, not entered by unlockCallback"
+  let t2 : U256 := (2 : Nat).toU256
+  check (Lp.approved w t2 == 0) "position 2 has no approved address"
+  check (framesR.all fun F =>
+      let sp := Frame.Run.spine F.run
+      sp.all fun n => lockerIsOldB F (nodeWorldN n) &&
+        lockerPassesWithB lockerIsOldB F (lockKeptB sp) t2 (nodeWorldN n))
+    "the old LockerIs holds at every node, and the old LockerPasses for position 2 with it"
+  check (framesR.all fun F =>
+      let sp := Frame.Run.spine F.run
+      sp.all fun n => !lockerIsB F (nodeWorldN n) && !lockerPassesB F (lockKeptB sp) t2 (nodeWorldN n))
+    "the revised LockerIs, and so LockerPasses, fails at every node"
+  -- A permit that halts after its store
+  let w ← step "permit(stranger, 3) through a contract with too little gas: it halts after its store"
+    (Withdrawal.withAccount w fwdPermit 1 0 (forwarderCode gasPermit)) Withdrawal.stranger
+    (Withdrawal.permitData domain Withdrawal.stranger 3 1 Additions.deadline) [3] Withdrawal.stranger
+    [(.approved, 1)] (via := some fwdPermit) (halted := 1)
+  -- A frame that makes a call and then halts
+  let w ← step "approve(forwarder, 2) by its owner" w Withdrawal.stranger
+    (Countercase.approveData fwdSubscribe 2) [2] bob [(.approved, 1)]
+  let w ← step "subscribe(2) through a contract with too little gas: it notifies, then halts"
+    (Withdrawal.withAccount w fwdSubscribe 1 0 (forwarderCode gasSubscribe)) Withdrawal.stranger
+    (Withdrawal.subscribeData 2 Withdrawal.subOk) [2] bob subscribed (via := some fwdSubscribe) (halted := 1)
   -- The control
   IO.println "== control: a frame that stores Bob to position 3's approval word with no check"
   let t : U256 := (3 : Nat).toU256
@@ -332,6 +490,22 @@ def burnParams (t : Nat) : Bytes := wordOf t ++ wordOf 0 ++ wordOf 0 ++ wordOf 1
     "and the store lets Bob in: he may act on 3 after it, and could not before"
   check (storeVerdicts (rootOf byOwner) w' t bob == [(.approved, true)])
     "entered by the owner: the same store satisfies the clause (the sender's check holds where it is made)"
-  IO.println "== every frame of the position manager in the runs satisfies the frame rules; the control bites"
+  -- The controls of the permit clause
+  IO.println "== controls of the permit clause"
+  let oldPermit (F : Node) (t : U256) : Bool :=
+    entrySelector F == selPermit && calldataWord F.start.context.calldata 1 == t.toNat
+  let t9 : U256 := (9 : Nat).toU256
+  let wU := withPosmCode w (stubCode (tokenSlot t9 Posm.approvedBase) bob)
+  let unowned ← executionOf wU bob (Withdrawal.permitData domain bob 9 2 Additions.deadline)
+  check (Lp.owner wU t9 == 0 && oldPermit (rootOf unowned) t9 &&
+      storeVerdicts (rootOf unowned) wU t9 bob == [(.approved, false)])
+    "a store under permit's selector to a token with no owner: the old disjunct admits it, the revised clause does not"
+  let wC := withPosmCode w (stubCallRevertCode (tokenSlot t Posm.approvedBase) bob)
+  let callThenRevert ← executionOf wC bob (Withdrawal.permitData domain bob 3 2 Additions.deadline)
+  check (Lp.owner wC t != 0 && !Frame.rawFinished (rootOf callThenRevert).exit &&
+      oldPermit (rootOf callThenRevert) t &&
+      storeVerdicts (rootOf callThenRevert) wC t bob == [(.approved, false)])
+    "a store under permit's selector, then a call, then a revert: the old disjunct admits it, the revised clause does not"
+  IO.println "== every frame of the position manager in the runs satisfies the frame rules; the controls bite"
 
 end Blanc.V4.Witness.Interface

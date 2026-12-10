@@ -19,7 +19,7 @@ private theorem external_view_rules (view : View)
         calldataSelector s.child.message.context.calldata ≠ selModifyLiquidity ∧
         calldataSelector s.child.message.context.calldata ≠ selUnlockSent) :
     PosmFrameRulesOn (· = view.selector) := by
-  intro F selector frame _stops _static _sized
+  intro F selector frame _static _sized
   have bound : view.selector < 2 ^ 32 := by cases view <;> decide +kernel
   have selected := Blanc.Lift.UniswapV4.PoolManager.calldataWord_shr_of_selector selector bound
   have permitted := fun (x : Frame.Run.Node) (hx : x ∈ Frame.Run.spine F.run) =>

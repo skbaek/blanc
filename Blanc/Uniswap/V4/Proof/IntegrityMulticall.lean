@@ -17,7 +17,7 @@ open Blanc.Lift.UniswapV4.PositionManager.MulticallSites
 
 /-- The wrapper satisfies the integrity frame rules for every invocation of `multicall(bytes[])`. -/
 theorem multicall_frame_rules : PosmFrameRulesOn (· ∈ rowB2h) := by
-  intro F member frame _stops _static _sized
+  intro F member frame _static _sized
   have selector : entrySelector F = selMulticall := List.mem_singleton.mp member
   have numeric : selMulticall = 0xac9650d8 := by decide +kernel
   have word := Blanc.Lift.UniswapV4.PoolManager.calldataWord_shr_of_selector

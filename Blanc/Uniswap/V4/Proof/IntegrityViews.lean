@@ -12,7 +12,7 @@ open Blanc.Lift.UniswapV4.PositionManager.ViewSites
 /-- All six storage clauses, both protected call clauses, and the lock clause hold for every
 frame entered with any of the twenty listed ABI signatures. -/
 theorem view_frame_rules : PosmFrameRulesOn (· ∈ selectors) := by
-  intro F member frame _stops _static _sized
+  intro F member frame _static _sized
   have small : entrySelector F < 2 ^ 32 :=
     of_decide_eq_true (List.all_eq_true.mp (show selectors.all (fun n => decide (n < 2 ^ 32)) = true
       by decide +kernel) _ member)

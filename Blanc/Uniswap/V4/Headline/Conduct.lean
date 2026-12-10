@@ -229,10 +229,12 @@ The statement, part by part:
 2. `ContractsInPlaceBy`: the two contracts are in place by the end of block `readAt`. Read.
 3. `ExistsAtBlockEnd`: at the end of block `readAt` the position exists, in world `read`. Read.
 4. `OwnersSideQuietAfter`: afterwards the owner's side sends nothing about the position. Conduct.
-5. No call reaches the position manager from the zero address afterwards. Virtually certain.
+5. No call reaches the position manager from the zero address after block `posmFreshAt` (widened
+   on 2026-12-10 with integrity's, `KeptAfter`). Virtually certain.
 6. `PositionSlotsApart`: the hash premise of the position. Virtually certain.
-7. `CallersSlotsApart`: the hash premise for whoever calls the position manager afterwards.
-   Virtually certain.
+7. `CallersSlotsApart`: the hash premise for whoever calls the position manager afterwards, and
+   `PastCallersSlotsApart`, the zero address's operator words for whoever called it before the
+   reading. Virtually certain.
 8. Then `KeptAfter`: part 4 of `v4_position_kept_headline`, as written there.
 
 Of the three parts of `KeptAfter`, the second is part 3 of the one premise
@@ -256,9 +258,10 @@ def v4_conduct_gives_kept : Prop :=
     UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt →
     ExistsAtBlockEnd hist readAt t read →
     OwnersSideQuietAfter hist readAt read t →
-    (∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)) →
+    (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), NoCallFromZero (blockDid blk)) →
     PositionSlotsApart hist read t (Lp.owner read t) → CallersSlotsApart hist readAt read t →
-    KeptAfter hist readAt t read
+    PastCallersSlotsApart hist posmFreshAt readAt read t →
+    KeptAfter hist posmFreshAt readAt t read
 
 /-- **The one conduct premise gives the withdrawal's.** If the owner's side sends nothing about
 the position from the reading to the withdrawal and inside it, then nobody who may act on the
@@ -275,11 +278,14 @@ The statement, part by part:
 5. `IsRun`: `execution` is the run of that transaction's call.
 6. `OwnersSideQuietThroughout`: over the span, the owner's side sends nothing about the position.
    Conduct.
-7. `NoCallFromZeroThroughout`. Virtually certain.
-8. `SpanSlotsApart`: the hash premises over the span. Virtually certain.
+7. `NoCallFromZeroThroughout`, from the fresh position manager on, as integrity's companion asks
+   it. Virtually certain.
+8. `SpanSlotsApart`: the hash premises over the span, and `PastCallersSlotsApart` before the
+   reading. Virtually certain.
 9. Then `LeftAloneThroughout`.
 
-Parts 1 to 5, 7 and the first half of 8 are premises of the withdrawal statement itself.
+Parts 1 to 5 and the first half of 8 are premises of the withdrawal statement itself, and so is 7
+for the blocks after the reading.
 
 **Statement only.** -/
 def v4_conduct_gives_left_alone : Prop :=
@@ -298,8 +304,9 @@ def v4_conduct_gives_left_alone : Prop :=
     AtBlockEnd hist readAt read →
     Sends gasFigure landing tx admitted held ask → IsRun landing tx admitted execution →
     OwnersSideQuietThroughout hist readAt landing execution read held.t →
-    NoCallFromZeroThroughout hist readAt landing execution →
+    NoCallFromZeroThroughout hist posmFreshAt landing execution →
     SpanSlotsApart hist readAt landing execution held read →
+    PastCallersSlotsApart hist posmFreshAt readAt read held.t →
     LeftAloneThroughout hist readAt landing execution held.t
 
 /-- **The one conduct premise gives the summed fee statement's.** If, in every block after the
@@ -328,8 +335,9 @@ def v4_conduct_gives_undisturbed : Prop :=
     UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt →
     ExistsAtBlockEnd hist readAt t read →
     OwnersSideQuietAfter hist readAt read t →
-    (∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)) →
+    (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), NoCallFromZero (blockDid blk)) →
     PositionSlotsApart hist read t (Lp.owner read t) → CallersSlotsApart hist readAt read t →
+    PastCallersSlotsApart hist posmFreshAt readAt read t →
     -- The position in the manager's books, the moments of its pool, and the place among them of
     -- the end of block `readAt`, as the summed fee statement names them.
     let position := Lp.position read t

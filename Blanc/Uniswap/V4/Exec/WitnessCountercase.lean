@@ -150,7 +150,7 @@ def relayRun (σ : State) (held : Holding) (ask : Ask) :
 def premisesOld (c : CallTried) (held : Holding) (ask : Ask) (depth : Nat) : IO Unit := do
   check (readyAtOldB c.made.call.start held (sentBy c.made.call))
     "(a) ReadyAtOld where the call starts (readyAtOldB_iff)"
-  check (asksB held ask noDeadline depth c.made.call) "Asks (but its gas part)"
+  check (asksB held ask depth c.made.call) "Asks (but its gas part)"
   check (plainAtB c.made.call.start ask.recipient) "PlainAt the recipient"
   check (untouchedInsideB held.t (attemptC c.made)) "UntouchedInside on attempt"
 
@@ -183,7 +183,7 @@ def premisesOld (c : CallTried) (held : Holding) (ask : Ask) (depth : Nat) : IO 
       Lp.subscriber w 3 == subRevoke && [1, 2, 3].all (fun t => Lp.approved w (t : Nat).toU256 == relay))
     "subRevoke is an operator of the owner; subscribers set; the relay approved for 1, 2, 3"
   let σ := w.state
-  let ask (x : Nat) : Ask := ⟨x, recipientR, ⟨0, 0⟩⟩
+  let ask (x : Nat) : Ask := Ask.canonical x recipientR ⟨0, 0⟩
   -- Countercase 1
   IO.println "== countercase 1: the relay (approved, not the owner) withdraws position 1; the subscriber withdraws the approval while it is told"
   let h1 := holdingAt (stateWorld σ) 1

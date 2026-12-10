@@ -124,7 +124,7 @@ def evalTx (name : String) (σ : State) (held : Holding) (ask : Ask) (controls :
   check (sendsB tx r.admitted held ask) "Sends (but its gas part)"
   let c := ownCall r.execution
   let att := attemptC c.made
-  check (asksB held ask noDeadline payDepth c.made.call) "Asks (but its gas part), at payDepth"
+  check (asksB held ask payDepth c.made.call) "Asks (but its gas part), at payDepth"
   check (readyAtB c held (sentBy c.made.call)) "ReadyAt where the call starts (the sender owns the position)"
   check (plainAtB c.made.call.start ask.recipient) "PlainAt the recipient where the call starts"
   check (leftAloneB held.t (didSoFar landing)) "LeftAloneBefore part 2 (the block so far)"
@@ -172,7 +172,7 @@ def evalTx (name : String) (σ : State) (held : Holding) (ask : Ask) (controls :
       check (!withdrawnInB books held' ask' result kept)
         s!"control: WithdrawnIn is false with {what} (withdrawnInB_iff); failing parts {failing}"
     check (!sendsB tx r.admitted held { ask with amount := ask.amount + 1 }) "control: Sends refused with the amount one higher"
-    check (!asksB held { ask with amount := ask.amount + 1 } noDeadline payDepth c.made.call)
+    check (!asksB held { ask with amount := ask.amount + 1 } payDepth c.made.call)
       "control: Asks refused with the amount one higher"
     -- the named parts that must fail
     check ((failingParts held { ask with amount := ask.amount + 1 } result kept).any (·.startsWith "5"))
@@ -237,7 +237,7 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
   let w ← swapOn w true
   let w ← swapOn w false
   let σ := w.state
-  let ask (x : Nat) (r : Address := recipientR) : Ask := ⟨x, r, ⟨0, 0⟩⟩
+  let ask (x : Nat) (r : Address := recipientR) : Ask := Ask.canonical x r ⟨0, 0⟩
   let h1 := holdingAt (stateWorld σ) 1
   check (h1.owner == testEOA && h1.pool == Additions.keyA && h1.liquidity == L && !h1.subscribed)
     "position 1 read: owner, pool, 10^18, no subscriber"
@@ -267,8 +267,8 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
   let ts := txBlock.timestamp.toNat
   let mut σc := σ
   for (late, deadline) in [(true, ts - 1), (false, ts)] do
-    let a5 := ask (L / 4)
-    let req := requestFor h5 a5.amount a5.recipient deadline
+    let a5 : Ask := { ask (L / 4) with deadline }
+    let req := requestOf h5 a5
     IO.println s!"== C1{if late then " (control: deadline one second before the block)" else ""}: the relay calls the position manager, deadline {deadline}"
     let tx := withdrawalTx σc (script [{ target := Posm.addr, data := req }] false) relay
     let landing ← IO.ofExcept ((landingOf (histOf σc)).mapError IO.userError)
@@ -287,11 +287,11 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
       check (untouchedInsideB h5.t (attemptC c.made)) "UntouchedInside on attempt"
       if late then
         check (!notPastB deadline c.made.call) "control: NotPast is false"
-        check (!asksB h5 a5 deadline 1018 c.made.call) "control: Asks refused"
+        check (!asksB h5 a5 1018 c.made.call) "control: Asks refused"
         check (!succeeded c.made.call.result) "control: the call reverted (the position manager's DeadlinePassed)"
         check (!withdrawnInB books h5 a5 c.made.call.result (keptC c.made)) "control: WithdrawnIn is false"
       else
-        check (asksB h5 a5 deadline 1018 c.made.call) "Asks (but its gas part), deadline the block's timestamp, depth 1018"
+        check (asksB h5 a5 1018 c.made.call) "Asks (but its gas part), deadline the block's timestamp, depth 1018"
         IO.println s!"  parts {partsLine ((withdrawnParts books h5 a5 c.made.call.result (keptC c.made)).map (·.2) |>.getD [])}; payments: {describePayments (keptC c.made)}"
         check (withdrawnInB books h5 a5 c.made.call.result (keptC c.made)) "WithdrawnIn on CallMade.kept"
         let w0 := (removalStart (keptC c.made)).getD (stateWorld σc)

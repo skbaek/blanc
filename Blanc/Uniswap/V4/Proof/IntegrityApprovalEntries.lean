@@ -257,8 +257,10 @@ private theorem approvalStores {F : Frame.Run.Node} {ref : World} {t : U256} {a 
     have h := plainWrite apart (evidence w store.1 store.2.1) (by decide) offset mem store
     exact ((by decide : (10 : U256) ≠ 4) h.2.1).elim
 
-/-- All integrity clauses in I0 for `approve`, `setApprovalForAll`, and `revokeNonce`. -/
-theorem approval_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2a) := by
+/-- All integrity clauses in I0 for `approve`, `setApprovalForAll`, and `revokeNonce`, for frames
+that stop (the old form; the prefix form of 2026-12-11 is still owed: the proof reads the lift
+theorem, which needs `FrameStops`). -/
+theorem approval_entries_frame_rules : PosmFrameRulesStopsOn (· ∈ rowB2a) := by
   intro F member frame stops _static _sized
   obtain ⟨entry, eq⟩ : ∃ entry : ApprovalEntry, entrySelector F = abiSelector entry := by
     simp only [rowB2a, List.mem_cons, List.not_mem_nil, or_false] at member

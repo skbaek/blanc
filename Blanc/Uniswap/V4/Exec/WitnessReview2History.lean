@@ -36,7 +36,7 @@ private def appendBlock (hist : History) (offset : Nat) (txs : List Jaune.Transa
     have _atEnd : AtBlockEnd hist 1 read := ⟨hb, rfl⟩
     let held := holdingAt read 1
     check (held.liquidity == L && held.owner == testEOA) "block-end position minted to the signer"
-    let ask : Ask := ⟨0, recipientR, ⟨0, 0⟩⟩
+    let ask : Ask := Ask.canonical 0 recipientR ⟨0, 0⟩
     let tx := withdrawalTx hist.now.state (requestFor held 0 recipientR noDeadline)
     let closed ← appendBlock hist 36 [tx]
     let some finalBlock := closed.runs.getLast? | throw (IO.userError "missing withdrawal block")

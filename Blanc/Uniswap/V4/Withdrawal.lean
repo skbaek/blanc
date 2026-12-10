@@ -168,6 +168,16 @@ def Lp.owed (w : World) (t : U256) (x : Nat) (i : Fin 2) : Nat :=
   let p := Lp.position w t
   Blanc.CL.principalDown i x p.lo p.hi (sqrtPrice w p.key) (tick w p.key) + Lp.feesOwed w t i
 
+/-- **What the token is owed on side `i` for `x` of its liquidity, less the fees**: the principal, the
+formula amount for removing `x` at the pool's stored price and tick, rounded down. The position
+manager checks a decrease's minima against it (`liquidityDelta - feesAccrued`). -/
+def Lp.principal (w : World) (t : U256) (x : Nat) (i : Fin 2) : Nat :=
+  let p := Lp.position w t
+  Blanc.CL.principalDown i x p.lo p.hi (sqrtPrice w p.key) (tick w p.key)
+
+theorem Lp.owed_eq_principal_add (w : World) (t : U256) (x : Nat) (i : Fin 2) :
+    Lp.owed w t x i = Lp.principal w t x i + Lp.feesOwed w t i := rfl
+
 /-- The sides on which something is owed, in the order the position manager takes them. -/
 def Lp.owedSides (w : World) (t : U256) (x : Nat) : List Side :=
   ([.token0, .token1] : List Side).filter fun side => 0 < Lp.owed w t x side.idx
@@ -251,6 +261,31 @@ the two actions and the largest deadline there is. -/
 def Lp.withdrawal (w : World) (t : U256) (x : Nat) (r : Address) : Bytes :=
   (wordOf selModifyLiquidities).drop 28 ++ wordOf 64 ++ wordOf (2 ^ 256 - 1) ++
     Lp.abiBytes (Lp.unlockData t x (Lp.currency w t 0) (Lp.currency w t 1) r)
+
+/-- The parameters of a decrease with minima: the token, the amount, the least principal of
+currency 0 and of currency 1, no hook data. -/
+def Lp.decreaseParamsWith (t : U256) (x min0 min1 : Nat) : Bytes :=
+  wordOf t.toNat ++ wordOf x ++ wordOf min0 ++ wordOf min1 ++ wordOf 160 ++ wordOf 0
+
+/-- `abi.encode(actions, [decrease, takePair])`, the decrease with minima. -/
+def Lp.unlockDataWith (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) : Bytes :=
+  let p0 := Lp.abiBytes (Lp.decreaseParamsWith t x min0 min1)
+  let p1 := Lp.abiBytes (Lp.takePairParams c0 c1 r)
+  wordOf 64 ++ wordOf 128 ++ Lp.abiBytes Lp.actions ++ (wordOf 2 ++ wordOf 64 ++ wordOf (64 + p0.length) ++ p0 ++ p1)
+
+/-- **The withdrawal request with its terms**: `modifyLiquidities` with the two actions, the
+deadline, the minima, and the recipient word `rword` (an address, or `1`, the position manager's
+alias for the sender). -/
+def Lp.withdrawalWith (w : World) (t : U256) (x deadline min0 min1 : Nat) (rword : Address) : Bytes :=
+  (wordOf selModifyLiquidities).drop 28 ++ wordOf 64 ++ wordOf deadline ++
+    Lp.abiBytes (Lp.unlockDataWith t x min0 min1 (Lp.currency w t 0) (Lp.currency w t 1) rword)
+
+theorem Lp.unlockDataWith_zero (t : U256) (x : Nat) (c0 c1 r : Address) :
+    Lp.unlockDataWith t x 0 0 c0 c1 r = Lp.unlockData t x c0 c1 r := rfl
+
+/-- The request of the earlier statements is the one with no deadline, no minima, a plain word. -/
+theorem Lp.withdrawalWith_canonical (w : World) (t : U256) (x : Nat) (r : Address) :
+    Lp.withdrawalWith w t x (2 ^ 256 - 1) 0 0 r = Lp.withdrawal w t x r := rfl
 
 /-! ### Eligibility, as the walk of the position manager states it -/
 
