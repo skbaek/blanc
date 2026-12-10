@@ -14,3 +14,7 @@ under a proof shows here as `sorryAx`.
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.withdrawalUntil_negative_runExact
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.ZeroModifyContinuation.exact
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.withdrawalUntil_zero_runExact
+  [propext, Classical.choice, Quot.sound]
