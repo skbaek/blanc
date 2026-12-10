@@ -28,7 +28,8 @@ open Classical
 
 /-! ## 1. Unfolding `within` and crossing quiet segments -/
 
-private theorem fallTo_some {bal : World → Nat} {left l' : Nat} {w w' : World}
+/-- A fall within the allowance leaves the balance, with what is left, no lower than before. -/
+theorem fallTo_some {bal : World → Nat} {left l' : Nat} {w w' : World}
     (h : fallTo bal left w w' = some l') : bal w + l' ≤ bal w' + left ∧ l' ≤ left := by
   unfold fallTo at h
   split at h
@@ -40,7 +41,8 @@ private theorem fallTo_self (bal : World → Nat) (left : Nat) (w : World) :
   unfold fallTo
   rw [Nat.sub_self, ite_eq_left (Nat.zero_le _), Nat.sub_zero]
 
-private theorem within_nil {m tok : Address} {bal : World → Nat} {left l' : Nat} {w w' : World}
+/-- Following nothing leaves the allowance and the world as they were. -/
+theorem within_nil {m tok : Address} {bal : World → Nat} {left l' : Nat} {w w' : World}
     (h : within m tok bal left w [] = some (l', w')) : l' = left ∧ w' = w := by
   rw [within] at h
   cases h
@@ -94,7 +96,8 @@ private theorem within_le {m tok : Address} {bal : World → Nat} :
             dsimp only [bind, Option.bind] at h
             exact (within_le h).trans ((fallTo_some hx).2.trans ((within_le hi).trans (fallTo_some hf).2))
 
-private theorem within_step {m tok : Address} {bal : World → Nat} {left l' : Nat} {w w' : World}
+/-- Following a step: the fall to the step's world, then the rest. -/
+theorem within_step {m tok : Address} {bal : World → Nat} {left l' : Nat} {w w' : World}
     {b : Frame.Running} {rest : List Item}
     (h : within m tok bal left w (.step b :: rest) = some (l', w')) :
     ∃ l₁, fallTo bal left w b.state.world = some l₁ ∧
@@ -104,7 +107,9 @@ private theorem within_step {m tok : Address} {bal : World → Nat} {left l' : N
   | none => rw [hf] at h; cases h
   | some l₁ => rw [hf] at h; exact ⟨l₁, rfl, h⟩
 
-private theorem within_call {m tok : Address} {bal : World → Nat} {left l' : Nat} {w w' : World}
+/-- Following a call: the fall to its start, then inside it with the transfer's own amount or with
+what is left, then the fall to the world after it, then the rest. -/
+theorem within_call {m tok : Address} {bal : World → Nat} {left l' : Nat} {w w' : World}
     {c : Call} {inside : List Item} {after : World} {rest : List Item}
     (h : within m tok bal left w (.call c inside after :: rest) = some (l', w')) :
     ∃ l₁, fallTo bal left w c.start = some l₁ ∧
@@ -161,7 +166,9 @@ private theorem within_call {m tok : Address} {bal : World → Nat} {left l' : N
           dsimp only [bind, Option.bind] at h
           exact Or.inr ⟨rfl, l₂, last, l₃, rfl, hx, h⟩
 
-private theorem transferBy?_none_of {m tok : Address} {c : Call}
+/-- A call not made by the holder's code, or whose callee ran no code, is no transfer of the
+holder's. -/
+theorem transferBy?_none_of {m tok : Address} {c : Call}
     (h : (∀ ctx, c.caller = some ctx → RunsAs m ctx = false) ∨ c.ranCode = false) :
     transferBy? m tok c = none := by
   rcases c with ⟨caller, message, ranCode, start, result⟩

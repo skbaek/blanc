@@ -1,13 +1,13 @@
-import Blanc.Uniswap.V4.Proof.SolvencyInProgress
+import Blanc.Uniswap.V4.Proof.SolvencyInProgressCall
 import AxiomAudit
 
 /-!
 # The axioms the in-progress solvency theorems reach
 
-Each row fails this file's elaboration unless the named proof reaches exactly `propext`,
-`Classical.choice` and `Quot.sound`, by the pinned Jaune's from-scratch walk (`#expect_axioms`,
-module `AxiomAudit`), as `TakeFundsAxioms.lean` does for the mid-session theorems. A `sorry`
-anywhere under a proof shows here as `sorryAx`.
+Each row fails this file's elaboration unless the named proof reaches exactly the axioms listed:
+`propext`, `Classical.choice` and `Quot.sound`, or fewer of them. The check is the pinned Jaune's
+from-scratch walk (`#expect_axioms`, module `AxiomAudit`), as `TakeFundsAxioms.lean` does for the
+mid-session theorems. A `sorry` anywhere under a proof shows here as `sorryAx`.
 -/
 
 -- The induction free of the history (`SolvencyTokenProof`, `SolvencyEtherProof`).
@@ -54,4 +54,34 @@ anywhere under a proof shows here as `sorryAx`.
 #expect_axioms Blanc.V4.Headline.v4_token_at_next_call_by_rules
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.v4_solvent_at_next_call_by_rules
+  [propext, Classical.choice, Quot.sound]
+
+-- A place reached in a frame in progress (`Blanc.Chain.FrameInProgress`, `SolvencyInProgressCall`).
+#expect_axioms Blanc.Chain.spawn_entry_words
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.keeping_never_tried
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.reachedOutside_locked
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.reachedOutside_everyCallOK
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.reachedOutside_token
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.reachedOutside_ether
+  [propext, Classical.choice, Quot.sound]
+
+-- Solvency where a call of unknown fate starts in the next transaction.
+#expect_axioms Blanc.V4.Headline.v4_token_at_reached_by_rules
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.v4_solvent_at_reached_by_rules
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.v4_ether_at_reached
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.v4_solvent_at_reached_ether
+  [propext, Classical.choice, Quot.sound]
+
+-- The block-level facts a consumer starts from (`Blanc.Chain.HistoryInProgress`).
+#expect_axioms Blanc.Chain.operationsSoFar_facts
+  [propext, Quot.sound]
+#expect_axioms Blanc.Chain.transaction_prepare_total
   [propext, Classical.choice, Quot.sound]

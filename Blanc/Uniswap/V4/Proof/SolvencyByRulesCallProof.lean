@@ -194,7 +194,8 @@ private theorem isManagerCall_of_matches {role : Sent} {v : Frame.Run.Visit} {sp
     obtain ⟨-, ht, hv, hcd⟩ := hrest
     exact ⟨hmsg ▸ ht, hmsg ▸ hv, hmsg ▸ hcd⟩
 
-private theorem spine_visit_exists {F w : Frame.Run.Node} (found : w ∈ Frame.Run.spine F.run) :
+/-- A node of a frame's spine is the node of one of the frame's visits. -/
+theorem spine_visit_exists {F w : Frame.Run.Node} (found : w ∈ Frame.Run.spine F.run) :
     ∃ v : Frame.Run.Visit, v.node = w ∧ v ∈ Frame.Run.visits F.run := by
   obtain ⟨i, atIndex⟩ := List.mem_iff_getElem?.mp found
   have inSpine : i < (Frame.Run.spine F.run).length := (List.getElem?_eq_some_iff.mp atIndex).1
@@ -733,7 +734,8 @@ private theorem spine_everyCallOK {tok : Address} {F : Frame.Run.Node}
             cases h
         · exact ihRest out rfl w₁Mem c i a h
 
-private theorem frame_everyCallOK (tok : Address) :
+/-- **`EveryCallOK` along what a frame's code did**, whether or not the frame finishes. -/
+theorem frame_everyCallOK (tok : Address) :
     ∀ F : Frame.Run.Node, FrameEntryFacts F → StaticOK F.start → EveryCallOK tok (did F.run) := by
   intro F
   induction F using Frame.Run.Node.strongRec with

@@ -1,4 +1,5 @@
 import Blanc.Chain.HistoryFrames
+import Blanc.Chain.Ether
 
 /-!
 # Where a history ends, and a block in progress on it
@@ -10,6 +11,10 @@ This file holds the two chain facts a statement about such a block starts from:
 * `isHistory_last_post`: a history with a block ends where its last block ends.
 * `runRecorded_joined`, `executions_joined`: two recorded runs, the second from where the first
   ended, are one recorded run, and its top-level calls are those of the two in order.
+* `operationsSoFar_facts`: the operations a block runs up to its transactions include no reward
+  and pay no ether in.
+* `transaction_prepare_total`, `transaction_prepare_dynamic`: preparing a transaction adds no
+  ether, and its top-level message is not static.
 -/
 
 namespace Blanc.Chain
@@ -41,5 +46,68 @@ theorem executions_joined (left right : Body.RecordedResult) :
     (⟨left.records ++ right.records, right.final⟩ : Body.RecordedResult).executions =
       left.executions ++ right.executions := by
   simp only [Body.RecordedResult.executions, List.filterMap_append]
+
+/-- **The operations a block runs up to its transactions**: the system calls at its start, then
+its transactions. None is a reward, and none pays ether in. -/
+theorem operationsSoFar_facts (block : BlockContext) (earlier : List Jaune.Transaction) :
+    (∀ op ∈ Body.preExecutionOperations block ++ Body.transactionOperations earlier,
+        NotReward op) ∧
+      ((Body.preExecutionOperations block ++ Body.transactionOperations earlier).map opW).sum =
+        0 := by
+  have each : ∀ op ∈ Body.preExecutionOperations block ++ Body.transactionOperations earlier,
+      NotReward op ∧ opW op = 0 := by
+    intro op member
+    rcases List.mem_append.mp member with inStart | inTransactions
+    · unfold Body.preExecutionOperations at inStart
+      dsimp only at inStart
+      rcases List.mem_append.mp inStart with one | one <;>
+        (split at one
+         · rcases List.mem_singleton.mp one with rfl; exact ⟨trivial, rfl⟩
+         · cases one)
+    · unfold Body.transactionOperations at inTransactions
+      obtain ⟨⟨i, tx⟩, _, rfl⟩ := List.mem_map.mp inTransactions
+      exact ⟨trivial, rfl⟩
+  refine ⟨fun op member => (each op member).1, ?_⟩
+  suffices zero : ∀ ops : List BodyOperation, (∀ op ∈ ops, opW op = 0) → (ops.map opW).sum = 0 from
+    zero _ (fun op member => (each op member).2)
+  intro ops
+  induction ops with
+  | nil => intro _; rfl
+  | cons op rest ih =>
+    intro allZero
+    rw [List.map_cons, List.sum_cons, allZero op List.mem_cons_self,
+      ih (fun other member => allZero other (List.mem_cons_of_mem _ member))]
+
+/-- **Preparing a transaction adds no ether**: the nonce moves and the fee is taken from the
+sender. -/
+theorem transaction_prepare_total {block : BlockContext} {state : State}
+    {admitted : Transaction.Admitted} {tx : Jaune.Transaction} {prepared : Transaction.Prepared}
+    (prepares : Transaction.prepare block state admitted tx = .ok prepared) :
+    totalEther prepared.input.checkpoint.world.state ≤ totalEther state := by
+  unfold Transaction.prepare at prepares
+  obtain ⟨paid, charged, prepares⟩ := Except.bind_eq_ok prepares
+  have subtracted : ∃ fee,
+      (state.incrementNonce admitted.sender).subtractBalance admitted.sender fee = some paid := by
+    unfold Option.toExcept at charged
+    split at charged
+    · cases charged
+    · cases charged
+      exact ⟨_, by assumption⟩
+  obtain ⟨fee, feeTaken⟩ := subtracted
+  have total := (totalEther_subtractBalance feeTaken).1
+  rw [totalEther_incrementNonce] at total
+  cases prepares
+  change totalEther paid ≤ totalEther state
+  omega
+
+/-- A prepared transaction's top-level message is not static. -/
+theorem transaction_prepare_dynamic {block : BlockContext} {state : State}
+    {admitted : Transaction.Admitted} {tx : Jaune.Transaction} {prepared : Transaction.Prepared}
+    (prepares : Transaction.prepare block state admitted tx = .ok prepared) :
+    prepared.input.message.context.isStatic = false := by
+  unfold Transaction.prepare at prepares
+  obtain ⟨_, _, prepares⟩ := Except.bind_eq_ok prepares
+  cases target : tx.type.to? <;> simp only [target, pure, Except.pure] at prepares <;>
+    cases prepares <;> rfl
 
 end Blanc.Chain
