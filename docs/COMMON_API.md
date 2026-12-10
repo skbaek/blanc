@@ -1946,7 +1946,7 @@ exact child state by `history_child_entry_at`.
 
 For stored and executing code along a covered operation, use
 [CodeHistoryTop.lean](../Blanc/Chain/CodeHistoryTop.lean) for transaction preparation and top-level entry,
-[CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient, and
+[CodeHistoryRoute.lean](../Blanc/Chain/CodeHistoryRoute.lean) for code selection at a spawned recipient and for the storage recipient inherited by a delegate call (`delegatecall_spawn_recipient`), and
 [CodeHistoryFrame.lean](../Blanc/Chain/CodeHistoryFrame.lean) for preservation through the actual frame events.
 [CodeHistoryDeletion.lean](../Blanc/Chain/CodeHistoryDeletion.lean) gives the pending-deletion facts for entry, resume and settlement.
 
@@ -6311,6 +6311,10 @@ every shared module with its own summary and the branches that cite it.
   (a spawning `CALL`/`STATICCALL` popped its words) and `call_spawn_message` (kind, target,
   storage account, caller, value, static flag and calldata of the `CALL` child),
   `staticcall_spawn_static`, on a fork without state gas.
+- [SpineInvariant](../Blanc/Chain/SpineInvariant.lean) supplies `spine_all_of_edges`
+  for carrying a world predicate from entry to every node of a frame.
+  [SpineTransient](../Blanc/Lift/SpineTransient.lean) gives `quiet_parentNext_transient`
+  for a continuation that neither spawns a child nor executes `TSTORE`.
 - [SpinePredTable](../Blanc/Lift/SpinePredTable.lean) supplies
   `spine_predecessor_of_table`. Given start-closed code and a checked
   `tablePredecessorAt` table, recover the executed predecessor and its code

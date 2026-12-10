@@ -1,3 +1,4 @@
+import Blanc.Chain.SpineInvariant
 import Blanc.Uniswap.V4.Proof.FeeAccrualCallBooks
 import Blanc.Uniswap.V4.Headline.Solvency
 import Blanc.Lift.UniswapV4.PoolManager.LockFlag
@@ -368,28 +369,6 @@ theorem deltas_le_book_on {S : List Bytes} {w : World} {G : Ghost} (hrel : RelOn
   exact le_add_of_nonneg_left (add_nonneg (add_nonneg h1 h2) h3)
 
 /-! ## 5. Lock preservation across finished frames (`retainedFrame_locked`) -/
-
-/-- A property of worlds that every edge of a frame's spine keeps holds at every node of the
-spine. -/
-private theorem spine_all_of_edges {P : World → Prop} {F : Frame.Run.Node}
-    (initial : P F.start.state.world)
-    (edge : ∀ w ∈ Frame.Run.spine F.run, ∀ n, w.parentNext = some n →
-      P (nodeWorldN w) → P (nodeWorldN n)) :
-    ∀ n ∈ Frame.Run.spine F.run, P (nodeWorldN n) := by
-  intro n mem
-  obtain ⟨i, atIndex⟩ := List.mem_iff_getElem?.mp mem
-  clear mem
-  induction i generalizing n with
-  | zero =>
-    rcases F with ⟨r, out, run⟩
-    rw [spine_zero run, Option.some.injEq] at atIndex
-    exact atIndex ▸ initial
-  | succ i ih =>
-    have before : i < (Frame.Run.spine F.run).length :=
-      Nat.lt_of_succ_lt (List.getElem?_eq_some_iff.mp atIndex).1
-    let w := (Frame.Run.spine F.run)[i]
-    have atPrior : (Frame.Run.spine F.run)[i]? = some w := List.getElem?_eq_getElem before
-    exact edge w (List.mem_of_getElem? atPrior) n (spine_next F.run i w n atPrior atIndex) (ih w atPrior)
 
 /-- Every finished frame entered with the manager locked exits with the manager locked. -/
 theorem retainedFrame_locked :

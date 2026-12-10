@@ -110,6 +110,15 @@ private theorem ofHalt_not_spawn (pc : Nat) (result : Except (ExceptionalHalt ×
     Step.ofHalt pc result ≠ .spawn child pending dest := by
   cases result <;> intro h <;> cases h
 
+/-- A spawned delegate call inherits the recipient whose storage the parent is executing in. -/
+theorem delegatecall_spawn_recipient {ctx : CallContext} {s : Frame.State} {f : Frame}
+    {pending : Pending} (hn : ctx.block.rules.stateGas = none)
+    (spawn : MessageOp.step ctx s .delegatecall = .spawn f pending) :
+    f.message.context.recipient = ctx.recipient := by
+  have kept := message_delegatecall_recipient ctx s hn
+  rw [spawn] at kept
+  exact kept
+
 /-- The first opcode of a spawning step and the exact message operation producing it. -/
 theorem spawn_opcode {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
     (hs : step r = .ok (.spawn f p pc)) :

@@ -6,7 +6,8 @@ namespace Blanc.Chain
 
 open Jaune
 
-private theorem step_message_next_transient {r : Frame.Running} {op : MessageOp} {pc : Nat}
+/-- A message instruction that returns directly preserves the transient store. -/
+theorem step_message_next_transient {r : Frame.Running} {op : MessageOp} {pc : Nat}
     {s : Frame.State} (hop : r.context.code.getOp r.pc = some (.next (.message op)))
     (hs : step r = .ok (.next pc s)) : s.world.transientStorage = r.state.world.transientStorage := by
   have hstep : StepWK (fun _ τ => τ = r.state.world.transientStorage) (NextOp.step r (.message op)) :=
