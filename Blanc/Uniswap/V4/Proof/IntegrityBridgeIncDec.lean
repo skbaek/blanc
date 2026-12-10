@@ -12,10 +12,11 @@ for the interface's `HandlerCallRule` and states the walks with it:
 
 * `HandlerCallRule.of_head_d8`: a call whose data begins with `0xd8` sends neither
   `modifyLiquidity` nor `unlock`.
-* `decrease_rules`, `increase_rules`: per node of the handler run, every spawn meets
-  `HandlerCallRule` (so `liquidityCalls`, `HandlersSendNoUnlock`), using the burn's `burn_hLiq`
-  (which is the guard's bridge, not the burn's).
-* The stores: the two handlers store nothing, so the walks hold for every `S`; with
+* `decrease_rules`, `increase_rules`, `deltas_rules`: per node of the handler run, every spawn
+  meets `HandlerCallRule` (so `liquidityCalls`, `HandlersSendNoUnlock`), using the burn's
+  `burn_hLiq` (which is the guard's bridge, not the burn's); `increaseLiquidityFromDeltas`'s manager
+  reads are static (`HandlerCallRule.static`).
+* The stores: the three handlers store nothing, so the walks hold for every `S`; with
   `S := NoStore F` (`False`), `noStore_clauses` gives `BurnStoreClauses` (the stores' clauses of
   `PosmFrameStores`) vacuously.
 -/
@@ -26,6 +27,7 @@ open Jaune Blanc.Chain Blanc.V4 Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager.HandlerKit (StaticPrefix)
 open Blanc.Lift.UniswapV4.PositionManager.SubscribeWalk (FmpOk)
 open Blanc.Lift.UniswapV4.PositionManager.HandlerIncDec (decreaseWalk increaseWalk)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecDeltas (deltasWalk)
 
 /-- **A call whose data begins with `0xd8`** (the subscriber's `notifyModifyLiquidity`) meets the
 rule: it sends neither `modifyLiquidity` nor `unlock`. -/
@@ -88,6 +90,25 @@ theorem increase_rules (frame : PosmFrame F) (reads : LockerIsAtHandlerReads)
       Ahead F S (HandlerCallRule F) mid none) :
     Ahead F S (HandlerCallRule F) nd ek :=
   increaseWalk rules (burn_hLiq frame reads entry static sized)
+    (fun _ _ _ head => HandlerCallRule.of_head_d8 head) fmp len hs hc hst hm hw k
+
+/-- **Row B2f's call rules for `increaseLiquidityFromDeltas`**: as for `increaseLiquidity`; its
+manager reads are static calls, which the rule admits. -/
+theorem deltas_rules (frame : PosmFrame F) (reads : LockerIsAtHandlerReads)
+    (entry : entrySelector F ∈ rowB2ef) (static : AllStaticProtectedKept F) (sized : FrameSized F)
+    (rules : F.start.context.block.rules.stateGas = none)
+    {x0 x1 x2 x3 x4 ret : U256} {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
+    {W : World} {rest : List U256} (fmp : FmpOk M) (len : x4.toNat < 2 ^ 64)
+    (hs : SFunc.RunPrefix Blanc.Lift.UniswapV4.PositionManager.cert nd
+      Blanc.Lift.UniswapV4.PositionManager.t_4a79_c264 ek)
+    (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S (HandlerCallRule F) mid none) :
+    Ahead F S (HandlerCallRule F) nd ek :=
+  deltasWalk rules (fun _ _ h => HandlerCallRule.static h) (burn_hLiq frame reads entry static sized)
     (fun _ _ _ head => HandlerCallRule.of_head_d8 head) fmp len hs hc hst hm hw k
 
 end

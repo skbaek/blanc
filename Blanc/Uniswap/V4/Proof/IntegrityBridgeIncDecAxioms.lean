@@ -25,3 +25,15 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecSpec.increaseSpec
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMemKeep.SAhead.staticOverMem
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerDeltasReads.slot0S
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerDeltasReads.deltaS
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecDeltas.deltasWalk
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecSpec.deltasSpec
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.deltas_rules
+  [propext, Classical.choice, Quot.sound]
