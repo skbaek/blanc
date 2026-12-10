@@ -18,7 +18,7 @@ open Blanc.Lift.UniswapV4.PositionManager.InitializePool
 
 /-- **B2g for the pool initializer**: the frame rules for `initializePool`. -/
 theorem initializePool_frame_rules : PosmFrameRulesOn (· = Entry.initializePool.selector) := by
-  intro F selector frame _stops _static _sized
+  intro F selector frame _static _sized
   have selected := Blanc.Lift.UniswapV4.PoolManager.calldataWord_shr_of_selector selector
     (by decide +kernel : Entry.initializePool.selector < 2 ^ 32)
   have permitted (x : Frame.Run.Node) (hx : x ∈ Frame.Run.spine F.run) :=
