@@ -4719,7 +4719,8 @@ theorem takePair_finishFromPrefix_countZero {r : Frame.Running} {managerCtx : Ca
   takePair_finishFromPrefix_countZeroAny R reached.any notStatic depth size free pointer gas width
     manager mapped0 mapped1 keys firstKey secondKey firstCredit secondCredit initialCount
 
-private theorem zeroModify_postedTakePairCredits
+/-- The zero-delta modification posts both fee lanes at the callback’s take keys. -/
+theorem zeroModify_postedTakePairCredits
     {ctx childCtx : CallContext} {W : World} {m : Memory}
     {slot in0 in1 delta : U256}
     (payer : childCtx.caller = ctx.recipient) :
