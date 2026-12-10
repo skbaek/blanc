@@ -18,27 +18,6 @@ namespace Blanc.Chain.CallView
 
 open Jaune Blanc.Chain
 
-private theorem tried_mem_spine_trans {F a x : Frame.Run.Node} (ha : a ∈ Frame.Run.spine F.run)
-    (hx : x ∈ Frame.Run.spine a.run) : x ∈ Frame.Run.spine F.run := by
-  obtain ⟨j, hj, hja⟩ := List.getElem_of_mem ha
-  rw [spine_drop F.run j a (by rw [List.getElem?_eq_getElem hj, hja])] at hx
-  exact List.mem_of_mem_drop hx
-
-private theorem tried_next_mem {F : Frame.Run.Node} {r : Frame.Running} {out : Except Fault Frame.Exit}
-    {t : Frame.Run r (.exit out)} {r' : Frame.Running} {t' : Frame.Run r' (.exit out)}
-    (wMem : (⟨r, out, t⟩ : Frame.Run.Node) ∈ Frame.Run.spine F.run)
-    (next : (⟨r, out, t⟩ : Frame.Run.Node).parentNext = some ⟨r', out, t'⟩) :
-    (⟨r', out, t'⟩ : Frame.Run.Node) ∈ Frame.Run.spine F.run := by
-  refine tried_mem_spine_trans wMem ?_
-  have hs : Frame.Run.spine t = (⟨r, out, t⟩ : Frame.Run.Node) :: Frame.Run.spine t' := by
-    rcases t <;> simp only [Frame.Run.Node.parentNext, Option.some.injEq, reduceCtorEq,
-      Frame.Run.Node.mk.injEq] at next <;>
-      (obtain ⟨rfl, -, h⟩ := next; obtain rfl := eq_of_heq h; simp only [Frame.Run.spine])
-  change _ ∈ Frame.Run.spine t
-  rw [hs]
-  exact List.mem_cons_of_mem _ (by
-    rcases t' <;> simp only [Frame.Run.spine, List.mem_cons, true_or])
-
 /-- **The CALL-caller lemma over what was tried.** For a property `P` of frames inherited by every
 child a frame enters, every call listed in what a frame with `P` tried was spawned at a node of the
 spine of a frame with `P`, with that node's context as its caller and the spawned child's
@@ -113,7 +92,7 @@ theorem tried_call_site {P : Frame.Run.Node → Prop}
     rw [tried, everywhere] at hm
     rcases List.mem_cons.mp hm with h | h
     · cases h
-    · exact ih out rfl (tried_next_mem wMem rfl) made inside after h
+    · exact ih out rfl (spine_mem_parentNext wMem rfl) made inside after h
   | @callDone r f pending pc result state _ hs hen hres rest ih =>
     intro out he wMem made inside after hm
     cases he
@@ -126,7 +105,7 @@ theorem tried_call_site {P : Frame.Run.Node → Prop}
         exact ⟨F, _, ⟨f, result, true, false⟩, hP, wMem, rfl, rfl, rfl⟩
       · rcases List.mem_append.mp hm with h | h
         · rw [everywhere] at h; cases h
-        · exact ih out rfl (tried_next_mem wMem rfl) made inside after h
+        · exact ih out rfl (spine_mem_parentNext wMem rfl) made inside after h
   | @callRan r f pending pc cr raw state _ hs hen childRun hres rest _ ihRest =>
     intro out he wMem made inside after hm
     cases he
@@ -140,7 +119,7 @@ theorem tried_call_site {P : Frame.Run.Node → Prop}
       · rcases List.mem_append.mp hm with h | h
         · exact ih _ (below childRun List.mem_cons_self wMem) (child childRun hP wMem hs hen)
             made inside after h
-        · exact ihRest out rfl (tried_next_mem wMem rfl) made inside after h
+        · exact ihRest out rfl (spine_mem_parentNext wMem rfl) made inside after h
 
 /-- **What `keeping` lists is listed without it.** A call listed in `everywhere` of what was tried
 with failed calls' insides pruned is listed in `everywhere` of what was tried, with the same call

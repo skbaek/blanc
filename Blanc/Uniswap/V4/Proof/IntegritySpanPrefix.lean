@@ -332,8 +332,8 @@ structure PrefixCarry (FrmP Frm : Frame.Run.Node → Prop) (Jumped : Call → Pr
   jumped : ∀ {F : Frame.Run.Node} {made : Call} {inside : List Item} {after : World}, FrmP F →
     Item.call made inside after ∈ everywhere (did F.run) → Jumped made →
     succeeded made.result = true → Inv made.start → Inv after ∧ ∀ x ∈ everywhere inside, Seen x
-  descend : ∀ {F : Frame.Run.Node} {i : Nat} (c : RanAt F i), FrmP F →
-    succeeded c.made.result = true → ¬ Jumped c.made → Frm c.childNode
+  descend : ∀ {F : Frame.Run.Node} {i : Nat} (c : RanAt F i), FrmP F → SpineUpTo Inv F i →
+    Inv c.cr.state.world → succeeded c.made.result = true → ¬ Jumped c.made → Frm c.childNode
   returned : ∀ {F : Frame.Run.Node} {i : Nat} (c : RanAt F i), FrmP F → SpineUpTo Inv F i →
     succeeded c.made.result = true → ¬ Jumped c.made →
     (∀ e, c.raw = .ok e → Inv e.state.world) → Inv c.state.world
@@ -349,8 +349,8 @@ theorem _root_.Blanc.Chain.CallView.SpineCarry.toPrefix {Frm' FrmP Frm : Frame.R
     (enter : ∀ {F : Frame.Run.Node} {i : Nat} {n callee : Frame.Run.Node}, FrmP F →
       (Frame.Run.spine F.run)[i]? = some n → enteredNode? n = some callee → SpineUpTo Inv F i →
       Inv callee.start.state.world)
-    (descend : ∀ {F : Frame.Run.Node} {i : Nat} (c : RanAt F i), FrmP F →
-      succeeded c.made.result = true → ¬ Jumped c.made → Frm c.childNode) :
+    (descend : ∀ {F : Frame.Run.Node} {i : Nat} (c : RanAt F i), FrmP F → SpineUpTo Inv F i →
+      Inv c.cr.state.world → succeeded c.made.result = true → ¬ Jumped c.made → Frm c.childNode) :
     PrefixCarry FrmP Frm Jumped Inv Seen where
   step := steps
   next c frm upTo := .inl (rules.next c (sub _ frm) upTo)
@@ -413,7 +413,7 @@ theorem PrefixCarry.gives {FrmP Frm : Frame.Run.Node → Prop} {Jumped : Call �
           rw [ite_eq_left kept] at over
           exact ⟨over.1, fun _ => over.2⟩
         · obtain ⟨_, exits, seen⟩ :=
-            finished.frame c.childNode (rules.descend c frm kept jump) entry
+            finished.frame c.childNode (rules.descend c frm upTo entry kept jump) entry
           refine ⟨rules.returned c frm upTo kept jump fun e raw => exits e raw ?_, fun _ => seen⟩
           have commits : Frame.settlementCommits c.f c.raw = true := by
             rw [← succeeded_bind_settle]
@@ -582,7 +582,7 @@ structure PosmPrefixHyps (hist : History) (read : World) (t : U256) (F : Frame.R
     ¬ PermitFor F t ∧ ¬ PermitForAllFor F (Lp.owner read t)
   callback : entrySelector F = selCallbackEntry → senderOf F = manager →
     Stranger hist read t (locker (nodeWorldN F))
-  restores : CallsRestore Posm.addr Posm.lockSlot F
+  lockKept : LockKept F
   posmCoded : (F.start.state.world.state.get Posm.addr).code.size ≠ 0
   managerCoded : (F.start.state.world.state.get manager).code.size ≠ 0
 
@@ -610,13 +610,13 @@ variable {hist : History} {read : World} {t : U256} {F : Frame.Run.Node}
 theorem toStep (h : PosmPrefixHyps hist read t F) (fin : Frame.rawFinished F.exit = true) :
     PosmStepHyps hist read t F :=
   ⟨h.rules, h.frame, h.static, h.sized, h.apart, h.exists_, h.keyFiled, h.sender,
-    (h.finishedNotPermit fin).1, (h.finishedNotPermit fin).2, h.callback, h.restores, h.posmCoded,
+    (h.finishedNotPermit fin).1, (h.finishedNotPermit fin).2, h.callback, h.lockKept, h.posmCoded,
     h.managerCoded⟩
 
 /-- The per-step hypotheses of U3 give the prefix ones. -/
 theorem ofStep (h : PosmStepHyps hist read t F) : PosmPrefixHyps hist read t F :=
   ⟨h.rules, h.frame, h.static, h.sized, h.apart, h.exists_, h.keyFiled, h.sender,
-    fun _ => ⟨h.notPermit, h.notPermitForAll⟩, h.callback, h.restores, h.posmCoded, h.managerCoded⟩
+    fun _ => ⟨h.notPermit, h.notPermitForAll⟩, h.callback, h.lockKept, h.posmCoded, h.managerCoded⟩
 
 /-- The frame's stores to the watched words, for an account kept apart. -/
 theorem stores (h : PosmPrefixHyps hist read t F) {a : Address}
@@ -625,19 +625,13 @@ theorem stores (h : PosmPrefixHyps hist read t F) {a : Address}
 
 /-- The locker's check fails where the invariant holds (as `PosmStepHyps.not_lockerPasses`). -/
 theorem not_lockerPasses (h : PosmPrefixHyps hist read t F) {w : World}
-    (inv : IntegrityInv hist read t w) : ¬ LockerPasses F t w := by
-  rintro ⟨passes, isLocker⟩
-  rcases isLocker (lockKept_of_callsRestore h.posmCoded h.restores) with ⟨-, eq⟩ | ⟨sel, mgr, eq⟩
-  · rw [eq] at passes
-    exact inv.not_passes h.exists_ h.sender passes
-  · rw [eq] at passes
-    exact inv.not_passes h.exists_ (h.callback sel mgr) passes
+    (inv : IntegrityInv hist read t w) : ¬ LockerPasses F t w :=
+  inv.not_lockerPasses h.exists_ h.sender h.callback h.lockKept
 
 /-- Every node of the frame runs as the position manager. -/
 theorem recipient (h : PosmPrefixHyps hist read t F) {n : Frame.Run.Node}
-    (member : n ∈ Frame.Run.spine F.run) : n.start.context.recipient = Posm.addr := by
-  rw [spine_context F.run n member]
-  exact LawfulBEq.eq_of_beq h.frame.runsAs
+    (member : n ∈ Frame.Run.spine F.run) : n.start.context.recipient = Posm.addr :=
+  PosmFrame.recipient h.frame member
 
 /-- A plain step keeps a word of the position manager, or is a store to it of the word it
 stores (as `PosmStepHyps.next_word`). -/
@@ -645,39 +639,13 @@ theorem next_word (h : PosmPrefixHyps hist read t F) {i : Nat} (c : NextAt F i) 
     (lt : k < 2 ^ 256) :
     sload Posm.addr c.state.world k = sload Posm.addr c.r.state.world k ∨
       (StoreTo F ⟨c.r, c.out, .next c.stepped c.rest⟩ k ∧
-        sload Posm.addr c.state.world k = storedWord ⟨c.r, c.out, .next c.stepped c.rest⟩) := by
-  let node : Frame.Run.Node := ⟨c.r, c.out, .next c.stepped c.rest⟩
-  have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
-  have coded := spine_coded h.posmCoded _ member
-  by_cases hs : c.r.context.code.getOp c.r.pc = some (.next (.plain .sstore)) ∧
-      c.r.state.stack.headD 0 = k.toU256
-  · have isStore : Blanc.Lift.IsSStoreNode node := ⟨hs.1, _, _, rfl⟩
-    obtain ⟨val, -, -⟩ := Blanc.Lift.UniswapV4.PoolManager.sstoreNode_post_world isStore rfl
-      (h.recipient member) coded
-    have key : Blanc.Lift.SStoreKey node = k.toU256 := hs.2
-    have val' : (c.state.world.state.get Posm.addr).storage.get k.toU256 = Blanc.Lift.SStoreVal node := by
-      rw [← key]
-      exact val
-    refine .inr ⟨⟨member, isStore, ?_⟩, ?_⟩
-    · rw [key]
-      exact U256.toNat_toU256_of_lt lt
-    · unfold sload storedWord
-      rw [val']
-  · left
-    unfold sload
-    exact congrArg U256.toNat
-      (Blanc.Lift.next_sload_eq (.inl coded) c.stepped fun op _ eq => hs ⟨op, eq⟩)
+        sload Posm.addr c.state.world k = storedWord ⟨c.r, c.out, .next c.stepped c.rest⟩) :=
+  PosmFrame.next_word h.frame h.posmCoded c lt
 
 /-- A plain step of the frame keeps the manager's storage. -/
 theorem next_manager (h : PosmPrefixHyps hist read t F) {i : Nat} (c : NextAt F i) (k : Nat) :
-    sload manager c.state.world k = sload manager c.r.state.world k := by
-  have member : (⟨c.r, c.out, .next c.stepped c.rest⟩ : Frame.Run.Node) ∈ Frame.Run.spine F.run :=
-    List.mem_of_getElem? c.onSpine
-  have posm : c.r.context.recipient = Posm.addr := h.recipient member
-  unfold sload
-  exact congrArg U256.toNat
-    (Blanc.Lift.next_sload_eq (.inl (spine_coded h.managerCoded _ member)) c.stepped
-      fun _ recip => absurd (posm.symm.trans recip) (by decide +kernel : Posm.addr ≠ manager))
+    sload manager c.state.world k = sload manager c.r.state.world k :=
+  PosmFrame.next_manager h.frame h.managerCoded c k
 
 /-- **`next`, prefix form: a plain step of a Posm frame keeps the invariant, or the frame makes no
 call from the step on.** As U3's `next`, but a permit store (`approved` by `permit`, `operator` by

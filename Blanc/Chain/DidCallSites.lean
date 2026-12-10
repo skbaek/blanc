@@ -16,18 +16,21 @@ namespace Blanc.Chain.CallView
 
 open Jaune Blanc.Chain
 
-private theorem mem_spine_trans' {F a x : Frame.Run.Node} (ha : a ∈ Frame.Run.spine F.run)
+/-- A node of the spine of a node on `F`'s spine is on `F`'s spine. -/
+theorem spine_mem_trans {F a x : Frame.Run.Node} (ha : a ∈ Frame.Run.spine F.run)
     (hx : x ∈ Frame.Run.spine a.run) : x ∈ Frame.Run.spine F.run := by
   obtain ⟨j, hj, hja⟩ := List.getElem_of_mem ha
   rw [spine_drop F.run j a (by rw [List.getElem?_eq_getElem hj, hja])] at hx
   exact List.mem_of_mem_drop hx
 
-private theorem next_mem {F : Frame.Run.Node} {r : Frame.Running} {out : Except Fault Frame.Exit}
+/-- The node a node of `F`'s spine resumes at is on `F`'s spine. -/
+theorem spine_mem_parentNext {F : Frame.Run.Node} {r : Frame.Running}
+    {out : Except Fault Frame.Exit}
     {t : Frame.Run r (.exit out)} {r' : Frame.Running} {t' : Frame.Run r' (.exit out)}
     (wMem : (⟨r, out, t⟩ : Frame.Run.Node) ∈ Frame.Run.spine F.run)
     (next : (⟨r, out, t⟩ : Frame.Run.Node).parentNext = some ⟨r', out, t'⟩) :
     (⟨r', out, t'⟩ : Frame.Run.Node) ∈ Frame.Run.spine F.run := by
-  refine mem_spine_trans' wMem ?_
+  refine spine_mem_trans wMem ?_
   have hs : Frame.Run.spine t = (⟨r, out, t⟩ : Frame.Run.Node) :: Frame.Run.spine t' := by
     rcases t <;> simp only [Frame.Run.Node.parentNext, Option.some.injEq, reduceCtorEq,
       Frame.Run.Node.mk.injEq] at next <;>
@@ -83,7 +86,7 @@ theorem did_call_site {P : Frame.Run.Node → Prop}
     rw [did, everywhere] at hm
     rcases List.mem_cons.mp hm with h | h
     · cases h
-    · exact ih out rfl (next_mem wMem rfl) made inside after h
+    · exact ih out rfl (spine_mem_parentNext wMem rfl) made inside after h
   | @callDone r f pending pc result state _ hs hen hres rest ih =>
     intro out he wMem made inside after hm
     cases he
@@ -96,7 +99,7 @@ theorem did_call_site {P : Frame.Run.Node → Prop}
         exact ⟨F, _, ⟨f, result, true, false⟩, hP, wMem, rfl, rfl, rfl⟩
       · rcases List.mem_append.mp hm with h | h
         · rw [everywhere] at h; cases h
-        · exact ih out rfl (next_mem wMem rfl) made inside after h
+        · exact ih out rfl (spine_mem_parentNext wMem rfl) made inside after h
   | @callRan r f pending pc cr raw state _ hs hen childRun hres rest _ ihRest =>
     intro out he wMem made inside after hm
     cases he
@@ -120,6 +123,6 @@ theorem did_call_site {P : Frame.Run.Node → Prop}
             exact ih _ smaller (child childRun hP wMem hs hen) made inside after h
           · rw [ite_eq_right hsucc, everywhere] at h
             cases h
-        · exact ihRest out rfl (next_mem wMem rfl) made inside after h
+        · exact ihRest out rfl (spine_mem_parentNext wMem rfl) made inside after h
 
 end Blanc.Chain.CallView

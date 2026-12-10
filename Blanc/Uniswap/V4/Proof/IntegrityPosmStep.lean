@@ -32,7 +32,9 @@ the invariant moves by `IntegrityInv.of_agree`.
 
 **`halt`**: the position manager's code has no `SELFDESTRUCT` at an instruction start
 (`posm_code_noSelfdestruct`, a kernel check), so a finished exit keeps the world's state.
-**The lock**: `LockKept` from the carry's `CallsRestore` (`lockKept_of_callsRestore`).
+**The lock**: `LockKept` is a hypothesis (`PosmStepHyps.lockKept`), address-level; the carry
+gives it by `transient_restored_scoped`, or from a full-word `CallsRestore` by
+`lockKept_of_callsRestore`.
 -/
 
 namespace Blanc.V4.Proof
@@ -238,6 +240,74 @@ theorem notPermits_of_not_accepted {F : Frame.Run.Node} {owner : Address} {t : U
   rw [ctx] at runs
   exact ⟨fun permit => no ⟨runs, ok, .inl permit⟩, fun permitForAll => no ⟨runs, ok, .inr permitForAll⟩⟩
 
+/-! ## What a frame of the position manager does, from the frame's own facts -/
+
+/-- Every node of a frame of the position manager runs as the position manager. -/
+theorem PosmFrame.recipient {F : Frame.Run.Node} (frame : PosmFrame F) {n : Frame.Run.Node}
+    (member : n ∈ Frame.Run.spine F.run) : n.start.context.recipient = Posm.addr := by
+  rw [spine_context F.run n member]
+  exact LawfulBEq.eq_of_beq frame.runsAs
+
+/-- **A plain step of a frame of the position manager keeps a word of the position manager, or
+is a store to it** of the word it stores. -/
+theorem PosmFrame.next_word {F : Frame.Run.Node} (frame : PosmFrame F)
+    (posmCoded : (F.start.state.world.state.get Posm.addr).code.size ≠ 0) {i : Nat}
+    (c : NextAt F i) {k : Nat} (lt : k < 2 ^ 256) :
+    sload Posm.addr c.state.world k = sload Posm.addr c.r.state.world k ∨
+      (StoreTo F ⟨c.r, c.out, .next c.stepped c.rest⟩ k ∧
+        sload Posm.addr c.state.world k = storedWord ⟨c.r, c.out, .next c.stepped c.rest⟩) := by
+  have member : (⟨c.r, c.out, .next c.stepped c.rest⟩ : Frame.Run.Node) ∈ Frame.Run.spine F.run :=
+    List.mem_of_getElem? c.onSpine
+  have coded := spine_coded posmCoded _ member
+  by_cases hs : c.r.context.code.getOp c.r.pc = some (.next (.plain .sstore)) ∧
+      c.r.state.stack.headD 0 = k.toU256
+  · have isStore : Blanc.Lift.IsSStoreNode ⟨c.r, c.out, .next c.stepped c.rest⟩ := ⟨hs.1, _, _, rfl⟩
+    obtain ⟨val, -, -⟩ := Blanc.Lift.UniswapV4.PoolManager.sstoreNode_post_world isStore rfl
+      (frame.recipient member) coded
+    have key : Blanc.Lift.SStoreKey ⟨c.r, c.out, .next c.stepped c.rest⟩ = k.toU256 := hs.2
+    have val' : (c.state.world.state.get Posm.addr).storage.get k.toU256 =
+        Blanc.Lift.SStoreVal ⟨c.r, c.out, .next c.stepped c.rest⟩ := by
+      rw [← key]
+      exact val
+    refine .inr ⟨⟨member, isStore, ?_⟩, ?_⟩
+    · rw [key]
+      exact U256.toNat_toU256_of_lt lt
+    · unfold sload storedWord
+      rw [val']
+  · left
+    unfold sload
+    exact congrArg U256.toNat
+      (Blanc.Lift.next_sload_eq (.inl coded) c.stepped fun op _ eq => hs ⟨op, eq⟩)
+
+/-- A plain step of a frame of the position manager keeps the manager's storage. -/
+theorem PosmFrame.next_manager {F : Frame.Run.Node} (frame : PosmFrame F)
+    (managerCoded : (F.start.state.world.state.get manager).code.size ≠ 0) {i : Nat}
+    (c : NextAt F i) (k : Nat) :
+    sload manager c.state.world k = sload manager c.r.state.world k := by
+  have member : (⟨c.r, c.out, .next c.stepped c.rest⟩ : Frame.Run.Node) ∈ Frame.Run.spine F.run :=
+    List.mem_of_getElem? c.onSpine
+  have posm : c.r.context.recipient = Posm.addr := frame.recipient member
+  unfold sload
+  exact congrArg U256.toNat
+    (Blanc.Lift.next_sload_eq (.inl (spine_coded managerCoded _ member)) c.stepped
+      fun _ recip => absurd (posm.symm.trans recip) (by decide +kernel : Posm.addr ≠ manager))
+
+/-- **The locker's check fails where the invariant holds**: by `LockerIs`, the holder is the
+frame's sender (case 1), or the holder where a callback from the manager was entered (case 2);
+both are strangers. -/
+theorem IntegrityInv.not_lockerPasses {hist : History} {read : World} {t : U256}
+    {F : Frame.Run.Node} {w : World} (inv : IntegrityInv hist read t w)
+    (exists_ : Lp.owner read t ≠ 0) (sender : Stranger hist read t (senderOf F))
+    (callback : entrySelector F = selCallbackEntry → senderOf F = manager →
+      Stranger hist read t (locker (nodeWorldN F)))
+    (lockKept : LockKept F) : ¬ LockerPasses F t w := by
+  rintro ⟨passes, isLocker⟩
+  rcases isLocker lockKept with ⟨-, eq⟩ | ⟨sel, mgr, eq⟩
+  · rw [eq] at passes
+    exact inv.not_passes exists_ sender passes
+  · rw [eq] at passes
+    exact inv.not_passes exists_ (callback sel mgr) passes
+
 /-! ## The hypotheses of the per-step rule -/
 
 /-- **What the Posm per-step rule assumes of frame `F`**: the frame rules and their antecedents;
@@ -245,7 +315,8 @@ the hash premise for every account kept apart; the position exists and its key i
 reading; the frame's sender is a stranger; the frame is no `permit` for `t` and no `permitForAll`
 for the owner with the flag set (for a frame that finishes, from `NoPermitAccepted`:
 `notPermits_of_not_accepted`); a callback from the manager runs under a stranger's lock; the
-frame's calls restore the lock; and the position manager and the manager hold code where the frame
+frame's calls return the lock's holder as they found it (`LockKept`; from the full word by
+`lockKept_of_callsRestore`); and the position manager and the manager hold code where the frame
 starts. -/
 structure PosmStepHyps (hist : History) (read : World) (t : U256) (F : Frame.Run.Node) : Prop where
   rules : PosmFrameRulesAt F
@@ -262,16 +333,13 @@ structure PosmStepHyps (hist : History) (read : World) (t : U256) (F : Frame.Run
     calldataWord F.start.context.calldata 2 ≠ 0)
   callback : entrySelector F = selCallbackEntry → senderOf F = manager →
     Stranger hist read t (locker (nodeWorldN F))
-  restores : CallsRestore Posm.addr Posm.lockSlot F
+  lockKept : LockKept F
   posmCoded : (F.start.state.world.state.get Posm.addr).code.size ≠ 0
   managerCoded : (F.start.state.world.state.get manager).code.size ≠ 0
 
 namespace PosmStepHyps
 
 variable {hist : History} {read : World} {t : U256} {F : Frame.Run.Node}
-
-theorem lockKept (h : PosmStepHyps hist read t F) : LockKept F :=
-  lockKept_of_callsRestore h.posmCoded h.restores
 
 /-- The frame's stores to the watched words, for an account kept apart. -/
 theorem stores (h : PosmStepHyps hist read t F) {a : Address} (apart : PosmSlotsApart hist read t a []) :
@@ -287,13 +355,8 @@ theorem not_senderPasses (h : PosmStepHyps hist read t F) {w : World}
 frame's sender (case 1), or the holder where a callback from the manager was entered (case 2);
 both are strangers. -/
 theorem not_lockerPasses (h : PosmStepHyps hist read t F) {w : World}
-    (inv : IntegrityInv hist read t w) : ¬ LockerPasses F t w := by
-  rintro ⟨passes, isLocker⟩
-  rcases isLocker h.lockKept with ⟨-, eq⟩ | ⟨sel, mgr, eq⟩
-  · rw [eq] at passes
-    exact inv.not_passes h.exists_ h.sender passes
-  · rw [eq] at passes
-    exact inv.not_passes h.exists_ (h.callback sel mgr) passes
+    (inv : IntegrityInv hist read t w) : ¬ LockerPasses F t w :=
+  inv.not_lockerPasses h.exists_ h.sender h.callback h.lockKept
 
 end PosmStepHyps
 
@@ -323,9 +386,8 @@ variable {hist : History} {read : World} {t : U256} {F : Frame.Run.Node}
 
 /-- Every node of the frame runs as the position manager. -/
 theorem recipient (h : PosmStepHyps hist read t F) {n : Frame.Run.Node}
-    (member : n ∈ Frame.Run.spine F.run) : n.start.context.recipient = Posm.addr := by
-  rw [spine_context F.run n member]
-  exact LawfulBEq.eq_of_beq h.frame.runsAs
+    (member : n ∈ Frame.Run.spine F.run) : n.start.context.recipient = Posm.addr :=
+  PosmFrame.recipient h.frame member
 
 /-- **A plain step of the frame keeps a word of the position manager, or is a store to it** of
 the word it stores. -/
@@ -333,39 +395,13 @@ theorem next_word (h : PosmStepHyps hist read t F) {i : Nat} (c : NextAt F i) {k
     (lt : k < 2 ^ 256) :
     sload Posm.addr c.state.world k = sload Posm.addr c.r.state.world k ∨
       (StoreTo F ⟨c.r, c.out, .next c.stepped c.rest⟩ k ∧
-        sload Posm.addr c.state.world k = storedWord ⟨c.r, c.out, .next c.stepped c.rest⟩) := by
-  have member : (⟨c.r, c.out, .next c.stepped c.rest⟩ : Frame.Run.Node) ∈ Frame.Run.spine F.run :=
-    List.mem_of_getElem? c.onSpine
-  have coded := spine_coded h.posmCoded _ member
-  by_cases hs : c.r.context.code.getOp c.r.pc = some (.next (.plain .sstore)) ∧
-      c.r.state.stack.headD 0 = k.toU256
-  · have isStore : Blanc.Lift.IsSStoreNode ⟨c.r, c.out, .next c.stepped c.rest⟩ := ⟨hs.1, _, _, rfl⟩
-    obtain ⟨val, -, -⟩ := Blanc.Lift.UniswapV4.PoolManager.sstoreNode_post_world isStore rfl (h.recipient member) coded
-    have key : Blanc.Lift.SStoreKey ⟨c.r, c.out, .next c.stepped c.rest⟩ = k.toU256 := hs.2
-    have val' : (c.state.world.state.get Posm.addr).storage.get k.toU256 =
-        Blanc.Lift.SStoreVal ⟨c.r, c.out, .next c.stepped c.rest⟩ := by
-      rw [← key]
-      exact val
-    refine .inr ⟨⟨member, isStore, ?_⟩, ?_⟩
-    · rw [key]
-      exact U256.toNat_toU256_of_lt lt
-    · unfold sload storedWord
-      rw [val']
-  · left
-    unfold sload
-    exact congrArg U256.toNat
-      (Blanc.Lift.next_sload_eq (.inl coded) c.stepped fun op _ eq => hs ⟨op, eq⟩)
+        sload Posm.addr c.state.world k = storedWord ⟨c.r, c.out, .next c.stepped c.rest⟩) :=
+  PosmFrame.next_word h.frame h.posmCoded c lt
 
 /-- A plain step of the frame keeps the manager's storage. -/
 theorem next_manager (h : PosmStepHyps hist read t F) {i : Nat} (c : NextAt F i) (k : Nat) :
-    sload manager c.state.world k = sload manager c.r.state.world k := by
-  have member : (⟨c.r, c.out, .next c.stepped c.rest⟩ : Frame.Run.Node) ∈ Frame.Run.spine F.run :=
-    List.mem_of_getElem? c.onSpine
-  have posm : c.r.context.recipient = Posm.addr := h.recipient member
-  unfold sload
-  exact congrArg U256.toNat
-    (Blanc.Lift.next_sload_eq (.inl (spine_coded h.managerCoded _ member)) c.stepped
-      fun _ recip => absurd (posm.symm.trans recip) (by decide +kernel : Posm.addr ≠ manager))
+    sload manager c.state.world k = sload manager c.r.state.world k :=
+  PosmFrame.next_manager h.frame h.managerCoded c k
 
 /-! ## The rules -/
 
