@@ -14,9 +14,9 @@ transaction, each proved to imply (or to be equivalent to) the part it checks:
   zero or already able to act, and no word of the position manager's storage whose low byte is
   nonzero at the return unless it was nonzero at the start (so no operator word is set);
 * `keptByB` implies `KeptAtEnds`, the first two parts of `KeptBy`, which were all of it as first
-  drafted (`keptAtEnds_of_check`); `noSignatureB` implies `NoSignatureAccepted`
-  (`noSignature_of_check`; sufficient: no call by the position manager's code to address `1` or to
-  the signer); `noCallFromZeroB` implies `NoCallFromZero` (`noCallFromZero_of_check`);
+  drafted (`keptAtEnds_of_check`); `permitAcceptedB` is `PermitAccepted` (`permitAcceptedB_iff`),
+  and `noPermitB` implies `NoPermitAccepted`, the signature premise as narrowed on 2026-12-10
+  (`noPermit_of_check`); `noCallFromZeroB` implies `NoCallFromZero` (`noCallFromZero_of_check`);
 * `s2_fails_of_check`: two Boolean values refute the implication of the statement's second
   conclusion at a given world and account.
 
@@ -25,7 +25,14 @@ transaction, each proved to imply (or to be equivalent to) the part it checks:
 account that may act at the reading. Here that part alone is `NestedClause`, and `KeptBy` is
 `KeptAtEnds` and `NestedClause` together (`keptBy_iff`). `nestedViolationB` finds a violation of
 `NestedClause`; `not_nestedClause_of_check` proves that a violation it finds refutes it, and
-`not_keptBy_of_check` that it refutes `KeptBy`.
+`not_keptBy_of_check` that it refutes `KeptBy`. `nestedClauseB` is a sufficient check of
+`NestedClause` (`nestedClause_of_check`), so with `keptByB` it shows `KeptBy` true on a run
+(`keptBy_of_check`).
+
+**The conclusion read by the withdrawal** (`LeftTheSame`, section 6 of `Headline/Integrity.lean`):
+`leftTheSameB` decides it (`leftTheSameB_iff`). It is read over a list of items, as every part
+here is: what a completed block did and what a block in progress did before a transaction are
+both lists of top-level calls, so one check serves both.
 
 The executed witness is `Exec/WitnessIntegrity.lean`.
 -/
@@ -159,30 +166,33 @@ theorem keptAtEnds_of_check {read : World} {t : U256} {items : List Item}
   simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
   exact ⟨(samePositionB_iff _ _ _).mp this.1, noNewActor_of_check this.2⟩
 
-/-- `ByPosmCode`, decided. -/
-def byPosmCodeB (made : Call) : Bool :=
-  match made.caller with
-  | some ctx => runsPosmB ctx
-  | none => false
+/-- `PermitAccepted`, decided. -/
+def permitAcceptedB (owner : Address) (t : U256) (made : Call) : Bool :=
+  let cd := made.message.context.calldata
+  runsPosmB made.message.context && succeeded made.result &&
+    decide ((calldataSelector cd = selPermit ∧ calldataWord cd 1 = t.toNat) ∨
+      (calldataSelector cd = selPermitForAll ∧ wordAddr (calldataWord cd 0) = owner ∧
+        calldataWord cd 2 ≠ 0))
 
-/-- `NoSignatureAccepted`, a sufficient check: no call made by the position manager's code goes to
-address `1` or to the signer. -/
-def noSignatureB (signer : Address) (items : List Item) : Bool :=
+theorem permitAcceptedB_iff (owner : Address) (t : U256) (made : Call) :
+    permitAcceptedB owner t made = true ↔ PermitAccepted owner t made := by
+  unfold permitAcceptedB PermitAccepted
+  simp only [Bool.and_eq_true, decide_eq_true_eq, runsPosmB_iff, and_assoc]
+
+/-- `NoPermitAccepted`, decided: no call is one in which the position manager accepted a permit
+for `t` or a permit-for-all for `owner`. -/
+def noPermitB (owner : Address) (t : U256) (items : List Item) : Bool :=
   (everywhere items).all fun
-    | .call made _ _ =>
-      !byPosmCodeB made ||
-        decide (made.message.context.recipient ≠ 1 ∧ made.message.context.recipient ≠ signer)
+    | .call made _ _ => !permitAcceptedB owner t made
     | .step _ => true
 
-theorem noSignature_of_check {signer : Address} {items : List Item} (h : noSignatureB signer items = true) :
-    NoSignatureAccepted signer items := by
-  rintro made inside after hmem ⟨⟨ctx, hc, hr⟩, out, gl, sg, w', sub, tr, _, hor⟩
+theorem noPermit_of_check {owner : Address} {t : U256} {items : List Item}
+    (h : noPermitB owner t items = true) : NoPermitAccepted owner t items := by
+  intro made inside after hmem hacc
   have := List.all_eq_true.mp h _ hmem
-  simp only [byPosmCodeB, hc, (runsPosmB_iff _).mpr hr, Bool.not_true, Bool.false_or,
-    decide_eq_true_eq] at this
-  rcases hor with ⟨h1, _⟩ | ⟨h2, _⟩
-  · exact this.1 h1
-  · exact this.2 h2
+  simp only at this
+  rw [(permitAcceptedB_iff owner t made).mpr hacc] at this
+  exact absurd this (by decide)
 
 /-- `NoCallFromZero`, decided. -/
 def noCallFromZeroB (items : List Item) : Bool :=
@@ -287,5 +297,75 @@ theorem not_nestedClause_of_check {read : World} {t : U256} {items : List Item}
 theorem not_keptBy_of_check {read : World} {t : U256} {items : List Item}
     (h : nestedViolationB read t items ≠ []) : ¬ KeptBy read t items :=
   fun hk => not_nestedClause_of_check h ((keptBy_iff read t items).mp hk).2
+
+/-- **The nested clause, a sufficient check**: inside every call to the position manager sent by
+an account that may act on `t` at `read`, every nested call starts with nobody able to act who
+could not where the outer call started (`noNewActorB`). -/
+def nestedClauseB (read : World) (t : U256) (items : List Item) : Bool :=
+  (everywhere items).all fun
+    | .call made inside _ =>
+      !runsPosmB made.message.context || !approvedOrOwnerB read (sentBy made) t ||
+        (everywhere inside).all fun
+          | .call n _ _ => noNewActorB made.start n.start t
+          | .step _ => true
+    | .step _ => true
+
+theorem nestedClause_of_check {read : World} {t : U256} {items : List Item}
+    (h : nestedClauseB read t items = true) : NestedClause read t items := by
+  intro made inside after hmem hposm hread n ninside nafter hn
+  have := List.all_eq_true.mp h _ hmem
+  simp only at this
+  rw [(runsPosmB_iff _).mpr hposm, (approvedOrOwnerB_iff _ _ _).mpr hread] at this
+  simp only [Bool.not_true, Bool.false_or] at this
+  have hinner : noNewActorB made.start n.start t = true := List.all_eq_true.mp this _ hn
+  exact noNewActor_of_check hinner
+
+/-- **The two checks together show `KeptBy`**, the conduct premise as repaired. -/
+theorem keptBy_of_check {read : World} {t : U256} {items : List Item}
+    (hends : keptByB read t items = true) (hnested : nestedClauseB read t items = true) :
+    KeptBy read t items :=
+  (keptBy_iff read t items).mpr (And.intro (keptAtEnds_of_check hends) (nestedClause_of_check hnested))
+
+/-! ### The conclusion the withdrawal reads: `LeftTheSame` -/
+
+/-- `LeftTheSame`, decided: every call to the position manager sent by an account that may act on
+`t` where the call starts leaves `t` the same. -/
+def leftTheSameB (t : U256) (items : List Item) : Bool :=
+  (everywhere items).all fun
+    | .call made _ after =>
+      !runsPosmB made.message.context || !approvedOrOwnerB made.start (sentBy made) t ||
+        samePositionB t made.start after
+    | .step _ => true
+
+theorem leftTheSameB_iff (t : U256) (items : List Item) :
+    leftTheSameB t items = true ↔ LeftTheSame t items := by
+  constructor
+  · intro h made inside after hmem hposm hstart
+    have := List.all_eq_true.mp h _ hmem
+    simp only at this
+    rw [(runsPosmB_iff _).mpr hposm, (approvedOrOwnerB_iff _ _ _).mpr hstart] at this
+    simp only [Bool.not_true, Bool.false_or] at this
+    exact (samePositionB_iff _ _ _).mp this
+  · intro h
+    refine List.all_eq_true.mpr fun item hmem => ?_
+    match item, hmem with
+    | .step _, _ => rfl
+    | .call made inside after, hmem =>
+      show (!runsPosmB made.message.context || !approvedOrOwnerB made.start (sentBy made) t ||
+        samePositionB t made.start after) = true
+      cases hp : runsPosmB made.message.context
+      · rfl
+      · cases hs : approvedOrOwnerB made.start (sentBy made) t
+        · rfl
+        · have hsame := (samePositionB_iff t made.start after).mpr
+            (h made inside after hmem ((runsPosmB_iff _).mp hp) ((approvedOrOwnerB_iff _ _ _).mp hs))
+          simp only [hsame, Bool.or_true]
+
+/-- **Where the check is false, `LeftTheSame` is false.** -/
+theorem not_leftTheSame_of_check {t : U256} {items : List Item} (h : leftTheSameB t items = false) :
+    ¬ LeftTheSame t items := by
+  intro hl
+  rw [(leftTheSameB_iff t items).mpr hl] at h
+  cases h
 
 end Blanc.V4.Witness.Integrity

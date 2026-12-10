@@ -126,4 +126,10 @@ info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Ja
 info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Jaune.Body.RecordedResult.executions Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Frame.topLevelExecution? Jaune.TopLevel.Execution Jaune.TopLevel.Execution.outcome Jaune.TopLevel.Execution.run Jaune.TopLevel.Execution.settled Jaune.TopLevel.Result.execution? Jaune.resumeCaller
 -/
 #guard_msgs in
+#frame_run_names Blanc.V4.Headline.v4_position_kept_throughout
+
+/--
+info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Jaune.Body.RecordedResult.executions Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Frame.topLevelExecution? Jaune.TopLevel.Execution Jaune.TopLevel.Execution.outcome Jaune.TopLevel.Execution.run Jaune.TopLevel.Execution.settled Jaune.TopLevel.Result.execution? Jaune.resumeCaller
+-/
+#guard_msgs in
 #frame_run_names Blanc.V4.Headline.v4_withdrawal_pays_headline

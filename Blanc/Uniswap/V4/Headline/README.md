@@ -22,9 +22,10 @@ the user has approved. A proof that a statement change breaks is listed here unt
 | `v4_withdraws_in_call_headline` | `WithdrawalCall.lean` | first draft, 2026-12-10: a call carrying the request, anywhere in a transaction, with a deadline that has not passed; an enabling result for the two below. **Changed on 2026-12-10 by the second review** (points 1 and 10): the caller is the position's owner, and no frame of the manager is in progress where the call is made (`ReadyAt`, parts 2 and 5; `NoFrameInProgress`). The draft was false for a caller that is approved but not the owner. Rule 13 checks: below. Awaits the user's review | none |
 | `v4_withdraws_through_safe` | `WithdrawalVia.lean` | first draft, restated on 2026-12-10 for a reader at a block's end: a transaction to a Safe 1.4.1 that owns the position. The comment on its conduct premise (`SafeSideConduct`) was corrected on 2026-12-10 (second review, point 3): owners who execute no other Safe transaction settle the Safe's own part, not that of an address or operator the Safe approved earlier. The statement's text is unchanged | none; the Safe's code is a parameter |
 | `v4_withdraws_through_alm_proxy` | `WithdrawalVia.lean` | first draft, 2026-12-10, for a call: `ALMProxy.doCall` by an account with the `CONTROLLER` role. Only contracts have held that role, so its user is a theorem about a controller, which is not planned. **Changed on 2026-12-10 by the second review** (points 1, 5 and 10): `ALMProxy` owns the position and calls where no frame of the manager is in progress (the call statement's `ReadyAt`), and the conclusion reads the calls kept through the return of the proxy's call (`WithdrawnThrough`), where the draft read the calls tried. Rule 13 checks: below. Awaits the user's review | none; `ALMProxy`'s code is a parameter |
-| `v4_position_kept_headline` | `Integrity.lean` | first draft, 2026-12-10: a position read at a block's end stays as read, and nobody new may act on it, while the accounts that may act on it at the reading leave it alone and let nobody in. **The user chose it on 2026-12-10** in place of the two statements first drafted (`v4_position_untouched_headline`, `v4_no_new_actor_headline`), which are removed. **Its second conclusion was false as first drafted** (re-entrant `safeTransferFrom`, shown by execution). **Repaired on 2026-12-10** (second review, point 2; repair (b)): the conduct premise `KeptBy` has a third part, about every call nested in a call of the owner's side. `Exec/WitnessIntegrity.lean` shows the repaired premise false on the trace that refuted the draft. Rule 13 checks: below. The repaired text awaits the user's review | none |
-| `v4_conduct_gives_kept`, `v4_conduct_gives_left_alone`, `v4_conduct_gives_undisturbed` | `Conduct.lean` | new, 2026-12-10 (second review, point 3): the one conduct premise about what the owner's side sends (`OwnersSideSendsNothing`: no request that names the position, no operator named by the owner, no permit for the position or permit-for-all for its owner accepted) is stated to give `KeptBy`, `LeftAloneThroughout` and `Undisturbed`, each over the span its statement reads. Lemma statements, as `def … : Prop`. Rule 13 checks: below. **Await the user's review** | none |
-| `v4_kept_gives_left_alone` | `Conduct.lean` | new, 2026-12-10 (second review, point 2; the acceptance test "the chain connects"): integrity's premises, read over the withdrawal's span, give `LeftAloneBefore` and `LeftAloneInside` exactly. For the block in progress and the inside of the withdrawal it needs integrity's argument carried there, not integrity's statement, which reads completed blocks. **Awaits the user's review** | none |
+| `v4_position_kept_headline` | `Integrity.lean` | first draft, 2026-12-10: a position read at a block's end stays as read, and nobody new may act on it, while the accounts that may act on it at the reading leave it alone and let nobody in. **The user chose it on 2026-12-10** in place of the two statements first drafted (`v4_position_untouched_headline`, `v4_no_new_actor_headline`), which are removed. **Its second conclusion was false as first drafted** (re-entrant `safeTransferFrom`, shown by execution). **Repaired on 2026-12-10** (second review, point 2; repair (b)): the conduct premise `KeptBy` has a third part, about every call nested in a call of the owner's side. `Exec/WitnessIntegrity.lean` shows the repaired premise false on the trace that refuted the draft, and true on an honest run. **Its signature premise was narrowed on 2026-12-10** (follow-up, point 1 below): `NoPermitAccepted` counts a permit for this position and a permit-for-all for its owner, where the draft counted every signature by the owner. The premise is weaker and the statement says more. Rule 13 checks: below. The repaired text awaits the user's review | none |
+| `v4_position_kept_throughout` | `Integrity.lean` | **new, 2026-12-10** (follow-up, point 2 below): the companion of the statement above. Integrity's premises and its conclusion, read over the span the withdrawal statement's conduct premises read: the blocks after the reading, the block in progress up to the withdrawal, and what outside code does inside the withdrawal. It concludes that the position is as read where the withdrawal's transaction starts, that nobody new may act on it there or wherever a call of the span starts, and that whoever may act on it when their call starts leaves it the same (`ClosedAndSameThroughout`). Rule 13 checks: below. **Awaits the user's review**; whether it stands as part of the integrity headline or as a headline of its own is the user's (D1) | none |
+| `v4_conduct_gives_kept`, `v4_conduct_gives_left_alone`, `v4_conduct_gives_undisturbed` | `Conduct.lean` | new, 2026-12-10 (second review, point 3): the one conduct premise about what the owner's side sends (`OwnersSideSendsNothing`: no request that names the position, no operator named by the owner, no permit for the position or permit-for-all for its owner accepted) is stated to give integrity's whole conduct premise (`KeptAfter`; until the follow-up of 2026-12-10 it gave `KeptBy` only), `LeftAloneThroughout` and `Undisturbed`, each over the span its statement reads. Lemma statements, as `def … : Prop`. Rule 13 checks: below. **Await the user's review** | none for the three. The signature part of the first is proved (`noPermitAccepted_of_ownersSideSendsNothing`) |
+| `v4_kept_gives_left_alone` | `Conduct.lean` | 2026-12-10 (second review, point 2; the acceptance test "the chain connects"). **Restated on 2026-12-10** (follow-up, point 2 below): integrity's conclusion over the withdrawal's span (`ClosedAndSameThroughout`, the conclusion of `v4_position_kept_throughout`) gives `LeftAloneBefore` and `LeftAloneInside` exactly. It takes no other premise. As first stated it took integrity's premises over the span. **Awaits the user's review** | proved in `Conduct.lean` (`v4_kept_gives_left_alone_proved`): a step of logic, since the conclusion says of each call more than the withdrawal asks |
 | `v4_removes_as_asked_headline` | `IntegrityRemovals.lean` | **new headline**, first draft, 2026-12-10 (second review, point 4): integrity's first clause for a removal, the twin of the statement for additions. Every call that carries a named decrease (amount, minima, hook data, settling actions around it) to the position manager and succeeds asked the manager once for exactly this position's pool, range, salt and amount; the credit net of fees is at least the minima (exactly the specification's amount when the hook can take no share); the fees owed are reported in full and, if liquidity remains, count afresh; the position is in the same pool and range, lower by exactly the amount, with the same owner. Any pool, any hook. It does not say who is paid: the settling actions decide. Rule 13 checks: below. **Awaits the user's approval (D1)** | none |
 | `v4_withdrawal_pays_headline` | `WithdrawalPays.lean` | **new headline**, first draft, 2026-12-10 (second review, point 8): the provider's corollary. From a reading of the position at a block's end and the one conduct premise, the owner's withdrawal runs and pays, on each side, the principal for the amount at the removal plus the growth read and the growth credited since, times the liquidity read. The pool's moments are continued through the block in progress and the withdrawal's own transaction (`momentsThrough`). Rule 13 checks: below. **Awaits the user's approval (D1)** | none |
 | `v4_adds_as_asked_headline` | `IntegrityAdditions.lean` | first draft, 2026-12-10: integrity's first clause, "a move does what it asks", for the two additions (a minting, an increase). Every call that carries a named addition request to the position manager and succeeds asked the manager once for exactly the position and the figure named, kept the charge within the maxima named (the hook's share included), reported the fees owed in full and counted them afresh, and left the position in the pool and range named, higher by exactly the figure, held by the owner named. An increase of figure zero (fee collection) is included, as a choice for the user. Repaired the same day after an independent review. Drafted on the present vocabulary, the payment (settling actions, Permit2) outside it, as the user decided that day. **Awaits the user's review** | none |
@@ -118,36 +119,95 @@ has nothing of the kind):
    premises their theorems are proved from.
 7. The comments on `SafeSideConduct` and on `LeftAloneThroughout` are corrected.
 
-Three things here are for the user or the master to decide, and none is applied:
-
-- **Integrity's signature premise is wider than the one premise.** `NoSignatureAccepted` counts
-  every signature by the owner that the position manager accepts, also a permit for another
-  position. The one premise counts a permit for this position and a permit-for-all for its owner,
-  as the decision words it. So the one premise gives `KeptBy` and not all of integrity's
-  `KeptAfter`. Narrowing integrity's premise to match would make integrity say more and is
-  believed true; it changes a headline the decision did not name.
-- **The headlines' own conduct premises are not replaced.** The goal's table says the withdrawal
-  statement's conduct premise "becomes the one premise". Here it stays and the lemma is stated
-  beside it, as the verdict allows ("may stay as the weaker premises the theorems are proved
-  from").
-- **The joining lemma is not a corollary of integrity's statement** for the block in progress and
-  the inside of the withdrawal. Either integrity's proof is organised so that it also covers that
-  span, or integrity's statement is extended to a block in progress.
+Three things were left here for the user or the master. The master decided all three on
+2026-12-10, and the follow-up below applies them: integrity's signature premise is narrowed to
+the one premise's form; integrity's conclusion is extended to the withdrawal's span, so that the
+joining lemma is a consequence of it; and the headlines keep their own conduct premises, phrased
+by outcome, as the verdict allows ("may stay as the weaker premises the theorems are proved
+from").
 
 **Rule 13 checks on the conduct package:**
 
-| Check | `v4_position_kept_headline` (repaired) | the three `v4_conduct_gives_…` lemmas | `v4_kept_gives_left_alone` |
+| Check | `v4_position_kept_headline` (repaired) | the three `v4_conduct_gives_…` lemmas | `v4_kept_gives_left_alone` as first stated. Its premises are now those of `v4_position_kept_throughout` (follow-up below) |
 |---|---|---|---|
 | Contracts read fresh no later than the reading | yes: `ContractsInPlaceBy` | yes: `ContractsInPlaceBy`, alone or inside `ReadAtBlockEnds` | yes: `ReadAtBlockEnds` |
 | A call or execution under a universal quantifier is tied to its block | yes: calls are read from the history's later blocks | yes: later blocks; for the withdrawal's span, `Sends` (admitted next in the block in progress) and `IsRun` | yes: `Sends` and `IsRun` |
 | Code named by its bytes | yes: `Lp.RunsPosm` | yes | yes |
 | A hash premise for each contract whose mappings are read | yes: `PositionSlotsApart`, `CallersSlotsApart` | yes: the same; over the withdrawal's span, `SpanSlotsApart` | yes: `SpanSlotsApart` |
-| Precompile addresses, delegation | n/a | `PermitAccepted` reads the position manager's own call, not the precompile's | `NoSignatureAccepted` reads a call to address `1`; a delegation at a precompile address is not excluded (as in integrity) |
+| Precompile addresses, delegation | n/a | `PermitAccepted` reads the position manager's own call, not the precompile's | as first stated, `NoSignatureAccepted` read a call to address `1`, and a delegation at a precompile address was not excluded. The narrowed premise reads no precompile (follow-up below) |
 | The block in progress has its gas limit bound | n/a | yes, where there is one | yes |
 | A premise on a call's two ends is not used where the conclusion reads inside | this was the defect; part 3 of `KeptBy` now speaks of every call nested in the call | the one premise is asked of every call, nested or not | `KeptBy` with part 3 |
 | Tested on a call deep inside outside code | a member's `safeTransferFrom` to a contract that sends the position back: excluded by part 3 (executed). A member's call inside a hook inside another account's request: covered, since `everywhere` lists it | a request by the owner's side inside a bundle (`multicall`): each bundled call is its own call with the same sender. Inside the manager's callback (`unlockCallback`): the actions run for the account that opened the request, whose own call is covered. Data of a shape the definition does not recognise: counted as naming the position | a call to the position manager inside the subscriber's, a token's or the recipient's code during the withdrawal: in the span (part 3 of `OverWithdrawalSpan`). The withdrawal's own calls to the position manager: not in the span, and `Sends` fixes what they are |
 | A discharging theorem concludes the premise's exact form | n/a | each concludes the consumer's premise as written: `KeptBy` over each later block; `LeftAloneThroughout`; `Undisturbed` with the summed fee statement's `moments` and `place` | concludes `LeftAloneBefore` and `LeftAloneInside` as the withdrawal statement writes them; `leftAloneThroughout_iff_overWithdrawalSpan` (proved) shows the span is the same |
 | Believed true, and how far that was checked | by reading the 17 entry points of the position manager that write or call out (D14 report) | by reading: each write of the owner, the approved address, an operator word, the subscriber, or the position's liquidity is reached only through a call that names the position, `setApprovalForAll` by the owner, or an accepted permit. Not tried by execution | by reading. Not tried by execution |
+
+**The follow-up of 2026-12-10: the chain from integrity to withdrawal, stated end to end.**
+
+The goal's acceptance condition asks that integrity's conclusion gives the withdrawal statement's
+conduct premises by a stated lemma, over exactly the span those premises read, and that the one
+conduct premise gives each statement's own. Two gaps were left, and the master decided both.
+Nothing in the chain but step c below is proved.
+
+1. **Signatures.** Integrity's signature premise is `NoPermitAccepted`: the position manager
+   accepts no permit for this position and no permit-for-all that names an operator for its
+   owner. It is the signature part of the one conduct premise, by the same definition
+   (`PermitAccepted`, now in `Integrity.lean`). `NoSignatureAccepted`, `AcceptsSignatureBy` and
+   `ByPosmCode` are gone. `v4_conduct_gives_kept` now concludes integrity's whole conduct premise,
+   `KeptAfter`, as the headline writes it.
+2. **Span.** `v4_position_kept_throughout` (`Integrity.lean`, section 6) is integrity's companion
+   over the withdrawal's span (`OverWithdrawalSpan`, moved there from `Conduct.lean` with
+   `KeptThroughout` and `SpanSlotsApart`). The headline's block-end reading is unchanged.
+   `v4_kept_gives_left_alone` now takes the companion's conclusion and nothing else, and it is
+   proved.
+3. **The headlines keep their own conduct premises**, phrased by outcome. No change.
+
+How the chain now reads, for an owner who sends the withdrawal:
+
+| Step | From | To | By | State |
+|---|---|---|---|---|
+| a | what the owner's side sends, after the reading (`OwnersSideQuietAfter`) | integrity's conduct premise (`KeptAfter`) | `v4_conduct_gives_kept` | stated |
+| b | integrity's conduct premise over the span (`KeptThroughout`) | integrity's conclusion over the span (`ClosedAndSameThroughout`) | `v4_position_kept_throughout` | stated |
+| c | integrity's conclusion over the span | the withdrawal's `LeftAloneBefore` and `LeftAloneInside` | `v4_kept_gives_left_alone` | proved |
+| d | what the owner's side sends, over the span (`OwnersSideQuietThroughout`) | the withdrawal's `LeftAloneThroughout` | `v4_conduct_gives_left_alone` | stated |
+| e | what the owner's side sends, after the reading | the summed fee statement's `Undisturbed` | `v4_conduct_gives_undisturbed` | stated |
+
+Choices made here, for the user to judge:
+
+- **The companion's conclusion has a part that is not new information** (part 4 of
+  `ClosedAndSameThroughout`): whoever may act on the position when their call starts leaves it
+  the same. It follows from part 3 (such a caller could act at the reading) and the conduct
+  premise (a caller that could act at the reading leaves the position the same). It is stated so
+  that step c needs the conclusion alone. Without it, step c would also take the conduct premise.
+- **The companion is for the owner's withdrawal**, not for any transaction of the block in
+  progress. The owner's request changes the position, so the conduct premise cannot be asked of
+  the whole transaction. It is asked of what outside code does inside it, and `Sends` fixes the
+  rest. So the companion takes the withdrawal statement's own premises about the transaction
+  (`ReadAtBlockEnds`, `Sends`, `IsRun`), which is more than it needs: it is believed true for any
+  request of that shape.
+- **Step c is proved**, though this work was to draft statements only. It is six lines and proves
+  no headline. If it should stay a statement, the theorem `v4_kept_gives_left_alone_proved` is
+  the one thing to remove.
+- **No lemma says that the one premise gives the companion's conduct premise** (`KeptThroughout`
+  from `OwnersSideQuietThroughout`). A reader who starts from the one premise reaches the
+  withdrawal by step d and does not need it. It would be `v4_conduct_gives_kept` carried to the
+  span.
+
+**Rule 13 checks on the follow-up's statements:**
+
+| Check | `v4_position_kept_headline` (signature premise narrowed) | `v4_position_kept_throughout` (new) | `v4_conduct_gives_kept` (restated) | `v4_kept_gives_left_alone` (restated, proved) |
+|---|---|---|---|---|
+| Contracts read fresh no later than the reading | yes: `ContractsInPlaceBy`, unchanged | yes: `ReadAtBlockEnds`; the position and `read` are the same block's end | yes: `ContractsInPlaceBy` | none of its own: it reads no storage beyond what its premise speaks of |
+| A call or execution under a universal quantifier is tied to its block | yes: calls of the history's later blocks | yes: `Sends` (admitted next in the block in progress) and `IsRun`; the calls are those of later blocks, of the block so far and of that run | yes: later blocks | the run is not tied by the lemma. It is an implication between two properties of the same run and holds of any run (proved). The tie is among the companion's premises |
+| Code named by its bytes | yes: `PermitAccepted` asks `Lp.RunsPosm` | yes: `Lp.RunsPosm`, `Lp.Ours` | yes | n/a |
+| A hash premise for each contract whose mappings are read | yes, unchanged | yes: `SpanSlotsApart`; each account in the conclusion carries its operator word's premise, with what is hashed in the block so far and in the withdrawal | yes, unchanged | n/a: the hash premises are spent in the companion |
+| Precompile addresses, delegation | better than before: the premise no longer reads a call to address `1`. It reads the position manager's own call (its data, and that it succeeded) | n/a, the same | n/a | n/a |
+| The block in progress has its gas limit bound | n/a | yes | n/a | yes: `landing` is a `BlockInProgress` |
+| A premise on a call's two ends is not used where the conclusion reads inside | `PermitAccepted` is about one call, and the premise asks it of every call, nested or not. An accepted permit inside a call that fails later may still be listed; that asks more, never less | `KeptBy` with its part about nested calls, asked over each stretch of the span. The position is concluded to be as read only where the transaction starts, not inside any call. Nothing is assumed of the withdrawal's own call between its two ends: `Sends` fixes its data, and what the position manager's code does with it is for the proof | as in the earlier table | part 4 of its premise speaks of each call's two ends, and so does `LeftAlone`: the same calls, the same two worlds |
+| Tested on a call deep inside outside code | a permit inside a bundle (`multicall`): each bundled call runs the position manager's code as a call of its own and is counted. A permit relayed by any contract, from inside a hook, a subscriber or a member's call: counted, whoever sent it. A permit for the position on the signature of an account that owns it only for the length of a member's call: counted, since the first part of `PermitAccepted` does not ask whose signature it was. A permit-for-all for an account that comes to own the position later: not counted here; the member's call that hands the position over lets that account's operators in, and `KeptBy` excludes it | a member's call to the position manager from inside the subscriber's notification, a token's `transfer` or the recipient's code: in the span, and asked `KeptBy`. The same by a stranger: not asked; that it lets nobody in is the statement. A call inside outside code that fails: not listed, and undone. The position manager's own bundled calls (`unsubscribe`, then the removal): not in the span. The subscriber's notification runs between the withdrawal's two checks of the caller's standing: the conclusion says who may act where calls inside it start, and the withdrawal's caller is the owner | as in the earlier table | the calls it speaks of are those of its premise |
+| Code named by its bytes includes every library it delegate-calls | by the verified source the position manager's one `DELEGATECALL` is `multicall`, to itself; not checked on the bytes here | the same | the same | n/a |
+| A discharging theorem concludes the premise's exact form | the one premise's signature part gives `NoPermitAccepted` as written (`noPermitAccepted_of_ownersSideSendsNothing`, proved) | its conclusion is the premise of `v4_kept_gives_left_alone` as written | concludes `KeptAfter`, part 4 of `v4_position_kept_headline`, by the same definition | concludes `LeftAloneBefore` and `LeftAloneInside` as `v4_withdraws_headline` writes them; machine-checked |
+| A statement for a holder that is a contract concludes about what the holder's call kept | n/a | n/a: the holder sends the transaction | n/a | n/a |
+| Believed true, and how far that was checked | by reading. By the verified source, `permit` and `permitForAll` are the only entry points of the position manager that check a signature for a position or an owner; the Permit2 forwarder passes a signature on and writes nothing of the position manager's. `Exec/WitnessIntegrity.lean` evaluates the narrowed premise on its runs (true on all; none exercises a permit). A run in which a permit for another position is accepted was not tried | by reading, as the first form of `v4_kept_gives_left_alone`, whose premises these are. The new parts: the position as read where the transaction starts (as at a block's end: between top-level calls only fees and nonces move), and `SamePosition` in place of `Keeps` (the conduct premise already says it). `Exec/WitnessIntegrity.lean` checks `LeftTheSame` on single transactions: false on the re-entrant trace, where the first draft of the premise held; true on the honest run. The inside of a withdrawal was not run | the `KeptBy` part as before; the signature part is proved; the zero-address part is premise 5 | proved; standard axioms not printed here |
 
 **Applied (points 4, 6, 7 and the corollary of 8):**
 
