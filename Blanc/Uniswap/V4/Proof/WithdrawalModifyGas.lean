@@ -374,11 +374,14 @@ private theorem Lp.modifyChild_gasBounds {ctx : CallContext} {before : World} {s
   have hle := except64th_le (s.machine.gasLeft - acc)
   omega
 
-private theorem Lp.withdrawal_finishesWithCallbackBounded {ctx : CallContext} {s : Frame.State}
+private theorem Lp.withdrawalUntil_finishesWithCallbackBounded {ctx : CallContext}
+    {s : Frame.State}
     {G : Nat} {W : World}
-    (w : World) (t : U256) (x : Nat) (r : Address)
+    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat)
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false)
+    (hcd : ctx.calldata = Lp.withdrawalUntil w t x r deadline)
+    (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
+    (hstatic : ctx.isStatic = false)
     (hdepth : 2 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
     (hmgr : W.state.getCode manager = managerCode)
@@ -404,10 +407,10 @@ private theorem Lp.withdrawal_finishesWithCallbackBounded {ctx : CallContext} {s
         (out.world.transientStorage.getD manager .empty).get PoolManager.countSlotU256 = 0) :
     ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧ Locked out.world := by
-  let deadline : U256 := 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
   let c0 := Lp.currency w t 0
   let c1 := Lp.currency w t 1
-  have request : PositionManager.GasToCall.Req ctx deadline := Lp.withdrawal_req w t x r hcode hfork hcd hstatic
+  have request : PositionManager.GasToCall.Req ctx (Nat.toU256 deadline) :=
+    Lp.withdrawalUntil_req w t x r deadline hcode hfork hcd hlive hdl hstatic
   have managerOrdinary : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none := by
     rw [managerWord_toAddress, show (W.state.get manager).code = managerCode from hmgr]
     exact managerCode_not_designator
@@ -424,7 +427,7 @@ private theorem Lp.withdrawal_finishesWithCallbackBounded {ctx : CallContext} {s
         have packet : child.message.context.calldata = Lp.unlockCalldata t x c0 c1 r := by
           dsimp only [child, PositionManager.GasToCall.unlockChild, callMessage]
           rw [hcd]
-          exact Lp.unlock_calldata w t x r
+          exact Lp.unlock_calldata_until w t x r deadline
         have static : child.message.context.isStatic = false := by
           change (false || ctx.isStatic) = false
           simp only [Bool.false_or, hstatic]
@@ -519,6 +522,41 @@ private theorem Lp.withdrawal_finishesWithCallbackBounded {ctx : CallContext} {s
   rw [TransientStorage.getD_setStorageValue_ne _ (by decide +kernel : Posm.addr ≠ manager)]
   exact (PoolManager.v4_locked_iff_flag unlockOut.world).1 lockedOut
 
+/-- `Lp.withdrawalUntil_finishesWithCallbackBounded` at the largest deadline, `2^256 − 1`. -/
+private theorem Lp.withdrawal_finishesWithCallbackBounded {ctx : CallContext} {s : Frame.State}
+    {G : Nat} {W : World}
+    (w : World) (t : U256) (x : Nat) (r : Address)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false)
+    (hdepth : 2 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
+    (hlock : Lp.NoRequest W) (hlocked : Locked W)
+    (hmgr : W.state.getCode manager = managerCode)
+    (hposm : W.state.getCode Posm.addr = Posm.code)
+    (hfresh : Sh W s [] Memory.empty G 0) (hg : 64000 ≤ G) (hG : G < 2 ^ 256)
+    (executeCallback : ∀ (child : Frame) (state : Frame.State),
+      child.message.context.recipient = Posm.addr →
+      child.message.context.code = Posm.code →
+      child.message.context.caller = manager →
+      child.message.context.value = 0 →
+      child.message.context.isStatic = false →
+      child.message.context.depthLeft = ctx.depthLeft - 2 →
+      child.message.context.block = ctx.block →
+      child.message.context.calldata =
+        Lp.callbackCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r →
+      child.checkpoint.world = Lp.callbackWorld W ctx.caller →
+      except64th (except64th (G - 4258) - 3690) ≤ child.message.gas →
+      child.message.gas ≤ G →
+      child.message.gas < 2 ^ 256 →
+      Sh (Lp.callbackWorld W ctx.caller) state [] Memory.empty child.message.gas 0 →
+      ∃ out, Nonempty (Frame.Run ⟨0, child.message.context, state⟩
+        (.exit (.ok (.finished PositionManager.GasCallback.modifyLiquiditiesUnlockReply out)))) ∧
+        (out.world.transientStorage.getD manager .empty).get PoolManager.countSlotU256 = 0) :
+    ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
+      out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧ Locked out.world :=
+  Lp.withdrawalUntil_finishesWithCallbackBounded w t x r (2 ^ 256 - 1) hcode hfork
+    (hcd.trans (Lp.withdrawal_eq_until _ _ _ _)) (Lp.live_maxDeadline ctx) (by decide) hstatic
+    hdepth hrec hlock hlocked hmgr hposm hfresh hg hG executeCallback
+
 /-- Accounting and transfer conditions for the actual zero-modification CALL.
 The two credit keys are those read by the deployed TAKE_PAIR decoder. -/
 def Lp.ZeroModifyContinuation (W : World) (a : Address) (t : U256)
@@ -604,10 +642,13 @@ private theorem zeroCallback_signedGuard {old : U256} (empty : old = 0) (lane : 
 /-- Finish an actual unnotified zero-amount request and relock both frames.
 The scoped continuation supplies the accounting and transfer conditions
 at the modification CALL selected by the execution prefix. -/
-theorem Lp.withdrawal_zero_finishesCounted {ctx : CallContext} {s : Frame.State}
-    {G : Nat} {W : World} (t : U256) (recipient : Address) {g0 g1 d0 d1 : Nat}
+theorem Lp.withdrawalUntil_zero_finishesCounted {ctx : CallContext} {s : Frame.State}
+    {G : Nat} {W : World} (t : U256) (recipient : Address)
+    (deadline : Nat) {g0 g1 d0 d1 : Nat}
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.withdrawal W t 0 recipient) (hstatic : ctx.isStatic = false)
+    (hcd : ctx.calldata = Lp.withdrawalUntil W t 0 recipient deadline)
+    (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
+    (hstatic : ctx.isStatic = false)
     (hdepth : 4 + max d0 d1 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
     (hmgr : W.state.getCode manager = managerCode) (hposm : W.state.getCode Posm.addr = Posm.code)
@@ -643,7 +684,8 @@ theorem Lp.withdrawal_zero_finishesCounted {ctx : CallContext} {s : Frame.State}
         except64th (except64th (G - 4258) - 3690) := by
     simpa only [Bool.false_eq_true, ↓reduceIte] using floorBound
   have callbackMinimum : 23971 ≤ except64th (except64th (G - 4258) - 3690) := by omega
-  refine Lp.withdrawal_finishesWithCallbackBounded W t 0 recipient hcode hfork hcd hstatic
+  refine Lp.withdrawalUntil_finishesWithCallbackBounded W t 0 recipient deadline hcode hfork hcd
+    hlive hdl hstatic
     (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum (by omega) ?_
   intro callback state rec code caller value static depth block packet saved callbackFloor
     callbackLe width fresh
@@ -790,6 +832,44 @@ theorem Lp.withdrawal_zero_finishesCounted {ctx : CallContext} {s : Frame.State}
       reserve resumeWidth stage0 skip0 transfer0 transfer1
   obtain ⟨walk⟩ := callbackWalk
   exact ⟨out, ⟨Frame.Run.append walk tail⟩, by simpa only [managerWord_toAddress] using countZero⟩
+
+/-- `Lp.withdrawalUntil_zero_finishesCounted` at the largest deadline, `2^256 − 1`. -/
+theorem Lp.withdrawal_zero_finishesCounted {ctx : CallContext} {s : Frame.State}
+    {G : Nat} {W : World} (t : U256) (recipient : Address) {g0 g1 d0 d1 : Nat}
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.withdrawal W t 0 recipient) (hstatic : ctx.isStatic = false)
+    (hdepth : 4 + max d0 d1 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
+    (hlock : Lp.NoRequest W) (hlocked : Locked W)
+    (hmgr : W.state.getCode manager = managerCode) (hposm : W.state.getCode Posm.addr = Posm.code)
+    (hside : Lp.ApprovedOrOwner W ctx.caller t) (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (flag : U256.and 0xff (Lp.vals W ctx.caller t 0).info = 0)
+    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
+    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
+      let C := callback.message.context
+      let before := Lp.callbackWorld W ctx.caller
+      C.recipient = Posm.addr → C.code = Posm.code → C.caller = manager → C.value = 0 →
+      C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
+      C.calldata = Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient →
+      callback.checkpoint.world = before →
+      except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+      callback.message.gas ≤ G →
+      Sh before state [] Memory.empty callback.message.gas 0 →
+      Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
+      site.context = C →
+      callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
+      site.state.machine.gasLeft ≤ G →
+      access ≤ 2600 →
+      step site = .ok (.spawn (modifyChild site.context before site.state
+        (Lp.vals W ctx.caller t 0) site.state.machine.gasLeft access)
+        ⟨.call 0x240 64, false⟩ 0x5792) →
+      Lp.ZeroModifyContinuation W ctx.caller t site access g0 g1 d0 d1) :
+    ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
+      out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
+      Locked out.world :=
+  Lp.withdrawalUntil_zero_finishesCounted t recipient (2 ^ 256 - 1) hcode hfork
+    (hcd.trans (Lp.withdrawal_eq_until _ _ _ _)) (Lp.live_maxDeadline ctx) (by decide) hstatic
+    hdepth hrec hlock hlocked hmgr hposm hside quiet flag hfresh hG hgas accounting
 
 /-! ### Negative-liquidity and notified withdrawals -/
 
@@ -1739,10 +1819,13 @@ private theorem Lp.callback_negativeModify_settleCore
 /-- Finish an actual unnotified negative-liquidity withdrawal and relock both frames.
 The scoped continuation supplies the accounting and transfer conditions at the
 modification CALL selected by the execution prefix. -/
-theorem Lp.withdrawal_negative_finishesCounted {ctx : CallContext} {s : Frame.State}
-    {G : Nat} {W : World} (t : U256) (x : Nat) (recipient : Address) {g0 g1 d0 d1 : Nat}
+theorem Lp.withdrawalUntil_negative_finishesCounted {ctx : CallContext} {s : Frame.State}
+    {G : Nat} {W : World} (t : U256) (x : Nat) (recipient : Address)
+    (deadline : Nat) {g0 g1 d0 d1 : Nat}
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.withdrawal W t x recipient) (hstatic : ctx.isStatic = false)
+    (hcd : ctx.calldata = Lp.withdrawalUntil W t x recipient deadline)
+    (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
+    (hstatic : ctx.isStatic = false)
     (hdepth : 4 + max d0 d1 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
     (hmgr : W.state.getCode manager = managerCode) (hposm : W.state.getCode Posm.addr = Posm.code)
@@ -1779,7 +1862,8 @@ theorem Lp.withdrawal_negative_finishesCounted {ctx : CallContext} {s : Frame.St
         except64th (except64th (G - 4258) - 3690) := by
     simpa only [Bool.false_eq_true, ↓reduceIte] using floorBound
   have callbackMinimum : 23971 ≤ except64th (except64th (G - 4258) - 3690) := by omega
-  refine Lp.withdrawal_finishesWithCallbackBounded W t x recipient hcode hfork hcd hstatic
+  refine Lp.withdrawalUntil_finishesWithCallbackBounded W t x recipient deadline hcode hfork hcd
+    hlive hdl hstatic
     (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum (by omega) ?_
   intro callback state rec code caller value static depth block packet saved callbackFloor
     callbackLe width fresh
@@ -1845,6 +1929,45 @@ theorem Lp.withdrawal_negative_finishesCounted {ctx : CallContext} {s : Frame.St
       keys keyCount0 keyCount1 obs0 obs1 obsCount stage0 skip0 transfer0 transfer1
   obtain ⟨walk⟩ := callbackWalk
   exact ⟨out, ⟨Frame.Run.append walk tail⟩, by simpa only [managerWord_toAddress] using countZero⟩
+
+/-- `Lp.withdrawalUntil_negative_finishesCounted` at the largest deadline, `2^256 − 1`. -/
+theorem Lp.withdrawal_negative_finishesCounted {ctx : CallContext} {s : Frame.State}
+    {G : Nat} {W : World} (t : U256) (x : Nat) (recipient : Address) {g0 g1 d0 d1 : Nat}
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.withdrawal W t x recipient) (hstatic : ctx.isStatic = false)
+    (hdepth : 4 + max d0 d1 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
+    (hlock : Lp.NoRequest W) (hlocked : Locked W)
+    (hmgr : W.state.getCode manager = managerCode) (hposm : W.state.getCode Posm.addr = Posm.code)
+    (hside : Lp.ApprovedOrOwner W ctx.caller t) (hx : 0 < x) (hpart : x ≤ Lp.liquidity W t)
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (flag : U256.and 0xff (Lp.vals W ctx.caller t x).info = 0)
+    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
+    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
+      let C := callback.message.context
+      let before := Lp.callbackWorld W ctx.caller
+      C.recipient = Posm.addr → C.code = Posm.code → C.caller = manager → C.value = 0 →
+      C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
+      C.calldata = Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient →
+      callback.checkpoint.world = before →
+      except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+      callback.message.gas ≤ G →
+      Sh before state [] Memory.empty callback.message.gas 0 →
+      Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
+      site.context = C →
+      callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
+      site.state.machine.gasLeft ≤ G →
+      access ≤ 2600 →
+      step site = .ok (.spawn (modifyChild site.context before site.state
+        (Lp.vals W ctx.caller t x) site.state.machine.gasLeft access)
+        ⟨.call 0x240 64, false⟩ 0x5792) →
+      Lp.NegativeModifyContinuation W ctx.caller t x site access g0 g1 d0 d1) :
+    ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
+      out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
+      Locked out.world :=
+  Lp.withdrawalUntil_negative_finishesCounted t x recipient (2 ^ 256 - 1) hcode hfork
+    (hcd.trans (Lp.withdrawal_eq_until _ _ _ _)) (Lp.live_maxDeadline ctx) (by decide) hstatic
+    hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet flag hfresh hG hgas accounting
 
 /-- Finish an actual notified negative-liquidity withdrawal and relock both frames.
 The scoped continuation supplies the accounting, subscriber call, and transfer conditions
