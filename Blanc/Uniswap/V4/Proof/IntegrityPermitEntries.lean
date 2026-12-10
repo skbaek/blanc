@@ -227,16 +227,19 @@ private theorem permitStores {F : Frame.Run.Node} {ref : World} {t : U256} {a : 
     have h := plainPermitWrite apart (evidence w store.1 store.2.1) (by decide) offset mem store
     exact ((by decide : (10 : U256) ≠ 4) h.2.1).elim
 
+private theorem permitEntryOf {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2b) :
+    ∃ entry : PermitEntry, entrySelector F = permitSelector entry := by
+  simp only [rowB2b, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with h | h
+  · exact ⟨.permit, h⟩
+  · exact ⟨.permitForAll, h⟩
+
 /-- **Row B2b** at one frame, whatever its exit: all integrity clauses in I0 for `permit` and
 `permitForAll`. -/
 theorem permit_entries_frame_rules_at {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2b) :
     PosmFrameRulesAt F := by
   intro frame _static _sized
-  obtain ⟨entry, eq⟩ : ∃ entry : PermitEntry, entrySelector F = permitSelector entry := by
-    simp only [rowB2b, List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with h | h
-    · exact ⟨.permit, h⟩
-    · exact ⟨.permitForAll, h⟩
+  obtain ⟨entry, eq⟩ := permitEntryOf member
   have word := permitSelectorWord entry eq
   have walk := permitFrameWalk entry word frame
   have shape : PosmFrameShape F := frame_shape_of_calls
@@ -250,5 +253,12 @@ theorem permit_entries_frame_rules_at {F : Frame.Run.Node} (member : entrySelect
 whatever its exit. -/
 theorem permit_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2b) :=
   fun _ member => permit_entries_frame_rules_at member
+
+/-- **Every spawn of a frame of row B2b is a `PermitCall`** (F2, H-self): static, to the
+`ecrecover` precompile or with data beginning `0x16` (`isValidSignature`) or empty. -/
+theorem permit_entries_spawns {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2b)
+    (frame : PosmFrame F) : ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → PermitCall x s := by
+  obtain ⟨entry, eq⟩ := permitEntryOf member
+  exact fun x hx => (permitFrameWalk entry (permitSelectorWord entry eq) frame x hx).2
 
 end Blanc.V4.Proof

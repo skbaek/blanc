@@ -253,20 +253,30 @@ private theorem approvalStores {F : Frame.Run.Node} {ref : World} {t : U256} {a 
     have h := plainWrite apart (evidence w store.1 store.2.1) (by decide) offset mem store
     exact ((by decide : (10 : U256) ≠ 4) h.2.1).elim
 
+private theorem approvalEntryOf {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2a) :
+    ∃ entry : ApprovalEntry, entrySelector F = abiSelector entry := by
+  simp only [rowB2a, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with h | h | h
+  · exact ⟨.approve, h⟩
+  · exact ⟨.setApprovalForAll, h⟩
+  · exact ⟨.revokeNonce, h⟩
+
 /-- **Row B2a**: all integrity clauses in I0 for `approve`, `setApprovalForAll`, and `revokeNonce`,
 for every frame of the position manager, whatever its exit (prefix form). -/
 theorem approval_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2a) := by
   intro F member frame _static _sized
-  obtain ⟨entry, eq⟩ : ∃ entry : ApprovalEntry, entrySelector F = abiSelector entry := by
-    simp only [rowB2a, List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with h | h | h
-    · exact ⟨.approve, h⟩
-    · exact ⟨.setApprovalForAll, h⟩
-    · exact ⟨.revokeNonce, h⟩
+  obtain ⟨entry, eq⟩ := approvalEntryOf member
   have free := fun x hx => entry_spine entry frame.code frame.entered.pc frame.entered.stack
     (selectorWord entry eq) (x := x) hx
   obtain ⟨shape, noSpawn⟩ := approvalShape free
   exact ⟨shape, fun _ _ _ apart => approvalStores frame apart
     (fun _ => positionManagerStores entry eq frame) noSpawn⟩
+
+/-- **A frame of row B2a spawns nothing** (F2, H-self). -/
+theorem approval_entries_no_spawn {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2a)
+    (frame : PosmFrame F) : ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x ≠ some s := by
+  obtain ⟨entry, eq⟩ := approvalEntryOf member
+  exact (approvalShape fun x hx => entry_spine entry frame.code frame.entered.pc frame.entered.stack
+    (selectorWord entry eq) (x := x) hx).2
 
 end Blanc.V4.Proof

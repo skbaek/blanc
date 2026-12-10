@@ -163,16 +163,14 @@ theorem frameSpecs {F : Frame.Run.Node} (frame : PosmFrame F) (entry : entrySele
 
 /-! ### The two entries that run the actions in their own frame -/
 
-/-- **A frame of `modifyLiquiditiesWithoutUnlock` or `unlockCallback`**, from its first
-instruction: every store meets `FrameStore` and every spawn `HandlerCallRule`. -/
-theorem requestAhead {F : Frame.Run.Node}
+/-- **A frame of `modifyLiquiditiesWithoutUnlock` or `unlockCallback`, at any obligations**, from
+its first instruction: given every action's walk at `S` and `C`, every store meets `S` and every
+spawn `C`. -/
+theorem requestWalk {F : Frame.Run.Node} {S : Frame.Run.Node → Prop}
+    {C : Frame.Run.Node → Spawn → Prop} (specs : ActionSpecs F S C fun _ => True)
     (e : entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry)
-    (frame : PosmFrame F) (static : AllStaticProtectedKept F) (sized : FrameSized F) :
-    ∀ x ∈ Frame.Run.spine F.run,
-      (IsSStoreNode x → FrameStore F x) ∧ ∀ s, nodeSpawn x = some s → HandlerCallRule F x s := by
-  have entry : entrySelector F ∈ rowB2ef := by
-    rcases e with e | e <;> rw [e] <;> simp only [rowB2ef, List.mem_cons, true_or, or_true]
-  have specs := frameSpecs frame entry static sized
+    (frame : PosmFrame F) (sized : FrameSized F) :
+    ∀ x ∈ Frame.Run.spine F.run, (IsSStoreNode x → S x) ∧ ∀ s, nodeSpawn x = some s → C x s := by
   obtain ⟨tree, found, spine⟩ := lift_prefix_node cert_check frame.code frame.entered.pc
   cases Option.some.inj (found.symm.trans (show cert.prog[0]? = some t_0000_c0 from rfl))
   have memory : F.start.state.memory.ByteEq Memory.empty :=
@@ -195,6 +193,17 @@ theorem requestAhead {F : Frame.Run.Node}
       (S := [0x91, 0xdd, 0x73, 0x46]) rfl (by decide) (e.trans (by decide +kernel))
     exact Blanc.Lift.UniswapV4.PositionManager.ShellLoop.callbackFrame specs word long sized.1
       spine rfl frame.entered.stack memory rfl List.suffix_rfl
+
+/-- **A frame of `modifyLiquiditiesWithoutUnlock` or `unlockCallback`**, from its first
+instruction: every store meets `FrameStore` and every spawn `HandlerCallRule`. -/
+theorem requestAhead {F : Frame.Run.Node}
+    (e : entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry)
+    (frame : PosmFrame F) (static : AllStaticProtectedKept F) (sized : FrameSized F) :
+    ∀ x ∈ Frame.Run.spine F.run,
+      (IsSStoreNode x → FrameStore F x) ∧ ∀ s, nodeSpawn x = some s → HandlerCallRule F x s := by
+  have entry : entrySelector F ∈ rowB2ef := by
+    rcases e with e | e <;> rw [e] <;> simp only [rowB2ef, List.mem_cons, true_or, or_true]
+  exact requestWalk (frameSpecs frame entry static sized) e frame sized
 
 /-! ### The rows -/
 

@@ -325,7 +325,7 @@ theorem HandlerCallRule.of_head_ne {F x : Frame.Run.Node} {s : Spawn}
 
 /-- **The rule is safe for the walks' calls** (`HandlerKit.SendsSafe`). -/
 theorem handlerCallRule_sendsSafe {F : Frame.Run.Node} : SendsSafe (HandlerCallRule F) :=
-  fun _ _ _ h5a h48 => HandlerCallRule.of_head_ne h5a h48
+  fun _ _ _ h5a h48 _ => HandlerCallRule.of_head_ne h5a h48
 
 /-- **A call whose data begins with `0xb1`** (the subscriber's `notifyBurn`) meets the rule: it
 sends neither `modifyLiquidity` nor `unlock`. -/
