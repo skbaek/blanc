@@ -1,5 +1,6 @@
 import Blanc.Lift.UniswapV4.PositionManager.GasCallbackContinue
 import Blanc.Uniswap.V4.Proof.WithdrawalTransferItems
+import Blanc.Uniswap.V4.Proof.WithdrawalRunCalls
 import AxiomAudit
 
 /-!
@@ -11,7 +12,8 @@ module `AxiomAudit`), as `WithdrawalTransferPostAxioms.lean` does for the transf
 A `sorry` anywhere under a proof shows here as `sorryAx`. The rows cover the TAKE_PAIR finish
 chain's call-keeping twins (`GasCallbackContinue.lean`), the site of a run's one call
 (`CallKeepSite.lean`), what a run did against what it tried (`TransientKept.lean`), and the take
-transfers' item form (`WithdrawalTransferItems.lean`).
+transfers' item form (`WithdrawalTransferItems.lean`), the complete call-free removal and query
+frames, and both complete request traces (`WithdrawalRunCalls.lean`).
 -/
 
 #expect_axioms Blanc.Lift.ReachKeeps.settledRan
@@ -83,4 +85,30 @@ transfers' item form (`WithdrawalTransferItems.lean`).
 #expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.modifyNegative_successfulCallKeeps
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_negativeModify_settlesWithCreditsKeeps
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.CallView.callItem_at_site
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.TakeItem.callAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.WithdrawalCallbackCalls.of_settled
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.callback_negativeModify_settleKeepFeesQuiet
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.withdrawalUntil_zero_finishesCountedKeeps
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.withdrawalUntil_negative_finishesCountedKeeps
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.withdrawalUntil_zero_runCalls
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.withdrawalUntil_negative_runCalls
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasUnlock.exttload_bodyKeeps
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasUnlock.exttload_runKeeps
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasUnlock.exttload_callKeeps
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_zeroModify_finishCountZeroWithQueries
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_negativeModify_finishCountZeroWithQueries
   [propext, Classical.choice, Quot.sound]

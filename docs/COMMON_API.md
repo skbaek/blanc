@@ -5818,6 +5818,7 @@ every shared module with its own summary and the branches that cite it.
   applicability consumer described above; nontrivial activity remains separate.
 - When a frame's trace lists exactly one direct call, `CallView.callItem_of_site` identifies its
   caller, message and child execution at any spawn site a prefix reaches.
+  `CallView.callItem_at_site` also locates the item immediately after that instruction in the trace.
   [CallKeepSite.lean](../Blanc/Lift/CallKeepSite.lean)
 - To compose original continuing prefixes and actual settled child runs, use
   [`Blanc/ConcreteRunSegments.lean`](../Blanc/ConcreteRunSegments.lean)'s
