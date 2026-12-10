@@ -20,3 +20,6 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Headline.withdrawalCallback_removal_after
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.withdrawalCallback_committedRemoval_after
+  [propext, Classical.choice, Quot.sound]

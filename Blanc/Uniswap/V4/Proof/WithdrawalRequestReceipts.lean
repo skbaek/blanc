@@ -46,6 +46,27 @@ theorem withdrawalCallback_removal_after {r : Frame.Running} {e : Frame.Run.End}
       | nil => exact rows.2.elim
       | cons next tail => exact first_success_world run shape success
 
+/-- The callback's singleton committed removal returned a two-word reply in some world, and
+the callback's recorded call item for it resumed in exactly that world. -/
+theorem withdrawalCallback_committedRemoval_after {r : Frame.Running} {e : Frame.Run.End}
+    (run : Frame.Run r e) {W : World} {a recipient token : Address} {t : U256} {x : Nat}
+    (posm : Lp.RunsPosm r.context) (admitted : Lp.Admits recipient)
+    (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token) (erc20 : token ≠ 0)
+    (apart : token ≠ manager ∧ token ≠ Posm.addr)
+    (recorded : Lp.WithdrawalCallbackCalls W a t x recipient (calls (tried run))) :
+    ∃ (removal : CallMade) (after : World) (delta fees : U256),
+      committedBy selModifyLiquidity (tried run) = [removal] ∧
+      Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
+      (∃ g meter sub trail, removal.call.result =
+        .ok (.success (delta.toBytes ++ fees.toBytes) g meter after sub trail)) ∧
+      removal.after = after := by
+  obtain ⟨removal, after, _, delta, fees, present, _, role, ⟨g, meter, sub, trail, result⟩, _⟩ :=
+    withdrawalCallback_removalAndTakes run posm admitted native currency erc20 apart recorded
+  exact ⟨removal, after, delta, fees,
+    withdrawalCallback_committedRemoval run admitted native currency erc20 apart recorded present role,
+    present, ⟨g, meter, sub, trail, result⟩,
+    withdrawalCallback_removal_after run posm recorded present role result⟩
+
 /-- The two positive payments of a request, omitting either zero lane, are read at the removal
 reached in that very request. Its reserve and open count come from the funded callback. -/
 theorem withdrawalRequest_paidAsOwedAt {W : World} {root : CallMade} {books : RuleBooks}
