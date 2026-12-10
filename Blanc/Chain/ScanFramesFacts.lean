@@ -725,10 +725,10 @@ theorem seg_root (b : Nat) (root : TopLevel.Execution) : Seg (rootPoints b root)
 theorem seg_top (b : Nat) (run : TopLevel.Result) : Seg (topPoints b run) := by
   cases run with
   | refused _ => exact seg_nil
-  | frame f _ top =>
+  | frame f _ _ =>
     unfold topPoints
     refine seg_cons (seg_neutral ⟨rfl, rfl, rfl⟩) ?_
-    cases top.root with
+    cases f.topLevelExecution? with
     | some r => exact seg_root b _
     | none => exact seg_neutral ⟨rfl, rfl, rfl⟩
 
