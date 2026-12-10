@@ -500,6 +500,84 @@ the token's liquidity in `W`; and `32744 ≤ G < 2^256`. Then:
 The bound withholds one sixty-fourth at each of the three `CALL`s; `4258`, `3690` and `23971` are
 each frame's own code (`1658` and `1090`, exact; at most `21371`, its seven storage reads priced
 cold) and its `CALL`'s account access priced cold (`2600`, from above). -/
+theorem Lp.withdrawalUntil_opens_modify {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
+    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.withdrawalUntil w t x r deadline)
+    (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
+    (hstatic : ctx.isStatic = false)
+    (hdepth : 3 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
+    (hlock : Lp.NoRequest W) (hlocked : Locked W)
+    (hmgr : W.state.getCode manager = managerCode)
+    (hposm : W.state.getCode Posm.addr = Posm.code)
+    (hside : Lp.ApprovedOrOwner W ctx.caller t) (hpart : x ≤ Lp.liquidity W t)
+    (hfresh : Sh W s [] Memory.empty G 0) (hg : 32744 ≤ G) (hG : G < 2 ^ 256) :
+    Reach ⟨0, ctx, s⟩ fun q => q.pc = 0x21ba ∧ q.context = ctx ∧ q.state.gasLeft = G - 1658 ∧
+      ∃ child pending cr, step q = .ok (.spawn child pending 0x21bb) ∧ enter child = .run cr ∧
+        cr.pc = 0 ∧ cr.context = child.message.context ∧
+        cr.context.recipient = manager ∧ cr.context.code = managerCode ∧
+        Reach cr fun q' => q'.pc = 0x234b ∧ q'.context = cr.context ∧
+          q'.state.gasLeft = child.message.gas - 1090 ∧
+          ∃ child' pending' cr', step q' = .ok (.spawn child' pending' 0x234c) ∧
+            enter child' = .run cr' ∧ cr'.pc = 0 ∧ cr'.context = child'.message.context ∧
+            cr'.context.recipient = Posm.addr ∧ cr'.context.code = Posm.code ∧
+            Reach cr' fun q'' => q''.pc = 0x5791 ∧ q''.context = cr'.context ∧
+              child'.message.gas - 21371 ≤ q''.state.gasLeft ∧
+              q''.state.gasLeft ≤ child'.message.gas ∧
+              ∃ child'' pending'' cr'', step q'' = .ok (.spawn child'' pending'' 0x5792) ∧
+                except64th (except64th (except64th (G - 4258) - 3690) - 23971) ≤
+                  child''.message.gas ∧
+                child''.message.gas ≤ G ∧
+                child''.message.kind = .call ∧
+                child''.message.context.caller = Posm.addr ∧
+                child''.message.context.recipient = manager ∧
+                child''.message.context.code = managerCode ∧
+                child''.message.context.value = 0 ∧
+                child''.message.context.isStatic = false ∧
+                child''.message.context.depthLeft = ctx.depthLeft - 3 ∧
+                child''.message.context.block = ctx.block ∧
+                child''.message.context.calldata = Lp.modifyCalldata W t x ∧
+                child''.checkpoint.world = Lp.callbackWorld W ctx.caller ∧
+                enter child'' = .run cr'' ∧ cr''.pc = 0 ∧
+                cr''.context = child''.message.context ∧
+                Sh (Lp.callbackWorld W ctx.caller) cr''.state [] Memory.empty
+                  child''.message.gas 0 := by
+  refine (Lp.withdrawalUntil_opens_callback w t x r deadline hcode hfork hcd hlive hdl hstatic
+    (by omega) hrec hlock
+    hlocked hmgr hposm hfresh (by omega) hG).mono ?_
+  rintro q ⟨hpc, hctx, hgas, child, pending, cr, hstep, hent, hpc0, hctx0, hcrec, hccode, hreach⟩
+  refine ⟨hpc, hctx, hgas, child, pending, cr, hstep, hent, hpc0, hctx0, hcrec, hccode,
+    hreach.mono ?_⟩
+  rintro q' ⟨hpc', hctx', hgas', child', pending', cr', hstep', hlo, hhi, hk, hcal, hrcp, hcode',
+    hval, hst, hdl, hblk, hcdata, hworld, hent', hpc0', hctx0', hsh0'⟩
+  refine ⟨hpc', hctx', hgas', child', pending', cr', hstep', hent', hpc0', hctx0',
+    by rw [hctx0']; exact hrcp, by rw [hctx0']; exact hcode', ?_⟩
+  obtain ⟨pc, c, st⟩ := cr'
+  dsimp only at hpc0' hctx0' hsh0' ⊢
+  subst hpc0' hctx0'
+  have h1 : 28486 ≤ G - 4258 := by omega
+  have h2 : 28041 ≤ except64th (G - 4258) := by
+    unfold except64th
+    omega
+  have h3 : 24351 ≤ except64th (G - 4258) - 3690 := by omega
+  have hg' : 23971 ≤ child'.message.gas := by
+    refine Nat.le_trans ?_ hlo
+    unfold except64th at h3 ⊢
+    omega
+  refine (Lp.callback_opens_modify (W := W) ctx.caller t x (Lp.currency w t 0) (Lp.currency w t 1)
+    r hcode' (by rw [hblk]; exact hfork) hcdata hval (by rw [hdl]; omega) hrcp hcal hside hpart
+    hmgr hsh0' hg' (Nat.lt_of_le_of_lt hhi hG)).mono ?_
+  rintro q'' ⟨hpc'', hctx'', hglo, hghi, child'', pending'', cr'', hstep'', hlo'', hhi'', hk'',
+    hcal'', hrcp'', hcode'', hval'', hst'', hdl'', hblk'', hcd'', hw'', hent'', hpc0'', hctx0'',
+    hsh0'', _, _⟩
+  exact ⟨hpc'', hctx'', hglo, hghi, child'', pending'', cr'', hstep'',
+    Nat.le_trans (except64th_mono (Nat.sub_le_sub_right hlo 23971)) hlo'',
+    Nat.le_trans hhi'' hhi, hk'', hcal'', hrcp'', hcode'', hval'', hst''.trans hst,
+    hdl''.trans (by rw [hdl]; omega), hblk''.trans hblk, hcd'', hw'', hent'', hpc0'', hctx0'',
+    hsh0''⟩
+
+
+/-- `Lp.withdrawalUntil_opens_modify` at the largest deadline, `2^256 − 1`. -/
 theorem Lp.withdrawal_opens_modify {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
     (w : World) (t : U256) (x : Nat) (r : Address)
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
@@ -539,40 +617,10 @@ theorem Lp.withdrawal_opens_modify {ctx : CallContext} {s : Frame.State} {G : Na
                 enter child'' = .run cr'' ∧ cr''.pc = 0 ∧
                 cr''.context = child''.message.context ∧
                 Sh (Lp.callbackWorld W ctx.caller) cr''.state [] Memory.empty
-                  child''.message.gas 0 := by
-  refine (Lp.withdrawal_opens_callback w t x r hcode hfork hcd hstatic (by omega) hrec hlock
-    hlocked hmgr hposm hfresh (by omega) hG).mono ?_
-  rintro q ⟨hpc, hctx, hgas, child, pending, cr, hstep, hent, hpc0, hctx0, hcrec, hccode, hreach⟩
-  refine ⟨hpc, hctx, hgas, child, pending, cr, hstep, hent, hpc0, hctx0, hcrec, hccode,
-    hreach.mono ?_⟩
-  rintro q' ⟨hpc', hctx', hgas', child', pending', cr', hstep', hlo, hhi, hk, hcal, hrcp, hcode',
-    hval, hst, hdl, hblk, hcdata, hworld, hent', hpc0', hctx0', hsh0'⟩
-  refine ⟨hpc', hctx', hgas', child', pending', cr', hstep', hent', hpc0', hctx0',
-    by rw [hctx0']; exact hrcp, by rw [hctx0']; exact hcode', ?_⟩
-  obtain ⟨pc, c, st⟩ := cr'
-  dsimp only at hpc0' hctx0' hsh0' ⊢
-  subst hpc0' hctx0'
-  have h1 : 28486 ≤ G - 4258 := by omega
-  have h2 : 28041 ≤ except64th (G - 4258) := by
-    unfold except64th
-    omega
-  have h3 : 24351 ≤ except64th (G - 4258) - 3690 := by omega
-  have hg' : 23971 ≤ child'.message.gas := by
-    refine Nat.le_trans ?_ hlo
-    unfold except64th at h3 ⊢
-    omega
-  refine (Lp.callback_opens_modify (W := W) ctx.caller t x (Lp.currency w t 0) (Lp.currency w t 1)
-    r hcode' (by rw [hblk]; exact hfork) hcdata hval (by rw [hdl]; omega) hrcp hcal hside hpart
-    hmgr hsh0' hg' (Nat.lt_of_le_of_lt hhi hG)).mono ?_
-  rintro q'' ⟨hpc'', hctx'', hglo, hghi, child'', pending'', cr'', hstep'', hlo'', hhi'', hk'',
-    hcal'', hrcp'', hcode'', hval'', hst'', hdl'', hblk'', hcd'', hw'', hent'', hpc0'', hctx0'',
-    hsh0'', _, _⟩
-  exact ⟨hpc'', hctx'', hglo, hghi, child'', pending'', cr'', hstep'',
-    Nat.le_trans (except64th_mono (Nat.sub_le_sub_right hlo 23971)) hlo'',
-    Nat.le_trans hhi'' hhi, hk'', hcal'', hrcp'', hcode'', hval'', hst''.trans hst,
-    hdl''.trans (by rw [hdl]; omega), hblk''.trans hblk, hcd'', hw'', hent'', hpc0'', hctx0'',
-    hsh0''⟩
-
+                  child''.message.gas 0 :=
+  Lp.withdrawalUntil_opens_modify w t x r (2 ^ 256 - 1) hcode hfork
+    (hcd.trans (Lp.withdrawal_eq_until _ _ _ _)) (Lp.live_maxDeadline ctx) (by decide) hstatic
+    hdepth hrec hlock hlocked hmgr hposm hside hpart hfresh hg hG
 
 /-- Execute the two outer frames of a deployed withdrawal around the actual
 callback. The callback continuation is given its concrete packet, context,

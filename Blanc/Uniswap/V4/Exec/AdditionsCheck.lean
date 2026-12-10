@@ -54,7 +54,8 @@ theorem ownCallsC_eq : ∀ l : List Item, ownCallsC l = ownCalls l
   | .step _ :: rest => by rw [ownCallsC, ownCalls, ownCallsC_eq rest]
   | .call made inside after :: rest => by
     rw [ownCallsC, ownCalls, ownCallsC_eq inside, ownCallsC_eq rest]
-    by_cases h : Lp.Ours made.message.context <;> simp [h, oursB_iff]
+    by_cases h : Lp.Ours made.message.context <;>
+      simp only [oursB_iff, h, ↓reduceIte, List.nil_append]
 
 /-- `ByPosmToManager`, decided. -/
 def byPosmToManagerB (sel : Nat) (made : Call) : Bool :=
@@ -67,7 +68,9 @@ def byPosmToManagerB (sel : Nat) (made : Call) : Bool :=
 theorem byPosmToManagerB_iff (sel : Nat) (made : Call) :
     byPosmToManagerB sel made = true ↔ ByPosmToManager sel made := by
   unfold byPosmToManagerB ByPosmToManager
-  cases h : made.caller <;> simp [runsPosmB_iff, and_assoc]
+  cases h : made.caller <;>
+    simp only [Bool.and_eq_true, runsPosmB_iff, decide_eq_true_eq, and_assoc, Option.some.injEq,
+      exists_eq_left', Bool.false_and, Bool.false_eq_true, reduceCtorEq, false_and, exists_const]
 
 /-- `liquidityCallsIn`, computably. -/
 def liquidityCallsC (run : Item) : List CallMade :=
@@ -129,7 +132,7 @@ def hookTakesNoShareB (key : PoolKey) (figure : Nat) : Bool :=
 theorem hookTakesNoShareB_iff (key : PoolKey) (figure : Nat) :
     hookTakesNoShareB key figure = true ↔ HookTakesNoShare key figure := by
   unfold hookTakesNoShareB HookTakesNoShare
-  split <;> simp
+  split <;> simp only [beq_false, Bool.not_eq_eq_eq_not, Bool.not_true]
 
 /-- Both sides. -/
 def bothSides (f : Side → Bool) : Bool := f .token0 && f .token1

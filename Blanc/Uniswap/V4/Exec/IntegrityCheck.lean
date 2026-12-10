@@ -41,7 +41,7 @@ def isOperatorB (w : World) (h a : Address) : Bool :=
 
 theorem isOperatorB_iff (w : World) (h a : Address) : isOperatorB w h a = true ↔ Lp.IsOperator w h a := by
   unfold isOperatorB Lp.IsOperator
-  simp
+  simp only [bne_iff_ne, ne_eq]
 
 /-- `Lp.ApprovedOrOwner`, decided. -/
 def approvedOrOwnerB (w : World) (a : Address) (t : U256) : Bool :=
@@ -51,14 +51,15 @@ def approvedOrOwnerB (w : World) (a : Address) (t : U256) : Bool :=
 theorem approvedOrOwnerB_iff (w : World) (a : Address) (t : U256) :
     approvedOrOwnerB w a t = true ↔ Lp.ApprovedOrOwner w a t := by
   unfold approvedOrOwnerB Lp.ApprovedOrOwner
-  simp [isOperatorB_iff, and_assoc, or_assoc]
+  simp only [ne_eq, decide_not, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true,
+    decide_eq_false_iff_not, Bool.or_eq_true, decide_eq_true_eq, isOperatorB_iff, or_assoc, and_assoc]
 
 /-! ### The same position -/
 
 theorem bothSides_iff (f : Side → Bool) : bothSides f = true ↔ ∀ side, f side = true := by
   refine ⟨of_bothSides, fun h => ?_⟩
   unfold bothSides
-  simp [h]
+  simp only [h, Bool.and_self]
 
 /-- `SamePosition`, decided. -/
 def samePositionB (t : U256) (before after : World) : Bool :=
@@ -247,7 +248,7 @@ theorem not_nestedClause_of_check {read : World} {t : U256} {items : List Item}
   simp only [List.mem_flatMap] at hv
   obtain ⟨item, hitem, hv⟩ := hv
   match item with
-  | .step _ => simp at hv
+  | .step _ => simp only [List.not_mem_nil] at hv
   | .call made inside after =>
     simp only at hv
     split at hv
@@ -256,7 +257,7 @@ theorem not_nestedClause_of_check {read : World} {t : U256} {items : List Item}
       simp only [List.mem_flatMap] at hv
       obtain ⟨nitem, hn, hv⟩ := hv
       match nitem with
-      | .step _ => simp at hv
+      | .step _ => simp only [List.not_mem_nil] at hv
       | .call n ninside nafter =>
         simp only [List.mem_map, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true'] at hv
         obtain ⟨a, ⟨_, hs, hr⟩, _⟩ := hv
@@ -265,7 +266,7 @@ theorem not_nestedClause_of_check {read : World} {t : U256} {items : List Item}
           ((approvedOrOwnerB_iff _ _ _).mp hs)
         rw [← approvedOrOwnerB_iff, hr] at this
         cases this
-    · simp at hv
+    · simp only [List.not_mem_nil] at hv
 
 theorem not_keptByNested_of_check {read : World} {t : U256} {items : List Item}
     (h : nestedViolationB read t items ≠ []) : ¬ KeptByNested read t items :=
