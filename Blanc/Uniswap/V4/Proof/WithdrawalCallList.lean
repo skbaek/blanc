@@ -24,15 +24,23 @@ def Lp.WithdrawalCallbackCalls (W : World) (a : Address) (t : U256) (x : Nat)
       takePairObservedCalls .leaf C (cw C 0x224) (cw C 0x244) (takePairRecipient C after (cw C 0x264))
         (delta.arithmeticShiftRight 128) (U256.signextend 0xf delta) after middle)
 
-/-- The request makes one unlock call. The manager makes one callback, and that callback
-has the exact calls of the unsubscribed removal and TAKE_PAIR. -/
+/-- The request makes one successful unlock call. The manager makes one successful callback
+and the callback's own calls satisfy `Qc` on its recorded run. -/
+def Lp.WithdrawalEnvelopeCalls (ctx : CallContext) (Qc : List CallView.Item → Prop)
+    (items : List CallView.Item) : Prop :=
+  CallView.CallsAre items [fun unlock inside =>
+    unlock.caller = some ctx ∧ unlock.ranCode = true ∧ CallView.succeeded unlock.result = true ∧
+    CallView.CallsAre (CallView.calls inside) [fun callback nested =>
+      callback.ranCode = true ∧ CallView.succeeded callback.result = true ∧
+      (∃ cr raw, ∃ run : Frame.Run cr (.exit raw),
+        cr.context = callback.message.context ∧ nested = CallView.tried run) ∧
+      Qc (CallView.calls nested)]]
+
+/-- The successful request's callback has the exact calls of the unsubscribed removal and
+TAKE_PAIR. -/
 def Lp.WithdrawalCalls (W : World) (ctx : CallContext) (t : U256) (x : Nat)
     (recipient : Address) (items : List CallView.Item) : Prop :=
-  CallView.CallsAre items [fun unlock inside =>
-    unlock.caller = some ctx ∧ unlock.ranCode = true ∧
-    CallView.CallsAre (CallView.calls inside) [fun callback nested =>
-      callback.ranCode = true ∧
-      Lp.WithdrawalCallbackCalls W ctx.caller t x recipient (CallView.calls nested)]]
+  Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalCallbackCalls W ctx.caller t x recipient) items
 
 /-- Identify the removal item in the callback's list with the settled, call-free run. -/
 theorem Lp.WithdrawalCallbackCalls.of_settled {W : World} {a : Address} {t : U256}

@@ -1095,6 +1095,9 @@ theorem unlock_successfulCallKeeps {f : Frame} {a : Address}
       enter f = .run running ∧
       RunKeeps running (.ok (.finished emptyReply out)) (Blanc.Chain.CallView.CallsAre · [fun made inside =>
         made.caller = some f.message.context ∧ made.ranCode = true ∧
+        Blanc.Chain.CallView.succeeded made.result = true ∧
+        (∃ cr raw, ∃ run : Frame.Run cr (.exit raw),
+          cr.context = made.message.context ∧ inside = Blanc.Chain.CallView.tried run) ∧
         Qc (Blanc.Chain.CallView.calls inside)]) ∧
       out.world = tstoreWorld world f.message.context.recipient unlockKey 0 ∧
       settle f (.finished emptyReply out) = .ok (.success emptyReply out.machine.gasLeft meter
@@ -1141,7 +1144,12 @@ theorem unlock_successfulCallKeeps {f : Frame} {a : Address}
   refine ⟨_, out, touched.machine.stateGas, world, touched.substate, touched.trail, entered,
     RunKeeps.prefix preCall (tail.mono fun L hL =>
       Blanc.Chain.CallView.CallsAre.mono (.cons (fun made inside ⟨hm, hi⟩ => by
-        subst hm hi; exact ⟨rfl, rfl, hrun⟩) .nil) hL), returnedWorld, ?_⟩
+        subst hm hi
+        exact ⟨rfl, rfl, by
+          change Blanc.Chain.CallView.succeeded (settle child raw) = true
+          rw [settled]
+          rfl, ⟨running, .ok raw, run, Frame.enter_run_context childEntered, rfl⟩, hrun⟩)
+        .nil) hL), returnedWorld, ?_⟩
   rw [MessageExecution.settle_ok_call f emptyReply out kind]
   change Except.ok (Frame.Result.success emptyReply out.machine.gasLeft touched.machine.stateGas
       out.world touched.substate touched.trail) = _

@@ -5819,6 +5819,10 @@ every shared module with its own summary and the branches that cite it.
 - When a frame's trace lists exactly one direct call, `CallView.callItem_of_site` identifies its
   caller, message and child execution at any spawn site a prefix reaches.
   `CallView.callItem_at_site` also locates the item immediately after that instruction in the trace.
+  `CallView.mem_calls_of_at` puts that item in the frame's own call list.
+  `CallView.CallsAre.single_at` identifies the item and its predicate in a one-row list.
+  `CallView.CallsAre.row_of_mem` recovers a matching predicate in a longer list.
+  `calldataSelector_append_four` reads the selector from a known four-byte prefix.
   [CallKeepSite.lean](../Blanc/Lift/CallKeepSite.lean)
 - To compose original continuing prefixes and actual settled child runs, use
   [`Blanc/ConcreteRunSegments.lean`](../Blanc/ConcreteRunSegments.lean)'s

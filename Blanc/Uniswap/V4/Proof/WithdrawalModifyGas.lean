@@ -408,10 +408,7 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeeps {ctx : CallContext}
       ∃ out, RunKeeps ⟨0, child.message.context, state⟩
         (.ok (.finished PositionManager.GasCallback.modifyLiquiditiesUnlockReply out)) Qc ∧
         (out.world.transientStorage.getD manager .empty).get PoolManager.countSlotU256 = 0) :
-    ∃ out, RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out)) (CallView.CallsAre · [fun unlock inside =>
-        unlock.caller = some ctx ∧ unlock.ranCode = true ∧
-        CallView.CallsAre (CallView.calls inside) [fun callback inside' =>
-          callback.ranCode = true ∧ Qc (CallView.calls inside')]]) ∧
+    ∃ out, RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out)) (Lp.WithdrawalEnvelopeCalls ctx Qc) ∧
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧ Locked out.world := by
   let c0 := Lp.currency w t 0
   let c1 := Lp.currency w t 1
@@ -423,7 +420,10 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeeps {ctx : CallContext}
   obtain ⟨acc, unlockOut, out, _, run, lockedOut, ready, paid, cleared⟩ :=
     PositionManager.GasCallback.modifyLiquidities_successfulRunKeeps (unlockPost := fun out => Locked out.world)
       (Qu := fun L => CallView.CallsAre L [fun callback inside =>
-        callback.ranCode = true ∧ Qc (CallView.calls inside)])
+        callback.ranCode = true ∧ CallView.succeeded callback.result = true ∧
+        (∃ cr raw, ∃ run : Frame.Run cr (.exit raw),
+          cr.context = callback.message.context ∧ inside = CallView.tried run) ∧
+        Qc (CallView.calls inside)])
       request (Lp.lockClear_of_noRequest hrec hlock) managerOrdinary (by omega) hfresh (by omega) hG
       (by
         intro atCall access preCall child spawn saved floor width
