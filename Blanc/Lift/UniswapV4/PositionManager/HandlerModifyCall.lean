@@ -1,0 +1,653 @@
+import Blanc.Lift.UniswapV4.PositionManager.HandlerBurnNotify
+
+/-! # The shared `_modifyLiquidity` helper of the increase and decrease handlers
+
+Row B2f of goal `blanc-uniswap-line-v1`, family (C). The handlers `increaseLiquidity`,
+`decreaseLiquidity` and `increaseLiquidityFromDeltas` share the helper at `0x56fc` (entry 295,
+`_modifyLiquidity(info, poolKey, liquidityChange, tokenId, hookData)`): it allocates the four
+parameter words `P` (`0x2409`), writes the tick bounds, the liquidity change and the salt (the
+token id) there, writes the selector `0x5a6bcfda` at the free pointer `Q₀ = P + 0x80`, encodes the
+call with the burn's encoder (`0x43f9`, entry 310), and calls the manager at `0x5762`. Then it
+decodes the two returned deltas and, with a subscriber (`0x57a1`, the info word's low byte), calls
+the subscriber's `notifyModifyLiquidity` (`0x5a00`, selector `0xd8865c27`, the `CALL` at `0x3361`
+through `0x334b`), reverting on a failed call.
+
+`modify295` walks the helper from its entry to its return for any obligations: it stores nothing;
+its call to the manager carries the selector of `modifyLiquidity` and the token as word 8 (by the
+burn's `Packet`/`Packet2` write chain), from the check's node with only static calls between; its
+other call sends data whose first byte is `0xd8`. Its inputs are a valid free-memory pointer at its
+entry and the hook data's length bound. `toInt294` and `neg150` pass the liquidity's range check
+and negation, `validate296` the increase's maximum check (keeping memory).
+-/
+
+namespace Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall
+
+open Jaune Blanc.Lift Blanc.Chain
+open ApprovalWalk SubscribeWalk HandlerKit HandlerFmp HandlerBurn HandlerBurnCall HandlerBurnNotify
+
+section
+
+variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
+  {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory} {W : World}
+
+/-- The `int256` cast check at `0x507e`, from the check's node: it keeps memory. -/
+theorem toInt294 {a ret : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_507e_c294 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = a :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid (v : U256), ek = some mid → mid.start.context = ctx → mid.start.state.stack = v :: rest →
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → SAhead F g S C mid none) :
+    SAhead F g S C nd ek := by
+  dsimp only [t_507e_c294] at hs
+  step_spine_all
+  refine cpsPre_branch (R := SAhead F g S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_5087_c294] at hs
+  refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  exact k mid _ same hc hst hm hw
+
+/-- The negation at `0x3e06`, from the check's node: it keeps memory. -/
+theorem neg150 {a ret : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_3e06_c150 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = a :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid (v : U256), ek = some mid → mid.start.context = ctx → mid.start.state.stack = v :: rest →
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → SAhead F g S C mid none) :
+    SAhead F g S C nd ek := by
+  dsimp only [t_3e06_c150] at hs
+  step_spine_all
+  refine cpsPre_branch (R := SAhead F g S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_2bd1_c150] at hs
+    step_spine_all
+    refine cpsPre_jump (show cert.prog[220]? = some t_2b92_c220 from rfl) hs hc hst hm hw ?_
+    intro nx hs hc hst hm hw
+    dsimp only [t_2b92_c220] at hs
+    step_spine_all
+    exact SAhead.drop (Ahead.last hs)
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3e2e_c150] at hs
+  step_spine_all
+  refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  exact k mid _ same hc hst hm hw
+
+end
+
+/-! ### The subscriber's notification (`0x5a00`) and the helper's end (`0x57a1`) -/
+
+section
+
+variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
+  {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World}
+
+/-- **The notification at `0x5a00`**, with calls allowed since the check's node: it reads the
+token's subscriber word (no store) and calls it with data whose first byte is `0xd8`
+(`notifyModifyLiquidity`), reverting on a failed call; it returns with a valid free-memory
+pointer. -/
+theorem notify149 (rules : F.start.context.block.rules.stateGas = none)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    {tok b c ret : U256} {rest : List U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_5a00_c149 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = tok :: b :: c :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      EAhead F g S C mid none) :
+    EAhead F g S C nd ek := by
+  dsimp only [t_5a00_c149] at hs
+  step_spine_all
+  simp only [List.set] at hst
+  simp only [show (Bytes.toU256 []).toNat = 0 from rfl, show (Bytes.toU256 [32]).toNat = 32 from rfl,
+    show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
+  have f1 := fmp.scratch tok (Bytes.toU256 [7])
+  generalize (M.write 0 tok.toBytes).write 32 (Bytes.toU256 [7]).toBytes = M1 at hm f1 hst
+  obtain ⟨lo, hi⟩ := f1
+  generalize M1.wordAt 0x40 = Q at hst hm lo hi
+  have e : ∀ c : U256, c.toNat < 2 ^ 128 → (Q + c).toNat = Q.toNat + c.toNat :=
+    fun c hc' => toNat_add_lt128 (by omega) hc'
+  obtain ⟨M2, hm, sel, len⟩ : ∃ M2, nx.start.state.memory.ByteEq M2 ∧
+      M2.byteAt (Q.toNat + 32) = 0xd8 ∧ M2.wordAt Q.toNat = Bytes.toU256 [100] := by
+    refine ⟨_, hm, ?_, Memory.wordAt_write_self _ _ _⟩
+    rw [Memory.byteAt_write_of_ge (by simp only [U256.length_toBytes]; omega)]
+    repeat rw [Memory.byteAt_write_of_lt (by rw [e _ (by decide)]; simp only [c36, c68, c100]; omega)]
+    rw [Memory.byteAt_write_in (by rw [e _ (by decide), c32]) (by rw [e _ (by decide), c32, U256.length_toBytes]; omega),
+      e _ (by decide), c32, Nat.sub_self]
+    decide
+  clear * - rules hNotify hs hc hst hm hw k lo hi sel len
+  refine EAhead.enterCall (show cert.prog[118]? = some t_06ae_c118 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine allocE hs hc hst hm hw ?_
+  intro mid n same hc hst hm hw above bound
+  have hs := cont mid same
+  obtain ⟨M3, hm, sel, len, f2⟩ : ∃ M3, mid.start.state.memory.ByteEq M3 ∧
+      M3.byteAt (Q.toNat + 32) = 0xd8 ∧ M3.wordAt Q.toNat = Bytes.toU256 [100] ∧ FmpOk M3 := by
+    refine ⟨_, hm, ?_, ?_, FmpOk.set (by omega) bound⟩
+    · rw [Memory.byteAt_write_of_ge (by simp only [U256.length_toBytes]; omega), sel]
+    · rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by simp only [U256.length_toBytes]; omega)), len]
+  clear * - rules hNotify hs hc hst hm hw k lo hi sel len f2
+  show EAhead F g S C mid ek
+  dsimp only [t_5a64_c149] at hs
+  step_spine_all
+  refine EAhead.enterCall (show cert.prog[170]? = some t_334b_c170 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  dsimp only [t_334b_c170] at hs
+  step_spine_all
+  apply cpsPre_extcodesize hs hc hst hm hw
+  intro nx _ hs hc hst hm hw
+  show EAhead F g S C nx ek'
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    exact EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel))
+  intro nx _ hs hc hst hm hw
+  clear * - rules hNotify hs hc hst hm hw k cont lo hi sel len f2
+  dsimp only [t_3353_c170] at hs
+  step_spine_all
+  simp only [List.set] at hst
+  rw [len] at hst
+  apply cpsPre_gas hs hc hst hm hw
+  intro nx _ hs hc hst hm hw
+  show EAhead F g S C nx ek'
+  refine EAhead.call (rules ▸ rfl) hs hc hst hm ?_ ?_
+  · intro s sp data
+    apply hNotify nx s sp
+    rw [data, Memory.read_headD, ite_eq_right_of_eq_false _ _ (eq_false (by decide)),
+      toNat_add_lt128 (by omega) (by decide), c32, sel]
+  intro nx flag bytes hs hc hst blen hm
+  have f3 : FmpOk (M3.write (Bytes.toU256 []).toNat bytes) := by
+    rw [show (Bytes.toU256 []).toNat = 0 from rfl] at blen ⊢
+    rw [FmpOk, Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by omega))]
+    exact f2
+  obtain ⟨M4, hm, f3⟩ : ∃ M4, nx.start.state.memory.ByteEq M4 ∧ FmpOk M4 := ⟨_, hm, f3⟩
+  have hw : nx.start.state.world = nx.start.state.world := rfl
+  clear * - hs hc hst hm hw k cont f3
+  show EAhead F g S C nx ek'
+  step_spine_all
+  refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := cont mid same
+  show EAhead F g S C mid ek
+  dsimp only [t_5a6a_c149] at hs
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_5a70_c149] at hs
+    step_spine_all
+    refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm _
+    exact k mid _ same hc hst hm f3
+  · intro nx _ hs _ _ _ _
+    exact EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel))
+
+/-- **The helper's end at `0x57a1`**, with calls allowed since the check's node: with a subscriber
+(the info word's low byte) it notifies it (`notify149`); then it returns its two words. -/
+theorem tail70 (rules : F.start.context.block.rules.stateGas = none)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    {a0 a1 a2 a3 a4 a5 info : U256} {rest : List U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_57a1_c70 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: info :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (v1 v2 : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = v1 :: v2 :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      EAhead F g S C mid none) :
+    EAhead F g S C nd ek := by
+  dsimp only [t_57a1_c70] at hs
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_57ad_c70] at hs
+    step_spine_all
+    refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm _
+    exact k mid _ _ M same hc hst hm fmp
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_57b1_c70] at hs
+  step_spine_all
+  refine EAhead.enterCall (show cert.prog[149]? = some t_5a00_c149 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine notify149 rules hNotify fmp hs hc hst hm hw ?_
+  intro mid M' same hc hst hm f
+  have hs := cont mid same
+  have hw : mid.start.state.world = mid.start.state.world := rfl
+  show EAhead F g S C mid ek
+  dsimp only [t_02b5_c70] at hs
+  step_spine_all
+  refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+  intro mid same hc hst hm _
+  exact k mid _ _ _ same hc hst hm f
+
+end
+
+/-! ### The helper -/
+
+section
+
+variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
+  {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World}
+
+/-- **`_modifyLiquidity` at `0x56fc`, from its entry to its return.** Its call to the manager
+(`0x5762`) carries the selector of `modifyLiquidity` and the token `tok` as word 8, from the check's
+node with only static calls between (`hCall`); its other call sends data whose first byte is `0xd8`
+(`hNotify`); it stores nothing. It returns two words with a valid free-memory pointer, after the
+check's node. Its inputs are a valid free-memory pointer at its entry (`fmp`) and the hook data's
+length bound (`len`). -/
+theorem modify295 (rules : F.start.context.block.rules.stateGas = none)
+    {info pk neg tok hoff hlen ret : U256} {rest : List U256}
+    (hCall : ∀ x s, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
+      nodeSpawn x = some s → calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 8 = tok.toNat → C x s)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    (len : hlen.toNat < 2 ^ 64) (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_56fc_c295 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = info :: pk :: neg :: tok :: hoff :: hlen :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (v1 v2 : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = v1 :: v2 :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      EAhead F g S C mid none) :
+    SAhead F g S C nd ek := by
+  obtain ⟨lo, hi⟩ := fmp
+  generalize hP : M.wordAt 0x40 = P at lo hi
+  dsimp only [t_56fc_c295] at hs
+  step_spine_all
+  refine SAhead.enterCall (show cert.prog[309]? = some t_2409_c309 from rfl) hs hc hst hm hw ?_
+  intro nx ek' _ _ hs hc hst hm hw cont
+  dsimp only [t_2409_c309] at hs
+  step_spine_all
+  rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl, hP] at hst
+  refine SAhead.enterCall (show cert.prog[118]? = some t_06ae_c118 from rfl) hs hc hst hm hw ?_
+  intro nx ek'' _ _ hs hc hst hm hw cont'
+  refine allocS hs hc hst hm hw ?_
+  intro mid Q0 same hc hst hm hw above bound eq
+  have hQ := alloc_four_words above eq
+  have hs := cont' mid same
+  clear cont' same eq above
+  show SAhead F g S C mid ek'
+  dsimp only [t_02b5_c309] at hs
+  step_spine_all
+  refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := cont mid same
+  obtain ⟨M1, hm, e40⟩ : ∃ M1, mid.start.state.memory.ByteEq M1 ∧ M1.wordAt 0x40 = Q0 :=
+    ⟨_, hm, Memory.wordAt_write_self _ _ _⟩
+  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound e40
+  show SAhead F g S C mid ek
+  dsimp only [t_570d_c295] at hs
+  step_spine_all
+  simp only [List.set] at hst
+  rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
+  fmp_simp at hst
+  fmp_simp at hm
+  rw [e40] at hst hm
+  have h96 : (P + Bytes.toU256 [96]).toNat = P.toNat + 96 := (fmp_add_ge lo hi (by decide)).2
+  obtain ⟨M4, hm, pk⟩ : ∃ M4, nx.start.state.memory.ByteEq M4 ∧ Packet M4 Q0 P tok := by
+    refine ⟨_, hm, selWord_read _ _, ?_, ?_⟩
+    · rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h96, Memory.wordAt_write_self]
+    · rw [wordAt40_write_base _ (by omega)]
+      fmp_simp
+      exact e40
+  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk
+  have h4 : (Q0 + Bytes.toU256 [4]).toNat = Q0.toNat + 4 := toNat_add_small (by
+    rw [show (Bytes.toU256 [4]).toNat = 4 from rfl]; omega)
+  generalize Q0 + Bytes.toU256 [4] = Q at hst h4
+  refine SAhead.enterCall (show cert.prog[310]? = some t_43f9_c310 from rfl) hs hc hst hm hw ?_
+  intro nx ek' _ _ hs hc hst hm hw cont
+  dsimp only [t_43f9_c310] at hs
+  step_spine_all
+  obtain ⟨M5, hm, pk⟩ : ∃ M5, nx.start.state.memory.ByteEq M5 ∧ Packet M5 Q0 P tok := ⟨_, hm, by
+    repeat (first | refine Packet.write ?_ hQ lo ?_ | exact pk)
+    all_goals first | omega | (rw [toNat_add_lt128 (by omega) (by decide)]; omega)⟩
+  simp only [List.set] at hst
+  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk h4 cont
+  refine SAhead.enterCall (show cert.prog[318]? = some t_444a_c318 from rfl) hs hc hst hm hw ?_
+  intro nx ek'' _ _ hs hc hst hm hw cont'
+  dsimp only [t_444a_c318] at hs
+  iterate 26 step_spine
+  obtain ⟨M6, hm, pk⟩ : ∃ M6, nx.start.state.memory.ByteEq M6 ∧ Packet M6 Q0 P tok := ⟨_, hm, by
+    repeat (first | refine Packet.write ?_ hQ lo ?_ | exact pk)
+    all_goals first | omega | (rw [toNat_add_lt128 (by omega) (by decide)]; omega)⟩
+  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk h4 cont cont'
+  step_spine_all
+  have salt : ∀ bs, (M6.write (Q + Bytes.toU256 [224]).toNat bs).wordAt (P + Bytes.toU256 [96]).toNat = tok := by
+    intro bs
+    rw [toNat_add_lt128 (x := P) (by omega) (by decide)]
+    exact (pk.write (j := (Q + Bytes.toU256 [224]).toNat) (bs := bs) hQ lo
+      (by rw [toNat_add_lt128 (by omega) (by decide)]; omega)).2.1
+  rw [salt] at hm
+  obtain ⟨M7, hm, pk⟩ : ∃ M7, nx.start.state.memory.ByteEq M7 ∧ Packet2 M7 Q0 tok := ⟨_, hm, by
+    refine Packet2.write (Packet.copy (pk.write hQ lo ?_) lo hQ ?_) (by omega) ?_
+    all_goals first | omega | idx_arith⟩
+  simp only [List.set] at hst
+  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk h4 cont cont'
+  refine cpsPre_jump (show cert.prog[166]? = some t_23c0_c166 from rfl) hs hc hst hm hw ?_
+  intro nx hs hc hst hm hw
+  dsimp only [t_23c0_c166] at hs
+  step_spine_all
+  simp only [List.set] at hst
+  have hH : (Q + Bytes.toU256 [1, 64]).toNat = Q0.toNat + 0x144 := by
+    rw [toNat_add_lt128 (by omega) (by decide), c1_64]
+    omega
+  generalize Q + Bytes.toU256 [1, 64] = H at hst hm hH
+  obtain ⟨M8, hm, pk⟩ : ∃ M8, nx.start.state.memory.ByteEq M8 ∧ Packet2 M8 Q0 tok :=
+    ⟨_, hm, pk.write (by omega) (by omega)⟩
+  have hH32 : (H + Bytes.toU256 [32]).toNat = Q0.toNat + 0x164 := by
+    rw [toNat_add_lt128 (by omega) (by decide), c32]
+    omega
+  refine cpsPre_calldatacopy (R := SAhead F g S C) hs hc hst hm hw ?_
+  intro nx hs hc hst hm hw
+  obtain ⟨M9, hm, pk⟩ : ∃ M9, nx.start.state.memory.ByteEq M9 ∧ Packet2 M9 Q0 tok :=
+    ⟨_, hm, pk.write (by omega) (by omega)⟩
+  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk h4 cont cont' hH hH32
+  step_spine_all
+  have hHx : (H + hlen).toNat = H.toNat + hlen.toNat := toNat_add_lt128 (by omega) (by omega)
+  obtain ⟨M10, hm, pk⟩ : ∃ M10, nx.start.state.memory.ByteEq M10 ∧ Packet2 M10 Q0 tok :=
+    ⟨_, hm, pk.write (by omega) (by rw [toNat_add_lt128 (by omega) (by decide), hHx, c32]; omega)⟩
+  have hE : Q0.toNat + 0x124 ≤ ((hlen + Bytes.toU256 [31]).and (Bytes.toU256 [255, 255, 255, 255, 255, 255,
+      255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 255, 224]) + H + Bytes.toU256 [32]).toNat ∧
+      ((hlen + Bytes.toU256 [31]).and (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+      224]) + H + Bytes.toU256 [32]).toNat < 2 ^ 128 := by
+    have h31 : (hlen + Bytes.toU256 [31]).toNat = hlen.toNat + 31 := by
+      rw [toNat_add_lt128 (by omega) (by decide), c31]
+    have hr := and_toNat_le (hlen + Bytes.toU256 [31]) (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 255, 224])
+    rw [h31] at hr
+    generalize ((hlen + Bytes.toU256 [31]).and _) = r at hr ⊢
+    have h2 : (r + H).toNat = r.toNat + H.toNat := toNat_add_lt128 (by omega) (by omega)
+    rw [toNat_add_lt128 (by omega) (by decide), h2, c32]
+    omega
+  generalize ((hlen + Bytes.toU256 [31]).and _) + H + Bytes.toU256 [32] = E at hst hE
+  simp only [List.set] at hst
+  clear * - rules hCall hNotify hs hc hst hm hw k lo hi hQ bound pk cont cont' hE
+  refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := cont' mid same
+  clear cont' same
+  show SAhead F g S C mid ek'
+  dsimp only [t_0339_c2] at hs
+  step_spine_all
+  refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := cont mid same
+  clear cont same
+  show SAhead F g S C mid ek
+  dsimp only [t_5762_c295] at hs
+  step_spine_all
+  clear * - rules hCall hNotify hs hc hst hm hw k lo hi hQ bound pk hE
+  apply cpsPre_gas hs hc hst hm hw
+  intro nx _ hs hc hst hm hw
+  show SAhead F g S C nx ek
+  refine SAhead.callE (rules ▸ rfl) hs hc hst hm ?_ ?_
+  · intro loc pre s sp data
+    have size : 0x124 ≤ (E - Q0).toNat := by rw [PoolManager.toNat_sub_of_le (by omega)]; omega
+    obtain ⟨sel, word⟩ := pk.calldata size
+    rw [← data] at sel word
+    exact hCall nx s loc pre sp sel word
+  intro nx flag bytes hs hc hst _ hm
+  have hw : nx.start.state.world = nx.start.state.world := rfl
+  have f1 : FmpOk (M10.write Q0.toNat bytes) := by
+    rw [FmpOk, Memory.wordAt_fmp_write _ _ (by omega), pk.2.2]
+    exact ⟨by omega, bound⟩
+  obtain ⟨M11, hm, f1⟩ : ∃ M11, nx.start.state.memory.ByteEq M11 ∧ FmpOk M11 := ⟨_, hm, f1⟩
+  have q80 : 0x80 ≤ Q0.toNat := by omega
+  clear * - rules hNotify hs hc hst hm hw k f1 q80
+  show EAhead F g S C nx ek
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_13c9_c295] at hs
+    step_spine_all
+    refine cpsPre_jump (show cert.prog[313]? = some t_23fe_c313 from rfl) hs hc hst hm hw ?_
+    intro nx hs _ _ _ _
+    exact EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel))
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_5799_c295] at hs
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    simp only [List.set] at hst
+    exact tail70 rules hNotify f1 hs hc hst hm hw k
+  intro nx _ hs hc hst hm hw
+  simp only [List.set] at hst
+  dsimp only [t_57ba_c295] at hs
+  step_spine_all
+  apply cpsPre_returndatasize hs hc hst hm hw
+  intro nx _ hs hc hst hm hw
+  show EAhead F g S C nx ek
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    clear * - rules hNotify hs hc hst hm hw k f1 q80
+    simp only [List.set] at hst
+    dsimp only [t_57cd_c295] at hs
+    step_spine_all
+    refine EAhead.enterCall (show cert.prog[118]? = some t_06ae_c118 from rfl) hs hc hst hm hw ?_
+    intro nx ek' hs hc hst hm hw cont
+    refine allocE hs hc hst hm hw ?_
+    intro mid n same hc hst hm hw above bound
+    have hs := cont mid same
+    obtain ⟨M12, hm, f2⟩ : ∃ M12, mid.start.state.memory.ByteEq M12 ∧ FmpOk M12 :=
+      ⟨_, hm, FmpOk.set (by omega) bound⟩
+    clear * - rules hNotify hs hc hst hm hw k f2
+    show EAhead F g S C mid ek
+    dsimp only [t_4393_c295] at hs
+    step_spine_all
+    refine EAhead.enterCall (show cert.prog[311]? = some t_43e3_c311 from rfl) hs hc hst hm hw ?_
+    intro nx ek' hs hc hst hm hw cont
+    refine decode311 hs hc hst hm hw ?_
+    intro mid v1 v2 same hc hst hm hw
+    have hs := cont mid same
+    show EAhead F g S C mid ek
+    dsimp only [t_57d6_c295] at hs
+    step_spine_all
+    refine cpsPre_jump (show cert.prog[70]? = some t_57a1_c70 from rfl) hs hc hst hm hw ?_
+    intro nx hs hc hst hm hw
+    simp only [List.set] at hst
+    exact tail70 rules hNotify f2 hs hc hst hm hw k
+  intro nx _ hs hc hst hm hw
+  clear * - rules hNotify hs hc hst hm hw k f1 q80
+  simp only [List.set] at hst
+  dsimp only [t_43a7_c295] at hs
+  step_spine_all
+  apply cpsPre_returndatasize hs hc hst hm hw
+  intro nx _ hs hc hst hm hw
+  show EAhead F g S C nx ek
+  step_spine_all
+  refine EAhead.enterCall (show cert.prog[312]? = some t_4389_c312 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  dsimp only [t_4389_c312] at hs
+  step_spine_all
+  refine EAhead.enterCall (show cert.prog[118]? = some t_06ae_c118 from rfl) hs hc hst hm hw ?_
+  intro nx ek'' hs hc hst hm hw cont'
+  refine allocE hs hc hst hm hw ?_
+  intro mid n same hc hst hm hw above bound
+  have hs := cont' mid same
+  obtain ⟨M12, hm, f2⟩ : ∃ M12, mid.start.state.memory.ByteEq M12 ∧ FmpOk M12 :=
+    ⟨_, hm, FmpOk.set (by omega) bound⟩
+  clear * - rules hNotify hs hc hst hm hw k f2 cont
+  show EAhead F g S C mid ek'
+  dsimp only [t_4393_c312] at hs
+  step_spine_all
+  refine cpsPre_jump (show cert.prog[311]? = some t_43e3_c311 from rfl) hs hc hst hm hw ?_
+  intro nx hs hc hst hm hw
+  refine decode311 hs hc hst hm hw ?_
+  intro mid v1 v2 same hc hst hm hw
+  have hs := cont mid same
+  show EAhead F g S C mid ek
+  dsimp only [t_57d6_c295] at hs
+  step_spine_all
+  refine cpsPre_jump (show cert.prog[70]? = some t_57a1_c70 from rfl) hs hc hst hm hw ?_
+  intro nx hs hc hst hm hw
+  simp only [List.set] at hst
+  exact tail70 rules hNotify f2 hs hc hst hm hw k
+
+end
+
+/-! ### The increase's maximum check (`0x57de`), after the call: memory kept -/
+
+section
+
+variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
+  {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory} {W : World}
+
+/-- The negation at `0x3e06`, with calls allowed since the check's node: it keeps memory. -/
+theorem neg150E {a ret : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_3e06_c150 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = a :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid (v : U256), ek = some mid → mid.start.context = ctx → mid.start.state.stack = v :: rest →
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → EAhead F g S C mid none) :
+    EAhead F g S C nd ek := by
+  dsimp only [t_3e06_c150] at hs
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_2bd1_c150] at hs
+    step_spine_all
+    refine cpsPre_jump (show cert.prog[220]? = some t_2b92_c220 from rfl) hs hc hst hm hw ?_
+    intro nx hs hc hst hm hw
+    dsimp only [t_2b92_c220] at hs
+    step_spine_all
+    exact EAhead.drop (Ahead.last hs)
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3e2e_c150] at hs
+  step_spine_all
+  refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  exact k mid _ same hc hst hm hw
+
+/-- The tail at `0x5803` (entry 72): it returns, or reverts. -/
+theorem path72 {c0 x y ret : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_5803_c72 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = c0 :: x :: y :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → EAhead F g S C mid none) :
+    EAhead F g S C nd ek := by
+  dsimp only [t_5803_c72] at hs
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_5808_c72] at hs
+    step_spine_all
+    refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm hw
+    exact k mid same hc hst hm hw
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_580b_c72] at hs
+    step_spine_all
+    refine EAhead.enterCall (show cert.prog[150]? = some t_3e06_c150 from rfl) hs hc hst hm hw ?_
+    intro nx ek' hs hc hst hm hw cont
+    refine neg150E hs hc hst hm hw ?_
+    intro mid v same hc hst hm hw
+    have hs := cont mid same
+    show EAhead F g S C mid ek
+    dsimp only [t_4222_c72] at hs
+    step_spine_all
+    refine EAhead.enterCall (show cert.prog[152]? = some t_581b_c152 from rfl) hs hc hst hm hw ?_
+    intro nx ek' hs hc hst hm hw cont
+    dsimp only [t_581b_c152] at hs
+    step_spine_all
+    refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm hw
+    have hs := cont mid same
+    show EAhead F g S C mid ek
+    dsimp only [t_1028_c72] at hs
+    step_spine_all
+    exact EAhead.drop (Ahead.last hs)
+
+/-- The middle at `0x57f4` (entry 71): it goes on to `0x5803`, or reverts. -/
+theorem path71 {c0 a1 a2 a3 a4 ret : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_57f4_c71 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = c0 :: a1 :: a2 :: a3 :: a4 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → EAhead F g S C mid none) :
+    EAhead F g S C nd ek := by
+  dsimp only [t_57f4_c71] at hs
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_57f9_c71] at hs
+    step_spine_all
+    refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+    · intro nx _ hs hc hst hm hw
+      exact path72 hs hc hst hm hw k
+    · intro nx _ hs hc hst hm hw
+      dsimp only [t_585e_c71] at hs
+      step_spine_all
+      refine EAhead.enterCall (show cert.prog[150]? = some t_3e06_c150 from rfl) hs hc hst hm hw ?_
+      intro nx ek' hs hc hst hm hw cont
+      refine neg150E hs hc hst hm hw ?_
+      intro mid v same hc hst hm hw
+      have hs := cont mid same
+      show EAhead F g S C mid ek
+      dsimp only [t_587a_c71] at hs
+      step_spine_all
+      refine cpsPre_jump (show cert.prog[72]? = some t_5803_c72 from rfl) hs hc hst hm hw ?_
+      intro nx hs hc hst hm hw
+      exact path72 hs hc hst hm hw k
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_5895_c71] at hs
+    step_spine_all
+    refine EAhead.enterCall (show cert.prog[150]? = some t_3e06_c150 from rfl) hs hc hst hm hw ?_
+    intro nx ek' hs hc hst hm hw cont
+    refine neg150E hs hc hst hm hw ?_
+    intro mid v same hc hst hm hw
+    have hs := cont mid same
+    show EAhead F g S C mid ek
+    dsimp only [t_58b3_c71] at hs
+    step_spine_all
+    refine cpsPre_jump (show cert.prog[151]? = some t_1028_c151 from rfl) hs hc hst hm hw ?_
+    intro nx hs hc hst hm hw
+    dsimp only [t_1028_c151] at hs
+    step_spine_all
+    exact EAhead.drop (Ahead.last hs)
+
+/-- **The increase's maximum check at `0x57de`**, with calls allowed since the check's node: it
+returns with memory kept, or reverts; it stores nothing and spawns nothing. -/
+theorem validate296 {a b c ret : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_57de_c296 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = a :: b :: c :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → EAhead F g S C mid none) :
+    EAhead F g S C nd ek := by
+  dsimp only [t_57de_c296] at hs
+  step_spine_all
+  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    simp only [List.set] at hst
+    exact path71 hs hc hst hm hw k
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_58f7_c296] at hs
+  step_spine_all
+  refine EAhead.enterCall (show cert.prog[150]? = some t_3e06_c150 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine neg150E hs hc hst hm hw ?_
+  intro mid v same hc hst hm hw
+  have hs := cont mid same
+  show EAhead F g S C mid ek
+  dsimp only [t_5912_c296] at hs
+  step_spine_all
+  refine cpsPre_jump (show cert.prog[71]? = some t_57f4_c71 from rfl) hs hc hst hm hw ?_
+  intro nx hs hc hst hm hw
+  simp only [List.set] at hst
+  exact path71 hs hc hst hm hw k
+
+end
+
+end Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall
