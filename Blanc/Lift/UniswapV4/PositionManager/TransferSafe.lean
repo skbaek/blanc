@@ -19,22 +19,22 @@ recipient has code, call it with `onERC721Received`; nothing after stores. -/
 theorem received {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     {toW tok a b : U256} {rest : List U256}
     (rules : F.start.context.block.rules.stateGas = none)
-    (hs : SFunc.RunSpine cert nd t_12c8_c15 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_12c8_c15 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = toW :: tok :: a :: b :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W) : Goal F g x nd none := by
   dsimp only [t_12c8_c15] at hs
   repeat xfer_step
-  apply cpsStep_extcodesize hs hc hst hm hw
+  apply cpsPre_extcodesize hs hc hst hm hw
   intro nx _ hs hc hst hm hw
   repeat xfer_step
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs _ _ _ _
     exact calmly hs (by decide +kernel) (fun _ h => by cases h)
   · intro nx _ hs hc hst hm hw
     dsimp only [t_12db_c15] at hs
     obtain ⟨M, hm⟩ : ∃ M, nx.start.state.memory.ByteEq M := ⟨_, hm⟩
     repeat xfer_step
-    apply cpsStep_gas hs hc hst hm hw
+    apply cpsPre_gas hs hc hst hm hw
     intro nx _ hs hc hst hm hw
     apply AtNode.call hs hc rules hst hm
     · intro _ _ s _ _ cd
@@ -51,7 +51,7 @@ theorem received {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
 theorem safeStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     {cond fromM toM tok toW toM' fromW : U256} {rest : List U256}
     (rules : F.start.context.block.rules.stateGas = none)
-    (hs : SFunc.RunSpine cert nd t_11f3_c14 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_11f3_c14 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = cond :: fromM :: toM :: tok :: toW :: tok :: toM' :: fromW :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (gW : g.start.state.world = W) (gF : g ∈ Frame.Run.spine F.run)
@@ -67,7 +67,7 @@ theorem safeStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   repeat xfer_step
   xfer_hash seen
   repeat xfer_step
-  refine cpsStep_jump (show cert.prog[126]? = some t_1217_c126 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[126]? = some t_1217_c126 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_1217_c126] at hs
   repeat xfer_step
@@ -77,7 +77,7 @@ theorem safeStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   repeat xfer_step
   xfer_hash seen1
   repeat xfer_step
-  refine cpsStep_jump (show cert.prog[206]? = some t_1258_c206 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[206]? = some t_1258_c206 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_1258_c206] at hs
   repeat xfer_step
@@ -95,7 +95,7 @@ theorem safeStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (by rw [SStoreKey, hst]; rfl) (Or.inl rfl) inG)
   intro nx hs hc hst hm
   obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
-  apply cpsStep_ret hs hc hst hm hw
+  apply cpsPre_ret hs hc hst hm hw
   intro nx he hc hst hm hw
   have hs := tail nx he
   change Goal F g x nx none
@@ -112,14 +112,14 @@ theorem safeStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (by rw [SStoreKey, hst]; rfl) (Or.inr (Or.inl rfl)) inG)
   intro nx hs hc hst hm
   obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
-  apply cpsStep_ret hs hc hst hm hw
+  apply cpsPre_ret hs hc hst hm hw
   intro nx he hc hst hm hw
   have hs := tail nx he
   change Goal F g x nx none
   clear tail he
   dsimp only [t_128a_c206] at hs
   repeat xfer_step
-  apply cpsStep_log (topics := [_, _, _, _]) hs hc hst rfl hm hw
+  apply cpsPre_log (topics := [_, _, _, _]) hs hc hst rfl hm hw
   intro nx hs hc hst hm hw
   repeat xfer_step
   xfer_hash seen4
@@ -128,14 +128,14 @@ theorem safeStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   intro nx ek hs hc hst hm hw tail
   dsimp only [t_0cb7_c205] at hs
   repeat xfer_step
-  apply cpsStep_ret hs hc hst hm hw
+  apply cpsPre_ret hs hc hst hm hw
   intro nx he hc hst hm hw
   have hs := tail nx he
   change Goal F g x nx none
   clear tail he
   dsimp only [t_12c3_c206] at hs
   repeat xfer_step
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     exact received rules hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
@@ -146,7 +146,7 @@ theorem safeStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     obtain ⟨_, hm⟩ : ∃ m, mid.start.state.memory.ByteEq m := ⟨_, Memory.ByteEq.refl _⟩
     obtain ⟨_, hw⟩ : ∃ w, mid.start.state.world = w := ⟨_, rfl⟩
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[15]? = some t_12c8_c15 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[15]? = some t_12c8_c15 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     exact received rules hs hc hst hm hw
 
@@ -155,14 +155,14 @@ check; when it fails, the approved address is checked. -/
 theorem safeAuth {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     {cond fromM toM tok toW toM' fromW : U256} {rest : List U256}
     (rules : F.start.context.block.rules.stateGas = none)
-    (hs : SFunc.RunSpine cert nd t_11ec_c13 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_11ec_c13 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = cond :: fromM :: toM :: tok :: toW :: tok :: toM' :: fromW :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (gW : g.start.state.world = W) (gF : g ∈ Frame.Run.spine F.run)
     (pass : cond ≠ 0 → ApproveAllowed F.start.context W tok) : Goal F g x nd none := by
   dsimp only [t_11ec_c13] at hs
   repeat xfer_step
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     exact safeStores rules hs hc hst hm hw gW gF (fun h => Or.inl (pass h))
   · intro nx _ hs hc hst hm hw
@@ -174,11 +174,11 @@ theorem safeAuth {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     intro nx hs hc hst hm hw
     dsimp only [t_0b48_c13] at hs
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[125]? = some t_13f8_c125 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[125]? = some t_13f8_c125 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     dsimp only [t_13f8_c125] at hs
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[14]? = some t_11f3_c14 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[14]? = some t_11f3_c14 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     refine safeStores rules hs hc hst hm hw gW gF (fun passed => Or.inr ?_)
     have h := U256.eqCheck_ne_zero_iff.mp passed
@@ -189,7 +189,7 @@ theorem safeAuth {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
 theorem safeGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     {fromW toW tok : U256} {rest : List U256}
     (rules : F.start.context.block.rules.stateGas = none)
-    (hs : SFunc.RunSpine cert nd t_119d_c87 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_119d_c87 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = tok :: toW :: fromW :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (gW : g.start.state.world = W) (gF : g ∈ Frame.Run.spine F.run) : Goal F g x nd none := by
@@ -201,7 +201,7 @@ theorem safeGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   intro nx hs hc hst hm hw
   dsimp only [t_0b48_c87] at hs
   repeat xfer_step
-  refine cpsStep_jump (show cert.prog[175]? = some t_11b4_c175 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[175]? = some t_11b4_c175 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_11b4_c175] at hs
   repeat xfer_step
@@ -219,7 +219,7 @@ theorem safeGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     have h := U256.eqCheck_ne_zero_iff.mp fromOk
     rw [ApprovalWalk.stackAddressMask, toAddress_toU256, maskRight] at h
     exact (toAddress_toU256 _).symm.trans ((congrArg U256.toAddress h).trans (toAddress_toU256 _))
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx zero hs hc hst hm hw
     refine safeAuth rules hs hc hst hm hw gW gF (fun eq => Or.inl ?_)
     have h := U256.eqCheck_ne_zero_iff.mp eq
@@ -237,18 +237,18 @@ theorem safeGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     repeat xfer_step
     xfer_hash seen2
     repeat xfer_step
-    apply cpsStep_ret hs hc hst hm hw
+    apply cpsPre_ret hs hc hst hm hw
     intro nx he hc hst hm hw
     have hs := tail nx he
     change Goal F g x nx none
     clear tail he seen1 seen2
     dsimp only [t_0cb7_c175] at hs
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[238]? = some t_1424_c238 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[238]? = some t_1424_c238 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     dsimp only [t_1424_c238] at hs
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[13]? = some t_11ec_c13 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[13]? = some t_11ec_c13 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     refine safeAuth rules hs hc hst hm hw gW gF (fun flag => Or.inr ?_)
     rw [ApprovalWalk.stackAddressMask, toAddress_toU256, ApprovalWalk.stackAddressMask, owner,
@@ -260,17 +260,17 @@ theorem safeGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
 /-- **`safeTransferFrom`** (four arguments) from its wrapper (`0x0245`). -/
 theorem safeTransferFrom_body {F x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (rules : F.start.context.block.rules.stateGas = none)
-    (hs : SFunc.RunSpine cert nd t_0245_c346 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_0245_c346 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = [TransferEntry.safeTransferFrom.selector])
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W) :
     Goal F F x nd none := by
   dsimp only [t_0245_c346] at hs
   step_spine_all
-  refine cpsStep_jump (show cert.prog[87]? = some t_1161_c87 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[87]? = some t_1161_c87 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_1161_c87] at hs
   repeat step_spine_input
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     dsimp only [t_1167_c87] at hs
     repeat step_spine_input
@@ -284,7 +284,7 @@ theorem safeTransferFrom_body {F x nd : Frame.Run.Node} {mem : Memory} {W : Worl
     obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
     dsimp only [t_1198_c87] at hs
     repeat step_spine_input
-    apply cpsStep_branch hs hc hst hm hw
+    apply cpsPre_branch hs hc hst hm hw
     · intro nx _ hs hc hst hm hw
       apply AtNode.from
       intro loc
