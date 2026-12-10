@@ -481,7 +481,7 @@ private theorem plainStep {nd nx : Frame.Run.Node} {n : NextOp} {endN : Option F
 
 /-- **A region whose only messages are static calls** passes `SAhead` to its return, when `C`
 holds of every static spawn. -/
-theorem SFunc.RunSpine.sahead_of_static {c : Cert} {mask : List Bool} {nd : Frame.Run.Node}
+theorem _root_.Blanc.Lift.SFunc.RunSpine.sahead_of_static {c : Cert} {mask : List Bool} {nd : Frame.Run.Node}
     {f : SFunc} {endN : Option Frame.Run.Node} (hn : nd.start.context.block.rules.stateGas = none)
     (hent : entriesStaticOnly c.prog mask = true)
     (hs : SFunc.RunSpine c nd f endN) (hf : f.staticOnly mask = true)
