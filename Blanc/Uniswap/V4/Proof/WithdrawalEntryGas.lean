@@ -1,6 +1,7 @@
 import Blanc.Uniswap.V4.Withdrawal
 import Blanc.Uniswap.V4.CreationCodeEq
 import Blanc.Lift.UniswapV4.PositionManager.GasToCall
+import Blanc.Lift.BytesWindow
 import Jaune.WordFacts
 import Jaune.WordBits
 
@@ -80,14 +81,10 @@ theorem Lp.withdrawal_length (w : World) (t : U256) (x : Nat) (r : Address) :
     (Lp.withdrawal w t x r).length = 676 := by
   rw [Lp.withdrawal_eq, List.length_append, Lp.unlockData_length, Lp.withdrawalHead_length]
 
-/-- A window inside the first of two lists reads the first alone. -/
+/-- A window inside the first of two lists reads the first alone (`Blanc.Lift.bytes_window_left`). -/
 theorem sliceD_append_left {A B : Bytes} {m n : Nat} (h : m + n ≤ A.length) (d : UInt8) :
-    (A ++ B).sliceD m n d = A.sliceD m n d := by
-  unfold List.sliceD
-  rw [List.drop_append_of_le_length (by omega),
-    List.takeD_eq_take d (by rw [List.length_append, List.length_drop]; omega),
-    List.takeD_eq_take d (by rw [List.length_drop]; omega),
-    List.take_append_of_le_length (by rw [List.length_drop]; omega)]
+    (A ++ B).sliceD m n d = A.sliceD m n d :=
+  Blanc.Lift.bytes_window_left h d
 
 /-- The window just after the first of two lists, as long as the second, reads the second. -/
 theorem sliceD_append_right {A B : Bytes} {m n : Nat} (hA : A.length = m) (hB : B.length = n)

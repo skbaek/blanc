@@ -1,4 +1,5 @@
 import Blanc.Lift.GasDelegate
+import Blanc.Lift.BytesWindow
 import Blanc.Lift.UniswapV4.PositionManager.GasMulticallBlocksA
 import Blanc.Lift.UniswapV4.PositionManager.GasMulticallBlocksB
 import Blanc.Lift.UniswapV4.PositionManager.GasUnsubscribe
@@ -41,14 +42,10 @@ variable {ctx : CallContext} {P : Frame.Running → Prop} {W : World}
 
 /-! ### Byte windows (contract-neutral) -/
 
-/-- A window inside the first of two lists reads the first alone. -/
+/-- A window inside the first of two lists reads the first alone (`Blanc.Lift.bytes_window_left`). -/
 theorem bytes_window_left {A B : Bytes} {m n : Nat} (h : m + n ≤ A.length) (d : UInt8) :
-    (A ++ B).sliceD m n d = A.sliceD m n d := by
-  unfold List.sliceD
-  rw [List.drop_append_of_le_length (by omega),
-    List.takeD_eq_take d (by rw [List.length_append, List.length_drop]; omega),
-    List.takeD_eq_take d (by rw [List.length_drop]; omega),
-    List.take_append_of_le_length (by rw [List.length_drop]; omega)]
+    (A ++ B).sliceD m n d = A.sliceD m n d :=
+  Blanc.Lift.bytes_window_left h d
 
 /-- A window past the first of two lists reads the second. -/
 theorem bytes_window_skip (A B : Bytes) (m n : Nat) (d : UInt8) :
