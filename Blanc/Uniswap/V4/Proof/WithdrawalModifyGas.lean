@@ -1540,8 +1540,11 @@ def Lp.ZeroModifyNotifiedContinuation (W : World) (a : Address) (t : U256)
   tget V C key0 = 0 ∧ tget V C key1 = 0 ∧ tget V C PoolManager.countSlotU256 = 0 ∧
   Lp.NotifiedTakePairTail site child final low g0 g1 gs d0 d1 ds
 
-/-- Shared settlement helper for both unnotified and notified negative-liquidity withdrawals. -/
-private theorem Lp.callback_negativeModify_settleCore
+/-- **The settlement of the removal, keeping the walk's lets.** As
+`Lp.callback_negativeModify_settleCore`, but the conclusion stays inside `Lp.NegativeModifyCore`:
+for the same amounts `a0`, `a1`, the modification child's settled world is the world `w2` its lets
+compute, and its credit word is that `low`. The settled facts are those of the old helper. -/
+theorem Lp.callback_negativeModify_settleKeep
     {W : World} {a : Address} {t : U256} {x : Nat} {recipient : Address}
     {site : Frame.Running} {access : Nat}
     {tail : Frame → World → U256 → Nat → Prop}
@@ -1561,14 +1564,15 @@ private theorem Lp.callback_negativeModify_settleCore
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
     363165 ≤ child.message.gas →
     Lp.NegativeModifyCore W a t x site access tail →
-    ∃ (delta fees : U256) (after : World) (finalCharge : Nat),
+    Lp.NegativeModifyCore W a t x site access fun child' after low finalCharge =>
+      ∃ delta fees : U256, low = U256.signextend 0xf delta ∧
       let upperDiff := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
       let lowerDiff := U256.signextend 0xf delta - U256.signextend 0xf fees
       let packed := U256.or (upperDiff <<< (128 : Nat))
         (U256.and 0xffffffffffffffffffffffffffffffff lowerDiff)
       let takeKey0 := currencyDeltaKey site.context (cw site.context 0x224)
       let takeKey1 := currencyDeltaKey site.context (cw site.context 0x244)
-      PositionManager.GasCallback.NegativeModifyCallbackReceipt site child delta fees after finalCharge ∧
+      PositionManager.GasCallback.NegativeModifyCallbackReceipt site child' delta fees after finalCharge ∧
       U256.signextend 0xf upperDiff = upperDiff ∧
       U256.signextend 0xf lowerDiff = lowerDiff ∧
       U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 ∧
@@ -1577,7 +1581,7 @@ private theorem Lp.callback_negativeModify_settleCore
       takeKey1 ≠ PoolManager.countSlotU256 ∧
       (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
       after.state.get Posm.addr = W.state.get Posm.addr ∧
-      tail child after (U256.signextend 0xf delta) finalCharge := by
+      tail child' after (U256.signextend 0xf delta) finalCharge := by
   intro child childCaller childRec childPacket childWorld spawned enough core
   have installed : ((Lp.callbackWorld W a).state.get managerWord.toAddress).code =
       PoolManager.code := by
@@ -1812,9 +1816,117 @@ private theorem Lp.callback_negativeModify_settleCore
   have hVState : V.state = W.state := by
     change V = Lp.callbackWorld W a at childWorld
     rw [childWorld, Lp.callbackWorld_state]
-  refine ⟨delta, fees, w2, finalCharge, receipt, upperFits, lowerFits, upperOK, lowerOK,
+  exact ⟨a0, a1, owed, ticks, lowerAligned, upperAligned, positionFits, fits0, fits1,
+    belowMath, insideMath, aboveMath, highFits, lowFits, keys, keyCount0, keyCount1,
+    empty0, empty1, countEmpty, delta, fees, rfl, receipt, upperFits, lowerFits, upperOK, lowerOK,
     keys, keyCount0, keyCount1, fun b => (hStateV.1 b).trans (by rw [hVState]),
     hStateV.2.trans (by rw [hVState]), tailGoal⟩
+
+/-- Shared settlement helper for both unnotified and notified negative-liquidity withdrawals. -/
+private theorem Lp.callback_negativeModify_settleCore
+    {W : World} {a : Address} {t : U256} {x : Nat} {recipient : Address}
+    {site : Frame.Running} {access : Nat}
+    {tail : Frame → World → U256 → Nat → Prop}
+    (hx : 0 < x)
+    (hmgr : W.state.getCode manager = managerCode)
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (siteStatic : site.context.isStatic = false)
+    (sitePacket : site.context.calldata =
+      Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient)
+    (request : PositionManager.GasCallback.Req site.context (Lp.vals W a t x)) :
+    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+      (Lp.vals W a t x) site.state.machine.gasLeft access
+    child.message.context.caller = Posm.addr →
+    child.message.context.recipient = manager →
+    child.message.context.calldata = Lp.modifyCalldata W t x →
+    child.checkpoint.world = Lp.callbackWorld W a →
+    step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
+    363165 ≤ child.message.gas →
+    Lp.NegativeModifyCore W a t x site access tail →
+    ∃ (delta fees : U256) (after : World) (finalCharge : Nat),
+      let upperDiff := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
+      let lowerDiff := U256.signextend 0xf delta - U256.signextend 0xf fees
+      let packed := U256.or (upperDiff <<< (128 : Nat))
+        (U256.and 0xffffffffffffffffffffffffffffffff lowerDiff)
+      let takeKey0 := currencyDeltaKey site.context (cw site.context 0x224)
+      let takeKey1 := currencyDeltaKey site.context (cw site.context 0x244)
+      PositionManager.GasCallback.NegativeModifyCallbackReceipt site child delta fees after finalCharge ∧
+      U256.signextend 0xf upperDiff = upperDiff ∧
+      U256.signextend 0xf lowerDiff = lowerDiff ∧
+      U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 ∧
+      U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 ∧
+      takeKey0 ≠ takeKey1 ∧ takeKey0 ≠ PoolManager.countSlotU256 ∧
+      takeKey1 ≠ PoolManager.countSlotU256 ∧
+      (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
+      after.state.get Posm.addr = W.state.get Posm.addr ∧
+      tail child after (U256.signextend 0xf delta) finalCharge := by
+  intro child childCaller childRec childPacket childWorld spawned enough core
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, delta, fees, _, rest⟩ :=
+    Lp.callback_negativeModify_settleKeep hx hmgr quiet siteStatic sitePacket request
+      childCaller childRec childPacket childWorld spawned enough core
+  exact ⟨delta, fees, _, _, rest⟩
+
+/-- `Lp.NegativeModifyCore` is monotone in its tail, read at the modification child it names. -/
+theorem Lp.NegativeModifyCore.mono {W : World} {a : Address} {t : U256} {x : Nat}
+    {site : Frame.Running} {access : Nat} {tail tail' : Frame → World → U256 → Nat → Prop}
+    (core : Lp.NegativeModifyCore W a t x site access tail)
+    (f : ∀ after low finalCharge,
+      tail (modifyChild site.context (Lp.callbackWorld W a) site.state (Lp.vals W a t x)
+        site.state.machine.gasLeft access) after low finalCharge →
+      tail' (modifyChild site.context (Lp.callbackWorld W a) site.state (Lp.vals W a t x)
+        site.state.machine.gasLeft access) after low finalCharge) :
+    Lp.NegativeModifyCore W a t x site access tail' := by
+  obtain ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+    tl⟩ := core
+  exact ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+    f _ _ _ tl⟩
+
+/-- **The removal returns in the world the walk computes** (for the withdrawal run's after-world).
+At the removal `CALL` of a withdrawal's callback frame (`site`, with the premises
+`Lp.withdrawalUntil_negative_finishesCounted` has there: the callback's request, its call data, not
+static, the child's caller, recipient, call data and checkpoint world, the gas floor
+`Lp.withdrawGasFloor` and the grants of the two outer calls), and the accounting conditions
+`Lp.NegativeModifyCore` with any tail: for the same amounts `a0`, `a1`, any run of the entered
+modification child ends, once settled, in a success whose output is the two words `delta`, `fees`,
+whose world is the world `w2` the core's lets compute, and whose credit word `low` is `delta`'s
+low half. -/
+theorem Lp.negativeModify_returns {W : World} {a : Address} {t : U256} {x : Nat}
+    {recipient : Address} {site : Frame.Running} {access G g g0 g1 : Nat}
+    {tail : Frame → World → U256 → Nat → Prop}
+    (hx : 0 < x) (hmgr : W.state.getCode manager = managerCode)
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ g)
+    (siteStatic : site.context.isStatic = false)
+    (sitePacket : site.context.calldata =
+      Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient)
+    (request : PositionManager.GasCallback.Req site.context (Lp.vals W a t x))
+    {cr : Frame.Running} {raw : Except Fault Frame.Exit} :
+    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+      (Lp.vals W a t x) site.state.machine.gasLeft access
+    except64th (g - 23971) ≤ child.message.gas →
+    child.message.context.caller = Posm.addr →
+    child.message.context.recipient = manager →
+    child.message.context.calldata = Lp.modifyCalldata W t x →
+    child.checkpoint.world = Lp.callbackWorld W a →
+    step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
+    Lp.NegativeModifyCore W a t x site access tail →
+    enter child = .run cr → Frame.Run cr (.exit raw) →
+    Lp.NegativeModifyCore W a t x site access fun child' after low _ =>
+      ∃ delta fees : U256, low = U256.signextend 0xf delta ∧ ∃ gas meter sub trail,
+        raw >>= settle child' = .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail) := by
+  intro child childFloor childCaller childRec childPacket childWorld spawned core entered run
+  obtain ⟨_, _, modGrant⟩ := Lp.withdrawGasFloor_bounds hgas
+  have enough : 363165 ≤ child.message.gas :=
+    (modGrant.trans (except64th_mono (Nat.sub_le_sub_right callbackFloor 23971))).trans childFloor
+  refine (Lp.callback_negativeModify_settleKeep hx hmgr quiet siteStatic sitePacket request
+    childCaller childRec childPacket childWorld spawned enough core).mono ?_
+  intro after low finalCharge ⟨delta, fees, hlow, receipt, _⟩
+  obtain ⟨_, _, _, _, running, out, G', meter, sub, trail, entered', ⟨modRun⟩, settled, _⟩ :=
+    receipt
+  cases entered.symm.trans entered'
+  cases Frame.Run.exit_unique run modRun
+  exact ⟨delta, fees, hlow, G' - finalCharge, meter, sub, trail, settled⟩
 
 /-- Finish an actual unnotified negative-liquidity withdrawal and relock both frames.
 The scoped continuation supplies the accounting and transfer conditions at the

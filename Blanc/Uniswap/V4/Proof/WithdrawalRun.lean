@@ -157,14 +157,76 @@ def Lp.RemovalOpens (W : World) (ctx : CallContext) (t : U256) (x : Nat) (c0 c1 
         removal.message.context.calldata = Lp.modifyCalldata W t x ∧
         removal.start = Lp.callbackWorld W ctx.caller
 
-/-- **Any run of a withdrawal request's frame tried the three calls, nested** (P1, the calls up to
-the removal). Under the premises of `Lp.withdrawalUntil_opens_modify` (a fresh frame of the
-position manager's code as the position manager, under a covered fork, not static, three levels of
-depth left, the request with a deadline not past the block's timestamp, no request in progress,
-the manager locked, both contracts' code in place, the sender on the holder's side, the amount at
-most the liquidity, `32744 ≤ G < 2^256`), every whole run of the frame, whatever it ends in,
-tried the calls `Lp.RemovalOpens` lists. -/
-theorem Lp.withdrawalUntil_tried_opens {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
+/-- `Lp.CallAt` is monotone in what it says of the call. -/
+theorem Lp.CallAt.mono {items : List CallView.Item} {caller : CallContext} {pc : Nat}
+    {P Q : CallView.Call → List CallView.Item → Prop} (h : Lp.CallAt items caller pc P)
+    (f : ∀ made inside, P made inside → Q made inside) : Lp.CallAt items caller pc Q := by
+  obtain ⟨pre, before, made, inside, after, post, he, hpc, hctx, hcaller, hran, hP⟩ := h
+  exact ⟨pre, before, made, inside, after, post, he, hpc, hctx, hcaller, hran, f _ _ hP⟩
+
+/-- **The three calls a removal request opens, and what the removal did** (`Lp.RemovalOpens` with
+`Then` said of the removal call and of what its callee's code tried). -/
+def Lp.RemovalOpensThen (W : World) (ctx : CallContext) (t : U256) (x : Nat) (c0 c1 r : Address)
+    (Then : CallView.Call → List CallView.Item → Prop) (items : List CallView.Item) : Prop :=
+  Lp.CallAt items ctx 0x21ba fun unlock inside =>
+    unlock.message.kind = .call ∧
+    unlock.message.context.caller = Posm.addr ∧
+    unlock.message.context.recipient = manager ∧
+    unlock.message.context.code = managerCode ∧
+    unlock.message.context.value = 0 ∧
+    unlock.message.context.isStatic = false ∧
+    unlock.message.context.depthLeft = ctx.depthLeft - 1 ∧
+    unlock.message.context.block = ctx.block ∧
+    unlock.message.context.calldata = Lp.unlockCalldata t x c0 c1 r ∧
+    unlock.start = lockedWorld W ctx ∧
+    Lp.CallAt inside unlock.message.context 0x234b fun callback inside' =>
+      callback.message.kind = .call ∧
+      callback.message.context.caller = manager ∧
+      callback.message.context.recipient = Posm.addr ∧
+      callback.message.context.code = Posm.code ∧
+      callback.message.context.value = 0 ∧
+      callback.message.context.isStatic = false ∧
+      callback.message.context.depthLeft = ctx.depthLeft - 2 ∧
+      callback.message.context.block = ctx.block ∧
+      callback.message.context.calldata = Lp.callbackCalldata t x c0 c1 r ∧
+      callback.start = Lp.callbackWorld W ctx.caller ∧
+      Lp.CallAt inside' callback.message.context 0x5791 fun removal inside'' =>
+        removal.message.kind = .call ∧
+        removal.message.context.caller = Posm.addr ∧
+        removal.message.context.recipient = manager ∧
+        removal.message.context.code = managerCode ∧
+        removal.message.context.value = 0 ∧
+        removal.message.context.isStatic = false ∧
+        removal.message.context.depthLeft = ctx.depthLeft - 3 ∧
+        removal.message.context.block = ctx.block ∧
+        removal.message.context.calldata = Lp.modifyCalldata W t x ∧
+        removal.start = Lp.callbackWorld W ctx.caller ∧
+        Then removal inside''
+
+/-- Forgetting what was said of the removal gives `Lp.RemovalOpens`. -/
+theorem Lp.RemovalOpensThen.opens {W : World} {ctx : CallContext} {t : U256} {x : Nat}
+    {c0 c1 r : Address} {Then : CallView.Call → List CallView.Item → Prop}
+    {items : List CallView.Item} (h : Lp.RemovalOpensThen W ctx t x c0 c1 r Then items) :
+    Lp.RemovalOpens W ctx t x c0 c1 r items :=
+  h.mono fun _ _ ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, inner⟩ =>
+    ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, inner.mono fun _ _ ⟨b0, b1, b2, b3, b4, b5, b6, b7,
+      b8, b9, inner'⟩ =>
+      ⟨b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, inner'.mono fun _ _ ⟨c0, c1, c2, c3, c4, c5, c6,
+        c7, c8, c9, _⟩ => ⟨c0, c1, c2, c3, c4, c5, c6, c7, c8, c9⟩⟩⟩
+
+/-- **Any run of a withdrawal request's frame tried the three calls, nested, and the removal is
+what `removed` says** (P1, the calls up to the removal). Under the premises of
+`Lp.withdrawalUntil_opens_modify` (a fresh frame of the position manager's code as the position
+manager, under a covered fork, not static, three levels of depth left, the request with a deadline
+not past the block's timestamp, no request in progress, the manager locked, both contracts' code in
+place, the sender on the holder's side, the amount at most the liquidity, `32744 ≤ G < 2^256`),
+every whole run of the frame, whatever it ends in, tried the calls `Lp.RemovalOpens` lists; and
+the removal call satisfies `Then`, given `removed`: that `Then` holds of the removal call record
+built from any callback frame, removal site and entered modification child with the premises the
+`accounting` continuation of `Lp.withdrawalUntil_negative_finishesCounted` receives, plus the
+child's gas floor, caller, recipient, call data and checkpoint world. -/
+theorem Lp.withdrawalUntil_tried_opensThen {ctx : CallContext} {s : Frame.State} {G : Nat}
+    {W : World} (Then : CallView.Call → List CallView.Item → Prop)
     (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat)
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawalUntil w t x r deadline)
@@ -176,8 +238,36 @@ theorem Lp.withdrawalUntil_tried_opens {ctx : CallContext} {s : Frame.State} {G 
     (hposm : W.state.getCode Posm.addr = Posm.code)
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (hpart : x ≤ Lp.liquidity W t)
     (hfresh : Sh W s [] Memory.empty G 0) (hg : 32744 ≤ G) (hG : G < 2 ^ 256)
+    (removed : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat)
+      (cr : Frame.Running) (raw : Except Fault Frame.Exit),
+      let C := callback.message.context
+      let before := Lp.callbackWorld W ctx.caller
+      let child := modifyChild site.context before site.state (Lp.vals W ctx.caller t x)
+        site.state.machine.gasLeft access
+      C.recipient = Posm.addr → C.code = Posm.code → C.caller = manager → C.value = 0 →
+      C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
+      C.calldata = Lp.callbackCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r →
+      callback.checkpoint.world = before →
+      except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+      callback.message.gas ≤ G →
+      Sh before state [] Memory.empty callback.message.gas 0 →
+      Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
+      site.context = C →
+      callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
+      site.state.machine.gasLeft ≤ G →
+      access ≤ 2600 →
+      step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
+      except64th (callback.message.gas - 23971) ≤ child.message.gas →
+      child.message.context.caller = Posm.addr →
+      child.message.context.recipient = manager →
+      child.message.context.calldata = Lp.modifyCalldata W t x →
+      child.checkpoint.world = before →
+      enter child = .run cr → (c : Frame.Run cr (.exit raw)) →
+      Then ⟨some site.context, child.message, true, cr.state.world, raw >>= settle child⟩
+        (CallView.tried c))
     {e : Except Fault Frame.Exit} (run : Frame.Run ⟨0, ctx, s⟩ (.exit e)) :
-    Lp.RemovalOpens W ctx t x (Lp.currency w t 0) (Lp.currency w t 1) r (CallView.tried run) := by
+    Lp.RemovalOpensThen W ctx t x (Lp.currency w t 0) (Lp.currency w t 1) r Then
+      (CallView.tried run) := by
   -- The position manager's frame, to its `unlock`.
   obtain ⟨q, ⟨p⟩, hpc, hctx, hsh, acc, hacc, hstep⟩ :=
     Lp.withdrawalUntil_unlock_child w t x r deadline hcode hfork hcd hlive hdl hstatic
@@ -256,18 +346,48 @@ theorem Lp.withdrawalUntil_tried_opens {ctx : CallContext} {s : Frame.State} {G 
   have hcbG : child'.message.gas < 2 ^ 256 :=
     Nat.lt_of_le_of_lt hhi (by rw [hgas]; unfold except64th; omega)
   rw [hcw] at hsh0'
-  obtain ⟨q'', ⟨p''⟩, hpc'', hctx'', _, _, child'', pending'', cr'', hstep'', _, _, hk'',
-      hcal'', hrcp'', hcode'', hval'', hst'', hdl'', hblk'', hcd'', _, hent'', hpc0'', hctx0'',
-      hsh0'', _⟩ :=
+  obtain ⟨q'', ⟨p''⟩, hpc'', hctx'', siteLo, siteHi, child'', pending'', cr'', hstep'',
+      childFloor, _, hk'', hcal'', hrcp'', hcode'', hval'', hst'', hdl'', hblk'', hcd'', childWorld,
+      hent'', hpc0'', hctx0'', hsh0'', _, access, accessBound, modeled, pendingEq⟩ :=
     Lp.callback_opens_modify (W := W) ctx.caller t x (Lp.currency w t 0) (Lp.currency w t 1)
       r hcode' (by rw [cbBlock]; exact hfork) hcdata hval (by rw [cbDepth]; omega) hrcp hcal hside
       hpart hmgr hsh0' hg' hcbG
+  rw [← hctx''] at modeled
+  subst modeled pendingEq
   obtain ⟨pre'', raw'', c'', after'', post'', htried''⟩ := CallView.tried_call_at c' p'' hstep'' hent''
+  have cbFloor : except64th (except64th (G - 4258) - 3690) ≤ child'.message.gas :=
+    (except64th_mono (Nat.sub_le_sub_right h1 3690)).trans hlo
+  have cbLe : child'.message.gas ≤ G :=
+    hhi.trans (by rw [hgas]; unfold except64th; omega)
   refine ⟨pre'', q'', _, _, after'', post'', htried'', hpc'', hctx'', by rw [hctx''], rfl, hk'',
-    hcal'', hrcp'', hcode'', hval'', hst''.trans hst, ?_, hblk''.trans cbBlock, hcd'', ?_⟩
+    hcal'', hrcp'', hcode'', hval'', hst''.trans hst, ?_, hblk''.trans cbBlock, hcd'',
+    hsh0''.world, ?_⟩
   · rw [hdl'', cbDepth]
     omega
-  · exact hsh0''.world
+  · exact removed child' st' q'' access cr'' raw'' hrcp hcode' hcal hval hst cbDepth cbBlock hcdata
+      (hworld.trans hcw) cbFloor cbLe hsh0' ⟨p''⟩ hpc'' hctx'' siteLo (siteHi.trans cbLe)
+      accessBound hstep'' childFloor hcal'' hrcp'' hcd'' childWorld hent'' c''
+
+/-- **Any run of a withdrawal request's frame tried the three calls, nested** (P1, the calls up to
+the removal): `Lp.withdrawalUntil_tried_opensThen` saying nothing of the removal. -/
+theorem Lp.withdrawalUntil_tried_opens {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
+    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.withdrawalUntil w t x r deadline)
+    (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
+    (hstatic : ctx.isStatic = false)
+    (hdepth : 3 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
+    (hlock : Lp.NoRequest W) (hlocked : Locked W)
+    (hmgr : W.state.getCode manager = managerCode)
+    (hposm : W.state.getCode Posm.addr = Posm.code)
+    (hside : Lp.ApprovedOrOwner W ctx.caller t) (hpart : x ≤ Lp.liquidity W t)
+    (hfresh : Sh W s [] Memory.empty G 0) (hg : 32744 ≤ G) (hG : G < 2 ^ 256)
+    {e : Except Fault Frame.Exit} (run : Frame.Run ⟨0, ctx, s⟩ (.exit e)) :
+    Lp.RemovalOpens W ctx t x (Lp.currency w t 0) (Lp.currency w t 1) r (CallView.tried run) :=
+  (Lp.withdrawalUntil_tried_opensThen (fun _ _ => True) w t x r deadline hcode hfork hcd hlive hdl
+    hstatic hdepth hrec hlock hlocked hmgr hposm hside hpart hfresh hg hG
+    (by intros; trivial) run).opens
+
 
 /-- **The run of a removal of a positive amount, and the calls it opens** (P0 and P1 for
 `Lp.withdrawalUntil_negative_finishesCounted`). Under that theorem's premises (the request with
@@ -326,6 +446,92 @@ theorem Lp.withdrawalUntil_negative_run {ctx : CallContext} {s : Frame.State}
   refine ⟨out, run, size, cleared, locked, fun e ⟨other⟩ => Frame.Run.exit_unique other run, ?_⟩
   exact Lp.withdrawalUntil_tried_opens W t x recipient deadline hcode hfork hcd hlive hdl hstatic
     (by omega) hrec hlock hlocked hmgr hposm hside hpart hfresh hg (by omega) run
+
+/-- **What the removal returned, in the world the walk computes.** The removal call `removal` of a
+request for token `t`, amount `x`, by sender `a` against `W`: for some removal site `site` and
+access price `access`, the accounting conditions of the walk (`Lp.NegativeModifyCore`, the
+amounts `a0`, `a1` of its three price ranges and its lets) hold, the call's message is that of the
+modification child they name, and the call ended in a success whose output is the two words
+`delta` (the caller's delta) and `fees` (the fees accrued), whose world is the world `w2` the lets
+compute (the position written, its fee checkpoints moved, the emptied ticks cleared, the pool's
+liquidity moved when the price is in range, and the two currency deltas posted), and whose posted
+low credit `low` is `delta`'s low half. -/
+def Lp.RemovalReturns (W : World) (a : Address) (t : U256) (x : Nat) (removal : CallView.Call) :
+    Prop :=
+  ∃ site access, Lp.NegativeModifyCore W a t x site access fun child after low _ =>
+    removal.message = child.message ∧
+    ∃ delta fees : U256, low = U256.signextend 0xf delta ∧ ∃ gas meter sub trail,
+      removal.result = .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail)
+
+/-- **The run of a removal of a positive amount, the calls it opens, and what the removal
+returned** (P1 with the removal's result and after-world). As `Lp.withdrawalUntil_negative_run`,
+and the removal call of `Lp.RemovalOpens` returned as `Lp.RemovalReturns` says: a success, in the
+world the walk's lets compute from the accounting conditions `accounting` supplies. -/
+theorem Lp.withdrawalUntil_negative_runReturns {ctx : CallContext} {s : Frame.State}
+    {G : Nat} {W : World} (t : U256) (x : Nat) (recipient : Address)
+    (deadline : Nat) {g0 g1 d0 d1 : Nat}
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.withdrawalUntil W t x recipient deadline)
+    (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
+    (hstatic : ctx.isStatic = false)
+    (hdepth : 4 + max d0 d1 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
+    (hlock : Lp.NoRequest W) (hlocked : Locked W)
+    (hmgr : W.state.getCode manager = managerCode) (hposm : W.state.getCode Posm.addr = Posm.code)
+    (hside : Lp.ApprovedOrOwner W ctx.caller t) (hx : 0 < x) (hpart : x ≤ Lp.liquidity W t)
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (flag : U256.and 0xff (Lp.vals W ctx.caller t x).info = 0)
+    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
+    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
+      let C := callback.message.context
+      let before := Lp.callbackWorld W ctx.caller
+      C.recipient = Posm.addr → C.code = Posm.code → C.caller = manager → C.value = 0 →
+      C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
+      C.calldata = Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient →
+      callback.checkpoint.world = before →
+      except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+      callback.message.gas ≤ G →
+      Sh before state [] Memory.empty callback.message.gas 0 →
+      Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
+      site.context = C →
+      callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
+      site.state.machine.gasLeft ≤ G →
+      access ≤ 2600 →
+      step site = .ok (.spawn (modifyChild site.context before site.state
+        (Lp.vals W ctx.caller t x) site.state.machine.gasLeft access)
+        ⟨.call 0x240 64, false⟩ 0x5792) →
+      Lp.NegativeModifyContinuation W ctx.caller t x site access g0 g1 d0 d1) :
+    ∃ out, ∃ run : Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out))),
+      out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
+      Locked out.world ∧
+      (∀ e, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit e)) → e = .ok (.finished [] out)) ∧
+      Lp.RemovalOpensThen W ctx t x (Lp.currency W t 0) (Lp.currency W t 1) recipient
+        (fun removal _ => Lp.RemovalReturns W ctx.caller t x removal) (CallView.tried run) := by
+  obtain ⟨out, ⟨run⟩, size, cleared, locked⟩ :=
+    Lp.withdrawalUntil_negative_finishesCounted t x recipient deadline hcode hfork hcd hlive hdl
+      hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet flag hfresh hG hgas accounting
+  have hg : 32744 ≤ G := by
+    have floor := hgas
+    simp only [Lp.withdrawGasFloor, PositionManager.GasCallback.inv64, Bool.false_eq_true,
+      ↓reduceIte] at floor
+    omega
+  refine ⟨out, run, size, cleared, locked, fun e ⟨other⟩ => Frame.Run.exit_unique other run, ?_⟩
+  refine Lp.withdrawalUntil_tried_opensThen _ W t x recipient deadline hcode hfork hcd hlive hdl
+    hstatic (by omega) hrec hlock hlocked hmgr hposm hside hpart hfresh hg (by omega) ?_ run
+  intro callback state site access cr raw C before child rec code caller value static depth block
+    packet saved callbackFloor callbackLe fresh walk atCall context siteLo siteHi accessBound spawned
+    childFloor childCaller childRec childPacket childWorld entered c
+  have core := accounting callback state site access rec code caller value static depth block
+    packet saved callbackFloor callbackLe fresh walk atCall context siteLo siteHi accessBound spawned
+  have request : PositionManager.GasCallback.Req site.context (Lp.vals W ctx.caller t x) := by
+    rw [context]
+    exact Lp.callback_req W ctx.caller t x _ _ recipient code (by rw [block]; exact hfork) packet
+      value caller
+  refine ⟨site, access, (Lp.negativeModify_returns hx hmgr quiet hgas callbackFloor
+    (by rw [context]; exact static) (by rw [context]; exact packet) request childFloor childCaller
+    childRec childPacket childWorld spawned core entered c).mono ?_⟩
+  intro after low finalCharge h
+  exact ⟨rfl, h⟩
 
 /-- **The run of a removal of amount zero, and the calls it opens** (P0 and P1 for
 `Lp.withdrawalUntil_zero_finishesCounted`): as `Lp.withdrawalUntil_negative_run`, for the
