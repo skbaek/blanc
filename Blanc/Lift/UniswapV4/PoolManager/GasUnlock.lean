@@ -2716,6 +2716,42 @@ def TakeTransferCall (ctx : CallContext) (currency recipient amount : U256) (W :
     made.message.context.recipient = currency.toAddress ∧ made.message.context.value = 0 ∧
       made.message.context.calldata = takeTransferPacket recipient amount
 
+/-- Gas forwarded to the recorded payment and its remaining call depth. The charge `spent`
+is what the executing take used before entering its transfer routine. -/
+def TakeTransferBounds (ctx : CallContext) (currency : U256) (grant spent : Nat)
+    (made : CallView.Call) : Prop :=
+  (if currency = 0 then except64th (grant - (spent + 36661)) + 2300
+    else except64th (grant - (spent + 2739))) ≤ made.message.gas ∧
+  made.message.context.depthLeft = ctx.depthLeft - 1
+
+/-- The bounds on the take's one transfer apply to its raw call item. -/
+theorem TakeTransferBounds.of_mem {ctx : CallContext} {currency : U256} {grant spent : Nat}
+    {items : List CallView.Item}
+    (record : CallView.CallsAre (CallView.calls items)
+      [fun made _ => TakeTransferBounds ctx currency grant spent made])
+    {made : CallView.Call} {inside : List CallView.Item} {after : World}
+    (member : CallView.Item.call made inside after ∈ items) :
+    TakeTransferBounds ctx currency grant spent made := by
+  induction items with
+  | nil => exact (List.not_mem_nil member).elim
+  | cons item rest ih =>
+    rcases List.mem_cons.mp member with rfl | later
+    · exact record.1
+    · cases item with
+      | step => exact ih record later
+      | call =>
+        have empty := record.2
+        clear ih record member
+        induction rest with
+        | nil => exact (List.not_mem_nil later).elim
+        | cons item rest ih =>
+          cases item with
+          | step =>
+            rcases List.mem_cons.mp later with impossible | later
+            · cases impossible
+            · exact ih later empty
+          | call => exact empty.elim
+
 /-- The result communicated by the actual nested transfer call. -/
 structure TakeTransferReturn (child : Frame) (postWorld : World → Prop) where
   output : Bytes
@@ -2758,7 +2794,8 @@ private theorem take_nativeTransferRunKeeps {postWorld : World → Prop} {ctx : 
       child.message.context.isStatic = false →
       ∃ result : TakeTransferReturn child postWorld, child.message.gas ≤ result.gas + spend) :
     ∃ out, RunKeeps ⟨0x31f8, ctx, s⟩ (.ok (.finished [] out))
-      (CallView.CallsAre · [TakeTransferCall ctx 0 recipient amount W]) ∧
+      (CallView.CallsAre · [fun made inside => TakeTransferCall ctx 0 recipient amount W made inside ∧
+        TakeTransferBounds ctx 0 G c made]) ∧
       postWorld out.world ∧ G - (c + 34388) - spend ≤ out.machine.gasLeft := by
   obtain ⟨⟨pc, actual, state⟩, ⟨pre⟩, atCall, sameContext, sameWorld, left, bounded, spawned⟩ :=
     take_nativeTransferCallWithWorld hc fork h notStatic nonzero ordinary depth funds (by omega) width (by omega)
@@ -2810,12 +2847,15 @@ private theorem take_nativeTransferRunKeeps {postWorld : World → Prop} {ctx : 
   exact ⟨out, RunKeeps.prefix pre (suffix.mono fun _ hL => CallView.CallsAre.mono
     (.cons (fun made _ h => by
       have ok : CallView.succeeded made.result = true := by rw [result.recorded h.2.2]; rfl
-      refine ⟨⟨child, h.2.1, checkpointWorld, h.2.2, ?_, ?_, ?_, ok⟩, h.1, ?_⟩
+      refine ⟨⟨⟨child, h.2.1, checkpointWorld, h.2.2, ?_, ?_, ?_, ok⟩, h.1, ?_⟩, ?_⟩
       · rw [h.2.1]; rfl
       · rw [h.2.1]; rfl
       · rw [h.2.1]; exact childStatic
-      rw [h.2.1]
-      exact ⟨rfl, rfl, ite_eq_left rfl ▸ ⟨rfl, rfl, rfl⟩⟩) .nil) hL),
+      · rw [h.2.1]
+        exact ⟨rfl, rfl, ite_eq_left rfl ▸ ⟨rfl, rfl, rfl⟩⟩
+      · unfold TakeTransferBounds
+        rw [h.2.1, ite_eq_left rfl]
+        exact ⟨gasFloor, childDepth⟩) .nil) hL),
     world.symm ▸ result.post, outGas⟩
 
 /-- Starting at the native transfer routine, execute a successful nested
@@ -2865,7 +2905,8 @@ private theorem take_erc20TransferRunKeeps {postWorld : World → Prop} {ctx : C
         result.output.length < 2 ^ 256 ∧
         (result.output.length = 0 ∨ 32 ≤ result.output.length ∧ Bytes.toU256 (result.output.take 32) = 1)) :
     ∃ out, RunKeeps ⟨0x31f8, ctx, s⟩ (.ok (.finished [] out))
-      (CallView.CallsAre · [TakeTransferCall ctx currency recipient amount W]) ∧
+      (CallView.CallsAre · [fun made inside =>
+        TakeTransferCall ctx currency recipient amount W made inside ∧ TakeTransferBounds ctx currency G c made]) ∧
       postWorld out.world ∧ G - (c + 2833) - spend ≤ out.machine.gasLeft := by
   obtain ⟨⟨pc, actual, state⟩, ⟨pre⟩, atCall, sameContext, sameWorld, left, paid, access, bounded, spawned⟩ :=
     take_erc20TransferCallWithWorld hc fork h nonzero canonicalCurrency canonicalRecipient size pointer
@@ -2918,12 +2959,15 @@ private theorem take_erc20TransferRunKeeps {postWorld : World → Prop} {ctx : C
   exact ⟨out, RunKeeps.prefix pre (suffix.mono fun _ hL => CallView.CallsAre.mono
     (.cons (fun made _ h => by
       have ok : CallView.succeeded made.result = true := by rw [result.recorded h.2.2]; rfl
-      refine ⟨⟨child, h.2.1, checkpointWorld, h.2.2, ?_, ?_, ?_, ok⟩, h.1, ?_⟩
+      refine ⟨⟨⟨child, h.2.1, checkpointWorld, h.2.2, ?_, ?_, ?_, ok⟩, h.1, ?_⟩, ?_⟩
       · rw [h.2.1]; rfl
       · rw [h.2.1]; rfl
       · rw [h.2.1]; exact childStatic
-      rw [h.2.1]
-      exact ⟨rfl, rfl, ite_eq_right nonzero ▸ ⟨rfl, rfl, rfl⟩⟩) .nil) hL),
+      · rw [h.2.1]
+        exact ⟨rfl, rfl, ite_eq_right nonzero ▸ ⟨rfl, rfl, rfl⟩⟩
+      · unfold TakeTransferBounds
+        rw [h.2.1, ite_eq_right nonzero]
+        exact ⟨gasFloor, childDepth⟩) .nil) hL),
     world.symm ▸ result.post, outGas⟩
 
 /-- Starting at the ERC-20 transfer routine, execute a successful nested
@@ -2998,10 +3042,11 @@ theorem take_successfulCallWithPostedWorldKeeps {f : Frame} {a : Address} {curre
             (result.output.length = 0 ∨ 32 ≤ result.output.length ∧
               Bytes.toU256 (result.output.take 32) = 1))) :
     ∃ running out meter sub trail, enter f = .run running ∧
-      RunKeeps running (.ok (.finished [] out)) (CallView.CallsAre · [
+      RunKeeps running (.ok (.finished [] out)) (CallView.CallsAre · [fun made inside =>
         TakeTransferCall f.message.context currency recipient amount
           (takePostedWorld f.checkpoint.world f.message.context.recipient
-            (deltaSlotU256 f.message.context.caller.toU256 currency))]) ∧
+            (deltaSlotU256 f.message.context.caller.toU256 currency)) made inside ∧
+        TakeTransferBounds f.message.context currency f.message.gas 1240 made]) ∧
       settle f (.finished [] out) = .ok (.success [] out.machine.gasLeft meter out.world sub trail) ∧
       postWorld out.world ∧
       f.message.gas - (if currency = 0 then 35628 else 4073) - spend ≤ out.machine.gasLeft := by
@@ -3014,9 +3059,11 @@ theorem take_successfulCallWithPostedWorldKeeps {f : Frame} {a : Address} {curre
   subst pc
   subst actual
   have complete : ∃ out, RunKeeps ⟨0x31f8, f.message.context, state⟩ (.ok (.finished [] out))
-        (CallView.CallsAre · [TakeTransferCall f.message.context currency recipient amount
+        (CallView.CallsAre · [fun made inside =>
+          TakeTransferCall f.message.context currency recipient amount
           (takePostedWorld f.checkpoint.world f.message.context.recipient
-            (deltaSlotU256 f.message.context.caller.toU256 currency))]) ∧ postWorld out.world ∧
+            (deltaSlotU256 f.message.context.caller.toU256 currency)) made inside ∧
+          TakeTransferBounds f.message.context currency f.message.gas 1240 made]) ∧ postWorld out.world ∧
         f.message.gas - (if currency = 0 then 35628 else 4073) - spend ≤ out.machine.gasLeft := by
     let postedWorld := takePostedWorld f.checkpoint.world f.message.context.recipient
       (deltaSlotU256 f.message.context.caller.toU256 currency)
@@ -3035,7 +3082,8 @@ theorem take_successfulCallWithPostedWorldKeeps {f : Frame} {a : Address} {curre
         rw [sameState]
         exact funds native
       rw [show TakeTransferCall f.message.context currency = TakeTransferCall f.message.context 0
-        from by rw [native]]
+        from by rw [native], show TakeTransferBounds f.message.context currency =
+        TakeTransferBounds f.message.context 0 from by rw [native]]
       refine take_nativeTransferRunKeeps (postWorld := postWorld) (W := postedWorld) (S := [0x0b0d9c09])
         (spend := spend) hc fork nativeReady notStatic positive nativeOrdinary depth nativeFunds
         remaining width (by simp only [List.length_cons, List.length_nil]; decide) ?_
@@ -3132,7 +3180,7 @@ theorem take_transferItem {f : Frame} {a : Address} {currency recipient amount :
       canonicalCurrency canonicalRecipient unlocked positive fits distinct credit ordinary funds depth
       gas width success
   obtain ⟨t, made, inside, after, calls, item⟩ := keeps.single
-  exact ⟨running, out, entered, t, made, inside, after, calls, item, post⟩
+  exact ⟨running, out, entered, t, made, inside, after, calls, item.1, post⟩
 
 /-- A fresh take runs to settlement and gives the actual nested transfer's
 checkpoint world, forwarded gas floor, depth, and staticity after the take's
