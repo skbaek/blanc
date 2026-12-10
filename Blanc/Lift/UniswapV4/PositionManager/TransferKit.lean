@@ -398,6 +398,22 @@ theorem cpsStep_extcodesize {a : U256} {rest : List U256}
     exact walk.step hop rfl (by intro h; cases h) hpn
       (k _ v hs' ((parentNext_context hpn).1.trans hctx) hst' (byteEq_of_eq hmem' hmem) (hw'.trans hw))
 
+theorem cpsStep_calldatacopy {d o sz : U256} {rest : List U256}
+    (hs : SFunc.RunSpine c nd (.next (.plain .calldatacopy) f) endN) (hctx : nd.start.context = ctx)
+    (hst : nd.start.state.stack = d :: o :: sz :: rest) (hmem : nd.start.state.memory.ByteEq mem)
+    (hw : nd.start.state.world = W)
+    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
+      nx.start.state.stack = rest →
+      nx.start.state.memory.ByteEq (mem.write d.toNat (ctx.calldata.sliceD o.toNat sz.toNat 0)) →
+      nx.start.state.world = W → R nx endN) : R nd endN := by
+  cases hs with
+  | next hop hrun hpn _ hs' =>
+    obtain ⟨hst', hmem', hw'⟩ := step_calldatacopy hst hrun
+    rw [hctx] at hmem'
+    exact walk.step hop rfl (by intro h; cases h) hpn
+      (k _ hs' ((parentNext_context hpn).1.trans hctx) hst' (byteEq_of_eq hmem' (byteEq_write hmem _ _))
+        (hw'.trans hw))
+
 theorem cpsStep_gas {st : List U256}
     (hs : SFunc.RunSpine c nd (.next (.plain .gas) f) endN) (hctx : nd.start.context = ctx)
     (hst : nd.start.state.stack = st) (hmem : nd.start.state.memory.ByteEq mem)

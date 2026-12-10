@@ -257,6 +257,7 @@ theorem safeGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     rw [WordBits.U256.and_comm] at flag
     exact flag
 
+/-- **`safeTransferFrom`** (four arguments) from its wrapper (`0x0245`). -/
 theorem safeTransferFrom_body {F x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (rules : F.start.context.block.rules.stateGas = none)
     (hs : SFunc.RunSpine cert nd t_0245_c346 none) (hc : nd.start.context = F.start.context)
