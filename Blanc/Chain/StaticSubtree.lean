@@ -825,22 +825,12 @@ theorem run_root_static {input : TopLevel.Input} {run : TopLevel.Result} {root :
     | ok top =>
       rw [htop] at accepted
       cases accepted
-      have hroot := Frame.runTop_root htop
-      cases hr : top.root with
-      | none => simp only [TopLevel.Result.execution?, hr, Option.map_none, reduceCtorEq] at entry
-      | some running =>
-        simp only [TopLevel.Result.execution?, hr, Option.map_some, Option.some.injEq] at entry
-        subst entry
-        rw [hr] at hroot
-        cases he : enterWith ⟨message, checkpoint⟩ (Frame.mk message checkpoint).checkpoint with
-        | done => rw [he] at hroot; cases hroot
-        | run r =>
-          rw [he] at hroot
-          cases hroot
-          obtain ⟨_, hctx, _⟩ := Frame.enterWith_run he
-          show running.context.isStatic = _
-          rw [hctx]
-          exact hstat
+      simp only [TopLevel.Result.execution?] at entry
+      obtain ⟨running, entered, rfl⟩ := Frame.topLevelExecution?_eq_some entry
+      obtain ⟨_, hctx, _⟩ := Frame.enterWith_run entered
+      show running.context.isStatic = _
+      rw [hctx]
+      exact hstat
 
 theorem stepRun_root_dynamic {block : BlockContext} {q : Jaune.Body.InterimResult} {op : BodyOperation}
     {rec : Body.OperationResult} {next : Jaune.Body.InterimResult} {root : TopLevel.Execution}
@@ -959,14 +949,14 @@ theorem vd_topPoints (b : Nat) {run : TopLevel.Result}
     VisitsDynamic (topPoints b run) := by
   cases run with
   | refused => exact vd_of_none fun pt hpt => nomatch hpt
-  | frame f refund top =>
+  | frame f refund _ =>
     unfold topPoints
     dsimp only
     refine vd_cons_none rfl ?_
-    cases hr : top.root with
+    cases hr : f.topLevelExecution? with
     | some r =>
       refine vd_rootPoints b (h _ ?_)
-      simp only [TopLevel.Result.execution?, hr, Option.map_some]
+      simp only [TopLevel.Result.execution?, hr]
     | none => exact vd_of_none fun pt hpt => by rcases List.mem_singleton.mp hpt with rfl; rfl
 
 theorem vd_txPoints (b : Nat) {run : Transaction.Result}
