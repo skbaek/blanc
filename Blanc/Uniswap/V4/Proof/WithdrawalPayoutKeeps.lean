@@ -92,14 +92,15 @@ callback, rows whose removal returned in `after` and whose callback finished in 
 `carry after → carry wc`, and `w` has `wc`'s state, then the request's only liquidity call keeps
 `carry` from the world it returned in to `w`, for `carry` that depends only on the state. -/
 theorem withdrawal_payout_keeps_of_records {min0 min1 : Nat} {W w : World} {root : CallMade} {books : RuleBooks}
-    {held : Holding} {ask : Ask} {P carry : World → Prop} {g0 d0 gas depth : Nat}
+    {held : Holding} {ask : Ask} {F P carry : World → Prop} {g0 d0 gas depth : Nat}
     {Then : Call → List Item → Prop}
     (posm : Lp.RunsPosm root.call.message.context)
-    (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
+    (token : held.pool.currency1 = books.forCurrency1.token.addr)
     (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
+    (apart0 : held.pool.currency0 ≠ 0 → held.pool.currency0 ≠ manager ∧ held.pool.currency0 ≠ Posm.addr)
     (recorded : Lp.WithdrawalEnvelopeCalls root.call.message.context (fun items => ∃ wc,
-      w.state = wc.state ∧ Lp.WithdrawalFundedCallsKept carry P g0 d0 gas depth W
+      w.state = wc.state ∧ Lp.WithdrawalFundedCallsKept carry F P g0 d0 gas depth W
         root.call.message.context.caller held.t ask.amount min0 min1 ask.recipient wc items)
       (calls root.inside))
     (opens : Lp.RemovalOpensThen W root.call.message.context held.t ask.amount min0 min1
@@ -107,11 +108,11 @@ theorem withdrawal_payout_keeps_of_records {min0 min1 : Nat} {W w : World} {root
     (ofState : ∀ w w', w'.state = w.state → carry w → carry w')
     (removal : CallMade) (only : liquidityCallsIn root.kept = [removal]) :
     carry removal.after → carry w := by
-  obtain ⟨_, actual, _, _, run, _, who, ⟨wc, same, site, access, after, middle, delta, fees, _,
+  obtain ⟨_, actual, _, _, run, _, who, ⟨wc, same, site, access, after, middle, delta, fees, _, _,
       kept, rows⟩, _, modifies, _, found, role, _, _⟩ :=
     withdrawalRequest_encloses_callbackWith posm recorded opens
-  have c0 : Lp.currency W held.t 0 = 0 := by
-    change (Lp.poolKey W held.t).currency0 = _; rw [pool, native]
+  have c0 : Lp.currency W held.t 0 = held.pool.currency0 := by
+    change (Lp.poolKey W held.t).currency0 = _; rw [pool]
   have c1 : Lp.currency W held.t 1 = books.forCurrency1.token.addr := by
     change (Lp.poolKey W held.t).currency1 = _; rw [pool, token]
   have plain : Lp.WithdrawalCallbackRows W root.call.message.context.caller held.t ask.amount min0 min1
@@ -127,7 +128,7 @@ theorem withdrawal_payout_keeps_of_records {min0 min1 : Nat} {W w : World} {root
       | call => exact ⟨observed.1, PositionManager.GasCallback.takePairObservedCalls_forgetFloors .leaf observed.2⟩
   have recordedCB : Lp.WithdrawalCallbackCalls W root.call.message.context.caller held.t ask.amount min0 min1
       ask.recipient (calls (tried run)) := ⟨site, access, after, middle, delta, fees, plain⟩
-  have single := modifies.trans (withdrawalCallback_committedRemoval run (.plain admitted) c0 c1
+  have single := modifies.trans (withdrawalCallback_committedRemoval run (.plain admitted) c0 c1 apart0
     books.forCurrency1.token.addr_ne_zero apart recordedCB found role)
   rw [only] at single
   cases List.cons.inj single |>.1
@@ -141,7 +142,7 @@ theorem withdrawal_payout_keeps_of_records {min0 min1 : Nat} {W w : World} {root
 world the request's call returns in whenever it holds in the world its only removal returned in. -/
 theorem withdrawal_payout_keeps {min0 min1 : Nat} {f : Frame} {root : CallMade} {s : Frame.State} {G : Nat}
     {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
-    {Gh : Proof.Ghost} {K g0 d0 gas depth : Nat}
+    {Gh : Proof.Ghost} {K K0 g0 d0 gas depth : Nat}
     {carry : World → Prop} (deadline : Nat)
     (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
     (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
@@ -172,21 +173,24 @@ theorem withdrawal_payout_keeps {min0 min1 : Nat} {f : Frame} {root : CallMade} 
       (PoolManager.flipWordPos (PoolManager.intW (Lp.position W held.t).hi.val)
         (PoolManager.intW (Lp.poolKey W held.t).tickSpacing.val)).toInt ∈ S)
     (seedsApart : Proof.PreApart (seeds ++
-      [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr] ++ constantPres))
+      [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr] ++ constantPres))
     (layout : ∀ b ∈ books.forCurrency1.token.reads ++ books.forCurrency1.allowanceReads,
       manager ≠ b ∧ (Lp.callbackWorld W f.message.context.caller).state.Protected b)
     (covered : TokenState (seeds ++
-      [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr])
+      [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr])
       books.forCurrency1.token 0 (Lp.callbackWorld W f.message.context.caller) K)
     (zero : ∀ s, books.forCurrency1.allowance (Lp.callbackWorld W f.message.context.caller)
       manager s = 0)
     (code : ((Lp.callbackWorld W f.message.context.caller).state.get
       books.forCurrency1.token.addr).code.size ≠ 0)
-    (fits : totalEther (Lp.callbackWorld W f.message.context.caller).state < 2 ^ 256)
-    (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
+    (firstAt : Lp.FirstAt held.pool.currency0 books.forCurrency0
+      (seeds ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr]) 0 K0
+      (Lp.callbackWorld W f.message.context.caller))
+    (token : held.pool.currency1 = books.forCurrency1.token.addr)
     (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
-    (nativePays : EtherPaysOut ask.recipient g0 d0 root.attempt)
+    (firstPays : Lp.FirstPaysOut held.pool.currency0 books.forCurrency0 books.forCurrency1 ask.recipient g0 d0
+      root.attempt)
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
     (rules : KeepsRulesInside books.forCurrency1 root.attempt)
     (payments : ∀ callback state site access after,
@@ -212,35 +216,36 @@ theorem withdrawal_payout_keeps {min0 min1 : Nat} {f : Frame} {root : CallMade} 
       ReturnsTo root.call.result w' → carry removal.after → carry w' := by
   have ctxEq : root.call.message.context = f.message.context := by rw [message]
   have tokenMember : deltaPre Posm.addr books.forCurrency1.token.addr ∈
-      seeds ++ [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr] :=
+      seeds ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr] :=
     List.mem_append_right _ (.tail _ (.head _))
   obtain ⟨out, run, _, cleared, locked, opens, recorded⟩ :=
-    Lp.withdrawalUntil_negative_fundedExactOfBooksKept (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := 0)
+    Lp.withdrawalUntil_negative_fundedExactOfBooksKept (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
       (B0 := books.forCurrency0)
       held.t ask.amount ask.recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
       hlocked hmgr hposm hside hx hpart quiet minima hfresh hG hgas related positionListed owedFits facts
       preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
       (by rw [pool]; exact token) seedsApart
-      (by rw [pool, native]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
+      (by rw [pool]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
       (Or.inr ⟨by rw [ctxEq]; exact hrec, by rw [ctxEq]; exact hcode⟩) admitted
       (fun c hc mine => by
         rcases mine with ⟨h, _⟩ | ⟨h, _⟩
         · exact apart.1 (hc.symm.trans h)
         · exact apart.2 (hc.symm.trans h))
-      (by rw [Lp.FirstPaysOut, pool, native, ite_eq_left rfl]; exact nativePays) pays rules layout covered
-      zero code (by rw [Lp.FirstAt, pool, native, ite_eq_left rfl]; exact fits) payments posted kept
+      (by rw [pool]; exact firstPays) pays rules layout covered
+      zero code (by rw [pool]; exact firstAt) payments posted kept
   obtain ⟨returns, inside⟩ := withdrawal_returnsTo_of_run item entered kind run hrec cleared locked
   rw [← inside, ← ctxEq] at opens recorded
   intro removal w' only returned
   rw [ReturnsTo.world_unique returned returns]
-  exact withdrawal_payout_keeps_of_records (by rw [ctxEq]; exact ⟨hrec, hcode⟩) native token pool
-    admitted apart recorded opens ofState removal only
+  rw [pool] at recorded
+  exact withdrawal_payout_keeps_of_records (by rw [ctxEq]; exact ⟨hrec, hcode⟩) token pool
+    admitted apart (Lp.FirstPaysOut.apart (fun _ => firstPays) root.call.message.context) recorded opens ofState removal only
 
 /-- **The payout keeps `carry` at the amount zero** (fee collection): as `withdrawal_payout_keeps`,
 under the premises of `withdrawal_join_of_frame_books_zero`. -/
 theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.State}
     {G : Nat} {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
-    {Gh : Proof.Ghost} {K g0 d0 gas depth : Nat}
+    {Gh : Proof.Ghost} {K K0 g0 d0 gas depth : Nat}
     {carry : World → Prop} (deadline : Nat)
     (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
     (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
@@ -270,21 +275,24 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
       (PoolManager.flipWordPos (PoolManager.intW (Lp.position W held.t).hi.val)
         (PoolManager.intW (Lp.poolKey W held.t).tickSpacing.val)).toInt ∈ S)
     (seedsApart : Proof.PreApart (seeds ++
-      [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr] ++ constantPres))
+      [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr] ++ constantPres))
     (layout : ∀ b ∈ books.forCurrency1.token.reads ++ books.forCurrency1.allowanceReads,
       manager ≠ b ∧ (Lp.callbackWorld W f.message.context.caller).state.Protected b)
     (covered : TokenState (seeds ++
-      [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr])
+      [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr])
       books.forCurrency1.token 0 (Lp.callbackWorld W f.message.context.caller) K)
     (zero : ∀ s, books.forCurrency1.allowance (Lp.callbackWorld W f.message.context.caller)
       manager s = 0)
     (code : ((Lp.callbackWorld W f.message.context.caller).state.get
       books.forCurrency1.token.addr).code.size ≠ 0)
-    (fits : totalEther (Lp.callbackWorld W f.message.context.caller).state < 2 ^ 256)
-    (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
+    (firstAt : Lp.FirstAt held.pool.currency0 books.forCurrency0
+      (seeds ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr]) 0 K0
+      (Lp.callbackWorld W f.message.context.caller))
+    (token : held.pool.currency1 = books.forCurrency1.token.addr)
     (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
-    (nativePays : EtherPaysOut ask.recipient g0 d0 root.attempt)
+    (firstPays : Lp.FirstPaysOut held.pool.currency0 books.forCurrency0 books.forCurrency1 ask.recipient g0 d0
+      root.attempt)
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
     (rules : KeepsRulesInside books.forCurrency1 root.attempt)
     (payments : ∀ callback state site access after,
@@ -313,35 +321,36 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
   subst hzero
   have ctxEq : root.call.message.context = f.message.context := by rw [message]
   have tokenMember : deltaPre Posm.addr books.forCurrency1.token.addr ∈
-      seeds ++ [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr] :=
+      seeds ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr] :=
     List.mem_append_right _ (.tail _ (.head _))
   obtain ⟨out, run, _, cleared, locked, opens, recorded⟩ :=
-    Lp.withdrawalUntil_zero_fundedExactOfBooksKept (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := 0)
+    Lp.withdrawalUntil_zero_fundedExactOfBooksKept (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
       (B0 := books.forCurrency0)
       held.t recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
       hlocked hmgr hposm hside holds quiet hfresh hG hgas related positionListed feesFit facts
       preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
       (by rw [pool]; exact token) seedsApart
-      (by rw [pool, native]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
+      (by rw [pool]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
       (Or.inr ⟨by rw [ctxEq]; exact hrec, by rw [ctxEq]; exact hcode⟩) admitted
       (fun c hc mine => by
         rcases mine with ⟨h, _⟩ | ⟨h, _⟩
         · exact apart.1 (hc.symm.trans h)
         · exact apart.2 (hc.symm.trans h))
-      (by rw [Lp.FirstPaysOut, pool, native, ite_eq_left rfl]; exact nativePays) pays rules layout covered
-      zero code (by rw [Lp.FirstAt, pool, native, ite_eq_left rfl]; exact fits) payments posted kept
+      (by rw [pool]; exact firstPays) pays rules layout covered
+      zero code (by rw [pool]; exact firstAt) payments posted kept
   obtain ⟨returns, inside⟩ := withdrawal_returnsTo_of_run item entered kind run hrec cleared locked
   rw [← inside, ← ctxEq] at opens recorded
   intro removal w' only returned
   rw [ReturnsTo.world_unique returned returns]
-  exact withdrawal_payout_keeps_of_records (by rw [ctxEq]; exact ⟨hrec, hcode⟩) native token pool
-    admitted apart recorded opens ofState removal only
+  rw [pool] at recorded
+  exact withdrawal_payout_keeps_of_records (by rw [ctxEq]; exact ⟨hrec, hcode⟩) token pool
+    admitted apart (Lp.FirstPaysOut.apart (fun _ => firstPays) root.call.message.context) recorded opens ofState removal only
 
 /-- **The payout keeps `carry` for any amount** up to the position's liquidity:
 `withdrawal_payout_keeps` for a positive amount and `withdrawal_payout_keeps_zero` for `0`. -/
 theorem withdrawal_payout_keeps_any {min0 min1 : Nat} {f : Frame} {root : CallMade} {s : Frame.State}
     {G : Nat} {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
-    {Gh : Proof.Ghost} {K g0 d0 gas depth : Nat}
+    {Gh : Proof.Ghost} {K K0 g0 d0 gas depth : Nat}
     {carry : World → Prop} (deadline : Nat)
     (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
     (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
@@ -373,21 +382,24 @@ theorem withdrawal_payout_keeps_any {min0 min1 : Nat} {f : Frame} {root : CallMa
       (PoolManager.flipWordPos (PoolManager.intW (Lp.position W held.t).hi.val)
         (PoolManager.intW (Lp.poolKey W held.t).tickSpacing.val)).toInt ∈ S)
     (seedsApart : Proof.PreApart (seeds ++
-      [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr] ++ constantPres))
+      [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr] ++ constantPres))
     (layout : ∀ b ∈ books.forCurrency1.token.reads ++ books.forCurrency1.allowanceReads,
       manager ≠ b ∧ (Lp.callbackWorld W f.message.context.caller).state.Protected b)
     (covered : TokenState (seeds ++
-      [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr])
+      [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr])
       books.forCurrency1.token 0 (Lp.callbackWorld W f.message.context.caller) K)
     (zero : ∀ s, books.forCurrency1.allowance (Lp.callbackWorld W f.message.context.caller)
       manager s = 0)
     (code : ((Lp.callbackWorld W f.message.context.caller).state.get
       books.forCurrency1.token.addr).code.size ≠ 0)
-    (fits : totalEther (Lp.callbackWorld W f.message.context.caller).state < 2 ^ 256)
-    (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
+    (firstAt : Lp.FirstAt held.pool.currency0 books.forCurrency0
+      (seeds ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr]) 0 K0
+      (Lp.callbackWorld W f.message.context.caller))
+    (token : held.pool.currency1 = books.forCurrency1.token.addr)
     (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
-    (nativePays : EtherPaysOut ask.recipient g0 d0 root.attempt)
+    (firstPays : Lp.FirstPaysOut held.pool.currency0 books.forCurrency0 books.forCurrency1 ask.recipient g0 d0
+      root.attempt)
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
     (rules : KeepsRulesInside books.forCurrency1 root.attempt)
     (payments : ∀ callback state site access after,
@@ -416,14 +428,14 @@ theorem withdrawal_payout_keeps_any {min0 min1 : Nat} {f : Frame} {root : CallMa
     refine withdrawal_payout_keeps_zero deadline item message entered kind hcode hfork hcd
       hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside hzero holds unsubscribed quiet
       hfresh hG hgas related positionListed (fun i => ?_) facts preApart tracked0 tracked1
-      lowerBitmap upperBitmap seedsApart layout covered zero code fits native token pool admitted
-      apart nativePays pays rules payments posted ofState kept
+      lowerBitmap upperBitmap seedsApart layout covered zero code firstAt token pool admitted
+      apart firstPays pays rules payments posted ofState kept
     rw [← Lp.owed_zero, ← hzero]
     exact owedFits i
   · exact withdrawal_payout_keeps deadline item message entered kind hcode hfork hcd hlive
       hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart unsubscribed quiet minima hfresh hG
       hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap
-      seedsApart layout covered zero code fits native token pool admitted apart nativePays pays
+      seedsApart layout covered zero code firstAt token pool admitted apart firstPays pays
       rules payments posted ofState kept
 
 end Blanc.V4.Headline

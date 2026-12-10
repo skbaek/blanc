@@ -94,19 +94,6 @@ theorem Lp.takeCredit_funded {S : List Bytes} {B : RuleBook} {w : World}
   rw [reading] at h
   omega
 
-/-- The second take reads the one remaining credit from the manager.
-Coverage of its books at that unlocked world bounds this whole credit,
-including when the first payment entered the manager. -/
-theorem Lp.secondTake_credit_funded {S : List Bytes} {B : RuleBook} {w : World}
-    {ctx : CallContext} {cur : U256} {U : Int} {K : Nat}
-    (covered : Headline.CoveredAt S B.token.addr U K w (B.token.balance w manager))
-    (pending : 0 ≤ U) (single : deltaCount w ≤ 1)
-    (mine : deltaPre ctx.recipient B.token.addr ∈ S) (token : cur.toAddress = B.token.addr)
-    (small : (takePairCredit ctx w cur).toNat < 2 ^ 127)
-    (positive : takePairCredit ctx w cur ≠ 0) :
-    (takePairCredit ctx w cur).toNat ≤ B.token.balance w manager :=
-  Lp.takeCredit_funded covered pending (.inl single) mine token small positive
-
 /-- **At the token's real call site a take meets the funds premise** of the public token-payment
 rule, with at most one other credit open (`Lp.takeCredit_funded`). This reads coverage before the
 debit, then follows the balance through the debit and zero-value call entry. -/

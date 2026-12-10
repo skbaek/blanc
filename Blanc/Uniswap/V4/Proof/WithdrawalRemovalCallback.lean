@@ -13,20 +13,20 @@ open PoolManager.GasModify (cw)
 /-- **The callback's funded rows, with the payout's carry to the callback's exit**: as
 `Lp.WithdrawalFundedCalls`, and if `carry` holds in the world the removal returned in (`after`, the
 rows' own), it holds in `final`, the world the callback finishes in. -/
-def Lp.WithdrawalFundedCallsKept (carry : World → Prop) (middleOK : World → Prop) (g0 d0 g1 d1 : Nat)
+def Lp.WithdrawalFundedCallsKept (carry : World → Prop) (firstOK middleOK : World → Prop) (g0 d0 g1 d1 : Nat)
     (W : World) (a : Address) (t : U256) (x min0 min1 : Nat) (recipient : Address) (final : World)
     (items : List CallView.Item) : Prop :=
   ∃ (site : Frame.Running) (access : Nat) (after middle : World) (delta fees : U256),
-    middleOK middle ∧ (carry after → carry final) ∧
+    firstOK after ∧ middleOK middle ∧ (carry after → carry final) ∧
       Lp.WithdrawalCallbackRows W a t x min0 min1 recipient site access after middle delta fees items
         (some (g0, d0)) (some (g1, d1))
 
-theorem Lp.WithdrawalFundedCallsKept.funded {carry P : World → Prop} {g0 d0 g1 d1 : Nat}
+theorem Lp.WithdrawalFundedCallsKept.funded {carry F P : World → Prop} {g0 d0 g1 d1 : Nat}
     {W : World} {a r : Address} {t : U256} {x min0 min1 : Nat} {final : World} {items : List CallView.Item}
-    (kept : Lp.WithdrawalFundedCallsKept carry P g0 d0 g1 d1 W a t x min0 min1 r final items) :
-    Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W a t x min0 min1 r items :=
-  let ⟨site, access, after, middle, delta, fees, checked, _, rows⟩ := kept
-  ⟨site, access, after, middle, delta, fees, checked, rows⟩
+    (kept : Lp.WithdrawalFundedCallsKept carry F P g0 d0 g1 d1 W a t x min0 min1 r final items) :
+    Lp.WithdrawalFundedCalls F P g0 d0 g1 d1 W a t x min0 min1 r items :=
+  let ⟨site, access, after, middle, delta, fees, firstChecked, checked, _, rows⟩ := kept
+  ⟨site, access, after, middle, delta, fees, firstChecked, checked, rows⟩
 
 /-- **Currency 0 where the removal's call starts** (world `w`): ether, the ether in existence
 fitting in a word; or token `B0`, its accounts apart from the manager and holding code, its state
@@ -84,7 +84,8 @@ theorem Lp.etherToken_finishRemovalKept {root : CallMade} {site : Frame.Running}
     TakePairStage ctx after first selected → TakePairStage ctx after other selected →
     Lp.EtherTokenPaymentSites root site 0x280 after seeds B0 B r → Lp.EtherTokenKeepSites site 0x280 after carry →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (Lp.WithdrawalFundedCallsKept carry (fun w => TokenState (seeds ++ listed) B.token U w K ∧
+      (Lp.WithdrawalFundedCallsKept carry (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
+        site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 r out.world) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child first other selected upper lower packed req flag receipt quiet
@@ -131,8 +132,11 @@ theorem Lp.etherToken_finishRemovalKept {root : CallMade} {site : Frame.Running}
     (by change (after.state.get (other.and addrMask).toAddress).code.size ≠ 0
         rw [tokenWord, and_mask160_addr, toAddress_toU256, token, tokenCode]; exact code)
     credit0 credit1 count stage0 stage1 sites keeps
+  have firstOK : Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0 ctx.recipient after :=
+    ⟨covered0, Lp.takePair_openCount (C := child.message.context) rfl
+      (by change other.toAddress = _; rw [tokenWord, toAddress_toU256, token]) credit1 count⟩
   refine ⟨out, tail.mono (fun items observed => ?_), countZero⟩
-  refine ⟨site, access, after, middle, delta, fees, ⟨middleState, openCount⟩, kept, ?_⟩
+  refine ⟨site, access, after, middle, delta, fees, firstOK, ⟨middleState, openCount⟩, kept, ?_⟩
   exact Lp.WithdrawalCallbackRows.of_settled site access after middle delta fees packet
     ⟨running, state, _, meter, sub, trail, entered, ⟨run⟩, settled⟩ quiet observed
 
@@ -178,7 +182,8 @@ theorem Lp.etherToken_finishRemoval {root : CallMade} {site : Frame.Running} {W 
     TakePairStage ctx after first selected → TakePairStage ctx after other selected →
     Lp.EtherTokenPaymentSites root site 0x280 after seeds B0 B r →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (Lp.WithdrawalFundedCalls (fun w => TokenState (seeds ++ listed) B.token U w K ∧
+      (Lp.WithdrawalFundedCalls (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
+        site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 r) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child first other selected upper lower packed req flag receipt quiet

@@ -19,7 +19,7 @@ the position the token names at the removal's return is kept to the world the re
 (`Lp.PositionKept removal.after t w'`). -/
 theorem withdrawal_payout_positionKept_any {min0 min1 : Nat} {f : Frame} {root : CallMade} {s : Frame.State}
     {G : Nat} {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
-    {Gh : Proof.Ghost} {K g0 d0 gas depth : Nat} (deadline : Nat)
+    {Gh : Proof.Ghost} {K K0 g0 d0 gas depth : Nat} (deadline : Nat)
     (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
     (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
     (hcode : f.message.context.code = Posm.code) (hfork : f.message.context.block.fork ∈ managerForks)
@@ -50,21 +50,24 @@ theorem withdrawal_payout_positionKept_any {min0 min1 : Nat} {f : Frame} {root :
       (PoolManager.flipWordPos (PoolManager.intW (Lp.position W held.t).hi.val)
         (PoolManager.intW (Lp.poolKey W held.t).tickSpacing.val)).toInt ∈ S)
     (seedsApart : Proof.PreApart (seeds ++
-      [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr] ++ constantPres))
+      [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr] ++ constantPres))
     (layout : ∀ b ∈ books.forCurrency1.token.reads ++ books.forCurrency1.allowanceReads,
       manager ≠ b ∧ (Lp.callbackWorld W f.message.context.caller).state.Protected b)
     (covered : TokenState (seeds ++
-      [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr])
+      [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr])
       books.forCurrency1.token 0 (Lp.callbackWorld W f.message.context.caller) K)
     (zero : ∀ s, books.forCurrency1.allowance (Lp.callbackWorld W f.message.context.caller)
       manager s = 0)
     (code : ((Lp.callbackWorld W f.message.context.caller).state.get
       books.forCurrency1.token.addr).code.size ≠ 0)
-    (fits : totalEther (Lp.callbackWorld W f.message.context.caller).state < 2 ^ 256)
-    (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
+    (firstAt : Lp.FirstAt held.pool.currency0 books.forCurrency0
+      (seeds ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr]) 0 K0
+      (Lp.callbackWorld W f.message.context.caller))
+    (token : held.pool.currency1 = books.forCurrency1.token.addr)
     (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
-    (nativePays : EtherPaysOut ask.recipient g0 d0 root.attempt)
+    (firstPays : Lp.FirstPaysOut held.pool.currency0 books.forCurrency0 books.forCurrency1 ask.recipient g0 d0
+      root.attempt)
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
     (rules : KeepsRulesInside books.forCurrency1 root.attempt)
     (payments : ∀ callback state site access after,
@@ -87,7 +90,7 @@ theorem withdrawal_payout_positionKept_any {min0 min1 : Nat} {f : Frame} {root :
     ∀ (removal : CallMade) (w' : World), liquidityCallsIn root.kept = [removal] →
       ReturnsTo root.call.result w' → Lp.PositionKept removal.after held.t w' := by
   intro removal w' only returned
-  exact withdrawal_payout_keeps_any (carry := Lp.PositionKept removal.after held.t) deadline item message entered kind hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code fits native token pool admitted apart nativePays pays rules payments
+  exact withdrawal_payout_keeps_any (carry := Lp.PositionKept removal.after held.t) deadline item message entered kind hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code firstAt token pool admitted apart firstPays pays rules payments
     (fun _ _ k => k.takePosted) (fun _ _ same k => k.of_state same) (kept removal.after) removal w' only
     returned (Lp.PositionKept.refl _ _)
 

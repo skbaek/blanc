@@ -64,30 +64,37 @@ theorem withdrawalCallback_committedRemoval_after {min0 min1 : Nat} {r : Frame.R
   obtain ⟨removal, after, _, delta, fees, present, _, role, ⟨g, meter, sub, trail, result⟩, _⟩ :=
     withdrawalCallback_removalAndTakes run posm paid native currency erc20 apart recorded
   exact ⟨removal, after, delta, fees,
-    withdrawalCallback_committedRemoval run paid native currency erc20 apart recorded present role,
+    withdrawalCallback_committedRemoval run paid native currency (fun h => (h rfl).elim) erc20 apart recorded
+      present role,
     present, ⟨g, meter, sub, trail, result⟩,
     withdrawalCallback_removal_after run posm recorded present role result⟩
 
 /-- The two positive payments of a request, omitting either zero lane, are read at the removal
-reached in that very request. Its reserve and open count come from the funded callback, and
-the token payment's gas and depth from the grant its take records. -/
+reached in that very request. The reserves and open counts come from the funded callback, and
+each token payment's gas and depth from the grant its take records. Currency 0 is ether or the
+token of `books.forCurrency0` (`Lp.FirstPaysOut`). -/
 theorem withdrawalRequest_paidAsOwedAt {min0 min1 : Nat} {W : World} {root : CallMade} {books : RuleBooks}
-    {held : Holding} {ask : Ask} {seeds : List Bytes} {U : Int} {K g0 d0 gas depth : Nat} {rword : Address}
+    {held : Holding} {ask : Ask} {seeds : List Bytes} {U U0 : Int} {K K0 g0 d0 gas depth : Nat} {rword : Address}
     (posm : Lp.RunsPosm root.call.message.context)
-    (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
+    (token : held.pool.currency1 = books.forCurrency1.token.addr)
     (pool : Lp.poolKey W held.t = held.pool)
     (paid : Lp.RecipientResolves
       (fun r => r = root.call.message.context.caller ∧ W.state.Protected Posm.addr) rword ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
     (recorded : Lp.WithdrawalEnvelopeCalls root.call.message.context
-      (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
-        deltaCount w ≤ 1) g0 d0 gas depth W root.call.message.context.caller held.t ask.amount min0 min1 rword)
+      (Lp.WithdrawalFundedCalls
+        (Lp.FirstOK held.pool.currency0 books.forCurrency0 books.forCurrency1 seeds U0 K0 Posm.addr)
+        (fun w => TokenState seeds books.forCurrency1.token U w K ∧ deltaCount w ≤ 1) g0 d0 gas depth
+        W root.call.message.context.caller held.t ask.amount min0 min1 rword)
       (calls root.inside))
     (opens : Lp.RemovalOpensThen W root.call.message.context held.t ask.amount min0 min1
       (Lp.currency W held.t 0) (Lp.currency W held.t 1) rword
       (fun c _ => Lp.RemovalExact W held.t ask.amount c) root.inside)
     (pending : 0 ≤ U) (member : deltaPre Posm.addr books.forCurrency1.token.addr ∈ seeds)
-    (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt) :
+    (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
+    (pending0 : 0 ≤ U0) (member0 : deltaPre Posm.addr held.pool.currency0 ∈ seeds)
+    (firstPays : held.pool.currency0 ≠ 0 → Lp.FirstPaysOut held.pool.currency0 books.forCurrency0 books.forCurrency1 ask.recipient g0 d0
+      root.attempt) :
     ∃ (removal : CallMade) (after : World) (delta fees : U256),
       Item.call removal.call removal.inside removal.after ∈ ownCalls root.inside ∧
       liquidityCallsIn root.kept = [removal] ∧ ByPosmToManager selModifyLiquidity removal.call ∧
@@ -115,16 +122,18 @@ theorem withdrawalRequest_paidAsOwedAt {min0 min1 : Nat} {W : World} {root : Cal
     rw [TransientStorage.getD_setStorageValue_ne _ (by decide +kernel : manager ≠ Posm.addr)]
     exact getD_setStorageValue_self _ _ _ _
   obtain ⟨removal, after, delta, fees, seen, sel, reply, removed, owed⟩ :=
-    withdrawalCallback_paidAsOwedAt_of_funded run who native token pool locked apart rows enclosed
-      scope exactAt pending member (.inr posm) pays
+    withdrawalCallback_paidAsOwedAt_of_funded run who token pool locked apart rows enclosed
+      scope exactAt pending member (.inr posm) pays pending0 member0 firstPays
   have rawMember := (CallView.call_mem_calls _).mp seen
   obtain ⟨g, meter, sub, trail, result⟩ := reply
   have resumed := withdrawalCallback_removal_after run who rows.forgetFloors.forget seen sel result
-  have c0 : Lp.currency W held.t 0 = 0 := by change (Lp.poolKey W held.t).currency0 = _; rw [pool, native]
+  have c0 : Lp.currency W held.t 0 = held.pool.currency0 := by
+    change (Lp.poolKey W held.t).currency0 = _; rw [pool]
   have c1 : Lp.currency W held.t 1 = books.forCurrency1.token.addr := by
     change (Lp.poolKey W held.t).currency1 = _; rw [pool, token]
   have only := modifies.trans (withdrawalCallback_committedRemoval run locked c0 c1
-    books.forCurrency1.token.addr_ne_zero apart rows.forgetFloors.forget seen sel)
+    (Lp.FirstPaysOut.apart firstPays root.call.message.context) books.forCurrency1.token.addr_ne_zero apart
+    rows.forgetFloors.forget seen sel)
   exact ⟨removal, after, delta, fees, scope _ (mem_ownCalls_of_immediate rawMember), only, sel,
     (congrArg (fun c : CallMade => c.call.start) (unique removal seen sel)).trans start, ⟨g, meter, sub, trail, result⟩, resumed, removed, owed⟩
 

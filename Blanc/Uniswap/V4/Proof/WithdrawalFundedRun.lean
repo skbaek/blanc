@@ -42,7 +42,7 @@ are funded rows: the take grants and the second arm's checkpoint property record
 finish at the actual modification site (`funded`, the shape `Lp.etherToken_finishRemoval`
 concludes). `core` supplies the removal's accounting conditions with no condition on the tail. -/
 theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.State}
-    {G : Nat} {W : World} {P : World → Prop} (t : U256) (x : Nat) (recipient : Address)
+    {G : Nat} {W : World} {F P : World → Prop} (t : U256) (x : Nat) (recipient : Address)
     (deadline : Nat) {min0 min1 g0 g1 d0 d1 : Nat}
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawalWith W t x deadline min0 min1 recipient)
@@ -61,7 +61,7 @@ theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.S
     (funded : ∀ callback state site access,
       Lp.NegativeRemovalSite W ctx G t x min0 min1 recipient callback state site access →
       ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-        (Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W ctx.caller t x min0 min1 recipient) ∧
+        (Lp.WithdrawalFundedCalls F P g0 d0 g1 d1 W ctx.caller t x min0 min1 recipient) ∧
         (out.world.transientStorage.getD managerWord.toAddress .empty).get
           PoolManager.countSlotU256 = 0) :
     ∃ out, ∃ run : Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out))),
@@ -69,7 +69,7 @@ theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.S
       Locked out.world ∧
       Lp.RemovalOpensThen W ctx t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient
         (fun removal _ => Lp.RemovalExact W t x removal) (CallView.tried run) ∧
-      Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W ctx.caller t x min0 min1 recipient)
+      Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalFundedCalls F P g0 d0 g1 d1 W ctx.caller t x min0 min1 recipient)
         (CallView.calls (CallView.tried run)) := by
   obtain ⟨outerMinimum, floorBound, _⟩ := Lp.withdrawGasFloor_bounds hgas
   have floorBound' :
@@ -78,11 +78,11 @@ theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.S
     simpa only [Bool.false_eq_true, ↓reduceIte] using floorBound
   have callbackMinimum : 23971 ≤ except64th (except64th (G - 4258) - 3690) := by omega
   have keeps : ∃ out, RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out))
-      (Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W ctx.caller t x min0 min1 recipient)) ∧
+      (Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalFundedCalls F P g0 d0 g1 d1 W ctx.caller t x min0 min1 recipient)) ∧
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world := by
     refine Lp.withdrawalUntil_finishesWithCallbackKeeps
-      (Qc := Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W ctx.caller t x min0 min1 recipient) W t x recipient deadline
+      (Qc := Lp.WithdrawalFundedCalls F P g0 d0 g1 d1 W ctx.caller t x min0 min1 recipient) W t x recipient deadline
       hcode hfork hcd hlive hdl hstatic (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum
       (by omega) ?_
     intro callback state rec code caller value static depth block packet saved callbackFloor

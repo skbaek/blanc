@@ -75,7 +75,8 @@ theorem Lp.etherToken_finishZeroRemovalKept {root : CallMade} {site : Frame.Runn
     TakePairStage ctx after (cw ctx 0x224) selected → TakePairStage ctx after (cw ctx 0x244) selected →
     Lp.EtherTokenPaymentSites root site 0x280 after seeds B0 B r → Lp.EtherTokenKeepSites site 0x280 after carry →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (Lp.WithdrawalFundedCallsKept carry (fun w => TokenState (seeds ++ listed) B.token U w K ∧
+      (Lp.WithdrawalFundedCallsKept carry (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
+        site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t 0 0 0 r out.world) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child C V base lo up slot liq in0 in1 fees delta events postKey0 postKey1 first after
@@ -146,7 +147,8 @@ theorem Lp.etherToken_finishZeroRemovalFunded {root : CallMade} {site : Frame.Ru
     TakePairStage ctx after (cw ctx 0x224) selected → TakePairStage ctx after (cw ctx 0x244) selected →
     Lp.EtherTokenPaymentSites root site 0x280 after seeds B0 B r →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (Lp.WithdrawalFundedCalls (fun w => TokenState (seeds ++ listed) B.token U w K ∧
+      (Lp.WithdrawalFundedCalls (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
+        site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t 0 0 0 r) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child C V base lo up slot liq in0 in1 fees delta events postKey0 postKey1 first after

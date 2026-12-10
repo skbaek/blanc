@@ -24,6 +24,36 @@ def Lp.FirstPaysOut (c0 : Address) (B0 B : RuleBook) (r : Address) (g d : Nat) (
   else B0.token.addr = c0 ∧ c0 ≠ B.token.addr ∧ TokenPaysOut B0 r g d run ∧
     ∀ context : CallContext, context.recipient = c0 → ¬ Lp.Ours context
 
+/-- **The first take's checkpoint** (world `w`, where the removal returned): if currency 0 is a
+token, `B0`'s state over the seeds; and at most one delta open, or two with `p`'s credit in `B`'s
+token among them. -/
+def Lp.FirstOK (c0 : Address) (B0 B : RuleBook) (S : List Bytes) (U0 : Int) (K0 : Nat) (p : Address)
+    (w : World) : Prop :=
+  (c0 ≠ 0 → TokenState S B0.token U0 w K0) ∧
+    (deltaCount w ≤ 1 ∨ deltaCount w ≤ 2 ∧ delta w p B.token.addr ≠ 0)
+
+/-- Currency 0, paid out as `Lp.FirstPaysOut` says where it is a token, is not the second take's
+token. -/
+theorem Lp.FirstPaysOut.distinct {c0 : Address} {B0 B : RuleBook} {r : Address} {g d : Nat}
+    {run : CallView.Item} (firstPays : c0 ≠ 0 → Lp.FirstPaysOut c0 B0 B r g d run) : c0 ≠ B.token.addr := by
+  by_cases ether : c0 = 0
+  · rw [ether]
+    exact B.token.addr_ne_zero.symm
+  · have pays := firstPays ether
+    simp only [Lp.FirstPaysOut, ether, ↓reduceIte] at pays
+    exact pays.2.1
+
+/-- A currency-0 token paid out as `Lp.FirstPaysOut` says is neither contract: a call to it with
+either contract's code (`base` with its recipient and code replaced) would be ours. -/
+theorem Lp.FirstPaysOut.apart {c0 : Address} {B0 B : RuleBook} {r : Address} {g d : Nat}
+    {run : CallView.Item} (firstPays : c0 ≠ 0 → Lp.FirstPaysOut c0 B0 B r g d run) (base : CallContext)
+    (token0 : c0 ≠ 0) : c0 ≠ manager ∧ c0 ≠ Posm.addr := by
+  have pays := firstPays token0
+  simp only [Lp.FirstPaysOut, token0, ↓reduceIte] at pays
+  have outside := pays.2.2.2
+  exact ⟨fun same => outside { base with recipient := c0, code := managerCode } rfl (.inl ⟨same, rfl⟩),
+    fun same => outside { base with recipient := c0, code := Posm.code } rfl (.inr ⟨same, rfl⟩)⟩
+
 /-- The actual frames and payment records at the two positive-credit TAKE_PAIR sites: the first
 take's payment (`Lp.firstPayment`: ether, or token `B0`) and the second take's transfer of `B`. -/
 structure Lp.EtherTokenPaymentSites (root : CallMade) (site : Frame.Running) (p : Nat)
@@ -85,6 +115,44 @@ theorem Lp.EtherTokenKeepSites.trivial (site : Frame.Running) (p : Nat) (before 
     Lp.EtherTokenKeepSites site p before (fun _ => True) := by
   refine ⟨?_, ?_⟩ <;> (intros; unfold Lp.TakeNested Lp.TransferKeeps; intros; trivial)
 
+/-- **The open deltas where the TAKE_PAIR starts**: the manager's count holds one per nonzero
+credit, so at most one delta is open, or two with the second credit (in `B`'s token) among them. -/
+theorem Lp.takePair_openCount {C ctx : CallContext} {before : World} {B : RuleBook}
+    {other high low : U256} (managerCtx : C.recipient = managerWord.toAddress)
+    (addr : other.toAddress = B.token.addr) (lowRead : tget before C (currencyDeltaKey ctx other) = low)
+    (count : tget before C PoolManager.countSlotU256 = (if high = 0 then 0 else 1) + (if low = 0 then 0 else 1)) :
+    deltaCount before ≤ 1 ∨ deltaCount before ≤ 2 ∧ delta before ctx.recipient B.token.addr ≠ 0 := by
+  have key1Eq : currencyDeltaKey ctx other = Nat.toU256 (hashSlot (deltaPre ctx.recipient B.token.addr) 0) := by
+    have hk : currencyDeltaKey ctx other = PoolManager.deltaSlotU256 ctx.recipient.toU256 (other.and addrMask) :=
+      (takePair_debitSlot ctx other).symm
+    rw [hk, and_mask160, Proof.deltaSlotU256_eq, addr]
+  have rawLow : takePairCredit ctx before other = low := by
+    simpa only [tget, managerCtx, takePairCredit] using lowRead
+  have lowWord : delta before ctx.recipient B.token.addr = low.toInt := by
+    rw [← rawLow]
+    unfold delta tload takePairCredit
+    rw [key1Eq, managerWord_toAddress, wrapI256_word]
+  have counted := count
+  unfold tget at counted
+  rw [managerCtx, managerWord_toAddress, PoolManager.countSlotU256_eq] at counted
+  by_cases lowZero : low = 0
+  · rw [ite_eq_left lowZero] at counted
+    left
+    by_cases highZero : high = 0
+    · rw [ite_eq_left highZero] at counted
+      exact (congrArg U256.toNat counted).le.trans (by decide)
+    · rw [ite_eq_right highZero] at counted
+      exact (congrArg U256.toNat counted).le
+  · rw [ite_eq_right lowZero] at counted
+    have live : delta before ctx.recipient B.token.addr ≠ 0 := by
+      rw [lowWord]
+      exact fun zero => lowZero (WordBits.U256.toInt_eq_zero_iff.mp zero)
+    by_cases highZero : high = 0
+    · rw [ite_eq_left highZero] at counted
+      exact .inl (congrArg U256.toNat counted).le
+    · rw [ite_eq_right highZero] at counted
+      exact .inr ⟨(congrArg U256.toNat counted).le, live⟩
+
 /-- From the decoded TAKE_PAIR, the native and token payout rules fund the
 two arms and the callback returns with the manager's open-delta count zero.
 The token's coverage is supplied once, before either payment. -/
@@ -144,12 +212,7 @@ theorem Lp.etherToken_finishTakePairKept (query : QueryObservation) {root : Call
     exact fun h => nonzeroToken (Address.toU256_inj h)
   have key0Eq : key0 = Nat.toU256 (hashSlot (deltaPre ctx.recipient c0) 0) := by rw [show key0 = currencyDeltaKey ctx first from rfl, keyWord, firstWord]
   have key1Eq : key1 = Nat.toU256 (hashSlot (deltaPre ctx.recipient B.token.addr) 0) := by rw [show key1 = currencyDeltaKey ctx other from rfl, keyWord, addr]
-  have apart01 : c0 ≠ B.token.addr := by
-    by_cases ether : c0 = 0
-    · rw [ether]
-      exact nonzeroToken.symm
-    · simp only [Lp.FirstPaysOut, ether, ↓reduceIte] at firstPays
-      exact firstPays.2.1
+  have apart01 : c0 ≠ B.token.addr := Lp.FirstPaysOut.distinct fun _ => firstPays
   obtain ⟨keys, notCount0, notCount1⟩ := Lp.takeKeys_apart apart member0 tokenMember apart01
   rw [← key0Eq, ← key1Eq] at keys
   rw [← key0Eq] at notCount0
@@ -221,27 +284,7 @@ theorem Lp.etherToken_finishTakePairKept (query : QueryObservation) {root : Call
         have grant := (step_gasBound cut _ spawn).1
         have below := prefixPath.gasMeasure_le.trans_lt siteGas
         have smallGrant : take.message.gas < 2 ^ 63 := by omega
-        have rawHigh : takePairCredit ctx before first = high := by
-          simpa only [tget, managerCtx, takePairCredit] using highRead
-        have rawLow : takePairCredit ctx before other = low := by
-          simpa only [tget, managerCtx, takePairCredit] using lowRead
-        have highLive : high ≠ 0 := fun zero => live (rawHigh.trans zero)
-        have lowWord : delta before ctx.recipient B.token.addr = low.toInt := by
-          rw [← rawLow]
-          unfold delta tload takePairCredit
-          rw [show currencyDeltaKey ctx other = key1 from rfl, key1Eq, managerWord_toAddress, wrapI256_word]
-        have counted := count
-        unfold tget at counted
-        rw [managerCtx, managerWord_toAddress, PoolManager.countSlotU256_eq, ite_eq_right highLive] at counted
-        have open01 : deltaCount before ≤ 1 ∨
-            deltaCount before ≤ 2 ∧ delta before ctx.recipient B.token.addr ≠ 0 := by
-          by_cases lowZero : low = 0
-          · rw [ite_eq_left lowZero] at counted
-            exact .inl (congrArg U256.toNat counted).le
-          · rw [ite_eq_right lowZero] at counted
-            refine .inr ⟨(congrArg U256.toNat counted).le, ?_⟩
-            rw [lowWord]
-            exact fun zero => lowZero (WordBits.U256.toInt_eq_zero_iff.mp zero)
+        have open01 := Lp.takePair_openCount managerCtx addr lowRead count
         exact Lp.firstTokenTake_countPost managerCtx world tokenWord (fun h => distinct (addr0.symm.trans h))
           stage0 live tag apart (addr0 ▸ member0) tokenMember open01 ours
           (fun context hc => outside0 context (hc.trans addr0)) pays0 childFork smallGrant

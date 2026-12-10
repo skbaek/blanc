@@ -108,7 +108,8 @@ theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r : Add
     (∀ after, (∃ delta fees charge, NegativeModifyCallbackReceipt site child delta fees after charge) →
       Lp.EtherTokenKeepSites site 0x280 after carry) →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (Lp.WithdrawalFundedCallsKept carry (fun w => TokenState (seeds ++ listed) B.token U w K ∧
+      (Lp.WithdrawalFundedCallsKept carry (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
+        site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 r out.world) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get
         PoolManager.countSlotU256 = 0 := by
@@ -190,7 +191,8 @@ theorem Lp.negativeRemoval_fundedAt {root : CallMade} {W : World} {a r : Address
     (∀ after, (∃ delta fees charge, NegativeModifyCallbackReceipt site child delta fees after charge) →
       Lp.RemovalPaymentSite root W a t x min0 min1 r B0 B seeds site access after) →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (Lp.WithdrawalFundedCalls (fun w => TokenState (seeds ++ listed) B.token U w K ∧
+      (Lp.WithdrawalFundedCalls (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
+        site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 r) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get
         PoolManager.countSlotU256 = 0 := by
@@ -297,7 +299,8 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
       Lp.RemovalOpensThen W ctx t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient
         (fun removal _ => Lp.RemovalExact W t x removal) (CallView.tried run) ∧
       Lp.WithdrawalEnvelopeCalls ctx (fun items => ∃ wc, out.world.state = wc.state ∧
-        Lp.WithdrawalFundedCallsKept carry (fun w =>
+        Lp.WithdrawalFundedCallsKept carry (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
+        Posm.addr) (fun w =>
         TokenState (seeds ++ listed) B.token U w K ∧ deltaCount w ≤ 1) g0 d0 g1 d1 W ctx.caller t x min0 min1
         recipient wc items) (CallView.calls (CallView.tried run)) := by
   have apart : Lp.WordsApart W t := Lp.wordsApart_of_books related positionListed
@@ -310,7 +313,8 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
   have callbackMinimum : 23971 ≤ except64th (except64th (G - 4258) - 3690) := by omega
   have keeps : ∃ out, RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out))
       (Lp.WithdrawalEnvelopeCalls ctx (fun items => ∃ wc, out.world.state = wc.state ∧
-        Lp.WithdrawalFundedCallsKept carry (fun w =>
+        Lp.WithdrawalFundedCallsKept carry (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
+        Posm.addr) (fun w =>
         TokenState (seeds ++ listed) B.token U w K ∧ deltaCount w ≤ 1) g0 d0 g1 d1 W ctx.caller t x min0 min1
         recipient wc items)) ∧
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
@@ -355,6 +359,7 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
       childFloor core (fun after receipt => payments callback state site access after atSite receipt)
       (fun after receipt => kept callback state site access after atSite receipt)
     obtain ⟨walk⟩ := callbackWalk
+    rw [siteRec] at tail
     exact ⟨out, RunKeeps.prefix walk tail, by simpa only [managerWord_toAddress] using countZero⟩
   obtain ⟨out, ⟨run, calls⟩, size, cleared, locked⟩ := keeps
   have hg : 32744 ≤ G := by
@@ -449,7 +454,8 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooks {ctx : CallContext} {s : 
       Locked out.world ∧
       Lp.RemovalOpensThen W ctx t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient
         (fun removal _ => Lp.RemovalExact W t x removal) (CallView.tried run) ∧
-      Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalFundedCalls (fun w =>
+      Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalFundedCalls
+        (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0 Posm.addr) (fun w =>
         TokenState (seeds ++ listed) B.token U w K ∧ deltaCount w ≤ 1) g0 d0 g1 d1 W ctx.caller t x min0 min1
         recipient) (CallView.calls (CallView.tried run)) := by
   obtain ⟨out, run, size, cleared, locked, opens, calls⟩ :=
@@ -491,21 +497,21 @@ positive amount, no subscriber). As `withdrawal_join_of_frame`, with its per-sit
 amount; the position manager's two deltas listed after the seeds), and the subscriber flag read
 off `Lp.hasSubscriber`. Still taken:
 
-* public parts of the headline: the pool as read with ether and the token (`native`, `token`,
-  `pool`), the recipient admissible, the token neither contract, the two payout rules and the
-  token's rules inside the call (`CurrenciesBehave`);
+* public parts of the headline: the pool as read, currency 1 the token (`token`, `pool`), the
+  recipient admissible, the token neither contract, the two payout rules (`firstPays` for
+  currency 0, ether or a token) and the token's rules inside the call (`CurrenciesBehave`);
 * the request's minima at most the principal of the amount at `W` (`minima`; from `MinimaMet` by
   `minima_of_minimaMet`), which the callback's slippage check reads;
 * the books at `W` (a ghost related to `W` over preimages `S` listing the position's and its two
   bitmap words', the lock facts, `S` apart with the constants, the two deltas tracked);
-* the token's state at the callback's world (`layout`, `covered`, `zero`, `code`, `fits`) and the
-  seeds' apartness;
+* the token's state at the callback's world (`layout`, `covered`, `zero`, `code`), currency 0
+  there (`firstAt`: the ether fitting, or the first token's state) and the seeds' apartness;
 * at each actual removal site, `payments`: what the site owes the two takes
   (`Lp.RemovalPaymentSite`);
 * T3 (`endpoints`, WSL's). -/
 theorem withdrawal_join_of_frame_books {min0 min1 : Nat} {f : Frame} {root : CallMade} {s : Frame.State} {G : Nat}
     {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
-    {Gh : Proof.Ghost} {K g0 d0 gas depth : Nat} (deadline : Nat)
+    {Gh : Proof.Ghost} {K K0 g0 d0 gas depth : Nat} (deadline : Nat)
     (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
     (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
     (hcode : f.message.context.code = Posm.code) (hfork : f.message.context.block.fork ∈ managerForks)
@@ -535,21 +541,24 @@ theorem withdrawal_join_of_frame_books {min0 min1 : Nat} {f : Frame} {root : Cal
       (PoolManager.flipWordPos (PoolManager.intW (Lp.position W held.t).hi.val)
         (PoolManager.intW (Lp.poolKey W held.t).tickSpacing.val)).toInt ∈ S)
     (seedsApart : Proof.PreApart (seeds ++
-      [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr] ++ constantPres))
+      [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr] ++ constantPres))
     (layout : ∀ b ∈ books.forCurrency1.token.reads ++ books.forCurrency1.allowanceReads,
       manager ≠ b ∧ (Lp.callbackWorld W f.message.context.caller).state.Protected b)
     (covered : TokenState (seeds ++
-      [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr])
+      [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr])
       books.forCurrency1.token 0 (Lp.callbackWorld W f.message.context.caller) K)
     (zero : ∀ s, books.forCurrency1.allowance (Lp.callbackWorld W f.message.context.caller)
       manager s = 0)
     (code : ((Lp.callbackWorld W f.message.context.caller).state.get
       books.forCurrency1.token.addr).code.size ≠ 0)
-    (fits : totalEther (Lp.callbackWorld W f.message.context.caller).state < 2 ^ 256)
-    (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
+    (firstAt : Lp.FirstAt held.pool.currency0 books.forCurrency0
+      (seeds ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr]) 0 K0
+      (Lp.callbackWorld W f.message.context.caller))
+    (token : held.pool.currency1 = books.forCurrency1.token.addr)
     (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
-    (nativePays : EtherPaysOut ask.recipient g0 d0 root.attempt)
+    (firstPays : Lp.FirstPaysOut held.pool.currency0 books.forCurrency0 books.forCurrency1 ask.recipient g0 d0
+      root.attempt)
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
     (rules : KeepsRulesInside books.forCurrency1 root.attempt)
     (payments : ∀ callback state site access after,
@@ -568,27 +577,29 @@ theorem withdrawal_join_of_frame_books {min0 min1 : Nat} {f : Frame} {root : Cal
     WithdrawnIn books held ask root.call.result root.kept := by
   have ctxEq : root.call.message.context = f.message.context := by rw [message]
   have tokenMember : deltaPre Posm.addr books.forCurrency1.token.addr ∈
-      seeds ++ [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr] :=
+      seeds ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr] :=
     List.mem_append_right _ (.tail _ (.head _))
   obtain ⟨out, run, _, cleared, locked, opens, recorded⟩ :=
-    Lp.withdrawalUntil_negative_fundedExactOfBooks (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := 0)
+    Lp.withdrawalUntil_negative_fundedExactOfBooks (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
       (B0 := books.forCurrency0)
       held.t ask.amount ask.recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
       hlocked hmgr hposm hside hx hpart quiet minima hfresh hG hgas related positionListed owedFits facts
       preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
       (by rw [pool]; exact token) seedsApart
-      (by rw [pool, native]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
+      (by rw [pool]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
       (Or.inr ⟨by rw [ctxEq]; exact hrec, by rw [ctxEq]; exact hcode⟩) admitted
       (fun c hc mine => by
         rcases mine with ⟨h, _⟩ | ⟨h, _⟩
         · exact apart.1 (hc.symm.trans h)
         · exact apart.2 (hc.symm.trans h))
-      (by rw [Lp.FirstPaysOut, pool, native, ite_eq_left rfl]; exact nativePays) pays rules layout covered
-      zero code (by rw [Lp.FirstAt, pool, native, ite_eq_left rfl]; exact fits) payments
+      (by rw [pool]; exact firstPays) pays rules layout covered
+      zero code (by rw [pool]; exact firstAt) payments
   obtain ⟨returns, inside⟩ := withdrawal_returnsTo_of_run item entered kind run hrec cleared locked
   rw [← inside, ← ctxEq] at opens recorded
-  exact withdrawal_join (by rw [ctxEq]; exact ⟨hrec, hcode⟩) native token pool (.plain admitted) apart
-    recorded opens (le_refl 0) tokenMember pays returns fun removal only start removed =>
+  rw [pool] at recorded
+  exact withdrawal_join (by rw [ctxEq]; exact ⟨hrec, hcode⟩) token pool (.plain admitted) apart
+    recorded opens (le_refl 0) tokenMember pays (le_refl 0) (List.mem_append_right _ (.head _)) (fun _ => firstPays)
+    returns fun removal only start removed =>
       endpoints removal out.world only start removed returns
 
 end Blanc.V4.Headline
