@@ -53,7 +53,8 @@ theorem Lp.etherToken_finishRemoval {root : CallMade} {site : Frame.Running} {W 
     TakePairStage ctx after first selected → TakePairStage ctx after other selected →
     Lp.EtherTokenPaymentSites root site 0x280 after seeds B r →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (Lp.WithdrawalCallbackCalls W a t x r) ∧
+      (Lp.WithdrawalCallbackCallsWith (fun w => TokenState (seeds ++ listed) B.token U w K ∧
+        deltaCount w ≤ 1) W a t x r) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child first other selected upper lower packed req flag receipt quiet
     upperFits lowerFits upperOK lowerOK reserve width tracked layout covered zero code fits stage0 stage1 sites
@@ -84,7 +85,7 @@ theorem Lp.etherToken_finishRemoval {root : CallMade} {site : Frame.Running} {W 
   have reached : ReachKeeps site (CallView.CallsAre · [ChildCall ctx child]) fun q =>
       q.pc = 0x379e ∧ q.context = ctx ∧ Sh after q.state ((callRest v).drop 11) m G 841 :=
     ⟨q, prefixPath, calls, pc, same, ready⟩
-  obtain ⟨out, middle, tail, countZero⟩ := Lp.etherToken_finishTakePair .leaf
+  obtain ⟨out, middle, tail, middleState, openCount, countZero⟩ := Lp.etherToken_finishTakePair .leaf
     (C := child.message.context) (p := 0x280) req reached notStatic depth size free (.inl rfl)
     budget (by dsimp only [G]; omega) siteGas rfl (afterBound.trans_lt fits) apart nativeMember tokenMember
     atPayout pending zeroAtPayout ours admitted tokenOutside nativePays tokenPays rules
@@ -94,7 +95,8 @@ theorem Lp.etherToken_finishRemoval {root : CallMade} {site : Frame.Running} {W 
         rw [tokenWord, and_mask160_addr, toAddress_toU256, token, tokenCode]; exact code)
     credit0 credit1 count stage0 stage1 sites
   refine ⟨out, tail.mono (fun items observed => ?_), countZero⟩
-  exact Lp.WithdrawalCallbackCalls.of_settled site access after middle delta fees packet
+  refine ⟨site, access, after, middle, delta, fees, ⟨middleState, openCount⟩, ?_⟩
+  exact Lp.WithdrawalCallbackRows.of_settled site access after middle delta fees packet
     ⟨running, state, _, meter, sub, trail, entered, ⟨run⟩, settled⟩ quiet observed
 
 end Blanc.V4

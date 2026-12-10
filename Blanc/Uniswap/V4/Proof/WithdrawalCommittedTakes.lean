@@ -230,14 +230,14 @@ private theorem outside_at {a : Address} (managerApart : a ≠ manager) (posmApa
 /-- Read the committed ETH/token takes directly from the running position manager's withdrawal
 callback. The removal call and its two-word reply are the ones in that same trace. Execution
 determines the sender and the order, including either or both zero-credit skips. -/
-theorem withdrawalCallback_removalAndTakes {running : Frame.Running} {e : Frame.Run.End} (run : Frame.Run running e)
+theorem withdrawalCallback_removalAndTakesWith {middleOK : World → Prop} {running : Frame.Running} {e : Frame.Run.End} (run : Frame.Run running e)
     {W : World} {a r token : Address} {t : U256} {x : Nat}
     (posm : Lp.RunsPosm running.context) (admitted : Lp.Admits r)
     (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token)
     (erc20 : token ≠ 0) (apart : token ≠ manager ∧ token ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCalls W a t x r (calls (tried run))) :
+    (recorded : Lp.WithdrawalCallbackCallsWith middleOK W a t x r (calls (tried run))) :
     ∃ (removal : CallMade) (after middle : World) (delta fees : U256),
-      Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
+      middleOK middle ∧ Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
       removal.call.caller = some running.context ∧
       ByPosmToManager selModifyLiquidity removal.call ∧
       (∃ gas meter sub trail, removal.call.result =
@@ -246,7 +246,7 @@ theorem withdrawalCallback_removalAndTakes {running : Frame.Running} {e : Frame.
         (takeCalls running.context 0 r.toU256 (delta.arithmeticShiftRight 128) after ++
           takeCalls running.context token.toU256 r.toU256 (U256.signextend 0xf delta) middle)
         (committedTakes (tried run)) := by
-  obtain ⟨site, access, after, middle, delta, fees, packet, seen⟩ := recorded
+  obtain ⟨site, access, after, middle, delta, fees, checked, packet, seen⟩ := recorded
   obtain ⟨removal, atCall, actual⟩ := first_record seen
   have caller := caller_of_mem_calls_tried run atCall
   have ctx : site.context = running.context := Option.some.inj (actual.1.1.symm.trans caller)
@@ -296,7 +296,29 @@ theorem withdrawalCallback_removalAndTakes {running : Frame.Running} {e : Frame.
       change calldataSelector (modifyCalldata _) = selModifyLiquidity
       simp only [modifyCalldata, List.append_assoc, selector_four]
       decide +kernel
-  exact ⟨removal, after, middle, delta, fees, atCall, caller, modifyRole, actual.2.2.2, taken⟩
+  exact ⟨removal, after, middle, delta, fees, checked, atCall, caller, modifyRole, actual.2.2.2, taken⟩
+
+/-- The removal and ordered takes of a callback recorded without a checkpoint condition. -/
+theorem withdrawalCallback_removalAndTakes {running : Frame.Running} {e : Frame.Run.End} (run : Frame.Run running e)
+    {W : World} {a r token : Address} {t : U256} {x : Nat}
+    (posm : Lp.RunsPosm running.context) (admitted : Lp.Admits r)
+    (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token)
+    (erc20 : token ≠ 0) (apart : token ≠ manager ∧ token ≠ Posm.addr)
+    (recorded : Lp.WithdrawalCallbackCalls W a t x r (calls (tried run))) :
+    ∃ (removal : CallMade) (after middle : World) (delta fees : U256),
+      Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
+      removal.call.caller = some running.context ∧
+      ByPosmToManager selModifyLiquidity removal.call ∧
+      (∃ gas meter sub trail, removal.call.result =
+        .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail)) ∧
+      List.Forall₂ (CommittedTakeMatches (tried run))
+        (takeCalls running.context 0 r.toU256 (delta.arithmeticShiftRight 128) after ++
+          takeCalls running.context token.toU256 r.toU256 (U256.signextend 0xf delta) middle)
+        (committedTakes (tried run)) := by
+  obtain ⟨removal, after, middle, delta, fees, _, evidence⟩ :=
+    withdrawalCallback_removalAndTakesWith run posm admitted native currency erc20 apart
+      (Lp.WithdrawalCallbackCalls.withTrue recorded)
+  exact ⟨removal, after, middle, delta, fees, evidence⟩
 
 /-- The ordered takes and the actual removal result, forgetting its selector. -/
 theorem withdrawalCallback_committedTakes {running : Frame.Running} {e : Frame.Run.End} (run : Frame.Run running e)

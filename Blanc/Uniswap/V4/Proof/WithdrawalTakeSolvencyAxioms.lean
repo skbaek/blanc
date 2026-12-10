@@ -165,3 +165,15 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Headline.withdrawalCallback_paidAsOwedAt
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.WithdrawalCallbackRows.of_settled
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.withdrawalCallback_removalAndTakesWith
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.withdrawalCallback_paidAsOwedAtWith
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.withdrawalCallback_paidAsOwedAt_of_funded
+  [propext, Classical.choice, Quot.sound]

@@ -1,3 +1,4 @@
+import Blanc.Chain.Slots
 import Blanc.Chain.TransientKept
 import Blanc.Lift.CallKeepRun
 
@@ -15,6 +16,59 @@ context, with the child's message, and its item the child's (`CallItemOf`).
 namespace Blanc.Chain
 
 open Jaune Blanc.Lift
+
+/-- A full four-byte selector at the start of a call is independent of the remaining calldata. -/
+theorem calldataSelector_append_four {header rest : Bytes} (size : header.length = 4) :
+    calldataSelector (header ++ rest) = (Bytes.toU256 header).toNat := by
+  have taken : header.take 4 = header := size ▸ List.take_length
+  unfold calldataSelector
+  rw [List.append_assoc, List.take_append_of_le_length (Nat.le_of_eq size.symm), taken]
+
+/-- A call immediately after its reached step occurs among the trace's own calls. -/
+theorem CallView.mem_calls_of_at {items pre inside post : List CallView.Item} {site : Frame.Running}
+    {made : CallView.Call} {after : World}
+    (atSite : items = pre ++ .step site :: .call made inside after :: post) :
+    CallView.Item.call made inside after ∈ CallView.calls items := by
+  rw [atSite, CallView.calls_append, CallView.calls, CallView.calls]
+  exact List.mem_append_right _ List.mem_cons_self
+
+/-- A call found in a one-row list is that row's item, including its raw body and resumed world. -/
+theorem CallView.CallsAre.single_at {items inside : List CallView.Item} {made : CallView.Call}
+    {after : World} {P : CallView.Call → List CallView.Item → Prop}
+    (only : CallView.CallsAre items [P]) (member : CallView.Item.call made inside after ∈ items) :
+    items = [.call made inside after] ∧ P made inside := by
+  cases items with
+  | nil => exact only.elim
+  | cons item tail =>
+    cases item with
+    | step => exact only.elim
+    | call =>
+      cases tail with
+      | nil =>
+        cases List.mem_singleton.mp member
+        exact ⟨rfl, only.1⟩
+      | cons item tail => cases item <;> exact only.2.elim
+
+/-- A recorded call satisfies a row of the list's ordered call predicates. -/
+theorem CallView.CallsAre.row_of_mem {items : List CallView.Item}
+    {rows : List (CallView.Call → List CallView.Item → Prop)} (observed : CallView.CallsAre items rows)
+    {made : CallView.Call} {inside : List CallView.Item} {after : World}
+    (seen : CallView.Item.call made inside after ∈ items) :
+    ∃ row ∈ rows, row made inside := by
+  induction items generalizing rows with
+  | nil => exact (List.not_mem_nil seen).elim
+  | cons item rest ih =>
+    cases rows with
+    | nil => cases item <;> exact observed.elim
+    | cons row tail =>
+      cases item with
+      | step => exact observed.elim
+      | call =>
+        rcases List.mem_cons.mp seen with same | later
+        · cases same
+          exact ⟨row, List.mem_cons_self, observed.1⟩
+        · obtain ⟨P, inTail, holds⟩ := ih observed.2 later
+          exact ⟨P, List.mem_cons_of_mem _ inTail, holds⟩
 
 /-- **The one call a run makes is that of every spawn site a prefix reaches.** If a whole run of
 the frame from `r` makes exactly one call at its own level, `.call made inside after`, then for
