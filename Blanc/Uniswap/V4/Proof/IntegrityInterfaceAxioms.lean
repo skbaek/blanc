@@ -20,6 +20,16 @@ with it: their closure was rebuilt for this unit (D14, row A1).
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.posmFrameRules_of_rows
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.v4_position_kept_throughout_of_pieces
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.posmPastRules_of_rows
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.posmFrameRulesOn_of_shell_handlers
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.posmFrameRulesOn_rowB2ef
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.PosmFrameRulesOn.stops
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.frameStops_of_finished
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.getElem_mem_drop

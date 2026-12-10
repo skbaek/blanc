@@ -88,11 +88,12 @@ not planned: the role has passed to a new contract nine times in two years.
 
 ## Choices to judge
 
-* **The request's deadline is the caller's to choose in the statement for a call** (`NotPast`).
-  A provider who sends a transaction cannot know the block it lands in and names the largest
-  deadline there is; `MainnetController` names the timestamp of the block it runs in. The
-  statement for `ALMProxy` takes any deadline that has not passed, so it covers the request the
-  controller makes with minima of zero. A request with other minima is not covered.
+* **The request's deadline and minima are the ask's** (`Ask.deadline`, `Ask.min0`, `Ask.min1`;
+  2026-12-11, widened). A transaction's deadline must not have passed in the block it lands in
+  (`NotPastIn`), a call's in the block it runs in (`NotPast`); `MainnetController` names the
+  timestamp of the block it runs in. The minima are asked to be met by the principal where the
+  removal starts (`MinimaMet`), so the statement for `ALMProxy` covers the request the controller
+  makes with any minima the relayer gives.
 * **The holders' code is named by its bytes, as a parameter** (`SafeCode`, and `code` for
   `ALMProxy`). An account proof shows the hash of the code at an address; each statement is owed
   for the bytes with the hashes above. A premise that named a hash alone would give a proof nothing.
@@ -321,24 +322,27 @@ def SentTo (tx : Jaune.Transaction) (a : Address) (data : Bytes) : Prop :=
 chosen, except part 4.
 
 1. The amount is at most the liquidity read.
-2. The recipient is neither contract, nor `1` or `2`.
-3. The hash the owners sign is the Safe's hash of the withdrawal request (with the largest
-   deadline there is), sent to the position manager, at the Safe's nonce as read, on the chain the
+2. The recipient fits (`RecipientFits`): it is neither contract, nor `1` or `2`, and if the
+   request names it by the sender's alias, it is the Safe.
+3. The hash the owners sign is the Safe's hash of the withdrawal request for the ask
+   (`requestOf`), sent to the position manager, at the Safe's nonce as read, on the chain the
    block is on.
 4. The block admits the transaction. Conduct, of whoever sends it and of whoever builds the block.
-5. It is a fee-market (EIP-1559) transaction.
-6. It is sent to the Safe, with no value; its data is `execTransaction` with the position manager,
+5. The landing block's timestamp is at most the deadline (`NotPastIn`). Read from its header;
+   chosen.
+6. It is a fee-market (EIP-1559) transaction.
+7. It is sent to the Safe, with no value; its data is `execTransaction` with the position manager,
    the withdrawal request and the signers' signatures.
-7. Its gas covers the gas figure. -/
+8. Its gas covers the gas figure. -/
 def SendsToSafe (gasFigure : SafeGasFigure) {hist : History} (landing : BlockInProgress hist)
     (tx : Jaune.Transaction) (admitted : Transaction.Admitted) (signing : SafeSigning)
     (held : Holding) (ask : Ask) : Prop :=
-  ask.amount ≤ held.liquidity ∧ Lp.Admits ask.recipient ∧
+  ask.amount ≤ held.liquidity ∧ RecipientFits held ask ∧
     signing.hash = safeTxHash landing.block.chainId.toNat signing.safe Posm.addr
-      (requestFor held ask.amount ask.recipient noDeadline) signing.nonce ∧
-    AdmittedNext landing tx admitted ∧ Lp.FeeMarket tx ∧
+      (requestOf held ask) signing.nonce ∧
+    AdmittedNext landing tx admitted ∧ NotPastIn ask.deadline landing.block ∧ Lp.FeeMarket tx ∧
     SentTo tx signing.safe (execTransactionData Posm.addr
-      (requestFor held ask.amount ask.recipient noDeadline) (safeSignatures signing.signers)) ∧
+      (requestOf held ask) (safeSignatures signing.signers)) ∧
     gasFigure landing.block.fork held.subscribed ask.gas signing.signers.length ≤
       (allocateEvmGas landing.block.rules tx.gasLimit admitted.intrinsicGas).executionGas
 
@@ -401,14 +405,17 @@ withdrawal that would fail.
    address (`UntouchedInside`). Conduct, and virtually certain.
 2. Each currency of the pool behaves, at the call depth left to each payment. The token; for
    ether, virtually certain and, for a recipient that is a plain account as read at the block's
-   end (`PlainRecipient`), read and conduct. -/
+   end (`PlainRecipient`), read and conduct.
+3. Where the removal starts, the principal meets the request's minima (`MinimaMet`). Chosen,
+   against the market. -/
 def BehavesInsideAsRead (books : RuleBooks) (hist : History) (freshAt readAt : Nat)
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding) (ask : Ask)
     (depth : Nat) (a : Address) : Prop :=
   ∀ inner, RequestBy (ownCall execution) a inner →
     UntouchedInside held.t inner.made.attempt ∧
       CurrenciesBehave books hist freshAt landing inner held ask depth
-        (PlainRecipient hist readAt landing ask.recipient)
+        (PlainRecipient hist readAt landing ask.recipient) ∧
+      MinimaMet held ask inner.made.attempt
 
 /-- The number of a Safe's plain storage slots (slots 0 to 8: its singleton, the bases of its
 modules and owners, the owner count, the threshold, the nonce, an unused word, and the bases of
@@ -477,9 +484,10 @@ The statement, part by part, with how a reader standing at the end of a block se
 6. `ZeroAndOneQuiet`: nothing comes from the zero address, and address 1 signs no delegation.
    Virtually certain.
 7. `BehavesInsideAsRead`: inside the Safe's call to the position manager nobody who may act on the
-   position touches it, and each currency of the pool behaves at the call depth a Safe's
-   transaction leaves a payment (`safePayDepth`). Conduct; the token; for ether as in the
-   withdrawal statement.
+   position touches it, each currency of the pool behaves at the call depth a Safe's
+   transaction leaves a payment (`safePayDepth`), and the principal meets the request's minima.
+   Conduct; the token; for ether as in the withdrawal statement; the minima chosen, against the
+   market.
 8. `SafeSlotsApart`: the hash premises, for the position as read and for the Safe. Virtually
    certain.
 9. `WithdrawnThroughTx`: the transaction succeeds, and the withdrawal is made in it.
@@ -522,12 +530,14 @@ def v4_withdraws_through_safe (code : SafeCode) (gasFigure : SafeGasFigure) : Pr
 /-! ## 3. Through `ALMProxy`, for a call -/
 
 /-- **What is asked of others inside the holder's call**, for each call to the position manager
-the holder `a` makes in it: the call statement's three premises.
+the holder `a` makes in it: the call statement's premises.
 
 1. Inside it nobody who may act on the position touches it, and no call comes from the zero
    address. Conduct, and virtually certain.
 2. Each currency of the pool behaves. The token; for ether, virtually certain and the recipient.
-3. The hash premise. Virtually certain. -/
+3. The hash premise. Virtually certain.
+4. Where the removal starts, the principal meets the request's minima (`MinimaMet`). Chosen,
+   against the market. -/
 def BehavesInside (books : RuleBooks) (hist : History) (freshAt : Nat)
     (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding) (ask : Ask)
     (depth : Nat) (outer : CallTried) (a : Address) : Prop :=
@@ -536,7 +546,8 @@ def BehavesInside (books : RuleBooks) (hist : History) (freshAt : Nat)
     CurrenciesBehave books hist freshAt landing inner held ask depth
       (PlainAt inner.made.call.start ask.recipient) ∧
     WithdrawalSlotsApart hist inner.made.call.start held.t a
-      (didSoFar landing ++ [allTried execution])
+      (didSoFar landing ++ [allTried execution]) ∧
+    MinimaMet held ask inner.made.attempt
 
 /-- **The withdrawal is made through the holder's call.**
 
@@ -580,19 +591,19 @@ def HasControllerRole (w : World) (a : Address) : Prop :=
 
 1. It is a plain call to `ALMProxy`.
 2. `ALMProxy`'s code is what runs.
-3. Its data is `doCall` with the position manager and the withdrawal request, for the position,
-   the amount, the recipient and the deadline.
-4. The deadline has not passed (`NotPast`): the controller read names the block's own timestamp.
+3. Its data is `doCall` with the position manager and the withdrawal request for the position and
+   the ask (`requestOf`).
+4. The ask's deadline has not passed (`NotPast`): the controller read names the block's own
+   timestamp.
 5. It is given at least the gas figure.
 6. It leaves each paying call at least `depth` call levels: the proxy uses one more than a call
    straight to the position manager.
 7. The ask fits the position as read. -/
 def AsksAlmProxy (code : ByteArray) (gasFigure : Lp.GasFigure) (held : Holding) (ask : Ask)
-    (deadline depth : Nat) (made : Call) : Prop :=
+    (depth : Nat) (made : Call) : Prop :=
   IsPlainCallTo made almProxy ∧ made.message.context.code = code ∧
-    made.message.context.calldata =
-      doCallData Posm.addr (requestFor held ask.amount ask.recipient deadline) ∧
-    NotPast deadline made ∧
+    made.message.context.calldata = doCallData Posm.addr (requestOf held ask) ∧
+    NotPast ask.deadline made ∧
     gasFigure made.message.context.block.fork held.subscribed ask.gas ≤ made.message.gas ∧
     depth + 6 ≤ made.message.context.depthLeft ∧ AskFits held ask
 
@@ -610,8 +621,8 @@ The statement, part by part, with how each is settled:
 1. `UnderManagerForks`. Read.
 2. `ContractsInPlace`. Read.
 3. `TriedInNext`: `c` is a call tried in the next transaction of a block in progress.
-4. `AsksAlmProxy`: the call asks `ALMProxy` to forward the request, with a deadline that has not
-   passed. Chosen, by the controller.
+4. `AsksAlmProxy`: the call asks `ALMProxy` to forward the request for the ask, whose deadline has
+   not passed. Chosen, by the controller.
 5. `HasControllerRole`: where the call starts its sender has the role. The caller.
 6. `ReadyAt`: where the call starts the position is as read, `ALMProxy` owns it, both contracts
    are at rest, and no frame of the manager is in progress. The caller.
@@ -626,9 +637,9 @@ def v4_withdraws_through_alm_proxy (code : ByteArray) (gasFigure : Lp.GasFigure)
   ∀ -- The chain so far, and the two blocks at whose ends the manager and the position manager
     -- are read fresh.
     (hist : History) (freshAt posmFreshAt : Nat)
-    -- The position as read where the call starts, what is asked for, the request's deadline, and
-    -- the call depth left to each paying call.
-    (held : Holding) (ask : Ask) (deadline depth : Nat)
+    -- The position as read where the call starts, what is asked for (with the request's deadline,
+    -- minima and recipient word), and the call depth left to each paying call.
+    (held : Holding) (ask : Ask) (depth : Nat)
     -- The block in progress, its next transaction, and the run of that transaction's call.
     (landing : BlockInProgress hist) (tx : Jaune.Transaction) (admitted : Transaction.Admitted)
     (execution : TopLevel.Execution)
@@ -636,7 +647,7 @@ def v4_withdraws_through_alm_proxy (code : ByteArray) (gasFigure : Lp.GasFigure)
     (c : CallTried),
     UnderManagerForks hist → ContractsInPlace hist freshAt posmFreshAt →
     TriedInNext landing tx admitted execution c →
-    AsksAlmProxy code gasFigure held ask deadline depth c.made.call →
+    AsksAlmProxy code gasFigure held ask depth c.made.call →
     HasControllerRole c.made.call.start (sentBy c.made.call) →
     ReadyAt c held almProxy →
     -- For any rule books for the pool's two currencies:

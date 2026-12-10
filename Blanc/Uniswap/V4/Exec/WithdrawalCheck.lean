@@ -15,9 +15,10 @@ checks of the statements' parts:
   `PaysEther`, `PaysToken`, `Pays`, `PaidAsOwedAt`, `FeesCountAfresh`, `WithdrawnIn` (and each of
   its six parts, `withdrawnParts`), `HeldAs`, `Lp.ApprovedOrOwner`, `ReadyAt`, `Keeps`,
   `LeftAlone`, `NoCallFromZero`;
-* sound (`…_of_check`): `LeftAloneInside`, `UntouchedInside`, `BelowLimit`, `PlainAt`, `AskFits`,
-  `NotPast`, `IsPlainCallTo`, and `Asks` and `Sends` given their gas part, which reads the gas
-  figure the statements take as a parameter.
+* sound (`…_of_check`): `LeftAloneInside`, `UntouchedInside`, `BelowLimit`, `MinimaMet`,
+  `TriedAsAsked`, `PlainAt`, `RecipientFits`, `AskFits`, `NotPast`, `NotPastIn`, `IsPlainCallTo`,
+  and `Asks` and `Sends` given their gas part, which reads the gas figure the statements take as a
+  parameter (and, for `Sends`, the block's admission and its deadline part, read from the block).
 
 The executed witness (`Exec/WitnessWithdrawal.lean`) evaluates these checks on runs of the
 deployed position manager and manager in Jaune.
@@ -488,6 +489,31 @@ theorem belowLimit_of_check {B : RuleBook} {run : Item} (h : belowLimitB B run =
   rw [liquidityCallsC_eq, List.all_eq_true] at h
   exact of_decide_eq_true (h c hc)
 
+/-- `MinimaMet`, decided. -/
+def minimaMetB (held : Holding) (ask : Ask) (run : Item) : Bool :=
+  (liquidityCallsC run).all fun c =>
+    decide (ask.min0.val ≤ Lp.principal c.call.start held.t ask.amount 0) &&
+      decide (ask.min1.val ≤ Lp.principal c.call.start held.t ask.amount 1)
+
+theorem minimaMet_of_check {held : Holding} {ask : Ask} {run : Item} (h : minimaMetB held ask run = true) :
+    MinimaMet held ask run := by
+  intro c hc
+  unfold minimaMetB at h
+  rw [liquidityCallsC_eq, List.all_eq_true] at h
+  have := h c hc
+  rw [Bool.and_eq_true] at this
+  exact ⟨of_decide_eq_true this.1, of_decide_eq_true this.2⟩
+
+/-- `TriedAsAsked`, decided. -/
+def triedAsAskedB (held : Holding) (ask : Ask) (run : Item) : Bool :=
+  untouchedInsideB held.t run && minimaMetB held ask run
+
+theorem triedAsAsked_of_check {held : Holding} {ask : Ask} {run : Item}
+    (h : triedAsAskedB held ask run = true) : TriedAsAsked held ask run := by
+  unfold triedAsAskedB at h
+  rw [Bool.and_eq_true] at h
+  exact ⟨untouchedInside_of_check h.1, minimaMet_of_check h.2⟩
+
 /-! ### The request -/
 
 /-- `PoolCovered`, decided. -/
@@ -503,15 +529,28 @@ theorem poolCovered_of_check {K : PoolKey} (h : poolCoveredB K = true) : PoolCov
   rw [Bool.and_eq_true] at this
   exact ⟨of_decide_eq_true this.1, of_decide_eq_true this.2⟩
 
+/-- `RecipientFits`, decided. -/
+def recipientFitsB (held : Holding) (ask : Ask) : Bool :=
+  admitsB ask.recipient && (!ask.toSender || decide (ask.recipient = held.owner))
+
+theorem recipientFits_of_check {held : Holding} {ask : Ask} (h : recipientFitsB held ask = true) :
+    RecipientFits held ask := by
+  unfold recipientFitsB at h
+  rw [Bool.and_eq_true] at h
+  refine ⟨admits_of_check h.1, fun hs => ?_⟩
+  have h2 := h.2
+  rw [hs] at h2
+  simpa only [Bool.not_true, Bool.false_or, decide_eq_true_eq] using h2
+
 /-- `AskFits`, decided. -/
 def askFitsB (held : Holding) (ask : Ask) : Bool :=
-  decide (ask.amount ≤ held.liquidity) && decide (0 < held.liquidity) && admitsB ask.recipient &&
+  decide (ask.amount ≤ held.liquidity) && decide (0 < held.liquidity) && recipientFitsB held ask &&
     poolCoveredB held.pool
 
 theorem askFits_of_check {held : Holding} {ask : Ask} (h : askFitsB held ask = true) : AskFits held ask := by
   unfold askFitsB at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨h.1.1.1, h.1.1.2, admits_of_check h.1.2, poolCovered_of_check h.2⟩
+  exact ⟨h.1.1.1, h.1.1.2, recipientFits_of_check h.1.2, poolCovered_of_check h.2⟩
 
 /-- `IsPlainCallTo`, decided. -/
 def isPlainCallToB (made : Call) (a : Address) : Bool :=
@@ -535,17 +574,27 @@ theorem notPast_of_check {deadline : Nat} {made : Call} (h : notPastB deadline m
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact h
 
+/-- `NotPastIn`, decided. -/
+def notPastInB (deadline : Nat) (block : BlockContext) : Bool :=
+  decide (block.timestamp.toNat ≤ deadline) && decide (deadline < 2 ^ 256)
+
+theorem notPastIn_of_check {deadline : Nat} {block : BlockContext} (h : notPastInB deadline block = true) :
+    NotPastIn deadline block := by
+  unfold notPastInB at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  exact h
+
 /-- **`Asks` without its gas part, decided.** -/
-def asksB (held : Holding) (ask : Ask) (deadline depth : Nat) (made : Call) : Bool :=
+def asksB (held : Holding) (ask : Ask) (depth : Nat) (made : Call) : Bool :=
   isPlainCallToB made Posm.addr && runsPosmB made.message.context &&
-    decide (made.message.context.calldata = requestFor held ask.amount ask.recipient deadline) &&
-    notPastB deadline made && decide (depth + 5 ≤ made.message.context.depthLeft) && askFitsB held ask
+    decide (made.message.context.calldata = requestOf held ask) &&
+    notPastB ask.deadline made && decide (depth + 5 ≤ made.message.context.depthLeft) && askFitsB held ask
 
 /-- Where the check says yes, the call carries the request, for any gas figure the call's gas
 covers. -/
-theorem asks_of_check {gasFigure : Lp.GasFigure} {held : Holding} {ask : Ask} {deadline depth : Nat}
+theorem asks_of_check {gasFigure : Lp.GasFigure} {held : Holding} {ask : Ask} {depth : Nat}
     {made : Call} (hgas : gasFigure made.message.context.block.fork held.subscribed ask.gas ≤ made.message.gas)
-    (h : asksB held ask deadline depth made = true) : Asks gasFigure held ask deadline depth made := by
+    (h : asksB held ask depth made = true) : Asks gasFigure held ask depth made := by
   unfold asksB at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨hp, hr⟩, hcd⟩, hnp⟩, hd⟩, hf⟩ := h
@@ -565,21 +614,22 @@ theorem feeMarket_of_check {tx : Jaune.Transaction} (h : feeMarketB tx = true) :
 
 /-- **`Sends` without its gas part and its admission, decided.** -/
 def sendsB (tx : Jaune.Transaction) (admitted : Transaction.Admitted) (held : Holding) (ask : Ask) : Bool :=
-  decide (ask.amount ≤ held.liquidity) && admitsB ask.recipient && decide (admitted.sender = held.owner) &&
+  decide (ask.amount ≤ held.liquidity) && recipientFitsB held ask && decide (admitted.sender = held.owner) &&
     feeMarketB tx && decide (tx.type.to? = some Posm.addr) && decide (tx.value = 0) &&
-    decide (tx.data = requestFor held ask.amount ask.recipient noDeadline)
+    decide (tx.data = requestOf held ask)
 
 /-- Where the check says yes, the owner sends the withdrawal, given that the block admits the
-transaction and its gas covers the gas figure. -/
+transaction, the deadline has not passed in it (`notPastInB` decides it), and the transaction's
+gas covers the gas figure. -/
 theorem sends_of_check {gasFigure : Lp.GasFigure} {hist : History} {landing : BlockInProgress hist}
     {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {held : Holding} {ask : Ask}
-    (hadm : AdmittedNext landing tx admitted)
+    (hadm : AdmittedNext landing tx admitted) (hnp : NotPastIn ask.deadline landing.block)
     (hgas : CoversGas gasFigure landing tx admitted held.subscribed ask.gas)
     (h : sendsB tx admitted held ask = true) : Sends gasFigure landing tx admitted held ask := by
   unfold sendsB at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨ha, hr⟩, hs⟩, hfm⟩, hto⟩, hv⟩, hd⟩ := h
-  exact ⟨ha, admits_of_check hr, hadm, hs, feeMarket_of_check hfm, ⟨hto, hv, hd⟩, hgas⟩
+  exact ⟨ha, recipientFits_of_check hr, hadm, hs, hnp, feeMarket_of_check hfm, ⟨hto, hv, hd⟩, hgas⟩
 
 /-! ### The run of the transaction -/
 

@@ -113,6 +113,12 @@ def SpanVirtuallyCertain (hist : History) (readAt : Nat) (landing : BlockInProgr
     SpanSlotsApart hist readAt landing execution held read ∧
     NoSlotCollision hist (Lp.position read held.t).readPre.toFinset
 
+/-- **What is read, and the world it is read in.** 1. `ReadAtBlockEnds`. Read. 2. `read` is the
+world at the end of block `readAt` (it names the world; nothing is asked). -/
+def ReadAndWorld (hist : History) (freshAt posmFreshAt readAt : Nat) (held : Holding) (read : World) :
+    Prop :=
+  ReadAtBlockEnds hist freshAt posmFreshAt readAt held ∧ AtBlockEnd hist readAt read
+
 /-! ## 3. The statement -/
 
 /-- **Uniswap v4: what a withdrawal pays.** The owner of a position reads it at the end of a
@@ -126,15 +132,17 @@ read.
 The statement, part by part, with how a reader standing at the end of a block settles each:
 
 1. `UnderManagerForks`. Read, for the blocks so far.
-2. `ReadAtBlockEnds`: the two contracts fresh, and the position at the end of block `readAt`. Read.
-3. `read` is the world at the end of block `readAt`: where the growth accrued is read. It names
-   the world; nothing is asked.
-4. `Sends`: the owner sends the withdrawal as the next transaction of a block in progress. Chosen.
-5. Then there is an `execution` of the transaction's top-level call (`IsRun`).
-6. `OwnersSideQuietThroughout`: from the reading to the withdrawal and inside it, the owner's side
+2. `ReadAndWorld`: the two contracts fresh, and the position at the end of block `readAt`
+   (`ReadAtBlockEnds`; read); and `read` is the world at the end of block `readAt`, where the
+   growth accrued is read (`AtBlockEnd`; it names the world, nothing is asked).
+3. `Sends`: the owner sends the withdrawal as the next transaction of a block in progress. Chosen.
+4. Then there is an `execution` of the transaction's top-level call (`IsRun`).
+5. `OwnersSideQuietThroughout`: from the reading to the withdrawal and inside it, the owner's side
    sends nothing about the position. Conduct. It takes the place of the withdrawal statement's
    `LeftAloneThroughout` and of the fee statement's `Undisturbed`.
-7. `CurrenciesBehave`: each currency of the pool behaves. As in the withdrawal statement.
+6. `CurrenciesBehave`: each currency of the pool behaves. As in the withdrawal statement.
+7. `MinimaMet`: where the removal starts, the principal meets the request's minima. Chosen,
+   against the market.
 8. `SpanVirtuallyCertain`: no call from the zero address, and the hash premises. Virtually
    certain.
 9. Then the withdrawal is made (`Withdrawn`), and it pays what the reading and the moments since
@@ -154,8 +162,7 @@ def v4_withdrawal_pays_headline (gasFigure : Lp.GasFigure) : Prop :=
     (landing : BlockInProgress hist) (tx : Jaune.Transaction) (admitted : Transaction.Admitted)
     -- The world at the end of block `readAt`.
     (read : World),
-    UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
-    AtBlockEnd hist readAt read →
+    UnderManagerForks hist → ReadAndWorld hist freshAt posmFreshAt readAt held read →
     Sends gasFigure landing tx admitted held ask →
     -- The execution of the transaction's call: everything it did, from start to finish.
     ∃ execution, IsRun landing tx admitted execution ∧
@@ -164,6 +171,7 @@ def v4_withdrawal_pays_headline (gasFigure : Lp.GasFigure) : Prop :=
         OwnersSideQuietThroughout hist readAt landing execution read held.t →
         CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
           (PlainRecipient hist readAt landing ask.recipient) →
+        MinimaMet held ask (attempt execution) →
         SpanVirtuallyCertain hist readAt landing execution held read →
         Withdrawn books held ask landing tx execution ∧
           PaidFromReading held ask read

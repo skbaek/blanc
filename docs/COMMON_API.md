@@ -3841,6 +3841,10 @@ primitive update itself, stay in
 
 ### M4. I need a block's trie root, its header hash, or a finite hash-separation premise
 
+- For storage records at offsets −1 and 0 through 7, `hashSlotsApart_of_spacing` gives disjoint
+  slots and clearance from the plain slots from bounds on the hash bases.
+  [`Blanc/Chain/HashPremiseFacts.lean`](../Blanc/Chain/HashPremiseFacts.lean)
+
 - A hash or trie premise: state it with `Blanc.Separated f xs` from
   [`Blanc/Separated.lean`](../Blanc/Separated.lean) over the finitely many values the trace computes
   (typically `[traceValue, recordedValue]`), never as universal injectivity (false by pigeonhole,

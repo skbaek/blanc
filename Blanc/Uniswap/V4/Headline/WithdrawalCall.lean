@@ -144,10 +144,11 @@ def IsPlainCallTo (made : Call) (a : Address) : Prop :=
 
 1. The amount is at most the liquidity read.
 2. The position holds liquidity.
-3. The recipient is neither contract, nor `1` or `2`.
+3. The recipient fits (`RecipientFits`): it is neither contract, nor `1` or `2`, and if the
+   request names it by the sender's alias, it is the owner.
 4. The pool is one the statement covers. -/
 def AskFits (held : Holding) (ask : Ask) : Prop :=
-  ask.amount ≤ held.liquidity ∧ 0 < held.liquidity ∧ Lp.Admits ask.recipient ∧
+  ask.amount ≤ held.liquidity ∧ 0 < held.liquidity ∧ RecipientFits held ask ∧
     PoolCovered held.pool
 
 /-- **The deadline has not passed in the block the call runs in**, and it is a word: the block's
@@ -160,18 +161,18 @@ def NotPast (deadline : Nat) (made : Call) : Prop :=
 
 1. It is a plain call to the position manager.
 2. The position manager's code is what runs.
-3. Its data is the withdrawal request for the position, the amount, the recipient and the
-   deadline.
-4. The deadline has not passed.
+3. Its data is the withdrawal request for the position and the ask (`requestOf`): the amount, the
+   deadline, the minima and the recipient word.
+4. The ask's deadline has not passed.
 5. It is given at least the gas figure.
 6. It leaves each paying call at least `depth` call levels: the position manager, the manager's
    `unlock`, the callback and the manager's `take` use four, and the bundle one more.
 7. The ask fits the position as read. -/
-def Asks (gasFigure : Lp.GasFigure) (held : Holding) (ask : Ask) (deadline depth : Nat)
+def Asks (gasFigure : Lp.GasFigure) (held : Holding) (ask : Ask) (depth : Nat)
     (made : Call) : Prop :=
   IsPlainCallTo made Posm.addr ∧ Lp.RunsPosm made.message.context ∧
-    made.message.context.calldata = requestFor held ask.amount ask.recipient deadline ∧
-    NotPast deadline made ∧
+    made.message.context.calldata = requestOf held ask ∧
+    NotPast ask.deadline made ∧
     gasFigure made.message.context.block.fork held.subscribed ask.gas ≤ made.message.gas ∧
     depth + 5 ≤ made.message.context.depthLeft ∧ AskFits held ask
 
@@ -214,6 +215,12 @@ position manager from the zero address.**
 def UntouchedInside (t : U256) (run : Item) : Prop :=
   LeftAloneInside t run ∧ NoCallFromZero [run]
 
+/-- **What the call tried, as asked.** 1. Nobody who may act on the position touches it, and no call
+comes from the zero address (`UntouchedInside`). Conduct; virtually certain. 2. The removal meets
+the request's minima (`MinimaMet`). Chosen, against the market. -/
+def TriedAsAsked (held : Holding) (ask : Ask) (run : Item) : Prop :=
+  UntouchedInside held.t run ∧ MinimaMet held ask run
+
 /-! ## 5. The statement -/
 
 /-- **Uniswap v4: a withdrawal call succeeds.** Any call to the position manager that carries the
@@ -228,12 +235,14 @@ The statement, part by part, with how each is settled:
 2. `ContractsInPlace`: the two contracts are in place, each read fresh at a block's end. Read.
 3. `TriedInNext`: `c` is a call tried in the next transaction of a block in progress. It names the
    call; nothing is asked.
-4. `Asks`: the call carries the withdrawal request, with a deadline that has not passed, the gas
-   and the depth. Chosen, by the caller.
+4. `Asks`: the call carries the withdrawal request for the ask, whose deadline has not passed,
+   with the gas and the depth. Chosen, by the caller.
 5. `ReadyAt`: where the call starts the position is as read, the caller owns it, both contracts
    are at rest, and no frame of the manager is in progress. The caller.
-6. `UntouchedInside`: inside the call nobody who may act on the position touches it, and no call
-   comes from the zero address. Conduct, and virtually certain.
+6. `TriedAsAsked`: inside the call nobody who may act on the position touches it, and no call
+   comes from the zero address (`UntouchedInside`; conduct, and virtually certain); and where the
+   removal starts, the principal meets the request's minima (`MinimaMet`; chosen, against the
+   market).
 7. `CurrenciesBehave`: each currency of the pool behaves, in this call, at the depth the caller
    leaves each payment. The token; for ether, virtually certain and, for a recipient that is a
    plain account where the call starts (`PlainAt`), the caller; otherwise the recipient's code.
@@ -247,9 +256,9 @@ def v4_withdraws_in_call_headline (gasFigure : Lp.GasFigure) : Prop :=
   ∀ -- The chain so far, and the two blocks at whose ends the manager and the position manager
     -- are read fresh.
     (hist : History) (freshAt posmFreshAt : Nat)
-    -- The position as read where the call starts, what is asked for, the request's deadline, and
-    -- the call depth the caller leaves each paying call.
-    (held : Holding) (ask : Ask) (deadline depth : Nat)
+    -- The position as read where the call starts, what is asked for (with the request's deadline,
+    -- minima and recipient word), and the call depth the caller leaves each paying call.
+    (held : Holding) (ask : Ask) (depth : Nat)
     -- The block in progress, its next transaction, and the run of that transaction's call.
     (landing : BlockInProgress hist) (tx : Jaune.Transaction) (admitted : Transaction.Admitted)
     (execution : TopLevel.Execution)
@@ -257,11 +266,11 @@ def v4_withdraws_in_call_headline (gasFigure : Lp.GasFigure) : Prop :=
     (c : CallTried),
     UnderManagerForks hist → ContractsInPlace hist freshAt posmFreshAt →
     TriedInNext landing tx admitted execution c →
-    Asks gasFigure held ask deadline depth c.made.call →
+    Asks gasFigure held ask depth c.made.call →
     ReadyAt c held (sentBy c.made.call) →
     -- For any rule books for the pool's two currencies:
     ∀ books : RuleBooks,
-      UntouchedInside held.t c.made.attempt →
+      TriedAsAsked held ask c.made.attempt →
       CurrenciesBehave books hist freshAt landing c held ask depth
         (PlainAt c.made.call.start ask.recipient) →
       WithdrawalSlotsApart hist c.made.call.start held.t (sentBy c.made.call)
