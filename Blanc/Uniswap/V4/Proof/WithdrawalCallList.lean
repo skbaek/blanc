@@ -9,7 +9,8 @@ open PositionManager.GasCallback PoolManager.GasModify
 /-- The call rows at a particular removal site, including the world reached before the second arm. -/
 def Lp.WithdrawalCallbackRows (W : World) (a : Address) (t : U256) (x : Nat)
     (recipient : Address) (site : Frame.Running) (access : Nat) (after middle : World)
-    (delta fees : U256) (items : List CallView.Item) : Prop :=
+    (delta fees : U256) (items : List CallView.Item)
+    (firstFloors secondFloors : Option (Nat × Nat) := none) : Prop :=
   let C := site.context
   let child := modifyChild C (Lp.callbackWorld W a) site.state (Lp.vals W a t x)
     site.state.machine.gasLeft access
@@ -20,7 +21,7 @@ def Lp.WithdrawalCallbackRows (W : World) (a : Address) (t : U256) (x : Nat)
     ∃ gas meter sub trail, removal.result =
       .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail)) ::
     takePairObservedCalls .leaf C (cw C 0x224) (cw C 0x244) (takePairRecipient C after (cw C 0x264))
-      (delta.arithmeticShiftRight 128) (U256.signextend 0xf delta) after middle)
+      (delta.arithmeticShiftRight 128) (U256.signextend 0xf delta) after middle firstFloors secondFloors)
 
 /-- The callback removes liquidity, queries both credits, and takes each nonzero credit.
 Each query has an empty call list. The credits are the two signed lanes of the word returned by the removal. Its settlement
@@ -35,6 +36,27 @@ def Lp.WithdrawalCallbackCallsWith (middleOK : World → Prop) (W : World) (a : 
     (recipient : Address) (items : List CallView.Item) : Prop :=
   ∃ (site : Frame.Running) (access : Nat) (after middle : World) (delta fees : U256),
     middleOK middle ∧ Lp.WithdrawalCallbackRows W a t x recipient site access after middle delta fees items
+
+/-- The callback rows with the second arm's checkpoint property, where each positive take also
+records its grant against the requested gas and depth floors of its payment. -/
+def Lp.WithdrawalFundedCalls (middleOK : World → Prop) (g0 d0 g1 d1 : Nat)
+    (W : World) (a : Address) (t : U256) (x : Nat) (recipient : Address) (items : List CallView.Item) : Prop :=
+  ∃ (site : Frame.Running) (access : Nat) (after middle : World) (delta fees : U256),
+    middleOK middle ∧ Lp.WithdrawalCallbackRows W a t x recipient site access after middle delta fees items
+      (some (g0, d0)) (some (g1, d1))
+
+theorem Lp.WithdrawalFundedCalls.forgetFloors {P : World → Prop} {g0 d0 g1 d1 : Nat}
+    {W : World} {a r : Address} {t : U256} {x : Nat} {items : List CallView.Item}
+    (funded : Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W a t x r items) :
+    Lp.WithdrawalCallbackCallsWith P W a t x r items := by
+  obtain ⟨site, access, after, middle, delta, fees, checked, packet, observed⟩ := funded
+  refine ⟨site, access, after, middle, delta, fees, checked, packet, ?_⟩
+  cases items with
+  | nil => exact observed.elim
+  | cons item rest =>
+    cases item with
+    | step => exact observed.elim
+    | call => exact ⟨observed.1, takePairObservedCalls_forgetFloors .leaf observed.2⟩
 
 theorem Lp.WithdrawalCallbackCalls.withTrue {W : World} {a recipient : Address} {t : U256}
     {x : Nat} {items : List CallView.Item} (recorded : Lp.WithdrawalCallbackCalls W a t x recipient items) :
@@ -71,6 +93,7 @@ def Lp.WithdrawalCalls (W : World) (ctx : CallContext) (t : U256) (x : Nat)
 theorem Lp.WithdrawalCallbackRows.of_settled {W : World} {a : Address} {t : U256}
     {x : Nat} {recipient : Address} (site : Frame.Running) (access : Nat)
     (after middle : World) (delta fees : U256) {items : List CallView.Item}
+    {firstFloors secondFloors : Option (Nat × Nat)}
     (packet : site.context.calldata =
       Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
     let C := site.context
@@ -81,10 +104,10 @@ theorem Lp.WithdrawalCallbackRows.of_settled {W : World} {a : Address} {t : U256
       Nonempty (Frame.Run running (.exit (.ok (.finished bytes out)))) ∧
       settle child (.finished bytes out) = .ok (.success bytes gas meter after sub trail)) →
     ChildKeeps child (CallView.CallsAre · []) →
-    CallView.CallsAre items (removalObservedCalls .leaf C child (cw C 0x224) (cw C 0x244)
+    CallView.CallsAre items (ChildCall C child :: takePairObservedCalls .leaf C (cw C 0x224) (cw C 0x244)
       (takePairRecipient C after (cw C 0x264)) (delta.arithmeticShiftRight 128)
-      (U256.signextend 0xf delta) after middle) →
-    Lp.WithdrawalCallbackRows W a t x recipient site access after middle delta fees items := by
+      (U256.signextend 0xf delta) after middle firstFloors secondFloors) →
+    Lp.WithdrawalCallbackRows W a t x recipient site access after middle delta fees items firstFloors secondFloors := by
   intro C child bytes receipt quiet calls
   obtain ⟨running, out, gas, meter, sub, trail, entered, ⟨run⟩, settled⟩ := receipt
   refine ⟨packet, ?_⟩

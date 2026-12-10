@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Proof.WithdrawalReachedChild
 import Blanc.Uniswap.V4.Proof.WithdrawalCallbackReceipts
+import Blanc.Uniswap.V4.Proof.WithdrawalFundedGrants
 import Blanc.Uniswap.V4.Proof.WithdrawalUsdcLayout
 import Blanc.Uniswap.V4.Proof.WithdrawalCommittedTakes
 import Blanc.Uniswap.V4.Proof.WithdrawalPaymentReceipts
@@ -180,4 +181,10 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.reachedPayment_of_take
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.WithdrawalFundedCalls.forgetFloors
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.funded_token_take_grant
   [propext, Classical.choice, Quot.sound]

@@ -73,7 +73,8 @@ theorem Lp.etherToken_finishTakePair (query : QueryObservation) {root : CallMade
     TakePairStage ctx before first selected → TakePairStage ctx before other selected →
     Lp.EtherTokenPaymentSites root site p before seeds B r →
     ∃ out W1, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (CallView.CallsAre · (prior ++ takePairObservedCalls query ctx first other selected high low before W1)) ∧
+      (CallView.CallsAre · (prior ++ takePairObservedCalls query ctx first other selected high low before W1
+        (some (g0, d0)) (some (g1, d1)))) ∧
       TokenState (seeds ++ listed) B.token U W1 K ∧ deltaCount W1 ≤ 1 ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx first other selected key0 key1 native addr nonzeroToken code
@@ -103,12 +104,13 @@ theorem Lp.etherToken_finishTakePair (query : QueryObservation) {root : CallMade
       w.state.Protected manager := by
     rw [← managerWord_toAddress]
     exact Lp.manager_protected installed
-  have finish := takePair_finishFromPrefix_countZeroWithQueries query (carry := carry) req reached notStatic depth
+  have finish := takePair_finishFromPrefix_countZeroWithQueries query true (carry := carry) req reached notStatic depth
     size free pointer budget width managerCtx (key0 := key0) (key1 := key1) rfl rfl keys
     notCount0 notCount1 highRead lowRead count stage0 (fun _ => ⟨⟨⟨covered, zero⟩, protectedAt stage0.installed⟩, stage1⟩)
   suffices witnessed : ∃ out W1, RunKeeps site
       (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (CallView.CallsAre · (prior ++ takePairObservedCalls query ctx first other selected high low before W1)) ∧
+      (CallView.CallsAre · (prior ++ takePairObservedCalls query ctx first other selected high low before W1
+        (some (g0, d0)) (some (g1, d1)))) ∧
       carry W1 ∧ tget W1 C PoolManager.countSlotU256 = (if low = 0 then 0 else 1) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 by
     obtain ⟨out, W1, run, carried, openCount, zeroCount⟩ := witnessed
