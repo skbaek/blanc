@@ -348,6 +348,27 @@ stack the three approval cases leave, a memory of 96 bytes whose free-memory poi
 and `c` of `G` spent with `c + 12615 ≤ G`: the frame reaches pc `0x5791` with `L` gas left,
 `G ≤ L + c + 10015` and `L + c ≤ G`, and its next step opens `modifyChild` for an access price
 `acc ≤ 2600`. -/
+theorem from_check_paid {s : Frame.State} {G c : Nat} {m0 : Memory} (R : Req ctx v)
+    (Rd : Reads W ctx v) (F : Facts v) (h0 : m0.size = 96)
+    (hfp : m0.wordAt (U256.toNat 0x40) = 0x80)
+    (hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
+    (hdepth : ctx.depthLeft ≠ 0) (hG : G - c < 2 ^ 256)
+    (h : Sh W s [0x0, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
+      0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
+      m0 G c)
+    (hg : c + 12615 ≤ G) :
+    Reach ⟨0x4a44, ctx, s⟩ fun r => r.pc = 0x5791 ∧ r.context = ctx ∧ r.state.world = W ∧
+      r.state.machine.memory.size = 992 ∧ ∃ L acc, G ≤ L + c + 10015 ∧ L + c ≤ G ∧ r.state.machine.gasLeft = L ∧ acc ≤ 2600 ∧
+        step r = .ok (.spawn (modifyChild ctx W r.state v L acc)
+          ⟨.call (U256.toNat 0x240) (U256.toNat 0x40), false⟩ 0x5792) := by
+  refine tail_walk R Rd F h0 hfp (h.regas (Nat.zero_le _) (Nat.sub_zero _).symm) (by omega)
+    fun s' G' hG1 hG2 h' => ?_
+  have hL := h'.regas (G' := G' - 10015) (c' := 0) (Nat.zero_le _) (Nat.sub_zero _).symm
+  obtain ⟨acc, hacc, hstep⟩ := call_step R h0 hnd hdepth (by omega) hL (by omega)
+  have hlo : G ≤ G' - 10015 + c + 10015 := by omega
+  have hhi : G' - 10015 + c ≤ G := by omega
+  exact Reach.here ⟨rfl, rfl, h'.world, (congrArg Memory.size h'.memory).trans (tm34_size m0 v h0), G' - 10015, acc, hlo, hhi, h'.gas, hacc, hstep⟩
+
 theorem from_check {s : Frame.State} {G c : Nat} {m0 : Memory} (R : Req ctx v)
     (Rd : Reads W ctx v) (F : Facts v) (h0 : m0.size = 96)
     (hfp : m0.wordAt (U256.toNat 0x40) = 0x80)
@@ -361,13 +382,9 @@ theorem from_check {s : Frame.State} {G c : Nat} {m0 : Memory} (R : Req ctx v)
       ∃ L acc, G ≤ L + c + 10015 ∧ L + c ≤ G ∧ r.state.machine.gasLeft = L ∧ acc ≤ 2600 ∧
         step r = .ok (.spawn (modifyChild ctx W r.state v L acc)
           ⟨.call (U256.toNat 0x240) (U256.toNat 0x40), false⟩ 0x5792) := by
-  refine tail_walk R Rd F h0 hfp (h.regas (Nat.zero_le _) (Nat.sub_zero _).symm) (by omega)
-    fun s' G' hG1 hG2 h' => ?_
-  have hL := h'.regas (G' := G' - 10015) (c' := 0) (Nat.zero_le _) (Nat.sub_zero _).symm
-  obtain ⟨acc, hacc, hstep⟩ := call_step R h0 hnd hdepth (by omega) hL (by omega)
-  have hlo : G ≤ G' - 10015 + c + 10015 := by omega
-  have hhi : G' - 10015 + c ≤ G := by omega
-  exact Reach.here ⟨rfl, rfl, h'.world, G' - 10015, acc, hlo, hhi, h'.gas, hacc, hstep⟩
+  refine (from_check_paid R Rd F h0 hfp hnd hdepth hG h hg).mono ?_
+  rintro r ⟨atCall, actual, world, _, bounds⟩
+  exact ⟨atCall, actual, world, bounds⟩
 
 /-- **From pc `0` to the `CALL` of the manager's `modifyLiquidity`, and through it: at most
 `21371` gas of own code, storage priced cold, and a grant of at least
@@ -378,6 +395,33 @@ sender approved in one of the three ways, the manager's code not a delegation de
 left and `23971 ≤ G < 2^256`: the frame reaches pc `0x5791` in the same world with `L` gas
 left, `G ≤ L + 21371` and `L ≤ G`, and its next step opens `modifyChild` for an access price
 `acc ≤ 2600`, whose grant is `except64th (L − acc)` on the call data `modifyCalldata v`. -/
+theorem to_modify_call_paid {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v)
+    (F : Facts v) (hside : IsHolder v ∨ IsApproved v ∨ IsOperator v)
+    (hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
+    (hdepth : ctx.depthLeft ≠ 0) (h : Sh W s [] Memory.empty G 0) (hg : 23971 ≤ G)
+    (hG : G < 2 ^ 256) :
+    Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x5791 ∧ r.context = ctx ∧ r.state.world = W ∧
+      r.state.machine.memory.size = 992 ∧ ∃ L acc, G ≤ L + 21371 ∧ L ≤ G ∧ r.state.machine.gasLeft = L ∧ acc ≤ 2600 ∧
+        step r = .ok (.spawn (modifyChild ctx W r.state v L acc)
+          ⟨.call (U256.toNat 0x240) (U256.toNat 0x40), false⟩ 0x5792) := by
+  refine to_owner_test R Rd F h (by omega) fun s1 G1 hG1 hG1' h1 => ?_
+  rcases hside with B | B | B
+  · refine holder_walk R B h1 (by omega) fun s2 h2 => ?_
+    refine (from_check_paid R Rd F (hm3_size v) (hm3_w40 v) hnd hdepth (by omega) h2
+      (by omega)).mono ?_
+    rintro r ⟨hpc, hctx, hw, paid, L, acc, hlo, hhi, hgas, hacc, hstep⟩
+    exact ⟨hpc, hctx, hw, paid, L, acc, by omega, by omega, hgas, hacc, hstep⟩
+  · refine approved_walk R Rd B h1 (by omega) fun s2 G2 hG2 hG2' h2 => ?_
+    refine (from_check_paid R Rd F (am5_size v) (am5_w40 v) hnd hdepth (by omega) h2
+      (by omega)).mono ?_
+    rintro r ⟨hpc, hctx, hw, paid, L, acc, hlo, hhi, hgas, hacc, hstep⟩
+    exact ⟨hpc, hctx, hw, paid, L, acc, by omega, by omega, hgas, hacc, hstep⟩
+  · refine operator_walk R Rd F B h1 (by omega) fun s2 G2 hG2 hG2' h2 => ?_
+    refine (from_check_paid R Rd F (om11_size v) (om11_w40 v) hnd hdepth (by omega) h2
+      (by omega)).mono ?_
+    rintro r ⟨hpc, hctx, hw, paid, L, acc, hlo, hhi, hgas, hacc, hstep⟩
+    exact ⟨hpc, hctx, hw, paid, L, acc, by omega, by omega, hgas, hacc, hstep⟩
+
 theorem to_modify_call {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v)
     (F : Facts v) (hside : IsHolder v ∨ IsApproved v ∨ IsOperator v)
     (hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
@@ -387,23 +431,9 @@ theorem to_modify_call {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W
       ∃ L acc, G ≤ L + 21371 ∧ L ≤ G ∧ r.state.machine.gasLeft = L ∧ acc ≤ 2600 ∧
         step r = .ok (.spawn (modifyChild ctx W r.state v L acc)
           ⟨.call (U256.toNat 0x240) (U256.toNat 0x40), false⟩ 0x5792) := by
-  refine to_owner_test R Rd F h (by omega) fun s1 G1 hG1 hG1' h1 => ?_
-  rcases hside with B | B | B
-  · refine holder_walk R B h1 (by omega) fun s2 h2 => ?_
-    refine (from_check R Rd F (hm3_size v) (hm3_w40 v) hnd hdepth (by omega) h2
-      (by omega)).mono ?_
-    rintro r ⟨hpc, hctx, hw, L, acc, hlo, hhi, hgas, hacc, hstep⟩
-    exact ⟨hpc, hctx, hw, L, acc, by omega, by omega, hgas, hacc, hstep⟩
-  · refine approved_walk R Rd B h1 (by omega) fun s2 G2 hG2 hG2' h2 => ?_
-    refine (from_check R Rd F (am5_size v) (am5_w40 v) hnd hdepth (by omega) h2
-      (by omega)).mono ?_
-    rintro r ⟨hpc, hctx, hw, L, acc, hlo, hhi, hgas, hacc, hstep⟩
-    exact ⟨hpc, hctx, hw, L, acc, by omega, by omega, hgas, hacc, hstep⟩
-  · refine operator_walk R Rd F B h1 (by omega) fun s2 G2 hG2 hG2' h2 => ?_
-    refine (from_check R Rd F (om11_size v) (om11_w40 v) hnd hdepth (by omega) h2
-      (by omega)).mono ?_
-    rintro r ⟨hpc, hctx, hw, L, acc, hlo, hhi, hgas, hacc, hstep⟩
-    exact ⟨hpc, hctx, hw, L, acc, by omega, by omega, hgas, hacc, hstep⟩
+  refine (to_modify_call_paid R Rd F hside hnd hdepth h hg hG).mono ?_
+  rintro r ⟨atCall, actual, world, _, bounds⟩
+  exact ⟨atCall, actual, world, bounds⟩
 
 /-- **The bounded grant**: whatever the storage reads and the account access cost, the child
 gets at least `except64th (G − 23971)`: at most `21371` of own code to the `CALL` and at most

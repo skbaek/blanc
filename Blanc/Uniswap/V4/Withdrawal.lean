@@ -125,16 +125,21 @@ def Lp.ApprovedOrOwner (w : World) (a : Address) (t : U256) : Prop :=
 it (the low 160 bits of the lock word). -/
 def Lp.NoRequest (w : World) : Prop := bits (tload Posm.addr w Posm.lockSlot) 0 160 = 0
 
-/-- The pool the token's record names: the key filed under its id's first 25 bytes
-(`| currency0 |`, `| tickSpacing | fee | currency1 |`, `| hooks |`). -/
-def Lp.poolKey (w : World) (t : U256) : PoolKey :=
-  let s := hashSlot (Posm.poolKeyPre w t) 0
+/-- **The pool key the position manager has filed under a 200-bit id prefix**: the key it keeps
+under the first 25 bytes of a pool's id (`poolKeys[bytes25]`), in three words (`| currency0 |`,
+`| tickSpacing | fee | currency1 |`, `| hooks |`). -/
+def filedUnder (w : World) (idPrefix : Nat) : PoolKey :=
+  let s := hashSlot (mapPre (wordOf (idPrefix * 2 ^ 56)) Posm.poolKeysBase) 0
   let w1 := sload Posm.addr w ((s + 1) % 2 ^ 256)
   { currency0 := wordAddr (sload Posm.addr w s)
     currency1 := wordAddr w1
     fee := ⟨bits w1 160 24, Nat.mod_lt _ (Nat.two_pow_pos 24)⟩
     tickSpacing := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits w1 184 24))
     hooks := wordAddr (sload Posm.addr w ((s + 2) % 2 ^ 256)) }
+
+/-- The pool the token's record names: the key filed under its id's first 25 bytes, the prefix its
+record holds. -/
+def Lp.poolKey (w : World) (t : U256) : PoolKey := filedUnder w (bits (Posm.info w t) 56 200)
 
 /-- The position the token's record names: in that pool, owned by the position manager, at the
 record's range, with the token id as salt. -/
@@ -190,6 +195,37 @@ def Lp.SubscriberCallable (w : World) (t : U256) : Prop :=
 
 /-- A `bytes` value, ABI-encoded: its length, then its bytes padded to a word. -/
 def Lp.abiBytes (b : Bytes) : Bytes := wordOf b.length ++ b ++ List.replicate ((32 - b.length % 32) % 32) 0
+
+/-- **A `uint128`**: a number below `2^128`. -/
+abbrev Word128 : Type := Fin (2 ^ 128)
+
+/-- **A `bytes[]`, ABI-encoded**: its length, the offset of each element (from the first offset),
+then each element as a `bytes` value. -/
+def bytesArray (elems : List Bytes) : Bytes :=
+  let encoded := elems.map Lp.abiBytes
+  let offsets := encoded.foldl (fun (acc : List Nat × Nat) e => (acc.1 ++ [acc.2], acc.2 + e.length))
+    ([], 32 * encoded.length)
+  wordOf encoded.length ++ (offsets.1.map wordOf).flatten ++ encoded.flatten
+
+/-- **An action of the position manager, with its parameters**: one entry of a request's
+`actions`, with the matching entry of its `params`. -/
+structure PosmAction where
+  /-- The action's code. -/
+  code : UInt8
+  /-- Its parameters, ABI-encoded. -/
+  params : Bytes
+
+/-- **An action that only settles**: its code lies from `SETTLE` (`0x0b`) to `UNWRAP` (`0x16`):
+settling, taking, closing, clearing, sweeping, wrapping and unwrapping. The position manager
+dispatches every code from `0x0b` up to the settling actions, which do not change a position, and
+refuses the codes it does not know. -/
+def PosmAction.Settles (a : PosmAction) : Prop := 0x0b ≤ a.code ∧ a.code ≤ 0x16
+
+/-- **A list of actions, ABI-encoded** as the position manager reads it:
+`abi.encode(bytes actions, bytes[] params)`. -/
+def encodeActions (acts : List PosmAction) : Bytes :=
+  let codes := Lp.abiBytes (acts.map (·.code))
+  wordOf 64 ++ wordOf (64 + codes.length) ++ codes ++ bytesArray (acts.map (·.params))
 
 /-- The parameters of a decrease: the token, the amount, minima `0` and `0`, no hook data. -/
 def Lp.decreaseParams (t : U256) (x : Nat) : Bytes :=

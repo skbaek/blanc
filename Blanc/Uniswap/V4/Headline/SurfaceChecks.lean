@@ -3,6 +3,7 @@ import Blanc.Uniswap.V4.Headline.FeesOwed
 import Blanc.Uniswap.V4.Headline.TokenTheorems
 import Blanc.Uniswap.V4.Headline.WithdrawalVia
 import Blanc.Uniswap.V4.Headline.Integrity
+import Blanc.Uniswap.V4.Headline.IntegrityAdditions
 
 /-!
 # The newer statements: what they reach of Jaune's record of one call's execution
@@ -42,6 +43,12 @@ info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Ja
 -/
 #guard_msgs in
 #frame_run_names Blanc.V4.Headline.v4_position_kept_headline
+
+/--
+info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Frame.topLevelExecution? Jaune.TopLevel.Execution Jaune.TopLevel.Execution.outcome Jaune.TopLevel.Execution.run Jaune.TopLevel.Execution.settled Jaune.TopLevel.Result.execution? Jaune.resumeCaller
+-/
+#guard_msgs in
+#frame_run_names Blanc.V4.Headline.v4_adds_as_asked_headline
 
 /-! With a block in progress: the statements about a transaction or a call in the next block reach one
 more name, the executions of the transactions already in that block. -/

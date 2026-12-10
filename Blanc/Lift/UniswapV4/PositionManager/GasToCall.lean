@@ -57,7 +57,7 @@ and is `0x240` bytes long, and whose deadline word `d` the block's timestamp doe
 a frame that is not static (the lock is written). -/
 structure Req (ctx : CallContext) (d : U256) : Prop where
   code : ctx.code = code
-  fork : ctx.block.fork ∈ Blanc.Chain.forks
+  fork : WalkRules ctx.block.fork
   size : ctx.calldata.length = 676
   sel : SelectorIs ctx.calldata
   off : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0x4) 32 0) = 0x40
