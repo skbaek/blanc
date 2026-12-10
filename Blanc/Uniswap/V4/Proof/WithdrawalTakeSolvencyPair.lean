@@ -188,7 +188,6 @@ theorem Lp.firstEtherTake_countPost {root : CallMade} {take : Frame} {before : W
     (covered : TokenState (seeds ++ listed) B.token U before K) :
     let posted := takePostedWorld before managerWord.toAddress (currencyDeltaKey ctx first)
     TakePairStage ctx posted other selected → (posted.state.get (other.and addrMask).toAddress).code.size ≠ 0 →
-    Lp.TakeNested take 0 posted (Lp.TransferLeavesUnlocked ctx posted other) →
     Lp.TakeNested take 0 posted (Lp.TransferTracked seeds) →
     Lp.TakeNested take 0 posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
       IsManagerCall (.payEther r (takePairCredit ctx before first)) c.call) →
@@ -197,12 +196,12 @@ theorem Lp.firstEtherTake_countPost {root : CallMade} {take : Frame} {before : W
       TakePairStage ctx w other selected ∧
       tget w managerCtx PoolManager.countSlotU256 = tget posted managerCtx PoolManager.countSlotU256 ∧
       tget w managerCtx (currencyDeltaKey ctx other) = tget posted managerCtx (currencyDeltaKey ctx other)) := by
-  intro posted secondStage code lock tracked payments
+  intro posted secondStage code tracked payments
   have outside (c : CallContext) (hr : c.recipient = r) : ¬ Lp.Ours c :=
     fun h => h.elim (fun a => admitted.1 (hr.symm.trans a.1)) (fun a => admitted.2.1 (hr.symm.trans a.1))
   have returns := Lp.firstEtherTake_returnsWithin ours outside pays payments
   have books := Lp.takePosted_countEvidence apart covered tracked
-  have counted := returns.firstPost books recipient secondStage otherToken code lock
+  have counted := returns.firstPost books recipient secondStage otherToken code
   have key : PoolManager.deltaSlotU256 ctx.recipient.toU256 (0 : Address).toU256 = currencyDeltaKey ctx first := by
     have h : PoolManager.deltaSlotU256 ctx.recipient.toU256 (first.and addrMask) = currencyDeltaKey ctx first :=
       takePair_debitSlot ctx first

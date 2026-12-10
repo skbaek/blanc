@@ -140,9 +140,11 @@ theorem Lp.takePairCredit_of_deltas {before after : World}
 /-- Reconstruct the next token's take stage after the first payment.
 The delta premise gives its credit and code permanence gives both code
 facts. The remaining protocol obligation is the unlocked flag. -/
-theorem Lp.takePairStage_of_returns {ctx : CallContext} {posted : World} {currency selected : U256}
+private theorem takePairStage_of_returnedFrame {ctx : CallContext} {posted : World} {currency selected : U256}
     {nested : Frame} {P : World → Prop} (result : TakeTransferReturn nested P)
-    (checkpoint : nested.checkpoint.world = posted) (plain : nested.message.kind = .call)
+    (checkpoint : nested.checkpoint.world = posted)
+    (safe : ∀ b, (posted.state.get b).code.size ≠ 0 →
+      nested.message.kind = .call ∨ nested.message.context.recipient ≠ b)
     (stage : TakePairStage ctx posted currency selected)
     (token : currency.and addrMask ≠ 0)
     (code : (posted.state.get (currency.and addrMask).toAddress).code.size ≠ 0)
@@ -152,10 +154,11 @@ theorem Lp.takePairStage_of_returns {ctx : CallContext} {posted : World} {curren
         PoolManager.GasUnlock.unlockKey ≠ 0) :
     TakePairStage ctx result.world currency selected := by
   subst posted
-  have managerCode := Lp.takeTransferReturn_code result (b := managerWord.toAddress)
-    (by rw [stage.installed, PoolManager.code_eq_managerCode]; exact Proof.managerCode_size_ne)
-    (.inl plain)
-  have tokenCode := Lp.takeTransferReturn_code result code (.inl plain)
+  have installed : (nested.checkpoint.world.state.get managerWord.toAddress).code.size ≠ 0 := by
+    rw [stage.installed, PoolManager.code_eq_managerCode]
+    exact Proof.managerCode_size_ne
+  have managerCode := Lp.takeTransferReturn_code result installed (safe _ installed)
+  have tokenCode := Lp.takeTransferReturn_code result code (safe _ code)
   have credit := Lp.takePairCredit_of_deltas same ctx currency
   refine ⟨managerCode.trans stage.installed, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [credit]
@@ -178,15 +181,44 @@ theorem Lp.takePairStage_of_returns {ctx : CallContext} {posted : World} {curren
   · intro _ native
     exact absurd native token
 
-/-- The lock obligation after a successful payment of currency zero, when
-there is still a credit to pay. The returned deltas are available to its proof. -/
-def Lp.TransferLeavesUnlocked (ctx : CallContext) (posted : World) (other : U256)
-    (nested : Frame) : Prop :=
-  nested.message.kind = .call ∧
-    ∀ result : TakeTransferReturn nested (fun w => ∀ a c, delta w a c = delta posted a c),
-      takePairCredit ctx posted other ≠ 0 →
+/-- For a plain call, neither account can be the target of a creation. -/
+theorem Lp.takePairStage_of_returns {ctx : CallContext} {posted : World} {currency selected : U256}
+    {nested : Frame} {P : World → Prop} (result : TakeTransferReturn nested P)
+    (checkpoint : nested.checkpoint.world = posted) (plain : nested.message.kind = .call)
+    (stage : TakePairStage ctx posted currency selected)
+    (token : currency.and addrMask ≠ 0)
+    (code : (posted.state.get (currency.and addrMask).toAddress).code.size ≠ 0)
+    (same : ∀ a c, delta result.world a c = delta posted a c)
+    (unlocked : takePairCredit ctx posted currency ≠ 0 →
       (result.world.transientStorage.getD managerWord.toAddress .empty).get
-        PoolManager.GasUnlock.unlockKey ≠ 0
+        PoolManager.GasUnlock.unlockKey ≠ 0) :
+    TakePairStage ctx result.world currency selected :=
+  takePairStage_of_returnedFrame result checkpoint (fun _ _ => .inl plain) stage token code same unlocked
+
+/-- A transfer that starts with the manager unlocked and settles successfully leaves it
+unlocked, including when it called the manager during its execution. -/
+theorem Lp.takeTransferReturn_unlocked {seeds listed : List Bytes} {nested : Frame} {P : World → Prop}
+    (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
+    (result : TakeTransferReturn nested P) (prot : nested.checkpoint.world.state.Protected manager)
+    (tracked : Lp.TransferTracked seeds nested) (initial : Unlocked nested.checkpoint.world) :
+    Unlocked result.world := by
+  rcases result.settled with done | ⟨running, raw, entered, ⟨run⟩, settled⟩
+  · have kept := (enter_keeps manager nested prot tracked.1).2 _ _ _ _ _ _ done
+    rwa [Unlocked, kept.tload_eq]
+  · obtain ⟨facts, hashed⟩ := tracked.2 running raw run entered
+    have entry := (enter_keeps manager nested prot tracked.1).1 running entered
+    have atStart : Unlocked running.state.world := by rwa [Unlocked, entry.tload_eq]
+    have finished := settle_success_rawFinished settled
+    have atExit := (Headline.seededFrame_unlocked apart ⟨running, _, run⟩ facts finished hashed).2
+      atStart raw rfl
+    have kept := (settle_world settled).2 manager tracked.1
+    rwa [Unlocked, kept.tload_eq]
+
+private theorem unlocked_iff_takeFlag (w : World) : Unlocked w ↔
+    (w.transientStorage.getD managerWord.toAddress .empty).get PoolManager.GasUnlock.unlockKey ≠ 0 := by
+  rw [managerWord_toAddress, unlockKey_word, PoolManager.unlockedSlotU256_eq]
+  unfold Unlocked tload
+  exact not_congr ⟨fun h => U256.toNat_inj _ _ h, fun h => congrArg U256.toNat h⟩
 
 /-- The accounting and frame evidence consumed by the count proof for one take. -/
 def Lp.TakeCountEvidence (take : Frame) (cur : U256) (posted : World) : Prop :=
@@ -215,8 +247,7 @@ theorem Lp.TakeReturnsWithin.firstPost {take : Frame} {cur other selected : U256
     (evidence : Lp.TakeCountEvidence take cur posted)
     (recipient : C.recipient = managerWord.toAddress)
     (stage : TakePairStage ctx posted other selected) (token : other.and addrMask ≠ 0)
-    (code : (posted.state.get (other.and addrMask).toAddress).code.size ≠ 0)
-    (lock : Lp.TakeNested take cur posted (Lp.TransferLeavesUnlocked ctx posted other)) :
+    (code : (posted.state.get (other.and addrMask).toAddress).code.size ≠ 0) :
     TakePairTransferWithPostedWorld take cur posted g d (fun w =>
       TakePairStage ctx w other selected ∧
       tget w C PoolManager.countSlotU256 = tget posted C PoolManager.countSlotU256 ∧
@@ -224,13 +255,19 @@ theorem Lp.TakeReturnsWithin.firstPost {take : Frame} {cur other selected : U256
   have prot := Lp.manager_protected stage.installed
   rw [managerWord_toAddress] at prot
   have counted := pays.countPost evidence recipient prot
-  refine Lp.takeTransfer_of_frames counted lock fun nested result checkpoint kept => ?_
-  have same := result.post.2
-  let transfer : TakeTransferReturn nested (fun w => ∀ a c, delta w a c = delta posted a c) :=
-    ⟨result.output, result.gas, result.meter, result.world, result.sub, result.trail,
-      result.settled, same⟩
-  refine ⟨Lp.takePairStage_of_returns result checkpoint kept.1 stage token code same
-    (kept.2 transfer), result.post.1, ?_⟩
-  simpa only [tget, takePairCredit, recipient] using Lp.takePairCredit_of_deltas same ctx other
+  obtain ⟨seeds, listed, _, apart, _, frames⟩ := evidence
+  intro running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic
+  obtain ⟨result, gas, reply⟩ := counted running site nested entered path atCall spawned checkpoint
+    gasFloor depthFloor notStatic
+  have tracked := frames running site nested entered path atCall spawned checkpoint
+  subst posted
+  have safe (b : Address) (coded : (nested.checkpoint.world.state.get b).code.size ≠ 0) :=
+    create_recipient_ne spawned (a := b) (by rwa [← ((spawn_checkpoint_accounts spawned).2 b).2.1])
+  have nextStage := takePairStage_of_returnedFrame result rfl safe stage token code result.post.2 fun live =>
+    (unlocked_iff_takeFlag _).mp (Lp.takeTransferReturn_unlocked apart result prot tracked
+      ((unlocked_iff_takeFlag _).mpr (stage.unlocked live)))
+  refine ⟨⟨result.output, result.gas, result.meter, result.world, result.sub, result.trail,
+    result.settled, nextStage, result.post.1, ?_⟩, gas, reply⟩
+  simpa only [tget, takePairCredit, recipient] using Lp.takePairCredit_of_deltas result.post.2 ctx other
 
 end Blanc.V4

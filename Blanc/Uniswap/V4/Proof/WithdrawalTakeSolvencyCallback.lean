@@ -52,7 +52,6 @@ theorem Lp.etherToken_finishTakePair (query : QueryObservation) {root : CallMade
       step cut = .ok (.spawn take ⟨.call (p + 32) 0, false⟩ 0x3f52) →
       take.checkpoint.stack[1]? = some 0x413e → take.checkpoint.world = before →
       takePairCredit ctx before first ≠ 0 →
-      Lp.TakeNested take 0 posted0 (Lp.TransferLeavesUnlocked ctx posted0 other) ∧
       Lp.TakeNested take 0 posted0 (Lp.TransferTracked seeds) ∧
       Lp.TakeNested take 0 posted0 (fun child => ∃ c, Lp.ReachedPayment root child c ∧
         IsManagerCall (.payEther r (takePairCredit ctx before first)) c.call)) →
@@ -95,11 +94,11 @@ theorem Lp.etherToken_finishTakePair (query : QueryObservation) {root : CallMade
     size free pointer budget width managerCtx (key0 := key0) (key1 := key1) rfl rfl keys
     notCount0 notCount1 highRead lowRead count stage0 (fun _ => ⟨⟨⟨covered, zero⟩, protectedAt stage0.installed⟩, stage1⟩)
   · intro cut take path pc spawn stack world live
-    obtain ⟨lock, track, payments⟩ := firstSite cut take path pc spawn stack world live
+    obtain ⟨track, payments⟩ := firstSite cut take path pc spawn stack world live
     have stage := Lp.takePairStage_posted stage1 keys.symm notCount1 flag
     have firstPost := Lp.firstEtherTake_countPost managerCtx native stage0 live nonzeroToken tag apart nativeMember
       fits admitted ours nativePays rules zero covered stage (by rw [takePostedWorld_state]; exact code)
-      lock track payments
+      track payments
     change TakePairTransferWithPostedWorld take (first.and addrMask) posted0 g0 d0 _
     rw [native]
     refine Lp.takeTransfer_of_frames firstPost track fun _ result _ _ => ?_

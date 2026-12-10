@@ -17,6 +17,8 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.takePairStage_of_returns
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.takeTransferReturn_unlocked
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.TakeReturnsWithin.countPost
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.TakeReturnsWithin.firstPost

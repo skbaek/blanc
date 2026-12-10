@@ -10,8 +10,7 @@ open Blanc.Lift.UniswapV4.PositionManager.GasToCall (managerWord)
 open Blanc.Lift.UniswapV4.PositionManager.GasCallback
   (currencyDeltaKey takePairRecipient takePairCredit TakePairStage TakePairTransferWithPostedWorld)
 
-/-- Site obligations for positive credits on the two takes. The first transfer
-must leave the manager unlocked for a remaining credit. Each actual transfer
+/-- Site obligations for positive credits on the two takes. Each actual transfer
 is tracked against the manager's accounting and obeys the bounded return
 condition; neither transfer restricts the calls made by the recipient. -/
 def Lp.TakeTransfersReturn (site : Frame.Running) (C : CallContext) (X : World) (low : U256)
@@ -28,9 +27,7 @@ def Lp.TakeTransfersReturn (site : Frame.Running) (C : CallContext) (X : World) 
     take.checkpoint.stack[1]? = some 0x413e → take.checkpoint.world = X →
     takePairCredit site.context X currency0 ≠ 0 →
     Lp.TakeReturnsWithin take (currency0.and addrMask) posted0 g0 d0 ∧
-    Lp.TakeCountEvidence take (currency0.and addrMask) posted0 ∧
-    Lp.TakeNested take (currency0.and addrMask) posted0
-      (Lp.TransferLeavesUnlocked site.context posted0 currency1)) ∧
+    Lp.TakeCountEvidence take (currency0.and addrMask) posted0) ∧
   (∀ cut take, Nonempty (Frame.Run.Prefix site cut) →
     cut.pc = 0x3f51 → step cut = .ok (.spawn take ⟨.call q1 0, false⟩ 0x3f52) →
     take.checkpoint.stack[1]? = some 0x2b5 → tget take.checkpoint.world C key1 = low →
@@ -83,10 +80,10 @@ theorem Lp.TakeTransfersReturn.posts {site : Frame.Running} {C : CallContext} {X
   obtain ⟨take0, take1⟩ := h
   constructor
   · intro cut take path atCall spawned stack world credit
-    obtain ⟨pays, books, lock⟩ := take0 cut take path atCall spawned stack world credit
+    obtain ⟨pays, books⟩ := take0 cut take path atCall spawned stack world credit
     have stage := Lp.takePairStage_posted stage1 keys keyCount1 flag0
     exact pays.firstPost books hrec stage token1
-      (by rw [takePostedWorld_state]; exact contract1) lock
+      (by rw [takePostedWorld_state]; exact contract1)
   · intro cut take path atCall spawned stack lowWord countWord credit
     obtain ⟨prot, pays, evidence⟩ := take1 cut take path atCall spawned stack lowWord countWord credit
     have counted := pays.countPost evidence hrec prot
