@@ -110,7 +110,7 @@ theorem Lp.posmInPlace_of_fresh {hist : History} {posmFreshAt : Nat}
 not a delegation designator, the block in progress under the manager's forks. -/
 theorem Lp.call_code_of_now {hist : History} {landing : BlockInProgress hist}
     {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
-    (run : IsRun landing tx admitted execution) {a : Address} {code : ByteArray}
+    (run : IsRunAs landing tx admitted execution) {a : Address} {code : ByteArray}
     (hsize : code.size ≠ 0) (hnd : ¬ isValidDelegation code)
     (hc : hist.now.state.getCode a = code) :
     execution.running.state.world.state.getCode a = code := by
@@ -126,7 +126,7 @@ history ends, so they hold it at the transaction's call (`Lp.call_code_of_now`),
 manager's lock writes leave them alone (`Lp.tokenLayout_of_coded`). -/
 theorem Lp.tokenAtCallback {hist : History} {landing : BlockInProgress hist}
     {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
-    {B : RuleBook} (reads : BookReadsApart B hist) (run : IsRun landing tx admitted execution)
+    {B : RuleBook} (reads : BookReadsApart B hist) (run : IsRunAs landing tx admitted execution)
     (a : Address) :
     (∀ b ∈ B.token.reads ++ B.allowanceReads,
       manager ≠ b ∧ (Lp.callbackWorld execution.running.state.world a).state.Protected b) ∧

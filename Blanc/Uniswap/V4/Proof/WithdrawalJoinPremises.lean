@@ -54,8 +54,8 @@ theorem Lp.joinPremises_of_headline {hist : History} {freshAt posmFreshAt readAt
     {gasFigure : Lp.GasFigure} {depth : Nat} {plain : Prop}
     (forks : UnderManagerForks hist)
     (read : ReadAtBlockEnds hist freshAt posmFreshAt readAt held)
-    (sends : Sends gasFigure landing tx admitted held ask)
-    (run : IsRun landing tx admitted execution)
+    (sends : SendsAs gasFigure landing tx admitted held ask)
+    (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask depth plain)
     (certain : CertainThroughout hist readAt landing execution held)
     (same : ∀ inHist : readAt < hist.runs.length,
