@@ -46,9 +46,9 @@ theorem keepingC_eq : ∀ (l : List Item) (f : CallContext → Bool) (P : CallCo
   | .step b :: rest, f, P, hf => by rw [keepingC, keeping, keepingC_eq rest f P hf]
   | .call made inside after :: rest, f, P, hf => by
     rw [keepingC, keeping, keepingC_eq inside f P hf, keepingC_eq rest f P hf,
-      keepingC_eq inside (fun _ => false) (fun _ => False) (fun _ => by simp)]
+      keepingC_eq inside (fun _ => false) (fun _ => False) (fun _ => by simp only [Bool.false_eq_true])]
     have e := hf made.message.context
-    by_cases h : P made.message.context <;> simp [h, e]
+    by_cases h : P made.message.context <;> simp only [e, h, ↓reduceIte]
 
 /-- `CallMade.attempt`, computably. -/
 def attemptC (c : CallMade) : Item := .call c.call (keepingC oursB c.inside) c.after
@@ -62,7 +62,7 @@ def keptC (c : CallMade) : Item := .call c.call (keepingC (fun _ => false) c.ins
 
 theorem keptC_eq (c : CallMade) : keptC c = c.kept := by
   unfold keptC CallMade.kept
-  rw [keepingC_eq _ _ (fun _ => False) (fun _ => by simp)]
+  rw [keepingC_eq _ _ (fun _ => False) (fun _ => by simp only [Bool.false_eq_true])]
 
 /-- `callsTried`, computably. -/
 def callsTriedC : List Item → List Item → List CallTried
@@ -78,7 +78,7 @@ theorem callsTriedC_eq : ∀ (l done : List Item), callsTriedC done l = callsTri
   | .step b :: rest, done => by rw [callsTriedC, callsTried, callsTriedC_eq rest]
   | .call made inside after :: rest, done => by
     rw [callsTriedC, callsTried, callsTriedC_eq inside, callsTriedC_eq rest,
-      keepingC_eq inside (fun _ => false) (fun _ => False) (fun _ => by simp)]
+      keepingC_eq inside (fun _ => false) (fun _ => False) (fun _ => by simp only [Bool.false_eq_true])]
 
 /-- `takesIn`, computably. -/
 def takesInC (run : Item) : List CallMade :=
@@ -104,7 +104,7 @@ theorem paymentsInC_eq (run : Item) : paymentsInC run = paymentsIn run := by
 theorem bothSides_iff {f : Side → Bool} : bothSides f = true ↔ ∀ side, f side = true := by
   refine ⟨of_bothSides, fun h => ?_⟩
   unfold bothSides
-  simp [h]
+  simp only [h, Bool.and_self]
 
 /-- `Locked`, decided. -/
 def lockedB (w : World) : Bool := decide (tload manager w unlockedSlot = 0)
@@ -123,7 +123,8 @@ def acceptedB (out : Bytes) : Bool :=
   decide (out = []) || (decide (32 ≤ out.length) && decide (replyWord out 0 = 1))
 
 theorem acceptedB_iff (out : Bytes) : acceptedB out = true ↔ Lp.Accepted out := by
-  unfold acceptedB Lp.Accepted; simp
+  unfold acceptedB Lp.Accepted
+  simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true]
 
 /-- `Lp.ApprovedOrOwner`, decided. -/
 def approvedOrOwnerB (w : World) (a : Address) (t : U256) : Bool :=
@@ -134,7 +135,8 @@ def approvedOrOwnerB (w : World) (a : Address) (t : U256) : Bool :=
 theorem approvedOrOwnerB_iff (w : World) (a : Address) (t : U256) :
     approvedOrOwnerB w a t = true ↔ Lp.ApprovedOrOwner w a t := by
   unfold approvedOrOwnerB Lp.ApprovedOrOwner Lp.IsOperator
-  simp [and_assoc, or_assoc]
+  simp only [ne_eq, decide_not, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true,
+    decide_eq_false_iff_not, Bool.or_eq_true, decide_eq_true_eq, or_assoc, and_assoc]
 
 /-- `Lp.Admits`, decided. -/
 def admitsB (r : Address) : Bool := decide (r ≠ manager ∧ r ≠ Posm.addr ∧ r ≠ 1 ∧ r ≠ 2)
@@ -213,11 +215,13 @@ def forall2B {α β : Type} (f : α → β → Bool) : List α → List β → B
 theorem forall2B_iff {α β : Type} {f : α → β → Bool} {R : α → β → Prop}
     (hf : ∀ a b, f a b = true ↔ R a b) :
     ∀ l₁ l₂, forall2B f l₁ l₂ = true ↔ List.Forall₂ R l₁ l₂
-  | [], [] => by simp [forall2B]
+  | [], [] => by simp only [forall2B, List.forall₂_nil_right_iff]
   | a :: as, b :: bs => by
     rw [forall2B, Bool.and_eq_true, hf, forall2B_iff hf as bs, List.forall₂_cons]
-  | [], _ :: _ => by simp [forall2B]
-  | _ :: _, [] => by simp [forall2B]
+  | [], _ :: _ => by
+    simp only [forall2B, Bool.false_eq_true, List.forall₂_nil_left_iff, reduceCtorEq]
+  | _ :: _, [] => by
+    simp only [forall2B, Bool.false_eq_true, List.forall₂_nil_right_iff, reduceCtorEq]
 
 /-- `PaidAsOwedAt`, decided. -/
 def paidAsOwedB (books : RuleBooks) (held : Holding) (ask : Ask) (w : World) (kept : Item) : Bool :=
@@ -534,7 +538,7 @@ def feeMarketB (tx : Jaune.Transaction) : Bool :=
 theorem feeMarket_of_check {tx : Jaune.Transaction} (h : feeMarketB tx = true) : Lp.FeeMarket tx := by
   unfold feeMarketB at h
   unfold Lp.FeeMarket
-  split at h <;> simp_all
+  split at h <;> simp_all only [imp_false, Bool.false_eq_true]
 
 /-- **`Sends` without its gas part and its admission, decided.** -/
 def sendsB (tx : Jaune.Transaction) (admitted : Transaction.Admitted) (held : Holding) (ask : Ask) : Bool :=
