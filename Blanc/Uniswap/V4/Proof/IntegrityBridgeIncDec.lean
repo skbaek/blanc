@@ -1,4 +1,4 @@
-import Blanc.Lift.UniswapV4.PositionManager.HandlerIncDec
+import Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecSpec
 import Blanc.Uniswap.V4.Proof.IntegrityBurnBridge
 
 /-!

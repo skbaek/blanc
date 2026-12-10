@@ -21,3 +21,7 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.increase_rules
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecSpec.decreaseSpec
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecSpec.increaseSpec
+  [propext, Classical.choice, Quot.sound]
