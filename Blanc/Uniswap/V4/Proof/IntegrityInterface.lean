@@ -10,8 +10,8 @@ Goal `blanc-uniswap-line-v1`, D14. The two integrity statements, `v4_position_ke
 its companion `v4_position_kept_throughout` (`Headline/Integrity.lean`), are to be proved by two
 machines, as the solvency statements were (`Proof/Interface.lean`):
 
-* the **walk side** proves, from the deployed position manager's bytecode, the two hypotheses
-  `PosmDelegatesToSelf` and `PosmFrameRules` below;
+* the **walk side** proves, from the deployed position manager's bytecode, the hypotheses
+  `PosmDelegatesToSelf`, `PosmFrameRules` and `PosmPastRules` below;
 * the **carry side** proves the statements from them, by induction over what the blocks of a
   history did.
 
@@ -71,15 +71,19 @@ the store's key is the named word, under `PosmPreApart`), `[no preimage]`, `[ant
 
 ## Not covered here
 
-* **The past (C4).** That an existing position's filed key has a tick spacing that is not zero
-  (`KeyFiledStatement`) needs the value a minting writes (the record's id prefix is the filed
-  key's, and the manager's liquidity call fails for a pool that is not initialised). Those value
-  shapes are not in `PosmFrameRules`: they are B2f's, and their exact form is the past
-  induction's to fix. The guards the past induction needs are here (`filed`, `info`).
 * **The owner's own request, inside the companion's span.** The clauses let a handler clear the
   owner word when the locker passes (a burn). That the withdrawal request (a decrease and a take)
   runs no burn is not said here: it needs the request's actions, which the concrete withdrawal
   walks have and this interface does not name.
+* **The manager's side.** That the manager calls the position manager's `unlockCallback` only
+  from an `unlock` the position manager sent (so a handler never runs with the lock clear), and
+  that a `modifyLiquidity` that succeeds is for a pool whose key has a tick spacing that is not
+  zero, are facts of the manager's code. The carry side owes them.
+
+**The past (C4)** needs more of a minting and a burn than their checks. That part is
+`PosmPastRules` (section 6), kept apart from `PosmFrameRules` because only the past induction
+reads it, and marked a candidate: its form is fixed here by what that induction is expected to
+need, before the induction is written.
 -/
 
 namespace Blanc.V4.Proof
@@ -372,7 +376,50 @@ def PosmDelegatesToSelf : Prop :=
     ∀ (c : Frame.Run.Node) (s : Spawn), c ∈ Frame.Run.spine F.run → nodeSpawn c = some s →
       s.child.message.context.recipient = Posm.addr → s.child.message.codeAddress = some Posm.addr
 
-/-! ## 6. The rows: who proves which part
+/-! ## 6. What a minting and a burn do besides (for the past; a candidate) -/
+
+/-- **What the past induction (C4) needs of a frame, beyond the checks**, for position `t`.
+
+The past induction shows that a position that exists has a record and a filed key that a minting
+put there (`KeyFiledStatement`). The checks of `PosmFrameStores` say who may store; these two say
+what a minting and a burn leave. **A candidate**: C4's induction is not written, and whoever
+writes it may amend these before B2f is walked against them. -/
+structure PosmFramePast (F : Frame.Run.Node) (t : U256) : Prop where
+  /-- **A minting completes.** A store of an owner that is not zero for `t`, in a frame that is
+  not a transfer and that finishes, is followed in the same frame, with no outside call between,
+  by a call to the manager's `modifyLiquidity` with salt `t` that succeeded; and where that call
+  is made, if the tick spacing filed for `t` reads zero then the key the call sends has tick
+  spacing zero. (A minting files its key where none is filed, then sends the manager that key,
+  and fails if the manager's call fails.) With the manager's side, a minted position has its key
+  filed. `[value identity]` -/
+  minted : ∀ w, StoreTo F w (tokenSlot t Posm.ownerOfBase) → entrySelector F ∉ transferSelectors →
+    wordAddr (storedWord w) ≠ 0 → Frame.rawFinished F.exit = true →
+    ∃ c s, c ∈ Frame.Run.spine w.run ∧ QuietUpto w c ∧ nodeSpawn c = some s ∧
+      s.child.message.context.recipient = manager ∧
+      calldataSelector s.child.message.context.calldata = selModifyLiquidity ∧
+      calldataWord s.child.message.context.calldata 8 = t.toNat ∧ succeeded s.result = true ∧
+      (spacingBits (nodeWorldN c) (nodeWorldN c) t = 0 →
+        bits (calldataWord s.child.message.context.calldata 3) 0 24 = 0)
+  /-- **A record that changes is a burn's or a minting's.** A store to the record word of `t`
+  that changes more than its low byte is followed in the same frame, with no outside call
+  between, by a store that clears the owner word (a burn clears the record, then the owner); or
+  the token had no owner where it was last checked (a minting). So the record of a position that
+  exists keeps its id prefix. `[value identity]` -/
+  recordChange : ∀ w, StoreTo F w (tokenSlot t Posm.infoBase) →
+    storedWord w / 2 ^ 8 ≠ sload Posm.addr (nodeWorldN w) (tokenSlot t Posm.infoBase) / 2 ^ 8 →
+    (∃ w', w' ∈ Frame.Run.spine w.run ∧ QuietUpto w w' ∧
+        StoreTo F w' (tokenSlot t Posm.ownerOfBase) ∧ wordAddr (storedWord w') = 0) ∨
+      CheckedBefore F w (Unminted t)
+
+/-- **The rules for the past** (B2f's, for the minting and the burn handlers; every other entry
+makes neither store): `PosmFramePast`, of every frame of the position manager that stops, under
+the antecedents of `PosmFrameRules`. -/
+def PosmPastRules : Prop :=
+  ∀ F : Frame.Run.Node, PosmFrame F → FrameStops F → AllStaticProtectedKept F → FrameSized F →
+    ∀ (ref : World) (t : U256) (a : Address), PosmPreApart (ownHashes F ++ watchedPre ref t a) →
+      PosmFramePast F t
+
+/-! ## 7. The rows: who proves which part
 
 `PosmFrameRules` is split by the frame's entry selector, one part per row of the price
 (`d14-integrity-price-20261210.md`, section 5). `posmFrameRules_of_rows` puts the parts together. -/
@@ -401,12 +448,18 @@ def rowB2c : List Nat := transferSelectors
 (the sender's check, then the two stores, then the notifying call). -/
 def rowB2d : List Nat := [selSubscribe, selUnsubscribe]
 
-/-- **B2e and B2f** (the request shell: `modifyLiquidities`, `modifyLiquiditiesWithoutUnlock`,
-`unlockCallback`; and the six liquidity handlers that run in the last two) prove all of
-`PosmFrameShape` (`unlockCalls` and `lockRestored` are B2e's; `liquidityCalls`, with `LockerIs`,
-needs both), the locker disjuncts of `owner`, `approved`, `subscriber` and `info` (burn), their
-minting disjuncts, and `filed` (mint). B2g's twelve other actions run in these frames too: B2g
-shows they make no watched store and no `modifyLiquidity` call. -/
+/-- The frames of rows B2e, B2f and (in part) B2g: the request's entries.
+
+**B2e** (the request shell: `modifyLiquidities`, `modifyLiquiditiesWithoutUnlock`,
+`unlockCallback`, the lock, the action loop) proves `PosmFrameShape.unlockCalls` and
+`lockRestored`, and `LockerIs` where a handler checks (the second part of `LockerPasses`).
+
+**B2f** (the six liquidity handlers, which run in the last two entries) proves
+`PosmFrameShape.liquidityCalls`, the locker disjuncts of `owner`, `approved`, `subscriber` and
+`info` (burn), their minting disjuncts, `filed` (mint), and `PosmPastRules` (mint, burn).
+
+**B2g**'s twelve other actions run in these frames too: B2g shows they make no watched store and
+no `modifyLiquidity` call. -/
 def rowB2ef : List Nat := [selModifyLiquidities, selModifyLiquiditiesWithoutUnlock, selCallbackEntry]
 
 /-- **B2h** (`multicall`) proves every clause vacuously for its own frame: its steps store
@@ -440,7 +493,7 @@ theorem posmFrameRules_of_rows (b2a : PosmFrameRulesOn (· ∈ rowB2a)) (b2b : P
   · exact b2h F hh
   exact b2g F ⟨ha, hb, hc, hd, he, hh⟩
 
-/-! ## 7. The carry side's pieces (stated, not proved) -/
+/-! ## 8. The carry side's pieces (stated, not proved) -/
 
 /-- **Every call that runs as the position manager runs its code**, among what code did. -/
 def PosmCodeRunsIn (items : List Item) : Prop :=
@@ -461,19 +514,34 @@ id prefix does not read zero. So no minting rewrites the key (`PosmFrameStores.f
 def KeyFiled (w : World) (t : U256) : Prop := spacingBits w w t ≠ 0
 
 /-- **C4, stated.** A position that exists at the end of block `readAt` has its pool key filed.
-Owed by the carry side, by an induction over the past from the fresh position manager; it needs
-more of a minting than `PosmFrameRules` says (the module's "Not covered here"). -/
+Owed by the carry side, by an induction over the past from the fresh position manager: a token
+gets an owner only by a minting that completes (`PosmFramePast.minted`, with the manager's side),
+its record keeps its id prefix while it exists (`recordChange`), and a filed key is not rewritten
+(`PosmFrameStores.filed`). -/
 def KeyFiledStatement : Prop :=
-  PosmDelegatesToSelf → PosmFrameRules →
+  PosmDelegatesToSelf → PosmFrameRules → PosmPastRules →
     ∀ (hist : History) (freshAt posmFreshAt readAt : Nat) (t : U256) (read : World),
       UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt →
       ExistsAtBlockEnd hist readAt t read → PositionSlotsApart hist read t (Lp.owner read t) →
       KeyFiled read t
 
+/-- **The record and the filed key of `t` are, word for word, as at the reading**: the record
+word but for its low byte (the subscriber flag), and the three words of the key filed under the
+reading's id prefix.
+
+`SamePosition` reads these decoded (addresses, a range, a tick spacing), which does not fix the
+words. The carry needs the words: the slots the frame rules and the hash premise watch are named
+by the reading's record, so a step from one block's end to the next is inductive only if the
+record still names them. -/
+def RecordKept (read : World) (t : U256) (w : World) : Prop :=
+  Posm.info w t / 2 ^ 8 = Posm.info read t / 2 ^ 8 ∧
+    ∀ j < 3, sload Posm.addr w (filedSlot read t j) = sload Posm.addr read (filedSlot read t j)
+
 /-- **Position `t` is kept in world `w`**: the two conclusions of `v4_position_kept_headline`,
-read in one world. It is the invariant the carry takes from one block's end to the next. -/
+read in one world, with `RecordKept`. It is the invariant the carry takes from one block's end to
+the next. -/
 def KeptAt (hist : History) (read : World) (t : U256) (w : World) : Prop :=
-  SamePosition t read w ∧
+  SamePosition t read w ∧ RecordKept read t w ∧
     ∀ account, PosmSlotsApart hist read t account [] →
       Lp.ApprovedOrOwner w account t → Lp.ApprovedOrOwner read account t
 
@@ -526,7 +594,7 @@ def SpanCarryStatement : Prop :=
       SpanSlotsApart hist readAt landing execution held read →
       ClosedAndSameThroughout hist readAt landing execution read held.t
 
-/-! ## 8. The pieces meet -/
+/-! ## 9. The pieces meet -/
 
 /-- A position is the same as itself. -/
 theorem samePosition_refl (t : U256) (w : World) : SamePosition t w w :=
@@ -534,7 +602,7 @@ theorem samePosition_refl (t : U256) (w : World) : SamePosition t w w :=
 
 /-- The reading keeps the position. -/
 theorem keptAt_read (hist : History) (read : World) (t : U256) : KeptAt hist read t read :=
-  ⟨samePosition_refl t read, fun _ _ mayAct => mayAct⟩
+  ⟨samePosition_refl t read, ⟨rfl, fun _ _ => rfl⟩, fun _ _ mayAct => mayAct⟩
 
 /-- An element at or after index `i` is in the list from `i` on. -/
 theorem getElem_mem_drop {α : Type} {l : List α} {i j : Nat} (inList : j < l.length) (le : i ≤ j) :
@@ -545,19 +613,20 @@ theorem getElem_mem_drop {α : Type} {l : List α} {i j : Nat} (inList : j < l.l
   · simp only [List.getElem_drop, Nat.add_sub_cancel' le]
 
 /-- **The joining theorem: the pieces give `v4_position_kept_headline`.** From the walks'
-deliverables (`PosmDelegatesToSelf`, `PosmFrameRules`) and the carry side's three stated pieces
+deliverables (`PosmDelegatesToSelf`, `PosmFrameRules`, `PosmPastRules`) and the carry side's three
+stated pieces
 (C1 `CodeStaysStatement`, C4 `KeyFiledStatement`, C2 `BlockCarryStatement`), the statement follows
 by induction on the blocks after the reading: the reading keeps the position, the block carry
 takes it from each block's end to the next, the first conclusion is the invariant at a block's
 end, and the second is the invariant there or the block carry's second part where a call
 starts. -/
 theorem v4_position_kept_of_pieces (delegates : PosmDelegatesToSelf) (rules : PosmFrameRules)
-    (code : CodeStaysStatement) (past : KeyFiledStatement) (carry : BlockCarryStatement) :
+    (pastRules : PosmPastRules) (code : CodeStaysStatement) (past : KeyFiledStatement) (carry : BlockCarryStatement) :
     v4_position_kept_headline := by
   intro hist freshAt posmFreshAt readAt t read forks placed existing kept slots callers
   obtain ⟨keptBy, noPermit, noZero⟩ := kept
   have runs := code delegates hist freshAt posmFreshAt readAt forks placed
-  have filed := past delegates rules hist freshAt posmFreshAt readAt t read forks placed existing slots
+  have filed := past delegates rules pastRules hist freshAt posmFreshAt readAt t read forks placed existing slots
   obtain ⟨_, readEq⟩ := existing.1
   have step : ∀ (n : Nat) (inHist : n + 1 < hist.runs.length), readAt ≤ n →
       KeptAt hist read t (stateWorld (hist.runs[n]'(Nat.lt_of_succ_lt inHist)).post.state) →
@@ -587,7 +656,7 @@ theorem v4_position_kept_of_pieces (delegates : PosmDelegatesToSelf) (rules : Po
     exact (all later le inHist).1
   · intro seen account seenAfter apart mayAct
     cases seenAfter with
-    | blockEnd later notBefore inHist => exact (all later notBefore inHist).2 account apart mayAct
+    | blockEnd later notBefore inHist => exact (all later notBefore inHist).2.2 account apart mayAct
     | callStart later isLater inHist made inside after inBlock =>
       obtain ⟨n, rfl⟩ : ∃ n, later = n + 1 := ⟨later - 1, by omega⟩
       exact (step n inHist (by omega) (all n (by omega) (Nat.lt_of_succ_lt inHist))).2 made inside after
