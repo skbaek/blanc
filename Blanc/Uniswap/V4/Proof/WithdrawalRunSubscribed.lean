@@ -41,7 +41,9 @@ open Blanc.Lift.UniswapV4.PositionManager.GasCallback (modifyChild)
 open Blanc.Lift.UniswapV4.PositionManager.GasMulticall (bundleCalldata bundleChild bundleResults
   posmWord MReq bundle_req bundle_first bundle_second bundle_toFirst bundle_dcStep bundle_dcResume
   bundle_toSecond bundle_toReturn mc7 mc10 mc7_input mc10_input mc7_size mc10_size bytes_window_skip
-  bytes_window_all)
+  bytes_window_all bundleChild_kind bundleChild_transfersValue bundleChild_gas bundleChild_world
+  bundleChild_caller bundleChild_recipient bundleChild_value bundleChild_code bundleChild_calldata
+  bundleChild_static bundleChild_depth bundleChild_block)
 open Blanc.Lift.UniswapV4.PositionManager.GasUnsubscribe (world1 world2 NotifyAfter
   SubscriberReturns lockSlot SelectorIs unsubscribe_runEnds)
 
@@ -192,7 +194,6 @@ theorem settle_finished_call {f : Frame} {output : Bytes} {out : Frame.State}
   rw [MessageExecution.settle_ok_call f output out hk]
   exact ⟨_, _, _, rfl⟩
 
-set_option maxRecDepth 20000 in
 /-- **The run of the bundle, given its second call.** The frame of the position manager entered
 with `multicall([unsubscribe(t), request])` (a 676-byte `request`) finishes with `bundleResults`;
 what it tried is `Lp.SubscribedCalls`, the second call ending in the frame's final world, with
@@ -344,40 +345,49 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     (posmPlain _ (posmAfter _ notified)) (by omega) (by omega) (by omega)
   generalize hf2 : bundleChild ctx out1.world st2 [0x1, 0x2, 0x44, 0x80, 0xac9650d8] 0x2a4
     (mc10 ctx.calldata) (except64th (Gr1 - 688 - acc2)) acc2 = f2 at spawn2
-  have f2block : f2.message.context.block = ctx.block := by rw [← hf2]; rfl
+  have f2block : f2.message.context.block = ctx.block := by rw [← hf2]; exact bundleChild_block
   obtain ⟨⟨cpc2, cctx2, cst2⟩, ent2, e2pc, e2ctx, sh2⟩ := enter_delegate_fresh (f := f2)
-    (a := Posm.addr) (by rw [← hf2]; rfl) (by rw [← hf2]; rfl)
+    (a := Posm.addr) (by rw [← hf2]; exact bundleChild_kind)
+    (by rw [← hf2]; exact bundleChild_transfersValue)
     (by rw [← hf2]; show some posmWord.toAddress = some Posm.addr; rw [posmAddr])
     (by rw [f2block]; exact notPre)
   change cpc2 = 0 at e2pc
   change cctx2 = f2.message.context at e2ctx
   subst cpc2 cctx2
-  have world2' : f2.checkpoint.world = out1.world := by rw [← hf2]; exact h2.world
+  have world2' : f2.checkpoint.world = out1.world := by
+    rw [← hf2, bundleChild_world]; exact h2.world
   rw [world2'] at sh2
-  have g2 : f2.message.gas = except64th (Gr1 - 688 - acc2) := by rw [← hf2]; rfl
+  have g2 : f2.message.gas = except64th (Gr1 - 688 - acc2) := by rw [← hf2, bundleChild_gas]
   rw [g2] at sh2
   have cd2 : f2.message.context.calldata = request := by
-    rw [← hf2]
-    show Array.sliceD (mc10 ctx.calldata).data _ _ 0 = _
-    rw [mc10_input, hcd, bundle_second (Lp.unsubscribeCalldata_length t) hlen]
+    rw [← hf2, bundleChild_calldata, mc10_input, hcd, bundle_second (Lp.unsubscribeCalldata_length t) hlen]
   have static2 : f2.message.context.isStatic = false := by
-    rw [← hf2]
-    show (false || ctx.isStatic) = false
-    rw [hstatic]
-    rfl
+    rw [← hf2, bundleChild_static, hstatic]
   have lo2 : except64th (G - 237600) ≤ except64th (Gr1 - 688 - acc2) :=
     except64th_mono (by omega)
   have hi2 : except64th (Gr1 - 688 - acc2) ≤ Gr1 - 688 - acc2 := by unfold except64th; omega
+  have gr1le : Gr1 - 688 - acc2 ≤ G := by
+    rw [← hGr1]
+    clear * - o1le grant1le
+    omega
   obtain ⟨out2, run2, then2⟩ := second out1.world notified f2.message.context cst2
-    (except64th (Gr1 - 688 - acc2)) (by rw [← hf2]; rfl) (by rw [← hf2]; exact hrec)
+    (except64th (Gr1 - 688 - acc2)) (by rw [← hf2, bundleChild_caller])
+    (by rw [← hf2, bundleChild_recipient]; exact hrec)
     (by
-      rw [← hf2]
-      show (out1.world.state.get posmWord.toAddress).code = Posm.code
-      rw [posmAddr]
+      rw [← hf2, bundleChild_code, posmAddr]
       exact posmAfter _ notified)
-    cd2 static2 (by rw [← hf2]; rfl) f2block lo2 (by omega) sh2
+    cd2 static2 (by rw [← hf2, bundleChild_depth]) f2block lo2 (hi2.trans gr1le) sh2
   obtain ⟨meter2, sub2, trail2, settled2⟩ := settle_finished_call (f := f2) (output := [])
-    (out := out2) (by rw [← hf2]; rfl)
+    (out := out2) (by rw [← hf2]; exact bundleChild_kind)
+  have kind2 : f2.message.kind = .call := by rw [← hf2, bundleChild_kind]
+  have caller2 : f2.message.context.caller = ctx.caller := by rw [← hf2, bundleChild_caller]
+  have recip2 : f2.message.context.recipient = Posm.addr := by
+    rw [← hf2, bundleChild_recipient]; exact hrec
+  have value2 : f2.message.context.value = ctx.value := by rw [← hf2, bundleChild_value]
+  have depth2 : f2.message.context.depthLeft = ctx.depthLeft - 1 := by
+    rw [← hf2, bundleChild_depth]
+  have code2 : f2.message.context.code = Posm.code := by
+    rw [← hf2, bundleChild_code, posmAddr]; exact posmAfter _ notified
   have o2le : out2.machine.gasLeft ≤ except64th (Gr1 - 688 - acc2) :=
     (settled_gasLeft_le ent2 run2 settled2).trans g2.le
   obtain ⟨rs2, restart2, hrs2, reply2⟩ := bundle_dcResume (S := [0x1, 0x2, 0x44, 0x80, 0xac9650d8])
@@ -418,16 +428,12 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     CallView.tried p1, ⟨0x1be1, ctx, st1⟩, _, _, _, CallView.tried p12, ⟨0x1be1, ctx, st2⟩, _, _, _,
     CallView.tried tail, tried, rfl, rfl, rfl, rfl, rfl, rfl, hrec, ?_, rfl,
     by show (false || ctx.isStatic) = false; rw [hstatic]; rfl, rfl, rfl, cd1, sh1.world,
-    ⟨_, _, _, _, settled1⟩, notifies, rfl, rfl, rfl, rfl, by rw [← hf2]; rfl, by rw [← hf2]; rfl,
-    by rw [← hf2]; exact hrec, ?_, by rw [← hf2]; rfl, static2, by rw [← hf2]; rfl, f2block,
+    ⟨_, _, _, _, settled1⟩, notifies, rfl, rfl, rfl, rfl, kind2, caller2, recip2, code2,
+    value2, static2, depth2, f2block,
     cd2, sh2.world, ⟨out2.machine.gasLeft, meter2, sub2, trail2, ?_⟩, ?_⟩
   · show (W.state.get posmWord.toAddress).code = Posm.code
     rw [posmAddr]
     exact hposm
-  · rw [← hf2]
-    show (out1.world.state.get posmWord.toAddress).code = Posm.code
-    rw [posmAddr]
-    exact posmAfter _ notified
   · rw [finalWorld]
     exact settled2
   · rw [finalWorld]

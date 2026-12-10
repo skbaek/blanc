@@ -176,6 +176,43 @@ def bundleChild (ctx : CallContext) (W : World) (s : Frame.State) (S : List U256
     callCheckpoint s posmWord.toAddress S (grant + access)
       [((0xe0 : U256).toNat, inS.toNat), ((0 : U256).toNat, (0 : U256).toNat)]⟩
 
+section ChildFields
+
+variable {ctx : CallContext} {W : World} {s : Frame.State} {S : List U256} {inS : U256}
+  {m : Memory} {grant access : Nat}
+
+/-! The fields of `bundleChild`, read off with its arguments abstract (so that no comparison
+ever evaluates a concrete memory). -/
+
+theorem bundleChild_kind : (bundleChild ctx W s S inS m grant access).message.kind = .call := rfl
+theorem bundleChild_transfersValue :
+    (bundleChild ctx W s S inS m grant access).message.transfersValue = false := rfl
+theorem bundleChild_codeAddress :
+    (bundleChild ctx W s S inS m grant access).message.codeAddress = some posmWord.toAddress := rfl
+theorem bundleChild_gas : (bundleChild ctx W s S inS m grant access).message.gas = grant := rfl
+theorem bundleChild_world :
+    (bundleChild ctx W s S inS m grant access).checkpoint.world = s.world := rfl
+theorem bundleChild_caller :
+    (bundleChild ctx W s S inS m grant access).message.context.caller = ctx.caller := rfl
+theorem bundleChild_recipient :
+    (bundleChild ctx W s S inS m grant access).message.context.recipient = ctx.recipient := rfl
+theorem bundleChild_value :
+    (bundleChild ctx W s S inS m grant access).message.context.value = ctx.value := rfl
+theorem bundleChild_code : (bundleChild ctx W s S inS m grant access).message.context.code =
+    (W.state.get posmWord.toAddress).code := rfl
+theorem bundleChild_calldata :
+    (bundleChild ctx W s S inS m grant access).message.context.calldata =
+      Array.sliceD m.data (0xe0 : U256).toNat inS.toNat 0 := rfl
+theorem bundleChild_static :
+    (bundleChild ctx W s S inS m grant access).message.context.isStatic = ctx.isStatic := rfl
+theorem bundleChild_depth :
+    (bundleChild ctx W s S inS m grant access).message.context.depthLeft = ctx.depthLeft - 1 :=
+  rfl
+theorem bundleChild_block :
+    (bundleChild ctx W s S inS m grant access).message.context.block = ctx.block := rfl
+
+end ChildFields
+
 /-- **The `DELEGATECALL` at `0x1be1`.** At an `Sh` whose stack holds the `GAS` word, the
 position manager's address, the input window `0xe0`, `inS` and an empty output window, inside
 the memory, with the position manager's code not a delegation designator, depth left and
