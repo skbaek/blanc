@@ -2780,7 +2780,8 @@ theorem modifyLiquidities_successfulRunKeeps {ctx : CallContext} {s : Frame.Stat
         unlockPost unlockOut) :
     ∃ acc unlockOut out, acc ≤ 2600 ∧
       RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out)) (Blanc.Chain.CallView.CallsAre · [fun made inside =>
-        made.caller = some ctx ∧ made.ranCode = true ∧ Qu (Blanc.Chain.CallView.calls inside)]) ∧
+        made.caller = some ctx ∧ made.ranCode = true ∧ Blanc.Chain.CallView.succeeded made.result = true ∧
+        Qu (Blanc.Chain.CallView.calls inside)]) ∧
       unlockPost unlockOut ∧
       Sh (tstoreWorld unlockOut.world ctx.recipient lockKey 0) out
         [deadline, deadline, 0x240, 0x64, selML]
@@ -2837,7 +2838,11 @@ theorem modifyLiquidities_successfulRunKeeps {ctx : CallContext} {s : Frame.Stat
       actualSpawn entered run settled rfl paid enough
   refine ⟨acc, unlockOut, out, bounded, RunKeeps.prefix preCall (tail.mono fun L hL =>
     Blanc.Chain.CallView.CallsAre.mono (.cons (fun made inside ⟨hm, hi⟩ => by
-      subst hm hi; exact ⟨rfl, rfl, hrun⟩) .nil) hL), post, ?_, finalSize, cleared⟩
+      subst hm hi
+      exact ⟨rfl, rfl, by
+        change Blanc.Chain.CallView.succeeded (settle child raw) = true
+        rw [settled]
+        rfl, hrun⟩) .nil) hL), post, ?_, finalSize, cleared⟩
   simpa only [checkpoint, reserve, selML] using finished
 
 /-- `modifyLiquidities_successfulRunKeeps` without the calls. -/
