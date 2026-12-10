@@ -355,13 +355,21 @@ def AccountSlotsApart (acct : Address) (plain : Nat) (hist : History) (run : Lis
 
 /-- **The manager's storage slots for a position are kept apart**: what the manager hashed in the
 history and in `run`, with the storage words that hold position `t` of world `w` in the manager
-(its liquidity and fee snapshots, and what its pool's two currencies record) and the manager's
-constants. -/
+(its liquidity and fee snapshots, and what its pool's two currencies record), the position
+manager's two delta words in the pool's currencies, the two tick-bitmap words of the position's
+range, and the manager's constants. -/
 def ManagerSlotsApart (hist : History) (w : World) (t : U256) (run : List Item) : Prop :=
   let position := Lp.position w t
+  let key := Lp.poolKey w t
+  -- The bitmap word holding a tick's bit: `TickBitmap.position` of the compressed tick.
+  let bitmapWord (tick : Int) : Bytes :=
+    bitmapPre key (Blanc.CL.TickBitmap.position
+      (Blanc.CL.TickBitmap.compress tick key.tickSpacing.val)).1
   let managerWords := (listedPre (Lp.currency w t 0) ∅ {position} ∪
     listedPre (Lp.currency w t 1) ∅ {position}).toList
-  AccountSlotsApart manager plainSlots hist run (managerWords ++ constantPres)
+  let withdrawalWords := [deltaPre Posm.addr key.currency0, deltaPre Posm.addr key.currency1,
+    bitmapWord position.lo.val, bitmapWord position.hi.val]
+  AccountSlotsApart manager plainSlots hist run (managerWords ++ withdrawalWords ++ constantPres)
 
 /-- **The position manager's storage slots for a position are kept apart**: what the position
 manager hashed in the history and in `run`, with the storage words that hold position `t` in world
@@ -731,6 +739,16 @@ def KeepsRulesInside (B : RuleBook) (run : Item) : Prop :=
   ∀ c ∈ callsAmong (ownCalls [run]), ¬ Lp.Ours c.call.message.context →
     RulesOver B c.call.start [.call c.call c.inside c.after] c.after
 
+/-- **The token's accounts are where it says, and hold code.** How it is settled: read, at the end
+of the latest block, and about the rule book (for USDC, decided). The token's address and each
+account its balances and allowances are read from hold code there that is not an EIP-7702
+delegation, and none is the manager or the position manager. Code once installed stays after
+Cancun, so it holds where the withdrawal runs. -/
+def BookReadsApart (B : RuleBook) (hist : History) : Prop :=
+  ∀ a ∈ B.token.addr :: (B.token.reads ++ B.allowanceReads),
+    a ≠ manager ∧ a ≠ Posm.addr ∧ (hist.now.state.getCode a).size ≠ 0 ∧
+      ¬ isValidDelegation (hist.now.state.getCode a)
+
 /-- **Where the removal starts, the manager holds less than `2^127` base units of the token.**
 `2^127` is the limit of the manager's signed 128-bit amounts: a removal owed more than that
 reverts. The manager owes no more than it holds, by the solvency headlines, so below the limit
@@ -752,22 +770,24 @@ def MinimaMet (held : Holding) (ask : Ask) (run : Item) : Prop :=
 call depth left to it. How it is settled: the token, by a theorem about its bytecode: outright for
 a token whose code no one can change or stop (WETH); for USDC, given what its controller does
 (keeps the installed code, does not pause the token or blacklist the manager or the recipient,
-keeps the supply below `2^127`). A token that takes a fee on transfer fails part 4 and is outside
+keeps the supply below `2^127`). A token that takes a fee on transfer fails part 5 and is outside
 the statement.
 
-1. It keeps the seven rules up to the call.
-2. It keeps rules 2 to 7 inside what the call tried.
-3. Where the removal starts, the manager holds less than `2^127` of it.
-4. It pays out: given the gas and the depth, and the manager holding enough, each `transfer` the
+1. Its accounts hold code and are apart from the two contracts (`BookReadsApart`). Read.
+2. It keeps the seven rules up to the call.
+3. It keeps rules 2 to 7 inside what the call tried.
+4. Where the removal starts, the manager holds less than `2^127` of it.
+5. It pays out: given the gas and the depth, and the manager holding enough, each `transfer` the
    manager sends it for the recipient succeeds with a reply the manager accepts, credits the
    recipient exactly the amount, and leaves the manager's books as it found them.
 
-All four are about the token's code alone: none mentions the position, the pool's state, or what
-the two contracts do. -/
+Parts 2 to 5 are about the token's code alone: none mentions the position, the pool's state, or
+what the two contracts do. -/
 def TokenBehaves (B : RuleBook) (hist : History) (freshAt : Nat) (landing : BlockInProgress hist)
     (c : CallTried) (r : Address) (gas depth : Nat) : Prop :=
-  KeepsRulesToCall B hist freshAt landing c ∧ KeepsRulesInside B c.made.attempt ∧
-    BelowLimit B c.made.attempt ∧ TokenPaysOut B r gas depth c.made.attempt
+  BookReadsApart B hist ∧ KeepsRulesToCall B hist freshAt landing c ∧
+    KeepsRulesInside B c.made.attempt ∧ BelowLimit B c.made.attempt ∧
+    TokenPaysOut B r gas depth c.made.attempt
 
 /-- **The ether in existence fits in the manager's numbers.** How it is settled: virtually
 certain; about `2^87` wei exist.

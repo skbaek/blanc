@@ -18,7 +18,7 @@ def NonceWrite (F w : Frame.Run.Node) : Prop :=
 
 private theorem nonceBitmap {F w nd : Frame.Run.Node} {ctx : CallContext} {mem : Memory}
     {W : World} {endN : Option Frame.Run.Node} {owner nonce ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd t_2a54_c154 endN) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd t_2a54_c154 endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = owner :: nonce :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (after : ∀ mid, endN = some mid → SpineSStoreP mid (fun _ => False)) :
@@ -38,17 +38,17 @@ private theorem nonceBitmap {F w nd : Frame.Run.Node} {ctx : CallContext} {mem :
 
 /-- An actual persistent store reached by `revokeNonce` uses the nonce bitmap's two hashes. -/
 theorem revokeNonce_body {F w nd : Frame.Run.Node} {ctx : CallContext} {mem : Memory} {W : World}
-    (hs : SFunc.RunSpine cert nd (body .revokeNonce) none) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd (body .revokeNonce) none) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = [ApprovalEntry.revokeNonce.selector])
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W) :
     BeforeStore F w (NonceWrite F w) nd none := by
   dsimp only [body, t_0286_c333] at hs
   step_spine_all
-  refine cpsStep_jump (show cert.prog[74]? = some t_063e_c74 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[74]? = some t_063e_c74 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_063e_c74] at hs
   repeat step_spine_input
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     dsimp only [t_064b_c74] at hs
     repeat step_spine_input
