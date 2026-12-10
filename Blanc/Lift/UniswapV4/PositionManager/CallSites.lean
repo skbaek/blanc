@@ -142,34 +142,155 @@ theorem scan0e :
 theorem shortK_closed : scanClosedB cert (fun p _ => unlockOnlyAt decT p) shortK = true := by
   decide +kernel
 
+/-- Instruction starts before the selector dispatch and along the read of its word. -/
+def selectorPrologue : List Nat := [0, 2, 4, 5, 7, 8, 9, 10, 13, 34, 35, 36, 37, 39]
+
+/-- Prove a property of every instruction on a selector's spine from the fixed prologue,
+the short-calldata arm and the dispatcher reached with that selector on the stack. -/
+theorem selector_spine {Q : Nat → Prop} {selector : U256}
+    (early : ∀ p ∈ selectorPrologue, Q p)
+    (shortArm : ∀ nd : Frame.Run.Node, nd.start.context.code = code → nd.start.pc = 0x0e →
+      ∀ x ∈ Frame.Run.spine nd.run, Q x.start.pc)
+    (longArm : ∀ nd : Frame.Run.Node, nd.start.context.code = code → nd.start.pc = 0x28 →
+      ∀ {base}, nd.start.state.stack = selector :: base →
+        ∀ x ∈ Frame.Run.spine nd.run, Q x.start.pc)
+    {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+    (hpc : F.start.pc = 0) (hst : F.start.state.stack = [])
+    (hsel : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat =
+      selector) : ∀ x ∈ Frame.Run.spine F.run, Q x.start.pc := by
+  generalize hctx : F.start.context = ctx at hcode hsel
+  apply walk_next (Q := Q) (n := (.push [0x80] (by decide))) hctx hpc
+    (by rw [hcode]; exact op_next (by decide +kernel)) (early _ (by decide))
+  intro n1 hc1 hp1 r1
+  have hs1 := (step_push r1).1
+  rw [hst] at hs1
+  apply walk_next (Q := Q) (n := (.push [0x40] (by decide))) hc1 hp1
+    (by rw [hcode]; exact op_next (by decide +kernel)) (early _ (by decide))
+  intro n2 hc2 hp2 r2
+  have hs2 := (step_push r2).1
+  rw [hs1] at hs2
+  apply walk_next (Q := Q) (n := (.plain .mstore)) hc2 hp2
+    (by rw [hcode]; exact op_next (by decide +kernel)) (early _ (by decide))
+  intro n3 hc3 hp3 r3
+  have hs3 := (step_mstore hs2 r3).1
+  apply walk_next (Q := Q) (n := (.push [0x04] (by decide))) hc3 hp3
+    (by rw [hcode]; exact op_next (by decide +kernel)) (early _ (by decide))
+  intro n4 hc4 hp4 r4
+  have hs4 := (step_push r4).1
+  rw [hs3] at hs4
+  apply walk_next (Q := Q) (n := (.plain .calldatasize)) hc4 hp4
+    (by rw [hcode]; exact op_next (by decide +kernel)) (early _ (by decide))
+  intro n5 hc5 hp5 r5
+  have hs5 := (step_calldatasize r5).1
+  rw [hs4] at hs5
+  apply walk_next (Q := Q) (n := (.plain .lt)) hc5 hp5
+    (by rw [hcode]; exact op_next (by decide +kernel)) (early _ (by decide))
+  intro n6 hc6 hp6 r6
+  have hs6 := (step_binary (op := .lt) rfl hs5 r6).1
+  apply walk_next (Q := Q) (n := (.plain .iszero)) hc6 hp6
+    (by rw [hcode]; exact op_next (by decide +kernel)) (early _ (by decide))
+  intro n7 hc7 hp7 r7
+  have hs7 := (step_unary (op := .iszero) rfl hs6 r7).1
+  apply walk_next (Q := Q) (n := (.push [0x00, 0x22] (by decide))) hc7 hp7
+    (by rw [hcode]; exact op_next (by decide +kernel)) (early _ (by decide))
+  intro n8 hc8 hp8 r8
+  have hs8 := (step_push r8).1
+  rw [hs7] at hs8
+  apply walk_jump (Q := Q) (j := .jumpi) hc8 hp8
+    (by rw [hcode]; exact op_jump (by decide +kernel)) (early _ (by decide))
+  intro n9 r' hc9 hj hpc' hst'
+  obtain ⟨hpcj, -, pb⟩ := jumpi_run hs8 hj
+  have hs9 : n9.start.state.stack = [] := by
+    rw [← hst']
+    have := pb.machine.stack
+    change n8.start.state.stack = _ ++ r'.state.stack at this
+    rw [hs8] at this
+    simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using this.symm
+  have hcode9 : n9.start.context.code = code := by rw [hc9, hcode]
+  by_cases hz : U256.eqCheck (U256.ltCheck ctx.calldata.length.toU256 (Bytes.toU256 [0x04])) 0 = 0
+  · -- short calldata: `0x0e`
+    have hp9 : n9.start.pc = 0x0e := by rw [← hpc', hpcj, hp8]; simp only [hz, ↓reduceIte]; rfl
+    exact shortArm _ hcode9 hp9
+  · have hp9 : n9.start.pc = 0x22 := by rw [← hpc', hpcj]; simp only [hz, ↓reduceIte]; rfl
+    apply walk_jump (Q := Q) (j := .jumpdest) hc9 hp9
+      (by rw [hcode]; exact op_jump (by decide +kernel)) (early _ (by decide))
+    intro n10 r'' hc10 hj10 hpc10 hst10
+    obtain ⟨hpcd, -, hb⟩ := jumpdest_run hj10
+    have hs10 : n10.start.state.stack = [] := by
+      rw [← hst10, ← hs9]; exact hb.machine.stack.symm
+    have hp10 : n10.start.pc = 0x23 := by rw [← hpc10, hpcd, hp9]
+    apply walk_next (Q := Q) (n := (.push [] (by decide))) hc10 hp10
+      (by rw [hcode]; exact op_next (by decide +kernel)) (early _ (by decide))
+    intro n11 hc11 hp11 r11
+    have hs11 := (step_push r11).1
+    rw [hs10] at hs11
+    apply walk_next (Q := Q) (n := (.plain .calldataload)) hc11 hp11
+      (by rw [hcode]; exact op_next (by decide +kernel)) (early _ (by decide))
+    intro n12 hc12 hp12 r12
+    have hs12 := (step_calldataload hs11 r12).1
+    apply walk_next (Q := Q) (n := (.push [0xe0] (by decide))) hc12 hp12
+      (by rw [hcode]; exact op_next (by decide +kernel)) (early _ (by decide))
+    intro n13 hc13 hp13 r13
+    have hs13 := (step_push r13).1
+    rw [hs12] at hs13
+    apply walk_next (Q := Q) (n := (.plain .shr)) hc13 hp13
+      (by rw [hcode]; exact op_next (by decide +kernel)) (early _ (by decide))
+    intro n14 hc14 hp14 r14
+    have hs14 := (step_binary_shift (op := .shr) rfl hs13 r14).1
+    have hp14' : n14.start.pc = 0x28 := by rw [hp14]; rfl
+    have hcode14 : n14.start.context.code = code := by rw [hc14, hcode]
+    have hsel' : Bytes.toU256 (ctx.calldata.sliceD (Bytes.toU256 []).toNat 32 0) >>>
+        (Bytes.toU256 [0xe0]).toNat = selector := hsel
+    rw [hsel'] at hs14
+    exact longArm _ hcode14 hp14' hs14
+
+/-- A checked scan propagates the selected arm's instruction property through every call
+and return within the frame. -/
+theorem dispatch_scan {q : Nat → Bool} {K : List Nat} {selector : U256}
+    (checked : checkNode code cert.entries 0 0x28 [.const selector] tail28 = true)
+    (scanned : scanInB (fun p _ => q p) K
+      (treeScan cert.entries 0x28 [.const selector] tail28) = true)
+    (closed : scanClosedB cert (fun p _ => q p) K = true)
+    {nd : Frame.Run.Node} (hcode : nd.start.context.code = code)
+    (hpc : nd.start.pc = 0x28) {base : List U256}
+    (hst : nd.start.state.stack = selector :: base) :
+    ∀ x ∈ Frame.Run.spine nd.run, q x.start.pc = true := by
+  have hscan := (scanIn_of_scanInB scanned : ScanIn (fun p _ => q p = true) K _)
+  rw [← hpc] at checked hscan
+  rcases prefix_scan (Cert.checked_of_check cert_check) (scanClosed_of_scanClosedB closed) _
+      nd (Nat.lt_succ_self _) hcode 0 [.const selector] tail28 0 [selector] base checked
+      (by rw [hst]; rfl) (.cons rfl .nil) hscan with h | ⟨hret, -⟩
+  · exact fun x hx => NodeIn.pc (Q := fun p => q p = true) (h x hx)
+  · exact absurd hret (by simp only [List.mem_singleton, reduceCtorEq, not_false_eq_true])
+
+/-- Scan the short-calldata branch, including the empty-calldata receive path. -/
+theorem short_scan {q : Nat → Bool}
+    (scanned : scanInB (fun p _ => q p) shortK (treeScan cert.entries 0x0e [] t_000e_c1) = true)
+    (closed : scanClosedB cert (fun p _ => q p) shortK = true)
+    {nd : Frame.Run.Node} (hcode : nd.start.context.code = code) (hpc : nd.start.pc = 0x0e) :
+    ∀ x ∈ Frame.Run.spine nd.run, q x.start.pc = true := by
+  have hchk := check0e
+  have hscan := (scanIn_of_scanInB scanned : ScanIn (fun p _ => q p = true) shortK _)
+  rw [← hpc] at hchk hscan
+  rcases prefix_scan (Cert.checked_of_check cert_check) (scanClosed_of_scanClosedB closed) _
+      nd (Nat.lt_succ_self _) hcode 0 [] t_000e_c1 0 [] nd.start.state.stack hchk rfl .nil
+      hscan with h | ⟨hret, -⟩
+  · exact fun x hx => NodeIn.pc (Q := fun p => q p = true) (h x hx)
+  · exact absurd hret List.not_mem_nil
+
 /-- **From the node after the selector's read**: with `modifyLiquidities`' selector on top of the
 stack, every node of the spine runs a message operation only at `0x21ba`, in every run. -/
 theorem arm_unlockOnly {nd : Frame.Run.Node} (hcode : nd.start.context.code = code)
     (hpc : nd.start.pc = 0x28) {base : List U256}
     (hst : nd.start.state.stack = modifyLiquiditiesSel :: base) :
     ∀ x ∈ Frame.Run.spine nd.run, UnlockOnlyT x.start.pc := by
-  have hc := Cert.checked_of_check cert_check
-  have hchk := check28
-  have hscan := (scanIn_of_scanInB scan28 : ScanIn (fun p _ => UnlockOnlyT p) armK _)
-  rw [← hpc] at hchk hscan
-  rcases prefix_scan hc (scanClosed_of_scanClosedB armK_closed) _ nd (Nat.lt_succ_self _) hcode 0
-      frame28 tail28 0 [modifyLiquiditiesSel] base hchk (by rw [hst]; rfl) (.cons rfl .nil) hscan
-    with h | ⟨hret, -⟩
-  · exact fun x hx => NodeIn.pc (Q := UnlockOnlyT) (h x hx)
-  · exact absurd hret (by decide)
+  exact dispatch_scan check28 scan28 armK_closed hcode hpc hst
 
 /-- The short-calldata side runs no message operation. -/
 theorem short_unlockOnly {nd : Frame.Run.Node} (hcode : nd.start.context.code = code)
     (hpc : nd.start.pc = 0x0e) :
     ∀ x ∈ Frame.Run.spine nd.run, UnlockOnlyT x.start.pc := by
-  have hc := Cert.checked_of_check cert_check
-  have hchk := check0e
-  have hscan := (scanIn_of_scanInB scan0e : ScanIn (fun p _ => UnlockOnlyT p) shortK _)
-  rw [← hpc] at hchk hscan
-  rcases prefix_scan hc (scanClosed_of_scanClosedB shortK_closed) _ nd (Nat.lt_succ_self _) hcode 0
-      [] t_000e_c1 0 [] nd.start.state.stack hchk rfl .nil hscan with h | ⟨hret, -⟩
-  · exact fun x hx => NodeIn.pc (Q := UnlockOnlyT) (h x hx)
-  · exact absurd hret List.not_mem_nil
+  exact short_scan scan0e shortK_closed hcode hpc
 
 /-- **The dispatch-arm argument for the request frame.** A frame of the position manager's code
 entered at pc `0` with an empty stack, whose selector word is `modifyLiquidities`', runs a message
@@ -185,91 +306,9 @@ theorem modifyLiquidities_unlockOnly {F : Frame.Run.Node} (hcode : F.start.conte
     unfold UnlockOnlyT unlockOnlyAt at hq
     unfold unlockOnlyAt
     rwa [decT_apply] at hq
-  generalize hctx : F.start.context = ctx at hcode hsel
-  apply walk_next (Q := UnlockOnlyT) (n := (.push [0x80] (by decide))) hctx hpc
-    (by rw [hcode]; exact op_next (by decide +kernel)) (by decide +kernel)
-  intro n1 hc1 hp1 r1
-  have hs1 := (step_push r1).1
-  rw [hst] at hs1
-  apply walk_next (Q := UnlockOnlyT) (n := (.push [0x40] (by decide))) hc1 hp1
-    (by rw [hcode]; exact op_next (by decide +kernel)) (by decide +kernel)
-  intro n2 hc2 hp2 r2
-  have hs2 := (step_push r2).1
-  rw [hs1] at hs2
-  apply walk_next (Q := UnlockOnlyT) (n := (.plain .mstore)) hc2 hp2
-    (by rw [hcode]; exact op_next (by decide +kernel)) (by decide +kernel)
-  intro n3 hc3 hp3 r3
-  have hs3 := (step_mstore hs2 r3).1
-  apply walk_next (Q := UnlockOnlyT) (n := (.push [0x04] (by decide))) hc3 hp3
-    (by rw [hcode]; exact op_next (by decide +kernel)) (by decide +kernel)
-  intro n4 hc4 hp4 r4
-  have hs4 := (step_push r4).1
-  rw [hs3] at hs4
-  apply walk_next (Q := UnlockOnlyT) (n := (.plain .calldatasize)) hc4 hp4
-    (by rw [hcode]; exact op_next (by decide +kernel)) (by decide +kernel)
-  intro n5 hc5 hp5 r5
-  have hs5 := (step_calldatasize r5).1
-  rw [hs4] at hs5
-  apply walk_next (Q := UnlockOnlyT) (n := (.plain .lt)) hc5 hp5
-    (by rw [hcode]; exact op_next (by decide +kernel)) (by decide +kernel)
-  intro n6 hc6 hp6 r6
-  have hs6 := (step_binary (op := .lt) rfl hs5 r6).1
-  apply walk_next (Q := UnlockOnlyT) (n := (.plain .iszero)) hc6 hp6
-    (by rw [hcode]; exact op_next (by decide +kernel)) (by decide +kernel)
-  intro n7 hc7 hp7 r7
-  have hs7 := (step_unary (op := .iszero) rfl hs6 r7).1
-  apply walk_next (Q := UnlockOnlyT) (n := (.push [0x00, 0x22] (by decide))) hc7 hp7
-    (by rw [hcode]; exact op_next (by decide +kernel)) (by decide +kernel)
-  intro n8 hc8 hp8 r8
-  have hs8 := (step_push r8).1
-  rw [hs7] at hs8
-  apply walk_jump (Q := UnlockOnlyT) (j := .jumpi) hc8 hp8
-    (by rw [hcode]; exact op_jump (by decide +kernel)) (by decide +kernel)
-  intro n9 r' hc9 hj hpc' hst'
-  obtain ⟨hpcj, -, pb⟩ := jumpi_run hs8 hj
-  have hs9 : n9.start.state.stack = [] := by
-    rw [← hst']
-    have := pb.machine.stack
-    change n8.start.state.stack = _ ++ r'.state.stack at this
-    rw [hs8] at this
-    simpa only [List.cons_append, List.nil_append, List.cons.injEq, true_and] using this.symm
-  have hcode9 : n9.start.context.code = code := by rw [hc9, hcode]
-  by_cases hz : U256.eqCheck (U256.ltCheck ctx.calldata.length.toU256 (Bytes.toU256 [0x04])) 0 = 0
-  · -- short calldata: `0x0e`
-    have hp9 : n9.start.pc = 0x0e := by rw [← hpc', hpcj, hp8]; simp only [hz, ↓reduceIte]; rfl
-    exact short_unlockOnly hcode9 hp9
-  · have hp9 : n9.start.pc = 0x22 := by rw [← hpc', hpcj]; simp only [hz, ↓reduceIte]; rfl
-    apply walk_jump (Q := UnlockOnlyT) (j := .jumpdest) hc9 hp9
-      (by rw [hcode]; exact op_jump (by decide +kernel)) (by decide +kernel)
-    intro n10 r'' hc10 hj10 hpc10 hst10
-    obtain ⟨hpcd, -, hb⟩ := jumpdest_run hj10
-    have hs10 : n10.start.state.stack = [] := by
-      rw [← hst10, ← hs9]; exact hb.machine.stack.symm
-    have hp10 : n10.start.pc = 0x23 := by rw [← hpc10, hpcd, hp9]
-    apply walk_next (Q := UnlockOnlyT) (n := (.push [] (by decide))) hc10 hp10
-      (by rw [hcode]; exact op_next (by decide +kernel)) (by decide +kernel)
-    intro n11 hc11 hp11 r11
-    have hs11 := (step_push r11).1
-    rw [hs10] at hs11
-    apply walk_next (Q := UnlockOnlyT) (n := (.plain .calldataload)) hc11 hp11
-      (by rw [hcode]; exact op_next (by decide +kernel)) (by decide +kernel)
-    intro n12 hc12 hp12 r12
-    have hs12 := (step_calldataload hs11 r12).1
-    apply walk_next (Q := UnlockOnlyT) (n := (.push [0xe0] (by decide))) hc12 hp12
-      (by rw [hcode]; exact op_next (by decide +kernel)) (by decide +kernel)
-    intro n13 hc13 hp13 r13
-    have hs13 := (step_push r13).1
-    rw [hs12] at hs13
-    apply walk_next (Q := UnlockOnlyT) (n := (.plain .shr)) hc13 hp13
-      (by rw [hcode]; exact op_next (by decide +kernel)) (by decide +kernel)
-    intro n14 hc14 hp14 r14
-    have hs14 := (step_binary_shift (op := .shr) rfl hs13 r14).1
-    have hp14' : n14.start.pc = 0x28 := by rw [hp14]; rfl
-    have hcode14 : n14.start.context.code = code := by rw [hc14, hcode]
-    have hsel' : Bytes.toU256 (ctx.calldata.sliceD (Bytes.toU256 []).toNat 32 0) >>>
-        (Bytes.toU256 [0xe0]).toNat = modifyLiquiditiesSel := hsel
-    rw [hsel'] at hs14
-    exact arm_unlockOnly hcode14 hp14' hs14
+  apply selector_spine (selector := modifyLiquiditiesSel) _ (fun _ => short_unlockOnly)
+    (fun _ hc hp _ hs => arm_unlockOnly hc hp hs) hcode hpc hst hsel
+  exact List.all_eq_true.mp (show selectorPrologue.all (unlockOnlyAt decT) = true by decide +kernel)
 
 /-- **Every call of the request frame is at `0x21ba`**: a spawning node of a frame entered with
 `modifyLiquidities`' selector (empty stack, pc `0`) is at the `unlock` site, in every run. -/
