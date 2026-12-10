@@ -1,3 +1,4 @@
+import Blanc.Lift.CallKeepReach
 import Blanc.Lift.UniswapV4.PositionManager.GasCallbackNotify
 import Blanc.Lift.UniswapV4.PoolManager.GasUnlock
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityFinish
@@ -409,7 +410,7 @@ theorem callback_unnotifiedToTakePair {r : Frame.Running} {v : Vals}
     (gas : 841 ≤ (modifyChild r.context before r.state v L acc).checkpoint.gasLeft + childGas) :
     let m := (r.state.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes
     let G := (modifyChild r.context before r.state v L acc).checkpoint.gasLeft + childGas
-    Reach r fun q => q.pc = 0x379e ∧ q.context = r.context ∧ m.size = 992 ∧
+    ReachAny r fun q => q.pc = 0x379e ∧ q.context = r.context ∧ m.size = 992 ∧
       m.wordAt 0x40 = 0x280 ∧ Sh after q.state ((callRest v).drop 11) m G 841 := by
   dsimp only
   obtain ⟨resumed, restart⟩ := modifyChild_resumeSuccess (before := before) (after := after)
@@ -422,7 +423,7 @@ theorem callback_unnotifiedToTakePair {r : Frame.Running} {v : Vals}
     size_write_of_inside paid (by decide) 0x240 output (by rw [reply]; decide)
   have memoryPaid : ((r.state.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes).size = 992 :=
     (size_mstore replyPaid (by decide) 0x40 0x280).trans (by decide)
-  exact ⟨q, followSettledCall spawn entered run settled restart path, atDecode, sameContext,
+  exact ⟨q, followSettledCall spawn entered run settled restart path.1, atDecode, sameContext,
     memoryPaid, wordAt_mstore _ _ _, ready⟩
 
 private theorem sub_budget_le {g a c : Nat} (h1 : g - 5362 ≤ a) (h2 : c ≤ 2600) :
@@ -487,7 +488,7 @@ theorem callback_notifiedToTakePair {r : Frame.Running} {v : Vals}
         enter child = .run running ∧ Nonempty (Frame.Run running (.exit (.ok raw))) ∧
         settle child raw = .ok (.success reply refund stateGas W substate touches) ∧
         subscriberPost W ∧ 559 + continuationGas ≤ child.checkpoint.gasLeft + refund) :
-    Reach r fun site => site.pc = 0x379e ∧ site.context = r.context ∧
+    ReachAny r fun site => site.pc = 0x379e ∧ site.context = r.context ∧
       ∃ W m G, subscriberPost W ∧ m.size = 992 ∧ m.wordAt 0x40 = (0x320 : Nat).toU256 ∧
         559 + continuationGas ≤ G ∧ G < 2 ^ 256 ∧
         Sh W site.state ((callRest v).drop 11) m G 559 := by
@@ -511,7 +512,7 @@ theorem callback_notifiedToTakePair {r : Frame.Running} {v : Vals}
   let child := subscriberChild r.context after state callee tail input available charge
   have actualSpawn : step ⟨0x3361, r.context, state⟩ = .ok (.spawn child ⟨.call 0 0, false⟩ 0x3362) :=
     notifySpawn
-  obtain ⟨path⟩ := followSettledCall spawn entered run settled restart notifyPath
+  obtain ⟨path⟩ := followSettledCall spawn entered run settled restart notifyPath.1
   have hBudget : G - 7962 ≤ available - charge := sub_budget_le budgetLow charged
   have subGasFloor : except64th (G - 7962) ≤ child.message.gas :=
     except64th_mono hBudget
@@ -567,7 +568,7 @@ theorem callback_notifiedToTakePair {r : Frame.Running} {v : Vals}
   subst pc
   subst actual
   obtain ⟨afterNotify⟩ :=
-    followSettledCall actualSpawn childEntered childRun childSettled subscriberRestart suffix
+    followSettledCall actualSpawn childEntered childRun childSettled subscriberRestart suffix.1
   exact ⟨⟨0x379e, r.context, nextState⟩, ⟨Frame.Run.append path afterNotify⟩, rfl, rfl,
     W, state.machine.memory, child.checkpoint.gasLeft + refund, post, notifyPaid, free,
     enough, budgetWidth, ready.mem_eq memory⟩
@@ -1644,9 +1645,17 @@ theorem takePair_firstDeltaCall {ctx : CallContext} {s : Frame.State} {W : World
   exact ⟨rfl, rfl, charge, bounded, spawn⟩
 
 
-/-- Run the deployed PoolManager lookup from its prepared STATICCALL and
-resume the PositionManager with the transient storage word. -/
-private theorem currencyDelta_execute {ctx : CallContext} {state : Frame.State} {W : World}
+/-- **The position manager's `exttload` query of the manager for `currency`'s delta**: a call
+made in `ctx`, whose code ran, to the manager, on `exttload`'s call data for the delta's
+transient key. -/
+def ExttloadQuery (ctx : CallContext) (currency : U256) (made : Blanc.Chain.CallView.Call)
+    (_inside : List Blanc.Chain.CallView.Item) : Prop :=
+  made.caller = some ctx ∧ made.ranCode = true ∧
+  made.message.context.recipient = managerWord.toAddress ∧
+  made.message.context.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ (currencyDeltaKey ctx currency).toBytes
+
+/-- The lookup call, keeping the one call it makes. -/
+theorem currencyDelta_executeKeeps {ctx : CallContext} {state : Frame.State} {W : World}
     {currency : U256} {tail : List U256} {callMemory : Memory} {G c p : Nat}
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (ready : Sh W state ((G - c).toU256 :: managerWord :: p.toU256 :: 0x24 ::
@@ -1659,7 +1668,7 @@ private theorem currencyDelta_execute {ctx : CallContext} {state : Frame.State} 
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (depth : ctx.depthLeft ≠ 0) :
     let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency)
-    Reach ⟨0x4e96, ctx, state⟩ fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
+    ReachKeeps ⟨0x4e96, ctx, state⟩ (Blanc.Chain.CallView.CallsAre · [ExttloadQuery ctx currency]) fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
       managerWord.toAddress ∈ r.state.accessedAddresses ∧
       ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
         finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
@@ -1765,8 +1774,66 @@ private theorem currencyDelta_execute {ctx : CallContext} {state : Frame.State} 
     (size_mstore copySize (by decide) 0x40 (p + 32).toU256).trans (by decide)
   have finalFree := wordAt_mstore (child.checkpoint.memory.write p output) 0x40 (p + 32).toU256
   have validRead := decoded.top_eq (U256.toU256_toBytes delta)
-  exact ⟨done, ⟨.callRan spawning entered childRun restart continuation⟩, atGuard, sameContext,
-    continuation.warm resumedWarm, charge, _, bounded, finalSize, finalFree, validRead.regas (by omega) newCost⟩
+  refine ⟨done, .callRan spawning entered childRun restart continuation.1, ?_, atGuard, sameContext,
+    continuation.1.warm resumedWarm, charge, _, bounded, finalSize, finalFree, validRead.regas (by omega) newCost⟩
+  have calls := Blanc.Chain.CallView.calls_tried_callRan spawning entered childRun restart
+    continuation.1
+  rw [Blanc.Chain.CallView.calls_tried_callFree continuation.1 continuation.2] at calls
+  show Blanc.Chain.CallView.CallsAre _ _
+  rw [calls]
+  exact ⟨⟨rfl, rfl, rfl, rfl⟩, trivial⟩
+
+/-- Run the deployed PoolManager lookup from its prepared STATICCALL and
+resume the PositionManager with the transient storage word. -/
+private theorem currencyDelta_execute {ctx : CallContext} {state : Frame.State} {W : World}
+    {currency : U256} {tail : List U256} {callMemory : Memory} {G c p : Nat}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (ready : Sh W state ((G - c).toU256 :: managerWord :: p.toU256 :: 0x24 ::
+      p.toU256 :: 0x20 :: p.toU256 :: 0x4e08 :: tail) callMemory G c)
+    (callSize : callMemory.size = 992) (callFree : callMemory.wordAt 0x40 = p.toU256)
+    (payload : Array.sliceD callMemory.data p 36 0 =
+      [0xf1, 0x35, 0xba, 0xaa] ++ (currencyDeltaKey ctx currency).toBytes)
+    (pointer : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340)
+    (gas : c + 3799 ≤ G) (width : G < 2 ^ 256) (tailRoom : tail.length + 10 < 1024)
+    (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
+    (depth : ctx.depthLeft ≠ 0) :
+    let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency)
+    ReachAny ⟨0x4e96, ctx, state⟩ fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
+      managerWord.toAddress ∈ r.state.accessedAddresses ∧
+      ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
+        finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
+        Sh W r.state (delta :: tail) finalMemory G (c + 1104 + charge) :=
+  (currencyDelta_executeKeeps hc fork ready callSize callFree payload pointer gas width tailRoom
+    installed depth).any
+
+/-- `takePair_firstDeltaRoundTrip`, keeping its one call: the `exttload` query. -/
+theorem takePair_firstDeltaRoundTripKeeps {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency0 currency1 selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W s (currency0 :: currency1 :: selected :: 0x2b5 :: S) m G c)
+    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
+    (pointer : p = 0x280 ∨ p = 0x320) (gas : c + 4000 ≤ G)
+    (width : G < 2 ^ 256) (room : S.length + 20 < 1024)
+    (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
+    (depth : ctx.depthLeft ≠ 0) :
+    let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency0)
+    ReachKeeps ⟨0x412c, ctx, s⟩ (Blanc.Chain.CallView.CallsAre · [ExttloadQuery ctx currency0]) fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
+      managerWord.toAddress ∈ r.state.accessedAddresses ∧
+      ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
+        finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
+        Sh W r.state (delta :: currency0 :: 0x39bb :: selected :: currency0 ::
+          0x413e :: selected :: currency1 :: 0x2b5 :: 0x2b5 :: S)
+          finalMemory G (c + 1305 + charge) := by
+  have pointers : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340 := by
+    rcases pointer with rfl | rfl <;> decide
+  refine (takePair_firstDeltaOperands hc fork h size free pointer (by omega) room).keeps.transAre ?_
+  rintro ⟨pc, context, state⟩ ⟨atCall, sameContext, callMemory, callSize, callFree, payload, ready⟩
+  change pc = 0x4e96 at atCall
+  change context = ctx at sameContext
+  subst pc
+  subst context
+  exact currencyDelta_executeKeeps hc fork ready callSize callFree payload pointers
+    (by omega) width (by simp only [List.length_cons]; omega) installed depth
 
 /-- The first lookup actually runs the deployed PoolManager code and
 resumes the PositionManager's signed guard with the stored delta. -/
@@ -1780,22 +1847,41 @@ theorem takePair_firstDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W : 
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (depth : ctx.depthLeft ≠ 0) :
     let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency0)
-    Reach ⟨0x412c, ctx, s⟩ fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
+    ReachAny ⟨0x412c, ctx, s⟩ fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
       managerWord.toAddress ∈ r.state.accessedAddresses ∧
       ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
         finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
         Sh W r.state (delta :: currency0 :: 0x39bb :: selected :: currency0 ::
           0x413e :: selected :: currency1 :: 0x2b5 :: 0x2b5 :: S)
-          finalMemory G (c + 1305 + charge) := by
+          finalMemory G (c + 1305 + charge) :=
+  (takePair_firstDeltaRoundTripKeeps hc fork h size free pointer gas width room installed depth).any
+
+/-- `takePair_secondDeltaRoundTrip`, keeping its one call: the `exttload` query. -/
+theorem takePair_secondDeltaRoundTripKeeps {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W s (selected :: currency :: 0x2b5 :: 0x2b5 :: S) m G c)
+    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
+    (pointer : p = 0x2a0 ∨ p = 0x340) (gas : c + 3985 ≤ G)
+    (width : G < 2 ^ 256) (room : S.length + 20 < 1024)
+    (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
+    (depth : ctx.depthLeft ≠ 0) :
+    let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency)
+    ReachKeeps ⟨0x413e, ctx, s⟩ (Blanc.Chain.CallView.CallsAre · [ExttloadQuery ctx currency]) fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
+      managerWord.toAddress ∈ r.state.accessedAddresses ∧
+      ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
+        finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
+        Sh W r.state (delta :: currency :: 0x39bb :: selected :: currency :: 0x2b5 :: 0x2b5 :: S)
+          finalMemory G (c + 1290 + charge) := by
   have pointers : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340 := by
     rcases pointer with rfl | rfl <;> decide
-  refine (takePair_firstDeltaOperands hc fork h size free pointer (by omega) room).trans ?_
+  refine (takePair_secondDeltaOperands hc fork h size free pointer (by omega) room).keeps.transAre ?_
   rintro ⟨pc, context, state⟩ ⟨atCall, sameContext, callMemory, callSize, callFree, payload, ready⟩
   change pc = 0x4e96 at atCall
   change context = ctx at sameContext
   subst pc
   subst context
-  exact currencyDelta_execute hc fork ready callSize callFree payload pointers
+  exact currencyDelta_executeKeeps hc fork ready callSize callFree payload pointers
     (by omega) width (by simp only [List.length_cons]; omega) installed depth
 
 /-- Execute the lookup for the second currency from the continuation after
@@ -1810,22 +1896,13 @@ theorem takePair_secondDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W :
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (depth : ctx.depthLeft ≠ 0) :
     let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency)
-    Reach ⟨0x413e, ctx, s⟩ fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
+    ReachAny ⟨0x413e, ctx, s⟩ fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
       managerWord.toAddress ∈ r.state.accessedAddresses ∧
       ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
         finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
         Sh W r.state (delta :: currency :: 0x39bb :: selected :: currency :: 0x2b5 :: 0x2b5 :: S)
-          finalMemory G (c + 1290 + charge) := by
-  have pointers : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340 := by
-    rcases pointer with rfl | rfl <;> decide
-  refine (takePair_secondDeltaOperands hc fork h size free pointer (by omega) room).trans ?_
-  rintro ⟨pc, context, state⟩ ⟨atCall, sameContext, callMemory, callSize, callFree, payload, ready⟩
-  change pc = 0x4e96 at atCall
-  change context = ctx at sameContext
-  subst pc
-  subst context
-  exact currencyDelta_execute hc fork ready callSize callFree payload pointers
-    (by omega) width (by simp only [List.length_cons]; omega) installed depth
+          finalMemory G (c + 1290 + charge) :=
+  (takePair_secondDeltaRoundTripKeeps hc fork h size free pointer gas width room installed depth).any
 
 /-- The nonnegative delta branch passes the queried amount to the common
 take helper without modifying the caller's memory or world. -/
@@ -2258,7 +2335,7 @@ theorem takePair_takeCall {ctx : CallContext} {s : Frame.State} {W : World}
   subst pc
   subst context
   have warmCheck : managerWord.toAddress ∈ checked.accessedAddresses :=
-    checkPath.warm (branch.warm warm)
+    checkPath.1.warm (branch.1.warm warm)
   have present : (W.state.get managerWord.toAddress).code.size.toU256 ≠ 0 := by
     rw [installed]
     decide +kernel
@@ -2278,7 +2355,7 @@ theorem takePair_takeCall {ctx : CallContext} {s : Frame.State} {W : World}
   subst pc
   subst context
   obtain ⟨takeMemory, paid, sameFree, payload, ready⟩ := encoded
-  have warmCall : managerWord.toAddress ∈ state'.accessedAddresses := encoding.warm warmCheck
+  have warmCall : managerWord.toAddress ∈ state'.accessedAddresses := encoding.1.warm warmCheck
   have price : ctx.block.rules.gas.accessCost managerWord.toAddress state'.accessedAddresses = 100 := by
     have schedule : ctx.block.rules.gas = pragueGasSchedule := (forks_gas _ fork).1
     rw [schedule, GasSchedule.accessCost, ite_eq_left warmCall]
@@ -2317,7 +2394,8 @@ theorem takePair_takeCall {ctx : CallContext} {s : Frame.State} {W : World}
     rw [ready.memory, pointerNat]
     exact payload
   rw [window, pointerNat, actualCode] at spawn
-  exact ⟨_, ⟨Frame.Run.append branch (Frame.Run.append checkPath encoding)⟩,
+  exact ⟨_, ⟨⟨Frame.Run.append branch.1 (Frame.Run.append checkPath.1 encoding.1),
+    CallFree.append _ _ branch.2 (CallFree.append _ _ checkPath.2 encoding.2)⟩⟩,
     rfl, rfl, takeMemory, paid, sameFree, ready.memory, ready.world, ready.gas, spawn⟩
 
 /-- Compose the caller's successful take continuation with a concrete
@@ -2338,7 +2416,7 @@ theorem takePair_takeSettled {r running : Frame.Running} {child : Frame} {out : 
     (dest : jumpdestOk code ret.toNat = true)
     (gas : 162 ≤ child.checkpoint.gasLeft + gasReturned) (room : S.length + 9 < 1024) :
     let m := child.checkpoint.memory.write 0x40 q.toU256.toBytes
-    Reach r fun e => e.pc = ret.toNat ∧ e.context = r.context ∧
+    ReachAny r fun e => e.pc = ret.toNat ∧ e.context = r.context ∧
       managerWord.toAddress ∈ e.state.accessedAddresses ∧
       m.size = 992 ∧ m.wordAt 0x40 = q.toU256 ∧
       Sh W e.state S m (child.checkpoint.gasLeft + gasReturned) 162 := by
@@ -2365,8 +2443,8 @@ theorem takePair_takeSettled {r running : Frame.Running} {child : Frame} {out : 
     takePair_takeReply hc fork checkpoint size pointer success dest gas room
   have stillWarm : managerWord.toAddress ∈ resumed.accessedAddresses :=
     resume_accessedAddresses resumedOK warm
-  exact ⟨last, ⟨.callRan spawn entered run restart next⟩,
-    atDest, sameContext, next.warm stillWarm, memorySize, free, ready⟩
+  exact ⟨last, ⟨.callRan spawn entered run restart next.1⟩,
+    atDest, sameContext, next.1.warm stillWarm, memorySize, free, ready⟩
 
 /-- The external result is supplied at the concrete CALL reached inside
 the deployed PoolManager take. -/
@@ -2465,7 +2543,7 @@ private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.S
       TakePairTransferBounded child (recipientTag currency)
         (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency))
         gFloor spend dFloor (G + 2300) postWorld) :
-    Reach ⟨0x39bb, ctx, s⟩ fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
+    ReachAny ⟨0x39bb, ctx, s⟩ fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
       managerWord.toAddress ∈ e.state.accessedAddresses ∧
       ∃ W' m' remaining, postWorld W' ∧ m'.size = 992 ∧ m'.wordAt 0x40 = q.toU256 ∧
         (G - (c + 390)) / 64 ≤ remaining ∧ G - (c + 36018 + spend) ≤ remaining ∧
@@ -2549,7 +2627,7 @@ private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.S
       nonzero fits childDistinct childCredit childOrdinary childFunds childDepth enough childWidth
       (fun running nestedSite nested entered beforeTransfer atTransfer spawnedTransfer posted
           nestedGasFloor nestedGasUpper nestedDepth nestedStatic =>
-        success _ child ⟨before⟩ rfl spawn rfl savedWorld
+        success _ child ⟨before.1⟩ rfl spawn rfl savedWorld
           running nestedSite nested entered beforeTransfer atTransfer spawnedTransfer (by
             have actualPosted : nested.checkpoint.world =
                 PoolManager.GasUnlock.takePostedWorld child.checkpoint.world managerWord.toAddress
@@ -2627,7 +2705,7 @@ private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.S
   obtain ⟨last, ⟨after⟩, atDest, sameContext, stillWarm, mSize, mPointer, ready⟩ :=
     takePair_takeSettled hc fork spawn entered walk settled rfl savedSize pointer savedWarm
       dest suffixGas (by omega)
-  exact ⟨last, ⟨Frame.Run.append before after⟩, atDest, sameContext, stillWarm,
+  exact ⟨last, ⟨Frame.Run.append before.1 after⟩, atDest, sameContext, stillWarm,
     out.world, _, _, post, mSize, mPointer, (by rw [reserve]; omega), refundLow, remainingLe, ready⟩
 
 /-- The first or second nonzero TAKE_PAIR arm calls the real PoolManager,
@@ -2659,7 +2737,7 @@ theorem takePair_positiveDelta {ctx : CallContext} {s : Frame.State} {W : World}
       site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call q 0, false⟩ 0x3f52) →
       child.checkpoint.stack = q.toU256 :: ret :: S →
       TakePairTransfer child (recipientTag currency) postWorld) :
-    Reach ⟨0x39bb, ctx, s⟩ fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
+    ReachAny ⟨0x39bb, ctx, s⟩ fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
       managerWord.toAddress ∈ e.state.accessedAddresses ∧
       ∃ W' m' remaining, postWorld W' ∧ m'.size = 992 ∧ m'.wordAt 0x40 = q.toU256 ∧
         (G - (c + 390)) / 64 ≤ remaining ∧ remaining ≤ G - (c + 390) ∧
@@ -2794,7 +2872,7 @@ private theorem takePair_branchCredit {ctx : CallContext} {s : Frame.State} {W :
       TakePairTransferBounded child (recipientTag currency)
         (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency))
         gFloor spend dFloor (G + 2300) postWorld) :
-    Reach ⟨0x39bb, ctx, s⟩ fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
+    ReachAny ⟨0x39bb, ctx, s⟩ fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
       ∃ W' m' remaining, postWorld W' ∧ m'.size = 992 ∧ m'.wordAt 0x40 = q.toU256 ∧
         (G - (c + 390)) / 64 - 162 ≤ remaining ∧ G - (c + 36180 + spend) ≤ remaining ∧
         remaining ≤ G - c ∧ Sh W' e.state S m' remaining 0 := by
@@ -2809,7 +2887,7 @@ private theorem takePair_branchCredit {ctx : CallContext} {s : Frame.State} {W :
     have upper : G - (c + 56) ≤ G - c := by omega
     have rest : Sh W last.state S m (G - (c + 56)) 0 :=
       ready.regas (Nat.zero_le _) (Nat.sub_zero _).symm
-    exact ⟨last, ⟨tail⟩, atDest, sameContext, W, m, _, zeroPost (credit.trans empty),
+    exact ⟨last, ⟨tail.1⟩, atDest, sameContext, W, m, _, zeroPost (credit.trans empty),
       size, free, lower, refundLow, upper, rest⟩
   · have nonzero : takePairCredit ctx W currency ≠ 0 := fun hzero => empty (credit.symm.trans hzero)
     have wordFits : delta.toNat < 2 ^ 127 := credit ▸ stage.fits nonzero
@@ -2854,7 +2932,7 @@ private theorem takePair_applyCredit {ctx : CallContext} {s : Frame.State} {W : 
       TakePairTransferBounded child (recipientTag currency)
         (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency))
         gFloor spend dFloor (G + 2300) postWorld) :
-    Reach ⟨0x4e08, ctx, s⟩ fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
+    ReachAny ⟨0x4e08, ctx, s⟩ fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
       ∃ W' m' remaining, postWorld W' ∧ m'.size = 992 ∧ m'.wordAt 0x40 = q.toU256 ∧
         (G - (c + 38 + 390)) / 64 - 162 ≤ remaining ∧ G - (c + 38 + 36180 + spend) ≤ remaining ∧
         remaining ≤ G - (c + 38) ∧ Sh W' e.state S m' remaining 0 := by
@@ -2871,10 +2949,10 @@ private theorem takePair_applyCredit {ctx : CallContext} {s : Frame.State} {W : 
     takePair_branchCredit (c := c + 38) (gFloor := gFloor) (spend := spend) (dFloor := dFloor)
       (postWorld := postWorld) hc fork ready
       (Eq.refl (takePairCredit ctx W currency)) stage notStatic depth
-      (guard.warm warm) size free pointer dest gas width room zeroPost
+      (guard.1.warm warm) size free pointer dest gas width room zeroPost
       (fun site child ⟨beforeCall⟩ atCall spawn stack checkpointWorld nonzero =>
-        success site child ⟨Frame.Run.append guard beforeCall⟩ atCall spawn stack checkpointWorld nonzero)
-  exact ⟨last, ⟨Frame.Run.append guard tail⟩, atDest, sameContext, W', m', remaining, post, paid,
+        success site child ⟨Frame.Run.append guard.1 beforeCall⟩ atCall spawn stack checkpointWorld nonzero)
+  exact ⟨last, ⟨Frame.Run.append guard.1 tail⟩, atDest, sameContext, W', m', remaining, post, paid,
     pointerWord, lower, refundLow, upper, returned⟩
 
 private def takeTransferReturn_withPost {child : Frame} {P Q : World → Prop}
@@ -3194,7 +3272,7 @@ theorem callback_equalModifyWordsToTakePair {r : Frame.Running} {v : Vals}
     let output := fees.toBytes ++ fees.toBytes
     let m := (r.state.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes
     let G := (modifyChild r.context before r.state v L acc).checkpoint.gasLeft + childGas
-    Reach r fun q => q.pc = 0x379e ∧ q.context = r.context ∧ m.size = 992 ∧
+    ReachAny r fun q => q.pc = 0x379e ∧ q.context = r.context ∧ m.size = 992 ∧
       m.wordAt 0x40 = 0x280 ∧ Sh after q.state ((callRest v).drop 11) m G 841 := by
   let output := fees.toBytes ++ fees.toBytes
   have reply : output.length = 64 := by simp only [output, List.length_append, U256.length_toBytes]
@@ -3408,12 +3486,13 @@ theorem takePair_decodeAndReturn_countZero {ctx managerCtx : CallContext} {s : F
         transfer1 site child ⟨Frame.Run.append decode beforeCall⟩ atCall spawn stack nextCredit nextCount live)
   exact ⟨out, ⟨Frame.Run.append decode run⟩, countZero⟩
 
-/-- Finish the count-tracked TAKE_PAIR after a witnessed callback prefix.
+/-- Finish the count-tracked TAKE_PAIR after a witnessed callback prefix that may call
+(`ReachAny`).
 The transfer premises are scoped to the actual spawns from the original start. -/
-theorem takePair_finishFromPrefix_countZero {r : Frame.Running} {managerCtx : CallContext} {W : World}
+theorem takePair_finishFromPrefix_countZeroAny {r : Frame.Running} {managerCtx : CallContext} {W : World}
     {v : Vals} {key0 key1 credit0 credit1 : U256} {m : Memory} {G c p g0 g1 d0 d1 : Nat}
     (R : Req r.context v)
-    (reached : Reach r fun q => q.pc = 0x379e ∧ q.context = r.context ∧
+    (reached : ReachAny r fun q => q.pc = 0x379e ∧ q.context = r.context ∧
       Sh W q.state ((callRest v).drop 11) m G c)
     (notStatic : r.context.isStatic = false) (depth : 2 + max d0 d1 ≤ r.context.depthLeft)
     (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
@@ -3468,6 +3547,56 @@ theorem takePair_finishFromPrefix_countZero {r : Frame.Running} {managerCtx : Ca
       (fun site child ⟨path⟩ => transfer0 site child ⟨Frame.Run.append pre path⟩)
       (fun site child ⟨path⟩ => transfer1 site child ⟨Frame.Run.append pre path⟩)
   exact ⟨out, ⟨Frame.Run.append pre tail⟩, countZero⟩
+
+/-- Finish the count-tracked TAKE_PAIR after a witnessed callback prefix.
+The transfer premises are scoped to the actual spawns from the original start. -/
+theorem takePair_finishFromPrefix_countZero {r : Frame.Running} {managerCtx : CallContext} {W : World}
+    {v : Vals} {key0 key1 credit0 credit1 : U256} {m : Memory} {G c p g0 g1 d0 d1 : Nat}
+    (R : Req r.context v)
+    (reached : Reach r fun q => q.pc = 0x379e ∧ q.context = r.context ∧
+      Sh W q.state ((callRest v).drop 11) m G c)
+    (notStatic : r.context.isStatic = false) (depth : 2 + max d0 d1 ≤ r.context.depthLeft)
+    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
+    (pointer : p = 0x280 ∨ p = 0x320) (gas : c + 650 + takePairBodyGas g0 g1 ≤ G)
+    (width : G < 2 ^ 256)
+    (manager : managerCtx.recipient = managerWord.toAddress)
+    (mapped0 : currencyDeltaKey r.context (takePairWord r.context 0x224) = key0)
+    (mapped1 : currencyDeltaKey r.context (takePairWord r.context 0x244) = key1)
+    (keys : key0 ≠ key1) (firstKey : key0 ≠ PoolManager.countSlotU256)
+    (secondKey : key1 ≠ PoolManager.countSlotU256)
+    (firstCredit : PoolManager.GasModify.tget W managerCtx key0 = credit0)
+    (secondCredit : PoolManager.GasModify.tget W managerCtx key1 = credit1)
+    (initialCount : PoolManager.GasModify.tget W managerCtx PoolManager.countSlotU256 =
+      (if credit0 = 0 then 0 else 1) + (if credit1 = 0 then 0 else 1)) :
+    let ctx := r.context
+    let currency0 := takePairWord ctx 0x224
+    let currency1 := takePairWord ctx 0x244
+    let selected := takePairRecipient ctx W (takePairWord ctx 0x264)
+    let count := fun w => PoolManager.GasModify.tget w managerCtx PoolManager.countSlotU256
+    let lowCredit := fun w => PoolManager.GasModify.tget w managerCtx key1
+    let posted0 := PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress key0
+    let posted1 := fun w => PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key1
+    TakePairStage ctx W currency0 selected →
+    (takePairCredit ctx W currency0 = 0 → TakePairStage ctx W currency1 selected) →
+    (∀ site child, Nonempty (Frame.Run.Prefix r site) →
+      site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call (p + 32) 0, false⟩ 0x3f52) →
+      child.checkpoint.stack[1]? = some 0x413e → child.checkpoint.world = W →
+      takePairCredit ctx W currency0 ≠ 0 →
+      TakePairTransferWithPostedWorld child (recipientTag currency0) posted0 g0 d0
+        (fun w => TakePairStage ctx w currency1 selected ∧
+          count w = count posted0 ∧ lowCredit w = lowCredit posted0)) →
+    (∀ site child, Nonempty (Frame.Run.Prefix r site) →
+      site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call (p + 64) 0, false⟩ 0x3f52) →
+      child.checkpoint.stack[1]? = some 0x2b5 → lowCredit child.checkpoint.world = credit1 →
+      count child.checkpoint.world = (if credit1 = 0 then 0 else 1) →
+      takePairCredit ctx child.checkpoint.world currency1 ≠ 0 →
+      TakePairTransferWithPostedWorld child (recipientTag currency1) (posted1 child.checkpoint.world)
+        g1 d1 (fun w => count w = count (posted1 child.checkpoint.world))) →
+    ∃ out, Nonempty (Frame.Run r
+      (.exit (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out)))) ∧
+      (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 :=
+  takePair_finishFromPrefix_countZeroAny R reached.any notStatic depth size free pointer gas width
+    manager mapped0 mapped1 keys firstKey secondKey firstCredit secondCredit initialCount
 
 private theorem zeroModify_postedTakePairCredits
     {ctx childCtx : CallContext} {W : World} {m : Memory}
@@ -3589,7 +3718,7 @@ theorem callback_zeroModifyToTakePairWithCredits {r : Frame.Running} {v : Vals}
     PoolManager.GasModify.tget W childCtx takeKey0 = 0 →
     PoolManager.GasModify.tget W childCtx takeKey1 = 0 →
     PoolManager.GasModify.tget W childCtx PoolManager.countSlotU256 = 0 →
-    Reach r fun q => q.pc = 0x379e ∧ q.context = r.context ∧ resumeMemory.size = 992 ∧
+    ReachAny r fun q => q.pc = 0x379e ∧ q.context = r.context ∧ resumeMemory.size = 992 ∧
       resumeMemory.wordAt 0x40 = 0x280 ∧
       ∃ G', child.message.gas ≤ G' ∧ G' ≤ child.message.gas + 66200 ∧ charge ≤ 75573 ∧
         Sh w2 q.state ((callRest v).drop 11) resumeMemory (child.checkpoint.gasLeft + (G' - charge)) 841 ∧
@@ -3737,7 +3866,7 @@ theorem callback_zeroModify_finishCountZero {r : Frame.Running} {v : Vals}
       R paid notStatic installed zero flag spawn facts disabled enough live fits0 fits1 guard0 guard1
       matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount
   let G := child.checkpoint.gasLeft + (G' - charge)
-  have reached : Reach r fun q => q.pc = 0x379e ∧ q.context = r.context ∧
+  have reached : ReachAny r fun q => q.pc = 0x379e ∧ q.context = r.context ∧
       Sh w2 q.state ((callRest v).drop 11) resumeMemory G 841 :=
     ⟨q, trace, atTake, sameContext, ready⟩
   have grantLower : child.message.gas ≤ G' := lower
@@ -3749,7 +3878,7 @@ theorem callback_zeroModify_finishCountZero {r : Frame.Running} {v : Vals}
   have resumedWidth : G < 2 ^ 256 := by
     dsimp only [G]
     omega
-  exact takePair_finishFromPrefix_countZero
+  exact takePair_finishFromPrefix_countZeroAny
     (managerCtx := childCtx) (key0 := takeKey0) (key1 := takeKey1) (credit0 := high) (credit1 := low)
     (p := 0x280) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1)
     R reached notStatic depth memorySize free (Or.inl rfl) resumedGas resumedWidth
@@ -3857,7 +3986,7 @@ theorem callback_negativeModify_finishCountZero
   obtain ⟨reply, upperWordFits, lowerWordFits, packedWordEq⟩ :=
     modifyReply_twoWordChecks delta fees packed upperFits lowerFits packedEq
   have resumeGas : 841 ≤ G := by omega
-  have decoder : Reach r fun q => q.pc = 0x379e ∧ q.context = r.context ∧
+  have decoder : ReachAny r fun q => q.pc = 0x379e ∧ q.context = r.context ∧
       m.size = 992 ∧ m.wordAt 0x40 = 0x280 ∧ Sh after q.state ((callRest v).drop 11) m G 841 :=
     callback_unnotifiedToTakePair
       (r := r) (v := v) (before := before) (after := after) (L := L) (acc := acc) (childGas := childGas)
@@ -3866,10 +3995,10 @@ theorem callback_negativeModify_finishCountZero
       R paid reply flag upperWordFits lowerWordFits packedWordEq upperOK lowerOK
       spawn entered run settled resumeGas
   obtain ⟨q, trace, atTake, sameContext, size, free, ready⟩ := decoder
-  have reached : Reach r fun q => q.pc = 0x379e ∧ q.context = r.context ∧
+  have reached : ReachAny r fun q => q.pc = 0x379e ∧ q.context = r.context ∧
       Sh after q.state ((callRest v).drop 11) m G 841 :=
     ⟨q, trace, atTake, sameContext, ready⟩
-  exact takePair_finishFromPrefix_countZero
+  exact takePair_finishFromPrefix_countZeroAny
     (r := r) (v := v) (managerCtx := managerCtx) (W := after) (m := m) (G := G) (c := 841) (p := 0x280)
     (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1)
     (key0 := key0) (key1 := key1) (credit0 := credit0) (credit1 := credit1)
@@ -3982,12 +4111,12 @@ theorem callback_negativeModify_notifiedFinishCountZero
           subscriberSuccess site subscriber prefixRun atSub subSpawn subFloor subDepthFloor subStatic
         exact ⟨running, raw, reply, refund, stateGas, retWorld, substate, touches,
           subEntered, subRun, subSettled, post, by omega⟩)
-  have reached : Reach r fun site => site.pc = 0x379e ∧ site.context = r.context ∧
+  have reached : ReachAny r fun site => site.pc = 0x379e ∧ site.context = r.context ∧
       Sh returned site.state ((callRest v).drop 11) m G 559 :=
     ⟨q, path, atTake, sameContext, ready⟩
   dsimp only [subscriberPost] at subscriberKept
   obtain ⟨same0, same1, sameCount, stage0, skip0, transfer0, transfer1⟩ := subscriberKept
-  exact takePair_finishFromPrefix_countZero
+  exact takePair_finishFromPrefix_countZeroAny
     (managerCtx := managerCtx) (key0 := key0) (key1 := key1) (credit0 := credit0) (credit1 := credit1)
     (p := 0x320) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1)
     R reached notStatic (by omega) size free (Or.inr rfl) (by omega) fits

@@ -248,7 +248,7 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     rw [h']
     exact not_designator_of_size (by decide +kernel)
   -- To the first call.
-  obtain ⟨⟨pc1, k1, st1⟩, ⟨p1⟩, at1, same1, h1⟩ := bundle_toFirst R hfresh (by omega)
+  obtain ⟨⟨pc1, k1, st1⟩, ⟨⟨p1, _⟩⟩, at1, same1, h1⟩ := bundle_toFirst R hfresh (by omega)
   change pc1 = 0x1be1 at at1
   change k1 = ctx at same1
   subst pc1 k1
@@ -332,7 +332,7 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     (g := out1.machine.gasLeft) (meter := meter1) (Wr := out1.world) (sub := sub1)
     (trail := trail1) R h1 (by rw [mc7_size]; decide) (by decide)
   -- To the second call.
-  obtain ⟨⟨pc2, k2, st2⟩, ⟨p12⟩, at2, same2, h2⟩ := bundle_toSecond R hrs1 reply1 (by omega)
+  obtain ⟨⟨pc2, k2, st2⟩, ⟨⟨p12, _⟩⟩, at2, same2, h2⟩ := bundle_toSecond R hrs1 reply1 (by omega)
   change pc2 = 0x1be1 at at2
   change k2 = ctx at same2
   subst pc2 k2

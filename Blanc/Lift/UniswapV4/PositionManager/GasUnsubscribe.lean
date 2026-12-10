@@ -278,7 +278,7 @@ theorem query_roundTrip {s : Frame.State} {rest : List U256} {G c : Nat}
     (gas : c + 3600 ≤ G) (width : G < 2 ^ 256) (room : rest.length + 10 < 1024)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (depth : ctx.depthLeft ≠ 0) :
-    Reach ⟨0x2ffc, ctx, s⟩ fun r => r.pc = 0x3019 ∧ r.context = ctx ∧
+    ReachAny ⟨0x2ffc, ctx, s⟩ fun r => r.pc = 0x3019 ∧ r.context = ctx ∧
       ∃ charge m0, charge ≤ 2600 ∧ m0.size = 192 ∧
         m0.wordAt (U256.toNat 0x80) =
           (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot ∧
@@ -362,7 +362,7 @@ theorem query_roundTrip {s : Frame.State} {rest : List U256} {G c : Nat}
     rfl
   obtain ⟨done, ⟨continuation⟩, atEnd, sameContext, final⟩ :=
     query_reply hc fork current readData length (by rw [charged]; omega) (by omega)
-  exact ⟨done, ⟨.callRan spawning entered childRun restart continuation⟩, atEnd, sameContext,
+  exact ⟨done, ⟨.callRan spawning entered childRun restart continuation.1⟩, atEnd, sameContext,
     charge, m0, bounded, m0Size, m0Word, final.regas (by omega) (by rw [charged]; omega)⟩
 
 /-! ### The memory at the end of the approval check -/
@@ -469,7 +469,7 @@ theorem reach_spawn {r : Frame.Running} {child : Frame} {pending : Pending} {pc 
     (hs : step r = .ok (.spawn child pending pc)) (hres : Frame.ChildResult child x)
     (hx : x = .ok res)
     (resumed : resumeCaller r.context.block.rules child pending (.ok res) = .ok s')
-    (rest : Reach ⟨pc, r.context, s'⟩ P) : Reach r P := by
+    (rest : ReachAny ⟨pc, r.context, s'⟩ P) : ReachAny r P := by
   obtain ⟨e, ⟨p⟩, he⟩ := rest
   cases hres with
   | done he' =>
@@ -519,21 +519,23 @@ theorem toApproved {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx
     (depth : ctx.depthLeft ≠ 0)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
     (h : Sh W s [] Memory.empty G 0) (gas : 20000 ≤ G) (width : G < 2 ^ 256) :
-    Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x1c70 ∧ r.context = ctx ∧ ∃ m1 Gr, m1.size = 192 ∧
+    ReachAny ⟨0, ctx, s⟩ fun r => r.pc = 0x1c70 ∧ r.context = ctx ∧ ∃ m1 Gr, m1.size = 192 ∧
       m1.wordAt (U256.toNat 0x40) = 0xa0 ∧ G ≤ Gr + 13789 ∧ Gr ≤ G ∧
       Sh W r.state [0x0, v.t, 0xad0b27fb] m1 Gr 0 := by
   have hc := R.code
   have fork := R.fork
+  refine ReachAny.of_reach ?_
   refine entry_walk hc fork hcd hsel h (by omega) fun s1 h1 => ?_
   refine head_walk R h1 (by omega) fun s2 h2 => ?_
   have room : ([0x1c60, v.t, 0xad0b27fb] : List U256).length + 10 < 1024 := by
     simp only [List.length_cons, List.length_nil]; omega
-  refine (query_roundTrip hc fork h2 (by omega) width room installed depth).trans ?_
+  refine Reach.here ((query_roundTrip hc fork h2 (by omega) width room installed depth).trans ?_)
   rintro ⟨pc, context, s3⟩ ⟨hpc, hctx, charge, m0, bounded, h0, hret, h3⟩
   change pc = 0x3019 at hpc
   change context = ctx at hctx
   subst pc context
   rw [lock] at hret
+  refine Reach.any ?_
   refine query_walk R Rd F h0 hret (h3.regas (G' := G - (905 + charge + 913)) (c' := 0) (by omega)
     (by omega)) (by omega) fun s4 G4 l4 u4 h4 => ?_
   refine approval_walk R Rd F A h0 (h4.regas (G' := G4 - 2553) (c' := 0) (by omega) (by omega))
@@ -822,7 +824,7 @@ theorem notify_toStop {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
     (hnd : getDelegatedCodeAddress (W2.state.get v.subWord.toAddress).code = none)
     (depth : ctx.depthLeft ≠ 0) (returns : SubscriberReturns v.subWord.toAddress)
     (gas : 155000 ≤ Gr) :
-    Reach ⟨0x326a, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
+    ReachAny ⟨0x326a, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
       ∃ Wf m G' c', Sh Wf r.state [0xad0b27fb] m G' c' := by
   have hc := R.code
   have fork := R.fork
@@ -836,13 +838,13 @@ theorem notify_toStop {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
   cases hf : res.failed
   · obtain ⟨resumed, Wf, returned, hr⟩ := notify_success (grant := grant) (access := access)
       fork size1 h hf
-    refine reach_spawn spawn hx hres returned ?_
+    refine reach_spawn spawn hx hres returned (Reach.any ?_)
     refine notifyOk_walk R size1 hr (by omega) fun s1 h1 => ?_
     exact (logStop hc notStatic (h1.regas (G' := Gr - (grant + access) + res.gasLeft - 197)
       (c' := 0) (by omega) (by omega)) (by omega)).mono fun r ⟨a, b, c⟩ => ⟨a, b, _, _, _, _, c⟩
   · obtain ⟨resumed, returned, hr⟩ := notify_failure (grant := grant) (access := access)
       fork size1 h hf
-    refine reach_spawn spawn hx hres returned ?_
+    refine reach_spawn spawn hx hres returned (Reach.any ?_)
     refine notifyFail_walk R hr (by omega) fun s1 h1 => ?_
     exact (logStop hc notStatic (h1.regas (G' := Gr - (grant + access) + res.gasLeft - 36)
       (c' := 0) (by omega) (by omega)) (by omega)).mono fun r ⟨a, b, c⟩ => ⟨a, b, _, _, _, _, c⟩
@@ -870,22 +872,25 @@ theorem unsubscribe_run {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads 
     (h : Sh W s [] Memory.empty G 0) (gas : 230000 ≤ G) (width : G < 2 ^ 256) :
     ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) := by
   have hc := R.code
-  have walk : Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx := by
+  have walk : ReachAny ⟨0, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx := by
     refine (toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).trans ?_
     rintro ⟨pc, context, s1⟩ ⟨hpc, hctx, m1, Gr, size1, free1, lo, up, h1⟩
     change pc = 0x1c70 at hpc
     change context = ctx at hctx
     subst pc context
-    refine (toCodeCheck R Rd F Re notStatic size1 h1 (by omega)).trans ?_
+    refine (toCodeCheck R Rd F Re notStatic size1 h1 (by omega)).transAny ?_
     rintro ⟨pc, context, s2⟩ ⟨hpc, hctx, Gq, lo2, up2, h2⟩
     change pc = 0x31ce at hpc
     change context = ctx at hctx
     subst pc context
+    refine ReachAny.of_reach ?_
     refine toNotify R size1 free1 h2 (by omega) (by omega) ?_ ?_
     · intro s3 Gr3 lo3 _ _ h3
+      refine Reach.here ?_
       exact (notify_toStop R notStatic size1 h3 hnd depth returns (by omega)).mono
         fun _ hr => ⟨hr.1, hr.2.1⟩
     · intro s3 Gr3 lo3 _ _ h3
+      refine Reach.here (Reach.any ?_)
       exact (logStop hc notStatic h3 (by omega)).mono fun _ hr => ⟨hr.1, hr.2.1⟩
   obtain ⟨⟨pc, actual, out⟩, ⟨path⟩, atStop, sameContext⟩ := walk
   change pc = 0x21 at atStop
@@ -911,7 +916,7 @@ theorem unsubscribe_notifies {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : R
     (hnd : getDelegatedCodeAddress ((world2 W ctx v).state.get v.subWord.toAddress).code = none)
     (present : ((world2 W ctx v).state.get v.subWord.toAddress).code.size.toU256 ≠ 0)
     (h : Sh W s [] Memory.empty G 0) (gas : 230000 ≤ G) (width : G < 2 ^ 256) :
-    Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x326a ∧ r.context = ctx ∧
+    ReachAny ⟨0, ctx, s⟩ fun r => r.pc = 0x326a ∧ r.context = ctx ∧
       r.state.world = world2 W ctx v ∧ ∃ m1 access grant, grant ≤ 150000 ∧
         step r = .ok (.spawn (notifyChild ctx (world2 W ctx v) r.state v m1 grant access)
           ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩ 0x326b) := by
@@ -921,11 +926,12 @@ theorem unsubscribe_notifies {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : R
   change pc = 0x1c70 at hpc
   change context = ctx at hctx
   subst pc context
-  refine (toCodeCheck R Rd F Re notStatic size1 h1 (by omega)).trans ?_
+  refine (toCodeCheck R Rd F Re notStatic size1 h1 (by omega)).transAny ?_
   rintro ⟨pc, context, s2⟩ ⟨hpc, hctx, Gq, lo2, up2, h2⟩
   change pc = 0x31ce at hpc
   change context = ctx at hctx
   subst pc context
+  refine Reach.any ?_
   refine toNotify R size1 free1 h2 (by omega) (by omega) ?_ ?_
   · intro s3 Gr3 lo3 _ _ h3
     obtain ⟨access, grant, _, capped, _, spawn⟩ :=

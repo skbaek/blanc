@@ -1,3 +1,4 @@
+import Blanc.Lift.CallKeep
 import Blanc.Lift.SpineHashes
 import Blanc.Lift.UniswapV4.PoolManager.GasUnlock
 import Blanc.Lift.UniswapV4.PoolManager.SyncSettleSlice
@@ -917,7 +918,7 @@ private theorem unlock_replyEncode {ctx : CallContext} {s : Frame.State} {W : Wo
 /-- A successful callback returning ABI-encoded empty bytes resumes the
 actual unlock at pc `0x234c`. At zero outstanding delta count, the
 deployed frame clears its lock and returns the empty bytes encoding. -/
-theorem unlock_returnFromCallback {ctx : CallContext} {s : Frame.State} {W : World}
+theorem unlock_returnFromCallbackKeeps {ctx : CallContext} {s : Frame.State} {W : World}
     {m : Memory} {G c : Nat}
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (notStatic : ctx.isStatic = false)
@@ -926,7 +927,7 @@ theorem unlock_returnFromCallback {ctx : CallContext} {s : Frame.State} {W : Wor
     (paid : m.size = 864)
     (countZero : (W.transientStorage.getD ctx.recipient .empty).get countSlotU256 = 0)
     (gas : c + 860 ≤ G) :
-    ∃ out, Nonempty (Frame.Run ⟨0x234c, ctx, s⟩ (.exit (.ok (.finished emptyReply out)))) ∧
+    ∃ out, RunKeeps ⟨0x234c, ctx, s⟩ (.ok (.finished emptyReply out)) (Blanc.Chain.CallView.CallsAre · []) ∧
       out.world = tstoreWorld W ctx.recipient unlockKey 0 ∧
       out.machine.gasLeft = G - (c + 860) := by
   have path : Reach ⟨0x234c, ctx, s⟩ fun r => r.pc = 0x23f1 ∧ r.context = ctx ∧
@@ -991,10 +992,60 @@ theorem unlock_returnFromCallback {ctx : CallContext} {s : Frame.State} {W : Wor
     rw [show (64 : Nat) = 32 + 32 by decide, Memory.read_append,
       Memory.read_wordAt_bytes, Memory.read_wordAt_bytes, offset, length]
   obtain ⟨out, ⟨tail⟩, world, left⟩ := ready.returnBytes decoded inside bytes
-  exact ⟨out, ⟨Frame.Run.append run tail⟩, world, left⟩
+  exact ⟨out, RunKeeps.prefix run (RunKeeps.ofHaltOp decoded ⟨tail⟩), world, left⟩
+
+/-- `unlock_returnFromCallbackKeeps` without the calls. -/
+theorem unlock_returnFromCallback {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (notStatic : ctx.isStatic = false)
+    (h : Sh W s [1, 0xa0, 0x48c89491] m G c)
+    (reply : s.machine.returnData = emptyReply)
+    (paid : m.size = 864)
+    (countZero : (W.transientStorage.getD ctx.recipient .empty).get countSlotU256 = 0)
+    (gas : c + 860 ≤ G) :
+    ∃ out, Nonempty (Frame.Run ⟨0x234c, ctx, s⟩ (.exit (.ok (.finished emptyReply out)))) ∧
+      out.world = tstoreWorld W ctx.recipient unlockKey 0 ∧
+      out.machine.gasLeft = G - (c + 860) := by
+  obtain ⟨out, keeps, rest⟩ :=
+    unlock_returnFromCallbackKeeps hc fork notStatic h reply paid countZero gas
+  exact ⟨out, keeps.nonempty, rest⟩
 
 /-- Connect the unlock return to the actually spawned callback and its settled
 execution. The zero-count premise is on the world committed by that child. -/
+theorem unlock_finishCallbackSpawnKeeps {r : Frame.Running} {child : Frame}
+    {running : Frame.Running} {raw : Frame.Exit} {W : World}
+    {returnedGas : Nat} {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (hc : r.context.code = code) (fork : WalkRules r.context.block.fork)
+    (notStatic : r.context.isStatic = false)
+    (spawn : step r = .ok (.spawn child ⟨.call 0xa0 0, false⟩ 0x234c))
+    (entered : enter child = .run running) (run : Frame.Run running (.exit (.ok raw)))
+    (settled : settle child raw = .ok (.success emptyReply returnedGas meter W sub trail))
+    (stack : child.checkpoint.stack = [0xa0, 0x48c89491])
+    (paid : child.checkpoint.memory.size = 864)
+    (countZero : (W.transientStorage.getD r.context.recipient .empty).get countSlotU256 = 0)
+    (gas : 860 ≤ child.checkpoint.gasLeft + returnedGas) :
+    ∃ out, RunKeeps r (.ok (.finished emptyReply out)) (Blanc.Chain.CallView.CallsAre · [fun made inside =>
+        made = ⟨some r.context, child.message, true, running.state.world, .ok raw >>= settle child⟩ ∧
+        inside = Blanc.Chain.CallView.tried run]) ∧
+      out.world = tstoreWorld W r.context.recipient unlockKey 0 ∧
+      out.machine.gasLeft = child.checkpoint.gasLeft + returnedGas - 860 := by
+  obtain ⟨resumed, restart, ready, reply⟩ := resumeCallSuccessNoCopy
+    (ctx := r.context) (child := child) (offset := 0xa0) (returnedGas := returnedGas)
+    (output := emptyReply) (W := W) (meter := meter) (sub := sub) (trail := trail)
+    fork stack (by decide)
+  obtain ⟨out, tail, world, left⟩ :=
+    unlock_returnFromCallbackKeeps hc fork notStatic ready reply paid countZero (by simpa only [Nat.zero_add] using gas)
+  have restartRaw : resumeCaller r.context.block.rules child ⟨.call 0xa0 0, false⟩
+      (.ok raw >>= settle child) = .ok resumed := by
+    change resumeCaller r.context.block.rules child _ (settle child raw) = .ok resumed
+    rw [settled]
+    exact restart
+  exact ⟨out, RunKeeps.ranAre (Qc := fun _ => True) spawn entered ⟨run, trivial⟩ restartRaw
+    (fun c _ => ⟨rfl, congrArg Blanc.Chain.CallView.tried (Subsingleton.elim c run)⟩) tail, world, by
+    simpa only [Nat.zero_add] using left⟩
+
+/-- `unlock_finishCallbackSpawnKeeps` without the calls. -/
 theorem unlock_finishCallbackSpawn {r : Frame.Running} {child : Frame}
     {running : Frame.Running} {raw : Frame.Exit} {W : World}
     {returnedGas : Nat} {meter : StateGasMeter} {sub : Substate} {trail : Trail}
@@ -1010,20 +1061,93 @@ theorem unlock_finishCallbackSpawn {r : Frame.Running} {child : Frame}
     ∃ out, Nonempty (Frame.Run r (.exit (.ok (.finished emptyReply out)))) ∧
       out.world = tstoreWorld W r.context.recipient unlockKey 0 ∧
       out.machine.gasLeft = child.checkpoint.gasLeft + returnedGas - 860 := by
-  obtain ⟨resumed, restart, ready, reply⟩ := resumeCallSuccessNoCopy
-    (ctx := r.context) (child := child) (offset := 0xa0) (returnedGas := returnedGas)
-    (output := emptyReply) (W := W) (meter := meter) (sub := sub) (trail := trail)
-    fork stack (by decide)
-  obtain ⟨out, ⟨tail⟩, world, left⟩ :=
-    unlock_returnFromCallback hc fork notStatic ready reply paid countZero (by simpa only [Nat.zero_add] using gas)
-  exact ⟨out, followSettledCall spawn entered run settled restart tail, world, by
-    simpa only [Nat.zero_add] using left⟩
+  obtain ⟨out, keeps, rest⟩ :=
+    unlock_finishCallbackSpawnKeeps hc fork notStatic spawn entered run settled stack paid countZero gas
+  exact ⟨out, keeps.nonempty, rest⟩
 
 
 /-- A fresh unlock call executes its deployed lock and opens the actual callback.
 If that child settles with empty bytes and a zero delta count, the unlock
 successfully settles with its own lock cleared. The caller reserve suffices
 even when the callback refunds no gas. -/
+theorem unlock_successfulCallKeeps {f : Frame} {a : Address}
+    {Qc : List Blanc.Chain.CallView.Item → Prop}
+    (R : Req f.message.context)
+    (kind : f.message.kind = .call) (callee : f.message.codeAddress = some a)
+    (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
+    (locked : FlagClear f.checkpoint.world f.message.context)
+    (ordinary : getDelegatedCodeAddress
+      (f.checkpoint.world.state.get f.message.context.caller).code = none)
+    (depth : f.message.context.depthLeft ≠ 0)
+    (gas : 58730 ≤ f.message.gas) (width : f.message.gas < 2 ^ 256)
+    (callback : ∀ entered atCall acc, enter f = .run entered →
+      Nonempty (Frame.Run.Prefix entered atCall) →
+      let child := callbackChild f.message.context f.checkpoint.world atCall.state f.message.gas acc
+      step atCall = .ok (.spawn child ⟨.call 0xa0 0, false⟩ 0x234c) →
+      child.checkpoint.world = unlockedWorld f.checkpoint.world f.message.context →
+      except64th (f.message.gas - 3690) ≤ child.message.gas →
+      child.message.gas < 2 ^ 256 →
+      ∃ running raw left meter world sub trail,
+        enter child = .run running ∧ RunKeeps running (.ok raw) Qc ∧
+        settle child raw = .ok (.success emptyReply left meter world sub trail) ∧
+        (world.transientStorage.getD f.message.context.recipient .empty).get countSlotU256 = 0) :
+    ∃ running out meter world sub trail,
+      enter f = .run running ∧
+      RunKeeps running (.ok (.finished emptyReply out)) (Blanc.Chain.CallView.CallsAre · [fun made inside =>
+        made.caller = some f.message.context ∧ made.ranCode = true ∧
+        Qc (Blanc.Chain.CallView.calls inside)]) ∧
+      out.world = tstoreWorld world f.message.context.recipient unlockKey 0 ∧
+      settle f (.finished emptyReply out) = .ok (.success emptyReply out.machine.gasLeft meter
+        (tstoreWorld world f.message.context.recipient unlockKey 0) sub trail) := by
+  obtain ⟨⟨entryPc, entryContext, initial⟩, entered, atEntry, sameEntryContext, fresh⟩ :=
+    enter_call_fresh kind R.noValue callee notPrecompile
+  change entryPc = 0 at atEntry
+  change entryContext = f.message.context at sameEntryContext
+  subst entryPc
+  subst entryContext
+  obtain ⟨⟨callPc, callContext, state⟩, ⟨preCall⟩, atCall, sameCallContext, ready, acc, bounded, spawn⟩ :=
+    to_callback_call R locked ordinary depth fresh (by omega) width
+  change callPc = 0x234b at atCall
+  change callContext = f.message.context at sameCallContext
+  subst callPc
+  subst callContext
+  let child := callbackChild f.message.context f.checkpoint.world state f.message.gas acc
+  have actual : step ⟨0x234b, f.message.context, state⟩ =
+      .ok (.spawn child ⟨.call 0xa0 0, false⟩ 0x234c) := spawn
+  have childWorld : child.checkpoint.world = unlockedWorld f.checkpoint.world f.message.context :=
+    ready.world
+  have childFloor : except64th (f.message.gas - 3690) ≤ child.message.gas :=
+    callbackChild_gas_ge bounded
+  have childWidth : child.message.gas < 2 ^ 256 :=
+    Nat.lt_of_le_of_lt callbackChild_gas_le width
+  obtain ⟨running, raw, left, meter, world, sub, trail, childEntered, ⟨run, hrun⟩, settled, countZero⟩ :=
+    callback _ _ acc entered ⟨preCall.1⟩ actual childWorld childFloor childWidth
+  have paid : child.checkpoint.memory.size = 864 := by
+    change memorySizeAfterAccesses state.machine.memory.size [(0xa0, 0x284), (0xa0, 0)] = 864
+    rw [ready.memory, mem5_size]
+    decide
+  have reserve : child.checkpoint.gasLeft = (f.message.gas - 1090 - acc) / 64 := by
+    change state.machine.gasLeft - (except64th (f.message.gas - 1090 - acc) + acc) = _
+    rw [ready.gas]
+    unfold except64th
+    omega
+  have enough : 860 ≤ child.checkpoint.gasLeft + left := by
+    rw [reserve]
+    omega
+  obtain ⟨out, tail, returnedWorld, _⟩ :=
+    unlock_finishCallbackSpawnKeeps R.code R.fork R.notStatic actual childEntered run settled
+      rfl paid countZero enough
+  let touched := out.recordTouch f.message.context.block.rules true f.message.context.recipient
+  refine ⟨_, out, touched.machine.stateGas, world, touched.substate, touched.trail, entered,
+    RunKeeps.prefix preCall (tail.mono fun L hL =>
+      Blanc.Chain.CallView.CallsAre.mono (.cons (fun made inside ⟨hm, hi⟩ => by
+        subst hm hi; exact ⟨rfl, rfl, hrun⟩) .nil) hL), returnedWorld, ?_⟩
+  rw [MessageExecution.settle_ok_call f emptyReply out kind]
+  change Except.ok (Frame.Result.success emptyReply out.machine.gasLeft touched.machine.stateGas
+      out.world touched.substate touched.trail) = _
+  rw [returnedWorld]
+
+/-- `unlock_successfulCallKeeps` without the calls. -/
 theorem unlock_successfulCall {f : Frame} {a : Address}
     (R : Req f.message.context)
     (kind : f.message.kind = .call) (callee : f.message.codeAddress = some a)
@@ -1049,50 +1173,12 @@ theorem unlock_successfulCall {f : Frame} {a : Address}
       out.world = tstoreWorld world f.message.context.recipient unlockKey 0 ∧
       settle f (.finished emptyReply out) = .ok (.success emptyReply out.machine.gasLeft meter
         (tstoreWorld world f.message.context.recipient unlockKey 0) sub trail) := by
-  obtain ⟨⟨entryPc, entryContext, initial⟩, entered, atEntry, sameEntryContext, fresh⟩ :=
-    enter_call_fresh kind R.noValue callee notPrecompile
-  change entryPc = 0 at atEntry
-  change entryContext = f.message.context at sameEntryContext
-  subst entryPc
-  subst entryContext
-  obtain ⟨⟨callPc, callContext, state⟩, ⟨preCall⟩, atCall, sameCallContext, ready, acc, bounded, spawn⟩ :=
-    to_callback_call R locked ordinary depth fresh (by omega) width
-  change callPc = 0x234b at atCall
-  change callContext = f.message.context at sameCallContext
-  subst callPc
-  subst callContext
-  let child := callbackChild f.message.context f.checkpoint.world state f.message.gas acc
-  have actual : step ⟨0x234b, f.message.context, state⟩ =
-      .ok (.spawn child ⟨.call 0xa0 0, false⟩ 0x234c) := spawn
-  have childWorld : child.checkpoint.world = unlockedWorld f.checkpoint.world f.message.context :=
-    ready.world
-  have childFloor : except64th (f.message.gas - 3690) ≤ child.message.gas :=
-    callbackChild_gas_ge bounded
-  have childWidth : child.message.gas < 2 ^ 256 :=
-    Nat.lt_of_le_of_lt callbackChild_gas_le width
-  obtain ⟨running, raw, left, meter, world, sub, trail, childEntered, ⟨run⟩, settled, countZero⟩ :=
-    callback _ _ acc entered ⟨preCall⟩ actual childWorld childFloor childWidth
-  have paid : child.checkpoint.memory.size = 864 := by
-    change memorySizeAfterAccesses state.machine.memory.size [(0xa0, 0x284), (0xa0, 0)] = 864
-    rw [ready.memory, mem5_size]
-    decide
-  have reserve : child.checkpoint.gasLeft = (f.message.gas - 1090 - acc) / 64 := by
-    change state.machine.gasLeft - (except64th (f.message.gas - 1090 - acc) + acc) = _
-    rw [ready.gas]
-    unfold except64th
-    omega
-  have enough : 860 ≤ child.checkpoint.gasLeft + left := by
-    rw [reserve]
-    omega
-  obtain ⟨out, ⟨tail⟩, returnedWorld, _⟩ :=
-    unlock_finishCallbackSpawn R.code R.fork R.notStatic actual childEntered run settled
-      rfl paid countZero enough
-  let touched := out.recordTouch f.message.context.block.rules true f.message.context.recipient
-  refine ⟨_, out, touched.machine.stateGas, world, touched.substate, touched.trail, entered,
-    ⟨Frame.Run.append preCall tail⟩, returnedWorld, ?_⟩
-  rw [MessageExecution.settle_ok_call f emptyReply out kind]
-  change Except.ok (Frame.Result.success emptyReply out.machine.gasLeft touched.machine.stateGas
-      out.world touched.substate touched.trail) = _
-  rw [returnedWorld]
+  obtain ⟨running, out, meter, world, sub, trail, entered, keeps, rest⟩ :=
+    unlock_successfulCallKeeps (Qc := fun _ => True) R kind callee notPrecompile locked ordinary
+      depth gas width (fun entered atCall acc enter pre spawn world floor wide => by
+        obtain ⟨running, raw, left, meter, world, sub, trail, childEntered, ⟨run⟩, rest⟩ :=
+          callback entered atCall acc enter pre spawn world floor wide
+        exact ⟨running, raw, left, meter, world, sub, trail, childEntered, ⟨run, trivial⟩, rest⟩)
+  exact ⟨running, out, meter, world, sub, trail, entered, keeps.nonempty, rest⟩
 
 end Blanc.Lift.UniswapV4.PoolManager.GasUnlock

@@ -1,3 +1,4 @@
+import Blanc.Lift.CallKeep
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyKit
 import Blanc.Lift.UniswapV4.PositionManager.GasCallback
 import Jaune.MessageCall.ResumeFacts
@@ -2594,13 +2595,13 @@ private theorem outerReply_clearLocker {ctx : CallContext} {s : Frame.State} {W 
 /-- Starting in the successful caller state at pc `0x21bb`, the deployed
 outer PositionManager frame consumes 693 gas and stops with no output.
 Its final memory and stack are exact, and the locker word is cleared. -/
-theorem modifyLiquidities_finishUnlockReply {ctx : CallContext} {s : Frame.State} {W : World}
+theorem modifyLiquidities_finishUnlockReplyKeeps {ctx : CallContext} {s : Frame.State} {W : World}
     {S : List U256} {m : Memory} {G c : Nat} {deadline : U256}
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork) (notStatic : ctx.isStatic = false)
     (initial : Sh W s (1 :: 0x80 :: deadline :: 0x240 :: 0x64 :: 0xdd46508f :: S) m G c)
     (reply : s.machine.returnData = modifyLiquiditiesUnlockReply)
     (size : m.size = 832) (gas : c + 693 ≤ G) (room : S.length + 16 < 1024) :
-    ∃ out, Nonempty (Frame.Run ⟨0x21bb, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
+    ∃ out, RunKeeps ⟨0x21bb, ctx, s⟩ (.ok (.finished [] out)) (Blanc.Chain.CallView.CallsAre · []) ∧
       Sh (tstoreWorld W ctx.recipient lockKey 0) out
         (deadline :: deadline :: 0x240 :: 0x64 :: 0xdd46508f :: S)
         (modifyLiquiditiesReplyMemory m) G (c + 693) ∧
@@ -2654,11 +2655,65 @@ theorem modifyLiquidities_finishUnlockReply {ctx : CallContext} {s : Frame.State
     rfl
   have halted : step ⟨0x21, ctx, out⟩ = .ok (.exit (.finished [] out)) := by
     rw [step_of_halt (r := ⟨0x21, ctx, out⟩) decoded]; rfl
-  exact ⟨out, ⟨Frame.Run.append path (.halt halted)⟩, ready, ready.memory.symm ▸ finalSize,
+  exact ⟨out, RunKeeps.prefix path (RunKeeps.halt halted |>.mono fun L hL => by subst hL; trivial), ready, ready.memory.symm ▸ finalSize,
     ready.world.symm ▸ outerReply_cleared W ctx⟩
+
+/-- `modifyLiquidities_finishUnlockReplyKeeps` without the calls. -/
+theorem modifyLiquidities_finishUnlockReply {ctx : CallContext} {s : Frame.State} {W : World}
+    {S : List U256} {m : Memory} {G c : Nat} {deadline : U256}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork) (notStatic : ctx.isStatic = false)
+    (initial : Sh W s (1 :: 0x80 :: deadline :: 0x240 :: 0x64 :: 0xdd46508f :: S) m G c)
+    (reply : s.machine.returnData = modifyLiquiditiesUnlockReply)
+    (size : m.size = 832) (gas : c + 693 ≤ G) (room : S.length + 16 < 1024) :
+    ∃ out, Nonempty (Frame.Run ⟨0x21bb, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
+      Sh (tstoreWorld W ctx.recipient lockKey 0) out
+        (deadline :: deadline :: 0x240 :: 0x64 :: 0xdd46508f :: S)
+        (modifyLiquiditiesReplyMemory m) G (c + 693) ∧
+      out.machine.memory.size = 832 ∧ lockWord out.world ctx = 0 := by
+  obtain ⟨out, keeps, rest⟩ :=
+    modifyLiquidities_finishUnlockReplyKeeps hc fork notStatic initial reply size gas room
+  exact ⟨out, keeps.nonempty, rest⟩
 
 /-- The outer PositionManager finishes the actual unlock child run and clears
 its own locker before the deployed STOP. -/
+theorem modifyLiquidities_finishUnlockSpawnKeeps {r : Frame.Running} {child : Frame}
+    {running : Frame.Running} {raw : Frame.Exit} {W : World}
+    {deadline : U256} {gasReturned : Nat}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (hc : r.context.code = code) (fork : WalkRules r.context.block.fork)
+    (notStatic : r.context.isStatic = false)
+    (spawn : step r = .ok (.spawn child ⟨.call 0x80 0, false⟩ 0x21bb))
+    (entered : enter child = .run running) (run : Frame.Run running (.exit (.ok raw)))
+    (settled : settle child raw =
+      .ok (.success modifyLiquiditiesUnlockReply gasReturned meter W sub trail))
+    (stack : child.checkpoint.stack = [0x80, deadline, 0x240, 0x64, 0xdd46508f])
+    (size : child.checkpoint.memory.size = 832)
+    (gas : 693 ≤ child.checkpoint.gasLeft + gasReturned) :
+    ∃ out, RunKeeps r (.ok (.finished [] out)) (Blanc.Chain.CallView.CallsAre · [fun made inside =>
+        made = ⟨some r.context, child.message, true, running.state.world, .ok raw >>= settle child⟩ ∧
+        inside = Blanc.Chain.CallView.tried run]) ∧
+      Sh (tstoreWorld W r.context.recipient lockKey 0) out
+        [deadline, deadline, 0x240, 0x64, 0xdd46508f]
+        (modifyLiquiditiesReplyMemory child.checkpoint.memory)
+        (child.checkpoint.gasLeft + gasReturned) 693 ∧
+      out.machine.memory.size = 832 ∧ lockWord out.world r.context = 0 := by
+  obtain ⟨resumed, restart, initial, reply⟩ := resumeCallSuccessNoCopy
+    (ctx := r.context) (child := child) (offset := 0x80) (returnedGas := gasReturned)
+    (output := modifyLiquiditiesUnlockReply) (W := W) (meter := meter) (sub := sub) (trail := trail)
+    fork stack (by simp only [List.length_cons, List.length_nil]; decide)
+  obtain ⟨out, tail, ready, paid, cleared⟩ :=
+    modifyLiquidities_finishUnlockReplyKeeps hc fork notStatic initial reply size
+      (by simpa only [Nat.zero_add] using gas) (by decide)
+  have restartRaw : resumeCaller r.context.block.rules child ⟨.call 0x80 0, false⟩
+      (.ok raw >>= settle child) = .ok resumed := by
+    change resumeCaller r.context.block.rules child _ (settle child raw) = .ok resumed
+    rw [settled]
+    exact restart
+  exact ⟨out, RunKeeps.ranAre (Qc := fun _ => True) spawn entered ⟨run, trivial⟩ restartRaw
+    (fun c _ => ⟨rfl, congrArg Blanc.Chain.CallView.tried (Subsingleton.elim c run)⟩) tail,
+    ready, paid, cleared⟩
+
+/-- `modifyLiquidities_finishUnlockSpawnKeeps` without the calls. -/
 theorem modifyLiquidities_finishUnlockSpawn {r : Frame.Running} {child : Frame}
     {running : Frame.Running} {raw : Frame.Exit} {W : World}
     {deadline : U256} {gasReturned : Nat}
@@ -2678,14 +2733,9 @@ theorem modifyLiquidities_finishUnlockSpawn {r : Frame.Running} {child : Frame}
         (modifyLiquiditiesReplyMemory child.checkpoint.memory)
         (child.checkpoint.gasLeft + gasReturned) 693 ∧
       out.machine.memory.size = 832 ∧ lockWord out.world r.context = 0 := by
-  obtain ⟨resumed, restart, initial, reply⟩ := resumeCallSuccessNoCopy
-    (ctx := r.context) (child := child) (offset := 0x80) (returnedGas := gasReturned)
-    (output := modifyLiquiditiesUnlockReply) (W := W) (meter := meter) (sub := sub) (trail := trail)
-    fork stack (by simp only [List.length_cons, List.length_nil]; decide)
-  obtain ⟨out, ⟨tail⟩, ready, paid, cleared⟩ :=
-    modifyLiquidities_finishUnlockReply hc fork notStatic initial reply size
-      (by simpa only [Nat.zero_add] using gas) (by decide)
-  exact ⟨out, followSettledCall spawn entered run settled restart tail, ready, paid, cleared⟩
+  obtain ⟨out, keeps, rest⟩ := modifyLiquidities_finishUnlockSpawnKeeps (deadline := deadline)
+    hc fork notStatic spawn entered run settled stack size gas
+  exact ⟨out, keeps.nonempty, rest⟩
 
 open Blanc.Lift.UniswapV4.PositionManager.GasEntry (selML)
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall
@@ -2697,8 +2747,9 @@ finishes with empty output when the actual child executes the expected reply.
 The premise receives the concrete child checkpoint and grant at the spawn.
 The caller's retained one sixty-fourth pays for its own reply path even if
 the child returns no gas. -/
-theorem modifyLiquidities_successfulRun {ctx : CallContext} {s : Frame.State} {W : World}
+theorem modifyLiquidities_successfulRunKeeps {ctx : CallContext} {s : Frame.State} {W : World}
     {G : Nat} {deadline : U256} {unlockPost : Frame.State → Prop}
+    {Qu : List Blanc.Chain.CallView.Item → Prop}
     (request : GasToCall.Req ctx deadline) (lock : LockClear W ctx)
     (ordinary : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
     (depth : ctx.depthLeft ≠ 0)
@@ -2711,10 +2762,11 @@ theorem modifyLiquidities_successfulRun {ctx : CallContext} {s : Frame.State} {W
       except64th (G - 4258) ≤ child.message.gas →
       child.message.gas < 2 ^ 256 →
       ∃ running unlockOut, enter child = .run running ∧
-        Nonempty (Frame.Run running (.exit (.ok (.finished modifyLiquiditiesUnlockReply unlockOut)))) ∧
+        RunKeeps running (.ok (.finished modifyLiquiditiesUnlockReply unlockOut)) Qu ∧
         unlockPost unlockOut) :
     ∃ acc unlockOut out, acc ≤ 2600 ∧
-      Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
+      RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out)) (Blanc.Chain.CallView.CallsAre · [fun made inside =>
+        made.caller = some ctx ∧ made.ranCode = true ∧ Qu (Blanc.Chain.CallView.calls inside)]) ∧
       unlockPost unlockOut ∧
       Sh (tstoreWorld unlockOut.world ctx.recipient lockKey 0) out
         [deadline, deadline, 0x240, 0x64, selML]
@@ -2736,8 +2788,8 @@ theorem modifyLiquidities_successfulRun {ctx : CallContext} {s : Frame.State} {W
   have childWidth : child.message.gas < 2 ^ 256 := by
     change except64th (G - 1658 - acc) < 2 ^ 256
     exact lt_of_le_of_lt ((except64th_le _).trans (by omega)) width
-  obtain ⟨running, unlockOut, entered, ⟨run⟩, post⟩ :=
-    executeUnlock _ acc ⟨preCall⟩ actualSpawn childWorld childFloor childWidth
+  obtain ⟨running, unlockOut, entered, ⟨run, hrun⟩, post⟩ :=
+    executeUnlock _ acc ⟨preCall.1⟩ actualSpawn childWorld childFloor childWidth
   let raw : Frame.Exit := .finished modifyLiquiditiesUnlockReply unlockOut
   let touched := unlockOut.recordTouch child.message.context.block.rules true child.message.context.recipient
   have settled : settle child raw =
@@ -2766,11 +2818,46 @@ theorem modifyLiquidities_successfulRun {ctx : CallContext} {s : Frame.State} {W
   have enough : 693 ≤ child.checkpoint.gasLeft + unlockOut.machine.gasLeft := by
     rw [reserve]
     omega
-  obtain ⟨out, ⟨tail⟩, finished, finalSize, cleared⟩ :=
-    modifyLiquidities_finishUnlockSpawn (deadline := deadline) request.code request.fork request.notStatic
+  obtain ⟨out, tail, finished, finalSize, cleared⟩ :=
+    modifyLiquidities_finishUnlockSpawnKeeps (deadline := deadline) request.code request.fork request.notStatic
       actualSpawn entered run settled rfl paid enough
-  refine ⟨acc, unlockOut, out, bounded, ⟨Frame.Run.append preCall tail⟩, post, ?_, finalSize, cleared⟩
+  refine ⟨acc, unlockOut, out, bounded, RunKeeps.prefix preCall (tail.mono fun L hL =>
+    Blanc.Chain.CallView.CallsAre.mono (.cons (fun made inside ⟨hm, hi⟩ => by
+      subst hm hi; exact ⟨rfl, rfl, hrun⟩) .nil) hL), post, ?_, finalSize, cleared⟩
   simpa only [checkpoint, reserve, selML] using finished
+
+/-- `modifyLiquidities_successfulRunKeeps` without the calls. -/
+theorem modifyLiquidities_successfulRun {ctx : CallContext} {s : Frame.State} {W : World}
+    {G : Nat} {deadline : U256} {unlockPost : Frame.State → Prop}
+    (request : GasToCall.Req ctx deadline) (lock : LockClear W ctx)
+    (ordinary : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
+    (depth : ctx.depthLeft ≠ 0)
+    (initial : Sh W s [] Memory.empty G 0) (gas : 48610 ≤ G) (width : G < 2 ^ 256)
+    (executeUnlock : ∀ atCall acc,
+      Nonempty (Frame.Run.Prefix ⟨0, ctx, s⟩ atCall) →
+      let child := unlockChild ctx W atCall.state G deadline acc
+      step atCall = .ok (.spawn child ⟨.call 0x80 0, false⟩ 0x21bb) →
+      child.checkpoint.world = lockedWorld W ctx →
+      except64th (G - 4258) ≤ child.message.gas →
+      child.message.gas < 2 ^ 256 →
+      ∃ running unlockOut, enter child = .run running ∧
+        Nonempty (Frame.Run running (.exit (.ok (.finished modifyLiquiditiesUnlockReply unlockOut)))) ∧
+        unlockPost unlockOut) :
+    ∃ acc unlockOut out, acc ≤ 2600 ∧
+      Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) ∧
+      unlockPost unlockOut ∧
+      Sh (tstoreWorld unlockOut.world ctx.recipient lockKey 0) out
+        [deadline, deadline, 0x240, 0x64, selML]
+        (modifyLiquiditiesReplyMemory (mem5 ctx.calldata))
+        ((G - 1658 - acc) / 64 + unlockOut.machine.gasLeft) 693 ∧
+      out.machine.memory.size = 832 ∧ lockWord out.world ctx = 0 := by
+  obtain ⟨acc, unlockOut, out, bounded, keeps, rest⟩ :=
+    modifyLiquidities_successfulRunKeeps (Qu := fun _ => True) request lock ordinary depth initial
+      gas width (fun atCall acc pre spawn world floor wide => by
+        obtain ⟨running, unlockOut, entered, ⟨run⟩, post⟩ :=
+          executeUnlock atCall acc pre spawn world floor wide
+        exact ⟨running, unlockOut, entered, ⟨run, trivial⟩, post⟩)
+  exact ⟨acc, unlockOut, out, bounded, keeps.nonempty, rest⟩
 
 
 private theorem modifyCalldata_size (v : Vals) : (modifyCalldata v).length = 0x164 := by

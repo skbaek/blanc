@@ -110,7 +110,7 @@ theorem notify_toStopEnds {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat
     (hnd : getDelegatedCodeAddress (W2.state.get v.subWord.toAddress).code = none)
     (depth : ctx.depthLeft ≠ 0) (returns : SubscriberReturns v.subWord.toAddress)
     (gas : 155000 ≤ Gr) :
-    Reach ⟨0x326a, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
+    ReachAny ⟨0x326a, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
       ∃ Wf m Gf, NotifyAfter W2 ctx.recipient v.subWord.toAddress Wf ∧ Gr ≤ Gf + 154400 ∧
         Sh Wf r.state [0xad0b27fb] m Gf 0 := by
   have hc := R.code
@@ -128,7 +128,7 @@ theorem notify_toStopEnds {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat
       obtain ⟨resumed, returned, hr⟩ := notify_successWorld (grant := grant) (access := access)
         (output := output) (childGas := childGas) (meter := meter) (after := after) (sub := sub)
         (trail := trail) fork size1 h
-      refine reach_spawn spawn hx hres returned ?_
+      refine reach_spawn spawn hx hres returned (Reach.any ?_)
       refine notifyOk_walk R size1 hr (by omega) fun s1 h1 => ?_
       refine (logStop hc notStatic (h1.regas (G' := Gr - (grant + access) + childGas - 197)
         (c' := 0) (by omega) (by omega)) (by omega)).mono fun r ⟨a, b, c⟩ => ⟨a, b, ?_⟩
@@ -142,7 +142,7 @@ theorem notify_toStopEnds {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat
     | halt => exact absurd hf (by simp only [Frame.Result.failed]; decide)
   · obtain ⟨resumed, returned, hr⟩ := notify_failure (grant := grant) (access := access)
       fork size1 h hf
-    refine reach_spawn spawn hx hres returned ?_
+    refine reach_spawn spawn hx hres returned (Reach.any ?_)
     refine notifyFail_walk R hr (by omega) fun s1 h1 => ?_
     refine (logStop hc notStatic (h1.regas (G' := Gr - (grant + access) + res.gasLeft - 36)
       (c' := 0) (by omega) (by omega)) (by omega)).mono fun r ⟨a, b, c⟩ => ⟨a, b, ?_⟩
@@ -167,7 +167,7 @@ theorem unsubscribe_runEnds {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Re
       G ≤ out.machine.gasLeft + 230000 ∧
       NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress out.world := by
   have hc := R.code
-  have walk : Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
+  have walk : ReachAny ⟨0, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
       G ≤ r.state.machine.gasLeft + 230000 ∧
       NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress r.state.world := by
     refine (toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).trans ?_
@@ -175,13 +175,15 @@ theorem unsubscribe_runEnds {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Re
     change pc = 0x1c70 at hpc
     change context = ctx at hctx
     subst pc context
-    refine (toCodeCheck R Rd F Re notStatic size1 h1 (by omega)).trans ?_
+    refine (toCodeCheck R Rd F Re notStatic size1 h1 (by omega)).transAny ?_
     rintro ⟨pc, context, s2⟩ ⟨hpc, hctx, Gq, lo2, up2, h2⟩
     change pc = 0x31ce at hpc
     change context = ctx at hctx
     subst pc context
+    refine ReachAny.of_reach ?_
     refine toNotify R size1 free1 h2 (by omega) (by omega) ?_ ?_
     · intro s3 Gr3 lo3 _ _ h3
+      refine Reach.here ?_
       refine (notify_toStopEnds R notStatic size1 h3 hnd depth returns (by omega)).mono
         fun r ⟨a, b, Wf, m, Gf, after, spent, hf⟩ => ⟨a, b, ?_, ?_⟩
       · rw [hf.gas, Nat.sub_zero]
@@ -189,6 +191,7 @@ theorem unsubscribe_runEnds {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Re
       · rw [hf.world]
         exact after
     · intro s3 Gr3 lo3 _ _ h3
+      refine Reach.here (Reach.any ?_)
       refine (logStop hc notStatic h3 (by omega)).mono fun r ⟨a, b, hf⟩ => ⟨a, b, ?_, ?_⟩
       · rw [hf.gas]
         omega

@@ -14,8 +14,10 @@ the frame reaches a point. This module states that converse directly over Jaune'
 with no synthetic tree and no exact kernel:
 
 * `Reach r P`: some prefix of the frame run from `r` (Jaune's `Frame.Run.Prefix`) ends at a
-  running frame satisfying `P`. `Reach.here` and `Reach.next` build it one own step at a time;
-  `Reach.trans` composes two stretches.
+  running frame satisfying `P`, and makes no call on the way (`CallFree`: every step goes on in
+  the frame), so a walk keeps what calls its stretches made: none. `Reach.here` and
+  `Reach.next` build it one own step at a time; `Reach.trans` composes two stretches;
+  `Reach.any` forgets that it makes no call (`ReachAny`, what a walk across a call gives).
 * The gas is carried as a **floor** (`GasFloor g c s`: at least `g − c` left, the bounded form) or
   as an **equation** (`GasExact g c s`: exactly `g − c` left, the exact form). Both are predicates
   on the state the reach ends at; the walk that builds them is the same.
@@ -42,18 +44,92 @@ open Jaune
 
 /-! ### Reach -/
 
-/-- Some prefix of the frame run from `r` ends at a running frame satisfying `P`. -/
+/-- **A run that makes no call**: every step it takes goes on in its own frame (`next`), and it
+stops or halts. What such a run tried is its own instructions alone (`CallView.calls_tried_callFree`). -/
+def CallFree {r : Frame.Running} {e : Frame.Run.End} : Frame.Run r e → Prop
+  | .stop _ => True
+  | .halt _ => True
+  | .next _ rest => CallFree rest
+  | .callDone .. | .callRan .. | .callDoneEnd .. | .callRanEnd .. => False
+
+theorem CallFree.append {r s : Frame.Running} {e : Frame.Run.End} (p : Frame.Run.Prefix r s)
+    (t : Frame.Run s e) (hp : CallFree p) (ht : CallFree t) : CallFree (Frame.Run.append p t) := by
+  cases p with
+  | stop => rw [Frame.Run.stop_append]; exact ht
+  | next h rest =>
+    rw [Frame.Run.append]
+    exact CallFree.append rest t hp ht
+  | callDone => exact hp.elim
+  | callRan => exact hp.elim
+termination_by sizeOf p
+
+/-- A prefix of the frame run from `r` to `s` that makes no call. -/
+abbrev CallFreePrefix (r s : Frame.Running) : Type := {p : Frame.Run.Prefix r s // CallFree p}
+
+/-- Some prefix of the frame run from `r` ends at a running frame satisfying `P`, and makes no
+call on the way: every step of it goes on in the frame (`CallFreePrefix`). -/
 def Reach (r : Frame.Running) (P : Frame.Running → Prop) : Prop :=
+  ∃ s, Nonempty (CallFreePrefix r s) ∧ P s
+
+/-- **Some prefix of the frame run from `r` ends at a running frame satisfying `P`**, calls
+allowed on the way: what a walk across a call it follows gives (`Reach` before it kept that its
+prefix makes no call). -/
+def ReachAny (r : Frame.Running) (P : Frame.Running → Prop) : Prop :=
   ∃ s, Nonempty (Frame.Run.Prefix r s) ∧ P s
 
+/-- `ReachAny` is, by definition, exactly what `Reach` meant before it kept that its prefix makes
+no call. -/
+theorem reachAny_eq_oldReach (r : Frame.Running) (P : Frame.Running → Prop) :
+    ReachAny r P = (∃ s, Nonempty (Frame.Run.Prefix r s) ∧ P s) := rfl
+
+/-- `Reach`, plainly: some prefix of the frame run from `r` that makes no call ends at a running
+frame satisfying `P`. -/
+theorem reach_eq_callFree (r : Frame.Running) (P : Frame.Running → Prop) :
+    Reach r P = (∃ s, ∃ p : Frame.Run.Prefix r s, CallFree p ∧ P s) := by
+  apply propext
+  constructor
+  · rintro ⟨s, ⟨p, hp⟩, hs⟩
+    exact ⟨s, p, hp, hs⟩
+  · rintro ⟨s, p, hp, hs⟩
+    exact ⟨s, ⟨⟨p, hp⟩⟩, hs⟩
+
+/-- Forgetting that the prefix makes no call. -/
+theorem Reach.any {r : Frame.Running} {P : Frame.Running → Prop} (h : Reach r P) :
+    ReachAny r P := by
+  obtain ⟨s, ⟨p⟩, hs⟩ := h
+  exact ⟨s, ⟨p.1⟩, hs⟩
+
+/-- A walk followed by a stretch that may call. -/
+theorem Reach.transAny {r : Frame.Running} {P Q : Frame.Running → Prop} (h : Reach r P)
+    (k : ∀ s, P s → ReachAny s Q) : ReachAny r Q := by
+  obtain ⟨m, ⟨p⟩, hm⟩ := h
+  obtain ⟨e, ⟨q⟩, he⟩ := k m hm
+  exact ⟨e, ⟨Frame.Run.append p.1 q⟩, he⟩
+
+/-- A walk to points from which a stretch that may call goes on. -/
+theorem ReachAny.of_reach {r : Frame.Running} {P : Frame.Running → Prop}
+    (h : Reach r fun s => ReachAny s P) : ReachAny r P :=
+  h.transAny fun _ k => k
+
+theorem ReachAny.mono {r : Frame.Running} {P Q : Frame.Running → Prop} (h : ReachAny r P)
+    (hPQ : ∀ s, P s → Q s) : ReachAny r Q := by
+  obtain ⟨e, p, he⟩ := h
+  exact ⟨e, p, hPQ e he⟩
+
+theorem ReachAny.trans {r : Frame.Running} {P Q : Frame.Running → Prop} (h : ReachAny r P)
+    (k : ∀ s, P s → ReachAny s Q) : ReachAny r Q := by
+  obtain ⟨m, ⟨p⟩, hm⟩ := h
+  obtain ⟨e, ⟨q⟩, he⟩ := k m hm
+  exact ⟨e, ⟨Frame.Run.append p q⟩, he⟩
+
 theorem Reach.here {r : Frame.Running} {P : Frame.Running → Prop} (h : P r) : Reach r P :=
-  ⟨r, ⟨.stop r⟩, h⟩
+  ⟨r, ⟨⟨.stop r, trivial⟩⟩, h⟩
 
 /-- One own step that goes on in the same frame. -/
 theorem Reach.next {r : Frame.Running} {P : Frame.Running → Prop} {pc : Nat} {s : Frame.State}
     (h : step r = .ok (.next pc s)) (rest : Reach ⟨pc, r.context, s⟩ P) : Reach r P := by
   obtain ⟨e, ⟨p⟩, he⟩ := rest
-  exact ⟨e, ⟨.next h p⟩, he⟩
+  exact ⟨e, ⟨⟨.next h p.1, p.2⟩⟩, he⟩
 
 theorem Reach.mono {r : Frame.Running} {P Q : Frame.Running → Prop} (h : Reach r P)
     (hPQ : ∀ s, P s → Q s) : Reach r Q := by
@@ -65,7 +141,7 @@ theorem Reach.trans {r : Frame.Running} {P Q : Frame.Running → Prop} (h : Reac
     (k : ∀ s, P s → Reach s Q) : Reach r Q := by
   obtain ⟨m, ⟨p⟩, hm⟩ := h
   obtain ⟨e, ⟨q⟩, he⟩ := k m hm
-  exact ⟨e, ⟨Frame.Run.append p q⟩, he⟩
+  exact ⟨e, ⟨⟨Frame.Run.append p.1 q.1, CallFree.append p.1 q.1 p.2 q.2⟩⟩, he⟩
 
 
 /-! ### One own step, forward, by family
