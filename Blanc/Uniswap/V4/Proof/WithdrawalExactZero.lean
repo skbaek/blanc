@@ -19,14 +19,15 @@ open Blanc.Lift.UniswapV4.PoolManager.GasModify
 open Blanc.Lift.UniswapV4.PositionManager.GasCallback
 
 /-- **The world a zero-amount removal returns in, and the two words it returns, read as the
-statements read them.** With the walk's conditions for the call (`Lp.ZeroModifyContinuation`) and
-its result as the walk computes it (`Lp.ZeroModifyReturns`), when the removal's words are apart:
-the call succeeded with two words `delta`, `fees`, in a world where the position is as
+statements read them, from the books.** With the walk's book conditions for the call
+(`Lp.ZeroModifyBooks`, the first ten of `Lp.ZeroModifyContinuation`; the takes' transfers are not
+needed) and its result as the walk computes it (`Lp.ZeroModifyReturns`), when the removal's words
+are apart: the call succeeded with two words `delta`, `fees`, in a world where the position is as
 `Lp.RemovedExactly` says for the amount `0`; each half of `delta` is what the token is owed, and
 each half of `fees` is the fees owed. -/
-theorem Lp.ZeroModifyContinuation.exact
+theorem Lp.ZeroModifyBooks.exact
     {W : World} {a : Address} {t : U256} {recipient : Address}
-    {site : Frame.Running} {access g0 g1 d0 d1 : Nat}
+    {site : Frame.Running} {access : Nat}
     (apart : Lp.WordsApart W t)
     (sitePacket : site.context.calldata =
       Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
@@ -37,7 +38,7 @@ theorem Lp.ZeroModifyContinuation.exact
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t 0 →
     child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.ZeroModifyContinuation W a t site access g0 g1 d0 d1 →
+    Lp.ZeroModifyBooks W a t site access →
     Lp.ZeroModifyReturns W a t site access result →
     ∃ delta fees : U256, ∃ gas meter after sub trail,
       result = .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail) ∧
@@ -45,7 +46,7 @@ theorem Lp.ZeroModifyContinuation.exact
       (∀ i : Fin 2, balanceDeltaPart delta.toNat i = (Lp.owed W t 0 i : Int)) ∧
       ∀ i : Fin 2, balanceDeltaPart fees.toNat i = (Lp.feesOwed W t i : Int) := by
   intro child childCaller childRec childPacket childWorld inputs returns
-  unfold Lp.ZeroModifyContinuation at inputs
+  unfold Lp.ZeroModifyBooks at inputs
   unfold Lp.ZeroModifyReturns at returns
   let C := child.message.context
   let V := child.checkpoint.world
@@ -73,7 +74,7 @@ theorem Lp.ZeroModifyContinuation.exact
   let currency1 := cw site.context 0x244
   let key0 := currencyDeltaKey site.context currency0
   let key1 := currencyDeltaKey site.context currency1
-  obtain ⟨_, _, fits0, fits1, keys, keyCount0, keyCount1, empty0, empty1, countEmpty, _⟩ :=
+  obtain ⟨_, _, fits0, fits1, keys, keyCount0, keyCount1, empty0, empty1, countEmpty⟩ :=
     inputs
   obtain ⟨gas, meter, sub, trail, res⟩ := returns
   -- The frame's words, as the statements' position names them.
@@ -197,5 +198,35 @@ theorem Lp.ZeroModifyContinuation.exact
       exact (balanceDeltaPart_word deltaW).2.trans lowInt
   · exact Fin.forall_fin_two.mpr
       ⟨(balanceDeltaPart_word fees).1.trans fHigh, (balanceDeltaPart_word fees).2.trans fLow⟩
+
+/-- **The world a zero-amount removal returns in, and the two words it returns, read as the
+statements read them.** With the walk's conditions for the call (`Lp.ZeroModifyContinuation`) and
+its result as the walk computes it (`Lp.ZeroModifyReturns`), when the removal's words are apart:
+the call succeeded with two words `delta`, `fees`, in a world where the position is as
+`Lp.RemovedExactly` says for the amount `0`; each half of `delta` is what the token is owed, and
+each half of `fees` is the fees owed. -/
+theorem Lp.ZeroModifyContinuation.exact
+    {W : World} {a : Address} {t : U256} {recipient : Address}
+    {site : Frame.Running} {access g0 g1 d0 d1 : Nat}
+    (apart : Lp.WordsApart W t)
+    (sitePacket : site.context.calldata =
+      Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
+    {result : Except Fault Frame.Result} :
+    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+      (Lp.vals W a t 0) site.state.machine.gasLeft access
+    child.message.context.caller = Posm.addr →
+    child.message.context.recipient = manager →
+    child.message.context.calldata = Lp.modifyCalldata W t 0 →
+    child.checkpoint.world = Lp.callbackWorld W a →
+    Lp.ZeroModifyContinuation W a t site access g0 g1 d0 d1 →
+    Lp.ZeroModifyReturns W a t site access result →
+    ∃ delta fees : U256, ∃ gas meter after sub trail,
+      result = .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail) ∧
+      Lp.RemovedExactly W t 0 after ∧
+      (∀ i : Fin 2, balanceDeltaPart delta.toNat i = (Lp.owed W t 0 i : Int)) ∧
+      ∀ i : Fin 2, balanceDeltaPart fees.toNat i = (Lp.feesOwed W t i : Int) := by
+  intro _ childCaller childRec childPacket childWorld inputs returns
+  exact Lp.ZeroModifyBooks.exact apart sitePacket childCaller childRec childPacket childWorld
+    inputs.books returns
 
 end Blanc.V4

@@ -5,9 +5,10 @@ import Blanc.Uniswap.V4.Proof.WithdrawalBooksCore
 
 A withdrawal of amount `0` collects the token's fees. The gas walk of its `modifyLiquidity` call
 takes `Lp.ZeroModifyContinuation` (`WithdrawalModifyGas.lean`): ten conditions on the manager's
-books, then four on the two takes' transfers. `Lp.ZeroModifyBooks` names the first ten;
-`Lp.zeroModifyBooks_of_booked` proves them from the books at the world the withdrawal starts in,
-and `Lp.ZeroModifyContinuation.books` shows they are the walk's own.
+books, then four on the two takes' transfers. `Lp.ZeroModifyBooks` names the first ten and
+`Lp.ZeroModifyContinuation.books` shows they are the walk's own (both beside the walk, in
+`WithdrawalModifyGas.lean`); `Lp.zeroModifyBooks_of_booked` proves them from the books at the
+world the withdrawal starts in.
 -/
 
 namespace Blanc.V4
@@ -16,39 +17,6 @@ open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4
 open Blanc.Lift.UniswapV4.PoolManager (intW)
 open Blanc.Lift.UniswapV4.PoolManager.GasModify
 open Blanc.Lift.UniswapV4.PositionManager.GasCallback
-
-/-- **What the walk of a zero-amount removal takes of the manager's books**: the ten conditions of
-`Lp.ZeroModifyContinuation` that precede the two takes' transfers, over the same words. -/
-def Lp.ZeroModifyBooks (W : World) (a : Address) (t : U256) (site : Frame.Running)
-    (access : Nat) : Prop :=
-  let child := modifyChild site.context (Lp.callbackWorld W a) site.state
-    (Lp.vals W a t 0) site.state.machine.gasLeft access
-  let C := child.message.context
-  let V := child.checkpoint.world
-  let base := poolSlot C
-  let lo := U256.signextend 2 (cw C 0xa4)
-  let hi := U256.signextend 2 (cw C 0xc4)
-  let slot := PoolManager.positionSlot base C.caller lo hi (cw C 0x104)
-  let liq := (sget V C slot).and PoolManager.mask128W
-  let growth0 := PoolManager.insideWord V C.recipient base lo hi 1
-  let growth1 := PoolManager.insideWord V C.recipient base lo hi 2
-  let key0 := currencyDeltaKey site.context (cw site.context 0x224)
-  let key1 := currencyDeltaKey site.context (cw site.context 0x244)
-  Lp.ModifyOwed W a t 0 C ∧ liq ≠ 0 ∧
-  (growth0 - sget V C (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 ∧
-  (growth1 - sget V C (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 ∧
-  key0 ≠ key1 ∧ key0 ≠ PoolManager.countSlotU256 ∧ key1 ≠ PoolManager.countSlotU256 ∧
-  tget V C key0 = 0 ∧ tget V C key1 = 0 ∧ tget V C PoolManager.countSlotU256 = 0
-
-/-- The book conditions are the walk's own: its first ten. -/
-theorem Lp.ZeroModifyContinuation.books {W : World} {a : Address} {t : U256}
-    {site : Frame.Running} {access g0 g1 d0 d1 : Nat}
-    (inputs : Lp.ZeroModifyContinuation W a t site access g0 g1 d0 d1) :
-    Lp.ZeroModifyBooks W a t site access := by
-  unfold Lp.ZeroModifyContinuation at inputs
-  obtain ⟨owed, held, fits0, fits1, keys, keyCount0, keyCount1, empty0, empty1, countEmpty, _⟩ :=
-    inputs
-  exact ⟨owed, held, fits0, fits1, keys, keyCount0, keyCount1, empty0, empty1, countEmpty⟩
 
 /-- **The walk's book conditions for a zero-amount removal, from the books.** For a token whose
 position the books hold with liquidity (`PositionBooked`), the fees owed to it below `2^127` on
