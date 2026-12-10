@@ -49,15 +49,15 @@ theorem receivedData {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     {toW tok a ptr fromW len : U256} {rest : List U256}
     (rules : F.start.context.block.rules.stateGas = none)
     (bound : len.toNat < 2 ^ 64)
-    (hs : SFunc.RunSpine cert nd t_1e25_c21 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_1e25_c21 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = toW :: tok :: a :: ptr :: fromW :: len :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W) : Goal F g x nd none := by
   dsimp only [t_1e25_c21] at hs
   repeat xfer_step
-  apply cpsStep_extcodesize hs hc hst hm hw
+  apply cpsPre_extcodesize hs hc hst hm hw
   intro nx _ hs hc hst hm hw
   repeat xfer_step
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs _ _ _ _
     exact calmly hs (by decide +kernel) (fun _ h => by cases h)
   · intro nx _ hs hc hst hm hw
@@ -73,24 +73,24 @@ theorem receivedData {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     intro nx ek' hs hc hst hm hw tail'
     dsimp only [t_23c0_c166] at hs
     repeat step_spine_input
-    apply cpsStep_calldatacopy hs hc hst hm hw
+    apply cpsPre_calldatacopy hs hc hst hm hw
     intro nx hs hc hst hm hw
     repeat step_spine_input
-    apply cpsStep_ret hs hc hst hm hw
+    apply cpsPre_ret hs hc hst hm hw
     intro nx he hc hst hm hw
     have hs := tail' nx he
     change Goal F g x nx ek
     clear tail' he
     dsimp only [t_0339_c2] at hs
     repeat step_spine_input
-    apply cpsStep_ret hs hc hst hm hw
+    apply cpsPre_ret hs hc hst hm hw
     intro nx he hc hst hm hw
     have hs := tail nx he
     change Goal F g x nx none
     clear tail he
     dsimp only [t_1e78_c21] at hs
     repeat step_spine_input
-    apply cpsStep_gas hs hc hst hm hw
+    apply cpsPre_gas hs hc hst hm hw
     intro nx _ hs hc hst hm hw
     apply AtNode.call hs hc rules hst hm
     · intro _ _ s _ _ cd
@@ -116,7 +116,7 @@ theorem dataStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     {cond fromM toM tok toW toM' ptr fromW len : U256} {rest : List U256}
     (rules : F.start.context.block.rules.stateGas = none)
     (bound : len.toNat < 2 ^ 64)
-    (hs : SFunc.RunSpine cert nd t_1d50_c20 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_1d50_c20 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = cond :: fromM :: toM :: tok :: toW :: tok :: toM' :: ptr :: fromW :: len :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (gW : g.start.state.world = W) (gF : g ∈ Frame.Run.spine F.run)
@@ -132,7 +132,7 @@ theorem dataStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   repeat xfer_step
   xfer_hash seen
   repeat xfer_step
-  refine cpsStep_jump (show cert.prog[133]? = some t_1d74_c133 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[133]? = some t_1d74_c133 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_1d74_c133] at hs
   repeat xfer_step
@@ -142,7 +142,7 @@ theorem dataStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   repeat xfer_step
   xfer_hash seen1
   repeat xfer_step
-  refine cpsStep_jump (show cert.prog[207]? = some t_1db5_c207 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[207]? = some t_1db5_c207 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_1db5_c207] at hs
   repeat xfer_step
@@ -160,7 +160,7 @@ theorem dataStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (by rw [SStoreKey, hst]; rfl) (Or.inl rfl) inG)
   intro nx hs hc hst hm
   obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
-  apply cpsStep_ret hs hc hst hm hw
+  apply cpsPre_ret hs hc hst hm hw
   intro nx he hc hst hm hw
   have hs := tail nx he
   change Goal F g x nx none
@@ -177,14 +177,14 @@ theorem dataStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (by rw [SStoreKey, hst]; rfl) (Or.inr (Or.inl rfl)) inG)
   intro nx hs hc hst hm
   obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
-  apply cpsStep_ret hs hc hst hm hw
+  apply cpsPre_ret hs hc hst hm hw
   intro nx he hc hst hm hw
   have hs := tail nx he
   change Goal F g x nx none
   clear tail he
   dsimp only [t_1de7_c207] at hs
   repeat xfer_step
-  apply cpsStep_log (topics := [_, _, _, _]) hs hc hst rfl hm hw
+  apply cpsPre_log (topics := [_, _, _, _]) hs hc hst rfl hm hw
   intro nx hs hc hst hm hw
   repeat xfer_step
   xfer_hash seen4
@@ -193,14 +193,14 @@ theorem dataStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   intro nx ek hs hc hst hm hw tail
   dsimp only [t_0cb7_c205] at hs
   repeat xfer_step
-  apply cpsStep_ret hs hc hst hm hw
+  apply cpsPre_ret hs hc hst hm hw
   intro nx he hc hst hm hw
   have hs := tail nx he
   change Goal F g x nx none
   clear tail he
   dsimp only [t_1e20_c207] at hs
   repeat xfer_step
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     exact receivedData rules bound hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
@@ -211,7 +211,7 @@ theorem dataStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     obtain ⟨_, hm⟩ : ∃ m, mid.start.state.memory.ByteEq m := ⟨_, Memory.ByteEq.refl _⟩
     obtain ⟨_, hw⟩ : ∃ w, mid.start.state.world = w := ⟨_, rfl⟩
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[21]? = some t_1e25_c21 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[21]? = some t_1e25_c21 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     exact receivedData rules bound hs hc hst hm hw
 
@@ -221,14 +221,14 @@ theorem dataAuth {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     {cond fromM toM tok toW toM' ptr fromW len : U256} {rest : List U256}
     (rules : F.start.context.block.rules.stateGas = none)
     (bound : len.toNat < 2 ^ 64)
-    (hs : SFunc.RunSpine cert nd t_1d49_c19 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_1d49_c19 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = cond :: fromM :: toM :: tok :: toW :: tok :: toM' :: ptr :: fromW :: len :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (gW : g.start.state.world = W) (gF : g ∈ Frame.Run.spine F.run)
     (pass : cond ≠ 0 → ApproveAllowed F.start.context W tok) : Goal F g x nd none := by
   dsimp only [t_1d49_c19] at hs
   repeat xfer_step
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     exact dataStores rules bound hs hc hst hm hw gW gF (fun h => Or.inl (pass h))
   · intro nx _ hs hc hst hm hw
@@ -240,11 +240,11 @@ theorem dataAuth {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     intro nx hs hc hst hm hw
     dsimp only [t_0b48_c19] at hs
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[132]? = some t_1f25_c132 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[132]? = some t_1f25_c132 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     dsimp only [t_1f25_c132] at hs
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[20]? = some t_1d50_c20 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[20]? = some t_1d50_c20 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     refine dataStores rules bound hs hc hst hm hw gW gF (fun passed => Or.inr ?_)
     have h := U256.eqCheck_ne_zero_iff.mp passed
@@ -256,7 +256,7 @@ theorem dataGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     {fromW toW tok ptr len : U256} {rest : List U256}
     (rules : F.start.context.block.rules.stateGas = none)
     (bound : len.toNat < 2 ^ 64)
-    (hs : SFunc.RunSpine cert nd t_1cfa_c104 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_1cfa_c104 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = tok :: toW :: ptr :: fromW :: len :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (gW : g.start.state.world = W) (gF : g ∈ Frame.Run.spine F.run) : Goal F g x nd none := by
@@ -268,7 +268,7 @@ theorem dataGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   intro nx hs hc hst hm hw
   dsimp only [t_0b48_c104] at hs
   repeat xfer_step
-  refine cpsStep_jump (show cert.prog[190]? = some t_1d11_c190 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[190]? = some t_1d11_c190 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_1d11_c190] at hs
   repeat xfer_step
@@ -286,7 +286,7 @@ theorem dataGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     have h := U256.eqCheck_ne_zero_iff.mp fromOk
     rw [ApprovalWalk.stackAddressMask, toAddress_toU256, maskRight] at h
     exact (toAddress_toU256 _).symm.trans ((congrArg U256.toAddress h).trans (toAddress_toU256 _))
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx zero hs hc hst hm hw
     refine dataAuth rules bound hs hc hst hm hw gW gF (fun eq => Or.inl ?_)
     have h := U256.eqCheck_ne_zero_iff.mp eq
@@ -304,18 +304,18 @@ theorem dataGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     repeat xfer_step
     xfer_hash seen2
     repeat xfer_step
-    apply cpsStep_ret hs hc hst hm hw
+    apply cpsPre_ret hs hc hst hm hw
     intro nx he hc hst hm hw
     have hs := tail nx he
     change Goal F g x nx none
     clear tail he seen1 seen2
     dsimp only [t_0cb7_c190] at hs
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[247]? = some t_1f51_c247 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[247]? = some t_1f51_c247 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     dsimp only [t_1f51_c247] at hs
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[19]? = some t_1d49_c19 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[19]? = some t_1d49_c19 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     refine dataAuth rules bound hs hc hst hm hw gW gF (fun flag => Or.inr ?_)
     rw [ApprovalWalk.stackAddressMask, toAddress_toU256, ApprovalWalk.stackAddressMask, owner,
@@ -328,21 +328,21 @@ theorem dataGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
 /-- **`safeTransferFrom` with data** from its wrapper (`0x01f0`). -/
 theorem safeTransferFromData_body {F x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (rules : F.start.context.block.rules.stateGas = none)
-    (hs : SFunc.RunSpine cert nd t_01f0_c363 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_01f0_c363 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = [TransferEntry.safeTransferFromData.selector])
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W) :
     Goal F F x nd none := by
   dsimp only [t_01f0_c363] at hs
   step_spine_all
-  refine cpsStep_jump (show cert.prog[104]? = some t_1c7c_c104 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[104]? = some t_1c7c_c104 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_1c7c_c104] at hs
   repeat step_spine_input
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     dsimp only [t_1c82_c104] at hs
     repeat step_spine_input
-    apply cpsStep_branch hs hc hst hm hw
+    apply cpsPre_branch hs hc hst hm hw
     · intro nx _ hs hc hst hm hw
       dsimp only [t_1c8e_c104] at hs
       repeat step_spine_input
@@ -354,7 +354,7 @@ theorem safeTransferFromData_body {F x nd : Frame.Run.Node} {mem : Memory} {W : 
       intro nx hs hc hst hm hw
       dsimp only [t_1ca6_c104] at hs
       repeat step_spine_input
-      apply cpsStep_branch hs hc hst hm hw
+      apply cpsPre_branch hs hc hst hm hw
       · intro nx _ hs hc hst hm hw
         dsimp only [t_1cbc_c104] at hs
         repeat step_spine_input
@@ -362,18 +362,18 @@ theorem safeTransferFromData_body {F x nd : Frame.Run.Node} {mem : Memory} {W : 
         intro nx ek hs hc hst hm hw tail
         dsimp only [t_02b7_c157] at hs
         repeat step_spine_input
-        apply cpsStep_branch hs hc hst hm hw
+        apply cpsPre_branch hs hc hst hm hw
         · intro nx _ hs hc hst hm hw
           dsimp only [t_02c4_c157] at hs
           repeat step_spine_input
-          apply cpsStep_branch hs hc hst hm hw
+          apply cpsPre_branch hs hc hst hm hw
           · intro nx small hs hc hst hm hw
             dsimp only [t_02d6_c157] at hs
             repeat step_spine_input
-            apply cpsStep_branch hs hc hst hm hw
+            apply cpsPre_branch hs hc hst hm hw
             · intro nx _ hs hc hst hm hw
               dsimp only [t_02e4_c157] at hs
-              apply cpsStep_ret hs hc hst hm hw
+              apply cpsPre_ret hs hc hst hm hw
               intro nx he hc hst hm hw
               have hs := tail nx he
               change Goal F F x nx none
@@ -386,7 +386,7 @@ theorem safeTransferFromData_body {F x nd : Frame.Run.Node} {mem : Memory} {W : 
               obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
               dsimp only [t_1cf5_c104] at hs
               repeat step_spine_input
-              apply cpsStep_branch hs hc hst hm hw
+              apply cpsPre_branch hs hc hst hm hw
               · intro nx _ hs hc hst hm hw
                 apply AtNode.from
                 intro loc
