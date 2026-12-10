@@ -451,13 +451,13 @@ private theorem positionUpdate_branch {ctx : CallContext} {s : Frame.State} {W :
   refine h25.push hc (pc := 0x1722) [0x1a, 0x72] (by decide) (nextAt_trie (by decide +kernel))
     (by decide) (by omega) (by change 16 < 1024; decide) 0x1a72 (c + 28) rfl (by omega) fun _ h28 => ?_
   by_cases zero : d = 0
-  · simp only [if_pos zero] at k
-    have fall : U256.eqCheck 0 (U256.eqCheck d 0) = 0 := by rw [zero] <;> decide
+  · simp only [ite_eq_left zero] at k
+    have fall : U256.eqCheck 0 (U256.eqCheck d 0) = 0 := by rw [zero]; decide
     exact (h28.snd_eq fall).jumpi_fall hc (pc := 0x1725) (jumpAt_trie (by decide +kernel))
       (by omega) (c + 38) (by omega) k
-  · simp only [if_neg zero] at k
+  · simp only [ite_eq_right zero] at k
     have taken : U256.eqCheck 0 (U256.eqCheck d 0) ≠ 0 := by
-      rw [U256.eqCheck_eq_zero_iff.mpr zero] <;> decide
+      rw [U256.eqCheck_eq_zero_iff.mpr zero]; decide
     exact h28.jumpi_taken hc (pc := 0x1725) (jumpAt_trie (by decide +kernel)) taken (by decide +kernel)
       (by omega) 0x1a72 (c + 38) rfl (by omega) k
 
@@ -624,7 +624,7 @@ private theorem principal_inside_open_active
   let hi := a0 <<< U256.toNat 0x80
   have baseLoad : Bytes.toU256 (Array.sliceD m.data (U256.toNat 0x80) 32 0) = base := by
     change Bytes.toU256 (Array.sliceD m.data 0x80 32 0) = m.wordAt 0x80
-    rw [← read_fst] <;> rfl
+    rw [← read_fst]; rfl
   refine h.jumpdest hc (pc := 0x193d) (jumpAt_trie (by decide +kernel)) (by omega)
     (c + 1) (by omega) fun _ h1 => ?_
   refine h1.push hc (pc := 0x193e)
@@ -663,7 +663,7 @@ private theorem principal_inside_open_active
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change S.length + 5 < 1024; omega) 0x80
     (c + 34) rfl (by omega) fun _ h34 => ?_
   refine h34.mload hc (pc := 0x196e) (nextAt_trie (by decide +kernel))
-    (by change memorySizeAfterAccess m.size 0x80 32 = m.size; rw [paid] <;> decide)
+    (by change memorySizeAfterAccess m.size 0x80 32 = m.size; rw [paid]; decide)
     (by omega) (by change S.length + 5 < 1024; omega) base baseLoad
     (c + 37) (by omega) fun _ h37 => ?_
   refine h37.bin hc (pc := 0x196f) (op := .add) rfl (nextAt_trie (by decide +kernel))

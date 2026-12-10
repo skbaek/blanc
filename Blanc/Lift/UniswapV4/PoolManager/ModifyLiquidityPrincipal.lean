@@ -262,7 +262,7 @@ private theorem amount1_muldiv_forward {s : Frame.State} {m : Memory} {G c : Nat
   have highNat : high.toNat = 0 :=
     (mul512_hi x y).trans (Nat.div_eq_of_lt fits)
   have highZero : high = 0 := U256.toNat_inj _ _ highNat
-  have highOK : U256.gtCheck q96W high = 1 := by rw [highZero] <;> decide
+  have highOK : U256.gtCheck q96W high = 1 := by rw [highZero]; decide
   have fast : U256.eqCheck diff carry ≠ 0 :=
     U256.eqCheck_ne_zero_iff.mpr (U256.sub_eq_zero_iff'.mp highZero)
   refine h.jumpdest hc (pc := 0x5810) (jumpAt_trie (by decide +kernel)) (by omega)
@@ -730,7 +730,7 @@ def c191ProductHigh (x y : U256) : U256 := c191ProductDiff x y - c191ProductBorr
 /-- The common deployed FullMath entry through the denominator guard, before testing whether
 the high word is zero. -/
 theorem c191Head_walk {s : Frame.State} {m : Memory} {G c : Nat} {S : List U256}
-    {x y z ret : U256} (hc : ctx.code = code) (push0 : ctx.block.rules.opcodes.push0 = true)
+    {x y z ret : U256} (hc : ctx.code = code) (_push0 : ctx.block.rules.opcodes.push0 = true)
     (h : Sh W s (x :: y :: z :: ret :: S) m G c)
     (fits : x.toNat * y.toNat / 2 ^ 256 < z.toNat)
     (gas : c + 96 ≤ G) (room : S.length + 10 < 1024)
@@ -1184,7 +1184,7 @@ theorem negativeAmount0_division_bounds {A B L : Nat}
       ⟨Nat.ne_of_gt positiveB, Nat.lt_trans first (by decide)⟩
   have signed : x * y / B / A < 2 ^ 255 :=
     Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (Nat.lt_trans first (by decide))
-  exact ⟨guard, signed, by rw [Nat.div_div_eq_div_mul] <;> rfl⟩
+  exact ⟨guard, signed, by rw [Nat.div_div_eq_div_mul]; rfl⟩
 
 /-- Exact gas to sort the two endpoint prices and reach c120 from c181. -/
 def amount0SortGas (a b : U256) : Nat := if a.toNat ≤ b.toNat then 35 else 50
@@ -1243,7 +1243,7 @@ theorem amount0_sort_forward
     have set : U256.gtCheck a b ≠ 0 := U256.gtCheck_ne_zero_iff.mpr (by
       rw [U256.lt_iff_toNat_lt_toNat]
       exact lt)
-    have swapGas : c + 50 ≤ G := by simpa only [amount0SortGas, if_neg le] using gas
+    have swapGas : c + 50 ≤ G := by simpa only [amount0SortGas, ite_eq_right le] using gas
     refine h25.jumpi_taken hc (pc := 0x5b67) (jumpAt_trie (by decide +kernel)) set (by decide +kernel)
       (by omega) 0x5bd5 (c + 35) rfl (by omega) fun _ h35 => ?_
     refine h35.jumpdest hc (pc := 0x5bd5) (jumpAt_trie (by decide +kernel))

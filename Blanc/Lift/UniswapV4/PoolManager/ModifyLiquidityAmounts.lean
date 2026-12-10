@@ -2267,7 +2267,7 @@ private theorem principal_readSlot0 {ctx : CallContext} {s : Frame.State} {W : W
   let slot0 := sget W ctx base
   let sqrtP := slot0.and mask160W
   let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
-  have inside : memorySizeAfterAccess m.size 0x80 32 = m.size := by rw [paid] <;> decide
+  have inside : memorySizeAfterAccess m.size 0x80 32 = m.size := by rw [paid]; decide
   refine h.jumpdest hc (pc := 0x1898) (jumpAt_trie (by decide +kernel))
     (by omega) (c + 1) (by omega) fun _ h1 => ?_
   refine h1.push hc (pc := 0x1899) [0x80] (by decide) (nextAt_trie (by decide +kernel))

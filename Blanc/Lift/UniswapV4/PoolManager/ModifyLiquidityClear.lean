@@ -283,8 +283,8 @@ private theorem clearTick_hash {ctx : CallContext} {s : Frame.State} {W : World}
   have firstPaid : first.size = 864 :=
     (size_mstore paid (by decide) 0 (U256.signextend 2 tick)).trans (by decide)
   have scratchPaid : scratch.size = 864 := clearTick_scratchSize paid base tick
-  have baseInside : memorySizeAfterAccess m.size 0x80 32 = m.size := by rw [paid] <;> decide
-  have hashInside : memorySizeAfterAccess scratch.size 0 64 = scratch.size := by rw [scratchPaid] <;> decide
+  have baseInside : memorySizeAfterAccess m.size 0x80 32 = m.size := by rw [paid]; decide
+  have hashInside : memorySizeAfterAccess scratch.size 0 64 = scratch.size := by rw [scratchPaid]; decide
   have hash : keccakBytes (Array.sliceD scratch.data 0 64 0) = key :=
     scratch_hash _ _ _
       ((wordAt_mstore_ne _ 0 32 (base + 4) (by decide)).trans (wordAt_mstore _ 0 _))
@@ -320,7 +320,7 @@ private theorem clearTick_hash {ctx : CallContext} {s : Frame.State} {W : World}
     (by
       change Gas.veryLow + (calculateMemoryGasCost
         (memorySizeAfterAccesses m.size [(0, 32)]) - calculateMemoryGasCost m.size) = 3
-      rw [paid] <;> decide) (by omega) (c + 25) (by omega) fun _ h25 => ?_
+      rw [paid]; decide) (by omega) (c + 25) (by omega) fun _ h25 => ?_
   refine h25.bin hc (pc := pc + 11) (op := .add) rfl
     (nextAt_trie (by rcases site with rfl | rfl <;> decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega) (base + 4) rfl
@@ -334,7 +334,7 @@ private theorem clearTick_hash {ctx : CallContext} {s : Frame.State} {W : World}
     (by
       change Gas.veryLow + (calculateMemoryGasCost
         (memorySizeAfterAccesses first.size [(32, 32)]) - calculateMemoryGasCost first.size) = 3
-      rw [firstPaid] <;> decide) (by omega) (c + 34) (by omega) fun _ h34 => ?_
+      rw [firstPaid]; decide) (by omega) (c + 34) (by omega) fun _ h34 => ?_
   refine h34.push0 hc (pc := pc + 15) (by decide)
     (nextAt_trie (by rcases site with rfl | rfl <;> decide +kernel)) push0
     (by omega) (by simp only [List.length_cons]; omega) (c + 36) (by omega) fun _ h36 => ?_
@@ -408,12 +408,12 @@ private theorem clearTicks_lower {ctx : CallContext} {s : Frame.State} {W : Worl
       Reach ⟨0x19e5, ctx, t⟩ P) :
     Reach ⟨0x19dc, ctx, s⟩ P := by
   have hc := R.code
-  have inside : memorySizeAfterAccess m.size 0x280 32 = m.size := by rw [paid] <;> decide
+  have inside : memorySizeAfterAccess m.size 0x280 32 = m.size := by rw [paid]; decide
   have testGas : c + 26 ≤ G := by
     by_cases clear : m.wordAt 0x280 = 0
-    · simp only [if_pos clear] at gas
+    · simp only [ite_eq_left clear] at gas
       exact gas
-    · simp only [if_neg clear] at gas
+    · simp only [ite_eq_right clear] at gas
       omega
   refine h.jumpdest hc (pc := 0x19dc) (jumpAt_trie (by decide +kernel)) (by omega)
     (c + 1) (by omega) fun _ h1 => ?_
@@ -431,10 +431,10 @@ private theorem clearTicks_lower {ctx : CallContext} {s : Frame.State} {W : Worl
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
     0x1a1e (c + 16) rfl (by omega) fun _ h16 => ?_
   by_cases clear : m.wordAt 0x280 = 0
-  · simp only [if_pos clear] at k
+  · simp only [ite_eq_left clear] at k
     exact (h16.snd_eq clear).jumpi_fall hc (pc := 0x19e4) (jumpAt_trie (by decide +kernel))
       (by omega) (c + 26) (by omega) fun t ready => k t G (Nat.le_refl _) (by omega) ready
-  · simp only [if_neg clear] at gas k
+  · simp only [ite_eq_right clear] at gas k
     refine h16.jumpi_taken hc (pc := 0x19e4) (jumpAt_trie (by decide +kernel)) clear
       (by decide +kernel) (by omega) 0x1a1e (c + 26) rfl (by omega) fun _ h26 => ?_
     refine h26.jumpdest hc (pc := 0x1a1e) (jumpAt_trie (by decide +kernel)) (by omega)
@@ -470,12 +470,12 @@ private theorem clearTicks_upper {ctx : CallContext} {s : Frame.State} {W : Worl
       Reach ⟨0x19ec, ctx, t⟩ P) :
     Reach ⟨0x19e5, ctx, s⟩ P := by
   have hc := R.code
-  have inside : memorySizeAfterAccess m.size 0x2c0 32 = m.size := by rw [paid] <;> decide
+  have inside : memorySizeAfterAccess m.size 0x2c0 32 = m.size := by rw [paid]; decide
   have testGas : c + 20 ≤ G := by
     by_cases clear : flag = 0
-    · simp only [if_pos clear] at gas
+    · simp only [ite_eq_left clear] at gas
       exact gas
-    · simp only [if_neg clear] at gas
+    · simp only [ite_eq_right clear] at gas
       omega
   refine h.jumpdest hc (pc := 0x19e5) (jumpAt_trie (by decide +kernel)) (by omega)
     (c + 1) (by omega) fun _ h1 => ?_
@@ -488,10 +488,10 @@ private theorem clearTicks_upper {ctx : CallContext} {s : Frame.State} {W : Worl
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
     0x19f2 (c + 10) rfl (by omega) fun _ h10 => ?_
   by_cases clear : flag = 0
-  · simp only [if_pos clear] at k
+  · simp only [ite_eq_left clear] at k
     exact (h10.snd_eq clear).jumpi_fall hc (pc := 0x19eb) (jumpAt_trie (by decide +kernel))
       (by omega) (c + 20) (by omega) fun t ready => k t G (Nat.le_refl _) (by omega) ready
-  · simp only [if_neg clear] at gas k
+  · simp only [ite_eq_right clear] at gas k
     refine h10.jumpi_taken hc (pc := 0x19eb) (jumpAt_trie (by decide +kernel)) clear
       (by decide +kernel) (by omega) 0x19f2 (c + 20) rfl (by omega) fun _ h20 => ?_
     refine h20.jumpdest hc (pc := 0x19f2) (jumpAt_trie (by decide +kernel)) (by omega)
@@ -544,12 +544,12 @@ theorem clearTicks_walk {ctx : CallContext} {s : Frame.State} {W : World}
   change c + lowerCost + upperCost + 15 ≤ G at gas
   have paid1 : m1.size = 864 := by
     by_cases clear : m.wordAt 0x280 = 0
-    · simpa only [m1, if_pos clear] using paid
-    · simpa only [m1, if_neg clear] using clearTick_scratchSize paid base lo
+    · simpa only [m1, ite_eq_left clear] using paid
+    · simpa only [m1, ite_eq_right clear] using clearTick_scratchSize paid base lo
   have preserve (i : Nat) (outside : 64 ≤ i) : m1.wordAt i = m.wordAt i := by
     by_cases clear : m.wordAt 0x280 = 0
-    · simp only [m1, if_pos clear]
-    · simp only [m1, if_neg clear]
+    · simp only [m1, ite_eq_left clear]
+    · simp only [m1, ite_eq_right clear]
       exact insideScratch_wordAt m base lo i outside
   have base1 : m1.wordAt 0x80 = base := (preserve 0x80 (by decide)).trans baseWord
   have upper1 : m1.wordAt 0x2c0 = m.wordAt 0x2c0 := preserve 0x2c0 (by decide)

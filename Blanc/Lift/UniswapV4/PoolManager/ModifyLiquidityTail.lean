@@ -383,7 +383,7 @@ theorem after_removal_skip_forward {s : Frame.State} {m : Memory} {G c : Nat}
     exact Int.not_lt.mpr nonpositive
   have load : Bytes.toU256 (Array.sliceD m.data (U256.toNat 0x180) 32 0) = d := by
     change Bytes.toU256 (Array.sliceD m.data 0x180 32 0) = m.wordAt 0x180
-    rw [← read_fst] <;> rfl
+    rw [← read_fst]; rfl
   refine h.jumpdest hc (pc := 0x385b) (jumpAt_trie (by decide +kernel)) (by omega)
     (c + 1) (by omega) fun _ h1 => ?_
   refine h1.swap hc 3 (pc := 0x385c)
@@ -459,7 +459,7 @@ theorem after_removal_skip_forward {s : Frame.State} {m : Memory} {G c : Nat}
   refine h68.mload hc (pc := 0x3888) (nextAt_trie (by decide +kernel))
     (by
       change memorySizeAfterAccess m.size 0x180 32 = m.size
-      rw [paid] <;> decide) (by omega) (by change 16 < 1024; decide) d load
+      rw [paid]; decide) (by omega) (by change 16 < 1024; decide) d load
     (c + 71) (by omega) fun _ h71 => ?_
   refine h71.bin hc (pc := 0x3889) (op := .sgt) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by change 15 < 1024; decide) 0 removalFlag
@@ -781,7 +781,7 @@ theorem accountDelta_countWalk {s : Frame.State} {m : Memory} {G c : Nat}
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change S.length + 3 < 1024; omega)
     0x31a3 (c + 110) rfl (by omega) fun _ h110 => ?_
   by_cases cleared : sum = 0
-  · simp only [accountDeltaCountGas, accountDeltaCountWorld, if_pos cleared] at gas k
+  · simp only [accountDeltaCountGas, accountDeltaCountWorld, ite_eq_left cleared] at gas k
     refine (h110.snd_eq cleared).jumpi_fall hc (pc := 0x3139) (jumpAt_trie (by decide +kernel))
       (by omega) (c + 120) (by omega) fun _ h120 => ?_
     refine h120.pop hc (pc := 0x313a) (nextAt_trie (by decide +kernel)) (by omega)
@@ -813,7 +813,7 @@ theorem accountDelta_countWalk {s : Frame.State} {m : Memory} {G c : Nat}
       (c + 335) (by omega) fun _ h335 => ?_
     exact h335.jump hc (pc := 0x31a2) (jumpAt_trie (by decide +kernel)) dest (by omega)
       ret.toNat (c + 343) rfl (by omega) k
-  · simp only [accountDeltaCountGas, accountDeltaCountWorld, if_neg cleared] at gas k
+  · simp only [accountDeltaCountGas, accountDeltaCountWorld, ite_eq_right cleared] at gas k
     refine h110.jumpi_taken hc (pc := 0x3139) (jumpAt_trie (by decide +kernel)) cleared
       (by decide +kernel) (by omega) 0x31a3 (c + 120) rfl (by omega) fun _ h120 => ?_
     refine h120.jumpdest hc (pc := 0x31a3) (jumpAt_trie (by decide +kernel)) (by omega)
@@ -825,7 +825,7 @@ theorem accountDelta_countWalk {s : Frame.State} {m : Memory} {G c : Nat}
       (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change S.length + 2 < 1024; omega)
       0x31aa (c + 127) rfl (by omega) fun _ h127 => ?_
     by_cases fresh : old = 0
-    · simp only [if_pos fresh] at gas k
+    · simp only [ite_eq_left fresh] at gas k
       have takeBranch : U256.eqCheck old 0 ≠ 0 := U256.eqCheck_ne_zero_iff.mpr fresh
       refine h127.jumpi_taken hc (pc := 0x31a8) (jumpAt_trie (by decide +kernel)) takeBranch
         (by decide +kernel) (by omega) 0x31aa (c + 137) rfl (by omega) fun _ h137 => ?_
@@ -856,7 +856,7 @@ theorem accountDelta_countWalk {s : Frame.State} {m : Memory} {G c : Nat}
         (by omega) (c + 350) (by omega) fun _ h350 => ?_
       exact h350.jump hc (pc := 0x31f2) (jumpAt_trie (by decide +kernel)) dest (by omega)
         ret.toNat (c + 358) rfl (by omega) k
-    · simp only [if_neg fresh] at gas k
+    · simp only [ite_eq_right fresh] at gas k
       have fall : U256.eqCheck old 0 = 0 := U256.eqCheck_eq_zero_iff.mpr fresh
       refine (h127.snd_eq fall).jumpi_fall hc (pc := 0x31a8) (jumpAt_trie (by decide +kernel))
         (by omega) (c + 137) (by omega) fun _ h137 => ?_
@@ -1101,7 +1101,7 @@ private theorem takeCount_postFromEmpty (W : World) (ctx : CallContext) {key del
         let credited := tstoreWorld W ctx.recipient key delta
         tstoreWorld credited ctx.recipient countSlotU256 (tget credited ctx countSlotU256 + 1) := by
     by_cases zero : delta = 0
-    · simp only [accountDeltaWorld, if_pos zero]
+    · simp only [accountDeltaWorld, ite_eq_left zero]
     · simp only [accountDeltaWorld, accountDeltaCountWorld, empty, takeCount_zeroAdd, ite_eq_right zero]
       exact ite_eq_left True.intro
   dsimp only

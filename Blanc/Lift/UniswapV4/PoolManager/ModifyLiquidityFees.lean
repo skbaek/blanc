@@ -272,7 +272,7 @@ theorem fee_muldiv_forward {s : Frame.State} {m : Memory} {G c : Nat} {S : List 
   have highNat : high.toNat = 0 :=
     (mul512_hi x y).trans (Nat.div_eq_of_lt (feeProductFits fits))
   have highZero : high = 0 := U256.toNat_inj _ _ highNat
-  have highOK : U256.gtCheck q128ValW high = 1 := by rw [highZero] <;> decide
+  have highOK : U256.gtCheck q128ValW high = 1 := by rw [highZero]; decide
   have fast : U256.eqCheck diff carry ≠ 0 :=
     U256.eqCheck_ne_zero_iff.mpr (U256.sub_eq_zero_iff'.mp highZero)
   refine h.jumpdest hc (pc := 0x5703) (jumpAt_trie (by decide +kernel)) (by omega)

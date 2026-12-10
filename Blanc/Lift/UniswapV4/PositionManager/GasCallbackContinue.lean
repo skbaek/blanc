@@ -3302,10 +3302,10 @@ theorem takePair_finishCallback_countZero {ctx managerCtx : CallContext} {s : Fr
     (fun zero => by
       have empty : credit0 = 0 := read0.symm.trans zero
       refine ⟨skip0 zero, secondCredit, ?_⟩
-      simpa only [if_pos empty, zeroAdd] using initialCount)
+      simpa only [ite_eq_left empty, zeroAdd] using initialCount)
     (fun w _ mid zero => by
       have empty : credit1 = 0 := ((read1 w).trans mid.1).symm.trans zero
-      simpa only [if_pos empty] using mid.2)
+      simpa only [ite_eq_left empty] using mid.2)
     (fun site child path atCall spawn stack sameWorld live => by
       have highLive : credit0 ≠ 0 := fun zero => live (read0.trans zero)
       have postedEq : posted0 = PoolManager.GasUnlock.takePostedWorld W managerCtx.recipient key0 :=
@@ -3807,7 +3807,7 @@ theorem callback_negativeModify_finishCountZero
     let child := modifyChild ctx before r.state v L acc
     let managerCtx := child.message.context
     let output := delta.toBytes ++ fees.toBytes
-    let m := (r.state.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes
+    let _m := (r.state.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes
     let G := child.checkpoint.gasLeft + childGas
     let upperDiff := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
     let lowerDiff := U256.signextend 0xf delta - U256.signextend 0xf fees

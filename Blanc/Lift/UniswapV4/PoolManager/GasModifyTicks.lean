@@ -160,14 +160,14 @@ private theorem flipTick_hash {s : Frame.State} {m : Memory} {G c : Nat} {S : Li
   refine h70.push0 hc (pc := 0x4124) (by decide)
     (nextAt_trie (by decide +kernel)) opcodes.1 (by omega) (by simp only [List.length_cons]; omega)
     (c + 72) rfl fun _ h72 => ?_
-  refine h72.mstore hc (pc := 0x4125) (k := 3) (nextAt_trie (by decide +kernel)) (by rw [paid] <;> decide) (by omega)
+  refine h72.mstore hc (pc := 0x4125) (k := 3) (nextAt_trie (by decide +kernel)) (by rw [paid]; decide) (by omega)
     (c + 75) rfl fun _ h75 => ?_
   refine h75.push hc (pc := 0x4126) [0x20] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega) 0x20
     (c + 78) rfl rfl fun _ h78 => ?_
   change Sh W _ (0x20 :: bitmapBase :: compressed :: ret :: S) firstMemory G (c + 78) at h78
   refine h78.mstore hc (pc := 0x4128) (k := 3) (nextAt_trie (by decide +kernel))
-    (by rw [firstSize] <;> decide) (by omega) (c + 81) rfl fun _ h81 => ?_
+    (by rw [firstSize]; decide) (by omega) (c + 81) rfl fun _ h81 => ?_
   refine h81.push hc (pc := 0x4129) [0x01] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega) 1
     (c + 84) rfl rfl fun _ h84 => ?_
@@ -419,10 +419,10 @@ private theorem flipCallerLower {ctx : CallContext} {s : Frame.State} {W : World
     Reach ⟨0x1c5e, ctx, s⟩ P := by
   have hc := R.code
   by_cases clear : flag = 0
-  · simp only [if_pos clear] at k
+  · simp only [ite_eq_left clear] at k
     exact (h.snd_eq clear).jumpi_fall hc (pc := 0x1c5e) (jumpAt_trie (by decide +kernel))
       (by omega) (c + 10) rfl fun t ready => k t G (Nat.le_refl _) (by omega) ready
-  · simp only [if_neg clear] at k
+  · simp only [ite_eq_right clear] at k
     refine h.jumpi_taken hc (pc := 0x1c5e) (jumpAt_trie (by decide +kernel)) clear (by decide +kernel)
       (by omega) 0x1c85 (c + 10) rfl rfl fun _ h10 => ?_
     refine flipCaller_prepareLower hc h10 paid base spacing (by omega) fun _ prepared => ?_
@@ -476,12 +476,12 @@ private theorem flipCallerUpper {ctx : CallContext} {s : Frame.State} {W : World
     (by decide) (by omega) (by change 13 < 1024; decide)
     0x165a (c + 19) rfl (by omega) fun _ h19 => ?_
   by_cases clear : flag = 0
-  · simp only [if_pos clear] at k
-    have taken : U256.eqCheck flag 0 ≠ 0 := by rw [U256.eqCheck, if_pos clear] <;> decide
+  · simp only [ite_eq_left clear] at k
+    have taken : U256.eqCheck flag 0 ≠ 0 := by rw [U256.eqCheck, ite_eq_left clear]; decide
     exact h19.jumpi_taken hc (pc := 0x1c69) (jumpAt_trie (by decide +kernel)) taken (by decide +kernel)
       (by omega) 0x165a (c + 29) rfl (by omega) fun t ready => k t G (Nat.le_refl _) (by omega) ready
-  · simp only [if_neg clear] at k
-    have fall : U256.eqCheck flag 0 = 0 := by rw [U256.eqCheck, if_neg clear]
+  · simp only [ite_eq_right clear] at k
+    have fall : U256.eqCheck flag 0 = 0 := by rw [U256.eqCheck, ite_eq_right clear]
     refine (h19.snd_eq fall).jumpi_fall hc (pc := 0x1c69) (jumpAt_trie (by decide +kernel))
       (by omega) (c + 29) (by omega) fun _ h29 => ?_
     refine flipCaller_prepareUpper hc h29 paid base spacing (by omega) fun _ prepared => ?_
@@ -530,8 +530,8 @@ private theorem flipCallerBoth {ctx : CallContext} {s : Frame.State} {W : World}
   let m1 := if lowerFlag = 0 then m else flipTickMemory m base lower spacing
   have afterLowerPaid : m1.size = 768 := by
     by_cases clear : lowerFlag = 0
-    · simpa only [m1, if_pos clear] using paid
-    · simpa only [m1, if_neg clear] using flipTickMemory_size paid base lower spacing
+    · simpa only [m1, ite_eq_left clear] using paid
+    · simpa only [m1, ite_eq_right clear] using flipTickMemory_size paid base lower spacing
   have afterLowerWord (i : Nat) (outside : 64 ≤ i) : m1.wordAt i = m.wordAt i := by
     change (if lowerFlag = 0 then m else flipTickMemory m base lower spacing).wordAt i = m.wordAt i
     split
@@ -733,7 +733,7 @@ private theorem inside_lower_slot {s : Frame.State} {m : Memory} {G c : Nat}
   refine h7.mload hc (pc := 0x165f) (nextAt_trie (by decide +kernel))
     (by
       change memorySizeAfterAccess m.size 128 32 = m.size
-      rw [paid] <;> decide) (by omega) (by change 13 < 1024; decide) base baseLoad
+      rw [paid]; decide) (by omega) (by change 13 < 1024; decide) base baseLoad
     (c + 10) rfl fun _ h10 => ?_
   refine h10.bin hc (pc := 0x1660) (op := .add) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by change 12 < 1024; decide) (base + 4) rfl
@@ -753,7 +753,7 @@ private theorem inside_lower_slot {s : Frame.State} {m : Memory} {G c : Nat}
     (by
       change Gas.veryLow + (calculateMemoryGasCost
         (memorySizeAfterAccesses m.size [(0, 32)]) - calculateMemoryGasCost m.size) = 3
-      rw [paid] <;> decide) (by omega)
+      rw [paid]; decide) (by omega)
     (c + 32) rfl fun _ h32 => ?_
   refine h32.dup hc 8 rfl (pc := 0x1668) (nextAt_trie (by decide +kernel)) (by omega) (by change 13 < 1024; decide)
     (c + 35) rfl fun _ h35 => ?_
@@ -763,7 +763,7 @@ private theorem inside_lower_slot {s : Frame.State} {m : Memory} {G c : Nat}
     (by
       change Gas.veryLow + (calculateMemoryGasCost
         (memorySizeAfterAccesses m1.size [(32, 32)]) - calculateMemoryGasCost m1.size) = 3
-      rw [m1Size] <;> decide) (by omega)
+      rw [m1Size]; decide) (by omega)
     (c + 41) rfl fun _ h41 => ?_
   refine h41.push hc (pc := 0x166c) [0x40] (by decide) (nextAt_trie (by decide +kernel))
     (by decide) (by omega) (by change 13 < 1024; decide) 0x40 (c + 44) rfl rfl fun _ h44 => ?_
@@ -772,7 +772,7 @@ private theorem inside_lower_slot {s : Frame.State} {m : Memory} {G c : Nat}
   refine h46.keccak hc (pc := 0x166f) (nextAt_trie (by decide +kernel))
     (by
       change memorySizeAfterAccess ml.size 0 64 = ml.size
-      rw [mlSize] <;> decide) (k := 42) (by decide) (by omega) (by change 13 < 1024; decide)
+      rw [mlSize]; decide) (k := 42) (by decide) (by omega) (by change 13 < 1024; decide)
     (tickSlot base lo) (insideScratch_hash m base lo)
     (c + 88) rfl fun _ h88 => ?_
   exact k _ h88
@@ -816,7 +816,7 @@ private theorem inside_upper_slot_branch {s : Frame.State} {m : Memory} {G c : N
     (by
       change Gas.veryLow + (calculateMemoryGasCost
         (memorySizeAfterAccesses ml.size [(0, 32)]) - calculateMemoryGasCost ml.size) = 3
-      rw [mlSize] <;> decide) (by omega)
+      rw [mlSize]; decide) (by omega)
     (c + 107) rfl fun _ h107 => ?_
   refine h107.push hc (pc := 0x1677) [0x20] (by decide) (nextAt_trie (by decide +kernel))
     (by decide) (by omega) (by change 14 < 1024; decide) 0x20 (c + 110) rfl rfl fun _ h110 => ?_
@@ -824,7 +824,7 @@ private theorem inside_upper_slot_branch {s : Frame.State} {m : Memory} {G c : N
     (by
       change Gas.veryLow + (calculateMemoryGasCost
         (memorySizeAfterAccesses m3.size [(32, 32)]) - calculateMemoryGasCost m3.size) = 3
-      rw [m3Size] <;> decide) (by omega)
+      rw [m3Size]; decide) (by omega)
     (c + 113) rfl fun _ h113 => ?_
   refine h113.push hc (pc := 0x167a) [0x40] (by decide) (nextAt_trie (by decide +kernel))
     (by decide) (by omega) (by change 13 < 1024; decide) 0x40 (c + 116) rfl rfl fun _ h116 => ?_
@@ -833,7 +833,7 @@ private theorem inside_upper_slot_branch {s : Frame.State} {m : Memory} {G c : N
   refine h118.keccak hc (pc := 0x167d) (nextAt_trie (by decide +kernel))
     (by
       change memorySizeAfterAccess mu.size 0 64 = mu.size
-      rw [muSize] <;> decide) (k := 42) (by decide) (by omega) (by change 13 < 1024; decide)
+      rw [muSize]; decide) (k := 42) (by decide) (by omega) (by change 13 < 1024; decide)
     (tickSlot base up) (insideScratch_hash ml base up)
     (c + 160) rfl fun _ h160 => ?_
   refine h160.push hc (pc := 0x167e) [0x80] (by decide) (nextAt_trie (by decide +kernel))
@@ -841,7 +841,7 @@ private theorem inside_upper_slot_branch {s : Frame.State} {m : Memory} {G c : N
   refine h163.mload hc (pc := 0x1680) (nextAt_trie (by decide +kernel))
     (by
       change memorySizeAfterAccess mu.size 128 32 = mu.size
-      rw [muSize] <;> decide) (by omega) (by change 14 < 1024; decide) base upperBaseLoad
+      rw [muSize]; decide) (by omega) (by change 14 < 1024; decide) base upperBaseLoad
     (c + 166) rfl fun _ h166 => ?_
   refine h166.sload hc (pc := 0x1681) (nextAt_trie (by decide +kernel)) fork (by omega) (by change 14 < 1024; decide)
     (c + 2266) (by omega) fun _ G' hG hG' h2266 => ?_
@@ -930,9 +930,9 @@ theorem inside_branch_to_position {s : Frame.State} {m : Memory} {G c : Nat}
         else if up.toInt ≤ ct.toInt then sget W ctx (upper + i) - sget W ctx (lower + i)
         else sget W ctx (base + i) - sget W ctx (lower + i) - sget W ctx (upper + i) := rfl
   by_cases below : ct.toInt < lo.toInt
-  · simp only [insideBranchReserve, insideBranchReads, if_pos below] at gas k
+  · simp only [insideBranchReserve, insideBranchReads, ite_eq_left below] at gas k
     have fall : U256.eqCheck 0 (U256.sltCheck ct lo) = 0 := by
-      rw [Blanc.Lift.WordBits.sltCheck_eq, if_pos below] <;> decide
+      rw [Blanc.Lift.WordBits.sltCheck_eq, ite_eq_left below]; decide
     refine (h.snd_eq fall).jumpi_fall hc (pc := 0x1690) (jumpAt_trie (by decide +kernel)) (by omega)
       (c + 10) rfl fun _ h10 => ?_
     refine h10.pop hc (pc := 0x1691) (nextAt_trie (by decide +kernel)) (by omega)
@@ -994,10 +994,10 @@ theorem inside_branch_to_position {s : Frame.State} {m : Memory} {G c : Nat}
       rw [insideFormula 2, ite_eq_left below]
     exact k _ G4 (by omega) (by omega) (h8463.stack_eq (by rw [side1, side2]; rfl))
   · have firstTaken : U256.eqCheck 0 (U256.sltCheck ct lo) ≠ 0 := by
-      rw [Blanc.Lift.WordBits.sltCheck_eq, if_neg below] <;> decide
+      rw [Blanc.Lift.WordBits.sltCheck_eq, ite_eq_right below]; decide
     have prefixGas : c + 29 ≤ G := by
       unfold insideBranchReserve at gas
-      rw [if_neg below] at gas
+      rw [ite_eq_right below] at gas
       split at gas <;> omega
     refine h.jumpi_taken hc (pc := 0x1690) (jumpAt_trie (by decide +kernel)) firstTaken
       (by decide +kernel) (by omega) 0x1acf
@@ -1019,10 +1019,10 @@ theorem inside_branch_to_position {s : Frame.State} {m : Memory} {G c : Nat}
       (by decide) (by omega) (by change 15 < 1024; decide) 0x1af5
       (c + 29) rfl rfl fun _ h29 => ?_
     by_cases inRange : ct.toInt < up.toInt
-    · simp only [insideBranchReserve, insideBranchReads, if_neg below, if_pos inRange] at gas k
+    · simp only [insideBranchReserve, insideBranchReads, ite_eq_right below, ite_eq_left inRange] at gas k
       have notAbove : ¬ up.toInt ≤ ct.toInt := Int.not_le.mpr inRange
       have secondTaken : U256.sgtCheck up ct ≠ 0 := by
-        rw [Blanc.Lift.WordBits.sgtCheck_eq, if_pos inRange] <;> decide
+        rw [Blanc.Lift.WordBits.sgtCheck_eq, ite_eq_left inRange]; decide
       refine h29.jumpi_taken hc (pc := 0x1ad8) (jumpAt_trie (by decide +kernel)) secondTaken
         (by decide +kernel) (by omega) 0x1af5
         (c + 39) rfl rfl fun _ h39 => ?_
@@ -1040,7 +1040,7 @@ theorem inside_branch_to_position {s : Frame.State} {m : Memory} {G c : Nat}
         (by decide) (by omega) (by change 16 < 1024; decide) 0x80
         (c + 52) rfl rfl fun _ h52 => ?_
       refine h52.mload hc (pc := 0x1afd) (nextAt_trie (by decide +kernel))
-        (by change memorySizeAfterAccess m.size 128 32 = m.size; rw [paid] <;> decide)
+        (by change memorySizeAfterAccess m.size 128 32 = m.size; rw [paid]; decide)
         (by omega) (by change 16 < 1024; decide) base baseLoad
         (c + 55) rfl fun _ h55 => ?_
       refine h55.bin hc (pc := 0x1afe) (op := .add) rfl (nextAt_trie (by decide +kernel))
@@ -1088,7 +1088,7 @@ theorem inside_branch_to_position {s : Frame.State} {m : Memory} {G c : Nat}
         (by decide) (by omega) (by change 18 < 1024; decide) 0x80
         (c + 6400) rfl rfl fun _ h6400 => ?_
       refine h6400.mload hc (pc := 0x1b13) (nextAt_trie (by decide +kernel))
-        (by change memorySizeAfterAccess m.size 128 32 = m.size; rw [paid] <;> decide)
+        (by change memorySizeAfterAccess m.size 128 32 = m.size; rw [paid]; decide)
         (by omega) (by change 18 < 1024; decide) base baseLoad
         (c + 6403) rfl fun _ h6403 => ?_
       refine h6403.bin hc (pc := 0x1b14) (op := .add) rfl (nextAt_trie (by decide +kernel))
@@ -1132,10 +1132,10 @@ theorem inside_branch_to_position {s : Frame.State} {m : Memory} {G c : Nat}
       have side2 : (((sget W ctx (base + 2)) - (sget W ctx (lower + 2))) - (sget W ctx (upper + 2))) = insideWord W ctx.recipient base lo up 2 := by
         rw [insideFormula 2, ite_eq_right below, ite_eq_right notAbove]
       exact k _ G6 (by omega) (by omega) (h12744.stack_eq (by rw [side1, side2]; rfl))
-    · simp only [insideBranchReserve, insideBranchReads, if_neg below, if_neg inRange] at gas k
+    · simp only [insideBranchReserve, insideBranchReads, ite_eq_right below, ite_eq_right inRange] at gas k
       have above : up.toInt ≤ ct.toInt := Int.not_lt.mp inRange
       have fallInside : U256.sgtCheck up ct = 0 := by
-        rw [Blanc.Lift.WordBits.sgtCheck_eq, if_neg inRange]
+        rw [Blanc.Lift.WordBits.sgtCheck_eq, ite_eq_right inRange]
       refine (h29.snd_eq fallInside).jumpi_fall hc (pc := 0x1ad8) (jumpAt_trie (by decide +kernel)) (by omega)
         (c + 39) rfl fun _ h39 => ?_
       refine h39.push hc (pc := 0x1ad9) [0x02] (by decide) (nextAt_trie (by decide +kernel))
@@ -1246,19 +1246,19 @@ theorem to_position {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
   have remaining : spent + 2297 + 12744 ≤ G := by
     have charges := tickFlagsCharge_le W ctx
     by_cases zero : delta = 0
-    · rw [if_pos zero] at budget
+    · rw [ite_eq_left zero] at budget
       dsimp only [spent]
-      rw [if_pos zero]
+      rw [ite_eq_left zero]
       omega
-    · rw [if_neg zero] at budget
+    · rw [ite_eq_right zero] at budget
       dsimp only [spent]
-      rw [if_neg zero]
+      rw [ite_eq_right zero]
       omega
   have headBudget : (if delta = 0 then 4523 else 102574) ≤ G := by
     by_cases zero : delta = 0
-    · simp only [if_pos zero] at budget ⊢
+    · simp only [ite_eq_left zero] at budget ⊢
       omega
-    · simp only [if_neg zero] at budget ⊢
+    · simp only [ite_eq_right zero] at budget ⊢
       omega
   refine to_inside R F initial tickFacts lowerAligned upperAligned headBudget
     fun state G1 headLower headUpper paid baseWord ready => ?_

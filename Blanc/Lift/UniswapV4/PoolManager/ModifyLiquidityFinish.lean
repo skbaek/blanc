@@ -2226,9 +2226,9 @@ theorem modifyNegative_fresh_finish {s : Frame.State} {G : Nat} {pLo pUp a0 a1 :
       (positionLiquidityStoreWord old (positionLiquiditySum old d))
     let spent := tickFlagsCharge W ctx + 2297 +
       insideBranchReserve (insideCurrentTick tickWorld ctx base) lo up + 2365 + 24387
-    let pid := poolId ctx
-    let off : U256 := 0x164
-    let len : U256 := 0
+    let _pid := poolId ctx
+    let _off : U256 := 0x164
+    let _len : U256 := 0
     positionLiquiditySum old d >>> (128 : Nat) = 0 →
     NegativeModifyRawAt written ctx m ⟨0, ctx, s⟩ G spent base (old.and mask128W)
       in0 in1 slot d lo up pLo pUp a0 a1 := by
@@ -2343,9 +2343,9 @@ theorem modifyNegative_successfulCall {f : Frame} {a : Address} {pLo pUp a0 a1 :
       (positionLiquidityStoreWord old (positionLiquiditySum old d))
     let spent := tickFlagsCharge W ctx + 2297 +
       insideBranchReserve (insideCurrentTick tickWorld ctx base) lo up + 2365 + 24387
-    let pid := poolId ctx
-    let off : U256 := 0x164
-    let len : U256 := 0
+    let _pid := poolId ctx
+    let _off : U256 := 0x164
+    let _len : U256 := 0
     let fees := feesDeltaWord (feeMulDivWord (in0 - sget written ctx (slot + 1)) liq)
       (feeMulDivWord (in1 - sget written ctx (slot + 2)) liq)
     let checkpoints := positionCheckpointWorld written ctx.recipient slot in0 in1
