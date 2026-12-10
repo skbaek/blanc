@@ -10,6 +10,8 @@ walk knows there: the operation the tree names, the program counter relative to 
 node, the stack. That lets `Φ` constrain quiet operations such as `TLOAD`.
 
 * `SFunc.RunPrefix.headOp_eq`: a node of a prefix run runs the operation its tree names first.
+* `SpineAll.head`, `.tail`, `.of_mem`: the node itself, and the rest of its spine.
+* `notTLoad`, `notTStore`: operation filters for `SFunc.opsOk`.
 * `SpineAll.next`, `.dest`, `.branch`, `.branchTo`, `.jump`, `.callNext`, `.halt`, `.ret`: one
   node of a prefix run, its obligation `Φ` given, the walk going on at its continuation.
 * `SFunc.opsOk`, `entriesOpsOk`: a decided check that every operation of a region (a tree and the
@@ -51,7 +53,36 @@ theorem SpineAll.of_mem {F : Frame.Run.Node} (h : SpineAll Φ F) (hx : nd ∈ Fr
     SpineAll Φ nd :=
   fun _ hy => h _ (spine_mem_spine_trans hx hy)
 
+theorem SpineAll.head (h : SpineAll Φ nd) : Φ nd := h nd (spine_self_mem nd)
+
+theorem SpineAll.tail {nx : Frame.Run.Node} (h : SpineAll Φ nd) (next : nd.parentNext = some nx) :
+    SpineAll Φ nx := by
+  intro x hx
+  apply h x
+  rw [spine_of_parentNext_some next]
+  exact List.mem_cons_of_mem _ hx
+
 end
+
+/-- Admits every operation but `TLOAD`. -/
+def notTLoad : Option Op → Bool
+  | some (.next (.plain .tload)) => false
+  | _ => true
+
+/-- Admits every operation but `TSTORE`. -/
+def notTStore : Option Op → Bool
+  | some (.next (.plain .tstore)) => false
+  | _ => true
+
+theorem ne_tload_of_notTLoad {o : Option Op} (h : notTLoad o = true) :
+    o ≠ some (.next (.plain .tload)) := by
+  rintro rfl
+  cases h
+
+theorem ne_tstore_of_notTStore {o : Option Op} (h : notTStore o = true) :
+    o ≠ some (.next (.plain .tstore)) := by
+  rintro rfl
+  cases h
 
 /-- A node of a prefix run runs the operation its tree names first. -/
 theorem SFunc.RunPrefix.headOp_eq {c : Cert} {nd : Frame.Run.Node} {f : SFunc}
