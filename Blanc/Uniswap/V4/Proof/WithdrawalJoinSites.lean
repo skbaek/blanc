@@ -124,7 +124,7 @@ theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r : Add
     omega
   exact Lp.etherToken_finishRemovalKept packet native token paid notStatic depth siteGas apart
     nativeMember tokenMember pending ours admitted tokenOutside nativePays tokenPays rules posted req flag
-    receipt quietCalls upperFits lowerFits upperOK lowerOK reserve width tracked
+    receipt quietCalls upperFits lowerFits upperOK lowerOK (lanesMeet_zero _) reserve width tracked
     (by rw [childWorld]; exact layout) (by rw [childWorld]; exact covered)
     (by rw [childWorld]; exact zero) (by rw [childWorld]; exact code) (by rw [childWorld]; exact fits)
     stage0 stage1 sites keeps

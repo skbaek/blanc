@@ -90,20 +90,20 @@ added to what they say of the world the call returns in, when the removal's word
 any word whose two halves are the two credits posted there (as the word the call returns is) reads,
 half by half, as what the token is owed. -/
 theorem Lp.NegativeModifyCore.exact
-    {W : World} {a : Address} {t : U256} {x : Nat} {recipient : Address}
+    {W : World} {a : Address} {t : U256} {x min0 min1 : Nat} {recipient : Address}
     {site : Frame.Running} {access : Nat}
     {tail : Frame → World → U256 → Nat → Prop}
     (hx : 0 < x) (apart : Lp.WordsApart W t)
     (sitePacket : site.context.calldata =
-      Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
     let child := modifyChild site.context (Lp.callbackWorld W a) site.state
-      (Lp.vals W a t x) site.state.machine.gasLeft access
+      (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
     child.message.context.caller = Posm.addr →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.NegativeModifyCore W a t x 0 0 site access tail →
-    Lp.NegativeModifyCore W a t x 0 0 site access fun child' after low finalCharge =>
+    Lp.NegativeModifyCore W a t x min0 min1 site access tail →
+    Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
       (Lp.RemovedExactly W t x after ∧
         ∀ word : U256,
           tget after child'.message.context
@@ -310,11 +310,11 @@ theorem Lp.NegativeModifyCore.exact
   have callbackWord0 : currency0 = (Lp.poolKey W t).currency0.toU256 := by
     change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x224) 32 0) = _
     rw [sitePacket]
-    exact Lp.callback_word t x _ _ recipient 0x224 17 _ (by decide +kernel) rfl
+    exact Lp.callback_wordWith t x min0 min1 _ _ recipient 0x224 17 _ (by decide +kernel) rfl
   have callbackWord1 : currency1 = (Lp.poolKey W t).currency1.toU256 := by
     change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x244) 32 0) = _
     rw [sitePacket]
-    exact Lp.callback_word t x _ _ recipient 0x244 18 _ (by decide +kernel) rfl
+    exact Lp.callback_wordWith t x min0 min1 _ _ recipient 0x244 18 _ (by decide +kernel) rfl
   have cur0 : cw C 0x4 = (Lp.poolKey W t).currency0.toU256 := R.currency0
   have cur1 : cw C 0x24 = (Lp.poolKey W t).currency1.toU256 := R.currency1
   have event0 : events.wordAt 0xa0 = (Lp.poolKey W t).currency0.toU256 :=

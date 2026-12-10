@@ -87,7 +87,8 @@ theorem Lp.etherToken_finishZeroRemovalKept {root : CallMade} {site : Frame.Runn
   obtain ⟨upperFits, lowerFits, upperOK, lowerOK⟩ := zeroModifyReply_checks same
   exact Lp.etherToken_finishRemovalKept packet native token paid notStatic depth siteGas
     apart nativeMember tokenMember pending ours admitted tokenOutside nativePays tokenPays rules posted req flag receipt
-    quiet upperFits lowerFits upperOK lowerOK ((Nat.add_le_add_left bounded _).trans reserve) width tracked layout
+    quiet upperFits lowerFits upperOK lowerOK (PositionManager.GasCallback.lanesMeet_zero _)
+    ((Nat.add_le_add_left bounded _).trans reserve) width tracked layout
     covered zero code fits stage0 stage1 sites keeps
 
 /-- `Lp.etherToken_finishZeroRemovalKept` with no carry. -/
