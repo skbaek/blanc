@@ -34,6 +34,20 @@ theorem CallView.CallsAre.append {L1 L2 : List CallView.Item}
       | step => exact h1.elim
       | call made inside after => exact ⟨h1.1, ih h1.2⟩
 
+/-- What a call whose callee ran, then the rest, tried at its own level: the call, then the
+rest's calls. -/
+theorem CallView.calls_tried_callRan {r : Frame.Running} {child : Frame} {pending : Pending}
+    {pc : Nat} {cr : Frame.Running} {raw : Except Fault Frame.Exit} {state : Frame.State}
+    {e : Frame.Run.End}
+    (spawn : step r = .ok (.spawn child pending pc)) (entered : enter child = .run cr)
+    (c : Frame.Run cr (.exit raw))
+    (restart : resumeCaller r.context.block.rules child pending (raw >>= settle child) = .ok state)
+    (rest : Frame.Run ⟨pc, r.context, state⟩ e) :
+    CallView.calls (CallView.tried (.callRan spawn entered c restart rest)) =
+      .call ⟨some r.context, child.message, true, cr.state.world, raw >>= settle child⟩
+        (CallView.tried c) state.world :: CallView.calls (CallView.tried rest) := by
+  simp only [CallView.tried, CallView.calls]
+
 end Blanc.Chain
 
 namespace Blanc.Lift

@@ -1,3 +1,4 @@
+import Blanc.Lift.CallKeepReach
 import Blanc.Lift.UniswapV4.PositionManager.GasCallbackNotify
 import Blanc.Lift.UniswapV4.PoolManager.GasUnlock
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityFinish
@@ -1644,9 +1645,17 @@ theorem takePair_firstDeltaCall {ctx : CallContext} {s : Frame.State} {W : World
   exact ⟨rfl, rfl, charge, bounded, spawn⟩
 
 
-/-- Run the deployed PoolManager lookup from its prepared STATICCALL and
-resume the PositionManager with the transient storage word. -/
-private theorem currencyDelta_execute {ctx : CallContext} {state : Frame.State} {W : World}
+/-- **The position manager's `exttload` query of the manager for `currency`'s delta**: a call
+made in `ctx`, whose code ran, to the manager, on `exttload`'s call data for the delta's
+transient key. -/
+def ExttloadQuery (ctx : CallContext) (currency : U256) (made : Blanc.Chain.CallView.Call)
+    (_inside : List Blanc.Chain.CallView.Item) : Prop :=
+  made.caller = some ctx ∧ made.ranCode = true ∧
+  made.message.context.recipient = managerWord.toAddress ∧
+  made.message.context.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ (currencyDeltaKey ctx currency).toBytes
+
+/-- The lookup call, keeping the one call it makes. -/
+theorem currencyDelta_executeKeeps {ctx : CallContext} {state : Frame.State} {W : World}
     {currency : U256} {tail : List U256} {callMemory : Memory} {G c p : Nat}
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (ready : Sh W state ((G - c).toU256 :: managerWord :: p.toU256 :: 0x24 ::
@@ -1659,7 +1668,7 @@ private theorem currencyDelta_execute {ctx : CallContext} {state : Frame.State} 
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (depth : ctx.depthLeft ≠ 0) :
     let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency)
-    ReachAny ⟨0x4e96, ctx, state⟩ fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
+    ReachKeeps ⟨0x4e96, ctx, state⟩ (Blanc.Chain.CallView.CallsAre · [ExttloadQuery ctx currency]) fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
       managerWord.toAddress ∈ r.state.accessedAddresses ∧
       ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
         finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
@@ -1765,8 +1774,66 @@ private theorem currencyDelta_execute {ctx : CallContext} {state : Frame.State} 
     (size_mstore copySize (by decide) 0x40 (p + 32).toU256).trans (by decide)
   have finalFree := wordAt_mstore (child.checkpoint.memory.write p output) 0x40 (p + 32).toU256
   have validRead := decoded.top_eq (U256.toU256_toBytes delta)
-  exact ⟨done, ⟨.callRan spawning entered childRun restart continuation.1⟩, atGuard, sameContext,
+  refine ⟨done, .callRan spawning entered childRun restart continuation.1, ?_, atGuard, sameContext,
     continuation.1.warm resumedWarm, charge, _, bounded, finalSize, finalFree, validRead.regas (by omega) newCost⟩
+  have calls := Blanc.Chain.CallView.calls_tried_callRan spawning entered childRun restart
+    continuation.1
+  rw [Blanc.Chain.CallView.calls_tried_callFree continuation.1 continuation.2] at calls
+  show Blanc.Chain.CallView.CallsAre _ _
+  rw [calls]
+  exact ⟨⟨rfl, rfl, rfl, rfl⟩, trivial⟩
+
+/-- Run the deployed PoolManager lookup from its prepared STATICCALL and
+resume the PositionManager with the transient storage word. -/
+private theorem currencyDelta_execute {ctx : CallContext} {state : Frame.State} {W : World}
+    {currency : U256} {tail : List U256} {callMemory : Memory} {G c p : Nat}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (ready : Sh W state ((G - c).toU256 :: managerWord :: p.toU256 :: 0x24 ::
+      p.toU256 :: 0x20 :: p.toU256 :: 0x4e08 :: tail) callMemory G c)
+    (callSize : callMemory.size = 992) (callFree : callMemory.wordAt 0x40 = p.toU256)
+    (payload : Array.sliceD callMemory.data p 36 0 =
+      [0xf1, 0x35, 0xba, 0xaa] ++ (currencyDeltaKey ctx currency).toBytes)
+    (pointer : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340)
+    (gas : c + 3799 ≤ G) (width : G < 2 ^ 256) (tailRoom : tail.length + 10 < 1024)
+    (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
+    (depth : ctx.depthLeft ≠ 0) :
+    let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency)
+    ReachAny ⟨0x4e96, ctx, state⟩ fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
+      managerWord.toAddress ∈ r.state.accessedAddresses ∧
+      ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
+        finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
+        Sh W r.state (delta :: tail) finalMemory G (c + 1104 + charge) :=
+  (currencyDelta_executeKeeps hc fork ready callSize callFree payload pointer gas width tailRoom
+    installed depth).any
+
+/-- `takePair_firstDeltaRoundTrip`, keeping its one call: the `exttload` query. -/
+theorem takePair_firstDeltaRoundTripKeeps {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency0 currency1 selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W s (currency0 :: currency1 :: selected :: 0x2b5 :: S) m G c)
+    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
+    (pointer : p = 0x280 ∨ p = 0x320) (gas : c + 4000 ≤ G)
+    (width : G < 2 ^ 256) (room : S.length + 20 < 1024)
+    (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
+    (depth : ctx.depthLeft ≠ 0) :
+    let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency0)
+    ReachKeeps ⟨0x412c, ctx, s⟩ (Blanc.Chain.CallView.CallsAre · [ExttloadQuery ctx currency0]) fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
+      managerWord.toAddress ∈ r.state.accessedAddresses ∧
+      ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
+        finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
+        Sh W r.state (delta :: currency0 :: 0x39bb :: selected :: currency0 ::
+          0x413e :: selected :: currency1 :: 0x2b5 :: 0x2b5 :: S)
+          finalMemory G (c + 1305 + charge) := by
+  have pointers : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340 := by
+    rcases pointer with rfl | rfl <;> decide
+  refine (takePair_firstDeltaOperands hc fork h size free pointer (by omega) room).keeps.transAre ?_
+  rintro ⟨pc, context, state⟩ ⟨atCall, sameContext, callMemory, callSize, callFree, payload, ready⟩
+  change pc = 0x4e96 at atCall
+  change context = ctx at sameContext
+  subst pc
+  subst context
+  exact currencyDelta_executeKeeps hc fork ready callSize callFree payload pointers
+    (by omega) width (by simp only [List.length_cons]; omega) installed depth
 
 /-- The first lookup actually runs the deployed PoolManager code and
 resumes the PositionManager's signed guard with the stored delta. -/
@@ -1786,16 +1853,35 @@ theorem takePair_firstDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W : 
         finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
         Sh W r.state (delta :: currency0 :: 0x39bb :: selected :: currency0 ::
           0x413e :: selected :: currency1 :: 0x2b5 :: 0x2b5 :: S)
-          finalMemory G (c + 1305 + charge) := by
+          finalMemory G (c + 1305 + charge) :=
+  (takePair_firstDeltaRoundTripKeeps hc fork h size free pointer gas width room installed depth).any
+
+/-- `takePair_secondDeltaRoundTrip`, keeping its one call: the `exttload` query. -/
+theorem takePair_secondDeltaRoundTripKeeps {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W s (selected :: currency :: 0x2b5 :: 0x2b5 :: S) m G c)
+    (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
+    (pointer : p = 0x2a0 ∨ p = 0x340) (gas : c + 3985 ≤ G)
+    (width : G < 2 ^ 256) (room : S.length + 20 < 1024)
+    (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
+    (depth : ctx.depthLeft ≠ 0) :
+    let delta := (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency)
+    ReachKeeps ⟨0x413e, ctx, s⟩ (Blanc.Chain.CallView.CallsAre · [ExttloadQuery ctx currency]) fun r => r.pc = 0x4e08 ∧ r.context = ctx ∧
+      managerWord.toAddress ∈ r.state.accessedAddresses ∧
+      ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
+        finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
+        Sh W r.state (delta :: currency :: 0x39bb :: selected :: currency :: 0x2b5 :: 0x2b5 :: S)
+          finalMemory G (c + 1290 + charge) := by
   have pointers : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340 := by
     rcases pointer with rfl | rfl <;> decide
-  refine (takePair_firstDeltaOperands hc fork h size free pointer (by omega) room).transAny ?_
+  refine (takePair_secondDeltaOperands hc fork h size free pointer (by omega) room).keeps.transAre ?_
   rintro ⟨pc, context, state⟩ ⟨atCall, sameContext, callMemory, callSize, callFree, payload, ready⟩
   change pc = 0x4e96 at atCall
   change context = ctx at sameContext
   subst pc
   subst context
-  exact currencyDelta_execute hc fork ready callSize callFree payload pointers
+  exact currencyDelta_executeKeeps hc fork ready callSize callFree payload pointers
     (by omega) width (by simp only [List.length_cons]; omega) installed depth
 
 /-- Execute the lookup for the second currency from the continuation after
@@ -1815,17 +1901,8 @@ theorem takePair_secondDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W :
       ∃ charge finalMemory, charge ≤ 2600 ∧ finalMemory.size = 992 ∧
         finalMemory.wordAt 0x40 = (p + 32).toU256 ∧
         Sh W r.state (delta :: currency :: 0x39bb :: selected :: currency :: 0x2b5 :: 0x2b5 :: S)
-          finalMemory G (c + 1290 + charge) := by
-  have pointers : p = 0x280 ∨ p = 0x320 ∨ p = 0x2a0 ∨ p = 0x340 := by
-    rcases pointer with rfl | rfl <;> decide
-  refine (takePair_secondDeltaOperands hc fork h size free pointer (by omega) room).transAny ?_
-  rintro ⟨pc, context, state⟩ ⟨atCall, sameContext, callMemory, callSize, callFree, payload, ready⟩
-  change pc = 0x4e96 at atCall
-  change context = ctx at sameContext
-  subst pc
-  subst context
-  exact currencyDelta_execute hc fork ready callSize callFree payload pointers
-    (by omega) width (by simp only [List.length_cons]; omega) installed depth
+          finalMemory G (c + 1290 + charge) :=
+  (takePair_secondDeltaRoundTripKeeps hc fork h size free pointer gas width room installed depth).any
 
 /-- The nonnegative delta branch passes the queried amount to the common
 take helper without modifying the caller's memory or world. -/
