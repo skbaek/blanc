@@ -119,10 +119,11 @@ theorem IntegrityInv.of_agree {hist : History} {read : World} {t : U256} {w w' :
   have has : Lp.hasSubscriber w' t = Lp.hasSubscriber w t := by
     unfold Lp.hasSubscriber
     rw [info]
-  obtain ⟨⟨sOwner, sPosition, sLiquidity, sLast, sHas, sSub⟩, ⟨record, filed⟩, closed⟩ := inv.1
+  obtain ⟨⟨sOwner, sPosition, sLiquidity, sLast, sHas, sSub, sInfo⟩, ⟨record, filed⟩, closed⟩ := inv.1
   have filed' : FiledKept read t w' := fun j lt => (agree.filed j lt).trans (filed j lt)
   refine ⟨⟨⟨owner.trans sOwner, position.trans sPosition, liquidity.trans sLiquidity,
-    fun side => ?_, has.trans sHas, subscriber.trans sSub⟩, ⟨by rw [info]; exact record, filed'⟩, ?_⟩, filed'⟩
+    fun side => ?_, has.trans sHas, subscriber.trans sSub,
+      (congrArg (· / 2 ^ 8) info).trans sInfo⟩, ⟨by rw [info]; exact record, filed'⟩, ?_⟩, filed'⟩
   · rw [position, last]
     exact sLast side
   · intro account apart mayAct

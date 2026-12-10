@@ -113,7 +113,7 @@ private theorem slotsApart_of_subset {plain : Nat} {l l' : List Bytes} (sub : âˆ
 /-- **The books at the world a withdrawal's transaction call starts in, from the headline's
 parts.** For a withdrawal sent as a block's next transaction, its call starting in world
 `W := execution.running.state.world`: from the history's forks, the manager fresh at `freshAt`,
-the block's admission and run of the transaction (`AdmittedNext`, `IsRun`), the pool's currencies
+the block's admission and run of the transaction (`AdmittedNext`, `IsRunAs`), the pool's currencies
 (ether and the token of `books.forCurrency1`) behaving (`CurrenciesBehave`), the hash premise as
 read (`SlotsApartAsRead`), the position held as read at `readAt` (`HeldAtBlockEnd`), and two
 premises the headline does not state (see below), over the seeds `Lp.landingSeeds â€¦ W t`:
@@ -138,7 +138,7 @@ theorem Lp.joinBooks_of_landing {hist : History} {freshAt readAt : Nat}
     {execution : TopLevel.Execution} {books : RuleBooks} {held : Holding} {ask : Ask}
     {depth : Nat} {plain : Prop}
     (forks : UnderManagerForks hist) (fresh : FreshAtBlockEnd hist freshAt)
-    (admits : AdmittedNext landing tx admitted) (ran : IsRun landing tx admitted execution)
+    (admits : AdmittedNext landing tx admitted) (ran : IsRunAs landing tx admitted execution)
     (heldAt : HeldAtBlockEnd hist readAt held)
     (native : held.pool.currency0 = 0)
     (token : held.pool.currency1 = books.forCurrency1.token.addr)

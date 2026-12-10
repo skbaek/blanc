@@ -129,10 +129,10 @@ theorem SameBooks.approvedOrOwner {w w' : World} (same : SameBooks w w') (a : Ad
 
 theorem SameBooks.samePosition {w w' : World} (same : SameBooks w w') {t : U256} {read : World}
     (before : SamePosition t read w) : SamePosition t read w' := by
-  obtain ⟨owner, position, liquidity, last, has, sub⟩ := before
+  obtain ⟨owner, position, liquidity, last, has, sub, info⟩ := before
   refine ⟨(same.owner t).trans owner, (same.position t).trans position,
     (same.liquidity t).trans liquidity, fun side => ?_, (same.hasSubscriber t).trans has,
-    (same.subscriber t).trans sub⟩
+    (same.subscriber t).trans sub, (congrArg (· / 2 ^ 8) (same.info t)).trans info⟩
   rw [same.position, same.positionLast]
   exact last side
 
