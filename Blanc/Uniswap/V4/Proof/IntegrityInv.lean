@@ -23,6 +23,11 @@ word kept apart, and unable to act on the position at the reading. Where the inv
 position manager's own check fails for a stranger (`IntegrityInv.not_passes`); this is how the Posm
 per-step rule (U3) refutes the sender's and the locker's checks.
 
+**Over `run`.** The general forms take the hash premise's `run` (what was hashed beyond the
+history): `KeptAtIn`, `IntegrityInvIn` and `StrangerIn`; `KeptAt`, `IntegrityInv` and `Stranger` are
+their `[]` instances, and `KeptAt.toKeptAtIn` weakens `KeptAt` to any `run` (the landing's start in
+the span carry).
+
 **Not here: "a key filed under id bits `p` hashes to `p`."** The I0 revision asks the carry to keep
 this invariant so that `RecordOfHashedKey` keeps `RecordKept`'s id bits across a jumped call. It
 cannot be kept from the interface's clauses: `PosmFrameStores.filed` says only that a filed word is
@@ -41,24 +46,82 @@ at the reading. -/
 def FiledKept (read : World) (t : U256) (w : World) : Prop :=
   ∀ j < 3, sload Posm.addr w (filedSlot read t j) = sload Posm.addr read (filedSlot read t j)
 
-/-- **The carry's invariant**: `KeptAt` and `FiledKept`. -/
-def IntegrityInv (hist : History) (read : World) (t : U256) (w : World) : Prop :=
-  KeptAt hist read t w ∧ FiledKept read t w
+/-- **`KeptAt` with the hash premise over `run`**: as `KeptAt`, but the accounts whose operator
+word is kept apart are those apart from what the position manager hashed in the history *and in
+`run`* (`PosmSlotsApart hist read t account run`). `KeptAt` is its `[]` instance
+(`keptAt_iff_keptAtIn_nil`, by `Iff.rfl`). The span's carry takes it with `run` the block so far
+and what the transaction tried: a frame there hashes preimages that are in no history block. -/
+def KeptAtIn (hist : History) (run : List Item) (read : World) (t : U256) (w : World) : Prop :=
+  SamePosition t read w ∧ RecordKept read t w ∧
+    ∀ account, PosmSlotsApart hist read t account run →
+      Lp.ApprovedOrOwner w account t → Lp.ApprovedOrOwner read account t
+
+/-- `KeptAt` is `KeptAtIn` with nothing hashed beyond the history. -/
+theorem keptAt_iff_keptAtIn_nil (hist : History) (read : World) (t : U256) (w : World) :
+    KeptAt hist read t w ↔ KeptAtIn hist [] read t w :=
+  Iff.rfl
+
+/-- The position manager's hash premise over `run` gives it with nothing hashed beyond the
+history. -/
+theorem PosmSlotsApart.nil {hist : History} {w : World} {t : U256} {a : Address} {run : List Item}
+    (apart : PosmSlotsApart hist w t a run) : PosmSlotsApart hist w t a [] :=
+  AccountSlotsApart.nil apart
+
+/-- **The weakening at the landing's start**: `KeptAt` (the hash premise over the history alone)
+gives `KeptAtIn` over any `run`, since an account apart over `run` is apart over `[]`
+(`PosmSlotsApart.nil`). -/
+theorem KeptAt.toKeptAtIn {hist : History} {read : World} {t : U256} {w : World}
+    (kept : KeptAt hist read t w) (run : List Item) : KeptAtIn hist run read t w :=
+  ⟨kept.1, kept.2.1, fun account apart mayAct => kept.2.2 account (PosmSlotsApart.nil apart) mayAct⟩
+
+/-- **The carry's invariant, over `run`**: `KeptAtIn` and `FiledKept`. -/
+def IntegrityInvIn (hist : History) (run : List Item) (read : World) (t : U256) (w : World) :
+    Prop :=
+  KeptAtIn hist run read t w ∧ FiledKept read t w
+
+/-- **The carry's invariant**: `KeptAt` and `FiledKept` (`IntegrityInvIn` over `[]`). -/
+abbrev IntegrityInv (hist : History) (read : World) (t : U256) (w : World) : Prop :=
+  IntegrityInvIn hist [] read t w
+
+/-- The reading keeps the position, over any `run`. -/
+theorem keptAtIn_read (hist : History) (run : List Item) (read : World) (t : U256) :
+    KeptAtIn hist run read t read :=
+  (keptAt_read hist read t).toKeptAtIn run
+
+/-- The reading satisfies the invariant, over any `run`. -/
+theorem integrityInvIn_read (hist : History) (run : List Item) (read : World) (t : U256) :
+    IntegrityInvIn hist run read t read :=
+  ⟨keptAtIn_read hist run read t, fun _ _ => rfl⟩
 
 /-- The reading satisfies the invariant. -/
 theorem integrityInv_read (hist : History) (read : World) (t : U256) :
     IntegrityInv hist read t read :=
-  ⟨keptAt_read hist read t, fun _ _ => rfl⟩
+  integrityInvIn_read hist [] read t
+
+/-- `KeptAtIn` gives `FiledKept`: it is `RecordKept`'s second part. -/
+theorem KeptAtIn.filedKept {hist : History} {run : List Item} {read : World} {t : U256} {w : World}
+    (kept : KeptAtIn hist run read t w) : FiledKept read t w :=
+  kept.2.1.2
 
 /-- `KeptAt` gives `FiledKept`: it is `RecordKept`'s second part. -/
 theorem KeptAt.filedKept {hist : History} {read : World} {t : U256} {w : World}
     (kept : KeptAt hist read t w) : FiledKept read t w :=
   kept.2.1.2
 
+/-- The invariant over `run` is `KeptAtIn`. -/
+theorem integrityInvIn_iff_keptAtIn (hist : History) (run : List Item) (read : World) (t : U256)
+    (w : World) : IntegrityInvIn hist run read t w ↔ KeptAtIn hist run read t w :=
+  ⟨And.left, fun kept => ⟨kept, kept.filedKept⟩⟩
+
 /-- The invariant is `KeptAt`. -/
 theorem integrityInv_iff_keptAt (hist : History) (read : World) (t : U256) (w : World) :
     IntegrityInv hist read t w ↔ KeptAt hist read t w :=
-  ⟨And.left, fun kept => ⟨kept, kept.filedKept⟩⟩
+  integrityInvIn_iff_keptAtIn hist [] read t w
+
+/-- **The invariant over `[]` gives it over any `run`** (`KeptAt.toKeptAtIn`). -/
+theorem IntegrityInv.toIn {hist : History} {read : World} {t : U256} {w : World}
+    (inv : IntegrityInv hist read t w) (run : List Item) : IntegrityInvIn hist run read t w :=
+  ⟨KeptAt.toKeptAtIn inv.1 run, inv.2⟩
 
 /-! ## It reads only the two contracts' storage -/
 
@@ -136,9 +199,10 @@ theorem SameBooks.samePosition {w w' : World} (same : SameBooks w w') {t : U256}
   rw [same.position, same.positionLast]
   exact last side
 
-/-- **`keptAt_of_storage_eq`**: `KeptAt` reads only the two contracts' storage. -/
-theorem keptAt_of_storage_eq {hist : History} {read : World} {t : U256} {w w' : World}
-    (same : SameBooks w w') (kept : KeptAt hist read t w) : KeptAt hist read t w' := by
+/-- **`keptAtIn_of_storage_eq`**: `KeptAtIn` reads only the two contracts' storage. -/
+theorem keptAtIn_of_storage_eq {hist : History} {run : List Item} {read : World} {t : U256}
+    {w w' : World} (same : SameBooks w w') (kept : KeptAtIn hist run read t w) :
+    KeptAtIn hist run read t w' := by
   obtain ⟨position, ⟨record, filed⟩, closed⟩ := kept
   have record' : Posm.info w' t / 2 ^ 8 = Posm.info read t / 2 ^ 8 := by
     rw [same.info]
@@ -148,50 +212,75 @@ theorem keptAt_of_storage_eq {hist : History} {read : World} {t : U256} {w w' : 
   rw [same.1]
   exact filed j lt
 
+/-- **`keptAt_of_storage_eq`**: `KeptAt` reads only the two contracts' storage. -/
+theorem keptAt_of_storage_eq {hist : History} {read : World} {t : U256} {w w' : World}
+    (same : SameBooks w w') (kept : KeptAt hist read t w) : KeptAt hist read t w' :=
+  keptAtIn_of_storage_eq (run := []) same kept
+
+/-- The invariant over `run` reads only the two contracts' storage. -/
+theorem IntegrityInvIn.of_sameBooks {hist : History} {run : List Item} {read : World} {t : U256}
+    {w w' : World} (same : SameBooks w w') (inv : IntegrityInvIn hist run read t w) :
+    IntegrityInvIn hist run read t w' :=
+  ⟨keptAtIn_of_storage_eq same inv.1, fun j lt => (same.1 _).trans (inv.2 j lt)⟩
+
 /-- The invariant reads only the two contracts' storage. -/
 theorem IntegrityInv.of_sameBooks {hist : History} {read : World} {t : U256} {w w' : World}
     (same : SameBooks w w') (inv : IntegrityInv hist read t w) : IntegrityInv hist read t w' :=
-  ⟨keptAt_of_storage_eq same inv.1, fun j lt => (same.1 _).trans (inv.2 j lt)⟩
+  IntegrityInvIn.of_sameBooks same inv
+
+/-- **The invariant over `run` reads only words**, so the carry's `rollback` rule holds of it
+(`RanAt.rollback_of_words`). -/
+theorem integrityInvIn_readsWords (hist : History) (run : List Item) (read : World) (t : U256) :
+    ReadsWords (IntegrityInvIn hist run read t) :=
+  fun _ _ _ accounts inv => inv.of_sameBooks (.of_storage (accounts _) (accounts _))
 
 /-- **The invariant reads only words**, so the carry's `rollback` rule holds of it
 (`RanAt.rollback_of_words`). -/
 theorem integrityInv_readsWords (hist : History) (read : World) (t : U256) :
     ReadsWords (IntegrityInv hist read t) :=
-  fun _ _ _ accounts inv => inv.of_sameBooks (.of_storage (accounts _) (accounts _))
+  integrityInvIn_readsWords hist [] read t
 
 /-! ## What the invariant refutes -/
 
-/-- **A stranger to position `t` at the reading**: not the zero address, its operator word kept
-apart (`PosmSlotsApart`, nothing hashed beyond the history), and unable to act on `t` at the
-reading. The sender of an examined frame of the position manager is one (`NoCallFromZero`,
-`CallersSlotsApartIn` and the frame not being jumped); so is the holder of the lock it runs under. -/
-def Stranger (hist : History) (read : World) (t : U256) (x : Address) : Prop :=
-  x ≠ 0 ∧ PosmSlotsApart hist read t x [] ∧ ¬ Lp.ApprovedOrOwner read x t
+/-- **A stranger to position `t` at the reading, over `run`**: not the zero address, its operator
+word kept apart (`PosmSlotsApart` over `run`: nothing hashed beyond the history and `run`), and
+unable to act on `t` at the reading. The sender of an examined frame of the position manager is one
+(`NoCallFromZero`, `CallersSlotsApartIn` and the frame not being jumped); so is the holder of the
+lock it runs under. -/
+def StrangerIn (hist : History) (run : List Item) (read : World) (t : U256) (x : Address) : Prop :=
+  x ≠ 0 ∧ PosmSlotsApart hist read t x run ∧ ¬ Lp.ApprovedOrOwner read x t
+
+/-- **A stranger to position `t` at the reading**: `StrangerIn` with nothing hashed beyond the
+history. -/
+abbrev Stranger (hist : History) (read : World) (t : U256) (x : Address) : Prop :=
+  StrangerIn hist [] read t x
+
+section
+variable {hist : History} {run : List Item} {read : World} {t : U256} {w : World}
 
 /-- Where the invariant holds, the owner is the reading's. -/
-theorem IntegrityInv.owner_eq {hist : History} {read : World} {t : U256} {w : World}
-    (inv : IntegrityInv hist read t w) : Lp.owner w t = Lp.owner read t :=
+theorem IntegrityInvIn.owner_eq (inv : IntegrityInvIn hist run read t w) :
+    Lp.owner w t = Lp.owner read t :=
   inv.1.1.1
 
 /-- Where the invariant holds, a position that existed at the reading has an owner: the minting
 check (`Unminted`) fails. -/
-theorem IntegrityInv.not_unminted {hist : History} {read : World} {t : U256} {w : World}
-    (inv : IntegrityInv hist read t w) (exists_ : Lp.owner read t ≠ 0) : ¬ Unminted t w := by
+theorem IntegrityInvIn.not_unminted (inv : IntegrityInvIn hist run read t w)
+    (exists_ : Lp.owner read t ≠ 0) : ¬ Unminted t w := by
   unfold Unminted
   rw [inv.owner_eq]
   exact exists_
 
 /-- Where the invariant holds, a stranger cannot act on the position. -/
-theorem IntegrityInv.stranger_cannot {hist : History} {read : World} {t : U256} {w : World}
-    (inv : IntegrityInv hist read t w) {x : Address} (stranger : Stranger hist read t x) :
-    ¬ Lp.ApprovedOrOwner w x t :=
+theorem IntegrityInvIn.stranger_cannot (inv : IntegrityInvIn hist run read t w) {x : Address}
+    (stranger : StrangerIn hist run read t x) : ¬ Lp.ApprovedOrOwner w x t :=
   fun mayAct => stranger.2.2 (inv.1.2.2 x stranger.2.1 mayAct)
 
 /-- **Where the invariant holds, the position manager's own check fails for a stranger**, for a
 position that existed at the reading. -/
-theorem IntegrityInv.not_passes {hist : History} {read : World} {t : U256} {w : World}
-    (inv : IntegrityInv hist read t w) (exists_ : Lp.owner read t ≠ 0) {x : Address}
-    (stranger : Stranger hist read t x) : ¬ Passes w x t := by
+theorem IntegrityInvIn.not_passes (inv : IntegrityInvIn hist run read t w)
+    (exists_ : Lp.owner read t ≠ 0) {x : Address} (stranger : StrangerIn hist run read t x) :
+    ¬ Passes w x t := by
   intro passes
   apply inv.stranger_cannot stranger
   refine (approvedOrOwner_iff_passes w x t).mpr ⟨?_, stranger.1, passes⟩
@@ -200,15 +289,51 @@ theorem IntegrityInv.not_passes {hist : History} {read : World} {t : U256} {w : 
 
 /-- Where the invariant holds and the key was filed at the reading, the filed tick spacing does not
 read zero: the check before a filing (`Unfiled`) fails. -/
-theorem IntegrityInv.not_unfiled {hist : History} {read : World} {t : U256} {w : World}
-    (inv : IntegrityInv hist read t w) (filed : KeyFiled read t) : ¬ Unfiled read t w := by
+theorem IntegrityInvIn.not_unfiled (inv : IntegrityInvIn hist run read t w)
+    (filed : KeyFiled read t) : ¬ Unfiled read t w := by
   unfold Unfiled spacingBits
   rw [inv.2 1 (by decide)]
   exact filed
 
-/-- The owner at the reading is no stranger: it may act. -/
-theorem owner_not_stranger {hist : History} {read : World} {t : U256}
-    (exists_ : Lp.owner read t ≠ 0) : ¬ Stranger hist read t (Lp.owner read t) :=
+/-- The owner at the reading is no stranger, over any `run`: it may act. -/
+theorem owner_not_strangerIn (exists_ : Lp.owner read t ≠ 0) :
+    ¬ StrangerIn hist run read t (Lp.owner read t) :=
   fun stranger => stranger.2.2 ⟨exists_, exists_, .inl rfl⟩
+
+/-- Where the invariant holds, the owner is the reading's. -/
+theorem IntegrityInv.owner_eq (inv : IntegrityInv hist read t w) :
+    Lp.owner w t = Lp.owner read t :=
+  IntegrityInvIn.owner_eq inv
+
+/-- Where the invariant holds, a position that existed at the reading has an owner: the minting
+check (`Unminted`) fails. -/
+theorem IntegrityInv.not_unminted (inv : IntegrityInv hist read t w)
+    (exists_ : Lp.owner read t ≠ 0) : ¬ Unminted t w :=
+  IntegrityInvIn.not_unminted inv exists_
+
+/-- Where the invariant holds, a stranger cannot act on the position. -/
+theorem IntegrityInv.stranger_cannot (inv : IntegrityInv hist read t w) {x : Address}
+    (stranger : Stranger hist read t x) : ¬ Lp.ApprovedOrOwner w x t :=
+  IntegrityInvIn.stranger_cannot inv stranger
+
+/-- **Where the invariant holds, the position manager's own check fails for a stranger**, for a
+position that existed at the reading. -/
+theorem IntegrityInv.not_passes (inv : IntegrityInv hist read t w)
+    (exists_ : Lp.owner read t ≠ 0) {x : Address} (stranger : Stranger hist read t x) :
+    ¬ Passes w x t :=
+  IntegrityInvIn.not_passes inv exists_ stranger
+
+/-- Where the invariant holds and the key was filed at the reading, the filed tick spacing does not
+read zero: the check before a filing (`Unfiled`) fails. -/
+theorem IntegrityInv.not_unfiled (inv : IntegrityInv hist read t w)
+    (filed : KeyFiled read t) : ¬ Unfiled read t w :=
+  IntegrityInvIn.not_unfiled inv filed
+
+/-- The owner at the reading is no stranger: it may act. -/
+theorem owner_not_stranger (exists_ : Lp.owner read t ≠ 0) :
+    ¬ Stranger hist read t (Lp.owner read t) :=
+  owner_not_strangerIn exists_
+
+end
 
 end Blanc.V4.Proof

@@ -53,3 +53,37 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.owner_not_stranger
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.keptAt_iff_keptAtIn_nil
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.PosmSlotsApart.nil
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.KeptAt.toKeptAtIn
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.keptAtIn_read
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.integrityInvIn_read
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.KeptAtIn.filedKept
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.integrityInvIn_iff_keptAtIn
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.IntegrityInv.toIn
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.keptAtIn_of_storage_eq
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.IntegrityInvIn.of_sameBooks
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.integrityInvIn_readsWords
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.IntegrityInvIn.owner_eq
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.IntegrityInvIn.not_unminted
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.IntegrityInvIn.stranger_cannot
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.IntegrityInvIn.not_passes
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.IntegrityInvIn.not_unfiled
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.owner_not_strangerIn
+  [propext, Classical.choice, Quot.sound]

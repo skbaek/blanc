@@ -12,8 +12,9 @@ import Blanc.Uniswap.V4.Proof.IntegrityInv
 # The Posm per-step rule of the integrity carry (C2, unit U3)
 
 Goal `blanc-uniswap-line-v1`, C2 unit U3. The `SpineCarry` rules (`Chain/SpineCarry.lean`) for
-`Inv := IntegrityInv hist read t` and `Seen := IntegritySeen hist read t`, for a frame `F` running
-the position manager's code under `PosmStepHyps hist read t F`: `instruction`, `next`, `halt`,
+`Inv := IntegrityInvIn hist run read t` and `Seen := IntegritySeenIn hist run read t` (over the hash
+premise's `run`; `IntegrityInv` and `IntegritySeen` are the `[]` instances), for a frame `F` running
+the position manager's code under `PosmStepHyps hist run read t F`: `instruction`, `next`, `halt`,
 `callDone` and `enter` (`PosmStepHyps.*`); `rollback` and `callSeen` hold of any frame
 (`integrityInv_rollback`, `integritySeen_ran`). The `jumped` rule is not here: it waits on the
 user's decision on design finding F1 (U0's STOP). `descend` and `returned` are the block carry's
@@ -62,7 +63,8 @@ theorem Upto.index {F g w : Frame.Run.Node} {i : Nat} (upto : Upto F g w)
 the owner, approval, subscriber and record words of `t`, the three words of the key filed under
 the reading's id bits, and, for every account whose operator word is kept apart, its operator word
 for the reading's owner, unless that word in `w'` makes it no operator. -/
-structure WatchedAgree (hist : History) (read : World) (t : U256) (w w' : World) : Prop where
+structure WatchedAgree (hist : History) (run : List Item) (read : World) (t : U256) (w w' : World) :
+    Prop where
   manager : ∀ k, sload manager w' k = sload manager w k
   owner : sload Posm.addr w' (tokenSlot t Posm.ownerOfBase) = sload Posm.addr w (tokenSlot t Posm.ownerOfBase)
   approved : sload Posm.addr w' (tokenSlot t Posm.approvedBase) =
@@ -71,7 +73,7 @@ structure WatchedAgree (hist : History) (read : World) (t : U256) (w w' : World)
     sload Posm.addr w (tokenSlot t Posm.subscriberBase)
   info : sload Posm.addr w' (tokenSlot t Posm.infoBase) = sload Posm.addr w (tokenSlot t Posm.infoBase)
   filed : ∀ j < 3, sload Posm.addr w' (filedSlot read t j) = sload Posm.addr w (filedSlot read t j)
-  operator : ∀ a, PosmSlotsApart hist read t a [] →
+  operator : ∀ a, PosmSlotsApart hist read t a run →
     sload Posm.addr w' (operatorSlot (Lp.owner read t) a) =
         sload Posm.addr w (operatorSlot (Lp.owner read t) a) ∨
       bits (sload Posm.addr w' (operatorSlot (Lp.owner read t) a)) 0 8 = 0
@@ -83,9 +85,9 @@ theorem bits_idBits_eq {x y : Nat} (h : x / 2 ^ 8 = y / 2 ^ 8) : bits x 56 200 =
   rw [hx, hy, h]
 
 /-- **The invariant holds in a world that agrees with one where it holds** on what it reads. -/
-theorem IntegrityInv.of_agree {hist : History} {read : World} {t : U256} {w w' : World}
-    (inv : IntegrityInv hist read t w) (agree : WatchedAgree hist read t w w') :
-    IntegrityInv hist read t w' := by
+theorem IntegrityInvIn.of_agree {hist : History} {run : List Item} {read : World} {t : U256}
+    {w w' : World} (inv : IntegrityInvIn hist run read t w) (agree : WatchedAgree hist run read t w w') :
+    IntegrityInvIn hist run read t w' := by
   have info : Posm.info w' t = Posm.info w t := agree.info
   have owner : Lp.owner w' t = Lp.owner w t := by
     unfold Lp.owner
@@ -147,6 +149,12 @@ theorem IntegrityInv.of_agree {hist : History} {read : World} {t : U256} {w w' :
         exact op
       · unfold operatorSlot at cleared
         exact absurd cleared op
+
+/-- **The invariant holds in a world that agrees with one where it holds** on what it reads. -/
+theorem IntegrityInv.of_agree {hist : History} {read : World} {t : U256} {w w' : World}
+    (inv : IntegrityInv hist read t w) (agree : WatchedAgree hist [] read t w w') :
+    IntegrityInv hist read t w' :=
+  IntegrityInvIn.of_agree inv agree
 
 /-! ## The position manager's code: no `SELFDESTRUCT` -/
 
@@ -211,19 +219,30 @@ theorem lockKept_of_callsRestore {F : Frame.Run.Node}
 
 /-! ## What the carry observes -/
 
-/-- **The carry's observation**: wherever a call starts, nobody whose operator word is kept apart
-may act on `t` who could not at the reading (`NobodyNewIn`'s body, with nothing hashed beyond the
-history). A step observes nothing. -/
-def IntegritySeen (hist : History) (read : World) (t : U256) : Item → Prop
-  | .call made _ _ => ∀ account, PosmSlotsApart hist read t account [] →
+/-- **The carry's observation, over `run`**: wherever a call starts, nobody whose operator word is
+kept apart (from what the position manager hashed in the history and in `run`) may act on `t` who
+could not at the reading (`NobodyNewIn`'s body). A step observes nothing. -/
+def IntegritySeenIn (hist : History) (run : List Item) (read : World) (t : U256) : Item → Prop
+  | .call made _ _ => ∀ account, PosmSlotsApart hist read t account run →
       Lp.ApprovedOrOwner made.start account t → Lp.ApprovedOrOwner read account t
   | .step _ => True
+
+/-- **The carry's observation** with nothing hashed beyond the history (`IntegritySeenIn` over
+`[]`). -/
+abbrev IntegritySeen (hist : History) (read : World) (t : U256) : Item → Prop :=
+  IntegritySeenIn hist [] read t
+
+/-- A call that starts where the invariant holds is observed, over any `run`. -/
+theorem IntegrityInvIn.seen {hist : History} {run : List Item} {read : World} {t : U256} {made : Call}
+    (inv : IntegrityInvIn hist run read t made.start) (inside : List Item) (after : World) :
+    IntegritySeenIn hist run read t (.call made inside after) :=
+  fun account apart mayAct => inv.1.2.2 account apart mayAct
 
 /-- A call that starts where the invariant holds is observed. -/
 theorem IntegrityInv.seen {hist : History} {read : World} {t : U256} {made : Call}
     (inv : IntegrityInv hist read t made.start) (inside : List Item) (after : World) :
     IntegritySeen hist read t (.call made inside after) :=
-  fun account apart mayAct => inv.1.2.2 account apart mayAct
+  IntegrityInvIn.seen inv inside after
 
 /-- **A finished frame that accepted no permit is none**: if the call that ran frame `F` succeeded
 and is not `PermitAccepted`, the frame is no `permit` for `t` and no `permitForAll` for the owner
@@ -295,11 +314,11 @@ theorem PosmFrame.next_manager {F : Frame.Run.Node} (frame : PosmFrame F)
 /-- **The locker's check fails where the invariant holds**: by `LockerIs`, the holder is the
 frame's sender (case 1), or the holder where a callback from the manager was entered (case 2);
 both are strangers. -/
-theorem IntegrityInv.not_lockerPasses {hist : History} {read : World} {t : U256}
-    {F : Frame.Run.Node} {w : World} (inv : IntegrityInv hist read t w)
-    (exists_ : Lp.owner read t ≠ 0) (sender : Stranger hist read t (senderOf F))
+theorem IntegrityInvIn.not_lockerPasses {hist : History} {run : List Item} {read : World}
+    {t : U256} {F : Frame.Run.Node} {w : World} (inv : IntegrityInvIn hist run read t w)
+    (exists_ : Lp.owner read t ≠ 0) (sender : StrangerIn hist run read t (senderOf F))
     (callback : entrySelector F = selCallbackEntry → senderOf F = manager →
-      Stranger hist read t (locker (nodeWorldN F)))
+      StrangerIn hist run read t (locker (nodeWorldN F)))
     (lockKept : LockKept F) : ¬ LockerPasses F t w := by
   rintro ⟨passes, isLocker⟩
   rcases isLocker lockKept with ⟨-, eq⟩ | ⟨sel, mgr, eq⟩
@@ -307,6 +326,16 @@ theorem IntegrityInv.not_lockerPasses {hist : History} {read : World} {t : U256}
     exact inv.not_passes exists_ sender passes
   · rw [eq] at passes
     exact inv.not_passes exists_ (callback sel mgr) passes
+
+/-- The locker's check fails where the invariant holds (`IntegrityInvIn.not_lockerPasses` over
+`[]`). -/
+theorem IntegrityInv.not_lockerPasses {hist : History} {read : World} {t : U256}
+    {F : Frame.Run.Node} {w : World} (inv : IntegrityInv hist read t w)
+    (exists_ : Lp.owner read t ≠ 0) (sender : Stranger hist read t (senderOf F))
+    (callback : entrySelector F = selCallbackEntry → senderOf F = manager →
+      Stranger hist read t (locker (nodeWorldN F)))
+    (lockKept : LockKept F) : ¬ LockerPasses F t w :=
+  IntegrityInvIn.not_lockerPasses inv exists_ sender callback lockKept
 
 /-! ## The hypotheses of the per-step rule -/
 
@@ -318,44 +347,45 @@ for the owner with the flag set (for a frame that finishes, from `NoPermitAccept
 frame's calls return the lock's holder as they found it (`LockKept`; from the full word by
 `lockKept_of_callsRestore`); and the position manager and the manager hold code where the frame
 starts. -/
-structure PosmStepHyps (hist : History) (read : World) (t : U256) (F : Frame.Run.Node) : Prop where
+structure PosmStepHyps (hist : History) (run : List Item) (read : World) (t : U256)
+    (F : Frame.Run.Node) : Prop where
   rules : PosmFrameRulesAt F
   frame : PosmFrame F
   static : AllStaticProtectedKept F
   sized : FrameSized F
-  apart : ∀ a, PosmSlotsApart hist read t a [] → PosmPreApart (ownHashes F ++ watchedPre read t a)
+  apart : ∀ a, PosmSlotsApart hist read t a run → PosmPreApart (ownHashes F ++ watchedPre read t a)
   exists_ : Lp.owner read t ≠ 0
   keyFiled : KeyFiled read t
-  sender : Stranger hist read t (senderOf F)
+  sender : StrangerIn hist run read t (senderOf F)
   notPermit : ¬ (entrySelector F = selPermit ∧ calldataWord F.start.context.calldata 1 = t.toNat)
   notPermitForAll : ¬ (entrySelector F = selPermitForAll ∧
     wordAddr (calldataWord F.start.context.calldata 0) = Lp.owner read t ∧
     calldataWord F.start.context.calldata 2 ≠ 0)
   callback : entrySelector F = selCallbackEntry → senderOf F = manager →
-    Stranger hist read t (locker (nodeWorldN F))
+    StrangerIn hist run read t (locker (nodeWorldN F))
   lockKept : LockKept F
   posmCoded : (F.start.state.world.state.get Posm.addr).code.size ≠ 0
   managerCoded : (F.start.state.world.state.get manager).code.size ≠ 0
 
 namespace PosmStepHyps
 
-variable {hist : History} {read : World} {t : U256} {F : Frame.Run.Node}
+variable {hist : History} {run : List Item} {read : World} {t : U256} {F : Frame.Run.Node}
 
 /-- The frame's stores to the watched words, for an account kept apart. -/
-theorem stores (h : PosmStepHyps hist read t F) {a : Address} (apart : PosmSlotsApart hist read t a []) :
+theorem stores (h : PosmStepHyps hist run read t F) {a : Address} (apart : PosmSlotsApart hist read t a run) :
     PosmFrameStores F read t a :=
   (h.rules h.frame h.static h.sized).2 read t a (h.apart a apart)
 
 /-- The sender's check fails where the invariant holds. -/
-theorem not_senderPasses (h : PosmStepHyps hist read t F) {w : World}
-    (inv : IntegrityInv hist read t w) : ¬ SenderPasses F t w :=
+theorem not_senderPasses (h : PosmStepHyps hist run read t F) {w : World}
+    (inv : IntegrityInvIn hist run read t w) : ¬ SenderPasses F t w :=
   inv.not_passes h.exists_ h.sender
 
 /-- **The locker's check fails where the invariant holds**: by `LockerIs`, the holder is the
 frame's sender (case 1), or the holder where a callback from the manager was entered (case 2);
 both are strangers. -/
-theorem not_lockerPasses (h : PosmStepHyps hist read t F) {w : World}
-    (inv : IntegrityInv hist read t w) : ¬ LockerPasses F t w :=
+theorem not_lockerPasses (h : PosmStepHyps hist run read t F) {w : World}
+    (inv : IntegrityInvIn hist run read t w) : ¬ LockerPasses F t w :=
   inv.not_lockerPasses h.exists_ h.sender h.callback h.lockKept
 
 end PosmStepHyps
@@ -382,16 +412,16 @@ theorem SpineUpTo.not_checkedEarlier {Inv : World → Prop} {F w : Frame.Run.Nod
 
 namespace PosmStepHyps
 
-variable {hist : History} {read : World} {t : U256} {F : Frame.Run.Node}
+variable {hist : History} {run : List Item} {read : World} {t : U256} {F : Frame.Run.Node}
 
 /-- Every node of the frame runs as the position manager. -/
-theorem recipient (h : PosmStepHyps hist read t F) {n : Frame.Run.Node}
+theorem recipient (h : PosmStepHyps hist run read t F) {n : Frame.Run.Node}
     (member : n ∈ Frame.Run.spine F.run) : n.start.context.recipient = Posm.addr :=
   PosmFrame.recipient h.frame member
 
 /-- **A plain step of the frame keeps a word of the position manager, or is a store to it** of
 the word it stores. -/
-theorem next_word (h : PosmStepHyps hist read t F) {i : Nat} (c : NextAt F i) {k : Nat}
+theorem next_word (h : PosmStepHyps hist run read t F) {i : Nat} (c : NextAt F i) {k : Nat}
     (lt : k < 2 ^ 256) :
     sload Posm.addr c.state.world k = sload Posm.addr c.r.state.world k ∨
       (StoreTo F ⟨c.r, c.out, .next c.stepped c.rest⟩ k ∧
@@ -399,14 +429,14 @@ theorem next_word (h : PosmStepHyps hist read t F) {i : Nat} (c : NextAt F i) {k
   PosmFrame.next_word h.frame h.posmCoded c lt
 
 /-- A plain step of the frame keeps the manager's storage. -/
-theorem next_manager (h : PosmStepHyps hist read t F) {i : Nat} (c : NextAt F i) (k : Nat) :
+theorem next_manager (h : PosmStepHyps hist run read t F) {i : Nat} (c : NextAt F i) (k : Nat) :
     sload manager c.state.world k = sload manager c.r.state.world k :=
   PosmFrame.next_manager h.frame h.managerCoded c k
 
 /-! ## The rules -/
 
 /-- **`instruction`**: a step observes nothing. -/
-theorem instruction (n : Frame.Run.Node) : IntegritySeen hist read t (.step n.start) := trivial
+theorem instruction (n : Frame.Run.Node) : IntegritySeenIn hist run read t (.step n.start) := trivial
 
 /-- **`next`: a plain step of a Posm frame keeps the invariant.** A store to a watched word is
 refuted clause by clause: the sender's and the locker's checks fail for strangers, the minting
@@ -414,11 +444,12 @@ check because the position exists, the filing check because its key is filed, th
 the frame finishes and is no accepted permit; a store to an operator word is `setApprovalForAll`
 by the owner (no stranger) or a `permitForAll` that clears the flag, which makes nobody an
 operator. -/
-theorem next (h : PosmStepHyps hist read t F) {i : Nat} (c : NextAt F i)
-    (upTo : SpineUpTo (IntegrityInv hist read t) F i) : IntegrityInv hist read t c.state.world := by
+theorem next (h : PosmStepHyps hist run read t F) {i : Nat} (c : NextAt F i)
+    (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i) :
+    IntegrityInvIn hist run read t c.state.world := by
   let node : Frame.Run.Node := ⟨c.r, c.out, .next c.stepped c.rest⟩
   have at_ : (Frame.Run.spine F.run)[i]? = some node := c.onSpine
-  have inv : IntegrityInv hist read t c.r.state.world := upTo i (Nat.le_refl i) node at_
+  have inv : IntegrityInvIn hist run read t c.r.state.world := upTo i (Nat.le_refl i) node at_
   have stores := h.stores h.sender.2.1
   have kept : ∀ k, k < 2 ^ 256 → ¬ StoreTo F node k →
       sload Posm.addr c.state.world k = sload Posm.addr c.r.state.world k :=
@@ -461,7 +492,7 @@ theorem next (h : PosmStepHyps hist read t F) {i : Nat} (c : NextAt F i)
     · right
       rw [val]
       rcases (h.stores apart).operator node st with ⟨-, sent⟩ | ⟨sel, w0, -, flag | cleared, -⟩
-      · refine absurd ?_ (owner_not_stranger (hist := hist) h.exists_)
+      · refine absurd ?_ (owner_not_strangerIn (hist := hist) (run := run) h.exists_)
         rw [← sent]
         exact h.sender
       · exact absurd ⟨sel, w0, flag⟩ h.notPermitForAll
@@ -469,13 +500,13 @@ theorem next (h : PosmStepHyps hist read t F) {i : Nat} (c : NextAt F i)
 
 /-- **`halt`: the frame's last instruction keeps the invariant**: it is no `SELFDESTRUCT`, so a
 finished exit keeps the world's state (`finished_step_state`). -/
-theorem halt (h : PosmStepHyps hist read t F) {i : Nat} (c : HaltAt F i)
-    (upTo : SpineUpTo (IntegrityInv hist read t) F i) :
-    ∀ e, c.out = .ok e → Frame.rawFinished c.out = true → IntegrityInv hist read t e.state.world := by
+theorem halt (h : PosmStepHyps hist run read t F) {i : Nat} (c : HaltAt F i)
+    (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i) :
+    ∀ e, c.out = .ok e → Frame.rawFinished c.out = true → IntegrityInvIn hist run read t e.state.world := by
   intro e out finished
   let node : Frame.Run.Node := ⟨c.r, c.out, .halt c.stepped⟩
   have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
-  have inv : IntegrityInv hist read t c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
+  have inv : IntegrityInvIn hist run read t c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
   rcases e with ⟨o, s⟩ | ⟨o, s⟩ | ⟨o, s⟩
   · have stepped : step c.r = .ok (.exit (.finished o s)) := by
       have h0 := c.stepped
@@ -491,12 +522,12 @@ theorem halt (h : PosmStepHyps hist read t F) {i : Nat} (c : HaltAt F i)
     cases finished
 
 /-- **`callDone`: a call that finished at entry keeps the invariant**, and starts where it holds. -/
-theorem callDone (h : PosmStepHyps hist read t F) {i : Nat} (c : DoneAt F i)
-    (upTo : SpineUpTo (IntegrityInv hist read t) F i) :
-    IntegrityInv hist read t c.state.world ∧ IntegritySeen hist read t c.item := by
+theorem callDone (h : PosmStepHyps hist run read t F) {i : Nat} (c : DoneAt F i)
+    (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i) :
+    IntegrityInvIn hist run read t c.state.world ∧ IntegritySeenIn hist run read t c.item := by
   let node : Frame.Run.Node := ⟨c.r, c.out, .callDone c.stepped c.entered c.returned c.rest⟩
   have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
-  have inv : IntegrityInv hist read t c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
+  have inv : IntegrityInvIn hist run read t c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
   obtain ⟨-, kept⟩ := c.kept
   have kp := kept Posm.addr (.inr (spine_coded h.posmCoded node member))
   have km := kept manager (.inr (spine_coded h.managerCoded node member))
@@ -505,15 +536,16 @@ theorem callDone (h : PosmStepHyps hist read t F) {i : Nat} (c : DoneAt F i)
     ⟨callDone_entry_words (a := Posm.addr) (n := node) rfl,
       callDone_entry_words (a := manager) (n := node) rfl⟩
   unfold DoneAt.item
-  exact IntegrityInv.seen (made := ⟨some c.r.context, c.f.message, false, c.f.enteredWorld, c.result⟩)
+  exact IntegrityInvIn.seen (made := ⟨some c.r.context, c.f.message, false, c.f.enteredWorld, c.result⟩)
     (inv.of_sameBooks same) _ _
 
 /-- **`enter`: a call's child starts where the invariant holds**: entering keeps the storage of
 an account with code. -/
-theorem enter (h : PosmStepHyps hist read t F) {i : Nat} (c : RanAt F i)
-    (upTo : SpineUpTo (IntegrityInv hist read t) F i) : IntegrityInv hist read t c.cr.state.world := by
+theorem enter (h : PosmStepHyps hist run read t F) {i : Nat} (c : RanAt F i)
+    (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i) :
+    IntegrityInvIn hist run read t c.cr.state.world := by
   have member := c.node_mem
-  have inv : IntegrityInv hist read t c.r.state.world := upTo i (Nat.le_refl i) c.node c.onSpine
+  have inv : IntegrityInvIn hist run read t c.r.state.world := upTo i (Nat.le_refl i) c.node c.onSpine
   exact inv.of_sameBooks
     ⟨(callRan_entry_words (n := c.node) rfl (spine_coded h.posmCoded _ member)).1,
       (callRan_entry_words (n := c.node) rfl (spine_coded h.managerCoded _ member)).1⟩
@@ -521,17 +553,29 @@ theorem enter (h : PosmStepHyps hist read t F) {i : Nat} (c : RanAt F i)
 end PosmStepHyps
 
 /-- **`rollback`**: a call that does not commit resumes where the invariant held (any frame). -/
+theorem integrityInvIn_rollback {hist : History} {run : List Item} {read : World} {t : U256}
+    {F : Frame.Run.Node} {i : Nat} (c : RanAt F i) (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i)
+    (failed : succeeded c.made.result = false) : IntegrityInvIn hist run read t c.state.world :=
+  c.rollback_of_words (integrityInvIn_readsWords hist run read t) failed
+    (upTo i (Nat.le_refl i) c.node c.onSpine)
+
+/-- **`rollback`** over `[]`. -/
 theorem integrityInv_rollback {hist : History} {read : World} {t : U256} {F : Frame.Run.Node}
     {i : Nat} (c : RanAt F i) (upTo : SpineUpTo (IntegrityInv hist read t) F i)
     (failed : succeeded c.made.result = false) : IntegrityInv hist read t c.state.world :=
-  c.rollback_of_words (integrityInv_readsWords hist read t) failed
-    (upTo i (Nat.le_refl i) c.node c.onSpine)
+  integrityInvIn_rollback c upTo failed
 
 /-- **`callSeen`**: a call whose child starts where the invariant holds is observed (any
 frame). -/
+theorem integritySeenIn_ran {hist : History} {run : List Item} {read : World} {t : U256}
+    {F : Frame.Run.Node} {i : Nat} (c : RanAt F i) (entry : IntegrityInvIn hist run read t c.cr.state.world) :
+    IntegritySeenIn hist run read t c.item :=
+  IntegrityInvIn.seen (made := c.made) entry _ _
+
+/-- **`callSeen`** over `[]`. -/
 theorem integritySeen_ran {hist : History} {read : World} {t : U256} {F : Frame.Run.Node} {i : Nat}
     (c : RanAt F i) (entry : IntegrityInv hist read t c.cr.state.world) :
     IntegritySeen hist read t c.item :=
-  IntegrityInv.seen (made := c.made) entry _ _
+  integritySeenIn_ran c entry
 
 end Blanc.V4.Proof
