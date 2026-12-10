@@ -386,24 +386,39 @@ structure PosmFrameStores (F : Frame.Run.Node) (ref : World) (t : U256) (a : Add
   sender's check; by a handler after the locker's check, and then it is cleared (a burn); or by
   `permit` for `t`, which is `PermitAccepted`'s first form once the frame's call succeeds. The
   permit's store follows a check that the token has an owner (the signature is verified against
-  the owner, and `verify` refuses the zero signer), and its frame finishes or makes no call after
-  it (`FinishesOrQuietAfter`). (Revised 2026-12-11, Neon findings 3a and 4.) `[value identity]` -/
+  the owner, and `verify`'s ecrecover route refuses the zero signer), and its frame finishes or
+  makes no call after it (`FinishesOrQuietAfter`). (Revised 2026-12-11, Neon findings 3a and 4.)
+
+  The check is that the token has an owner *or that address zero has code* (agreed with WSL
+  2026-12-11): `SignatureVerification.verify` takes the ERC-1271 route when the signer has code and
+  does not check that the signer is nonzero, so for a token with no owner a codeful address zero
+  could approve it. The consumer after `readAt` refutes `permit` by its selector (U3); the past
+  (C4) will need address zero codeless. `[value identity]` -/
   approved : ∀ w, StoreTo F w (tokenSlot t Posm.approvedBase) →
     (entrySelector F ∈ approvalSelectors ∧ CheckedBefore F w (SenderPasses F t)) ∨
       (wordAddr (storedWord w) = 0 ∧ CheckedBefore F w (LockerPasses F t)) ∨
       (entrySelector F = selPermit ∧ calldataWord F.start.context.calldata 1 = t.toNat ∧
-        CheckedBefore F w (fun x => Lp.owner x t ≠ 0) ∧ FinishesOrQuietAfter F w)
+        CheckedBefore F w (fun x => Lp.owner x t ≠ 0 ∨ (x.state.get 0).code.size ≠ 0) ∧
+        FinishesOrQuietAfter F w)
   /-- **The operator word of the owner for `a`** (`isApprovedForAll[owner][a]`) is stored by
   `setApprovalForAll` sent by that owner; or by `permitForAll` naming that owner, and then either
   its flag is set (`PermitAccepted`'s second form) or the word stored makes `a` no operator; the
   owner named is not zero, and the frame finishes or makes no call after the store (revised
-  2026-12-11, Neon findings 3 and 4). There is no check of a world here: the owner is hashed into
-  the key, so the identity is by data flow, as F2's was. `[value identity]` -/
+  2026-12-11, Neon findings 3 and 4). The owner is hashed into the key, so the identity is by data
+  flow, as F2's was.
+
+  The owner named is not zero *or address zero has code* where the frame checks it (agreed with WSL
+  2026-12-11): `permitForAll` never checks that the named owner is nonzero, and
+  `SignatureVerification.verify` takes the ERC-1271 route for a signer with code, so a codeful
+  address zero could make itself an operator's grantor. The consumer after `readAt` refutes
+  `permitForAll` by its selector (U3); the past (C4) carries address zero codeless over
+  `(posmFreshAt, readAt]` for both pre-approval routes. `[value identity]` -/
   operator : ∀ w, StoreTo F w (operatorSlot (Lp.owner ref t) a) →
     (entrySelector F = selSetApprovalForAll ∧ senderOf F = Lp.owner ref t) ∨
       (entrySelector F = selPermitForAll ∧
         wordAddr (calldataWord F.start.context.calldata 0) = Lp.owner ref t ∧
-        wordAddr (calldataWord F.start.context.calldata 0) ≠ 0 ∧
+        (wordAddr (calldataWord F.start.context.calldata 0) ≠ 0 ∨
+          CheckedBefore F w (fun x => (x.state.get 0).code.size ≠ 0)) ∧
         (calldataWord F.start.context.calldata 2 ≠ 0 ∨ bits (storedWord w) 0 8 = 0) ∧
         FinishesOrQuietAfter F w)
   /-- **The subscriber word** (`subscriber[t]`) is stored by `subscribe`, `unsubscribe` or a
@@ -794,7 +809,7 @@ def PosmCodeHeldInSpanStatement : Prop :=
     (ask : Ask) (landing : BlockInProgress hist) (tx : Jaune.Transaction)
     (admitted : Transaction.Admitted) (execution : TopLevel.Execution),
     UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
-    Sends gasFigure landing tx admitted held ask → IsRun landing tx admitted execution →
+    SendsAs gasFigure landing tx admitted held ask → IsRunAs landing tx admitted execution →
     PosmCodeHeldIn (didSoFar landing ++ [attempt execution])
 
 /-- **C1, stated.** From the position manager fresh at the end of block `posmFreshAt`, every
@@ -817,7 +832,7 @@ def CodeStaysInSpanStatement : Prop :=
       (ask : Ask) (landing : BlockInProgress hist) (tx : Jaune.Transaction)
       (admitted : Transaction.Admitted) (execution : TopLevel.Execution),
       UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
-      Sends gasFigure landing tx admitted held ask → IsRun landing tx admitted execution →
+      SendsAs gasFigure landing tx admitted held ask → IsRunAs landing tx admitted execution →
       (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), PosmCodeHeldIn (blockDid blk)) →
       PosmCodeHeldIn (didSoFar landing ++ [attempt execution]) →
       PosmCodeRunsIn (didSoFar landing ++ [attempt execution])
@@ -847,7 +862,7 @@ def ManagerCallbackInSpanStatement : Prop :=
     (ask : Ask) (landing : BlockInProgress hist) (tx : Jaune.Transaction)
     (admitted : Transaction.Admitted) (execution : TopLevel.Execution),
     UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
-    Sends gasFigure landing tx admitted held ask → IsRun landing tx admitted execution →
+    SendsAs gasFigure landing tx admitted held ask → IsRunAs landing tx admitted execution →
     ManagerCallsBackToUnlocker (didSoFar landing ++ [attempt execution])
 
 /-- **The position's pool key is filed**, in world `w`: the tick spacing filed under its record's
@@ -943,7 +958,7 @@ def SpanCarryStatement : Prop :=
       (admitted : Transaction.Admitted) (execution : TopLevel.Execution) (read : World),
       UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
       AtBlockEnd hist readAt read →
-      Sends gasFigure landing tx admitted held ask → IsRun landing tx admitted execution →
+      SendsAs gasFigure landing tx admitted held ask → IsRunAs landing tx admitted execution →
       (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), PosmCodeRunsIn (blockDid blk)) →
       PosmCodeRunsIn (didSoFar landing ++ [attempt execution]) →
       (∀ blk ∈ hist.runs.drop (freshAt + 1), ManagerCallsBackToUnlocker (blockDid blk)) →
@@ -958,7 +973,7 @@ def SpanCarryStatement : Prop :=
 
 /-- A position is the same as itself. -/
 theorem samePosition_refl (t : U256) (w : World) : SamePosition t w w :=
-  ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl, rfl⟩
 
 /-- The reading keeps the position. -/
 theorem keptAt_read (hist : History) (read : World) (t : U256) : KeptAt hist read t read :=
@@ -981,7 +996,7 @@ theorem AccountSlotsApart.nil {acct : Address} {plain : Nat} {hist : History} {r
   have sub : ∀ x ∈ (hist.runs.flatMap fun r => hashedBy acct (blockDid r)) ++ hashedBy acct [] ++ watched,
       x ∈ (hist.runs.flatMap fun r => hashedBy acct (blockDid r)) ++ hashedBy acct run ++ watched := by
     intro x member
-    have empty : hashedBy acct [] = [] := by simp [hashedBy, everywhere]
+    have empty : hashedBy acct [] = [] := by simp only [hashedBy, everywhere, List.filterMap_nil]
     rw [empty, List.append_nil] at member
     rcases List.mem_append.mp member with h | h
     · exact List.mem_append_left _ (List.mem_append_left _ h)
@@ -1065,8 +1080,9 @@ theorem v4_position_kept_throughout_of_pieces (delegates : PosmDelegatesToSelf)
     (callback : ManagerCallbackStatement) (callbackSpan : ManagerCallbackInSpanStatement)
     (past : KeyFiledStatement) (carry : SpanCarryStatement) :
     v4_position_kept_throughout := by
-  intro gasFigure hist freshAt posmFreshAt readAt holding ask landing tx admitted execution read
-    forks readEnds atRead sends isRun kept noZero apart pastCallers
+  intro gasFigure hist freshAt posmFreshAt readAt holding ask landing tx execution read
+    forks readEnds atRead sends' isRun' kept noZero apart pastCallers
+  obtain ⟨admitted, sends, isRun⟩ := Sends.isRunAs sends' isRun'
   have placed := readEnds.1
   obtain ⟨inHist, heldAs⟩ := readEnds.2.1
   obtain ⟨inHist', readEq⟩ := atRead

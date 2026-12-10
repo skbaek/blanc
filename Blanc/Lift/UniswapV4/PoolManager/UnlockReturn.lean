@@ -1070,8 +1070,8 @@ theorem unlock_finishCallbackSpawn {r : Frame.Running} {child : Frame}
 If that child settles with empty bytes and a zero delta count, the unlock
 successfully settles with its own lock cleared. The caller reserve suffices
 even when the callback refunds no gas. -/
-theorem unlock_successfulCallKeeps {f : Frame} {a : Address}
-    {Qc : List Blanc.Chain.CallView.Item → Prop}
+theorem unlock_successfulCallKeepsAt {f : Frame} {a : Address}
+    {Qc : World → List Blanc.Chain.CallView.Item → Prop}
     (R : Req f.message.context)
     (kind : f.message.kind = .call) (callee : f.message.codeAddress = some a)
     (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
@@ -1088,7 +1088,7 @@ theorem unlock_successfulCallKeeps {f : Frame} {a : Address}
       except64th (f.message.gas - 3690) ≤ child.message.gas →
       child.message.gas < 2 ^ 256 →
       ∃ running raw left meter world sub trail,
-        enter child = .run running ∧ RunKeeps running (.ok raw) Qc ∧
+        enter child = .run running ∧ RunKeeps running (.ok raw) (Qc world) ∧
         settle child raw = .ok (.success emptyReply left meter world sub trail) ∧
         (world.transientStorage.getD f.message.context.recipient .empty).get countSlotU256 = 0) :
     ∃ running out meter world sub trail,
@@ -1098,7 +1098,7 @@ theorem unlock_successfulCallKeeps {f : Frame} {a : Address}
         Blanc.Chain.CallView.succeeded made.result = true ∧
         (∃ cr raw, ∃ run : Frame.Run cr (.exit raw),
           cr.context = made.message.context ∧ inside = Blanc.Chain.CallView.tried run) ∧
-        Qc (Blanc.Chain.CallView.calls inside)]) ∧
+        Qc world (Blanc.Chain.CallView.calls inside)]) ∧
       out.world = tstoreWorld world f.message.context.recipient unlockKey 0 ∧
       settle f (.finished emptyReply out) = .ok (.success emptyReply out.machine.gasLeft meter
         (tstoreWorld world f.message.context.recipient unlockKey 0) sub trail) := by
@@ -1154,6 +1154,42 @@ theorem unlock_successfulCallKeeps {f : Frame} {a : Address}
   change Except.ok (Frame.Result.success emptyReply out.machine.gasLeft touched.machine.stateGas
       out.world touched.substate touched.trail) = _
   rw [returnedWorld]
+
+/-- `unlock_successfulCallKeepsAt` with the callback's calls read without its returned world. -/
+theorem unlock_successfulCallKeeps {f : Frame} {a : Address}
+    {Qc : List Blanc.Chain.CallView.Item → Prop}
+    (R : Req f.message.context)
+    (kind : f.message.kind = .call) (callee : f.message.codeAddress = some a)
+    (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
+    (locked : FlagClear f.checkpoint.world f.message.context)
+    (ordinary : getDelegatedCodeAddress
+      (f.checkpoint.world.state.get f.message.context.caller).code = none)
+    (depth : f.message.context.depthLeft ≠ 0)
+    (gas : 58730 ≤ f.message.gas) (width : f.message.gas < 2 ^ 256)
+    (callback : ∀ entered atCall acc, enter f = .run entered →
+      Nonempty (Frame.Run.Prefix entered atCall) →
+      let child := callbackChild f.message.context f.checkpoint.world atCall.state f.message.gas acc
+      step atCall = .ok (.spawn child ⟨.call 0xa0 0, false⟩ 0x234c) →
+      child.checkpoint.world = unlockedWorld f.checkpoint.world f.message.context →
+      except64th (f.message.gas - 3690) ≤ child.message.gas →
+      child.message.gas < 2 ^ 256 →
+      ∃ running raw left meter world sub trail,
+        enter child = .run running ∧ RunKeeps running (.ok raw) Qc ∧
+        settle child raw = .ok (.success emptyReply left meter world sub trail) ∧
+        (world.transientStorage.getD f.message.context.recipient .empty).get countSlotU256 = 0) :
+    ∃ running out meter world sub trail,
+      enter f = .run running ∧
+      RunKeeps running (.ok (.finished emptyReply out)) (Blanc.Chain.CallView.CallsAre · [fun made inside =>
+        made.caller = some f.message.context ∧ made.ranCode = true ∧
+        Blanc.Chain.CallView.succeeded made.result = true ∧
+        (∃ cr raw, ∃ run : Frame.Run cr (.exit raw),
+          cr.context = made.message.context ∧ inside = Blanc.Chain.CallView.tried run) ∧
+        Qc (Blanc.Chain.CallView.calls inside)]) ∧
+      out.world = tstoreWorld world f.message.context.recipient unlockKey 0 ∧
+      settle f (.finished emptyReply out) = .ok (.success emptyReply out.machine.gasLeft meter
+        (tstoreWorld world f.message.context.recipient unlockKey 0) sub trail) :=
+  unlock_successfulCallKeepsAt (Qc := fun _ => Qc) R kind callee notPrecompile locked ordinary depth gas
+    width callback
 
 /-- `unlock_successfulCallKeeps` without the calls. -/
 theorem unlock_successfulCall {f : Frame} {a : Address}

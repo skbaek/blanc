@@ -1486,6 +1486,14 @@ theorem lift_sound_located {code : ByteArray} {c : Cert} (hc : Cert.check code c
     SProg.RunP (StepIn ⟨r, .ok ex, t⟩) c.prog r.context r.state ex :=
   lift_sound_in hc hlaw hcode hpc hstops t (VisitOf.self t)
 
+/-- `lift_sound_located` with the message law discharged by `ProgMessageLaw.of_all`: a checked
+certificate alone lifts every stopping run from pc `0` to a located run of its program. -/
+theorem lift_sound_located_checked {code : ByteArray} {c : Cert} (hc : Cert.check code c = true)
+    {r : Frame.Running} {ex : Frame.Exit} (hcode : r.context.code = code) (hpc : r.pc = 0)
+    (hstops : Stops ex) (t : Frame.Run r (.exit (.ok ex))) :
+    SProg.RunP (StepIn ⟨r, .ok ex, t⟩) c.prog r.context r.state ex :=
+  lift_sound_located hc ProgMessageLaw.of_all hcode hpc hstops t
+
 /-- **The lifting theorem.** A run of certified bytes from pc `0` that stops (finishes or
 reverts) is a run of the certified program, on every fork: `lift_sound_located` with the
 location forgotten. -/

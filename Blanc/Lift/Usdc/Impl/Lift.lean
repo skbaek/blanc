@@ -21,6 +21,6 @@ theorem lift {r : Frame.Running} {ex : Frame.Exit}
     (hcode : r.context.code = code) (hpc : r.pc = 0) (hstops : Stops ex)
     (t : Frame.Run r (.exit (.ok ex))) :
     SProg.RunP (StepIn ⟨r, .ok ex, t⟩) cert.prog r.context r.state ex :=
-  lift_sound_located cert_check ProgMessageLaw.of_all hcode hpc hstops t
+  lift_sound_located_checked Usdc.Impl.cert_check hcode hpc hstops t
 
 end Blanc.Lift.Usdc.Impl

@@ -249,8 +249,9 @@ theorem DoneAt.kept {F : Frame.Run.Node} {i : Nat} (c : DoneAt F i) :
 /-- **The rules that carry `Inv` along every frame `Frm` admits.** Each rule about a spine node
 receives the frame `F`, the node's index `i`, and `Inv` at the spine nodes up to `i`. A kept call
 the caller marks `Jumped` is crossed by `jumped`, stated on its call item; any other kept call by
-the induction hypothesis, its child frame admitted by `descend`; a call that does not commit by
-`rollback`. -/
+the induction hypothesis, its child frame admitted by `descend`, which may use `Inv` up to the
+call and where the child starts (a check the caller made before the call); a call that does not
+commit by `rollback`. -/
 structure SpineCarry (Frm : Frame.Run.Node → Prop) (Jumped : Call → Prop) (Inv : World → Prop)
     (Seen : Item → Prop) : Prop where
   instruction : ∀ {F : Frame.Run.Node} {i : Nat} {n : Frame.Run.Node}, Frm F →
@@ -268,8 +269,8 @@ structure SpineCarry (Frm : Frame.Run.Node → Prop) (Jumped : Call → Prop) (I
   jumped : ∀ {F : Frame.Run.Node} {made : Call} {inside : List Item} {after : World}, Frm F →
     Item.call made inside after ∈ everywhere (did F.run) → Jumped made →
     succeeded made.result = true → Inv made.start → Inv after ∧ ∀ x ∈ everywhere inside, Seen x
-  descend : ∀ {F : Frame.Run.Node} {i : Nat} (c : RanAt F i), Frm F →
-    succeeded c.made.result = true → ¬ Jumped c.made → Frm c.childNode
+  descend : ∀ {F : Frame.Run.Node} {i : Nat} (c : RanAt F i), Frm F → SpineUpTo Inv F i →
+    Inv c.cr.state.world → succeeded c.made.result = true → ¬ Jumped c.made → Frm c.childNode
   returned : ∀ {F : Frame.Run.Node} {i : Nat} (c : RanAt F i), Frm F → SpineUpTo Inv F i →
     succeeded c.made.result = true → ¬ Jumped c.made →
     (∀ e, c.raw = .ok e → Inv e.state.world) → Inv c.state.world
@@ -335,7 +336,8 @@ theorem SpineCarry.frame {Frm : Frame.Run.Node → Prop} {Jumped : Call → Prop
           · have over := rules.jumped frm c.item_mem jump kept entry
             rw [ite_eq_left kept] at over
             exact ⟨over.1, fun _ => over.2⟩
-          · obtain ⟨_, exits, seen⟩ := ih c.childNode c.lt (rules.descend c frm kept jump) entry
+          · obtain ⟨_, exits, seen⟩ :=
+              ih c.childNode c.lt (rules.descend c frm upTo entry kept jump) entry
             refine ⟨rules.returned c frm upTo kept jump fun e raw => exits e raw ?_, fun _ => seen⟩
             have commits : Frame.settlementCommits c.f c.raw = true := by
               rw [← succeeded_bind_settle]

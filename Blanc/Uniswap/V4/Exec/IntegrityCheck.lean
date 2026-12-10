@@ -76,7 +76,8 @@ def samePositionB (t : U256) (before after : World) : Bool :=
     bothSides (fun side => decide (positionLast after (Lp.position after t) side.idx =
       positionLast before (Lp.position before t) side.idx)) &&
     decide (Lp.hasSubscriber after t = Lp.hasSubscriber before t) &&
-    decide (Lp.subscriber after t = Lp.subscriber before t)
+    decide (Lp.subscriber after t = Lp.subscriber before t) &&
+    decide (Posm.info after t / 2 ^ 8 = Posm.info before t / 2 ^ 8)
 
 theorem samePositionB_iff (t : U256) (before after : World) :
     samePositionB t before after = true ↔ SamePosition t before after := by

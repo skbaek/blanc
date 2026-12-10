@@ -540,14 +540,6 @@ private theorem cp_resumed {a : Address} {saved : Frame.State} {result : Frame.R
     exact (Std.HashSet.mem_union_iff.mp ha).elim hc (hres _ _ _ _ _ _ rfl)
   | revert | halt => exact hc
 
-private theorem cp_start {f : Frame} {a : Address}
-    (h : a ∉ f.checkpoint.selfDestructs) : a ∉ f.startState.selfDestructs := by
-  unfold Frame.startState
-  dsimp only
-  split
-  · exact Std.HashSet.not_mem_emptyWithCapacity
-  · exact h
-
 private theorem cp_spawn_block {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
     (h : step r = .ok (.spawn f p pc)) : f.message.context.block = r.context.block := by
   obtain ⟨_, hm⟩ := step_spawn_message h
@@ -591,7 +583,7 @@ theorem frame_raw_cancun {a : Address} {r : Frame.Running} {out : Except Fault F
     have hsd' := resumeCaller_noDelete hres hsd (fun _ _ _ _ _ _ hh => by
       rw [hh] at he
       rw [enterWith_done_success_deletions hbn he]
-      exact cp_start hsd)
+      exact start_noDeletion hsd)
     obtain ⟨result, rfl, hca'⟩ := resumeCaller_createdAccounts hres
     have hnot : a ∉ result.trail.createdAccounts := by
       rw [enterWith_done_createdAccounts he]
@@ -607,7 +599,7 @@ theorem frame_raw_cancun {a : Address} {r : Frame.Running} {out : Except Fault F
     have hcrsd : a ∉ cr.state.selfDestructs := by
       change a ∉ cr.state.substate.selfDestructs
       rw [enterWith_selfDestructs he]
-      exact cp_start hsd
+      exact start_noDeletion hsd
     have hcrca : a ∉ cr.state.createdAccounts := by
       rw [enterWith_createdAccounts he]
       exact entered_not_created hstep hcode (hca ▸ hc)
@@ -644,7 +636,7 @@ theorem frame_raw_cancun {a : Address} {r : Frame.Running} {out : Except Fault F
         exact cp_resumed hsd (fun _ _ _ _ _ _ hh => by
           rw [hh] at he
           rw [enterWith_done_success_deletions hbn he]
-          exact cp_start hsd)
+          exact start_noDeletion hsd)
       · rw [hca', enterWith_done_createdAccounts he]
         exact entered_not_created hstep hcode (hca ▸ hc)
   | @callRanEnd _ child _ _ cr raw _ hstep he run hres =>
@@ -655,7 +647,7 @@ theorem frame_raw_cancun {a : Address} {r : Frame.Running} {out : Except Fault F
     have hcrsd : a ∉ cr.state.selfDestructs := by
       change a ∉ cr.state.substate.selfDestructs
       rw [enterWith_selfDestructs he]
-      exact cp_start hsd
+      exact start_noDeletion hsd
     have hcrca : a ∉ cr.state.createdAccounts := by
       rw [enterWith_createdAccounts he]
       exact entered_not_created hstep hcode (hca ▸ hc)
@@ -1055,7 +1047,8 @@ theorem isHistory_code_cancun {cfg : ChainConfig} {start now : BlockChain}
     have hcov : ∀ r ∈ runs, CodePersistsFork r.fork :=
       fun r hm => covered r (List.mem_append_left _ hm)
     have hlast := covered last (List.mem_append_right _ (List.mem_singleton_self _))
-    have hlen : (runs ++ [last]).length = runs.length + 1 := by simp
+    have hlen : (runs ++ [last]).length = runs.length + 1 := by
+      simp only [List.length_append, List.length_singleton]
     by_cases hjl : j < runs.length
     · have hc' : runs[j].post.state.getCode a = code := by
         rw [List.getElem_append_left hjl] at hc
@@ -1069,17 +1062,17 @@ theorem isHistory_code_cancun {cfg : ChainConfig} {start now : BlockChain}
       · have hk' : k = runs.length := by omega
         subst hk'
         rw [List.getElem_append_right (Nat.le_refl _)]
-        simpa using hpost
+        simpa only [Nat.sub_self, List.getElem_cons_zero] using hpost
     · have hj' : j = runs.length := by omega
       subst hj'
       have hpost : last.post.state.getCode a = code := by
         rw [List.getElem_append_right (Nat.le_refl _)] at hc
-        simpa using hc
+        simpa only [Nat.sub_self, List.getElem_cons_zero] using hc
       refine ⟨fun k hk hjk => ?_, hpost⟩
       have hk' : k = runs.length := by omega
       subst hk'
       rw [List.getElem_append_right (Nat.le_refl _)]
-      simpa using hpost
+      simpa only [Nat.sub_self, List.getElem_cons_zero] using hpost
 
 /-- **Code read at the end of block `j` of a history is there where the history ends.** -/
 theorem history_code_cancun (hist : History) (hcov : hist.ForksSatisfy CodePersistsFork)
