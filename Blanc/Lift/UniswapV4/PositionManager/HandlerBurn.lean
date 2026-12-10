@@ -1,6 +1,7 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerFmp
 import Blanc.Lift.UniswapV4.PositionManager.GasToCall
 import Blanc.Lift.UniswapV4.PositionManager.TransferKit
+import Blanc.Lift.UniswapV4.PositionManager.HandlerLockSites
 
 /-! # The deployed `BURN_POSITION` handler, from its entry to the end of solmate's `_burn`
 
@@ -14,7 +15,8 @@ approval word (`0x5058`), each cleared in its address bits.
 `burnFront` walks this stretch for any obligations `S` and `C`: every store on it is a
 `BurnStore` (a balance word, or one of the three token words written after the check passed at the
 check's node, with only static calls between), every spawn on it is static, and it hands the walk
-on at `0x425f` (after `_burn` returns) with the check's node kept.
+on at `0x425f` (after `_burn` returns) with the check's node kept, and with the node that read the
+lock for the check (`LockReadAt`: the read at `0x41e7`, in the check's world).
 -/
 
 namespace Blanc.Lift.UniswapV4.PositionManager.HandlerBurn
@@ -23,11 +25,22 @@ open Jaune Blanc.Lift Blanc.Chain
 open ApprovalWalk SubscribeWalk HandlerKit HandlerFmp
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall (lockKey lockWord)
 
+/-- **The lock was read for the check**: a node `r` of `F`'s spine that is one of the handlers'
+reads of the lock (`HandlerLockSites.handlerReads`, if `F` runs the position manager's code and `r` is
+at an instruction start, which a frame entered at pc `0` gives every node), whose world is the check
+node `g`'s (between the two lie only stack operations and the jump into the check). -/
+def LockReadAt (F g : Frame.Run.Node) : Prop :=
+  ∃ r ∈ Frame.Run.spine F.run,
+    (r.start.context.code = code → StartAt code r.start.pc → r.start.pc ∈ HandlerLockSites.handlerReads) ∧
+      r.start.state.world = g.start.state.world
+
 /-- **The check's node of a handler**: `g` is the first node of the `onlyIfApproved` check at
-`0x32b6`, in `F`'s context, and the check passes there for the lock's holder and `tok`. -/
+`0x32b6`, in `F`'s context, the check passes there for the lock's holder and `tok`, and the lock was
+read for it by a handler's read in `g`'s world (`LockReadAt`). -/
 def GuardAt (F g : Frame.Run.Node) (tok : U256) : Prop :=
   g.start.pc = 0x32b6 ∧ g.start.context = F.start.context ∧
-    GuardPass F g.start.state.world (lockWord g.start.state.world F.start.context).toAddress tok
+    GuardPass F g.start.state.world (lockWord g.start.state.world F.start.context).toAddress tok ∧
+    LockReadAt F g
 
 /-- **A store of the burn's front stretch**: a balance word, whose key the frame hashed; or, after
 the check's node `g` for `tok` with only static calls between, the record word of `tok` set to
@@ -263,6 +276,33 @@ theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
     show SAhead F g S C nx ek'
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
 
+/-- The burn's read of the lock (`TLOAD`, then `PUSH2 0x41f1`) is at `0x41e7`, unless the frame
+stopped there. -/
+theorem tload_pc_or {f : SFunc} {hp : [(0x41 : UInt8), 0xf1].length ≤ 32}
+    (hs : SFunc.RunPrefix cert nd (.next (.plain .tload) (.next (.push [0x41, 0xf1] hp) f)) endN) :
+    nd.parentNext = none ∨
+      (nd.start.context.code = code → StartAt code nd.start.pc → nd.start.pc = 0x41e7) := by
+  cases hs with
+  | cut _ hpn => exact .inl hpn
+  | @next _ n1 _ _ _ hop _ hpn _ hs' =>
+    refine .inr fun hcode hstart => ?_
+    have hop' : nd.start.context.code.getOp nd.start.pc = some (.next (.plain .tload)) := hop
+    have pc1 : n1.start.pc = nd.start.pc + 1 := by
+      rcases parentNext_step hpn with h | ⟨_, _, h⟩
+      · rcases step_next_pc h with ⟨n, hn, hpc⟩ | ⟨j, hj, -⟩
+        · cases hop'.symm.trans hn
+          exact hpc
+        · rw [hop'] at hj; cases hj
+      · obtain ⟨x, hx, -⟩ := step_spawn_pc h
+        rw [hop'] at hx; cases hx
+    have op1 : n1.start.context.code.getOp n1.start.pc = some (.next (.push [0x41, 0xf1] hp)) := by
+      cases hs' with
+      | cut hop1 _ => exact hop1
+      | next hop1 _ _ _ _ => exact hop1
+    rw [(parentNext_context hpn).1, hcode, pc1] at op1
+    rw [hcode] at hop'
+    exact HandlerLockSites.burn_tload_site hstart hop' op1
+
 /-- **The burn's front stretch** (`0x41c1` to `0x425f`): the lock's holder passes the check for the
 token, every store is a `BurnStore`, every spawn is static, and the walk goes on at `0x425f` from
 the check's node `g`. Given a valid free-memory pointer at the entry (`fmp`, which the action
@@ -284,13 +324,24 @@ theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
   dsimp only [t_41c1_c272] at hs
   step_spine_all
   simp only [List.set] at hst
-  apply cpsPre_tload hs hc hst hm hw
+  rcases tload_pc_or hs with last | pcR
+  · cases hs with
+    | cut hop hpn => exact SpineCut.cut (R := SAhead F g0 S C) hop rfl (by intro h; cases h) hpn
+    | next _ _ hpn _ _ => rw [last] at hpn; cases hpn
+  generalize hr : nx = r at hs hc hst hm hw pcR ⊢
+  refine SAhead.rebase ?_
+  have hwR := hw
+  refine cpsPre_tload (R := SAhead F r S C) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   step_spine_all
-  clear * - rules hS hC k hs hc hst hm hw fmp
+  clear * - rules hS hC k hs hc hst hm hw fmp pcR hwR
   refine SAhead.enterCall (show cert.prog[167]? = some t_32b6_c167 from rfl) hs hc hst hm hw ?_
   intro gN ek' _ gpc hs hc hst hm gw cont
-  refine SAhead.rebase ?_
+  refine SAhead.rebaseFrom fun locR _ => ?_
+  have lockRead : LockReadAt F gN :=
+    ⟨r, locR.subset (spine_self_mem r), fun hcode hstart => by rw [pcR hcode hstart]; decide,
+      hwR.trans gw.symm⟩
+  clear pcR hwR locR
   have gc := hc
   refine guardWalk hs hc hst hm gw ?_
   intro mid v M1 same hc hst hm hw pass fm1
@@ -309,7 +360,7 @@ theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
         121, 85, 22, 205, 164, 31, 39, 170, 20, 91, 143, 48, 10, 248, 122] = lockKey := by decide +kernel
     have pass' := pass v0
     rw [key] at pass'
-    have guard : GuardAt F gN x0 := ⟨pc, gc, by rw [gw]; exact pass'⟩
+    have guard : GuardAt F gN x0 := ⟨pc, gc, by rw [gw]; exact pass', lockRead⟩
     clear * - rules hS hC k hs hc hst hm hw guard f1
     show SAhead F gN S C nx ek
     dsimp only [t_41f7_c272] at hs

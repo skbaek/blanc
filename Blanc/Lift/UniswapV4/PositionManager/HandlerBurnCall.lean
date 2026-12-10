@@ -1,5 +1,6 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerBurn
 import Blanc.Uniswap.V4.LiquidityCall
+import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapWords
 
 /-! # The burn's call to the manager's `modifyLiquidity`
 
@@ -67,106 +68,6 @@ theorem selWord_read (M : Memory) (i : Nat) :
   rw [List.take_left' (Memory.read_length _ _ _)] at h4
   rw [h4]
   decide +kernel
-
-/-! ### After the check's node, calls allowed -/
-
-section
-
-variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
-
-/-- **`Ahead` after the check's node `g`**, with calls possibly between: if `g` lies on `F`'s spine
-and `nd` on `g`'s, every store and spawn ahead of `nd` meets `S` and `C`. -/
-def EAhead (F g : Frame.Run.Node) (S : Frame.Run.Node → Prop) (C : Frame.Run.Node → Spawn → Prop)
-    (nd : Frame.Run.Node) (endN : Option Frame.Run.Node) : Prop :=
-  Frame.Run.spine g.run <:+ Frame.Run.spine F.run → nd ∈ Frame.Run.spine g.run → Ahead F S C nd endN
-
-/-- The next node of a node lies on its spine. -/
-theorem mem_spine_of_parentNext {nd nx : Frame.Run.Node} (next : nd.parentNext = some nx) :
-    nx ∈ Frame.Run.spine nd.run := by
-  rw [spine_of_parentNext_some next]
-  exact List.mem_cons_of_mem _ (spine_self_mem nx)
-
-instance : SpineStep (EAhead F g S C) where
-  step hop quiet noStore next k := fun loc mem =>
-    SpineStep.step (R := Ahead F S C) hop quiet noStore next
-      (k loc (spine_mem_spine_trans mem (mem_spine_of_parentNext next)))
-
-instance : SpineCut (EAhead F g S C) where
-  cut hop quiet noStore last := fun _ _ => SpineCut.cut (R := Ahead F S C) hop quiet noStore last
-
-/-- A walk with calls allowed since the check's node is one with none. -/
-theorem EAhead.sahead {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
-    (h : EAhead F g S C nd endN) : SAhead F g S C nd endN :=
-  fun loc pre => h loc pre.mem
-
-/-- Forget the check's node. -/
-theorem EAhead.drop {nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
-    (h : Ahead F S C nd endN) : EAhead F g S C nd endN :=
-  fun _ _ => h
-
-variable {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
-
-/-- Enter an internal helper with calls allowed since the check's node; the helper's body is
-walked from it too. -/
-theorem EAhead.enterCall
-    {idx : Nat} {gf : SFunc} {ctx : CallContext} {mem : Memory} {W : World} {d : U256}
-    {rest : List U256} (found : c.prog[idx]? = some gf)
-    (run : SFunc.RunPrefix c nd (.callNext idx f) endN) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = d :: rest) (hm : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = W)
-    (k : ∀ nx ek, SFunc.RunPrefix c nx gf ek → nx.start.context = ctx →
-      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem → nx.start.state.world = W →
-      (∀ mid, ek = some mid → SFunc.RunPrefix c mid f endN) → EAhead F g S C nx ek) :
-    EAhead F g S C nd endN := by
-  cases run with
-  | cut hop hpn => exact SpineCut.cut (R := EAhead F g S C) hop rfl (by intro h; cases h) hpn
-  | callHalt d' hg hop next burn subrun =>
-    cases Option.some.inj (hg.symm.trans found)
-    have st := burn.stack_eq
-    rw [hst, List.singleton_append] at st
-    exact SpineStep.step (R := EAhead F g S C) hop rfl (by intro h; cases h) next
-      (k _ none subrun ((parentNext_context next).1.trans hc) (List.cons.inj st).2.symm
-        (byteEq_of_eq burn.memory_eq hm) (burn.world_eq.trans hw) (fun _ h => by cases h))
-  | @callRet _ nx mid _ e _ _ _ d' _ hg hop next burn subrun _ cont =>
-    cases Option.some.inj (hg.symm.trans found)
-    have st := burn.stack_eq
-    rw [hst, List.singleton_append] at st
-    exact SpineStep.step (R := EAhead F g S C) hop rfl (by intro h; cases h) next
-      (k nx (some mid) subrun ((parentNext_context next).1.trans hc) (List.cons.inj st).2.symm
-        (byteEq_of_eq burn.memory_eq hm) (burn.world_eq.trans hw)
-        (fun _ h => by cases Option.some.inj h; exact cont))
-
-/-- **Pass a `CALL` from the check's node**: prove `C` of its spawn there (the walk has spawned
-only static children since `g`); after it, the walk goes on with calls allowed. -/
-theorem SAhead.callE {ctx : CallContext} {mem : Memory} {gas target value ii size oi os : U256}
-    {rest : List U256} (hn : ctx.block.rules.stateGas = none)
-    (run : SFunc.RunPrefix c nd (.next (.message .call) f) endN) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = gas :: target :: value :: ii :: size :: oi :: os :: rest)
-    (hm : nd.start.state.memory.ByteEq mem)
-    (atNode : Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g nd →
-      ∀ s, nodeSpawn nd = some s → s.child.message.context.calldata = (mem.read ii.toNat size.toNat).1 →
-        C nd s)
-    (k : ∀ nx (flag : U256) (bytes : Bytes), SFunc.RunPrefix c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = flag :: rest → bytes.length ≤ os.toNat →
-      nx.start.state.memory.ByteEq (mem.write oi.toNat bytes) → EAhead F g S C nx endN) :
-    SAhead F g S C nd endN := by
-  intro loc pre
-  have hop : nd.start.context.code.getOp nd.start.pc = some (.next (.message .call)) := by
-    cases run with
-    | cut hop _ => exact hop
-    | next hop _ _ _ _ => exact hop
-  refine Ahead.message run ?_ ?_
-  · intro s sp
-    obtain ⟨pending, actual⟩ := message_spawn_of_nodeSpawn hop sp
-    have data := (message_step_spawn_eq_of_call hst (hc ▸ hn) actual).2.2.2.2.2.1
-    exact atNode loc pre s sp (data.trans (Memory.read_eq_of_agreeOn (hm.agreeOn _ _)))
-  · intro nx next step tail
-    obtain ⟨⟨flag, stack⟩, bytes, len, memory⟩ := NextOp.call_run_effects hst step
-    exact k nx flag bytes tail ((parentNext_context next).1.trans hc) stack len
-      (byteEq_of_eq memory (byteEq_write (fun j => (Memory.byteAt_extends _ _ j).trans (hm j)) _ _))
-      loc (spine_mem_spine_trans pre.mem (mem_spine_of_parentNext next))
-
-end
 
 /-! ### The packet's two facts, carried through the encoder's writes -/
 
@@ -240,12 +141,6 @@ theorem Packet2.calldata {M : Memory} {q x : U256} {n : Nat} (pk : Packet2 M q x
   refine ⟨?_, ?_⟩
   · rw [calldataSelector_read _ (by omega), pk.1, selModifyLiquidity_bytes]
   · rw [calldataWord_of_read _ 8 (by omega), show q.toNat + (4 + 32 * 8) = q.toNat + 0x104 from rfl, pk.2.1]
-
-/-- A difference that does not wrap. -/
-theorem toNat_sub_of_toNat_le {E q : U256} (h : q.toNat ≤ E.toNat) : (E - q).toNat = E.toNat - q.toNat := by
-  have hE := U256.toNat_lt (x := E)
-  rw [U256.toNat_sub, Nat.lowBits, show 2 ^ 256 + E.toNat - q.toNat = (E.toNat - q.toNat) + 2 ^ 256 by omega,
-    Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
 
 /-! ### The checks after the call: no store, no message, memory kept -/
 
@@ -700,7 +595,7 @@ theorem burnLiquidity (rules : F.start.context.block.rules.stateGas = none)
   show SAhead F g S C nx ek
   refine SAhead.callE (rules ▸ rfl) hs hc hst hm ?_ ?_
   · intro loc pre s sp data
-    have size : 0x124 ≤ (E - Q0).toNat := by rw [toNat_sub_of_toNat_le (by omega)]; omega
+    have size : 0x124 ≤ (E - Q0).toNat := by rw [PoolManager.toNat_sub_of_le (by omega)]; omega
     obtain ⟨sel, word⟩ := pk.calldata size
     rw [← data] at sel word
     exact hCall nx s loc pre sp sel word
