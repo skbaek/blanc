@@ -390,10 +390,10 @@ theorem Lp.callbackWorld_count_clear {S : List Bytes} {W : World} {a : Address}
 /-- **The slot TAKE_PAIR reads for a currency of the pool** is the position manager's delta slot
 in that currency: the callback's frame runs as the position manager, and its call data holds the
 pool's two currencies. -/
-theorem Lp.takeKey_eq {W : World} {t : U256} {x : Nat} {recipient : Address}
+theorem Lp.takeKey_eq {W : World} {t : U256} {x min0 min1 : Nat} {recipient : Address}
     {site : Frame.Running} (siteRec : site.context.recipient = Posm.addr)
     (sitePacket : site.context.calldata =
-      Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
     currencyDeltaKey site.context (cw site.context 0x224) =
         Nat.toU256 (hashSlot (deltaPre Posm.addr (Lp.poolKey W t).currency0) 0) ∧
       currencyDeltaKey site.context (cw site.context 0x244) =
@@ -401,11 +401,11 @@ theorem Lp.takeKey_eq {W : World} {t : U256} {x : Nat} {recipient : Address}
   have word0 : cw site.context 0x224 = (Lp.poolKey W t).currency0.toU256 := by
     change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x224) 32 0) = _
     rw [sitePacket]
-    exact Lp.callback_word t x _ _ recipient 0x224 17 _ (by decide +kernel) rfl
+    exact Lp.callback_wordWith t x min0 min1 _ _ recipient 0x224 17 _ (by decide +kernel) rfl
   have word1 : cw site.context 0x244 = (Lp.poolKey W t).currency1.toU256 := by
     change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x244) 32 0) = _
     rw [sitePacket]
-    exact Lp.callback_word t x _ _ recipient 0x244 18 _ (by decide +kernel) rfl
+    exact Lp.callback_wordWith t x min0 min1 _ _ recipient 0x244 18 _ (by decide +kernel) rfl
   have key : ∀ c : Address, currencyDeltaKey site.context c.toU256 =
       Nat.toU256 (hashSlot (deltaPre Posm.addr c) 0) := by
     intro c

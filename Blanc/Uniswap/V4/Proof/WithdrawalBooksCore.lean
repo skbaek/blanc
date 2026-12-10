@@ -163,12 +163,12 @@ theorem Lp.owed_lt_of_solvent {W : World} {t : U256} {x : Nat} {holders : Finset
 /-! ### The conditions, monotone in their tail -/
 
 /-- **The walk's conditions are monotone in their tail.** -/
-theorem Lp.NegativeModifyCore.imp {W : World} {a : Address} {t : U256} {x : Nat}
+theorem Lp.NegativeModifyCore.imp {W : World} {a : Address} {t : U256} {x min0 min1 : Nat}
     {site : Frame.Running} {access : Nat} {tail tail' : Frame → World → U256 → Nat → Prop}
     (weaker : ∀ (child : Frame) (after : World) (low : U256) (charge : Nat),
       tail child after low charge → tail' child after low charge)
-    (core : Lp.NegativeModifyCore W a t x 0 0 site access tail) :
-    Lp.NegativeModifyCore W a t x 0 0 site access tail' := by
+    (core : Lp.NegativeModifyCore W a t x min0 min1 site access tail) :
+    Lp.NegativeModifyCore W a t x min0 min1 site access tail' := by
   unfold Lp.NegativeModifyCore at core
   obtain ⟨a0, a1, owed, ticks, lowerAligned, upperAligned, positionFits, fits0, fits1,
       belowMath, insideMath, aboveMath, highFits, lowFits, keys, keyCount0, keyCount1,
@@ -186,7 +186,7 @@ carries the lock facts over preimages that list the position manager's two delta
 condition of `Lp.NegativeModifyCore` but its tail holds, with the two principal amounts the
 statements' `Blanc.CL.principalDown`. -/
 theorem Lp.negativeModifyCore_of_booked
-    {S : List Bytes} {W : World} {a : Address} {t : U256} {x : Nat} {recipient : Address}
+    {S : List Bytes} {W : World} {a : Address} {t : U256} {x min0 min1 : Nat} {recipient : Address}
     {site : Frame.Running} {access : Nat}
     (hx : 0 < x) (part : x ≤ Lp.liquidity W t)
     (booked : PositionBooked W (Lp.position W t))
@@ -197,14 +197,14 @@ theorem Lp.negativeModifyCore_of_booked
     (tracked1 : deltaPre Posm.addr (Lp.poolKey W t).currency1 ∈ S)
     (apart : Lp.WordsApart W t)
     (sitePacket : site.context.calldata =
-      Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
     let child := modifyChild site.context (Lp.callbackWorld W a) site.state
-      (Lp.vals W a t x) site.state.machine.gasLeft access
+      (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
     child.message.context.caller = Posm.addr →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.NegativeModifyCore W a t x 0 0 site access fun _ _ _ _ => True := by
+    Lp.NegativeModifyCore W a t x min0 min1 site access fun _ _ _ _ => True := by
   intro child childCaller childRec childPacket childWorld
   let C := child.message.context
   let V := child.checkpoint.world
@@ -466,7 +466,7 @@ theorem Lp.negativeModifyCore_of_booked
 `Lp.negativeModifyCore_of_booked`, with the books' facts of the token's position read off the
 model refinement (`Proof.RelOn`) over preimages that list the position's. -/
 theorem Lp.negativeModifyCore_of_books
-    {S : List Bytes} {G : Proof.Ghost} {W : World} {a : Address} {t : U256} {x : Nat}
+    {S : List Bytes} {G : Proof.Ghost} {W : World} {a : Address} {t : U256} {x min0 min1 : Nat}
     {recipient : Address} {site : Frame.Running} {access : Nat}
     (hx : 0 < x) (part : x ≤ Lp.liquidity W t)
     (related : Proof.RelOn S W G) (listed : ∀ pre ∈ (Lp.position W t).readPre, pre ∈ S)
@@ -477,14 +477,14 @@ theorem Lp.negativeModifyCore_of_books
     (tracked1 : deltaPre Posm.addr (Lp.poolKey W t).currency1 ∈ S)
     (apart : Lp.WordsApart W t)
     (sitePacket : site.context.calldata =
-      Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient) :
     let child := modifyChild site.context (Lp.callbackWorld W a) site.state
-      (Lp.vals W a t x) site.state.machine.gasLeft access
+      (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
     child.message.context.caller = Posm.addr →
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.NegativeModifyCore W a t x 0 0 site access fun _ _ _ _ => True :=
+    Lp.NegativeModifyCore W a t x min0 min1 site access fun _ _ _ _ => True :=
   Lp.negativeModifyCore_of_booked hx part
     (positionBooked_of_relOn related listed (Nat.lt_of_lt_of_le hx part)) fits facts locked
     preApart tracked0 tracked1 apart sitePacket
