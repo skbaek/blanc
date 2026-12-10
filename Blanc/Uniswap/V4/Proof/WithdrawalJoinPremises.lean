@@ -18,9 +18,8 @@ What stays a hypothesis:
   that is no precompile and calldata below `2^63` bytes (`RootEntry`). The entry and size parts
   are Jaune facts that are private there (`FrameRun/EnteredExecutions.lean`,
   `FrameRun/Sized.lean`).
-* `native` and `token`: the pool's currencies are ether and the book's token, as the join is
-  stated.
-* the owed amounts are below `2^127` only given the manager's token balance below `2^127`; the
+* `token`: currency 1 is the book's token (`Lp.joinPremises_of_headline'` discharges it).
+* the owed amounts are below `2^127` only given the manager's balance of each token below `2^127`; the
   join's walk gives that balance where the removal opens (`Lp.balance_lt_of_belowLimit`).
 -/
 
@@ -30,7 +29,8 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.Lift.UniswapV4 Head
 
 /-- **The join's premises from the headline's parts.** For a history under the manager's forks,
 what is read at block ends, the withdrawal sent as the block's next transaction and run as
-`execution`, the currencies behaving (ether for `currency0`, the book's token for `currency1`),
+`execution`, the currencies behaving (ether or a token for `currency0`, the book's token for
+`currency1`),
 the virtually-certain part, the position at the call as read (`SamePosition`), and the root
 executions of the block so far entering their frames (`rootsOK`), at
 `W := execution.running.state.world` and `S := Lp.landingSeeds landing execution W held.t`:
@@ -39,15 +39,16 @@ executions of the block so far entering their frames (`rootsOK`), at
    code.
 2. At `W`, the position's pool is the one read, its hook has no removal callback, the owner may
    act on it, it holds at least the amount asked, and the removal's words are apart.
-3. The token is neither contract.
+3. The token is neither contract, nor is a currency-0 token, and the currencies are in order.
 4. The books at `W`: a ghost related over `S`, the position's preimages in `S`, the lock facts,
-   the hash premise over `S`, the manager locked, and, given the manager's token balance below
-   `2^127`, the owed amounts below `2^127`.
+   the hash premise over `S`, the manager locked, and, given the manager's balance of each token
+   below `2^127`, the owed amounts below `2^127`.
 5. `S` holds the position manager's delta words and the range's bitmap words.
 6. The hash premise over the join's seeds (`S` and the two delta words).
 7. At the world the removal's callback starts in, for any caller: the token's layout and code,
-   its state over the join's seeds, no allowance from the manager, and the ether in existence
-   below `2^256`. -/
+   its state over the join's seeds, no allowance from the manager, and currency 0 there
+   (`Lp.FirstAt`: the ether in existence below `2^256`, or the first token's layout, state over
+   the join's seeds and no allowance from the manager). -/
 theorem Lp.joinPremises_of_headline {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
@@ -60,7 +61,6 @@ theorem Lp.joinPremises_of_headline {hist : History} {freshAt posmFreshAt readAt
     (certain : CertainThroughout hist readAt landing execution held)
     (same : ∀ inHist : readAt < hist.runs.length,
       SamePosition held.t (stateWorld hist.runs[readAt].post.state) execution.running.state.world)
-    (native : held.pool.currency0 = 0)
     (token : held.pool.currency1 = books.forCurrency1.token.addr)
     (rootsOK : ∀ root ∈ landing.pre.executions ++ landing.txs.executions, RootEntry root) :
     let W := execution.running.state.world
@@ -72,12 +72,15 @@ theorem Lp.joinPremises_of_headline {hist : History} {freshAt posmFreshAt readAt
     (Lp.poolKey W held.t = held.pool ∧ Lp.NoRemovalHook (Lp.poolKey W held.t) ∧
       Lp.ApprovedOrOwner W held.owner held.t ∧ ask.amount ≤ Lp.liquidity W held.t ∧
       Lp.WordsApart W held.t) ∧
-    -- 3. The token apart from the contracts.
+    -- 3. The tokens apart from the contracts; the currencies in order.
     (B.token.addr ≠ manager ∧ B.token.addr ≠ Posm.addr) ∧
+    (held.pool.currency0 ≠ 0 → held.pool.currency0 ≠ manager ∧ held.pool.currency0 ≠ Posm.addr) ∧
+    held.pool.currency0.toU256.toNat < held.pool.currency1.toU256.toNat ∧
     -- 4. The books at `W`.
     ((∃ Gh, RelOn S W Gh) ∧ (∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S) ∧
       LockFactsOn S W ∧ PreApart (S ++ constantPres) ∧ Locked W ∧
       (B.token.balance W manager < 2 ^ 127 →
+        (held.pool.currency0 ≠ 0 → books.forCurrency0.token.balance W manager < 2 ^ 127) →
         ∀ i : Fin 2, Lp.owed W held.t ask.amount i < 2 ^ 127)) ∧
     -- 5. The tracked words.
     (deltaPre Posm.addr (Lp.poolKey W held.t).currency0 ∈ S ∧
@@ -89,30 +92,32 @@ theorem Lp.joinPremises_of_headline {hist : History} {freshAt posmFreshAt readAt
         (PoolManager.flipWordPos (PoolManager.intW (Lp.position W held.t).hi.val)
           (PoolManager.intW (Lp.poolKey W held.t).tickSpacing.val)).toInt ∈ S) ∧
     -- 6. The join's seeds apart.
-    PreApart (S ++ [deltaPre Posm.addr 0, deltaPre Posm.addr B.token.addr] ++ constantPres) ∧
+    PreApart (S ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr B.token.addr] ++ constantPres) ∧
     -- 7. The token at the callback's world.
     ∀ a, (∀ b ∈ B.token.reads ++ B.allowanceReads,
         manager ≠ b ∧ (Lp.callbackWorld W a).state.Protected b) ∧
-      TokenState (S ++ [deltaPre Posm.addr 0, deltaPre Posm.addr B.token.addr]) B.token 0
+      TokenState (S ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr B.token.addr]) B.token 0
         (Lp.callbackWorld W a) 0 ∧
       (∀ s, B.allowance (Lp.callbackWorld W a) manager s = 0) ∧
       ((Lp.callbackWorld W a).state.get B.token.addr).code.size ≠ 0 ∧
-      totalEther (Lp.callbackWorld W a).state < 2 ^ 256 := by
+      Lp.FirstAt held.pool.currency0 books.forCurrency0
+        (S ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr B.token.addr]) 0 0
+        (Lp.callbackWorld W a) := by
   intro W S B
   have parts := Lp.positionParts_of_same read sends.1 same
   obtain ⟨⟨⟨fresh, posmFresh⟩, -, -⟩, heldAt, -, -⟩ := read
   obtain ⟨-, -, admits, -⟩ := sends
-  obtain ⟨pool, related, listed, facts, preApart, locked, -, owedFits, tokenAt⟩ :=
-    Lp.joinBooks_of_landing forks fresh admits run heldAt native token behave certain.2 rootsOK
+  obtain ⟨pool, related, listed, facts, preApart, locked, -, ordered, owedFits, tokenAt⟩ :=
+    Lp.joinBooks_of_landing forks fresh admits run heldAt token behave certain.2 rootsOK
       fun inHist => (same inHist).2.1
   obtain ⟨-, quiet, hside, hpart, holds⟩ := parts
   obtain ⟨Gh, rel⟩ := related
   have booked := positionBooked_of_relOn rel listed holds
   obtain ⟨tracked0, tracked1, lower, upper⟩ :=
     Lp.withdrawalWords_mem (S := S) (fun x member => List.mem_append_right _ member) booked
-  have nativeIn : deltaPre Posm.addr 0 ∈ S := by
+  have firstIn : deltaPre Posm.addr held.pool.currency0 ∈ S := by
     have member := tracked0
-    rw [pool, native] at member
+    rw [pool] at member
     exact member
   have tokenIn : deltaPre Posm.addr B.token.addr ∈ S := by
     have member := tracked1
@@ -126,16 +131,40 @@ theorem Lp.joinPremises_of_headline {hist : History} {freshAt posmFreshAt readAt
   simp only [currencyOf, tokenNonzero, ↓reduceIte, RuleBooks.forSide] at tokenSide
   obtain ⟨-, reads, -⟩ := tokenSide
   have tokenApart := reads _ List.mem_cons_self
+  -- Currency 0's conduct, where it is a token.
+  have firstSide (token0 : held.pool.currency0 ≠ 0) :
+      books.forCurrency0.token.addr = held.pool.currency0 ∧ TokenBehaves books.forCurrency0 hist freshAt
+        landing (ownCall execution) ask.recipient (ask.gas.forSide .token0) depth := by
+    have side := behave .token0
+    simp only [currencyOf, token0, ↓reduceIte, RuleBooks.forSide] at side
+    exact side
   refine ⟨⟨Lp.managerInPlace_of_fresh landing forks fresh,
       Lp.posmInPlace_of_fresh landing forks posmFresh⟩,
     ⟨pool, quiet, hside, hpart, Lp.wordsApart_of_books rel listed holds preApart lower upper⟩,
-    ⟨tokenApart.1, tokenApart.2.1⟩,
-    ⟨⟨Gh, rel⟩, listed, facts, preApart, locked, fun limit => owedFits limit _ hpart⟩,
+    ⟨tokenApart.1, tokenApart.2.1⟩, fun token0 => ?_, ordered holds,
+    ⟨⟨Gh, rel⟩, listed, facts, preApart, locked, fun limit limit0 => owedFits limit limit0 holds _ hpart⟩,
     ⟨tracked0, tracked1, lower, upper⟩,
-    (Lp.joinSeeds_of_tracked nativeIn tokenIn (tokenAt held.owner).1 preApart).2, fun a => ?_⟩
-  obtain ⟨state, zero, total⟩ := tokenAt a
+    (Lp.joinSeeds_of_tracked firstIn tokenIn (tokenAt held.owner).1 preApart).2, fun a => ?_⟩
+  · obtain ⟨addr0, reads0, -⟩ := firstSide token0
+    have apart0 := reads0 _ List.mem_cons_self
+    rw [addr0] at apart0
+    exact ⟨apart0.1, apart0.2.1⟩
+  obtain ⟨state, zero, first⟩ := tokenAt a
   obtain ⟨layout, code⟩ := Lp.tokenAtCallback reads run a
-  exact ⟨layout, (Lp.joinSeeds_of_tracked nativeIn tokenIn state preApart).1, zero, code,
-    lt_trans total (Nat.pow_lt_pow_right (by decide) (by decide))⟩
+  refine ⟨layout, (Lp.joinSeeds_of_tracked firstIn tokenIn state preApart).1, zero, code, ?_⟩
+  unfold Lp.FirstAt
+  by_cases ether : held.pool.currency0 = 0
+  · rw [ite_eq_left ether] at first ⊢
+    exact lt_trans first (Nat.pow_lt_pow_right (by decide) (by decide))
+  · rw [ite_eq_right ether] at first ⊢
+    obtain ⟨-, reads0, -⟩ := firstSide ether
+    refine ⟨(Lp.tokenAtCallback reads0 run a).1, first.1.congr fun x => ⟨fun member => List.mem_append_left _ member,
+      fun member => ?_⟩, first.2⟩
+    rcases List.mem_append.mp member with member | member
+    · exact member
+    · rcases List.mem_cons.mp member with rfl | member
+      · exact firstIn
+      · rcases List.mem_singleton.mp member with rfl
+        exact tokenIn
 
 end Blanc.V4
