@@ -237,17 +237,9 @@ theorem topLevel_root_prepared {input : TopLevel.Input} {run : TopLevel.Result} 
     | ok top =>
       rw [htop] at ht
       cases ht
-      cases hroot : top.root with
-      | none => simp only [TopLevel.Result.execution?, hroot, Option.map_none, reduceCtorEq] at hr
-      | some running =>
-        simp only [TopLevel.Result.execution?, hroot, Option.map_some, Option.some.injEq] at hr
-        subst root
-        refine ⟨⟨refund, hp⟩, ?_⟩
-        have hentry := Frame.runTop_root htop
-        rw [hroot] at hentry
-        cases he : enterWith ⟨m, cp⟩ cp with
-        | done => rw [he] at hentry; cases hentry
-        | run r => rw [he] at hentry; cases hentry; exact he
+      have entered : Frame.topLevelExecution? ⟨m, cp⟩ = some root := hr
+      obtain ⟨running, he, rfl⟩ := Frame.topLevelExecution?_eq_some entered
+      exact ⟨⟨refund, hp⟩, he⟩
 
 private theorem enterWith_world {f : Frame} {start : Frame.State} {r : Frame.Running}
     (h : enterWith f start = .run r) :

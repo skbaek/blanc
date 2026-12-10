@@ -106,26 +106,28 @@ theorem rf_topPoints (b : Nat) (run : TopLevel.Result) : RollbackFits (topPoints
       subst hj; cases hr
     rw [List.getElem?_cons_succ] at hj
     revert hj
-    cases hroot : top.root with
+    cases hroot : f.topLevelExecution? with
     | none =>
       intro hj
       rcases j with _ | j
       · rw [List.getElem?_cons_zero, Option.some.injEq] at hj
         subst hj
         refine ⟨0, _, Nat.zero_lt_succ _, rfl, ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl⟩, fun k h1 h2 => by omega⟩
-        show f.checkpoint.world = resultWorld f top.result
-        have hf : top.result.failed = true := hr
-        cases hres : top.result with
-        | success => rw [hres] at hf; cases hf
+        show f.checkpoint.world = resultWorld f top
+        have hf : top.failed = true := hr
+        cases top with
+        | success => cases hf
         | revert => rfl
         | halt => rfl
       · rw [List.getElem?_cons_succ, List.getElem?_nil] at hj; cases hj
     | some r =>
+      obtain ⟨running, entered, rfl⟩ := Frame.topLevelExecution?_eq_some hroot
       intro hj
       unfold rootPoints at hj
       dsimp only at hj
-      set c := Frame.settlementCommits (TopLevel.Execution.ofEntry f r).frame (TopLevel.Execution.ofEntry f r).outcome with hcdef
-      set EP := eventPoints b c [] (Frame.Run.events (TopLevel.Execution.ofEntry f r).run)
+      set c := Frame.settlementCommits (TopLevel.Execution.ofEntry f running entered).frame
+        (TopLevel.Execution.ofEntry f running entered).outcome with hcdef
+      set EP := eventPoints b c [] (Frame.Run.events (TopLevel.Execution.ofEntry f running entered).run)
       by_cases hl : j < EP.length
       · rw [List.getElem?_append_left hl] at hj
         obtain ⟨o', ev, -, rfl⟩ := eventPoints_getElem _ _ _ _ _ _ hj
@@ -138,7 +140,7 @@ theorem rf_topPoints (b : Nat) (run : TopLevel.Result) : RollbackFits (topPoints
         subst hj
         have hc0 : c = false := by simpa only [Bool.not_eq_true'] using hr
         refine ⟨0, _, by omega, rfl, ⟨rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl⟩, fun k h1 h2 => ?_⟩
-        · show f.checkpoint.world = settledWorld (TopLevel.Execution.ofEntry f r)
+        · show f.checkpoint.world = settledWorld (TopLevel.Execution.ofEntry f running entered)
           rw [settledWorld_of_not_commits hc0]; rfl
         · rcases k with _ | k
           · omega

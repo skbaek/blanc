@@ -122,35 +122,21 @@ theorem topLevel_settlement_code_noDeletion {input : TopLevel.Input} {run : TopL
     have hcd : a ∉ cp.selfDestructs := fun ha => hd ((prepare_deletions_noStateGas hn hp) ▸ ha)
     change f.runTop.map (.frame f refund) = .ok run at h
     obtain ⟨top, htop, rfl⟩ := map_ok_source h
-    cases hr : top.root with
+    cases hr : f.topLevelExecution? with
     | none =>
-      have he := Frame.runTop_root htop
-      rw [hr] at he
-      cases henter : enterWith f cp with
-      | run r => rw [henter] at he; cases he
-      | done res =>
-        change (match enterWith f cp with | .done result => result.map _ | .run r => _) = _ at htop
-        rw [henter] at htop
-        obtain ⟨result, hresult, rfl⟩ := map_ok_source htop
-        cases result with
-        | halt | revert => simp only [TopLevel.Result.settlement, hn]; exact ⟨hck, Std.HashSet.not_mem_emptyWithCapacity⟩
-        | success =>
-          rw [hresult] at henter
-          simp only [TopLevel.Result.settlement, hn]
-          exact ⟨enterWith_done_code hsize hck hdeposit henter,
-            fun ha => hcd (enterWith_done_success_deletions hnc henter ▸ ha)⟩
-    | some running =>
-      let root := TopLevel.Execution.ofEntry f running
-      have hroot : (TopLevel.Result.frame f refund top).execution? = some root := by
-        simp only [TopLevel.Result.execution?, hr, Option.map_some, root]
+      have henter : enterWith f cp = .done (.ok top) := runTop_done_of_no_execution htop hr
+      cases top with
+      | halt | revert => simp only [TopLevel.Result.settlement, hn]; exact ⟨hck, Std.HashSet.not_mem_emptyWithCapacity⟩
+      | success =>
+        simp only [TopLevel.Result.settlement, hn]
+        exact ⟨enterWith_done_code hsize hck hdeposit henter,
+          fun ha => hcd (enterWith_done_success_deletions hnc henter ▸ ha)⟩
+    | some root =>
+      obtain ⟨running, hentry, rfl⟩ := Frame.topLevelExecution?_eq_some hr
+      let root := TopLevel.Execution.ofEntry f running hentry
+      have hroot : (TopLevel.Result.frame f refund top).execution? = some root := hr
       have hcode := topLevel_root_code_noStateGas hsize hnd hn hin hc accepted hroot
-      have hsettle := Frame.runTop_settled htop hr
-      have hentry : enterWith f cp = .run running := by
-        have he := Frame.runTop_root htop
-        rw [hr] at he
-        cases henter : enterWith f cp with
-        | done x => rw [henter] at he; cases he
-        | run r => rw [henter] at he; cases he; rfl
+      have hsettle : root.settled = .ok top := Frame.runTop_settled htop hr
       have hraw := frame_raw_noDeletion root.run hcode.noStateGas
         (by
           change a ∉ running.state.substate.selfDestructs
@@ -162,20 +148,16 @@ theorem topLevel_settlement_code_noDeletion {input : TopLevel.Input} {run : TopL
           { world := settledWorld root, block := 0, restored := !Frame.settlementCommits root.frame root.outcome,
             deleting := settledDeleting root }
         exact List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_singleton_self _))
-      change root.settled = .ok top.result at hsettle
       unfold settledWorld at hworld
       rw [hsettle] at hworld
-      cases ht : top.result with
+      cases top with
       | halt | revert =>
-        simp only [TopLevel.Result.settlement, hn, ht]
-        rw [ht] at hworld
+        simp only [TopLevel.Result.settlement, hn]
         exact ⟨hworld, Std.HashSet.not_mem_emptyWithCapacity⟩
       | success out gas meter world sub trail =>
-        simp only [TopLevel.Result.settlement, hn, ht]
+        simp only [TopLevel.Result.settlement, hn]
         change root.outcome >>= settle root.frame = _ at hsettle
-        rw [ht] at hsettle
         obtain ⟨e, he, hs⟩ := Except.bind_eq_ok hsettle
-        rw [ht] at hworld
         exact ⟨hworld, fun ha => hraw e he (settle_success_deletions hnc hs ▸ ha)⟩
 
 end Blanc.Chain

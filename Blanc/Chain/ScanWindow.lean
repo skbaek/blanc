@@ -495,10 +495,8 @@ theorem winSeg_top (b : Nat) (run : TopLevel.Result)
   | frame f refund top =>
     unfold topPoints
     refine winSeg_append m tok bal start (A := [_]) (winSeg_neutral m tok bal start ⟨rfl, rfl, rfl⟩) ?_
-    cases hr : top.root with
-    | some r =>
-      refine winSeg_root m tok bal start b _ (h _ ?_)
-      simp only [TopLevel.Result.execution?, hr, Option.map_some]
+    cases hr : f.topLevelExecution? with
+    | some r => exact winSeg_root m tok bal start b _ (h _ hr)
     | none => exact winSeg_neutral m tok bal start ⟨rfl, rfl, rfl⟩
 
 theorem winSeg_tx (b : Nat) (run : Transaction.Result)

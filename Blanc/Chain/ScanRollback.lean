@@ -249,25 +249,26 @@ theorem rollback_topPoints (b : Nat) (run : TopLevel.Result) : RollbackFrom (top
   | frame f refund top =>
     unfold topPoints
     dsimp only
-    rcases htr : top.root with _ | r
+    rcases htr : f.topLevelExecution? with _ | root
     · intro j pt hj hres
       rcases j with _ | _ | j
       · cases (Option.some.inj hj).symm ▸ hres
       · have hpt := Option.some.inj hj
         subst hpt
         refine ⟨0, _, by omega, rfl, fun x => ?_, fun k pk h1 h2 _ => absurd h2 (by omega)⟩
-        have hfail : top.result.failed = true := hres
-        show ((resultWorld f top.result).state.get x).storage = _
+        have hfail : top.failed = true := hres
+        show ((resultWorld f top).state.get x).storage = _
         unfold resultWorld
-        cases hres' : top.result with
-        | success => rw [hres'] at hfail; cases hfail
+        cases top with
+        | success => cases hfail
         | revert => rfl
         | halt => rfl
       · rw [List.getElem?_cons_succ, List.getElem?_cons_succ, List.getElem?_nil] at hj
         cases hj
     · dsimp only
-      have hframe : (TopLevel.Execution.ofEntry f r).frame = f := rfl
-      generalize TopLevel.Execution.ofEntry f r = root at hframe ⊢
+      have hframe : root.frame = f := by
+        obtain ⟨_, _, rfl⟩ := Frame.topLevelExecution?_eq_some htr
+        rfl
       unfold rootPoints
       dsimp only
       have hset : ∀ x, ((settledWorld root).state.get x).storage = (f.checkpoint.world.state.get x).storage ∨

@@ -176,30 +176,24 @@ theorem topLevel_settlement_storage {a : Address} {input : TopLevel.Input}
     have protectedAccount := protected_of_code checkpointCode
     change f.runTop.map (.frame f refund) = .ok run at ran
     obtain ⟨top, frameRan, rfl⟩ := map_ok_source ran
-    cases entry : enterWith f f.checkpoint with
-    | done result =>
-      have unwrapped := frameRan
-      unfold Frame.runTop at unwrapped
-      rw [entry] at unwrapped
-      obtain ⟨result, succeeded, rfl⟩ := map_ok_source unwrapped
-      refine Or.inl ⟨rfl, ?_⟩
-      cases result with
+    cases noCode : f.topLevelExecution? with
+    | none =>
+      have entry := runTop_done_of_no_execution frameRan noCode
+      refine Or.inl ⟨noCode, ?_⟩
+      cases top with
       | halt | revert =>
         simpa only [TopLevel.Result.settlement, noGas] using checkpointStorage
       | success bytes gas meter world sub trail =>
-        rw [succeeded] at entry
         have kept := (enterWith_keeps_account a f f.checkpoint protectedAccount target).2
           bytes gas meter world sub trail entry
         simpa only [TopLevel.Result.settlement, noGas] using checkpointStorage.trans kept.storage
-    | run running =>
-      have topEntry := (Frame.runTop_root frameRan).trans (by rw [entry])
-      let root := TopLevel.Execution.ofEntry f running
-      have topSettled : root.settled = .ok top.result := Frame.runTop_settled frameRan topEntry
-      refine Or.inr ⟨root, by simp only [TopLevel.Result.execution?, topEntry, Option.map_some, root],
-        entry, checkpointStorage, ?_⟩
+    | some root =>
+      have topSettled : root.settled = .ok top := Frame.runTop_settled frameRan noCode
+      obtain ⟨running, entry, rfl⟩ := Frame.topLevelExecution?_eq_some noCode
+      refine Or.inr ⟨_, noCode, entry, checkpointStorage, ?_⟩
       unfold settledWorld
       rw [topSettled]
-      cases result : top.result <;> simp only [TopLevel.Result.settlement, result, noGas] <;> rfl
+      cases top <;> simp only [TopLevel.Result.settlement, noGas] <;> rfl
 
 /-- Fees, the deletion list and the touched-account sweep preserve persistent storage at a
 nonempty contract excluded from the transaction's deletions. -/

@@ -471,16 +471,18 @@ theorem topPoints_rootCaller {input : TopLevel.Input} {run : TopLevel.Result} (b
   cases run with
   | refused => rw [topPoints, List.getElem?_nil] at hj; cases hj
   | frame f refund top =>
-    cases hroot : top.root with
+    cases hroot : f.topLevelExecution? with
     | none =>
       have hm := List.mem_of_getElem? hj
       simp only [topPoints, hroot, List.mem_cons, List.not_mem_nil, or_false] at hm
       rcases hm with rfl | rfl <;> cases hl
     | some r =>
-      have hr : (TopLevel.Result.frame f refund top).execution? = some (TopLevel.Execution.ofEntry f r) := by
-        simp only [TopLevel.Result.execution?, hroot, Option.map_some]
+      have hr : (TopLevel.Result.frame f refund top).execution? = some r := hroot
+      have hrf : r.frame = f := by
+        obtain ⟨_, _, rfl⟩ := Frame.topLevelExecution?_eq_some hroot
+        rfl
       have hpts : topPoints b (.frame f refund top) =
-          { world := f.checkpoint.world, block := b } :: rootPoints b (TopLevel.Execution.ofEntry f r) := by
+          { world := f.checkpoint.world, block := b } :: rootPoints b r := by
         simp only [topPoints, hroot]
       rw [hpts] at hj
       obtain ⟨⟨refund', hp⟩, _⟩ := topLevel_root_prepared htop hr
@@ -501,6 +503,7 @@ theorem topPoints_rootCaller {input : TopLevel.Input} {run : TopLevel.Result} (b
         | zero =>
           simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
           subst hi
+          rw [← hrf]
           exact hcp.2
         | succ i =>
           rw [List.getElem?_cons_succ] at hi

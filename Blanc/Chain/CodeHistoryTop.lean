@@ -151,29 +151,20 @@ theorem topLevel_root_code_noStateGas {a : Address} {code : ByteArray}
     | ok top =>
       rw [htop] at accepted
       cases accepted
-      have hroot := Frame.runTop_root htop
-      cases hr : top.root with
-      | none => simp only [TopLevel.Result.execution?, hr, Option.map_none, reduceCtorEq] at entry
-      | some running =>
-        simp only [TopLevel.Result.execution?, hr, Option.map_some, Option.some.injEq] at entry
-        subst root
-        rw [hr] at hroot
-        cases he : enterWith ⟨message, checkpoint⟩ checkpoint with
-        | done => rw [he] at hroot; cases hroot
-        | run r =>
-          rw [he] at hroot
-          cases hroot
-          obtain ⟨hpc, hctx, _⟩ := Frame.enterWith_run he
-          refine ⟨hck, enterWith_keeps_code hsize hck hdep he, fun ha => ?_, hdep, hpc, ?_⟩
-          · change running.context.recipient = a at ha
-            change running.context.code = code
-            rw [hctx] at ha ⊢
-            exact hmsg ha
-          · change running.context.block.rules.stateGas = none
-            rw [hctx]
-            change message.context.block.rules.stateGas = none
-            rw [hb]
-            exact hn
+      have entered : Frame.topLevelExecution? ⟨message, checkpoint⟩ = some root := entry
+      obtain ⟨running, he, rfl⟩ := Frame.topLevelExecution?_eq_some entered
+      change enterWith ⟨message, checkpoint⟩ checkpoint = .run running at he
+      obtain ⟨hpc, hctx, _⟩ := Frame.enterWith_run he
+      refine ⟨hck, enterWith_keeps_code hsize hck hdep he, fun ha => ?_, hdep, hpc, ?_⟩
+      · change running.context.recipient = a at ha
+        change running.context.code = code
+        rw [hctx] at ha ⊢
+        exact hmsg ha
+      · change running.context.block.rules.stateGas = none
+        rw [hctx]
+        change message.context.block.rules.stateGas = none
+        rw [hb]
+        exact hn
 
 /-- Transaction preparation builds a direct recipient input and keeps nonempty account code
 through the nonce increment and fee debit. -/
