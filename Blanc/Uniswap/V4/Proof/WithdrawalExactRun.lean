@@ -14,9 +14,11 @@ the range, the two credits what the token is owed); and each half of the returne
 the token is owed on its side.
 
 For the amount `0` the removal's result is the walk's own (`Lp.ZeroModifyReturns`), read by
-`Lp.ZeroModifyContinuation.exact`. For a positive amount the tie of `delta` goes through the settlement receipt of
-`Lp.callback_negativeModify_settleKeep`: the receipt's two credit words are the halves of the word
-returned, and `Lp.NegativeModifyCore.exact` reads those two words as `Lp.owed`.
+`Lp.ZeroModifyContinuation.exact`. For a positive amount the tie of `delta` goes through the
+settlement receipt of `Lp.callback_negativeModify_settleKeep`: the receipt's two credit words are
+the halves of the word returned, and `Lp.NegativeModifyCore.exact` reads those two words as
+`Lp.owed`. The receipt does not say which word `fees` is, so for a positive amount the returned
+`fees` is left untied here.
 -/
 
 namespace Blanc.V4
