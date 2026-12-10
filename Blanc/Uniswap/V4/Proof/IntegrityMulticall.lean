@@ -1,9 +1,7 @@
 import Blanc.Chain.CodeHistoryRoute
-import Blanc.Chain.SpineInvariant
-import Blanc.Lift.SpineTransient
 import Blanc.Lift.UniswapV4.PoolManager.SwapKeyHashed
 import Blanc.Lift.UniswapV4.PositionManager.MulticallSites
-import Blanc.Uniswap.V4.Proof.IntegrityInterface
+import Blanc.Uniswap.V4.Proof.IntegrityStoreFree
 
 /-! # Position integrity in the multicall wrapper
 
@@ -28,10 +26,6 @@ theorem multicall_frame_rules : PosmFrameRulesOn (· ∈ rowB2h) := by
       (Bytes.toU256 [0xe0]).toNat = sel := word
   have permitted := fun (x : Frame.Run.Node) (hx : x ∈ Frame.Run.spine F.run) =>
     multicall_spine frame.code frame.entered.pc frame.entered.stack selected hx
-  have noStore (w : Frame.Run.Node) (slot : Nat) (h : StoreTo F w slot) : False := by
-    have allow := permitted w h.1
-    rw [h.2.1.1] at allow
-    cases allow
   have offManager (c : Frame.Run.Node) (s : Spawn) (hc : c ∈ Frame.Run.spine F.run)
       (spawn : nodeSpawn c = some s) : s.child.message.context.recipient ≠ manager := by
     have op := (multicall_spawn frame.code frame.entered.pc frame.entered.stack selected hc spawn).1
@@ -40,39 +34,10 @@ theorem multicall_frame_rules : PosmFrameRulesOn (· ∈ rowB2h) := by
     have same := delegatecall_spawn_recipient (by rw [ctx]; exact frame.noStateGas) actual
     rw [same, ctx, (beq_iff_eq.mp frame.runsAs : F.start.context.recipient = Posm.addr)]
     decide
-  constructor
-  · constructor
-    · intro t c s hc spawn toManager
-      exact (offManager c s hc spawn toManager).elim
-    · intro c s hc spawn toManager
-      exact (offManager c s hc spawn toManager).elim
-    · intro kept m hm _
-      apply spine_all_of_edges (P := fun w => locker w = locker (nodeWorldN F)) rfl _ m hm
-      intro w hw n next previous
-      by_cases spawned : IsCallNode w = true
-      · exact (kept w hw spawned n next).trans previous
-      · have noTransient : w.start.context.code.getOp w.start.pc ≠ some (.next (.plain .tstore)) := by
-          intro stored
-          have allow := permitted w hw
-          rw [stored] at allow
-          cases allow
-        have unchanged := quiet_parentNext_transient (Bool.eq_false_iff.mpr spawned) next noTransient
-        apply Eq.trans _ previous
-        unfold locker tload
-        rw [unchanged]
-  · intro ref t a _
-    constructor
-    · intro w stored
-      exact (noStore w _ stored).elim
-    · intro w stored
-      exact (noStore w _ stored).elim
-    · intro w stored
-      exact (noStore w _ stored).elim
-    · intro w stored
-      exact (noStore w _ stored).elim
-    · intro w stored
-      exact (noStore w _ stored).elim
-    · intro w j _ stored
-      exact (noStore w _ stored).elim
+  obtain ⟨shape, stores⟩ := frame_rules_without_stores (F := F)
+    (fun w hw op => by have h := permitted w hw; rw [op] at h; cases h)
+    (fun w hw op => by have h := permitted w hw; rw [op] at h; cases h)
+    (fun c s hc spawn toManager => (offManager c s hc spawn toManager).elim)
+  exact ⟨shape, fun ref t a _ => stores ref t a⟩
 
 end Blanc.V4.Proof
