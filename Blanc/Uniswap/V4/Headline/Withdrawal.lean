@@ -611,11 +611,11 @@ signed. That nobody else comes to be among them is integrity's statement: for th
 the reading, `v4_position_kept_headline`, and over the withdrawal's own span (the block in
 progress up to the landing and the calls tried inside the withdrawal), its companion
 `v4_position_kept_throughout` (`Headline/Integrity.lean`); neither is proved.
-`Headline/Conduct.lean` joins them to this premise: `v4_kept_gives_left_alone` concludes this premise's two parts exactly
-from the companion's conclusion alone, and `v4_conduct_gives_left_alone` gives this premise from
-what the owner's side sends and signs (`OwnersSideSendsNothing`). With them, an owner who has
-approved no one and signed no permit makes this true alone, by sending nothing else that names the
-position.
+`Headline/Conduct.lean` joins them to this premise: `v4_kept_gives_left_alone` concludes this
+premise's two parts exactly from the companion's conclusion alone, and
+`v4_conduct_gives_left_alone` gives this premise from what the owner's side sends and signs
+(`OwnersSideSendsNothing`). With them, an owner who has approved no one and signed no permit makes
+this true alone, by sending nothing else that names the position.
 
 It is phrased by what the calls do, and stays as the premise the theorem is proved from.
 
