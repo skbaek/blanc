@@ -11,8 +11,8 @@ frame rules under two named hypotheses; this module discharges `ModifyCallsApart
   with `0x48` (`ModifyCallHead.modifyFrame`: the selector word of `unlock`, `0x48c89491`, stored at
   the free-memory pointer and read by the `CALL` at `0x21ba`), so its selector is not
   `modifyLiquidity`'s (`0x5a6bcfda`). The recipient premise is not needed.
-* `posmHandlerRules_rowB2ef_of_statics`, `posmFrameRules_rowB2ef_of_statics`: rows B2e/B2f given
-  only `HandlerStaticSpawnsSafe`.
+* `rowB2ef_handlerRules`, `rowB2ef_frameRules`: rows B2e/B2f with no premise (the handlers'
+  static spawns are `handlerStaticSpawnsSafe`).
 -/
 
 namespace Blanc.V4.Proof
@@ -40,16 +40,12 @@ theorem modifyCallsApart : ModifyCallsApart := by
   rw [show selModifyLiquidity = (Bytes.toU256 [0x5a, 0x6b, 0xcf, 0xda]).toNat by decide +kernel]
   exact calldataSelector_ne_of_head rfl (by rw [head]; decide)
 
-/-- **Row B2f's part of the request entries' frame rules**, given only the handlers' static
-spawns. -/
-theorem posmHandlerRules_rowB2ef_of_statics (statics : HandlerStaticSpawnsSafe) :
-    PosmHandlerRulesOn (· ∈ rowB2ef) :=
-  posmHandlerRules_rowB2ef statics modifyCallsApart
+/-- **Row B2f's part of the request entries' frame rules**, with no premise. -/
+theorem rowB2ef_handlerRules : PosmHandlerRulesOn (· ∈ rowB2ef) :=
+  posmHandlerRules_rowB2ef modifyCallsApart
 
-/-- **The request entries' frame rules** (rows B2e and B2f), given only the handlers' static
-spawns. -/
-theorem posmFrameRules_rowB2ef_of_statics (statics : HandlerStaticSpawnsSafe) :
-    PosmFrameRulesOn (· ∈ rowB2ef) :=
-  posmFrameRules_rowB2ef statics modifyCallsApart
+/-- **The request entries' frame rules** (rows B2e and B2f), with no premise. -/
+theorem rowB2ef_frameRules : PosmFrameRulesOn (· ∈ rowB2ef) :=
+  posmFrameRules_rowB2ef modifyCallsApart
 
 end Blanc.V4.Proof
