@@ -2669,7 +2669,7 @@ private theorem takePairTransfer_bounded {child : Frame} {currency : U256}
 /-- **The position manager's `take` of the manager**, as a TAKE_PAIR arm makes it: a call made in
 `ctx` whose code ran, a plain call sent by the position manager to the manager with no value, on
 `take`'s call data for the currency `currency`, the recipient `selected` and `amount` (both as
-addresses), starting in `W`; at its own level the take makes exactly one call, its transfer
+addresses), starting in `W` and returning successfully; at its own level the take makes exactly one call, its transfer
 (`PoolManager.GasUnlock.TakeTransferCall`), on `W` with the take's debit posted. -/
 def TakeCall (ctx : CallContext) (currency selected amount : U256) (W : World)
     (made : Blanc.Chain.CallView.Call) (inside : List Blanc.Chain.CallView.Item) : Prop :=
@@ -2678,7 +2678,7 @@ def TakeCall (ctx : CallContext) (currency selected amount : U256) (W : World)
   made.message.context.recipient = managerWord.toAddress ∧ made.message.context.value = 0 ∧
   made.message.context.calldata = PoolManager.GasUnlock.takePacket currency.toAddress.toU256
     selected.toAddress.toU256 amount ∧
-  made.start = W ∧
+  (made.start = W ∧ Blanc.Chain.CallView.succeeded made.result = true) ∧
   Blanc.Chain.CallView.CallsAre (Blanc.Chain.CallView.calls inside)
     [PoolManager.GasUnlock.TakeTransferCall made.message.context currency.toAddress.toU256
       selected.toAddress.toU256 amount
@@ -2935,7 +2935,11 @@ private theorem takePair_positiveDeltaWithWorldKeeps {ctx : CallContext} {s : Fr
     savedSize pointer savedWarm dest suffixGas (by omega)).mono (fun _ hL =>
       Blanc.Chain.CallView.CallsAre.mono (.cons (fun made inside h => ?_) .nil) hL) ?_)
   · obtain ⟨rfl, rfl⟩ := h
-    refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_, startWorld, walkCalls⟩
+    have success : Blanc.Chain.CallView.succeeded (.ok (.finished [] out) >>= settle child) = true := by
+      change Blanc.Chain.CallView.succeeded (settle child (.finished [] out)) = true
+      rw [settled]
+      rfl
+    refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_, ⟨startWorld, success⟩, walkCalls⟩
     change PoolManager.GasUnlock.takePacket (recipientTag currency) (recipientTag selected) delta = _
     rw [recipientTag_toAddress, recipientTag_toAddress]
   · rintro last ⟨atDest, sameContext, stillWarm, mSize, mPointer, ready⟩
