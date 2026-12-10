@@ -1,4 +1,4 @@
-import Blanc.Chain.HistoryFrames
+import Blanc.Chain.HistoryInProgress
 import Blanc.Chain.DoneCallFacts
 import Blanc.Chain.ScanFramesFacts
 
@@ -17,6 +17,8 @@ first instruction of the outermost one to where the call is made. This file name
 * `ReachedOutside.before_eq`: what stood before starts with the first step of the walk.
 * `keeping_never_tried`: for a frame that finished, what it tried with failed calls left out is
   what it did.
+* `step_did_tried`, `ReachedOutside.steps_tried`: each step that stood before a reached place
+  is a step the starting frame tried.
 * `spawn_entry_words`: entering a call keeps the words and code of every account with code,
   whether or not the caller survives the call's reply.
 -/
@@ -115,6 +117,165 @@ theorem keeping_never_tried {r : Frame.Running} {e : Frame.Run.End} (t : Frame.R
     have ended := finished _ rfl
     rw [resumeCaller_error_raw hres] at ended
     cases ended
+
+/-- A step among a step and a call it made is that step or one of what the callee's code did. -/
+theorem step_mem_everywhere_call {b r : Frame.Running} {made : Call} {inside : List Item}
+    {after : World} :
+    Item.step b ∈ everywhere [Item.step r, Item.call made inside after] ↔
+      b = r ∨ Item.step b ∈ everywhere inside := by
+  simp only [everywhere, List.mem_cons, List.mem_append, List.not_mem_nil, or_false,
+    Item.step.injEq, reduceCtorEq, false_or]
+
+/-- **Each step a frame's code did is a step it tried**, nested calls included. -/
+theorem step_did_tried {r : Frame.Running} {e : Frame.Run.End} (t : Frame.Run r e) :
+    ∀ b, Item.step b ∈ everywhere (did t) → Item.step b ∈ everywhere (tried t) := by
+  induction t with
+  | stop r => intro b seen; simp only [did, everywhere, List.not_mem_nil] at seen
+  | halt hs => intro b seen; rw [tried]; rw [did] at seen; exact seen
+  | @next r pc state e hs rest ih =>
+    intro b seen
+    rw [did] at seen
+    rw [tried]
+    rcases (mem_everywhere_append (xs := [Item.step r])).mp seen with inHead | inRest
+    · exact (mem_everywhere_append (xs := [Item.step r])).mpr (Or.inl inHead)
+    · exact (mem_everywhere_append (xs := [Item.step r])).mpr (Or.inr (ih b inRest))
+  | @callDone r f pending pc result state e hs hen hres rest ih =>
+    intro b seen
+    rw [did] at seen
+    rw [tried]
+    rcases (mem_everywhere_append (xs := [Item.step r,
+      Item.call ⟨some r.context, f.message, false, f.enteredWorld, result⟩ [] state.world])).mp seen
+      with inHead | inRest
+    · exact (mem_everywhere_append (xs := [Item.step r,
+        Item.call ⟨some r.context, f.message, false, f.enteredWorld, result⟩ [] state.world])).mpr
+        (Or.inl inHead)
+    · exact (mem_everywhere_append (xs := [Item.step r,
+        Item.call ⟨some r.context, f.message, false, f.enteredWorld, result⟩ [] state.world])).mpr
+        (Or.inr (ih b inRest))
+  | @callRan r f pending pc cr raw state e hs hen child hres rest ihChild ihRest =>
+    intro b seen
+    rw [did] at seen
+    rw [tried]
+    rcases (mem_everywhere_append (xs := [Item.step r,
+      Item.call ⟨some r.context, f.message, true, cr.state.world, raw >>= settle f⟩
+        (if succeeded (raw >>= settle f) then did child else []) state.world])).mp seen
+      with inHead | inRest
+    · refine (mem_everywhere_append (xs := [Item.step r,
+        Item.call ⟨some r.context, f.message, true, cr.state.world, raw >>= settle f⟩
+          (tried child) state.world])).mpr (Or.inl (step_mem_everywhere_call.mpr ?_))
+      rcases step_mem_everywhere_call.mp inHead with same | inChild
+      · exact Or.inl same
+      · by_cases kept : succeeded (raw >>= settle f) = true
+        · rw [ite_eq_left kept] at inChild
+          exact Or.inr (ihChild b inChild)
+        · rw [ite_eq_right kept] at inChild
+          simp only [everywhere, List.not_mem_nil] at inChild
+    · exact (mem_everywhere_append (xs := [Item.step r,
+        Item.call ⟨some r.context, f.message, true, cr.state.world, raw >>= settle f⟩
+          (tried child) state.world])).mpr (Or.inr (ihRest b inRest))
+  | callDoneEnd hs hen hres =>
+    intro b seen
+    rw [did] at seen
+    rw [tried]
+    exact (mem_everywhere_append (xs := [Item.step _])).mpr (Or.inl seen)
+  | callRanEnd hs hen child hres =>
+    intro b seen
+    rw [did] at seen
+    rw [tried]
+    exact (mem_everywhere_append (xs := [Item.step _])).mpr (Or.inl seen)
+
+/-- **Each step that stood before a reached place is a step the starting frame tried**, nested
+calls included. So what an account's code hashed before the place is among what it hashed in
+everything the frame tried. -/
+theorem ReachedOutside.steps_tried {a : Address} {F n : Frame.Run.Node} {before : List Item}
+    (reached : ReachedOutside a F before n) :
+    ∀ b, Item.step b ∈ everywhere before → Item.step b ∈ everywhere (tried F.run) := by
+  induction reached with
+  | here n => intro b seen; simp only [everywhere, List.not_mem_nil] at seen
+  | @next n resumed m before other resumes rest ih =>
+    intro b seen
+    rcases mem_everywhere_append.mp seen with inHead | inRest
+    · rcases n with ⟨r, out, run⟩
+      cases run with
+      | halt hs => cases resumes
+      | callDoneEnd hs hen hres => cases resumes
+      | callRanEnd hs hen child hres => cases resumes
+      | @next _ pc state _ hs tail =>
+        change Item.step b ∈ everywhere (tried (Frame.Run.next hs tail))
+        rw [tried]
+        exact (mem_everywhere_append (xs := [Item.step r])).mpr (Or.inl inHead)
+      | @callDone _ f pending pc result state _ hs hen hres tail =>
+        change Item.step b ∈ everywhere (tried (Frame.Run.callDone hs hen hres tail))
+        rw [tried]
+        exact (mem_everywhere_append (xs := [Item.step r,
+          Item.call ⟨some r.context, f.message, false, f.enteredWorld, result⟩ []
+            state.world])).mpr (Or.inl inHead)
+      | @callRan _ f pending pc cr raw state _ hs hen child hres tail =>
+        change Item.step b ∈ everywhere (tried (Frame.Run.callRan hs hen child hres tail))
+        rw [tried]
+        refine (mem_everywhere_append (xs := [Item.step r,
+          Item.call ⟨some r.context, f.message, true, cr.state.world, raw >>= settle f⟩
+            (tried child) state.world])).mpr (Or.inl (step_mem_everywhere_call.mpr ?_))
+        have inHead' : Item.step b ∈ everywhere [Item.step r,
+            Item.call ⟨some r.context, f.message, true, cr.state.world, raw >>= settle f⟩
+              (if succeeded (raw >>= settle f) then did child else []) state.world] := inHead
+        rcases step_mem_everywhere_call.mp inHead' with same | inChild
+        · exact Or.inl same
+        · by_cases kept : succeeded (raw >>= settle f) = true
+          · rw [ite_eq_left kept] at inChild
+            exact Or.inr (step_did_tried child b inChild)
+          · rw [ite_eq_right kept] at inChild
+            simp only [everywhere, List.not_mem_nil] at inChild
+    · have later := ih b inRest
+      rcases n with ⟨r, out, run⟩
+      cases run with
+      | halt hs => cases resumes
+      | callDoneEnd hs hen hres => cases resumes
+      | callRanEnd hs hen child hres => cases resumes
+      | @next _ pc state _ hs tail =>
+        obtain rfl : (⟨_, out, tail⟩ : Frame.Run.Node) = resumed := Option.some.inj resumes
+        change Item.step b ∈ everywhere (tried (Frame.Run.next hs tail))
+        rw [tried]
+        exact (mem_everywhere_append (xs := [Item.step r])).mpr (Or.inr later)
+      | @callDone _ f pending pc result state _ hs hen hres tail =>
+        obtain rfl : (⟨_, out, tail⟩ : Frame.Run.Node) = resumed := Option.some.inj resumes
+        change Item.step b ∈ everywhere (tried (Frame.Run.callDone hs hen hres tail))
+        rw [tried]
+        exact (mem_everywhere_append (xs := [Item.step r,
+          Item.call ⟨some r.context, f.message, false, f.enteredWorld, result⟩ []
+            state.world])).mpr (Or.inr later)
+      | @callRan _ f pending pc cr raw state _ hs hen child hres tail =>
+        obtain rfl : (⟨_, out, tail⟩ : Frame.Run.Node) = resumed := Option.some.inj resumes
+        change Item.step b ∈ everywhere (tried (Frame.Run.callRan hs hen child hres tail))
+        rw [tried]
+        exact (mem_everywhere_append (xs := [Item.step r,
+          Item.call ⟨some r.context, f.message, true, cr.state.world, raw >>= settle f⟩
+            (tried child) state.world])).mpr (Or.inr later)
+  | @enter n callee m before other enters rest ih =>
+    intro b seen
+    have inside : b = n.start ∨ Item.step b ∈ everywhere (tried callee.run) := by
+      rw [everywhere] at seen
+      rcases List.mem_cons.mp seen with isStep | inRest
+      · exact Or.inl (Item.step.inj isStep)
+      · exact Or.inr (ih b inRest)
+    rcases n with ⟨r, out, run⟩
+    cases run with
+    | halt hs => cases enters
+    | next hs tail => cases enters
+    | callDone hs hen hres tail => cases enters
+    | callDoneEnd hs hen hres => cases enters
+    | @callRan _ f pending pc cr raw state _ hs hen child hres tail =>
+      obtain rfl : (⟨_, _, child⟩ : Frame.Run.Node) = callee := Option.some.inj enters
+      change Item.step b ∈ everywhere (tried (Frame.Run.callRan hs hen child hres tail))
+      rw [tried]
+      exact (mem_everywhere_append (xs := [Item.step r,
+        Item.call ⟨some r.context, f.message, true, cr.state.world, raw >>= settle f⟩
+          (tried child) state.world])).mpr (Or.inl (step_mem_everywhere_call.mpr inside))
+    | @callRanEnd _ f pending pc cr raw _ hs hen child hres =>
+      obtain rfl : (⟨_, _, child⟩ : Frame.Run.Node) = callee := Option.some.inj enters
+      change Item.step b ∈ everywhere (tried (Frame.Run.callRanEnd hs hen child hres))
+      rw [tried]
+      exact step_mem_everywhere_call.mpr inside
 
 /-- **Entering a call keeps every account that has code**: its persistent and transient words and
 its code, from the caller's world at the calling step to the world the callee's code starts in.

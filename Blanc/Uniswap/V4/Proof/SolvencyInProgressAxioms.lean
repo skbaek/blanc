@@ -61,6 +61,8 @@ mid-session theorems. A `sorry` anywhere under a proof shows here as `sorryAx`.
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.keeping_never_tried
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.ReachedOutside.steps_tried
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.reachedOutside_locked
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.reachedOutside_everyCallOK
@@ -78,6 +80,10 @@ mid-session theorems. A `sorry` anywhere under a proof shows here as `sorryAx`.
 #expect_axioms Blanc.V4.Headline.v4_ether_at_reached
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.v4_solvent_at_reached_ether
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.v4_solvent_in_next_transaction_by_rules
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.v4_solvent_in_next_transaction_ether
   [propext, Classical.choice, Quot.sound]
 
 -- The block-level facts a consumer starts from (`Blanc.Chain.HistoryInProgress`).

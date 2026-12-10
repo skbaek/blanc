@@ -11,6 +11,8 @@ This file holds the two chain facts a statement about such a block starts from:
 * `isHistory_last_post`: a history with a block ends where its last block ends.
 * `runRecorded_joined`, `executions_joined`: two recorded runs, the second from where the first
   ended, are one recorded run, and its top-level calls are those of the two in order.
+* `mem_everywhere_append`, `mem_everywhere_executionDid`: everything that happened in two
+  stretches of execution, and in a top-level call that succeeded.
 * `operationsSoFar_facts`: the operations a block runs up to its transactions include no reward
   and pay no ether in.
 * `transaction_prepare_total`, `transaction_prepare_dynamic`: preparing a transaction adds no
@@ -46,6 +48,26 @@ theorem executions_joined (left right : Body.RecordedResult) :
     (⟨left.records ++ right.records, right.final⟩ : Body.RecordedResult).executions =
       left.executions ++ right.executions := by
   simp only [Body.RecordedResult.executions, List.filterMap_append]
+
+/-- Everything that happened in two stretches of execution, one after the other, happened in one
+of them. -/
+theorem CallView.mem_everywhere_append {item : Item} {xs ys : List Item} :
+    item ∈ everywhere (xs ++ ys) ↔ item ∈ everywhere xs ∨ item ∈ everywhere ys := by
+  induction xs with
+  | nil => simp only [List.nil_append, everywhere, List.not_mem_nil, false_or]
+  | cons head rest ih =>
+    cases head with
+    | step before =>
+      simp only [List.cons_append, everywhere, List.mem_cons, ih, or_assoc]
+    | call made inside after =>
+      simp only [List.cons_append, everywhere, List.mem_cons, List.mem_append, ih, or_assoc]
+
+/-- What a top-level call that succeeded did is everywhere in the call's own item. -/
+theorem CallView.mem_everywhere_executionDid {root : TopLevel.Execution}
+    (kept : succeeded root.settled = true) {item : Item}
+    (seen : item ∈ everywhere (did root.run)) : item ∈ everywhere [executionDid root] := by
+  simp only [executionDid, ite_eq_left kept, everywhere, List.append_nil]
+  exact List.mem_cons_of_mem _ seen
 
 /-- **The operations a block runs up to its transactions**: the system calls at its start, then
 its transactions. None is a reward, and none pays ether in. -/

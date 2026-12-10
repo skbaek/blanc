@@ -24,6 +24,8 @@ failed left the world as it was. So no prefix form of the manager's own segments
   rules through the history, the block so far and what stood before the place: the invariant and
   solvency there, with the manager locked and no allowance from it standing.
 * `v4_ether_at_reached`, `v4_solvent_at_reached_ether`: the same in ether.
+* `v4_solvent_in_next_transaction_by_rules`, `v4_solvent_in_next_transaction_ether`: both, with
+  the premises as a statement about a block in progress has them.
 
 Not covered: a place reached with a frame of the manager itself in progress (a hook called by
 `initialize`, a token called by `collectProtocolFees` or read by `sync`, all with the manager
@@ -749,5 +751,118 @@ theorem v4_solvent_at_reached_ether {hist : History} (forks : UnderManagerForks 
     noRewards budget executed rootsOK hashed admits prepares fitsWord framed entered rootOK
     reached hashedBefore
   exact state.coveredAt.solvent_of_locked (Int.le_refl 0) locked listedIn
+
+/-! ## 5. In the shape of a block in progress
+
+The same two statements, with the premises as a statement about a block in progress has them:
+the block's system calls at its start and its earlier transactions as two recorded runs, the
+ether in existence bounded where the history ends and where the transaction lands, and the seeds
+holding what the manager hashed in the history, in the block so far and in everything the
+transaction's call tried. -/
+
+/-- **Seeds that hold what the manager hashed in everything a frame tried hold every hash that
+stood before a place reached in it.** -/
+theorem reachedOutside_hashedAmong {S₀ : List Bytes} {F n : Frame.Run.Node} {before : List Item}
+    (reached : ReachedOutside manager F before n)
+    (holds : ∀ x ∈ hashedIn (tried F.run), x ∈ S₀) : HashedAmong S₀ before := by
+  intro item seen pre hashed
+  cases item with
+  | step b => exact holds pre (List.mem_filterMap.mpr ⟨_, reached.steps_tried b seen, hashed⟩)
+  | call made inside after => cases hashed
+
+/-- **Solvency for a token where a call of unknown fate starts in the next transaction of a block
+in progress, by the rules.** A block without state gas is in progress on a history that meets the
+premises of `v4_solvent_by_rules_headline` through its last block: its system calls and earlier
+transactions have run, and the token keeps the rules along what they did. Its next transaction is
+prepared and its call enters code. A place is reached from the call's first instruction with no
+frame of the manager in progress, and the token keeps the rules from where the transaction lands,
+along what stood before the place, to the world there. Then the manager is solvent in the token
+in that world, for the listed holders and positions, and locked: whatever the frames in progress
+and the transaction then do. -/
+theorem v4_solvent_in_next_transaction_by_rules {hist : History} (forks : UnderManagerForks hist)
+    {B : RuleBook} {freshAt : Nat} (fresh : FreshAtBlockEnd hist freshAt)
+    (obeys : ObeysRules B hist freshAt (hist.runs.length - 1))
+    {block : BlockContext} (noGas : block.rules.stateGas = none)
+    {pre : Body.RecordedResult}
+    (preRan : Body.runRecorded block (.init hist.now.state) (Body.preExecutionOperations block) =
+      .ok pre)
+    {earlier : List Jaune.Transaction} {txs : Body.RecordedResult}
+    (txsRan : Body.runRecorded block pre.final (Body.transactionOperations earlier) = .ok txs)
+    (rootsOK : ∀ root ∈ pre.executions ++ txs.executions, RootEntry root)
+    (rules : RulesOver B (stateWorld hist.now.state)
+      ((pre.executions ++ txs.executions).map executionDid) (stateWorld txs.final.state))
+    {admitted : Transaction.Admitted} {tx : Jaune.Transaction} {prepared : Transaction.Prepared}
+    (prepares : Transaction.prepare block txs.final.state admitted tx = .ok prepared)
+    {f : Frame} {refund : Nat}
+    (framed : TopLevel.prepare prepared.input = .ok (.frame f.message f.checkpoint refund))
+    {execution : TopLevel.Execution} (entered : f.topLevelExecution? = some execution)
+    (rootOK : RootEntry execution)
+    {S₀ listed : List Bytes} (seeds : ∀ x ∈ managerHashed hist, x ∈ S₀)
+    (soFar : ∀ x ∈ hashedIn ((pre.executions ++ txs.executions).map executionDid), x ∈ S₀)
+    (inCall : ∀ x ∈ hashedIn (tried execution.run), x ∈ S₀)
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
+    {before : List Item} {n : Frame.Run.Node}
+    (reached : ReachedOutside manager ⟨execution.running, execution.outcome, execution.run⟩
+      before n)
+    (rulesToPlace : RulesOver B (stateWorld txs.final.state) before (nodeWorldN n))
+    {holders : Finset Address} {positions : Finset Pos}
+    (listedIn : ∀ x ∈ listedPre B.token.addr holders positions, x ∈ S₀ ++ listed) :
+    Solvent B.token (nodeWorldN n) holders positions ∧ Locked (nodeWorldN n) := by
+  have joined := runRecorded_joined preRan txsRan
+  have calls := executions_joined pre txs
+  obtain ⟨state, locked, -⟩ := v4_token_at_reached_by_rules forks fresh obeys seeds apart noGas
+    (start := .init hist.now.state) rfl joined (by rw [calls]; exact rootsOK)
+    (by rw [calls]; exact hashedAmong_of_hashedIn soFar) (by rw [calls]; exact rules) prepares
+    framed entered rootOK reached (reachedOutside_hashedAmong reached inCall) rulesToPlace
+  exact ⟨state.coveredAt.solvent_of_locked (Int.le_refl 0) locked listedIn, locked⟩
+
+/-- **Solvency in ether where a call of unknown fate starts in the next transaction of a block in
+progress.** A block without state gas is in progress on a history that meets the premises of
+`v4_solvent_ether_headline`: its system calls and earlier transactions have run. Its next
+transaction is admitted and prepared and its call enters code. The ether in existence fits in a
+word where the history ends and where the transaction lands. A place is reached from the call's
+first instruction with no frame of the manager in progress. Then the manager is solvent in ether
+in the world there, for the listed holders and positions, and locked: whatever the frames in
+progress and the transaction then do. -/
+theorem v4_solvent_in_next_transaction_ether {hist : History} (forks : UnderManagerForks hist)
+    {freshAt : Nat} (fresh : FreshAtBlockEnd hist freshAt)
+    (fits : EtherFitsFrom hist (freshAt + 1))
+    (totalNow : totalEther hist.now.state < 2 ^ 256)
+    {block : BlockContext} (noGas : block.rules.stateGas = none)
+    {pre : Body.RecordedResult}
+    (preRan : Body.runRecorded block (.init hist.now.state) (Body.preExecutionOperations block) =
+      .ok pre)
+    {earlier : List Jaune.Transaction} {txs : Body.RecordedResult}
+    (txsRan : Body.runRecorded block pre.final (Body.transactionOperations earlier) = .ok txs)
+    (rootsOK : ∀ root ∈ pre.executions ++ txs.executions, RootEntry root)
+    (totalLanding : totalEther txs.final.state < 2 ^ 256)
+    {output : BlockOutput} {tx : Jaune.Transaction} {index : Nat}
+    {admitted : Transaction.Admitted}
+    (admits : Transaction.admit block txs.final.state output tx index = .ok admitted)
+    {prepared : Transaction.Prepared}
+    (prepares : Transaction.prepare block txs.final.state admitted tx = .ok prepared)
+    {f : Frame} {refund : Nat}
+    (framed : TopLevel.prepare prepared.input = .ok (.frame f.message f.checkpoint refund))
+    {execution : TopLevel.Execution} (entered : f.topLevelExecution? = some execution)
+    (rootOK : RootEntry execution)
+    {S₀ listed : List Bytes} (seeds : ∀ x ∈ managerHashed hist, x ∈ S₀)
+    (soFar : ∀ x ∈ hashedIn ((pre.executions ++ txs.executions).map executionDid), x ∈ S₀)
+    (inCall : ∀ x ∈ hashedIn (tried execution.run), x ∈ S₀)
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
+    {before : List Item} {n : Frame.Run.Node}
+    (reached : ReachedOutside manager ⟨execution.running, execution.outcome, execution.run⟩
+      before n)
+    {holders : Finset Address} {positions : Finset Pos}
+    (listedIn : ∀ x ∈ listedPre 0 holders positions, x ∈ S₀ ++ listed) :
+    SolventInEther (nodeWorldN n) holders positions ∧ Locked (nodeWorldN n) := by
+  have joined := runRecorded_joined preRan txsRan
+  have calls := executions_joined pre txs
+  obtain ⟨noRewards, paysNothing⟩ := operationsSoFar_facts block earlier
+  obtain ⟨state, locked⟩ := v4_ether_at_reached forks fresh fits seeds apart noGas
+    (start := .init hist.now.state) rfl noRewards (by rw [paysNothing]; exact totalNow) joined
+    (by rw [calls]; exact rootsOK) (by rw [calls]; exact hashedAmong_of_hashedIn soFar) admits
+    prepares (lt_of_le_of_lt (transaction_prepare_total prepares) totalLanding) framed entered
+    rootOK reached (reachedOutside_hashedAmong reached inCall)
+  exact ⟨state.coveredAt.solvent_of_locked (Int.le_refl 0) locked listedIn, locked⟩
 
 end Blanc.V4.Headline

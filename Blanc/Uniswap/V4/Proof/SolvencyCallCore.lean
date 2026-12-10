@@ -1,6 +1,7 @@
 import Blanc.Uniswap.V4.Proof.FeeAccrualCallBooks
 import Blanc.Uniswap.V4.Headline.Solvency
 import Blanc.Lift.UniswapV4.PoolManager.LockFlag
+import Blanc.Chain.HistoryInProgress
 
 /-!
 # Shared call-view core for native Uniswap v4 solvency proofs
@@ -839,26 +840,6 @@ theorem RootEntry.ofBlock {hist : History} {block : Block.Run hist.cfg}
   have member : root ∈ hist.executions := List.mem_flatMap_of_mem inHistory inBlock
   exact ⟨(hist.executions_run_entered root member).2,
     hist.executions_calldata_length_lt_two_pow_63 member, roots_recipientOK block root inBlock⟩
-
-/-- Everything that happened in two stretches of execution, one after the other, happened in one
-of them. -/
-theorem mem_everywhere_append {item : Item} {xs ys : List Item} :
-    item ∈ everywhere (xs ++ ys) ↔ item ∈ everywhere xs ∨ item ∈ everywhere ys := by
-  induction xs with
-  | nil => simp only [List.nil_append, everywhere, List.not_mem_nil, false_or]
-  | cons head rest ih =>
-    cases head with
-    | step before =>
-      simp only [List.cons_append, everywhere, List.mem_cons, ih, or_assoc]
-    | call made inside after =>
-      simp only [List.cons_append, everywhere, List.mem_cons, List.mem_append, ih, or_assoc]
-
-/-- What a top-level call that succeeded did is everywhere in the call's own item. -/
-theorem mem_everywhere_executionDid {root : TopLevel.Execution}
-    (kept : succeeded root.settled = true) {item : Item}
-    (seen : item ∈ everywhere (did root.run)) : item ∈ everywhere [executionDid root] := by
-  simp only [executionDid, ite_eq_left kept, everywhere, List.append_nil]
-  exact List.mem_cons_of_mem _ seen
 
 /-! ## 7. A property at every call, along the calls that enclose it -/
 
