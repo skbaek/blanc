@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.SolvencyCallCore
+import Blanc.Uniswap.V4.Proof.SolvencyShared
 import Blanc.Chain.StaticSubtree
 import Blanc.Chain.TopLevelFacts
 
@@ -249,22 +250,6 @@ private theorem atCalls_call {P : World → Prop} {c : Call} {inside : List Item
     · exact hi c' i a h'
     · exact hr c' i a h'
 
-private theorem segEndN_step_ne {n n₁ m : Frame.Run.Node}
-    (hse : SegEndN n m) (hne : n ≠ m) (hnext : n.parentNext = some n₁) (h1m : n₁ ≠ m) :
-    SegEndN n₁ m := by
-  have hsp : Frame.Run.spine n.run = n :: Frame.Run.spine n₁.run :=
-    Blanc.Lift.spine_of_parentNext_some hnext
-  have hm₁ : m ∈ Frame.Run.spine n₁.run := by
-    have hm := hse.1
-    rw [hsp, List.mem_cons] at hm
-    exact hm.resolve_left (Ne.symm hne)
-  have hn_not : n ∉ Frame.Run.spine n₁.run := not_mem_next hnext
-  refine ⟨hm₁, hse.2.1, fun heq => absurd heq.symm h1m, fun x hx hmx hxm => ?_⟩
-  have hxn : x ∈ Frame.Run.spine n.run := by rw [hsp]; exact List.mem_cons_of_mem _ hx
-  rcases hse.2.2.2 x hxn hmx hxm with hq | ⟨rfl, _⟩
-  · exact Or.inl hq
-  · exact absurd hx hn_not
-
 private theorem within_of_segEndN {tok : Address} {bal : World → Nat} :
     ∀ (len : Nat) {n m : Frame.Run.Node} {left left' : Nat} {w' : World},
       (Frame.Run.spine n.run).length = len →
@@ -497,21 +482,6 @@ theorem TokenState.of_words {S : List Bytes} {c : Token} {U : Int} {w w' : World
     have := h2 hs
     linarith
 
-private theorem succeeded_settle_eq (f : Frame) (raw : Except Fault Frame.Exit) :
-    succeeded (raw >>= settle f) = Frame.settlementCommits f raw := by
-  unfold Frame.settlementCommits succeeded
-  cases raw >>= settle f with
-  | error => rfl
-  | ok r => cases r <;> rfl
-
-private theorem finished_form_tok {out : Except Fault Frame.Exit} (h : Frame.rawFinished out = true) :
-    ∃ bytes s, out = .ok (.finished bytes s) := by
-  rcases out with f | ⟨o, s⟩ | ⟨o, s⟩ | ⟨rsn, s⟩
-  · cases h
-  · exact ⟨o, s, rfl⟩
-  · cases h
-  · cases h
-
 private theorem nonManager_spine_token {hist : History} {block : Block.Run hist.cfg}
     {c : Token} {listed : List Bytes} {F : Frame.Run.Node}
     (facts : FrameEntryFacts F) (other : F.start.context.recipient ≠ manager)
@@ -671,9 +641,9 @@ private theorem nonManager_spine_token {hist : History} {block : Block.Run hist.
         by_cases hsucc : succeeded (raw >>= settle child) = true
         · rw [ite_eq_left hsucc] at hin ⊢
           have hcom : Frame.settlementCommits child raw = true := by
-            rw [← succeeded_settle_eq]; exact hsucc
+            rw [← succeeded_settle]; exact hsucc
           have chFin := Frame.finished_of_settlementCommits hcom
-          obtain ⟨bytes, st, rfl⟩ := finished_form_tok chFin
+          obtain ⟨bytes, st, rfl⟩ := finished_form chFin
           have smaller : Frame.Run.Node.lt ch F := by
             have childOf : Frame.Run.Node.Sub ch n₀ := List.mem_cons_self
             by_cases same : n₀ = F
@@ -695,7 +665,7 @@ private theorem nonManager_spine_token {hist : History} {block : Block.Run hist.
         · rw [ite_eq_right hsucc] at hin ⊢
           obtain ⟨rfl, rfl⟩ := within_nil hin
           have hcom : Frame.settlementCommits child raw = false := by
-            rw [← succeeded_settle_eq]; exact Bool.eq_false_iff.mpr hsucc
+            rw [← succeeded_settle]; exact Bool.eq_false_iff.mpr hsucc
           obtain ⟨htr, hall⟩ := undo_world_all n₀ child cr raw pc state hhead hcom
           have hwords : WordsEq r.state.world state.world :=
             ⟨fun k => by unfold sload; rw [(hall manager).1], fun k => by unfold tload; rw [htr]⟩
@@ -859,9 +829,9 @@ private theorem manager_spine_token {hist : History} {block : Block.Run hist.cfg
             by_cases hsucc : succeeded (raw >>= settle child) = true
             · rw [ite_eq_left hsucc] at hin ⊢
               have hcom : Frame.settlementCommits child raw = true := by
-                rw [← succeeded_settle_eq]; exact hsucc
+                rw [← succeeded_settle]; exact hsucc
               have chFin := Frame.finished_of_settlementCommits hcom
-              obtain ⟨bytes, st, rfl⟩ := finished_form_tok chFin
+              obtain ⟨bytes, st, rfl⟩ := finished_form chFin
               have smallerCh : Frame.Run.Node.lt ch F := by
                 have childOf : Frame.Run.Node.Sub ch m₀ := List.mem_cons_self
                 by_cases same : m₀ = F
@@ -883,7 +853,7 @@ private theorem manager_spine_token {hist : History} {block : Block.Run hist.cfg
             · rw [ite_eq_right hsucc] at hin ⊢
               obtain ⟨rfl, rfl⟩ := within_nil hin
               have hcom : Frame.settlementCommits child raw = false := by
-                rw [← succeeded_settle_eq]; exact Bool.eq_false_iff.mpr hsucc
+                rw [← succeeded_settle]; exact Bool.eq_false_iff.mpr hsucc
               obtain ⟨htr, hall⟩ := undo_world_all m₀ child cr raw pc state hhead hcom
               have hwords : WordsEq cr.state.world state.world :=
                 (wordsEq_symm ⟨entry.1, entry.2.1⟩).trans
@@ -1124,11 +1094,11 @@ private theorem recordedRoot_token {hist : History} {block : Block.Run hist.cfg}
   by_cases hsucc : succeeded root.settled = true
   · rw [ite_eq_left hsucc] at hin ⊢
     have hcom : Frame.settlementCommits root.frame root.outcome = true := by
-      rw [← succeeded_settle_eq]; exact hsucc
+      rw [← succeeded_settle]; exact hsucc
     obtain ⟨out, gas, sg, world, sub, trail, hset⟩ := Frame.settlementCommits_iff.mp hcom
     obtain ⟨ex, rawExit, settledOk⟩ := Except.bind_eq_ok hset
     have hfin := Frame.finished_of_settlementCommits hcom
-    obtain ⟨bytes, st, hstEq⟩ := finished_form_tok hfin
+    obtain ⟨bytes, st, hstEq⟩ := finished_form hfin
     rw [rawExit, Except.ok.injEq] at hstEq
     subst hstEq
     have hfacts := FrameEntryFacts.ofRoot inHistory inBlock code
@@ -1171,7 +1141,7 @@ private theorem recordedRoot_token {hist : History} {block : Block.Run hist.cfg}
     have hL3 : L₃ = 0 := Nat.eq_zero_of_le_zero hl3
     subst hL3
     have hcom : Frame.settlementCommits root.frame root.outcome = false := by
-      rw [← succeeded_settle_eq]; exact Bool.eq_false_iff.mpr hsucc
+      rw [← succeeded_settle]; exact Bool.eq_false_iff.mpr hsucc
     have hwEq : settledWorld root = root.frame.checkpoint.world :=
       settledWorld_of_not_commits hcom
     have hsl : ∀ k, sload manager (stateWorld root.frame.checkpoint.world.state) k =

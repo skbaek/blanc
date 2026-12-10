@@ -1,5 +1,6 @@
 import Blanc.Uniswap.V4.Headline.SolvencyByRules
 import Blanc.Uniswap.V4.Proof.SolvencyTokenProof
+import Blanc.Uniswap.V4.Proof.SolvencyShared
 import Blanc.Chain.EtherHistoryCalls
 import Blanc.Chain.EtherHistoryBalance
 import Blanc.Chain.RootCallerCode
@@ -36,25 +37,6 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.V4 Blanc.V4.Proof
 open Blanc.Lift.UniswapV4.PoolManager
 
 /-! ## 1. No root frame has `manager` as its caller (`no_manager_root_caller_call`) -/
-
-private theorem managerCode_size_gt_designator_call : 23 < managerCode.size := by
-  rw [managerCode_eq_returned]
-  show 23 < returnedRuntime.length
-  unfold returnedRuntime
-  rw [List.length_append, List.length_append, show (addrWord manager).length = 32 from U256.length_toBytes _]
-  exact Nat.lt_of_lt_of_le (by decide : 23 < 32) (Nat.le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ _))
-
-private theorem sender_ne_of_code_call {s : State} {a sender : Address} {code : ByteArray}
-    (hsize : 23 < code.size) (hcode : s.getCode a = code)
-    (helig : (s.getCode sender).isEmpty ∨ isValidDelegation (s.getCode sender)) :
-    sender ≠ a := by
-  intro heq
-  rw [heq, hcode] at helig
-  rcases helig with hempty | hdel
-  · have hz : code.size = 0 := beq_iff_eq.mp hempty
-    omega
-  · have h23 : code.size = 23 := hdel.1
-    omega
 
 private theorem systemAddress_ne_manager_call : systemAddress ≠ manager := by decide +kernel
 
@@ -99,7 +81,7 @@ private theorem transaction_root_caller_ne {block : BlockContext} {s : State} {o
     cases htx
     exact Except.mapError_eq_ok_iff.mp hmsg
   have hne : admitted.sender ≠ manager :=
-    sender_ne_of_code_call managerCode_size_gt_designator_call hcode (transaction_admitted_sender_code had)
+    sender_ne_of_code managerCode_size_gt_designator hcode (transaction_admitted_sender_code had)
   obtain ⟨-, hblock, -, -⟩ := transaction_prepare_start hprep
   obtain ⟨hcaller, -, -, -⟩ := transaction_prepare_etherCuts hprep
   exact rootCaller_of_topLevel (by rw [hblock]; exact hn) htop hr (by rw [hcaller]; exact hne)

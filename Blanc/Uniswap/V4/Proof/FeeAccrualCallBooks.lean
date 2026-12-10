@@ -1941,7 +1941,7 @@ theorem feeSegmentStart {F n : Frame.Run.Node} {prev : Option Frame.Run.Node}
     exact Or.inr (Or.inl ⟨c, by rw [feeSegmentPrev, ite_eq_right notDone], member, ran, resumes⟩)
   · exact Or.inr (Or.inr ⟨by rw [feeSegmentPrev, ite_eq_left done], member, done⟩)
 
-private theorem finishedCall_hasResume {F : Frame.Run.Node} (finished : Frame.rawFinished F.exit = true)
+theorem finishedCall_hasResume {F : Frame.Run.Node} (finished : Frame.rawFinished F.exit = true)
     (call : IsCallNode F = true) :
     (∃ u, F.parentNext = some u) ∧ (IsRanCall F = true ∨ IsDoneCall F = true) := by
   rcases F with ⟨r, raw, run⟩
@@ -2320,7 +2320,7 @@ theorem retainedManager_feeUpdate {F : Frame.Run.Node} (frame : ManagerFrame F)
       · intro h
         cases h
 
-private theorem finishNode_shape {n : Frame.Run.Node} (finish : IsFinishNode n = true) :
+theorem finishNode_shape {n : Frame.Run.Node} (finish : IsFinishNode n = true) :
     n.parentNext = none ∧ IsCallNode n = false := by
   rcases n with ⟨r, out, run⟩
   cases run with

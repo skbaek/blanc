@@ -444,26 +444,6 @@ private theorem finishNode_managerKept' {F w : Frame.Run.Node} (facts : FrameEnt
     exact finished_node_keeps_account (protected_of_code code) (fun h => (safe h).1) head
   · cases finishes
 
-private theorem finishNode_shape' {n : Frame.Run.Node} (finish : IsFinishNode n = true) :
-    n.parentNext = none ∧ IsCallNode n = false := by
-  rcases n with ⟨r, out, run⟩
-  cases run with
-  | halt => exact ⟨rfl, rfl⟩
-  | next | callDone | callRan | callDoneEnd | callRanEnd => cases finish
-
-private theorem finishedCall_hasResume' {F : Frame.Run.Node} (finished : Frame.rawFinished F.exit = true)
-    (call : IsCallNode F = true) :
-    (∃ u, F.parentNext = some u) ∧ (IsRanCall F = true ∨ IsDoneCall F = true) := by
-  rcases F with ⟨r, raw, run⟩
-  cases run with
-  | halt | next => cases call
-  | callDone stepped entered resumed rest => exact ⟨⟨⟨_, _, rest⟩, rfl⟩, Or.inr rfl⟩
-  | callRan stepped entered child resumed rest => exact ⟨⟨⟨_, _, rest⟩, rfl⟩, Or.inl rfl⟩
-  | callDoneEnd stepped entered resumed | callRanEnd stepped entered _ resumed =>
-    change Frame.rawFinished _ = true at finished
-    rw [resumeCaller_error_raw resumed] at finished
-    cases finished
-
 private theorem preApart_of_collision {hist : History} {listed : List Bytes}
     (separated : NoSlotCollision hist listed.toFinset) :
     PreApart ((managerHashed hist ++ listed) ++ constantPres) := by
@@ -594,7 +574,7 @@ private theorem opChain_of_quietSegments {S : List Bytes} {F : Frame.Run.Node} {
   induction w with
   | @finish prev n m seg finishes =>
     intro hn
-    have term := finishNode_shape' finishes
+    have term := finishNode_shape finishes
     have noRan : IsRanCall m = false := by
       apply Bool.eq_false_iff.mpr; intro ran
       rw [(isRanCall_isCallNode ran).1] at term; cases term.2
@@ -631,7 +611,7 @@ private theorem opChain_of_allQuietSegments {S : List Bytes} {F last : Frame.Run
   intro prev n w
   induction w with
   | @finish prev n m seg finishes =>
-    have term := finishNode_shape' finishes
+    have term := finishNode_shape finishes
     have noRan : IsRanCall m = false := by
       apply Bool.eq_false_iff.mpr; intro ran
       rw [(isRanCall_isCallNode ran).1] at term; cases term.2
@@ -1065,7 +1045,7 @@ private theorem segEnd_eq_firstCall {F c m : Frame.Run.Node}
         rw [h] at hp; cases hp
     have mFin : IsFinishNode m = true := by
       have b := finish.2.1; rw [notCall, Bool.false_or] at b; exact b
-    have term := finishNode_shape' mFin
+    have term := finishNode_shape mFin
     have cInM : c ∈ Frame.Run.spine m.run :=
       spine_mem_drop F.run hi (by rw [List.getElem?_eq_getElem hj, hcj]) (Nat.le_of_lt hlt)
     rw [spine_of_parentNext_none term.1, List.mem_singleton] at cInM
@@ -1103,7 +1083,7 @@ private theorem opChain_nonManager {S : List Bytes} {F : Frame.Run.Node} {key : 
         subst last
         have noRan : IsRanCall w = false := by
           apply Bool.eq_false_iff.mpr; intro ran
-          have notCall := (finishNode_shape' atFinish).2
+          have notCall := (finishNode_shape atFinish).2
           rw [(isRanCall_isCallNode ran).1] at notCall; cases notCall
         rw [opsOf_did_last key next, opsOf_nodeRawItems_noRan key noRan]
         exact .quiet (.of_sload (finishNode_managerKept' facts member atFinish exited).sload_eq)
@@ -1228,7 +1208,7 @@ private theorem opChain_fromUpdateSegment {hist : History} {block : Block.Run hi
     obtain ⟨Ge, be⟩ := seg.atEnd
     obtain ⟨hStep, _⟩ := updateSegment_opStep inHistory separated view facts ctxEq reply retained idListed
       hop hBeforeSel seg.start seg.finish hUpdStart hUpdNode bs be entryBooks hKeepEntry
-    have term := finishNode_shape' finishes
+    have term := finishNode_shape finishes
     have noRan : IsRanCall last = false := by
       apply Bool.eq_false_iff.mpr; intro ran
       rw [(isRanCall_isCallNode ran).1] at term; cases term.2
@@ -1299,7 +1279,7 @@ private theorem retainedManager_opChain_late {hist : History} {block : Block.Run
     exfalso
     have eq : last = c := segEnd_eq_firstCall view.frame hFirst seg₀.finish
     subst eq
-    have term := finishNode_shape' fin₀
+    have term := finishNode_shape fin₀
     rw [hcCall] at term; cases term.2
   | @next _ _ m₀ u₀ _ seg₀ adv₀ rest₀ =>
     have eq : c = m₀ := (segEnd_eq_firstCall view.frame hFirst seg₀.finish).symm

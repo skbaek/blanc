@@ -7,7 +7,7 @@ namespace Blanc.Chain
 
 open Jaune
 
-private theorem spawn_checkpoint_balance {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
+theorem spawn_checkpoint_balance {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
     (h : step r = .ok (.spawn f p pc)) (a : Address) :
     bal f.checkpoint.world.state a = bal r.state.world.state a := by
   obtain ⟨op, hget, _⟩ := spawn_opcode h

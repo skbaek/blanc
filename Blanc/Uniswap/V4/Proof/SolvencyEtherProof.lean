@@ -1,4 +1,6 @@
 import Blanc.Uniswap.V4.Proof.SolvencyCallCore
+import Blanc.Uniswap.V4.Proof.SolvencyShared
+import Blanc.Chain.EtherEnterFacts
 import Blanc.Chain.EtherHistoryFrames
 import Blanc.Chain.EtherHistoryTerminal
 import Blanc.Chain.TopLevelFacts
@@ -24,41 +26,7 @@ open Classical
 
 private theorem etherBalance_eq_bal (w : World) : etherBalance w = bal w.state manager := rfl
 
-private theorem managerCode_size_gt_designator_eth : 23 < managerCode.size := by
-  rw [managerCode_eq_returned]
-  show 23 < returnedRuntime.length
-  unfold returnedRuntime
-  rw [List.length_append, List.length_append, show (addrWord manager).length = 32 from U256.length_toBytes _]
-  exact Nat.lt_of_lt_of_le (by decide : 23 < 32) (Nat.le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ _))
-
-private theorem sender_ne_of_code {s : State} {a sender : Address} {code : ByteArray}
-    (hsize : 23 < code.size) (hcode : s.getCode a = code)
-    (helig : (s.getCode sender).isEmpty ∨ isValidDelegation (s.getCode sender)) :
-    sender ≠ a := by
-  intro heq
-  rw [heq, hcode] at helig
-  rcases helig with hempty | hdel
-  · have hz : code.size = 0 := beq_iff_eq.mp hempty
-    omega
-  · have h23 : code.size = 23 := hdel.1
-    omega
-
 private theorem systemAddress_ne_manager : systemAddress ≠ manager := by decide +kernel
-
-private theorem succeeded_settle_eth (f : Frame) (raw : Except Fault Frame.Exit) :
-    succeeded (raw >>= settle f) = Frame.settlementCommits f raw := by
-  unfold Frame.settlementCommits succeeded
-  cases raw >>= settle f with
-  | error => rfl
-  | ok r => cases r <;> rfl
-
-private theorem finished_form_eth {out : Except Fault Frame.Exit} (h : Frame.rawFinished out = true) :
-    ∃ bytes s, out = .ok (.finished bytes s) := by
-  rcases out with f | ⟨o, s⟩ | ⟨o, s⟩ | ⟨rsn, s⟩
-  · cases h
-  · exact ⟨o, s, rfl⟩
-  · cases h
-  · cases h
 
 private def AtCallsEth (P : World → Prop) (items : List Item) : Prop :=
   ∀ c inside after, Item.call c inside after ∈ everywhere items →
@@ -102,38 +70,6 @@ private theorem atCallsEth_append {P : World → Prop} {xs ys : List Item}
   rw [everywhere_append_eth, List.mem_append] at h
   exact h.elim (hx c i a) (hy c i a)
 
-private theorem enterWith_running_world_eth {f : Frame} {s : Frame.State} {r : Frame.Running}
-    (h : enterWith f s = .run r) : f.message.transfer f.enteredWorld = .ok r.state.world := by
-  unfold enterWith at h
-  rcases ht : f.message.transfer f.enteredWorld with fault | world <;> simp only [ht] at h
-  · cases h
-  · rcases hc : f.message.codeAddress with _ | address <;> simp only [hc] at h
-    · cases h; rfl
-    · split at h
-      · cases h
-      · cases h; rfl
-
-private theorem enterWith_done_balance_eth {f : Frame} {s : Frame.State} {out : Bytes}
-    {gas : Nat} {meter : StateGasMeter} {w : World} {sub : Substate} {trail : Trail}
-    (h : enterWith f s = .done (.ok (.success out gas meter w sub trail))) (a : Address) :
-    ∃ t, f.message.transfer f.enteredWorld = .ok t ∧ bal w.state a = bal t.state a := by
-  unfold enterWith at h
-  rcases ht : f.message.transfer f.enteredWorld with fault | world <;> simp only [ht] at h
-  · cases h
-  · rcases hc : f.message.codeAddress with _ | address <;> simp only [hc] at h
-    · cases h
-    · split at h
-      · obtain ⟨_, hr, hs⟩ := Except.bind_eq_ok (Frame.Entry.done.inj h)
-        exact ⟨world, rfl, (settle_success_balance hs a).trans
-          (congrArg (fun ww : World => bal ww.state a) (runPrecompile_world _ hr))⟩
-      · cases h
-
-private theorem spawn_checkpoint_balance_eth {r : Frame.Running} {f : Frame} {p : Pending} {pc : Nat}
-    (h : step r = .ok (.spawn f p pc)) (a : Address) :
-    bal f.checkpoint.world.state a = bal r.state.world.state a := by
-  obtain ⟨op, hget, _⟩ := spawn_opcode h
-  exact congrArg U256.toNat (step_balance a r (.spawn f p pc) h (by rw [hget]; intro hc; cases hc))
-
 /-- An instant call (`callDone`) from any account can lower `a`'s balance by at most
 `messageEther f.message` (when `a` is the calling account). -/
 private theorem callDone_balance_bound {r : Frame.Running} {f : Frame} {p : Pending}
@@ -146,7 +82,7 @@ private theorem callDone_balance_bound {r : Frame.Running} {f : Frame} {p : Pend
       (if r.context.recipient = a then messageEther f.message else 0) := by
   obtain ⟨result, hres, hw⟩ := resumeCaller_ok_world hr
   rw [hres] at he
-  have hcp := spawn_checkpoint_balance_eth hs a
+  have hcp := spawn_checkpoint_balance hs a
   cases result with
   | halt | revert =>
     rw [hw]
@@ -154,7 +90,7 @@ private theorem callDone_balance_bound {r : Frame.Running} {f : Frame} {p : Pend
     rw [hcp]
     exact Nat.le_add_right _ _
   | success out gas meter w sub trail =>
-    obtain ⟨t, ht, hbt⟩ := enterWith_done_balance_eth he a
+    obtain ⟨t, ht, hbt⟩ := enterWith_done_balance he a
     have hcpF : totalEther f.checkpoint.world.state ≤ totalEther r.state.world.state :=
       step_fle (le_refl (totalEther r.state.world.state)) hB hs
     have hentB : totalEther f.enteredWorld.state < 2 ^ 256 := by
@@ -174,22 +110,6 @@ private theorem callDone_balance_bound {r : Frame.Running} {f : Frame} {p : Pend
     change bal r.state.world.state a ≤ bal w.state a + _
     rw [hbt]
     omega
-
-private theorem segEndN_step_ne_eth {n n₁ m : Frame.Run.Node}
-    (hse : SegEndN n m) (hne : n ≠ m) (hnext : n.parentNext = some n₁) (h1m : n₁ ≠ m) :
-    SegEndN n₁ m := by
-  have hsp : Frame.Run.spine n.run = n :: Frame.Run.spine n₁.run :=
-    Blanc.Lift.spine_of_parentNext_some hnext
-  have hm₁ : m ∈ Frame.Run.spine n₁.run := by
-    have hm := hse.1
-    rw [hsp, List.mem_cons] at hm
-    exact hm.resolve_left (Ne.symm hne)
-  have hn_not : n ∉ Frame.Run.spine n₁.run := not_mem_next hnext
-  refine ⟨hm₁, hse.2.1, fun heq => absurd heq.symm h1m, fun x hx hmx hxm => ?_⟩
-  have hxn : x ∈ Frame.Run.spine n.run := by rw [hsp]; exact List.mem_cons_of_mem _ hx
-  rcases hse.2.2.2 x hxn hmx hxm with hq | ⟨rfl, _⟩
-  · exact Or.inl hq
-  · exact absurd hx hn_not
 
 /-- Crossing a quiet segment `SegEndN n m` for ether: preserves `FLe B`, keeps `etherBalance`
 except for an initial `callDone` node (which may spend at most `openedAllow 0 ...`), and lifts
@@ -245,7 +165,7 @@ private theorem ether_of_segEndN {B : Nat} (hB : B < 2 ^ 256) :
           show etherBalance (nodeWorldN n₀) ≤ etherBalance (nodeWorldN n₁) + _
           rw [hbalEq]
           exact Nat.le_add_right _ _
-        · have hse₁ := segEndN_step_ne_eth hse hnm hnext h1m
+        · have hse₁ := segEndN_step_ne hse hnm hnext h1m
           have hnotDone₁ : IsDoneCall n₁ = false := by
             have hmid₁ := hse₁.2.2.2 n₁ (Blanc.Lift.spine_self_mem n₁) hse₁.1 h1m
             rcases hmid₁ with hq | ⟨-, hd⟩
@@ -295,7 +215,7 @@ private theorem ether_of_segEndN {B : Nat} (hB : B < 2 ^ 256) :
             (if IsDoneCall n₀ = true then openedAllow 0 r.context (nodeSpawn n₀) else 0)
           rw [ite_eq_left hdone₀]
           omega
-        · have hse₁ := segEndN_step_ne_eth hse hnm hnext h1m
+        · have hse₁ := segEndN_step_ne hse hnm hnext h1m
           have hnotDone₁ : IsDoneCall n₁ = false := by
             have hsp : Frame.Run.spine n₀.run = n₀ :: Frame.Run.spine n₁.run :=
               Blanc.Lift.spine_of_parentNext_some hnext
@@ -465,9 +385,9 @@ private theorem nonManager_spine_ether {hist : History} {block : Block.Run hist.
         by_cases hsucc : succeeded (raw >>= settle child) = true
         · rw [ite_eq_left hsucc]
           have hcom : Frame.settlementCommits child raw = true := by
-            rw [← succeeded_settle_eth]; exact hsucc
+            rw [← succeeded_settle]; exact hsucc
           have chFin := Frame.finished_of_settlementCommits hcom
-          obtain ⟨bytes, st, rfl⟩ := finished_form_eth chFin
+          obtain ⟨bytes, st, rfl⟩ := finished_form chFin
           have smaller : Frame.Run.Node.lt ch F := by
             have childOf : Frame.Run.Node.Sub ch n₀ := List.mem_cons_self
             by_cases same : n₀ = F
@@ -490,7 +410,7 @@ private theorem nonManager_spine_ether {hist : History} {block : Block.Run hist.
             (keepsPoolPrices_trans c1p (keepsPoolPrices_of_sload hret.sload_eq))
         · rw [ite_eq_right hsucc]
           have hcom : Frame.settlementCommits child raw = false := by
-            rw [← succeeded_settle_eth]; exact Bool.eq_false_iff.mpr hsucc
+            rw [← succeeded_settle]; exact Bool.eq_false_iff.mpr hsucc
           obtain ⟨htr, hall⟩ := undo_world_all n₀ child cr raw pc state hhead hcom
           have hwords : WordsEq r.state.world state.world :=
             ⟨fun k => by unfold sload; rw [(hall manager).1], fun k => by unfold tload; rw [htr]⟩
@@ -666,9 +586,9 @@ private theorem manager_spine_ether {hist : History} {block : Block.Run hist.cfg
             by_cases hsucc : succeeded (raw >>= settle child) = true
             · rw [ite_eq_left hsucc]
               have hcom : Frame.settlementCommits child raw = true := by
-                rw [← succeeded_settle_eth]; exact hsucc
+                rw [← succeeded_settle]; exact hsucc
               have chFin := Frame.finished_of_settlementCommits hcom
-              obtain ⟨bytes, st, rfl⟩ := finished_form_eth chFin
+              obtain ⟨bytes, st, rfl⟩ := finished_form chFin
               have smallerCh : Frame.Run.Node.lt ch F := by
                 have childOf : Frame.Run.Node.Sub ch m₀ := List.mem_cons_self
                 by_cases same : m₀ = F
@@ -691,7 +611,7 @@ private theorem manager_spine_ether {hist : History} {block : Block.Run hist.cfg
                 (keepsPoolPrices_trans c1p (keepsPoolPrices_of_sload hret.sload_eq))
             · rw [ite_eq_right hsucc]
               have hcom : Frame.settlementCommits child raw = false := by
-                rw [← succeeded_settle_eth]; exact Bool.eq_false_iff.mpr hsucc
+                rw [← succeeded_settle]; exact Bool.eq_false_iff.mpr hsucc
               obtain ⟨htr, hall⟩ := undo_world_all m₀ child cr raw pc state hhead hcom
               have hwords : WordsEq rm.state.world state.world :=
                 ⟨fun k => by unfold sload; rw [(hall manager).1], fun k => by unfold tload; rw [htr]⟩
@@ -863,7 +783,7 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
     have hck := prepare_accountKept contract noGas hprep
     have hckFle : FLe B f.checkpoint := prepare_fle noGas hfleIn hprep
     obtain ⟨hbalPrep, _, hcallPrep, hvalPrep, htrPrep⟩ :=
-      topPrepare_etherCuts noGas hprep manager managerCode_size_gt_designator_eth
+      topPrepare_etherCuts noGas hprep manager managerCode_size_gt_designator
     have hcallF : message.context.caller ≠ manager := by rw [hcallPrep]; exact hcaller
     have hpayF : message.transfersValue = false → message.context.value = 0 := by
       rw [htrPrep, hvalPrep]; exact hpay
@@ -897,7 +817,7 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
           simp only [TopLevel.Result.settlement, noGas]
         have kept := (enterWith_keeps_account manager f f.checkpoint protectedAccount target).2
           bytes gas meter world sub trail entry
-        obtain ⟨t, ht, hbt⟩ := enterWith_done_balance_eth entry manager
+        obtain ⟨t, ht, hbt⟩ := enterWith_done_balance entry manager
         have hentB : totalEther f.enteredWorld.state < 2 ^ 256 := by
           rw [totalEther_enteredWorld]; exact lt_of_le_of_lt hckFle hB
         have hinc := transfer_balance_incoming ht hentB hcallF hpayF
@@ -922,7 +842,7 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
         (hck.tload_eq k).trans (tload_of_emptyTransient manager htrIn k)
       have entryKept := (enterWith_keeps_account manager f f.checkpoint protectedAccount target).1
         running entry
-      have htRun := enterWith_running_world_eth entry
+      have htRun := enterWith_running_world entry
       have hentB : totalEther f.enteredWorld.state < 2 ^ 256 := by
         rw [totalEther_enteredWorld]; exact lt_of_le_of_lt hckFle hB
       have hinc := transfer_balance_incoming htRun hentB hcallF hpayF
@@ -953,11 +873,11 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
         exact h
       by_cases hsucc : succeeded root.settled = true
       · have hcom : Frame.settlementCommits root.frame root.outcome = true := by
-          rw [← succeeded_settle_eth]; exact hsucc
+          rw [← succeeded_settle]; exact hsucc
         obtain ⟨out, gas, sg, world, sub, trail, hset⟩ := Frame.settlementCommits_iff.mp hcom
         obtain ⟨ex, rawExit, settledOk⟩ := Except.bind_eq_ok hset
         have hfin := Frame.finished_of_settlementCommits hcom
-        obtain ⟨bytes, st, hstEq⟩ := finished_form_eth hfin
+        obtain ⟨bytes, st, hstEq⟩ := finished_form hfin
         rw [rawExit, Except.ok.injEq] at hstEq
         subst hstEq
         have hfacts := FrameEntryFacts.ofRoot inHistory (recorded root hEntRoot) rCode
@@ -996,7 +916,7 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
         · simp only [hEntRoot, executionDid, ite_eq_left hsucc]
           exact atCallsEth_call (fun _ _ => ⟨0, entrySlack running.context, hethStart⟩) g2 atCallsEth_nil
       · have hcom : Frame.settlementCommits root.frame root.outcome = false := by
-          rw [← succeeded_settle_eth]; exact Bool.eq_false_iff.mpr hsucc
+          rw [← succeeded_settle]; exact Bool.eq_false_iff.mpr hsucc
         have hwEq : settledWorld root = f.checkpoint.world := settledWorld_of_not_commits hcom
         refine ⟨?_, noDeletion, ?_⟩
         · rw [hSettledState, hwEq]; exact hAtCk
@@ -1117,7 +1037,7 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
         obtain ⟨_, _, _, noDelete⟩ := transaction_prepare_start acceptedPrep
         obtain ⟨hcaller, hpay, _, hbalPrep⟩ := transaction_prepare_etherCuts acceptedPrep
         have hpayer : admitted.sender ≠ manager :=
-          sender_ne_of_code managerCode_size_gt_designator_eth hAt.1 (transaction_admitted_sender_code had)
+          sender_ne_of_code managerCode_size_gt_designator hAt.1 (transaction_admitted_sender_code had)
         have preparedWords := transaction_prepare_storageUnchanged (a := manager)
           (by rw [hAt.1]; exact managerCode_size_ne) acceptedPrep
         have htrPrep : run.entry.checkpoint.world.transientStorage = .empty := by
