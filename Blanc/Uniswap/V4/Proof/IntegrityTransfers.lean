@@ -32,21 +32,17 @@ private theorem transferWord (entry : TransferEntry) {F : Frame.Run.Node}
   have encoded : (transferSelector entry).toU256 = entry.selector := by cases entry <;> decide +kernel
   exact word.trans encoded
 
-/-- What each step of a transfer frame does, from the walk. -/
+/-- What each step of a transfer frame does, whatever the frame's exit: the prefix lift
+(`lift_prefix_node`) and the walk over the prefix run. -/
 private theorem transferSteps (entry : TransferEntry) {F : Frame.Run.Node}
-    (selected : entrySelector F = transferSelector entry) (frame : PosmFrame F) (stops : FrameStops F) :
+    (selected : entrySelector F = transferSelector entry) (frame : PosmFrame F) :
     ∀ x ∈ Frame.Run.spine F.run,
       (IsSStoreNode x → TransferStore F x) ∧ ∀ s, nodeSpawn x = some s → TransferCall x s := by
   have word := transferWord entry selected
   have rules := frame.noStateGas
-  obtain ⟨ex, exit, stopping⟩ := stops
-  rcases F with ⟨r, out, run⟩
-  change out = .ok ex at exit
-  subst out
-  obtain ⟨tree, found, spine⟩ := lift_sound_spine cert_check (ProgMessageLaw.of_all)
-    frame.code frame.entered.pc stopping run
+  obtain ⟨tree, found, spine⟩ := lift_prefix_node cert_check frame.code frame.entered.pc
   cases Option.some.inj (found.symm.trans (show cert.prog[0]? = some t_0000_c0 from rfl))
-  have memory : r.state.memory.ByteEq Memory.empty :=
+  have memory : F.start.state.memory.ByteEq Memory.empty :=
     frame.entered.memory ▸ Memory.ByteEq.refl _
   exact transfer_frame entry rules word spine frame.entered.stack memory
 
@@ -237,17 +233,17 @@ private theorem transferShape {F : Frame.Run.Node}
       rw [unchanged]
 
 /-- **Row B2c**: all integrity clauses in I0 for `transferFrom` and the two `safeTransferFrom`
-entries, proved from the deployed bytecode. -/
--- Stated in the old form until the prefix (halted-frame) lift exists: the walk reads `FrameStops`.
-theorem transfer_entries_frame_rules : PosmFrameRulesStopsOn (· ∈ rowB2c) := by
-  intro F member frame stops _static _sized
+entries, proved from the deployed bytecode, for every frame of the position manager, whatever its
+exit (prefix form). -/
+theorem transfer_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2c) := by
+  intro F member frame _static _sized
   obtain ⟨entry, eq⟩ : ∃ entry : TransferEntry, entrySelector F = transferSelector entry := by
     simp only [rowB2c, transferSelectors, List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with h | h | h
     · exact ⟨.transferFrom, h⟩
     · exact ⟨.safeTransferFrom, h⟩
     · exact ⟨.safeTransferFromData, h⟩
-  have steps := transferSteps entry eq frame stops
+  have steps := transferSteps entry eq frame
   have free := fun x hx => UniswapV4.PositionManager.TransferSites.entry_spine entry frame.code frame.entered.pc
     frame.entered.stack (transferWord entry eq) (x := x) hx
   exact ⟨transferShape steps free, fun _ _ _ apart => transferStores entry eq frame apart steps⟩

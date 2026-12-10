@@ -422,7 +422,7 @@ theorem withdrawn_of_carries (gasFigure : Lp.GasFigure) {hist : History} {landin
       rw [token]
       exact books.forCurrency1.token.addr_ne_zero
     simp only [nonzero, ↓reduceIte] at side
-    exact side.2.2.2.2
+    exact side.2.2.2.2.2
   have hgas : Lp.withdrawGasFloor false (ask.gas.forSide .token0) (ask.gas.forSide .token1) 0 ≤
       execution.running.state.machine.gasLeft := by
     rw [machine, gasLeft]

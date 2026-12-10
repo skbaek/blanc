@@ -105,6 +105,11 @@ theorem Lp.positionWords_congr {w w' : World} {t : U256}
   unfold Lp.positionWords Lp.currency
   rw [key, same]
 
+/-- A hash premise over a list holds over any list whose members it lists. -/
+private theorem slotsApart_of_subset {plain : Nat} {l l' : List Bytes} (sub : ∀ x ∈ l, x ∈ l')
+    (apart : SlotsApart plain l') : SlotsApart plain l :=
+  ⟨fun x hx y hy ne => apart.1 x (sub x hx) y (sub y hy) ne, fun x hx => apart.2 x (sub x hx)⟩
+
 /-- **The books at the world a withdrawal's transaction call starts in, from the headline's
 parts.** For a withdrawal sent as a block's next transaction, its call starting in world
 `W := execution.running.state.world`: from the history's forks, the manager fresh at `freshAt`,
@@ -164,7 +169,7 @@ theorem Lp.joinBooks_of_landing {hist : History} {freshAt readAt : Nat}
   have tokenNonzero : held.pool.currency1 ≠ 0 := by rw [token]; exact books.forCurrency1.token.addr_ne_zero
   simp only [currencyOf, tokenNonzero, ↓reduceIte, RuleBooks.forSide] at tokenSide
   obtain ⟨⟨fitsFrom, totalNow, totalLanding⟩, -⟩ := etherSide
-  obtain ⟨-, ⟨obeys, rulesSoFar, rulesToCall⟩, -⟩ := tokenSide
+  obtain ⟨-, -, ⟨obeys, rulesSoFar, rulesToCall⟩, -⟩ := tokenSide
   -- The seeds and their apartness.
   have wordsEq : Lp.positionWords W held.t =
       Lp.positionWords (stateWorld hist.runs[readAt].post.state) held.t := Lp.positionWords_congr same
@@ -185,7 +190,14 @@ theorem Lp.joinBooks_of_landing {hist : History} {freshAt readAt : Nat}
         rw [wordsEq, managerHashed_eq, List.append_assoc]
         rfl
       rw [list]
-      exact apartRead.1
+      refine slotsApart_of_subset ?_ apartRead.1
+      intro x member
+      simp only [List.mem_append] at member ⊢
+      rcases member with (h | h) | h | h
+      · exact Or.inl (Or.inl h)
+      · exact Or.inl (Or.inr h)
+      · exact Or.inr (Or.inl (Or.inl h))
+      · exact Or.inr (Or.inr h)
     · exact fun x member => List.mem_append_right _ member
   have apartSeeds : PreApart (managerHashed hist ++ hashedBy manager
       (didSoFar landing ++ [attempt execution]) ++ Lp.positionWords W held.t ++ constantPres) :=
