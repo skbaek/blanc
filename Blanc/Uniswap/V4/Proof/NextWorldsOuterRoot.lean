@@ -189,7 +189,7 @@ private theorem prepare_top_transient {input : TopLevel.Input} {m : Message} {cp
     dsimp only
     split <;> exact hτ
 
-theorem topRun_frame_sources {input : TopLevel.Input} {f : Frame} {refund : Nat} {top : Frame.TopResult}
+theorem topRun_frame_sources {input : TopLevel.Input} {f : Frame} {refund : Nat} {top : Frame.Result}
     (h : TopLevel.run input = .ok (.frame f refund top)) :
     TopLevel.prepare input = .ok (.frame f.message f.checkpoint refund) ∧ f.runTop = .ok top := by
   unfold TopLevel.run at h
@@ -202,29 +202,20 @@ theorem topRun_frame_sources {input : TopLevel.Input} {f : Frame} {refund : Nat}
     cases h
     exact ⟨hp, hv⟩
 
-theorem topSettlement_state (input : TopLevel.Input) (f : Frame) (refund : Nat) (top : Frame.TopResult) :
-    ((TopLevel.Result.frame f refund top).settlement input).state = (resultWorld f top.result).state := by
+theorem topSettlement_state (input : TopLevel.Input) (f : Frame) (refund : Nat) (top : Frame.Result) :
+    ((TopLevel.Result.frame f refund top).settlement input).state = (resultWorld f top).state := by
   unfold TopLevel.Result.settlement
   dsimp only
-  cases input.message.context.block.rules.stateGas <;> cases top.result <;> rfl
+  cases input.message.context.block.rules.stateGas <;> cases top <;> rfl
 
-private theorem entry_to_done_words {a : Address} {f : Frame} {root : Frame.TopResult}
+private theorem entry_to_done_words {a : Address} {f : Frame} {result : Frame.Result}
     (hp : f.checkpoint.world.state.Protected a) (hdep : f.message.kind = .call ∨ f.message.context.recipient ≠ a)
-    (htop : f.runTop = .ok root) (he : root.root = none) (h : root.result.failed = false) :
-    AccountKept a f.checkpoint.world (resultWorld f root.result) := by
-  have ht := Frame.runTop_root htop
-  rw [he] at ht
-  cases hen : enterWith f f.checkpoint with
-  | run r => rw [hen] at ht; cases ht
-  | done res =>
-    unfold Frame.runTop at htop
-    rw [hen] at htop
-    obtain ⟨res, hr, heq⟩ := map_ok_source htop
-    cases heq
-    rw [hr] at hen
-    cases res with
-    | halt | revert => cases h
-    | success bytes gas m w sub trail => exact (enterWith_keeps_account a f f.checkpoint hp hdep).2 _ _ _ _ _ _ hen
+    (htop : f.runTop = .ok result) (he : f.topLevelExecution? = none) (h : result.failed = false) :
+    AccountKept a f.checkpoint.world (resultWorld f result) := by
+  have hen := runTop_done_of_no_execution htop he
+  cases result with
+  | halt | revert => cases h
+  | success bytes gas m w sub trail => exact (enterWith_keeps_account a f f.checkpoint hp hdep).2 _ _ _ _ _ _ hen
 
 /-- The actual top-level trace begins at a prepared checkpoint on the same transient context,
 preserves words across native entry and the two exit markers, and ends on the reported
@@ -257,7 +248,7 @@ theorem top_outerTrace {input : TopLevel.Input} {run : TopLevel.Result} (a : Add
       intro he
       change checkpoint :: _ = [] at he
       cases he
-    cases hr : top.root with
+    cases hr : f.topLevelExecution? with
     | none =>
       refine ⟨?_, hfirst, ?_, fun h => (hnonempty h).elim⟩
       · simp only [topPoints, hr]
@@ -274,10 +265,10 @@ theorem top_outerTrace {input : TopLevel.Input} {run : TopLevel.Result} (a : Add
         simp only [topPoints, hr, List.getLast?_cons_cons, List.getLast?_singleton, Option.some.injEq] at hp'
         subst p
         exact ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, (topSettlement_state input f refund top).symm⟩
-    | some r =>
-      let root := TopLevel.Execution.ofEntry f r
-      have hent : (TopLevel.Result.frame f refund top).execution? = some root := by
-        simp only [TopLevel.Result.execution?, hr, Option.map_some, root]
+    | some root =>
+      obtain ⟨running, entered, rfl⟩ := Frame.topLevelExecution?_eq_some hr
+      let root := TopLevel.Execution.ofEntry f running entered
+      have hent : (TopLevel.Result.frame f refund top).execution? = some root := hr
       obtain ⟨_, hen⟩ := topLevel_root_prepared h hent
       obtain ⟨_, hnr⟩ := topLevel_root_context hn h hent
       refine ⟨?_, hfirst, ?_, fun h => (hnonempty h).elim⟩
@@ -298,11 +289,11 @@ theorem top_outerTrace {input : TopLevel.Input} {run : TopLevel.Result} (a : Add
         simp only [topPoints, hr, rootPoints_eq, ← List.cons_append, List.getLast?_append,
           List.getLast?_cons_cons, List.getLast?_singleton, Option.some_or, Option.some.injEq] at hp'
         subst p
-        have hset : root.settled = .ok top.result := Frame.runTop_settled htop hr
+        have hset : root.settled = .ok top := Frame.runTop_settled htop hr
         refine ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
         change (settledWorld root).state = _
         unfold settledWorld
         rw [hset, topSettlement_state]
-        cases top.result <;> rfl
+        cases top <;> rfl
 
 end Blanc.V4.Proof.Owed

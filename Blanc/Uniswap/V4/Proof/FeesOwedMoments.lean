@@ -489,7 +489,7 @@ private theorem preApart_f2 {hist : History} {block : Block.Run hist.cfg}
   · rcases List.mem_append.mp left with hf | hn
     · exact hframe b hf
     · unfold namedPre at hn
-      by_cases hsel : calldataSelector F.start.context.calldata = Blanc.V4.Proof.selModifyLiquidity
+      by_cases hsel : calldataSelector F.start.context.calldata = Blanc.V4.selModifyLiquidity
       · rw [ite_eq_left hsel] at hn
         have selW := managerSelectorWord_of_selector (by decide) (hsel.trans selModifyLiquidity_eq)
         exact hframe b (manager_modifyLiquidity_readPre_mem_frameHashes frame finished sized selW b hn)
@@ -505,7 +505,7 @@ private theorem segment_keeps_position {hist : History} {block : Block.Run hist.
     (retained : ∀ item ∈ everywhere (did F.run), item ∈ everywhere (blockDid block))
     (nF : n ∈ Frame.Run.spine F.run) (finish : SegEndN n m)
     {y : Pos} (hy : ∀ b ∈ y.readPre, b ∈ managerHashed hist ++ listed)
-    (notOwner : ¬ (calldataSelector F.start.context.calldata = Blanc.V4.Proof.selModifyLiquidity ∧
+    (notOwner : ¬ (calldataSelector F.start.context.calldata = Blanc.V4.selModifyLiquidity ∧
       liquidityPos F = y)) :
     positionLiquidity (nodeWorldN m) y = positionLiquidity (nodeWorldN n) y ∧
       ∀ i : Fin 2, positionLast (nodeWorldN m) y i = positionLast (nodeWorldN n) y i := by
@@ -532,7 +532,7 @@ private theorem segment_quiet_nonOp {hist : History} {block : Block.Run hist.cfg
     (start : SegStartDone F prev n) (finish : SegEndN n m)
     (booksStart : RelOn (managerHashed hist ++ listed) (nodeWorldN n) Gstart)
     (booksEnd : RelOn (managerHashed hist ++ listed) (nodeWorldN m) Gend)
-    (notModKey : ¬ (calldataSelector F.start.context.calldata = Blanc.V4.Proof.selModifyLiquidity ∧
+    (notModKey : ¬ (calldataSelector F.start.context.calldata = Blanc.V4.selModifyLiquidity ∧
       (frameKey F).id = key.id))
     (notUpdate : ¬ IsUpdateSegment F (feeSegmentPrev n prev) n key) :
     QuietOnPool (managerHashed hist ++ listed) key (nodeWorldN n) (nodeWorldN m) := by
@@ -707,7 +707,7 @@ private theorem updateSegment_opStep_modify {hist : History} {block : Block.Run 
     exact List.mem_append_left _ (spine_hashes_mem_managerHashed inHistory retained view.frame.runsAs w
       (mem_spine_trans start.mem (List.mem_of_mem_take within)) b hashed)
   have hreads : op.reads = nodeWorldN u := by
-    unfold PoolOp.reads; rw [hBeforeSel]; dsimp only
+    unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
     exact (callInputs_atUpdate view.frame view.finished view.start updNode).2
   have selW : managerSelectorWord F.start.context = Nat.toU256 0x5a6bcfda :=
     managerSelectorWord_of_selector (by decide) (hsel.trans selModifyLiquidity_eq)
@@ -827,15 +827,15 @@ private theorem updateSegment_opStep_swap {hist : History} {block : Block.Run hi
     exact List.mem_append_left _ (spine_hashes_mem_managerHashed inHistory retained view.frame.runsAs w
       (List.mem_of_mem_take within) b hashed)
   have hreads : op.reads = nodeWorldN u := by
-    unfold PoolOp.reads; rw [hBeforeSel]; dsimp only
+    unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
     exact (callInputs_atUpdate view.frame view.finished view.start updNode).2
   have hEqUN : ∀ k, sload manager (nodeWorldN u) k = sload manager (nodeWorldN n) k :=
     Owed.update_prefix_of_recipientOK view.frame facts.recipient updStart updNode
   have hselEq : sel = selBeforeSwap :=
     Option.some.inj (hBeforeSel.symm.trans (beforeSelOf_eq_swap (by rw [view.calldata]; exact hsel)))
   subst hselEq
-  have notMod : ¬ (calldataSelector F.start.context.calldata = Blanc.V4.Proof.selModifyLiquidity) :=
-    fun h => (show selSwap ≠ Blanc.V4.Proof.selModifyLiquidity by
+  have notMod : ¬ (calldataSelector F.start.context.calldata = Blanc.V4.selModifyLiquidity) :=
+    fun h => (show selSwap ≠ Blanc.V4.selModifyLiquidity by
       rw [selSwap_eq, selModifyLiquidity_eq]; decide) (hsel.symm.trans h)
   have hkp : ∀ y : Pos, y.key = key → (∀ b ∈ y.readPre, b ∈ S) →
       positionLiquidity (nodeWorldN m) y = positionLiquidity op.reads y ∧
@@ -919,15 +919,15 @@ private theorem updateSegment_opStep_donate {hist : History} {block : Block.Run 
     exact List.mem_append_left _ (spine_hashes_mem_managerHashed inHistory retained view.frame.runsAs w
       (List.mem_of_mem_take within) b hashed)
   have hreads : op.reads = nodeWorldN u := by
-    unfold PoolOp.reads; rw [hBeforeSel]; dsimp only
+    unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
     exact (callInputs_atUpdate view.frame view.finished view.start updNode).2
   have hEqUN : ∀ k, sload manager (nodeWorldN u) k = sload manager (nodeWorldN n) k :=
     Owed.update_prefix_of_recipientOK view.frame facts.recipient updStart updNode
   have hselEq : sel = selBeforeDonate :=
     Option.some.inj (hBeforeSel.symm.trans (beforeSelOf_eq_donate (by rw [view.calldata]; exact hsel)))
   subst hselEq
-  have notMod : ¬ (calldataSelector F.start.context.calldata = Blanc.V4.Proof.selModifyLiquidity) :=
-    fun h => (show selDonate ≠ Blanc.V4.Proof.selModifyLiquidity by
+  have notMod : ¬ (calldataSelector F.start.context.calldata = Blanc.V4.selModifyLiquidity) :=
+    fun h => (show selDonate ≠ Blanc.V4.selModifyLiquidity by
       rw [selDonate_eq, selModifyLiquidity_eq]; decide) (hsel.symm.trans h)
   have hkp : ∀ y : Pos, y.key = key → (∀ b ∈ y.readPre, b ∈ S) →
       positionLiquidity (nodeWorldN m) y = positionLiquidity op.reads y ∧
@@ -997,7 +997,7 @@ private theorem updateSegment_opStep {hist : History} {block : Block.Run hist.cf
     OpStep (managerHashed hist ++ listed) key ⟨made, did F.run, resumed⟩ (nodeWorldN m) ∧
       (calldataSelector F.start.context.calldata = selModifyLiquidity → SpineSStoreP m (fun _ => False)) := by
   have hreads : (PoolOp.mk made (did F.run) resumed).reads = nodeWorldN u := by
-    unfold PoolOp.reads; rw [hBeforeSel]; dsimp only
+    unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
     exact (callInputs_atUpdate view.frame view.finished view.start updNode).2
   have hEqUN : ∀ k, sload manager (nodeWorldN u) k = sload manager (nodeWorldN n) k :=
     Owed.update_prefix_of_recipientOK view.frame facts.recipient updStart updNode
@@ -1199,7 +1199,7 @@ private theorem opChain_fromUpdateSegment {hist : History} {block : Block.Run hi
       (⟨made, did F.run, resumed⟩ :: opsOf key (did nStart.run)) := by
   let S := managerHashed hist ++ listed
   have hreads : (PoolOp.mk made (did F.run) resumed).reads = nodeWorldN uUpd := by
-    unfold PoolOp.reads; rw [hBeforeSel]; dsimp only
+    unfold PoolOp.reads readsPoolIn; rw [hBeforeSel]; dsimp only
     exact (callInputs_atUpdate view.frame view.finished view.start hUpdNode).2
   have hStartToReads : QuietOnPool S key (nodeWorldN nStart) (PoolOp.mk made (did F.run) resumed).reads := by
     rw [hreads]

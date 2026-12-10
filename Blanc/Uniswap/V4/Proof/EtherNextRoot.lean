@@ -165,35 +165,26 @@ private theorem topEntry_etherMove {a : Address} {f : Frame} {root : TopLevel.Ex
     simp only [hq hm, and_self, ↓reduceIte, Nat.zero_add, hctx]
     rw [hin, Nat.add_comm]
 
-private theorem entryDone_etherMove {a : Address} {f : Frame} {b : Nat} {top : Frame.TopResult}
-    (htop : f.runTop = .ok top) (he : top.root = none) (hf : top.result.failed = false)
+private theorem entryDone_etherMove {a : Address} {f : Frame} {b : Nat} {top : Frame.Result}
+    (htop : f.runTop = .ok top) (he : f.topLevelExecution? = none) (hf : top.failed = false)
     (hcaller : f.message.context.caller ≠ a)
     (hpay : f.message.transfersValue = false → f.message.context.value = 0)
     (hB : totalEther f.enteredWorld.state < 2 ^ 256) :
     EtherMove a {world := f.checkpoint.world, block := b}
-      {world := resultWorld f top.result, block := b, restored := top.result.failed} := by
-  have ht := Frame.runTop_root htop
-  rw [he] at ht
-  cases hen : enterWith f f.checkpoint with
-  | run r => rw [hen] at ht; cases ht
-  | done res =>
-    unfold Frame.runTop at htop
-    rw [hen] at htop
-    obtain ⟨result, hr, hf'⟩ := map_ok_source htop
-    cases hf'
-    rw [hr] at hen
-    cases result with
-    | halt | revert => cases hf
-    | success out gas meter w sub trail =>
-      obtain ⟨t, htransfer, hw⟩ := enterWith_done_balance hen a
-      have hinc := transfer_balance_incoming htransfer hB hcaller hpay
-      have hbal := congrArg U256.toNat (enteredWorld_balance a f)
-      change bal f.enteredWorld.state a = bal f.checkpoint.world.state a at hbal
-      rw [hbal] at hinc
-      apply EtherMove.of_marker rfl
-      change bal f.checkpoint.world.state a ≤ bal w.state a
-      rw [hw, hinc]
-      exact Nat.le_add_right _ _
+      {world := resultWorld f top, block := b, restored := top.failed} := by
+  have hen := runTop_done_of_no_execution htop he
+  cases top with
+  | halt | revert => cases hf
+  | success out gas meter w sub trail =>
+    obtain ⟨t, htransfer, hw⟩ := enterWith_done_balance hen a
+    have hinc := transfer_balance_incoming htransfer hB hcaller hpay
+    have hbal := congrArg U256.toNat (enteredWorld_balance a f)
+    change bal f.enteredWorld.state a = bal f.checkpoint.world.state a at hbal
+    rw [hbal] at hinc
+    apply EtherMove.of_marker rfl
+    change bal f.checkpoint.world.state a ≤ bal w.state a
+    rw [hw, hinc]
+    exact Nat.le_add_right _ _
 
 /-- The actual top-level message records preparation, the root entry or immediate result,
 and the raw and settled exit. Each possible payer is justified by the operation's input. -/
@@ -225,7 +216,7 @@ theorem top_etherTrace {input : TopLevel.Input} {run : TopLevel.Result} (a : Add
       intro he
       change checkpoint :: _ = [] at he
       cases he
-    cases hr : top.root with
+    cases hr : f.topLevelExecution? with
     | none =>
       refine ⟨?_, hfirst, ?_, fun h => (hnonempty h).elim⟩
       · simp only [topPoints, hr]
@@ -239,10 +230,10 @@ theorem top_etherTrace {input : TopLevel.Input} {run : TopLevel.Result} (a : Add
         simp only [topPoints, hr, List.getLast?_cons_cons, List.getLast?_singleton, Option.some.injEq] at hp'
         subst p
         exact ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, (topSettlement_state input f refund top).symm⟩
-    | some r =>
-      let root := TopLevel.Execution.ofEntry f r
-      have hent : (TopLevel.Result.frame f refund top).execution? = some root := by
-        simp only [TopLevel.Result.execution?, hr, Option.map_some, root]
+    | some root =>
+      obtain ⟨running, entered, rfl⟩ := Frame.topLevelExecution?_eq_some hr
+      let root := TopLevel.Execution.ofEntry f running entered
+      have hent : (TopLevel.Result.frame f refund top).execution? = some root := hr
       obtain ⟨_, hen⟩ := topLevel_root_prepared h hent
       obtain ⟨hctx, hnr⟩ := topLevel_root_context hn h hent
       refine ⟨?_, hfirst, ?_, fun h => (hnonempty h).elim⟩
@@ -260,11 +251,11 @@ theorem top_etherTrace {input : TopLevel.Input} {run : TopLevel.Result} (a : Add
         simp only [topPoints, hr, rootPoints_eq, ← List.cons_append, List.getLast?_append,
           List.getLast?_cons_cons, List.getLast?_singleton, Option.some_or, Option.some.injEq] at hp'
         subst p
-        have hset : root.settled = .ok top.result := Frame.runTop_settled htop hr
+        have hset : root.settled = .ok top := Frame.runTop_settled htop hr
         refine ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
         change (settledWorld root).state = _
         unfold settledWorld
         rw [hset, topSettlement_state]
-        cases top.result <;> rfl
+        cases top <;> rfl
 
 end Blanc.V4.Proof.Owed

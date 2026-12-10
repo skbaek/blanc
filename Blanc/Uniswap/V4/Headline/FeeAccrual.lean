@@ -11,9 +11,9 @@ import Blanc.Uniswap.V4.Headline.SurfaceCheck
 growth moves from moment to moment, with each credit worked out on the pool as its positions make
 it; that contains this statement's content for any range a position holds. This statement stays
 as the lemma the fees-owed proof is built on. The rule about a headline's surface does not bind
-it. The statements in sections 3 and 4 are **statements only** on this branch: the proof written
-for them is `Proof/FeeAccrualProof.lean`, and `Headline/README.md` says why no such proof builds
-at present.
+it. The statements in sections 3 and 4 are **proved**: `v4_fees_accrue_by_range_native` is in
+`Proof/FeeAccrualCallBooks.lean` and `v4_fee_growth_accrues_native` in
+`Proof/FeeAccrualProof.lean`; `Headline/README.md` says what builds.
 
 The main statement is `v4_fee_growth_accrues` (section 4). Its one premise about the pool is that
 the position holds liquidity in between, which a liquidity provider makes true by keeping their
@@ -215,7 +215,7 @@ and donations of those blocks are an outcome `ok cs`, and
 
 in `uint256` (the addition wraps).
 
-**Statement only**: see the file header. -/
+**Proved** as `v4_fees_accrue_by_range_native` in `Proof/FeeAccrualCallBooks.lean`. -/
 def v4_fees_accrue_by_range : Prop :=
   ∀ (hist : History), UnderManagerForks hist →
     ∀ (key : PoolKey) (r : TickRange) (side : Side) (k m n : Nat)
@@ -274,7 +274,7 @@ How each premise is accepted:
 * `NoSlotCollision`: virtually certain (it fails only if two of the hashes land within 8 slots
   of each other or of an end of the slot space).
 
-**Statement only**: see the file header. -/
+**Proved** as `v4_fee_growth_accrues_native` in `Proof/FeeAccrualProof.lean`. -/
 def v4_fee_growth_accrues : Prop :=
   ∀ (hist : History), UnderManagerForks hist →
     ∀ (x : Pos) (side : Side) (k m n : Nat) (mn : m ≤ n) (nIn : n < hist.runs.length),
@@ -288,10 +288,11 @@ def v4_fee_growth_accrues : Prop :=
 
 /-! ## 5. What the headline's proof owes beyond the precursor -/
 
-/-- **Owed, statement only: liquidity is only ever held with the ticks in order.** After the
-manager was fresh, a position whose record holds liquidity at a block's end has its lower tick
+/-- **Owed by the headline's proof: liquidity is only ever held with the ticks in order.** After
+the manager was fresh, a position whose record holds liquidity at a block's end has its lower tick
 below its upper: the record was written by a liquidity call, and the manager's code refuses one
-whose ticks are not in order (`Pool.checkTicks`). This is why no headline asks for the order. -/
+whose ticks are not in order (`Pool.checkTicks`). This is why no headline asks for the order.
+Proved as `liquidityOnlyInOrder_native` in `Proof/FeeAccrualCallBooks.lean`. -/
 def LiquidityOnlyInOrder : Prop :=
   ∀ (hist : History), UnderManagerForks hist →
     ∀ (x : Pos) (k m : Nat) (mIn : m < hist.runs.length),
@@ -299,11 +300,12 @@ def LiquidityOnlyInOrder : Prop :=
       NoSlotCollision hist x.readPre.toFinset →
       0 < positionLiquidity (stateWorld hist.runs[m].post.state) x → x.lo < x.hi
 
-/-- **Owed, statement only: a position that holds liquidity keeps its two ticks initialised.**
-The manager counts a position's liquidity in the gross liquidity of both its ticks, so while the
-position's is positive neither tick's can be zero. (Inside a removal the manager lowers the ticks'
-gross liquidity before the position's own, so this is not a comparison world by world: what is
-left in the position after the removal is what the ticks still count.) -/
+/-- **Owed by the headline's proof: a position that holds liquidity keeps its two ticks
+initialised.** The manager counts a position's liquidity in the gross liquidity of both its ticks,
+so while the position's is positive neither tick's can be zero. (Inside a removal the manager
+lowers the ticks' gross liquidity before the position's own, so this is not a comparison world by
+world: what is left in the position after the removal is what the ticks still count.)
+Proved as `heldLiquidityKeepsTicks_native` in `Proof/FeeAccrualProof.lean`. -/
 def HeldLiquidityKeepsTicks : Prop :=
   ∀ (hist : History), UnderManagerForks hist →
     ∀ (x : Pos) (ordered : x.lo < x.hi) (k m n : Nat) (mn : m ≤ n) (nIn : n < hist.runs.length),

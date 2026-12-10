@@ -881,21 +881,17 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
       blockEtherAt_storage_bal hAt hckCodeEq hck.storage (le_of_eq hbalPrep.symm)
     change f.runTop.map (.frame f refund) = .ok run at hrun
     obtain ⟨top, frameRan, rfl⟩ := map_ok_source hrun
-    cases entry : enterWith f f.checkpoint with
-    | done result =>
-      have unwrapped := frameRan
-      unfold Frame.runTop at unwrapped
-      rw [entry] at unwrapped
-      obtain ⟨result, hsuc, rfl⟩ := map_ok_source unwrapped
-      have hnoRoot : (TopLevel.Result.frame f refund ⟨none, result⟩).execution? = none := rfl
+    cases noCode : f.topLevelExecution? with
+    | none =>
+      have entry := runTop_done_of_no_execution frameRan noCode
+      have hnoRoot : (TopLevel.Result.frame f refund top).execution? = none := noCode
       refine ⟨?_, noDeletion, by simp only [hnoRoot]; exact atCallsEth_nil⟩
-      cases result with
+      cases top with
       | halt _ _ _ | revert _ _ _ _ =>
         simp only [TopLevel.Result.settlement, noGas]
         exact hAtCk
       | success bytes gas meter world sub trail =>
-        rw [hsuc] at entry
-        have hst : ((TopLevel.Result.frame f refund ⟨none, .success bytes gas meter world sub trail⟩).settlement input).state =
+        have hst : ((TopLevel.Result.frame f refund (.success bytes gas meter world sub trail)).settlement input).state =
             world.state := by
           simp only [TopLevel.Result.settlement, noGas]
         have kept := (enterWith_keeps_account manager f f.checkpoint protectedAccount target).2
@@ -910,17 +906,16 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
           rw [hbt, hinc, hbalEnt]; exact Nat.le_add_right _ _
         rw [hst]
         exact blockEtherAt_storage_bal hAtCk (by rw [← hst]; exact codeAfter) kept.storage hbalMono
-    | run running =>
-      have topEntry := (Frame.runTop_root frameRan).trans (by rw [entry])
-      let root := TopLevel.Execution.ofEntry f running
-      have hEntRoot : (TopLevel.Result.frame f refund top).execution? = some root := by
-        simp only [TopLevel.Result.execution?, topEntry, Option.map_some, root]
-      have topSettled : root.settled = .ok top.result := Frame.runTop_settled frameRan topEntry
+    | some root =>
+      have topSettled : root.settled = .ok top := Frame.runTop_settled frameRan noCode
+      obtain ⟨running, entry, rfl⟩ := Frame.topLevelExecution?_eq_some noCode
+      let root := TopLevel.Execution.ofEntry f running entry
+      have hEntRoot : (TopLevel.Result.frame f refund top).execution? = some root := noCode
       have hSettledState : ((TopLevel.Result.frame f refund top).settlement input).state =
           (settledWorld root).state := by
         unfold settledWorld
         rw [topSettled]
-        cases hr : top.result <;> simp only [TopLevel.Result.settlement, hr, noGas] <;> rfl
+        cases top <;> simp only [TopLevel.Result.settlement, noGas] <;> rfl
       have rCode := rootCode root hEntRoot
       have htrCk : ∀ k, tload manager f.checkpoint.world k = 0 := fun k =>
         (hck.tload_eq k).trans (tload_of_emptyTransient manager htrIn k)
