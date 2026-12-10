@@ -244,7 +244,8 @@ theorem Lp.unlock_opens_callback {ctx : CallContext} {s : Frame.State} {g : Nat}
 /-- **A withdrawal request reaches the entry of the position manager's `unlockCallback`, with a
 bounded grant.** A fresh frame (empty stack and memory, `G` gas, world `W`) running the position
 manager's code as the position manager, under a covered fork, not static, with two levels of
-depth left, whose call data is the withdrawal request `Lp.withdrawal w t x r`; no request in
+depth left, whose call data is the withdrawal request `Lp.withdrawalUntil w t x r deadline` with
+its deadline not past the block's timestamp (`timestamp ≤ deadline < 2^256`); no request in
 progress in `W` (`Lp.NoRequest`), the manager locked in `W` (`Locked`), and each contract's code
 at its address; and `8006 ≤ G < 2^256`. Then:
 
