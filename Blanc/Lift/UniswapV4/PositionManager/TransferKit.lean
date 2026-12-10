@@ -1506,9 +1506,11 @@ theorem fromGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
 
 
 
-/-! ===== transferFrom (scratch) ===== -/
+/-! ## The `transferFrom` entry -/
 
-example {F x nd : Frame.Run.Node} {mem : Memory} {W : World}
+/-- **`transferFrom`** from its wrapper (`0x025e`): the call-value and decoding checks, the lock
+read, then the transfer body from the node after the read. -/
+theorem transferFrom_body {F x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (rules : F.start.context.block.rules.stateGas = none)
     (hs : SFunc.RunSpine cert nd t_025e_c341 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = [TransferEntry.transferFrom.selector])
