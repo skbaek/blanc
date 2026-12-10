@@ -17,10 +17,40 @@ needs.
 ## Which call they are about
 
 Each concludes `TokenBehaves` for **any call tried in the next transaction of a block in
-progress** (`TriedInNext`), at any call depth the token's `transfer` can run at. So one theorem
-serves a withdrawal sent as a transaction (the transaction's own call is one of the calls tried,
-`ownCall_tried`), a withdrawal made by a call, and one made through `ALMProxy` or a Safe (the
-position manager's call there is found among the calls tried, by the definition of `callsTried`).
+progress, not made inside a use of the token** (`TriedOutside`), at any call depth the token's
+`transfer` can run at. So one theorem serves a withdrawal sent as a transaction (the transaction's
+own call is one of the calls tried, `ownCall_tried`, and nothing runs before it), a withdrawal
+made by a call, and one made through `ALMProxy` or a Safe (the position manager's call there is
+found among the calls tried, by the definition of `callsTried`).
+
+## What the second review changed (2026-12-10, points 6 and 7)
+
+Both statements were false as first drafted, and the USDC statement had two more defects.
+
+* **A call made inside a use of the token is left out** (`TriedOutside`). The rules are checked
+  over the call with no use of the token recorded at its start. Take the call to be the USDC
+  proxy's delegate call into its implementation during the manager's own `transfer`: a delegate
+  call opens no use, so the manager's balance falls inside it with no use recorded, and rule 2
+  fails. For WETH, take the call by which `withdraw` pays its caller, with the caller at the
+  manager's address: the debit came before the call. Both are now excluded: no frame that runs as
+  the token is in progress where the call is made. That is every call the withdrawal statements'
+  users make.
+* **USDC's library is read** (`UsdcRead`, part 4). The implementation reaches `SignatureChecker`
+  at `0x800C32EaA2a6c93cF4CB51794450ED77fBfbB172` by delegate call, so that code runs as USDC and
+  bears on whether an allowance can arise without the owner's signature. Its bytes are a third
+  code parameter.
+* **The premise on USDC's wiring is replaced by the admin's conduct** (`UsdcAdminSilent`). The
+  draft asked that each call running as USDC that starts wired as read ends so. The proxy's
+  `upgradeToAndCall` installs an implementation and then calls it, so other code could run as USDC
+  and put the slot back before the call returns: the two ends agree and the code that ran was not
+  the code read. Now the proxy's admin has no code at the end of block `freshAt` and its nonce is
+  the same where the call starts, so it has sent nothing and set no delegation, and only the admin
+  can change the implementation.
+* **What is still asked of USDC's other roles** (`UsdcKeptUsable`): that no call running as USDC
+  pauses it, blacklists the manager or the recipient, or mints the supply up to `2^127`. The
+  decision named the wiring only. Without this part the statement is false when the pauser
+  pauses. It is still phrased by the two ends of a call; with the code that runs as USDC fixed,
+  no call can undo its own pause. Whether it is restated by what each role sends is open.
 
 ## The code is named by its bytes
 
@@ -47,8 +77,8 @@ bytes with the same hash cannot be ruled out. The bytes enter the tree with each
 
 ## What each theorem takes
 
-* **Read**: the token's code at the end of block `freshAt`; for USDC also how it is wired and that
-  its admin has been quiet since.
+* **Read**: the token's code at the end of block `freshAt`; for USDC also its library's code and
+  how it is wired.
 * **From the token's creation** (`NoAllowanceAt`, `BalancesWithin`): at the end of block `freshAt`
   the token records no allowance from the manager, and its recorded balances are covered (WETH: by
   the ether it holds; USDC: by its total supply). No read shows either: one ranges over every
@@ -57,7 +87,9 @@ bytes with the same hash cannot be ruled out. The bytes enter the tree with each
   section 8, follow-up 3), which is not stated here. The second fact was not in that follow-up: without it a token's
   theorem ranges over starting states in which a balance is so large that a credit wraps around or
   the manager holds more than `2^127`.
-* **Conduct**, for USDC: every call that runs as USDC leaves it in order (`UsdcKeptInOrder`).
+* **Conduct**, for USDC (`UsdcConduct`): the proxy's admin sends nothing (`UsdcAdminSilent`), and
+  no call that runs as USDC pauses it, blacklists the manager or the recipient, or mints the
+  supply up to `2^127` (`UsdcKeptUsable`).
 * **Chosen**: the recipient is not the manager (for USDC, nor the zero address, which USDC
   refuses); the gas allowed the payment; for USDC, one call level for the payment, which its proxy
   uses to reach the implementation.
@@ -88,6 +120,20 @@ def BalancesWithin (T : Token) (w : World) (cap : Nat) : Prop :=
 state root shows the hash of the code there; the bytes are checked against that hash. -/
 def CodeAtBlockEnd (hist : History) (j : Nat) (a : Address) (code : ByteArray) : Prop :=
   ∃ inHist : j < hist.runs.length, hist.runs[j].post.state.getCode a = code
+
+/-- **`c` is a call tried in the next transaction of the block in progress, not made inside a use
+of the token `tok`.**
+
+1. `c` is a call tried in the block's next transaction (`TriedInNext`).
+2. No frame that runs as `tok` is in progress where `c` is made (`NoFrameInProgress`). A call made
+   by the token's own code, or by code the token called, is left out: part of a use of the token
+   happened before it, and the rules cannot be checked over the rest alone.
+
+`c` itself may be a call to the token. -/
+def TriedOutside (tok : Address) {hist : History} (landing : BlockInProgress hist)
+    (tx : Jaune.Transaction) (admitted : Transaction.Admitted) (execution : TopLevel.Execution)
+    (c : CallTried) : Prop :=
+  TriedInNext landing tx admitted execution c ∧ NoFrameInProgress tok c
 
 /-! ## 1. WETH -/
 
@@ -161,15 +207,16 @@ def WethSlotsApart (hist : History) (run : List Item) (r : Address) : Prop :=
 
 /-- **Owed, statement only: WETH behaves.** In every history under the manager's forks, given
 what is taken about WETH at the end of block `freshAt`: for any call tried in the next transaction
-of a block in progress, a recipient other than the manager, at least `gas` gas for each payment
-and any call depth, WETH keeps the seven rules from block `freshAt` up to the call and inside it,
+of a block in progress and not made inside a use of WETH, a recipient other than the manager, at
+least `gas` gas for each payment and any call depth, WETH keeps the seven rules from block `freshAt` up to the call and inside it,
 the manager holds less than `2^127` of it where the removal starts, and it pays out. Nothing is
 asked of anyone's conduct: WETH's code cannot be changed or stopped.
 
 1. `UnderManagerForks`. Read.
 2. `WethGiven`: WETH's code as read, what is taken from its creation, and that the ether in
    existence fits.
-3. `TriedInNext`: `c` is a call tried in the block's next transaction. It names the call.
+3. `TriedOutside`: `c` is a call tried in the block's next transaction, not made inside a use of
+   WETH. It names the call.
 4. `WethSlotsApart`: WETH's hash premise, over the history, the block so far and everything the
    transaction tried. Virtually certain.
 5. The recipient is not the manager. Chosen.
@@ -189,7 +236,7 @@ def weth_behaves (code : ByteArray) (gas : Nat) : Prop :=
     -- The recipient, the gas allowed each payment, and the call depth left to it.
     (r : Address) (payGas depth : Nat),
     UnderManagerForks hist → WethGiven code hist freshAt landing →
-    TriedInNext landing tx admitted execution c →
+    TriedOutside weth landing tx admitted execution c →
     WethSlotsApart hist (didSoFar landing ++ [allTried execution]) r →
     r ≠ manager → gas ≤ payGas →
     TokenBehaves wethBook hist freshAt landing c r payGas depth
@@ -204,6 +251,10 @@ def usdcImpl : Address := 0x43506849D7C04F9138D1A2050bbF3A0c054402dd
 
 /-- The proxy's admin: the one account that can change the implementation. -/
 def usdcAdmin : Address := 0x807a96288A1A408dBC13DE2b1d087d10356395d2
+
+/-- The `SignatureChecker` library the implementation is linked to (Sourcify's compilation record
+of FiatToken v2.2). The implementation reaches it by delegate call, so its code runs as USDC. -/
+def usdcSignatureChecker : Address := 0x800C32EaA2a6c93cF4CB51794450ED77fBfbB172
 
 /-- What the proxy hashes, at compile time, for the slot of its implementation. -/
 def usdcImplSlotName : Bytes := asciiBytes "org.zeppelinos.proxy.implementation"
@@ -262,19 +313,28 @@ slot 1), and neither account is blacklisted. -/
 def UsdcOpen (w : World) (r : Address) : Prop :=
   sload usdc w 1 / 2 ^ 160 % 2 ^ 8 = 0 ∧ usdcWord w manager < 2 ^ 255 ∧ usdcWord w r < 2 ^ 255
 
-/-- **USDC is in order** for a payment to `r`: wired as read, open to the manager and to `r`, and
-with a total supply (slot 11) below `2^127` base units. -/
-def UsdcInOrder (w : World) (r : Address) : Prop :=
-  UsdcWired w ∧ UsdcOpen w r ∧ sload usdc w 11 < 2 ^ 127
+/-- **USDC is usable** for a payment to `r`: open to the manager and to `r`, and with a total
+supply (slot 11) below `2^127` base units. -/
+def UsdcUsable (w : World) (r : Address) : Prop :=
+  UsdcOpen w r ∧ sload usdc w 11 < 2 ^ 127
 
-/-- **USDC's admin has been quiet from block `freshAt` to block `readAt`**: at the end of block
-`freshAt` it has no code and has sent a transaction, and at the end of block `readAt` its nonce is
-what it was. So it has sent nothing in between, and only the admin can change the implementation.
-Two account proofs show it. -/
-def UsdcAdminQuiet (hist : History) (freshAt readAt : Nat) : Prop :=
+/-- **USDC's admin sends nothing from block `freshAt` up to the call.** Conduct, of one named
+party: whoever holds the admin's key.
+
+1. At the end of block `freshAt` the admin has no code and has sent a transaction. Read.
+2. Where the call starts its nonce is what it was at the end of block `freshAt`. Read, for the
+   blocks so far (an account proof at any later block's end shows the nonce); conduct, for the
+   rest.
+
+An account's nonce never falls, and it rises with each transaction the account sends and with
+each delegation it signs that takes effect. So the admin has sent nothing in between and has set
+no delegation; no contract can be created at an address whose nonce is not zero; and inside the
+call an account without code can do nothing. Only the admin can change the implementation or the
+admin, so USDC stays wired as read through the call. -/
+def UsdcAdminSilent (hist : History) (freshAt : Nat) (c : CallTried) : Prop :=
   PlainAtBlockEnd hist freshAt usdcAdmin ∧
-    ∃ (kIn : freshAt < hist.runs.length) (mIn : readAt < hist.runs.length),
-      (hist.runs[readAt].post.state.get usdcAdmin).nonce
+    ∃ kIn : freshAt < hist.runs.length,
+      (c.made.call.start.state.get usdcAdmin).nonce
         = (hist.runs[freshAt].post.state.get usdcAdmin).nonce
 
 /-- **What is read of USDC.** All of it by account and storage proofs at two blocks' ends.
@@ -282,16 +342,17 @@ def UsdcAdminQuiet (hist : History) (freshAt readAt : Nat) : Prop :=
 1. Block `freshAt` is no later than block `readAt`.
 2. At the end of block `freshAt` the proxy's code is `proxyCode`.
 3. And the implementation's is `implCode`.
-4. There USDC is wired as read.
-5. The admin has been quiet from block `freshAt` to block `readAt`.
-6. At the end of block `readAt` USDC is in order for a payment to `r`. -/
-def UsdcRead (proxyCode implCode : ByteArray) (hist : History) (freshAt readAt : Nat)
+4. And the code of the `SignatureChecker` library the implementation delegate-calls is
+   `checkerCode`.
+5. There USDC is wired as read.
+6. At the end of block `readAt` USDC is usable for a payment to `r`. -/
+def UsdcRead (proxyCode implCode checkerCode : ByteArray) (hist : History) (freshAt readAt : Nat)
     (r : Address) : Prop :=
   freshAt ≤ readAt ∧ CodeAtBlockEnd hist freshAt usdc proxyCode ∧
     CodeAtBlockEnd hist freshAt usdcImpl implCode ∧
+    CodeAtBlockEnd hist freshAt usdcSignatureChecker checkerCode ∧
     (∃ kIn : freshAt < hist.runs.length, UsdcWired (stateWorld hist.runs[freshAt].post.state)) ∧
-    UsdcAdminQuiet hist freshAt readAt ∧
-    ∃ mIn : readAt < hist.runs.length, UsdcInOrder (stateWorld hist.runs[readAt].post.state) r
+    ∃ mIn : readAt < hist.runs.length, UsdcUsable (stateWorld hist.runs[readAt].post.state) r
 
 /-- **What is taken of USDC from its creation**, at the end of block `freshAt`: it records no
 allowance from the manager, and its balances are covered by its total supply. -/
@@ -301,27 +362,39 @@ def UsdcFromCreation (hist : History) (freshAt : Nat) : Prop :=
       BalancesWithin usdcToken (stateWorld hist.runs[freshAt].post.state)
         (sload usdc (stateWorld hist.runs[freshAt].post.state) 11)
 
-/-- **Every call that runs as USDC leaves it in order**, in what code did: if USDC is in order
-for a payment to `r` where the call starts, it is where the caller resumes. A call by anyone
-without a role fails or changes none of this unless two of USDC's storage slots meet
-(`UsdcSlotsApart`), so this asks something only of USDC's owner, admin, pauser, blacklister and
-minters. -/
-def KeepsUsdcInOrder (r : Address) (items : List Item) : Prop :=
-  ∀ made inside after, Item.call made inside after ∈ everywhere items →
-    RunsAs usdc made.message.context = true → UsdcInOrder made.start r → UsdcInOrder after r
+/-- **Every call that runs as USDC leaves it usable**, in what code did: if USDC is usable for a
+payment to `r` where the call starts, it is where the caller resumes. A call by anyone without a
+role fails or changes none of this unless two of USDC's storage slots meet (`UsdcSlotsApart`), so
+this asks something only of USDC's owner, pauser, blacklister and minters.
 
-/-- **USDC is kept in order from the reading up to a call of the block's next transaction and
-inside it.** Conduct, of USDC's controller: it installs no other code, does not pause the token,
-does not blacklist the manager or the recipient, and does not mint the supply up to `2^127`.
+It speaks of a call's two ends. The code that runs as USDC is fixed (`UsdcRead`,
+`UsdcAdminSilent`), and in that code no call pauses the token and lifts the pause again, so
+nothing is hidden between the two ends. -/
+def KeepsUsdcUsable (r : Address) (items : List Item) : Prop :=
+  ∀ made inside after, Item.call made inside after ∈ everywhere items →
+    RunsAs usdc made.message.context = true → UsdcUsable made.start r → UsdcUsable after r
+
+/-- **USDC is kept usable from the reading up to a call of the block's next transaction and
+inside it.** Conduct, of USDC's pauser, blacklister, minters and owner: none pauses the token,
+blacklists the manager or the recipient, or mints the supply up to `2^127`.
 
 1. In every block after `readAt`.
 2. In the block in progress, before the transaction.
 3. In what the transaction did before the call, and in what the call tried (`CallMade.attempt`), so
    also in a withdrawal that would fail. -/
-def UsdcKeptInOrder (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
+def UsdcKeptUsable (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
     (c : CallTried) (r : Address) : Prop :=
-  (∀ blk ∈ hist.runs.drop (readAt + 1), KeepsUsdcInOrder r (blockDid blk)) ∧
-    KeepsUsdcInOrder r (didSoFar landing) ∧ KeepsUsdcInOrder r (c.before ++ [c.made.attempt])
+  (∀ blk ∈ hist.runs.drop (readAt + 1), KeepsUsdcUsable r (blockDid blk)) ∧
+    KeepsUsdcUsable r (didSoFar landing) ∧ KeepsUsdcUsable r (c.before ++ [c.made.attempt])
+
+/-- **What is asked of those who control USDC.** Conduct.
+
+1. The proxy's admin sends nothing from block `freshAt` up to the call (`UsdcAdminSilent`), so the
+   code that runs as USDC is the code read.
+2. USDC is kept usable from block `readAt` up to the call and inside it (`UsdcKeptUsable`). -/
+def UsdcConduct (hist : History) (freshAt readAt : Nat) (landing : BlockInProgress hist)
+    (c : CallTried) (r : Address) : Prop :=
+  UsdcAdminSilent hist freshAt c ∧ UsdcKeptUsable hist readAt landing c r
 
 /-- **USDC's storage slots are kept apart**, for a payment to `r`: what the code that runs as USDC
 hashed in the history and in `run`, with the words that hold the manager's balance, `r`'s balance,
@@ -345,9 +418,9 @@ def UsdcPaymentChosen (gas : Nat) (r : Address) (payGas depth : Nat) : Prop :=
 
 /-- **Owed, statement only: USDC behaves.** In every history under the manager's forks in which
 the manager is fresh at the end of block `freshAt`: given what is read of USDC at the ends of
-blocks `freshAt` and `readAt`, what is taken from its creation, and that it is kept in order from
-block `readAt` up to a call tried in the next transaction of a block in progress and inside that
-call; for a recipient that is neither the manager nor the zero address, at least `gas` gas for
+blocks `freshAt` and `readAt`, what is taken from its creation, that its admin sends nothing, and
+that it is kept usable from block `readAt` up to a call tried in the next transaction of a block
+in progress, not made inside a use of USDC, and inside that call; for a recipient that is neither the manager nor the zero address, at least `gas` gas for
 each payment and at least one call level: USDC keeps the seven rules from block `freshAt` up to the
 call and inside it, the manager holds less than `2^127` of it where the removal starts, and it
 pays out.
@@ -356,20 +429,23 @@ pays out.
 2. `FreshAtBlockEnd`: the manager is fresh at the end of block `freshAt`. Read. The manager's code
    validates no signature, and USDC asks a signer that has code to validate its own, so nobody can
    sign a permit or a transfer as the manager.
-3. `UsdcRead`: USDC's two codes, its wiring, its admin quiet, and USDC in order at the end of
-   block `readAt`. Read.
+3. `UsdcRead`: USDC's three codes (the proxy, the implementation and the library it
+   delegate-calls), its wiring, and USDC usable at the end of block `readAt`. Read.
 4. `UsdcFromCreation`. From its creation.
-5. `TriedInNext`: `c` is a call tried in the block's next transaction. It names the call.
-6. `UsdcKeptInOrder`. Conduct, of USDC's controller.
+5. `TriedOutside`: `c` is a call tried in the block's next transaction, not made inside a use of
+   USDC. It names the call.
+6. `UsdcConduct`: the proxy's admin sends nothing, and USDC is kept usable. Conduct, of the admin
+   and of USDC's pauser, blacklister, minters and owner.
 7. `UsdcSlotsApart`: USDC's hash premise, over the history, the block so far and everything the
    transaction tried. Virtually certain.
 8. `UsdcPaymentChosen`. Chosen.
 9. Then USDC behaves for that call (`TokenBehaves`).
 
-`proxyCode` and `implCode` are the proxy's and the implementation's code (their hashes are in this
-file's header), and `gas` what a `transfer` needs; all three are parameters until a walk of USDC
+`proxyCode`, `implCode` and `checkerCode` are the code of the proxy, of the implementation and of
+its `SignatureChecker` library (the first two hashes are in this file's header; the library's was
+not read), and `gas` what a `transfer` needs; all four are parameters until a walk of USDC
 delivers them. -/
-def usdc_behaves (proxyCode implCode : ByteArray) (gas : Nat) : Prop :=
+def usdc_behaves (proxyCode implCode checkerCode : ByteArray) (gas : Nat) : Prop :=
   ∀ -- The chain so far, the block at whose end USDC's code and the manager are read, and the
     -- block at whose end USDC is read in order.
     (hist : History) (freshAt readAt : Nat)
@@ -380,9 +456,9 @@ def usdc_behaves (proxyCode implCode : ByteArray) (gas : Nat) : Prop :=
     -- The recipient, the gas allowed each payment, and the call depth left to it.
     (r : Address) (payGas depth : Nat),
     UnderManagerForks hist → FreshAtBlockEnd hist freshAt →
-    UsdcRead proxyCode implCode hist freshAt readAt r → UsdcFromCreation hist freshAt →
-    TriedInNext landing tx admitted execution c →
-    UsdcKeptInOrder hist readAt landing c r →
+    UsdcRead proxyCode implCode checkerCode hist freshAt readAt r → UsdcFromCreation hist freshAt →
+    TriedOutside usdc landing tx admitted execution c →
+    UsdcConduct hist freshAt readAt landing c r →
     UsdcSlotsApart hist (didSoFar landing ++ [allTried execution]) r →
     UsdcPaymentChosen gas r payGas depth →
     TokenBehaves usdcBook hist freshAt landing c r payGas depth

@@ -9,22 +9,23 @@ transaction, each proved to imply (or to be equivalent to) the part it checks:
 
 * `approvedOrOwnerB` is `Lp.ApprovedOrOwner` (`approvedOrOwnerB_iff`); `samePositionB` is
   `SamePosition` (`samePositionB_iff`);
-* `noNewActorB` implies the second clause of `KeptBy` (nobody new at a call's return), for every
+* `noNewActorB` implies the second part of `KeptBy` (nobody new at a call's return), for every
   account (`noNewActor_of_check`). It is a sufficient check: the same owner, the approved address
   zero or already able to act, and no word of the position manager's storage whose low byte is
   nonzero at the return unless it was nonzero at the start (so no operator word is set);
-* `keptByB` implies `KeptBy` (`keptBy_of_check`); `noSignatureB` implies `NoSignatureAccepted`
+* `keptByB` implies `KeptAtEnds`, the first two parts of `KeptBy`, which were all of it as first
+  drafted (`keptAtEnds_of_check`); `noSignatureB` implies `NoSignatureAccepted`
   (`noSignature_of_check`; sufficient: no call by the position manager's code to address `1` or to
   the signer); `noCallFromZeroB` implies `NoCallFromZero` (`noCallFromZero_of_check`);
 * `s2_fails_of_check`: two Boolean values refute the implication of the statement's second
   conclusion at a given world and account.
 
-It also defines, here and only here, **option (b)** of the evidence note
-`d14-integrity-price-20261210.md`: `KeptByNested`, `KeptBy` strengthened by a clause about every
-call nested in a call by an account that may act at the reading (`NestedClause`). It is not part
-of `Headline/Integrity.lean`, which this module does not change. `nestedViolationB` finds a
-violation of `NestedClause`, and `not_nestedClause_of_check` proves that a violation it finds
-refutes it.
+**Repair (b)** of the evidence note `d14-integrity-price-20261210.md` was taken on 2026-12-10:
+`KeptBy` (`Headline/Integrity.lean`) now has a third part about every call nested in a call by an
+account that may act at the reading. Here that part alone is `NestedClause`, and `KeptBy` is
+`KeptAtEnds` and `NestedClause` together (`keptBy_iff`). `nestedViolationB` finds a violation of
+`NestedClause`; `not_nestedClause_of_check` proves that a violation it finds refutes it, and
+`not_keptBy_of_check` that it refutes `KeptBy`.
 
 The executed witness is `Exec/WitnessIntegrity.lean`.
 -/
@@ -132,8 +133,16 @@ theorem noNewActor_of_check {start after : World} {t : U256} (h : noNewActorB st
 
 /-! ### The conduct premise and the two virtually certain ones -/
 
-/-- `KeptBy`, checked: every call to the position manager sent by an account that may act on `t`
-at `read` leaves `t` the same and lets nobody new in. -/
+/-- **`KeptBy` as first drafted**: its first two parts, about the two ends of each call to the
+position manager sent by an account that may act on `t` at `read`. -/
+def KeptAtEnds (read : World) (t : U256) (items : List Item) : Prop :=
+  ∀ made inside after, Item.call made inside after ∈ everywhere items →
+    Lp.RunsPosm made.message.context → Lp.ApprovedOrOwner read (sentBy made) t →
+    SamePosition t made.start after ∧
+      ∀ account, Lp.ApprovedOrOwner after account t → Lp.ApprovedOrOwner made.start account t
+
+/-- `KeptAtEnds`, checked: every call to the position manager sent by an account that may act on
+`t` at `read` leaves `t` the same and lets nobody new in at its return. -/
 def keptByB (read : World) (t : U256) (items : List Item) : Bool :=
   (everywhere items).all fun
     | .call made _ after =>
@@ -141,8 +150,8 @@ def keptByB (read : World) (t : U256) (items : List Item) : Bool :=
         (samePositionB t made.start after && noNewActorB made.start after t)
     | .step _ => true
 
-theorem keptBy_of_check {read : World} {t : U256} {items : List Item} (h : keptByB read t items = true) :
-    KeptBy read t items := by
+theorem keptAtEnds_of_check {read : World} {t : U256} {items : List Item}
+    (h : keptByB read t items = true) : KeptAtEnds read t items := by
   intro made inside after hmem hposm hread
   have := List.all_eq_true.mp h _ hmem
   simp only at this
@@ -200,21 +209,28 @@ theorem s2_fails_of_check {seen read : World} {account : Address} {t : U256}
   rw [hr] at this
   cases this
 
-/-! ### Option (b): `KeptBy` strengthened to the calls nested in a member's call (local) -/
+/-! ### Repair (b): `KeptBy`'s third part, about the calls nested in a member's call -/
 
-/-- **Option (b)'s added clause** (defined here only; `Headline/Integrity.lean` is unchanged):
-inside every call to the position manager sent by an account that may act on `t` at `read`,
-every nested call starts in a world where nobody may act on `t` who could not where the outer call
-started. -/
+/-- **The third part of `KeptBy`, alone**: inside every call to the position manager sent by an
+account that may act on `t` at `read`, every nested call starts in a world where nobody may act on
+`t` who could not where the outer call started. -/
 def NestedClause (read : World) (t : U256) (items : List Item) : Prop :=
   ∀ made inside after, Item.call made inside after ∈ everywhere items →
     Lp.RunsPosm made.message.context → Lp.ApprovedOrOwner read (sentBy made) t →
     ∀ n ninside nafter, Item.call n ninside nafter ∈ everywhere inside →
       ∀ account, Lp.ApprovedOrOwner n.start account t → Lp.ApprovedOrOwner made.start account t
 
-/-- **Option (b)**: `KeptBy` and the nested clause. -/
-def KeptByNested (read : World) (t : U256) (items : List Item) : Prop :=
-  KeptBy read t items ∧ NestedClause read t items
+/-- **`KeptBy` is its first draft and the nested clause together.** -/
+theorem keptBy_iff (read : World) (t : U256) (items : List Item) :
+    KeptBy read t items ↔ KeptAtEnds read t items ∧ NestedClause read t items := by
+  constructor
+  · intro h
+    exact ⟨fun made inside after hmem hposm hread =>
+        ⟨(h made inside after hmem hposm hread).1, (h made inside after hmem hposm hread).2.1⟩,
+      fun made inside after hmem hposm hread => (h made inside after hmem hposm hread).2.2⟩
+  · rintro ⟨hends, hnested⟩ made inside after hmem hposm hread
+    exact ⟨(hends made inside after hmem hposm hread).1, (hends made inside after hmem hposm hread).2,
+      hnested made inside after hmem hposm hread⟩
 
 /-- A violation of the nested clause: a member's call to the position manager, a call nested in it,
 and an account (the owner or the approved address where the nested call starts) that may act
@@ -239,7 +255,7 @@ def nestedViolationB (read : World) (t : U256) (items : List Item) : List Nested
       else []
     | .step _ => []
 
-/-- **A violation the check finds refutes the nested clause**, and so option (b)'s premise. -/
+/-- **A violation the check finds refutes the nested clause**, and so `KeptBy`. -/
 theorem not_nestedClause_of_check {read : World} {t : U256} {items : List Item}
     (h : nestedViolationB read t items ≠ []) : ¬ NestedClause read t items := by
   intro hc
@@ -268,8 +284,8 @@ theorem not_nestedClause_of_check {read : World} {t : U256} {items : List Item}
         cases this
     · simp only [List.not_mem_nil] at hv
 
-theorem not_keptByNested_of_check {read : World} {t : U256} {items : List Item}
-    (h : nestedViolationB read t items ≠ []) : ¬ KeptByNested read t items :=
-  fun hk => not_nestedClause_of_check h hk.2
+theorem not_keptBy_of_check {read : World} {t : U256} {items : List Item}
+    (h : nestedViolationB read t items ≠ []) : ¬ KeptBy read t items :=
+  fun hk => not_nestedClause_of_check h ((keptBy_iff read t items).mp hk).2
 
 end Blanc.V4.Witness.Integrity

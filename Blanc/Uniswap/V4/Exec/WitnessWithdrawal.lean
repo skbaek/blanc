@@ -223,7 +223,7 @@ def evalTx (name : String) (σ : State) (held : Holding) (ask : Ask) (controls :
   let c := ownCall r.execution
   let att := attemptC c.made
   check (asksB held ask noDeadline payDepth c.made.call) "Asks (but its gas part), at payDepth"
-  check (readyAtB c.made.call.start held (sentBy c.made.call)) "ReadyAt where the call starts"
+  check (readyAtB c held (sentBy c.made.call)) "ReadyAt where the call starts (the sender owns the position)"
   check (plainAtB c.made.call.start ask.recipient) "PlainAt the recipient where the call starts"
   check (leftAloneB held.t (didSoFar landing)) "LeftAloneBefore part 2 (the block so far)"
   check (leftAloneInsideB held.t att) "LeftAloneInside on attempt"
@@ -392,7 +392,7 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
       have _tried : TriedInNext landing tx r.admitted r.execution c :=
         ⟨r.admittedNext, r.isRun, by rw [← callsTriedC_eq]; exact hc⟩
       check (sentBy c.made.call == relay && c.before.length > 0) "TriedInNext: sent by the relay, inside the transaction"
-      check (readyAtB c.made.call.start h5 (sentBy c.made.call)) "ReadyAt where the call starts (the relay may act)"
+      check (readyAtB c h5 (sentBy c.made.call)) "ReadyAt where the call starts (the relay owns the position; no manager frame in progress)"
       check (plainAtB c.made.call.start a5.recipient) "PlainAt the recipient"
       check (untouchedInsideB h5.t (attemptC c.made)) "UntouchedInside on attempt"
       if late then
@@ -442,7 +442,7 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
   let r ← IO.ofExcept ((runTx landing tx).mapError IO.userError)
   let c := ownCall r.execution
   check (!heldAsB (stateWorld σ) h7) "S: HeldAs false at the reading taken before the stranger's run"
-  check (!readyAtB c.made.call.start h7 testEOA) "S: ReadyAt false for the owner's withdrawal"
+  check (!readyAtB c h7 testEOA) "S: ReadyAt false for the owner's withdrawal"
   check (!succeeded r.execution.settled) s!"S: the owner's withdrawal fails ({Additions.describe r.execution.settled})"
   check (!withdrawnInB books h7 a7 r.execution.settled (executionDid r.execution)) "S: WithdrawnIn is false"
   IO.println "== the withdrawal statements' definitions hold on every run, and every control bites"

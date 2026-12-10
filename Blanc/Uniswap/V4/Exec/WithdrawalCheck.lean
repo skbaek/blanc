@@ -331,14 +331,37 @@ theorem heldAsB_iff (w : World) (held : Holding) : heldAsB w held = true ↔ Hel
   unfold heldAsB HeldAs
   simp only [Bool.and_eq_true, decide_eq_true_eq, and_assoc]
 
-/-- `ReadyAt`, decided. -/
-def readyAtB (w : World) (held : Holding) (caller : Address) : Bool :=
-  heldAsB w held && approvedOrOwnerB w caller held.t && lockedB w && noRequestB w
+/-- `NoFrameInProgress`, decided: no instruction of a call still running ran as `a`. -/
+def noFrameInProgressB (a : Address) (c : CallTried) : Bool :=
+  c.before.all fun
+    | .step b => !RunsAs a b.context
+    | .call .. => true
 
-theorem readyAtB_iff (w : World) (held : Holding) (caller : Address) :
-    readyAtB w held caller = true ↔ ReadyAt w held caller := by
+theorem noFrameInProgressB_iff (a : Address) (c : CallTried) :
+    noFrameInProgressB a c = true ↔ NoFrameInProgress a c := by
+  unfold noFrameInProgressB NoFrameInProgress
+  rw [List.all_eq_true]
+  constructor
+  · intro h b hb
+    have this : (!RunsAs a b.context) = true := h _ hb
+    simpa only [Bool.not_eq_true'] using this
+  · intro h item hitem
+    cases item with
+    | step b =>
+      have this := h b hitem
+      simpa only [Bool.not_eq_true'] using this
+    | call => rfl
+
+/-- `ReadyAt`, decided. -/
+def readyAtB (c : CallTried) (held : Holding) (caller : Address) : Bool :=
+  heldAsB c.made.call.start held && decide (caller = held.owner) && lockedB c.made.call.start &&
+    noRequestB c.made.call.start && noFrameInProgressB manager c
+
+theorem readyAtB_iff (c : CallTried) (held : Holding) (caller : Address) :
+    readyAtB c held caller = true ↔ ReadyAt c held caller := by
   unfold readyAtB ReadyAt
-  simp only [Bool.and_eq_true, heldAsB_iff, approvedOrOwnerB_iff, lockedB_iff, noRequestB_iff, and_assoc]
+  simp only [Bool.and_eq_true, heldAsB_iff, decide_eq_true_eq, lockedB_iff, noRequestB_iff,
+    noFrameInProgressB_iff, and_assoc]
 
 /-- `PlainAt`, decided. -/
 def plainAtB (w : World) (r : Address) : Bool :=
