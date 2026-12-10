@@ -86,16 +86,16 @@ private theorem transaction_root_caller_ne {block : BlockContext} {s : State} {o
   obtain ⟨hcaller, -, -, -⟩ := transaction_prepare_etherCuts hprep
   exact rootCaller_of_topLevel (by rw [hblock]; exact hn) htop hr (by rw [hcaller]; exact hne)
 
-private theorem no_manager_root_caller_block {cfg : ChainConfig} (block : Block.Run cfg)
-    (noGas : block.fork.ruleSet.stateGas = none)
-    (initial : block.parent.state.getCode manager = managerCode) :
-    block.post.state.getCode manager = managerCode ∧
-      ∀ root ∈ block.body.executions, root.frame.message.context.caller ≠ manager := by
-  refine carryBlock (At := fun state => state.getCode manager = managerCode)
-    (Seen := fun root => root.frame.message.context.caller ≠ manager) block initial ?_
-  intro before op record after accepted code
-  let ctx := initBlockContext block.fork block.parent block.block.header
-  have blockNoGas : ctx.rules.stateGas = none := noGas
+/-- One operation of a block's body, in any block context without state gas, from a state that
+holds the manager's code: the code stays, and the top-level call the operation enters, if any,
+finds the manager's code in place, is not sent by the manager, and is not static. -/
+private theorem stepRecorded_rootFacts {ctx : BlockContext} (blockNoGas : ctx.rules.stateGas = none)
+    {before after : Body.InterimResult} {op : BodyOperation} {record : Body.OperationResult}
+    (accepted : Body.stepRecorded ctx before op = .ok (record, after))
+    (code : before.state.getCode manager = managerCode) :
+    after.state.getCode manager = managerCode ∧ ∀ root, record.execution? = some root →
+      RootCodeAt root manager managerCode ∧ root.frame.message.context.caller ≠ manager ∧
+        root.running.context.isStatic = false := by
   have seenCode (root : TopLevel.Execution) (entered : record.execution? = some root) :
       RootCodeAt root manager managerCode :=
     stepRun_root_code (block := ctx) managerCode_size_ne Owed.managerCode_not_designator blockNoGas code accepted entered
@@ -103,7 +103,9 @@ private theorem no_manager_root_caller_block {cfg : ChainConfig} (block : Block.
     (stepRun_code_noDeletion (block := ctx) managerCode_size_ne Owed.managerCode_not_designator blockNoGas code accepted
       fun root entered visit inRoot recipient =>
         (code_in_root (seenCode root entered) inRoot (beq_iff_eq.mpr recipient)).2.1).1
-  refine ⟨nextCode, ?_⟩
+  refine ⟨nextCode, fun root entered => ⟨seenCode root entered, ?_,
+    stepRun_root_dynamic accepted entered⟩⟩
+  revert root
   cases op with
   | transaction tx index =>
     simp only [Body.stepRecorded, Body.stepWith] at accepted
@@ -143,6 +145,19 @@ private theorem no_manager_root_caller_block {cfg : ChainConfig} (block : Block.
     obtain ⟨_, _, accepted⟩ := Except.bind_eq_ok accepted
     cases accepted
     intro _ hr; cases hr
+
+private theorem no_manager_root_caller_block {cfg : ChainConfig} (block : Block.Run cfg)
+    (noGas : block.fork.ruleSet.stateGas = none)
+    (initial : block.parent.state.getCode manager = managerCode) :
+    block.post.state.getCode manager = managerCode ∧
+      ∀ root ∈ block.body.executions, root.frame.message.context.caller ≠ manager := by
+  refine carryBlock (At := fun state => state.getCode manager = managerCode)
+    (Seen := fun root => root.frame.message.context.caller ≠ manager) block initial ?_
+  intro before op record after accepted code
+  have blockNoGas :
+      (initBlockContext block.fork block.parent block.block.header).rules.stateGas = none := noGas
+  obtain ⟨nextCode, seen⟩ := stepRecorded_rootFacts blockNoGas accepted code
+  exact ⟨nextCode, fun root entered => (seen root entered).2.1⟩
 
 /-- **After `FreshAtBlockEnd hist k`, no root in a later block `n > k` has `manager` as its caller.** -/
 theorem no_manager_root_caller_call {hist : History} (forks : UnderManagerForks hist)
@@ -564,7 +579,12 @@ theorem self_transfer_quiet_call {F : Frame.Run.Node} (facts : FrameEntryFacts F
 
 /-! ## 5. Combined call-view facts per block -/
 
-private def EveryCallOK (tok : Address) (items : List Item) : Prop :=
+/-- **What the rules' reading asks of every call in a stretch of execution**: a call that ran no
+code did nothing; a top-level call is not sent by the manager; a call that carries value is sent
+by the code that made it; a call the manager's code made is one of the manager's kinds of call or
+static; and inside a static call, or a `transfer` the manager sends itself, no world changes a
+word. It holds of what a block did (`block_everyCallOK`, `body_everyCallOK`). -/
+def EveryCallOK (tok : Address) (items : List Item) : Prop :=
   ∀ made inside after, Item.call made inside after ∈ everywhere items →
     (made.ranCode = false → inside = []) ∧
     (made.caller = none → sentBy made ≠ manager) ∧
@@ -738,6 +758,53 @@ private theorem block_everyCallOK {hist : History} (forks : UnderManagerForks hi
       have hfacts := FrameEntryFacts.ofRoot (List.getElem_mem hn) hroot hcode
       have hstOK : StaticOK root.running := fun hst => by
         rw [roots_dynamic hist.runs[n] root hroot] at hst
+        cases hst
+      exact frame_everyCallOK tok ⟨root.running, root.outcome, root.run⟩ hfacts hstOK made inside after hin
+    · rw [ite_eq_right hsucc, everywhere] at hin
+      cases hin
+
+/-- What a list of top-level calls did, anywhere, is in what one of them did. -/
+theorem mem_everywhere_executions {item : Item} {roots : List TopLevel.Execution}
+    (seen : item ∈ everywhere (roots.map executionDid)) :
+    ∃ root ∈ roots, item ∈ everywhere [executionDid root] := by
+  induction roots with
+  | nil => simp only [List.map_nil, everywhere, List.not_mem_nil] at seen
+  | cons head rest ih =>
+    have split : item ∈ everywhere ([executionDid head] ++ rest.map executionDid) := seen
+    rcases mem_everywhere_append.mp split with inHead | inRest
+    · exact ⟨head, List.mem_cons_self, inHead⟩
+    · obtain ⟨root, member, inRoot⟩ := ih inRest
+      exact ⟨root, List.mem_cons_of_mem _ member, inRoot⟩
+
+/-- **`EveryCallOK` along operations of a block's body, in any block context without state gas**,
+in a history or not, from a state that holds the manager's code: the code is still in place when
+they end. Each top-level call enters as `RootEntry` says. -/
+theorem body_everyCallOK {ctx : BlockContext} (noGas : ctx.rules.stateGas = none)
+    {before final : Body.InterimResult} {ops : List BodyOperation}
+    {records : List Body.OperationResult}
+    (run : Body.runRecorded ctx before ops = .ok ⟨records, final⟩)
+    (code : before.state.getCode manager = managerCode)
+    (rootsOK : ∀ root ∈ records.filterMap Body.OperationResult.execution?, RootEntry root)
+    (tok : Address) :
+    final.state.getCode manager = managerCode ∧
+      EveryCallOK tok ((records.filterMap Body.OperationResult.execution?).map executionDid) := by
+  obtain ⟨finalCode, facts⟩ := carryBody (At := fun state => state.getCode manager = managerCode)
+    (Seen := fun root => RootCodeAt root manager managerCode ∧
+      root.frame.message.context.caller ≠ manager ∧ root.running.context.isStatic = false)
+    (fun accepted held => stepRecorded_rootFacts noGas accepted held) run code
+  refine ⟨finalCode, ?_⟩
+  intro made inside after hm
+  obtain ⟨root, hroot, hin⟩ := mem_everywhere_executions hm
+  obtain ⟨hcode, hcaller, hdyn⟩ := facts root hroot
+  simp only [executionDid, everywhere, List.append_nil] at hin
+  rcases List.mem_cons.mp hin with h | hin
+  · cases h
+    exact ⟨(fun h => by cases h), fun _ => hcaller, (fun _ h => by cases h)⟩
+  · by_cases hsucc : succeeded root.settled = true
+    · rw [ite_eq_left hsucc] at hin
+      have hfacts := (rootsOK root hroot).facts hcode
+      have hstOK : StaticOK root.running := fun hst => by
+        rw [hdyn] at hst
         cases hst
       exact frame_everyCallOK tok ⟨root.running, root.outcome, root.run⟩ hfacts hstOK made inside after hin
     · rw [ite_eq_right hsucc, everywhere] at hin
@@ -927,19 +994,19 @@ private theorem movesFrom_manager_or_quiet (tok : Address) :
 
 /-! ## 7. Zero allowance and `within` from the rules (`rulesGiveHonesty_native`) -/
 
-private theorem block_noAllowRaise {B : RuleBook} {cfg : ChainConfig} {r : Block.Run cfg}
-    (rules : RulesInBlock B r) (hok : EveryCallOK B.token.addr (blockDid r)) :
-    ∀ m ∈ blockMoves B.token.addr r, ∀ spender,
+private theorem stretch_noAllowRaise {B : RuleBook} {start finish : World} {items : List Item}
+    (rules : RulesOver B start items finish) (hok : EveryCallOK B.token.addr items) :
+    ∀ m ∈ movesOver B.token.addr start items finish, ∀ spender,
       B.allowance m.after manager spender ≤ B.allowance m.before manager spender := by
   intro m hm spender
   by_contra hlt
   have hgt : B.allowance m.before manager spender < B.allowance m.after manager spender := by omega
   obtain ⟨made, huse, hsent⟩ := rules.approveBy m hm spender hgt
   have hm' := hm
-  unfold blockMoves movesOver at hm'
+  unfold movesOver at hm'
   rcases List.mem_append.mp hm' with hm' | hm'
-  · have hmq := movesFrom_manager_or_quiet B.token.addr (blockDid r) none
-      (stateWorld r.parent.state) hok (fun _ h => by cases h) m hm' made huse hsent
+  · have hmq := movesFrom_manager_or_quiet B.token.addr items none
+      start hok (fun _ h => by cases h) m hm' made huse hsent
     rcases hmq with ⟨role, hmc, -⟩ | hwk
     · exact hlt (rules.noAllowRaise m hm made role spender huse hmc)
     · have heq := B.allowance_local m.before m.after (fun a _ k => (hwk a k).symm)
@@ -973,10 +1040,12 @@ private theorem chain_zero_allowance {B : RuleBook} {w₀ wEnd : World} {moves :
     · exact hmb sp
     · exact ih1 m' hm' sp
 
-private theorem block_move_no_fall_unless_transfer {B : RuleBook} {cfg : ChainConfig} {r : Block.Run cfg}
-    (rules : RulesInBlock B r) (hok : EveryCallOK B.token.addr (blockDid r))
-    (hzero : ∀ m ∈ blockMoves B.token.addr r, ∀ spender, B.allowance m.before manager spender = 0) :
-    ∀ m ∈ blockMoves B.token.addr r,
+private theorem stretch_move_no_fall_unless_transfer {B : RuleBook} {start finish : World}
+    {items : List Item}
+    (rules : RulesOver B start items finish) (hok : EveryCallOK B.token.addr items)
+    (hzero : ∀ m ∈ movesOver B.token.addr start items finish, ∀ spender,
+      B.allowance m.before manager spender = 0) :
+    ∀ m ∈ movesOver B.token.addr start items finish,
       B.token.balance m.after manager < B.token.balance m.before manager →
       ∃ made, m.use = some made ∧ (transferBy? manager B.token.addr made).isSome = true := by
   intro m hm hlt
@@ -987,13 +1056,13 @@ private theorem block_move_no_fall_unless_transfer {B : RuleBook} {cfg : ChainCo
     · rw [hzero m hm (sentBy made)] at hallow
       cases hallow
   have hm' := hm
-  unfold blockMoves movesOver at hm'
+  unfold movesOver at hm'
   rcases List.mem_append.mp hm' with hm' | hm'
-  · obtain ⟨hent, hran⟩ := movesFrom_enters_ranCode B.token.addr (blockDid r) none
-      (stateWorld r.parent.state) (fun c i a h => (hok c i a h).1) (fun _ h => by cases h)
+  · obtain ⟨hent, hran⟩ := movesFrom_enters_ranCode B.token.addr items none
+      start (fun c i a h => (hok c i a h).1) (fun _ h => by cases h)
       m hm' made huse
-    have hmq := movesFrom_manager_or_quiet B.token.addr (blockDid r) none
-      (stateWorld r.parent.state) hok (fun _ h => by cases h) m hm' made huse hsent
+    have hmq := movesFrom_manager_or_quiet B.token.addr items none
+      start hok (fun _ h => by cases h) m hm' made huse hsent
     rcases hmq with ⟨role, hmc, hself⟩ | hwk
     · cases htr : role.isTransfer with
       | false =>
@@ -1117,39 +1186,79 @@ private theorem within_zero_of_moves (B : RuleBook) :
       dsimp only
       exact hrest
 
+/-- **Under the rules the manager gives no allowance**: none stands at the end of any block from
+`k` through `n`, nor before any change of world in a block after `k`. -/
+theorem rules_allowance_zero {hist : History} (forks : UnderManagerForks hist) {B : RuleBook}
+    {k n : Nat} (fresh : FreshAtBlockEnd hist k) (obeys : ObeysRules B hist k n) :
+    ∀ m (hm : m < hist.runs.length), k ≤ m → m ≤ n →
+      (∀ spender, B.allowance (stateWorld hist.runs[m].post.state) manager spender = 0) ∧
+        (k < m → ∀ mv ∈ movesOver B.token.addr (stateWorld hist.runs[m].parent.state)
+            (blockDid hist.runs[m]) (stateWorld hist.runs[m].post.state),
+          ∀ spender, B.allowance mv.before manager spender = 0) := by
+  intro m hm hkm hmn
+  induction m, hkm using Nat.le_induction with
+  | base =>
+    exact ⟨obeys.1 hm, fun hlt => absurd hlt (Nat.lt_irrefl _)⟩
+  | succ j hkj ih =>
+    have hjIn : j < hist.runs.length := by omega
+    obtain ⟨hPrev, -⟩ := ih hjIn (by omega)
+    have hBdy := consecutive_block_boundary hist.isHistory j hm
+    have hStart : ∀ spender, B.allowance (stateWorld hist.runs[j + 1].parent.state) manager spender = 0 := by
+      rw [← hBdy]
+      exact hPrev
+    have hRules := obeys.2 (j + 1) hm (by omega) hmn
+    have hOK := block_everyCallOK forks hm fresh (by omega) B.token.addr
+    have hMono := stretch_noAllowRaise hRules hOK
+    obtain ⟨hZeroMoves, hZeroEnd⟩ := chain_zero_allowance
+      (blockMoves_chain B.token.addr hist.runs[j + 1]) hStart hMono
+    exact ⟨hZeroEnd, fun _ => hZeroMoves⟩
+
+/-- **The rules over a stretch of execution give the honesty the induction uses**, in a history or
+not. Where the manager has given no allowance when the stretch starts, and its calls are as
+`EveryCallOK` says: the manager's balance falls only inside its own transfers, by no more than
+their amounts (`within`), from the last world of the stretch to `finish` it does not fall, no
+allowance stands at `finish`, and each `balanceOf` the manager asks about itself is answered
+truly. -/
+theorem rulesGiveHonesty_over {B : RuleBook} {start finish : World} {items : List Item}
+    (rules : RulesOver B start items finish) (callsOK : EveryCallOK B.token.addr items)
+    (noAllowance : ∀ spender, B.allowance start manager spender = 0) :
+    (∃ last, within manager B.token.addr (fun w => B.token.balance w manager) 0 start items =
+        some (0, last) ∧ B.token.balance last manager ≤ B.token.balance finish manager) ∧
+      (∀ spender, B.allowance finish manager spender = 0) ∧
+      ∀ made inside after, Item.call made inside after ∈ everywhere items →
+        IsBalanceQueryBy manager B.token.addr made →
+          ∀ x, decodedWord? made.result = some x → x = B.token.balance made.start manager := by
+  have chain : MoveChain start (movesOver B.token.addr start items finish) finish := by
+    unfold movesOver
+    exact moveChain_append (movesFrom_chain B.token.addr items none start) ⟨rfl, rfl⟩
+  obtain ⟨zeroMoves, zeroEnd⟩ := chain_zero_allowance chain noAllowance
+    (stretch_noAllowRaise rules callsOK)
+  have noFall := stretch_move_no_fall_unless_transfer rules callsOK zeroMoves
+  have followed := within_zero_of_moves B items none start (fun _ h => by cases h)
+    (fun m hm => noFall m (by unfold movesOver; exact List.mem_append_left _ hm))
+    rules.transferMost
+  have endLe : B.token.balance (movesFrom B.token.addr none start items).2 manager ≤
+      B.token.balance finish manager := by
+    by_contra hlt
+    obtain ⟨_, hmu, _⟩ := noFall ⟨(movesFrom B.token.addr none start items).2, finish, none⟩
+      (by unfold movesOver; exact List.mem_append_right _ (List.mem_singleton_self _))
+      (Nat.lt_of_not_ge hlt)
+    cases hmu
+  exact ⟨⟨_, followed, endLe⟩, zeroEnd, rules.balanceTrue⟩
+
 /-- **The seven rules imply `TokenHonest` (`RulesGiveHonesty`).** -/
 theorem rulesGiveHonesty_native : RulesGiveHonesty := by
   intro hist forks B k n fresh obeys
-  have hZeroBlocks : ∀ m (hm : m < hist.runs.length), k ≤ m → m ≤ n →
-      (∀ spender, B.allowance (stateWorld hist.runs[m].post.state) manager spender = 0) ∧
-        (k < m → ∀ mv ∈ blockMoves B.token.addr hist.runs[m],
-          ∀ spender, B.allowance mv.before manager spender = 0) := by
-    intro m hm hkm hmn
-    induction m, hkm using Nat.le_induction with
-    | base =>
-      exact ⟨obeys.1 hm, fun hlt => absurd hlt (Nat.lt_irrefl _)⟩
-    | succ j hkj ih =>
-      have hjIn : j < hist.runs.length := by omega
-      obtain ⟨hPrev, -⟩ := ih hjIn (by omega)
-      have hBdy := consecutive_block_boundary hist.isHistory j hm
-      have hStart : ∀ spender, B.allowance (stateWorld hist.runs[j + 1].parent.state) manager spender = 0 := by
-        rw [← hBdy]
-        exact hPrev
-      have hRules := obeys.2 (j + 1) hm (by omega) hmn
-      have hOK := block_everyCallOK forks hm fresh (by omega) B.token.addr
-      have hMono := block_noAllowRaise hRules hOK
-      obtain ⟨hZeroMoves, hZeroEnd⟩ := chain_zero_allowance
-        (blockMoves_chain B.token.addr hist.runs[j + 1]) hStart hMono
-      exact ⟨hZeroEnd, fun _ => hZeroMoves⟩
+  have hZeroBlocks := rules_allowance_zero forks fresh obeys
   intro i hi hki hin
   have hRules := obeys.2 i hi (by omega) hin
   have hOK := block_everyCallOK forks hi fresh (by omega) B.token.addr
   have hZero := (hZeroBlocks i hi (by omega) hin).2 (by omega)
-  have hNoFall := block_move_no_fall_unless_transfer hRules hOK hZero
+  have hNoFall := stretch_move_no_fall_unless_transfer hRules hOK hZero
   have hWithin := within_zero_of_moves B (blockDid hist.runs[i]) none
     (stateWorld hist.runs[i].parent.state)
     (fun _ h => by cases h)
-    (fun m hm => hNoFall m (by unfold blockMoves movesOver; exact List.mem_append_left _ hm))
+    (fun m hm => hNoFall m (by unfold movesOver; exact List.mem_append_left _ hm))
     hRules.transferMost
   have hEndLe : B.token.balance
         (movesFrom B.token.addr none (stateWorld hist.runs[i].parent.state)
@@ -1159,7 +1268,7 @@ theorem rulesGiveHonesty_native : RulesGiveHonesty := by
     obtain ⟨_, hmu, _⟩ := hNoFall
       ⟨(movesFrom B.token.addr none (stateWorld hist.runs[i].parent.state)
         (blockDid hist.runs[i])).2, stateWorld hist.runs[i].post.state, none⟩
-      (by unfold blockMoves movesOver; exact List.mem_append_right _ (List.mem_singleton_self _))
+      (by unfold movesOver; exact List.mem_append_right _ (List.mem_singleton_self _))
       (Nat.lt_of_not_ge hlt)
     cases hmu
   exact ⟨⟨0, _, hWithin, hEndLe⟩, hRules.balanceTrue⟩

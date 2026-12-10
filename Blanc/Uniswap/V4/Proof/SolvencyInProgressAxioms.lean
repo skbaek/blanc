@@ -43,3 +43,15 @@ anywhere under a proof shows here as `sorryAx`.
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.v4_solvent_at_next_call_ether
   [propext, Classical.choice, Quot.sound]
+
+-- By the rules (`SolvencyByRulesCallProof`, `SolvencyInProgress`).
+#expect_axioms Blanc.V4.Headline.rulesGiveHonesty_over
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.body_everyCallOK
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.v4_token_block_in_progress_by_rules
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.v4_token_at_next_call_by_rules
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.v4_solvent_at_next_call_by_rules
+  [propext, Classical.choice, Quot.sound]

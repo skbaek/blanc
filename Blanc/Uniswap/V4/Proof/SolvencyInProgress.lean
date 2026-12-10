@@ -22,9 +22,13 @@ invariant across that gap, by the same induction as the headlines' (`seededBody_
   `transactionStart_ether` read them for a transaction's own call.
 * `v4_solvent_at_next_call_given_honesty`, `v4_solvent_at_next_call_ether`: solvency in the world
   the next transaction's call starts in, whether or not the call succeeds.
+* `v4_token_block_in_progress_by_rules`, `v4_token_at_next_call_by_rules`,
+  `v4_solvent_at_next_call_by_rules`: the same for a token that obeys the rules of
+  `v4_solvent_by_rules_headline` in the history and along the block so far (`RulesOver`).
 
-The token statements take the token's honesty over the block so far in the form the induction
-uses (`within`, `TokenRecorded`), as `v4_solvent_given_honesty` does for a block of a history.
+The given-honesty statements take the token's honesty over the block so far in the form the
+induction uses (`within`, `TokenRecorded`), as `v4_solvent_given_honesty` does for a block of a
+history; the by-rules statements derive it (`rulesGiveHonesty_over`, `body_everyCallOK`).
 -/
 
 namespace Blanc.V4.Headline
@@ -391,6 +395,129 @@ theorem v4_solvent_at_next_call_ether {hist : History} (forks : UnderManagerFork
     noRewards budget executed rootsOK hashed
   obtain ⟨state, transient⟩ :=
     transactionStart_ether noGas admits prepares fitsWord framed entered covered
+  exact state.coveredAt.solvent_of_count_zero (Int.le_refl 0) (transient countSlot) listedIn
+
+/-! ## 6. By the rules -/
+
+/-- Along no code at all, the rules let the manager's balance fall nowhere. -/
+theorem RulesOver.noFall_nil {B : RuleBook} {start finish : World}
+    (rules : RulesOver B start [] finish) :
+    B.token.balance start manager ≤ B.token.balance finish manager := by
+  by_contra falls
+  obtain ⟨made, used, _⟩ := rules.debitBy ⟨start, finish, none⟩
+    (by simp only [movesOver, movesFrom, List.nil_append, List.mem_singleton])
+    (Nat.lt_of_not_ge falls)
+  cases used
+
+/-- **The token invariant in a block in progress, by the rules.** Under the premises of
+`v4_solvent_by_rules_headline` through the history's last block: operations of a block without
+state gas have run from the state the history ends in, the rules hold along what they did, to a
+world `finish`, and the seeds hold what the manager hashed in the history and in them. Then the
+book is covered in the state they end in, against the manager's balance in `finish`, the token
+invariant holds along the calls they made, and no allowance from the manager stands in
+`finish`. -/
+theorem v4_token_block_in_progress_by_rules {hist : History} (forks : UnderManagerForks hist)
+    {B : RuleBook} {freshAt : Nat} (fresh : FreshAtBlockEnd hist freshAt)
+    (obeys : ObeysRules B hist freshAt (hist.runs.length - 1))
+    {S₀ listed : List Bytes} (seeds : ∀ x ∈ managerHashed hist, x ∈ S₀)
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
+    {ctx : BlockContext} (noGas : ctx.rules.stateGas = none)
+    {ops : List BodyOperation} {before : Body.InterimResult}
+    (atEnd : before.state = hist.now.state)
+    {ran : Body.RecordedResult} (executed : Body.runRecorded ctx before ops = .ok ran)
+    (rootsOK : ∀ root ∈ ran.executions, RootEntry root)
+    (hashed : HashedAmong S₀ (ran.executions.map executionDid))
+    {finish : World}
+    (rules : RulesOver B (stateWorld hist.now.state) (ran.executions.map executionDid) finish) :
+    BlockTokenAt (S₀ ++ listed) B.token ran.final.state finish ∧
+      TokenAlong (S₀ ++ listed) B.token 0 (ran.executions.map executionDid) ∧
+      ∀ spender, B.allowance finish manager spender = 0 := by
+  obtain ⟨inHist, freshState⟩ := fresh
+  have fresh' : FreshAtBlockEnd hist freshAt := ⟨inHist, freshState⟩
+  have honest : TokenHonest B.token hist (freshAt + 1) (hist.runs.length - 1) :=
+    rulesGiveHonesty_native hist forks B freshAt _ fresh' obeys
+  have zeroLast := (rules_allowance_zero forks fresh' obeys (hist.runs.length - 1) (by omega)
+    (by omega) (Nat.le_refl _)).1
+  rw [isHistory_last_post hist.isHistory (by omega)] at zeroLast
+  have codeNow := (blockTokenAt_historyEnd forks fresh' honest seeds apart (listed := listed)).1
+  cases ran with
+  | mk records final =>
+    obtain ⟨_, callsOK⟩ := body_everyCallOK noGas executed (by rw [atEnd]; exact codeNow)
+      rootsOK B.token.addr
+    obtain ⟨⟨last, falls, endLe⟩, zeroEnd, answered⟩ :=
+      rulesGiveHonesty_over rules callsOK zeroLast
+    obtain ⟨⟨code, G, related, le⟩, along⟩ := v4_token_block_in_progress forks fresh' honest
+      seeds apart noGas atEnd executed rootsOK
+      (fun item seen => ⟨hashed item seen, fun call inside after eq => by
+        subst eq
+        exact answered call inside after seen⟩) falls
+    refine ⟨⟨code, G, related, le_trans le ?_⟩, along, zeroEnd⟩
+    exact_mod_cast endLe
+
+/-- **The token invariant where the next transaction's call starts, by the rules.** Under the
+premises of `v4_solvent_by_rules_headline` through the history's last block: a block without state
+gas is in progress on the history, the rules hold along what its operations so far did, to the
+state they end in, its next transaction is prepared and its call enters code, and the rules hold
+from that state to the world the code starts in. Then the token invariant holds in that world
+with nothing unposted, the manager's transient storage is empty there, and no allowance from the
+manager stands there: whether or not the call then succeeds. -/
+theorem v4_token_at_next_call_by_rules {hist : History} (forks : UnderManagerForks hist)
+    {B : RuleBook} {freshAt : Nat} (fresh : FreshAtBlockEnd hist freshAt)
+    (obeys : ObeysRules B hist freshAt (hist.runs.length - 1))
+    {S₀ listed : List Bytes} (seeds : ∀ x ∈ managerHashed hist, x ∈ S₀)
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
+    {ctx : BlockContext} (noGas : ctx.rules.stateGas = none)
+    {ops : List BodyOperation} {before : Body.InterimResult}
+    (atEnd : before.state = hist.now.state)
+    {ran : Body.RecordedResult} (executed : Body.runRecorded ctx before ops = .ok ran)
+    (rootsOK : ∀ root ∈ ran.executions, RootEntry root)
+    (hashed : HashedAmong S₀ (ran.executions.map executionDid))
+    (rules : RulesOver B (stateWorld hist.now.state) (ran.executions.map executionDid)
+      (stateWorld ran.final.state))
+    {admitted : Transaction.Admitted} {tx : Jaune.Transaction} {prepared : Transaction.Prepared}
+    (prepares : Transaction.prepare ctx ran.final.state admitted tx = .ok prepared)
+    {f : Frame} {refund : Nat}
+    (framed : TopLevel.prepare prepared.input = .ok (.frame f.message f.checkpoint refund))
+    {execution : TopLevel.Execution} (entered : f.topLevelExecution? = some execution)
+    (rulesToCall : RulesOver B (stateWorld ran.final.state) [] execution.running.state.world) :
+    TokenState (S₀ ++ listed) B.token 0 execution.running.state.world 0 ∧
+      (∀ k, tload manager execution.running.state.world k = 0) ∧
+      ∀ spender, B.allowance execution.running.state.world manager spender = 0 := by
+  obtain ⟨covered, -, zeroLanding⟩ := v4_token_block_in_progress_by_rules forks fresh obeys seeds
+    apart noGas atEnd executed rootsOK hashed rules (listed := listed)
+  obtain ⟨state, transient⟩ := transactionStart_token noGas prepares framed entered covered
+    rulesToCall.noFall_nil
+  exact ⟨state, transient, (rulesGiveHonesty_over rulesToCall
+    (fun _ _ _ member => by simp only [everywhere, List.not_mem_nil] at member) zeroLanding).2.1⟩
+
+/-- **Solvency for a token where the next transaction's call starts, by the rules**: under the
+premises of `v4_token_at_next_call_by_rules`, the manager is solvent in the token in the world
+the call's code starts in, for the listed holders and positions, whether or not the call then
+succeeds. -/
+theorem v4_solvent_at_next_call_by_rules {hist : History} (forks : UnderManagerForks hist)
+    {B : RuleBook} {freshAt : Nat} (fresh : FreshAtBlockEnd hist freshAt)
+    (obeys : ObeysRules B hist freshAt (hist.runs.length - 1))
+    {S₀ listed : List Bytes} (seeds : ∀ x ∈ managerHashed hist, x ∈ S₀)
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
+    {ctx : BlockContext} (noGas : ctx.rules.stateGas = none)
+    {ops : List BodyOperation} {before : Body.InterimResult}
+    (atEnd : before.state = hist.now.state)
+    {ran : Body.RecordedResult} (executed : Body.runRecorded ctx before ops = .ok ran)
+    (rootsOK : ∀ root ∈ ran.executions, RootEntry root)
+    (hashed : HashedAmong S₀ (ran.executions.map executionDid))
+    (rules : RulesOver B (stateWorld hist.now.state) (ran.executions.map executionDid)
+      (stateWorld ran.final.state))
+    {admitted : Transaction.Admitted} {tx : Jaune.Transaction} {prepared : Transaction.Prepared}
+    (prepares : Transaction.prepare ctx ran.final.state admitted tx = .ok prepared)
+    {f : Frame} {refund : Nat}
+    (framed : TopLevel.prepare prepared.input = .ok (.frame f.message f.checkpoint refund))
+    {execution : TopLevel.Execution} (entered : f.topLevelExecution? = some execution)
+    (rulesToCall : RulesOver B (stateWorld ran.final.state) [] execution.running.state.world)
+    {holders : Finset Address} {positions : Finset Pos}
+    (listedIn : ∀ x ∈ listedPre B.token.addr holders positions, x ∈ S₀ ++ listed) :
+    Solvent B.token execution.running.state.world holders positions := by
+  obtain ⟨state, transient, -⟩ := v4_token_at_next_call_by_rules forks fresh obeys seeds apart
+    noGas atEnd executed rootsOK hashed rules prepares framed entered rulesToCall
   exact state.coveredAt.solvent_of_count_zero (Int.le_refl 0) (transient countSlot) listedIn
 
 end Blanc.V4.Headline
