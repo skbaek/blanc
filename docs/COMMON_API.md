@@ -6311,6 +6311,10 @@ every shared module with its own summary and the branches that cite it.
   (a spawning `CALL`/`STATICCALL` popped its words) and `call_spawn_message` (kind, target,
   storage account, caller, value, static flag and calldata of the `CALL` child),
   `staticcall_spawn_static`, on a fork without state gas.
+- [SpinePredTable](../Blanc/Lift/SpinePredTable.lean) supplies
+  `spine_predecessor_of_table`. Given start-closed code and a checked
+  `tablePredecessorAt` table, recover the executed predecessor and its code
+  at any listed nonzero position that a jump cannot reach.
 
 #### C9.6. I need the calls, child frames and logs of a lifted frame
 

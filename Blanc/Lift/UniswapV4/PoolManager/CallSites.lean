@@ -1,4 +1,4 @@
-import Blanc.Lift.SpinePred
+import Blanc.Lift.SpinePredTable
 import Blanc.Lift.UniswapV4.PoolManager.WalkCore
 import Blanc.Lift.UniswapV4.PoolManager.UnknownSelectorQuiet
 import Blanc.Uniswap.V4.RuleBookCalls
@@ -92,10 +92,8 @@ def predTable : List (Nat × Nat) :=
   [(0x3222, 0x3221), (0x3221, 0x3220), (0x3220, 0x321f), (0x321f, 0x321e), (0x321e, 0x321d),
    (0x321d, 0x321c), (0x321c, 0x321b)]
 
-/-- At an instruction start: if its successor position is in the table `tbl`, the start is the
-tabled one. -/
-def predOkT (tbl : List (Nat × Nat)) (p : Nat) (b : UInt8) : Bool :=
-  ((tbl.lookup (p + 1 + pushWidth b)).map (· == p)).getD true
+/-- The common predecessor check used by the pool-manager tables. -/
+abbrev predOkT := Blanc.Lift.tablePredecessorAt
 
 /-- `predOkT` for `predTable`. -/
 abbrev predOk : Nat → UInt8 → Bool := predOkT predTable
@@ -113,19 +111,8 @@ theorem spine_backT {tbl : List (Nat × Nat)}
     (hq0 : q ≠ 0) (hb : tbl.lookup q = some p0 ∧ jumpable code q = false) :
     ∃ y ∈ Frame.Run.spine F.run, y.parentNext = some x ∧ y.start.pc = p0 ∧
       y.start.context.code = Blanc.V4.managerCode := by
-  obtain ⟨ht, hj⟩ := hb
-  have hne : x ≠ F := fun h => hq0 (by rw [← hq, h, hpc])
-  obtain ⟨y, hy, hyx⟩ := spine_pred_node hx hne
-  obtain ⟨hyc, hys⟩ := frame_spine_startAt managerCode_startClosed hcode hpc y hy
-  have hall : startsAllAt (predOkT tbl) 0 (starts Blanc.V4.managerCode.data.toList 0)
-      Blanc.V4.managerCode.data.toList = true := by
-    rw [← code_eq_managerCode]
-    exact htbl
-  obtain ⟨b, hpcx, hok⟩ := parentNext_startsAllAt managerCode_startClosed hall hyx hyc hys
-    (by rw [hq, ← code_eq_managerCode]; exact hj)
-  unfold predOkT at hok
-  rw [← hpcx, hq, ht, Option.map_some, Option.getD_some, beq_iff_eq] at hok
-  exact ⟨y, hy, hyx, hok.symm, hyc⟩
+  rw [code_eq_managerCode] at htbl hb
+  exact spine_predecessor_of_table managerCode_startClosed htbl hcode hpc hx hq hq0 hb.1 hb.2
 
 /-- **One node back**: a spine node at a tabled position no jump can reach follows the node at the
 tabled instruction start before it. -/

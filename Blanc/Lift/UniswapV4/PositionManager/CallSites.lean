@@ -53,13 +53,14 @@ theorem code_scan : opStarts code = starts code.data.toList 0 := by decide +kern
 /-- The position manager's code is start-closed. -/
 theorem code_startClosed : StartClosed code := ⟨code_noStack, code_scan⟩
 
-/-- **The site census**: a spawning node of a frame of the position manager's code entered at
-pc `0` is at one of the twenty-nine sites, in every run. -/
-theorem posmFrame_spawn_site {F x : Frame.Run.Node} {sp : Spawn}
+/-- Every spine node decoding a message operation is at a listed site, including a node
+where the operation faults before it can spawn a child. -/
+theorem posmFrame_message_site {F x : Frame.Run.Node} {m : MessageOp}
     (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
-    (hx : x ∈ Frame.Run.spine F.run) (hsp : nodeSpawn x = some sp) : x.start.pc ∈ sites := by
+    (hx : x ∈ Frame.Run.spine F.run)
+    (hop : x.start.context.code.getOp x.start.pc = some (.next (.message m))) :
+    x.start.pc ∈ sites := by
   obtain ⟨hxc, hxs⟩ := frame_spine_startAt code_startClosed hcode hpc x hx
-  obtain ⟨m, hop⟩ := nodeSpawn_getOp hsp
   rw [hxc] at hop
   have hlt : x.start.pc < code.size := by
     by_contra hge
@@ -70,6 +71,14 @@ theorem posmFrame_spawn_site {F x : Frame.Run.Node} {sp : Spawn}
   have hmb : msgByte code[x.start.pc] = true := by simp only [msgByte, hbyte, Option.isSome_some]
   simp only [msgSiteAt, hmb, Bool.not_true, Bool.false_or, List.contains_iff_mem] at h
   exact h
+
+/-- **The site census**: a spawning node of a frame of the position manager's code entered at
+pc `0` is at one of the twenty-nine sites, in every run. -/
+theorem posmFrame_spawn_site {F x : Frame.Run.Node} {sp : Spawn}
+    (hcode : F.start.context.code = code) (hpc : F.start.pc = 0)
+    (hx : x ∈ Frame.Run.spine F.run) (hsp : nodeSpawn x = some sp) : x.start.pc ∈ sites := by
+  obtain ⟨_, hop⟩ := nodeSpawn_getOp hsp
+  exact posmFrame_message_site hcode hpc hx hop
 
 /-! ### The decoder through the trie -/
 
