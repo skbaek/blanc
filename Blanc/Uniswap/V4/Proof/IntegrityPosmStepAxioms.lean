@@ -9,6 +9,8 @@ import AxiomAudit
   [propext]
 #expect_axioms Blanc.V4.Proof.IntegrityInv.of_agree
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.IntegrityInvIn.of_agree
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.posm_code_noSelfdestruct
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.PosmFrame.not_selfdestruct
@@ -19,6 +21,8 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.IntegrityInv.seen
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.IntegrityInvIn.seen
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.notPermits_of_not_accepted
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.PosmFrame.recipient
@@ -28,6 +32,8 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.PosmFrame.next_manager
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.IntegrityInv.not_lockerPasses
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.IntegrityInvIn.not_lockerPasses
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.PosmStepHyps.stores
   [propext, Classical.choice, Quot.sound]
@@ -59,5 +65,9 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.integrityInv_rollback
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.integrityInvIn_rollback
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.integritySeen_ran
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.integritySeenIn_ran
   [propext, Classical.choice, Quot.sound]

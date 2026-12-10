@@ -569,73 +569,84 @@ def PermitForAllFor (F : Frame.Run.Node) (owner : Address) : Prop :=
 asked only of a frame that finishes (`finishedNotPermit`; from `NoPermitAccepted` and
 `notPermits_of_not_accepted` once its call succeeds). A frame that does not finish may be a permit;
 the rules for it conclude `NoCallAfter` at the store instead (`FinishesOrQuietAfter`). -/
-structure PosmPrefixHyps (hist : History) (read : World) (t : U256) (F : Frame.Run.Node) : Prop where
+structure PosmPrefixHyps (hist : History) (run : List Item) (read : World) (t : U256)
+    (F : Frame.Run.Node) : Prop where
   rules : PosmFrameRulesAt F
   frame : PosmFrame F
   static : AllStaticProtectedKept F
   sized : FrameSized F
-  apart : ∀ a, PosmSlotsApart hist read t a [] → PosmPreApart (ownHashes F ++ watchedPre read t a)
+  apart : ∀ a, PosmSlotsApart hist read t a run → PosmPreApart (ownHashes F ++ watchedPre read t a)
   exists_ : Lp.owner read t ≠ 0
   keyFiled : KeyFiled read t
-  sender : Stranger hist read t (senderOf F)
+  sender : StrangerIn hist run read t (senderOf F)
   finishedNotPermit : Frame.rawFinished F.exit = true →
     ¬ PermitFor F t ∧ ¬ PermitForAllFor F (Lp.owner read t)
   callback : entrySelector F = selCallbackEntry → senderOf F = manager →
-    Stranger hist read t (locker (nodeWorldN F))
+    StrangerIn hist run read t (locker (nodeWorldN F))
   lockKept : LockKept F
   posmCoded : (F.start.state.world.state.get Posm.addr).code.size ≠ 0
   managerCoded : (F.start.state.world.state.get manager).code.size ≠ 0
 
 /-- **`enter` for any frame that leaves the two contracts with code where it starts**: the node
 form of the entry rule, for frames other than the position manager's too. -/
+theorem integrityInvIn_enter {hist : History} {run : List Item} {read : World} {t : U256}
+    {F : Frame.Run.Node} (posmCoded : (F.start.state.world.state.get Posm.addr).code.size ≠ 0)
+    (managerCoded : (F.start.state.world.state.get manager).code.size ≠ 0)
+    {i : Nat} {n callee : Frame.Run.Node}
+    (at_ : (Frame.Run.spine F.run)[i]? = some n) (enters : enteredNode? n = some callee)
+    (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i) :
+    IntegrityInvIn hist run read t callee.start.state.world := by
+  have member : n ∈ Frame.Run.spine F.run := List.mem_of_getElem? at_
+  have inv : IntegrityInvIn hist run read t n.start.state.world := upTo i (Nat.le_refl i) n at_
+  obtain ⟨f, p, pc, stepped, entered⟩ := enteredNode?_spawn enters
+  exact inv.of_sameBooks
+    ⟨(spawn_entry_words stepped entered (spine_coded posmCoded _ member)).1,
+      (spawn_entry_words stepped entered (spine_coded managerCoded _ member)).1⟩
+
+/-- `integrityInvIn_enter` over `[]`. -/
 theorem integrityInv_enter {hist : History} {read : World} {t : U256} {F : Frame.Run.Node}
     (posmCoded : (F.start.state.world.state.get Posm.addr).code.size ≠ 0)
     (managerCoded : (F.start.state.world.state.get manager).code.size ≠ 0)
     {i : Nat} {n callee : Frame.Run.Node}
     (at_ : (Frame.Run.spine F.run)[i]? = some n) (enters : enteredNode? n = some callee)
     (upTo : SpineUpTo (IntegrityInv hist read t) F i) :
-    IntegrityInv hist read t callee.start.state.world := by
-  have member : n ∈ Frame.Run.spine F.run := List.mem_of_getElem? at_
-  have inv : IntegrityInv hist read t n.start.state.world := upTo i (Nat.le_refl i) n at_
-  obtain ⟨f, p, pc, stepped, entered⟩ := enteredNode?_spawn enters
-  exact inv.of_sameBooks
-    ⟨(spawn_entry_words stepped entered (spine_coded posmCoded _ member)).1,
-      (spawn_entry_words stepped entered (spine_coded managerCoded _ member)).1⟩
+    IntegrityInv hist read t callee.start.state.world :=
+  integrityInvIn_enter posmCoded managerCoded at_ enters upTo
 
 namespace PosmPrefixHyps
 
-variable {hist : History} {read : World} {t : U256} {F : Frame.Run.Node}
+variable {hist : History} {run : List Item} {read : World} {t : U256} {F : Frame.Run.Node}
 
 /-- A frame that finishes meets the per-step hypotheses of U3. -/
-theorem toStep (h : PosmPrefixHyps hist read t F) (fin : Frame.rawFinished F.exit = true) :
-    PosmStepHyps hist read t F :=
+theorem toStep (h : PosmPrefixHyps hist run read t F) (fin : Frame.rawFinished F.exit = true) :
+    PosmStepHyps hist run read t F :=
   ⟨h.rules, h.frame, h.static, h.sized, h.apart, h.exists_, h.keyFiled, h.sender,
     (h.finishedNotPermit fin).1, (h.finishedNotPermit fin).2, h.callback, h.lockKept, h.posmCoded,
     h.managerCoded⟩
 
 /-- The per-step hypotheses of U3 give the prefix ones. -/
-theorem ofStep (h : PosmStepHyps hist read t F) : PosmPrefixHyps hist read t F :=
+theorem ofStep (h : PosmStepHyps hist run read t F) : PosmPrefixHyps hist run read t F :=
   ⟨h.rules, h.frame, h.static, h.sized, h.apart, h.exists_, h.keyFiled, h.sender,
     fun _ => ⟨h.notPermit, h.notPermitForAll⟩, h.callback, h.lockKept, h.posmCoded, h.managerCoded⟩
 
 /-- The frame's stores to the watched words, for an account kept apart. -/
-theorem stores (h : PosmPrefixHyps hist read t F) {a : Address}
-    (apart : PosmSlotsApart hist read t a []) : PosmFrameStores F read t a :=
+theorem stores (h : PosmPrefixHyps hist run read t F) {a : Address}
+    (apart : PosmSlotsApart hist read t a run) : PosmFrameStores F read t a :=
   (h.rules h.frame h.static h.sized).2 read t a (h.apart a apart)
 
 /-- The locker's check fails where the invariant holds (as `PosmStepHyps.not_lockerPasses`). -/
-theorem not_lockerPasses (h : PosmPrefixHyps hist read t F) {w : World}
-    (inv : IntegrityInv hist read t w) : ¬ LockerPasses F t w :=
+theorem not_lockerPasses (h : PosmPrefixHyps hist run read t F) {w : World}
+    (inv : IntegrityInvIn hist run read t w) : ¬ LockerPasses F t w :=
   inv.not_lockerPasses h.exists_ h.sender h.callback h.lockKept
 
 /-- Every node of the frame runs as the position manager. -/
-theorem recipient (h : PosmPrefixHyps hist read t F) {n : Frame.Run.Node}
+theorem recipient (h : PosmPrefixHyps hist run read t F) {n : Frame.Run.Node}
     (member : n ∈ Frame.Run.spine F.run) : n.start.context.recipient = Posm.addr :=
   PosmFrame.recipient h.frame member
 
 /-- A plain step keeps a word of the position manager, or is a store to it of the word it
 stores (as `PosmStepHyps.next_word`). -/
-theorem next_word (h : PosmPrefixHyps hist read t F) {i : Nat} (c : NextAt F i) {k : Nat}
+theorem next_word (h : PosmPrefixHyps hist run read t F) {i : Nat} (c : NextAt F i) {k : Nat}
     (lt : k < 2 ^ 256) :
     sload Posm.addr c.state.world k = sload Posm.addr c.r.state.world k ∨
       (StoreTo F ⟨c.r, c.out, .next c.stepped c.rest⟩ k ∧
@@ -643,7 +654,7 @@ theorem next_word (h : PosmPrefixHyps hist read t F) {i : Nat} (c : NextAt F i) 
   PosmFrame.next_word h.frame h.posmCoded c lt
 
 /-- A plain step of the frame keeps the manager's storage. -/
-theorem next_manager (h : PosmPrefixHyps hist read t F) {i : Nat} (c : NextAt F i) (k : Nat) :
+theorem next_manager (h : PosmPrefixHyps hist run read t F) {i : Nat} (c : NextAt F i) (k : Nat) :
     sload manager c.state.world k = sload manager c.r.state.world k :=
   PosmFrame.next_manager h.frame h.managerCoded c k
 
@@ -651,9 +662,9 @@ theorem next_manager (h : PosmPrefixHyps hist read t F) {i : Nat} (c : NextAt F 
 call from the step on.** As U3's `next`, but a permit store (`approved` by `permit`, `operator` by
 `permitForAll` with the flag set) is refuted only for a frame that finishes; in a frame that does
 not, `FinishesOrQuietAfter` gives `NoCallAfter` at the store. -/
-theorem next (h : PosmPrefixHyps hist read t F) {i : Nat} (c : NextAt F i)
-    (upTo : SpineUpTo (IntegrityInv hist read t) F i) :
-    IntegrityInv hist read t c.state.world ∨ NoCallAfter ⟨c.r, c.out, .next c.stepped c.rest⟩ := by
+theorem next (h : PosmPrefixHyps hist run read t F) {i : Nat} (c : NextAt F i)
+    (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i) :
+    IntegrityInvIn hist run read t c.state.world ∨ NoCallAfter ⟨c.r, c.out, .next c.stepped c.rest⟩ := by
   let node : Frame.Run.Node := ⟨c.r, c.out, .next c.stepped c.rest⟩
   by_cases quiet : NoCallAfter node
   · exact .inr quiet
@@ -661,7 +672,7 @@ theorem next (h : PosmPrefixHyps hist read t F) {i : Nat} (c : NextAt F i)
   have finishes : FinishesOrQuietAfter F node → Frame.rawFinished F.exit = true :=
     fun fq => fq.resolve_right quiet
   have at_ : (Frame.Run.spine F.run)[i]? = some node := c.onSpine
-  have inv : IntegrityInv hist read t c.r.state.world := upTo i (Nat.le_refl i) node at_
+  have inv : IntegrityInvIn hist run read t c.r.state.world := upTo i (Nat.le_refl i) node at_
   have stores := h.stores h.sender.2.1
   have kept : ∀ k, k < 2 ^ 256 → ¬ StoreTo F node k →
       sload Posm.addr c.state.world k = sload Posm.addr c.r.state.world k :=
@@ -705,19 +716,19 @@ theorem next (h : PosmPrefixHyps hist read t F) {i : Nat} (c : NextAt F i)
     · right
       rw [val]
       rcases (h.stores apart).operator node st with ⟨-, sent⟩ | ⟨sel, w0, -, flag | cleared, fq⟩
-      · refine absurd ?_ (owner_not_stranger (hist := hist) h.exists_)
+      · refine absurd ?_ (owner_not_strangerIn (hist := hist) (run := run) h.exists_)
         rw [← sent]
         exact h.sender
       · exact absurd ⟨sel, w0, flag⟩ (h.finishedNotPermit (finishes fq)).2
       · exact cleared
 
 /-- **`callDone`**: a call that finished at entry keeps the invariant, and starts where it holds. -/
-theorem callDone (h : PosmPrefixHyps hist read t F) {i : Nat} (c : DoneAt F i)
-    (upTo : SpineUpTo (IntegrityInv hist read t) F i) :
-    IntegrityInv hist read t c.state.world ∧ IntegritySeen hist read t c.item := by
+theorem callDone (h : PosmPrefixHyps hist run read t F) {i : Nat} (c : DoneAt F i)
+    (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i) :
+    IntegrityInvIn hist run read t c.state.world ∧ IntegritySeenIn hist run read t c.item := by
   let node : Frame.Run.Node := ⟨c.r, c.out, .callDone c.stepped c.entered c.returned c.rest⟩
   have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
-  have inv : IntegrityInv hist read t c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
+  have inv : IntegrityInvIn hist run read t c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
   obtain ⟨-, kept⟩ := c.kept
   have kp := kept Posm.addr (.inr (spine_coded h.posmCoded node member))
   have km := kept manager (.inr (spine_coded h.managerCoded node member))
@@ -725,16 +736,16 @@ theorem callDone (h : PosmPrefixHyps hist read t F) {i : Nat} (c : DoneAt F i)
   have same : SameBooks c.r.state.world c.f.enteredWorld :=
     ⟨callDone_entry_words (a := Posm.addr) (n := node) rfl,
       callDone_entry_words (a := manager) (n := node) rfl⟩
-  exact IntegrityInv.seen (made := ⟨some c.r.context, c.f.message, false, c.f.enteredWorld, c.result⟩)
+  exact IntegrityInvIn.seen (made := ⟨some c.r.context, c.f.message, false, c.f.enteredWorld, c.result⟩)
     (inv.of_sameBooks same) _ _
 
 /-- **`enter`, node form**: a callee entered from a node of the frame, whether or not the frame
 survives the reply, starts where the invariant holds. -/
-theorem enter (h : PosmPrefixHyps hist read t F) {i : Nat} {n callee : Frame.Run.Node}
+theorem enter (h : PosmPrefixHyps hist run read t F) {i : Nat} {n callee : Frame.Run.Node}
     (at_ : (Frame.Run.spine F.run)[i]? = some n) (enters : enteredNode? n = some callee)
-    (upTo : SpineUpTo (IntegrityInv hist read t) F i) :
-    IntegrityInv hist read t callee.start.state.world :=
-  integrityInv_enter h.posmCoded h.managerCoded at_ enters upTo
+    (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i) :
+    IntegrityInvIn hist run read t callee.start.state.world :=
+  integrityInvIn_enter h.posmCoded h.managerCoded at_ enters upTo
 
 end PosmPrefixHyps
 
