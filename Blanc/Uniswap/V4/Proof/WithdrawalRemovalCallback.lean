@@ -12,7 +12,8 @@ open PoolManager.GasModify (cw)
 
 /-- After the bundled unsubscribe, the removal has no subscriber to notify. Its actual
 two-word result drives the next action. The removal's checkpoint supplies token coverage
-and zero allowances, and its posted credits determine the two payments in the call list. -/
+and zero allowances, and its posted credits determine the two payments in the call list.
+Each positive take records its grant against the gas and depth floors of its payment. -/
 theorem Lp.etherToken_finishRemoval {root : CallMade} {site : Frame.Running} {W : World}
     {a r : Address} {t delta fees : U256} {x access charge g0 g1 d0 d1 : Nat}
     {after : World} {B : RuleBook} {seeds listed : List Bytes} {U : Int} {K : Nat}
@@ -53,8 +54,8 @@ theorem Lp.etherToken_finishRemoval {root : CallMade} {site : Frame.Running} {W 
     TakePairStage ctx after first selected → TakePairStage ctx after other selected →
     Lp.EtherTokenPaymentSites root site 0x280 after seeds B r →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (Lp.WithdrawalCallbackCallsWith (fun w => TokenState (seeds ++ listed) B.token U w K ∧
-        deltaCount w ≤ 1) W a t x r) ∧
+      (Lp.WithdrawalFundedCalls (fun w => TokenState (seeds ++ listed) B.token U w K ∧
+        deltaCount w ≤ 1) g0 d0 g1 d1 W a t x r) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child first other selected upper lower packed req flag receipt quiet
     upperFits lowerFits upperOK lowerOK reserve width tracked layout covered zero code fits stage0 stage1 sites

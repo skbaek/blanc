@@ -5824,6 +5824,11 @@ every shared module with its own summary and the branches that cite it.
   caller, message and child execution at any spawn site a prefix reaches.
   `CallView.callItem_at_site` also locates the item immediately after that instruction in the trace.
   `CallView.mem_calls_of_at` puts that item in the frame's own call list.
+  `Blanc.Chain.reaches_of_prefix` and `Blanc.Chain.returns_of_callItem` relate raw run prefixes
+  and call records to the Jaune driver invariants in `Blanc.Lift.CallKeepWorld`.
+  `CallView.first_success_world` in `Blanc.Lift.CallKeepWorld` identifies the resumed world
+  of a successful call followed by another immediate call.
+  `CallView.call_mem_calls` relates a raw call to its filtered list.
   `CallView.CallsAre.single_at` identifies the item and its predicate in a one-row list.
   `CallView.CallsAre.row_of_mem` recovers a matching predicate in a longer list.
   `calldataSelector_append_four` reads the selector from a known four-byte prefix.

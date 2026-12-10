@@ -20,24 +20,26 @@ private theorem ownCalls_keeping_calls (follow : CallContext → Prop) (items : 
     | step => simp only [calls, keeping, ownCalls, ih]
     | call => simp only [calls, keeping, ownCalls, ih]
 
-private theorem committedTakes_of_single {items inside : List Item} {made : Call}
+private theorem committedBy_of_single (selector : Nat) {items inside : List Item} {made : Call}
     {after : World} (only : calls items = [.call made inside after])
     (ours : Lp.Ours made.message.context) (success : succeeded made.result = true)
-    (skip : ¬ ByPosmToManager selTake made) :
-    committedTakes items = committedTakes inside := by
+    (skip : ¬ ByPosmToManager selector made) :
+    committedBy selector items = committedBy selector inside := by
   classical
-  unfold committedTakes
+  unfold committedBy
   rw [← ownCalls_keeping_calls _ items, only]
   simp only [keeping, success, ↓reduceIte, ownCalls, ours, List.append_nil,
     callsAmong, List.filterMap_cons, List.filter_cons, skip, decide_false, Bool.false_eq_true]
 
-private theorem takesIn_kept_of_posm (root : CallMade)
+open Classical in
+private theorem selected_kept_of_posm (selector : Nat) (root : CallMade)
     (posm : Lp.RunsPosm root.call.message.context) :
-    takesIn root.kept = committedTakes root.inside := by
+    ((callsAmong (ownCalls [root.kept])).filter fun c => decide (ByPosmToManager selector c.call)) =
+      committedBy selector root.inside := by
   classical
-  have skip : ¬ ByPosmToManager selTake root.call := fun role =>
+  have skip : ¬ ByPosmToManager selector root.call := fun role =>
     (by decide +kernel : Posm.addr ≠ manager) (posm.1.symm.trans role.2.1)
-  unfold takesIn CallMade.kept committedTakes
+  unfold CallMade.kept committedBy
   simp only [ownCalls, show Lp.Ours root.call.message.context from .inr posm, ↓reduceIte,
     List.append_nil, callsAmong, List.filterMap_cons, List.filter_cons, skip, decide_false,
     Bool.false_eq_true]
@@ -124,17 +126,18 @@ theorem withdrawalCallback_removal_unique {W : World} {a recipient : Address} {t
 /-- The actual removal, callback and unlocking call are read together from the same request.
 The committed takes are exactly the callback's, and its raw own calls remain available for the
 payout premises. `Then` carries the removal receipt from the reached modification instruction. -/
-theorem withdrawalRequest_encloses_callback {root : CallMade} {W : World} {t : U256} {x : Nat}
+theorem withdrawalRequest_encloses_callbackWith {Qc : List Item → Prop} {root : CallMade} {W : World} {t : U256} {x : Nat}
     {recipient : Address} {Then : Call → List Item → Prop}
     (posm : Lp.RunsPosm root.call.message.context)
-    (recorded : Lp.WithdrawalCalls W root.call.message.context t x recipient (calls root.inside))
+    (recorded : Lp.WithdrawalEnvelopeCalls root.call.message.context Qc (calls root.inside))
     (opens : Lp.RemovalOpensThen W root.call.message.context t x (Lp.currency W t 0)
       (Lp.currency W t 1) recipient Then root.inside) :
     ∃ (callback removal : CallMade) (running : Frame.Running) (raw : Except Fault Frame.Exit),
       ∃ run : Frame.Run running (.exit raw),
         tried run = callback.inside ∧ Lp.RunsPosm running.context ∧
-        Lp.WithdrawalCallbackCalls W root.call.message.context.caller t x recipient (calls (tried run)) ∧
+        Qc (calls (tried run)) ∧
         takesIn root.kept = committedTakes (tried run) ∧
+        liquidityCallsIn root.kept = committedBy selModifyLiquidity (tried run) ∧
         (∀ item ∈ ownCalls (tried run), item ∈ ownCalls root.inside) ∧
         Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
         ByPosmToManager selModifyLiquidity removal.call ∧
@@ -153,21 +156,26 @@ theorem withdrawalRequest_encloses_callback {root : CallMade} {W : World} {t : U
     CallsAre.single_at callbacks callbackMember
   have unlockOurs : Lp.Ours unlock.message.context := .inl ⟨unlockTarget, unlockCode⟩
   have callbackPosm : Lp.RunsPosm callback.message.context := ⟨callbackTarget, callbackCode⟩
-  have unlockSkip : ¬ ByPosmToManager selTake unlock := by
-    intro role
-    have sel := role.2.2
-    rw [unlockPacket, unlock_selector] at sel
-    exact (by decide +kernel : (0x48c89491 : Nat) ≠ selTake) sel
-  have callbackSkip : ¬ ByPosmToManager selTake callback := fun role =>
-    (by decide +kernel : Posm.addr ≠ manager) (callbackTarget.symm.trans role.2.1)
+  classical
+  have selection (selector : Nat) (different : (0x48c89491 : Nat) ≠ selector) :
+      ((callsAmong (ownCalls [root.kept])).filter (fun c => decide (ByPosmToManager selector c.call))) =
+        committedBy selector (tried run) := by
+    have unlockSkip : ¬ ByPosmToManager selector unlock := by
+      intro role
+      have sel := role.2.2
+      rw [unlockPacket, unlock_selector] at sel
+      exact different sel
+    have callbackSkip : ¬ ByPosmToManager selector callback := fun role =>
+      (by decide +kernel : Posm.addr ≠ manager) (callbackTarget.symm.trans role.2.1)
+    rw [selected_kept_of_posm selector root posm, committedBy_of_single selector singleUnlock unlockOurs unlockSuccess unlockSkip,
+      committedBy_of_single selector singleCallback (.inr callbackPosm) callbackSuccess callbackSkip, contents]
   have removalRole : ByPosmToManager selModifyLiquidity made :=
     ⟨⟨_, removalCaller, callbackPosm⟩, removalTarget,
       (congrArg calldataSelector removalPacket).trans (removal_selector W t x)⟩
   refine ⟨⟨callback, nested, toUnlock⟩, ⟨made, inside, after⟩, running, raw, run, contents.symm,
-    context ▸ callbackPosm, contents ▸ callbackCalls, ?_, ?_, contents ▸ mem_calls_of_at atRemoval,
+    context ▸ callbackPosm, contents ▸ callbackCalls, selection selTake (by decide +kernel),
+    selection selModifyLiquidity (by decide +kernel), ?_, contents ▸ mem_calls_of_at atRemoval,
     removalRole, removalStart, receipt⟩
-  · rw [takesIn_kept_of_posm root posm, committedTakes_of_single singleUnlock unlockOurs unlockSuccess unlockSkip,
-      committedTakes_of_single singleCallback (.inr callbackPosm) callbackSuccess callbackSkip, contents]
   · intro item mem
     rw [← contents] at mem
     have inUnlock : item ∈ ownCalls unlocked :=
@@ -175,6 +183,27 @@ theorem withdrawalRequest_encloses_callback {root : CallMade} {W : World} {t : U
         (by simpa only [List.append_assoc, List.singleton_append] using atCallback) (.inr callbackPosm) mem
     exact payment_in_parent (pre := pre ++ [.step site])
       (by simpa only [List.append_assoc, List.singleton_append] using atUnlock) unlockOurs inUnlock
+
+/-- Recover the callback call list and the matching reached removal in the successful request. -/
+theorem withdrawalRequest_encloses_callback {root : CallMade} {W : World} {t : U256} {x : Nat}
+    {recipient : Address} {Then : Call → List Item → Prop}
+    (posm : Lp.RunsPosm root.call.message.context)
+    (recorded : Lp.WithdrawalCalls W root.call.message.context t x recipient (calls root.inside))
+    (opens : Lp.RemovalOpensThen W root.call.message.context t x (Lp.currency W t 0)
+      (Lp.currency W t 1) recipient Then root.inside) :
+    ∃ (callback removal : CallMade) (running : Frame.Running) (raw : Except Fault Frame.Exit),
+      ∃ run : Frame.Run running (.exit raw),
+        tried run = callback.inside ∧ Lp.RunsPosm running.context ∧
+        Lp.WithdrawalCallbackCalls W root.call.message.context.caller t x recipient (calls (tried run)) ∧
+        takesIn root.kept = committedTakes (tried run) ∧
+        (∀ item ∈ ownCalls (tried run), item ∈ ownCalls root.inside) ∧
+        Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
+        ByPosmToManager selModifyLiquidity removal.call ∧
+        removal.call.start = Lp.callbackWorld W root.call.message.context.caller ∧
+        Then removal.call removal.inside := by
+  obtain ⟨callback, removal, running, raw, run, inside, who, rows, takes, _, scope, found, role, start, receipt⟩ :=
+    withdrawalRequest_encloses_callbackWith posm recorded opens
+  exact ⟨callback, removal, running, raw, run, inside, who, rows, takes, scope, found, role, start, receipt⟩
 
 /-- The call-based projection and the transaction projection read the same committed request
 when the transaction succeeded. -/

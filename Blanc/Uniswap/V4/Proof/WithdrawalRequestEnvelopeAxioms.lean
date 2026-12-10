@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Proof.WithdrawalRequestEnvelope
+import Blanc.Uniswap.V4.Proof.WithdrawalRequestReceipts
 import AxiomAudit
 
 /-! # Axiom checks for the actual withdrawal request and callback -/
@@ -10,4 +10,16 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.withdrawal_ownCall_kept_eq_executionDid
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.withdrawalRequest_encloses_callbackWith
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.withdrawalRequest_paidAsOwedAt
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.withdrawalCallback_removal_after
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.withdrawalCallback_committedRemoval_after
   [propext, Classical.choice, Quot.sound]
