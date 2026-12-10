@@ -1,5 +1,6 @@
 import Blanc.Lift.UniswapV4.PositionManager.ShellLoop
 import Blanc.Lift.UniswapV4.PositionManager.ActionKit
+import Blanc.Lift.UniswapV4.PositionManager.PermitKit
 
 /-!
 # The `modifyLiquidities` frame's one call begins with `unlock`'s selector
@@ -43,14 +44,6 @@ theorem modClosed_checked : entriesAheadClosed cert.prog modQuiet modClosed = tr
 theorem prog157 : cert.prog[157]? = some t_02b7_c157 := rfl
 theorem prog166 : cert.prog[166]? = some t_23c0_c166 := rfl
 
-theorem step_timestamp {ctx : CallContext} {s s' : Frame.State}
-    (run : NextOp.Run ctx s (.plain .timestamp) s') :
-    s'.stack = ctx.block.timestamp :: s.stack ∧ s'.memory = s.memory ∧ s'.world = s.world := by
-  obtain ⟨pc, args, rest, hs, hmem, hworld, hout⟩ := step_word_ok (op := .timestamp) rfl run
-  dsimp only [WordRow.context, Words.toList] at hs hout
-  rw [List.nil_append] at hs
-  rw [← hs] at hout
-  exact ⟨hout, hmem, hworld⟩
 
 
 section
@@ -66,7 +59,7 @@ theorem cpsPre_timestamp {st : List U256}
     (k : ∀ nx, SFunc.RunPrefix c nx f endN → nx.start.context = ctx →
       nx.start.state.stack = ctx.block.timestamp :: st → nx.start.state.memory.ByteEq mem →
       nx.start.state.world = W → R nx endN) : R nd endN :=
-  cpsPre_contextWord (by decide) (word := fun cx => cx.block.timestamp) step_timestamp hs hctx hst
+  cpsPre_contextWord (by decide) (word := fun cx => cx.block.timestamp) PermitWalk.step_timestamp hs hctx hst
     hmem hw k
 
 end
