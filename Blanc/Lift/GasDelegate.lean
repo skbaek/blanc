@@ -169,4 +169,20 @@ theorem Sh.delegatecall_step {code : ByteArray} {ctx : CallContext} {W : World} 
   rw [h.memory, h.world] at hs
   exact ⟨_, hacc, hs⟩
 
+/-- **A child's successful settlement leaves it at most its grant.** A child that enters its code
+and runs to an exit whose settlement is a result `v` hands back at most the gas its message
+carried. -/
+theorem settled_gasLeft_le {f : Frame} {cr : Frame.Running} {raw : Frame.Exit}
+    {v : Frame.Result} (he : enter f = .run cr) (run : Frame.Run cr (.exit (.ok raw)))
+    (hv : settle f raw = .ok v) : v.gasLeft ≤ f.message.gas := by
+  have hx : Frame.run cr = .ok raw := (Frame.run_iff cr _).mp ⟨run⟩
+  have bound := Frame.runFueled_settledGasLe _ cr
+    ((Frame.runFueled_run_sufficientFuel cr).trans (congrArg some hx))
+  rw [enter_run_gasMeasure he] at bound
+  have hm := settle_gasLe bound hv
+  have hl : v.gasLeft ≤ v.gasMeasure := by
+    change v.gasLeft ≤ v.gasLeft + v.stateGas.spilled + v.stateGas.committedSpill
+    omega
+  omega
+
 end Blanc.Lift
