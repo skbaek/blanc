@@ -631,4 +631,220 @@ theorem toNotify {s : Frame.State} {m1 : Memory} {Gq : Nat} {W2 : World} (R : Re
       Nat.sub_le_iff_le_add.mpr (Nat.sub_le_iff_le_add.mpr (by clear * - gas l15 u15; omega))
     exact kCall s19 (G15 - (31 + 2600 + 16) - 89) lo up present (h19.regas (by omega) (by omega))
 
+/-! ### The notification and the end -/
+
+/-- The bounded `notifyUnsubscribe(t)` child the `CALL` at `0x326a` opens: no value, the
+36 bytes at `0xa0` as call data, the subscriber's code, and `grant` gas (at most `150000`). -/
+def notifyChild (ctx : CallContext) (W2 : World) (s : Frame.State) (v : Vals) (m1 : Memory)
+    (grant access : Nat) : Frame :=
+  ⟨callMessage ctx grant 0 ctx.recipient v.subWord.toAddress v.subWord.toAddress true false
+      (Array.sliceD (tm8 m1 v).data (0xa0 : U256).toNat (0x24 : U256).toNat 0)
+      (W2.state.get v.subWord.toAddress).code false,
+    callCheckpoint s v.subWord.toAddress [0xa0, v.t, v.subWord, 0x20, 0xad0b27fb] (grant + access)
+      [((0xa0 : U256).toNat, (0x24 : U256).toNat), ((0xa0 : U256).toNat, (0 : U256).toNat)]⟩
+
+/-- **The subscriber returns at all.** Every frame running at the subscriber's address ends in a
+result (success, revert or exceptional halt, out of gas included) rather than a fault of the
+model (a precompile's cryptographic failure or a broken internal invariant). -/
+def SubscriberReturns (a : Address) : Prop :=
+  ∀ (f : Frame) (x : Except Fault Frame.Result), f.message.codeAddress = some a →
+    Frame.ChildResult f x → ∃ res, x = .ok res
+
+/-- The `CALL` at `0x326a` opens the notification with the requested `150000` gas, of which the
+child gets `grant ≤ 150000`; the caller pays `grant` and the access. -/
+theorem notify_step {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W2 s (callStack v) (tm8 m1 v) Gr 0) (size1 : m1.size = 192)
+    (hnd : getDelegatedCodeAddress (W2.state.get v.subWord.toAddress).code = none)
+    (depth : ctx.depthLeft ≠ 0) (gas : 2600 ≤ Gr) :
+    ∃ access grant, access ≤ 2600 ∧ grant ≤ 150000 ∧ grant + access ≤ Gr ∧
+      step ⟨0x326a, ctx, s⟩ = .ok (.spawn (notifyChild ctx W2 s v m1 grant access)
+        ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩ 0x326b) := by
+  have decoded : NextOp.At ctx.code 0x326a (.message .call) :=
+    dec_next hc (nextAt_trie (by decide +kernel))
+  let access := ctx.block.rules.gas.accessCost v.subWord.toAddress s.accessedAddresses
+  let grant := (MessageCall.gasCostAndChildGas 0 (0x249f0 : U256).toNat s.machine.gasLeft 0
+    access).2
+  have bounded : access ≤ 2600 := by
+    change ctx.block.rules.gas.accessCost v.subWord.toAddress s.accessedAddresses ≤ 2600
+    rw [show ctx.block.rules.gas = pragueGasSchedule from (forks_gas _ fork).1]
+    exact accessCost_le_cold _ _
+  have payable : access + 0 ≤ s.machine.gasLeft := by rw [h.gas]; omega
+  have quoted : MessageCall.gasCostAndChildGas 0 (0x249f0 : U256).toNat s.machine.gasLeft 0 access =
+      (grant + access, grant) :=
+    Prod.ext (MessageCall.gasCostAndChildGas_cost_of_zero_value _ _ _ _ _) rfl
+  have expansion : calculateMemoryGasCost (memorySizeAfterAccesses s.machine.memory.size
+      [((0xa0 : U256).toNat, (0x24 : U256).toNat), ((0xa0 : U256).toNat, (0 : U256).toNat)]) -
+      calculateMemoryGasCost s.machine.memory.size = 0 := by
+    rw [h.memory, tm8_size m1 v size1]
+    decide
+  have ordinary : getDelegatedCodeAddress (s.code v.subWord.toAddress) = none := by
+    change getDelegatedCodeAddress (s.world.state.get v.subWord.toAddress).code = none
+    rw [h.world]
+    exact hnd
+  have spawn := Forward.step_call (r := ⟨0x326a, ctx, s⟩) decoded (forks_gas _ fork).2
+    (forks_access _ fork).2 h.stack ordinary depth expansion payable quoted
+  dsimp only [Frame.State.code, Frame.State.account, Frame.State.state, Nat.add_zero] at spawn
+  rw [h.memory, h.world] at spawn
+  have capped := MessageCall.gasCostAndChildGas_child_at_most_requested_of_zero_value
+    (0x249f0 : U256).toNat s.machine.gasLeft 0 access Gas.callStipend
+  have fits := callCost_le (gas := (0x249f0 : U256).toNat) (cs := Gas.callStipend) payable
+  rw [quoted] at fits
+  refine ⟨access, grant, bounded, Nat.le_trans capped (by decide), ?_, spawn⟩
+  have left : s.machine.gasLeft = Gr := by rw [h.gas, Nat.sub_zero]
+  dsimp only at fits
+  omega
+
+/-- A successful notification resumes the position manager with the child's world and a `1`. -/
+theorem notify_success {s : Frame.State} {W2 : World} {m1 : Memory} {Gr grant access : Nat}
+    {res : Frame.Result} (fork : WalkRules ctx.block.fork) (size1 : m1.size = 192)
+    (h : Sh W2 s (callStack v) (tm8 m1 v) Gr 0) (hf : res.failed = false) :
+    ∃ resumed Wf, resumeCaller ctx.block.rules (notifyChild ctx W2 s v m1 grant access)
+      ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩ (.ok res) = .ok resumed ∧
+      Sh Wf resumed [0x1, 0xa0, v.t, v.subWord, 0x20, 0xad0b27fb] (tm8 m1 v)
+        (Gr - (grant + access) + res.gasLeft) 0 := by
+  let child := notifyChild ctx W2 s v m1 grant access
+  let pending : Pending := ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩
+  let saved := child.checkpoint
+  have noStateGas : ctx.block.rules.stateGas = none := (forks_gas _ fork).2
+  have fits : saved.machine.stack.length < 1024 := by
+    change ([0xa0, v.t, v.subWord, 0x20, 0xad0b27fb] : List U256).length < 1024
+    simp only [List.length_cons, List.length_nil]
+    omega
+  have savedMemory : saved.machine.memory = tm8 m1 v := by
+    change s.machine.memory.extends _ = _
+    rw [h.memory]
+    exact extends_of_inside (by rw [tm8_size m1 v size1]; decide)
+  have savedGas : saved.machine.gasLeft = Gr - (grant + access) := by
+    change s.machine.gasLeft - (grant + access) = _
+    rw [h.gas, Nat.sub_zero]
+  cases res with
+  | success output childGas meter after sub trail =>
+    have resumedOK := resume_success ctx.block.rules pending saved output childGas meter after sub
+      trail fits (by rw [noStateGas]; intro impossible; cases impossible)
+    refine ⟨resumedState ctx.block.rules pending saved
+      (.success output childGas meter after sub trail), after, ?_, ?_⟩
+    · show resumeCaller ctx.block.rules child pending
+        (.ok (.success output childGas meter after sub trail)) = _
+      simp only [resumeCaller, show resume ctx.block.rules pending child.checkpoint
+        (.success output childGas meter after sub trail) = _ from resumedOK]
+      rfl
+    · dsimp only [resumedState, returnedMachine, absorbMeters]
+      rw [noStateGas]
+      refine ⟨rfl, ?_, ?_, Nat.zero_le _, rfl⟩
+      · exact savedMemory
+      · change saved.machine.gasLeft + childGas = _
+        rw [savedGas, Nat.sub_zero]
+        rfl
+  | revert => exact absurd hf (by simp only [Frame.Result.failed]; decide)
+  | halt => exact absurd hf (by simp only [Frame.Result.failed]; decide)
+
+/-- A failed notification (revert or exceptional halt) resumes the position manager with the
+world it had at the call and a `0`. -/
+theorem notify_failure {s : Frame.State} {W2 : World} {m1 : Memory} {Gr grant access : Nat}
+    {res : Frame.Result} (fork : WalkRules ctx.block.fork) (size1 : m1.size = 192)
+    (h : Sh W2 s (callStack v) (tm8 m1 v) Gr 0) (hf : res.failed = true) :
+    ∃ resumed, resumeCaller ctx.block.rules (notifyChild ctx W2 s v m1 grant access)
+      ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩ (.ok res) = .ok resumed ∧
+      Sh W2 resumed [0x0, 0xa0, v.t, v.subWord, 0x20, 0xad0b27fb] (tm8 m1 v)
+        (Gr - (grant + access) + res.gasLeft) 0 := by
+  let child := notifyChild ctx W2 s v m1 grant access
+  let pending : Pending := ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩
+  let saved := child.checkpoint
+  have noStateGas : ctx.block.rules.stateGas = none := (forks_gas _ fork).2
+  have fits : saved.machine.stack.length < 1024 := by
+    change ([0xa0, v.t, v.subWord, 0x20, 0xad0b27fb] : List U256).length < 1024
+    simp only [List.length_cons, List.length_nil]
+    omega
+  have savedMemory : saved.machine.memory = tm8 m1 v := by
+    change s.machine.memory.extends _ = _
+    rw [h.memory]
+    exact extends_of_inside (by rw [tm8_size m1 v size1]; decide)
+  have savedGas : saved.machine.gasLeft = Gr - (grant + access) := by
+    change s.machine.gasLeft - (grant + access) = _
+    rw [h.gas, Nat.sub_zero]
+  have resumedOK := resume_failed ctx.block.rules pending saved res hf fits
+    (by rw [noStateGas]; intro impossible; cases impossible)
+  rw [noStateGas] at resumedOK
+  let restored : Frame.State :=
+    { machine := returnedMachine ctx.block.rules pending saved.machine res
+      world := saved.world
+      substate := saved.substate.keepTouch res.trail
+      trail := saved.trail.absorb res.trail }
+  have checked : resumeCaller ctx.block.rules child pending (.ok res) = .ok restored := by
+    simp only [resumeCaller, show resume ctx.block.rules pending child.checkpoint res = _ from resumedOK]
+    rfl
+  have machine := returnedMachine_failed_call ctx.block.rules pending saved.machine res rfl hf
+  rw [noStateGas] at machine
+  refine ⟨restored, checked, ?_, ?_, ?_, Nat.zero_le _, ?_⟩
+  · change (returnedMachine ctx.block.rules pending saved.machine res).stack = _
+    rw [machine]
+    rfl
+  · change (returnedMachine ctx.block.rules pending saved.machine res).memory = _
+    rw [machine]
+    exact savedMemory
+  · change (returnedMachine ctx.block.rules pending saved.machine res).gasLeft = _
+    rw [machine, savedGas, Nat.sub_zero]
+  · change s.world = W2
+    exact h.world
+
+theorem logPaid {m : Memory} :
+    memorySizeAfterAccess m.size (U256.toNat 0) (U256.toNat 0) = m.size := by
+  have z : U256.toNat (0 : U256) = 0 := by decide
+  simp only [memorySizeAfterAccess, z, ↓reduceIte]
+
+theorem jdStop : jumpdestOk code (0x20 : U256).toNat = true := by decide +kernel
+
+/-- The `Unsubscription(t, subscriber)` log, the jump to the shared stop and the `JUMPDEST`
+(pc `0x31f6` to `0x21`, 1509 gas). -/
+theorem logStop {s : Frame.State} {Wf : World} {m : Memory} {Gr : Nat}
+    (hc : ctx.code = code) (notStatic : ctx.isStatic = false)
+    (h : Sh Wf s (logStack v) m Gr 0) (gas : 1509 ≤ Gr) :
+    Reach ⟨0x31f6, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
+      Sh Wf r.state [0xad0b27fb] m Gr 1509 := by
+  refine Sh.log_paid (topics := [0xa0ebb1de82db929a9153472f37d3a66dbede4436258311ad0f52a35a2c91d150,
+      v.t, v.subWord]) (S := [0x20, 0xad0b27fb]) (count := 3) (cost := 1500) (pc := 0x31f6) h hc
+    (nextAt_trie (by decide +kernel)) notStatic rfl
+    logPaid (by decide) (by omega) 1500 rfl
+    fun s1 h1 => ?_
+  refine h1.jump hc (pc := 0x31f7) (jumpAt_trie (by decide +kernel)) jdStop (by omega) 0x20 1508
+    (by decide +kernel) rfl fun s2 h2 => ?_
+  refine h2.jumpdest hc (pc := 0x20) (jumpAt_trie (by decide +kernel)) (by omega) 1509 rfl
+    fun s3 h3 => ?_
+  exact Reach.here ⟨rfl, rfl, h3⟩
+
+/-- **From the notification to the stop.** Whatever the subscriber does, provided its frame
+returns at all, the position manager resumes, ignores the result, logs, and reaches the `STOP`
+at `0x21`. -/
+theorem notify_toStop {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
+    (R : Req ctx v) (notStatic : ctx.isStatic = false) (size1 : m1.size = 192)
+    (h : Sh W2 s (callStack v) (tm8 m1 v) Gr 0)
+    (hnd : getDelegatedCodeAddress (W2.state.get v.subWord.toAddress).code = none)
+    (depth : ctx.depthLeft ≠ 0) (returns : SubscriberReturns v.subWord.toAddress)
+    (gas : 155000 ≤ Gr) :
+    Reach ⟨0x326a, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
+      ∃ Wf m G' c', Sh Wf r.state [0xad0b27fb] m G' c' := by
+  have hc := R.code
+  have fork := R.fork
+  obtain ⟨access, grant, bounded, capped, fits, spawn⟩ :=
+    notify_step hc fork h size1 hnd depth (by omega)
+  obtain ⟨x, hx⟩ : ∃ x, Frame.ChildResult (notifyChild ctx W2 s v m1 grant access) x := by
+    cases he : enter (notifyChild ctx W2 s v m1 grant access) with
+    | done res => exact ⟨res, .done he⟩
+    | run cr => exact ⟨_, .ran he⟩
+  obtain ⟨res, hres⟩ := returns _ x rfl hx
+  cases hf : res.failed
+  · obtain ⟨resumed, Wf, returned, hr⟩ := notify_success (grant := grant) (access := access)
+      fork size1 h hf
+    refine reach_spawn spawn hx hres returned ?_
+    refine notifyOk_walk R size1 hr (by omega) fun s1 h1 => ?_
+    exact (logStop hc notStatic (h1.regas (G' := Gr - (grant + access) + res.gasLeft - 197)
+      (c' := 0) (by omega) (by omega)) (by omega)).mono fun r ⟨a, b, c⟩ => ⟨a, b, _, _, _, _, c⟩
+  · obtain ⟨resumed, returned, hr⟩ := notify_failure (grant := grant) (access := access)
+      fork size1 h hf
+    refine reach_spawn spawn hx hres returned ?_
+    refine notifyFail_walk R hr (by omega) fun s1 h1 => ?_
+    exact (logStop hc notStatic (h1.regas (G' := Gr - (grant + access) + res.gasLeft - 36)
+      (c' := 0) (by omega) (by omega)) (by omega)).mono fun r ⟨a, b, c⟩ => ⟨a, b, _, _, _, _, c⟩
+
 end Blanc.Lift.UniswapV4.PositionManager.GasUnsubscribe
