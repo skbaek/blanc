@@ -219,7 +219,8 @@ def storeVerdicts (F : Node) (ref : World) (t : U256) (a : Address) : List (Clau
               finOrQuiet))]
         | .operator => [(clause, (sel == selSetApprovalForAll && senderOf F == Lp.owner ref t) ||
             (sel == selPermitForAll && wordAddr (calldataWord cd 0) == Lp.owner ref t &&
-              wordAddr (calldataWord cd 0) != 0 &&
+              (wordAddr (calldataWord cd 0) != 0 ||
+                checkedBefore upTo (fun x => (x.state.get 0).code.size != 0)) &&
               (calldataWord cd 2 != 0 || bits val 0 8 == 0) && finOrQuiet))]
         | .subscriber =>
           let bySender := subscriptionSelectors.contains sel && checkedBefore upTo sender

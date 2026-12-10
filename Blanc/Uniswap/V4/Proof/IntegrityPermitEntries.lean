@@ -13,9 +13,9 @@ owner; and only static calls, to `ecrecover` or with the first data byte of `isV
 Hash separation identifies a watched word with one of the two entry stores.
 
 The signature check accepts an owner of zero only through an ERC-1271 call to address zero, so the
-walk gives a nonzero owner or code at address zero. I0's `approved` clause admits the second
-(`permit`); its `operator` clause does not, so `permitForAll` reads that address zero has no code in
-the frame's world (`ZeroCodeless`). -/
+walk gives a nonzero owner or code at address zero, and I0's `approved` (`permit`) and `operator`
+(`permitForAll`) clauses both admit the second. `permitForAll` reads address zero's code in the
+world the frame starts in, and makes only static calls, so that is a check before its store. -/
 
 namespace Blanc.V4.Proof
 
@@ -25,11 +25,6 @@ open Blanc.Lift.UniswapV4.PositionManager.PermitSites
 open Blanc.Lift.UniswapV4.PositionManager.PermitWalk
 open Blanc.Lift.UniswapV4.PositionManager.ApprovalWalk (NonceWrite loadedOwner)
 open Blanc.Lift.UniswapV4.PoolManager (calldataWord_shr_of_selector)
-
-/-- **Address zero has no code** in the world a frame starts in. The `permitForAll` walk reads it
-because `SignatureVerification.verify` calls the claimed signer when it has code, and an owner of
-zero would otherwise pass through a call to address zero. -/
-def ZeroCodeless (F : Frame.Run.Node) : Prop := ((nodeWorldN F).state.get 0).code.size = 0
 
 private def permitSelector : PermitEntry → Nat
   | .permit => selPermit
@@ -125,8 +120,7 @@ private theorem permitStores {F : Frame.Run.Node} {ref : World} {t : U256} {a : 
     (frame : PosmFrame F) (apart : PosmPreApart (ownHashes F ++ watchedPre ref t a))
     (evidence : ∀ w ∈ Frame.Run.spine F.run, IsSStoreNode w → PermitEvidence F w)
     (static : ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s →
-      s.child.message.context.isStatic = true)
-    (zero : entrySelector F = selPermitForAll → ZeroCodeless F) : PosmFrameStores F ref t a := by
+      s.child.message.context.isStatic = true) : PosmFrameStores F ref t a := by
   have plain (w : Frame.Run.Node) (b : Nat) (small : b < Posm.plainSlots)
       (mem : Posm.tokenPre t b ∈ watchedPre ref t a) (store : StoreTo F w (tokenSlot t b)) :
       entrySelector F = selPermit ∧ b.toU256 = 4 ∧ argWord F 1 = t ∧ ApproveWrite F w := by
@@ -199,8 +193,11 @@ private theorem permitStores {F : Frame.Run.Node} {ref : World} {t : U256} {a : 
           congrArg U256.toNat canonical.symm, wordAddr_toNat]
       have owner : (argWord F 0).toAddress = h := by
         simpa only [toAddress_toU256] using congrArg U256.toAddress same
-      have nonzero := nonzero.resolve_right fun codeful => codeful (zero entry)
-      refine Or.inr ⟨entry, named.trans owner, named ▸ nonzero, ?_, Or.inr quiet⟩
+      have checked : wordAddr (calldataWord F.start.context.calldata 0) ≠ 0 ∨
+          CheckedBefore F w (fun x => (x.state.get 0).code.size ≠ 0) :=
+        nonzero.imp (fun h => named ▸ h) fun codeful =>
+          ⟨F, ⟨spine_self_mem F, store.1⟩, fun x hx _ _ s spawned => static x hx s spawned, codeful⟩
+      refine Or.inr ⟨entry, named.trans owner, checked, ?_, Or.inr quiet⟩
       by_cases cleared : calldataWord F.start.context.calldata 2 = 0
       · refine Or.inr ?_
         have zeroWord : argWord F 2 = 0 := by
@@ -231,10 +228,9 @@ private theorem permitStores {F : Frame.Run.Node} {ref : World} {t : U256} {a : 
     exact ((by decide : (10 : U256) ≠ 4) h.2.1).elim
 
 /-- **Row B2b** at one frame, whatever its exit: all integrity clauses in I0 for `permit` and
-`permitForAll`, for a `permitForAll` frame whose world has no code at address zero
-(`ZeroCodeless`). -/
-theorem permit_entries_frame_rules_at {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2b)
-    (zero : PosmFrame F → entrySelector F = selPermitForAll → ZeroCodeless F) : PosmFrameRulesAt F := by
+`permitForAll`. -/
+theorem permit_entries_frame_rules_at {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2b) :
+    PosmFrameRulesAt F := by
   intro frame _static _sized
   obtain ⟨entry, eq⟩ : ∃ entry : PermitEntry, entrySelector F = permitSelector entry := by
     simp only [rowB2b, List.mem_cons, List.not_mem_nil, or_false] at member
@@ -248,20 +244,16 @@ theorem permit_entries_frame_rules_at {F : Frame.Run.Node} (member : entrySelect
     (fun c s hc spawn toManager => callSafe ((walk c hc).2 s spawn) toManager)
   exact ⟨shape, fun _ _ _ apart => permitStores frame apart
     (fun w hw store => evidenceOf eq ((walk w hw).1 store))
-    (fun x hx s spawn => ((walk x hx).2 s spawn).1) (zero frame)⟩
+    (fun x hx s spawn => ((walk x hx).2 s spawn).1)⟩
 
 /-- **Row B2b for `permit`**: all integrity clauses in I0, for every frame of the entry, whatever
 its exit. -/
 theorem permit_frame_rules : PosmFrameRulesOn (· = selPermit) := fun _ entry =>
   permit_entries_frame_rules_at (by rw [entry]; exact List.mem_cons_self ..)
-    fun _ forAll => ((by decide +kernel : selPermit ≠ selPermitForAll) (entry.symm.trans forAll)).elim
 
 /-- **Row B2b**: all integrity clauses in I0 for `permit` and `permitForAll`, for every frame
-whatever its exit, given that no `permitForAll` frame starts in a world with code at address
-zero. -/
-theorem permit_entries_frame_rules
-    (zero : ∀ F : Frame.Run.Node, entrySelector F = selPermitForAll → PosmFrame F → ZeroCodeless F) :
-    PosmFrameRulesOn (· ∈ rowB2b) :=
-  fun F member => permit_entries_frame_rules_at member fun frame forAll => zero F forAll frame
+whatever its exit. -/
+theorem permit_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2b) :=
+  fun _ member => permit_entries_frame_rules_at member
 
 end Blanc.V4.Proof
