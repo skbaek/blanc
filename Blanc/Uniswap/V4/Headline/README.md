@@ -124,12 +124,12 @@ once, when the branch lands.
 ## Proof files that do not elaborate
 
 None. On 2026-12-10 one build on WSL, against Jaune `127729c`, covered every Lean module of the
-library, `Blanc.lean` and the 721 files under `Blanc/`, and every one built:
+library, `Blanc.lean` and the 723 files under `Blanc/`, and every one built:
 
 - the root `Blanc`, whose imports reach 653 modules, the earlier proofs over the point list among
   them;
-- the 42 modules under `Headline/` (13), `Exec/` (7) and `Proof/` (22) that the root does not reach;
-- 19 modules outside those three directories that the root does not reach and that the 42 import;
+- the 43 modules under `Headline/` (13), `Exec/` (7) and `Proof/` (23) that the root does not reach;
+- 19 modules outside those three directories that the root does not reach and that the 43 import;
 - 8 modules that nothing above imports: `BeforeSwapAllocatorWrite`, `BeforeSwapEncoderCall`,
   `BeforeSwapEncoderReturn`, `BytesEncoderReturn`, `HookCallOrigin`, `PacketAllocatorWalk` and
   `PacketFinalizerWalk` under `Blanc/Lift/UniswapV4/PoolManager/`, and
@@ -150,7 +150,9 @@ definitions this revision changed were ported:
 - `Proof/SolvencyByRulesCallProof.lean` reads the restructured rules (`IsManagerCall` as
   `SentByManagerCode` and `IsOfKind`, `RulesOver` over `movesOver`).
 
-No other module needed a change for the new pin.
+No other module needed a change for the new pin. Ten lemmas that the proofs had copied word for
+word are now kept once: in `Proof/SolvencyShared.lean`, `Blanc/Chain/EtherEnterFacts.lean`,
+`Blanc/Chain/EtherHistoryFrames.lean` and `Proof/FeeAccrualCallBooks.lean`.
 
 Those repairs read a frame that enters no code through the lemma `runTop_done_of_no_execution`. It
 is in `Blanc/Chain/TopLevelFacts.lean`, a module no statement imports, beside
@@ -167,10 +169,10 @@ under the present pin. It does not run `v4_fees_accrue_undisturbed`.
 asserts that its surface is clean. `SolvencyChecks.lean` and `SurfaceChecks.lean` pin, for every
 statement, which of Jaune's names for the record of a run it reaches.
 
-Not registered in `Blanc.lean`: the root names 545 of the 721 modules. Of the 176 it does not name,
-it reaches 107 through the ones it names (`Blanc/Uniswap/V4/LiquidityCall.lean` and
-`Blanc/Chain/TopLevelFacts.lean` among them) and does not reach 69: the 42, 19 and 8 counted above,
-with every module under `Headline/` and the proofs of the table among the 42. The root is generated
+Not registered in `Blanc.lean`: the root names 545 of the 723 modules. Of the 178 it does not name,
+it reaches 108 through the ones it names (`Blanc/Uniswap/V4/LiquidityCall.lean` and
+`Blanc/Chain/TopLevelFacts.lean` among them) and does not reach 70: the 43, 19 and 8 counted above,
+with every module under `Headline/` and the proofs of the table among the 43. The root is generated
 (`scripts/generate-root.py`) and is brought up once, when the branch lands.
 
 Still in the vocabulary files, and no longer current: the earlier statements over the point list
