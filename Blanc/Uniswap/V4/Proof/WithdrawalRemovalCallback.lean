@@ -82,7 +82,7 @@ theorem Lp.etherToken_finishRemoval {root : CallMade} {site : Frame.Running} {W 
   have budget : 841 + 650 + takePairBodyGas g0 g1 ≤ G := by dsimp only [G]; omega
   obtain ⟨q, prefixPath, calls, pc, same, size, free, ready⟩ :=
     callback_unnotifiedToTakePairKeeps req paid length flag upperRead lowerRead packedRead upperOK lowerOK
-      spawn entered run settled (show 841 ≤ G by omega)
+      (PositionManager.GasCallback.lanesMeet_zero _) spawn entered run settled (show 841 ≤ G by omega)
   have reached : ReachKeeps site (CallView.CallsAre · [ChildCall ctx child]) fun q =>
       q.pc = 0x379e ∧ q.context = ctx ∧ Sh after q.state ((callRest v).drop 11) m G 841 :=
     ⟨q, prefixPath, calls, pc, same, ready⟩

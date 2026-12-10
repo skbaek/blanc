@@ -86,25 +86,32 @@ def Lp.callbackWords (t : U256) (x : Nat) (c0 c1 r : Address) : List U256 :=
     0x0111000000000000000000000000000000000000000000000000000000000000, 0x2, 0x40, 0x120, 0xc0,
     t, x.toU256, 0x0, 0x0, 0xa0, 0x0, 0x60, c0.toU256, c1.toU256, r.toU256]
 
-/-- The call data is the selector followed by its twenty words. -/
-theorem Lp.callbackCalldata_eq (t : U256) (x : Nat) (c0 c1 r : Address) :
-    Lp.callbackCalldata t x c0 c1 r =
-      [0x91, 0xdd, 0x73, 0x46] ++ wordsBytes (Lp.callbackWords t x c0 c1 r) := by
+/-- The twenty words of `Lp.callbackCalldataWith` after its selector: those of
+`Lp.callbackWords`, with the decrease's minima `min0`, `min1` in place of its two zeros. -/
+def Lp.callbackWordsWith (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) : List U256 :=
+  [0x20, 0x240, 0x40, 0x80, 0x2,
+    0x0111000000000000000000000000000000000000000000000000000000000000, 0x2, 0x40, 0x120, 0xc0,
+    t, x.toU256, min0.toU256, min1.toU256, 0xa0, 0x0, 0x60, c0.toU256, c1.toU256, r.toU256]
+
+/-- The call data with minima is the selector followed by its twenty words. -/
+theorem Lp.callbackCalldataWith_eq (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) :
+    Lp.callbackCalldataWith t x min0 min1 c0 c1 r =
+      [0x91, 0xdd, 0x73, 0x46] ++ wordsBytes (Lp.callbackWordsWith t x min0 min1 c0 c1 r) := by
   have hw : ∀ n, (wordOf n).length = 32 := fun n => U256.length_toBytes _
   have ha : ∀ a, (addrWord a).length = 32 := fun a => U256.length_toBytes _
-  have hd : (Lp.decreaseParams t x).length = 192 := by
-    unfold Lp.decreaseParams
+  have hd : (Lp.decreaseParamsWith t x min0 min1).length = 192 := by
+    unfold Lp.decreaseParamsWith
     simp only [List.length_append, hw]
   have hp : (Lp.takePairParams c0 c1 r).length = 96 := by
     unfold Lp.takePairParams
     simp only [List.length_append, ha]
-  unfold Lp.callbackCalldata Lp.unlockData Lp.abiBytes
+  unfold Lp.callbackCalldataWith Lp.unlockDataWith Lp.abiBytes
   simp only [hd, hp, hw, Lp.actions, List.length_append, List.length_cons, List.length_nil,
     List.length_replicate, Nat.reduceAdd, Nat.reduceMod, Nat.reduceSub, List.replicate_zero,
     List.append_nil]
   rw [show List.drop 28 (wordOf selUnlockCallback) = [0x91, 0xdd, 0x73, 0x46] from by
       decide +kernel]
-  unfold Lp.decreaseParams Lp.takePairParams Lp.callbackWords
+  unfold Lp.decreaseParamsWith Lp.takePairParams Lp.callbackWordsWith
   simp only [wordsBytes]
   rw [show U256.toBytes 0x0111000000000000000000000000000000000000000000000000000000000000 =
       [1, 17] ++ List.replicate 30 0 from by decide +kernel,
@@ -112,12 +119,25 @@ theorem Lp.callbackCalldata_eq (t : U256) (x : Nat) (c0 c1 r : Address) :
   simp only [List.append_assoc, List.append_nil]
   rfl
 
+/-- The call data is the selector followed by its twenty words. -/
+theorem Lp.callbackCalldata_eq (t : U256) (x : Nat) (c0 c1 r : Address) :
+    Lp.callbackCalldata t x c0 c1 r =
+      [0x91, 0xdd, 0x73, 0x46] ++ wordsBytes (Lp.callbackWords t x c0 c1 r) :=
+  Lp.callbackCalldataWith_eq t x 0 0 c0 c1 r
+
+/-- A word of the call data with minima after the selector. -/
+theorem Lp.callback_wordWith (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) (o : U256) (k : Nat)
+    (w : U256) (ho : o.toNat = 4 + 32 * k)
+    (hk : (Lp.callbackWordsWith t x min0 min1 c0 c1 r)[k]? = some w) :
+    Bytes.toU256 ((Lp.callbackCalldataWith t x min0 min1 c0 c1 r).sliceD o.toNat 32 0) = w := by
+  rw [Lp.callbackCalldataWith_eq, ho]
+  exact wordsBytes_word [0x91, 0xdd, 0x73, 0x46] _ k w hk
+
 /-- A word of the call data after the selector. -/
 theorem Lp.callback_word (t : U256) (x : Nat) (c0 c1 r : Address) (o : U256) (k : Nat) (w : U256)
     (ho : o.toNat = 4 + 32 * k) (hk : (Lp.callbackWords t x c0 c1 r)[k]? = some w) :
-    Bytes.toU256 ((Lp.callbackCalldata t x c0 c1 r).sliceD o.toNat 32 0) = w := by
-  rw [Lp.callbackCalldata_eq, ho]
-  exact wordsBytes_word [0x91, 0xdd, 0x73, 0x46] _ k w hk
+    Bytes.toU256 ((Lp.callbackCalldata t x c0 c1 r).sliceD o.toNat 32 0) = w :=
+  Lp.callback_wordWith t x 0 0 c0 c1 r o k w ho hk
 
 
 /-! ### The position manager's storage words, and the lock -/
@@ -258,6 +278,11 @@ def Lp.vals (W : World) (a : Address) (t : U256) (x : Nat) : Vals :=
     k1 := Posm.word W (pk + 0x1)
     k2 := Posm.word W (pk + 0x2) }
 
+/-- **The words of a withdrawal's callback with minima**: `Lp.vals`, with the decrease's least
+principals `min0`, `min1` as the walk carries them to the slippage check. -/
+def Lp.valsWith (W : World) (a : Address) (t : U256) (x min0 min1 : Nat) : Vals :=
+  { Lp.vals W a t x with m0 := min0.toU256, m1 := min1.toU256 }
+
 /-- **The call data of `modifyLiquidity` for a withdrawal**, from the position manager's storage
 in `W`, the token `t` and the amount `x` (`GasCallback.modifyCalldata`): the selector; the pool
 key filed under the token's record (`currency0`, `currency1`, `fee`, `tickSpacing`, `hooks`, as
@@ -278,24 +303,27 @@ theorem wordsBytes_length : ∀ ws : List U256, (wordsBytes ws).length = 32 * ws
     rw [List.length_append, U256.length_toBytes, wordsBytes_length ws, List.length_cons]
     omega
 
-theorem Lp.callbackCalldata_length (t : U256) (x : Nat) (c0 c1 r : Address) :
-    (Lp.callbackCalldata t x c0 c1 r).length = 644 := by
-  rw [Lp.callbackCalldata_eq, List.length_append, wordsBytes_length,
-    show (Lp.callbackWords t x c0 c1 r).length = 20 from rfl]
+theorem Lp.callbackCalldataWith_length (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) :
+    (Lp.callbackCalldataWith t x min0 min1 c0 c1 r).length = 644 := by
+  rw [Lp.callbackCalldataWith_eq, List.length_append, wordsBytes_length,
+    show (Lp.callbackWordsWith t x min0 min1 c0 c1 r).length = 20 from rfl]
   rfl
 
-/-- **The `unlockCallback` call data is what the walk reads** (`GasCallback.Req`): a frame of the
-position manager's code under a covered fork, called by the manager with no value, whose call
-data is `unlockCallback(bytes)` on the request's two actions. -/
-theorem Lp.callback_req {ctx : CallContext} (W : World) (a : Address) (t : U256) (x : Nat)
-    (c0 c1 r : Address) (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.callbackCalldata t x c0 c1 r) (hvalue : ctx.value = 0)
-    (hcaller : ctx.caller = manager) : Req ctx (Lp.vals W a t x) := by
+theorem Lp.callbackCalldata_length (t : U256) (x : Nat) (c0 c1 r : Address) :
+    (Lp.callbackCalldata t x c0 c1 r).length = 644 :=
+  Lp.callbackCalldataWith_length t x 0 0 c0 c1 r
+
+/-- **The `unlockCallback` call data with minima is what the walk reads** (`GasCallback.Req`), the
+walk carrying the minima (`Lp.valsWith`): as `Lp.callback_req`. -/
+theorem Lp.callback_reqWith {ctx : CallContext} (W : World) (a : Address) (t : U256)
+    (x min0 min1 : Nat) (c0 c1 r : Address) (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.callbackCalldataWith t x min0 min1 c0 c1 r) (hvalue : ctx.value = 0)
+    (hcaller : ctx.caller = manager) : Req ctx (Lp.valsWith W a t x min0 min1) := by
   have hw : ∀ (o : U256) (k : Nat) (w : U256), o.toNat = 4 + 32 * k →
-      (Lp.callbackWords t x c0 c1 r)[k]? = some w →
+      (Lp.callbackWordsWith t x min0 min1 c0 c1 r)[k]? = some w →
         Bytes.toU256 (ctx.calldata.sliceD o.toNat 32 0) = w := fun o k w ho hk => by
     rw [hcd]
-    exact Lp.callback_word t x c0 c1 r o k w ho hk
+    exact Lp.callback_wordWith t x min0 min1 c0 c1 r o k w ho hk
   refine ⟨hcode, managerForks_walkRules hfork, ?_, hvalue, ?_, ?_, hw 0x4 0 _ (by decide +kernel) rfl,
     hw 0x24 1 _ (by decide +kernel) rfl, hw 0x44 2 _ (by decide +kernel) rfl,
     hw 0x64 3 _ (by decide +kernel) rfl, hw 0x84 4 _ (by decide +kernel) rfl,
@@ -305,16 +333,25 @@ theorem Lp.callback_req {ctx : CallContext} (W : World) (a : Address) (t : U256)
     hw 0x164 11 _ (by decide +kernel) rfl, hw 0x184 12 _ (by decide +kernel) rfl,
     hw 0x1a4 13 _ (by decide +kernel) rfl, hw 0x1c4 14 _ (by decide +kernel) rfl,
     hw 0x1e4 15 _ (by decide +kernel) rfl, hw 0x204 16 _ (by decide +kernel) rfl⟩
-  · rw [hcd, Lp.callbackCalldata_length]
+  · rw [hcd, Lp.callbackCalldataWith_length]
     rfl
   · rw [hcaller]
     decide +kernel
-  · rw [hcd, Lp.callbackCalldata_eq]
-    unfold Lp.callbackWords
+  · rw [hcd, Lp.callbackCalldataWith_eq]
+    unfold Lp.callbackWordsWith
     rw [wordsBytes, ← List.append_assoc,
       sliceD_append_left (A := [0x91, 0xdd, 0x73, 0x46] ++ U256.toBytes 0x20)
         (m := U256.toNat 0x0) (n := 32) (by decide +kernel) 0]
     decide +kernel
+
+/-- **The `unlockCallback` call data is what the walk reads** (`GasCallback.Req`): a frame of the
+position manager's code under a covered fork, called by the manager with no value, whose call
+data is `unlockCallback(bytes)` on the request's two actions. -/
+theorem Lp.callback_req {ctx : CallContext} (W : World) (a : Address) (t : U256) (x : Nat)
+    (c0 c1 r : Address) (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.callbackCalldata t x c0 c1 r) (hvalue : ctx.value = 0)
+    (hcaller : ctx.caller = manager) : Req ctx (Lp.vals W a t x) :=
+  Lp.callback_reqWith W a t x 0 0 c0 c1 r hcode hfork hcd hvalue hcaller
 
 /-- **The callback's world is what the walk reads** (`GasCallback.Reads`): in
 `Lp.callbackWorld W a` the position manager's lock holds the sender `a`, and its storage is

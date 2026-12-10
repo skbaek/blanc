@@ -57,7 +57,7 @@ theorem head_walk {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx 
       0xffffffffffffffffffffffffffffffffffffffff), (U256.and (U256.and v.ow
       0xffffffffffffffffffffffffffffffffffffffff) 0xffffffffffffffffffffffffffffffffffffffff), v.t,
       v.lockW, (U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), 0x4a42, v.lockW, v.x,
-      v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
+      v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (hm3 v) G' 4538 → Reach ⟨0x32d6, ctx, s'⟩ P) :
     Reach ⟨0x150, ctx, s⟩ P := by
   refine hd0 R h (by omega) fun s1 h1 => ?_
@@ -88,11 +88,11 @@ theorem holder_walk {s : Frame.State} {G : Nat} (R : Req ctx v) (B : IsHolder v)
     (h : Sh W s [(U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), (U256.and (U256.and
       v.ow 0xffffffffffffffffffffffffffffffffffffffff) 0xffffffffffffffffffffffffffffffffffffffff),
       v.t, v.lockW, (U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), 0x4a42, v.lockW,
-      v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4,
+      v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4,
       0x91dd7346]
       (hm3 v) G 4538)
     (hg : 4604 ≤ G)
-    (k : ∀ s', Sh W s' [0x0, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1,
+    (k : ∀ s', Sh W s' [0x0, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1,
       0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (hm3 v) G 4604 → Reach ⟨0x4a44, ctx, s'⟩ P) :
     Reach ⟨0x32d6, ctx, s⟩ P := by
@@ -106,11 +106,11 @@ theorem approved_walk {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W 
     (h : Sh W s [(U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), (U256.and (U256.and
       v.ow 0xffffffffffffffffffffffffffffffffffffffff) 0xffffffffffffffffffffffffffffffffffffffff),
       v.t, v.lockW, (U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), 0x4a42, v.lockW,
-      v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4,
+      v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4,
       0x91dd7346]
       (hm3 v) G 4538)
     (hg : 6814 ≤ G)
-    (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Sh W s' [0x0, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5,
+    (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Sh W s' [0x0, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5,
       0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (am5 v) G' 6814 → Reach ⟨0x4a44, ctx, s'⟩ P) :
     Reach ⟨0x32d6, ctx, s⟩ P := by
@@ -125,11 +125,11 @@ theorem operator_walk {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W 
     (h : Sh W s [(U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), (U256.and (U256.and
       v.ow 0xffffffffffffffffffffffffffffffffffffffff) 0xffffffffffffffffffffffffffffffffffffffff),
       v.t, v.lockW, (U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), 0x4a42, v.lockW,
-      v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4,
+      v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4,
       0x91dd7346]
       (hm3 v) G 4538)
     (hg : 11356 ≤ G)
-    (k : ∀ s' G', G ≤ G' → G' ≤ G + 6000 → Sh W s' [0x0, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5,
+    (k : ∀ s' G', G ≤ G' → G' ≤ G + 6000 → Sh W s' [0x0, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5,
       0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (om11 v) G' 11356 → Reach ⟨0x4a44, ctx, s'⟩ P) :
     Reach ⟨0x32d6, ctx, s⟩ P := by
@@ -145,12 +145,12 @@ theorem operator_walk {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W 
   sign change, and the call data built at `0x240`. The count starts at the approval check's end. -/
 theorem tail_walk {s : Frame.State} {G : Nat} {m0 : Memory} (R : Req ctx v) (Rd : Reads W ctx v) (F
   : Facts v) (h0 : m0.size = 96) (hfp : m0.wordAt (U256.toNat 0x40) = 0x80)
-    (h : Sh W s [0x0, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
+    (h : Sh W s [0x0, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
       0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       m0 G 0)
     (hg : 10015 ≤ G)
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 8000 → Sh W s' [(G' - 10015).toU256, managerWord, 0x0, 0x240,
-      0x164, 0x240, 0x40, (0x0 - v.x), v.t, 0x4a73, 0x240, v.info, 0x435d, 0x0, 0x0, 0x2b5, 0x2b5,
+      0x164, 0x240, 0x40, (0x0 - v.x), v.t, 0x4a73, 0x240, v.info, 0x435d, v.m0, v.m1, 0x2b5, 0x2b5,
       0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (tm34 m0 v) G' 10015 → Reach ⟨0x5791, ctx, s'⟩ P) :
     Reach ⟨0x4a44, ctx, s⟩ P := by
@@ -184,7 +184,7 @@ theorem to_owner_test {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W 
       0xffffffffffffffffffffffffffffffffffffffff), (U256.and (U256.and v.ow
       0xffffffffffffffffffffffffffffffffffffffff) 0xffffffffffffffffffffffffffffffffffffffff), v.t,
       v.lockW, (U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), 0x4a42, v.lockW, v.x,
-      v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
+      v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (hm3 v) G' 4538 → Reach ⟨0x32d6, ctx, s'⟩ P) :
     Reach ⟨0, ctx, s⟩ P := by
   refine pre0 R h (by omega) fun s1 h1 => ?_
@@ -306,7 +306,7 @@ theorem callMem_calldata (m0 : Memory) (v : Vals) :
 
 /-- The stack under the `CALL`'s seven operands. -/
 def callRest (v : Vals) : List U256 :=
-  [(0x0 - v.x), v.t, 0x4a73, 0x240, v.info, 0x435d, 0x0, 0x0, 0x2b5, 0x2b5, 0x379e, 0x0, 0x1,
+  [(0x0 - v.x), v.t, 0x4a73, 0x240, v.info, 0x435d, v.m0, v.m1, 0x2b5, 0x2b5, 0x379e, 0x0, 0x1,
     0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
 
 /-- **The child the `CALL` at pc `0x5791` opens**, with `L` gas left at the `CALL` and an account
@@ -353,7 +353,7 @@ theorem from_check_paid {s : Frame.State} {G c : Nat} {m0 : Memory} (R : Req ctx
     (hfp : m0.wordAt (U256.toNat 0x40) = 0x80)
     (hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
     (hdepth : ctx.depthLeft ≠ 0) (hG : G - c < 2 ^ 256)
-    (h : Sh W s [0x0, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
+    (h : Sh W s [0x0, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
       0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       m0 G c)
     (hg : c + 12615 ≤ G) :
@@ -374,7 +374,7 @@ theorem from_check {s : Frame.State} {G c : Nat} {m0 : Memory} (R : Req ctx v)
     (hfp : m0.wordAt (U256.toNat 0x40) = 0x80)
     (hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
     (hdepth : ctx.depthLeft ≠ 0) (hG : G - c < 2 ^ 256)
-    (h : Sh W s [0x0, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
+    (h : Sh W s [0x0, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
       0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       m0 G c)
     (hg : c + 12615 ≤ G) :

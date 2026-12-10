@@ -910,7 +910,7 @@ theorem Lp.withdrawalUntil_zero_finishesCountedKeeps {ctx : CallContext} {s : Fr
     PositionManager.GasCallback.callback_zeroModify_finishCountZeroWithQueries .leaf (r := site)
       (v := Lp.vals W ctx.caller t 0) (before := Lp.callbackWorld W ctx.caller)
       (L := site.state.machine.gasLeft) (acc := access)
-      (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1) request paid siteStatic siteDepth
+      (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1) request (PositionManager.GasCallback.lanesMeet_zero _) paid siteStatic siteDepth
       installed (by rfl) flag spawned facts disabled enough live fits0 fits1
       (fun _ => zeroCallback_signedGuard old0 high) (fun _ => zeroCallback_signedGuard old1 low)
       modWord0 modWord1 keys keyCount0 keyCount1 empty0 empty1 countEmpty
@@ -2568,7 +2568,8 @@ theorem Lp.withdrawalUntil_negative_finishesCountedKeeps {ctx : CallContext} {s 
       (delta := delta) (fees := fees)
       (modifyRunning := running) (modifyOut := modOut) (meter := meter) (sub := sub) (trail := trail)
       request paid siteStatic siteDepth flag spawned entered modRun settled
-      upperFits lowerFits rfl upperOK lowerOK resumedGas resumedWidth
+      upperFits lowerFits rfl upperOK lowerOK (PositionManager.GasCallback.lanesMeet_zero _)
+      resumedGas resumedWidth
       keys keyCount0 keyCount1 obs0 obs1 obsCount stage0 skip0 transfer0 transfer1
   obtain ⟨walk⟩ := callbackWalk
   refine ⟨out, RunKeeps.prefix walk (tail.mono ?_), by simpa only [managerWord_toAddress] using countZero⟩
@@ -2784,7 +2785,7 @@ theorem Lp.withdrawal_negative_notified_finishesCounted {ctx : CallContext} {s :
       (d0 := d0) (d1 := d1) (ds := ds) (delta := delta) (fees := fees)
       (modifyRunning := running) (modifyOut := modOut) (meter := meter) (sub := sub) (trail := trail)
       request paid siteStatic siteDepth flag present ordinary
-      upperFits lowerFits upperOK lowerOK spawned entered modRun settled
+      upperFits lowerFits upperOK lowerOK (PositionManager.GasCallback.lanesMeet_zero _) spawned entered modRun settled
       resumedGas resumedWidth keys keyCount0 keyCount1 obs0 obs1 obsCount subscriberSuccess
   obtain ⟨walk⟩ := callbackWalk
   exact ⟨out, ⟨Frame.Run.append walk tail⟩, by simpa only [managerWord_toAddress] using countZero⟩
@@ -3070,7 +3071,7 @@ theorem Lp.withdrawal_zero_notified_finishesCounted {ctx : CallContext} {s : Fra
       (d0 := d0) (d1 := d1) (ds := ds) (delta := delta) (fees := fees)
       (modifyRunning := running) (modifyOut := modOut) (meter := meter) (sub := sub) (trail := trail)
       request paid siteStatic siteDepth flag present ordinary
-      upperFits lowerFits upperOK lowerOK spawned entered modRun settled
+      upperFits lowerFits upperOK lowerOK (PositionManager.GasCallback.lanesMeet_zero _) spawned entered modRun settled
       resumedGas resumedWidth keys keyCount0 keyCount1 obs0' obs1' obsCount subscriberSuccess
   obtain ⟨walk⟩ := callbackWalk
   exact ⟨out, ⟨Frame.Run.append walk tail⟩, by simpa only [managerWord_toAddress] using countZero⟩

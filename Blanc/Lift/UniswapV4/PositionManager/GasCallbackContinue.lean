@@ -84,13 +84,16 @@ private theorem packedNonnegativeCast {ctx : CallContext} {s : Frame.State} {W :
     (by omega) ret.toNat spent rfl (by omega) k
 
 private theorem packedCheckUpper {ctx : CallContext} {s : Frame.State} {W : World}
-    {packed : U256} {S : List U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
+    {packed m0 m1 : U256} {S : List U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
     (hc : ctx.code = code) (push0 : ctx.block.rules.opcodes.push0 = true)
     (shifts : ctx.block.rules.opcodes.shifts = true)
-    (h : Sh W s (packed :: 0 :: 0 :: 0x2b5 :: 0x2b5 :: 0x379e :: S) m G c)
+    (h : Sh W s (packed :: m0 :: m1 :: 0x2b5 :: 0x2b5 :: 0x379e :: S) m G c)
     (upperOK : U256.sltCheck (U256.signextend 0xf (U256.arithmeticShiftRight packed 128)) 0 = 0)
+    (min0OK : U256.ltCheck (U256.and (U256.and laneMask (U256.arithmeticShiftRight packed 128))
+      laneMask) (U256.and m0 laneMask) = 0)
     (gas : c + 142 ≤ G) (room : S.length + 14 < 1024)
-    (k : ∀ s', Sh W s' (0 :: packed :: 0 :: 0x2b5 :: U256.arithmeticShiftRight packed 128 ::
+    (k : ∀ s', Sh W s' (U256.and m0 laneMask :: packed :: m1 :: 0x2b5 ::
+      U256.arithmeticShiftRight packed 128 ::
       0x2b5 :: 0x379e :: S) m G (c + 142) → Reach ⟨0x511d, ctx, s'⟩ P) :
     Reach ⟨0x435d, ctx, s⟩ P := by
   let upper := U256.arithmeticShiftRight packed 128
@@ -103,13 +106,13 @@ private theorem packedCheckUpper {ctx : CallContext} {s : Frame.State} {W : Worl
     (by omega) 0x50ed (c + 12) rfl (by omega) fun _ h12 => ?_
   refine h12.jumpdest hc (pc := 0x50ed) (jumpAt_trie (by decide +kernel))
     (by omega) (c + 13) (by omega) fun _ h13 => ?_
-  refine h13.swap hc (pc := 0x50ee) 2 (S' := 0x2b5 :: 0 :: 0 :: packed :: 0x2b5 :: 0x379e :: S) rfl
+  refine h13.swap hc (pc := 0x50ee) 2 (S' := 0x2b5 :: m0 :: m1 :: packed :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 16) (by omega) fun _ h16 => ?_
-  refine h16.swap hc (pc := 0x50ef) 1 (S' := 0 :: 0 :: 0x2b5 :: packed :: 0x2b5 :: 0x379e :: S) rfl
+  refine h16.swap hc (pc := 0x50ef) 1 (S' := m1 :: m0 :: 0x2b5 :: packed :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 19) (by omega) fun _ h19 => ?_
-  refine h19.swap hc (pc := 0x50f0) 0 (S' := 0 :: 0 :: 0x2b5 :: packed :: 0x2b5 :: 0x379e :: S) rfl
+  refine h19.swap hc (pc := 0x50f0) 0 (S' := m0 :: m1 :: 0x2b5 :: packed :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 22) (by omega) fun _ h22 => ?_
-  refine h22.swap hc (pc := 0x50f1) 2 (S' := packed :: 0 :: 0x2b5 :: 0 :: 0x2b5 :: 0x379e :: S) rfl
+  refine h22.swap hc (pc := 0x50f1) 2 (S' := packed :: m1 :: 0x2b5 :: m0 :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 25) (by omega) fun _ h25 => ?_
   refine h25.push hc (pc := 0x50f2) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] (by decide) (nextAt_trie (by decide +kernel))
     (by decide) (by omega) (by simp only [List.length_cons]; omega)
@@ -122,7 +125,7 @@ private theorem packedCheckUpper {ctx : CallContext} {s : Frame.State} {W : Worl
   refine h34.sar hc (pc := 0x5106) (nextAt_trie (by decide +kernel)) shifts
     (by omega) (by simp only [List.length_cons]; omega)
     upper rfl (c + 37) (by omega) fun _ h37 => ?_
-  refine h37.swap hc (pc := 0x5107) 4 (S' := 0 :: laneMask :: packed :: 0 :: 0x2b5 :: upper :: 0x2b5 :: 0x379e :: S) rfl
+  refine h37.swap hc (pc := 0x5107) 4 (S' := m0 :: laneMask :: packed :: m1 :: 0x2b5 :: upper :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 40) (by omega) fun _ h40 => ?_
   refine h40.dup hc (pc := 0x5108) 1 (v := laneMask) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega) (c + 43) (by omega) fun _ h43 => ?_
@@ -140,23 +143,23 @@ private theorem packedCheckUpper {ctx : CallContext} {s : Frame.State} {W : Worl
     (by decide +kernel) (by omega) (by simp only [List.length_cons]; omega) (by omega) fun _ h107 => ?_
   refine h107.jumpdest hc (pc := 0x5111) (jumpAt_trie (by decide +kernel))
     (by omega) (c + 108) (by omega) fun _ h108 => ?_
-  refine h108.swap hc (pc := 0x5112) 1 (S' := 0 :: laneMask :: (U256.and laneMask upper) :: laneMask :: packed :: 0 :: 0x2b5 :: upper :: 0x2b5 :: 0x379e :: S) rfl
+  refine h108.swap hc (pc := 0x5112) 1 (S' := m0 :: laneMask :: (U256.and laneMask upper) :: laneMask :: packed :: m1 :: 0x2b5 :: upper :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 111) (by omega) fun _ h111 => ?_
   refine h111.bin hc (pc := 0x5113) (op := .and) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega)
-    0 (by decide +kernel) (c + 114) (by omega) fun _ h114 => ?_
-  refine h114.swap hc (pc := 0x5114) 1 (S' := laneMask :: (U256.and laneMask upper) :: 0 :: packed :: 0 :: 0x2b5 :: upper :: 0x2b5 :: 0x379e :: S) rfl
+    (U256.and m0 laneMask) rfl (c + 114) (by omega) fun _ h114 => ?_
+  refine h114.swap hc (pc := 0x5114) 1 (S' := laneMask :: (U256.and laneMask upper) :: U256.and m0 laneMask :: packed :: m1 :: 0x2b5 :: upper :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 117) (by omega) fun _ h117 => ?_
-  refine h117.dup hc (pc := 0x5115) 2 (v := 0) rfl (nextAt_trie (by decide +kernel))
+  refine h117.dup hc (pc := 0x5115) 2 (v := U256.and m0 laneMask) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega) (c + 120) (by omega) fun _ h120 => ?_
-  refine h120.swap hc (pc := 0x5116) 1 (S' := (U256.and laneMask upper) :: laneMask :: 0 :: 0 :: packed :: 0 :: 0x2b5 :: upper :: 0x2b5 :: 0x379e :: S) rfl
+  refine h120.swap hc (pc := 0x5116) 1 (S' := (U256.and laneMask upper) :: laneMask :: U256.and m0 laneMask :: U256.and m0 laneMask :: packed :: m1 :: 0x2b5 :: upper :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 123) (by omega) fun _ h123 => ?_
   refine h123.bin hc (pc := 0x5117) (op := .and) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega)
     (U256.and (U256.and laneMask upper) laneMask) rfl (c + 126) (by omega) fun _ h126 => ?_
   refine h126.bin hc (pc := 0x5118) (op := .lt) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega)
-    0 (U256.ltCheck_eq_zero_of_toNat_le (Nat.zero_le _)) (c + 129) (by omega) fun _ h129 => ?_
+    0 min0OK (c + 129) (by omega) fun _ h129 => ?_
   refine h129.push hc (pc := 0x5119) [0x51, 0x99] (by decide) (nextAt_trie (by decide +kernel))
     (by decide) (by omega) (by simp only [List.length_cons]; omega)
     0x5199 (c + 132) rfl (by omega) fun _ h132 => ?_
@@ -164,28 +167,61 @@ private theorem packedCheckUpper {ctx : CallContext} {s : Frame.State} {W : Worl
     (by omega) (c + 142) (by omega) fun _ h142 => ?_
   exact k _ h142
 
-/-- With both signed cast checks passing and zero minimum amounts, the packed
-difference reaches the next action at `0x379e` in 298 caller gas. -/
-theorem packed_zeroMinima {ctx : CallContext} {s : Frame.State} {W : World}
-    {packed : U256} {S : List U256} {m : Memory} {G c : Nat}
+/-- **The two lanes of a packed difference meet the minima** as the deployed slippage check reads
+them: each lane, masked to 128 bits, is not below its minimum masked likewise (`LT` gives `0`).
+Minima of zero are met by every difference (`lanesMeet_zero`). -/
+def LanesMeet (packed m0 m1 : U256) : Prop :=
+  U256.ltCheck (U256.and (U256.and laneMask (U256.arithmeticShiftRight packed 128)) laneMask)
+      (U256.and m0 laneMask) = 0 ∧
+    U256.ltCheck (U256.and (U256.and laneMask (U256.signextend 0xf packed)) laneMask)
+      (U256.and m1 laneMask) = 0
+
+theorem lanesMeet_zero (packed : U256) : LanesMeet packed 0 0 := by
+  have zero : U256.and (0 : U256) laneMask = 0 := by decide +kernel
+  unfold LanesMeet
+  rw [zero]
+  exact ⟨U256.ltCheck_eq_zero_of_toNat_le (Nat.zero_le _),
+    U256.ltCheck_eq_zero_of_toNat_le (Nat.zero_le _)⟩
+
+/-- The two lanes meet the minima when each minimum's low 128 bits are at most its lane's. -/
+theorem lanesMeet_of_le {packed m0 m1 : U256}
+    (upper : m0.toNat % 2 ^ 128 ≤ (U256.arithmeticShiftRight packed 128).toNat % 2 ^ 128)
+    (lower : m1.toNat % 2 ^ 128 ≤ (U256.signextend 0xf packed).toNat % 2 ^ 128) :
+    LanesMeet packed m0 m1 := by
+  have width : laneMask.toNat = 2 ^ 128 - 1 := by decide
+  have right (x : U256) : (U256.and x laneMask).toNat = x.toNat % 2 ^ 128 := by
+    rw [U256.toNat_and, width, Nat.and_two_pow_sub_one_eq_mod]
+  have left (x : U256) : (U256.and laneMask x).toNat = x.toNat % 2 ^ 128 := by
+    rw [U256.toNat_and, width, Nat.land_comm, Nat.and_two_pow_sub_one_eq_mod]
+  refine ⟨U256.ltCheck_eq_zero_of_toNat_le ?_, U256.ltCheck_eq_zero_of_toNat_le ?_⟩
+  · rw [right, right, left, Nat.mod_mod]
+    exact upper
+  · rw [right, right, left, Nat.mod_mod]
+    exact lower
+
+/-- With both signed cast checks passing and both lanes meeting the minima `m0`, `m1`
+(`LanesMeet`), the packed difference reaches the next action at `0x379e` in 298 caller gas. -/
+theorem packed_minima {ctx : CallContext} {s : Frame.State} {W : World}
+    {packed m0 m1 : U256} {S : List U256} {m : Memory} {G c : Nat}
     (hc : ctx.code = code) (push0 : ctx.block.rules.opcodes.push0 = true)
     (shifts : ctx.block.rules.opcodes.shifts = true)
-    (h : Sh W s (packed :: 0 :: 0 :: 0x2b5 :: 0x2b5 :: 0x379e :: S) m G c)
+    (h : Sh W s (packed :: m0 :: m1 :: 0x2b5 :: 0x2b5 :: 0x379e :: S) m G c)
     (upperOK : U256.sltCheck (U256.signextend 0xf (U256.arithmeticShiftRight packed 128)) 0 = 0)
     (lowerOK : U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0)
+    (minima : LanesMeet packed m0 m1)
     (gas : c + 298 ≤ G) (room : S.length + 14 < 1024) :
     Reach ⟨0x435d, ctx, s⟩ fun r => r.pc = 0x379e ∧ r.context = ctx ∧ Sh W r.state S m G (c + 298) := by
   let upper := U256.arithmeticShiftRight packed 128
   let lower := U256.signextend 0xf packed
-  refine packedCheckUpper hc push0 shifts h upperOK (by omega) room fun _ h142 => ?_
+  refine packedCheckUpper hc push0 shifts h upperOK minima.1 (by omega) room fun _ h142 => ?_
   refine h142.pop hc (pc := 0x511d) (nextAt_trie (by decide +kernel))
     (by omega) (c + 144) (by omega) fun _ h144 => ?_
   refine h144.push hc (pc := 0x511e) [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] (by decide) (nextAt_trie (by decide +kernel))
     (by decide) (by omega) (by simp only [List.length_cons]; omega)
     laneMask (c + 147) rfl (by omega) fun _ h147 => ?_
-  refine h147.swap hc (pc := 0x512f) 2 (S' := 0x2b5 :: packed :: 0 :: laneMask :: upper :: 0x2b5 :: 0x379e :: S) rfl
+  refine h147.swap hc (pc := 0x512f) 2 (S' := 0x2b5 :: packed :: m1 :: laneMask :: upper :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 150) (by omega) fun _ h150 => ?_
-  refine h150.swap hc (pc := 0x5130) 3 (S' := upper :: packed :: 0 :: laneMask :: 0x2b5 :: 0x2b5 :: 0x379e :: S) rfl
+  refine h150.swap hc (pc := 0x5130) 3 (S' := upper :: packed :: m1 :: laneMask :: 0x2b5 :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 153) (by omega) fun _ h153 => ?_
   refine h153.pop hc (pc := 0x5131) (nextAt_trie (by decide +kernel))
     (by omega) (c + 155) (by omega) fun _ h155 => ?_
@@ -195,7 +231,7 @@ theorem packed_zeroMinima {ctx : CallContext} {s : Frame.State} {W : World}
   refine h158.binLow hc (pc := 0x5134) (op := .signextend) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega)
     lower rfl (c + 163) (by omega) fun _ h163 => ?_
-  refine h163.swap hc (pc := 0x5135) 0 (S' := 0 :: lower :: laneMask :: 0x2b5 :: 0x2b5 :: 0x379e :: S) rfl
+  refine h163.swap hc (pc := 0x5135) 0 (S' := m1 :: lower :: laneMask :: 0x2b5 :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 166) (by omega) fun _ h166 => ?_
   refine h166.dup hc (pc := 0x5136) 2 (v := laneMask) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega) (c + 169) (by omega) fun _ h169 => ?_
@@ -213,23 +249,24 @@ theorem packed_zeroMinima {ctx : CallContext} {s : Frame.State} {W : World}
     (by decide +kernel) (by omega) (by simp only [List.length_cons]; omega) (by omega) fun _ h233 => ?_
   refine h233.jumpdest hc (pc := 0x513f) (jumpAt_trie (by decide +kernel))
     (by omega) (c + 234) (by omega) fun _ h234 => ?_
-  refine h234.swap hc (pc := 0x5140) 1 (S' := 0 :: laneMask :: (U256.and laneMask lower) :: lower :: laneMask :: 0x2b5 :: 0x2b5 :: 0x379e :: S) rfl
+  refine h234.swap hc (pc := 0x5140) 1 (S' := m1 :: laneMask :: (U256.and laneMask lower) :: lower :: laneMask :: 0x2b5 :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 237) (by omega) fun _ h237 => ?_
   refine h237.bin hc (pc := 0x5141) (op := .and) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega)
-    0 (by decide +kernel) (c + 240) (by omega) fun _ h240 => ?_
-  refine h240.swap hc (pc := 0x5142) 2 (S' := laneMask :: (U256.and laneMask lower) :: lower :: 0 :: 0x2b5 :: 0x2b5 :: 0x379e :: S) rfl
+    (U256.and m1 laneMask) rfl (c + 240) (by omega) fun _ h240 => ?_
+  refine h240.swap hc (pc := 0x5142) 2 (S' := laneMask :: (U256.and laneMask lower) :: lower :: U256.and m1 laneMask :: 0x2b5 :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 243) (by omega) fun _ h243 => ?_
-  refine h243.dup hc (pc := 0x5143) 3 (v := 0) rfl (nextAt_trie (by decide +kernel))
+  refine h243.dup hc (pc := 0x5143) 3 (v := U256.and m1 laneMask) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega) (c + 246) (by omega) fun _ h246 => ?_
-  refine h246.swap hc (pc := 0x5144) 1 (S' := (U256.and laneMask lower) :: laneMask :: 0 :: lower :: 0 :: 0x2b5 :: 0x2b5 :: 0x379e :: S) rfl
+  refine h246.swap hc (pc := 0x5144) 1 (S' := (U256.and laneMask lower) :: laneMask :: U256.and m1 laneMask :: lower ::
+      U256.and m1 laneMask :: 0x2b5 :: 0x2b5 :: 0x379e :: S) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (c + 249) (by omega) fun _ h249 => ?_
   refine h249.bin hc (pc := 0x5145) (op := .and) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega)
     (U256.and (U256.and laneMask lower) laneMask) rfl (c + 252) (by omega) fun _ h252 => ?_
   refine h252.bin hc (pc := 0x5146) (op := .lt) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega)
-    0 (U256.ltCheck_eq_zero_of_toNat_le (Nat.zero_le _)) (c + 255) (by omega) fun _ h255 => ?_
+    0 minima.2 (c + 255) (by omega) fun _ h255 => ?_
   refine h255.push hc (pc := 0x5147) [0x51, 0x4e] (by decide) (nextAt_trie (by decide +kernel))
     (by decide) (by omega) (by simp only [List.length_cons]; omega)
     0x514e (c + 258) rfl (by omega) fun _ h258 => ?_
@@ -251,17 +288,30 @@ theorem packed_zeroMinima {ctx : CallContext} {s : Frame.State} {W : World}
     (by omega) 0x379e (c + 298) rfl (by omega) fun _ h298 => ?_
   exact Reach.here ⟨rfl, rfl, h298⟩
 
+/-- With both signed cast checks passing and zero minimum amounts, the packed
+difference reaches the next action at `0x379e` in 298 caller gas. -/
+theorem packed_zeroMinima {ctx : CallContext} {s : Frame.State} {W : World}
+    {packed : U256} {S : List U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (push0 : ctx.block.rules.opcodes.push0 = true)
+    (shifts : ctx.block.rules.opcodes.shifts = true)
+    (h : Sh W s (packed :: 0 :: 0 :: 0x2b5 :: 0x2b5 :: 0x379e :: S) m G c)
+    (upperOK : U256.sltCheck (U256.signextend 0xf (U256.arithmeticShiftRight packed 128)) 0 = 0)
+    (lowerOK : U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0)
+    (gas : c + 298 ≤ G) (room : S.length + 14 < 1024) :
+    Reach ⟨0x435d, ctx, s⟩ fun r => r.pc = 0x379e ∧ r.context = ctx ∧ Sh W r.state S m G (c + 298) :=
+  packed_minima hc push0 shifts h upperOK lowerOK (lanesMeet_zero packed) gas room
+
 /-- A successful subscriber reply runs the same packed subtraction and
 zero-minimum checks, reaching the next action with 559 caller gas spent
 since subscriber resumption. -/
 theorem subscriberChild_toNextAction {ctx : CallContext} {s resumed : Frame.State}
-    {before after : World} {callee first second packed : U256} {S : List U256}
+    {before after : World} {callee first second packed m0 m1 : U256} {S : List U256}
     {input output : Bytes} {available charge childGas : Nat}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (returned : resumeCaller ctx.block.rules
       (subscriberChild ctx before s callee
-        (0x2b5 :: 0x4a73 :: second :: first :: 0x435d :: 0 :: 0 :: 0x2b5 :: 0x2b5 :: 0x379e :: S)
+        (0x2b5 :: 0x4a73 :: second :: first :: 0x435d :: m0 :: m1 :: 0x2b5 :: 0x2b5 :: 0x379e :: S)
         input available charge)
       ⟨.call 0 0, false⟩ (.ok (.success output childGas meter after sub trail)) = .ok resumed)
     (upperFits : let diff := U256.arithmeticShiftRight first 128 - U256.arithmeticShiftRight second 128
@@ -273,20 +323,21 @@ theorem subscriberChild_toNextAction {ctx : CallContext} {s resumed : Frame.Stat
       (U256.and laneMask (U256.signextend 0xf first - U256.signextend 0xf second)))
     (upperOK : U256.sltCheck (U256.signextend 0xf (U256.arithmeticShiftRight packed 128)) 0 = 0)
     (lowerOK : U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0)
+    (minima : LanesMeet packed m0 m1)
     (gas : let saved := (subscriberChild ctx before s callee
-      (0x2b5 :: 0x4a73 :: second :: first :: 0x435d :: 0 :: 0 :: 0x2b5 :: 0x2b5 :: 0x379e :: S)
+      (0x2b5 :: 0x4a73 :: second :: first :: 0x435d :: m0 :: m1 :: 0x2b5 :: 0x2b5 :: 0x379e :: S)
       input available charge).checkpoint
       559 ≤ saved.gasLeft + childGas)
     (room : S.length + 14 < 1024) :
     let saved := (subscriberChild ctx before s callee
-      (0x2b5 :: 0x4a73 :: second :: first :: 0x435d :: 0 :: 0 :: 0x2b5 :: 0x2b5 :: 0x379e :: S)
+      (0x2b5 :: 0x4a73 :: second :: first :: 0x435d :: m0 :: m1 :: 0x2b5 :: 0x2b5 :: 0x379e :: S)
       input available charge).checkpoint
     Reach ⟨0x3362, ctx, resumed⟩ fun r => r.pc = 0x379e ∧ r.context = ctx ∧
       Sh after r.state S saved.memory (saved.gasLeft + childGas) 559 := by
   dsimp only
   have opcodes := forks_opcodes _ fork
   have returnRoom :
-      (second :: first :: 0x435d :: 0 :: 0 :: 0x2b5 :: 0x2b5 :: 0x379e :: S).length + 6 < 1024 := by
+      (second :: first :: 0x435d :: m0 :: m1 :: 0x2b5 :: 0x2b5 :: 0x379e :: S).length + 6 < 1024 := by
     simp only [List.length_cons]
     omega
   refine (subscriberChild_afterSuccess hc fork returned
@@ -308,8 +359,8 @@ theorem subscriberChild_toNextAction {ctx : CallContext} {s resumed : Frame.Stat
       ((U256.arithmeticShiftRight first 128 - U256.arithmeticShiftRight second 128) <<< (128 : Nat))
       (U256.and 0xffffffffffffffffffffffffffffffff
         (U256.signextend 0xf first - U256.signextend 0xf second)) = packed := packed_eq.symm
-  exact packed_zeroMinima hc opcodes.1 opcodes.2 (checked.top_eq stackValue)
-    upperOK lowerOK gas room
+  exact packed_minima hc opcodes.1 opcodes.2 (checked.top_eq stackValue)
+    upperOK lowerOK minima gas room
 
 /-- The concrete unnotified modification path reaches the next action
 in 841 caller gas under the same signed checks. -/
@@ -337,6 +388,7 @@ theorem modifyChild_reply64_noSubscriberNextAction {ctx : CallContext} {s return
         (U256.and laneMask (U256.signextend 0xf first - U256.signextend 0xf second)))
     (upperOK : U256.sltCheck (U256.signextend 0xf (U256.arithmeticShiftRight packed 128)) 0 = 0)
     (lowerOK : U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0)
+    (minima : LanesMeet packed v.m0 v.m1)
     (gas : 841 ≤ (modifyChild ctx beforeWorld s v L acc).checkpoint.gasLeft + childGas) :
     Reach ⟨0x5792, ctx, returnedState⟩ fun r => r.pc = 0x379e ∧ r.context = ctx ∧
       Sh afterWorld r.state ((callRest v).drop 11)
@@ -351,8 +403,8 @@ theorem modifyChild_reply64_noSubscriberNextAction {ctx : CallContext} {s return
   subst pc0
   subst ctx0
   have stackValue := Eq.symm packed_eq
-  exact packed_zeroMinima (S := (callRest v).drop 11) R.code opcodes.1 opcodes.2
-    (checked.top_eq stackValue) upperOK lowerOK gas (by change 22 < 1024; decide)
+  exact packed_minima (S := (callRest v).drop 11) R.code opcodes.1 opcodes.2
+    (checked.top_eq stackValue) upperOK lowerOK minima gas (by change 22 < 1024; decide)
 
 
 private theorem modifyChild_resumeSuccess {ctx : CallContext} {state : Frame.State}
@@ -399,6 +451,7 @@ theorem callback_unnotifiedToTakePairKeeps {r : Frame.Running} {v : Vals}
         (U256.and laneMask (U256.signextend 0xf first - U256.signextend 0xf second)))
     (upperOK : U256.sltCheck (U256.signextend 0xf (U256.arithmeticShiftRight packed 128)) 0 = 0)
     (lowerOK : U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0)
+    (minima : LanesMeet packed v.m0 v.m1)
     (spawn : step r = .ok (.spawn (modifyChild r.context before r.state v L acc)
       ⟨.call 0x240 64, false⟩ 0x5792))
     (entered : enter (modifyChild r.context before r.state v L acc) = .run modifyRunning)
@@ -420,7 +473,7 @@ theorem callback_unnotifiedToTakePairKeeps {r : Frame.Running} {v : Vals}
     (size_mstore replyPaid (by decide) 0x40 0x280).trans (by decide)
   exact ReachKeeps.settledRan spawn entered run settled restart
     ((modifyChild_reply64_noSubscriberNextAction R paid reply restart flag upperFits lowerFits
-      packed_eq upperOK lowerOK gas).mono fun _ ⟨atDecode, sameContext, ready⟩ =>
+      packed_eq upperOK lowerOK minima gas).mono fun _ ⟨atDecode, sameContext, ready⟩ =>
         ⟨atDecode, sameContext, memoryPaid, wordAt_mstore _ _ _, ready⟩).keeps
 
 /-- The actual unnotified modification child and its successful settlement
@@ -449,6 +502,7 @@ theorem callback_unnotifiedToTakePair {r : Frame.Running} {v : Vals}
         (U256.and laneMask (U256.signextend 0xf first - U256.signextend 0xf second)))
     (upperOK : U256.sltCheck (U256.signextend 0xf (U256.arithmeticShiftRight packed 128)) 0 = 0)
     (lowerOK : U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0)
+    (minima : LanesMeet packed v.m0 v.m1)
     (spawn : step r = .ok (.spawn (modifyChild r.context before r.state v L acc)
       ⟨.call 0x240 64, false⟩ 0x5792))
     (entered : enter (modifyChild r.context before r.state v L acc) = .run modifyRunning)
@@ -461,7 +515,7 @@ theorem callback_unnotifiedToTakePair {r : Frame.Running} {v : Vals}
     ReachAny r fun q => q.pc = 0x379e ∧ q.context = r.context ∧ m.size = 992 ∧
       m.wordAt 0x40 = 0x280 ∧ Sh after q.state ((callRest v).drop 11) m G 841 :=
   (callback_unnotifiedToTakePairKeeps R paid reply flag upperFits lowerFits packed_eq upperOK lowerOK
-    spawn entered run settled gas).any
+      minima spawn entered run settled gas).any
 
 private theorem sub_budget_le {g a c : Nat} (h1 : g - 5362 ≤ a) (h2 : c ≤ 2600) :
     g - 7962 ≤ a - c := by
@@ -505,6 +559,7 @@ theorem callback_notifiedToTakePair {r : Frame.Running} {v : Vals}
         (U256.and laneMask (U256.signextend 0xf first - U256.signextend 0xf second)))
     (upperOK : U256.sltCheck (U256.signextend 0xf (U256.arithmeticShiftRight packed 128)) 0 = 0)
     (lowerOK : U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0)
+    (minima : LanesMeet packed v.m0 v.m1)
     (spawn : step r = .ok (.spawn (modifyChild r.context before r.state v L acc)
       ⟨.call 0x240 64, false⟩ 0x5792))
     (entered : enter (modifyChild r.context before r.state v L acc) = .run modifyRunning)
@@ -599,7 +654,7 @@ theorem callback_notifiedToTakePair {r : Frame.Running} {v : Vals}
     (trail := touches) R.fork rfl (by change 20 < 1024; decide)
   obtain ⟨⟨pc, actual, nextState⟩, ⟨suffix⟩, atTake, sameTakeContext, ready⟩ :=
     subscriberChild_toNextAction (S := (callRest v).drop 11) (packed := packed)
-      R.code R.fork subscriberRestart upperFits lowerFits packed_eq upperOK lowerOK suffixGas (by change 22 < 1024; decide)
+      R.code R.fork subscriberRestart upperFits lowerFits packed_eq upperOK lowerOK minima suffixGas (by change 22 < 1024; decide)
   change pc = 0x379e at atTake
   change actual = r.context at sameTakeContext
   subst pc
@@ -4018,7 +4073,7 @@ theorem callback_equalModifyWordsToTakePairKeeps {r : Frame.Running} {v : Vals}
     {before after : World} {L acc childGas : Nat} {fees : U256}
     {modifyRunning : Frame.Running} {modifyRaw : Frame.Exit}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (R : Req r.context v) (paid : r.state.memory.size = 992)
+    (R : Req r.context v) (minima : LanesMeet 0 v.m0 v.m1) (paid : r.state.memory.size = 992)
     (flag : U256.and 0xff v.info = 0)
     (spawn : step r = .ok (.spawn (modifyChild r.context before r.state v L acc)
       ⟨.call 0x240 64, false⟩ 0x5792))
@@ -4046,7 +4101,7 @@ theorem callback_equalModifyWordsToTakePairKeeps {r : Frame.Running} {v : Vals}
   have subSelf (x : U256) : x - x = 0 := WordBits.U256.sub_eq_zero_iff'.mpr rfl
   have packZero : (0 : U256) = U256.or ((0 : U256) <<< (128 : Nat)) (U256.and laneMask 0) := by decide
   refine callback_unnotifiedToTakePairKeeps (output := output) (packed := 0) R paid reply flag ?_ ?_ ?_
-    (by decide) (by decide) spawn entered run settled gas
+    (by decide) (by decide) minima spawn entered run settled gas
   · simp only [first, second, subSelf, castZero]
   · simp only [first, second, subSelf, castZero]
   · simpa only [first, second, subSelf] using packZero
@@ -4057,7 +4112,7 @@ theorem callback_equalModifyWordsToTakePair {r : Frame.Running} {v : Vals}
     {before after : World} {L acc childGas : Nat} {fees : U256}
     {modifyRunning : Frame.Running} {modifyRaw : Frame.Exit}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (R : Req r.context v) (paid : r.state.memory.size = 992)
+    (R : Req r.context v) (minima : LanesMeet 0 v.m0 v.m1) (paid : r.state.memory.size = 992)
     (flag : U256.and 0xff v.info = 0)
     (spawn : step r = .ok (.spawn (modifyChild r.context before r.state v L acc)
       ⟨.call 0x240 64, false⟩ 0x5792))
@@ -4071,7 +4126,7 @@ theorem callback_equalModifyWordsToTakePair {r : Frame.Running} {v : Vals}
     let G := (modifyChild r.context before r.state v L acc).checkpoint.gasLeft + childGas
     ReachAny r fun q => q.pc = 0x379e ∧ q.context = r.context ∧ m.size = 992 ∧
       m.wordAt 0x40 = 0x280 ∧ Sh after q.state ((callRest v).drop 11) m G 841 :=
-  (callback_equalModifyWordsToTakePairKeeps R paid flag spawn entered run settled gas).any
+  (callback_equalModifyWordsToTakePairKeeps R minima paid flag spawn entered run settled gas).any
 
 /-- Debit of a live credit removes its one contribution to the manager count. -/
 private theorem takePair_countAfterDebit (W : World) (ctx : CallContext) {key remaining : U256}
@@ -4790,7 +4845,7 @@ theorem zeroModify_postedTakePairCredits
 /-- `callback_zeroModifyToTakePairWithCredits`, keeping its one call: the modification child
 (`ChildCall`). -/
 theorem callback_zeroModifyToTakePairWithCreditsKeeps {r : Frame.Running} {v : Vals}
-    {before : World} {L acc : Nat} (R : Req r.context v)
+    {before : World} {L acc : Nat} (R : Req r.context v) (minima : LanesMeet 0 v.m0 v.m1)
     (paid : r.state.memory.size = 992) (notStatic : r.context.isStatic = false)
     (installed : (before.state.get managerWord.toAddress).code = PoolManager.code)
     (zero : v.x = 0) (flag : U256.and 0xff v.info = 0) :
@@ -4890,7 +4945,7 @@ theorem callback_zeroModifyToTakePairWithCreditsKeeps {r : Frame.Running} {v : V
     (W := W) (m := m) (slot := slot) (in0 := in0) (in1 := in1) (delta := delta)
     rfl currencyWord0 currencyWord1 distinct firstKey secondKey empty0 empty1 emptyCount
   refine (callback_equalModifyWordsToTakePairKeeps (r := r) (v := v) (before := before) (after := w2)
-    (L := L) (acc := acc) (childGas := G' - charge) (fees := fees) R paid flag spawn entered checkedRun
+    (L := L) (acc := acc) (childGas := G' - charge) (fees := fees) R minima paid flag spawn entered checkedRun
     checkedSettlement refundGas).mono (fun _ h => h) ?_
   intro q ⟨pc, sameCtx, memorySize, pointer, ready⟩
   exact ⟨pc, sameCtx, memorySize, pointer, G', lower, upper, chargeBound, ready, observations⟩
@@ -4898,7 +4953,7 @@ theorem callback_zeroModifyToTakePairWithCreditsKeeps {r : Frame.Running} {v : V
 /-- The actual zero-liquidity modification runs, settles and resumes the
 unnotified callback at the deployed TAKE_PAIR decoder with both fees posted. -/
 theorem callback_zeroModifyToTakePairWithCredits {r : Frame.Running} {v : Vals}
-    {before : World} {L acc : Nat} (R : Req r.context v)
+    {before : World} {L acc : Nat} (R : Req r.context v) (minima : LanesMeet 0 v.m0 v.m1)
     (paid : r.state.memory.size = 992) (notStatic : r.context.isStatic = false)
     (installed : (before.state.get managerWord.toAddress).code = PoolManager.code)
     (zero : v.x = 0) (flag : U256.and 0xff v.info = 0) :
@@ -4960,7 +5015,7 @@ theorem callback_zeroModifyToTakePairWithCredits {r : Frame.Running} {v : Vals}
     checkpoints w1 w2 old0 old1 charge output resumeMemory takeKey0 takeKey1 spawn facts disabled enough live
     fits0 fits1 guard0 guard1 matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount
   exact (callback_zeroModifyToTakePairWithCreditsKeeps (r := r) (v := v) (before := before) (L := L)
-    (acc := acc) R paid notStatic installed zero flag spawn facts disabled enough live fits0 fits1 guard0 guard1 matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount).any
+    (acc := acc) R minima paid notStatic installed zero flag spawn facts disabled enough live fits0 fits1 guard0 guard1 matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount).any
 
 /-- **An unnotified removal callback's calls**, in order: the removal `modifyLiquidity` child
 (`ChildCall`), then the TAKE_PAIR's `exttload` queries and takes (`takePairCalls`). -/
@@ -4979,7 +5034,7 @@ def removalObservedCalls (query : QueryObservation) (ctx : CallContext) (child :
 the modification child, then the TAKE_PAIR's `exttload` queries and takes of the posted credits
 `high` and `low`, the second arm starting in the world `W1` the first left. -/
 theorem callback_zeroModify_finishCountZeroWithQueries (query : QueryObservation) {r : Frame.Running} {v : Vals}
-    {before : World} {L acc g0 g1 d0 d1 : Nat} (R : Req r.context v)
+    {before : World} {L acc g0 g1 d0 d1 : Nat} (R : Req r.context v) (minima : LanesMeet 0 v.m0 v.m1)
     (paid : r.state.memory.size = 992) (notStatic : r.context.isStatic = false)
     (depth : 2 + max d0 d1 ≤ r.context.depthLeft)
     (installed : (before.state.get managerWord.toAddress).code = PoolManager.code)
@@ -5068,7 +5123,7 @@ theorem callback_zeroModify_finishCountZeroWithQueries (query : QueryObservation
   obtain ⟨q, trace, callsTrace, atTake, sameContext, memorySize, free, G', lower, upper, chargeBound,
       ready, observed0, observed1, observedCount⟩ :=
     callback_zeroModifyToTakePairWithCreditsKeeps (r := r) (v := v) (before := before) (L := L) (acc := acc)
-      R paid notStatic installed zero flag spawn facts disabled enough live fits0 fits1 guard0 guard1
+      R minima paid notStatic installed zero flag spawn facts disabled enough live fits0 fits1 guard0 guard1
       matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount
   let G := child.checkpoint.gasLeft + (G' - charge)
   have reached : ReachKeeps r (Blanc.Chain.CallView.CallsAre · [ChildCall r.context child])
@@ -5094,7 +5149,7 @@ theorem callback_zeroModify_finishCountZeroWithQueries (query : QueryObservation
   exact ⟨out, W1, run, zero⟩
 
 theorem callback_zeroModify_finishCountZeroKeeps {r : Frame.Running} {v : Vals}
-    {before : World} {L acc g0 g1 d0 d1 : Nat} (R : Req r.context v)
+    {before : World} {L acc g0 g1 d0 d1 : Nat} (R : Req r.context v) (minima : LanesMeet 0 v.m0 v.m1)
     (paid : r.state.memory.size = 992) (notStatic : r.context.isStatic = false)
     (depth : 2 + max d0 d1 ≤ r.context.depthLeft)
     (installed : (before.state.get managerWord.toAddress).code = PoolManager.code)
@@ -5172,12 +5227,12 @@ theorem callback_zeroModify_finishCountZeroKeeps {r : Frame.Running} {v : Vals}
         currency0 currency1 selected high low w2 W1)) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 :=
   callback_zeroModify_finishCountZeroWithQueries .message (r := r) (v := v) (before := before) (L := L)
-    (acc := acc) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1) R paid notStatic depth installed zero flag
+    (acc := acc) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1) R minima paid notStatic depth installed zero flag
 
 /-- Run and settle the actual zero-liquidity modification, then finish the
 unnotified callback with the ABI empty-bytes reply and a clear manager count. -/
 theorem callback_zeroModify_finishCountZero {r : Frame.Running} {v : Vals}
-    {before : World} {L acc g0 g1 d0 d1 : Nat} (R : Req r.context v)
+    {before : World} {L acc g0 g1 d0 d1 : Nat} (R : Req r.context v) (minima : LanesMeet 0 v.m0 v.m1)
     (paid : r.state.memory.size = 992) (notStatic : r.context.isStatic = false)
     (depth : 2 + max d0 d1 ≤ r.context.depthLeft)
     (installed : (before.state.get managerWord.toAddress).code = PoolManager.code)
@@ -5259,7 +5314,7 @@ theorem callback_zeroModify_finishCountZero {r : Frame.Running} {v : Vals}
     empty0 empty1 emptyCount reserve width stage0 skip0 transfer0 transfer1
   obtain ⟨out, _, run, countZero⟩ := callback_zeroModify_finishCountZeroKeeps (r := r) (v := v)
     (before := before) (L := L) (acc := acc) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1)
-    R paid notStatic depth installed zero flag spawn facts disabled enough live fits0 fits1 guard0
+    R minima paid notStatic depth installed zero flag spawn facts disabled enough live fits0 fits1 guard0
     guard1 matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount reserve width
     stage0 skip0 transfer0 transfer1
   exact ⟨out, run.nonempty, countZero⟩
@@ -5339,6 +5394,7 @@ theorem callback_negativeModify_finishCountZeroWithQueries (query : QueryObserva
     packed = U256.or (upperDiff <<< (128 : Nat)) (U256.and laneMask lowerDiff) →
     U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 →
     U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 →
+    LanesMeet packed v.m0 v.m1 →
     841 + 650 + takePairBodyGas g0 g1 ≤ G → G < 2 ^ 256 →
     key0 ≠ key1 → key0 ≠ PoolManager.countSlotU256 → key1 ≠ PoolManager.countSlotU256 →
     PoolManager.GasModify.tget after managerCtx key0 = credit0 →
@@ -5366,7 +5422,7 @@ theorem callback_negativeModify_finishCountZeroWithQueries (query : QueryObserva
         currency0 currency1 selected credit0 credit1 after W1)) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx child managerCtx output m G upperDiff lowerDiff credit0 credit1 currency0 currency1 key0 key1
-    selected count lowCredit posted0 posted1 upperFits lowerFits packedEq upperOK lowerOK
+    selected count lowCredit posted0 posted1 upperFits lowerFits packedEq upperOK lowerOK minima
     gas width keys firstKey secondKey firstCredit secondCredit initialCount stage0 skip0 transfer0 transfer1
   obtain ⟨reply, upperWordFits, lowerWordFits, packedWordEq⟩ :=
     modifyReply_twoWordChecks delta fees packed upperFits lowerFits packedEq
@@ -5377,7 +5433,7 @@ theorem callback_negativeModify_finishCountZeroWithQueries (query : QueryObserva
       (r := r) (v := v) (before := before) (after := after) (L := L) (acc := acc) (childGas := childGas)
       (output := output) (modifyRunning := modifyRunning) (modifyRaw := .finished output modifyOut)
       (meter := meter) (sub := sub) (trail := trail) (packed := packed)
-      R paid reply flag upperWordFits lowerWordFits packedWordEq upperOK lowerOK
+      R paid reply flag upperWordFits lowerWordFits packedWordEq upperOK lowerOK minima
       spawn entered run settled resumeGas
   obtain ⟨q, trace, callsTrace, atTake, sameContext, size, free, ready⟩ := decoder
   have reached : ReachKeeps r (Blanc.Chain.CallView.CallsAre · [ChildCall r.context child])
@@ -5433,6 +5489,7 @@ theorem callback_negativeModify_finishCountZeroKeeps
     packed = U256.or (upperDiff <<< (128 : Nat)) (U256.and laneMask lowerDiff) →
     U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 →
     U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 →
+    LanesMeet packed v.m0 v.m1 →
     841 + 650 + takePairBodyGas g0 g1 ≤ G → G < 2 ^ 256 →
     key0 ≠ key1 → key0 ≠ PoolManager.countSlotU256 → key1 ≠ PoolManager.countSlotU256 →
     PoolManager.GasModify.tget after managerCtx key0 = credit0 →
@@ -5506,6 +5563,7 @@ theorem callback_negativeModify_finishCountZero
     packed = U256.or (upperDiff <<< (128 : Nat)) (U256.and laneMask lowerDiff) →
     U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 →
     U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 →
+    LanesMeet packed v.m0 v.m1 →
     841 + 650 + takePairBodyGas g0 g1 ≤ G → G < 2 ^ 256 →
     key0 ≠ key1 → key0 ≠ PoolManager.countSlotU256 → key1 ≠ PoolManager.countSlotU256 →
     PoolManager.GasModify.tget after managerCtx key0 = credit0 →
@@ -5531,11 +5589,11 @@ theorem callback_negativeModify_finishCountZero
       (.exit (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out)))) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx child managerCtx output m G upperDiff lowerDiff credit0 credit1 currency0 currency1 key0 key1
-    selected count lowCredit posted0 posted1 upperFits lowerFits packedEq upperOK lowerOK
+    selected count lowCredit posted0 posted1 upperFits lowerFits packedEq upperOK lowerOK minima
     gas width keys firstKey secondKey firstCredit secondCredit initialCount stage0 skip0 transfer0 transfer1
   obtain ⟨out, _, run, countZero⟩ := callback_negativeModify_finishCountZeroKeeps (g0 := g0)
     (g1 := g1) (d0 := d0) (d1 := d1) R paid notStatic depth flag spawn entered run settled
-    upperFits lowerFits packedEq upperOK lowerOK gas width keys firstKey secondKey firstCredit
+    upperFits lowerFits packedEq upperOK lowerOK minima gas width keys firstKey secondKey firstCredit
     secondCredit initialCount stage0 skip0 transfer0 transfer1
   exact ⟨out, run.nonempty, countZero⟩
 
@@ -5596,6 +5654,7 @@ theorem callback_negativeModify_notifiedFinishCountZero
     U256.signextend 0xf lower = lower →
     U256.sltCheck (U256.signextend 0xf (U256.arithmeticShiftRight packed 128)) 0 = 0 →
     U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 →
+    LanesMeet packed v.m0 v.m1 →
     step r = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
     enter child = .run modifyRunning →
     Frame.Run modifyRunning (.exit (.ok (.finished output modifyOut))) →
@@ -5618,7 +5677,7 @@ theorem callback_negativeModify_notifiedFinishCountZero
     ∃ out, Nonempty (Frame.Run r (.exit (.ok (.finished modifyLiquiditiesUnlockReply out)))) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro child managerCtx output credit0 credit1 upper lower packed currency0 currency1 key0 key1
-    highCredit lowCredit count subscriberPost upperFits lowerFits upperOK lowerOK
+    highCredit lowCredit count subscriberPost upperFits lowerFits upperOK lowerOK minima
     spawn entered run settled gas width keys firstKey secondKey observed0 observed1 observedCount
     subscriberSuccess
   obtain ⟨bytes, upperWordFits, lowerWordFits, packedEq⟩ :=
@@ -5633,7 +5692,7 @@ theorem callback_negativeModify_notifiedFinishCountZero
       (meter := meter) (sub := sub) (trail := trail)
       (subscriberPost := subscriberPost) (continuationGas := 650 + takePairBodyGas g0 g1)
       R paid bytes flag present ordinary notStatic (by omega)
-      upperWordFits lowerWordFits packedEq upperOK lowerOK spawn entered run settled (by omega) width
+      upperWordFits lowerWordFits packedEq upperOK lowerOK minima spawn entered run settled (by omega) width
       (fun site subscriber prefixRun atSub subSpawn subGasFloor subTotal subDepth subStatic => by
         have subFloor : gs ≤ subscriber.message.gas :=
           (le_except64th_inv64 gs).trans ((except64th_mono (by omega)).trans subGasFloor)

@@ -84,6 +84,15 @@ the offset word of the `bytes` argument, and the two actions' data as `bytes`. -
 def Lp.callbackCalldata (t : U256) (x : Nat) (c0 c1 r : Address) : Bytes :=
   (wordOf selUnlockCallback).drop 28 ++ wordOf 32 ++ Lp.abiBytes (Lp.unlockData t x c0 c1 r)
 
+/-- **The call data of the position manager's `unlockCallback` for a withdrawal with minima**: as
+`Lp.callbackCalldata`, the decrease carrying the least principals `min0`, `min1`. -/
+def Lp.callbackCalldataWith (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) : Bytes :=
+  (wordOf selUnlockCallback).drop 28 ++ wordOf 32 ++ Lp.abiBytes (Lp.unlockDataWith t x min0 min1 c0 c1 r)
+
+/-- With no minima, the call data is `Lp.callbackCalldata`. -/
+theorem Lp.callbackCalldataWith_zero (t : U256) (x : Nat) (c0 c1 r : Address) :
+    Lp.callbackCalldataWith t x 0 0 c0 c1 r = Lp.callbackCalldata t x c0 c1 r := rfl
+
 /-- **What the manager writes at `0xa0` is the `unlockCallback` call data** of the request: the
 644 bytes of the memory at the `CALL` (`PoolManager.GasUnlock.mem5`). -/
 theorem Lp.callback_calldata (t : U256) (x : Nat) (c0 c1 r : Address) :
