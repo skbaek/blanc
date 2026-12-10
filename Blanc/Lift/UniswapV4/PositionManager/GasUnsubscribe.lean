@@ -847,4 +847,91 @@ theorem notify_toStop {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
     exact (logStop hc notStatic (h1.regas (G' := Gr - (grant + access) + res.gasLeft - 36)
       (c' := 0) (by omega) (by omega)) (by omega)).mono fun r ⟨a, b, c⟩ => ⟨a, b, _, _, _, _, c⟩
 
+/-! ### The whole run -/
+
+/-- **`unsubscribe(t)` runs to its `STOP`.** A fresh frame of the deployed position manager (the
+call data `unsubscribe(t)`, a covered fork, not static, depth left), whose caller is the token's
+owner, its approved address or an operator of its owner, while the PoolManager is locked and the
+token has a subscriber, with at least `230000` gas: the frame clears the subscriber flag in
+`positionInfo[t]` and the subscriber's address in `_subscriber[t]` (the world `world2`), calls
+the subscriber's `notifyUnsubscribe(t)` with at most `150000` gas if it has code, ignores how
+that call ends, logs `Unsubscription`, and stops with empty output. The one premise about the
+subscriber is that a frame at its address ends in a result rather than a fault of the model,
+and that its code is not a delegation designator. -/
+theorem unsubscribe_run {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v)
+    (F : Facts v) (A : IsHolder v ∨ IsApproved v ∨ IsOperator v)
+    (Re : Reads1 (world1 W ctx v) ctx v) (notStatic : ctx.isStatic = false)
+    (hcd : ctx.calldata.length = 36) (hsel : SelectorIs ctx.calldata)
+    (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
+    (depth : ctx.depthLeft ≠ 0)
+    (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
+    (hnd : getDelegatedCodeAddress ((world2 W ctx v).state.get v.subWord.toAddress).code = none)
+    (returns : SubscriberReturns v.subWord.toAddress)
+    (h : Sh W s [] Memory.empty G 0) (gas : 230000 ≤ G) (width : G < 2 ^ 256) :
+    ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) := by
+  have hc := R.code
+  have walk : Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx := by
+    refine (toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).trans ?_
+    rintro ⟨pc, context, s1⟩ ⟨hpc, hctx, m1, Gr, size1, free1, lo, up, h1⟩
+    change pc = 0x1c70 at hpc
+    change context = ctx at hctx
+    subst pc context
+    refine (toCodeCheck R Rd F Re notStatic size1 h1 (by omega)).trans ?_
+    rintro ⟨pc, context, s2⟩ ⟨hpc, hctx, Gq, lo2, up2, h2⟩
+    change pc = 0x31ce at hpc
+    change context = ctx at hctx
+    subst pc context
+    refine toNotify R size1 free1 h2 (by omega) (by omega) ?_ ?_
+    · intro s3 Gr3 lo3 _ _ h3
+      exact (notify_toStop R notStatic size1 h3 hnd depth returns (by omega)).mono
+        fun _ hr => ⟨hr.1, hr.2.1⟩
+    · intro s3 Gr3 lo3 _ _ h3
+      exact (logStop hc notStatic h3 (by omega)).mono fun _ hr => ⟨hr.1, hr.2.1⟩
+  obtain ⟨⟨pc, actual, out⟩, ⟨path⟩, atStop, sameContext⟩ := walk
+  change pc = 0x21 at atStop
+  change actual = ctx at sameContext
+  subst pc actual
+  have decoded : HaltOp.At ctx.code 0x21 .stop := by
+    rw [HaltOp.At, hc, ← getOpT_eq codeTrie]
+    rfl
+  have halted : step ⟨0x21, ctx, out⟩ = .ok (.exit (.finished [] out)) := by
+    rw [step_of_halt (r := ⟨0x21, ctx, out⟩) decoded]; rfl
+  exact ⟨out, ⟨Frame.Run.append path (.halt halted)⟩⟩
+
+/-- **The notification is made.** Under the same premises, when the subscriber has code, the run
+reaches the `CALL` at `0x326a` in the world `world2` (both writes done) and that step opens the
+subscriber's `notifyUnsubscribe` frame with at most `150000` gas. -/
+theorem unsubscribe_notifies {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v)
+    (F : Facts v) (A : IsHolder v ∨ IsApproved v ∨ IsOperator v)
+    (Re : Reads1 (world1 W ctx v) ctx v) (notStatic : ctx.isStatic = false)
+    (hcd : ctx.calldata.length = 36) (hsel : SelectorIs ctx.calldata)
+    (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
+    (depth : ctx.depthLeft ≠ 0)
+    (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
+    (hnd : getDelegatedCodeAddress ((world2 W ctx v).state.get v.subWord.toAddress).code = none)
+    (present : ((world2 W ctx v).state.get v.subWord.toAddress).code.size.toU256 ≠ 0)
+    (h : Sh W s [] Memory.empty G 0) (gas : 230000 ≤ G) (width : G < 2 ^ 256) :
+    Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x326a ∧ r.context = ctx ∧
+      r.state.world = world2 W ctx v ∧ ∃ m1 access grant, grant ≤ 150000 ∧
+        step r = .ok (.spawn (notifyChild ctx (world2 W ctx v) r.state v m1 grant access)
+          ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩ 0x326b) := by
+  have hc := R.code
+  refine (toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).trans ?_
+  rintro ⟨pc, context, s1⟩ ⟨hpc, hctx, m1, Gr, size1, free1, lo, up, h1⟩
+  change pc = 0x1c70 at hpc
+  change context = ctx at hctx
+  subst pc context
+  refine (toCodeCheck R Rd F Re notStatic size1 h1 (by omega)).trans ?_
+  rintro ⟨pc, context, s2⟩ ⟨hpc, hctx, Gq, lo2, up2, h2⟩
+  change pc = 0x31ce at hpc
+  change context = ctx at hctx
+  subst pc context
+  refine toNotify R size1 free1 h2 (by omega) (by omega) ?_ ?_
+  · intro s3 Gr3 lo3 _ _ h3
+    obtain ⟨access, grant, _, capped, _, spawn⟩ :=
+      notify_step hc R.fork h3 size1 hnd depth (by omega)
+    exact Reach.here ⟨rfl, rfl, h3.world, m1, access, grant, capped, spawn⟩
+  · intro _ _ _ _ absent _
+    exact absurd absent present
+
 end Blanc.Lift.UniswapV4.PositionManager.GasUnsubscribe
