@@ -9,6 +9,38 @@ namespace Blanc.V4.Headline
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.V4.Proof
 open Blanc.Lift.UniswapV4.PositionManager.GasUnsubscribe
 
+private theorem unsubscribe_account_away (W : World) (ctx : CallContext) (v : Vals)
+    (a : Address) (away : ctx.recipient ≠ a) : (world2 W ctx v).state.get a = W.state.get a := by
+  simp only [world2, world1, sstoreWorld, State.setStorageValue_get_ne _ away]
+
+/-- Transport token coverage across the two internal writes using just the change in the
+manager's token balance relative to the remaining margin and preservation of zero allowances. -/
+theorem unsubscribe_stores_of_observations {S : List Bytes} {B : RuleBook} {W : World}
+    {ctx : CallContext} {v : Vals} {U : Int} {K K' : Nat} (posm : ctx.recipient = Posm.addr)
+    (margin : K' ≤ K)
+    (balance : B.token.balance W manager + K' ≤ B.token.balance (world2 W ctx v) manager + K)
+    (allowance : ∀ s, B.allowance W manager s = 0 → B.allowance (world2 W ctx v) manager s = 0)
+    (covered : TokenState S B.token U W K) (zero : ∀ s, B.allowance W manager s = 0) :
+    TokenState S B.token U (world2 W ctx v) K' ∧ ∀ s, B.allowance (world2 W ctx v) manager s = 0 := by
+  have words : WordsEq W (world2 W ctx v) := by
+    refine ⟨fun k => ?_, fun _ => rfl⟩
+    unfold sload
+    rw [unsubscribe_account_away W ctx v manager (by rw [posm]; decide)]
+  exact ⟨covered.of_words words balance margin, fun s => allowance s (zero s)⟩
+
+private theorem unsubscribe_observations_of_layout {B : RuleBook} {W : World}
+    {ctx : CallContext} {v : Vals} (posm : ctx.recipient = Posm.addr)
+    (balances : Posm.addr ∉ B.token.reads) (allowances : Posm.addr ∉ B.allowanceReads) :
+    B.token.balance (world2 W ctx v) = B.token.balance W ∧
+      B.allowance (world2 W ctx v) = B.allowance W := by
+  constructor
+  · apply B.token.balance_local
+    intro a member k
+    rw [unsubscribe_account_away W ctx v a (fun eq => balances (by rw [← posm, eq]; exact member))]
+  · apply B.allowance_local
+    intro a member k
+    rw [unsubscribe_account_away W ctx v a (fun eq => allowances (by rw [← posm, eq]; exact member))]
+
 /-- Clearing the flag and subscriber address leaves the manager's words alone. It also
 preserves coverage and allowances for a token whose read accounts exclude the position
 manager. This applies before the code-size check, including the branch with no notification. -/
@@ -18,18 +50,9 @@ theorem unsubscribe_stores_keep_tokenState {S : List Bytes} {B : RuleBook} {W : 
     (covered : TokenState S B.token U W K) (zero : ∀ spender, B.allowance W manager spender = 0) :
     TokenState S B.token U (world2 W ctx v) K ∧
       ∀ spender, B.allowance (world2 W ctx v) manager spender = 0 := by
-  have kept (a : Address) (away : Posm.addr ≠ a) :
-      ((world2 W ctx v).state.get a) = W.state.get a := by
-    simp only [world2, world1, sstoreWorld, posm, State.setStorageValue_get_ne _ away]
-  have words : WordsEq W (world2 W ctx v) := by
-    refine ⟨fun k => ?_, fun _ => rfl⟩
-    unfold sload
-    rw [kept manager (by decide)]
-  have bal := B.token.balance_local (world2 W ctx v) W (fun a member k => by
-    rw [kept a (fun eq => balances (eq.symm ▸ member))])
-  have allow := B.allowance_local (world2 W ctx v) W (fun a member k => by
-    rw [kept a (fun eq => allowances (eq.symm ▸ member))])
-  exact ⟨covered.of_words words (by rw [bal]) (le_refl K), by rwa [allow]⟩
+  obtain ⟨balance, allowance⟩ := unsubscribe_observations_of_layout (W := W) (v := v) posm balances allowances
+  exact unsubscribe_stores_of_observations posm (le_refl K) (by rw [balance])
+    (fun s hz => by rwa [allowance]) covered zero
 
 /-- The bundled unsubscribe notifies the subscriber before removal. Its reverted or halted
 call restores the checkpoint. A successful outside notification preserves the token state
@@ -117,6 +140,39 @@ theorem unsubscribe_keeps_tokenState {seeds listed : List Bytes} {B : RuleBook}
 /-- At the reached unsubscribe call, recover its actual item from the frame run. The
 two position-manager writes and the subscriber's result carry the token state from
 entry to the world in which the withdrawal continues. -/
+theorem unsubscribe_site_of_observations {seeds listed : List Bytes} {B : RuleBook}
+    {root : CallMade} {entry site : Frame.Running} {exit : Except Fault Frame.Exit}
+    {W : World} {v : Vals} {m : Memory} {grant access : Nat} {U : Int} {K : Nat}
+    (run : Frame.Run entry (.exit exit)) (path : Frame.Run.Prefix entry site)
+    (apart : PreApart (seeds ++ listed ++ constantPres)) (posm : site.context.recipient = Posm.addr)
+    (nonstatic : site.context.isStatic = false)
+    (balance : B.token.balance W manager ≤ B.token.balance (world2 W site.context v) manager)
+    (allowance : ∀ s, B.allowance W manager s = 0 → B.allowance (world2 W site.context v) manager s = 0) (covered : TokenState (seeds ++ listed) B.token U W K)
+    (zero : ∀ spender, B.allowance W manager spender = 0)
+    (posted : site.state.world = world2 W site.context v)
+    (ours : Lp.Ours root.call.message.context) (keeps : KeepsRulesInside B root.attempt)
+    (withinRoot : ∀ item ∈ ownCalls (tried run), item ∈ ownCalls root.inside) :
+    let child := notifyChild site.context (world2 W site.context v) site.state v m grant access
+    let pending : Pending := ⟨.call 0xa0 0, false⟩
+    step site = .ok (.spawn child pending 0x326b) → Lp.TransferTracked seeds child →
+    ∃ made inside after, CallItemOf child made inside ∧ Item.call made inside after ∈ ownCalls root.inside ∧
+      ∀ resumed, resumeCaller site.context.block.rules child pending made.result = .ok resumed →
+        (CallView.succeeded made.result = true → ¬ Lp.Ours child.message.context) →
+        TokenState (seeds ++ listed) B.token U resumed.world K ∧
+          ∀ spender, B.allowance resumed.world manager spender = 0 := by
+  intro child pending spawn tracked
+  obtain ⟨made, inside, after, caller, message, item, inRun, agrees⟩ :=
+    payment_at_reached_site run path spawn
+  have found := withinRoot _ inRun
+  obtain ⟨funded, noAllowance⟩ := unsubscribe_stores_of_observations (v := v) posm
+    (le_refl K) (Nat.add_le_add_right balance K) allowance covered zero
+  refine ⟨made, inside, after, item, found, ?_⟩
+  intro resumed resumes outside
+  rw [agrees resumed resumes] at found
+  exact unsubscribe_keeps_tokenState apart posm nonstatic caller message item resumes found ours
+    (fun success => message.symm ▸ outside success) keeps tracked (posted ▸ funded) (posted ▸ noAllowance)
+
+/-- Read-account separation discharges the token observations at the reached call. -/
 theorem unsubscribe_site_tokenState {seeds listed : List Bytes} {B : RuleBook}
     {root : CallMade} {entry site : Frame.Running} {exit : Except Fault Frame.Exit}
     {W : World} {v : Vals} {m : Memory} {grant access : Nat} {U : Int} {K : Nat}
@@ -136,16 +192,8 @@ theorem unsubscribe_site_tokenState {seeds listed : List Bytes} {B : RuleBook}
         (CallView.succeeded made.result = true → ¬ Lp.Ours child.message.context) →
         TokenState (seeds ++ listed) B.token U resumed.world K ∧
           ∀ spender, B.allowance resumed.world manager spender = 0 := by
-  intro child pending spawn tracked
-  obtain ⟨made, inside, after, caller, message, item, inRun, agrees⟩ :=
-    payment_at_reached_site run path spawn
-  have found := withinRoot _ inRun
-  obtain ⟨funded, noAllowance⟩ := unsubscribe_stores_keep_tokenState (v := v)
-    posm balances allowances covered zero
-  refine ⟨made, inside, after, item, found, ?_⟩
-  intro resumed resumes outside
-  rw [agrees resumed resumes] at found
-  exact unsubscribe_keeps_tokenState apart posm nonstatic caller message item resumes found ours
-    (fun success => message.symm ▸ outside success) keeps tracked (posted ▸ funded) (posted ▸ noAllowance)
+  obtain ⟨balance, allowance⟩ := unsubscribe_observations_of_layout (W := W) (v := v) posm balances allowances
+  exact unsubscribe_site_of_observations run path apart posm nonstatic (by rw [balance])
+    (fun s hz => by rwa [allowance]) covered zero posted ours keeps withinRoot
 
 end Blanc.V4.Headline

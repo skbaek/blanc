@@ -94,3 +94,7 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.unsubscribe_site_tokenState
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.unsubscribe_stores_of_observations
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.unsubscribe_site_of_observations
+  [propext, Classical.choice, Quot.sound]
