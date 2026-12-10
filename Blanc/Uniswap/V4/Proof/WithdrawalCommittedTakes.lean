@@ -1,3 +1,4 @@
+import Blanc.Chain.CallFreeKeeps
 import Blanc.Lift.CallKeepSite
 import Blanc.Uniswap.V4.Headline.Withdrawal
 import Blanc.Uniswap.V4.Proof.WithdrawalCallList
@@ -8,7 +9,7 @@ namespace Blanc.V4.Headline
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.Lift.UniswapV4
 open PositionManager.GasCallback
-open PositionManager.GasToCall (managerWord)
+open PositionManager.GasToCall (managerWord lockKey)
 open PoolManager.GasUnlock (TakeTransferCall takePostedWorld)
 
 open Classical
@@ -362,39 +363,183 @@ theorem outside_at {a : Address} (managerApart : a ≠ manager) (posmApart : a �
   · exact managerApart (atAddress.symm.trans m.1)
   · exact posmApart (atAddress.symm.trans p.1)
 
-/-- The deployed callback packet decodes to its two currencies and the admitted recipient. -/
-theorem withdrawalCallback_paymentWords {min0 min1 : Nat} {C : CallContext} {W after : World} {t : U256} {x : Nat}
-    {r token : Address} (packet : C.calldata =
-      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) r)
-    (admitted : Lp.Admits r) (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token) :
-    PoolManager.GasModify.cw C 0x224 = 0 ∧ PoolManager.GasModify.cw C 0x244 = token.toU256 ∧
-      takePairRecipient C after (PoolManager.GasModify.cw C 0x264) = r.toU256 := by
-  refine ⟨?_, ?_, ?_⟩
+/-- **The take pays `recipient` for the request's recipient word `rword`.** `recipient` is neither
+contract nor `1` or `2`; and `rword` names it plainly, or is `1` (`ActionConstants.MSG_SENDER`,
+which the position manager's `_mapRecipient` reads as `msgSender()`, the address in its lock
+word) while `locker recipient` says the lock holds `recipient` where the take reads it. -/
+def Lp.RecipientResolves (locker : Address → Prop) (rword recipient : Address) : Prop :=
+  Lp.Admits recipient ∧ (rword = recipient ∨ rword = 1 ∧ locker recipient)
+
+/-- A plain word resolves to itself, whatever the lock holds. -/
+theorem Lp.RecipientResolves.plain {locker : Address → Prop} {r : Address} (admitted : Lp.Admits r) :
+    Lp.RecipientResolves locker r r :=
+  ⟨admitted, .inl rfl⟩
+
+/-- A resolution under one reading of the lock holds under any weaker one. -/
+theorem Lp.RecipientResolves.mono {locker locker' : Address → Prop} {rword recipient : Address}
+    (paid : Lp.RecipientResolves locker rword recipient) (weaker : locker recipient → locker' recipient) :
+    Lp.RecipientResolves locker' rword recipient :=
+  ⟨paid.1, paid.2.imp id fun named => ⟨named.1, weaker named.2⟩⟩
+
+/-- **The position manager's lock holds `r` in `w`**, and the position manager is protected there
+(it has a nonce or code). -/
+def Lp.HoldsLock (r : Address) (w : World) : Prop :=
+  (w.transientStorage.getD Posm.addr .empty).get lockKey = r.toU256 ∧ w.state.Protected Posm.addr
+
+/-- **The lock holds `r` where each of the position manager's `modifyLiquidity` calls in `items`
+starts.** -/
+def Lp.LockedForRemovals (items : List Item) (r : Address) : Prop :=
+  ∀ c : CallMade, Item.call c.call c.inside c.after ∈ items →
+    ByPosmToManager selModifyLiquidity c.call → Lp.HoldsLock r c.call.start
+
+/-- A list whose calls at its own level are exactly none has no call item. -/
+theorem CallView.NoCallItems.of_callsAre_nil {items : List Item}
+    (quiet : CallView.CallsAre (CallView.calls items) []) : CallView.NoCallItems items := by
+  intro made inside after seen
+  induction items with
+  | nil => exact List.not_mem_nil seen
+  | cons item rest ih =>
+    cases item with
+    | step before =>
+      exact ih quiet (by
+        rcases List.mem_cons.mp seen with same | later
+        · cases same
+        · exact later)
+    | call m i a => exact quiet.elim
+
+/-- **A call-free removal keeps the position manager's account**: the removal's call item is the
+child's, with its code run; its message is the child's and goes to the manager; its calls at its
+own level are exactly none; it succeeds in `after`; and the position manager is protected where
+its code starts. Then the position manager's storage, transient storage, code and nonce read at
+`after` as where the removal starts (`callFree_frame_keeps_account`). -/
+theorem Lp.posmKept_of_callFreeRemoval {made : Call} {inside : List Item} {child : Frame}
+    {output : Bytes} {gas : Nat} {meter : StateGasMeter} {after : World} {sub : Substate} {trail : Trail}
+    (item : CallItemOf child made inside) (ran : made.ranCode = true)
+    (message : made.message = child.message)
+    (toManager : made.message.context.recipient = manager)
+    (quiet : CallView.CallsAre (CallView.calls inside) [])
+    (prot : made.start.state.Protected Posm.addr)
+    (success : made.result = .ok (.success output gas meter after sub trail)) :
+    AccountKept Posm.addr made.start after := by
+  rcases item with ⟨notRan, _⟩ | ⟨_, cr, raw, c, entered, start, result, contents⟩
+  · rw [ran] at notRan; cases notRan
+  · have noCalls : CallView.NoCallItems (tried c) := by
+      rw [← contents]; exact CallView.NoCallItems.of_callsAre_nil quiet
+    have notPosm : child.message.context.recipient ≠ Posm.addr := by
+      rw [← message, toManager]; decide +kernel
+    rw [start] at prot ⊢
+    exact callFree_frame_keeps_account entered c noCalls notPosm prot (result.symm.trans success)
+
+/-- The removal call a callback's rows begin with is the position manager's `modifyLiquidity`. -/
+theorem withdrawalCallback_headRole {running : Frame.Running} {e : Frame.Run.End}
+    (run : Frame.Run running e) (posm : Lp.RunsPosm running.context) {removal : CallMade}
+    {C : CallContext} {W : World} {s : Frame.State} {v : Vals} {L acc : Nat}
+    (atCall : Item.call removal.call removal.inside removal.after ∈ calls (tried run))
+    (message : removal.call.message = (modifyChild C W s v L acc).message) :
+    ByPosmToManager selModifyLiquidity removal.call := by
+  refine ⟨⟨running.context, caller_of_mem_calls_tried run atCall, posm⟩, ?_, ?_⟩
+  · rw [message]
+    exact managerWord_toAddress
+  · rw [message]
+    change calldataSelector (modifyCalldata _) = selModifyLiquidity
+    simp only [modifyCalldata, List.append_assoc, selector_four]
+    decide +kernel
+
+/-- The deployed callback packet decodes to its two currencies. -/
+theorem withdrawalCallback_currencyWords {min0 min1 : Nat} {C : CallContext} {W : World} {t : U256}
+    {x : Nat} {rword token : Address} (packet : C.calldata =
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword)
+    (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token) :
+    PoolManager.GasModify.cw C 0x224 = 0 ∧ PoolManager.GasModify.cw C 0x244 = token.toU256 := by
+  refine ⟨?_, ?_⟩
   · change Bytes.toU256 (C.calldata.sliceD (U256.toNat 0x224) 32 0) = _
-    rw [packet, Lp.callback_wordWith t x min0 min1 _ _ r 0x224 17 (Lp.currency W t 0).toU256 (by decide +kernel) rfl, native]
+    rw [packet, Lp.callback_wordWith t x min0 min1 _ _ rword 0x224 17 (Lp.currency W t 0).toU256 (by decide +kernel) rfl, native]
     rfl
   · change Bytes.toU256 (C.calldata.sliceD (U256.toNat 0x244) 32 0) = _
-    rw [packet, Lp.callback_wordWith t x min0 min1 _ _ r 0x244 18 (Lp.currency W t 1).toU256 (by decide +kernel) rfl, currency]
-  · have raw : PoolManager.GasModify.cw C 0x264 = r.toU256 := by
-      change Bytes.toU256 (C.calldata.sliceD (U256.toNat 0x264) 32 0) = _
-      rw [packet]
-      exact Lp.callback_wordWith t x min0 min1 _ _ r 0x264 19 _ (by decide +kernel) rfl
-    rw [raw]
-    unfold takePairRecipient
-    change (if r.toU256.and addrMask = 1 then _ else if r.toU256.and addrMask = 2 then _ else _) = _
-    have one : r.toU256 ≠ 1 := fun eq => admitted.2.2.1 (Address.toU256_inj eq)
-    have two : r.toU256 ≠ 2 := fun eq => admitted.2.2.2 (Address.toU256_inj eq)
+    rw [packet, Lp.callback_wordWith t x min0 min1 _ _ rword 0x244 18 (Lp.currency W t 1).toU256 (by decide +kernel) rfl, currency]
+
+/-- The take's resolver maps the deployed callback packet's recipient word to the recipient the
+take pays: the word itself if it names an admitted recipient plainly, or, for the sender's alias
+`1`, the address in the position manager's lock word where the take reads it. -/
+theorem withdrawalCallback_takeRecipient {min0 min1 : Nat} {C : CallContext} {after : World}
+    {t : U256} {x : Nat} {c0 c1 rword recipient : Address}
+    (packet : C.calldata = Lp.callbackCalldataWith t x min0 min1 c0 c1 rword)
+    (paid : Lp.RecipientResolves
+      (fun r => (after.transientStorage.getD C.recipient .empty).get lockKey = r.toU256) rword recipient) :
+    takePairRecipient C after (PoolManager.GasModify.cw C 0x264) = recipient.toU256 := by
+  have raw : PoolManager.GasModify.cw C 0x264 = rword.toU256 := by
+    change Bytes.toU256 (C.calldata.sliceD (U256.toNat 0x264) 32 0) = _
+    rw [packet]
+    exact Lp.callback_wordWith t x min0 min1 _ _ rword 0x264 19 _ (by decide +kernel) rfl
+  rw [raw]
+  unfold takePairRecipient
+  obtain ⟨admitted, plain | ⟨one, lock⟩⟩ := paid
+  · subst plain
+    change (if rword.toU256.and addrMask = 1 then _ else if rword.toU256.and addrMask = 2 then _ else _) = _
+    have one : rword.toU256 ≠ 1 := fun eq => admitted.2.2.1 (Address.toU256_inj eq)
+    have two : rword.toU256 ≠ 2 := fun eq => admitted.2.2.2 (Address.toU256_inj eq)
     rw [and_mask160_addr, ite_eq_right one, ite_eq_right two]
+  · subst one
+    change (if (1 : Address).toU256.and addrMask = 1 then _ else _) = _
+    rw [ite_eq_left (show (1 : Address).toU256.and addrMask = 1 by decide +kernel)]
+    exact lock
+
+/-- The deployed callback packet decodes to its two currencies and the recipient the take pays
+(`withdrawalCallback_takeRecipient`). -/
+theorem withdrawalCallback_paymentWords {min0 min1 : Nat} {C : CallContext} {W after : World} {t : U256} {x : Nat}
+    {rword recipient token : Address} (packet : C.calldata =
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword)
+    (paid : Lp.RecipientResolves
+      (fun r => (after.transientStorage.getD C.recipient .empty).get lockKey = r.toU256) rword recipient)
+    (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token) :
+    PoolManager.GasModify.cw C 0x224 = 0 ∧ PoolManager.GasModify.cw C 0x244 = token.toU256 ∧
+      takePairRecipient C after (PoolManager.GasModify.cw C 0x264) = recipient.toU256 :=
+  ⟨(withdrawalCallback_currencyWords packet native currency).1,
+    (withdrawalCallback_currencyWords packet native currency).2,
+    withdrawalCallback_takeRecipient packet paid⟩
+
+/-- **The recipient a callback's takes pay**, read from its rows: the take's resolver maps the
+request's word to `recipient`. For the sender's alias, the lock word the take reads is where the
+removal returned; the removal makes no call and runs at the manager, so the position manager's lock
+word there is the one where the removal started, which holds `recipient`. -/
+theorem withdrawalCallback_rowsRecipient {min0 min1 : Nat} {running : Frame.Running} {e : Frame.Run.End}
+    (run : Frame.Run running e) {W : World} {a rword recipient : Address} {t : U256} {x : Nat}
+    {site : Frame.Running} {access : Nat} {after middle : World} {delta fees : U256}
+    {firstFloors secondFloors : Option (Nat × Nat)}
+    (posm : Lp.RunsPosm running.context)
+    (rows : Lp.WithdrawalCallbackRows W a t x min0 min1 rword site access after middle delta fees
+      (calls (tried run)) firstFloors secondFloors)
+    (paid : Lp.RecipientResolves (Lp.LockedForRemovals (calls (tried run))) rword recipient) :
+    takePairRecipient site.context after (PoolManager.GasModify.cw site.context 0x264) =
+      recipient.toU256 := by
+  obtain ⟨packet, seen⟩ := rows
+  obtain ⟨removal, atCall, actual⟩ := first_record seen
+  have ctx : site.context = running.context :=
+    Option.some.inj (actual.1.1.symm.trans (caller_of_mem_calls_tried run atCall))
+  have role := withdrawalCallback_headRole run posm atCall actual.1.2.1
+  have atLock : Lp.RecipientResolves
+      (fun r => (after.transientStorage.getD site.context.recipient .empty).get lockKey = r.toU256)
+      rword recipient := by
+    refine paid.mono fun locked => ?_
+    obtain ⟨held, prot⟩ := locked removal atCall role
+    obtain ⟨gas, meter, sub, trail, result⟩ := actual.2.2.2
+    have kept := Lp.posmKept_of_callFreeRemoval actual.1.2.2 actual.2.1 actual.1.2.1 role.2.1
+      actual.2.2.1 prot result
+    rw [ctx, posm.1, kept.transient]
+    exact held
+  exact withdrawalCallback_takeRecipient packet atLock
 
 /-- Read the committed ETH/token takes directly from the running position manager's withdrawal
 callback. The removal call and its two-word reply are the ones in that same trace. Execution
-determines the sender and the order, including either or both zero-credit skips. -/
+determines the sender and the order, including either or both zero-credit skips. The takes pay
+the recipient the request's word resolves to (`paid`). -/
 theorem withdrawalCallback_removalAndTakesWith {min0 min1 : Nat} {middleOK : World → Prop} {running : Frame.Running} {e : Frame.Run.End} (run : Frame.Run running e)
-    {W : World} {a r token : Address} {t : U256} {x : Nat}
-    (posm : Lp.RunsPosm running.context) (admitted : Lp.Admits r)
+    {W : World} {a rword recipient token : Address} {t : U256} {x : Nat}
+    (posm : Lp.RunsPosm running.context)
+    (paid : Lp.RecipientResolves (Lp.LockedForRemovals (calls (tried run))) rword recipient)
     (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token)
     (erc20 : token ≠ 0) (apart : token ≠ manager ∧ token ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCallsWith middleOK W a t x min0 min1 r (calls (tried run))) :
+    (recorded : Lp.WithdrawalCallbackCallsWith middleOK W a t x min0 min1 rword (calls (tried run))) :
     ∃ (removal : CallMade) (after middle : World) (delta fees : U256),
       middleOK middle ∧ Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
       removal.call.caller = some running.context ∧
@@ -402,10 +547,12 @@ theorem withdrawalCallback_removalAndTakesWith {min0 min1 : Nat} {middleOK : Wor
       (∃ gas meter sub trail, removal.call.result =
         .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail)) ∧
       List.Forall₂ (CommittedTakeMatches (tried run))
-        (takeCalls running.context 0 r.toU256 (delta.arithmeticShiftRight 128) after ++
-          takeCalls running.context token.toU256 r.toU256 (U256.signextend 0xf delta) middle)
+        (takeCalls running.context 0 recipient.toU256 (delta.arithmeticShiftRight 128) after ++
+          takeCalls running.context token.toU256 recipient.toU256 (U256.signextend 0xf delta) middle)
         (committedTakes (tried run)) := by
-  obtain ⟨site, access, after, middle, delta, fees, checked, packet, seen⟩ := recorded
+  obtain ⟨site, access, after, middle, delta, fees, checked, rows⟩ := recorded
+  have chosenWord := withdrawalCallback_rowsRecipient run posm rows paid
+  obtain ⟨packet, seen⟩ := rows
   obtain ⟨removal, atCall, actual⟩ := first_record seen
   have caller := caller_of_mem_calls_tried run atCall
   have ctx : site.context = running.context := Option.some.inj (actual.1.1.symm.trans caller)
@@ -413,10 +560,10 @@ theorem withdrawalCallback_removalAndTakesWith {min0 min1 : Nat} {middleOK : Wor
   let w0 := PoolManager.GasModify.cw C 0x224
   let w1 := PoolManager.GasModify.cw C 0x244
   let chosen := takePairRecipient C after (PoolManager.GasModify.cw C 0x264)
-  obtain ⟨word0, word1, chosenWord⟩ := withdrawalCallback_paymentWords (after := after) packet admitted native currency
+  obtain ⟨word0, word1⟩ := withdrawalCallback_currencyWords packet native currency
   change w0 = 0 at word0
   change w1 = token.toU256 at word1
-  change chosen = r.toU256 at chosenWord
+  change chosen = recipient.toU256 at chosenWord
   have taken := committedTakes_of_removalRows (ctx := C) (cur0 := w0) (cur1 := w1) (selected := chosen)
     (by change Lp.RunsPosm site.context; rw [ctx]; exact posm) (fun made inside row take => by
       have selector := take.2.2
@@ -427,28 +574,22 @@ theorem withdrawalCallback_removalAndTakesWith {min0 min1 : Nat} {middleOK : Wor
     (fun _ _ row => row.2.2.1)
     (fun cr dest => by
       rw [word0, ite_eq_left (by decide +kernel : (0 : U256).toAddress = 0), chosenWord, toAddress_toU256] at dest
-      exact outside_at admitted.1 admitted.2.1 dest)
+      exact outside_at paid.1.1 paid.1.2.1 dest)
     (fun cr dest => by
       rw [word1, toAddress_toU256, ite_eq_right erc20] at dest
       exact outside_at apart.1 apart.2 dest) seen
   rw [word0, word1, chosenWord, show C = running.context from ctx] at taken
-  have modifyRole : ByPosmToManager selModifyLiquidity removal.call := by
-    refine ⟨⟨running.context, caller, posm⟩, ?_, ?_⟩
-    · rw [actual.1.2.1]
-      exact managerWord_toAddress
-    · rw [actual.1.2.1]
-      change calldataSelector (modifyCalldata _) = selModifyLiquidity
-      simp only [modifyCalldata, List.append_assoc, selector_four]
-      decide +kernel
-  exact ⟨removal, after, middle, delta, fees, checked, atCall, caller, modifyRole, actual.2.2.2, taken⟩
+  exact ⟨removal, after, middle, delta, fees, checked, atCall, caller,
+    withdrawalCallback_headRole run posm atCall actual.1.2.1, actual.2.2.2, taken⟩
 
 /-- The removal and ordered takes of a callback recorded without a checkpoint condition. -/
 theorem withdrawalCallback_removalAndTakes {min0 min1 : Nat} {running : Frame.Running} {e : Frame.Run.End} (run : Frame.Run running e)
-    {W : World} {a r token : Address} {t : U256} {x : Nat}
-    (posm : Lp.RunsPosm running.context) (admitted : Lp.Admits r)
+    {W : World} {a rword recipient token : Address} {t : U256} {x : Nat}
+    (posm : Lp.RunsPosm running.context)
+    (paid : Lp.RecipientResolves (Lp.LockedForRemovals (calls (tried run))) rword recipient)
     (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token)
     (erc20 : token ≠ 0) (apart : token ≠ manager ∧ token ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCalls W a t x min0 min1 r (calls (tried run))) :
+    (recorded : Lp.WithdrawalCallbackCalls W a t x min0 min1 rword (calls (tried run))) :
     ∃ (removal : CallMade) (after middle : World) (delta fees : U256),
       Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
       removal.call.caller = some running.context ∧
@@ -456,32 +597,33 @@ theorem withdrawalCallback_removalAndTakes {min0 min1 : Nat} {running : Frame.Ru
       (∃ gas meter sub trail, removal.call.result =
         .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail)) ∧
       List.Forall₂ (CommittedTakeMatches (tried run))
-        (takeCalls running.context 0 r.toU256 (delta.arithmeticShiftRight 128) after ++
-          takeCalls running.context token.toU256 r.toU256 (U256.signextend 0xf delta) middle)
+        (takeCalls running.context 0 recipient.toU256 (delta.arithmeticShiftRight 128) after ++
+          takeCalls running.context token.toU256 recipient.toU256 (U256.signextend 0xf delta) middle)
         (committedTakes (tried run)) := by
   obtain ⟨removal, after, middle, delta, fees, _, evidence⟩ :=
-    withdrawalCallback_removalAndTakesWith run posm admitted native currency erc20 apart
+    withdrawalCallback_removalAndTakesWith run posm paid native currency erc20 apart
       (Lp.WithdrawalCallbackCalls.withTrue recorded)
   exact ⟨removal, after, middle, delta, fees, evidence⟩
 
 /-- The ordered takes and the actual removal result, forgetting its selector. -/
 theorem withdrawalCallback_committedTakes {min0 min1 : Nat} {running : Frame.Running} {e : Frame.Run.End} (run : Frame.Run running e)
-    {W : World} {a r token : Address} {t : U256} {x : Nat}
-    (posm : Lp.RunsPosm running.context) (admitted : Lp.Admits r)
+    {W : World} {a rword recipient token : Address} {t : U256} {x : Nat}
+    (posm : Lp.RunsPosm running.context)
+    (paid : Lp.RecipientResolves (Lp.LockedForRemovals (calls (tried run))) rword recipient)
     (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token)
     (erc20 : token ≠ 0) (apart : token ≠ manager ∧ token ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCalls W a t x min0 min1 r (calls (tried run))) :
+    (recorded : Lp.WithdrawalCallbackCalls W a t x min0 min1 rword (calls (tried run))) :
     ∃ (removal : CallMade) (after middle : World) (delta fees : U256),
       Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
       removal.call.caller = some running.context ∧
       (∃ gas meter sub trail, removal.call.result =
         .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail)) ∧
       List.Forall₂ (CommittedTakeMatches (tried run))
-        (takeCalls running.context 0 r.toU256 (delta.arithmeticShiftRight 128) after ++
-          takeCalls running.context token.toU256 r.toU256 (U256.signextend 0xf delta) middle)
+        (takeCalls running.context 0 recipient.toU256 (delta.arithmeticShiftRight 128) after ++
+          takeCalls running.context token.toU256 recipient.toU256 (U256.signextend 0xf delta) middle)
         (committedTakes (tried run)) := by
   obtain ⟨removal, after, middle, delta, fees, atCall, caller, _, result, taken⟩ :=
-    withdrawalCallback_removalAndTakes run posm admitted native currency erc20 apart recorded
+    withdrawalCallback_removalAndTakes run posm paid native currency erc20 apart recorded
   exact ⟨removal, after, middle, delta, fees, atCall, caller, result, taken⟩
 
 end Blanc.V4.Headline

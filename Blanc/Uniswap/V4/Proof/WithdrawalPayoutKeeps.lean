@@ -127,7 +127,7 @@ theorem withdrawal_payout_keeps_of_records {min0 min1 : Nat} {W w : World} {root
       | call => exact ⟨observed.1, PositionManager.GasCallback.takePairObservedCalls_forgetFloors .leaf observed.2⟩
   have recordedCB : Lp.WithdrawalCallbackCalls W root.call.message.context.caller held.t ask.amount min0 min1
       ask.recipient (calls (tried run)) := ⟨site, access, after, middle, delta, fees, plain⟩
-  have single := modifies.trans (withdrawalCallback_committedRemoval run admitted c0 c1
+  have single := modifies.trans (withdrawalCallback_committedRemoval run (.plain admitted) c0 c1
     books.forCurrency1.token.addr_ne_zero apart recordedCB found role)
   rw [only] at single
   cases List.cons.inj single |>.1

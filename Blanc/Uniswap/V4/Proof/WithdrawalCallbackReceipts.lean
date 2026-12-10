@@ -120,13 +120,14 @@ take, and the payment gas and depth floors pays the public amount. All takes, ra
 membership, ordering, signed lanes, and the state at which the amount is read come from the
 recorded run. The enclosing request supplies the correspondence with its committed trace. -/
 theorem withdrawalCallback_paidAsOwedAtWith {min0 min1 : Nat} {middleOK : World → Prop} {running : Frame.Running} {e : Frame.Run.End}
-    (run : Frame.Run running e) {W : World} {a : Address} {books : RuleBooks} {held : Holding}
+    (run : Frame.Run running e) {W : World} {a rword : Address} {books : RuleBooks} {held : Holding}
     {ask : Ask} {root : CallMade} {kept : Item} {seeds : List Bytes} {U : Int} {K gas depth : Nat}
     (posm : Lp.RunsPosm running.context) (native : held.pool.currency0 = 0)
     (token : held.pool.currency1 = books.forCurrency1.token.addr)
-    (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
+    (pool : Lp.poolKey W held.t = held.pool)
+    (paid : Lp.RecipientResolves (Lp.LockedForRemovals (calls (tried run))) rword ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCallsWith middleOK W a held.t ask.amount min0 min1 ask.recipient (calls (tried run)))
+    (recorded : Lp.WithdrawalCallbackCallsWith middleOK W a held.t ask.amount min0 min1 rword (calls (tried run)))
     (enclosed : takesIn kept = committedTakes (tried run))
     (scope : ∀ i ∈ ownCalls (tried run), i ∈ ownCalls root.inside)
     (exactAt : ∀ c : CallMade, Item.call c.call c.inside c.after ∈ calls (tried run) →
@@ -153,7 +154,7 @@ theorem withdrawalCallback_paidAsOwedAtWith {min0 min1 : Nat} {middleOK : World 
   have c0 : Lp.currency W held.t 0 = 0 := by change (Lp.poolKey W held.t).currency0 = _; rw [pool, native]
   have c1 : Lp.currency W held.t 1 = B.token.addr := by change (Lp.poolKey W held.t).currency1 = _; rw [pool, token]
   obtain ⟨removal, after, middle, delta, fees, checked, present, _, role, returned, order⟩ :=
-    withdrawalCallback_removalAndTakesWith run posm admitted c0 c1 B.token.addr_ne_zero apart recorded
+    withdrawalCallback_removalAndTakesWith run posm paid c0 c1 B.token.addr_ne_zero apart recorded
   obtain ⟨exactRemoval, sameState⟩ := exactAt removal present role
   obtain ⟨g, meter, sub, trail, reply⟩ := returned
   obtain ⟨removed, amounts⟩ := removalExact_at_reply exactRemoval sameState reply
@@ -209,13 +210,14 @@ theorem withdrawalCallback_paidAsOwedAtWith {min0 min1 : Nat} {middleOK : World 
 
 /-- A callback whose token funding is provided at each recorded positive take. -/
 theorem withdrawalCallback_paidAsOwedAt {min0 min1 : Nat} {running : Frame.Running} {e : Frame.Run.End}
-    (run : Frame.Run running e) {W : World} {a : Address} {books : RuleBooks} {held : Holding}
+    (run : Frame.Run running e) {W : World} {a rword : Address} {books : RuleBooks} {held : Holding}
     {ask : Ask} {root : CallMade} {kept : Item} {seeds : List Bytes} {U : Int} {K gas depth : Nat}
     (posm : Lp.RunsPosm running.context) (native : held.pool.currency0 = 0)
     (token : held.pool.currency1 = books.forCurrency1.token.addr)
-    (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
+    (pool : Lp.poolKey W held.t = held.pool)
+    (paid : Lp.RecipientResolves (Lp.LockedForRemovals (calls (tried run))) rword ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCalls W a held.t ask.amount min0 min1 ask.recipient (calls (tried run)))
+    (recorded : Lp.WithdrawalCallbackCalls W a held.t ask.amount min0 min1 rword (calls (tried run)))
     (enclosed : takesIn kept = committedTakes (tried run))
     (scope : ∀ i ∈ ownCalls (tried run), i ∈ ownCalls root.inside)
     (exactAt : ∀ c : CallMade, Item.call c.call c.inside c.after ∈ calls (tried run) →
@@ -238,21 +240,22 @@ theorem withdrawalCallback_paidAsOwedAt {min0 min1 : Nat} {running : Frame.Runni
       (∃ g meter sub trail, removal.call.result = .ok (.success (delta.toBytes ++ fees.toBytes) g meter after sub trail)) ∧
       Lp.RemovedExactly removal.call.start held.t ask.amount after ∧
       PaidAsOwedAt books held ask removal.call.start kept := by
-  exact withdrawalCallback_paidAsOwedAtWith run posm native token pool admitted apart
+  exact withdrawalCallback_paidAsOwedAtWith run posm native token pool paid apart
     (Lp.WithdrawalCallbackCalls.withTrue recorded) enclosed scope exactAt pending member ours pays
     (fun arm amount found _ live take => resources arm amount found live take)
 
 /-- Token solvency and the count at the second take come from the recorded callback checkpoint.
 The gas and depth of the token payment come from the grant recorded at its take. -/
 theorem withdrawalCallback_paidAsOwedAt_of_funded {min0 min1 : Nat} {running : Frame.Running} {e : Frame.Run.End}
-    (run : Frame.Run running e) {W : World} {a : Address} {books : RuleBooks} {held : Holding}
+    (run : Frame.Run running e) {W : World} {a rword : Address} {books : RuleBooks} {held : Holding}
     {ask : Ask} {root : CallMade} {kept : Item} {seeds : List Bytes} {U : Int} {K g0 d0 gas depth : Nat}
     (posm : Lp.RunsPosm running.context) (native : held.pool.currency0 = 0)
     (token : held.pool.currency1 = books.forCurrency1.token.addr)
-    (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
+    (pool : Lp.poolKey W held.t = held.pool)
+    (paid : Lp.RecipientResolves (Lp.LockedForRemovals (calls (tried run))) rword ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
     (recorded : Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
-      deltaCount w ≤ 1) g0 d0 gas depth W a held.t ask.amount min0 min1 ask.recipient (calls (tried run)))
+      deltaCount w ≤ 1) g0 d0 gas depth W a held.t ask.amount min0 min1 rword (calls (tried run)))
     (enclosed : takesIn kept = committedTakes (tried run))
     (scope : ∀ i ∈ ownCalls (tried run), i ∈ ownCalls root.inside)
     (exactAt : ∀ c : CallMade, Item.call c.call c.inside c.after ∈ calls (tried run) →
@@ -270,10 +273,10 @@ theorem withdrawalCallback_paidAsOwedAt_of_funded {min0 min1 : Nat} {running : F
   have c0 : Lp.currency W held.t 0 = 0 := by change (Lp.poolKey W held.t).currency0 = _; rw [pool, native]
   have c1 : Lp.currency W held.t 1 = books.forCurrency1.token.addr := by
     change (Lp.poolKey W held.t).currency1 = _; rw [pool, token]
-  apply withdrawalCallback_paidAsOwedAtWith run posm native token pool admitted apart recorded.forgetFloors
+  apply withdrawalCallback_paidAsOwedAtWith run posm native token pool paid apart recorded.forgetFloors
     enclosed scope exactAt pending member ours pays
   intro arm amount found checked live take
-  have grant := funded_token_take_grant recorded admitted c0 c1 books.forCurrency1.token.addr_ne_zero
+  have grant := funded_token_take_grant recorded c0 c1 books.forCurrency1.token.addr_ne_zero
     ((CallView.call_mem_calls _).mpr found) take
   exact ⟨checked.1.coveredAt, checked.2, fun _ _ _ paid => take.paymentFloors grant paid⟩
 

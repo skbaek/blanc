@@ -49,11 +49,12 @@ theorem withdrawalCallback_removal_after {min0 min1 : Nat} {r : Frame.Running} {
 /-- The callback's singleton committed removal returned a two-word reply in some world, and
 the callback's recorded call item for it resumed in exactly that world. -/
 theorem withdrawalCallback_committedRemoval_after {min0 min1 : Nat} {r : Frame.Running} {e : Frame.Run.End}
-    (run : Frame.Run r e) {W : World} {a recipient token : Address} {t : U256} {x : Nat}
-    (posm : Lp.RunsPosm r.context) (admitted : Lp.Admits recipient)
+    (run : Frame.Run r e) {W : World} {a rword recipient token : Address} {t : U256} {x : Nat}
+    (posm : Lp.RunsPosm r.context)
+    (paid : Lp.RecipientResolves (Lp.LockedForRemovals (calls (tried run))) rword recipient)
     (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token) (erc20 : token ≠ 0)
     (apart : token ≠ manager ∧ token ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCalls W a t x min0 min1 recipient (calls (tried run))) :
+    (recorded : Lp.WithdrawalCallbackCalls W a t x min0 min1 rword (calls (tried run))) :
     ∃ (removal : CallMade) (after : World) (delta fees : U256),
       committedBy selModifyLiquidity (tried run) = [removal] ∧
       Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
@@ -61,9 +62,9 @@ theorem withdrawalCallback_committedRemoval_after {min0 min1 : Nat} {r : Frame.R
         .ok (.success (delta.toBytes ++ fees.toBytes) g meter after sub trail)) ∧
       removal.after = after := by
   obtain ⟨removal, after, _, delta, fees, present, _, role, ⟨g, meter, sub, trail, result⟩, _⟩ :=
-    withdrawalCallback_removalAndTakes run posm admitted native currency erc20 apart recorded
+    withdrawalCallback_removalAndTakes run posm paid native currency erc20 apart recorded
   exact ⟨removal, after, delta, fees,
-    withdrawalCallback_committedRemoval run admitted native currency erc20 apart recorded present role,
+    withdrawalCallback_committedRemoval run paid native currency erc20 apart recorded present role,
     present, ⟨g, meter, sub, trail, result⟩,
     withdrawalCallback_removal_after run posm recorded present role result⟩
 
@@ -71,17 +72,19 @@ theorem withdrawalCallback_committedRemoval_after {min0 min1 : Nat} {r : Frame.R
 reached in that very request. Its reserve and open count come from the funded callback, and
 the token payment's gas and depth from the grant its take records. -/
 theorem withdrawalRequest_paidAsOwedAt {min0 min1 : Nat} {W : World} {root : CallMade} {books : RuleBooks}
-    {held : Holding} {ask : Ask} {seeds : List Bytes} {U : Int} {K g0 d0 gas depth : Nat}
+    {held : Holding} {ask : Ask} {seeds : List Bytes} {U : Int} {K g0 d0 gas depth : Nat} {rword : Address}
     (posm : Lp.RunsPosm root.call.message.context)
     (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
-    (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
+    (pool : Lp.poolKey W held.t = held.pool)
+    (paid : Lp.RecipientResolves
+      (fun r => r = root.call.message.context.caller ∧ W.state.Protected Posm.addr) rword ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
     (recorded : Lp.WithdrawalEnvelopeCalls root.call.message.context
       (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
-        deltaCount w ≤ 1) g0 d0 gas depth W root.call.message.context.caller held.t ask.amount min0 min1 ask.recipient)
+        deltaCount w ≤ 1) g0 d0 gas depth W root.call.message.context.caller held.t ask.amount min0 min1 rword)
       (calls root.inside))
     (opens : Lp.RemovalOpensThen W root.call.message.context held.t ask.amount min0 min1
-      (Lp.currency W held.t 0) (Lp.currency W held.t 1) ask.recipient
+      (Lp.currency W held.t 0) (Lp.currency W held.t 1) rword
       (fun c _ => Lp.RemovalExact W held.t ask.amount c) root.inside)
     (pending : 0 ≤ U) (member : deltaPre Posm.addr books.forCurrency1.token.addr ∈ seeds)
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt) :
@@ -103,8 +106,16 @@ theorem withdrawalRequest_paidAsOwedAt {min0 min1 : Nat} {W : World} {root : Cal
       Lp.RemovalExact W held.t ask.amount c.call ∧ W.state = c.call.start.state := by
     cases unique c seen sel
     exact ⟨exactRemoval, by rw [start, Lp.callbackWorld_state]⟩
-  obtain ⟨removal, after, delta, fees, seen, sel, reply, removed, paid⟩ :=
-    withdrawalCallback_paidAsOwedAt_of_funded run who native token pool admitted apart rows enclosed
+  have locked : Lp.RecipientResolves (Lp.LockedForRemovals (calls (tried run))) rword ask.recipient := by
+    refine paid.mono fun ⟨sender, prot⟩ c seen sel => ?_
+    rw [unique c seen sel, start, sender]
+    refine ⟨?_, by rw [Lp.callbackWorld_state]; exact prot⟩
+    unfold Lp.callbackWorld Lp.unlockedWorld tstoreWorld
+    dsimp only
+    rw [TransientStorage.getD_setStorageValue_ne _ (by decide +kernel : manager ≠ Posm.addr)]
+    exact getD_setStorageValue_self _ _ _ _
+  obtain ⟨removal, after, delta, fees, seen, sel, reply, removed, owed⟩ :=
+    withdrawalCallback_paidAsOwedAt_of_funded run who native token pool locked apart rows enclosed
       scope exactAt pending member (.inr posm) pays
   have rawMember := (CallView.call_mem_calls _).mp seen
   obtain ⟨g, meter, sub, trail, result⟩ := reply
@@ -112,9 +123,9 @@ theorem withdrawalRequest_paidAsOwedAt {min0 min1 : Nat} {W : World} {root : Cal
   have c0 : Lp.currency W held.t 0 = 0 := by change (Lp.poolKey W held.t).currency0 = _; rw [pool, native]
   have c1 : Lp.currency W held.t 1 = books.forCurrency1.token.addr := by
     change (Lp.poolKey W held.t).currency1 = _; rw [pool, token]
-  have only := modifies.trans (withdrawalCallback_committedRemoval run admitted c0 c1
+  have only := modifies.trans (withdrawalCallback_committedRemoval run locked c0 c1
     books.forCurrency1.token.addr_ne_zero apart rows.forgetFloors.forget seen sel)
   exact ⟨removal, after, delta, fees, scope _ (mem_ownCalls_of_immediate rawMember), only, sel,
-    (congrArg (fun c : CallMade => c.call.start) (unique removal seen sel)).trans start, ⟨g, meter, sub, trail, result⟩, resumed, removed, paid⟩
+    (congrArg (fun c : CallMade => c.call.start) (unique removal seen sel)).trans start, ⟨g, meter, sub, trail, result⟩, resumed, removed, owed⟩
 
 end Blanc.V4.Headline

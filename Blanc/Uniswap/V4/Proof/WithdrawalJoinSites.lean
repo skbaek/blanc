@@ -585,7 +585,7 @@ theorem withdrawal_join_of_frame_books {min0 min1 : Nat} {f : Frame} {root : Cal
       nativePays pays rules layout covered zero code fits payments
   obtain ⟨returns, inside⟩ := withdrawal_returnsTo_of_run item entered kind run hrec cleared locked
   rw [← inside, ← ctxEq] at opens recorded
-  exact withdrawal_join (by rw [ctxEq]; exact ⟨hrec, hcode⟩) native token pool admitted apart
+  exact withdrawal_join (by rw [ctxEq]; exact ⟨hrec, hcode⟩) native token pool (.plain admitted) apart
     recorded opens (le_refl 0) tokenMember pays returns fun removal only start removed =>
       endpoints removal out.world only start removed returns
 

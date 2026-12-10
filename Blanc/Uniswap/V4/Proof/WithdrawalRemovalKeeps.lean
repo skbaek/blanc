@@ -23,21 +23,6 @@ namespace Blanc.V4.Headline
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.Lift.UniswapV4 Blanc.V4 Blanc.V4.Proof
 
-/-- A list whose calls at its own level are exactly none has no call item. -/
-theorem CallView.NoCallItems.of_callsAre_nil {items : List Item}
-    (quiet : CallView.CallsAre (CallView.calls items) []) : CallView.NoCallItems items := by
-  intro made inside after seen
-  induction items with
-  | nil => exact List.not_mem_nil seen
-  | cons item rest ih =>
-    cases item with
-    | step before =>
-      exact ih quiet (by
-        rcases List.mem_cons.mp seen with same | later
-        · cases same
-        · exact later)
-    | call m i a => exact quiet.elim
-
 /-- **Equal position-manager storage keeps the position manager's words of every token.** -/
 theorem Lp.recordFlagKept_of_storage {ref w : World} (t : U256)
     (same : (w.state.get Posm.addr).storage = (ref.state.get Posm.addr).storage) :
@@ -60,16 +45,9 @@ theorem Lp.recordFlagKept_of_callFreeRemoval {removal : CallMade} {child : Frame
     (quiet : CallView.CallsAre (CallView.calls removal.inside) [])
     (prot : removal.call.start.state.Protected Posm.addr)
     (success : removal.call.result = .ok (.success output gas meter removal.after sub trail)) :
-    Lp.RecordFlagKept removal.call.start t removal.after := by
-  rcases item with ⟨notRan, _⟩ | ⟨_, cr, raw, c, entered, start, result, inside⟩
-  · rw [ran] at notRan; cases notRan
-  · have noCalls : CallView.NoCallItems (tried c) := by
-      rw [← inside]; exact CallView.NoCallItems.of_callsAre_nil quiet
-    have notPosm : child.message.context.recipient ≠ Posm.addr := by
-      rw [← message, toManager]; decide +kernel
-    rw [start] at prot ⊢
-    have kept := callFree_frame_keeps_account entered c noCalls notPosm prot (result.symm.trans success)
-    exact Lp.recordFlagKept_of_storage t kept.storage
+    Lp.RecordFlagKept removal.call.start t removal.after :=
+  Lp.recordFlagKept_of_storage t
+    (Lp.posmKept_of_callFreeRemoval item ran message toManager quiet prot success).storage
 
 /-- **T3 part 2, from the callback's rows.** In the callback's run (the position manager's code),
 whose recorded calls are the withdrawal's rows, the manager's `modifyLiquidity` call keeps the
