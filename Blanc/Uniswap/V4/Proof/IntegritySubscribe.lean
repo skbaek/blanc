@@ -223,15 +223,18 @@ private theorem subscriptionStores {F : Frame.Run.Node} {ref : World} {t : U256}
     · exact ((by decide : (9 : U256) ≠ 10) same).elim
     · exact ((by decide : (7 : U256) ≠ 10) same).elim
 
+private theorem subscribeEntryOf {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2d) :
+    ∃ entry : SubscribeEntry, entrySelector F = abiSelector entry := by
+  simp only [rowB2d, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with h | h
+  · exact ⟨.subscribe, h⟩
+  · exact ⟨.unsubscribe, h⟩
+
 /-- **Row B2d**: all integrity clauses in I0 for `subscribe` and `unsubscribe`, for every frame of
 the position manager, whatever its exit (prefix form). -/
 theorem subscribe_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2d) := by
   intro F member frame _static _sized
-  obtain ⟨entry, eq⟩ : ∃ entry : SubscribeEntry, entrySelector F = abiSelector entry := by
-    simp only [rowB2d, List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with h | h
-    · exact ⟨.subscribe, h⟩
-    · exact ⟨.unsubscribe, h⟩
+  obtain ⟨entry, eq⟩ := subscribeEntryOf member
   have word := selectorWord entry eq
   have walk := subscribeWalk entry word frame
   have selected : entrySelector F ∈ subscriptionSelectors := by
@@ -243,5 +246,13 @@ theorem subscribe_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2d) := by
     (fun _ hx => subscribe_no_tstore entry frame.code frame.entered.pc frame.entered.stack word hx)
     (fun c s hc spawn _ => callSafe ((walk c hc).2 s spawn))
   exact ⟨shape, fun _ _ _ apart => subscriptionStores frame selected apart (fun w hw => (walk w hw).1)⟩
+
+/-- **Every spawn of a frame of row B2d is a `SubCall`** (F2, H-self): its data begins with `0xf1`
+(`exttload`), `0x8d` (`notifySubscribe`) or `0xaf` (`notifyUnsubscribe`). -/
+theorem subscribe_entries_spawns {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2d)
+    (frame : PosmFrame F) :
+    ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → SubCall x s := by
+  obtain ⟨entry, eq⟩ := subscribeEntryOf member
+  exact fun x hx => (subscribeWalk entry (selectorWord entry eq) frame x hx).2
 
 end Blanc.V4.Proof

@@ -76,7 +76,7 @@ theorem Lp.etherToken_finishZeroRemovalKept {root : CallMade} {site : Frame.Runn
     Lp.EtherTokenPaymentSites root site 0x280 after seeds B r → Lp.EtherTokenKeepSites site 0x280 after carry →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCallsKept carry (fun w => TokenState (seeds ++ listed) B.token U w K ∧
-        deltaCount w ≤ 1) g0 d0 g1 d1 W a t 0 r out.world) ∧
+        deltaCount w ≤ 1) g0 d0 g1 d1 W a t 0 0 0 r out.world) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child C V base lo up slot liq in0 in1 fees delta events postKey0 postKey1 first after
     selected req flag childCaller childRec childPacket childWorld spawn enough owed reserve width
@@ -87,7 +87,8 @@ theorem Lp.etherToken_finishZeroRemovalKept {root : CallMade} {site : Frame.Runn
   obtain ⟨upperFits, lowerFits, upperOK, lowerOK⟩ := zeroModifyReply_checks same
   exact Lp.etherToken_finishRemovalKept packet native token paid notStatic depth siteGas
     apart nativeMember tokenMember pending ours admitted tokenOutside nativePays tokenPays rules posted req flag receipt
-    quiet upperFits lowerFits upperOK lowerOK ((Nat.add_le_add_left bounded _).trans reserve) width tracked layout
+    quiet upperFits lowerFits upperOK lowerOK (PositionManager.GasCallback.lanesMeet_zero _)
+    ((Nat.add_le_add_left bounded _).trans reserve) width tracked layout
     covered zero code fits stage0 stage1 sites keeps
 
 /-- `Lp.etherToken_finishZeroRemovalKept` with no carry. -/
@@ -146,7 +147,7 @@ theorem Lp.etherToken_finishZeroRemovalFunded {root : CallMade} {site : Frame.Ru
     Lp.EtherTokenPaymentSites root site 0x280 after seeds B r →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCalls (fun w => TokenState (seeds ++ listed) B.token U w K ∧
-        deltaCount w ≤ 1) g0 d0 g1 d1 W a t 0 r) ∧
+        deltaCount w ≤ 1) g0 d0 g1 d1 W a t 0 0 0 r) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child C V base lo up slot liq in0 in1 fees delta events postKey0 postKey1 first after
     selected req flag childCaller childRec childPacket childWorld spawn enough owed reserve width
@@ -217,7 +218,7 @@ theorem Lp.etherToken_finishZeroRemoval {root : CallMade} {site : Frame.Running}
     TakePairStage ctx after (cw ctx 0x224) selected → TakePairStage ctx after (cw ctx 0x244) selected →
     Lp.EtherTokenPaymentSites root site 0x280 after seeds B r →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-      (Lp.WithdrawalCallbackCalls W a t 0 r) ∧
+      (Lp.WithdrawalCallbackCalls W a t 0 0 0 r) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child C V base lo up slot liq in0 in1 fees delta events postKey0 postKey1 first after
     selected req flag childCaller childRec childPacket childWorld spawn enough owed reserve width

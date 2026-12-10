@@ -232,20 +232,31 @@ private theorem transferShape {F : Frame.Run.Node}
       unfold locker tload
       rw [unchanged]
 
+private theorem transferEntryOf {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2c) :
+    ∃ entry : TransferEntry, entrySelector F = transferSelector entry := by
+  simp only [rowB2c, transferSelectors, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with h | h | h
+  · exact ⟨.transferFrom, h⟩
+  · exact ⟨.safeTransferFrom, h⟩
+  · exact ⟨.safeTransferFromData, h⟩
+
 /-- **Row B2c**: all integrity clauses in I0 for `transferFrom` and the two `safeTransferFrom`
 entries, proved from the deployed bytecode, for every frame of the position manager, whatever its
 exit (prefix form). -/
 theorem transfer_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2c) := by
   intro F member frame _static _sized
-  obtain ⟨entry, eq⟩ : ∃ entry : TransferEntry, entrySelector F = transferSelector entry := by
-    simp only [rowB2c, transferSelectors, List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with h | h | h
-    · exact ⟨.transferFrom, h⟩
-    · exact ⟨.safeTransferFrom, h⟩
-    · exact ⟨.safeTransferFromData, h⟩
+  obtain ⟨entry, eq⟩ := transferEntryOf member
   have steps := transferSteps entry eq frame
   have free := fun x hx => UniswapV4.PositionManager.TransferSites.entry_spine entry frame.code frame.entered.pc
     frame.entered.stack (transferWord entry eq) (x := x) hx
   exact ⟨transferShape steps free, fun _ _ _ apart => transferStores entry eq frame apart steps⟩
+
+/-- **Every spawn of a frame of row B2c is a `TransferCall`** (F2, H-self): its selector is
+`exttload`'s, `notifyUnsubscribe`'s or `onERC721Received`'s. -/
+theorem transfer_entries_spawns {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2c)
+    (frame : PosmFrame F) :
+    ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → TransferCall x s := by
+  obtain ⟨entry, eq⟩ := transferEntryOf member
+  exact fun x hx => (transferSteps entry eq frame x hx).2
 
 end Blanc.V4.Proof

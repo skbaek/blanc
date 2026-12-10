@@ -31,18 +31,20 @@ calls, the removal it opens read exactly, the token's payout rule, the call retu
 removal, starting where the callback starts, leaving the position as `Lp.RemovedExactly` says in
 the world the callback resumed in, and the call returning in `w'`, the three endpoint facts hold),
 the withdrawal is made in that call. -/
-theorem withdrawal_join {W : World} {root : CallMade} {books : RuleBooks} {held : Holding} {ask : Ask}
-    {seeds : List Bytes} {U : Int} {K g0 d0 gas depth : Nat} {w' : World}
+theorem withdrawal_join {min0 min1 : Nat} {W : World} {root : CallMade} {books : RuleBooks} {held : Holding} {ask : Ask}
+    {seeds : List Bytes} {U : Int} {K g0 d0 gas depth : Nat} {w' : World} {rword : Address}
     (posm : Lp.RunsPosm root.call.message.context)
     (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
-    (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
+    (pool : Lp.poolKey W held.t = held.pool)
+    (paid : Lp.RecipientResolves
+      (fun r => r = root.call.message.context.caller ∧ W.state.Protected Posm.addr) rword ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
     (recorded : Lp.WithdrawalEnvelopeCalls root.call.message.context
       (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
-        deltaCount w ≤ 1) g0 d0 gas depth W root.call.message.context.caller held.t ask.amount ask.recipient)
+        deltaCount w ≤ 1) g0 d0 gas depth W root.call.message.context.caller held.t ask.amount min0 min1 rword)
       (calls root.inside))
-    (opens : Lp.RemovalOpensThen W root.call.message.context held.t ask.amount
-      (Lp.currency W held.t 0) (Lp.currency W held.t 1) ask.recipient
+    (opens : Lp.RemovalOpensThen W root.call.message.context held.t ask.amount min0 min1
+      (Lp.currency W held.t 0) (Lp.currency W held.t 1) rword
       (fun c _ => Lp.RemovalExact W held.t ask.amount c) root.inside)
     (pending : 0 ≤ U) (member : deltaPre Posm.addr books.forCurrency1.token.addr ∈ seeds)
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
@@ -53,7 +55,7 @@ theorem withdrawal_join {W : World} {root : CallMade} {books : RuleBooks} {held 
       Lp.WithdrawalEndpoints held ask removal w') :
     WithdrawnIn books held ask root.call.result root.kept := by
   obtain ⟨removal, after, _, _, _, only, _, start, _, resumed, removed, paid⟩ :=
-    withdrawalRequest_paidAsOwedAt posm native token pool admitted apart recorded opens pending member pays
+    withdrawalRequest_paidAsOwedAt posm native token pool paid apart recorded opens pending member pays
   rw [← resumed] at removed
   obtain ⟨afresh, lower, unsubscribed⟩ := endpoints removal only start removed
   exact ⟨w', removal, returns, only, paid, afresh, lower, unsubscribed⟩
@@ -92,13 +94,13 @@ frame supplies the funded envelope, the exact removal and the call's return at r
 (`withdrawal_join`) gives `WithdrawnIn`. Still taken: the per-site `core` and `funded` (the
 latter is what `Lp.etherToken_finishRemoval` concludes from its own per-site premises), the
 public pool, recipient and token facts, the seed bookkeeping, and T3 (`endpoints`, WSL's). -/
-theorem withdrawal_join_of_frame {f : Frame} {root : CallMade} {s : Frame.State} {G : Nat} {W : World}
+theorem withdrawal_join_of_frame {min0 min1 : Nat} {f : Frame} {root : CallMade} {s : Frame.State} {G : Nat} {W : World}
     {books : RuleBooks} {held : Holding} {ask : Ask} {seeds : List Bytes} {U : Int}
-    {K g0 d0 gas depth : Nat} (deadline : Nat)
+    {K g0 d0 gas depth : Nat} {rword : Address} (deadline : Nat)
     (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
     (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
     (hcode : f.message.context.code = Posm.code) (hfork : f.message.context.block.fork ∈ managerForks)
-    (hcd : f.message.context.calldata = Lp.withdrawalUntil W held.t ask.amount ask.recipient deadline)
+    (hcd : f.message.context.calldata = Lp.withdrawalWith W held.t ask.amount deadline min0 min1 rword)
     (hlive : f.message.context.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
     (hstatic : f.message.context.isStatic = false)
     (hdepth : 4 + max d0 depth ≤ f.message.context.depthLeft) (hrec : f.message.context.recipient = Posm.addr)
@@ -110,17 +112,18 @@ theorem withdrawal_join_of_frame {f : Frame} {root : CallMade} {s : Frame.State}
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
     (hgas : Lp.withdrawGasFloor false g0 gas 0 ≤ G)
     (core : ∀ callback state site access,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount ask.recipient callback state site access →
-      Lp.NegativeModifyCore W f.message.context.caller held.t ask.amount site access fun _ _ _ _ => True)
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 rword callback state site access →
+      Lp.NegativeModifyCore W f.message.context.caller held.t ask.amount min0 min1 site access fun _ _ _ _ => True)
     (funded : ∀ callback state site access,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount ask.recipient callback state site access →
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 rword callback state site access →
       ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
         (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
-          deltaCount w ≤ 1) g0 d0 gas depth W f.message.context.caller held.t ask.amount ask.recipient) ∧
+          deltaCount w ≤ 1) g0 d0 gas depth W f.message.context.caller held.t ask.amount min0 min1 rword) ∧
         (out.world.transientStorage.getD PositionManager.GasToCall.managerWord.toAddress .empty).get
           PoolManager.countSlotU256 = 0)
     (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
-    (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
+    (pool : Lp.poolKey W held.t = held.pool)
+    (paid : Lp.RecipientResolves (· = f.message.context.caller) rword ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
     (pending : 0 ≤ U) (member : deltaPre Posm.addr books.forCurrency1.token.addr ∈ seeds)
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
@@ -130,13 +133,19 @@ theorem withdrawal_join_of_frame {f : Frame} {root : CallMade} {s : Frame.State}
       ReturnsTo root.call.result w' → Lp.WithdrawalEndpoints held ask removal w') :
     WithdrawnIn books held ask root.call.result root.kept := by
   obtain ⟨out, run, _, cleared, locked, opens, recorded⟩ :=
-    Lp.withdrawalUntil_negative_fundedExact (g1 := gas) (d1 := depth) held.t ask.amount ask.recipient
+    Lp.withdrawalUntil_negative_fundedExact (g1 := gas) (d1 := depth) held.t ask.amount rword
       deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet
       wordsApart hfresh hG hgas core funded
   obtain ⟨returns, inside⟩ := withdrawal_returnsTo_of_run item entered kind run hrec cleared locked
   have ctxEq : root.call.message.context = f.message.context := by rw [message]
   rw [← inside, ← ctxEq] at opens recorded
-  exact withdrawal_join (by rw [ctxEq]; exact ⟨hrec, hcode⟩) native token pool admitted apart recorded opens
+  have prot : W.state.Protected Posm.addr := by
+    refine .inr ?_
+    change (W.state.getCode Posm.addr).size ≠ 0
+    rw [hposm]
+    decide +kernel
+  exact withdrawal_join (by rw [ctxEq]; exact ⟨hrec, hcode⟩) native token pool
+    (paid.mono fun sender => ⟨sender.trans (by rw [ctxEq]), prot⟩) apart recorded opens
     pending member pays returns fun removal only start removed =>
       endpoints removal out.world only start removed returns
 

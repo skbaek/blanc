@@ -29,11 +29,11 @@ theorem bh0 {s : Frame.State} {G : Nat} (R : Req ctx v) (B : IsHolder v)
     (h638 : Sh W s [(U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), (U256.and
       (U256.and v.ow 0xffffffffffffffffffffffffffffffffffffffff)
       0xffffffffffffffffffffffffffffffffffffffff), v.t, v.lockW, (U256.and v.lockW
-      0xffffffffffffffffffffffffffffffffffffffff), 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0, 0x0,
+      0xffffffffffffffffffffffffffffffffffffffff), 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0, v.m1,
       0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (hm3 v) G 4538)
     (hg : 4604 ≤ G)
-    (k : ∀ s', Sh W s' [0x0, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1,
+    (k : ∀ s', Sh W s' [0x0, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1,
       0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (hm3 v) G 4604 → Reach ⟨0x4a44, ctx, s'⟩ P) :
     Reach ⟨0x32d6, ctx, s⟩ P := by
@@ -42,7 +42,7 @@ theorem bh0 {s : Frame.State} {G : Nat} (R : Req ctx v) (B : IsHolder v)
     (of_decide_eq_true rfl)
     0x1 B.own 4541 rfl fun s639 h639 => ?_
   refine h639.swap hc 2 (S' := [(U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), v.t,
-    v.lockW, 0x1, 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
+    v.lockW, 0x1, 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
     0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl (pc := 0x32d7) (nextAt_trie (by decide +kernel))
     (by omega) 4544 rfl fun s640 h640 => ?_
   refine h640.dup hc 3 (v := 0x1) rfl (pc := 0x32d8) (nextAt_trie (by decide +kernel)) (by omega)
@@ -73,7 +73,7 @@ theorem bh0 {s : Frame.State} {G : Nat} (R : Req ctx v) (B : IsHolder v)
     h651 => ?_
   refine h651.pop hc (pc := 0x32e7) (nextAt_trie (by decide +kernel)) (by omega) 4589 rfl fun s652
     h652 => ?_
-  refine h652.swap hc 0 (S' := [0x4a42, 0x1, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0,
+  refine h652.swap hc 0 (S' := [0x4a42, 0x1, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0,
     0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl (pc := 0x32e8)
     (nextAt_trie (by decide +kernel))
     (by omega) 4592 rfl fun s653 h653 => ?_
@@ -91,13 +91,13 @@ theorem ba0 {s : Frame.State} {G : Nat} (R : Req ctx v) (B : IsApproved v)
     (h638 : Sh W s [(U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), (U256.and
       (U256.and v.ow 0xffffffffffffffffffffffffffffffffffffffff)
       0xffffffffffffffffffffffffffffffffffffffff), v.t, v.lockW, (U256.and v.lockW
-      0xffffffffffffffffffffffffffffffffffffffff), 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0, 0x0,
+      0xffffffffffffffffffffffffffffffffffffffff), 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0, v.m1,
       0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (hm3 v) G 4538)
     (hg : 4651 ≤ G)
     (k : ∀ s', Sh W s' [(keccakTwoWords v.t 0x4), 0xffffffffffffffffffffffffffffffffffffffff,
       (U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), v.lockW, v.t, 0x4a42, v.lockW,
-      v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4,
+      v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4,
       0x91dd7346]
       (am5 v) G 4651 → Reach ⟨0x3342, ctx, s'⟩ P) :
     Reach ⟨0x32d6, ctx, s⟩ P := by
@@ -107,7 +107,7 @@ theorem ba0 {s : Frame.State} {G : Nat} (R : Req ctx v) (B : IsApproved v)
     (of_decide_eq_true rfl)
     0x0 B.own 4541 rfl fun s639 h639 => ?_
   refine h639.swap hc 2 (S' := [(U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), v.t,
-    v.lockW, 0x0, 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
+    v.lockW, 0x0, 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
     0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl (pc := 0x32d7) (nextAt_trie (by decide +kernel))
     (by omega) 4544 rfl fun s640 h640 => ?_
   refine h640.dup hc 3 (v := 0x0) rfl (pc := 0x32d8) (nextAt_trie (by decide +kernel)) (by omega)
@@ -124,14 +124,14 @@ theorem ba0 {s : Frame.State} {G : Nat} (R : Req ctx v) (B : IsApproved v)
   refine h644.jumpdest hc (pc := 0x332a) (jumpAt_trie (by decide +kernel)) (by omega) 4564 rfl fun
     s645 h645 => ?_
   refine h645.swap hc 0 (S' := [v.t, (U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff),
-    v.lockW, 0x0, 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
+    v.lockW, 0x0, 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
     0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl (pc := 0x332b) (nextAt_trie (by decide +kernel))
     (by omega) 4567 rfl fun s646 h646 => ?_
   refine h646.dup hc 0 (v := v.t) rfl (pc := 0x332c) (nextAt_trie (by decide +kernel)) (by omega)
     (of_decide_eq_true rfl) 4570 rfl fun s647 h647 => ?_
   refine h647.swap hc 3 (S' := [0x0, v.t, (U256.and v.lockW
     0xffffffffffffffffffffffffffffffffffffffff), v.lockW, v.t, 0x4a42, v.lockW, v.x, v.t, 0x204,
-    0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
     (pc := 0x332d) (nextAt_trie (by decide +kernel))
     (by omega) 4573 rfl fun s648 h648 => ?_
   refine h648.pop hc (pc := 0x332e) (nextAt_trie (by decide +kernel)) (by omega) 4575 rfl fun s649
@@ -183,10 +183,10 @@ theorem ba0 {s : Frame.State} {G : Nat} (R : Req ctx v) (B : IsApproved v)
 theorem ba1 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (B : IsApproved v)
     (h662 : Sh W s [(keccakTwoWords v.t 0x4), 0xffffffffffffffffffffffffffffffffffffffff, (U256.and
       v.lockW 0xffffffffffffffffffffffffffffffffffffffff), v.lockW, v.t, 0x4a42, v.lockW, v.x, v.t,
-      0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
+      0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (am5 v) G 4651)
     (hg : 6814 ≤ G)
-    (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Sh W s' [0x0, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5,
+    (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Sh W s' [0x0, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5,
       0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (am5 v) G' 6814 → Reach ⟨0x4a44, ctx, s'⟩ P) :
     Reach ⟨0x3342, ctx, s⟩ P := by
@@ -201,7 +201,7 @@ theorem ba1 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (B 
   refine h664.bin hc (op := .eq) rfl (pc := 0x3344) (nextAt_trie (by decide +kernel)) (by omega)
     (of_decide_eq_true rfl)
     0x1 B.app 6757 rfl fun s665 h665 => ?_
-  refine h665.swap hc 1 (S' := [v.t, v.lockW, 0x1, 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0, 0x0,
+  refine h665.swap hc 1 (S' := [v.t, v.lockW, 0x1, 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0, v.m1,
     0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl (pc := 0x3345)
     (nextAt_trie (by decide +kernel))
     (by omega) 6760 rfl fun s666 h666 => ?_
@@ -230,7 +230,7 @@ theorem ba1 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (B 
     h676 => ?_
   refine h676.pop hc (pc := 0x32e7) (nextAt_trie (by decide +kernel)) (by omega) 6799 rfl fun s677
     h677 => ?_
-  refine h677.swap hc 0 (S' := [0x4a42, 0x1, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0,
+  refine h677.swap hc 0 (S' := [0x4a42, 0x1, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0,
     0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl (pc := 0x32e8)
     (nextAt_trie (by decide +kernel))
     (by omega) 6802 rfl fun s678 h678 => ?_
@@ -248,13 +248,13 @@ theorem bo0 {s : Frame.State} {G : Nat} (R : Req ctx v) (B : IsOperator v)
     (h638 : Sh W s [(U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), (U256.and
       (U256.and v.ow 0xffffffffffffffffffffffffffffffffffffffff)
       0xffffffffffffffffffffffffffffffffffffffff), v.t, v.lockW, (U256.and v.lockW
-      0xffffffffffffffffffffffffffffffffffffffff), 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0, 0x0,
+      0xffffffffffffffffffffffffffffffffffffffff), 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0, v.m1,
       0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (hm3 v) G 4538)
     (hg : 4651 ≤ G)
     (k : ∀ s', Sh W s' [(keccakTwoWords v.t 0x4), 0xffffffffffffffffffffffffffffffffffffffff,
       (U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), v.lockW, v.t, 0x4a42, v.lockW,
-      v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4,
+      v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4,
       0x91dd7346]
       (om5 v) G 4651 → Reach ⟨0x3342, ctx, s'⟩ P) :
     Reach ⟨0x32d6, ctx, s⟩ P := by
@@ -264,7 +264,7 @@ theorem bo0 {s : Frame.State} {G : Nat} (R : Req ctx v) (B : IsOperator v)
     (of_decide_eq_true rfl)
     0x0 B.own 4541 rfl fun s639 h639 => ?_
   refine h639.swap hc 2 (S' := [(U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff), v.t,
-    v.lockW, 0x0, 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
+    v.lockW, 0x0, 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
     0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl (pc := 0x32d7) (nextAt_trie (by decide +kernel))
     (by omega) 4544 rfl fun s640 h640 => ?_
   refine h640.dup hc 3 (v := 0x0) rfl (pc := 0x32d8) (nextAt_trie (by decide +kernel)) (by omega)
@@ -281,14 +281,14 @@ theorem bo0 {s : Frame.State} {G : Nat} (R : Req ctx v) (B : IsOperator v)
   refine h644.jumpdest hc (pc := 0x332a) (jumpAt_trie (by decide +kernel)) (by omega) 4564 rfl fun
     s645 h645 => ?_
   refine h645.swap hc 0 (S' := [v.t, (U256.and v.lockW 0xffffffffffffffffffffffffffffffffffffffff),
-    v.lockW, 0x0, 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
+    v.lockW, 0x0, 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
     0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl (pc := 0x332b) (nextAt_trie (by decide +kernel))
     (by omega) 4567 rfl fun s646 h646 => ?_
   refine h646.dup hc 0 (v := v.t) rfl (pc := 0x332c) (nextAt_trie (by decide +kernel)) (by omega)
     (of_decide_eq_true rfl) 4570 rfl fun s647 h647 => ?_
   refine h647.swap hc 3 (S' := [0x0, v.t, (U256.and v.lockW
     0xffffffffffffffffffffffffffffffffffffffff), v.lockW, v.t, 0x4a42, v.lockW, v.x, v.t, 0x204,
-    0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
     (pc := 0x332d) (nextAt_trie (by decide +kernel))
     (by omega) 4573 rfl fun s648 h648 => ?_
   refine h648.pop hc (pc := 0x332e) (nextAt_trie (by decide +kernel)) (by omega) 4575 rfl fun s649
@@ -340,12 +340,12 @@ theorem bo0 {s : Frame.State} {G : Nat} (R : Req ctx v) (B : IsOperator v)
 theorem bo1 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (B : IsOperator v)
     (h662 : Sh W s [(keccakTwoWords v.t 0x4), 0xffffffffffffffffffffffffffffffffffffffff, (U256.and
       v.lockW 0xffffffffffffffffffffffffffffffffffffffff), v.lockW, v.t, 0x4a42, v.lockW, v.x, v.t,
-      0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
+      0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (om5 v) G 4651)
     (hg : 6825 ≤ G)
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Sh W s' [0x3303,
       0xffffffffffffffffffffffffffffffffffffffff, v.lockW, v.t, 0xff, 0x4a42, v.lockW, v.x, v.t,
-      0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
+      0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (om5 v) G' 6825 → Reach ⟨0x32fb, ctx, s'⟩ P) :
     Reach ⟨0x3342, ctx, s⟩ P := by
   have hc := R.code
@@ -359,7 +359,7 @@ theorem bo1 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (B 
   refine h664.bin hc (op := .eq) rfl (pc := 0x3344) (nextAt_trie (by decide +kernel)) (by omega)
     (of_decide_eq_true rfl)
     0x0 B.app 6757 rfl fun s665 h665 => ?_
-  refine h665.swap hc 1 (S' := [v.t, v.lockW, 0x0, 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0, 0x0,
+  refine h665.swap hc 1 (S' := [v.t, v.lockW, 0x0, 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0, v.m1,
     0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl (pc := 0x3345)
     (nextAt_trie (by decide +kernel))
     (by omega) 6760 rfl fun s666 h666 => ?_
@@ -390,13 +390,13 @@ theorem bo1 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (B 
   refine h676.push hc (pc := 0x32eb) [0xff] (by decide) (nextAt_trie (by decide +kernel))
     (by decide) (by omega) (of_decide_eq_true rfl)
     0xff 6799 (by decide +kernel) rfl fun s677 h677 => ?_
-  refine h677.swap hc 2 (S' := [0x0, v.t, v.lockW, 0xff, 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0,
-    0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+  refine h677.swap hc 2 (S' := [0x0, v.t, v.lockW, 0xff, 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0,
+    v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
     (pc := 0x32ed) (nextAt_trie (by decide +kernel))
     (by omega) 6802 rfl fun s678 h678 => ?_
   refine h678.pop hc (pc := 0x32ee) (nextAt_trie (by decide +kernel)) (by omega) 6804 rfl fun s679
     h679 => ?_
-  refine h679.swap hc 0 (S' := [v.lockW, v.t, 0xff, 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0, 0x0,
+  refine h679.swap hc 0 (S' := [v.lockW, v.t, 0xff, 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0, v.m1,
     0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl (pc := 0x32ef)
     (nextAt_trie (by decide +kernel))
     (by omega) 6807 rfl fun s680 h680 => ?_
@@ -424,13 +424,13 @@ theorem bo1 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (B 
   `SLOAD`. -/
 theorem bo2 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (F : Facts v)
     (h686 : Sh W s [0x3303, 0xffffffffffffffffffffffffffffffffffffffff, v.lockW, v.t, 0xff, 0x4a42,
-      v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2,
+      v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2,
       0xe4, 0x91dd7346]
       (om5 v) G 6825)
     (hg : 9034 ≤ G)
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Sh W s' [0x0, 0x2b5, 0x3303, (U256.and v.ow
       0xffffffffffffffffffffffffffffffffffffffff), 0xffffffffffffffffffffffffffffffffffffffff,
-      v.lockW, 0x3325, 0xff, 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0,
+      v.lockW, 0x3325, 0xff, 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0,
       0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (om7 v) G' 9034 → Reach ⟨0x2664, ctx, s'⟩ P) :
     Reach ⟨0x32fb, ctx, s⟩ P := by
@@ -440,7 +440,7 @@ theorem bo2 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (F 
     (by decide) (by omega) (of_decide_eq_true rfl)
     0x3325 6828 (by decide +kernel) rfl fun s687 h687 => ?_
   refine h687.swap hc 3 (S' := [v.t, 0x3303, 0xffffffffffffffffffffffffffffffffffffffff, v.lockW,
-    0x3325, 0xff, 0x4a42, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
+    0x3325, 0xff, 0x4a42, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
     0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl (pc := 0x32fe) (nextAt_trie (by decide +kernel))
     (by omega) 6831 rfl fun s688 h688 => ?_
   refine h688.push hc (pc := 0x32ff) [0x26, 0x48] (by decide) (nextAt_trie (by decide +kernel))
@@ -499,7 +499,7 @@ theorem bo2 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (F 
     (U256.and v.ow 0xffffffffffffffffffffffffffffffffffffffff) rfl 9022 rfl fun s706 h706 => ?_
   refine h706.swap hc 0 (S' := [0x3303, (U256.and v.ow 0xffffffffffffffffffffffffffffffffffffffff),
     0xffffffffffffffffffffffffffffffffffffffff, v.lockW, 0x3325, 0xff, 0x4a42, v.lockW, v.x, v.t,
-    0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
     (pc := 0x265e) (nextAt_trie (by decide +kernel))
     (by omega) 9025 rfl fun s707 h707 => ?_
   refine h707.push hc (pc := 0x265f) [0x02, 0xb5] (by decide) (nextAt_trie (by decide +kernel))
@@ -517,11 +517,11 @@ theorem bo2 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (F 
 theorem bo3 {s : Frame.State} {G : Nat} (R : Req ctx v)
     (h710 : Sh W s [0x0, 0x2b5, 0x3303, (U256.and v.ow 0xffffffffffffffffffffffffffffffffffffffff),
       0xffffffffffffffffffffffffffffffffffffffff, v.lockW, 0x3325, 0xff, 0x4a42, v.lockW, v.x, v.t,
-      0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
+      0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (om7 v) G 9034)
     (hg : 9159 ≤ G)
     (k : ∀ s', Sh W s' [0xa0, 0x1, 0x1, v.lockW, v.opInner, 0x3325, 0xff, 0x4a42, v.lockW, v.x,
-      v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
+      v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (om9 v) G 9159 → Reach ⟨0x3317, ctx, s'⟩ P) :
     Reach ⟨0x2664, ctx, s⟩ P := by
   have hc := R.code
@@ -582,7 +582,7 @@ theorem bo3 {s : Frame.State} {G : Nat} (R : Req ctx v)
     (of_decide_eq_true rfl)
     v.opInner (scratch_hash _ _ _ (om9_w0 v) (om9_w20 v)) 9147 rfl fun s730 h730 => ?_
   refine h730.swap hc 0 (S' := [v.lockW, v.opInner, 0x3325, 0xff, 0x4a42, v.lockW, v.x, v.t, 0x204,
-    0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
+    v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl
     (pc := 0x3310) (nextAt_trie (by decide +kernel))
     (by omega) 9150 rfl fun s731 h731 => ?_
   refine h731.push hc (pc := 0x3311) [0x01] (by decide) (nextAt_trie (by decide +kernel))
@@ -600,10 +600,10 @@ theorem bo3 {s : Frame.State} {G : Nat} (R : Req ctx v)
   `SLOAD`. -/
 theorem bo4 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (B : IsOperator v)
     (h734 : Sh W s [0xa0, 0x1, 0x1, v.lockW, v.opInner, 0x3325, 0xff, 0x4a42, v.lockW, v.x, v.t,
-      0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
+      0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (om9 v) G 9159)
     (hg : 11356 ≤ G)
-    (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Sh W s' [0x0, v.lockW, v.x, v.t, 0x204, 0x0, 0x0, 0x2b5,
+    (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 → Sh W s' [0x0, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5,
       0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
       (om11 v) G' 11356 → Reach ⟨0x4a44, ctx, s'⟩ P) :
     Reach ⟨0x3317, ctx, s⟩ P := by
@@ -643,7 +643,7 @@ theorem bo4 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (B 
       (scratch_hash _ _ _ (om11_w0 v) (om11_w20 v)) 9226 rfl fun s744 h744 => ?_
   refine h744.swap hc 0 (S' := [0x3325, (keccakTwoWords (U256.and
     0xffffffffffffffffffffffffffffffffffffffff v.lockW) v.opInner), 0xff, 0x4a42, v.lockW, v.x,
-    v.t, 0x204, 0x0, 0x0, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346])
+    v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346])
     rfl (pc := 0x3323) (nextAt_trie (by decide +kernel))
     (by omega) 9229 rfl fun s745 h745 => ?_
   refine h745.jump hc (pc := 0x3324) (jumpAt_trie (by decide +kernel)) jd3325 (by omega) 0x3325
@@ -656,7 +656,7 @@ theorem bo4 {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v) (B 
   refine h748.bin hc (op := .and) rfl (pc := 0x3327) (nextAt_trie (by decide +kernel)) (by omega)
     (of_decide_eq_true rfl)
     (U256.and v.opw 0xff) rfl 11341 rfl fun s749 h749 => ?_
-  refine h749.swap hc 0 (S' := [0x4a42, (U256.and v.opw 0xff), v.lockW, v.x, v.t, 0x204, 0x0, 0x0,
+  refine h749.swap hc 0 (S' := [0x4a42, (U256.and v.opw 0xff), v.lockW, v.x, v.t, 0x204, v.m0, v.m1,
     0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957, 0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]) rfl (pc := 0x3328)
     (nextAt_trie (by decide +kernel))
     (by omega) 11344 rfl fun s750 h750 => ?_

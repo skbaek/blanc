@@ -188,3 +188,12 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Headline.funded_token_take_grant
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.withdrawalCallback_takeRecipient
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.withdrawalCallback_rowsRecipient
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.Lp.posmKept_of_callFreeRemoval
+  [propext, Classical.choice, Quot.sound]

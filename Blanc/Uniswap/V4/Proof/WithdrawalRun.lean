@@ -73,7 +73,7 @@ what was tried (`items`) has:
 3. at pc `0x5791`, the removal: the position manager's `modifyLiquidity` of the manager, no value,
    not static, three levels deeper, on the call data for the token's position and the amount
    (`Lp.modifyCalldata W t x`), starting in the same world. -/
-def Lp.RemovalOpens (W : World) (ctx : CallContext) (t : U256) (x : Nat) (c0 c1 r : Address)
+def Lp.RemovalOpens (W : World) (ctx : CallContext) (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address)
     (items : List CallView.Item) : Prop :=
   Lp.CallAt items ctx 0x21ba fun unlock inside =>
     unlock.message.kind = .call ∧
@@ -84,7 +84,7 @@ def Lp.RemovalOpens (W : World) (ctx : CallContext) (t : U256) (x : Nat) (c0 c1 
     unlock.message.context.isStatic = false ∧
     unlock.message.context.depthLeft = ctx.depthLeft - 1 ∧
     unlock.message.context.block = ctx.block ∧
-    unlock.message.context.calldata = Lp.unlockCalldata t x c0 c1 r ∧
+    unlock.message.context.calldata = Lp.unlockCalldata t x min0 min1 c0 c1 r ∧
     unlock.start = lockedWorld W ctx ∧
     Lp.CallAt inside unlock.message.context 0x234b fun callback inside' =>
       callback.message.kind = .call ∧
@@ -95,7 +95,7 @@ def Lp.RemovalOpens (W : World) (ctx : CallContext) (t : U256) (x : Nat) (c0 c1 
       callback.message.context.isStatic = false ∧
       callback.message.context.depthLeft = ctx.depthLeft - 2 ∧
       callback.message.context.block = ctx.block ∧
-      callback.message.context.calldata = Lp.callbackCalldata t x c0 c1 r ∧
+      callback.message.context.calldata = Lp.callbackCalldataWith t x min0 min1 c0 c1 r ∧
       callback.start = Lp.callbackWorld W ctx.caller ∧
       Lp.CallAt inside' callback.message.context 0x5791 fun removal _ =>
         removal.message.kind = .call ∧
@@ -118,7 +118,7 @@ theorem Lp.CallAt.mono {items : List CallView.Item} {caller : CallContext} {pc :
 
 /-- **The three calls a removal request opens, and what the removal did** (`Lp.RemovalOpens` with
 `Then` said of the removal call and of what its callee's code tried). -/
-def Lp.RemovalOpensThen (W : World) (ctx : CallContext) (t : U256) (x : Nat) (c0 c1 r : Address)
+def Lp.RemovalOpensThen (W : World) (ctx : CallContext) (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address)
     (Then : CallView.Call → List CallView.Item → Prop) (items : List CallView.Item) : Prop :=
   Lp.CallAt items ctx 0x21ba fun unlock inside =>
     unlock.message.kind = .call ∧
@@ -129,7 +129,7 @@ def Lp.RemovalOpensThen (W : World) (ctx : CallContext) (t : U256) (x : Nat) (c0
     unlock.message.context.isStatic = false ∧
     unlock.message.context.depthLeft = ctx.depthLeft - 1 ∧
     unlock.message.context.block = ctx.block ∧
-    unlock.message.context.calldata = Lp.unlockCalldata t x c0 c1 r ∧
+    unlock.message.context.calldata = Lp.unlockCalldata t x min0 min1 c0 c1 r ∧
     unlock.start = lockedWorld W ctx ∧
     Lp.CallAt inside unlock.message.context 0x234b fun callback inside' =>
       callback.message.kind = .call ∧
@@ -140,7 +140,7 @@ def Lp.RemovalOpensThen (W : World) (ctx : CallContext) (t : U256) (x : Nat) (c0
       callback.message.context.isStatic = false ∧
       callback.message.context.depthLeft = ctx.depthLeft - 2 ∧
       callback.message.context.block = ctx.block ∧
-      callback.message.context.calldata = Lp.callbackCalldata t x c0 c1 r ∧
+      callback.message.context.calldata = Lp.callbackCalldataWith t x min0 min1 c0 c1 r ∧
       callback.start = Lp.callbackWorld W ctx.caller ∧
       Lp.CallAt inside' callback.message.context 0x5791 fun removal inside'' =>
         removal.message.kind = .call ∧
@@ -156,10 +156,10 @@ def Lp.RemovalOpensThen (W : World) (ctx : CallContext) (t : U256) (x : Nat) (c0
         Then removal inside''
 
 /-- Forgetting what was said of the removal gives `Lp.RemovalOpens`. -/
-theorem Lp.RemovalOpensThen.opens {W : World} {ctx : CallContext} {t : U256} {x : Nat}
+theorem Lp.RemovalOpensThen.opens {W : World} {ctx : CallContext} {t : U256} {x min0 min1 : Nat}
     {c0 c1 r : Address} {Then : CallView.Call → List CallView.Item → Prop}
-    {items : List CallView.Item} (h : Lp.RemovalOpensThen W ctx t x c0 c1 r Then items) :
-    Lp.RemovalOpens W ctx t x c0 c1 r items :=
+    {items : List CallView.Item} (h : Lp.RemovalOpensThen W ctx t x min0 min1 c0 c1 r Then items) :
+    Lp.RemovalOpens W ctx t x min0 min1 c0 c1 r items :=
   h.mono fun _ _ ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, inner⟩ =>
     ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, inner.mono fun _ _ ⟨b0, b1, b2, b3, b4, b5, b6, b7,
       b8, b9, inner'⟩ =>
@@ -179,9 +179,9 @@ built from any callback frame, removal site and entered modification child with 
 child's gas floor, caller, recipient, call data and checkpoint world. -/
 theorem Lp.withdrawalUntil_tried_opensThen {ctx : CallContext} {s : Frame.State} {G : Nat}
     {W : World} (Then : CallView.Call → List CallView.Item → Prop)
-    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat)
+    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat) {min0 min1 : Nat}
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.withdrawalUntil w t x r deadline)
+    (hcd : ctx.calldata = Lp.withdrawalWith w t x deadline min0 min1 r)
     (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
     (hstatic : ctx.isStatic = false)
     (hdepth : 3 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
@@ -194,11 +194,11 @@ theorem Lp.withdrawalUntil_tried_opensThen {ctx : CallContext} {s : Frame.State}
       (cr : Frame.Running) (raw : Except Fault Frame.Exit),
       let C := callback.message.context
       let before := Lp.callbackWorld W ctx.caller
-      let child := modifyChild site.context before site.state (Lp.vals W ctx.caller t x)
+      let child := modifyChild site.context before site.state (Lp.valsWith W ctx.caller t x min0 min1)
         site.state.machine.gasLeft access
       C.recipient = Posm.addr → C.code = Posm.code → C.caller = manager → C.value = 0 →
       C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
-      C.calldata = Lp.callbackCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r →
+      C.calldata = Lp.callbackCalldataWith t x min0 min1 (Lp.currency w t 0) (Lp.currency w t 1) r →
       callback.checkpoint.world = before →
       except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
       callback.message.gas ≤ G →
@@ -218,7 +218,7 @@ theorem Lp.withdrawalUntil_tried_opensThen {ctx : CallContext} {s : Frame.State}
       Then ⟨some site.context, child.message, true, cr.state.world, raw >>= settle child⟩
         (CallView.tried c))
     {e : Except Fault Frame.Exit} (run : Frame.Run ⟨0, ctx, s⟩ (.exit e)) :
-    Lp.RemovalOpensThen W ctx t x (Lp.currency w t 0) (Lp.currency w t 1) r Then
+    Lp.RemovalOpensThen W ctx t x min0 min1 (Lp.currency w t 0) (Lp.currency w t 1) r Then
       (CallView.tried run) := by
   -- The position manager's frame, to its `unlock`.
   obtain ⟨q, ⟨p⟩, hpc, hctx, hsh, acc, hacc, hstep⟩ :=
@@ -243,7 +243,7 @@ theorem Lp.withdrawalUntil_tried_opensThen {ctx : CallContext} {s : Frame.State}
     exact hmgr
   have hfvalue : f.message.context.value = 0 := by rw [← hf]; rfl
   have hfcd : f.message.context.calldata =
-      Lp.unlockCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r := by
+      Lp.unlockCalldata t x min0 min1 (Lp.currency w t 0) (Lp.currency w t 1) r := by
     rw [← hf]
     dsimp only [unlockChild, callMessage]
     rw [hcd]
@@ -270,7 +270,7 @@ theorem Lp.withdrawalUntil_tried_opensThen {ctx : CallContext} {s : Frame.State}
   subst hpc0 hctx0
   obtain ⟨q', ⟨p'⟩, hpc', hctx', _, child', pending', cr', hstep', hlo, hhi, hk, hcal, hrcp,
       hcode', hval, hst, hdl', hblk, hcdata, hworld, hent', hpc0', hctx0', hsh0'⟩ :=
-    Lp.unlock_opens_callback (W := f.checkpoint.world) t x (Lp.currency w t 0)
+    Lp.unlock_opens_callback (W := f.checkpoint.world) t x min0 min1 (Lp.currency w t 0)
       (Lp.currency w t 1) r hfcode hffork hfcd hfvalue hfstatic (by rw [hfdepth]; omega) hfrec
       hfcaller (by rw [hw]; exact Lp.locked_lockedWorld hrec hlocked) (by rw [hw]; exact hposm)
       hsh0 (by rw [hgas]; unfold except64th; omega) (by rw [hgas]; unfold except64th; omega)
@@ -323,9 +323,9 @@ theorem Lp.withdrawalUntil_tried_opensThen {ctx : CallContext} {s : Frame.State}
 /-- **Any run of a withdrawal request's frame tried the three calls, nested** (P1, the calls up to
 the removal): `Lp.withdrawalUntil_tried_opensThen` saying nothing of the removal. -/
 theorem Lp.withdrawalUntil_tried_opens {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
-    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat)
+    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat) {min0 min1 : Nat}
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.withdrawalUntil w t x r deadline)
+    (hcd : ctx.calldata = Lp.withdrawalWith w t x deadline min0 min1 r)
     (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
     (hstatic : ctx.isStatic = false)
     (hdepth : 3 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
@@ -335,7 +335,7 @@ theorem Lp.withdrawalUntil_tried_opens {ctx : CallContext} {s : Frame.State} {G 
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (hpart : x ≤ Lp.liquidity W t)
     (hfresh : Sh W s [] Memory.empty G 0) (hg : 32744 ≤ G) (hG : G < 2 ^ 256)
     {e : Except Fault Frame.Exit} (run : Frame.Run ⟨0, ctx, s⟩ (.exit e)) :
-    Lp.RemovalOpens W ctx t x (Lp.currency w t 0) (Lp.currency w t 1) r (CallView.tried run) :=
+    Lp.RemovalOpens W ctx t x min0 min1 (Lp.currency w t 0) (Lp.currency w t 1) r (CallView.tried run) :=
   (Lp.withdrawalUntil_tried_opensThen (fun _ _ => True) w t x r deadline hcode hfork hcd hlive hdl
     hstatic hdepth hrec hlock hlocked hmgr hposm hside hpart hfresh hg hG
     (by intros; trivial) run).opens
@@ -385,7 +385,7 @@ theorem Lp.withdrawalUntil_negative_run {ctx : CallContext} {s : Frame.State}
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world ∧
       (∀ e, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit e)) → e = .ok (.finished [] out)) ∧
-      Lp.RemovalOpens W ctx t x (Lp.currency W t 0) (Lp.currency W t 1) recipient
+      Lp.RemovalOpens W ctx t x 0 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
         (CallView.tried run) := by
   obtain ⟨out, ⟨run⟩, size, cleared, locked⟩ :=
     Lp.withdrawalUntil_negative_finishesCounted t x recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr
@@ -410,7 +410,7 @@ liquidity moved when the price is in range, and the two currency deltas posted),
 low credit `low` is `delta`'s low half. -/
 def Lp.RemovalReturns (W : World) (a : Address) (t : U256) (x : Nat) (removal : CallView.Call) :
     Prop :=
-  ∃ site access, Lp.NegativeModifyCore W a t x site access fun child after low _ =>
+  ∃ site access, Lp.NegativeModifyCore W a t x 0 0 site access fun child after low _ =>
     removal.message = child.message ∧
     ∃ delta fees : U256, low = U256.signextend 0xf delta ∧ ∃ gas meter sub trail,
       removal.result = .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail)
@@ -457,7 +457,7 @@ theorem Lp.withdrawalUntil_negative_runReturns {ctx : CallContext} {s : Frame.St
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world ∧
       (∀ e, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit e)) → e = .ok (.finished [] out)) ∧
-      Lp.RemovalOpensThen W ctx t x (Lp.currency W t 0) (Lp.currency W t 1) recipient
+      Lp.RemovalOpensThen W ctx t x 0 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
         (fun removal _ => Lp.RemovalReturns W ctx.caller t x removal) (CallView.tried run) := by
   obtain ⟨out, ⟨run⟩, size, cleared, locked⟩ :=
     Lp.withdrawalUntil_negative_finishesCounted t x recipient deadline hcode hfork hcd hlive hdl
@@ -525,7 +525,7 @@ theorem Lp.withdrawalUntil_zero_run {ctx : CallContext} {s : Frame.State}
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world ∧
       (∀ e, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit e)) → e = .ok (.finished [] out)) ∧
-      Lp.RemovalOpens W ctx t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
+      Lp.RemovalOpens W ctx t 0 0 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
         (CallView.tried run) := by
   obtain ⟨out, ⟨run⟩, size, cleared, locked⟩ :=
     Lp.withdrawalUntil_zero_finishesCounted t recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr
@@ -591,7 +591,7 @@ theorem Lp.withdrawalUntil_zero_runReturns {ctx : CallContext} {s : Frame.State}
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world ∧
       (∀ e, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit e)) → e = .ok (.finished [] out)) ∧
-      Lp.RemovalOpensThen W ctx t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
+      Lp.RemovalOpensThen W ctx t 0 0 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
         (fun removal _ => Lp.ZeroRemovalReturns W ctx.caller t removal) (CallView.tried run) := by
   obtain ⟨out, ⟨run⟩, size, cleared, locked⟩ :=
     Lp.withdrawalUntil_zero_finishesCounted t recipient deadline hcode hfork hcd hlive hdl hstatic

@@ -15,10 +15,13 @@ open Blanc.Lift.UniswapV4.PositionManager.ResidualEntrySites
 def residualB2gSelectors : List Nat :=
   [Entry.permit.selector, Entry.permitBatch.selector, Entry.initializePool.selector]
 
-private def excludedRows : List Nat := rowB2a ++ rowB2b ++ rowB2c ++ rowB2d ++ rowB2ef ++ rowB2h
+/-- Every selector a row of the frame rules licenses (rows B2a–B2f and B2h). -/
+def rowSelectors : List Nat := rowB2a ++ rowB2b ++ rowB2c ++ rowB2d ++ rowB2ef ++ rowB2h
 
-private theorem dispatchPartition :
-    dispatchedSelectors.all (fun s => excludedRows.contains s ||
+/-- **The deployed dispatch's selectors**: each is a row's, a call-free view's, an external-call
+view's, or a residual B2g entry's. -/
+theorem dispatchPartition :
+    dispatchedSelectors.all (fun s => rowSelectors.contains s ||
       Blanc.Lift.UniswapV4.PositionManager.ViewSites.selectors.contains s ||
       [View.tokenURI.selector, View.positionLiquidity.selector].contains s ||
       residualB2gSelectors.contains s) = true := by decide +kernel
@@ -31,8 +34,8 @@ theorem other_entry_rules_of_residual
   by_cases named : entrySelector F ∈ dispatchedSelectors
   · have classified := List.all_eq_true.mp dispatchPartition _ named
     simp only [Bool.or_eq_true, List.contains_iff_mem] at classified
-    have excluded : entrySelector F ∉ excludedRows := by
-      simpa only [OtherEntry, excludedRows, List.mem_append, not_or, and_assoc] using other
+    have excluded : entrySelector F ∉ rowSelectors := by
+      simpa only [OtherEntry, rowSelectors, List.mem_append, not_or, and_assoc] using other
     rcases classified with ⟨⟨outside | view⟩ | external⟩ | remaining
     · exact (excluded outside).elim
     · exact view_frame_rules F view
