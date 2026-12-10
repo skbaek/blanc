@@ -5692,15 +5692,20 @@ every shared module with its own summary and the branches that cite it.
   per-family steps, in `Blanc.Lift.Forward` (the safety kernel's `StepFacts` holds the bare
   names): `Forward.step_push`, `step_push0`, `step_binary`, `step_unary`, `step_context`,
   `step_dup`, `step_swap`, `step_pop`, `step_shr`, `step_shl`, `step_calldataload`,
-  `step_calldatacopy`, `step_mload`, `step_mstore`, `step_tload`, `step_tstore` (`tstoreWorld`),
+  `step_calldatacopy`, `step_returndatacopy` (in-bounds return-data copy with its exact
+  expansion charge), `step_mload`, `step_mstore`, `step_tload`, `step_tstore` (`tstoreWorld`),
   `step_jumpdest`, `step_jump`, `step_jumpi_taken`, `step_jumpi_fall`; a `CALL` with no value,
   forward (`Forward.step_call`: the child's message and the caller's `callCheckpoint`, for a
   callee that is not a delegation designator; `callQuote_eq`, `accessCost_le_cold`), its grant
-  exact (`childGas_eq`) and from a floor (`childGas_ge`); storage and hashing, forward
-  (`Forward.step_sload`: the warm or the cold price; `Forward.step_sstore`: at most `22100`,
-  `sstoreCost_le`, world `sstoreWorld`; `Forward.step_keccak256`); `SAR` forward
-  (`Forward.step_sar`); and the covered forks' one
-  schedule and opcodes (`forks_gas`, `forks_opcodes`, `forks_access`, `forks_sstore`), in
+  exact (`childGas_eq`) and from a floor (`childGas_ge`). The six-operand
+  `Forward.step_staticcall` constructs its zero-value static child under the same
+  access and gas premises. Forward storage and hashing steps include
+  `Forward.step_sload` with its warm or cold price, `Forward.step_sstore` with the `22100` bound
+  (via `sstoreCost_le`, world `sstoreWorld`), and `Forward.step_keccak256`. Use
+  `Forward.step_sar` for `SAR`. A walk takes the fork rules it uses as a premise,
+  `WalkRules f` (one schedule, the opcodes, access, `SSTORE` pricing, precompiles only at low
+  addresses: `forks_gas`, `forks_opcodes`, `forks_access`, `forks_sstore`,
+  `WalkRules.not_precompile`), never a list of forks; a contract's own fork list discharges it, in
   [`Blanc/Lift/GasReach.lean`](../Blanc/Lift/GasReach.lean).
 - A forward walk of certified code with its gas, one `refine` per instruction: the walk's state
   `Sh W s S m G c` (stack, memory, world, exactly `G − c` gas left) and one combinator per family
@@ -5716,6 +5721,7 @@ every shared module with its own summary and the branches that cite it.
   accessed set, every access priced cold (`Sh.sload` counts `2100`, `Sh.sstore` its worst case
   `22100`, and the continuation gets a start figure `G' ≥ G` that absorbs what the step charged
   less); `Sh.keccak` (`twoWords_window` for a mapping slot), `Sh.address`, `Sh.binLow`,
+  `Sh.tern` (three-operand word rows), `Sh.log_paid` (log emission from paid memory),
   `Sh.regas`, `Sh.shrv`, `Sh.sar`, `Sh.snd_eq` (the condition a `JUMPI` pops restated, for a test
   a hypothesis decides) and `Sh.world_eq`; and memory holding words that are variables (`size_mstore`, `wordAt_mstore`,
   `wordAt_mstore_ne`, `read_write_ne`, `read_prefix_of_wordAt`), in

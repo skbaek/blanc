@@ -50,7 +50,7 @@ empty; no value sent; a frame that is not static; and the manager as the frame's
 (the test of `noDelegateCall` at pc `0x354c`). -/
 structure Req (ctx : CallContext) : Prop where
   code : ctx.code = code
-  fork : ctx.block.fork ∈ Blanc.Chain.forks
+  fork : WalkRules ctx.block.fork
   size : ctx.calldata.length = 356
   sel : cw ctx 0x0 >>> U256.toNat 0xe0 = 0x5a6bcfda
   hookOff : cw ctx 0x124 = 0x140
