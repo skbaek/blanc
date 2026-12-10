@@ -32,3 +32,24 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Headline.firstTake_keeps_secondToken
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.payment_mem_kept_ownCalls
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.payment_mem_withdrawalAttempt
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.TokenPaysOut.at_raw_payment
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.EtherPaysOut.at_raw_payment
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.payment_at_reached_site
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.payment_at_reached_site_world
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.payment_in_parent
+  [propext, Classical.choice, Quot.sound]
