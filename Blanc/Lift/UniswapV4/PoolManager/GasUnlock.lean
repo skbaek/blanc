@@ -3323,14 +3323,14 @@ theorem exttload_dispatch {ctx : CallContext} {s : Frame.State} {W : World}
 /-- At the deployed `exttload(bytes32)` branch, the one-word lookup returns the
 recipient's transient word at the supplied key. The prologue has paid for 96
 bytes of memory, so this body spends 159 gas and preserves the world. -/
-theorem exttload_body {ctx : CallContext} {s : Frame.State} {W : World} {S : List U256}
+theorem exttload_bodyKeeps {ctx : CallContext} {s : Frame.State} {W : World} {S : List U256}
     {m : Memory} {G : Nat} {key : U256}
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (noValue : ctx.value = 0) (packet : ctx.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
     (initial : Sh W s S m G 0) (memSize : m.size = 96)
     (gas : 159 ≤ G) (room : S.length + 3 < 1024) :
-    ∃ out, Nonempty (Frame.Run ⟨0x08f4, ctx, s⟩
-      (.exit (.ok (.finished ((W.transientStorage.getD ctx.recipient .empty).get key).toBytes out)))) ∧
+    ∃ out, RunKeeps ⟨0x08f4, ctx, s⟩
+      (.ok (.finished ((W.transientStorage.getD ctx.recipient .empty).get key).toBytes out)) (CallView.CallsAre · []) ∧
       out.world = W ∧ out.machine.gasLeft = G - 159 := by
   let value : U256 := (W.transientStorage.getD ctx.recipient .empty).get key
   let written := m.write 0 value.toBytes
@@ -3428,17 +3428,31 @@ theorem exttload_body {ctx : CallContext} {s : Frame.State} {W : World} {S : Lis
       Frame.State.withMachine, Machine.memoryExpansionCost, zeroNat, thirtyTwoNat, noCharge,
       Machine.chargeGas, safeSub, Nat.zero_le, Nat.sub_zero, bind, Except.bind, pure, Except.pure,
       Machine.readMemory, readBytes, ext, Except.map, wordPost, out, ↓reduceIte]
-  refine ⟨out, ⟨Frame.Run.append path (.halt halted)⟩, ready.world, ?_⟩
+  refine ⟨out, RunKeeps.prefix path (RunKeeps.callFree (.halt halted) trivial), ready.world, ?_⟩
   exact (Nat.sub_zero _).trans ready.gas
+
+theorem exttload_body {ctx : CallContext} {s : Frame.State} {W : World} {S : List U256}
+    {m : Memory} {G : Nat} {key : U256}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (noValue : ctx.value = 0) (packet : ctx.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
+    (initial : Sh W s S m G 0) (memSize : m.size = 96)
+    (gas : 159 ≤ G) (room : S.length + 3 < 1024) :
+    ∃ out, Nonempty (Frame.Run ⟨0x08f4, ctx, s⟩
+      (.exit (.ok (.finished ((W.transientStorage.getD ctx.recipient .empty).get key).toBytes out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = G - 159 := by
+  obtain ⟨out, run, rest⟩ :=
+    exttload_bodyKeeps (ctx := ctx) (s := s) (W := W) (S := S) (m := m) (G := G) (key := key) hc fork
+    noValue packet initial memSize gas room
+  exact ⟨out, run.nonempty, rest⟩
 
 /-- From fresh PoolManager frame entry, the deployed single-key query
 returns the current recipient's transient word in exactly 859 gas. -/
-theorem exttload_run {ctx : CallContext} {s : Frame.State} {W : World}
+theorem exttload_runKeeps {ctx : CallContext} {s : Frame.State} {W : World}
     {G : Nat} {key : U256} (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (noValue : ctx.value = 0) (packet : ctx.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
     (initial : Sh W s [] Memory.empty G 0) (gas : 859 ≤ G) :
-    ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩
-      (.exit (.ok (.finished ((W.transientStorage.getD ctx.recipient .empty).get key).toBytes out)))) ∧
+    ∃ out, RunKeeps ⟨0, ctx, s⟩
+      (.ok (.finished ((W.transientStorage.getD ctx.recipient .empty).get key).toBytes out)) (CallView.CallsAre · []) ∧
       out.world = W ∧ out.machine.gasLeft = G - 859 := by
   obtain ⟨⟨pc, context, state⟩, ⟨path⟩, atLookup, sameContext, ready⟩ :=
     exttload_dispatch hc fork packet initial (by omega)
@@ -3448,12 +3462,53 @@ theorem exttload_run {ctx : CallContext} {s : Frame.State} {W : World}
   subst context
   have fromBranch := ready.regas (G' := G - 700) (c' := 0)
     (Nat.zero_le _) (Nat.sub_zero _).symm
-  obtain ⟨out, ⟨body⟩, world, left⟩ :=
-    exttload_body hc fork noValue packet fromBranch (by decide +kernel) (by omega) (by decide)
-  exact ⟨out, ⟨Frame.Run.append path body⟩, world, left.trans (Nat.sub_sub _ _ _)⟩
+  obtain ⟨out, body, world, left⟩ :=
+    exttload_bodyKeeps hc fork noValue packet fromBranch (by decide +kernel) (by omega) (by decide)
+  exact ⟨out, RunKeeps.prefix path body, world, left.trans (Nat.sub_sub _ _ _)⟩
+
+theorem exttload_run {ctx : CallContext} {s : Frame.State} {W : World}
+    {G : Nat} {key : U256} (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (noValue : ctx.value = 0) (packet : ctx.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
+    (initial : Sh W s [] Memory.empty G 0) (gas : 859 ≤ G) :
+    ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩
+      (.exit (.ok (.finished ((W.transientStorage.getD ctx.recipient .empty).get key).toBytes out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = G - 859 := by
+  obtain ⟨out, run, rest⟩ :=
+    exttload_runKeeps (ctx := ctx) (s := s) (W := W) (G := G) (key := key) hc fork noValue packet initial
+    gas
+  exact ⟨out, run.nonempty, rest⟩
 
 /-- The deployed lookup enters and settles a non-precompile call with its
 32-byte result and exact remaining child gas. -/
+theorem exttload_callKeeps {f : Frame} {a : Address} {key : U256}
+    (kind : f.message.kind = .call)
+    (callee : f.message.codeAddress = some a)
+    (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
+    (hc : f.message.context.code = code)
+    (fork : WalkRules f.message.context.block.fork)
+    (noValue : f.message.context.value = 0)
+    (packet : f.message.context.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
+    (gas : 859 ≤ f.message.gas) :
+    let bytes := ((f.checkpoint.world.transientStorage.getD f.message.context.recipient .empty).get key).toBytes
+    ∃ running out meter sub trail, enter f = .run running ∧
+      RunKeeps running (.ok (.finished bytes out)) (CallView.CallsAre · []) ∧
+      settle f (.finished bytes out) =
+        .ok (.success bytes (f.message.gas - 859) meter f.checkpoint.world sub trail) := by
+  obtain ⟨⟨pc, context, state⟩, entered, atEntry, sameContext, initial⟩ :=
+    enter_call_fresh kind noValue callee notPrecompile
+  change pc = 0 at atEntry
+  change context = f.message.context at sameContext
+  subst pc
+  subst context
+  obtain ⟨out, run, world, left⟩ := exttload_runKeeps hc fork noValue packet initial gas
+  let bytes := ((f.checkpoint.world.transientStorage.getD f.message.context.recipient .empty).get key).toBytes
+  let touched := out.recordTouch f.message.context.block.rules true f.message.context.recipient
+  refine ⟨_, out, touched.machine.stateGas, touched.substate, touched.trail, entered, run, ?_⟩
+  rw [MessageExecution.settle_ok_call f bytes out kind]
+  change (Except.ok (.success bytes out.machine.gasLeft touched.machine.stateGas out.world
+      touched.substate touched.trail) : Except Fault Frame.Result) = _
+  rw [left, world]
+
 theorem exttload_call {f : Frame} {a : Address} {key : U256}
     (kind : f.message.kind = .call)
     (callee : f.message.codeAddress = some a)
@@ -3468,19 +3523,9 @@ theorem exttload_call {f : Frame} {a : Address} {key : U256}
       Nonempty (Frame.Run running (.exit (.ok (.finished bytes out)))) ∧
       settle f (.finished bytes out) =
         .ok (.success bytes (f.message.gas - 859) meter f.checkpoint.world sub trail) := by
-  obtain ⟨⟨pc, context, state⟩, entered, atEntry, sameContext, initial⟩ :=
-    enter_call_fresh kind noValue callee notPrecompile
-  change pc = 0 at atEntry
-  change context = f.message.context at sameContext
-  subst pc
-  subst context
-  obtain ⟨out, ⟨run⟩, world, left⟩ := exttload_run hc fork noValue packet initial gas
-  let bytes := ((f.checkpoint.world.transientStorage.getD f.message.context.recipient .empty).get key).toBytes
-  let touched := out.recordTouch f.message.context.block.rules true f.message.context.recipient
-  refine ⟨_, out, touched.machine.stateGas, touched.substate, touched.trail, entered, ⟨run⟩, ?_⟩
-  rw [MessageExecution.settle_ok_call f bytes out kind]
-  change (Except.ok (.success bytes out.machine.gasLeft touched.machine.stateGas out.world
-      touched.substate touched.trail) : Except Fault Frame.Result) = _
-  rw [left, world]
+  obtain ⟨running, out, meter, sub, trail, entered, run, settled⟩ :=
+    exttload_callKeeps (f := f) (a := a) (key := key) kind callee notPrecompile hc fork noValue packet
+    gas
+  exact ⟨running, out, meter, sub, trail, entered, run.nonempty, settled⟩
 
 end Blanc.Lift.UniswapV4.PoolManager.GasUnlock

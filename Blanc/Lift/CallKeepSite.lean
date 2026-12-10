@@ -20,19 +20,21 @@ open Jaune Blanc.Lift
 the frame from `r` makes exactly one call at its own level, `.call made inside after`, then for
 any site `s` some prefix from `r` reaches whose step spawns `child`, that call is made in `s`'s
 context with `child`'s message, and its item is `child`'s (`CallItemOf`). -/
-theorem CallView.callItem_of_site {r s : Frame.Running} {E : Except Fault Frame.Exit}
+theorem CallView.callItem_at_site {r s : Frame.Running} {E : Except Fault Frame.Exit}
     (t : Frame.Run r (.exit E)) (p : Frame.Run.Prefix r s)
     {child : Frame} {pending : Pending} {pc : Nat}
     (spawn : step s = .ok (.spawn child pending pc))
     {made : CallView.Call} {inside : List CallView.Item} {after : World}
     (single : CallView.calls (CallView.tried t) = [.call made inside after]) :
     made.caller = some s.context ∧ made.message = child.message ∧
-      CallItemOf child made inside := by
+      CallItemOf child made inside ∧
+      ∃ pre post, CallView.tried t = pre ++ .step s :: .call made inside after :: post := by
   have hs : Frame.run s = E :=
     (Frame.Run.run_eq_of_prefix p).symm.trans ((Frame.run_iff r E).mp ⟨t⟩)
   obtain ⟨u⟩ : Nonempty (Frame.Run s (.exit E)) := (Frame.run_iff s E).mpr hs
-  rw [Subsingleton.elim t (Frame.Run.append p u), CallView.tried_append,
-    CallView.calls_append] at single
+  have joined : CallView.tried t = CallView.tried p ++ CallView.tried u :=
+    (congrArg CallView.tried (Subsingleton.elim t (Frame.Run.append p u))).trans (CallView.tried_append p u)
+  rw [joined, CallView.calls_append] at single
   have first : ∀ {x : CallView.Item} {rest : List CallView.Item},
       CallView.calls (CallView.tried u) = x :: rest → x = .call made inside after := by
     intro x rest h
@@ -50,25 +52,37 @@ theorem CallView.callItem_of_site {r s : Frame.Running} {E : Except Fault Frame.
     have item := first (by rw [CallView.tried]; rfl)
     rw [CallView.Item.call.injEq] at item
     obtain ⟨rfl, rfl, rfl⟩ := item
-    exact ⟨rfl, rfl, .inl ⟨rfl, entered, rfl, rfl⟩⟩
+    exact ⟨rfl, rfl, .inl ⟨rfl, entered, rfl, rfl⟩, CallView.tried p, CallView.tried rest, by simpa only [CallView.tried] using joined⟩
   | @callDoneEnd _ child' pending' pc' result _ h entered resumed =>
     cases spawn.symm.trans h
     have item := first (by rw [CallView.tried]; rfl)
     rw [CallView.Item.call.injEq] at item
     obtain ⟨rfl, rfl, rfl⟩ := item
-    exact ⟨rfl, rfl, .inl ⟨rfl, entered, rfl, rfl⟩⟩
+    exact ⟨rfl, rfl, .inl ⟨rfl, entered, rfl, rfl⟩, CallView.tried p, [], by simpa only [CallView.tried] using joined⟩
   | @callRan _ child' pending' pc' cr raw state _ h entered c resumed rest =>
     cases spawn.symm.trans h
     have item := first (by rw [CallView.tried]; rfl)
     rw [CallView.Item.call.injEq] at item
     obtain ⟨rfl, rfl, rfl⟩ := item
-    exact ⟨rfl, rfl, .inr ⟨rfl, cr, raw, c, entered, rfl, rfl, rfl⟩⟩
+    exact ⟨rfl, rfl, .inr ⟨rfl, cr, raw, c, entered, rfl, rfl, rfl⟩, CallView.tried p, CallView.tried rest, by simpa only [CallView.tried] using joined⟩
   | @callRanEnd _ child' pending' pc' cr raw _ h entered c resumed =>
     cases spawn.symm.trans h
     have item := first (by rw [CallView.tried]; rfl)
     rw [CallView.Item.call.injEq] at item
     obtain ⟨rfl, rfl, rfl⟩ := item
-    exact ⟨rfl, rfl, .inr ⟨rfl, cr, raw, c, entered, rfl, rfl, rfl⟩⟩
+    exact ⟨rfl, rfl, .inr ⟨rfl, cr, raw, c, entered, rfl, rfl, rfl⟩, CallView.tried p, [], by simpa only [CallView.tried] using joined⟩
+
+/-- The call at the reached site has the spawned child's message and entry record. -/
+theorem CallView.callItem_of_site {r s : Frame.Running} {E : Except Fault Frame.Exit}
+    (t : Frame.Run r (.exit E)) (p : Frame.Run.Prefix r s)
+    {child : Frame} {pending : Pending} {pc : Nat}
+    (spawn : step s = .ok (.spawn child pending pc))
+    {made : CallView.Call} {inside : List CallView.Item} {after : World}
+    (single : CallView.calls (CallView.tried t) = [.call made inside after]) :
+    made.caller = some s.context ∧ made.message = child.message ∧
+      CallItemOf child made inside := by
+  obtain ⟨caller, message, item, _⟩ := CallView.callItem_at_site t p spawn single
+  exact ⟨caller, message, item⟩
 
 end Blanc.Chain
 
