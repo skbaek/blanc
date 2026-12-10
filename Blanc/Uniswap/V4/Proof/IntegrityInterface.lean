@@ -386,24 +386,39 @@ structure PosmFrameStores (F : Frame.Run.Node) (ref : World) (t : U256) (a : Add
   sender's check; by a handler after the locker's check, and then it is cleared (a burn); or by
   `permit` for `t`, which is `PermitAccepted`'s first form once the frame's call succeeds. The
   permit's store follows a check that the token has an owner (the signature is verified against
-  the owner, and `verify` refuses the zero signer), and its frame finishes or makes no call after
-  it (`FinishesOrQuietAfter`). (Revised 2026-12-11, Neon findings 3a and 4.) `[value identity]` -/
+  the owner, and `verify`'s ecrecover route refuses the zero signer), and its frame finishes or
+  makes no call after it (`FinishesOrQuietAfter`). (Revised 2026-12-11, Neon findings 3a and 4.)
+
+  The check is that the token has an owner *or that address zero has code* (agreed with WSL
+  2026-12-11): `SignatureVerification.verify` takes the ERC-1271 route when the signer has code and
+  does not check that the signer is nonzero, so for a token with no owner a codeful address zero
+  could approve it. The consumer after `readAt` refutes `permit` by its selector (U3); the past
+  (C4) will need address zero codeless. `[value identity]` -/
   approved : ∀ w, StoreTo F w (tokenSlot t Posm.approvedBase) →
     (entrySelector F ∈ approvalSelectors ∧ CheckedBefore F w (SenderPasses F t)) ∨
       (wordAddr (storedWord w) = 0 ∧ CheckedBefore F w (LockerPasses F t)) ∨
       (entrySelector F = selPermit ∧ calldataWord F.start.context.calldata 1 = t.toNat ∧
-        CheckedBefore F w (fun x => Lp.owner x t ≠ 0) ∧ FinishesOrQuietAfter F w)
+        CheckedBefore F w (fun x => Lp.owner x t ≠ 0 ∨ (x.state.get 0).code.size ≠ 0) ∧
+        FinishesOrQuietAfter F w)
   /-- **The operator word of the owner for `a`** (`isApprovedForAll[owner][a]`) is stored by
   `setApprovalForAll` sent by that owner; or by `permitForAll` naming that owner, and then either
   its flag is set (`PermitAccepted`'s second form) or the word stored makes `a` no operator; the
   owner named is not zero, and the frame finishes or makes no call after the store (revised
-  2026-12-11, Neon findings 3 and 4). There is no check of a world here: the owner is hashed into
-  the key, so the identity is by data flow, as F2's was. `[value identity]` -/
+  2026-12-11, Neon findings 3 and 4). The owner is hashed into the key, so the identity is by data
+  flow, as F2's was.
+
+  The owner named is not zero *or address zero has code* where the frame checks it (agreed with WSL
+  2026-12-11): `permitForAll` never checks that the named owner is nonzero, and
+  `SignatureVerification.verify` takes the ERC-1271 route for a signer with code, so a codeful
+  address zero could make itself an operator's grantor. The consumer after `readAt` refutes
+  `permitForAll` by its selector (U3); the past (C4) carries address zero codeless over
+  `(posmFreshAt, readAt]` for both pre-approval routes. `[value identity]` -/
   operator : ∀ w, StoreTo F w (operatorSlot (Lp.owner ref t) a) →
     (entrySelector F = selSetApprovalForAll ∧ senderOf F = Lp.owner ref t) ∨
       (entrySelector F = selPermitForAll ∧
         wordAddr (calldataWord F.start.context.calldata 0) = Lp.owner ref t ∧
-        wordAddr (calldataWord F.start.context.calldata 0) ≠ 0 ∧
+        (wordAddr (calldataWord F.start.context.calldata 0) ≠ 0 ∨
+          CheckedBefore F w (fun x => (x.state.get 0).code.size ≠ 0)) ∧
         (calldataWord F.start.context.calldata 2 ≠ 0 ∨ bits (storedWord w) 0 8 = 0) ∧
         FinishesOrQuietAfter F w)
   /-- **The subscriber word** (`subscriber[t]`) is stored by `subscribe`, `unsubscribe` or a
