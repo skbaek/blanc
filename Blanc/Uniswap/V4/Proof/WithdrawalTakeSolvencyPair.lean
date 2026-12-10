@@ -116,7 +116,7 @@ theorem Lp.firstEtherTake_with_coverage {root : CallMade} {take : Frame} {before
     Lp.TakeNested take 0 posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
       IsManagerCall (.payEther r amount) c.call) →
     TakePairTransferWithPostedWorld take 0 posted g d (fun w =>
-      P w ∧ TokenState (seeds ++ listed) B.token U w K ∧ ∀ spender, B.allowance w manager spender = 0) := by
+      (TokenState (seeds ++ listed) B.token U w K ∧ ∀ spender, B.allowance w manager spender = 0) ∧ P w) := by
   intro posted transfer tracks payments running site child entered path atCall spawn checkpoint gas depth nonstatic
   obtain ⟨result, cap, accepted⟩ := transfer running site child entered path atCall spawn checkpoint gas depth nonstatic
   obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint
@@ -128,7 +128,7 @@ theorem Lp.firstEtherTake_with_coverage {root : CallMade} {take : Frame} {before
     (outside _ role.2.1.2) (recorded.message.symm ▸ nonstatic) (.inr role.2.2.2) (fun _ => fits)
     settled ours found keeps zero covered
   exact ⟨⟨result.output, result.gas, result.meter, result.world, result.sub, result.trail,
-    result.settled, result.post, next⟩, cap, accepted⟩
+    result.settled, next, result.post⟩, cap, accepted⟩
 
 /-- Use coverage handed to the second take at its actual checkpoint and the
 public token rule on the enclosing attempt to discharge the token response. -/
@@ -153,5 +153,111 @@ theorem Lp.secondTokenTake_returnsWithin {root : CallMade} {take : Frame} {B : R
   have answers := pays.at_raw_payment ours (outside _ role.2.1.2) recorded.seen
   exact ⟨c, recorded.message, recorded.item, Lp.secondTake_paymentReturns covered.coveredAt pending single
     member token small positive recorded.message recorded.item checkpoint role answers width⟩
+
+open PoolManager.GasModify (tget)
+
+/-- Posting a take only writes transient storage. The accounting relation
+needed to preserve the count therefore comes from coverage before the debit. -/
+theorem Lp.takePosted_countEvidence {take : Frame} {cur key : U256} {before : World}
+    {seeds listed : List Bytes} {B : Token} {U : Int} {K : Nat}
+    (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
+    (covered : TokenState (seeds ++ listed) B U before K)
+    (tracked : Lp.TakeNested take cur (takePostedWorld before managerWord.toAddress key)
+      (Lp.TransferTracked seeds)) :
+    Lp.TakeCountEvidence take cur (takePostedWorld before managerWord.toAddress key) := by
+  obtain ⟨_, _, G, related, _⟩ := covered
+  refine ⟨seeds, listed, G, apart, Proof.relOn_sload ?_ related, tracked⟩
+  intro k
+  unfold sload
+  rw [takePostedWorld_state]
+
+open PositionManager.GasCallback (TakePairStage takePair_debitSlot)
+
+/-- The ETH arm supplies the stage, count, remaining credit, token coverage
+and allowances in one returned world for the callback's second arm. -/
+theorem Lp.firstEtherTake_countPost {root : CallMade} {take : Frame} {before : World}
+    {ctx managerCtx : CallContext} {first other selected : U256} {r : Address}
+    {seeds listed : List Bytes} {B : RuleBook} {U : Int} {K g d : Nat}
+    (recipient : managerCtx.recipient = managerWord.toAddress) (native : first.and addrMask = 0)
+    (stage : TakePairStage ctx before first selected) (positive : takePairCredit ctx before first ≠ 0)
+    (token : B.token.addr ≠ 0) (otherToken : other.and addrMask ≠ 0)
+    (apart : Proof.PreApart (seeds ++ listed ++ constantPres)) (member : deltaPre ctx.recipient 0 ∈ seeds ++ listed)
+    (fits : totalEther before.state < 2 ^ 256) (admitted : Lp.Admits r)
+    (ours : Lp.Ours root.call.message.context) (pays : EtherPaysOut r g d root.attempt)
+    (keeps : KeepsRulesInside B root.attempt) (zero : ∀ spender, B.allowance before manager spender = 0)
+    (covered : TokenState (seeds ++ listed) B.token U before K) :
+    let posted := takePostedWorld before managerWord.toAddress (currencyDeltaKey ctx first)
+    TakePairStage ctx posted other selected → (posted.state.get (other.and addrMask).toAddress).code.size ≠ 0 →
+    Lp.TakeNested take 0 posted (Lp.TransferLeavesUnlocked ctx posted other) →
+    Lp.TakeNested take 0 posted (Lp.TransferTracked seeds) →
+    Lp.TakeNested take 0 posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
+      IsManagerCall (.payEther r (takePairCredit ctx before first)) c.call) →
+    TakePairTransferWithPostedWorld take 0 posted g d (fun w =>
+      (TokenState (seeds ++ listed) B.token U w K ∧ ∀ spender, B.allowance w manager spender = 0) ∧
+      TakePairStage ctx w other selected ∧
+      tget w managerCtx PoolManager.countSlotU256 = tget posted managerCtx PoolManager.countSlotU256 ∧
+      tget w managerCtx (currencyDeltaKey ctx other) = tget posted managerCtx (currencyDeltaKey ctx other)) := by
+  intro posted secondStage code lock tracked payments
+  have outside (c : CallContext) (hr : c.recipient = r) : ¬ Lp.Ours c :=
+    fun h => h.elim (fun a => admitted.1 (hr.symm.trans a.1)) (fun a => admitted.2.1 (hr.symm.trans a.1))
+  have returns := Lp.firstEtherTake_returnsWithin ours outside pays payments
+  have books := Lp.takePosted_countEvidence apart covered tracked
+  have counted := returns.firstPost books recipient secondStage otherToken code lock
+  have key : PoolManager.deltaSlotU256 ctx.recipient.toU256 (0 : Address).toU256 = currencyDeltaKey ctx first := by
+    have h : PoolManager.deltaSlotU256 ctx.recipient.toU256 (first.and addrMask) = currencyDeltaKey ctx first :=
+      takePair_debitSlot ctx first
+    rwa [native] at h
+  have read : (before.transientStorage.getD manager .empty).get
+      (PoolManager.deltaSlotU256 ctx.recipient.toU256 (0 : Address).toU256) = takePairCredit ctx before first := by
+    rw [key, takePairCredit, managerWord_toAddress]
+  have unlocked : Unlocked before := by
+    intro eq
+    apply stage.unlocked positive
+    rw [managerWord_toAddress, unlockKey_word, PoolManager.unlockedSlotU256_eq]
+    exact U256.toNat_inj _ _ eq
+  have protectedManager := Lp.manager_protected stage.installed
+  rw [managerWord_toAddress] at protectedManager
+  have postedKey : posted = takePostedWorld before manager
+      (PoolManager.deltaSlotU256 ctx.recipient.toU256 (0 : Address).toU256) := by
+    rw [key, ← managerWord_toAddress]
+  rw [postedKey] at counted tracked payments ⊢
+  exact Lp.firstEtherTake_with_coverage apart member read positive (stage.fits positive) token unlocked
+    protectedManager fits ours outside keeps zero covered counted tracked payments
+
+/-- At the second take, the count and credit words from the callback supply
+the funds bound. The transfer then returns with the posted count preserved,
+as required for the manager to close the withdrawal. -/
+theorem Lp.secondTokenTake_countPost {root : CallMade} {take : Frame} {B : RuleBook}
+    {ctx managerCtx : CallContext} {cur low : U256} {r : Address} {seeds listed : List Bytes}
+    {U : Int} {K g d : Nat} (recipient : managerCtx.recipient = managerWord.toAddress)
+    (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
+    (covered : TokenState (seeds ++ listed) B.token U take.checkpoint.world K) (pending : 0 ≤ U)
+    (read : tget take.checkpoint.world managerCtx (currencyDeltaKey ctx cur) = low)
+    (count : tget take.checkpoint.world managerCtx PoolManager.countSlotU256 = if low = 0 then 0 else 1)
+    (member : deltaPre ctx.recipient B.token.addr ∈ seeds ++ listed) (token : cur.toAddress = B.token.addr)
+    (small : low.toNat < 2 ^ 127) (positive : takePairCredit ctx take.checkpoint.world cur ≠ 0)
+    (ours : Lp.Ours root.call.message.context)
+    (outside : ∀ context : CallContext, context.recipient = B.token.addr → ¬ Lp.Ours context)
+    (pays : TokenPaysOut B r g d root.attempt) (fork : take.message.context.block.rules.stateGas = none)
+    (grant : take.message.gas < 2 ^ 63) :
+    let posted := takePostedWorld take.checkpoint.world managerWord.toAddress (currencyDeltaKey ctx cur)
+    Lp.TakeNested take (cur.and addrMask) posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
+      IsManagerCall (.transfer B.token.addr r (takePairCredit ctx take.checkpoint.world cur)) c.call) →
+    Lp.TakeNested take (cur.and addrMask) posted (Lp.TransferTracked seeds) → posted.state.Protected manager →
+    TakePairTransferWithPostedWorld take (cur.and addrMask) posted g d
+      (fun w => tget w managerCtx PoolManager.countSlotU256 = tget posted managerCtx PoolManager.countSlotU256) := by
+  intro posted payments tracked prot
+  have books := Lp.takePosted_countEvidence apart covered tracked
+  have credit : takePairCredit ctx take.checkpoint.world cur = low := by
+    simpa only [tget, recipient, takePairCredit] using read
+  have bounded : deltaCount take.checkpoint.world ≤ 1 := by
+    rw [ite_eq_right (fun zero => positive (credit.trans zero))] at count
+    unfold tget at count
+    rw [recipient, managerWord_toAddress, PoolManager.countSlotU256_eq] at count
+    exact (congrArg U256.toNat count).le
+  have returns := Lp.secondTokenTake_returnsWithin covered pending bounded member token
+    (credit ▸ small) positive ours outside pays fork grant payments
+  have counted := returns.countPost books recipient prot
+  exact Lp.takeTransfer_of_frames counted tracked fun _ result _ _ => result.post.1
 
 end Blanc.V4
