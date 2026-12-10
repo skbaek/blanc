@@ -282,7 +282,7 @@ theorem ownerReadS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Cal
     (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = ctx →
       mid.start.state.stack = (loadedOwner ctx W tok).toU256 :: rest → mid.start.state.memory.ByteEq M' →
       mid.start.state.world = W → tok.toBytes ++ (2 : U256).toBytes ∈ hashed F →
-      SAhead F g S C mid none) : SAhead F g S C nd ek := by
+      (FmpOk M → FmpOk M') → SAhead F g S C mid none) : SAhead F g S C nd ek := by
   dsimp only [t_2648_c137] at hs
   iterate 13 step_spine
   apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
@@ -308,7 +308,7 @@ theorem ownerReadS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Cal
     refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
     rw [show (Bytes.toU256 []).toNat = 0 from rfl, show (Bytes.toU256 [32]).toNat = 32 from rfl] at hm
-    exact k mid _ same hc hst hm hw seen
+    exact k mid _ same hc hst hm hw seen (fun f => f.scratch _ _)
   · intro nx _ hs _ _ _ _
     show SAhead F g S C nx ek'
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
@@ -324,13 +324,13 @@ theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
     (k : ∀ mid (v : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = v :: rest → mid.start.state.memory.ByteEq M' →
       mid.start.state.world = W → (v ≠ 0 → GuardPass F W L.toAddress tok) →
-      SAhead F g S C mid none) : SAhead F g S C nd ek := by
+      (FmpOk M → FmpOk M') → SAhead F g S C mid none) : SAhead F g S C nd ek := by
   dsimp only [t_32b6_c167] at hs
   step_spine_all
   refine SAhead.enterCall (show cert.prog[137]? = some t_2648_c137 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   refine ownerReadS hs hc hst hm hw ?_
-  intro mid M1 same hc hst hm hw seen2
+  intro mid M1 same hc hst hm hw seen2 fm1
   have hs := cont mid same
   show SAhead F g S C mid ek
   dsimp only [t_32c7_c167] at hs
@@ -349,7 +349,7 @@ theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
       step_spine_all
       refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
       intro mid same hc hst hm hw
-      refine k mid _ M1 same hc hst hm hw (fun pass => ⟨seen2, Or.inl ?_⟩)
+      refine k mid _ M1 same hc hst hm hw (fun pass => ⟨seen2, Or.inl ?_⟩) fm1
       have h := U256.eqCheck_ne_zero_iff.mp pass
       simpa only [toAddress_toU256] using congrArg U256.toAddress h
     · intro nx fails _ _ _ _ _
@@ -379,6 +379,7 @@ theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
       refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
       intro mid same hc hst hm hw
       refine k mid _ _ same hc hst hm hw (fun pass => ⟨seen2, Or.inr (Or.inl ⟨seen4, ?_⟩)⟩)
+        (fun f => (fm1 f).scratch _ _)
       have h := congrArg U256.toAddress (U256.eqCheck_ne_zero_iff.mp pass)
       simp only [toAddress_toU256] at h
       exact h.symm
@@ -390,7 +391,7 @@ theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
       refine SAhead.enterCall (show cert.prog[137]? = some t_2648_c137 from rfl) hs hc hst hm hw ?_
       intro nx ek' _ _ hs hc hst hm hw cont
       refine ownerReadS hs hc hst hm hw ?_
-      intro mid M2 same hc hst hm hw _
+      intro mid M2 same hc hst hm hw _ fm2
       have hs := cont mid same
       show SAhead F g S C mid ek
       dsimp only [t_3303_c33] at hs
@@ -414,6 +415,7 @@ theorem guardWalk {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
       rw [show (Bytes.toU256 []).toNat = 0 from rfl, show (Bytes.toU256 [32]).toNat = 32 from rfl] at hm
       refine k mid _ _ same hc hst hm hw
         (fun pass => ⟨seen2, Or.inr (Or.inr ⟨seen5, seenC, pass⟩)⟩)
+        (fun f => ((fm2 ((fm1 f).scratch _ _)).scratch _ _).scratch _ _)
 
 end
 

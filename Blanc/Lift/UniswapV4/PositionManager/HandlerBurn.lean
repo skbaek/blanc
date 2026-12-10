@@ -1,4 +1,4 @@
-import Blanc.Lift.UniswapV4.PositionManager.HandlerKit
+import Blanc.Lift.UniswapV4.PositionManager.HandlerFmp
 import Blanc.Lift.UniswapV4.PositionManager.GasToCall
 import Blanc.Lift.UniswapV4.PositionManager.TransferKit
 
@@ -20,7 +20,7 @@ on at `0x425f` (after `_burn` returns) with the check's node kept.
 namespace Blanc.Lift.UniswapV4.PositionManager.HandlerBurn
 
 open Jaune Blanc.Lift Blanc.Chain
-open ApprovalWalk SubscribeWalk HandlerKit
+open ApprovalWalk SubscribeWalk HandlerKit HandlerFmp
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall (lockKey lockWord)
 
 /-- **The check's node of a handler**: `g` is the first node of the `onlyIfApproved` check at
@@ -138,41 +138,6 @@ theorem clearedWord_toAddress (old : U256) :
   rw [← toAddress_toU256 v.toAddress, ← eq]
   decide
 
-/-- The allocator's rounding mask, `~31`. -/
-def roundMask : U256 :=
-  Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 224]
-
-/-- **The allocator at `0x06ae`, from the check's node**: it moves the free-memory pointer from `x` to
-`x + ⌈y⌉₃₂` and reverts unless that is at least `x` and below `2^64`. -/
-theorem allocS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
-    {W : World} {x y ret : U256} {rest : List U256}
-    (hs : SFunc.RunPrefix cert nd t_06ae_c118 ek) (hc : nd.start.context = ctx)
-    (hst : nd.start.state.stack = x :: y :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
-    (hw : nd.start.state.world = W)
-    (k : ∀ mid (n : U256), ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
-      mid.start.state.memory.ByteEq (M.write 0x40 n.toBytes) → mid.start.state.world = W →
-      x.toNat ≤ n.toNat → n.toNat < 2 ^ 64 → n = x + (y + Bytes.toU256 [31]).and roundMask →
-      SAhead F g S C mid none) : SAhead F g S C nd ek := by
-  dsimp only [t_06ae_c118] at hs
-  step_spine_all
-  simp only [List.set] at hst
-  refine cpsPre_branchTo (R := SAhead F g S C) hs hc hst hm hw ?_ ?_
-  · intro nx fits hs hc hst hm hw
-    clear * - k fits hs hc hst hm hw
-    obtain ⟨high, wraps⟩ := PoolManager.u256_or_eq_zero_iff.mp fits
-    have bound := PoolManager.toNat_lt_64_of_gtCheck_max64_eq_zero high
-    have above := PoolManager.toNat_le_of_ltCheck_eq_zero wraps
-    dsimp only [t_06eb_c118] at hs
-    show SAhead F g S C nx ek
-    step_spine_all
-    refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
-    intro mid same hc hst hm hw
-    exact k mid _ same hc hst hm hw above bound rfl
-  · intro nx g _ found hs _ _ _ _
-    cases Option.some.inj (found.symm.trans (show cert.prog[6]? = some t_06a9_c6 from rfl))
-    exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
-
 /-- A four-word allocation that does not wrap moves the pointer by exactly `0x80`. -/
 theorem alloc_four_words {x n : U256} (above : x.toNat ≤ n.toNat)
     (eq : n = x + (Bytes.toU256 [0x80] + Bytes.toU256 [31]).and roundMask) :
@@ -192,7 +157,8 @@ theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_4faa_c320 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = tok :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
-    (k : ∀ mid, ek = some mid → mid.start.context = F.start.context → mid.start.state.stack = rest →
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → (FmpOk M → FmpOk M') →
       SAhead F g S C mid none) : SAhead F g S C nd ek := by
   dsimp only [t_4faa_c320] at hs
   iterate 15 step_spine
@@ -291,15 +257,16 @@ theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
     refine cpsPre_log (R := SAhead F g S C) (topics := [_, _, _, _]) hs hc hst rfl hm hw ?_
     intro nx hs hc hst hm hw
     refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
-    intro mid same hc hst _ _
-    exact k mid same hc hst
+    intro mid same hc hst hm _
+    exact k mid _ same hc hst hm (fun f => fmpOk_carry hm (by first | (fmp_simp; done) | rfl) f)
   · intro nx _ hs _ _ _ _
     show SAhead F g S C nx ek'
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
 
 /-- **The burn's front stretch** (`0x41c1` to `0x425f`): the lock's holder passes the check for the
 token, every store is a `BurnStore`, every spawn is static, and the walk goes on at `0x425f` from
-the check's node `g`. -/
+the check's node `g`. Given a valid free-memory pointer at the entry (`fmp`, which the action
+loop supplies), the pointer is still valid at `0x425f`. -/
 theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
     (hS : ∀ x, BurnStore F x → S x) (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
     {ek : Option Frame.Run.Node} {M : Memory} {W : World} {x0 x1 x2 x3 x4 ret : U256}
@@ -311,8 +278,8 @@ theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
       SFunc.RunPrefix cert mid t_425f_c317 ek → mid.start.context = F.start.context →
       mid.start.state.stack = x4 :: p1 :: tl :: x1 :: x2 :: x3 :: o :: info :: liq :: tu :: x0 ::
         ret :: rest →
-      mid.start.state.memory.ByteEq M' → SAhead F g S C mid ek) :
-    Ahead F S C nd ek := by
+      mid.start.state.memory.ByteEq M' → FmpOk M' → SAhead F g S C mid ek)
+    (fmp : FmpOk M) : Ahead F S C nd ek := by
   refine SAhead.start fun g0 _ => ?_
   dsimp only [t_41c1_c272] at hs
   step_spine_all
@@ -320,13 +287,15 @@ theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
   apply cpsPre_tload hs hc hst hm hw
   intro nx hs hc hst hm hw
   step_spine_all
-  clear * - rules hS hC k hs hc hst hm hw
+  clear * - rules hS hC k hs hc hst hm hw fmp
   refine SAhead.enterCall (show cert.prog[167]? = some t_32b6_c167 from rfl) hs hc hst hm hw ?_
   intro gN ek' _ gpc hs hc hst hm gw cont
   refine SAhead.rebase ?_
   have gc := hc
   refine guardWalk hs hc hst hm gw ?_
-  intro mid v M1 same hc hst hm hw pass
+  intro mid v M1 same hc hst hm hw pass fm1
+  have f1 := fm1 fmp
+  clear fm1 fmp
   have hs := cont mid same
   clear cont same
   show SAhead F gN S C mid ek
@@ -341,31 +310,31 @@ theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
     have pass' := pass v0
     rw [key] at pass'
     have guard : GuardAt F gN x0 := ⟨pc, gc, by rw [gw]; exact pass'⟩
-    clear * - rules hS hC k hs hc hst hm hw guard
+    clear * - rules hS hC k hs hc hst hm hw guard f1
     show SAhead F gN S C nx ek
     dsimp only [t_41f7_c272] at hs
     step_spine_all
-    refine SAhead.staticOver rules hC rfl rfl (by decide +kernel) hs hc hst ?_
-    intro mid out len hc hst hs
-    match out, len with
-    | [i0, i1], _ =>
-    clear * - rules hS hC k hs hc hst guard
-    obtain ⟨M2, hm⟩ : ∃ M2, mid.start.state.memory.ByteEq M2 := ⟨_, fun _ => rfl⟩
+    have f1 := fmpOk_carry hm (by first | (fmp_simp; done) | rfl) f1
+    refine SAhead.enterCall (show cert.prog[160]? = some t_2669_c160 from rfl) hs hc hst hm hw ?_
+    intro nx ek' _ _ hs hc hst hm hw cont
+    refine positionS f1 hs hc hst hm hw ?_
+    intro mid i0 i1 M2 same hc hst hm f2
+    have hs := cont mid same
+    clear * - rules hS hC k hs hc hst hm guard f2
     obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
     show SAhead F gN S C mid ek
     dsimp only [t_4200_c272] at hs
-    simp only [List.cons_append, List.nil_append] at hst
     step_spine_all
     simp only [List.set] at hst
-    refine SAhead.staticOver rules hC rfl rfl (by decide +kernel) hs hc hst ?_
-    intro mid out len hc hst hs
-    match out, len with
-    | [l0], _ =>
-    clear * - rules hS hC k hs hc hst guard
+    have f2 := fmpOk_carry hm (by first | (fmp_simp; done) | rfl) f2
+    refine SAhead.enterCall (show cert.prog[161]? = some t_2e68_c161 from rfl) hs hc hst hm hw ?_
+    intro nx ek' _ _ hs hc hst hm hw cont
+    refine liquidityS rules hC f2 hs hc hst hm hw ?_
+    intro mid l0 M3 same hc hst hm f3
+    have hs := cont mid same
+    clear * - rules hS hC k hs hc hst hm guard f3
     show SAhead F gN S C mid ek
     dsimp only [t_4222_c272] at hs
-    simp only [List.cons_append, List.nil_append] at hst
-    obtain ⟨M2, hm⟩ : ∃ M2, mid.start.state.memory.ByteEq M2 := ⟨_, fun _ => rfl⟩
     obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
     step_spine_all
     refine cpsPre_jump (show cert.prog[303]? = some t_4237_c303 from rfl) hs hc hst hm hw ?_
@@ -373,21 +342,23 @@ theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
     dsimp only [t_4237_c303] at hs
     step_spine_all
     simp only [List.set] at hst
-    clear * - rules hS hC k hs hc hst hm hw guard
-    simp only [List.length_cons, List.length_nil, List.drop_succ_cons, List.drop_zero, List.set] at hst
+    have f3 := fmpOk_carry hm (by first | (fmp_simp; done) | rfl) f3
+    clear * - rules hS hC k hs hc hst hm hw guard f3
     refine SAhead.enterCall (show cert.prog[137]? = some t_2648_c137 from rfl) hs hc hst hm hw ?_
     intro nx ek' _ _ hs hc hst hm hw cont
     refine ownerReadS hs hc hst hm hw ?_
-    intro mid M1 same hc hst hm hw seen2
+    intro mid M1 same hc hst hm hw seen2 fm
     have hs := cont mid same
+    have f4 := fm f3
     show SAhead F gN S C mid ek
     dsimp only [t_4241_c303] at hs
-    clear * - rules hS hC k hs hc hst hm hw guard
+    clear * - rules hS hC k hs hc hst hm hw guard f4
     iterate 12 step_spine
     simp only [List.set] at hst
     apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
     intro nx hs hc hst hm hw seen9
-    clear * - rules hS hC k hs hc hst hm hw guard seen9
+    have f4 := fmpOk_carry hm (by first | (fmp_simp; done) | rfl) f4
+    clear * - rules hS hC k hs hc hst hm hw guard seen9 f4
     show SAhead F gN S C nx ek
     step_spine_all
     refine cpsPre_jump (show cert.prog[317]? = some t_4255_c317 from rfl) hs hc hst hm hw ?_
@@ -406,14 +377,15 @@ theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
     have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
     have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
     generalize hw : nx.start.state.world = W3
-    clear * - rules hS hC k hs hc hst hm hw guard
+    clear * - rules hS hC k hs hc hst hm hw guard f4
     show SAhead F gN S C nx ek
     step_spine_all
+    have f4 := fmpOk_carry hm (by first | (fmp_simp; done) | rfl) f4
     refine SAhead.enterCall (show cert.prog[320]? = some t_4faa_c320 from rfl) hs hc hst hm hw ?_
     intro nx ek' _ _ hs hc hst hm hw cont
     refine burnTokenS guard hS hs hc hst hm hw ?_
-    intro mid same hc hst
-    exact k gN mid _ _ _ _ _ _ _ guard (cont mid same) hc hst (fun _ => rfl)
+    intro mid M5 same hc hst hm f5
+    exact k gN mid _ _ _ _ _ _ _ guard (cont mid same) hc hst hm (f5 f4)
   · intro nx _ hs _ _ _ _
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
 
