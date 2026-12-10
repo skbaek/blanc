@@ -478,7 +478,7 @@ The statement, part by part, with how a reader standing at the end of a block se
    owned by the Safe, and the Safe ready there, with signature recovery in place. Read.
 3. `SendsToSafe`: the Safe is sent the withdrawal as the next transaction of a block in progress.
    Chosen; that it is included is conduct, of whoever sends it and of whoever builds the block.
-4. Then there is an `execution` of the transaction's top-level call (`IsRun`). The parts that
+4. Then there is an `execution` of the transaction's top-level call (`IsRunAs`). The parts that
    follow are about it and what comes before it.
 5. `SafeSideConduct`: the Safe's side leaves the position and the Safe as read. Conduct.
 6. `ZeroAndOneQuiet`: nothing comes from the zero address, and address 1 signs no delegation.
@@ -517,7 +517,7 @@ def v4_withdraws_through_safe (code : SafeCode) (gasFigure : SafeGasFigure) : Pr
     ReadForSafe code hist freshAt posmFreshAt readAt held signing admitted.sender →
     SendsToSafe gasFigure landing tx admitted signing held ask →
     -- The execution of the transaction's call: everything it did, from start to finish.
-    ∃ execution, IsRun landing tx admitted execution ∧
+    ∃ execution, IsRunAs landing tx admitted execution ∧
       -- For any rule books for the pool's two currencies:
       ∀ books : RuleBooks,
         SafeSideConduct code hist readAt landing held signing admitted.sender →

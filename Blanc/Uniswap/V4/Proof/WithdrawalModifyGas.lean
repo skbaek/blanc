@@ -376,10 +376,12 @@ private theorem Lp.modifyChild_gasBounds {ctx : CallContext} {before : World} {s
 
 /-- **The withdrawal frame's calls, exactly**: `Lp.withdrawalUntil_finishesWithCallbackBounded`
 keeping the calls. The frame makes one call, the `unlock`, made in its context with code that ran;
-that call makes one call, the `unlockCallback`, with code that ran, whose run keeps `Qc`. -/
-theorem Lp.withdrawalUntil_finishesWithCallbackKeeps {ctx : CallContext}
+that call makes one call, the `unlockCallback`, with code that ran, whose run keeps `Qc wc` for a
+world `wc` with the state the frame finishes in (the callback's, `unlock`'s and the frame's exits
+write only transient words). -/
+theorem Lp.withdrawalUntil_finishesWithCallbackKeepsTo {ctx : CallContext}
     {s : Frame.State}
-    {G : Nat} {W : World} {Qc : List CallView.Item → Prop}
+    {G : Nat} {W : World} {Qc : World → List CallView.Item → Prop}
     (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat)
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawalUntil w t x r deadline)
@@ -406,9 +408,10 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeeps {ctx : CallContext}
       child.message.gas < 2 ^ 256 →
       Sh (Lp.callbackWorld W ctx.caller) state [] Memory.empty child.message.gas 0 →
       ∃ out, RunKeeps ⟨0, child.message.context, state⟩
-        (.ok (.finished PositionManager.GasCallback.modifyLiquiditiesUnlockReply out)) Qc ∧
+        (.ok (.finished PositionManager.GasCallback.modifyLiquiditiesUnlockReply out)) (Qc out.world) ∧
         (out.world.transientStorage.getD manager .empty).get PoolManager.countSlotU256 = 0) :
-    ∃ out, RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out)) (Lp.WithdrawalEnvelopeCalls ctx Qc) ∧
+    ∃ out, RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out))
+      (Lp.WithdrawalEnvelopeCalls ctx fun items => ∃ wc, out.world.state = wc.state ∧ Qc wc items) ∧
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧ Locked out.world := by
   let c0 := Lp.currency w t 0
   let c1 := Lp.currency w t 1
@@ -418,12 +421,12 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeeps {ctx : CallContext}
     rw [managerWord_toAddress, show (W.state.get manager).code = managerCode from hmgr]
     exact managerCode_not_designator
   obtain ⟨acc, unlockOut, out, _, run, lockedOut, ready, paid, cleared⟩ :=
-    PositionManager.GasCallback.modifyLiquidities_successfulRunKeeps (unlockPost := fun out => Locked out.world)
-      (Qu := fun L => CallView.CallsAre L [fun callback inside =>
+    PositionManager.GasCallback.modifyLiquidities_successfulRunKeepsAt (unlockPost := fun out => Locked out.world)
+      (Qu := fun wu L => CallView.CallsAre L [fun callback inside =>
         callback.ranCode = true ∧ CallView.succeeded callback.result = true ∧
         (∃ cr raw, ∃ run : Frame.Run cr (.exit raw),
           cr.context = callback.message.context ∧ inside = CallView.tried run) ∧
-        Qc (CallView.calls inside)])
+        ∃ wc, wu.state = wc.state ∧ Qc wc (CallView.calls inside)])
       request (Lp.lockClear_of_noRequest hrec hlock) managerOrdinary (by omega) hfresh (by omega) hG
       (by
         intro atCall access preCall child spawn saved floor width
@@ -462,7 +465,7 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeeps {ctx : CallContext}
         have managerPrecompile : ¬ child.message.context.block.rules.isPrecompile manager :=
           (forks_notPrecompile _ hfork).1
         obtain ⟨running, rawOut, _, callbackOut, _, _, entered, run, relocked, _⟩ :=
-          PoolManager.GasUnlock.unlock_successfulCallKeeps (Qc := Qc) managerReq rfl
+          PoolManager.GasUnlock.unlock_successfulCallKeepsAt (Qc := Qc) managerReq rfl
             (congrArg some managerWord_toAddress) managerPrecompile managerLocked ordinary room
             managerGas width
             (by
@@ -523,13 +526,59 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeeps {ctx : CallContext}
             PoolManager.GasUnlock.unlockKey 0).getD manager .empty).get PoolManager.GasUnlock.unlockKey = 0
           rw [getD_setStorageValue_self]
         exact ⟨running, rawOut, entered, run.mono fun L hL =>
-          CallView.CallsAre.mono (.cons (fun _ _ h => ⟨h.2.1, h.2.2⟩) .nil) hL, lockedAfter⟩)
-  refine ⟨out, run, paid, cleared, (PoolManager.v4_locked_iff_flag out.world).2 ?_⟩
+          CallView.CallsAre.mono (.cons (fun _ _ h => ⟨h.2.1, h.2.2.1, h.2.2.2.1, callbackOut,
+            by rw [relocked]; rfl, h.2.2.2.2⟩) .nil) hL, lockedAfter⟩)
+  have outState : out.world.state = unlockOut.world.state := by rw [ready.world]; rfl
+  refine ⟨out, run.mono fun L hL => CallView.CallsAre.mono (.cons (fun _ _ ⟨a1, a2, a3, inner⟩ =>
+      ⟨a1, a2, a3, CallView.CallsAre.mono (.cons (fun _ _ ⟨b1, b2, b3, wc, same, q⟩ =>
+        ⟨b1, b2, b3, wc, outState.trans same, q⟩) .nil) inner⟩) .nil) hL,
+    paid, cleared, (PoolManager.v4_locked_iff_flag out.world).2 ?_⟩
   rw [ready.world, hrec]
   change ((unlockOut.world.transientStorage.setStorageValue Posm.addr PositionManager.GasToCall.lockKey 0).getD
     manager .empty).get PoolManager.unlockedSlotU256 = 0
   rw [TransientStorage.getD_setStorageValue_ne _ (by decide +kernel : Posm.addr ≠ manager)]
   exact (PoolManager.v4_locked_iff_flag unlockOut.world).1 lockedOut
+
+/-- `Lp.withdrawalUntil_finishesWithCallbackKeepsTo` with a callback record blind to its world. -/
+theorem Lp.withdrawalUntil_finishesWithCallbackKeeps {ctx : CallContext}
+    {s : Frame.State}
+    {G : Nat} {W : World} {Qc : List CallView.Item → Prop}
+    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.withdrawalUntil w t x r deadline)
+    (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
+    (hstatic : ctx.isStatic = false)
+    (hdepth : 2 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
+    (hlock : Lp.NoRequest W) (hlocked : Locked W)
+    (hmgr : W.state.getCode manager = managerCode)
+    (hposm : W.state.getCode Posm.addr = Posm.code)
+    (hfresh : Sh W s [] Memory.empty G 0) (hg : 64000 ≤ G) (hG : G < 2 ^ 256)
+    (executeCallback : ∀ (child : Frame) (state : Frame.State),
+      child.message.context.recipient = Posm.addr →
+      child.message.context.code = Posm.code →
+      child.message.context.caller = manager →
+      child.message.context.value = 0 →
+      child.message.context.isStatic = false →
+      child.message.context.depthLeft = ctx.depthLeft - 2 →
+      child.message.context.block = ctx.block →
+      child.message.context.calldata =
+        Lp.callbackCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r →
+      child.checkpoint.world = Lp.callbackWorld W ctx.caller →
+      except64th (except64th (G - 4258) - 3690) ≤ child.message.gas →
+      child.message.gas ≤ G →
+      child.message.gas < 2 ^ 256 →
+      Sh (Lp.callbackWorld W ctx.caller) state [] Memory.empty child.message.gas 0 →
+      ∃ out, RunKeeps ⟨0, child.message.context, state⟩
+        (.ok (.finished PositionManager.GasCallback.modifyLiquiditiesUnlockReply out)) Qc ∧
+        (out.world.transientStorage.getD manager .empty).get PoolManager.countSlotU256 = 0) :
+    ∃ out, RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out)) (Lp.WithdrawalEnvelopeCalls ctx Qc) ∧
+      out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧ Locked out.world := by
+  obtain ⟨out, run, rest⟩ := Lp.withdrawalUntil_finishesWithCallbackKeepsTo (Qc := fun _ => Qc)
+    w t x r deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hfresh hg hG
+    executeCallback
+  exact ⟨out, run.mono fun L hL => CallView.CallsAre.mono (.cons (fun _ _ ⟨a1, a2, a3, inner⟩ =>
+      ⟨a1, a2, a3, CallView.CallsAre.mono (.cons (fun _ _ ⟨b1, b2, b3, _, _, q⟩ =>
+        ⟨b1, b2, b3, q⟩) .nil) inner⟩) .nil) hL, rest⟩
 
 private theorem Lp.withdrawalUntil_finishesWithCallbackBounded {ctx : CallContext}
     {s : Frame.State}

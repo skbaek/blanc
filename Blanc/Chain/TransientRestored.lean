@@ -71,24 +71,46 @@ theorem spine_protected {a : Address} {F : Frame.Run.Node}
     subst next
     exact ((resumed_protects stepped (.inr ⟨_, _, ⟨child⟩, entered, rfl⟩) returned) a).2 before
 
-/-- **Every frame restores the word, and every call does**, if every frame running as `a` does
-given that its calls do. A frame not running as `a` also keeps the word at every node of its
-spine. -/
-theorem transient_restored {a : Address} {k : Nat}
-    (own : ∀ F : Frame.Run.Node, F.start.context.recipient = a →
-      F.start.state.world.state.Protected a → CallsRestore a k F → Restores a k F) :
-    ∀ F : Frame.Run.Node, F.start.state.world.state.Protected a →
-      Restores a k F ∧ CallsRestore a k F ∧
-        (F.start.context.recipient ≠ a →
-          ∀ n ∈ Frame.Run.spine F.run, tload a n.start.state.world k = tload a F.start.state.world k) := by
+/-- A finished exit of frame `F` has the projection `v` of word `k` of `a`'s transient storage as
+`F` was entered. -/
+def RestoresBy {α : Type} (v : Nat → α) (a : Address) (k : Nat) (F : Frame.Run.Node) : Prop :=
+  ∀ e, F.exit = .ok e → Frame.rawFinished F.exit = true →
+    v (tload a e.state.world k) = v (tload a F.start.state.world k)
+
+/-- Every call on the spine of `F` (other than a creation at `a`) returns its caller to the
+projection `v` of word `k` of `a`'s transient storage as at the call site. -/
+def CallsRestoreBy {α : Type} (v : Nat → α) (a : Address) (k : Nat) (F : Frame.Run.Node) : Prop :=
+  ∀ n ∈ Frame.Run.spine F.run, ∀ f, n.head.spawned? = some f →
+    (f.message.kind = .call ∨ f.message.context.recipient ≠ a) →
+    ∀ m, n.parentNext = some m →
+      v (tload a m.start.state.world k) = v (tload a n.start.state.world k)
+
+/-- **Scoped, projected restoration.** For frames a predicate `P` admits, `P` closed under the
+children of kept calls (`kept`): if every frame `P` admits running as `a` returns the projection
+`v` of word `k` of `a`'s transient storage to its entry value given that its calls do, then every
+frame `P` admits does, and its calls do. A frame `P` admits not running as `a` also keeps the
+projection at every node of its spine. With `v := wordAddr` this is a statement about the address
+a lock word holds, and `own` is asked only of the frames `P` admits (for the position manager's
+lock: its code and its entry facts), not of every frame at `a`. -/
+theorem transient_restored_scoped {α : Type} {v : Nat → α} {a : Address} {k : Nat}
+    {P : Frame.Run.Node → Prop}
+    (kept : ∀ {F : Frame.Run.Node} {i : Nat} (c : RanAt F i), P F →
+      succeeded c.made.result = true → P c.childNode)
+    (own : ∀ F : Frame.Run.Node, P F → F.start.context.recipient = a →
+      F.start.state.world.state.Protected a → CallsRestoreBy v a k F → RestoresBy v a k F) :
+    ∀ F : Frame.Run.Node, P F → F.start.state.world.state.Protected a →
+      RestoresBy v a k F ∧ CallsRestoreBy v a k F ∧
+        (F.start.context.recipient ≠ a → ∀ n ∈ Frame.Run.spine F.run,
+          v (tload a n.start.state.world k) = v (tload a F.start.state.world k)) := by
   intro F
   induction F using Frame.Run.Node.strongRec with
   | step F ih =>
-  intro prot
+  intro admitted prot
   have protAt := spine_protected prot
-  have calls : CallsRestore a k F := by
+  have calls : CallsRestoreBy v a k F := by
     intro n member f spawned kind m next
     have protN := protAt n member
+    obtain ⟨i, at_⟩ := List.mem_iff_getElem?.mp member
     rcases n with ⟨r, out, run⟩
     cases run with
     | halt | callDoneEnd | callRanEnd =>
@@ -96,7 +118,7 @@ theorem transient_restored {a : Address} {k : Nat}
     | next =>
       simp only [Frame.Run.Node.head, Frame.Run.Head.spawned?, reduceCtorEq] at spawned
     | callDone stepped entered returned rest =>
-      exact tload_of_transient k (parentNext_callDone_transient rfl next)
+      exact congrArg v (tload_of_transient k (parentNext_callDone_transient rfl next))
     | callRan stepped entered child returned rest =>
       rename_i fc pending pc cr raw state
       simp only [Frame.Run.Node.head, Frame.Run.Head.spawned?, Option.some.injEq] at spawned
@@ -104,6 +126,10 @@ theorem transient_restored {a : Address} {k : Nat}
       by_cases commits : Frame.settlementCommits fc raw = true
       · simp only [Frame.Run.Node.parentNext, Option.some.injEq] at next
         subst next
+        let c : RanAt F i :=
+          ⟨r, _, _, _, _, _, _, out, stepped, entered, child, returned, rest, at_⟩
+        have admittedChild : P c.childNode :=
+          kept c admitted ((succeeded_bind_settle fc raw).trans commits)
         obtain ⟨protCp, hmax⟩ := step_protects r _ stepped
         have protCheckpoint : fc.checkpoint.world.state.Protected a := (protCp a).2 protN
         have toCheckpoint : tload a fc.checkpoint.world k = tload a r.state.world k :=
@@ -112,32 +138,26 @@ theorem transient_restored {a : Address} {k : Nat}
           (enter_keeps a fc protCheckpoint kind).1 cr entered
         have protCr : cr.state.world.state.Protected a :=
           (((enter_protects fc hmax).1 cr entered).1 a).2 protCheckpoint
-        have sub : Frame.Run.Node.Sub ⟨cr, raw, child⟩ ⟨r, out, .callRan stepped entered child returned rest⟩ :=
-          List.mem_cons_self
-        have lt : Frame.Run.Node.lt ⟨cr, raw, child⟩ F := by
-          by_cases same : (⟨r, out, .callRan stepped entered child returned rest⟩ : Frame.Run.Node) = F
-          · exact .single (Eq.mp (congrArg (Frame.Run.Node.Sub _) same) sub)
-          · exact Relation.TransGen.trans (.single sub)
-              (((Frame.Run.Node.prefix_iff_mem_spine F _).mpr member).lt same)
-        have restores := (ih _ lt protCr).1
+        have restores := (ih c.childNode c.lt admittedChild protCr).1
         obtain ⟨out', gas, sg, w, subst', trail, success⟩ := Frame.settlementCommits_iff.mp commits
         obtain ⟨e, rawEq, settled⟩ := Except.bind_eq_ok success
-        have exitWord : tload a e.state.world k = tload a cr.state.world k :=
+        have exitWord : v (tload a e.state.world k) = v (tload a cr.state.world k) :=
           restores e rawEq (Frame.finished_of_settlementCommits commits)
         have settleKept : AccountKept a e.state.world w := (settle_world settled).2 a kind
         obtain ⟨res, resEq, world⟩ := resumeCaller_ok_world returned
         rw [success] at resEq
         cases resEq
-        change tload a state.world k = tload a r.state.world k
+        change v (tload a state.world k) = v (tload a r.state.world k)
         rw [world]
-        change tload a w k = _
+        change v (tload a w k) = _
         rw [settleKept.tload_eq, exitWord, entry.tload_eq, toCheckpoint]
-      · exact tload_of_transient k
-          (parentNext_rollback_words rfl next (Bool.eq_false_iff.mpr commits)).1
-  have constant : F.start.context.recipient ≠ a →
-      ∀ n ∈ Frame.Run.spine F.run, tload a n.start.state.world k = tload a F.start.state.world k := by
+      · exact congrArg v (tload_of_transient k
+          (parentNext_rollback_words rfl next (Bool.eq_false_iff.mpr commits)).1)
+  have constant : F.start.context.recipient ≠ a → ∀ n ∈ Frame.Run.spine F.run,
+      v (tload a n.start.state.world k) = v (tload a F.start.state.world k) := by
     intro other
-    refine spine_all_of_edges (P := fun w => tload a w k = tload a F.start.state.world k) rfl ?_
+    refine spine_all_of_edges
+      (P := fun w => v (tload a w k) = v (tload a F.start.state.world k)) rfl ?_
     intro w member m next before
     have protW := protAt w member
     have recipient : w.start.context.recipient ≠ a := by
@@ -150,23 +170,37 @@ theorem transient_restored {a : Address} {k : Nat}
     | next stepped rest =>
       simp only [Frame.Run.Node.parentNext, Option.some.injEq] at next
       subst next
-      exact ((step_keeps a r _ recipient protW stepped).tload_eq k).trans before
+      exact (congrArg v ((step_keeps a r _ recipient protW stepped).tload_eq k)).trans before
     | callDone stepped entered returned rest | callRan stepped entered _ returned rest =>
       have protCp := (((step_protects r _ stepped).1) a).2 protW
       exact (calls _ member _ rfl (spawn_kind_or stepped recipient protCp) m next).trans before
   refine ⟨fun e exited finished => ?_, calls, constant⟩
   by_cases mine : F.start.context.recipient = a
-  · exact own F mine prot calls e exited finished
+  · exact own F admitted mine prot calls e exited finished
   · obtain ⟨i, r', stepped, at_⟩ := halt_of_finished F.run finished
     have member := List.mem_of_getElem? at_
     have recipient : r'.context.recipient ≠ a := by
       have ctx := spine_context F.run _ member
       exact ctx ▸ mine
     have halted : step r' = .ok (.exit e) := by rw [stepped, exited]; rfl
-    have kept : AccountKept a r'.state.world e.state.world :=
+    have keptAt : AccountKept a r'.state.world e.state.world :=
       step_keeps a r' (.exit e) recipient (protAt _ member) halted
     have onSpine := constant mine _ member
-    exact (kept.tload_eq k).trans onSpine
+    rw [keptAt.tload_eq k]
+    exact onSpine
+
+/-- **Every frame restores the word, and every call does**, if every frame running as `a` does
+given that its calls do. A frame not running as `a` also keeps the word at every node of its
+spine. (`transient_restored_scoped` with every frame admitted and the whole word.) -/
+theorem transient_restored {a : Address} {k : Nat}
+    (own : ∀ F : Frame.Run.Node, F.start.context.recipient = a →
+      F.start.state.world.state.Protected a → CallsRestore a k F → Restores a k F) :
+    ∀ F : Frame.Run.Node, F.start.state.world.state.Protected a →
+      Restores a k F ∧ CallsRestore a k F ∧
+        (F.start.context.recipient ≠ a →
+          ∀ n ∈ Frame.Run.spine F.run, tload a n.start.state.world k = tload a F.start.state.world k) :=
+  fun F prot => transient_restored_scoped (v := id) (P := fun _ => True) (fun _ _ _ => trivial)
+    (fun F _ mine prot calls => own F mine prot calls) F trivial prot
 
 /-- **A recorded root restores the word**: its settled world has word `k` of `a`'s transient
 storage as its checkpoint (`a` protected there, and the root not a creation at `a`). With

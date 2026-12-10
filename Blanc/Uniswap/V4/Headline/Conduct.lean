@@ -296,13 +296,13 @@ def v4_conduct_gives_left_alone : Prop :=
     -- What the owner read of the position, and what she asks for.
     (held : Holding) (ask : Ask)
     -- The block the withdrawal lands in, her transaction, and the run of its call.
-    (landing : BlockInProgress hist) (tx : Jaune.Transaction) (admitted : Transaction.Admitted)
+    (landing : BlockInProgress hist) (tx : Jaune.Transaction)
     (execution : TopLevel.Execution)
     -- The world the position is read in.
     (read : World),
     UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
     AtBlockEnd hist readAt read →
-    Sends gasFigure landing tx admitted held ask → IsRun landing tx admitted execution →
+    Sends gasFigure landing tx held ask → IsRun landing tx execution →
     OwnersSideQuietThroughout hist readAt landing execution read held.t →
     NoCallFromZeroThroughout hist posmFreshAt landing execution →
     SpanSlotsApart hist readAt landing execution held read →

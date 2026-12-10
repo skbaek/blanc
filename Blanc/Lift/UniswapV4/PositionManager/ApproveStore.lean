@@ -26,7 +26,7 @@ def ApprovalWrite (F w : Frame.Run.Node) : Prop :=
 private theorem writeApproved {F w nd : Frame.Run.Node} {mem : Memory} {W : World}
     {endN : Option Frame.Run.Node} {owner approved token ret : U256} {rest : List U256}
     (allowed : ApproveAllowed F.start.context W token)
-    (hs : SFunc.RunSpine cert nd t_2ab5_c119 endN) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_2ab5_c119 endN) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = owner :: approved :: token :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (after : ∀ mid, endN = some mid → SpineSStoreP mid (fun _ => False)) :
@@ -43,13 +43,13 @@ private theorem writeApproved {F w nd : Frame.Run.Node} {mem : Memory} {W : Worl
 
 private theorem approvalGate {F w nd : Frame.Run.Node} {mem : Memory} {W : World}
     {condition approved token owner sel : U256} (guard : condition = 0 → ApproveAllowed F.start.context W token)
-    (hs : SFunc.RunSpine cert nd t_087a_c11 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_087a_c11 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = [condition, approved, token, owner, sel])
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W) :
     BeforeStore F w (ApprovalWrite F w) nd none := by
   dsimp only [t_087a_c11] at hs
   step_spine_all
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx zero hs hc hst hm hw
     dsimp only [t_087f_c11] at hs
     step_spine_all
@@ -62,7 +62,7 @@ private theorem approvalGate {F w nd : Frame.Run.Node} {mem : Memory} {W : World
 
 private theorem approveOperator {F w nd : Frame.Run.Node} {mem : Memory} {W : World}
     {condition approved token sel : U256}
-    (hs : SFunc.RunSpine cert nd t_08af_c77 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_08af_c77 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack =
       [condition, approved, token, (loadedOwner F.start.context W token).toU256, sel])
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W) :
@@ -76,11 +76,11 @@ private theorem approveOperator {F w nd : Frame.Run.Node} {mem : Memory} {W : Wo
   intro nx hs hc hst hm hw _
   rw [stackAddressMask, toAddress_toU256] at hst
   step_spine_all
-  refine cpsStep_jump (show cert.prog[156]? = some t_08d8_c156 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[156]? = some t_08d8_c156 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_08d8_c156] at hs
   step_spine_all
-  refine cpsStep_jump (show cert.prog[11]? = some t_087a_c11 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[11]? = some t_087a_c11 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   apply approvalGate (w := w) _ hs hc hst hm hw
   intro pass
@@ -96,7 +96,7 @@ private theorem ownerMask (x : U256) :
 
 private theorem approveOwner {F w nd : Frame.Run.Node} {mem : Memory} {W : World}
     {approved sel : U256}
-    (hs : SFunc.RunSpine cert nd t_0856_c77 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_0856_c77 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = [approved, sel]) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W) : BeforeStore F w (ApprovalWrite F w) nd none := by
   dsimp only [t_0856_c77] at hs
@@ -105,7 +105,7 @@ private theorem approveOwner {F w nd : Frame.Run.Node} {mem : Memory} {W : World
   intro nx hs hc hst hm hw _
   step_spine_all
   rw [ownerMask] at hst
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     apply approvalGate (w := w) _ hs hc hst hm hw
     intro pass
@@ -118,21 +118,21 @@ private theorem approveOwner {F w nd : Frame.Run.Node} {mem : Memory} {W : World
 
 /-- A reached `approve` store targets the approval mapping for the guarded token. -/
 theorem approve_body {F w nd : Frame.Run.Node} {mem : Memory} {W : World}
-    (hs : SFunc.RunSpine cert nd (body .approve) none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd (body .approve) none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = [ApprovalEntry.approve.selector])
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W) :
     BeforeStore F w (ApprovalWrite F w) nd none := by
   dsimp only [body, t_0277_c336] at hs
   step_spine_all
-  refine cpsStep_jump (show cert.prog[77]? = some t_0839_c77 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[77]? = some t_0839_c77 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_0839_c77] at hs
   repeat step_spine_input
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     dsimp only [t_083f_c77] at hs
     repeat step_spine_input
-    apply cpsStep_branch hs hc hst hm hw
+    apply cpsPre_branch hs hc hst hm hw
     · intro nx _ hs hc hst hm hw
       dsimp only [t_084b_c77] at hs
       repeat step_spine_input

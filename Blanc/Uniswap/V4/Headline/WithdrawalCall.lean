@@ -101,7 +101,7 @@ noncomputable def callsTried : List Item → List Item → List CallTried
    it. -/
 def TriedInNext {hist : History} (landing : BlockInProgress hist) (tx : Jaune.Transaction)
     (admitted : Transaction.Admitted) (execution : TopLevel.Execution) (c : CallTried) : Prop :=
-  AdmittedNext landing tx admitted ∧ IsRun landing tx admitted execution ∧
+  AdmittedNext landing tx admitted ∧ IsRunAs landing tx admitted execution ∧
     c ∈ callsTried [] [allTried execution]
 
 /-- **No frame of account `a` is in progress where the call is made**: every instruction that a
