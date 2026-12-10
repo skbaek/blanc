@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Proof.WithdrawalBooksZero
+import Blanc.Uniswap.V4.Proof.WithdrawalBooksCovered
 import AxiomAudit
 
 /-!
@@ -43,4 +43,10 @@ anywhere under a proof shows here as `sorryAx`.
 #expect_axioms Blanc.V4.Lp.zeroModifyBooks_of_booked
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.zeroModifyBooks_of_books
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.owed_lt_of_covered
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.negativeModifyCore_of_covered
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.zeroModifyBooks_of_covered
   [propext, Classical.choice, Quot.sound]
