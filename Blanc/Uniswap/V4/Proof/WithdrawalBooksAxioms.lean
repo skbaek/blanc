@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Proof.WithdrawalBooksWords
+import Blanc.Uniswap.V4.Proof.WithdrawalBooksCore
 import AxiomAudit
 
 /-!
@@ -29,4 +29,12 @@ anywhere under a proof shows here as `sorryAx`.
 #expect_axioms Blanc.V4.Lp.callbackWorld_delta_clear
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.callbackWorld_count_clear
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.owed_lt_of_solvent
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.NegativeModifyCore.imp
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.negativeModifyCore_of_booked
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.negativeModifyCore_of_books
   [propext, Classical.choice, Quot.sound]
