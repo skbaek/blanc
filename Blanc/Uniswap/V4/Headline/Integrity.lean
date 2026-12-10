@@ -5,12 +5,14 @@ import Blanc.Uniswap.V4.Headline.Withdrawal
 
 `v4_position_kept_headline`, in section 5, is a **statement only**, drafted on 2026-12-10. The
 user chose it that day in place of the two statements first drafted (the last paragraph of
-"Choices to judge"). Its text awaits the user's review, and it is not proved.
+"Choices to judge"). Its text awaits the user's review, and it is not proved. Its conduct premise
+was repaired the same day ("The repair of the conduct premise", below).
 
 ## What it says
 
 The owner of a position reads it at the end of a block. If the accounts that may act on the
-position then leave it alone and let nobody in, and the owner signs no permit, then:
+position then leave it alone and let nobody in, not even for the length of one of their calls, and
+the owner signs no permit, then:
 
 * at the end of every later block the position is exactly as it was read: the same owner, the
   same pool and range, the same liquidity, fees counted from the same point, and the same
@@ -22,6 +24,26 @@ So nobody else can move it, shrink it, collect its fees, re-point it, or come to
 
 It is the goal's second integrity clause, in the user's words of 2026-11-27: "when I did *NOT*
 make a legitimate liquidity-changing move, my liquidity does not change."
+
+## The repair of the conduct premise (2026-12-10)
+
+As first drafted, the conduct premise (`KeptBy`) asked two things of each call to the position
+manager by an account that may act at the reading, both about the call's two ends: the position is
+the same when the call returns, and nobody may act on it then who could not when the call started.
+The second conclusion is read wherever a later call starts, and so also inside such a call. There
+it was false. The owner calls `safeTransferFrom` to a contract that sends the position back before
+it answers. The owner's call ends as it started, yet inside it the contract owns the position.
+This was shown by execution on the deployed code (`Exec/WitnessIntegrity.lean`).
+
+The repair the user took (second review, points 2 and 3; repair (b) of the decision packet): the
+conduct premise also covers the calls nested in such a call. Wherever a call made inside it
+starts, whoever may act on the position could where the outer call started (`KeptBy`, part 3). On
+the trace that showed the defect this part fails, at the three calls the receiving contract is
+part of.
+
+The premise is still phrased by what the calls do. The premise about what the owner's side sends,
+which gives it, is in `Headline/Conduct.lean`, with the lemma that carries this statement to the
+withdrawal statement's conduct premises.
 
 ## Choices to judge
 
@@ -71,12 +93,12 @@ no hash premise for the callers.
   whoever may act at the reading. An owner who wants to say "that is only me" needs a fact about
   the past: an owner's operators come only from the owner's own `setApprovalForAll` calls and
   from signatures by the owner that the position manager accepted. That statement is not drafted.
-* **The step to the withdrawal statement.** The statement speaks of the blocks after the reading.
-  The withdrawal statement's conduct premise (`LeftAloneThroughout`) also covers the block in
-  progress and the inside of the withdrawal, and it asks conduct of whoever may act on the
-  position when each call starts. What carries the second conclusion there is not stated.
-  Whether the withdrawal premise is restated for the accounts that may act at the reading, or
-  this statement is extended to a block in progress, is open.
+* **The step to the withdrawal statement** is stated in `Headline/Conduct.lean`
+  (`v4_kept_gives_left_alone`). This statement speaks of the blocks after the reading. The
+  withdrawal statement's conduct premise (`LeftAloneThroughout`) also covers the block in progress
+  and the inside of the withdrawal, and it asks conduct of whoever may act on the position when
+  each call starts. The lemma there takes this statement's premises over that span and concludes
+  the withdrawal's two conduct premises exactly.
 
 ## Why the position manager is read fresh
 
@@ -148,22 +170,34 @@ in what code did: every call to the position manager sent by an account that may
 world `read` (its owner there, the address approved for it there, an operator of its owner there)
 
 1. leaves `t` the same (`SamePosition`), from the world the call starts in to the world its caller
-   resumes in, and
-2. lets nobody in: whoever may act on `t` when its caller resumes could when the call started.
+   resumes in,
+2. lets nobody in: whoever may act on `t` when its caller resumes could when the call started, and
+3. lets nobody in for the length of the call either: wherever a call made inside it starts,
+   however deep, whoever may act on `t` there could when the call started. (Added on 2026-12-10.
+   Without it an owner could hand the position to a contract that hands it back before the
+   owner's call returns, and the contract could act on it in between.)
 
-Calls by anyone else are not mentioned: that they can do neither is the statement. An account
-that sends the position manager nothing makes this true of itself. -/
+Calls by anyone else are not mentioned: that they can do none of this is the statement. An
+account that sends the position manager nothing makes this true of itself.
+
+It is phrased by what the calls do. `OwnersSideSendsNothing` (`Headline/Conduct.lean`) is the
+premise about what the accounts send, and is stated to give this one. -/
 def KeptBy (read : World) (t : U256) (items : List Item) : Prop :=
   ∀ made inside after, Item.call made inside after ∈ everywhere items →
     Lp.RunsPosm made.message.context → Lp.ApprovedOrOwner read (sentBy made) t →
     SamePosition t made.start after ∧
-      ∀ account, Lp.ApprovedOrOwner after account t → Lp.ApprovedOrOwner made.start account t
+      (∀ account, Lp.ApprovedOrOwner after account t → Lp.ApprovedOrOwner made.start account t) ∧
+      ∀ nested nestedInside nestedAfter,
+        Item.call nested nestedInside nestedAfter ∈ everywhere inside →
+        ∀ account, Lp.ApprovedOrOwner nested.start account t →
+          Lp.ApprovedOrOwner made.start account t
 
 /-- **After block `readAt`, position `t` is kept by the accounts that may act on it at the
 reading.**
 
 1. In every block after `readAt`, the accounts that may act on `t` in `read` leave it alone and let
-   nobody in. Conduct, of the owner and of the accounts the owner's side had let in by the reading.
+   nobody in, at the ends of their calls and inside them. Conduct, of the owner and of the accounts
+   the owner's side had let in by the reading.
    Whether a given account is one of them is read (`ownerOf`, `getApproved`, `isApprovedForAll`).
 2. In every block after `readAt`, the position manager accepts no signature by the owner. Conduct,
    of whoever holds the owner's key: sign no permit. For an owner that has signed one, the
@@ -213,8 +247,9 @@ inductive SeenAfter (hist : History) (readAt : Nat) : World → Prop
 
 /-- **Uniswap v4: a position stays as it is, and closed, while those who may act on it keep it
 so.** The owner of a position reads it at the end of a block. If the accounts that may act on it
-then leave it alone and let nobody in, and the owner signs no permit, then at the end of every
-later block it is exactly as read, and nobody may act on it who could not at the reading.
+then leave it alone and let nobody in, not even for the length of a call, and the owner signs no
+permit, then at the end of every later block it is exactly as read, and nobody may act on it who
+could not at the reading.
 
 The statement, part by part, with how a reader standing at the end of a block settles each:
 
@@ -223,8 +258,8 @@ The statement, part by part, with how a reader standing at the end of a block se
 2. `ContractsInPlaceBy`: the two contracts are in place by the end of block `readAt`. Read.
 3. `ExistsAtBlockEnd`: at the end of block `readAt` the position exists. Read.
 4. `KeptAfter`: afterwards the accounts that may act on it at the reading leave it alone and let
-   nobody in, no signature by the owner is accepted, and no call comes from the zero address.
-   Conduct, and virtually certain.
+   nobody in, at the ends of their calls and inside them; no signature by the owner is accepted;
+   and no call comes from the zero address. Conduct, and virtually certain.
 5. `PositionSlotsApart`: the hash premise of the position. Virtually certain.
 6. `CallersSlotsApart`: the hash premise for whoever calls the position manager afterwards.
    Virtually certain.

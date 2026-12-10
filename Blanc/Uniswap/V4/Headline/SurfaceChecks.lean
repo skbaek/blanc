@@ -4,6 +4,7 @@ import Blanc.Uniswap.V4.Headline.TokenTheorems
 import Blanc.Uniswap.V4.Headline.WithdrawalVia
 import Blanc.Uniswap.V4.Headline.Integrity
 import Blanc.Uniswap.V4.Headline.IntegrityAdditions
+import Blanc.Uniswap.V4.Headline.Conduct
 
 /-!
 # The newer statements: what they reach of Jaune's record of one call's execution
@@ -50,6 +51,18 @@ info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Ja
 #guard_msgs in
 #frame_run_names Blanc.V4.Headline.v4_adds_as_asked_headline
 
+/--
+info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Frame.topLevelExecution? Jaune.TopLevel.Execution Jaune.TopLevel.Execution.outcome Jaune.TopLevel.Execution.run Jaune.TopLevel.Execution.settled Jaune.TopLevel.Result.execution? Jaune.resumeCaller
+-/
+#guard_msgs in
+#frame_run_names Blanc.V4.Headline.v4_conduct_gives_kept
+
+/--
+info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Frame.topLevelExecution? Jaune.TopLevel.Execution Jaune.TopLevel.Execution.outcome Jaune.TopLevel.Execution.run Jaune.TopLevel.Execution.settled Jaune.TopLevel.Result.execution? Jaune.resumeCaller
+-/
+#guard_msgs in
+#frame_run_names Blanc.V4.Headline.v4_conduct_gives_undisturbed
+
 /-! With a block in progress: the statements about a transaction or a call in the next block reach one
 more name, the executions of the transactions already in that block. -/
 
@@ -88,3 +101,15 @@ info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Ja
 -/
 #guard_msgs in
 #frame_run_names Blanc.V4.Headline.usdc_behaves
+
+/--
+info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Jaune.Body.RecordedResult.executions Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Frame.topLevelExecution? Jaune.TopLevel.Execution Jaune.TopLevel.Execution.outcome Jaune.TopLevel.Execution.run Jaune.TopLevel.Execution.settled Jaune.TopLevel.Result.execution? Jaune.resumeCaller
+-/
+#guard_msgs in
+#frame_run_names Blanc.V4.Headline.v4_conduct_gives_left_alone
+
+/--
+info: Jaune.Block.BodyRecord.executions Jaune.Body.OperationResult.execution? Jaune.Body.RecordedResult.executions Jaune.Frame.Run Jaune.Frame.Run.End Jaune.Frame.Run.canonical Jaune.Frame.Run.ofFueled Jaune.Frame.topLevelExecution? Jaune.TopLevel.Execution Jaune.TopLevel.Execution.outcome Jaune.TopLevel.Execution.run Jaune.TopLevel.Execution.settled Jaune.TopLevel.Result.execution? Jaune.resumeCaller
+-/
+#guard_msgs in
+#frame_run_names Blanc.V4.Headline.v4_kept_gives_left_alone

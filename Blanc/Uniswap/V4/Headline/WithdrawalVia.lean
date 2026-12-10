@@ -20,6 +20,11 @@ the holder's code.
 * **`ALMProxy` owns the position**, and its call is made where no frame of the manager is in
   progress: both come with the call statement's `ReadyAt` (`Headline/WithdrawalCall.lean` says
   why).
+* **The comment on the Safe's conduct premise** (`SafeSideConduct`) said that owners who execute
+  no other transaction of the Safe, with no module enabled, make it true alone. That holds of the
+  Safe's own readiness, and not of its first part when the Safe approved an address for the
+  position or named an operator earlier: those accounts are asked the same conduct. The comment
+  now says so.
 * **The `ALMProxy` statement concludes about what its call kept** (`WithdrawnThrough`). The draft
   found the withdrawal among the calls *tried* inside the proxy's call. A call that was tried may
   sit under a call that failed, so the draft's conclusion could name a withdrawal that was undone
@@ -357,12 +362,19 @@ def SafeKeptReady (code : SafeCode) (hist : History) (readAt : Nat) (landing : B
     KeepsSafeReady code signing sender (didSoFar landing)
 
 /-- **The Safe's side leaves the position and the Safe as read, up to the transaction.** How it is
-settled: conduct, of the Safe's owners and of any module they enabled. Owners who execute no other
-transaction of the Safe first, with no module enabled, make it true alone.
+settled: conduct, of the Safe's owners, of any module they enabled, and of every other account
+that may act on the position.
 
 1. Nobody who may act on the position touches it (`LeftAloneBefore`): the Safe, an address it
-   approved, or an operator of the Safe.
-2. The Safe is kept ready (`SafeKeptReady`). -/
+   approved for the position, or an operator of the Safe. Owners who execute no other transaction
+   of the Safe, with no module enabled, settle the Safe's own part of this and no more. An address
+   the Safe approved earlier, or an operator it named earlier, is asked the same, and the owners
+   cannot answer for it. (The comment here said until 2026-12-10 that such owners make the whole
+   premise true alone; the second review, point 3, showed that wrong.) The form of this conduct
+   that each account settles from what it sends is `OwnersSideSendsNothing`
+   (`Headline/Conduct.lean`).
+2. The Safe is kept ready (`SafeKeptReady`). Owners who execute no other transaction of the Safe,
+   with no module enabled, make this part true alone. -/
 def SafeSideConduct (code : SafeCode) (hist : History) (readAt : Nat)
     (landing : BlockInProgress hist) (held : Holding) (signing : SafeSigning) (sender : Address) :
     Prop :=

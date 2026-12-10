@@ -24,20 +24,21 @@ What is evaluated, through the checks of `Exec/IntegrityCheck.lean`, each proved
 
 1. the run succeeds; at its end Alice owns the position again, and `SamePosition 1 read end` holds,
    and so does it from the call's start world (the first conclusion's content);
-2. `KeptBy read 1 [run]` (`keptBy_of_check`), with Alice's call the only call in the trace sent by
-   an account that may act at `read`; `NoSignatureAccepted Alice [run]` and `NoCallFromZero [run]`;
+2. `KeptAtEnds read 1 [run]`, which is `KeptBy` as first drafted (`keptAtEnds_of_check`), with
+   Alice's call the only call in the trace sent by an account that may act at `read`;
+   `NoSignatureAccepted Alice [run]` and `NoCallFromZero [run]`;
 3. where the call to Bob's `onERC721Received` starts, and where Bob's nested `transferFrom`
    starts, `Lp.ApprovedOrOwner · Bob 1` is true, while at `read` it is false
    (`s2_fails_of_check`): the second conclusion's implication fails at those worlds, which are
    `SeenAfter.callStart` worlds of a block after the reading;
-4. option (b) (`KeptByNested`, defined in `Exec/IntegrityCheck.lean` only): `nestedViolationB`
-   finds Bob at both nested starts, so (b)'s premise is false on this trace
-   (`not_keptByNested_of_check`): (b) excludes it.
+4. repair (b), taken on 2026-12-10 (`KeptBy`'s third part, `Headline/Integrity.lean`):
+   `nestedViolationB` finds Bob at the nested starts, so `KeptBy` is false on this trace
+   (`not_keptBy_of_check`): the repaired premise excludes it.
 
 Controls, each run every build: with `keeperCode` in place of Bob (it returns the magic word and
 keeps the token), the run succeeds, Bob owns the position at the end, and `SamePosition 1 read end`
-is false; and `KeptBy`'s check is then false too (Alice's call does not leave the position the
-same).
+is false; and the check of `KeptBy`'s first two parts is then false too (Alice's call does not
+leave the position the same).
 
 Not evaluated: the statement's history premises (`UnderManagerForks`, `ContractsInPlaceBy`,
 `ExistsAtBlockEnd`'s block end) and its two hash premises (`PositionSlotsApart`,
@@ -143,9 +144,9 @@ def scenario (w0 : World) (name : String) (data : Bytes) : IO Unit := do
   check (samePositionB t read r.after) "1. SamePosition 1 read end (samePositionB_iff)"
   check (samePositionB t r.made.start r.after) "1. SamePosition 1 start end, for Alice's call"
   -- 2
-  check (keptByB read t items) "2. KeptBy read 1 [run] (keptBy_of_check)"
+  check (keptByB read t items) "2. KeptAtEnds read 1 [run]: KeptBy as first drafted (keptAtEnds_of_check)"
   check (samePositionB t r.made.start r.after && noNewActorB r.made.start r.after t)
-    "2. both KeptBy clauses for Alice's call itself"
+    "2. KeptBy's first two parts for Alice's call itself"
   let members := (callsOf items).filter fun (m, _, _) => approvedOrOwnerB read (sentBy m) t
   check (members.length == 1 && members.all (fun (m, _, _) => sentBy m == alice && m.caller.isNone))
     s!"2. the only call by an account that may act at read is Alice's own ({members.length})"
@@ -165,7 +166,7 @@ def scenario (w0 : World) (name : String) (data : Bytes) : IO Unit := do
   let vs := nestedViolationB read t items
   for v in vs do
     IO.println s!"  (b) violation: inside Alice's call, the call {hexAddr (sentBy v.nested)} -> {hexAddr v.nested.message.context.recipient} selector 0x{String.ofList (Nat.toDigits 16 (selOf v.nested))} starts with {hexAddr v.account} able to act"
-  check (!vs.isEmpty && vs.all (·.account == bob)) s!"4. option (b)'s premise is false on this trace (not_keptByNested_of_check); {vs.length} violations, all Bob"
+  check (!vs.isEmpty && vs.all (·.account == bob)) s!"4. the repaired KeptBy is false on this trace (not_keptBy_of_check); {vs.length} violations, all Bob"
 
 /-- The control: Bob keeps the token. -/
 def control (w0 : World) : IO Unit := do
@@ -177,7 +178,7 @@ def control (w0 : World) : IO Unit := do
   printTrace t read items
   check (Lp.owner r.after t == bob) "control: at the end Bob owns position 1"
   check (!samePositionB t read r.after) "control: SamePosition 1 read end is false"
-  check (!keptByB read t items) "control: KeptBy's check is false (Alice's call changed the position)"
+  check (!keptByB read t items) "control: the check of KeptBy's first two parts is false (Alice's call changed the position)"
 
 #eval show IO Unit from do
   let w0 ← mintedWorld

@@ -609,9 +609,14 @@ inside it.** How it is settled: conduct, of whoever may act on the position when
 the owner, the accounts the owner approved, and any account approved through a permit the owner
 signed. That nobody else comes to be among them is integrity's statement
 (`v4_position_kept_headline`, `Headline/Integrity.lean`), which is owed and speaks of the blocks
-after the reading. Once it is carried to the block in progress and to the inside of the
-withdrawal, which is not stated yet, an owner who has approved no one and signed no permit makes
-this true alone, by sending nothing else that touches the position.
+after the reading. `Headline/Conduct.lean` states the two lemmas that close the gap:
+`v4_kept_gives_left_alone` carries integrity to the block in progress and to the inside of the
+withdrawal and concludes this premise's two parts exactly, and `v4_conduct_gives_left_alone`
+gives this premise from what the owner's side sends and signs (`OwnersSideSendsNothing`). Neither
+is proved. With them, an owner who has approved no one and signed no permit makes this true
+alone, by sending nothing else that names the position.
+
+It is phrased by what the calls do, and stays as the premise the theorem is proved from.
 
 1. From the reading up to the withdrawal: in every block after `readAt`, and in the withdrawal's
    own block before it.
