@@ -246,11 +246,6 @@ theorem permit_entries_frame_rules_at {F : Frame.Run.Node} (member : entrySelect
     (fun w hw store => evidenceOf eq ((walk w hw).1 store))
     (fun x hx s spawn => ((walk x hx).2 s spawn).1)⟩
 
-/-- **Row B2b for `permit`**: all integrity clauses in I0, for every frame of the entry, whatever
-its exit. -/
-theorem permit_frame_rules : PosmFrameRulesOn (· = selPermit) := fun _ entry =>
-  permit_entries_frame_rules_at (by rw [entry]; exact List.mem_cons_self ..)
-
 /-- **Row B2b**: all integrity clauses in I0 for `permit` and `permitForAll`, for every frame
 whatever its exit. -/
 theorem permit_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2b) :=
