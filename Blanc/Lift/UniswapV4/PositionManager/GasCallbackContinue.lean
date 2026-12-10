@@ -2666,10 +2666,15 @@ private theorem takePairTransfer_bounded {child : Frame} {currency : U256}
     obtain ⟨result, accepted⟩ := transfer running site nested entered beforeCall atCall spawned
     exact ⟨result, by omega, accepted⟩
 
+/-- The credit read from the selected manager slot in the actual stage world. -/
+def takePairCredit (ctx : CallContext) (W : World) (currency : U256) : U256 :=
+  (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency)
+
 /-- **The position manager's `take` of the manager**, as a TAKE_PAIR arm makes it: a call made in
 `ctx` whose code ran, a plain call sent by the position manager to the manager with no value, on
 `take`'s call data for the currency `currency`, the recipient `selected` and `amount` (both as
-addresses), starting in `W` and returning successfully; at its own level the take makes exactly one call, its transfer
+addresses), starting in `W` and returning successfully. The amount is the credit in the selected
+slot in `W`. The deployed manager code makes exactly one immediate call, its transfer
 (`PoolManager.GasUnlock.TakeTransferCall`), on `W` with the take's debit posted. -/
 def TakeCall (ctx : CallContext) (currency selected amount : U256) (W : World)
     (made : Blanc.Chain.CallView.Call) (inside : List Blanc.Chain.CallView.Item) : Prop :=
@@ -2678,7 +2683,8 @@ def TakeCall (ctx : CallContext) (currency selected amount : U256) (W : World)
   made.message.context.recipient = managerWord.toAddress ∧ made.message.context.value = 0 ∧
   made.message.context.calldata = PoolManager.GasUnlock.takePacket currency.toAddress.toU256
     selected.toAddress.toU256 amount ∧
-  (made.start = W ∧ Blanc.Chain.CallView.succeeded made.result = true) ∧
+  (made.start = W ∧ Blanc.Chain.CallView.succeeded made.result = true ∧
+    takePairCredit ctx W currency = amount ∧ made.message.context.code = PoolManager.code) ∧
   Blanc.Chain.CallView.CallsAre (Blanc.Chain.CallView.calls inside)
     [PoolManager.GasUnlock.TakeTransferCall made.message.context currency.toAddress.toU256
       selected.toAddress.toU256 amount
@@ -2939,7 +2945,7 @@ private theorem takePair_positiveDeltaWithWorldKeeps {ctx : CallContext} {s : Fr
       change Blanc.Chain.CallView.succeeded (settle child (.finished [] out)) = true
       rw [settled]
       rfl
-    refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_, ⟨startWorld, success⟩, walkCalls⟩
+    refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_, ⟨startWorld, success, credit, rfl⟩, walkCalls⟩
     change PoolManager.GasUnlock.takePacket (recipientTag currency) (recipientTag selected) delta = _
     rw [recipientTag_toAddress, recipientTag_toAddress]
   · rintro last ⟨atDest, sameContext, stillWarm, mSize, mPointer, ready⟩
@@ -3154,10 +3160,6 @@ theorem takePair_returnAfterLoop {ctx : CallContext} {s : Frame.State} {W : Worl
   obtain ⟨out, returned, world, left⟩ :=
     takePair_returnAfterLoopKeeps hc fork h size free pointer gas
   exact ⟨out, returned.nonempty, world, left⟩
-
-/-- The credit read from the selected manager slot in the actual stage world. -/
-def takePairCredit (ctx : CallContext) (W : World) (currency : U256) : U256 :=
-  (W.transientStorage.getD managerWord.toAddress .empty).get (currencyDeltaKey ctx currency)
 
 /-- A zero-credit take needs only a successful, nonnegative lookup. A
 positive take also needs the deployed manager's posting and transfer premises. -/

@@ -135,7 +135,7 @@ private theorem take_selected {ctx : CallContext} {cur selected amount : U256} {
       ¬ Lp.Ours cr) : ReadsAs true (TakeCall ctx cur selected amount w) := by
   classical
   intro made inside after seen
-  obtain ⟨sender, _, _, _, managerAt, _, packet, ⟨_, ok⟩, payment⟩ := seen
+  obtain ⟨sender, _, _, _, managerAt, _, packet, ⟨_, ok, _, _⟩, payment⟩ := seen
   have mgr := managerAt.trans managerWord_toAddress
   have role : ByPosmToManager selTake made := by
     refine ⟨⟨ctx, sender, posm⟩, mgr, ?_⟩
@@ -230,7 +230,7 @@ private theorem outside_at {a : Address} (managerApart : a ≠ manager) (posmApa
 /-- Read the committed ETH/token takes directly from the running position manager's withdrawal
 callback. The removal call and its two-word reply are the ones in that same trace. Execution
 determines the sender and the order, including either or both zero-credit skips. -/
-theorem withdrawalCallback_committedTakes {running : Frame.Running} {e : Frame.Run.End} (run : Frame.Run running e)
+theorem withdrawalCallback_removalAndTakes {running : Frame.Running} {e : Frame.Run.End} (run : Frame.Run running e)
     {W : World} {a r token : Address} {t : U256} {x : Nat}
     (posm : Lp.RunsPosm running.context) (admitted : Lp.Admits r)
     (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token)
@@ -239,6 +239,7 @@ theorem withdrawalCallback_committedTakes {running : Frame.Running} {e : Frame.R
     ∃ (removal : CallMade) (after middle : World) (delta fees : U256),
       Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
       removal.call.caller = some running.context ∧
+      ByPosmToManager selModifyLiquidity removal.call ∧
       (∃ gas meter sub trail, removal.call.result =
         .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail)) ∧
       List.Forall₂ (CommittedTakeMatches (tried run))
@@ -287,6 +288,34 @@ theorem withdrawalCallback_committedTakes {running : Frame.Running} {e : Frame.R
       rw [word1, toAddress_toU256, ite_eq_right erc20] at dest
       exact outside_at apart.1 apart.2 dest) seen
   rw [word0, word1, chosenWord, show C = running.context from ctx] at taken
-  exact ⟨removal, after, middle, delta, fees, atCall, caller, actual.2.2.2, taken⟩
+  have modifyRole : ByPosmToManager selModifyLiquidity removal.call := by
+    refine ⟨⟨running.context, caller, posm⟩, ?_, ?_⟩
+    · rw [actual.1.2.1]
+      exact managerWord_toAddress
+    · rw [actual.1.2.1]
+      change calldataSelector (modifyCalldata _) = selModifyLiquidity
+      simp only [modifyCalldata, List.append_assoc, selector_four]
+      decide +kernel
+  exact ⟨removal, after, middle, delta, fees, atCall, caller, modifyRole, actual.2.2.2, taken⟩
+
+/-- The ordered takes and the actual removal result, forgetting its selector. -/
+theorem withdrawalCallback_committedTakes {running : Frame.Running} {e : Frame.Run.End} (run : Frame.Run running e)
+    {W : World} {a r token : Address} {t : U256} {x : Nat}
+    (posm : Lp.RunsPosm running.context) (admitted : Lp.Admits r)
+    (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token)
+    (erc20 : token ≠ 0) (apart : token ≠ manager ∧ token ≠ Posm.addr)
+    (recorded : Lp.WithdrawalCallbackCalls W a t x r (calls (tried run))) :
+    ∃ (removal : CallMade) (after middle : World) (delta fees : U256),
+      Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
+      removal.call.caller = some running.context ∧
+      (∃ gas meter sub trail, removal.call.result =
+        .ok (.success (delta.toBytes ++ fees.toBytes) gas meter after sub trail)) ∧
+      List.Forall₂ (CommittedTakeMatches (tried run))
+        (takeCalls running.context 0 r.toU256 (delta.arithmeticShiftRight 128) after ++
+          takeCalls running.context token.toU256 r.toU256 (U256.signextend 0xf delta) middle)
+        (committedTakes (tried run)) := by
+  obtain ⟨removal, after, middle, delta, fees, atCall, caller, _, result, taken⟩ :=
+    withdrawalCallback_removalAndTakes run posm admitted native currency erc20 apart recorded
+  exact ⟨removal, after, middle, delta, fees, atCall, caller, result, taken⟩
 
 end Blanc.V4.Headline
