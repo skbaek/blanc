@@ -478,7 +478,7 @@ theorem Lp.subscribedWithdrawal_negative_run {ctx : CallContext} {s : Frame.Stat
       Lp.SubscribedCalls W ctx v t (Lp.withdrawalUntil W t x recipient deadline)
         (fun W1 removal inside =>
           (∃ gas meter sub trail, removal.result = .ok (.success [] gas meter out.world sub trail)) ∧
-          Lp.RemovalOpensThen W1 removal.message.context t x (Lp.currency W1 t 0)
+          Lp.RemovalOpensThen W1 removal.message.context t x 0 0 (Lp.currency W1 t 0)
             (Lp.currency W1 t 1) recipient (fun rm _ => Lp.RemovalReturns W1 ctx.caller t x rm)
             inside)
         (CallView.tried run) := by
@@ -489,7 +489,7 @@ theorem Lp.subscribedWithdrawal_negative_run {ctx : CallContext} {s : Frame.Stat
     unfold except64th at floor
     omega
   refine Lp.subscribed_run v t _ (fun W1 c2 _ inside =>
-      Lp.RemovalOpensThen W1 c2 t x (Lp.currency W1 t 0) (Lp.currency W1 t 1) recipient
+      Lp.RemovalOpensThen W1 c2 t x 0 0 (Lp.currency W1 t 0) (Lp.currency W1 t 1) recipient
         (fun rm _ => Lp.RemovalReturns W1 ctx.caller t x rm) inside)
     hcode hfork hcd (Lp.withdrawalUntil_length W t x recipient deadline) hstatic (by omega) hrec
     hposm ht hcw Rd F A Re installed lock hnd returns (fun W1 h => (ready W1 h).posm) ?_ hfresh
@@ -539,7 +539,7 @@ theorem Lp.subscribedWithdrawal_zero_run {ctx : CallContext} {s : Frame.State} {
       Lp.SubscribedCalls W ctx v t (Lp.withdrawalUntil W t 0 recipient deadline)
         (fun W1 removal inside =>
           (∃ gas meter sub trail, removal.result = .ok (.success [] gas meter out.world sub trail)) ∧
-          Lp.RemovalOpensThen W1 removal.message.context t 0 (Lp.currency W1 t 0)
+          Lp.RemovalOpensThen W1 removal.message.context t 0 0 0 (Lp.currency W1 t 0)
             (Lp.currency W1 t 1) recipient (fun rm _ => Lp.ZeroRemovalReturns W1 ctx.caller t rm)
             inside)
         (CallView.tried run) := by
@@ -550,7 +550,7 @@ theorem Lp.subscribedWithdrawal_zero_run {ctx : CallContext} {s : Frame.State} {
     unfold except64th at floor
     omega
   refine Lp.subscribed_run v t _ (fun W1 c2 _ inside =>
-      Lp.RemovalOpensThen W1 c2 t 0 (Lp.currency W1 t 0) (Lp.currency W1 t 1) recipient
+      Lp.RemovalOpensThen W1 c2 t 0 0 0 (Lp.currency W1 t 0) (Lp.currency W1 t 1) recipient
         (fun rm _ => Lp.ZeroRemovalReturns W1 ctx.caller t rm) inside)
     hcode hfork hcd (Lp.withdrawalUntil_length W t 0 recipient deadline) hstatic (by omega) hrec
     hposm ht hcw Rd F A Re installed lock hnd returns (fun W1 h => (ready W1 h).posm) ?_ hfresh

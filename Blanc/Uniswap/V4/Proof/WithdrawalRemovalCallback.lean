@@ -14,17 +14,17 @@ open PoolManager.GasModify (cw)
 `Lp.WithdrawalFundedCalls`, and if `carry` holds in the world the removal returned in (`after`, the
 rows' own), it holds in `final`, the world the callback finishes in. -/
 def Lp.WithdrawalFundedCallsKept (carry : World → Prop) (middleOK : World → Prop) (g0 d0 g1 d1 : Nat)
-    (W : World) (a : Address) (t : U256) (x : Nat) (recipient : Address) (final : World)
+    (W : World) (a : Address) (t : U256) (x min0 min1 : Nat) (recipient : Address) (final : World)
     (items : List CallView.Item) : Prop :=
   ∃ (site : Frame.Running) (access : Nat) (after middle : World) (delta fees : U256),
     middleOK middle ∧ (carry after → carry final) ∧
-      Lp.WithdrawalCallbackRows W a t x recipient site access after middle delta fees items
+      Lp.WithdrawalCallbackRows W a t x min0 min1 recipient site access after middle delta fees items
         (some (g0, d0)) (some (g1, d1))
 
 theorem Lp.WithdrawalFundedCallsKept.funded {carry P : World → Prop} {g0 d0 g1 d1 : Nat}
     {W : World} {a r : Address} {t : U256} {x : Nat} {final : World} {items : List CallView.Item}
-    (kept : Lp.WithdrawalFundedCallsKept carry P g0 d0 g1 d1 W a t x r final items) :
-    Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W a t x r items :=
+    (kept : Lp.WithdrawalFundedCallsKept carry P g0 d0 g1 d1 W a t x 0 0 r final items) :
+    Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W a t x 0 0 r items :=
   let ⟨site, access, after, middle, delta, fees, checked, _, rows⟩ := kept
   ⟨site, access, after, middle, delta, fees, checked, rows⟩
 
@@ -75,7 +75,7 @@ theorem Lp.etherToken_finishRemovalKept {root : CallMade} {site : Frame.Running}
     Lp.EtherTokenPaymentSites root site 0x280 after seeds B r → Lp.EtherTokenKeepSites site 0x280 after carry →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCallsKept carry (fun w => TokenState (seeds ++ listed) B.token U w K ∧
-        deltaCount w ≤ 1) g0 d0 g1 d1 W a t x r out.world) ∧
+        deltaCount w ≤ 1) g0 d0 g1 d1 W a t x 0 0 r out.world) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child first other selected upper lower packed req flag receipt quiet
     upperFits lowerFits upperOK lowerOK reserve width tracked layout covered zero code fits stage0 stage1 sites keeps
@@ -162,7 +162,7 @@ theorem Lp.etherToken_finishRemoval {root : CallMade} {site : Frame.Running} {W 
     Lp.EtherTokenPaymentSites root site 0x280 after seeds B r →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCalls (fun w => TokenState (seeds ++ listed) B.token U w K ∧
-        deltaCount w ≤ 1) g0 d0 g1 d1 W a t x r) ∧
+        deltaCount w ≤ 1) g0 d0 g1 d1 W a t x 0 0 r) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child first other selected upper lower packed req flag receipt quiet
     upperFits lowerFits upperOK lowerOK reserve width tracked layout covered zero code fits stage0 stage1 sites

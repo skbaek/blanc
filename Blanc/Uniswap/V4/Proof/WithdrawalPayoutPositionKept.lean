@@ -67,7 +67,7 @@ theorem withdrawal_payout_positionKept_any {f : Frame} {root : CallMade} {s : Fr
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
     (rules : KeepsRulesInside books.forCurrency1 root.attempt)
     (payments : ∀ callback state site access after,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount ask.recipient callback state
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 ask.recipient callback state
         site access →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
@@ -76,7 +76,7 @@ theorem withdrawal_payout_positionKept_any {f : Frame} {root : CallMade} {s : Fr
       Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount ask.recipient
         books.forCurrency1 seeds site access after)
     (kept : ∀ ref callback state site access after,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount ask.recipient callback state
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 ask.recipient callback state
         site access →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state

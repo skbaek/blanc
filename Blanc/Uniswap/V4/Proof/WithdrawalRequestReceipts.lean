@@ -16,7 +16,7 @@ theorem withdrawalCallback_removal_after {r : Frame.Running} {e : Frame.Run.End}
     {W : World} {a recipient : Address} {t : U256} {x : Nat} {removal : CallMade}
     {output : Bytes} {gas : Nat} {meter : StateGasMeter} {world : World} {sub : Substate} {trail : Trail}
     (posm : Lp.RunsPosm r.context)
-    (recorded : Lp.WithdrawalCallbackCalls W a t x recipient (calls (tried run)))
+    (recorded : Lp.WithdrawalCallbackCalls W a t x 0 0 recipient (calls (tried run)))
     (found : Item.call removal.call removal.inside removal.after ∈ calls (tried run))
     (role : ByPosmToManager selModifyLiquidity removal.call)
     (success : removal.call.result = .ok (.success output gas meter world sub trail)) :
@@ -53,7 +53,7 @@ theorem withdrawalCallback_committedRemoval_after {r : Frame.Running} {e : Frame
     (posm : Lp.RunsPosm r.context) (admitted : Lp.Admits recipient)
     (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token) (erc20 : token ≠ 0)
     (apart : token ≠ manager ∧ token ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCalls W a t x recipient (calls (tried run))) :
+    (recorded : Lp.WithdrawalCallbackCalls W a t x 0 0 recipient (calls (tried run))) :
     ∃ (removal : CallMade) (after : World) (delta fees : U256),
       committedBy selModifyLiquidity (tried run) = [removal] ∧
       Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
@@ -78,9 +78,9 @@ theorem withdrawalRequest_paidAsOwedAt {W : World} {root : CallMade} {books : Ru
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
     (recorded : Lp.WithdrawalEnvelopeCalls root.call.message.context
       (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
-        deltaCount w ≤ 1) g0 d0 gas depth W root.call.message.context.caller held.t ask.amount ask.recipient)
+        deltaCount w ≤ 1) g0 d0 gas depth W root.call.message.context.caller held.t ask.amount 0 0 ask.recipient)
       (calls root.inside))
-    (opens : Lp.RemovalOpensThen W root.call.message.context held.t ask.amount
+    (opens : Lp.RemovalOpensThen W root.call.message.context held.t ask.amount 0 0
       (Lp.currency W held.t 0) (Lp.currency W held.t 1) ask.recipient
       (fun c _ => Lp.RemovalExact W held.t ask.amount c) root.inside)
     (pending : 0 ≤ U) (member : deltaPre Posm.addr books.forCurrency1.token.addr ∈ seeds)

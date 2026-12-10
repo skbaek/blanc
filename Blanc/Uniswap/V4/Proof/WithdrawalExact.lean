@@ -102,8 +102,8 @@ theorem Lp.NegativeModifyCore.exact
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.NegativeModifyCore W a t x site access tail →
-    Lp.NegativeModifyCore W a t x site access fun child' after low finalCharge =>
+    Lp.NegativeModifyCore W a t x 0 0 site access tail →
+    Lp.NegativeModifyCore W a t x 0 0 site access fun child' after low finalCharge =>
       (Lp.RemovedExactly W t x after ∧
         ∀ word : U256,
           tget after child'.message.context

@@ -14,7 +14,7 @@ theorem withdrawalCallback_committedRemoval {running : Frame.Running} {e : Frame
     (run : Frame.Run running e) {W : World} {a r token : Address} {t : U256} {x : Nat}
     (admitted : Lp.Admits r) (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token)
     (erc20 : token ≠ 0) (apart : token ≠ manager ∧ token ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCalls W a t x r (calls (tried run))) {removal : CallMade}
+    (recorded : Lp.WithdrawalCallbackCalls W a t x 0 0 r (calls (tried run))) {removal : CallMade}
     (present : Item.call removal.call removal.inside removal.after ∈ calls (tried run))
     (role : ByPosmToManager selModifyLiquidity removal.call) :
     committedBy selModifyLiquidity (tried run) = [removal] := by

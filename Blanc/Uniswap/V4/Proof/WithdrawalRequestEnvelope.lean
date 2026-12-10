@@ -44,8 +44,8 @@ private theorem selected_kept_of_posm (selector : Nat) (root : CallMade)
     List.append_nil, callsAmong, List.filterMap_cons, List.filter_cons, skip, decide_false,
     Bool.false_eq_true]
 
-private theorem unlock_selector (t : U256) (x : Nat) (c0 c1 recipient : Address) :
-    calldataSelector (Lp.unlockCalldata t x c0 c1 recipient) = 0x48c89491 := by
+private theorem unlock_selector (t : U256) (x min0 min1 : Nat) (c0 c1 recipient : Address) :
+    calldataSelector (Lp.unlockCalldata t x min0 min1 c0 c1 recipient) = 0x48c89491 := by
   have header : (wordOf selUnlock).drop 28 = [0x48, 0xc8, 0x94, 0x91] := by decide +kernel
   simp only [Lp.unlockCalldata, header, List.append_assoc, calldataSelector_append_four (by rfl : ([0x48, 0xc8, 0x94, 0x91] : Bytes).length = 4)]
   decide +kernel
@@ -98,7 +98,7 @@ private theorem take_pair_row_not_removal
 /-- Among the callback's own calls, at most one is a position-manager modification.
 The delta queries and both conditional takes carry their own distinct selectors. -/
 theorem withdrawalCallback_removal_unique {W : World} {a recipient : Address} {t : U256}
-    {x : Nat} {items : List Item} (recorded : Lp.WithdrawalCallbackCalls W a t x recipient items)
+    {x min0 min1 : Nat} {items : List Item} (recorded : Lp.WithdrawalCallbackCalls W a t x min0 min1 recipient items)
     {first second : CallMade}
     (seenFirst : Item.call first.call first.inside first.after ∈ items)
     (seenSecond : Item.call second.call second.inside second.after ∈ items)
@@ -126,11 +126,11 @@ theorem withdrawalCallback_removal_unique {W : World} {a recipient : Address} {t
 /-- The actual removal, callback and unlocking call are read together from the same request.
 The committed takes are exactly the callback's, and its raw own calls remain available for the
 payout premises. `Then` carries the removal receipt from the reached modification instruction. -/
-theorem withdrawalRequest_encloses_callbackWith {Qc : List Item → Prop} {root : CallMade} {W : World} {t : U256} {x : Nat}
+theorem withdrawalRequest_encloses_callbackWith {Qc : List Item → Prop} {root : CallMade} {W : World} {t : U256} {x min0 min1 : Nat}
     {recipient : Address} {Then : Call → List Item → Prop}
     (posm : Lp.RunsPosm root.call.message.context)
     (recorded : Lp.WithdrawalEnvelopeCalls root.call.message.context Qc (calls root.inside))
-    (opens : Lp.RemovalOpensThen W root.call.message.context t x (Lp.currency W t 0)
+    (opens : Lp.RemovalOpensThen W root.call.message.context t x min0 min1 (Lp.currency W t 0)
       (Lp.currency W t 1) recipient Then root.inside) :
     ∃ (callback removal : CallMade) (running : Frame.Running) (raw : Except Fault Frame.Exit),
       ∃ run : Frame.Run running (.exit raw),
@@ -185,16 +185,16 @@ theorem withdrawalRequest_encloses_callbackWith {Qc : List Item → Prop} {root 
       (by simpa only [List.append_assoc, List.singleton_append] using atUnlock) unlockOurs inUnlock
 
 /-- Recover the callback call list and the matching reached removal in the successful request. -/
-theorem withdrawalRequest_encloses_callback {root : CallMade} {W : World} {t : U256} {x : Nat}
+theorem withdrawalRequest_encloses_callback {root : CallMade} {W : World} {t : U256} {x min0 min1 : Nat}
     {recipient : Address} {Then : Call → List Item → Prop}
     (posm : Lp.RunsPosm root.call.message.context)
-    (recorded : Lp.WithdrawalCalls W root.call.message.context t x recipient (calls root.inside))
-    (opens : Lp.RemovalOpensThen W root.call.message.context t x (Lp.currency W t 0)
+    (recorded : Lp.WithdrawalCalls W root.call.message.context t x min0 min1 recipient (calls root.inside))
+    (opens : Lp.RemovalOpensThen W root.call.message.context t x min0 min1 (Lp.currency W t 0)
       (Lp.currency W t 1) recipient Then root.inside) :
     ∃ (callback removal : CallMade) (running : Frame.Running) (raw : Except Fault Frame.Exit),
       ∃ run : Frame.Run running (.exit raw),
         tried run = callback.inside ∧ Lp.RunsPosm running.context ∧
-        Lp.WithdrawalCallbackCalls W root.call.message.context.caller t x recipient (calls (tried run)) ∧
+        Lp.WithdrawalCallbackCalls W root.call.message.context.caller t x min0 min1 recipient (calls (tried run)) ∧
         takesIn root.kept = committedTakes (tried run) ∧
         (∀ item ∈ ownCalls (tried run), item ∈ ownCalls root.inside) ∧
         Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧

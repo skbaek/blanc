@@ -279,13 +279,13 @@ theorem withdrawal_join_of_execution {execution : TopLevel.Execution} {ctx : Cal
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t)) (wordsApart : Lp.WordsApart W held.t)
     (hgas : Lp.withdrawGasFloor false g0 gas 0 ≤ G)
     (core : ∀ callback state site access,
-      Lp.NegativeRemovalSite W ctx G held.t ask.amount ask.recipient callback state site access →
-      Lp.NegativeModifyCore W ctx.caller held.t ask.amount site access fun _ _ _ _ => True)
+      Lp.NegativeRemovalSite W ctx G held.t ask.amount 0 0 ask.recipient callback state site access →
+      Lp.NegativeModifyCore W ctx.caller held.t ask.amount 0 0 site access fun _ _ _ _ => True)
     (funded : ∀ callback state site access,
-      Lp.NegativeRemovalSite W ctx G held.t ask.amount ask.recipient callback state site access →
+      Lp.NegativeRemovalSite W ctx G held.t ask.amount 0 0 ask.recipient callback state site access →
       ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
         (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
-          deltaCount w ≤ 1) g0 d0 gas depth W ctx.caller held.t ask.amount ask.recipient) ∧
+          deltaCount w ≤ 1) g0 d0 gas depth W ctx.caller held.t ask.amount 0 0 ask.recipient) ∧
         (out.world.transientStorage.getD PositionManager.GasToCall.managerWord.toAddress .empty).get
           PoolManager.countSlotU256 = 0)
     (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
@@ -334,7 +334,7 @@ where the position is in the pool as read. -/
 theorem requestFor_eq_withdrawalUntil {held : Holding} {W : World} (x : Nat) (r : Address) (deadline : Nat)
     (unsubscribed : held.subscribed = false) (pool : Lp.poolKey W held.t = held.pool) :
     requestFor held x r deadline = Lp.withdrawalUntil W held.t x r deadline := by
-  unfold requestFor removalCall Lp.withdrawalUntil Lp.currency
+  unfold requestFor removalCall Lp.withdrawalUntil Lp.withdrawalWith Lp.currency
   rw [unsubscribed, pool]
   rfl
 
@@ -380,16 +380,16 @@ theorem withdrawn_of_carries (gasFigure : Lp.GasFigure) {hist : History} {landin
     (wordsApart : Lp.WordsApart execution.running.state.world held.t)
     (core : ∀ callback state site access,
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
-        execution.running.state.machine.gasLeft held.t ask.amount ask.recipient callback state site access →
-      Lp.NegativeModifyCore execution.running.state.world held.owner held.t ask.amount site access
+        execution.running.state.machine.gasLeft held.t ask.amount 0 0 ask.recipient callback state site access →
+      Lp.NegativeModifyCore execution.running.state.world held.owner held.t ask.amount 0 0 site access
         fun _ _ _ _ => True)
     (funded : ∀ callback state site access,
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
-        execution.running.state.machine.gasLeft held.t ask.amount ask.recipient callback state site access →
+        execution.running.state.machine.gasLeft held.t ask.amount 0 0 ask.recipient callback state site access →
       ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
         (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
           deltaCount w ≤ 1) (ask.gas.forSide .token0) payDepth (ask.gas.forSide .token1) payDepth
-          execution.running.state.world held.owner held.t ask.amount ask.recipient) ∧
+          execution.running.state.world held.owner held.t ask.amount 0 0 ask.recipient) ∧
         (out.world.transientStorage.getD PositionManager.GasToCall.managerWord.toAddress .empty).get
           PoolManager.countSlotU256 = 0)
     (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
@@ -470,16 +470,16 @@ theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {fresh
     (wordsApart : Lp.WordsApart execution.running.state.world held.t)
     (core : ∀ callback state site access,
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
-        execution.running.state.machine.gasLeft held.t ask.amount ask.recipient callback state site access →
-      Lp.NegativeModifyCore execution.running.state.world held.owner held.t ask.amount site access
+        execution.running.state.machine.gasLeft held.t ask.amount 0 0 ask.recipient callback state site access →
+      Lp.NegativeModifyCore execution.running.state.world held.owner held.t ask.amount 0 0 site access
         fun _ _ _ _ => True)
     (funded : ∀ callback state site access,
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
-        execution.running.state.machine.gasLeft held.t ask.amount ask.recipient callback state site access →
+        execution.running.state.machine.gasLeft held.t ask.amount 0 0 ask.recipient callback state site access →
       ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
         (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
           deltaCount w ≤ 1) (ask.gas.forSide .token0) payDepth (ask.gas.forSide .token1) payDepth
-          execution.running.state.world held.owner held.t ask.amount ask.recipient) ∧
+          execution.running.state.world held.owner held.t ask.amount 0 0 ask.recipient) ∧
         (out.world.transientStorage.getD PositionManager.GasToCall.managerWord.toAddress .empty).get
           PoolManager.countSlotU256 = 0)
     (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)

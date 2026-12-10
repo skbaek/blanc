@@ -78,7 +78,7 @@ resumes, given the position manager is protected where the removal's code starts
 theorem Lp.withdrawalCallback_removalKeeps {r : Frame.Running} {e : Frame.Run.End} (run : Frame.Run r e)
     {W : World} {a recipient : Address} {t : U256} {x : Nat} {removal : CallMade} (t' : U256)
     (posm : Lp.RunsPosm r.context)
-    (recorded : Lp.WithdrawalCallbackCalls W a t x recipient (calls (tried run)))
+    (recorded : Lp.WithdrawalCallbackCalls W a t x 0 0 recipient (calls (tried run)))
     (found : Item.call removal.call removal.inside removal.after ∈ calls (tried run))
     (role : ByPosmToManager selModifyLiquidity removal.call)
     (prot : removal.call.start.state.Protected Posm.addr) :

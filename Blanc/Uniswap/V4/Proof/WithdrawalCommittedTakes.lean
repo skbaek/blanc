@@ -394,7 +394,7 @@ theorem withdrawalCallback_removalAndTakesWith {middleOK : World → Prop} {runn
     (posm : Lp.RunsPosm running.context) (admitted : Lp.Admits r)
     (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token)
     (erc20 : token ≠ 0) (apart : token ≠ manager ∧ token ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCallsWith middleOK W a t x r (calls (tried run))) :
+    (recorded : Lp.WithdrawalCallbackCallsWith middleOK W a t x 0 0 r (calls (tried run))) :
     ∃ (removal : CallMade) (after middle : World) (delta fees : U256),
       middleOK middle ∧ Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
       removal.call.caller = some running.context ∧
@@ -448,7 +448,7 @@ theorem withdrawalCallback_removalAndTakes {running : Frame.Running} {e : Frame.
     (posm : Lp.RunsPosm running.context) (admitted : Lp.Admits r)
     (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token)
     (erc20 : token ≠ 0) (apart : token ≠ manager ∧ token ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCalls W a t x r (calls (tried run))) :
+    (recorded : Lp.WithdrawalCallbackCalls W a t x 0 0 r (calls (tried run))) :
     ∃ (removal : CallMade) (after middle : World) (delta fees : U256),
       Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
       removal.call.caller = some running.context ∧
@@ -470,7 +470,7 @@ theorem withdrawalCallback_committedTakes {running : Frame.Running} {e : Frame.R
     (posm : Lp.RunsPosm running.context) (admitted : Lp.Admits r)
     (native : Lp.currency W t 0 = 0) (currency : Lp.currency W t 1 = token)
     (erc20 : token ≠ 0) (apart : token ≠ manager ∧ token ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCalls W a t x r (calls (tried run))) :
+    (recorded : Lp.WithdrawalCallbackCalls W a t x 0 0 r (calls (tried run))) :
     ∃ (removal : CallMade) (after middle : World) (delta fees : U256),
       Item.call removal.call removal.inside removal.after ∈ calls (tried run) ∧
       removal.call.caller = some running.context ∧

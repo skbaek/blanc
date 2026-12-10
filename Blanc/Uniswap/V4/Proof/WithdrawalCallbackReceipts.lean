@@ -126,7 +126,7 @@ theorem withdrawalCallback_paidAsOwedAtWith {middleOK : World → Prop} {running
     (token : held.pool.currency1 = books.forCurrency1.token.addr)
     (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCallsWith middleOK W a held.t ask.amount ask.recipient (calls (tried run)))
+    (recorded : Lp.WithdrawalCallbackCallsWith middleOK W a held.t ask.amount 0 0 ask.recipient (calls (tried run)))
     (enclosed : takesIn kept = committedTakes (tried run))
     (scope : ∀ i ∈ ownCalls (tried run), i ∈ ownCalls root.inside)
     (exactAt : ∀ c : CallMade, Item.call c.call c.inside c.after ∈ calls (tried run) →
@@ -215,7 +215,7 @@ theorem withdrawalCallback_paidAsOwedAt {running : Frame.Running} {e : Frame.Run
     (token : held.pool.currency1 = books.forCurrency1.token.addr)
     (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
-    (recorded : Lp.WithdrawalCallbackCalls W a held.t ask.amount ask.recipient (calls (tried run)))
+    (recorded : Lp.WithdrawalCallbackCalls W a held.t ask.amount 0 0 ask.recipient (calls (tried run)))
     (enclosed : takesIn kept = committedTakes (tried run))
     (scope : ∀ i ∈ ownCalls (tried run), i ∈ ownCalls root.inside)
     (exactAt : ∀ c : CallMade, Item.call c.call c.inside c.after ∈ calls (tried run) →
@@ -252,7 +252,7 @@ theorem withdrawalCallback_paidAsOwedAt_of_funded {running : Frame.Running} {e :
     (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
     (recorded : Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
-      deltaCount w ≤ 1) g0 d0 gas depth W a held.t ask.amount ask.recipient (calls (tried run)))
+      deltaCount w ≤ 1) g0 d0 gas depth W a held.t ask.amount 0 0 ask.recipient (calls (tried run)))
     (enclosed : takesIn kept = committedTakes (tried run))
     (scope : ∀ i ∈ ownCalls (tried run), i ∈ ownCalls root.inside)
     (exactAt : ∀ c : CallMade, Item.call c.call c.inside c.after ∈ calls (tried run) →

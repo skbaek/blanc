@@ -53,12 +53,12 @@ theorem withdrawalCallback_rows_after {r : Frame.Running} {e : Frame.Run.End} (r
     {W : World} {a recipient : Address} {t : U256} {x : Nat} {site : Frame.Running} {access : Nat}
     {after middle : World} {delta fees : U256} {removal : CallMade}
     (posm : Lp.RunsPosm r.context)
-    (rows : Lp.WithdrawalCallbackRows W a t x recipient site access after middle delta fees
+    (rows : Lp.WithdrawalCallbackRows W a t x 0 0 recipient site access after middle delta fees
       (calls (tried run)))
     (found : Item.call removal.call removal.inside removal.after ∈ calls (tried run))
     (role : ByPosmToManager selModifyLiquidity removal.call) :
     removal.after = after := by
-  have recorded : Lp.WithdrawalCallbackCalls W a t x recipient (calls (tried run)) :=
+  have recorded : Lp.WithdrawalCallbackCalls W a t x 0 0 recipient (calls (tried run)) :=
     ⟨site, access, after, middle, delta, fees, rows⟩
   obtain ⟨_, observed⟩ := rows
   generalize shape : calls (tried run) = items at observed found recorded
@@ -100,9 +100,9 @@ theorem withdrawal_payout_keeps_of_records {W w : World} {root : CallMade} {book
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
     (recorded : Lp.WithdrawalEnvelopeCalls root.call.message.context (fun items => ∃ wc,
       w.state = wc.state ∧ Lp.WithdrawalFundedCallsKept carry P g0 d0 gas depth W
-        root.call.message.context.caller held.t ask.amount ask.recipient wc items)
+        root.call.message.context.caller held.t ask.amount 0 0 ask.recipient wc items)
       (calls root.inside))
-    (opens : Lp.RemovalOpensThen W root.call.message.context held.t ask.amount
+    (opens : Lp.RemovalOpensThen W root.call.message.context held.t ask.amount 0 0
       (Lp.currency W held.t 0) (Lp.currency W held.t 1) ask.recipient Then root.inside)
     (ofState : ∀ w w', w'.state = w.state → carry w → carry w')
     (removal : CallMade) (only : liquidityCallsIn root.kept = [removal]) :
@@ -114,7 +114,7 @@ theorem withdrawal_payout_keeps_of_records {W w : World} {root : CallMade} {book
     change (Lp.poolKey W held.t).currency0 = _; rw [pool, native]
   have c1 : Lp.currency W held.t 1 = books.forCurrency1.token.addr := by
     change (Lp.poolKey W held.t).currency1 = _; rw [pool, token]
-  have plain : Lp.WithdrawalCallbackRows W root.call.message.context.caller held.t ask.amount
+  have plain : Lp.WithdrawalCallbackRows W root.call.message.context.caller held.t ask.amount 0 0
       ask.recipient site access after middle delta fees (calls (tried run)) := by
     obtain ⟨packet, observed⟩ := rows
     refine ⟨packet, ?_⟩
@@ -125,7 +125,7 @@ theorem withdrawal_payout_keeps_of_records {W w : World} {root : CallMade} {book
       cases item with
       | step => exact observed.elim
       | call => exact ⟨observed.1, PositionManager.GasCallback.takePairObservedCalls_forgetFloors .leaf observed.2⟩
-  have recordedCB : Lp.WithdrawalCallbackCalls W root.call.message.context.caller held.t ask.amount
+  have recordedCB : Lp.WithdrawalCallbackCalls W root.call.message.context.caller held.t ask.amount 0 0
       ask.recipient (calls (tried run)) := ⟨site, access, after, middle, delta, fees, plain⟩
   have single := modifies.trans (withdrawalCallback_committedRemoval run admitted c0 c1
     books.forCurrency1.token.addr_ne_zero apart recordedCB found role)
@@ -189,7 +189,7 @@ theorem withdrawal_payout_keeps {f : Frame} {root : CallMade} {s : Frame.State} 
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
     (rules : KeepsRulesInside books.forCurrency1 root.attempt)
     (payments : ∀ callback state site access after,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount ask.recipient callback state
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 ask.recipient callback state
         site access →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
@@ -200,7 +200,7 @@ theorem withdrawal_payout_keeps {f : Frame} {root : CallMade} {s : Frame.State} 
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key))
     (ofState : ∀ w w', w'.state = w.state → carry w → carry w')
     (kept : ∀ callback state site access after,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount ask.recipient callback state
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 ask.recipient callback state
         site access →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
@@ -285,7 +285,7 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
     (rules : KeepsRulesInside books.forCurrency1 root.attempt)
     (payments : ∀ callback state site access after,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount ask.recipient callback state
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 ask.recipient callback state
         site access →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
@@ -296,7 +296,7 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key))
     (ofState : ∀ w w', w'.state = w.state → carry w → carry w')
     (kept : ∀ callback state site access after,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount ask.recipient callback state
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 ask.recipient callback state
         site access →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
@@ -385,7 +385,7 @@ theorem withdrawal_payout_keeps_any {f : Frame} {root : CallMade} {s : Frame.Sta
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
     (rules : KeepsRulesInside books.forCurrency1 root.attempt)
     (payments : ∀ callback state site access after,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount ask.recipient callback state
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 ask.recipient callback state
         site access →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
@@ -396,7 +396,7 @@ theorem withdrawal_payout_keeps_any {f : Frame} {root : CallMade} {s : Frame.Sta
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key))
     (ofState : ∀ w w', w'.state = w.state → carry w → carry w')
     (kept : ∀ callback state site access after,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount ask.recipient callback state
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 ask.recipient callback state
         site access →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state

@@ -49,29 +49,29 @@ def Lp.unlockHead : Bytes := (wordOf 0x48c89491).drop 28 ++ wordOf 32 ++ wordOf 
 theorem Lp.unlockHead_length : Lp.unlockHead.length = 68 := by decide +kernel
 
 /-- The call data is its head followed by the two actions' data. -/
-theorem Lp.unlockCalldata_eq (t : U256) (x : Nat) (c0 c1 r : Address) :
-    Lp.unlockCalldata t x c0 c1 r = Lp.unlockHead ++ Lp.unlockData t x c0 c1 r := by
+theorem Lp.unlockCalldata_eq (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) :
+    Lp.unlockCalldata t x min0 min1 c0 c1 r = Lp.unlockHead ++ Lp.unlockDataWith t x min0 min1 c0 c1 r := by
   unfold Lp.unlockCalldata Lp.abiBytes Lp.unlockHead
   rw [Lp.unlockData_length, selUnlock_eq,
     show List.replicate ((32 - 576 % 32) % 32) (0 : UInt8) = [] from rfl, List.append_nil]
   simp only [List.append_assoc]
 
-theorem Lp.unlockCalldata_length (t : U256) (x : Nat) (c0 c1 r : Address) :
-    (Lp.unlockCalldata t x c0 c1 r).length = 644 := by
+theorem Lp.unlockCalldata_length (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) :
+    (Lp.unlockCalldata t x min0 min1 c0 c1 r).length = 644 := by
   rw [Lp.unlockCalldata_eq, List.length_append, Lp.unlockData_length, Lp.unlockHead_length]
 
 /-- A word of the call data read inside its first sixty-eight bytes is a word of the head. -/
-theorem Lp.unlockCalldata_word (t : U256) (x : Nat) (c0 c1 r : Address) {m : Nat}
+theorem Lp.unlockCalldata_word (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) {m : Nat}
     (h : m + 32 ≤ 68) :
-    (Lp.unlockCalldata t x c0 c1 r).sliceD m 32 0 = Lp.unlockHead.sliceD m 32 0 := by
+    (Lp.unlockCalldata t x min0 min1 c0 c1 r).sliceD m 32 0 = Lp.unlockHead.sliceD m 32 0 := by
   rw [Lp.unlockCalldata_eq]
   exact sliceD_append_left (by rw [Lp.unlockHead_length]; exact h) 0
 
 /-- The 576 bytes after the head are the two actions' data: what the manager copies into the
 callback's call data. -/
-theorem Lp.unlockCalldata_data (t : U256) (x : Nat) (c0 c1 r : Address) :
-    (Lp.unlockCalldata t x c0 c1 r).sliceD (U256.toNat 0x44) (U256.toNat 0x240) 0 =
-      Lp.unlockData t x c0 c1 r := by
+theorem Lp.unlockCalldata_data (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) :
+    (Lp.unlockCalldata t x min0 min1 c0 c1 r).sliceD (U256.toNat 0x44) (U256.toNat 0x240) 0 =
+      Lp.unlockDataWith t x min0 min1 c0 c1 r := by
   rw [Lp.unlockCalldata_eq]
   exact sliceD_append_right (Lp.unlockHead_length.trans (by decide +kernel))
     ((Lp.unlockData_length t x c0 c1 r).trans (by decide +kernel)) 0
@@ -80,14 +80,14 @@ theorem Lp.unlockCalldata_data (t : U256) (x : Nat) (c0 c1 r : Address) :
 def selUnlockCallback : Nat := selector "unlockCallback(bytes)"
 
 /-- **The call data of the position manager's `unlockCallback` for a withdrawal**: the selector,
-the offset word of the `bytes` argument, and the two actions' data as `bytes`. -/
-def Lp.callbackCalldata (t : U256) (x : Nat) (c0 c1 r : Address) : Bytes :=
-  (wordOf selUnlockCallback).drop 28 ++ wordOf 32 ++ Lp.abiBytes (Lp.unlockData t x c0 c1 r)
-
-/-- **The call data of the position manager's `unlockCallback` for a withdrawal with minima**: as
-`Lp.callbackCalldata`, the decrease carrying the least principals `min0`, `min1`. -/
+the offset word of the `bytes` argument, and the two actions' data as `bytes`, the decrease
+carrying the least principals `min0`, `min1`. -/
 def Lp.callbackCalldataWith (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) : Bytes :=
   (wordOf selUnlockCallback).drop 28 ++ wordOf 32 ++ Lp.abiBytes (Lp.unlockDataWith t x min0 min1 c0 c1 r)
+
+/-- The callback's call data with no minima. -/
+def Lp.callbackCalldata (t : U256) (x : Nat) (c0 c1 r : Address) : Bytes :=
+  Lp.callbackCalldataWith t x 0 0 c0 c1 r
 
 /-- With no minima, the call data is `Lp.callbackCalldata`. -/
 theorem Lp.callbackCalldataWith_zero (t : U256) (x : Nat) (c0 c1 r : Address) :
@@ -95,11 +95,11 @@ theorem Lp.callbackCalldataWith_zero (t : U256) (x : Nat) (c0 c1 r : Address) :
 
 /-- **What the manager writes at `0xa0` is the `unlockCallback` call data** of the request: the
 644 bytes of the memory at the `CALL` (`PoolManager.GasUnlock.mem5`). -/
-theorem Lp.callback_calldata (t : U256) (x : Nat) (c0 c1 r : Address) :
-    Array.sliceD (PoolManager.GasUnlock.mem5 (Lp.unlockCalldata t x c0 c1 r)).data
-        (U256.toNat 0xa0) (U256.toNat 0x284) 0 = Lp.callbackCalldata t x c0 c1 r := by
+theorem Lp.callback_calldata (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address) :
+    Array.sliceD (PoolManager.GasUnlock.mem5 (Lp.unlockCalldata t x min0 min1 c0 c1 r)).data
+        (U256.toNat 0xa0) (U256.toNat 0x284) 0 = Lp.callbackCalldataWith t x min0 min1 c0 c1 r := by
   rw [PoolManager.GasUnlock.mem5_callback_calldata, Lp.unlockCalldata_data]
-  unfold Lp.callbackCalldata Lp.abiBytes
+  unfold Lp.callbackCalldataWith Lp.abiBytes
   rw [Lp.unlockData_length,
     show List.replicate ((32 - 576 % 32) % 32) (0 : UInt8) = [] from rfl, List.append_nil,
     show ([0x91, 0xdd, 0x73, 0x46] : Bytes) = (wordOf selUnlockCallback).drop 28 from by
@@ -110,19 +110,19 @@ theorem Lp.callback_calldata (t : U256) (x : Nat) (c0 c1 r : Address) :
 /-- **The `unlock` call data is what the manager's walk reads** (`PoolManager.GasUnlock.Req`): a
 frame of the manager's code under a covered fork, with no value, not static, whose call data is
 `unlock(bytes)` on the request's two actions. -/
-theorem Lp.unlock_req {ctx : CallContext} (t : U256) (x : Nat) (c0 c1 r : Address)
+theorem Lp.unlock_req {ctx : CallContext} (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address)
     (hcode : ctx.code = managerCode) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.unlockCalldata t x c0 c1 r) (hvalue : ctx.value = 0)
+    (hcd : ctx.calldata = Lp.unlockCalldata t x min0 min1 c0 c1 r) (hvalue : ctx.value = 0)
     (hstatic : ctx.isStatic = false) : PoolManager.GasUnlock.Req ctx := by
   refine ⟨hcode.trans PoolManager.code_eq_managerCode.symm, managerForks_walkRules hfork,
     ?_, ?_, ?_, ?_, hvalue, hstatic⟩
   · rw [hcd]
-    exact Lp.unlockCalldata_length t x c0 c1 r
-  · rw [hcd, Lp.unlockCalldata_word t x c0 c1 r (by decide +kernel)]
+    exact Lp.unlockCalldata_length t x min0 min1 c0 c1 r
+  · rw [hcd, Lp.unlockCalldata_word t x min0 min1 c0 c1 r (by decide +kernel)]
     decide +kernel
-  · rw [hcd, Lp.unlockCalldata_word t x c0 c1 r (by decide +kernel)]
+  · rw [hcd, Lp.unlockCalldata_word t x min0 min1 c0 c1 r (by decide +kernel)]
     decide +kernel
-  · rw [hcd, Lp.unlockCalldata_word t x c0 c1 r (by decide +kernel)]
+  · rw [hcd, Lp.unlockCalldata_word t x min0 min1 c0 c1 r (by decide +kernel)]
     decide +kernel
 
 /-! ### The manager's lock, the position manager's code, and the two entries -/
@@ -194,9 +194,9 @@ raised (`Lp.unlockedWorld`); the child's gas is at least `except64th (g − 3690
 sixty-fourth of what is left after the own code and the account access, priced at most cold,
 `2600`) and at most `g`; and the child enters its code as a fresh frame `cr` with that gas. -/
 theorem Lp.unlock_opens_callback {ctx : CallContext} {s : Frame.State} {g : Nat} {W : World}
-    (t : U256) (x : Nat) (c0 c1 r : Address)
+    (t : U256) (x min0 min1 : Nat) (c0 c1 r : Address)
     (hcode : ctx.code = managerCode) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.unlockCalldata t x c0 c1 r) (hvalue : ctx.value = 0)
+    (hcd : ctx.calldata = Lp.unlockCalldata t x min0 min1 c0 c1 r) (hvalue : ctx.value = 0)
     (hstatic : ctx.isStatic = false) (hdepth : ctx.depthLeft ≠ 0)
     (hrec : ctx.recipient = manager) (hcaller : ctx.caller = Posm.addr)
     (hlock : Locked W) (hposm : W.state.getCode Posm.addr = Posm.code)
@@ -213,11 +213,11 @@ theorem Lp.unlock_opens_callback {ctx : CallContext} {s : Frame.State} {g : Nat}
         child.message.context.isStatic = false ∧
         child.message.context.depthLeft = ctx.depthLeft - 1 ∧
         child.message.context.block = ctx.block ∧
-        child.message.context.calldata = Lp.callbackCalldata t x c0 c1 r ∧
+        child.message.context.calldata = Lp.callbackCalldataWith t x min0 min1 c0 c1 r ∧
         child.checkpoint.world = Lp.unlockedWorld W ∧
         enter child = .run cr ∧ cr.pc = 0 ∧ cr.context = child.message.context ∧
         Sh (Lp.unlockedWorld W) cr.state [] Memory.empty child.message.gas 0 := by
-  have R := Lp.unlock_req t x c0 c1 r hcode hfork hcd hvalue hstatic
+  have R := Lp.unlock_req t x min0 min1 c0 c1 r hcode hfork hcd hvalue hstatic
   have hnd : getDelegatedCodeAddress (W.state.get ctx.caller).code = none := by
     rw [hcaller, show (W.state.get Posm.addr).code = Posm.code from hposm]
     exact Posm.code_not_designator
@@ -246,14 +246,14 @@ theorem Lp.unlock_opens_callback {ctx : CallContext} {s : Frame.State} {g : Nat}
     rfl
   · dsimp only [PoolManager.GasUnlock.callbackChild, callMessage]
     rw [hcd]
-    exact Lp.callback_calldata t x c0 c1 r
+    exact Lp.callback_calldata t x min0 min1 c0 c1 r
 
 /-! ### The two frames composed -/
 
 /-- **A withdrawal request reaches the entry of the position manager's `unlockCallback`, with a
 bounded grant.** A fresh frame (empty stack and memory, `G` gas, world `W`) running the position
 manager's code as the position manager, under a covered fork, not static, with two levels of
-depth left, whose call data is the withdrawal request `Lp.withdrawalUntil w t x r deadline` with
+depth left, whose call data is the withdrawal request `Lp.withdrawalWith w t x deadline min0 min1 r` with
 its deadline not past the block's timestamp (`timestamp ≤ deadline < 2^256`); no request in
 progress in `W` (`Lp.NoRequest`), the manager locked in `W` (`Locked`), and each contract's code
 at its address; and `8006 ≤ G < 2^256`. Then:
@@ -274,9 +274,9 @@ frame's own code (`1658`, `1090`, exact) and its `CALL`'s account access priced 
 from above). -/
 theorem Lp.withdrawalUntil_opens_callback {ctx : CallContext} {s : Frame.State} {G : Nat}
     {W : World}
-    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat)
+    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat) {min0 min1 : Nat}
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
-    (hcd : ctx.calldata = Lp.withdrawalUntil w t x r deadline)
+    (hcd : ctx.calldata = Lp.withdrawalWith w t x deadline min0 min1 r)
     (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
     (hstatic : ctx.isStatic = false)
     (hdepth : 2 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
@@ -302,7 +302,7 @@ theorem Lp.withdrawalUntil_opens_callback {ctx : CallContext} {s : Frame.State} 
             child'.message.context.depthLeft = ctx.depthLeft - 2 ∧
             child'.message.context.block = ctx.block ∧
             child'.message.context.calldata =
-              Lp.callbackCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r ∧
+              Lp.callbackCalldataWith t x min0 min1 (Lp.currency w t 0) (Lp.currency w t 1) r ∧
             child'.checkpoint.world = Lp.callbackWorld W ctx.caller ∧
             enter child' = .run cr' ∧ cr'.pc = 0 ∧ cr'.context = child'.message.context ∧
             Sh (Lp.callbackWorld W ctx.caller) cr'.state [] Memory.empty child'.message.gas 0 := by
@@ -327,7 +327,7 @@ theorem Lp.withdrawalUntil_opens_callback {ctx : CallContext} {s : Frame.State} 
     rw [managerWord_toAddress]
     exact hmgr
   have hfcd : f.message.context.calldata =
-      Lp.unlockCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r := by
+      Lp.unlockCalldata t x min0 min1 (Lp.currency w t 0) (Lp.currency w t 1) r := by
     rw [← hf]
     dsimp only [unlockChild, callMessage]
     rw [hcd]
@@ -350,7 +350,7 @@ theorem Lp.withdrawalUntil_opens_callback {ctx : CallContext} {s : Frame.State} 
   obtain ⟨pc, c, st⟩ := cr
   dsimp only at hpc0 hctx0 hsh0 ⊢
   subst hpc0 hctx0
-  refine (Lp.unlock_opens_callback (W := f.checkpoint.world) t x (Lp.currency w t 0)
+  refine (Lp.unlock_opens_callback (W := f.checkpoint.world) t x min0 min1 (Lp.currency w t 0)
     (Lp.currency w t 1) r hfcode hffork hfcd (by rw [← hf]; rfl) hfstatic
     (by rw [hfdepth]; omega) hfrec (by rw [← hf]; exact hrec)
     (by rw [hw]; exact Lp.locked_lockedWorld hrec hlocked) (by rw [hw]; exact hposm) hsh0

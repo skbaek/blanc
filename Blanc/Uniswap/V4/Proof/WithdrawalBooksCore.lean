@@ -167,8 +167,8 @@ theorem Lp.NegativeModifyCore.imp {W : World} {a : Address} {t : U256} {x : Nat}
     {site : Frame.Running} {access : Nat} {tail tail' : Frame → World → U256 → Nat → Prop}
     (weaker : ∀ (child : Frame) (after : World) (low : U256) (charge : Nat),
       tail child after low charge → tail' child after low charge)
-    (core : Lp.NegativeModifyCore W a t x site access tail) :
-    Lp.NegativeModifyCore W a t x site access tail' := by
+    (core : Lp.NegativeModifyCore W a t x 0 0 site access tail) :
+    Lp.NegativeModifyCore W a t x 0 0 site access tail' := by
   unfold Lp.NegativeModifyCore at core
   obtain ⟨a0, a1, owed, ticks, lowerAligned, upperAligned, positionFits, fits0, fits1,
       belowMath, insideMath, aboveMath, highFits, lowFits, keys, keyCount0, keyCount1,
@@ -204,7 +204,7 @@ theorem Lp.negativeModifyCore_of_booked
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.NegativeModifyCore W a t x site access fun _ _ _ _ => True := by
+    Lp.NegativeModifyCore W a t x 0 0 site access fun _ _ _ _ => True := by
   intro child childCaller childRec childPacket childWorld
   let C := child.message.context
   let V := child.checkpoint.world
@@ -484,7 +484,7 @@ theorem Lp.negativeModifyCore_of_books
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.NegativeModifyCore W a t x site access fun _ _ _ _ => True :=
+    Lp.NegativeModifyCore W a t x 0 0 site access fun _ _ _ _ => True :=
   Lp.negativeModifyCore_of_booked hx part
     (positionBooked_of_relOn related listed (Nat.lt_of_lt_of_le hx part)) fits facts locked
     preApart tracked0 tracked1 apart sitePacket

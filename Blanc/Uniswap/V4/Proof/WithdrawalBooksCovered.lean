@@ -64,7 +64,7 @@ theorem Lp.negativeModifyCore_of_covered
     child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
-    Lp.NegativeModifyCore W a t x site access fun _ _ _ _ => True := by
+    Lp.NegativeModifyCore W a t x 0 0 site access fun _ _ _ _ => True := by
   obtain ⟨facts, G, related, -⟩ := covered
   exact Lp.negativeModifyCore_of_books hx part related listed fits facts locked preApart tracked0
     tracked1 apart sitePacket

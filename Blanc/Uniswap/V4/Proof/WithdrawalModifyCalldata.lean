@@ -196,7 +196,7 @@ theorem Lp.modifyCalldata_eq (W : World) (t : U256) (x : Nat) :
   have hsel : (wordOf selModifyLiquidity).drop 28 = [0x5a, 0x6b, 0xcf, 0xda] := by decide +kernel
   unfold modifyLiquidityCalldata Lp.modifyCalldata PositionManager.GasCallback.modifyCalldata
   unfold Lp.position Lp.poolKey filedUnder
-  dsimp only [Lp.vals]
+  dsimp only [Lp.vals, Lp.valsWith]
   rw [show mapPre (wordOf (bits (Posm.info W t) 56 200 * 2 ^ 56)) Posm.poolKeysBase =
     Posm.poolKeyPre W t from rfl]
   rw [hsel, Lp.poolKey_word0, Lp.poolKey_word1, Lp.poolKey_word2, Posm.info_eq]

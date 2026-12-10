@@ -39,9 +39,9 @@ theorem withdrawal_join {W : World} {root : CallMade} {books : RuleBooks} {held 
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
     (recorded : Lp.WithdrawalEnvelopeCalls root.call.message.context
       (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
-        deltaCount w ≤ 1) g0 d0 gas depth W root.call.message.context.caller held.t ask.amount ask.recipient)
+        deltaCount w ≤ 1) g0 d0 gas depth W root.call.message.context.caller held.t ask.amount 0 0 ask.recipient)
       (calls root.inside))
-    (opens : Lp.RemovalOpensThen W root.call.message.context held.t ask.amount
+    (opens : Lp.RemovalOpensThen W root.call.message.context held.t ask.amount 0 0
       (Lp.currency W held.t 0) (Lp.currency W held.t 1) ask.recipient
       (fun c _ => Lp.RemovalExact W held.t ask.amount c) root.inside)
     (pending : 0 ≤ U) (member : deltaPre Posm.addr books.forCurrency1.token.addr ∈ seeds)
@@ -110,13 +110,13 @@ theorem withdrawal_join_of_frame {f : Frame} {root : CallMade} {s : Frame.State}
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
     (hgas : Lp.withdrawGasFloor false g0 gas 0 ≤ G)
     (core : ∀ callback state site access,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount ask.recipient callback state site access →
-      Lp.NegativeModifyCore W f.message.context.caller held.t ask.amount site access fun _ _ _ _ => True)
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 ask.recipient callback state site access →
+      Lp.NegativeModifyCore W f.message.context.caller held.t ask.amount 0 0 site access fun _ _ _ _ => True)
     (funded : ∀ callback state site access,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount ask.recipient callback state site access →
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 ask.recipient callback state site access →
       ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
         (Lp.WithdrawalFundedCalls (fun w => TokenState seeds books.forCurrency1.token U w K ∧
-          deltaCount w ≤ 1) g0 d0 gas depth W f.message.context.caller held.t ask.amount ask.recipient) ∧
+          deltaCount w ≤ 1) g0 d0 gas depth W f.message.context.caller held.t ask.amount 0 0 ask.recipient) ∧
         (out.world.transientStorage.getD PositionManager.GasToCall.managerWord.toAddress .empty).get
           PoolManager.countSlotU256 = 0)
     (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)

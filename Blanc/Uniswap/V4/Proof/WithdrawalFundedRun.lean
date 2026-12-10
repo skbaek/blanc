@@ -19,14 +19,14 @@ open PositionManager.GasToCall (managerWord)
 /-- The actual callback of a withdrawal request at its `modifyLiquidity` site, as the request
 walk reaches it: the callback frame's context and grant, the prefix of its run to the site, and
 the spawned modification child. -/
-def Lp.NegativeRemovalSite (W : World) (ctx : CallContext) (G : Nat) (t : U256) (x : Nat)
+def Lp.NegativeRemovalSite (W : World) (ctx : CallContext) (G : Nat) (t : U256) (x min0 min1 : Nat)
     (recipient : Address) (callback : Frame) (state : Frame.State) (site : Frame.Running)
     (access : Nat) : Prop :=
   let C := callback.message.context
   let before := Lp.callbackWorld W ctx.caller
   C.recipient = Posm.addr ∧ C.code = Posm.code ∧ C.caller = manager ∧ C.value = 0 ∧
   C.isStatic = false ∧ C.depthLeft = ctx.depthLeft - 2 ∧ C.block = ctx.block ∧
-  C.calldata = Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient ∧
+  C.calldata = Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient ∧
   callback.checkpoint.world = before ∧
   except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas ∧
   callback.message.gas ≤ G ∧ Sh before state [] Memory.empty callback.message.gas 0 ∧
@@ -34,7 +34,7 @@ def Lp.NegativeRemovalSite (W : World) (ctx : CallContext) (G : Nat) (t : U256) 
   callback.message.gas - 21371 ≤ site.state.machine.gasLeft ∧ site.state.machine.gasLeft ≤ G ∧
   access ≤ 2600 ∧
   step site = .ok (.spawn (modifyChild site.context before site.state
-    (Lp.vals W ctx.caller t x) site.state.machine.gasLeft access) ⟨.call 0x240 64, false⟩ 0x5792)
+    (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access) ⟨.call 0x240 64, false⟩ 0x5792)
 
 /-- **The funded, exact run of a removal of a positive amount.** The request's frame has one
 run. On it the removal it opens returned as `Lp.RemovalExact` says, and the callback's own calls
@@ -56,20 +56,20 @@ theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.S
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
     (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
     (core : ∀ callback state site access,
-      Lp.NegativeRemovalSite W ctx G t x recipient callback state site access →
-      Lp.NegativeModifyCore W ctx.caller t x site access fun _ _ _ _ => True)
+      Lp.NegativeRemovalSite W ctx G t x 0 0 recipient callback state site access →
+      Lp.NegativeModifyCore W ctx.caller t x 0 0 site access fun _ _ _ _ => True)
     (funded : ∀ callback state site access,
-      Lp.NegativeRemovalSite W ctx G t x recipient callback state site access →
+      Lp.NegativeRemovalSite W ctx G t x 0 0 recipient callback state site access →
       ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
-        (Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W ctx.caller t x recipient) ∧
+        (Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W ctx.caller t x 0 0 recipient) ∧
         (out.world.transientStorage.getD managerWord.toAddress .empty).get
           PoolManager.countSlotU256 = 0) :
     ∃ out, ∃ run : Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out))),
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world ∧
-      Lp.RemovalOpensThen W ctx t x (Lp.currency W t 0) (Lp.currency W t 1) recipient
+      Lp.RemovalOpensThen W ctx t x 0 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient
         (fun removal _ => Lp.RemovalExact W t x removal) (CallView.tried run) ∧
-      Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W ctx.caller t x recipient)
+      Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W ctx.caller t x 0 0 recipient)
         (CallView.calls (CallView.tried run)) := by
   obtain ⟨outerMinimum, floorBound, _⟩ := Lp.withdrawGasFloor_bounds hgas
   have floorBound' :
@@ -78,11 +78,11 @@ theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.S
     simpa only [Bool.false_eq_true, ↓reduceIte] using floorBound
   have callbackMinimum : 23971 ≤ except64th (except64th (G - 4258) - 3690) := by omega
   have keeps : ∃ out, RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out))
-      (Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W ctx.caller t x recipient)) ∧
+      (Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W ctx.caller t x 0 0 recipient)) ∧
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world := by
     refine Lp.withdrawalUntil_finishesWithCallbackKeeps
-      (Qc := Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W ctx.caller t x recipient) W t x recipient deadline
+      (Qc := Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W ctx.caller t x 0 0 recipient) W t x recipient deadline
       hcode hfork hcd hlive hdl hstatic (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum
       (by omega) ?_
     intro callback state rec code caller value static depth block packet saved callbackFloor
