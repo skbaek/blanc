@@ -325,7 +325,7 @@ def Lp.withdrawGasFloor (hasSub : Bool) (g0 g1 gs : Nat) : Nat :=
     else 841 + takePair
   4258 + inv64 (3690 + inv64 (387136 + postModify))
 
-private theorem Lp.withdrawGasFloor_bounds {hasSub : Bool} {g0 g1 gs G : Nat}
+theorem Lp.withdrawGasFloor_bounds {hasSub : Bool} {g0 g1 gs G : Nat}
     (hgas : Lp.withdrawGasFloor hasSub g0 g1 gs ≤ G) :
     let takePair := 650 + PositionManager.GasCallback.takePairBodyGas g0 g1
     let postModify :=
@@ -1712,11 +1712,12 @@ def Lp.ZeroModifyNotifiedContinuation (W : World) (a : Address) (t : U256)
   tget V C key0 = 0 ∧ tget V C key1 = 0 ∧ tget V C PoolManager.countSlotU256 = 0 ∧
   Lp.NotifiedTakePairTail site child final low g0 g1 gs d0 d1 ds
 
-/-- **The settlement of the removal, keeping the walk's lets.** As
-`Lp.callback_negativeModify_settleCore`, but the conclusion stays inside `Lp.NegativeModifyCore`:
-for the same amounts `a0`, `a1`, the modification child's settled world is the world `w2` its lets
-compute, and its credit word is that `low`. The settled facts are those of the old helper. -/
-theorem Lp.callback_negativeModify_settleKeep
+/-- **The settlement of the removal, keeping the walk's lets, with the fees word named.** As
+`Lp.callback_negativeModify_settleKeep`, and the returned `fees` word is the core's fee word: the
+fees accrued since the position's checkpoints, `PoolManager.feesDeltaWord` of the two growth
+differences inside the range times the position's liquidity (the lets of `Lp.NegativeModifyCore`,
+restated at the modification child the tail is read at). -/
+theorem Lp.callback_negativeModify_settleKeepFees
     {W : World} {a : Address} {t : U256} {x : Nat} {recipient : Address}
     {site : Frame.Running} {access : Nat}
     {tail : Frame → World → U256 → Nat → Prop}
@@ -1738,6 +1739,23 @@ theorem Lp.callback_negativeModify_settleKeep
     Lp.NegativeModifyCore W a t x site access tail →
     Lp.NegativeModifyCore W a t x site access fun child' after low finalCharge =>
       ∃ delta fees : U256, low = U256.signextend 0xf delta ∧
+      (let C := child'.message.context
+        let V := child'.checkpoint.world
+        let d := U256.signextend 0xf (cw C 0xe4)
+        let base := poolSlot C
+        let lo := U256.signextend 2 (cw C 0xa4)
+        let up := U256.signextend 2 (cw C 0xc4)
+        let slot := PoolManager.positionSlot base C.caller lo up (cw C 0x104)
+        let tickWorld := tickFlagsWorld V C
+        let old := sget tickWorld C slot
+        let liq := old.and PoolManager.mask128W
+        let in0 := PoolManager.insideWord tickWorld C.recipient base lo up 1
+        let in1 := PoolManager.insideWord tickWorld C.recipient base lo up 2
+        let written := sstoreWorld tickWorld C.recipient slot
+          (positionLiquidityStoreWord old (positionLiquiditySum old d))
+        fees = PoolManager.feesDeltaWord
+          (feeMulDivWord (in0 - sget written C (slot + 1)) liq)
+          (feeMulDivWord (in1 - sget written C (slot + 2)) liq)) ∧
       let upperDiff := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
       let lowerDiff := U256.signextend 0xf delta - U256.signextend 0xf fees
       let packed := U256.or (upperDiff <<< (128 : Nat))
@@ -1990,9 +2008,59 @@ theorem Lp.callback_negativeModify_settleKeep
     rw [childWorld, Lp.callbackWorld_state]
   exact ⟨a0, a1, owed, ticks, lowerAligned, upperAligned, positionFits, fits0, fits1,
     belowMath, insideMath, aboveMath, highFits, lowFits, keys, keyCount0, keyCount1,
-    empty0, empty1, countEmpty, delta, fees, rfl, receipt, upperFits, lowerFits, upperOK, lowerOK,
-    keys, keyCount0, keyCount1, fun b => (hStateV.1 b).trans (by rw [hVState]),
+    empty0, empty1, countEmpty, delta, fees, rfl, rfl, receipt, upperFits, lowerFits, upperOK,
+    lowerOK, keys, keyCount0, keyCount1, fun b => (hStateV.1 b).trans (by rw [hVState]),
     hStateV.2.trans (by rw [hVState]), tailGoal⟩
+
+/-- **The settlement of the removal, keeping the walk's lets.** As
+`Lp.callback_negativeModify_settleCore`, but the conclusion stays inside `Lp.NegativeModifyCore`:
+for the same amounts `a0`, `a1`, the modification child's settled world is the world `w2` its lets
+compute, and its credit word is that `low`. The settled facts are those of the old helper. -/
+theorem Lp.callback_negativeModify_settleKeep
+    {W : World} {a : Address} {t : U256} {x : Nat} {recipient : Address}
+    {site : Frame.Running} {access : Nat}
+    {tail : Frame → World → U256 → Nat → Prop}
+    (hx : 0 < x)
+    (hmgr : W.state.getCode manager = managerCode)
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (siteStatic : site.context.isStatic = false)
+    (sitePacket : site.context.calldata =
+      Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) recipient)
+    (request : PositionManager.GasCallback.Req site.context (Lp.vals W a t x)) :
+    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+      (Lp.vals W a t x) site.state.machine.gasLeft access
+    child.message.context.caller = Posm.addr →
+    child.message.context.recipient = manager →
+    child.message.context.calldata = Lp.modifyCalldata W t x →
+    child.checkpoint.world = Lp.callbackWorld W a →
+    step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
+    363165 ≤ child.message.gas →
+    Lp.NegativeModifyCore W a t x site access tail →
+    Lp.NegativeModifyCore W a t x site access fun child' after low finalCharge =>
+      ∃ delta fees : U256, low = U256.signextend 0xf delta ∧
+      let upperDiff := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
+      let lowerDiff := U256.signextend 0xf delta - U256.signextend 0xf fees
+      let packed := U256.or (upperDiff <<< (128 : Nat))
+        (U256.and 0xffffffffffffffffffffffffffffffff lowerDiff)
+      let takeKey0 := currencyDeltaKey site.context (cw site.context 0x224)
+      let takeKey1 := currencyDeltaKey site.context (cw site.context 0x244)
+      PositionManager.GasCallback.NegativeModifyCallbackReceipt site child' delta fees after finalCharge ∧
+      U256.signextend 0xf upperDiff = upperDiff ∧
+      U256.signextend 0xf lowerDiff = lowerDiff ∧
+      U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 ∧
+      U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 ∧
+      takeKey0 ≠ takeKey1 ∧ takeKey0 ≠ PoolManager.countSlotU256 ∧
+      takeKey1 ≠ PoolManager.countSlotU256 ∧
+      (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
+      after.state.get Posm.addr = W.state.get Posm.addr ∧
+      tail child' after (U256.signextend 0xf delta) finalCharge := by
+  intro child childCaller childRec childPacket childWorld spawned enough core
+  obtain ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+    delta, fees, hlow, _, rest⟩ :=
+    Lp.callback_negativeModify_settleKeepFees hx hmgr quiet siteStatic sitePacket request
+      childCaller childRec childPacket childWorld spawned enough core
+  exact ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+    delta, fees, hlow, rest⟩
 
 /-- Shared settlement helper for both unnotified and notified negative-liquidity withdrawals. -/
 private theorem Lp.callback_negativeModify_settleCore
