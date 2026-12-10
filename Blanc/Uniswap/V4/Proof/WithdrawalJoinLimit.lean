@@ -5,7 +5,7 @@ import Blanc.Lift.CallKeepSite
 /-!
 # The token's limit where the withdrawal starts, from the limit where its removal starts
 
-`BelowLimit` (part 3 of `TokenBehaves`) bounds the manager's holding of the token where each
+`BelowLimit` (part 4 of `TokenBehaves`) bounds the manager's holding of the token where each
 removal the position manager calls in what the withdrawal tried starts. The books ask the same
 bound where the withdrawal's request starts (`Lp.owed_lt_of_covered`). The removal a request opens
 (`Lp.RemovalOpens`, which any run of the request tried, with no premise on the books) is among
