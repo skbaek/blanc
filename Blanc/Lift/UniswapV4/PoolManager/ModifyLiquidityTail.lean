@@ -993,9 +993,8 @@ private theorem callerDelta_key_mask (target currency : U256) :
   unfold deltaSlotU256
   rw [show (currency &&& mask160) &&& mask160 = currency &&& mask160 from mask160_twice currency]
 
-/-- The two caller delta legs and the deployed raw modification RETURN. The low leg's old word is
-read from the high leg's result world. The returned bytes and remaining gas are exact. -/
-theorem callerDelta_finish {ctx : CallContext} {W : World} {s : Frame.State} {m : Memory}
+/-- Posting both deltas and returning the result makes no calls. -/
+theorem callerDelta_finishKeeps {ctx : CallContext} {W : World} {s : Frame.State} {m : Memory}
     {G c : Nat} {delta fees : U256} (R : Req ctx)
     (h : Sh W s [0xa0, delta, ctx.caller.toU256, 0x1860, fees, delta, 0x40, 0x5a6bcfda] m G c)
     (paid : m.size = 896) (free : m.wordAt 0x40 = 0x300) :
@@ -1011,8 +1010,8 @@ theorem callerDelta_finish {ctx : CallContext} {W : World} {s : Frame.State} {m 
     (high ≠ 0 → old0.sltCheck 0 = (old0 + high).sltCheck high) →
     (low ≠ 0 → old1.sltCheck 0 = (old1 + low).sltCheck low) →
     c + charge ≤ G →
-    ∃ out, Nonempty (Frame.Run ⟨0x3652, ctx, s⟩
-        (.exit (.ok (.finished (delta.toBytes ++ fees.toBytes) out)))) ∧
+    ∃ out, RunKeeps ⟨0x3652, ctx, s⟩ (.ok (.finished (delta.toBytes ++ fees.toBytes) out))
+      (Blanc.Chain.CallView.CallsAre · []) ∧
       out.world = w2 ∧ out.machine.gasLeft = G - (c + charge) := by
   intro high low key0 key1 w1 w2 old0 old1 charge guard0 guard1 gas
   let target := ctx.caller.toU256
@@ -1079,11 +1078,36 @@ theorem callerDelta_finish {ctx : CallContext} {W : World} {s : Frame.State} {m 
   change actual = ctx at sameContext
   subst pc
   subst actual
-  obtain ⟨out, ⟨tail⟩, world, left⟩ := modifyReturn_finish R ready paid2 free2 (by omega)
+  obtain ⟨out, tail, world, left⟩ := modifyReturn_finishKeeps R ready paid2 free2 (by omega)
   have spent : c + 104 + g0 + g1 + 28 = c + charge := by
     change c + 104 + g0 + g1 + 28 = c + (132 + g0 + g1)
     omega
-  exact ⟨out, ⟨Frame.Run.append beforeReturnRun tail⟩, world, by rw [left, spent]⟩
+  exact ⟨out, RunKeeps.prefix beforeReturnRun tail, world, by rw [left, spent]⟩
+
+/-- The two caller delta legs and the deployed raw modification RETURN. The low leg's old word is
+read from the high leg's result world. The returned bytes and remaining gas are exact. -/
+theorem callerDelta_finish {ctx : CallContext} {W : World} {s : Frame.State} {m : Memory}
+    {G c : Nat} {delta fees : U256} (R : Req ctx)
+    (h : Sh W s [0xa0, delta, ctx.caller.toU256, 0x1860, fees, delta, 0x40, 0x5a6bcfda] m G c)
+    (paid : m.size = 896) (free : m.wordAt 0x40 = 0x300) :
+    let high := delta.arithmeticShiftRight 128
+    let low := U256.signextend 0xf delta
+    let key0 := deltaSlotU256 ctx.caller.toU256 (m.wordAt 0xa0)
+    let key1 := deltaSlotU256 ctx.caller.toU256 (m.wordAt 0xc0)
+    let w1 := accountDeltaWorld W ctx key0 high
+    let w2 := accountDeltaWorld w1 ctx key1 low
+    let old0 := tget W ctx key0
+    let old1 := tget w1 ctx key1
+    let charge := 132 + accountDeltaGas old0 high + accountDeltaGas old1 low
+    (high ≠ 0 → old0.sltCheck 0 = (old0 + high).sltCheck high) →
+    (low ≠ 0 → old1.sltCheck 0 = (old1 + low).sltCheck low) →
+    c + charge ≤ G →
+    ∃ out, Nonempty (Frame.Run ⟨0x3652, ctx, s⟩
+        (.exit (.ok (.finished (delta.toBytes ++ fees.toBytes) out)))) ∧
+      out.world = w2 ∧ out.machine.gasLeft = G - (c + charge) := by
+  intro high low key0 key1 w1 w2 old0 old1 charge guard0 guard1 gas
+  obtain ⟨out, run, world, left⟩ := callerDelta_finishKeeps R h paid free guard0 guard1 gas
+  exact ⟨out, run.nonempty, world, left⟩
 
 private theorem takeCount_zeroAdd (x : U256) : 0 + x = x :=
   (U256.add_comm (xs := 0) (ys := x)).trans (U256.add_zero x)

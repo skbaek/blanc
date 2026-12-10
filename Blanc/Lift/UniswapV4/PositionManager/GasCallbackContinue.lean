@@ -5178,6 +5178,181 @@ def NegativeModifyCallbackReceipt
         .ok (.success output (G' - finalCharge) meter after sub trail) ∧
       child.message.gas ≤ G' ∧ G' ≤ child.message.gas + 347400 ∧ finalCharge ≤ 363165
 
+/-- The removal child settles with its two credits and makes no calls of its own. -/
+theorem callback_negativeModify_settlesWithCreditsKeeps
+    {r : Frame.Running} {v : Vals} {before : World} {L acc : Nat} {pLo pUp a0 a1 : U256}
+    (R : Req r.context v) (notStatic : r.context.isStatic = false)
+    (installed : (before.state.get managerWord.toAddress).code = PoolManager.code)
+    (negativeInput : (U256.signextend 0xf (0 - v.x)).toInt < 0) :
+    let child := modifyChild r.context before r.state v L acc
+    let ctx := child.message.context
+    let W := child.checkpoint.world
+    let d := U256.signextend 0xf (PoolManager.GasModify.cw ctx 0xe4)
+    let base := PoolManager.GasModify.poolSlot ctx
+    let lo := U256.signextend 2 (PoolManager.GasModify.cw ctx 0xa4)
+    let up := U256.signextend 2 (PoolManager.GasModify.cw ctx 0xc4)
+    let salt := PoolManager.GasModify.cw ctx 0x104
+    let slot := PoolManager.positionSlot base ctx.caller lo up salt
+    let tickWorld := PoolManager.GasModify.tickFlagsWorld W ctx
+    let tickMemory := PoolManager.GasModify.tickFlagsMemory W ctx
+    let old := PoolManager.GasModify.sget tickWorld ctx slot
+    let liq := old.and PoolManager.mask128W
+    let in0 := PoolManager.insideWord tickWorld ctx.recipient base lo up 1
+    let in1 := PoolManager.insideWord tickWorld ctx.recipient base lo up 2
+    let scratch := PoolManager.GasModify.insideScratch (PoolManager.GasModify.insideScratch tickMemory base lo) base up
+    let m := PoolManager.GasModify.positionLoadMemory (PoolManager.GasModify.positionKeyMemory scratch ctx.caller lo up salt)
+      (PoolManager.positionKey ctx.caller lo up salt) base
+    let written := sstoreWorld tickWorld ctx.recipient slot
+      (PoolManager.GasModify.positionLiquidityStoreWord old (PoolManager.GasModify.positionLiquiditySum old d))
+    let spent := PoolManager.GasModify.tickFlagsCharge W ctx + 2297 +
+      PoolManager.GasModify.insideBranchReserve (PoolManager.GasModify.insideCurrentTick tickWorld ctx base) lo up + 2365 + 24387
+    let fees := PoolManager.feesDeltaWord (PoolManager.GasModify.feeMulDivWord (in0 - PoolManager.GasModify.sget written ctx (slot + 1)) liq)
+      (PoolManager.GasModify.feeMulDivWord (in1 - PoolManager.GasModify.sget written ctx (slot + 2)) liq)
+    let checkpoints := PoolManager.GasModify.positionCheckpointWorld written ctx.recipient slot in0 in1
+    let lower := m.wordAt 0x280
+    let upper := m.wordAt 0x2c0
+    let W1 := if lower = 0 then checkpoints else PoolManager.GasModify.clearTickWorld checkpoints ctx.recipient (PoolManager.tickSlot base lo)
+    let m1 := if lower = 0 then m else PoolManager.GasModify.insideScratch m base lo
+    let W2 := if upper = 0 then W1 else PoolManager.GasModify.clearTickWorld W1 ctx.recipient (PoolManager.tickSlot base up)
+    let m2 := if upper = 0 then m1 else PoolManager.GasModify.insideScratch m1 base up
+    let lowerCost := if lower = 0 then 26 else 66461
+    let upperCost := if upper = 0 then 20 else 66455
+    let slot0 := PoolManager.GasModify.sget W2 ctx base
+    let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+    let sqrtP := slot0.and PoolManager.mask160W
+    let key := PoolManager.poolLiquiditySlot (m2.wordAt 0x80)
+    let current := PoolManager.GasModify.sget W2 ctx key
+    let new := PoolManager.GasModify.positionLiquiditySum current d
+    let principal := if tick.toInt < lo.toInt then a0 <<< (Bytes.toU256 [0x80]).toNat
+      else if tick.toInt < up.toInt then PoolManager.feesDeltaWord a0 a1 else PoolManager.mask128W.and a1
+    let finalWorld := if tick.toInt < lo.toInt then W2
+      else if tick.toInt < up.toInt then
+        sstoreWorld W2 ctx.recipient key (PoolManager.GasModify.positionLiquidityStoreWord current new)
+      else W2
+    let routeCharge := if tick.toInt < lo.toInt then
+        2361 + PoolManager.amount0NegativeGas pLo pUp (U256.signextend 0xf d) + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
+      else if tick.toInt < up.toInt then
+        29256 + PoolManager.tickMathGas up + PoolManager.tickMathGas lo + PoolManager.amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 2730 + PoolManager.tickMathGas lo + PoolManager.tickMathGas up
+    let charge := lowerCost + upperCost + 15 + routeCharge
+    let delta := PoolManager.joinDeltaWord principal fees
+    let events := PoolManager.GasModify.modifyEventMemory m2
+    let high := delta.arithmeticShiftRight 128
+    let low := U256.signextend 0xf delta
+    let key0 := PoolManager.deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xa0)
+    let key1 := PoolManager.deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xc0)
+    let w1 := PoolManager.GasModify.accountDeltaWorld finalWorld ctx key0 high
+    let w2 : World := PoolManager.GasModify.accountDeltaWorld w1 ctx key1 low
+    let old0 := PoolManager.GasModify.tget finalWorld ctx key0
+    let old1 := PoolManager.GasModify.tget w1 ctx key1
+    let finalCharge : Nat :=
+      spent + 48924 + charge + 3217 + PoolManager.GasModify.accountDeltaGas old0 high + PoolManager.GasModify.accountDeltaGas old1 low
+    let takeKey0 := currencyDeltaKey r.context (takePairWord r.context 0x224)
+    let takeKey1 := currencyDeltaKey r.context (takePairWord r.context 0x244)
+    step r = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
+    PoolManager.GasModify.Facts W ctx →
+    PoolManager.GasModify.TickFacts W ctx →
+    (U256.eqCheck (PoolManager.GasModify.lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (U256.signextend 2 (PoolManager.GasModify.cw ctx 0xa4))).smod
+        (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (PoolManager.GasModify.cw ctx 0x64)))) = 0) →
+    (U256.eqCheck (PoolManager.GasModify.upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (U256.signextend 2 (PoolManager.GasModify.cw ctx 0xc4))).smod
+        (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (PoolManager.GasModify.cw ctx 0x64)))) = 0) →
+    ((PoolManager.GasModify.cw ctx 0x84).and PoolManager.mask160W).and 0x100 = 0 →
+    363165 ≤ child.message.gas →
+    PoolManager.GasModify.positionLiquiditySum old d >>> (128 : Nat) = 0 →
+    U256.gtCheck (PoolManager.c164A lo) (Bytes.toU256 [13, 137, 232]) = 0 →
+    U256.gtCheck (PoolManager.c164A up) (Bytes.toU256 [13, 137, 232]) = 0 →
+    Blanc.CL.TickMath.getSqrtPriceAtTick (lo.toInt.bmod (2 ^ 24)) = some pLo.toNat →
+    Blanc.CL.TickMath.getSqrtPriceAtTick (up.toInt.bmod (2 ^ 24)) = some pUp.toNat →
+    (in0 - PoolManager.GasModify.sget written ctx (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+    (in1 - PoolManager.GasModify.sget written ctx (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+    (tick.toInt < lo.toInt → 0 < min pLo.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧ Blanc.CL.toInt128 a0.toInt = some a0.toInt) →
+    (¬ tick.toInt < lo.toInt → tick.toInt < up.toInt →
+      0 < min sqrtP.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned sqrtP.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat sqrtP.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧
+      Blanc.CL.toInt128 a0.toInt = some a0.toInt ∧
+      Blanc.CL.toInt128 a1.toInt = some a1.toInt ∧ new >>> (128 : Nat) = 0) →
+    (¬ tick.toInt < lo.toInt → ¬ tick.toInt < up.toInt →
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧ Blanc.CL.toInt128 a1.toInt = some a1.toInt) →
+    U256.signextend 0xf (principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128) =
+      principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128 →
+    U256.signextend 0xf (U256.signextend 0xf principal + U256.signextend 0xf fees) =
+      U256.signextend 0xf principal + U256.signextend 0xf fees →
+    (high ≠ 0 → old0.sltCheck 0 = (old0 + high).sltCheck high) →
+    (low ≠ 0 → old1.sltCheck 0 = (old1 + low).sltCheck low) →
+    PoolManager.GasModify.cw ctx 0x4 = recipientTag (takePairWord r.context 0x224) →
+    PoolManager.GasModify.cw ctx 0x24 = recipientTag (takePairWord r.context 0x244) →
+    takeKey0 ≠ takeKey1 →
+    takeKey0 ≠ PoolManager.countSlotU256 →
+    takeKey1 ≠ PoolManager.countSlotU256 →
+    PoolManager.GasModify.tget W ctx takeKey0 = 0 →
+    PoolManager.GasModify.tget W ctx takeKey1 = 0 →
+    PoolManager.GasModify.tget W ctx PoolManager.countSlotU256 = 0 →
+    NegativeModifyCallbackReceipt r child delta fees w2 finalCharge ∧
+      ChildKeeps child (Blanc.Chain.CallView.CallsAre · []) := by
+  intro child ctx W d base lo up salt slot tickWorld tickMemory old liq in0 in1 scratch m written spent
+    fees checkpoints lower upper W1 m1 W2 m2 lowerCost upperCost slot0 tick sqrtP key
+    current new principal finalWorld routeCharge charge delta events high low key0 key1 w1 w2 old0 old1
+    finalCharge takeKey0 takeKey1 spawn facts ticks lowerAligned upperAligned disabled childGasFloor
+    positionFits loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath aboveMath highFits lowFits
+    guard0 guard1 matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount
+  let bytes : Bytes := delta.toBytes ++ fees.toBytes
+  have request : PoolManager.GasModify.Req ctx :=
+    modifyChild_req (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
+      R installed notStatic
+  have rawArg : PoolManager.GasModify.cw ctx 0xe4 = 0 - v.x :=
+    modifyChild_deltaWord (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
+  have negativeChild : (U256.signextend 0xf (PoolManager.GasModify.cw ctx 0xe4)).toInt < 0 :=
+    Eq.mp (congrArg (fun word : U256 => (U256.signextend 0xf word).toInt < 0) rawArg.symm) negativeInput
+  have ordinary : ∀ f, WalkRules f →
+      ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress :=
+    fun _ h => h.not_precompile (by decide +kernel)
+  have notPrecompile : ¬ ctx.block.rules.isPrecompile managerWord.toAddress := ordinary _ R.fork
+  obtain ⟨_, running, out, G', meter, sub, trail, entered, run, _, lowerGas, upperGas, _, chargeBound, settled⟩ :=
+    PoolManager.GasModify.modifyNegative_successfulCallKeeps (f := child) (a := managerWord.toAddress)
+      (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
+      rfl rfl notPrecompile request facts negativeChild ticks lowerAligned upperAligned disabled
+      childGasFloor positionFits loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath
+      aboveMath highFits lowFits guard0 guard1
+  have sameMemory : PoolManager.GasModify.positionFeeEntryMemory ctx tickMemory = m := rfl
+  obtain ⟨memorySize, _, _, _, _, word0, word1⟩ :=
+    PoolManager.GasModify.positionFeeMemory_facts W ctx true
+  have memoryPaid : m.size = 864 :=
+    Eq.mp (congrArg (fun memory : Memory => memory.size = 864) sameMemory) memorySize
+  have currencyWord0 : m.wordAt 0xa0 = PoolManager.GasModify.cw ctx 0x4 :=
+    Eq.mp (congrArg
+      (fun memory : Memory => memory.wordAt 0xa0 = PoolManager.GasModify.cw ctx 0x4) sameMemory) word0
+  have currencyWord1 : m.wordAt 0xc0 = PoolManager.GasModify.cw ctx 0x24 :=
+    Eq.mp (congrArg
+      (fun memory : Memory => memory.wordAt 0xc0 = PoolManager.GasModify.cw ctx 0x24) sameMemory) word1
+  obtain ⟨observed0, observed1, observedCount⟩ :=
+    negativeModify_postedTakePairCredits (ctx := r.context) (childCtx := ctx) (W := W) (m := m)
+      (slot := slot) (packed := PoolManager.GasModify.positionLiquidityStoreWord old
+        (PoolManager.GasModify.positionLiquiditySum old d))
+      (growth0 := in0) (growth1 := in1) (base := base) (lo := lo) (up := up)
+      (tick := tick) (liquidityKey := key)
+      (liquidityWord := PoolManager.GasModify.positionLiquidityStoreWord current new) (delta := delta)
+      rfl memoryPaid (currencyWord0.trans matches0) (currencyWord1.trans matches1)
+      distinct firstKey secondKey empty0 empty1 emptyCount
+  change RunKeeps running (.ok (.finished bytes out)) (Blanc.Chain.CallView.CallsAre · []) at run
+  change settle child (.finished bytes out) =
+    .ok (.success bytes (G' - finalCharge) meter w2 sub trail) at settled
+  change finalCharge ≤ 363165 at chargeBound
+  change PoolManager.GasModify.tget w2 ctx takeKey0 = high at observed0
+  change PoolManager.GasModify.tget w2 ctx takeKey1 = low at observed1
+  change PoolManager.GasModify.tget w2 ctx PoolManager.countSlotU256 =
+    (if high = 0 then 0 else 1) + (if low = 0 then 0 else 1) at observedCount
+  refine ⟨?_, run.childKeeps entered⟩
+  exact ⟨spawn, observed0, observed1, observedCount, running, out, G', meter, sub, trail,
+    entered, run.nonempty, settled, lowerGas, upperGas, chargeBound⟩
+
 /-- Settle the actual negative modification child with its two ABI words and
 observe the two TAKE_PAIR credits and count in the settled world. -/
 theorem callback_negativeModify_settlesWithCredits
@@ -5303,53 +5478,10 @@ theorem callback_negativeModify_settlesWithCredits
     finalCharge takeKey0 takeKey1 spawn facts ticks lowerAligned upperAligned disabled childGasFloor
     positionFits loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath aboveMath highFits lowFits
     guard0 guard1 matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount
-  let bytes : Bytes := delta.toBytes ++ fees.toBytes
-  have request : PoolManager.GasModify.Req ctx :=
-    modifyChild_req (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
-      R installed notStatic
-  have rawArg : PoolManager.GasModify.cw ctx 0xe4 = 0 - v.x :=
-    modifyChild_deltaWord (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
-  have negativeChild : (U256.signextend 0xf (PoolManager.GasModify.cw ctx 0xe4)).toInt < 0 :=
-    Eq.mp (congrArg (fun word : U256 => (U256.signextend 0xf word).toInt < 0) rawArg.symm) negativeInput
-  have ordinary : ∀ f, WalkRules f →
-      ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress :=
-    fun _ h => h.not_precompile (by decide +kernel)
-  have notPrecompile : ¬ ctx.block.rules.isPrecompile managerWord.toAddress := ordinary _ R.fork
-  obtain ⟨_, running, out, G', meter, sub, trail, entered, run, _, lowerGas, upperGas, _, chargeBound, settled⟩ :=
-    PoolManager.GasModify.modifyNegative_successfulCall (f := child) (a := managerWord.toAddress)
-      (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
-      rfl rfl notPrecompile request facts negativeChild ticks lowerAligned upperAligned disabled
-      childGasFloor positionFits loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath
-      aboveMath highFits lowFits guard0 guard1
-  have sameMemory : PoolManager.GasModify.positionFeeEntryMemory ctx tickMemory = m := rfl
-  obtain ⟨memorySize, _, _, _, _, word0, word1⟩ :=
-    PoolManager.GasModify.positionFeeMemory_facts W ctx true
-  have memoryPaid : m.size = 864 :=
-    Eq.mp (congrArg (fun memory : Memory => memory.size = 864) sameMemory) memorySize
-  have currencyWord0 : m.wordAt 0xa0 = PoolManager.GasModify.cw ctx 0x4 :=
-    Eq.mp (congrArg
-      (fun memory : Memory => memory.wordAt 0xa0 = PoolManager.GasModify.cw ctx 0x4) sameMemory) word0
-  have currencyWord1 : m.wordAt 0xc0 = PoolManager.GasModify.cw ctx 0x24 :=
-    Eq.mp (congrArg
-      (fun memory : Memory => memory.wordAt 0xc0 = PoolManager.GasModify.cw ctx 0x24) sameMemory) word1
-  obtain ⟨observed0, observed1, observedCount⟩ :=
-    negativeModify_postedTakePairCredits (ctx := r.context) (childCtx := ctx) (W := W) (m := m)
-      (slot := slot) (packed := PoolManager.GasModify.positionLiquidityStoreWord old
-        (PoolManager.GasModify.positionLiquiditySum old d))
-      (growth0 := in0) (growth1 := in1) (base := base) (lo := lo) (up := up)
-      (tick := tick) (liquidityKey := key)
-      (liquidityWord := PoolManager.GasModify.positionLiquidityStoreWord current new) (delta := delta)
-      rfl memoryPaid (currencyWord0.trans matches0) (currencyWord1.trans matches1)
-      distinct firstKey secondKey empty0 empty1 emptyCount
-  change Nonempty (Frame.Run running (.exit (.ok (.finished bytes out)))) at run
-  change settle child (.finished bytes out) =
-    .ok (.success bytes (G' - finalCharge) meter w2 sub trail) at settled
-  change finalCharge ≤ 363165 at chargeBound
-  change PoolManager.GasModify.tget w2 ctx takeKey0 = high at observed0
-  change PoolManager.GasModify.tget w2 ctx takeKey1 = low at observed1
-  change PoolManager.GasModify.tget w2 ctx PoolManager.countSlotU256 =
-    (if high = 0 then 0 else 1) + (if low = 0 then 0 else 1) at observedCount
-  exact ⟨spawn, observed0, observed1, observedCount, running, out, G', meter, sub, trail,
-    entered, run, settled, lowerGas, upperGas, chargeBound⟩
+  exact (callback_negativeModify_settlesWithCreditsKeeps (L := L) (acc := acc)
+    (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1) R notStatic installed negativeInput
+    spawn facts ticks lowerAligned upperAligned disabled childGasFloor positionFits loValid upValid
+    loPrice upPrice fits0 fits1 belowMath insideMath aboveMath highFits lowFits guard0 guard1
+    matches0 matches1 distinct firstKey secondKey empty0 empty1 emptyCount).1
 
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback

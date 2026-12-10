@@ -1,3 +1,4 @@
+import Blanc.Lift.CallKeep
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyKit
 import Blanc.Lift.UniswapV4.PoolManager.AccountDeltaCall
 import Blanc.Lift.AbsSound
@@ -104,13 +105,13 @@ private theorem modifyReturn_encode {s : Frame.State} {m : Memory} {G c : Nat}
   exact h25.mstore R.code (pc := 0x186a) (k := 3) (nextAt_trie (by decide +kernel))
     (by rw [firstPaid]; decide) (by omega) (c + 28) (by omega) k
 
-/-- The deployed modification reaches a successful RETURN with the two exact output words
-after its caller postings. The return keeps the world supplied at entry. -/
-theorem modifyReturn_finish {s : Frame.State} {m : Memory} {G c : Nat}
+/-- Encoding and returning the two modification words makes no calls. -/
+theorem modifyReturn_finishKeeps {s : Frame.State} {m : Memory} {G c : Nat}
     {delta fees : U256} (R : Req ctx)
     (h : Sh W s [fees, delta, 0x40, 0x5a6bcfda] m G c)
     (paid : m.size = 896) (free : m.wordAt 0x40 = 0x300) (gas : c + 28 ≤ G) :
-    ∃ out, Nonempty (Frame.Run ⟨0x1860, ctx, s⟩ (.exit (.ok (.finished (delta.toBytes ++ fees.toBytes) out)))) ∧
+    ∃ out, RunKeeps ⟨0x1860, ctx, s⟩ (.ok (.finished (delta.toBytes ++ fees.toBytes) out))
+      (Blanc.Chain.CallView.CallsAre · []) ∧
       out.world = W ∧ out.machine.gasLeft = G - (c + 28) := by
   let encoded := modifyReturnMemory m delta fees
   have path : Reach ⟨0x1860, ctx, s⟩ (fun t => t.pc = 0x186b ∧ t.context = ctx ∧
@@ -136,7 +137,18 @@ theorem modifyReturn_finish {s : Frame.State} {m : Memory} {G c : Nat}
   have bytes : (encoded.read 0x300 64).1 = delta.toBytes ++ fees.toBytes := by
     rw [show (64 : Nat) = 32 + 32 by decide, Memory.read_append,
       Memory.read_wordAt_bytes, Memory.read_wordAt_bytes, firstWord, secondWord]
-  obtain ⟨out, ⟨tail⟩, world, left⟩ := ready.returnBytes decoded inside bytes
-  exact ⟨out, ⟨Frame.Run.append run tail⟩, world, left⟩
+  obtain ⟨out, tail, world, left⟩ := ready.returnBytes decoded inside bytes
+  exact ⟨out, RunKeeps.prefix run (RunKeeps.ofHaltOp decoded tail), world, left⟩
+
+/-- The deployed modification reaches a successful RETURN with the two exact output words
+after its caller postings. The return keeps the world supplied at entry. -/
+theorem modifyReturn_finish {s : Frame.State} {m : Memory} {G c : Nat}
+    {delta fees : U256} (R : Req ctx)
+    (h : Sh W s [fees, delta, 0x40, 0x5a6bcfda] m G c)
+    (paid : m.size = 896) (free : m.wordAt 0x40 = 0x300) (gas : c + 28 ≤ G) :
+    ∃ out, Nonempty (Frame.Run ⟨0x1860, ctx, s⟩ (.exit (.ok (.finished (delta.toBytes ++ fees.toBytes) out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = G - (c + 28) := by
+  obtain ⟨out, run, world, gasLeft⟩ := modifyReturn_finishKeeps R h paid free gas
+  exact ⟨out, run.nonempty, world, gasLeft⟩
 
 end Blanc.Lift.UniswapV4.PoolManager.GasModify
