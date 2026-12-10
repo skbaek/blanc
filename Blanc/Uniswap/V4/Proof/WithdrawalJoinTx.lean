@@ -179,7 +179,7 @@ negative refund counter is the one fault `Transaction.settle` raises
 (`TopLevel.Result.refundCounter`). -/
 theorem Lp.ran_of_isRun {hist : History} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
-    (admits : AdmittedNext landing tx admitted) (run : IsRun landing tx admitted execution)
+    (admits : AdmittedNext landing tx admitted) (run : IsRunAs landing tx admitted execution)
     {out : Bytes} {gl : Nat} {sg : StateGasMeter} {w : World} {sub : Substate} {tr : Trail}
     (success : execution.settled = .ok (.success out gl sg w sub tr)) (refund : 0 ≤ sub.refund) :
     Ran landing tx execution := by
@@ -366,7 +366,7 @@ theorem withdrawn_of_carries (gasFigure : Lp.GasFigure) {hist : History} {landin
     (request : cd = Lp.withdrawalUntil execution.running.state.world held.t ask.amount ask.recipient deadline)
     (owner : admitted.sender = held.owner) (recipient : Lp.Admits ask.recipient)
     (covers : CoversGas gasFigure landing tx admitted held.subscribed ask.gas)
-    (run : IsRun landing tx admitted execution)
+    (run : IsRunAs landing tx admitted execution)
     (live : landing.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
     (unsubscribed : held.subscribed = false)
     (figure : Lp.withdrawGasFloor false (ask.gas.forSide .token0) (ask.gas.forSide .token1) 0 ≤
@@ -442,7 +442,7 @@ theorem withdrawn_of_carries (gasFigure : Lp.GasFigure) {hist : History} {landin
   exact Lp.ran_of_isRun admits ran returned (refund _ _ _ _ _ _ returned)
 
 /-- **The withdrawal is made by the transaction**, with the premises phrased as
-`v4_withdraws_headline` phrases them (`Sends`, `IsRun`, `CurrenciesBehave` with `PlainRecipient`),
+`v4_withdraws_headline` phrases them (`SendsAs`, `IsRunAs`, `CurrenciesBehave` with `PlainRecipient`),
 for a positive amount and a position with no subscriber, in a pool of ether and a token: the
 request carries the ask's deadline, no minima and a plain recipient word (`plain`). The remaining
 hypotheses are those of
@@ -451,11 +451,11 @@ theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {fresh
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     {seeds : List Bytes} {U : Int} {K : Nat}
-    (sends : Sends gasFigure landing tx admitted held ask)
+    (sends : SendsAs gasFigure landing tx admitted held ask)
     -- No minima and a plain recipient word, until the walk reads the request's minima and the
     -- sender alias (the widened request of 2026-12-11); the deadline is the ask's.
     (plain : ask.min0.val = 0 ∧ ask.min1.val = 0 ∧ ask.toSender = false)
-    (run : IsRun landing tx admitted execution)
+    (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
     (unsubscribed : held.subscribed = false)

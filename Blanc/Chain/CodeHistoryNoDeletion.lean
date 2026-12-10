@@ -86,7 +86,8 @@ theorem enterWith_done_success_deletions {f : Frame} {s : Frame.State} {out gas 
         exact (settle_success_deletions hn hsettle).trans (precompile_world_deletions he).2
       · cases h
 
-private theorem start_noDeletion {f : Frame} {a : Address}
+/-- A frame's start state records no self-destruct its checkpoint does not. -/
+theorem start_noDeletion {f : Frame} {a : Address}
     (h : a ∉ f.checkpoint.selfDestructs) : a ∉ f.startState.selfDestructs := by
   unfold Frame.startState
   dsimp only

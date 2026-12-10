@@ -15,8 +15,8 @@ signed by the owner (`testEOA`, the throwaway test key of `Exec/WitnessHistory.l
 `requestFor` with `noDeadline`, the next transaction of a `BlockInProgress` on the empty history at
 the world reached so far (BPO2, chain 1; the pre-execution system calls run). The block admits it
 (`AdmittedNext`, by evaluation), `Transaction.run` runs it (`Ran`, by evaluation), and
-`isRun_of_ran` gives `IsRun` for the same execution, so the statement's execution is the one run.
-Evaluated on it: `Sends` but its gas part, `HeldAs` where the block starts, the parts of the
+`isRun_of_ran` gives `IsRunAs` for the same execution, so the statement's execution is the one run.
+Evaluated on it: `SendsAs` but its gas part, `HeldAs` where the block starts, the parts of the
 conduct premises about the block so far and the inside of the call (`LeftAlone`,
 `LeftAloneInside`, `NoCallFromZero` on `attempt`), `BelowLimit`, and the outcome `WithdrawnIn` on
 `executionDid` (so, with `Ran`, `Withdrawn`), each of its six parts printed, and the call
@@ -47,12 +47,12 @@ inside tick 300:
   withdrawal after it fails, and `ReadyAt` and `WithdrawnIn` are false of it.
 
 Controls, each run every build: on W2, `WithdrawnIn` with the amount one higher, with another
-recipient, and with another position is false (by `withdrawnInB_iff`), at the named parts; `Sends`
+recipient, and with another position is false (by `withdrawnInB_iff`), at the named parts; `SendsAs`
 and `Asks` refuse the request for the wrong amount; C1's late deadline; S.
 
 Not evaluated: the statements' history premises (`UnderManagerForks`, `ReadAtBlockEnds`,
 `ContractsInPlace`, `PlainRecipient`, `SlotsApartAsRead`, `WithdrawalSlotsApart`), since the
-contracts are placed in a constructed world and the history is empty; the gas parts of `Sends`
+contracts are placed in a constructed world and the history is empty; the gas parts of `SendsAs`
 and `Asks`, which read the gas figure the statements take as a parameter (the gas each
 transaction used is printed); `CurrenciesBehave` but `BelowLimit` (the token rules and
 `TokenPaysOut`/`EtherPaysOut`).
@@ -120,8 +120,8 @@ def evalTx (name : String) (σ : State) (held : Holding) (ask : Ask) (controls :
   let tx := withdrawalTx σ (requestFor held ask.amount ask.recipient noDeadline)
   let landing ← IO.ofExcept ((landingOf (histOf σ)).mapError IO.userError)
   let r ← IO.ofExcept ((runTx landing tx).mapError IO.userError)
-  IO.println s!"  transaction gas used {r.gasUsed}; AdmittedNext, Ran, IsRun hold by evaluation"
-  check (sendsB tx r.admitted held ask) "Sends (but its gas part)"
+  IO.println s!"  transaction gas used {r.gasUsed}; AdmittedNext, Ran, IsRunAs hold by evaluation"
+  check (sendsB tx r.admitted held ask) "SendsAs (but its gas part)"
   let c := ownCall r.execution
   let att := attemptC c.made
   check (asksB held ask payDepth c.made.call) "Asks (but its gas part), at payDepth"
@@ -171,7 +171,7 @@ def evalTx (name : String) (σ : State) (held : Holding) (ask : Ask) (controls :
       let failing := failingParts held' ask' result kept
       check (!withdrawnInB books held' ask' result kept)
         s!"control: WithdrawnIn is false with {what} (withdrawnInB_iff); failing parts {failing}"
-    check (!sendsB tx r.admitted held { ask with amount := ask.amount + 1 }) "control: Sends refused with the amount one higher"
+    check (!sendsB tx r.admitted held { ask with amount := ask.amount + 1 }) "control: SendsAs refused with the amount one higher"
     check (!asksB held { ask with amount := ask.amount + 1 } payDepth c.made.call)
       "control: Asks refused with the amount one higher"
     -- the named parts that must fail

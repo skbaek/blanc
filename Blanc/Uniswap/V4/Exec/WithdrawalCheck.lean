@@ -17,8 +17,8 @@ checks of the statements' parts:
   `LeftAlone`, `NoCallFromZero`;
 * sound (`…_of_check`): `LeftAloneInside`, `UntouchedInside`, `BelowLimit`, `MinimaMet`,
   `TriedAsAsked`, `PlainAt`, `RecipientFits`, `AskFits`, `NotPast`, `NotPastIn`, `IsPlainCallTo`,
-  and `Asks` and `Sends` given their gas part, which reads the gas figure the statements take as a
-  parameter (and, for `Sends`, the block's admission and its deadline part, read from the block).
+  and `Asks` and `SendsAs` given their gas part, which reads the gas figure the statements take as a
+  parameter (and, for `SendsAs`, the block's admission and its deadline part, read from the block).
 
 The executed witness (`Exec/WitnessWithdrawal.lean`) evaluates these checks on runs of the
 deployed position manager and manager in Jaune.
@@ -612,7 +612,7 @@ theorem feeMarket_of_check {tx : Jaune.Transaction} (h : feeMarketB tx = true) :
   unfold Lp.FeeMarket
   split at h <;> simp_all only [imp_false, Bool.false_eq_true]
 
-/-- **`Sends` without its gas part and its admission, decided.** -/
+/-- **`SendsAs` without its gas part and its admission, decided.** -/
 def sendsB (tx : Jaune.Transaction) (admitted : Transaction.Admitted) (held : Holding) (ask : Ask) : Bool :=
   decide (ask.amount ≤ held.liquidity) && recipientFitsB held ask && decide (admitted.sender = held.owner) &&
     feeMarketB tx && decide (tx.type.to? = some Posm.addr) && decide (tx.value = 0) &&
@@ -625,7 +625,7 @@ theorem sends_of_check {gasFigure : Lp.GasFigure} {hist : History} {landing : Bl
     {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {held : Holding} {ask : Ask}
     (hadm : AdmittedNext landing tx admitted) (hnp : NotPastIn ask.deadline landing.block)
     (hgas : CoversGas gasFigure landing tx admitted held.subscribed ask.gas)
-    (h : sendsB tx admitted held ask = true) : Sends gasFigure landing tx admitted held ask := by
+    (h : sendsB tx admitted held ask = true) : SendsAs gasFigure landing tx admitted held ask := by
   unfold sendsB at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨ha, hr⟩, hs⟩, hfm⟩, hto⟩, hv⟩, hd⟩ := h
@@ -634,12 +634,12 @@ theorem sends_of_check {gasFigure : Lp.GasFigure} {hist : History} {landing : Bl
 /-! ### The run of the transaction -/
 
 /-- **Where the transaction runs, its execution is the run of its call**: `Ran` and the block's
-admission give `IsRun` for the same execution. So the witness obtains one execution, by running
+admission give `IsRunAs` for the same execution. So the witness obtains one execution, by running
 the transaction, and both parts of the statement speak of it. -/
 theorem isRun_of_ran {hist : History} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
     (hadm : AdmittedNext landing tx admitted) (ran : Ran landing tx execution) :
-    IsRun landing tx admitted execution := by
+    IsRunAs landing tx admitted execution := by
   obtain ⟨run, bout, hrun, hex⟩ := ran
   unfold Transaction.run at hrun
   obtain ⟨adm', ha, hrun⟩ := Except.bind_eq_ok hrun

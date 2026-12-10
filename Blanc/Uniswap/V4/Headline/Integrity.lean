@@ -172,14 +172,18 @@ def AtBlockEnd (hist : History) (n : Nat) (w : World) : Prop :=
 3. The same liquidity.
 4. Fees counted from the same point, on each side: the position's fee snapshot.
 5. A subscriber in both or in neither.
-6. The same subscriber. -/
+6. The same subscriber.
+7. The same record word, above its flag byte: the position manager files `t` under the same pool.
+   (Added on 2026-12-11. Without it a call could burn `t` and mint it again under another pool key
+   of the same pool and range, which leaves 1 to 6 as they were.) -/
 def SamePosition (t : U256) (before after : World) : Prop :=
   Lp.owner after t = Lp.owner before t ∧ Lp.position after t = Lp.position before t ∧
     Lp.liquidity after t = Lp.liquidity before t ∧
     (∀ side : Side, positionLast after (Lp.position after t) side.idx =
       positionLast before (Lp.position before t) side.idx) ∧
     Lp.hasSubscriber after t = Lp.hasSubscriber before t ∧
-    Lp.subscriber after t = Lp.subscriber before t
+    Lp.subscriber after t = Lp.subscriber before t ∧
+    Posm.info after t / 2 ^ 8 = Posm.info before t / 2 ^ 8
 
 /-! ## 2. What is read -/
 
@@ -564,13 +568,13 @@ def v4_position_kept_throughout : Prop :=
     -- What the owner read of the position, and what she asks for.
     (held : Holding) (ask : Ask)
     -- The block the withdrawal lands in, her transaction, and the run of its call.
-    (landing : BlockInProgress hist) (tx : Jaune.Transaction) (admitted : Transaction.Admitted)
+    (landing : BlockInProgress hist) (tx : Jaune.Transaction)
     (execution : TopLevel.Execution)
     -- The world the position is read in.
     (read : World),
     UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
     AtBlockEnd hist readAt read →
-    Sends gasFigure landing tx admitted held ask → IsRun landing tx admitted execution →
+    Sends gasFigure landing tx held ask → IsRun landing tx execution →
     KeptThroughout hist readAt landing execution read held.t →
     NoCallFromZeroThroughout hist posmFreshAt landing execution →
     SpanSlotsApart hist readAt landing execution held read →

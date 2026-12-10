@@ -69,13 +69,13 @@ def landingWithBlock (hist : History) (block : BlockContext) : Except String (Bl
 def landingOf (hist : History) : Except String (BlockInProgress hist) := landingWithBlock hist txBlock
 
 /-- **A transaction admitted and run as the block's next**, with its execution and the evidence of
-`AdmittedNext`, `Ran` and `IsRun` for it. -/
+`AdmittedNext`, `Ran` and `IsRunAs` for it. -/
 structure TxRun {hist : History} (landing : BlockInProgress hist) (tx : Jaune.Transaction) where
   admitted : Transaction.Admitted
   admittedNext : AdmittedNext landing tx admitted
   execution : TopLevel.Execution
   ran : Ran landing tx execution
-  isRun : IsRun landing tx admitted execution
+  isRun : IsRunAs landing tx admitted execution
   post : State
   gasUsed : Nat
 

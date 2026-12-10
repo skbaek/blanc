@@ -159,13 +159,13 @@ def v4_withdrawal_pays_headline (gasFigure : Lp.GasFigure) : Prop :=
     -- What she read of the position, and what she asks for.
     (held : Holding) (ask : Ask)
     -- The block the withdrawal lands in, her transaction, and what its admission records.
-    (landing : BlockInProgress hist) (tx : Jaune.Transaction) (admitted : Transaction.Admitted)
+    (landing : BlockInProgress hist) (tx : Jaune.Transaction)
     -- The world at the end of block `readAt`.
     (read : World),
     UnderManagerForks hist → ReadAndWorld hist freshAt posmFreshAt readAt held read →
-    Sends gasFigure landing tx admitted held ask →
+    Sends gasFigure landing tx held ask →
     -- The execution of the transaction's call: everything it did, from start to finish.
-    ∃ execution, IsRun landing tx admitted execution ∧
+    ∃ execution, IsRun landing tx execution ∧
       -- For any rule books for the pool's two currencies:
       ∀ books : RuleBooks,
         OwnersSideQuietThroughout hist readAt landing execution read held.t →

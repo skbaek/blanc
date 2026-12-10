@@ -595,7 +595,7 @@ def CoversGas (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProg
   gasFigure landing.block.fork subscribed gas ≤
     (allocateEvmGas landing.block.rules tx.gasLimit admitted.intrinsicGas).executionGas
 
-/-- **The owner sends the withdrawal as the block's next transaction.** How each part is settled:
+/-- **The owner sends the withdrawal as the block's next transaction, which the block admits with record `admitted`.** How each part is settled:
 chosen, except part 3.
 
 1. The amount is at most the liquidity read.
@@ -613,7 +613,7 @@ chosen, except part 3.
    ask (`requestOf`).
 8. Its gas covers the gas figure (the figure for the costliest listed fork covers whichever fork
    the block is under). -/
-def Sends (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress hist)
+def SendsAs (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress hist)
     (tx : Jaune.Transaction)
     (admitted : Transaction.Admitted) (held : Holding) (ask : Ask) : Prop :=
   ask.amount ≤ held.liquidity ∧ RecipientFits held ask ∧ AdmittedNext landing tx admitted ∧
@@ -621,13 +621,54 @@ def Sends (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress
     Lp.FeeMarket tx ∧ Lp.Carries tx (requestOf held ask) ∧
     CoversGas gasFigure landing tx admitted held.subscribed ask.gas
 
+/-- **The owner sends the withdrawal as the block's next transaction**: the eight parts of
+`SendsAs`, for what the block's admission of the transaction records (its sender, its gas). That
+record is not chosen: `landing` and `tx` determine it (`admittedNext_unique`). -/
+def Sends (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress hist)
+    (tx : Jaune.Transaction) (held : Holding) (ask : Ask) : Prop :=
+  ∃ admitted, SendsAs gasFigure landing tx admitted held ask
+
 /-- **`execution` is the run of the transaction's top-level call**: the transaction is prepared (its
 nonce and fee taken), and its call enters code and runs as `execution`. -/
-def IsRun {hist : History} (landing : BlockInProgress hist) (tx : Jaune.Transaction)
+def IsRunAs {hist : History} (landing : BlockInProgress hist) (tx : Jaune.Transaction)
     (admitted : Transaction.Admitted)
     (execution : TopLevel.Execution) : Prop :=
   ∃ prep f, Lp.Prepares landing.block landing.state tx admitted prep f ∧
     f.topLevelExecution? = some execution
+
+/-- **`execution` is the run of the transaction's top-level call in `landing`**: the block admits
+the transaction as its next one, and `execution` is its run for that admission (`IsRunAs`). -/
+def IsRun {hist : History} (landing : BlockInProgress hist) (tx : Jaune.Transaction)
+    (execution : TopLevel.Execution) : Prop :=
+  ∃ admitted, AdmittedNext landing tx admitted ∧ IsRunAs landing tx admitted execution
+
+/-- The block's admission of a transaction is determined by the block in progress and the
+transaction. -/
+theorem admittedNext_unique {hist : History} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
+    {a b : Transaction.Admitted} (ha : AdmittedNext landing tx a) (hb : AdmittedNext landing tx b) :
+    a = b := by
+  unfold AdmittedNext at ha hb
+  rw [ha] at hb
+  exact Except.ok.inj hb
+
+/-- `Sends` and `IsRun` speak of the same admission. -/
+theorem Sends.isRunAs {gasFigure : Lp.GasFigure} {hist : History} {landing : BlockInProgress hist}
+    {tx : Jaune.Transaction} {held : Holding} {ask : Ask} {execution : TopLevel.Execution}
+    (sends : Sends gasFigure landing tx held ask) (run : IsRun landing tx execution) :
+    ∃ admitted, SendsAs gasFigure landing tx admitted held ask ∧
+      IsRunAs landing tx admitted execution := by
+  obtain ⟨admitted, sendsAs⟩ := sends
+  obtain ⟨admitted', next, runAs⟩ := run
+  obtain rfl := admittedNext_unique sendsAs.2.2.1 next
+  exact ⟨admitted, sendsAs, runAs⟩
+
+/-- `SendsAs` and `IsRunAs` give `Sends` and `IsRun`. -/
+theorem sends_isRun_of_as {gasFigure : Lp.GasFigure} {hist : History} {landing : BlockInProgress hist}
+    {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {held : Holding} {ask : Ask}
+    {execution : TopLevel.Execution} (sendsAs : SendsAs gasFigure landing tx admitted held ask)
+    (runAs : IsRunAs landing tx admitted execution) :
+    Sends gasFigure landing tx held ask ∧ IsRun landing tx execution :=
+  ⟨⟨admitted, sendsAs⟩, ⟨admitted, sendsAs.2.2.1, runAs⟩⟩
 
 /-! ## 8. The conduct asked -/
 
@@ -1009,8 +1050,8 @@ def v4_withdraws_headline (gasFigure : Lp.GasFigure) : Prop :=
     (held : Holding) (ask : Ask)
     -- The block the withdrawal lands in, as far as it has run when the withdrawal's turn comes.
     (landing : BlockInProgress hist)
-    -- Her transaction, and what the block's admission of it records (its sender, its gas).
-    (tx : Jaune.Transaction) (admitted : Transaction.Admitted),
+    -- Her transaction.
+    (tx : Jaune.Transaction),
     -- Every block so far ran under a fork the manager has run under since it was deployed
     -- (Cancun through BPO2).
     UnderManagerForks hist →
@@ -1021,9 +1062,9 @@ def v4_withdraws_headline (gasFigure : Lp.GasFigure) : Prop :=
     -- Her transaction: from the owner, a fee-market transaction to the position manager carrying
     -- the request for `ask` (its deadline not past in `landing`), admitted as the next transaction
     -- of `landing`, with gas covering `gasFigure`.
-    Sends gasFigure landing tx admitted held ask →
+    Sends gasFigure landing tx held ask →
     -- The execution of the transaction's call: everything it did, from start to finish.
-    ∃ execution, IsRun landing tx admitted execution ∧
+    ∃ execution, IsRun landing tx execution ∧
       -- For any rule books for the pool's two currencies:
       ∀ books : RuleBooks,
         -- Nobody who may act on the position touches it, before the withdrawal or inside it.

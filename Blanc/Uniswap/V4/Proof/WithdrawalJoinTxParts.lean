@@ -12,7 +12,7 @@ hook quiet at removal. (The contracts' code and the removal's words apart are in
 `WithdrawalJoinSeeds` and `WithdrawalJoinPremises`.)
 
 * `Lp.positionParts_of_same`: the pool, the sender's right, the amount and the hook at `W`, from
-  what is read (`ReadAtBlockEnds`), what is sent (`Sends`) and the position being at `W` as read
+  what is read (`ReadAtBlockEnds`), what is sent (`SendsAs`) and the position being at `W` as read
   (`SamePosition`, the conclusion of integrity's `v4_position_kept_throughout`).
 -/
 
@@ -22,7 +22,7 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.Lift.UniswapV4 Head
 
 /-- **The position's parts at the world the transaction's call starts in.** The position is held
 as read at the end of block `readAt` (`ReadAtBlockEnds`), the sender asks for at most its
-liquidity (`Sends`), and the position is at `W` what it was there (`SamePosition`). Then at `W`
+liquidity (`SendsAs`), and the position is at `W` what it was there (`SamePosition`). Then at `W`
 the pool is the one read, its hook has no callback at removal time, the owner read may act on the
 position, the amount is at most its liquidity, and it holds liquidity. -/
 theorem Lp.positionParts_of_same {hist : History} {freshAt posmFreshAt readAt : Nat}

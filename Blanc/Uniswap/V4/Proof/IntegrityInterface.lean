@@ -809,7 +809,7 @@ def PosmCodeHeldInSpanStatement : Prop :=
     (ask : Ask) (landing : BlockInProgress hist) (tx : Jaune.Transaction)
     (admitted : Transaction.Admitted) (execution : TopLevel.Execution),
     UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
-    Sends gasFigure landing tx admitted held ask → IsRun landing tx admitted execution →
+    SendsAs gasFigure landing tx admitted held ask → IsRunAs landing tx admitted execution →
     PosmCodeHeldIn (didSoFar landing ++ [attempt execution])
 
 /-- **C1, stated.** From the position manager fresh at the end of block `posmFreshAt`, every
@@ -832,7 +832,7 @@ def CodeStaysInSpanStatement : Prop :=
       (ask : Ask) (landing : BlockInProgress hist) (tx : Jaune.Transaction)
       (admitted : Transaction.Admitted) (execution : TopLevel.Execution),
       UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
-      Sends gasFigure landing tx admitted held ask → IsRun landing tx admitted execution →
+      SendsAs gasFigure landing tx admitted held ask → IsRunAs landing tx admitted execution →
       (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), PosmCodeHeldIn (blockDid blk)) →
       PosmCodeHeldIn (didSoFar landing ++ [attempt execution]) →
       PosmCodeRunsIn (didSoFar landing ++ [attempt execution])
@@ -862,7 +862,7 @@ def ManagerCallbackInSpanStatement : Prop :=
     (ask : Ask) (landing : BlockInProgress hist) (tx : Jaune.Transaction)
     (admitted : Transaction.Admitted) (execution : TopLevel.Execution),
     UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
-    Sends gasFigure landing tx admitted held ask → IsRun landing tx admitted execution →
+    SendsAs gasFigure landing tx admitted held ask → IsRunAs landing tx admitted execution →
     ManagerCallsBackToUnlocker (didSoFar landing ++ [attempt execution])
 
 /-- **The position's pool key is filed**, in world `w`: the tick spacing filed under its record's
@@ -958,7 +958,7 @@ def SpanCarryStatement : Prop :=
       (admitted : Transaction.Admitted) (execution : TopLevel.Execution) (read : World),
       UnderManagerForks hist → ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
       AtBlockEnd hist readAt read →
-      Sends gasFigure landing tx admitted held ask → IsRun landing tx admitted execution →
+      SendsAs gasFigure landing tx admitted held ask → IsRunAs landing tx admitted execution →
       (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), PosmCodeRunsIn (blockDid blk)) →
       PosmCodeRunsIn (didSoFar landing ++ [attempt execution]) →
       (∀ blk ∈ hist.runs.drop (freshAt + 1), ManagerCallsBackToUnlocker (blockDid blk)) →
@@ -973,7 +973,7 @@ def SpanCarryStatement : Prop :=
 
 /-- A position is the same as itself. -/
 theorem samePosition_refl (t : U256) (w : World) : SamePosition t w w :=
-  ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, fun _ => rfl, rfl, rfl, rfl⟩
 
 /-- The reading keeps the position. -/
 theorem keptAt_read (hist : History) (read : World) (t : U256) : KeptAt hist read t read :=
@@ -996,7 +996,7 @@ theorem AccountSlotsApart.nil {acct : Address} {plain : Nat} {hist : History} {r
   have sub : ∀ x ∈ (hist.runs.flatMap fun r => hashedBy acct (blockDid r)) ++ hashedBy acct [] ++ watched,
       x ∈ (hist.runs.flatMap fun r => hashedBy acct (blockDid r)) ++ hashedBy acct run ++ watched := by
     intro x member
-    have empty : hashedBy acct [] = [] := by simp [hashedBy, everywhere]
+    have empty : hashedBy acct [] = [] := by simp only [hashedBy, everywhere, List.filterMap_nil]
     rw [empty, List.append_nil] at member
     rcases List.mem_append.mp member with h | h
     · exact List.mem_append_left _ (List.mem_append_left _ h)
@@ -1080,8 +1080,9 @@ theorem v4_position_kept_throughout_of_pieces (delegates : PosmDelegatesToSelf)
     (callback : ManagerCallbackStatement) (callbackSpan : ManagerCallbackInSpanStatement)
     (past : KeyFiledStatement) (carry : SpanCarryStatement) :
     v4_position_kept_throughout := by
-  intro gasFigure hist freshAt posmFreshAt readAt holding ask landing tx admitted execution read
-    forks readEnds atRead sends isRun kept noZero apart pastCallers
+  intro gasFigure hist freshAt posmFreshAt readAt holding ask landing tx execution read
+    forks readEnds atRead sends' isRun' kept noZero apart pastCallers
+  obtain ⟨admitted, sends, isRun⟩ := Sends.isRunAs sends' isRun'
   have placed := readEnds.1
   obtain ⟨inHist, heldAs⟩ := readEnds.2.1
   obtain ⟨inHist', readEq⟩ := atRead
