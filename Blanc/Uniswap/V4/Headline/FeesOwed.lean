@@ -4,9 +4,9 @@ import Blanc.Uniswap.V4.Headline.FeeAccrual
 # Uniswap v4: the fees owed to a position (a draft for the user's review)
 
 Two statements. `v4_fees_owed_headline` (section 5) goes from each moment of a pool to the next,
-and is a **statement only**. `v4_fees_accrue_undisturbed` (section 6) goes from a block's end to
-any later moment, and is proved from the first in `Proof/FeesAccrueUndisturbed.lean`. Nothing here
-is frozen.
+and is proved natively (`v4_fees_owed_headline_native`, `Proof/FeesOwedProof.lean`).
+`v4_fees_accrue_undisturbed` (section 6) goes from a block's end to any later moment, and is
+proved from the first in `Proof/FeesAccrueUndisturbed.lean`. Nothing here is frozen.
 
 ## How Uniswap v4 keeps a position's fees
 
@@ -306,7 +306,7 @@ How each premise is accepted:
 * `NoSlotCollision`: virtually certain (it fails only if two of the hashes land within 8 slots
   of each other or of an end of the slot space).
 
-**Statement only**: see the file header. -/
+**Proved** by `v4_fees_owed_headline_native` in `Proof/FeesOwedProof.lean`: see the file header. -/
 def v4_fees_owed_headline : Prop :=
   ∀ -- The chain so far.
     (hist : History),
@@ -412,9 +412,10 @@ The statement, part by part, with how a reader standing at the end of block `rea
 8. the credits in between are an outcome `ok credited`, and
 9. its accrued growth at `later` is the growth read plus `credited` (the addition wraps).
 
-**Proved from `v4_fees_owed_headline`**, which is a statement only, by induction on `count`
-(`fees_accrue_undisturbed_of_fees_owed` in `Proof/FeesAccrueUndisturbed.lean`), with one fact
-about lists: the end of block `readAt` is the moment at `blockEndPlace`. -/
+**Proved from `v4_fees_owed_headline`**, itself proved in `Proof/FeesOwedProof.lean`, by
+induction on `count` (`fees_accrue_undisturbed_of_fees_owed` in
+`Proof/FeesAccrueUndisturbed.lean`), with one fact about lists: the end of block `readAt` is the
+moment at `blockEndPlace`. -/
 def v4_fees_accrue_undisturbed : Prop :=
   ∀ -- The chain so far.
     (hist : History),
