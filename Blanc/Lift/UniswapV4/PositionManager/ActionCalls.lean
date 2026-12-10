@@ -470,6 +470,99 @@ theorem spec141 (rules : F.start.context.block.rules.stateGas = none) (safe : Se
     cases Option.some.inj (found.symm.trans (show cert.prog[39]? = some t_3dc7_c39 from rfl))
     exact spec39 nx ek M2 [_] _ _ rfl lo f2 hs hc hst hm k
 
+/-- **The manager's `settle` `42`** (`0x4064`): for a token, a payment (`141`) first; then one `CALL`
+whose data begins with `0x11`, and the reply decoder `43`. -/
+theorem spec42 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
+    FnSpec F S C t_4064_c42 5 0 fun _ => True := by
+  intro nd ek M args ret rest len _ fmp hs hc hst hm k
+  match args, len, hst with
+  | [a0, a1, a2, a3, a4], _, hst =>
+  show Ahead F S C _ _
+  obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+  simp only [List.cons_append, List.nil_append] at hst
+  dsimp only [t_4064_c42] at hs
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_4074_c42] at hs
+    act_walk
+    rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
+    have ⟨lo, hi⟩ := fmp
+    generalize M.wordAt 0x40 = Q at hst hm lo hi
+    obtain ⟨M1, hm, f1, h1⟩ : ∃ M1, nx.start.state.memory.ByteEq M1 ∧ FmpOk M1 ∧
+        SafeHead (M1.byteAt Q.toNat) :=
+      ⟨_, hm, fmpOk_of_wordAt (M := M) (by fmp_simp) fmp, by unfold SafeHead; head_simp; decide +kernel⟩
+    refine Ahead.callSafe rules safe hs hc hst hm (Or.inr h1) ?_
+    intro nx flag bytes hs hc hst blen hm
+    have f2 := fmpOk_reply (oi := Q) f1 (Or.inr (by omega)) blen
+    obtain ⟨W, hw⟩ : ∃ W, nx.start.state.world = W := ⟨_, rfl⟩
+    clear * - hs hc hst hm hw f2 lo k
+    show Ahead F S C nx ek
+    act_walk
+    refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+    swap
+    · intro nx _ hs _ _ _ _
+      exact Ahead.closedA hs (by decide +kernel)
+    intro nx _ hs hc hst hm hw
+    dsimp only [t_40ad_c42] at hs
+    act_walk
+    refine cpsPre_branchTo (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+    · intro nx _ hs hc hst hm hw
+      dsimp only [t_40b1_c42] at hs
+      act_walk
+      refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
+      intro mid same hc hst hm _
+      exact k mid _ [] same hc rfl hst hm f2
+    · intro nx g _ found hs hc hst hm hw
+      cases Option.some.inj (found.symm.trans (show cert.prog[43]? = some t_40b3_c43 from rfl))
+      exact spec43 nx ek _ [_] _ _ rfl lo f2 hs hc hst hm k
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_40ce_c42] at hs
+  act_walk
+  refine Ahead.enterCall (show cert.prog[141]? = some t_4ea7_c141 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine spec141 rules safe nx ek' M [_, _, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  intro mid M' outs same hc olen hst hm fmp
+  match outs, olen with
+  | [], _ =>
+  have hs := cont mid same
+  obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
+  clear * - hs hc hst hm hw fmp k rules safe
+  show Ahead F S C mid ek
+  dsimp only [t_40dd_c42] at hs
+  simp only [List.nil_append] at hst
+  act_walk
+  rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
+  have ⟨lo, hi⟩ := fmp
+  generalize M'.wordAt 0x40 = Q at hst hm lo hi
+  obtain ⟨M1, hm, f1, h1⟩ : ∃ M1, nx.start.state.memory.ByteEq M1 ∧ FmpOk M1 ∧
+      SafeHead (M1.byteAt Q.toNat) :=
+    ⟨_, hm, fmpOk_of_wordAt (M := M') (by fmp_simp) fmp, by unfold SafeHead; head_simp; decide +kernel⟩
+  refine Ahead.callSafe rules safe hs hc hst hm (Or.inr h1) ?_
+  intro nx flag bytes hs hc hst blen hm
+  have f2 := fmpOk_reply (oi := Q) f1 (Or.inr (by omega)) blen
+  obtain ⟨W, hw⟩ : ∃ W, nx.start.state.world = W := ⟨_, rfl⟩
+  clear * - hs hc hst hm hw f2 lo k
+  show Ahead F S C nx ek
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    exact Ahead.closedA hs (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_4112_c42] at hs
+  act_walk
+  refine cpsPre_branchTo (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_4116_c42] at hs
+    act_walk
+    refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm _
+    exact k mid _ [] same hc rfl hst hm f2
+  · intro nx g _ found hs hc hst hm hw
+    cases Option.some.inj (found.symm.trans (show cert.prog[43]? = some t_40b3_c43 from rfl))
+    exact spec43 nx ek _ [_] _ _ rfl lo f2 hs hc hst hm k
+
 end
 
 end Blanc.Lift.UniswapV4.PositionManager.ActionCalls
