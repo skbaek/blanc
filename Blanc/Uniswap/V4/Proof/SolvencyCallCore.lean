@@ -13,7 +13,10 @@ without point lists, `Scan`, or `StackLocks`:
 * `LockFactsOn S w` and its transport across `WordsEq`, transient drops, and manager segments;
 * `book_freshManager_zero` and `obligations_le_book_on`;
 * `retainedFrame_locked` (dual of `retainedFrame_unlocked` via `managerFrame_finishLocked`);
-* the 1-line pending-amount lock invariant helpers (`segment_pending_lock`, `callRan_locked_back`).
+* the 1-line pending-amount lock invariant helpers (`segment_pending_lock`, `callRan_locked_back`);
+* `AlongCalls`, a property of every call that ran code and succeeded, read with the amounts the
+  after-hook calls enclosing it leave unposted (`callPending`). Both proofs carry their invariant
+  in this form, so it is known inside a session and not only where the manager is locked.
 -/
 
 namespace Blanc.V4.Headline
@@ -262,14 +265,15 @@ theorem book_freshManager_zero {s : State} {S : List Bytes} (fresh : FreshManage
   rw [h1, h2, h4, zero_add, zero_add, add_zero]
   exact h3
 
-/-- At any world with a related ghost and zero tracked deltas, the headline obligations for listed
-holders and positions are bounded by the book. -/
-theorem obligations_le_book_on {S : List Bytes} {w : World} {c : Address}
+/-- At any world with a related ghost, the headline obligations for listed holders and positions,
+together with the tracked posted deltas (signed), are bounded by the book. The deltas need not be
+zero, so this reads inside a session. -/
+theorem obligations_add_deltas_le_book_on {S : List Bytes} {w : World} {c : Address}
     {holders : Finset Address} {positions : Finset Pos} {G : Ghost}
     (hLS : ∀ x ∈ listedPre c holders positions, x ∈ S)
-    (hrel : RelOn S w G)
-    (hdz : ∀ x ∈ deltaPresOf S, tload manager w (hashSlot x 0) = 0) :
-    (Blanc.V4.obligations w c holders positions : ℚ) ≤ book S w G c := by
+    (hrel : RelOn S w G) :
+    (Blanc.V4.obligations w c holders positions : ℚ) +
+        ((deltaAccountsOf S c).map fun a => (delta w a c : ℚ)).sum ≤ book S w G c := by
   have hinner : ∀ h ∈ holders, claimInnerPre h ∈ S := fun h hh => hLS _ (Finset.mem_insert_of_mem
     (Finset.mem_union_left _ (Finset.mem_biUnion.mpr ⟨h, hh, Finset.mem_insert_self _ _⟩)))
   have houter : ∀ h ∈ holders, claimOuterPre h c ∈ S := fun h hh => hLS _ (Finset.mem_insert_of_mem
@@ -302,23 +306,65 @@ theorem obligations_le_book_on {S : List Bytes} {w : World} {c : Address}
       (fun key hk => poolTerm_nonneg hrel c hk)
     exact fiber_le_poolTerm hrel c (hkey key hk) _ (fun x hx => (Finset.mem_filter.mp hx).2)
       (fun x hx => hread x (Finset.mem_filter.mp hx).1)
+  unfold Blanc.V4.obligations book
+  rw [Nat.cast_add, Nat.cast_add]
+  exact add_le_add (add_le_add (add_le_add hclaims (le_of_eq hfees)) hpos) (le_refl _)
+
+/-- A tracked account's delta word is the word of a tracked delta preimage. -/
+theorem mem_deltaAccountsOf {S : List Bytes} {a c : Address} (ha : a ∈ deltaAccountsOf S c) :
+    deltaPre a c ∈ deltaPresOf S := by
+  unfold deltaAccountsOf at ha
+  rw [List.mem_dedup, List.mem_filterMap] at ha
+  obtain ⟨x, hx, hxa⟩ := ha
+  split at hxa
+  · rename_i he
+    rw [Option.some.injEq] at hxa
+    subst hxa
+    rw [he]
+    exact mem_deltaPresOf_of hx he
+  · cases hxa
+
+/-- At any world with a related ghost and zero tracked deltas, the headline obligations for listed
+holders and positions are bounded by the book. -/
+theorem obligations_le_book_on {S : List Bytes} {w : World} {c : Address}
+    {holders : Finset Address} {positions : Finset Pos} {G : Ghost}
+    (hLS : ∀ x ∈ listedPre c holders positions, x ∈ S)
+    (hrel : RelOn S w G)
+    (hdz : ∀ x ∈ deltaPresOf S, tload manager w (hashSlot x 0) = 0) :
+    (Blanc.V4.obligations w c holders positions : ℚ) ≤ book S w G c := by
   have hdel : ((deltaAccountsOf S c).map fun a => (delta w a c : ℚ)).sum = 0 := by
     refine List.sum_eq_zero fun y hy => ?_
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hy
-    unfold deltaAccountsOf at ha
-    rw [List.mem_dedup, List.mem_filterMap] at ha
-    obtain ⟨x, hx, hxa⟩ := ha
-    split at hxa
-    · rename_i he
-      rw [Option.some.injEq] at hxa
-      subst hxa
-      have hz := hdz x (mem_deltaPresOf_of hx he)
-      unfold delta
-      rw [he, hz, Nat.cast_zero, wrapI_zero, Int.cast_zero]
-    · cases hxa
-  unfold Blanc.V4.obligations book
-  rw [Nat.cast_add, Nat.cast_add, hdel, add_zero]
-  exact add_le_add (add_le_add hclaims (le_of_eq hfees)) hpos
+    unfold delta
+    rw [hdz _ (mem_deltaAccountsOf ha), Nat.cast_zero, wrapI_zero, Int.cast_zero]
+  have h := obligations_add_deltas_le_book_on (G := G) hLS hrel
+  rw [hdel, add_zero] at h
+  exact h
+
+/-- At any world with a related ghost, the tracked posted deltas (signed) are bounded by the book:
+the claims, the fees and every pool's potential are not negative. -/
+theorem deltas_le_book_on {S : List Bytes} {w : World} {G : Ghost} (hrel : RelOn S w G)
+    (c : Address) :
+    ((deltaAccountsOf S c).map fun a => (delta w a c : ℚ)).sum ≤ book S w G c := by
+  have h1 : (0 : ℚ) ≤ ((claimHoldersOf S).map fun h =>
+      if claimOuterPre h c ∈ S then (claimBalance w c h : ℚ) else 0).sum := by
+    refine List.sum_nonneg fun y hy => ?_
+    obtain ⟨h, -, rfl⟩ := List.mem_map.mp hy
+    by_cases hm : claimOuterPre h c ∈ S
+    · rw [ite_eq_left hm]
+      exact Nat.cast_nonneg _
+    · rw [ite_eq_right hm]
+  have h2 : (0 : ℚ) ≤ (if feesPre c ∈ S then (protocolFeesAccrued w c : ℚ) else 0) := by
+    by_cases hm : feesPre c ∈ S
+    · rw [ite_eq_left hm]
+      exact Nat.cast_nonneg _
+    · rw [ite_eq_right hm]
+  have h3 : (0 : ℚ) ≤ ((poolKeysOf S).map (poolTerm G c)).sum := by
+    refine List.sum_nonneg fun y hy => ?_
+    obtain ⟨key, hk, rfl⟩ := List.mem_map.mp hy
+    exact poolTerm_nonneg hrel c hk
+  unfold book
+  exact le_add_of_nonneg_left (add_nonneg (add_nonneg h1 h2) h3)
 
 /-! ## 5. Lock preservation across finished frames (`retainedFrame_locked`) -/
 
@@ -478,5 +524,154 @@ theorem callRan_locked_back {hist : History} {block : Block.Run hist.cfg}
   have hUu := (prior m (Or.inl ⟨P ++ [m], hPu, List.mem_append_right _ (List.mem_singleton_self _)⟩)
     (isRanCall_isCallNode ran).1).2 u resumes hUm
   exact hUu hLu
+
+/-! ## 7. A property at every call, along the calls that enclose it -/
+
+/-- **The amount a call leaves computed and not posted**, in currency `c`: `Blanc.V4.pendingAmount`
+read off a call of the call view. It is zero unless the caller's code runs as the manager and the
+call is one of the three after-hooks that are handed an amount (`afterSwap`, `afterAddLiquidity`,
+`afterRemoveLiquidity`). A top-level call has no caller and leaves nothing. -/
+def callPending (c : Address) (made : Call) : Int :=
+  match made.caller with
+  | none => 0
+  | some ctx =>
+    let cd := made.message.context.calldata
+    let key := calldataKey cd 1
+    if RunsAs manager ctx = false then 0
+    else
+      let part (k : Nat) : Int := match key.side c with
+        | some i => balanceDeltaPart (calldataWord cd k) i
+        | none => 0
+      if calldataSelector cd = selAfterSwap then part 9
+      else if calldataSelector cd = selAfterAdd ∨ calldataSelector cd = selAfterRemove then part 10
+      else 0
+
+/-- The amount the solvency proofs carry at a manager's call site is the call's `callPending`. -/
+theorem pendingOf_eq_callPending (c : Address) (ctx : CallContext) (sp : Spawn) (ranCode : Bool)
+    (start : World) (result : Except Fault Frame.Result) :
+    pendingOf c ctx (some sp) = callPending c ⟨some ctx, sp.child.message, ranCode, start, result⟩ :=
+  rfl
+
+/-- A call whose caller's code does not run as the manager leaves nothing unposted. -/
+theorem callPending_of_not_manager {c : Address} {made : Call}
+    (other : ∀ ctx, made.caller = some ctx → RunsAs manager ctx = false) : callPending c made = 0 := by
+  rcases made with ⟨caller, message, ranCode, start, result⟩
+  cases caller with
+  | none => rfl
+  | some ctx =>
+    unfold callPending
+    dsimp only
+    rw [ite_eq_left (other ctx rfl)]
+
+/-- A call that is none of the three after-hooks handed an amount leaves nothing unposted. -/
+theorem callPending_of_selector {c : Address} {made : Call}
+    (swap : calldataSelector made.message.context.calldata ≠ selAfterSwap)
+    (add : calldataSelector made.message.context.calldata ≠ selAfterAdd)
+    (remove : calldataSelector made.message.context.calldata ≠ selAfterRemove) :
+    callPending c made = 0 := by
+  rcases made with ⟨caller, message, ranCode, start, result⟩
+  cases caller with
+  | none => rfl
+  | some ctx =>
+    unfold callPending
+    dsimp only at swap add remove ⊢
+    rw [ite_eq_right swap, ite_eq_right (not_or.mpr ⟨add, remove⟩), ite_self]
+
+/-- **A property at every call that ran code and succeeded, along the calls that enclose it.**
+Following what code did with a running amount `U`: a call `made` is read with `U + pend made`, and
+so is everything its own code did; what follows the call is read with `U` again. With
+`pend = callPending c` the amount at a call is the sum of what the after-hook calls enclosing it,
+itself included, leave unposted in currency `c`, on top of the amount the list starts with. -/
+def AlongCalls (P : Int → Call → Prop) (pend : Call → Int) : Int → List Item → Prop
+  | _, [] => True
+  | U, .step _ :: rest => AlongCalls P pend U rest
+  | U, .call made inside _ :: rest =>
+    (made.ranCode = true → succeeded made.result = true → P (U + pend made) made) ∧
+      AlongCalls P pend (U + pend made) inside ∧ AlongCalls P pend U rest
+
+theorem alongCalls_nil {P : Int → Call → Prop} {pend : Call → Int} {U : Int} :
+    AlongCalls P pend U [] := by
+  rw [AlongCalls]
+  exact True.intro
+
+theorem alongCalls_step {P : Int → Call → Prop} {pend : Call → Int} {U : Int} {b : Frame.Running}
+    {rest : List Item} (h : AlongCalls P pend U rest) : AlongCalls P pend U (.step b :: rest) := by
+  rw [AlongCalls]
+  exact h
+
+/-- A call is read with the amount `V` its own `pend` raises `U` to. -/
+theorem alongCalls_call {P : Int → Call → Prop} {pend : Call → Int} {U V : Int} {made : Call}
+    {inside : List Item} {after : World} {rest : List Item} (hV : U + pend made = V)
+    (hc : made.ranCode = true → succeeded made.result = true → P V made)
+    (hi : AlongCalls P pend V inside) (hr : AlongCalls P pend U rest) :
+    AlongCalls P pend U (.call made inside after :: rest) := by
+  subst hV
+  rw [AlongCalls]
+  exact ⟨hc, hi, hr⟩
+
+theorem alongCalls_append {P : Int → Call → Prop} {pend : Call → Int} {U : Int} {xs ys : List Item}
+    (hx : AlongCalls P pend U xs) (hy : AlongCalls P pend U ys) : AlongCalls P pend U (xs ++ ys) := by
+  induction xs with
+  | nil => exact hy
+  | cons item rest ih =>
+    cases item with
+    | step b =>
+      rw [AlongCalls] at hx
+      rw [List.cons_append, AlongCalls]
+      exact ih hx
+    | call made inside after =>
+      rw [AlongCalls] at hx
+      rw [List.cons_append, AlongCalls]
+      exact ⟨hx.1, hx.2.1, ih hx.2.2⟩
+
+/-- **Into a call listed directly**: the call is read with `U + pend made`, and so is what its
+code did. -/
+theorem AlongCalls.of_mem {P : Int → Call → Prop} {pend : Call → Int} {U : Int} {items : List Item}
+    (h : AlongCalls P pend U items) {made : Call} {inside : List Item} {after : World}
+    (mem : Item.call made inside after ∈ items) :
+    (made.ranCode = true → succeeded made.result = true → P (U + pend made) made) ∧
+      AlongCalls P pend (U + pend made) inside := by
+  induction items with
+  | nil => cases mem
+  | cons item rest ih =>
+    cases item with
+    | step b =>
+      rw [AlongCalls] at h
+      rcases List.mem_cons.mp mem with eq | mem
+      · cases eq
+      · exact ih h mem
+    | call made' inside' after' =>
+      rw [AlongCalls] at h
+      rcases List.mem_cons.mp mem with eq | mem
+      · cases eq
+        exact ⟨h.1, h.2.1⟩
+      · exact ih h.2.2 mem
+
+/-- **At a call anywhere inside**, nested calls included: the call is read with some amount, and
+so is what its code did. -/
+theorem AlongCalls.of_mem_everywhere {P : Int → Call → Prop} {pend : Call → Int} :
+    ∀ (items : List Item) (U : Int), AlongCalls P pend U items →
+      ∀ (made : Call) (inside : List Item) (after : World),
+        Item.call made inside after ∈ everywhere items →
+        ∃ V, (made.ranCode = true → succeeded made.result = true → P V made) ∧
+          AlongCalls P pend V inside
+  | [], _, _, _, _, _, mem => by
+    rw [everywhere] at mem
+    cases mem
+  | .step b :: rest, U, h, made, inside, after, mem => by
+    rw [AlongCalls] at h
+    rw [everywhere] at mem
+    rcases List.mem_cons.mp mem with eq | mem
+    · cases eq
+    · exact AlongCalls.of_mem_everywhere rest U h made inside after mem
+  | .call made' inside' after' :: rest, U, h, made, inside, after, mem => by
+    rw [AlongCalls] at h
+    rw [everywhere] at mem
+    rcases List.mem_cons.mp mem with eq | mem
+    · cases eq
+      exact ⟨_, h.1, h.2.1⟩
+    · rcases List.mem_append.mp mem with mem | mem
+      · exact AlongCalls.of_mem_everywhere inside' _ h.2.1 made inside after mem
+      · exact AlongCalls.of_mem_everywhere rest U h.2.2 made inside after mem
 
 end Blanc.V4.Headline
