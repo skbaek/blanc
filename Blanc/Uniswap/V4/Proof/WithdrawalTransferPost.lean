@@ -1,5 +1,5 @@
 import Blanc.Uniswap.V4.Proof.WithdrawalBooksWords
-import Blanc.Chain.TransientKept
+import Blanc.Chain.TransientKeptCode
 
 /-!
 # What a take's transfer leaves of the manager's transient words
@@ -14,12 +14,14 @@ Those are words of the manager's own account, and transient storage is per accou
 follow from a premise about frames alone, `Lp.TransferAvoids`: the transfer's callee is not the
 manager, and no call its run lists at any depth that ran code and succeeded has the manager as
 callee. `Blanc/Chain/TransientKept.lean` proves the general fact (`call_keeps`); this module
-applies it:
+applies it. The stage also reads the second token's code (it must not be a delegation); a call
+cannot change the code of an account that holds code (`call_keeps_code`), so that too is kept.
 
 * `Lp.takeTransferReturn_kept`: the world a transfer returns keeps the manager's storage,
   transient storage, code and nonce from the transfer's checkpoint.
-* `Lp.takeTransfer_of_avoids`: a transfer witness with any post-world predicate, upgraded by what
-  `AccountKept` gives.
+* `Lp.takeTransferReturn_code`: it keeps the code of any account that holds code.
+* `Lp.takeTransfer_of_frames`: a transfer witness with any post-world predicate, upgraded by what
+  the frames give.
 * `Lp.takePairStage_posted`, `Lp.takePairStage_of_kept`: a take's stage survives another take's
   posting, and a world that keeps the manager.
 * `Lp.take0_post`, `Lp.take1_post`: the two post-world predicates of the tail.
@@ -28,8 +30,7 @@ applies it:
 * `Lp.unnotifiedTakePairTail_of_avoids`, `Lp.notifiedTakePairTail_of_avoids`: the two tails.
 
 What stays a premise about the token or the recipient: that the transfer succeeds, its output
-word, the gas it returns, and that the code at the second transfer's target is not a delegation
-after the first transfer (another account's code, which the manager's words do not determine).
+word, and the gas it returns. Nothing is asked of the world it returns.
 -/
 
 namespace Blanc.V4
@@ -50,15 +51,16 @@ def Lp.TransferAvoids (a : Address) (nested : Frame) : Prop :=
     ∀ (running : Frame.Running) (raw : Frame.Exit) (t : Frame.Run running (.exit (.ok raw))),
       enter nested = .run running → NoCodeRunsAs a (did t)
 
-/-- **The transfer a take makes never runs code as `a`**, at the call the take's walk reaches on
-the posted world: the binders are those of `TakePairTransferWithPostedWorld`. -/
-def Lp.TakeAvoids (a : Address) (take : Frame) (currency : U256) (postedWorld : World) : Prop :=
+/-- **A fact `F` of the transfer a take makes**, at the call the take's walk reaches on the
+posted world: the binders are those of `TakePairTransferWithPostedWorld`. -/
+def Lp.TakeNested (take : Frame) (currency : U256) (postedWorld : World) (F : Frame → Prop) :
+    Prop :=
   ∀ running site nested, enter take = .run running →
     Nonempty (Frame.Run.Prefix running site) →
     site.pc = (if currency = 0 then 0x3222 else 0x3341) →
     step site = .ok (.spawn nested ⟨.call 0 (if currency = 0 then 0 else 32), false⟩
       (if currency = 0 then 0x3223 else 0x3342)) →
-    nested.checkpoint.world = postedWorld → Lp.TransferAvoids a nested
+    nested.checkpoint.world = postedWorld → F nested
 
 /-! ### The world a transfer returns -/
 
@@ -72,26 +74,43 @@ theorem Lp.takeTransferReturn_kept {a : Address} {nested : Frame} {P : World →
   · exact callDone_keeps prot avoids.1 done
   · exact call_keeps prot avoids.1 entered t (avoids.2 running raw t entered) settled
 
+/-- **The world a take's transfer returns keeps the code of an account that holds code**, when
+the transfer is not a creation at that account. No premise on who runs. -/
+theorem Lp.takeTransferReturn_code {b : Address} {nested : Frame} {P : World → Prop}
+    (result : PoolManager.GasUnlock.TakeTransferReturn nested P)
+    (code : (nested.checkpoint.world.state.get b).code.size ≠ 0)
+    (callee : nested.message.kind = .call ∨ nested.message.context.recipient ≠ b) :
+    (result.world.state.get b).code = (nested.checkpoint.world.state.get b).code := by
+  rcases result.settled with done | ⟨running, raw, entered, ⟨t⟩, settled⟩
+  · exact callDone_keeps_code code callee done
+  · exact call_keeps_code code callee entered t settled
+
 /-- **A take's transfer witness, upgraded by what the frames give**: a witness whose post-world
-predicate is `P` is one whose predicate is `Q`, when the transfer never runs code as `a` and `Q`
-follows from `P` at any world that keeps `a` from the posted world. -/
-theorem Lp.takeTransfer_of_avoids {a : Address} {take : Frame} {currency : U256}
-    {postedWorld : World} {gFloor dFloor : Nat} {P Q : World → Prop}
+predicate is `P` is one whose predicate is `Q`, when the transfer has the fact `F` and `Q` follows,
+at the world any such transfer returns from the posted world. -/
+theorem Lp.takeTransfer_of_frames {take : Frame} {currency : U256}
+    {postedWorld : World} {gFloor dFloor : Nat} {P Q : World → Prop} {F : Frame → Prop}
     (transfer : TakePairTransferWithPostedWorld take currency postedWorld gFloor dFloor P)
-    (prot : postedWorld.state.Protected a)
-    (avoids : Lp.TakeAvoids a take currency postedWorld)
-    (post : ∀ world, P world → AccountKept a postedWorld world → Q world) :
+    (frames : Lp.TakeNested take currency postedWorld F)
+    (post : ∀ nested (result : PoolManager.GasUnlock.TakeTransferReturn nested P),
+      nested.checkpoint.world = postedWorld → F nested → Q result.world) :
     TakePairTransferWithPostedWorld take currency postedWorld gFloor dFloor Q := by
   intro running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic
   obtain ⟨result, spendCap, accepted⟩ :=
     transfer running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic
-  have kept : AccountKept a postedWorld result.world := by
-    have h := Lp.takeTransferReturn_kept result (by rw [checkpoint]; exact prot)
-      (avoids running site nested entered path atCall spawned checkpoint)
-    rw [checkpoint] at h
-    exact h
   exact ⟨⟨result.output, result.gas, result.meter, result.world, result.sub, result.trail,
-    result.settled, post _ result.post kept⟩, spendCap, accepted⟩
+    result.settled, post nested result checkpoint
+      (frames running site nested entered path atCall spawned checkpoint)⟩, spendCap, accepted⟩
+
+/-- **The world a take's transfer returns keeps `a` from the posted world**, when the transfer
+never runs code as `a` and `a` is protected there. -/
+theorem Lp.takeTransferReturn_keptPosted {a : Address} {nested : Frame} {P : World → Prop}
+    {postedWorld : World} (result : PoolManager.GasUnlock.TakeTransferReturn nested P)
+    (checkpoint : nested.checkpoint.world = postedWorld)
+    (prot : postedWorld.state.Protected a) (avoids : Lp.TransferAvoids a nested) :
+    AccountKept a postedWorld result.world := by
+  subst checkpoint
+  exact Lp.takeTransferReturn_kept result prot avoids
 
 /-! ### Words of a kept account -/
 
@@ -172,14 +191,14 @@ theorem Lp.takePairStage_posted {ctx : CallContext} {W : World} {key currency se
 
 /-- **A token's take stage holds at a world that keeps the manager.** The stage's facts about the
 manager's own words and code carry over; the token is not the native currency, so the manager's
-balance is not asked; that the token's code is not a delegation at the new world stays a
+balance is not asked; that the token's code is the same at the new world is the second
 premise. -/
 theorem Lp.takePairStage_of_kept {ctx : CallContext} {W W' : World} {currency selected : U256}
     (stage : TakePairStage ctx W currency selected)
     (kept : AccountKept managerWord.toAddress W W')
     (token : currency.and addrMask ≠ 0)
-    (ordinary : takePairCredit ctx W' currency ≠ 0 →
-      getDelegatedCodeAddress (W'.state.get (currency.and addrMask).toAddress).code = none) :
+    (code : (W'.state.get (currency.and addrMask).toAddress).code =
+      (W.state.get (currency.and addrMask).toAddress).code) :
     TakePairStage ctx W' currency selected := by
   have credit : takePairCredit ctx W' currency = takePairCredit ctx W currency := by
     unfold takePairCredit
@@ -194,32 +213,37 @@ theorem Lp.takePairStage_of_kept {ctx : CallContext} {W W' : World} {currency se
   · rw [credit, kept.transient]
     exact stage.unlocked
   · intro nonzero
+    rw [credit] at nonzero
+    have ordinary := stage.ordinary nonzero
     split
     · rename_i native
       exact absurd native token
-    · exact ordinary nonzero
+    · rename_i token'
+      rw [ite_eq_right token'] at ordinary
+      exact (congrArg getDelegatedCodeAddress code).trans ordinary
   · intro _ native
     exact absurd native token
 
 /-! ### The tail's two post-world predicates -/
 
 /-- **The first take's transfer leaves the second take's stage, the count and the other credit.**
-From a witness of the transfer that says only that the second token's code is not a delegation
-after it, and the premise that the transfer never runs code as the manager. -/
+From any witness of the transfer, with the second token holding code, and the premise that the
+transfer is a call that never runs code as the manager. -/
 theorem Lp.take0_post {ctx C : CallContext} {X : World} {currency1 selected key0 currency : U256}
-    {take : Frame} {g d : Nat}
+    {take : Frame} {g d : Nat} {P : World → Prop}
     (hrec : C.recipient = managerWord.toAddress)
     (stage1 : TakePairStage ctx X currency1 selected)
     (keys : currencyDeltaKey ctx currency1 ≠ key0)
     (keyCount1 : currencyDeltaKey ctx currency1 ≠ PoolManager.countSlotU256)
     (flag0 : PoolManager.GasUnlock.unlockKey ≠ key0)
     (token1 : currency1.and addrMask ≠ 0)
+    (contract1 : (X.state.get (currency1.and addrMask).toAddress).code.size ≠ 0)
     (transfer : TakePairTransferWithPostedWorld take currency
-      (PoolManager.GasUnlock.takePostedWorld X managerWord.toAddress key0) g d
-      (fun world => takePairCredit ctx world currency1 ≠ 0 →
-        getDelegatedCodeAddress (world.state.get (currency1.and addrMask).toAddress).code = none))
-    (avoids : Lp.TakeAvoids managerWord.toAddress take currency
-      (PoolManager.GasUnlock.takePostedWorld X managerWord.toAddress key0)) :
+      (PoolManager.GasUnlock.takePostedWorld X managerWord.toAddress key0) g d P)
+    (frames : Lp.TakeNested take currency
+      (PoolManager.GasUnlock.takePostedWorld X managerWord.toAddress key0)
+      (fun nested => Lp.TransferAvoids managerWord.toAddress nested ∧
+        nested.message.kind = .call)) :
     TakePairTransferWithPostedWorld take currency
       (PoolManager.GasUnlock.takePostedWorld X managerWord.toAddress key0) g d
       (fun world => TakePairStage ctx world currency1 selected ∧
@@ -230,9 +254,14 @@ theorem Lp.take0_post {ctx C : CallContext} {X : World} {currency1 selected key0
           tget (PoolManager.GasUnlock.takePostedWorld X managerWord.toAddress key0) C
             (currencyDeltaKey ctx currency1)) := by
   have posted := Lp.takePairStage_posted stage1 keys keyCount1 flag0
-  exact Lp.takeTransfer_of_avoids transfer (Lp.manager_protected posted.installed) avoids
-    fun world ordinary kept => ⟨Lp.takePairStage_of_kept posted kept token1 ordinary,
-      tget_of_kept kept hrec _, tget_of_kept kept hrec _⟩
+  refine Lp.takeTransfer_of_frames transfer frames fun nested result checkpoint fact => ?_
+  have kept := Lp.takeTransferReturn_keptPosted result checkpoint
+    (Lp.manager_protected posted.installed) fact.1
+  have code := Lp.takeTransferReturn_code result (b := (currency1.and addrMask).toAddress)
+    (by rw [checkpoint, takePostedWorld_state]; exact contract1) (.inl fact.2)
+  rw [checkpoint] at code
+  exact ⟨Lp.takePairStage_of_kept posted kept token1 code,
+    tget_of_kept kept hrec _, tget_of_kept kept hrec _⟩
 
 /-- **The second take's transfer leaves the count.** From any witness of the transfer, and the
 premise that it never runs code as the manager. -/
@@ -241,11 +270,12 @@ theorem Lp.take1_post {C : CallContext} {posted : World} {currency : U256} {take
     (hrec : C.recipient = managerWord.toAddress)
     (prot : posted.state.Protected managerWord.toAddress)
     (transfer : TakePairTransferWithPostedWorld take currency posted g d P)
-    (avoids : Lp.TakeAvoids managerWord.toAddress take currency posted) :
+    (frames : Lp.TakeNested take currency posted (Lp.TransferAvoids managerWord.toAddress)) :
     TakePairTransferWithPostedWorld take currency posted g d
       (fun world => tget world C PoolManager.countSlotU256 =
         tget posted C PoolManager.countSlotU256) :=
-  Lp.takeTransfer_of_avoids transfer prot avoids fun _ _ kept => tget_of_kept kept hrec _
+  Lp.takeTransfer_of_frames transfer frames fun _ result checkpoint avoids =>
+    tget_of_kept (Lp.takeTransferReturn_keptPosted result checkpoint prot avoids) hrec _
 
 /-! ### The two tails -/
 
@@ -253,13 +283,12 @@ theorem Lp.take1_post {C : CallContext} {posted : World} {currency : U256} {take
 the takes start from, with `q0` and `q1` the takes' memory pointers:
 
 * the first take's transfer (run when the first credit is not zero) succeeds with an accepted
-  output word, returns its gas, leaves the second token's code not a delegation, and never runs
-  code as the manager;
+  output word, returns its gas, and is a call that never runs code as the manager;
 * the second take's transfer (run when the second credit is not zero) starts where the manager is
   protected, succeeds with an accepted output word, returns its gas, and never runs code as the
   manager.
 
-Neither is asked anything about the manager's transient words. -/
+Neither is asked anything about the world it returns. -/
 def Lp.TakeTransfersAvoid (site : Frame.Running) (C : CallContext) (X : World) (low : U256)
     (q0 q1 g0 g1 d0 d1 : Nat) : Prop :=
   let currency0 := cw site.context 0x224
@@ -273,11 +302,10 @@ def Lp.TakeTransfersAvoid (site : Frame.Running) (C : CallContext) (X : World) (
     cut.pc = 0x3f51 → step cut = .ok (.spawn take ⟨.call q0 0, false⟩ 0x3f52) →
     take.checkpoint.stack[1]? = some 0x413e → take.checkpoint.world = X →
     takePairCredit site.context X currency0 ≠ 0 →
-    TakePairTransferWithPostedWorld take (currency0.and addrMask) posted0 g0 d0
-      (fun world => takePairCredit site.context world currency1 ≠ 0 →
-        getDelegatedCodeAddress
-          (world.state.get (currency1.and addrMask).toAddress).code = none) ∧
-    Lp.TakeAvoids managerWord.toAddress take (currency0.and addrMask) posted0) ∧
+    TakePairTransferWithPostedWorld take (currency0.and addrMask) posted0 g0 d0 (fun _ => True) ∧
+    Lp.TakeNested take (currency0.and addrMask) posted0
+      (fun nested => Lp.TransferAvoids managerWord.toAddress nested ∧
+        nested.message.kind = .call)) ∧
   (∀ cut take, Nonempty (Frame.Run.Prefix site cut) →
     cut.pc = 0x3f51 → step cut = .ok (.spawn take ⟨.call q1 0, false⟩ 0x3f52) →
     take.checkpoint.stack[1]? = some 0x2b5 → tget take.checkpoint.world C key1 = low →
@@ -286,13 +314,13 @@ def Lp.TakeTransfersAvoid (site : Frame.Running) (C : CallContext) (X : World) (
     take.checkpoint.world.state.Protected managerWord.toAddress ∧
     TakePairTransferWithPostedWorld take (currency1.and addrMask)
       (posted1 take.checkpoint.world) g1 d1 (fun _ => True) ∧
-    Lp.TakeAvoids managerWord.toAddress take (currency1.and addrMask)
-      (posted1 take.checkpoint.world))
+    Lp.TakeNested take (currency1.and addrMask) (posted1 take.checkpoint.world)
+      (Lp.TransferAvoids managerWord.toAddress))
 
 /-- **The two takes' transfers leave what the walk asks of the manager's transient words.** With
 the second take's stage at the world the takes start from, the two credits' slots apart from each
-other, from the count's and from the lock flag's, and the second currency a token: the transfers
-of `Lp.TakeTransfersAvoid` return worlds that keep the count, the other credit and the second
+other, from the count's and from the lock flag's, and the second currency a token that holds
+code: the transfers of `Lp.TakeTransfersAvoid` return worlds that keep the count, the other credit and the second
 take's stage. These are the two take conditions of the tails, word for word. -/
 theorem Lp.TakeTransfersAvoid.posts {site : Frame.Running} {C : CallContext} {X : World}
     {low selected : U256} {q0 q1 g0 g1 d0 d1 : Nat}
@@ -305,7 +333,8 @@ theorem Lp.TakeTransfersAvoid.posts {site : Frame.Running} {C : CallContext} {X 
       PoolManager.countSlotU256)
     (flag0 : PoolManager.GasUnlock.unlockKey ≠
       currencyDeltaKey site.context (cw site.context 0x224))
-    (token1 : (cw site.context 0x244).and addrMask ≠ 0) :
+    (token1 : (cw site.context 0x244).and addrMask ≠ 0)
+    (contract1 : (X.state.get ((cw site.context 0x244).and addrMask).toAddress).code.size ≠ 0) :
     let currency0 := cw site.context 0x224
     let currency1 := cw site.context 0x244
     let key0 := currencyDeltaKey site.context currency0
@@ -334,8 +363,8 @@ theorem Lp.TakeTransfersAvoid.posts {site : Frame.Running} {C : CallContext} {X 
   obtain ⟨take0, take1⟩ := h
   constructor
   · intro cut take path atCall spawned stack world credit
-    obtain ⟨transfer, avoids⟩ := take0 cut take path atCall spawned stack world credit
-    exact Lp.take0_post hrec stage1 keys keyCount1 flag0 token1 transfer avoids
+    obtain ⟨transfer, frames⟩ := take0 cut take path atCall spawned stack world credit
+    exact Lp.take0_post hrec stage1 keys keyCount1 flag0 token1 contract1 transfer frames
   · intro cut take path atCall spawned stack lowWord countWord credit
     obtain ⟨prot, transfer, avoids⟩ :=
       take1 cut take path atCall spawned stack lowWord countWord credit
@@ -343,9 +372,9 @@ theorem Lp.TakeTransfersAvoid.posts {site : Frame.Running} {C : CallContext} {X 
 
 /-- **The withdrawal's TAKE_PAIR tail, from the transfers' own behaviour and the frames.** With
 both takes' stages at the world the removal returns in, the two credits' slots apart from each
-other, from the count's and from the lock flag's, and the second currency a token: the tail holds
-when each take's transfer succeeds with an accepted output word, returns its gas, and never runs
-code as the manager (`Lp.TakeTransfersAvoid`). The manager's count, the other credit and the
+other, from the count's and from the lock flag's, and the second currency a token that holds
+code: the tail holds when each take's transfer succeeds with an accepted output word, returns its
+gas, and never runs code as the manager (`Lp.TakeTransfersAvoid`). The manager's count, the other credit and the
 second take's stage are read off the manager's own transient words, which the transfers leave. -/
 theorem Lp.unnotifiedTakePairTail_of_avoids {site : Frame.Running} {child : Frame} {after : World}
     {low : U256} {g0 g1 d0 d1 : Nat}
@@ -361,10 +390,12 @@ theorem Lp.unnotifiedTakePairTail_of_avoids {site : Frame.Running} {child : Fram
     (flag0 : PoolManager.GasUnlock.unlockKey ≠
       currencyDeltaKey site.context (cw site.context 0x224))
     (token1 : (cw site.context 0x244).and addrMask ≠ 0)
+    (contract1 :
+      (after.state.get ((cw site.context 0x244).and addrMask).toAddress).code.size ≠ 0)
     (transfers : Lp.TakeTransfersAvoid site child.message.context after low 0x2a0 0x2c0
       g0 g1 d0 d1) :
     Lp.UnnotifiedTakePairTail site child after low g0 g1 d0 d1 := by
-  obtain ⟨post0, post1⟩ := transfers.posts childRec stage1 keys keyCount1 flag0 token1
+  obtain ⟨post0, post1⟩ := transfers.posts childRec stage1 keys keyCount1 flag0 token1 contract1
   exact ⟨stage0, fun _ => stage1, post0, post1⟩
 
 /-- **The notified tail, from the subscriber's call, the transfers' own behaviour and the
@@ -404,6 +435,7 @@ theorem Lp.notifiedTakePairTail_of_avoids {site : Frame.Running} {child : Frame}
           (takePairRecipient site.context returned (cw site.context 0x264)) ∧
         TakePairStage site.context returned (cw site.context 0x244)
           (takePairRecipient site.context returned (cw site.context 0x264)) ∧
+        (returned.state.get ((cw site.context 0x244).and addrMask).toAddress).code.size ≠ 0 ∧
         Lp.TakeTransfersAvoid site child.message.context returned low 0x340 0x360
           g0 g1 d0 d1) :
     Lp.NotifiedTakePairTail site child after low g0 g1 gs d0 d1 ds := by
@@ -411,9 +443,9 @@ theorem Lp.notifiedTakePairTail_of_avoids {site : Frame.Running} {child : Frame}
   intro C currency0 currency1 key0 key1 highCredit lowCredit count cut subscriber path atCall
     spawned gasFloor depthFloor notStatic
   obtain ⟨running, raw, reply, refund, stateGas, returned, substate, touches, entered, run,
-    settled, gasBack, high, lowKept, countKept, stage0, stage1, transfers⟩ :=
+    settled, gasBack, high, lowKept, countKept, stage0, stage1, contract1, transfers⟩ :=
     notified cut subscriber path atCall spawned gasFloor depthFloor notStatic
-  obtain ⟨post0, post1⟩ := transfers.posts childRec stage1 keys keyCount1 flag0 token1
+  obtain ⟨post0, post1⟩ := transfers.posts childRec stage1 keys keyCount1 flag0 token1 contract1
   exact ⟨running, raw, reply, refund, stateGas, returned, substate, touches, entered, run,
     settled, gasBack, high, lowKept, countKept, stage0, fun _ => stage1, post0, post1⟩
 

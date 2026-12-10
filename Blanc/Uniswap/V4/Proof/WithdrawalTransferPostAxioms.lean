@@ -18,7 +18,13 @@ anywhere under a proof shows here as `sorryAx`.
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.takeTransferReturn_kept
   [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Lp.takeTransfer_of_avoids
+#expect_axioms Blanc.Chain.call_keeps_code
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.callDone_keeps_code
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.takeTransferReturn_code
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.takeTransfer_of_frames
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.takePairStage_posted
   [propext, Classical.choice, Quot.sound]
