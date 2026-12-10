@@ -13,6 +13,12 @@ directly on Jaune's `Frame.Run` and `Blanc.Chain.CallView` (no points list, no `
 `StackLocks`), using fixed-seed `S := managerHashed hist ++ (listedPre 0 holders positions).toList`,
 `Frame.Run.Node.strongRec`, segment-by-segment spine walking on manager frames, and the existing
 total-ether headroom lemmas (`Blanc.Chain.Ether*`).
+
+The induction carries `EtherState` to the start of every call that ran code, inside calls that
+succeeded, whether or not it succeeded itself, with the
+amount the after-hook calls enclosing it leave unposted (`EtherAlong`). The headline reads it where
+the manager is locked; `v4_ether_along_calls` gives it for any listed preimages, so that it can be
+read inside a session as well.
 -/
 
 namespace Blanc.V4.Headline
@@ -27,48 +33,6 @@ open Classical
 private theorem etherBalance_eq_bal (w : World) : etherBalance w = bal w.state manager := rfl
 
 private theorem systemAddress_ne_manager : systemAddress ≠ manager := by decide +kernel
-
-private def AtCallsEth (P : World → Prop) (items : List Item) : Prop :=
-  ∀ c inside after, Item.call c inside after ∈ everywhere items →
-    c.ranCode = true → succeeded c.result = true → P c.start
-
-private theorem atCallsEth_nil {P : World → Prop} : AtCallsEth P [] := by
-  intro c i a h
-  rw [everywhere] at h
-  cases h
-
-private theorem atCallsEth_step {P : World → Prop} {b : Frame.Running} {rest : List Item}
-    (h : AtCallsEth P rest) : AtCallsEth P (.step b :: rest) := by
-  intro c i a hm
-  rw [everywhere] at hm
-  rcases List.mem_cons.mp hm with h' | h'
-  · cases h'
-  · exact h c i a h'
-
-private theorem atCallsEth_call {P : World → Prop} {c : Call} {inside : List Item} {after : World}
-    {rest : List Item} (hc : c.ranCode = true → succeeded c.result = true → P c.start)
-    (hi : AtCallsEth P inside) (hr : AtCallsEth P rest) : AtCallsEth P (.call c inside after :: rest) := by
-  intro c' i a hm
-  rw [everywhere] at hm
-  rcases List.mem_cons.mp hm with h' | h'
-  · cases h'; exact hc
-  · rcases List.mem_append.mp h' with h' | h'
-    · exact hi c' i a h'
-    · exact hr c' i a h'
-
-private theorem everywhere_append_eth : ∀ (xs ys : List Item),
-    everywhere (xs ++ ys) = everywhere xs ++ everywhere ys
-  | [], _ => by simp only [List.nil_append, everywhere]
-  | .step b :: xs, ys => by
-    simp only [List.cons_append, everywhere, everywhere_append_eth xs ys]
-  | .call c inside after :: xs, ys => by
-    simp only [List.cons_append, everywhere, List.append_assoc, everywhere_append_eth xs ys]
-
-private theorem atCallsEth_append {P : World → Prop} {xs ys : List Item}
-    (hx : AtCallsEth P xs) (hy : AtCallsEth P ys) : AtCallsEth P (xs ++ ys) := by
-  intro c i a h
-  rw [everywhere_append_eth, List.mem_append] at h
-  exact h.elim (hx c i a) (hy c i a)
 
 /-- An instant call (`callDone`) from any account can lower `a`'s balance by at most
 `messageEther f.message` (when `a` is the calling account). -/
@@ -113,7 +77,7 @@ private theorem callDone_balance_bound {r : Frame.Running} {f : Frame} {p : Pend
 
 /-- Crossing a quiet segment `SegEndN n m` for ether: preserves `FLe B`, keeps `etherBalance`
 except for an initial `callDone` node (which may spend at most `openedAllow 0 ...`), and lifts
-`AtCallsEth`. -/
+`AlongCalls`. -/
 private theorem ether_of_segEndN {B : Nat} (hB : B < 2 ^ 256) :
     ∀ (len : Nat) {n m : Frame.Run.Node},
       (Frame.Run.spine n.run).length = len →
@@ -123,14 +87,15 @@ private theorem ether_of_segEndN {B : Nat} (hB : B < 2 ^ 256) :
       FLe B m.start.state ∧
         etherBalance (nodeWorldN n) ≤ etherBalance (nodeWorldN m) +
           (if IsDoneCall n = true then openedAllow 0 n.start.context (nodeSpawn n) else 0) ∧
-        (∀ P, AtCallsEth P (did m.run) → AtCallsEth P (did n.run)) := by
+        (∀ (P : Int → Call → Prop) (pend : Call → Int) (U : Int),
+          AlongCalls P pend U (did m.run) → AlongCalls P pend U (did n.run)) := by
   intro len
   induction len using Nat.strong_induction_on with
   | h len ih =>
     intro n m hlen hse hfin hnoGas hfle
     by_cases hnm : n = m
     · subst hnm
-      exact ⟨hfle, Nat.le_add_right _ _, fun _ h => h⟩
+      exact ⟨hfle, Nat.le_add_right _ _, fun _ _ _ h => h⟩
     · have hn_mid := hse.2.2.2 n (Blanc.Lift.spine_self_mem n) hse.1 hnm
       rcases n with ⟨r, out, run⟩
       cases run with
@@ -161,7 +126,7 @@ private theorem ether_of_segEndN {B : Nat} (hB : B < 2 ^ 256) :
           next_node_balance (n := n₀) rfl manager
         by_cases h1m : n₁ = m
         · subst h1m
-          refine ⟨hfle₁, ?_, fun P hP => by rw [did]; exact atCallsEth_step hP⟩
+          refine ⟨hfle₁, ?_, fun P pend U hP => by rw [did]; exact alongCalls_step hP⟩
           show etherBalance (nodeWorldN n₀) ≤ etherBalance (nodeWorldN n₁) + _
           rw [hbalEq]
           exact Nat.le_add_right _ _
@@ -182,7 +147,7 @@ private theorem ether_of_segEndN {B : Nat} (hB : B < 2 ^ 256) :
           obtain ⟨hfleM, hbalM, hlift⟩ := ih _ hlen₁ rfl hse₁ hfin hnoGas hfle₁
           rw [hnotDone₁] at hbalM
           simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at hbalM
-          refine ⟨hfleM, ?_, fun P hP => by rw [did]; exact atCallsEth_step (hlift P hP)⟩
+          refine ⟨hfleM, ?_, fun P pend U hP => by rw [did]; exact alongCalls_step (hlift P pend U hP)⟩
           show etherBalance (nodeWorldN n₀) ≤ etherBalance (nodeWorldN m) + _
           rw [← hbalEq]
           exact hbalM.trans (Nat.le_add_right _ _)
@@ -205,9 +170,10 @@ private theorem ether_of_segEndN {B : Nat} (hB : B < 2 ^ 256) :
           rw [hop]
           split <;> omega
         have hdone₀ : IsDoneCall n₀ = true := rfl
-        have liftCall : ∀ P, AtCallsEth P (did rest) → AtCallsEth P (did n₀.run) := fun P hP => by
+        have liftCall : ∀ (P : Int → Call → Prop) (pend : Call → Int) (U : Int),
+            AlongCalls P pend U (did rest) → AlongCalls P pend U (did n₀.run) := fun P pend U hP => by
           rw [did]
-          exact atCallsEth_step (atCallsEth_call (fun h => by cases h) atCallsEth_nil hP)
+          exact alongCalls_step (alongCalls_call rfl (fun h => by cases h) alongCalls_nil hP)
         by_cases h1m : n₁ = m
         · subst h1m
           refine ⟨hfle₁, ?_, liftCall⟩
@@ -229,7 +195,7 @@ private theorem ether_of_segEndN {B : Nat} (hB : B < 2 ^ 256) :
           obtain ⟨hfleM, hbalM, hlift⟩ := ih _ hlen₁ rfl hse₁ hfin hnoGas hfle₁
           rw [hnotDone₁] at hbalM
           simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at hbalM
-          refine ⟨hfleM, ?_, fun P hP => liftCall P (hlift P hP)⟩
+          refine ⟨hfleM, ?_, fun P pend U hP => liftCall P pend U (hlift P pend U hP)⟩
           show etherBalance (nodeWorldN n₀) ≤ etherBalance (nodeWorldN m) +
             (if IsDoneCall n₀ = true then openedAllow 0 r.context (nodeSpawn n₀) else 0)
           rw [ite_eq_left hdone₀]
@@ -254,6 +220,13 @@ theorem EtherState.of_words {S : List Bytes} {U : Int} {w w' : World} {M M' : Na
     exact_mod_cast hbal
   linarith
 
+/-- **The ether invariant at every call that ran code, inside a session too.**
+Reading what code did with the amount `U` that the after-hook calls enclosing it leave unposted in
+ether (`AlongCalls` with `callPending 0`): each such call starts in a world that satisfies
+`EtherState`, for the amount at that call and some reserved margin. -/
+abbrev EtherAlong (S : List Bytes) : Int → List Item → Prop :=
+  AlongCalls (fun U made => ∃ M, EtherState S U made.start M) (callPending 0)
+
 private abbrev entrySlack (ctx : CallContext) : Nat :=
   if ctx.recipient = manager then ctx.value.toNat else 0
 
@@ -270,7 +243,7 @@ private theorem nonManager_spine_ether {hist : History} {block : Block.Run hist.
         (∀ bytes st, ch.exit = .ok (.finished bytes st) →
           EtherState (managerHashed hist ++ listed) U st.world 0 ∧
             KeepsPoolPrices (managerHashed hist ++ listed) ch.start.state.world st.world) ∧
-          AtCallsEth (fun w => ∃ U' M', EtherState (managerHashed hist ++ listed) U' w M') (did ch.run)) :
+          EtherAlong (managerHashed hist ++ listed) U (did ch.run)) :
     let S := managerHashed hist ++ listed
     ∀ (len : Nat) (n : Frame.Run.Node),
       (Frame.Run.spine n.run).length = len →
@@ -280,7 +253,7 @@ private theorem nonManager_spine_ether {hist : History} {block : Block.Run hist.
         EtherState S U (nodeWorldN n) 0 →
         (∀ bytes st, n.exit = .ok (.finished bytes st) →
           EtherState S U st.world 0 ∧ KeepsPoolPrices S (nodeWorldN n) st.world) ∧
-          AtCallsEth (fun w => ∃ U' M', EtherState S U' w M') (did n.run) := by
+          EtherAlong S U (did n.run) := by
   intro S len
   induction len using Nat.strong_induction_on with
   | h len ih =>
@@ -296,7 +269,7 @@ private theorem nonManager_spine_ether {hist : History} {block : Block.Run hist.
     cases run with
     | halt hs =>
       let n₀ : Frame.Run.Node := ⟨r, out, .halt hs⟩
-      refine ⟨?_, by rw [did]; exact atCallsEth_step atCallsEth_nil⟩
+      refine ⟨?_, by rw [did]; exact alongCalls_step alongCalls_nil⟩
       intro bytes st hex
       cases hex
       have hfin_node : IsFinishNode n₀ = true := rfl
@@ -327,7 +300,7 @@ private theorem nonManager_spine_ether {hist : History} {block : Block.Run hist.
       have heth₁ : EtherState S U (nodeWorldN n₁) 0 :=
         heth.of_words (.of_kept hkept) (by show etherBalance (nodeWorldN n₀) + 0 ≤ etherBalance (nodeWorldN n₁) + 0; omega)
       obtain ⟨g1, g2⟩ := ih _ hlen₁ n₁ rfl n₁Mem nFin hfle₁ U heth₁
-      refine ⟨fun bytes st hex => ?_, by rw [did]; exact atCallsEth_step g2⟩
+      refine ⟨fun bytes st hex => ?_, by rw [did]; exact alongCalls_step g2⟩
       obtain ⟨g1e, g1p⟩ := g1 bytes st hex
       exact ⟨g1e, keepsPoolPrices_trans (keepsPoolPrices_of_sload hkept.sload_eq) g1p⟩
     | @callDone _ child pending pc result state _ hs hen hres rest =>
@@ -351,7 +324,7 @@ private theorem nonManager_spine_ether {hist : History} {block : Block.Run hist.
       obtain ⟨g1, g2⟩ := ih _ hlen₁ n₁ rfl n₁Mem nFin hfle₁ U heth₁
       refine ⟨fun bytes st hex => ?_, by
         rw [did]
-        exact atCallsEth_step (atCallsEth_call (fun h => by cases h) atCallsEth_nil g2)⟩
+        exact alongCalls_step (alongCalls_call rfl (fun h => by cases h) alongCalls_nil g2)⟩
       obtain ⟨g1e, g1p⟩ := g1 bytes st hex
       exact ⟨g1e, keepsPoolPrices_trans (keepsPoolPrices_of_sload hkept.sload_eq) g1p⟩
     | @callRan _ child pending pc cr raw state _ hs hen childRun hres rest =>
@@ -380,8 +353,7 @@ private theorem nonManager_spine_ether {hist : History} {block : Block.Run hist.
           omega)
       have hafter : EtherState S U state.world 0 ∧
           KeepsPoolPrices S r.state.world state.world ∧
-          AtCallsEth (fun w => ∃ U' M', EtherState S U' w M')
-            (if succeeded (raw >>= settle child) then did childRun else []) := by
+          EtherAlong S U (if succeeded (raw >>= settle child) then did childRun else []) := by
         by_cases hsucc : succeeded (raw >>= settle child) = true
         · rw [ite_eq_left hsucc]
           have hcom : Frame.settlementCommits child raw = true := by
@@ -418,12 +390,17 @@ private theorem nonManager_spine_ether {hist : History} {block : Block.Run hist.
             congrArg U256.toNat (hall manager).2
           exact ⟨heth.of_words hwords (by
             show etherBalance r.state.world + 0 ≤ etherBalance state.world + 0; omega),
-            keepsPoolPrices_of_sload hwords.1, atCallsEth_nil⟩
+            keepsPoolPrices_of_sload hwords.1, alongCalls_nil⟩
       obtain ⟨heth₁, hpr, hatC⟩ := hafter
       obtain ⟨g1, g2⟩ := ih _ hlen₁ n₁ rfl n₁Mem nFin hfle₁ U heth₁
+      have hpend : U + callPending 0
+          ⟨some r.context, child.message, true, cr.state.world, raw >>= settle child⟩ = U := by
+        rw [callPending_of_not_manager (fun ctx h => by cases h; exact beq_false_of_ne nOther),
+          Int.add_zero]
       refine ⟨fun bytes st hex => ?_, by
         rw [did]
-        exact atCallsEth_step (atCallsEth_call (fun _ _ => ⟨U, entrySlack cr.context, hstart⟩) hatC g2)⟩
+        exact alongCalls_step (alongCalls_call hpend
+          (fun _ => ⟨entrySlack cr.context, hstart⟩) hatC g2)⟩
       obtain ⟨g1e, g1p⟩ := g1 bytes st hex
       exact ⟨g1e, keepsPoolPrices_trans hpr g1p⟩
 
@@ -442,7 +419,7 @@ private theorem manager_spine_ether {hist : History} {block : Block.Run hist.cfg
         (∀ bytes st, ch.exit = .ok (.finished bytes st) →
           EtherState (managerHashed hist ++ listed) U st.world 0 ∧
             KeepsPoolPrices (managerHashed hist ++ listed) ch.start.state.world st.world) ∧
-          AtCallsEth (fun w => ∃ U' M', EtherState (managerHashed hist ++ listed) U' w M') (did ch.run))
+          EtherAlong (managerHashed hist ++ listed) U (did ch.run))
     (U₀ : Int) (hLockF : Locked F.start.state.world → U₀ = 0) :
     let S := managerHashed hist ++ listed
     ∀ (len : Nat) (n : Frame.Run.Node) (prev : Option Frame.Run.Node),
@@ -458,7 +435,7 @@ private theorem manager_spine_ether {hist : History} {block : Block.Run hist.cfg
         ∃ G, KeepsPoolPrices S F.start.state.world (nodeWorldN x) ∧ RelOn S (nodeWorldN x) G) →
       (∀ bytes st, F.exit = .ok (.finished bytes st) →
         EtherState S U₀ st.world 0 ∧ KeepsPoolPrices S F.start.state.world st.world) ∧
-        AtCallsEth (fun w => ∃ U' M', EtherState S U' w M') (did n.run) := by
+        EtherAlong S U₀ (did n.run) := by
   intro S
   have apartS : PreApart S := separated.preApart fun pre mem => by
     simp only [S, List.mem_append, Finset.mem_toList, List.mem_toFinset] at mem ⊢
@@ -536,7 +513,7 @@ private theorem manager_spine_ether {hist : History} {block : Block.Run hist.cfg
           · exact ⟨Gm, hPriceM, hrelM⟩
         obtain ⟨g1, g2⟩ := ihSeg _ (hlen ▸ smaller) m (some m) rfl startU hfleM hethU
           (fun hLm => (hLockM hLm).1) hPriceM nextCarried
-        exact ⟨g1, hAtLift _ g2⟩
+        exact ⟨g1, hAtLift _ _ _ g2⟩
       · have mCode := facts.spineHasCode_core mMem
         have mCtx : m.start.context = F.start.context := spine_context F.run m mMem
         have mNoGas : m.start.context.block.rules.stateGas = none := by
@@ -579,10 +556,13 @@ private theorem manager_spine_ether {hist : History} {block : Block.Run hist.cfg
               bal cr.state.world.state manager + messageEther child.message
             unfold entrySlack
             omega
+          have hpendM : U₀ + callPending 0
+              ⟨some rm.context, child.message, true, cr.state.world, raw >>= settle child⟩ = uB := by
+            rw [show rm.context = F.start.context from mCtx]
+            rfl
           have hafter : EtherState S uB state.world 0 ∧
               KeepsPoolPrices S rm.state.world state.world ∧
-              AtCallsEth (fun w => ∃ U' M', EtherState S U' w M')
-                (if succeeded (raw >>= settle child) then did childRun else []) := by
+              EtherAlong S uB (if succeeded (raw >>= settle child) then did childRun else []) := by
             by_cases hsucc : succeeded (raw >>= settle child) = true
             · rw [ite_eq_left hsucc]
               have hcom : Frame.settlementCommits child raw = true := by
@@ -620,7 +600,7 @@ private theorem manager_spine_ether {hist : History} {block : Block.Run hist.cfg
               exact ⟨hethM.of_words hwords (by
                 show etherBalance rm.state.world + 0 ≤
                   etherBalance state.world + openedAllow 0 F.start.context (nodeSpawn m₀); omega),
-                keepsPoolPrices_of_sload hwords.1, atCallsEth_nil⟩
+                keepsPoolPrices_of_sload hwords.1, alongCalls_nil⟩
           obtain ⟨hethRes, hprM, hatC⟩ := hafter
           have uNotDone' : IsDoneCall u₀ = false := uNotDone
           have hethU : EtherState S (U₀ + pendingOf 0 F.start.context (startSpawnN (some m₀)))
@@ -640,9 +620,10 @@ private theorem manager_spine_ether {hist : History} {block : Block.Run hist.cfg
               exact ⟨GU, hPriceU, hrelU⟩
           obtain ⟨g1, g2⟩ := ihSeg _ (hlen ▸ smaller) u₀ (some m₀) rfl startU hfleU hethU
             hLockU hPriceU nextCarried
-          exact ⟨g1, hAtLift _ (by
+          exact ⟨g1, hAtLift _ _ _ (by
             rw [did]
-            exact atCallsEth_step (atCallsEth_call (fun _ _ => ⟨uB, entrySlack cr.context, hstart⟩) hatC g2))⟩
+            exact alongCalls_step (alongCalls_call hpendM
+              (fun _ => ⟨entrySlack cr.context, hstart⟩) hatC g2))⟩
     · have hfinM : IsFinishNode m = true := by
         have h := endAt.2.1
         rw [Bool.eq_false_iff.mpr call, Bool.false_or] at h
@@ -651,13 +632,13 @@ private theorem manager_spine_ether {hist : History} {block : Block.Run hist.cfg
       have mNoGas : m.start.context.block.rules.stateGas = none := by
         rw [spine_context F.run m mMem]; exact facts.noStateGas
       have mSafe := code_spine_safe facts.entered.pc facts.executes m mMem
-      have hatM : AtCallsEth (fun w => ∃ U' M', EtherState S U' w M') (did m.run) := by
+      have hatM : EtherAlong S U₀ (did m.run) := by
         rcases m with ⟨rm, outm, runm⟩
         cases runm with
-        | halt hs => rw [did]; exact atCallsEth_step atCallsEth_nil
+        | halt hs => rw [did]; exact alongCalls_step alongCalls_nil
         | next | callDone | callRan | callDoneEnd | callRanEnd =>
           simp only [IsFinishNode, Frame.Run.Node.head, reduceCtorEq] at hfinM
-      refine ⟨fun bytes st hex => ?_, hAtLift _ hatM⟩
+      refine ⟨fun bytes st hex => ?_, hAtLift _ _ _ hatM⟩
       have kept := finishNode_managerKept_core facts mMem hfinM hex
       have hbalMono : etherBalance (nodeWorldN m) ≤ etherBalance st.world := by
         obtain ⟨_, eqExitM, _⟩ := (Frame.Run.Node.prefix_iff_mem_spine F m).mpr mMem
@@ -686,7 +667,7 @@ theorem retainedFrame_ether {hist : History} {block : Block.Run hist.cfg}
         EtherState S U F.start.state.world (entrySlack F.start.context) →
         (∀ bytes st, F.exit = .ok (.finished bytes st) →
           EtherState S U st.world 0 ∧ KeepsPoolPrices S F.start.state.world st.world) ∧
-          AtCallsEth (fun w => ∃ U' M', EtherState S U' w M') (did F.run) := by
+          EtherAlong S U (did F.run) := by
   intro S F
   induction F using Frame.Run.Node.strongRec with
   | step F ih =>
@@ -751,7 +732,7 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
     let S := managerHashed hist ++ listed
     BlockEtherAt S (run.settlement input).state ∧
       manager ∉ (run.settlement input).accountsToDelete ∧
-      AtCallsEth (fun w => ∃ U' M', EtherState S U' w M')
+      EtherAlong S 0
         (match run.execution? with | some r => [executionDid r] | none => []) := by
   intro S
   have contract : HoldsContractCode input.checkpoint.world manager := by
@@ -777,7 +758,7 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
         input.checkpoint.world.state := by cases refusal <;> rfl
     refine ⟨?_, noDeletion, ?_⟩
     · rw [hst]; exact hAt
-    · simp only [hnoRoot]; exact atCallsEth_nil
+    · simp only [hnoRoot]; exact alongCalls_nil
   | frame message checkpoint refund =>
     let f : Frame := ⟨message, checkpoint⟩
     have hck := prepare_accountKept contract noGas hprep
@@ -806,7 +787,7 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
     | none =>
       have entry := runTop_done_of_no_execution frameRan noCode
       have hnoRoot : (TopLevel.Result.frame f refund top).execution? = none := noCode
-      refine ⟨?_, noDeletion, by simp only [hnoRoot]; exact atCallsEth_nil⟩
+      refine ⟨?_, noDeletion, by simp only [hnoRoot]; exact alongCalls_nil⟩
       cases top with
       | halt _ _ _ | revert _ _ _ _ =>
         simp only [TopLevel.Result.settlement, noGas]
@@ -914,14 +895,16 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
             rw [Int.cast_zero, Nat.cast_zero, add_zero, add_zero] at hleW
             exact hleW
         · simp only [hEntRoot, executionDid, ite_eq_left hsucc]
-          exact atCallsEth_call (fun _ _ => ⟨0, entrySlack running.context, hethStart⟩) g2 atCallsEth_nil
+          exact alongCalls_call (V := 0) rfl (fun _ => ⟨entrySlack running.context, hethStart⟩) g2
+            alongCalls_nil
       · have hcom : Frame.settlementCommits root.frame root.outcome = false := by
           rw [← succeeded_settle]; exact Bool.eq_false_iff.mpr hsucc
         have hwEq : settledWorld root = f.checkpoint.world := settledWorld_of_not_commits hcom
         refine ⟨?_, noDeletion, ?_⟩
         · rw [hSettledState, hwEq]; exact hAtCk
         · simp only [hEntRoot, executionDid, ite_eq_right hsucc]
-          exact atCallsEth_call (fun _ h => absurd h hsucc) atCallsEth_nil atCallsEth_nil
+          exact alongCalls_call (V := 0) rfl (fun _ => ⟨entrySlack running.context, hethStart⟩)
+            alongCalls_nil alongCalls_nil
 
 private theorem txSettledState_balance_mono {B0 : Nat} {run : Transaction.Result}
     (hb : TxBound B0 run) (noGas : run.entry.message.context.block.rules.stateGas = none)
@@ -977,8 +960,7 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
     (hAt : BlockEtherAt (managerHashed hist ++ listed) before.state) :
     let S := managerHashed hist ++ listed
     BlockEtherAt S after.state ∧
-      AtCallsEth (fun w => ∃ U' M', EtherState S U' w M')
-        ((records.filterMap Body.OperationResult.execution?).map executionDid) := by
+      EtherAlong S 0 ((records.filterMap Body.OperationResult.execution?).map executionDid) := by
   intro S
   let ctx := initBlockContext block.fork block.parent block.block.header
   have ctxNoGas : ctx.rules.stateGas = none := noGas
@@ -986,7 +968,7 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
   | nil =>
     rw [Body.runRecorded] at executed
     cases executed
-    exact ⟨hAt, atCallsEth_nil⟩
+    exact ⟨hAt, alongCalls_nil⟩
   | cons op remaining ih =>
     rw [Body.runRecorded] at executed
     obtain ⟨⟨record, next⟩, accepted, following⟩ := Except.bind_eq_ok executed
@@ -1011,7 +993,7 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
     rw [hItemsEq]
     have hstep : totalEther next.state ≤ totalEther before.state + opW op ∧
         BlockEtherAt S next.state ∧
-        AtCallsEth (fun w => ∃ U' M', EtherState S U' w M') opItems := by
+        EtherAlong S 0 opItems := by
       cases op with
       | transaction tx index =>
         simp only [Body.stepRecorded, Body.stepWith] at accepted
@@ -1157,27 +1139,27 @@ private theorem recordedBody_ether {hist : History} {block : Block.Run hist.cfg}
               rw [hv] at hst
               exact hst
             exact ihW (withdrawalStep s wd) (by rw [htotNext, Nat.add_assoc]; exact hls) hNext
-        exact ⟨le_of_eq hwExact.1, hfold ws before.state hW hAt, atCallsEth_nil⟩
+        exact ⟨le_of_eq hwExact.1, hfold ws before.state hW hAt, alongCalls_nil⟩
       | rewards cb reward credits =>
         exact (noRew _ List.mem_cons_self).elim
       | depositRequests =>
         simp only [Body.stepRecorded, Body.stepWith] at accepted
         obtain ⟨_, _, hEq⟩ := Except.bind_eq_ok accepted
         cases hEq
-        exact ⟨Nat.le_add_right _ _, hAt, atCallsEth_nil⟩
+        exact ⟨Nat.le_add_right _ _, hAt, alongCalls_nil⟩
       | buildAccessList =>
         simp only [Body.stepRecorded, Body.stepWith] at accepted
         cases accepted
-        exact ⟨Nat.le_add_right _ _, hAt, atCallsEth_nil⟩
+        exact ⟨Nat.le_add_right _ _, hAt, alongCalls_nil⟩
       | checkAccessListLimit =>
         simp only [Body.stepRecorded, Body.stepWith] at accepted
         obtain ⟨_, _, hEq⟩ := Except.bind_eq_ok accepted
         cases hEq
-        exact ⟨Nat.le_add_right _ _, hAt, atCallsEth_nil⟩
+        exact ⟨Nat.le_add_right _ _, hAt, alongCalls_nil⟩
     obtain ⟨hTotNext, hAtNext, hatOp⟩ := hstep
     obtain ⟨hAtFin, hatRest⟩ := ih (fun o ho => noRew o (List.mem_cons_of_mem _ ho))
       (by omega) followed (fun r hr => inBody r (List.mem_cons_of_mem _ hr)) hAtNext
-    exact ⟨hAtFin, atCallsEth_append hatOp hatRest⟩
+    exact ⟨hAtFin, alongCalls_append hatOp hatRest⟩
 
 private theorem recordedBlock_ether {hist : History} (forks : UnderManagerForks hist)
     {listed : List Bytes} (separated : NoSlotCollision hist listed.toFinset)
@@ -1186,7 +1168,7 @@ private theorem recordedBlock_ether {hist : History} (forks : UnderManagerForks 
     (initial : BlockEtherAt (managerHashed hist ++ listed) block.parent.state) :
     let S := managerHashed hist ++ listed
     BlockEtherAt S block.post.state ∧
-      AtCallsEth (fun w => ∃ U' M', EtherState S U' w M') (blockDid block) := by
+      EtherAlong S 0 (blockDid block) := by
   intro S
   obtain ⟨noGas, noPow⟩ := managerForks_rules (forks block inHistory)
   have accepted := block.run_eq
@@ -1208,41 +1190,63 @@ private theorem recordedBlock_ether {hist : History} (forks : UnderManagerForks 
   rw [postEq] at hAtFin
   exact ⟨hAtFin, hat⟩
 
-/-! ## 4. The ether headline theorem -/
+/-! ## 4. The invariant through the blocks, and the ether headline theorem -/
+
+/-- Through the blocks after one at whose end the manager is fresh: the book is covered at each
+block's end, and the ether invariant holds along the calls of each later block. -/
+private theorem blocks_ether {hist : History} (forks : UnderManagerForks hist) {k : Nat}
+    (fresh : FreshAtBlockEnd hist k) (hfits : EtherFitsFrom hist (k + 1)) {listed : Finset Bytes}
+    (hsep : NoSlotCollision hist listed) :
+    let S := managerHashed hist ++ listed.toList
+    ∀ m (hm : m < hist.runs.length), k ≤ m →
+      BlockEtherAt S hist.runs[m].post.state ∧ (k < m → EtherAlong S 0 (blockDid hist.runs[m])) := by
+  intro S
+  have hLset : listed.toList.toFinset = listed := by
+    ext x
+    simp only [List.mem_toFinset, Finset.mem_toList]
+  have hsepL : NoSlotCollision hist listed.toList.toFinset := by
+    rwa [hLset]
+  have hApart : PreApart S := preApart_of_noSlotCollision hsep
+  obtain ⟨kIn, freshK⟩ := fresh
+  have hBase : BlockEtherAt S hist.runs[k].post.state := by
+    refine ⟨freshK.1, emptyGhost, relOn_freshManager freshK hApart, ?_⟩
+    rw [book_freshManager_zero freshK hApart 0]
+    exact Nat.cast_nonneg _
+  intro m hm hkm
+  induction m, hkm using Nat.le_induction with
+  | base => exact ⟨hBase, fun hlt => absurd hlt (Nat.lt_irrefl _)⟩
+  | succ j hkj ih =>
+    have hjIn : j < hist.runs.length := by omega
+    obtain ⟨hPrev, -⟩ := ih hjIn
+    have hBdy := consecutive_block_boundary hist.isHistory j hm
+    have hParent : BlockEtherAt S hist.runs[j + 1].parent.state := by
+      rw [← hBdy]
+      exact hPrev
+    have hFitsJ := hfits (j + 1) hm (by omega)
+    obtain ⟨hPost, hat⟩ := recordedBlock_ether forks hsepL (List.getElem_mem hm) hFitsJ hParent
+    exact ⟨hPost, fun _ => hat⟩
+
+/-- **The ether invariant along the calls of a later block.** Under the history premises of
+`v4_solvent_ether_headline` (the manager's forks, the manager fresh at the end of block `freshAt`,
+the ether in existence fitting in a word afterwards) and its hash premise for any listed
+preimages: in a later block, every call that ran code, at any depth inside calls that succeeded,
+starts in a world that satisfies `EtherState` for the amount its enclosing after-hook calls leave unposted.
+The headline reads this where the manager is locked; inside a session it is read through
+`AlongCalls.of_mem_everywhere` and `AlongCalls.of_mem`. -/
+theorem v4_ether_along_calls {hist : History} (forks : UnderManagerForks hist) {freshAt later : Nat}
+    (fresh : FreshAtBlockEnd hist freshAt) (after : freshAt < later)
+    (inHist : later < hist.runs.length) (fits : EtherFitsFrom hist (freshAt + 1))
+    {listed : Finset Bytes} (apart : NoSlotCollision hist listed) :
+    EtherAlong (managerHashed hist ++ listed.toList) 0 (blockDid hist.runs[later]) :=
+  (blocks_ether forks fresh fits apart later inHist (Nat.le_of_lt after)).2 after
 
 /-- Native call-view proof of `Blanc.V4.Headline.v4_solvent_ether_headline`. -/
 theorem v4_solvent_ether_headline_native : Blanc.V4.Headline.v4_solvent_ether_headline := by
   intro hist forks k n w fresh hkn hobs hlock hfits holders positions hsep
   let L := listedPre 0 holders positions
   let S := managerHashed hist ++ L.toList
-  have hLset : L.toList.toFinset = L := by
-    ext x
-    simp only [List.mem_toFinset, Finset.mem_toList]
-  have hsepL : NoSlotCollision hist L.toList.toFinset := by
-    rwa [hLset]
-  have hApart : PreApart S := preApart_of_noSlotCollision hsep
   have hLS : ∀ x ∈ L, x ∈ S := fun x hx => List.mem_append_right _ (Finset.mem_toList.mpr hx)
-  obtain ⟨kIn, freshK⟩ := fresh
-  have hBase : BlockEtherAt S hist.runs[k].post.state := by
-    refine ⟨freshK.1, emptyGhost, relOn_freshManager freshK hApart, ?_⟩
-    rw [book_freshManager_zero freshK hApart 0]
-    exact Nat.cast_nonneg _
-  have hChain : ∀ m (hm : m < hist.runs.length), k ≤ m →
-      BlockEtherAt S hist.runs[m].post.state ∧
-        (k < m → AtCallsEth (fun w' => ∃ U' M', EtherState S U' w' M') (blockDid hist.runs[m])) := by
-    intro m hm hkm
-    induction m, hkm using Nat.le_induction with
-    | base => exact ⟨hBase, fun hlt => absurd hlt (Nat.lt_irrefl _)⟩
-    | succ j hkj ih =>
-      have hjIn : j < hist.runs.length := by omega
-      obtain ⟨hPrev, -⟩ := ih hjIn
-      have hBdy := consecutive_block_boundary hist.isHistory j hm
-      have hParent : BlockEtherAt S hist.runs[j + 1].parent.state := by
-        rw [← hBdy]
-        exact hPrev
-      have hFitsJ := hfits (j + 1) hm (by omega)
-      obtain ⟨hPost, hat⟩ := recordedBlock_ether forks hsepL (List.getElem_mem hm) hFitsJ hParent
-      exact ⟨hPost, fun _ => hat⟩
+  have hChain := blocks_ether forks fresh hfits hsep
   cases hobs with
   | blockEnd inHist =>
     obtain ⟨⟨_, G, hrel, hle⟩, -⟩ := hChain n inHist (Nat.le_of_lt hkn)
@@ -1250,9 +1254,10 @@ theorem v4_solvent_ether_headline_native : Blanc.V4.Headline.v4_solvent_ether_he
     have hq : (Blanc.V4.obligations (stateWorld hist.runs[n].post.state) 0 holders positions : ℚ) ≤
         (etherBalance (stateWorld hist.runs[n].post.state) : ℚ) := le_trans hob hle
     exact_mod_cast hq
-  | callStart inHist call inside after inBlock ranCode succ =>
+  | callStart inHist call inside after inBlock ranCode _ =>
     obtain ⟨-, hat⟩ := hChain n inHist (Nat.le_of_lt hkn)
-    obtain ⟨U, M, hlf, hlu, G, hrel, hle⟩ := hat hkn call inside after inBlock ranCode succ
+    obtain ⟨U, hcall, -⟩ := AlongCalls.of_mem_everywhere _ _ (hat hkn) call inside after inBlock
+    obtain ⟨M, hlf, hlu, G, hrel, hle⟩ := hcall ranCode
     have hob := obligations_le_book_on hLS hrel (hlf.lockedZero hlock)
     rw [hlu hlock, Int.cast_zero, add_zero] at hle
     have hM0 : (0 : ℚ) ≤ (M : ℚ) := Nat.cast_nonneg _
