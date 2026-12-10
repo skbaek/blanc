@@ -5,8 +5,9 @@ import Jaune.FrameRun.Adequacy
 /-!
 # The calls a walked frame makes (contract-neutral)
 
-A run that passes only steps that go on in the frame (`CallFree`) makes no call. This module
-turns that into statements about the calls a frame's run makes at its own level, as Chain's call-tracer view lists them (`CallView.tried`):
+A walk (`Reach`) passes only steps that go on in the frame (`CallFree`), so what it passes makes no
+call. This module turns that into statements about the calls a frame's run makes at its own
+level, as Chain's call-tracer view lists them (`CallView.tried`):
 
 * `CallView.calls items`: the `.call` items of a list of items, in order, each with what its
   callee tried and the world after it; the instructions are dropped. It distributes over `++`
@@ -15,38 +16,11 @@ turns that into statements about the calls a frame's run makes at its own level,
   `Q`. Runs are unique, so this is a statement about *the* run: any run of the frame from `r`
   ends in `e` and made calls satisfying `Q` (`RunKeeps.calls`).
 * Building it as a walk does, from the end back: a halting step made no call
-  (`RunKeeps.halt`); a prefix that makes no call adds none (`RunKeeps.prefix`); a call whose
+  (`RunKeeps.halt`); a prefix that makes no call adds none (`RunKeeps.prefix`, `RunKeeps.reach`); a call whose
   callee's code ran, or completed at once (a precompile, an account with no code), adds itself in
   front, with its caller's context, message, start world, result, what the callee tried and the
   world the caller resumed in (`RunKeeps.ran`, `RunKeeps.done`).
 -/
-
-namespace Blanc.Lift
-
-open Jaune
-
-/-- **The run makes no call**: every transition it takes is a step the frame goes on with
-(`.next`) or its last (`.stop`, `.halt`). -/
-def CallFree {r : Frame.Running} {e : Frame.Run.End} : Frame.Run r e → Prop
-  | .stop _ => True
-  | .halt _ => True
-  | .next _ rest => CallFree rest
-  | .callDone .. | .callRan .. | .callDoneEnd .. | .callRanEnd .. => False
-
-/-- Two runs that make no call make none joined. -/
-theorem CallFree.append {r s : Frame.Running} {e : Frame.Run.End} (p : Frame.Run.Prefix r s)
-    (t : Frame.Run s e) (hp : CallFree p) (ht : CallFree t) : CallFree (Frame.Run.append p t) := by
-  cases p with
-  | stop => rw [Frame.Run.stop_append]; exact ht
-  | next h rest => rw [Frame.Run.append]; exact CallFree.append rest t hp ht
-  | callDone => exact hp.elim
-  | callRan => exact hp.elim
-termination_by sizeOf p
-
-/-- A prefix of the frame's run from `r` to `s` that makes no call. -/
-abbrev CallFreePrefix (r s : Frame.Running) : Type := {p : Frame.Run.Prefix r s // CallFree p}
-
-end Blanc.Lift
 
 namespace Blanc.Chain
 
@@ -152,6 +126,12 @@ theorem RunKeeps.prefix {r s : Frame.Running} {e : Except Fault Frame.Exit}
   rw [CallView.tried_append, CallView.calls_append, CallView.calls_tried_callFree p.1 p.2,
     List.nil_append]
   exact ht
+
+/-- A walk to a point from which the run keeps `Q` keeps `Q`. -/
+theorem RunKeeps.reach {r : Frame.Running} {e : Except Fault Frame.Exit}
+    {Q : List CallView.Item → Prop} (h : Reach r fun s => RunKeeps s e Q) : RunKeeps r e Q := by
+  obtain ⟨s, ⟨p⟩, hs⟩ := h
+  exact RunKeeps.prefix p hs
 
 /-- **A call whose callee's code ran**, followed by the caller's resumed run: the call comes
 first, made in `r`'s context, with the child's message, the world its code started in, its
