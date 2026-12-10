@@ -99,6 +99,7 @@ private theorem approvalShape {F : Frame.Run.Node}
     unfold locker tload
     rw [unchanged]
 
+/-- The preimage of a mapping word: key, then base. -/
 def pairPre (key base : U256) : Bytes := key.toBytes ++ base.toBytes
 
 theorem pairPre_zero (key base : U256) :
