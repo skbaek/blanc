@@ -288,7 +288,7 @@ checkpoint records the exact cost of the observed ticks and principal path. -/
 theorem principal_above_negative_forward
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {up lo sqrtP d pid fees off len pLo pUp a1 : U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (up :: lo :: sqrtP :: d :: amountsTail pid fees off len) m G c)
     (neg : d.toInt.bmod (2 ^ 128) < 0)
     (loValid : U256.gtCheck (c164A lo) (Bytes.toU256 [13, 137, 232]) = 0)
@@ -431,7 +431,7 @@ The actual delta passed to c165 is the sign extension of the low 128 bits. -/
 theorem principal_below_negative_forward
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {tick sqrtP lo up d pid fees off len pLo pUp a0 : U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (tick :: sqrtP :: lo :: up :: d :: amountsTail pid fees off len) m G c)
     (neg : d.toInt.bmod (2 ^ 128) < 0)
     (loValid : U256.gtCheck (c164A lo) (Bytes.toU256 [13, 137, 232]) = 0)
@@ -612,7 +612,7 @@ private theorem principal_inside_amount1_entry
 private theorem principal_inside_amount0_forward
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {up lo sqrtP d pid fees off len pUp a0 : U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (up :: lo :: sqrtP :: d :: amountsTail pid fees off len) m G c)
     (valid : U256.gtCheck (c164A up) (Bytes.toU256 [13, 137, 232]) = 0)
     (price : Blanc.CL.TickMath.getSqrtPriceAtTick (up.toInt.bmod (2 ^ 24)) = some pUp.toNat)
@@ -650,7 +650,7 @@ private theorem principal_inside_amount0_forward
 private theorem principal_inside_amount1_forward
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {lo sqrtP d pid fees off len pLo a0 a1 : U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (a0 :: lo :: 0x18ed :: 0x193d :: sqrtP :: d :: amountsTail pid fees off len) m G c)
     (valid : U256.gtCheck (c164A lo) (Bytes.toU256 [13, 137, 232]) = 0)
     (price : Blanc.CL.TickMath.getSqrtPriceAtTick (lo.toInt.bmod (2 ^ 24)) = some pLo.toNat)

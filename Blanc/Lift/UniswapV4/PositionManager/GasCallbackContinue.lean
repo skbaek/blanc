@@ -257,7 +257,7 @@ theorem subscriberChild_toNextAction {ctx : CallContext} {s resumed : Frame.Stat
     {before after : World} {callee first second packed : U256} {S : List U256}
     {input output : Bytes} {available charge childGas : Nat}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (returned : resumeCaller ctx.block.rules
       (subscriberChild ctx before s callee
         (0x2b5 :: 0x4a73 :: second :: first :: 0x435d :: 0 :: 0 :: 0x2b5 :: 0x2b5 :: 0x379e :: S)
@@ -1077,7 +1077,7 @@ private theorem takePair_recipientJoin {ctx : CallContext} {s : Frame.State} {W 
 resolved word used at the entrance to the two-take helper. -/
 theorem takePair_resolveRecipient {ctx : CallContext} {s : Frame.State} {W : World}
     {raw currency0 currency1 : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (raw :: currency1 :: currency0 :: 0x3955 :: 0x2b5 :: S) m G c)
     (gas : c + 201 ≤ G) (room : S.length + 9 < 1024) :
     Reach ⟨0x394c, ctx, s⟩ fun r => r.pc = 0x412c ∧ r.context = ctx ∧
@@ -1292,7 +1292,7 @@ private theorem takePair_secondDeltaEntry {ctx : CallContext} {s : Frame.State} 
 
 private theorem currencyDelta_hash {ctx : CallContext} {s : Frame.State} {W : World}
     {currency0 : U256} {S : List U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (managerWord :: ctx.recipient.toU256 :: currency0 :: S) m G c)
     (size : m.size = 992) (gas : c + 98 ≤ G) (room : S.length + 9 < 1024)
     (k : ∀ s', Sh W s'
@@ -1506,7 +1506,7 @@ private theorem currencyDelta_prepare {ctx : CallContext} {s : Frame.State} {W :
 prepares the `exttload(bytes32)` selector and currency0's transient key. -/
 theorem takePair_firstDeltaOperands {ctx : CallContext} {s : Frame.State} {W : World}
     {currency0 currency1 selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (currency0 :: currency1 :: selected :: 0x2b5 :: S) m G c)
     (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
     (pointer : p = 0x280 ∨ p = 0x320) (gas : c + 201 ≤ G)
@@ -1532,7 +1532,7 @@ theorem takePair_firstDeltaOperands {ctx : CallContext} {s : Frame.State} {W : W
 same deployed STATICCALL, with the final return label in the caller stack. -/
 theorem takePair_secondDeltaOperands {ctx : CallContext} {s : Frame.State} {W : World}
     {currency selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (selected :: currency :: 0x2b5 :: 0x2b5 :: S) m G c)
     (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
     (pointer : p = 0x2a0 ∨ p = 0x340) (gas : c + 186 ≤ G)
@@ -1557,7 +1557,7 @@ the caller's actual access charge and EIP-150 gas grant. -/
 private theorem positionLookup_staticcall_step {ctx : CallContext} {W : World} {s : Frame.State}
     {m : Memory} {b : U256} {rest : List U256} {G c : Nat}
     (h : Sh W s ((G - c).toU256 :: managerWord :: b :: 0x24 :: b :: 0x20 :: rest) m G c)
-    (hc : ctx.code = code) (hf : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (hf : WalkRules ctx.block.fork)
     (hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
     (depth : ctx.depthLeft ≠ 0)
     (hext : calculateMemoryGasCost (memorySizeAfterAccesses m.size
@@ -1603,7 +1603,7 @@ private theorem positionLookup_staticcall_step {ctx : CallContext} {W : World} {
 static child with the selector and the actual currency0 key. -/
 theorem takePair_firstDeltaCall {ctx : CallContext} {s : Frame.State} {W : World}
     {currency0 currency1 selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (currency0 :: currency1 :: selected :: 0x2b5 :: S) m G c)
     (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
     (pointer : p = 0x280 ∨ p = 0x320) (gas : c + 2801 ≤ G)
@@ -1648,7 +1648,7 @@ theorem takePair_firstDeltaCall {ctx : CallContext} {s : Frame.State} {W : World
 resume the PositionManager with the transient storage word. -/
 private theorem currencyDelta_execute {ctx : CallContext} {state : Frame.State} {W : World}
     {currency : U256} {tail : List U256} {callMemory : Memory} {G c p : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (ready : Sh W state ((G - c).toU256 :: managerWord :: p.toU256 :: 0x24 ::
       p.toU256 :: 0x20 :: p.toU256 :: 0x4e08 :: tail) callMemory G c)
     (callSize : callMemory.size = 992) (callFree : callMemory.wordAt 0x40 = p.toU256)
@@ -1669,8 +1669,9 @@ private theorem currencyDelta_execute {ctx : CallContext} {state : Frame.State} 
     have sizeDiffers : PoolManager.code.size ≠ eoaDelegatedCodeLength := by decide +kernel
     unfold getDelegatedCodeAddress
     exact ite_eq_right (fun designated => sizeDiffers designated.1)
-  have nonnative : ∀ f ∈ Blanc.Chain.forks,
-      ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress := by decide +kernel
+  have nonnative : ∀ f, WalkRules f →
+      ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress :=
+    fun _ h => h.not_precompile (by decide +kernel)
   have notPrecompile : ¬ ctx.block.rules.isPrecompile managerWord.toAddress :=
     nonnative _ fork
   let key := currencyDeltaKey ctx currency
@@ -1771,7 +1772,7 @@ private theorem currencyDelta_execute {ctx : CallContext} {state : Frame.State} 
 resumes the PositionManager's signed guard with the stored delta. -/
 theorem takePair_firstDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W : World}
     {currency0 currency1 selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (currency0 :: currency1 :: selected :: 0x2b5 :: S) m G c)
     (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
     (pointer : p = 0x280 ∨ p = 0x320) (gas : c + 4000 ≤ G)
@@ -1801,7 +1802,7 @@ theorem takePair_firstDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W : 
 the first take. The returned word is ready for the same signed guard. -/
 theorem takePair_secondDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W : World}
     {currency selected : U256} {S : List U256} {m : Memory} {G c p : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (selected :: currency :: 0x2b5 :: 0x2b5 :: S) m G c)
     (size : m.size = 992) (free : m.wordAt 0x40 = p.toU256)
     (pointer : p = 0x2a0 ∨ p = 0x340) (gas : c + 3985 ≤ G)
@@ -1830,7 +1831,7 @@ theorem takePair_secondDeltaRoundTrip {ctx : CallContext} {s : Frame.State} {W :
 take helper without modifying the caller's memory or world. -/
 theorem currencyDelta_nonnegative {ctx : CallContext} {s : Frame.State} {W : World}
     {delta currency : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (delta :: currency :: 0x39bb :: S) m G c)
     (nonnegative : 0 ≤ delta.toInt) (gas : c + 38 ≤ G) (room : S.length + 6 < 1024) :
     Reach ⟨0x4e08, ctx, s⟩ fun r => r.pc = 0x39bb ∧ r.context = ctx ∧
@@ -1967,7 +1968,7 @@ private theorem takePair_checkAccount {ctx : CallContext} {s : Frame.State} {W :
 
 private theorem takeCodeSize {ctx : CallContext} {s : Frame.State} {W : World}
     {S : List U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (managerWord :: S) m G (c + 24))
     (gas : c + 124 ≤ G) (room : S.length < 1024)
     (warm : managerWord.toAddress ∈ s.accessedAddresses)
@@ -1993,7 +1994,7 @@ without expanding memory and supply all remaining gas to the CALL. -/
 private theorem takePair_encode {ctx : CallContext} {s : Frame.State} {W : World}
     {delta currency selected ret : U256} {S : List U256} {m : Memory} {G c q : Nat}
     {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (managerWord :: managerWord :: delta :: currency :: selected :: ret :: S)
       m G (c + 24))
     (warm : managerWord.toAddress ∈ s.accessedAddresses)
@@ -2224,7 +2225,7 @@ take call. The already warm target costs 100 at each of the code check
 and CALL, and the checkpoint retains the supplied continuation label. -/
 theorem takePair_takeCall {ctx : CallContext} {s : Frame.State} {W : World}
     {delta currency selected ret : U256} {S : List U256} {m : Memory} {G c q : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (delta :: selected :: currency :: ret :: S) m G c)
     (nonzero : delta ≠ 0) (warm : managerWord.toAddress ∈ s.accessedAddresses)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
@@ -2325,7 +2326,7 @@ world committed by the child. -/
 theorem takePair_takeSettled {r running : Frame.Running} {child : Frame} {out : Frame.State}
     {W : World} {ret : U256} {S : List U256} {q gasReturned : Nat} {output : Bytes}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (hc : r.context.code = code) (fork : r.context.block.fork ∈ Blanc.Chain.forks)
+    (hc : r.context.code = code) (fork : WalkRules r.context.block.fork)
     (spawn : step r = .ok (.spawn child ⟨.call q 0, false⟩ 0x3f52))
     (entered : enter child = .run running)
     (run : Frame.Run running (.exit (.ok (.finished output out))))
@@ -2440,7 +2441,7 @@ and refund-preserving remaining balance of the spawned take. -/
 private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.State} {W : World}
     {delta currency selected ret : U256} {S : List U256} {m : Memory}
     {G c q gFloor spend dFloor : Nat} {postWorld : World → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (delta :: selected :: currency :: ret :: S) m G c)
     (nonzero : delta ≠ 0) (fits : delta.toNat < 2 ^ 127)
     (credit : (W.transientStorage.getD managerWord.toAddress .empty).get
@@ -2487,8 +2488,9 @@ private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.S
   let pending : Pending := ⟨.call q 0, false⟩
   have spawn : step ⟨0x3f51, ctx, state⟩ = .ok (.spawn child pending 0x3f52) := spawned
   have savedWorld : child.checkpoint.world = W := atWorld
-  have ordinaryManager : ∀ f ∈ Blanc.Chain.forks,
-      ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress := by decide +kernel
+  have ordinaryManager : ∀ f, WalkRules f →
+      ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress :=
+    fun _ h => h.not_precompile (by decide +kernel)
   have masked (word : U256) : recipientTag word = word.toAddress.toU256 := by
     unfold recipientTag
     rw [show recipientMask = PoolManager.mask160 by decide +kernel]
@@ -2635,7 +2637,7 @@ of the gas returned by the take child. -/
 theorem takePair_positiveDelta {ctx : CallContext} {s : Frame.State} {W : World}
     {delta currency selected ret : U256} {S : List U256} {m : Memory} {G c q : Nat}
     {postWorld : World → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (delta :: selected :: currency :: ret :: S) m G c)
     (nonzero : delta ≠ 0) (fits : delta.toNat < 2 ^ 127)
     (credit : (W.transientStorage.getD managerWord.toAddress .empty).get
@@ -2732,7 +2734,7 @@ theorem takePair_exitLoop {ctx : CallContext} {s : Frame.State} {W : World}
 two-action callback and returns the ABI encoding of empty bytes. -/
 theorem takePair_returnAfterLoop {ctx : CallContext} {s : Frame.State} {W : World}
     {q : U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [0x2b5, 0x379e, 1, 1, 0x1957, 0xa4, 2, 2, 0xe4, 0x91dd7346] m G c)
     (size : m.size = 992) (free : m.wordAt 0x40 = q)
     (pointer : q = 0x2c0 ∨ q = 0x360) (gas : c + 408 ≤ G) :
@@ -2774,7 +2776,7 @@ fresh remaining balance for the next stage. -/
 private theorem takePair_branchCredit {ctx : CallContext} {s : Frame.State} {W : World}
     {delta currency selected ret : U256} {S : List U256} {m : Memory}
     {G c q gFloor spend dFloor : Nat} {postWorld : World → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (delta :: selected :: currency :: ret :: S) m G c)
     (credit : takePairCredit ctx W currency = delta)
     (stage : TakePairStage ctx W currency selected)
@@ -2834,7 +2836,7 @@ next stage. -/
 private theorem takePair_applyCredit {ctx : CallContext} {s : Frame.State} {W : World}
     {currency selected ret : U256} {S : List U256} {m : Memory}
     {G c q gFloor spend dFloor : Nat} {postWorld : World → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (takePairCredit ctx W currency :: currency :: 0x39bb ::
       selected :: currency :: ret :: S) m G c)
     (stage : TakePairStage ctx W currency selected)
@@ -2890,7 +2892,7 @@ private def takeTransferReturn_withPost {child : Frame} {P Q : World → Prop}
 private theorem takePair_finishCallbackWithMiddleCore {ctx : CallContext} {s : Frame.State} {W : World}
     {currency0 currency1 selected : U256} {m : Memory} {G c p g0 g1 spend0 spend1 d0 d1 : Nat}
     {middle postWorld : World → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [currency0, currency1, selected, 0x2b5, 0x379e, 1, 1, 0x1957,
       0xa4, 2, 2, 0xe4, 0x91dd7346] m G c)
     (notStatic : ctx.isStatic = false) (depth : 2 + max d0 d1 ≤ ctx.depthLeft)
@@ -3006,7 +3008,7 @@ intermediate world through the second credit's zero and positive branches. -/
 theorem takePair_finishCallbackWithMiddle {ctx : CallContext} {s : Frame.State} {W : World}
     {currency0 currency1 selected : U256} {m : Memory} {G c p g0 g1 d0 d1 : Nat}
     {middle postWorld : World → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [currency0, currency1, selected, 0x2b5, 0x379e, 1, 1, 0x1957,
       0xa4, 2, 2, 0xe4, 0x91dd7346] m G c)
     (notStatic : ctx.isStatic = false) (depth : 2 + max d0 d1 ≤ ctx.depthLeft)
@@ -3049,7 +3051,7 @@ world committed by the first arm and exits the callback with the ABI
 encoding of empty bytes. -/
 theorem takePair_finishCallback {ctx : CallContext} {s : Frame.State} {W : World}
     {currency0 currency1 selected : U256} {m : Memory} {G c p : Nat} {postWorld : World → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [currency0, currency1, selected, 0x2b5, 0x379e, 1, 1, 0x1957,
       0xa4, 2, 2, 0xe4, 0x91dd7346] m G c)
     (notStatic : ctx.isStatic = false) (depth : 2 ≤ ctx.depthLeft)
@@ -3244,7 +3246,7 @@ ABI empty bytes with the manager's nonzero-delta count cleared. -/
 theorem takePair_finishCallback_countZero {ctx managerCtx : CallContext} {s : Frame.State} {W : World}
     {currency0 currency1 selected key0 key1 credit0 credit1 : U256} {m : Memory}
     {G c p g0 g1 d0 d1 : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [currency0, currency1, selected, 0x2b5, 0x379e, 1, 1, 0x1957,
       0xa4, 2, 2, 0xe4, 0x91dd7346] m G c)
     (notStatic : ctx.isStatic = false) (depth : 2 + max d0 d1 ≤ ctx.depthLeft)
@@ -3605,8 +3607,9 @@ theorem callback_zeroModifyToTakePairWithCredits {r : Frame.Running} {v : Vals}
     have arg : PoolManager.GasModify.cw childCtx 0xe4 = 0 - v.x :=
       modifyChild_deltaWord (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
     simpa only [arg, zero, U256.sub_self] using (show U256.signextend 0xf 0 = 0 by decide)
-  have ordinary : ∀ f ∈ Blanc.Chain.forks,
-      ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress := by decide +kernel
+  have ordinary : ∀ f, WalkRules f →
+      ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress :=
+    fun _ h => h.not_precompile (by decide +kernel)
   have notPrecompile : ¬ childCtx.block.rules.isPrecompile managerWord.toAddress := ordinary _ R.fork
   have enoughChild : 75573 ≤ child.message.gas := (show 75573 ≤ 76414 by decide).trans enough
   obtain ⟨_, running, out, G', meter, sub, trail, entered, ⟨run⟩, _, lower, upper, _, bounded, settled⟩ :=
@@ -4238,8 +4241,9 @@ theorem callback_negativeModify_settlesWithCredits
     modifyChild_deltaWord (ctx := r.context) (W := before) (s := r.state) (v := v) (L := L) (acc := acc)
   have negativeChild : (U256.signextend 0xf (PoolManager.GasModify.cw ctx 0xe4)).toInt < 0 :=
     Eq.mp (congrArg (fun word : U256 => (U256.signextend 0xf word).toInt < 0) rawArg.symm) negativeInput
-  have ordinary : ∀ f ∈ Blanc.Chain.forks,
-      ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress := by decide +kernel
+  have ordinary : ∀ f, WalkRules f →
+      ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress :=
+    fun _ h => h.not_precompile (by decide +kernel)
   have notPrecompile : ¬ ctx.block.rules.isPrecompile managerWord.toAddress := ordinary _ R.fork
   obtain ⟨_, running, out, G', meter, sub, trail, entered, run, _, lowerGas, upperGas, _, chargeBound, settled⟩ :=
     PoolManager.GasModify.modifyNegative_successfulCall (f := child) (a := managerWord.toAddress)

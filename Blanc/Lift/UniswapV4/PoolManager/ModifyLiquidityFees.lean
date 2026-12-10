@@ -373,7 +373,7 @@ theorem fee_muldiv_forward {s : Frame.State} {m : Memory} {G c : Nat} {S : List 
 carried on the stack by the position update. The checkpoint reads use the current world. -/
 theorem position_fee0_entry {s : Frame.State} {m : Memory} {G c : Nat}
     {liq in0 in1 slot d pid off len up lo tp : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [liq, in1, slot, 0x1769, 0x176f, in0, up, d, 0, 0x140, pid, tp, off, len,
       0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G c)
     (gas : c + 2145 ≤ G)
@@ -424,7 +424,7 @@ theorem position_fee0_entry {s : Frame.State} {m : Memory} {G c : Nat}
 /-- Set up the second fee division after the first result returns to `0x1755`. -/
 theorem position_fee1_entry {s : Frame.State} {m : Memory} {G c : Nat}
     {f0 liq in0 in1 slot d pid off len up lo tp : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [f0, 2, 0x1761, in0, liq, in1, slot, 0x1769, 0x176f, slot + 1, up, d,
       0, 0x140, pid, tp, off, len, 0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G c)
     (gas : c + 2130 ≤ G)
@@ -463,7 +463,7 @@ def positionCheckpointWorld (W : World) (a : Address) (slot in0 in1 : U256) : Wo
 
 private theorem position_fees_checkpoint_fromZero {s : Frame.State} {m : Memory} {G : Nat}
     {f0 f1 in0 in1 slot d pid off len up lo tp : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (notStatic : ctx.isStatic = false)
     (h : Sh W s [f1, in0, slot + 2, in1, f0, 0x1769, 0x176f, slot + 1, up, d,
       0, 0x140, pid, tp, off, len, 0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G 0)
@@ -486,7 +486,7 @@ private theorem position_fees_checkpoint_fromZero {s : Frame.State} {m : Memory}
 /-- The two fee-growth checkpoint writes (at `0x1763` and `0x1764`). -/
 theorem position_fees_checkpoint {s : Frame.State} {m : Memory} {G c : Nat}
     {f0 f1 in0 in1 slot d pid off len up lo tp : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (notStatic : ctx.isStatic = false)
     (h : Sh W s [f1, in0, slot + 2, in1, f0, 0x1769, 0x176f, slot + 1, up, d,
       0, 0x140, pid, tp, off, len, 0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G c)
@@ -556,7 +556,7 @@ def positionFeeExitPc (d : U256) : Nat :=
 packing. The continuation sees the checkpoint world and memory unchanged. -/
 theorem position_fees_finish {s : Frame.State} {m : Memory} {G c : Nat}
     {f0 f1 pid tp off len up d lo : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [f0, 0x1769, 0x176f, f1, up, d, 0, 0x140, pid, tp, off, len, 0x184e, 0x1860,
       lo, 0xa0, 0x40, 0x5a6bcfda] m G c)
     (fits0 : f0.toNat < 2 ^ 127) (fits1 : f1.toNat < 2 ^ 127)
@@ -698,7 +698,7 @@ private theorem fee1_return : jumpdestOk code (0x1761 : U256).toNat = true := by
 
 private theorem position_fees_forward_fromZero {s : Frame.State} {m : Memory} {G : Nat}
     {liq in0 in1 slot d pid off len up lo tp : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (notStatic : ctx.isStatic = false)
     (h : Sh W s [liq, in1, slot, 0x1769, 0x176f, in0, up, d, 0, 0x140, pid, tp, off, len,
       0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G 0)
@@ -736,7 +736,7 @@ path under the successful cast bounds. The final state retains the exact checkpo
 and input memory. The continuation receives the saving from the two reads and two writes. -/
 theorem position_fees_forward {s : Frame.State} {m : Memory} {G c : Nat}
     {liq in0 in1 slot d pid off len up lo tp : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (notStatic : ctx.isStatic = false)
     (h : Sh W s [liq, in1, slot, 0x1769, 0x176f, in0, up, d, 0, 0x140, pid, tp, off, len,
       0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G c)

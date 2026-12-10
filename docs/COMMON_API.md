@@ -5702,8 +5702,10 @@ every shared module with its own summary and the branches that cite it.
   access and gas premises. Forward storage and hashing steps include
   `Forward.step_sload` with its warm or cold price, `Forward.step_sstore` with the `22100` bound
   (via `sstoreCost_le`, world `sstoreWorld`), and `Forward.step_keccak256`. Use
-  `Forward.step_sar` for `SAR`. The covered forks share one
-  schedule and opcodes (`forks_gas`, `forks_opcodes`, `forks_access`, `forks_sstore`), in
+  `Forward.step_sar` for `SAR`. A walk takes the fork rules it uses as a premise,
+  `WalkRules f` (one schedule, the opcodes, access, `SSTORE` pricing, precompiles only at low
+  addresses: `forks_gas`, `forks_opcodes`, `forks_access`, `forks_sstore`,
+  `WalkRules.not_precompile`), never a list of forks; a contract's own fork list discharges it, in
   [`Blanc/Lift/GasReach.lean`](../Blanc/Lift/GasReach.lean).
 - A forward walk of certified code with its gas, one `refine` per instruction: the walk's state
   `Sh W s S m G c` (stack, memory, world, exactly `G − c` gas left) and one combinator per family

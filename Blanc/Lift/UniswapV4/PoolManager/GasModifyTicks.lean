@@ -122,7 +122,7 @@ private theorem flipTick_align {s : Frame.State} {m : Memory} {G c : Nat} {S : L
 
 private theorem flipTick_hash {s : Frame.State} {m : Memory} {G c : Nat} {S : List U256}
     {bitmapBase tick spacing ret : U256} (hc : ctx.code = code)
-    (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (fork : WalkRules ctx.block.fork)
     (h : Sh W s (U256.signextend 2 tick :: U256.signextend 2 spacing :: bitmapBase :: ret :: S)
       m G (c + 53))
     (paid : m.size = 768) (gas : c + 134 ≤ G) (room : S.length + 8 < 1024)
@@ -188,7 +188,7 @@ private theorem flipTick_hash {s : Frame.State} {m : Memory} {G c : Nat} {S : Li
 
 private theorem flipTick_store {s : Frame.State} {m : Memory} {G c : Nat} {S : List U256}
     {slot compressed ret : U256} (hc : ctx.code = code)
-    (fork : ctx.block.fork ∈ Blanc.Chain.forks) (notStatic : ctx.isStatic = false)
+    (fork : WalkRules ctx.block.fork) (notStatic : ctx.isStatic = false)
     (h : Sh W s (slot :: 0xff :: 1 :: compressed :: ret :: S) m G (c + 134))
     (dest : jumpdestOk code ret.toNat = true) (gas : c + 24360 ≤ G) (room : S.length + 8 < 1024)
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 24100 →
@@ -231,7 +231,7 @@ private theorem flipTick_store {s : Frame.State} {m : Memory} {G c : Nat} {S : L
 destination. It spends at most 24,360 gas, pricing the load and store at their worst case. -/
 theorem flipTick_forward {s : Frame.State} {m : Memory} {G c : Nat} {S : List U256}
     {bitmapBase tick spacing ret : U256} (hc : ctx.code = code)
-    (fork : ctx.block.fork ∈ Blanc.Chain.forks) (notStatic : ctx.isStatic = false)
+    (fork : WalkRules ctx.block.fork) (notStatic : ctx.isStatic = false)
     (h : Sh W s (bitmapBase :: tick :: spacing :: ret :: S) m G c)
     (paid : m.size = 768)
     (aligned : (U256.signextend 2 tick).smod (U256.signextend 2 spacing) = 0)
@@ -712,7 +712,7 @@ def insideCurrentTick (W : World) (ctx : CallContext) (base : U256) : U256 :=
 
 private theorem inside_lower_slot {s : Frame.State} {m : Memory} {G c : Nat}
     {base pid tp off len up d lo rp : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [0, 0x140, pid, tp, off, len, up, d, lo, 0xa0, rp, 0x5a6bcfda] m G c)
     (paid : m.size = 768) (hb : m.wordAt 0x80 = base) (gas : c + 88 ≤ G)
     (k : ∀ t, Sh W t [tickSlot base lo, d, 0, 0x140, pid, tp, off, len, up, base + 4,
@@ -779,7 +779,7 @@ private theorem inside_lower_slot {s : Frame.State} {m : Memory} {G c : Nat}
 
 private theorem inside_upper_slot_branch {s : Frame.State} {m : Memory} {G c : Nat}
     {base pid tp off len up d lo rp : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [tickSlot base lo, d, 0, 0x140, pid, tp, off, len, up, base + 4,
       lo, 0xa0, rp, 0x5a6bcfda] (insideScratch m base lo) G (c + 88))
     (paid : m.size = 768) (hb : m.wordAt 0x80 = base) (gas : c + 2297 ≤ G)
@@ -875,7 +875,7 @@ private theorem inside_upper_slot_branch {s : Frame.State} {m : Memory} {G c : N
 and the storage read is priced at 2100, returning any warm-read saving in `G'`. -/
 theorem inside_to_first_branch {s : Frame.State} {m : Memory} {G c : Nat}
     {base pid tp off len up d lo rp : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [0, 0x140, pid, tp, off, len, up, d, lo, 0xa0, rp, 0x5a6bcfda] m G c)
     (paid : m.size = 768) (hb : m.wordAt 0x80 = base) (gas : c + 2297 ≤ G)
     (k : ∀ t G', G ≤ G' → G' ≤ G + 2000 →
@@ -900,7 +900,7 @@ def insideBranchReads (ct lo up : U256) : Nat :=
 read as cold and the continuation gets back any warm-read saving. -/
 theorem inside_branch_to_position {s : Frame.State} {m : Memory} {G c : Nat}
     {base pid tp off len up d lo rp : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [0x1acf, U256.eqCheck 0 (U256.sltCheck (insideCurrentTick W ctx base) lo),
       insideCurrentTick W ctx base, tickSlot base up, d, 0, 0x140, pid, tp, off, len, up,
       tickSlot base lo, lo, 0xa0, rp, 0x5a6bcfda] m G c)

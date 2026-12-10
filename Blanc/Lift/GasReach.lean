@@ -26,10 +26,10 @@ with no synthetic tree and no exact kernel:
   code is not a delegation designator, depth left and gas for the access and the extension, the
   step spawns the child with the message and checkpoint stated (`callCheckpoint`); the access
   price is at most the cold one (`accessCost_le_cold`).
-* `forks_gas`: the five covered forks charge by one schedule (`pragueGasSchedule`) with no state
-  gas, decided over `Blanc.Chain.forks`; a figure for one is a figure for all five. They have
-  `PUSH0`, the shifts, transient storage and EIP-2929 access (`forks_opcodes`, `forks_access`),
-  and price `SSTORE` by net metering with the stipend sentry (`forks_sstore`).
+* `WalkRules f`: the fork rules the walks use, taken as a premise rather than a list of forks
+  (Prague's schedule with no state gas, `forks_gas`; `PUSH0`, the shifts, transient storage and
+  EIP-2929 access, `forks_opcodes`, `forks_access`; `SSTORE` by net metering with the stipend
+  sentry, `forks_sstore`; `MCOPY`; precompiles only at low addresses).
 * Storage and hashing, forward: `Forward.step_sload` (the access costs the warm price or the cold
   one, and nothing else of the frame a walk carries changes), `Forward.step_sstore` (the charge
   is at most `22100`, `sstoreCost_le`: a cold slot set from zero; the world is `sstoreWorld`),
@@ -803,41 +803,47 @@ theorem Forward.step_staticcall {r : Frame.Running}
     prepareCall.step, hdepth]
   rfl
 
-/-! ### The covered forks share one schedule -/
+/-! ### The fork rules the walks use -/
 
-end Blanc.Lift
+/-- **The fork rules the gas walks use.** A walk is stated for any fork with these rules, never
+for a list of forks; a contract's own fork list discharges them (for the Uniswap v4 manager,
+`Blanc.V4.managerForks`). The rules: Prague's gas schedule and no state gas; `PUSH0`, the shifts,
+transient storage and `MCOPY`; EIP-2929 access; `SSTORE` by net metering with the stipend sentry;
+and precompiles only at addresses up to `0x100`. -/
+structure WalkRules (f : Fork) : Prop where
+  gas : (Fork.ruleSet f).gas = pragueGasSchedule
+  noStateGas : (Fork.ruleSet f).stateGas = none
+  push0 : (Fork.ruleSet f).opcodes.push0 = true
+  shifts : (Fork.ruleSet f).opcodes.shifts = true
+  transient : (Fork.ruleSet f).opcodes.transient = true
+  mcopy : (Fork.ruleSet f).opcodes.mcopy = true
+  access : (Fork.ruleSet f).access = .eip2929
+  sstore : (Fork.ruleSet f).sstore = istanbulSstore
+  precompilesLow : ∀ a ∈ (Fork.ruleSet f).precompiles, a.toNat ≤ 0x100
 
-namespace Blanc.Chain
+/-- Under the walks' rules a fork charges by Prague's schedule and has no state gas. -/
+theorem forks_gas : ∀ f, WalkRules f →
+    (Fork.ruleSet f).gas = pragueGasSchedule ∧ (Fork.ruleSet f).stateGas = none :=
+  fun _ h => ⟨h.gas, h.noStateGas⟩
 
-/-- The forks the lifted Uniswap v4 walks cover: Cancun through BPO2. The same list as the
-manager's own `Blanc.V4.managerForks` (`Blanc/Uniswap/V4/History.lean`), which this layer cannot
-import; it is defined here for the gas walks, which state their fork premises over it. -/
-def forks : List Jaune.Fork := [.cancun, .prague, .osaka, .bpo1, .bpo2]
+/-- Under the walks' rules a fork has `PUSH0` and the shifts. -/
+theorem forks_opcodes : ∀ f, WalkRules f →
+    (Fork.ruleSet f).opcodes.push0 = true ∧ (Fork.ruleSet f).opcodes.shifts = true :=
+  fun _ h => ⟨h.push0, h.shifts⟩
 
-end Blanc.Chain
+/-- Under the walks' rules a fork has transient storage and EIP-2929 access. -/
+theorem forks_access : ∀ f, WalkRules f →
+    (Fork.ruleSet f).opcodes.transient = true ∧ (Fork.ruleSet f).access = .eip2929 :=
+  fun _ h => ⟨h.transient, h.access⟩
 
-namespace Blanc.Lift
+/-- Under the walks' rules a fork prices `SSTORE` by net metering with the stipend sentry. -/
+theorem forks_sstore : ∀ f, WalkRules f → (Fork.ruleSet f).sstore = istanbulSstore :=
+  fun _ h => h.sstore
 
-open Jaune
-
-/-- The five covered forks charge by Prague's schedule and have no state gas. -/
-theorem forks_gas : ∀ f ∈ Blanc.Chain.forks,
-    (Fork.ruleSet f).gas = pragueGasSchedule ∧ (Fork.ruleSet f).stateGas = none := by
-  decide
-
-/-- The five covered forks have `PUSH0` and the shifts. -/
-theorem forks_opcodes : ∀ f ∈ Blanc.Chain.forks,
-    (Fork.ruleSet f).opcodes.push0 = true ∧ (Fork.ruleSet f).opcodes.shifts = true := by
-  decide
-
-/-- The five covered forks have transient storage and EIP-2929 access. -/
-theorem forks_access : ∀ f ∈ Blanc.Chain.forks,
-    (Fork.ruleSet f).opcodes.transient = true ∧ (Fork.ruleSet f).access = .eip2929 := by
-  decide
-
-/-- The five covered forks price `SSTORE` by net metering with the stipend sentry. -/
-theorem forks_sstore : ∀ f ∈ Blanc.Chain.forks, (Fork.ruleSet f).sstore = istanbulSstore := by
-  decide
+/-- Under the walks' rules an address above `0x100` is not a precompile. -/
+theorem WalkRules.not_precompile {f : Fork} (h : WalkRules f) {a : Address} (ha : 0x100 < a.toNat) :
+    ¬ (Fork.ruleSet f).isPrecompile a :=
+  fun hp => absurd (h.precompilesLow a hp) (Nat.not_le_of_gt ha)
 
 /-- Under Prague's schedule an account access costs at most the cold price, `2600`. -/
 theorem accessCost_le_cold (x : Address) (a : AddressSet) :

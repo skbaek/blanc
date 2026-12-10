@@ -332,7 +332,7 @@ open Blanc.Lift.UniswapV4.PoolManager.GasUnlock (nextAt_trie jumpAt_trie)
 /-- The TickMath abs-tick domain check, with the actual successful fall-through. -/
 theorem tickMath_domain_forward {ctx : CallContext} {s : Frame.State} {W : World}
     {m : Memory} {G c : Nat} {x ret : U256} {S : List U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (x :: ret :: S) m G c)
     (valid : U256.gtCheck (c164A x) (Bytes.toU256 [13, 137, 232]) = 0)
     (gas : c + 55 ≤ G) (room : S.length + 8 < 1024)
@@ -432,7 +432,7 @@ theorem tickMath_seed_forward {ctx : CallContext} {s : Frame.State} {W : World}
 and seeding the price accumulator. This prefix preserves memory and world. -/
 theorem tickMath_entry_forward {ctx : CallContext} {s : Frame.State} {W : World}
     {m : Memory} {G c : Nat} {x ret : U256} {S : List U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (x :: ret :: S) m G c)
     (valid : U256.gtCheck (c164A x) (Bytes.toU256 [13, 137, 232]) = 0)
     (gas : c + 90 ≤ G) (room : S.length + 8 < 1024)
@@ -2049,7 +2049,7 @@ def tickMathLadderGas (A : U256) : Nat :=
 theorem tickMath_ladder_forward
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {A T p : U256} {S : List U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (A :: T :: p :: S) m G c) (gas : c + 1047 ≤ G) (room : S.length + 5 < 1024)
     (k : ∀ t, Sh W t (T :: fwdStepsU A (ladderPairs Blanc.CL.TickMath.tickConsts.tail 1) p :: S)
       m G (c + tickMathLadderGas A) → Reach ⟨0x425a, ctx, t⟩ P) :
@@ -2123,7 +2123,7 @@ The inversion uses the signed tick. Both routes preserve the world, memory and s
 theorem tickMath_terminal_forward
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {T p ret : U256} {S : List U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (T :: p :: 0xffffffff :: ret :: S) m G c)
     (dest : jumpdestOk code ret.toNat = true)
     (gas : c + tickMathReturnGas T ≤ G) (room : S.length + 4 < 1024)
@@ -2190,7 +2190,7 @@ theorem tickMath_terminal_value (x : U256)
 theorem tickMath_terminal_value_forward
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {x p ret : U256} {S : List U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (c164T x :: p :: 0xffffffff :: ret :: S) m G c)
     (valid : U256.gtCheck (c164A x) (Bytes.toU256 [13, 137, 232]) = 0)
     (ladder : p = fwdStepsU (c164A x) (ladderPairs Blanc.CL.TickMath.tickConsts.tail 1) (c164p0 x))
@@ -2224,7 +2224,7 @@ theorem tickMathGas_le (x : U256) : tickMathGas x ≤ 1197 := by
 theorem tickMath_forward
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {x ret : U256} {S : List U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (x :: ret :: S) m G c)
     (valid : U256.gtCheck (c164A x) (Bytes.toU256 [13, 137, 232]) = 0)
     (dest : jumpdestOk code ret.toNat = true) (gas : c + 1197 ≤ G) (room : S.length + 8 < 1024)

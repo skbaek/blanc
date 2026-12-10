@@ -361,7 +361,7 @@ variable {ctx : CallContext} {P : Frame.Running → Prop} {W : World}
 /-- Skip the after-removal hook and return the caller delta and a zero hook delta. -/
 theorem after_removal_skip_forward {s : Frame.State} {m : Memory} {G c : Nat}
     {rawHooks delta fees off len : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [rawHooks.and mask160W, 0xa0, 0x140, delta, fees, off, len, 0x184e,
       0x1860, fees, 0xa0, 0x40, 0x5a6bcfda] m G c)
     (paid : m.size = 896)
@@ -588,7 +588,7 @@ theorem after_skip_caller_post_forward {s : Frame.State} {m : Memory} {G c : Nat
 /-- From the ordinary no-after-removal-hook entry through the caller posting dispatch. -/
 theorem after_removal_skip_to_post {s : Frame.State} {m : Memory} {G c : Nat}
     {rawHooks delta fees off len : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [rawHooks.and mask160W, 0xa0, 0x140, delta, fees, off, len, 0x184e,
       0x1860, fees, 0xa0, 0x40, 0x5a6bcfda] m G c)
     (paid : m.size = 896)

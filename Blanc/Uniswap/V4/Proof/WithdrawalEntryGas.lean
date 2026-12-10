@@ -134,14 +134,27 @@ theorem Lp.unlock_calldata (w : World) (t : U256) (x : Nat) (r : Address) :
   simp only [List.append_assoc]
   rfl
 
+/-- **The manager's forks have the rules the gas walks use** (`WalkRules`): each of Cancun
+through BPO2, decided. -/
+theorem managerForks_walkRules {f : Fork} (hf : f ∈ managerForks) : WalkRules f := by
+  have rules : ∀ f ∈ managerForks,
+      (Fork.ruleSet f).gas = pragueGasSchedule ∧ (Fork.ruleSet f).stateGas = none ∧
+      (Fork.ruleSet f).opcodes.push0 = true ∧ (Fork.ruleSet f).opcodes.shifts = true ∧
+      (Fork.ruleSet f).opcodes.transient = true ∧ (Fork.ruleSet f).opcodes.mcopy = true ∧
+      (Fork.ruleSet f).access = .eip2929 ∧ (Fork.ruleSet f).sstore = istanbulSstore ∧
+      ∀ a ∈ (Fork.ruleSet f).precompiles, a.toNat ≤ 0x100 := by
+    decide +kernel
+  obtain ⟨gas, noStateGas, push0, shifts, transient, mcopy, access, sstore, low⟩ := rules f hf
+  exact ⟨gas, noStateGas, push0, shifts, transient, mcopy, access, sstore, low⟩
+
 /-- **The request is what the body's walk reads** (`GasToCall.Req`), with the deadline word
 `2^256 − 1`: a frame of the position manager's code under a covered fork, not static, whose call
 data is the withdrawal request. -/
 theorem Lp.withdrawal_req {ctx : CallContext} (w : World) (t : U256) (x : Nat) (r : Address)
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false) :
     Req ctx 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff := by
-  refine ⟨hcode, hfork, ?_, ?_, ?_, ?_, ?_, ?_, hstatic⟩
+  refine ⟨hcode, managerForks_walkRules hfork, ?_, ?_, ?_, ?_, ?_, ?_, hstatic⟩
   · rw [hcd]
     exact Lp.withdrawal_length w t x r
   · unfold SelectorIs
@@ -207,7 +220,7 @@ gas), and its next step opens the child `unlockChild` for an access price `acc �
 is named, so that what follows it (its entry, its own walk) can be composed. -/
 theorem Lp.withdrawal_unlock_child {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
     (w : World) (t : U256) (x : Nat) (r : Address)
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false)
     (hdepth : ctx.depthLeft ≠ 0) (hrec : ctx.recipient = Posm.addr)
     (hlock : Lp.NoRequest W) (hmgr : W.state.getCode manager = managerCode)
@@ -241,7 +254,7 @@ the child's gas is at least
 account access, priced at most cold (`2600`). -/
 theorem Lp.withdrawal_opens_unlock {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
     (w : World) (t : U256) (x : Nat) (r : Address)
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false)
     (hdepth : ctx.depthLeft ≠ 0) (hrec : ctx.recipient = Posm.addr)
     (hlock : Lp.NoRequest W) (hmgr : W.state.getCode manager = managerCode)

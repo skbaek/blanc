@@ -11,7 +11,7 @@ open Blanc.Lift.UniswapV4.PositionManager.GasToCall (nextAt_trie jumpAt_trie)
 theorem positionCodeSizeWarmStep {ctx : CallContext} {s : Frame.State} {pc : Nat}
     {callee : U256} {S : List U256}
     (decoded : NextOp.At ctx.code pc (.plain .extcodesize))
-    (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (fork : WalkRules ctx.block.fork)
     (stack : s.machine.stack = callee :: S) (room : S.length < 1024)
     (gas : 100 ≤ s.machine.gasLeft) (warm : callee.toAddress ∈ s.accessedAddresses) :
     step ⟨pc, ctx, s⟩ = .ok (.next (pc + 1)
@@ -32,7 +32,7 @@ theorem positionCodeSizeWarmStep {ctx : CallContext} {s : Frame.State} {pc : Nat
 /-- Read the subscriber's code-size word at the notification's deployed account check. -/
 private theorem notifyCodeSizeStep {ctx : CallContext} {s : Frame.State}
     {callee : U256} {S : List U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (stack : s.machine.stack = callee :: S) (room : S.length < 1024)
     (gas : 2600 ≤ s.machine.gasLeft) :
     ∃ t charge, (charge = 100 ∨ charge = 2600) ∧
@@ -63,7 +63,7 @@ private theorem notifyCodeSizeStep {ctx : CallContext} {s : Frame.State}
 
 private theorem notifyCodeSize {ctx : CallContext} {s : Frame.State} {W : World}
     {callee : U256} {S : List U256} {m : Memory} {G c spent : Nat} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (callee :: S) m G c) (gas : c + 2600 ≤ G)
     (room : S.length < 1024) (cost : c + 2600 = spent)
     (k : ∀ t G', G ≤ G' → G' ≤ G + 2500 →
@@ -84,7 +84,7 @@ private theorem notifyCodeSize {ctx : CallContext} {s : Frame.State} {W : World}
 The only variable charge in this prefix is the account code read. -/
 theorem subscriber_callOperands {ctx : CallContext} {s : Frame.State} {W : World}
     {callee : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (callee :: 0x280 :: 0x5a6a :: callee :: S) m G c)
     (present : (W.state.get callee.toAddress).code.size.toU256 ≠ 0)
     (size : m.size = 992) (lengthWord : m.wordAt 0x280 = 100)
@@ -153,7 +153,7 @@ the prepared bytes in a zero-value child with the exact EIP-150 grant. The
 account read and call are budgeted at the cold price. -/
 theorem subscriber_call {ctx : CallContext} {s : Frame.State} {W : World}
     {callee : U256} {S : List U256} {m : Memory} {input : Bytes} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (callee :: 0x280 :: 0x5a6a :: callee :: S) m G c)
     (present : (W.state.get callee.toAddress).code.size.toU256 ≠ 0)
     (ordinary : getDelegatedCodeAddress (W.state.get callee.toAddress).code = none)
@@ -218,7 +218,7 @@ theorem subscriberChild_afterSuccess {ctx : CallContext} {s resumed : Frame.Stat
     {before after : World} {callee : U256} {S : List U256}
     {input output : Bytes} {available charge childGas : Nat}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (returned : resumeCaller ctx.block.rules
       (subscriberChild ctx before s callee (0x2b5 :: 0x4a73 :: S) input available charge)
       ⟨.call 0 0, false⟩ (.ok (.success output childGas meter after sub trail)) = .ok resumed)
@@ -342,7 +342,7 @@ the subscriber's code-size word is zero. Account access is priced cold in
 the 2634-gas bound. -/
 theorem subscriber_emptyCode {ctx : CallContext} {s : Frame.State} {W : World}
     {callee : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (callee :: 0x280 :: 0x5a6a :: callee :: S) m G c)
     (empty : (W.state.get callee.toAddress).code.size.toU256 = 0)
     (size : m.size = 992) (gas : c + 2634 ≤ G) (room : S.length + 7 < 1024) :
@@ -861,7 +861,7 @@ the error encoder in 28 caller gas. -/
 theorem subscriberChild_afterFailure {ctx : CallContext} {s resumed : Frame.State}
     {before : World} {callee : U256} {S : List U256} {input : Bytes}
     {available charge : Nat} {result : Frame.Result}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (failed : result.failed = true)
     (returned : resumeCaller ctx.block.rules
       (subscriberChild ctx before s callee (0x2b5 :: 0x4a73 :: S) input available charge)
@@ -919,7 +919,7 @@ the complete header and the unmodified return-data buffer after 151 gas. -/
 theorem subscriberChild_failureToCopy {ctx : CallContext} {s resumed : Frame.State}
     {before : World} {callee : U256} {S : List U256} {input : Bytes}
     {available charge : Nat} {result : Frame.Result}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (failed : result.failed = true)
     (returned : resumeCaller ctx.block.rules
       (subscriberChild ctx before s callee (0x2b5 :: 0x4a73 :: S) input available charge)
@@ -1169,7 +1169,7 @@ gas includes the branch, fixed writing work, copy and memory expansion. -/
 theorem subscriberChild_failureToRevert {ctx : CallContext} {s resumed : Frame.State}
     {before : World} {callee : U256} {S : List U256} {input : Bytes}
     {available charge : Nat} {result : Frame.Result}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (failed : result.failed = true)
     (returned : resumeCaller ctx.block.rules
       (subscriberChild ctx before s callee (0x2b5 :: 0x4a73 :: S) input available charge)

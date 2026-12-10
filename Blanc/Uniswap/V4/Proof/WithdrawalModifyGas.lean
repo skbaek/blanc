@@ -107,7 +107,7 @@ theorem modify_selector (X : Bytes) :
 frame of the manager's code as the manager, under a covered fork, not static, with no value,
 whose call data is `Lp.modifyCalldata W t x`. -/
 theorem Lp.modify_req {ctx : CallContext} (W : World) (t : U256) (x : Nat)
-    (hcode : ctx.code = managerCode) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = managerCode) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.modifyCalldata W t x) (hvalue : ctx.value = 0)
     (hstatic : ctx.isStatic = false) (hrec : ctx.recipient = manager) : Req ctx := by
   have hsize : ctx.calldata.length = 356 := by
@@ -122,7 +122,7 @@ theorem Lp.modify_req {ctx : CallContext} (W : World) (t : U256) (x : Nat)
   have hself : ctx.recipient.toU256 = 0x4444c5dc75cb358380d2e3de08a90 := by
     rw [hrec]
     decide +kernel
-  exact ⟨hcode.trans PoolManager.code_eq_managerCode.symm, hfork, hsize, hsel,
+  exact ⟨hcode.trans PoolManager.code_eq_managerCode.symm, managerForks_walkRules hfork, hsize, hsel,
     Lp.modify_cw W t x hcd 0x124 9 _ (by decide +kernel) rfl,
     Lp.modify_cw W t x hcd 0x144 10 _ (by decide +kernel) rfl, hvalue, hstatic, hself⟩
 
@@ -289,7 +289,7 @@ code: three storage reads priced cold and two writes priced at `22100`), in the 
 ticks' first words written (`worldTicks`). -/
 theorem Lp.modify_reaches_tick_flags {ctx : CallContext} {s : Frame.State} {g : Nat} {W : World}
     (a : Address) (t : U256) (x : Nat)
-    (hcode : ctx.code = managerCode) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = managerCode) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.modifyCalldata W t x) (hvalue : ctx.value = 0)
     (hstatic : ctx.isStatic = false) (hrec : ctx.recipient = manager)
     (F : Facts (Lp.callbackWorld W a) ctx) (T : TickFacts (Lp.callbackWorld W a) ctx)
@@ -377,7 +377,7 @@ private theorem Lp.modifyChild_gasBounds {ctx : CallContext} {before : World} {s
 private theorem Lp.withdrawal_finishesWithCallbackBounded {ctx : CallContext} {s : Frame.State}
     {G : Nat} {W : World}
     (w : World) (t : U256) (x : Nat) (r : Address)
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false)
     (hdepth : 2 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
@@ -606,7 +606,7 @@ The scoped continuation supplies the accounting and transfer conditions
 at the modification CALL selected by the execution prefix. -/
 theorem Lp.withdrawal_zero_finishesCounted {ctx : CallContext} {s : Frame.State}
     {G : Nat} {W : World} (t : U256) (recipient : Address) {g0 g1 d0 d1 : Nat}
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawal W t 0 recipient) (hstatic : ctx.isStatic = false)
     (hdepth : 4 + max d0 d1 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
@@ -647,7 +647,7 @@ theorem Lp.withdrawal_zero_finishesCounted {ctx : CallContext} {s : Frame.State}
     (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum (by omega) ?_
   intro callback state rec code caller value static depth block packet saved callbackFloor
     callbackLe width fresh
-  have cbFork : callback.message.context.block.fork ∈ forks := by rwa [block]
+  have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
   have cbDepth : 2 + max d0 d1 ≤ callback.message.context.depthLeft := by omega
   have cbMin : 23971 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
   obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, child, pending, _, spawned,
@@ -1741,7 +1741,7 @@ The scoped continuation supplies the accounting and transfer conditions at the
 modification CALL selected by the execution prefix. -/
 theorem Lp.withdrawal_negative_finishesCounted {ctx : CallContext} {s : Frame.State}
     {G : Nat} {W : World} (t : U256) (x : Nat) (recipient : Address) {g0 g1 d0 d1 : Nat}
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawal W t x recipient) (hstatic : ctx.isStatic = false)
     (hdepth : 4 + max d0 d1 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
@@ -1783,7 +1783,7 @@ theorem Lp.withdrawal_negative_finishesCounted {ctx : CallContext} {s : Frame.St
     (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum (by omega) ?_
   intro callback state rec code caller value static depth block packet saved callbackFloor
     callbackLe width fresh
-  have cbFork : callback.message.context.block.fork ∈ forks := by rwa [block]
+  have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
   have cbDepth : 2 + max d0 d1 ≤ callback.message.context.depthLeft := by omega
   have cbMin : 23971 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
   obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, child, pending, _, spawned,
@@ -1851,7 +1851,7 @@ The scoped continuation supplies the accounting, subscriber call, and transfer c
 at the modification CALL selected by the execution prefix. -/
 theorem Lp.withdrawal_negative_notified_finishesCounted {ctx : CallContext} {s : Frame.State}
     {G : Nat} {W : World} (t : U256) (x : Nat) (recipient : Address) {g0 g1 gs d0 d1 ds : Nat}
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawal W t x recipient) (hstatic : ctx.isStatic = false)
     (hdepth : max (4 + max d0 d1) (3 + ds) ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
@@ -1895,7 +1895,7 @@ theorem Lp.withdrawal_negative_notified_finishesCounted {ctx : CallContext} {s :
     (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum (by omega) ?_
   intro callback state rec code caller value static depth block packet saved callbackFloor
     callbackLe width fresh
-  have cbFork : callback.message.context.block.fork ∈ forks := by rwa [block]
+  have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
   have cbDepth : max (2 + max d0 d1) (1 + ds) ≤ callback.message.context.depthLeft := by omega
   have cbMin : 23971 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
   obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, child, pending, _, spawned,
@@ -1982,7 +1982,7 @@ The scoped continuation supplies the accounting, subscriber call, and transfer c
 at the modification CALL selected by the execution prefix. -/
 theorem Lp.withdrawal_zero_notified_finishesCounted {ctx : CallContext} {s : Frame.State}
     {G : Nat} {W : World} (t : U256) (recipient : Address) {g0 g1 gs d0 d1 ds : Nat}
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawal W t 0 recipient) (hstatic : ctx.isStatic = false)
     (hdepth : max (4 + max d0 d1) (3 + ds) ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
@@ -2025,7 +2025,7 @@ theorem Lp.withdrawal_zero_notified_finishesCounted {ctx : CallContext} {s : Fra
     (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum (by omega) ?_
   intro callback state rec code caller value static depth block packet saved callbackFloor
     callbackLe width fresh
-  have cbFork : callback.message.context.block.fork ∈ forks := by rwa [block]
+  have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
   have cbDepth : max (2 + max d0 d1) (1 + ds) ≤ callback.message.context.depthLeft := by omega
   have cbMin : 23971 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
   obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, child, pending, _, spawned,
@@ -2162,10 +2162,8 @@ theorem Lp.withdrawal_zero_notified_finishesCounted {ctx : CallContext} {s : Fra
       unfold accountDeltaWorld
       exact ite_eq_left (show (0 : U256) = 0 from rfl)
     exact Eq.mp (congrArg (fun w : World => tget w C postKey1 = 0) zeroPosting) unchanged
-  have notPrecompile : ¬ C.block.rules.isPrecompile managerWord.toAddress := by
-    have hord : ∀ f ∈ Blanc.Chain.forks, ¬ (Fork.ruleSet f).isPrecompile managerWord.toAddress := by
-      decide +kernel
-    exact hord _ request.fork
+  have notPrecompile : ¬ C.block.rules.isPrecompile managerWord.toAddress :=
+    request.fork.not_precompile (by decide +kernel)
   obtain ⟨_, running, modOut, G', meter, sub, trail, entered, ⟨modRun⟩, _, lowerGas, upperGas, _,
       chargeBound, settled⟩ :=
     modifyZero_successfulCall (f := child) (a := managerWord.toAddress)

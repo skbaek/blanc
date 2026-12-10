@@ -496,7 +496,7 @@ theorem Sh.call_step {pc : Nat} {s : Frame.State} {callee inI inS outI outS : U2
     {S : List U256} {m : Memory} {G c : Nat}
     (h : Sh W s ((G - c).toU256 :: callee :: 0 :: inI :: inS :: outI :: outS :: S) m G c)
     (hc : ctx.code = code) (hdec : nextAt code pc (.message .call) = true)
-    (hf : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hf : WalkRules ctx.block.fork)
     (hnd : getDelegatedCodeAddress (W.state.get callee.toAddress).code = none)
     (hdepth : ctx.depthLeft ≠ 0)
     (hext : calculateMemoryGasCost (memorySizeAfterAccesses m.size
@@ -625,7 +625,7 @@ absorbs the difference, so the count stays a closed numeral and what is left is 
 theorem Sh.sload {pc : Nat} {s : Frame.State} {key : U256} {S : List U256} {m : Memory}
     {G c : Nat} (h : Sh W s (key :: S) m G c) (hc : ctx.code = code)
     (hdec : nextAt code pc (.plain .sload) = true)
-    (hf : ctx.block.fork ∈ Blanc.Chain.forks) (hg : c + 2100 ≤ G) (hr : S.length < 1024)
+    (hf : WalkRules ctx.block.fork) (hg : c + 2100 ≤ G) (hr : S.length < 1024)
     (c' : Nat) (hc' : c + 2100 = c')
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 2000 →
       Sh W s' ((Jaune.State.get W.state ctx.recipient).storage.get key :: S) m G' c' →
@@ -653,7 +653,7 @@ and `G + 22100` that absorbs the difference. The refund counter is ignored. -/
 theorem Sh.sstore {pc : Nat} {s : Frame.State} {key v : U256} {S : List U256} {m : Memory}
     {G c : Nat} (h : Sh W s (key :: v :: S) m G c) (hc : ctx.code = code)
     (hdec : nextAt code pc (.plain .sstore) = true)
-    (hf : ctx.block.fork ∈ Blanc.Chain.forks) (hst : ctx.isStatic = false)
+    (hf : WalkRules ctx.block.fork) (hst : ctx.isStatic = false)
     (hg : c + 22100 ≤ G) (c' : Nat) (hc' : c + 22100 = c')
     (k : ∀ s' G', G ≤ G' → G' ≤ G + 22100 →
       Sh (sstoreWorld W ctx.recipient key v) s' S m G' c' → Reach ⟨pc + 1, ctx, s'⟩ P) :
@@ -895,7 +895,7 @@ checkpoint's paid memory and imports the child's world, full reply and unused ga
 theorem resumeCallSuccessNoCopy {ctx : CallContext} {child : Frame} {W : World}
     {S : List U256} {offset returnedGas : Nat} {output : Bytes}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (fork : WalkRules ctx.block.fork)
     (stack : child.checkpoint.stack = S) (room : S.length < 1024) :
     ∃ resumed, resumeCaller ctx.block.rules child ⟨.call offset 0, false⟩
       (.ok (.success output returnedGas meter W sub trail)) = .ok resumed ∧

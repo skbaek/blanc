@@ -288,7 +288,7 @@ theorem signed_cast128_forward {s : Frame.State} {m : Memory} {G c : Nat} {S : L
 /-- Join the two deployed signed principal and fee lanes when both casts succeed. -/
 theorem principal_fee_join_amounts_forward {s : Frame.State} {m : Memory} {G c : Nat}
     {x y z pd pid fees off len : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (x :: y :: z :: pd :: amountsTail pid fees off len) m G c)
     (hiFit : U256.signextend 0xf (pd.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128) =
       pd.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128)
@@ -388,7 +388,7 @@ theorem principal_fee_join_amounts_forward {s : Frame.State} {m : Memory} {G c :
 at `0x17c4` gets the low fee lane and then the high fee lane, ready for packing. -/
 theorem principal_fee_join_forward {s : Frame.State} {m : Memory} {G c : Nat}
     {x y z pid fees off len : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (x :: y :: z :: 0 :: amountsTail pid fees off len) m G c)
     (gas : c + 175 ≤ G)
     (k : ∀ t, Sh W t

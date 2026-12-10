@@ -191,7 +191,7 @@ theorem jd20c5 : jumpdestOk code (0x20c5 : U256).toNat = true := by decide +kern
 
 /-- The selector read (pc `0x22` to `0x28`, 12 gas): `JUMPDEST PUSH0 CALLDATALOAD PUSH1 0xe0 SHR`. -/
 theorem selector_read {s : Frame.State} {m : Memory} {G c : Nat} (hc : ctx.code = code)
-    (hf : ctx.block.fork ∈ Blanc.Chain.forks) (hsel : SelectorIs ctx.calldata)
+    (hf : WalkRules ctx.block.fork) (hsel : SelectorIs ctx.calldata)
     (h : Sh W s [] m G c) (hg : c + 12 ≤ G)
     (k : ∀ s', Sh W s' [selML] m G (c + 12) → Reach ⟨0x28, ctx, s'⟩ P) :
     Reach ⟨0x22, ctx, s⟩ P := by
@@ -246,7 +246,7 @@ pc `0x20c5` with the selector on the stack, the free-memory pointer written, and
 `G − 880` gas left: 42 for the prologue, 12 for the selector read, 22 for each of the thirty-six
 comparisons that miss and the one that hits, and 12 for the trampoline. -/
 theorem entry_exact {s : Frame.State} {G : Nat} (hc : ctx.code = code)
-    (hf : ctx.block.fork ∈ Blanc.Chain.forks) (hcd : ctx.calldata.length = 676)
+    (hf : WalkRules ctx.block.fork) (hcd : ctx.calldata.length = 676)
     (hsel : SelectorIs ctx.calldata) (h : Sh W s [] Memory.empty G 0) (hg : 880 ≤ G) :
     Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x20c5 ∧ r.context = ctx ∧ Sh W r.state [selML] mem0 G 880 := by
   refine prologue hc h hcd (by omega) fun s1 h1 => ?_
@@ -260,7 +260,7 @@ theorem entry_exact {s : Frame.State} {G : Nat} (hc : ctx.code = code)
 
 /-- **The bounded reading** of the same walk: at least `G − 880` gas left at the body. -/
 theorem entry_floor {s : Frame.State} {G : Nat} (hc : ctx.code = code)
-    (hf : ctx.block.fork ∈ Blanc.Chain.forks) (hcd : ctx.calldata.length = 676)
+    (hf : WalkRules ctx.block.fork) (hcd : ctx.calldata.length = 676)
     (hsel : SelectorIs ctx.calldata) (h : Sh W s [] Memory.empty G 0) (hg : 880 ≤ G) :
     Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x20c5 ∧ GasFloor G 880 r :=
   (entry_exact hc hf hcd hsel h hg).mono fun _ hr => ⟨hr.1, Nat.le_of_eq hr.2.2.gas.symm, hr.2.2.le⟩

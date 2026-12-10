@@ -669,7 +669,7 @@ one-word Q96 product route. It preserves memory and world and returns in exactly
 theorem amount1_negative_forward
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {a b z ret : U256} {S : List U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (a :: b :: z :: ret :: S) m G c)
     (ha : a.toNat < 2 ^ 160) (hb : b.toNat < 2 ^ 160) (neg : z.toInt.bmod (2 ^ 128) < 0)
     (fits : (z.toInt.bmod (2 ^ 128)).natAbs * absDiff a.toNat b.toNat < 2 ^ 256)
@@ -1417,7 +1417,7 @@ theorem amount0NegativeGas_le (a b z : U256) : amount0NegativeGas a b z ≤ 684 
 private theorem amount0_sorted_negative_forward
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {A B z ret : U256} {S : List U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (A :: B :: removalLiqWord z :: 0x44f5 :: ret :: S) m G c)
     (hA : A.toNat < 2 ^ 160) (hB : B.toNat < 2 ^ 160)
     (ordered : A.toNat ≤ B.toNat) (positive : 0 < A.toNat)
@@ -1480,7 +1480,7 @@ prices, executes the applicable FullMath path, and returns the model amount. -/
 theorem amount0_negative_forward
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {a b z ret : U256} {S : List U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (a :: b :: z :: ret :: S) m G c)
     (ha : a.toNat < 2 ^ 160) (hb : b.toNat < 2 ^ 160)
     (positive : 0 < min a.toNat b.toNat) (neg : z.toInt.bmod (2 ^ 128) < 0)

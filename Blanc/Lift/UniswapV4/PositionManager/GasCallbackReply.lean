@@ -832,7 +832,7 @@ address from slot 7, and loads the existing free-memory pointer. The caller
 pays at most 2201 gas, with the storage access priced cold in this bound. -/
 theorem subscriber_lookup {ctx : CallContext} {s : Frame.State} {W : World}
     {token delta first second : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (token :: delta :: second :: 0x2b5 :: 0x4a73 :: second :: first :: S) m G c)
     (size : m.size = 992) (free : m.wordAt 0x40 = 0x280)
     (gas : c + 2201 ≤ G) (room : S.length + 12 < 1024) :
@@ -1094,7 +1094,7 @@ and constructs the exact input bytes before entering the allocation helper.
 The storage access accounts for up to 2000 gas of variation in the bound. -/
 theorem subscriber_prepare {ctx : CallContext} {s : Frame.State} {W : World}
     {token delta first second : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (token :: delta :: second :: 0x2b5 :: 0x4a73 :: second :: first :: S) m G c)
     (size : m.size = 992) (free : m.wordAt 0x40 = 0x280)
     (gas : c + 2284 ≤ G) (room : S.length + 14 < 1024) :
@@ -1149,7 +1149,7 @@ reaches the deployed code check at `0x334b`, the free pointer is `0x320` and
 the target and bytes object remain on the stack. -/
 theorem subscriber_to_codecheck {ctx : CallContext} {s : Frame.State} {W : World}
     {token delta first second : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (token :: delta :: second :: 0x2b5 :: 0x4a73 :: second :: first :: S) m G c)
     (size : m.size = 992) (free : m.wordAt 0x40 = 0x280)
     (gas : c + 2372 ≤ G) (room : S.length + 14 < 1024) :
@@ -1242,7 +1242,7 @@ resumes with the decoded word available at the original free pointer. -/
 theorem currencyDelta_resumed32 {ctx : CallContext} {child : Frame} {resumed : Frame.State}
     {W : World} {S : List U256} {p gasReturned : Nat} {output : Bytes}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (fork : WalkRules ctx.block.fork)
     (checkpoint : child.checkpoint.stack = p.toU256 :: 0x4e08 :: S)
     (size : child.checkpoint.memory.size = 992)
     (free : child.checkpoint.memory.wordAt 0x40 = p.toU256)
@@ -1309,7 +1309,7 @@ theorem currencyDelta_resumed32 {ctx : CallContext} {child : Frame} {resumed : F
 caller allocator. The exact return buffer is available at every step. -/
 theorem currencyDelta_replyAllocateEntry {ctx : CallContext} {s : Frame.State} {W : World}
     {p : U256} {S : List U256} {m : Memory} {G c : Nat} {output : Bytes}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (1 :: p :: S) m G c) (reply : s.machine.returnData = output)
     (length : output.length = 32) (gas : c + 93 ≤ G) (room : S.length + 7 < 1024) :
     Reach ⟨0x4e97, ctx, s⟩ fun r => r.pc = 0x06ae ∧ r.context = ctx ∧
@@ -1560,7 +1560,7 @@ the caller's allocator, then enter the signed guard with that word. -/
 theorem currencyDelta_reply32 {ctx : CallContext} {child : Frame} {resumed : Frame.State}
     {W : World} {S : List U256} {p gasReturned : Nat} {output : Bytes}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (checkpoint : child.checkpoint.stack = p.toU256 :: 0x4e08 :: S)
     (size : child.checkpoint.memory.size = 992)
     (free : child.checkpoint.memory.wordAt 0x40 = p.toU256)
@@ -1619,7 +1619,7 @@ supplied continuation, preserving the free pointer. -/
 theorem takePair_takeReply {ctx : CallContext} {child : Frame} {resumed : Frame.State}
     {W : World} {ret : U256} {S : List U256} {q gasReturned : Nat} {output : Bytes}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (checkpoint : child.checkpoint.stack = q.toU256 :: ret :: S)
     (size : child.checkpoint.memory.size = 992)
     (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
@@ -1728,7 +1728,7 @@ private theorem callbackEmptyMcopy {ctx : CallContext} {s : Frame.State}
 /-- Allocate the empty bytes object before the Solidity ABI return encoder. -/
 private theorem callbackAllocateEmptyReturn {ctx : CallContext} {s : Frame.State} {W : World}
     {q : U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [0x91dd7346] m G c) (size : m.size = 992) (free : m.wordAt 0x40 = q)
     (pointer : q = 0x2c0 ∨ q = 0x360) (gas : c + 138 ≤ G)
     (k : ∀ t empty, empty.size = 992 → empty.wordAt 0x40 = q + 0x20 →
@@ -1894,7 +1894,7 @@ private theorem callbackEncodeEmptyHead {ctx : CallContext} {s : Frame.State} {W
 with both ABI words and the complete return window. -/
 private theorem callbackEncodeEmptyTail {ctx : CallContext} {s : Frame.State} {W : World}
     {q : U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [q, q + 0x40, 0x0339, 0x04f3, q + 0x20, q + 0x20, 0x91dd7346]
       m G (c + 207)) (size : m.size = 992) (offsetWord : m.wordAt (q + 0x20).toNat = 0x20)
     (bytesLength : m.wordAt q.toNat = 0)
@@ -1906,8 +1906,7 @@ private theorem callbackEncodeEmptyTail {ctx : CallContext} {s : Frame.State} {W
       Reach ⟨0x04f6, ctx, t⟩ P) :
     Reach ⟨0x02e5, ctx, s⟩ P := by
   have push0 := (forks_opcodes _ fork).1
-  have copyFork : ∀ f ∈ Blanc.Chain.forks, (Fork.ruleSet f).opcodes.mcopy = true := by decide +kernel
-  have copyEnabled : ctx.block.rules.opcodes.mcopy = true := copyFork _ fork
+  have copyEnabled : ctx.block.rules.opcodes.mcopy = true := fork.mcopy
   let base := q + 0x20
   let lengthSlot := q + 0x40
   let endSlot := q + 0x60
@@ -2043,7 +2042,7 @@ private theorem callbackEncodeEmptyTail {ctx : CallContext} {s : Frame.State} {W
 from the deployed RETURN. The caller uses 327 gas after leaving the action loop. -/
 theorem callback_returnEmpty {ctx : CallContext} {s : Frame.State} {W : World}
     {q : U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [0x91dd7346] m G c) (size : m.size = 992) (free : m.wordAt 0x40 = q)
     (pointer : q = 0x2c0 ∨ q = 0x360) (gas : c + 327 ≤ G) :
     ∃ out, Nonempty (Frame.Run ⟨0x1957, ctx, s⟩
@@ -2118,7 +2117,7 @@ private theorem modifyLiquiditiesUnlockReply_length : modifyLiquiditiesUnlockRep
 the return data and the caller's saved continuation. -/
 private theorem modifyLiquidities_successfulReplyHeader {ctx : CallContext} {s0 : Frame.State} {W : World}
     {S : List U256} {m : Memory} {G c : Nat} {output : Bytes} {deadline : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h0 : Sh W s0 (1 :: 0x80 :: deadline :: 0x240 :: 0x64 :: 0xdd46508f :: S) m G c)
     (reply0 : s0.machine.returnData = output) (replySize : output.length = 64)
     (gas : c + 43 ≤ G) (room : S.length + 16 < 1024) :
@@ -2482,7 +2481,7 @@ private theorem outerReply_allocateObject {ctx : CallContext} {s : Frame.State} 
 private theorem outerReply_storeObject {ctx : CallContext} {s : Frame.State} {W : World}
     {S : List U256} {m : Memory} {G c : Nat} {deadline : U256}
     {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h462 : Sh W s (0 :: 0xc0 :: 0xc0 :: 0x2216 :: 0xc0 :: deadline :: 0x240 :: 0x64 ::
       0xdd46508f :: S) m G (c + 462)) (size : m.size = 832)
     (gas : c + 546 ≤ G) (room : S.length + 16 < 1024)
@@ -2499,8 +2498,7 @@ private theorem outerReply_storeObject {ctx : CallContext} {s : Frame.State} {W 
       (calculateMemoryGasCost (memorySizeAfterAccesses stored.size [(0xe0, 32)]) -
         calculateMemoryGasCost stored.size) = 3 := by rw [storedSize]; decide
   have pushEnabled := (forks_opcodes _ fork).1
-  have copyFork : ∀ f ∈ Blanc.Chain.forks, (Fork.ruleSet f).opcodes.mcopy = true := by decide +kernel
-  have copyEnabled : ctx.block.rules.opcodes.mcopy = true := copyFork _ fork
+  have copyEnabled : ctx.block.rules.opcodes.mcopy = true := fork.mcopy
   refine h462.jumpdest hc (pc := 0x285a) (jumpAt_trie (by decide +kernel)) (by omega) (c + 463) (by omega) fun _ h463 => ?_
   refine h463.dup hc (pc := 0x285b) 2 (v := 0xc0) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega) (c + 466) (by omega) fun _ h466 => ?_
@@ -2554,7 +2552,7 @@ private theorem outerReply_storeObject {ctx : CallContext} {s : Frame.State} {W 
 
 private theorem outerReply_clearLocker {ctx : CallContext} {s : Frame.State} {W : World}
     {S : List U256} {m : Memory} {G c : Nat} {deadline : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks) (notStatic : ctx.isStatic = false)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork) (notStatic : ctx.isStatic = false)
     (h546 : Sh W s (0xc0 :: deadline :: 0x240 :: 0x64 :: 0xdd46508f :: S) m G (c + 546))
     (gas : c + 693 ≤ G) (room : S.length + 16 < 1024) :
     Reach ⟨0x2216, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
@@ -2598,7 +2596,7 @@ outer PositionManager frame consumes 693 gas and stops with no output.
 Its final memory and stack are exact, and the locker word is cleared. -/
 theorem modifyLiquidities_finishUnlockReply {ctx : CallContext} {s : Frame.State} {W : World}
     {S : List U256} {m : Memory} {G c : Nat} {deadline : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks) (notStatic : ctx.isStatic = false)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork) (notStatic : ctx.isStatic = false)
     (initial : Sh W s (1 :: 0x80 :: deadline :: 0x240 :: 0x64 :: 0xdd46508f :: S) m G c)
     (reply : s.machine.returnData = modifyLiquiditiesUnlockReply)
     (size : m.size = 832) (gas : c + 693 ≤ G) (room : S.length + 16 < 1024) :
@@ -2665,7 +2663,7 @@ theorem modifyLiquidities_finishUnlockSpawn {r : Frame.Running} {child : Frame}
     {running : Frame.Running} {raw : Frame.Exit} {W : World}
     {deadline : U256} {gasReturned : Nat}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (hc : r.context.code = code) (fork : r.context.block.fork ∈ Blanc.Chain.forks)
+    (hc : r.context.code = code) (fork : WalkRules r.context.block.fork)
     (notStatic : r.context.isStatic = false)
     (spawn : step r = .ok (.spawn child ⟨.call 0x80 0, false⟩ 0x21bb))
     (entered : enter child = .run running) (run : Frame.Run running (.exit (.ok raw)))

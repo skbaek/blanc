@@ -278,7 +278,7 @@ open Jaune Blanc.Lift
 the return data and the caller's saved continuation. -/
 private theorem unlock_successfulReplyHeader {ctx : CallContext} {s0 : Frame.State} {W : World}
     {S : List U256} {m : Memory} {G c : Nat} {output : Bytes}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h0 : Sh W s0 (1 :: 0xa0 :: 0x48c89491 :: S) m G c)
     (reply0 : s0.machine.returnData = output) (replySize : output.length = 64)
     (gas : c + 56 ≤ G) (room : S.length + 16 < 1024) :
@@ -664,7 +664,7 @@ private theorem unlock_replyDecode {ctx : CallContext} {s : Frame.State} {W : Wo
 
 private theorem unlock_replyCount {ctx : CallContext} {s : Frame.State} {W : World}
     {S : List U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h412 : Sh W s (0xe0 :: 0xc0 :: 0 :: 0xe0 :: 0x48c89491 :: S) m G (c + 412))
     (paid : m.size = 864)
     (countZero : (W.transientStorage.getD ctx.recipient .empty).get countSlotU256 = 0)
@@ -674,11 +674,8 @@ private theorem unlock_replyCount {ctx : CallContext} {s : Frame.State} {W : Wor
       Reach ⟨0x2381, ctx, t⟩ P) :
     Reach ⟨0x249e, ctx, s⟩ P := by
   have pushEnabled := (forks_opcodes _ fork).1
-  have copyFork : ∀ f ∈ Blanc.Chain.forks, (Fork.ruleSet f).opcodes.mcopy = true := by decide +kernel
-  have copyEnabled : ctx.block.rules.opcodes.mcopy = true := copyFork _ fork
-  have transientFork : ∀ f ∈ Blanc.Chain.forks, (Fork.ruleSet f).opcodes.transient = true := by
-    decide +kernel
-  have transientEnabled : ctx.block.rules.opcodes.transient = true := transientFork _ fork
+  have copyEnabled : ctx.block.rules.opcodes.mcopy = true := fork.mcopy
+  have transientEnabled : ctx.block.rules.opcodes.transient = true := fork.transient
   refine h412.jumpdest hc (pc := 0x249e) (jumpAt_trie (by decide +kernel)) (by omega) (c + 413) (by omega) fun _ h413 => ?_
   refine h413.dup hc (pc := 0x249f) 2 (v := 0x0) rfl (nextAt_trie (by decide +kernel))
     (by omega) (by simp only [List.length_cons]; omega) (c + 416) (by omega) fun _ h416 => ?_
@@ -768,7 +765,7 @@ private theorem unlock_replyCount {ctx : CallContext} {s : Frame.State} {W : Wor
 
 private theorem unlock_replyEncode {ctx : CallContext} {s : Frame.State} {W : World}
     {S : List U256} {m : Memory} {G c : Nat} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (notStatic : ctx.isStatic = false)
     (h630 : Sh W s (0xe0 :: 0x48c89491 :: S) m G (c + 630))
     (paid : m.size = 864) (free : m.wordAt 0x40 = 0x100) (empty : m.wordAt 0xe0 = 0)
@@ -781,11 +778,8 @@ private theorem unlock_replyEncode {ctx : CallContext} {s : Frame.State} {W : Wo
       Reach ⟨0x23f1, ctx, t⟩ P) :
     Reach ⟨0x2381, ctx, s⟩ P := by
   have pushEnabled := (forks_opcodes _ fork).1
-  have copyFork : ∀ f ∈ Blanc.Chain.forks, (Fork.ruleSet f).opcodes.mcopy = true := by decide +kernel
-  have copyEnabled : ctx.block.rules.opcodes.mcopy = true := copyFork _ fork
-  have transientFork : ∀ f ∈ Blanc.Chain.forks, (Fork.ruleSet f).opcodes.transient = true := by
-    decide +kernel
-  have transientEnabled : ctx.block.rules.opcodes.transient = true := transientFork _ fork
+  have copyEnabled : ctx.block.rules.opcodes.mcopy = true := fork.mcopy
+  have transientEnabled : ctx.block.rules.opcodes.transient = true := fork.transient
   refine h630.push hc (pc := 0x2381) [0x40] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
     0x40 (c + 633) rfl (by omega) fun _ h633 => ?_
@@ -925,7 +919,7 @@ actual unlock at pc `0x234c`. At zero outstanding delta count, the
 deployed frame clears its lock and returns the empty bytes encoding. -/
 theorem unlock_returnFromCallback {ctx : CallContext} {s : Frame.State} {W : World}
     {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (notStatic : ctx.isStatic = false)
     (h : Sh W s [1, 0xa0, 0x48c89491] m G c)
     (reply : s.machine.returnData = emptyReply)
@@ -1004,7 +998,7 @@ execution. The zero-count premise is on the world committed by that child. -/
 theorem unlock_finishCallbackSpawn {r : Frame.Running} {child : Frame}
     {running : Frame.Running} {raw : Frame.Exit} {W : World}
     {returnedGas : Nat} {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (hc : r.context.code = code) (fork : r.context.block.fork ∈ Blanc.Chain.forks)
+    (hc : r.context.code = code) (fork : WalkRules r.context.block.fork)
     (notStatic : r.context.isStatic = false)
     (spawn : step r = .ok (.spawn child ⟨.call 0xa0 0, false⟩ 0x234c))
     (entered : enter child = .run running) (run : Frame.Run running (.exit (.ok raw)))

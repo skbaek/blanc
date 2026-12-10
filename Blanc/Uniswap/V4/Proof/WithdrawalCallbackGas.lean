@@ -288,7 +288,7 @@ theorem Lp.callbackCalldata_length (t : U256) (x : Nat) (c0 c1 r : Address) :
 position manager's code under a covered fork, called by the manager with no value, whose call
 data is `unlockCallback(bytes)` on the request's two actions. -/
 theorem Lp.callback_req {ctx : CallContext} (W : World) (a : Address) (t : U256) (x : Nat)
-    (c0 c1 r : Address) (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (c0 c1 r : Address) (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.callbackCalldata t x c0 c1 r) (hvalue : ctx.value = 0)
     (hcaller : ctx.caller = manager) : Req ctx (Lp.vals W a t x) := by
   have hw : ∀ (o : U256) (k : Nat) (w : U256), o.toNat = 4 + 32 * k →
@@ -296,7 +296,7 @@ theorem Lp.callback_req {ctx : CallContext} (W : World) (a : Address) (t : U256)
         Bytes.toU256 (ctx.calldata.sliceD o.toNat 32 0) = w := fun o k w ho hk => by
     rw [hcd]
     exact Lp.callback_word t x c0 c1 r o k w ho hk
-  refine ⟨hcode, hfork, ?_, hvalue, ?_, ?_, hw 0x4 0 _ (by decide +kernel) rfl,
+  refine ⟨hcode, managerForks_walkRules hfork, ?_, hvalue, ?_, ?_, hw 0x4 0 _ (by decide +kernel) rfl,
     hw 0x24 1 _ (by decide +kernel) rfl, hw 0x44 2 _ (by decide +kernel) rfl,
     hw 0x64 3 _ (by decide +kernel) rfl, hw 0x84 4 _ (by decide +kernel) rfl,
     hw 0xa4 5 _ (by decide +kernel) rfl, hw 0xc4 6 _ (by decide +kernel) rfl,
@@ -412,7 +412,7 @@ from the same world; the child's gas is at least `except64th (g − 23971)` and 
 the child enters its code as a fresh frame `cr` with that gas. -/
 theorem Lp.callback_opens_modify {ctx : CallContext} {s : Frame.State} {g : Nat} {W : World}
     (a : Address) (t : U256) (x : Nat) (c0 c1 r : Address)
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.callbackCalldata t x c0 c1 r) (hvalue : ctx.value = 0)
     (hdepth : ctx.depthLeft ≠ 0) (hrec : ctx.recipient = Posm.addr)
     (hcaller : ctx.caller = manager) (hside : Lp.ApprovedOrOwner W a t)
@@ -502,7 +502,7 @@ each frame's own code (`1658` and `1090`, exact; at most `21371`, its seven stor
 cold) and its `CALL`'s account access priced cold (`2600`, from above). -/
 theorem Lp.withdrawal_opens_modify {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
     (w : World) (t : U256) (x : Nat) (r : Address)
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false)
     (hdepth : 3 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
     (hlock : Lp.NoRequest W) (hlocked : Locked W)
@@ -581,7 +581,7 @@ return. Each outer frame uses its retained gas to finish even with no child refu
 theorem Lp.withdrawal_finishesWithCallback {ctx : CallContext} {s : Frame.State}
     {G : Nat} {W : World}
     (w : World) (t : U256) (x : Nat) (r : Address)
-    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ forks)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
     (hcd : ctx.calldata = Lp.withdrawal w t x r) (hstatic : ctx.isStatic = false)
     (hdepth : 2 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
     (hlock : Lp.NoRequest W) (hlocked : Locked W)

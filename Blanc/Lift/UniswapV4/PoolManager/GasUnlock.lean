@@ -60,7 +60,7 @@ data whose selector is `unlock(bytes)`' and whose `bytes` argument starts at off
 `0x240` bytes long; no value sent; and a frame that is not static (the flag is written). -/
 structure Req (ctx : CallContext) : Prop where
   code : ctx.code = code
-  fork : ctx.block.fork ∈ Blanc.Chain.forks
+  fork : WalkRules ctx.block.fork
   size : ctx.calldata.length = 644
   sel : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0) 32 0) >>> (U256.toNat 0xe0) = 0x48c89491
   off : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0x4) 32 0) = 0x20
@@ -197,7 +197,7 @@ theorem prologue {s : Frame.State} {G : Nat} (R : Req ctx)
 /-- The selector read and the first comparison (pc `0x12` to `0x24`, 39 gas): the selector is
 read off the call data's first word, and is not `0x00fdd58e`. -/
 private theorem selectorFirstMiss {s : Frame.State} {G : Nat} {selector : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (read : Bytes.toU256 (ctx.calldata.sliceD (U256.toNat 0) 32 0) >>> (U256.toNat 0xe0) = selector)
     (miss : U256.eqCheck 0xfdd58e selector = 0)
     (h10 : Sh W s [0xa0] mem0 G 45)
@@ -957,7 +957,7 @@ theorem to_callback_call {s : Frame.State} {G : Nat} (R : Req ctx) (hlock : Flag
 keeps the prologue's paid memory. -/
 private theorem exttload_dispatchPrefix {ctx : CallContext} {s : Frame.State} {W : World}
     {G : Nat} {key : U256} {P : Frame.Running → Prop}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (packet : ctx.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
     (initial : Sh W s [] Memory.empty G 0) (gas : 84 ≤ G)
     (k : ∀ t, Sh W t [0xf135baaa] mem0 G 84 → Reach ⟨0x24, ctx, t⟩ P) :
@@ -1060,7 +1060,7 @@ private theorem takePacket_selector (currency recipient amount : U256) :
 the paid prologue memory. -/
 theorem take_dispatch {ctx : CallContext} {s : Frame.State} {W : World}
     {G : Nat} {currency recipient amount : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (packet : ctx.calldata = takePacket currency recipient amount)
     (initial : Sh W s [] Memory.empty G 0) (gas : 150 ≤ G) :
     Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x2ae0 ∧ r.context = ctx ∧
@@ -1090,7 +1090,7 @@ theorem take_callDispatch {f : Frame} {a : Address} {currency recipient amount :
     (callee : f.message.codeAddress = some a)
     (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
     (hc : f.message.context.code = code)
-    (fork : f.message.context.block.fork ∈ Blanc.Chain.forks)
+    (fork : WalkRules f.message.context.block.fork)
     (noValue : f.message.context.value = 0)
     (packet : f.message.context.calldata = takePacket currency recipient amount)
     (gas : 150 ≤ f.message.gas) :
@@ -1179,7 +1179,7 @@ private theorem takePacket_readWord (head suffix : Bytes) (word : U256) :
 deployed unlocked-manager test. This prefix preserves the child world. -/
 theorem take_entryChecks {ctx : CallContext} {s : Frame.State} {W : World}
     {G : Nat} {currency recipient amount : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (packet : ctx.calldata = takePacket currency recipient amount)
     (canonicalCurrency : U256.and currency 0xffffffffffffffffffffffffffffffffffffffff = currency)
     (canonicalRecipient : U256.and recipient 0xffffffffffffffffffffffffffffffffffffffff = recipient)
@@ -1297,7 +1297,7 @@ theorem take_entryChecks {ctx : CallContext} {s : Frame.State} {W : World}
 transient accounting helper with its negated signed word. -/
 theorem take_debitEntry {ctx : CallContext} {s : Frame.State} {W : World}
     {currency recipient amount : U256} {G : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [recipient, amount, currency, 0x0b0d9c09] mem0 G 443)
     (fits : amount < (0x80000000000000000000000000000000 : U256)) (gas : 547 ≤ G) :
     let debit := U256.signextend 0xf (0 - U256.signextend 0xf amount)
@@ -1397,7 +1397,7 @@ theorem take_callDebitEntry {f : Frame} {a : Address} {currency recipient amount
     (kind : f.message.kind = .call) (callee : f.message.codeAddress = some a)
     (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
     (hc : f.message.context.code = code)
-    (fork : f.message.context.block.fork ∈ Blanc.Chain.forks)
+    (fork : WalkRules f.message.context.block.fork)
     (noValue : f.message.context.value = 0)
     (packet : f.message.context.calldata = takePacket currency recipient amount)
     (canonicalCurrency : U256.and currency 0xffffffffffffffffffffffffffffffffffffffff = currency)
@@ -1430,7 +1430,7 @@ theorem take_callDebitEntry {f : Frame} {a : Address} {currency recipient amount
 /-- Hash the account-delta mapping key in two already-paid scratch words. -/
 theorem accountDelta_keyWalk {ctx : CallContext} {s : Frame.State} {W : World}
     {currency target debit ret : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (currency :: debit :: target :: ret :: S) m G c)
     (nonzero : U256.signextend 0xf debit ≠ 0)
     (aligned : 32 ∣ m.size) (paid : 64 ≤ m.size) (gas : c + 130 ≤ G) (room : S.length + 12 < 1024) :
@@ -1543,7 +1543,7 @@ theorem accountDelta_keyWalk {ctx : CallContext} {s : Frame.State} {W : World}
 /-- The take path uses the account-delta key walk with its 96-byte memory. -/
 theorem take_debitKey {ctx : CallContext} {s : Frame.State} {W : World}
     {currency target debit ret : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (currency :: debit :: target :: ret :: S) m G c)
     (nonzero : U256.signextend 0xf debit ≠ 0)
     (size : m.size = 96) (gas : c + 130 ≤ G) (room : S.length + 12 < 1024) :
@@ -1726,7 +1726,7 @@ theorem creditEmptySlot_words (W : World) (manager : Address) {key delta : U256}
 The deployed take reaches its transfer helper with the two writes applied. -/
 theorem take_postExactCredit {ctx : CallContext} {s : Frame.State} {W : World}
     {key amount : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks) (notStatic : ctx.isStatic = false)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork) (notStatic : ctx.isStatic = false)
     (h : Sh W s (key :: (0 - amount) :: 0x2b67 :: S) m G c)
     (credit : (W.transientStorage.getD ctx.recipient .empty).get key = amount)
     (fits : amount.toNat < 2 ^ 127) (distinct : key ≠ countSlotU256)
@@ -1857,7 +1857,7 @@ private theorem take_transferCheck {ctx : CallContext} {s : Frame.State} {W : Wo
 input and output windows and the remaining gas as the requested gas. -/
 theorem take_nativeTransferReady {ctx : CallContext} {s : Frame.State} {W : World}
     {recipient amount : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (0 :: recipient :: amount :: S) m G c)
     (gas : c + 61 ≤ G) (room : S.length + 9 < 1024) :
     Reach ⟨0x31f8, ctx, s⟩ fun r => r.pc = 0x3222 ∧ r.context = ctx ∧
@@ -1896,7 +1896,7 @@ def takeTransferPacket (recipient amount : U256) : Bytes :=
 output window at zero. The three writes pay the memory expansion. -/
 theorem take_erc20TransferReady {ctx : CallContext} {s : Frame.State} {W : World}
     {currency recipient amount : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (currency :: recipient :: amount :: S) m G c)
     (nonzero : currency ≠ 0) (canonicalCurrency : U256.and currency mask160 = currency)
     (canonicalRecipient : U256.and recipient mask160 = recipient)
@@ -2019,7 +2019,7 @@ theorem take_erc20TransferReady {ctx : CallContext} {s : Frame.State} {W : World
 /-- Open the ERC-20 transfer and record its pre-CALL world. -/
 private theorem take_erc20TransferCallWithWorld {ctx : CallContext} {s : Frame.State} {W : World}
     {currency recipient amount : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (currency :: recipient :: amount :: S) m G c)
     (nonzero : currency ≠ 0) (canonicalCurrency : U256.and currency mask160 = currency)
     (canonicalRecipient : U256.and recipient mask160 = recipient)
@@ -2060,7 +2060,7 @@ private theorem take_erc20TransferCallWithWorld {ctx : CallContext} {s : Frame.S
 zero value and the EIP-150 gas grant. -/
 theorem take_erc20TransferCall {ctx : CallContext} {s : Frame.State} {W : World}
     {currency recipient amount : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (currency :: recipient :: amount :: S) m G c)
     (nonzero : currency ≠ 0) (canonicalCurrency : U256.and currency mask160 = currency)
     (canonicalRecipient : U256.and recipient mask160 = recipient)
@@ -2090,7 +2090,7 @@ def takeNativeTariff (ctx : CallContext) (s : Frame.State) (callee : Address) : 
 
 private theorem take_nativeCallStep {ctx : CallContext} {s : Frame.State}
     {requested recipient amount : U256} {S : List U256} {cost childGas : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (notStatic : ctx.isStatic = false)
     (stack : s.machine.stack = requested :: recipient :: amount :: 0 :: 0 :: 0 :: 0 :: S)
     (ordinary : getDelegatedCodeAddress (s.code recipient.toAddress) = none)
@@ -2135,7 +2135,7 @@ private theorem take_nativeCallStep {ctx : CallContext} {s : Frame.State}
 /-- Open the native transfer and record its pre-CALL world. -/
 private theorem take_nativeTransferCallWithWorld {ctx : CallContext} {s : Frame.State} {W : World}
     {recipient amount : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (0 :: recipient :: amount :: S) m G c)
     (notStatic : ctx.isStatic = false) (nonzero : amount ≠ 0)
     (ordinary : getDelegatedCodeAddress (W.state.get recipient.toAddress).code = none)
@@ -2205,7 +2205,7 @@ private theorem take_nativeTransferCallWithWorld {ctx : CallContext} {s : Frame.
 and the fork's applicable access and account-creation charges. -/
 theorem take_nativeTransferCall {ctx : CallContext} {s : Frame.State} {W : World}
     {recipient amount : U256} {S : List U256} {m : Memory} {G c : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (0 :: recipient :: amount :: S) m G c)
     (notStatic : ctx.isStatic = false) (nonzero : amount ≠ 0)
     (ordinary : getDelegatedCodeAddress (W.state.get recipient.toAddress).code = none)
@@ -2231,7 +2231,7 @@ the caller's zero-based output capacity. -/
 theorem take_resumeSuccessfulTransfer {ctx : CallContext} {child : Frame} {W : World}
     {S : List U256} {capacity returnedGas : Nat} {output : Bytes}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (fork : WalkRules ctx.block.fork)
     (checkpoint : child.checkpoint.stack = S) (room : S.length < 1024) :
     let result := Frame.Result.success output returnedGas meter W sub trail
     ∃ resumed, resumeCaller ctx.block.rules child ⟨.call 0 capacity, false⟩ (.ok result) = .ok resumed ∧
@@ -2483,7 +2483,7 @@ fresh PoolManager take consumes that credit and reaches its transfer arm. -/
 theorem take_callPosted {f : Frame} {a : Address} {currency recipient amount : U256}
     (kind : f.message.kind = .call) (callee : f.message.codeAddress = some a)
     (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
-    (hc : f.message.context.code = code) (fork : f.message.context.block.fork ∈ Blanc.Chain.forks)
+    (hc : f.message.context.code = code) (fork : WalkRules f.message.context.block.fork)
     (noValue : f.message.context.value = 0) (notStatic : f.message.context.isStatic = false)
     (packet : f.message.context.calldata = takePacket currency recipient amount)
     (canonicalCurrency : U256.and currency mask160 = currency)
@@ -2569,7 +2569,7 @@ successfully with the world returned by that child. -/
 theorem take_finishNativeSpawn {r : Frame.Running} {child : Frame} {W : World}
     {recipient : U256} {S : List U256} {returnedGas : Nat} {output : Bytes}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (hc : r.context.code = code) (fork : r.context.block.fork ∈ Blanc.Chain.forks)
+    (hc : r.context.code = code) (fork : WalkRules r.context.block.fork)
     (spawn : step r = .ok (.spawn child ⟨.call 0 0, false⟩ 0x3223))
     (checkpoint : child.checkpoint.stack = recipient :: 0x0e2f :: S)
     (settled : TakeTransferSettles child (.success output returnedGas meter W sub trail))
@@ -2588,7 +2588,7 @@ resumes the take and stops with that child's world. -/
 theorem take_finishERC20Spawn {r : Frame.Running} {child : Frame} {W : World}
     {currency : U256} {S : List U256} {returnedGas : Nat} {output : Bytes}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
-    (hc : r.context.code = code) (fork : r.context.block.fork ∈ Blanc.Chain.forks)
+    (hc : r.context.code = code) (fork : WalkRules r.context.block.fork)
     (spawn : step r = .ok (.spawn child ⟨.call 0 32, false⟩ 0x3342))
     (checkpoint : child.checkpoint.stack = 0x40 :: 0 :: 0xa0 :: currency :: 0x0e2f :: S)
     (settled : TakeTransferSettles child (.success output returnedGas meter W sub trail))
@@ -2647,7 +2647,7 @@ transfer and continue to the take's actual STOP. The caller retains a
 sufficient reserve to finish even when the child returns no gas. -/
 private theorem take_nativeTransferRun {postWorld : World → Prop} {ctx : CallContext} {s : Frame.State} {W : World}
     {recipient amount : U256} {S : List U256} {m : Memory} {G c spend : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (0 :: recipient :: amount :: 0x0e2f :: S) m G c)
     (notStatic : ctx.isStatic = false) (nonzero : amount ≠ 0)
     (ordinary : getDelegatedCodeAddress (W.state.get recipient.toAddress).code = none)
@@ -2716,7 +2716,7 @@ private theorem take_nativeTransferRun {postWorld : World → Prop} {ctx : CallC
 transfer and continue to the take's actual STOP. -/
 private theorem take_erc20TransferRun {postWorld : World → Prop} {ctx : CallContext} {s : Frame.State} {W : World}
     {currency recipient amount : U256} {S : List U256} {m : Memory} {G c spend : Nat}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s (currency :: recipient :: amount :: 0x0e2f :: S) m G c)
     (notStatic : ctx.isStatic = false)
     (nonzero : currency ≠ 0) (canonicalCurrency : U256.and currency mask160 = currency)
@@ -2795,7 +2795,7 @@ theorem take_successfulCallWithPostedWorld {f : Frame} {a : Address} {currency r
     {postWorld : World → Prop} {spend : Nat}
     (kind : f.message.kind = .call) (callee : f.message.codeAddress = some a)
     (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
-    (hc : f.message.context.code = code) (fork : f.message.context.block.fork ∈ Blanc.Chain.forks)
+    (hc : f.message.context.code = code) (fork : WalkRules f.message.context.block.fork)
     (noValue : f.message.context.value = 0) (notStatic : f.message.context.isStatic = false)
     (packet : f.message.context.calldata = takePacket currency recipient amount)
     (canonicalCurrency : U256.and currency mask160 = currency)
@@ -2905,7 +2905,7 @@ theorem take_successfulCall {f : Frame} {a : Address} {currency recipient amount
     {postWorld : World → Prop}
     (kind : f.message.kind = .call) (callee : f.message.codeAddress = some a)
     (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
-    (hc : f.message.context.code = code) (fork : f.message.context.block.fork ∈ Blanc.Chain.forks)
+    (hc : f.message.context.code = code) (fork : WalkRules f.message.context.block.fork)
     (noValue : f.message.context.value = 0) (notStatic : f.message.context.isStatic = false)
     (packet : f.message.context.calldata = takePacket currency recipient amount)
     (canonicalCurrency : U256.and currency mask160 = currency)
@@ -3044,7 +3044,7 @@ private theorem exttload_dispatchRows25 {ctx : CallContext} {s : Frame.State} {W
 with the selector on the stack, the prologue memory and 700 gas spent. -/
 theorem exttload_dispatch {ctx : CallContext} {s : Frame.State} {W : World}
     {G : Nat} {key : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (packet : ctx.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
     (initial : Sh W s [] Memory.empty G 0) (gas : 700 ≤ G) :
     Reach ⟨0, ctx, s⟩ fun r =>
@@ -3062,7 +3062,7 @@ recipient's transient word at the supplied key. The prologue has paid for 96
 bytes of memory, so this body spends 159 gas and preserves the world. -/
 theorem exttload_body {ctx : CallContext} {s : Frame.State} {W : World} {S : List U256}
     {m : Memory} {G : Nat} {key : U256}
-    (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (noValue : ctx.value = 0) (packet : ctx.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
     (initial : Sh W s S m G 0) (memSize : m.size = 96)
     (gas : 159 ≤ G) (room : S.length + 3 < 1024) :
@@ -3171,7 +3171,7 @@ theorem exttload_body {ctx : CallContext} {s : Frame.State} {W : World} {S : Lis
 /-- From fresh PoolManager frame entry, the deployed single-key query
 returns the current recipient's transient word in exactly 859 gas. -/
 theorem exttload_run {ctx : CallContext} {s : Frame.State} {W : World}
-    {G : Nat} {key : U256} (hc : ctx.code = code) (fork : ctx.block.fork ∈ Blanc.Chain.forks)
+    {G : Nat} {key : U256} (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (noValue : ctx.value = 0) (packet : ctx.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
     (initial : Sh W s [] Memory.empty G 0) (gas : 859 ≤ G) :
     ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩
@@ -3196,7 +3196,7 @@ theorem exttload_call {f : Frame} {a : Address} {key : U256}
     (callee : f.message.codeAddress = some a)
     (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
     (hc : f.message.context.code = code)
-    (fork : f.message.context.block.fork ∈ Blanc.Chain.forks)
+    (fork : WalkRules f.message.context.block.fork)
     (noValue : f.message.context.value = 0)
     (packet : f.message.context.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ key.toBytes)
     (gas : 859 ≤ f.message.gas) :
