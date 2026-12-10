@@ -1,0 +1,374 @@
+import Blanc.Lift.UniswapV4.PositionManager.HandlerKit
+import Blanc.Lift.UniswapV4.PositionManager.GasToCall
+import Blanc.Lift.UniswapV4.PositionManager.TransferKit
+
+/-! # The deployed `BURN_POSITION` handler, from its entry to the end of solmate's `_burn`
+
+Row B2f of goal `blanc-uniswap-line-v1`. The burn body at `0x41c1` reads the lock's transient word
+(`msgSender()`), runs the `onlyIfApproved` check (`0x32b6`) for that word and the token, reads the
+position's key and record (`0x2669`, no store, no call) and its liquidity (`0x2e68`, whose only
+message is a `STATICCALL` to the manager), the owner (`0x2648`), clears the record (`0x4256`), and
+runs solmate's `_burn` (`0x4faa`): the owner's balance (`0x4ffe`), the owner word (`0x502b`) and the
+approval word (`0x5058`), each cleared in its address bits.
+
+`burnFront` walks this stretch for any obligations `S` and `C`: every store on it is a
+`BurnStore` (a balance word, or one of the three token words written after the check passed at the
+check's node, with only static calls between), every spawn on it is static, and it hands the walk
+on at `0x425f` (after `_burn` returns) with the check's node kept.
+-/
+
+namespace Blanc.Lift.UniswapV4.PositionManager.HandlerBurn
+
+open Jaune Blanc.Lift Blanc.Chain
+open ApprovalWalk SubscribeWalk HandlerKit
+open Blanc.Lift.UniswapV4.PositionManager.GasToCall (lockKey lockWord)
+open TransferWalk (cpsStep_log)
+
+/-- **The check's node of a handler**: `g` is the first node of the `onlyIfApproved` check at
+`0x32b6`, in `F`'s context, and the check passes there for the lock's holder and `tok`. -/
+def GuardAt (F g : Frame.Run.Node) (tok : U256) : Prop :=
+  g.start.pc = 0x32b6 ∧ g.start.context = F.start.context ∧
+    GuardPass F g.start.state.world (lockWord g.start.state.world F.start.context).toAddress tok
+
+/-- **A store of the burn's front stretch**: a balance word, whose key the frame hashed; or, after
+the check's node `g` for `tok` with only static calls between, the record word of `tok` set to
+zero, or its owner or approval word with its address bits cleared. -/
+def BurnStore (F x : Frame.Run.Node) : Prop :=
+  (∃ k : U256, k.toBytes ++ (3 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords k 3) ∨
+    ∃ g tok, GuardAt F g tok ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧ StaticPrefix g x ∧
+      ((tok.toBytes ++ (9 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords tok 9 ∧
+          SStoreVal x = 0) ∨
+        ∃ b : U256, (b = 2 ∨ b = 4) ∧ tok.toBytes ++ b.toBytes ∈ hashed F ∧
+          SStoreKey x = keccakTwoWords tok b ∧ (SStoreVal x).toAddress = 0)
+
+variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
+  {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
+
+/-- Pass an internal helper whose result is not tracked, from the check's node. -/
+theorem SAhead.callOver {idx : Nat} {gf : SFunc} {e : Entry} {ctx : CallContext} {d : U256}
+    {rest : List U256} (found : c.prog[idx]? = some gf) (entry : c.entries[idx]? = some e)
+    (run : SFunc.RunSpine c nd (.callNext idx f) endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = d :: rest)
+    (body : ∀ nx ek, SFunc.RunSpine c nx gf ek → nx.start.context = ctx →
+      nx.start.state.stack = rest → (∀ mid, ek = some mid → SAhead F g S C mid none) →
+      SAhead F g S C nx ek)
+    (k : ∀ mid (out : List U256), out.length = e.rets → mid.start.context = ctx →
+      mid.start.state.stack = out ++ rest.drop e.frame.length → SFunc.RunSpine c mid f endN →
+      SAhead F g S C mid endN) : SAhead F g S C nd endN := by
+  cases run with
+  | callHalt d hg hop next burn subrun =>
+    cases Option.some.inj (hg.symm.trans found)
+    have st := burn.stack_eq
+    rw [hst, List.singleton_append] at st
+    exact SpineStep.step (R := SAhead F g S C) hop rfl (by intro h; cases h) next
+      (body _ none subrun ((parentNext_context next).1.trans hc) (List.cons.inj st).2.symm
+        (fun _ h => by cases h))
+  | @callRet _ nx mid _ e' _ _ _ d he hg hop next burn subrun hstack cont =>
+    cases Option.some.inj (hg.symm.trans found)
+    cases Option.some.inj (he.symm.trans entry)
+    have st := burn.stack_eq
+    rw [hst, List.singleton_append] at st
+    have enterStack : nx.start.state.stack = rest := (List.cons.inj st).2.symm
+    have enterCtx := (parentNext_context next).1.trans hc
+    obtain ⟨out, len, stack⟩ := hstack
+    rw [enterStack] at stack
+    have midCtx := subrun.end_context.1.trans enterCtx
+    exact SpineStep.step (R := SAhead F g S C) hop rfl (by intro h; cases h) next
+      (body nx (some mid) subrun enterCtx enterStack
+        (fun _ h => by cases Option.some.inj h; exact k mid out len midCtx stack cont))
+
+/-- Re-anchor a walk at a later node: what holds from `nx` as the check's node holds there. -/
+theorem SAhead.rebase {nx : Frame.Run.Node} {ek : Option Frame.Run.Node}
+    (h : SAhead F nx S C nx ek) : SAhead F g S C nx ek :=
+  SAhead.drop (SAhead.fix h)
+
+/-- Start a walk from `nd` with `nd` itself as the check's node, kept abstract. -/
+theorem SAhead.start {ek : Option Frame.Run.Node} (h : ∀ g, g = nd → SAhead F g S C nd ek) :
+    Ahead F S C nd ek :=
+  SAhead.fix (h nd rfl)
+
+private def staticMask : List Bool :=
+  (List.range cert.prog.length).map fun i =>
+    [6, 116, 118, 142, 143, 160, 161, 226, 227, 228, 229, 230, 231, 258, 259, 260].contains i
+
+theorem static_checked : entriesStaticOnly cert.prog staticMask = true := by decide +kernel
+
+/-- Pass one of the static helpers (`0x2669`, `0x2e68`): its result is not tracked. -/
+theorem SAhead.staticOver {idx : Nat} {gf : SFunc} {e : Entry} {d : U256} {rest : List U256}
+    (rules : F.start.context.block.rules.stateGas = none)
+    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
+    (found : cert.prog[idx]? = some gf) (entry : cert.entries[idx]? = some e)
+    (mk : staticMask.getD idx false = true)
+    (run : SFunc.RunSpine cert nd (.callNext idx f) endN) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = d :: rest)
+    (k : ∀ mid (out : List U256), out.length = e.rets → mid.start.context = F.start.context →
+      mid.start.state.stack = out ++ rest.drop e.frame.length → SFunc.RunSpine cert mid f endN →
+      SAhead F g S C mid endN) : SAhead F g S C nd endN :=
+  SAhead.callOver found entry run hc hst
+    (fun _ _ hs hc _ hend => hs.sahead_of_static (by rw [hc]; exact rules) static_checked
+      (by rw [entry_staticOnly static_checked mk found]) hC hend) k
+
+/-- The word solmate's `_burn` stores when it deletes an address word (`0x5010`, `0x503d`): the old
+word with its address bits replaced by zero's. Its address bits are zero. -/
+theorem clearedWord_toAddress (old : U256) :
+    (((~~~((Bytes.toU256 [1] <<< (Bytes.toU256 [160]).toNat - Bytes.toU256 [1]) <<<
+          (Bytes.toU256 [] <<< (Bytes.toU256 [3]).toNat).toNat)).and old).or
+        ((Bytes.toU256 []).and (Bytes.toU256 [1] <<< (Bytes.toU256 [160]).toNat - Bytes.toU256 [1]) <<<
+          (Bytes.toU256 [] <<< (Bytes.toU256 [3]).toNat).toNat)).toAddress = 0 := by
+  rw [show (Bytes.toU256 [1] <<< (Bytes.toU256 [160]).toNat - Bytes.toU256 [1]) <<<
+      (Bytes.toU256 [] <<< (Bytes.toU256 [3]).toNat).toNat = PoolManager.mask160 from by decide,
+    show (Bytes.toU256 []).and (Bytes.toU256 [1] <<< (Bytes.toU256 [160]).toNat - Bytes.toU256 [1]) <<<
+      (Bytes.toU256 [] <<< (Bytes.toU256 [3]).toNat).toNat = 0 from by decide]
+  generalize hv : ((~~~PoolManager.mask160).and old).or 0 = v
+  have zero : v &&& PoolManager.mask160 = 0 := by
+    apply U256.toNat_inj
+    rw [← hv]
+    change (U256.and (U256.or (U256.and (~~~PoolManager.mask160) old) 0) PoolManager.mask160).toNat = 0
+    rw [U256.toNat_and, U256.toNat_or, U256.toNat_and, U256.toNat_complement,
+      show PoolManager.mask160.toNat = 2 ^ 160 - 1 from by decide, show (0 : U256).toNat = 0 from rfl,
+      Nat.or_zero, show 2 ^ 256 - 1 - (2 ^ 160 - 1) = 2 ^ 256 - 2 ^ 160 from by decide,
+      Nat.two_pow_sub_two_pow_eq_shiftLeft (by decide)]
+    apply Nat.eq_of_testBit_eq
+    intro i
+    simp only [Nat.testBit_and, Nat.testBit_shiftLeft, Nat.testBit_two_pow_sub_one, Nat.zero_testBit]
+    by_cases h : i < 160 <;> simp only [h, Nat.not_le.mpr, decide_true, decide_false, Bool.and_false,
+      Bool.false_and, Bool.and_true, ge_iff_le]
+  have eq := PoolManager.mask160_and_toAddress_toU256 v
+  rw [zero] at eq
+  rw [← toAddress_toU256 v.toAddress, ← eq]
+  decide
+
+/-- **Solmate's `_burn` at `0x4faa`, after the check's node `g` for `tok`**: it reads the owner
+(reverting if it is zero), decrements the owner's balance, clears the address bits of the owner and
+approval words, and logs the transfer; every store is a `BurnStore`, and it spawns nothing. -/
+theorem burnTokenS {M : Memory} {W : World} {tok ret : U256} {rest : List U256}
+    {ek : Option Frame.Run.Node} (guard : GuardAt F g tok) (hS : ∀ x, BurnStore F x → S x)
+    (hs : SFunc.RunSpine cert nd t_4faa_c320 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = tok :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = F.start.context → mid.start.state.stack = rest →
+      SAhead F g S C mid none) : SAhead F g S C nd ek := by
+  dsimp only [t_4faa_c320] at hs
+  iterate 15 step_spine
+  clear * - guard hS k hs hc hst hm hw
+  apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+  intro nx hs hc hst hm hw _
+  clear * - guard hS k hs hc hst hm hw
+  show SAhead F g S C nx ek
+  step_spine_all
+  clear * - guard hS k hs hc hst hm hw
+  refine SAhead.enterCall (show cert.prog[209]? = some t_25e3_c209 from rfl) hs hc hst hm hw ?_
+  intro nx ek' _ _ hs hc hst hm hw cont
+  dsimp only [t_25e3_c209] at hs
+  step_spine_all
+  refine cpsStep_branch (R := SAhead F g S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    show SAhead F g S C nx ek'
+    dsimp only [t_25e9_c209] at hs
+    refine cpsStep_ret (R := SAhead F g S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm hw
+    have hs := cont mid same
+    clear * - guard hS k hs hc hst hm hw
+    show SAhead F g S C mid ek
+    dsimp only [t_4fcc_c320] at hs
+    iterate 9 step_spine
+    clear * - guard hS k hs hc hst hm hw
+    apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+    intro nx hs hc hst hm hw seen3
+    clear * - guard hS k hs hc hst hm hw seen3
+    show SAhead F g S C nx ek
+    iterate 5 step_spine
+    simp only [List.set] at hst
+    refine SAhead.store hs (fun _ _ _ => hS _ (Or.inl ⟨_, seen3, ?_⟩)) ?_
+    · simp only [SStoreKey, hst, List.headD_cons]
+      rfl
+    intro nx hpn run hs
+    obtain ⟨hst, hm', -, -, -, -, -⟩ := step_sstore_world hst run
+    have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
+    have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
+    generalize hw : nx.start.state.world = W1
+    clear * - guard hS k hs hc hst hm hw
+    show SAhead F g S C nx ek
+    iterate 9 step_spine
+    clear * - guard hS k hs hc hst hm hw
+    apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+    intro nx hs hc hst hm hw seen2
+    clear * - guard hS k hs hc hst hm hw seen2
+    show SAhead F g S C nx ek
+    step_spine_all
+    refine cpsStep_jump (show cert.prog[325]? = some t_5010_c325 from rfl) hs hc hst hm hw ?_
+    intro nx hs hc hst hm hw
+    clear * - guard hS k hs hc hst hm hw seen2
+    dsimp only [t_5010_c325] at hs
+    step_spine_all
+    simp only [List.set] at hst
+    refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr ⟨g, tok, guard, loc, pre,
+      Or.inr ⟨2, Or.inl rfl, seen2, ?_, ?_⟩⟩)) ?_
+    · simp only [SStoreKey, hst, List.headD_cons]
+      rfl
+    · simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
+      exact clearedWord_toAddress _
+    intro nx hpn run hs
+    obtain ⟨hst, hm', -, -, -, -, -⟩ := step_sstore_world hst run
+    have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
+    have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
+    generalize hw : nx.start.state.world = W2
+    clear * - guard hS k hs hc hst hm hw
+    show SAhead F g S C nx ek
+    iterate 9 step_spine
+    clear * - guard hS k hs hc hst hm hw
+    apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+    intro nx hs hc hst hm hw seen4
+    clear * - guard hS k hs hc hst hm hw seen4
+    show SAhead F g S C nx ek
+    step_spine_all
+    refine cpsStep_jump (show cert.prog[328]? = some t_503d_c328 from rfl) hs hc hst hm hw ?_
+    intro nx hs hc hst hm hw
+    clear * - guard hS k hs hc hst hm hw seen4
+    dsimp only [t_503d_c328] at hs
+    step_spine_all
+    simp only [List.set] at hst
+    refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr ⟨g, tok, guard, loc, pre,
+      Or.inr ⟨4, Or.inr rfl, seen4, ?_, ?_⟩⟩)) ?_
+    · simp only [SStoreKey, hst, List.headD_cons]
+      rfl
+    · simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
+      exact clearedWord_toAddress _
+    intro nx hpn run hs
+    obtain ⟨hst, hm', -, -, -, -, -⟩ := step_sstore_world hst run
+    have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
+    have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
+    generalize hw : nx.start.state.world = W3
+    clear * - guard hS k hs hc hst hm hw
+    show SAhead F g S C nx ek
+    step_spine_all
+    refine cpsStep_log (R := SAhead F g S C) (topics := [_, _, _, _]) hs hc hst rfl hm hw ?_
+    intro nx hs hc hst hm hw
+    refine cpsStep_ret (R := SAhead F g S C) hs hc hst hm hw ?_
+    intro mid same hc hst _ _
+    exact k mid same hc hst
+  · intro nx _ hs _ _ _ _
+    show SAhead F g S C nx ek'
+    exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
+
+/-- **The burn's front stretch** (`0x41c1` to `0x425f`): the lock's holder passes the check for the
+token, every store is a `BurnStore`, every spawn is static, and the walk goes on at `0x425f` from
+the check's node `g`. -/
+theorem burnFront (rules : F.start.context.block.rules.stateGas = none)
+    (hS : ∀ x, BurnStore F x → S x) (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
+    {ek : Option Frame.Run.Node} {M : Memory} {W : World} {x0 x1 x2 x3 x4 ret : U256}
+    {rest : List U256}
+    (hs : SFunc.RunSpine cert nd t_41c1_c272 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ g mid (p1 tl o info liq tu : U256) (M' : Memory), GuardAt F g x0 →
+      SFunc.RunSpine cert mid t_425f_c317 ek → mid.start.context = F.start.context →
+      mid.start.state.stack = x4 :: p1 :: tl :: x1 :: x2 :: x3 :: o :: info :: liq :: tu :: x0 ::
+        ret :: rest →
+      mid.start.state.memory.ByteEq M' → SAhead F g S C mid ek) :
+    Ahead F S C nd ek := by
+  refine SAhead.start fun g0 _ => ?_
+  dsimp only [t_41c1_c272] at hs
+  step_spine_all
+  simp only [List.set] at hst
+  apply cpsStep_tload hs hc hst hm hw
+  intro nx hs hc hst hm hw
+  step_spine_all
+  clear * - rules hS hC k hs hc hst hm hw
+  refine SAhead.enterCall (show cert.prog[167]? = some t_32b6_c167 from rfl) hs hc hst hm hw ?_
+  intro gN ek' _ gpc hs hc hst hm gw cont
+  refine SAhead.rebase ?_
+  have gc := hc
+  refine guardWalk hs hc hst hm gw ?_
+  intro mid v M1 same hc hst hm hw pass
+  have hs := cont mid same
+  clear cont same
+  show SAhead F gN S C mid ek
+  dsimp only [t_41f1_c272] at hs
+  step_spine_all
+  refine cpsStep_branch (R := SAhead F gN S C) hs hc hst hm hw ?_ ?_
+  · intro nx nz hs hc hst hm hw
+    have pc : gN.start.pc = 0x32b6 := by rw [gpc]; decide +kernel
+    have v0 : v ≠ 0 := by intro h; rw [h] at nz; exact absurd nz (by decide)
+    have key : Bytes.toU256 [10, 237, 214, 189, 225, 14, 58, 162, 173, 236, 9, 43, 2, 163, 227, 232, 5,
+        121, 85, 22, 205, 164, 31, 39, 170, 20, 91, 143, 48, 10, 248, 122] = lockKey := by decide +kernel
+    have pass' := pass v0
+    rw [key] at pass'
+    have guard : GuardAt F gN x0 := ⟨pc, gc, by rw [gw]; exact pass'⟩
+    clear * - rules hS hC k hs hc hst hm hw guard
+    show SAhead F gN S C nx ek
+    dsimp only [t_41f7_c272] at hs
+    step_spine_all
+    refine SAhead.staticOver rules hC rfl rfl (by decide +kernel) hs hc hst ?_
+    intro mid out len hc hst hs
+    match out, len with
+    | [i0, i1], _ =>
+    clear * - rules hS hC k hs hc hst guard
+    obtain ⟨M2, hm⟩ : ∃ M2, mid.start.state.memory.ByteEq M2 := ⟨_, fun _ => rfl⟩
+    obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
+    show SAhead F gN S C mid ek
+    dsimp only [t_4200_c272] at hs
+    simp only [List.cons_append, List.nil_append] at hst
+    step_spine_all
+    simp only [List.set] at hst
+    refine SAhead.staticOver rules hC rfl rfl (by decide +kernel) hs hc hst ?_
+    intro mid out len hc hst hs
+    match out, len with
+    | [l0], _ =>
+    clear * - rules hS hC k hs hc hst guard
+    show SAhead F gN S C mid ek
+    dsimp only [t_4222_c272] at hs
+    simp only [List.cons_append, List.nil_append] at hst
+    obtain ⟨M2, hm⟩ : ∃ M2, mid.start.state.memory.ByteEq M2 := ⟨_, fun _ => rfl⟩
+    obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
+    step_spine_all
+    refine cpsStep_jump (show cert.prog[303]? = some t_4237_c303 from rfl) hs hc hst hm hw ?_
+    intro nx hs hc hst hm hw
+    dsimp only [t_4237_c303] at hs
+    step_spine_all
+    simp only [List.set] at hst
+    clear * - rules hS hC k hs hc hst hm hw guard
+    simp only [List.length_cons, List.length_nil, List.drop_succ_cons, List.drop_zero, List.set] at hst
+    refine SAhead.enterCall (show cert.prog[137]? = some t_2648_c137 from rfl) hs hc hst hm hw ?_
+    intro nx ek' _ _ hs hc hst hm hw cont
+    refine ownerReadS hs hc hst hm hw ?_
+    intro mid M1 same hc hst hm hw seen2
+    have hs := cont mid same
+    show SAhead F gN S C mid ek
+    dsimp only [t_4241_c303] at hs
+    clear * - rules hS hC k hs hc hst hm hw guard
+    iterate 12 step_spine
+    simp only [List.set] at hst
+    apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+    intro nx hs hc hst hm hw seen9
+    clear * - rules hS hC k hs hc hst hm hw guard seen9
+    show SAhead F gN S C nx ek
+    step_spine_all
+    refine cpsStep_jump (show cert.prog[317]? = some t_4255_c317 from rfl) hs hc hst hm hw ?_
+    intro nx hs hc hst hm hw
+    dsimp only [t_4255_c317] at hs
+    step_spine
+    simp only [List.set] at hst
+    refine SAhead.store hs (fun loc pre _ => hS _ (Or.inr ⟨gN, x0, guard, loc, pre,
+      Or.inl ⟨seen9, ?_, ?_⟩⟩)) ?_
+    · simp only [SStoreKey, hst, List.headD_cons]
+      rfl
+    · simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
+      rfl
+    intro nx hpn run hs
+    obtain ⟨hst, hm', -, -, -, -, -⟩ := step_sstore_world hst run
+    have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
+    have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
+    generalize hw : nx.start.state.world = W3
+    clear * - rules hS hC k hs hc hst hm hw guard
+    show SAhead F gN S C nx ek
+    step_spine_all
+    refine SAhead.enterCall (show cert.prog[320]? = some t_4faa_c320 from rfl) hs hc hst hm hw ?_
+    intro nx ek' _ _ hs hc hst hm hw cont
+    refine burnTokenS guard hS hs hc hst hm hw ?_
+    intro mid same hc hst
+    exact k gN mid _ _ _ _ _ _ _ guard (cont mid same) hc hst (fun _ => rfl)
+  · intro nx _ hs _ _ _ _
+    exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
+
+end Blanc.Lift.UniswapV4.PositionManager.HandlerBurn
