@@ -10,6 +10,7 @@ open Jaune Blanc.Lift Blanc.Chain
 /-- Follow the selector comparisons on the actual frame while preserving its position,
 input words, memory, and world. -/
 theorem SelectorRoute.enterSpine {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [SpineStep R]
+    {cert : Cert}
     {sel : U256} {tree target : SFunc} {idx : Nat} (route : SelectorRoute sel tree idx)
     {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {ctx : CallContext} {M : Memory} {W : World}
     (entry : cert.prog[idx]? = some target)
