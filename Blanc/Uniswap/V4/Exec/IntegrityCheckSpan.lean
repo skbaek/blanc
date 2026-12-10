@@ -61,7 +61,7 @@ theorem actsQuietB_iff (t : U256) (acts : List PosmAction) :
   constructor
   · intro h a ha hab
     have := h a ha
-    simp [(aboutB_iff t a).mpr hab] at this
+    simp only [(aboutB_iff t a).mpr hab, Bool.not_true, Bool.false_eq_true] at this
   · intro h a ha
     cases hb : aboutB t a
     · rfl
@@ -99,22 +99,34 @@ theorem not_namesPosition_of_check {t : U256} {cd : Bytes} {certs : List (Entry 
   intro hn
   have hA : ¬ (calldataSelector cd = selApprove ∧ calldataWord cd 1 = t.toNat) := by
     rintro ⟨x, y⟩
-    simp [notNamesB, x, y] at h
+    unfold notNamesB at h
+    simp only [x, y, beq_self_eq_true, Bool.true_and, Bool.not_true, Bool.false_and,
+      Bool.false_eq_true] at h
   have hB : ¬ ((calldataSelector cd = selTransferFrom ∨ calldataSelector cd = selSafeTransferFrom ∨
       calldataSelector cd = selSafeTransferFromData) ∧ calldataWord cd 2 = t.toNat) := by
     rintro ⟨x, y⟩
-    rcases x with x | x | x <;> simp [notNamesB, x, y] at h
+    unfold notNamesB at h
+    rcases x with x | x | x <;>
+      simp only [x, y, beq_self_eq_true, Bool.or_true, Bool.true_or, Bool.true_and, Bool.not_true,
+        Bool.and_false, Bool.false_and, Bool.false_eq_true] at h
   have hC : ¬ ((calldataSelector cd = selSubscribe ∨ calldataSelector cd = selUnsubscribe) ∧
       calldataWord cd 0 = t.toNat) := by
     rintro ⟨x, y⟩
-    rcases x with x | x <;> simp [notNamesB, x, y] at h
+    unfold notNamesB at h
+    rcases x with x | x <;>
+      simp only [x, y, beq_self_eq_true, Bool.or_true, Bool.true_or, Bool.true_and, Bool.not_true,
+        Bool.and_false, Bool.false_and, Bool.false_eq_true] at h
   have hD : ¬ ((calldataSelector cd = selModifyLiquidities ∨
       calldataSelector cd = selModifyLiquiditiesWithoutUnlock) ∧
       ¬ ∃ entry acts, cd = actionsRequest entry acts ∧ cd.length < 2 ^ 32 ∧ ∀ a ∈ acts, ¬ a.About t) := by
     rintro ⟨x, y⟩
     apply y
     have hq : quietCertB t cd certs = true := by
-      rcases x with x | x <;> simp [notNamesB, x] at h <;> exact h.2
+      unfold notNamesB at h
+      rcases x with x | x <;>
+        simp only [x, beq_self_eq_true, Bool.or_true, Bool.true_or, Bool.not_true, Bool.false_or,
+          Bool.and_eq_true] at h <;>
+        exact h.2
     exact quietCert_of_check hq
   simp only [NamesPosition] at hn
   rcases hn with h1 | h1 | h1 | h1
@@ -131,7 +143,9 @@ def setsOpB (cd : Bytes) : Bool :=
 
 theorem not_setsOperator_of_check {cd : Bytes} (h : setsOpB cd = true) : ¬ SetsOperator cd := by
   rintro ⟨x, y⟩
-  simp [setsOpB, x, y] at h
+  have hb : (calldataWord cd 1 != 0) = true := bne_iff_ne.mpr y
+  unfold setsOpB at h
+  simp only [x, hb, beq_self_eq_true, Bool.and_self, Bool.not_true, Bool.false_eq_true] at h
 
 /-! ### `OwnersSideSendsNothing`, over a list of items -/
 
@@ -159,13 +173,13 @@ theorem ownersQuiet_of_check {read : World} {t : U256} {certs : List (Entry × L
   refine ⟨fun hap => ?_, fun hown => ?_, fun hp => ?_⟩
   · have hA := (approvedOrOwnerB_iff _ _ _).mpr hap
     rw [hA] at h1
-    exact not_namesPosition_of_check (by simpa using h1)
+    exact not_namesPosition_of_check (by simpa only [Bool.not_true, Bool.false_or] using h1)
   · have hB : decide (sentBy made = Lp.owner read t) = true := decide_eq_true hown
     rw [hB] at h2
-    exact not_setsOperator_of_check (by simpa using h2)
+    exact not_setsOperator_of_check (by simpa only [Bool.not_true, Bool.false_or] using h2)
   · have hC := (permitAcceptedB_iff _ _ _).mpr hp
     rw [hC] at h3
-    simp at h3
+    simp only [Bool.not_true, Bool.false_eq_true] at h3
 
 /-- **An approval of `t` by an account that may act on `t` refutes `OwnersSideSendsNothing`.** -/
 theorem not_ownersQuiet_of_approve {read : World} {t : U256} {items : List Item} {made : Call}
@@ -226,7 +240,7 @@ theorem overSpan_of_check (P : List Item → Prop) (attempt : Item)
   simp only [callsAmong, List.mem_filterMap] at hc'
   obtain ⟨item, hitem, hf⟩ := hc'
   match item, hitem, hf with
-  | .step _, _, hf => simp at hf
+  | .step _, _, hf => cases hf
   | .call m i af, hitem, hf =>
     have hcm : c = ⟨m, i, af⟩ := by
       simp only [Option.some.injEq] at hf
@@ -240,6 +254,6 @@ theorem overSpan_of_check (P : List Item → Prop) (attempt : Item)
       cases h : oursB m.message.context
       · rfl
       · exact absurd ((oursB_iff _).mp h) hnot
-    simp [hf']
+    simp only [hf', Bool.false_eq_true, ↓reduceIte]
 
 end Blanc.V4.Witness.IntegritySpan
