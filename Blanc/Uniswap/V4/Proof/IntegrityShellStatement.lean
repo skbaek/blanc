@@ -42,4 +42,23 @@ def LockerIsAtHandlerReads : Prop :=
     FrameSized F → LockKept F →
       ∀ g ∈ Frame.Run.spine F.run, g.start.pc ∈ handlerLockReads → LockerIs F (nodeWorldN g)
 
+/-- **No handler sends `unlock`** (row B2f's fact, cited by row B2e for `unlockCalls`). A frame of
+the position manager entered by `modifyLiquiditiesWithoutUnlock` or `unlockCallback`, under the
+antecedents of the frame rules, sends the manager no message with the selector of `unlock(bytes)`,
+at any node of its own spine, whatever its exit.
+
+In these two entries every call to the manager is made by an action handler (the shell of
+`modifyLiquiditiesWithoutUnlock` takes the lock and runs the actions; the shell of `unlockCallback`
+checks its sender and runs the actions), and the eighteen handler call sites build their call data
+in memory with other selectors. B2f proves it inside its handler walks; B2e cites it for the two
+entries' `unlockCalls`, which then hold vacuously. (`modifyLiquidities` does send `unlock`, at
+`0x21ba`, while its sender holds the lock; that is B2e's own walk.) -/
+def HandlersSendNoUnlock : Prop :=
+  ∀ F : Frame.Run.Node,
+    (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
+    PosmFrame F → AllStaticProtectedKept F → FrameSized F →
+      ∀ (c : Frame.Run.Node) (s : Spawn), c ∈ Frame.Run.spine F.run →
+        nodeSpawn c = some s → s.child.message.context.recipient = manager →
+        calldataSelector s.child.message.context.calldata ≠ selUnlockSent
+
 end Blanc.V4.Proof
