@@ -86,119 +86,19 @@ theorem Lp.zeroModifyBooks_of_booked
   let key0 := currencyDeltaKey site.context (cw site.context 0x224)
   let key1 := currencyDeltaKey site.context (cw site.context 0x244)
   -- The frame's words, as the statements' position names them.
-  have hrec : C.recipient = manager := childRec
+  have R : Lp.ModifyWords W t 0 C := Lp.modifyWords childCaller childRec childPacket
   have hV : V = Lp.callbackWorld W a := childWorld
-  have hVs : ∀ s : U256, sget V C s = sget W C s := by
-    intro s
-    unfold sget
-    rw [hV, Lp.callbackWorld_state]
+  have hVState : V.state = W.state := by rw [hV, Lp.callbackWorld_state]
   have owed : Lp.ModifyOwed W a t 0 C :=
     Lp.modifyOwed_of_booked booked (Nat.zero_le _) childPacket childRec
-  have loEq : lo = intW (Lp.position W t).lo.val := by
-    dsimp only [lo]
-    rw [Lp.modify_cw W t 0 childPacket 0xa4 5 _ (by decide +kernel) rfl, signextend_intW]
-  have upEq : up = intW (Lp.position W t).hi.val := by
-    dsimp only [up]
-    rw [Lp.modify_cw W t 0 childPacket 0xc4 6 _ (by decide +kernel) rfl, signextend_intW]
-  have saltEq : cw C 0x104 = t :=
-    Lp.modify_cw W t 0 childPacket 0x104 8 _ (by decide +kernel) rfl
-  have hbase : base = PoolManager.liftBase (Lp.poolKey W t) := Lp.modify_poolSlot childPacket
-  have hslot : slot = PoolManager.positionSlot (PoolManager.liftBase (Lp.poolKey W t)) Posm.addr
-      (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val) t := by
-    change PoolManager.positionSlot base C.caller lo up (cw C 0x104) = _
-    rw [hbase, loEq, upEq, saltEq, show C.caller = Posm.addr from childCaller]
-  have in0W : growth0 = PoolManager.insideWord W manager
-      (PoolManager.liftBase (Lp.poolKey W t))
-      (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val) 1 := by
-    have e : growth0 = PoolManager.insideWord W C.recipient base lo up 1 :=
-      insideWord_congr (W := W) (W' := V) (ctx := C) (hVs _) (hVs _) (hVs _) (hVs _)
-    rw [e, hrec, hbase, loEq, upEq]
-  have in1W : growth1 = PoolManager.insideWord W manager
-      (PoolManager.liftBase (Lp.poolKey W t))
-      (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val) 2 := by
-    have e : growth1 = PoolManager.insideWord W C.recipient base lo up 2 :=
-      insideWord_congr (W := W) (W' := V) (ctx := C) (hVs _) (hVs _) (hVs _) (hVs _)
-    rw [e, hrec, hbase, loEq, upEq]
-  -- The statements' readers, as words of the frame's account.
-  have hlw : ∀ (w : World) (s : U256), PoolManager.liftWord w s = sget w C s := by
-    intro w s
-    unfold PoolManager.liftWord sget
-    rw [hrec]
-  have toPos : PoolManager.toPos (Lp.poolKey W t) Posm.addr (intW (Lp.position W t).lo.val)
-      (intW (Lp.position W t).hi.val) t = Lp.position W t :=
-    PoolManager.toPos_intW (Lp.position W t)
-  have posLiq : positionLiquidity W (Lp.position W t) = (sget W C slot).toNat % 2 ^ 128 := by
-    have h := PoolManager.positionLiquidity_eq W (Lp.poolKey W t) Posm.addr
-      (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val) t
-    rw [toPos] at h
-    rw [h, PoolManager.toNat_and_lowMask _ (by decide), hlw, hslot]
-    unfold PoolManager.positionWord
-    rw [show Nat.toU256 (0 : Fin 3).val = (0 : U256) from rfl, U256.add_zero]
-  have posLast : ∀ i : Fin 2, positionLast W (Lp.position W t) i =
-      (sget W C (slot + Nat.toU256 (1 + i.val))).toNat := by
-    intro i
-    have h := PoolManager.positionLast_eq W (Lp.poolKey W t) Posm.addr
-      (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val) t i
-    rw [toPos] at h
-    rw [h, hlw, hslot]
-    rfl
-  have grow : ∀ j : Fin 2,
-      (PoolManager.insideWord W manager (PoolManager.liftBase (Lp.poolKey W t))
-        (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val)
-        (Nat.toU256 (1 + j.val))).toNat =
-      feeGrowthInsideAt W (Lp.poolKey W t) j (Lp.position W t).lo (Lp.position W t).hi := by
-    intro j
-    have h := PoolManager.insideWord_toNat W (Lp.poolKey W t)
-      (lo := intW (Lp.position W t).lo.val) (up := intW (Lp.position W t).hi.val) j
-      (by rw [PoolManager.tickOf_intW, toInt_intW_tick])
-      (by rw [PoolManager.tickOf_intW, toInt_intW_tick])
-    rw [PoolManager.tickOf_intW, PoolManager.tickOf_intW] at h
-    exact h
-  have liqN : liq.toNat = Lp.liquidity W t := by
-    unfold Lp.liquidity
-    rw [posLiq, ← hVs slot]
-    exact PoolManager.toNat_and_mask128 (sget V C slot)
+  have F : Lp.FeeReads W t (sget V C slot) growth0 growth1 (sget V C (slot + 1))
+      (sget V C (slot + 2)) := R.feeReads_at hVState
   have held : liq ≠ 0 := by
     intro zero
     have h := congrArg U256.toNat zero
-    rw [liqN, show (0 : U256).toNat = 0 from rfl] at h
+    rw [F.liquidity, show (0 : U256).toNat = 0 from rfl] at h
     omega
-  have fee0 : Blanc.CL.feesOwed growth0.toNat (sget V C (slot + 1)).toNat liq.toNat =
-      Lp.feesOwed W t 0 := by
-    have g : growth0.toNat = feeGrowthInsideAt W (Lp.poolKey W t) 0 (Lp.position W t).lo
-        (Lp.position W t).hi := by
-      rw [in0W]
-      exact grow 0
-    have pl : (sget V C (slot + 1)).toNat = positionLast W (Lp.position W t) 0 := by
-      rw [posLast 0, hVs]
-      rfl
-    rw [g, pl, liqN]
-    rfl
-  have fee1 : Blanc.CL.feesOwed growth1.toNat (sget V C (slot + 2)).toNat liq.toNat =
-      Lp.feesOwed W t 1 := by
-    have g : growth1.toNat = feeGrowthInsideAt W (Lp.poolKey W t) 1 (Lp.position W t).lo
-        (Lp.position W t).hi := by
-      rw [in1W]
-      exact grow 1
-    have pl : (sget V C (slot + 2)).toNat = positionLast W (Lp.position W t) 1 := by
-      rw [posLast 1, hVs]
-      rfl
-    rw [g, pl, liqN]
-    rfl
-  have fits0 : (growth0 - sget V C (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 := by
-    have e : (growth0 - sget V C (slot + 1)).toNat * liq.toNat / 2 ^ 128 =
-        Blanc.CL.feesOwed growth0.toNat (sget V C (slot + 1)).toNat liq.toNat := by
-      rw [PoolManager.toNat_sub_eq_subW]
-      rfl
-    rw [e, fee0]
-    exact fits 0
-  have fits1 : (growth1 - sget V C (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 := by
-    have e : (growth1 - sget V C (slot + 2)).toNat * liq.toNat / 2 ^ 128 =
-        Blanc.CL.feesOwed growth1.toNat (sget V C (slot + 2)).toNat liq.toNat := by
-      rw [PoolManager.toNat_sub_eq_subW]
-      rfl
-    rw [e, fee1]
-    exact fits 1
+  obtain ⟨fits0, fits1⟩ := F.fits fits
   -- The two slots TAKE_PAIR reads.
   have siteRec : site.context.recipient = Posm.addr := childCaller
   obtain ⟨tk0, tk1⟩ := Lp.takeKey_eq (W := W) siteRec sitePacket

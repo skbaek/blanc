@@ -275,74 +275,16 @@ theorem Lp.negativeModifyCore_of_booked
     rw [owedEq i] at h
     exact Nat.lt_of_le_of_lt (Nat.le_add_left _ _) h
   -- The frame's words, as the statements' position names them.
-  have hrec : C.recipient = manager := childRec
+  have R : Lp.ModifyWords W t x C := Lp.modifyWords childCaller childRec childPacket
   have hV : V = Lp.callbackWorld W a := childWorld
-  have hVs : ∀ s : U256, sget V C s = sget W C s := by
-    intro s
-    unfold sget
-    rw [hV, Lp.callbackWorld_state]
+  have hVState : V.state = W.state := by rw [hV, Lp.callbackWorld_state]
   have owed : Lp.ModifyOwed W a t x C := Lp.modifyOwed_of_booked booked part childPacket childRec
   have small : x ≤ 2 ^ 127 := owed.small
   have ticks : TickFacts V C := by
     rw [hV]
     exact Lp.tickFacts_of_booked booked hx part apart childPacket childRec
   have aligned := Lp.modify_aligned (x := x) booked childPacket
-  have loEq : lo = intW (Lp.position W t).lo.val := by
-    dsimp only [lo]
-    rw [Lp.modify_cw W t x childPacket 0xa4 5 _ (by decide +kernel) rfl, signextend_intW]
-  have upEq : up = intW (Lp.position W t).hi.val := by
-    dsimp only [up]
-    rw [Lp.modify_cw W t x childPacket 0xc4 6 _ (by decide +kernel) rfl, signextend_intW]
-  have saltEq : salt = t := Lp.modify_cw W t x childPacket 0x104 8 _ (by decide +kernel) rfl
-  have spEq : U256.signextend 2 (U256.signextend 2 (cw C 0x64)) =
-      intW (Lp.poolKey W t).tickSpacing.val := by
-    rw [Lp.modify_cw W t x childPacket 0x64 3 _ (by decide +kernel) rfl, signextend_intW,
-      signextend_intW]
-  have hbase : base = PoolManager.liftBase (Lp.poolKey W t) := Lp.modify_poolSlot childPacket
-  have hslot : slot = PoolManager.positionSlot (PoolManager.liftBase (Lp.poolKey W t)) Posm.addr
-      (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val) t := by
-    change PoolManager.positionSlot base C.caller lo up salt = _
-    rw [hbase, loEq, upEq, saltEq, show C.caller = Posm.addr from childCaller]
-  let tl := PoolManager.tickSlot base lo
-  let tu := PoolManager.tickSlot base up
-  have htl : tl = PoolManager.tickSlot (PoolManager.liftBase (Lp.poolKey W t))
-      (intW (Lp.position W t).lo.val) := by
-    change PoolManager.tickSlot base lo = _
-    rw [hbase, loEq]
-  have htu : tu = PoolManager.tickSlot (PoolManager.liftBase (Lp.poolKey W t))
-      (intW (Lp.position W t).hi.val) := by
-    change PoolManager.tickSlot base up = _
-    rw [hbase, upEq]
-  let words : List U256 := [base, base + 1, base + 2, base + 3, tl, tl + 1, tl + 2,
-    tu, tu + 1, tu + 2, slot, slot + 1, slot + 2]
-  have ewords : words = Lp.recordWords W t := by
-    change ([base, base + 1, base + 2, base + 3, tl, tl + 1, tl + 2,
-      tu, tu + 1, tu + 2, slot, slot + 1, slot + 2] : List U256) = _
-    rw [hslot, htl, htu, hbase]
-    rfl
-  have nodup' : words.Nodup := by rw [ewords]; exact apart.records
-  let blw := keccakTwoWords (PoolManager.flipWordPos (U256.signextend 2 (cw C 0xa4))
-    (U256.signextend 2 (U256.signextend 2 (cw C 0x64)))) (poolSlot C + 5)
-  let buw := keccakTwoWords (PoolManager.flipWordPos (U256.signextend 2 (cw C 0xc4))
-    (U256.signextend 2 (U256.signextend 2 (cw C 0x64)))) (poolSlot C + 5)
-  have notL : blw ∉ words := by
-    have e : blw = Lp.bitmapWord W t (Lp.position W t).lo := by
-      change keccakTwoWords (PoolManager.flipWordPos lo
-        (U256.signextend 2 (U256.signextend 2 (cw C 0x64)))) (base + 5) = _
-      rw [spEq, loEq, hbase]
-      rfl
-    rw [e, ewords]
-    exact apart.lower
-  have notU : buw ∉ words := by
-    have e : buw = Lp.bitmapWord W t (Lp.position W t).hi := by
-      change keccakTwoWords (PoolManager.flipWordPos up
-        (U256.signextend 2 (U256.signextend 2 (cw C 0x64)))) (base + 5) = _
-      rw [spEq, upEq, hbase]
-      rfl
-    rw [e, ewords]
-    exact apart.upper
-  have N : ∀ (i j : Nat) {u v : U256}, words[i]? = some u → words[j]? = some v → i ≠ j →
-      u ≠ v := fun i j _ _ hi hj hij => ne_of_nodup nodup' i j hi hj hij
+  have hbase : base = PoolManager.liftBase (Lp.poolKey W t) := R.base
   -- The memory word the active-liquidity store reads its slot from is the pool's base.
   have sameMemory : positionFeeEntryMemory C tickMemory = m := rfl
   obtain ⟨memorySize, _, baseWord, _, _, _, _⟩ := positionFeeMemory_facts V C true
@@ -357,86 +299,12 @@ theorem Lp.negativeModifyCore_of_booked
     rw [keeps 0x80 (by decide), mBase]
     rfl
   -- Reading through the walk's writes.
-  have tw : ∀ (i : Nat) (s : U256), words[i]? = some s → i ≠ 4 → i ≠ 7 →
-      sget tickWorld C s = sget V C s := by
-    intro i s hi h4 h7
-    exact sget_tickFlagsWorld_ne V C (N i 4 hi rfl h4) (N i 7 hi rfl h7)
-      (fun _ => ne_of_not_mem notL i hi) (fun _ => ne_of_not_mem notU i hi)
-  have rd : ∀ (i : Nat) (s : U256), words[i]? = some s → i < 4 →
-      sget W2 C s = sget W C s := by
-    intro i s hi h4
-    have e4 : sget W2 C s = sget W1 C s :=
-      sget_ite_clearTickWorld_ne (upper = 0) W1 C (fun _ =>
-        ⟨N i 7 hi rfl (by omega), N i 8 hi rfl (by omega), N i 9 hi rfl (by omega)⟩)
-    have e5 : sget W1 C s = sget checkpoints C s :=
-      sget_ite_clearTickWorld_ne (lower = 0) checkpoints C (fun _ =>
-        ⟨N i 4 hi rfl (by omega), N i 5 hi rfl (by omega), N i 6 hi rfl (by omega)⟩)
-    have e6 : sget checkpoints C s = sget written C s :=
-      sget_positionCheckpointWorld_ne written C (N i 11 hi rfl (by omega))
-        (N i 12 hi rfl (by omega)) in0 in1
-    have e7 : sget written C s = sget tickWorld C s :=
-      sget_sstoreWorld_ne tickWorld C (N i 10 hi rfl (by omega)) _
-    exact e4.trans (e5.trans (e6.trans (e7.trans
-      ((tw i s hi (by omega) (by omega)).trans (hVs s)))))
-  have oldEq : old = sget W C slot := (tw 10 slot rfl (by decide) (by decide)).trans (hVs slot)
-  have in0W : in0 = PoolManager.insideWord W manager (PoolManager.liftBase (Lp.poolKey W t))
-      (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val) 1 := by
-    have e : in0 = PoolManager.insideWord W C.recipient base lo up 1 :=
-      insideWord_congr (W := W) (W' := tickWorld) (ctx := C)
-        ((tw 0 base rfl (by decide) (by decide)).trans (hVs base))
-        ((tw 5 (tl + 1) rfl (by decide) (by decide)).trans (hVs _))
-        ((tw 8 (tu + 1) rfl (by decide) (by decide)).trans (hVs _))
-        ((tw 1 (base + 1) rfl (by decide) (by decide)).trans (hVs _))
-    rw [e, hrec, hbase, loEq, upEq]
-  have in1W : in1 = PoolManager.insideWord W manager (PoolManager.liftBase (Lp.poolKey W t))
-      (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val) 2 := by
-    have e : in1 = PoolManager.insideWord W C.recipient base lo up 2 :=
-      insideWord_congr (W := W) (W' := tickWorld) (ctx := C)
-        ((tw 0 base rfl (by decide) (by decide)).trans (hVs base))
-        ((tw 6 (tl + 2) rfl (by decide) (by decide)).trans (hVs _))
-        ((tw 9 (tu + 2) rfl (by decide) (by decide)).trans (hVs _))
-        ((tw 2 (base + 2) rfl (by decide) (by decide)).trans (hVs _))
-    rw [e, hrec, hbase, loEq, upEq]
-  -- The statements' readers, as words of the frame's account.
-  have hlw : ∀ (w : World) (s : U256), PoolManager.liftWord w s = sget w C s := by
-    intro w s
-    unfold PoolManager.liftWord sget
-    rw [hrec]
-  have toPos : PoolManager.toPos (Lp.poolKey W t) Posm.addr (intW (Lp.position W t).lo.val)
-      (intW (Lp.position W t).hi.val) t = Lp.position W t :=
-    PoolManager.toPos_intW (Lp.position W t)
-  have posLiq : positionLiquidity W (Lp.position W t) = (sget W C slot).toNat % 2 ^ 128 := by
-    have h := PoolManager.positionLiquidity_eq W (Lp.poolKey W t) Posm.addr
-      (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val) t
-    rw [toPos] at h
-    rw [h, PoolManager.toNat_and_lowMask _ (by decide), hlw, hslot]
-    unfold PoolManager.positionWord
-    rw [show Nat.toU256 (0 : Fin 3).val = (0 : U256) from rfl, U256.add_zero]
-  have posLast : ∀ i : Fin 2, positionLast W (Lp.position W t) i =
-      (sget W C (slot + Nat.toU256 (1 + i.val))).toNat := by
-    intro i
-    have h := PoolManager.positionLast_eq W (Lp.poolKey W t) Posm.addr
-      (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val) t i
-    rw [toPos] at h
-    rw [h, hlw, hslot]
-    rfl
-  have grow : ∀ j : Fin 2,
-      (PoolManager.insideWord W manager (PoolManager.liftBase (Lp.poolKey W t))
-        (intW (Lp.position W t).lo.val) (intW (Lp.position W t).hi.val)
-        (Nat.toU256 (1 + j.val))).toNat =
-      feeGrowthInsideAt W (Lp.poolKey W t) j (Lp.position W t).lo (Lp.position W t).hi := by
-    intro j
-    have h := PoolManager.insideWord_toNat W (Lp.poolKey W t)
-      (lo := intW (Lp.position W t).lo.val) (up := intW (Lp.position W t).hi.val) j
-      (by rw [PoolManager.tickOf_intW, toInt_intW_tick])
-      (by rw [PoolManager.tickOf_intW, toInt_intW_tick])
-    rw [PoolManager.tickOf_intW, PoolManager.tickOf_intW] at h
-    exact h
-  have hdeq : d = intW (-(x : Int)) := by
-    have hdw : cw C 0xe4 = intW (-(x : Int)) :=
-      Lp.modify_cw W t x childPacket 0xe4 7 _ (by decide +kernel) rfl
-    dsimp only [d]
-    rw [hdw, signextend_intW128 (by omega) (by omega)]
+  have rd : ∀ (i : Nat) (s : U256), (Lp.frameWords C)[i]? = some s → i < 4 →
+      sget W2 C s = sget W C s := fun i s hi h4 =>
+    R.sget_cleared apart hVState _ in0 in1 (lower = 0) (upper = 0) i hi h4
+  have F : Lp.FeeReads W t old in0 in1 (sget written C (slot + 1)) (sget written C (slot + 2)) :=
+    R.feeReads_ticks apart hVState _
+  have hdeq : d = intW (-(x : Int)) := (R.removed small).1
   have dNat : d.toNat = 2 ^ 256 - x := by
     rw [hdeq]
     exact (negWord_facts hx small).2.1
@@ -444,29 +312,16 @@ theorem Lp.negativeModifyCore_of_booked
     le_of_lt (lt_of_lt_of_le owed.ordered owed.hiMax)
   have upLo : -887272 ≤ (Lp.position W t).hi.val :=
     le_of_lt (lt_of_le_of_lt owed.loMin owed.ordered)
-  have hdI : d.toInt.bmod (2 ^ 128) = -(x : Int) := by
-    rw [hdeq, toInt_intW (by omega) (by omega)]
-    exact PoolManager.bmod_eq_self (k := 128) (by decide) (by norm_num only; omega)
-      (by norm_num only; omega)
-  have liqW : Lp.liquidity W t = old.toNat % 2 ^ 128 := by
-    unfold Lp.liquidity
-    rw [posLiq, oldEq]
+  have hdI : d.toInt.bmod (2 ^ 128) = -(x : Int) := (R.removed small).2
+  have liqW : Lp.liquidity W t = old.toNat % 2 ^ 128 := F.liquidity_mod
   -- The position's liquidity covers the amount.
   have positionFits : positionLiquiditySum old d >>> (128 : Nat) = 0 :=
     liquiditySum_fits dNat (by rw [← liqW]; exact part)
   -- The pool's price, tick and active liquidity.
   have slot0Eq : slot0 = sget W C base := rd 0 base rfl (by decide)
-  have slot0L : slot0 = PoolManager.liftWord W (PoolManager.liftBase (Lp.poolKey W t)) := by
-    rw [slot0Eq, hlw, hbase]
-  have tickEq : tickW.toInt = Blanc.V4.tick W (Lp.poolKey W t) := by
-    rw [PoolManager.tick_eq, ← slot0L]
-  have sqrtN : sqrtP.toNat = slot0.toNat % 2 ^ 160 := PoolManager.toNat_and_mask160 slot0
-  have sqrtEq : sqrtP.toNat = sqrtPrice W (Lp.poolKey W t) := by
-    rw [PoolManager.sqrtPrice_eq, ← slot0L, PoolManager.toNat_and_lowMask _ (by decide)]
-    exact sqrtN
-  have sqrtLt : sqrtP.toNat < 2 ^ 160 := by
-    rw [sqrtN]
-    exact Nat.mod_lt _ (by decide)
+  have tickEq : tickW.toInt = Blanc.V4.tick W (Lp.poolKey W t) := (R.price slot0Eq).1
+  have sqrtEq : sqrtP.toNat = sqrtPrice W (Lp.poolKey W t) := (R.price slot0Eq).2.1
+  have sqrtLt : sqrtP.toNat < 2 ^ 160 := (R.price slot0Eq).2.2
   have sqrtLt' : sqrtPrice W (Lp.poolKey W t) < 2 ^ 160 := by
     rw [← sqrtEq]
     exact sqrtLt
@@ -477,65 +332,21 @@ theorem Lp.negativeModifyCore_of_booked
   have hiLt : Blanc.CL.TickMath.sqrtPriceAtTick (Lp.position W t).hi.val < 2 ^ 160 :=
     Blanc.CL.TickMath.sqrtPriceAtTick_lt_two_pow_160 upLo owed.hiMax
   have hpLo : pLo.toNat = Blanc.CL.TickMath.sqrtPriceAtTick (Lp.position W t).lo.val :=
-    U256.toNat_toU256_of_lt (lt_trans loLt (Nat.pow_lt_pow_right (by decide) (by decide)))
+    sqrtPriceWord_toNat owed.loMin loHi
   have hpUp : pUp.toNat = Blanc.CL.TickMath.sqrtPriceAtTick (Lp.position W t).hi.val :=
-    U256.toNat_toU256_of_lt (lt_trans hiLt (Nat.pow_lt_pow_right (by decide) (by decide)))
-  have loI : lo.toInt = (Lp.position W t).lo.val := by rw [loEq, toInt_intW_tick]
-  have upI : up.toInt = (Lp.position W t).hi.val := by rw [upEq, toInt_intW_tick]
+    sqrtPriceWord_toNat upLo owed.hiMax
+  have loI : lo.toInt = (Lp.position W t).lo.val := R.ticks.1
+  have upI : up.toInt = (Lp.position W t).hi.val := R.ticks.2
   have currentEq : current = sget W C (base + 3) := by
     change sget W2 C key = _
     rw [hkey]
     exact rd 3 (base + 3) rfl (by decide)
   have activeW : Blanc.V4.liquidity W (Lp.poolKey W t) = current.toNat % 2 ^ 128 := by
-    rw [PoolManager.liquidity_eq, PoolManager.toNat_and_lowMask _ (by decide), hlw, currentEq,
-      hbase]
+    rw [PoolManager.liquidity_eq, PoolManager.toNat_and_lowMask _ (by decide), R.liftWord,
+      currentEq, hbase]
     rfl
   -- The fees.
-  have l0 : sget written C (slot + 1) = sget W C (slot + 1) :=
-    (sget_sstoreWorld_ne tickWorld C (N 11 10 rfl rfl (by decide)) _).trans
-      ((tw 11 (slot + 1) rfl (by decide) (by decide)).trans (hVs _))
-  have l1 : sget written C (slot + 2) = sget W C (slot + 2) :=
-    (sget_sstoreWorld_ne tickWorld C (N 12 10 rfl rfl (by decide)) _).trans
-      ((tw 12 (slot + 2) rfl (by decide) (by decide)).trans (hVs _))
-  have liqN : liq.toNat = Lp.liquidity W t := by
-    rw [liqW]
-    exact PoolManager.toNat_and_mask128 old
-  have fee0 : Blanc.CL.feesOwed in0.toNat (sget written C (slot + 1)).toNat liq.toNat =
-      Lp.feesOwed W t 0 := by
-    have g : in0.toNat = feeGrowthInsideAt W (Lp.poolKey W t) 0 (Lp.position W t).lo
-        (Lp.position W t).hi := by
-      rw [in0W]
-      exact grow 0
-    have pl : (sget written C (slot + 1)).toNat = positionLast W (Lp.position W t) 0 := by
-      rw [posLast 0, l0]
-      rfl
-    rw [g, pl, liqN]
-    rfl
-  have fee1 : Blanc.CL.feesOwed in1.toNat (sget written C (slot + 2)).toNat liq.toNat =
-      Lp.feesOwed W t 1 := by
-    have g : in1.toNat = feeGrowthInsideAt W (Lp.poolKey W t) 1 (Lp.position W t).lo
-        (Lp.position W t).hi := by
-      rw [in1W]
-      exact grow 1
-    have pl : (sget written C (slot + 2)).toNat = positionLast W (Lp.position W t) 1 := by
-      rw [posLast 1, l1]
-      rfl
-    rw [g, pl, liqN]
-    rfl
-  have fits0 : (in0 - sget written C (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 := by
-    have e : (in0 - sget written C (slot + 1)).toNat * liq.toNat / 2 ^ 128 =
-        Blanc.CL.feesOwed in0.toNat (sget written C (slot + 1)).toNat liq.toNat := by
-      rw [PoolManager.toNat_sub_eq_subW]
-      rfl
-    rw [e, fee0]
-    exact feeLt 0
-  have fits1 : (in1 - sget written C (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 := by
-    have e : (in1 - sget written C (slot + 2)).toNat * liq.toNat / 2 ^ 128 =
-        Blanc.CL.feesOwed in1.toNat (sget written C (slot + 2)).toNat liq.toNat := by
-      rw [PoolManager.toNat_sub_eq_subW]
-      rfl
-    rw [e, fee1]
-    exact feeLt 1
+  obtain ⟨fits0, fits1⟩ := F.fits feeLt
   -- The three routes' amounts.
   have lt1 : tickW.toInt < lo.toInt ↔
       Blanc.V4.tick W (Lp.poolKey W t) < (Lp.position W t).lo.val := by rw [tickEq, loI]
@@ -597,16 +408,7 @@ theorem Lp.negativeModifyCore_of_booked
     dsimp only [P1]
     rw [← sqrtEq, ← tickEq]
     exact pLow
-  obtain ⟨f0Int, f0In⟩ := removalFee_toInt fits0
-  obtain ⟨f1Int, f1In⟩ := removalFee_toInt fits1
-  have fHigh : (fees.arithmeticShiftRight 128).toInt = (Lp.feesOwed W t 0 : Int) :=
-    (packedHigh_toInt _ f0In).trans (f0Int.trans (congrArg (fun n : Nat => (n : Int)) fee0))
-  have fLow : (U256.signextend 0xf fees).toInt = (Lp.feesOwed W t 1 : Int) :=
-    (packedLow_toInt _ f1In).trans (f1Int.trans (congrArg (fun n : Nat => (n : Int)) fee1))
-  have fIn : Blanc.CL.InI 128 (fees.arithmeticShiftRight 128).toInt := by
-    have e : (fees.arithmeticShiftRight 128).toInt = _ := packedHigh_toInt _ f0In
-    rw [e]
-    exact f0In
+  obtain ⟨fHigh, fLow, fIn⟩ := F.word (fees := fees) fits0 fits1 rfl
   have sum0 : P0 + Lp.feesOwed W t 0 < 2 ^ 127 := by
     have h := fits 0
     rw [owedEq 0] at h

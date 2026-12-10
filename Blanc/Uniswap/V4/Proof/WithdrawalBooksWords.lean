@@ -98,19 +98,6 @@ theorem grossLess_toNat {w : U256} {x : Nat} (hx : 0 < x) (small : x ≤ 2 ^ 127
 
 /-! ### The frame's words -/
 
-/-- The pool slot the frame computes is the token's pool's. -/
-theorem Lp.modify_poolSlot {ctx : CallContext} {W : World} {t : U256} {x : Nat}
-    (hcd : ctx.calldata = Lp.modifyCalldata W t x) :
-    poolSlot ctx = PoolManager.liftBase (Lp.poolKey W t) := by
-  change keccakTwoWords
-    (hash5 (cw ctx 0x4) (cw ctx 0x24) (cw ctx 0x44) (cw ctx 0x64) (cw ctx 0x84)) 0x6 = _
-  rw [Lp.modify_cw W t x hcd 0x4 0 _ (by decide +kernel) rfl,
-    Lp.modify_cw W t x hcd 0x24 1 _ (by decide +kernel) rfl,
-    Lp.modify_cw W t x hcd 0x44 2 _ (by decide +kernel) rfl,
-    Lp.modify_cw W t x hcd 0x64 3 _ (by decide +kernel) rfl,
-    Lp.modify_cw W t x hcd 0x84 4 _ (by decide +kernel) rfl]
-  rfl
-
 /-- A storage word of the manager where the callback is entered is the word where the withdrawal
 starts. -/
 theorem Lp.sget_callbackWorld {ctx : CallContext} (W : World) (a : Address)
