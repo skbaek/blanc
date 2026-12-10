@@ -27,16 +27,27 @@ private theorem getElem?_closing {α β : Type} (entries : β → List α) (clos
         match d with
         | 0 => some first
         | d' + 1 => blocks[d']?.map closing
-  | _, first, 0, _ => by simp
-  | [], first, d + 1, h => by simp at h
+  | _, first, 0, _ => by
+    simp only [List.take_zero, List.map_nil, List.sum_nil, List.length_cons, List.length_flatMap,
+      List.length_append, List.length_nil, zero_add, List.sum_map_add, List.map_const',
+      List.sum_replicate, nsmul_eq_mul, Nat.cast_id, mul_one, add_pos_iff, zero_lt_one, or_true,
+      getElem?_pos, List.getElem_cons_zero]
+  | [], first, d + 1, h => by
+    simp only [List.length_nil, nonpos_iff_eq_zero, Nat.add_eq_zero_iff, one_ne_zero,
+      and_false] at h
   | b :: blocks, first, d + 1, h => by
-    have ih := getElem?_closing entries closing blocks (closing b) d (by simpa using h)
+    have ih := getElem?_closing entries closing blocks (closing b) d
+      (by simpa only [List.length_cons, add_le_add_iff_right] using h)
     simp only [List.take_succ_cons, List.map_cons, List.sum_cons, List.flatMap_cons]
     rw [show (entries b).length + 1 + ((blocks.take d).map fun b => (entries b).length + 1).sum =
         ((blocks.take d).map fun b => (entries b).length + 1).sum + (entries b).length + 1 by omega,
       List.getElem?_cons_succ, List.append_assoc, List.getElem?_append_right (by omega),
       Nat.add_sub_cancel, List.singleton_append, ih]
-    cases d <;> simp
+    cases d with
+    | zero =>
+      simp only [List.length_cons, lt_add_iff_pos_left, add_pos_iff, zero_lt_one, or_true,
+        getElem?_pos, List.getElem_cons_zero, Option.map_some]
+    | succ d => simp only [List.getElem?_cons_succ]
 
 /-- **The end of block `m` is the moment at `blockEndPlace`.** -/
 theorem momentsOnPool_blockEndPlace (hist : History) (key : PoolKey) (freshAt m : Nat)
@@ -54,10 +65,10 @@ theorem momentsOnPool_blockEndPlace (hist : History) (key : PoolKey) (freshAt m 
   simp only [Option.toList_some, List.map_cons, List.map_nil, List.singleton_append]
   rw [closing]
   obtain rfl | later := Nat.eq_or_lt_of_le le
-  · simp
+  · simp only [tsub_self]
   · obtain ⟨d, rfl⟩ : ∃ d, m = freshAt + 1 + d := ⟨m - freshAt - 1, by omega⟩
     rw [show freshAt + 1 + d - freshAt = d + 1 by omega]
-    simp [List.getElem?_drop, List.getElem?_eq_getElem inHist]
+    simp only [List.getElem?_drop, List.getElem?_eq_getElem inHist, Option.map_some]
 
 /-- A moment that is no liquidity call on the position leaves the liquidity replayed for it as it
 was. -/
@@ -67,8 +78,12 @@ theorem replayedLiquidity_succ_of_quiet (moments : List Moment) (y : Pos) (i : N
   unfold replayedLiquidity
   rw [List.take_add_one, isMoment]
   cases m with
-  | blockEnd w => simp
-  | op op => simp [quiet op rfl]
+  | blockEnd w =>
+    simp only [Option.toList_some, List.map_append, List.map_take, List.map_cons, List.map_nil,
+      List.sum_append, List.sum_cons, List.sum_nil, add_zero]
+  | op op =>
+    simp only [Option.toList_some, List.map_append, List.map_take, List.map_cons, quiet op rfl,
+      ↓reduceIte, List.map_nil, List.sum_append, List.sum_cons, List.sum_nil, add_zero]
 
 /-- A moment that is no liquidity call on the position adds what it credits to the position's
 accrued growth. -/
@@ -77,12 +92,13 @@ theorem accruedGrowthAfter_of_quiet (moments : List Moment) (i : Nat) (x : Pos) 
     accruedGrowthAfter moments i x side m before =
       (growthCredited moments i x side m).map (before + ·) := by
   cases m with
-  | blockEnd w => simp [accruedGrowthAfter, growthCredited, Blanc.CL.Outcome.map, U256.add_zero]
+  | blockEnd w =>
+    simp only [accruedGrowthAfter, Blanc.CL.Outcome.map, growthCredited, U256.add_zero]
   | op op =>
     unfold accruedGrowthAfter growthCredited
     by_cases sel : calldataSelector op.call.message.context.calldata = selModifyLiquidity
     · have ne : positionNamed op.call ≠ x := fun eq => quiet op rfl ⟨sel, eq⟩
-      simp [sel, ne, Blanc.CL.Outcome.map, U256.add_zero]
+      simp only [sel, ↓reduceIte, ne, Blanc.CL.Outcome.map, U256.add_zero]
     · simp only [sel, ite_false]
       cases callCredits (positionsView moments i op.reads x.key) x.key side op.call op.inside <;> rfl
 
@@ -124,7 +140,7 @@ theorem fees_accrue_undisturbed_of_fees_owed (owed : v4_fees_owed_headline) :
     | ok d =>
       rw [credit] at stepIs
       refine ⟨credited + d, ?_, ?_⟩
-      · simp [creditedFrom, creditedIs, isMid, credit, Blanc.CL.Outcome.map]
+      · simp only [creditedFrom, creditedIs, isMid, Blanc.CL.Outcome.map, credit]
       · exact (Blanc.CL.Outcome.ok.inj stepIs).symm.trans
           (Blanc.Lift.WordBits.U256.add_assoc _ _ _)
     | revert => rw [credit] at stepIs; cases stepIs

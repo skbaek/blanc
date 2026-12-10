@@ -123,15 +123,42 @@ once, when the branch lands.
 
 ## Proof files that do not elaborate
 
-None of the proofs in the table above. On 2026-12-10 the 14 files under `Blanc/Chain/` and the five
-under `Proof/` that the Jaune change `f4b77fa` broke were repaired (`ScanFramesFacts` and
-`StaticSubtree` on the Mac), and the proof files written against the definitions this revision
-changed were ported: `Proof/FeeAccrualCallBooks.lean` and `Proof/FeesOwedProof.lean` read
-`callCredits` and `readsPoolIn`, `Proof/FeesOwedMoments.lean` and `Proof/FeesOwedHelpers.lean`
-name `Blanc.V4.selModifyLiquidity`, which `Proof/F2Integrity.lean` now uses in place of its copy,
-and `Proof/SolvencyByRulesCallProof.lean` reads the restructured rules (`IsManagerCall` as
-`SentByManagerCode` and `IsOfKind`, `RulesOver` over `movesOver`). Each native theorem in the
-table reaches only `propext`, `Classical.choice` and `Quot.sound` (Jaune's `#full_axioms`).
+None. On 2026-12-10 one build on WSL, against Jaune `127729c`, covered every Lean module of the
+library, `Blanc.lean` and the 721 files under `Blanc/`, and every one built:
+
+- the root `Blanc`, whose imports reach 653 modules, the earlier proofs over the point list among
+  them;
+- the 42 modules under `Headline/` (13), `Exec/` (7) and `Proof/` (22) that the root does not reach;
+- 19 modules outside those three directories that the root does not reach and that the 42 import;
+- 8 modules that nothing above imports: `BeforeSwapAllocatorWrite`, `BeforeSwapEncoderCall`,
+  `BeforeSwapEncoderReturn`, `BytesEncoderReturn`, `HookCallOrigin`, `PacketAllocatorWalk` and
+  `PacketFinalizerWalk` under `Blanc/Lift/UniswapV4/PoolManager/`, and
+  `Blanc/Uniswap/V4/RuleBookWitness.lean`.
+
+What it took. The Jaune change `f4b77fa` broke 14 files under `Blanc/Chain/` and five under
+`Proof/`; they were repaired on 2026-12-10 (`ScanFramesFacts` and `StaticSubtree` on the Mac). The
+seven targets of that repair were `Proof/SolvencyEtherProof`, `Proof/SolvencyTokenProof`,
+`Proof/SolvencyByRulesCallProof`, `Proof/FeesOwedProof`, `Proof/FeeAccrualProof`,
+`Proof/EtherNextRoot` and `Proof/OuterReturnLockRoot`. The proof files written against the
+definitions this revision changed were ported:
+
+- `Proof/FeeAccrualCallBooks.lean` reads `callCredits` and `readsPoolIn`;
+- for the fees-owed proof, the port to `readsPoolIn` is in `Proof/FeesOwedMoments.lean`, and
+  `Proof/FeesOwedProof.lean` reads `callCredits`, `usedTicksWord`, `liquidityUsing` and `heldAt`;
+- `Proof/FeesOwedMoments.lean` and `Proof/FeesOwedHelpers.lean` name `Blanc.V4.selModifyLiquidity`,
+  which `Proof/F2Integrity.lean` now uses in place of its copy;
+- `Proof/SolvencyByRulesCallProof.lean` reads the restructured rules (`IsManagerCall` as
+  `SentByManagerCode` and `IsOfKind`, `RulesOver` over `movesOver`).
+
+No other module needed a change for the new pin.
+
+Those repairs read a frame that enters no code through the lemma `runTop_done_of_no_execution`. It
+is in `Blanc/Chain/TopLevelFacts.lean`, a module no statement imports, beside
+`topRun_frame_sources` and `topSettlement_state`. It is a candidate for Jaune.
+
+Each native theorem in the table reaches only `propext`, `Classical.choice` and `Quot.sound`.
+`Proof/HeadlineAxioms.lean` holds one row for each of the six (`#expect_axioms`, Jaune's
+from-scratch walk) and fails to build if one reaches anything else.
 
 `Exec/WitnessFees.lean` runs the two fee statements' definitions on the executed witness; it builds
 under the present pin. It does not run `v4_fees_accrue_undisturbed`.
@@ -140,9 +167,11 @@ under the present pin. It does not run `v4_fees_accrue_undisturbed`.
 asserts that its surface is clean. `SolvencyChecks.lean` and `SurfaceChecks.lean` pin, for every
 statement, which of Jaune's names for the record of a run it reaches.
 
-Not registered in `Blanc.lean`: the modules under `Headline/`, `Blanc/Uniswap/V4/LiquidityCall.lean`
-and `Proof/FeesAccrueUndisturbed.lean`. The root is generated (`scripts/generate-root.py`) and is
-brought up once, when the branch lands.
+Not registered in `Blanc.lean`: the root names 545 of the 721 modules. Of the 176 it does not name,
+it reaches 107 through the ones it names (`Blanc/Uniswap/V4/LiquidityCall.lean` and
+`Blanc/Chain/TopLevelFacts.lean` among them) and does not reach 69: the 42, 19 and 8 counted above,
+with every module under `Headline/` and the proofs of the table among the 42. The root is generated
+(`scripts/generate-root.py`) and is brought up once, when the branch lands.
 
 Still in the vocabulary files, and no longer current: the earlier statements over the point list
 (`v4_solvent`, `v4_solvent_ether`, `v4_ledger_token`, `v4_ledger_ether`, `v4_fees_accrue`,

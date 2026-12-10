@@ -229,7 +229,7 @@ theorem mem_managerHashed_of_step {hist : History} {r : Block.Run hist.cfg}
   unfold managerHashed
   apply List.mem_flatMap_of_mem inHistory
   refine List.mem_filterMap.mpr ⟨.step before, observed, ?_⟩
-  rw [managerHash?, if_pos running]
+  rw [managerHash?, ite_eq_left running]
   exact hashed
 
 /-- The hashes of a retained manager spine belong to the fixed history list. -/
@@ -487,28 +487,32 @@ private theorem firstCall_did_eq_spine (F : Frame.Run.Node) (finished : Frame.ra
     rw [did]
     simp only [firstCall, firstSpineReply, firstCallNode, Frame.Run.spine, List.find?_cons,
       IsCallNode, Frame.Run.Node.head, Frame.Run.Head.spawned?, Option.isSome_none,
-      Bool.false_eq_true, ↓reduceIte, List.find?_nil, Option.map_none] <;> rfl
+      List.find?_nil, Option.map_none]
+    rfl
   | next stepped rest ih =>
     intro out exited finished
     cases exited
     rw [did, firstCall]
     rw [ih out rfl finished]
     unfold firstSpineReply firstCallNode
-    rw [Frame.Run.spine, List.find?_cons] <;> rfl
+    rw [Frame.Run.spine, List.find?_cons]
+    rfl
   | callDone stepped entered returned rest ih =>
     intro out exited _
     cases exited
     rw [did]
     simp only [firstCall, firstSpineReply, firstCallNode, Frame.Run.spine, List.find?_cons,
-      IsCallNode, Frame.Run.Node.head, Frame.Run.Head.spawned?, Option.isSome_some, ↓reduceIte,
-      Option.map_some, nodeSpawn, spawnOf, bare, Frame.Run.Node.parentNext] <;> rfl
+      IsCallNode, Frame.Run.Node.head, Frame.Run.Head.spawned?, Option.isSome_some,
+      Option.map_some, nodeSpawn, spawnOf, bare, Frame.Run.Node.parentNext]
+    rfl
   | callRan stepped entered child returned rest ihChild ihRest =>
     intro out exited _
     cases exited
     rw [did]
     simp only [firstCall, firstSpineReply, firstCallNode, Frame.Run.spine, List.find?_cons,
-      IsCallNode, Frame.Run.Node.head, Frame.Run.Head.spawned?, Option.isSome_some, ↓reduceIte,
-      Option.map_some, nodeSpawn, spawnOf, bare, Frame.Run.Node.parentNext] <;> rfl
+      IsCallNode, Frame.Run.Node.head, Frame.Run.Head.spawned?, Option.isSome_some,
+      Option.map_some, nodeSpawn, spawnOf, bare, Frame.Run.Node.parentNext]
+    rfl
   | callDoneEnd stepped entered returned =>
     intro out exited finished
     cases exited
@@ -572,16 +576,16 @@ private theorem beforeCallback_reply {F u : Frame.Run.Node} {sel : Nat}
     | some sp =>
       by_cases select : calldataSelector sp.child.message.context.calldata = sel
       · have identified : beforeCall F sel = some node := by
-          simp only [beforeCall, head, spawned, if_pos select]
+          simp only [beforeCall, head, spawned, ite_eq_left select]
         rw [identified] at update
         change node.parentNext = some u at update
-        simp only [head, spawned, identified, update, Option.bind_some, Option.map_some]
+        simp only [spawned, identified, update, Option.bind_some, Option.map_some]
         change selected (sp.child.message, sp.result, u.start.state.world) =
           some (sp.result, nodeWorldN u)
         simp only [selected, select, ↓reduceIte, nodeWorldN]
       · have skipped : beforeCall F sel = none := by
-          simp only [beforeCall, head, spawned, if_neg select]
-        simp only [head, spawned, skipped, Option.bind_some, Option.bind_none, Option.map_none]
+          simp only [beforeCall, head, spawned, ite_eq_right select]
+        simp only [spawned, skipped, Option.bind_some, Option.bind_none, Option.map_none]
         cases continued : node.parentNext with
         | none => rfl
         | some after =>
@@ -728,12 +732,12 @@ theorem donateItem_atUpdate {F n m u : Frame.Run.Node} {made : Call} {resumed : 
     dsimp only
     rw [ite_eq_left active, reads, view.calldata, ite_eq_right other, ite_eq_left selector, donated]
   · by_cases inRange : r.Contains credit.tick
-    · rw [if_pos inRange] at growth
+    · rw [ite_eq_left inRange] at growth
       rw [List.filter_cons_of_pos (by rw [decide_eq_true_eq]; exact inRange), List.filter_nil]
       change _ = _ + (credit.growth + 0)
       rw [U256.add_zero, ← toU256_toNat credit.growth]
       exact growthInside_add_of_mod growth
-    · rw [if_neg inRange] at growth
+    · rw [ite_eq_right inRange] at growth
       rw [List.filter_cons_of_neg (by rw [decide_eq_true_eq]; exact inRange), List.filter_nil]
       change _ = _ + (0 : U256)
       exact growthInside_add_of_mod growth
@@ -3513,7 +3517,7 @@ private theorem retainedFrame_positionTicksLive
       · exact PositionTicksLive.call (made := ⟨some r.context, f.message, true, cr.state.world, raw >>= settle f⟩)
           (inside := if succeeded (raw >>= settle f) then did child else []) (after := state.world) started resumed
       · by_cases ok : succeeded (raw >>= settle f) = true
-        · rw [if_pos ok] at childItem
+        · rw [ite_eq_left ok] at childItem
           have smaller : Frame.Run.Node.lt c F := by
             have childOf : Frame.Run.Node.Sub c v := List.mem_cons_self
             by_cases same : v = F
@@ -3526,15 +3530,14 @@ private theorem retainedFrame_positionTicksLive
           obtain ⟨GV, books⟩ := atSpine.2 v member rfl
           exact ih c smaller (facts.childAt member child stepped entered)
             (Frame.finished_of_settlementCommits ok) childRetained GV (relOn_sload entryWords books) item childItem
-        · rw [if_neg ok, everywhere] at childItem
+        · rw [ite_eq_right ok, everywhere] at childItem
           exact (List.not_mem_nil childItem).elim
 
 /-- The instruction-level tick gross law supplies the held-liquidity obligation of the
 approved fee-accrual statement, through the native recorded call view. -/
 theorem heldLiquidityKeepsTicks_of_modifyGross (modifyGross : ModifyLiquidityTickGrossLaw) :
     HeldLiquidityKeepsTicks := by
-  intro hist forks x ordered k m n mn nIn fresh km held separated
-  intro item inInterval w observed
+  intro hist forks x ordered k m n mn nIn fresh km held separated item inInterval w observed
   obtain ⟨j, jIn, after, within, inBlock⟩ := mem_didAfter inInterval
   let block := hist.runs[j]
   have blockMem : block ∈ hist.runs := List.getElem_mem _
@@ -3558,12 +3561,12 @@ theorem heldLiquidityKeepsTicks_of_modifyGross (modifyGross : ModifyLiquidityTic
       (inside := if succeeded root.settled then did root.run else []) (after := settledWorld root)
       entryLive endLive w observed
   · by_cases ok : succeeded root.settled = true
-    · rw [if_pos ok] at inside
+    · rw [ite_eq_left ok] at inside
       obtain ⟨G, initial⟩ := books.1
       exact retainedFrame_positionTicksLive modifyGross blockMem separated heldBlock
         ⟨root.running, root.outcome, root.run⟩ (FrameEntryFacts.ofRoot blockMem inBody code)
         (Frame.finished_of_settlementCommits ok) (everywhere_of_keptRoot inBody ok) G initial item inside w observed
-    · rw [if_neg ok, everywhere] at inside
+    · rw [ite_eq_right ok, everywhere] at inside
       exact (List.not_mem_nil inside).elim
 
 end Blanc.V4.Headline
