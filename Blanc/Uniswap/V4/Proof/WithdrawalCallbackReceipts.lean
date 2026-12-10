@@ -206,7 +206,7 @@ theorem withdrawalCallback_paidAsOwedAtWith {min0 min1 : Nat} {firstOK middleOK 
     apply List.mem_filter.mpr
     exact ⟨by cases s <;> decide, decide_eq_true ((positive _).mpr live)⟩
   refine ⟨removal, after, delta, fees, present, role, ⟨g, meter, sub, trail, reply⟩, removed, ?_⟩
-  apply paidAsOwedAt_etherToken (ctx := running.context) (firstWorld := after) (secondWorld := middle)
+  apply paidAsOwedAt_pair (ctx := running.context) (firstWorld := after) (secondWorld := middle)
     (raw := raw) token (toAddress_toU256 B.token.addr) amounts
   · rw [enclosed]; exact bodies
   · intro live

@@ -24,7 +24,7 @@ For a generic `carry : World → Prop` this module proves `carry removal.after �
   take's `CALL`.
 
 The walk threads `carry after → carry w` through both takes
-(`Lp.etherToken_finishTakePairKept`), records it with the callback's rows against the world the
+(`Lp.pair_finishTakePairKept`), records it with the callback's rows against the world the
 callback finishes in (`Lp.WithdrawalFundedCallsKept`), and carries that world's state to the
 request's (`Lp.withdrawalUntil_finishesWithCallbackKeepsTo`). The rows' `after` is the removal's
 (`withdrawalCallback_removal_after`), and the removal is the request's only liquidity call

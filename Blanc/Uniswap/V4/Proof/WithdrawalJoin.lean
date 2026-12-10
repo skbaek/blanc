@@ -98,7 +98,7 @@ theorem withdrawal_returnsTo_of_run {f : Frame} {root : CallMade} {s out : Frame
 request's call item is the frame `f` entered at its first instruction; the request walk on that
 frame supplies the funded envelope, the exact removal and the call's return at rest; the join
 (`withdrawal_join`) gives `WithdrawnIn`. Still taken: the per-site `core` and `funded` (the
-latter is what `Lp.etherToken_finishRemoval` concludes from its own per-site premises), the
+latter is what `Lp.pair_finishRemoval` concludes from its own per-site premises), the
 public pool, recipient and token facts, the seed bookkeeping, and T3 (`endpoints`, WSL's). -/
 theorem withdrawal_join_of_frame {min0 min1 : Nat} {f : Frame} {root : CallMade} {s : Frame.State} {G : Nat} {W : World}
     {books : RuleBooks} {held : Holding} {ask : Ask} {seeds : List Bytes} {U U0 : Int}

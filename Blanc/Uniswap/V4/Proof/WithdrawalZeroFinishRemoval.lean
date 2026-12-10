@@ -3,7 +3,7 @@ import Blanc.Uniswap.V4.Proof.WithdrawalZeroCallbackReceipt
 
 /-! # The ETH and token callback of a fee-only collection
 
-The funded removal path `Lp.etherToken_finishRemoval`, fed at a zero amount by the actual
+The funded removal path `Lp.pair_finishRemoval`, fed at a zero amount by the actual
 zero-amount removal's receipt (`Lp.callback_zeroModify_settleQuiet`). -/
 
 namespace Blanc.V4
@@ -19,8 +19,8 @@ zero amount the removal child settles with its accrued fees posted
 (`Lp.callback_zeroModify_settleQuiet`), its two reply words coincide (`zeroModifyReply_checks`),
 and it charges at most `75573`; the ETH and token callback then finishes as on the nonzero path,
 with the same caller obligations read at the settled world `after`, and its calls are the funded
-rows `Lp.etherToken_finishRemoval` records (`Lp.WithdrawalFundedCalls`). -/
-theorem Lp.etherToken_finishZeroRemovalKept {root : CallMade} {site : Frame.Running} {W : World}
+rows `Lp.pair_finishRemoval` records (`Lp.WithdrawalFundedCalls`). -/
+theorem Lp.pair_finishZeroRemovalKept {root : CallMade} {site : Frame.Running} {W : World}
     {a r : Address} {t : U256} {access g0 g1 d0 d1 : Nat}
     {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat} {carry : World → Prop}
     (packet : site.context.calldata =
@@ -86,14 +86,14 @@ theorem Lp.etherToken_finishZeroRemovalKept {root : CallMade} {site : Frame.Runn
     Lp.callback_zeroModify_settleQuiet (access := access) hmgr hook notStatic packet req
       childCaller childRec childPacket childWorld spawn enough owed
   obtain ⟨upperFits, lowerFits, upperOK, lowerOK⟩ := zeroModifyReply_checks same
-  exact Lp.etherToken_finishRemovalKept packet token paid notStatic depth siteGas
+  exact Lp.pair_finishRemovalKept packet token paid notStatic depth siteGas
     apart member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules posted req flag receipt
     quiet upperFits lowerFits upperOK lowerOK (PositionManager.GasCallback.lanesMeet_zero _)
     ((Nat.add_le_add_left bounded _).trans reserve) width tracked layout
     covered zero code firstAt stage0 stage1 sites keeps
 
-/-- `Lp.etherToken_finishZeroRemovalKept` with no carry. -/
-theorem Lp.etherToken_finishZeroRemovalFunded {root : CallMade} {site : Frame.Running} {W : World}
+/-- `Lp.pair_finishZeroRemovalKept` with no carry. -/
+theorem Lp.pair_finishZeroRemovalFunded {root : CallMade} {site : Frame.Running} {W : World}
     {a r : Address} {t : U256} {access g0 g1 d0 d1 : Nat}
     {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat}
     (packet : site.context.calldata =
@@ -154,7 +154,7 @@ theorem Lp.etherToken_finishZeroRemovalFunded {root : CallMade} {site : Frame.Ru
   intro ctx v child C V base lo up slot liq in0 in1 fees delta events postKey0 postKey1 first after
     selected req flag childCaller childRec childPacket childWorld spawn enough owed reserve width
     tracked layout covered zero code firstAt stage0 stage1 sites
-  obtain ⟨out, run, countZero⟩ := Lp.etherToken_finishZeroRemovalKept (carry := fun _ => True) packet
+  obtain ⟨out, run, countZero⟩ := Lp.pair_finishZeroRemovalKept (carry := fun _ => True) packet
     token paid notStatic depth siteGas apart member0 tokenMember pending pending0 ours admitted
     tokenOutside firstPays tokenPays rules hmgr hook (fun _ _ _ => trivial) req flag childCaller childRec
     childPacket childWorld spawn enough owed reserve width tracked layout covered zero code firstAt stage0
@@ -166,7 +166,7 @@ removal child settles with its accrued fees posted (`Lp.callback_zeroModify_sett
 two reply words coincide (`zeroModifyReply_checks`), and it charges at most `75573`; the ETH and
 token callback then finishes as on the nonzero path, with the same caller obligations read at
 the settled world `after`. -/
-theorem Lp.etherToken_finishZeroRemoval {root : CallMade} {site : Frame.Running} {W : World}
+theorem Lp.pair_finishZeroRemoval {root : CallMade} {site : Frame.Running} {W : World}
     {a r : Address} {t : U256} {access g0 g1 d0 d1 : Nat}
     {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat}
     (packet : site.context.calldata =
@@ -225,7 +225,7 @@ theorem Lp.etherToken_finishZeroRemoval {root : CallMade} {site : Frame.Running}
   intro ctx v child C V base lo up slot liq in0 in1 fees delta events postKey0 postKey1 first after
     selected req flag childCaller childRec childPacket childWorld spawn enough owed reserve width
     tracked layout covered zero code firstAt stage0 stage1 sites
-  obtain ⟨out, keeps, countZero⟩ := Lp.etherToken_finishZeroRemovalFunded packet token paid
+  obtain ⟨out, keeps, countZero⟩ := Lp.pair_finishZeroRemovalFunded packet token paid
     notStatic depth siteGas apart member0 tokenMember pending pending0 ours admitted tokenOutside firstPays
     tokenPays rules hmgr hook req flag childCaller childRec childPacket childWorld spawn enough owed
     reserve width tracked layout covered zero code firstAt stage0 stage1 sites

@@ -5,7 +5,7 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Lp.zeroModifyBooks_returns [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.ZeroModifyBooks.exact [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Lp.etherToken_finishZeroRemovalFunded [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.pair_finishZeroRemovalFunded [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.owed_zero [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.zeroRemoval_fundedAt [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.withdrawalUntil_zero_fundedExactOfBooks [propext, Classical.choice, Quot.sound]

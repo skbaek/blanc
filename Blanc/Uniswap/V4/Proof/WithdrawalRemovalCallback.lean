@@ -41,7 +41,7 @@ def Lp.FirstAt (c0 : Address) (B0 : RuleBook) (S : List Bytes) (U0 : Int) (K0 : 
 two-word result drives the next action. The removal's checkpoint supplies token coverage
 and zero allowances, and its posted credits determine the two payments in the call list.
 Each positive take records its grant against the gas and depth floors of its payment. -/
-theorem Lp.etherToken_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : World}
+theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : World}
     {a r : Address} {t delta fees : U256} {x min0 min1 access charge g0 g1 d0 d1 : Nat}
     {after : World} {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat}
     {carry : World → Prop}
@@ -123,7 +123,7 @@ theorem Lp.etherToken_finishRemovalKept {root : CallMade} {site : Frame.Running}
   have reached : ReachKeeps site (CallView.CallsAre · [ChildCall ctx child]) fun q =>
       q.pc = 0x379e ∧ q.context = ctx ∧ Sh after q.state ((callRest v).drop 11) m G 841 :=
     ⟨q, prefixPath, calls, pc, same, ready⟩
-  obtain ⟨out, middle, tail, middleState, openCount, countZero, kept⟩ := Lp.etherToken_finishTakePairKept .leaf
+  obtain ⟨out, middle, tail, middleState, openCount, countZero, kept⟩ := Lp.pair_finishTakePairKept .leaf
     (C := child.message.context) (p := 0x280) req reached notStatic depth size free (.inl rfl)
     budget (by dsimp only [G]; omega) siteGas rfl fitsAfter apart member0
     tokenMember covered0 pending0 atPayout pending zeroAtPayout ours admitted tokenOutside firstPays tokenPays
@@ -140,8 +140,8 @@ theorem Lp.etherToken_finishRemovalKept {root : CallMade} {site : Frame.Running}
   exact Lp.WithdrawalCallbackRows.of_settled site access after middle delta fees packet
     ⟨running, state, _, meter, sub, trail, entered, ⟨run⟩, settled⟩ quiet observed
 
-/-- `Lp.etherToken_finishRemovalKept` with no carry. -/
-theorem Lp.etherToken_finishRemoval {root : CallMade} {site : Frame.Running} {W : World}
+/-- `Lp.pair_finishRemovalKept` with no carry. -/
+theorem Lp.pair_finishRemoval {root : CallMade} {site : Frame.Running} {W : World}
     {a r : Address} {t delta fees : U256} {x min0 min1 access charge g0 g1 d0 d1 : Nat}
     {after : World} {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat}
     (packet : site.context.calldata =
@@ -188,7 +188,7 @@ theorem Lp.etherToken_finishRemoval {root : CallMade} {site : Frame.Running} {W 
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child first other selected upper lower packed req flag receipt quiet
     upperFits lowerFits upperOK lowerOK minima reserve width tracked layout covered zero code firstAt stage0 stage1 sites
-  obtain ⟨out, run, countZero⟩ := Lp.etherToken_finishRemovalKept (carry := fun _ => True) packet
+  obtain ⟨out, run, countZero⟩ := Lp.pair_finishRemovalKept (carry := fun _ => True) packet
     token paid notStatic depth siteGas apart member0 tokenMember pending pending0 ours admitted tokenOutside
     firstPays tokenPays rules (fun _ _ _ => trivial) req flag receipt quiet upperFits lowerFits upperOK
     lowerOK minima reserve width tracked layout covered zero code firstAt stage0 stage1 sites

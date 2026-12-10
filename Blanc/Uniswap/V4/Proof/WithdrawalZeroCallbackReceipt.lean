@@ -164,7 +164,7 @@ theorem Lp.ZeroModifyContinuation.owed {W : World} {a : Address} {t : U256} {sit
 
 /-- **The fee-only removal's receipt at the funded callback.** At the callback's actual
 zero-amount modification CALL, the child settles with the receipt the funded removal path
-consumes (`Lp.etherToken_finishRemoval`): both fee lanes posted at the take keys, the count,
+consumes (`Lp.pair_finishRemoval`): both fee lanes posted at the take keys, the count,
 the settlement, and its gas bounds. The child makes no call of its own, its two reply words
 coincide (so `zeroModifyReply_checks` supplies the reply checks), and it charges at most
 `75573`. Nothing about the takes, the posted credits, or another removal is assumed. -/

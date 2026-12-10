@@ -146,7 +146,7 @@ read the public economic conclusion. Only positive lanes require a take or a pay
 world for the amount owed is the start of the removal. Currency 0 is ether or the token of
 `books.forCurrency0` (`Lp.FirstPaysOut`), funded where the first take starts with the second
 credit possibly open; the second token is funded at the second take's checkpoint. -/
-theorem paidAsOwedAt_etherToken {books : RuleBooks} {held : Holding} {ask : Ask}
+theorem paidAsOwedAt_pair {books : RuleBooks} {held : Holding} {ask : Ask}
     {removal root : CallMade} {kept : Item} {ctx : CallContext} {firstWorld secondWorld : World}
     {cur delta : U256} {seeds : List Bytes} {U U0 : Int} {K K0 gas0 depth0 gas depth : Nat}
     {raw : Side → CallMade}

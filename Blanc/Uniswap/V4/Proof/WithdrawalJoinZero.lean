@@ -11,7 +11,7 @@ positive amount, the request's frame is walked once, and at the callback's actua
 * the walk's book conditions (`Lp.ZeroModifyBooks`) come from the books at the world the request
   starts in (`Lp.zeroModifyBooks_of_books`), and the hash premise `Lp.WordsApart` from the same
   preimages (`Lp.wordsApart_of_books`);
-* the callback's funded finish comes from `Lp.etherToken_finishZeroRemovalFunded`, fed by the
+* the callback's funded finish comes from `Lp.pair_finishZeroRemovalFunded`, fed by the
   removal's receipt (`Lp.callback_zeroModify_settleQuiet`), the walk's site facts and gas
   arithmetic, the token's state at the callback's world, the payout rules, and what the site still
   owes the two takes (`Lp.RemovalPaymentSite`, the same as for a positive amount);
@@ -128,7 +128,7 @@ theorem Lp.zeroRemoval_fundedAtKept {root : CallMade} {W : World} {a r : Address
   have width : child.checkpoint.gasLeft + child.message.gas + 347400 < 2 ^ 256 := by
     rw [sum]
     omega
-  exact Lp.etherToken_finishZeroRemovalKept packet token paid notStatic depth siteGas apart
+  exact Lp.pair_finishZeroRemovalKept packet token paid notStatic depth siteGas apart
     member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules hmgr quiet posted
     req flag childCaller childRec childPacket childWorld spawned enough books reserve width tracked
     (by rw [childWorld]; exact layout) (by rw [childWorld]; exact covered)

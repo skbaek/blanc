@@ -7,7 +7,7 @@ import Blanc.Uniswap.V4.Proof.WithdrawalCallList
 The request walk with the callback's own calls read as funded rows (`Lp.WithdrawalFundedCalls`)
 instead of the floorless `Lp.WithdrawalCalls`, and the removal it opens read as
 `Lp.RemovalExact`, both on the one run of the request's frame. The callback's finish at the
-actual modification site is a premise in the shape `Lp.etherToken_finishRemoval` concludes.
+actual modification site is a premise in the shape `Lp.pair_finishRemoval` concludes.
 -/
 
 namespace Blanc.V4
@@ -39,7 +39,7 @@ def Lp.NegativeRemovalSite (W : World) (ctx : CallContext) (G : Nat) (t : U256) 
 /-- **The funded, exact run of a removal of a positive amount.** The request's frame has one
 run. On it the removal it opens returned as `Lp.RemovalExact` says, and the callback's own calls
 are funded rows: the take grants and the second arm's checkpoint property recorded by the callback
-finish at the actual modification site (`funded`, the shape `Lp.etherToken_finishRemoval`
+finish at the actual modification site (`funded`, the shape `Lp.pair_finishRemoval`
 concludes). `core` supplies the removal's accounting conditions with no condition on the tail. -/
 theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.State}
     {G : Nat} {W : World} {F P : World → Prop} (t : U256) (x : Nat) (recipient : Address)

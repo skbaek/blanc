@@ -156,7 +156,7 @@ theorem Lp.takePair_openCount {C ctx : CallContext} {before : World} {B : RuleBo
 /-- From the decoded TAKE_PAIR, the native and token payout rules fund the
 two arms and the callback returns with the manager's open-delta count zero.
 The token's coverage is supplied once, before either payment. -/
-theorem Lp.etherToken_finishTakePairKept (query : QueryObservation) {root : CallMade}
+theorem Lp.pair_finishTakePairKept (query : QueryObservation) {root : CallMade}
     {site : Frame.Running} {C : CallContext} {before : World} {v : Vals}
     {prior : List (CallView.Call → List CallView.Item → Prop)} {m : Memory}
     {G cost p g0 g1 d0 d1 : Nat} {high low : U256} {r c0 : Address} {B0 B : RuleBook}
@@ -321,8 +321,8 @@ theorem Lp.etherToken_finishTakePairKept (query : QueryObservation) {root : Call
     refine ⟨fun start => ?_, result.post⟩
     exact kept (by rw [checkpoint]; exact posted _ _ (carriedFrom start)) _ _ _ _ _ _ result.settled
 
-/-- `Lp.etherToken_finishTakePairKept` with no carry. -/
-theorem Lp.etherToken_finishTakePair (query : QueryObservation) {root : CallMade}
+/-- `Lp.pair_finishTakePairKept` with no carry. -/
+theorem Lp.pair_finishTakePair (query : QueryObservation) {root : CallMade}
     {site : Frame.Running} {C : CallContext} {before : World} {v : Vals}
     {prior : List (CallView.Call → List CallView.Item → Prop)} {m : Memory}
     {G cost p g0 g1 d0 d1 : Nat} {high low : U256} {r c0 : Address} {B0 B : RuleBook}
@@ -364,7 +364,7 @@ theorem Lp.etherToken_finishTakePair (query : QueryObservation) {root : CallMade
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx first other selected key0 key1 firstWord addr nonzeroToken code
     highRead lowRead count stage0 stage1 sites
-  obtain ⟨out, W1, run, state, delta, zero, _⟩ := Lp.etherToken_finishTakePairKept (carry := fun _ => True)
+  obtain ⟨out, W1, run, state, delta, zero, _⟩ := Lp.pair_finishTakePairKept (carry := fun _ => True)
     query req reached notStatic depth size free pointer budget width siteGas managerCtx fits apart
     member0 tokenMember covered0 pending0 covered pending zero ours admitted tokenOutside firstPays tokenPays
     rules (fun _ _ _ => trivial) firstWord addr nonzeroToken code highRead lowRead count stage0 stage1 sites

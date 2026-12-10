@@ -15,7 +15,7 @@ request's callback, the removal's accounting conditions (`core`) and the callbac
   apartness of `S` with the constants, the two deltas of the position manager tracked);
 * the hash premise `Lp.WordsApart` by `Lp.wordsApart_of_preApart`, over the same `S` with the two
   bitmap words' preimages;
-* `funded` by `Lp.etherToken_finishRemoval`, fed by the removal's receipt
+* `funded` by `Lp.pair_finishRemoval`, fed by the removal's receipt
   (`Lp.callback_negativeModify_settleKeepFeesQuiet`), the walk's site facts and gas arithmetic,
   the token's state at the callback's world, the payout rules, and what the site still owes the
   two takes (`Lp.RemovalPaymentSite`).
@@ -142,7 +142,7 @@ theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r : Add
   have width : child.checkpoint.gasLeft + child.message.gas + 347400 < 2 ^ 256 := by
     rw [sum]
     omega
-  exact Lp.etherToken_finishRemovalKept packet token paid notStatic depth siteGas apart
+  exact Lp.pair_finishRemovalKept packet token paid notStatic depth siteGas apart
     member0 tokenMember pending pending0 ours admitted tokenOutside firstPays tokenPays rules posted req flag
     receipt quietCalls upperFits lowerFits upperOK lowerOK meet reserve width tracked
     (by rw [childWorld]; exact layout) (by rw [childWorld]; exact covered)

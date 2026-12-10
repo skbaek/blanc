@@ -109,7 +109,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.firstEtherTake_countPost
   [propext, Classical.choice, Quot.sound]
 
-#expect_axioms Blanc.V4.Lp.etherToken_finishTakePair
+#expect_axioms Blanc.V4.Lp.pair_finishTakePair
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.unsubscribe_keeps_tokenState
@@ -126,7 +126,7 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.negativeRemoval_keeps_tokenState
   [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Lp.etherToken_finishRemoval
+#expect_axioms Blanc.V4.Lp.pair_finishRemoval
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.paysEther_of_takeTransferCall
@@ -144,7 +144,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.tokenTake_committedReceipt
   [propext, Classical.choice, Quot.sound]
 
-#expect_axioms Blanc.V4.Headline.paidAsOwedAt_etherToken
+#expect_axioms Blanc.V4.Headline.paidAsOwedAt_pair
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.negativeRemoval_keeps_etherState
