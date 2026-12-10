@@ -444,13 +444,17 @@ theorem withdrawn_of_carries (gasFigure : Lp.GasFigure) {hist : History} {landin
 /-- **The withdrawal is made by the transaction**, with the premises phrased as
 `v4_withdraws_headline` phrases them (`Sends`, `IsRun`, `CurrenciesBehave` with `PlainRecipient`),
 for a positive amount and a position with no subscriber, in a pool of ether and a token: the
-request carries the largest deadline (`noDeadline`). The remaining hypotheses are those of
+request carries the ask's deadline, no minima and a plain recipient word (`plain`). The remaining
+hypotheses are those of
 `withdrawn_of_carries`. -/
 theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {freshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     {seeds : List Bytes} {U : Int} {K : Nat}
     (sends : Sends gasFigure landing tx admitted held ask)
+    -- No minima and a plain recipient word, until the walk reads the request's minima and the
+    -- sender alias (the widened request of 2026-12-11); the deadline is the ask's.
+    (plain : ask.min0.val = 0 ∧ ask.min1.val = 0 ∧ ask.toSender = false)
     (run : IsRun landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -488,14 +492,15 @@ theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {fresh
     (refund : ∀ out gl sg w sub tr, execution.settled = .ok (.success out gl sg w sub tr) →
       0 ≤ sub.refund) :
     Withdrawn books held ask landing tx execution := by
-  obtain ⟨_, recipient, admits, owner, fee, carries, covers⟩ := sends
-  have live : landing.block.timestamp.toNat ≤ noDeadline := by
-    have := U256.toNat_lt landing.block.timestamp
-    unfold noDeadline
-    omega
-  exact withdrawn_of_carries gasFigure noDeadline admits fee carries
-    (requestFor_eq_withdrawalUntil _ _ _ unsubscribed pool) owner recipient covers run
-    live (Nat.sub_lt (Nat.two_pow_pos 256) Nat.one_pos) unsubscribed figure managerInPlace posmInPlace pool hside hx
+  obtain ⟨_, recipient, admits, owner, ⟨live, hdl⟩, fee, carries, covers⟩ := sends
+  obtain ⟨min0, min1, plainWord⟩ := plain
+  have request : requestOf held ask = requestFor held ask.amount ask.recipient ask.deadline := by
+    unfold requestOf removalCallWith requestFor removalCall Ask.recipientWord
+    rw [min0, min1, plainWord, Lp.unlockDataWith_zero]
+  rw [request] at carries
+  exact withdrawn_of_carries gasFigure ask.deadline admits fee carries
+    (requestFor_eq_withdrawalUntil _ _ _ unsubscribed pool) owner recipient.1 covers run
+    live hdl unsubscribed figure managerInPlace posmInPlace pool hside hx
     hpart quiet wordsApart core funded native token apart pending member behave endpoints refund
 
 end Blanc.V4.Headline
