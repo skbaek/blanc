@@ -5,9 +5,9 @@ import Blanc.Uniswap.V4.Headline.SurfaceCheck
 /-!
 # Uniswap v4 solvency for a token that plays by the rules
 
-`v4_solvent_by_rules_headline`, in section 4, was approved by the user on 2026-12-04. It is a
-**statement only** on this branch: `Headline/README.md` names the proof written for it and says
-why it does not build. Nothing here is frozen.
+`v4_solvent_by_rules_headline`, in section 4, was approved by the user on 2026-12-04. It is
+**proved**: `v4_solvent_by_rules_headline_native` is in `Proof/SolvencyByRulesCallProof.lean`, and
+`Headline/README.md` says what builds. Nothing here is frozen.
 
 ## What it is for
 
@@ -307,7 +307,7 @@ How each premise is accepted:
 * `NoSlotCollision`: virtually certain (it fails only if two of the hashes land within 8 slots
   of each other or of an end of the slot space).
 
-**Statement only**: see the file header. -/
+**Proved** as `v4_solvent_by_rules_headline_native` in `Proof/SolvencyByRulesCallProof.lean`. -/
 def v4_solvent_by_rules_headline : Prop :=
   ∀ -- The chain so far.
     (hist : History),
@@ -327,11 +327,12 @@ def v4_solvent_by_rules_headline : Prop :=
 
 /-! ## 5. How it follows from the solvency statement -/
 
-/-- **Owed, statement only: the rules give the solvency statement's token premise.** From the
-rules and what the manager's code is known to do (every call it makes is one of the five kinds
+/-- **Owed by the headline's proof: the rules give the solvency statement's token premise.** From
+the rules and what the manager's code is known to do (every call it makes is one of the five kinds
 or is static; no transaction is sent from its address): no allowance from the manager ever
 grows (rules 1, 3, 6), so its balance falls only while it is itself using the token (rule 2),
-which is only inside its transfers (rule 5), by no more than their amounts (rule 4). -/
+which is only inside its transfers (rule 5), by no more than their amounts (rule 4).
+Proved as `rulesGiveHonesty_native` in `Proof/SolvencyByRulesCallProof.lean`. -/
 def RulesGiveHonesty : Prop :=
   ∀ (hist : History), UnderManagerForks hist → ∀ (book : RuleBook) (freshAt later : Nat),
     FreshAtBlockEnd hist freshAt → ObeysRules book hist freshAt later →

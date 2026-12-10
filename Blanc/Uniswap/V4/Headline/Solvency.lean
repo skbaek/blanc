@@ -33,8 +33,9 @@ and a history (`History`).
 
 ## What is proved and what is not
 
-Both statements in section 6 are **statements only** on this branch. `Headline/README.md` names
-the proof written for each and says why none builds at present.
+Both statements in section 6 are **proved**: `v4_solvent_given_honesty_native` is in
+`Proof/SolvencyTokenProof.lean` and `v4_solvent_ether_headline_native` in
+`Proof/SolvencyEtherProof.lean`. `Headline/README.md` says what builds.
 
 `Headline/SolvencyChecks.lean` checks this file's surface by machine.
 
@@ -248,7 +249,7 @@ How each premise is accepted:
 * `NoSlotCollision`: virtually certain (it fails only if two of the hashes land within 8 slots
   of each other or of an end of the slot space).
 
-**Statement only**: see the file header. -/
+**Proved** as `v4_solvent_given_honesty_native` in `Proof/SolvencyTokenProof.lean`. -/
 def v4_solvent_given_honesty : Prop :=
   ∀ -- The chain so far.
     (hist : History),
@@ -286,7 +287,7 @@ How each premise is accepted:
 * `NoSlotCollision`: virtually certain (it fails only if two of the hashes land within 8 slots
   of each other or of an end of the slot space).
 
-**Statement only**: see the file header. -/
+**Proved** as `v4_solvent_ether_headline_native` in `Proof/SolvencyEtherProof.lean`. -/
 def v4_solvent_ether_headline : Prop :=
   ∀ -- The chain so far.
     (hist : History),
