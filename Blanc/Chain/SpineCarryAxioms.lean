@@ -16,6 +16,8 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.CallView.DoneAt.kept
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.transient_restored_scoped
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.transient_restored
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.root_restores

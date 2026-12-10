@@ -21,7 +21,13 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.notPermits_of_not_accepted
   [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Proof.PosmStepHyps.lockKept
+#expect_axioms Blanc.V4.Proof.PosmFrame.recipient
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.PosmFrame.next_word
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.PosmFrame.next_manager
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.IntegrityInv.not_lockerPasses
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.PosmStepHyps.stores
   [propext, Classical.choice, Quot.sound]
