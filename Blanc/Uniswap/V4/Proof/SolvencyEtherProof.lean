@@ -14,7 +14,8 @@ directly on Jaune's `Frame.Run` and `Blanc.Chain.CallView` (no points list, no `
 `Frame.Run.Node.strongRec`, segment-by-segment spine walking on manager frames, and the existing
 total-ether headroom lemmas (`Blanc.Chain.Ether*`).
 
-The induction carries `EtherState` to the start of every call that ran code and succeeded, with the
+The induction carries `EtherState` to the start of every call that ran code, inside calls that
+succeeded, whether or not it succeeded itself, with the
 amount the after-hook calls enclosing it leave unposted (`EtherAlong`). The headline reads it where
 the manager is locked; `v4_ether_along_calls` gives it for any listed preimages, so that it can be
 read inside a session as well.
@@ -219,7 +220,7 @@ theorem EtherState.of_words {S : List Bytes} {U : Int} {w w' : World} {M M' : Na
     exact_mod_cast hbal
   linarith
 
-/-- **The ether invariant at every call that ran code and succeeded, inside a session too.**
+/-- **The ether invariant at every call that ran code, inside a session too.**
 Reading what code did with the amount `U` that the after-hook calls enclosing it leave unposted in
 ether (`AlongCalls` with `callPending 0`): each such call starts in a world that satisfies
 `EtherState`, for the amount at that call and some reserved margin. -/
@@ -399,7 +400,7 @@ private theorem nonManager_spine_ether {hist : History} {block : Block.Run hist.
       refine ⟨fun bytes st hex => ?_, by
         rw [did]
         exact alongCalls_step (alongCalls_call hpend
-          (fun _ _ => ⟨entrySlack cr.context, hstart⟩) hatC g2)⟩
+          (fun _ => ⟨entrySlack cr.context, hstart⟩) hatC g2)⟩
       obtain ⟨g1e, g1p⟩ := g1 bytes st hex
       exact ⟨g1e, keepsPoolPrices_trans hpr g1p⟩
 
@@ -622,7 +623,7 @@ private theorem manager_spine_ether {hist : History} {block : Block.Run hist.cfg
           exact ⟨g1, hAtLift _ _ _ (by
             rw [did]
             exact alongCalls_step (alongCalls_call hpendM
-              (fun _ _ => ⟨entrySlack cr.context, hstart⟩) hatC g2))⟩
+              (fun _ => ⟨entrySlack cr.context, hstart⟩) hatC g2))⟩
     · have hfinM : IsFinishNode m = true := by
         have h := endAt.2.1
         rw [Bool.eq_false_iff.mpr call, Bool.false_or] at h
@@ -894,7 +895,7 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
             rw [Int.cast_zero, Nat.cast_zero, add_zero, add_zero] at hleW
             exact hleW
         · simp only [hEntRoot, executionDid, ite_eq_left hsucc]
-          exact alongCalls_call (V := 0) rfl (fun _ _ => ⟨entrySlack running.context, hethStart⟩) g2
+          exact alongCalls_call (V := 0) rfl (fun _ => ⟨entrySlack running.context, hethStart⟩) g2
             alongCalls_nil
       · have hcom : Frame.settlementCommits root.frame root.outcome = false := by
           rw [← succeeded_settle]; exact Bool.eq_false_iff.mpr hsucc
@@ -902,7 +903,8 @@ private theorem recordedMessage_ether {hist : History} {block : Block.Run hist.c
         refine ⟨?_, noDeletion, ?_⟩
         · rw [hSettledState, hwEq]; exact hAtCk
         · simp only [hEntRoot, executionDid, ite_eq_right hsucc]
-          exact alongCalls_call rfl (fun _ h => absurd h hsucc) alongCalls_nil alongCalls_nil
+          exact alongCalls_call (V := 0) rfl (fun _ => ⟨entrySlack running.context, hethStart⟩)
+            alongCalls_nil alongCalls_nil
 
 private theorem txSettledState_balance_mono {B0 : Nat} {run : Transaction.Result}
     (hb : TxBound B0 run) (noGas : run.entry.message.context.block.rules.stateGas = none)
@@ -1227,8 +1229,8 @@ private theorem blocks_ether {hist : History} (forks : UnderManagerForks hist) {
 /-- **The ether invariant along the calls of a later block.** Under the history premises of
 `v4_solvent_ether_headline` (the manager's forks, the manager fresh at the end of block `freshAt`,
 the ether in existence fitting in a word afterwards) and its hash premise for any listed
-preimages: in a later block, every call that ran code and succeeded, at any depth, starts in a
-world that satisfies `EtherState` for the amount its enclosing after-hook calls leave unposted.
+preimages: in a later block, every call that ran code, at any depth inside calls that succeeded,
+starts in a world that satisfies `EtherState` for the amount its enclosing after-hook calls leave unposted.
 The headline reads this where the manager is locked; inside a session it is read through
 `AlongCalls.of_mem_everywhere` and `AlongCalls.of_mem`. -/
 theorem v4_ether_along_calls {hist : History} (forks : UnderManagerForks hist) {freshAt later : Nat}
@@ -1252,10 +1254,10 @@ theorem v4_solvent_ether_headline_native : Blanc.V4.Headline.v4_solvent_ether_he
     have hq : (Blanc.V4.obligations (stateWorld hist.runs[n].post.state) 0 holders positions : ℚ) ≤
         (etherBalance (stateWorld hist.runs[n].post.state) : ℚ) := le_trans hob hle
     exact_mod_cast hq
-  | callStart inHist call inside after inBlock ranCode succ =>
+  | callStart inHist call inside after inBlock ranCode _ =>
     obtain ⟨-, hat⟩ := hChain n inHist (Nat.le_of_lt hkn)
     obtain ⟨U, hcall, -⟩ := AlongCalls.of_mem_everywhere _ _ (hat hkn) call inside after inBlock
-    obtain ⟨M, hlf, hlu, G, hrel, hle⟩ := hcall ranCode succ
+    obtain ⟨M, hlf, hlu, G, hrel, hle⟩ := hcall ranCode
     have hob := obligations_le_book_on hLS hrel (hlf.lockedZero hlock)
     rw [hlu hlock, Int.cast_zero, add_zero] at hle
     have hM0 : (0 : ℚ) ≤ (M : ℚ) := Nat.cast_nonneg _

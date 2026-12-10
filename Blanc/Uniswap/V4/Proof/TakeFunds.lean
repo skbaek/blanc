@@ -16,7 +16,8 @@ off the solvency invariant inside a session (`Proof/SolvencyMidSession.lean`).
   `v4_transfer_funds_by_rules`).
 * **Bound.** What a position is owed for part of its liquidity, principal plus fees, is at most
   what the manager owes it in full (`owed_le_owedToPosition`), hence at most the manager's balance
-  wherever the manager is solvent, and below `2^127` where that balance is (`owed_lt_limit`).
+  wherever the manager is solvent (`owed_le_of_solvent`), and below `2^127` where that balance is
+  (`owed_lt_limit`).
   Solvency inside a session, where no delta is open, is `v4_solvent_in_session_ether` and
   `v4_solvent_in_session_by_rules`.
 -/
@@ -70,8 +71,7 @@ theorem mem_deltaAccountsOf_of {S : List Bytes} {a c : Address} (h : deltaPre a 
 theorem delta_eq_zero_of_tload {w : World} {a c : Address}
     (h : tload manager w (hashSlot (deltaPre a c) 0) = 0) : delta w a c = 0 := by
   unfold delta
-  rw [h]
-  exact Blanc.CL.wrapI256_of (by norm_num) (by norm_num)
+  rw [h, Nat.cast_zero, wrapI_zero]
 
 /-- An account and a currency are read back from their delta preimage. -/
 theorem deltaPre_pair_injective :
@@ -200,7 +200,7 @@ theorem v4_take_funds_ether {hist : History} (forks : UnderManagerForks hist) {f
     (inHist : later < hist.runs.length) (fits : EtherFitsFrom hist (freshAt + 1))
     {listed : Finset Bytes} (apart : NoSlotCollision hist listed) {made : Call}
     (reached : ReachedUnderLock (callPending 0) (blockDid hist.runs[later]) made)
-    (ran : made.ranCode = true) (done : succeeded made.result = true)
+    (ran : made.ranCode = true)
     {opened : List (Address × Address)} (distinct : opened.Nodup)
     (tracked : ∀ p ∈ opened, deltaPre p.1 p.2 ∈ managerHashed hist ++ listed.toList)
     (nonzero : ∀ p ∈ opened, delta made.start p.1 p.2 ≠ 0)
@@ -208,7 +208,7 @@ theorem v4_take_funds_ether {hist : History} (forks : UnderManagerForks hist) {f
     (mine : deltaPre taker 0 ∈ managerHashed hist ++ listed.toList)
     (alone : ∀ b, (b, (0 : Address)) ∈ opened → b = taker) :
     delta made.start taker 0 ≤ (etherBalance made.start : Int) := by
-  obtain ⟨M, hs⟩ := v4_ether_in_session forks fresh after inHist fits apart reached ran done
+  obtain ⟨M, hs⟩ := v4_ether_in_session forks fresh after inHist fits apart reached ran
   have h := hs.coveredAt.credit_le_of_count (Int.le_refl 0) distinct tracked nonzero count mine alone
   have hM : (0 : Int) ≤ (M : Int) := Int.natCast_nonneg M
   omega
@@ -225,7 +225,7 @@ theorem v4_take_funds_given_honesty {hist : History} (forks : UnderManagerForks 
     (honest : TokenHonest token hist (freshAt + 1) later) {listed : Finset Bytes}
     (apart : NoSlotCollision hist listed) {made : Call}
     (reached : ReachedUnderLock (callPending token.addr) (blockDid hist.runs[later]) made)
-    (ran : made.ranCode = true) (done : succeeded made.result = true)
+    (ran : made.ranCode = true)
     {opened : List (Address × Address)} (distinct : opened.Nodup)
     (tracked : ∀ p ∈ opened, deltaPre p.1 p.2 ∈ managerHashed hist ++ listed.toList)
     (nonzero : ∀ p ∈ opened, delta made.start p.1 p.2 ≠ 0)
@@ -233,7 +233,7 @@ theorem v4_take_funds_given_honesty {hist : History} (forks : UnderManagerForks 
     (mine : deltaPre taker token.addr ∈ managerHashed hist ++ listed.toList)
     (alone : ∀ b, (b, token.addr) ∈ opened → b = taker) :
     delta made.start taker token.addr ≤ (token.balance made.start manager : Int) := by
-  obtain ⟨K, hs, -⟩ := v4_token_in_session forks fresh after inHist honest apart reached ran done
+  obtain ⟨K, hs, -⟩ := v4_token_in_session forks fresh after inHist honest apart reached ran
   have h := hs.coveredAt.credit_le_of_count (Int.le_refl 0) distinct tracked nonzero count mine alone
   have hK : (0 : Int) ≤ (K : Int) := Int.natCast_nonneg K
   omega
@@ -245,7 +245,7 @@ theorem v4_take_funds_by_rules {hist : History} (forks : UnderManagerForks hist)
     (inHist : later < hist.runs.length) (rules : ObeysRules book hist freshAt later)
     {listed : Finset Bytes} (apart : NoSlotCollision hist listed) {made : Call}
     (reached : ReachedUnderLock (callPending book.token.addr) (blockDid hist.runs[later]) made)
-    (ran : made.ranCode = true) (done : succeeded made.result = true)
+    (ran : made.ranCode = true)
     {opened : List (Address × Address)} (distinct : opened.Nodup)
     (tracked : ∀ p ∈ opened, deltaPre p.1 p.2 ∈ managerHashed hist ++ listed.toList)
     (nonzero : ∀ p ∈ opened, delta made.start p.1 p.2 ≠ 0)
@@ -254,7 +254,7 @@ theorem v4_take_funds_by_rules {hist : History} (forks : UnderManagerForks hist)
     (alone : ∀ b, (b, book.token.addr) ∈ opened → b = taker) :
     delta made.start taker book.token.addr ≤ (book.token.balance made.start manager : Int) :=
   v4_take_funds_given_honesty forks fresh after inHist
-    (rulesGiveHonesty_native hist forks book freshAt later fresh rules) apart reached ran done
+    (rulesGiveHonesty_native hist forks book freshAt later fresh rules) apart reached ran
     distinct tracked nonzero count mine alone
 
 /-- **Funds at a `transfer` the manager sends inside a session**, given that the token was honest.
@@ -267,7 +267,7 @@ theorem v4_transfer_funds_given_honesty {hist : History} (forks : UnderManagerFo
     (honest : TokenHonest token hist (freshAt + 1) later) {listed : Finset Bytes}
     (apart : NoSlotCollision hist listed) {made : Call}
     (reached : ReachedUnderLock (callPending token.addr) (blockDid hist.runs[later]) made)
-    (ran : made.ranCode = true) (done : succeeded made.result = true) {amount : Nat}
+    (ran : made.ranCode = true) {amount : Nat}
     (sends : transferBy? manager token.addr made = some amount)
     {opened : List (Address × Address)} (distinct : opened.Nodup)
     (tracked : ∀ p ∈ opened, deltaPre p.1 p.2 ∈ managerHashed hist ++ listed.toList)
@@ -275,7 +275,7 @@ theorem v4_transfer_funds_given_honesty {hist : History} (forks : UnderManagerFo
     (count : deltaCount made.start ≤ opened.length)
     (credits : ∀ b, (b, token.addr) ∈ opened → 0 ≤ delta made.start b token.addr) :
     amount ≤ token.balance made.start manager := by
-  obtain ⟨K, hs, hK⟩ := v4_token_in_session forks fresh after inHist honest apart reached ran done
+  obtain ⟨K, hs, hK⟩ := v4_token_in_session forks fresh after inHist honest apart reached ran
   rw [sends] at hK
   exact Nat.le_trans hK
     (hs.coveredAt.margin_le_of_count (Int.le_refl 0) distinct tracked nonzero count credits)
@@ -287,7 +287,7 @@ theorem v4_transfer_funds_by_rules {hist : History} (forks : UnderManagerForks h
     (rules : ObeysRules book hist freshAt later) {listed : Finset Bytes}
     (apart : NoSlotCollision hist listed) {made : Call}
     (reached : ReachedUnderLock (callPending book.token.addr) (blockDid hist.runs[later]) made)
-    (ran : made.ranCode = true) (done : succeeded made.result = true) {amount : Nat}
+    (ran : made.ranCode = true) {amount : Nat}
     (sends : transferBy? manager book.token.addr made = some amount)
     {opened : List (Address × Address)} (distinct : opened.Nodup)
     (tracked : ∀ p ∈ opened, deltaPre p.1 p.2 ∈ managerHashed hist ++ listed.toList)
@@ -296,7 +296,7 @@ theorem v4_transfer_funds_by_rules {hist : History} (forks : UnderManagerForks h
     (credits : ∀ b, (b, book.token.addr) ∈ opened → 0 ≤ delta made.start b book.token.addr) :
     amount ≤ book.token.balance made.start manager :=
   v4_transfer_funds_given_honesty forks fresh after inHist
-    (rulesGiveHonesty_native hist forks book freshAt later fresh rules) apart reached ran done sends
+    (rulesGiveHonesty_native hist forks book freshAt later fresh rules) apart reached ran sends
     distinct tracked nonzero count credits
 
 /-! ## 4. The bound on what a position is owed -/
@@ -323,6 +323,22 @@ theorem owedToPosition_le_obligations (w : World) (c : Address) (holders : Finse
     (Finset.single_le_sum (f := fun x => owedToPosition w c x) (fun _ _ => Nat.zero_le _) listed)
     (Nat.le_add_left _ _)
 
+/-- **What a position is owed is covered where the manager is solvent**: the principal for
+removing `x` of the position's liquidity, rounded down, plus the fees owed to it, is at most a
+balance that covers the obligations to a set of positions that lists the position. A session that
+opens where the manager is locked and pays out nothing before its `take` finds these funds there:
+the amount is fixed where the session starts, and the balance has not fallen since. -/
+theorem owed_le_of_solvent {w : World} {c : Address} {holders : Finset Address}
+    {positions : Finset Pos} {balance : Nat}
+    (solvent : obligations w c holders positions ≤ balance) {p : Pos} (listed : p ∈ positions)
+    {i : Fin 2} (side : p.key.side c = some i) {x : Nat} (part : x ≤ positionLiquidity w p) :
+    Blanc.CL.principalDown i x p.lo p.hi (sqrtPrice w p.key) (tick w p.key) +
+        Blanc.CL.feesOwed (feeGrowthInsideAt w p.key i p.lo p.hi) (positionLast w p i)
+          (positionLiquidity w p) ≤
+      balance :=
+  Nat.le_trans (owed_le_owedToPosition side part)
+    (Nat.le_trans (owedToPosition_le_obligations w c holders listed) solvent)
+
 /-- **The bound: what a position is owed is below `2^127`** where the manager's balance covers
 its obligations to a set of positions that lists the position and that balance is below `2^127`.
 The amount is the principal for removing `x` of the position's liquidity, rounded down, plus the
@@ -337,9 +353,6 @@ theorem owed_lt_limit {w : World} {c : Address} {holders : Finset Address}
         Blanc.CL.feesOwed (feeGrowthInsideAt w p.key i p.lo p.hi) (positionLast w p i)
           (positionLiquidity w p) <
       2 ^ 127 :=
-  Nat.lt_of_le_of_lt
-    (Nat.le_trans (owed_le_owedToPosition side part)
-      (Nat.le_trans (owedToPosition_le_obligations w c holders listed) solvent))
-    limit
+  Nat.lt_of_le_of_lt (owed_le_of_solvent solvent listed side part) limit
 
 end Blanc.V4.Headline

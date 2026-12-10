@@ -14,7 +14,7 @@ without point lists, `Scan`, or `StackLocks`:
 * `book_freshManager_zero` and `obligations_le_book_on`;
 * `retainedFrame_locked` (dual of `retainedFrame_unlocked` via `managerFrame_finishLocked`);
 * the 1-line pending-amount lock invariant helpers (`segment_pending_lock`, `callRan_locked_back`);
-* `AlongCalls`, a property of every call that ran code and succeeded, read with the amounts the
+* `AlongCalls`, a property of every call that ran code, read with the amounts the
   after-hook calls enclosing it leave unposted (`callPending`). Both proofs carry their invariant
   in this form, so it is known inside a session and not only where the manager is locked.
 -/
@@ -577,16 +577,19 @@ theorem callPending_of_selector {c : Address} {made : Call}
     dsimp only at swap add remove ⊢
     rw [ite_eq_right swap, ite_eq_right (not_or.mpr ⟨add, remove⟩), ite_self]
 
-/-- **A property at every call that ran code and succeeded, along the calls that enclose it.**
-Following what code did with a running amount `U`: a call `made` is read with `U + pend made`, and
-so is everything its own code did; what follows the call is read with `U` again. With
+/-- **A property at every call that ran code, along the calls that enclose it.** Following what
+code did with a running amount `U`: a call `made` is read with `U + pend made`, and so is
+everything its own code did; what follows the call is read with `U` again. With
 `pend = callPending c` the amount at a call is the sum of what the after-hook calls enclosing it,
-itself included, leave unposted in currency `c`, on top of the amount the list starts with. -/
+itself included, leave unposted in currency `c`, on top of the amount the list starts with.
+
+The property is asked of a call whether or not the call succeeded: it speaks of the world the call
+starts in. In what code did (`did`) the calls that enclose a listed call all succeeded. -/
 def AlongCalls (P : Int → Call → Prop) (pend : Call → Int) : Int → List Item → Prop
   | _, [] => True
   | U, .step _ :: rest => AlongCalls P pend U rest
   | U, .call made inside _ :: rest =>
-    (made.ranCode = true → succeeded made.result = true → P (U + pend made) made) ∧
+    (made.ranCode = true → P (U + pend made) made) ∧
       AlongCalls P pend (U + pend made) inside ∧ AlongCalls P pend U rest
 
 theorem alongCalls_nil {P : Int → Call → Prop} {pend : Call → Int} {U : Int} :
@@ -602,7 +605,7 @@ theorem alongCalls_step {P : Int → Call → Prop} {pend : Call → Int} {U : I
 /-- A call is read with the amount `V` its own `pend` raises `U` to. -/
 theorem alongCalls_call {P : Int → Call → Prop} {pend : Call → Int} {U V : Int} {made : Call}
     {inside : List Item} {after : World} {rest : List Item} (hV : U + pend made = V)
-    (hc : made.ranCode = true → succeeded made.result = true → P V made)
+    (hc : made.ranCode = true → P V made)
     (hi : AlongCalls P pend V inside) (hr : AlongCalls P pend U rest) :
     AlongCalls P pend U (.call made inside after :: rest) := by
   subst hV
@@ -629,7 +632,7 @@ code did. -/
 theorem AlongCalls.of_mem {P : Int → Call → Prop} {pend : Call → Int} {U : Int} {items : List Item}
     (h : AlongCalls P pend U items) {made : Call} {inside : List Item} {after : World}
     (mem : Item.call made inside after ∈ items) :
-    (made.ranCode = true → succeeded made.result = true → P (U + pend made) made) ∧
+    (made.ranCode = true → P (U + pend made) made) ∧
       AlongCalls P pend (U + pend made) inside := by
   induction items with
   | nil => cases mem
@@ -653,7 +656,7 @@ theorem AlongCalls.of_mem_everywhere {P : Int → Call → Prop} {pend : Call �
     ∀ (items : List Item) (U : Int), AlongCalls P pend U items →
       ∀ (made : Call) (inside : List Item) (after : World),
         Item.call made inside after ∈ everywhere items →
-        ∃ V, (made.ranCode = true → succeeded made.result = true → P V made) ∧
+        ∃ V, (made.ranCode = true → P V made) ∧
           AlongCalls P pend V inside
   | [], _, _, _, _, _, mem => by
     rw [everywhere] at mem

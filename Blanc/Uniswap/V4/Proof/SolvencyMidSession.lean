@@ -6,7 +6,8 @@ import Blanc.Uniswap.V4.Proof.SolvencyByRulesCallProof
 # The solvency invariant inside a session
 
 The solvency headlines are read where the manager is locked. Their proofs carry more: at the start
-of every call that ran code and succeeded, at any depth, the manager's balance covers its book,
+of every call that ran code, at any depth inside calls that succeeded, the manager's balance
+covers its book,
 and the book counts the open deltas (`v4_ether_along_calls`, `v4_token_along_calls`). This file
 reads that inside a session.
 
@@ -23,7 +24,9 @@ reads that inside a session.
   `v4_solvent_in_session_by_rules`: solvency at such a call when the delta count is zero.
 
 The calls are those of `blockDid`, as in the headlines' `ObservedIn`: calls of a block of the
-history, each inside calls that succeeded.
+history, each inside calls that succeeded. The call itself need not have succeeded: the statements
+speak of the world it starts in. They do not reach a call inside one that failed, nor a block that
+is not yet in the history.
 -/
 
 namespace Blanc.V4.Headline
@@ -54,8 +57,7 @@ theorem AlongCalls.of_reached {P : Int → Call → Prop} {pend : Call → Int} 
     {items : List Item} {made : Call} {inside : List Item}
     (reached : ReachedAt pend U items V made inside) :
     AlongCalls P pend U items →
-      (made.ranCode = true → succeeded made.result = true → P V made) ∧
-        AlongCalls P pend V inside := by
+      (made.ranCode = true → P V made) ∧ AlongCalls P pend V inside := by
   induction reached with
   | here mem amount =>
     intro h
@@ -66,8 +68,8 @@ theorem AlongCalls.of_reached {P : Int → Call → Prop} {pend : Call → Int} 
     subst amount
     exact ih (h.of_mem mem).2
 
-/-- **A call reached under lock**: `made` is a call among `items`, at any depth, that ran code,
-succeeded and started with the manager locked, or is reached below such a call with nothing left
+/-- **A call reached under lock**: `made` is a call among `items`, at any depth, that started
+with the manager locked, or is reached below such a call, one that ran code, with nothing left
 unposted on the way (`ReachedAt` from amount `0` to amount `0`). A session is this: the unlock
 that opens it starts with the manager locked, and neither the callback nor a call the callback
 makes to the manager is an after-hook. -/
@@ -78,26 +80,25 @@ inductive ReachedUnderLock (pend : Call → Int) (items : List Item) (made : Cal
   /-- The call is reached below one that starts with the manager locked. -/
   | under {outer : Call} {inside : List Item} {closed : World} {below : List Item}
       (mem : Item.call outer inside closed ∈ everywhere items) (ran : outer.ranCode = true)
-      (done : succeeded outer.result = true) (locked : Locked outer.start)
-      (reached : ReachedAt pend 0 inside 0 made below)
+      (locked : Locked outer.start) (reached : ReachedAt pend 0 inside 0 made below)
 
 /-- **The amount restarts where the manager is locked.** A property along the calls that forces
 the amount to zero at a locked start holds with amount zero at every call reached under lock. -/
 theorem AlongCalls.of_reachedUnderLock {P : Int → Call → Prop} {pend : Call → Int}
     (zero : ∀ V made, P V made → Locked made.start → V = 0) {U : Int} {items : List Item}
     (h : AlongCalls P pend U items) {made : Call} (reached : ReachedUnderLock pend items made)
-    (ran : made.ranCode = true) (done : succeeded made.result = true) : P 0 made := by
+    (ran : made.ranCode = true) : P 0 made := by
   cases reached with
   | start mem locked =>
     obtain ⟨V, hP, -⟩ := AlongCalls.of_mem_everywhere items U h made _ _ mem
-    have hV : V = 0 := zero V made (hP ran done) locked
+    have hV : V = 0 := zero V made (hP ran) locked
     subst hV
-    exact hP ran done
-  | under mem outerRan outerDone locked reached =>
+    exact hP ran
+  | under mem outerRan locked reached =>
     obtain ⟨V, hP, hin⟩ := AlongCalls.of_mem_everywhere items U h _ _ _ mem
-    have hV : V = 0 := zero V _ (hP outerRan outerDone) locked
+    have hV : V = 0 := zero V _ (hP outerRan) locked
     subst hV
-    exact (AlongCalls.of_reached reached hin).1 ran done
+    exact (AlongCalls.of_reached reached hin).1 ran
 
 /-! ## 2. What the invariant covers at a world -/
 
@@ -158,23 +159,23 @@ theorem CoveredAt.solvent_of_count_zero {S : List Bytes} {c : Address} {U : Int}
 
 /-- **The ether invariant inside a session.** Under the history premises of
 `v4_solvent_ether_headline` and its hash premise for any listed preimages: a call of a later block
-reached under lock, that ran code and succeeded, starts in a world that satisfies `EtherState`
+reached under lock that ran code starts in a world that satisfies `EtherState`
 with nothing left unposted. -/
 theorem v4_ether_in_session {hist : History} (forks : UnderManagerForks hist) {freshAt later : Nat}
     (fresh : FreshAtBlockEnd hist freshAt) (after : freshAt < later)
     (inHist : later < hist.runs.length) (fits : EtherFitsFrom hist (freshAt + 1))
     {listed : Finset Bytes} (apart : NoSlotCollision hist listed) {made : Call}
     (reached : ReachedUnderLock (callPending 0) (blockDid hist.runs[later]) made)
-    (ran : made.ranCode = true) (done : succeeded made.result = true) :
+    (ran : made.ranCode = true) :
     ∃ M, EtherState (managerHashed hist ++ listed.toList) 0 made.start M :=
   AlongCalls.of_reachedUnderLock
     (P := fun U made => ∃ M, EtherState (managerHashed hist ++ listed.toList) U made.start M)
     (fun _ _ h locked => h.elim fun _ hs => hs.2.1 locked)
-    (v4_ether_along_calls forks fresh after inHist fits apart) reached ran done
+    (v4_ether_along_calls forks fresh after inHist fits apart) reached ran
 
 /-- **The token invariant inside a session.** Under the history premises of
 `v4_solvent_given_honesty` and its hash premise for any listed preimages: a call of a later block
-reached under lock, that ran code and succeeded, starts in a world that satisfies `TokenState`
+reached under lock that ran code starts in a world that satisfies `TokenState`
 with nothing left unposted, and with its own amount still allowed when it is a `transfer` the
 manager sends. -/
 theorem v4_token_in_session {hist : History} (forks : UnderManagerForks hist) {token : Token}
@@ -182,14 +183,14 @@ theorem v4_token_in_session {hist : History} (forks : UnderManagerForks hist) {t
     (inHist : later < hist.runs.length) (honest : TokenHonest token hist (freshAt + 1) later)
     {listed : Finset Bytes} (apart : NoSlotCollision hist listed) {made : Call}
     (reached : ReachedUnderLock (callPending token.addr) (blockDid hist.runs[later]) made)
-    (ran : made.ranCode = true) (done : succeeded made.result = true) :
+    (ran : made.ranCode = true) :
     ∃ K, TokenState (managerHashed hist ++ listed.toList) token 0 made.start K ∧
       (transferBy? manager token.addr made).getD 0 ≤ K :=
   AlongCalls.of_reachedUnderLock
     (P := fun U made => ∃ K, TokenState (managerHashed hist ++ listed.toList) token U made.start K ∧
       (transferBy? manager token.addr made).getD 0 ≤ K)
     (fun _ _ h locked => h.elim fun _ hs => hs.1.2.1 locked)
-    (v4_token_along_calls forks fresh after inHist honest apart) reached ran done
+    (v4_token_along_calls forks fresh after inHist honest apart) reached ran
 
 /-- The same under the token rules of `v4_solvent_by_rules_headline`. -/
 theorem v4_token_in_session_by_rules {hist : History} (forks : UnderManagerForks hist)
@@ -198,11 +199,11 @@ theorem v4_token_in_session_by_rules {hist : History} (forks : UnderManagerForks
     (rules : ObeysRules book hist freshAt later) {listed : Finset Bytes}
     (apart : NoSlotCollision hist listed) {made : Call}
     (reached : ReachedUnderLock (callPending book.token.addr) (blockDid hist.runs[later]) made)
-    (ran : made.ranCode = true) (done : succeeded made.result = true) :
+    (ran : made.ranCode = true) :
     ∃ K, TokenState (managerHashed hist ++ listed.toList) book.token 0 made.start K ∧
       (transferBy? manager book.token.addr made).getD 0 ≤ K :=
   v4_token_in_session forks fresh after inHist
-    (rulesGiveHonesty_native hist forks book freshAt later fresh rules) apart reached ran done
+    (rulesGiveHonesty_native hist forks book freshAt later fresh rules) apart reached ran
 
 /-! ## 4. Solvency where no delta is open -/
 
@@ -215,10 +216,9 @@ theorem v4_solvent_in_session_ether {hist : History} (forks : UnderManagerForks 
     {holders : Finset Address} {positions : Finset Pos}
     (apart : NoSlotCollision hist (listedPre 0 holders positions)) {made : Call}
     (reached : ReachedUnderLock (callPending 0) (blockDid hist.runs[later]) made)
-    (ran : made.ranCode = true) (done : succeeded made.result = true)
-    (count : deltaCount made.start = 0) :
+    (ran : made.ranCode = true) (count : deltaCount made.start = 0) :
     SolventInEther made.start holders positions := by
-  obtain ⟨M, hs⟩ := v4_ether_in_session forks fresh after inHist fits apart reached ran done
+  obtain ⟨M, hs⟩ := v4_ether_in_session forks fresh after inHist fits apart reached ran
   exact hs.coveredAt.solvent_of_count_zero (Int.le_refl 0) count
     fun x hx => List.mem_append_right _ (Finset.mem_toList.mpr hx)
 
@@ -232,10 +232,9 @@ theorem v4_solvent_in_session_given_honesty {hist : History} (forks : UnderManag
     {positions : Finset Pos} (apart : NoSlotCollision hist (listedPre token.addr holders positions))
     {made : Call}
     (reached : ReachedUnderLock (callPending token.addr) (blockDid hist.runs[later]) made)
-    (ran : made.ranCode = true) (done : succeeded made.result = true)
-    (count : deltaCount made.start = 0) :
+    (ran : made.ranCode = true) (count : deltaCount made.start = 0) :
     Solvent token made.start holders positions := by
-  obtain ⟨K, hs, -⟩ := v4_token_in_session forks fresh after inHist honest apart reached ran done
+  obtain ⟨K, hs, -⟩ := v4_token_in_session forks fresh after inHist honest apart reached ran
   exact hs.coveredAt.solvent_of_count_zero (Int.le_refl 0) count
     fun x hx => List.mem_append_right _ (Finset.mem_toList.mpr hx)
 
@@ -247,10 +246,9 @@ theorem v4_solvent_in_session_by_rules {hist : History} (forks : UnderManagerFor
     {positions : Finset Pos}
     (apart : NoSlotCollision hist (listedPre book.token.addr holders positions)) {made : Call}
     (reached : ReachedUnderLock (callPending book.token.addr) (blockDid hist.runs[later]) made)
-    (ran : made.ranCode = true) (done : succeeded made.result = true)
-    (count : deltaCount made.start = 0) :
+    (ran : made.ranCode = true) (count : deltaCount made.start = 0) :
     Solvent book.token made.start holders positions :=
   v4_solvent_in_session_given_honesty forks fresh after inHist
-    (rulesGiveHonesty_native hist forks book freshAt later fresh rules) apart reached ran done count
+    (rulesGiveHonesty_native hist forks book freshAt later fresh rules) apart reached ran count
 
 end Blanc.V4.Headline
