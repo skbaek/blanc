@@ -3,6 +3,7 @@ import Blanc.Chain.WordsHistoryMessage
 import Blanc.Chain.CodeHistoryRootCut
 import Blanc.Uniswap.V4.Proof.OwedCodeRoot
 import Blanc.Chain.NodeKindFacts
+import Blanc.Chain.TopLevelFacts
 
 /-! The top-level entry and the raw/settled marker edges at their actual recorded indices. -/
 
@@ -188,25 +189,6 @@ private theorem prepare_top_transient {input : TopLevel.Input} {m : Message} {cp
     unfold TopLevel.resolveCodeDelegation
     dsimp only
     split <;> exact hτ
-
-theorem topRun_frame_sources {input : TopLevel.Input} {f : Frame} {refund : Nat} {top : Frame.Result}
-    (h : TopLevel.run input = .ok (.frame f refund top)) :
-    TopLevel.prepare input = .ok (.frame f.message f.checkpoint refund) ∧ f.runTop = .ok top := by
-  unfold TopLevel.run at h
-  obtain ⟨p, hp, hr⟩ := Except.bind_eq_ok h
-  cases p with
-  | refused => cases hr
-  | frame m cp refund =>
-    change Except.map (TopLevel.Result.frame ⟨m, cp⟩ refund) (Frame.mk m cp).runTop = _ at hr
-    obtain ⟨value, hv, h⟩ := map_ok_source hr
-    cases h
-    exact ⟨hp, hv⟩
-
-theorem topSettlement_state (input : TopLevel.Input) (f : Frame) (refund : Nat) (top : Frame.Result) :
-    ((TopLevel.Result.frame f refund top).settlement input).state = (resultWorld f top).state := by
-  unfold TopLevel.Result.settlement
-  dsimp only
-  cases input.message.context.block.rules.stateGas <;> cases top <;> rfl
 
 private theorem entry_to_done_words {a : Address} {f : Frame} {result : Frame.Result}
     (hp : f.checkpoint.world.state.Protected a) (hdep : f.message.kind = .call ∨ f.message.context.recipient ≠ a)

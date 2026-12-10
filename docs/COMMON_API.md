@@ -2850,6 +2850,11 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   boundary (`subtree_contiguous`), a return boundary follows a call that ran code (`exit_head`),
   no fault in a kept block (`kept_fault_free`), and the last settlement sub-step is the
   transaction's resulting state (`settle_steps`).
+- [`Blanc/Chain/TopLevelFacts.lean`](../Blanc/Chain/TopLevelFacts.lean): general facts about one
+  top-level frame, imported only by the proofs that use them: a frame that enters no code finishes
+  at entry with the result `runTop` gives (`runTop_done_of_no_execution`, a Jaune candidate), an
+  accepted top-level run was prepared and its frame ran (`topRun_frame_sources`), and its
+  settlement's state is its result world's (`topSettlement_state`).
 - [`Blanc/Chain/SpineBridge.lean`](../Blanc/Chain/SpineBridge.lean): a frame's spine nodes
   against the history's places, about any contract: node-level spawn and segment notions (`bare`,
   `nodeSpawn`, `IsRanCall`, `SegStart`, `SegEnd`, `nodeWorld`, `segPre`), the spine offsets

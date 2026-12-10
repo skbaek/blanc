@@ -1,6 +1,7 @@
 import Blanc.Chain.EtherHistoryEntry
 import Blanc.Chain.EtherHistoryTrace
 import Blanc.Uniswap.V4.Proof.NextWorldsOuterRoot
+import Blanc.Chain.TopLevelFacts
 
 /-! Ether accounting at the first and last observations of a native root. -/
 

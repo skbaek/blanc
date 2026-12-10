@@ -649,21 +649,4 @@ theorem subtree_contiguous : SubtreeContiguousStatement := by
   · exact .inl rfl
   · exact .inr h
 
-/-! ## A top-level frame that enters no code -/
-
-/-- A top-level frame with no code execution finishes at entry, with the result `runTop` gives
-(the counterpart, for `none`, of Jaune's `Frame.topLevelExecution?_eq_some` and
-`Frame.runTop_settled`). -/
-theorem runTop_done_of_no_execution {f : Frame} {result : Frame.Result}
-    (accepted : f.runTop = .ok result) (noCode : f.topLevelExecution? = none) :
-    enterWith f f.checkpoint = .done (.ok result) := by
-  unfold Frame.topLevelExecution? at noCode
-  split at noCode
-  · cases noCode
-  · next settled done =>
-    have same : settled = .ok result := by
-      rw [Frame.runTop_eq, done] at accepted
-      exact accepted
-    rw [done, same]
-
 end Blanc.Chain

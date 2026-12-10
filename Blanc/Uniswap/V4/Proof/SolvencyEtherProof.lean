@@ -1,6 +1,7 @@
 import Blanc.Uniswap.V4.Proof.SolvencyCallCore
 import Blanc.Chain.EtherHistoryFrames
 import Blanc.Chain.EtherHistoryTerminal
+import Blanc.Chain.TopLevelFacts
 
 /-!
 # Native call-view proof of `Blanc.V4.Headline.v4_solvent_ether_headline`

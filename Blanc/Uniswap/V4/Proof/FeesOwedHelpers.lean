@@ -2,6 +2,7 @@ import Blanc.Uniswap.V4.Proof.F7Assembly
 import Blanc.Uniswap.V4.Proof.ModifyLiquidityGross
 import Blanc.Uniswap.V4.Proof.GrowthFrameModify
 import Blanc.Uniswap.V4.Proof.FeeAccrualFacts
+import Blanc.Uniswap.V4.Proof.BeforeSelFacts
 import Blanc.Uniswap.V4.Headline.FeesOwed
 import Blanc.Lift.UniswapV4.PoolManager.LayoutBridgeSlices
 import Blanc.Lift.UniswapV4.PoolManager.FeeSwapKeyFacts
@@ -627,21 +628,6 @@ theorem beforeSelOf_eq_modify {made : Call} {F : Frame.Run.Node}
   dsimp only
   rw [hcd, hsel, ite_eq_right neSwap, ite_eq_right neDonate, ite_eq_left rfl,
     ← liquidityAsked_eq hcd, hcd, hAdd, hRem]
-
-theorem beforeSelOf_eq_swap {made : Call}
-    (hsel : calldataSelector made.message.context.calldata = selSwap) :
-    Blanc.V4.Headline.beforeSelOf made = some selBeforeSwap := by
-  unfold Blanc.V4.Headline.beforeSelOf
-  dsimp only
-  rw [ite_eq_left hsel]
-
-theorem beforeSelOf_eq_donate {made : Call}
-    (hsel : calldataSelector made.message.context.calldata = selDonate) :
-    Blanc.V4.Headline.beforeSelOf made = some selBeforeDonate := by
-  have neSwap : selDonate ≠ selSwap := by decide +kernel
-  unfold Blanc.V4.Headline.beforeSelOf
-  dsimp only
-  rw [hsel, ite_eq_right neSwap, ite_eq_left rfl]
 
 theorem settle_call_output {f : Frame} {raw : Except Fault Frame.Exit} {out : Bytes} {sf : Frame.State}
     (hex : raw = .ok (.finished out sf)) (hok : succeeded (raw >>= settle f) = true) :

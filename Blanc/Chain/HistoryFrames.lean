@@ -497,12 +497,13 @@ theorem splitAfterFirstCall_size (items : List Item) :
     sizeOf (splitAfterFirstCall items).1 ≤ sizeOf items ∧
       sizeOf (splitAfterFirstCall items).2 ≤ sizeOf items := by
   induction items with
-  | nil => simp [splitAfterFirstCall]
+  | nil => simp only [splitAfterFirstCall, Nat.le_refl, and_self]
   | cons item rest ih =>
     cases item with
     | step before => simp only [splitAfterFirstCall, List.cons.sizeOf_spec]; omega
     | call made inside after =>
-      have : 1 ≤ sizeOf rest := by cases rest <;> simp <;> omega
+      have : 1 ≤ sizeOf rest := by
+        cases rest <;> simp only [List.cons.sizeOf_spec, List.nil.sizeOf_spec] <;> omega
       simp only [splitAfterFirstCall, List.cons.sizeOf_spec, List.nil.sizeOf_spec]; omega
 
 /-- **Everything that happened, nested calls included, as one list in time order.**
@@ -586,7 +587,7 @@ theorem everywhere_did_eq_spine {r : Frame.Running} {out : Except Fault Frame.Ex
     intro out exited
     cases exited
     simp only [Frame.Run.spine, List.flatMap_cons, nodeItems, Frame.Run.Node.head, did,
-      List.take_succ_cons, List.take_zero, everywhere, List.append_nil, List.cons_append, List.append_assoc]
+      List.take_succ_cons, List.take_zero, everywhere, List.append_nil, List.cons_append]
     rw [← ihRest out rfl]
 
 /-- The worlds an item shows: the one an instruction is about to execute in; the one a call

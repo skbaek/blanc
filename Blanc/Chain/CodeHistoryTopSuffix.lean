@@ -1,6 +1,7 @@
 import Blanc.Chain.CodeHistoryTopCut
 import Blanc.Chain.CodeHistoryEffects
 import Blanc.Chain.CodeHistoryRootCut
+import Blanc.Chain.TopLevelFacts
 
 /-! From a native message's input, checkpoint, or quiet recorded point to its actual settlement. -/
 
@@ -11,19 +12,6 @@ open Jaune Blanc.Lift
 variable {a : Address} {code : ByteArray}
 
 variable [SteadyCode code]
-
-private theorem accepted_top_frame {input : TopLevel.Input} {f : Frame} {refund : Nat} {top : Frame.Result}
-    (h : TopLevel.run input = .ok (.frame f refund top)) :
-    TopLevel.prepare input = .ok (.frame f.message f.checkpoint refund) ∧ f.runTop = .ok top := by
-  unfold TopLevel.run at h
-  obtain ⟨prep, hp, h⟩ := Except.bind_eq_ok h
-  cases prep with
-  | refused => cases h
-  | frame m cp auth =>
-    change Except.map (TopLevel.Result.frame ⟨m, cp⟩ auth) (Frame.mk m cp).runTop = _ at h
-    obtain ⟨value, hv, h⟩ := map_ok_source h
-    cases h
-    exact ⟨hp, hv⟩
 
 private theorem frameEffects_noStateGas {input : TopLevel.Input} {f : Frame} {refund : Nat}
     {top : Frame.Result} {world : World} {dels : List Address}
@@ -86,7 +74,7 @@ theorem top_frame_code_from_checkpoint {input : TopLevel.Input} {f : Frame}
     CodePoints a code (topPoints b (.frame f refund top)) ∧
       ((TopLevel.Result.frame f refund top).settlement input).state.getCode a = code ∧
       a ∉ ((TopLevel.Result.frame f refund top).settlement input).accountsToDelete := by
-  obtain ⟨hp, htop⟩ := accepted_top_frame h
+  obtain ⟨hp, htop⟩ := topRun_frame_sources h
   have hprefix := pointCode_of_noVisit (pt := {world := f.checkpoint.world, block := b}) rfl hc
   cases hr : f.topLevelExecution? with
   | none =>
@@ -183,7 +171,7 @@ theorem top_code_from_input {input : TopLevel.Input} {run : TopLevel.Result} (b 
   | refused refusal =>
     cases refusal <;> exact ⟨(fun _ h => nomatch h), hc, Std.HashSet.not_mem_emptyWithCapacity⟩
   | frame f refund top =>
-    obtain ⟨hp, _⟩ := accepted_top_frame h
+    obtain ⟨hp, _⟩ := topRun_frame_sources h
     have hck := (prepare_code_noStateGas SteadyCode.size_ne SteadyCode.not_designator hn hin hc hp).1
     exact top_frame_code_from_checkpoint b hn hin hinit hck h
 
@@ -207,7 +195,7 @@ theorem top_code_quiet_suffix {input : TopLevel.Input} {run : TopLevel.Result} (
       subst pt
       exact top_frame_code_from_checkpoint b hn hin hinit hc h
     | succ i =>
-      obtain ⟨_, htop⟩ := accepted_top_frame h
+      obtain ⟨_, htop⟩ := topRun_frame_sources h
       simp only [topPoints, List.getElem?_cons_succ, List.drop_succ_cons] at hi ⊢
       cases hr : f.topLevelExecution? with
       | none =>
@@ -225,7 +213,7 @@ theorem top_code_quiet_suffix {input : TopLevel.Input} {run : TopLevel.Result} (
             cases top with
             | halt | revert => simp only [TopLevel.Result.settlement, hn]; exact Std.HashSet.not_mem_emptyWithCapacity
             | success out gas meter w sub trail =>
-              obtain ⟨hp, _⟩ := accepted_top_frame h
+              obtain ⟨hp, _⟩ := topRun_frame_sources h
               have hfn : f.message.context.block.rules.stateGas = none := by rw [prepare_checkpoint_block hn hp]; exact hn
               simp only [TopLevel.Result.settlement, hn]
               change a ∉ sub.selfDestructs

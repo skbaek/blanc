@@ -234,7 +234,8 @@ def usdcToken : Token where
   addr_ne_zero := by decide +kernel
   reads := [usdc]
   balance w a := usdcWord w a % 2 ^ 255
-  balance_lt _ _ := Nat.lt_of_lt_of_le (Nat.mod_lt _ (by norm_num)) (by norm_num)
+  balance_lt _ _ := Nat.lt_of_lt_of_le (Nat.mod_lt _ (Nat.two_pow_pos 255))
+    (Nat.pow_le_pow_right (by decide) (by decide))
   balance_local w w' same := by
     funext a
     unfold usdcWord sload

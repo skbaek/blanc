@@ -2,6 +2,7 @@ import Blanc.Chain.CodeHistoryBody
 import Blanc.Chain.WordsHistoryMessage
 import Blanc.Chain.CodeHistoryStateCut
 import Blanc.Chain.CodeHistoryOperationInput
+import Blanc.Chain.TopLevelFacts
 
 /-!
 # Persistent storage across non-interpreter state changes

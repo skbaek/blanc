@@ -1,5 +1,6 @@
 import Blanc.Chain.CodeHistoryNoDeletion
 import Blanc.Chain.CodeHistoryTop
+import Blanc.Chain.TopLevelFacts
 
 /-! The code and deletion set of a top-level message's actual settlement. -/
 

@@ -8,6 +8,7 @@ import Blanc.Lift.UniswapV4.PoolManager.FeeSwapKeyFacts
 import Blanc.Lift.UniswapV4.PoolManager.PoolStoreKeys
 import Blanc.Uniswap.V4.Proof.DonateReadback
 import Blanc.Uniswap.V4.Proof.FeeAccrualFacts
+import Blanc.Uniswap.V4.Proof.BeforeSelFacts
 import Blanc.Uniswap.V4.Proof.SwapEndpoint
 import Blanc.Uniswap.V4.Proof.GrowthFrame
 import Blanc.Uniswap.V4.Proof.GrowthFrameSwap
@@ -656,21 +657,6 @@ private theorem readsPoolIn_of_beforeSel {made : Call} {inside : List Item} {sel
   unfold readsPoolIn
   rw [h]
 
-private theorem beforeSelOf_swap {made : Call}
-    (h : calldataSelector made.message.context.calldata = selSwap) :
-    beforeSelOf made = some selBeforeSwap := by
-  unfold beforeSelOf
-  dsimp only
-  rw [ite_eq_left h]
-
-private theorem beforeSelOf_donate {made : Call}
-    (other : calldataSelector made.message.context.calldata ≠ selSwap)
-    (h : calldataSelector made.message.context.calldata = selDonate) :
-    beforeSelOf made = some selBeforeDonate := by
-  unfold beforeSelOf
-  dsimp only
-  rw [ite_eq_right other, ite_eq_left h]
-
 /-- A successful swap item's computed credits account for the corresponding local pool update.
 Callbacks contribute through their own items. -/
 theorem swapItem_atUpdate {F n m u : Frame.Run.Node} {made : Call} {resumed : World}
@@ -692,7 +678,7 @@ theorem swapItem_atUpdate {F n m u : Frame.Run.Node} {made : Call} {resumed : Wo
       succeeded made.result = true ∧ (calldataKey made.message.context.calldata 0).id = key.id :=
     ⟨view.runsAs, view.ranCode, view.success, by rw [view.calldata]; exact pool⟩
   have reads : readsPoolIn made (did F.run) = nodeWorldN u := by
-    rw [readsPoolIn_of_beforeSel (beforeSelOf_swap (by rw [view.calldata]; exact selector))]
+    rw [readsPoolIn_of_beforeSel (beforeSelOf_eq_swap (by rw [view.calldata]; exact selector))]
     exact world
   have evaluated : itemCredits key side (.call made (did F.run) resumed) =
       if paidOf F.start.context.calldata ≠ side.idx then .ok [] else
@@ -735,8 +721,8 @@ theorem donateItem_atUpdate {F n m u : Frame.Run.Node} {made : Call} {resumed : 
   · have other : calldataSelector F.start.context.calldata ≠ selSwap :=
       fun isSwap => (show selDonate ≠ selSwap by decide +kernel) (selector.symm.trans isSwap)
     have reads : readsPoolIn made (did F.run) = nodeWorldN u := by
-      rw [readsPoolIn_of_beforeSel (beforeSelOf_donate (by rw [view.calldata]; exact other)
-        (by rw [view.calldata]; exact selector))]
+      rw [readsPoolIn_of_beforeSel
+        (beforeSelOf_eq_donate (by rw [view.calldata]; exact selector))]
       exact world
     unfold itemCredits callCredits
     dsimp only
