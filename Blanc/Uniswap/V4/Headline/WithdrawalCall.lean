@@ -4,16 +4,17 @@ import Blanc.Uniswap.V4.Headline.Withdrawal
 # Uniswap v4 withdrawal, for a call (a first draft)
 
 `v4_withdraws_in_call_headline`, **statement only**, drafted on 2026-12-10 for the user's review.
-It is not approved and not proved.
+It is not approved and not proved. The second review of that day changed it in two places
+("What the second review changed", below).
 
 ## What it says
 
-Take any call to the position manager that carries the withdrawal request for a position, made
-anywhere inside a transaction of a block in progress, by an account that may act on the position.
-If the position is as read where the call starts, both contracts are at rest there, and the call
-is given the gas and the call depth, then the call succeeds: the recipient is paid exactly what
-the position is owed, the position's liquidity is lower by exactly the amount, and the fees owed
-count afresh.
+Take any call to the position manager that carries the withdrawal request for a position, made by
+the position's owner inside a transaction of a block in progress, at a place where no frame of the
+manager is in progress. If the position is as read where the call starts, both contracts are at
+rest there, and the call is given the gas and the call depth, then the call succeeds: the
+recipient is paid exactly what the position is owed, the position's liquidity is lower by exactly
+the amount, and the fees owed count afresh.
 
 ## Who relies on it
 
@@ -48,6 +49,20 @@ This statement supplies them with other things:
 ## What it does not say
 
 That the transaction keeps the withdrawal. A caller that reverts after the call undoes it.
+
+## What the second review changed (2026-12-10)
+
+* **The caller is the position's owner** (`ReadyAt`, part 2). The draft took any account that may
+  act on the position, and was false for one that is approved but does not own it. For a position
+  with a subscriber the request first removes the subscriber, and the position manager tells the
+  subscriber. While it is told, the owner's side can call `approve(0, t)`: that keeps the owner,
+  the liquidity and the subscriber flag, so every premise held, and the decrease that follows then
+  refused the caller. An owner cannot lose its standing that way, since the conduct asked keeps
+  the owner. The three results that use this statement are about owners.
+* **No frame of the manager is in progress where the call is made** (`ReadyAt`, part 5). The
+  manager is locked in places reached from inside its own code: in a hook that `initialize`
+  calls, in a token that `collectProtocolFees` calls or that `sync` reads. A call made from such a
+  place is outside the statement. None of the three results calls from one.
 
 ## A limit
 
@@ -88,6 +103,17 @@ def TriedInNext {hist : History} (landing : BlockInProgress hist) (tx : Jaune.Tr
     (admitted : Transaction.Admitted) (execution : TopLevel.Execution) (c : CallTried) : Prop :=
   AdmittedNext landing tx admitted ∧ IsRun landing tx admitted execution ∧
     c ∈ callsTried [] [allTried execution]
+
+/-- **No frame of account `a` is in progress where the call is made**: every instruction that a
+call still running had executed when the call was made ran as another account.
+
+`c.before` lists, one after the other, what the calls still running had done. Its own items that
+are instructions are theirs: what a call that had returned did is listed inside that call's item.
+Each call still running had executed at least the instruction that made the next one. So this
+says that none of them runs as `a`. It holds of a transaction's own call, before which nothing was
+done. -/
+def NoFrameInProgress (a : Address) (c : CallTried) : Prop :=
+  ∀ b, Item.step b ∈ c.before → RunsAs a b.context = false
 
 /-- The transaction's own call is one of the calls tried in it. So what holds of every call tried in
 a transaction holds of the call a withdrawal sent as a transaction is made by. -/
@@ -151,17 +177,23 @@ def Asks (gasFigure : Lp.GasFigure) (held : Holding) (ask : Ask) (deadline depth
 
 /-! ## 3. Where the call starts -/
 
-/-- **In world `w` the position is as read, `caller` may act on it, and both contracts are at
-rest.** How it is settled: the caller, by a theorem about the code that makes the call. For a
-transaction's own call it follows from the transaction statement's premises.
+/-- **Where call `c` starts the position is as read, `caller` owns it, both contracts are at
+rest, and no frame of the manager is in progress.** How it is settled: the caller, by a theorem
+about the code that makes the call. For a transaction's own call it follows from the transaction
+statement's premises.
 
 1. The position is held as `held` says.
-2. `caller` may act on it: it is its owner, the address approved for it, or an operator of its
-   owner.
+2. `caller` is its owner. An account that is only approved for the position, or is an operator of
+   its owner, is not covered: the owner's side can withdraw that standing while a subscriber is
+   being told of its removal.
 3. The manager is locked: the call is not made inside a session of the manager.
-4. No request of the position manager is in progress. -/
-def ReadyAt (w : World) (held : Holding) (caller : Address) : Prop :=
-  HeldAs w held ∧ Lp.ApprovedOrOwner w caller held.t ∧ Locked w ∧ Lp.NoRequest w
+4. No request of the position manager is in progress.
+5. No frame of the manager is in progress where the call is made (`NoFrameInProgress`): the call
+   is not made from a hook that `initialize` calls, or from a token that `collectProtocolFees`
+   calls or that `sync` reads, where the manager is locked too. -/
+def ReadyAt (c : CallTried) (held : Holding) (caller : Address) : Prop :=
+  HeldAs c.made.call.start held ∧ caller = held.owner ∧ Locked c.made.call.start ∧
+    Lp.NoRequest c.made.call.start ∧ NoFrameInProgress manager c
 
 /-- **In world `w` account `r` is a plain account that has sent a transaction**: it has no code,
 its nonce is not zero, and it is not a precompile under any of the manager's forks. Nothing can
@@ -185,9 +217,9 @@ def UntouchedInside (t : U256) (run : Item) : Prop :=
 /-! ## 5. The statement -/
 
 /-- **Uniswap v4: a withdrawal call succeeds.** Any call to the position manager that carries the
-withdrawal request for a position, made anywhere in a transaction by an account that may act on the
-position, with the position as read where the call starts and both contracts at rest there,
-succeeds: the recipient is paid exactly what the position is owed, the position's liquidity is
+withdrawal request for a position, made in a transaction by the position's owner where no frame of
+the manager is in progress, with the position as read where the call starts and both contracts at
+rest there, succeeds: the recipient is paid exactly what the position is owed, the position's liquidity is
 lower by exactly the amount, and the fees owed count afresh.
 
 The statement, part by part, with how each is settled:
@@ -198,8 +230,8 @@ The statement, part by part, with how each is settled:
    call; nothing is asked.
 4. `Asks`: the call carries the withdrawal request, with a deadline that has not passed, the gas
    and the depth. Chosen, by the caller.
-5. `ReadyAt`: where the call starts the position is as read, the caller may act on it, and both
-   contracts are at rest. The caller.
+5. `ReadyAt`: where the call starts the position is as read, the caller owns it, both contracts
+   are at rest, and no frame of the manager is in progress. The caller.
 6. `UntouchedInside`: inside the call nobody who may act on the position touches it, and no call
    comes from the zero address. Conduct, and virtually certain.
 7. `CurrenciesBehave`: each currency of the pool behaves, in this call, at the depth the caller
@@ -226,7 +258,7 @@ def v4_withdraws_in_call_headline (gasFigure : Lp.GasFigure) : Prop :=
     UnderManagerForks hist → ContractsInPlace hist freshAt posmFreshAt →
     TriedInNext landing tx admitted execution c →
     Asks gasFigure held ask deadline depth c.made.call →
-    ReadyAt c.made.call.start held (sentBy c.made.call) →
+    ReadyAt c held (sentBy c.made.call) →
     -- For any rule books for the pool's two currencies:
     ∀ books : RuleBooks,
       UntouchedInside held.t c.made.attempt →

@@ -12,8 +12,19 @@ the holder's code.
   signed or approved by as many owners as the Safe's threshold. Safes held at least 5.2% of the
   position manager's liquidity by the goal's estimate.
 * `v4_withdraws_through_alm_proxy`, for a call: a call of `ALMProxy.doCall` by an account with the
-  proxy's `CONTROLLER` role, forwarding the withdrawal request for a position the proxy may act on.
+  proxy's `CONTROLLER` role, forwarding the withdrawal request for a position the proxy owns.
   `ALMProxy` at `0x1601843c5e9bc251a3272907010afa41fa18347e` held 46.3% by the same estimate.
+
+## What the second review changed (2026-12-10)
+
+* **`ALMProxy` owns the position**, and its call is made where no frame of the manager is in
+  progress: both come with the call statement's `ReadyAt` (`Headline/WithdrawalCall.lean` says
+  why).
+* **The `ALMProxy` statement concludes about what its call kept** (`WithdrawnThrough`). The draft
+  found the withdrawal among the calls *tried* inside the proxy's call. A call that was tried may
+  sit under a call that failed, so the draft's conclusion could name a withdrawal that was undone
+  while the proxy's call still succeeded. It now reads the calls kept through the return of the
+  proxy's call, as the Safe statement's conclusion does. The premises still read what was tried.
 
 ## Why one is for a transaction and the other for a call
 
@@ -518,13 +529,20 @@ def BehavesInside (books : RuleBooks) (hist : History) (freshAt : Nat)
 /-- **The withdrawal is made through the holder's call.**
 
 1. The holder's call succeeds.
-2. Its code made a call to the position manager in which the withdrawal is made
-   (`WithdrawnIn`). -/
+2. Among what it did and kept when it returned (`CallMade.kept`) is a call to the position manager
+   by the holder `a` in which the withdrawal is made (`WithdrawnIn`): the recipient is paid exactly
+   what the position is owed where the removal starts, the position's liquidity is lower by
+   exactly the amount, the fees owed count afresh, and it has no subscriber.
+
+It reads what was kept, as `WithdrawnThroughTx` does for a transaction: a call that sits under a
+call that failed is not among what the holder's call kept, so a withdrawal that was undone is not
+a witness. Whether the transaction keeps the holder's call is the caller's part. -/
 def WithdrawnThrough (books : RuleBooks) (held : Holding) (ask : Ask) (outer : CallTried)
     (a : Address) : Prop :=
   succeeded outer.made.call.result = true ∧
-    ∃ inner, RequestBy outer a inner ∧
-      WithdrawnIn books held ask inner.made.call.result inner.made.kept
+    ∃ made inside after, Item.call made inside after ∈ everywhere [outer.made.kept] ∧
+      sentBy made = a ∧ Lp.RunsPosm made.message.context ∧
+      WithdrawnIn books held ask made.result (.call made inside after)
 
 /-- `ALMProxy`'s address on mainnet. -/
 def almProxy : Address := 0x1601843c5e9bc251a3272907010afa41fa18347e
@@ -568,7 +586,8 @@ def AsksAlmProxy (code : ByteArray) (gasFigure : Lp.GasFigure) (held : Holding) 
 
 /-- **Uniswap v4: a withdrawal through `ALMProxy` succeeds.** A call of `ALMProxy.doCall` by an
 account with the `CONTROLLER` role, forwarding the withdrawal request for a position `ALMProxy`
-may act on, succeeds, and the withdrawal is made.
+owns, made where no frame of the manager is in progress, succeeds, and the withdrawal is made in
+it and kept by it.
 
 It is a statement for a call, and an enabling one: the accounts that hold the role are contracts,
 so its premises about the world where the call starts (parts 5 and 6) are for a theorem about the
@@ -582,10 +601,12 @@ The statement, part by part, with how each is settled:
 4. `AsksAlmProxy`: the call asks `ALMProxy` to forward the request, with a deadline that has not
    passed. Chosen, by the controller.
 5. `HasControllerRole`: where the call starts its sender has the role. The caller.
-6. `ReadyAt`: where the call starts the position is as read, `ALMProxy` may act on it, and both
-   contracts are at rest. The caller.
-7. `BehavesInside`: what is asked of others inside the call.
-8. `WithdrawnThrough`: the call succeeds, and the withdrawal is made in it.
+6. `ReadyAt`: where the call starts the position is as read, `ALMProxy` owns it, both contracts
+   are at rest, and no frame of the manager is in progress. The caller.
+7. `BehavesInside`: what is asked of others inside the call, of each call to the position manager
+   that `ALMProxy` tried in it.
+8. `WithdrawnThrough`: the call succeeds, and among what it kept is a call by `ALMProxy` to the
+   position manager in which the withdrawal is made.
 
 **Statement only**: `code` (the proxy's runtime) and `gasFigure` are parameters until the walks
 deliver them. -/
@@ -605,7 +626,7 @@ def v4_withdraws_through_alm_proxy (code : ByteArray) (gasFigure : Lp.GasFigure)
     TriedInNext landing tx admitted execution c →
     AsksAlmProxy code gasFigure held ask deadline depth c.made.call →
     HasControllerRole c.made.call.start (sentBy c.made.call) →
-    ReadyAt c.made.call.start held almProxy →
+    ReadyAt c held almProxy →
     -- For any rule books for the pool's two currencies:
     ∀ books : RuleBooks,
       BehavesInside books hist freshAt landing execution held ask depth c almProxy →

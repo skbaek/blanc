@@ -17,10 +17,11 @@ the user has approved. A proof that a statement change breaks is listed here unt
 | `v4_fees_owed_headline` | `FeesOwed.lean` | approved 2026-12-05; changes 4 and 5 below; put through the situated-reasoner test on 2026-12-10: alone it gives a reader only the step from one moment to the next | `Proof/FeesOwedProof.lean` (`v4_fees_owed_headline_native`), builds |
 | `v4_fees_accrue_undisturbed` | `FeesOwed.lean` | new on 2026-12-10, from that test: a position read at a block's end, and any later moment before which no liquidity call on it took effect. **Awaits the user's review** | proved from `v4_fees_owed_headline` in `Proof/FeesAccrueUndisturbed.lean`, which builds |
 | `v4_withdraws_headline` | `Withdrawal.lean` | the user took the form of 2026-12-09; repaired on 2026-12-10 (the two defects below, and the review's points 1, 2 and 6). **The repaired form awaits the user's review** | none. The walk of the position manager's code (`Proof/Withdrawal*.lean`) was written toward the earlier statements |
-| `weth_behaves`, `usdc_behaves` | `TokenTheorems.lean` | first drafts, restated on 2026-12-10: for any call tried in a block's next transaction, with the token's code as a parameter | none; neither token's code is in the tree |
-| `v4_withdraws_in_call_headline` | `WithdrawalCall.lean` | first draft, 2026-12-10: any call carrying the request, by an account that may act on the position, anywhere in a transaction, with a deadline that has not passed; an enabling result for the two below | none |
+| `weth_behaves` | `TokenTheorems.lean` | first draft, restated on 2026-12-10: for any call tried in a block's next transaction, with the token's code as a parameter. **False as drafted** (second review, point 6). Countercase: WETH's `withdraw` lowers its caller's balance and then pays the caller by a call; the statement does not fix the code at the manager's address, so take that address as the caller and `c` as the paying call. The debit lies in `c.before`, where no use of the token is recorded, and rule 2 fails. Decided: restrict it to calls not made inside a use of the token; not yet applied | none; WETH's code is not in the tree |
+| `usdc_behaves` | `TokenTheorems.lean` | first draft, restated on 2026-12-10, as above. **False as drafted** (second review, point 6). Countercase: take `c` to be the proxy's delegate call into its implementation during the manager's own `transfer`. A delegate call opens no use of the token, so the manager's balance falls inside `c` with no use recorded, and rule 2 fails. It also leaves unread the `SignatureChecker` library its implementation delegate-calls, and `KeepsUsdcInOrder` fixes only a call's two ends (point 7). Decided: the same restriction, the library's bytes read, and the admin's conduct in place of the premise on the configuration; not yet applied | none; USDC's code is not in the tree |
+| `v4_withdraws_in_call_headline` | `WithdrawalCall.lean` | first draft, 2026-12-10: a call carrying the request, anywhere in a transaction, with a deadline that has not passed; an enabling result for the two below. **Changed on 2026-12-10 by the second review** (points 1 and 10): the caller is the position's owner, and no frame of the manager is in progress where the call is made (`ReadyAt`, parts 2 and 5; `NoFrameInProgress`). The draft was false for a caller that is approved but not the owner. Rule 13 checks: below. Awaits the user's review | none |
 | `v4_withdraws_through_safe` | `WithdrawalVia.lean` | first draft, restated on 2026-12-10 for a reader at a block's end: a transaction to a Safe 1.4.1 that owns the position | none; the Safe's code is a parameter |
-| `v4_withdraws_through_alm_proxy` | `WithdrawalVia.lean` | first draft, 2026-12-10, for a call: `ALMProxy.doCall` by an account with the `CONTROLLER` role. Only contracts have held that role, so its user is a theorem about a controller, which is not planned | none; `ALMProxy`'s code is a parameter |
+| `v4_withdraws_through_alm_proxy` | `WithdrawalVia.lean` | first draft, 2026-12-10, for a call: `ALMProxy.doCall` by an account with the `CONTROLLER` role. Only contracts have held that role, so its user is a theorem about a controller, which is not planned. **Changed on 2026-12-10 by the second review** (points 1, 5 and 10): `ALMProxy` owns the position and calls where no frame of the manager is in progress (the call statement's `ReadyAt`), and the conclusion reads the calls kept through the return of the proxy's call (`WithdrawnThrough`), where the draft read the calls tried. Rule 13 checks: below. Awaits the user's review | none; `ALMProxy`'s code is a parameter |
 | `v4_position_kept_headline` | `Integrity.lean` | first draft, 2026-12-10: a position read at a block's end stays as read, and nobody new may act on it, while the accounts that may act on it at the reading leave it alone and let nobody in. **The user chose it on 2026-12-10** in place of the two statements first drafted (`v4_position_untouched_headline`, `v4_no_new_actor_headline`), which are removed. Its text awaits the user's review | none |
 | `v4_adds_as_asked_headline` | `IntegrityAdditions.lean` | first draft, 2026-12-10: integrity's first clause, "a move does what it asks", for the two additions (a minting, an increase). Every call that carries a named addition request to the position manager and succeeds asked the manager once for exactly the position and the figure named, kept the charge within the maxima named (the hook's share included), reported the fees owed in full and counted them afresh, and left the position in the pool and range named, higher by exactly the figure, held by the owner named. An increase of figure zero (fee collection) is included, as a choice for the user. Repaired the same day after an independent review. Drafted on the present vocabulary, the payment (settling actions, Permit2) outside it, as the user decided that day. **Awaits the user's review** | none |
 
@@ -66,6 +67,46 @@ chose as the integrity statement. The two integrity statements drafted before it
 5. `positionsView` is split into `heldAt`, `liquidityInRange`, `liquidityUsing`, `liquidityNet` and
    `usedTicksWord`; `itemCredits` and the fees-owed statement share `callCredits`, read where
    `readsPoolIn` says.
+
+## What the second review of 2026-12-10 changed
+
+The review and the verdict the user accepted are in the goal store
+(`reports/v4-second-review-20261210.md`, `reports/v4-second-review-verdict-20261210.md`). Its
+decisions are applied here in the verdict's order. Each changed statement awaits the user's review
+in the form these changes leave it in.
+
+**Applied (points 1, 5 and 10):**
+
+1. `v4_withdraws_in_call_headline` is for the position's owner. `ReadyAt` asks `caller = held.owner`
+   in place of `Lp.ApprovedOrOwner`. The `ALMProxy` statement uses the same `ReadyAt`, so it is for
+   a position `ALMProxy` owns.
+2. Both exclude a call made while a frame of the manager is in progress (`NoFrameInProgress manager`,
+   part 5 of `ReadyAt`): every instruction that a call still running had executed, read from
+   `CallTried.before`, ran as another account. `ReadyAt` now takes the call, not the world it
+   starts in.
+3. `WithdrawnThrough` (the `ALMProxy` conclusion) reads `everywhere [outer.made.kept]`, the calls
+   kept through the return of the proxy's call, in the form of the Safe statement's
+   `WithdrawnThroughTx`.
+4. The two token theorems are marked false as drafted (rows above). Their repair is point 6.
+
+**Rule 13 checks on the changed statements** (goal section 4.1, rule 13; "n/a" where the statement
+has nothing of the kind):
+
+| Check | `v4_withdraws_in_call_headline` | `v4_withdraws_through_alm_proxy` |
+|---|---|---|
+| Each contract whose storage a premise reads is read fresh no later than the reading | yes: `ContractsInPlace` reads both fresh at blocks of the history, and the position is read where the call starts, after the history | the same. `ALMProxy`'s role word is read where the call starts, in the world the code reads it in, and not at a past block |
+| A call under a universal quantifier is tied to its block | yes: `TriedInNext` | yes: `TriedInNext` |
+| Code is named by its bytes | yes: `Lp.RunsPosm`, `FreshAtBlockEnd` | yes: `code` is a parameter, compared with the callee's code |
+| Each contract whose mappings the proof reads has a hash premise | yes: `WithdrawalSlotsApart` (manager, position manager) | yes for the two contracts. None for `ALMProxy`'s role mapping: its one word is read in the world the premise reads it in |
+| A precompile address carries no delegation | n/a | n/a |
+| The block in progress has its gas limit bound | yes: `BlockInProgress.gasLimit_lt` | yes |
+| A premise on a call's two ends is not used where the conclusion reads inside | `ReadyAt` is read where the call starts only. The owner cannot lose its standing between that reading and the decrease: `LeftAloneInside` keeps the owner across each call of the owner's side, and the position manager's own code reads the owner between those calls, never inside one. `LeftAloneInside` is still phrased by outcome (rule 17); the one conduct premise is the next step | the same, through `BehavesInside` |
+| Tested on a call deep inside outside code | a call from a hook that `initialize` calls, or from a token that `collectProtocolFees` calls or `sync` reads: excluded by part 5. A delegate call into the position manager's code (its own `multicall` frames): excluded by `IsPlainCallTo`. A call by an approved account between the check of its standing and the decrease: excluded by part 2. A call made inside a use of one of the pool's tokens: `CurrenciesBehave` is then a premise no token theorem delivers (point 6) | the same for the proxy's call; the position manager's call inside it is made by `ALMProxy`'s frame, which is not the manager's |
+| Code named by its bytes includes every library it delegate-calls | yes: the position manager's one `DELEGATECALL` is `multicall`, to itself; the manager has none | `ALMProxy` forwards by `CALL`; that its runtime has no `DELEGATECALL` is to be checked when its bytes enter the tree |
+| A statement for a holder that is a contract concludes about what the holder's call kept | it concludes about the call itself (`WithdrawnIn` on `CallMade.kept`); that the transaction keeps the call is not asserted | yes, now: `WithdrawnThrough` reads what the proxy's call kept |
+
+None of the countercases behind these changes was tried by execution here. Rule 14 asks that each
+is, before proof work rests on the repaired text.
 
 ## Two defects found and fixed in `v4_withdraws_headline` (2026-12-10)
 
