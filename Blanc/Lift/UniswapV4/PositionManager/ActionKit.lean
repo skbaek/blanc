@@ -81,7 +81,7 @@ def SendsSafe (C : Frame.Run.Node → Spawn → Prop) : Prop :=
     s.child.message.context.calldata.headD 0 ≠ 0x48 → C x s
 
 /-- A first byte that is neither `0x5a` nor `0x48`. -/
-def HeadOk (b : UInt8) : Prop := b ≠ 0x5a ∧ b ≠ 0x48
+def SafeHead (b : UInt8) : Prop := b ≠ 0x5a ∧ b ≠ 0x48
 
 section
 
@@ -94,7 +94,7 @@ theorem Ahead.callSafe {ctx : CallContext} {mem : Memory} {gas target value ii s
     (run : SFunc.RunPrefix c nd (.next (.message .call) f) endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = gas :: target :: value :: ii :: size :: oi :: os :: rest)
     (hm : nd.start.state.memory.ByteEq mem)
-    (head : size.toNat = 0 ∨ HeadOk (mem.byteAt ii.toNat))
+    (head : size.toNat = 0 ∨ SafeHead (mem.byteAt ii.toNat))
     (k : ∀ nx (flag : U256) (bytes : Bytes), SFunc.RunPrefix c nx f endN → nx.start.context = ctx →
       nx.start.state.stack = flag :: rest → bytes.length ≤ os.toNat →
       nx.start.state.memory.ByteEq (mem.write oi.toNat bytes) → Ahead F S C nx endN) :

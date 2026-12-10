@@ -1,0 +1,247 @@
+import Blanc.Lift.UniswapV4.PositionManager.ActionHelpers
+
+/-! # The actions' calls: their data's first byte, and the free-memory pointer after them
+
+Row B2f of goal `blanc-uniswap-line-v1`. The helpers through which the non-handler actions call
+out: the manager's `take` (`281`, `0x0b0d9c09`), `WETH`'s `deposit` (`287`, `0xd0e30db0`) and
+`withdraw` (`290`, `0x2e1a7d4d`). Each `CALL` is passed by `Ahead.callSafe`: its data begins with
+the selector's first byte, neither `0x5a` (`modifyLiquidity`) nor `0x48` (`unlock`).
+-/
+
+namespace Blanc.Lift.UniswapV4.PositionManager.ActionCalls
+
+open Jaune Blanc.Lift Blanc.Chain
+open ApprovalWalk SubscribeWalk HandlerKit HandlerFmp HandlerEntry ActionKit ActionHelpers
+
+section
+
+variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
+
+/-- The shared return of three words (`40`, `0x3e01`). -/
+theorem ret40 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {a b c ret : U256}
+    {rest : List U256} (fmp : FmpOk M) (hs : SFunc.RunPrefix cert nd t_3e01_c40 ek)
+    (hc : nd.start.context = F.start.context) (hst : nd.start.state.stack = a :: b :: c :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory) (outs : List U256), ek = some mid → mid.start.context = F.start.context →
+      outs.length = 0 → mid.start.state.stack = outs ++ rest → mid.start.state.memory.ByteEq M' →
+      FmpOk M' → Ahead F S C mid none) : Ahead F S C nd ek := by
+  obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+  dsimp only [t_3e01_c40] at hs
+  act_walk
+  refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
+  intro mid same hc hst hm _
+  exact k mid M [] same hc rfl hst hm fmp
+
+/-- **The manager's `take` `281`** (`0x3eca`): nothing for a zero amount, else one `CALL` whose
+data begins with `0x0b`. -/
+theorem spec281 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
+    FnSpec F S C t_3eca_c281 3 0 fun _ => True := by
+  intro nd ek M args ret rest len _ fmp hs hc hst hm k
+  match args, len, hst with
+  | [a, b, c], _, hst =>
+  show Ahead F S C _ _
+  obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+  simp only [List.cons_append, List.nil_append] at hst
+  dsimp only [t_3eca_c281] at hs
+  act_walk
+  refine cpsPre_branchTo (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx g _ found hs hc hst hm hw
+    cases Option.some.inj (found.symm.trans (show cert.prog[40]? = some t_3e01_c40 from rfl))
+    exact ret40 fmp hs hc hst hm k
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3ed3_c281] at hs
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    exact Ahead.closedA hs (by decide)
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3f04_c281] at hs
+  act_walk
+  rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
+  have ⟨lo, hi⟩ := fmp
+  generalize M.wordAt 0x40 = Q at hst hm lo hi
+  refine Ahead.callSafe rules safe hs hc hst hm (Or.inr (by unfold SafeHead; head_simp; decide +kernel)) ?_
+  intro nx flag bytes hs hc hst blen hm
+  obtain ⟨M2, hm, f2⟩ : ∃ M2, nx.start.state.memory.ByteEq M2 ∧ FmpOk M2 :=
+    ⟨_, hm, fmpOk_of_wordAt (M := M) (by fmp_simp) fmp⟩
+  obtain ⟨W, hw⟩ : ∃ W, nx.start.state.world = W := ⟨_, rfl⟩
+  clear * - hs hc hst hm hw f2 lo k
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    exact Ahead.closedA hs (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3f58_c281] at hs
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_3f5c_c281] at hs
+    act_walk
+    refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm _
+    exact k mid M2 [] same hc rfl hst hm f2
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3f5e_c281] at hs
+  act_walk
+  refine Ahead.enterCall (show cert.prog[118]? = some t_06ae_c118 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine allocOk lo hs hc hst hm hw ?_
+  intro mid M' same hc hst hm f
+  have hs := cont mid same
+  obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
+  clear * - hs hc hst hm hw f k
+  show Ahead F S C mid ek
+  dsimp only [t_3f6a_c281] at hs
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_3f72_c281] at hs
+    refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm _
+    exact k mid M' [] same hc rfl hst hm f
+  · intro nx _ hs _ _ _ _
+    exact Ahead.closedA hs (by decide)
+
+/-- **The empty reply's allocation `38`** (`0x3c2f`) at a valid pointer. -/
+theorem spec38 : FnSpec F S C t_3c2f_c38 1 0 fun args => 0x80 ≤ (args.getD 0 0).toNat := by
+  intro nd ek M args ret rest len pre fmp hs hc hst hm k
+  match args, len, pre, hst with
+  | [x], _, lo, hst =>
+  show Ahead F S C _ _
+  obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+  simp only [List.getD_cons_zero, List.cons_append, List.nil_append] at lo hst
+  dsimp only [t_3c2f_c38] at hs
+  act_walk
+  refine Ahead.enterCall (show cert.prog[118]? = some t_06ae_c118 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine allocOk lo hs hc hst hm hw ?_
+  intro mid M' same hc hst hm f
+  have hs := cont mid same
+  obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
+  show Ahead F S C mid ek
+  dsimp only [t_02b5_c38] at hs
+  act_walk
+  refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
+  intro mid same hc hst hm _
+  exact k mid M' [] same hc rfl hst hm f
+
+/-- **`WETH`'s `deposit` `287`** (`0x3c39`): nothing for a zero amount, else one `CALL` whose data
+begins with `0xd0`. -/
+theorem spec287 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
+    FnSpec F S C t_3c39_c287 1 0 fun _ => True := by
+  intro nd ek M args ret rest len _ fmp hs hc hst hm k
+  match args, len, hst with
+  | [a], _, hst =>
+  show Ahead F S C _ _
+  obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+  simp only [List.cons_append, List.nil_append] at hst
+  dsimp only [t_3c39_c287] at hs
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_3c3f_c287] at hs
+    act_walk
+    refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm _
+    exact k mid M [] same hc rfl hst hm fmp
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3c41_c287] at hs
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    exact Ahead.closedA hs (by decide)
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3c73_c287] at hs
+  act_walk
+  rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
+  have ⟨lo, hi⟩ := fmp
+  generalize M.wordAt 0x40 = Q at hst hm lo hi
+  refine Ahead.callSafe rules safe hs hc hst hm (Or.inr (by unfold SafeHead; head_simp; decide +kernel)) ?_
+  intro nx flag bytes hs hc hst blen hm
+  obtain ⟨M2, hm, f2⟩ : ∃ M2, nx.start.state.memory.ByteEq M2 ∧ FmpOk M2 :=
+    ⟨_, hm, fmpOk_of_wordAt (M := M) (by fmp_simp) fmp⟩
+  obtain ⟨W, hw⟩ : ∃ W, nx.start.state.world = W := ⟨_, rfl⟩
+  clear * - hs hc hst hm hw f2 lo k
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    exact Ahead.closedA hs (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3ca9_c287] at hs
+  act_walk
+  refine cpsPre_branchTo (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_3cad_c287] at hs
+    act_walk
+    refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm _
+    exact k mid M2 [] same hc rfl hst hm f2
+  · intro nx g _ found hs hc hst hm hw
+    cases Option.some.inj (found.symm.trans (show cert.prog[38]? = some t_3c2f_c38 from rfl))
+    exact spec38 nx ek M2 [_] _ _ rfl lo f2 hs hc hst hm k
+
+/-- **`WETH`'s `withdraw` `290`** (`0x3bb0`): nothing for a zero amount, else one `CALL` whose
+data begins with `0x2e`. -/
+theorem spec290 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
+    FnSpec F S C t_3bb0_c290 1 0 fun _ => True := by
+  intro nd ek M args ret rest len _ fmp hs hc hst hm k
+  match args, len, hst with
+  | [a], _, hst =>
+  show Ahead F S C _ _
+  obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+  simp only [List.cons_append, List.nil_append] at hst
+  dsimp only [t_3bb0_c290] at hs
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_3bb6_c290] at hs
+    act_walk
+    refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm _
+    exact k mid M [] same hc rfl hst hm fmp
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3bb8_c290] at hs
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    exact Ahead.closedA hs (by decide)
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3beb_c290] at hs
+  act_walk
+  rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
+  have ⟨lo, hi⟩ := fmp
+  generalize M.wordAt 0x40 = Q at hst hm lo hi
+  refine Ahead.callSafe rules safe hs hc hst hm (Or.inr (by unfold SafeHead; head_simp; decide +kernel)) ?_
+  intro nx flag bytes hs hc hst blen hm
+  obtain ⟨M2, hm, f2⟩ : ∃ M2, nx.start.state.memory.ByteEq M2 ∧ FmpOk M2 :=
+    ⟨_, hm, fmpOk_of_wordAt (M := M) (by fmp_simp) fmp⟩
+  obtain ⟨W, hw⟩ : ∃ W, nx.start.state.world = W := ⟨_, rfl⟩
+  clear * - hs hc hst hm hw f2 lo k
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    exact Ahead.closedA hs (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3c29_c290] at hs
+  act_walk
+  refine cpsPre_branchTo (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_3c2d_c290] at hs
+    act_walk
+    refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm _
+    exact k mid M2 [] same hc rfl hst hm f2
+  · intro nx g _ found hs hc hst hm hw
+    cases Option.some.inj (found.symm.trans (show cert.prog[38]? = some t_3c2f_c38 from rfl))
+    exact spec38 nx ek M2 [_] _ _ rfl lo f2 hs hc hst hm k
+
+end
+
+end Blanc.Lift.UniswapV4.PositionManager.ActionCalls
