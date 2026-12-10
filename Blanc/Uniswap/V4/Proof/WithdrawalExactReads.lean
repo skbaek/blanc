@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.WithdrawalModifyGas
+import Blanc.Uniswap.V4.Proof.WordsDistinct
 
 /-!
 # Reading the manager's words through the worlds a `modifyLiquidity` walk names
@@ -40,22 +41,6 @@ theorem sget_sstoreWorld_ne (W : World) (ctx : CallContext) {s k : U256} (h : s 
 /-- A storage write leaves the transient words. -/
 theorem tget_sstoreWorld (W : World) (a : Address) (ctx : CallContext) (k v s : U256) :
     tget (sstoreWorld W a k v) ctx s = tget W ctx s := rfl
-
-/-- Adding to a word is injective in the amount added. -/
-theorem word_add_left_cancel {x a b : U256} (h : x + a = x + b) : a = b := by
-  apply U256.toNat_inj
-  have h' := congrArg U256.toNat h
-  rw [WordBits.toNat_add_lt, WordBits.toNat_add_lt] at h'
-  have hx := U256.toNat_lt x
-  have ha := U256.toNat_lt a
-  have hb := U256.toNat_lt b
-  omega
-
-/-- A word is not the word a nonzero amount further on. -/
-theorem word_ne_add (x : U256) {j : U256} (hj : j ≠ 0) : x ≠ x + j := by
-  intro h
-  have h0 : x + 0 = x + j := by rw [U256.add_zero]; exact h
-  exact hj (word_add_left_cancel h0).symm
 
 /-! ### The two fee-growth checkpoints -/
 
@@ -232,20 +217,6 @@ theorem sget_activeStore_ne (a b : Prop) [Decidable a] [Decidable b] (Q : World)
     by_cases hb : b
     · rw [ite_eq_left hb]; exact sget_sstoreWorld_ne Q ctx hk v
     · rw [ite_eq_right hb]
-
-/-! ### Words kept apart, as a list -/
-
-/-- Two entries of a duplicate-free list at different places differ. -/
-theorem ne_of_nodup {l : List U256} (h : l.Nodup) (i j : Nat) {a b : U256}
-    (hi : l[i]? = some a) (hj : l[j]? = some b) (hij : i ≠ j) : a ≠ b := by
-  intro e
-  obtain ⟨hi', ea⟩ := List.getElem?_eq_some_iff.mp hi
-  obtain ⟨hj', eb⟩ := List.getElem?_eq_some_iff.mp hj
-  exact hij ((h.getElem_inj_iff).mp (ea.trans (e.trans eb.symm)))
-
-/-- An entry of a list differs from a word not in it. -/
-theorem ne_of_not_mem {l : List U256} {b : U256} (h : b ∉ l) (i : Nat) {a : U256}
-    (hi : l[i]? = some a) : a ≠ b := fun e => h (e ▸ List.mem_of_getElem? hi)
 
 /-! ### The fee growth inside a range -/
 
