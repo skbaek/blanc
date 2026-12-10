@@ -10,11 +10,11 @@ the user has approved. A proof that a statement change breaks is listed here unt
 
 | Statement | File | Standing | Proof |
 |---|---|---|---|
-| `v4_solvent_ether_headline` | `Solvency.lean` | approved 2026-12-04; shown as an enabling result; binders named on 2026-12-10 (change 1 below) | `Proof/SolvencyEtherProof.lean`, does not elaborate |
-| `v4_solvent_given_honesty` | `Solvency.lean` | internal step | `Proof/SolvencyTokenProof.lean`, does not elaborate |
-| `v4_solvent_by_rules_headline` | `SolvencyByRules.lean` | approved 2026-12-04; restructured 2026-12-07 without change of meaning; shown as an enabling result; changes 1 to 3 below | `Proof/SolvencyByRulesCallProof.lean`, **broken**: written against the definitions before the restructure |
-| `v4_fee_growth_accrues`, `v4_fees_accrue_by_range` | `FeeAccrual.lean` | internal steps | `Proof/FeeAccrualProof.lean`, not rebuilt since the move |
-| `v4_fees_owed_headline` | `FeesOwed.lean` | approved 2026-12-05; changes 4 and 5 below; put through the situated-reasoner test on 2026-12-10: alone it gives a reader only the step from one moment to the next | `Proof/FeesOwedProof.lean`, not rebuilt since the move |
+| `v4_solvent_ether_headline` | `Solvency.lean` | approved 2026-12-04; shown as an enabling result; binders named on 2026-12-10 (change 1 below) | `Proof/SolvencyEtherProof.lean` (`v4_solvent_ether_headline_native`), builds |
+| `v4_solvent_given_honesty` | `Solvency.lean` | internal step | `Proof/SolvencyTokenProof.lean` (`v4_solvent_given_honesty_native`), builds |
+| `v4_solvent_by_rules_headline` | `SolvencyByRules.lean` | approved 2026-12-04; restructured 2026-12-07 without change of meaning; shown as an enabling result; changes 1 to 3 below | `Proof/SolvencyByRulesCallProof.lean` (`v4_solvent_by_rules_headline_native`), ported to the restructured definitions, builds |
+| `v4_fee_growth_accrues`, `v4_fees_accrue_by_range` | `FeeAccrual.lean` | internal steps | `Proof/FeeAccrualProof.lean` (`v4_fee_growth_accrues_native`) and `Proof/FeeAccrualCallBooks.lean` (`v4_fees_accrue_by_range_native`), build |
+| `v4_fees_owed_headline` | `FeesOwed.lean` | approved 2026-12-05; changes 4 and 5 below; put through the situated-reasoner test on 2026-12-10: alone it gives a reader only the step from one moment to the next | `Proof/FeesOwedProof.lean` (`v4_fees_owed_headline_native`), builds |
 | `v4_fees_accrue_undisturbed` | `FeesOwed.lean` | new on 2026-12-10, from that test: a position read at a block's end, and any later moment before which no liquidity call on it took effect. **Awaits the user's review** | proved from `v4_fees_owed_headline` in `Proof/FeesAccrueUndisturbed.lean`, which builds |
 | `v4_withdraws_headline` | `Withdrawal.lean` | the user took the form of 2026-12-09; repaired on 2026-12-10 (the two defects below, and the review's points 1, 2 and 6). **The repaired form awaits the user's review** | none. The walk of the position manager's code (`Proof/Withdrawal*.lean`) was written toward the earlier statements |
 | `weth_behaves`, `usdc_behaves` | `TokenTheorems.lean` | first drafts, restated on 2026-12-10: for any call tried in a block's next transaction, with the token's code as a parameter | none; neither token's code is in the tree |
@@ -123,28 +123,15 @@ once, when the branch lands.
 
 ## Proof files that do not elaborate
 
-Nothing under `Proof/` has been rebuilt since the moves, and the Jaune change `f4b77fa` breaks these
-19 files, which name the removed structure or its fields (`top.root`, `top.result`):
-
-- `Blanc/Chain/`: `CodeHistoryConstructor`, `CodeHistoryEffects`, `CodeHistoryTop`,
-  `CodeHistoryTopSuffix`, `PointPairs`, `RecipientsFacts`, `Rollback`, `RootCallerCode`,
-  `ScanFramesFacts`, `ScanRollback`, `ScanUndoPlaces`, `ScanWindow`, `StaticSubtree`,
-  `WordsHistorySettlement`;
-- `Blanc/Uniswap/V4/Proof/`: `EtherNextRoot`, `NextWorldsOuterRoot`, `OuterReturnLockRoot`,
-  `SolvencyEtherProof`, `SolvencyTokenProof`.
-
-Every proof file that imports one of them is blocked behind it, so the proof table above should be
-read as: no native proof builds at present. The files the statements import were repaired
-(`Blanc/Chain/History`, `HistoryFrames`, `Ether`, `SpineBridgeFacts`) and build.
-
-The one proof file that builds is `Proof/FeesAccrueUndisturbed.lean`, which imports statements
-only.
-
-Written against definitions this revision changed, and to be repaired when proof work resumes:
-`Proof/FeeAccrualCallBooks.lean` unfolds `itemCredits`, which now reads through `callCredits`;
-`Proof/FeesOwedHelpers.lean` names `Blanc.V4.Headline.selModifyLiquidity`, which is now
-`Blanc.V4.selModifyLiquidity` (`Blanc/Uniswap/V4/LiquidityCall.lean`); `Proof/F2Integrity.lean`
-keeps a copy of that selector in its own namespace.
+None of the proofs in the table above. On 2026-12-10 the 14 files under `Blanc/Chain/` and the five
+under `Proof/` that the Jaune change `f4b77fa` broke were repaired (`ScanFramesFacts` and
+`StaticSubtree` on the Mac), and the proof files written against the definitions this revision
+changed were ported: `Proof/FeeAccrualCallBooks.lean` and `Proof/FeesOwedProof.lean` read
+`callCredits` and `readsPoolIn`, `Proof/FeesOwedMoments.lean` and `Proof/FeesOwedHelpers.lean`
+name `Blanc.V4.selModifyLiquidity`, which `Proof/F2Integrity.lean` now uses in place of its copy,
+and `Proof/SolvencyByRulesCallProof.lean` reads the restructured rules (`IsManagerCall` as
+`SentByManagerCode` and `IsOfKind`, `RulesOver` over `movesOver`). Each native theorem in the
+table reaches only `propext`, `Classical.choice` and `Quot.sound` (Jaune's `#full_axioms`).
 
 `Exec/WitnessFees.lean` runs the two fee statements' definitions on the executed witness; it builds
 under the present pin. It does not run `v4_fees_accrue_undisturbed`.

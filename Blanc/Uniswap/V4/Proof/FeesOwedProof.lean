@@ -10,7 +10,7 @@ Splices per-block `OpChain`s (`FeesOwedMoments.lean`) across `momentsOnPool hist
 2. Clause 2 (`op.feesReported side = some (feesOwed op.reads x side : Int)`) from `OpStep.onModify`;
 3. Agreement of `positionsView moments i op.reads x.key` with the ghost model's `s.toView` on
    price, tick, fees, spacing, active liquidity, tick gross/net liquidity, and bitmap, bridging
-   `opCredits` via `swapWith_congr_reads`, `swapWith_sim`, and `Blanc.CL.swapCredits_congr`;
+   `callCredits` via `swapWith_congr_reads`, `swapWith_sim`, and `Blanc.CL.swapCredits_congr`;
 4. Clause 3 (`accruedGrowthAfter` across every adjacent moment pair while `x` holds liquidity);
 and exports `v4_fees_owed_headline_native : v4_fees_owed_headline`.
 -/
@@ -584,7 +584,7 @@ private theorem positionsView_agrees_toView {S : List Bytes} {key : PoolKey}
     rw [Finset.sum_filter, Finset.sum_filter, ← Finset.sum_sub_distrib]
   have hBm : (positionsView moments i w key).bitmap = s.bitmapWord := by
     funext word
-    unfold positionsView Blanc.CL.Model.Pool.bitmapWord
+    unfold positionsView usedTicksWord liquidityUsing heldAt Blanc.CL.Model.Pool.bitmapWord
     dsimp only
     rw [hts]
     have hstep : (fun (acc b : Nat) =>
@@ -801,7 +801,7 @@ theorem v4_fees_owed_headline_native : v4_fees_owed_headline := by
           have hGenAtI : ∀ y : Pos, y.key = x.key → (∀ b ∈ y.readPre, b ∈ S) →
               (positionLiquidity op.reads y : Int) = replayedLiquidity moments y i :=
             fun y hyk hyS => hGen1 y hyk hyS i (.op op) hm
-          unfold opCredits
+          unfold callCredits
           dsimp only
           rw [ite_eq_left hsw]
           by_cases hpaid : (if Blanc.Chain.calldataWord op.call.message.context.calldata 5 ≠ 0 then (0 : Fin 2) else 1) ≠ side.idx
@@ -839,7 +839,7 @@ theorem v4_fees_owed_headline_native : v4_fees_owed_headline := by
             fun y hyk hyS => hGen1 y hyk hyS i (.op op) hm
           have hneSwap : calldataSelector op.call.message.context.calldata ≠ selSwap := by
             rw [hdn, selDonate_eq, selSwap_eq]; decide
-          unfold opCredits
+          unfold callCredits
           dsimp only
           rw [ite_eq_right hneSwap, ite_eq_left hdn,
             donateCredit_positionsView hidS hpoolS hPprops hI hR hGenAtI, hdon]

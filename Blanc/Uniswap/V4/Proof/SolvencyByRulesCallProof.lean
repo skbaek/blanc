@@ -178,7 +178,8 @@ private theorem isManagerCall_of_matches {role : Sent} {v : Frame.Run.Visit} {sp
     (hcaller : made.caller = some v.node.start.context) (hmsg : made.message = sp.child.message)
     (hm : role.Matches v sp) : IsManagerCall role made := by
   obtain ⟨hrec, hmc, hkind, hrest⟩ := hm
-  refine ⟨v.node.start.context, hcaller, hrec, hmsg ▸ hmc, hmsg ▸ hkind, ?_⟩
+  refine ⟨⟨v.node.start.context, hcaller, hrec, hmsg ▸ hmc, hmsg ▸ hkind⟩, ?_⟩
+  unfold IsOfKind IsTransferCall IsBalanceCall IsHookCall IsUnlockCallback IsEtherPayment GoesTo
   cases role with
   | transfer currency recipient amount =>
     obtain ⟨-, ht, hne, hst, hv, hcd⟩ := hrest
@@ -191,7 +192,7 @@ private theorem isManagerCall_of_matches {role : Sent} {v : Frame.Run.Visit} {sp
     exact ⟨hmsg ▸ ht, hmsg ▸ hv, hmsg ▸ hsel, hmsg ▸ hkey⟩
   | unlockCallback opener =>
     obtain ⟨-, ht, hop, hv, hsel⟩ := hrest
-    exact ⟨hmsg ▸ ht, hop, hmsg ▸ hv, hmsg ▸ hsel⟩
+    exact ⟨hmsg ▸ ht, ⟨v.node.start.context, hcaller, hop.symm⟩, hmsg ▸ hv, hmsg ▸ hsel⟩
   | payEther recipient amount =>
     obtain ⟨-, ht, hv, hcd⟩ := hrest
     exact ⟨hmsg ▸ ht, hmsg ▸ hv, hmsg ▸ hcd⟩
@@ -713,7 +714,7 @@ private theorem spine_everyCallOK {tok : Address} {F : Frame.Run.Node}
           · exact did_static_storage childRun (static_child_start hs wStOK hst hen)
           · rw [AllWorldsKept]; trivial
         · split
-          · obtain ⟨recipient, amount, _, _, _, _, _, ⟨_, hrec⟩, _, _, _, hcd⟩ := htr
+          · obtain ⟨recipient, amount, -, ⟨-, hrec⟩, -, -, -, hcd⟩ := htr
             have chFacts := facts.childAt wMem childRun hs hen
             have hcrCtx := Frame.enter_run_context hen
             exact (self_transfer_quiet_call chFacts (by rw [hcrCtx]; exact hrec)
@@ -786,9 +787,13 @@ private theorem movesFrom_chain (tok : Address) :
     refine ⟨rfl, moveChain_append (movesFrom_chain tok inside _ made.start) ?_⟩
     exact ⟨rfl, movesFrom_chain tok rest use after⟩
 
+/-- The changes of world in a block, from the world it starts in to the world it ends in. -/
+private def blockMoves (tok : Address) {cfg : ChainConfig} (r : Block.Run cfg) : List Move :=
+  movesOver tok (stateWorld r.parent.state) (blockDid r) (stateWorld r.post.state)
+
 private theorem blockMoves_chain (tok : Address) {cfg : ChainConfig} (r : Block.Run cfg) :
     MoveChain (stateWorld r.parent.state) (blockMoves tok r) (stateWorld r.post.state) := by
-  unfold blockMoves
+  unfold blockMoves movesOver
   exact moveChain_append (movesFrom_chain tok (blockDid r) none (stateWorld r.parent.state)) ⟨rfl, rfl⟩
 
 private theorem movesFrom_enters_ranCode (tok : Address) :
@@ -906,7 +911,7 @@ private theorem movesFrom_manager_or_quiet (tok : Address) :
                 cases role with
                 | transfer currency recipient amount =>
                   have hmc' := hmc
-                  obtain ⟨_, -, -, -, -, ⟨-, hrc⟩, -⟩ := hmc'
+                  obtain ⟨-, ⟨-, hrc⟩, -⟩ := hmc'
                   have hcur : currency = manager := hrc.symm.trans (hrecip.trans htok)
                   subst hcur
                   exact Or.inr (hself htok ⟨recipient, amount, hmc⟩)
@@ -949,7 +954,7 @@ private theorem block_noAllowRaise {B : RuleBook} {cfg : ChainConfig} {r : Block
   have hgt : B.allowance m.before manager spender < B.allowance m.after manager spender := by omega
   obtain ⟨made, huse, hsent⟩ := rules.approveBy m hm spender hgt
   have hm' := hm
-  unfold blockMoves at hm'
+  unfold blockMoves movesOver at hm'
   rcases List.mem_append.mp hm' with hm' | hm'
   · have hmq := movesFrom_manager_or_quiet B.token.addr (blockDid r) none
       (stateWorld r.parent.state) hok (fun _ h => by cases h) m hm' made huse hsent
@@ -1000,7 +1005,7 @@ private theorem block_move_no_fall_unless_transfer {B : RuleBook} {cfg : ChainCo
     · rw [hzero m hm (sentBy made)] at hallow
       cases hallow
   have hm' := hm
-  unfold blockMoves at hm'
+  unfold blockMoves movesOver at hm'
   rcases List.mem_append.mp hm' with hm' | hm'
   · obtain ⟨hent, hran⟩ := movesFrom_enters_ranCode B.token.addr (blockDid r) none
       (stateWorld r.parent.state) (fun c i a h => (hok c i a h).1) (fun _ h => by cases h)
@@ -1017,7 +1022,7 @@ private theorem block_move_no_fall_unless_transfer {B : RuleBook} {cfg : ChainCo
           cases htr
         cases role with
         | transfer currency recipient amount =>
-          obtain ⟨ctx, hcaller, hrec, _, hkind, ⟨_, hrc⟩, _, hst, _, hcd⟩ := hmc
+          obtain ⟨⟨ctx, hcaller, hrec, _, hkind⟩, ⟨_, hrc⟩, _, hst, _, hcd⟩ := hmc
           obtain ⟨_, _, hrecip, _⟩ := entersToken_true_iff.mp hent
           have hruns : RunsAs manager ctx = true := beq_iff_eq.mpr hrec
           have hsel : calldataSelector made.message.context.calldata = selTransfer := by
@@ -1162,7 +1167,7 @@ theorem rulesGiveHonesty_native : RulesGiveHonesty := by
   have hWithin := within_zero_of_moves B (blockDid hist.runs[i]) none
     (stateWorld hist.runs[i].parent.state)
     (fun _ h => by cases h)
-    (fun m hm => hNoFall m (by unfold blockMoves; exact List.mem_append_left _ hm))
+    (fun m hm => hNoFall m (by unfold blockMoves movesOver; exact List.mem_append_left _ hm))
     hRules.transferMost
   have hEndLe : B.token.balance
         (movesFrom B.token.addr none (stateWorld hist.runs[i].parent.state)
@@ -1172,7 +1177,7 @@ theorem rulesGiveHonesty_native : RulesGiveHonesty := by
     obtain ⟨_, hmu, _⟩ := hNoFall
       ⟨(movesFrom B.token.addr none (stateWorld hist.runs[i].parent.state)
         (blockDid hist.runs[i])).2, stateWorld hist.runs[i].post.state, none⟩
-      (by unfold blockMoves; exact List.mem_append_right _ (List.mem_singleton_self _))
+      (by unfold blockMoves movesOver; exact List.mem_append_right _ (List.mem_singleton_self _))
       (Nat.lt_of_not_ge hlt)
     cases hmu
   exact ⟨⟨0, _, hWithin, hEndLe⟩, hRules.balanceTrue⟩

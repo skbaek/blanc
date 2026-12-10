@@ -74,8 +74,11 @@ the offset one below a base. It also keeps those slots clear of the manager's pl
 theorem NoSlotCollision.preApart {hist : History} {listed : Finset Bytes} {P : List Bytes}
     (h : NoSlotCollision hist listed)
     (included : ∀ p ∈ P, p ∈ managerHashed hist ++ listed.toList ++ constantPres) : PreApart P := by
-  unfold NoSlotCollision at h
-  rcases h with ⟨separated, bounded⟩
+  unfold NoSlotCollision SlotsApart at h
+  rcases h with ⟨separated, clear⟩
+  have bounded : ∀ x ∈ managerHashed hist ++ listed.toList ++ constantPres,
+      8 ≤ keccakN x ∧ keccakN x + 8 ≤ 2 ^ 256 := fun x hx =>
+    ⟨by have low := (clear x hx).1; unfold plainSlots at low; omega, (clear x hx).2⟩
   constructor
   · intro x hx y hy i hi j hj he
     have eqSlots := congrArg (fun n : Nat => (n : Int)) he
@@ -648,6 +651,26 @@ private theorem growthInside_add_of_mod {key : PoolKey} {side : Side} {r : TickR
   apply U256.toNat_inj
   simp only [U256.toNat_toU256, Nat.lowBits, Nat.mod_mod]
 
+private theorem readsPoolIn_of_beforeSel {made : Call} {inside : List Item} {sel : Nat}
+    (h : beforeSelOf made = some sel) : readsPoolIn made inside = poolReadIn made inside sel := by
+  unfold readsPoolIn
+  rw [h]
+
+private theorem beforeSelOf_swap {made : Call}
+    (h : calldataSelector made.message.context.calldata = selSwap) :
+    beforeSelOf made = some selBeforeSwap := by
+  unfold beforeSelOf
+  dsimp only
+  rw [ite_eq_left h]
+
+private theorem beforeSelOf_donate {made : Call}
+    (other : calldataSelector made.message.context.calldata ≠ selSwap)
+    (h : calldataSelector made.message.context.calldata = selDonate) :
+    beforeSelOf made = some selBeforeDonate := by
+  unfold beforeSelOf
+  dsimp only
+  rw [ite_eq_right other, ite_eq_left h]
+
 /-- A successful swap item's computed credits account for the corresponding local pool update.
 Callbacks contribute through their own items. -/
 theorem swapItem_atUpdate {F n m u : Frame.Run.Node} {made : Call} {resumed : World}
@@ -668,15 +691,20 @@ theorem swapItem_atUpdate {F n m u : Frame.Run.Node} {made : Call} {resumed : Wo
   have active : RunsAs manager made.message.context = true ∧ made.ranCode = true ∧
       succeeded made.result = true ∧ (calldataKey made.message.context.calldata 0).id = key.id :=
     ⟨view.runsAs, view.ranCode, view.success, by rw [view.calldata]; exact pool⟩
+  have reads : readsPoolIn made (did F.run) = nodeWorldN u := by
+    rw [readsPoolIn_of_beforeSel (beforeSelOf_swap (by rw [view.calldata]; exact selector))]
+    exact world
   have evaluated : itemCredits key side (.call made (did F.run) resumed) =
       if paidOf F.start.context.calldata ≠ side.idx then .ok [] else
         Blanc.CL.swapCredits (poolView (nodeWorldN u) key) q := by
-    unfold itemCredits
+    unfold itemCredits callCredits
     dsimp only
-    rw [ite_eq_left active, view.calldata, ite_eq_left selector, reply, decoded, world] <;> rfl
+    rw [ite_eq_left active, reads, view.calldata, ite_eq_left selector, reply, decoded]
+    rfl
   by_cases paid : side.idx = paidOf F.start.context.calldata
   · refine ⟨result.credits, ?_, ?_⟩
-    · rw [evaluated, ite_eq_right (fun other => other paid.symm), Blanc.CL.swapCredits, swapped] <;> rfl
+    · rw [evaluated, ite_eq_right (fun other => other paid.symm), Blanc.CL.swapCredits, swapped]
+      rfl
     · rw [ite_eq_left paid] at growth
       rw [totalGrowth_inRange]
       exact growthInside_add_of_mod growth
@@ -706,9 +734,13 @@ theorem donateItem_atUpdate {F n m u : Frame.Run.Node} {made : Call} {resumed : 
   refine ⟨?_, ?_⟩
   · have other : calldataSelector F.start.context.calldata ≠ selSwap :=
       fun isSwap => (show selDonate ≠ selSwap by decide +kernel) (selector.symm.trans isSwap)
-    unfold itemCredits
+    have reads : readsPoolIn made (did F.run) = nodeWorldN u := by
+      rw [readsPoolIn_of_beforeSel (beforeSelOf_donate (by rw [view.calldata]; exact other)
+        (by rw [view.calldata]; exact selector))]
+      exact world
+    unfold itemCredits callCredits
     dsimp only
-    rw [ite_eq_left active, view.calldata, ite_eq_right other, ite_eq_left selector, world, donated]
+    rw [ite_eq_left active, reads, view.calldata, ite_eq_right other, ite_eq_left selector, donated]
   · by_cases inRange : r.Contains credit.tick
     · rw [if_pos inRange] at growth
       rw [List.filter_cons_of_pos (by rw [decide_eq_true_eq]; exact inRange), List.filter_nil]
@@ -2659,7 +2691,7 @@ theorem retainedManager_segments_feeSpan {hist : History} {block : Block.Run his
           cases found
         have noSwap := noSelector (sel := selSwap) (beforeSel := selBeforeSwap) (Or.inl ⟨rfl, rfl⟩)
         have noDonate := noSelector (sel := selDonate) (beforeSel := selBeforeDonate) (Or.inr ⟨rfl, rfl⟩)
-        unfold own itemCredits
+        unfold own itemCredits callCredits
         dsimp only
         rw [view.calldata, ite_eq_right noSwap, ite_eq_right noDonate]
         split <;> rfl

@@ -8,6 +8,7 @@ import Blanc.Lift.UniswapV4.PoolManager.PoolStoreKeys
 import Blanc.Lift.UniswapV4.PoolManager.InitializeSpine
 import Blanc.Lift.UniswapV4.PoolManager.FeeConfigSpine
 import Blanc.Uniswap.V4.Proof.F7ExactStatement
+import Blanc.Uniswap.V4.LiquidityCall
 import Blanc.Lift.UniswapV4.PoolManager.PositionWriteSliceH
 
 /-!
@@ -56,10 +57,6 @@ namespace Blanc.V4.Proof
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4.PoolManager Blanc.V4
 
 /-! ## The statement -/
-
-/-- `modifyLiquidity(PoolKey,ModifyLiquidityParams,bytes)`. -/
-def selModifyLiquidity : Nat :=
-  selector ("modifyLiquidity(" ++ keySig ++ ",(int24,int24,int256,bytes32),bytes)")
 
 theorem selModifyLiquidity_eq : selModifyLiquidity = 0x5a6bcfda := by decide +kernel
 

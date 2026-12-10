@@ -92,19 +92,9 @@ private theorem topLevel_root_transient {input : TopLevel.Input} {run : TopLevel
     | ok top =>
       rw [htop] at accepted
       cases accepted
-      have hr := Frame.runTop_root htop
-      cases hroot : top.root with
-      | none => simp only [TopLevel.Result.execution?, hroot, Option.map_none, reduceCtorEq] at entry
-      | some r =>
-        simp only [TopLevel.Result.execution?, hroot, Option.map_some, Option.some.injEq] at entry
-        subst root
-        rw [hroot] at hr
-        cases he : enterWith ⟨msg, s⟩ s with
-        | done => rw [he] at hr; cases hr
-        | run running =>
-          rw [he, Option.some.injEq] at hr
-          rw [hr]
-          exact (enterWith_transient he).trans hs
+      have entered : Frame.topLevelExecution? ⟨msg, s⟩ = some root := entry
+      obtain ⟨running, he, rfl⟩ := Frame.topLevelExecution?_eq_some entered
+      exact (enterWith_transient he).trans hs
 
 private theorem transaction_entry_transient {block st bout tx index run next}
     (h : Transaction.run block st bout tx index = .ok (run, next)) :

@@ -617,10 +617,10 @@ theorem liquidityAsked_eq {made : Call} {F : Frame.Run.Node}
 
 theorem beforeSelOf_eq_modify {made : Call} {F : Frame.Run.Node}
     (hcd : made.message.context.calldata = F.start.context.calldata)
-    (hsel : calldataSelector F.start.context.calldata = Blanc.V4.Headline.selModifyLiquidity) :
+    (hsel : calldataSelector F.start.context.calldata = Blanc.V4.selModifyLiquidity) :
     Blanc.V4.Headline.beforeSelOf made = some (liquidityBeforeSel F) := by
-  have neSwap : Blanc.V4.Headline.selModifyLiquidity ≠ selSwap := by decide +kernel
-  have neDonate : Blanc.V4.Headline.selModifyLiquidity ≠ selDonate := by decide +kernel
+  have neSwap : Blanc.V4.selModifyLiquidity ≠ selSwap := by decide +kernel
+  have neDonate : Blanc.V4.selModifyLiquidity ≠ selDonate := by decide +kernel
   have hAdd : Blanc.V4.Headline.selBeforeAdd = HookCallback.beforeAddLiquidity.selector := by decide +kernel
   have hRem : Blanc.V4.Headline.selBeforeRemove = HookCallback.beforeRemoveLiquidity.selector := by decide +kernel
   unfold Blanc.V4.Headline.beforeSelOf liquidityBeforeSel
@@ -642,9 +642,6 @@ theorem beforeSelOf_eq_donate {made : Call}
   unfold Blanc.V4.Headline.beforeSelOf
   dsimp only
   rw [hsel, ite_eq_right neSwap, ite_eq_left rfl]
-
-theorem selModifyLiquidity_headline_eq :
-    Blanc.V4.Headline.selModifyLiquidity = selModifyLiquidity := rfl
 
 theorem settle_call_output {f : Frame} {raw : Except Fault Frame.Exit} {out : Bytes} {sf : Frame.State}
     (hex : raw = .ok (.finished out sf)) (hok : succeeded (raw >>= settle f) = true) :
