@@ -871,6 +871,178 @@ theorem Lp.withdrawal_zero_finishesCounted {ctx : CallContext} {s : Frame.State}
     (hcd.trans (Lp.withdrawal_eq_until _ _ _ _)) (Lp.live_maxDeadline ctx) (by decide) hstatic
     hdepth hrec hlock hlocked hmgr hposm hside quiet flag hfresh hG hgas accounting
 
+/-- **What the zero-amount removal returns** (for the withdrawal run's after-world). The settled
+result `result` of the modification child at `site`, for the request of amount `0` by `a`, is a
+success whose output is the two words `delta` and `fees` (the fees owed, `delta` their repacking)
+and whose world is `final`: the world the callback is entered from with the position's fee
+checkpoints moved to the growth inside its range and the two currency deltas posted. The lets are
+those of `Lp.ZeroModifyContinuation`. -/
+def Lp.ZeroModifyReturns (W : World) (a : Address) (t : U256) (site : Frame.Running)
+    (access : Nat) (result : Except Fault Frame.Result) : Prop :=
+  let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+    (Lp.vals W a t 0) site.state.machine.gasLeft access
+  let C := child.message.context
+  let V := child.checkpoint.world
+  let base := poolSlot C
+  let lo := U256.signextend 2 (cw C 0xa4)
+  let hi := U256.signextend 2 (cw C 0xc4)
+  let slot := PoolManager.positionSlot base C.caller lo hi (cw C 0x104)
+  let liq := (sget V C slot).and PoolManager.mask128W
+  let growth0 := PoolManager.insideWord V C.recipient base lo hi 1
+  let growth1 := PoolManager.insideWord V C.recipient base lo hi 2
+  let fees := PoolManager.feesDeltaWord
+    (feeMulDivWord (growth0 - sget V C (slot + 1)) liq)
+    (feeMulDivWord (growth1 - sget V C (slot + 2)) liq)
+  let delta := PoolManager.feesDeltaWord (fees.arithmeticShiftRight 128) (U256.signextend 0xf fees)
+  let high := delta.arithmeticShiftRight 128
+  let low := U256.signextend 0xf delta
+  let events := modifyEventMemory (freshZeroPositionMemory C)
+  let postKey0 := PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xa0)
+  let postKey1 := PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xc0)
+  let checkpoints := positionCheckpointWorld V C.recipient slot growth0 growth1
+  let first := accountDeltaWorld checkpoints C postKey0 high
+  let final := accountDeltaWorld first C postKey1 low
+  ∃ gas meter sub trail,
+    result = .ok (.success (delta.toBytes ++ fees.toBytes) gas meter final sub trail)
+
+/-- **The zero-amount removal returns in the world its lets compute.** At the removal `CALL` of a
+zero-amount request's callback frame, with the premises `Lp.withdrawalUntil_zero_finishesCounted`
+has there and the accounting conditions `Lp.ZeroModifyContinuation`, any run of the entered
+modification child ends, once settled, as `Lp.ZeroModifyReturns` says. -/
+theorem Lp.zeroModify_returns {W : World} {a : Address} {t : U256} {recipient : Address}
+    {site : Frame.Running} {access G g g0 g1 d0 d1 : Nat}
+    (hmgr : W.state.getCode manager = managerCode)
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ g)
+    (siteStatic : site.context.isStatic = false)
+    (sitePacket : site.context.calldata =
+      Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
+    (request : PositionManager.GasCallback.Req site.context (Lp.vals W a t 0))
+    {cr : Frame.Running} {raw : Except Fault Frame.Exit} :
+    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+      (Lp.vals W a t 0) site.state.machine.gasLeft access
+    except64th (g - 23971) ≤ child.message.gas →
+    child.message.context.caller = Posm.addr →
+    child.message.context.recipient = manager →
+    child.message.context.calldata = Lp.modifyCalldata W t 0 →
+    child.checkpoint.world = Lp.callbackWorld W a →
+    Lp.ZeroModifyContinuation W a t site access g0 g1 d0 d1 →
+    enter child = .run cr → Frame.Run cr (.exit raw) →
+    Lp.ZeroModifyReturns W a t site access (raw >>= settle child) := by
+  intro child childFloor childCaller childRec childPacket childWorld inputs entered run
+  obtain ⟨_, _, modGrant⟩ := Lp.withdrawGasFloor_bounds hgas
+  have enough : 75573 ≤ child.message.gas := by
+    have hmod :=
+      (modGrant.trans (except64th_mono (Nat.sub_le_sub_right callbackFloor 23971))).trans childFloor
+    omega
+  unfold Lp.ZeroModifyContinuation at inputs
+  let C := child.message.context
+  let V := child.checkpoint.world
+  let base := poolSlot C
+  let lo := U256.signextend 2 (cw C 0xa4)
+  let hi := U256.signextend 2 (cw C 0xc4)
+  let slot := PoolManager.positionSlot base C.caller lo hi (cw C 0x104)
+  let liq := (sget V C slot).and PoolManager.mask128W
+  let growth0 := PoolManager.insideWord V C.recipient base lo hi 1
+  let growth1 := PoolManager.insideWord V C.recipient base lo hi 2
+  let fees := PoolManager.feesDeltaWord
+    (feeMulDivWord (growth0 - sget V C (slot + 1)) liq)
+    (feeMulDivWord (growth1 - sget V C (slot + 2)) liq)
+  let delta := PoolManager.feesDeltaWord (fees.arithmeticShiftRight 128) (U256.signextend 0xf fees)
+  let high := delta.arithmeticShiftRight 128
+  let low := U256.signextend 0xf delta
+  let m := freshZeroPositionMemory C
+  let events := modifyEventMemory m
+  let postKey0 := PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xa0)
+  let postKey1 := PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xc0)
+  let checkpoints := positionCheckpointWorld V C.recipient slot growth0 growth1
+  let first := accountDeltaWorld checkpoints C postKey0 high
+  let currency0 := cw site.context 0x224
+  let currency1 := cw site.context 0x244
+  let key0 := currencyDeltaKey site.context currency0
+  let key1 := currencyDeltaKey site.context currency1
+  obtain ⟨owed, live, fits0, fits1, keys, keyCount0, keyCount1, empty0, empty1, countEmpty,
+      _, _, _, _⟩ := inputs
+  have installed : ((Lp.callbackWorld W a).state.get managerWord.toAddress).code =
+      PoolManager.code := by
+    rw [Lp.callbackWorld_state, managerWord_toAddress, PoolManager.code_eq_managerCode]
+    exact hmgr
+  have childReq : PoolManager.GasModify.Req C :=
+    PositionManager.GasCallback.modifyChild_req (ctx := site.context) (W := Lp.callbackWorld W a)
+      (s := site.state) (v := Lp.vals W a t 0) (L := site.state.machine.gasLeft) (acc := access)
+      request installed siteStatic
+  have zeroDelta : U256.signextend 0xf (cw C 0xe4) = 0 := by
+    have arg : cw C 0xe4 = 0 - (Lp.vals W a t 0).x :=
+      PositionManager.GasCallback.modifyChild_deltaWord (ctx := site.context)
+        (W := Lp.callbackWorld W a) (s := site.state) (v := Lp.vals W a t 0)
+        (L := site.state.machine.gasLeft) (acc := access)
+    rw [arg, show (Lp.vals W a t 0).x = 0 from rfl, U256.sub_self]
+    decide
+  have notPrecompile : ¬ C.block.rules.isPrecompile managerWord.toAddress :=
+    childReq.fork.not_precompile (by decide +kernel)
+  have facts : PoolManager.GasModify.Facts V C := by
+    change V = Lp.callbackWorld W a at childWorld
+    rw [childWorld]
+    exact Lp.modify_facts W a t 0 childPacket childCaller childRec quiet owed
+  have hookWord : cw C 0x84 = (Lp.poolKey W t).hooks.toU256 :=
+    Lp.modify_cw W t 0 childPacket 0x84 4 _ (by decide +kernel) rfl
+  have disabled : ((cw C 0x84).and PoolManager.mask160W).and 0x100 = 0 := by
+    rw [hookWord, show PoolManager.mask160W = addrMask by decide +kernel, and_mask160_addr]
+    exact zeroCallback_afterHookDisabled _ quiet.2
+  have callbackWord0 : currency0 = (Lp.poolKey W t).currency0.toU256 := by
+    change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x224) 32 0) = _
+    rw [sitePacket]
+    exact Lp.callback_word t 0 _ _ recipient 0x224 17 _ (by decide +kernel) rfl
+  have callbackWord1 : currency1 = (Lp.poolKey W t).currency1.toU256 := by
+    change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x244) 32 0) = _
+    rw [sitePacket]
+    exact Lp.callback_word t 0 _ _ recipient 0x244 18 _ (by decide +kernel) rfl
+  have modWord0 : cw C 0x4 = currency0.and addrMask := by
+    rw [callbackWord0, and_mask160_addr]
+    exact Lp.modify_cw W t 0 childPacket 0x4 0 _ (by decide +kernel) rfl
+  have modWord1 : cw C 0x24 = currency1.and addrMask := by
+    rw [callbackWord1, and_mask160_addr]
+    exact Lp.modify_cw W t 0 childPacket 0x24 1 _ (by decide +kernel) rfl
+  have payer : C.caller = site.context.recipient := rfl
+  obtain ⟨_, _, _, _, _, currencyMem0, currencyMem1⟩ := positionFeeMemory_facts V C false
+  have event0 : events.wordAt 0xa0 = currency0.and addrMask :=
+    (modifyEventMemory_wordAt m 0xa0 (by decide)).trans (currencyMem0.trans modWord0)
+  have event1 : events.wordAt 0xc0 = currency1.and addrMask :=
+    (modifyEventMemory_wordAt m 0xc0 (by decide)).trans (currencyMem1.trans modWord1)
+  have mapped0 : postKey0 = key0 := by
+    change PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xa0) = _
+    rw [payer, event0]
+    exact PositionManager.GasCallback.takePair_debitSlot site.context currency0
+  have mapped1 : postKey1 = key1 := by
+    change PoolManager.deltaSlotU256 C.caller.toU256 (events.wordAt 0xc0) = _
+    rw [payer, event1]
+    exact PositionManager.GasCallback.takePair_debitSlot site.context currency1
+  have old0 : tget checkpoints C postKey0 = 0 := by
+    rw [mapped0]
+    exact empty0
+  have checkpoint1 : tget checkpoints C postKey1 = 0 := by
+    rw [mapped1]
+    exact empty1
+  have old1 : tget first C postKey1 = 0 := by
+    have unchanged := (equalFees_postedWords (key0 := postKey0) (key1 := postKey1)
+      (high := high) (low := 0) checkpoints C
+      (fun eq => keys (mapped0.symm.trans (eq.trans mapped1)))
+      (fun eq => keyCount0 (mapped0.symm.trans eq)) (fun eq => keyCount1 (mapped1.symm.trans eq))
+      old0 checkpoint1 countEmpty).2.1
+    change tget (accountDeltaWorld first C postKey1 0) C postKey1 = 0 at unchanged
+    have zeroPosting : accountDeltaWorld first C postKey1 0 = first := by
+      unfold accountDeltaWorld
+      exact ite_eq_left (show (0 : U256) = 0 from rfl)
+    exact Eq.mp (congrArg (fun w : World => tget w C postKey1 = 0) zeroPosting) unchanged
+  obtain ⟨_, running, out, G', meter, sub, trail, entered', ⟨modRun⟩, _, _, _, _, _, settled⟩ :=
+    PoolManager.GasModify.modifyZero_successfulCall (f := child) (a := managerWord.toAddress)
+      rfl rfl notPrecompile childReq facts zeroDelta disabled enough live fits0 fits1
+      (fun _ => zeroCallback_signedGuard old0 high) (fun _ => zeroCallback_signedGuard old1 low)
+  cases entered.symm.trans entered'
+  cases Frame.Run.exit_unique run modRun
+  exact ⟨_, meter, sub, trail, settled⟩
+
 /-! ### Negative-liquidity and notified withdrawals -/
 
 private theorem zero_sub_toU256 (x : Nat) : (0 : U256) - x.toU256 = intW (-(x : Int)) := by
