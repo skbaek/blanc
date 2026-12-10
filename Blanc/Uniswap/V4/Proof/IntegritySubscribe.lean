@@ -31,23 +31,18 @@ private theorem selectorWord (entry : SubscribeEntry) {F : Frame.Run.Node}
   have encoded : (abiSelector entry).toU256 = entry.selector := by cases entry <;> decide +kernel
   exact word.trans encoded
 
-/-- Every store of the frame is a `SubWrite` and every call a `SubCall`. -/
+/-- Every store of the frame is a `SubWrite` and every call a `SubCall`, whatever the frame's exit:
+the prefix lift (`lift_prefix_node`) and the walk over the prefix run. -/
 private theorem subscribeWalk (entry : SubscribeEntry) {F : Frame.Run.Node}
     (word : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>>
       (Bytes.toU256 [0xe0]).toNat = entry.selector)
-    (frame : PosmFrame F) (stops : FrameStops F) :
+    (frame : PosmFrame F) :
     ∀ x ∈ Frame.Run.spine F.run, (IsSStoreNode x → SubWrite F x) ∧ ∀ s, nodeSpawn x = some s → SubCall x s := by
-  obtain ⟨ex, exit, stopping⟩ := stops
-  rcases F with ⟨r, out, run⟩
-  change out = .ok ex at exit
-  subst out
-  obtain ⟨tree, found, spine⟩ := lift_sound_spine cert_check (ProgMessageLaw.of_all)
-    frame.code frame.entered.pc stopping run
+  obtain ⟨tree, found, spine⟩ := lift_prefix_node cert_check frame.code frame.entered.pc
   cases Option.some.inj (found.symm.trans (show cert.prog[0]? = some t_0000_c0 from rfl))
-  have memory : r.state.memory.ByteEq Memory.empty :=
+  have memory : F.start.state.memory.ByteEq Memory.empty :=
     frame.entered.memory ▸ Memory.ByteEq.refl _
-  exact dispatchWalk (F := ⟨r, .ok ex, run⟩) entry frame.noStateGas word spine rfl frame.entered.stack
-    memory rfl List.suffix_rfl
+  exact dispatchWalk entry frame.noStateGas word spine rfl frame.entered.stack memory rfl List.suffix_rfl
 
 /-- The first byte of a subscription entry's call data is not that of the pool manager's
 `modifyLiquidity` or `unlock`. -/
@@ -228,17 +223,17 @@ private theorem subscriptionStores {F : Frame.Run.Node} {ref : World} {t : U256}
     · exact ((by decide : (9 : U256) ≠ 10) same).elim
     · exact ((by decide : (7 : U256) ≠ 10) same).elim
 
-/-- **Row B2d**: all integrity clauses in I0 for `subscribe` and `unsubscribe`. -/
--- Stated in the old form until the prefix (halted-frame) lift exists: the walk reads `FrameStops`.
-theorem subscribe_entries_frame_rules : PosmFrameRulesStopsOn (· ∈ rowB2d) := by
-  intro F member frame stops _static _sized
+/-- **Row B2d**: all integrity clauses in I0 for `subscribe` and `unsubscribe`, for every frame of
+the position manager, whatever its exit (prefix form). -/
+theorem subscribe_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2d) := by
+  intro F member frame _static _sized
   obtain ⟨entry, eq⟩ : ∃ entry : SubscribeEntry, entrySelector F = abiSelector entry := by
     simp only [rowB2d, List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with h | h
     · exact ⟨.subscribe, h⟩
     · exact ⟨.unsubscribe, h⟩
   have word := selectorWord entry eq
-  have walk := subscribeWalk entry word frame stops
+  have walk := subscribeWalk entry word frame
   have selected : entrySelector F ∈ subscriptionSelectors := by
     rw [eq]
     cases entry

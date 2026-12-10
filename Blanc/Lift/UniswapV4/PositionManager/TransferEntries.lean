@@ -17,7 +17,7 @@ theorem transfer_frame (e : TransferEntry) {F : Frame.Run.Node} {mem : Memory}
     (rules : F.start.context.block.rules.stateGas = none)
     (selector : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>>
       (Bytes.toU256 [0xe0]).toNat = e.selector)
-    (hs : SFunc.RunSpine cert F t_0000_c0 none) (hst : F.start.state.stack = [])
+    (hs : SFunc.RunPrefix cert F t_0000_c0 none) (hst : F.start.state.stack = [])
     (hm : F.start.state.memory.ByteEq mem) :
     ∀ x ∈ Frame.Run.spine F.run,
       (IsSStoreNode x → TransferStore F x) ∧ ∀ s, nodeSpawn x = some s → TransferCall x s := by

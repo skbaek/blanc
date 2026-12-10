@@ -2,6 +2,7 @@ import Blanc.Lift.UniswapV4.PositionManager.ApproveStore
 import Blanc.Lift.CallBoundary
 import Blanc.Lift.SpineCall
 import Blanc.Lift.CallKeepSite
+import Blanc.Lift.UniswapV4.PositionManager.SubscribeKit
 
 /-!
 # Walking the deployed transfers: a goal at one node of the frame
@@ -17,8 +18,13 @@ and a call obligation `C` when `x` spawns a child.
   carries `nd ∈ spine g`, so a store can name the node where its check was read); before the
   check `g` is the frame itself.
 * The step lemmas: the `SpineStep` instance (quiet operations that are not stores), `SSTORE`,
-  `CALL`/`STATICCALL`, the halts, `GAS`, `RETURNDATASIZE`, `EXTCODESIZE`, `LOG`, an internal
-  call, an observed hash input, and a close over a quiet tree that only reverts.
+  `CALL`/`STATICCALL`, the halts, an internal call, an observed hash input, and a close over a
+  quiet tree that only reverts. `GAS`, `RETURNDATASIZE`, `EXTCODESIZE`, `CALLDATACOPY` and `LOG`
+  are `SubscribeKit`'s `cpsPre_` steps.
+
+The walk is over a prefix run (`SFunc.RunPrefix`, `Blanc/Lift/SpinePrefixRun.lean`), so it covers
+every frame, whatever its exit: where the frame stopped (`cut`), the goal is the node's own case
+(`AtNode.stop`, the `SpineCut` instance).
 
 Contract-neutral but for the masks, which are this certificate's.
 -/
@@ -87,6 +93,32 @@ instance {F g x : Frame.Run.Node} {S : Frame.Run.Node → Prop}
       cases Option.some.inj hm
       cases quiet
 
+/-- At the frame's last node, the goal is the target's case at that node. -/
+theorem AtNode.stop {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
+    {C : Frame.Run.Node → Spawn → Prop}
+    {endN : Option Frame.Run.Node} (last : nd.parentNext = none)
+    (here : nd ∈ Frame.Run.spine g.run → Frame.Run.spine nd.run <:+ Frame.Run.spine F.run →
+      (IsSStoreNode nd → S nd) ∧ ∀ s, nodeSpawn nd = some s → C nd s) :
+    AtNode F g x S C nd endN := by
+  intro inG loc later
+  rw [spine_of_parentNext_none last, List.mem_singleton] at later
+  subst later
+  exact here inG loc
+
+/-- A node whose operation neither stores nor sends a message owes nothing. -/
+theorem owesNothing {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
+    {nd : Frame.Run.Node} {op : Op} (hop : nd.start.context.code.getOp nd.start.pc = some op)
+    (notStore : op ≠ .next (.plain .sstore)) (notMessage : ∀ m, op ≠ .next (.message m)) :
+    (IsSStoreNode nd → S nd) ∧ ∀ s, nodeSpawn nd = some s → C nd s := by
+  refine ⟨fun stored => (notStore (Option.some.inj (hop.symm.trans stored.1))).elim, fun s spawn => ?_⟩
+  obtain ⟨m, hm⟩ := nodeSpawn_getOp spawn
+  exact (notMessage m (Option.some.inj (hop.symm.trans hm))).elim
+
+instance {F g x : Frame.Run.Node} {S : Frame.Run.Node → Prop}
+    {C : Frame.Run.Node → Spawn → Prop} : SpineCut (AtNode F g x S C) where
+  cut hop quiet noStore last := AtNode.stop last (fun _ _ => owesNothing hop noStore (fun _ h => by
+    subst h; cases quiet))
+
 /-- **Fix the check's node**: from here on the walk carries that it is past `nd`. -/
 theorem AtNode.from {F x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
     {C : Frame.Run.Node → Spawn → Prop}
@@ -106,13 +138,14 @@ theorem AtNode.observe {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
 /-- The input of a hash the walk reaches is among the frame's hashed inputs. -/
 theorem keccak_seen {c : Cert} {F nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     {i len : U256} {rest : List U256} {mem : Memory}
-    (run : SFunc.RunSpine c nd (.next (.plain .keccak256) f) endN)
+    (run : SFunc.RunPrefix c nd (.next (.plain .keccak256) f) endN)
     (stack : nd.start.state.stack = i :: len :: rest) (memory : nd.start.state.memory.ByteEq mem)
     (loc : Frame.Run.spine nd.run <:+ Frame.Run.spine F.run) :
     (mem.read i.toNat len.toNat).1 ∈ hashes F := by
   have observed : nd ∈ Frame.Run.spine F.run := loc.subset (spine_self_mem nd)
   have op : nd.start.context.code.getOp nd.start.pc = some (.next (.plain .keccak256)) := by
     cases run with
+    | cut hop _ => exact hop
     | next hop _ _ _ _ => exact hop
   have raw := nodeHash_keccak op stack
   have readEq : (nd.start.state.memory.read i.toNat len.toNat).1 = (mem.read i.toNat len.toNat).1 :=
@@ -131,11 +164,11 @@ theorem AtNode.mappingHash {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run
     {C : Frame.Run.Node → Spawn → Prop}
     {f : SFunc} {endN : Option Frame.Run.Node} {ctx : CallContext} {mem : Memory} {W : World}
     {key base : U256} {rest : List U256}
-    (run : SFunc.RunSpine c nd (.next (.plain .keccak256) f) endN)
+    (run : SFunc.RunPrefix c nd (.next (.plain .keccak256) f) endN)
     (hc : nd.start.context = ctx) (hst : nd.start.state.stack = 0 :: 64 :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (input : (mem.read 0 64).1 = key.toBytes ++ base.toBytes)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
+    (k : ∀ nx, SFunc.RunPrefix c nx f endN → nx.start.context = ctx →
       nx.start.state.stack = keccakTwoWords key base :: rest → nx.start.state.memory.ByteEq mem →
       nx.start.state.world = W → key.toBytes ++ base.toBytes ∈ hashes F →
       AtNode F g x S C nx endN) : AtNode F g x S C nd endN := by
@@ -143,7 +176,7 @@ theorem AtNode.mappingHash {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run
   intro observed
   change (mem.read 0 64).1 ∈ _ at observed
   rw [input] at observed
-  refine cpsStep_keccak256 (R := AtNode F g x S C) run hc hst hm hw ?_
+  refine cpsPre_keccak256 (R := AtNode F g x S C) run hc hst hm hw ?_
   intro nx next cx stack memory world
   change nx.start.state.stack = keccakBytes (mem.read 0 64).1 :: rest at stack
   rw [input] at stack
@@ -154,15 +187,21 @@ theorem AtNode.sstore {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.Node
     {C : Frame.Run.Node → Spawn → Prop}
     {f : SFunc} {endN : Option Frame.Run.Node} {ctx : CallContext} {mem : Memory}
     {key val : U256} {rest : List U256}
-    (run : SFunc.RunSpine c nd (.next (.plain .sstore) f) endN)
+    (run : SFunc.RunPrefix c nd (.next (.plain .sstore) f) endN)
     (hc : nd.start.context = ctx) (hst : nd.start.state.stack = key :: val :: rest)
     (hm : nd.start.state.memory.ByteEq mem)
     (ob : nd ∈ Frame.Run.spine g.run → Frame.Run.spine nd.run <:+ Frame.Run.spine F.run →
       IsSStoreNode nd → S nd)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
+    (k : ∀ nx, SFunc.RunPrefix c nx f endN → nx.start.context = ctx →
       nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
       AtNode F g x S C nx endN) : AtNode F g x S C nd endN := by
   cases run with
+  | cut hop hpn =>
+    refine AtNode.stop hpn (fun inG loc => ⟨ob inG loc, fun s spawn => ?_⟩)
+    obtain ⟨m, hm'⟩ := nodeSpawn_getOp spawn
+    have hop' : nd.start.context.code.getOp nd.start.pc = some _ := hop
+    rw [hop'] at hm'
+    cases Option.some.inj hm'
   | next hop hrun hpn _ tail =>
     obtain ⟨stack, memory⟩ := step_sstore hst hrun
     refine AtNode.cons hpn (fun inG loc => ⟨ob inG loc, fun s spawn => ?_⟩)
@@ -176,8 +215,9 @@ theorem AtNode.sstore {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.Node
 theorem AtNode.last {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
     {C : Frame.Run.Node → Spawn → Prop}
     {l : HaltOp} {endN : Option Frame.Run.Node}
-    (run : SFunc.RunSpine c nd (.last l) endN) : AtNode F g x S C nd endN := by
+    (run : SFunc.RunPrefix c nd (.last l) endN) : AtNode F g x S C nd endN := by
   cases run with
+  | cut hop hpn => exact AtNode.stop hpn (fun _ _ => owesNothing hop (by intro h; cases h) (by intro _ h; cases h))
   | last hop _ hpn _ =>
     intro _ _ later
     rw [spine_of_parentNext_none hpn, List.mem_singleton] at later
@@ -214,9 +254,9 @@ private theorem entry_haltsVia {fs : List SFunc} {mask : List Bool} {k : Nat} {g
   simpa only [hmk, Bool.not_true, Bool.false_or, hg, Option.elim_some] using pass
 
 /-- A run of a tree none of whose runs returns does not return. -/
-theorem _root_.Blanc.Lift.SFunc.RunSpine.false_of_haltsVia {c : Cert} {mask : List Bool}
+theorem _root_.Blanc.Lift.SFunc.RunPrefix.false_of_haltsVia {c : Cert} {mask : List Bool}
     (hent : entriesHaltVia c.prog mask = true) {nd mid : Frame.Run.Node} {f : SFunc}
-    (hs : SFunc.RunSpine c nd f (some mid)) (hh : f.haltsVia mask = true) : False := by
+    (hs : SFunc.RunPrefix c nd f (some mid)) (hh : f.haltsVia mask = true) : False := by
   generalize hend : (some mid : Option Frame.Run.Node) = endN at hs
   induction hs generalizing mid with
   | zero _ _ _ _ _ ih =>
@@ -239,6 +279,7 @@ theorem _root_.Blanc.Lift.SFunc.RunSpine.false_of_haltsVia {c : Cert} {mask : Li
   | callHalt => cases hend
   | callRet _ _ _ _ _ _ _ _ _ _ ih2 => exact ih2 hh hend
   | pcAt _ _ _ _ _ _ ih => exact ih hh hend
+  | cut => cases hend
 
 /-- An operation that neither stores nor sends a message. -/
 def calmOp : NextOp → Bool
@@ -271,19 +312,30 @@ private theorem entry_calm {fs : List SFunc} {mask : List Bool} {k : Nat} {g : S
   have pass := List.all_eq_true.mp hent k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hg).1)
   simpa only [hmk, Bool.not_true, Bool.false_or, hg, Option.elim_some] using pass
 
-/-- A node whose operation neither stores nor sends a message owes nothing. -/
-theorem owesNothing {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
-    {nd : Frame.Run.Node} {op : Op} (hop : nd.start.context.code.getOp nd.start.pc = some op)
-    (notStore : op ≠ .next (.plain .sstore)) (notMessage : ∀ m, op ≠ .next (.message m)) :
-    (IsSStoreNode nd → S nd) ∧ ∀ s, nodeSpawn nd = some s → C nd s := by
-  refine ⟨fun stored => (notStore (Option.some.inj (hop.symm.trans stored.1))).elim, fun s spawn => ?_⟩
-  obtain ⟨m, hm⟩ := nodeSpawn_getOp spawn
-  exact (notMessage m (Option.some.inj (hop.symm.trans hm))).elim
+/-- The head operation of a calm tree neither stores nor sends a message. -/
+private theorem headCalm {mask : List Bool} {f : SFunc} (hf : f.calm mask = true) :
+    ∀ op, f.headOp = some op → op ≠ .next (.plain .sstore) ∧ ∀ m, op ≠ .next (.message m) := by
+  intro op hop
+  cases f with
+  | next n f =>
+    simp only [SFunc.headOp, Option.some.injEq] at hop
+    subst hop
+    simp only [SFunc.calm, Bool.and_eq_true] at hf
+    refine ⟨fun h => ?_, fun m h => ?_⟩
+    · cases Op.next.inj h
+      cases hf.1
+    · cases Op.next.inj h
+      cases hf.1
+  | undefined => simp only [SFunc.headOp, reduceCtorEq] at hop
+  | _ =>
+    simp only [SFunc.headOp, Option.some.injEq] at hop
+    subst hop
+    exact ⟨(by intro h; cases h), fun _ h => by cases h⟩
 
 /-- **Close a calm run**: its steps owe nothing, and the goal after it returns is given. -/
 theorem AtNode.calm {c : Cert} {mask : List Bool} (hent : entriesCalm c.prog mask = true)
     {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
-    {f : SFunc} {endN : Option Frame.Run.Node} (run : SFunc.RunSpine c nd f endN)
+    {f : SFunc} {endN : Option Frame.Run.Node} (run : SFunc.RunPrefix c nd f endN)
     (calm : f.calm mask = true)
     (after : ∀ mid, endN = some mid → AtNode F g x S C mid none) : AtNode F g x S C nd endN := by
   induction run with
@@ -338,124 +390,22 @@ theorem AtNode.calm {c : Cert} {mask : List Bool} (hent : entriesCalm c.prog mas
   | pcAt hAt _ hpn _ _ _ ih =>
     exact AtNode.cons hpn (fun _ _ => owesNothing hAt (by intro h; cases h) (by intro _ h; cases h))
       (ih calm after)
+  | cut hop hpn =>
+    refine AtNode.stop hpn (fun _ _ => ⟨fun stored => ?_, fun s spawn => ?_⟩)
+    · exact ((headCalm calm _ (hop.symm.trans stored.1)).1 rfl).elim
+    · obtain ⟨m, hm⟩ := nodeSpawn_getOp spawn
+      exact ((headCalm calm _ (hop.symm.trans hm)).2 m rfl).elim
 
 /-- **Close a calm run that does not return.** -/
 theorem AtNode.halts {c : Cert} {calmMask haltMask : List Bool}
     (calmOk : entriesCalm c.prog calmMask = true) (haltOk : entriesHaltVia c.prog haltMask = true)
     {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
-    {f : SFunc} {endN : Option Frame.Run.Node} (run : SFunc.RunSpine c nd f endN)
+    {f : SFunc} {endN : Option Frame.Run.Node} (run : SFunc.RunPrefix c nd f endN)
     (calm : f.calm calmMask = true) (halts : f.haltsVia haltMask = true) :
     AtNode F g x S C nd endN :=
   AtNode.calm calmOk run calm (fun mid he => by
     subst he
     exact (run.false_of_haltsVia haltOk halts).elim)
-
-/-! ### Steps for any walk -/
-
-section Generic
-
-variable {c : Cert} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
-  {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [walk : SpineStep R] {ctx : CallContext}
-  {mem : Memory} {W : World}
-
-/-- `EXTCODESIZE` pushes a word and keeps memory and world. -/
-theorem step_extcodesize {cx : CallContext} {s s' : Frame.State} {a : U256} {rest : List U256}
-    (hs : s.stack = a :: rest) (run : NextOp.Run cx s (.plain .extcodesize) s') :
-    (∃ v, s'.stack = v :: rest) ∧ s'.memory = s.memory ∧ s'.world = s.world := by
-  obtain ⟨pc, h⟩ := nodeRun_plain (NodeRun.of_nextOpRun run)
-  simp only [PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, Frame.State.liftRead] at h
-  split at h
-  · cases h
-  · rename_i m t hm
-    cases h
-    obtain ⟨-, key, m1, hpop, -, -, -, hdone⟩ := ReadRow.step_ok hm
-    simp only [ReadTarget.pop, Machine.popToAddress] at hpop
-    split at hpop
-    · cases hpop
-    · rename_i y m' hp
-      cases hpop
-      obtain ⟨rest', hs', rfl⟩ := MemoryReadFacts.pop_ok_inversion hp
-      change s.stack = _ :: rest' at hs'
-      rw [hs] at hs'
-      obtain ⟨-, rfl⟩ := List.cons.inj hs'
-      obtain ⟨_, _, hm1⟩ := hdone
-      have hkeeps := Frame.State.applyReadTouch_keeps cx.block.rules t (s.withMachine m)
-      refine ⟨⟨(Jaune.State.get s.world.state y.toAddress).code.size.toU256, ?_⟩, ?_, hkeeps.2.1⟩
-      · rw [Frame.State.stack, hkeeps.1, Frame.State.withMachine_machine, hm1]
-        rfl
-      · rw [Frame.State.memory, hkeeps.1, Frame.State.withMachine_machine, hm1]
-
-theorem cpsStep_extcodesize {a : U256} {rest : List U256}
-    (hs : SFunc.RunSpine c nd (.next (.plain .extcodesize) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = a :: rest) (hmem : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = W)
-    (k : ∀ nx v, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = v :: rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → R nx endN) : R nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨⟨v, hst'⟩, hmem', hw'⟩ := step_extcodesize hst hrun
-    exact walk.step hop rfl (by intro h; cases h) hpn
-      (k _ v hs' ((parentNext_context hpn).1.trans hctx) hst' (byteEq_of_eq hmem' hmem) (hw'.trans hw))
-
-theorem cpsStep_calldatacopy {d o sz : U256} {rest : List U256}
-    (hs : SFunc.RunSpine c nd (.next (.plain .calldatacopy) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = d :: o :: sz :: rest) (hmem : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = W)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = rest →
-      nx.start.state.memory.ByteEq (mem.write d.toNat (ctx.calldata.sliceD o.toNat sz.toNat 0)) →
-      nx.start.state.world = W → R nx endN) : R nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', hw'⟩ := step_calldatacopy hst hrun
-    rw [hctx] at hmem'
-    exact walk.step hop rfl (by intro h; cases h) hpn
-      (k _ hs' ((parentNext_context hpn).1.trans hctx) hst' (byteEq_of_eq hmem' (byteEq_write hmem _ _))
-        (hw'.trans hw))
-
-theorem cpsStep_gas {st : List U256}
-    (hs : SFunc.RunSpine c nd (.next (.plain .gas) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = st) (hmem : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = W)
-    (k : ∀ nx v, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = v :: st → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → R nx endN) : R nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', hw'⟩ := step_gas hrun
-    exact walk.step hop rfl (by intro h; cases h) hpn
-      (k _ _ hs' ((parentNext_context hpn).1.trans hctx) (hst ▸ hst') (byteEq_of_eq hmem' hmem)
-        (hw'.trans hw))
-
-theorem cpsStep_returndatasize {st : List U256}
-    (hs : SFunc.RunSpine c nd (.next (.plain .returndatasize) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = st) (hmem : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = W)
-    (k : ∀ nx v, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = v :: st → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → R nx endN) : R nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', hw'⟩ := step_returndatasize hrun
-    exact walk.step hop rfl (by intro h; cases h) hpn
-      (k _ _ hs' ((parentNext_context hpn).1.trans hctx) (hst ▸ hst') (byteEq_of_eq hmem' hmem)
-        (hw'.trans hw))
-
-theorem cpsStep_log {n : Fin 5} {off sz : U256} {topics rest : List U256}
-    (hs : SFunc.RunSpine c nd (.next (.plain (.log n)) f) endN) (hctx : nd.start.context = ctx)
-    (hst : nd.start.state.stack = off :: sz :: topics ++ rest) (hlen : topics.length = n.val)
-    (hmem : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (k : ∀ nx, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
-      nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → R nx endN) : R nd endN := by
-  cases hs with
-  | next hop hrun hpn _ hs' =>
-    obtain ⟨hst', hmem', hw'⟩ := step_log hst hlen hrun
-    exact walk.step hop rfl (by intro h; cases h) hpn
-      (k _ hs' ((parentNext_context hpn).1.trans hctx) hst' (hmem'.trans hmem) (hw'.trans hw))
-
-end Generic
 
 /-- Enter an internal helper, keeping its continuation for when it returns. -/
 theorem AtNode.enterCall {c : Cert} {F g' x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
@@ -463,13 +413,14 @@ theorem AtNode.enterCall {c : Cert} {F g' x nd : Frame.Run.Node} {S : Frame.Run.
     {f : SFunc} {endN : Option Frame.Run.Node} {ctx : CallContext} {mem : Memory} {W : World}
     {idx : Nat} {g : SFunc} {d : U256} {rest : List U256}
     (found : c.prog[idx]? = some g)
-    (run : SFunc.RunSpine c nd (.callNext idx f) endN) (hc : nd.start.context = ctx)
+    (run : SFunc.RunPrefix c nd (.callNext idx f) endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = d :: rest) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W)
-    (k : ∀ nx ek, SFunc.RunSpine c nx g ek → nx.start.context = ctx →
+    (k : ∀ nx ek, SFunc.RunPrefix c nx g ek → nx.start.context = ctx →
       nx.start.state.stack = rest → nx.start.state.memory.ByteEq mem → nx.start.state.world = W →
-      (∀ mid, ek = some mid → SFunc.RunSpine c mid f endN) → AtNode F g' x S C nx ek) : AtNode F g' x S C nd endN := by
+      (∀ mid, ek = some mid → SFunc.RunPrefix c mid f endN) → AtNode F g' x S C nx ek) : AtNode F g' x S C nd endN := by
   cases run with
+  | cut hop hpn => exact SpineCut.cut (R := AtNode F g' x S C) hop rfl (by intro h; cases h) hpn
   | callHalt d hg hop next burn subrun =>
     cases Option.some.inj (hg.symm.trans found)
     have st := burn.stack_eq
@@ -494,28 +445,33 @@ theorem AtNode.staticcall {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.
     {C : Frame.Run.Node → Spawn → Prop}
     {f : SFunc} {endN : Option Frame.Run.Node} {ctx : CallContext} {mem : Memory}
     {gas target ii size oi os : U256} {rest : List U256}
-    (run : SFunc.RunSpine c nd (.next (.message .staticcall) f) endN)
+    (run : SFunc.RunPrefix c nd (.next (.message .staticcall) f) endN)
     (hc : nd.start.context = ctx) (rules : ctx.block.rules.stateGas = none)
     (hst : nd.start.state.stack = gas :: target :: ii :: size :: oi :: os :: rest)
     (hm : nd.start.state.memory.ByteEq mem)
     (ob : ∀ s, nodeSpawn nd = some s → s.child.message.context.isStatic = true →
       s.child.message.context.recipient = target.toAddress →
       s.child.message.context.calldata = (mem.read ii.toNat size.toNat).1 → C nd s)
-    (k : ∀ nx flag, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
+    (k : ∀ nx flag, SFunc.RunPrefix c nx f endN → nx.start.context = ctx →
       nx.start.state.stack = flag :: rest → AtNode F g x S C nx endN) :
     AtNode F g x S C nd endN := by
-  cases run with
-  | next hop hrun hpn _ tail =>
-    have ctxRules : nd.start.context.block.rules.stateGas = none := hc ▸ rules
-    have next := (parentNext_context hpn).1.trans hc
-    refine AtNode.cons hpn (fun _ _ => ⟨fun stored => ?_, fun s spawn => ?_⟩) ?_
-    · have hop' : nd.start.context.code.getOp nd.start.pc = some _ := hop
-      rw [stored.1] at hop'; cases hop'
-    · have hop' : nd.start.context.code.getOp nd.start.pc = some _ := hop
-      obtain ⟨pending, actual⟩ := message_spawn_of_nodeSpawn hop' spawn
+  have ctxRules : nd.start.context.block.rules.stateGas = none := hc ▸ rules
+  have hop' : nd.start.context.code.getOp nd.start.pc = some (.next (.message .staticcall)) := by
+    cases run with
+    | cut hop _ => exact hop
+    | next hop _ _ _ _ => exact hop
+  have here : (IsSStoreNode nd → S nd) ∧ ∀ s, nodeSpawn nd = some s → C nd s := by
+    refine ⟨fun stored => ?_, fun s spawn => ?_⟩
+    · rw [stored.1] at hop'; cases hop'
+    · obtain ⟨pending, actual⟩ := message_spawn_of_nodeSpawn hop' spawn
       obtain ⟨_, static, _, recipient, data, _⟩ :=
         message_step_spawn_eq_of_staticcall hst ctxRules actual
       exact ob s spawn static recipient (by rw [data]; exact Memory.read_eq_of_agreeOn (hm.agreeOn _ _))
+  cases run with
+  | cut _ hpn => exact AtNode.stop hpn (fun _ _ => here)
+  | next hop hrun hpn _ tail =>
+    have next := (parentNext_context hpn).1.trans hc
+    refine AtNode.cons hpn (fun _ _ => here) ?_
     · rcases staticCallNode_effects hop hpn ctxRules hst with ⟨stack, _⟩ | ⟨_, _, _, _, _, _, _, _, stack, _⟩
       · exact k _ _ tail next stack
       · exact k _ _ tail next stack
@@ -525,27 +481,34 @@ theorem AtNode.call {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.Node �
     {C : Frame.Run.Node → Spawn → Prop}
     {f : SFunc} {endN : Option Frame.Run.Node} {ctx : CallContext} {mem : Memory}
     {gas target value ii size oi os : U256} {rest : List U256}
-    (run : SFunc.RunSpine c nd (.next (.message .call) f) endN)
+    (run : SFunc.RunPrefix c nd (.next (.message .call) f) endN)
     (hc : nd.start.context = ctx) (rules : ctx.block.rules.stateGas = none)
     (hst : nd.start.state.stack = gas :: target :: value :: ii :: size :: oi :: os :: rest)
     (hm : nd.start.state.memory.ByteEq mem)
     (ob : nd ∈ Frame.Run.spine g.run → Frame.Run.spine nd.run <:+ Frame.Run.spine F.run →
       ∀ s, nodeSpawn nd = some s → s.child.message.context.recipient = target.toAddress →
       s.child.message.context.calldata = (mem.read ii.toNat size.toNat).1 → C nd s)
-    (k : ∀ nx flag, SFunc.RunSpine c nx f endN → nx.start.context = ctx →
+    (k : ∀ nx flag, SFunc.RunPrefix c nx f endN → nx.start.context = ctx →
       nx.start.state.stack = flag :: rest → AtNode F g x S C nx endN) :
     AtNode F g x S C nd endN := by
-  cases run with
-  | next hop hrun hpn _ tail =>
-    have ctxRules : nd.start.context.block.rules.stateGas = none := hc ▸ rules
-    have next := (parentNext_context hpn).1.trans hc
-    refine AtNode.cons hpn (fun inG loc => ⟨fun stored => ?_, fun s spawn => ?_⟩) ?_
-    · have hop' : nd.start.context.code.getOp nd.start.pc = some _ := hop
-      rw [stored.1] at hop'; cases hop'
-    · have hop' : nd.start.context.code.getOp nd.start.pc = some _ := hop
-      obtain ⟨pending, actual⟩ := message_spawn_of_nodeSpawn hop' spawn
+  have ctxRules : nd.start.context.block.rules.stateGas = none := hc ▸ rules
+  have hop' : nd.start.context.code.getOp nd.start.pc = some (.next (.message .call)) := by
+    cases run with
+    | cut hop _ => exact hop
+    | next hop _ _ _ _ => exact hop
+  have here : nd ∈ Frame.Run.spine g.run → Frame.Run.spine nd.run <:+ Frame.Run.spine F.run →
+      (IsSStoreNode nd → S nd) ∧ ∀ s, nodeSpawn nd = some s → C nd s := by
+    intro inG loc
+    refine ⟨fun stored => ?_, fun s spawn => ?_⟩
+    · rw [stored.1] at hop'; cases hop'
+    · obtain ⟨pending, actual⟩ := message_spawn_of_nodeSpawn hop' spawn
       obtain ⟨_, _, _, recipient, _, data, _⟩ := message_step_spawn_eq_of_call hst ctxRules actual
       exact ob inG loc s spawn recipient (by rw [data]; exact Memory.read_eq_of_agreeOn (hm.agreeOn _ _))
+  cases run with
+  | cut _ hpn => exact AtNode.stop hpn here
+  | next hop hrun hpn _ tail =>
+    have next := (parentNext_context hpn).1.trans hc
+    refine AtNode.cons hpn here ?_
     · obtain ⟨⟨flag, stack⟩, _⟩ := step_call hst hrun
       exact k _ _ tail next stack
 
@@ -610,18 +573,18 @@ macro_rules
     let nx := mkIdent `nx
     `(tactic|
       first
-      | (apply cpsStep_push $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsStep_dup $hs $hc $hst rfl $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsStep_swap $hs $hc $hst rfl $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsStep_binary (by decide) rfl $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsStep_mstore $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsStep_mload $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsStep_unary (by decide) rfl $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsStep_pop $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsStep_dest $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsStep_binary_shift (by decide) rfl $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsStep_sload $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
-      | (apply cpsStep_caller $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw))
+      | (apply cpsPre_push $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsPre_dup $hs $hc $hst rfl $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsPre_swap $hs $hc $hst rfl $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsPre_binary (by decide) rfl $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsPre_mstore $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsPre_mload $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsPre_unary (by decide) rfl $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsPre_pop $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsPre_dest $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsPre_binary_shift (by decide) rfl $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsPre_sload $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw)
+      | (apply cpsPre_caller $hs $hc $hst $hm $hw; intro $nx $hs $hc $hst $hm $hw))
 
 /-- Record a mapping hash of the scratch words, naming its input's membership, and step past it. -/
 syntax "xfer_hash" ident : tactic
@@ -727,7 +690,7 @@ private def storeFreeMask : List Bool :=
 theorem storeFree_checked : entriesNoSStore cert.prog storeFreeMask = true := by decide +kernel
 
 /-- A run of a store-free tree to the frame's end stores nothing. -/
-theorem storeFree {nd : Frame.Run.Node} {f : SFunc} (run : SFunc.RunSpine cert nd f none)
+theorem storeFree {nd : Frame.Run.Node} {f : SFunc} (run : SFunc.RunPrefix cert nd f none)
     (free : f.noSStore storeFreeMask = true) : SpineSStoreP nd (fun _ => False) :=
   run.noSStore_of_tree storeFree_checked free (fun _ h => by cases h)
 
@@ -737,13 +700,13 @@ theorem halt_checked : entriesHaltVia cert.prog haltMask = true := by decide +ke
 
 /-- Close a calm subtree that does not return. -/
 theorem halts {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
-    (run : SFunc.RunSpine cert nd f endN) (calm : f.calm calmMask = true)
+    (run : SFunc.RunPrefix cert nd f endN) (calm : f.calm calmMask = true)
     (halt : f.haltsVia haltMask = true) : Goal F g x nd endN :=
   AtNode.halts calm_checked halt_checked run calm halt
 
 /-- Close a calm subtree whose return owes nothing more. -/
 theorem calmly {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
-    (run : SFunc.RunSpine cert nd f endN) (calm : f.calm calmMask = true)
+    (run : SFunc.RunPrefix cert nd f endN) (calm : f.calm calmMask = true)
     (after : ∀ mid, endN = some mid → Goal F g x mid none) : Goal F g x nd endN :=
   AtNode.calm calm_checked run calm after
 
@@ -789,25 +752,25 @@ private theorem ne_first (e : TransferEntry) : e.selector ≠ Bytes.toU256 [0x2a
 theorem dispatch (e : TransferEntry) {F g x nd : Frame.Run.Node} {ctx : CallContext} {mem : Memory}
     {W : World} (selector : Bytes.toU256 (ctx.calldata.sliceD 0 32 0) >>>
       (Bytes.toU256 [0xe0]).toNat = e.selector)
-    (hs : SFunc.RunSpine cert nd t_0000_c0 none) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (body : ∀ nx, SFunc.RunSpine cert nx (wrapperTree e) none → nx.start.context = ctx →
+    (body : ∀ nx, SFunc.RunPrefix cert nx (wrapperTree e) none → nx.start.context = ctx →
       nx.start.state.stack = [e.selector] →
       nx.start.state.memory.ByteEq (mem.write 64 (Bytes.toU256 [0x80]).toBytes) →
       nx.start.state.world = W → Goal F g x nx none) : Goal F g x nd none := by
   obtain ⟨route⟩ := routeExists e
   dsimp only [t_0000_c0] at hs
   repeat step_spine_input
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ short _ _ _ _
     exact calmly short (by decide +kernel) (fun _ h => by cases h)
   · intro nx _ hs hc hst hm hw
     dsimp only [t_0022_c0] at hs
     repeat step_spine_input
     rw [show (Bytes.toU256 []).toNat = 0 from rfl, selector] at hst
-    apply cpsStep_branch hs hc hst hm hw
+    apply cpsPre_branch hs hc hst hm hw
     · intro nx _ hs hc stack hm hw
-      exact route.enterSpine (wrapperChecked e) hs hc stack hm hw body
+      exact route.enterPrefix (wrapperChecked e) hs hc stack hm hw body
     · intro _ nonzero _ _ _ _ _
       exact (ne_first e (U256.eqCheck_ne_zero_iff.mp nonzero).symm).elim
 
@@ -819,20 +782,20 @@ theorem dispatch (e : TransferEntry) {F g x nd : Frame.Run.Node} {ctx : CallCont
 reverts. -/
 theorem addressCheck {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     {ctx : CallContext} {mem : Memory} {W : World} {arg ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd (.callNext 155 f) endN) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd (.callNext 155 f) endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = Bytes.toU256 [0x02, 0x95] :: arg :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (k : ∀ mid, SFunc.RunSpine cert mid f endN → mid.start.context = ctx →
+    (k : ∀ mid, SFunc.RunPrefix cert mid f endN → mid.start.context = ctx →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq mem → mid.start.state.world = W →
       Goal F g x mid endN) : Goal F g x nd endN := by
   apply AtNode.enterCall (show cert.prog[155]? = some t_0295_c155 from rfl) hs hc hst hm hw
   intro nx ek hs hc hst hm hw tail
   dsimp only [t_0295_c155] at hs
   repeat step_spine_input
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     dsimp only [t_02a5_c155] at hs
-    apply cpsStep_ret hs hc hst hm hw
+    apply cpsPre_ret hs hc hst hm hw
     intro mid he hc hst hm hw
     exact k mid (tail mid he) hc hst hm hw
   · intro nx _ hs _ _ _ _
@@ -844,10 +807,10 @@ def argWord (ctx : CallContext) (o : Nat) : U256 := Bytes.toU256 (ctx.calldata.s
 /-- The decoder of `(address, address, uint256)` (`0x0ab6`). -/
 theorem decode3 {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     {ctx : CallContext} {mem : Memory} {W : World} {size ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd (.callNext 162 f) endN) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd (.callNext 162 f) endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = Bytes.toU256 [0x0a, 0xb6] :: size :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (k : ∀ mid, SFunc.RunSpine cert mid f endN → mid.start.context = ctx →
+    (k : ∀ mid, SFunc.RunPrefix cert mid f endN → mid.start.context = ctx →
       mid.start.state.stack = argWord ctx 68 :: argWord ctx 36 :: argWord ctx 4 :: rest →
       mid.start.state.memory.ByteEq mem → mid.start.state.world = W →
       Goal F g x mid endN) : Goal F g x nd endN := by
@@ -855,7 +818,7 @@ theorem decode3 {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run
   intro nx ek hs hc hst hm hw tail
   dsimp only [t_0ab6_c162] at hs
   repeat step_spine_input
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     dsimp only [t_0ac3_c162] at hs
     repeat step_spine_input
@@ -867,7 +830,7 @@ theorem decode3 {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run
     intro nx hs hc hst hm hw
     dsimp only [t_0adb_c162] at hs
     repeat step_spine_input
-    apply cpsStep_ret hs hc hst hm hw
+    apply cpsPre_ret hs hc hst hm hw
     intro mid he hc hst hm hw
     exact k mid (tail mid he) hc hst hm hw
   · intro nx _ hs _ _ _ _
@@ -877,21 +840,21 @@ theorem decode3 {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run
 /-- The free-pointer bump (`0x06ae`): it returns with the stack below its operands, or panics. -/
 theorem bumpPointer {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     {ctx : CallContext} {mem : Memory} {W : World} {a b ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd (.callNext 118 f) endN) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd (.callNext 118 f) endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = Bytes.toU256 [0x06, 0xae] :: a :: b :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (k : ∀ mid m', SFunc.RunSpine cert mid f endN → mid.start.context = ctx →
+    (k : ∀ mid m', SFunc.RunPrefix cert mid f endN → mid.start.context = ctx →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq m' → mid.start.state.world = W →
       Goal F g x mid endN) : Goal F g x nd endN := by
   apply AtNode.enterCall (show cert.prog[118]? = some t_06ae_c118 from rfl) hs hc hst hm hw
   intro nx ek hs hc hst hm hw tail
   dsimp only [t_06ae_c118] at hs
   repeat step_spine_input
-  apply cpsStep_branchTo hs hc hst hm hw
+  apply cpsPre_branchTo hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     dsimp only [t_06eb_c118] at hs
     repeat step_spine_input
-    apply cpsStep_ret hs hc hst hm hw
+    apply cpsPre_ret hs hc hst hm hw
     intro mid he hc hst hm hw
     exact k mid _ (tail mid he) hc hst hm hw
   · intro nx g' _ found hs _ _ _ _
@@ -902,21 +865,21 @@ theorem bumpPointer {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame
 /-- The one-word reply decoder (`0x2f8d`): it returns the word read, or reverts. -/
 theorem replyWord {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     {ctx : CallContext} {mem : Memory} {W : World} {a b ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd (.callNext 142 f) endN) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd (.callNext 142 f) endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = Bytes.toU256 [0x2f, 0x8d] :: a :: b :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (k : ∀ mid v, SFunc.RunSpine cert mid f endN → mid.start.context = ctx →
+    (k : ∀ mid v, SFunc.RunPrefix cert mid f endN → mid.start.context = ctx →
       mid.start.state.stack = v :: rest → mid.start.state.memory.ByteEq mem →
       mid.start.state.world = W → Goal F g x mid endN) : Goal F g x nd endN := by
   apply AtNode.enterCall (show cert.prog[142]? = some t_2f8d_c142 from rfl) hs hc hst hm hw
   intro nx ek hs hc hst hm hw tail
   dsimp only [t_2f8d_c142] at hs
   repeat step_spine_input
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     dsimp only [t_2f99_c142] at hs
     repeat step_spine_input
-    apply cpsStep_ret hs hc hst hm hw
+    apply cpsPre_ret hs hc hst hm hw
     intro mid he hc hst hm hw
     exact k mid _ (tail mid he) hc hst hm hw
   · intro nx _ hs _ _ _ _
@@ -925,10 +888,10 @@ theorem replyWord {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.R
 /-- The sized reply decoder (`0x2f70`): it returns the word read, or reverts. -/
 theorem replySized {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     {ctx : CallContext} {mem : Memory} {W : World} {a b ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd (.callNext 143 f) endN) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd (.callNext 143 f) endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = Bytes.toU256 [0x2f, 0x70] :: a :: b :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (k : ∀ mid m' v, SFunc.RunSpine cert mid f endN → mid.start.context = ctx →
+    (k : ∀ mid m' v, SFunc.RunPrefix cert mid f endN → mid.start.context = ctx →
       mid.start.state.stack = v :: rest → mid.start.state.memory.ByteEq m' →
       mid.start.state.world = W → Goal F g x mid endN) : Goal F g x nd endN := by
   apply AtNode.enterCall (show cert.prog[143]? = some t_2f70_c143 from rfl) hs hc hst hm hw
@@ -939,15 +902,15 @@ theorem replySized {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.
   intro nx m' hs hc hst hm hw
   dsimp only [t_2f7a_c143] at hs
   repeat step_spine_input
-  refine cpsStep_jump (show cert.prog[142]? = some t_2f8d_c142 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[142]? = some t_2f8d_c142 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_2f8d_c142] at hs
   repeat step_spine_input
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     dsimp only [t_2f99_c142] at hs
     repeat step_spine_input
-    apply cpsStep_ret hs hc hst hm hw
+    apply cpsPre_ret hs hc hst hm hw
     intro mid he hc hst hm hw
     exact k mid _ _ (tail mid he) hc hst hm hw
   · intro nx _ hs _ _ _ _
@@ -957,16 +920,16 @@ theorem replySized {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.
 /-- The lock check's return (`0x300a`). -/
 theorem lockReturn {F g x nd : Frame.Run.Node} {f : SFunc} {ek endN : Option Frame.Run.Node}
     {ctx : CallContext} {v w ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd t_300a_c30 ek) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd t_300a_c30 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = v :: w :: ret :: rest)
-    (k : ∀ mid v, SFunc.RunSpine cert mid f endN → mid.start.context = ctx →
+    (k : ∀ mid v, SFunc.RunPrefix cert mid f endN → mid.start.context = ctx →
       mid.start.state.stack = v :: rest → Goal F g x mid endN)
-    (tail : ∀ mid, ek = some mid → SFunc.RunSpine cert mid f endN) : Goal F g x nd ek := by
+    (tail : ∀ mid, ek = some mid → SFunc.RunPrefix cert mid f endN) : Goal F g x nd ek := by
   obtain ⟨_, hm⟩ : ∃ m, nd.start.state.memory.ByteEq m := ⟨_, Memory.ByteEq.refl _⟩
   obtain ⟨_, hw⟩ : ∃ w, nd.start.state.world = w := ⟨_, rfl⟩
   dsimp only [t_300a_c30] at hs
   repeat step_spine_input
-  apply cpsStep_ret hs hc hst hm hw
+  apply cpsPre_ret hs hc hst hm hw
   intro mid he hc hst _ _
   exact k mid _ (tail mid he) hc hst
 
@@ -974,10 +937,10 @@ theorem lockReturn {F g x nd : Frame.Run.Node} {f : SFunc} {ek endN : Option Fra
 /-- The address read (`0x0b3b`): the low 160 bits of the word at the key. -/
 theorem readAddress {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     {ctx : CallContext} {mem : Memory} {W : World} {key ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd (.callNext 122 f) endN) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd (.callNext 122 f) endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = Bytes.toU256 [0x0b, 0x3b] :: key :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (k : ∀ mid, SFunc.RunSpine cert mid f endN → mid.start.context = ctx →
+    (k : ∀ mid, SFunc.RunPrefix cert mid f endN → mid.start.context = ctx →
       mid.start.state.stack =
         ((W.state.get ctx.recipient).storage.get key).toAddress.toU256 :: rest →
       mid.start.state.memory.ByteEq mem → mid.start.state.world = W → Goal F g x mid endN) :
@@ -987,7 +950,7 @@ theorem readAddress {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame
   dsimp only [t_0b3b_c122] at hs
   repeat step_spine_input
   rw [ApprovalWalk.stackAddressMask] at hst
-  apply cpsStep_ret hs hc hst hm hw
+  apply cpsPre_ret hs hc hst hm hw
   intro mid he hc hst hm hw
   exact k mid (tail mid he) hc hst hm hw
 
@@ -996,16 +959,16 @@ flag, or reverts. -/
 theorem lockCheck {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     {ctx : CallContext} {mem : Memory} {W : World} {target ret : U256} {rest : List U256}
     (rules : ctx.block.rules.stateGas = none)
-    (hs : SFunc.RunSpine cert nd (.callNext 163 f) endN) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd (.callNext 163 f) endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = Bytes.toU256 [0x2f, 0x9c] :: target :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (k : ∀ mid v, SFunc.RunSpine cert mid f endN → mid.start.context = ctx →
+    (k : ∀ mid v, SFunc.RunPrefix cert mid f endN → mid.start.context = ctx →
       mid.start.state.stack = v :: rest → Goal F g x mid endN) : Goal F g x nd endN := by
   apply AtNode.enterCall (show cert.prog[163]? = some t_2f9c_c163 from rfl) hs hc hst hm hw
   intro nx ek hs hc hst hm hw tail
   dsimp only [t_2f9c_c163] at hs
   repeat step_spine_input
-  apply cpsStep_gas hs hc hst hm hw
+  apply cpsPre_gas hs hc hst hm hw
   intro nx v hs hc hst hm hw
   apply AtNode.staticcall hs hc rules hst hm
   · intro s _ static _ data
@@ -1017,20 +980,20 @@ theorem lockCheck {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.R
     obtain ⟨_, hm⟩ : ∃ m, nx.start.state.memory.ByteEq m := ⟨_, Memory.ByteEq.refl _⟩
     obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
     repeat step_spine_input
-    apply cpsStep_branch hs hc hst hm hw
+    apply cpsPre_branch hs hc hst hm hw
     · intro nx _ hs hc hst hm hw
       dsimp only [t_3004_c163] at hs
       repeat step_spine_input
-      apply cpsStep_branch hs hc hst hm hw
+      apply cpsPre_branch hs hc hst hm hw
       · intro nx _ hs hc hst _ _
         exact lockReturn hs hc hst k tail
       · intro nx _ hs hc hst hm hw
         dsimp only [t_3010_c163] at hs
         repeat step_spine_input
-        apply cpsStep_returndatasize hs hc hst hm hw
+        apply cpsPre_returndatasize hs hc hst hm hw
         intro nx v hs hc hst hm hw
         repeat step_spine_input
-        apply cpsStep_branch hs hc hst hm hw
+        apply cpsPre_branch hs hc hst hm hw
         · intro nx _ hs hc hst hm hw
           dsimp only [t_3020_c163] at hs
           repeat step_spine_input
@@ -1042,20 +1005,20 @@ theorem lockCheck {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.R
           intro nx _ hs hc hst hm hw
           dsimp only [t_3029_c163] at hs
           repeat step_spine_input
-          refine cpsStep_jump (show cert.prog[30]? = some t_300a_c30 from rfl) hs hc hst hm hw ?_
+          refine cpsPre_jump (show cert.prog[30]? = some t_300a_c30 from rfl) hs hc hst hm hw ?_
           intro nx hs hc hst _ _
           exact lockReturn hs hc hst k tail
         · intro nx _ hs hc hst hm hw
           dsimp only [t_2f86_c163] at hs
           repeat step_spine_input
-          apply cpsStep_returndatasize hs hc hst hm hw
+          apply cpsPre_returndatasize hs hc hst hm hw
           intro nx _ hs hc hst hm hw
           repeat step_spine_input
           apply replySized hs hc hst hm hw
           intro nx _ _ hs hc hst hm hw
           dsimp only [t_3029_c163] at hs
           repeat step_spine_input
-          refine cpsStep_jump (show cert.prog[30]? = some t_300a_c30 from rfl) hs hc hst hm hw ?_
+          refine cpsPre_jump (show cert.prog[30]? = some t_300a_c30 from rfl) hs hc hst hm hw ?_
           intro nx hs hc hst _ _
           exact lockReturn hs hc hst k tail
     · intro nx _ hs _ _ _ _
@@ -1070,18 +1033,18 @@ theorem require {F g x nd : Frame.Run.Node} {f rv : SFunc} {endN : Option Frame.
     {dest cond ret : U256} {rest : List U256}
     (found : cert.prog[i]? = some (.dest (.next (.plain .iszero) (.next (.push bs hb) (.branch .ret rv)))))
     (calm : rv.calm calmMask = true) (halt : rv.haltsVia haltMask = true)
-    (hs : SFunc.RunSpine cert nd (.callNext i f) endN) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd (.callNext i f) endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = dest :: cond :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (k : cond ≠ 0 → ∀ mid, SFunc.RunSpine cert mid f endN → mid.start.context = ctx →
+    (k : cond ≠ 0 → ∀ mid, SFunc.RunPrefix cert mid f endN → mid.start.context = ctx →
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq mem →
       mid.start.state.world = W → Goal F g x mid endN) : Goal F g x nd endN := by
   apply AtNode.enterCall found hs hc hst hm hw
   intro nx ek hs hc hst hm hw tail
   repeat step_spine_input
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx zero hs hc hst hm hw
-    apply cpsStep_ret hs hc hst hm hw
+    apply cpsPre_ret hs hc hst hm hw
     intro mid he hc hst hm hw
     exact k (U256.eqCheck_eq_zero_iff.mp zero) mid (tail mid he) hc hst hm hw
   · intro nx _ hs _ _ _ _
@@ -1113,12 +1076,12 @@ theorem tokenStore {F g y : Frame.Run.Node} {token base : U256}
 theorem storeOnce {F g x nd : Frame.Run.Node} {f t : SFunc} {endN : Option Frame.Run.Node}
     {ctx : CallContext} {mem : Memory} {W : World} {i : Nat} {dest key : U256} {args rest : List U256}
     (found : cert.prog[i]? = some t)
-    (hs : SFunc.RunSpine cert nd (.callNext i f) endN) (hc : nd.start.context = ctx)
+    (hs : SFunc.RunPrefix cert nd (.callNext i f) endN) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = dest :: key :: args ++ rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (walk : ∀ nx ek, SFunc.RunSpine cert nx t ek → nx.start.context = ctx →
+    (walk : ∀ nx ek, SFunc.RunPrefix cert nx t ek → nx.start.context = ctx →
       nx.start.state.stack = key :: args ++ rest → nx.start.state.memory.ByteEq mem →
-      nx.start.state.world = W → (∀ mid, ek = some mid → SFunc.RunSpine cert mid f endN) →
+      nx.start.state.world = W → (∀ mid, ek = some mid → SFunc.RunPrefix cert mid f endN) →
       Goal F g x nx ek) : Goal F g x nd endN :=
   AtNode.enterCall found hs hc hst hm hw walk
 
@@ -1133,17 +1096,17 @@ theorem span36 (p : U256) :
 /-- The end of `_unsubscribe` (`0x31d2`): the `Unsubscription` log, and the return. -/
 theorem unsubscribed {F g x nd : Frame.Run.Node} {f : SFunc} {ek : Option Frame.Run.Node}
     {mem : Memory} {W : World} {sub tok ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd t_31d2_c31 ek) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_31d2_c31 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = sub :: tok :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (k : ∀ mid, SFunc.RunSpine cert mid f none → mid.start.context = F.start.context →
+    (k : ∀ mid, SFunc.RunPrefix cert mid f none → mid.start.context = F.start.context →
       mid.start.state.stack = rest → Goal F g x mid none)
-    (tail : ∀ mid, ek = some mid → SFunc.RunSpine cert mid f none) : Goal F g x nd ek := by
+    (tail : ∀ mid, ek = some mid → SFunc.RunPrefix cert mid f none) : Goal F g x nd ek := by
   dsimp only [t_31d2_c31] at hs
   repeat xfer_step
-  apply cpsStep_log (topics := [_, _, _]) hs hc hst rfl hm hw
+  apply cpsPre_log (topics := [_, _, _]) hs hc hst rfl hm hw
   intro nx hs hc hst hm hw
-  apply cpsStep_ret hs hc hst hm hw
+  apply cpsPre_ret hs hc hst hm hw
   intro mid he hc hst _ _
   exact k mid (tail mid he) hc hst
 
@@ -1151,15 +1114,15 @@ theorem unsubscribed {F g x nd : Frame.Run.Node} {f : SFunc} {ek : Option Frame.
 /-- After the notification (`0x326f`): drop the flag and finish `_unsubscribe`. -/
 theorem afterNotify {F g x nd : Frame.Run.Node} {f : SFunc} {ek : Option Frame.Run.Node}
     {mem : Memory} {W : World} {v sub tok ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd t_326f_c32 ek) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_326f_c32 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = v :: sub :: tok :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
-    (k : ∀ mid, SFunc.RunSpine cert mid f none → mid.start.context = F.start.context →
+    (k : ∀ mid, SFunc.RunPrefix cert mid f none → mid.start.context = F.start.context →
       mid.start.state.stack = rest → Goal F g x mid none)
-    (tail : ∀ mid, ek = some mid → SFunc.RunSpine cert mid f none) : Goal F g x nd ek := by
+    (tail : ∀ mid, ek = some mid → SFunc.RunPrefix cert mid f none) : Goal F g x nd ek := by
   dsimp only [t_326f_c32] at hs
   repeat xfer_step
-  refine cpsStep_jump (show cert.prog[31]? = some t_31d2_c31 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[31]? = some t_31d2_c31 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   exact unsubscribed hs hc hst hm hw k tail
 
@@ -1169,13 +1132,13 @@ nothing after that call stores. -/
 theorem unsubscribe {F g x nd : Frame.Run.Node} {f : SFunc} {mem : Memory} {W : World}
     {tok ret : U256} {rest : List U256}
     (rules : F.start.context.block.rules.stateGas = none)
-    (hs : SFunc.RunSpine cert nd (.callNext 189 f) none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd (.callNext 189 f) none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = Bytes.toU256 [0x31, 0x5e] :: tok :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (gF : g ∈ Frame.Run.spine F.run)
     (allowed : TransferAllowed F.start.context g.start.state.world tok)
     (free : f.noSStore storeFreeMask = true)
-    (k : ∀ mid, SFunc.RunSpine cert mid f none → mid.start.context = F.start.context →
+    (k : ∀ mid, SFunc.RunPrefix cert mid f none → mid.start.context = F.start.context →
       mid.start.state.stack = rest → Goal F g x mid none) : Goal F g x nd none := by
   apply AtNode.enterCall (show cert.prog[189]? = some t_315e_c189 from rfl) hs hc hst hm hw
   intro nx ek hs hc hst hm hw tail
@@ -1187,7 +1150,7 @@ theorem unsubscribe {F g x nd : Frame.Run.Node} {f : SFunc} {mem : Memory} {W : 
   intro nx hs hc hst hm hw
   dsimp only [t_317b_c189] at hs
   repeat xfer_step
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     dsimp only [t_3184_c189] at hs
     repeat xfer_step
@@ -1212,38 +1175,38 @@ theorem unsubscribe {F g x nd : Frame.Run.Node} {f : SFunc} {mem : Memory} {W : 
       (by rw [SStoreKey, hst]; rfl) (Or.inr (Or.inr (Or.inl rfl))) inG)
     intro nx hs hc hst hm
     obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
-    apply cpsStep_ret hs hc hst hm hw
+    apply cpsPre_ret hs hc hst hm hw
     intro nx he hc hst hm hw
     have hs := tail' nx he
     change Goal F g x nx ek
     clear tail' he
     dsimp only [t_31cb_c189] at hs
     repeat xfer_step
-    apply cpsStep_extcodesize hs hc hst hm hw
+    apply cpsPre_extcodesize hs hc hst hm hw
     intro nx _ hs hc hst hm hw
     repeat xfer_step
-    apply cpsStep_branch hs hc hst hm hw
+    apply cpsPre_branch hs hc hst hm hw
     · intro nx _ hs hc hst hm hw
       exact unsubscribed hs hc hst hm hw k tail
     · intro nx _ hs hc hst hm hw
       dsimp only [t_31f8_c189] at hs
       repeat xfer_step
-      apply cpsStep_gas hs hc hst hm hw
+      apply cpsPre_gas hs hc hst hm hw
       intro nx _ hs hc hst hm hw
       repeat xfer_step
-      apply cpsStep_branch hs hc hst hm hw
+      apply cpsPre_branch hs hc hst hm hw
       · intro nx _ hs hc hst hm hw
         dsimp only [t_3222_c189] at hs
         repeat xfer_step
-        apply cpsStep_extcodesize hs hc hst hm hw
+        apply cpsPre_extcodesize hs hc hst hm hw
         intro nx _ hs hc hst hm hw
         repeat xfer_step
-        apply cpsStep_branch hs hc hst hm hw
+        apply cpsPre_branch hs hc hst hm hw
         · intro nx _ hs hc hst hm hw
           dsimp only [t_3229_c189] at hs
           obtain ⟨M, hm⟩ : ∃ M, nx.start.state.memory.ByteEq M := ⟨_, hm⟩
           repeat xfer_step
-          refine cpsStep_jump (show cert.prog[245]? = some t_3267_c245 from rfl) hs hc hst hm hw ?_
+          refine cpsPre_jump (show cert.prog[245]? = some t_3267_c245 from rfl) hs hc hst hm hw ?_
           intro nx hs hc hst hm hw
           dsimp only [t_3267_c245] at hs
           repeat xfer_step
@@ -1259,7 +1222,7 @@ theorem unsubscribe {F g x nd : Frame.Run.Node} {f : SFunc} {mem : Memory} {W : 
             obtain ⟨_, hm⟩ : ∃ m, nx.start.state.memory.ByteEq m := ⟨_, Memory.ByteEq.refl _⟩
             obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
             repeat xfer_step
-            apply cpsStep_branch hs hc hst hm hw
+            apply cpsPre_branch hs hc hst hm hw
             · intro nx _ hs hc hst hm hw
               exact afterNotify hs hc hst hm hw k tail
             · intro nx _ hs hc hst hm hw
@@ -1274,10 +1237,10 @@ theorem unsubscribe {F g x nd : Frame.Run.Node} {f : SFunc} {mem : Memory} {W : 
               intro nx ek' hs hc hst hm hw tail'
               dsimp only [t_0656_c139] at hs
               repeat xfer_step
-              apply cpsStep_branch hs hc hst hm hw
+              apply cpsPre_branch hs hc hst hm hw
               · intro nx _ hs hc hst hm hw
                 dsimp only [t_065f_c139] at hs
-                apply cpsStep_ret hs hc hst hm hw
+                apply cpsPre_ret hs hc hst hm hw
                 intro nx he hc hst hm hw
                 have hs := tail' nx he
                 change Goal F g x nx ek
@@ -1285,7 +1248,7 @@ theorem unsubscribe {F g x nd : Frame.Run.Node} {f : SFunc} {mem : Memory} {W : 
                 rw [show t_3283_c245 = .dest (.next (.push [] (by decide)) (.next (.push [0x32, 0x6f]
                   (by decide)) (.jump 32))) from rfl] at hs
                 repeat xfer_step
-                refine cpsStep_jump (show cert.prog[32]? = some t_326f_c32 from rfl) hs hc hst hm hw ?_
+                refine cpsPre_jump (show cert.prog[32]? = some t_326f_c32 from rfl) hs hc hst hm hw ?_
                 intro nx hs hc hst hm hw
                 exact afterNotify hs hc hst hm hw k tail
               · intro nx _ hs _ _ _ _
@@ -1301,7 +1264,7 @@ theorem unsubscribe {F g x nd : Frame.Run.Node} {f : SFunc} {mem : Memory} {W : 
 theorem fromStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     {k toW fromM toM tok : U256} {rest : List U256}
     (rules : F.start.context.block.rules.stateGas = none)
-    (hs : SFunc.RunSpine cert nd t_0bb4_c121 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_0bb4_c121 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = keccakTwoWords k (Bytes.toU256 [3]) :: toW ::
       Bytes.toU256 [0x0c, 0x41] :: fromM :: toM :: tok :: tok :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
@@ -1317,7 +1280,7 @@ theorem fromStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   repeat xfer_step
   xfer_hash seen1
   repeat xfer_step
-  refine cpsStep_jump (show cert.prog[124]? = some t_0bf5_c124 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[124]? = some t_0bf5_c124 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_0bf5_c124] at hs
   repeat xfer_step
@@ -1336,7 +1299,7 @@ theorem fromStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (by rw [SStoreKey, hst]; rfl) (Or.inl rfl) inG)
   intro nx hs hc hst hm
   obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
-  apply cpsStep_ret hs hc hst hm hw
+  apply cpsPre_ret hs hc hst hm hw
   intro nx he hc hst hm hw
   have hs := tail nx he
   change Goal F g x nx none
@@ -1353,14 +1316,14 @@ theorem fromStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (by rw [SStoreKey, hst]; rfl) (Or.inr (Or.inl rfl)) inG)
   intro nx hs hc hst hm
   obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
-  apply cpsStep_ret hs hc hst hm hw
+  apply cpsPre_ret hs hc hst hm hw
   intro nx he hc hst hm hw
   have hs := tail nx he
   change Goal F g x nx none
   clear tail he
   dsimp only [t_0c7e_c124] at hs
   repeat xfer_step
-  apply cpsStep_log (topics := [_, _, _, _]) hs hc hst rfl hm hw
+  apply cpsPre_log (topics := [_, _, _, _]) hs hc hst rfl hm hw
   intro nx hs hc hst hm hw
   repeat xfer_step
   xfer_hash seen4
@@ -1369,14 +1332,14 @@ theorem fromStores {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   intro nx ek hs hc hst hm hw tail
   dsimp only [t_0cb7_c205] at hs
   repeat xfer_step
-  apply cpsStep_ret hs hc hst hm hw
+  apply cpsPre_ret hs hc hst hm hw
   intro nx he hc hst hm hw
   have hs := tail nx he
   change Goal F g x nx none
   clear tail he
   dsimp only [t_0cbe_c124] at hs
   repeat xfer_step
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs _ _ _ _
     exact halts hs (by decide +kernel) (by decide +kernel)
   · intro nx _ hs hc hst hm hw
@@ -1391,7 +1354,7 @@ the owner-or-operator check passed, every path stores only after the transfer ch
 theorem fromAuth {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     {cond a toW fromM toM tok : U256} {rest : List U256}
     (rules : F.start.context.block.rules.stateGas = none)
-    (hs : SFunc.RunSpine cert nd t_0b8d_c12 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_0b8d_c12 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = cond :: a :: Bytes.toU256 [0x0b, 0xb4] :: toW ::
       Bytes.toU256 [0x0c, 0x41] :: fromM :: toM :: tok :: tok :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
@@ -1399,7 +1362,7 @@ theorem fromAuth {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (pass : cond ≠ 0 → ApproveAllowed F.start.context W tok) : Goal F g x nd none := by
   dsimp only [t_0b8d_c12] at hs
   repeat xfer_step
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     dsimp only [t_0b94_c12] at hs
     repeat xfer_step
@@ -1409,7 +1372,7 @@ theorem fromAuth {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     repeat xfer_step
     xfer_hash seen
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[121]? = some t_0bb4_c121 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[121]? = some t_0bb4_c121 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     dsimp only [List.set] at hst
     exact fromStores rules hs hc hst hm hw seen gW gF (Or.inl (pass passed))
@@ -1426,7 +1389,7 @@ theorem fromAuth {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     intro nx ek hs hc hst hm hw tail
     dsimp only [t_0ce9_c123] at hs
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[203]? = some t_0b94_c203 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[203]? = some t_0b94_c203 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     dsimp only [t_0b94_c203] at hs
     repeat xfer_step
@@ -1436,7 +1399,7 @@ theorem fromAuth {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     repeat xfer_step
     xfer_hash seen
     repeat xfer_step
-    apply cpsStep_ret hs hc hst hm hw
+    apply cpsPre_ret hs hc hst hm hw
     intro nx he hc hst hm hw
     have hs := tail nx he
     change Goal F g x nx none
@@ -1451,7 +1414,7 @@ theorem fromAuth {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
 theorem fromGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     {fromW toW tok : U256} {rest : List U256}
     (rules : F.start.context.block.rules.stateGas = none)
-    (hs : SFunc.RunSpine cert nd t_0b1f_c82 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_0b1f_c82 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = fromW :: toW :: tok :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (gW : g.start.state.world = W) (gF : g ∈ Frame.Run.spine F.run) : Goal F g x nd none := by
@@ -1463,7 +1426,7 @@ theorem fromGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
   intro nx hs hc hst hm hw
   dsimp only [t_0b48_c82] at hs
   repeat xfer_step
-  refine cpsStep_jump (show cert.prog[164]? = some t_0b54_c164 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[164]? = some t_0b54_c164 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_0b54_c164] at hs
   repeat xfer_step
@@ -1481,7 +1444,7 @@ theorem fromGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     have h := U256.eqCheck_ne_zero_iff.mp fromOk
     rw [ApprovalWalk.stackAddressMask, toAddress_toU256, maskRight] at h
     exact (toAddress_toU256 _).symm.trans ((congrArg U256.toAddress h).trans (toAddress_toU256 _))
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx zero hs hc hst hm hw
     refine fromAuth rules hs hc hst hm hw gW gF (fun eq => Or.inl ?_)
     have h := U256.eqCheck_ne_zero_iff.mp eq
@@ -1499,18 +1462,18 @@ theorem fromGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
     repeat xfer_step
     xfer_hash seen2
     repeat xfer_step
-    apply cpsStep_ret hs hc hst hm hw
+    apply cpsPre_ret hs hc hst hm hw
     intro nx he hc hst hm hw
     have hs := tail nx he
     change Goal F g x nx none
     clear tail he seen1 seen2
     dsimp only [t_0cb7_c164] at hs
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[235]? = some t_0d2b_c235 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[235]? = some t_0d2b_c235 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     dsimp only [t_0d2b_c235] at hs
     repeat xfer_step
-    refine cpsStep_jump (show cert.prog[12]? = some t_0b8d_c12 from rfl) hs hc hst hm hw ?_
+    refine cpsPre_jump (show cert.prog[12]? = some t_0b8d_c12 from rfl) hs hc hst hm hw ?_
     intro nx hs hc hst hm hw
     refine fromAuth rules hs hc hst hm hw gW gF (fun flag => Or.inr ?_)
     rw [ApprovalWalk.stackAddressMask, toAddress_toU256, ApprovalWalk.stackAddressMask, owner,
@@ -1528,17 +1491,17 @@ theorem fromGuard {F g x nd : Frame.Run.Node} {mem : Memory} {W : World}
 read, then the transfer body from the node after the read. -/
 theorem transferFrom_body {F x nd : Frame.Run.Node} {mem : Memory} {W : World}
     (rules : F.start.context.block.rules.stateGas = none)
-    (hs : SFunc.RunSpine cert nd t_025e_c341 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_025e_c341 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = [TransferEntry.transferFrom.selector])
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W) :
     Goal F F x nd none := by
   dsimp only [t_025e_c341] at hs
   step_spine_all
-  refine cpsStep_jump (show cert.prog[82]? = some t_0ae2_c82 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[82]? = some t_0ae2_c82 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_0ae2_c82] at hs
   repeat step_spine_input
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     dsimp only [t_0ae8_c82] at hs
     repeat step_spine_input
@@ -1552,7 +1515,7 @@ theorem transferFrom_body {F x nd : Frame.Run.Node} {mem : Memory} {W : World}
     obtain ⟨_, hw⟩ : ∃ w, nx.start.state.world = w := ⟨_, rfl⟩
     dsimp only [t_0b1a_c82] at hs
     repeat step_spine_input
-    apply cpsStep_branch hs hc hst hm hw
+    apply cpsPre_branch hs hc hst hm hw
     · intro nx _ hs hc hst hm hw
       apply AtNode.from
       intro loc
