@@ -351,7 +351,7 @@ theorem managerCode_not_designator : getDelegatedCodeAddress managerCode = none 
 /-! ### The headline of this slice -/
 
 /-- **The walk's own conclusion for a withdrawal request**: under the premises of
-`Lp.withdrawal_opens_unlock`, the frame reaches pc `0x21ba` in the walk's state (`Sh`: the stack
+`Lp.withdrawalUntil_opens_unlock`, the frame reaches pc `0x21ba` in the walk's state (`Sh`: the stack
 of the `CALL`'s operands, the memory `mem5`, the world `lockedWorld W ctx`, exactly `G − 1658`
 gas), and its next step opens the child `unlockChild` for an access price `acc ≤ 2600`. The child
 is named, so that what follows it (its entry, its own walk) can be composed. -/
@@ -404,7 +404,8 @@ theorem Lp.withdrawal_unlock_child {ctx : CallContext} {s : Frame.State} {G : Na
 /-- **A withdrawal request reaches the manager's `unlock` with a bounded grant.** A fresh frame
 (empty stack and memory, `G` gas, world `W`) running the position manager's code as the position
 manager, under a covered fork, not static, with depth left, whose call data is the withdrawal
-request `Lp.withdrawal w t x r`; no request in progress in `W` (`Lp.NoRequest`) and the manager's
+request `Lp.withdrawalUntil w t x r deadline` with its deadline not past the block's timestamp
+(`timestamp ≤ deadline < 2^256`); no request in progress in `W` (`Lp.NoRequest`) and the manager's
 code at its address; and `4258 ≤ G < 2^256`. Then the frame's run reaches pc `0x21ba` with
 exactly `G − 1658` gas left (338 own steps, 1658 gas), and its next step is the `CALL` that opens
 a child: a call of the manager's code as the manager, from the position manager, with no value,

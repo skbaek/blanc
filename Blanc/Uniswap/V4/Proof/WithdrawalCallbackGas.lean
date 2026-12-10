@@ -478,7 +478,8 @@ theorem Lp.callback_opens_modify {ctx : CallContext} {s : Frame.State} {g : Nat}
 /-- **A withdrawal request reaches the entry of the manager's `modifyLiquidity`, with a bounded
 grant.** A fresh frame (empty stack and memory, `G` gas, world `W`) running the position manager's
 code as the position manager, under a covered fork, not static, with three levels of depth left,
-whose call data is the withdrawal request `Lp.withdrawal w t x r`; no request in progress in `W`
+whose call data is the withdrawal request `Lp.withdrawalUntil w t x r deadline` with its deadline
+not past the block's timestamp (`timestamp ≤ deadline < 2^256`); no request in progress in `W`
 (`Lp.NoRequest`), the manager locked in `W` (`Locked`), each contract's code at its address, the
 request's sender on the token's holder's side in `W` (`Lp.ApprovedOrOwner`) and the amount at most
 the token's liquidity in `W`; and `32744 ≤ G < 2^256`. Then:

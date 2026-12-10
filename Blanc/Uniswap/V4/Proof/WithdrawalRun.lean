@@ -1,6 +1,5 @@
 import Blanc.Uniswap.V4.Proof.WithdrawalModifyGas
-import Blanc.Chain.HistoryFrames
-import Jaune.FrameRun.Unique
+import Blanc.Lift.CallViewTried
 
 /-!
 # The run of a withdrawal request, and the calls it opens (route units P0, P1)
@@ -24,11 +23,16 @@ module reads the run they produce.
   (`Lp.withdrawalUntil_tried_opens`). The run is unique (`Frame.Run`'s `Subsingleton` instance), so
   for the requests the `finishesCounted` theorems finish, this is a statement about *the* run
   (`Lp.withdrawalUntil_negative_run`, `Lp.withdrawalUntil_zero_run`).
+* **The removal's result and after-world** (positive amount). The removal call of that run
+  returned a success whose output is the two words `delta` and `fees` and whose world is the world
+  the walk's lets compute (`Lp.RemovalReturns`, over `Lp.NegativeModifyCore`), for the same
+  amounts its accounting conditions name (`Lp.withdrawalUntil_negative_runReturns`; the general
+  form, with any predicate on the removal, is `Lp.withdrawalUntil_tried_opensThen`).
 
-What P1 does not yet say: that these are the only calls at their level (the instructions between
+What this does not yet say: that these are the only calls at their level (the instructions between
 them make no other call), and the calls after the removal (the two `take`s and the payments inside
 them). Both need the walks to keep the calls they pass, which `Reach` (a `Nonempty` prefix) and the
-continuation-style finishing theorems drop. The report of this unit sizes that.
+continuation-style finishing theorems drop. The reports of units 1 and 1b size that.
 
 The statements name nothing from `Headline/`: they are about Jaune's frame runs and Chain's
 `CallView.Item`/`CallView.Call`.
@@ -39,60 +43,6 @@ namespace Blanc.V4
 open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall (lockKey managerWord lockedWorld unlockChild)
 open Blanc.Lift.UniswapV4.PositionManager.GasCallback (modifyChild)
-
-/-! ### What a run tried, read at a call it reached
-
-Contract-neutral facts about Chain's `CallView.tried` over Jaune's frame runs. -/
-
-/-- What a prefix followed by a run tried is what each tried, in order. -/
-theorem CallView.tried_append {r s e} (p : Frame.Run r (.at s)) (t : Frame.Run s e) :
-    CallView.tried (Frame.Run.append p t) = CallView.tried p ++ CallView.tried t := by
-  cases p with
-  | stop => simp only [Frame.Run.stop_append, CallView.tried, List.nil_append]
-  | next hs rest =>
-    simp only [Frame.Run.append, CallView.tried, CallView.tried_append rest t, List.cons_append]
-  | callDone hs he hr rest =>
-    simp only [Frame.Run.append, CallView.tried, CallView.tried_append rest t, List.cons_append]
-  | callRan hs he child hr rest =>
-    simp only [Frame.Run.append, CallView.tried, CallView.tried_append rest t, List.cons_append]
-termination_by sizeOf p
-
-/-- **A call the frame reaches is in what any run of the frame tried.** If some prefix of the
-frame's run from `r` reaches `q`, whose step opens `child`, which enters its code as `cr`, then
-what any whole run of the frame from `r` tried has, at the instruction `q`, the call of `child`,
-made in `q`'s context, starting in `cr`'s world, with what the callee's run tried inside it. -/
-theorem CallView.tried_call_at {r q : Frame.Running} {out : Except Fault Frame.Exit}
-    (t : Frame.Run r (.exit out)) (p : Frame.Run.Prefix r q)
-    {child : Frame} {pending : Pending} {pc' : Nat} {cr : Frame.Running}
-    (hs : step q = .ok (.spawn child pending pc')) (he : enter child = .run cr) :
-    ∃ pre raw, ∃ c : Frame.Run cr (.exit raw), ∃ after post,
-      CallView.tried t = pre ++ .step q ::
-        .call ⟨some q.context, child.message, true, cr.state.world, raw >>= settle child⟩
-          (CallView.tried c) after :: post := by
-  have hq : Frame.run q = out :=
-    (Frame.Run.run_eq_of_prefix p).symm.trans ((Frame.run_iff r out).mp ⟨t⟩)
-  obtain ⟨u⟩ : Nonempty (Frame.Run q (.exit out)) := (Frame.run_iff q out).mpr hq
-  rw [Subsingleton.elim t (Frame.Run.append p u), CallView.tried_append]
-  refine ⟨CallView.tried p, ?_⟩
-  cases u with
-  | halt h =>
-    rw [hs] at h
-    cases out <;> cases h
-  | next h rest => cases hs.symm.trans h
-  | callDone h he' hr rest =>
-    cases hs.symm.trans h
-    cases he.symm.trans he'
-  | callDoneEnd h he' hr =>
-    cases hs.symm.trans h
-    cases he.symm.trans he'
-  | @callRan _ child' pending' pc'' cr' raw state _ h he' c hr rest =>
-    cases hs.symm.trans h
-    cases he.symm.trans he'
-    exact ⟨raw, c, state.world, CallView.tried rest, by rw [CallView.tried]⟩
-  | @callRanEnd _ child' pending' pc'' cr' raw _ h he' c hr =>
-    cases hs.symm.trans h
-    cases he.symm.trans he'
-    exact ⟨raw, c, cr.state.world, [], by rw [CallView.tried]⟩
 
 /-! ### The calls a withdrawal request opens -/
 
