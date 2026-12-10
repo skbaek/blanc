@@ -82,7 +82,7 @@ theorem hookTrace_back_window {lo hi : Nat} {table : List (Nat × Nat)}
     (by rw [hxp, ← code_eq_managerCode]; exact hjump)
   unfold hookTracePredWindowOk at hok
   rw [← hsucc, hxp, if_pos bounds] at hok
-  unfold predOkT at hok
+  unfold predOkT tablePredecessorAt at hok
   rw [← hsucc, hxp, hlookup, Option.map_some, Option.getD_some, beq_iff_eq] at hok
   exact ⟨prev, hprev, hnext, hok.symm⟩
 
