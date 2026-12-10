@@ -1,3 +1,4 @@
+import Blanc.Lift.DecoderOps
 import Blanc.Lift.SpinePrefix
 import Blanc.Lift.SpinePred
 import Blanc.Lift.StepFacts
@@ -77,26 +78,12 @@ def decT : Nat → Option Op := getOpT 15 codeTrie.bytes
 theorem decT_apply (pc : Nat) : decT pc = code.getOp pc := getOpT_eq codeTrie pc
 
 theorem op_next {pc : Nat} {n : NextOp} (h : nextAtD decT pc n = true) :
-    code.getOp pc = some (.next n) := by
-  rw [← decT_apply]
-  unfold nextAtD at h
-  split at h
-  · rename_i n' hop
-    simp only [decide_eq_true_eq] at h
-    subst h
-    exact hop
-  · cases h
+    code.getOp pc = some (.next n) :=
+  getOp_of_nextAtD decT_apply h
 
 theorem op_jump {pc : Nat} {j : JumpOp} (h : jumpAtD decT pc j = true) :
-    code.getOp pc = some (.jump j) := by
-  rw [← decT_apply]
-  unfold jumpAtD at h
-  split at h
-  · rename_i j' hop
-    simp only [decide_eq_true_eq] at h
-    subst h
-    exact hop
-  · cases h
+    code.getOp pc = some (.jump j) :=
+  getOp_of_jumpAtD decT_apply h
 
 /-! ### The `modifyLiquidities` arm -/
 
