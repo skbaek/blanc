@@ -212,7 +212,7 @@ handler is a `MintStore` (whose clauses `mintStore_clauses` gives) and every spa
 body's, checked by `mint_hCall`. -/
 theorem mintDeltas_spec {F : Frame.Run.Node} (frame : PosmFrame F)
     (rules : F.start.context.block.rules.stateGas = none) :
-    Blanc.Lift.UniswapV4.PositionManager.HandlerMintCall.HandlerSpec F (MintStore F) (HandlerCallRule F)
+    Blanc.Lift.UniswapV4.PositionManager.HandlerEntry.HandlerSpec F (MintStore F) (HandlerCallRule F)
       Blanc.Lift.UniswapV4.PositionManager.t_4543_c270 8 :=
   Blanc.Lift.UniswapV4.PositionManager.HandlerMintDeltas.mintDeltasSpec rules (fun _ h => h)
     (fun _ _ h => HandlerCallRule.static h) (mint_hCall frame)

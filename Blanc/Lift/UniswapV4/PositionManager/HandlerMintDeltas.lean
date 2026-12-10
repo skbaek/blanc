@@ -172,7 +172,7 @@ theorem mintDeltasSpec (rules : F.start.context.block.rules.stateGas = none)
       Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
       calldataWord s.child.message.context.calldata 8 = T.toNat → C x s) :
-    HandlerSpec F S C t_4543_c270 8 := by
+    HandlerEntry.HandlerSpec F S C t_4543_c270 8 := by
   intro nd ek M args ret rest hlen pre fmp hs hc hst hm k
   match args, hlen, pre, hst with
   | [x0, x1, x2, x3, x4, x5, x6, x7], _, pre, hst =>

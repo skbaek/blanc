@@ -1,4 +1,5 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerMint
+import Blanc.Lift.UniswapV4.PositionManager.HandlerEntry
 
 /-! # The mint's call to the manager's `modifyLiquidity`, and its return
 
@@ -512,24 +513,7 @@ end
 
 /-! ### The mint body as a handler
 
-`BodySpec` and `HandlerSpec` are copied verbatim from `HandlerEntry` (Blanc branch
-`claude/v4-b2f-actions`, not yet merged), so that `mintSpec` states its result in the action
-loop's shape; on merge, these two copies are deleted in favour of `HandlerEntry`'s. -/
-
-/-- A handler body `body` taking `n` words (with `pre` on them) walks to its return in `Ahead`. -/
-def BodySpec (F : Frame.Run.Node) (S : Frame.Run.Node → Prop) (C : Frame.Run.Node → Spawn → Prop)
-    (body : SFunc) (n : Nat) (pre : List U256 → Prop) : Prop :=
-  ∀ nd ek M args ret rest, args.length = n → pre args → FmpOk M → SFunc.RunPrefix cert nd body ek →
-    nd.start.context = F.start.context → nd.start.state.stack = args ++ ret :: rest →
-    nd.start.state.memory.ByteEq M →
-    (∀ mid M', ek = some mid → mid.start.context = F.start.context → mid.start.state.stack = rest →
-      mid.start.state.memory.ByteEq M' → FmpOk M' → Ahead F S C mid none) →
-    Ahead F S C nd ek
-
-/-- A handler body whose last word (the hook data's length) is below `2^64`. -/
-def HandlerSpec (F : Frame.Run.Node) (S : Frame.Run.Node → Prop) (C : Frame.Run.Node → Spawn → Prop)
-    (body : SFunc) (n : Nat) : Prop :=
-  BodySpec F S C body n (fun args => (args.getLastD 0).toNat < 2 ^ 64)
+`mintSpec` states the mint body's walk in the action loop's shape (`HandlerEntry.HandlerSpec`). -/
 
 /-- **The mint body (`0x478a`, action `0x02`) walks to its return**: every store is a
 `MintStore`; its one message that is not static is the manager's `modifyLiquidity`, with the token
@@ -541,7 +525,7 @@ theorem mintSpec {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.R
       Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
       calldataWord s.child.message.context.calldata 8 = T.toNat → C x s) :
-    HandlerSpec F S C t_478a_c268 9 := by
+    HandlerEntry.HandlerSpec F S C t_478a_c268 9 := by
   intro nd ek M args ret rest hlen pre fmp hs hc hst hm k
   match args, hlen, pre, hst with
   | [a0, a1, a2, a3, a4, a5, a6, a7, a8], _, pre, hst =>
