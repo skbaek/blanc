@@ -5175,7 +5175,9 @@ theorem callback_zeroModify_finishCountZero {r : Frame.Running} {v : Vals}
     stage0 skip0 transfer0 transfer1
   exact ⟨out, run.nonempty, countZero⟩
 
-private theorem modifyReply_twoWordChecks (delta fees packed : U256) :
+/-- Reading the two ABI words returned by a removal gives the same lane checks as the
+decoded delta and fees used to account for the position. -/
+theorem modifyReply_twoWordChecks (delta fees packed : U256) :
     let output := delta.toBytes ++ fees.toBytes
     let upper := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
     let lower := U256.signextend 0xf delta - U256.signextend 0xf fees

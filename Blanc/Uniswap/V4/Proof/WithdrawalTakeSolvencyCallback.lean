@@ -10,6 +10,31 @@ open PositionManager.GasToCall (managerWord)
 open PoolManager.GasModify (cw tget)
 open PoolManager.GasUnlock (takePostedWorld)
 
+/-- The actual frames and payment records at the two positive-credit TAKE_PAIR sites. -/
+structure Lp.EtherTokenPaymentSites (root : CallMade) (site : Frame.Running) (p : Nat)
+    (before : World) (seeds : List Bytes) (B : RuleBook) (r : Address) : Prop where
+  ether :
+    let ctx := site.context
+    let first := cw ctx 0x224
+    let posted := takePostedWorld before managerWord.toAddress (currencyDeltaKey ctx first)
+    ∀ cut take, Nonempty (Frame.Run.Prefix site cut) → cut.pc = 0x3f51 →
+      step cut = .ok (.spawn take ⟨.call (p + 32) 0, false⟩ 0x3f52) →
+      take.checkpoint.stack[1]? = some 0x413e → take.checkpoint.world = before →
+      takePairCredit ctx before first ≠ 0 →
+      Lp.TakeNested take 0 posted (Lp.TransferTracked seeds) ∧
+      Lp.TakeNested take 0 posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
+        IsManagerCall (.payEther r (takePairCredit ctx before first)) c.call)
+  token :
+    let ctx := site.context
+    let other := cw ctx 0x244
+    ∀ cut take, Nonempty (Frame.Run.Prefix site cut) → cut.pc = 0x3f51 →
+      step cut = .ok (.spawn take ⟨.call (p + 64) 0, false⟩ 0x3f52) →
+      take.checkpoint.stack[1]? = some 0x2b5 → takePairCredit ctx take.checkpoint.world other ≠ 0 →
+      let posted := takePostedWorld take.checkpoint.world managerWord.toAddress (currencyDeltaKey ctx other)
+      Lp.TakeNested take (other.and addrMask) posted (Lp.TransferTracked seeds) ∧
+      Lp.TakeNested take (other.and addrMask) posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
+        IsManagerCall (.transfer B.token.addr r (takePairCredit ctx take.checkpoint.world other)) c.call)
+
 /-- From the decoded TAKE_PAIR, the native and token payout rules fund the
 two arms and the callback returns with the manager's open-delta count zero.
 The token's coverage is supplied once, before either payment. -/
@@ -41,32 +66,19 @@ theorem Lp.etherToken_finishTakePair (query : QueryObservation) {root : CallMade
     let selected := takePairRecipient ctx before (cw ctx 0x264)
     let key0 := currencyDeltaKey ctx first
     let key1 := currencyDeltaKey ctx other
-    let posted0 := takePostedWorld before managerWord.toAddress key0
-    let posted1 := fun w => takePostedWorld w managerWord.toAddress key1
     first.and addrMask = 0 → other.toAddress = B.token.addr → B.token.addr ≠ 0 →
     (before.state.get (other.and addrMask).toAddress).code.size ≠ 0 →
     tget before C key0 = high → tget before C key1 = low →
     tget before C PoolManager.countSlotU256 = (if high = 0 then 0 else 1) + (if low = 0 then 0 else 1) →
     TakePairStage ctx before first selected → TakePairStage ctx before other selected →
-    (∀ cut take, Nonempty (Frame.Run.Prefix site cut) → cut.pc = 0x3f51 →
-      step cut = .ok (.spawn take ⟨.call (p + 32) 0, false⟩ 0x3f52) →
-      take.checkpoint.stack[1]? = some 0x413e → take.checkpoint.world = before →
-      takePairCredit ctx before first ≠ 0 →
-      Lp.TakeNested take 0 posted0 (Lp.TransferTracked seeds) ∧
-      Lp.TakeNested take 0 posted0 (fun child => ∃ c, Lp.ReachedPayment root child c ∧
-        IsManagerCall (.payEther r (takePairCredit ctx before first)) c.call)) →
-    (∀ cut take, Nonempty (Frame.Run.Prefix site cut) → cut.pc = 0x3f51 →
-      step cut = .ok (.spawn take ⟨.call (p + 64) 0, false⟩ 0x3f52) →
-      take.checkpoint.stack[1]? = some 0x2b5 → takePairCredit ctx take.checkpoint.world other ≠ 0 →
-      Lp.TakeNested take (other.and addrMask) (posted1 take.checkpoint.world) (Lp.TransferTracked seeds) ∧
-      Lp.TakeNested take (other.and addrMask) (posted1 take.checkpoint.world) (fun child =>
-        ∃ c, Lp.ReachedPayment root child c ∧
-          IsManagerCall (.transfer B.token.addr r (takePairCredit ctx take.checkpoint.world other)) c.call)) →
+    Lp.EtherTokenPaymentSites root site p before seeds B r →
     ∃ out W1, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (CallView.CallsAre · (prior ++ takePairObservedCalls query ctx first other selected high low before W1)) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
-  intro ctx first other selected key0 key1 posted0 posted1 native addr nonzeroToken code
-    highRead lowRead count stage0 stage1 firstSite secondSite
+  intro ctx first other selected key0 key1 native addr nonzeroToken code
+    highRead lowRead count stage0 stage1 sites
+  let posted0 := takePostedWorld before managerWord.toAddress key0
+  let posted1 := fun w => takePostedWorld w managerWord.toAddress key1
   have keyWord (raw : U256) : currencyDeltaKey ctx raw =
       Nat.toU256 (hashSlot (deltaPre ctx.recipient raw.toAddress) 0) := by
     have hk : currencyDeltaKey ctx raw = PoolManager.deltaSlotU256 ctx.recipient.toU256 (raw.and addrMask) :=
@@ -94,7 +106,7 @@ theorem Lp.etherToken_finishTakePair (query : QueryObservation) {root : CallMade
     size free pointer budget width managerCtx (key0 := key0) (key1 := key1) rfl rfl keys
     notCount0 notCount1 highRead lowRead count stage0 (fun _ => ⟨⟨⟨covered, zero⟩, protectedAt stage0.installed⟩, stage1⟩)
   · intro cut take path pc spawn stack world live
-    obtain ⟨track, payments⟩ := firstSite cut take path pc spawn stack world live
+    obtain ⟨track, payments⟩ := sites.ether cut take path pc spawn stack world live
     have stage := Lp.takePairStage_posted stage1 keys.symm notCount1 flag
     have firstPost := Lp.firstEtherTake_countPost managerCtx native stage0 live nonzeroToken tag apart nativeMember
       fits admitted ours nativePays rules zero covered stage (by rw [takePostedWorld_state]; exact code)
@@ -105,7 +117,7 @@ theorem Lp.etherToken_finishTakePair (query : QueryObservation) {root : CallMade
     exact ⟨⟨result.post.1, protectedAt result.post.2.1.installed⟩, result.post.2⟩
   · intro cut take path pc spawn stack credit openCount h
     obtain ⟨carried, live⟩ := h
-    obtain ⟨track, payments⟩ := secondSite cut take path pc spawn stack live
+    obtain ⟨track, payments⟩ := sites.token cut take path pc spawn stack live
     obtain ⟨prefixPath⟩ := path
     have siteFork := Frame.Run.prefix_induction (P := fun q => q.context.block.rules.stateGas = none)
       (fun _ h => h) (fun _ _ _ h => h) prefixPath req.fork.noStateGas

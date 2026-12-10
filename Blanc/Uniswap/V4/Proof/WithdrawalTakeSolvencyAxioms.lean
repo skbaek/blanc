@@ -1,6 +1,5 @@
-import Blanc.Uniswap.V4.Proof.WithdrawalTakeSolvencyCallback
+import Blanc.Uniswap.V4.Proof.WithdrawalRemovalCallback
 import Blanc.Uniswap.V4.Proof.WithdrawalSubscriberSolvency
-import Blanc.Uniswap.V4.Proof.WithdrawalRemovalSolvency
 import AxiomAudit
 
 /-! # Axiom checks for second-token coverage and actual payment -/
@@ -102,4 +101,6 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.removal_tokenState
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.negativeRemoval_keeps_tokenState
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.etherToken_finishRemoval
   [propext, Classical.choice, Quot.sound]

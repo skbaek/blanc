@@ -1,0 +1,100 @@
+import Blanc.Uniswap.V4.Proof.WithdrawalRemovalSolvency
+import Blanc.Uniswap.V4.Proof.WithdrawalTakeSolvencyCallback
+
+/-! # The ETH and token callback from its liquidity-removal receipt -/
+
+namespace Blanc.V4
+
+open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.UniswapV4 Headline
+open PositionManager.GasCallback
+open PositionManager.GasToCall (managerWord)
+open PoolManager.GasModify (cw)
+
+/-- After the bundled unsubscribe, the removal has no subscriber to notify. Its actual
+two-word result drives the next action. The removal's checkpoint supplies token coverage
+and zero allowances, and its posted credits determine the two payments in the call list. -/
+theorem Lp.etherToken_finishRemoval {root : CallMade} {site : Frame.Running} {W : World}
+    {a r : Address} {t delta fees : U256} {x access charge g0 g1 d0 d1 : Nat}
+    {after : World} {B : RuleBook} {seeds listed : List Bytes} {U : Int} {K : Nat}
+    (packet : site.context.calldata =
+      Lp.callbackCalldata t x (Lp.currency W t 0) (Lp.currency W t 1) r)
+    (native : (Lp.poolKey W t).currency0 = 0) (token : (Lp.poolKey W t).currency1 = B.token.addr)
+    (paid : site.state.memory.size = 992) (notStatic : site.context.isStatic = false)
+    (depth : 2 + max d0 d1 ≤ site.context.depthLeft) (siteGas : site.state.machine.gasMeasure < 2 ^ 63)
+    (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
+    (nativeMember : deltaPre site.context.recipient 0 ∈ seeds ++ listed)
+    (tokenMember : deltaPre site.context.recipient B.token.addr ∈ seeds ++ listed)
+    (pending : 0 ≤ U) (ours : Lp.Ours root.call.message.context) (admitted : Lp.Admits r)
+    (tokenOutside : ∀ ctx : CallContext, ctx.recipient = B.token.addr → ¬ Lp.Ours ctx)
+    (nativePays : EtherPaysOut r g0 d0 root.attempt) (tokenPays : TokenPaysOut B r g1 d1 root.attempt)
+    (rules : KeepsRulesInside B root.attempt) :
+    let ctx := site.context
+    let v := Lp.vals W a t x
+    let child := modifyChild ctx (Lp.callbackWorld W a) site.state v site.state.machine.gasLeft access
+    let first := cw ctx 0x224
+    let other := cw ctx 0x244
+    let selected := takePairRecipient ctx after (cw ctx 0x264)
+    let upper := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
+    let lower := U256.signextend 0xf delta - U256.signextend 0xf fees
+    let packed := U256.or (upper <<< (128 : Nat)) (U256.and 0xffffffffffffffffffffffffffffffff lower)
+    Req ctx v → U256.and 0xff v.info = 0 →
+    NegativeModifyCallbackReceipt site child delta fees after charge → ChildKeeps child (CallView.CallsAre · []) →
+    U256.signextend 0xf upper = upper → U256.signextend 0xf lower = lower →
+    U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 →
+    U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 →
+    841 + 650 + takePairBodyGas g0 g1 + charge ≤ child.checkpoint.gasLeft + child.message.gas →
+    child.checkpoint.gasLeft + child.message.gas + 347400 < 2 ^ 256 →
+    Lp.TransferTracked seeds child →
+    (∀ b ∈ B.token.reads ++ B.allowanceReads, manager ≠ b ∧ child.checkpoint.world.state.Protected b) →
+    TokenState (seeds ++ listed) B.token U child.checkpoint.world K →
+    (∀ s, B.allowance child.checkpoint.world manager s = 0) →
+    (child.checkpoint.world.state.get B.token.addr).code.size ≠ 0 →
+    totalEther child.checkpoint.world.state < 2 ^ 256 →
+    TakePairStage ctx after first selected → TakePairStage ctx after other selected →
+    Lp.EtherTokenPaymentSites root site 0x280 after seeds B r →
+    ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
+      (Lp.WithdrawalCallbackCalls W a t x r) ∧
+      (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
+  intro ctx v child first other selected upper lower packed req flag receipt quiet
+    upperFits lowerFits upperOK lowerOK reserve width tracked layout covered zero code fits stage0 stage1 sites
+  obtain ⟨atPayout, zeroAtPayout⟩ := negativeRemoval_keeps_tokenState apart tracked receipt quiet layout covered zero
+  obtain ⟨spawn, credit0, credit1, count, running, state, gas, meter, sub, trail, entered, ⟨run⟩,
+    settled, lowerGas, upperGas, _⟩ := receipt
+  have endBound := run_fle fits run (run_start_fle fits (Nat.le_refl _) entered)
+  have afterBound : totalEther after.state ≤ totalEther child.checkpoint.world.state :=
+    settle_fle endBound settled
+  have tokenCode := call_keeps_code code (Or.inl (show child.message.kind = .call from rfl)) entered run settled
+  have nativeWord : first = (Lp.poolKey W t).currency0.toU256 := by
+    change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x224) 32 0) = _
+    rw [packet]
+    exact Lp.callback_word t x _ _ r 0x224 17 _ (by decide +kernel) rfl
+  have tokenWord : other = (Lp.poolKey W t).currency1.toU256 := by
+    change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x244) 32 0) = _
+    rw [packet]
+    exact Lp.callback_word t x _ _ r 0x244 18 _ (by decide +kernel) rfl
+  obtain ⟨length, upperRead, lowerRead, packedRead⟩ :=
+    modifyReply_twoWordChecks delta fees packed upperFits lowerFits rfl
+  let output := delta.toBytes ++ fees.toBytes
+  let m := (site.state.memory.write 0x240 output).write 0x40 (0x280 : U256).toBytes
+  let G := child.checkpoint.gasLeft + (gas - charge)
+  have budget : 841 + 650 + takePairBodyGas g0 g1 ≤ G := by dsimp only [G]; omega
+  obtain ⟨q, prefixPath, calls, pc, same, size, free, ready⟩ :=
+    callback_unnotifiedToTakePairKeeps req paid length flag upperRead lowerRead packedRead upperOK lowerOK
+      spawn entered run settled (show 841 ≤ G by omega)
+  have reached : ReachKeeps site (CallView.CallsAre · [ChildCall ctx child]) fun q =>
+      q.pc = 0x379e ∧ q.context = ctx ∧ Sh after q.state ((callRest v).drop 11) m G 841 :=
+    ⟨q, prefixPath, calls, pc, same, ready⟩
+  obtain ⟨out, middle, tail, countZero⟩ := Lp.etherToken_finishTakePair .leaf
+    (C := child.message.context) (p := 0x280) req reached notStatic depth size free (.inl rfl)
+    budget (by dsimp only [G]; omega) siteGas rfl (afterBound.trans_lt fits) apart nativeMember tokenMember
+    atPayout pending zeroAtPayout ours admitted tokenOutside nativePays tokenPays rules
+    (by change first.and addrMask = 0; rw [nativeWord, and_mask160_addr, native]; rfl)
+    (by change other.toAddress = _; rw [tokenWord, toAddress_toU256, token]) B.token.addr_ne_zero
+    (by change (after.state.get (other.and addrMask).toAddress).code.size ≠ 0
+        rw [tokenWord, and_mask160_addr, toAddress_toU256, token, tokenCode]; exact code)
+    credit0 credit1 count stage0 stage1 sites
+  refine ⟨out, tail.mono (fun items observed => ?_), countZero⟩
+  exact Lp.WithdrawalCallbackCalls.of_settled site access after middle delta fees packet
+    ⟨running, state, _, meter, sub, trail, entered, ⟨run⟩, settled⟩ quiet observed
+
+end Blanc.V4
