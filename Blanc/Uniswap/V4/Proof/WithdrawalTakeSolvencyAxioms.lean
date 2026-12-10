@@ -1,3 +1,4 @@
+import Blanc.Uniswap.V4.Proof.WithdrawalReachedChild
 import Blanc.Uniswap.V4.Proof.WithdrawalCallbackReceipts
 import Blanc.Uniswap.V4.Proof.WithdrawalUsdcLayout
 import Blanc.Uniswap.V4.Proof.WithdrawalCommittedTakes
@@ -176,4 +177,7 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.withdrawalCallback_paidAsOwedAt_of_funded
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.reachedPayment_of_take
   [propext, Classical.choice, Quot.sound]

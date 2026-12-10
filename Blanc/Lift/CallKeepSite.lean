@@ -32,6 +32,24 @@ theorem CallView.mem_calls_of_at {items pre inside post : List CallView.Item} {s
   rw [atSite, CallView.calls_append, CallView.calls, CallView.calls]
   exact List.mem_append_right _ List.mem_cons_self
 
+/-- Filtering the trace to its immediate calls preserves membership in the raw trace. -/
+theorem CallView.call_mem_calls {c : CallView.Call} {inner : List CallView.Item} {w : World}
+    (items : List CallView.Item) :
+    CallView.Item.call c inner w ∈ CallView.calls items ↔ CallView.Item.call c inner w ∈ items := by
+  induction items with
+  | nil => rfl
+  | cons item rest ih =>
+    cases item with
+    | step =>
+      constructor
+      · intro member
+        exact List.mem_cons_of_mem _ (ih.mp member)
+      · intro member
+        rcases List.mem_cons.mp member with impossible | tail
+        · cases impossible
+        · exact ih.mpr tail
+    | call => simp only [CallView.calls, List.mem_cons, ih]
+
 /-- A call found in a one-row list is that row's item, including its raw body and resumed world. -/
 theorem CallView.CallsAre.single_at {items inside : List CallView.Item} {made : CallView.Call}
     {after : World} {P : CallView.Call → List CallView.Item → Prop}

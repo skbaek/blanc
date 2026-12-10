@@ -60,6 +60,11 @@ private theorem own_item_of_immediate {items inner : List Item} {c : Call} {worl
       | step => rw [ownCalls]; exact ih tail
       | call => rw [ownCalls]; exact List.mem_cons_of_mem _ (List.mem_append_right _ (ih tail))
 
+/-- An immediate call is among the calls made by the enclosing execution. -/
+theorem mem_ownCalls_of_immediate {items inner : List Item} {c : Call} {w : World}
+    (present : Item.call c inner w ∈ items) : Item.call c inner w ∈ ownCalls items :=
+  own_item_of_immediate present (.inl rfl)
+
 private abbrev Role := Call → List Item → Prop
 
 /-- Choose the actual raw call for each side represented in the committed trace. A skipped side
