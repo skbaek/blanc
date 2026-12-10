@@ -205,4 +205,20 @@ theorem unsubscribe_runEnds {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Re
     rw [step_of_halt (r := ⟨0x21, ctx, out⟩) decoded]; rfl
   exact ⟨out, ⟨Frame.Run.append path (.halt halted)⟩, spent, after⟩
 
+/-- **The notification's call data**: the 36 bytes the `CALL` at `0x326a` sends are
+`notifyUnsubscribe(uint256)`'s selector `0xaf45dd14` and the token id. -/
+theorem notify_packet (m1 : Memory) (v : Vals) :
+    Array.sliceD (tm8 m1 v).data (0xa0 : U256).toNat (0x24 : U256).toNat 0 =
+      [0xaf, 0x45, 0xdd, 0x14] ++ U256.toBytes v.t := by
+  rw [← read_fst, show (0x24 : U256).toNat = 4 + 32 by decide +kernel, Memory.read_append]
+  unfold tm8
+  rw [read_write_ne (tm7 m1 v) (U256.toNat 0xa0) 4 (U256.toNat 0xa4) (U256.toBytes v.t)
+      (Or.inr (by decide +kernel)),
+    show (0xa0 : U256).toNat + 4 = U256.toNat 0xa4 by decide +kernel]
+  have exact := Memory.read_write_exact (tm7 m1 v) (U256.toNat 0xa4) (U256.toBytes v.t)
+  rw [U256.length_toBytes] at exact
+  rw [exact, read_prefix_of_wordAt (tm7 m1 v) _ 4 _ (by decide)
+    (by unfold tm7; exact wordAt_mstore _ _ _)]
+  rfl
+
 end Blanc.Lift.UniswapV4.PositionManager.GasUnsubscribe

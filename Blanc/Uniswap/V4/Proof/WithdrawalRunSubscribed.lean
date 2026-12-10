@@ -69,6 +69,9 @@ theorem Lp.unsubscribeCalldata_word (t : U256) :
     show (32 : Nat) = t.toBytes.length from (U256.length_toBytes t).symm, bytes_window_all]
   exact U256.toU256_toBytes t
 
+/-- **`notifyUnsubscribe(t)`'s call data**: the selector `0xaf45dd14` and the token id. -/
+def Lp.notifyUnsubscribeCalldata (t : U256) : Bytes := [0xaf, 0x45, 0xdd, 0x14] ++ t.toBytes
+
 /-- **The withdrawal of a subscribed position**: the position manager's
 `multicall([unsubscribe(t), modifyLiquidities(unlockData, deadline)])`, the second element being
 the withdrawal request `Lp.withdrawalUntil w t x r deadline`. -/
@@ -82,7 +85,11 @@ def Lp.subscribedWithdrawal (w : World) (t : U256) (x : Nat) (r : Address) (dead
 the position manager in `ctx` that starts in `W` has, at pc `0x1be1`, a call made in `ctx` whose
 code ran: `unsubscribe(t)`'s, a plain call from `ctx`'s sender to the position manager's code
 as the position manager, with `ctx`'s value, not static, one level deeper, in the same block,
-starting in `W` and succeeding with no output in a world `W1` that `NotifyAfter` names; and
+starting in `W` and succeeding with no output in a world `W1` that `NotifyAfter` names, and,
+when the subscriber has code and is not a precompile, having inside it at pc `0x326a` the
+`notifyUnsubscribe(t)` call of the subscriber (from the position manager, no value, not static,
+two levels deeper, at most `150000` gas, starting in `world2 W ctx v`, both subscriber words
+cleared); and
 later, again at pc `0x1be1`, the call of `request` in the same context, starting in `W1`, of which
 `Then` holds with `W1` and what its code tried. -/
 def Lp.SubscribedCalls (W : World) (ctx : CallContext) (v : PositionManager.GasUnsubscribe.Vals)
@@ -104,6 +111,18 @@ def Lp.SubscribedCalls (W : World) (ctx : CallContext) (v : PositionManager.GasU
     unsub.message.context.calldata = Lp.unsubscribeCalldata t ∧
     unsub.start = W ∧
     (∃ gas meter sub trail, unsub.result = .ok (.success [] gas meter W1 sub trail)) ∧
+    (((world2 W ctx v).state.get v.subWord.toAddress).code.size.toU256 ≠ 0 →
+      ¬ ctx.block.rules.isPrecompile v.subWord.toAddress →
+      Lp.CallAt inside1 unsub.message.context 0x326a fun notify _ =>
+        notify.message.kind = .call ∧
+        notify.message.context.caller = Posm.addr ∧
+        notify.message.context.recipient = v.subWord.toAddress ∧
+        notify.message.context.value = 0 ∧
+        notify.message.context.isStatic = false ∧
+        notify.message.context.depthLeft = ctx.depthLeft - 1 - 1 ∧
+        notify.message.context.calldata = Lp.notifyUnsubscribeCalldata t ∧
+        notify.message.gas ≤ 150000 ∧
+        notify.start = world2 W ctx v) ∧
     q2.pc = 0x1be1 ∧ q2.context = ctx ∧ removal.caller = some ctx ∧ removal.ranCode = true ∧
     removal.message.kind = .call ∧
     removal.message.context.caller = ctx.caller ∧
@@ -265,6 +284,44 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     installed (by show ctx.depthLeft - 1 ≠ 0; omega) lock hnd returns sh1 grant1
     (by show except64th (G - 1700 - acc1) < 2 ^ 256; omega)
   have sp1 : except64th (G - 1700 - acc1) ≤ out1.machine.gasLeft + 230000 := spent1
+  have notifies : ((world2 W ctx v).state.get v.subWord.toAddress).code.size.toU256 ≠ 0 →
+      ¬ ctx.block.rules.isPrecompile v.subWord.toAddress →
+      Lp.CallAt (CallView.tried run1) f1.message.context 0x326a fun notify _ =>
+        notify.message.kind = .call ∧
+        notify.message.context.caller = Posm.addr ∧
+        notify.message.context.recipient = v.subWord.toAddress ∧
+        notify.message.context.value = 0 ∧
+        notify.message.context.isStatic = false ∧
+        notify.message.context.depthLeft = ctx.depthLeft - 1 - 1 ∧
+        notify.message.context.calldata = Lp.notifyUnsubscribeCalldata t ∧
+        notify.message.gas ≤ 150000 ∧
+        notify.start = world2 W ctx v := by
+    intro present npre
+    obtain ⟨q, ⟨p⟩, qpc, qctx, qworld, m1, access, grant, glo, qstep⟩ :=
+      PositionManager.GasUnsubscribe.unsubscribe_notifies (ctx := f1.message.context) (W := W)
+        (v := v) R1 ⟨Rd.owner, Rd.approved, Rd.operator, Rd.sub, Rd.info⟩ F A ⟨Re.sub2⟩
+        (by show (false || ctx.isStatic) = false; rw [hstatic]; rfl)
+        (by rw [cd1, Lp.unsubscribeCalldata_length])
+        (by rw [cd1]; exact Lp.unsubscribeCalldata_selector t)
+        installed (by show ctx.depthLeft - 1 ≠ 0; omega) lock hnd present sh1 grant1
+        (by show except64th (G - 1700 - acc1) < 2 ^ 256; omega)
+    obtain ⟨cr, ent, _, _, shn⟩ := enter_call_fresh
+      (f := PositionManager.GasUnsubscribe.notifyChild f1.message.context
+        (world2 W f1.message.context v) q.state v m1 grant access)
+      (a := v.subWord.toAddress) rfl rfl rfl
+      (by
+        have hb : (PositionManager.GasUnsubscribe.notifyChild f1.message.context
+            (world2 W f1.message.context v) q.state v m1 grant access).message.context.block =
+              ctx.block := rfl
+        rw [hb]
+        exact npre)
+    obtain ⟨pre, raw, c, after, post, htried⟩ := CallView.tried_call_at run1 p qstep ent
+    refine ⟨pre, q, _, _, after, post, htried, qpc, qctx, by rw [qctx], rfl, rfl, hrec, rfl, rfl,
+      by show (false || (false || ctx.isStatic)) = false; rw [hstatic]; rfl, rfl, ?_, glo,
+      shn.world.trans qworld⟩
+    show Array.sliceD (PositionManager.GasUnsubscribe.tm8 m1 v).data _ _ 0 = _
+    rw [PositionManager.GasUnsubscribe.notify_packet, ht]
+    rfl
   obtain ⟨meter1, sub1, trail1, settled1⟩ := settle_finished_call (f := f1) (output := [])
     (out := out1) rfl
   have o1le : out1.machine.gasLeft ≤ except64th (G - 1700 - acc1) :=
@@ -361,7 +418,7 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     CallView.tried p1, ⟨0x1be1, ctx, st1⟩, _, _, _, CallView.tried p12, ⟨0x1be1, ctx, st2⟩, _, _, _,
     CallView.tried tail, tried, rfl, rfl, rfl, rfl, rfl, rfl, hrec, ?_, rfl,
     by show (false || ctx.isStatic) = false; rw [hstatic]; rfl, rfl, rfl, cd1, sh1.world,
-    ⟨_, _, _, _, settled1⟩, rfl, rfl, rfl, rfl, by rw [← hf2]; rfl, by rw [← hf2]; rfl,
+    ⟨_, _, _, _, settled1⟩, notifies, rfl, rfl, rfl, rfl, by rw [← hf2]; rfl, by rw [← hf2]; rfl,
     by rw [← hf2]; exact hrec, ?_, by rw [← hf2]; rfl, static2, by rw [← hf2]; rfl, f2block,
     cd2, sh2.world, ⟨out2.machine.gasLeft, meter2, sub2, trail2, ?_⟩, ?_⟩
   · show (W.state.get posmWord.toAddress).code = Posm.code
