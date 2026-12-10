@@ -108,4 +108,29 @@ theorem RunKeeps.single {r : Frame.Running} {e : Except Fault Frame.Exit}
       | nil => exact ⟨made, inside, after, rfl, ht.1⟩
       | cons j L => cases j <;> exact ht.2.elim
 
+/-- **The call item of a child spawned in `ctx`**: a call made in `ctx` with the child's message,
+whose item is the child's (`CallItemOf`). -/
+def ChildCall (ctx : CallContext) (child : Frame) (made : CallView.Call)
+    (inside : List CallView.Item) : Prop :=
+  made.caller = some ctx ∧ made.message = child.message ∧ CallItemOf child made inside
+
+/-- **A call whose callee ran and settled comes first** in a stretch: a child entered to run
+`run`, settled to `result`, and resumed the caller, then the stretch after it; the call is the
+child's (`ChildCall`). -/
+theorem ReachKeeps.settledRan {r : Frame.Running} {child : Frame} {pending : Pending} {pc : Nat}
+    {running : Frame.Running} {raw : Frame.Exit} {result : Frame.Result} {resumed : Frame.State}
+    {Ps : List (CallView.Call → List CallView.Item → Prop)} {P : Frame.Running → Prop}
+    (spawn : step r = .ok (.spawn child pending pc)) (entered : enter child = .run running)
+    (run : Frame.Run running (.exit (.ok raw))) (settled : settle child raw = .ok result)
+    (restart : resumeCaller r.context.block.rules child pending (.ok result) = .ok resumed)
+    (tail : ReachKeeps ⟨pc, r.context, resumed⟩ (CallView.CallsAre · Ps) P) :
+    ReachKeeps r (CallView.CallsAre · (ChildCall r.context child :: Ps)) P := by
+  have restartRaw : resumeCaller r.context.block.rules child pending
+      (.ok raw >>= settle child) = .ok resumed := by
+    change resumeCaller r.context.block.rules child pending (settle child raw) = .ok resumed
+    rw [settled]
+    exact restart
+  exact ReachKeeps.ranAre (Qc := fun _ => True) spawn entered ⟨run, trivial⟩ restartRaw
+    (fun c _ => ⟨rfl, rfl, .inr ⟨rfl, running, .ok raw, c, entered, rfl, rfl, rfl⟩⟩) tail
+
 end Blanc.Lift
