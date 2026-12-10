@@ -148,7 +148,7 @@ theorem replyTail {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory
 /-- **The manager's transient read `307`** (`0x4e49`, `exttload` of a currency's delta): one
 `STATICCALL`, whose reply it decodes (`47`). -/
 theorem spec307 (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) :
+    (safe : SendsSafe C) :
     FnSpec F S C t_4e49_c307 3 1 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -163,7 +163,8 @@ theorem spec307 (rules : F.start.context.block.rules.stateGas = none)
   fmp_simp at hm
   have ⟨lo, hi⟩ := fmp
   generalize M.wordAt 0x40 = Q at hst hm lo hi
-  refine Ahead.staticcallC rules hC hs hc hst hm ?_
+  refine Ahead.staticcallSafe rules safe hs hc hst hm
+    (Or.inr (by unfold SafeHead; head_simp; decide +kernel)) ?_
   intro nx flag bytes hs hc hst blen hm
   obtain ⟨M2, hm, f2⟩ : ∃ M2, nx.start.state.memory.ByteEq M2 ∧ FmpOk M2 :=
     ⟨_, hm, fmpOk_of_wordAt (M := M) (by fmp_simp) fmp⟩
@@ -172,7 +173,7 @@ theorem spec307 (rules : F.start.context.block.rules.stateGas = none)
 /-- **The balance read `305`** (`0x4cd1`, of this contract): `SELFBALANCE` for the native
 currency, else the token's `balanceOf` by one `STATICCALL`. -/
 theorem spec305 (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) :
+    (safe : SendsSafe C) :
     FnSpec F S C t_4cd1_c305 1 1 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -195,7 +196,8 @@ theorem spec305 (rules : F.start.context.block.rules.stateGas = none)
     rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
     have ⟨lo, hi⟩ := fmp
     generalize M.wordAt 0x40 = Q at hst hm lo hi
-    refine Ahead.staticcallC rules hC hs hc hst hm ?_
+    refine Ahead.staticcallSafe rules safe hs hc hst hm
+      (Or.inr (by unfold SafeHead; head_simp; decide +kernel)) ?_
     intro nx flag bytes hs hc hst blen hm
     obtain ⟨M2, hm, f2⟩ : ∃ M2, nx.start.state.memory.ByteEq M2 ∧ FmpOk M2 :=
       ⟨_, hm, fmpOk_of_wordAt (M := M) (by fmp_simp) fmp⟩
@@ -204,7 +206,7 @@ theorem spec305 (rules : F.start.context.block.rules.stateGas = none)
 /-- **The balance read `308`** (`0x4bdf`, of an account): `BALANCE` for the native currency, else
 the token's `balanceOf` by one `STATICCALL`. -/
 theorem spec308 (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) :
+    (safe : SendsSafe C) :
     FnSpec F S C t_4bdf_c308 2 1 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -227,7 +229,8 @@ theorem spec308 (rules : F.start.context.block.rules.stateGas = none)
     rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
     have ⟨lo, hi⟩ := fmp
     generalize M.wordAt 0x40 = Q at hst hm lo hi
-    refine Ahead.staticcallC rules hC hs hc hst hm ?_
+    refine Ahead.staticcallSafe rules safe hs hc hst hm
+      (Or.inr (by unfold SafeHead; head_simp; decide +kernel)) ?_
     intro nx flag bytes hs hc hst blen hm
     obtain ⟨M2, hm, f2⟩ : ∃ M2, nx.start.state.memory.ByteEq M2 ∧ FmpOk M2 :=
       ⟨_, hm, fmpOk_of_wordAt (M := M) (by fmp_simp) fmp⟩
@@ -235,7 +238,7 @@ theorem spec308 (rules : F.start.context.block.rules.stateGas = none)
 
 /-- **The currency's delta `299`** (`0x4ddd`): reads it by `307`, reverts if negative. -/
 theorem spec299 (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) :
+    (safe : SendsSafe C) :
     FnSpec F S C t_4ddd_c299 1 1 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -247,7 +250,7 @@ theorem spec299 (rules : F.start.context.block.rules.stateGas = none)
   act_walk
   refine Ahead.enterCall (show cert.prog[307]? = some t_4e49_c307 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec307 rules hC nx ek' M [_, _, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec307 rules safe nx ek' M [_, _, _] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M' outs same hc olen hst hm f
   match outs, olen with
   | [o], _ =>
@@ -270,7 +273,7 @@ theorem spec299 (rules : F.start.context.block.rules.stateGas = none)
 /-- **The currency's debt `304`** (`0x4c5f`): reads its delta by `307`, reverts if positive,
 negates it (`150`). -/
 theorem spec304 (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) :
+    (safe : SendsSafe C) :
     FnSpec F S C t_4c5f_c304 1 1 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -282,7 +285,7 @@ theorem spec304 (rules : F.start.context.block.rules.stateGas = none)
   act_walk
   refine Ahead.enterCall (show cert.prog[307]? = some t_4e49_c307 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec307 rules hC nx ek' M [_, _, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec307 rules safe nx ek' M [_, _, _] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M' outs same hc olen hst hm f
   match outs, olen with
   | [o], _ =>

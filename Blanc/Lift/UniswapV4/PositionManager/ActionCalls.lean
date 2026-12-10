@@ -639,7 +639,7 @@ theorem spec279 (rules : F.start.context.block.rules.stateGas = none) (safe : Se
 
 /-- **Taking two currencies `276`** (`0x412c`): a balance read (`299`) and a `take` (`281`) for
 each. -/
-theorem spec276 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem spec276 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     FnSpec F S C t_412c_c276 3 0 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -651,13 +651,13 @@ theorem spec276 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   act_walk
   refine Ahead.enterCall (show cert.prog[299]? = some t_4ddd_c299 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec299 rules hC nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec299 rules safe nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M' outs same hc olen hst hm fmp
   match outs, olen with
   | [o], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules safe hC
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_39bb_c276] at hs
   simp only [List.cons_append, List.nil_append] at hst
@@ -670,20 +670,20 @@ theorem spec276 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   | [], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules safe hC
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_413e_c276] at hs
   simp only [List.nil_append] at hst
   act_walk
   refine Ahead.enterCall (show cert.prog[299]? = some t_4ddd_c299 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec299 rules hC nx ek' M' [_] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec299 rules safe nx ek' M' [_] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M' outs same hc olen hst hm fmp
   match outs, olen with
   | [o], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules safe hC
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_39bb_c276_1] at hs
   simp only [List.cons_append, List.nil_append] at hst
@@ -709,7 +709,7 @@ theorem entry150 : cert.entries[150]? = some ⟨0x3e06, [.unk, .ret], 1⟩ := rf
 
 /-- **Closing a currency `283`** (`0x3e32`): the manager's delta (`307`); a debt is settled (`279`),
 a credit taken (`281`). -/
-theorem spec283 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem spec283 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     FnSpec F S C t_3e32_c283 1 0 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -721,13 +721,13 @@ theorem spec283 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   act_walk
   refine Ahead.enterCall (show cert.prog[307]? = some t_4e49_c307 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec307 rules hC nx ek' M [_, _, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec307 rules safe nx ek' M [_, _, _] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M' outs same hc olen hst hm fmp
   match outs, olen with
   | [o], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules safe hC
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_3e5d_c283] at hs
   simp only [List.cons_append, List.nil_append] at hst
@@ -782,7 +782,7 @@ theorem spec283 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
 
 /-- **Sweeping a currency `285`** (`0x3d07`): this contract's balance (`305`), then a transfer
 (`210`) unless it is zero. -/
-theorem spec285 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem spec285 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     FnSpec F S C t_3d07_c285 2 0 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -794,7 +794,7 @@ theorem spec285 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   act_walk
   refine Ahead.enterCall (show cert.prog[305]? = some t_4cd1_c305 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec305 rules hC nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec305 rules safe nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M' outs same hc olen hst hm fmp
   match outs, olen with
   | [o], _ =>
@@ -833,7 +833,7 @@ theorem spec285 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
 
 /-- **Clearing a currency `284`** (`0x3d25`): the manager's delta (`299`); above the limit, a `take`
 (`281`); else the manager's `clear` (data beginning with `0x80`). -/
-theorem spec284 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem spec284 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     FnSpec F S C t_3d25_c284 2 0 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -845,7 +845,7 @@ theorem spec284 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   act_walk
   refine Ahead.enterCall (show cert.prog[299]? = some t_4ddd_c299 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec299 rules hC nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec299 rules safe nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M' outs same hc olen hst hm fmp
   match outs, olen with
   | [o], _ =>
@@ -1007,7 +1007,7 @@ theorem tail0339 : FnSpec F S C t_0339_c2 1 1 fun _ => True := by
   exact k mid M [_] same hc rfl hst hm fmp
 
 /-- **A currency's balance `278`** (`0x3fa1`): this contract's (`305`/`304`), by static calls. -/
-theorem spec278 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) :
+theorem spec278 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     FnSpec F S C t_3fa1_c278 2 1 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -1023,7 +1023,7 @@ theorem spec278 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
     act_walk
     refine Ahead.enterCall (show cert.prog[305]? = some t_4cd1_c305 from rfl) hs hc hst hm hw ?_
     intro nx ek' hs hc hst hm hw cont
-    refine spec305 rules hC nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
+    refine spec305 rules safe nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
     intro mid M' outs same hc olen hst hm fmp
     match outs, olen with
     | [o], _ =>
@@ -1044,7 +1044,7 @@ theorem spec278 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   act_walk
   refine Ahead.enterCall (show cert.prog[304]? = some t_4c5f_c304 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec304 rules hC nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec304 rules safe nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M' outs same hc olen hst hm fmp
   match outs, olen with
   | [o], _ =>
@@ -1054,7 +1054,7 @@ theorem spec278 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   exact tail0339 mid ek M' [_] _ _ rfl trivial fmp hs hc hst hm k
 
 /-- **The manager's delta `280`** (`0x3eb6`), by a static call (`299`). -/
-theorem spec280 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) :
+theorem spec280 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     FnSpec F S C t_3eb6_c280 2 1 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -1074,7 +1074,7 @@ theorem spec280 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   act_walk
   refine Ahead.enterCall (show cert.prog[299]? = some t_4ddd_c299 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec299 rules hC nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec299 rules safe nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M' outs same hc olen hst hm fmp
   match outs, olen with
   | [o], _ =>
@@ -1084,7 +1084,7 @@ theorem spec280 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   exact tail0339 mid ek M' [_] _ _ rfl trivial fmp hs hc hst hm k
 
 /-- **`WETH`'s balance `286`** (`0x3b54`): a static `balanceOf` (`308`), then `304` for the full-balance sentinel. -/
-theorem spec286 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) :
+theorem spec286 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     FnSpec F S C t_3b54_c286 2 1 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -1096,13 +1096,13 @@ theorem spec286 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   act_walk
   refine Ahead.enterCall (show cert.prog[308]? = some t_4bdf_c308 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec308 rules hC nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec308 rules safe nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M outs same hc olen hst hm fmp
   match outs, olen with
   | [o], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   simp only [List.cons_append, List.nil_append] at hst
   dsimp only [t_3b5f_c286] at hs
@@ -1126,7 +1126,7 @@ theorem spec286 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   act_walk
   refine Ahead.enterCall (show cert.prog[304]? = some t_4c5f_c304 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec304 rules hC nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec304 rules safe nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M' outs same hc olen hst hm fmp
   match outs, olen with
   | [o], _ =>
@@ -1141,7 +1141,7 @@ theorem spec286 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   exact spec37 nx ek M' [_, _, _] _ _ rfl trivial fmp hs hc hst hm k
 
 /-- **This contract's balance of a token `289`** (`0x3ad4`): a static `balanceOf` (`308`), then `304` for the full-balance sentinel. -/
-theorem spec289 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) :
+theorem spec289 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     FnSpec F S C t_3ad4_c289 2 1 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -1153,13 +1153,13 @@ theorem spec289 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   act_walk
   refine Ahead.enterCall (show cert.prog[308]? = some t_4bdf_c308 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec308 rules hC nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec308 rules safe nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M outs same hc olen hst hm fmp
   match outs, olen with
   | [o], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   simp only [List.cons_append, List.nil_append] at hst
   dsimp only [t_3adf_c289] at hs
@@ -1180,7 +1180,7 @@ theorem spec289 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ 
   act_walk
   refine Ahead.enterCall (show cert.prog[304]? = some t_4c5f_c304 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec304 rules hC nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec304 rules safe nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M' outs same hc olen hst hm fmp
   match outs, olen with
   | [o], _ =>

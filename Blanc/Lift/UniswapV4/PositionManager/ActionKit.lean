@@ -110,6 +110,29 @@ theorem Ahead.callSafe {ctx : CallContext} {mem : Memory} {gas target value ii s
   · refine safe _ s sp ?_ ?_ <;> rw [first] <;> split
     all_goals first | decide | assumption
 
+/-- **Pass a `STATICCALL` whose input starts with a safe byte**, or is empty: the spawn meets `C`
+by `SendsSafe`, static or not. -/
+theorem Ahead.staticcallSafe {ctx : CallContext} {mem : Memory} {gas target ii size oi os : U256}
+    {rest : List U256} (hn : ctx.block.rules.stateGas = none) (safe : SendsSafe C)
+    (run : SFunc.RunPrefix c nd (.next (.message .staticcall) f) endN) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = gas :: target :: ii :: size :: oi :: os :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (head : size.toNat = 0 ∨ SafeHead (mem.byteAt ii.toNat))
+    (k : ∀ nx (flag : U256) (bytes : Bytes), SFunc.RunPrefix c nx f endN →
+      nx.start.context = ctx → nx.start.state.stack = flag :: rest → bytes.length ≤ os.toNat →
+      nx.start.state.memory.ByteEq (mem.write oi.toNat bytes) → Ahead F S C nx endN) :
+    Ahead F S C nd endN := by
+  refine Ahead.staticcall hn run hc hst hm ?_ k
+  intro s sp data
+  have first : s.child.message.context.calldata.headD 0 =
+      if size.toNat = 0 then 0 else mem.byteAt ii.toNat := by
+    rw [data, Memory.read_headD]
+  rcases head with zero | ⟨h1, h2⟩
+  · rw [zero] at first; simp only [↓reduceIte] at first
+    exact safe _ s sp (by rw [first]; decide) (by rw [first]; decide)
+  · refine safe _ s sp ?_ ?_ <;> rw [first] <;> split
+    all_goals first | decide | assumption
+
 /-- Pass a `STATICCALL` whose spawn `C` admits because it is static. -/
 theorem Ahead.staticcallC {ctx : CallContext} {mem : Memory} {gas target ii size oi os : U256}
     {rest : List U256} (hn : ctx.block.rules.stateGas = none)

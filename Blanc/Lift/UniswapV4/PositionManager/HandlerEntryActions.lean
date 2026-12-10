@@ -5,8 +5,9 @@ import Blanc.Lift.UniswapV4.PositionManager.ActionBodies
 
 Row B2f of goal `blanc-uniswap-line-v1`: the burn handler (`HandlerEntryBurn.burnSpec`) and the nine
 non-handler action bodies (`ActionBodies`) discharge the fields of `HandlerEntry.ActionSpecs` for
-codes `0x03` and `nonHandlerCodes`. The bodies add one premise to burn's: `SendsSafe C`, every `CALL`
-whose data is empty or begins with neither `0x5a` (`modifyLiquidity`) nor `0x48` (`unlock`) meets `C`.
+codes `0x03` and `nonHandlerCodes`. The bodies add one premise to burn's: `SendsSafe C`, every spawn
+(static or not) whose data is empty or begins with neither `0x5a` (`modifyLiquidity`) nor `0x48`
+(`unlock`) meets `C`.
 -/
 
 namespace Blanc.Lift.UniswapV4.PositionManager.HandlerEntryActions
@@ -44,14 +45,34 @@ theorem burnAndPlainSpecs (rules : F.start.context.block.rules.stateGas = none)
   burn _ := burnSpec rules hS hSub hC hLiq hNotify
   increaseDeltas h := absurd h (by decide)
   mintDeltas h := absurd h (by decide)
-  settle _ := body0b rules hC safe
-  settlePair _ := body0d rules hC safe
-  take _ := body0e rules hC safe
-  takePair _ := body11 rules hC safe
-  closeCurrency _ := body12 rules hC safe
-  clearOrTake _ := body13 rules hC safe
-  sweep _ := body14 rules hC safe
-  wrap _ := body15 rules hC safe
-  unwrap _ := body16 rules hC safe
+  settle _ := body0b rules safe
+  settlePair _ := body0d rules safe
+  take _ := body0e rules safe
+  takePair _ := body11 rules safe
+  closeCurrency _ := body12 rules safe
+  clearOrTake _ := body13 rules safe
+  sweep _ := body14 rules safe
+  wrap _ := body15 rules safe
+  unwrap _ := body16 rules safe
+
+/-- **Requests of non-handler actions only**: under `SendsSafe C` alone, at any `S`, the action
+specs for requests whose every action is in `nonHandlerCodes`. -/
+theorem plainSpecs (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
+    ActionSpecs F S C (· ∈ nonHandlerCodes) where
+  increase h := absurd h (by decide)
+  decrease h := absurd h (by decide)
+  mint h := absurd h (by decide)
+  burn h := absurd h (by decide)
+  increaseDeltas h := absurd h (by decide)
+  mintDeltas h := absurd h (by decide)
+  settle _ := body0b rules safe
+  settlePair _ := body0d rules safe
+  take _ := body0e rules safe
+  takePair _ := body11 rules safe
+  closeCurrency _ := body12 rules safe
+  clearOrTake _ := body13 rules safe
+  sweep _ := body14 rules safe
+  wrap _ := body15 rules safe
+  unwrap _ := body16 rules safe
 
 end Blanc.Lift.UniswapV4.PositionManager.HandlerEntryActions

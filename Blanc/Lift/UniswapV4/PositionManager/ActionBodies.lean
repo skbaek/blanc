@@ -4,10 +4,12 @@ import Blanc.Lift.UniswapV4.PositionManager.ActionCalls
 
 Row B2f of goal `blanc-uniswap-line-v1`. The nine action bodies the dispatcher `239` runs for codes
 `0x0b`, `0x0d`, `0x0e`, `0x11`–`0x16` meet `BodySpec` at any store predicate `S` (none of them
-reaches an `SSTORE`) and any spawn predicate `C` that holds at every static spawn and at every
-`CALL` whose data is empty or begins with a byte other than `0x5a` and `0x48` (`SendsSafe`). With
-`burnSpec`, they give the action specs of every request whose actions are burns or non-handler
-actions.
+reaches an `SSTORE`) and any spawn predicate `C` that holds at every spawn, static or not, whose
+data is empty or begins with a byte other than `0x5a` and `0x48` (`SendsSafe`): every `CALL` and
+`STATICCALL` they make is shown to send such data (the manager's `take`, `sync`, `settle`, `clear`
+and `exttload`, `WETH`'s `deposit` and `withdraw`, `Permit2`'s `transferFrom`, a token's `transfer`
+and `balanceOf`, or native value with no data). With `burnSpec`, they give the action specs of every
+request whose actions are burns or non-handler actions.
 -/
 
 namespace Blanc.Lift.UniswapV4.PositionManager.ActionBodies
@@ -21,8 +23,7 @@ variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node 
 
 /-- **Settling a pair `274`** (`0x4147`): for each currency, this contract's balance (`304`, static)
 and `sync`-and-`settle` (`279`). -/
-theorem spec274 (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem spec274 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     FnSpec F S C t_4147_c274 2 0 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -34,13 +35,13 @@ theorem spec274 (rules : F.start.context.block.rules.stateGas = none)
   act_walk
   refine Ahead.enterCall (show cert.prog[304]? = some t_4c5f_c304 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec304 rules hC nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec304 rules safe nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M outs same hc olen hst hm fmp
   match outs, olen with
   | [o0], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_3989_c274] at hs
   simp only [List.cons_append, List.nil_append] at hst
@@ -53,20 +54,20 @@ theorem spec274 (rules : F.start.context.block.rules.stateGas = none)
   | [], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_417c_c274] at hs
   simp only [List.nil_append] at hst
   act_walk
   refine Ahead.enterCall (show cert.prog[304]? = some t_4c5f_c304 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec304 rules hC nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec304 rules safe nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M outs same hc olen hst hm fmp
   match outs, olen with
   | [o0], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_3989_c274_1] at hs
   simp only [List.cons_append, List.nil_append] at hst
@@ -79,7 +80,7 @@ theorem spec274 (rules : F.start.context.block.rules.stateGas = none)
   | [], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_02b5_c274] at hs
   simp only [List.nil_append] at hst
@@ -89,8 +90,7 @@ theorem spec274 (rules : F.start.context.block.rules.stateGas = none)
   exact k mid M [] same hc rfl hst hm fmp
 
 /-- **Action `0x0b`'s body** (`t_3964_c239`): decode, read the currency's balance (`278`), `sync` and `settle` (`279`). -/
-theorem body0b (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem body0b (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     BodySpec F S C t_3964_c239 3 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -124,13 +124,13 @@ theorem body0b (rules : F.start.context.block.rules.stateGas = none)
   act_walk
   refine Ahead.enterCall (show cert.prog[278]? = some t_3fa1_c278 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec278 rules hC nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec278 rules safe nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M outs same hc olen hst hm fmp
   match outs, olen with
   | [o0], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_3989_c239] at hs
   simp only [List.cons_append, List.nil_append] at hst
@@ -143,7 +143,7 @@ theorem body0b (rules : F.start.context.block.rules.stateGas = none)
   | [], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_02b5_c239] at hs
   simp only [List.nil_append] at hst
@@ -153,8 +153,7 @@ theorem body0b (rules : F.start.context.block.rules.stateGas = none)
   exact k mid M same hc hst hm fmp
 
 /-- **Action `0x0d`'s body** (`t_3920_c239`): decode, settle a pair (`274`). -/
-theorem body0d (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem body0d (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     BodySpec F S C t_3920_c239 3 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -177,13 +176,13 @@ theorem body0d (rules : F.start.context.block.rules.stateGas = none)
   act_walk
   refine Ahead.enterCall (show cert.prog[274]? = some t_4147_c274 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec274 rules hC safe nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec274 rules safe nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M outs same hc olen hst hm fmp
   match outs, olen with
   | [], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_02b5_c239] at hs
   simp only [List.nil_append] at hst
@@ -193,8 +192,7 @@ theorem body0d (rules : F.start.context.block.rules.stateGas = none)
   exact k mid M same hc hst hm fmp
 
 /-- **Action `0x0e`'s body** (`t_3998_c239`): decode, read the delta (`280`), `take` (`281`). -/
-theorem body0e (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem body0e (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     BodySpec F S C t_3998_c239 3 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -228,13 +226,13 @@ theorem body0e (rules : F.start.context.block.rules.stateGas = none)
   act_walk
   refine Ahead.enterCall (show cert.prog[280]? = some t_3eb6_c280 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec280 rules hC nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec280 rules safe nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M outs same hc olen hst hm fmp
   match outs, olen with
   | [o0], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_39bb_c239] at hs
   simp only [List.cons_append, List.nil_append] at hst
@@ -247,7 +245,7 @@ theorem body0e (rules : F.start.context.block.rules.stateGas = none)
   | [], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_02b5_c239] at hs
   simp only [List.nil_append] at hst
@@ -257,8 +255,7 @@ theorem body0e (rules : F.start.context.block.rules.stateGas = none)
   exact k mid M same hc hst hm fmp
 
 /-- **Action `0x11`'s body** (`t_393c_c239`): decode, take a pair (`276`). -/
-theorem body11 (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem body11 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     BodySpec F S C t_393c_c239 3 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -292,13 +289,13 @@ theorem body11 (rules : F.start.context.block.rules.stateGas = none)
   act_walk
   refine Ahead.enterCall (show cert.prog[276]? = some t_412c_c276 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec276 rules hC safe nx ek' M [_, _, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec276 rules safe nx ek' M [_, _, _] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M outs same hc olen hst hm fmp
   match outs, olen with
   | [], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_02b5_c239] at hs
   simp only [List.nil_append] at hst
@@ -308,8 +305,7 @@ theorem body11 (rules : F.start.context.block.rules.stateGas = none)
   exact k mid M same hc hst hm fmp
 
 /-- **Action `0x12`'s body** (`t_39ca_c239`): decode, close the currency (`283`). -/
-theorem body12 (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem body12 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     BodySpec F S C t_39ca_c239 3 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -332,13 +328,13 @@ theorem body12 (rules : F.start.context.block.rules.stateGas = none)
   act_walk
   refine Ahead.enterCall (show cert.prog[283]? = some t_3e32_c283 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec283 rules hC safe nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec283 rules safe nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M outs same hc olen hst hm fmp
   match outs, olen with
   | [], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_02b5_c239] at hs
   simp only [List.nil_append] at hst
@@ -348,8 +344,7 @@ theorem body12 (rules : F.start.context.block.rules.stateGas = none)
   exact k mid M same hc hst hm fmp
 
 /-- **Action `0x13`'s body** (`t_39e5_c239`): decode, clear or take (`284`). -/
-theorem body13 (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem body13 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     BodySpec F S C t_39e5_c239 3 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -372,13 +367,13 @@ theorem body13 (rules : F.start.context.block.rules.stateGas = none)
   act_walk
   refine Ahead.enterCall (show cert.prog[284]? = some t_3d25_c284 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec284 rules hC safe nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec284 rules safe nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M outs same hc olen hst hm fmp
   match outs, olen with
   | [], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_02b5_c239] at hs
   simp only [List.nil_append] at hst
@@ -388,8 +383,7 @@ theorem body13 (rules : F.start.context.block.rules.stateGas = none)
   exact k mid M same hc hst hm fmp
 
 /-- **Action `0x14`'s body** (`t_3a01_c239`): decode, sweep (`285`). -/
-theorem body14 (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem body14 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     BodySpec F S C t_3a01_c239 3 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -423,13 +417,13 @@ theorem body14 (rules : F.start.context.block.rules.stateGas = none)
   act_walk
   refine Ahead.enterCall (show cert.prog[285]? = some t_3d07_c285 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec285 rules hC safe nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec285 rules safe nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M outs same hc olen hst hm fmp
   match outs, olen with
   | [], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_02b5_c239] at hs
   simp only [List.nil_append] at hst
@@ -439,8 +433,7 @@ theorem body14 (rules : F.start.context.block.rules.stateGas = none)
   exact k mid M same hc hst hm fmp
 
 /-- **Action `0x15`'s body** (`t_3a28_c239`): decode, read the balance (`286`), `WETH`'s `deposit` (`287`). -/
-theorem body15 (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem body15 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     BodySpec F S C t_3a28_c239 3 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -463,13 +456,13 @@ theorem body15 (rules : F.start.context.block.rules.stateGas = none)
   act_walk
   refine Ahead.enterCall (show cert.prog[286]? = some t_3b54_c286 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec286 rules hC nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec286 rules safe nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M outs same hc olen hst hm fmp
   match outs, olen with
   | [o0], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_3a68_c239] at hs
   simp only [List.cons_append, List.nil_append] at hst
@@ -482,7 +475,7 @@ theorem body15 (rules : F.start.context.block.rules.stateGas = none)
   | [], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_02b5_c239] at hs
   simp only [List.nil_append] at hst
@@ -492,8 +485,7 @@ theorem body15 (rules : F.start.context.block.rules.stateGas = none)
   exact k mid M same hc hst hm fmp
 
 /-- **Action `0x16`'s body** (`t_3a82_c239`): decode, read `WETH`'s balance (`289`), `WETH`'s `withdraw` (`290`). -/
-theorem body16 (rules : F.start.context.block.rules.stateGas = none)
-    (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+theorem body16 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
     BodySpec F S C t_3a82_c239 3 fun _ => True := by
   intro nd ek M args ret rest len _ fmp hs hc hst hm k
   match args, len, hst with
@@ -516,13 +508,13 @@ theorem body16 (rules : F.start.context.block.rules.stateGas = none)
   act_walk
   refine Ahead.enterCall (show cert.prog[289]? = some t_3ad4_c289 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine spec289 rules hC nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  refine spec289 rules safe nx ek' M [_, _] _ _ rfl trivial fmp hs hc hst hm ?_
   intro mid M outs same hc olen hst hm fmp
   match outs, olen with
   | [o0], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_3ac3_c239] at hs
   simp only [List.cons_append, List.nil_append] at hst
@@ -535,7 +527,7 @@ theorem body16 (rules : F.start.context.block.rules.stateGas = none)
   | [], _ =>
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - hs hc hst hm hw fmp k rules hC safe
+  clear * - hs hc hst hm hw fmp k rules safe
   show Ahead F S C mid ek
   dsimp only [t_02b5_c239] at hs
   simp only [List.nil_append] at hst
