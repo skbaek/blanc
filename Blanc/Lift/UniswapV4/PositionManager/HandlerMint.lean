@@ -337,7 +337,7 @@ theorem signextend_two_mod (x : U256) :
     (U256.signextend (Bytes.toU256 [2]) x).toNat % 2 ^ 24 = x.toNat % 2 ^ 24 := by
   have h2 : (Bytes.toU256 [2]).toNat = 2 := by decide
   have hr := Nat.mod_lt x.toNat (show 2 ^ 24 > 0 by decide)
-  rw [U256.toNat_signextend, h2, if_pos (by decide)]
+  rw [U256.toNat_signextend, h2, ite_eq_left (by decide)]
   rw [show 8 * 2 + 8 = 24 from rfl]
   split <;> omega
 
@@ -360,20 +360,20 @@ theorem add_natZero (k : U256) : k + (0 : Nat).toU256 = k := by
   rw [U256.toNat_add, U256.toNat_toU256_of_lt (by decide), Nat.add_zero,
     Nat.lowBits_eq_of_lt (U256.toNat_lt k)]
 
-theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
-    (hS : ∀ x, MintStore F x → S x) (hC : ∀ x s, s.child.message.context.isStatic = true → C x s)
+theorem mintFront (hS : ∀ x, MintStore F x → S x)
     {ek : Option Frame.Run.Node} {M : Memory} {W : World} {a0 a1 a2 a3 a4 a5 a6 a7 a8 ret : U256}
     {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_478a_c268 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: a8 :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
     (fmp : FmpOk M)
-    (k : ∀ nx (T L I : U256) (M' : Memory) (W' : World), SFunc.RunPrefix cert nx t_4917_c319 ek →
+    (k : ∀ nx g (T L I : U256) (M' : Memory) (W' : World), MintAt F g T →
+      T.toBytes ++ (2 : U256).toBytes ∈ hashed F → SFunc.RunPrefix cert nx t_4917_c319 ek →
       nx.start.context = F.start.context →
       nx.start.state.stack = L :: Bytes.toU256 [73, 31] :: I :: a0 :: T :: a7 :: a8 :: Bytes.toU256 [73, 37] ::
         a4 :: a5 :: Bytes.toU256 [2, 181] :: ret :: rest →
       nx.start.state.memory.ByteEq M' → nx.start.state.world = W' → FmpOk M' → I.toNat % 2 ^ 8 = 0 →
-      Ahead F S C nx ek) : Ahead F S C nd ek := by
+      SAhead F g S C nx ek) : Ahead F S C nd ek := by
   refine SAhead.start fun g0 _ => ?_
   dsimp only [t_478a_c268] at hs
   step_spine_all
@@ -387,7 +387,7 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W1
-  clear * - k rules hS hC hs hc hst hm hw fmp
+  clear * - k hS hs hc hst hm hw fmp
   show SAhead F g0 S C nx ek
   step_spine_all
   refine SAhead.enterCall (show cert.prog[233]? = some t_3094_c233 from rfl) hs hc hst hm hw ?_
@@ -403,14 +403,14 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   refine cpsPre_ret (R := SAhead F g0 S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
-  clear * - k rules hS hC hs hc hst hm hw fmp
+  clear * - k hS hs hc hst hm hw fmp
   show SAhead F g0 S C mid ek
   dsimp only [t_47b4_c268] at hs
   iterate 14 step_spine
   simp only [List.set] at hst
   apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
   intro nx hs hc hst hm hw seen2
-  clear * - k rules hS hC hs hc hst hm hw fmp seen2
+  clear * - k hS hs hc hst hm hw fmp seen2
   show SAhead F g0 S C nx ek
   step_spine_all
   refine cpsPre_branch (R := SAhead F g0 S C) hs hc hst hm hw ?_ ?_
@@ -418,7 +418,7 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   · intro nx _ hs _ _ _ _
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
   intro nx free hs hc hst hm hw
-  clear * - k rules hS hC hs hc hst hm hw fmp seen2 free
+  clear * - k hS hs hc hst hm hw fmp seen2 free
   have mintAt : MintAt F nx T := ⟨hc, by rw [hw]; exact toAddress_eq_zero_of_and free⟩
   rw [show Bytes.toU256 [2] = (2 : U256) from by decide] at seen2
   clear free
@@ -431,7 +431,7 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   simp only [List.set] at hst
   apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
   intro nx hs hc hst hm hw seen3
-  clear * - k rules hS hC hs hc hst hm hw fmp seen2 seen3 mintAt
+  clear * - k hS hs hc hst hm hw fmp seen2 seen3 mintAt
   show SAhead F gM S C nx ek
   step_spine_all
   refine cpsPre_jump (show cert.prog[301]? = some t_4800_c301 from rfl) hs hc hst hm hw ?_
@@ -447,12 +447,12 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W2
-  clear * - k rules hS hC hs hc hst hm hw fmp seen2 mintAt
+  clear * - k hS hs hc hst hm hw fmp seen2 mintAt
   show SAhead F gM S C nx ek
   iterate 9 step_spine
   apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
   intro nx hs hc hst hm hw _
-  clear * - k rules hS hC hs hc hst hm hw fmp seen2 mintAt
+  clear * - k hS hs hc hst hm hw fmp seen2 mintAt
   show SAhead F gM S C nx ek
   step_spine_all
   refine SAhead.enterCall (show cert.prog[168]? = some t_0c0e_c168 from rfl) hs hc hst hm hw ?_
@@ -469,12 +469,12 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W3
-  clear * - k rules hS hC hs hc hst hm hw fmp seen2 mintAt cont
+  clear * - k hS hs hc hst hm hw fmp seen2 mintAt cont
   show SAhead F gM S C nx ek'
   refine cpsPre_ret (R := SAhead F gM S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
-  clear * - k rules hS hC hs hc hst hm hw fmp seen2 mintAt
+  clear * - k hS hs hc hst hm hw fmp seen2 mintAt
   show SAhead F gM S C mid ek
   dsimp only [t_4819_c301] at hs
   step_spine_all
@@ -491,7 +491,7 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   refine decodeKeyS f1 hs hc hst hm hw ?_
   intro mid K M2 same hc hst hm hw f2
   have hs := cont mid same
-  clear * - k rules hS hC hs hc hst hm hw f2 seen2 mintAt
+  clear * - k hS hs hc hst hm hw f2 seen2 mintAt
   show SAhead F gM S C mid ek
   dsimp only [t_4848_c301] at hs
   iterate 6 step_spine
@@ -505,7 +505,7 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   refine cpsPre_keccak256 (R := SAhead F gH S C) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   generalize hH : keccakBytes (M2.read K.toNat (Bytes.toU256 [160]).toNat).1 = H at hst
-  clear * - k rules hS hC hs hc hst hm hw f2 seen2 mintAt locM preMH hashedH hH
+  clear * - k hS hs hc hst hm hw f2 seen2 mintAt locM preMH hashedH hH
   step_spine_all
   simp only [List.set] at hst
   rw [show ∀ A B H : U256, ((A.and (Bytes.toU256 [255, 255, 255, 0, 0, 0, 0])).or
@@ -522,7 +522,7 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
   intro nx hs hc hst hm hw seen9
   rw [show Bytes.toU256 [9] = (9 : U256) from by decide] at seen9
-  clear * - k rules hS hC hs hc hst hm hw f2 seen2 seen9 mintAt locM preMH hashedH hH bitsI
+  clear * - k hS hs hc hst hm hw f2 seen2 seen9 mintAt locM preMH hashedH hH bitsI
   show SAhead F gH S C nx ek
   step_spine_all
   refine cpsPre_jump (show cert.prog[319]? = some t_489e_c319 from rfl) hs hc hst hm hw ?_
@@ -544,10 +544,9 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W4
   replace bitsI := bitsI.2
-  clear * - k rules hS hC hs hc hst hm hw f2 seen2 mintAt locM preMH bitsI
+  clear * - k hS hs hc hst hm hw f2 seen2 mintAt locM preMH bitsI
   show SAhead F gH S C nx ek
   iterate 17 step_spine
-  try simp only [List.set] at hst
   apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
   intro nx hs hc hst hm hw seen10
   rw [show Bytes.toU256 [10] = (10 : U256) from by decide] at seen10
@@ -555,7 +554,7 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
     255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0]).and
       ((Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
         255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0]).and I) = pid at hst seen10
-  clear * - k rules hS hC hs hc hst hm hw f2 seen2 mintAt locM preMH bitsI seen10 hpid
+  clear * - k hS hs hc hst hm hw f2 seen2 mintAt locM preMH bitsI seen10 hpid
   show SAhead F gH S C nx ek
   step_spine_all
   refine SAhead.enterCall (show cert.prog[322]? = some t_48fc_c322 from rfl) hs hc hst hm hw ?_
@@ -580,7 +579,7 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
     intro mid same hc hst hm hw
     have hs := cont mid same
     obtain ⟨M3, hm, f3⟩ := carryFmp hm (fmpOk_carry hm (by fmp_simp) f2)
-    exact SAhead.drop (k _ _ _ _ _ _ hs hc hst hm hw f3 bitsI)
+    exact SAhead.back locM preMH (k _ gM _ _ _ _ _ mintAt seen2 hs hc hst hm hw f3 bitsI)
   intro nx nz hs hc hst hm hw
   have fileAt : FileAt F nx pid := by
     refine ⟨hc, seen10, ?_⟩
@@ -591,9 +590,10 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
     · assumption
     · exact absurd rfl nz
   clear nz
+  refine SAhead.rebaseFrom fun _ preHF => ?_
   obtain ⟨gF, hgF, fileAt⟩ : ∃ gF, gF = nx ∧ FileAt F gF pid := ⟨nx, rfl, fileAt⟩
-  refine SAhead.rebase ?_
   rw (occs := .pos [1]) [← hgF]
+  rw [← hgF] at preHF
   clear hgF
   dsimp only [t_492b_c319] at hs
   iterate 13 step_spine
@@ -601,7 +601,7 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   rw [hpid] at hm
   apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
   intro nx hs hc hst hm hw _
-  clear * - k rules hS hC hs hc hst hm hw f2 fileAt bitsI
+  clear * - k hS hs hc hst hm hw f2 fileAt bitsI seen2 mintAt locM preMH preHF
   show SAhead F gF S C nx ek
   step_spine_all
   try simp only [List.set] at hst
@@ -632,9 +632,8 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W5
-  clear * - k rules hS hC hs hc hst hm hw f2 fileAt bitsI cont
+  clear * - k hS hs hc hst hm hw f2 fileAt bitsI seen2 mintAt locM preMH preHF cont
   show SAhead F gF S C nx ek'
-  repeat step_spine_input
   refine SAhead.enterCall (show cert.prog[330]? = some t_4680_c330 from rfl) hs hc hst hm hw ?_
   intro nx ek2 _ _ hs hc hst hm hw cont2
   dsimp only [t_4680_c330] at hs
@@ -658,9 +657,8 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W6
-  clear * - k rules hS hC hs hc hst hm hw f2 fileAt bitsI cont cont2
+  clear * - k hS hs hc hst hm hw f2 fileAt bitsI seen2 mintAt locM preMH preHF cont cont2
   show SAhead F gF S C nx ek2
-  repeat step_spine_input
   refine cpsPre_jump (show cert.prog[331]? = some t_46c9_c331 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_46c9_c331] at hs
@@ -693,7 +691,7 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W7
-  clear * - k rules hS hC hs hc hst hm hw f2 fileAt bitsI cont cont2
+  clear * - k hS hs hc hst hm hw f2 fileAt bitsI seen2 mintAt locM preMH preHF cont cont2
   show SAhead F gF S C nx ek2
   repeat step_spine_input
   refine SAhead.enterCall (show cert.prog[155]? = some t_0295_c155 from rfl) hs hc hst hm hw ?_
@@ -715,7 +713,7 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W8
-  clear * - k rules hS hC hs hc hst hm hw f2 fileAt bitsI cont cont2
+  clear * - k hS hs hc hst hm hw f2 fileAt bitsI seen2 mintAt locM preMH preHF cont cont2
   show SAhead F gF S C nx ek2
   refine cpsPre_ret (R := SAhead F gF S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
@@ -741,6 +739,6 @@ theorem mintFront (rules : F.start.context.block.rules.stateGas = none)
   intro mid same hc hst hm hw
   have hs := cont mid same
   obtain ⟨M3, hm, f3⟩ := carryFmp hm (fmpOk_carry hm (by fmp_simp) f2)
-  exact SAhead.drop (k _ _ _ _ _ _ hs hc hst hm hw f3 bitsI)
+  exact SAhead.back locM (preMH.trans preHF) (k _ gM _ _ _ _ _ mintAt seen2 hs hc hst hm hw f3 bitsI)
 
 end Blanc.Lift.UniswapV4.PositionManager.HandlerMint
