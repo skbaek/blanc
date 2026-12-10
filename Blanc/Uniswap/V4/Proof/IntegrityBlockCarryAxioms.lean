@@ -47,6 +47,8 @@ frame-level carry (`IntegrityBlockCarryFrame`) and the block carry (`IntegrityBl
 
 #expect_axioms Blanc.V4.Proof.IntegrityInv.of_positionWords
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.IntegrityInvIn.of_positionWords
+  [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Proof.FiledKept.of_posm
   [propext, Classical.choice, Quot.sound]

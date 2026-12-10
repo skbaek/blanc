@@ -323,7 +323,7 @@ theorem integrityInv_respect (hist : History) (read : World) (t : U256) :
 
 /-- **The filed-key carry over a recorded root.** -/
 theorem filedRootRule {hist : History} {read : World} {t : U256} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) (h : FiledHyps hist read t (blockDid block)) :
+    (inHistory : block ∈ hist.runs) (h : FiledHyps hist [] read t (blockDid block)) :
     RootRule block (FiledKept read t) fun root => ∀ x ∈ everywhere [executionDid root], FiledSeen read t x := by
   intro root inBlock codeP codeM entry _ _ atCheckpoint
   obtain ⟨atEntry, settles⟩ := root_books codeP codeM entry
@@ -351,7 +351,7 @@ theorem root_mem_blockDid {cfg : ChainConfig} {block : Block.Run cfg} {root : To
 account that may act at the reading is jumped (`KeptBy`); any other root's frame, if kept, is one
 the carry examines: its sender is neither contract. -/
 theorem integrityRootRule {hist : History} {read : World} {t : U256} {block : Block.Run hist.cfg}
-    (inHistory : block ∈ hist.runs) (h : CarryHyps hist read t (blockDid block)) :
+    (inHistory : block ∈ hist.runs) (h : CarryHyps hist [] read t (blockDid block)) :
     RootRule block (IntegrityInv hist read t)
       fun root => ∀ x ∈ everywhere [executionDid root], IntegritySeen hist read t x := by
   intro root inBlock codeP codeM entry notP notM atCheckpoint
@@ -464,13 +464,13 @@ theorem blockCarryStatement : BlockCarryStatement := by
   have parent := consecutive_block_boundary hist.isHistory n inHist
   rw [parent] at codesN keptAt
   have fork := persists _ inHistory
-  have filedHyps : FiledHyps hist read t (blockDid hist.runs[n + 1]) :=
+  have filedHyps : FiledHyps hist [] read t (blockDid hist.runs[n + 1]) :=
     ⟨rules, runs _ (getElem_mem_drop inHist (by omega)), keyFiled, slotsApart.2,
       posmApart_of_block inHistory⟩
   obtain ⟨-, filedRoots⟩ := block_books fork (filedKept_respect read t)
     (filedRootRule inHistory filedHyps) ⟨codesN, keptAt.filedKept⟩
   have filedSeen := seen_blockDid filedRoots
-  have carryHyps : CarryHyps hist read t (blockDid hist.runs[n + 1]) :=
+  have carryHyps : CarryHyps hist [] read t (blockDid hist.runs[n + 1]) :=
     { filedHyps with
       exists_ := exists_.2
       keptBy := keptBy

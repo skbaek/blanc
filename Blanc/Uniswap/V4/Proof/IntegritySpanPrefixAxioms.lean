@@ -53,6 +53,8 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.integrityInv_enter
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.integrityInvIn_enter
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.PosmPrefixHyps.toStep
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.PosmPrefixHyps.ofStep

@@ -232,11 +232,12 @@ theorem scope_lock {L : List Item} (rules : PosmFrameRules) (runs : PosmCodeRuns
 /-- **The invariant holds in a world with the position manager's storage of one where it holds
 and the three manager words of the reading's position record**: the manager's other words are not
 read. -/
-theorem IntegrityInv.of_positionWords {hist : History} {read : World} {t : U256} {w w' : World}
-    (inv : IntegrityInv hist read t w) (posm : ∀ k, sload Posm.addr w' k = sload Posm.addr w k)
+theorem IntegrityInvIn.of_positionWords {hist : History} {run : List Item} {read : World} {t : U256}
+    {w w' : World} (inv : IntegrityInvIn hist run read t w)
+    (posm : ∀ k, sload Posm.addr w' k = sload Posm.addr w k)
     (words : ∀ j < 3, sload manager w' (hashSlot (positionPre (Lp.position read t)) j) =
       sload manager w (hashSlot (positionPre (Lp.position read t)) j)) :
-    IntegrityInv hist read t w' := by
+    IntegrityInvIn hist run read t w' := by
   have info : Posm.info w' t = Posm.info w t := posm _
   have owner : Lp.owner w' t = Lp.owner w t := by unfold Lp.owner; rw [posm]
   have approved : Lp.approved w' t = Lp.approved w t := by unfold Lp.approved; rw [posm]
@@ -274,6 +275,14 @@ theorem IntegrityInv.of_positionWords {hist : History} {read : World} {t : U256}
     fun side => (last side.idx).trans (sLast side), has.trans sHas, subscriber.trans sSub,
       (congrArg (· / 2 ^ 8) info).trans sInfo⟩, ⟨by rw [info]; exact record, filed'⟩,
     fun account apart may => closed account apart ((mayAct account).mp may)⟩, filed'⟩
+
+/-- `IntegrityInvIn.of_positionWords` over `[]`. -/
+theorem IntegrityInv.of_positionWords {hist : History} {read : World} {t : U256} {w w' : World}
+    (inv : IntegrityInv hist read t w) (posm : ∀ k, sload Posm.addr w' k = sload Posm.addr w k)
+    (words : ∀ j < 3, sload manager w' (hashSlot (positionPre (Lp.position read t)) j) =
+      sload manager w (hashSlot (positionPre (Lp.position read t)) j)) :
+    IntegrityInv hist read t w' :=
+  IntegrityInvIn.of_positionWords inv posm words
 
 /-- `FiledKept` reads only the position manager's storage. -/
 theorem FiledKept.of_posm {read : World} {t : U256} {w w' : World} (kept : FiledKept read t w)
@@ -363,18 +372,18 @@ def FiledFrm (L : List Item) (F : Frame.Run.Node) : Prop :=
 /-- **What the filed-key carry assumes** of the items `L` lists: the frame rules, the code fact,
 the key filed at the reading, and the hash premise for the frames of the position manager, with
 the owner's operator word kept apart. -/
-structure FiledHyps (hist : History) (read : World) (t : U256) (L : List Item) : Prop where
+structure FiledHyps (hist : History) (run : List Item) (read : World) (t : U256) (L : List Item) : Prop where
   rules : PosmFrameRules
   runs : PosmCodeRunsIn L
   keyFiled : KeyFiled read t
-  ownerApart : PosmSlotsApart hist read t (Lp.owner read t) []
-  posmApart : ∀ F, Listed L F → PosmFrame F → ∀ a, PosmSlotsApart hist read t a [] →
+  ownerApart : PosmSlotsApart hist read t (Lp.owner read t) run
+  posmApart : ∀ F, Listed L F → PosmFrame F → ∀ a, PosmSlotsApart hist read t a run →
     PosmPreApart (ownHashes F ++ watchedPre read t a)
 
 /-- **The filed-key carry**: no frame stores to the three words of the key filed under the
 reading's id bits, while they are kept. -/
-theorem filedCarry {hist : History} {read : World} {t : U256} {L : List Item}
-    (h : FiledHyps hist read t L) :
+theorem filedCarry {hist : History} {run : List Item} {read : World} {t : U256} {L : List Item}
+    (h : FiledHyps hist run read t L) :
     SpineCarry (FiledFrm L) (fun _ => False) (FiledKept read t) (FiledSeen read t) where
   instruction := fun _ _ _ => trivial
   next := by
@@ -445,14 +454,16 @@ def IntegrityJumped (read : World) (t : U256) (made : Call) : Prop :=
 hypotheses; the position exists at the reading; the conduct premises over `L` (`KeptBy`,
 `NoPermitAccepted`, `NoCallFromZero`, the callers' hash premise); the manager's callback fact; the
 hash premise for the manager's frames (C3b); and the filed words kept after every call `L` lists
-(the filed-key carry's conclusion). -/
-structure CarryHyps (hist : History) (read : World) (t : U256) (L : List Item) : Prop
-    extends FiledHyps hist read t L where
+(the filed-key carry's conclusion). The hash premises range over what was hashed in the history and
+in `run` (`[]` for a recorded block; the block so far and what the transaction tried for the
+span). -/
+structure CarryHyps (hist : History) (run : List Item) (read : World) (t : U256) (L : List Item) : Prop
+    extends FiledHyps hist run read t L where
   exists_ : Lp.owner read t ≠ 0
   keptBy : KeptBy read t L
   noPermit : NoPermitAccepted (Lp.owner read t) t L
   noZero : NoCallFromZero L
-  callers : CallersSlotsApartIn hist read t [] L
+  callers : CallersSlotsApartIn hist read t run L
   callsBack : ManagerCallsBackToUnlocker L
   managerApart : ∀ F, Listed L F → ManagerFrame F → Frame.rawFinished F.exit = true → FrameSized F →
     PreApart (frameHashes F ++ namedPre F ++ (Lp.position read t).readPre)
@@ -464,7 +475,8 @@ the reading, not entered with `multicall` when the manager sends them, and, ente
 `unlockCallback` by the manager, under a stranger's lock; of the manager, entered with `unlock` by
 the position manager under a stranger's lock, and no `modifyLiquidity` of the position manager
 whose salt is `t`. -/
-structure CarryFrm (hist : History) (read : World) (t : U256) (L : List Item) (F : Frame.Run.Node) :
+structure CarryFrm (hist : History) (run : List Item) (read : World) (t : U256) (L : List Item)
+    (F : Frame.Run.Node) :
     Prop where
   scope : ScopeFrame L F
   finished : Frame.rawFinished F.exit = true
@@ -474,17 +486,18 @@ structure CarryFrm (hist : History) (read : World) (t : U256) (L : List Item) (F
   notMulticall : F.start.context.recipient = Posm.addr → senderOf F = manager →
     entrySelector F ≠ selector "multicall(bytes[])"
   callback : F.start.context.recipient = Posm.addr → entrySelector F = selCallbackEntry →
-    senderOf F = manager → Stranger hist read t (locker (nodeWorldN F))
+    senderOf F = manager → StrangerIn hist run read t (locker (nodeWorldN F))
   unlockLock : F.start.context.recipient = manager → entrySelector F = selUnlockSent →
-    senderOf F = Posm.addr → Stranger hist read t (locker (nodeWorldN F))
+    senderOf F = Posm.addr → StrangerIn hist run read t (locker (nodeWorldN F))
   notLiquidity : F.start.context.recipient = manager → senderOf F = Posm.addr →
     entrySelector F = selModifyLiquidity → calldataWord F.start.context.calldata 8 ≠ t.toNat
 
 namespace CarryFrm
 
-variable {hist : History} {read : World} {t : U256} {L : List Item} {F : Frame.Run.Node}
+variable {hist : History} {run : List Item} {read : World} {t : U256} {L : List Item}
+  {F : Frame.Run.Node}
 
-theorem managerCodedStart (frm : CarryFrm hist read t L F) :
+theorem managerCodedStart (frm : CarryFrm hist run read t L F) :
     (F.start.state.world.state.get manager).code.size ≠ 0 := by
   change (F.start.state.world.state.getCode manager).size ≠ 0
   rw [frm.scope.facts.stored]
@@ -492,8 +505,8 @@ theorem managerCodedStart (frm : CarryFrm hist read t L F) :
 
 /-- **A frame of the position manager the carry examines meets the per-step rule's
 hypotheses.** -/
-theorem posmHyps (h : CarryHyps hist read t L) (frm : CarryFrm hist read t L F)
-    (recipient : F.start.context.recipient = Posm.addr) : PosmStepHyps hist read t F := by
+theorem posmHyps (h : CarryHyps hist run read t L) (frm : CarryFrm hist run read t L F)
+    (recipient : F.start.context.recipient = Posm.addr) : PosmStepHyps hist run read t F := by
   obtain ⟨made, inside, after, mem, ctx, ok⟩ := frm.own
   have frame := frm.scope.posmFrame recipient
   have runs : Lp.RunsPosm made.message.context := by
@@ -519,16 +532,17 @@ end CarryFrm
 
 namespace ScopeFrame
 
-variable {hist : History} {read : World} {t : U256} {L : List Item} {F : Frame.Run.Node}
+variable {hist : History} {run : List Item} {read : World} {t : U256} {L : List Item}
+  {F : Frame.Run.Node}
 
 /-- **`callDone`, in any frame of the scope**: a call that finished at entry keeps the two
 contracts' storage, and starts where the invariant holds. -/
 theorem callDone (scope : ScopeFrame L F) {i : Nat} (c : DoneAt F i)
-    (upTo : SpineUpTo (IntegrityInv hist read t) F i) :
-    IntegrityInv hist read t c.state.world ∧ IntegritySeen hist read t c.item := by
+    (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i) :
+    IntegrityInvIn hist run read t c.state.world ∧ IntegritySeenIn hist run read t c.item := by
   let node : Frame.Run.Node := ⟨c.r, c.out, .callDone c.stepped c.entered c.returned c.rest⟩
   have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
-  have inv : IntegrityInv hist read t c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
+  have inv : IntegrityInvIn hist run read t c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
   obtain ⟨-, kept⟩ := c.kept
   have kp := kept Posm.addr (.inr (scope.posmCoded member))
   have km := kept manager (.inr (scope.managerCoded member))
@@ -537,13 +551,14 @@ theorem callDone (scope : ScopeFrame L F) {i : Nat} (c : DoneAt F i)
     ⟨callDone_entry_words (a := Posm.addr) (n := node) rfl,
       callDone_entry_words (a := manager) (n := node) rfl⟩
   unfold DoneAt.item
-  exact IntegrityInv.seen (made := ⟨some c.r.context, c.f.message, false, c.f.enteredWorld, c.result⟩)
+  exact IntegrityInvIn.seen (made := ⟨some c.r.context, c.f.message, false, c.f.enteredWorld, c.result⟩)
     (inv.of_sameBooks same) _ _
 
 /-- **`enter`, in any frame of the scope**: a call's child starts where the invariant holds. -/
 theorem enter (scope : ScopeFrame L F) {i : Nat} (c : RanAt F i)
-    (upTo : SpineUpTo (IntegrityInv hist read t) F i) : IntegrityInv hist read t c.cr.state.world := by
-  have inv : IntegrityInv hist read t c.r.state.world := upTo i (Nat.le_refl i) c.node c.onSpine
+    (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i) :
+    IntegrityInvIn hist run read t c.cr.state.world := by
+  have inv : IntegrityInvIn hist run read t c.r.state.world := upTo i (Nat.le_refl i) c.node c.onSpine
   exact inv.of_sameBooks
     ⟨(callRan_entry_words (n := c.node) rfl (scope.posmCoded c.node_mem)).1,
       (callRan_entry_words (n := c.node) rfl (scope.managerCoded c.node_mem)).1⟩
@@ -552,8 +567,8 @@ theorem enter (scope : ScopeFrame L F) {i : Nat} (c : RanAt F i)
 storage of the two contracts. -/
 theorem returned (scope : ScopeFrame L F) {i : Nat} (c : RanAt F i)
     (kept : succeeded c.made.result = true)
-    (exits : ∀ e, c.raw = .ok e → IntegrityInv hist read t e.state.world) :
-    IntegrityInv hist read t c.state.world := by
+    (exits : ∀ e, c.raw = .ok e → IntegrityInvIn hist run read t e.state.world) :
+    IntegrityInvIn hist run read t c.state.world := by
   obtain ⟨e, rawEq, keptP⟩ := c.returned_kept (scope.posmCoded c.node_mem) kept
   obtain ⟨e', rawEq', keptM⟩ := c.returned_kept (scope.managerCoded c.node_mem) kept
   rw [rawEq] at rawEq'
@@ -564,18 +579,20 @@ end ScopeFrame
 
 namespace CarryFrm
 
-variable {hist : History} {read : World} {t : U256} {L : List Item} {F : Frame.Run.Node}
+variable {hist : History} {run : List Item} {read : World} {t : U256} {L : List Item}
+  {F : Frame.Run.Node}
 
 /-- **`next`, in a frame not of the position manager**: the position manager's words are kept;
 of the manager's words, a store to the reading's position record would be a `modifyLiquidity` of
 the position manager for `t` (C3b, `positionStore_byPosm`), which the frame is not. -/
-theorem next_other (h : CarryHyps hist read t L) (frm : CarryFrm hist read t L F)
+theorem next_other (h : CarryHyps hist run read t L) (frm : CarryFrm hist run read t L F)
     (recipient : F.start.context.recipient ≠ Posm.addr) {i : Nat} (c : NextAt F i)
-    (upTo : SpineUpTo (IntegrityInv hist read t) F i) : IntegrityInv hist read t c.state.world := by
+    (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i) :
+    IntegrityInvIn hist run read t c.state.world := by
   let node : Frame.Run.Node := ⟨c.r, c.out, .next c.stepped c.rest⟩
   have at_ : (Frame.Run.spine F.run)[i]? = some node := c.onSpine
   have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? at_
-  have inv : IntegrityInv hist read t c.r.state.world := upTo i (Nat.le_refl i) node at_
+  have inv : IntegrityInvIn hist run read t c.r.state.world := upTo i (Nat.le_refl i) node at_
   have ctx : c.r.context = F.start.context := spine_context F.run node member
   refine inv.of_positionWords
     (c.sload_other (frm.scope.posmCoded member) (by rw [ctx]; exact recipient)) ?_
@@ -606,13 +623,13 @@ theorem next_other (h : CarryHyps hist read t L) (frm : CarryFrm hist read t L F
 /-- **`halt`, in a frame not of the position manager**: the last instruction keeps the position
 manager's storage (the frame does not run as it) and the manager's (the manager's code has no
 `SELFDESTRUCT`). -/
-theorem halt_other (frm : CarryFrm hist read t L F) (recipient : F.start.context.recipient ≠ Posm.addr)
-    {i : Nat} (c : HaltAt F i) (upTo : SpineUpTo (IntegrityInv hist read t) F i) :
-    ∀ e, c.out = .ok e → Frame.rawFinished c.out = true → IntegrityInv hist read t e.state.world := by
+theorem halt_other (frm : CarryFrm hist run read t L F) (recipient : F.start.context.recipient ≠ Posm.addr)
+    {i : Nat} (c : HaltAt F i) (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i) :
+    ∀ e, c.out = .ok e → Frame.rawFinished c.out = true → IntegrityInvIn hist run read t e.state.world := by
   intro e out finished
   let node : Frame.Run.Node := ⟨c.r, c.out, .halt c.stepped⟩
   have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
-  have inv : IntegrityInv hist read t c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
+  have inv : IntegrityInvIn hist run read t c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
   have ctx : c.r.context = F.start.context := spine_context F.run node member
   have posmS := c.storage_kept (protected_of_code (frm.scope.posmCoded member))
     (.inl (by rw [ctx]; exact recipient)) e out finished
@@ -628,7 +645,8 @@ end CarryFrm
 
 namespace CarryFrm
 
-variable {hist : History} {read : World} {t : U256} {L : List Item} {F : Frame.Run.Node}
+variable {hist : History} {run : List Item} {read : World} {t : U256} {L : List Item}
+  {F : Frame.Run.Node}
 
 theorem manager_ne_posm : manager ≠ Posm.addr := by decide +kernel
 
@@ -646,10 +664,10 @@ parent is entered with `unlock` by the position manager (C3a), whose lock its sp
 manager frame sent by the position manager has a position-manager parent (the manager's code makes
 no `DELEGATECALL`): its `unlock` call is made under its stranger sender's lock (`unlockCalls`), and
 its `modifyLiquidity` call with salt `t` after a check the invariant refutes (`liquidityCalls`). -/
-theorem descend (h : CarryHyps hist read t L) (frm : CarryFrm hist read t L F) {i : Nat}
-    (c : RanAt F i) (upTo : SpineUpTo (IntegrityInv hist read t) F i)
+theorem descend (h : CarryHyps hist run read t L) (frm : CarryFrm hist run read t L F) {i : Nat}
+    (c : RanAt F i) (upTo : SpineUpTo (IntegrityInvIn hist run read t) F i)
     (kept : succeeded c.made.result = true) (notJumped : ¬ IntegrityJumped read t c.made) :
-    CarryFrm hist read t L c.childNode := by
+    CarryFrm hist run read t L c.childNode := by
   have member := c.node_mem
   have ctxChild : c.cr.context = c.f.message.context := Frame.enter_run_context c.entered
   have ctxP : c.r.context = F.start.context := spine_context F.run c.node member
@@ -772,11 +790,11 @@ theorem SamePosition.trans {t : U256} {a b c : World} (ab : SamePosition t a b)
 /-- **The `jumped` rule**: across a kept call to the position manager by an account that may act
 at the reading, `KeptBy` keeps the position (parts 1 and 2) and the filed key is kept by the
 filed-key carry; inside it, nobody new may act (part 3). -/
-theorem integrityInv_jumped {hist : History} {read : World} {t : U256} {L : List Item}
-    (h : CarryHyps hist read t L) {made : Call} {inside : List Item} {after : World}
+theorem integrityInv_jumped {hist : History} {run : List Item} {read : World} {t : U256} {L : List Item}
+    (h : CarryHyps hist run read t L) {made : Call} {inside : List Item} {after : World}
     (mem : Item.call made inside after ∈ everywhere L) (jump : IntegrityJumped read t made)
-    (inv : IntegrityInv hist read t made.start) :
-    IntegrityInv hist read t after ∧ ∀ x ∈ everywhere inside, IntegritySeen hist read t x := by
+    (inv : IntegrityInvIn hist run read t made.start) :
+    IntegrityInvIn hist run read t after ∧ ∀ x ∈ everywhere inside, IntegritySeenIn hist run read t x := by
   obtain ⟨same, closedAfter, nested⟩ := h.keptBy made inside after mem jump.1 jump.2
   have filed := h.filedAfter made inside after mem
   obtain ⟨⟨position, ⟨record, -⟩, closed⟩, -⟩ := inv
@@ -789,14 +807,14 @@ theorem integrityInv_jumped {hist : History} {read : World} {t : U256} {L : List
       closed account apart (nested nestedCall nestedInside nestedAfter member account may)
 
 /-- **The integrity carry** (the frame-level lemma): the `SpineCarry` rules for the invariant
-`IntegrityInv`, over the frames `CarryFrm` admits, jumping the calls of the accounts that may act
-at the reading. With `SpineCarry.frame`: in a frame the carry examines, entered where the
-invariant holds, the invariant holds at every node and at the frame's finished exit, and wherever
-a call of what the frame did starts, nobody new may act. -/
-theorem integrityCarry {hist : History} {read : World} {t : U256} {L : List Item}
-    (h : CarryHyps hist read t L) :
-    SpineCarry (CarryFrm hist read t L) (IntegrityJumped read t) (IntegrityInv hist read t)
-      (IntegritySeen hist read t) where
+`IntegrityInvIn` over `run` (`IntegrityInv` at `run := []`), over the frames `CarryFrm` admits,
+jumping the calls of the accounts that may act at the reading. With `SpineCarry.frame`: in a frame
+the carry examines, entered where the invariant holds, the invariant holds at every node and at the
+frame's finished exit, and wherever a call of what the frame did starts, nobody new may act. -/
+theorem integrityCarry {hist : History} {run : List Item} {read : World} {t : U256} {L : List Item}
+    (h : CarryHyps hist run read t L) :
+    SpineCarry (CarryFrm hist run read t L) (IntegrityJumped read t) (IntegrityInvIn hist run read t)
+      (IntegritySeenIn hist run read t) where
   instruction := fun _ _ _ => trivial
   next := by
     intro F i c frm upTo
@@ -810,10 +828,10 @@ theorem integrityCarry {hist : History} {read : World} {t : U256} {L : List Item
     · exact frm.halt_other recipient c upTo
   callDone := fun c frm upTo => frm.scope.callDone c upTo
   enter := fun c frm upTo => frm.scope.enter c upTo
-  rollback := fun c _ upTo failed => integrityInv_rollback c upTo failed
+  rollback := fun c _ upTo failed => integrityInvIn_rollback c upTo failed
   jumped := fun frm mem jump _ inv => integrityInv_jumped h (frm.scope.listed _ mem) jump inv
   descend := fun c frm upTo _ kept notJumped => frm.descend h c upTo kept notJumped
   returned := fun c frm _ kept _ exits => frm.scope.returned c kept exits
-  callSeen := fun c _ _ entry _ => integritySeen_ran c entry
+  callSeen := fun c _ _ entry _ => integritySeenIn_ran c entry
 
 end Blanc.V4.Proof
