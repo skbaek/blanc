@@ -15,3 +15,9 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.mintStore_clauses
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMintDeltas.mintDeltasWalk
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMintDeltas.mintDeltasSpec
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.mintDeltas_spec
+  [propext, Classical.choice, Quot.sound]
