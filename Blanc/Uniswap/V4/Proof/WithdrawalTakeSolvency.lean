@@ -139,6 +139,121 @@ theorem firstPayment_tokenState {S₀ listed : List Bytes} {B : RuleBook}
   have le := (fallTo_some exitFall).1
   exact ⟨atEnd.of_words words (by omega) (by omega), zeroEnd⟩
 
+/-- A first payment that succeeds at entry also carries coverage of the
+second token. The ETH can move even though the recipient runs no code.
+The second token's rules bound its balance across that value transfer. -/
+theorem firstPayment_done_tokenState {S : List Bytes} {B : RuleBook}
+    {child : Frame} {made : Call} {kind : Sent} {out : Bytes} {gas : Nat}
+    {meter : StateGasMeter} {w : World} {sub : Substate} {trail : Trail}
+    (message : made.message = child.message) (role : IsManagerCall kind made)
+    (immediate : made.ranCode = false) (start : made.start = child.enteredWorld)
+    (done : enter child = .done (.ok (.success out gas meter w sub trail)))
+    (protectedManager : child.checkpoint.world.state.Protected manager)
+    (rules : RulesOver B made.start [.call made [] w] w)
+    (zero : ∀ spender, B.allowance made.start manager spender = 0)
+    {U : Int} {K : Nat} (covered : TokenState S B.token U made.start K) :
+    TokenState S B.token U w K ∧ ∀ spender, B.allowance w manager spender = 0 := by
+  obtain ⟨ctx, caller, recipient, sender, plain⟩ := role.1
+  have callsOK : EveryCallOK B.token.addr [.call made [] w] := by
+    intro call inside after seen
+    simp only [everywhere, List.nil_append, List.mem_singleton, Item.call.injEq] at seen
+    obtain ⟨rfl, rfl, rfl⟩ := seen
+    refine ⟨fun _ => rfl, ?_, ?_⟩
+    · intro empty
+      rw [caller] at empty
+      cases empty
+    intro actual eq
+    cases caller.symm.trans eq
+    have empty : AllWorldsKept call.start [] := by rw [AllWorldsKept]; trivial
+    exact ⟨fun _ => sender.trans recipient.symm, fun _ => .inl ⟨kind, role⟩,
+      fun _ => empty, fun _ _ => empty⟩
+  have childPlain : child.message.kind = .call := message ▸ plain
+  have cp : made.start = child.checkpoint.world := by
+    rw [start, Frame.enteredWorld, childPlain]
+  have words : WordsEq made.start w := cp ▸ WordsEq.of_kept
+    ((enter_keeps manager child protectedManager (.inl childPlain)).2 _ _ _ _ _ _ done)
+  obtain ⟨⟨_, followed, _⟩, zeroEnd, _⟩ := rulesGiveHonesty_over rules callsOK zero
+  obtain ⟨left, atStart, branch⟩ := within_call followed
+  obtain rfl : left = 0 := Nat.le_zero.mp (fallTo_some atStart).2
+  rcases branch with ⟨_, _, _, _, sends, _⟩ | ⟨_, _, _, _, walked, exitFall, _⟩
+  · rw [transferBy?_none_of (.inr immediate)] at sends
+    cases sends
+  obtain ⟨rfl, rfl⟩ := within_nil walked
+  have le := (fallTo_some exitFall).1
+  exact ⟨covered.of_words words (by omega) (by omega), zeroEnd⟩
+
+/-- The first payment's actual call record carries the second token's
+coverage through to settlement. The token rules are read from the withdrawal
+attempt, where a successful outside call lists exactly its committed work. -/
+theorem firstPayment_keeps_secondToken {S₀ listed : List Bytes} {B : RuleBook}
+    {child : Frame} {made : Call} {inside : List Item} {attempted : Item}
+    {kind : Sent} {out : Bytes} {gas : Nat} {meter : StateGasMeter}
+    {w : World} {sub : Substate} {trail : Trail} {U : Int} {K : Nat}
+    (apart : PreApart (S₀ ++ listed ++ constantPres))
+    (tracked : Lp.TransferTracked S₀ child) (protectedManager : child.checkpoint.world.state.Protected manager)
+    (message : made.message = child.message) (item : CallItemOf child made inside)
+    (role : IsManagerCall kind made) (outside : ¬ Lp.Ours made.message.context)
+    (nonstatic : made.message.context.isStatic = false)
+    (other : made.message.context.recipient ≠ B.token.addr ∨ made.message.context.calldata = [])
+    (succeededAt : made.result = .ok (.success out gas meter w sub trail))
+    (listedCall : ⟨made, keeping (fun _ => False) inside, w⟩ ∈ callsAmong (ownCalls [attempted]))
+    (keeps : KeepsRulesInside B attempted) (zero : ∀ spender, B.allowance made.start manager spender = 0)
+    (covered : TokenState (S₀ ++ listed) B.token U made.start K) :
+    TokenState (S₀ ++ listed) B.token U w K ∧ ∀ spender, B.allowance w manager spender = 0 := by
+  have rules := keeps _ listedCall outside
+  change RulesOver B made.start [.call made (keeping (fun _ => False) inside) w] w at rules
+  rcases item with ⟨immediate, done, start, rfl⟩ |
+    ⟨ran, running, raw, t, entered, start, result, rfl⟩
+  · rw [keeping] at rules
+    exact firstPayment_done_tokenState message role immediate start (succeededAt ▸ done)
+      protectedManager rules zero covered
+  obtain ⟨exit, hraw, settled⟩ := Except.bind_eq_ok (result.symm.trans succeededAt)
+  subst raw
+  have finished := settle_success_rawFinished settled
+  rw [keeping_never_tried t (fun _ eq => by cases eq; exact finished)] at rules
+  obtain ⟨facts, hashed⟩ := tracked.2 running exit t entered
+  obtain ⟨ctx, caller, recipient, sender, plain⟩ := role.1
+  have context : running.context = made.message.context := by
+    rw [message, Frame.enter_run_context entered]
+  have stat : StaticOK running := by
+    intro isStatic
+    rw [context, nonstatic] at isStatic
+    cases isStatic
+  have callsOK : EveryCallOK B.token.addr [.call made (did t) w] := by
+    intro call body after seen
+    rw [everywhere] at seen
+    rcases List.mem_cons.mp seen with first | deeper
+    · cases first
+      refine ⟨?_, ?_, ?_⟩
+      · intro no
+        rw [ran] at no
+        cases no
+      · intro empty
+        rw [caller] at empty
+        cases empty
+      · intro actual eq
+        cases caller.symm.trans eq
+        refine ⟨fun _ => sender.trans recipient.symm, fun _ => .inl ⟨kind, role⟩, ?_, ?_⟩
+        · intro yes
+          rw [nonstatic] at yes
+          cases yes
+        · rintro _ ⟨_, _, transfer⟩
+          have atManager := transfer.2.1.2
+          exact (outside (.inl ⟨atManager, context ▸ facts.executes (context ▸ atManager)⟩)).elim
+    · apply frame_everyCallOK B.token.addr _ facts stat
+      simpa only [everywhere, List.append_nil] using deeper
+  have notTransfer : transferBy? manager B.token.addr made = none := by
+    unfold transferBy?
+    rw [caller, plain]
+    apply ite_eq_right
+    rintro ⟨_, _, _, target, _, selector⟩
+    rcases other with different | empty
+    · exact different target
+    · rw [empty] at selector
+      exact (by decide +kernel : calldataSelector [] ≠ selTransfer) selector
+  exact firstPayment_tokenState t apart facts hashed settled (message ▸ plain) start notTransfer
+    rules callsOK zero covered
+
 end Headline
 
 end Blanc.V4

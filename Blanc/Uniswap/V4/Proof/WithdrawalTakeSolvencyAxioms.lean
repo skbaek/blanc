@@ -14,3 +14,9 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Headline.firstPayment_tokenState
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.firstPayment_done_tokenState
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Headline.firstPayment_keeps_secondToken
+  [propext, Classical.choice, Quot.sound]
