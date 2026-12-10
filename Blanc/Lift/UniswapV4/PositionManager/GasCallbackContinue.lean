@@ -1,4 +1,4 @@
-import Blanc.Lift.CallKeepReach
+import Blanc.Lift.CallKeepRun
 import Blanc.Lift.UniswapV4.PositionManager.GasCallbackNotify
 import Blanc.Lift.UniswapV4.PoolManager.GasUnlock
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityFinish
@@ -1190,6 +1190,12 @@ theorem takePair_debitSlot (ctx : CallContext) (currency : U256) :
     rw [PoolManager.mask160_and_toAddress_toU256, masked currency, toAddress_toU256]
   unfold PoolManager.deltaSlotU256 currencyDeltaKey keccakTwoWords keccakBytes
   rw [maskEq ctx.recipient.toU256, canonical]
+
+private theorem recipientTag_toAddress (word : U256) : recipientTag word = word.toAddress.toU256 := by
+  have sameMask : recipientMask = PoolManager.mask160 := by decide +kernel
+  change U256.and word recipientMask = _
+  rw [sameMask]
+  exact PoolManager.mask160_and_toAddress_toU256 word
 
 private def currencyDeltaSelector : U256 :=
   0xf135baaa00000000000000000000000000000000000000000000000000000000
@@ -2398,10 +2404,8 @@ theorem takePair_takeCall {ctx : CallContext} {s : Frame.State} {W : World}
     CallFree.append _ _ branch.2 (CallFree.append _ _ checkPath.2 encoding.2)⟩⟩,
     rfl, rfl, takeMemory, paid, sameFree, ready.memory, ready.world, ready.gas, spawn⟩
 
-/-- Compose the caller's successful take continuation with a concrete
-PoolManager child run and settlement. The resumed caller uses the
-world committed by the child. -/
-theorem takePair_takeSettled {r running : Frame.Running} {child : Frame} {out : Frame.State}
+/-- `takePair_takeSettled`, keeping its one call: the take, with what its run tried. -/
+theorem takePair_takeSettledKeeps {r running : Frame.Running} {child : Frame} {out : Frame.State}
     {W : World} {ret : U256} {S : List U256} {q gasReturned : Nat} {output : Bytes}
     {meter : StateGasMeter} {sub : Substate} {trail : Trail}
     (hc : r.context.code = code) (fork : WalkRules r.context.block.fork)
@@ -2416,7 +2420,10 @@ theorem takePair_takeSettled {r running : Frame.Running} {child : Frame} {out : 
     (dest : jumpdestOk code ret.toNat = true)
     (gas : 162 ≤ child.checkpoint.gasLeft + gasReturned) (room : S.length + 9 < 1024) :
     let m := child.checkpoint.memory.write 0x40 q.toU256.toBytes
-    ReachAny r fun e => e.pc = ret.toNat ∧ e.context = r.context ∧
+    ReachKeeps r (Blanc.Chain.CallView.CallsAre · [fun made inside =>
+      made = ⟨some r.context, child.message, true, running.state.world,
+        .ok (.finished output out) >>= settle child⟩ ∧ inside = Blanc.Chain.CallView.tried run])
+      fun e => e.pc = ret.toNat ∧ e.context = r.context ∧
       managerWord.toAddress ∈ e.state.accessedAddresses ∧
       m.size = 992 ∧ m.wordAt 0x40 = q.toU256 ∧
       Sh W e.state S m (child.checkpoint.gasLeft + gasReturned) 162 := by
@@ -2443,8 +2450,34 @@ theorem takePair_takeSettled {r running : Frame.Running} {child : Frame} {out : 
     takePair_takeReply hc fork checkpoint size pointer success dest gas room
   have stillWarm : managerWord.toAddress ∈ resumed.accessedAddresses :=
     resume_accessedAddresses resumedOK warm
-  exact ⟨last, ⟨.callRan spawn entered run restart next.1⟩,
-    atDest, sameContext, next.1.warm stillWarm, memorySize, free, ready⟩
+  exact ReachKeeps.ranAre (Qc := fun _ => True) spawn entered ⟨run, trivial⟩ restart
+    (fun c _ => ⟨rfl, by rw [Subsingleton.elim c run]⟩)
+    (Reach.keeps ⟨last, ⟨next⟩, atDest, sameContext, next.1.warm stillWarm, memorySize, free, ready⟩)
+
+/-- Compose the caller's successful take continuation with a concrete
+PoolManager child run and settlement. The resumed caller uses the
+world committed by the child. -/
+theorem takePair_takeSettled {r running : Frame.Running} {child : Frame} {out : Frame.State}
+    {W : World} {ret : U256} {S : List U256} {q gasReturned : Nat} {output : Bytes}
+    {meter : StateGasMeter} {sub : Substate} {trail : Trail}
+    (hc : r.context.code = code) (fork : WalkRules r.context.block.fork)
+    (spawn : step r = .ok (.spawn child ⟨.call q 0, false⟩ 0x3f52))
+    (entered : enter child = .run running)
+    (run : Frame.Run running (.exit (.ok (.finished output out))))
+    (settled : settle child (.finished output out) = .ok (.success output gasReturned meter W sub trail))
+    (checkpoint : child.checkpoint.stack = q.toU256 :: ret :: S)
+    (size : child.checkpoint.memory.size = 992)
+    (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
+    (warm : managerWord.toAddress ∈ child.checkpoint.accessedAddresses)
+    (dest : jumpdestOk code ret.toNat = true)
+    (gas : 162 ≤ child.checkpoint.gasLeft + gasReturned) (room : S.length + 9 < 1024) :
+    let m := child.checkpoint.memory.write 0x40 q.toU256.toBytes
+    ReachAny r fun e => e.pc = ret.toNat ∧ e.context = r.context ∧
+      managerWord.toAddress ∈ e.state.accessedAddresses ∧
+      m.size = 992 ∧ m.wordAt 0x40 = q.toU256 ∧
+      Sh W e.state S m (child.checkpoint.gasLeft + gasReturned) 162 :=
+  (takePair_takeSettledKeeps hc fork spawn entered run settled checkpoint size pointer warm dest gas
+    room).any
 
 /-- The external result is supplied at the concrete CALL reached inside
 the deployed PoolManager take. -/
@@ -2514,9 +2547,30 @@ private theorem takePairTransfer_bounded {child : Frame} {currency : U256}
     obtain ⟨result, accepted⟩ := transfer running site nested entered beforeCall atCall spawned
     exact ⟨result, by omega, accepted⟩
 
-/-- The positive arm gives its caller the exact world, forwarded gas floor, depth,
-and refund-preserving remaining balance of the spawned take. -/
-private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.State} {W : World}
+/-- **The position manager's `take` of the manager**, as a TAKE_PAIR arm makes it: a call made in
+`ctx` whose code ran, a plain call sent by the position manager to the manager with no value, on
+`take`'s call data for the currency `currency`, the recipient `selected` and `amount` (both as
+addresses), starting in `W`; at its own level the take makes exactly one call, its transfer
+(`PoolManager.GasUnlock.TakeTransferCall`), on `W` with the take's debit posted. -/
+def TakeCall (ctx : CallContext) (currency selected amount : U256) (W : World)
+    (made : Blanc.Chain.CallView.Call) (inside : List Blanc.Chain.CallView.Item) : Prop :=
+  made.caller = some ctx ∧ made.ranCode = true ∧ made.message.kind = .call ∧
+  made.message.context.caller = ctx.recipient ∧
+  made.message.context.recipient = managerWord.toAddress ∧ made.message.context.value = 0 ∧
+  made.message.context.calldata = PoolManager.GasUnlock.takePacket currency.toAddress.toU256
+    selected.toAddress.toU256 amount ∧
+  made.start = W ∧
+  Blanc.Chain.CallView.CallsAre (Blanc.Chain.CallView.calls inside)
+    [PoolManager.GasUnlock.TakeTransferCall made.message.context currency.toAddress.toU256
+      selected.toAddress.toU256 amount
+      (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency))]
+
+/-- **A TAKE_PAIR arm's calls**: none when the amount is zero, else the take (`TakeCall`). -/
+def takeCalls (ctx : CallContext) (currency selected amount : U256) (W : World) :
+    List (Blanc.Chain.CallView.Call → List Blanc.Chain.CallView.Item → Prop) :=
+  if amount = 0 then [] else [TakeCall ctx currency selected amount W]
+
+private theorem takePair_positiveDeltaWithWorldKeeps {ctx : CallContext} {s : Frame.State} {W : World}
     {delta currency selected ret : U256} {S : List U256} {m : Memory}
     {G c q gFloor spend dFloor : Nat} {postWorld : World → Prop}
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
@@ -2543,7 +2597,8 @@ private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.S
       TakePairTransferBounded child (recipientTag currency)
         (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency))
         gFloor spend dFloor (G + 2300) postWorld) :
-    ReachAny ⟨0x39bb, ctx, s⟩ fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
+    ReachKeeps ⟨0x39bb, ctx, s⟩
+      (Blanc.Chain.CallView.CallsAre · [TakeCall ctx currency selected delta W]) fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
       managerWord.toAddress ∈ e.state.accessedAddresses ∧
       ∃ W' m' remaining, postWorld W' ∧ m'.size = 992 ∧ m'.wordAt 0x40 = q.toU256 ∧
         (G - (c + 390)) / 64 ≤ remaining ∧ G - (c + 36018 + spend) ≤ remaining ∧
@@ -2620,8 +2675,8 @@ private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.S
     change grant < 2 ^ 256
     dsimp only [available] at grantLe
     omega
-  obtain ⟨entry, out, meter, sub, trail, entered, ⟨walk⟩, settled, post, outGas⟩ :=
-    PoolManager.GasUnlock.take_successfulCallWithPostedWorld (f := child) (spend := spend)
+  obtain ⟨entry, out, meter, sub, trail, entered, ⟨walk, walkCalls⟩, settled, post, outGas⟩ :=
+    PoolManager.GasUnlock.take_successfulCallWithPostedWorldKeeps (f := child) (spend := spend)
       rfl rfl (ordinaryManager _ fork)
       rfl fork rfl childStatic rfl (canonical currency) (canonical selected) childLock
       nonzero fits childDistinct childCredit childOrdinary childFunds childDepth enough childWidth
@@ -2702,11 +2757,108 @@ private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.S
     rw [reserve]
     dsimp only [grant, except64th] at returned
     omega
-  obtain ⟨last, ⟨after⟩, atDest, sameContext, stillWarm, mSize, mPointer, ready⟩ :=
-    takePair_takeSettled hc fork spawn entered walk settled rfl savedSize pointer savedWarm
-      dest suffixGas (by omega)
-  exact ⟨last, ⟨Frame.Run.append before.1 after⟩, atDest, sameContext, stillWarm,
-    out.world, _, _, post, mSize, mPointer, (by rw [reserve]; omega), refundLow, remainingLe, ready⟩
+  have startWorld : entry.state.world = W := by
+    have plain := enter_call (f := child) (a := managerWord.toAddress) rfl rfl rfl
+      (ordinaryManager _ fork)
+    cases entered.symm.trans plain
+    exact (Sh.entered child).world.trans savedWorld
+  have postedEq : PoolManager.GasUnlock.takePostedWorld child.checkpoint.world
+      child.message.context.recipient
+      (PoolManager.deltaSlotU256 child.message.context.caller.toU256 (recipientTag currency)) =
+      PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency) := by
+    rw [savedWorld]
+    change PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress
+      (PoolManager.deltaSlotU256 ctx.recipient.toU256 (recipientTag currency)) = _
+    rw [takePair_debitSlot]
+  rw [postedEq, recipientTag_toAddress currency, recipientTag_toAddress selected] at walkCalls
+  refine ReachKeeps.prefix before ((takePair_takeSettledKeeps hc fork spawn entered walk settled rfl
+    savedSize pointer savedWarm dest suffixGas (by omega)).mono (fun _ hL =>
+      Blanc.Chain.CallView.CallsAre.mono (.cons (fun made inside h => ?_) .nil) hL) ?_)
+  · obtain ⟨rfl, rfl⟩ := h
+    refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_, startWorld, walkCalls⟩
+    change PoolManager.GasUnlock.takePacket (recipientTag currency) (recipientTag selected) delta = _
+    rw [recipientTag_toAddress, recipientTag_toAddress]
+  · rintro last ⟨atDest, sameContext, stillWarm, mSize, mPointer, ready⟩
+    exact ⟨atDest, sameContext, stillWarm, out.world, _, _, post, mSize, mPointer,
+      (by rw [reserve]; omega), refundLow, remainingLe, ready⟩
+
+/-- The positive arm gives its caller the exact world, forwarded gas floor, depth,
+and refund-preserving remaining balance of the spawned take. -/
+private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.State} {W : World}
+    {delta currency selected ret : U256} {S : List U256} {m : Memory}
+    {G c q gFloor spend dFloor : Nat} {postWorld : World → Prop}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W s (delta :: selected :: currency :: ret :: S) m G c)
+    (nonzero : delta ≠ 0) (fits : delta.toNat < 2 ^ 127)
+    (credit : (W.transientStorage.getD managerWord.toAddress .empty).get
+      (currencyDeltaKey ctx currency) = delta)
+    (distinct : currencyDeltaKey ctx currency ≠ PoolManager.countSlotU256)
+    (unlocked : (W.transientStorage.getD managerWord.toAddress .empty).get
+      PoolManager.GasUnlock.unlockKey ≠ 0)
+    (notStatic : ctx.isStatic = false) (depth : 2 + dFloor ≤ ctx.depthLeft)
+    (warm : managerWord.toAddress ∈ s.accessedAddresses)
+    (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
+    (ordinary : getDelegatedCodeAddress (W.state.get
+      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none)
+    (funds : recipientTag currency = 0 → ¬ (W.state.get managerWord.toAddress).balance < delta)
+    (size : m.size = 992) (free : m.wordAt 0x40 = q.toU256)
+    (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
+    (dest : jumpdestOk code ret.toNat = true)
+    (gas : c + takePairArmGas gFloor ≤ G) (width : G < 2 ^ 256) (room : S.length + 16 < 1024)
+    (success : ∀ site child, Nonempty (Frame.Run.Prefix ⟨0x39bb, ctx, s⟩ site) →
+      site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call q 0, false⟩ 0x3f52) →
+      child.checkpoint.stack = q.toU256 :: ret :: S → child.checkpoint.world = W →
+      TakePairTransferBounded child (recipientTag currency)
+        (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency))
+        gFloor spend dFloor (G + 2300) postWorld) :
+    ReachAny ⟨0x39bb, ctx, s⟩ fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
+      managerWord.toAddress ∈ e.state.accessedAddresses ∧
+      ∃ W' m' remaining, postWorld W' ∧ m'.size = 992 ∧ m'.wordAt 0x40 = q.toU256 ∧
+        (G - (c + 390)) / 64 ≤ remaining ∧ G - (c + 36018 + spend) ≤ remaining ∧
+        remaining ≤ G - (c + 390) ∧ Sh W' e.state S m' remaining 162 :=
+  (takePair_positiveDeltaWithWorldKeeps hc fork h nonzero fits credit distinct unlocked notStatic
+    depth warm installed ordinary funds size free pointer dest gas width room success).any
+
+/-- `takePair_positiveDelta`, keeping the arm's one call: the take of the manager (`TakeCall`),
+whose own one call is the take's transfer. -/
+theorem takePair_positiveDeltaKeeps {ctx : CallContext} {s : Frame.State} {W : World}
+    {delta currency selected ret : U256} {S : List U256} {m : Memory} {G c q : Nat}
+    {postWorld : World → Prop}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W s (delta :: selected :: currency :: ret :: S) m G c)
+    (nonzero : delta ≠ 0) (fits : delta.toNat < 2 ^ 127)
+    (credit : (W.transientStorage.getD managerWord.toAddress .empty).get
+      (currencyDeltaKey ctx currency) = delta)
+    (distinct : currencyDeltaKey ctx currency ≠ PoolManager.countSlotU256)
+    (unlocked : (W.transientStorage.getD managerWord.toAddress .empty).get
+      PoolManager.GasUnlock.unlockKey ≠ 0)
+    (notStatic : ctx.isStatic = false) (depth : 2 ≤ ctx.depthLeft)
+    (warm : managerWord.toAddress ∈ s.accessedAddresses)
+    (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
+    (ordinary : getDelegatedCodeAddress (W.state.get
+      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none)
+    (funds : recipientTag currency = 0 → ¬ (W.state.get managerWord.toAddress).balance < delta)
+    (size : m.size = 992) (free : m.wordAt 0x40 = q.toU256)
+    (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
+    (dest : jumpdestOk code ret.toNat = true)
+    (gas : c + 41000 ≤ G) (width : G < 2 ^ 256) (room : S.length + 16 < 1024)
+    (success : ∀ site child, Nonempty (Frame.Run.Prefix ⟨0x39bb, ctx, s⟩ site) →
+      site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call q 0, false⟩ 0x3f52) →
+      child.checkpoint.stack = q.toU256 :: ret :: S →
+      TakePairTransfer child (recipientTag currency) postWorld) :
+    ReachKeeps ⟨0x39bb, ctx, s⟩
+      (Blanc.Chain.CallView.CallsAre · [TakeCall ctx currency selected delta W]) fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
+      managerWord.toAddress ∈ e.state.accessedAddresses ∧
+      ∃ W' m' remaining, postWorld W' ∧ m'.size = 992 ∧ m'.wordAt 0x40 = q.toU256 ∧
+        (G - (c + 390)) / 64 ≤ remaining ∧ remaining ≤ G - (c + 390) ∧
+        Sh W' e.state S m' remaining 162 :=
+  (takePair_positiveDeltaWithWorldKeeps (gFloor := 0) (spend := G + 2300) (dFloor := 0) hc fork h nonzero
+    fits credit distinct unlocked notStatic (by omega) warm installed ordinary funds size free pointer
+    dest (by unfold takePairArmGas inv64; omega) width room
+    (fun site child beforeCall atCall spawn stack _ =>
+      takePairTransfer_bounded (success site child beforeCall atCall spawn stack))).mono
+    (fun _ h => h) (fun _ ⟨pc, sameCtx, stillWarm, W', m', remaining, post, paid, ptr, low, _, high, ready⟩ =>
+      ⟨pc, sameCtx, stillWarm, W', m', remaining, post, paid, ptr, low, high, ready⟩)
 
 /-- The first or second nonzero TAKE_PAIR arm calls the real PoolManager,
 executes its settled take under the transfer premise, and resumes with
@@ -2742,13 +2894,8 @@ theorem takePair_positiveDelta {ctx : CallContext} {s : Frame.State} {W : World}
       ∃ W' m' remaining, postWorld W' ∧ m'.size = 992 ∧ m'.wordAt 0x40 = q.toU256 ∧
         (G - (c + 390)) / 64 ≤ remaining ∧ remaining ≤ G - (c + 390) ∧
         Sh W' e.state S m' remaining 162 :=
-  (takePair_positiveDeltaWithWorld (gFloor := 0) (spend := G + 2300) (dFloor := 0) hc fork h nonzero
-    fits credit distinct unlocked notStatic (by omega) warm installed ordinary funds size free pointer
-    dest (by unfold takePairArmGas inv64; omega) width room
-    (fun site child beforeCall atCall spawn stack _ =>
-      takePairTransfer_bounded (success site child beforeCall atCall spawn stack))).mono
-    (fun _ ⟨pc, sameCtx, stillWarm, W', m', remaining, post, paid, ptr, low, _, high, ready⟩ =>
-      ⟨pc, sameCtx, stillWarm, W', m', remaining, post, paid, ptr, low, high, ready⟩)
+  (takePair_positiveDeltaKeeps hc fork h nonzero fits credit distinct unlocked notStatic depth warm
+    installed ordinary funds size free pointer dest gas width room success).any
 
 /-- The return from the second take advances the callback action counter
 to two, exhausts the two-action input, and reaches the ABI return routine. -/
@@ -2849,6 +2996,67 @@ structure TakePairStage (ctx : CallContext) (W : World) (currency selected : U25
   funds : takePairCredit ctx W currency ≠ 0 → recipientTag currency = 0 →
     ¬ (W.state.get managerWord.toAddress).balance < takePairCredit ctx W currency
 
+/-- `takePair_branchCredit`, keeping the arm's calls (`takeCalls`). -/
+private theorem takePair_branchCreditKeeps {ctx : CallContext} {s : Frame.State} {W : World}
+    {delta currency selected ret : U256} {S : List U256} {m : Memory}
+    {G c q gFloor spend dFloor : Nat} {postWorld : World → Prop}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W s (delta :: selected :: currency :: ret :: S) m G c)
+    (credit : takePairCredit ctx W currency = delta)
+    (stage : TakePairStage ctx W currency selected)
+    (notStatic : ctx.isStatic = false) (depth : 2 + dFloor ≤ ctx.depthLeft)
+    (warm : managerWord.toAddress ∈ s.accessedAddresses)
+    (size : m.size = 992) (free : m.wordAt 0x40 = q.toU256)
+    (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
+    (dest : jumpdestOk code ret.toNat = true)
+    (gas : c + takePairArmGas gFloor ≤ G) (width : G < 2 ^ 256) (room : S.length + 16 < 1024)
+    (zeroPost : takePairCredit ctx W currency = 0 → postWorld W)
+    (success : ∀ site child, Nonempty (Frame.Run.Prefix ⟨0x39bb, ctx, s⟩ site) →
+      site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call q 0, false⟩ 0x3f52) →
+      child.checkpoint.stack = q.toU256 :: ret :: S → child.checkpoint.world = W →
+      takePairCredit ctx W currency ≠ 0 →
+      TakePairTransferBounded child (recipientTag currency)
+        (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency))
+        gFloor spend dFloor (G + 2300) postWorld) :
+    ReachKeeps ⟨0x39bb, ctx, s⟩
+      (Blanc.Chain.CallView.CallsAre · (takeCalls ctx currency selected delta W)) fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
+      ∃ W' m' remaining, postWorld W' ∧ m'.size = 992 ∧ m'.wordAt 0x40 = q.toU256 ∧
+        (G - (c + 390)) / 64 - 162 ≤ remaining ∧ G - (c + 36180 + spend) ≤ remaining ∧
+        remaining ≤ G - c ∧ Sh W' e.state S m' remaining 0 := by
+  by_cases empty : delta = 0
+  · have atZero : Sh W s (0 :: selected :: currency :: ret :: S) m G c :=
+      h.stack_eq (congrArg (fun d => d :: selected :: currency :: ret :: S) empty)
+    have zeroGas : c + 56 ≤ G := by unfold takePairArmGas at gas; omega
+    obtain ⟨last, ⟨tail⟩, atDest, sameContext, ready⟩ :=
+      takePair_zeroDelta hc atZero dest zeroGas (by omega)
+    have lower : (G - (c + 390)) / 64 - 162 ≤ G - (c + 56) := by omega
+    have refundLow : G - (c + 36180 + spend) ≤ G - (c + 56) := by omega
+    have upper : G - (c + 56) ≤ G - c := by omega
+    have rest : Sh W last.state S m (G - (c + 56)) 0 :=
+      ready.regas (Nat.zero_le _) (Nat.sub_zero _).symm
+    rw [takeCalls, ite_eq_left empty]
+    exact Reach.keeps ⟨last, ⟨tail⟩, atDest, sameContext, W, m, _, zeroPost (credit.trans empty),
+      size, free, lower, refundLow, upper, rest⟩
+  · have nonzero : takePairCredit ctx W currency ≠ 0 := fun hzero => empty (credit.symm.trans hzero)
+    have wordFits : delta.toNat < 2 ^ 127 := credit ▸ stage.fits nonzero
+    have hasFunds : recipientTag currency = 0 → ¬ (W.state.get managerWord.toAddress).balance < delta :=
+      credit ▸ stage.funds nonzero
+    rw [takeCalls, ite_eq_right empty]
+    obtain ⟨last, tail, calls, atDest, sameContext, _, W', m', balance, post, paid, pointerWord,
+        lower, refundLow, upper, ready⟩ :=
+      takePair_positiveDeltaWithWorldKeeps (postWorld := postWorld) (gFloor := gFloor) (spend := spend)
+        (dFloor := dFloor) hc fork h empty wordFits credit
+        (stage.distinct nonzero) (stage.unlocked nonzero) notStatic depth warm stage.installed
+        (stage.ordinary nonzero) hasFunds size free pointer dest gas width room
+        (fun site child beforeCall atCall spawned stack checkpointWorld =>
+          success site child beforeCall atCall spawned stack checkpointWorld nonzero)
+    have more : balance - 162 ≤ G - c := by omega
+    have refundLow' : G - (c + 36180 + spend) ≤ balance - 162 := by omega
+    have rest : Sh W' last.state S m' (balance - 162) 0 :=
+      ready.regas (Nat.zero_le _) (Nat.sub_zero _).symm
+    exact ⟨last, tail, calls, atDest, sameContext, W', m', balance - 162,
+      post, paid, pointerWord, Nat.sub_le_sub_right lower 162, refundLow', more, rest⟩
+
 /-- Dispatch the checked credit and express the continuation's gas as a
 fresh remaining balance for the next stage. -/
 private theorem takePair_branchCredit {ctx : CallContext} {s : Frame.State} {W : World}
@@ -2875,38 +3083,55 @@ private theorem takePair_branchCredit {ctx : CallContext} {s : Frame.State} {W :
     ReachAny ⟨0x39bb, ctx, s⟩ fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
       ∃ W' m' remaining, postWorld W' ∧ m'.size = 992 ∧ m'.wordAt 0x40 = q.toU256 ∧
         (G - (c + 390)) / 64 - 162 ≤ remaining ∧ G - (c + 36180 + spend) ≤ remaining ∧
-        remaining ≤ G - c ∧ Sh W' e.state S m' remaining 0 := by
-  by_cases empty : delta = 0
-  · have atZero : Sh W s (0 :: selected :: currency :: ret :: S) m G c :=
-      h.stack_eq (congrArg (fun d => d :: selected :: currency :: ret :: S) empty)
-    have zeroGas : c + 56 ≤ G := by unfold takePairArmGas at gas; omega
-    obtain ⟨last, ⟨tail⟩, atDest, sameContext, ready⟩ :=
-      takePair_zeroDelta hc atZero dest zeroGas (by omega)
-    have lower : (G - (c + 390)) / 64 - 162 ≤ G - (c + 56) := by omega
-    have refundLow : G - (c + 36180 + spend) ≤ G - (c + 56) := by omega
-    have upper : G - (c + 56) ≤ G - c := by omega
-    have rest : Sh W last.state S m (G - (c + 56)) 0 :=
-      ready.regas (Nat.zero_le _) (Nat.sub_zero _).symm
-    exact ⟨last, ⟨tail.1⟩, atDest, sameContext, W, m, _, zeroPost (credit.trans empty),
-      size, free, lower, refundLow, upper, rest⟩
-  · have nonzero : takePairCredit ctx W currency ≠ 0 := fun hzero => empty (credit.symm.trans hzero)
-    have wordFits : delta.toNat < 2 ^ 127 := credit ▸ stage.fits nonzero
-    have hasFunds : recipientTag currency = 0 → ¬ (W.state.get managerWord.toAddress).balance < delta :=
-      credit ▸ stage.funds nonzero
-    obtain ⟨last, ⟨tail⟩, atDest, sameContext, _, W', m', balance, post, paid, pointerWord,
-        lower, refundLow, upper, ready⟩ :=
-      takePair_positiveDeltaWithWorld (postWorld := postWorld) (gFloor := gFloor) (spend := spend)
-        (dFloor := dFloor) hc fork h empty wordFits credit
-        (stage.distinct nonzero) (stage.unlocked nonzero) notStatic depth warm stage.installed
-        (stage.ordinary nonzero) hasFunds size free pointer dest gas width room
-        (fun site child beforeCall atCall spawned stack checkpointWorld =>
-          success site child beforeCall atCall spawned stack checkpointWorld nonzero)
-    have more : balance - 162 ≤ G - c := by omega
-    have refundLow' : G - (c + 36180 + spend) ≤ balance - 162 := by omega
-    have rest : Sh W' last.state S m' (balance - 162) 0 :=
-      ready.regas (Nat.zero_le _) (Nat.sub_zero _).symm
-    exact ⟨last, ⟨tail⟩, atDest, sameContext, W', m', balance - 162,
-      post, paid, pointerWord, Nat.sub_le_sub_right lower 162, refundLow', more, rest⟩
+        remaining ≤ G - c ∧ Sh W' e.state S m' remaining 0 :=
+  (takePair_branchCreditKeeps hc fork h credit stage notStatic depth warm size free pointer dest gas
+    width room zeroPost success).any
+
+/-- `takePair_applyCredit`, keeping the arm's calls (`takeCalls`). -/
+private theorem takePair_applyCreditKeeps {ctx : CallContext} {s : Frame.State} {W : World}
+    {currency selected ret : U256} {S : List U256} {m : Memory}
+    {G c q gFloor spend dFloor : Nat} {postWorld : World → Prop}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W s (takePairCredit ctx W currency :: currency :: 0x39bb ::
+      selected :: currency :: ret :: S) m G c)
+    (stage : TakePairStage ctx W currency selected)
+    (notStatic : ctx.isStatic = false) (depth : 2 + dFloor ≤ ctx.depthLeft)
+    (warm : managerWord.toAddress ∈ s.accessedAddresses)
+    (size : m.size = 992) (free : m.wordAt 0x40 = q.toU256)
+    (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
+    (dest : jumpdestOk code ret.toNat = true)
+    (gas : c + 38 + takePairArmGas gFloor ≤ G) (width : G < 2 ^ 256) (room : S.length + 16 < 1024)
+    (zeroPost : takePairCredit ctx W currency = 0 → postWorld W)
+    (success : ∀ site child, Nonempty (Frame.Run.Prefix ⟨0x4e08, ctx, s⟩ site) →
+      site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call q 0, false⟩ 0x3f52) →
+      child.checkpoint.stack = q.toU256 :: ret :: S → child.checkpoint.world = W →
+      takePairCredit ctx W currency ≠ 0 →
+      TakePairTransferBounded child (recipientTag currency)
+        (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency))
+        gFloor spend dFloor (G + 2300) postWorld) :
+    ReachKeeps ⟨0x4e08, ctx, s⟩ (Blanc.Chain.CallView.CallsAre ·
+      (takeCalls ctx currency selected (takePairCredit ctx W currency) W)) fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
+      ∃ W' m' remaining, postWorld W' ∧ m'.size = 992 ∧ m'.wordAt 0x40 = q.toU256 ∧
+        (G - (c + 38 + 390)) / 64 - 162 ≤ remaining ∧ G - (c + 38 + 36180 + spend) ≤ remaining ∧
+        remaining ≤ G - (c + 38) ∧ Sh W' e.state S m' remaining 0 := by
+  obtain ⟨⟨pc, actual, state⟩, ⟨guard⟩, atGuard, sameContext, ready⟩ :=
+    currencyDelta_nonnegative hc fork h stage.nonnegative
+      (Nat.le_trans (Nat.le_add_right (c + 38) (takePairArmGas gFloor)) gas)
+      (by simp only [List.length_cons]; omega)
+  change pc = 0x39bb at atGuard
+  change actual = ctx at sameContext
+  subst pc
+  subst actual
+  obtain ⟨last, tail, calls, atDest, sameContext, W', m', remaining, post, paid, pointerWord,
+      lower, refundLow, upper, returned⟩ :=
+    takePair_branchCreditKeeps (c := c + 38) (gFloor := gFloor) (spend := spend) (dFloor := dFloor)
+      (postWorld := postWorld) hc fork ready
+      (Eq.refl (takePairCredit ctx W currency)) stage notStatic depth
+      (guard.1.warm warm) size free pointer dest gas width room zeroPost
+      (fun site child ⟨beforeCall⟩ atCall spawn stack checkpointWorld nonzero =>
+        success site child ⟨Frame.Run.append guard.1 beforeCall⟩ atCall spawn stack checkpointWorld nonzero)
+  exact ReachKeeps.prefix guard ⟨last, tail, calls, atDest, sameContext, W', m', remaining, post, paid,
+    pointerWord, lower, refundLow, upper, returned⟩
 
 /-- Starting with the actual query reply, take the nonnegative guard and
 dispatch the zero/positive arm. Normalize the remaining gas before the
@@ -2935,25 +3160,9 @@ private theorem takePair_applyCredit {ctx : CallContext} {s : Frame.State} {W : 
     ReachAny ⟨0x4e08, ctx, s⟩ fun e => e.pc = ret.toNat ∧ e.context = ctx ∧
       ∃ W' m' remaining, postWorld W' ∧ m'.size = 992 ∧ m'.wordAt 0x40 = q.toU256 ∧
         (G - (c + 38 + 390)) / 64 - 162 ≤ remaining ∧ G - (c + 38 + 36180 + spend) ≤ remaining ∧
-        remaining ≤ G - (c + 38) ∧ Sh W' e.state S m' remaining 0 := by
-  obtain ⟨⟨pc, actual, state⟩, ⟨guard⟩, atGuard, sameContext, ready⟩ :=
-    currencyDelta_nonnegative hc fork h stage.nonnegative
-      (Nat.le_trans (Nat.le_add_right (c + 38) (takePairArmGas gFloor)) gas)
-      (by simp only [List.length_cons]; omega)
-  change pc = 0x39bb at atGuard
-  change actual = ctx at sameContext
-  subst pc
-  subst actual
-  obtain ⟨last, ⟨tail⟩, atDest, sameContext, W', m', remaining, post, paid, pointerWord,
-      lower, refundLow, upper, returned⟩ :=
-    takePair_branchCredit (c := c + 38) (gFloor := gFloor) (spend := spend) (dFloor := dFloor)
-      (postWorld := postWorld) hc fork ready
-      (Eq.refl (takePairCredit ctx W currency)) stage notStatic depth
-      (guard.1.warm warm) size free pointer dest gas width room zeroPost
-      (fun site child ⟨beforeCall⟩ atCall spawn stack checkpointWorld nonzero =>
-        success site child ⟨Frame.Run.append guard.1 beforeCall⟩ atCall spawn stack checkpointWorld nonzero)
-  exact ⟨last, ⟨Frame.Run.append guard.1 tail⟩, atDest, sameContext, W', m', remaining, post, paid,
-    pointerWord, lower, refundLow, upper, returned⟩
+        remaining ≤ G - (c + 38) ∧ Sh W' e.state S m' remaining 0 :=
+  (takePair_applyCreditKeeps hc fork h stage notStatic depth warm size free pointer dest gas width
+    room zeroPost success).any
 
 private def takeTransferReturn_withPost {child : Frame} {P Q : World → Prop}
     (result : PoolManager.GasUnlock.TakeTransferReturn child P) (post : Q result.world) :

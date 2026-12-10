@@ -1,4 +1,5 @@
 import Blanc.Lift.CallKeep
+import Blanc.Lift.CallKeepRun
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyKit
 import Blanc.Lift.UniswapV4.PositionManager.GasCallback
 import Jaune.MessageCall.ResumeFacts
@@ -2039,15 +2040,15 @@ private theorem callbackEncodeEmptyTail {ctx : CallContext} {s : Frame.State} {W
     (nextAt_trie (by decide +kernel)) (by omega) (c + 327) (by omega) fun _ h327 => ?_
   exact k _ encoded encodedSize encodedOffset encodedLength h327
 
-/-- The two-action callback returns the 64-byte ABI encoding of empty bytes
-from the deployed RETURN. The caller uses 327 gas after leaving the action loop. -/
-theorem callback_returnEmpty {ctx : CallContext} {s : Frame.State} {W : World}
+/-- `callback_returnEmpty`, keeping that the return makes no call. -/
+theorem callback_returnEmptyKeeps {ctx : CallContext} {s : Frame.State} {W : World}
     {q : U256} {m : Memory} {G c : Nat}
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W s [0x91dd7346] m G c) (size : m.size = 992) (free : m.wordAt 0x40 = q)
     (pointer : q = 0x2c0 ∨ q = 0x360) (gas : c + 327 ≤ G) :
-    ∃ out, Nonempty (Frame.Run ⟨0x1957, ctx, s⟩
-      (.exit (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out)))) ∧
+    ∃ out, RunKeeps ⟨0x1957, ctx, s⟩
+      (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
+      (Blanc.Chain.CallView.CallsAre · []) ∧
       out.world = W ∧ out.machine.gasLeft = G - (c + 327) := by
   let base := q + 0x20
   have walk : Reach ⟨0x1957, ctx, s⟩ fun r => r.pc = 0x04f6 ∧ r.context = ctx ∧
@@ -2094,9 +2095,22 @@ theorem callback_returnEmpty {ctx : CallContext} {s : Frame.State} {W : World}
       Frame.State.withMachine, Machine.memoryExpansionCost, width, noCharge,
       Machine.chargeGas, safeSub, Nat.zero_le, Nat.sub_zero, bind, Except.bind, pure, Except.pure,
       Machine.readMemory, readBytes, ext, Except.map, wordPost, out, ↓reduceIte]
-  exact ⟨out, ⟨Frame.Run.append path (.halt halted)⟩, ready.world, (Nat.sub_zero _).trans ready.gas⟩
+  exact ⟨out, RunKeeps.prefix path (RunKeeps.callFree (.halt halted) trivial), ready.world, (Nat.sub_zero _).trans ready.gas⟩
 
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall (nextAt_trie jumpAt_trie lockKey lockWord)
+
+/-- The two-action callback returns the 64-byte ABI encoding of empty bytes
+from the deployed RETURN. The caller uses 327 gas after leaving the action loop. -/
+theorem callback_returnEmpty {ctx : CallContext} {s : Frame.State} {W : World}
+    {q : U256} {m : Memory} {G c : Nat}
+    (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
+    (h : Sh W s [0x91dd7346] m G c) (size : m.size = 992) (free : m.wordAt 0x40 = q)
+    (pointer : q = 0x2c0 ∨ q = 0x360) (gas : c + 327 ≤ G) :
+    ∃ out, Nonempty (Frame.Run ⟨0x1957, ctx, s⟩
+      (.exit (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out)))) ∧
+      out.world = W ∧ out.machine.gasLeft = G - (c + 327) :=
+  let ⟨out, keeps, world, left⟩ := callback_returnEmptyKeeps hc fork h size free pointer gas
+  ⟨out, keeps.nonempty, world, left⟩
 
 /-- The successful unlock child returns the ABI representation of empty bytes. -/
 def modifyLiquiditiesUnlockReply : Bytes :=
