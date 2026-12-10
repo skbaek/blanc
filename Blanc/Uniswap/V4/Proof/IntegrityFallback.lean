@@ -27,7 +27,7 @@ private theorem fallback_selector_bound (cd : Bytes) : calldataSelector cd < 2 ^
 /-- Every unrecognized selector, including zero on the empty-calldata receive path, satisfies
 the storage, protected-call and lock rules. -/
 theorem fallback_frame_rules : PosmFrameRulesOn (· ∉ dispatchedSelectors) := by
-  intro F absent frame _stops _static _sized
+  intro F absent frame _static _sized
   have bound := fallback_selector_bound F.start.context.calldata
   have selector := Blanc.Lift.UniswapV4.PoolManager.calldataWord_shr_of_selector
     (n := entrySelector F) rfl bound

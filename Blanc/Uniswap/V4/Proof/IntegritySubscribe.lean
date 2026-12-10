@@ -229,7 +229,8 @@ private theorem subscriptionStores {F : Frame.Run.Node} {ref : World} {t : U256}
     · exact ((by decide : (7 : U256) ≠ 10) same).elim
 
 /-- **Row B2d**: all integrity clauses in I0 for `subscribe` and `unsubscribe`. -/
-theorem subscribe_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2d) := by
+-- Stated in the old form until the prefix (halted-frame) lift exists: the walk reads `FrameStops`.
+theorem subscribe_entries_frame_rules : PosmFrameRulesStopsOn (· ∈ rowB2d) := by
   intro F member frame stops _static _sized
   obtain ⟨entry, eq⟩ : ∃ entry : SubscribeEntry, entrySelector F = abiSelector entry := by
     simp only [rowB2d, List.mem_cons, List.not_mem_nil, or_false] at member

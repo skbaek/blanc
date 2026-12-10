@@ -18,7 +18,7 @@ open Blanc.Lift.UniswapV4.PositionManager.Permit2
 
 private theorem forwarder_rules (entry : Entry) (forwarder : entry.site = 0x4cf)
     (bound : entry.selector < 2 ^ 32) : PosmFrameRulesOn (· = entry.selector) := by
-  intro F selector frame _stops _static _sized
+  intro F selector frame _static _sized
   have selected := Blanc.Lift.UniswapV4.PoolManager.calldataWord_shr_of_selector selector bound
   have permitted (x : Frame.Run.Node) (hx : x ∈ Frame.Run.spine F.run) :=
     residual_entry_spine entry frame.code frame.entered.pc frame.entered.stack selected hx
