@@ -4075,6 +4075,7 @@ private theorem takePair_finishCallback_countZeroWithQueries (query : QueryObser
     ∃ out W1, RunKeeps ⟨0x412c, ctx, s⟩
       (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Blanc.Chain.CallView.CallsAre · (takePairObservedCalls query ctx currency0 currency1 selected credit0 credit1 W W1)) ∧
+      carry W1 ∧ count W1 = (if credit1 = 0 then 0 else 1) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro count lowCredit posted0 posted1 transfer0 transfer1
   have read0 : takePairCredit ctx W currency0 = credit0 := by
@@ -4133,7 +4134,7 @@ private theorem takePair_finishCallback_countZeroWithQueries (query : QueryObser
         (fun _ preservedCount => preservedCount.trans countPosted))
   obtain ⟨out, W1, run, _, mid, zero⟩ := finished
   rw [read0, (read1 W1).trans mid.2.1] at run
-  exact ⟨out, W1, run, by simpa only [count, PoolManager.GasModify.tget, manager] using zero⟩
+  exact ⟨out, W1, run, mid.1, mid.2.2, by simpa only [count, PoolManager.GasModify.tget, manager] using zero⟩
 
 theorem takePair_finishCallback_countZeroKeeps {ctx managerCtx : CallContext} {s : Frame.State} {W : World}
     {currency0 currency1 selected key0 key1 credit0 credit1 : U256} {m : Memory}
@@ -4176,13 +4177,16 @@ theorem takePair_finishCallback_countZeroKeeps {ctx managerCtx : CallContext} {s
       (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Blanc.Chain.CallView.CallsAre · (takePairCalls ctx currency0 currency1 selected credit0 credit1 W W1)) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
-  simpa only [true_and, takePairObservedCalls, QueryObservation.message, takePairCalls] using
-    takePair_finishCallback_countZeroWithQueries .message
+  intro count lowCredit posted0 posted1 transfer0 transfer1
+  have finish := takePair_finishCallback_countZeroWithQueries .message
     (carry := fun _ => True) (ctx := ctx) (managerCtx := managerCtx) (s := s)
     (W := W) (currency0 := currency0) (currency1 := currency1) (selected := selected) (key0 := key0)
     (key1 := key1) (credit0 := credit0) (credit1 := credit1) (m := m) (G := G) (c := c) (p := p) (g0 := g0)
     (g1 := g1) (d0 := d0) (d1 := d1) hc fork h notStatic depth size free pointer gas width manager mapped0
     mapped1 keys firstKey secondKey firstCredit secondCredit initialCount stage0 (fun z => ⟨trivial, skip0 z⟩)
+  simp only [true_and, takePairObservedCalls, QueryObservation.message] at finish
+  obtain ⟨out, W1, run, _, zero⟩ := finish transfer0 transfer1
+  exact ⟨out, W1, run, zero⟩
 
 /-- With the two posted credits matched to the actual TAKE_PAIR keys, and the
 required words preserved by the actual external transfers, the callback returns
@@ -4277,6 +4281,7 @@ private theorem takePair_decodeAndReturn_countZeroWithQueries (query : QueryObse
     ∃ out W1, RunKeeps ⟨0x379e, ctx, s⟩
       (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Blanc.Chain.CallView.CallsAre · (takePairObservedCalls query ctx currency0 currency1 selected credit0 credit1 W W1)) ∧
+      carry W1 ∧ count W1 = (if credit1 = 0 then 0 else 1) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro currency0 currency1 selected count lowCredit posted0 posted1 stage0 skip0 transfer0 transfer1
   obtain ⟨⟨pc, actual, state⟩, ⟨decode⟩, atHelper, sameContext, ready⟩ :=
@@ -4344,12 +4349,15 @@ theorem takePair_decodeAndReturn_countZeroKeeps {ctx managerCtx : CallContext} {
       (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Blanc.Chain.CallView.CallsAre · (takePairCalls ctx currency0 currency1 selected credit0 credit1 W W1)) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
-  simpa only [true_and, takePairObservedCalls, QueryObservation.message, takePairCalls] using
-    takePair_decodeAndReturn_countZeroWithQueries .message
+  intro currency0 currency1 selected count lowCredit posted0 posted1 stage0 skip0 transfer0 transfer1
+  have finish := takePair_decodeAndReturn_countZeroWithQueries .message
     (carry := fun _ => True) (ctx := ctx) (managerCtx := managerCtx) (s := s)
     (W := W) (v := v) (key0 := key0) (key1 := key1) (credit0 := credit0) (credit1 := credit1) (m := m)
     (G := G) (c := c) (p := p) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1) R h notStatic depth size free
-    pointer gas width manager mapped0 mapped1 keys firstKey secondKey firstCredit secondCredit initialCount
+    pointer gas width manager mapped0 mapped1 keys firstKey secondKey firstCredit secondCredit initialCount stage0 (fun z => ⟨trivial, skip0 z⟩)
+  simp only [true_and, takePairObservedCalls, QueryObservation.message] at finish
+  obtain ⟨out, W1, run, _, zero⟩ := finish transfer0 transfer1
+  exact ⟨out, W1, run, zero⟩
 
 /-- Decode the actual TAKE_PAIR currencies and resolve its recipient, then run the
 count-tracked callback return using external witnesses scoped to the original entry. -/
@@ -4452,6 +4460,7 @@ theorem takePair_finishFromPrefix_countZeroWithQueries (query : QueryObservation
       (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Blanc.Chain.CallView.CallsAre · (Ps ++
         takePairObservedCalls query ctx currency0 currency1 selected credit0 credit1 W W1)) ∧
+      carry W1 ∧ count W1 = (if credit1 = 0 then 0 else 1) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx currency0 currency1 selected count lowCredit posted0 posted1 stage0 skip0 transfer0 transfer1
   obtain ⟨⟨pc, actual, state⟩, pre, callsPre, atTake, sameContext, ready⟩ := reached
@@ -4518,13 +4527,16 @@ theorem takePair_finishFromPrefix_countZeroKeeps {r : Frame.Running}
       (Blanc.Chain.CallView.CallsAre · (Ps ++
         takePairCalls ctx currency0 currency1 selected credit0 credit1 W W1)) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
-  simpa only [true_and, takePairObservedCalls, QueryObservation.message, takePairCalls] using
-    takePair_finishFromPrefix_countZeroWithQueries .message
+  intro ctx currency0 currency1 selected count lowCredit posted0 posted1 stage0 skip0 transfer0 transfer1
+  have finish := takePair_finishFromPrefix_countZeroWithQueries .message
     (carry := fun _ => True) (r := r) (Ps := Ps) (managerCtx := managerCtx)
     (W := W) (v := v) (key0 := key0) (key1 := key1) (credit0 := credit0) (credit1 := credit1) (m := m)
     (G := G) (c := c) (p := p) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1) R reached notStatic depth size
     free pointer gas width manager mapped0 mapped1 keys firstKey secondKey firstCredit secondCredit
-    initialCount
+    initialCount stage0 (fun z => ⟨trivial, skip0 z⟩)
+  simp only [true_and, takePairObservedCalls, QueryObservation.message] at finish
+  obtain ⟨out, W1, run, _, zero⟩ := finish transfer0 transfer1
+  exact ⟨out, W1, run, zero⟩
 
 /-- Finish the count-tracked TAKE_PAIR after a witnessed callback prefix that may call
 (`ReachAny`).
@@ -5008,7 +5020,8 @@ theorem callback_zeroModify_finishCountZeroWithQueries (query : QueryObservation
     R reached notStatic depth memorySize free (Or.inl rfl) resumedGas resumedWidth
     rfl rfl rfl distinct firstKey secondKey observed0 observed1 observedCount stage0 (fun z => ⟨trivial, skip0 z⟩)
   simp only [true_and] at finish
-  exact finish transfer0 transfer1
+  obtain ⟨out, W1, run, _, zero⟩ := finish transfer0 transfer1
+  exact ⟨out, W1, run, zero⟩
 
 theorem callback_zeroModify_finishCountZeroKeeps {r : Frame.Running} {v : Vals}
     {before : World} {L acc g0 g1 d0 d1 : Nat} (R : Req r.context v)
@@ -5308,7 +5321,8 @@ theorem callback_negativeModify_finishCountZeroWithQueries (query : QueryObserva
     R reached notStatic depth size free (Or.inl rfl) gas width rfl rfl rfl
     keys firstKey secondKey firstCredit secondCredit initialCount stage0 (fun z => ⟨trivial, skip0 z⟩)
   simp only [true_and] at finish
-  exact finish transfer0 transfer1
+  obtain ⟨out, W1, run, _, zero⟩ := finish transfer0 transfer1
+  exact ⟨out, W1, run, zero⟩
 
 theorem callback_negativeModify_finishCountZeroKeeps
     {r : Frame.Running} {v : Vals} {before after : World} {L acc childGas g0 g1 d0 d1 : Nat}
