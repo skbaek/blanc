@@ -16,7 +16,8 @@ over the helper and what it calls) without looking inside.
 * `FinishAhead.revert`, `FinishAhead.last`, `FinishAhead.message`: the leaves and the calls.
 * `cpsPre_tstore`: a `TSTORE` on a prefix run, the stored word read back.
 * `SFunc.RunPrefix.finishAhead_of_tree`: a region with no finishing leaf.
-* `FinishAhead.call`: an internal helper with no finishing leaf, crossed to its return.
+* `FinishAhead.call`: an internal helper with no finishing leaf, crossed to its return
+  (`callAny`, `callKept`: the stack unread; `callKept` keeps the world).
 -/
 
 namespace Blanc.Lift
@@ -436,6 +437,33 @@ theorem FinishAhead.callAny {c : Cert} {mask : List Bool} {nd : Frame.Run.Node}
       (subrun.finishAhead_of_tree (endN := some mid) hent hcalls hg (fun _ h => by
         cases Option.some.inj h
         exact k mid cont midCtx))
+
+/-- **Cross an internal helper with no finishing leaf that writes no world**, the stack unread: the
+walk goes on at its return node, in the caller's context and world. -/
+theorem FinishAhead.callKept {c : Cert} {mask wmask : List Bool} {nd : Frame.Run.Node}
+    {f g : SFunc} {endN : Option Frame.Run.Node} {idx : Nat}
+    (hent : entriesNoFinish calls c.prog mask = true) (hcalls : calls = true → ∀ x s, C x s)
+    (hmk : mask.getD idx false = true) (hwent : entriesNoWorldWrite c.prog wmask = true)
+    (hwm : wmask.getD idx false = true) (found : c.prog[idx]? = some g)
+    (run : SFunc.RunPrefix c nd (.callNext idx f) endN)
+    (k : ∀ mid, SFunc.RunPrefix c mid f endN → mid.start.context = nd.start.context →
+      mid.start.state.world = nd.start.state.world → FinishAhead Q C mid endN) :
+    FinishAhead Q C nd endN := by
+  have hg := entry_noFinish hent hmk found
+  cases run with
+  | cut hop hpn => exact SpineCut.cut (R := FinishAhead Q C) hop rfl (by intro h; cases h) hpn
+  | callHalt _ hg' hop next _ subrun =>
+    cases Option.some.inj (hg'.symm.trans found)
+    exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) next
+      (subrun.finishAhead_of_tree hent hcalls hg (fun _ h => by cases h))
+  | @callRet _ nx mid _ e' _ _ _ _ he hg' hop next burn subrun hstack cont =>
+    cases Option.some.inj (hg'.symm.trans found)
+    have midCtx := subrun.end_context.1.trans (parentNext_context next).1
+    have midWorld := (subrun.toSpine.world_eq_of_entry hwent hwm found).trans burn.world_eq
+    exact SpineStep.step (R := FinishAhead Q C) hop rfl (by intro h; cases h) next
+      (subrun.finishAhead_of_tree (endN := some mid) hent hcalls hg (fun _ h => by
+        cases Option.some.inj h
+        exact k mid cont midCtx midWorld))
 
 end
 
