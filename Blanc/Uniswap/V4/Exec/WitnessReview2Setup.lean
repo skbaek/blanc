@@ -53,17 +53,20 @@ def chainOf (σ : State) : BlockChain := ⟨[⟨parentHeader, [], [], []⟩], σ
 def histOf (σ : State) : History := History.empty mainnetChainConfig (chainOf σ)
 
 /-- **A block in progress on `hist`**, its system calls run and no transaction yet. -/
-def landingOf (hist : History) : Except String (BlockInProgress hist) :=
-  if hf : txBlock.fork ∈ managerForks then
-    if hg : txBlock.gasLimit < 2 ^ 63 then
-      match hp : Body.runRecorded txBlock (.init hist.now.state) (Body.preExecutionOperations txBlock) with
+def landingWithBlock (hist : History) (block : BlockContext) : Except String (BlockInProgress hist) :=
+  if hf : block.fork ∈ managerForks then
+    if hg : block.gasLimit < 2 ^ 63 then
+      match hp : Body.runRecorded block (.init hist.now.state) (Body.preExecutionOperations block) with
       | .ok pre =>
-        match ht : Body.runRecorded txBlock pre.final (Jaune.Body.transactionOperations []) with
-        | .ok txs => .ok ⟨txBlock, hf, hg, pre, hp, [], txs, ht⟩
+        match ht : Body.runRecorded block pre.final (Jaune.Body.transactionOperations []) with
+        | .ok txs => .ok ⟨block, hf, hg, pre, hp, [], txs, ht⟩
         | .error _ => .error "the empty transaction list did not run"
       | .error _ => .error "the system calls failed"
     else .error "gas limit"
   else .error "fork"
+
+/-- The original withdrawal fixture's block context. -/
+def landingOf (hist : History) : Except String (BlockInProgress hist) := landingWithBlock hist txBlock
 
 /-- **A transaction admitted and run as the block's next**, with its execution and the evidence of
 `AdmittedNext`, `Ran` and `IsRun` for it. -/

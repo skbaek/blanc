@@ -2,11 +2,11 @@ import Blanc.Uniswap.V4.Headline.WithdrawalPays
 import Blanc.Uniswap.V4.Exec.AdditionsCheck
 import Blanc.Chain.HistoryInProgress
 
-/-! # Checking payment from a reading immediately before the removal
+/-! # Checking payment from a reading through a withdrawal
 
-The witnesses here have no intervening pool operations. The checker identifies the removal
+The checker identifies the removal
 in both traversals of the execution, including the complete retained children and post-world.
-It then checks the formula on each currency directly. -/
+It checks the intervening moments and computes the credits on each currency directly. -/
 
 namespace Blanc.V4.Witness.Review2
 
@@ -74,36 +74,78 @@ private theorem onlyOp {prior : List Item} {kept : Item} {key : PoolKey} {liq : 
   rw [singleton, List.mem_singleton] at seen
   rw [singleton, seen]
 
-/-- A sufficient check when the first moment after the reading is the removal. -/
-def paidAtFirstB (held : Holding) (ask : Ask) (read : World) (prior : List Item) (kept : Item) :
-    Bool :=
+private def quietAt (x : Pos) : Option Moment → Bool
+  | some (.op op) => decide (calldataSelector op.call.message.context.calldata ≠ selModifyLiquidity ∨
+      positionNamed op.call ≠ x)
+  | _ => true
+
+private def quietB (moments : List Moment) (x : Pos) (place count : Nat) : Bool :=
+  (List.range count).all fun i => quietAt x moments[place + i]?
+
+private theorem undisturbed_of_quiet {moments : List Moment} {x : Pos} {place count : Nat}
+    (h : quietB moments x place count = true) : Undisturbed moments x place count := by
+  intro between op lo hi atOp hl
+  have offset : between - place ∈ List.range count := List.mem_range.mpr (by omega)
+  have q := List.all_eq_true.mp h _ offset
+  change quietAt x moments[place + (between - place)]? = true at q
+  rw [show place + (between - place) = between by omega, atOp] at q
+  exact (of_decide_eq_true q).elim (fun hn => hn hl.1) (fun hn => hn hl.2)
+
+private def amountsFromB (moments : List Moment) (place count : Nat) (held : Holding) (ask : Ask)
+    (read start : World) (side : Side) : Bool :=
   let x := Lp.position read held.t
-  let items := prior ++ [kept]
-  match liquidityCallsC kept with
-  | [liq] =>
-    allEarly items && isOpOn held.pool liq.call && decide ((opsAmong items held.pool).length = 1) &&
-      decide (Lp.liquidity liq.call.start held.t = held.liquidity) &&
-      bothSides fun side => decide (Lp.owed liq.call.start held.t ask.amount side.idx =
-        Blanc.CL.principalDown side.idx ask.amount x.lo x.hi
-          (sqrtPrice liq.call.start x.key) (tick liq.call.start x.key) +
-          (accruedGrowth read x side + 0).toNat * held.liquidity / 2 ^ 128)
+  match creditedFrom moments x side place count with
+  | .ok credited => decide (Lp.owed start held.t ask.amount side.idx =
+      Blanc.CL.principalDown side.idx ask.amount x.lo x.hi (sqrtPrice start x.key) (tick start x.key) +
+        (accruedGrowth read x side + credited).toNat * held.liquidity / 2 ^ 128)
   | _ => false
 
-theorem paidAtFirst_of_check {held : Holding} {ask : Ask} {read : World} {prior : List Item}
-    {kept : Item} (h : paidAtFirstB held ask read prior kept = true) :
-    PaidFromReading held ask read ((opsAmong (prior ++ [kept]) held.pool).map .op) 0 kept := by
-  unfold paidAtFirstB at h
+/-- Check the conclusion with the unique removal as the first pool operation in the withdrawal's
+block. Completed blocks may contain swaps and other operations between the reading and removal. -/
+def paidAfterHistoryB (before : List Moment) (place : Nat) (held : Holding) (ask : Ask)
+    (read : World) (prior : List Item) (kept : Item) : Bool :=
+  let items := prior ++ [kept]
+  let ops := opsAmong items held.pool
+  let moments := before ++ ops.map .op
+  let count := before.length - place
+  match liquidityCallsC kept with
+  | [liq] =>
+    allEarly items && isOpOn held.pool liq.call && decide (ops.length = 1) &&
+      decide (place ≤ before.length) && quietB moments (Lp.position read held.t) place count &&
+      decide (Lp.liquidity liq.call.start held.t = held.liquidity) &&
+      bothSides (amountsFromB moments place count held ask read liq.call.start)
+  | _ => false
+
+theorem paidAfterHistory_of_check {before : List Moment} {place : Nat} {held : Holding}
+    {ask : Ask} {read : World} {prior : List Item} {kept : Item}
+    (h : paidAfterHistoryB before place held ask read prior kept = true) :
+    PaidFromReading held ask read (before ++ (opsAmong (prior ++ [kept]) held.pool).map .op)
+      place kept := by
+  unfold paidAfterHistoryB at h
   dsimp only at h
   split at h
   · rename_i liq unique
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨⟨⟨⟨early, onPool⟩, one⟩, liquidity⟩, sides⟩ := h
-    refine ⟨0, ⟨liq.call, liq.inside, liq.after⟩, ⟨?_, (liquidityCallsC_eq _).symm.trans unique⟩,
-      ?_, liquidity, fun side => ⟨0, rfl, of_decide_eq_true (of_bothSides sides side)⟩⟩
-    · rw [onlyOp unique early onPool one]
+    obtain ⟨⟨⟨⟨⟨⟨early, onPool⟩, one⟩, bound⟩, quiet⟩, liquidity⟩, sides⟩ := h
+    refine ⟨before.length - place, ⟨liq.call, liq.inside, liq.after⟩,
+      ⟨?_, (liquidityCallsC_eq _).symm.trans unique⟩, undisturbed_of_quiet quiet, liquidity, ?_⟩
+    · rw [show place + (before.length - place) = before.length by omega,
+        List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, onlyOp unique early onPool one]
       rfl
-    · intro between op lo hi
-      omega
+    · intro side
+      have hs := of_bothSides sides side
+      unfold amountsFromB at hs
+      dsimp only at hs
+      split at hs
+      · exact ⟨_, by assumption, of_decide_eq_true hs⟩
+      · cases hs
   · cases h
+
+abbrev paidAtFirstB := paidAfterHistoryB [] 0
+
+theorem paidAtFirst_of_check {held : Holding} {ask : Ask} {read : World} {prior : List Item}
+    {kept : Item} (h : paidAtFirstB held ask read prior kept = true) :
+    PaidFromReading held ask read ((opsAmong (prior ++ [kept]) held.pool).map .op) 0 kept :=
+  paidAfterHistory_of_check h
 
 end Blanc.V4.Witness.Review2
