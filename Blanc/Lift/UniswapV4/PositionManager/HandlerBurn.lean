@@ -138,6 +138,52 @@ theorem clearedWord_toAddress (old : U256) :
   rw [← toAddress_toU256 v.toAddress, ← eq]
   decide
 
+/-- The allocator's rounding mask, `~31`. -/
+def roundMask : U256 :=
+  Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 224]
+
+/-- **The allocator at `0x06ae`, from the check's node**: it moves the free-memory pointer from `x` to
+`x + ⌈y⌉₃₂` and reverts unless that is at least `x` and below `2^64`. -/
+theorem allocS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
+    {W : World} {x y ret : U256} {rest : List U256}
+    (hs : SFunc.RunSpine cert nd t_06ae_c118 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = x :: y :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid (n : U256), ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
+      mid.start.state.memory.ByteEq (M.write 0x40 n.toBytes) → mid.start.state.world = W →
+      x.toNat ≤ n.toNat → n.toNat < 2 ^ 64 → n = x + (y + Bytes.toU256 [31]).and roundMask →
+      SAhead F g S C mid none) : SAhead F g S C nd ek := by
+  dsimp only [t_06ae_c118] at hs
+  step_spine_all
+  simp only [List.set] at hst
+  refine cpsStep_branchTo (R := SAhead F g S C) hs hc hst hm hw ?_ ?_
+  · intro nx fits hs hc hst hm hw
+    clear * - k fits hs hc hst hm hw
+    obtain ⟨high, wraps⟩ := PoolManager.u256_or_eq_zero_iff.mp fits
+    have bound := PoolManager.toNat_lt_64_of_gtCheck_max64_eq_zero high
+    have above := PoolManager.toNat_le_of_ltCheck_eq_zero wraps
+    dsimp only [t_06eb_c118] at hs
+    show SAhead F g S C nx ek
+    step_spine_all
+    refine cpsStep_ret (R := SAhead F g S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm hw
+    exact k mid _ same hc hst hm hw above bound rfl
+  · intro nx g _ found hs _ _ _ _
+    cases Option.some.inj (found.symm.trans (show cert.prog[6]? = some t_06a9_c6 from rfl))
+    exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
+
+/-- A four-word allocation that does not wrap moves the pointer by exactly `0x80`. -/
+theorem alloc_four_words {x n : U256} (above : x.toNat ≤ n.toNat)
+    (eq : n = x + (Bytes.toU256 [0x80] + Bytes.toU256 [31]).and roundMask) :
+    n.toNat = x.toNat + 0x80 := by
+  rw [show (Bytes.toU256 [0x80] + Bytes.toU256 [31]).and roundMask = Bytes.toU256 [0x80] from by
+    decide] at eq
+  subst eq
+  rw [WordBits.toNat_add_lt, show (Bytes.toU256 [0x80]).toNat = 0x80 from rfl] at above ⊢
+  have lt := U256.toNat_lt x
+  omega
+
 /-- **Solmate's `_burn` at `0x4faa`, after the check's node `g` for `tok`**: it reads the owner
 (reverting if it is zero), decrements the owner's balance, clears the address bits of the owner and
 approval words, and logs the transfer; every store is a `BurnStore`, and it spawns nothing. -/
