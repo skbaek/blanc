@@ -215,7 +215,8 @@ def storeVerdicts (F : Node) (ref : World) (t : U256) (a : Address) : List (Clau
         | .approved => [(clause, (approvalSelectors.contains sel && checkedBefore upTo sender) ||
             (wordAddr val == 0 && checkedBefore upTo lockerG) ||
             (sel == selPermit && calldataWord cd 1 == t.toNat &&
-              checkedBefore upTo (fun x => Lp.owner x t != 0) && finOrQuiet))]
+              checkedBefore upTo (fun x => Lp.owner x t != 0 || (x.state.get 0).code.size != 0) &&
+              finOrQuiet))]
         | .operator => [(clause, (sel == selSetApprovalForAll && senderOf F == Lp.owner ref t) ||
             (sel == selPermitForAll && wordAddr (calldataWord cd 0) == Lp.owner ref t &&
               wordAddr (calldataWord cd 0) != 0 &&

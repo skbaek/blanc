@@ -1,5 +1,6 @@
 import Blanc.Lift.UniswapV4.PositionManager.PermitForAllWalk
 import Blanc.Lift.UniswapV4.PositionManager.PermitSites
+import Blanc.Lift.UniswapV4.PoolManager.DispatchPrefix
 
 /-! # The deployed dispatcher, to the `permit` and `permitForAll` walks
 
@@ -48,38 +49,38 @@ private theorem ne_first (e : PermitEntry) : e.selector ≠ Bytes.toU256 [0x2a, 
   cases e <;> decide
 
 private theorem wrapperWalk (e : PermitEntry) {nd : Frame.Run.Node} {mem : Memory} {W : World}
-    {sel : U256} (hn : F.start.context.block.rules.stateGas = none) (zero : (W.state.get 0).code.size = 0)
-    (hs : SFunc.RunSpine cert nd (body e) none) (hc : nd.start.context = F.start.context)
+    {sel : U256} (hn : F.start.context.block.rules.stateGas = none) (start : W = F.start.state.world)
+    (hs : SFunc.RunPrefix cert nd (body e) none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = [sel]) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W) : Ahead F (EntryWrite e F) PermitCall nd none := by
   cases e with
-  | permit => exact (permitBody hn zero hs hc hst hm hw : PWalk F nd none)
-  | permitForAll => exact (permitForAllBody hn zero hs hc hst hm hw : OWalk F nd none)
+  | permit => exact (permitBody hn hs hc hst hm hw : PWalk F nd none)
+  | permitForAll => exact (permitForAllBody hn start hs hc hst hm hw : OWalk F nd none)
 
 /-- **Either permit entry, from the frame's first instruction**: every store ahead is the entry's
-`EntryWrite` and every call a `PermitCall`, provided address zero has no code in the frame's
-world. A short input ends without either. -/
+`EntryWrite` and every call a `PermitCall`, whatever the frame's exit. A short input ends without
+either. -/
 theorem dispatchWalk (e : PermitEntry) {nd : Frame.Run.Node} {mem : Memory} {W : World}
-    (hn : F.start.context.block.rules.stateGas = none) (zero : (W.state.get 0).code.size = 0)
+    (hn : F.start.context.block.rules.stateGas = none) (start : W = F.start.state.world)
     (selector : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>>
       (Bytes.toU256 [0xe0]).toNat = e.selector)
-    (hs : SFunc.RunSpine cert nd t_0000_c0 none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W) : Ahead F (EntryWrite e F) PermitCall nd none := by
   obtain ⟨route⟩ := routeExists e
   dsimp only [t_0000_c0] at hs
   repeat step_spine_input
-  refine cpsStep_branch (R := fun n e' => Ahead F (EntryWrite e F) PermitCall n e') hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e' => Ahead F (EntryWrite e F) PermitCall n e') hs hc hst hm hw ?_ ?_
   · intro nx _ short _ _ _ _
     exact short.ahead_of_closed SubscribeWalk.quiet_checked SubscribeWalk.closed_checked (by decide +kernel)
   · intro nx _ hs hc hst hm hw
     dsimp only [t_0022_c0] at hs
     repeat step_spine_input
     rw [show (Bytes.toU256 []).toNat = 0 from rfl, selector] at hst
-    refine cpsStep_branch (R := fun n e' => Ahead F (EntryWrite e F) PermitCall n e') hs hc hst hm hw ?_ ?_
+    refine cpsPre_branch (R := fun n e' => Ahead F (EntryWrite e F) PermitCall n e') hs hc hst hm hw ?_ ?_
     · intro nx _ hs hc stack hm hw
-      exact route.enterSpine (wrapperChecked e) hs hc stack hm hw
-        (fun _ hs hc hst hm hw => wrapperWalk e hn zero hs hc hst hm hw)
+      exact route.enterPrefix (wrapperChecked e) hs hc stack hm hw
+        (fun _ hs hc hst hm hw => wrapperWalk e hn start hs hc hst hm hw)
     · intro _ nonzero _ _ _ _ _
       exact (ne_first e (U256.eqCheck_ne_zero_iff.mp nonzero).symm).elim
 

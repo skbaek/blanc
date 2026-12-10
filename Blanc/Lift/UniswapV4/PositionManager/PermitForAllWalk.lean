@@ -41,18 +41,17 @@ variable {F : Frame.Run.Node}
 abbrev OWalk (F : Frame.Run.Node) := Ahead F (fun w => NonceWrite F w ∨ OperatorPermitWrite F w) PermitCall
 
 theorem permitForAllBody {nd : Frame.Run.Node} {mem : Memory} {W : World} {sel : U256}
-    (hn : F.start.context.block.rules.stateGas = none)
-    (zero : (W.state.get 0).code.size = 0)
-    (hs : SFunc.RunSpine cert nd t_024a_c345 none) (hc : nd.start.context = F.start.context)
+    (hn : F.start.context.block.rules.stateGas = none) (start : W = F.start.state.world)
+    (hs : SFunc.RunPrefix cert nd t_024a_c345 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = [sel]) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W) : OWalk F nd none := by
   dsimp only [t_024a_c345] at hs
   step_spine_all
-  refine cpsStep_jump (show cert.prog[86]? = some t_1088_c86 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[86]? = some t_1088_c86 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_1088_c86] at hs
   repeat step_spine_input
-  refine cpsStep_branch (R := fun n e => OWalk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => OWalk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
@@ -67,27 +66,27 @@ theorem permitForAllBody {nd : Frame.Run.Node} {mem : Memory} {W : World} {sel :
   intro nx hs hc hst hm hw operator
   dsimp only [t_10ac_c86] at hs
   repeat step_spine_input
-  clear * - hs hc hst hm hw hn zero owner operator
+  clear * - hs hc hst hm hw hn start owner operator
   refine Ahead.enterCall (show cert.prog[173]? = some t_1079_c173 from rfl) hs hc hst hm hw ?_
   intro nx ek hs hc hst hm hw cont
   show OWalk F nx ek
   dsimp only [t_1079_c173] at hs
   repeat step_spine_input
-  refine cpsStep_branch (R := fun n e => OWalk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => OWalk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
   intro nx _ hs hc hst hm hw
   dsimp only [t_1087_c173] at hs
-  refine cpsStep_ret (R := fun n e => OWalk F n e) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := fun n e => OWalk F n e) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
   show OWalk F mid none
   dsimp only [t_10b4_c86] at hs
   repeat step_spine_input
-  clear * - hs hc hst hm hw hn zero owner operator
+  clear * - hs hc hst hm hw hn start owner operator
   try simp only [List.set] at hst
-  refine cpsStep_branch (R := fun n e => OWalk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => OWalk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
@@ -102,7 +101,7 @@ theorem permitForAllBody {nd : Frame.Run.Node} {mem : Memory} {W : World} {sel :
   dsimp only [t_10dc_c86] at hs
   repeat permit_step
   try simp only [List.set] at hst
-  refine cpsStep_branch (R := fun n e => OWalk F n e) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := fun n e => OWalk F n e) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs _ _ _ _
     exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
@@ -110,7 +109,7 @@ theorem permitForAllBody {nd : Frame.Run.Node} {mem : Memory} {W : World} {sel :
   dsimp only [t_10e7_c86] at hs
   repeat permit_forget
   try simp only [List.set] at hst
-  clear * - hs hc hst hm hw hn zero owner operator small
+  clear * - hs hc hst hm hw hn start owner operator small
   refine Ahead.callQuiet (show cert.prog[158]? = some t_2b2c_c158 from rfl) rfl (by decide +kernel)
     (by decide +kernel)
     hs hc hst hw ?_
@@ -125,8 +124,9 @@ theorem permitForAllBody {nd : Frame.Run.Node} {mem : Memory} {W : World} {sel :
   try simp only [List.set] at hst
   refine Ahead.enterCall (show cert.prog[159]? = some t_2be5_c159 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine aheadVerify (hc ▸ hn) small zero hs hc hst hm hw ?_
+  refine aheadVerify (hc ▸ hn) small hs hc hst hm hw ?_
   intro mid same hc hst ownerNZ
+  rw [start] at ownerNZ
   have hs := cont mid same
   obtain ⟨W1, hw⟩ : ∃ W1, mid.start.state.world = W1 := ⟨_, rfl⟩
   have hm : mid.start.state.memory.ByteEq mid.start.state.memory := fun _ => rfl
@@ -157,7 +157,7 @@ theorem permitForAllBody {nd : Frame.Run.Node} {mem : Memory} {W : World} {sel :
   intro nx hs hc hst hm hw outer
   show OWalk F nx ek'
   step_spine_all
-  apply cpsStep_jump (R := fun n e => OWalk F n e)
+  apply cpsPre_jump (R := fun n e => OWalk F n e)
     (show cert.prog[237]? = some t_370c_c237 from rfl) hs hc hst hm hw
   intro nx hs hc hst hm hw
   dsimp only [t_370c_c237] at hs
@@ -183,9 +183,9 @@ theorem permitForAllBody {nd : Frame.Run.Node} {mem : Memory} {W : World} {sel :
   show OWalk F nx ek'
   repeat permit_forget
   try simp only [List.set] at hst
-  refine Blanc.Lift.cpsStep_log (R := fun n e => OWalk F n e) (topics := [_, _, _]) hs hc hst rfl hm hw ?_
+  refine Blanc.Lift.cpsPre_log (R := fun n e => OWalk F n e) (topics := [_, _, _]) hs hc hst rfl hm hw ?_
   intro nx hs hc hst hm hw
-  refine cpsStep_ret (R := fun n e => OWalk F n e) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := fun n e => OWalk F n e) hs hc hst hm hw ?_
   intro mid same _ _ _ _
   show OWalk F mid none
   exact (cont mid same).ahead_of_closed quiet_checked closed_checked (by decide +kernel)
