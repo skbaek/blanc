@@ -1,0 +1,274 @@
+import Blanc.Uniswap.V4.Exec.AdditionsCheck
+
+/-!
+# Computable checks of the position-integrity statement's definitions, proved sound
+
+`v4_position_kept_headline` (`Headline/Integrity.lean`) is stated with `Prop`s over worlds and the
+items a block did. This module gives Boolean checks of the parts that can be read on one executed
+transaction, each proved to imply (or to be equivalent to) the part it checks:
+
+* `approvedOrOwnerB` is `Lp.ApprovedOrOwner` (`approvedOrOwnerB_iff`); `samePositionB` is
+  `SamePosition` (`samePositionB_iff`);
+* `noNewActorB` implies the second clause of `KeptBy` (nobody new at a call's return), for every
+  account (`noNewActor_of_check`). It is a sufficient check: the same owner, the approved address
+  zero or already able to act, and no word of the position manager's storage whose low byte is
+  nonzero at the return unless it was nonzero at the start (so no operator word is set);
+* `keptByB` implies `KeptBy` (`keptBy_of_check`); `noSignatureB` implies `NoSignatureAccepted`
+  (`noSignature_of_check`; sufficient: no call by the position manager's code to address `1` or to
+  the signer); `noCallFromZeroB` implies `NoCallFromZero` (`noCallFromZero_of_check`);
+* `s2_fails_of_check`: two Boolean values refute the implication of the statement's second
+  conclusion at a given world and account.
+
+It also defines, here and only here, **option (b)** of the evidence note
+`d14-integrity-price-20261210.md`: `KeptByNested`, `KeptBy` strengthened by a clause about every
+call nested in a call by an account that may act at the reading (`NestedClause`). It is not part
+of `Headline/Integrity.lean`, which this module does not change. `nestedViolationB` finds a
+violation of `NestedClause`, and `not_nestedClause_of_check` proves that a violation it finds
+refutes it.
+
+The executed witness is `Exec/WitnessIntegrity.lean`.
+-/
+
+namespace Blanc.V4.Witness.Integrity
+
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline Blanc.V4.Witness.Additions
+
+/-! ### Who may act on a position -/
+
+/-- `Lp.IsOperator`, decided. -/
+def isOperatorB (w : World) (h a : Address) : Bool :=
+  bits (sload Posm.addr w (hashSlot (Posm.operatorPre h a) 0)) 0 8 != 0
+
+theorem isOperatorB_iff (w : World) (h a : Address) : isOperatorB w h a = true ↔ Lp.IsOperator w h a := by
+  unfold isOperatorB Lp.IsOperator
+  simp
+
+/-- `Lp.ApprovedOrOwner`, decided. -/
+def approvedOrOwnerB (w : World) (a : Address) (t : U256) : Bool :=
+  decide (Lp.owner w t ≠ 0) && decide (a ≠ 0) &&
+    (decide (a = Lp.owner w t) || decide (a = Lp.approved w t) || isOperatorB w (Lp.owner w t) a)
+
+theorem approvedOrOwnerB_iff (w : World) (a : Address) (t : U256) :
+    approvedOrOwnerB w a t = true ↔ Lp.ApprovedOrOwner w a t := by
+  unfold approvedOrOwnerB Lp.ApprovedOrOwner
+  simp [isOperatorB_iff, and_assoc, or_assoc]
+
+/-! ### The same position -/
+
+theorem bothSides_iff (f : Side → Bool) : bothSides f = true ↔ ∀ side, f side = true := by
+  refine ⟨of_bothSides, fun h => ?_⟩
+  unfold bothSides
+  simp [h]
+
+/-- `SamePosition`, decided. -/
+def samePositionB (t : U256) (before after : World) : Bool :=
+  decide (Lp.owner after t = Lp.owner before t) && decide (Lp.position after t = Lp.position before t) &&
+    decide (Lp.liquidity after t = Lp.liquidity before t) &&
+    bothSides (fun side => decide (positionLast after (Lp.position after t) side.idx =
+      positionLast before (Lp.position before t) side.idx)) &&
+    decide (Lp.hasSubscriber after t = Lp.hasSubscriber before t) &&
+    decide (Lp.subscriber after t = Lp.subscriber before t)
+
+theorem samePositionB_iff (t : U256) (before after : World) :
+    samePositionB t before after = true ↔ SamePosition t before after := by
+  unfold samePositionB SamePosition
+  simp only [Bool.and_eq_true, decide_eq_true_eq, bothSides_iff, and_assoc]
+
+/-! ### Nobody new at a call's return -/
+
+/-- The position manager's storage at `w`. -/
+def posmStorage (w : World) : Std.TreeMap U256 U256 compare := (w.state.get Posm.addr).storage
+
+/-- The slots the position manager's storage holds at `w`. -/
+def posmSlots (w : World) : List U256 := Std.TreeMap.keys (posmStorage w)
+
+/-- **No word of the position manager's storage turns on**: every word whose low byte is nonzero
+at `after` had a nonzero low byte at `start`. Since an operator word is a `bool` read from its low
+byte, no account becomes an operator of anybody. Checked over the slots `after` holds; a slot it
+does not hold reads zero. -/
+def opKeptB (start after : World) : Bool :=
+  (posmSlots after).all fun k =>
+    bits ((posmStorage after).getD k 0).toNat 0 8 == 0 || bits ((posmStorage start).getD k 0).toNat 0 8 != 0
+
+theorem isOperator_of_opKept {start after : World} (h : opKeptB start after = true) {o a : Address}
+    (hop : Lp.IsOperator after o a) : Lp.IsOperator start o a := by
+  unfold Lp.IsOperator sload at *
+  have hk : (hashSlot (Posm.operatorPre o a) 0).toU256 ∈ posmStorage after := by
+    by_contra hn
+    apply hop
+    have : (after.state.get Posm.addr).storage.get (hashSlot (Posm.operatorPre o a) 0).toU256 = 0 :=
+      Std.TreeMap.getD_eq_fallback hn
+    rw [this]
+    decide
+  have := List.all_eq_true.mp h _ (Std.TreeMap.mem_keys.mpr hk)
+  simp only [Bool.or_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at this
+  rcases this with h0 | h1
+  · exact absurd h0 hop
+  · exact h1
+
+/-- **Nobody new may act on `t` at `after`**, a sufficient check: the same owner as at `start`;
+the approved address zero, or one that could act at `start`; and no operator word turned on. -/
+def noNewActorB (start after : World) (t : U256) : Bool :=
+  decide (Lp.owner after t = Lp.owner start t) &&
+    (decide (Lp.approved after t = 0) || approvedOrOwnerB start (Lp.approved after t) t) &&
+    opKeptB start after
+
+theorem noNewActor_of_check {start after : World} {t : U256} (h : noNewActorB start after t = true) :
+    ∀ account, Lp.ApprovedOrOwner after account t → Lp.ApprovedOrOwner start account t := by
+  unfold noNewActorB at h
+  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨ho, happ⟩, hop⟩ := h
+  rintro a ⟨hne, ha0, hor⟩
+  rw [ho] at hne
+  rcases hor with h1 | h2 | h3
+  · exact ⟨hne, ha0, Or.inl (h1.trans ho)⟩
+  · rcases happ with hz | hs
+    · exact absurd (h2.trans hz) ha0
+    · rw [← h2] at hs
+      exact (approvedOrOwnerB_iff _ _ _).mp hs
+  · rw [ho] at h3
+    exact ⟨hne, ha0, Or.inr (Or.inr (isOperator_of_opKept hop h3))⟩
+
+/-! ### The conduct premise and the two virtually certain ones -/
+
+/-- `KeptBy`, checked: every call to the position manager sent by an account that may act on `t`
+at `read` leaves `t` the same and lets nobody new in. -/
+def keptByB (read : World) (t : U256) (items : List Item) : Bool :=
+  (everywhere items).all fun
+    | .call made _ after =>
+      !runsPosmB made.message.context || !approvedOrOwnerB read (sentBy made) t ||
+        (samePositionB t made.start after && noNewActorB made.start after t)
+    | .step _ => true
+
+theorem keptBy_of_check {read : World} {t : U256} {items : List Item} (h : keptByB read t items = true) :
+    KeptBy read t items := by
+  intro made inside after hmem hposm hread
+  have := List.all_eq_true.mp h _ hmem
+  simp only at this
+  rw [(runsPosmB_iff _).mpr hposm, (approvedOrOwnerB_iff _ _ _).mpr hread] at this
+  simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at this
+  exact ⟨(samePositionB_iff _ _ _).mp this.1, noNewActor_of_check this.2⟩
+
+/-- `ByPosmCode`, decided. -/
+def byPosmCodeB (made : Call) : Bool :=
+  match made.caller with
+  | some ctx => runsPosmB ctx
+  | none => false
+
+/-- `NoSignatureAccepted`, a sufficient check: no call made by the position manager's code goes to
+address `1` or to the signer. -/
+def noSignatureB (signer : Address) (items : List Item) : Bool :=
+  (everywhere items).all fun
+    | .call made _ _ =>
+      !byPosmCodeB made ||
+        decide (made.message.context.recipient ≠ 1 ∧ made.message.context.recipient ≠ signer)
+    | .step _ => true
+
+theorem noSignature_of_check {signer : Address} {items : List Item} (h : noSignatureB signer items = true) :
+    NoSignatureAccepted signer items := by
+  rintro made inside after hmem ⟨⟨ctx, hc, hr⟩, out, gl, sg, w', sub, tr, _, hor⟩
+  have := List.all_eq_true.mp h _ hmem
+  simp only [byPosmCodeB, hc, (runsPosmB_iff _).mpr hr, Bool.not_true, Bool.false_or,
+    decide_eq_true_eq] at this
+  rcases hor with ⟨h1, _⟩ | ⟨h2, _⟩
+  · exact this.1 h1
+  · exact this.2 h2
+
+/-- `NoCallFromZero`, decided. -/
+def noCallFromZeroB (items : List Item) : Bool :=
+  (everywhere items).all fun
+    | .call made _ _ => !runsPosmB made.message.context || decide (sentBy made ≠ 0)
+    | .step _ => true
+
+theorem noCallFromZero_of_check {items : List Item} (h : noCallFromZeroB items = true) :
+    NoCallFromZero items := by
+  intro made inside after hmem hposm
+  have := List.all_eq_true.mp h _ hmem
+  simp only [(runsPosmB_iff _).mpr hposm, Bool.not_true, Bool.false_or, decide_eq_true_eq] at this
+  exact this
+
+/-! ### The second conclusion, refuted at one world -/
+
+/-- **Where the check finds `account` able to act at `seen` but not at `read`, the implication the
+second conclusion asserts there is false.** -/
+theorem s2_fails_of_check {seen read : World} {account : Address} {t : U256}
+    (hs : approvedOrOwnerB seen account t = true) (hr : approvedOrOwnerB read account t = false) :
+    ¬ (Lp.ApprovedOrOwner seen account t → Lp.ApprovedOrOwner read account t) := by
+  intro himp
+  have := (approvedOrOwnerB_iff _ _ _).mpr (himp ((approvedOrOwnerB_iff _ _ _).mp hs))
+  rw [hr] at this
+  cases this
+
+/-! ### Option (b): `KeptBy` strengthened to the calls nested in a member's call (local) -/
+
+/-- **Option (b)'s added clause** (defined here only; `Headline/Integrity.lean` is unchanged):
+inside every call to the position manager sent by an account that may act on `t` at `read`,
+every nested call starts in a world where nobody may act on `t` who could not where the outer call
+started. -/
+def NestedClause (read : World) (t : U256) (items : List Item) : Prop :=
+  ∀ made inside after, Item.call made inside after ∈ everywhere items →
+    Lp.RunsPosm made.message.context → Lp.ApprovedOrOwner read (sentBy made) t →
+    ∀ n ninside nafter, Item.call n ninside nafter ∈ everywhere inside →
+      ∀ account, Lp.ApprovedOrOwner n.start account t → Lp.ApprovedOrOwner made.start account t
+
+/-- **Option (b)**: `KeptBy` and the nested clause. -/
+def KeptByNested (read : World) (t : U256) (items : List Item) : Prop :=
+  KeptBy read t items ∧ NestedClause read t items
+
+/-- A violation of the nested clause: a member's call to the position manager, a call nested in it,
+and an account (the owner or the approved address where the nested call starts) that may act
+there but not where the member's call started. -/
+structure NestedViolation where
+  outer : Call
+  nested : Call
+  account : Address
+
+/-- The violations of the nested clause among the candidates (owner and approved address at each
+nested call's start). -/
+def nestedViolationB (read : World) (t : U256) (items : List Item) : List NestedViolation :=
+  (everywhere items).flatMap fun
+    | .call made inside _ =>
+      if runsPosmB made.message.context && approvedOrOwnerB read (sentBy made) t then
+        (everywhere inside).flatMap fun
+          | .call n _ _ =>
+            ([Lp.owner n.start t, Lp.approved n.start t].filter fun a =>
+              approvedOrOwnerB n.start a t && !approvedOrOwnerB made.start a t).map
+                fun a => ⟨made, n, a⟩
+          | .step _ => []
+      else []
+    | .step _ => []
+
+/-- **A violation the check finds refutes the nested clause**, and so option (b)'s premise. -/
+theorem not_nestedClause_of_check {read : World} {t : U256} {items : List Item}
+    (h : nestedViolationB read t items ≠ []) : ¬ NestedClause read t items := by
+  intro hc
+  obtain ⟨v, hv⟩ := List.exists_mem_of_ne_nil _ h
+  unfold nestedViolationB at hv
+  simp only [List.mem_flatMap] at hv
+  obtain ⟨item, hitem, hv⟩ := hv
+  match item with
+  | .step _ => simp at hv
+  | .call made inside after =>
+    simp only at hv
+    split at hv
+    · rename_i hguard
+      simp only [Bool.and_eq_true] at hguard
+      simp only [List.mem_flatMap] at hv
+      obtain ⟨nitem, hn, hv⟩ := hv
+      match nitem with
+      | .step _ => simp at hv
+      | .call n ninside nafter =>
+        simp only [List.mem_map, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true'] at hv
+        obtain ⟨a, ⟨_, hs, hr⟩, _⟩ := hv
+        have := hc made inside after hitem ((runsPosmB_iff _).mp hguard.1)
+          ((approvedOrOwnerB_iff _ _ _).mp hguard.2) n ninside nafter hn a
+          ((approvedOrOwnerB_iff _ _ _).mp hs)
+        rw [← approvedOrOwnerB_iff, hr] at this
+        cases this
+    · simp at hv
+
+theorem not_keptByNested_of_check {read : World} {t : U256} {items : List Item}
+    (h : nestedViolationB read t items ≠ []) : ¬ KeptByNested read t items :=
+  fun hk => not_nestedClause_of_check h hk.2
+
+end Blanc.V4.Witness.Integrity
