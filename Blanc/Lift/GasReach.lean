@@ -805,6 +805,21 @@ theorem Forward.step_staticcall {r : Frame.Running}
 
 /-! ### The covered forks share one schedule -/
 
+end Blanc.Lift
+
+namespace Blanc.Chain
+
+/-- The forks the lifted Uniswap v4 walks cover: Cancun through BPO2. The same list as the
+manager's own `Blanc.V4.managerForks` (`Blanc/Uniswap/V4/History.lean`), which this layer cannot
+import; it is defined here for the gas walks, which state their fork premises over it. -/
+def forks : List Jaune.Fork := [.cancun, .prague, .osaka, .bpo1, .bpo2]
+
+end Blanc.Chain
+
+namespace Blanc.Lift
+
+open Jaune
+
 /-- The five covered forks charge by Prague's schedule and have no state gas. -/
 theorem forks_gas : ∀ f ∈ Blanc.Chain.forks,
     (Fork.ruleSet f).gas = pragueGasSchedule ∧ (Fork.ruleSet f).stateGas = none := by

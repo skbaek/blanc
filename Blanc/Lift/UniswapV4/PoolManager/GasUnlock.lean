@@ -1711,7 +1711,7 @@ theorem creditEmptySlot_words (W : World) (manager : Address) {key delta : U256}
   by_cases zero : delta = 0
   · simp only [ite_eq_left zero, U256.add_zero]
     exact ⟨empty.trans zero.symm, True.intro, fun _ _ _ => True.intro⟩
-  · simp only [if_neg zero]
+  · simp only [ite_eq_right zero]
     have countUnchanged : ((tstoreWorld W manager key delta).transientStorage.getD manager .empty).get
         countSlotU256 = (W.transientStorage.getD manager .empty).get countSlotU256 := by
       rw [take_postedRow, Storage.get_set_ne _ distinct]
@@ -2897,7 +2897,7 @@ theorem take_successfulCallWithPostedWorld {f : Frame} {a : Address} {currency r
   let touched := out.recordTouch f.message.context.block.rules true f.message.context.recipient
   refine ⟨running, out, touched.machine.stateGas, touched.substate, touched.trail, entered,
     ⟨Frame.Run.append posting suffix⟩, ?_, post, outGas⟩
-  rw [MessageExecution.settle_ok_call f [] out kind] <;> rfl
+  rw [MessageExecution.settle_ok_call f [] out kind]; rfl
 
 /-- A fresh PoolManager take runs to settlement when its actual external
 transfer returns successfully with a result accepted by the selected arm. -/

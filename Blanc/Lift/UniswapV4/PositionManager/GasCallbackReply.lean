@@ -2655,7 +2655,7 @@ theorem modifyLiquidities_finishUnlockReply {ctx : CallContext} {s : Frame.State
     rw [HaltOp.At, hc, ← getOpT_eq codeTrie]
     rfl
   have halted : step ⟨0x21, ctx, out⟩ = .ok (.exit (.finished [] out)) := by
-    rw [step_of_halt (r := ⟨0x21, ctx, out⟩) decoded] <;> rfl
+    rw [step_of_halt (r := ⟨0x21, ctx, out⟩) decoded]; rfl
   exact ⟨out, ⟨Frame.Run.append path (.halt halted)⟩, ready, ready.memory.symm ▸ finalSize,
     ready.world.symm ▸ outerReply_cleared W ctx⟩
 
@@ -2746,7 +2746,7 @@ theorem modifyLiquidities_successfulRun {ctx : CallContext} {s : Frame.State} {W
       .ok (.success modifyLiquiditiesUnlockReply unlockOut.machine.gasLeft
         touched.machine.stateGas unlockOut.world touched.substate touched.trail) := by
     change settle child (.finished modifyLiquiditiesUnlockReply unlockOut) = _
-    rw [MessageExecution.settle_ok_call child modifyLiquiditiesUnlockReply unlockOut rfl] <;> rfl
+    rw [MessageExecution.settle_ok_call child modifyLiquiditiesUnlockReply unlockOut rfl]; rfl
   have checkpoint : child.checkpoint.memory = mem5 ctx.calldata := by
     change state.machine.memory.extends [(0x80, 0x284), (0x80, 0)] = _
     calc
@@ -2777,7 +2777,7 @@ theorem modifyLiquidities_successfulRun {ctx : CallContext} {s : Frame.State} {W
 
 private theorem modifyCalldata_size (v : Vals) : (modifyCalldata v).length = 0x164 := by
   simp only [modifyCalldata, List.length_append, List.length_cons, List.length_nil,
-    U256.length_toBytes] <;> decide
+    U256.length_toBytes]
 
 private theorem modifyCalldata_selector (v : Vals) :
     Blanc.Chain.calldataSelector (modifyCalldata v) = 0x5a6bcfda := by
@@ -2785,8 +2785,8 @@ private theorem modifyCalldata_selector (v : Vals) :
   have first : ((modifyCalldata v ++ List.replicate 4 (0 : UInt8)).take 4) =
       [0x5a, 0x6b, 0xcf, 0xda] := by
     simp only [modifyCalldata, List.append_assoc,
-      List.take_append_of_le_length (by decide : 4 ≤ ([0x5a, 0x6b, 0xcf, 0xda] : Bytes).length)] <;> rfl
-  rw [first] <;> decide +kernel
+      List.take_append_of_le_length (by decide : 4 ≤ ([0x5a, 0x6b, 0xcf, 0xda] : Bytes).length)]; rfl
+  rw [first]; decide +kernel
 
 /-- Decode the delta, hook-data offset and hook-data length from the actual packet. -/
 private theorem modifyCalldata_words (v : Vals) :
@@ -2811,11 +2811,11 @@ private theorem modifyCalldata_words (v : Vals) :
     simp only [modifyCalldata, head, List.append_assoc]
   have deltaIndex : head.length = 0xe4 := by
     simp only [head, List.length_append, List.length_cons, List.length_nil,
-      U256.length_toBytes] <;> decide
+      U256.length_toBytes]
   have offIndex : offPrefix.length = 0x124 := by
-    simp only [offPrefix, List.length_append, deltaIndex, U256.length_toBytes] <;> decide
+    simp only [offPrefix, List.length_append, deltaIndex, U256.length_toBytes]
   have lenIndex : lenPrefix.length = 0x144 := by
-    simp only [lenPrefix, List.length_append, offIndex, U256.length_toBytes] <;> decide
+    simp only [lenPrefix, List.length_append, offIndex, U256.length_toBytes]
   have offsetPacket : modifyCalldata v = offPrefix ++ ((0x140 : U256).toBytes ++ (0 : U256).toBytes) := by
     simpa only [offPrefix, List.append_assoc] using packet
   have lengthPacket : modifyCalldata v = lenPrefix ++ ((0 : U256).toBytes ++ []) := by
