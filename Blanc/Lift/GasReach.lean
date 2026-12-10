@@ -26,10 +26,10 @@ with no synthetic tree and no exact kernel:
   code is not a delegation designator, depth left and gas for the access and the extension, the
   step spawns the child with the message and checkpoint stated (`callCheckpoint`); the access
   price is at most the cold one (`accessCost_le_cold`).
-* `forks_gas`: the five covered forks charge by one schedule (`pragueGasSchedule`) with no state
-  gas, decided over `Blanc.Chain.forks`; a figure for one is a figure for all five. They have
-  `PUSH0`, the shifts, transient storage and EIP-2929 access (`forks_opcodes`, `forks_access`),
-  and price `SSTORE` by net metering with the stipend sentry (`forks_sstore`).
+* `WalkRules f`: the fork rules the walks use, taken as a premise rather than a list of forks
+  (Prague's schedule with no state gas, `forks_gas`; `PUSH0`, the shifts, transient storage and
+  EIP-2929 access, `forks_opcodes`, `forks_access`; `SSTORE` by net metering with the stipend
+  sentry, `forks_sstore`; `MCOPY`; precompiles only at low addresses).
 * Storage and hashing, forward: `Forward.step_sload` (the access costs the warm price or the cold
   one, and nothing else of the frame a walk carries changes), `Forward.step_sstore` (the charge
   is at most `22100`, `sstoreCost_le`: a cold slot set from zero; the world is `sstoreWorld`),
@@ -101,6 +101,21 @@ theorem Forward.step_binary {r : Frame.Running} {op : PlainOp} {f : U256 → U25
   simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, hf, Family.step, WordRow.step,
     WordRow.binary, Frame.State.liftMachine, NextOp.size, ite_true, Machine.popWords, Machine.pop,
     hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, Machine.chargeGas, safeSub, Step.ofHalt, hg, Machine.push, hr]
+  rfl
+
+/-- Execute a three-operand word instruction with its row's gas charge. -/
+theorem Forward.step_ternary {r : Frame.Running} {op : PlainOp}
+    {f : U256 → U256 → U256 → U256} {c : Nat}
+    (hf : PlainOp.family op = .word (WordRow.ternary f c))
+    (hdec : NextOp.At r.context.code r.pc (.plain op))
+    {x y z : U256} {rest : List U256} (hs : r.state.machine.stack = x :: y :: z :: rest)
+    (hg : c ≤ r.state.machine.gasLeft) (hr : rest.length < 1024) :
+    step r = .ok (.next (r.pc + 1) (wordPost r.state (f x y z :: rest) c)) := by
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, hf, Family.step, WordRow.step,
+    WordRow.ternary, Frame.State.liftMachine, NextOp.size, ite_true, Machine.popWords, Machine.pop,
+    hs, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, Machine.chargeGas,
+    safeSub, Step.ofHalt, hg, Machine.push, hr]
   rfl
 
 theorem Forward.step_unary {r : Frame.Running} {op : PlainOp} {f : U256 → U256} {c : Nat}
@@ -339,6 +354,25 @@ theorem Forward.step_calldatacopy {r : Frame.Running}
     MemoryEffect.apply, Machine.memoryExpansionCost, hc, Machine.chargeGas, safeSub, hg, ↓reduceIte,
     Step.ofHalt]
 
+/-- Perform an in-bounds `RETURNDATACOPY` with its exact base, per-word and expansion charges. -/
+theorem Forward.step_returndatacopy {r : Frame.Running}
+    (decode : NextOp.At r.context.code r.pc (.plain .returndatacopy))
+    {d o n : U256} {rest : List U256} (stack : r.state.machine.stack = d :: o :: n :: rest)
+    (within : o.toNat + n.toNat ≤ r.state.machine.returnData.length) {charge : Nat}
+    (cost : Gas.veryLow + Gas.returnDataCopy * ceilDiv n.toNat 32 +
+      (calculateMemoryGasCost (memorySizeAfterAccesses r.state.machine.memory.size [(d.toNat, n.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size) = charge)
+    (enough : charge ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next (r.pc + 1) { r.state with machine := { r.state.machine with
+      stack := rest, gasLeft := r.state.machine.gasLeft - charge,
+      memory := r.state.machine.memory.write d.toNat (r.state.machine.returnData.sliceD o.toNat n.toNat 0) } }) := by
+  rw [step_of_next decode]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step,
+    MemoryRow.step, Frame.State.liftMachine, NextOp.size, Machine.popWords, Machine.pop,
+    stack, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, MemoryEffect.ranges,
+    MemoryEffect.apply, Machine.memoryExpansionCost, cost, Machine.chargeGas, safeSub, enough,
+    ite_eq_right (Nat.not_lt.mpr within), ↓reduceIte, Step.ofHalt]
+
 /-- `TLOAD` (available from Cancun): the recipient's transient word at the key, at the warm
 price; nothing outside the machine changes. -/
 theorem Forward.step_tload {r : Frame.Running}
@@ -363,6 +397,64 @@ theorem Memory.extend_eq_self {m : Memory} {i n : Nat}
   obtain ⟨data, size, wf⟩ := m
   simp only [Memory.extend] at h ⊢
   congr
+
+private theorem popList_prefix {m : Machine} {topics rest : List U256}
+    (stack : m.stack = topics ++ rest) :
+    m.popList topics.length = .ok (topics, { m with stack := rest }) := by
+  cases h : m.popList topics.length with
+  | error e =>
+    rcases e with ⟨err, stopped⟩
+    obtain ⟨_, short, _⟩ := InstructionStep.popList_eq_error h
+    rw [stack, List.length_append] at short
+    omega
+  | ok out =>
+    rcases out with ⟨words, next⟩
+    obtain ⟨suffix, stack', length, rfl⟩ := InstructionStep.popList_eq_ok h
+    obtain ⟨rfl, rfl⟩ := List.append_inj (stack'.symm.trans stack) length
+    rfl
+
+/-- A log from memory that has already been paid for. The emitted data and topics are exactly
+the ones supplied to the machine instruction. -/
+theorem Forward.step_log_paid {r : Frame.Running} {n : Fin 5}
+    (hdec : NextOp.At r.context.code r.pc (.plain (.log n)))
+    (notStatic : r.context.isStatic = false)
+    {i sz : U256} {topics rest : List U256} (hs : r.state.machine.stack = i :: sz :: topics ++ rest)
+    (count : topics.length = n.val)
+    (paid : memorySizeAfterAccess r.state.machine.memory.size i.toNat sz.toNat = r.state.machine.memory.size)
+    {c : Nat} (cost : Gas.log + Gas.logData * sz.toNat + Gas.logTopic * n.val = c)
+    (hg : c ≤ r.state.machine.gasLeft) :
+    step r = .ok (.next (r.pc + 1) ((wordPost r.state rest c).addLog
+      ⟨r.context.recipient, topics, Array.sliceD r.state.machine.memory.data i.toNat sz.toNat 0⟩)) := by
+  let afterOffset := { r.state.machine with stack := sz :: topics ++ rest }
+  let afterSize := { r.state.machine with stack := topics ++ rest }
+  let afterTopics := { r.state.machine with stack := rest }
+  let charged := { afterTopics with gasLeft := r.state.machine.gasLeft - c }
+  have popOffset : r.state.machine.popToNat = .ok (i.toNat, afterOffset) := by
+    unfold Machine.popToNat Machine.pop
+    rw [hs]
+    rfl
+  have popSize : afterOffset.popToNat = .ok (sz.toNat, afterSize) := rfl
+  have popTopics : afterSize.popList n.val = .ok (topics, afterTopics) := by
+    rw [← count]
+    exact popList_prefix (m := afterSize) rfl
+  have charge : afterTopics.chargeGas (({ topics := n } : LogRow).cost afterTopics i.toNat sz.toNat) =
+      .ok charged := by
+    unfold LogRow.cost Machine.memoryExpansionCost
+    change afterTopics.chargeGas (Gas.log + Gas.logData * sz.toNat + Gas.logTopic * n.val +
+      (calculateMemoryGasCost (memorySizeAfterAccesses r.state.machine.memory.size [(i.toNat, sz.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size)) = .ok charged
+    simp only [memorySizeAfterAccesses, paid, Nat.sub_self, Nat.add_zero, cost]
+    exact InstructionStep.chargeGas_of_le hg
+  rw [step_of_next hdec]
+  simp only [NextOp.step, PlainOp.step, PlainOp.stepCore, PlainOp.family, Family.step, NextOp.size,
+    Frame.State.liftLog, LogRow.step, bind, Except.bind, popOffset, popSize, popTopics, charge,
+    notStatic, Bool.not_false, Except.assert, ↓reduceIte]
+  have readBack : charged.readMemory i.toNat sz.toNat =
+      (Array.sliceD r.state.machine.memory.data i.toNat sz.toNat 0, charged) := by
+    unfold Machine.readMemory Memory.read
+    rw [show charged.memory = r.state.machine.memory from rfl, Memory.extend_eq_self paid]
+  rw [readBack]
+  rfl
 
 /-- A world with one transient word of `a` written. -/
 def tstoreWorld (W : World) (a : Address) (k v : U256) : World :=
@@ -654,26 +746,104 @@ theorem Forward.step_call {r : Frame.Running}
     Except.assert, hbal, prepareCall.step, hdepth]
   rfl
 
-/-! ### The covered forks share one schedule -/
+/-- A six-operand `STATICCALL` opens a zero-value static child under EIP-2929
+when depth and gas suffice and the target has no delegation designator.
+The supplied memory extension and gas quote determine the caller checkpoint. -/
+theorem Forward.step_staticcall {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.message .staticcall))
+    (hsg : r.context.block.rules.stateGas = none)
+    (hacc : r.context.block.rules.access = .eip2929)
+    {gas callee inI inS outI outS : U256} {rest : List U256}
+    (hs : r.state.machine.stack = gas :: callee :: inI :: inS :: outI :: outS :: rest)
+    (hnd : getDelegatedCodeAddress (r.state.code callee.toAddress) = none)
+    (hdepth : r.context.depthLeft ≠ 0)
+    {ext : Nat} (hext : calculateMemoryGasCost (memorySizeAfterAccesses r.state.machine.memory.size
+      [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size = ext)
+    (hpay : r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses + ext ≤
+      r.state.machine.gasLeft)
+    {cost grant : Nat}
+    (hq : MessageCall.gasCostAndChildGas 0 gas.toNat r.state.machine.gasLeft ext
+      (r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses) =
+        (cost, grant)) :
+    step r = .ok (.spawn
+      ⟨callMessage r.context grant 0 r.context.recipient callee.toAddress callee.toAddress true true
+        (Array.sliceD r.state.machine.memory.data inI.toNat inS.toNat 0)
+        (r.state.code callee.toAddress) false,
+        callCheckpoint r.state callee.toAddress rest (cost + ext)
+          [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]⟩
+      ⟨.call outI.toNat outS.toNat, false⟩ (r.pc + 1)) := by
+  have e1 : cost = (MessageCall.gasCostAndChildGas 0 gas.toNat r.state.machine.gasLeft ext
+      (r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses)).1 := by
+    rw [hq]
+  have e2 : grant = (MessageCall.gasCostAndChildGas 0 gas.toNat r.state.machine.gasLeft ext
+      (r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses)).2 := by
+    rw [hq]
+  subst e1 e2
+  clear hq
+  obtain ⟨pc, ctx, ⟨⟨stk, mem, gl, sg, rd⟩, w, sub, tr⟩⟩ := r
+  dsimp only [Frame.State.code, Frame.State.account, Frame.State.state,
+    Frame.State.accessedAddresses] at hdec hsg hacc hs hnd hdepth hext hpay ⊢
+  subst hs
+  have hcost := callCost_le (gas := gas.toNat) (cs := Gas.callStipend) hpay
+  have hd : ∀ m : Machine, ForkRules.accessDelegation ctx.block.rules
+      (Frame.State.addAccessedAddress ⟨m, w, sub, tr⟩ callee.toAddress) callee.toAddress =
+        ⟨false, callee.toAddress, Frame.State.code ⟨m, w, sub, tr⟩ callee.toAddress, 0,
+          Frame.State.addAccessedAddress ⟨m, w, sub, tr⟩ callee.toAddress⟩ :=
+    fun m => accessDelegation_of_none _ _ _ hnd
+  rw [step_of_next hdec]
+  simp only [NextOp.step, MessageOp.step, hsg, hacc, MessageOp.Outcome.ofExcept,
+    MessageOp.Outcome.toStep, NextOp.size, Frame.State.pop, Frame.State.popToAddress,
+    Frame.State.popToNat, Frame.State.liftMachineValue, Machine.pop, Machine.popToAddress,
+    Machine.popToNat, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, hd]
+  simp only [Frame.State.gasLeft, Frame.State.memoryExpansionCost, Frame.State.accessedAddresses,
+    Frame.State.addAccessedAddress, Frame.State.withSubstate, Machine.memoryExpansionCost, hext,
+    Nat.add_zero, Frame.State.chargeGas,
+    Frame.State.liftMachine, Machine.chargeGas, safeSub, hcost, Frame.State.withMachine,
+    prepareCall.step, hdepth]
+  rfl
 
-/-- The five covered forks charge by Prague's schedule and have no state gas. -/
-theorem forks_gas : ∀ f ∈ Blanc.Chain.forks,
-    (Fork.ruleSet f).gas = pragueGasSchedule ∧ (Fork.ruleSet f).stateGas = none := by
-  decide
+/-! ### The fork rules the walks use -/
 
-/-- The five covered forks have `PUSH0` and the shifts. -/
-theorem forks_opcodes : ∀ f ∈ Blanc.Chain.forks,
-    (Fork.ruleSet f).opcodes.push0 = true ∧ (Fork.ruleSet f).opcodes.shifts = true := by
-  decide
+/-- **The fork rules the gas walks use.** A walk is stated for any fork with these rules, never
+for a list of forks; a contract's own fork list discharges them (for the Uniswap v4 manager,
+`Blanc.V4.managerForks`). The rules: Prague's gas schedule and no state gas; `PUSH0`, the shifts,
+transient storage and `MCOPY`; EIP-2929 access; `SSTORE` by net metering with the stipend sentry;
+and precompiles only at addresses up to `0x100`. -/
+structure WalkRules (f : Fork) : Prop where
+  gas : (Fork.ruleSet f).gas = pragueGasSchedule
+  noStateGas : (Fork.ruleSet f).stateGas = none
+  push0 : (Fork.ruleSet f).opcodes.push0 = true
+  shifts : (Fork.ruleSet f).opcodes.shifts = true
+  transient : (Fork.ruleSet f).opcodes.transient = true
+  mcopy : (Fork.ruleSet f).opcodes.mcopy = true
+  access : (Fork.ruleSet f).access = .eip2929
+  sstore : (Fork.ruleSet f).sstore = istanbulSstore
+  precompilesLow : ∀ a ∈ (Fork.ruleSet f).precompiles, a.toNat ≤ 0x100
 
-/-- The five covered forks have transient storage and EIP-2929 access. -/
-theorem forks_access : ∀ f ∈ Blanc.Chain.forks,
-    (Fork.ruleSet f).opcodes.transient = true ∧ (Fork.ruleSet f).access = .eip2929 := by
-  decide
+/-- Under the walks' rules a fork charges by Prague's schedule and has no state gas. -/
+theorem forks_gas : ∀ f, WalkRules f →
+    (Fork.ruleSet f).gas = pragueGasSchedule ∧ (Fork.ruleSet f).stateGas = none :=
+  fun _ h => ⟨h.gas, h.noStateGas⟩
 
-/-- The five covered forks price `SSTORE` by net metering with the stipend sentry. -/
-theorem forks_sstore : ∀ f ∈ Blanc.Chain.forks, (Fork.ruleSet f).sstore = istanbulSstore := by
-  decide
+/-- Under the walks' rules a fork has `PUSH0` and the shifts. -/
+theorem forks_opcodes : ∀ f, WalkRules f →
+    (Fork.ruleSet f).opcodes.push0 = true ∧ (Fork.ruleSet f).opcodes.shifts = true :=
+  fun _ h => ⟨h.push0, h.shifts⟩
+
+/-- Under the walks' rules a fork has transient storage and EIP-2929 access. -/
+theorem forks_access : ∀ f, WalkRules f →
+    (Fork.ruleSet f).opcodes.transient = true ∧ (Fork.ruleSet f).access = .eip2929 :=
+  fun _ h => ⟨h.transient, h.access⟩
+
+/-- Under the walks' rules a fork prices `SSTORE` by net metering with the stipend sentry. -/
+theorem forks_sstore : ∀ f, WalkRules f → (Fork.ruleSet f).sstore = istanbulSstore :=
+  fun _ h => h.sstore
+
+/-- Under the walks' rules an address above `0x100` is not a precompile. -/
+theorem WalkRules.not_precompile {f : Fork} (h : WalkRules f) {a : Address} (ha : 0x100 < a.toNat) :
+    ¬ (Fork.ruleSet f).isPrecompile a :=
+  fun hp => absurd (h.precompilesLow a hp) (Nat.not_le_of_gt ha)
 
 /-- Under Prague's schedule an account access costs at most the cold price, `2600`. -/
 theorem accessCost_le_cold (x : Address) (a : AddressSet) :
