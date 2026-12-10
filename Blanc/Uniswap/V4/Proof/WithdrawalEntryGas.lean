@@ -172,6 +172,143 @@ theorem Lp.withdrawal_req {ctx : CallContext} (w : World) (t : U256) (x : Nat) (
       2 ^ 256 - 1 from by decide +kernel]
     omega
 
+/-! ### A request with any deadline
+
+The walk reads the deadline word only in its `live` test (`GasToCall.Req`): the request with
+deadline `deadline` is read exactly as the one with `2^256 − 1`, given that the block's timestamp
+is not past it. `Lp.withdrawal` is the instance `deadline = 2^256 − 1`
+(`Lp.withdrawal_eq_until`). -/
+
+/-- **The withdrawal request with a deadline**: `modifyLiquidities` with the two actions and the
+deadline `deadline`. -/
+def Lp.withdrawalUntil (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat) : Bytes :=
+  (wordOf selModifyLiquidities).drop 28 ++ wordOf 64 ++ wordOf deadline ++
+    Lp.abiBytes (Lp.unlockData t x (Lp.currency w t 0) (Lp.currency w t 1) r)
+
+/-- The request of `Withdrawal.lean` is the one with the largest deadline. -/
+theorem Lp.withdrawal_eq_until (w : World) (t : U256) (x : Nat) (r : Address) :
+    Lp.withdrawal w t x r = Lp.withdrawalUntil w t x r (2 ^ 256 - 1) := rfl
+
+/-- The first hundred bytes of the request with deadline `deadline`. -/
+def Lp.withdrawalHeadUntil (deadline : Nat) : Bytes :=
+  (wordOf 0xdd46508f).drop 28 ++ wordOf 64 ++ wordOf deadline ++ wordOf 576
+
+/-- The selector and the offset word, the 36 bytes before the deadline word. -/
+def Lp.withdrawalSelOff : Bytes := (wordOf 0xdd46508f).drop 28 ++ wordOf 64
+
+theorem Lp.withdrawalSelOff_length : Lp.withdrawalSelOff.length = 36 := by decide +kernel
+
+theorem Lp.withdrawalHeadUntil_length (deadline : Nat) :
+    (Lp.withdrawalHeadUntil deadline).length = 100 := by
+  have hw : ∀ n, (wordOf n).length = 32 := fun n => U256.length_toBytes _
+  show (Lp.withdrawalSelOff ++ wordOf deadline ++ wordOf 576).length = 100
+  rw [List.length_append, List.length_append, Lp.withdrawalSelOff_length, hw, hw]
+
+theorem Lp.withdrawalUntil_eq (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat) :
+    Lp.withdrawalUntil w t x r deadline =
+      Lp.withdrawalHeadUntil deadline ++
+        Lp.unlockData t x (Lp.currency w t 0) (Lp.currency w t 1) r := by
+  unfold Lp.withdrawalUntil Lp.abiBytes Lp.withdrawalHeadUntil
+  rw [Lp.unlockData_length, selModifyLiquidities_eq,
+    show List.replicate ((32 - 576 % 32) % 32) (0 : UInt8) = [] from rfl, List.append_nil]
+  simp only [List.append_assoc]
+
+theorem Lp.withdrawalUntil_length (w : World) (t : U256) (x : Nat) (r : Address)
+    (deadline : Nat) : (Lp.withdrawalUntil w t x r deadline).length = 676 := by
+  rw [Lp.withdrawalUntil_eq, List.length_append, Lp.unlockData_length,
+    Lp.withdrawalHeadUntil_length]
+
+/-- A word read inside the selector and the offset does not see the deadline. -/
+theorem Lp.withdrawalUntil_word_low (w : World) (t : U256) (x : Nat) (r : Address)
+    (deadline : Nat) {m : Nat} (h : m + 32 ≤ 36) :
+    (Lp.withdrawalUntil w t x r deadline).sliceD m 32 0 = Lp.withdrawalSelOff.sliceD m 32 0 := by
+  have hw : ∀ n, (wordOf n).length = 32 := fun n => U256.length_toBytes _
+  rw [Lp.withdrawalUntil_eq,
+    sliceD_append_left (by rw [Lp.withdrawalHeadUntil_length]; omega)]
+  show (Lp.withdrawalSelOff ++ wordOf deadline ++ wordOf 576).sliceD m 32 0 = _
+  rw [sliceD_append_left (by rw [List.length_append, Lp.withdrawalSelOff_length, hw]; omega),
+    sliceD_append_left (by rw [Lp.withdrawalSelOff_length]; omega)]
+
+/-- The deadline word. -/
+theorem Lp.withdrawalUntil_word_deadline (w : World) (t : U256) (x : Nat) (r : Address)
+    (deadline : Nat) :
+    (Lp.withdrawalUntil w t x r deadline).sliceD 36 32 0 = wordOf deadline := by
+  have hw : ∀ n, (wordOf n).length = 32 := fun n => U256.length_toBytes _
+  rw [Lp.withdrawalUntil_eq,
+    sliceD_append_left (by rw [Lp.withdrawalHeadUntil_length]; omega)]
+  show (Lp.withdrawalSelOff ++ wordOf deadline ++ wordOf 576).sliceD 36 32 0 = _
+  rw [sliceD_append_left (by rw [List.length_append, Lp.withdrawalSelOff_length, hw])]
+  exact sliceD_append_right Lp.withdrawalSelOff_length (hw _) 0
+
+/-- The length word of the `bytes` argument. -/
+theorem Lp.withdrawalUntil_word_length (w : World) (t : U256) (x : Nat) (r : Address)
+    (deadline : Nat) :
+    (Lp.withdrawalUntil w t x r deadline).sliceD 68 32 0 = wordOf 576 := by
+  have hw : ∀ n, (wordOf n).length = 32 := fun n => U256.length_toBytes _
+  rw [Lp.withdrawalUntil_eq,
+    sliceD_append_left (by rw [Lp.withdrawalHeadUntil_length])]
+  show (Lp.withdrawalSelOff ++ wordOf deadline ++ wordOf 576).sliceD 68 32 0 = _
+  exact sliceD_append_right (by rw [List.length_append, Lp.withdrawalSelOff_length, hw]) (hw _) 0
+
+/-- The 576 bytes after the request's head are the two actions' data, whatever the deadline. -/
+theorem Lp.withdrawalUntil_data (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat) :
+    (Lp.withdrawalUntil w t x r deadline).sliceD (U256.toNat 0x64) (U256.toNat 0x240) 0 =
+      Lp.unlockData t x (Lp.currency w t 0) (Lp.currency w t 1) r := by
+  rw [Lp.withdrawalUntil_eq]
+  exact sliceD_append_right ((Lp.withdrawalHeadUntil_length deadline).trans (by decide +kernel))
+    ((Lp.unlockData_length t x (Lp.currency w t 0) (Lp.currency w t 1) r).trans
+      (by decide +kernel)) 0
+
+/-- What the position manager writes at `0x80` is the `unlock` call data, whatever the deadline. -/
+theorem Lp.unlock_calldata_until (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat) :
+    Array.sliceD (mem5 (Lp.withdrawalUntil w t x r deadline)).data (U256.toNat 0x80)
+        (U256.toNat 0x284) 0 =
+      Lp.unlockCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r := by
+  rw [mem5_unlock_calldata, Lp.withdrawalUntil_data]
+  unfold Lp.unlockCalldata Lp.abiBytes
+  rw [Lp.unlockData_length,
+    show List.replicate ((32 - 576 % 32) % 32) (0 : UInt8) = [] from rfl, List.append_nil,
+    show ([0x48, 0xc8, 0x94, 0x91] : Bytes) = (wordOf selUnlock).drop 28 from by decide +kernel]
+  simp only [List.append_assoc]
+  rfl
+
+/-- **The request with a deadline is what the body's walk reads** (`GasToCall.Req`), with the
+deadline word `deadline`: a frame of the position manager's code under a covered fork, not static,
+whose call data is the request, in a block whose timestamp is not past the deadline. -/
+theorem Lp.withdrawalUntil_req {ctx : CallContext} (w : World) (t : U256) (x : Nat) (r : Address)
+    (deadline : Nat) (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.withdrawalUntil w t x r deadline)
+    (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
+    (hstatic : ctx.isStatic = false) :
+    Req ctx (Nat.toU256 deadline) := by
+  refine ⟨hcode, managerForks_walkRules hfork, ?_, ?_, ?_, ?_, ?_, ?_, hstatic⟩
+  · rw [hcd]
+    exact Lp.withdrawalUntil_length w t x r deadline
+  · unfold SelectorIs
+    rw [hcd, Lp.withdrawalUntil_word_low w t x r deadline (by decide +kernel)]
+    decide +kernel
+  · rw [hcd, Lp.withdrawalUntil_word_low w t x r deadline (by decide +kernel)]
+    decide +kernel
+  · rw [hcd, show U256.toNat 0x44 = 68 from by decide +kernel,
+      Lp.withdrawalUntil_word_length]
+    decide +kernel
+  · rw [hcd, show U256.toNat 0x24 = 36 from by decide +kernel,
+      Lp.withdrawalUntil_word_deadline]
+    exact U256.toU256_toBytes _
+  · refine U256.gtCheck_eq_zero_of_toNat_le ?_
+    rw [U256.toNat_toU256_of_lt hdl]
+    exact hlive
+
+/-- The largest deadline, as the word the walk carries. -/
+theorem Lp.maxDeadline_word :
+    Nat.toU256 (2 ^ 256 - 1) = 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff :=
+  by decide +kernel
+
+/-- No timestamp is past the largest deadline. -/
+theorem Lp.live_maxDeadline (ctx : CallContext) : ctx.block.timestamp.toNat ≤ 2 ^ 256 - 1 := by
+  have := U256.toNat_lt ctx.block.timestamp
+  omega
+
 /-! ### The lock and the manager -/
 
 /-- The lock's slot, as the word the bytecode pushes. -/
@@ -218,6 +355,31 @@ theorem managerCode_not_designator : getDelegatedCodeAddress managerCode = none 
 of the `CALL`'s operands, the memory `mem5`, the world `lockedWorld W ctx`, exactly `G − 1658`
 gas), and its next step opens the child `unlockChild` for an access price `acc ≤ 2600`. The child
 is named, so that what follows it (its entry, its own walk) can be composed. -/
+theorem Lp.withdrawalUntil_unlock_child {ctx : CallContext} {s : Frame.State} {G : Nat}
+    {W : World} (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.withdrawalUntil w t x r deadline)
+    (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
+    (hstatic : ctx.isStatic = false)
+    (hdepth : ctx.depthLeft ≠ 0) (hrec : ctx.recipient = Posm.addr)
+    (hlock : Lp.NoRequest W) (hmgr : W.state.getCode manager = managerCode)
+    (hfresh : Sh W s [] Memory.empty G 0) (hg : 4258 ≤ G) (hG : G < 2 ^ 256) :
+    Reach ⟨0, ctx, s⟩ fun q => q.pc = 0x21ba ∧ q.context = ctx ∧
+      Sh (lockedWorld W ctx) q.state
+        [(G - 1658).toU256, managerWord, 0x0, 0x80, 0x284, 0x80, 0x0, 0x80,
+          Nat.toU256 deadline, 0x240, 0x64, selML]
+        (mem5 ctx.calldata) G 1658 ∧
+      ∃ acc, acc ≤ 2600 ∧ step q = .ok (.spawn
+        (unlockChild ctx W q.state G (Nat.toU256 deadline) acc)
+        ⟨.call (U256.toNat 0x80) (U256.toNat 0x0), false⟩ 0x21bb) := by
+  have R := Lp.withdrawalUntil_req w t x r deadline hcode hfork hcd hlive hdl hstatic
+  have hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none := by
+    rw [managerWord_toAddress, show (W.state.get manager).code = managerCode from hmgr]
+    exact managerCode_not_designator
+  exact to_unlock_call R (Lp.lockClear_of_noRequest hrec hlock) hnd hdepth hfresh hg hG
+
+/-- The walk's own conclusion for the request with the largest deadline
+(`Lp.withdrawalUntil_unlock_child` at `2^256 − 1`). -/
 theorem Lp.withdrawal_unlock_child {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
     (w : World) (t : U256) (x : Nat) (r : Address)
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
@@ -234,11 +396,10 @@ theorem Lp.withdrawal_unlock_child {ctx : CallContext} {s : Frame.State} {G : Na
         (unlockChild ctx W q.state G
           0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff acc)
         ⟨.call (U256.toNat 0x80) (U256.toNat 0x0), false⟩ 0x21bb) := by
-  have R := Lp.withdrawal_req w t x r hcode hfork hcd hstatic
-  have hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none := by
-    rw [managerWord_toAddress, show (W.state.get manager).code = managerCode from hmgr]
-    exact managerCode_not_designator
-  exact to_unlock_call R (Lp.lockClear_of_noRequest hrec hlock) hnd hdepth hfresh hg hG
+  have h := Lp.withdrawalUntil_unlock_child w t x r (2 ^ 256 - 1) hcode hfork
+    (hcd.trans (Lp.withdrawal_eq_until w t x r)) (Lp.live_maxDeadline ctx) (by decide) hstatic
+    hdepth hrec hlock hmgr hfresh hg hG
+  rwa [Lp.maxDeadline_word] at h
 
 /-- **A withdrawal request reaches the manager's `unlock` with a bounded grant.** A fresh frame
 (empty stack and memory, `G` gas, world `W`) running the position manager's code as the position
@@ -252,6 +413,44 @@ not static, one level deeper, on the call data of `unlock` for the request's two
 the child's gas is at least
 `except64th (G − 4258)`: all but one sixty-fourth of what is left after the own code and the
 account access, priced at most cold (`2600`). -/
+theorem Lp.withdrawalUntil_opens_unlock {ctx : CallContext} {s : Frame.State} {G : Nat}
+    {W : World} (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat)
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.withdrawalUntil w t x r deadline)
+    (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
+    (hstatic : ctx.isStatic = false)
+    (hdepth : ctx.depthLeft ≠ 0) (hrec : ctx.recipient = Posm.addr)
+    (hlock : Lp.NoRequest W) (hmgr : W.state.getCode manager = managerCode)
+    (hfresh : Sh W s [] Memory.empty G 0) (hg : 4258 ≤ G) (hG : G < 2 ^ 256) :
+    Reach ⟨0, ctx, s⟩ fun q => q.pc = 0x21ba ∧ q.context = ctx ∧ q.state.gasLeft = G - 1658 ∧
+      ∃ child pending, step q = .ok (.spawn child pending 0x21bb) ∧
+        except64th (G - 4258) ≤ child.message.gas ∧
+        child.message.kind = .call ∧
+        child.message.context.caller = Posm.addr ∧
+        child.message.context.recipient = manager ∧
+        child.message.context.code = managerCode ∧
+        child.message.context.value = 0 ∧
+        child.message.context.isStatic = false ∧
+        child.message.context.depthLeft = ctx.depthLeft - 1 ∧
+        child.message.context.calldata =
+          Lp.unlockCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r ∧
+        child.checkpoint.world = lockedWorld W ctx := by
+  refine (Lp.withdrawalUntil_unlock_child w t x r deadline hcode hfork hcd hlive hdl hstatic hdepth
+    hrec hlock hmgr hfresh hg hG).mono ?_
+  rintro q ⟨hpc, hctx, hsh, acc, hacc, hstep⟩
+  refine ⟨hpc, hctx, hsh.gas, _, _, hstep, unlockChild_gas_ge hacc, rfl, hrec,
+    managerWord_toAddress, ?_, rfl, ?_, rfl, ?_, hsh.world⟩
+  · show (W.state.get managerWord.toAddress).code = managerCode
+    rw [managerWord_toAddress]
+    exact hmgr
+  · show (false || ctx.isStatic) = false
+    rw [hstatic]
+    rfl
+  · dsimp only [unlockChild, callMessage]
+    rw [hcd]
+    exact Lp.unlock_calldata_until w t x r deadline
+
+/-- `Lp.withdrawalUntil_opens_unlock` for the request with the largest deadline. -/
 theorem Lp.withdrawal_opens_unlock {ctx : CallContext} {s : Frame.State} {G : Nat} {W : World}
     (w : World) (t : U256) (x : Nat) (r : Address)
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
@@ -271,20 +470,9 @@ theorem Lp.withdrawal_opens_unlock {ctx : CallContext} {s : Frame.State} {G : Na
         child.message.context.depthLeft = ctx.depthLeft - 1 ∧
         child.message.context.calldata =
           Lp.unlockCalldata t x (Lp.currency w t 0) (Lp.currency w t 1) r ∧
-        child.checkpoint.world = lockedWorld W ctx := by
-  refine (Lp.withdrawal_unlock_child w t x r hcode hfork hcd hstatic hdepth hrec hlock hmgr hfresh
-    hg hG).mono ?_
-  rintro q ⟨hpc, hctx, hsh, acc, hacc, hstep⟩
-  refine ⟨hpc, hctx, hsh.gas, _, _, hstep, unlockChild_gas_ge hacc, rfl, hrec,
-    managerWord_toAddress, ?_, rfl, ?_, rfl, ?_, hsh.world⟩
-  · show (W.state.get managerWord.toAddress).code = managerCode
-    rw [managerWord_toAddress]
-    exact hmgr
-  · show (false || ctx.isStatic) = false
-    rw [hstatic]
-    rfl
-  · dsimp only [unlockChild, callMessage]
-    rw [hcd]
-    exact Lp.unlock_calldata w t x r
+        child.checkpoint.world = lockedWorld W ctx :=
+  Lp.withdrawalUntil_opens_unlock w t x r (2 ^ 256 - 1) hcode hfork
+    (hcd.trans (Lp.withdrawal_eq_until w t x r)) (Lp.live_maxDeadline ctx) (by decide) hstatic
+    hdepth hrec hlock hmgr hfresh hg hG
 
 end Blanc.V4
