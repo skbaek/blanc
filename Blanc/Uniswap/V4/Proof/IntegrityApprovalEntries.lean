@@ -41,17 +41,12 @@ private inductive WriteEvidence (F w : Frame.Run.Node) : Prop where
   | nonce (write : NonceWrite F w)
 
 private theorem positionManagerStores (entry : ApprovalEntry) {F w : Frame.Run.Node}
-    (selected : entrySelector F = abiSelector entry) (frame : PosmFrame F) (stops : FrameStops F)
+    (selected : entrySelector F = abiSelector entry) (frame : PosmFrame F)
     (member : w ∈ Frame.Run.spine F.run) (store : IsSStoreNode w) : WriteEvidence F w := by
   have word := selectorWord entry selected
-  obtain ⟨ex, exit, stopping⟩ := stops
-  rcases F with ⟨r, out, run⟩
-  change out = .ok ex at exit
-  subst out
-  obtain ⟨tree, found, spine⟩ := lift_sound_spine cert_check (ProgMessageLaw.of_all)
-    frame.code frame.entered.pc stopping run
+  obtain ⟨tree, found, spine⟩ := lift_prefix_node cert_check frame.code frame.entered.pc
   cases Option.some.inj (found.symm.trans (show cert.prog[0]? = some t_0000_c0 from rfl))
-  have memory : r.state.memory.ByteEq Memory.empty :=
+  have memory : F.start.state.memory.ByteEq Memory.empty :=
     frame.entered.memory ▸ Memory.ByteEq.refl _
   cases entry with
   | approve =>
@@ -258,11 +253,10 @@ private theorem approvalStores {F : Frame.Run.Node} {ref : World} {t : U256} {a 
     have h := plainWrite apart (evidence w store.1 store.2.1) (by decide) offset mem store
     exact ((by decide : (10 : U256) ≠ 4) h.2.1).elim
 
-/-- All integrity clauses in I0 for `approve`, `setApprovalForAll`, and `revokeNonce`, for frames
-that stop (the old form; the prefix form of 2026-12-11 is still owed: the proof reads the lift
-theorem, which needs `FrameStops`). -/
-theorem approval_entries_frame_rules : PosmFrameRulesStopsOn (· ∈ rowB2a) := by
-  intro F member frame stops _static _sized
+/-- **Row B2a**: all integrity clauses in I0 for `approve`, `setApprovalForAll`, and `revokeNonce`,
+for every frame of the position manager, whatever its exit (prefix form). -/
+theorem approval_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2a) := by
+  intro F member frame _static _sized
   obtain ⟨entry, eq⟩ : ∃ entry : ApprovalEntry, entrySelector F = abiSelector entry := by
     simp only [rowB2a, List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with h | h | h
@@ -273,6 +267,6 @@ theorem approval_entries_frame_rules : PosmFrameRulesStopsOn (· ∈ rowB2a) := 
     (selectorWord entry eq) (x := x) hx
   obtain ⟨shape, noSpawn⟩ := approvalShape free
   exact ⟨shape, fun _ _ _ apart => approvalStores frame apart
-    (fun _ => positionManagerStores entry eq frame stops) noSpawn⟩
+    (fun _ => positionManagerStores entry eq frame) noSpawn⟩
 
 end Blanc.V4.Proof

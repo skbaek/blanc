@@ -18,7 +18,7 @@ def OperatorWrite (F w : Frame.Run.Node) : Prop :=
 
 private theorem operatorBitmap {F w nd : Frame.Run.Node} {mem : Memory} {W : World}
     {endN : Option Frame.Run.Node} {operator flag ret : U256} {rest : List U256}
-    (hs : SFunc.RunSpine cert nd t_36b8_c174 endN) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd t_36b8_c174 endN) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = F.start.context.caller.toU256 :: operator :: flag :: ret :: rest)
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
     (after : ∀ mid, endN = some mid → SpineSStoreP mid (fun _ => False)) :
@@ -33,7 +33,7 @@ private theorem operatorBitmap {F w nd : Frame.Run.Node} {mem : Memory} {W : Wor
   intro nx hs hc hst hm hw outer
   rw [stackAddressMask] at hst outer
   step_spine_all
-  refine cpsStep_jump (show cert.prog[237]? = some t_370c_c237 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[237]? = some t_370c_c237 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_370c_c237] at hs
   step_spine_all
@@ -44,21 +44,21 @@ private theorem operatorBitmap {F w nd : Frame.Run.Node} {mem : Memory} {W : Wor
 
 /-- Every persistent store reached by `setApprovalForAll` is keyed by the frame caller. -/
 theorem setApprovalForAll_body {F w nd : Frame.Run.Node} {mem : Memory} {W : World}
-    (hs : SFunc.RunSpine cert nd (body .setApprovalForAll) none) (hc : nd.start.context = F.start.context)
+    (hs : SFunc.RunPrefix cert nd (body .setApprovalForAll) none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = [ApprovalEntry.setApprovalForAll.selector])
     (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W) :
     BeforeStore F w (OperatorWrite F w) nd none := by
   dsimp only [body, t_01ff_c360] at hs
   step_spine_all
-  refine cpsStep_jump (show cert.prog[101]? = some t_1a7b_c101 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_jump (show cert.prog[101]? = some t_1a7b_c101 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_1a7b_c101] at hs
   repeat step_spine_input
-  apply cpsStep_branch hs hc hst hm hw
+  apply cpsPre_branch hs hc hst hm hw
   · intro nx _ hs hc hst hm hw
     dsimp only [t_1a81_c101] at hs
     repeat step_spine_input
-    apply cpsStep_branch hs hc hst hm hw
+    apply cpsPre_branch hs hc hst hm hw
     · intro nx _ hs hc hst hm hw
       dsimp only [t_1a8d_c101] at hs
       repeat step_spine_input
@@ -67,7 +67,7 @@ theorem setApprovalForAll_body {F w nd : Frame.Run.Node} {mem : Memory} {W : Wor
       intro nx hs hc hst hm hw
       dsimp only [t_1a98_c101] at hs
       repeat step_spine_input
-      apply cpsStep_branch hs hc hst hm hw
+      apply cpsPre_branch hs hc hst hm hw
       · intro nx _ hs hc hst hm hw
         dsimp only [t_1aa5_c101] at hs
         step_spine_all
