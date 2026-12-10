@@ -99,14 +99,15 @@ private theorem approvalShape {F : Frame.Run.Node}
     unfold locker tload
     rw [unchanged]
 
-private def pairPre (key base : U256) : Bytes := key.toBytes ++ base.toBytes
+/-- The preimage of a mapping word: key, then base. -/
+def pairPre (key base : U256) : Bytes := key.toBytes ++ base.toBytes
 
-private theorem pairPre_zero (key base : U256) :
+theorem pairPre_zero (key base : U256) :
     hashSlot (pairPre key base) 0 = (keccakTwoWords key base).toNat := by
   rw [pairPre, ← wordOf_toNat base]
   exact hashSlot_mapPre_zero key base
 
-private theorem pairPre_eq {key key' base base' : U256}
+theorem pairPre_eq {key key' base base' : U256}
     (eq : pairPre key base = pairPre key' base') : key = key' ∧ base = base' := by
   unfold pairPre at eq
   have keys := congrArg (fun bytes => wordAt bytes 0) eq
@@ -117,9 +118,9 @@ private theorem pairPre_eq {key key' base base' : U256}
     wordAt_toBytes_append, wordAt_toBytes_append] at bases
   exact ⟨U256.toNat_inj _ _ keys, U256.toNat_inj _ _ bases⟩
 
-private theorem zeroOffset : 0 ∈ slotOffsets := by decide
+theorem zeroOffset : 0 ∈ slotOffsets := by decide
 
-private theorem alignWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a : Address}
+theorem alignWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a : Address}
     (apart : PosmPreApart (ownHashes F ++ watchedPre ref t a))
     {src srcBase dst dstBase : U256} {j : Nat} (offset : j ∈ slotOffsets)
     (observed : pairPre src srcBase ∈ ownHashes F) (key : SStoreKey w = keccakTwoWords src srcBase)
@@ -130,7 +131,7 @@ private theorem alignWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a : 
   exact pairPre_eq (apart.1 _ (List.mem_append_left _ observed) _ (List.mem_append_right _ watch)
     0 zeroOffset j offset equal).1
 
-private theorem nestedBase_ne_plain {F : Frame.Run.Node} {ref : World} {t : U256} {a : Address}
+theorem nestedBase_ne_plain {F : Frame.Run.Node} {ref : World} {t : U256} {a : Address}
     (apart : PosmPreApart (ownHashes F ++ watchedPre ref t a)) {pre key b : U256}
     (observed : pairPre key b ∈ ownHashes F) (small : pre.toNat < Posm.plainSlots) :
     keccakTwoWords key b ≠ pre := by

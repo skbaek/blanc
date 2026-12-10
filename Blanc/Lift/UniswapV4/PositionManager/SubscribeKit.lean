@@ -448,6 +448,24 @@ theorem SFunc.RunSpine.ahead_of_closed {c : Cert} {quiet closed : List Bool} {nd
 
 end
 
+/-! ### Two nodes on each other's spines are one node -/
+
+/-- A node heads its own spine. -/
+theorem spine_head_self (nd : Frame.Run.Node) : (Frame.Run.spine nd.run)[0]? = some nd := by
+  rcases nd with ⟨start, exit, run⟩
+  cases run <;> simp only [Frame.Run.spine, List.getElem?_cons_zero]
+
+/-- Two nodes each on the other's spine are the same node. -/
+theorem spine_mem_antisymm {a b : Frame.Run.Node} (ha : a ∈ Frame.Run.spine b.run)
+    (hb : b ∈ Frame.Run.spine a.run) : a = b := by
+  obtain ⟨i, hi, hia⟩ := List.getElem_of_mem ha
+  have at_i : (Frame.Run.spine b.run)[i]? = some a := by rw [List.getElem?_eq_getElem hi, hia]
+  obtain ⟨j, le, at_j⟩ := mem_spine_drop b.run at_i hb
+  have zero := spine_index_unique b.run at_j (spine_head_self b)
+  rw [zero, Nat.le_zero] at le
+  rw [le] at at_i
+  exact Option.some.inj (at_i.symm.trans (spine_head_self b))
+
 /-! ### The first byte of a call's data decides its selector -/
 
 /-- Leading zero bytes do not change a word. -/
