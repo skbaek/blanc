@@ -563,6 +563,147 @@ theorem spec42 (rules : F.start.context.block.rules.stateGas = none) (safe : Sen
     cases Option.some.inj (found.symm.trans (show cert.prog[43]? = some t_40b3_c43 from rfl))
     exact spec43 nx ek _ [_] _ _ rfl lo f2 hs hc hst hm k
 
+/-- **The manager's `sync` and `settle` `279`** (`0x3fe2`): nothing for a zero amount, else one
+`CALL` whose data begins with `0xa5`, then `settle` (`42`). -/
+theorem spec279 (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C) :
+    FnSpec F S C t_3fe2_c279 3 0 fun _ => True := by
+  intro nd ek M args ret rest len _ fmp hs hc hst hm k
+  match args, len, hst with
+  | [a, b, c], _, hst =>
+  show Ahead F S C _ _
+  obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+  simp only [List.cons_append, List.nil_append] at hst
+  dsimp only [t_3fe2_c279] at hs
+  act_walk
+  refine cpsPre_branchTo (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx g _ found hs hc hst hm hw
+    cases Option.some.inj (found.symm.trans (show cert.prog[40]? = some t_3e01_c40 from rfl))
+    exact ret40 fmp hs hc hst hm k
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_3fea_c279] at hs
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    exact Ahead.closedA hs (by decide)
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_401c_c279] at hs
+  act_walk
+  rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
+  have ⟨lo, hi⟩ := fmp
+  generalize M.wordAt 0x40 = Q at hst hm lo hi
+  refine Ahead.callSafe rules safe hs hc hst hm (Or.inr (by unfold SafeHead; head_simp; decide +kernel)) ?_
+  intro nx flag bytes hs hc hst blen hm
+  obtain ⟨M2, hm, f2⟩ : ∃ M2, nx.start.state.memory.ByteEq M2 ∧ FmpOk M2 :=
+    ⟨_, hm, fmpOk_of_wordAt (M := M) (by fmp_simp) fmp⟩
+  obtain ⟨W, hw⟩ : ∃ W, nx.start.state.world = W := ⟨_, rfl⟩
+  clear * - hs hc hst hm hw f2 lo k rules safe
+  show Ahead F S C nx ek
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    exact Ahead.closedA hs (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_4060_c279] at hs
+  act_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    exact spec42 rules safe nx ek M2 [_, _, _, _, _] _ _ rfl trivial f2 hs hc hst hm k
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_4118_c279] at hs
+  act_walk
+  refine Ahead.enterCall (show cert.prog[118]? = some t_06ae_c118 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine allocOk lo hs hc hst hm hw ?_
+  intro mid M' same hc hst hm f
+  have hs := cont mid same
+  obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
+  show Ahead F S C mid ek
+  dsimp only [t_050e_c279] at hs
+  act_walk
+  refine Ahead.callKeepA (show cert.prog[139]? = some t_0656_c139 from rfl) entry139
+    (by decide +kernel) (by decide +kernel) hs hc hst hm ?_
+  intro mid out olen hc hst hm hs
+  match out, olen with
+  | [], _ =>
+  show Ahead F S C _ _
+  obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
+  dsimp only [t_4126_c279] at hs
+  simp only [List.drop, List.nil_append] at hst
+  act_walk
+  refine cpsPre_jump (show cert.prog[42]? = some t_4064_c42 from rfl) hs hc hst hm hw ?_
+  intro nx hs hc hst hm hw
+  exact spec42 rules safe nx ek M' [_, _, _, _, _] _ _ rfl trivial f hs hc hst hm k
+
+/-- **Taking two currencies `276`** (`0x412c`): a balance read (`299`) and a `take` (`281`) for
+each. -/
+theorem spec276 (rules : F.start.context.block.rules.stateGas = none) (hC : ∀ x s, s.child.message.context.isStatic = true → C x s) (safe : SendsSafe C) :
+    FnSpec F S C t_412c_c276 3 0 fun _ => True := by
+  intro nd ek M args ret rest len _ fmp hs hc hst hm k
+  match args, len, hst with
+  | [a, b, c], _, hst =>
+  show Ahead F S C _ _
+  obtain ⟨W, hw⟩ : ∃ W, nd.start.state.world = W := ⟨_, rfl⟩
+  simp only [List.cons_append, List.nil_append] at hst
+  dsimp only [t_412c_c276] at hs
+  act_walk
+  refine Ahead.enterCall (show cert.prog[299]? = some t_4ddd_c299 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine spec299 rules hC nx ek' M [_] _ _ rfl trivial fmp hs hc hst hm ?_
+  intro mid M' outs same hc olen hst hm fmp
+  match outs, olen with
+  | [o], _ =>
+  have hs := cont mid same
+  obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
+  clear * - hs hc hst hm hw fmp k rules safe hC
+  show Ahead F S C mid ek
+  dsimp only [t_39bb_c276] at hs
+  simp only [List.cons_append, List.nil_append] at hst
+  act_walk
+  refine Ahead.enterCall (show cert.prog[281]? = some t_3eca_c281 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine spec281 rules safe nx ek' M' [_, _, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  intro mid M' outs same hc olen hst hm fmp
+  match outs, olen with
+  | [], _ =>
+  have hs := cont mid same
+  obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
+  clear * - hs hc hst hm hw fmp k rules safe hC
+  show Ahead F S C mid ek
+  dsimp only [t_413e_c276] at hs
+  simp only [List.nil_append] at hst
+  act_walk
+  refine Ahead.enterCall (show cert.prog[299]? = some t_4ddd_c299 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine spec299 rules hC nx ek' M' [_] _ _ rfl trivial fmp hs hc hst hm ?_
+  intro mid M' outs same hc olen hst hm fmp
+  match outs, olen with
+  | [o], _ =>
+  have hs := cont mid same
+  obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
+  clear * - hs hc hst hm hw fmp k rules safe hC
+  show Ahead F S C mid ek
+  dsimp only [t_39bb_c276_1] at hs
+  simp only [List.cons_append, List.nil_append] at hst
+  act_walk
+  refine Ahead.enterCall (show cert.prog[281]? = some t_3eca_c281 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine spec281 rules safe nx ek' M' [_, _, _] _ _ rfl trivial fmp hs hc hst hm ?_
+  intro mid M' outs same hc olen hst hm fmp
+  match outs, olen with
+  | [], _ =>
+  have hs := cont mid same
+  obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
+  show Ahead F S C mid ek
+  dsimp only [t_02b5_c276] at hs
+  simp only [List.nil_append] at hst
+  act_walk
+  refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
+  intro mid same hc hst hm _
+  exact k mid M' [] same hc rfl hst hm fmp
+
 end
 
 end Blanc.Lift.UniswapV4.PositionManager.ActionCalls
