@@ -1,4 +1,3 @@
-import Blanc.Lift.SpinePredTable
 import Blanc.Lift.UniswapV4.PositionManager.ExternalViewSites
 
 /-! # Recipient of the position manager's token descriptor call -/
@@ -14,36 +13,19 @@ private def descriptorBytes : Bytes :=
   [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xd1, 0x42, 0x8b, 0xa5,
    0x54, 0xf4, 0xc8, 0x45, 0x0b, 0x76, 0x3a, 0x0b, 0x20, 0x40, 0xa4, 0x93, 0x5c, 0x63, 0xf0, 0x6c]
 
-private def steps : List (Nat × Nat × NextOp) :=
+private def steps : List ViewStep :=
   [(0x1fcd, 0x1fcc, .plain .gas), (0x1fcc, 0x1fcb, .plain .and),
    (0x1fcb, 0x1faa, .push descriptorBytes (by decide)), (0x1faa, 0x1fa9, .plain .sub),
    (0x1fa9, 0x1fa8, .plain .shl), (0x1fa8, 0x1fa6, .push [0xa0] (by decide)),
    (0x1fa6, 0x1fa4, .push [1] (by decide)), (0x1fa4, 0x1fa2, .push [1] (by decide))]
 
-private def predecessors := steps.map fun (q, p, _) => (q, p)
-
 private theorem predecessors_checked :
-    startsAllAt (tablePredecessorAt predecessors) 0 (starts code.data.toList 0)
+    startsAllAt (tablePredecessorAt (predecessorTable steps)) 0 (starts code.data.toList 0)
       code.data.toList = true := by decide +kernel
 
-private theorem steps_checked : steps.all (fun (q, p, op) =>
-    decide (q ≠ 0 ∧ predecessors.lookup q = some p ∧ jumpable code q = false ∧
-      nextAtD CallSites.decT p op = true)) = true := by decide +kernel
+private theorem steps_checked : checkViewSteps steps = true := by decide +kernel
 
-private theorem predecessor_step {F x : Frame.Run.Node} {p q : Nat} {op : NextOp}
-    (codeEq : F.start.context.code = code) (entry : F.start.pc = 0)
-    (member : x ∈ Frame.Run.spine F.run) (site : x.start.pc = q)
-    (named : (q, p, op) ∈ steps) :
-    ∃ y ∈ Frame.Run.spine F.run, y.start.pc = p ∧
-      NextOp.Run y.start.context y.start.state op x.start.state := by
-  obtain ⟨nonzero, lookup, noJump, opcode⟩ :=
-    of_decide_eq_true (List.all_eq_true.mp steps_checked _ named)
-  obtain ⟨y, hy, next, pc, cy⟩ := spine_predecessor_of_table CallSites.code_startClosed
-    predecessors_checked codeEq entry member site nonzero lookup noJump
-  have decoded : y.start.context.code.getOp y.start.pc = some (.next op) := by
-    rw [cy, pc]
-    exact CallSites.op_next opcode
-  exact ⟨y, hy, pc, (parentNext_nextOp decoded next).1.toNextOpRun⟩
+private abbrev predecessor_step := @view_predecessor_step steps predecessors_checked steps_checked
 
 private theorem descriptor_operand {F x : Frame.Run.Node}
     (codeEq : F.start.context.code = code) (entry : F.start.pc = 0)

@@ -1,4 +1,5 @@
 import Blanc.Lift.UniswapV4.PoolManager.SwapKeyHashed
+import Blanc.Lift.UniswapV4.PositionManager.PositionLiquiditySite
 import Blanc.Lift.UniswapV4.PositionManager.TokenURISite
 import Blanc.Uniswap.V4.Proof.IntegrityStoreFree
 
@@ -40,5 +41,23 @@ theorem tokenURI_frame_rules : PosmFrameRulesOn (· = View.tokenURI.selector) :=
   have recipient := (tokenURI_spawn_recipient frame.code frame.entered.pc frame.noStateGas
     member site opcode spawn).1
   exact ((by decide : tokenDescriptor ≠ manager) (recipient.symm.trans toManager)).elim
+
+/-- The liquidity getter performs no own-frame storage writes. Its only call to the pool
+manager uses the `extsload(bytes32)` selector. -/
+theorem positionLiquidity_frame_rules : PosmFrameRulesOn (· = View.positionLiquidity.selector) := by
+  apply external_view_rules .positionLiquidity
+  intro F c s frame member spawn site opcode _
+  have query := (positionLiquidity_spawn_query frame.code frame.entered.pc frame.noStateGas
+    member site opcode spawn).2.2
+  rw [query]
+  decide +kernel
+
+/-- The B2g frame rules for both views that make external calls. -/
+theorem external_views_frame_rules :
+    PosmFrameRulesOn (· ∈ [View.tokenURI.selector, View.positionLiquidity.selector]) := by
+  intro F member
+  rcases List.mem_cons.mp member with tokenURI | liquidity
+  · exact tokenURI_frame_rules F tokenURI
+  · exact positionLiquidity_frame_rules F (List.mem_singleton.mp liquidity)
 
 end Blanc.V4.Proof

@@ -1,4 +1,5 @@
 import Blanc.Lift.UniswapV4.PositionManager.CallSites
+import Blanc.Lift.SpinePredTable
 import Blanc.Chain.Slots
 
 /-! # External-call sites of the deployed position manager's views -/
@@ -91,5 +92,36 @@ theorem external_view_spawn (view : View) {F x : Frame.Run.Node} {s : Spawn}
   have static : op = .staticcall := by cases op <;> first | rfl | cases permitted
   subst op
   exact ⟨beq_iff_eq.mp permitted, hOp⟩
+
+/-- A straight-line step's successor PC, instruction PC and opcode. -/
+abbrev ViewStep := Nat × Nat × NextOp
+
+def predecessorTable (steps : List ViewStep) : List (Nat × Nat) :=
+  steps.map fun (q, p, _) => (q, p)
+
+def checkViewSteps (steps : List ViewStep) : Bool :=
+  steps.all fun (q, p, op) => decide
+    (q ≠ 0 ∧ (predecessorTable steps).lookup q = some p ∧ jumpable code q = false ∧
+      nextAtD CallSites.decT p op = true)
+
+/-- A checked step describes the actual predecessor at a non-jump destination. -/
+theorem view_predecessor_step {steps : List ViewStep}
+    (tableChecked : startsAllAt (tablePredecessorAt (predecessorTable steps)) 0
+      (starts code.data.toList 0) code.data.toList = true)
+    (stepsChecked : checkViewSteps steps = true)
+    {F x : Frame.Run.Node} {p q : Nat} {op : NextOp}
+    (codeEq : F.start.context.code = code) (entry : F.start.pc = 0)
+    (member : x ∈ Frame.Run.spine F.run) (site : x.start.pc = q)
+    (named : (q, p, op) ∈ steps) :
+    ∃ y ∈ Frame.Run.spine F.run, y.start.pc = p ∧
+      NextOp.Run y.start.context y.start.state op x.start.state := by
+  obtain ⟨nonzero, lookup, noJump, opcode⟩ :=
+    of_decide_eq_true (List.all_eq_true.mp stepsChecked _ named)
+  obtain ⟨y, hy, next, pc, cy⟩ := spine_predecessor_of_table CallSites.code_startClosed
+    tableChecked codeEq entry member site nonzero lookup noJump
+  have decoded : y.start.context.code.getOp y.start.pc = some (.next op) := by
+    rw [cy, pc]
+    exact CallSites.op_next opcode
+  exact ⟨y, hy, pc, (parentNext_nextOp decoded next).1.toNextOpRun⟩
 
 end Blanc.Lift.UniswapV4.PositionManager.ExternalViewSites
