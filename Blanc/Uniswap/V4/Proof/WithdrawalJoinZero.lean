@@ -77,7 +77,7 @@ theorem Lp.zeroRemoval_fundedAtKept {root : CallMade} {W : World} {a r : Address
     except64th (cbGas - 23971) ≤ child.message.gas →
     Lp.ZeroModifyBooks W a t site access →
     (∀ after, (∃ delta fees charge, NegativeModifyCallbackReceipt site child delta fees after charge) →
-      Lp.RemovalPaymentSite root W a t 0 r B seeds site access after) →
+      Lp.RemovalPaymentSite root W a t 0 0 0 r B seeds site access after) →
     (∀ after, (∃ delta fees charge, NegativeModifyCallbackReceipt site child delta fees after charge) →
       Lp.EtherTokenKeepSites site 0x280 after carry) →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
@@ -153,7 +153,7 @@ theorem Lp.zeroRemoval_fundedAt {root : CallMade} {W : World} {a r : Address} {t
     except64th (cbGas - 23971) ≤ child.message.gas →
     Lp.ZeroModifyBooks W a t site access →
     (∀ after, (∃ delta fees charge, NegativeModifyCallbackReceipt site child delta fees after charge) →
-      Lp.RemovalPaymentSite root W a t 0 r B seeds site access after) →
+      Lp.RemovalPaymentSite root W a t 0 0 0 r B seeds site access after) →
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCalls (fun w => TokenState (seeds ++ listed) B.token U w K ∧
         deltaCount w ≤ 1) g0 d0 g1 d1 W a t 0 0 0 r) ∧
@@ -222,7 +222,7 @@ theorem Lp.withdrawalUntil_zero_fundedExactOfBooksKept {ctx : CallContext} {s : 
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
           (Lp.vals W ctx.caller t 0) site.state.machine.gasLeft access) delta fees after charge) →
-      Lp.RemovalPaymentSite root W ctx.caller t 0 recipient B seeds site access after)
+      Lp.RemovalPaymentSite root W ctx.caller t 0 0 0 recipient B seeds site access after)
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key))
     (kept : ∀ callback state site access after,
       Lp.NegativeRemovalSite W ctx G t 0 0 0 recipient callback state site access →
@@ -375,7 +375,7 @@ theorem Lp.withdrawalUntil_zero_fundedExactOfBooks {ctx : CallContext} {s : Fram
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
           (Lp.vals W ctx.caller t 0) site.state.machine.gasLeft access) delta fees after charge) →
-      Lp.RemovalPaymentSite root W ctx.caller t 0 recipient B seeds site access after) :
+      Lp.RemovalPaymentSite root W ctx.caller t 0 0 0 recipient B seeds site access after) :
     ∃ out, ∃ run : Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out))),
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world ∧
@@ -464,7 +464,7 @@ theorem withdrawal_join_of_frame_books_zero {f : Frame} {root : CallMade} {s : F
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.vals W f.message.context.caller held.t ask.amount) site.state.machine.gasLeft access)
         delta fees after charge) →
-      Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount ask.recipient
+      Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount 0 0 ask.recipient
         books.forCurrency1 seeds site access after)
     (endpoints : ∀ (removal : CallMade) (w' : World), liquidityCallsIn root.kept = [removal] →
       removal.call.start = Lp.callbackWorld W root.call.message.context.caller →
@@ -557,7 +557,7 @@ theorem withdrawal_join_of_frame_books_any {f : Frame} {root : CallMade} {s : Fr
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.vals W f.message.context.caller held.t ask.amount) site.state.machine.gasLeft access)
         delta fees after charge) →
-      Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount ask.recipient
+      Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount 0 0 ask.recipient
         books.forCurrency1 seeds site access after)
     (endpoints : ∀ (removal : CallMade) (w' : World), liquidityCallsIn root.kept = [removal] →
       removal.call.start = Lp.callbackWorld W root.call.message.context.caller →

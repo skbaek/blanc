@@ -84,11 +84,23 @@ theorem removedLiquidity_toNat {old d : U256} {x : Nat} (hx : x ≤ 2 ^ 127)
 
 /-! ### The removal, read back -/
 
+/-- A word whose signed reading is a natural number and an `int128` holds that number in its low
+128 bits. -/
+theorem toNat_mod_of_toInt_eq {w : U256} {n : Nat} (h : w.toInt = (n : Int))
+    (fits : Blanc.CL.InI 128 w.toInt) : w.toNat % 2 ^ 128 = n := by
+  unfold Blanc.CL.InI at fits
+  rw [show (128 : Nat) - 1 = 127 from rfl] at fits
+  have lt := U256.toNat_lt w
+  unfold U256.toInt at h fits
+  split at h <;> split at fits <;> omega
+
 /-- **The world a removal returns in, read as the statements read it.** The walk's conditions for
 the withdrawal's `modifyLiquidity` call (`Lp.NegativeModifyCore`) hold with `Lp.RemovedExactly`
 added to what they say of the world the call returns in, when the removal's words are apart; and
 any word whose two halves are the two credits posted there (as the word the call returns is) reads,
-half by half, as what the token is owed. -/
+half by half, as what the token is owed; and, less the fees word the removal accrues, its two
+halves are the principal of the amount (`Lp.principal`), the lanes the callback's slippage check
+reads. -/
 theorem Lp.NegativeModifyCore.exact
     {W : World} {a : Address} {t : U256} {x min0 min1 : Nat} {recipient : Address}
     {site : Frame.Running} {access : Nat}
@@ -105,7 +117,7 @@ theorem Lp.NegativeModifyCore.exact
     Lp.NegativeModifyCore W a t x min0 min1 site access tail →
     Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
       (Lp.RemovedExactly W t x after ∧
-        ∀ word : U256,
+        (∀ word : U256,
           tget after child'.message.context
             (currencyDeltaKey site.context (cw site.context 0x224)) =
               word.arithmeticShiftRight 128 →
@@ -113,6 +125,36 @@ theorem Lp.NegativeModifyCore.exact
             (currencyDeltaKey site.context (cw site.context 0x244)) =
               U256.signextend 0xf word →
           ∀ i : Fin 2, balanceDeltaPart word.toNat i = (Lp.owed W t x i : Int)) ∧
+        (∀ word fees : U256,
+          tget after child'.message.context
+            (currencyDeltaKey site.context (cw site.context 0x224)) =
+              word.arithmeticShiftRight 128 →
+          tget after child'.message.context
+            (currencyDeltaKey site.context (cw site.context 0x244)) =
+              U256.signextend 0xf word →
+          (let C := child'.message.context
+            let V := child'.checkpoint.world
+            let d := U256.signextend 0xf (cw C 0xe4)
+            let base := poolSlot C
+            let lo := U256.signextend 2 (cw C 0xa4)
+            let up := U256.signextend 2 (cw C 0xc4)
+            let slot := PoolManager.positionSlot base C.caller lo up (cw C 0x104)
+            let tickWorld := tickFlagsWorld V C
+            let old := sget tickWorld C slot
+            let liq := old.and PoolManager.mask128W
+            let in0 := PoolManager.insideWord tickWorld C.recipient base lo up 1
+            let in1 := PoolManager.insideWord tickWorld C.recipient base lo up 2
+            let written := sstoreWorld tickWorld C.recipient slot
+              (positionLiquidityStoreWord old (positionLiquiditySum old d))
+            fees = PoolManager.feesDeltaWord
+              (feeMulDivWord (in0 - sget written C (slot + 1)) liq)
+              (feeMulDivWord (in1 - sget written C (slot + 2)) liq)) →
+          let upperDiff := word.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
+          let lowerDiff := U256.signextend 0xf word - U256.signextend 0xf fees
+          let packed := U256.or (upperDiff <<< (128 : Nat))
+            (U256.and 0xffffffffffffffffffffffffffffffff lowerDiff)
+          (packed.arithmeticShiftRight 128).toNat % 2 ^ 128 = Lp.principal W t x 0 ∧
+            (U256.signextend 0xf packed).toNat % 2 ^ 128 = Lp.principal W t x 1)) ∧
       tail child' after low finalCharge := by
   intro child childCaller childRec childPacket childWorld core
   unfold Lp.NegativeModifyCore at core
@@ -428,6 +470,30 @@ theorem Lp.NegativeModifyCore.exact
     refine Fin.forall_fin_two.mpr ⟨?_, ?_⟩
     · exact (balanceDeltaPart_word word).1.trans ((congrArg U256.toInt e0).trans highInt)
     · exact (balanceDeltaPart_word word).2.trans ((congrArg U256.toInt e1).trans lowInt)
+  have prinTie : ∀ word fees' : U256, tget w2 C takeKey0 = word.arithmeticShiftRight 128 →
+      tget w2 C takeKey1 = U256.signextend 0xf word → fees' = fees →
+      let upperDiff := word.arithmeticShiftRight 128 - fees'.arithmeticShiftRight 128
+      let lowerDiff := U256.signextend 0xf word - U256.signextend 0xf fees'
+      let packed := U256.or (upperDiff <<< (128 : Nat))
+        (U256.and 0xffffffffffffffffffffffffffffffff lowerDiff)
+      (packed.arithmeticShiftRight 128).toNat % 2 ^ 128 = Lp.principal W t x 0 ∧
+        (U256.signextend 0xf packed).toNat % 2 ^ 128 = Lp.principal W t x 1 := by
+    intro word fees' h0 h1 hf
+    subst hf
+    have e0 : word.arithmeticShiftRight 128 = high :=
+      h0.symm.trans ((congrArg (tget w2 C) mapped0.symm).trans credit0w)
+    have e1 : U256.signextend 0xf word = low :=
+      h1.symm.trans ((congrArg (tget w2 C) mapped1.symm).trans credit1w)
+    have hP0 : 0 ≤ (principal.arithmeticShiftRight 128).toInt := by rw [pHigh']; omega
+    have hP1 : 0 ≤ (U256.signextend 0xf principal).toInt := by rw [pLow']; omega
+    obtain ⟨_, _, hPacked, _, _⟩ := joinDeltaWord_sub_fees_facts highFits lowFits hP0 hP1
+    intro upperDiff lowerDiff packed
+    have same : packed = principal := by
+      dsimp only [packed, upperDiff, lowerDiff]
+      rw [e0, e1]
+      exact hPacked
+    rw [same]
+    exact ⟨toNat_mod_of_toInt_eq pHigh' pIn, toNat_mod_of_toInt_eq pLow' (inI128_signextend _)⟩
   have liqAfter : positionLiquidity w2 (Lp.position W t) = Lp.liquidity W t - x := by
     rw [R.liquidity_eq w2, liqW, ← hnew]
     exact congrArg (fun w : U256 => w.toNat % 2 ^ 128) liqWord
@@ -436,6 +502,7 @@ theorem Lp.NegativeModifyCore.exact
       fun gl gu => keptGrowth (lowerKept gl) (upperKept gu), credit⟩
   exact ⟨a0, a1, owed, ticks, lowerAligned, upperAligned, positionFits, fits0, fits1,
     belowMath, insideMath, aboveMath, highFits, lowFits, keys, keyCount0, keyCount1,
-    empty0, empty1, countEmpty, ⟨exactly, tie⟩, tailGoal⟩
+    empty0, empty1, countEmpty, ⟨exactly, tie, fun word fees' h0 h1 hf => prinTie word fees' h0 h1 hf⟩,
+    tailGoal⟩
 
 end Blanc.V4

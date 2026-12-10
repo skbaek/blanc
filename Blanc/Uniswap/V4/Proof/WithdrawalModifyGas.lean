@@ -1469,7 +1469,11 @@ private theorem nonneg_signextend128_of_toInt128 {w : U256} (hnn : 0 ≤ w.toInt
   rw [signextend128_of_bounds (by omega) (by omega)]
   exact hnn
 
-private theorem joinDeltaWord_sub_fees_facts {principal fees : U256}
+/-- **The callback's packed difference is the principal word.** For the joined delta of a
+principal and a fees word whose half-sums fit, the deployed callback's packed difference of the
+delta and the fees (upper half shifted, lower half masked) is the principal word, its halves fit,
+and neither half is negative when the principal's are not. -/
+theorem joinDeltaWord_sub_fees_facts {principal fees : U256}
     (highFits : U256.signextend 0xf (principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128) =
       principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128)
     (lowFits : U256.signextend 0xf (U256.signextend 0xf principal + U256.signextend 0xf fees) =

@@ -29,6 +29,8 @@ under a proof shows here as `sorryAx`.
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.FeeReads.snapshot
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.toNat_mod_of_toInt_eq
+  [propext, Quot.sound]
 #expect_axioms Blanc.V4.Lp.NegativeModifyCore.exact
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.withdrawalUntil_negative_runExact
