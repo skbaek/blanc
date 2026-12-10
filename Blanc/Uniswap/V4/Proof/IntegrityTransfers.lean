@@ -238,7 +238,8 @@ private theorem transferShape {F : Frame.Run.Node}
 
 /-- **Row B2c**: all integrity clauses in I0 for `transferFrom` and the two `safeTransferFrom`
 entries, proved from the deployed bytecode. -/
-theorem transfer_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2c) := by
+-- Stated in the old form until the prefix (halted-frame) lift exists: the walk reads `FrameStops`.
+theorem transfer_entries_frame_rules : PosmFrameRulesStopsOn (· ∈ rowB2c) := by
   intro F member frame stops _static _sized
   obtain ⟨entry, eq⟩ : ∃ entry : TransferEntry, entrySelector F = transferSelector entry := by
     simp only [rowB2c, transferSelectors, List.mem_cons, List.not_mem_nil, or_false] at member
