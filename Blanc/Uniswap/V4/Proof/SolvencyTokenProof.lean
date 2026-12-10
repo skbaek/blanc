@@ -1080,7 +1080,8 @@ def BlockTokenAt (S : List Bytes) (c : Token) (s : State) (wCur : World) : Prop 
   s.getCode manager = managerCode ∧
     ∃ G, RelOn S (stateWorld s) G ∧ book S (stateWorld s) G c.addr ≤ (c.balance wCur manager : ℚ)
 
-private theorem blockTokenAt_storage {S : List Bytes} {c : Token} {s s' : State} {wCur : World}
+/-- A change of state that keeps the manager's code and storage keeps the book covered. -/
+theorem blockTokenAt_storage {S : List Bytes} {c : Token} {s s' : State} {wCur : World}
     (h : BlockTokenAt S c s wCur) (hcode : s'.getCode manager = managerCode)
     (hsto : StorageUnchanged manager s s') : BlockTokenAt S c s' wCur := by
   obtain ⟨_, G, hrel, hle⟩ := h

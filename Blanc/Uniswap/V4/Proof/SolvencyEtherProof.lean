@@ -726,7 +726,9 @@ def BlockEtherAt (S : List Bytes) (s : State) : Prop :=
   s.getCode manager = managerCode ∧
     ∃ G, RelOn S (stateWorld s) G ∧ book S (stateWorld s) G 0 ≤ (etherBalance (stateWorld s) : ℚ)
 
-private theorem blockEtherAt_storage_bal {S : List Bytes} {s s' : State}
+/-- A change of state that keeps the manager's code and storage, and does not lower its ether
+balance, keeps the book covered. -/
+theorem blockEtherAt_storage_bal {S : List Bytes} {s s' : State}
     (h : BlockEtherAt S s) (hcode : s'.getCode manager = managerCode)
     (hsto : StorageUnchanged manager s s') (hbal : bal s manager ≤ bal s' manager) :
     BlockEtherAt S s' := by
