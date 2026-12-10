@@ -330,6 +330,45 @@ theorem or_one_div (x : U256) : (x.or 1).toNat / 256 = x.toNat / 256 := by
     Nat.testBit_eq_false_of_lt (Nat.lt_of_lt_of_le (by decide : 1 < 2 ^ 8) (Nat.pow_le_pow_right (by decide) (by omega)))
   rw [div256_testBit, div256_testBit, Nat.testBit_or, this, Bool.or_false]
 
+/-- Setting the low bit keeps the word's value above its low byte (operands in stack order). -/
+theorem one_or_div (x : U256) : ((Bytes.toU256 [1]).or x).toNat / 256 = x.toNat / 256 := by
+  have h := or_one_div x
+  rw [U256.toNat_or] at h ⊢
+  rw [Nat.lor_comm]
+  exact h
+
+/-- A byte below a write keeps its value. -/
+theorem keepBelow {M : Memory} {j i : Nat} {b : UInt8} (bs : Bytes) (h : j < i) (hb : M.byteAt j = b) :
+    (M.write i bs).byteAt j = b :=
+  (Memory.byteAt_write_of_lt h).trans hb
+
+/-- A write strictly above a byte keeps it, as a fresh memory. -/
+theorem keepAbove {M M' : Memory} {j i : Nat} {b : UInt8} {bs : Bytes} (hm : M'.ByteEq (M.write i bs))
+    (h : j < i) (hb : M.byteAt j = b) : ∃ M₁ : Memory, M'.ByteEq M₁ ∧ M₁.byteAt j = b :=
+  ⟨_, hm, keepBelow bs h hb⟩
+
+/-- A mask never raises a word. -/
+theorem and_toNat_le (x y : U256) : (x.and y).toNat ≤ x.toNat := by
+  rw [U256.toNat_and]
+  exact Nat.and_le_left
+
+/-- The length word of an encoded call packet: the end pointer less the packet head and its own word. -/
+theorem packetLen {E P : U256} (h : P.toNat + 132 ≤ E.toNat) :
+    (E - P + Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 224]).toNat =
+      E.toNat - P.toNat - 32 := by
+  have hm : (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 224]).toNat = 2 ^ 256 - 32 := by
+    decide +kernel
+  have hE := U256.toNat_lt (x := E)
+  have hs : (E - P).toNat = E.toNat - P.toNat := by
+    rw [U256.toNat_sub, Nat.lowBits,
+      show 2 ^ 256 + E.toNat - P.toNat = (E.toNat - P.toNat) + 2 ^ 256 by omega, Nat.add_mod_right,
+      Nat.mod_eq_of_lt (by omega)]
+  rw [WordBits.toNat_add_lt, hs, hm,
+    show E.toNat - P.toNat + (2 ^ 256 - 32) = (E.toNat - P.toNat - 32) + 2 ^ 256 by omega, Nat.add_mod_right,
+    Nat.mod_eq_of_lt (by omega)]
+
 /-- A packet of a selector and one word spans 36 bytes from a pointer below `2^64`. -/
 theorem packetSize {q : U256} (h : q.toNat < 2 ^ 64) :
     (q + Bytes.toU256 [4] + Bytes.toU256 [32] - q).toNat = 36 := by
@@ -681,6 +720,398 @@ theorem unsubscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M :
   intro mid same
   show Ahead F (SubWrite F) SubCall mid ek
   exact (cont mid same).ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+
+/-- The deployed `subscribe(uint256,address,bytes)` body at `0x0e72`: its stores are `SubWrite`
+stores and its calls are `exttload` or `notifySubscribe`. -/
+theorem subscribeEntry {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
+    {W : World} {st : List U256}
+    (hn : F.start.context.block.rules.stateGas = none) (fmp : FmpOk M)
+    (hs : SFunc.RunSpine cert nd t_0e72_c84 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = st) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W) : Walk F nd ek := by
+  dsimp only [t_0e72_c84] at hs
+  repeat step_spine_input
+  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    show Ahead F (SubWrite F) SubCall nx ek
+    exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  show Ahead F (SubWrite F) SubCall nx ek
+  dsimp only [t_0e7f_c84] at hs
+  repeat step_spine_input
+  refine Ahead.enterCall (show cert.prog[155]? = some t_0295_c155 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  show Ahead F (SubWrite F) SubCall nx ek'
+  dsimp only [t_0295_c155] at hs
+  step_spine_all
+  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    show Ahead F (SubWrite F) SubCall nx ek'
+    exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  show Ahead F (SubWrite F) SubCall nx ek'
+  dsimp only [t_02a5_c155] at hs
+  refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := cont mid same
+  show Ahead F (SubWrite F) SubCall mid ek
+  dsimp only [t_0e8d_c84] at hs
+  repeat step_spine_input
+  generalize Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [4]).toNat 32 0) = tok at hst
+  generalize Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [36]).toNat 32 0) = sub at hst
+  generalize Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [68]).toNat 32 0) = off at hst
+  clear * - hs hc hst hm hw hn fmp
+  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    show Ahead F (SubWrite F) SubCall nx ek
+    exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  show Ahead F (SubWrite F) SubCall nx ek
+  dsimp only [t_0ea0_c84] at hs
+  repeat step_spine_input
+  generalize Nat.toU256 (List.length F.start.context.calldata) = cds at hst
+  refine Ahead.enterCall (show cert.prog[157]? = some t_02b7_c157 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  show Ahead F (SubWrite F) SubCall nx ek'
+  dsimp only [t_02b7_c157] at hs
+  repeat step_spine_input
+  clear * - hs hc hst hm hw hn fmp cont
+  simp only [List.set] at hst
+  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    show Ahead F (SubWrite F) SubCall nx ek'
+    exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  show Ahead F (SubWrite F) SubCall nx ek'
+  dsimp only [t_02c4_c157] at hs
+  repeat step_spine_input
+  generalize Bytes.toU256 (List.sliceD F.start.context.calldata (Bytes.toU256 [4] + off).toNat 32 0) = len at hst
+  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    show Ahead F (SubWrite F) SubCall nx ek'
+    exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+  intro nx lenOk hs hc hst hm hw
+  have lenLt : len.toNat < 2 ^ 64 := PoolManager.toNat_lt_64_of_gtCheck_max64_eq_zero lenOk
+  show Ahead F (SubWrite F) SubCall nx ek'
+  dsimp only [t_02d6_c157] at hs
+  repeat step_spine_input
+  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    show Ahead F (SubWrite F) SubCall nx ek'
+    exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  show Ahead F (SubWrite F) SubCall nx ek'
+  dsimp only [t_02e4_c157] at hs
+  refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := cont mid same
+  show Ahead F (SubWrite F) SubCall mid ek
+  dsimp only [t_0ead_c84] at hs
+  step_spine_all
+  clear * - hs hc hst hm hw hn fmp lenLt
+  simp only [List.set] at hst
+  refine Ahead.enterCall (show cert.prog[163]? = some t_2f9c_c163 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine queryWalk hn hs hc hst hm hw fmp ?_
+  intro mid v M1 same hc hst hm fmp1
+  have hs := cont mid same
+  have hw : mid.start.state.world = mid.start.state.world := rfl
+  dsimp only [t_0ed9_c84] at hs
+  show Ahead F (SubWrite F) SubCall mid ek
+  step_spine_all
+  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    show Ahead F (SubWrite F) SubCall nx ek
+    exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  show Ahead F (SubWrite F) SubCall nx ek
+  dsimp only [t_0ede_c84] at hs
+  step_spine_all
+  refine Ahead.enterCall (show cert.prog[167]? = some t_32b6_c167 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine guardWalk fmp1 hs hc hst hm hw ?_
+  intro mid v M2 same hc hst hm fmp2 hw guard
+  have hs := cont mid same
+  show Ahead F (SubWrite F) SubCall mid ek
+  dsimp only [t_0ee7_c84] at hs
+  step_spine_all
+  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    show Ahead F (SubWrite F) SubCall nx ek
+    exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+  intro nx pass hs hc hst hm hw
+  have guard := guard (U256.eqCheck_eq_zero_iff.mp pass)
+  show Ahead F (SubWrite F) SubCall nx ek
+  dsimp only [t_0eed_c84] at hs
+  clear * - hs hc hst hm hw hn fmp2 lenLt guard
+  generalize mid.start.state.world = W at hw guard
+  iterate 15 step_spine
+  apply Ahead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+  intro nx hs hc hst hm hw seen7
+  show Ahead F (SubWrite F) SubCall nx ek
+  step_spine_all
+  refine Ahead.enterCall (show cert.prog[122]? = some t_0b3b_c122 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  show Ahead F (SubWrite F) SubCall nx ek'
+  dsimp only [t_0b3b_c122] at hs
+  step_spine_all
+  refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := cont mid same
+  show Ahead F (SubWrite F) SubCall mid ek
+  dsimp only [t_0f09_c84] at hs
+  step_spine_all
+  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    show Ahead F (SubWrite F) SubCall nx ek
+    exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  show Ahead F (SubWrite F) SubCall nx ek
+  dsimp only [t_0f10_c84] at hs
+  clear * - hs hc hst hm hw hn fmp2 lenLt guard seen7
+  iterate 10 step_spine
+  simp only [List.set] at hst
+  apply Ahead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+  intro nx hs hc hst hm hw seen9
+  show Ahead F (SubWrite F) SubCall nx ek
+  iterate 5 step_spine
+  simp only [List.set] at hst
+  clear * - hs hc hst hm hw hn fmp2 lenLt guard seen7 seen9
+  refine Ahead.store hs (fun _ => ⟨tok, W, guard, seen9, seen7, Or.inl ⟨?_, hw, ?_⟩⟩) ?_
+  · simp only [SStoreKey, hst, List.headD_cons]
+    rfl
+  · simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
+    exact one_or_div _
+  intro nx hpn run hs
+  obtain ⟨hst, hm', -, -, keep, -, -⟩ := step_sstore_world hst run
+  rw [hc, hw] at keep
+  have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
+  have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
+  generalize hw : nx.start.state.world = W1 at keep
+  show Ahead F (SubWrite F) SubCall nx ek
+  clear * - hs hc hst hm hw hn fmp2 lenLt guard seen7 seen9 keep
+  iterate 24 step_spine
+  simp only [List.set] at hst
+  apply Ahead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+  intro nx hs hc hst hm hw _
+  show Ahead F (SubWrite F) SubCall nx ek
+  step_spine_all
+  refine Ahead.enterCall (show cert.prog[168]? = some t_0c0e_c168 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  show Ahead F (SubWrite F) SubCall nx ek'
+  dsimp only [t_0c0e_c168] at hs
+  iterate 14 step_spine
+  simp only [List.set] at hst
+  refine Ahead.store hs (fun _ => ⟨tok, W, guard, seen9, seen7, Or.inr ⟨?_, ?_⟩⟩) ?_
+  · simp only [SStoreKey, hst, List.headD_cons]
+    rfl
+  · intro k' ne
+    rw [hw]
+    exact keep k' ne
+  intro nx hpn run hs
+  obtain ⟨hst, hm', -, -, -, -, -⟩ := step_sstore_world hst run
+  have hc : nx.start.context = F.start.context := (parentNext_context hpn).1.trans hc
+  have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
+  have hw : nx.start.state.world = nx.start.state.world := rfl
+  show Ahead F (SubWrite F) SubCall nx ek'
+  refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := cont mid same
+  show Ahead F (SubWrite F) SubCall mid ek
+  dsimp only [t_0f50_c84] at hs
+  rw [show (Bytes.toU256 []).toNat = 0 from rfl, show (Bytes.toU256 [32]).toNat = 32 from rfl] at hm
+  obtain ⟨M3, hm, fmp3⟩ : ∃ M3, mid.start.state.memory.ByteEq M3 ∧ FmpOk M3 :=
+    ⟨_, hm, (((fmp2.scratch _ _).scratch _ _).scratch _ _)⟩
+  clear * - hs hc hst hm hw hn fmp3 lenLt
+  have lo := fmp3.1
+  have hi := fmp3.2
+  generalize hP : M3.wordAt 0x40 = P at lo hi
+  show Ahead F (SubWrite F) SubCall mid ek
+  iterate 4 step_spine
+  rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl, hP] at hst
+  iterate 8 step_spine
+  have p32 : (P + Bytes.toU256 [32]).toNat = P.toNat + 32 :=
+    toNat_add_small (by rw [show (Bytes.toU256 [32]).toNat = 32 from rfl]; omega)
+  rw [p32] at hm
+  obtain ⟨M4, hm, inv⟩ : ∃ M4, nx.start.state.memory.ByteEq M4 ∧ M4.byteAt (P.toNat + 32) = 0x8d :=
+    ⟨_, hm, by
+      rw [Memory.byteAt_write_in (Nat.le_refl _) (by rw [U256.length_toBytes]; omega), Nat.sub_self]
+      decide +kernel⟩
+  clear * - hs hc hst hm hw hn lo hi lenLt inv
+  simp only [List.set] at hst
+  show Ahead F (SubWrite F) SubCall nx ek
+  step_spine_all
+  refine Ahead.enterCall (show cert.prog[169]? = some t_2495_c169 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  show Ahead F (SubWrite F) SubCall nx ek'
+  dsimp only [t_2495_c169] at hs
+  iterate 7 step_spine
+  simp only [List.set] at hst
+  clear * - hs hc hst hm hw hn lo hi lenLt inv cont
+  have h36 : (P + Bytes.toU256 [36]).toNat = P.toNat + 36 :=
+    toNat_add_small (by rw [show (Bytes.toU256 [36]).toNat = 36 from rfl]; omega)
+  show Ahead F (SubWrite F) SubCall nx ek'
+  step_spine
+  obtain ⟨M5, hm, inv⟩ := keepAbove hm (by omega) inv
+  iterate 5 step_spine
+  have h68 : (P + Bytes.toU256 [36] + Bytes.toU256 [32]).toNat = P.toNat + 68 := by
+    rw [toNat_add_small (by rw [h36, show (Bytes.toU256 [32]).toNat = 32 from rfl]; omega), h36]
+    rfl
+  obtain ⟨M6, hm, inv⟩ := keepAbove hm (by omega) inv
+  clear * - hs hc hst hm hw hn lo hi lenLt inv cont h36 h68
+  show Ahead F (SubWrite F) SubCall nx ek'
+  step_spine_all
+  simp only [List.set] at hst
+  clear * - hs hc hst hm hw hn lo hi lenLt inv cont h36 h68
+  refine Ahead.enterCall (show cert.prog[166]? = some t_23c0_c166 from rfl) hs hc hst hm hw ?_
+  intro nx ek'' hs hc hst hm hw cont2
+  show Ahead F (SubWrite F) SubCall nx ek''
+  dsimp only [t_23c0_c166] at hs
+  iterate 9 step_spine
+  simp only [List.set] at hst
+  clear * - hs hc hst hm hw hn lo hi lenLt inv cont cont2 h36 h68
+  have hH : (P + Bytes.toU256 [36] + Bytes.toU256 [64]).toNat = P.toNat + 100 := by
+    rw [toNat_add_small (by rw [h36, show (Bytes.toU256 [64]).toNat = 64 from rfl]; omega), h36]
+    rfl
+  generalize P + Bytes.toU256 [36] + Bytes.toU256 [64] = H at hst hH
+  clear h36 h68
+  show Ahead F (SubWrite F) SubCall nx ek''
+  iterate 2 step_spine
+  rw [hH] at hm
+  obtain ⟨M7, hm, inv⟩ := keepAbove hm (by omega) inv
+  iterate 3 step_spine
+  have h32 : (H + len).toNat = P.toNat + 100 + len.toNat := by
+    rw [toNat_add_small (by omega), hH]
+  clear * - hs hc hst hm hw hn lo hi lenLt inv cont cont2 hH
+  have hH32 : (H + Bytes.toU256 [32]).toNat = P.toNat + 132 := by
+    rw [toNat_add_small (by rw [hH, show (Bytes.toU256 [32]).toNat = 32 from rfl]; omega), hH]
+    rfl
+  refine cpsStep_calldatacopy (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  intro nx hs hc hst hm hw
+  rw [hH32] at hm
+  obtain ⟨M8, hm, inv⟩ := keepAbove hm (by omega) inv
+  show Ahead F (SubWrite F) SubCall nx ek''
+  iterate 6 step_spine
+  clear * - hs hc hst hm hw hn lo hi lenLt inv cont cont2 hH
+  have hpad : (H + len + Bytes.toU256 [32]).toNat = P.toNat + 132 + len.toNat := by
+    have h1 : (H + len).toNat = P.toNat + 100 + len.toNat := by
+      rw [toNat_add_small (by omega), hH]
+    rw [toNat_add_small (by rw [h1, show (Bytes.toU256 [32]).toNat = 32 from rfl]; omega), h1,
+      show (Bytes.toU256 [32]).toNat = 32 from rfl]
+    omega
+  show Ahead F (SubWrite F) SubCall nx ek''
+  step_spine
+  rw [hpad] at hm
+  obtain ⟨M9, hm, inv⟩ := keepAbove hm (by omega) inv
+  iterate 5 step_spine
+  clear * - hs hc hst hm hw hn lo hi lenLt inv cont cont2 hH
+  simp only [List.set] at hst
+  have hE : P.toNat + 132 ≤ ((len + Bytes.toU256 [31]).and (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 224]) + H + Bytes.toU256 [32]).toNat ∧
+      ((len + Bytes.toU256 [31]).and (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 224]) + H + Bytes.toU256 [32]).toNat < 2 ^ 66 := by
+    have h31 : (len + Bytes.toU256 [31]).toNat = len.toNat + 31 := by
+      rw [toNat_add_small (by rw [show (Bytes.toU256 [31]).toNat = 31 from rfl]; omega)]
+      rfl
+    have hr := and_toNat_le (len + Bytes.toU256 [31]) (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 224])
+    rw [h31] at hr
+    generalize ((len + Bytes.toU256 [31]).and _) = r at hr ⊢
+    have h2 : (r + H).toNat = r.toNat + (P.toNat + 100) := by
+      rw [toNat_add_small (by omega), hH]
+    rw [toNat_add_small (by rw [h2, show (Bytes.toU256 [32]).toNat = 32 from rfl]; omega), h2,
+      show (Bytes.toU256 [32]).toNat = 32 from rfl]
+    omega
+  generalize ((len + Bytes.toU256 [31]).and _) + H + Bytes.toU256 [32] = E at hst hE
+  clear hH
+  refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := cont2 mid same
+  show Ahead F (SubWrite F) SubCall mid ek'
+  dsimp only [t_0339_c2] at hs
+  iterate 2 step_spine
+  refine cpsStep_ret (R := fun n e => Walk F n e) hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := cont mid same
+  show Ahead F (SubWrite F) SubCall mid ek
+  dsimp only [t_0f89_c84] at hs
+  clear * - hs hc hst hm hw hn lo hi lenLt inv hE
+  simp only [List.set] at hst
+  show Ahead F (SubWrite F) SubCall mid ek
+  iterate 6 step_spine
+  have hx := packetLen hE.1
+  generalize E - P + Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 224] = x at hst hx
+  clear * - hs hc hst hm hw hn lo hi inv hE hx
+  show Ahead F (SubWrite F) SubCall nx ek
+  step_spine
+  obtain ⟨M10, hm, inv, hlen⟩ : ∃ M10 : Memory, nx.start.state.memory.ByteEq M10 ∧
+      M10.byteAt (P.toNat + 32) = 141 ∧ M10.wordAt P.toNat = x :=
+    ⟨_, hm, (Memory.byteAt_write_of_ge (by rw [U256.length_toBytes])).trans inv,
+      Memory.wordAt_write_self _ _ _⟩
+  iterate 2 step_spine
+  refine Ahead.enterCall (show cert.prog[118]? = some t_06ae_c118 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine fmpUpdate hs hc hst hm hw ?_
+  intro mid n same hc hst hm hw _ _
+  have hs := cont mid same
+  obtain ⟨M11, hm, inv, hlen⟩ : ∃ M11 : Memory, mid.start.state.memory.ByteEq M11 ∧
+      M11.byteAt (P.toNat + 32) = 141 ∧ M11.wordAt P.toNat = x :=
+    ⟨_, hm, (Memory.byteAt_write_of_ge (by rw [U256.length_toBytes]; omega)).trans inv,
+      (Memory.wordAt_write_disjoint _ _ _ _ (Or.inl (by rw [U256.length_toBytes]; omega))).trans hlen⟩
+  show Ahead F (SubWrite F) SubCall mid ek
+  dsimp only [t_0fb5_c84] at hs
+  clear * - hs hc hst hm hw hn lo hi inv hE hx hlen
+  step_spine_all
+  refine Ahead.enterCall (show cert.prog[170]? = some t_334b_c170 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  show Ahead F (SubWrite F) SubCall nx ek'
+  dsimp only [t_334b_c170] at hs
+  step_spine_all
+  apply cpsStep_extcodesize hs hc hst hm hw
+  intro nx _ hs hc hst hm hw
+  show Ahead F (SubWrite F) SubCall nx ek'
+  step_spine_all
+  refine cpsStep_branch (R := fun n e => Walk F n e) hs hc hst hm hw ?_ ?_
+  swap
+  · intro nx _ hs _ _ _ _
+    show Ahead F (SubWrite F) SubCall nx ek'
+    exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+  intro nx _ hs hc hst hm hw
+  show Ahead F (SubWrite F) SubCall nx ek'
+  dsimp only [t_3353_c170] at hs
+  step_spine_all
+  clear * - hs hc hst hm hw hn lo hi inv hE hx hlen cont
+  simp only [List.set] at hst
+  rw [hlen] at hst
+  apply cpsStep_gas hs hc hst hm hw
+  intro nx _ hs hc hst hm hw
+  show Ahead F (SubWrite F) SubCall nx ek'
+  have p32 : (P + Bytes.toU256 [32]).toNat = P.toNat + 32 :=
+    toNat_add_small (by rw [show (Bytes.toU256 [32]).toNat = 32 from rfl]; omega)
+  apply Ahead.call hn hs hc hst hm
+  · intro s _ data
+    show s.child.message.context.calldata.headD 0 ∈ _
+    rw [data, Memory.read_headD, if_neg (by omega), p32, inv]
+    decide
+  · intro nx _ _ hs _ _ _ _
+    show Ahead F (SubWrite F) SubCall nx ek'
+    refine hs.ahead_of_quiet quiet_checked (by decide +kernel) ?_
+    intro mid same
+    show Ahead F (SubWrite F) SubCall mid ek
+    exact (cont mid same).ahead_of_closed quiet_checked closed_checked (by decide +kernel)
 
 end
 
