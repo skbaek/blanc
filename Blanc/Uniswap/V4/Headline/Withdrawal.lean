@@ -222,9 +222,11 @@ noncomputable def paymentsIn (run : Item) : List CallMade :=
   (takesIn run).flatMap fun take => callsAmong take.inside
 
 open Classical in
-/-- **The withdrawal's removals**: the position manager's calls of the manager's `modifyLiquidity`.
--/
-noncomputable def removalsIn (run : Item) : List CallMade :=
+/-- **The position manager's calls of the manager's `modifyLiquidity`** in a call, in order, among
+the calls the two contracts' own code made (`ownCalls`: what outside code did inside a call is not
+looked at, so a position-manager frame entered from a token, a hook or a subscriber is not
+counted). In a withdrawal they are its removals; in an addition, its additions. -/
+noncomputable def liquidityCallsIn (run : Item) : List CallMade :=
   (callsAmong (ownCalls [run])).filter fun c => decide (ByPosmToManager selModifyLiquidity c.call)
 
 /-! ## 3. The payments -/
@@ -668,7 +670,7 @@ def KeepsRulesInside (B : RuleBook) (run : Item) : Prop :=
 reverts. The manager owes no more than it holds, by the solvency headlines, so below the limit
 nothing owed reaches it; the proof shows this. -/
 def BelowLimit (B : RuleBook) (run : Item) : Prop :=
-  ∀ c ∈ removalsIn run, B.token.balance c.call.start manager < 2 ^ 127
+  ∀ c ∈ liquidityCallsIn run, B.token.balance c.call.start manager < 2 ^ 127
 
 /-- **A token behaves**, for a withdrawal's call, a recipient, the gas allowed its payment and the
 call depth left to it. How it is settled: the token, by a theorem about its bytecode: outright for
@@ -819,7 +821,7 @@ as far as it was kept (`kept`).
 6. And it has no subscriber. -/
 def WithdrawnIn (books : RuleBooks) (held : Holding) (ask : Ask)
     (result : Except Fault Frame.Result) (kept : Item) : Prop :=
-  ∃ w' removal, ReturnsTo result w' ∧ removalsIn kept = [removal] ∧
+  ∃ w' removal, ReturnsTo result w' ∧ liquidityCallsIn kept = [removal] ∧
     PaidAsOwedAt books held ask removal.call.start kept ∧
     (ask.amount < Lp.liquidity removal.call.start held.t → FeesCountAfresh removal held.t) ∧
     Lp.liquidity w' held.t = Lp.liquidity removal.call.start held.t - ask.amount ∧

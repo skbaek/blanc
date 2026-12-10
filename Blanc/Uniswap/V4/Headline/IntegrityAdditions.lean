@@ -88,13 +88,6 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
 
 /-! ## 1. What the provider names -/
 
-/-- **A `uint128`**: a number below `2^128`. The type of an addition's liquidity figure and maxima
-in the statement. The figure is encoded as a word, and a figure the manager can take is below
-`2^127` (the position manager refuses one at or above it), so the type leaves out only requests that
-fail. The maxima are `uint128`s in the position manager, which loads them without masking; a value
-at or above `2^128` is left out. -/
-abbrev Word128 : Type := Fin (2 ^ 128)
-
 /-- **An addition of liquidity**, as the provider names it. -/
 inductive Addition where
   /-- Mint a new position in the pool with key `key`, over the range from `lo` to `hi`, to
@@ -103,7 +96,11 @@ inductive Addition where
   /-- Add to the existing position numbered `t`. -/
   | increase (t : U256)
 
-/-- **What the provider asks of an addition.** -/
+/-- **What the provider asks of an addition.** The figure and the maxima are `uint128`s
+(`Word128`). The figure is encoded as a word, and a figure the manager can take is below `2^127`
+(the position manager refuses one at or above it), so the type leaves out only requests that fail.
+The maxima are `uint128`s in the position manager, which loads them without masking; a value at or
+above `2^128` is left out. -/
 structure AddAsk where
   /-- The liquidity to add. -/
   liquidity : Word128
@@ -121,20 +118,6 @@ structure AddAsk where
 def AddAsk.maxOn (ask : AddAsk) : Side → Nat
   | .token0 => ask.max0.val
   | .token1 => ask.max1.val
-
-/-- **An action of the position manager, with its parameters**: one entry of a request's
-`actions`, with the matching entry of its `params`. -/
-structure PosmAction where
-  /-- The action's code. -/
-  code : UInt8
-  /-- Its parameters, ABI-encoded. -/
-  params : Bytes
-
-/-- **An action that only settles**: its code lies from `SETTLE` (`0x0b`) to `UNWRAP` (`0x16`):
-settling, taking, closing, clearing, sweeping, wrapping and unwrapping. The position manager
-dispatches every code from `0x0b` up to the settling actions, which do not change a position, and
-refuses the codes it does not know. -/
-def PosmAction.Settles (a : PosmAction) : Prop := 0x0b ≤ a.code ∧ a.code ≤ 0x16
 
 /-- **How the addition is paid for**: settling actions in the same request, before and after it.
 What they do is outside the statement. -/
@@ -161,20 +144,6 @@ inductive Entry where
 
 /-- `modifyLiquiditiesWithoutUnlock(bytes,bytes[])`. -/
 def selModifyLiquiditiesWithoutUnlock : Nat := selector "modifyLiquiditiesWithoutUnlock(bytes,bytes[])"
-
-/-- **A `bytes[]`, ABI-encoded**: its length, the offset of each element (from the first offset),
-then each element as a `bytes` value. -/
-def bytesArray (elems : List Bytes) : Bytes :=
-  let encoded := elems.map Lp.abiBytes
-  let offsets := encoded.foldl (fun (acc : List Nat × Nat) e => (acc.1 ++ [acc.2], acc.2 + e.length))
-    ([], 32 * encoded.length)
-  wordOf encoded.length ++ (offsets.1.map wordOf).flatten ++ encoded.flatten
-
-/-- **A list of actions, ABI-encoded** as the position manager reads it:
-`abi.encode(bytes actions, bytes[] params)`. -/
-def encodeActions (acts : List PosmAction) : Bytes :=
-  let codes := Lp.abiBytes (acts.map (·.code))
-  wordOf 64 ++ wordOf (64 + codes.length) ++ codes ++ bytesArray (acts.map (·.params))
 
 /-- The parameters of a minting: the pool key, the range, the figure, the two maxima, the owner and
 the hook data. -/
@@ -252,23 +221,6 @@ def Addition.Before (move : Addition) (start : World) : Prop :=
   | .mint .. => Lp.owner start (nextPositionNumber start) = 0
   | .increase t => Lp.owner start t ≠ 0
 
-/-- **The pool key the position manager has filed under a 200-bit id prefix**: the key it keeps
-under the first 25 bytes of a pool's id (`poolKeys[bytes25]`). A position's pool (`Lp.poolKey`) is
-the key filed under the prefix its record holds (`poolKey_eq_filedUnder`). -/
-def filedUnder (w : World) (idPrefix : Nat) : PoolKey :=
-  let s := hashSlot (mapPre (wordOf (idPrefix * 2 ^ 56)) Posm.poolKeysBase) 0
-  let w1 := sload Posm.addr w ((s + 1) % 2 ^ 256)
-  { currency0 := wordAddr (sload Posm.addr w s)
-    currency1 := wordAddr w1
-    fee := ⟨bits w1 160 24, Nat.mod_lt _ (Nat.two_pow_pos 24)⟩
-    tickSpacing := TickIndex.ofInt (Blanc.CL.wrapI 24 (bits w1 184 24))
-    hooks := wordAddr (sload Posm.addr w ((s + 2) % 2 ^ 256)) }
-
-/-- A position's pool is the key filed under its record's id prefix. -/
-theorem poolKey_eq_filedUnder (w : World) (t : U256) :
-    Lp.poolKey w t = filedUnder w (bits (Posm.info w t) 56 200) :=
-  rfl
-
 /-- **For a minting, the key the position manager has filed under the named key's id prefix is
 that key, or none is filed**, in world `w`. Nothing for an increase.
 
@@ -285,18 +237,6 @@ def Addition.KeyFiledAsNamed (move : Addition) (w : World) : Prop :=
   | .increase _ => True
 
 /-! ## 4. What the position manager asked of the manager -/
-
-open Classical in
-/-- **The position manager's calls of the manager's `modifyLiquidity`** in a call, in order, among
-the calls the two contracts' own code made (`ownCalls`: what outside code did inside a call is not
-looked at, so a position-manager frame entered from a token, a hook or a subscriber is not
-counted). It is the filter `removalsIn` applies (`liquidityCallsIn_eq_removalsIn`), named here for
-an addition. -/
-noncomputable def liquidityCallsIn (run : Item) : List CallMade :=
-  (callsAmong (ownCalls [run])).filter fun c => decide (ByPosmToManager selModifyLiquidity c.call)
-
-theorem liquidityCallsIn_eq_removalsIn (run : Item) : liquidityCallsIn run = removalsIn run :=
-  rfl
 
 /-- **The manager's liquidity call for an addition**: `modifyLiquidity` with position `p`'s key,
 its range, the figure as a positive change, its salt, and the hook data. -/
