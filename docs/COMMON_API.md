@@ -5819,6 +5819,10 @@ every shared module with its own summary and the branches that cite it.
 - When a frame's trace lists exactly one direct call, `CallView.callItem_of_site` identifies its
   caller, message and child execution at any spawn site a prefix reaches.
   `CallView.callItem_at_site` also locates the item immediately after that instruction in the trace.
+  `CallView.mem_calls_of_at` puts that item in the frame's own call list.
+  `CallView.CallsAre.single_at` identifies the item and its predicate in a one-row list.
+  `CallView.CallsAre.row_of_mem` recovers a matching predicate in a longer list.
+  `calldataSelector_append_four` reads the selector from a known four-byte prefix.
   [CallKeepSite.lean](../Blanc/Lift/CallKeepSite.lean)
 - To compose original continuing prefixes and actual settled child runs, use
   [`Blanc/ConcreteRunSegments.lean`](../Blanc/ConcreteRunSegments.lean)'s
@@ -6291,6 +6295,15 @@ every shared module with its own summary and the branches that cite it.
   keeps the return address `ρ` of each node: `NodeInR Q R` adds `R ρ` when the frame holds `.ret`,
   for `R` closed under calls (`RetsIn Q R`: every constant below a constant top is in `R`);
   `entry_spine_scan_ret`/`frame_spine_scan_ret`.
+- [`Blanc/Lift/SpineStoreWalk.lean`](../Blanc/Lift/SpineStoreWalk.lean):
+  `BeforeStore` walks toward a designated actual `SSTORE`, retaining the
+  current suffix of the root spine. `enterCall` walks into an internal
+  helper and retains its return continuation. `close` and `atStore` consume
+  an `entriesNoSStore` check to discharge a store-free stretch or the tail
+  after the designated store. `mappingHash` gives the exact two-word digest
+  and membership of the input in the root spine's observed hash list.
+  `PoolManager.SelectorRoute.enterSpine` follows the shared Solidity selector
+  comparison tree with the certificate of the supplied `RunSpine`.
 - [`Blanc/Lift/SpineJumpIn.lean`](../Blanc/Lift/SpineJumpIn.lean): name the predecessor of a node
   at a `JUMPDEST` `p`, in every run of a frame entered at pc `0`. The census `jumpInAt dec p sites`
   (no constant `p` below a constant top, so no function returns to `p`; no straight-line operation
