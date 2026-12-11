@@ -20,6 +20,14 @@ section
 
 variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
 
+/-- A reply after a later check's node is a reply after an earlier one with only static calls
+between. -/
+theorem modReply_of_prefix {a b : Frame.Run.Node} (h : StaticPrefix a b)
+    {neg tok hoff hlen v1 v2 : U256} (r : ModReply F b neg tok hoff hlen v1 v2) :
+    ModReply F a neg tok hoff hlen v1 v2 := by
+  obtain ⟨x, s, out, gl, meter, w, sub, trail, p, rest⟩ := r
+  exact ⟨x, s, out, gl, meter, w, sub, trail, h.trans p, rest⟩
+
 /-- **The decrease handler's tail at `0x4a73`, over any tail walk**: from the reply words `v1`, `v2`
 it computes the principal delta (`delta145R`, both amounts in `int128`), checks it against the
 minima `x2`, `x3` (`minima146R`) and returns. -/
@@ -72,7 +80,7 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
       calldataWord s.child.message.context.calldata 10 = x5.toNat →
       (s.child.message.context.calldata.drop 0x164).take x5.toNat =
         F.start.context.calldata.sliceD x4.toNat x5.toNat 0 →
-      (∃ y, PosmKeyAt F y x0 ∧ s.child.message.context.calldata =
+      (∃ y, PosmKeyAt F y x0 ∧ x ∈ Frame.Run.spine y.run ∧ s.child.message.context.calldata =
         posmCall (word F.start.context y.start.state.world) x0 (Bytes.toU256 [] - x1)
           (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)) →
       (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 →
@@ -144,16 +152,16 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   have f1 := fmpOk_carry hm (by fmp_simp) f1
   refine SAhead.enterCall (show cert.prog[160]? = some t_2669_c160 from rfl) hs hc hst hm hw ?_
   intro y ek' _ ypc hs hc hst hm hw cont
-  refine fun locG preY => ?_
+  refine SAhead.rebaseFrom fun locG preY => ?_
   have ykey : PosmKeyAt F y x0 := ⟨locG.subset preY.mem, ypc.trans (by decide +kernel), hc,
     by rw [hst]; rfl⟩
   have yw := hw
-  refine positionV f1 hs hc hst hm hw ?_ locG preY
+  refine positionV f1 hs hc hst hm hw ?_
   intro mid i0 i1 M2 same hc hst hm f2 hI kb1 kb2 pkm
   have hs := cont mid same
-  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len ykey yw hI kb1 kb2 pkm
+  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len ykey yw hI kb1 kb2 pkm locG preY
   obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
-  show SAhead F gN S C mid ek
+  show SAhead F y S C mid ek
   dsimp only [t_4a65_c265] at hs
   step_spine_all
   refine SAhead.enterCall (show cert.prog[294]? = some t_507e_c294 from rfl) hs hc hst hm hw ?_
@@ -161,7 +169,7 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   refine toInt294 hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
-  show SAhead F gN S C mid ek
+  show SAhead F y S C mid ek
   dsimp only [t_42ac_c265] at hs
   step_spine_all
   refine SAhead.enterCall (show cert.prog[150]? = some t_3e06_c150 from rfl) hs hc hst hm hw ?_
@@ -169,14 +177,15 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   refine neg150 hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
-  show SAhead F gN S C mid ek
+  show SAhead F y S C mid ek
   dsimp only [t_4a6d_c265] at hs
   step_spine_all
   refine SAhead.enterCall (show cert.prog[295]? = some t_56fc_c295 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   refine modify295P rules
-    (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG => hLiq gN x s guard loc pre sp sel
-      liq word hl hd ⟨y, ykey, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
+    (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG =>
+      hLiq gN x s guard locG (preY.trans pre) sp sel liq word hl hd
+        ⟨y, ykey, pre.mem, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
       (fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (decreaseTail (cont mid same)
         hc hst hm rfl fun _ _ _ _ _ fits mins => Ends.of_true fun _ _ rep' => by
           obtain ⟨rfl, rfl⟩ := rep.unique rep'
@@ -188,11 +197,12 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   intro mid v1 v2 M3 same hc hst hm f3 reply
   have hs := cont mid same
   have hw : mid.start.state.world = mid.start.state.world := rfl
-  clear * - k hs hc hst hm hw f3 reply guard
-  show EAhead F gN S C mid ek
+  clear * - k hs hc hst hm hw f3 reply guard preY
+  show EAhead F y S C mid ek
   refine decreaseTail hs hc hst hm hw ?_
   intro mid same hc hst hm fits mins
-  exact EAhead.drop (k mid _ same hc hst hm f3 ⟨_, guard, _, _, reply, fits, mins⟩)
+  exact EAhead.drop (k mid _ same hc hst hm f3
+    ⟨_, guard, _, _, modReply_of_prefix preY reply, fits, mins⟩)
 
 /-- **The decrease handler, its slippage check kept, with the tail walk at the manager's call**: as
 `decreaseWalkE`, and `hLiq` may also walk the rest of the frame from the call's next node in any tail
@@ -337,7 +347,7 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
       calldataWord s.child.message.context.calldata 10 = x5.toNat →
       (s.child.message.context.calldata.drop 0x164).take x5.toNat =
         F.start.context.calldata.sliceD x4.toNat x5.toNat 0 →
-      (∃ y, PosmKeyAt F y x0 ∧ s.child.message.context.calldata =
+      (∃ y, PosmKeyAt F y x0 ∧ x ∈ Frame.Run.spine y.run ∧ s.child.message.context.calldata =
         posmCall (word F.start.context y.start.state.world) x0 x1
           (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)) →
       (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 →
@@ -409,16 +419,16 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   have f1 := fmpOk_carry hm (by fmp_simp) f1
   refine SAhead.enterCall (show cert.prog[160]? = some t_2669_c160 from rfl) hs hc hst hm hw ?_
   intro y ek' _ ypc hs hc hst hm hw cont
-  refine fun locG preY => ?_
+  refine SAhead.rebaseFrom fun locG preY => ?_
   have ykey : PosmKeyAt F y x0 := ⟨locG.subset preY.mem, ypc.trans (by decide +kernel), hc,
     by rw [hst]; rfl⟩
   have yw := hw
-  refine positionV f1 hs hc hst hm hw ?_ locG preY
+  refine positionV f1 hs hc hst hm hw ?_
   intro mid i0 i1 M2 same hc hst hm f2 hI kb1 kb2 pkm
   have hs := cont mid same
-  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len ykey yw hI kb1 kb2 pkm
+  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len ykey yw hI kb1 kb2 pkm locG preY
   obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
-  show SAhead F gN S C mid ek
+  show SAhead F y S C mid ek
   dsimp only [t_4bb7_c262] at hs
   step_spine_all
   refine SAhead.enterCall (show cert.prog[294]? = some t_507e_c294 from rfl) hs hc hst hm hw ?_
@@ -426,14 +436,15 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   refine toInt294 hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
-  show SAhead F gN S C mid ek
+  show SAhead F y S C mid ek
   dsimp only [t_4a6d_c262] at hs
   step_spine_all
   refine SAhead.enterCall (show cert.prog[295]? = some t_56fc_c295 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   refine modify295P rules
-    (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG => hLiq gN x s guard loc pre sp sel
-      liq word hl hd ⟨y, ykey, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
+    (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG =>
+      hLiq gN x s guard locG (preY.trans pre) sp sel liq word hl hd
+        ⟨y, ykey, pre.mem, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
       (fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (increaseTail (cont mid same)
         hc hst hm rfl fun _ _ _ _ _ fits maxs => Ends.of_true fun _ _ rep' => by
           obtain ⟨rfl, rfl⟩ := rep.unique rep'
@@ -445,11 +456,12 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   intro mid v1 v2 M3 same hc hst hm f3 reply
   have hs := cont mid same
   have hw : mid.start.state.world = mid.start.state.world := rfl
-  clear * - k hs hc hst hm hw f3 reply guard
-  show EAhead F gN S C mid ek
+  clear * - k hs hc hst hm hw f3 reply guard preY
+  show EAhead F y S C mid ek
   refine increaseTail hs hc hst hm hw ?_
   intro mid same hc hst hm fits maxs
-  exact EAhead.drop (k mid _ same hc hst hm f3 ⟨_, guard, _, _, reply, fits, maxs⟩)
+  exact EAhead.drop (k mid _ same hc hst hm f3
+    ⟨_, guard, _, _, modReply_of_prefix preY reply, fits, maxs⟩)
 
 /-- **The increase handler, its slippage check kept, with the tail walk at the manager's call**: as
 `increaseWalkE`, and `hLiq` may also walk the rest of the frame from the call's next node in any tail
