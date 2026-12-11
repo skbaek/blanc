@@ -351,7 +351,7 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
     have atSite : Lp.NegativeRemovalSite W ctx G t x min0 min1 rword callback state site access :=
       ⟨rec, code', caller, value, static, depth, block, packet, saved, callbackFloor, callbackLe, fresh,
         callbackWalk.map Subtype.val, atCall, context, siteLo, siteHi.trans callbackLe, accessBound,
-        spawned⟩
+        spawned, childWorld⟩
     obtain ⟨out, tail, countZero⟩ := Lp.negativeRemoval_fundedAtKept hx hmgr quiet apart minima hgas hG callbackFloor
       callbackLe siteLo siteHi accessBound sitePacket request flag paid (by rw [context]; exact static)
       (by rw [context, depth]; omega) token seedsApart (by rw [siteRec]; exact member0)

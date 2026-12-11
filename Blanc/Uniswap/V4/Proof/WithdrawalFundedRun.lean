@@ -18,8 +18,8 @@ open PositionManager.GasToCall (managerWord)
 
 /-- A callback of a withdrawal request at its `modifyLiquidity` site, as the request walk reaches
 it: the callback frame's context and grant, the prefix of its run to the site, and the spawned
-modification child. By itself this does not pin the callback down (its grant ranges over a
-window); with `Lp.ActualCallback` it is the callback the request's frame actually spawns. -/
+modification child, entered from the callback's world. By itself this does not pin the callback
+down (its grant ranges over a window); with `Lp.ActualCallback` it is the callback the request's frame actually spawns. -/
 def Lp.NegativeRemovalSite (W : World) (ctx : CallContext) (G : Nat) (t : U256) (x min0 min1 : Nat)
     (recipient : Address) (callback : Frame) (state : Frame.State) (site : Frame.Running)
     (access : Nat) : Prop :=
@@ -35,7 +35,9 @@ def Lp.NegativeRemovalSite (W : World) (ctx : CallContext) (G : Nat) (t : U256) 
   callback.message.gas - 21371 ≤ site.state.machine.gasLeft ∧ site.state.machine.gasLeft ≤ G ∧
   access ≤ 2600 ∧
   step site = .ok (.spawn (modifyChild site.context before site.state
-    (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access) ⟨.call 0x240 64, false⟩ 0x5792)
+    (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access) ⟨.call 0x240 64, false⟩ 0x5792) ∧
+  (modifyChild site.context before site.state (Lp.valsWith W ctx.caller t x min0 min1)
+    site.state.machine.gasLeft access).checkpoint.world = before
 
 /-- **The funded, exact run of a removal of a positive amount.** The request's frame has one
 run. On it the removal it opens returned as `Lp.RemovalExact` says, and the callback's own calls
@@ -96,17 +98,18 @@ theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.S
     have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
     have cbMin : 23971 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
     obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, child, pending, _, spawned,
-        _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, access, accessBound, modeled, pendingEq⟩ :=
+        _, _, _, _, _, _, _, _, _, _, _, childWorld, _, _, _, _, _, access, accessBound, modeled, pendingEq⟩ :=
       Lp.callback_opens_modify (W := W) ctx.caller t x (Lp.currency W t 0) (Lp.currency W t 1) recipient
         code cbFork packet value (by omega) rec caller hside hpart hmgr fresh cbMin width
     have model : child = modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
         (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access := by
       simpa only [context] using modeled
     rw [model, pendingEq] at spawned
+    rw [model] at childWorld
     obtain ⟨out, tail, countZero⟩ := funded callback state site access
       ⟨rec, code, caller, value, static, depth, block, packet, saved, callbackFloor, callbackLe, fresh,
         callbackWalk.map Subtype.val, atCall, context, siteLo, siteHi.trans callbackLe, accessBound,
-        spawned⟩ actual
+        spawned, childWorld⟩ actual
     obtain ⟨walk⟩ := callbackWalk
     exact ⟨out, RunKeeps.prefix walk tail, by simpa only [managerWord_toAddress] using countZero⟩
   obtain ⟨out, ⟨run, calls⟩, size, cleared, locked⟩ := keeps
@@ -123,7 +126,7 @@ theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.S
     childFloor childCaller childRec childPacket childWorld entered c actual
   have accounting := core callback state site access ⟨rec, code, caller, value, static, depth, block,
     packet, saved, callbackFloor, callbackLe, fresh, walk, atCall, context, siteLo, siteHi, accessBound,
-    spawned⟩ actual
+    spawned, childWorld⟩ actual
   have request : PositionManager.GasCallback.Req site.context (Lp.valsWith W ctx.caller t x min0 min1) := by
     rw [context]
     exact Lp.callback_reqWith W ctx.caller t x min0 min1 _ _ recipient code (by rw [block]; exact hfork) packet

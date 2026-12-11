@@ -320,7 +320,7 @@ theorem Lp.removalPaymentSite_of_scope {root : CallMade} {W : World} {ctx : Call
       (cw site.context 0x224).toAddress = B0.token.addr)
     (token1 : (cw site.context 0x244).toAddress = B.token.addr) :
     Lp.RemovalPaymentSite root W ctx.caller t x min0 min1 r B0 B seeds site access after := by
-  obtain ⟨rec, code, _, _, _, _, _, _, _, _, _, _, ⟨walk⟩, _, _, _, _, _, spawned⟩ := atSite
+  obtain ⟨rec, code, _, _, _, _, _, _, _, _, _, _, ⟨walk⟩, _, _, _, _, _, spawned, _⟩ := atSite
   obtain ⟨_, cbRun, cbFacts, cbScope⟩ := actual.scope facts scope (.inr ⟨rec, code⟩)
   exact ⟨(Frame.Run.Prefix.gasMeasure_le walk).trans_lt cbFacts.entered.gas,
     ⟨.inl rfl, Lp.spawn_tracked cbFacts cbScope hashed walk spawned⟩, stage0, stage1,
