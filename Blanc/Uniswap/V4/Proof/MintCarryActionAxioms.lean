@@ -10,3 +10,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.InWindow.done [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.InWindow.not_halt [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.actionCarry [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.ActFrame.step_words [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.ActFrame.stretch [propext, Classical.choice, Quot.sound]

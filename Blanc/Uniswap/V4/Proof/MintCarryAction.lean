@@ -196,4 +196,61 @@ theorem actionCarry {hist : History} {t : U256} {p : Pos} {A : Frame.Run.Node}
   obtain ⟨i, r', stepped, at_⟩ := halt_of_finished run finished
   exact halt ⟨r', out, stepped, at_⟩ (upTo i) e exited finished
 
+/-! ## The words over a stretch with no call -/
+
+/-- **What route Y's steps use of the action frame**: a frame of the position manager, with code at
+the position manager and at the manager where it starts. -/
+structure ActFrame (A : Frame.Run.Node) : Prop where
+  frame : PosmFrame A
+  posmCoded : (A.start.state.world.state.get Posm.addr).code.size ≠ 0
+  managerCoded : (A.start.state.world.state.get manager).code.size ≠ 0
+
+/-- **One step with no call** keeps the manager's storage, and keeps each word of the position
+manager unless it stores to it. -/
+theorem ActFrame.step_words {A : Frame.Run.Node} (h : ActFrame A) {j : Nat} {x y : Frame.Run.Node}
+    (hx : (Frame.Run.spine A.run)[j]? = some x) (hy : (Frame.Run.spine A.run)[j + 1]? = some y)
+    (none : nodeSpawn x = none) :
+    (∀ k, sload manager (nodeWorldN y) k = sload manager (nodeWorldN x) k) ∧
+      ∀ k, k < 2 ^ 256 → sload Posm.addr (nodeWorldN y) k = sload Posm.addr (nodeWorldN x) k ∨ StoreTo A x k := by
+  have next := spine_next A.run j x y hx hy
+  rcases x with ⟨r, out, run⟩
+  cases run with
+  | halt | callDoneEnd | callRanEnd => simp only [Frame.Run.Node.parentNext, reduceCtorEq] at next
+  | callDone stepped entered returned rest => exact nomatch none
+  | callRan stepped entered child returned rest => exact nomatch none
+  | next stepped rest =>
+    simp only [Frame.Run.Node.parentNext, Option.some.injEq] at next
+    subst next
+    let c : NextAt A j := ⟨r, _, _, out, stepped, rest, hx⟩
+    refine ⟨fun k => h.frame.next_manager h.managerCoded c k, fun k lt => ?_⟩
+    rcases h.frame.next_word h.posmCoded c lt with same | ⟨st, -⟩
+    · exact .inl same
+    · exact .inr st
+
+/-- **A stretch with no call** from index `i'` to index `j` keeps the manager's storage, and each
+word of the position manager in `K` that no step of the stretch stores to. -/
+theorem ActFrame.stretch {A : Frame.Run.Node} (h : ActFrame A) {i' j : Nat} {g y : Frame.Run.Node}
+    (hg : (Frame.Run.spine A.run)[i']? = some g) (hy : (Frame.Run.spine A.run)[j]? = some y)
+    (le : i' ≤ j) (none : NoSpawnFromTo A i' j) (K : Nat → Prop)
+    (noStore : ∀ m, i' ≤ m → m < j → ∀ x, (Frame.Run.spine A.run)[m]? = some x →
+      ∀ k, K k → ¬ StoreTo A x k) :
+    (∀ k, sload manager (nodeWorldN y) k = sload manager (nodeWorldN g) k) ∧
+      ∀ k, k < 2 ^ 256 → K k → sload Posm.addr (nodeWorldN y) k = sload Posm.addr (nodeWorldN g) k := by
+  induction j, le using Nat.le_induction generalizing y with
+  | base =>
+    obtain rfl := Option.some.inj (hg.symm.trans hy)
+    exact ⟨fun _ => rfl, fun _ _ _ => rfl⟩
+  | succ j le ih =>
+    have lenJ : j < (Frame.Run.spine A.run).length :=
+      Nat.lt_of_succ_lt (List.getElem?_eq_some_iff.mp hy).1
+    let x := (Frame.Run.spine A.run)[j]
+    have hx : (Frame.Run.spine A.run)[j]? = some x := List.getElem?_eq_getElem lenJ
+    obtain ⟨mIH, pIH⟩ := ih hx (fun m lo hi => none m lo (by omega))
+      (fun m lo hi => noStore m lo (by omega))
+    obtain ⟨mStep, pStep⟩ := h.step_words hx hy (none j le (by omega) x hx)
+    refine ⟨fun k => (mStep k).trans (mIH k), fun k lt hk => ?_⟩
+    rcases pStep k lt with same | st
+    · exact same.trans (pIH k lt hk)
+    · exact absurd st (noStore j le (by omega) x hx k hk)
+
 end Blanc.V4.Proof
