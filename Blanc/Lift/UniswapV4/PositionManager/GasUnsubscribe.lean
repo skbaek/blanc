@@ -857,13 +857,15 @@ theorem enter_notify_fresh {s : Frame.State} {m1 : Memory} {grant access : Nat}
     exact ⟨_, MessageExecution.enterWith_eq_run_of_disablePrecompiles f f.startState
       f.checkpoint.world transfer plain, rfl, rfl, Sh.entered f⟩
 
-/-- **The subscriber returns at all.** Every frame running at the subscriber's address (its own
-code, or its delegate's) ends in a result (success, revert or exceptional halt, out of gas
-included) rather than a fault of the model (a precompile's cryptographic failure or a broken
-internal invariant). -/
+/-- **A call whose code is at `a` returns at all.** Every child a frame spawns whose code address
+is `a` (for a delegated account, its delegate), under rules without state gas, ends in a result
+(success, revert or exceptional halt, out of gas included) rather than a fault of the model (a
+precompile's cryptographic failure or a broken internal invariant). The child is a spawned one:
+an unfunded value transfer faults at entry, and a spawn has checked the caller's balance. -/
 def SubscriberReturns (a : Address) : Prop :=
-  ∀ (f : Frame) (x : Except Fault Frame.Result), f.message.target = some a →
-    Frame.ChildResult f x → ∃ res, x = .ok res
+  ∀ (r : Frame.Running) (child : Frame) (p : Pending) (pc : Nat) (x : Except Fault Frame.Result),
+    step r = .ok (.spawn child p pc) → child.message.codeAddress = some a →
+      r.context.block.rules.stateGas = none → Frame.ChildResult child x → ∃ res, x = .ok res
 
 /-- The `CALL` at `0x326a` opens the notification with the requested `150000` gas, of which the
 child gets `grant ≤ 150000`; the caller pays `grant` and the access, the subscriber's and, for a
@@ -1035,7 +1037,7 @@ at `0x21`. -/
 theorem notify_toStop {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
     (R : Req ctx v) (notStatic : ctx.isStatic = false) (size1 : m1.size = 192)
     (h : Sh W2 s (callStack v) (tm8 m1 v) Gr 0)
-    (depth : ctx.depthLeft ≠ 0) (returns : SubscriberReturns v.subWord.toAddress)
+    (depth : ctx.depthLeft ≠ 0) (returns : ∀ a, SubscriberReturns a)
     (gas : 157000 ≤ Gr) :
     ReachAny ⟨0x326a, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
       ∃ Wf m G' c', Sh Wf r.state [0xad0b27fb] m G' c' := by
@@ -1047,7 +1049,7 @@ theorem notify_toStop {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
     cases he : enter (notifyChild ctx s v m1 grant access) with
     | done res => exact ⟨res, .done he⟩
     | run cr => exact ⟨_, .ran he⟩
-  obtain ⟨res, hres⟩ := returns _ x rfl hx
+  obtain ⟨res, hres⟩ := returns _ _ _ _ _ x spawn rfl (forks_gas _ fork).2 hx
   cases hf : res.failed
   · obtain ⟨resumed, Wf, returned, hr⟩ := notify_success (grant := grant) (access := access)
       fork size1 h hf
@@ -1080,7 +1082,7 @@ theorem unsubscribe_run {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads 
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (depth : ctx.depthLeft ≠ 0)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
-    (returns : SubscriberReturns v.subWord.toAddress)
+    (returns : ∀ a, SubscriberReturns a)
     (h : Sh W s [] Memory.empty G 0) (gas : 230000 ≤ G) (width : G < 2 ^ 256) :
     ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) := by
   have hc := R.code

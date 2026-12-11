@@ -151,7 +151,7 @@ spent at most `157000` gas from the `CALL` on; the one call made on the way is t
 theorem notify_toStopEnds {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
     (R : Req ctx v) (notStatic : ctx.isStatic = false) (size1 : m1.size = 192)
     (h : Sh W2 s (callStack v) (tm8 m1 v) Gr 0)
-    (depth : ctx.depthLeft ≠ 0) (returns : SubscriberReturns v.subWord.toAddress)
+    (depth : ctx.depthLeft ≠ 0) (returns : ∀ a, SubscriberReturns a)
     (gas : 157000 ≤ Gr) :
     ∃ Wf, NotifyAfter W2 ctx.recipient v.subWord.toAddress Wf ∧
       ReachKeeps ⟨0x326a, ctx, s⟩ (fun L => ∃ made inside, L = [.call made inside Wf] ∧
@@ -166,7 +166,7 @@ theorem notify_toStopEnds {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat
     cases he : enter (notifyChild ctx s v m1 grant access) with
     | done res => exact ⟨res, .done he⟩
     | run cr => exact ⟨_, .ran he⟩
-  obtain ⟨res, hres⟩ := returns _ x rfl hx
+  obtain ⟨res, hres⟩ := returns _ _ _ _ _ x spawn rfl (forks_gas _ fork).2 hx
   have listed : ∀ (s' : Frame.State) (Wf : World), s'.world = Wf → ∀ L,
       (∃ made inside L', L = .call made inside s'.world :: L' ∧
         ChildCall ctx (notifyChild ctx s v m1 grant access) made inside ∧
@@ -226,7 +226,7 @@ theorem unsubscribe_runEnds {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Re
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (depth : ctx.depthLeft ≠ 0)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
-    (returns : SubscriberReturns v.subWord.toAddress)
+    (returns : ∀ a, SubscriberReturns a)
     (h : Sh W s [] Memory.empty G 0) (gas : 230000 ≤ G) (width : G < 2 ^ 256) :
     ∃ out, ∃ run : Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out))),
       UnsubscribeCalls ctx v (Blanc.Chain.CallView.calls (Blanc.Chain.CallView.tried run)) ∧

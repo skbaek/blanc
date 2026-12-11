@@ -268,7 +268,7 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     (Re : PositionManager.GasUnsubscribe.Reads1 (world1 W ctx v) ctx v)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
-    (returns : SubscriberReturns v.subWord.toAddress)
+    (returns : ∀ a, SubscriberReturns a)
     (posmAfter : ∀ W1, NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress W1 →
       ∀ (st2 : Frame.State) (P : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st2⟩),
       Lp.FirstLeg ctx s v st2 P → st2.world = W1 →
@@ -529,7 +529,7 @@ theorem Lp.subscribedWithdrawal_negative_run {ctx : CallContext} {s : Frame.Stat
     (Re : PositionManager.GasUnsubscribe.Reads1 (world1 W ctx v) ctx v)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
-    (returns : SubscriberReturns v.subWord.toAddress) (hx : 0 < x)
+    (returns : ∀ a, SubscriberReturns a) (hx : 0 < x)
     (ready : ∀ W1, NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress W1 →
       ∀ (st2 : Frame.State) (P : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st2⟩),
       Lp.FirstLeg ctx s v st2 P → st2.world = W1 →
@@ -591,7 +591,7 @@ theorem Lp.subscribedWithdrawal_zero_run {ctx : CallContext} {s : Frame.State} {
     (Re : PositionManager.GasUnsubscribe.Reads1 (world1 W ctx v) ctx v)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
-    (returns : SubscriberReturns v.subWord.toAddress)
+    (returns : ∀ a, SubscriberReturns a)
     (ready : ∀ W1, NotifyAfter (world2 W ctx v) ctx.recipient v.subWord.toAddress W1 →
       ∀ (st2 : Frame.State) (P : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st2⟩),
       Lp.FirstLeg ctx s v st2 P → st2.world = W1 →
