@@ -503,19 +503,38 @@ theorem actionEntry_of {A : Frame.Run.Node} {acts : List PosmAction}
 
 /-! ## 4. The assembly -/
 
+/-- **The call to the position manager was not sent from the zero address**, from what is virtually
+certain about it (`AdditionCertain`): its block is after `readAt`, so after `posmFreshAt`, and no
+call reaches the position manager from the zero address there. -/
+theorem _root_.Blanc.V4.Headline.AdditionCertain.sentBy_ne_zero {hist : History}
+    {posmFreshAt readAt : Nat} {move : Addition} {made : Call} {inside : List Item} {after : World}
+    {blk} (certain : AdditionCertain hist posmFreshAt move made after)
+    (le : posmFreshAt ≤ readAt) (member : blk ∈ hist.runs.drop (readAt + 1))
+    (hm : Item.call made inside after ∈ everywhere (blockDid blk))
+    (posm : Lp.RunsPosm made.message.context) : sentBy made ≠ 0 := by
+  have later : blk ∈ hist.runs.drop (posmFreshAt + 1) := by
+    rw [show readAt + 1 = (posmFreshAt + 1) + (readAt - posmFreshAt) by omega, ← List.drop_drop]
+      at member
+    exact List.mem_of_mem_drop member
+  exact certain.1 blk later made inside after hm posm
+
 /-- **Uniswap v4: an addition of liquidity does what it asks** (`v4_adds_as_asked_headline`), from
 the named antecedents: the liquidity round's walk (`LiquidityRoundCalls`), the two handlers' call
 data (`IncreaseCallNamed`; the mint's is `mintAtCallBase`), the owner's carry across an increase request
 (`RequestKeepsOwnerBefore`, `RequestKeepsOwnerAfter`), the increased token's existence at its handler's check
 (`TokenExistsAtGuard`), the mint's stores (`MintPostState`), a mint request's isolation
 (`MintRequestIsolated`) and the minted position's emptiness where its call reads the pool
-(`UnmintedEmpty`, pending the user's decision). An increase of figure zero is covered. -/
+(`UnmintedEmpty`, pending). An increase of figure zero is covered. The state premise
+`ManagerEmptyForPosmAt` is taken and not used here: it is what `UnmintedEmpty` is to be proved from
+(the mint carry). The call's sender is nonzero by `AdditionCertain.sentBy_ne_zero`. -/
 theorem v4_adds_as_asked_of (rounds : LiquidityRoundCalls) (incNamed : IncreaseCallNamed)
     (ownersBefore : RequestKeepsOwnerBefore) (ownersAfter : RequestKeepsOwnerAfter)
     (guarded : TokenExistsAtGuard) (post : MintPostState) (mintIso : MintRequestIsolated) (empty : UnmintedEmpty) :
     v4_adds_as_asked_headline := by
-  intro hist freshAt posmFreshAt readAt move ask entry pay forks placed settles short blk member made inside
-    after hm carries nonzero filed apart
+  intro hist freshAt posmFreshAt readAt move ask entry pay forks placed _managerEmpty settles short blk
+    member made inside after hm carries certain
+  have nonzero := certain.sentBy_ne_zero placed.2.2 member hm carries.1
+  obtain ⟨-, filed, apart⟩ := certain
   obtain ⟨posm, request, kept⟩ := carries
   rw [additionRequest_eq_actionsRequest] at request short
   have low : (move.action ask).code.toNat ≤ 0x02 := by
