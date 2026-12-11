@@ -15,7 +15,10 @@ the holder's code.
   `blanc-uniswap-v4-safe-holder-v1`, and the holder pass of that day left it unchanged.
 * `v4_withdraws_through_alm_proxy`, for a call: a call of `ALMProxy.doCall` by an account with the
   proxy's `CONTROLLER` role, forwarding the withdrawal request for a position the proxy owns.
-  `ALMProxy` at `0x1601843c5e9bc251a3272907010afa41fa18347e` held 46.3% by the same estimate.
+  `ALMProxy` at `0x1601843c5e9bc251a3272907010afa41fa18347e` held 46.3% by the same estimate. The
+  code that runs is the deployed runtime (`almProxyCode`): approved by the user on 2026-12-11, the
+  headline names no code parameter; `v4_withdraws_through_alm_proxy_at` is the same statement for
+  any `code`.
 
 ## What the second review changed (2026-12-10)
 
@@ -50,6 +53,10 @@ the holder's code.
   another (`ProxyReadyAt`): nine parts, the conclusion included.
 * **The proxy's runtime is in the tree** (`almProxyCode`, its Keccak-256 hash checked by `#guard`),
   and the statement's docstring says what the gas figure has to cover.
+* **The code is fixed to the deployed bytes** (approved by the user on 2026-12-11: reason about
+  the concrete bytecode, not a parameter). `v4_withdraws_through_alm_proxy` is the statement at
+  `almProxyCode`; the statement parametric in `code` is kept, with the same text, as
+  `v4_withdraws_through_alm_proxy_at`.
 * **Only the request with the stated bytes** (the cross-family review, item 8). `RequestBy` picked
   every plain call by the holder to the position manager inside the outer call, however deep and
   whatever it asked, so the minima premise was asked also of a request about another position,
@@ -588,8 +595,8 @@ def WithdrawnThrough (books : RuleBooks) (held : Holding) (ask : Ask) (outer : C
 def almProxy : Address := 0x1601843c5e9bc251a3272907010afa41fa18347e
 
 /-- `ALMProxy`'s runtime, as `eth_getCode` returned it at a public node on 2026-12-11 (2,373
-bytes; the same Keccak-256 hash as Sourcify's copy, read on 2026-12-10). The statement is to be
-instantiated with `almProxyCode`. Its dispatcher has `doCall`, `doCallWithValue` and
+bytes; the same Keccak-256 hash as Sourcify's copy, read on 2026-12-10).
+`v4_withdraws_through_alm_proxy` is stated at `almProxyCode`. Its dispatcher has `doCall`, `doCallWithValue` and
 `doDelegateCall`, and the runtime has one `DELEGATECALL` (byte 1,281, `doDelegateCall`'s); the
 statement's call is `doCall`, which forwards by `CALL`. -/
 def almProxyRuntimeHex : String :=
@@ -695,8 +702,8 @@ position `t` (it held 46.3% of the position manager's liquidity by the goal's es
 controller holds the `CONTROLLER` role (read on 2026-12-10, through block 26,595,515). The reasoner stands at the end of `B`; the controller's call comes in a later
 transaction, so `landing`, `tx`, `admitted`, `execution` and `c` are free parameters. `Ts` =
 [this statement (owed), the call statement (owed), the token theorem of each currency (owed)].
-`code` is instantiated with `almProxyCode`, the runtime Read at `almProxy` (2,373 bytes,
-Keccak-256 `0xb126…6331`, checked by `#guard`).
+The code is `almProxyCode`, the runtime Read at `almProxy` (2,373 bytes, Keccak-256
+`0xb126…6331`, checked by `#guard`), fixed in the statement.
 
 **Lines, premise by premise:**
 
@@ -736,7 +743,11 @@ holds with `ALMProxy` as the owner. The caller, by a theorem about the controlle
 def ProxyReadyAt (c : CallTried) (held : Holding) : Prop :=
   HasControllerRole c.made.call.start (sentBy c.made.call) ∧ ReadyAt c held almProxy
 
-/-- **Uniswap v4: a withdrawal through `ALMProxy` succeeds.** A call of `ALMProxy.doCall` by an
+/-- **Uniswap v4: a withdrawal through `ALMProxy` succeeds, for any runtime `code`**
+(`v4_withdraws_through_alm_proxy_at`). The headline, `v4_withdraws_through_alm_proxy`, is this
+statement at the deployed runtime `almProxyCode`; the text below reads `code` as that runtime.
+
+A call of `ALMProxy.doCall` by an
 account with the `CONTROLLER` role, forwarding the withdrawal request for a position `ALMProxy`
 owns, made where no frame of the manager is in progress, succeeds, and the withdrawal is made in
 it and kept by it.
@@ -747,9 +758,10 @@ controller's code, which is not read.
 
 It reads two worlds: the position where the proxy's call starts (`ProxyReadyAt`, part 4), and the
 conduct and the hash premises where each of the proxy's calls to the position manager starts
-(parts 5 and 8); between the two only the proxy's own code runs, its role check and the forward. That follows from the statement once `code` is the proxy's runtime: part 2 of
-`AsksAlmProxy` pins the code that runs in the call to `code`, which is a parameter, not to the
-bytes read at a block's end.
+(parts 5 and 8); between the two only the proxy's own code runs, its role check and the forward.
+That follows from the statement at the proxy's runtime: part 2 of `AsksAlmProxy` pins the code
+that runs in the call to `code`, which the headline fixes to `almProxyCode`, not to the bytes read
+at a block's end.
 
 The statement, part by part, with how each is settled:
 
@@ -786,9 +798,9 @@ check, copying the request, the forward) and what the 63/64 rule holds back at t
 position manager's figure alone, `Lp.walkFigure`, does not: instantiated with it, the statement is
 false.
 
-**Statement only**: `code` is to be `almProxyCode`, and `gasFigure` the proxy's figure, which the
-walks deliver. -/
-def v4_withdraws_through_alm_proxy (code : ByteArray) (gasFigure : Lp.GasFigure) : Prop :=
+**Statement only**: the headline fixes `code` to `almProxyCode`; `gasFigure` is to be the proxy's
+figure, which the walks deliver. -/
+def v4_withdraws_through_alm_proxy_at (code : ByteArray) (gasFigure : Lp.GasFigure) : Prop :=
   ∀ -- The chain so far, and the two blocks at whose ends the manager and the position manager
     -- are read fresh.
     (hist : History) (freshAt posmFreshAt : Nat)
@@ -824,6 +836,20 @@ def v4_withdraws_through_alm_proxy (code : ByteArray) (gasFigure : Lp.GasFigure)
       -- no call from the zero address, and the hash premises. Virtually certain.
       ForEachRequest c almProxy held ask (fun inner => CertainInside hist landing held inner) →
       WithdrawnThrough books held ask c almProxy
+
+/-- **Uniswap v4: a withdrawal through `ALMProxy` succeeds**, with the code that runs fixed to
+`ALMProxy`'s deployed runtime (`almProxyCode`, 2,373 bytes, its Keccak-256 hash checked by
+`#guard`). It is `v4_withdraws_through_alm_proxy_at`, whose docstring reads it part by part, at
+`code := almProxyCode`: a call of `ALMProxy.doCall` by an account with the `CONTROLLER` role,
+forwarding the withdrawal request for a position `ALMProxy` owns, made where no frame of the
+manager is in progress, succeeds, and the withdrawal is made in it and kept by it.
+
+Fixed to the deployed bytes on 2026-12-11, approved by the user: the statement reasons about the
+concrete bytecode instead of leaving it a parameter.
+
+**Statement only**: `gasFigure` is to be the proxy's figure, which the walks deliver. -/
+def v4_withdraws_through_alm_proxy (gasFigure : Lp.GasFigure) : Prop :=
+  v4_withdraws_through_alm_proxy_at almProxyCode gasFigure
 
 end Blanc.V4.Headline
 
