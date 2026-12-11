@@ -12,7 +12,9 @@ ran a frame `G` reached from the transaction's own frame outside `a`'s code
 solvency invariants of `SolvencyInProgressCall.lean`) holds where the call starts.
 
 `callsTried_reached` carries, beside the reach, any property `P` of frames that every entered
-child inherits, as `tried_call_frame` does, and the call's frame entry (`ReachedCall`).
+child inherits, as `tried_call_frame` does, and the call's frame entry (`ReachedCall`). The call's
+code ran, or its message has a property `Q` that no child entered at once from a frame with `P`
+has (`notDone`).
 -/
 
 namespace Blanc.V4.Proof
@@ -69,10 +71,14 @@ theorem callsTried_reached_aux {a : Address} {P : Frame.Run.Node → Prop}
       {out : Except Fault Frame.Exit} (run : Frame.Run cr (.exit out)), P F →
       w ∈ Frame.Run.spine F.run → step w.start = .ok (.spawn f p pc) → enter f = .run cr →
       P ⟨cr, out, run⟩)
+    {Q : Message → Prop}
+    (notDone : ∀ {F w : Frame.Run.Node} {f : Frame} {p : Pending} {pc : Nat}
+      {res : Except Fault Frame.Result}, P F → w ∈ Frame.Run.spine F.run →
+      step w.start = .ok (.spawn f p pc) → enter f = .done res → Q f.message → False)
     (F : Frame.Run.Node) (hP : P F) {r : Frame.Running} {out : Except Fault Frame.Exit}
     (t : Frame.Run r (.exit out)) (wMem : (⟨r, out, t⟩ : Frame.Run.Node) ∈ Frame.Run.spine F.run)
     (done : List Item) {c : CallTried} (member : c ∈ callsTried done (tried t))
-    (ran : c.made.call.ranCode = true)
+    (ran : c.made.call.ranCode = true ∨ Q c.made.call.message)
     (outside : ∀ b, Item.step b ∈ c.before → RunsAs a b.context = false) :
     ∃ extra G, c.before = done ++ extra ∧ ReachedCall a P ⟨r, out, t⟩ extra c.made G := by
   cases t with
@@ -82,21 +88,21 @@ theorem callsTried_reached_aux {a : Address} {P : Frame.Run.Node → Prop}
   | next hs rest =>
     rw [tried, callsTried] at member
     obtain ⟨extra, G, before, frame⟩ :=
-      callsTried_reached_aux child F hP rest (spine_mem_parentNext wMem rfl) _ member ran outside
-    have other := other_of_mem (r := r) outside (by rw [before]; simp only [List.mem_append, List.mem_cons, List.mem_singleton, true_or, or_true])
+      callsTried_reached_aux child notDone F hP rest (spine_mem_parentNext wMem rfl) _ member ran outside
+    have other := other_of_mem (r := r) outside (by rw [before]; simp only [List.mem_append, List.mem_cons, true_or, or_true])
     refine ⟨Item.step r :: extra, G, by rw [before, List.append_assoc, List.singleton_append], ?_⟩
     exact ⟨ReachedOutside.next (n := ⟨r, out, .next hs rest⟩) other rfl frame.reached, frame.holds,
       frame.spawn, frame.start, frame.inside⟩
   | callDone hs hen hres rest =>
     rw [tried, callsTried, callsTried] at member
     rcases List.mem_cons.mp member with rfl | member
-    · cases ran
+    · exact (notDone hP wMem hs hen (ran.resolve_left fun h => nomatch h)).elim
     rcases List.mem_append.mp member with member | member
     · rw [callsTried] at member
       cases member
     obtain ⟨extra, G, before, frame⟩ :=
-      callsTried_reached_aux child F hP rest (spine_mem_parentNext wMem rfl) _ member ran outside
-    have other := other_of_mem (r := r) outside (by rw [before]; simp only [List.mem_append, List.mem_cons, List.mem_singleton, true_or, or_true])
+      callsTried_reached_aux child notDone F hP rest (spine_mem_parentNext wMem rfl) _ member ran outside
+    have other := other_of_mem (r := r) outside (by rw [before]; simp only [List.mem_append, List.mem_cons, true_or, or_true])
     refine ⟨headItems ⟨r, out, .callDone hs hen hres rest⟩ ++ extra, G, ?_, ?_⟩
     · rw [before]
       simp only [headItems, keeping, ite_self, List.append_assoc, List.cons_append,
@@ -107,21 +113,21 @@ theorem callsTried_reached_aux {a : Address} {P : Frame.Run.Node → Prop}
     rw [tried, callsTried, callsTried] at member
     have childP : P ⟨cr, raw, childRun⟩ := child childRun hP wMem hs hen
     rcases List.mem_cons.mp member with rfl | member
-    · have other := other_of_mem (r := r) outside (by simp only [List.mem_append, List.mem_cons, List.mem_singleton, true_or, or_true])
+    · have other := other_of_mem (r := r) outside (by simp only [List.mem_append, List.mem_cons, true_or, or_true])
       refine ⟨[Item.step r], ⟨cr, raw, childRun⟩, rfl, ?_⟩
       exact ⟨ReachedOutside.enter (n := ⟨r, out, .callRan hs hen childRun hres rest⟩) other rfl
         (.here _), childP, ⟨f, hen, rfl, rfl⟩, rfl, rfl⟩
     rcases List.mem_append.mp member with member | member
     · obtain ⟨extra, G, before, frame⟩ :=
-        callsTried_reached_aux child _ childP childRun (node_mem_own_spine childRun) _ member ran
+        callsTried_reached_aux child notDone _ childP childRun (node_mem_own_spine childRun) _ member ran
           outside
-      have other := other_of_mem (r := r) outside (by rw [before]; simp only [List.mem_append, List.mem_cons, List.mem_singleton, true_or, or_true])
+      have other := other_of_mem (r := r) outside (by rw [before]; simp only [List.mem_append, List.mem_cons, true_or, or_true])
       refine ⟨Item.step r :: extra, G, by rw [before, List.append_assoc, List.singleton_append], ?_⟩
       exact ⟨ReachedOutside.enter (n := ⟨r, out, .callRan hs hen childRun hres rest⟩) other rfl
         frame.reached, frame.holds, frame.spawn, frame.start, frame.inside⟩
     · obtain ⟨extra, G, before, frame⟩ :=
-        callsTried_reached_aux child F hP rest (spine_mem_parentNext wMem rfl) _ member ran outside
-      have other := other_of_mem (r := r) outside (by rw [before]; simp only [List.mem_append, List.mem_cons, List.mem_singleton, true_or, or_true])
+        callsTried_reached_aux child notDone F hP rest (spine_mem_parentNext wMem rfl) _ member ran outside
+      have other := other_of_mem (r := r) outside (by rw [before]; simp only [List.mem_append, List.mem_cons, true_or, or_true])
       refine ⟨headItems ⟨r, out, .callRan hs hen childRun hres rest⟩ ++ extra, G, ?_, ?_⟩
       · rw [before]
         simp only [headItems, keeping_if_succeeded f childRun, List.append_assoc, List.cons_append,
@@ -131,7 +137,7 @@ theorem callsTried_reached_aux {a : Address} {P : Frame.Run.Node → Prop}
   | callDoneEnd hs hen hres =>
     rw [tried, callsTried, callsTried] at member
     rcases List.mem_cons.mp member with rfl | member
-    · cases ran
+    · exact (notDone hP wMem hs hen (ran.resolve_left fun h => nomatch h)).elim
     rcases List.mem_append.mp member with member | member
     · rw [callsTried] at member
       cases member
@@ -141,15 +147,15 @@ theorem callsTried_reached_aux {a : Address} {P : Frame.Run.Node → Prop}
     rw [tried, callsTried, callsTried] at member
     have childP : P ⟨cr, raw, childRun⟩ := child childRun hP wMem hs hen
     rcases List.mem_cons.mp member with rfl | member
-    · have other := other_of_mem (r := r) outside (by simp only [List.mem_append, List.mem_cons, List.mem_singleton, true_or, or_true])
+    · have other := other_of_mem (r := r) outside (by simp only [List.mem_append, List.mem_cons, true_or, or_true])
       refine ⟨[Item.step r], ⟨cr, raw, childRun⟩, rfl, ?_⟩
       exact ⟨ReachedOutside.enter (n := ⟨r, out, .callRanEnd hs hen childRun hres⟩) other rfl
         (.here _), childP, ⟨f, hen, rfl, rfl⟩, rfl, rfl⟩
     rcases List.mem_append.mp member with member | member
     · obtain ⟨extra, G, before, frame⟩ :=
-        callsTried_reached_aux child _ childP childRun (node_mem_own_spine childRun) _ member ran
+        callsTried_reached_aux child notDone _ childP childRun (node_mem_own_spine childRun) _ member ran
           outside
-      have other := other_of_mem (r := r) outside (by rw [before]; simp only [List.mem_append, List.mem_cons, List.mem_singleton, true_or, or_true])
+      have other := other_of_mem (r := r) outside (by rw [before]; simp only [List.mem_append, List.mem_cons, true_or, or_true])
       refine ⟨Item.step r :: extra, G, by rw [before, List.append_assoc, List.singleton_append], ?_⟩
       exact ⟨ReachedOutside.enter (n := ⟨r, out, .callRanEnd hs hen childRun hres⟩) other rfl
         frame.reached, frame.holds, frame.spawn, frame.start, frame.inside⟩
@@ -158,8 +164,8 @@ theorem callsTried_reached_aux {a : Address} {P : Frame.Run.Node → Prop}
 termination_by sizeOf t
 
 /-- **A call tried in a transaction outside `a`'s frames is reached outside them.** A call `c`
-tried in what the transaction's call tried is the transaction's own call, or, when its code ran and
-no frame of `a` is in progress where it is made, it ran a frame with `P` reached from the
+tried in what the transaction's call tried is the transaction's own call, or, when its code ran (or its message has `Q`, which no child entered
+at once has) and no frame of `a` is in progress where it is made, it ran a frame with `P` reached from the
 transaction's own frame outside `a`'s code, with exactly `c.before` standing before it
 (`ReachedCall`). -/
 theorem callsTried_reached {a : Address} {P : Frame.Run.Node → Prop}
@@ -167,8 +173,13 @@ theorem callsTried_reached {a : Address} {P : Frame.Run.Node → Prop}
       {out : Except Fault Frame.Exit} (run : Frame.Run cr (.exit out)), P F →
       w ∈ Frame.Run.spine F.run → step w.start = .ok (.spawn f p pc) → enter f = .run cr →
       P ⟨cr, out, run⟩)
+    {Q : Message → Prop}
+    (notDone : ∀ {F w : Frame.Run.Node} {f : Frame} {p : Pending} {pc : Nat}
+      {res : Except Fault Frame.Result}, P F → w ∈ Frame.Run.spine F.run →
+      step w.start = .ok (.spawn f p pc) → enter f = .done res → Q f.message → False)
     {execution : TopLevel.Execution} (hP : P (rootNode execution)) {c : CallTried}
-    (member : c ∈ callsTried [] [allTried execution]) (ran : c.made.call.ranCode = true)
+    (member : c ∈ callsTried [] [allTried execution])
+    (ran : c.made.call.ranCode = true ∨ Q c.made.call.message)
     (outside : NoFrameInProgress a c) :
     c = ownCall execution ∨ ∃ G, ReachedCall a P (rootNode execution) c.before c.made G := by
   unfold allTried at member
@@ -176,7 +187,7 @@ theorem callsTried_reached {a : Address} {P : Frame.Run.Node → Prop}
   rcases List.mem_cons.mp member with rfl | member
   · exact .inl rfl
   rcases List.mem_append.mp member with member | member
-  · obtain ⟨extra, G, before, frame⟩ := callsTried_reached_aux child (rootNode execution) hP
+  · obtain ⟨extra, G, before, frame⟩ := callsTried_reached_aux child notDone (rootNode execution) hP
       execution.run (node_mem_own_spine execution.run) [] member ran outside
     rw [List.nil_append] at before
     rw [before]
