@@ -5,6 +5,8 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Proof.posm_ownerStore_nonzero [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.MintFrm.notRequest [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.mintFirst3_posmNext [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.filedOther_posmNext [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.mint_posmNext [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.mintCarryObligations_of_walks [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.NestedZeroSpacing.mono [propext, Classical.choice, Quot.sound]

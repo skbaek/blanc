@@ -244,13 +244,14 @@ by the position manager, which the parent is not. A manager child sent by the po
 a position-manager parent, which runs no shell and is no callback from the manager: a stranger's
 callback calls nothing (`callback_spawnsFromManager`), and every other entry sends neither
 `modifyLiquidity` nor `unlock` (`posm_quiet_off_requests`). -/
-theorem descend (h : MintHyps hist t p L) (frm : MintFrm L F) {i : Nat} (c : RanAt F i)
+theorem descend (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnlocker L) (frm : MintFrm L F)
+    {i : Nat} (c : RanAt F i)
     (kept : succeeded c.made.result = true) (notJumped : ¬ MintJumped c.made) :
     MintFrm L c.childNode := by
   have member := c.node_mem
   have ctxChild : c.cr.context = c.f.message.context := Frame.enter_run_context c.entered
   have ctxP : c.r.context = F.start.context := spine_context F.run c.node member
-  have scopeC := frm.scope.child h.runs c kept
+  have scopeC := frm.scope.child runs c kept
   have noGas : c.r.context.block.rules.stateGas = none := by
     rw [ctxP]
     exact frm.scope.facts.noStateGas
@@ -311,7 +312,7 @@ theorem descend (h : MintHyps hist t p L) (frm : MintFrm L F) {i : Nat} (c : Ran
     rw [senderC] at sender
     rw [selC] at sel
     have mgr := managerParent recipient sender
-    obtain ⟨unlockSel, recipEq⟩ := h.callsBack c.made _ _ (frm.scope.item_mem c) c.r.context rfl
+    obtain ⟨unlockSel, recipEq⟩ := callsBack c.made _ _ (frm.scope.item_mem c) c.r.context rfl
       (by rw [ctxP]; exact mgr) (by rw [ctxP]; exact frm.scope.facts.executes mgr) sel
     rw [ctxP] at unlockSel recipEq
     exact (frm.notAction mgr (recipEq.symm.trans recipient)).2 unlockSel
@@ -359,7 +360,7 @@ theorem mintCarry {hist : History} {t : U256} {p : Pos} {L : List Item} (h : Min
   jumped := fun frm mem jump kept inv =>
     ⟨h.request _ _ _ (frm.scope.listed _ mem) jump kept inv,
       h.nested _ _ _ (frm.scope.listed _ mem) jump kept⟩
-  descend := fun c frm _ _ kept notJumped => frm.descend h c kept notJumped
+  descend := fun c frm _ _ kept notJumped => frm.descend h.runs h.callsBack c kept notJumped
   returned := fun c frm _ kept _ exits => frm.returned c kept exits
   callSeen := fun _ _ _ entry _ => fun _ _ => entry
 
