@@ -238,8 +238,7 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     (subscriberKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
       ¬ Lp.Ours c.call.message.context → SamePosition held.t c.call.start c.after)
     (subscriberLock : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
-      c.call.message.context.calldata = Lp.notifyUnsubscribeCalldata held.t →
-      Lp.NoRequest c.call.start → Lp.NoRequest c.after)
+      ¬ Lp.Ours c.call.message.context → Lp.NoRequest c.call.start → Lp.NoRequest c.after)
     (managerInPlace : landing.state.getCode manager = managerCode)
     {s : Frame.State} {v : PositionManager.GasUnsubscribe.Vals}
     (hrun : execution.running = ⟨0, execution.frame.message.context, s⟩)
@@ -556,8 +555,7 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
     (subscriberKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
       ¬ Lp.Ours c.call.message.context → SamePosition held.t c.call.start c.after)
     (subscriberLock : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
-      c.call.message.context.calldata = Lp.notifyUnsubscribeCalldata held.t →
-      Lp.NoRequest c.call.start → Lp.NoRequest c.after)
+      ¬ Lp.Ours c.call.message.context → Lp.NoRequest c.call.start → Lp.NoRequest c.after)
     (payoutKept : ∀ (removal : CallMade) (w' : World),
       liquidityCallsIn (executionDid execution) = [removal] →
       Lp.RemovedExactly removal.call.start held.t ask.amount removal.after →
@@ -724,8 +722,7 @@ theorem v4_withdrawn_of_headline_parts' {hist : History} {freshAt posmFreshAt re
     (subscriberKept : held.subscribed = true → ∀ c ∈ callsAmong (ownCalls [attempt execution]),
       ¬ Lp.Ours c.call.message.context → SamePosition held.t c.call.start c.after)
     (subscriberLock : held.subscribed = true → ∀ c ∈ callsAmong (ownCalls [attempt execution]),
-      c.call.message.context.calldata = Lp.notifyUnsubscribeCalldata held.t →
-      Lp.NoRequest c.call.start → Lp.NoRequest c.after)
+      ¬ Lp.Ours c.call.message.context → Lp.NoRequest c.call.start → Lp.NoRequest c.after)
     (payoutKept : held.subscribed = false → ∀ (removal : CallMade) (w' : World),
       liquidityCallsIn (executionDid execution) = [removal] →
       removal.call.start = Lp.callbackWorld execution.running.state.world held.owner →

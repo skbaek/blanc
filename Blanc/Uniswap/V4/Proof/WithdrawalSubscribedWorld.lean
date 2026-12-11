@@ -10,9 +10,9 @@ the subscriber, which started in `world2`.
 
 * `Lp.firstLeg_notified`: that disjunction, with the notification among the two contracts' calls
   in the transaction's call (`Lp.firstLeg_call_attempt`).
-* `Lp.firstLeg_kept`: the one place the subscriber's conduct is used: across the notification the
-  position is kept (`subscriberKept`, `SamePosition`) and the position manager's lock word stays
-  clear (`subscriberLock`).
+* `Lp.firstLeg_kept`: the one place the subscriber's conduct is used: across a notification to
+  outside code the position is kept (`subscriberKept`, `SamePosition`) and the position manager's
+  lock word stays clear (`subscriberLock`); across one to either contract both hold by its code.
 * `Lp.firstLeg_parts`: at the removal's start the position, its owner and its liquidity are those
   where the transaction's call started, the position has no subscriber, and no request is in
   progress there if none was where the call started.
@@ -85,26 +85,25 @@ theorem noRequest_world2 (W : World) (ctx : CallContext) (v : PositionManager.Ga
 /-! ### Across the first leg -/
 
 /-- **The one place the subscriber's conduct is used.** Where the bundle's frame reaches its second
-`DELEGATECALL` (`Lp.FirstLeg`, `v.t = t`), in the world `st2` the actual prefix `P` leaves:
+`DELEGATECALL` (`Lp.FirstLeg`), in the world `st2` the actual prefix `P` leaves:
 `unsubscribe(t)` ran in a context `c1` of the position manager, the record word where the frame
 starts is `v.info`, and from `world2` (its two stores) to `st2` the position is kept and the
 position manager's lock word stays clear. `unsubscribe(t)` stops in `world2`, or in the world after
 its notification, which started in `world2` and is among the two contracts' calls in the
 transaction's call (`Lp.firstLeg_call_attempt`). Across a notification to outside code the
-position is kept by `subscriberKept`, and across one to either contract by its code
-(`Lp.notifyOurs_samePosition`); the lock word stays clear by `subscriberLock`. -/
+position is kept and the lock word stays clear by `subscriberKept` and `subscriberLock`, and across
+one to either contract by its code (`Lp.notifyOurs_samePosition`, `Lp.notifyOurs_noRequest`). -/
 theorem Lp.firstLeg_kept {execution : TopLevel.Execution} {s st2 : Frame.State} {t : U256}
     {v : PositionManager.GasUnsubscribe.Vals}
     (hrun : execution.running = ⟨0, execution.frame.message.context, s⟩)
     (posm : Lp.RunsPosm execution.frame.message.context)
     {P : Frame.Run.Prefix ⟨0, execution.frame.message.context, s⟩
       ⟨0x1be1, execution.frame.message.context, st2⟩}
-    (leg : Lp.FirstLeg execution.frame.message.context s v st2 P) (ht : v.t = t)
+    (leg : Lp.FirstLeg execution.frame.message.context s v st2 P)
     (subscriberKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
       ¬ Lp.Ours c.call.message.context → SamePosition t c.call.start c.after)
     (subscriberLock : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
-      c.call.message.context.calldata = Lp.notifyUnsubscribeCalldata t →
-      Lp.NoRequest c.call.start → Lp.NoRequest c.after) :
+      ¬ Lp.Ours c.call.message.context → Lp.NoRequest c.call.start → Lp.NoRequest c.after) :
     ∃ c1 : CallContext, c1.recipient = Posm.addr ∧
       (Jaune.State.get s.world.state Posm.addr).storage.get (keccakTwoWords v.t 0x9) = v.info ∧
       SamePosition t (world2 s.world c1 v) st2.world ∧
@@ -126,11 +125,13 @@ theorem Lp.firstLeg_kept {execution : TopLevel.Execution} {s st2 : Frame.State} 
         exact Lp.notifyOurs_samePosition t notify ours
           (tried_call_after run1 listed (by rw [msg]; rfl) (by rw [msg]; rfl))
       · exact subscriberKept c mem ours
-    have lock := subscriberLock c mem (by
-      rw [hcall, msg, ← ht]
-      show Array.sliceD (PositionManager.GasUnsubscribe.tm8 m1 v).data _ _ 0 = _
-      rw [notify_packet]
-      rfl)
+    have lock : Lp.NoRequest c.call.start → Lp.NoRequest c.after := by
+      by_cases ours : Lp.Ours c.call.message.context
+      · rw [hcall] at ours ⊢
+        rw [hafter]
+        exact Lp.notifyOurs_noRequest notify ours
+          (tried_call_ends run1 listed (by rw [msg]; rfl) (by rw [msg]; rfl))
+      · exact subscriberLock c mem ours
     rw [← hafter, ← start, ← hcall]
     exact ⟨kept, lock⟩
 
@@ -182,15 +183,14 @@ theorem Lp.firstLeg_parts {hist : History} {freshAt posmFreshAt readAt : Nat}
     (subscriberKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
       ¬ Lp.Ours c.call.message.context → SamePosition held.t c.call.start c.after)
     (subscriberLock : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
-      c.call.message.context.calldata = Lp.notifyUnsubscribeCalldata held.t →
-      Lp.NoRequest c.call.start → Lp.NoRequest c.after) :
+      ¬ Lp.Ours c.call.message.context → Lp.NoRequest c.call.start → Lp.NoRequest c.after) :
     let W := execution.running.state.world
     Lp.position st2.world held.t = Lp.position W held.t ∧ Lp.owner st2.world held.t = Lp.owner W held.t ∧
       Lp.liquidity st2.world held.t = Lp.liquidity W held.t ∧
       Lp.hasSubscriber st2.world held.t = false ∧ (Lp.NoRequest W → Lp.NoRequest st2.world) := by
   dsimp only
   obtain ⟨c1, rec1, info1, kept, lock⟩ :=
-    Lp.firstLeg_kept hrun posm leg ht subscriberKept subscriberLock
+    Lp.firstLeg_kept hrun posm leg subscriberKept subscriberLock
   obtain ⟨-, ⟨inHist, -⟩, -, -⟩ := read
   have startW : execution.running.state.world = s.world := by rw [hrun]
   have samePos := same inHist
@@ -266,8 +266,7 @@ theorem Lp.joinPremises_at_notified {hist : History} {freshAt posmFreshAt readAt
     (subscriberKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
       ¬ Lp.Ours c.call.message.context → SamePosition held.t c.call.start c.after)
     (subscriberLock : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
-      c.call.message.context.calldata = Lp.notifyUnsubscribeCalldata held.t →
-      Lp.NoRequest c.call.start → Lp.NoRequest c.after) :
+      ¬ Lp.Ours c.call.message.context → Lp.NoRequest c.call.start → Lp.NoRequest c.after) :
     let W1 := st2.world
     let S := Lp.landingSeeds landing execution W1 held.t
     let B := books.forCurrency1
