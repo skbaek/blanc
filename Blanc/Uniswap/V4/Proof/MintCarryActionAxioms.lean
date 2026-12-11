@@ -13,3 +13,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.ActFrame.step_words [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.ActFrame.stretch [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.ActHyps.next [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.actDone [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.actHalt [propext, Classical.choice, Quot.sound]

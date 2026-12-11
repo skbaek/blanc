@@ -737,4 +737,47 @@ theorem next (h : ActHyps hist read t p A) {i : Nat} (c : NextAt A i) (upTo : Ac
 
 end ActHyps
 
+/-! ## The other steps of route Y -/
+
+/-- **A call that finished at entry carries `J`**: it is not the window's call, and it keeps the
+two contracts' storage. -/
+theorem actDone {hist : History} {t : U256} {p : Pos} {L : List Item} {A : Frame.Run.Node}
+    (scope : ScopeFrame L A) {i : Nat} (c : DoneAt A i) (upTo : ActUpTo hist t p A i) :
+    MintInv hist t p c.state.world ∨ InWindow A t p (i + 1) := by
+  let node : Frame.Run.Node := ⟨c.r, c.out, .callDone c.stepped c.entered c.returned c.rest⟩
+  have member : node ∈ Frame.Run.spine A.run := List.mem_of_getElem? c.onSpine
+  rcases upTo i (Nat.le_refl i) node c.onSpine with inv | win
+  · obtain ⟨-, kept⟩ := c.kept
+    have kp := kept Posm.addr (.inr (scope.posmCoded member))
+    have km := kept manager (.inr (scope.managerCoded member))
+    exact .inl (mintInv_respect hist t p _ _ (.of_storage kp.storage km.storage) inv)
+  · exact .inr (win.done c)
+
+/-- **The action frame's last instruction keeps the invariant** where it finishes: the window is
+closed there (`InWindow.not_halt`), and the position manager's code has no `SELFDESTRUCT`, so a
+finished exit keeps the world's state. -/
+theorem actHalt {hist : History} {t : U256} {p : Pos} {L : List Item} {A : Frame.Run.Node}
+    (scope : ScopeFrame L A) (recipient : A.start.context.recipient = Posm.addr) {i : Nat}
+    (c : HaltAt A i) (upTo : ActUpTo hist t p A i) :
+    ∀ e, c.out = .ok e → Frame.rawFinished c.out = true → MintInv hist t p e.state.world := by
+  intro e out finished
+  let node : Frame.Run.Node := ⟨c.r, c.out, .halt c.stepped⟩
+  have member : node ∈ Frame.Run.spine A.run := List.mem_of_getElem? c.onSpine
+  have inv : MintInv hist t p c.r.state.world :=
+    (upTo i (Nat.le_refl i) node c.onSpine).resolve_right fun win => win.not_halt c
+  have frame := scope.posmFrame recipient
+  rcases e with ⟨o, s⟩ | ⟨o, s⟩ | ⟨o, s⟩
+  · have stepped : step c.r = .ok (.exit (.finished o s)) := by
+      have h0 := c.stepped
+      rw [out] at h0
+      exact h0
+    have state : s.world.state = c.r.state.world.state :=
+      (finished_step_state (frame.not_selfdestruct member) stepped).1
+    refine mintInv_respect hist t p _ _ (SameBooks.of_storage ?_ ?_) inv <;>
+      exact congrArg (fun st : State => (st.get _).storage) state
+  · rw [out] at finished
+    cases finished
+  · rw [out] at finished
+    cases finished
+
 end Blanc.V4.Proof
