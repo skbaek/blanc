@@ -184,10 +184,15 @@ structure MintCarryWalks : Prop where
     (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
     PosmFrame F → AllStaticProtectedKept F → FrameSized F → ∀ t : U256, FilingOrder F t
   /-- Every action frame, for any action list, gives the record at its manager liquidity calls as
-  `CallRecordAt` says (named 2026-12-12, part 12). -/
+  `CallRecordAt` says (named 2026-12-12, part 12; WSL proves it, `Proof/MintCarryCallRecord.lean`,
+  from the frame's own hashes kept apart, the manager's code on its spine, and the manager no
+  precompile; restated in that form 2026-12-12, part 13). -/
   callRecord : ∀ {F : Frame.Run.Node},
     (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
-    PosmFrame F → AllStaticProtectedKept F → FrameSized F → ∀ t : U256, CallRecordAt F t
+    PosmFrame F → FrameSized F → (F.start.state.world.state.get Posm.addr).code.size ≠ 0 →
+    PosmPreApart (ownHashes F) →
+    (∀ g ∈ Frame.Run.spine F.run, g.start.state.world.state.getCode manager = managerCode) →
+    ¬ F.start.context.block.rules.isPrecompile manager → ∀ t : U256, CallRecordAt F t
 
 /-- **Off the request rows, every store to a token's owner word stores a nonzero address**: rows
 B2a, B2b, B2d, B2h and B2g store nothing there, and the transfers store a nonzero owner (W-T,

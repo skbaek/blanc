@@ -116,6 +116,69 @@ private theorem tick_of_call {W : Nat} {I : U256} {shift : Nat} {tick : TickInde
       Nat.shiftRight_eq_div_pow]
   rwa [e] at read
 
+/-- The mint wrote a nonzero owner and hashed the filed slot. Its position is the one
+in the call if the key test holds at the original check or in the call's own world. -/
+structure MintCallFacts (F x : Frame.Run.Node) (P : Pos) : Prop where
+  owner : Lp.owner (nodeWorldN x) P.salt ≠ 0
+  seen : Posm.poolKeyPre (nodeWorldN x) P.salt ∈ ownHashes F
+  exactAt : FiledKeyAtMint F P ∨
+    (Addition.mint P.key P.lo P.hi 0).KeyFiledAsNamed (nodeWorldN x) → AtCall F x P
+
+theorem mintCallFacts {F x g y y' : Frame.Run.Node} {s : Spawn} {P : Pos}
+    {p a6 I L a7 a8 : U256} (frame : PosmFrame F) (posm : P.owner = Posm.addr)
+    (names : NamesPosition s P)
+    (mint : MintAt F g P.salt) (slot : MintSlotOf F g P.salt y y')
+    (loc : Frame.Run.spine g.run <:+ Frame.Run.spine F.run) (pre : StaticPrefix g x)
+    (stores : MintStoreNodes g x P.salt a6 I) (nonzero : a6.toNat % 2 ^ 160 ≠ 0)
+    (reads : ReadMintWrites F p a6 P.salt I (nodeWorldN y) (nodeWorldN x))
+    (hash : I.toNat / 2 ^ 56 = (keccakBytes (keyCdBytes F.start.context.calldata p)).toNat / 2 ^ 56)
+    (clean : CanonicalKeyCd F.start.context.calldata p)
+    (lo : calldataWord s.child.message.context.calldata 5 =
+      ((Bytes.toU256 [2]).signextend ((Bytes.toU256 [2]).signextend
+        (I >>> (Bytes.toU256 [8]).toNat))).toNat)
+    (hi : calldataWord s.child.message.context.calldata 6 =
+      ((Bytes.toU256 [2]).signextend ((Bytes.toU256 [2]).signextend
+        (I >>> (Bytes.toU256 [32]).toNat))).toNat)
+    (data : s.child.message.context.calldata = callBytes (cdKey F.start.context.calldata p)
+      (Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.tickWord I (Bytes.toU256 [8]).toNat)
+      (Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.tickWord I (Bytes.toU256 [32]).toNat)
+      L P.salt (F.start.context.calldata.sliceD a7.toNat a8.toNat 0)) : MintCallFacts F x P := by
+  obtain ⟨key, _, low, high, _⟩ := names
+  obtain ⟨c0, c1, fee, spacing, hooks⟩ := key_fields clean data key
+  have idPrefix := key_prefix c0 c1 fee spacing hooks hash
+  have owned : Lp.owner (nodeWorldN x) P.salt ≠ 0 := by
+    rw [reads.owner]
+    intro zero
+    rw [Blanc.Lift.UniswapV4.PoolManager.wordAddr_eq_toAddress] at zero
+    have masked := congrArg (fun a : Address => a.toU256.toNat) zero
+    rw [← and_mask160, U256.toNat_and, show addrMask.toNat = 2 ^ 160 - 1 by decide,
+      Nat.and_two_pow_sub_one_eq_mod] at masked
+    exact nonzero (masked.trans (by decide))
+  refine ⟨owned, ?_, ?_⟩
+  · obtain ⟨pid, wordEq, seen, _⟩ := reads.filed
+    unfold Posm.poolKeyPre
+    rw [reads.info, wordEq]
+    exact seen
+  intro filed
+  have pool := read_filed_key_either reads idPrefix c0 c1 fee spacing hooks (owner := 0)
+    (lo := P.lo) (hi := P.hi) (filed.imp_left (fun h => h g y y' mint slot))
+  have readLo : TickIndex.ofInt (Blanc.CL.wrapI 24 (bits I.toNat 8 24)) = P.lo :=
+    tick_of_call lo low
+  have readHi : TickIndex.ofInt (Blanc.CL.wrapI 24 (bits I.toNat 32 24)) = P.hi :=
+    tick_of_call hi high
+  have freeAt : Unminted P.salt (nodeWorldN g) := by
+    unfold Unminted
+    rw [Lp.owner_eq]
+    unfold Posm.word nodeWorldN
+    rw [← beq_iff_eq.mp frame.runsAs]
+    exact mint.2
+  refine ⟨⟨g, a6, I, ⟨loc.subset (spine_self_mem g), pre.mem⟩, quietUpto_of_staticPrefix pre,
+    freeAt, nonzero, stores, reads.owner, reads.info⟩, owned, ?_⟩
+  cases P
+  simp only [Lp.position, Lp.poolKey, reads.info, idPrefix, pool, readLo, readHi, Pos.mk.injEq,
+      true_and, and_true]
+  exact posm.symm
+
 /-- Read the mint's owner and position from the actual call's world, under the watched key's
 filing condition. -/
 theorem atCall_of_writes {F x g y y' : Frame.Run.Node} {s : Spawn} {P : Pos}
@@ -136,34 +199,8 @@ theorem atCall_of_writes {F x g y y' : Frame.Run.Node} {s : Spawn} {P : Pos}
     (data : s.child.message.context.calldata = callBytes (cdKey F.start.context.calldata p)
       (Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.tickWord I (Bytes.toU256 [8]).toNat)
       (Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.tickWord I (Bytes.toU256 [32]).toNat)
-      L P.salt (F.start.context.calldata.sliceD a7.toNat a8.toNat 0)) : AtCall F x P := by
-  obtain ⟨key, _, low, high, _⟩ := names
-  obtain ⟨c0, c1, fee, spacing, hooks⟩ := key_fields clean data key
-  have idPrefix := key_prefix c0 c1 fee spacing hooks hash
-  have pool := read_filed_key reads idPrefix c0 c1 fee spacing hooks (owner := 0) (lo := P.lo)
-    (hi := P.hi) (filed g y y' mint slot)
-  have readLo : TickIndex.ofInt (Blanc.CL.wrapI 24 (bits I.toNat 8 24)) = P.lo :=
-    tick_of_call lo low
-  have readHi : TickIndex.ofInt (Blanc.CL.wrapI 24 (bits I.toNat 32 24)) = P.hi :=
-    tick_of_call hi high
-  have freeAt : Unminted P.salt (nodeWorldN g) := by
-    unfold Unminted
-    rw [Lp.owner_eq]
-    unfold Posm.word nodeWorldN
-    rw [← beq_iff_eq.mp frame.runsAs]
-    exact mint.2
-  refine ⟨⟨g, a6, I, ⟨loc.subset (spine_self_mem g), pre.mem⟩, quietUpto_of_staticPrefix pre,
-    freeAt, nonzero, stores, reads.owner, reads.info⟩, ?_, ?_⟩
-  · rw [reads.owner]
-    intro zero
-    rw [Blanc.Lift.UniswapV4.PoolManager.wordAddr_eq_toAddress] at zero
-    have masked := congrArg (fun a : Address => a.toU256.toNat) zero
-    rw [← and_mask160, U256.toNat_and, show addrMask.toNat = 2 ^ 160 - 1 by decide,
-      Nat.and_two_pow_sub_one_eq_mod] at masked
-    exact nonzero (masked.trans (by decide))
-  · cases P
-    simp only [Lp.position, Lp.poolKey, reads.info, idPrefix, pool, readLo, readHi, Pos.mk.injEq,
-      true_and, and_true]
-    exact posm.symm
+      L P.salt (F.start.context.calldata.sliceD a7.toNat a8.toNat 0)) : AtCall F x P :=
+  (mintCallFacts frame posm names mint slot loc pre stores nonzero reads hash clean lo hi data).exactAt
+    (.inl filed)
 
 end Blanc.V4.Proof.HistoricalMint

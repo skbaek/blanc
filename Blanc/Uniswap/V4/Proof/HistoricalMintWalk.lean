@@ -36,12 +36,14 @@ private theorem mintC_of_head {F x : Frame.Run.Node} {P : Pos} {s : Spawn}
 private theorem mintC_safe {F : Frame.Run.Node} {P : Pos} : SendsSafe (MintC F P) :=
   fun _ _ _ h _ _ => mintC_of_head h
 
-private theorem mint_body {F : Frame.Run.Node} {P : Pos}
-    (frame : PosmFrame F) (posm : P.owner = Posm.addr)
+/-- Interpret the mint call for any obligation that follows from its written record. -/
+theorem mintRecordSpec {F : Frame.Run.Node} {C : Frame.Run.Node → Spawn → Prop}
+    (frame : PosmFrame F)
     (coded : (F.start.state.world.state.get Posm.addr).code.size ≠ 0)
     (apart : PosmPreApart (ownHashes F)) (finished : Frame.rawFinished F.exit = true)
-    (filed : FiledKeyAtMint F P) :
-    HandlerSpec F (fun _ => True) (MintC F P) t_478a_c268 9 := by
+    (onCall : ∀ x s, x ∈ Frame.Run.spine F.run → nodeSpawn x = some s →
+      (∀ P : Pos, P.owner = Posm.addr → NamesPosition s P → MintCallFacts F x P) → C x s) :
+    HandlerSpec F (fun _ => True) C t_478a_c268 9 := by
   intro nd ek M args ret rest len bound fmp hs hc hst hm k
   match args, len, bound, hst with
   | [a0, a1, a2, a3, a4, a5, a6, a7, a8], _, bound, hst =>
@@ -57,7 +59,9 @@ private theorem mint_body {F : Frame.Run.Node} {P : Pos}
       intro mid _ same _ _ _ _ _ w mem
       exact ⟨fun _ => ⟨mid, same, mem⟩, fun _ _ => trivial⟩
     refine mintCallP frame.noStateGas ?_ bound low fmp hs hc hst hm hw k
-    intro x s locZ preZX spawn sel lo hi _ salt _ _ data _ tail _ names
+    intro x s locZ preZX spawn sel lo hi _ salt _ _ data _ tail
+    refine onCall x s (locZ.subset preZX.mem) spawn ?_
+    intro P posm names
     have watched : T = P.salt := U256.toNat_inj _ _ (salt.symm.trans names.2.2.2.2)
     subst watched
     have later : ∀ mid, ek = some mid → x ∉ Frame.Run.spine mid.run := by
@@ -102,17 +106,17 @@ private theorem mint_body {F : Frame.Run.Node} {P : Pos}
       obtain ⟨o, o', r, r', preO, oStore, oKey, oVal, oNext, preR, rStore, rKey, rVal, rNext, preZ⟩ :=
         stores
       exact ⟨o, o', r, r', preO, oStore, oKey, oVal, oNext, preR, rStore, rKey, rVal, rNext, preZ.trans preZX⟩
-    exact Or.inr (atCall_of_writes frame posm names filed check slot locG (preGZ.trans preZX)
-      ordered nonzero reads key clean lo hi data)
+    exact mintCallFacts frame posm names check slot locG (preGZ.trans preZX)
+      ordered nonzero reads key clean lo hi data
 
-private theorem mint_deltas_body {F : Frame.Run.Node} {P : Pos}
+theorem mintDeltasRecordSpec {F : Frame.Run.Node} {C : Frame.Run.Node → Spawn → Prop}
     (rules : F.start.context.block.rules.stateGas = none)
-    (body : HandlerSpec F (fun _ => True) (MintC F P) t_478a_c268 9) :
-    HandlerSpec F (fun _ => True) (MintC F P) t_4543_c270 8 := by
+    (safe : SendsSafe C) (body : HandlerSpec F (fun _ => True) C t_478a_c268 9) :
+    HandlerSpec F (fun _ => True) C t_4543_c270 8 := by
   intro nd ek M args ret rest len bound fmp hs hc hst hm k
   match args, len, bound, hst with
   | [x0, x1, x2, x3, x4, x5, x6, x7], _, bound, hst =>
-    exact mintDeltasWalkWithMint rules mintC_safe body fmp bound hs hc hst hm rfl k
+    exact mintDeltasWalkWithMint rules safe body fmp bound hs hc hst hm rfl k
 
 private theorem specs {F : Frame.Run.Node} {P : Pos} (frame : PosmFrame F)
     (posm : P.owner = Posm.addr)
@@ -134,12 +138,13 @@ private theorem specs {F : Frame.Run.Node} {P : Pos} (frame : PosmFrame F)
       MintC F P x s := fun _ _ _ head => mintC_of_head (by rw [head]; decide)
   have b1 : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xb1 →
       MintC F P x s := fun _ _ _ head => mintC_of_head (by rw [head]; decide)
-  have mint := mint_body frame posm coded apart finished filed
+  have mint := mintRecordSpec (C := MintC F P) frame coded apart finished
+    (fun _ _ _ _ facts _ names => Or.inr ((facts P posm names).exactAt (.inl filed)))
   exact allSpecs
     (increaseSpec rules guarded d8)
     (decreaseSpec rules guarded d8) mint
     (burnSpec rules (fun _ _ => trivial) (fun _ _ => trivial) mintC_safe guarded b1)
-    (deltasSpec rules mintC_safe guarded d8) (mint_deltas_body rules mint)
+    (deltasSpec rules mintC_safe guarded d8) (mintDeltasRecordSpec rules mintC_safe mint)
     ⟨body0b rules mintC_safe, body0d rules mintC_safe,
       body0e rules mintC_safe, body11 rules mintC_safe,
       body12 rules mintC_safe, body13 rules mintC_safe,
