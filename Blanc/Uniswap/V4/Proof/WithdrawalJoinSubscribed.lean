@@ -169,42 +169,15 @@ theorem removalCallWith_eq_withdrawalWith (w : World) (held : Holding) (ask : As
   simp only [removalCallWith, Lp.withdrawalWith, ← pool]
   rfl
 
-/-- **T3 with the payouts' part as `SamePosition`**: from the exact removal, no subscriber where
-it starts, the position manager's words of the position kept by the removal, the ticks live if
-liquidity remains, and the position the same from where the removal returns to `w'`
-(`SamePosition`, whose liquidity and subscriber fields are read), the three endpoint facts. A local
-sibling of `withdrawalEndpoints_of_kept`. -/
-theorem Lp.legEndpoints_of_samePosition {held : Holding} {ask : Ask} {removal : CallMade} {w' : World}
-    (removed : Lp.RemovedExactly removal.call.start held.t ask.amount removal.after)
-    (unsubscribed : Lp.hasSubscriber removal.call.start held.t = false)
-    (removalKeeps : Lp.RecordFlagKept removal.call.start held.t removal.after)
-    (same : SamePosition held.t removal.after w')
-    (ticksLive : ask.amount < Lp.liquidity removal.call.start held.t →
-      Lp.TicksLive removal.call.start held.t removal.after) :
-    Lp.WithdrawalEndpoints held ask removal w' := by
-  refine ⟨fun remains => feesCountAfresh_of_removedExactly removed (ticksLive remains), ?_, ?_⟩
-  · have atAfter : Lp.liquidity removal.after held.t =
-        positionLiquidity removal.after (Lp.position removal.call.start held.t) := by
-      unfold Lp.liquidity
-      rw [Lp.position_eq_of_recordKept removalKeeps.1]
-    rw [same.2.2.1, atAfter]
-    exact removed.liquidity
-  · rw [same.2.2.2.2.1, Lp.hasSubscriber_of_recordFlagKept removalKeeps]
-    exact unsubscribed
-
 /-- **The leg is withdrawn**, read off a call item of the leg: for every call `removal` listed at
 the top level of what the transaction's call tried, in the leg's context `c2`, whose body is
-`inside`, which succeeded in `w`, and from whose removal's return to where it returns the position is
-the same (`payoutKept`, at the leg, as `SamePosition`), the withdrawal is made in it. The `Then`
+`inside`, and which succeeded in `w`, the withdrawal is made in it. The `Then`
 the bundle's walk (`Lp.subscribed_run`) is handed. -/
 def Lp.LegWithdrawn (books : RuleBooks) (held : Holding) (ask : Ask) (execution : TopLevel.Execution)
     (c2 : CallContext) (w : World) (inside : List Item) : Prop :=
   ∀ (removal : Call) (after2 : World), Item.call removal inside after2 ∈ tried execution.run →
     removal.message.context = c2 →
     (∃ gas meter sub trail, removal.result = .ok (.success [] gas meter w sub trail)) →
-    (∀ (r : CallMade) (w' : World), liquidityCallsIn (⟨removal, inside, after2⟩ : CallMade).kept = [r] →
-      Lp.RemovedExactly r.call.start held.t ask.amount r.after → ReturnsTo removal.result w' →
-      SamePosition held.t r.after w') →
     WithdrawnIn books held ask removal.result (⟨removal, inside, after2⟩ : CallMade).kept
 
 /-- **The removal leg runs and is withdrawn** (split steps 2 and 4), at the bundle's second
@@ -221,7 +194,8 @@ in what it tried (`Lp.LegWithdrawn`).
 * For a call item of the leg: it returns where that run does (runs being unique), and the join
   `withdrawal_join_of_frame_books_any` applies, its payments by `Lp.removalPaymentSite_of_books`
   (entry facts by `Lp.spawn_facts`, seeds by `Lp.leg_everywhere_sub`), the conduct premises along
-  `Lp.leg_ownCalls_sub`, and its endpoints by `withdrawalEndpoints_of_kept`. -/
+  `Lp.leg_ownCalls_sub`, and its endpoints by `withdrawalEndpoints_of_samePosition`, the payout's
+  part by `withdrawal_payout_samePosition_any` from `subscriberKept` along `Lp.leg_ownCalls_sub`. -/
 theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
@@ -425,7 +399,7 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     (paymentsFor ⟨made, tried c, after⟩ c rfl mem madeOurs)
   refine ⟨out2, run2, ?_⟩
   -- A call item of the leg is withdrawn.
-  intro removal after2 rmem hctx result payoutLeg
+  intro removal after2 rmem hctx result
   subst hctx
   have rOurs : Lp.Ours removal.message.context := .inr ⟨rec2, code2⟩
   have rsub := Lp.leg_ownCalls_sub rmem rOurs outerOurs
@@ -435,6 +409,13 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     cases Subsingleton.elim r' run2
     obtain ⟨gas, meter, sub', trail, res⟩ := result
     exact ⟨⟨⟨[], gas, meter, sub', trail, res⟩, locked', Lp.noRequest_of_lockWord rec2 cleared⟩, rfl⟩
+  have payoutLeg := withdrawal_payout_samePosition_any (f := { f2 with message := removal.message })
+    (root := ⟨removal, tried run2, after2⟩) ask.deadline rfl back code2 hfork2 hcd2 hlive2 hdl static2
+    hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG hgas
+    related listed owedFits lockFacts preApart tracked0 tracked1 lower upper seedsApart layout covered
+    zero code firstAt token pool1 paid apart (Lp.FirstPaysOut.of_sub rsub firstPays) (pays.of_sub rsub)
+    (rules.of_sub rsub) (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs)
+    fun c mem => subscriberKept c (rsub c mem)
   exact withdrawal_join_of_frame_books_any (f := { f2 with message := removal.message })
     (root := ⟨removal, tried run2, after2⟩) ask.deadline rfl back code2 hfork2 hcd2 hlive2 hdl static2
     hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG hgas
@@ -443,9 +424,9 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     (rules.of_sub rsub) (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs)
     fun removal' w' only start removed kept related' returns => by
       obtain ⟨_, related'⟩ := related'
-      refine Lp.legEndpoints_of_samePosition removed
+      refine withdrawalEndpoints_of_samePosition removed
         (by rw [start, Lp.hasSubscriber_callbackWorld]; exact unsub1) kept
-          (payoutLeg removal' w' only removed returns) (Lp.ticksLive_of_relOn removed related' ?_)
+          (payoutLeg removal' w' only returns) (Lp.ticksLive_of_relOn removed related' ?_)
       rw [start]
       exact fun pre member => List.mem_append_left _ (listed pre member)
 
@@ -532,9 +513,10 @@ leg is withdrawn (`Lp.leg_withdrawn`); what the transaction's call kept selects 
 (`Lp.selectedIn_subscribed`), and the call returns where the leg does.
 
 Isolated: `subscriberSet` (the subscriber read is set), `subscriberReturns` (a subscriber's frame
-does not fault), `subscriberKept` and `subscriberLock` (outside the two contracts the position and
-the position manager's lock are kept) and `payoutKept` (the position is the same from the removal
-to where the call returns). -/
+does not fault), and `outsideKept` and `subscriberLock` (across the two contracts' calls to outside
+code the position and the position manager's lock are kept). That the position is the same from
+the removal to where the call returns follows from `outsideKept`
+(`withdrawal_payout_samePosition_any`, inside `Lp.leg_withdrawn`). -/
 theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
@@ -552,14 +534,10 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
     (subscriberSet : held.subscribed = true → ∀ inHist : readAt < hist.runs.length,
       Lp.subscriber (stateWorld hist.runs[readAt].post.state) held.t ≠ 0)
     (subscriberReturns : ∀ a, PositionManager.GasUnsubscribe.SubscriberReturns a)
-    (subscriberKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
+    (outsideKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
       ¬ Lp.Ours c.call.message.context → SamePosition held.t c.call.start c.after)
     (subscriberLock : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
-      ¬ Lp.Ours c.call.message.context → Lp.NoRequest c.call.start → Lp.NoRequest c.after)
-    (payoutKept : ∀ (removal : CallMade) (w' : World),
-      liquidityCallsIn (executionDid execution) = [removal] →
-      Lp.RemovedExactly removal.call.start held.t ask.amount removal.after →
-      ReturnsTo execution.settled w' → SamePosition held.t removal.after w') :
+      ¬ Lp.Ours c.call.message.context → Lp.NoRequest c.call.start → Lp.NoRequest c.after) :
     Withdrawn books held ask landing tx execution := by
   have managerInPlace := (Lp.joinPremises_of_headline' forks read sends run behave certain same).1.1
   have posmInPlace := (Lp.joinPremises_of_headline' forks read sends run behave certain same).1.2
@@ -631,7 +609,7 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
     (fun W1 _ st2 P leg hW1 f2 pend2 pc2 spawn2 c2 s2 G2 ent2 caller2 rec2 code2 cd2 static2 depth2
         block2 g64 gle sh => by
       subst hW1
-      exact Lp.leg_withdrawn forks sends ran behave minimaMet certain read same subscriberKept
+      exact Lp.leg_withdrawn forks sends ran behave minimaMet certain read same outsideKept
         subscriberLock managerInPlace hrun posm hfork hmgr hposm hlock callerOwner depth hlive hdl rfl
         leg spawn2 ent2 caller2 rec2 code2 cd2 static2 depth2 block2 (floor.trans g64) (by omega) sh)
     hfresh big (by omega)
@@ -691,8 +669,7 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
     cases res
     exact ⟨⟨_, _, _, _, _, settled⟩, locked', noReq'⟩
   obtain ⟨w', r, returns, only, paid, fees, lower, unsubscribed⟩ :=
-    legDone removal after2 mem rfl result fun r w' only removed returns =>
-      payoutKept r w' (liquidity.trans only) removed (returnsTop w' returns)
+    legDone removal after2 mem rfl result
   refine ⟨?_, w', r, returnsTop w' returns, liquidity.trans only, ?_, fees, lower, unsubscribed⟩
   · exact Lp.ran_of_isRun admits ran settled (Lp.refund_of_isRun fee ran _ _ _ _ _ _ settled)
   · unfold PaidAsOwedAt
@@ -701,7 +678,7 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
 
 /-- **Uniswap v4: a liquidity provider can withdraw**, from the headline's pieces, for a position
 with or without a subscriber: `v4_withdrawn_of_headline_parts` without, `v4_withdrawn_subscribed`
-with. Each case's isolated premises are guarded by it. -/
+with. The subscriber's premises are guarded by the case; `outsideKept` serves both. -/
 theorem v4_withdrawn_of_headline_parts' {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
@@ -719,25 +696,15 @@ theorem v4_withdrawn_of_headline_parts' {hist : History} {freshAt posmFreshAt re
       Lp.subscriber (stateWorld hist.runs[readAt].post.state) held.t ≠ 0)
     (subscriberReturns : held.subscribed = true →
       ∀ a, PositionManager.GasUnsubscribe.SubscriberReturns a)
-    (subscriberKept : held.subscribed = true → ∀ c ∈ callsAmong (ownCalls [attempt execution]),
+    (outsideKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
       ¬ Lp.Ours c.call.message.context → SamePosition held.t c.call.start c.after)
     (subscriberLock : held.subscribed = true → ∀ c ∈ callsAmong (ownCalls [attempt execution]),
-      ¬ Lp.Ours c.call.message.context → Lp.NoRequest c.call.start → Lp.NoRequest c.after)
-    (payoutKept : held.subscribed = false → ∀ (removal : CallMade) (w' : World),
-      liquidityCallsIn (executionDid execution) = [removal] →
-      removal.call.start = Lp.callbackWorld execution.running.state.world held.owner →
-      Lp.RemovedExactly removal.call.start held.t ask.amount removal.after →
-      ReturnsTo execution.settled w' → Lp.PositionKept removal.after held.t w')
-    (payoutSame : held.subscribed = true → ∀ (removal : CallMade) (w' : World),
-      liquidityCallsIn (executionDid execution) = [removal] →
-      Lp.RemovedExactly removal.call.start held.t ask.amount removal.after →
-      ReturnsTo execution.settled w' → SamePosition held.t removal.after w') :
+      ¬ Lp.Ours c.call.message.context → Lp.NoRequest c.call.start → Lp.NoRequest c.after) :
     Withdrawn books held ask landing tx execution := by
   cases subscribed : held.subscribed
   · exact v4_withdrawn_of_headline_parts forks sends run behave minimaMet certain read same subscribed
-      (payoutKept subscribed)
+      outsideKept
   · exact v4_withdrawn_subscribed forks sends run behave minimaMet certain read same subscribed
-      subscriberSet (subscriberReturns subscribed) (subscriberKept subscribed)
-      (subscriberLock subscribed) (payoutSame subscribed)
+      subscriberSet (subscriberReturns subscribed) outsideKept (subscriberLock subscribed)
 
 end Blanc.V4.Headline
