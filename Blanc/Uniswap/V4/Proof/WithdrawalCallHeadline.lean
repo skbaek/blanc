@@ -136,7 +136,7 @@ theorem withdrawnIn_call_unsubscribed {hist : History} {freshAt posmFreshAt : Na
     (unsubscribed : held.subscribed = false) :
     WithdrawnIn books held ask c.made.call.result c.made.kept := by
   have outsideKept := outsideCall_samePosition_inCall readFor triedIn asks ready kept certain
-  obtain ⟨f, s, G, startG, message, startW, back, insideG, gasG,
+  obtain ⟨f, s, G, startG, message, startW, back, -, insideG, gasG,
     ⟨triedG, warm, heldG, blockG, codesG⟩, reached⟩ := withdrawalCall_frame readFor triedIn asks ready
   obtain ⟨forks, placed⟩ := readFor
   obtain ⟨admits, isRun, -⟩ := triedIn

@@ -42,18 +42,22 @@ call (`CurrenciesBehave` at `c`) and the call's hash premise for the position at
 * at the callback's world, for any sender: the token's invariant with nothing unposted and no
   allowance from the manager standing; and for currency 0, the ether in existence below `2^127`,
   or the first token's invariant and no allowance from the manager. -/
-theorem Lp.joinBooks_of_call {hist : History} {freshAt : Nat}
+theorem Lp.joinBooks_of_reached {hist : History} {freshAt : Nat}
     {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
     {execution : TopLevel.Execution} {books : RuleBooks} {held : Holding} {ask : Ask}
-    {depth : Nat} {plain : Prop} {c : CallTried} {G : Frame.Run.Node} {W : World} {a : Address}
+    {depth : Nat} {plain : Prop} {c : CallTried} {before : List Item} {G : Frame.Run.Node}
+    {W : World}
     (forks : UnderManagerForks hist) (fresh : FreshAtBlockEnd hist freshAt)
     (admits : AdmittedNext landing tx admitted) (ran : IsRunAs landing tx admitted execution)
     (pool : Lp.poolKey W held.t = held.pool)
     (token : held.pool.currency1 = books.forCurrency1.token.addr)
     (behave : CurrenciesBehave books hist freshAt landing c held ask depth plain)
-    (apart : WithdrawalSlotsApart hist W held.t a (callHashed landing c))
-    (reached : ReachedOutside manager (rootNode execution) c.before G)
-    (atG : G.start.state.world = W) (start : c.made.call.start = W) :
+    (apart : ManagerSlotsApart hist W held.t (callHashed landing c))
+    (reached : ReachedOutside manager (rootNode execution) before G)
+    (beforeIn : ∀ b, Item.step b ∈ everywhere before → Item.step b ∈ everywhere (callHashed landing c))
+    (atG : G.start.state.world = W)
+    (rules1 : RulesOver books.forCurrency1 landing.world before W)
+    (rules0 : held.pool.currency0 ≠ 0 → RulesOver books.forCurrency0 landing.world before W) :
     let S := Lp.callSeeds landing c W held.t
     (∃ Gh, RelOn S W Gh) ∧
       (∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S) ∧ LockFactsOn S W ∧
@@ -75,11 +79,11 @@ theorem Lp.joinBooks_of_call {hist : History} {freshAt : Nat}
   have tokenSide := behave .token1
   have tokenNonzero : held.pool.currency1 ≠ 0 := by rw [token]; exact books.forCurrency1.token.addr_ne_zero
   simp only [currencyOf, tokenNonzero, ↓reduceIte, RuleBooks.forSide] at tokenSide
-  obtain ⟨-, -, ⟨obeys, rulesSoFar, rulesToCall⟩, -⟩ := tokenSide
+  obtain ⟨-, -, ⟨obeys, rulesSoFar, -⟩, -⟩ := tokenSide
   -- The seeds and their apartness.
   have preApart : PreApart (S ++ constantPres) := by
     refine SlotsApart.preApart hist ?_ ?_
-    · unfold WithdrawalSlotsApart ManagerSlotsApart AccountSlotsApart at apart
+    · unfold ManagerSlotsApart AccountSlotsApart at apart
       have list : S ++ constantPres =
           (hist.runs.flatMap fun r => hashedBy manager (blockDid r)) ++
             hashedBy manager (callHashed landing c) ++
@@ -88,7 +92,7 @@ theorem Lp.joinBooks_of_call {hist : History} {freshAt : Nat}
         unfold Lp.callSeeds
         rw [managerHashed_eq, List.append_assoc]
       rw [list]
-      exact apart.1
+      exact apart
     · exact fun x member => List.mem_append_right _ member
   have apartSeeds : PreApart (managerHashed hist ++ hashedBy manager (callHashed landing c) ++
       Lp.positionWords G.start.state.world held.t ++ constantPres) := preApart
@@ -105,18 +109,20 @@ theorem Lp.joinBooks_of_call {hist : History} {freshAt : Nat}
       unfold callHashed
       exact mem_everywhere_append.mpr (.inl (mem_everywhere_append.mpr (.inl seen)))
   have hashedBefore : HashedAmong (managerHashed hist ++ hashedBy manager (callHashed landing c))
-      c.before := hashedAmong_of_hashedIn (inHashed c.before fun item seen => by
-        unfold callHashed
-        exact mem_everywhere_append.mpr (.inl (mem_everywhere_append.mpr (.inr seen))))
+      before := by
+    intro item seen pre hashed
+    cases item with
+    | call made inside after => cases hashed
+    | step b =>
+      exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨Item.step b, beforeIn b seen, hashed⟩)
   -- The block in progress and the transaction's call.
   have noGas : landing.block.rules.stateGas = none := (managerForks_rules landing.fork_mem).1
   have rootOK := Proof.execution_rootEntry admits ran
   obtain ⟨prepared, f, ⟨prepares, refund, framed⟩, entered⟩ := ran
   have joined := runRecorded_joined landing.preRan landing.txsRan
   have calls := executions_joined landing.pre landing.txs
-  have rulesToPlace : RulesOver books.forCurrency1 landing.world c.before (G.start.state.world) := by
-    rw [← start]
-    exact rulesToCall
+  have rulesToPlace : RulesOver books.forCurrency1 landing.world before (G.start.state.world) :=
+    rules1
   obtain ⟨tokenState, locked, zero⟩ := v4_token_at_reached_by_rules forks fresh obeys seeds
     apartSeeds noGas (start := .init hist.now.state) rfl joined (by rw [calls]; exact Lp.landing_rootsOK landing)
     (by rw [calls]; exact hashedAmong_of_hashedIn soFar) (by rw [calls]; exact rulesSoFar)
@@ -158,10 +164,9 @@ theorem Lp.joinBooks_of_call {hist : History} {freshAt : Nat}
     · rw [ite_eq_right ether]
       have side := behave .token0
       simp only [currencyOf, ether, ↓reduceIte, RuleBooks.forSide] at side
-      obtain ⟨-, -, ⟨obeys0, rulesSoFar0, rulesToCall0⟩, -⟩ := side
-      have rulesToPlace0 : RulesOver books.forCurrency0 landing.world c.before (G.start.state.world) := by
-        rw [← start]
-        exact rulesToCall0
+      obtain ⟨-, -, ⟨obeys0, rulesSoFar0, -⟩, -⟩ := side
+      have rulesToPlace0 : RulesOver books.forCurrency0 landing.world before (G.start.state.world) :=
+        rules0 ether
       obtain ⟨state0, -, zero0⟩ := v4_token_at_reached_by_rules forks fresh obeys0 seeds
         apartSeeds noGas (start := .init hist.now.state) rfl joined
         (by rw [calls]; exact Lp.landing_rootsOK landing)
@@ -254,5 +259,62 @@ theorem Lp.joinBooks_of_call {hist : History} {freshAt : Nat}
       exact ⟨TokenState.callbackWorld a side0.1 locked preApart, fun s => by
         rw [localAllowance]
         exact side0.2 s⟩
+
+/-- **The books where a withdrawal call starts**: `Lp.joinBooks_of_reached` at the call's frame
+`G`, with what the transaction did before the call (`c.before`, in the call's hash list), the
+token's rules up to the call from `KeepsRulesToCall`, and the manager's half of the call's hash
+premise. -/
+theorem Lp.joinBooks_of_call {hist : History} {freshAt : Nat}
+    {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
+    {execution : TopLevel.Execution} {books : RuleBooks} {held : Holding} {ask : Ask}
+    {depth : Nat} {plain : Prop} {c : CallTried} {G : Frame.Run.Node} {W : World} {a : Address}
+    (forks : UnderManagerForks hist) (fresh : FreshAtBlockEnd hist freshAt)
+    (admits : AdmittedNext landing tx admitted) (ran : IsRunAs landing tx admitted execution)
+    (pool : Lp.poolKey W held.t = held.pool)
+    (token : held.pool.currency1 = books.forCurrency1.token.addr)
+    (behave : CurrenciesBehave books hist freshAt landing c held ask depth plain)
+    (apart : WithdrawalSlotsApart hist W held.t a (callHashed landing c))
+    (reached : ReachedOutside manager (rootNode execution) c.before G)
+    (atG : G.start.state.world = W) (start : c.made.call.start = W) :
+    let S := Lp.callSeeds landing c W held.t
+    (∃ Gh, RelOn S W Gh) ∧
+      (∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S) ∧ LockFactsOn S W ∧
+      PreApart (S ++ constantPres) ∧ Locked W ∧
+      (held.pool.currency0 = 0 → EtherState S 0 W 0) ∧
+      (0 < Lp.liquidity W held.t → held.pool.currency0.toU256.toNat < held.pool.currency1.toU256.toNat) ∧
+      (books.forCurrency1.token.balance W manager < 2 ^ 127 →
+        (held.pool.currency0 ≠ 0 → books.forCurrency0.token.balance W manager < 2 ^ 127) →
+        0 < Lp.liquidity W held.t →
+        ∀ x ≤ Lp.liquidity W held.t, ∀ i : Fin 2, Lp.owed W held.t x i < 2 ^ 127) ∧
+      ∀ a, TokenState S books.forCurrency1.token 0 (Lp.callbackWorld W a) 0 ∧
+        (∀ s, books.forCurrency1.allowance (Lp.callbackWorld W a) manager s = 0) ∧
+        if held.pool.currency0 = 0 then totalEther (Lp.callbackWorld W a).state < 2 ^ 127
+        else TokenState S books.forCurrency0.token 0 (Lp.callbackWorld W a) 0 ∧
+          ∀ s, books.forCurrency0.allowance (Lp.callbackWorld W a) manager s = 0 := by
+  have toCall (B : RuleBook) (side : RulesOver B landing.world c.before c.made.call.start) :
+      RulesOver B landing.world c.before W := by
+    rw [← start]
+    exact side
+  have tokenSide := behave .token1
+  have tokenNonzero : held.pool.currency1 ≠ 0 := by rw [token]; exact books.forCurrency1.token.addr_ne_zero
+  simp only [currencyOf, tokenNonzero, ↓reduceIte, RuleBooks.forSide] at tokenSide
+  refine Lp.joinBooks_of_reached forks fresh admits ran pool token behave apart.1 reached
+    (fun b seen => by
+      unfold callHashed
+      exact mem_everywhere_append.mpr (.inl (mem_everywhere_append.mpr (.inr seen))))
+    atG (toCall _ tokenSide.2.2.1.2.2) fun ether => ?_
+  have side := behave .token0
+  simp only [currencyOf, ether, ↓reduceIte, RuleBooks.forSide] at side
+  exact toCall _ side.2.2.1.2.2
+
+/-- The manager's hash premise for a position reads only the position, so it carries to a world
+with the same position. -/
+theorem ManagerSlotsApart.of_position {hist : History} {w w' : World} {t : U256} {run : List Item}
+    (apart : ManagerSlotsApart hist w t run) (same : Lp.position w t = Lp.position w' t) :
+    ManagerSlotsApart hist w' t run := by
+  have key : Lp.poolKey w t = Lp.poolKey w' t := congrArg Pos.key same
+  unfold ManagerSlotsApart Lp.currency at apart ⊢
+  rw [← key, ← same]
+  exact apart
 
 end Blanc.V4

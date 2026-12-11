@@ -294,7 +294,7 @@ theorem Lp.enter_not_done_posm {f : Frame}
         exact Option.some.inj this
       subst same
       rw [dis] at on
-      have pre : f.message.context.block.rules.isPrecompile Posm.addr := by simpa using on
+      have pre : f.message.context.block.rules.isPrecompile Posm.addr := of_decide_eq_true on
       exact posm_not_precompile fork pre
     · cases he
   · cases he
@@ -340,7 +340,8 @@ carries a request to the position manager (`Asks`), where no frame of the manage
 (`ReadyAt`), ran a frame `G` from its first instruction, in `c`'s message context and start world,
 reached from the transaction's own frame outside the manager's code, with `CallFrameFacts` read
 from the world the transaction's own call starts in and the block in progress; the call returns
-where `G`'s run does, and lists what `G`'s run tried. -/
+where `G`'s run does, its result is what `G`'s exit settles to, and it lists what `G`'s run
+tried. -/
 theorem withdrawalCall_frame {gasFigure : Lp.GasFigure} {hist : History}
     {freshAt posmFreshAt : Nat} {held : Holding} {ask : Ask} {depth : Nat}
     {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
@@ -350,7 +351,8 @@ theorem withdrawalCall_frame {gasFigure : Lp.GasFigure} {hist : History}
     ∃ (f : Frame) (s : Frame.State) (G : Frame.Run.Node),
       G.start = ⟨0, f.message.context, s⟩ ∧ c.made.call.message = f.message ∧
       c.made.call.start = s.world ∧ Lp.ReturnsBack c.made f.message.context s ∧
-      c.made.inside = tried G.run ∧ s.machine.gasLeft = f.message.gas ∧
+      c.made.call.result = G.exit >>= settle f ∧ c.made.inside = tried G.run ∧
+      s.machine.gasLeft = f.message.gas ∧
       CallFrameFacts (execution.running.state.world, landing.block) G ∧
       ReachedOutside manager (rootNode execution) c.before G := by
   obtain ⟨forks, placed⟩ := readFor
@@ -387,7 +389,7 @@ theorem withdrawalCall_frame {gasFigure : Lp.GasFigure} {hist : History}
         exact landing.fork_mem)
       root member (.inr ⟨recip, value0⟩) ready.2.2.2.2.2 with rfl | ⟨G, rc⟩
   · -- The transaction's own call.
-    refine ⟨execution.frame, execution.running.state, rootNode execution, ?_, rfl, rfl, ?_, rfl,
+    refine ⟨execution.frame, execution.running.state, rootNode execution, ?_, rfl, rfl, ?_, rfl, rfl,
       rootGas, root, .here _⟩
     · change execution.running = _
       rw [eta execution.running, facts.entered.pc, execution_context]
@@ -403,6 +405,6 @@ theorem withdrawalCall_frame {gasFigure : Lp.GasFigure} {hist : History}
       rw [(Frame.enterWith_run he).2.2]
       rfl
     exact ⟨f, G.start.state, G, start, msg, rc.start, Lp.returnsBack_of_spawn result rc.inside start
-      hkind hrec, rc.inside, gas, rc.holds, rc.reached⟩
+      hkind hrec, result, rc.inside, gas, rc.holds, rc.reached⟩
 
 end Blanc.V4.Proof

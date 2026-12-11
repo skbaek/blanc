@@ -111,32 +111,46 @@ theorem Lp.leg_mem_attempt {execution : TopLevel.Execution} {removal : Call} {in
     (⟨removal, inside, after⟩ : CallMade).attempt ∈ keeping Lp.Ours (tried execution.run) :=
   mem_keeping_ours_of_mem ours mem
 
+/-- **The two contracts' calls in a leg are among those of the call it is listed in**, for a leg
+running one of the two contracts at the top level of what a call `root` of the two contracts did. -/
+theorem Lp.leg_ownCalls_sub_of {root : CallMade} {removal : Call} {inside : List Item}
+    {after : World} (mem : Item.call removal inside after ∈ root.inside)
+    (ours : Lp.Ours removal.message.context) (outer : Lp.Ours root.call.message.context) :
+    ∀ c ∈ callsAmong (ownCalls [(⟨removal, inside, after⟩ : CallMade).attempt]),
+      c ∈ callsAmong (ownCalls [root.attempt]) := by
+  classical
+  refine callsAmong_sub fun i hi => ?_
+  change i ∈ ownCalls [Item.call root.call (keeping Lp.Ours root.inside) root.after]
+  rw [ownCalls, ite_eq_left outer, ownCalls, List.append_nil]
+  exact List.mem_cons_of_mem _ (ownCalls_single_sub (mem_keeping_ours_of_mem ours mem) i hi)
+
 /-- **The two contracts' calls in the leg are among those in the transaction's call**, for a leg
 running one of the two contracts at the top level of a frame running one of them. -/
 theorem Lp.leg_ownCalls_sub {execution : TopLevel.Execution} {removal : Call} {inside : List Item}
     {after : World} (mem : Item.call removal inside after ∈ tried execution.run)
     (ours : Lp.Ours removal.message.context) (outer : Lp.Ours execution.frame.message.context) :
     ∀ c ∈ callsAmong (ownCalls [(⟨removal, inside, after⟩ : CallMade).attempt]),
-      c ∈ callsAmong (ownCalls [attempt execution]) := by
-  classical
-  refine callsAmong_sub fun i hi => ?_
-  change i ∈ ownCalls [Item.call (ownCall execution).made.call
-    (keeping Lp.Ours (tried execution.run)) (ownCall execution).made.after]
-  rw [ownCalls, ite_eq_left (show Lp.Ours (ownCall execution).made.call.message.context from outer),
-    ownCalls, List.append_nil]
-  exact List.mem_cons_of_mem _ (ownCalls_single_sub (Lp.leg_mem_attempt mem ours) i hi)
+      c ∈ callsAmong (ownCalls [attempt execution]) :=
+  Lp.leg_ownCalls_sub_of (root := (ownCall execution).made) mem ours outer
+
+/-- **Every instruction a leg ran is listed in what the call it is listed in tried.** -/
+theorem Lp.leg_everywhere_sub_of {root : CallMade} {removal : Call} {inside : List Item}
+    {after : World} (mem : Item.call removal inside after ∈ root.inside)
+    (ours : Lp.Ours removal.message.context) :
+    ∀ i ∈ everywhere [(⟨removal, inside, after⟩ : CallMade).attempt],
+      i ∈ everywhere [root.attempt] := by
+  refine everywhere_single_sub ?_
+  change _ ∈ everywhere [Item.call root.call (keeping Lp.Ours root.inside) root.after]
+  rw [everywhere, everywhere, List.append_nil]
+  exact List.mem_cons_of_mem _ (mem_everywhere_of_mem (mem_keeping_ours_of_mem ours mem))
 
 /-- **Every instruction the leg ran is listed in what the transaction's call tried.** -/
 theorem Lp.leg_everywhere_sub {execution : TopLevel.Execution} {removal : Call} {inside : List Item}
     {after : World} (mem : Item.call removal inside after ∈ tried execution.run)
     (ours : Lp.Ours removal.message.context) :
     ∀ i ∈ everywhere [(⟨removal, inside, after⟩ : CallMade).attempt],
-      i ∈ everywhere [attempt execution] := by
-  refine everywhere_single_sub ?_
-  change _ ∈ everywhere [Item.call (ownCall execution).made.call
-    (keeping Lp.Ours (tried execution.run)) (ownCall execution).made.after]
-  rw [everywhere, everywhere, List.append_nil]
-  exact List.mem_cons_of_mem _ (mem_everywhere_of_mem (Lp.leg_mem_attempt mem ours))
+      i ∈ everywhere [attempt execution] :=
+  Lp.leg_everywhere_sub_of (root := (ownCall execution).made) mem ours
 
 /-- What an account hashed, for a list of items each listed in everything that happened in
 another, is among what it hashed there. -/
