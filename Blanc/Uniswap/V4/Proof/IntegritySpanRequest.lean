@@ -1,6 +1,7 @@
 import Blanc.Uniswap.V4.Proof.IntegritySpanBlocks
 import Blanc.Uniswap.V4.Proof.IntegritySpanPrefix
 import Blanc.Uniswap.V4.Proof.IntegrityRequestReach
+import Blanc.Uniswap.V4.Proof.IntegrityManagerForwards
 
 /-!
 # The companion's span inside the owner's request (C2, unit U6, part 2)
@@ -543,20 +544,9 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
 
 /-! ## 6. The request's frames -/
 
-/-- **H-fwd, restated locally** (the body of `ManagerForwardsTo`, `Proof/IntegrityManagerForwards.lean`,
-which is not imported here; the master unifies the two). In `items`, a call the manager's code
-makes (i) forwards the data of the `unlock` it serves; (ii) to the position manager carries
-`unlockCallback`'s selector or one no row licenses. -/
-def ForwardsHyp (items : List Item) : Prop :=
-  ∀ made inside after, Item.call made inside after ∈ everywhere items → ∀ ctx : CallContext,
-    made.caller = some ctx → ctx.recipient = manager → ctx.code = managerCode →
-    (∀ acts, ctx.calldata = unlockRequest acts →
-        calldataSelector made.message.context.calldata = selCallbackEntry →
-        made.message.context.calldata = callbackRequest acts) ∧
-    (made.message.context.recipient = Posm.addr →
-        calldataSelector made.message.context.calldata = selCallbackEntry ∨
-        calldataSelector made.message.context.calldata ∉
-          rowB2a ++ rowB2b ++ rowB2c ++ rowB2d ++ rowB2ef ++ rowB2h)
+/-- **H-fwd** (`ManagerForwardsTo`, proved over the span by `managerForwardsInSpan`), under the name
+the request carry uses. -/
+abbrev ForwardsHyp (items : List Item) : Prop := ManagerForwardsTo items
 
 /-- **What an outside call of the request must give** (`Good`): nobody new may act where a call
 inside it starts, whoever may act there leaves the position the same, and across it the position
