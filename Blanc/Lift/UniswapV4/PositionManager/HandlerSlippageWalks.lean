@@ -1,5 +1,6 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerIncDec
 import Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage
+import Blanc.Lift.UniswapV4.PositionManager.HandlerPositionRead
 
 /-! # The liquidity handlers, their slippage checks kept
 
@@ -12,7 +13,7 @@ namespace Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks
 
 open Jaune Blanc.Lift Blanc.Chain
 open ApprovalWalk SubscribeWalk HandlerKit HandlerFmp HandlerBurn HandlerBurnCall HandlerBurnNotify
-  HandlerModifyCall HandlerSlippage HandlerIncDec TailKit
+  HandlerModifyCall HandlerSlippage HandlerIncDec HandlerPositionRead TailKit
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall (lockKey lockWord)
 open HandlerLockSites (tloadSites retAt tload_site)
 
@@ -65,11 +66,9 @@ theorem decreaseTail {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [Ta
   intro mid same hc hst hm _
   exact TailWalk.irr (k mid same hc hst hm ⟨fit0, fit1⟩ ⟨r0, m0, r1, m1⟩)
 
-/-- **The decrease handler with every byte of its call** (`decreaseWalkG`, by `modify295P`): `hLiq`
-also gets the call's data as `posmCall` of the running account's storage at the node where the
-position read at `0x2669` starts for the token (`PosmKeyAt`): the key words and ticks filed under
-the token's record there, the liquidity change, the token as salt, and the hook data. -/
-theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
+/-- The manager call uses the key and ticks read in this handler round, in the world of
+its own approval check. -/
+theorem decreaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 x5 ret : U256}
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
     (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
@@ -80,9 +79,9 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
       calldataWord s.child.message.context.calldata 10 = x5.toNat →
       (s.child.message.context.calldata.drop 0x164).take x5.toNat =
         F.start.context.calldata.sliceD x4.toNat x5.toNat 0 →
-      (∃ y, PosmKeyAt F y x0 ∧ StaticPrefix y x ∧ s.child.message.context.calldata =
-        posmCall (word F.start.context y.start.state.world) x0 (Bytes.toU256 [] - x1)
-          (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)) →
+      PosmCallAtGuard F g x x0 (Bytes.toU256 [] - x1)
+        (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)
+        s.child.message.context.calldata →
       (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 →
         PrincipalFits v1 v2 ∧ MinOut (principal v1 v2) x2 x3) →
       (∀ (G : Frame.Run.Node → Spawn → Prop) (R : Frame.Run.Node → Option Frame.Run.Node → Prop)
@@ -145,7 +144,7 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   have pass' := pass v0
   rw [key] at pass'
   have guard : GuardAt F gN x0 := ⟨pc, gc, by rw [gw]; exact pass', lockRead⟩
-  clear * - rules hLiq hNotify k hs hc hst hm hw guard f1 len
+  clear * - rules hLiq hNotify k hs hc hst hm hw guard f1 len gw
   show SAhead F gN S C nx ek
   dsimp only [t_4a48_c265] at hs
   step_spine_all
@@ -156,10 +155,11 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   have ykey : PosmKeyAt F y x0 := ⟨locG.subset preY.mem, ypc.trans (by decide +kernel), hc,
     by rw [hst]; rfl⟩
   have yw := hw
+  have gy := yw.trans gw.symm
   refine positionV f1 hs hc hst hm hw ?_
   intro mid i0 i1 M2 same hc hst hm f2 hI kb1 kb2 pkm
   have hs := cont mid same
-  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len ykey yw hI kb1 kb2 pkm locG preY
+  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len ykey yw gy hI kb1 kb2 pkm locG preY
   obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
   show SAhead F y S C mid ek
   dsimp only [t_4a65_c265] at hs
@@ -185,7 +185,7 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   refine modify295P rules
     (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG =>
       hLiq gN x s guard locG (preY.trans pre) sp sel liq word hl hd
-        ⟨y, ykey, pre, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
+        ⟨y, ykey, preY, pre, gy, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
       (fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (decreaseTail (cont mid same)
         hc hst hm rfl fun _ _ _ _ _ fits mins => Ends.of_true fun _ _ rep' => by
           obtain ⟨rfl, rfl⟩ := rep.unique rep'
@@ -203,6 +203,46 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   intro mid same hc hst hm fits mins
   exact EAhead.drop (k mid _ same hc hst hm f3
     ⟨_, guard, _, _, modReply_of_prefix preY reply, fits, mins⟩)
+
+/-- **The decrease handler with every byte of its call** (`decreaseWalkG`, by `modify295P`): `hLiq`
+also gets the call's data as `posmCall` of the running account's storage at the node where the
+position read at `0x2669` starts for the token (`PosmKeyAt`): the key words and ticks filed under
+the token's record there, the liquidity change, the token as salt, and the hook data. -/
+theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
+    {x0 x1 x2 x3 x4 x5 ret : U256}
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
+    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+      StaticPrefix g x → nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 7 = (Bytes.toU256 [] - x1).toNat →
+      calldataWord s.child.message.context.calldata 8 = x0.toNat →
+      calldataWord s.child.message.context.calldata 10 = x5.toNat →
+      (s.child.message.context.calldata.drop 0x164).take x5.toNat =
+        F.start.context.calldata.sliceD x4.toNat x5.toNat 0 →
+      (∃ y, PosmKeyAt F y x0 ∧ StaticPrefix y x ∧ s.child.message.context.calldata =
+        posmCall (word F.start.context y.start.state.world) x0 (Bytes.toU256 [] - x1)
+          (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)) →
+      (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 →
+        PrincipalFits v1 v2 ∧ MinOut (principal v1 v2) x2 x3) →
+      (∀ (G : Frame.Run.Node → Spawn → Prop) (R : Frame.Run.Node → Option Frame.Run.Node → Prop)
+        [TailWalk R] [TailCall G R],
+        (∀ y t, nodeSpawn y = some t → t.child.message.context.calldata.headD 0 = 0xd8 → G y t) →
+        (∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+          mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' → R mid none) →
+        ∀ nx, x.parentNext = some nx → R nx none) → C x s)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    (fmp : FmpOk M) (len : x5.toNat < 2 ^ 64)
+    (hs : SFunc.RunPrefix cert nd t_4a0e_c265 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: x5 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      DecreaseChecked F x0 x1 x2 x3 x4 x5 → Ahead F S C mid none) :
+    Ahead F S C nd ek :=
+  decreaseWalkAtGuard rules (fun g x s gd loc pre sp sel liq salt hl hd data fin tail =>
+    hLiq g x s gd loc pre sp sel liq salt hl hd data.read fin tail)
+    hNotify fmp len hs hc hst hm hw k
 
 /-- **The decrease handler, its slippage check kept, with the tail walk at the manager's call**: as
 `decreaseWalkE`, and `hLiq` may also walk the rest of the frame from the call's next node in any tail
@@ -332,11 +372,9 @@ theorem increaseTail {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [Ta
   intro mid same hc hst hm _
   exact TailWalk.irr (k mid same hc hst hm ⟨fit0, fit1⟩ ⟨p0, p1⟩)
 
-/-- **The increase handler with every byte of its call** (`increaseWalkG`, by `modify295P`): `hLiq`
-also gets the call's data as `posmCall` of the running account's storage at the node where the
-position read at `0x2669` starts for the token (`PosmKeyAt`): the key words and ticks filed under
-the token's record there, the liquidity change, the token as salt, and the hook data. -/
-theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
+/-- The manager call uses the key and ticks read in this handler round, in the world of
+its own approval check. -/
+theorem increaseWalkAtGuard (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 x5 ret : U256}
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
     (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
@@ -347,9 +385,9 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
       calldataWord s.child.message.context.calldata 10 = x5.toNat →
       (s.child.message.context.calldata.drop 0x164).take x5.toNat =
         F.start.context.calldata.sliceD x4.toNat x5.toNat 0 →
-      (∃ y, PosmKeyAt F y x0 ∧ StaticPrefix y x ∧ s.child.message.context.calldata =
-        posmCall (word F.start.context y.start.state.world) x0 x1
-          (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)) →
+      PosmCallAtGuard F g x x0 x1
+        (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)
+        s.child.message.context.calldata →
       (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 →
         PrincipalFits v1 v2 ∧ MaxIn (principal v1 v2) x2 x3) →
       (∀ (G : Frame.Run.Node → Spawn → Prop) (R : Frame.Run.Node → Option Frame.Run.Node → Prop)
@@ -412,7 +450,7 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   have pass' := pass v0
   rw [key] at pass'
   have guard : GuardAt F gN x0 := ⟨pc, gc, by rw [gw]; exact pass', lockRead⟩
-  clear * - rules hLiq hNotify k hs hc hst hm hw guard f1 len
+  clear * - rules hLiq hNotify k hs hc hst hm hw guard f1 len gw
   show SAhead F gN S C nx ek
   dsimp only [t_4b9d_c262] at hs
   step_spine_all
@@ -423,10 +461,11 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   have ykey : PosmKeyAt F y x0 := ⟨locG.subset preY.mem, ypc.trans (by decide +kernel), hc,
     by rw [hst]; rfl⟩
   have yw := hw
+  have gy := yw.trans gw.symm
   refine positionV f1 hs hc hst hm hw ?_
   intro mid i0 i1 M2 same hc hst hm f2 hI kb1 kb2 pkm
   have hs := cont mid same
-  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len ykey yw hI kb1 kb2 pkm locG preY
+  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len ykey yw gy hI kb1 kb2 pkm locG preY
   obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
   show SAhead F y S C mid ek
   dsimp only [t_4bb7_c262] at hs
@@ -444,7 +483,7 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   refine modify295P rules
     (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG =>
       hLiq gN x s guard locG (preY.trans pre) sp sel liq word hl hd
-        ⟨y, ykey, pre, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
+        ⟨y, ykey, preY, pre, gy, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
       (fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (increaseTail (cont mid same)
         hc hst hm rfl fun _ _ _ _ _ fits maxs => Ends.of_true fun _ _ rep' => by
           obtain ⟨rfl, rfl⟩ := rep.unique rep'
@@ -462,6 +501,46 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   intro mid same hc hst hm fits maxs
   exact EAhead.drop (k mid _ same hc hst hm f3
     ⟨_, guard, _, _, modReply_of_prefix preY reply, fits, maxs⟩)
+
+/-- **The increase handler with every byte of its call** (`increaseWalkG`, by `modify295P`): `hLiq`
+also gets the call's data as `posmCall` of the running account's storage at the node where the
+position read at `0x2669` starts for the token (`PosmKeyAt`): the key words and ticks filed under
+the token's record there, the liquidity change, the token as salt, and the hook data. -/
+theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
+    {x0 x1 x2 x3 x4 x5 ret : U256}
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
+    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+      StaticPrefix g x → nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 7 = x1.toNat →
+      calldataWord s.child.message.context.calldata 8 = x0.toNat →
+      calldataWord s.child.message.context.calldata 10 = x5.toNat →
+      (s.child.message.context.calldata.drop 0x164).take x5.toNat =
+        F.start.context.calldata.sliceD x4.toNat x5.toNat 0 →
+      (∃ y, PosmKeyAt F y x0 ∧ StaticPrefix y x ∧ s.child.message.context.calldata =
+        posmCall (word F.start.context y.start.state.world) x0 x1
+          (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)) →
+      (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 →
+        PrincipalFits v1 v2 ∧ MaxIn (principal v1 v2) x2 x3) →
+      (∀ (G : Frame.Run.Node → Spawn → Prop) (R : Frame.Run.Node → Option Frame.Run.Node → Prop)
+        [TailWalk R] [TailCall G R],
+        (∀ y t, nodeSpawn y = some t → t.child.message.context.calldata.headD 0 = 0xd8 → G y t) →
+        (∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+          mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' → R mid none) →
+        ∀ nx, x.parentNext = some nx → R nx none) → C x s)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    (fmp : FmpOk M) (len : x5.toNat < 2 ^ 64)
+    (hs : SFunc.RunPrefix cert nd t_4b63_c262 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: x5 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      IncreaseChecked F x0 x1 x2 x3 x4 x5 → Ahead F S C mid none) :
+    Ahead F S C nd ek :=
+  increaseWalkAtGuard rules (fun g x s gd loc pre sp sel liq salt hl hd data fin tail =>
+    hLiq g x s gd loc pre sp sel liq salt hl hd data.read fin tail)
+    hNotify fmp len hs hc hst hm hw k
 
 /-- **The increase handler, its slippage check kept, with the tail walk at the manager's call**: as
 `increaseWalkE`, and `hLiq` may also walk the rest of the frame from the call's next node in any tail
