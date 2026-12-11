@@ -71,7 +71,7 @@ theorem spanGood (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockFor
     (callsBack : ∀ blk ∈ hist.runs.drop (freshAt + 1), ManagerCallsBackToUnlocker (blockDid blk))
     (callsBackSpan : ManagerCallsBackToUnlocker (didSoFar landing ++ [attempt execution]))
     (filed : KeyFiled read held.t) (kept : KeptThroughout hist readAt landing execution read held.t)
-    (noZero : NoCallFromZeroThroughout hist posmFreshAt landing execution)
+    (noZero : NoCallFromZeroThroughout hist readAt landing execution)
     (apart : SpanSlotsApart hist readAt landing execution held read) :
     ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
       Good hist (didSoFar landing ++ [attempt execution]) read held.t c := by
@@ -174,7 +174,7 @@ theorem outsideCall_samePosition (unlockEntry : PosmUnlockEntry) (unlockForwards
     (callsBack : ∀ blk ∈ hist.runs.drop (freshAt + 1), ManagerCallsBackToUnlocker (blockDid blk))
     (callsBackSpan : ManagerCallsBackToUnlocker (didSoFar landing ++ [attempt execution]))
     (filed : KeyFiled read held.t) (kept : KeptThroughout hist readAt landing execution read held.t)
-    (noZero : NoCallFromZeroThroughout hist posmFreshAt landing execution)
+    (noZero : NoCallFromZeroThroughout hist readAt landing execution)
     (apart : SpanSlotsApart hist readAt landing execution held read) :
     ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
       SamePosition held.t c.call.start c.after :=
@@ -187,7 +187,8 @@ H-multi and F2 (H-fwd and C3a's span form are proved, `managerForwardsInSpan`; C
 theorem spanCarry (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockForwards)
     (multicall : PosmMulticallDelegates) (self : PosmCallsSelfOutsideRows) : SpanCarryStatement := by
   intro rules spares gasFigure hist freshAt posmFreshAt readAt held ask landing tx admitted execution read
-    forks readEnds atRead sends isRun runs runsSpan callsBack callsBackSpan filed kept noZero apart
+    forks readEnds atRead sends isRun runs runsSpan callsBack callsBackSpan filed kept noZeroFresh apart
+  have noZero := NoCallFromZeroThroughout.of_le readEnds.1.2.2 noZeroFresh
   have landed := spanLanding rules forks readEnds atRead isRun runs runsSpan callsBack callsBackSpan filed
     kept noZero apart
   have good := spanGood unlockEntry unlockForwards multicall self rules spares forks readEnds atRead sends

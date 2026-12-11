@@ -114,6 +114,16 @@ structure SpanBlocks (hist : History) (readAt : Nat) (run : List Item) (read : W
   nobody : ∀ blk ∈ hist.runs.drop (readAt + 1), NobodyNewIn hist read t run (blockDid blk)
   same : ∀ blk ∈ hist.runs.drop (readAt + 1), LeftTheSame t (blockDid blk)
 
+/-- **No call from the zero address from a later block on**: the premise from block `early` on
+gives it from any block `late` no earlier, over the same block in progress and transaction. -/
+theorem NoCallFromZeroThroughout.of_le {hist : History} {early late : Nat}
+    {landing : BlockInProgress hist} {execution : TopLevel.Execution} (le : early ≤ late)
+    (noZero : NoCallFromZeroThroughout hist early landing execution) :
+    NoCallFromZeroThroughout hist late landing execution := by
+  refine ⟨⟨fun blk member => ?_, noZero.1.2⟩, noZero.2⟩
+  obtain ⟨j, inHist, after, rfl⟩ := exists_getElem_of_mem_drop member
+  exact noZero.1.1 _ (getElem_mem_drop inHist (by omega))
+
 /-- **The companion's blocks after the reading** (U6 part 1, item 1): by `blockCarryStatement`,
 from the reading (`keptAt_read`), as `v4_position_kept_of_pieces` does, with the premises read off
 the companion's: `KeptBy` and `NoPermitAccepted` from `KeptThroughout`, no call from the zero
@@ -126,13 +136,12 @@ theorem spanBlocks (rules : PosmFrameRules) {hist : History} {freshAt posmFreshA
     (runs : ∀ blk ∈ hist.runs.drop (posmFreshAt + 1), PosmCodeRunsIn (blockDid blk))
     (callsBack : ∀ blk ∈ hist.runs.drop (freshAt + 1), ManagerCallsBackToUnlocker (blockDid blk))
     (filed : KeyFiled read held.t) (kept : KeptThroughout hist readAt landing execution read held.t)
-    (noZero : NoCallFromZeroThroughout hist posmFreshAt landing execution)
+    (noZero : NoCallFromZeroThroughout hist readAt landing execution)
     (apart : SpanSlotsApart hist readAt landing execution held read) :
     SpanBlocks hist readAt (didSoFar landing ++ [attempt execution]) read held.t := by
   have placed := readEnds.1
   obtain ⟨existing, -, slotsRun⟩ := span_reading readEnds atRead apart.1
   have slots : PositionSlotsApart hist read held.t (Lp.owner read held.t) := WithdrawalSlotsApart.nil slotsRun
-  have posmBefore : posmFreshAt ≤ readAt := placed.2.2
   obtain ⟨readIn, readEq⟩ := existing.1
   have step : ∀ (n : Nat) (inHist : n + 1 < hist.runs.length), readAt ≤ n →
       KeptAt hist read held.t (stateWorld (hist.runs[n]'(Nat.lt_of_succ_lt inHist)).post.state) →
@@ -141,11 +150,9 @@ theorem spanBlocks (rules : PosmFrameRules) {hist : History} {freshAt posmFreshA
     intro n inHist after before
     have member : hist.runs[n + 1] ∈ hist.runs.drop (readAt + 1) :=
       getElem_mem_drop inHist (Nat.succ_le_succ after)
-    have memberPosm : hist.runs[n + 1] ∈ hist.runs.drop (posmFreshAt + 1) :=
-      getElem_mem_drop inHist (by omega)
     exact blockCarryStatement rules hist freshAt posmFreshAt readAt held.t read n inHist forks placed
       existing runs callsBack filed slots after (kept.1.1 _ member) (kept.2.1 _ member)
-      (noZero.1.1 _ memberPosm) (CallersSlotsApartIn.nil (apart.2.1 _ member)) before
+      (noZero.1.1 _ member) (CallersSlotsApartIn.nil (apart.2.1 _ member)) before
   have all : ∀ later : Nat, readAt ≤ later → ∀ inHist : later < hist.runs.length,
       KeptAt hist read held.t (stateWorld hist.runs[later].post.state) := by
     intro later le
@@ -602,7 +609,7 @@ theorem spanLanding (rules : PosmFrameRules) {hist : History} {freshAt posmFresh
     (callsBack : ∀ blk ∈ hist.runs.drop (freshAt + 1), ManagerCallsBackToUnlocker (blockDid blk))
     (callsBackSpan : ManagerCallsBackToUnlocker (didSoFar landing ++ [attempt execution]))
     (filed : KeyFiled read held.t) (kept : KeptThroughout hist readAt landing execution read held.t)
-    (noZero : NoCallFromZeroThroughout hist posmFreshAt landing execution)
+    (noZero : NoCallFromZeroThroughout hist readAt landing execution)
     (apart : SpanSlotsApart hist readAt landing execution held read) :
     SpanLanding hist readAt landing execution read held.t := by
   have blocks := spanBlocks rules forks readEnds atRead runs callsBack filed kept noZero apart

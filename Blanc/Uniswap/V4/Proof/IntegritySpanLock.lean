@@ -186,7 +186,7 @@ theorem outsideCall_lockKept (rules : PosmFrameRules) {gasFigure : Lp.GasFigure}
     (callsBack : ∀ blk ∈ hist.runs.drop (freshAt + 1), ManagerCallsBackToUnlocker (blockDid blk))
     (callsBackSpan : ManagerCallsBackToUnlocker (didSoFar landing ++ [attempt execution]))
     (filed : KeyFiled read held.t) (kept : KeptThroughout hist readAt landing execution read held.t)
-    (noZero : NoCallFromZeroThroughout hist posmFreshAt landing execution)
+    (noZero : NoCallFromZeroThroughout hist readAt landing execution)
     (apart : SpanSlotsApart hist readAt landing execution held read) :
     ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
       locker c.call.start = locker c.after := by
@@ -262,7 +262,7 @@ theorem outsideCall_noRequest (_unlockEntry : PosmUnlockEntry) (_unlockForwards 
     (callsBack : ∀ blk ∈ hist.runs.drop (freshAt + 1), ManagerCallsBackToUnlocker (blockDid blk))
     (callsBackSpan : ManagerCallsBackToUnlocker (didSoFar landing ++ [attempt execution]))
     (filed : KeyFiled read held.t) (kept : KeptThroughout hist readAt landing execution read held.t)
-    (noZero : NoCallFromZeroThroughout hist posmFreshAt landing execution)
+    (noZero : NoCallFromZeroThroughout hist readAt landing execution)
     (apart : SpanSlotsApart hist readAt landing execution held read) :
     ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
       Lp.NoRequest c.call.start → Lp.NoRequest c.after :=
