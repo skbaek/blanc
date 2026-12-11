@@ -327,7 +327,7 @@ variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node 
 `BurnStore` (a balance word, or a word of the token written after the check passed, only static
 calls between) or a `BurnSubStore` (the token's subscriber word, cleared after the check); every
 spawn is a static read whose data begins with `0x1e` (meeting `C` by `SendsSafe C`), or the
-manager's `modifyLiquidity` called after the check (only static calls
+manager's `modifyLiquidity` called after the check of a nonzero owner (only static calls
 between) with the token `x0` as the salt, or a call whose data begins with `notifyBurn`'s first
 byte `0xb1`. The handler returns with a valid free-memory pointer. Its two inputs are the entry's
 valid free-memory pointer (`fmp`) and the hook data's length bound (`len`), which the action loop
@@ -336,7 +336,9 @@ theorem burnWalkAt (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 ret : U256}
     (hS : ∀ x, BurnStoreOf F x0 x → S x) (hSub : ∀ x, BurnSubStoreOf F x0 x → S x)
     (safe : SendsSafe C)
-    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+    (hLiq : ∀ g x s, GuardAt F g x0 →
+      (loadedOwner F.start.context g.start.state.world x0).toU256 ≠ 0 →
+      Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
       calldataWord s.child.message.context.calldata 8 = x0.toNat → C x s)
@@ -352,9 +354,9 @@ theorem burnWalkAt (rules : F.start.context.block.rules.stateGas = none)
       Ahead F S C mid none) :
     Ahead F S C nd ek := by
   refine burnFrontAt rules hS safe hs hc hst hm hw ?_ fmp
-  intro g mid p1 tl o info liq tu M' guard hs hc hst hm f
+  intro g mid p1 tl o info liq tu M' guard owner hs hc hst hm f
   obtain ⟨W', hw⟩ : ∃ W', mid.start.state.world = W' := ⟨_, rfl⟩
-  refine burnLiquidity rules (fun x s loc pre sp sel word => hLiq g x s guard loc pre sp sel word) len f
+  refine burnLiquidity rules (fun x s loc pre sp sel word => hLiq g x s guard owner loc pre sp sel word) len f
     hs hc hst hm hw ?_
   intro nx a0 a1 a2 a3 a4 a5 a6 b M'' hs hc hst hm f'
   exact burnNotify rules hSub hNotify guard f' hs hc hst hm k
@@ -381,8 +383,8 @@ theorem burnWalk (rules : F.start.context.block.rules.stateGas = none)
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
       Ahead F S C mid none) :
     Ahead F S C nd ek :=
-  burnWalkAt rules (fun x h => hS x (BurnStore.of h)) (fun x h => hSub x (BurnSubStore.of h)) safe hLiq
-    hNotify fmp len hs hc hst hm hw k
+  burnWalkAt rules (fun x h => hS x (BurnStore.of h)) (fun x h => hSub x (BurnSubStore.of h)) safe
+    (fun g x s guard _ => hLiq g x s guard) hNotify fmp len hs hc hst hm hw k
 
 end
 
