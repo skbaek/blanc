@@ -1,0 +1,61 @@
+import Blanc.Uniswap.V4.Application.SystemCalls
+
+/-!
+# Conduct of a withdrawal in the block immediately after the reading
+
+For transaction 115, traces from both providers give the call targets in the
+earlier transactions and inside the withdrawal. The system-call theorem covers
+the block's other operations before the transaction.
+-/
+
+namespace Blanc.V4.Headline
+
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4
+
+/-- No call in the observation, at any depth, ran the position manager. -/
+def NoPositionManagerCalls (items : List Item) : Prop :=
+  ∀ made inside after, Item.call made inside after ∈ everywhere items →
+    ¬ Lp.RunsPosm made.message.context
+
+/-- When the owner reads the preceding block end, call observations suffice
+for all three conduct premises. For calls that run the position manager in
+the withdrawal itself, the observation gives their senders. -/
+theorem withdrawalConduct_of_call_trace {hist : History} {readAt : Nat}
+    (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding)
+    (last : readAt + 1 = hist.runs.length) (quiet : SystemCodesQuiet hist)
+    (earlier : NoPositionManagerCalls (txsDid landing))
+    (outside : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+      NoPositionManagerCalls c.inside)
+    (senders : ∀ made inside after, Item.call made inside after ∈ everywhere [attempt execution] →
+      Lp.RunsPosm made.message.context → sentBy made = held.owner ∨ sentBy made = manager)
+    (owner : held.owner ≠ 0) :
+    KeptAsReadThroughout hist readAt landing execution held ∧
+      CallersApartThroughout hist readAt landing execution held ∧
+      NoCallFromZeroThroughout hist readAt landing execution := by
+  have before : NoPositionManagerCalls (didSoFar landing) :=
+    everywhere_didSoFar landing (preDid_not_runsPosm landing quiet) earlier
+  have noLater : hist.runs.drop (readAt + 1) = [] := by rw [last, List.drop_length]
+  have span {P : List Item → Prop} (ofNoCalls : ∀ L, NoPositionManagerCalls L → P L) :
+      OverWithdrawalSpan hist readAt landing execution P := by
+    refine ⟨?_, ofNoCalls _ before, fun c hc h => ofNoCalls _ (outside c hc h)⟩
+    intro blk member
+    rw [noLater] at member
+    contradiction
+  refine ⟨?_, ?_, ?_⟩
+  · intro read _
+    constructor
+    · exact span fun _ absent made inside after member posm => (absent made inside after member posm).elim
+    · exact span fun _ absent made inside after member permit => absent made inside after member permit.1
+  · intro read _
+    exact span fun _ absent made inside after member posm => (absent made inside after member posm).elim
+  · refine ⟨⟨?_, fun made inside after member posm => (before made inside after member posm).elim⟩, ?_⟩
+    · intro blk member
+      rw [noLater] at member
+      contradiction
+    · intro made inside after member posm
+      rcases senders made inside after member posm with h | h
+      · exact h.symm ▸ owner
+      · rw [h]
+        decide
+
+end Blanc.V4.Headline
