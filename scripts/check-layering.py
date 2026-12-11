@@ -1716,6 +1716,8 @@ CONTRACTS["uniswap-v4"] += [
     "Uniswap.V4.Proof.WithdrawalPaymentReceipts",
     "Uniswap.V4.Proof.WithdrawalPayoutKeeps",
     "Uniswap.V4.Proof.WithdrawalPayoutKeepsAxioms",
+    "Uniswap.V4.Proof.WithdrawalPayoutKept",
+    "Uniswap.V4.Proof.WithdrawalPayoutKeptAxioms",
     "Uniswap.V4.Proof.WithdrawalPayoutPositionKept",
     "Uniswap.V4.Proof.WithdrawalPayoutPositionKeptAxioms",
     "Uniswap.V4.Proof.WithdrawalRemovalCallback",

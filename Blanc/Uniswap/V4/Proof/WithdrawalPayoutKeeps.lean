@@ -147,8 +147,7 @@ theorem withdrawal_payout_keeps {min0 min1 : Nat} {f : Frame} {root : CallMade} 
     {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
     {Gh : Proof.Ghost} {K K0 g0 d0 gas depth : Nat}
     {carry : World → Prop} {rword : Address} (deadline : Nat)
-    (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
-    (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
+    (message : root.call.message = f.message) (back : Lp.ReturnsBack root f.message.context s)
     (hcode : f.message.context.code = Posm.code) (hfork : f.message.context.block.fork ∈ managerForks)
     (hcd : f.message.context.calldata = Lp.withdrawalWith W held.t ask.amount deadline min0 min1 rword)
     (hlive : f.message.context.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
@@ -211,6 +210,7 @@ theorem withdrawal_payout_keeps {min0 min1 : Nat} {f : Frame} {root : CallMade} 
     (kept : ∀ callback state site access after,
       Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 rword callback state
         site access →
+      Lp.ActualCallback ⟨0, f.message.context, s⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)
@@ -242,7 +242,7 @@ theorem withdrawal_payout_keeps {min0 min1 : Nat} {f : Frame} {root : CallMade} 
     change (W.state.getCode Posm.addr).size ≠ 0
     rw [hposm]
     decide +kernel
-  obtain ⟨returns, inside⟩ := withdrawal_returnsTo_of_run item entered kind run hrec cleared locked
+  obtain ⟨returns, inside⟩ := back out run cleared locked
   rw [← inside, ← ctxEq] at opens recorded
   intro removal w' only returned
   rw [ReturnsTo.world_unique returned returns]
@@ -256,8 +256,7 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
     {G : Nat} {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
     {Gh : Proof.Ghost} {K K0 g0 d0 gas depth : Nat}
     {carry : World → Prop} {rword : Address} (deadline : Nat)
-    (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
-    (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
+    (message : root.call.message = f.message) (back : Lp.ReturnsBack root f.message.context s)
     (hcode : f.message.context.code = Posm.code) (hfork : f.message.context.block.fork ∈ managerForks)
     (hcd : f.message.context.calldata = Lp.withdrawalUntil W held.t ask.amount rword deadline)
     (hlive : f.message.context.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
@@ -319,6 +318,7 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
     (kept : ∀ callback state site access after,
       Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 rword callback state
         site access →
+      Lp.ActualCallback ⟨0, f.message.context, s⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.vals W f.message.context.caller held.t ask.amount) site.state.machine.gasLeft access)
@@ -353,7 +353,7 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
     change (W.state.getCode Posm.addr).size ≠ 0
     rw [hposm]
     decide +kernel
-  obtain ⟨returns, inside⟩ := withdrawal_returnsTo_of_run item entered kind run hrec cleared locked
+  obtain ⟨returns, inside⟩ := back out run cleared locked
   rw [← inside, ← ctxEq] at opens recorded
   intro removal w' only returned
   rw [ReturnsTo.world_unique returned returns]
@@ -367,8 +367,7 @@ theorem withdrawal_payout_keeps_any {min0 min1 : Nat} {f : Frame} {root : CallMa
     {G : Nat} {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
     {Gh : Proof.Ghost} {K K0 g0 d0 gas depth : Nat}
     {carry : World → Prop} {rword : Address} (deadline : Nat)
-    (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
-    (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
+    (message : root.call.message = f.message) (back : Lp.ReturnsBack root f.message.context s)
     (hcode : f.message.context.code = Posm.code) (hfork : f.message.context.block.fork ∈ managerForks)
     (hcd : f.message.context.calldata = Lp.withdrawalWith W held.t ask.amount deadline min0 min1 rword)
     (hlive : f.message.context.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
@@ -432,6 +431,7 @@ theorem withdrawal_payout_keeps_any {min0 min1 : Nat} {f : Frame} {root : CallMa
     (kept : ∀ callback state site access after,
       Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 rword callback state
         site access →
+      Lp.ActualCallback ⟨0, f.message.context, s⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)
@@ -441,14 +441,14 @@ theorem withdrawal_payout_keeps_any {min0 min1 : Nat} {f : Frame} {root : CallMa
       ReturnsTo root.call.result w' → carry removal.after → carry w' := by
   rcases Nat.eq_zero_or_pos ask.amount with hzero | hx
   · obtain ⟨rfl, rfl⟩ := Lp.minima_zero hzero minima
-    refine withdrawal_payout_keeps_zero deadline item message entered kind hcode hfork hcd
+    refine withdrawal_payout_keeps_zero deadline message back hcode hfork hcd
       hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside hzero holds unsubscribed quiet
       hfresh hG hgas related positionListed (fun i => ?_) facts preApart tracked0 tracked1
       lowerBitmap upperBitmap seedsApart layout covered zero code firstAt token pool paid
       apart firstPays pays rules payments posted ofState kept
     rw [← Lp.owed_zero, ← hzero]
     exact owedFits i
-  · exact withdrawal_payout_keeps deadline item message entered kind hcode hfork hcd hlive
+  · exact withdrawal_payout_keeps deadline message back hcode hfork hcd hlive
       hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart unsubscribed quiet minima hfresh hG
       hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap
       seedsApart layout covered zero code firstAt token pool paid apart firstPays pays

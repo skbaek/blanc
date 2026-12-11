@@ -290,6 +290,7 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key))
     (kept : ∀ callback state site access after,
       Lp.NegativeRemovalSite W ctx G t x min0 min1 rword callback state site access →
+      Lp.ActualCallback ⟨0, ctx, s⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
           (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access) delta fees after charge) →
@@ -358,7 +359,7 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
       (by rw [siteRec]; exact tokenMember) pending pending0 ours admitted tokenOutside firstPays tokenPays
       rules layout covered zero code firstAt posted childCaller childRec childPacket childWorld spawned
       childFloor core (fun after receipt => payments callback state site access after atSite actual receipt)
-      (fun after receipt => kept callback state site access after atSite receipt)
+      (fun after receipt => kept callback state site access after atSite actual receipt)
     obtain ⟨walk⟩ := callbackWalk
     rw [siteRec] at tail
     exact ⟨out, RunKeeps.prefix walk tail, by simpa only [managerWord_toAddress] using countZero⟩
@@ -466,7 +467,7 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooks {ctx : CallContext} {s : 
       hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap flag
       token seedsApart member0 tokenMember pending pending0 ours admitted tokenOutside firstPays
       tokenPays rules layout covered zero code firstAt payments (fun _ _ _ => trivial)
-      (fun _ _ site _ after _ _ => Lp.EtherTokenKeepSites.trivial site 0x280 after)
+      (fun _ _ site _ after _ _ _ => Lp.EtherTokenKeepSites.trivial site 0x280 after)
   refine ⟨out, run, size, cleared, locked, opens, ?_⟩
   exact CallView.CallsAre.mono (.cons (fun _ _ ⟨a1, a2, a3, inner⟩ =>
     ⟨a1, a2, a3, CallView.CallsAre.mono (.cons (fun _ _ ⟨b1, b2, b3, _, _, q⟩ =>
