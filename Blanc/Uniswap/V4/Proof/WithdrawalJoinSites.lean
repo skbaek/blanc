@@ -282,6 +282,7 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
     (firstAt : Lp.FirstAt (Lp.poolKey W t).currency0 B0 (seeds ++ listed) U0 K0 (Lp.callbackWorld W ctx.caller))
     (payments : ∀ callback state site access after,
       Lp.NegativeRemovalSite W ctx G t x min0 min1 rword callback state site access →
+      Lp.ActualCallback ⟨0, ctx, s⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
           (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access) delta fees after charge) →
@@ -323,7 +324,7 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
       hcode hfork hcd hlive hdl hstatic (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum
       (by omega) ?_
     intro callback state rec code' caller value static depth block packet saved callbackFloor
-      callbackLe width fresh
+      callbackLe width fresh actual
     have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
     have cbMin : 23971 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
     obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, child, pending', _, spawned,
@@ -356,7 +357,7 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
       (by rw [context, depth]; omega) token seedsApart (by rw [siteRec]; exact member0)
       (by rw [siteRec]; exact tokenMember) pending pending0 ours admitted tokenOutside firstPays tokenPays
       rules layout covered zero code firstAt posted childCaller childRec childPacket childWorld spawned
-      childFloor core (fun after receipt => payments callback state site access after atSite receipt)
+      childFloor core (fun after receipt => payments callback state site access after atSite actual receipt)
       (fun after receipt => kept callback state site access after atSite receipt)
     obtain ⟨walk⟩ := callbackWalk
     rw [siteRec] at tail
@@ -445,6 +446,7 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooks {ctx : CallContext} {s : 
     (firstAt : Lp.FirstAt (Lp.poolKey W t).currency0 B0 (seeds ++ listed) U0 K0 (Lp.callbackWorld W ctx.caller))
     (payments : ∀ callback state site access after,
       Lp.NegativeRemovalSite W ctx G t x min0 min1 rword callback state site access →
+      Lp.ActualCallback ⟨0, ctx, s⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
           (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access) delta fees after charge) →
@@ -564,6 +566,7 @@ theorem withdrawal_join_of_frame_books {min0 min1 : Nat} {f : Frame} {root : Cal
     (payments : ∀ callback state site access after,
       Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 rword callback state
         site access →
+      Lp.ActualCallback ⟨0, f.message.context, s⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)

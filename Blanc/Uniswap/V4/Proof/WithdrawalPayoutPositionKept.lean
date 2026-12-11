@@ -73,6 +73,7 @@ theorem withdrawal_payout_positionKept_any {min0 min1 : Nat} {f : Frame} {root :
     (payments : ∀ callback state site access after,
       Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 rword callback state
         site access →
+      Lp.ActualCallback ⟨0, f.message.context, s⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)

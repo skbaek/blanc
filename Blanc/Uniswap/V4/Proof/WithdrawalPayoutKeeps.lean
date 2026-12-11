@@ -199,6 +199,7 @@ theorem withdrawal_payout_keeps {min0 min1 : Nat} {f : Frame} {root : CallMade} 
     (payments : ∀ callback state site access after,
       Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 rword callback state
         site access →
+      Lp.ActualCallback ⟨0, f.message.context, s⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)
@@ -306,6 +307,7 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
     (payments : ∀ callback state site access after,
       Lp.NegativeRemovalSite W f.message.context G held.t ask.amount 0 0 rword callback state
         site access →
+      Lp.ActualCallback ⟨0, f.message.context, s⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.vals W f.message.context.caller held.t ask.amount) site.state.machine.gasLeft access)
@@ -418,6 +420,7 @@ theorem withdrawal_payout_keeps_any {min0 min1 : Nat} {f : Frame} {root : CallMa
     (payments : ∀ callback state site access after,
       Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 rword callback state
         site access →
+      Lp.ActualCallback ⟨0, f.message.context, s⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)

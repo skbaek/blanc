@@ -337,6 +337,7 @@ theorem withdrawal_join_of_execution_books {execution : TopLevel.Execution} {ctx
     (payments : ∀ callback state site access after,
       Lp.NegativeRemovalSite W ctx G held.t ask.amount ask.min0.val ask.min1.val rword callback state
         site access →
+      Lp.ActualCallback ⟨0, ctx, execution.running.state⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
           (Lp.valsWith W ctx.caller held.t ask.amount ask.min0.val ask.min1.val) site.state.machine.gasLeft
@@ -475,6 +476,7 @@ theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {fresh
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
         execution.running.state.machine.gasLeft held.t ask.amount ask.min0.val ask.min1.val
         ask.recipientWord callback state site access →
+      Lp.ActualCallback ⟨0, execution.frame.message.context, execution.running.state⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld execution.running.state.world held.owner) site.state
           (Lp.valsWith execution.running.state.world held.owner held.t ask.amount ask.min0.val
