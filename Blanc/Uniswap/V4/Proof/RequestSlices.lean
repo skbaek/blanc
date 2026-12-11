@@ -227,6 +227,34 @@ theorem callbackRequest_params (acts : List PosmAction) :
       List.replicate ((32 - (encodeActions acts).length % 32) % 32) 0 := by
   simp only [callbackRequest, encodeActions, Lp.abiBytes, List.append_assoc]
 
+/-- **`unlockCallback`'s request counts its actions**: on `callbackRequest acts` (under `2^32`
+bytes), the action loop's count is the number of actions. -/
+theorem callbackCount_request (acts : List PosmAction) (sized : (callbackRequest acts).length < 2 ^ 32) :
+    (callbackCount (callbackRequest acts)).toNat = acts.length := by
+  have hw : ∀ x, (wordOf x).length = 32 := fun _ => U256.length_toBytes _
+  have hs4 : ((wordOf selCallbackEntry).drop 28).length = 4 := by
+    simp only [List.length_drop, wordOf, U256.length_toBytes]
+  have word4 : Bytes.toU256 ((callbackRequest acts).sliceD (Bytes.toU256 [4]).toNat 32 0) =
+      Nat.toU256 32 := by
+    rw [show (Bytes.toU256 [4]).toNat = 4 by decide, callbackRequest,
+      bytes_window_left (by rw [List.length_append, hs4, hw]), sliceD_append_right hs4 (hw _), wordOf,
+      U256.toU256_toBytes]
+  have data : callbackData (callbackRequest acts) = Nat.toU256 68 := by
+    rw [callbackData, word4]
+    decide
+  obtain ⟨H, rest, hH, eq⟩ := callbackRequest_split acts
+  have hn : acts.length + 164 ≤ (callbackRequest acts).length := by
+    have := congrArg List.length eq
+    simp only [List.length_append, List.length_map, hw] at this
+    omega
+  have count : (callbackCount (callbackRequest acts)).toNat = acts.length := by
+    rw [callbackCount, data, show (Nat.toU256 68 + Bytes.toU256 [64]).toNat = 132 by decide, eq,
+      ← List.append_assoc, bytes_window_left (by rw [List.length_append, hH, hw]),
+      sliceD_append_right hH (hw _), wordOf, U256.toU256_toBytes, U256.toNat_and,
+      U256.toNat_toU256_of_lt (by omega), show (Bytes.toU256 [255, 255, 255, 255]).toNat = 2 ^ 32 - 1 by
+        decide, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega)]
+  exact count
+
 /-- **The callback reads each action's code and parameters**: on `callbackRequest acts` (under
 `2^32` bytes), the `j`-th round of the action loop (`j` below `callbackCount`) reads the code of
 `acts[j]`, and the call data from its parameters' offset on begins with `acts[j].params`. -/
@@ -254,12 +282,7 @@ theorem callback_slices (acts : List PosmAction) (sized : (callbackRequest acts)
     have := congrArg List.length eq
     simp only [List.length_append, List.length_map, hw] at this
     omega
-  have count : (callbackCount (callbackRequest acts)).toNat = acts.length := by
-    rw [callbackCount, data, show (Nat.toU256 68 + Bytes.toU256 [64]).toNat = 132 by decide, eq,
-      ← List.append_assoc, bytes_window_left (by rw [List.length_append, hH, hw]),
-      sliceD_append_right hH (hw _), wordOf, U256.toU256_toBytes, U256.toNat_and,
-      U256.toNat_toU256_of_lt (by omega), show (Bytes.toU256 [255, 255, 255, 255]).toNat = 2 ^ 32 - 1 by
-        decide, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega)]
+  have count := callbackCount_request acts sized
   have hj : j.toNat < acts.length := by omega
   refine ⟨hj, ?_, ?_⟩
   · unfold actionCode
@@ -297,6 +320,36 @@ theorem callback_slices (acts : List PosmAction) (sized : (callbackRequest acts)
     exact this
 
 /-! ### `modifyLiquiditiesWithoutUnlock`'s request -/
+
+/-- **`modifyLiquiditiesWithoutUnlock`'s request counts its actions**: on
+`actionsRequest .withoutUnlock acts` (under `2^32` bytes), the action loop's count is the number of
+actions. -/
+theorem wuCount_request (acts : List PosmAction)
+    (sized : (actionsRequest .withoutUnlock acts).length < 2 ^ 32) :
+    (wuCount (actionsRequest .withoutUnlock acts)).toNat = acts.length := by
+  have hw : ∀ x, (wordOf x).length = 32 := fun _ => U256.length_toBytes _
+  have hs4 : ((wordOf selModifyLiquiditiesWithoutUnlock).drop 28).length = 4 := by
+    simp only [List.length_drop, wordOf, U256.length_toBytes]
+  have codesLen : (acts.map (·.code)).length = acts.length := List.length_map _
+  have hab : (Lp.abiBytes (acts.map (·.code))).length = 32 + acts.length + (32 - acts.length % 32) % 32 := by
+    simp only [Lp.abiBytes, List.length_append, hw, List.length_replicate, codesLen]
+  have eq : actionsRequest .withoutUnlock acts =
+      (wordOf selModifyLiquiditiesWithoutUnlock).drop 28 ++ (wordOf 64 ++
+        (wordOf (64 + (Lp.abiBytes (acts.map (·.code))).length) ++ (wordOf (acts.map (·.code)).length ++
+          (acts.map (·.code) ++ (List.replicate ((32 - (acts.map (·.code)).length % 32) % 32) 0 ++
+            bytesArray (acts.map (·.params))))))) := by
+    simp only [actionsRequest, encodeActions, Lp.abiBytes, List.append_assoc]
+  have hlen := congrArg List.length eq
+  simp only [List.length_append, hs4, hw, codesLen] at hlen
+  have word4 : Bytes.toU256 ((actionsRequest .withoutUnlock acts).sliceD (Bytes.toU256 [4]).toNat 32 0) =
+      Nat.toU256 64 := by
+    rw [show (Bytes.toU256 [4]).toNat = 4 by decide]
+    exact word_at (by rw [eq, List.drop_left' hs4])
+  have count : (wuCount (actionsRequest .withoutUnlock acts)).toNat = acts.length := by
+    rw [wuCount, word4, show (Bytes.toU256 [4] + Nat.toU256 64).toNat = 4 + (32 + 32) by decide,
+      word_at (by rw [eq, drop_past hs4, drop_past (hw _), List.drop_left' (hw _)]),
+      U256.toNat_toU256_of_lt (by omega), codesLen]
+  exact count
 
 /-- **`modifyLiquiditiesWithoutUnlock` reads each action's code and parameters**: on
 `actionsRequest .withoutUnlock acts` (under `2^32` bytes), the `j`-th round of the action loop (`j`
@@ -336,10 +389,7 @@ theorem withoutUnlock_slices (acts : List PosmAction)
   have act : wuActions (actionsRequest .withoutUnlock acts) = Nat.toU256 100 := by
     rw [wuActions, word4]
     decide
-  have count : (wuCount (actionsRequest .withoutUnlock acts)).toNat = acts.length := by
-    rw [wuCount, word4, show (Bytes.toU256 [4] + Nat.toU256 64).toNat = 4 + (32 + 32) by decide,
-      word_at (by rw [eq, drop_past hs4, drop_past (hw _), List.drop_left' (hw _)]),
-      U256.toNat_toU256_of_lt (by omega), codesLen]
+  have count := wuCount_request acts sized
   have hj : j.toNat < acts.length := by omega
   refine ⟨hj, ?_, ?_⟩
   · unfold actionCode
