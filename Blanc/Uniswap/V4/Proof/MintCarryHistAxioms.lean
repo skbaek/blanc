@@ -4,8 +4,6 @@ import AxiomAudit
 /-! # Exact axiom checks of the mint invariant's history carry (skeleton) -/
 
 #expect_axioms Blanc.V4.Proof.MintInv.of_words [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Proof.mintInv'_respect [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Proof.MintInv'.of_words [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.MintFrm.descend [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.MintFrm.halt_posm [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.MintFrm.next_strangerCallback [propext, Classical.choice, Quot.sound]

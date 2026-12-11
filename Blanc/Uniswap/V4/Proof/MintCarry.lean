@@ -11,8 +11,10 @@ invariant: for the watched token `T` and a position `P = ⟨key, Posm.addr, lo, 
 manager at salt `T`, if the manager records liquidity for `P` then `T` has an owner and its record
 names `P` (`MintInv`).
 
-This file proves the reduction from that invariant, read where a kept request of the position
-manager starts (`MintInvCarried`), to `UnmintedEmptyFrom`:
+The reduction from that invariant, read where a kept request of the position manager starts
+(`MintInvCarried`), to `UnmintedEmptyFrom` was proved here for the invariant before route (B); it is
+being restated for route (B) (master decision 2026-12-12), where it also needs the request that
+mints `T` to keep a key filed for good under `P`'s id prefix. Its plan:
 
 * at the mint request's start `T` has no owner (the request's owner facts, `mintRequest_frame_owner`,
   against the mint's `ALREADY_MINTED` check, `MintAtCallRequest.mintAtCallBase`), so the invariant
@@ -33,11 +35,23 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
 
 /-! ## 1. The single-token invariant -/
 
-/-- **The single-token invariant**: in world `w`, if the manager records liquidity for position `p`,
-token `t` has an owner and its record names `p`. Used with `p` a position of the position manager
-at salt `t`. -/
+/-- **Another key is filed for good under the prefix of `p`'s pool id**, in world `w`: the key
+the position manager has filed under the top 200 bits of `p`'s pool id has a nonzero tick spacing,
+so the position manager never rewrites it (it files a key only where the filed tick spacing reads
+zero), and it is not `p`'s key. A mint of `p`'s key then records that other key. -/
+def FiledOther (p : Pos) (w : World) : Prop :=
+  (filedUnder w (bits p.key.id 56 200)).tickSpacing.val ≠ 0 ∧ filedUnder w (bits p.key.id 56 200) ≠ p.key
+
+/-- **The single-token invariant** (route (B), master decision 2026-12-12): in world `w`, if the
+manager records liquidity for position `p`, then token `t` has an owner, its record names `p`, and
+the record's id bits are those of `p`'s pool id; or another key is filed for good under that
+prefix (`FiledOther`). Used with `p` a position of the position manager at salt `t`. The second
+case is refuted where it is used: the request that mints `t` records `p`, with `p`'s id bits, by
+its return, which a key filed for good under them forbids. -/
 def MintInv (t : U256) (p : Pos) (w : World) : Prop :=
-  positionLiquidity w p ≠ 0 → Lp.owner w t ≠ 0 ∧ Lp.position w t = p
+  positionLiquidity w p ≠ 0 →
+    (Lp.owner w t ≠ 0 ∧ Lp.position w t = p ∧ bits (Posm.info w t) 56 200 = bits p.key.id 56 200) ∨
+      FiledOther p w
 
 /-- **The base**: at the end of block `posmFreshAt` the invariant holds for every position of the
 position manager, since none holds liquidity (`ManagerEmptyForPosmAt`). -/
@@ -55,19 +69,23 @@ theorem mintInv_respect (t : U256) (p : Pos) : BooksRespect (MintInv t p) := by
     unfold positionLiquidity
     rw [same.2]
   rw [liq] at nonzero
-  rw [same.owner, same.position]
+  unfold FiledOther
+  rw [same.owner, same.position, same.info, same.filedUnder]
   exact inv nonzero
 
-/-- **At an unowned token, the invariant makes the position empty.** -/
+/-- **At an unowned token with no other key filed for good under `p`'s prefix, the invariant makes
+the position empty.** -/
 theorem liquidity_zero_of_mintInv {t : U256} {p : Pos} {w : World} (inv : MintInv t p w)
-    (unowned : Lp.owner w t = 0) : positionLiquidity w p = 0 :=
-  Classical.byContradiction fun nonzero => (inv nonzero).1 unowned
+    (unowned : Lp.owner w t = 0) (notOther : ¬ FiledOther p w) : positionLiquidity w p = 0 :=
+  Classical.byContradiction fun nonzero =>
+    (inv nonzero).elim (fun named => named.1 unowned) notOther
 
 /-- **The single-token invariant where a kept request of the position manager starts**: for a
 history under the manager's forks with both contracts in place, the manager empty under the position
 manager at the end of block `posmFreshAt`, no call reaching the position manager from the zero
 address in any block after `posmFreshAt`, a token `t` under the headline's hash premise for the
-position its record names in some world `read`, that position being `⟨key, Posm.addr, lo, hi, t⟩`,
+position its record names in some world `read`, that position being `⟨key, Posm.addr, lo, hi, t⟩`
+and the record's id bits there those of `key`'s pool id,
 and a kept call of a block after the reading that runs the position manager's code with an action
 request (either entry) from a nonzero sender: the invariant for `t` and that position holds where
 the call starts.
@@ -84,6 +102,7 @@ def MintInvCarried : Prop :=
     (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), NoCallFromZero (blockDid blk)) →
     ∀ (read : World) (t : U256), PositionSlotsApart hist read t (Lp.owner read t) →
     ∀ (key : PoolKey) (lo hi : TickIndex), Lp.position read t = ⟨key, Posm.addr, lo, hi, t⟩ →
+    bits (Posm.info read t) 56 200 = bits key.id 56 200 →
     ∀ blk ∈ hist.runs.drop (readAt + 1), ∀ (made : Call) (inside : List Item) (after : World),
     Item.call made inside after ∈ everywhere (blockDid blk) → Lp.RunsPosm made.message.context →
     ∀ (entry : Headline.Entry) (acts : List PosmAction),
@@ -237,77 +256,5 @@ theorem request_posWords_before {hist : History} {freshAt posmFreshAt readAt : N
     refine ⟨cb.childNode, k, c, liqG.trans (liq.trans own), toStart c cbScope ?_⟩
     rw [reached.start]
     exact ((((inR.trans' enterM).trans' inM).trans' enterA).trans' inA)
-
-/-! ## 3. The reduction -/
-
-/-- **The mint's base case, from the single-token invariant at the request's start.** -/
-theorem unmintedEmptyFrom_of_carried (carried : MintInvCarried) : UnmintedEmptyFrom := by
-  intro hist freshAt posmFreshAt readAt forks placed empty noZero entry pay key lo hi owner ask settles short
-    blk member made inside after hm posm request kept nonzero A i c scope frame fin toManager sel keptC
-    liqEq named apart record
-  have posEq : (Addition.mint key lo hi owner).pos made.start =
-      ⟨key, Posm.addr, lo, hi, nextPositionNumber made.start⟩ := rfl
-  rw [posEq] at named record ⊢
-  have inHist : blk ∈ hist.runs := List.mem_of_mem_drop member
-  have low : (⟨0x02, mintParams key lo hi owner ask⟩ : PosmAction).code.toNat ≤ 0x02 := by
-    show (0x02 : UInt8).toNat ≤ 0x02; decide
-  -- the mint request's own frame, its record facts and its owner facts
-  obtain ⟨B, scopeB, frameB, finB, dataB, shortB, k, d, -, selB, -, liqB, -, factsB, -, ownedAll⟩ :=
-    mintRequest_frame_owner forks placed RoundCallsRequest.liquidityRoundCalls mintAfterCallQuiet settles
-      entry short member hm posm request kept nonzero apart
-  -- `T` has no owner where the request starts: the mint's check finds it unowned
-  have unowned : Lp.owner made.start (nextPositionNumber made.start) = 0 := by
-    by_contra owned
-    obtain ⟨pre, y, split, none, -, g, gIn, gFree⟩ :=
-      MintAtCallRequest.mintAtCallBase B pay key lo hi owner ask frameB scopeB.facts.frameSized_core
-        scopeB.posmCodedStart settles dataB shortB finB d.node d.node_mem _ d.nodeSpawn selB
-    rw [(factsB.1 pre y split none).1] at gFree
-    exact owned ((ownedAll owned g gIn).symm.trans gFree)
-  -- so the invariant makes the position empty there
-  have atStart : positionLiquidity made.start ⟨key, Posm.addr, lo, hi, nextPositionNumber made.start⟩ = 0 :=
-    liquidity_zero_of_mintInv (carried hist freshAt posmFreshAt readAt forks placed empty noZero after _ apart key lo
-      hi record blk member made inside after hm posm entry _ request kept nonzero) unowned
-  -- the position's words, from the request's start to where its liquidity call starts
-  have apartM : ManagerApartIn (blockDid blk) ⟨key, Posm.addr, lo, hi, nextPositionNumber made.start⟩ := by
-    rw [← record]; exact managerApart_of_block inHist apart.1
-  obtain ⟨A', i', c', liq', words⟩ := request_posWords_before forks placed
-    RoundCallsRequest.liquidityRoundCalls settles low entry short member hm posm request kept nonzero rfl apartM
-  -- the manager's side: the before-hook leaves the position's liquidity
-  obtain ⟨A'', scope'', frame'', -, data'', -, i'', c'', facts'', itemIn'', coded'', toManager'', sel'',
-    kept'', -, -, liq'', -⟩ := request_spine forks placed RoundCallsRequest.liquidityRoundCalls settles low
-      entry short member hm posm request kept nonzero
-  have callerC : c''.made.message.context.caller = Posm.addr :=
-    action_child_caller frame'' (actionEntry_of data'') c''
-  -- the four views of the request's one liquidity call are one call
-  have e1 := liqEq.symm.trans liq''
-  have e2 := liq'.symm.trans liq''
-  have e3 := liqB.symm.trans liq''
-  simp only [List.cons.injEq, and_true, CallMade.mk.injEq] at e1 e2 e3
-  obtain ⟨hmade, hdid, -⟩ := e1
-  obtain ⟨hmade', -, -⟩ := e2
-  obtain ⟨hmadeB, hdidB, -⟩ := e3
-  have nP : positionNamed c''.made = ⟨key, Posm.addr, lo, hi, nextPositionNumber made.start⟩ := by
-    rw [← hmade]; exact named
-  have named'' : positionNamed c''.made = Lp.position after (nextPositionNumber made.start) :=
-    nP.trans record.symm
-  have recRead : RecordKept after (nextPositionNumber made.start) (readsPoolIn d.made (did d.child)) :=
-    factsB.2.2.1.1.recordKept factsB.2.2.2.1.1
-  have readRec : Lp.position (readsPoolIn c''.made (did c''.child)) (nextPositionNumber made.start) =
-      Lp.position after (nextPositionNumber made.start) := by
-    rw [← hmadeB, ← hdidB]; exact Lp.position_eq_of_recordKept recRead
-  have untouched := request_untouched forks placed member hm posm request kept nonzero c'' scope'' toManager''
-    sel'' kept'' callerC liq'' (positionNamed c''.made).key
-  obtain ⟨moved, -⟩ := managerRemovalMoves hist freshAt posmFreshAt readAt forks placed blk member A'' i'' c''
-    facts'' itemIn'' coded'' toManager'' sel'' kept'' after (nextPositionNumber made.start) _ apart named''
-    readRec untouched
-  rw [hmade, hdid, ← nP, moved, nP]
-  calc positionLiquidity (nodeWorldN c''.node) ⟨key, Posm.addr, lo, hi, nextPositionNumber made.start⟩
-      = positionLiquidity c''.made.start ⟨key, Posm.addr, lo, hi, nextPositionNumber made.start⟩ :=
-        positionLiquidity_words _ fun k _ => ((callRan_entry_words (n := c''.node) rfl coded'').1 k).symm
-    _ = positionLiquidity made.start ⟨key, Posm.addr, lo, hi, nextPositionNumber made.start⟩ := by
-        rw [← hmade']
-        unfold positionLiquidity
-        rw [words 0 (by decide)]
-    _ = 0 := atStart
 
 end Blanc.V4.Proof
