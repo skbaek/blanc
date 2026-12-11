@@ -1,26 +1,15 @@
-import Blanc.Chain.HistoryFrames
+import Blanc.Chain.HistoryInProgress
 
 /-!
 # Membership in the effect-order walk
 
 `everywhereBy late items` lists the same items as `everywhere items`, only some calls at a later
 place (`HistoryFrames.lean`). So an item is in the one walk exactly when it is in the other
-(`mem_everywhereBy`), whatever `late` picks out.
+(`mem_everywhereBy`), whatever `late` picks out. The join of `everywhere` is
+`mem_everywhere_append` (`HistoryInProgress.lean`).
 -/
 
 namespace Blanc.Chain.CallView
-
-/-- An item is in `everywhere` of a join exactly when it is in `everywhere` of one part. -/
-theorem mem_everywhere_append (left right : List Item) (x : Item) :
-    x ∈ everywhere (left ++ right) ↔ x ∈ everywhere left ∨ x ∈ everywhere right := by
-  induction left with
-  | nil => simp only [List.nil_append, everywhere, List.not_mem_nil, false_or]
-  | cons head tail ih =>
-    cases head with
-    | step before =>
-      simp only [List.cons_append, everywhere, List.mem_cons, ih, or_assoc]
-    | call made inside after =>
-      simp only [List.cons_append, everywhere, List.mem_cons, List.mem_append, ih, or_assoc]
 
 /-- An item is in `everywhere` of a list exactly when it is in `everywhere` of one of its two
 halves around its first call. -/
