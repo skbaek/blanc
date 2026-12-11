@@ -9,6 +9,8 @@ Goal `blanc-uniswap-line-v1`, WP5 (request isolation). The rows' `*_quiet` facts
 * `posm_quiet_off_requests`: every frame of the position manager entered with a selector outside
   row B2e/B2f (the two shells and `unlockCallback`) writes no transient word and sends the
   manager neither `modifyLiquidity` nor `unlock`;
+* `posm_sparesNextId_off_requests`: every such frame stores nothing to `nextTokenId` (slot 8)
+  under the hash premise for its own preimages;
 * `posm_noTStore_of_not_shell`: every frame of the position manager not entered by one of the two
   shells writes no transient word (`unlockCallback` by `callback_noTStore`).
 -/
@@ -31,6 +33,22 @@ theorem posm_quiet_off_requests : PosmQuietOn (· ∉ rowB2ef) := by
   by_cases hh : entrySelector F ∈ rowB2h
   · exact multicall_quiet F hh
   exact other_entry_quiet F ⟨ha, hb, hc, hd, notRequest, hh⟩
+
+/-- **Every entry outside the request's row stores nothing to `nextTokenId`**, under the hash
+premise for the frame's own preimages, whatever the frame's exit. -/
+theorem posm_sparesNextId_off_requests : PosmSparesNextIdOn (· ∉ rowB2ef) := by
+  intro F notRequest
+  by_cases ha : entrySelector F ∈ rowB2a
+  · exact approval_entries_sparesNextId F ha
+  by_cases hb : entrySelector F ∈ rowB2b
+  · exact permit_entries_sparesNextId F hb
+  by_cases hc : entrySelector F ∈ rowB2c
+  · exact transfer_entries_sparesNextId F hc
+  by_cases hd : entrySelector F ∈ rowB2d
+  · exact subscribe_entries_sparesNextId F hd
+  by_cases hh : entrySelector F ∈ rowB2h
+  · exact multicall_sparesNextId F hh
+  exact other_entry_sparesNextId F ⟨ha, hb, hc, hd, notRequest, hh⟩
 
 /-- The selectors of the two request shells, which take and clear the lock. -/
 def shellSelectors : List Nat := [selModifyLiquidities, selModifyLiquiditiesWithoutUnlock]

@@ -62,6 +62,15 @@ theorem permit2_quiet :
   · exact (forwarder_parts .permit rfl (by decide +kernel) single frame).2
   · exact (forwarder_parts .permitBatch rfl (by decide +kernel) (List.mem_singleton.mp batch) frame).2
 
+/-- **The Permit2 forwarders store nothing to `nextTokenId`**: they store nothing. -/
+theorem permit2_sparesNextId :
+    PosmSparesNextIdOn (· ∈ [Entry.permit.selector, Entry.permitBatch.selector]) := by
+  intro F member frame _
+  rcases List.mem_cons.mp member with single | batch
+  · exact sparesNextId_of_noSStore (forwarder_parts .permit rfl (by decide +kernel) single frame).1
+  · exact sparesNextId_of_noSStore
+      (forwarder_parts .permitBatch rfl (by decide +kernel) (List.mem_singleton.mp batch) frame).1
+
 /-- **The residual B2g split**, for any property of frames: the two forwarders and the
 initializer. -/
 theorem residual_of_parts {P : Frame.Run.Node → Prop}

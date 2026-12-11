@@ -262,6 +262,22 @@ whatever its exit. -/
 theorem permit_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2b) :=
   fun _ member => permit_entries_frame_rules_at member
 
+/-- **Row B2b stores nothing to `nextTokenId`**: every store's key hashes a pair the frame hashed. -/
+theorem permit_entries_sparesNextId : PosmSparesNextIdOn (· ∈ rowB2b) := by
+  intro F member frame apart w store
+  obtain ⟨entry, eq⟩ := permitEntryOf member
+  have walk := permitFrameWalk entry (permitSelectorWord entry eq) frame
+  cases evidenceOf eq ((walk w store.1).1 store.2.1) with
+  | nonce write =>
+    obtain ⟨holder, index, inner, outer, atKey⟩ := write
+    exact not_nextId_of_pair apart outer atKey store
+  | approve _ write =>
+    obtain ⟨seen, atKey, -⟩ := write
+    exact not_nextId_of_pair apart seen atKey store
+  | operator _ write =>
+    obtain ⟨op, -, -, inner, outer, atKey, -, -⟩ := write
+    exact not_nextId_of_pair apart outer atKey store
+
 /-- **Every spawn of a frame of row B2b is a `PermitCall`** (F2, H-self): static, to the
 `ecrecover` precompile or with data beginning `0x16` (`isValidSignature`) or empty. -/
 theorem permit_entries_spawns {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2b)

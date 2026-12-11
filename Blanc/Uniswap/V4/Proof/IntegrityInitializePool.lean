@@ -49,6 +49,29 @@ theorem initializePool_frame_rules : PosmFrameRulesOn (· = Entry.initializePool
 theorem initializePool_quiet : PosmQuietOn (· = Entry.initializePool.selector) :=
   fun _ selector frame => (initializePool_parts selector frame).2
 
+/-- **The pool initializer stores nothing to `nextTokenId`**: it stores nothing. -/
+theorem initializePool_sparesNextId : PosmSparesNextIdOn (· = Entry.initializePool.selector) :=
+  fun _ selector frame _ => sparesNextId_of_noSStore (initializePool_parts selector frame).1
+
+/-- **B2g stores nothing to `nextTokenId`**: every entry selector outside rows B2a–B2f and B2h. -/
+theorem other_entry_sparesNextId : PosmSparesNextIdOn OtherEntry := by
+  have views : ∀ F : Frame.Run.Node,
+      entrySelector F ∈ Blanc.Lift.UniswapV4.PositionManager.ViewSites.selectors →
+        PosmFrame F → PosmPreApart (ownHashes F) → SparesNextId F := by
+    intro F member frame _
+    have permitted := view_quiet member frame
+    exact sparesNextId_of_noSStore fun w hw op => by have h := permitted w hw; rw [op] at h; cases h
+  have fallback : ∀ F : Frame.Run.Node,
+      entrySelector F ∉ Blanc.Lift.UniswapV4.PositionManager.FallbackDispatch.dispatchedSelectors →
+        PosmFrame F → PosmPreApart (ownHashes F) → SparesNextId F := by
+    intro F absent frame _
+    have quiet := fallback_quiet absent frame
+    exact sparesNextId_of_noSStore fun w hw op => by have h := quiet w hw; rw [op] at h; cases h
+  exact otherEntry_of_parts (P := fun F => PosmFrame F → PosmPreApart (ownHashes F) → SparesNextId F)
+    views external_views_sparesNextId
+    (residual_of_parts (P := fun F => PosmFrame F → PosmPreApart (ownHashes F) → SparesNextId F)
+      permit2_sparesNextId initializePool_sparesNextId) fallback
+
 /-- **B2g**: the frame rules for every entry selector outside rows B2a–B2f and B2h. -/
 theorem other_entry_frame_rules : PosmFrameRulesOn OtherEntry :=
   other_entry_rules_of_initializePool initializePool_frame_rules

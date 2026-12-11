@@ -115,6 +115,16 @@ theorem pairPre_eq {key key' base base' : U256}
 
 theorem zeroOffset : 0 ∈ slotOffsets := by decide
 
+/-- **A store whose key hashes a pair the frame hashed is not to `nextTokenId`**, under the hash
+premise for the frame's own preimages (its plain-slot clause). -/
+theorem not_nextId_of_pair {F w : Frame.Run.Node} (apart : PosmPreApart (ownHashes F)) {k b : U256}
+    (seen : pairPre k b ∈ ownHashes F) (key : SStoreKey w = keccakTwoWords k b) :
+    ¬ StoreTo F w Posm.nextTokenIdSlot := by
+  intro store
+  have eq := store.2.2
+  rw [key, ← pairPre_zero] at eq
+  exact apart.2 _ seen 0 zeroOffset _ (by decide) eq
+
 theorem alignWrite {F w : Frame.Run.Node} {ref : World} {t : U256} {a : Address}
     (apart : PosmPreApart (ownHashes F ++ watchedPre ref t a))
     {src srcBase dst dstBase : U256} {j : Nat} (offset : j ∈ slotOffsets)
@@ -286,6 +296,21 @@ theorem approval_entries_quiet : PosmQuietOn (· ∈ rowB2a) := by
   have safe := free x hx
   rw [decoded] at safe
   cases safe
+
+/-- **Row B2a stores nothing to `nextTokenId`**: every store's key hashes a pair the frame hashed. -/
+theorem approval_entries_sparesNextId : PosmSparesNextIdOn (· ∈ rowB2a) := by
+  intro F member frame apart w store
+  obtain ⟨entry, eq⟩ := approvalEntryOf member
+  cases positionManagerStores entry eq frame store.1 store.2.1 with
+  | approval _ write =>
+    obtain ⟨token, -, observed, atKey, _⟩ := write
+    exact not_nextId_of_pair apart observed atKey store
+  | operator _ write =>
+    obtain ⟨op, inner, outer, atKey, -⟩ := write
+    exact not_nextId_of_pair apart outer atKey store
+  | nonce write =>
+    obtain ⟨holder, index, inner, outer, atKey⟩ := write
+    exact not_nextId_of_pair apart outer atKey store
 
 /-- **A frame of row B2a spawns nothing** (F2, H-self). -/
 theorem approval_entries_no_spawn {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2a)

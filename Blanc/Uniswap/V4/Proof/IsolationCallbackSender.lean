@@ -8,7 +8,8 @@ import Blanc.Uniswap.V4.Proof.IntegrityShellReadsHeld
 Goal `blanc-uniswap-line-v1`, WP5 (request isolation). In a frame of the position manager entered
 with `unlockCallback`, the `onlyPoolManager` check (`0x18b5`) comes before every message
 instruction, and its failing side reverts. So every spawn on the frame's own spine is made with the
-pool manager as the frame's sender (`callback_spawnsFromManager`).
+pool manager as the frame's sender (`callback_spawnsFromManager`), and a frame another account
+sent stores nothing (`callback_noSStore_of_notManager`).
 -/
 
 namespace Blanc.Lift.UniswapV4.PositionManager.CallbackActions
@@ -18,14 +19,15 @@ open ApprovalWalk SubscribeWalk HandlerKit HandlerEntry ShellLoop ModifyCallHead
 
 variable {F : Frame.Run.Node}
 
-/-- **The `unlockCallback` arm, from its wrapper**: every spawn is made with the pool manager as
-the frame's sender. -/
+/-- **The `unlockCallback` arm, from its wrapper**: every store and every spawn is made with the pool
+manager as the frame's sender. -/
 theorem callbackArm_fromManager {nd : Frame.Run.Node} {M : Memory} {W : World} {s0 : U256}
     {st : List U256}
     (hs : SFunc.RunPrefix cert nd t_0209_c358 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = s0 :: st) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W) :
-    Ahead F (fun _ => True) (fun _ _ => F.start.context.caller = ShellReadsWalk.poolManager)
+    Ahead F (fun _ => F.start.context.caller = ShellReadsWalk.poolManager)
+      (fun _ _ => F.start.context.caller = ShellReadsWalk.poolManager)
       nd none := by
   dsimp only [t_0209_c358] at hs
   step_spine_all
@@ -73,10 +75,10 @@ theorem callbackArm_fromManager {nd : Frame.Run.Node} {M : Memory} {W : World} {
   intro nx pass _ _ _ _ _
   have same : F.start.context.caller = ShellReadsWalk.poolManager :=
     Address.toU256_inj ((WordBits.U256.sub_eq_zero_iff'.mp pass).trans (by decide +kernel))
-  exact fun _ _ _ => ⟨fun _ => trivial, fun _ _ => same⟩
+  exact fun _ _ _ => ⟨fun _ => same, fun _ _ => same⟩
 
-/-- **`unlockCallback`, from the frame's first instruction**: every spawn on the frame's spine is
-made with the pool manager as the frame's sender. -/
+/-- **`unlockCallback`, from the frame's first instruction**: every store and every spawn on the
+frame's spine is made with the pool manager as the frame's sender. -/
 theorem callbackFrame_fromManager
     (selector : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat =
       Bytes.toU256 [0x91, 0xdd, 0x73, 0x46])
@@ -85,7 +87,8 @@ theorem callbackFrame_fromManager
     (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W) :
-    Ahead F (fun _ => True) (fun _ _ => F.start.context.caller = ShellReadsWalk.poolManager)
+    Ahead F (fun _ => F.start.context.caller = ShellReadsWalk.poolManager)
+      (fun _ _ => F.start.context.caller = ShellReadsWalk.poolManager)
       nd none :=
   fromStart (idx := 358) (by decide +kernel) rfl (by decide) selector long sized hs hc hst hm hw
     fun _ _ _ _ hs hc hst hm hw => callbackArm_fromManager hs hc hst hm hw
@@ -115,5 +118,25 @@ theorem callback_spawnsFromManager {F : Frame.Run.Node} (entry : entrySelector F
     word long sized.1 spine rfl frame.entered.stack memory rfl List.suffix_rfl
   intro c s member spawn
   exact ((ahead c member).2 s spawn).trans (by decide +kernel)
+
+/-- **A frame of the position manager entered with `unlockCallback` by an account other than the
+manager stores nothing**, at every node of its own spine, whatever its exit: the `onlyPoolManager`
+check comes before every store. -/
+theorem callback_noSStore_of_notManager {F : Frame.Run.Node}
+    (entry : entrySelector F = selCallbackEntry) (frame : PosmFrame F) (sized : FrameSized F)
+    (other : senderOf F ≠ manager) : ∀ w ∈ Frame.Run.spine F.run, ¬ IsSStoreNode w := by
+  have word := Blanc.Lift.UniswapV4.PoolManager.calldataWord_shr_of_selector entry
+    (by decide +kernel)
+  rw [show selCallbackEntry.toU256 = Bytes.toU256 [0x91, 0xdd, 0x73, 0x46] by decide +kernel] at word
+  have long := Blanc.Lift.UniswapV4.PositionManager.ShellLock.four_le_length
+    (S := [0x91, 0xdd, 0x73, 0x46]) rfl (by decide) (entry.trans (by decide +kernel))
+  obtain ⟨tree, found, spine⟩ := lift_prefix_node cert_check frame.code frame.entered.pc
+  cases Option.some.inj (found.symm.trans (show cert.prog[0]? = some t_0000_c0 from rfl))
+  have memory : F.start.state.memory.ByteEq Memory.empty :=
+    frame.entered.memory ▸ Memory.ByteEq.refl _
+  have ahead := Blanc.Lift.UniswapV4.PositionManager.CallbackActions.callbackFrame_fromManager
+    word long sized.1 spine rfl frame.entered.stack memory rfl List.suffix_rfl
+  intro w member store
+  exact other (((ahead w member).1 store).trans (by decide +kernel))
 
 end Blanc.V4.Proof

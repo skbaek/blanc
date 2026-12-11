@@ -46,6 +46,10 @@ theorem multicall_frame_rules : PosmFrameRulesOn (· ∈ rowB2h) := by
   obtain ⟨shape, stores⟩ := frame_rules_without_stores (F := F) noPersistent noTransient sends
   exact ⟨shape, fun ref t a _ => stores ref t a⟩
 
+/-- **Row B2h stores nothing to `nextTokenId`**: the wrapper stores nothing. -/
+theorem multicall_sparesNextId : PosmSparesNextIdOn (· ∈ rowB2h) :=
+  fun _ member frame _ => sparesNextId_of_noSStore (multicall_parts member frame).1
+
 /-- **Row B2h is quiet**: the wrapper writes no transient word and calls only itself. -/
 theorem multicall_quiet : PosmQuietOn (· ∈ rowB2h) :=
   fun _ member frame => (multicall_parts member frame).2

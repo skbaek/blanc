@@ -1680,6 +1680,8 @@ CONTRACTS["uniswap-v4"] += [
     "Uniswap.V4.Proof.IsolationQuietRows",
     "Uniswap.V4.Proof.IsolationUntouched",
     "Uniswap.V4.Proof.IsolationUntouchedAxioms",
+    "Uniswap.V4.Proof.IsolationNextId",
+    "Uniswap.V4.Proof.IsolationNextIdAxioms",
     "Uniswap.V4.Proof.SolvencyByRulesCallProof",
     "Uniswap.V4.Proof.SolvencyCallCore",
     "Uniswap.V4.Proof.SolvencyEtherProof",

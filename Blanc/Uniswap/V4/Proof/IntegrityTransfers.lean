@@ -228,6 +228,14 @@ theorem transfer_entries_quiet : PosmQuietOn (· ∈ rowB2c) := by
     · rw [selector] at sent
       exact (by decide +kernel : selUnlockSent ∉ sentSelectors) sent
 
+/-- **Row B2c stores nothing to `nextTokenId`**: every store's key hashes a pair the frame hashed. -/
+theorem transfer_entries_sparesNextId : PosmSparesNextIdOn (· ∈ rowB2c) := by
+  intro F member frame apart w store
+  obtain ⟨entry, eq⟩ := transferEntryOf member
+  obtain ⟨key, base, seen, atKey, -⟩ :=
+    storeBase ((transferSteps entry eq frame w store.1).1 store.2.1)
+  exact not_nextId_of_pair apart seen atKey store
+
 /-- **Row B2c**: all integrity clauses in I0 for `transferFrom` and the two `safeTransferFrom`
 entries, proved from the deployed bytecode, for every frame of the position manager, whatever its
 exit (prefix form). -/

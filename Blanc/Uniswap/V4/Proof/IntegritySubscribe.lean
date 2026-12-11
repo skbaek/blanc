@@ -240,6 +240,14 @@ theorem subscribe_entries_quiet : PosmQuietOn (· ∈ rowB2d) := by
   exact ⟨fun _ hx => subscribe_no_tstore entry frame.code frame.entered.pc frame.entered.stack word hx,
     fun c s hc spawn _ => callSafe ((walk c hc).2 s spawn)⟩
 
+/-- **Row B2d stores nothing to `nextTokenId`**: every store's key hashes a pair the frame hashed. -/
+theorem subscribe_entries_sparesNextId : PosmSparesNextIdOn (· ∈ rowB2d) := by
+  intro F member frame apart w store
+  obtain ⟨entry, eq⟩ := subscribeEntryOf member
+  obtain ⟨tok, base, -, seen, atKey⟩ :=
+    subKey ((subscribeWalk entry (selectorWord entry eq) frame w store.1).1 store.2.1)
+  exact not_nextId_of_pair apart seen atKey store
+
 /-- **Row B2d**: all integrity clauses in I0 for `subscribe` and `unsubscribe`, for every frame of
 the position manager, whatever its exit (prefix form). -/
 theorem subscribe_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2d) := by

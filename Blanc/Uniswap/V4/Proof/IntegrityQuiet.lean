@@ -38,6 +38,26 @@ def QuietAt (F : Frame.Run.Node) : Prop := PosmFrame F → NoTStore F ∧ SendsN
 /-- **The entries whose selector satisfies `S` are quiet**, in every frame whatever its exit. -/
 def PosmQuietOn (S : Nat → Prop) : Prop := ∀ F : Frame.Run.Node, S (entrySelector F) → QuietAt F
 
+/-- **No store of the frame's own spine is to `nextTokenId`** (`Posm.nextTokenIdSlot`, slot 8). -/
+def SparesNextId (F : Frame.Run.Node) : Prop := ∀ w, ¬ StoreTo F w Posm.nextTokenIdSlot
+
+/-- **The entries whose selector satisfies `S` store nothing to `nextTokenId`**, in every frame of
+the position manager whatever its exit, under the hash premise for the frame's own preimages. -/
+def PosmSparesNextIdOn (S : Nat → Prop) : Prop :=
+  ∀ F : Frame.Run.Node, S (entrySelector F) → PosmFrame F → PosmPreApart (ownHashes F) →
+    SparesNextId F
+
+/-- A frame with no `SSTORE` on its spine stores nothing to `nextTokenId`. -/
+theorem sparesNextId_of_noSStore {F : Frame.Run.Node}
+    (none : ∀ w ∈ Frame.Run.spine F.run,
+      w.start.context.code.getOp w.start.pc ≠ some (.next (.plain .sstore))) : SparesNextId F :=
+  fun w store => none w store.1 store.2.1.1
+
+/-- The hash premise of a list gives it of its first part. -/
+theorem PosmPreApart.left_part {P Q : List Bytes} (apart : PosmPreApart (P ++ Q)) : PosmPreApart P :=
+  ⟨fun x hx y hy => apart.1 x (List.mem_append_left _ hx) y (List.mem_append_left _ hy),
+    fun x hx => apart.2 x (List.mem_append_left _ hx)⟩
+
 /-- A frame with no message instruction on its spine sends nothing. -/
 theorem sendsNoLiquidityAction_of_noSpawn {F : Frame.Run.Node}
     (noSpawn : ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x ≠ some s) : SendsNoLiquidityAction F :=
