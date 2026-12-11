@@ -90,13 +90,6 @@ theorem push_eq {s s' : Frame.State} {v : U256} {xs : List U256} (h : s'.stack =
     (hs : s.stack = xs) : s'.stack = v :: xs := by
   rw [h, hs]
 
-theorem pop2 {s s' : Frame.State} {d w a b : U256} {rest : List U256}
-    (hs : s.stack = a :: b :: rest) (pb : PopBurn [d, w] s s') : b = w ∧ s'.stack = rest := by
-  have h : s.stack = [d, w] ++ s'.stack := pb.machine.stack
-  rw [hs] at h
-  simp only [List.cons_append, List.nil_append, List.cons.injEq] at h
-  exact ⟨h.2.1, h.2.2.symm⟩
-
 theorem pop1 {s s' : Frame.State} {d a : U256} {rest : List U256}
     (hs : s.stack = a :: rest) (pb : PopBurn [d] s s') : s'.stack = rest := by
   have h : s.stack = [d] ++ s'.stack := pb.machine.stack
@@ -285,7 +278,10 @@ theorem leafAll {ctx : CallContext} {w : World} {nd : Frame.Run.Node} {f : SFunc
     refine SpineAll.last hpn (guard_of_op ?_)
     rw [opOf, hop]
     rename_i f
-    cases f <;> simp_all [leafQuiet, SFunc.headOp, guarded]
+    cases f <;> try rfl
+    all_goals
+      simp only [leafQuiet, Bool.and_eq_true, Bool.not_eq_true'] at hf
+      first | exact hf.1 | exact hf
   | _ => simp only [leafQuiet, Bool.false_eq_true] at hf
 
 set_option hygiene false in
@@ -294,7 +290,7 @@ set_option hygiene false in
 macro "pbw" : tactic => `(tactic| (
   refine SpineAll.branch hs (quiet hs rfl) (fun nx d hpn pb hc' hs' => ?_)
     (fun nx d cnd hnz hpn pb hc' hs' => ?_) <;>
-  (obtain ⟨hb, hst'⟩ := pop2 hst pb
+  (obtain ⟨hb, hst'⟩ := PopBurn.branchStack hst pb
    replace hst := hst'
    replace hw := pb.world_eq.trans hw
    replace hc := hc'.trans hc
@@ -306,7 +302,7 @@ set_option hygiene false in
 macro "pbn" : tactic => `(tactic| (
   refine SpineAll.branch hs (quiet hs rfl) (fun nx d hpn pb hc' hs' => ?_)
     (fun nx d cnd hnz hpn pb hc' hs' => ?_) <;>
-  (obtain ⟨hb, hst'⟩ := pop2 hst pb
+  (obtain ⟨hb, hst'⟩ := PopBurn.branchStack hst pb
    replace hst := hst'
    replace hc := hc'.trans hc
    replace hs := hs'
@@ -320,7 +316,7 @@ macro "pbtw " n:num ", " t:term : tactic => `(tactic| (
   rotate_left
   · cases Option.some.inj (hg.symm.trans (show cert.prog[$n]? = some $t from rfl))
   all_goals
-   (obtain ⟨hb, hst'⟩ := pop2 hst pb
+   (obtain ⟨hb, hst'⟩ := PopBurn.branchStack hst pb
     replace hst := hst'
     replace hw := pb.world_eq.trans hw
     replace hc := hc'.trans hc
@@ -1042,11 +1038,11 @@ macro "psel " n:num ", " t:term ", " l:term : tactic => `(tactic| (
     (fun nx g d cnd hnz hg hpn pb hc' hs' => ?_)
   rotate_left
   · cases Option.some.inj (hg.symm.trans (show cert.prog[$n]? = some $t from rfl))
-    obtain ⟨hb, hst'⟩ := pop2 hst pb
+    obtain ⟨hb, hst'⟩ := PopBurn.branchStack hst pb
     have hsel := U256.eqCheck_ne_zero_iff.mp (by rw [hb]; exact hnz)
     exact $l hs' (hc'.trans hc) (pb.world_eq.trans hw) (hsel := by rw [← hsel]; decide +kernel)
       hst' k
-  obtain ⟨hb, hst'⟩ := pop2 hst pb
+  obtain ⟨hb, hst'⟩ := PopBurn.branchStack hst pb
   replace hst := hst'
   replace hw := pb.world_eq.trans hw
   replace hc := hc'.trans hc
@@ -1060,9 +1056,9 @@ macro "psel0 " n:num ", " t:term ", " l:term : tactic => `(tactic| (
     (fun nx g d cnd hnz hg hpn pb hc' hs' => ?_)
   rotate_left
   · cases Option.some.inj (hg.symm.trans (show cert.prog[$n]? = some $t from rfl))
-    obtain ⟨hb, hst'⟩ := pop2 hst pb
+    obtain ⟨hb, hst'⟩ := PopBurn.branchStack hst pb
     exact $l hs' (hc'.trans hc) (pb.world_eq.trans hw) hst' k
-  obtain ⟨hb, hst'⟩ := pop2 hst pb
+  obtain ⟨hb, hst'⟩ := PopBurn.branchStack hst pb
   replace hst := hst'
   replace hw := pb.world_eq.trans hw
   replace hc := hc'.trans hc
@@ -1148,4 +1144,3 @@ theorem proxy_store_or_delegate {F : Frame.Run.Node} (hcode : F.start.context.co
   · exact .inl fun x hx hop => h ⟨x, hx, hop⟩
 
 end Blanc.V4.Usdc.ProxyWalk
-

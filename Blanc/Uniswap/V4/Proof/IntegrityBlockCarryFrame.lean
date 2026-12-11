@@ -1,3 +1,4 @@
+import Blanc.Chain.PlaceCarry
 import Blanc.Chain.EtherHistoryCalls
 import Blanc.Lift.UniswapV4.PositionManager.DelegateSite
 import Blanc.Lift.UniswapV4.PoolManager.MulticallSelector
@@ -304,44 +305,6 @@ theorem NextAt.sload_other {F : Frame.Run.Node} {i : Nat} (c : NextAt F i) {a : 
   unfold sload
   exact congrArg U256.toNat
     (Blanc.Lift.next_sload_eq (.inl coded) c.stepped fun _ recipient => absurd recipient other)
-
-/-- A frame's last instruction keeps a protected account's storage, if the frame does not run as
-it or the instruction is no `SELFDESTRUCT`. -/
-theorem HaltAt.storage_kept {F : Frame.Run.Node} {i : Nat} (c : HaltAt F i) {a : Address}
-    (prot : c.r.state.world.state.Protected a)
-    (safe : c.r.context.recipient ≠ a ∨ c.r.getOp ≠ some (.halt .selfdestruct)) :
-    ∀ e, c.out = .ok e → Frame.rawFinished c.out = true →
-      (e.state.world.state.get a).storage = (c.r.state.world.state.get a).storage := by
-  intro e out finished
-  have stepped : step c.r = .ok (.exit e) := by
-    rw [c.stepped, out]
-    rfl
-  rcases safe with other | noDestruct
-  · exact (step_keeps a c.r (.exit e) other prot stepped).storage
-  · rcases e with ⟨o, s⟩ | ⟨o, s⟩ | ⟨o, s⟩
-    · exact congrArg (fun st : State => (st.get a).storage) (finished_step_state noDestruct stepped).1
-    · rw [out] at finished
-      cases finished
-    · rw [out] at finished
-      cases finished
-
-/-- **A kept call returns its child's exit world to the caller**, for every account holding code at
-the call site. -/
-theorem RanAt.returned_kept {F : Frame.Run.Node} {i : Nat} (c : RanAt F i) {a : Address}
-    (coded : (c.r.state.world.state.get a).code.size ≠ 0) (kept : succeeded c.made.result = true) :
-    ∃ e, c.raw = .ok e ∧ AccountKept a e.state.world c.state.world := by
-  have commits : Frame.settlementCommits c.f c.raw = true :=
-    (succeeded_bind_settle c.f c.raw).symm.trans kept
-  obtain ⟨out', gas, sg, w, sub, trail, success⟩ := Frame.settlementCommits_iff.mp commits
-  obtain ⟨e, rawEq, settled⟩ := Except.bind_eq_ok success
-  have settleKept : AccountKept a e.state.world w :=
-    (settle_world settled).2 a (create_recipient_ne c.stepped coded)
-  obtain ⟨res, resEq, world⟩ := resumeCaller_ok_world c.returned
-  rw [success] at resEq
-  cases resEq
-  refine ⟨e, rawEq, ?_⟩
-  rw [world]
-  exact settleKept
 
 end Blanc.Chain.CallView
 

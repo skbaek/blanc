@@ -190,13 +190,6 @@ theorem push_eq {s s' : Frame.State} {v : U256} {xs : List U256} (h : s'.stack =
     (hs : s.stack = xs) : s'.stack = v :: xs := by
   rw [h, hs]
 
-theorem pop2 {s s' : Frame.State} {d w a b : U256} {rest : List U256}
-    (hs : s.stack = a :: b :: rest) (pb : PopBurn [d, w] s s') : b = w ∧ s'.stack = rest := by
-  have h : s.stack = [d, w] ++ s'.stack := pb.machine.stack
-  rw [hs] at h
-  simp only [List.cons_append, List.nil_append, List.cons.injEq] at h
-  exact ⟨h.2.1, h.2.2.symm⟩
-
 theorem burn_eq {s s' : Frame.State} {xs : List U256} (hb : Burn s s') (hs : s.stack = xs) :
     s'.stack = xs := by
   rw [← hs]
@@ -271,7 +264,7 @@ theorem route_spineAllBy {Φ K : Frame.Run.Node → Prop} (away : AwayBy Φ) {se
     have hst := push_eq (step_push run).1 hst
     refine SpineAll.branchTo hs (away.tree hs rfl ((congrArg CallContext.code hc).trans hctx))
       (fun nx _ _ pb _ _ => ?_) (fun nx g _ _ _ hg hpn _ hc' hs => ?_)
-    · exact ((U256.eqCheck_eq_zero_iff.mp (pop2 hst pb).1) eq.symm).elim
+    · exact ((U256.eqCheck_eq_zero_iff.mp (PopBurn.branchStack hst pb).1) eq.symm).elim
     · cases Option.some.inj (hg.symm.trans entry)
       exact k nx hs (hc'.trans hc) (hk.tail hpn)
   | miss ne _ ih =>
@@ -285,8 +278,8 @@ theorem route_spineAllBy {Φ K : Frame.Run.Node → Prop} (away : AwayBy Φ) {se
     have hst := push_eq (step_push run).1 hst
     refine SpineAll.branchTo hs (away.tree hs rfl ((congrArg CallContext.code hc).trans hctx))
       (fun nx _ hpn pb hc' hs => ?_) (fun nx _ _ w hw _ _ pb _ _ => ?_)
-    · exact ih entry hs (hc'.trans hc) (hk.tail hpn) (pop2 hst pb).2
-    · rw [← (pop2 hst pb).1] at hw
+    · exact ih entry hs (hc'.trans hc) (hk.tail hpn) (PopBurn.branchStack hst pb).2
+    · rw [← (PopBurn.branchStack hst pb).1] at hw
       exact (ne (U256.eqCheck_ne_zero_iff.mp hw).symm).elim
 
 /-- **From the frame's first instruction to a selector's wrapper**: the dispatcher's prologue
@@ -319,10 +312,10 @@ theorem dispatch_spineAllBy {Φ K : Frame.Run.Node → Prop} (away : AwayBy Φ) 
   a_next
   have hst := push_eq (step_push run).1 hst
   a_branch
-  · refine (U256.eqCheck_eq_zero_iff.mp (pop2 hst pb).1 (U256.ltCheck_eq_zero_of_toNat_le ?_)).elim
+  · refine (U256.eqCheck_eq_zero_iff.mp (PopBurn.branchStack hst pb).1 (U256.ltCheck_eq_zero_of_toNat_le ?_)).elim
     rw [U256.toNat_toU256_of_lt (by omega)]
     exact long
-  · have hst := (pop2 hst pb).2
+  · have hst := (PopBurn.branchStack hst pb).2
     dsimp only [t_0022_c0] at hs
     a_dest
     have hst := burn_eq hb hst
@@ -344,8 +337,8 @@ theorem dispatch_spineAllBy {Φ K : Frame.Run.Node → Prop} (away : AwayBy Φ) 
     a_next
     have hst := push_eq (step_push run).1 hst
     a_branch
-    · exact route_spineAllBy away route entry hs hc hctx hk (pop2 hst pb).2 arm
-    · rw [← (pop2 hst pb).1] at hw
+    · exact route_spineAllBy away route entry hs hc hctx hk (PopBurn.branchStack hst pb).2 arm
+    · rw [← (PopBurn.branchStack hst pb).1] at hw
       exact (first (U256.eqCheck_ne_zero_iff.mp hw).symm).elim
 
 /-- **The selector ladder**, for a property that holds away from the reads. -/
@@ -569,7 +562,7 @@ theorem callback_arm {nd : Frame.Run.Node} {ctx : CallContext}
         have hst := push_eq (step_push run).1 hst
         a_branch
         · have same : ctx.caller = poolManager :=
-            Address.toU256_inj ((WordBits.U256.sub_eq_zero_iff'.mp (pop2 hst pb).1).trans (by decide +kernel))
+            Address.toU256_inj ((WordBits.U256.sub_eq_zero_iff'.mp (PopBurn.branchStack hst pb).1).trans (by decide +kernel))
           exact fun _ _ _ => same
         · a_revert
       · a_revert
