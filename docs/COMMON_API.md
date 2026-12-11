@@ -6381,6 +6381,9 @@ every shared module with its own summary and the branches that cite it.
   (a spawning `CALL`/`STATICCALL` popped its words) and `call_spawn_message` (kind, target,
   storage account, caller, value, static flag and calldata of the `CALL` child),
   `staticcall_spawn_static`, on a fork without state gas.
+- [CallRunWords](../Blanc/Lift/CallRunWords.lean) gives `call_run_words` for
+  any CALL which resumed on a fork without state gas. It recovers all seven
+  operands even if the caller received an immediate refusal.
 - [SpineInvariant](../Blanc/Chain/SpineInvariant.lean) supplies `spine_all_of_edges`
   for carrying a world predicate from entry to every node of a frame.
   [SpineTransient](../Blanc/Lift/SpineTransient.lean) gives `quiet_parentNext_transient`
