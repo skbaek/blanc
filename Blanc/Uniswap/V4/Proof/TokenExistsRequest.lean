@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.LiquidityCallData
+import Blanc.Uniswap.V4.Proof.AddsAsAsked
 
 /-! # The token exists at an increase's or a decrease's liquidity call
 
@@ -282,6 +283,47 @@ theorem request_tokenExistsAt {F : Frame.Run.Node} (frame : PosmFrame F) (sized 
   unfold loadedOwner nodeWorldN at owner ⊢
   rw [recip] at owner ⊢
   rw [same]
+  exact owner
+
+/-- An increase's first parameter word is its token. -/
+theorem increase_word0 (c : UInt8) (t : U256) (ask : AddAsk) :
+    PosmAction.word ⟨c, increaseParams t ask⟩ 0 = t :=
+  U256.toNat_inj _ _ (action_word_of (pre := [])
+    (rest := wordOf ask.liquidity.val ++ wordOf ask.max0.val ++ wordOf ask.max1.val ++ wordOf 160 ++
+      Lp.abiBytes ask.hookData)
+    (by simp only [increaseParams, List.append_assoc, List.nil_append]) rfl (U256.toNat_lt t))
+
+/-- A decrease's first parameter word is its token. -/
+theorem decrease_word0 (c : UInt8) (t : U256) (ask : RemoveAsk) :
+    PosmAction.word ⟨c, decreaseParamsFor t ask⟩ 0 = t :=
+  U256.toNat_inj _ _ (action_word_of (pre := [])
+    (rest := wordOf ask.liquidity.val ++ wordOf ask.min0.val ++ wordOf ask.min1.val ++ wordOf 160 ++
+      Lp.abiBytes ask.hookData)
+    (by simp only [decreaseParamsFor, List.append_assoc, List.nil_append]) rfl (U256.toNat_lt t))
+
+/-- **`TokenExistsAtGuard`, from the liquidity round's walk**: a finished frame of such a request
+makes its `modifyLiquidity` call (`LiquidityRoundCalls`), and that call lies after a node of the
+frame where the token's owner is not zero (`request_tokenExists`; the frame runs as the position
+manager, so its loaded owner is `Lp.owner`). -/
+theorem tokenExistsAtGuard (rounds : LiquidityRoundCalls) : TokenExistsAtGuard := by
+  intro F pay t a shape frame sized _ settles data short fin
+  have facts : (a.code = 0x00 ∨ a.code = 0x01) ∧ 32 ≤ a.params.length ∧ a.word 0 = t := by
+    rcases shape with ⟨ask, rfl⟩ | ⟨ask, rfl⟩
+    · refine ⟨Or.inl rfl, ?_, increase_word0 _ t ask⟩
+      simp only [increaseParams, List.length_append, wordOf, U256.length_toBytes]
+      omega
+    · refine ⟨Or.inr rfl, ?_, decrease_word0 _ t ask⟩
+      simp only [decreaseParamsFor, List.length_append, wordOf, U256.length_toBytes]
+      omega
+  obtain ⟨incdec, long, word0⟩ := facts
+  have low : a.code.toNat ≤ 0x02 := by
+    rcases incdec with c | c <;> rw [c] <;> decide
+  obtain ⟨x, hx, s, sp, -, sel, -⟩ := rounds F pay a frame sized settles low data short fin
+  obtain ⟨g, hg, -, owner⟩ :=
+    request_tokenExists frame sized .withoutUnlock settles incdec long data short x hx s sp sel
+  have recip : F.start.context.recipient = Posm.addr := beq_iff_eq.mp frame.runsAs
+  refine ⟨g, hg, ?_⟩
+  rw [Lp.owner_eq, Posm.word, ← recip, ← word0]
   exact owner
 
 end Blanc.V4.Proof.TokenExistsRequest
