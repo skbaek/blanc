@@ -1694,6 +1694,8 @@ CONTRACTS["uniswap-v4"] += [
     "Uniswap.V4.Proof.WithdrawalJoinSeedsAxioms",
     "Uniswap.V4.Proof.WithdrawalJoinSites",
     "Uniswap.V4.Proof.WithdrawalJoinSitesAxioms",
+    "Uniswap.V4.Proof.WithdrawalJoinPayments",
+    "Uniswap.V4.Proof.WithdrawalJoinPaymentsAxioms",
     "Uniswap.V4.Proof.WithdrawalJoinTx",
     "Uniswap.V4.Proof.WithdrawalJoinTxAxioms",
     "Uniswap.V4.Proof.WithdrawalJoinTxParts",
