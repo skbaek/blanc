@@ -95,8 +95,7 @@ theorem Lp.walkFigureOf_le (subscribed : Bool) (g0 g1 : Nat) (ether0 : Bool) (ta
   dsimp only
   cases subscribed
   · simpa only [Bool.false_eq_true, ↓reduceIte] using hrem
-  · simp only [↓reduceIte, Lp.bundledFigure]
-    exact Nat.add_le_add_left (Lp.passing_mono hrem) 237600
+  · simp only [↓reduceIte, Nat.le_refl]
 
 /-- The tight figure is `Lp.walkFigureOf` at the words it reads off the world. -/
 theorem Lp.tightFigure_eq (fork : Fork) (w : World) (held : Holding) (ask : Ask) :
@@ -116,6 +115,98 @@ theorem Lp.tightFigure_le_walkFigure (fork : Fork) (w : World) (held : Holding) 
   refine (Lp.walkFigureOf_le _ _ _ _ _ _ _ _ _ _ _).trans ?_
   unfold Lp.walkFigure
   exact Nat.le_refl _
+
+/-! ### The manager's `modifyLiquidity` within its branch's figure
+
+The walk of a removal's `modifyLiquidity` (`modifyNegative_successfulCallKeepsAt`) asks that the
+call's gas cover the prefix's charge, the fees' `48924`, the clears' charges, the route's reserve and
+the `4609` of the event and the postings. Each is decided by a word of the frame's world: the two
+ticks' flip flags (`lowerSame`, `upperSame`; the clears follow the same flags, as the words the walk
+keeps at `0x280` and `0x2c0`) and the tick against the range, read for the fee growth and for the
+route. Given those **branch facts**, the walk's need is at most `Lp.modifyFigureAt` of the branch. -/
+
+open Blanc.Lift.UniswapV4 Blanc.Lift.UniswapV4.PoolManager.GasModify in
+/-- A charge decided by a word that is zero when the branch says so is at most the branch's. -/
+theorem Lp.flagCharge_le {b : Bool} {w : U256} (h : b = false → w = 0) {x y : Nat} (hxy : x ≤ y) :
+    (if w = 0 then x else y) ≤ (if b then y else x) := by
+  cases b
+  · rw [h rfl, if_pos rfl]
+    exact Nat.le_refl x
+  · split <;> simp only [↓reduceIte] <;> omega
+
+open Blanc.Lift.UniswapV4 Blanc.Lift.UniswapV4.PoolManager.GasModify in
+/-- The fee growth's reserve is its price side's term. -/
+theorem Lp.insideBranchReserve_eq {ct lo up : U256} {side : Lp.PriceSide}
+    (h : Lp.priceSide ct.toInt lo.toInt up.toInt = side) :
+    insideBranchReserve ct lo up =
+      (match side with | .below => 8463 | .inside => 12744 | .above => 8501) := by
+  unfold Lp.priceSide at h
+  unfold insideBranchReserve
+  by_cases a : ct.toInt < lo.toInt
+  · rw [if_pos a] at h ⊢
+    subst h
+    rfl
+  · rw [if_neg a] at h ⊢
+    by_cases b : ct.toInt < up.toInt
+    · rw [if_pos b] at h ⊢
+      subst h
+      rfl
+    · rw [if_neg b] at h ⊢
+      subst h
+      rfl
+
+open Blanc.Lift.UniswapV4 Blanc.Lift.UniswapV4.PoolManager.GasModify in
+/-- The route's reserve is its price side's term. -/
+theorem Lp.negativeRouteReserve_eq {tick lo up : U256} {side : Lp.PriceSide}
+    (h : Lp.priceSide tick.toInt lo.toInt up.toInt = side) :
+    PoolManager.negativeRouteReserve tick lo up =
+      (match side with | .below => 5439 | .inside => 32334 | .above => 5124) := by
+  unfold Lp.priceSide at h
+  unfold PoolManager.negativeRouteReserve
+  by_cases a : tick.toInt < lo.toInt
+  · rw [if_pos a] at h ⊢
+    subst h
+    rfl
+  · rw [if_neg a] at h ⊢
+    by_cases b : tick.toInt < up.toInt
+    · rw [if_pos b] at h ⊢
+      subst h
+      rfl
+    · rw [if_neg b] at h ⊢
+      subst h
+      rfl
+
+open Blanc.Lift.UniswapV4 Blanc.Lift.UniswapV4.PoolManager.GasModify in
+/-- **The removal's `modifyLiquidity` needs at most its branch's figure.** For the frame's world `W`
+and context `ctx`, the words `lower` and `upper` the walk keeps for the clears, the tick `ct` read for
+the fee growth and the tick `tick` read for the route: when a tick the branch does not clear has
+neither its bitmap flipped (`flipLo`, `flipHi`) nor its record cleared (`clearLo`, `clearHi`), and both
+ticks lie on the branch's price side (`insideAt`, `routeAt`), the gas the walk asks for is at most
+`Lp.modifyFigureAt lc uc side`. These are the branch facts the frame's world must be shown to give. -/
+theorem Lp.modifyBudget_le_figureAt (W : World) (ctx : CallContext) {ct tick lo up lower upper : U256}
+    {lc uc : Bool} {side : Lp.PriceSide}
+    (flipLo : lc = false → U256.eqCheck (lowerSame W ctx) 0 = 0)
+    (flipHi : uc = false → U256.eqCheck (upperSame W ctx) 0 = 0)
+    (clearLo : lc = false → lower = 0) (clearHi : uc = false → upper = 0)
+    (insideAt : Lp.priceSide ct.toInt lo.toInt up.toInt = side)
+    (routeAt : Lp.priceSide tick.toInt lo.toInt up.toInt = side) :
+    (tickFlagsCharge W ctx + 2297 + insideBranchReserve ct lo up + 2365 + 24387) + 48924 +
+        ((if lower = 0 then 26 else 66461) + (if upper = 0 then 20 else 66455) + 15 +
+          PoolManager.negativeRouteReserve tick lo up) + 4609 ≤
+      Lp.modifyFigureAt lc uc side := by
+  have f1 := Lp.flagCharge_le flipLo (show 10 ≤ 24432 by decide)
+  have f2 := Lp.flagCharge_le flipHi (show 29 ≤ 24450 by decide)
+  have c1 := Lp.flagCharge_le clearLo (show 26 ≤ 66461 by decide)
+  have c2 := Lp.flagCharge_le clearHi (show 20 ≤ 66455 by decide)
+  unfold tickFlagsCharge Lp.modifyFigureAt
+  rw [Lp.insideBranchReserve_eq insideAt, Lp.negativeRouteReserve_eq routeAt]
+  cases side <;> simp only at * <;> omega
+
+/-- Every branch's figure covers the walk's costliest prefix (`144367`), and is at most the
+costliest branch's (`Lp.modifyFigure`, `363165`). -/
+theorem Lp.modifyFigureAt_ge (lc uc : Bool) (side : Lp.PriceSide) :
+    144367 ≤ Lp.modifyFigureAt lc uc side := by
+  cases lc <;> cases uc <;> cases side <;> decide
 
 /-! ### The figures by branch (at `g0 = 0`, `g1 = 30000`, ether in currency 0, a token in currency 1)
 

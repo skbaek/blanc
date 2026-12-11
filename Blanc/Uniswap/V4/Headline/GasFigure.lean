@@ -142,6 +142,12 @@ def Lp.payPairFigureOf (g0 arm0 arm1 : Nat) : Nat :=
 
 /-- **The tight figure over plain inputs.**
 
+For a position with a subscriber the figure is the bundle's at its costliest
+(`Lp.bundledFigure`, every branch, currency and tariff at its worst): the subscriber's
+notification runs outside code before the removal, and that code can move the price, the ticks'
+gross liquidity and the recipient's account, so the words of the world the transaction lands in do
+not decide the removal's branch.
+
 * `subscribed`: whether the position has a subscriber (the request is then the bundle).
 * `g0`, `g1`: the gas the ask gives the paying calls of currency 0 and currency 1.
 * `ether0`: whether currency 0 is ether (address zero; currency 1 never is).
@@ -157,7 +163,7 @@ def Lp.walkFigureOf (subscribed : Bool) (g0 g1 : Nat) (ether0 : Bool) (tariff am
   let arm0 := if ether0 then Lp.etherArmFigure tariff g0 else Lp.tokenArmFigure g0
   let removal := 4258 + Lp.passing (3690 + Lp.passing (23971 + modify +
     (841 + (650 + Lp.payPairFigureOf g0 arm0 (Lp.tokenArmFigure g1)))))
-  if subscribed then 237600 + Lp.passing removal else removal
+  if subscribed then Lp.bundledFigure g0 g1 else removal
 
 /-- **What the ether send is charged in world `w`**, for a request from `held`'s owner paying
 `ask.recipient`: warm if the recipient is the owner (the sender), cold otherwise; the recipient's
