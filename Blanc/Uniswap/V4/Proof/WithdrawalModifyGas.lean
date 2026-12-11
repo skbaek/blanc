@@ -374,6 +374,20 @@ private theorem Lp.modifyChild_gasBounds {ctx : CallContext} {before : World} {s
   have hle := except64th_le (s.machine.gasLeft - acc)
   omega
 
+/-- **The actual callback of a request frame**: the frame entered at `start` reaches a `CALL`
+spawning a frame of one of the two contracts (the `unlock`), which is entered and reaches a `CALL`
+spawning `callback`, which is entered at its context with state `state`. The request walks
+(`Lp.withdrawalUntil_finishesWithCallbackKeepsTo`, `Lp.withdrawalUntil_tried_opensThenActual`)
+hand this to their continuations; with any run of `start`, it places what the callback's run tries
+among what that run tries (`Headline.withdrawal_reached_child_run`, twice). -/
+def Lp.ActualCallback (start : Frame.Running) (callback : Frame) (state : Frame.State) : Prop :=
+  ∃ (atUnlock : Frame.Running) (unlock : Frame) (p : Pending) (pc : Nat)
+    (entry atCallback : Frame.Running) (q : Pending) (qc : Nat),
+    Nonempty (Frame.Run.Prefix start atUnlock) ∧ step atUnlock = .ok (.spawn unlock p pc) ∧
+    Lp.Ours unlock.message.context ∧ enter unlock = .run entry ∧
+    Nonempty (Frame.Run.Prefix entry atCallback) ∧ step atCallback = .ok (.spawn callback q qc) ∧
+    enter callback = .run ⟨0, callback.message.context, state⟩
+
 /-- **The withdrawal frame's calls, exactly**: `Lp.withdrawalUntil_finishesWithCallbackBounded`
 keeping the calls. The frame makes one call, the `unlock`, made in its context with code that ran;
 that call makes one call, the `unlockCallback`, with code that ran, whose run keeps `Qc wc` for a
@@ -407,6 +421,7 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeepsTo {ctx : CallContext}
       child.message.gas ≤ G →
       child.message.gas < 2 ^ 256 →
       Sh (Lp.callbackWorld W ctx.caller) state [] Memory.empty child.message.gas 0 →
+      Lp.ActualCallback ⟨0, ctx, s⟩ child state →
       ∃ out, RunKeeps ⟨0, child.message.context, state⟩
         (.ok (.finished PositionManager.GasCallback.modifyLiquiditiesUnlockReply out)) (Qc out.world) ∧
         (out.world.transientStorage.getD manager .empty).get PoolManager.countSlotU256 = 0) :
@@ -508,6 +523,8 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeepsTo {ctx : CallContext}
                   actualStatic actualDepth rfl actualPacket actualWorld
                   ((except64th_mono (Nat.sub_le_sub_right floor 3690)).trans callbackFloor)
                   callbackLe callbackWidth initial
+                  ⟨atCall, child, _, _, entered, atCallback, _, _, preCall, spawn,
+                    .inl ⟨managerRecipient, mgrCode⟩, before, enteredToCall, callbackSpawn, callbackEntry⟩
               let reply := PositionManager.GasCallback.modifyLiquiditiesUnlockReply
               let touched := out.recordTouch actualCallback.message.context.block.rules true
                 actualCallback.message.context.recipient
@@ -575,7 +592,8 @@ theorem Lp.withdrawalUntil_finishesWithCallbackKeeps {ctx : CallContext}
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧ Locked out.world := by
   obtain ⟨out, run, rest⟩ := Lp.withdrawalUntil_finishesWithCallbackKeepsTo (Qc := fun _ => Qc)
     w t x r deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hfresh hg hG
-    executeCallback
+    fun child state a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 _ =>
+      executeCallback child state a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12
   exact ⟨out, run.mono fun L hL => CallView.CallsAre.mono (.cons (fun _ _ ⟨a1, a2, a3, inner⟩ =>
       ⟨a1, a2, a3, CallView.CallsAre.mono (.cons (fun _ _ ⟨b1, b2, b3, _, _, q⟩ =>
         ⟨b1, b2, b3, q⟩) .nil) inner⟩) .nil) hL, rest⟩
