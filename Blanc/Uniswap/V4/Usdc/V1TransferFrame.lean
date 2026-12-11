@@ -1,3 +1,4 @@
+import Blanc.Uniswap.V4.Usdc.V1Dispatch
 import Blanc.Uniswap.V4.Usdc.V1TransferBody
 import Blanc.Uniswap.V4.Usdc.V1BalancePreservation
 import Blanc.Lift.SpineFinish
@@ -152,79 +153,15 @@ private theorem transfer_wrapper {F nd : Frame.Run.Node} {before : World} {ctx :
       Blanc.Lift.UniswapV4.PoolManager.mask160_and_toAddress_toU256] at hst
     exact transfer_wrapper_call hs hc asUsdc hst hm hw
 
-/-- The word computed from calldata by the V1 dispatcher. -/
-def v1SelectorWord (cd : Bytes) : U256 :=
-  U256.and (Bytes.toU256 (cd.sliceD 0 32 0) / Nat.toU256 (2 ^ 224)) (Nat.toU256 (2 ^ 32 - 1))
-
-private def transferSelectorWord : U256 := Bytes.toU256 [0xa9, 0x05, 0x9c, 0xbb]
-
-private theorem transfer_dispatch_miss {F nd : Frame.Run.Node} {before : World}
-    {ctx : CallContext} {bs dest : Bytes} {hbs : bs.length ≤ 32} {hds : dest.length ≤ 32}
-    {tail : SFunc} {idx : Nat} {rest : List U256} {mem : Memory}
-    (ne : Bytes.toU256 bs ≠ transferSelectorWord)
-    (hs : SFunc.RunPrefix cert nd
-      (.next (.plain (.dup 0)) (.next (.push bs hbs) (.next (.plain .eq)
-        (.next (.push dest hds) (.branchTo tail idx))))) none)
-    (hc : nd.start.context = ctx) (hst : nd.start.state.stack = transferSelectorWord :: rest)
-    (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = before)
-    (k : ∀ n, SFunc.RunPrefix cert n tail none → n.start.context = ctx →
-      n.start.state.stack = transferSelectorWord :: rest → n.start.state.memory.ByteEq mem →
-      n.start.state.world = before → FinishesTransfer F before ctx.caller n none) :
-    FinishesTransfer F before ctx.caller nd none := by
-  step_spine_all
-  apply cpsPre_branchTo hs hc hst hm hw
-  · intro nx _ hs hc hst hm hw
-    exact k nx hs hc hst hm hw
-  · intro _ _ hit _ _ _ _ _ _
-    exact (ne (U256.eqCheck_ne_zero_iff.mp hit)).elim
-
-private theorem transfer_dispatch {F nd : Frame.Run.Node} {before : World} {ctx : CallContext}
-    {rest : List U256} {mem : Memory}
-    (hs : SFunc.RunPrefix cert nd t_0000_c0 none)
-    (hc : nd.start.context = ctx) (asUsdc : ctx.recipient = usdc)
-    (selectorIs : v1SelectorWord ctx.calldata = transferSelectorWord)
-    (hst : nd.start.state.stack = rest)
-    (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = before) :
-    FinishesTransfer F before ctx.caller nd none := by
-  dsimp only [t_0000_c0] at hs
-  repeat step_spine_input
-  apply cpsPre_branch hs hc hst hm hw
-  · intro nx _ hs hc hst hm hw
-    dsimp only [t_000d_c0] at hs
-    iterate 7 step_spine_input
-    change _ = (Nat.toU256 (2 ^ 32 - 1) &&& (Bytes.toU256 (ctx.calldata.sliceD 0 32 0) / Nat.toU256 (2 ^ 224))) :: rest at hst
-    rw [WordBits.U256.and_comm] at hst
-    change _ = v1SelectorWord ctx.calldata :: rest at hst
-    rw [selectorIs] at hst
-    iterate 21
-      apply transfer_dispatch_miss (by decide) hs hc hst hm hw
-      intro nx hs hc hst hm hw
-    dsimp only [t_011d_c0] at hs
-    step_spine_all
-    apply cpsPre_branchTo hs hc hst hm hw
-    · intro _ missed _ _ _ _ _
-      exact (U256.eqCheck_eq_zero_iff.mp missed rfl).elim
-    · intro nx g _ found hs hc hst hm hw
-      rw [show cert.prog[74]? = some t_0960_c74 from rfl] at found
-      cases Option.some.inj found
-      exact transfer_wrapper hs hc asUsdc hst hm hw
-  · intro nx _ hs hc hst hm hw
-    dsimp only [t_018b_c0] at hs
-    step_spine_all
-    exact transfer_revert_endpoint hs
-
 /-- Selector dispatch for every entered V1 transfer, including exits that throw or revert. -/
 private theorem transfer_route {F : Frame.Run.Node} {codes : UsdcCodes} {fork : Fork}
     (frame : UsdcRuns codes .v1 fork F) (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code)
     (selectorIs : v1SelectorWord F.start.context.calldata = 0xa9059cbb) :
     FinishesTransfer F F.start.state.world F.start.context.caller F none := by
-  have bytes : F.start.context.code = Blanc.Lift.Usdc.ImplV1.code := frame.code.trans runtime
-  obtain ⟨f, entry, run⟩ := lift_prefix_node cert_check bytes frame.entered.pc
-  rw [show cert.prog[0]? = some t_0000_c0 from rfl] at entry
-  cases Option.some.inj entry
-  have asUsdc : F.start.context.recipient = usdc := beq_iff_eq.mp frame.runsAs
-  have route := transfer_dispatch (F := F) run rfl asUsdc selectorIs rfl (fun _ => rfl) rfl
-  exact route
+  refine v1DispatchTo (index := 74) (target := t_0960_c74) frame runtime selectorIs
+    (by decide +kernel) rfl (fun _ h => transfer_revert_endpoint h) ?_
+  intro x hs hc hst hw
+  exact transfer_wrapper hs hc (beq_iff_eq.mp frame.runsAs) hst (fun _ => rfl) hw
 
 private theorem initialAt (F : Frame.Run.Node) : (⟨some F⟩ : SpineOrigin).At F := by
   intro root eq
