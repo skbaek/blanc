@@ -28,20 +28,24 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.V4 Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager.HandlerKit (StaticPrefix)
-open Blanc.Lift.UniswapV4.PositionManager.HandlerMint (MintAt FiledPrefix MintStore)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerMint (MintAt FiledPrefix MintStore MintPrefix)
 open Blanc.Lift.UniswapV4.PositionManager.SubscribeWalk (hashed word)
+
+private theorem unminted_of_mintAt {F g : Frame.Run.Node} {t : U256}
+    (frame : PosmFrame F) (mint : MintAt F g t) : Unminted t (nodeWorldN g) := by
+  show Lp.owner (nodeWorldN g) t = 0
+  rw [Lp.owner_eq]
+  unfold Posm.word nodeWorldN
+  rw [← beq_iff_eq.mp frame.runsAs]
+  exact mint.2
 
 /-- **The mint's call is checked before**: at the check's node `g` the token has no owner, and from
 `g` to `x` only static calls lie. -/
 theorem mint_checked {F g x : Frame.Run.Node} {T : U256} (frame : PosmFrame F) (mint : MintAt F g T)
     (loc : Frame.Run.spine g.run <:+ Frame.Run.spine F.run) (pre : StaticPrefix g x) :
     CheckedBefore F x (Unminted T) := by
-  refine ⟨g, ⟨loc.subset (spine_self_mem g), pre.mem⟩, quietUpto_of_staticPrefix pre, ?_⟩
-  show Lp.owner (nodeWorldN g) T = 0
-  rw [Lp.owner_eq]
-  unfold Posm.word nodeWorldN
-  rw [← beq_iff_eq.mp frame.runsAs]
-  exact mint.2
+  exact ⟨g, ⟨loc.subset (spine_self_mem g), pre.mem⟩, quietUpto_of_staticPrefix pre,
+    unminted_of_mintAt frame mint⟩
 
 /-- **Mint's `hCall` for the rule** (`HandlerMintCall.mintSpec`'s obligation at the call to the
 manager): a spawn after the `ALREADY_MINTED` check's node for `T` with only static calls between,
@@ -70,17 +74,50 @@ theorem FiledCheck.checkedBefore {F w : Frame.Run.Node} {ref : World} {t : U256}
   obtain ⟨g, _, _, zero, loc, pre⟩ := h
   exact ⟨g, ⟨loc.subset (spine_self_mem g), pre.static.mem⟩, quietUpto_of_staticPrefix pre.static, zero⟩
 
+/-- The unminted check and the whole path of intervening stores. -/
+def MintCheck (F w : Frame.Run.Node) (t : U256) : Prop :=
+  ∃ g, Unminted t (nodeWorldN g) ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧
+    MintPrefix F t g w
+
+theorem MintCheck.checkedBefore {F w : Frame.Run.Node} {t : U256} (h : MintCheck F w t) :
+    CheckedBefore F w (Unminted t) := by
+  obtain ⟨g, zero, loc, path⟩ := h
+  have pre := Blanc.Lift.UniswapV4.PositionManager.HandlerMint.MintPrefix.static path
+  exact ⟨g, ⟨loc.subset (spine_self_mem g), pre.mem⟩, quietUpto_of_staticPrefix pre, zero⟩
+
+private theorem mint_path {F g w : Frame.Run.Node} {t : U256}
+    (frame : PosmFrame F) (mint : MintAt F g t)
+    (loc : Frame.Run.spine g.run <:+ Frame.Run.spine F.run) (path : MintPrefix F t g w) :
+    MintCheck F w t := by
+  exact ⟨g, unminted_of_mintAt frame mint, loc, path⟩
+
 /-- **The stores' clauses for one store of the mint**: what `PosmFrameStores` asks of a store `w`
 of the frame to each watched word of `t`, in the disjunct a minting proves, or refuted (the
 approval, operator and subscriber words are not the mint's). -/
 structure MintStoreClauses (F : Frame.Run.Node) (ref : World) (t : U256) (a : Address)
     (w : Frame.Run.Node) : Prop where
-  owner : StoreTo F w (tokenSlot t Posm.ownerOfBase) → CheckedBefore F w (Unminted t)
+  ownerPath : StoreTo F w (tokenSlot t Posm.ownerOfBase) → MintCheck F w t
   approved : ¬ StoreTo F w (tokenSlot t Posm.approvedBase)
   operator : ¬ StoreTo F w (operatorSlot (Lp.owner ref t) a)
   subscriber : ¬ StoreTo F w (tokenSlot t Posm.subscriberBase)
-  info : StoreTo F w (tokenSlot t Posm.infoBase) → CheckedBefore F w (Unminted t) ∧ RecordOfHashedKey F w
+  infoWithPath : StoreTo F w (tokenSlot t Posm.infoBase) → MintCheck F w t ∧ RecordOfHashedKey F w
   filed : ∀ j < 3, StoreTo F w (filedSlot ref t j) → FiledCheck F w ref t
+
+namespace MintStoreClauses
+
+variable {F w : Frame.Run.Node} {ref : World} {t : U256} {a : Address}
+
+theorem owner (m : MintStoreClauses F ref t a w) (s : StoreTo F w (tokenSlot t Posm.ownerOfBase)) :
+    CheckedBefore F w (Unminted t) := (m.ownerPath s).checkedBefore
+
+theorem infoPath (m : MintStoreClauses F ref t a w) (s : StoreTo F w (tokenSlot t Posm.infoBase)) :
+    MintCheck F w t := (m.infoWithPath s).1
+
+theorem info (m : MintStoreClauses F ref t a w) (s : StoreTo F w (tokenSlot t Posm.infoBase)) :
+    CheckedBefore F w (Unminted t) ∧ RecordOfHashedKey F w :=
+  ⟨(m.infoPath s).checkedBefore, (m.infoWithPath s).2⟩
+
+end MintStoreClauses
 
 /-- A word plus a small offset is the hashed slot at that offset. -/
 theorem keccakTwoWords_add_toNat (k b : U256) {j : Nat} (hj : j < 2 ^ 256) :
@@ -198,13 +235,13 @@ theorem mintStore_clauses {F w : Frame.Run.Node} {ref : World} {t : U256} {a : A
       kd.not_token apart wSub (by decide), fun s => (kd.not_token apart wInfo (by decide) s).elim,
       fun j bound s => (kd.not_filed apart (by decide) j bound s).elim⟩
     obtain rfl := kd.token apart wOwner s
-    exact mint_checked frame mint loc pre
+    exact mint_path frame mint loc pre
   · have kd : Keyed F w tok (Posm.infoBase.toU256) 0 := ⟨zeroOffset, seen, by rw [key, pairPre_zero]; rfl⟩
     refine ⟨fun s => (kd.not_token apart wOwner (by decide) s).elim, kd.not_token apart wApproved (by decide),
       kd.not_operator apart (by decide), kd.not_token apart wSub (by decide), fun s => ?_,
       fun j bound s => (kd.not_filed apart (by decide) j bound s).elim⟩
     obtain rfl := kd.token apart wInfo s
-    exact ⟨mint_checked frame mint loc pre, h, pre', ⟨inF, inH⟩, hashedH, len, val⟩
+    exact ⟨mint_path frame mint loc pre, h, pre', ⟨inF, inH⟩, hashedH, len, val⟩
   · have kd : Keyed F w pid 10 j := ⟨List.mem_append_left _ (List.mem_range.mpr (by omega)), file.2.1,
       by rw [key, keccakTwoWords_add_toNat _ _ (by omega)]⟩
     refine ⟨fun s => (kd.not_token apart wOwner (by decide) s).elim, kd.not_token apart wApproved (by decide),

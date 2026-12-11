@@ -1,4 +1,5 @@
-import Blanc.Lift.UniswapV4.PositionManager.HandlerFiling
+import Blanc.Lift.SpineAll
+import Blanc.Lift.UniswapV4.PositionManager.HandlerMintPath
 
 /-! # The deployed `MINT_POSITION` handler, from its entry to its call of `_modifyLiquidity`
 
@@ -37,7 +38,7 @@ the three words filed under `pid`. -/
 def MintStore (F x : Frame.Run.Node) : Prop :=
   SStoreKey x = 8 ∨
     (∃ k : U256, k.toBytes ++ (3 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords k 3) ∨
-    (∃ g tok, MintAt F g tok ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧ StaticPrefix g x ∧
+    (∃ g tok, MintAt F g tok ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧ MintPrefix F tok g x ∧
       ((tok.toBytes ++ (2 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords tok 2) ∨
         (tok.toBytes ++ (9 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords tok 9 ∧
           ∃ h pre, h ∈ Frame.Run.spine F.run ∧ x ∈ Frame.Run.spine h.run ∧
@@ -52,7 +53,7 @@ the slot's top 96 bits). -/
 def MintStoreOf (F : Frame.Run.Node) (own : U256) (x : Frame.Run.Node) : Prop :=
   SStoreKey x = 8 ∨
     (∃ k : U256, k.toBytes ++ (3 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords k 3) ∨
-    (∃ g tok, MintAt F g tok ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧ StaticPrefix g x ∧
+    (∃ g tok, MintAt F g tok ∧ Frame.Run.spine g.run <:+ Frame.Run.spine F.run ∧ MintPrefix F tok g x ∧
       ((tok.toBytes ++ (2 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords tok 2 ∧
           (SStoreVal x).toNat % 2 ^ 160 = own.toNat % 2 ^ 160) ∨
         (tok.toBytes ++ (9 : U256).toBytes ∈ hashed F ∧ SStoreKey x = keccakTwoWords tok 9 ∧
@@ -979,26 +980,34 @@ theorem mintFrontAtOfStores
   refine SAhead.rebaseFrom fun _ preYM => ?_
   have slotM : ∃ y y', MintSlotOf F gM T y y' ∧ StoreFree nd y ∧ y.start.state.world = W :=
     (hg ▸ slot _ preYM).elim fun y' h => ⟨y, y', h, sf, yWw⟩
+  have start : MintPrefix F T gM nx := by rw [hg]; exact StorePath.refl _
   rw (occs := .pos [1]) [← hg]
   clear hg slot sf
-  show SAhead F gM S C nx ek
+  suffices walk : MintAhead F gM T gM S C nx ek from walk start
   dsimp only [t_47cf_c268] at hs
   iterate 26 step_spine
   simp only [List.set] at hst
-  apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+  apply MintAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
   intro nx hs hc hst hm hw seen3
   clear * - k hS hT slotM hs hc hst hm hw fmp seen2 seen3 mintAt u1 rnz
-  show SAhead F gM S C nx ek
+  show MintAhead F gM T gM S C nx ek
   step_spine_all
   refine cpsPre_jump (show cert.prog[301]? = some t_4800_c301 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_4800_c301] at hs
   step_spine_all
   simp only [List.set] at hst
-  refine SAhead.store hs (fun _ _ _ => hS _ (Or.inr (Or.inl ⟨_, seen3, ?_⟩))) ?_
-  · simp only [SStoreKey, hst, List.headD_cons]
+  intro path
+  have bal : ∃ k : U256, k.toBytes ++ (3 : U256).toBytes ∈ hashed F ∧
+      SStoreKey nx = keccakTwoWords k 3 := by
+    refine ⟨_, seen3, ?_⟩
+    simp only [SStoreKey, hst, List.headD_cons]
     rfl
+  have hop : nx.start.context.code.getOp nx.start.pc = some (.next (.plain .sstore)) := hs.headOp_eq
+  refine SAhead.store hs (fun _ _ _ => hS _ (Or.inr (Or.inl bal))) ?_
   intro nx hpn run hs
+  have path' : MintPrefix F T gM nx := path.step hop rfl hpn (fun _ => .inl bal)
+  suffices walk : MintAhead F gM T gM S C nx ek from walk path'
   have u2 : ∃ kb v, kb.toBytes ++ (3 : U256).toBytes ∈ hashed F ∧
       SlotUpd F W1 nx.start.state.world (keccakTwoWords kb 3) v := ⟨_, _, seen3, slotUpd_of_run hc hw hst run⟩
   obtain ⟨hst, hm', -, -, -, -, -⟩ := step_sstore_world hst run
@@ -1006,21 +1015,22 @@ theorem mintFrontAtOfStores
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W2 at u2 ⊢
   clear * - k hS hT slotM hs hc hst hm hw fmp seen2 mintAt u1 rnz u2
-  show SAhead F gM S C nx ek
+  show MintAhead F gM T gM S C nx ek
   iterate 9 step_spine
-  apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+  apply MintAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
   intro nx hs hc hst hm hw _
   clear * - k hS hT slotM hs hc hst hm hw fmp seen2 mintAt u1 rnz u2
-  show SAhead F gM S C nx ek
+  show MintAhead F gM T gM S C nx ek
   step_spine_all
-  refine SAhead.enterCall (show cert.prog[168]? = some t_0c0e_c168 from rfl) hs hc hst hm hw ?_
-  intro nx ek' _ _ hs hc hst hm hw cont
+  refine cpsPre_enterCall (R := MintAhead F gM T gM S C) (fun _ _ _ h => h) (show cert.prog[168]? = some t_0c0e_c168 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
   dsimp only [t_0c0e_c168] at hs
   step_spine_all
   simp only [List.set] at hst
+  intro pathO
   refine SAhead.rebaseFrom fun locM preMO => ?_
   obtain ⟨o, ho⟩ : ∃ o, o = nx := ⟨_, rfl⟩
-  rw [← ho] at hs hst hc hm hw preMO ⊢
+  rw [← ho] at hs hst hc hm hw preMO pathO ⊢
   have oKey : SStoreKey o = keccakTwoWords T 2 := by
     simp only [SStoreKey, hst, List.headD_cons]
     rfl
@@ -1029,18 +1039,20 @@ theorem mintFrontAtOfStores
     exact ownerWord_low _ _
   have oRun := hs
   refine SAhead.store hs (fun _ _ _ => hS _ (Or.inr (Or.inr (Or.inl
-    ⟨gM, T, mintAt, locM, preMO, Or.inl ⟨seen2, oKey, oVal⟩⟩)))) ?_
+    ⟨gM, T, mintAt, locM, pathO, Or.inl ⟨seen2, oKey, oVal⟩⟩)))) ?_
   intro nx hpn run hs
   have oStore : IsSStoreNode o := by
     cases oRun with
     | cut hop last => rw [hpn] at last; cases last
     | next hop run next step _ =>
       exact (isSStore_of_runSpine_sstore hop run next step).1
+  have throughOwner : MintPrefix F T gM nx := pathO.step oStore.1 rfl hpn (fun _ => .inr oKey)
   refine SAhead.rebaseFrom fun _ _ => ?_
   have oNext : o.parentNext = some nx := hpn
   obtain ⟨o', ho'⟩ : ∃ o', o' = nx := ⟨_, rfl⟩
   rw [← ho'] at oNext
   rw (occs := .pos [1]) [← ho']
+  suffices walk : MintAhead F gM T o' S C nx ek' from walk throughOwner
   have u3 : ∃ v, SlotUpd F W2 nx.start.state.world (keccakTwoWords T 2) v ∧
       v.toNat % 2 ^ 160 = a6.toNat % 2 ^ 160 := ⟨_, slotUpd_of_run hc hw hst run, ownerWord_low _ _⟩
   obtain ⟨hst, hm', -, -, -, -, -⟩ := step_sstore_world hst run
@@ -1048,31 +1060,35 @@ theorem mintFrontAtOfStores
   have hm : nx.start.state.memory.ByteEq _ := byteEq_of_eq hm' hm
   generalize hw : nx.start.state.world = W3 at u3 ⊢
   clear * - oKey oVal oStore oNext preMO locM k hS hT slotM hs hc hst hm hw fmp seen2 mintAt cont u1 rnz u2 u3
-  show SAhead F o' S C nx ek'
-  refine cpsPre_ret (R := SAhead F o' S C) hs hc hst hm hw ?_
+  show MintAhead F gM T o' S C nx ek'
+  refine cpsPre_ret (R := MintAhead F gM T o' S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont mid same
   clear * - oKey oVal oStore oNext preMO locM k hS hT slotM hs hc hst hm hw fmp seen2 mintAt u1 rnz u2 u3
-  show SAhead F o' S C mid ek
+  show MintAhead F gM T o' S C mid ek
   dsimp only [t_4819_c301] at hs
   step_spine_all
   obtain ⟨M1, hm, f1⟩ := carryFmp hm (fmpOk_carry hm (by fmp_simp) fmp)
   clear fmp
-  refine cpsPre_log (R := SAhead F o' S C) (topics := [_, _, _, _]) hs hc hst rfl hm hw ?_
+  refine cpsPre_log (R := MintAhead F gM T o' S C) (topics := [_, _, _, _]) hs hc hst rfl hm hw ?_
   intro nx hs hc hst hm hw
   step_spine_all
   step_spine_input
   generalize CallContext.calldata _ = cdata at hst
   step_spine_all
-  refine SAhead.enterCall (show cert.prog[302]? = some t_44d0_c302 from rfl) hs hc hst hm hw ?_
-  intro nx ek' _ _ hs hc hst hm hw cont
+  refine cpsPre_enterCall (R := MintAhead F gM T o' S C) (fun _ _ _ h => h) (show cert.prog[302]? = some t_44d0_c302 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  intro pathD
+  have decoder := hs
   refine decodeKeyCanonical f1 hs hc hst hm hw ?_
   intro mid K M2 same hc hst hm hw f2 _ _ keyCd canonical
+  suffices walk : MintAhead F gM T o' S C mid ek from walk (MintPrefix.decode pathD decoder same)
   have hs := cont mid same
   clear * - oKey oVal oStore oNext preMO locM k hS hT slotM hs hc hst hm hw f2 seen2 mintAt u1 rnz u2 u3 keyCd canonical
-  show SAhead F o' S C mid ek
+  show MintAhead F gM T o' S C mid ek
   dsimp only [t_4848_c301] at hs
   iterate 6 step_spine
+  intro pathH
   refine SAhead.rebaseFrom fun _ preOH => ?_
   have preMH : StaticPrefix gM nx :=
     preMO.trans ((StaticPrefix.step oNext (nodeSpawn_none_of_op oStore.1 (by
@@ -1081,9 +1097,10 @@ theorem mintFrontAtOfStores
   rw (occs := .pos [1]) [← hgH]
   refine SAhead.hashAt hs hst hm ?_
   intro hashedH
+  suffices walk : MintAhead F gM T gH S C nx ek from walk pathH
   rw [← hgH] at hashedH preMH preOH
   clear hgH
-  refine cpsPre_keccak256 (R := SAhead F gH S C) hs hc hst hm hw ?_
+  refine cpsPre_keccak256 (R := MintAhead F gM T gH S C) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   generalize hH : keccakBytes (M2.read K.toNat (Bytes.toU256 [160]).toNat).1 = H at hst
   clear * - oKey oVal oStore oNext preMO preOH canonical k hS hT slotM hs hc hst hm hw f2 seen2 mintAt locM preMH hashedH hH u1 rnz u2 u3 keyCd
@@ -1105,27 +1122,28 @@ theorem mintFrontAtOfStores
   dsimp only [t_488a_c316] at hs
   iterate 12 step_spine
   simp only [List.set] at hst
-  apply SAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
+  apply MintAhead.mappingHash hs hc hst hm hw (readMapping _ _ _)
   intro nx hs hc hst hm hw seen9
   rw [show Bytes.toU256 [9] = (9 : U256) from by decide] at seen9
   clear * - oKey oVal oStore oNext preMO preOH canonical k hS hT slotM hs hc hst hm hw f2 seen2 seen9 mintAt locM preMH hashedH hH bitsI tickI u1 rnz u2 u3 bitsK
-  show SAhead F gH S C nx ek
+  show MintAhead F gM T gH S C nx ek
   step_spine_all
   refine cpsPre_jump (show cert.prog[319]? = some t_489e_c319 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_489e_c319] at hs
   step_spine_all
   simp only [List.set] at hst
+  intro pathR
   refine SAhead.rebaseFrom fun locH preHR => ?_
   obtain ⟨r, hr⟩ : ∃ r, r = nx := ⟨_, rfl⟩
-  rw [← hr] at hs hst hc hm hw preHR ⊢
+  rw [← hr] at hs hst hc hm hw preHR pathR ⊢
   have rKey : SStoreKey r = keccakTwoWords T 9 := by
     simp only [SStoreKey, hst, List.headD_cons]
     rfl
   have rVal : SStoreVal r = I := by simp only [SStoreVal, hst, List.tail_cons, List.headD_cons]
   have rRun := hs
   refine SAhead.store hs (fun _ _ _ => hS _ (Or.inr (Or.inr (Or.inl
-    ⟨gM, T, mintAt, locM, preMH.trans preHR, Or.inr
+    ⟨gM, T, mintAt, locM, pathR, Or.inr
       ⟨seen9, rKey, gH, _, locH.subset (spine_self_mem _), preHR.mem, hashedH,
         Memory.read_length _ _ _, ?_⟩⟩)))) ?_
   · rw [rVal, bitsI.1, ← hH]
