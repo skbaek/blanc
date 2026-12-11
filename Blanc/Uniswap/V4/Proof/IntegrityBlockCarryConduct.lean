@@ -712,20 +712,25 @@ def OutPremW (hist : History) (read : World) (t : U256) (run : List Item) (c : C
   OwnersSideSendsNothing read t c.inside ∧ CallersSlotsApartIn hist read t run c.inside ∧
     NoCallFromZero c.inside
 
-/-- **The crossing rule under the conduct premise** (`OutsideCrossF`, for `OutPremW`): as
-`outsideCross`, the filed-key carry and then the carry of this file run with the call's start `s`
-for the reading; `Wk` at `s` makes the words they watch the reading's, turns the conduct premise
-about the accounts that may act at the reading into the same about those that may act at `s`
-(kept apart), and brings the conclusions back. -/
-theorem outsideCrossW {hist : History} {run : List Item} {read : World} {t : U256}
+/-- **The carry's hypotheses and frame at an outside call's child, under the conduct premise**:
+the filed-key carry's hypotheses and those of this file's carry hold with the child's start `s` for
+the reading, over the call's own item; `Wk` at `s` makes the words they watch the reading's and
+turns the conduct premise about the accounts that may act at the reading into the same about those
+that may act at `s` (kept apart). -/
+theorem outsideCarryW {hist : History} {run : List Item} {read : World} {t : U256}
     (rules : PosmFrameRules) (w1 : PosmTokenEntriesName) (w2 : PosmRequestsName)
     (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockForwards)
     (codeRuns : PosmCodeRunsIn run) (callsBack : ManagerCallsBackToUnlocker run)
     (forwards : ManagerForwardsTo run) (exists_ : Lp.owner read t ≠ 0) (keyFiled : KeyFiled read t)
     (ownerApart : PosmSlotsApart hist read t (Lp.owner read t) run)
-    (mgrApart : ManagerSlotsApart hist read t run) :
-    OutsideCrossF hist run read t (OutPremW hist read t run) := by
-  intro G made after facts stored ctx start out finished ok listed prem wk
+    (mgrApart : ManagerSlotsApart hist read t run)
+    (G : Frame.Run.Node) (made : Call) (after : World) (facts : FrameEntryFacts G)
+    (stored : G.start.state.world.state.getCode Posm.addr = Posm.code)
+    (ctx : made.message.context = G.start.context) (out : ¬ Lp.Ours G.start.context)
+    (finished : Frame.rawFinished G.exit = true) (ok : succeeded made.result = true)
+    (listed : Item.call made (did G.run) after ∈ everywhere run)
+    (prem : OutPremW hist read t run ⟨made, did G.run, after⟩) (wk : Wk hist run read t G.start.state.world) :
+    ∃ L, CarryHypsW hist run G.start.state.world t L ∧ CarryFrmW hist run G.start.state.world t L G := by
   obtain ⟨quiet, callers, noZero⟩ := prem
   have within : ∀ x ∈ everywhere (did G.run), x ∈ everywhere run := everywhere_inside run listed
   have notPosm : ¬ Lp.RunsPosm made.message.context := fun h => out (by rw [← ctx]; exact .inr h)
@@ -811,6 +816,24 @@ theorem outsideCrossW {hist : History} {run : List Item} {read : World} {t : U25
     ⟨scope, finished, ⟨made, _, _, mem_everywhere_single_call.mpr (.inl rfl), ctx, ok⟩,
       fun recipient => absurd recipient notPosmG, fun recipient => absurd recipient notPosmG,
       fun recipient => absurd recipient notMgrG, fun recipient => absurd recipient notMgrG⟩
+  exact ⟨L, carryHyps, frm⟩
+
+/-- **The crossing rule under the conduct premise** (`OutsideCrossF`, for `OutPremW`): as
+`outsideCross`, the filed-key carry and then the carry of this file run with the call's start `s`
+for the reading; `Wk` at `s` makes the words they watch the reading's, turns the conduct premise
+about the accounts that may act at the reading into the same about those that may act at `s`
+(kept apart), and brings the conclusions back. -/
+theorem outsideCrossW {hist : History} {run : List Item} {read : World} {t : U256}
+    (rules : PosmFrameRules) (w1 : PosmTokenEntriesName) (w2 : PosmRequestsName)
+    (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockForwards)
+    (codeRuns : PosmCodeRunsIn run) (callsBack : ManagerCallsBackToUnlocker run)
+    (forwards : ManagerForwardsTo run) (exists_ : Lp.owner read t ≠ 0) (keyFiled : KeyFiled read t)
+    (ownerApart : PosmSlotsApart hist read t (Lp.owner read t) run)
+    (mgrApart : ManagerSlotsApart hist read t run) :
+    OutsideCrossF hist run read t (OutPremW hist read t run) := by
+  intro G made after facts stored ctx start out finished ok listed prem wk
+  obtain ⟨L, carryHyps, frm⟩ := outsideCarryW rules w1 w2 unlockEntry unlockForwards codeRuns callsBack
+    forwards exists_ keyFiled ownerApart mgrApart G made after facts stored ctx out finished ok listed prem wk
   have inv0 : IntegrityInvIn hist run G.start.state.world t G.start.state.world :=
     ⟨keptAtIn_read hist run _ t, fun _ _ => rfl⟩
   obtain ⟨exits, seen⟩ := integrityCarryW_frame carryHyps G frm inv0

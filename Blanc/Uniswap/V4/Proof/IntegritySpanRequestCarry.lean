@@ -259,18 +259,48 @@ end
 
 /-! ## The request carry -/
 
-/-- **The request carry.** In a request frame entered where `Wk` holds: `Wk` holds at its finished
-exit, and every outside call that it, or a request frame it reaches, tried is `Good`. -/
-theorem requestCarry {hist : History} {run : List Item} {read : World} {t : U256} {deadline : Nat}
-    {acts : List PosmAction} {Prem : CallMade → Prop} (core : ReqCore hist run read t deadline acts Prem) :
+/-- **The crossing rule, with more said of the child's inside**: `OutsideCrossF`'s conclusion and
+`Extra` of what the child did. -/
+def OutsideCrossFX (hist : History) (run : List Item) (read : World) (t : U256)
+    (Prem : CallMade → Prop) (Extra : List Item → Prop) : Prop :=
+  ∀ (G : Frame.Run.Node) (made : Call) (after : World), FrameEntryFacts G →
+    G.start.state.world.state.getCode Posm.addr = Posm.code →
+    made.message.context = G.start.context → made.start = G.start.state.world →
+    ¬ Lp.Ours G.start.context → Frame.rawFinished G.exit = true → succeeded made.result = true →
+    Item.call made (did G.run) after ∈ everywhere run → Prem ⟨made, did G.run, after⟩ →
+    Wk hist run read t G.start.state.world →
+    ((∀ e, G.exit = .ok e → IntegrityInvIn hist run G.start.state.world t e.state.world) ∧
+      NobodyNewIn hist read t run (did G.run) ∧ LeftTheSame t (did G.run)) ∧ Extra (did G.run)
+
+/-- The crossing rule gives the one with nothing more said. -/
+theorem OutsideCrossF.toX {hist : History} {run : List Item} {read : World} {t : U256}
+    {Prem : CallMade → Prop} (cross : OutsideCrossF hist run read t Prem) :
+    OutsideCrossFX hist run read t Prem (fun _ => True) :=
+  fun G made after facts stored ctx start out finished ok listed prem wk =>
+    ⟨cross G made after facts stored ctx start out finished ok listed prem wk, trivial⟩
+
+/-- **An outside call `Good`, with `Extra` of its inside.** -/
+abbrev GoodAnd (hist : History) (run : List Item) (read : World) (t : U256) (Extra : List Item → Prop)
+    (c : CallMade) : Prop :=
+  Good hist run read t c ∧ Extra c.inside
+
+/-- **The request carry, with what more the crossing rule says of an outside call's inside.** In a
+request frame entered where `Wk` holds: `Wk` holds at its finished exit, and every outside call
+that it, or a request frame it reaches, tried is `Good` and its inside meets `Extra`, given a
+crossing rule that concludes `Extra` of what the child did (`OutsideCrossFX`) and `Extra` of
+nothing. -/
+theorem requestCarryX {hist : History} {run : List Item} {read : World} {t : U256} {deadline : Nat}
+    {acts : List PosmAction} {Prem : CallMade → Prop} {Extra : List Item → Prop}
+    (core : ReqCore hist run read t deadline acts Prem) (cross : OutsideCrossFX hist run read t Prem Extra)
+    (extraNil : Extra []) :
     ∀ F, ReqFrm run t deadline acts Prem F → Wk hist run read t F.start.state.world →
       (∀ e, F.exit = .ok e → Frame.rawFinished F.exit = true → Wk hist run read t e.state.world) ∧
-        GoodIn hist run read t (tried F.run) := by
+        PremIn (GoodAnd hist run read t Extra) (tried F.run) := by
   suffices main : ∀ n : Frame.Run.Node, ∀ F i, ReqFrm run t deadline acts Prem F →
       (Frame.Run.spine F.run)[i]? = some n → SpineUpTo (Wk hist run read t) F i →
       ViewIn run (tried n.run) → PremIn Prem (tried n.run) →
       (∀ e, n.exit = .ok e → Frame.rawFinished n.exit = true → Wk hist run read t e.state.world) ∧
-        GoodIn hist run read t (tried n.run) from
+        PremIn (GoodAnd hist run read t Extra) (tried n.run) from
     fun F frm wk => main F F 0 frm (spine_zero_node F) (SpineUpTo.zero wk) frm.view frm.prem
   intro n
   induction n using Frame.Run.Node.strongRec with
@@ -284,14 +314,14 @@ theorem requestCarry {hist : History} {run : List Item} {read : World} {t : U256
   cases nrun with
   | halt stepped =>
     rw [tried]
-    exact ⟨frm.wkHalt ⟨r, out, stepped, at_⟩ upTo, GoodIn.step goodIn_nil⟩
+    exact ⟨frm.wkHalt ⟨r, out, stepped, at_⟩ upTo, PremIn.cons_step premIn_nil⟩
   | next stepped rest =>
     rw [tried] at view prem ⊢
     have wkNext := frm.wkNext core ⟨r, _, _, out, stepped, rest, at_⟩ upTo
     have at' := spine_succ_of_parentNext (m := ⟨_, out, rest⟩) at_ rfl
     have restIH := ih ⟨_, out, rest⟩ (.single List.mem_cons_self) F (i + 1) frm at'
       (upTo.succ at' wkNext) view.of_step prem.of_step
-    exact ⟨restIH.1, GoodIn.step restIH.2⟩
+    exact ⟨restIH.1, PremIn.cons_step restIH.2⟩
   | @callDone _ f pending pc result state _ stepped entered returned rest =>
     rw [tried] at view prem ⊢
     let c : DoneAt F i := ⟨r, f, pending, pc, result, state, out, stepped, entered, returned, rest, at_⟩
@@ -307,17 +337,17 @@ theorem requestCarry {hist : History} {run : List Item} {read : World} {t : U256
     have at' := spine_succ_of_parentNext (m := ⟨_, out, rest⟩) at_ rfl
     have restIH := ih ⟨_, out, rest⟩ (.single List.mem_cons_self) F (i + 1) frm at'
       (upTo.succ at' wkAfter) view.of_step.of_call.2.2 prem.of_step.of_call.2.2
-    refine ⟨restIH.1, GoodIn.step (GoodIn.call (fun _ => ?_) (fun _ => goodIn_nil) restIH.2)⟩
+    refine ⟨restIH.1, PremIn.cons_step (PremIn.cons_call (fun _ => ?_) (fun _ => premIn_nil) restIH.2)⟩
     rw [innerView_nil]
-    exact good_of_sameBooks same
+    exact ⟨good_of_sameBooks same, extraNil⟩
   | @callDoneEnd _ f pending pc result out' stepped entered returned =>
     rw [tried]
-    refine ⟨fun e _ finished => ?_, GoodIn.step (GoodIn.call (fun _ => ?_) (fun _ => goodIn_nil) goodIn_nil)⟩
+    refine ⟨fun e _ finished => ?_, PremIn.cons_step (PremIn.cons_call (fun _ => ?_) (fun _ => premIn_nil) premIn_nil)⟩
     · change Frame.rawFinished out = true at finished
       rw [resumeCaller_error_rawFinished returned] at finished
       cases finished
     · rw [innerView_nil]
-      exact good_of_sameBooks ⟨fun _ => rfl, fun _ => rfl⟩
+      exact ⟨good_of_sameBooks ⟨fun _ => rfl, fun _ => rfl⟩, extraNil⟩
   | @callRan _ f pending pc cr raw state _ stepped entered childRun returned rest =>
     rw [tried] at view prem ⊢
     let c : RanAt F i :=
@@ -329,8 +359,8 @@ theorem requestCarry {hist : History} {run : List Item} {read : World} {t : U256
       wkHere.of_posm (spawn_entry_words stepped entered coded).1
     have crossed : Wk hist run read t state.world ∧
         (¬ Lp.Ours c.made.message.context →
-          Good hist run read t ⟨c.made, innerView c.made (tried childRun), state.world⟩) ∧
-        (Lp.Ours c.made.message.context → GoodIn hist run read t (tried childRun)) := by
+          GoodAnd hist run read t Extra ⟨c.made, innerView c.made (tried childRun), state.world⟩) ∧
+        (Lp.Ours c.made.message.context → PremIn (GoodAnd hist run read t Extra) (tried childRun)) := by
       by_cases ours : Lp.Ours f.message.context
       · have viewC : ViewIn run (tried childRun) := by
           have h := v1.2.1
@@ -359,11 +389,11 @@ theorem requestCarry {hist : History} {run : List Item} {read : World} {t : U256
             rw [(enter_code stepped coded).1 cr entered]
             exact frm.scope.posmAt member
           have outC : ¬ Lp.Ours cr.context := by rw [ctxC]; exact ours
-          have over := core.cross ⟨cr, raw, childRun⟩ c.made state.world
+          have over := cross ⟨cr, raw, childRun⟩ c.made state.world
             (frm.facts.childAt member childRun stepped entered) stored ctxC.symm rfl outC finished kept listedD
             premD wkEnter
           obtain ⟨e, rawEq, keptP⟩ := c.returned_kept coded kept
-          exact (wkEnter.of_rebased (over.1 e rawEq)).of_posm keptP.sload_eq
+          exact (wkEnter.of_rebased (over.1.1 e rawEq)).of_posm keptP.sload_eq
         · exact c.rollback_of_words (wk_readsWords hist run read t) (Bool.eq_false_iff.mpr kept) wkHere
         · have finished : Frame.rawFinished raw = true :=
             Frame.finished_of_settlementCommits ((succeeded_bind_settle f raw).symm.trans kept)
@@ -375,7 +405,7 @@ theorem requestCarry {hist : History} {run : List Item} {read : World} {t : U256
             rw [(enter_code stepped coded).1 cr entered]
             exact frm.scope.posmAt member
           have outC : ¬ Lp.Ours cr.context := by rw [ctxC]; exact ours
-          have over := core.cross ⟨cr, raw, childRun⟩ c.made state.world
+          have over := cross ⟨cr, raw, childRun⟩ c.made state.world
             (frm.facts.childAt member childRun stepped entered) stored ctxC.symm rfl outC finished kept listedD
             premD wkEnter
           obtain ⟨e, rawEq, keptP⟩ := c.returned_kept coded kept
@@ -384,10 +414,10 @@ theorem requestCarry {hist : History} {run : List Item} {read : World} {t : U256
           cases rawEq'
           have same : SameBooks e.state.world state.world := ⟨keptP.sload_eq, keptM.sload_eq⟩
           rw [innerEq]
-          exact ⟨over.2.1, over.2.2, same.samePosition (over.1 e rawEq).1.1⟩
+          exact ⟨⟨over.1.2.1, over.1.2.2, same.samePosition (over.1.1 e rawEq).1.1⟩, over.2⟩
         · rw [innerView_failed _ ours kept]
           obtain ⟨-, accounts⟩ := c.rollback_words (Bool.eq_false_iff.mpr kept)
-          refine good_of_sameBooks ⟨fun k => ?_, fun k => ?_⟩
+          refine ⟨good_of_sameBooks ⟨fun k => ?_, fun k => ?_⟩, extraNil⟩
           · change sload Posm.addr state.world k = sload Posm.addr cr.state.world k
             rw [(spawn_entry_words stepped entered coded).1 k]
             unfold sload
@@ -399,7 +429,7 @@ theorem requestCarry {hist : History} {run : List Item} {read : World} {t : U256
     have at' := spine_succ_of_parentNext (m := ⟨_, out, rest⟩) at_ rfl
     have restIH := ih ⟨_, out, rest⟩ (.single (List.mem_cons_of_mem _ List.mem_cons_self)) F (i + 1) frm
       at' (upTo.succ at' crossed.1) v1.2.2 p1.2.2
-    exact ⟨restIH.1, GoodIn.step (GoodIn.call crossed.2.1 crossed.2.2 restIH.2)⟩
+    exact ⟨restIH.1, PremIn.cons_step (PremIn.cons_call crossed.2.1 crossed.2.2 restIH.2)⟩
   | @callRanEnd _ f pending pc cr raw out' stepped entered childRun returned =>
     rw [tried] at view prem ⊢
     let made : Call := ⟨some r.context, f.message, true, cr.state.world, raw >>= settle f⟩
@@ -408,8 +438,8 @@ theorem requestCarry {hist : History} {run : List Item} {read : World} {t : U256
     have ctxC : cr.context = f.message.context := Frame.enter_run_context entered
     have wkEnter : Wk hist run read t cr.state.world :=
       wkHere.of_posm (spawn_entry_words stepped entered coded).1
-    refine ⟨fun e _ finished => ?_, GoodIn.step (GoodIn.call (made := made) (fun ours => ?_) (fun ours => ?_)
-      goodIn_nil)⟩
+    refine ⟨fun e _ finished => ?_, PremIn.cons_step (PremIn.cons_call (made := made) (fun ours => ?_) (fun ours => ?_)
+      premIn_nil)⟩
     · change Frame.rawFinished out = true at finished
       rw [resumeCaller_error_rawFinished returned] at finished
       cases finished
@@ -424,13 +454,13 @@ theorem requestCarry {hist : History} {run : List Item} {read : World} {t : U256
           rw [(enter_code stepped coded).1 cr entered]
           exact frm.scope.posmAt member
         have outC : ¬ Lp.Ours cr.context := by rw [ctxC]; exact ours
-        have over := core.cross ⟨cr, raw, childRun⟩ made cr.state.world
+        have over := cross ⟨cr, raw, childRun⟩ made cr.state.world
           (frm.facts.childAt member childRun stepped entered) stored ctxC.symm rfl outC finished kept listedD
           premD wkEnter
         rw [innerEq]
-        exact ⟨over.2.1, over.2.2, samePosition_refl t cr.state.world⟩
+        exact ⟨⟨over.1.2.1, over.1.2.2, samePosition_refl t cr.state.world⟩, over.2⟩
       · rw [innerView_failed _ ours kept]
-        exact good_of_sameBooks ⟨fun _ => rfl, fun _ => rfl⟩
+        exact ⟨good_of_sameBooks ⟨fun _ => rfl, fun _ => rfl⟩, extraNil⟩
     · have viewC : ViewIn run (tried childRun) := by
         have h := v1.2.1
         rw [innerView_ours _ ours] at h
@@ -440,6 +470,17 @@ theorem requestCarry {hist : History} {run : List Item} {read : World} {t : U256
         Frame.settlementCommits f raw⟩) rfl rfl v1.1 rfl rfl ours viewC premC
       exact (ih ⟨cr, raw, childRun⟩ (.single List.mem_cons_self) ⟨cr, raw, childRun⟩ 0 frmC
         (spine_zero_node _) (SpineUpTo.zero wkEnter) viewC premC).2
+
+/-- **The request carry.** In a request frame entered where `Wk` holds: `Wk` holds at its finished
+exit, and every outside call that it, or a request frame it reaches, tried is `Good`. -/
+theorem requestCarry {hist : History} {run : List Item} {read : World} {t : U256} {deadline : Nat}
+    {acts : List PosmAction} {Prem : CallMade → Prop} (core : ReqCore hist run read t deadline acts Prem) :
+    ∀ F, ReqFrm run t deadline acts Prem F → Wk hist run read t F.start.state.world →
+      (∀ e, F.exit = .ok e → Frame.rawFinished F.exit = true → Wk hist run read t e.state.world) ∧
+        GoodIn hist run read t (tried F.run) := by
+  intro F frm wk
+  obtain ⟨exits, good⟩ := requestCarryX core core.cross.toX trivial F frm wk
+  exact ⟨exits, fun c member out => (good c member out).1⟩
 
 
 /-! ## The crossing rule, by the integrity carry rebased at the call's start -/

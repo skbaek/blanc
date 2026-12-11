@@ -685,11 +685,16 @@ theorem PremIn.of_step {r : Frame.Running} {xs : List Item} (prem : PremIn Prem 
   rw [keeping, ownCalls]
   exact member
 
-theorem GoodIn.step {r : Frame.Running} {xs : List Item} (good : GoodIn hist run read t xs) :
-    GoodIn hist run read t (.step r :: xs) := by
+/-- `PremIn` over a step and what follows it is `PremIn` over what follows. -/
+theorem PremIn.cons_step {r : Frame.Running} {xs : List Item} (good : PremIn Prem xs) :
+    PremIn Prem (.step r :: xs) := by
   intro c member
   rw [keeping, ownCalls] at member
   exact good c member
+
+theorem GoodIn.step {r : Frame.Running} {xs : List Item} (good : GoodIn hist run read t xs) :
+    GoodIn hist run read t (.step r :: xs) :=
+  PremIn.cons_step good
 
 open Classical in
 /-- What the attempt lists inside a call: its callee's tried items, followed for the two
@@ -732,10 +737,12 @@ theorem PremIn.of_call {made : Call} {inside : List Item} {after : World} {xs : 
   rw [ite_eq_left ours, innerView, ite_eq_left ours]
   exact member
 
-theorem GoodIn.call {made : Call} {inside : List Item} {after : World} {xs : List Item}
-    (here : ¬ Lp.Ours made.message.context → Good hist run read t ⟨made, innerView made inside, after⟩)
-    (inner : Lp.Ours made.message.context → GoodIn hist run read t inside)
-    (rest : GoodIn hist run read t xs) : GoodIn hist run read t (.call made inside after :: xs) := by
+/-- `PremIn` over a call and what follows it, from the call itself (if outside), what the
+attempt lists inside it (if one of the two contracts), and what follows. -/
+theorem PremIn.cons_call {made : Call} {inside : List Item} {after : World} {xs : List Item}
+    (here : ¬ Lp.Ours made.message.context → Prem ⟨made, innerView made inside, after⟩)
+    (inner : Lp.Ours made.message.context → PremIn Prem inside)
+    (rest : PremIn Prem xs) : PremIn Prem (.call made inside after :: xs) := by
   intro c member out
   rw [keeping_call, ownCalls_call] at member
   rcases List.mem_cons.mp member with rfl | member
@@ -748,10 +755,19 @@ theorem GoodIn.call {made : Call} {inside : List Item} {after : World} {xs : Lis
       exact (List.not_mem_nil member).elim
   · exact rest c member out
 
-theorem goodIn_nil : GoodIn hist run read t [] := by
+theorem GoodIn.call {made : Call} {inside : List Item} {after : World} {xs : List Item}
+    (here : ¬ Lp.Ours made.message.context → Good hist run read t ⟨made, innerView made inside, after⟩)
+    (inner : Lp.Ours made.message.context → GoodIn hist run read t inside)
+    (rest : GoodIn hist run read t xs) : GoodIn hist run read t (.call made inside after :: xs) :=
+  PremIn.cons_call here inner rest
+
+/-- `PremIn` over nothing. -/
+theorem premIn_nil : PremIn Prem [] := by
   intro c member
   rw [keeping, ownCalls] at member
   exact (List.not_mem_nil member).elim
+
+theorem goodIn_nil : GoodIn hist run read t [] := premIn_nil
 
 /-- A call with nothing inside, across which the books are kept, is `Good`. -/
 theorem good_of_sameBooks {made : Call} {after : World} (same : SameBooks made.start after) :

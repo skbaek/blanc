@@ -56,42 +56,34 @@ theorem mem_of_callsAmong {items : List Item} {c : CallMade} (member : c ∈ cal
   · cases eq
     exact inItems
 
-/-- **Every outside call of the attempt is `Good`**, under the companion's premises up to the
-attempt, the walk facts (F1, H-unlock, H-multi, F2) and H-fwd (`managerForwardsInSpan`). -/
-theorem spanGood (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockForwards)
-    (multicall : PosmMulticallDelegates) (self : PosmCallsSelfOutsideRows) (rules : PosmFrameRules)
-    (spares : PosmRequestSpares) {gasFigure : Lp.GasFigure} {hist : History}
-    {freshAt posmFreshAt readAt : Nat} {held : Holding} {ask : Ask} {landing : BlockInProgress hist}
+/-- **Every outside call of the attempt is `Good`, with `Extra` of its inside**: the transaction's
+own call is a request frame, and the request carry (`requestCarryX`) runs from `Wk` where its code
+starts, under the premises `Prem` of each outside call of the attempt. -/
+theorem attemptGoodX {Prem : CallMade → Prop} {Extra : List Item → Prop} {gasFigure : Lp.GasFigure}
+    {hist : History} {held : Holding} {ask : Ask} {landing : BlockInProgress hist}
     {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
-    {read : World} (forks : UnderManagerForks hist)
-    (readEnds : ReadAtBlockEnds hist freshAt posmFreshAt readAt held) (atRead : AtBlockEnd hist readAt read)
-    (sends : SendsAs gasFigure landing tx admitted held ask) (isRun : IsRunAs landing tx admitted execution)
-    (runs : ∀ blk ∈ hist.runs.drop (posmFreshAt + 1), PosmCodeRunsIn (blockDid blk))
-    (runsSpan : PosmCodeRunsIn (didSoFar landing ++ [attempt execution]))
-    (callsBack : ∀ blk ∈ hist.runs.drop (freshAt + 1), ManagerCallsBackToUnlocker (blockDid blk))
-    (callsBackSpan : ManagerCallsBackToUnlocker (didSoFar landing ++ [attempt execution]))
-    (filed : KeyFiled read held.t) (kept : KeptThroughout hist readAt landing execution read held.t)
-    (noZero : NoCallFromZeroThroughout hist readAt landing execution)
-    (apart : SpanSlotsApart hist readAt landing execution held read) :
+    {read : World} (sends : SendsAs gasFigure landing tx admitted held ask)
+    (isRun : IsRunAs landing tx admitted execution) (codes : CodesAt landing.state)
+    (core : ReqCore hist (didSoFar landing ++ [attempt execution]) read held.t ask.deadline
+      (removalActions held.pool held.t ask) Prem)
+    (cross : OutsideCrossFX hist (didSoFar landing ++ [attempt execution]) read held.t Prem Extra)
+    (extraNil : Extra [])
+    (atStart : Wk hist (didSoFar landing ++ [attempt execution]) read held.t execution.running.state.world)
+    (prem : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context → Prem c) :
     ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
-      Good hist (didSoFar landing ++ [attempt execution]) read held.t c := by
-  have landed := spanLanding rules forks readEnds atRead isRun runs runsSpan callsBack callsBackSpan filed
-    kept noZero apart
-  obtain ⟨existing, -, slotsRun⟩ := span_reading readEnds atRead apart.1
+      GoodAnd hist (didSoFar landing ++ [attempt execution]) read held.t Extra c := by
   have noGas : landing.block.rules.stateGas = none := (managerForks_rules landing.fork_mem).1
-  have fwd := managerForwardsInSpan gasFigure hist freshAt posmFreshAt readAt held ask landing tx admitted
-    execution forks readEnds sends isRun
   obtain ⟨prep, f, prepares, entry⟩ := isRun
   obtain ⟨frameEq, -, ctxEq, -⟩ := Lp.entered_of_prepares sends.2.2.1 landing.gasLimit_lt prepares entry
   obtain ⟨-, recipient, calldata, code, -⟩ := Lp.prepare_frame_of_carries noGas sends.2.2.2.2.2.1
-    sends.2.2.2.2.2.2.1 landed.codes.1 prepares
+    sends.2.2.2.2.2.2.1 codes.1 prepares
   have facts : FrameEntryFacts ⟨execution.running, execution.outcome, execution.run⟩ := by
     obtain ⟨hp, refund, framed⟩ := prepares
     exact (execution_rootEntry sends.2.2.1 ⟨prep, f, ⟨hp, refund, framed⟩, entry⟩).facts
-      (transactionStart_rootCode noGas landed.codes.2 hp framed entry).1
+      (transactionStart_rootCode noGas codes.2 hp framed entry).1
   have stored : execution.running.state.world.state.getCode Posm.addr = Posm.code := by
     obtain ⟨hp, refund, framed⟩ := prepares
-    obtain ⟨inputOK, inputBlock, codeAtInput⟩ := transaction_prepare_code Posm.code_size_ne landed.codes.1 hp
+    obtain ⟨inputOK, inputBlock, codeAtInput⟩ := transaction_prepare_code Posm.code_size_ne codes.1 hp
     have inputNoGas : prep.input.message.context.block.rules.stateGas = none := by
       rw [inputBlock]
       exact noGas
@@ -112,7 +104,7 @@ theorem spanGood (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockFor
     refine List.mem_cons_of_mem _ (List.mem_append_left _ ?_)
     rw [ite_eq_left rootOurs]
     exact member
-  have frm : ReqFrm run held.t ask.deadline (removalActions held.pool held.t ask) (OutPrem hist read held.t run)
+  have frm : ReqFrm run held.t ask.deadline (removalActions held.pool held.t ask) Prem
       ⟨execution.running, execution.outcome, execution.run⟩ := by
     refine ⟨facts, stored, ?_, fun _ => ?_, fun mgr => ?_, ?_, ?_⟩
     · change Lp.Ours execution.running.context
@@ -138,17 +130,8 @@ theorem spanGood (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockFor
       rw [attempt, CallMade.attempt, everywhere, everywhere, List.append_nil]
       exact List.mem_cons_of_mem _ member
     · intro c member out
-      have inA := inAttempt c member
-      have callMem : Item.call c.call c.inside c.after ∈ everywhere [attempt execution] :=
-        mem_everywhere_of_ownCalls _ (mem_of_callsAmong inA)
-      exact ⟨kept.1.2.2 c inA out, kept.2.2.2 c inA out, apart.2.2.2 c inA out,
-        fun m i a mem => noZero.2 m i a (everywhere_inside _ callMem _ mem)⟩
-  have core : ReqCore hist run read held.t ask.deadline (removalActions held.pool held.t ask)
-      (OutPrem hist read held.t run) :=
-    ⟨rules, spares, unlockEntry, unlockForwards, multicall, self, fwd, callsBackSpan, runsSpan, existing.2.1,
-      filed, slotsRun.2, removalActions_spare _ _ _,
-      outsideCross rules runsSpan callsBackSpan existing.2.1 filed slotsRun.2 slotsRun.1⟩
-  have carried := (requestCarry core _ frm (Wk.of_inv landed.atStart)).2
+      exact prem c (inAttempt c member) out
+  have carried := (requestCarryX core cross extraNil _ frm atStart).2
   intro c member out
   rw [attempt, CallMade.attempt, ownCalls_call] at member
   rcases List.mem_cons.mp member with rfl | member
@@ -158,6 +141,44 @@ theorem spanGood (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockFor
     exact carried c member out
   · rw [ownCalls] at member
     cases member
+
+/-- **Every outside call of the attempt is `Good`**, under the companion's premises up to the
+attempt, the walk facts (F1, H-unlock, H-multi, F2) and H-fwd (`managerForwardsInSpan`). -/
+theorem spanGood (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockForwards)
+    (multicall : PosmMulticallDelegates) (self : PosmCallsSelfOutsideRows) (rules : PosmFrameRules)
+    (spares : PosmRequestSpares) {gasFigure : Lp.GasFigure} {hist : History}
+    {freshAt posmFreshAt readAt : Nat} {held : Holding} {ask : Ask} {landing : BlockInProgress hist}
+    {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
+    {read : World} (forks : UnderManagerForks hist)
+    (readEnds : ReadAtBlockEnds hist freshAt posmFreshAt readAt held) (atRead : AtBlockEnd hist readAt read)
+    (sends : SendsAs gasFigure landing tx admitted held ask) (isRun : IsRunAs landing tx admitted execution)
+    (runs : ∀ blk ∈ hist.runs.drop (posmFreshAt + 1), PosmCodeRunsIn (blockDid blk))
+    (runsSpan : PosmCodeRunsIn (didSoFar landing ++ [attempt execution]))
+    (callsBack : ∀ blk ∈ hist.runs.drop (freshAt + 1), ManagerCallsBackToUnlocker (blockDid blk))
+    (callsBackSpan : ManagerCallsBackToUnlocker (didSoFar landing ++ [attempt execution]))
+    (filed : KeyFiled read held.t) (kept : KeptThroughout hist readAt landing execution read held.t)
+    (noZero : NoCallFromZeroThroughout hist readAt landing execution)
+    (apart : SpanSlotsApart hist readAt landing execution held read) :
+    ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
+      Good hist (didSoFar landing ++ [attempt execution]) read held.t c := by
+  have landed := spanLanding rules forks readEnds atRead isRun runs runsSpan callsBack callsBackSpan filed
+    kept noZero apart
+  obtain ⟨existing, -, slotsRun⟩ := span_reading readEnds atRead apart.1
+  let run : List Item := didSoFar landing ++ [attempt execution]
+  have fwd := managerForwardsInSpan gasFigure hist freshAt posmFreshAt readAt held ask landing tx admitted
+    execution forks readEnds sends isRun
+  have core : ReqCore hist run read held.t ask.deadline (removalActions held.pool held.t ask)
+      (OutPrem hist read held.t run) :=
+    ⟨rules, spares, unlockEntry, unlockForwards, multicall, self, fwd, callsBackSpan, runsSpan, existing.2.1,
+      filed, slotsRun.2, removalActions_spare _ _ _,
+      outsideCross rules runsSpan callsBackSpan existing.2.1 filed slotsRun.2 slotsRun.1⟩
+  have good := attemptGoodX sends isRun landed.codes core core.cross.toX trivial (Wk.of_inv landed.atStart)
+    fun c inA out =>
+      have callMem : Item.call c.call c.inside c.after ∈ everywhere [attempt execution] :=
+        mem_everywhere_of_ownCalls _ (mem_of_callsAmong inA)
+      ⟨kept.1.2.2 c inA out, kept.2.2.2 c inA out, apart.2.2.2 c inA out,
+        fun m i a mem => noZero.2 m i a (everywhere_inside _ callMem _ mem)⟩
+  exact fun c member out => (good c member out).1
 
 /-- **Across every outside call of the attempt the position is the same**, inside multicall's legs
 and the request's callbacks included (`ownCalls` follows every call to the two contracts). -/
