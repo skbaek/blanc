@@ -1,4 +1,6 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt
+import Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage
+import Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks
 import AxiomAudit
 
 /-! # Axiom audit for the identity lemmas: the handlers' `modifyLiquidity` call data from their arguments -/
@@ -75,3 +77,9 @@ import AxiomAudit
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerBurnCall.range213R [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerBurnCall.delta145R [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerBurnCall.minima146R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage.neg150R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage.path72R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage.path71R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage.validate296R [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks.decreaseWalkR [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks.increaseWalkR [propext, Classical.choice, Quot.sound]
