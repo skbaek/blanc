@@ -1,5 +1,5 @@
 import Blanc.Chain.DelegateClosed
-import Blanc.Chain.SpineBridgeFacts
+import Blanc.Chain.SpineMembership
 import Blanc.Lift.SpineOps
 import Blanc.Chain.DelegateOperand
 import Blanc.Chain.CodeHistoryFrame
@@ -36,13 +36,6 @@ open Jaune Blanc.Lift
 variable {A : List Address} {codeOf : Address → ByteArray}
 
 /-! ## 1. Every visit lies on the spine of a frame entered at pc 0 -/
-
-private theorem head_visit_mem {r : Frame.Running} {out : Except Fault Frame.Exit}
-    (t : Frame.Run r (.exit out)) (path : List Nat) (kept fs : Bool) (enc : List CallContext)
-    (counter : Nat) :
-    Frame.Run.Event.visit ⟨⟨r, out, t⟩, path, kept, fs, enc⟩ ∈
-      Frame.Run.eventsFrom t path kept fs enc counter := by
-  cases t <;> rw [Frame.Run.eventsFrom] <;> exact List.mem_cons_self
 
 /-- **A visit of a frame's events lies on the frame's own spine, or on the spine of a child frame
 whose first visit is among the events and which was entered at pc 0.** -/

@@ -2896,6 +2896,14 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
   `spine_in_events`, `place_in_root`, `spine_bridge` and `segment_bridge` (a segment's places are
   its spine nodes' visits, its end worlds are `nodeWorld`, and a contract's frames hash
   `segPre` over it), with `eventsFrom_length` and `spinePos_length`.
+- [`Blanc/Chain/SpineMembership.lean`](../Blanc/Chain/SpineMembership.lean) gives membership
+  of the first visit with any enclosing path (`head_visit_mem`) and an event witness for
+  each frame spine node (`spine_event_exists`).
+- [`Blanc/Chain/PlaceCarry.lean`](../Blanc/Chain/PlaceCarry.lean) relates storage across
+  halts and successful returns (`HaltAt.storage_kept`, `RanAt.returned_kept`) and gives
+  the changed word and untouched words at a successful store (`sstore_post_world`).
+- [`Blanc/Lift/SpineAll.lean`](../Blanc/Lift/SpineAll.lean) provides `PopBurn.branchStack`
+  to recover a branch condition and the stack after the two popped operands.
 - [`Blanc/Chain/EtherMoves.lean`](../Blanc/Chain/EtherMoves.lean): where any account's ether
   balance moves (`balOf`): no step but `SELFDESTRUCT` moves a balance (`step_balance`),
   `SELFDESTRUCT` moves only the donor's and beneficiary's (`selfdestruct_balance`), a frame entry

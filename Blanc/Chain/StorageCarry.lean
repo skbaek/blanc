@@ -66,13 +66,6 @@ def OwnFramesCarry (b : Address) (P : Storage → Prop) (evs : List Frame.Run.Ev
     ∀ x, u.node.exit = .ok x → Frame.rawFinished u.node.exit = true →
       P (u.node.start.state.world.state.get b).storage → P (x.state.world.state.get b).storage
 
-private theorem head_mem {r : Frame.Running} {out : Except Fault Frame.Exit}
-    (t : Frame.Run r (.exit out)) (path : List Nat) (kept fs : Bool) (enc : List CallContext)
-    (counter : Nat) :
-    Frame.Run.Event.visit ⟨⟨r, out, t⟩, path, kept, fs, enc⟩ ∈
-      Frame.Run.eventsFrom t path kept fs enc counter := by
-  cases t <;> rw [Frame.Run.eventsFrom] <;> exact List.mem_cons_self
-
 /-- A committed own frame: its code stays, and `P` is carried by the frame condition. -/
 private theorem own_frame_carry {cr : Frame.Running} {raw : Except Fault Frame.Exit}
     (t : Frame.Run cr (.exit raw)) (hb : cr.context.recipient = b)
@@ -82,7 +75,7 @@ private theorem own_frame_carry {cr : Frame.Running} {raw : Except Fault Frame.E
     {x : Frame.Exit} (hx : raw = .ok x) (hfin : Frame.rawFinished raw = true) :
     StoreCarry b P cr.state.world x.state.world :=
   ⟨(frame_events_keep_code t hc rfl path kept true enc counter).1 x hx,
-    hF _ (head_mem t path kept true enc counter) rfl hb x hx hfin⟩
+    hF _ (head_visit_mem t path kept true enc counter) rfl hb x hx hfin⟩
 
 /-- **A frame of another account carries `P`**: through a finished exit of a frame run whose
 storage owner is not `b`, from a world where `b` holds nonempty code, given the frame condition
