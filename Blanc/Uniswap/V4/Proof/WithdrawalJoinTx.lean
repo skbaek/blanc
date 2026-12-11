@@ -9,6 +9,7 @@ import Blanc.Chain.CodeHistoryTop
 import Blanc.Chain.WordsHistoryMessage
 import Blanc.Chain.WordsHistorySettlement
 import Blanc.Uniswap.V4.Proof.SolvencyCallCore
+import Blanc.Uniswap.V4.Proof.WithdrawalEtherPays
 
 /-!
 # The withdrawal join, for the transaction
@@ -400,7 +401,8 @@ subscriber, in any pool (currency 0 ether or a token), for every ask: the reques
 ask's deadline, minima and recipient word (`Ask.recipientWord`: the recipient, or `1`, the
 sender's alias, which `RecipientFits` ties to the owner, who sends it).
 
-The premises are the headline's (`sends`, `run`, `behave` with `PlainRecipient`, `minimaMet`, `read`),
+The premises are the headline's (`forks`, `sends`, `run`, `behave` with `PlainRecipient`, `minimaMet`,
+`read`),
 integrity's `same`, and
 `joined`, stated exactly as `Lp.joinPremises_of_headline'` concludes it (the contracts' code, the
 position at the world `W` the call's code starts in, the books at `W` over the transaction's seeds
@@ -410,8 +412,6 @@ position at the world `W` the call's code starts in, the books at `W` over the t
   headline's `ReadAtBlockEnds` and the join's `SamePosition`, which also give that the position
   holds liquidity at `W`);
 * `figure`: the gas figure covers the walk's floor;
-* `etherPays`: the recipient's code takes ether payments in what the call tried, when currency 0
-  is ether;
 * `payments`: at each actual removal site, what the site owes the two takes
   (`Lp.RemovalPaymentSite`);
 * T3's part 3 at the removal (`payoutKept`); part 1 is read off the subscriber flag at `W`
@@ -419,10 +419,12 @@ position at the world `W` the call's code starts in, the books at `W` over the t
   inside `withdrawal_join`), and part 4 comes from the books where the removal returns
   (`Lp.ticksLive_of_relOn`, over the first take's checkpoint `Lp.FirstOK`).
 
-That a successful call leaves a refund counter that is not negative is `Lp.refund_of_isRun`. -/
+That a successful call leaves a refund counter that is not negative is `Lp.refund_of_isRun`; that
+the recipient takes ether payments, when currency 0 is ether, is `etherPays_of_behave`. -/
 theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
+    (forks : UnderManagerForks hist)
     (sends : SendsAs gasFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
@@ -469,8 +471,6 @@ theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {fresh
     (unsubscribed : held.subscribed = false)
     (figure : Lp.withdrawGasFloor false (ask.gas.forSide .token0) (ask.gas.forSide .token1) 0 ≤
       gasFigure landing.block.fork false ask.gas)
-    (etherPays : held.pool.currency0 = 0 →
-      EtherPaysOut ask.recipient (ask.gas.forSide .token0) payDepth (attempt execution))
     (payments : ∀ callback state site access after,
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
         execution.running.state.machine.gasLeft held.t ask.amount ask.min0.val ask.min1.val
@@ -492,6 +492,7 @@ theorem v4_withdrawn_of_sends (gasFigure : Lp.GasFigure) {hist : History} {fresh
   obtain ⟨⟨managerInPlace, posmInPlace⟩, ⟨pool, quiet, hside, hpart, _⟩, apart, apart0, ordered,
     ⟨⟨Gh, related⟩, positionListed, facts, preApart, hlocked, owed⟩,
     ⟨tracked0, tracked1, lowerBitmap, upperBitmap⟩, seedsApart, atCallback⟩ := joined
+  have etherPays := etherPays_of_behave forks sends run managerInPlace behave
   have holds := (Lp.positionParts_of_same read sends.1 same).2.2.2.2
   have subscriberAt := Lp.subscriberAt_of_same read.2.1 same
   obtain ⟨_, fits, admits, owner, ⟨live, hdl⟩, fee, carries, covers⟩ := sends
