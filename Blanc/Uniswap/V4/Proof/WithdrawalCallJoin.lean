@@ -65,6 +65,7 @@ theorem withdrawal_join_of_call_frame {f : Frame} {s : Frame.State} {root : Call
     (hpart : ask.amount ≤ Lp.liquidity s.world held.t)
     (unsubscribed : Lp.hasSubscriber s.world held.t = false)
     (quiet : Lp.NoRemovalHook (Lp.poolKey s.world held.t))
+    (hwarm : Posm.addr ∈ s.accessedAddresses)
     (minimaMet : MinimaMet held ask root.attempt)
     {M T0 : Nat} (within : Lp.ModifyWithin s.world f.message.context.caller held.t ask.amount M)
     (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey s.world held.t).currency0 T0 g0 gas) ≤
@@ -136,7 +137,7 @@ theorem withdrawal_join_of_call_frame {f : Frame} {s : Frame.State} {root : Call
   -- The removal the request opens in what the call tried.
   have opens := (Lp.withdrawalUntil_tried_opensThen (min0 := ask.min0.val) (min1 := ask.min1.val)
     (fun _ _ => True) s.world held.t ask.amount rword deadline hcode hfork hcd hlive hdl hstatic
-    (by omega) hrec hlock hlocked hmgr hposm hside hpart hfresh hg (by omega)
+    (by omega) hrec hlock hlocked hmgr hposm hside hpart hfresh hwarm hg (by omega)
     (by intros; trivial) (Frame.Run.canonical _)).opens
   have ours : Lp.Ours root.call.message.context := by
     rw [message]
@@ -150,12 +151,12 @@ theorem withdrawal_join_of_call_frame {f : Frame} {s : Frame.State} {root : Call
   have owedFits := owed (Lp.balance_lt_of_belowLimit ours opens (attemptEq ▸ below1))
     fun token0 => Lp.balance_lt_of_belowLimit ours opens (attemptEq ▸ below0 token0)
   refine withdrawal_join_of_frame_books_any deadline message back hcode hfork hcd hlive hdl hstatic
-    hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG within
+    hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hwarm hG within
     hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap
     seedsApart layout covered zero code firstAt token pool paid apart firstPays pays rules payments ?_
   intro removal w' only startAt' removed kept relatedAfter returns
   have payout := withdrawal_payout_samePosition_any deadline message back hcode hfork hcd hlive hdl
-    hstatic hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG
+    hstatic hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hwarm hG
     within hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap
     upperBitmap seedsApart layout covered zero code firstAt token pool paid apart firstPays pays rules
     payments outsideKept removal w' only returns

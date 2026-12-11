@@ -6,7 +6,7 @@ The `callbackFrameOk` analogue for the position manager's own-frame entry. `Shel
 walks `modifyLiquiditiesWithoutUnlock(bytes,bytes[])` for obligations under which every supported
 action's walk is given. Here the walk keeps the values the decoder `157` computes for the `actions`
 argument: its start `withoutUnlockData` and its length `withoutUnlockCount`. So
-`withoutUnlockFrameOk` needs the walks only of the actions whose codes appear among the first
+`withoutUnlockArmOk` needs the walks only of the actions whose codes appear among the first
 `withoutUnlockCount` bytes from `withoutUnlockData` (`ActionSpecs F S C ActOk`). -/
 
 namespace Blanc.Lift.UniswapV4.PositionManager.WithoutUnlockActions
@@ -124,24 +124,6 @@ theorem withoutUnlockArmOk {ActOk : U256 → Prop} (specs : ActionSpecs F S C Ac
   refine loopWalk specs ok fmp hs hc hst hm ?_
   intro mid M' same _ _ _ _
   exact (cont mid same).ahead_of_quiet shellQuiet_checked (by decide +kernel) (fun _ h => by cases h)
-
-/-- **`modifyLiquiditiesWithoutUnlock`, from the frame's first instruction, for a request whose
-codes `ActOk` admits**: every store and spawn of the frame satisfies `S` and `C`, given the walks of
-the admitted actions, if every code among the first `withoutUnlockCount` bytes from
-`withoutUnlockData` is admitted. The `callbackFrameOk` analogue: serves the additions and removals
-headlines' without-unlock entry (a request runs only the actions it names). -/
-theorem withoutUnlockFrameOk {ActOk : U256 → Prop} (specs : ActionSpecs F S C ActOk)
-    (ok : ∀ j : U256, j.toNat < (withoutUnlockCount F.start.context.calldata).toNat →
-      ActOk (actionCode F.start.context.calldata (withoutUnlockData F.start.context.calldata) j))
-    (selector : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat =
-      ShellLock.Shell.selector .withoutUnlock)
-    (long : 4 ≤ F.start.context.calldata.length) (sized : F.start.context.calldata.length < 2 ^ 128)
-    {nd : Frame.Run.Node} {mem : Memory} {W : World}
-    (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = F.start.context)
-    (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
-    (hw : nd.start.state.world = W) : Ahead F S C nd none :=
-  fromStart (idx := 349) (by decide +kernel) rfl (by decide) selector long sized hs hc hst hm hw
-    fun _ _ _ fmp hs hc hst hm hw => withoutUnlockArmOk specs ok fmp hs hc hst hm hw
 
 end
 

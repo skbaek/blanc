@@ -5,5 +5,3 @@ import AxiomAudit
 
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.WithoutUnlockActions.withoutUnlockArmOk
   [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.Lift.UniswapV4.PositionManager.WithoutUnlockActions.withoutUnlockFrameOk
-  [propext, Classical.choice, Quot.sound]
