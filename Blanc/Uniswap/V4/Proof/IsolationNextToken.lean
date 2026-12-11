@@ -2,6 +2,7 @@ import Blanc.Chain.SpinePrefixEdges
 import Blanc.Lift.SpineStep
 import Blanc.Uniswap.V4.Proof.IsolationNextId
 import Blanc.Uniswap.V4.Proof.IntegrityHandlerRules
+import Blanc.Uniswap.V4.Proof.AsAskedUnlockWalk
 
 /-!
 # `nextTokenId` from a request's start to the mint's first store (WP5, slot 8)
@@ -289,6 +290,40 @@ theorem nextId_at_mint_of (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBac
     (callRan_entry_words (n := u.node) rfl (scopeR.posmCoded u.node_mem)).1 _
   have inR := quietPrefix_nextId firstCall (modify_nextId_next scopeR recipientR entryR)
   exact inF.trans (enterF.trans (inM.trans (enterM.trans inR)))
+
+/-- **A `modifyLiquidities` request's every call is its first, to the manager, with `unlock`'s
+selector** (`modifyLiquidities_firstCall` for a frame of the scope): for a frame `R` of the position
+manager in the scope entered with `modifyLiquidities`, every call `u` that runs code is reached from
+`R`'s start with no call or finish before it, and is sent to the manager with `unlock`'s selector. -/
+theorem _root_.Blanc.Chain.CallView.RanAt.modifyFirstCall {R : Frame.Run.Node} (scope : ScopeFrame L R)
+    (recipient : R.start.context.recipient = Posm.addr) (entry : entrySelector R = selModifyLiquidities)
+    {i : Nat} (u : RanAt R i) :
+    Blanc.Lift.QuietPrefix R u.node ∧ u.f.message.context.recipient = manager ∧
+      calldataSelector u.f.message.context.calldata = selUnlockSent :=
+  modifyLiquidities_firstCall (scope.posmFrame recipient) scope.facts.frameSized_core entry
+    u.node_mem u.nodeSpawn
+
+/-- **`nextTokenId` at the mint's first store is as where the request started**: `nextId_at_mint_of`
+with `firstCall`, `toManager` and `selU` discharged (`RanAt.modifyFirstCall`). For a
+`modifyLiquidities` frame `R` of the position manager in the scope, sent by a nonzero sender, a kept
+call `u` it makes, a kept call `cb` of `u`'s frame to the position manager with `unlockCallback`'s
+selector, and a node `y` of the callback frame before which that frame stores nothing to slot 8
+(`spares`, owed by the callback's walk): slot 8 at `y` is slot 8 at `R`'s start. -/
+theorem nextId_at_mint (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnlocker L)
+    (apart : PosmOwnApartIn L) {R : Frame.Run.Node} (scopeR : ScopeFrame L R)
+    (recipientR : R.start.context.recipient = Posm.addr) (entryR : entrySelector R = selModifyLiquidities)
+    (nonzero : senderOf R ≠ 0) {i : Nat} (u : RanAt R i) (keptU : succeeded u.made.result = true)
+    {j : Nat} (cb : RanAt u.childNode j) (keptCb : succeeded cb.made.result = true)
+    (toPosm : cb.f.message.context.recipient = Posm.addr)
+    (entryF : calldataSelector cb.f.message.context.calldata = selCallbackEntry)
+    {y : Frame.Run.Node} (pre : List Frame.Run.Node)
+    (split : pre ++ Frame.Run.spine y.run = Frame.Run.spine cb.childNode.run)
+    (spares : ∀ w ∈ pre, ¬ StoreTo cb.childNode w Posm.nextTokenIdSlot) :
+    sload Posm.addr y.start.state.world Posm.nextTokenIdSlot =
+      sload Posm.addr R.start.state.world Posm.nextTokenIdSlot :=
+  have first := u.modifyFirstCall scopeR recipientR entryR
+  nextId_at_mint_of runs callsBack apart scopeR recipientR entryR nonzero u first.1 keptU first.2.1
+    first.2.2 cb keptCb toPosm entryF pre split spares
 
 end
 

@@ -53,6 +53,29 @@ theorem sparesNextId_of_noSStore {F : Frame.Run.Node}
       w.start.context.code.getOp w.start.pc ≠ some (.next (.plain .sstore))) : SparesNextId F :=
   fun w store => none w store.1 store.2.1.1
 
+/-- **No store of the frame's own spine moves position `t`'s record above its flag byte or the
+key filed under `ref`'s id prefix**: a store to `t`'s record word leaves the bits above the low byte
+(the subscriber flag) as in the word in place, and no store reaches the three words of the key
+filed under the id prefix `ref`'s record holds. -/
+def SparesRecord (F : Frame.Run.Node) (ref : World) (t : U256) : Prop :=
+  (∀ w, StoreTo F w (tokenSlot t Posm.infoBase) →
+    storedWord w / 2 ^ 8 = sload Posm.addr (nodeWorldN w) (tokenSlot t Posm.infoBase) / 2 ^ 8) ∧
+  ∀ w, ∀ j < 3, ¬ StoreTo F w (filedSlot ref t j)
+
+/-- **The entries whose selector satisfies `S` spare position `t`'s record** (`SparesRecord`), in
+every frame of the position manager whatever its exit, under the hash premise for the frame's own
+preimages and the words of `t` as `ref` names them. -/
+def PosmSparesRecordOn (S : Nat → Prop) : Prop :=
+  ∀ F : Frame.Run.Node, S (entrySelector F) → PosmFrame F → ∀ (ref : World) (t : U256) (a : Address),
+    PosmPreApart (ownHashes F ++ watchedPre ref t a) → SparesRecord F ref t
+
+/-- A frame with no `SSTORE` on its spine spares every record. -/
+theorem sparesRecord_of_noSStore {F : Frame.Run.Node}
+    (none : ∀ w ∈ Frame.Run.spine F.run,
+      w.start.context.code.getOp w.start.pc ≠ some (.next (.plain .sstore))) (ref : World)
+    (t : U256) : SparesRecord F ref t :=
+  ⟨fun w store => (none w store.1 store.2.1.1).elim, fun w _ _ store => none w store.1 store.2.1.1⟩
+
 /-- The hash premise of a list gives it of its first part. -/
 theorem PosmPreApart.left_part {P Q : List Bytes} (apart : PosmPreApart (P ++ Q)) : PosmPreApart P :=
   ⟨fun x hx y hy => apart.1 x (List.mem_append_left _ hx) y (List.mem_append_left _ hy),

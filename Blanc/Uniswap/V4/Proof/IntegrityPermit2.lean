@@ -71,6 +71,15 @@ theorem permit2_sparesNextId :
   · exact sparesNextId_of_noSStore
       (forwarder_parts .permitBatch rfl (by decide +kernel) (List.mem_singleton.mp batch) frame).1
 
+/-- **The Permit2 forwarders spare every record**: they store nothing. -/
+theorem permit2_sparesRecord :
+    PosmSparesRecordOn (· ∈ [Entry.permit.selector, Entry.permitBatch.selector]) := by
+  intro F member frame ref t _ _
+  rcases List.mem_cons.mp member with single | batch
+  · exact sparesRecord_of_noSStore (forwarder_parts .permit rfl (by decide +kernel) single frame).1 ref t
+  · exact sparesRecord_of_noSStore
+      (forwarder_parts .permitBatch rfl (by decide +kernel) (List.mem_singleton.mp batch) frame).1 ref t
+
 /-- **The residual B2g split**, for any property of frames: the two forwarders and the
 initializer. -/
 theorem residual_of_parts {P : Frame.Run.Node → Prop}

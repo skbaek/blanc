@@ -8,3 +8,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.modifyArmEnds [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.fromStartEnds [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.modifyLiquidities_unlock_ok [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.modifyArmFirst [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.modifyLiquidities_firstCall [propext, Classical.choice, Quot.sound]

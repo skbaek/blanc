@@ -278,6 +278,39 @@ theorem permit_entries_sparesNextId : PosmSparesNextIdOn (· ∈ rowB2b) := by
     obtain ⟨op, -, -, inner, outer, atKey, -, -⟩ := write
     exact not_nextId_of_pair apart outer atKey store
 
+
+/-- **Row B2b spares every record**: no store reaches a token's record word or a filed key (every
+store is `permit`'s approval, an operator's or a nonce's). -/
+theorem permit_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2b) := by
+  intro F member frame ref t a apart
+  obtain ⟨entry, eq⟩ := permitEntryOf member
+  have walk := permitFrameWalk entry (permitSelectorWord entry eq) frame
+  have evidence : ∀ w ∈ Frame.Run.spine F.run, IsSStoreNode w → PermitEvidence F w :=
+    fun w hw store => evidenceOf eq ((walk w hw).1 store)
+  refine ⟨fun w store => ?_, fun w j bound store => ?_⟩
+  · have preEq : Posm.tokenPre t Posm.infoBase = pairPre t Posm.infoBase.toU256 := Posm.tokenPre_eq t _
+    have mem : Posm.tokenPre t Posm.infoBase ∈ watchedPre ref t a := by
+      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    rw [preEq] at mem
+    unfold tokenSlot at store
+    rw [preEq] at store
+    have width : Posm.plainSlots < 2 ^ 256 := by decide +kernel
+    have small : Posm.infoBase < Posm.plainSlots := by decide
+    have less : Posm.infoBase.toU256.toNat < Posm.plainSlots := by
+      rw [U256.toNat_toU256_of_lt (Nat.lt_trans small width)]
+      exact small
+    have h := plainPermitWrite apart (evidence w store.1 store.2.1) less zeroOffset mem store
+    exact ((by decide : Posm.infoBase.toU256 ≠ 4) h.2.1).elim
+  · let ix := (bits (Posm.info ref t) 56 200 * 2 ^ 56).toU256
+    have preEq : Posm.poolKeyPre ref t = pairPre ix 10 := rfl
+    have mem : Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
+      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    unfold filedSlot at store
+    rw [preEq] at mem store
+    have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
+    have h := plainPermitWrite apart (evidence w store.1 store.2.1) (by decide) offset mem store
+    exact ((by decide : (10 : U256) ≠ 4) h.2.1).elim
+
 /-- **Every spawn of a frame of row B2b is a `PermitCall`** (F2, H-self): static, to the
 `ecrecover` precompile or with data beginning `0x16` (`isValidSignature`) or empty. -/
 theorem permit_entries_spawns {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2b)

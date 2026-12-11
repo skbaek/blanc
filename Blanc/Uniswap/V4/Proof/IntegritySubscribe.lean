@@ -248,6 +248,38 @@ theorem subscribe_entries_sparesNextId : PosmSparesNextIdOn (· ∈ rowB2d) := b
     subKey ((subscribeWalk entry (selectorWord entry eq) frame w store.1).1 store.2.1)
   exact not_nextId_of_pair apart seen atKey store
 
+/-- **Row B2d spares every record**: `subscribe`'s and `unsubscribe`'s store to a token's record
+word keeps it above the flag byte, and no store of theirs reaches a filed key. -/
+theorem subscribe_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2d) := by
+  intro F member frame ref t a apart
+  obtain ⟨entry, eq⟩ := subscribeEntryOf member
+  have walk := subscribeWalk entry (selectorWord entry eq) frame
+  have evidence : ∀ w ∈ Frame.Run.spine F.run, IsSStoreNode w → SubWrite F w :=
+    fun w hw st => (walk w hw).1 st
+  refine ⟨fun w store => ?_, fun w j bound store => ?_⟩
+  · obtain ⟨W, -, -, ⟨-, world, value⟩ | ⟨base, -⟩⟩ := plainStore apart (evidence w store.1 store.2.1)
+      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]) store
+    · have slot : sload Posm.addr (nodeWorldN w) (tokenSlot t Posm.infoBase) =
+          (word F.start.context W (keccakTwoWords t 9)).toNat := by
+        unfold tokenSlot nodeWorldN
+        rw [Posm.sload_hash, Posm.tokenPre_eq, world, ← posmWord frame]
+        rfl
+      unfold storedWord
+      rw [value, slot]
+    · exact ((by decide : Posm.infoBase.toU256 ≠ 7) base).elim
+  · let ix := (bits (Posm.info ref t) 56 200 * 2 ^ 56).toU256
+    have preEq : Posm.poolKeyPre ref t = pairPre ix 10 := rfl
+    have mem : Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
+      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    unfold filedSlot at store
+    rw [preEq] at mem store
+    have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
+    obtain ⟨tok, base, small, observed, key⟩ := subKey (evidence w store.1 store.2.1)
+    have same := (alignWrite apart offset observed key mem store).2
+    rcases small with rfl | rfl
+    · exact ((by decide : (9 : U256) ≠ 10) same).elim
+    · exact ((by decide : (7 : U256) ≠ 10) same).elim
+
 /-- **Row B2d**: all integrity clauses in I0 for `subscribe` and `unsubscribe`, for every frame of
 the position manager, whatever its exit (prefix form). -/
 theorem subscribe_entries_frame_rules : PosmFrameRulesOn (· ∈ rowB2d) := by
