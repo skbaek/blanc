@@ -1,4 +1,5 @@
 import Blanc.Lift.GasWalkPriced
+import Blanc.Lift.UniswapV4.PoolManager.GasUnlock
 import AxiomAudit
 
 /-!
@@ -6,7 +7,8 @@ import AxiomAudit
 
 Each row fails this file's elaboration unless the named proof reaches exactly the listed axioms,
 by the pinned Jaune's from-scratch walk (`#expect_axioms`, module `AxiomAudit`). The rows cover
-the address-warmth moves and the warm-callee call steps (`GasWalkPriced.lean`).
+the address-warmth moves and the warm-callee call steps (`GasWalkPriced.lean`), and the
+manager's `unlockCallback` `CALL` on a warm caller (`GasUnlock.lean`).
 -/
 
 #expect_axioms Blanc.Lift.CallFreePrefix.warmAddr
@@ -24,4 +26,12 @@ the address-warmth moves and the warm-callee call steps (`GasWalkPriced.lean`).
 #expect_axioms Blanc.Lift.callCheckpoint_warm
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.callCheckpoint_callee_warm
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasUnlock.callbackChild_warm
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasUnlock.callbackChild_gas_ge_warm
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasUnlock.call_step_warm
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasUnlock.to_callback_call_warm
   [propext, Classical.choice, Quot.sound]
