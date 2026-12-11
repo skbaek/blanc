@@ -7,3 +7,11 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.etherPaysOut_of_plain_entry
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.noAuthorizationBy_of_feeMarket
+  [propext, Quot.sound]
+#expect_axioms Blanc.V4.Headline.codePersistsFork_of_managerForks
+  [propext]
+#expect_axioms Blanc.V4.Headline.etherPaysOut_of_plainRecipient
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.etherPays_of_behave
+  [propext, Classical.choice, Quot.sound]
