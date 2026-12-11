@@ -514,8 +514,8 @@ theorem minimaMet_of_check {held : Holding} {ask : Ask} {run : Item} (h : minima
   rw [Bool.and_eq_true] at this
   exact ⟨of_decide_eq_true this.1, of_decide_eq_true this.2⟩
 
--- `TriedAsAsked` reads `KeptAsReadInside` since 2026-12-11; its check needs `KeptBy`'s, so it is
--- in `Exec/IntegrityCheckSpan.lean` (`triedAsAsked_of_check`).
+-- The call statement's conduct premise `KeptAsReadInside` (since 2026-12-11) is checked with
+-- `KeptBy`'s checks, in `Exec/IntegrityCheckSpan.lean` (`keptAsReadInside_of_check`).
 
 /-! ### The request -/
 
