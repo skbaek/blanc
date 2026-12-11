@@ -1,0 +1,19 @@
+import Blanc.Uniswap.V4.Proof.WithdrawalTakeFigure
+import AxiomAudit
+
+/-! # Axiom checks for the take of the pair within its figure -/
+
+#expect_axioms Blanc.V4.Lp.takePair_within_figure
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.pairTariffs_of_landing
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.takePairBodyGasAt_le_figure
+  [propext, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.takeTariffWithin_of_landing
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.pairTariffs_of_kept
+  [propext, Classical.choice, Quot.sound]
