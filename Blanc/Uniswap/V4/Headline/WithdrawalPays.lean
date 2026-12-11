@@ -4,10 +4,13 @@ import Blanc.Uniswap.V4.Headline.WithdrawalTx
 /-!
 # Uniswap v4: what a withdrawal pays, from a reading at a block's end
 
-`v4_withdrawal_pays_headline`, in section 3, is a **statement only**, drafted on 2026-12-10 after
-the second review of that day (point 8). It is a new headline, the provider's corollary: it awaits
-the user's approval, and it is not proved. On 2026-12-11 it was aligned with the proved withdrawal
-statement (`v4_withdraws_headline`, `Headline/WithdrawalTx.lean`): the same determined transaction
+`v4_withdrawal_pays_headline`, in section 3, was drafted on 2026-12-10 after the second review of
+that day (point 8): a new headline, the provider's corollary, which awaits the user's approval. It
+is proved at the walks' gas figure (`v4_withdrawal_pays`, `Proof/WithdrawalPaysHeadline.lean`). By
+the user's decision of 2026-12-11 it is the only transaction-level withdrawal headline: the
+withdrawal statement it was aligned with on 2026-12-11 (`v4_withdraws_headline`, then in
+`Headline/WithdrawalTx.lean`) was deleted on 2026-12-12, and its `Withdrawn` is concluded here.
+That alignment gave it the same determined transaction
 (`Lp.withdrawalTx`, `Lp.SendsWith`), the same reads (with the subscriber word), and the same
 virtually certain premises (with the callers' hash premise). Its premises are that statement's,
 with the conduct premise `KeptAsReadThroughout` replaced by the one conduct premise
@@ -54,10 +57,10 @@ withdrawal pays. This statement does, under one conduct premise.
   history, in the block so far and in what the transaction tried, for the same words, so it is not
   asked twice.
 * **The one conduct premise must give the withdrawal's.** The proof needs
-  `OwnersSideQuietThroughout` to give `KeptAsReadThroughout`, the withdrawal statement's conduct
-  premise since 2026-12-11. That is the lemma of `Headline/Conduct.lean`, section 4, for the
-  withdrawal's span (restated on 2026-12-11 to conclude `KeptThroughout`, which gives
-  `KeptAsReadThroughout`). Each of its premises is a premise here, or follows from one
+  `OwnersSideQuietThroughout` to give integrity's conduct premise over the withdrawal's span
+  (`KeptThroughout` for `read`). That is the lemma of `Headline/Conduct.lean`, section 4
+  (`keptThroughout_of_conduct`); the same premise also gives `Undisturbed` up to the removal
+  (`undisturbed_before_removal`). Each of its premises is a premise here, or follows from one
   (`Lp.SendsWith` gives `Sends`, by `Lp.sends_of_sendsWith`, `Proof/WithdrawalTxAdmitted.lean`;
   `CertainThroughout` and `CallersApartThroughout` give
   `SpanSlotsApart` for `read`).

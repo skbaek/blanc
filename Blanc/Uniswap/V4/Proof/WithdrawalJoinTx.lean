@@ -31,7 +31,7 @@ call item of the request's frame. This module bridges to the transaction that ca
 
 `withdrawal_join_of_execution_books` is the join for the transaction's own call on the books
 route, with the request's deadline left general; `v4_withdrawn_of_sends` states it with the
-premises phrased as `v4_withdraws_headline` phrases them.
+premises phrased as the withdrawal headline (`v4_withdrawal_pays_headline`) phrases them.
 -/
 
 namespace Blanc.V4.Headline

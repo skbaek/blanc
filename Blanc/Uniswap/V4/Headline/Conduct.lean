@@ -23,8 +23,10 @@ by outcome:
 
 * integrity (`v4_position_kept_headline`) asks `KeptBy`: each call of the owner's side leaves the
   position the same and lets nobody in;
-* withdrawal (`v4_withdraws_headline`) asks `KeptAsReadThroughout` (since 2026-12-11; before, the
-  weaker `LeftAlone`): integrity's `KeptBy`, over the span from the reading through the withdrawal;
+* withdrawal (`v4_withdraws_headline`, deleted on 2026-12-12) asked `KeptAsReadThroughout` (from
+  2026-12-11; before, the weaker `LeftAlone`): integrity's `KeptBy`, over the span from the reading
+  through the withdrawal. The pays form (`v4_withdrawal_pays_headline`) that replaced it asks the one
+  premise below and gets integrity's `KeptBy` over that span from it;
 * the summed fee statement (`v4_fees_accrue_undisturbed`) asks `Undisturbed`: no liquidity call on
   the position takes effect.
 
@@ -43,8 +45,8 @@ request leaves the other alone.
 2. **Four lemmas** (section 4): that premise gives each statement's own conduct premise,
    over the span that statement reads: `v4_conduct_gives_kept` (integrity's `KeptAfter`),
    `v4_conduct_gives_kept_throughout` (integrity's `KeptThroughout` over the withdrawal's span,
-   which gives the withdrawal statement's `KeptAsReadThroughout` by
-   `keptAsReadThroughout_of_keptThroughout`, proved), and `v4_conduct_gives_undisturbed`. A
+   which gives the deleted withdrawal statement's `KeptAsReadThroughout` by
+   `keptAsReadThroughout_of_keptThroughout`, proved, and which the pays proof uses directly), and `v4_conduct_gives_undisturbed`. A
    fourth, `v4_conduct_gives_kept_inside` (stated and proved 2026-12-11), gives the call statement's
    `KeptAsReadInside` from the same premise over what outside code did inside a withdrawal call. On
    2026-12-11 the second replaced `v4_conduct_gives_left_alone`, which concluded
@@ -299,8 +301,8 @@ holds over that span (`KeptThroughout`): every call to the position manager by a
 act on the position at the reading leaves it exactly as read and lets nobody in, at its end and
 inside it (`KeptBy`), and the position manager accepts no permit for the position and no
 permit-for-all for its owner (`NoPermitAccepted`). For the world at the reading this is the
-withdrawal statement's conduct premise, `KeptAsReadThroughout` (part 6 of `v4_withdraws_headline`):
-`keptAsReadThroughout_of_keptThroughout`, below.
+conduct premise of the withdrawal statement (`v4_withdraws_headline`, deleted on 2026-12-12),
+`KeptAsReadThroughout`: `keptAsReadThroughout_of_keptThroughout`, below.
 
 The statement, part by part:
 
@@ -476,8 +478,8 @@ tried (`LeftAloneInside`).
 The statement, part by part:
 
 1. `ClosedAndSameThroughout`: integrity's conclusion, over the withdrawal's span.
-2. Then `LeftAloneBefore` and `LeftAloneInside`, as `v4_withdraws_headline` wrote them before
-   2026-12-11.
+2. Then `LeftAloneBefore` and `LeftAloneInside`, as `v4_withdraws_headline` (deleted on
+   2026-12-12) wrote them before 2026-12-11.
 
 It takes nothing else: no conduct premise, no hash premise, and no fact about the transaction. The
 history, the block in progress and the transaction's run are those the conclusion in part 1 is
