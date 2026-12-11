@@ -1,6 +1,7 @@
 import Blanc.Lift.UniswapV4.PoolManager.GasPricedTicks
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityClear
 import Blanc.Lift.UniswapV4.PoolManager.GasPricedCharges
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityFees
 import AxiomAudit
 
 /-!
@@ -48,3 +49,11 @@ anywhere under a proof shows here as `sorryAx`. The rows cover the storage prici
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.modifyCharge_inside_noClear
   []
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.position_fee0_entry_mark
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.position_fee1_entry_mark
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.position_fees_checkpoint_warm
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.position_fees_forward_priced
+  [propext, Classical.choice, Quot.sound]
