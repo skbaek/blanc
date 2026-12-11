@@ -226,7 +226,7 @@ theorem attempt_outside_noSalt {gasFigure : Lp.GasFigure} {hist : History}
   obtain ⟨-, runsSpan, -, callsBackSpan⟩ := spanCodeFacts forks readEnds sends isRun
   have fwdSpan := managerForwardsInSpan gasFigure hist freshAt posmFreshAt readAt held ask landing tx admitted
     execution forks readEnds sends isRun
-  obtain ⟨existing, -, slotsRun⟩ := span_reading readEnds atRead apart.1
+  obtain ⟨existing, -, slotsRun⟩ := span_reading forks readEnds atRead apart.1
   have filed : KeyFiled read held.t := keyFiled_of_poolKey rfl existing.2.2
   let run : List Item := didSoFar landing ++ [attempt execution]
   have core : ReqCore hist run read held.t ask.deadline (removalActions held.pool held.t ask)

@@ -464,14 +464,12 @@ def SubscriberSetAtBlockEnd (hist : History) (readAt : Nat) (held : Holding) : P
     Lp.subscriber (stateWorld hist.runs[readAt].post.state) held.t ≠ 0
 
 /-- **A pool the statement covers**: its hook has no callback at removal time (bits 8 and 9 of
-its address are clear; a hook with one can refuse a removal), neither of its currencies is one of
-the two contracts, and its tick spacing is not zero. Every pool the manager can initialize has a
-tick spacing of at least 1, so a real reading always meets the last part. It tells the reading
-apart from a token that was given an owner without being minted, whose filed key reads zero.
-(Added on 2026-12-11 by the user's decision.) -/
+its address are clear; a hook with one can refuse a removal), and neither of its currencies is one
+of the two contracts. (Added on 2026-12-11 by the user's decision. Its third part, a nonzero tick
+spacing, was dropped on 2026-12-12 by the user's decision: a position that holds liquidity is in a
+pool of nonzero tick spacing, and that is proved.) -/
 def PoolCovered (K : PoolKey) : Prop :=
-  Lp.NoRemovalHook K ∧ (∀ side, currencyOf K side ≠ manager ∧ currencyOf K side ≠ Posm.addr) ∧
-    K.tickSpacing.val ≠ 0
+  Lp.NoRemovalHook K ∧ ∀ side, currencyOf K side ≠ manager ∧ currencyOf K side ≠ Posm.addr
 
 /-- **What is read at past blocks' ends.** How each part is settled: read.
 

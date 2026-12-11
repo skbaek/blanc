@@ -2,6 +2,7 @@ import Blanc.Uniswap.V4.Proof.CallTriedFrame
 import Blanc.Uniswap.V4.Proof.CallTriedCodeFacts
 import Blanc.Uniswap.V4.Proof.ConductGivesKeptThroughout
 import Blanc.Uniswap.V4.Proof.IntegrityDelegates
+import Blanc.Uniswap.V4.Proof.SpacingAtCall
 
 /-!
 # The one conduct premise gives the call statement's
@@ -23,7 +24,8 @@ and the world the call starts in for the reading:
   outside calls' premises: the one conduct premise read over what outside code did inside the call,
   the callers' hash premise and no call from the zero address (`CertainInside`).
 * **The walk facts over the call's hash list** (`*_callHashed`), the position from `HeldAs` and
-  the pool's tick spacing from `PoolCovered` (`ReadyAt`, `Asks`), the hash premises from
+  the pool's tick spacing proved from the liquidity `Asks` reads (`spacing_ne_zero_at_call`, for a
+  call whose code ran), the hash premises from
   `CertainInside`; the crossing rule with `KeptBy` inside (`outsideCrossK`) gives `KeptBy` over
   each outside call.
 
@@ -63,6 +65,8 @@ theorem keptAsReadInside_of_conduct {gasFigure : Lp.GasFigure} {hist : History}
     (quiet : InsideOutsideCode c.made.attempt (OwnersSideSendsNothing c.made.call.start held.t))
     (certain : CertainInside hist landing held c) :
     KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt := by
+  have spacingOf : c.made.call.ranCode = true → held.pool.tickSpacing.val ≠ 0 := fun ranCode =>
+    spacing_ne_zero_at_call readFor triedIn ranCode ready asks.2.2.2.2.2.2.2.1 certain.2.1.1
   obtain ⟨forks, placed⟩ := readFor
   obtain ⟨plain, runsPosm, calldata, -, -, -, fits⟩ := asks
   obtain ⟨heldAs, -, sender, -, -, -⟩ := ready
@@ -71,7 +75,6 @@ theorem keptAsReadInside_of_conduct {gasFigure : Lp.GasFigure} {hist : History}
   have exists_ : Lp.owner c.made.call.start held.t ≠ 0 := by
     rw [ownerEq]
     exact heldAs.1
-  have filed : KeyFiled c.made.call.start held.t := keyFiled_of_poolKey heldAs.2.2.1 fits.2.2.2.2.2
   have ownerApart : PosmSlotsApart hist c.made.call.start held.t (Lp.owner c.made.call.start held.t)
       (callHashed landing c) := by
     rw [ownerEq, ← sender]
@@ -92,6 +95,7 @@ theorem keptAsReadInside_of_conduct {gasFigure : Lp.GasFigure} {hist : History}
       rw [keeping, ownCalls] at member
       cases member
     obtain ⟨G, -, frame, start, ctx, insideEq, -⟩ := ran ranCode
+    have filed : KeyFiled c.made.call.start held.t := keyFiled_of_poolKey heldAs.2.2.1 (spacingOf ranCode)
     have frm : ReqFrm (callHashed landing c) held.t ask.deadline (removalActions held.pool held.t ask)
         (OutPremW hist c.made.call.start held.t (callHashed landing c)) G := by
       refine ⟨frame.facts, frame.posmStored, ?_, fun _ => ?_, fun mgr => ?_, ?_, ?_⟩

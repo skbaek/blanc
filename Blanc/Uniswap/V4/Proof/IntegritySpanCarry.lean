@@ -163,7 +163,7 @@ theorem spanGood (unlockEntry : PosmUnlockEntry) (unlockForwards : PosmUnlockFor
       Good hist (didSoFar landing ++ [attempt execution]) read held.t c := by
   have landed := spanLanding rules forks readEnds atRead isRun runs runsSpan callsBack callsBackSpan filed
     kept noZero apart
-  obtain ⟨existing, -, slotsRun⟩ := span_reading readEnds atRead apart.1
+  obtain ⟨existing, -, slotsRun⟩ := span_reading forks readEnds atRead apart.1
   let run : List Item := didSoFar landing ++ [attempt execution]
   have fwd := managerForwardsInSpan gasFigure hist freshAt posmFreshAt readAt held ask landing tx admitted
     execution forks readEnds sends isRun

@@ -523,14 +523,13 @@ theorem minimaMet_of_check {held : Holding} {ask : Ask} {run : Item} (h : minima
 /-- `PoolCovered`, decided. -/
 def poolCoveredB (K : PoolKey) : Bool :=
   decide (hookHas K.hooks 9 = false) && decide (hookHas K.hooks 8 = false) &&
-    bothSides (fun side => decide (currencyOf K side ≠ manager) && decide (currencyOf K side ≠ Posm.addr)) &&
-    decide (K.tickSpacing.val ≠ 0)
+    bothSides (fun side => decide (currencyOf K side ≠ manager) && decide (currencyOf K side ≠ Posm.addr))
 
 theorem poolCovered_of_check {K : PoolKey} (h : poolCoveredB K = true) : PoolCovered K := by
   unfold poolCoveredB at h
-  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h
-  refine ⟨⟨of_decide_eq_true h.1.1.1, of_decide_eq_true h.1.1.2⟩, fun side => ?_, of_decide_eq_true h.2⟩
-  have := of_bothSides h.1.2 side
+  rw [Bool.and_eq_true, Bool.and_eq_true] at h
+  refine ⟨⟨of_decide_eq_true h.1.1, of_decide_eq_true h.1.2⟩, fun side => ?_⟩
+  have := of_bothSides h.2 side
   rw [Bool.and_eq_true] at this
   exact ⟨of_decide_eq_true this.1, of_decide_eq_true this.2⟩
 

@@ -55,7 +55,7 @@ theorem v4_withdrawal_pays : v4_withdrawal_pays_headline Lp.walkFigure := by
     ⟨certain.2, callersApart _ atRead⟩
   have kept := keptThroughout_of_conduct forks readEnds atRead sends run quiet certain.1 apart
   obtain ⟨runs, runsSpan, callsBack, callsBackSpan⟩ := spanCodeFacts forks readEnds sends run
-  have filed := keyFiled_of_read readEnds inHist
+  have filed := keyFiled_of_read forks readEnds inHist (certain.2 inHist).1
   have closed := closedAndSame_of_pieces forks readEnds atRead sends run kept certain.1 apart
   have same := Lp.samePosition_at_call_of_integrity forks readEnds sends run atRead closed
   have outsideKept := outsideCall_samePosition posmUnlockEntry posmUnlockForwards posmMulticallDelegates

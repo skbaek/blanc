@@ -29,6 +29,8 @@ theorem outsideCall_good_inCall {gasFigure : Lp.GasFigure} {hist : History}
     (certain : CertainInside hist landing held c) :
     ∀ c' ∈ callsAmong (ownCalls [c.made.attempt]), ¬ Lp.Ours c'.call.message.context →
       Good hist (callHashed landing c) c.made.call.start held.t c' := by
+  have spacingOf : c.made.call.ranCode = true → held.pool.tickSpacing.val ≠ 0 := fun ranCode =>
+    spacing_ne_zero_at_call readFor triedIn ranCode ready asks.2.2.2.2.2.2.2.1 certain.2.1.1
   obtain ⟨forks, placed⟩ := readFor
   obtain ⟨plain, runsPosm, calldata, -, -, -, fits⟩ := asks
   obtain ⟨heldAs, -, sender, -, -, -⟩ := ready
@@ -37,7 +39,6 @@ theorem outsideCall_good_inCall {gasFigure : Lp.GasFigure} {hist : History}
   have exists_ : Lp.owner c.made.call.start held.t ≠ 0 := by
     rw [ownerEq]
     exact heldAs.1
-  have filed : KeyFiled c.made.call.start held.t := keyFiled_of_poolKey heldAs.2.2.1 fits.2.2.2.2.2
   have ownerApart : PosmSlotsApart hist c.made.call.start held.t (Lp.owner c.made.call.start held.t)
       (callHashed landing c) := by
     rw [ownerEq, ← sender]
@@ -58,6 +59,7 @@ theorem outsideCall_good_inCall {gasFigure : Lp.GasFigure} {hist : History}
       rw [keeping, ownCalls] at member
       cases member
     obtain ⟨G, -, frame, start, ctx, insideEq, -⟩ := ran ranCode
+    have filed : KeyFiled c.made.call.start held.t := keyFiled_of_poolKey heldAs.2.2.1 (spacingOf ranCode)
     have frm : ReqFrm (callHashed landing c) held.t ask.deadline (removalActions held.pool held.t ask)
         (OutPrem hist c.made.call.start held.t (callHashed landing c)) G := by
       refine ⟨frame.facts, frame.posmStored, ?_, fun _ => ?_, fun mgr => ?_, ?_, ?_⟩
