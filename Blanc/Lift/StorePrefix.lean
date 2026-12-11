@@ -49,4 +49,81 @@ theorem StoresToReturn.quiet {c : Cert} {mask : List Bool} {f : SFunc}
     StoresToReturn P nd endN :=
   run.noSStore_of_tree checked free
 
+/-- Check an internal helper and its caller's suffix separately. No return is
+required and either part may stop before reaching its final instruction. -/
+theorem StoresToReturn.callNext {c : Cert} {idx : Nat} {g f : SFunc}
+    (found : c.prog[idx]? = some g)
+    (run : SFunc.RunPrefix c nd (.callNext idx f) endN)
+    (body : ∀ x e, SFunc.RunPrefix c x g e → StoresToReturn P x e)
+    (tail : ∀ x, SFunc.RunPrefix c x f endN → StoresToReturn P x endN) :
+    StoresToReturn P nd endN := by
+  cases run with
+  | cut hop last => exact SpineCut.cut hop rfl (by intro h; cases h) last
+  | callHalt _ got hop next _ inner =>
+    cases Option.some.inj (got.symm.trans found)
+    exact SpineStep.step hop rfl (by intro h; cases h) next (body _ _ inner)
+  | callRet _ _ got hop next _ inner _ cont =>
+    cases Option.some.inj (got.symm.trans found)
+    refine SpineStep.step hop rfl (by intro h; cases h) next ?_
+    intro after
+    apply body _ _ inner
+    intro mid eq
+    cases Option.some.inj eq
+    exact tail _ cont after
+
+/-- Follow a straight-line prefix, taking the jump at a branch whose
+fall-through is store-free. Stop before the selected suffix. -/
+def SFunc.storeSuffix (mask : List Bool) : Nat → SFunc → Option SFunc
+  | 0, f => some f
+  | n + 1, .next op f => if nextOpIsSStore op then none else storeSuffix mask n f
+  | n + 1, .dest f => storeSuffix mask n f
+  | n + 1, .branch f g => if f.noSStore mask then storeSuffix mask n g else none
+  | _ + 1, _ => none
+
+/-- Reduce a store check to a suffix. A cut before it or a fall-through at
+a checked branch cannot hide any stores. -/
+theorem StoresToReturn.suffix {c : Cert} {mask : List Bool} {f g : SFunc}
+    (checked : entriesNoSStore c.prog mask = true)
+    (n : Nat) (run : SFunc.RunPrefix c nd f endN)
+    (found : f.storeSuffix mask n = some g)
+    (tail : ∀ x, SFunc.RunPrefix c x g endN → StoresToReturn P x endN) :
+    StoresToReturn P nd endN := by
+  induction n generalizing nd f with
+  | zero =>
+    cases Option.some.inj (show some f = some g from found)
+    exact tail _ run
+  | succ n ih =>
+    cases run with
+    | cut hop last =>
+      refine StoresToReturn.last last ?_
+      intro st
+      have eq := hop.symm.trans st.1
+      cases f <;> simp only [SFunc.headOp, reduceCtorEq, Option.some.injEq, Op.next.injEq,
+        NextOp.plain.injEq] at eq
+      subst_vars
+      cases found
+    | next hop _ next _ sub =>
+      simp only [SFunc.storeSuffix] at found
+      split at found
+      · cases found
+      · rename_i quiet
+        refine StoresToReturn.next next ?_ (ih sub found)
+        intro st
+        cases Op.next.inj (Option.some.inj (hop.symm.trans st.1))
+        exact (quiet rfl).elim
+    | dest hop next _ sub =>
+      exact SpineStep.step hop rfl (by intro h; cases h) next (ih sub found)
+    | zero _ hop next _ sub =>
+      simp only [SFunc.storeSuffix] at found
+      split at found
+      · rename_i quiet
+        exact SpineStep.step hop rfl (by intro h; cases h) next (StoresToReturn.quiet checked sub quiet)
+      · cases found
+    | succ _ _ _ hop next _ sub =>
+      simp only [SFunc.storeSuffix] at found
+      split at found
+      · exact SpineStep.step hop rfl (by intro h; cases h) next (ih sub found)
+      · cases found
+    | toZero | toSucc | jump | ret | callHalt | callRet | last | pcAt => cases found
+
 end Blanc.Lift

@@ -6357,6 +6357,13 @@ every shared module with its own summary and the branches that cite it.
   `StoresToReturn P` for checking every executed store in a region, including
   paths that halt inside a helper. Use `.next` at a store, `.quiet` across
   a checked store-free region, `.halt` at a halt and `.done` at the frame boundary.
+  Use `.suffix` with `SFunc.storeSuffix` to skip straight-line instructions and
+  checked store-free branch alternatives. Use `.callNext` to check an internal helper and the suffix after its return separately.
+- [LocalFrameStorage](../Blanc/Lift/LocalFrameStorage.lean) proves
+  `storage_of_local_frame` for any key omitted by the frame's stores when
+  `localStorageOp` holds along the spine. It excludes messages and self-destruction.
+- [PrefixExponent](../Blanc/Lift/PrefixExponent.lean) provides `cpsPre_exp`
+  for an EXP step in a prefix walk with `SpineStep` and `SpineCut`.
 - [`Blanc/Lift/SpineStoreWalk.lean`](../Blanc/Lift/SpineStoreWalk.lean):
   `BeforeStore` walks toward a designated actual `SSTORE`, retaining the
   current suffix of the root spine. `enterCall` walks into an internal
