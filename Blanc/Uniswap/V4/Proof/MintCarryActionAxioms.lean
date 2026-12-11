@@ -1,0 +1,9 @@
+import Blanc.Uniswap.V4.Proof.MintCarryAction
+import AxiomAudit
+
+/-! # Exact axiom checks of route Y over an action frame -/
+
+#expect_axioms Blanc.V4.Proof.InWindow.succ [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.InWindow.of_noSpawn [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.posm_spawn_caller [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.InWindow.ran [propext, Classical.choice, Quot.sound]
