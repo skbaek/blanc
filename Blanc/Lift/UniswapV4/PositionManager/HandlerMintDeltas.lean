@@ -32,13 +32,9 @@ hook-data length below `2 ^ 64`, every store of the handler's run is a `MintStor
 the manager are static calls, and its one other message is the mint body's `modifyLiquidity`
 call, made after the `ALREADY_MINTED` check (`hCall`, as for `mintSpec`); it returns with
 `FmpOk`. -/
-theorem mintDeltasWalk (rules : F.start.context.block.rules.stateGas = none)
-    (hS : ∀ x, MintStore F x → S x)
+theorem mintDeltasWalkWithMint (rules : F.start.context.block.rules.stateGas = none)
     (safe : SendsSafe C)
-    (hCall : ∀ g (T : U256) x s, MintAt F g T → T.toBytes ++ (2 : U256).toBytes ∈ hashed F →
-      Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x → nodeSpawn x = some s →
-      calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
-      calldataWord s.child.message.context.calldata 8 = T.toNat → C x s)
+    (body : HandlerEntry.HandlerSpec F S C t_478a_c268 9)
     {x0 x1 x2 x3 x4 x5 x6 x7 ret : U256}
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
     (fmp : FmpOk M) (len : x7.toNat < 2 ^ 64)
@@ -59,7 +55,7 @@ theorem mintDeltasWalk (rules : F.start.context.block.rules.stateGas = none)
   refine decodeKeyS fmp hs hc hst hm hw ?_
   intro mid K M1 same hc hst hm hw f1
   have hs := cont mid same
-  clear * - rules hS safe hCall k hs hc hst hm hw f1 len
+  clear * - rules safe body k hs hc hst hm hw f1 len
   show SAhead F g0 S C mid ek
   dsimp only [t_4571_c270] at hs
   step_spine_all
@@ -68,7 +64,7 @@ theorem mintDeltasWalk (rules : F.start.context.block.rules.stateGas = none)
   refine slot0S rules safe f1 hs hc hst hm hw ?_
   intro mid v0 v1 v2 v3 M2 same hc hst hm f2
   have hs := cont mid same
-  clear * - rules hS safe hCall k hs hc hst hm f2 len
+  clear * - rules safe body k hs hc hst hm f2 len
   have hw : mid.start.state.world = mid.start.state.world := rfl
   show SAhead F g0 S C mid ek
   dsimp only [t_4598_c270] at hs
@@ -111,7 +107,7 @@ theorem mintDeltasWalk (rules : F.start.context.block.rules.stateGas = none)
   refine deltaS rules safe f2 hs hc hst hm hw ?_
   intro mid d0 M3 same hc hst hm f3
   have hs := cont mid same
-  clear * - rules hS safe hCall k hs hc hst hm f3 len
+  clear * - rules safe body k hs hc hst hm f3 len
   have hw : mid.start.state.world = mid.start.state.world := rfl
   show SAhead F g0 S C mid ek
   dsimp only [t_45c0_c270] at hs
@@ -132,7 +128,7 @@ theorem mintDeltasWalk (rules : F.start.context.block.rules.stateGas = none)
   refine deltaS rules safe f3 hs hc hst hm hw ?_
   intro mid d1 M4 same hc hst hm f4
   have hs := cont mid same
-  clear * - rules hS safe hCall k hs hc hst hm f4 len
+  clear * - rules safe body k hs hc hst hm f4 len
   have hw : mid.start.state.world = mid.start.state.world := rfl
   show SAhead F g0 S C mid ek
   dsimp only [t_45d2_c270] at hs
@@ -151,7 +147,7 @@ theorem mintDeltasWalk (rules : F.start.context.block.rules.stateGas = none)
   try simp only [List.set] at hst
   refine SAhead.enterCall (show cert.prog[268]? = some t_478a_c268 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
-  refine SAhead.drop (mintSpec rules hS hCall nx ek' M4 [_, _, _, _, _, _, _, _, x7] _ _ rfl len f4 hs hc
+  refine SAhead.drop (body nx ek' M4 [_, _, _, _, _, _, _, _, x7] _ _ rfl len f4 hs hc
     (by rw [hst]; rfl) hm ?_)
   intro mid M' same hc hst hm f
   have hs := cont mid same
@@ -162,6 +158,26 @@ theorem mintDeltasWalk (rules : F.start.context.block.rules.stateGas = none)
   refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
   intro mid same hc hst hm _
   exact k mid M' same hc hst hm f
+
+/-- The delta mint walk with the ordinary mint-body specification. -/
+theorem mintDeltasWalk (rules : F.start.context.block.rules.stateGas = none)
+    (hS : ∀ x, MintStore F x → S x)
+    (safe : SendsSafe C)
+    (hCall : ∀ g (T : U256) x s, MintAt F g T → T.toBytes ++ (2 : U256).toBytes ∈ hashed F →
+      Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x → nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 8 = T.toNat → C x s)
+    {x0 x1 x2 x3 x4 x5 x6 x7 ret : U256}
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
+    (fmp : FmpOk M) (len : x7.toNat < 2 ^ 64)
+    (hs : SFunc.RunPrefix cert nd t_4543_c270 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: x5 :: x6 :: x7 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) :
+    Ahead F S C nd ek :=
+  mintDeltasWalkWithMint rules safe (mintSpec rules hS hCall) fmp len hs hc hst hm hw k
 
 /-- **The `mintFromDeltas` body (`0x4543`, action `0x05`) as a handler**: on its eight words, the
 last the hook data's length, it meets `HandlerSpec` with `mintSpec`'s obligations and static reads
