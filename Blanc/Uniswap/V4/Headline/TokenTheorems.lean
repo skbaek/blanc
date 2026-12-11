@@ -3,9 +3,10 @@ import Blanc.Uniswap.V4.Headline.WithdrawalCall
 /-!
 # What is owed for WETH and USDC: two statements (a first draft for the user's review)
 
-The withdrawal statements ask of each token of the pool that it behaves (`TokenBehaves`): it
-keeps the seven rules, the manager holds less than `2^127` of it where the removal starts, and it
-pays out. A reader settles that by a theorem about the token. This file states that theorem for
+The withdrawal statements ask of each token of the pool that it behaves (`TokenBehaves`): its
+accounts hold code and are apart from the two contracts (`BookReadsApart`), it keeps the seven
+rules, the manager holds less than `2^127` of it where the removal starts, and it pays out. A
+reader settles that by a theorem about the token. This file states that theorem for
 WETH and for USDC, so that the reader's derivation (Plans
 `reports/v4-withdrawal-situated-test-20261207.md`) rests on fixed text.
 
@@ -20,8 +21,11 @@ Each concludes `TokenBehaves` for **any call tried in the next transaction of a 
 progress, not made inside a use of the token** (`TriedOutside`), at any call depth the token's
 `transfer` can run at. So one theorem serves a withdrawal sent as a transaction (the transaction's
 own call is one of the calls tried, `ownCall_tried`, and nothing runs before it), a withdrawal
-made by a call, and one made through `ALMProxy` or a Safe (the position manager's call there is
-found among the calls tried, by the definition of `callsTried`).
+made by a call, and one made through `ALMProxy` (the position manager's call there is found among
+the calls tried, by the definition of `callsTried`). The Safe statement
+(`v4_withdraws_through_safe`) was parked by the user on 2026-12-11; nothing here is owed for it.
+The withdrawal statement's transaction is determined (`Lp.withdrawalTx`); these statements range
+over any transaction the block admits next, so they cover it.
 
 ## What the second review changed (2026-12-10, points 6 and 7)
 
@@ -74,6 +78,19 @@ bytes with the same hash cannot be ruled out. The bytes enter the tree with each
   slot 11, so the allowances are at base 10; slot 1 holds the pauser, with the paused flag clear.
 * USDC's admin has no code and nonce 3, both now and at the end of block 21,688,329 (the block
   the manager is read fresh at); the implementation slot is the same at both.
+
+## Their accounts hold code and are apart from the two contracts (`BookReadsApart`)
+
+Part 1 of `TokenBehaves`, added on 2026-12-11 with the user's approval: the token's address and
+each account its balances and allowances are read from hold code at the end of the latest block
+that is not an EIP-7702 delegation, and none is the manager or the position manager. A reader
+settles it by reading the code there. For both tokens the only such account is the token's
+address (`wethBook`, `usdcBook`: `reads` and `allowanceReads` are that address alone; for USDC
+the proxy, not the implementation or the library). Each theorem is expected to give it without a
+premise of its own: the address is apart from the two contracts by its value; the code at the end
+of block `freshAt` is the code parameter (`CodeAtBlockEnd`), which is not empty and not a
+delegation once the bytes are in the tree; and code once installed stays under the manager's forks
+(Cancun and later), so it is the code at the end of the latest block too.
 
 ## What each theorem takes
 
@@ -209,8 +226,10 @@ def WethSlotsApart (hist : History) (run : List Item) (r : Address) : Prop :=
 what is taken about WETH at the end of block `freshAt`: for any call tried in the next transaction
 of a block in progress and not made inside a use of WETH, a recipient other than the manager, at
 least `gas` gas for each payment and any call depth, WETH keeps the seven rules from block `freshAt` up to the call and inside it,
-the manager holds less than `2^127` of it where the removal starts, and it pays out. Nothing is
-asked of anyone's conduct: WETH's code cannot be changed or stopped.
+the manager holds less than `2^127` of it where the removal starts, and it pays out; and WETH's
+account holds code and is apart from the two contracts (`BookReadsApart`), which is expected from
+part 1 of `WethGiven` alone, as the header says. Nothing is asked of anyone's conduct: WETH's code
+cannot be changed or stopped.
 
 1. `UnderManagerForks`. Read.
 2. `WethGiven`: WETH's code as read, what is taken from its creation, and that the ether in
@@ -222,7 +241,7 @@ asked of anyone's conduct: WETH's code cannot be changed or stopped.
 5. The recipient is not the manager. Chosen.
 6. Each payment is allowed at least `gas` gas. Chosen.
 7. Then WETH behaves for that call (`TokenBehaves`), at any call depth: its `transfer` calls
-   nothing.
+   nothing. Its first part (`BookReadsApart`) is expected from part 1 of premise 2.
 
 `code` is the WETH9 runtime (its hash is in this file's header), and `gas` what its `transfer`
 needs; both are parameters until a walk of WETH delivers them. -/
@@ -423,7 +442,8 @@ that it is kept usable from block `readAt` up to a call tried in the next transa
 in progress, not made inside a use of USDC, and inside that call; for a recipient that is neither the manager nor the zero address, at least `gas` gas for
 each payment and at least one call level: USDC keeps the seven rules from block `freshAt` up to the
 call and inside it, the manager holds less than `2^127` of it where the removal starts, and it
-pays out.
+pays out; and the proxy's account holds code and is apart from the two contracts
+(`BookReadsApart`), which is expected from part 2 of `UsdcRead` alone, as the header says.
 
 1. `UnderManagerForks`. Read.
 2. `FreshAtBlockEnd`: the manager is fresh at the end of block `freshAt`. Read. The manager's code
@@ -439,7 +459,8 @@ pays out.
 7. `UsdcSlotsApart`: USDC's hash premise, over the history, the block so far and everything the
    transaction tried. Virtually certain.
 8. `UsdcPaymentChosen`. Chosen.
-9. Then USDC behaves for that call (`TokenBehaves`).
+9. Then USDC behaves for that call (`TokenBehaves`). Its first part (`BookReadsApart`) is
+   expected from the proxy's code read in premise 3.
 
 `proxyCode`, `implCode` and `checkerCode` are the code of the proxy, of the implementation and of
 its `SignatureChecker` library (the first two hashes are in this file's header; the library's was

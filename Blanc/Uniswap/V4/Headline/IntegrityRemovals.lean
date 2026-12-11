@@ -28,18 +28,35 @@ It is the removal half of integrity's first clause, "a move does what it asks", 
 
 ## Why it is needed beside the withdrawal statements
 
-The withdrawal statements say that one request, the plain one, succeeds and pays. They take a
-pool whose hook has no callback at removal time, and minima of zero. A decrease with minima, or
-one in a pool with such a hook, had no statement. This one asks nothing of the pool or the hook
-and does not say the removal succeeds: it says what a removal that succeeded did.
+The withdrawal statement (`v4_withdraws_headline`, `Headline/WithdrawalTx.lean`) says that one
+request succeeds and pays: the withdrawal request (`requestOf`), sent by the owner as a
+transaction's own call. Since 2026-12-10 that request carries any minima the principal meets
+(`MinimaMet`), any deadline not past where it lands, and a recipient named plainly or by the
+sender's alias; it decreases with empty hook data, takes the pool's pair to the recipient, and,
+for a position with a subscriber, unsubscribes first. The withdrawal statement takes a pool the
+statement covers (`PoolCovered`: in particular, its hook has no callback at removal time).
+
+This statement asks nothing of the pool or the hook, and does not say the removal succeeds: it
+says what a removal that succeeded did. Over the withdrawal statement it adds:
+
+* pools whose hook has a callback at removal time, and any hook data;
+* any settling actions around the decrease, not only a take of the pair, and the entry point
+  that runs actions without unlocking (`modifyLiquiditiesWithoutUnlock`);
+* any call that carries the request, by whoever sends it and at any depth of a transaction, not
+  only the owner's transaction;
+* a decrease of zero, the fee-collection path;
+* no premise about conduct, the tokens or the gas: the call's success is what it rests on.
+
+It speaks only of calls in completed blocks after the reading, and it says what the manager
+credited the position manager, not who is paid.
 
 ## What it does not say
 
 * **That the removal succeeds.** A hook can refuse it, and so can the minima.
 * **Who is paid.** The decrease credits the position manager's account with the manager. The
   settling actions of the same request (`TAKE_PAIR` and the like) pay it out, and what they do is
-  outside the statement, as the payment for an addition is. For the plain request the withdrawal
-  statements say who is paid, and how much.
+  outside the statement, as the payment for an addition is. For the withdrawal request the withdrawal
+  statement says who is paid, and how much.
 * **Anything about a burn** (`BURN_POSITION`), which also ends the position, or about another
   encoding of the same decrease.
 
