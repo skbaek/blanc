@@ -27,29 +27,29 @@ of words, each concluding that the read at the walk's frame world is the read at
   `ask.recipient = held.owner` and `admitted.sender = held.owner` the recipient is warm at the
   ether send.
 
-## What these lemmas do not reach
+## Where the ties are used, and where they do not reach
 
 * **The ether send's world.** The send's checkpoint world is the posted world
   (`takePostedWorld`, transient words only) of the world the removal returned in. From the
   removal's start world (`Lp.callbackWorld`) to its return, the manager's code writes only its own
   storage and transient storage (the walk's explicit `w2`); between the return and the first take
   only the position manager's code runs, with no outside call. Each write the walk names keeps
-  every account but the writer's (`Lp.OthersKept` and its lemmas for `sstoreWorld`,
-  `tstoreWorld`, the tick updates, the position's checkpoint, the cleared ticks, the delta
-  postings and the take's posting), and `Lp.recipientAccount_tie_of_kept` turns such a chain into
-  the tie for a recipient other than the manager (`Lp.Admits`) and the sender. Composing the chain
-  at the walk's own sites (the removal's explicit result world, the position manager's frames
-  between the return and the take) is left to the stage that re-prices those sites.
+  every account but the writer's (`Lp.OthersKept` and its lemmas, in
+  `WithdrawalModifyGas.lean`, below the removal's walk), and `Lp.recipientAccount_tie_of_kept`
+  turns such a chain into the tie for a recipient other than the manager (`Lp.Admits`) and the
+  sender. The chain at the removal's return is `Lp.callback_negativeModify_settleKeepFeesQuietKept`
+  (and the zero removal's, in `Lp.zeroSiteFacts`); the pair's tariffs at the actual site are
+  `Lp.pairTariffs_of_removal` (`WithdrawalTakeFigure.lean`).
 * **A subscribed position.** Its request is the bundle; the `unsubscribe` runs first and notifies
   the subscriber, outside code, which can move the pool's price, change the ticks' liquidity and
   pay or create the recipient. The ties above then hold at the removal leg's own start world `W1`
   (the world after `unsubscribe`), not at `landing.world`; `Lp.tightFigure` read at
   `landing.world` prices a run that may not be the one that happens.
-* **A recipient that is the sender.** Preparing raises the sender's nonce and takes its fee, so
-  the sender, empty where the transaction lands (nonce `0`, balance `0`, and so a fee of `0`), is
-  not empty where the call starts. The figure then charges the `25000` of a new account the send
-  does not pay: an over-charge, never an under-charge. The sender's code, so whether it is
-  delegated, is the same (`Lp.recipientCode_tie`).
+* **A recipient that is the sender.** Preparing raises the sender's nonce and takes its fee. The
+  sender is not empty where the call starts (`Lp.sender_nonempty_at_entry`: admission bounds its
+  nonce below `UInt64.max`), so the figure's emptiness read where the transaction lands is never an
+  under-charge; the sender's code, so whether it is delegated, is the same
+  (`Lp.recipientCode_tie`), and it is warm at the send (`Lp.sender_warm_at_visits`).
 -/
 
 namespace Blanc.V4
@@ -244,81 +244,6 @@ theorem Lp.recipientCode_tie {gasFigure : Lp.GasFigure} {hist : History}
   rw [frame, (Lp.entryWorld_eq_checkpoint noGas fee carries code prepares entry).1]
   exact (Lp.transactionPrepare_state prepares.1).2 r
 
-/-! ### Writes of one account's words keep every other account
-
-The world the ether send is checkpointed on is built from the removal's start world by the
-manager's own writes: the walk names each (`sstoreWorld` and `tstoreWorld` of the manager, the
-tick updates and flips, the position's checkpoint, the cleared ticks, the delta postings, the
-take's posting). Each keeps every account but the writer's (`Lp.OthersKept`), so a recipient other
-than the manager keeps its account across all of them. -/
-
-/-- **Every account but `a` is the same in `w'` as in `w`.** -/
-def Lp.OthersKept (a : Address) (w w' : World) : Prop :=
-  ∀ r, r ≠ a → w'.state.get r = w.state.get r
-
-theorem Lp.OthersKept.refl (a : Address) (w : World) : Lp.OthersKept a w w := fun _ _ => rfl
-
-theorem Lp.OthersKept.trans {a : Address} {w w' w'' : World} (h : Lp.OthersKept a w w')
-    (h' : Lp.OthersKept a w' w'') : Lp.OthersKept a w w'' := fun r hr => (h' r hr).trans (h r hr)
-
-theorem Lp.OthersKept.of_state {a : Address} {w w' : World} (h : w'.state = w.state) :
-    Lp.OthersKept a w w' := fun _ _ => by rw [h]
-
-theorem Lp.othersKept_sstoreWorld (w : World) (a : Address) (k v : U256) :
-    Lp.OthersKept a w (sstoreWorld w a k v) := fun _ hr =>
-  State.setStorageValue_get_ne _ (Ne.symm hr) k v
-
-theorem Lp.othersKept_tstoreWorld (w : World) (a b : Address) (k v : U256) :
-    Lp.OthersKept a w (tstoreWorld w b k v) := Lp.OthersKept.of_state rfl
-
-theorem Lp.othersKept_takePostedWorld (w : World) (a b : Address) (key : U256) :
-    Lp.OthersKept a w (PoolManager.GasUnlock.takePostedWorld w b key) := by
-  unfold PoolManager.GasUnlock.takePostedWorld
-  exact (Lp.othersKept_tstoreWorld _ _ _ _ _).trans (Lp.othersKept_tstoreWorld _ _ _ _ _)
-
-theorem Lp.othersKept_callbackWorld (w : World) (a b : Address) :
-    Lp.OthersKept a w (Lp.callbackWorld w b) := Lp.OthersKept.of_state rfl
-
-theorem Lp.othersKept_flipTickWorld (w : World) (ctx : CallContext) (base tick spacing : U256) :
-    Lp.OthersKept ctx.recipient w (PoolManager.GasModify.flipTickWorld w ctx base tick spacing) :=
-  Lp.othersKept_sstoreWorld _ _ _ _
-
-theorem Lp.othersKept_tickFlagsWorld (w : World) (ctx : CallContext) :
-    Lp.OthersKept ctx.recipient w (PoolManager.GasModify.tickFlagsWorld w ctx) := by
-  have ticks : Lp.OthersKept ctx.recipient w (PoolManager.GasModify.worldTicks w ctx) :=
-    (Lp.othersKept_sstoreWorld _ _ _ _).trans (Lp.othersKept_sstoreWorld _ _ _ _)
-  unfold PoolManager.GasModify.tickFlagsWorld
-  dsimp only
-  split
-  · split
-    · exact ticks
-    · exact ticks.trans (Lp.othersKept_flipTickWorld _ _ _ _ _)
-  · refine Lp.OthersKept.trans ?_ (Lp.othersKept_flipTickWorld _ _ _ _ _)
-    split
-    · exact ticks
-    · exact ticks.trans (Lp.othersKept_flipTickWorld _ _ _ _ _)
-
-theorem Lp.othersKept_positionCheckpointWorld (w : World) (a : Address) (slot in0 in1 : U256) :
-    Lp.OthersKept a w (PoolManager.GasModify.positionCheckpointWorld w a slot in0 in1) :=
-  (Lp.othersKept_sstoreWorld _ _ _ _).trans (Lp.othersKept_sstoreWorld _ _ _ _)
-
-theorem Lp.othersKept_clearTickWorld (w : World) (a : Address) (key : U256) :
-    Lp.OthersKept a w (PoolManager.GasModify.clearTickWorld w a key) :=
-  ((Lp.othersKept_sstoreWorld _ _ _ _).trans (Lp.othersKept_sstoreWorld _ _ _ _)).trans
-    (Lp.othersKept_sstoreWorld _ _ _ _)
-
-theorem Lp.othersKept_accountDeltaWorld (w : World) (ctx : CallContext) (key signed : U256) (a : Address) :
-    Lp.OthersKept a w (PoolManager.GasModify.accountDeltaWorld w ctx key signed) := by
-  unfold PoolManager.GasModify.accountDeltaWorld PoolManager.GasModify.accountDeltaCountWorld
-  dsimp only
-  split
-  · exact Lp.OthersKept.refl _ _
-  · split
-    · exact (Lp.othersKept_tstoreWorld _ _ _ _ _).trans (Lp.othersKept_tstoreWorld _ _ _ _ _)
-    · split
-      · exact (Lp.othersKept_tstoreWorld _ _ _ _ _).trans (Lp.othersKept_tstoreWorld _ _ _ _ _)
-      · exact Lp.othersKept_tstoreWorld _ _ _ _ _
-
 /-- **The account at the walk's frame world, kept from where the call starts**: a recipient other
 than the sender, at a world reached from one with the call's accounts by writes that keep every
 account but the writer's (`Lp.OthersKept`, the writer not the recipient), has its account as where
@@ -356,6 +281,22 @@ theorem Lp.sender_warm_at_entry {gasFigure : Lp.GasFigure} {hist : History}
   all_goals
     exact Std.HashSet.mem_insertMany_list.2
       (.inr (List.elem_iff.mpr (List.mem_append_right _ List.mem_cons_self)))
+
+/-- **The sender is not empty where the call starts**: admission bounds its nonce below
+`UInt64.max`, and preparing the transaction raises it, so it is not `0`. -/
+theorem Lp.sender_nonempty_at_entry {gasFigure : Lp.GasFigure} {hist : History}
+    {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
+    {held : Holding} {ask : Ask} {execution : TopLevel.Execution}
+    (code : landing.state.getCode Posm.addr = Posm.code)
+    (sends : SendsAs gasFigure landing tx admitted held ask)
+    (run : IsRunAs landing tx admitted execution) :
+    ¬ (execution.running.state.world.state.get admitted.sender).isEmpty := by
+  obtain ⟨-, -, admits, -, -, fee, carries, -⟩ := sends
+  obtain ⟨prep, f, prepares, entry⟩ := run
+  have noGas : landing.block.rules.stateGas = none := (managerForks_rules landing.fork_mem).1
+  rw [(Lp.entryWorld_eq_checkpoint noGas fee carries code prepares entry).1]
+  exact fun empty => transaction_prepare_sender_nonce prepares.1
+    (transaction_admitted_sender_nonce admits) empty.2.1
 
 /-- **The sender is warm at every visit of the call's run**, in every frame it enters (frames that
 later revert included): it is warm where the call starts (`Lp.sender_warm_at_entry`) and the

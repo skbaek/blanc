@@ -385,14 +385,14 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
         ask.recipient books.forCurrency0 books.forCurrency1
         (Lp.landingSeeds landing ex st2.world held.t) site access after := by
     intro root e r inside rmem rOurs callback state site access after atSite actual receipt
-    exact Lp.removalPaymentSite_of_books (Lp.spawn_facts facts P spawn2 ent2 r)
+    refine (Lp.removalPaymentSite_of_books (Lp.spawn_facts facts P spawn2 ent2 r)
       (fun i h => by rw [inside]; exact h)
       (fun pre h => Lp.landingSeeds_hashed landing ex st2.world held.t pre
         (hashedBy_sub (Lp.leg_everywhere_sub rmem rOurs) pre h))
       hfork2 hmgr1 hposm1 quiet1 holds1 hpart1 minima (Lp.modifyWithin_max _ _ _ _) hgas related listed owedFits lockFacts locked1
       preApart tracked0 tracked1 words1 paid currency0 currency1 (fun token0 => (side0 token0).1)
       seedsApart code1.1 code1.2 (fun token0 => (code0 token0).1) (fun token0 => (code0 token0).2)
-      etherAt atSite actual receipt
+      etherAt atSite actual receipt).1
   -- The run.
   obtain ⟨out2, ⟨run2⟩⟩ := withdrawal_run_of_frame_books_any (root := ⟨made, tried c, after⟩)
     ask.deadline madeOurs code2 hfork2 hcd2 hlive2 hdl static2 hdepth2 rec2 hlock1 locked1 hmgr1

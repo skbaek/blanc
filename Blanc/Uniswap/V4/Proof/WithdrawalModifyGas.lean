@@ -1768,6 +1768,121 @@ private theorem clearTickWorld_state_preserves (W : World) (key : U256) :
     (sstoreWorld (sstoreWorld W manager key 0) manager (key + 1) 0) (key + 2) 0
   exact ⟨fun b => (h3.1 b).trans ((h2.1 b).trans (h1.1 b)), h3.2.trans (h2.2.trans h1.2)⟩
 
+/-! ### Writes of one account's words keep every other account
+
+The world the ether send is checkpointed on is built from the removal's start world by the
+manager's own writes: the walk names each (`sstoreWorld` and `tstoreWorld` of the manager, the
+tick updates and flips, the position's checkpoint, the cleared ticks, the delta postings, the
+take's posting). Each keeps every account but the writer's (`Lp.OthersKept`), so a recipient other
+than the manager keeps its account across all of them. -/
+
+/-- **Every account but `a` is the same in `w'` as in `w`.** -/
+def Lp.OthersKept (a : Address) (w w' : World) : Prop :=
+  ∀ r, r ≠ a → w'.state.get r = w.state.get r
+
+theorem Lp.OthersKept.refl (a : Address) (w : World) : Lp.OthersKept a w w := fun _ _ => rfl
+
+theorem Lp.OthersKept.trans {a : Address} {w w' w'' : World} (h : Lp.OthersKept a w w')
+    (h' : Lp.OthersKept a w' w'') : Lp.OthersKept a w w'' := fun r hr => (h' r hr).trans (h r hr)
+
+theorem Lp.OthersKept.of_state {a : Address} {w w' : World} (h : w'.state = w.state) :
+    Lp.OthersKept a w w' := fun _ _ => by rw [h]
+
+theorem Lp.OthersKept.ite {a : Address} {w x y : World} {c : Prop} [Decidable c]
+    (hx : Lp.OthersKept a w x) (hy : Lp.OthersKept a w y) :
+    Lp.OthersKept a w (if c then x else y) := by
+  split
+  · exact hx
+  · exact hy
+
+theorem Lp.othersKept_sstoreWorld (w : World) (a : Address) (k v : U256) :
+    Lp.OthersKept a w (sstoreWorld w a k v) := fun _ hr =>
+  State.setStorageValue_get_ne _ (Ne.symm hr) k v
+
+theorem Lp.othersKept_tstoreWorld (w : World) (a b : Address) (k v : U256) :
+    Lp.OthersKept a w (tstoreWorld w b k v) := Lp.OthersKept.of_state rfl
+
+theorem Lp.othersKept_takePostedWorld (w : World) (a b : Address) (key : U256) :
+    Lp.OthersKept a w (PoolManager.GasUnlock.takePostedWorld w b key) := by
+  unfold PoolManager.GasUnlock.takePostedWorld
+  exact (Lp.othersKept_tstoreWorld _ _ _ _ _).trans (Lp.othersKept_tstoreWorld _ _ _ _ _)
+
+theorem Lp.othersKept_callbackWorld (w : World) (a b : Address) :
+    Lp.OthersKept a w (Lp.callbackWorld w b) := Lp.OthersKept.of_state rfl
+
+theorem Lp.othersKept_flipTickWorld (w : World) (ctx : CallContext) (base tick spacing : U256) :
+    Lp.OthersKept ctx.recipient w (PoolManager.GasModify.flipTickWorld w ctx base tick spacing) :=
+  Lp.othersKept_sstoreWorld _ _ _ _
+
+theorem Lp.othersKept_tickFlagsWorld (w : World) (ctx : CallContext) :
+    Lp.OthersKept ctx.recipient w (PoolManager.GasModify.tickFlagsWorld w ctx) := by
+  have ticks : Lp.OthersKept ctx.recipient w (PoolManager.GasModify.worldTicks w ctx) :=
+    (Lp.othersKept_sstoreWorld _ _ _ _).trans (Lp.othersKept_sstoreWorld _ _ _ _)
+  unfold PoolManager.GasModify.tickFlagsWorld
+  dsimp only
+  split
+  · split
+    · exact ticks
+    · exact ticks.trans (Lp.othersKept_flipTickWorld _ _ _ _ _)
+  · refine Lp.OthersKept.trans ?_ (Lp.othersKept_flipTickWorld _ _ _ _ _)
+    split
+    · exact ticks
+    · exact ticks.trans (Lp.othersKept_flipTickWorld _ _ _ _ _)
+
+theorem Lp.othersKept_positionCheckpointWorld (w : World) (a : Address) (slot in0 in1 : U256) :
+    Lp.OthersKept a w (PoolManager.GasModify.positionCheckpointWorld w a slot in0 in1) :=
+  (Lp.othersKept_sstoreWorld _ _ _ _).trans (Lp.othersKept_sstoreWorld _ _ _ _)
+
+theorem Lp.othersKept_clearTickWorld (w : World) (a : Address) (key : U256) :
+    Lp.OthersKept a w (PoolManager.GasModify.clearTickWorld w a key) :=
+  ((Lp.othersKept_sstoreWorld _ _ _ _).trans (Lp.othersKept_sstoreWorld _ _ _ _)).trans
+    (Lp.othersKept_sstoreWorld _ _ _ _)
+
+theorem Lp.othersKept_accountDeltaWorld (w : World) (ctx : CallContext) (key signed : U256) (a : Address) :
+    Lp.OthersKept a w (PoolManager.GasModify.accountDeltaWorld w ctx key signed) := by
+  unfold PoolManager.GasModify.accountDeltaWorld PoolManager.GasModify.accountDeltaCountWorld
+  dsimp only
+  split
+  · exact Lp.OthersKept.refl _ _
+  · split
+    · exact (Lp.othersKept_tstoreWorld _ _ _ _ _).trans (Lp.othersKept_tstoreWorld _ _ _ _ _)
+    · split
+      · exact (Lp.othersKept_tstoreWorld _ _ _ _ _).trans (Lp.othersKept_tstoreWorld _ _ _ _ _)
+      · exact Lp.othersKept_tstoreWorld _ _ _ _ _
+
+/-- **The removal's writes keep every account but the manager's**: the world the walk names for
+the removal's return (`w2`) has every other account as the world the child starts in. -/
+private theorem modifyNegative_othersKept (W : World) (ctx : CallContext)
+    (hrec : ctx.recipient = manager)
+    (slot packed growth0 growth1 base lo up lower upper tick liquidityKey liquidityWord
+      key0 key1 high low : U256) :
+    let tickWorld := tickFlagsWorld W ctx
+    let written := sstoreWorld tickWorld ctx.recipient slot packed
+    let checkpoints := positionCheckpointWorld written ctx.recipient slot growth0 growth1
+    let W1 := if lower = 0 then checkpoints
+      else clearTickWorld checkpoints ctx.recipient (PoolManager.tickSlot base lo)
+    let W2 := if upper = 0 then W1
+      else clearTickWorld W1 ctx.recipient (PoolManager.tickSlot base up)
+    let finalWorld := if tick.toInt < lo.toInt then W2
+      else if tick.toInt < up.toInt then sstoreWorld W2 ctx.recipient liquidityKey liquidityWord
+      else W2
+    let w1 := accountDeltaWorld finalWorld ctx key0 high
+    let w2 := accountDeltaWorld w1 ctx key1 low
+    Lp.OthersKept manager W w2 := by
+  intro tickWorld written checkpoints W1 W2 finalWorld w1 w2
+  rw [← hrec]
+  have hCp : Lp.OthersKept ctx.recipient W checkpoints :=
+    ((Lp.othersKept_tickFlagsWorld W ctx).trans (Lp.othersKept_sstoreWorld _ _ _ _)).trans
+      (Lp.othersKept_positionCheckpointWorld _ _ _ _ _)
+  have hW1 : Lp.OthersKept ctx.recipient W W1 :=
+    Lp.OthersKept.ite hCp (hCp.trans (Lp.othersKept_clearTickWorld _ _ _))
+  have hW2 : Lp.OthersKept ctx.recipient W W2 :=
+    Lp.OthersKept.ite hW1 (hW1.trans (Lp.othersKept_clearTickWorld _ _ _))
+  have hF : Lp.OthersKept ctx.recipient W finalWorld :=
+    Lp.OthersKept.ite hW2 (Lp.OthersKept.ite (hW2.trans (Lp.othersKept_sstoreWorld _ _ _ _)) hW2)
+  exact (hF.trans (Lp.othersKept_accountDeltaWorld _ _ _ _ _)).trans
+    (Lp.othersKept_accountDeltaWorld _ _ _ _ _)
+
 private theorem modifyNegative_state_preserves (W : World) (ctx : CallContext)
     (hrec : ctx.recipient = manager)
     (slot packed growth0 growth1 base lo up lower upper tick liquidityKey liquidityWord
@@ -2075,14 +2190,30 @@ def Lp.ZeroModifyNotifiedContinuation (W : World) (a : Address) (t : U256)
   tget V C key0 = 0 ∧ tget V C key1 = 0 ∧ tget V C PoolManager.countSlotU256 = 0 ∧
   Lp.NotifiedTakePairTail site child final low g0 g1 gs d0 d1 ds
 
-/-- **The settlement of the removal, keeping the walk's lets, with the fees word named.** As
+/-- `Lp.NegativeModifyCore` is monotone in its tail, read at the modification child it names. -/
+theorem Lp.NegativeModifyCore.mono {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat}
+    {site : Frame.Running} {access : Nat} {tail tail' : Frame → World → U256 → Nat → Prop}
+    (core : Lp.NegativeModifyCore W a t x min0 min1 site access tail)
+    (f : ∀ after low finalCharge,
+      tail (modifyChild site.context (Lp.callbackWorld W a) site.state (Lp.valsWith W a t x min0 min1)
+        site.state.machine.gasLeft access) after low finalCharge →
+      tail' (modifyChild site.context (Lp.callbackWorld W a) site.state (Lp.valsWith W a t x min0 min1)
+        site.state.machine.gasLeft access) after low finalCharge) :
+    Lp.NegativeModifyCore W a t x min0 min1 site access tail' := by
+  obtain ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+    tl⟩ := core
+  exact ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+    f _ _ _ tl⟩
+
+/-- **The settlement of the removal, keeping the walk's lets, with the fees word named, and every
+account but the manager's kept.** As
 `Lp.callback_negativeModify_settleKeep`, and the returned `fees` word is the core's fee word: the
 fees accrued since the position's checkpoints, `PoolManager.feesDeltaWord` of the two growth
 differences inside the range times the position's liquidity (the lets of `Lp.NegativeModifyCore`,
 restated at the modification child the tail is read at).  Within the gas the branch needs: for a child given at least `M`
 gas, `M` covering the prefix's costliest `144367` and the branch's need
 (`negativeModifyBudget`), the receipt's charge is at most `M`. -/
-theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
+theorem Lp.callback_negativeModify_settleKeepFeesQuietKept
     {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat} {recipient : Address}
     {site : Frame.Running} {access : Nat}
     {tail : Frame → World → U256 → Nat → Prop} {M : Nat}
@@ -2138,6 +2269,7 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
       takeKey1 ≠ PoolManager.countSlotU256 ∧
       (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
       after.state.get Posm.addr = W.state.get Posm.addr ∧
+      Lp.OthersKept manager (Lp.callbackWorld W a) after ∧
       tail child' after (U256.signextend 0xf delta) finalCharge := by
   intro child childCaller childRec childPacket childWorld spawned prefixGas enough budget core
   have installed : ((Lp.callbackWorld W a).state.get managerWord.toAddress).code =
@@ -2373,11 +2505,87 @@ theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
   have hVState : V.state = W.state := by
     change V = Lp.callbackWorld W a at childWorld
     rw [childWorld, Lp.callbackWorld_state]
+  have hKept := modifyNegative_othersKept V C childRec slot
+    (positionLiquidityStoreWord old (positionLiquiditySum old d)) in0 in1 base lo up lower upper
+    tick key (positionLiquidityStoreWord current new) key0 key1 high low
   exact ⟨a0, a1, owed, ticks, lowerAligned, upperAligned, positionFits, fits0, fits1,
     belowMath, insideMath, aboveMath, highFits, lowFits, keys, keyCount0, keyCount1,
     empty0, empty1, countEmpty, delta, fees, rfl, rfl, receipt.1, receipt.2, upperFits, lowerFits, upperOK,
     lowerOK, keys, keyCount0, keyCount1, fun b => (hStateV.1 b).trans (by rw [hVState]),
-    hStateV.2.trans (by rw [hVState]), tailGoal⟩
+    hStateV.2.trans (by rw [hVState]),
+    fun r hr => (hKept r hr).trans (by rw [hVState, Lp.callbackWorld_state]), tailGoal⟩
+
+
+/-- **The settlement of the removal, keeping the walk's lets, with the fees word named.** As
+`Lp.callback_negativeModify_settleKeep`, and the returned `fees` word is the core's fee word: the
+fees accrued since the position's checkpoints, `PoolManager.feesDeltaWord` of the two growth
+differences inside the range times the position's liquidity (the lets of `Lp.NegativeModifyCore`,
+restated at the modification child the tail is read at).  Within the gas the branch needs: for a child given at least `M`
+gas, `M` covering the prefix's costliest `144367` and the branch's need
+(`negativeModifyBudget`), the receipt's charge is at most `M`. -/
+theorem Lp.callback_negativeModify_settleKeepFeesQuietAt
+    {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat} {recipient : Address}
+    {site : Frame.Running} {access : Nat}
+    {tail : Frame → World → U256 → Nat → Prop} {M : Nat}
+    (hx : 0 < x)
+    (hmgr : W.state.getCode manager = managerCode)
+    (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
+    (siteStatic : site.context.isStatic = false)
+    (sitePacket : site.context.calldata =
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient)
+    (request : PositionManager.GasCallback.Req site.context (Lp.valsWith W a t x min0 min1)) :
+    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+      (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
+    child.message.context.caller = Posm.addr →
+    child.message.context.recipient = manager →
+    child.message.context.calldata = Lp.modifyCalldata W t x →
+    child.checkpoint.world = Lp.callbackWorld W a →
+    step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
+    144367 ≤ M → M ≤ child.message.gas →
+    negativeModifyBudget child.checkpoint.world child.message.context ≤ M →
+    Lp.NegativeModifyCore W a t x min0 min1 site access tail →
+    Lp.NegativeModifyCore W a t x min0 min1 site access fun child' after low finalCharge =>
+      ∃ delta fees : U256, low = U256.signextend 0xf delta ∧
+      (let C := child'.message.context
+        let V := child'.checkpoint.world
+        let d := U256.signextend 0xf (cw C 0xe4)
+        let base := poolSlot C
+        let lo := U256.signextend 2 (cw C 0xa4)
+        let up := U256.signextend 2 (cw C 0xc4)
+        let slot := PoolManager.positionSlot base C.caller lo up (cw C 0x104)
+        let tickWorld := tickFlagsWorld V C
+        let old := sget tickWorld C slot
+        let liq := old.and PoolManager.mask128W
+        let in0 := PoolManager.insideWord tickWorld C.recipient base lo up 1
+        let in1 := PoolManager.insideWord tickWorld C.recipient base lo up 2
+        let written := sstoreWorld tickWorld C.recipient slot
+          (positionLiquidityStoreWord old (positionLiquiditySum old d))
+        fees = PoolManager.feesDeltaWord
+          (feeMulDivWord (in0 - sget written C (slot + 1)) liq)
+          (feeMulDivWord (in1 - sget written C (slot + 2)) liq)) ∧
+      let upperDiff := delta.arithmeticShiftRight 128 - fees.arithmeticShiftRight 128
+      let lowerDiff := U256.signextend 0xf delta - U256.signextend 0xf fees
+      let packed := U256.or (upperDiff <<< (128 : Nat))
+        (U256.and 0xffffffffffffffffffffffffffffffff lowerDiff)
+      let takeKey0 := currencyDeltaKey site.context (cw site.context 0x224)
+      let takeKey1 := currencyDeltaKey site.context (cw site.context 0x244)
+      PositionManager.GasCallback.NegativeModifyCallbackReceiptAt M site child' delta fees after finalCharge ∧
+      ChildKeeps child' (CallView.CallsAre · []) ∧
+      U256.signextend 0xf upperDiff = upperDiff ∧
+      U256.signextend 0xf lowerDiff = lowerDiff ∧
+      U256.sltCheck (U256.signextend 0xf (packed.arithmeticShiftRight 128)) 0 = 0 ∧
+      U256.sltCheck (U256.signextend 0xf (U256.signextend 0xf packed)) 0 = 0 ∧
+      takeKey0 ≠ takeKey1 ∧ takeKey0 ≠ PoolManager.countSlotU256 ∧
+      takeKey1 ≠ PoolManager.countSlotU256 ∧
+      (∀ b : Address, (after.state.get b).code = (W.state.get b).code) ∧
+      after.state.get Posm.addr = W.state.get Posm.addr ∧
+      tail child' after (U256.signextend 0xf delta) finalCharge := by
+  intro child childCaller childRec childPacket childWorld spawned prefixGas enough budget core
+  refine (Lp.callback_negativeModify_settleKeepFeesQuietKept hx hmgr quiet siteStatic sitePacket
+    request childCaller childRec childPacket childWorld spawned prefixGas enough budget core).mono ?_
+  rintro after low finalCharge ⟨delta, fees, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12,
+    -, tl⟩
+  exact ⟨delta, fees, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, tl⟩
 
 /-- **The settlement of the removal, keeping the walk's lets, with the fees word named.** As
 `Lp.callback_negativeModify_settleKeep`, and the returned `fees` word is the core's fee word: the
@@ -2755,21 +2963,6 @@ private theorem Lp.callback_negativeModify_settleCoreQuiet
     Lp.callback_negativeModify_settleKeepFeesQuietAt hx hmgr quiet siteStatic sitePacket request
       childCaller childRec childPacket childWorld spawned prefixGas enough budget core
   exact ⟨delta, fees, _, _, rest⟩
-
-/-- `Lp.NegativeModifyCore` is monotone in its tail, read at the modification child it names. -/
-theorem Lp.NegativeModifyCore.mono {W : World} {a : Address} {t : U256} {x : Nat} {min0 min1 : Nat}
-    {site : Frame.Running} {access : Nat} {tail tail' : Frame → World → U256 → Nat → Prop}
-    (core : Lp.NegativeModifyCore W a t x min0 min1 site access tail)
-    (f : ∀ after low finalCharge,
-      tail (modifyChild site.context (Lp.callbackWorld W a) site.state (Lp.valsWith W a t x min0 min1)
-        site.state.machine.gasLeft access) after low finalCharge →
-      tail' (modifyChild site.context (Lp.callbackWorld W a) site.state (Lp.valsWith W a t x min0 min1)
-        site.state.machine.gasLeft access) after low finalCharge) :
-    Lp.NegativeModifyCore W a t x min0 min1 site access tail' := by
-  obtain ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-    tl⟩ := core
-  exact ⟨a0, a1, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-    f _ _ _ tl⟩
 
 /-- **The removal returns in the world the walk computes** (for the withdrawal run's after-world).
 At the removal `CALL` of a withdrawal's callback frame (`site`, with the premises

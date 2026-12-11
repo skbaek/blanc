@@ -299,4 +299,83 @@ theorem Lp.pairTariffs_of_kept {gasFigure : Lp.GasFigure} {hist : History}
     (Lp.recipientAccount_tie_of_kept code sends run frame kept writer other)
     (fun owner => absurd (owner.trans sends.2.2.2.1.symm) other)
 
+
+/-! ### The pair's tariffs at the actual removal site -/
+
+/-- **Every address warm where the request's call starts is warm at the removal site**: the site
+is reached from the actual callback (`Lp.NegativeRemovalSite`), itself reached from the request's
+frame through the `unlock` (`Lp.ActualCallback`); prefixes and calls only grow the accessed set
+(`Frame.Run.Prefix.warm`, `step_spawn_child_warm`). -/
+theorem Lp.warm_at_removalSite {W : World} {ctx : CallContext} {G : Nat} {t : U256}
+    {x min0 min1 : Nat} {rword : Address} {callback : Frame} {state : Frame.State}
+    {site : Frame.Running} {access : Nat} {s : Frame.State} {a : Address}
+    (atSite : Lp.NegativeRemovalSite W ctx G t x min0 min1 rword callback state site access)
+    (actual : Lp.ActualCallback ⟨0, ctx, s⟩ callback state) (warm : a ∈ s.accessedAddresses) :
+    a ∈ site.state.accessedAddresses := by
+  obtain ⟨_, _, _, _, _, _, _, _, ⟨toUnlock⟩, spawnUnlock, _, enterUnlock, ⟨toCallback⟩,
+    spawnCallback, enterCallback⟩ := actual
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨walk⟩, _⟩ := atSite
+  exact walk.warm (step_spawn_child_warm spawnCallback enterCallback
+    (toCallback.warm (step_spawn_child_warm spawnUnlock enterUnlock (toUnlock.warm warm))))
+
+/-- **The pair's send tariffs at the world the removal returns in, from where the transaction
+lands**: every account but the manager's is where the removal returns as where the callback calls
+it (`kept`), and the recipient is not the manager. A recipient other than the sender then has its
+account as where the transaction lands (`Lp.pairTariffs_of_kept`); the sender has its code as there
+(`Lp.recipientCode_tie`), is not empty (`Lp.sender_nonempty_at_entry`), and is warm at every point
+of the take's run, being warm at the site (`warm`). -/
+theorem Lp.pairTariffs_of_removal {gasFigure : Lp.GasFigure} {hist : History}
+    {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
+    {held : Holding} {ask : Ask} {execution : TopLevel.Execution} {after : World}
+    {site : Frame.Running} {p : Nat} {currency0 currency1 selected : U256}
+    (code : landing.state.getCode Posm.addr = Posm.code)
+    (sends : SendsAs gasFigure landing tx admitted held ask)
+    (run : IsRunAs landing tx admitted execution)
+    (kept : Lp.OthersKept manager (Lp.callbackWorld execution.running.state.world held.owner) after)
+    (writer : ask.recipient ≠ manager) (warm : admitted.sender ∈ site.state.accessedAddresses)
+    (fork : WalkRules site.context.block.fork) (recipient : selected.toAddress = ask.recipient) :
+    PairTariffs site p currency0 currency1 selected after (Lp.etherTariffIn landing.world held ask)
+      36600 := by
+  have frame := Lp.callbackWorld_state execution.running.state.world held.owner
+  by_cases other : ask.recipient = admitted.sender
+  · have account : after.state.get ask.recipient =
+        execution.running.state.world.state.get ask.recipient := by
+      rw [kept _ writer, frame]
+    refine Lp.pairTariffs_of_landing fork recipient ?_ ?_ ?_
+    · rw [account]
+      exact Lp.recipientCode_tie code sends run rfl ask.recipient
+    · intro empty
+      rw [account, other] at empty
+      exact absurd empty (Lp.sender_nonempty_at_entry code sends run)
+    · intro _ cut take ⟨path⟩ _ spawn _ running r entered ⟨path'⟩ _
+      rw [other]
+      exact path'.warm (step_spawn_child_warm spawn entered (path.warm warm))
+  · exact Lp.pairTariffs_of_kept code sends run frame kept writer other fork recipient
+
+/-! ### The joins' gas need within the tight figure's pair term -/
+
+/-- **The joins' floor at the landing world's tariff is within the tight figure's removal term with
+the uniform modification**: the floor `Lp.withdrawGasFloorAt` at the costliest modification and the
+take pair's need at the tariff read where the transaction lands (`Lp.pairNeed`), against
+`Lp.walkFigureOf`'s removal term with `Lp.modifyFigure` and the pair priced by currency and tariff
+(`Lp.payPairFigureAt`, `Lp.takePairBodyGasAt_le_figure`). -/
+theorem Lp.pairFloor_le_tightRemoval (c0 : Address) (w : World) (held : Holding) (ask : Ask)
+    (g0 g1 : Nat) :
+    Lp.withdrawGasFloorAt Lp.modifyFigure (Lp.pairNeed c0 (Lp.etherTariffIn w held ask) g0 g1) ≤
+      4258 + Lp.passing (3690 + Lp.passing (23971 + Lp.modifyFigure +
+        (841 + (650 + Lp.payPairFigureAt (decide (c0 = 0)) (Lp.etherTariffIn w held ask) g0 g1)))) := by
+  have pair := Lp.takePairBodyGasAt_le_figure (decide (c0 = 0)) (Lp.etherTariffIn w held ask) 36600
+    g0 g1 fun _ => le_trans (by decide) (Lp.etherTariffIn_ge w held ask)
+  unfold Lp.withdrawGasFloorAt Lp.pairNeed Lp.passing inv64 PositionManager.GasCallback.inv64
+  omega
+
+/-- **The tight figure's removal term is within the walks' removal figure**
+(`Lp.payPairFigureAt_le`), whatever the tariff. -/
+theorem Lp.tightRemoval_le_removalFigure (ether0 : Bool) (tariff g0 g1 : Nat) :
+    4258 + Lp.passing (3690 + Lp.passing (23971 + Lp.modifyFigure +
+        (841 + (650 + Lp.payPairFigureAt ether0 tariff g0 g1)))) ≤ Lp.removalFigure g0 g1 := by
+  have pair := Lp.payPairFigureAt_le ether0 tariff g0 g1
+  unfold Lp.removalFigure Lp.passing
+  omega
+
 end Blanc.V4

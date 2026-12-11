@@ -18,5 +18,17 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.pairTariffs_of_kept
   [propext, Classical.choice, Quot.sound]
 
+#expect_axioms Blanc.V4.Lp.warm_at_removalSite
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.pairTariffs_of_removal
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.pairFloor_le_tightRemoval
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.tightRemoval_le_removalFigure
+  [propext, Quot.sound]
+
 #expect_axioms Blanc.V4.Lp.etherTariffIn_ge
   [propext, Classical.choice, Quot.sound]

@@ -130,6 +130,8 @@ frames, and both complete request traces (`WithdrawalRunCalls.lean`).
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.callback_negativeModify_settleKeepFeesQuietAt
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.callback_negativeModify_settleKeepFeesQuietKept
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.callback_negativeModify_settleKeepFeesAt
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.callback_negativeModify_settleKeepAt
