@@ -312,6 +312,38 @@ theorem approval_entries_sparesNextId : PosmSparesNextIdOn (· ∈ rowB2a) := by
     obtain ⟨holder, index, inner, outer, atKey⟩ := write
     exact not_nextId_of_pair apart outer atKey store
 
+
+/-- **Row B2a spares every record**: no store reaches a token's record word or a filed key (every
+store is `approve`'s, an operator's or a nonce's). -/
+theorem approval_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2a) := by
+  intro F member frame ref t a apart
+  obtain ⟨entry, eq⟩ := approvalEntryOf member
+  have evidence : ∀ w ∈ Frame.Run.spine F.run, IsSStoreNode w → WriteEvidence F w :=
+    fun _ hw st => positionManagerStores entry eq frame hw st
+  refine ⟨fun w store => ?_, fun w j bound store => ?_⟩
+  · have preEq : Posm.tokenPre t Posm.infoBase = pairPre t Posm.infoBase.toU256 := Posm.tokenPre_eq t _
+    have mem : Posm.tokenPre t Posm.infoBase ∈ watchedPre ref t a := by
+      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    rw [preEq] at mem
+    unfold tokenSlot at store
+    rw [preEq] at store
+    have width : Posm.plainSlots < 2 ^ 256 := by decide +kernel
+    have small : Posm.infoBase < Posm.plainSlots := by decide
+    have less : Posm.infoBase.toU256.toNat < Posm.plainSlots := by
+      rw [U256.toNat_toU256_of_lt (Nat.lt_trans small width)]
+      exact small
+    obtain ⟨-, base, -, -⟩ := plainWrite apart (evidence w store.1 store.2.1) less zeroOffset mem store
+    exact ((by decide : Posm.infoBase.toU256 ≠ 4) base).elim
+  · let ix := (bits (Posm.info ref t) 56 200 * 2 ^ 56).toU256
+    have preEq : Posm.poolKeyPre ref t = pairPre ix 10 := rfl
+    have mem : Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
+      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    unfold filedSlot at store
+    rw [preEq] at mem store
+    have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
+    have h := plainWrite apart (evidence w store.1 store.2.1) (by decide) offset mem store
+    exact ((by decide : (10 : U256) ≠ 4) h.2.1).elim
+
 /-- **A frame of row B2a spawns nothing** (F2, H-self). -/
 theorem approval_entries_no_spawn {F : Frame.Run.Node} (member : entrySelector F ∈ rowB2a)
     (frame : PosmFrame F) : ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x ≠ some s := by

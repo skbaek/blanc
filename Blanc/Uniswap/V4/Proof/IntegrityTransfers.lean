@@ -236,6 +236,28 @@ theorem transfer_entries_sparesNextId : PosmSparesNextIdOn (· ∈ rowB2c) := by
     storeBase ((transferSteps entry eq frame w store.1).1 store.2.1)
   exact not_nextId_of_pair apart seen atKey store
 
+
+/-- **Row B2c spares every record**: a transfer's store to a token's record word (the unsubscribe)
+keeps it above the flag byte, and no transfer store reaches a filed key. -/
+theorem transfer_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2c) := by
+  intro F member frame ref t a apart
+  obtain ⟨entry, eq⟩ := transferEntryOf member
+  have steps := transferSteps entry eq frame
+  refine ⟨fun w store => ?_, fun w j bound store => ?_⟩
+  · have h := tokenWrite (b := Posm.infoBase) frame apart steps (Or.inr (Or.inr (Or.inr rfl)))
+      (by simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]) store
+    exact infoValue frame store (h.2 rfl)
+  · let ix := (bits (Posm.info ref t) 56 200 * 2 ^ 56).toU256
+    have preEq : Posm.poolKeyPre ref t = pairPre ix 10 := rfl
+    have mem : Posm.poolKeyPre ref t ∈ watchedPre ref t a := by
+      simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or, or_true]
+    unfold filedSlot at store
+    rw [preEq] at mem store
+    have offset : j ∈ slotOffsets := List.mem_append_left _ (List.mem_range.mpr (by omega))
+    refine (nestedBase apart offset mem store ((steps w store.1).1 store.2.1) ?_).elim
+    intro base small
+    rcases small with rfl | rfl | rfl | rfl | rfl <;> decide
+
 /-- **Row B2c**: all integrity clauses in I0 for `transferFrom` and the two `safeTransferFrom`
 entries, proved from the deployed bytecode, for every frame of the position manager, whatever its
 exit (prefix form). -/
