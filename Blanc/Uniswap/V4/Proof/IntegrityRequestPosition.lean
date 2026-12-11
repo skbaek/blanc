@@ -1,0 +1,199 @@
+import Blanc.Uniswap.V4.Proof.IntegrityHandlerRules
+import Blanc.Uniswap.V4.Proof.LiquidityCallBytes
+import Blanc.Uniswap.V4.Proof.RemovesAsAsked
+import Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks
+
+/-! The manager position named at an action handler's own approval check, across arbitrary
+request action lists. -/
+
+namespace Blanc.V4.Proof
+
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.V4 Blanc.V4.Headline
+open Blanc.Lift.UniswapV4.PositionManager
+open Blanc.Lift.UniswapV4.PositionManager.HandlerEntry (HandlerSpec)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerBurn (GuardAt)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerKit (SendsSafe StaticPrefix)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall (posmCall)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerPositionRead (PosmCallAtGuard)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks (increaseWalkAtGuard decreaseWalkAtGuard)
+open Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecDeltas (deltasWalkAtGuard)
+open Blanc.Lift.UniswapV4.PositionManager.SubscribeWalk (word hashed)
+open Blanc.Lift.UniswapV4.PositionManager.ActionBodies
+  (body0b body0d body0e body11 body12 body13 body14 body15 body16)
+
+/-- A manager call encoded from the position manager's record names that record's position,
+independently of the liquidity word and hook data. -/
+theorem positionNamed_posmCall {made : Call} {W : World} {t liq : U256} {hook : Bytes}
+    (cd : made.message.context.calldata = posmCall (Posm.word W) t liq hook)
+    (caller : made.message.context.caller = Posm.addr) :
+    positionNamed made = Lp.position W t := by
+  have owner : made.message.context.caller = (Lp.position W t).owner := caller
+  generalize p_eq : Lp.position W t = p at owner ⊢
+  have bytes := cd.trans (posmCall_eq W t liq hook)
+  have bytes' : made.message.context.calldata =
+      (wordOf selModifyLiquidity).drop 28 ++
+        (p.key.currency0.toU256.toBytes ++ (p.key.currency1.toU256.toBytes ++
+        ((Nat.toU256 p.key.fee.val).toBytes ++
+        ((Nat.toU256 (Blanc.CL.wrapU 256 p.key.tickSpacing.val)).toBytes ++
+        (p.key.hooks.toU256.toBytes ++ ((Nat.toU256 (Blanc.CL.wrapU 256 p.lo.val)).toBytes ++
+        ((Nat.toU256 (Blanc.CL.wrapU 256 p.hi.val)).toBytes ++ (liq.toBytes ++
+        ((Nat.toU256 p.salt.toNat).toBytes ++ (wordOf 0x140 ++ Lp.abiBytes hook)))))))))) := by
+    rw [bytes, ← (show (Lp.position W t).key = Lp.poolKey W t from rfl), p_eq]
+    simp only [PoolKey.idPre, addrWord, intWord, wordOf, List.append_assoc]
+  have l := U256.length_toBytes
+  have hs := sel_drop_length
+  unfold positionNamed calldataKey
+  simp only [bytes', owner, calldataWord_succ_of hs (l _), calldataWord_zero_of hs]
+  have hfee : p.key.fee.val < 2 ^ 256 := lt_trans p.key.fee.isLt (by norm_num only)
+  rcases p with ⟨⟨c0, c1, fee, ts, hk⟩, owner, lo, hi, salt⟩
+  simp only [wordAddr_addrWord_toNat, Pos.mk.injEq, PoolKey.mk.injEq, true_and, and_true,
+    ofInt_bits_intWord]
+  refine ⟨Fin.ext ?_, ?_⟩
+  · simp only [U256.toNat_toU256_of_lt hfee, bits, pow_zero, Nat.div_one]
+    exact Nat.mod_eq_of_lt fee.isLt
+  · rw [U256.toNat_toU256_of_lt salt.toNat_lt]
+    exact Jaune.toU256_toNat salt
+
+/-- The call recorded from this spawn names the given position. -/
+def SpawnNamesPosition (s : Spawn) (p : Pos) : Prop :=
+  ∀ made : Call, made.message = s.child.message → positionNamed made = p
+
+/-- Every manager liquidity call in an action frame has its own check. An approved call names the
+position filed at that check, while a mint has the `ALREADY_MINTED` check. -/
+def RequestPositionCall (F x : Frame.Run.Node) (s : Spawn) : Prop :=
+  ∀ t : U256, s.child.message.context.recipient = manager →
+    calldataSelector s.child.message.context.calldata = selModifyLiquidity →
+    calldataWord s.child.message.context.calldata 8 = t.toNat →
+    CheckedBefore F x (fun w => LockerPasses F t w ∧ SpawnNamesPosition s (Lp.position w t)) ∨
+      CheckedBefore F x (Unminted t)
+
+private theorem action_spawn_caller {F x : Frame.Run.Node} {s : Spawn}
+    (frame : PosmFrame F) (hx : x ∈ Frame.Run.spine F.run) (spawn : nodeSpawn x = some s)
+    (target : s.child.message.context.recipient = manager) :
+    s.child.message.context.caller = Posm.addr := by
+  have ctx := spine_context F.run x hx
+  have recipient : F.start.context.recipient = Posm.addr := beq_iff_eq.mp frame.runsAs
+  obtain ⟨_, _, step⟩ := nodeSpawn_step spawn
+  obtain ⟨_, _, route⟩ := step_spawn_callerRoute step (by rw [ctx]; exact frame.noStateGas)
+  rcases route with caller | ⟨_, _, delegate⟩
+  · exact caller.trans ((congrArg CallContext.recipient ctx).trans recipient)
+  · exact (CarryFrm.manager_ne_posm (target.symm.trans
+      (delegate.trans ((congrArg CallContext.recipient ctx).trans recipient)))).elim
+
+/-- The three increase and decrease walks encode their position from their own approval check. -/
+theorem requestPositionCall_atGuard {F g x : Frame.Run.Node} {s : Spawn} {t liq : U256}
+    {hook : Bytes} (frame : PosmFrame F) (entry : entrySelector F ∈ rowB2ef)
+    (static : AllStaticProtectedKept F) (sized : FrameSized F)
+    (guard : GuardAt F g t) (loc : Frame.Run.spine g.run <:+ Frame.Run.spine F.run)
+    (pre : StaticPrefix g x) (spawn : nodeSpawn x = some s)
+    (salt : calldataWord s.child.message.context.calldata 8 = t.toNat)
+    (read : PosmCallAtGuard F g x t liq hook s.child.message.context.calldata) :
+    RequestPositionCall F x s := by
+  intro targetToken target _ selSalt
+  have same : targetToken = t := U256.toNat_inj _ _ (selSalt.symm.trans salt)
+  subst targetToken
+  refine Or.inl ⟨g, ⟨loc.subset (spine_self_mem g), pre.mem⟩, quietUpto_of_staticPrefix pre,
+    guard_lockerPasses frame lockerIsAtHandlerReads entry static sized guard, ?_⟩
+  intro made message
+  have caller := action_spawn_caller frame (loc.subset pre.mem) spawn target
+  have recipient : F.start.context.recipient = Posm.addr := beq_iff_eq.mp frame.runsAs
+  have bytes := read.atGuard
+  unfold word at bytes
+  rw [recipient] at bytes
+  exact positionNamed_posmCall ((congrArg (fun m : Message => m.context.calldata) message).trans bytes)
+    ((congrArg (fun m : Message => m.context.caller) message).trans caller)
+
+private theorem RequestPositionCall.of_safe {F x : Frame.Run.Node} {s : Spawn}
+    (noModify : calldataSelector s.child.message.context.calldata ≠ selModifyLiquidity) :
+    RequestPositionCall F x s :=
+  fun _ _ sel _ => (noModify sel).elim
+
+private theorem requestPosition_safe {F : Frame.Run.Node} : SendsSafe (RequestPositionCall F) :=
+  fun _ _ _ h5a h48 _ => RequestPositionCall.of_safe (selectors_ne_of_head h5a h48).1
+
+private theorem requestPosition_notify {F x : Frame.Run.Node} {s : Spawn}
+    (head : s.child.message.context.calldata.headD 0 = 0xd8) : RequestPositionCall F x s :=
+  RequestPositionCall.of_safe (LiquidityCallRequest.noMod_of_head (x := x) (by rw [head]; decide))
+
+private theorem requestPosition_mint {F : Frame.Run.Node} (frame : PosmFrame F) :
+    ∀ g (T : U256) x s, HandlerMint.MintAt F g T → T.toBytes ++ (2 : U256).toBytes ∈ hashed F →
+      Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x → nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 8 = T.toNat → RequestPositionCall F x s := by
+  intro g T x s mint _ loc pre _ _ salt t _ _ salt'
+  have same : t = T := U256.toNat_inj _ _ (salt'.symm.trans salt)
+  subst same
+  exact Or.inr (mint_checked frame mint loc pre)
+
+section
+
+variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop}
+theorem requestPosition_increaseSpec (frame : PosmFrame F) (entry : entrySelector F ∈ rowB2ef)
+    (static : AllStaticProtectedKept F) (sized : FrameSized F) :
+    HandlerSpec F S (RequestPositionCall F) t_4b63_c262 6 := by
+  intro nd ek M args ret rest len pre fmp hs hc hst hm k
+  match args, len, pre, hst with
+  | [x0, x1, x2, x3, x4, x5], _, pre, hst =>
+    exact increaseWalkAtGuard frame.noStateGas
+      (fun _ _ _ gd loc path sp _ _ salt _ _ bytes _ _ =>
+        requestPositionCall_atGuard frame entry static sized gd loc path sp salt bytes)
+      (fun _ _ _ => requestPosition_notify) fmp pre hs hc hst hm rfl
+      (fun mid M' same hc hst hm fmp _ => k mid M' same hc hst hm fmp)
+
+theorem requestPosition_decreaseSpec (frame : PosmFrame F) (entry : entrySelector F ∈ rowB2ef)
+    (static : AllStaticProtectedKept F) (sized : FrameSized F) :
+    HandlerSpec F S (RequestPositionCall F) t_4a0e_c265 6 := by
+  intro nd ek M args ret rest len pre fmp hs hc hst hm k
+  match args, len, pre, hst with
+  | [x0, x1, x2, x3, x4, x5], _, pre, hst =>
+    exact decreaseWalkAtGuard frame.noStateGas
+      (fun _ _ _ gd loc path sp _ _ salt _ _ bytes _ _ =>
+        requestPositionCall_atGuard frame entry static sized gd loc path sp salt bytes)
+      (fun _ _ _ => requestPosition_notify) fmp pre hs hc hst hm rfl
+      (fun mid M' same hc hst hm fmp _ => k mid M' same hc hst hm fmp)
+
+theorem requestPosition_deltasSpec (frame : PosmFrame F) (entry : entrySelector F ∈ rowB2ef)
+    (static : AllStaticProtectedKept F) (sized : FrameSized F) :
+    HandlerSpec F S (RequestPositionCall F) t_4a79_c264 5 := by
+  intro nd ek M args ret rest len pre fmp hs hc hst hm k
+  match args, len, pre, hst with
+  | [x0, x1, x2, x3, x4], _, pre, hst =>
+    refine deltasWalkAtGuard frame.noStateGas requestPosition_safe ?_
+      (fun _ _ _ => requestPosition_notify) fmp pre hs hc hst hm rfl k
+    intro _ _ _ gd loc path sp _ salt _ _ bytes
+    obtain ⟨_, data⟩ := bytes
+    exact requestPositionCall_atGuard frame entry static sized gd loc path sp salt data
+
+end
+
+/-- The burn's manager call names the record from before it was cleared. This is the burn
+handler's obligation at `RequestPositionCall`. -/
+def BurnRequestPositionSpec (F : Frame.Run.Node) : Prop :=
+  HandlerSpec F (fun _ => True) (RequestPositionCall F) t_41c1_c272 5
+
+/-- Every manager liquidity call of either action entry has the matching same-round check.
+The action list is arbitrary. The burn proof is supplied at its handler boundary. -/
+theorem requestPositionWalk {F : Frame.Run.Node}
+    (e : entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry)
+    (frame : PosmFrame F) (static : AllStaticProtectedKept F) (sized : FrameSized F)
+    (burn : BurnRequestPositionSpec F) :
+    ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → RequestPositionCall F x s := by
+  have entry : entrySelector F ∈ rowB2ef := by
+    rcases e with e | e <;> rw [e] <;> simp only [rowB2ef, List.mem_cons, true_or, or_true]
+  have specs := ShellLoop.allSpecs
+    (requestPosition_increaseSpec frame entry static sized)
+    (requestPosition_decreaseSpec frame entry static sized)
+    (HandlerMintCall.mintSpec frame.noStateGas (fun _ _ => True.intro) (requestPosition_mint frame))
+    burn
+    (requestPosition_deltasSpec frame entry static sized)
+    (HandlerMintDeltas.mintDeltasSpec frame.noStateGas (fun _ _ => True.intro) requestPosition_safe
+      (requestPosition_mint frame))
+    ⟨body0b frame.noStateGas requestPosition_safe, body0d frame.noStateGas requestPosition_safe,
+      body0e frame.noStateGas requestPosition_safe, body11 frame.noStateGas requestPosition_safe,
+      body12 frame.noStateGas requestPosition_safe, body13 frame.noStateGas requestPosition_safe,
+      body14 frame.noStateGas requestPosition_safe, body15 frame.noStateGas requestPosition_safe,
+      body16 frame.noStateGas requestPosition_safe⟩
+  intro x hx s spawn
+  exact (requestWalk specs e frame sized x hx).2 s spawn
+
+end Blanc.V4.Proof

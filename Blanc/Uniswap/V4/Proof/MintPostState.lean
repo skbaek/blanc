@@ -92,7 +92,7 @@ private theorem filedUnder_words (w : World) {pfx : Nat} {pid : U256}
     simpa only [show (2 : Nat).toU256 = (2 : U256) by decide] using filed_slot_word w pidEq 2 (by decide)
   simp only [filedUnder, ← h0, ← h1, ← h2, slot]
 
-private theorem tickOf_wrapped (v : Int) :
+theorem tickOf_wrapped (v : Int) :
     TickIndex.ofInt (Blanc.CL.wrapI 24 v) = TickIndex.ofInt v := by
   apply Subtype.ext
   exact Blanc.CL.wrapI_of_inI (by decide) (Blanc.CL.wrapI_inI (by decide) v)
@@ -115,7 +115,7 @@ private theorem addr_of_low {n m : Nat} (eq : n % 2 ^ 160 = m % 2 ^ 160) :
   unfold wordAddr bits
   rw [Nat.pow_zero, Nat.div_one, Nat.div_one, eq]
 
-private theorem ReadMintWrites.at_call {F : Frame.Run.Node} {a0 a6 T I : U256} {W V X : World}
+theorem ReadMintWrites.at_call {F : Frame.Run.Node} {a0 a6 T I : U256} {W V X : World}
     (reads : ReadMintWrites F a0 a6 T I W V) (same : ∀ k, Posm.word X k = Posm.word V k) :
     ReadMintWrites F a0 a6 T I W X := by
   constructor
@@ -159,7 +159,7 @@ private theorem mintOwner {F x y z : Frame.Run.Node} {p a6 T I : U256}
     · simp only [ite_eq_right sent, ite_eq_left self, wordAddr_addrWord_toNat]
     · simp only [ite_eq_right sent, ite_eq_right self, wordAddr_addrWord_toNat]
 
-private theorem read_filed_key {F : Frame.Run.Node} {p a6 T I : U256} {W X : World} {key : PoolKey}
+theorem read_filed_key {F : Frame.Run.Node} {p a6 T I : U256} {W X : World} {key : PoolKey}
     {lo hi : TickIndex} {owner : Address} (reads : ReadMintWrites F p a6 T I W X)
     (name : bits I.toNat 56 200 = bits key.id 56 200)
     (c0 : cdWord F.start.context.calldata p = key.currency0.toU256)
