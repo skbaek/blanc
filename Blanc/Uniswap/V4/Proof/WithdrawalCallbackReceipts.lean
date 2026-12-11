@@ -283,7 +283,7 @@ theorem withdrawalCallback_paidAsOwedAt_of_funded {min0 min1 : Nat} {running : F
   apply withdrawalCallback_paidAsOwedAtWith run posm token pool paid apart recorded.forgetFloors
     enclosed scope exactAt pending member ours pays pending0 member0 firstPays
   · intro arm amount found checked _ token0 take
-    exact ⟨(checked.1 token0).coveredAt, checked.2,
+    exact ⟨(checked.1 token0).coveredAt, checked.2.1,
       fun _ _ _ paid => take.paymentFloors ((grants found take).1 (toAddress_toU256 _)) paid⟩
   · intro arm amount found checked _ take
     exact ⟨checked.1.coveredAt, checked.2,

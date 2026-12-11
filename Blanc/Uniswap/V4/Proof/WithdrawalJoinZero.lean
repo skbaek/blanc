@@ -437,8 +437,7 @@ positive join's, read at the amount `0`. -/
 theorem withdrawal_join_of_frame_books_zero {f : Frame} {root : CallMade} {s : Frame.State}
     {G : Nat} {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
     {Gh : Proof.Ghost} {K K0 g0 d0 gas depth : Nat} {rword : Address} (deadline : Nat)
-    (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
-    (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
+    (message : root.call.message = f.message) (back : Lp.ReturnsBack root f.message.context s)
     (hcode : f.message.context.code = Posm.code) (hfork : f.message.context.block.fork ∈ managerForks)
     (hcd : f.message.context.calldata = Lp.withdrawalUntil W held.t ask.amount rword deadline)
     (hlive : f.message.context.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
@@ -497,6 +496,9 @@ theorem withdrawal_join_of_frame_books_zero {f : Frame} {root : CallMade} {s : F
     (endpoints : ∀ (removal : CallMade) (w' : World), liquidityCallsIn root.kept = [removal] →
       removal.call.start = Lp.callbackWorld W root.call.message.context.caller →
       Lp.RemovedExactly removal.call.start held.t ask.amount removal.after →
+      Lp.RecordFlagKept removal.call.start held.t removal.after →
+      (∃ G, Proof.RelOn (seeds ++ [deltaPre Posm.addr held.pool.currency0,
+        deltaPre Posm.addr books.forCurrency1.token.addr]) removal.after G) →
       ReturnsTo root.call.result w' → Lp.WithdrawalEndpoints held ask removal w') :
     WithdrawnIn books held ask root.call.result root.kept := by
   rcases ask with ⟨amount, recipient, payGas⟩
@@ -526,14 +528,14 @@ theorem withdrawal_join_of_frame_books_zero {f : Frame} {root : CallMade} {s : F
     change (W.state.getCode Posm.addr).size ≠ 0
     rw [hposm]
     decide +kernel
-  obtain ⟨returns, inside⟩ := withdrawal_returnsTo_of_run item entered kind run hrec cleared locked
+  obtain ⟨returns, inside⟩ := back out run cleared locked
   rw [← inside, ← ctxEq] at opens recorded
   rw [pool] at recorded
   exact withdrawal_join (by rw [ctxEq]; exact ⟨hrec, hcode⟩) token pool
     (paid.mono fun sender => ⟨sender.trans (by rw [ctxEq]), prot⟩) apart
     recorded opens (le_refl 0) tokenMember pays (le_refl 0) (List.mem_append_right _ (.head _)) (fun _ => firstPays)
-    returns fun removal only start removed =>
-      endpoints removal out.world only start removed returns
+    returns prot fun removal only start removed kept related =>
+      endpoints removal out.world only start removed kept related returns
 
 /-- **The minima where the request starts, from `MinimaMet`.** A removal among what was tried
 that starts in the callback's world for a request starting in `W` reads the ask's minima against
@@ -554,8 +556,7 @@ for the amount `0` (where what is owed is the fees owed, `Lp.owed_zero`). -/
 theorem withdrawal_join_of_frame_books_any {min0 min1 : Nat} {f : Frame} {root : CallMade} {s : Frame.State}
     {G : Nat} {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
     {Gh : Proof.Ghost} {K K0 g0 d0 gas depth : Nat} {rword : Address} (deadline : Nat)
-    (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
-    (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
+    (message : root.call.message = f.message) (back : Lp.ReturnsBack root f.message.context s)
     (hcode : f.message.context.code = Posm.code) (hfork : f.message.context.block.fork ∈ managerForks)
     (hcd : f.message.context.calldata = Lp.withdrawalWith W held.t ask.amount deadline min0 min1 rword)
     (hlive : f.message.context.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
@@ -616,18 +617,21 @@ theorem withdrawal_join_of_frame_books_any {min0 min1 : Nat} {f : Frame} {root :
     (endpoints : ∀ (removal : CallMade) (w' : World), liquidityCallsIn root.kept = [removal] →
       removal.call.start = Lp.callbackWorld W root.call.message.context.caller →
       Lp.RemovedExactly removal.call.start held.t ask.amount removal.after →
+      Lp.RecordFlagKept removal.call.start held.t removal.after →
+      (∃ G, Proof.RelOn (seeds ++ [deltaPre Posm.addr held.pool.currency0,
+        deltaPre Posm.addr books.forCurrency1.token.addr]) removal.after G) →
       ReturnsTo root.call.result w' → Lp.WithdrawalEndpoints held ask removal w') :
     WithdrawnIn books held ask root.call.result root.kept := by
   rcases Nat.eq_zero_or_pos ask.amount with hzero | hx
   · obtain ⟨rfl, rfl⟩ := Lp.minima_zero hzero minima
-    refine withdrawal_join_of_frame_books_zero deadline item message entered kind hcode hfork hcd
+    refine withdrawal_join_of_frame_books_zero deadline message back hcode hfork hcd
       hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside hzero holds unsubscribed quiet
       hfresh hG hgas related positionListed (fun i => ?_) facts preApart tracked0 tracked1
       lowerBitmap upperBitmap seedsApart layout covered zero code firstAt token pool paid
       apart firstPays pays rules payments endpoints
     rw [← Lp.owed_zero, ← hzero]
     exact owedFits i
-  · exact withdrawal_join_of_frame_books deadline item message entered kind hcode hfork hcd hlive
+  · exact withdrawal_join_of_frame_books deadline message back hcode hfork hcd hlive
       hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart unsubscribed quiet minima hfresh hG
       hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap
       seedsApart layout covered zero code firstAt token pool paid apart firstPays pays

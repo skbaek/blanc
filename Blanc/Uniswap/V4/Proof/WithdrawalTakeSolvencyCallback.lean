@@ -25,12 +25,12 @@ def Lp.FirstPaysOut (c0 : Address) (B0 B : RuleBook) (r : Address) (g d : Nat) (
     ∀ context : CallContext, context.recipient = c0 → ¬ Lp.Ours context
 
 /-- **The first take's checkpoint** (world `w`, where the removal returned): if currency 0 is a
-token, `B0`'s state over the seeds; and at most one delta open, or two with `p`'s credit in `B`'s
-token among them. -/
+token, `B0`'s state over the seeds; at most one delta open, or two with `p`'s credit in `B`'s
+token among them; and the books related to `w` over the seeds. -/
 def Lp.FirstOK (c0 : Address) (B0 B : RuleBook) (S : List Bytes) (U0 : Int) (K0 : Nat) (p : Address)
     (w : World) : Prop :=
   (c0 ≠ 0 → TokenState S B0.token U0 w K0) ∧
-    (deltaCount w ≤ 1 ∨ deltaCount w ≤ 2 ∧ delta w p B.token.addr ≠ 0)
+    (deltaCount w ≤ 1 ∨ deltaCount w ≤ 2 ∧ delta w p B.token.addr ≠ 0) ∧ ∃ G, Proof.RelOn S w G
 
 /-- Currency 0, paid out as `Lp.FirstPaysOut` says where it is a token, is not the second take's
 token. -/

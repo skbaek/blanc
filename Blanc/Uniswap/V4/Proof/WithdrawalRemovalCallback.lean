@@ -134,7 +134,8 @@ theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : 
     credit0 credit1 count stage0 stage1 sites keeps
   have firstOK : Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0 ctx.recipient after :=
     ⟨covered0, Lp.takePair_openCount (C := child.message.context) rfl
-      (by change other.toAddress = _; rw [tokenWord, toAddress_toU256, token]) credit1 count⟩
+      (by change other.toAddress = _; rw [tokenWord, toAddress_toU256, token]) credit1 count,
+      atPayout.2.2.imp fun _ related => related.1⟩
   refine ⟨out, tail.mono (fun items observed => ?_), countZero⟩
   refine ⟨site, access, after, middle, delta, fees, firstOK, ⟨middleState, openCount⟩, kept, ?_⟩
   exact Lp.WithdrawalCallbackRows.of_settled site access after middle delta fees packet
