@@ -580,9 +580,7 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
   have covered : Lp.withdrawGasFloorBundled (ask.gas.forSide .token0) (ask.gas.forSide .token1) ≤
       execution.running.state.machine.gasLeft := by
     rw [machine, gasLeft]
-    unfold CoversGas at covers
-    rw [subscribed] at covers
-    exact covers
+    exact Lp.walkFigure_covers_bundled covers subscribed
   have floor := Lp.withdrawGasFloor_of_bundled covered
   have big : 300000 ≤ execution.running.state.machine.gasLeft := by
     have h := covered

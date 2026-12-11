@@ -1254,9 +1254,7 @@ theorem Lp.removalPaymentSite_of_execution {hist : History}
   have hgas : Lp.withdrawGasFloor false (ask.gas.forSide .token0) (ask.gas.forSide .token1) 0 ≤
       execution.running.state.machine.gasLeft := by
     rw [machine, gasLeft]
-    unfold CoversGas at covers
-    rw [unsubscribed] at covers
-    exact Lp.walkFigure_covers covers
+    exact Lp.walkFigure_covers covers unsubscribed
   have callerOwner : execution.frame.message.context.caller = held.owner := by rw [caller, owner]
   have hfork : execution.frame.message.context.block.fork ∈ managerForks := by
     rw [block]

@@ -6,6 +6,7 @@ import Blanc.Uniswap.V4.Proof.WithdrawalJoinTxParts
 import Blanc.Uniswap.V4.Proof.WithdrawalJoinRefund
 import Blanc.Uniswap.V4.Proof.WithdrawalLiquidityKept
 import Blanc.Uniswap.V4.Proof.WithdrawalPayoutKept
+import Blanc.Uniswap.V4.Proof.WithdrawalWalkFigure
 import Blanc.Chain.CodeHistoryTop
 import Blanc.Chain.WordsHistoryMessage
 import Blanc.Chain.WordsHistorySettlement
@@ -580,9 +581,7 @@ theorem v4_withdrawn_of_sends {hist : History} {freshAt posmFreshAt readAt : Nat
   have hgas : Lp.withdrawGasFloor false (ask.gas.forSide .token0) (ask.gas.forSide .token1) 0 ≤
       execution.running.state.machine.gasLeft := by
     rw [machine, gasLeft]
-    unfold CoversGas at covers
-    rw [unsubscribed] at covers
-    exact Lp.walkFigure_covers covers
+    exact Lp.walkFigure_covers covers unsubscribed
   have callerOwner : execution.frame.message.context.caller = held.owner := by rw [caller, owner]
   have notSubscribed : Lp.hasSubscriber execution.running.state.world held.t = false :=
     subscriberAt.trans unsubscribed
