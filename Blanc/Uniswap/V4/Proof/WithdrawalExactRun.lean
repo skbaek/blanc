@@ -37,12 +37,14 @@ def Lp.RemovalExact (W : World) (t : U256) (x : Nat) (removal : CallView.Call) :
     ∀ i : Fin 2, balanceDeltaPart delta.toNat i = (Lp.owed W t x i : Int)
 
 /-- The gas floor of a withdrawal with no subscriber grants the removal call what its walk needs. -/
-theorem Lp.removalGrant {W : World} {a : Address} {t : U256} {x M g0 g1 G g : Nat}
+theorem Lp.removalGrant {W : World} {a : Address} {t : U256} {x M P G g : Nat}
     (within : Lp.ModifyWithin W a t x M)
-    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
-    (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ g) :
+    (hgas : Lp.withdrawGasFloorAt M P ≤ G)
+    (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ g)
+    (pair : 4280 ≤ P := by
+      first | with_reducible exact Lp.pairNeed_ge _ _ _ _ | with_reducible exact Lp.takePairBodyGas_ge _ _) :
     M ≤ except64th (g - 23971) :=
-  (within.floor_bounds hgas).2.2.trans (except64th_mono (Nat.sub_le_sub_right callbackFloor 23971))
+  (within.floor_bounds hgas pair).2.2.trans (except64th_mono (Nat.sub_le_sub_right callbackFloor 23971))
 
 /-- **The run of a removal of a positive amount, and what the removal returned, exactly** (P2 on
 the unsubscribed path, `x > 0`). As `Lp.withdrawalUntil_negative_runReturns`, with the removal's

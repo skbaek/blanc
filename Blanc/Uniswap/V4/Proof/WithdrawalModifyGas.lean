@@ -414,15 +414,44 @@ theorem Lp.takePairBodyGas_ge (g0 g1 : Nat) :
     PositionManager.GasCallback.takePairArmGas PositionManager.GasCallback.inv64
   omega
 
-/-- `Lp.withdrawGasFloorAt_bounds` at the uniform take pair, for a need within `M`. -/
-theorem Lp.ModifyWithin.floor_bounds {W : World} {a : Address} {t : U256} {x M g0 g1 G : Nat}
-    (within : Lp.ModifyWithin W a t x M)
-    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G) :
+/-- **The take of the pair's need, by currency 0 and the send's tariff**: the walk's
+`takePairBodyGasAt` for currency 0 `c0` (ether iff it is address zero) with its send charged at
+most `T0`, and currency 1 a token. -/
+def Lp.pairNeed (c0 : Address) (T0 g0 g1 : Nat) : Nat :=
+  PositionManager.GasCallback.takePairBodyGasAt (decide (c0 = 0)) T0 false 36600 g0 g1
+
+theorem Lp.pairNeed_ge (c0 : Address) (T0 g0 g1 : Nat) : 4280 ≤ Lp.pairNeed c0 T0 g0 g1 := by
+  unfold Lp.pairNeed PositionManager.GasCallback.takePairBodyGasAt
+    PositionManager.GasCallback.takePairArmGasAt PositionManager.GasCallback.inv64
+  omega
+
+/-- At the worst tariff the need is at most the uniform take pair's. -/
+theorem Lp.pairNeed_le (c0 : Address) (T0 g0 g1 : Nat) :
+    Lp.pairNeed c0 T0 g0 g1 ≤ PositionManager.GasCallback.takePairBodyGas g0 g1 :=
+  PositionManager.GasCallback.takePairBodyGasAt_le _ _ _ _ _ _
+
+theorem Lp.withdrawGasFloorAt_mono {M P P' : Nat} (h : P ≤ P') :
+    Lp.withdrawGasFloorAt M P ≤ Lp.withdrawGasFloorAt M P' := by
+  unfold Lp.withdrawGasFloorAt inv64 PositionManager.GasCallback.inv64
+  omega
+
+/-- A floor at the uniform take pair covers the floor at any currency and tariff. -/
+theorem Lp.withdrawGasFloorAt_pairNeed {M g0 g1 G : Nat} (c0 : Address) (T0 : Nat)
+    (h : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G) :
+    Lp.withdrawGasFloorAt M (Lp.pairNeed c0 T0 g0 g1) ≤ G :=
+  (Lp.withdrawGasFloorAt_mono (Lp.pairNeed_le c0 T0 g0 g1)).trans h
+
+/-- `Lp.withdrawGasFloorAt_bounds` for a need within `M` and a take pair `P` of at least `4280`
+(the take pair's need `Lp.pairNeed`, or the uniform one). -/
+theorem Lp.ModifyWithin.floor_bounds {W : World} {a : Address} {t : U256} {x M P G : Nat}
+    (within : Lp.ModifyWithin W a t x M) (hgas : Lp.withdrawGasFloorAt M P ≤ G)
+    (pair : 4280 ≤ P := by
+      first | with_reducible exact Lp.pairNeed_ge _ _ _ _ | with_reducible exact Lp.takePairBodyGas_ge _ _) :
     let floor := except64th (except64th (G - 4258) - 3690)
     64000 ≤ G ∧
-    23971 + M + (841 + (650 + PositionManager.GasCallback.takePairBodyGas g0 g1)) ≤ floor ∧
+    23971 + M + (841 + (650 + P)) ≤ floor ∧
     M ≤ except64th (floor - 23971) :=
-  Lp.withdrawGasFloorAt_bounds within.1 within.2.1 (Lp.takePairBodyGas_ge g0 g1) hgas
+  Lp.withdrawGasFloorAt_bounds within.1 within.2.1 pair hgas
 
 /-- The need of the modification child a callback makes, from `Lp.ModifyWithin`. -/
 theorem Lp.ModifyWithin.budget {W : World} {a : Address} {t : U256} {x M : Nat}
@@ -1211,8 +1240,8 @@ theorem Lp.zeroModifyBooks_returns {W : World} {a : Address} {t : U256} {recipie
     {site : Frame.Running} {access G g g0 g1 : Nat}
     (hmgr : W.state.getCode manager = managerCode)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
-    {M : Nat} (within : Lp.ModifyWithin W a t 0 M)
-    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
+    {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W a t 0 M)
+    (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1) ≤ G)
     (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ g)
     (siteStatic : site.context.isStatic = false)
     (sitePacket : site.context.calldata =
@@ -1370,7 +1399,7 @@ theorem Lp.zeroModify_returns {W : World} {a : Address} {t : U256} {recipient : 
     enter child = .run cr → Frame.Run cr (.exit raw) →
     Lp.ZeroModifyReturns W a t site access (raw >>= settle child) := by
   intro _ childFloor childCaller childRec childPacket childWorld inputs entered run
-  exact Lp.zeroModifyBooks_returns hmgr quiet within hgas callbackFloor siteStatic sitePacket request
+  exact Lp.zeroModifyBooks_returns hmgr quiet within (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) callbackFloor siteStatic sitePacket request
     childFloor childCaller childRec childPacket childWorld inputs.books entered run
 
 /-! ### Negative-liquidity and notified withdrawals -/

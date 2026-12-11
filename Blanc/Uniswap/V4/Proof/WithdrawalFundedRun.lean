@@ -57,8 +57,8 @@ theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.S
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (hx : 0 < x) (hpart : x ≤ Lp.liquidity W t)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t)) (apart : Lp.WordsApart W t)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
-    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
+    {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
+    (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1) ≤ G)
     (core : ∀ callback state site access,
       Lp.NegativeRemovalSite W ctx G t x min0 min1 recipient callback state site access →
       Lp.ActualCallback ⟨0, ctx, s⟩ callback state →
@@ -80,7 +80,7 @@ theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.S
   obtain ⟨outerMinimum, floorBound, _⟩ := within.floor_bounds hgas
   have prefixM := within.1
   have floorBound' :
-      23971 + M + (841 + (650 + PositionManager.GasCallback.takePairBodyGas g0 g1)) ≤
+      23971 + M + (841 + (650 + Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1)) ≤
         except64th (except64th (G - 4258) - 3690) := by
     exact floorBound
   have callbackMinimum : 23971 ≤ except64th (except64th (G - 4258) - 3690) := by omega

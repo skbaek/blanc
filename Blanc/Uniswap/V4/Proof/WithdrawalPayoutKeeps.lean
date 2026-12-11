@@ -161,8 +161,8 @@ theorem withdrawal_payout_keeps {min0 min1 : Nat} {f : Frame} {root : CallMade} 
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
     (minima : min0 ≤ Lp.principal W held.t ask.amount 0 ∧ min1 ≤ Lp.principal W held.t ask.amount 1)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    {M : Nat} (within : Lp.ModifyWithin W f.message.context.caller held.t ask.amount M)
-    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 gas) ≤ G)
+    {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W f.message.context.caller held.t ask.amount M)
+    (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W held.t).currency0 T0 g0 gas) ≤ G)
     (related : Proof.RelOn S W Gh)
     (positionListed : ∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S)
     (owedFits : ∀ i : Fin 2, Lp.owed W held.t ask.amount i < 2 ^ 127)
@@ -204,7 +204,7 @@ theorem withdrawal_payout_keeps {min0 min1 : Nat} {f : Frame} {root : CallMade} 
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)
         delta fees after charge) →
-      Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount min0 min1 ask.recipient
+      Lp.RemovalPaymentSiteAt T0 root W f.message.context.caller held.t ask.amount min0 min1 ask.recipient
         books.forCurrency0 books.forCurrency1 seeds site access after)
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key))
     (ofState : ∀ w w', w'.state = w.state → carry w → carry w')
@@ -270,8 +270,8 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
     (holds : 0 < Lp.liquidity W held.t) (unsubscribed : Lp.hasSubscriber W held.t = false)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    {M : Nat} (within : Lp.ModifyWithin W f.message.context.caller held.t ask.amount M)
-    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 gas) ≤ G)
+    {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W f.message.context.caller held.t ask.amount M)
+    (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W held.t).currency0 T0 g0 gas) ≤ G)
     (related : Proof.RelOn S W Gh)
     (positionListed : ∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S)
     (feesFit : ∀ i : Fin 2, Lp.feesOwed W held.t i < 2 ^ 127)
@@ -313,7 +313,7 @@ theorem withdrawal_payout_keeps_zero {f : Frame} {root : CallMade} {s : Frame.St
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.vals W f.message.context.caller held.t ask.amount) site.state.machine.gasLeft access)
         delta fees after charge) →
-      Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount 0 0 ask.recipient
+      Lp.RemovalPaymentSiteAt T0 root W f.message.context.caller held.t ask.amount 0 0 ask.recipient
         books.forCurrency0 books.forCurrency1 seeds site access after)
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key))
     (ofState : ∀ w w', w'.state = w.state → carry w → carry w')
@@ -384,8 +384,8 @@ theorem withdrawal_payout_keeps_any {min0 min1 : Nat} {f : Frame} {root : CallMa
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
     (minima : min0 ≤ Lp.principal W held.t ask.amount 0 ∧ min1 ≤ Lp.principal W held.t ask.amount 1)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    {M : Nat} (within : Lp.ModifyWithin W f.message.context.caller held.t ask.amount M)
-    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 gas) ≤ G)
+    {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W f.message.context.caller held.t ask.amount M)
+    (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W held.t).currency0 T0 g0 gas) ≤ G)
     (related : Proof.RelOn S W Gh)
     (positionListed : ∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S)
     (owedFits : ∀ i : Fin 2, Lp.owed W held.t ask.amount i < 2 ^ 127)
@@ -427,7 +427,7 @@ theorem withdrawal_payout_keeps_any {min0 min1 : Nat} {f : Frame} {root : CallMa
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)
         delta fees after charge) →
-      Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount min0 min1 ask.recipient
+      Lp.RemovalPaymentSiteAt T0 root W f.message.context.caller held.t ask.amount min0 min1 ask.recipient
         books.forCurrency0 books.forCurrency1 seeds site access after)
     (posted : ∀ w key, carry w → carry (PoolManager.GasUnlock.takePostedWorld w managerWord.toAddress key))
     (ofState : ∀ w w', w'.state = w.state → carry w → carry w')

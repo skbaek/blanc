@@ -107,27 +107,29 @@ theorem withdrawal_run_of_frame_books_any {min0 min1 : Nat} {ctx : CallContext} 
     dsimp only at hzero
     subst hzero
     obtain ⟨out, run, -⟩ :=
-      Lp.withdrawalUntil_zero_fundedExactOfBooks (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
+      Lp.withdrawalUntil_zero_fundedExactOfBooks (g1 := gas) (T0 := 36600) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
         (B0 := books.forCurrency0)
         held.t recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
-        hlocked hmgr hposm hside holds quiet hfresh hG within hgas related positionListed
+        hlocked hmgr hposm hside holds quiet hfresh hG within (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) related positionListed
         (fun i => by rw [← Lp.owed_zero]; exact owedFits i) facts
         preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
         (by rw [pool]; exact token) seedsApart
         (by rw [pool]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
         ours paid.1 tokenOutside (by rw [pool]; exact firstPays) pays rules layout covered
-        zero code (by rw [pool]; exact firstAt) payments
+        zero code (by rw [pool]; exact firstAt)
+        (fun a b c d e f g h => Lp.RemovalPaymentSite.worst (by exact payments a b c d e f g h))
     exact ⟨out, ⟨run⟩⟩
   · obtain ⟨out, run, -⟩ :=
-      Lp.withdrawalUntil_negative_fundedExactOfBooks (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
+      Lp.withdrawalUntil_negative_fundedExactOfBooks (g1 := gas) (T0 := 36600) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
         (B0 := books.forCurrency0)
         held.t ask.amount ask.recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
-        hlocked hmgr hposm hside hx hpart quiet minima hfresh hG within hgas related positionListed owedFits facts
+        hlocked hmgr hposm hside hx hpart quiet minima hfresh hG within (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) related positionListed owedFits facts
         preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
         (by rw [pool]; exact token) seedsApart
         (by rw [pool]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
         ours paid.1 tokenOutside (by rw [pool]; exact firstPays) pays rules layout covered
-        zero code (by rw [pool]; exact firstAt) payments
+        zero code (by rw [pool]; exact firstAt)
+        (fun a b c d e f g h => Lp.RemovalPaymentSite.worst (by exact payments a b c d e f g h))
     exact ⟨out, ⟨run⟩⟩
 
 /-! ### The leg, in the transaction's call -/
@@ -412,17 +414,19 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     exact ⟨⟨⟨[], gas, meter, sub', trail, res⟩, locked', Lp.noRequest_of_lockWord rec2 cleared⟩, rfl⟩
   have payoutLeg := withdrawal_payout_samePosition_any (f := { f2 with message := removal.message })
     (root := ⟨removal, tried run2, after2⟩) ask.deadline rfl back code2 hfork2 hcd2 hlive2 hdl static2
-    hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG (Lp.modifyWithin_max _ _ _ _) hgas
+    hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG (Lp.modifyWithin_max _ _ _ _)
+      (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas)
     related listed owedFits lockFacts preApart tracked0 tracked1 lower upper seedsApart layout covered
     zero code firstAt token pool1 paid apart (Lp.FirstPaysOut.of_sub rsub firstPays) (pays.of_sub rsub)
-    (rules.of_sub rsub) (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs)
+    (rules.of_sub rsub) (fun a b c d e f g h => (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs a b c d e f g h).worst)
     fun c mem => subscriberKept c (rsub c mem)
   exact withdrawal_join_of_frame_books_any (f := { f2 with message := removal.message })
     (root := ⟨removal, tried run2, after2⟩) ask.deadline rfl back code2 hfork2 hcd2 hlive2 hdl static2
-    hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG (Lp.modifyWithin_max _ _ _ _) hgas
+    hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG (Lp.modifyWithin_max _ _ _ _)
+      (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas)
     related listed owedFits lockFacts preApart tracked0 tracked1 lower upper seedsApart layout covered
     zero code firstAt token pool1 paid apart (Lp.FirstPaysOut.of_sub rsub firstPays) (pays.of_sub rsub)
-    (rules.of_sub rsub) (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs)
+    (rules.of_sub rsub) (fun a b c d e f g h => (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs a b c d e f g h).worst)
     fun removal' w' only start removed kept related' returns => by
       obtain ⟨_, related'⟩ := related'
       refine withdrawalEndpoints_of_samePosition removed

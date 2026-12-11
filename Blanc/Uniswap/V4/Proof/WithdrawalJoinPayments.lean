@@ -775,7 +775,7 @@ theorem Lp.zeroSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a : Ad
   obtain ⟨_, read0, read1, _, running, out, _, _, _, _, entered, ⟨c⟩, settled, _⟩ := given
   obtain ⟨delta', fees', _, _, after', _, _, res, exactly, tie, _⟩ :=
     Lp.ZeroModifyBooks.exact apart sitePacket childCaller childRec childPacket childWorld books
-      (Lp.zeroModifyBooks_returns hmgr quiet within hgas callbackFloor siteStatic sitePacket request
+      (Lp.zeroModifyBooks_returns hmgr quiet within (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) callbackFloor siteStatic sitePacket request
         childFloor childCaller childRec childPacket childWorld books entered c)
   have res' : settle child (.finished (delta.toBytes ++ fees.toBytes) out) = _ := res
   rw [settled] at res'

@@ -297,8 +297,8 @@ theorem withdrawal_join_of_execution_books {execution : TopLevel.Execution} {ctx
     (hpart : ask.amount ≤ Lp.liquidity W held.t) (unsubscribed : Lp.hasSubscriber W held.t = false)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
     (minimaMet : MinimaMet held ask (attempt execution))
-    {M : Nat} (within : Lp.ModifyWithin W ctx.caller held.t ask.amount M)
-    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 gas) ≤ G)
+    {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W ctx.caller held.t ask.amount M)
+    (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W held.t).currency0 T0 g0 gas) ≤ G)
     (related : Proof.RelOn S W Gh)
     (positionListed : ∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S)
     (owed : books.forCurrency1.token.balance W manager < 2 ^ 127 →
@@ -344,7 +344,7 @@ theorem withdrawal_join_of_execution_books {execution : TopLevel.Execution} {ctx
           (Lp.valsWith W ctx.caller held.t ask.amount ask.min0.val ask.min1.val) site.state.machine.gasLeft
           access)
         delta fees after charge) →
-      Lp.RemovalPaymentSite (ownCall execution).made W ctx.caller held.t ask.amount ask.min0.val
+      Lp.RemovalPaymentSiteAt T0 (ownCall execution).made W ctx.caller held.t ask.amount ask.min0.val
         ask.min1.val ask.recipient books.forCurrency0 books.forCurrency1 seeds site access after)
     (endpoints : ∀ (removal : CallMade) (w' : World), liquidityCallsIn (executionDid execution) = [removal] →
       removal.call.start = Lp.callbackWorld W ctx.caller →
@@ -589,12 +589,14 @@ theorem v4_withdrawn_of_sends {hist : History} {freshAt posmFreshAt readAt : Nat
     (gas := ask.gas.forSide .token1) (depth := payDepth) ask.deadline entered context rfl rfl rfl kind
     hcode (by rw [block]; exact landing.fork_mem) (hcd.trans request) (by rw [block]; exact live) hdl
     hstatic (by rw [depth]; decide) hrec hlock hlocked hmgr hposm (by rw [callerOwner]; exact hside)
-    holds hpart notSubscribed quiet minimaMet (Lp.modifyWithin_max _ _ _ _) hgas related positionListed owed below1 below0 facts
+    holds hpart notSubscribed quiet minimaMet (Lp.modifyWithin_max _ _ _ _)
+    (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) related positionListed owed below1 below0 facts
     preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart (by rw [callerOwner]; exact layout)
     (by rw [callerOwner]; exact covered) (by rw [callerOwner]; exact zero)
     (by rw [callerOwner]; exact code) (by rw [callerOwner]; exact firstAt) token pool
     (paid.mono fun sender => sender.trans callerOwner.symm) apart firstPays pays rules
-    (by rw [callerOwner]; exact payments)
+    (by rw [callerOwner]; exact fun callback state site access after atSite actual receipt =>
+      (payments callback state site access after atSite actual receipt).worst)
     (fun removal w' only startAt removed kept related returns payout => by
       rw [callerOwner] at startAt
       obtain ⟨_, related⟩ := related

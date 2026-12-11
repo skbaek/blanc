@@ -2864,8 +2864,48 @@ def TakeOfPair (currency selected amount : U256) (take : Frame) : Prop :=
 def TakeHasGasDepth (gas depth : Nat) (made : Blanc.Chain.CallView.Call) : Prop :=
   37901 + inv64 gas ≤ made.message.gas ∧ 1 + depth ≤ made.message.context.depthLeft
 
+/-- Read the gas and depth of the raw payment against the grant of the take that made it. -/
+theorem TakeCall.transferBounds {ctx : CallContext} {currency selected amount : U256} {w : World}
+    {take payment : Blanc.Chain.CallView.Call} {items body : List Blanc.Chain.CallView.Item}
+    {after : World}
+    (observed : TakeCall ctx currency selected amount w take items)
+    (found : Blanc.Chain.CallView.Item.call payment body after ∈ items) :
+    PoolManager.GasUnlock.TakeTransferBounds take.message.context currency.toAddress.toU256
+      take.message.gas 1240 payment := by
+  obtain ⟨_, _, _, _, _, _, _, ⟨_, _, _, _, recorded⟩, _⟩ := observed
+  exact PoolManager.GasUnlock.TakeTransferBounds.of_mem recorded found
+
+/-- A take's grant against both requested floors supplies them to that take's actual raw
+transfer. -/
+theorem TakeCall.paymentFloors {ctx : CallContext} {currency selected amount : U256} {w : World}
+    {take payment : Blanc.Chain.CallView.Call} {items body : List Blanc.Chain.CallView.Item}
+    {after : World} {gas depth : Nat}
+    (observed : TakeCall ctx currency selected amount w take items)
+    (grant : TakeHasGasDepth gas depth take)
+    (found : Blanc.Chain.CallView.Item.call payment body after ∈ items) :
+    gas ≤ payment.message.gas ∧ depth ≤ payment.message.context.depthLeft := by
+  obtain ⟨grantedGas, grantedDepth⟩ := grant
+  obtain ⟨paidGas, paidDepth⟩ := observed.transferBounds found
+  have floor : gas ≤ except64th (take.message.gas - 37901) :=
+    (le_except64th_inv64 gas).trans (except64th_mono (Nat.le_sub_of_add_le' grantedGas))
+  refine ⟨?_, by rw [paidDepth]; omega⟩
+  change (if currency.toAddress.toU256 = 0 then except64th (take.message.gas - 37901) + 2300
+    else except64th (take.message.gas - 3979)) ≤ payment.message.gas at paidGas
+  by_cases native : currency.toAddress.toU256 = 0
+  · rw [ite_eq_left native] at paidGas
+    exact floor.trans ((Nat.le_add_right _ 2300).trans paidGas)
+  · rw [ite_eq_right native] at paidGas
+    exact floor.trans ((except64th_mono (Nat.sub_le_sub_left (by decide) _)).trans paidGas)
+
+/-- **Every payment a take makes is given at least `gas` and `depth`**: each call at the take's
+own level among `inside` (its one transfer). -/
+def TakePaysFloor (gas depth : Nat) (inside : List Blanc.Chain.CallView.Item) : Prop :=
+  ∀ payment body after, Blanc.Chain.CallView.Item.call payment body after ∈ inside →
+    gas ≤ payment.message.gas ∧ depth ≤ payment.message.context.depthLeft
+
 /-- **A TAKE_PAIR arm's calls**: none when the amount is zero, else the take (`TakeCall`).
-A bounded arm also records its grant against the requested transfer floors. -/
+A bounded arm also records that its payment is given at least the requested floors
+(`TakePaysFloor`). -/
 def takeCalls (ctx : CallContext) (currency selected amount : U256) (W : World)
     (floors : Option (Nat × Nat) := none) :
     List (Blanc.Chain.CallView.Call → List Blanc.Chain.CallView.Item → Prop) :=
@@ -2873,7 +2913,7 @@ def takeCalls (ctx : CallContext) (currency selected amount : U256) (W : World)
     match floors with
     | none => [TakeCall ctx currency selected amount W]
     | some (gas, depth) => [fun made inside =>
-        TakeCall ctx currency selected amount W made inside ∧ TakeHasGasDepth gas depth made]
+        TakeCall ctx currency selected amount W made inside ∧ TakePaysFloor gas depth inside]
 
 /-- **A TAKE_PAIR's calls**, in order: the `exttload` query for `currency0`'s delta, then its take
 iff `credit0 ≠ 0` (starting in `W0`), then the same for `currency1` with `credit1` (starting in
@@ -2924,12 +2964,6 @@ theorem takePairObservedCalls_forgetFloors (query : QueryObservation) {items : L
           (takeCalls_forgetFloors ctx currency0 selected credit0 W0 firstFloors))
         (.cons (fun _ _ h => h) .nil))
       (takeCalls_forgetFloors ctx currency1 selected credit1 W1 secondFloors)) observed
-
-/-- **Every payment a take makes is given at least `gas` and `depth`**: each call at the take's
-own level among `inside` (its one transfer). -/
-def TakePaysFloor (gas depth : Nat) (inside : List Blanc.Chain.CallView.Item) : Prop :=
-  ∀ payment body after, Blanc.Chain.CallView.Item.call payment body after ∈ inside →
-    gas ≤ payment.message.gas ∧ depth ≤ payment.message.context.depthLeft
 
 /-- **A TAKE_PAIR arm's calls with their payments' floors**: none when the amount is zero, else
 the take (`TakeCall`), whose payment is given at least `gas` and `depth` (`TakePaysFloor`). -/
@@ -3877,7 +3911,9 @@ private theorem takePair_branchCreditKeeps {ctx : CallContext} {s : Frame.State}
     have refundLow' : G - (c + 36180 + spend) ≤ balance - 162 := by omega
     have rest : Sh W' last.state S m' (balance - 162) 0 :=
       ready.regas (Nat.zero_le _) (Nat.sub_zero _).symm
-    exact ⟨last, tail, calls, atDest, sameContext, W', m', balance - 162,
+    exact ⟨last, tail, Blanc.Chain.CallView.CallsAre.mono
+      (.cons (fun _ _ h => ⟨h.1, fun _ _ _ found => h.1.paymentFloors h.2 found⟩) .nil) calls,
+      atDest, sameContext, W', m', balance - 162,
       post, paid, pointerWord, Nat.sub_le_sub_right lower 162, refundLow', more, rest⟩
 
 /-- Dispatch the checked credit and express the continuation's gas as a

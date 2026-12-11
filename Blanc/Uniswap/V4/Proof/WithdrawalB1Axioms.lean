@@ -116,6 +116,14 @@ frames, and both complete request traces (`WithdrawalRunCalls.lean`).
   [propext, Quot.sound]
 #expect_axioms Blanc.V4.Lp.modifyWithin_max
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.pairNeed_ge
+  [propext, Quot.sound]
+#expect_axioms Blanc.V4.Lp.pairNeed_le
+  [propext, Quot.sound]
+#expect_axioms Blanc.V4.Lp.withdrawGasFloorAt_mono
+  [propext, Quot.sound]
+#expect_axioms Blanc.V4.Lp.withdrawGasFloorAt_pairNeed
+  [propext, Quot.sound]
 #expect_axioms Blanc.V4.Lp.ModifyWithin.floor_bounds
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.ModifyWithin.budget
