@@ -1,6 +1,7 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerFmp
 import Blanc.Lift.ReturnDataStep
 import Blanc.Lift.UniswapV4.PositionManager.TailKit
+import Blanc.Lift.UniswapV4.PositionManager.ShellLock
 
 /-! # The action loop, its dispatch, and what each action handler is handed at its entry
 
@@ -1054,9 +1055,104 @@ theorem decreasePath {p : U256}
   decreasePathH (spec.mono fun _ h => h.weak) fmp hs hc hst hm k
 
 
-/-- `mintPathH` for any walk relation the loop carries (`LoopWalkF`). -/
-theorem mintPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] [iR' : LoopWalkF R'] {p : U256}
-    (spec : BodySpecR F R R' t_478a_c268 9 (MintArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
+
+/-- The raw recipient argument, at byte offset 320 of the mint's parameter slice. -/
+def mintRecipientInput (cd : Bytes) (p : U256) : U256 :=
+  Bytes.toU256 (cd.sliceD (p + Bytes.toU256 [1, 64]).toNat 32 0)
+
+/-- The recipient resolver compares the low 160 bits with the sentinels. For the sender
+sentinel it reads the lock word, for the self sentinel it returns `ADDRESS`, and otherwise
+it returns the original word. -/
+def mintRecipientWord (ctx : CallContext) (W : World) (raw : U256) : U256 :=
+  let tag := raw.and (Bytes.toU256 [1] <<< (Bytes.toU256 [160]).toNat - Bytes.toU256 [1])
+  if tag = Bytes.toU256 [1] then ShellLock.lockOf W ctx.recipient
+  else if tag = Bytes.toU256 [2] then ctx.recipient.toU256 else raw
+
+/-- The certified recipient resolver returns the selected word and preserves the world. -/
+theorem mapRecipientR {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoopWalkF R]
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory} {W : World}
+    {raw ret : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_3cc2_c267 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = raw :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx →
+      mid.start.state.stack = mintRecipientWord ctx W raw :: rest →
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → R mid none) : R nd ek := by
+  dsimp only [t_3cc2_c267] at hs
+  step_spine_all
+  refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
+  · intro nx zero hs hc hst hm hw
+    have one := WordBits.U256.sub_eq_zero_iff'.mp zero
+    dsimp only [t_3cd5_c267] at hs
+    iterate 3 step_spine
+    step_spine_input
+    step_spine_all
+    simp only [List.set] at hst
+    refine cpsPre_ret (R := R) hs hc hst hm hw ?_
+    intro mid same hc hst hm hw
+    exact LoopWalkF.irr (k mid same hc (by
+      rw [mintRecipientWord, ite_eq_left one]
+      exact hst) hm hw)
+  · intro nx nonzero hs hc hst hm hw
+    have notOne := fun eq => nonzero (WordBits.U256.sub_eq_zero_iff'.mpr eq)
+    dsimp only [t_3cfb_c267] at hs
+    step_spine_all
+    refine cpsPre_branchTo (R := R) hs hc hst hm hw ?_ ?_
+    · intro nx zero hs hc hst hm hw
+      have two := (WordBits.U256.sub_eq_zero_iff'.mp zero).symm
+      dsimp only [t_3d03_c267] at hs
+      step_spine
+      refine cpsPre_contextWord (R := R) (word := fun cx => cx.recipient.toU256)
+        (by decide) step_address hs hc hst hm hw ?_
+      intro nx hs hc hst hm hw
+      step_spine_all
+      simp only [List.set] at hst
+      refine cpsPre_ret (R := R) hs hc hst hm hw ?_
+      intro mid same hc hst hm hw
+      exact LoopWalkF.irr (k mid same hc (by
+        rw [mintRecipientWord, ite_eq_right notOne, ite_eq_left two]
+        exact hst) hm hw)
+    · intro nx tree nonzero found hs hc hst hm hw
+      have notTwo := fun eq => nonzero (WordBits.U256.sub_eq_zero_iff'.mpr (Eq.symm eq))
+      cases Option.some.inj (found.symm.trans (show cert.prog[2]? = some t_0339_c2 from rfl))
+      dsimp only [t_0339_c2] at hs
+      step_spine_all
+      simp only [List.set] at hst
+      refine cpsPre_ret (R := R) hs hc hst hm hw ?_
+      intro mid same hc hst hm hw
+      exact LoopWalkF.irr (k mid same hc (by
+        rw [mintRecipientWord, ite_eq_right notOne, ite_eq_right notTwo]
+        exact hst) hm hw)
+
+/-- The hook data and the resolved recipient are exact. For the sender sentinel, the resolver
+reads the transient lock word of the world carried unchanged to the handler's entry. -/
+def MintArgsV (ctx : CallContext) (W : World) (p : U256) (args : List U256) : Prop :=
+  args = mintList ctx.calldata p (mintRecipientWord ctx W (mintRecipientInput ctx.calldata p))
+    (hookOff ctx.calldata p (Bytes.toU256 [1, 96])) (hookLen ctx.calldata p (Bytes.toU256 [1, 96]))
+
+/-- Forget the resolved value for a walk that only needs the mint's other arguments. -/
+theorem MintArgsV.weak {ctx : CallContext} {W : World} {p : U256} {args : List U256}
+    (h : MintArgsV ctx W p args) : MintArgsH ctx.calldata p args := ⟨_, h⟩
+
+/-- A mint body walk with the mapped recipient, whose value can depend on the entry world. -/
+def MintBodySpecR (F : Frame.Run.Node) (R R' : Frame.Run.Node → Option Frame.Run.Node → Prop)
+    (p : U256) : Prop :=
+  ∀ (nd : Frame.Run.Node) (ek : Option Frame.Run.Node) (M : Memory) (args : List U256) (ret : U256)
+    (rest : List U256), args.length = 9 → MintArgsV F.start.context nd.start.state.world p args → FmpOk M →
+    SFunc.RunPrefix cert nd t_478a_c268 ek → nd.start.context = F.start.context →
+    nd.start.state.stack = args ++ ret :: rest → nd.start.state.memory.ByteEq M →
+    (∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' → R' mid none) →
+    R nd ek
+
+theorem MintBodySpecR.of_weak {F : Frame.Run.Node} {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop}
+    {p : U256} (spec : BodySpecR F R R' t_478a_c268 9 (MintArgsH F.start.context.calldata p)) :
+    MintBodySpecR F R R' p :=
+  fun nd ek M args ret rest len pre => spec nd ek M args ret rest len pre.weak
+
+/-- The mint path supplies the actual result of the recipient resolver. -/
+theorem mintPathValueR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] [iR' : LoopWalkF R'] {p : U256}
+    (spec : MintBodySpecR F R R' p) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_3871_c239 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
@@ -1077,25 +1173,33 @@ theorem mintPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR
   dsimp only [t_3881_c239] at hs
   step_spine_all
   simp only [List.set] at hst
-  refine LoopWalkF.callKeep (show cert.prog[267]? = some t_3cc2_c267 from rfl)
-    (show cert.entries[267]? = some ⟨0x3cc2, [.unk, .ret], 1⟩ from rfl) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) hs hc hst hm ?_
-  intro mid out len hc hst hm hs
-  obtain ⟨m, rfl⟩ : ∃ m, out = [m] := by
-    match out, len with
-    | [m], _ => exact ⟨m, rfl⟩
-  simp only [List.cons_append, List.nil_append, List.length_cons, List.length_nil, List.drop_succ_cons,
-    List.drop_zero] at hst
-  obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
+  refine LoopWalkF.enterCall (show cert.prog[267]? = some t_3cc2_c267 from rfl) hs hc hst hm hw ?_
+  intro nx mapped hs hc hst hm hw back
+  refine mapRecipientR hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := back mid same
+  refine LoopWalkF.irr (e := ek) (e' := none) ?_
   clear * - iR iR' spec fmp k hs hc hst hm hw
   dsimp only [t_3891_c239] at hs
   step_spine_all
   simp only [List.set] at hst
   refine LoopWalkF.enterCall (show cert.prog[268]? = some t_478a_c268 from rfl) hs hc hst hm hw ?_
-  intro nx ek2 hs hc hst hm _ cont
-  exact spec nx ek2 M (mintList _ p m (hookOff _ p (Bytes.toU256 [1, 96]))
-    (hookLen _ p (Bytes.toU256 [1, 96]))) _ _ rfl ⟨m, rfl⟩ fmp hs hc hst hm
+  intro nx ek2 hs hc hst hm hw cont
+  exact spec nx ek2 M (mintList _ p (mintRecipientWord F.start.context W (mintRecipientInput F.start.context.calldata p))
+    (hookOff _ p (Bytes.toU256 [1, 96])) (hookLen _ p (Bytes.toU256 [1, 96]))) _ _ rfl
+    (by unfold MintArgsV; rw [hw]) fmp hs hc hst hm
     (fun mid M' same hc hst hm f => LoopWalkF.irr (backToLoopR f (cont mid same) hc hst hm k : R' mid ek))
+
+/-- `mintPathH` for any walk relation the loop carries (`LoopWalkF`). -/
+theorem mintPathR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop} [iR : LoopWalkF R] [iR' : LoopWalkF R'] {p : U256}
+    (spec : BodySpecR F R R' t_478a_c268 9 (MintArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
+    {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_3871_c239 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      R' mid none) : R nd ek :=
+  mintPathValueR (.of_weak spec) fmp hs hc hst hm k
 
 /-- The mint's path (`0x3871`): decode with `266`, map the recipient (`267`), run the handler `268` (`0x478a`). -/
 theorem mintPathH {p : U256}
@@ -1270,7 +1374,7 @@ structure ActionSpecsR (F : Frame.Run.Node) (R R' : Frame.Run.Node → Option Fr
     (ActOk : U256 → U256 → Prop) : Prop where
   increase : ∀ p, ActOk 0x00 p → BodySpecR F R R' t_4b63_c262 6 (IncDecArgsH F.start.context.calldata p)
   decrease : ∀ p, ActOk 0x01 p → BodySpecR F R R' t_4a0e_c265 6 (IncDecArgsH F.start.context.calldata p)
-  mint : ∀ p, ActOk 0x02 p → BodySpecR F R R' t_478a_c268 9 (MintArgsH F.start.context.calldata p)
+  mint : ∀ p, ActOk 0x02 p → MintBodySpecR F R R' p
   burn : ∀ p, ActOk 0x03 p → BodySpecR F R R' t_41c1_c272 5 (BurnArgsH F.start.context.calldata p)
   increaseDeltas : ∀ p, ActOk 0x04 p →
     BodySpecR F R R' t_4a79_c264 5 (BurnArgsH F.start.context.calldata p)
@@ -1293,7 +1397,7 @@ theorem ActionSpecsAtH2.toR {F : Frame.Run.Node} {S : Frame.Run.Node → Prop}
     (specs : ActionSpecsAtH2 F S C C' ActOk) : ActionSpecsR F (Ahead F S C) (Ahead F S C') ActOk where
   increase := specs.increase
   decrease := specs.decrease
-  mint := specs.mint
+  mint := fun p ok => .of_weak (specs.mint p ok)
   burn := specs.burn
   increaseDeltas := specs.increaseDeltas
   mintDeltas := specs.mintDeltas
@@ -1405,7 +1509,7 @@ theorem dispatchWalkR {R R' : Frame.Run.Node → Option Frame.Run.Node → Prop}
     step_spine_all
     refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
     · intro nx hz hs hc hst hm _
-      exact mintPathR (specs.mint _ (by rw [← show act = 2 by code_of]; exact ok)) fmp hs hc hst hm k
+      exact mintPathValueR (specs.mint _ (by rw [← show act = 2 by code_of]; exact ok)) fmp hs hc hst hm k
     intro nx _ hs hc hst hm hw
     dsimp only [t_3897_c239] at hs
     step_spine_all

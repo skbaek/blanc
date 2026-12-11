@@ -185,7 +185,7 @@ theorem mintRoundSpecs {F : Frame.Run.Node} {Rs : Nat → Frame.Run.Node → Opt
     decrease := fun _ h => absurd (liq (k := 0x01) (by decide) (by decide) h).2 (by decide)
     mint := fun p h => by
       obtain ⟨rfl, -⟩ := liq (k := 0x02) (by decide) (by decide) h
-      exact hmint p
+      exact .of_weak (hmint p)
     burn := fun _ h => absurd (liq (k := 0x03) (by decide) (by decide) h).2 (by decide)
     increaseDeltas := fun _ h => absurd (liq (k := 0x04) (by decide) (by decide) h).2 (by decide)
     mintDeltas := fun _ h => absurd (liq (k := 0x05) (by decide) (by decide) h).2 (by decide)
