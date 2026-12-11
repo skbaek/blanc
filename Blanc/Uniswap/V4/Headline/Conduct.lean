@@ -1,12 +1,14 @@
 import Blanc.Uniswap.V4.Headline.IntegrityAdditions
 import Blanc.Uniswap.V4.Headline.FeesOwed
+import Blanc.Uniswap.V4.Headline.WithdrawalTx
 
 /-!
 # Uniswap v4: the one conduct premise of the provider's statements
 
 **Statements**, drafted on 2026-12-10 for the user's review, after the second review of that day
-(points 2, 3 and 8). Nothing here is approved. The three lemmas of section 4 are statements only.
-The lemma of section 5 is proved: it is a step of logic from a conclusion to a premise.
+(points 2, 3 and 8). Nothing here is approved. The three lemmas of section 4 are statements only;
+the step beside them from `KeptThroughout` to `KeptAsReadThroughout` is proved. The lemma of
+section 5 is proved: it is a step of logic from a conclusion to a premise.
 
 ## Why this file
 
@@ -15,8 +17,8 @@ by outcome:
 
 * integrity (`v4_position_kept_headline`) asks `KeptBy`: each call of the owner's side leaves the
   position the same and lets nobody in;
-* withdrawal (`v4_withdraws_headline`) asks `LeftAlone`: each call by an account that may act on
-  the position leaves it as its owner had it;
+* withdrawal (`v4_withdraws_headline`) asks `KeptAsReadThroughout` (since 2026-12-11; before, the
+  weaker `LeftAlone`): integrity's `KeptBy`, over the span from the reading through the withdrawal;
 * the summed fee statement (`v4_fees_accrue_undisturbed`) asks `Undisturbed`: no liquidity call on
   the position takes effect.
 
@@ -33,8 +35,13 @@ request leaves the other alone.
    permit for the position and no permit-for-all for its owner, which an owner who signs neither
    settles. The owner's side settles it from what it sends and signs.
 2. **Three lemmas, stated** (section 4): that premise gives each statement's own conduct premise,
-   over the span that statement reads: `v4_conduct_gives_kept`, `v4_conduct_gives_left_alone`,
-   `v4_conduct_gives_undisturbed`.
+   over the span that statement reads: `v4_conduct_gives_kept` (integrity's `KeptAfter`),
+   `v4_conduct_gives_kept_throughout` (integrity's `KeptThroughout` over the withdrawal's span,
+   which gives the withdrawal statement's `KeptAsReadThroughout` by
+   `keptAsReadThroughout_of_keptThroughout`, proved), and `v4_conduct_gives_undisturbed`. On
+   2026-12-11 the second replaced `v4_conduct_gives_left_alone`, which concluded
+   `LeftAloneThroughout`, a premise the withdrawal statement no longer asks; and the zero-address
+   premise of the first and third now runs from the reading, as `KeptAfter`'s does.
 3. **The lemma that joins integrity to withdrawal** (section 5, `v4_kept_gives_left_alone`):
    integrity's conclusion, read up to the withdrawal and inside it (the conclusion of
    `v4_position_kept_throughout`, `Headline/Integrity.lean`), gives the withdrawal statement's two
@@ -205,7 +212,9 @@ def OwnersSideQuietAfter (hist : History) (readAt : Nat) (read : World) (t : U25
 The span is `OverWithdrawalSpan` (`Headline/Integrity.lean`): what each block after the reading
 did, what the block in progress did before the transaction, and what outside code did inside each
 call the two contracts made in what the transaction tried. The withdrawal statement's conduct
-premise is `LeftAlone` over exactly that span (`leftAloneThroughout_iff_overWithdrawalSpan`). -/
+premise (`KeptAsReadThroughout`) is integrity's `KeptBy` and `NoPermitAccepted` over exactly that
+span (`KeptThroughout`); its earlier one was `LeftAlone` over the same span
+(`leftAloneThroughout_iff_overWithdrawalSpan`). -/
 
 /-- **From the reading to the withdrawal and inside it, the owner's side sends nothing about
 position `t`.** How it is settled: conduct, as `OwnersSideSendsNothing` says. The withdrawal
@@ -229,19 +238,23 @@ The statement, part by part:
 2. `ContractsInPlaceBy`: the two contracts are in place by the end of block `readAt`. Read.
 3. `ExistsAtBlockEnd`: at the end of block `readAt` the position exists, in world `read`. Read.
 4. `OwnersSideQuietAfter`: afterwards the owner's side sends nothing about the position. Conduct.
-5. No call reaches the position manager from the zero address after block `posmFreshAt`.
-   Virtually certain.
+5. No call reaches the position manager from the zero address after block `readAt`. Virtually
+   certain.
 6. `PositionSlotsApart`: the hash premise of the position. Virtually certain.
 7. `CallersSlotsApart`: the hash premise for whoever calls the position manager afterwards.
    Virtually certain.
 8. Then `KeptAfter`: part 4 of `v4_position_kept_headline`, as written there.
 
 Of the three parts of `KeptAfter`, the second is part 3 of the one premise
-(`noPermitAccepted_of_ownersSideSendsNothing`) and the third is premise 5, read from block
-`readAt` on (`posmFreshAt` is no later). The first, `KeptBy`, is where the work is. Premises 1
+(`noPermitAccepted_of_ownersSideSendsNothing`) and the third is premise 5 itself. (Until
+2026-12-11 premise 5 ran from block `posmFreshAt`; `KeptAfter`'s zero-address part runs from
+`readAt`, so it asked more than is needed.) The first, `KeptBy`, is where the work is. Premises 1
 to 3 and 5 to 7 are integrity's own, and they are needed for it: `KeptBy` speaks of a call as a
 whole, and other accounts' calls run inside it. That those cannot change the position or let
-anybody in is integrity's argument.
+anybody in is integrity's argument, but for one kind: inside a request of the owner's side, the
+manager calls the position manager back (`unlockCallback`) while the owner's side holds the lock,
+so the position manager's check passes there, and that the actions it runs leave the position alone
+is this lemma's argument, not integrity's.
 
 With this lemma a reader of `v4_position_kept_headline` needs no conduct premise but the one
 about what the owner's side sends.
@@ -258,35 +271,57 @@ def v4_conduct_gives_kept : Prop :=
     UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt →
     ExistsAtBlockEnd hist readAt t read →
     OwnersSideQuietAfter hist readAt read t →
-    (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), NoCallFromZero (blockDid blk)) →
+    (∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)) →
     PositionSlotsApart hist read t (Lp.owner read t) → CallersSlotsApart hist readAt read t →
     KeptAfter hist readAt t read
 
 /-- **The one conduct premise gives the withdrawal's.** If the owner's side sends nothing about
-the position from the reading to the withdrawal and inside it, then nobody who may act on the
-position touches it over that span (`LeftAloneThroughout`, part 5 of `v4_withdraws_headline`).
+the position from the reading to the withdrawal and inside it, then integrity's conduct premise
+holds over that span (`KeptThroughout`): every call to the position manager by an account that may
+act on the position at the reading leaves it exactly as read and lets nobody in, at its end and
+inside it (`KeptBy`), and the position manager accepts no permit for the position and no
+permit-for-all for its owner (`NoPermitAccepted`). For the world at the reading this is the
+withdrawal statement's conduct premise, `KeptAsReadThroughout` (part 5 of `v4_withdraws_headline`):
+`keptAsReadThroughout_of_keptThroughout`, below.
 
 The statement, part by part:
 
 1. `UnderManagerForks`. Read, for the blocks so far.
 2. `ReadAtBlockEnds`: the two contracts fresh, and the position at the end of block `readAt`.
    Read.
-3. `read` is the world at the end of block `readAt`.
+3. `read` is the world at the end of block `readAt`. It names the world; nothing is asked.
 4. `Sends`: the owner sends the withdrawal as the next transaction of the block in progress.
    Chosen.
 5. `IsRun`: `execution` is the run of that transaction's call.
 6. `OwnersSideQuietThroughout`: over the span, the owner's side sends nothing about the position.
    Conduct.
-7. `NoCallFromZeroThroughout`, from the fresh position manager on. Virtually certain.
+7. `NoCallFromZeroThroughout`, from the reading on. Virtually certain.
 8. `SpanSlotsApart`: the hash premises over the span. Virtually certain.
-9. Then `LeftAloneThroughout`.
+9. Then `KeptThroughout`.
 
-Parts 1 to 5 and the first half of 8 are premises of the withdrawal statement itself, and so is 7
-for the blocks after the reading.
+These are the premises of `v4_position_kept_throughout` with its conduct premise replaced by the
+one premise. Parts 1, 2 and 7, the first half of 8 (`SlotsApartAsRead`, in `CertainThroughout`)
+and its second half for `read` (`CallersApartThroughout`) are premises of the withdrawal statement
+itself; parts 4 and 5 are what it supplies for its determined transaction (`Lp.sends_of_sendsWith`,
+and the run it gives).
+
+Parts 4 and 5 are needed, though the conclusion speaks of neither the transaction nor the gas
+figure. Without `IsRun` the run `execution` could start from any world, and in one where the
+manager's address holds other code, a request of the owner's side about another position could be
+called back with actions about this one, under the owner's lock, which the position manager's
+check lets through. Without `Sends` the transaction could carry authorizations that no proof can
+refuse without a further hash premise, and inside the withdrawal the proof reads the lock the
+owner's own request holds. The gas figure is any; nothing depends on it.
+
+`LeftAloneThroughout`, the withdrawal statement's conduct premise before 2026-12-11, does not
+follow from `KeptThroughout` alone (`KeptBy` speaks of the accounts that may act at the reading,
+`LeftAlone` of those that may act where each call starts), but it follows with the same premises:
+`v4_position_kept_throughout` gives `ClosedAndSameThroughout`, and `v4_kept_gives_left_alone`
+(section 5, proved) turns that into `LeftAloneThroughout`'s two parts.
 
 **Statement only.** -/
-def v4_conduct_gives_left_alone : Prop :=
-  ∀ -- Any gas figure: the lemma does not depend on it.
+def v4_conduct_gives_kept_throughout : Prop :=
+  ∀ -- Any gas figure: `Sends` names one, and nothing here depends on which.
     (gasFigure : Lp.GasFigure)
     -- The chain so far, and three blocks of it, as in the withdrawal statement.
     (hist : History) (freshAt posmFreshAt readAt : Nat)
@@ -301,9 +336,22 @@ def v4_conduct_gives_left_alone : Prop :=
     AtBlockEnd hist readAt read →
     Sends gasFigure landing tx held ask → IsRun landing tx execution →
     OwnersSideQuietThroughout hist readAt landing execution read held.t →
-    NoCallFromZeroThroughout hist posmFreshAt landing execution →
+    NoCallFromZeroThroughout hist readAt landing execution →
     SpanSlotsApart hist readAt landing execution held read →
-    LeftAloneThroughout hist readAt landing execution held.t
+    KeptThroughout hist readAt landing execution read held.t
+
+/-- **Integrity's conduct premise over the span, for the world at the reading, is the withdrawal
+statement's** (`KeptAsReadThroughout`): the world at the end of a block is one world. -/
+theorem keptAsReadThroughout_of_keptThroughout {hist : History} {readAt : Nat}
+    {landing : BlockInProgress hist} {execution : TopLevel.Execution} {held : Holding}
+    {read : World} (atRead : AtBlockEnd hist readAt read)
+    (kept : KeptThroughout hist readAt landing execution read held.t) :
+    KeptAsReadThroughout hist readAt landing execution held := by
+  intro other atOther
+  obtain ⟨inHist, readEq⟩ := atRead
+  obtain ⟨inHist', otherEq⟩ := atOther
+  rw [otherEq, ← readEq]
+  exact kept
 
 /-- **The one conduct premise gives the summed fee statement's.** If, in every block after the
 reading, the owner's side sends nothing about the position, then no liquidity call on the
@@ -312,7 +360,8 @@ position takes effect at any moment of its pool after the reading (`Undisturbed`
 
 The statement, part by part:
 
-1. to 7. As in `v4_conduct_gives_kept`.
+1. to 7. As in `v4_conduct_gives_kept`: premise 5, no call from the zero address, runs from block
+   `readAt` on.
 8. Then, among the moments of the position's pool from the end of block `freshAt`, none of the
    `count` moments from the end of block `readAt` is a liquidity call on the position as the
    manager's books name it (`Lp.position`: the position manager as owner, the position's number
@@ -331,7 +380,7 @@ def v4_conduct_gives_undisturbed : Prop :=
     UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt →
     ExistsAtBlockEnd hist readAt t read →
     OwnersSideQuietAfter hist readAt read t →
-    (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), NoCallFromZero (blockDid blk)) →
+    (∀ blk ∈ hist.runs.drop (readAt + 1), NoCallFromZero (blockDid blk)) →
     PositionSlotsApart hist read t (Lp.owner read t) → CallersSlotsApart hist readAt read t →
     -- The position in the manager's books, the moments of its pool, and the place among them of
     -- the end of block `readAt`, as the summed fee statement names them.
@@ -425,6 +474,6 @@ end Blanc.V4.Headline
 /-! ## The machine check of the surface -/
 
 #assert_surface_clean Blanc.V4.Headline.v4_conduct_gives_kept
-#assert_surface_clean Blanc.V4.Headline.v4_conduct_gives_left_alone
+#assert_surface_clean Blanc.V4.Headline.v4_conduct_gives_kept_throughout
 #assert_surface_clean Blanc.V4.Headline.v4_conduct_gives_undisturbed
 #assert_surface_clean Blanc.V4.Headline.v4_kept_gives_left_alone
