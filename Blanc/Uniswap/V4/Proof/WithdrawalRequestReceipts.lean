@@ -69,6 +69,25 @@ theorem withdrawalCallback_committedRemoval_after {min0 min1 : Nat} {r : Frame.R
     present, ⟨g, meter, sub, trail, result⟩,
     withdrawalCallback_removal_after run posm recorded present role result⟩
 
+/-- **The lock holds the request's sender at its removals**: if the request's word resolves to
+`recipient` with the sender `a` named as the lock holder, the position manager protected at `W`,
+and every removal among `items` is `actual`, which starts in the callback's world, then the lock
+holds `recipient` where each removal starts. -/
+theorem Lp.lockedForRemovals_of_unique {items : List Item} {W : World} {a rword recipient : Address}
+    {actual : CallMade}
+    (paid : Lp.RecipientResolves (fun r => r = a ∧ W.state.Protected Posm.addr) rword recipient)
+    (unique : ∀ c : CallMade, Item.call c.call c.inside c.after ∈ items →
+      ByPosmToManager selModifyLiquidity c.call → c = actual)
+    (start : actual.call.start = Lp.callbackWorld W a) :
+    Lp.RecipientResolves (Lp.LockedForRemovals items) rword recipient := by
+  refine paid.mono fun ⟨sender, prot⟩ c seen sel => ?_
+  rw [unique c seen sel, start, sender]
+  refine ⟨?_, by rw [Lp.callbackWorld_state]; exact prot⟩
+  unfold Lp.callbackWorld Lp.unlockedWorld tstoreWorld
+  dsimp only
+  rw [TransientStorage.getD_setStorageValue_ne _ (by decide +kernel : manager ≠ Posm.addr)]
+  exact getD_setStorageValue_self _ _ _ _
+
 /-- The two positive payments of a request, omitting either zero lane, are read at the removal
 reached in that very request. The reserves and open counts come from the funded callback, and
 each token payment's gas and depth from the grant its take records. Currency 0 is ether or the
@@ -113,14 +132,8 @@ theorem withdrawalRequest_paidAsOwedAt {min0 min1 : Nat} {W : World} {root : Cal
       Lp.RemovalExact W held.t ask.amount c.call ∧ W.state = c.call.start.state := by
     cases unique c seen sel
     exact ⟨exactRemoval, by rw [start, Lp.callbackWorld_state]⟩
-  have locked : Lp.RecipientResolves (Lp.LockedForRemovals (calls (tried run))) rword ask.recipient := by
-    refine paid.mono fun ⟨sender, prot⟩ c seen sel => ?_
-    rw [unique c seen sel, start, sender]
-    refine ⟨?_, by rw [Lp.callbackWorld_state]; exact prot⟩
-    unfold Lp.callbackWorld Lp.unlockedWorld tstoreWorld
-    dsimp only
-    rw [TransientStorage.getD_setStorageValue_ne _ (by decide +kernel : manager ≠ Posm.addr)]
-    exact getD_setStorageValue_self _ _ _ _
+  have locked : Lp.RecipientResolves (Lp.LockedForRemovals (calls (tried run))) rword ask.recipient :=
+    Lp.lockedForRemovals_of_unique paid unique start
   obtain ⟨removal, after, delta, fees, seen, sel, reply, removed, owed⟩ :=
     withdrawalCallback_paidAsOwedAt_of_funded run who token pool locked apart rows enclosed
       scope exactAt pending member (.inr posm) pays pending0 member0 firstPays

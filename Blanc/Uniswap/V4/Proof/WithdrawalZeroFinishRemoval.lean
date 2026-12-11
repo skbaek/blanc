@@ -21,10 +21,10 @@ and it charges at most `75573`; the ETH and token callback then finishes as on t
 with the same caller obligations read at the settled world `after`, and its calls are the funded
 rows `Lp.pair_finishRemoval` records (`Lp.WithdrawalFundedCalls`). -/
 theorem Lp.pair_finishZeroRemovalKept {root : CallMade} {site : Frame.Running} {W : World}
-    {a r : Address} {t : U256} {access g0 g1 d0 d1 : Nat}
+    {a r rword : Address} {t : U256} {access g0 g1 d0 d1 : Nat}
     {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat} {carry : World → Prop}
     (packet : site.context.calldata =
-      Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) r)
+      Lp.callbackCalldata t 0 (Lp.currency W t 0) (Lp.currency W t 1) rword)
     (token : (Lp.poolKey W t).currency1 = B.token.addr)
     (paid : site.state.memory.size = 992) (notStatic : site.context.isStatic = false)
     (depth : 2 + max d0 d1 ≤ site.context.depthLeft) (siteGas : site.state.machine.gasMeasure < 2 ^ 63)
@@ -77,7 +77,7 @@ theorem Lp.pair_finishZeroRemovalKept {root : CallMade} {site : Frame.Running} {
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCallsKept carry (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
         site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
-        deltaCount w ≤ 1) g0 d0 g1 d1 W a t 0 0 0 r out.world) ∧
+        deltaCount w ≤ 1) g0 d0 g1 d1 W a t 0 0 0 rword out.world) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child C V base lo up slot liq in0 in1 fees delta events postKey0 postKey1 first after
     selected req flag childCaller childRec childPacket childWorld spawn enough owed reserve width

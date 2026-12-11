@@ -42,11 +42,11 @@ two-word result drives the next action. The removal's checkpoint supplies token 
 and zero allowances, and its posted credits determine the two payments in the call list.
 Each positive take records its grant against the gas and depth floors of its payment. -/
 theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : World}
-    {a r : Address} {t delta fees : U256} {x min0 min1 access charge g0 g1 d0 d1 : Nat}
+    {a r rword : Address} {t delta fees : U256} {x min0 min1 access charge g0 g1 d0 d1 : Nat}
     {after : World} {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat}
     {carry : World → Prop}
     (packet : site.context.calldata =
-      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) r)
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword)
     (token : (Lp.poolKey W t).currency1 = B.token.addr)
     (paid : site.state.memory.size = 992) (notStatic : site.context.isStatic = false)
     (depth : 2 + max d0 d1 ≤ site.context.depthLeft) (siteGas : site.state.machine.gasMeasure < 2 ^ 63)
@@ -86,7 +86,7 @@ theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : 
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCallsKept carry (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
         site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
-        deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 r out.world) ∧
+        deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 rword out.world) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child first other selected upper lower packed req flag receipt quiet
     upperFits lowerFits upperOK lowerOK minima reserve width tracked layout covered zero code firstAt stage0 stage1 sites keeps
@@ -106,11 +106,11 @@ theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : 
   have nativeWord : first = (Lp.poolKey W t).currency0.toU256 := by
     change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x224) 32 0) = _
     rw [packet]
-    exact Lp.callback_wordWith t x min0 min1 _ _ r 0x224 17 _ (by decide +kernel) rfl
+    exact Lp.callback_wordWith t x min0 min1 _ _ rword 0x224 17 _ (by decide +kernel) rfl
   have tokenWord : other = (Lp.poolKey W t).currency1.toU256 := by
     change Bytes.toU256 (site.context.calldata.sliceD (U256.toNat 0x244) 32 0) = _
     rw [packet]
-    exact Lp.callback_wordWith t x min0 min1 _ _ r 0x244 18 _ (by decide +kernel) rfl
+    exact Lp.callback_wordWith t x min0 min1 _ _ rword 0x244 18 _ (by decide +kernel) rfl
   obtain ⟨length, upperRead, lowerRead, packedRead⟩ :=
     modifyReply_twoWordChecks delta fees packed upperFits lowerFits rfl
   let output := delta.toBytes ++ fees.toBytes
@@ -142,10 +142,10 @@ theorem Lp.pair_finishRemovalKept {root : CallMade} {site : Frame.Running} {W : 
 
 /-- `Lp.pair_finishRemovalKept` with no carry. -/
 theorem Lp.pair_finishRemoval {root : CallMade} {site : Frame.Running} {W : World}
-    {a r : Address} {t delta fees : U256} {x min0 min1 access charge g0 g1 d0 d1 : Nat}
+    {a r rword : Address} {t delta fees : U256} {x min0 min1 access charge g0 g1 d0 d1 : Nat}
     {after : World} {B0 B : RuleBook} {seeds listed : List Bytes} {U U0 : Int} {K K0 : Nat}
     (packet : site.context.calldata =
-      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) r)
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword)
     (token : (Lp.poolKey W t).currency1 = B.token.addr)
     (paid : site.state.memory.size = 992) (notStatic : site.context.isStatic = false)
     (depth : 2 + max d0 d1 ≤ site.context.depthLeft) (siteGas : site.state.machine.gasMeasure < 2 ^ 63)
@@ -184,7 +184,7 @@ theorem Lp.pair_finishRemoval {root : CallMade} {site : Frame.Running} {W : Worl
     ∃ out, RunKeeps site (.ok (.finished ((0x20 : U256).toBytes ++ (0 : U256).toBytes) out))
       (Lp.WithdrawalFundedCalls (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
         site.context.recipient) (fun w => TokenState (seeds ++ listed) B.token U w K ∧
-        deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 r) ∧
+        deltaCount w ≤ 1) g0 d0 g1 d1 W a t x min0 min1 rword) ∧
       (out.world.transientStorage.getD managerWord.toAddress .empty).get PoolManager.countSlotU256 = 0 := by
   intro ctx v child first other selected upper lower packed req flag receipt quiet
     upperFits lowerFits upperOK lowerOK minima reserve width tracked layout covered zero code firstAt stage0 stage1 sites

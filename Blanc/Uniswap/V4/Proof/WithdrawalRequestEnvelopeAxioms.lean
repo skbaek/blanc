@@ -19,6 +19,9 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.withdrawalRequest_paidAsOwedAt
   [propext, Classical.choice, Quot.sound]
 
+#expect_axioms Blanc.V4.Headline.Lp.lockedForRemovals_of_unique
+  [propext, Classical.choice, Quot.sound]
+
 #expect_axioms Blanc.V4.Headline.withdrawalCallback_removal_after
   [propext, Classical.choice, Quot.sound]
 
