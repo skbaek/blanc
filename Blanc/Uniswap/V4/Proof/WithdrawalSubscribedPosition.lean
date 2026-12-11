@@ -27,7 +27,10 @@ to outside code (`¬ Lp.Ours`) among the two contracts' calls in the transaction
 across outside calls. A notification sent to either contract keeps every storage word, so the
 position (`Lp.notifyOurs_samePosition`): neither dispatches `notifyUnsubscribe`'s selector, so its
 frame runs no `SSTORE` and no message operation (the position manager's fallback spine, the
-manager's selector scan) and, finishing, no `SELFDESTRUCT`.
+manager's selector scan) and, finishing, no `SELFDESTRUCT`. It also keeps the position manager's
+transient storage, so no request is in progress after it if none was before
+(`Lp.notifyOurs_noRequest`): it runs no `TSTORE` in the position manager's frame (the fallback
+spine runs none; the manager's `TSTORE`s write the manager's own words).
 -/
 
 namespace Blanc.V4
@@ -281,6 +284,77 @@ theorem Lp.notifyOurs_samePosition {ctx : CallContext} {v : PositionManager.GasU
   have same : Proof.SameBooks made.start after :=
     ⟨fun k => by unfold sload; rw [words], fun k => by unfold sload; rw [words]⟩
   exact same.samePosition (samePosition_refl t made.start)
+
+/-- **A notification sent to either contract leaves the position manager's transient storage, so
+no request is in progress after it if none was before.** The notification `unsubscribe(t)` makes
+(`NotifyMade`), when its callee runs the position manager or the manager (`Lp.Ours`), is a
+value-free `CALL` whose frame, entered at pc `0` with `notifyUnsubscribe(t)`'s call data, runs no
+message operation and no `TSTORE` in the position manager's frame (the position manager's fallback
+spine runs none, `PositionManager.FallbackDispatch.fallback_spine`; the manager's selector scan,
+`PoolManager.notifyUnsubscribe_quiet`, runs no message operation, and its `TSTORE`s write the
+manager's own words) and, finishing, no `SELFDESTRUCT`. So the world after it, as `tried_call_ends`
+describes it, holds the position manager's transient storage of the world it started in
+(`callItemOf_transientKept`). -/
+theorem Lp.notifyOurs_noRequest {ctx : CallContext} {v : PositionManager.GasUnsubscribe.Vals}
+    {made : Call} {inside : List Item} {after : World} (n : NotifyMade ctx v made inside)
+    (ours : Lp.Ours made.message.context)
+    (ended : made.start = after ∨ ∃ out gas meter sub trail,
+      made.result = .ok (.success out gas meter after sub trail)) :
+    Lp.NoRequest made.start → Lp.NoRequest after := by
+  obtain ⟨s, m1, grant, access, -, msg, item⟩ := n
+  -- The notification's frame: pc `0`, an empty stack, the notification's context and call data.
+  have entered : ∀ {cr : Frame.Running}, enter (notifyChild ctx s v m1 grant access) = .run cr →
+      cr.pc = 0 ∧ cr.state.machine.stack = [] ∧ cr.context = made.message.context ∧
+        Bytes.toU256 (cr.context.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat =
+          Nat.toU256 0xaf45dd14 := by
+    intro cr he
+    obtain ⟨pc0, ctx0, mach⟩ := Frame.enterWith_run he
+    refine ⟨pc0, by rw [mach]; rfl, by rw [ctx0, msg], ?_⟩
+    have word := PoolManager.calldataWord_shr_of_selector (PositionManager.GasUnsubscribe.notify_selector v.t)
+      (by decide)
+    rw [← notify_packet m1 v] at word
+    rw [ctx0]
+    exact word
+  have quiet : ∀ {cr : Frame.Running} {raw : Except Fault Frame.Exit} (c : Frame.Run cr (.exit raw)),
+      enter (notifyChild ctx s v m1 grant access) = .run cr →
+      ∀ x ∈ Frame.Run.spine c, TransientQuietNode Posm.addr x := by
+    intro cr raw c he x hx
+    obtain ⟨pc0, hst, hctx, word⟩ := entered he
+    let F : Frame.Run.Node := ⟨cr, raw, c⟩
+    have xctx : x.start.context = made.message.context :=
+      (spine_context_of_mem (y := F) hx).trans hctx
+    rcases ours with ⟨mgrRec, mgr⟩ | ⟨-, posm⟩
+    · have q := PoolManager.notifyUnsubscribe_quiet (F := F)
+        ((congrArg CallContext.code hctx).trans (mgr.trans PoolManager.code_eq_managerCode.symm)) pc0 hst
+        (word.trans (by decide +kernel)) x hx
+      rw [← ((congrArg CallContext.code xctx).trans
+        (mgr.trans PoolManager.code_eq_managerCode.symm) : x.start.context.code = PoolManager.code)] at q
+      unfold PoolManager.quietAt at q
+      refine ⟨fun op h => ?_, fun _ => ?_⟩
+      · rw [h] at q
+        cases q
+      · rw [xctx, mgrRec]
+        decide +kernel
+    · have q := PositionManager.FallbackDispatch.fallback_spine (F := F) (sel := 0xaf45dd14) (by decide +kernel)
+        (by decide) ((congrArg CallContext.code hctx).trans posm) pc0 hst word hx
+      unfold PositionManager.ViewSites.quiet at q
+      refine ⟨fun op h => ?_, fun h => ?_⟩ <;> rw [h] at q <;> cases q
+  have noDestruct : ∀ {cr : Frame.Running} {bytes : Bytes} {s' : Frame.State}
+      (c : Frame.Run cr (.exit (.ok (.finished bytes s')))),
+      enter (notifyChild ctx s v m1 grant access) = .run cr →
+      ∀ x ∈ Frame.Run.spine c, x.start.context.code.getOp x.start.pc ≠ some (.halt .selfdestruct) := by
+    intro cr bytes s' c he x hx
+    obtain ⟨pc0, -, hctx, -⟩ := entered he
+    rcases ours with ⟨-, mgr⟩ | ⟨-, posm⟩
+    · exact (PoolManager.managerCode_noDelegateOrDestruct (F := ⟨cr, _, c⟩)
+        ((congrArg CallContext.code hctx).trans mgr) pc0 rfl trivial x hx).1
+    · exact frame_spine_not_selfdestruct PositionManager.CallSites.code_startClosed Proof.posm_code_noSelfdestruct
+        (F := ⟨cr, _, c⟩) ((congrArg CallContext.code hctx).trans posm) pc0 x hx
+  have kept := callItemOf_transientKept Posm.addr item rfl rfl quiet noDestruct ended
+  intro none
+  unfold Lp.NoRequest tload at none ⊢
+  rw [kept]
+  exact none
 
 /-! ### The position kept across the first leg -/
 
