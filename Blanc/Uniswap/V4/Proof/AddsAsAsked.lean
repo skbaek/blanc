@@ -26,8 +26,9 @@ once:
 * `MintRequestIsolated`: a mint request's own action frame and liquidity call, across which the
   next number, the filed key, the new token's record and owner after the mint, the lock's holder,
   and the manager's words of the position change only as the mint and its liquidity call change
-  them. Proved as `mintRequestIsolated` from `LiquidityRoundCalls`, `MintAfterCallQuiet` (handler
-  side), `MintKeepsOwnerAfter` (transfer guard) and `MintOwnerBefore` (owner-store classification);
+  them. Proved as `mintRequestIsolated` from `LiquidityRoundCalls`, `MintKeepsOwnerAfter` (transfer
+  guard) and `MintOwnerBefore` (owner-store classification), with `mintAfterCallQuiet` proved from
+  WSL's `mint_noStoreFromCall`;
   `v4_adds_as_asked_of_named` plugs it in.
 * `UnmintedEmpty`: the position a mint asks for is empty where the liquidity call reads the pool.
   **Pending the user's decision on the mint premise**; stated in the consumer form.
@@ -193,8 +194,9 @@ the manager's `modifyLiquidity` kept, the request's liquidity calls `c` alone, e
 7. the manager's three words of the position `T`'s record names where the call returns are, there,
    as where `A` resumed after `c`.
 
-Proved as `mintRequestIsolated` from `LiquidityRoundCalls`, `MintAfterCallQuiet` (2, 3),
-`MintKeepsOwnerAfter` (4) and `MintOwnerBefore` (6). -/
+Proved as `mintRequestIsolated` from `LiquidityRoundCalls`, `MintKeepsOwnerAfter` (4) and
+`MintOwnerBefore` (6); 2 and 3 use `MintAfterCallQuiet`, proved (`mintAfterCallQuiet`, from WSL's
+`mint_noStoreFromCall`). -/
 def MintRequestIsolated : Prop :=
   ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
     ContractsInPlaceBy hist freshAt posmFreshAt readAt →
@@ -240,16 +242,28 @@ def MintRequestIsolated : Prop :=
           sload manager c.state.world
             (hashSlot (positionPre (Lp.position after (nextPositionNumber made.start))) j)
 
-/-- **A mint request is isolated** (`MintRequestIsolated`), from the liquidity round's walk, the
-mint's quiet after its liquidity call, and the two owner facts the transfer guard and the owner-store
-classification owe. -/
-theorem mintRequestIsolated (rounds : LiquidityRoundCalls) (quietAfter : MintAfterCallQuiet)
-    (ownerAfter : MintKeepsOwnerAfter) (ownerBefore : MintOwnerBefore) : MintRequestIsolated := by
+/-- **A mint stores nothing after its liquidity call** (`MintAfterCallQuiet`), from WSL's
+`mint_noStoreFromCall`: from the spawn's node on, the frame executes no `SSTORE`. -/
+theorem mintAfterCallQuiet : MintAfterCallQuiet := by
+  intro F pay key lo hi owner ask frame sized coded settles data short fin k x atX s sp sel k' w atW beyond
+  have none := MintAtCallRequest.mint_noStoreFromCall F pay key lo hi owner ask frame sized coded settles
+    data short fin x (List.mem_of_getElem? atX) s sp sel
+  apply none w
+  rw [spine_drop F.run k x atX]
+  have e : k' = k + (k' - k) := by omega
+  rw [e, ← List.getElem?_drop] at atW
+  exact List.mem_of_getElem? atW
+
+/-- **A mint request is isolated** (`MintRequestIsolated`), from the liquidity round's walk and the
+two owner facts the transfer guard and the owner-store classification owe (the mint's quiet after
+its liquidity call is `mintAfterCallQuiet`). -/
+theorem mintRequestIsolated (rounds : LiquidityRoundCalls) (ownerAfter : MintKeepsOwnerAfter)
+    (ownerBefore : MintOwnerBefore) : MintRequestIsolated := by
   intro hist freshAt posmFreshAt readAt forks placed entry pay key lo hi owner ask settles short blk member
     made inside after hm posm request kept nonzero filed apart
   obtain ⟨A, scope, frame, fin, data, shortA, i, c, toManager, sel, keptC, liq, only, carry, held, read,
     atAfter, words⟩ :=
-    mintRequest_frame_own forks placed rounds quietAfter settles entry short member hm posm request kept
+    mintRequest_frame_own forks placed rounds mintAfterCallQuiet settles entry short member hm posm request kept
       nonzero apart
   have posmEntry : ∀ k, sload Posm.addr (nodeWorldN c.node) k = sload Posm.addr c.made.start k := fun k =>
     ((callRan_entry_words (n := c.node) rfl (scope.posmCoded c.node_mem)).1 k).symm
@@ -638,14 +652,13 @@ theorem v4_adds_as_asked_of (rounds : LiquidityRoundCalls) (incNamed : IncreaseC
 /-- **Uniswap v4: an addition of liquidity does what it asks**, with a mint request's isolation
 proved (`mintRequestIsolated`): from the liquidity round's walk, the increase handler's call data,
 the owner's carry across an increase request, the increased token's existence at its handler's
-check, the mint's stores, the mint's quiet after its liquidity call, the two owner facts of a mint
-request, and the minted position's emptiness where its call reads the pool (pending). -/
+check, the mint's stores, the two owner facts of a mint request, and the minted position's emptiness where its call reads the pool (pending). -/
 theorem v4_adds_as_asked_of_named (rounds : LiquidityRoundCalls) (incNamed : IncreaseCallNamed)
     (owners : RequestKeepsOwner) (guarded : TokenExistsAtGuard) (post : MintPostState)
-    (quietAfter : MintAfterCallQuiet) (ownerAfter : MintKeepsOwnerAfter) (ownerBefore : MintOwnerBefore)
+    (ownerAfter : MintKeepsOwnerAfter) (ownerBefore : MintOwnerBefore)
     (empty : UnmintedEmpty) : v4_adds_as_asked_headline :=
   v4_adds_as_asked_of rounds incNamed owners guarded post
-    (mintRequestIsolated rounds quietAfter ownerAfter ownerBefore) empty
+    (mintRequestIsolated rounds ownerAfter ownerBefore) empty
 
 /-- **The removals assembly, closed on the manager side**: `v4_removes_as_asked_of` with the
 manager's liquidity accounting proved (`managerRemovalMoves`). -/

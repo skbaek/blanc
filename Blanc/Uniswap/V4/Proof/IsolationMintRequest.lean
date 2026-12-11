@@ -364,9 +364,9 @@ theorem keyFiledAsNamed_of_recordKept {key : PoolKey} {lo hi : TickIndex} {owner
   rw [same]
   exact filed
 
-/-- **A mint stores nothing after its liquidity call** (named antecedent, owed by the handler side,
-WSL: the mint handler after `_modifyLiquidity` returns only checks the maxima, and the settling
-actions after it store nothing). For a frame of the position manager holding code where it starts,
+/-- **A mint stores nothing after its liquidity call** (proved as `mintAfterCallQuiet` in
+`AddsAsAsked`, from WSL's `mint_noStoreFromCall`: the mint handler after `_modifyLiquidity` returns
+only checks the maxima, and the settling actions after it store nothing). For a frame of the position manager holding code where it starts,
 entered with a mint request's actions `pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ ::
 pay.after` (as `modifyLiquiditiesWithoutUnlock`, or as `unlockCallback` called back with them),
 whose payment only settles, with call data shorter than `2^32` bytes, that finished: no node of its
