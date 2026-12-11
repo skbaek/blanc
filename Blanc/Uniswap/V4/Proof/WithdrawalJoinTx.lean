@@ -180,6 +180,46 @@ theorem Lp.entryWorld_of_prepares {block : BlockContext} {σ : State} {tx : Jaun
 
 /-! ### The transaction runs -/
 
+/-- Entering a frame from a start state keeps the start state's accessed addresses. -/
+theorem Lp.enterWith_run_accessedAddresses {f : Frame} {start : Frame.State} {r : Frame.Running}
+    (h : enterWith f start = .run r) : r.state.accessedAddresses = start.accessedAddresses := by
+  unfold enterWith at h
+  rcases ht : f.message.transfer f.enteredWorld with fault | world <;> simp only [ht] at h
+  · cases h
+  · rcases hc : f.message.codeAddress with _ | address <;> simp only [hc] at h
+    · cases h; rfl
+    · split at h
+      · cases h
+      · cases h; rfl
+
+/-- **The position manager is warm where the transaction's call starts** (EIP-2929): preparing the
+transaction puts its recipient, the position manager, in the accessed set, and entering the call
+keeps the set. -/
+theorem Lp.posm_warm_of_run {gasFigure : Lp.GasFigure} {hist : History}
+    {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
+    {held : Holding} {ask : Ask} {execution : TopLevel.Execution}
+    (code : landing.state.getCode Posm.addr = Posm.code)
+    (sends : SendsAs gasFigure landing tx admitted held ask)
+    (run : IsRunAs landing tx admitted execution) :
+    Posm.addr ∈ execution.running.state.accessedAddresses := by
+  obtain ⟨-, -, -, -, -, fee, carries, -⟩ := sends
+  obtain ⟨prep, f, prepares, entry⟩ := run
+  have noGas : landing.block.rules.stateGas = none := (managerForks_rules landing.fork_mem).1
+  obtain ⟨-, -, -, -, -, -, -, -, checkpoint, -⟩ :=
+    Lp.prepare_frame_of_carries noGas fee carries code prepares
+  obtain ⟨running, entered, rfl⟩ := Frame.topLevelExecution?_eq_some entry
+  change Posm.addr ∈ running.state.accessedAddresses
+  rw [Lp.enterWith_run_accessedAddresses entered, checkpoint]
+  have hp := prepares.1
+  unfold Transaction.prepare at hp
+  obtain ⟨feePaid, -, hp⟩ := Except.bind_eq_ok hp
+  have ht : tx.type.to? = some Posm.addr := carries.1
+  simp only [ht, pure, Except.pure] at hp
+  cases hp
+  exact Std.HashSet.mem_insertMany_list.2
+    (.inr (List.elem_iff.mpr (List.mem_append_right _
+      (List.mem_cons_of_mem _ List.mem_cons_self))))
+
 /-- **The transaction runs** (`Ran`) once the block admits it, its call is `execution`, and that
 call succeeded with a refund counter that is not negative. A successful top-level frame with a
 negative refund counter is the one fault `Transaction.settle` raises
@@ -296,6 +336,7 @@ theorem withdrawal_join_of_execution_books {execution : TopLevel.Execution} {ctx
     (hside : Lp.ApprovedOrOwner W ctx.caller held.t) (holds : 0 < Lp.liquidity W held.t)
     (hpart : ask.amount ≤ Lp.liquidity W held.t) (unsubscribed : Lp.hasSubscriber W held.t = false)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
+    (posmWarm : Posm.addr ∈ execution.running.state.accessedAddresses)
     (minimaMet : MinimaMet held ask (attempt execution))
     {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W ctx.caller held.t ask.amount M)
     (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W held.t).currency0 T0 g0 gas) ≤ G)
@@ -374,7 +415,7 @@ theorem withdrawal_join_of_execution_books {execution : TopLevel.Execution} {ctx
   -- The removal the request opens in what the call tried.
   have opens := (Lp.withdrawalUntil_tried_opensThen (min0 := ask.min0.val) (min1 := ask.min1.val)
     (fun _ _ => True) st.world held.t ask.amount rword deadline hcode hfork hcd hlive hdl hstatic
-    (by omega) hrec hlock hlocked hmgr hposm hside hpart hfresh hg (by omega)
+    (by omega) hrec hlock hlocked hmgr hposm hside hpart hfresh posmWarm hg (by omega)
     (by intros; trivial) (Frame.Run.canonical _)).opens
   have ours : Lp.Ours (ownCall ⟨frame, ⟨0, frame.message.context, st⟩, ent⟩).made.call.message.context :=
     .inr ⟨hrec, hcode⟩
@@ -384,13 +425,13 @@ theorem withdrawal_join_of_execution_books {execution : TopLevel.Execution} {ctx
     fun token0 => Lp.balance_lt_of_belowLimit ours opens (below0 token0)
   refine withdrawnIn_executionDid (withdrawal_join_of_frame_books_any deadline rfl
     (Lp.returnsBack_of_execution kind hrec) hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked
-    hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG within hgas related positionListed
+    hmgr hposm hside holds hpart unsubscribed quiet minima hfresh posmWarm hG within hgas related positionListed
     owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code
     firstAt token pool paid apart firstPays pays rules payments ?_)
   intro removal w' only startAt removed kept relatedAfter returns
   have payout := fun outside => withdrawal_payout_samePosition_any deadline rfl
     (Lp.returnsBack_of_execution kind hrec) hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked
-    hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG within hgas related positionListed
+    hmgr hposm hside holds hpart unsubscribed quiet minima hfresh posmWarm hG within hgas related positionListed
     owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code
     firstAt token pool paid apart firstPays pays rules payments outside removal w' only returns
   have success : succeeded (TopLevel.Execution.settled ⟨frame, ⟨0, frame.message.context, st⟩, ent⟩) =
@@ -535,6 +576,7 @@ theorem v4_withdrawn_of_sendsAt {hist : History} {freshAt posmFreshAt readAt : N
   have etherPays := etherPays_of_behave forks sends run managerInPlace behave
   have holds := (Lp.positionParts_of_same read sends.1 same).2.2.2.2
   have subscriberAt := Lp.subscriberAt_of_same read.2.1 same
+  have posmWarm := Lp.posm_warm_of_run posmInPlace sends run
   obtain ⟨_, fits, admits, owner, ⟨live, hdl⟩, fee, carries, covers⟩ := sends
   have paid : Lp.RecipientResolves (· = held.owner) ask.recipientWord ask.recipient := by
     refine ⟨fits.1, ?_⟩
@@ -601,7 +643,7 @@ theorem v4_withdrawn_of_sendsAt {hist : History} {freshAt posmFreshAt readAt : N
     (gas := ask.gas.forSide .token1) (depth := payDepth) ask.deadline entered context rfl rfl rfl kind
     hcode (by rw [block]; exact landing.fork_mem) (hcd.trans request) (by rw [block]; exact live) hdl
     hstatic (by rw [depth]; decide) hrec hlock hlocked hmgr hposm (by rw [callerOwner]; exact hside)
-    holds hpart notSubscribed quiet minimaMet (by rw [callerOwner]; exact within)
+    holds hpart notSubscribed quiet posmWarm minimaMet (by rw [callerOwner]; exact within)
     hgasAt related positionListed owed below1 below0 facts
     preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart (by rw [callerOwner]; exact layout)
     (by rw [callerOwner]; exact covered) (by rw [callerOwner]; exact zero)
