@@ -83,6 +83,29 @@ theorem RequestPositionHashedCall.call {F x : Frame.Run.Node} {s : Spawn}
   · exact .inl ⟨g, upto, quiet, passes, owned, names⟩
   · exact .inr unminted
 
+/-- **The order of an action frame's stores to a token's owner and record words** (master decision
+(b), brief `v4-mac-mintcarry10-20261212`; named, its prover is the burn walk's): every store of
+frame `F`'s own steps to token `t`'s owner word or record word is either the mint's, after its
+`ALREADY_MINTED` check (`Unminted t`) with no state-changing call between; or the burn's clear,
+after a check node `g` where `t` has an owner, with no state-changing call between, and then
+either the record's position held no liquidity at `g` (the burn makes no manager call when the
+liquidity it reads is zero), or the next state-changing call after the store is the burn's
+`modifyLiquidity` to the manager with salt `t`, naming the record's position at `g`, and kept if
+the frame finishes (a failed call is bubbled as a revert). The consumer is the in-request carry's
+induction over an action frame (route Y): from the clear to that call's return the invariant is
+the burn window, and the call's return closes it by `BurnRemovesAll`. -/
+def BurnStoreOrder (F : Frame.Run.Node) (t : U256) : Prop :=
+  ∀ x, (StoreTo F x (tokenSlot t Posm.ownerOfBase) ∨ StoreTo F x (tokenSlot t Posm.infoBase)) →
+    CheckedBefore F x (Unminted t) ∨
+      ∃ g, Upto F g x ∧ QuietUpto g x ∧ Lp.owner (nodeWorldN g) t ≠ 0 ∧
+        (Lp.liquidity (nodeWorldN g) t = 0 ∨
+          ∃ y s, y ∈ Frame.Run.spine x.run ∧ QuietUpto x y ∧ nodeSpawn y = some s ∧
+            s.child.message.context.recipient = manager ∧
+            calldataSelector s.child.message.context.calldata = selModifyLiquidity ∧
+            calldataWord s.child.message.context.calldata 8 = t.toNat ∧
+            SpawnNamesPosition s (Lp.position (nodeWorldN g) t) ∧
+            (Frame.rawFinished F.exit = true → succeeded s.result = true))
+
 /-- **The walks the mint carry takes as named hypotheses.** G2 (the locker's check of an increase or
 decrease finds the token owned) is no longer one: `RequestPositionCall` carries `Lp.owner w t ≠ 0`
 at the check (WSL c30fe9a7a), so `requestPositionWalk` gives it. The in-request zero-spacing fact
@@ -99,6 +122,11 @@ structure MintCarryWalks : Prop where
     (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
     PosmFrame F → AllStaticProtectedKept F → FrameSized F →
     ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → RequestPositionHashedCall F x s
+  /-- Every action frame, for any action list, orders its stores to a token's owner and record
+  words as `BurnStoreOrder` says (named, master decision (b); the burn walk's prover gives it). -/
+  burnStoreOrder : ∀ {F : Frame.Run.Node},
+    (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
+    PosmFrame F → AllStaticProtectedKept F → FrameSized F → ∀ t : U256, BurnStoreOrder F t
 
 /-- **Off the request rows, every store to a token's owner word stores a nonzero address**: rows
 B2a, B2b, B2d, B2h and B2g store nothing there, and the transfers store a nonzero owner (W-T,
