@@ -66,4 +66,38 @@ theorem stringWordOk_long (length : Nat) (long : 32 ≤ length) :
   right
   constructor <;> omega
 
+
+/-- The hashed names used in the separation premise designate the two actual proxy slots. -/
+theorem usdcWiringSlots :
+    hashSlot usdcImplSlotName 0 = usdcImplSlot ∧ hashSlot usdcAdminSlotName 0 = usdcAdminSlot := by
+  decide +kernel
+
+/-- The initializer's writes in either long-string tail preserve the interface's three
+well-formed strings, the initialized flag, and the proxy's two wiring slots. -/
+theorem stringTail_store_keeps_wiring {F : Frame.Run.Node} {w : World} {p i : Nat}
+    (apart : UsdcFrameApart F [(usdcImplSlotName, 0), (usdcAdminSlotName, 0)])
+    (endpoint : w = F.start.state.world ∨ exitWorld? F.exit = some w)
+    (field : p ∈ usdcStringSlots) (index : i < tailWords (sload usdc w p))
+    {ctx : CallContext} {s s' : Frame.State} {key value : U256} {rest : List U256}
+    (recipient : ctx.recipient = usdc) (keyRead : key.toNat = hashSlot (wordOf p) i)
+    (stack : s.stack = key :: value :: rest) (run : NextOp.Run ctx s (.plain .sstore) s')
+    (formed : UsdcFrameWellFormed s.world) :
+    UsdcFrameWellFormed s'.world ∧
+      sload usdc s'.world usdcImplSlot = sload usdc s.world usdcImplSlot ∧
+      sload usdc s'.world usdcAdminSlot = sload usdc s.world usdcAdminSlot := by
+  obtain ⟨plain, watched⟩ := stringTail_store_preserves apart endpoint field index recipient keyRead stack run
+  have wordSize : (wordOf p).length = 32 := U256.length_toBytes _
+  have apartName (name : Bytes) (size : name.length ≠ 32) : name ≠ wordOf p := by
+    intro eq
+    apply size
+    rw [eq, wordSize]
+  refine ⟨?_, ?_, ?_⟩
+  · unfold UsdcFrameWellFormed at formed ⊢
+    rwa [plain 8 (by decide), plain 4 (by decide), plain 5 (by decide), plain 7 (by decide)]
+  · rw [← usdcWiringSlots.1]
+    exact watched (usdcImplSlotName, 0) List.mem_cons_self (apartName _ (by decide +kernel))
+  · rw [← usdcWiringSlots.2]
+    exact watched (usdcAdminSlotName, 0) (List.Mem.tail _ (List.mem_singleton_self _))
+      (apartName _ (by decide +kernel))
+
 end Blanc.V4.Usdc
