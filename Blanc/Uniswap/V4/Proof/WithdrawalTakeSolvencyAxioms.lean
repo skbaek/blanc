@@ -13,10 +13,28 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.balance_at_takeTransfer
   [propext, Classical.choice, Quot.sound]
 
-#expect_axioms Blanc.V4.Lp.secondTake_credit_funded
+#expect_axioms Blanc.V4.Lp.secondTake_paymentReturns
   [propext, Classical.choice, Quot.sound]
 
-#expect_axioms Blanc.V4.Lp.secondTake_paymentReturns
+#expect_axioms Blanc.V4.Lp.takeCredit_funded
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.takePaymentReturns
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.tokenTake_returnsWithin
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.FirstPaysOut.distinct
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.FirstPaysOut.apart
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.takePair_openCount
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.firstTokenTake_countPost
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.firstPayment_tokenState
@@ -91,7 +109,13 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.firstEtherTake_countPost
   [propext, Classical.choice, Quot.sound]
 
-#expect_axioms Blanc.V4.Lp.etherToken_finishTakePair
+#expect_axioms Blanc.V4.Lp.pair_finishTakePair
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.takeSpawn_isManagerCall
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.EtherTokenPaymentSites.of_reached
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.unsubscribe_keeps_tokenState
@@ -108,7 +132,7 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.negativeRemoval_keeps_tokenState
   [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Lp.etherToken_finishRemoval
+#expect_axioms Blanc.V4.Lp.pair_finishRemoval
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.paysEther_of_takeTransferCall
@@ -117,7 +141,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.tokenRole_of_takeTransferCall
   [propext, Classical.choice, Quot.sound]
 
-#expect_axioms Blanc.V4.Headline.paysToken_of_secondTake
+#expect_axioms Blanc.V4.Headline.paysToken_of_take
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.etherTake_committedReceipt
@@ -126,7 +150,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.tokenTake_committedReceipt
   [propext, Classical.choice, Quot.sound]
 
-#expect_axioms Blanc.V4.Headline.paidAsOwedAt_etherToken
+#expect_axioms Blanc.V4.Headline.paidAsOwedAt_pair
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.negativeRemoval_keeps_etherState
@@ -165,9 +189,6 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.removalExact_at_reply
   [propext, Classical.choice, Quot.sound]
 
-#expect_axioms Blanc.V4.Headline.withdrawalCallback_paidAsOwedAt
-  [propext, Classical.choice, Quot.sound]
-
 #expect_axioms Blanc.V4.Lp.WithdrawalCallbackRows.of_settled
   [propext, Classical.choice, Quot.sound]
 
@@ -186,7 +207,7 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.WithdrawalFundedCalls.forgetFloors
   [propext, Classical.choice, Quot.sound]
 
-#expect_axioms Blanc.V4.Headline.funded_token_take_grant
+#expect_axioms Blanc.V4.Headline.funded_take_grants
   [propext, Classical.choice, Quot.sound]
 
 #expect_axioms Blanc.V4.Headline.withdrawalCallback_takeRecipient

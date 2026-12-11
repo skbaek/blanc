@@ -176,8 +176,9 @@ every whole run of the frame, whatever it ends in, tried the calls `Lp.RemovalOp
 the removal call satisfies `Then`, given `removed`: that `Then` holds of the removal call record
 built from any callback frame, removal site and entered modification child with the premises the
 `accounting` continuation of `Lp.withdrawalUntil_negative_finishesCounted` receives, plus the
-child's gas floor, caller, recipient, call data and checkpoint world. -/
-theorem Lp.withdrawalUntil_tried_opensThen {ctx : CallContext} {s : Frame.State} {G : Nat}
+child's gas floor, caller, recipient, call data and checkpoint world, and that the callback is the
+actual one the frame spawns (`Lp.ActualCallback`). -/
+theorem Lp.withdrawalUntil_tried_opensThenActual {ctx : CallContext} {s : Frame.State} {G : Nat}
     {W : World} (Then : CallView.Call → List CallView.Item → Prop)
     (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat) {min0 min1 : Nat}
     (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
@@ -215,6 +216,7 @@ theorem Lp.withdrawalUntil_tried_opensThen {ctx : CallContext} {s : Frame.State}
       child.message.context.calldata = Lp.modifyCalldata W t x →
       child.checkpoint.world = before →
       enter child = .run cr → (c : Frame.Run cr (.exit raw)) →
+      Lp.ActualCallback ⟨0, ctx, s⟩ callback state →
       Then ⟨some site.context, child.message, true, cr.state.world, raw >>= settle child⟩
         (CallView.tried c))
     {e : Except Fault Frame.Exit} (run : Frame.Run ⟨0, ctx, s⟩ (.exit e)) :
@@ -319,6 +321,57 @@ theorem Lp.withdrawalUntil_tried_opensThen {ctx : CallContext} {s : Frame.State}
   · exact removed child' st' q'' access cr'' raw'' hrcp hcode' hcal hval hst cbDepth cbBlock hcdata
       (hworld.trans hcw) cbFloor cbLe hsh0' ⟨p''⟩ hpc'' hctx'' siteLo (siteHi.trans cbLe)
       accessBound hstep'' childFloor hcal'' hrcp'' hcd'' childWorld hent'' c''
+      ⟨q, f, _, _, _, q', _, _, ⟨p⟩, hstep, .inl ⟨hfrec, hfcode⟩, hent, ⟨p'⟩, hstep', hent'⟩
+
+/-- `Lp.withdrawalUntil_tried_opensThenActual` with `removed` blind to the callback's being the
+actual one. -/
+theorem Lp.withdrawalUntil_tried_opensThen {ctx : CallContext} {s : Frame.State} {G : Nat}
+    {W : World} (Then : CallView.Call → List CallView.Item → Prop)
+    (w : World) (t : U256) (x : Nat) (r : Address) (deadline : Nat) {min0 min1 : Nat}
+    (hcode : ctx.code = Posm.code) (hfork : ctx.block.fork ∈ managerForks)
+    (hcd : ctx.calldata = Lp.withdrawalWith w t x deadline min0 min1 r)
+    (hlive : ctx.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
+    (hstatic : ctx.isStatic = false)
+    (hdepth : 3 ≤ ctx.depthLeft) (hrec : ctx.recipient = Posm.addr)
+    (hlock : Lp.NoRequest W) (hlocked : Locked W)
+    (hmgr : W.state.getCode manager = managerCode)
+    (hposm : W.state.getCode Posm.addr = Posm.code)
+    (hside : Lp.ApprovedOrOwner W ctx.caller t) (hpart : x ≤ Lp.liquidity W t)
+    (hfresh : Sh W s [] Memory.empty G 0) (hg : 32744 ≤ G) (hG : G < 2 ^ 256)
+    (removed : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat)
+      (cr : Frame.Running) (raw : Except Fault Frame.Exit),
+      let C := callback.message.context
+      let before := Lp.callbackWorld W ctx.caller
+      let child := modifyChild site.context before site.state (Lp.valsWith W ctx.caller t x min0 min1)
+        site.state.machine.gasLeft access
+      C.recipient = Posm.addr → C.code = Posm.code → C.caller = manager → C.value = 0 →
+      C.isStatic = false → C.depthLeft = ctx.depthLeft - 2 → C.block = ctx.block →
+      C.calldata = Lp.callbackCalldataWith t x min0 min1 (Lp.currency w t 0) (Lp.currency w t 1) r →
+      callback.checkpoint.world = before →
+      except64th (except64th (G - 4258) - 3690) ≤ callback.message.gas →
+      callback.message.gas ≤ G →
+      Sh before state [] Memory.empty callback.message.gas 0 →
+      Nonempty (Frame.Run.Prefix ⟨0, C, state⟩ site) → site.pc = 0x5791 →
+      site.context = C →
+      callback.message.gas - 21371 ≤ site.state.machine.gasLeft →
+      site.state.machine.gasLeft ≤ G →
+      access ≤ 2600 →
+      step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
+      except64th (callback.message.gas - 23971) ≤ child.message.gas →
+      child.message.context.caller = Posm.addr →
+      child.message.context.recipient = manager →
+      child.message.context.calldata = Lp.modifyCalldata W t x →
+      child.checkpoint.world = before →
+      enter child = .run cr → (c : Frame.Run cr (.exit raw)) →
+      Then ⟨some site.context, child.message, true, cr.state.world, raw >>= settle child⟩
+        (CallView.tried c))
+    {e : Except Fault Frame.Exit} (run : Frame.Run ⟨0, ctx, s⟩ (.exit e)) :
+    Lp.RemovalOpensThen W ctx t x min0 min1 (Lp.currency w t 0) (Lp.currency w t 1) r Then
+      (CallView.tried run) :=
+  Lp.withdrawalUntil_tried_opensThenActual Then w t x r deadline hcode hfork hcd hlive hdl hstatic hdepth
+    hrec hlock hlocked hmgr hposm hside hpart hfresh hg hG
+    (fun callback state site access cr raw h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 _ =>
+      removed callback state site access cr raw h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25) run
 
 /-- **Any run of a withdrawal request's frame tried the three calls, nested** (P1, the calls up to
 the removal): `Lp.withdrawalUntil_tried_opensThen` saying nothing of the removal. -/

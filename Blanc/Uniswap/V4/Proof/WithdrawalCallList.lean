@@ -31,26 +31,29 @@ def Lp.WithdrawalCallbackCalls (W : World) (a : Address) (t : U256) (x min0 min1
   ∃ (site : Frame.Running) (access : Nat) (after middle : World) (delta fees : U256),
     Lp.WithdrawalCallbackRows W a t x min0 min1 recipient site access after middle delta fees items
 
-/-- Keep a property of the second arm's checkpoint together with the rows it produced. -/
-def Lp.WithdrawalCallbackCallsWith (middleOK : World → Prop) (W : World) (a : Address) (t : U256) (x min0 min1 : Nat)
-    (recipient : Address) (items : List CallView.Item) : Prop :=
+/-- Keep a property of the first arm's checkpoint (`firstOK`, at the world the removal returned in)
+and of the second arm's (`middleOK`) together with the rows they produced. -/
+def Lp.WithdrawalCallbackCallsWith (firstOK middleOK : World → Prop) (W : World) (a : Address) (t : U256)
+    (x min0 min1 : Nat) (recipient : Address) (items : List CallView.Item) : Prop :=
   ∃ (site : Frame.Running) (access : Nat) (after middle : World) (delta fees : U256),
-    middleOK middle ∧ Lp.WithdrawalCallbackRows W a t x min0 min1 recipient site access after middle delta fees items
+    firstOK after ∧ middleOK middle ∧
+      Lp.WithdrawalCallbackRows W a t x min0 min1 recipient site access after middle delta fees items
 
-/-- The callback rows with the second arm's checkpoint property, where each positive take also
+/-- The callback rows with the two arms' checkpoint properties, where each positive take also
 records its grant against the requested gas and depth floors of its payment. -/
-def Lp.WithdrawalFundedCalls (middleOK : World → Prop) (g0 d0 g1 d1 : Nat)
+def Lp.WithdrawalFundedCalls (firstOK middleOK : World → Prop) (g0 d0 g1 d1 : Nat)
     (W : World) (a : Address) (t : U256) (x min0 min1 : Nat) (recipient : Address) (items : List CallView.Item) : Prop :=
   ∃ (site : Frame.Running) (access : Nat) (after middle : World) (delta fees : U256),
-    middleOK middle ∧ Lp.WithdrawalCallbackRows W a t x min0 min1 recipient site access after middle delta fees items
-      (some (g0, d0)) (some (g1, d1))
+    firstOK after ∧ middleOK middle ∧
+      Lp.WithdrawalCallbackRows W a t x min0 min1 recipient site access after middle delta fees items
+        (some (g0, d0)) (some (g1, d1))
 
-theorem Lp.WithdrawalFundedCalls.forgetFloors {P : World → Prop} {g0 d0 g1 d1 : Nat}
+theorem Lp.WithdrawalFundedCalls.forgetFloors {F P : World → Prop} {g0 d0 g1 d1 : Nat}
     {W : World} {a r : Address} {t : U256} {x min0 min1 : Nat} {items : List CallView.Item}
-    (funded : Lp.WithdrawalFundedCalls P g0 d0 g1 d1 W a t x min0 min1 r items) :
-    Lp.WithdrawalCallbackCallsWith P W a t x min0 min1 r items := by
-  obtain ⟨site, access, after, middle, delta, fees, checked, packet, observed⟩ := funded
-  refine ⟨site, access, after, middle, delta, fees, checked, packet, ?_⟩
+    (funded : Lp.WithdrawalFundedCalls F P g0 d0 g1 d1 W a t x min0 min1 r items) :
+    Lp.WithdrawalCallbackCallsWith F P W a t x min0 min1 r items := by
+  obtain ⟨site, access, after, middle, delta, fees, firstChecked, checked, packet, observed⟩ := funded
+  refine ⟨site, access, after, middle, delta, fees, firstChecked, checked, packet, ?_⟩
   cases items with
   | nil => exact observed.elim
   | cons item rest =>
@@ -60,15 +63,15 @@ theorem Lp.WithdrawalFundedCalls.forgetFloors {P : World → Prop} {g0 d0 g1 d1 
 
 theorem Lp.WithdrawalCallbackCalls.withTrue {W : World} {a recipient : Address} {t : U256}
     {x min0 min1 : Nat} {items : List CallView.Item} (recorded : Lp.WithdrawalCallbackCalls W a t x min0 min1 recipient items) :
-    Lp.WithdrawalCallbackCallsWith (fun _ => True) W a t x min0 min1 recipient items := by
+    Lp.WithdrawalCallbackCallsWith (fun _ => True) (fun _ => True) W a t x min0 min1 recipient items := by
   obtain ⟨site, access, after, middle, delta, fees, rows⟩ := recorded
-  exact ⟨site, access, after, middle, delta, fees, trivial, rows⟩
+  exact ⟨site, access, after, middle, delta, fees, trivial, trivial, rows⟩
 
-theorem Lp.WithdrawalCallbackCallsWith.forget {P : World → Prop} {W : World} {a recipient : Address}
+theorem Lp.WithdrawalCallbackCallsWith.forget {F P : World → Prop} {W : World} {a recipient : Address}
     {t : U256} {x min0 min1 : Nat} {items : List CallView.Item}
-    (recorded : Lp.WithdrawalCallbackCallsWith P W a t x min0 min1 recipient items) :
+    (recorded : Lp.WithdrawalCallbackCallsWith F P W a t x min0 min1 recipient items) :
     Lp.WithdrawalCallbackCalls W a t x min0 min1 recipient items := by
-  obtain ⟨site, access, after, middle, delta, fees, _, rows⟩ := recorded
+  obtain ⟨site, access, after, middle, delta, fees, _, _, rows⟩ := recorded
   exact ⟨site, access, after, middle, delta, fees, rows⟩
 
 /-- The request makes one successful unlock call. The manager makes one successful callback

@@ -4,7 +4,7 @@ import Jaune.FrameRun.Refund
 /-!
 # A fee-market transaction's successful call leaves a refund counter that is not negative
 
-`withdrawn_of_carries` takes, for the transaction's call, that a successful run leaves a refund
+`v4_withdrawn_of_sends` needs, for the transaction's call, that a successful run leaves a refund
 counter that is not negative (the one fault `Transaction.settle` can raise after a successful
 call). Jaune proves it of a top-level frame (`Refund.runTop_refund_nonnegative`) that starts with a
 refund that is not negative, a live recipient, and every account with code holding its storage

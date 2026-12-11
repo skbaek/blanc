@@ -29,22 +29,23 @@ private theorem selector_of_take {c : Call} {inside : List Item} {ctx : CallCont
     calldataSelector_append_four (by rfl : ([0x0b, 0x0d, 0x9c, 0x09] : Bytes).length = 4)]
   decide +kernel
 
-/-- A raw positive token take is the second arm. The actual manager call therefore carries
-the grant and the depth checked in that arm, including when the native arm also ran. -/
-theorem funded_token_take_grant {min0 min1 : Nat} {P : World → Prop} {g0 d0 gas depth : Nat}
-    {W : World} {a rword recipient token : Address} {t : U256} {x : Nat} {items : List Item}
-    {ctx : CallContext} {arm : CallMade} {amount : U256}
-    (recorded : Lp.WithdrawalFundedCalls P g0 d0 gas depth W a t x min0 min1 rword items)
-    (native : Lp.currency W t 0 = 0)
-    (currency : Lp.currency W t 1 = token) (nonzero : token ≠ 0)
+/-- **Each raw positive take carries its arm's grant.** A take in currency 0 is the first arm, one
+in the token the second, so the actual manager call carries the grant and the depth checked in
+that arm. -/
+theorem funded_take_grants {min0 min1 : Nat} {F P : World → Prop} {g0 d0 gas depth : Nat}
+    {W : World} {a rword recipient c0 token : Address} {t : U256} {x : Nat} {items : List Item}
+    {ctx : CallContext} {arm : CallMade} {cur amount : U256}
+    (recorded : Lp.WithdrawalFundedCalls F P g0 d0 gas depth W a t x min0 min1 rword items)
+    (currency0 : Lp.currency W t 0 = c0) (currency : Lp.currency W t 1 = token) (distinct : c0 ≠ token)
     (found : Item.call arm.call arm.inside arm.after ∈ items)
-    (take : TakeCall ctx token.toU256 recipient.toU256 amount arm.call.start arm.call arm.inside) :
-    TakeHasGasDepth gas depth arm.call := by
-  obtain ⟨site, access, after, middle, delta, fees, _, packet, rows⟩ := recorded
+    (take : TakeCall ctx cur recipient.toU256 amount arm.call.start arm.call arm.inside) :
+    (cur.toAddress = c0 → TakeHasGasDepth g0 d0 arm.call) ∧
+      (cur.toAddress = token → TakeHasGasDepth gas depth arm.call) := by
+  obtain ⟨site, access, after, middle, delta, fees, _, _, packet, rows⟩ := recorded
   obtain ⟨row, member, atArm⟩ := CallsAre.row_of_mem rows found
   have sel := selector_of_take take
-  have tokenPacket := take.2.2.2.2.2.2.1
-  obtain ⟨first, _⟩ := withdrawalCallback_currencyWords packet native currency
+  have takePacket := take.2.2.2.2.2.2.1
+  obtain ⟨first, second⟩ := withdrawalCallback_currencyWords packet currency0 currency
   rcases List.mem_cons.mp member with rfl | rest
   · rw [atArm.1.2.1] at sel
     change calldataSelector (modifyCalldata _) = selTake at sel
@@ -61,11 +62,11 @@ theorem funded_token_take_grant {min0 min1 : Nat} {P : World → Prop} {g0 d0 ga
         exact (List.not_mem_nil left).elim
       · rw [takeCalls, ite_eq_right zero] at left
         obtain rfl := List.mem_singleton.mp left
-        have otherPacket := atArm.1.2.2.2.2.2.2.1
-        rw [first] at otherPacket
-        have eq := take_currency_of_packet (tokenPacket.symm.trans otherPacket)
-        rw [toAddress_toU256] at eq
-        exact (nonzero (Address.toU256_inj eq)).elim
+        have armPacket := atArm.1.2.2.2.2.2.2.1
+        rw [first, toAddress_toU256] at armPacket
+        have eq := take_currency_of_packet (takePacket.symm.trans armPacket)
+        have here : cur.toAddress = c0 := Address.toU256_inj eq
+        exact ⟨fun _ => atArm.2, fun there => (distinct (here.symm.trans there)).elim⟩
     · rw [atArm.1.2.2.2, calldataSelector_append_four
         (by rfl : ([0xf1, 0x35, 0xba, 0xaa] : Bytes).length = 4)] at sel
       exact ((by decide +kernel : (0xf135baaa : Nat) ≠ selTake) sel).elim
@@ -74,6 +75,10 @@ theorem funded_token_take_grant {min0 min1 : Nat} {P : World → Prop} {g0 d0 ga
         exact (List.not_mem_nil right).elim
       · rw [takeCalls, ite_eq_right zero] at right
         obtain rfl := List.mem_singleton.mp right
-        exact atArm.2
+        have armPacket := atArm.1.2.2.2.2.2.2.1
+        rw [second, toAddress_toU256] at armPacket
+        have eq := take_currency_of_packet (takePacket.symm.trans armPacket)
+        have here : cur.toAddress = token := Address.toU256_inj eq
+        exact ⟨fun there => (distinct (there.symm.trans here)).elim, fun _ => atArm.2⟩
 
 end Blanc.V4.Headline

@@ -19,11 +19,11 @@ the position the token names at the removal's return is kept to the world the re
 (`Lp.PositionKept removal.after t w'`). -/
 theorem withdrawal_payout_positionKept_any {min0 min1 : Nat} {f : Frame} {root : CallMade} {s : Frame.State}
     {G : Nat} {W : World} {books : RuleBooks} {held : Holding} {ask : Ask} {S seeds : List Bytes}
-    {Gh : Proof.Ghost} {K g0 d0 gas depth : Nat} (deadline : Nat)
+    {Gh : Proof.Ghost} {K K0 g0 d0 gas depth : Nat} {rword : Address} (deadline : Nat)
     (item : CallItemOf f root.call root.inside) (message : root.call.message = f.message)
     (entered : enter f = .run ⟨0, f.message.context, s⟩) (kind : f.message.kind = .call)
     (hcode : f.message.context.code = Posm.code) (hfork : f.message.context.block.fork ∈ managerForks)
-    (hcd : f.message.context.calldata = Lp.withdrawalWith W held.t ask.amount deadline min0 min1 ask.recipient)
+    (hcd : f.message.context.calldata = Lp.withdrawalWith W held.t ask.amount deadline min0 min1 rword)
     (hlive : f.message.context.block.timestamp.toNat ≤ deadline) (hdl : deadline < 2 ^ 256)
     (hstatic : f.message.context.isStatic = false)
     (hdepth : 4 + max d0 depth ≤ f.message.context.depthLeft)
@@ -50,34 +50,38 @@ theorem withdrawal_payout_positionKept_any {min0 min1 : Nat} {f : Frame} {root :
       (PoolManager.flipWordPos (PoolManager.intW (Lp.position W held.t).hi.val)
         (PoolManager.intW (Lp.poolKey W held.t).tickSpacing.val)).toInt ∈ S)
     (seedsApart : Proof.PreApart (seeds ++
-      [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr] ++ constantPres))
+      [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr] ++ constantPres))
     (layout : ∀ b ∈ books.forCurrency1.token.reads ++ books.forCurrency1.allowanceReads,
       manager ≠ b ∧ (Lp.callbackWorld W f.message.context.caller).state.Protected b)
     (covered : TokenState (seeds ++
-      [deltaPre Posm.addr 0, deltaPre Posm.addr books.forCurrency1.token.addr])
+      [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr])
       books.forCurrency1.token 0 (Lp.callbackWorld W f.message.context.caller) K)
     (zero : ∀ s, books.forCurrency1.allowance (Lp.callbackWorld W f.message.context.caller)
       manager s = 0)
     (code : ((Lp.callbackWorld W f.message.context.caller).state.get
       books.forCurrency1.token.addr).code.size ≠ 0)
-    (fits : totalEther (Lp.callbackWorld W f.message.context.caller).state < 2 ^ 256)
-    (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
-    (pool : Lp.poolKey W held.t = held.pool) (admitted : Lp.Admits ask.recipient)
+    (firstAt : Lp.FirstAt held.pool.currency0 books.forCurrency0
+      (seeds ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr books.forCurrency1.token.addr]) 0 K0
+      (Lp.callbackWorld W f.message.context.caller))
+    (token : held.pool.currency1 = books.forCurrency1.token.addr)
+    (pool : Lp.poolKey W held.t = held.pool) (paid : Lp.RecipientResolves (· = f.message.context.caller) rword ask.recipient)
     (apart : books.forCurrency1.token.addr ≠ manager ∧ books.forCurrency1.token.addr ≠ Posm.addr)
-    (nativePays : EtherPaysOut ask.recipient g0 d0 root.attempt)
+    (firstPays : Lp.FirstPaysOut held.pool.currency0 books.forCurrency0 books.forCurrency1 ask.recipient g0 d0
+      root.attempt)
     (pays : TokenPaysOut books.forCurrency1 ask.recipient gas depth root.attempt)
     (rules : KeepsRulesInside books.forCurrency1 root.attempt)
     (payments : ∀ callback state site access after,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 ask.recipient callback state
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 rword callback state
         site access →
+      Lp.ActualCallback ⟨0, f.message.context, s⟩ callback state →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
           (Lp.valsWith W f.message.context.caller held.t ask.amount min0 min1) site.state.machine.gasLeft access)
         delta fees after charge) →
       Lp.RemovalPaymentSite root W f.message.context.caller held.t ask.amount min0 min1 ask.recipient
-        books.forCurrency1 seeds site access after)
+        books.forCurrency0 books.forCurrency1 seeds site access after)
     (kept : ∀ ref callback state site access after,
-      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 ask.recipient callback state
+      Lp.NegativeRemovalSite W f.message.context G held.t ask.amount min0 min1 rword callback state
         site access →
       (∃ delta fees charge, NegativeModifyCallbackReceipt site
         (modifyChild site.context (Lp.callbackWorld W f.message.context.caller) site.state
@@ -87,7 +91,7 @@ theorem withdrawal_payout_positionKept_any {min0 min1 : Nat} {f : Frame} {root :
     ∀ (removal : CallMade) (w' : World), liquidityCallsIn root.kept = [removal] →
       ReturnsTo root.call.result w' → Lp.PositionKept removal.after held.t w' := by
   intro removal w' only returned
-  exact withdrawal_payout_keeps_any (carry := Lp.PositionKept removal.after held.t) deadline item message entered kind hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code fits native token pool admitted apart nativePays pays rules payments
+  exact withdrawal_payout_keeps_any (carry := Lp.PositionKept removal.after held.t) deadline item message entered kind hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside holds hpart unsubscribed quiet minima hfresh hG hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart layout covered zero code firstAt token pool paid apart firstPays pays rules payments
     (fun _ _ k => k.takePosted) (fun _ _ same k => k.of_state same) (kept removal.after) removal w' only
     returned (Lp.PositionKept.refl _ _)
 

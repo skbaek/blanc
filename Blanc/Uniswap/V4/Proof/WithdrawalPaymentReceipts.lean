@@ -1,4 +1,4 @@
-import Blanc.Uniswap.V4.Proof.WithdrawalTakeSolvencyPair
+import Blanc.Uniswap.V4.Proof.WithdrawalTakeSolvencyCallback
 
 /-! # What the LP receives across the two actual payment calls -/
 
@@ -38,14 +38,16 @@ theorem tokenRole_of_takeTransferCall {ctx : CallContext} {posted : World} {B : 
     unfold takeTransferPacket addrWord
     rw [show (wordOf selTransfer).drop 28 = [0xa9, 0x05, 0x9c, 0xbb] by decide +kernel]
 
-/-- At the actual second take, the manager has the full credit at token-call entry.
-The token's public response on the withdrawal attempt therefore supplies a successful
-accepted reply and an exact increase of the LP's balance across this particular call. -/
-theorem paysToken_of_secondTake {root c : CallMade} {B : RuleBook} {ctx mgr : CallContext}
+/-- At an actual token take, with at most one other credit open, the manager has the full credit
+at token-call entry. The token's public response on the withdrawal attempt therefore supplies a
+successful accepted reply and an exact increase of the LP's balance across this particular call. -/
+theorem paysToken_of_take {root c : CallMade} {B : RuleBook} {ctx mgr : CallContext}
     {w : World} {cur : U256} {r : Address} {seeds : List Bytes} {U : Int} {K gas depth : Nat}
     {rawInside : List Item} {rawAfter : World} (caller : mgr.recipient = manager)
     (token : cur.toAddress = B.token.addr) (covered : CoveredAt seeds B.token.addr U K w (B.token.balance w manager))
-    (pending : 0 ≤ U) (single : deltaCount w ≤ 1) (member : deltaPre ctx.recipient B.token.addr ∈ seeds)
+    (pending : 0 ≤ U) (count : deltaCount w ≤ 1 ∨ ∃ c1, deltaCount w ≤ 2 ∧ deltaPre ctx.recipient c1 ∈ seeds ∧
+      B.token.addr ≠ c1 ∧ delta w ctx.recipient c1 ≠ 0)
+    (member : deltaPre ctx.recipient B.token.addr ∈ seeds)
     (small : (takePairCredit ctx w cur).toNat < 2 ^ 127) (positive : takePairCredit ctx w cur ≠ 0)
     (seen : TakeTransferCall mgr B.token.addr.toU256 r.toU256 (takePairCredit ctx w cur)
       (takePostedWorld w managerWord.toAddress (currencyDeltaKey ctx cur)) c.call rawInside)
@@ -58,7 +60,7 @@ theorem paysToken_of_secondTake {root c : CallMade} {B : RuleBook} {ctx mgr : Ca
   obtain ⟨_, _, _, sender, kind⟩ := role.1
   have balance := Lp.balance_at_takeTransfer (B := B.token) (c := ⟨c.call, rawInside, rawAfter⟩)
     message item checkpoint kind role.2.2.2.2.1
-  have funds := Lp.secondTake_credit_funded covered pending single member token small positive
+  have funds := Lp.takeCredit_funded covered pending count member token small positive
   have answers := pays.at_raw_payment ours outside found
   obtain ⟨out, next, returned, accepted, credited⟩ := answers _ role enoughGas enoughDepth (balance ▸ funds)
   obtain ⟨g, meter, sub, trail, success, _⟩ := returned.1
@@ -103,13 +105,15 @@ theorem etherTake_committedReceipt {ctx : CallContext} {w : World} {amount : U25
   rw [toAddress_toU256] at paid
   exact ⟨c, kept, paysEther_of_takeTransferCall (mgr.trans managerWord_toAddress) paid⟩
 
-/-- The token take contributes exactly one payment. The amount comes from the take's own
-starting world, where the first payment has already settled. -/
+/-- A token take contributes exactly one payment, with at most one other credit open. The amount
+comes from the take's own starting world. -/
 theorem tokenTake_committedReceipt {root take : CallMade} {ctx : CallContext} {w : World}
     {cur : U256} {r : Address} {B : RuleBook} {seeds : List Bytes} {U : Int} {K gas depth : Nat}
     (observed : TakeCall ctx cur r.toU256 (takePairCredit ctx w cur) w take.call take.inside)
     (token : cur.toAddress = B.token.addr) (covered : CoveredAt seeds B.token.addr U K w (B.token.balance w manager))
-    (pending : 0 ≤ U) (single : deltaCount w ≤ 1) (member : deltaPre ctx.recipient B.token.addr ∈ seeds)
+    (pending : 0 ≤ U) (count : deltaCount w ≤ 1 ∨ ∃ c1, deltaCount w ≤ 2 ∧ deltaPre ctx.recipient c1 ∈ seeds ∧
+      B.token.addr ≠ c1 ∧ delta w ctx.recipient c1 ≠ 0)
+    (member : deltaPre ctx.recipient B.token.addr ∈ seeds)
     (small : (takePairCredit ctx w cur).toNat < 2 ^ 127) (positive : takePairCredit ctx w cur ≠ 0)
     (ours : Lp.Ours root.call.message.context) (outside : ∀ cr : CallContext, cr.recipient = B.token.addr → ¬ Lp.Ours cr)
     (pays : TokenPaysOut B r gas depth root.attempt)
@@ -124,7 +128,7 @@ theorem tokenTake_committedReceipt {root take : CallMade} {ctx : CallContext} {w
   have managerCtx := mgr.trans managerWord_toAddress
   have role := (tokenRole_of_takeTransferCall managerCtx paid).1
   obtain ⟨found, enoughGas, enoughDepth⟩ := reached _ _ _ seen
-  exact ⟨c, kept, paysToken_of_secondTake managerCtx token covered pending single member small positive
+  exact ⟨c, kept, paysToken_of_take managerCtx token covered pending count member small positive
     paid ours (outside _ role.2.1.2) found pays enoughGas enoughDepth⟩
 
 private theorem receipts_in_order {P : Side → CallMade → Prop} {bodies : Side → List Item}
@@ -139,23 +143,34 @@ private theorem receipts_in_order {P : Side → CallMade → Prop} {bodies : Sid
 
 /-- From the ordered committed takes and the two signed lanes of the actual removal reply,
 read the public economic conclusion. Only positive lanes require a take or a payment. The
-world for the amount owed is the start of the removal; the token is funded after the ETH
-payment, at the second take's checkpoint. -/
-theorem paidAsOwedAt_etherToken {books : RuleBooks} {held : Holding} {ask : Ask}
+world for the amount owed is the start of the removal. Currency 0 is ether or the token of
+`books.forCurrency0` (`Lp.FirstPaysOut`), funded where the first take starts with the second
+credit possibly open; the second token is funded at the second take's checkpoint. -/
+theorem paidAsOwedAt_pair {books : RuleBooks} {held : Holding} {ask : Ask}
     {removal root : CallMade} {kept : Item} {ctx : CallContext} {firstWorld secondWorld : World}
-    {cur delta : U256} {seeds : List Bytes} {U : Int} {K gas depth : Nat} {raw : Side → CallMade}
-    (native : held.pool.currency0 = 0) (token : held.pool.currency1 = books.forCurrency1.token.addr)
+    {cur delta : U256} {seeds : List Bytes} {U U0 : Int} {K K0 gas0 depth0 gas depth : Nat}
+    {raw : Side → CallMade}
+    (token : held.pool.currency1 = books.forCurrency1.token.addr)
     (address : cur.toAddress = books.forCurrency1.token.addr)
     (amounts : ∀ i : Fin 2, balanceDeltaPart delta.toNat i =
       (Lp.owed removal.call.start held.t ask.amount i : Int)) :
+    let B0 := books.forCurrency0
     let B := books.forCurrency1
+    let c0 := held.pool.currency0
     let high := delta.arithmeticShiftRight 128
     let low := U256.signextend 0xf delta
     let word : Side → U256 := fun side => match side with | .token0 => high | .token1 => low
     let sides := ([.token0, .token1] : List Side).filter fun side => 0 < (word side).toNat
     let body := fun side => keeping (fun _ => False) (raw side).inside
     (takesIn kept).map CallMade.inside = sides.map body →
-    (high ≠ 0 → TakeCall ctx 0 ask.recipient.toU256 high firstWorld (raw .token0).call (raw .token0).inside) →
+    (high ≠ 0 → TakeCall ctx c0.toU256 ask.recipient.toU256 high firstWorld (raw .token0).call (raw .token0).inside ∧
+      (c0 ≠ 0 → takePairCredit ctx firstWorld c0.toU256 = high ∧
+        CoveredAt seeds B0.token.addr U0 K0 firstWorld (B0.token.balance firstWorld manager) ∧
+        (deltaCount firstWorld ≤ 1 ∨
+          deltaCount firstWorld ≤ 2 ∧ Blanc.V4.delta firstWorld ctx.recipient B.token.addr ≠ 0) ∧
+        ∀ made inside after, Item.call made inside after ∈ (raw .token0).inside →
+          Item.call made inside after ∈ ownCalls root.inside ∧ gas0 ≤ made.message.gas ∧
+          depth0 ≤ made.message.context.depthLeft)) →
     (low ≠ 0 → TakeCall ctx cur ask.recipient.toU256 low secondWorld (raw .token1).call (raw .token1).inside ∧
       takePairCredit ctx secondWorld cur = low ∧
       CoveredAt seeds B.token.addr U K secondWorld (B.token.balance secondWorld manager) ∧
@@ -166,8 +181,11 @@ theorem paidAsOwedAt_etherToken {books : RuleBooks} {held : Holding} {ask : Ask}
     0 ≤ U → deltaPre ctx.recipient B.token.addr ∈ seeds → Lp.Ours root.call.message.context →
     (∀ cr : CallContext, cr.recipient = B.token.addr → ¬ Lp.Ours cr) →
     TokenPaysOut B ask.recipient gas depth root.attempt →
+    0 ≤ U0 → deltaPre ctx.recipient c0 ∈ seeds →
+    (c0 ≠ 0 → Lp.FirstPaysOut c0 B0 B ask.recipient gas0 depth0 root.attempt) →
     PaidAsOwedAt books held ask removal.call.start kept := by
-  intro B high low word sides body ordered etherTake tokenTake pending member ours outside pays
+  intro B0 B c0 high low word sides body ordered firstTake tokenTake pending member ours outside pays
+    pending0 member0 firstPays
   have unsigned (side : Side) : (word side).toNat = Lp.owed removal.call.start held.t ask.amount side.idx := by
     have signed : (word side).toInt = (Lp.owed removal.call.start held.t ask.amount side.idx : Int) := by
       cases side with
@@ -186,11 +204,38 @@ theorem paidAsOwedAt_etherToken {books : RuleBooks} {held : Holding} {ask : Ask}
   have nonzero : word side ≠ 0 := by intro h; rw [h] at live; exact (Nat.lt_irrefl 0 live)
   cases side with
   | token0 =>
-    obtain ⟨c, listed, receipt⟩ := etherTake_committedReceipt (etherTake nonzero)
-    refine ⟨c, listed, ?_⟩
+    obtain ⟨observed, tokenFacts⟩ := firstTake nonzero
     unfold Pays
-    rw [show currencyOf held.pool .token0 = 0 from native, ite_eq_left rfl, ← unsigned .token0]
-    exact receipt
+    by_cases ether : c0 = 0
+    · have etherTake : TakeCall ctx 0 ask.recipient.toU256 high firstWorld (raw .token0).call (raw .token0).inside := by
+        rw [show c0 = 0 from ether] at observed
+        exact observed
+      obtain ⟨c, listed, receipt⟩ := etherTake_committedReceipt etherTake
+      refine ⟨c, listed, ?_⟩
+      rw [show currencyOf held.pool .token0 = 0 from ether, ite_eq_left rfl, ← unsigned .token0]
+      exact receipt
+    · obtain ⟨credit, covered, count, reached⟩ := tokenFacts ether
+      have tokenPays := firstPays ether
+      simp only [Lp.FirstPaysOut, ether, ↓reduceIte] at tokenPays
+      obtain ⟨addr0, distinct, pays0, outside0⟩ := tokenPays
+      have small : high.toNat < 2 ^ 127 := by
+        have range := (Blanc.CL.wrapI_inI (n := 128) (by decide) (bits delta.toNat 128 128 : Int)).2
+        rw [PoolManager.wrapI128_high] at range
+        have signed := (balanceDeltaPart_word delta).1.symm.trans (amounts 0)
+        change high.toInt < _ at range
+        change high.toInt = _ at signed
+        have n := unsigned .token0
+        change high.toNat = Lp.owed removal.call.start held.t ask.amount 0 at n
+        omega
+      rw [← credit] at observed
+      obtain ⟨c, listed, receipt⟩ := tokenTake_committedReceipt observed
+        (by rw [toAddress_toU256]; exact addr0.symm) covered pending0
+        (count.imp_right fun ⟨double, open1⟩ => ⟨B.token.addr, double, member,
+          fun same => distinct (addr0.symm.trans same), open1⟩) (addr0 ▸ member0) (credit ▸ small) (credit ▸ nonzero) ours
+        (fun cr hc => outside0 cr (hc.trans addr0)) pays0 reached
+      refine ⟨c, listed, ?_⟩
+      rw [show currencyOf held.pool .token0 = c0 from rfl, ite_eq_right ether, ← unsigned .token0]
+      rwa [credit] at receipt
   | token1 =>
     obtain ⟨observed, credit, covered, single, reached⟩ := tokenTake nonzero
     have small : low.toNat < 2 ^ 127 := by
@@ -202,8 +247,8 @@ theorem paidAsOwedAt_etherToken {books : RuleBooks} {held : Holding} {ask : Ask}
       change low.toNat = Lp.owed removal.call.start held.t ask.amount 1 at n
       omega
     rw [← credit] at observed
-    obtain ⟨c, listed, receipt⟩ := tokenTake_committedReceipt observed address covered pending single member
-      (credit ▸ small) (credit ▸ nonzero) ours outside pays reached
+    obtain ⟨c, listed, receipt⟩ := tokenTake_committedReceipt observed address covered pending (.inl single)
+      member (credit ▸ small) (credit ▸ nonzero) ours outside pays reached
     refine ⟨c, listed, ?_⟩
     unfold Pays
     rw [show currencyOf held.pool .token1 = B.token.addr from token, ite_eq_right B.token.addr_ne_zero,

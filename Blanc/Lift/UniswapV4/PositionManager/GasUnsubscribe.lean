@@ -19,6 +19,8 @@ namespace Blanc.Lift.UniswapV4.PositionManager.GasUnsubscribe
 
 open Jaune Blanc.Lift
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall (nextAt_trie jumpAt_trie managerWord)
+open Blanc.Lift.UniswapV4.PoolManager.GasUnlock (takeNativeAccess accessDelegation_of_some
+  accessDelegation_of_off)
 
 variable {ctx : CallContext} {P : Frame.Running → Prop} {W : World} {v : Vals}
 
@@ -268,9 +270,19 @@ theorem query_reply {s : Frame.State} {rest : List U256} {m : Memory} {G c : Nat
     exact stepEq
   exact Reach.here ⟨rfl, rfl, h15⟩
 
+/-- **The lock query as a call made**: a call made in `ctx`, whose code ran, to the PoolManager,
+on `exttload(lockSlot)`'s call data, and making no call itself. -/
+def LockQuery (ctx : CallContext) (made : Blanc.Chain.CallView.Call)
+    (inside : List Blanc.Chain.CallView.Item) : Prop :=
+  made.caller = some ctx ∧ made.ranCode = true ∧
+    made.message.context.recipient = managerWord.toAddress ∧
+    made.message.context.calldata = [0xf1, 0x35, 0xba, 0xaa] ++ lockSlot.toBytes ∧
+    Blanc.Chain.CallView.CallsAre (Blanc.Chain.CallView.calls inside) []
+
 /-- **The lock query, run.** From the prepared `STATICCALL`, the deployed PoolManager's
 `exttload` runs and the position manager resumes at `0x3019` with the lock's transient word at
-`0x80` of its memory. The world is unchanged; only the access charge varies. -/
+`0x80` of its memory. The world is unchanged; only the access charge varies. The one call made
+on the way is the query (`LockQuery`). -/
 theorem query_roundTrip {s : Frame.State} {rest : List U256} {G c : Nat}
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (ready : Sh W s ((G - c).toU256 :: managerWord :: 0x80 :: 0x24 :: 0x80 :: 0x20 :: 0x80 :: rest)
@@ -278,7 +290,8 @@ theorem query_roundTrip {s : Frame.State} {rest : List U256} {G c : Nat}
     (gas : c + 3600 ≤ G) (width : G < 2 ^ 256) (room : rest.length + 10 < 1024)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (depth : ctx.depthLeft ≠ 0) :
-    ReachAny ⟨0x2ffc, ctx, s⟩ fun r => r.pc = 0x3019 ∧ r.context = ctx ∧
+    ReachKeeps ⟨0x2ffc, ctx, s⟩ (Blanc.Chain.CallView.CallsAre · [LockQuery ctx])
+      fun r => r.pc = 0x3019 ∧ r.context = ctx ∧
       ∃ charge m0, charge ≤ 2600 ∧ m0.size = 192 ∧
         m0.wordAt (U256.toNat 0x80) =
           (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot ∧
@@ -306,11 +319,12 @@ theorem query_roundTrip {s : Frame.State} {rest : List U256} {G c : Nat}
     have margin : 900 ≤ remaining := by dsimp only [remaining]; omega
     exact Nat.le_trans (by decide : 859 ≤ except64th 900) (except64th_mono margin)
   have installedAtChild : child.message.context.code = PoolManager.code := installed
-  obtain ⟨running, out, meter, sub, trail, entered, ⟨childRun⟩, settled⟩ :=
-    PoolManager.GasUnlock.exttload_call (f := child) (key := lockSlot) rfl rfl notPrecompile
+  obtain ⟨running, out, meter, sub, trail, entered, childKeeps, settled⟩ :=
+    PoolManager.GasUnlock.exttload_callKeeps (f := child) (key := lockSlot) rfl rfl notPrecompile
       installedAtChild fork rfl rfl enoughGrant
   have savedWorld : child.checkpoint.world = W := ready.world
-  rw [savedWorld] at settled childRun
+  rw [savedWorld] at settled childKeeps
+  obtain ⟨childRun, queryQuiet⟩ := childKeeps
   let result : Frame.Result := .success output (grant - 859) meter W sub trail
   let saved := child.checkpoint
   let resumed := resumedState ctx.block.rules pending saved result
@@ -362,8 +376,13 @@ theorem query_roundTrip {s : Frame.State} {rest : List U256} {G c : Nat}
     rfl
   obtain ⟨done, ⟨continuation⟩, atEnd, sameContext, final⟩ :=
     query_reply hc fork current readData length (by rw [charged]; omega) (by omega)
-  exact ⟨done, ⟨.callRan spawning entered childRun restart continuation.1⟩, atEnd, sameContext,
+  refine ⟨done, .callRan spawning entered childRun restart continuation.1, ?_, atEnd, sameContext,
     charge, m0, bounded, m0Size, m0Word, final.regas (by omega) (by rw [charged]; omega)⟩
+  have calls := Blanc.Chain.CallView.calls_tried_callRan spawning entered childRun restart
+    continuation.1
+  rw [Blanc.Chain.CallView.calls_tried_callFree continuation.1 continuation.2] at calls
+  rw [calls]
+  exact ⟨⟨rfl, rfl, rfl, rfl, queryQuiet⟩, trivial⟩
 
 /-! ### The memory at the end of the approval check -/
 
@@ -462,6 +481,27 @@ theorem codeSize_step {pc : Nat} {s : Frame.State} {callee : U256} {S : List U25
       pragueGasSchedule, Nat.add_zero, enough, ↓reduceIte]
     rfl
 
+/-- **A call that returned, then a stretch that keeps `Ps`**: the call comes first, as the child's
+item (`ChildCall`, read as `C`), whether the child completed at entry or its code ran. -/
+theorem reachKeeps_spawn {r : Frame.Running} {child : Frame} {pending : Pending} {pc : Nat}
+    {x : Except Fault Frame.Result} {res : Frame.Result} {s' : Frame.State}
+    {C : Blanc.Chain.CallView.Call → List Blanc.Chain.CallView.Item → Prop}
+    {Ps : List (Blanc.Chain.CallView.Call → List Blanc.Chain.CallView.Item → Prop)}
+    (hs : step r = .ok (.spawn child pending pc)) (hres : Frame.ChildResult child x)
+    (hx : x = .ok res)
+    (resumed : resumeCaller r.context.block.rules child pending (.ok res) = .ok s')
+    (row : ∀ made inside, ChildCall r.context child made inside → C made inside)
+    (rest : ReachKeeps ⟨pc, r.context, s'⟩ (Blanc.Chain.CallView.CallsAre · Ps) P) :
+    ReachKeeps r (Blanc.Chain.CallView.CallsAre · (C :: Ps)) P := by
+  cases hres with
+  | done he' =>
+    subst hx
+    exact ReachKeeps.doneAre hs he' resumed (row _ _ ⟨rfl, rfl, .inl ⟨rfl, he', rfl, rfl⟩⟩) rest
+  | @ran cr he' =>
+    obtain ⟨run⟩ := Frame.Run.nonempty cr
+    exact ReachKeeps.ranAre (Qc := fun _ => True) hs he' ⟨run, trivial⟩ (by rw [hx]; exact resumed)
+      (fun c _ => row _ _ ⟨rfl, rfl, .inr ⟨rfl, cr, _, c, he', rfl, rfl, rfl⟩⟩) rest
+
 /-- A child opened by `step` whose result is a `Frame.Result` (no fault), whichever way it is
 produced (at entry, or by a run of its frame), hands the caller on to its resumption. -/
 theorem reach_spawn {r : Frame.Running} {child : Frame} {pending : Pending} {pc : Nat}
@@ -519,32 +559,39 @@ theorem toApproved {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx
     (depth : ctx.depthLeft ≠ 0)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
     (h : Sh W s [] Memory.empty G 0) (gas : 20000 ≤ G) (width : G < 2 ^ 256) :
-    ReachAny ⟨0, ctx, s⟩ fun r => r.pc = 0x1c70 ∧ r.context = ctx ∧ ∃ m1 Gr, m1.size = 192 ∧
+    ReachKeeps ⟨0, ctx, s⟩ (Blanc.Chain.CallView.CallsAre · [LockQuery ctx])
+      fun r => r.pc = 0x1c70 ∧ r.context = ctx ∧ ∃ m1 Gr, m1.size = 192 ∧
       m1.wordAt (U256.toNat 0x40) = 0xa0 ∧ G ≤ Gr + 13789 ∧ Gr ≤ G ∧
       Sh W r.state [0x0, v.t, 0xad0b27fb] m1 Gr 0 := by
   have hc := R.code
   have fork := R.fork
-  refine ReachAny.of_reach ?_
-  refine entry_walk hc fork hcd hsel h (by omega) fun s1 h1 => ?_
-  refine head_walk R h1 (by omega) fun s2 h2 => ?_
-  have room : ([0x1c60, v.t, 0xad0b27fb] : List U256).length + 10 < 1024 := by
-    simp only [List.length_cons, List.length_nil]; omega
-  refine Reach.here ((query_roundTrip hc fork h2 (by omega) width room installed depth).trans ?_)
-  rintro ⟨pc, context, s3⟩ ⟨hpc, hctx, charge, m0, bounded, h0, hret, h3⟩
-  change pc = 0x3019 at hpc
-  change context = ctx at hctx
-  subst pc context
-  rw [lock] at hret
-  refine Reach.any ?_
-  refine query_walk R Rd F h0 hret (h3.regas (G' := G - (905 + charge + 913)) (c' := 0) (by omega)
-    (by omega)) (by omega) fun s4 G4 l4 u4 h4 => ?_
-  refine approval_walk R Rd F A h0 (h4.regas (G' := G4 - 2553) (c' := 0) (by omega) (by omega))
-    (by omega) fun s5 m1 G5 l5 u5 size1 free1 h5 => ?_
-  have lo : G ≤ G5 - 6818 + 13789 := by clear * - gas bounded l4 u4 l5 u5; omega
-  have up : G5 - 6818 ≤ G :=
-    Nat.sub_le_iff_le_add.mpr (by clear * - gas bounded l4 u4 l5 u5; omega)
-  exact Reach.here ⟨rfl, rfl, m1, G5 - 6818, size1, free1, lo, up,
-    h5.regas (by omega) (by omega)⟩
+  have walked : Reach ⟨0, ctx, s⟩ fun q => ReachKeeps q
+      (Blanc.Chain.CallView.CallsAre · [LockQuery ctx]) fun r => r.pc = 0x1c70 ∧ r.context = ctx ∧
+        ∃ m1 Gr, m1.size = 192 ∧ m1.wordAt (U256.toNat 0x40) = 0xa0 ∧ G ≤ Gr + 13789 ∧ Gr ≤ G ∧
+          Sh W r.state [0x0, v.t, 0xad0b27fb] m1 Gr 0 := by
+    refine entry_walk hc fork hcd hsel h (by omega) fun s1 h1 => ?_
+    refine head_walk R h1 (by omega) fun s2 h2 => ?_
+    have room : ([0x1c60, v.t, 0xad0b27fb] : List U256).length + 10 < 1024 := by
+      simp only [List.length_cons, List.length_nil]; omega
+    refine Reach.here (((query_roundTrip hc fork h2 (by omega) width room installed depth).transAre
+      (Ps' := []) ?_).mono (fun _ q => by rw [List.append_nil] at q; exact q) fun _ q => q)
+    rintro ⟨pc, context, s3⟩ ⟨hpc, hctx, charge, m0, bounded, h0, hret, h3⟩
+    change pc = 0x3019 at hpc
+    change context = ctx at hctx
+    subst pc context
+    rw [lock] at hret
+    refine Reach.keeps ?_
+    refine query_walk R Rd F h0 hret (h3.regas (G' := G - (905 + charge + 913)) (c' := 0) (by omega)
+      (by omega)) (by omega) fun s4 G4 l4 u4 h4 => ?_
+    refine approval_walk R Rd F A h0 (h4.regas (G' := G4 - 2553) (c' := 0) (by omega) (by omega))
+      (by omega) fun s5 m1 G5 l5 u5 size1 free1 h5 => ?_
+    have lo : G ≤ G5 - 6818 + 13789 := by clear * - gas bounded l4 u4 l5 u5; omega
+    have up : G5 - 6818 ≤ G :=
+      Nat.sub_le_iff_le_add.mpr (by clear * - gas bounded l4 u4 l5 u5; omega)
+    exact Reach.here ⟨rfl, rfl, m1, G5 - 6818, size1, free1, lo, up,
+      h5.regas (by omega) (by omega)⟩
+  obtain ⟨q, ⟨p⟩, hq⟩ := walked
+  exact ReachKeeps.prefix p hq
 
 /-- **The two writes and the first code read** (pc `0x1c70` to `0x31ce`): the subscriber read,
 `positionInfo[t]`'s flag cleared, `_subscriber[t]`'s address cleared, and the subscriber's code
@@ -635,42 +682,215 @@ theorem toNotify {s : Frame.State} {m1 : Memory} {Gq : Nat} {W2 : World} (R : Re
 
 /-! ### The notification and the end -/
 
-/-- The bounded `notifyUnsubscribe(t)` child the `CALL` at `0x326a` opens: no value, the
-36 bytes at `0xa0` as call data, the subscriber's code, and `grant` gas (at most `150000`). -/
-def notifyChild (ctx : CallContext) (W2 : World) (s : Frame.State) (v : Vals) (m1 : Memory)
-    (grant access : Nat) : Frame :=
-  ⟨callMessage ctx grant 0 ctx.recipient v.subWord.toAddress v.subWord.toAddress true false
-      (Array.sliceD (tm8 m1 v).data (0xa0 : U256).toNat (0x24 : U256).toNat 0)
-      (W2.state.get v.subWord.toAddress).code false,
-    callCheckpoint s v.subWord.toAddress [0xa0, v.t, v.subWord, 0x20, 0xad0b27fb] (grant + access)
-      [((0xa0 : U256).toNat, (0x24 : U256).toNat), ((0xa0 : U256).toNat, (0 : U256).toNat)]⟩
+/-- The delegate's charge of a code access (EIP-7702) is at most the cold access price under the
+walks' rules: none without a designator (or with delegation off), the delegate's access price with
+one. -/
+theorem takeNativeAccess_delegate_le {ctx : CallContext} (fork : WalkRules ctx.block.fork)
+    (s : Frame.State) (callee : Address) : (takeNativeAccess ctx s callee).2.2.2.1 ≤ 2600 := by
+  unfold takeNativeAccess
+  cases on : ctx.block.rules.delegationEnabled with
+  | false =>
+    rw [accessDelegation_of_off _ _ _ on]
+    exact Nat.zero_le _
+  | true =>
+    cases h : getDelegatedCodeAddress ((s.addAccessedAddress callee).code callee) with
+    | none =>
+      rw [accessDelegation_of_none _ _ _ h]
+      exact Nat.zero_le _
+    | some d =>
+      have schedule : ctx.block.rules.gas = pragueGasSchedule := (forks_gas _ fork).1
+      rw [accessDelegation_of_some _ _ _ _ on h]
+      change ctx.block.rules.gas.accessCost d _ ≤ 2600
+      rw [schedule]
+      exact accessCost_le_cold _ _
 
-/-- **The subscriber returns at all.** Every frame running at the subscriber's address ends in a
-result (success, revert or exceptional halt, out of gas included) rather than a fault of the
-model (a precompile's cryptographic failure or a broken internal invariant). -/
+/-- With the code access not delegated, the code runs at the callee itself and precompiles stay
+enabled. -/
+theorem takeNativeAccess_address_of_plain {ctx : CallContext} {s : Frame.State} {callee : Address}
+    (plain : (takeNativeAccess ctx s callee).1 = false) :
+    (takeNativeAccess ctx s callee).2.1 = callee := by
+  revert plain
+  unfold takeNativeAccess
+  cases on : ctx.block.rules.delegationEnabled with
+  | false =>
+    rw [accessDelegation_of_off _ _ _ on]
+    exact fun _ => rfl
+  | true =>
+    cases h : getDelegatedCodeAddress ((s.addAccessedAddress callee).code callee) with
+    | none =>
+      rw [accessDelegation_of_none _ _ _ h]
+      exact fun _ => rfl
+    | some d =>
+      rw [accessDelegation_of_some _ _ _ _ on h]
+      exact fun no => by cases no
+
+/-- **A `CALL` with no value opens its child, the callee's code resolved** (EIP-7702): as
+`Forward.step_call`, for any callee. The access resolves the callee's code as `takeNativeAccess`
+does (a delegation designator runs its delegate's code, charging the delegate's access and warming
+it, with precompiles disabled); the caller pays the callee's access, the delegate's and the
+extension, and its checkpoint keeps the warmed addresses. -/
+theorem step_call_resolved {r : Frame.Running}
+    (hdec : NextOp.At r.context.code r.pc (.message .call))
+    (hsg : r.context.block.rules.stateGas = none)
+    (hacc : r.context.block.rules.access = .eip2929)
+    {gas callee inI inS outI outS : U256} {rest : List U256}
+    (hs : r.state.machine.stack = gas :: callee :: 0 :: inI :: inS :: outI :: outS :: rest)
+    (hdepth : r.context.depthLeft ≠ 0)
+    {ext : Nat} (hext : calculateMemoryGasCost (memorySizeAfterAccesses r.state.machine.memory.size
+      [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)]) -
+        calculateMemoryGasCost r.state.machine.memory.size = ext)
+    (hpay : r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses +
+      (takeNativeAccess r.context r.state callee.toAddress).2.2.2.1 + ext ≤ r.state.machine.gasLeft)
+    {cost grant : Nat}
+    (hq : MessageCall.gasCostAndChildGas 0 gas.toNat r.state.machine.gasLeft ext
+      (r.context.block.rules.gas.accessCost callee.toAddress r.state.accessedAddresses +
+        (takeNativeAccess r.context r.state callee.toAddress).2.2.2.1) = (cost, grant)) :
+    step r = .ok (.spawn
+      ⟨callMessage r.context grant 0 r.context.recipient callee.toAddress
+        (takeNativeAccess r.context r.state callee.toAddress).2.1 true false
+        (Array.sliceD r.state.machine.memory.data inI.toNat inS.toNat 0)
+        (takeNativeAccess r.context r.state callee.toAddress).2.2.1
+        (takeNativeAccess r.context r.state callee.toAddress).1,
+        { callCheckpoint r.state callee.toAddress rest (cost + ext)
+            [(inI.toNat, inS.toNat), (outI.toNat, outS.toNat)] with
+          substate := (takeNativeAccess r.context r.state callee.toAddress).2.2.2.2.substate }⟩
+      ⟨.call outI.toNat outS.toNat, false⟩ (r.pc + 1)) := by
+  obtain ⟨pc, ctx, ⟨⟨stk, mem, gl, sg, rd⟩, w, sub, tr⟩⟩ := r
+  dsimp only [Frame.State.code, Frame.State.account, Frame.State.state,
+    Frame.State.accessedAddresses, takeNativeAccess] at hdec hsg hacc hs hdepth hext hpay hq ⊢
+  subst hs
+  have resolve : ∃ dis ca cd dc sub', ∀ machine : Machine, ForkRules.accessDelegation ctx.block.rules
+      (Frame.State.addAccessedAddress ⟨machine, w, sub, tr⟩ callee.toAddress) callee.toAddress =
+        ⟨dis, ca, cd, dc, ⟨machine, w, sub', tr⟩⟩ := by
+    cases on : ctx.block.rules.delegationEnabled with
+    | false =>
+      exact ⟨false, callee.toAddress, (w.state.get callee.toAddress).code, 0,
+        sub.addAccessedAddress callee.toAddress, fun machine => accessDelegation_of_off _ _ _ on⟩
+    | true =>
+      cases h : getDelegatedCodeAddress (w.state.get callee.toAddress).code with
+      | none =>
+        exact ⟨false, callee.toAddress, (w.state.get callee.toAddress).code, 0,
+          sub.addAccessedAddress callee.toAddress, fun machine => accessDelegation_of_none _ _ _ h⟩
+      | some d =>
+        exact ⟨true, d, (w.state.get d).code,
+          ctx.block.rules.gas.accessCost d (sub.addAccessedAddress callee.toAddress).accessedAddresses,
+          (sub.addAccessedAddress callee.toAddress).addAccessedAddress d,
+          fun machine => accessDelegation_of_some _ _ _ _ on h⟩
+  obtain ⟨dis, ca, cd, dc, sub', resolved⟩ := resolve
+  simp only [resolved] at hpay hq ⊢
+  have e1 : cost = (MessageCall.gasCostAndChildGas 0 gas.toNat gl ext
+      (ctx.block.rules.gas.accessCost callee.toAddress sub.accessedAddresses + dc)).1 := by
+    rw [hq]
+  have e2 : grant = (MessageCall.gasCostAndChildGas 0 gas.toNat gl ext
+      (ctx.block.rules.gas.accessCost callee.toAddress sub.accessedAddresses + dc)).2 := by
+    rw [hq]
+  subst e1 e2
+  clear hq
+  have hcost := callCost_le (gas := gas.toNat) (cs := Gas.callStipend)
+    (Nat.add_comm _ _ ▸ Nat.add_comm _ _ ▸ hpay)
+  have hbal : ∀ b : U256, ¬ b < 0 := fun b h => by
+    have := U256.lt_iff_toNat_lt_toNat.mp h
+    rw [U256.toNat_zero] at this
+    omega
+  rw [step_of_next hdec]
+  simp only [NextOp.step, MessageOp.step, hsg, hacc, MessageOp.Outcome.ofExcept,
+    MessageOp.Outcome.toStep, NextOp.size, Frame.State.pop, Frame.State.popToAddress,
+    Frame.State.popToNat, Frame.State.liftMachineValue, Machine.pop, Machine.popToAddress,
+    Machine.popToNat, bind, Except.bind, pure, Except.pure, Frame.State.withMachine, resolved]
+  simp only [Frame.State.gasLeft, Frame.State.memoryExpansionCost, Frame.State.accessedAddresses,
+    Machine.memoryExpansionCost, hext, U256.toNat_zero, or_true, ↓reduceIte, Nat.add_zero, Frame.State.chargeGas,
+    Frame.State.liftMachine, Machine.chargeGas, safeSub, hcost, Frame.State.withMachine,
+    Except.assert, hbal, prepareCall.step, hdepth]
+  rfl
+
+/-- **The subscriber's code access** at the notification (EIP-7702): `takeNativeAccess` at the
+subscriber's address. With a delegation designator in the subscriber's code it runs the
+delegate's code, charging the delegate's access. -/
+abbrev notifyAccess (ctx : CallContext) (s : Frame.State) (v : Vals) :
+    Bool × Address × ByteArray × Nat × Frame.State :=
+  takeNativeAccess ctx s v.subWord.toAddress
+
+/-- The bounded `notifyUnsubscribe(t)` child the `CALL` at `0x326a` opens: no value, the
+36 bytes at `0xa0` as call data, run at the subscriber's address with the code its access resolves
+to (`notifyAccess`: its own, or its delegate's), and `grant` gas (at most `150000`); the caller's
+checkpoint keeps the warmed addresses. -/
+def notifyChild (ctx : CallContext) (s : Frame.State) (v : Vals) (m1 : Memory)
+    (grant access : Nat) : Frame :=
+  ⟨callMessage ctx grant 0 ctx.recipient v.subWord.toAddress (notifyAccess ctx s v).2.1 true false
+      (Array.sliceD (tm8 m1 v).data (0xa0 : U256).toNat (0x24 : U256).toNat 0)
+      (notifyAccess ctx s v).2.2.1 (notifyAccess ctx s v).1,
+    { callCheckpoint s v.subWord.toAddress [0xa0, v.t, v.subWord, 0x20, 0xad0b27fb] (grant + access)
+        [((0xa0 : U256).toNat, (0x24 : U256).toNat), ((0xa0 : U256).toNat, (0 : U256).toNat)] with
+      substate := (notifyAccess ctx s v).2.2.2.2.substate }⟩
+
+/-- **The notification as a call made**: a call made in `ctx`, whose item is that of the
+subscriber's `notifyUnsubscribe` frame `notifyChild ctx s v m1 grant access` for some caller state,
+memory, grant and access charge (`ChildCall`). -/
+def NotifyMade (ctx : CallContext) (v : Vals) (made : Blanc.Chain.CallView.Call)
+    (inside : List Blanc.Chain.CallView.Item) : Prop :=
+  ∃ s m1 grant access, ChildCall ctx (notifyChild ctx s v m1 grant access) made inside
+
+/-- **The notification enters fresh**: with the subscriber not a precompile (or its code
+delegated, which disables precompiles), the notification's frame runs its code at pc `0` in its
+message's context, with an empty stack and memory, its message's gas, and its checkpoint's world. -/
+theorem enter_notify_fresh {s : Frame.State} {m1 : Memory} {grant access : Nat}
+    (hp : ¬ ctx.block.rules.isPrecompile v.subWord.toAddress) :
+    ∃ cr, enter (notifyChild ctx s v m1 grant access) = .run cr ∧ cr.pc = 0 ∧
+      cr.context = (notifyChild ctx s v m1 grant access).message.context ∧
+      Sh (notifyChild ctx s v m1 grant access).checkpoint.world cr.state [] Memory.empty
+        (notifyChild ctx s v m1 grant access).message.gas 0 := by
+  cases plain : (notifyAccess ctx s v).1 with
+  | false =>
+    exact enter_call_fresh (a := v.subWord.toAddress) rfl rfl
+      (by
+        change some (takeNativeAccess ctx s v.subWord.toAddress).2.1 = some _
+        rw [takeNativeAccess_address_of_plain plain]) hp
+  | true =>
+    let f := notifyChild ctx s v m1 grant access
+    have hw : f.enteredWorld = f.checkpoint.world := by
+      unfold Frame.enteredWorld
+      rfl
+    have transfer : f.message.transfer f.enteredWorld = .ok f.checkpoint.world := by
+      unfold Message.transfer
+      rw [hw]
+      exact ite_eq_right fun h => h.2 rfl
+    exact ⟨_, MessageExecution.enterWith_eq_run_of_disablePrecompiles f f.startState
+      f.checkpoint.world transfer plain, rfl, rfl, Sh.entered f⟩
+
+/-- **A call whose code is at `a` returns at all.** Every child a frame spawns whose code address
+is `a` (for a delegated account, its delegate), under rules without state gas, ends in a result
+(success, revert or exceptional halt, out of gas included) rather than a fault of the model (a
+precompile's cryptographic failure or a broken internal invariant). The child is a spawned one:
+an unfunded value transfer faults at entry, and a spawn has checked the caller's balance. -/
 def SubscriberReturns (a : Address) : Prop :=
-  ∀ (f : Frame) (x : Except Fault Frame.Result), f.message.codeAddress = some a →
-    Frame.ChildResult f x → ∃ res, x = .ok res
+  ∀ (r : Frame.Running) (child : Frame) (p : Pending) (pc : Nat) (x : Except Fault Frame.Result),
+    step r = .ok (.spawn child p pc) → child.message.codeAddress = some a →
+      r.context.block.rules.stateGas = none → Frame.ChildResult child x → ∃ res, x = .ok res
 
 /-- The `CALL` at `0x326a` opens the notification with the requested `150000` gas, of which the
-child gets `grant ≤ 150000`; the caller pays `grant` and the access. -/
+child gets `grant ≤ 150000`; the caller pays `grant` and the access, the subscriber's and, for a
+delegated subscriber (EIP-7702), its delegate's (`access ≤ 5200`). -/
 theorem notify_step {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
     (hc : ctx.code = code) (fork : WalkRules ctx.block.fork)
     (h : Sh W2 s (callStack v) (tm8 m1 v) Gr 0) (size1 : m1.size = 192)
-    (hnd : getDelegatedCodeAddress (W2.state.get v.subWord.toAddress).code = none)
-    (depth : ctx.depthLeft ≠ 0) (gas : 2600 ≤ Gr) :
-    ∃ access grant, access ≤ 2600 ∧ grant ≤ 150000 ∧ grant + access ≤ Gr ∧
-      step ⟨0x326a, ctx, s⟩ = .ok (.spawn (notifyChild ctx W2 s v m1 grant access)
+    (depth : ctx.depthLeft ≠ 0) (gas : 5200 ≤ Gr) :
+    ∃ access grant, access ≤ 5200 ∧ grant ≤ 150000 ∧ grant + access ≤ Gr ∧
+      step ⟨0x326a, ctx, s⟩ = .ok (.spawn (notifyChild ctx s v m1 grant access)
         ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩ 0x326b) := by
   have decoded : NextOp.At ctx.code 0x326a (.message .call) :=
     dec_next hc (nextAt_trie (by decide +kernel))
-  let access := ctx.block.rules.gas.accessCost v.subWord.toAddress s.accessedAddresses
+  let access := ctx.block.rules.gas.accessCost v.subWord.toAddress s.accessedAddresses +
+    (notifyAccess ctx s v).2.2.2.1
   let grant := (MessageCall.gasCostAndChildGas 0 (0x249f0 : U256).toNat s.machine.gasLeft 0
     access).2
-  have bounded : access ≤ 2600 := by
-    change ctx.block.rules.gas.accessCost v.subWord.toAddress s.accessedAddresses ≤ 2600
-    rw [show ctx.block.rules.gas = pragueGasSchedule from (forks_gas _ fork).1]
-    exact accessCost_le_cold _ _
+  have bounded : access ≤ 5200 := by
+    have own : ctx.block.rules.gas.accessCost v.subWord.toAddress s.accessedAddresses ≤ 2600 := by
+      rw [show ctx.block.rules.gas = pragueGasSchedule from (forks_gas _ fork).1]
+      exact accessCost_le_cold _ _
+    have delegate := takeNativeAccess_delegate_le fork s v.subWord.toAddress
+    change ctx.block.rules.gas.accessCost v.subWord.toAddress s.accessedAddresses +
+      (takeNativeAccess ctx s v.subWord.toAddress).2.2.2.1 ≤ 5200
+    omega
   have payable : access + 0 ≤ s.machine.gasLeft := by rw [h.gas]; omega
   have quoted : MessageCall.gasCostAndChildGas 0 (0x249f0 : U256).toNat s.machine.gasLeft 0 access =
       (grant + access, grant) :=
@@ -680,14 +900,10 @@ theorem notify_step {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
       calculateMemoryGasCost s.machine.memory.size = 0 := by
     rw [h.memory, tm8_size m1 v size1]
     decide
-  have ordinary : getDelegatedCodeAddress (s.code v.subWord.toAddress) = none := by
-    change getDelegatedCodeAddress (s.world.state.get v.subWord.toAddress).code = none
-    rw [h.world]
-    exact hnd
-  have spawn := Forward.step_call (r := ⟨0x326a, ctx, s⟩) decoded (forks_gas _ fork).2
-    (forks_access _ fork).2 h.stack ordinary depth expansion payable quoted
-  dsimp only [Frame.State.code, Frame.State.account, Frame.State.state, Nat.add_zero] at spawn
-  rw [h.memory, h.world] at spawn
+  have spawn := step_call_resolved (r := ⟨0x326a, ctx, s⟩) decoded (forks_gas _ fork).2
+    (forks_access _ fork).2 h.stack depth expansion payable quoted
+  dsimp only [Nat.add_zero] at spawn
+  rw [h.memory] at spawn
   have capped := MessageCall.gasCostAndChildGas_child_at_most_requested_of_zero_value
     (0x249f0 : U256).toNat s.machine.gasLeft 0 access Gas.callStipend
   have fits := callCost_le (gas := (0x249f0 : U256).toNat) (cs := Gas.callStipend) payable
@@ -701,11 +917,11 @@ theorem notify_step {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
 theorem notify_success {s : Frame.State} {W2 : World} {m1 : Memory} {Gr grant access : Nat}
     {res : Frame.Result} (fork : WalkRules ctx.block.fork) (size1 : m1.size = 192)
     (h : Sh W2 s (callStack v) (tm8 m1 v) Gr 0) (hf : res.failed = false) :
-    ∃ resumed Wf, resumeCaller ctx.block.rules (notifyChild ctx W2 s v m1 grant access)
+    ∃ resumed Wf, resumeCaller ctx.block.rules (notifyChild ctx s v m1 grant access)
       ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩ (.ok res) = .ok resumed ∧
       Sh Wf resumed [0x1, 0xa0, v.t, v.subWord, 0x20, 0xad0b27fb] (tm8 m1 v)
         (Gr - (grant + access) + res.gasLeft) 0 := by
-  let child := notifyChild ctx W2 s v m1 grant access
+  let child := notifyChild ctx s v m1 grant access
   let pending : Pending := ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩
   let saved := child.checkpoint
   have noStateGas : ctx.block.rules.stateGas = none := (forks_gas _ fork).2
@@ -746,11 +962,11 @@ world it had at the call and a `0`. -/
 theorem notify_failure {s : Frame.State} {W2 : World} {m1 : Memory} {Gr grant access : Nat}
     {res : Frame.Result} (fork : WalkRules ctx.block.fork) (size1 : m1.size = 192)
     (h : Sh W2 s (callStack v) (tm8 m1 v) Gr 0) (hf : res.failed = true) :
-    ∃ resumed, resumeCaller ctx.block.rules (notifyChild ctx W2 s v m1 grant access)
+    ∃ resumed, resumeCaller ctx.block.rules (notifyChild ctx s v m1 grant access)
       ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩ (.ok res) = .ok resumed ∧
       Sh W2 resumed [0x0, 0xa0, v.t, v.subWord, 0x20, 0xad0b27fb] (tm8 m1 v)
         (Gr - (grant + access) + res.gasLeft) 0 := by
-  let child := notifyChild ctx W2 s v m1 grant access
+  let child := notifyChild ctx s v m1 grant access
   let pending : Pending := ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩
   let saved := child.checkpoint
   have noStateGas : ctx.block.rules.stateGas = none := (forks_gas _ fork).2
@@ -821,20 +1037,19 @@ at `0x21`. -/
 theorem notify_toStop {s : Frame.State} {W2 : World} {m1 : Memory} {Gr : Nat}
     (R : Req ctx v) (notStatic : ctx.isStatic = false) (size1 : m1.size = 192)
     (h : Sh W2 s (callStack v) (tm8 m1 v) Gr 0)
-    (hnd : getDelegatedCodeAddress (W2.state.get v.subWord.toAddress).code = none)
-    (depth : ctx.depthLeft ≠ 0) (returns : SubscriberReturns v.subWord.toAddress)
-    (gas : 155000 ≤ Gr) :
+    (depth : ctx.depthLeft ≠ 0) (returns : ∀ a, SubscriberReturns a)
+    (gas : 157000 ≤ Gr) :
     ReachAny ⟨0x326a, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx ∧
       ∃ Wf m G' c', Sh Wf r.state [0xad0b27fb] m G' c' := by
   have hc := R.code
   have fork := R.fork
   obtain ⟨access, grant, bounded, capped, fits, spawn⟩ :=
-    notify_step hc fork h size1 hnd depth (by omega)
-  obtain ⟨x, hx⟩ : ∃ x, Frame.ChildResult (notifyChild ctx W2 s v m1 grant access) x := by
-    cases he : enter (notifyChild ctx W2 s v m1 grant access) with
+    notify_step hc fork h size1 depth (by omega)
+  obtain ⟨x, hx⟩ : ∃ x, Frame.ChildResult (notifyChild ctx s v m1 grant access) x := by
+    cases he : enter (notifyChild ctx s v m1 grant access) with
     | done res => exact ⟨res, .done he⟩
     | run cr => exact ⟨_, .ran he⟩
-  obtain ⟨res, hres⟩ := returns _ x rfl hx
+  obtain ⟨res, hres⟩ := returns _ _ _ _ _ x spawn rfl (forks_gas _ fork).2 hx
   cases hf : res.failed
   · obtain ⟨resumed, Wf, returned, hr⟩ := notify_success (grant := grant) (access := access)
       fork size1 h hf
@@ -858,8 +1073,8 @@ token has a subscriber, with at least `230000` gas: the frame clears the subscri
 `positionInfo[t]` and the subscriber's address in `_subscriber[t]` (the world `world2`), calls
 the subscriber's `notifyUnsubscribe(t)` with at most `150000` gas if it has code, ignores how
 that call ends, logs `Unsubscription`, and stops with empty output. The one premise about the
-subscriber is that a frame at its address ends in a result rather than a fault of the model,
-and that its code is not a delegation designator. -/
+subscriber is that a frame at its address ends in a result rather than a fault of the model; its
+code may be a delegation designator (EIP-7702), whose delegate's code then runs. -/
 theorem unsubscribe_run {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v)
     (F : Facts v) (A : IsHolder v ∨ IsApproved v ∨ IsOperator v)
     (Re : Reads1 (world1 W ctx v) ctx v) (notStatic : ctx.isStatic = false)
@@ -867,13 +1082,12 @@ theorem unsubscribe_run {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads 
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (depth : ctx.depthLeft ≠ 0)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
-    (hnd : getDelegatedCodeAddress ((world2 W ctx v).state.get v.subWord.toAddress).code = none)
-    (returns : SubscriberReturns v.subWord.toAddress)
+    (returns : ∀ a, SubscriberReturns a)
     (h : Sh W s [] Memory.empty G 0) (gas : 230000 ≤ G) (width : G < 2 ^ 256) :
     ∃ out, Nonempty (Frame.Run ⟨0, ctx, s⟩ (.exit (.ok (.finished [] out)))) := by
   have hc := R.code
   have walk : ReachAny ⟨0, ctx, s⟩ fun r => r.pc = 0x21 ∧ r.context = ctx := by
-    refine (toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).trans ?_
+    refine (toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).any.trans ?_
     rintro ⟨pc, context, s1⟩ ⟨hpc, hctx, m1, Gr, size1, free1, lo, up, h1⟩
     change pc = 0x1c70 at hpc
     change context = ctx at hctx
@@ -887,7 +1101,7 @@ theorem unsubscribe_run {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads 
     refine toNotify R size1 free1 h2 (by omega) (by omega) ?_ ?_
     · intro s3 Gr3 lo3 _ _ h3
       refine Reach.here ?_
-      exact (notify_toStop R notStatic size1 h3 hnd depth returns (by omega)).mono
+      exact (notify_toStop R notStatic size1 h3 depth returns (by omega)).mono
         fun _ hr => ⟨hr.1, hr.2.1⟩
     · intro s3 Gr3 lo3 _ _ h3
       refine Reach.here (Reach.any ?_)
@@ -913,15 +1127,14 @@ theorem unsubscribe_notifies {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : R
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
     (depth : ctx.depthLeft ≠ 0)
     (lock : (W.transientStorage.getD managerWord.toAddress .empty).get lockSlot = v.unl)
-    (hnd : getDelegatedCodeAddress ((world2 W ctx v).state.get v.subWord.toAddress).code = none)
     (present : ((world2 W ctx v).state.get v.subWord.toAddress).code.size.toU256 ≠ 0)
     (h : Sh W s [] Memory.empty G 0) (gas : 230000 ≤ G) (width : G < 2 ^ 256) :
     ReachAny ⟨0, ctx, s⟩ fun r => r.pc = 0x326a ∧ r.context = ctx ∧
       r.state.world = world2 W ctx v ∧ ∃ m1 access grant, grant ≤ 150000 ∧
-        step r = .ok (.spawn (notifyChild ctx (world2 W ctx v) r.state v m1 grant access)
+        step r = .ok (.spawn (notifyChild ctx r.state v m1 grant access)
           ⟨.call (0xa0 : U256).toNat (0 : U256).toNat, false⟩ 0x326b) := by
   have hc := R.code
-  refine (toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).trans ?_
+  refine (toApproved R Rd F A hcd hsel installed depth lock h (by omega) width).any.trans ?_
   rintro ⟨pc, context, s1⟩ ⟨hpc, hctx, m1, Gr, size1, free1, lo, up, h1⟩
   change pc = 0x1c70 at hpc
   change context = ctx at hctx
@@ -935,7 +1148,7 @@ theorem unsubscribe_notifies {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : R
   refine toNotify R size1 free1 h2 (by omega) (by omega) ?_ ?_
   · intro s3 Gr3 lo3 _ _ h3
     obtain ⟨access, grant, _, capped, _, spawn⟩ :=
-      notify_step hc R.fork h3 size1 hnd depth (by omega)
+      notify_step hc R.fork h3 size1 depth (by omega)
     exact Reach.here ⟨rfl, rfl, h3.world, m1, access, grant, capped, spawn⟩
   · intro _ _ _ _ absent _
     exact absurd absent present

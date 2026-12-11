@@ -104,8 +104,8 @@ of one of the two contracts whose code tried `items`, among which a request open
 (`Lp.RemovalOpens`): among the position manager's `modifyLiquidity` calls of the call with what it
 tried kept is one that starts in the callback's world. -/
 theorem Lp.removal_mem_liquidityCallsIn {root : Call} {items : List Item} {after W : World}
-    {ctx : CallContext} {t : U256} {x : Nat} {c0 c1 r : Address}
-    (ours : Lp.Ours root.message.context) (opens : Lp.RemovalOpens W ctx t x 0 0 c0 c1 r items) :
+    {ctx : CallContext} {t : U256} {x min0 min1 : Nat} {c0 c1 r : Address}
+    (ours : Lp.Ours root.message.context) (opens : Lp.RemovalOpens W ctx t x min0 min1 c0 c1 r items) :
     ∃ c ∈ liquidityCallsIn (.call root (keeping Lp.Ours items) after),
       c.call.start = Lp.callbackWorld W ctx.caller := by
   classical
@@ -138,8 +138,8 @@ of one of the two contracts whose code tried `items`, among which a request from
 its three calls: if the manager holds less than `2^127` of the token where each removal of what
 the call tried starts (`BelowLimit`), it does so in `W`. -/
 theorem Lp.balance_lt_of_belowLimit {B : RuleBook} {root : Call} {items : List Item}
-    {after W : World} {ctx : CallContext} {t : U256} {x : Nat} {c0 c1 r : Address}
-    (ours : Lp.Ours root.message.context) (opens : Lp.RemovalOpens W ctx t x 0 0 c0 c1 r items)
+    {after W : World} {ctx : CallContext} {t : U256} {x min0 min1 : Nat} {c0 c1 r : Address}
+    (ours : Lp.Ours root.message.context) (opens : Lp.RemovalOpens W ctx t x min0 min1 c0 c1 r items)
     (limit : BelowLimit B (.call root (keeping Lp.Ours items) after)) :
     B.token.balance W manager < 2 ^ 127 := by
   obtain ⟨c, member, start⟩ := Lp.removal_mem_liquidityCallsIn ours opens

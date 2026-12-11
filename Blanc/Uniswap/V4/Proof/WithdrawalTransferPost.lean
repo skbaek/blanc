@@ -52,7 +52,8 @@ def Lp.TransferAvoids (a : Address) (nested : Frame) : Prop :=
       enter nested = .run running → NoCodeRunsAs a (did t)
 
 /-- **A fact `F` of the transfer a take makes**, at the call the take's walk reaches on the
-posted world: the binders are those of `TakePairTransferWithPostedWorld`. -/
+posted world, whose message is the take's transfer for the take's own call data
+(`PoolManager.GasUnlock.TakeSpawn`): the binders are those of `TakePairTransferWithPostedWorld`. -/
 def Lp.TakeNested (take : Frame) (currency : U256) (postedWorld : World) (F : Frame → Prop) :
     Prop :=
   ∀ running site nested, enter take = .run running →
@@ -60,7 +61,8 @@ def Lp.TakeNested (take : Frame) (currency : U256) (postedWorld : World) (F : Fr
     site.pc = (if currency = 0 then 0x3222 else 0x3341) →
     step site = .ok (.spawn nested ⟨.call 0 (if currency = 0 then 0 else 32), false⟩
       (if currency = 0 then 0x3223 else 0x3342)) →
-    nested.checkpoint.world = postedWorld → F nested
+    nested.checkpoint.world = postedWorld → PoolManager.GasUnlock.TakeSpawn take currency nested.message →
+    F nested
 
 /-! ### The world a transfer returns -/
 
@@ -95,12 +97,12 @@ theorem Lp.takeTransfer_of_frames {take : Frame} {currency : U256}
     (post : ∀ nested (result : PoolManager.GasUnlock.TakeTransferReturn nested P),
       nested.checkpoint.world = postedWorld → F nested → Q result.world) :
     TakePairTransferWithPostedWorld take currency postedWorld gFloor dFloor Q := by
-  intro running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic
+  intro running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic spawn
   obtain ⟨result, spendCap, accepted⟩ :=
-    transfer running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic
+    transfer running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic spawn
   exact ⟨⟨result.output, result.gas, result.meter, result.world, result.sub, result.trail,
     result.settled, post nested result checkpoint
-      (frames running site nested entered path atCall spawned checkpoint)⟩, spendCap, accepted⟩
+      (frames running site nested entered path atCall spawned checkpoint spawn)⟩, spendCap, accepted⟩
 
 /-- **The world a take's transfer returns keeps `a` from the posted world**, when the transfer
 never runs code as `a` and `a` is protected there. -/
@@ -212,15 +214,9 @@ theorem Lp.takePairStage_of_kept {ctx : CallContext} {W W' : World} {currency se
     exact stage.distinct
   · rw [credit, kept.transient]
     exact stage.unlocked
-  · intro nonzero
+  · intro nonzero foreign
     rw [credit] at nonzero
-    have ordinary := stage.ordinary nonzero
-    split
-    · rename_i native
-      exact absurd native token
-    · rename_i token'
-      rw [ite_eq_right token'] at ordinary
-      exact (congrArg getDelegatedCodeAddress code).trans ordinary
+    exact (congrArg getDelegatedCodeAddress code).trans (stage.ordinary nonzero foreign)
   · intro _ native
     exact absurd native token
 

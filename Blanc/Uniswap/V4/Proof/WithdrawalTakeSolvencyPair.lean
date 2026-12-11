@@ -82,8 +82,8 @@ theorem Lp.firstEtherTake_returnsWithin {root : CallMade} {take : Frame} {posted
     (pays : EtherPaysOut r g d root.attempt)
     (payments : Lp.TakeNested take 0 posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
       IsManagerCall (.payEther r amount) c.call)) : Lp.TakeReturnsWithin take 0 posted g d := by
-  intro running site child entered path atCall spawn checkpoint
-  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint
+  intro running site child entered path atCall spawn checkpoint made
+  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint made
   have answers := pays.at_raw_payment ours (outside _ role.2.1.2) recorded.seen
   exact ⟨c, recorded.message, recorded.item, Lp.PaymentReturns.ether answers role⟩
 
@@ -109,18 +109,45 @@ theorem Lp.firstEtherTake_with_coverage {root : CallMade} {take : Frame} {before
       IsManagerCall (.payEther r amount) c.call) →
     TakePairTransferWithPostedWorld take 0 posted g d (fun w =>
       (TokenState (seeds ++ listed) B.token U w K ∧ ∀ spender, B.allowance w manager spender = 0) ∧ P w) := by
-  intro posted transfer tracks payments running site child entered path atCall spawn checkpoint gas depth nonstatic
-  obtain ⟨result, cap, accepted⟩ := transfer running site child entered path atCall spawn checkpoint gas depth nonstatic
-  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint
+  intro posted transfer tracks payments running site child entered path atCall spawn checkpoint gas depth nonstatic made
+  obtain ⟨result, cap, accepted⟩ := transfer running site child entered path atCall spawn checkpoint gas depth nonstatic made
+  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint made
   have settled := Lp.takeReturn_result recorded.item result
   have found := recorded.seen
   rw [recorded.after_success _ _ _ _ _ _ settled] at found
   have next := firstTake_keeps_secondToken apart member read positive small token.symm unlocked protectedManager
-    checkpoint (tracks running site child entered path atCall spawn checkpoint) recorded.message recorded.item role
+    checkpoint (tracks running site child entered path atCall spawn checkpoint made) recorded.message recorded.item role
     (outside _ role.2.1.2) (recorded.message.symm ▸ nonstatic) (.inr role.2.2.2) (fun _ => fits)
     settled ours found keeps zero covered
   exact ⟨⟨result.output, result.gas, result.meter, result.world, result.sub, result.trail,
     result.settled, next, result.post⟩, cap, accepted⟩
+
+/-- **A token take's payment returns as the token's rule says**: coverage at the take's actual
+checkpoint, with at most one other credit open (`Lp.takeCredit_funded`), and the public token
+rule on the enclosing attempt discharge the token response. -/
+theorem Lp.tokenTake_returnsWithin {root : CallMade} {take : Frame} {B : RuleBook}
+    {ctx : CallContext} {cur : U256} {r : Address} {S : List Bytes} {U : Int} {K g d : Nat}
+    (covered : TokenState S B.token U take.checkpoint.world K) (pending : 0 ≤ U)
+    (count : deltaCount take.checkpoint.world ≤ 1 ∨ ∃ c1, deltaCount take.checkpoint.world ≤ 2 ∧
+      deltaPre ctx.recipient c1 ∈ S ∧ B.token.addr ≠ c1 ∧ delta take.checkpoint.world ctx.recipient c1 ≠ 0)
+    (member : deltaPre ctx.recipient B.token.addr ∈ S)
+    (token : cur.toAddress = B.token.addr) (small : (takePairCredit ctx take.checkpoint.world cur).toNat < 2 ^ 127)
+    (positive : takePairCredit ctx take.checkpoint.world cur ≠ 0) (ours : Lp.Ours root.call.message.context)
+    (outside : ∀ context : CallContext, context.recipient = B.token.addr → ¬ Lp.Ours context)
+    (pays : TokenPaysOut B r g d root.attempt) (fork : take.message.context.block.rules.stateGas = none)
+    (grant : take.message.gas < 2 ^ 63) :
+    let posted := takePostedWorld take.checkpoint.world managerWord.toAddress (currencyDeltaKey ctx cur)
+    Lp.TakeNested take (cur.and addrMask) posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
+      IsManagerCall (.transfer B.token.addr r (takePairCredit ctx take.checkpoint.world cur)) c.call) →
+    Lp.TakeReturnsWithin take (cur.and addrMask) posted g d := by
+  intro posted payments running site child entered path atCall spawn checkpoint made
+  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint made
+  obtain ⟨prefixPath⟩ := path
+  have width := fun out world (returned : ReturnsWithin c g out world) =>
+    Lp.takePayment_reply_width entered prefixPath spawn fork grant recorded.item returned
+  have answers := pays.at_raw_payment ours (outside _ role.2.1.2) recorded.seen
+  exact ⟨c, recorded.message, recorded.item, Lp.takePaymentReturns covered.coveredAt pending count
+    member token small positive recorded.message recorded.item checkpoint role answers width⟩
 
 /-- Use coverage handed to the second take at its actual checkpoint and the
 public token rule on the enclosing attempt to discharge the token response. -/
@@ -136,15 +163,9 @@ theorem Lp.secondTokenTake_returnsWithin {root : CallMade} {take : Frame} {B : R
     let posted := takePostedWorld take.checkpoint.world managerWord.toAddress (currencyDeltaKey ctx cur)
     Lp.TakeNested take (cur.and addrMask) posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
       IsManagerCall (.transfer B.token.addr r (takePairCredit ctx take.checkpoint.world cur)) c.call) →
-    Lp.TakeReturnsWithin take (cur.and addrMask) posted g d := by
-  intro posted payments running site child entered path atCall spawn checkpoint
-  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint
-  obtain ⟨prefixPath⟩ := path
-  have width := fun out world (returned : ReturnsWithin c g out world) =>
-    Lp.takePayment_reply_width entered prefixPath spawn fork grant recorded.item returned
-  have answers := pays.at_raw_payment ours (outside _ role.2.1.2) recorded.seen
-  exact ⟨c, recorded.message, recorded.item, Lp.secondTake_paymentReturns covered.coveredAt pending single
-    member token small positive recorded.message recorded.item checkpoint role answers width⟩
+    Lp.TakeReturnsWithin take (cur.and addrMask) posted g d :=
+  Lp.tokenTake_returnsWithin covered pending (.inl single) member token small positive ours outside
+    pays fork grant
 
 open PoolManager.GasModify (tget)
 
@@ -250,5 +271,81 @@ theorem Lp.secondTokenTake_countPost {root : CallMade} {take : Frame} {B : RuleB
     (credit ▸ small) positive ours outside pays fork grant payments
   have counted := returns.countPost books recipient prot
   exact Lp.takeTransfer_of_frames counted tracked fun _ result _ _ => result.post.1
+
+/-- **The first take in a token** `B0`, other than the second take's token `B`. Coverage of `B0`
+at the takes' start world funds its credit with the second credit open beside it, so its transfer
+returns as `B0`'s rule says; and, as for ether (`Lp.firstEtherTake_countPost`), the second token's
+coverage and zero allowances, the second take's stage, the count and the second credit come out in
+the world the transfer returns in. -/
+theorem Lp.firstTokenTake_countPost {root : CallMade} {take : Frame} {before : World}
+    {ctx managerCtx : CallContext} {first other selected : U256} {r : Address}
+    {seeds listed : List Bytes} {B0 B : RuleBook} {U U0 : Int} {K K0 g d : Nat}
+    (recipient : managerCtx.recipient = managerWord.toAddress) (world : take.checkpoint.world = before)
+    (tokenFirst : first.toAddress = B0.token.addr) (distinct : B0.token.addr ≠ B.token.addr)
+    (stage : TakePairStage ctx before first selected) (positive : takePairCredit ctx before first ≠ 0)
+    (otherToken : other.and addrMask ≠ 0) (apart : Proof.PreApart (seeds ++ listed ++ constantPres))
+    (member0 : deltaPre ctx.recipient B0.token.addr ∈ seeds ++ listed)
+    (member : deltaPre ctx.recipient B.token.addr ∈ seeds ++ listed)
+    (count : deltaCount before ≤ 1 ∨
+      deltaCount before ≤ 2 ∧ delta before ctx.recipient B.token.addr ≠ 0)
+    (ours : Lp.Ours root.call.message.context)
+    (outside0 : ∀ context : CallContext, context.recipient = B0.token.addr → ¬ Lp.Ours context)
+    (pays : TokenPaysOut B0 r g d root.attempt)
+    (fork : take.message.context.block.rules.stateGas = none) (grant : take.message.gas < 2 ^ 63)
+    (covered0 : TokenState (seeds ++ listed) B0.token U0 before K0) (pending0 : 0 ≤ U0)
+    (keeps : KeepsRulesInside B root.attempt) (zero : ∀ spender, B.allowance before manager spender = 0)
+    (covered : TokenState (seeds ++ listed) B.token U before K) :
+    let posted := takePostedWorld before managerWord.toAddress (currencyDeltaKey ctx first)
+    TakePairStage ctx posted other selected → (posted.state.get (other.and addrMask).toAddress).code.size ≠ 0 →
+    Lp.TakeNested take (first.and addrMask) posted (Lp.TransferTracked seeds) →
+    Lp.TakeNested take (first.and addrMask) posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
+      IsManagerCall (.transfer B0.token.addr r (takePairCredit ctx before first)) c.call) →
+    TakePairTransferWithPostedWorld take (first.and addrMask) posted g d (fun w =>
+      (TokenState (seeds ++ listed) B.token U w K ∧ ∀ spender, B.allowance w manager spender = 0) ∧
+      TakePairStage ctx w other selected ∧
+      tget w managerCtx PoolManager.countSlotU256 = tget posted managerCtx PoolManager.countSlotU256 ∧
+      tget w managerCtx (currencyDeltaKey ctx other) = tget posted managerCtx (currencyDeltaKey ctx other)) := by
+  subst world
+  intro posted secondStage code tracked payments
+  have returns := Lp.tokenTake_returnsWithin covered0 pending0
+    (count.imp_right fun ⟨double, live⟩ => ⟨B.token.addr, double, member, distinct, live⟩)
+    member0 tokenFirst (stage.fits positive) positive ours outside0 pays fork grant payments
+  have books := Lp.takePosted_countEvidence apart covered tracked
+  have counted := returns.firstPost books recipient secondStage otherToken code
+  have key : PoolManager.deltaSlotU256 ctx.recipient.toU256 B0.token.addr.toU256 =
+      currencyDeltaKey ctx first := by
+    have h : PoolManager.deltaSlotU256 ctx.recipient.toU256 (first.and addrMask) = currencyDeltaKey ctx first :=
+      takePair_debitSlot ctx first
+    rwa [and_mask160, tokenFirst] at h
+  have read : (take.checkpoint.world.transientStorage.getD manager .empty).get
+      (PoolManager.deltaSlotU256 ctx.recipient.toU256 B0.token.addr.toU256) =
+        takePairCredit ctx take.checkpoint.world first := by
+    rw [key, takePairCredit, managerWord_toAddress]
+  have unlocked : Unlocked take.checkpoint.world := by
+    intro eq
+    apply stage.unlocked positive
+    rw [managerWord_toAddress, unlockKey_word, PoolManager.unlockedSlotU256_eq]
+    exact U256.toNat_inj _ _ eq
+  have protectedManager := Lp.manager_protected stage.installed
+  rw [managerWord_toAddress] at protectedManager
+  have postedKey : posted = takePostedWorld take.checkpoint.world manager
+      (PoolManager.deltaSlotU256 ctx.recipient.toU256 B0.token.addr.toU256) := by
+    rw [key, ← managerWord_toAddress]
+  rw [← key, managerWord_toAddress] at counted
+  rw [postedKey] at tracked payments ⊢
+  intro running site child entered path atCall spawn checkpoint gas depth nonstatic made
+  obtain ⟨result, cap, accepted⟩ := counted running site child entered path atCall spawn checkpoint gas depth
+    nonstatic made
+  obtain ⟨c, recorded, role⟩ := payments running site child entered path atCall spawn checkpoint made
+  have settled := Lp.takeReturn_result recorded.item result
+  have found := recorded.seen
+  rw [recorded.after_success _ _ _ _ _ _ settled] at found
+  have next := firstTake_keeps_secondToken apart member0 read positive (stage.fits positive) distinct
+    unlocked protectedManager checkpoint (tracked running site child entered path atCall spawn checkpoint made)
+    recorded.message recorded.item role (outside0 _ role.2.1.2) (recorded.message.symm ▸ nonstatic)
+    (.inl role.2.1.2) (fun value => absurd (by rw [← recorded.message]; exact role.2.2.2.2.1) value)
+    settled ours found keeps zero covered
+  exact ⟨⟨result.output, result.gas, result.meter, result.world, result.sub, result.trail,
+    result.settled, next, result.post⟩, cap, accepted⟩
 
 end Blanc.V4

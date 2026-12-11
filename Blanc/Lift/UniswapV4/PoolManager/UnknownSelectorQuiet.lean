@@ -84,12 +84,17 @@ theorem quiet0f : scanInB (fun p _ => quietAt decT p) [] (treeScan cert.entries 
 private theorem closedNil (q : Nat → Bool) : ScanClosed cert (fun p _ => q p = true) [] :=
   fun _ hk => absurd hk List.not_mem_nil
 
-/-- **A frame called with `transfer`'s selector is quiet**: no node of its spine executes an
-`SSTORE` or a message operation, whatever its exit. -/
-theorem unknownSelector_quiet {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+/-- **A frame called with a selector the dispatch rejects is quiet**: for a selector word `sel`
+whose dispatch scan from the node after the selector's `SHR` checks (`hchk`) and is quiet (`hq`),
+no node of the spine of a frame entered with it executes an `SSTORE` or a message operation,
+whatever its exit. -/
+theorem selectorWord_quiet (sel : U256)
+    (hchk : checkNode code cert.entries 0 0x18 [.const sel, .unk] tail18 = true)
+    (hq : scanInB (fun p _ => quietAt decT p) [] (treeScan cert.entries 0x18 [.const sel, .unk] tail18) = true)
+    {F : Frame.Run.Node} (hcode : F.start.context.code = code)
     (hpc : F.start.pc = 0) (hst : F.start.state.stack = [])
     (hsel : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat =
-      transferSelector) :
+      sel) :
     ∀ x ∈ Frame.Run.spine F.run, quietAt code.getOp x.start.pc = true := by
   suffices h : ∀ x ∈ Frame.Run.spine F.run, QuietT x.start.pc by
     intro x hx
@@ -176,15 +181,47 @@ theorem unknownSelector_quiet {F : Frame.Run.Node} (hcode : F.start.context.code
     have hp15' : n15.start.pc = 0x18 := by rw [hp15]; rfl
     have hcode15 : n15.start.context.code = code := by rw [hc15, hcode]
     have hsel' : Bytes.toU256 (ctx.calldata.sliceD (Bytes.toU256 []).toNat 32 0) >>>
-        (Bytes.toU256 [0xe0]).toNat = transferSelector := hsel
+        (Bytes.toU256 [0xe0]).toNat = sel := hsel
     rw [hsel'] at hs15
-    have hchk := check18
-    have hscan := (scanIn_of_scanInB quiet18 : ScanIn (fun p _ => QuietT p) [] _)
+    have hscan := (scanIn_of_scanInB hq : ScanIn (fun p _ => QuietT p) [] _)
     rw [← hp15'] at hchk hscan
-    rcases prefix_scan hc ((closedNil (quietAt decT) : ScanClosed cert (fun p _ => QuietT p) [])) _ n15 (Nat.lt_succ_self _) hcode15 0 frame18
-        tail18 0 [transferSelector, Bytes.toU256 [0xa0]] [] hchk (by rw [hs15]; rfl)
+    rcases prefix_scan hc ((closedNil (quietAt decT) : ScanClosed cert (fun p _ => QuietT p) [])) _ n15 (Nat.lt_succ_self _) hcode15 0 [.const sel, .unk]
+        tail18 0 [sel, Bytes.toU256 [0xa0]] [] hchk (by rw [hs15]; rfl)
         (.cons rfl (.cons trivial .nil)) hscan with h | ⟨hret, -⟩
     · exact fun x hx => NodeIn.pc (Q := QuietT) (h x hx)
-    · exact absurd hret (by decide)
+    · rcases List.mem_cons.mp hret with h | h
+      · cases h
+      rcases List.mem_cons.mp h with h | h
+      · cases h
+      · cases h
+
+/-- **A frame called with `transfer`'s selector is quiet**: no node of its spine executes an
+`SSTORE` or a message operation, whatever its exit. -/
+theorem unknownSelector_quiet {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+    (hpc : F.start.pc = 0) (hst : F.start.state.stack = [])
+    (hsel : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat =
+      transferSelector) :
+    ∀ x ∈ Frame.Run.spine F.run, quietAt code.getOp x.start.pc = true :=
+  selectorWord_quiet transferSelector check18 quiet18 hcode hpc hst hsel
+
+/-- `notifyUnsubscribe(uint256)`'s selector, as the dispatch compares it. -/
+def notifyUnsubscribeSelector : U256 := Bytes.toU256 [0xaf, 0x45, 0xdd, 0x14]
+
+theorem check18Notify : checkNode code cert.entries 0 0x18 [.const notifyUnsubscribeSelector, .unk]
+    tail18 = true :=
+  checkNode_of_fast codeTrie (by decide +kernel)
+
+theorem quiet18Notify : scanInB (fun p _ => quietAt decT p) []
+    (treeScan cert.entries 0x18 [.const notifyUnsubscribeSelector, .unk] tail18) = true := by
+  decide +kernel
+
+/-- **A frame called with `notifyUnsubscribe`'s selector is quiet**: the manager does not dispatch
+it, so no node of the frame's spine executes an `SSTORE` or a message operation. -/
+theorem notifyUnsubscribe_quiet {F : Frame.Run.Node} (hcode : F.start.context.code = code)
+    (hpc : F.start.pc = 0) (hst : F.start.state.stack = [])
+    (hsel : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat =
+      notifyUnsubscribeSelector) :
+    ∀ x ∈ Frame.Run.spine F.run, quietAt code.getOp x.start.pc = true :=
+  selectorWord_quiet notifyUnsubscribeSelector check18Notify quiet18Notify hcode hpc hst hsel
 
 end Blanc.Lift.UniswapV4.PoolManager

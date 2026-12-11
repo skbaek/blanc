@@ -2680,6 +2680,7 @@ def TakePairTransferWithPostedWorld (child : Frame) (currency : U256)
     gFloor ≤ nested.message.gas →
     dFloor ≤ nested.message.context.depthLeft →
     nested.message.context.isStatic = false →
+    PoolManager.GasUnlock.TakeSpawn child currency nested.message →
     ∃ result : PoolManager.GasUnlock.TakeTransferReturn nested postWorld,
       nested.message.gas ≤ result.gas + gFloor ∧
       (currency ≠ 0 →
@@ -2699,6 +2700,7 @@ private def TakePairTransferBounded (child : Frame) (currency : U256)
     nested.message.gas ≤ upper →
     dFloor ≤ nested.message.context.depthLeft →
     nested.message.context.isStatic = false →
+    PoolManager.GasUnlock.TakeSpawn child currency nested.message →
     ∃ result : PoolManager.GasUnlock.TakeTransferReturn nested postWorld,
       nested.message.gas ≤ result.gas + spend ∧
       (currency ≠ 0 →
@@ -2710,14 +2712,14 @@ private theorem takePairTransferWithPostedWorld_bounded {child : Frame} {currenc
     {postedWorld : World} {gFloor dFloor upper : Nat} {postWorld : World → Prop}
     (transfer : TakePairTransferWithPostedWorld child currency postedWorld gFloor dFloor postWorld) :
     TakePairTransferBounded child currency postedWorld gFloor gFloor dFloor upper postWorld :=
-  fun running site nested entered beforeCall atCall spawned posted gasFloor _ depthFloor notStatic =>
-    transfer running site nested entered beforeCall atCall spawned posted gasFloor depthFloor notStatic
+  fun running site nested entered beforeCall atCall spawned posted gasFloor _ depthFloor notStatic spawn =>
+    transfer running site nested entered beforeCall atCall spawned posted gasFloor depthFloor notStatic spawn
 
 private theorem takePairTransfer_bounded {child : Frame} {currency : U256}
     {postedWorld : World} {upper : Nat} {postWorld : World → Prop}
     (transfer : TakePairTransfer child currency postWorld) :
     TakePairTransferBounded child currency postedWorld 0 upper 0 upper postWorld :=
-  fun running site nested entered beforeCall atCall spawned _ _ gasUpper _ _ => by
+  fun running site nested entered beforeCall atCall spawned _ _ gasUpper _ _ _ => by
     obtain ⟨result, accepted⟩ := transfer running site nested entered beforeCall atCall spawned
     exact ⟨result, by omega, accepted⟩
 
@@ -2747,6 +2749,13 @@ def TakeCall (ctx : CallContext) (currency selected amount : U256) (W : World)
     [PoolManager.GasUnlock.TakeTransferCall made.message.context currency.toAddress.toU256
       selected.toAddress.toU256 amount
       (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency))]
+
+/-- **The take a TAKE_PAIR arm spawns**: a call to the manager on `take`'s call data for the
+currency `currency`, the recipient `selected` and `amount` (both as addresses). -/
+def TakeOfPair (currency selected amount : U256) (take : Frame) : Prop :=
+  take.message.context.recipient = managerWord.toAddress ∧
+    take.message.context.calldata = PoolManager.GasUnlock.takePacket currency.toAddress.toU256
+      selected.toAddress.toU256 amount
 
 /-- The caller grants a take enough gas and depth to forward both requested floors. -/
 def TakeHasGasDepth (gas depth : Nat) (made : Blanc.Chain.CallView.Call) : Prop :=
@@ -2854,8 +2863,8 @@ private theorem takePair_positiveDeltaWithWorldKeeps {ctx : CallContext} {s : Fr
     (notStatic : ctx.isStatic = false) (depth : 2 + dFloor ≤ ctx.depthLeft)
     (warm : managerWord.toAddress ∈ s.accessedAddresses)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
-    (ordinary : getDelegatedCodeAddress (W.state.get
-      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none)
+    (ordinary : recipientTag currency ≠ 0 →
+      getDelegatedCodeAddress (W.state.get (recipientTag currency).toAddress).code = none)
     (funds : recipientTag currency = 0 → ¬ (W.state.get managerWord.toAddress).balance < delta)
     (size : m.size = 992) (free : m.wordAt 0x40 = q.toU256)
     (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
@@ -2864,6 +2873,7 @@ private theorem takePair_positiveDeltaWithWorldKeeps {ctx : CallContext} {s : Fr
     (success : ∀ site child, Nonempty (Frame.Run.Prefix ⟨0x39bb, ctx, s⟩ site) →
       site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call q 0, false⟩ 0x3f52) →
       child.checkpoint.stack = q.toU256 :: ret :: S → child.checkpoint.world = W →
+      TakeOfPair currency selected delta child →
       TakePairTransferBounded child (recipientTag currency)
         (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency))
         gFloor spend dFloor (G + 2300) postWorld) :
@@ -2925,8 +2935,8 @@ private theorem takePair_positiveDeltaWithWorldKeeps {ctx : CallContext} {s : Fr
       (PoolManager.deltaSlotU256 ctx.recipient.toU256 (recipientTag currency)) = _
     rw [savedWorld, takePair_debitSlot]
     exact credit
-  have childOrdinary : getDelegatedCodeAddress (child.checkpoint.world.state.get
-      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none := by
+  have childOrdinary : recipientTag currency ≠ 0 → getDelegatedCodeAddress (child.checkpoint.world.state.get
+      (recipientTag currency).toAddress).code = none := by
     rw [savedWorld]
     exact ordinary
   have childFunds : recipientTag currency = 0 →
@@ -2953,8 +2963,10 @@ private theorem takePair_positiveDeltaWithWorldKeeps {ctx : CallContext} {s : Fr
       rfl fork rfl childStatic rfl (canonical currency) (canonical selected) childLock
       nonzero fits childDistinct childCredit childOrdinary childFunds childDepth enough childWidth
       (fun running nestedSite nested entered beforeTransfer atTransfer spawnedTransfer posted
-          nestedGasFloor nestedGasUpper nestedDepth nestedStatic =>
+          nestedGasFloor nestedGasUpper nestedDepth nestedStatic nestedSpawn =>
         success _ child ⟨before.1⟩ rfl spawn rfl savedWorld
+          ⟨rfl, show PoolManager.GasUnlock.takePacket (recipientTag currency) (recipientTag selected) delta = _ by
+            rw [masked currency, masked selected]⟩
           running nestedSite nested entered beforeTransfer atTransfer spawnedTransfer (by
             have actualPosted : nested.checkpoint.world =
                 PoolManager.GasUnlock.takePostedWorld child.checkpoint.world managerWord.toAddress
@@ -2987,7 +2999,7 @@ private theorem takePair_positiveDeltaWithWorldKeeps {ctx : CallContext} {s : Fr
             rw [nestedDepth]
             change dFloor ≤ (ctx.depthLeft - 1) - 1
             omega)
-          nestedStatic)
+          nestedStatic nestedSpawn)
   have savedSize : child.checkpoint.memory.size = 992 := by
     change memorySizeAfterAccesses state.machine.memory.size [(q, 100), (q, 0)] = 992
     rw [savedMemory, paid]
@@ -3079,8 +3091,8 @@ private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.S
     (notStatic : ctx.isStatic = false) (depth : 2 + dFloor ≤ ctx.depthLeft)
     (warm : managerWord.toAddress ∈ s.accessedAddresses)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
-    (ordinary : getDelegatedCodeAddress (W.state.get
-      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none)
+    (ordinary : recipientTag currency ≠ 0 →
+      getDelegatedCodeAddress (W.state.get (recipientTag currency).toAddress).code = none)
     (funds : recipientTag currency = 0 → ¬ (W.state.get managerWord.toAddress).balance < delta)
     (size : m.size = 992) (free : m.wordAt 0x40 = q.toU256)
     (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
@@ -3098,7 +3110,8 @@ private theorem takePair_positiveDeltaWithWorld {ctx : CallContext} {s : Frame.S
         (G - (c + 390)) / 64 ≤ remaining ∧ G - (c + 36018 + spend) ≤ remaining ∧
         remaining ≤ G - (c + 390) ∧ Sh W' e.state S m' remaining 162 :=
   (takePair_positiveDeltaWithWorldKeeps hc fork h nonzero fits credit distinct unlocked notStatic
-    depth warm installed ordinary funds size free pointer dest gas width room success).any
+    depth warm installed ordinary funds size free pointer dest gas width room
+    fun site child path atCall spawn stack world _ => success site child path atCall spawn stack world).any
 
 /-- `takePair_positiveDelta`, keeping the arm's one call: the take of the manager (`TakeCall`),
 whose own one call is the take's transfer. -/
@@ -3116,8 +3129,8 @@ theorem takePair_positiveDeltaKeeps {ctx : CallContext} {s : Frame.State} {W : W
     (notStatic : ctx.isStatic = false) (depth : 2 ≤ ctx.depthLeft)
     (warm : managerWord.toAddress ∈ s.accessedAddresses)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
-    (ordinary : getDelegatedCodeAddress (W.state.get
-      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none)
+    (ordinary : recipientTag currency ≠ 0 →
+      getDelegatedCodeAddress (W.state.get (recipientTag currency).toAddress).code = none)
     (funds : recipientTag currency = 0 → ¬ (W.state.get managerWord.toAddress).balance < delta)
     (size : m.size = 992) (free : m.wordAt 0x40 = q.toU256)
     (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
@@ -3136,7 +3149,7 @@ theorem takePair_positiveDeltaKeeps {ctx : CallContext} {s : Frame.State} {W : W
   (takePair_positiveDeltaWithWorldKeeps (gFloor := 0) (spend := G + 2300) (dFloor := 0) hc fork h nonzero
     fits credit distinct unlocked notStatic (by omega) warm installed ordinary funds size free pointer
     dest (by unfold takePairArmGas inv64; omega) width room
-    (fun site child beforeCall atCall spawn stack _ =>
+    (fun site child beforeCall atCall spawn stack _ _ =>
       takePairTransfer_bounded (success site child beforeCall atCall spawn stack))).mono
     (fun _ h => Blanc.Chain.CallView.CallsAre.mono (.cons (fun _ _ record => record.1) .nil) h)
     (fun _ ⟨pc, sameCtx, stillWarm, W', m', remaining, post, paid, ptr, low, _, high, ready⟩ =>
@@ -3160,8 +3173,8 @@ theorem takePair_positiveDelta {ctx : CallContext} {s : Frame.State} {W : World}
     (notStatic : ctx.isStatic = false) (depth : 2 ≤ ctx.depthLeft)
     (warm : managerWord.toAddress ∈ s.accessedAddresses)
     (installed : (W.state.get managerWord.toAddress).code = PoolManager.code)
-    (ordinary : getDelegatedCodeAddress (W.state.get
-      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none)
+    (ordinary : recipientTag currency ≠ 0 →
+      getDelegatedCodeAddress (W.state.get (recipientTag currency).toAddress).code = none)
     (funds : recipientTag currency = 0 → ¬ (W.state.get managerWord.toAddress).balance < delta)
     (size : m.size = 992) (free : m.wordAt 0x40 = q.toU256)
     (pointer : q = 0x2a0 ∨ q = 0x340 ∨ q = 0x2c0 ∨ q = 0x360)
@@ -3283,9 +3296,8 @@ structure TakePairStage (ctx : CallContext) (W : World) (currency selected : U25
     currencyDeltaKey ctx currency ≠ PoolManager.countSlotU256
   unlocked : takePairCredit ctx W currency ≠ 0 →
     (W.transientStorage.getD managerWord.toAddress .empty).get PoolManager.GasUnlock.unlockKey ≠ 0
-  ordinary : takePairCredit ctx W currency ≠ 0 →
-    getDelegatedCodeAddress (W.state.get
-      ((if recipientTag currency = 0 then recipientTag selected else recipientTag currency).toAddress)).code = none
+  ordinary : takePairCredit ctx W currency ≠ 0 → recipientTag currency ≠ 0 →
+    getDelegatedCodeAddress (W.state.get (recipientTag currency).toAddress).code = none
   funds : takePairCredit ctx W currency ≠ 0 → recipientTag currency = 0 →
     ¬ (W.state.get managerWord.toAddress).balance < takePairCredit ctx W currency
 
@@ -3308,6 +3320,7 @@ private theorem takePair_branchCreditKeeps {ctx : CallContext} {s : Frame.State}
       site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call q 0, false⟩ 0x3f52) →
       child.checkpoint.stack = q.toU256 :: ret :: S → child.checkpoint.world = W →
       takePairCredit ctx W currency ≠ 0 →
+      TakeOfPair currency selected (takePairCredit ctx W currency) child →
       TakePairTransferBounded child (recipientTag currency)
         (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency))
         gFloor spend dFloor (G + 2300) postWorld) :
@@ -3342,8 +3355,8 @@ private theorem takePair_branchCreditKeeps {ctx : CallContext} {s : Frame.State}
         (dFloor := dFloor) hc fork h empty wordFits credit
         (stage.distinct nonzero) (stage.unlocked nonzero) notStatic depth warm stage.installed
         (stage.ordinary nonzero) hasFunds size free pointer dest gas width room
-        (fun site child beforeCall atCall spawned stack checkpointWorld =>
-          success site child beforeCall atCall spawned stack checkpointWorld nonzero)
+        (fun site child beforeCall atCall spawned stack checkpointWorld pair =>
+          success site child beforeCall atCall spawned stack checkpointWorld nonzero (credit ▸ pair))
     have more : balance - 162 ≤ G - c := by omega
     have refundLow' : G - (c + 36180 + spend) ≤ balance - 162 := by omega
     have rest : Sh W' last.state S m' (balance - 162) 0 :=
@@ -3379,7 +3392,8 @@ private theorem takePair_branchCredit {ctx : CallContext} {s : Frame.State} {W :
         (G - (c + 390)) / 64 - 162 ≤ remaining ∧ G - (c + 36180 + spend) ≤ remaining ∧
         remaining ≤ G - c ∧ Sh W' e.state S m' remaining 0 :=
   (takePair_branchCreditKeeps hc fork h credit stage notStatic depth warm size free pointer dest gas
-    width room zeroPost success).any
+    width room zeroPost fun site child path atCall spawn stack world live _ =>
+      success site child path atCall spawn stack world live).any
 
 /-- `takePair_applyCredit`, keeping the arm's calls (`takeCalls`). -/
 private theorem takePair_applyCreditKeeps {ctx : CallContext} {s : Frame.State} {W : World}
@@ -3400,6 +3414,7 @@ private theorem takePair_applyCreditKeeps {ctx : CallContext} {s : Frame.State} 
       site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call q 0, false⟩ 0x3f52) →
       child.checkpoint.stack = q.toU256 :: ret :: S → child.checkpoint.world = W →
       takePairCredit ctx W currency ≠ 0 →
+      TakeOfPair currency selected (takePairCredit ctx W currency) child →
       TakePairTransferBounded child (recipientTag currency)
         (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency))
         gFloor spend dFloor (G + 2300) postWorld) :
@@ -3423,8 +3438,9 @@ private theorem takePair_applyCreditKeeps {ctx : CallContext} {s : Frame.State} 
       (postWorld := postWorld) hc fork ready
       (Eq.refl (takePairCredit ctx W currency)) stage notStatic depth
       (guard.1.warm warm) size free pointer dest gas width room zeroPost
-      (fun site child ⟨beforeCall⟩ atCall spawn stack checkpointWorld nonzero =>
-        success site child ⟨Frame.Run.append guard.1 beforeCall⟩ atCall spawn stack checkpointWorld nonzero)
+      (fun site child ⟨beforeCall⟩ atCall spawn stack checkpointWorld nonzero pair =>
+        success site child ⟨Frame.Run.append guard.1 beforeCall⟩ atCall spawn stack checkpointWorld nonzero
+          pair)
   exact ReachKeeps.prefix guard ⟨last, tail, calls, atDest, sameContext, W', m', remaining, post, paid,
     pointerWord, lower, refundLow, upper, returned⟩
 
@@ -3457,7 +3473,8 @@ private theorem takePair_applyCredit {ctx : CallContext} {s : Frame.State} {W : 
         (G - (c + 38 + 390)) / 64 - 162 ≤ remaining ∧ G - (c + 38 + 36180 + spend) ≤ remaining ∧
         remaining ≤ G - (c + 38) ∧ Sh W' e.state S m' remaining 0 :=
   (takePair_applyCreditKeeps hc fork h stage notStatic depth warm size free pointer dest gas width
-    room zeroPost success).any
+    room zeroPost fun site child path atCall spawn stack world live _ =>
+      success site child path atCall spawn stack world live).any
 
 private def takeTransferReturn_withPost {child : Frame} {P Q : World → Prop}
     (result : PoolManager.GasUnlock.TakeTransferReturn child P) (post : Q result.world) :
@@ -3492,6 +3509,7 @@ private theorem takePair_finishCallbackWithMiddleCoreWithQueries (query : QueryO
       site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call (p + 32) 0, false⟩ 0x3f52) →
       child.checkpoint.stack[1]? = some 0x413e → child.checkpoint.world = W →
       takePairCredit ctx W currency0 ≠ 0 →
+      TakeOfPair currency0 selected (takePairCredit ctx W currency0) child →
       TakePairTransferBounded child (recipientTag currency0)
         (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency0))
         g0 spend0 d0 (G + 2300) (fun W' => TakePairStage ctx W' currency1 selected ∧ middle W'))
@@ -3499,6 +3517,7 @@ private theorem takePair_finishCallbackWithMiddleCoreWithQueries (query : QueryO
       site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call (p + 64) 0, false⟩ 0x3f52) →
       child.checkpoint.stack[1]? = some 0x2b5 → middle child.checkpoint.world →
       takePairCredit ctx child.checkpoint.world currency1 ≠ 0 →
+      TakeOfPair currency1 selected (takePairCredit ctx child.checkpoint.world currency1) child →
       TakePairTransferBounded child (recipientTag currency1)
         (PoolManager.GasUnlock.takePostedWorld child.checkpoint.world managerWord.toAddress
           (currencyDeltaKey ctx currency1))
@@ -3532,9 +3551,9 @@ private theorem takePair_finishCallbackWithMiddleCoreWithQueries (query : QueryO
       hc fork ready0 stage0 notStatic (by omega) warm0 paid0 free0
       (q1.elim Or.inl (fun hq => Or.inr (Or.inl hq)))
       (by decide +kernel) (by omega) width (by simp only [S, List.length_cons, List.length_nil]; decide) skip0
-      (fun site child ⟨beforeCall⟩ atCall spawn stack checkpointWorld nonzero =>
+      (fun site child ⟨beforeCall⟩ atCall spawn stack checkpointWorld nonzero pair =>
         transfer0 site child ⟨Frame.Run.append query0 beforeCall⟩ atCall spawn
-          (by simp only [stack, List.getElem?_cons_succ, List.getElem?_cons_zero]) checkpointWorld nonzero)
+          (by simp only [stack, List.getElem?_cons_succ, List.getElem?_cons_zero]) checkpointWorld nonzero pair)
   change pc = 0x413e at atMiddle
   change actual = ctx at sameContext
   subst pc
@@ -3562,18 +3581,19 @@ private theorem takePair_finishCallbackWithMiddleCoreWithQueries (query : QueryO
       (postWorld := postWorld) hc fork ready2 stage1 notStatic (by omega) warm1 paid1 free2
       (Or.inr (Or.inr q2)) (by decide +kernel) arm1Gas width1
       (by simp only [S, List.length_cons, List.length_nil]; decide) (skip1 W1 stage1 middle1)
-      (fun site child ⟨beforeCall⟩ atCall spawn stack checkpointWorld nonzero => by
+      (fun site child ⟨beforeCall⟩ atCall spawn stack checkpointWorld nonzero pair => by
         intro running nestedSite nested entered beforeTransfer atTransfer spawnedTransfer posted
-          nestedGasFloor nestedGasUpper nestedDepth nestedStatic
+          nestedGasFloor nestedGasUpper nestedDepth nestedStatic nestedSpawn
         have raw := transfer1 site child
           ⟨Frame.Run.append query0 (Frame.Run.append take0 (Frame.Run.append query1 beforeCall))⟩
           atCall (by simpa only [Nat.add_assoc] using spawn)
           (by simp only [stack, List.getElem?_cons_succ, List.getElem?_cons_zero])
           (checkpointWorld.symm ▸ middle1) (checkpointWorld.symm ▸ nonzero)
+          (by rw [checkpointWorld]; exact pair)
           running nestedSite nested entered beforeTransfer atTransfer spawnedTransfer
           (by simpa only [checkpointWorld] using posted)
           nestedGasFloor (nestedGasUpper.trans (Nat.add_le_add_right (upper1.trans (Nat.sub_le _ _)) 2300))
-          nestedDepth nestedStatic
+          nestedDepth nestedStatic nestedSpawn
         exact raw)
   change pc = 0x2b5 at atReturn
   change actual = ctx at sameContext
@@ -3631,7 +3651,9 @@ private theorem takePair_finishCallbackWithMiddleCoreKeeps {ctx : CallContext} {
     (currency0 := currency0) (currency1 := currency1) (selected := selected) (m := m) (G := G) (c := c)
     (p := p) (g0 := g0) (g1 := g1) (spend0 := spend0) (spend1 := spend1) (d0 := d0) (d1 := d1)
     (middle := middle) (postWorld := postWorld) hc fork h notStatic depth size free pointer gas0 gas1 width
-    stage0 skip0 skip1 transfer0 transfer1
+    stage0 skip0 skip1 (fun site child path atCall spawn stack world live _ =>
+      transfer0 site child path atCall spawn stack world live)
+    (fun site child path atCall spawn stack mid live _ => transfer1 site child path atCall spawn stack mid live)
   ⟨out, W1, run.mono (fun _ seen => takePairObservedCalls_forgetFloors .message seen), rest⟩
 
 private theorem takePair_finishCallbackWithMiddleCore {ctx : CallContext} {s : Frame.State} {W : World}
@@ -3693,6 +3715,7 @@ private theorem takePair_finishCallbackWithMiddleWithQueries (query : QueryObser
       site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call (p + 32) 0, false⟩ 0x3f52) →
       child.checkpoint.stack[1]? = some 0x413e → child.checkpoint.world = W →
       takePairCredit ctx W currency0 ≠ 0 →
+      TakeOfPair currency0 selected (takePairCredit ctx W currency0) child →
       TakePairTransferWithPostedWorld child (recipientTag currency0)
         (PoolManager.GasUnlock.takePostedWorld W managerWord.toAddress (currencyDeltaKey ctx currency0))
         g0 d0 (fun W' => TakePairStage ctx W' currency1 selected ∧ middle W'))
@@ -3700,6 +3723,7 @@ private theorem takePair_finishCallbackWithMiddleWithQueries (query : QueryObser
       site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call (p + 64) 0, false⟩ 0x3f52) →
       child.checkpoint.stack[1]? = some 0x2b5 → middle child.checkpoint.world →
       takePairCredit ctx child.checkpoint.world currency1 ≠ 0 →
+      TakeOfPair currency1 selected (takePairCredit ctx child.checkpoint.world currency1) child →
       TakePairTransferWithPostedWorld child (recipientTag currency1)
         (PoolManager.GasUnlock.takePostedWorld child.checkpoint.world managerWord.toAddress
           (currencyDeltaKey ctx currency1)) g1 d1 postWorld)
@@ -3716,12 +3740,12 @@ private theorem takePair_finishCallbackWithMiddleWithQueries (query : QueryObser
     (by unfold takePairBodyGas at gas; omega)
     (Or.inl (by unfold takePairBodyGas at gas; omega))
     width stage0 skip0 skip1
-    (fun site child path atCall spawn stack checkpointWorld nonzero =>
+    (fun site child path atCall spawn stack checkpointWorld nonzero pair =>
       takePairTransferWithPostedWorld_bounded
-        (transfer0 site child path atCall spawn stack checkpointWorld nonzero))
-    (fun site child path atCall spawn stack mid nonzero =>
+        (transfer0 site child path atCall spawn stack checkpointWorld nonzero pair))
+    (fun site child path atCall spawn stack mid nonzero pair =>
       takePairTransferWithPostedWorld_bounded
-        (transfer1 site child path atCall spawn stack mid nonzero))
+        (transfer1 site child path atCall spawn stack mid nonzero pair))
   cases keepFloors
   · exact ⟨out, W1, run.mono (fun _ seen => takePairObservedCalls_forgetFloors query seen), rest⟩
   · exact ⟨out, W1, run, rest⟩
@@ -3761,7 +3785,9 @@ theorem takePair_finishCallbackWithMiddleKeeps {ctx : CallContext} {s : Frame.St
   takePair_finishCallbackWithMiddleWithQueries .message (ctx := ctx) (s := s) (W := W)
     (currency0 := currency0) (currency1 := currency1) (selected := selected) (m := m) (G := G) (c := c)
     (p := p) (g0 := g0) (g1 := g1) (d0 := d0) (d1 := d1) (middle := middle) (postWorld := postWorld) hc
-    fork h notStatic depth size free pointer gas width stage0 skip0 skip1 transfer0 transfer1
+    fork h notStatic depth size free pointer gas width stage0 skip0 skip1
+    (fun site child path atCall spawn stack world live _ => transfer0 site child path atCall spawn stack world live)
+    (fun site child path atCall spawn stack mid live _ => transfer1 site child path atCall spawn stack mid live)
 
 /-- Execute the two takes while preserving a caller-selected property of the
 intermediate world through the second credit's zero and positive branches. -/
@@ -3833,7 +3859,7 @@ theorem takePair_finishCallbackKeeps {ctx : CallContext} {s : Frame.State} {W : 
       width stage0 (fun zero => ⟨skip0 zero, trivial⟩)
       (fun W' stage _ => skip1 W' stage) ?_ ?_)
   · intro site child beforeCall atCall spawn stack _ _ running nestedSite nested entered run
-      nestedAt nestedStep _ _ gasUpper _ _
+      nestedAt nestedStep _ _ gasUpper _ _ _
     obtain ⟨result, accepted⟩ :=
       transfer0 site child beforeCall atCall spawn stack running nestedSite nested entered run nestedAt nestedStep
     let marked := takeTransferReturn_withPost
@@ -4147,9 +4173,9 @@ private theorem takePairTransfer_mapPost {child : Frame} {currency : U256} {post
     (transfer : TakePairTransferWithPostedWorld child currency postedWorld gFloor dFloor P)
     (map : ∀ W, P W → Q W) :
     TakePairTransferWithPostedWorld child currency postedWorld gFloor dFloor Q := by
-  intro running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic
+  intro running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic spawn
   obtain ⟨result, spendCap, accepted⟩ :=
-    transfer running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic
+    transfer running site nested entered path atCall spawned checkpoint gasFloor depthFloor notStatic spawn
   let marked := takeTransferReturn_withPost (Q := Q) result (map _ result.post)
   exact ⟨marked, spendCap, accepted⟩
 
@@ -4184,6 +4210,7 @@ private theorem takePair_finishCallback_countZeroFinalWithQueries (query : Query
       site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call (p + 32) 0, false⟩ 0x3f52) →
       child.checkpoint.stack[1]? = some 0x413e → child.checkpoint.world = W →
       takePairCredit ctx W currency0 ≠ 0 →
+      TakeOfPair currency0 selected (takePairCredit ctx W currency0) child →
       TakePairTransferWithPostedWorld child (recipientTag currency0) posted0 g0 d0
         (fun w => carry w ∧ TakePairStage ctx w currency1 selected ∧
           count w = count posted0 ∧ lowCredit w = lowCredit posted0)) →
@@ -4192,6 +4219,7 @@ private theorem takePair_finishCallback_countZeroFinalWithQueries (query : Query
       child.checkpoint.stack[1]? = some 0x2b5 → lowCredit child.checkpoint.world = credit1 →
       count child.checkpoint.world = (if credit1 = 0 then 0 else 1) →
       (carry child.checkpoint.world ∧ takePairCredit ctx child.checkpoint.world currency1 ≠ 0) →
+      TakeOfPair currency1 selected (takePairCredit ctx child.checkpoint.world currency1) child →
       TakePairTransferWithPostedWorld child (recipientTag currency1) (posted1 child.checkpoint.world)
         g1 d1 (fun w => final w ∧ count w = count (posted1 child.checkpoint.world))) →
     ∃ out W1, RunKeeps ⟨0x412c, ctx, s⟩
@@ -4224,7 +4252,7 @@ private theorem takePair_finishCallback_countZeroFinalWithQueries (query : Query
     (fun w _ mid zero => by
       have empty : credit1 = 0 := ((read1 w).trans mid.2.1).symm.trans zero
       exact ⟨skipFinal w mid.1, by simpa only [ite_eq_left empty] using mid.2.2⟩)
-    (fun site child path atCall spawn stack sameWorld live => by
+    (fun site child path atCall spawn stack sameWorld live pair => by
       have highLive : credit0 ≠ 0 := fun zero => live (read0.trans zero)
       have postedEq : posted0 = PoolManager.GasUnlock.takePostedWorld W managerCtx.recipient key0 :=
         congrArg (fun a => PoolManager.GasUnlock.takePostedWorld W a key0) manager.symm
@@ -4239,10 +4267,10 @@ private theorem takePair_finishCallback_countZeroFinalWithQueries (query : Query
             lowCredit W := PoolManager.GasUnlock.takePostedWorld_otherWord W managerCtx.recipient keys secondKey
         exact sameCredit.trans secondCredit
       rw [mapped0]
-      exact takePairTransfer_mapPost (transfer0 site child path atCall spawn stack sameWorld live)
+      exact takePairTransfer_mapPost (transfer0 site child path atCall spawn stack sameWorld live pair)
         (fun _ ⟨carried, stage, preservedCount, preservedCredit⟩ =>
           ⟨stage, carried, preservedCredit.trans creditPosted, preservedCount.trans countPosted⟩))
-    (fun site child path atCall spawn stack mid live => by
+    (fun site child path atCall spawn stack mid live pair => by
       let w := child.checkpoint.world
       have lowLive : credit1 ≠ 0 := fun zero => live (((read1 w).trans mid.2.1).trans zero)
       have postedEq : posted1 w = PoolManager.GasUnlock.takePostedWorld w managerCtx.recipient key1 :=
@@ -4254,7 +4282,8 @@ private theorem takePair_finishCallback_countZeroFinalWithQueries (query : Query
         rw [postedEq]
         exact takePair_countAfterDebit w managerCtx secondKey countBefore
       rw [mapped1]
-      exact takePairTransfer_mapPost (transfer1 site child path atCall spawn stack mid.2.1 mid.2.2 ⟨mid.1, live⟩)
+      exact takePairTransfer_mapPost
+        (transfer1 site child path atCall spawn stack mid.2.1 mid.2.2 ⟨mid.1, live⟩ pair)
         (fun _ ⟨fin, preservedCount⟩ => ⟨fin, preservedCount.trans countPosted⟩))
   obtain ⟨out, W1, run, _, mid, zero⟩ := finished
   rw [read0, (read1 W1).trans mid.2.1] at run
@@ -4309,8 +4338,9 @@ private theorem takePair_finishCallback_countZeroWithQueries (query : QueryObser
   obtain ⟨out, W1, run, carried, counted, zero, _⟩ :=
     takePair_finishCallback_countZeroFinalWithQueries query keepFloors (final := fun _ => True)
       hc fork h notStatic depth size free pointer gas width manager mapped0 mapped1 keys firstKey
-      secondKey firstCredit secondCredit initialCount (fun _ _ => trivial) stage0 skip0 transfer0
-      (fun site child path atCall spawn stack credit count' live =>
+      secondKey firstCredit secondCredit initialCount (fun _ _ => trivial) stage0 skip0
+      (fun site child path atCall spawn stack world live _ => transfer0 site child path atCall spawn stack world live)
+      (fun site child path atCall spawn stack credit count' live _ =>
         takePairTransfer_mapPost (transfer1 site child path atCall spawn stack credit count' live)
           (fun _ preserved => ⟨trivial, preserved⟩))
   exact ⟨out, W1, run, carried, counted, zero⟩
@@ -4448,6 +4478,7 @@ private theorem takePair_decodeAndReturn_countZeroFinalWithQueries (query : Quer
       site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call (p + 32) 0, false⟩ 0x3f52) →
       child.checkpoint.stack[1]? = some 0x413e → child.checkpoint.world = W →
       takePairCredit ctx W currency0 ≠ 0 →
+      TakeOfPair currency0 selected (takePairCredit ctx W currency0) child →
       TakePairTransferWithPostedWorld child (recipientTag currency0) posted0 g0 d0
         (fun w => carry w ∧ TakePairStage ctx w currency1 selected ∧
           count w = count posted0 ∧ lowCredit w = lowCredit posted0)) →
@@ -4456,6 +4487,7 @@ private theorem takePair_decodeAndReturn_countZeroFinalWithQueries (query : Quer
       child.checkpoint.stack[1]? = some 0x2b5 → lowCredit child.checkpoint.world = credit1 →
       count child.checkpoint.world = (if credit1 = 0 then 0 else 1) →
       (carry child.checkpoint.world ∧ takePairCredit ctx child.checkpoint.world currency1 ≠ 0) →
+      TakeOfPair currency1 selected (takePairCredit ctx child.checkpoint.world currency1) child →
       TakePairTransferWithPostedWorld child (recipientTag currency1) (posted1 child.checkpoint.world)
         g1 d1 (fun w => final w ∧ count w = count (posted1 child.checkpoint.world))) →
     ∃ out W1, RunKeeps ⟨0x379e, ctx, s⟩
@@ -4483,10 +4515,11 @@ private theorem takePair_decodeAndReturn_countZeroFinalWithQueries (query : Quer
       R.code R.fork ready notStatic depth size free pointer (by omega) width
       manager mapped0 mapped1 keys firstKey secondKey firstCredit secondCredit initialCount skipFinal
       stage0 skip0
-      (fun site child ⟨beforeCall⟩ atCall spawn stack sameWorld live =>
-        transfer0 site child ⟨Frame.Run.append decode beforeCall⟩ atCall spawn stack sameWorld live)
-      (fun site child ⟨beforeCall⟩ atCall spawn stack nextCredit nextCount live =>
-        transfer1 site child ⟨Frame.Run.append decode beforeCall⟩ atCall spawn stack nextCredit nextCount live)
+      (fun site child ⟨beforeCall⟩ atCall spawn stack sameWorld live pair =>
+        transfer0 site child ⟨Frame.Run.append decode beforeCall⟩ atCall spawn stack sameWorld live pair)
+      (fun site child ⟨beforeCall⟩ atCall spawn stack nextCredit nextCount live pair =>
+        transfer1 site child ⟨Frame.Run.append decode beforeCall⟩ atCall spawn stack nextCredit nextCount live
+          pair)
   exact ⟨out, W1, RunKeeps.prefix decode run, countZero⟩
 
 /-- `takePair_decodeAndReturn_countZeroFinalWithQueries` with no carry to the callback's exit. -/
@@ -4539,8 +4572,9 @@ private theorem takePair_decodeAndReturn_countZeroWithQueries (query : QueryObse
   obtain ⟨out, W1, run, carried, counted, zero, _⟩ :=
     takePair_decodeAndReturn_countZeroFinalWithQueries query keepFloors (final := fun _ => True)
       R h notStatic depth size free pointer gas width manager mapped0 mapped1 keys firstKey secondKey
-      firstCredit secondCredit initialCount (fun _ _ => trivial) stage0 skip0 transfer0
-      (fun site child path atCall spawn stack credit count' live =>
+      firstCredit secondCredit initialCount (fun _ _ => trivial) stage0 skip0
+      (fun site child path atCall spawn stack world live _ => transfer0 site child path atCall spawn stack world live)
+      (fun site child path atCall spawn stack credit count' live _ =>
         takePairTransfer_mapPost (transfer1 site child path atCall spawn stack credit count' live)
           (fun _ preserved => ⟨trivial, preserved⟩))
   exact ⟨out, W1, run, carried, counted, zero⟩
@@ -4686,6 +4720,7 @@ theorem takePair_finishFromPrefix_countZeroFinalWithQueries (query : QueryObserv
       site.pc = 0x3f51 → step site = .ok (.spawn child ⟨.call (p + 32) 0, false⟩ 0x3f52) →
       child.checkpoint.stack[1]? = some 0x413e → child.checkpoint.world = W →
       takePairCredit ctx W currency0 ≠ 0 →
+      TakeOfPair currency0 selected (takePairCredit ctx W currency0) child →
       TakePairTransferWithPostedWorld child (recipientTag currency0) posted0 g0 d0
         (fun w => carry w ∧ TakePairStage ctx w currency1 selected ∧
           count w = count posted0 ∧ lowCredit w = lowCredit posted0)) →
@@ -4694,6 +4729,7 @@ theorem takePair_finishFromPrefix_countZeroFinalWithQueries (query : QueryObserv
       child.checkpoint.stack[1]? = some 0x2b5 → lowCredit child.checkpoint.world = credit1 →
       count child.checkpoint.world = (if credit1 = 0 then 0 else 1) →
       (carry child.checkpoint.world ∧ takePairCredit ctx child.checkpoint.world currency1 ≠ 0) →
+      TakeOfPair currency1 selected (takePairCredit ctx child.checkpoint.world currency1) child →
       TakePairTransferWithPostedWorld child (recipientTag currency1) (posted1 child.checkpoint.world)
         g1 d1 (fun w => final w ∧ count w = count (posted1 child.checkpoint.world))) →
     ∃ out W1, RunKeeps r
@@ -4777,8 +4813,9 @@ theorem takePair_finishFromPrefix_countZeroWithQueries (query : QueryObservation
   obtain ⟨out, W1, run, carried, counted, zero, _⟩ :=
     takePair_finishFromPrefix_countZeroFinalWithQueries query keepFloors (final := fun _ => True)
       R reached notStatic depth size free pointer gas width manager mapped0 mapped1 keys firstKey
-      secondKey firstCredit secondCredit initialCount (fun _ _ => trivial) stage0 skip0 transfer0
-      (fun site child path atCall spawn stack credit count' live =>
+      secondKey firstCredit secondCredit initialCount (fun _ _ => trivial) stage0 skip0
+      (fun site child path atCall spawn stack world live _ => transfer0 site child path atCall spawn stack world live)
+      (fun site child path atCall spawn stack credit count' live _ =>
         takePairTransfer_mapPost (transfer1 site child path atCall spawn stack credit count' live)
           (fun _ preserved => ⟨trivial, preserved⟩))
   exact ⟨out, W1, run, carried, counted, zero⟩

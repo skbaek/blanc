@@ -16,7 +16,8 @@ them follow from what it does state:
   `readAt`: the position holds liquidity there, so its pool is a model pool in `RelOn`, whose
   initialised branch orders the currencies (`Lp.currencies_ordered_of_read`).
 
-`Lp.joinPremises_of_headline'` is the join's premises with both discharged; `native` stays.
+`Lp.joinPremises_of_headline'` is the join's premises with both discharged, for currency 0 ether
+or a token.
 -/
 
 namespace Blanc.V4
@@ -49,35 +50,6 @@ theorem Lp.landing_rootsOK {hist : History} (landing : BlockInProgress hist) :
         landing.preRan record inPre root entry
     · exact Body.runRecorded_transactionOperations_calldata_length_lt_two_pow_63
         landing.gasLimit_lt landing.earlier landing.txsRan record inTxs root entry
-
-/-- **A pool holding a position with liquidity has its currencies in order**, under a related
-ghost whose seeds list the position's words: its pool is not uninitialised (the masked position
-store would read zero liquidity), so `RelOn`'s initialised branch orders the currencies. -/
-theorem currencies_ordered_of_relOn {S : List Bytes} {w : World} {G : Ghost} {p : Pos}
-    (related : RelOn S w G) (listed : ∀ x ∈ p.readPre, x ∈ S)
-    (holds : 0 < positionLiquidity w p) :
-    p.key.currency0.toU256.toNat < p.key.currency1.toU256.toNat := by
-  have idIn : p.key.idPre ∈ S :=
-    listed _ (by simp only [Pos.readPre, List.mem_cons, true_or])
-  have baseIn : poolPre p.key ∈ S :=
-    listed _ (by simp only [Pos.readPre, List.mem_cons, true_or, or_true])
-  rcases related p.key (mem_poolKeysOf_iff.mpr ⟨idIn, baseIn⟩) with ⟨-, -, ordered⟩ | ⟨uninit, -⟩
-  · exact ordered
-  · have keyIn : p.keyPre ∈ S :=
-      listed _ (by simp only [Pos.readPre, List.mem_cons, true_or, or_true])
-    have posIn : positionPre p ∈ S :=
-      listed _ (by simp only [Pos.readPre, List.mem_cons, true_or, or_true])
-    have hk : posOf p.key (liquidityKeyOf p.owner (intW p.lo.val) (intW p.hi.val) p.salt) = p := by
-      rw [posOf_liquidityKeyOf]
-      exact toPos_intW p
-    have stored := poolStoreOn_position (S := S) (w := w) (key := p.key)
-      (k := liquidityKeyOf p.owner (intW p.lo.val) (intW p.hi.val) p.salt)
-      (by rw [hk]; exact posIn) (by rw [hk]; exact keyIn)
-    rw [hk] at stored
-    have zero := congrArg Blanc.CL.Model.PositionStore.liquidity
-      (uninit.positions (liquidityKeyOf p.owner (intW p.lo.val) (intW p.hi.val) p.salt))
-    rw [stored] at zero
-    exact absurd zero (Nat.ne_of_gt holds)
 
 /-- **The pool read at the end of block `readAt` has its currencies in order**
 (`currency0 < currency1` as `uint160`). From the manager fresh by `readAt`, the ether in existence
@@ -125,27 +97,13 @@ theorem Lp.currencies_ordered_of_read {hist : History} {freshAt posmFreshAt read
   rw [pool] at ordered
   exact ordered
 
-/-- **Currency 1 is the book's token**, from the currencies in order and their conduct: currency 1
-is above currency 0, so not zero, and `CurrenciesBehave` names the book's token for it. -/
-theorem Lp.token_of_ordered {books : RuleBooks} {hist : History} {freshAt : Nat}
-    {landing : BlockInProgress hist} {c : CallTried} {held : Holding} {ask : Ask} {depth : Nat}
-    {plain : Prop}
-    (ordered : held.pool.currency0.toU256.toNat < held.pool.currency1.toU256.toNat)
-    (behave : CurrenciesBehave books hist freshAt landing c held ask depth plain) :
-    held.pool.currency1 = books.forCurrency1.token.addr := by
-  have nonzero : held.pool.currency1 ≠ 0 := by
-    intro zero
-    rw [zero] at ordered
-    exact Nat.not_lt_zero _ ordered
-  have side := behave .token1
-  simp only [currencyOf, nonzero, ↓reduceIte, RuleBooks.forSide] at side
-  exact side.1.symm
-
 /-- **The join's premises from the headline's parts**, with `rootsOK` and `token` discharged:
 `Lp.joinPremises_of_headline` with the block's top-level calls entering by `Lp.landing_rootsOK`
-and currency 1 the book's token by `Lp.token_of_ordered`, the order read at the end of block
-`readAt` (`Lp.currencies_ordered_of_read`, the ether fitting from `CurrenciesBehave`'s ether side
-and the hash premise from `CertainThroughout`). `native` stays a hypothesis. -/
+and currency 1 the book's token: were currency 1 ether, `CurrenciesBehave`'s ether side would fit
+the ether in existence, and the order read at the end of block `readAt`
+(`Lp.currencies_ordered_of_read`, with the hash premise from `CertainThroughout`) would put
+currency 0 below zero; so currency 1 is a token, the one `CurrenciesBehave` names. Currency 0 is
+ether or a token. -/
 theorem Lp.joinPremises_of_headline' {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
@@ -157,8 +115,7 @@ theorem Lp.joinPremises_of_headline' {hist : History} {freshAt posmFreshAt readA
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask depth plain)
     (certain : CertainThroughout hist readAt landing execution held)
     (same : ∀ inHist : readAt < hist.runs.length,
-      SamePosition held.t (stateWorld hist.runs[readAt].post.state) execution.running.state.world)
-    (native : held.pool.currency0 = 0) :
+      SamePosition held.t (stateWorld hist.runs[readAt].post.state) execution.running.state.world) :
     let W := execution.running.state.world
     let S := Lp.landingSeeds landing execution W held.t
     let B := books.forCurrency1
@@ -168,12 +125,15 @@ theorem Lp.joinPremises_of_headline' {hist : History} {freshAt posmFreshAt readA
     (Lp.poolKey W held.t = held.pool ∧ Lp.NoRemovalHook (Lp.poolKey W held.t) ∧
       Lp.ApprovedOrOwner W held.owner held.t ∧ ask.amount ≤ Lp.liquidity W held.t ∧
       Lp.WordsApart W held.t) ∧
-    -- 3. The token apart from the contracts.
+    -- 3. The tokens apart from the contracts; the currencies in order.
     (B.token.addr ≠ manager ∧ B.token.addr ≠ Posm.addr) ∧
+    (held.pool.currency0 ≠ 0 → held.pool.currency0 ≠ manager ∧ held.pool.currency0 ≠ Posm.addr) ∧
+    held.pool.currency0.toU256.toNat < held.pool.currency1.toU256.toNat ∧
     -- 4. The books at `W`.
     ((∃ Gh, RelOn S W Gh) ∧ (∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S) ∧
       LockFactsOn S W ∧ PreApart (S ++ constantPres) ∧ Locked W ∧
       (B.token.balance W manager < 2 ^ 127 →
+        (held.pool.currency0 ≠ 0 → books.forCurrency0.token.balance W manager < 2 ^ 127) →
         ∀ i : Fin 2, Lp.owed W held.t ask.amount i < 2 ^ 127)) ∧
     -- 5. The tracked words.
     (deltaPre Posm.addr (Lp.poolKey W held.t).currency0 ∈ S ∧
@@ -185,20 +145,27 @@ theorem Lp.joinPremises_of_headline' {hist : History} {freshAt posmFreshAt readA
         (PoolManager.flipWordPos (PoolManager.intW (Lp.position W held.t).hi.val)
           (PoolManager.intW (Lp.poolKey W held.t).tickSpacing.val)).toInt ∈ S) ∧
     -- 6. The join's seeds apart.
-    PreApart (S ++ [deltaPre Posm.addr 0, deltaPre Posm.addr B.token.addr] ++ constantPres) ∧
-    -- 7. The token at the callback's world.
+    PreApart (S ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr B.token.addr] ++ constantPres) ∧
+    -- 7. The token, and currency 0, at the callback's world.
     ∀ a, (∀ b ∈ B.token.reads ++ B.allowanceReads,
         manager ≠ b ∧ (Lp.callbackWorld W a).state.Protected b) ∧
-      TokenState (S ++ [deltaPre Posm.addr 0, deltaPre Posm.addr B.token.addr]) B.token 0
+      TokenState (S ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr B.token.addr]) B.token 0
         (Lp.callbackWorld W a) 0 ∧
       (∀ s, B.allowance (Lp.callbackWorld W a) manager s = 0) ∧
       ((Lp.callbackWorld W a).state.get B.token.addr).code.size ≠ 0 ∧
-      totalEther (Lp.callbackWorld W a).state < 2 ^ 256 := by
-  have etherSide := behave .token0
-  simp only [currencyOf, native, ↓reduceIte] at etherSide
-  have token := Lp.token_of_ordered
-    (Lp.currencies_ordered_of_read forks read etherSide.1.1 certain.2) behave
-  exact Lp.joinPremises_of_headline forks read sends run behave certain same native token
+      Lp.FirstAt held.pool.currency0 books.forCurrency0
+        (S ++ [deltaPre Posm.addr held.pool.currency0, deltaPre Posm.addr B.token.addr]) 0 0
+        (Lp.callbackWorld W a) := by
+  have token : held.pool.currency1 = books.forCurrency1.token.addr := by
+    have side := behave .token1
+    by_cases ether : held.pool.currency1 = 0
+    · simp only [currencyOf, ether, ↓reduceIte] at side
+      have ordered := Lp.currencies_ordered_of_read forks read side.1.1 certain.2
+      rw [ether] at ordered
+      exact absurd ordered (Nat.not_lt_zero _)
+    · simp only [currencyOf, ether, ↓reduceIte, RuleBooks.forSide] at side
+      exact side.1.symm
+  exact Lp.joinPremises_of_headline forks read sends run behave certain same token
     (Lp.landing_rootsOK landing)
 
 end Blanc.V4

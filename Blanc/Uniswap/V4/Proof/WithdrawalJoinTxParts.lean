@@ -14,6 +14,9 @@ hook quiet at removal. (The contracts' code and the removal's words apart are in
 * `Lp.positionParts_of_same`: the pool, the sender's right, the amount and the hook at `W`, from
   what is read (`ReadAtBlockEnds`), what is sent (`SendsAs`) and the position being at `W` as read
   (`SamePosition`, the conclusion of integrity's `v4_position_kept_throughout`).
+* `Lp.subscriberAt_of_same`: the position's subscriber flag at `W` is the one read.
+* `Lp.ticksLive_of_relOn`: T3 part 4, both ticks still referenced where the removal returns, from
+  the books related there over preimages that list the position's.
 -/
 
 namespace Blanc.V4
@@ -40,5 +43,30 @@ theorem Lp.positionParts_of_same {hist : History} {freshAt posmFreshAt readAt : 
   have liquidityW : Lp.liquidity W held.t = held.liquidity := liquiditySame.trans liquidity
   refine ⟨poolW, by rw [poolW]; exact quiet, ⟨by rw [ownerSame, owner]; exact nonzero, nonzero,
     Or.inl (by rw [ownerSame, owner])⟩, liquidityW ▸ atMost, liquidityW ▸ holds⟩
+
+/-- **The position's subscriber flag at the world the transaction's call starts in is the one
+read**: it is held as read at the end of block `readAt` (`HeldAtBlockEnd`), and the position is at
+`W` what it was there (`SamePosition`, whose fifth part is the flag). -/
+theorem Lp.subscriberAt_of_same {hist : History} {readAt : Nat} {held : Holding} {W : World}
+    (read : HeldAtBlockEnd hist readAt held)
+    (same : ∀ inHist : readAt < hist.runs.length,
+      SamePosition held.t (stateWorld hist.runs[readAt].post.state) W) :
+    Lp.hasSubscriber W held.t = held.subscribed := by
+  obtain ⟨inHist, -, -, -, -, subscribed⟩ := read
+  exact (same inHist).2.2.2.2.1.trans subscribed
+
+/-- **T3 part 4 from the books where the removal returns.** A removal of less than the position's
+liquidity leaves it holding liquidity (`Lp.RemovedExactly.liquidity`); with the books related at
+`after` over preimages listing the position's, both of its ticks are referenced there
+(`position_ticks_of_relOn`). -/
+theorem Lp.ticksLive_of_relOn {start after : World} {t : U256} {x : Nat} {S : List Bytes} {G : Ghost}
+    (removed : Lp.RemovedExactly start t x after) (related : RelOn S after G)
+    (listed : ∀ pre ∈ (Lp.position start t).readPre, pre ∈ S)
+    (less : x < Lp.liquidity start t) : Lp.TicksLive start t after := by
+  have positive : 0 < positionLiquidity after (Lp.position start t) := by
+    rw [removed.liquidity]
+    omega
+  have ticks := position_ticks_of_relOn related listed positive
+  exact ⟨ticks.2.1.ne', ticks.2.2.ne'⟩
 
 end Blanc.V4
