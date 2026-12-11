@@ -1,5 +1,5 @@
 import Blanc.Uniswap.V4.Usdc.FrameInterface
-import Blanc.Chain.AddrWords
+import Blanc.Chain.MappingWords
 
 /-!
 # USDC's seed: its whole storage at the end of block 6,307,509
@@ -160,13 +160,6 @@ def UsdcSeedAt (hist : History) (S : Nat) : Prop :=
     ∀ p ∈ usdcSeedWords, sload usdc (stateWorld hist.runs[S].post.state) p.1 = p.2
 
 /-! ## 4. Facts about the list -/
-
-private theorem hashSlot_zero (x : Bytes) : hashSlot x 0 = keccakN x := by
-  unfold hashSlot keccakN
-  rw [Nat.add_zero, Nat.mod_eq_of_lt (U256.toNat_lt _)]
-
-private theorem mapPre_length (a : Address) (b : Nat) : (mapPre (addrWord a) b).length = 64 := by
-  rw [mapPre, List.length_append, addrWord_length, wordOf, U256.length_toBytes]
 
 private theorem mapPre_wordOf {a a' : Address} {b c : Nat}
     (h : mapPre (addrWord a) b = mapPre (addrWord a') c) : wordOf b = wordOf c := by
