@@ -1723,6 +1723,8 @@ CONTRACTS["uniswap-v4"] += [
     "Uniswap.V4.Proof.WithdrawalPayoutKeepsAxioms",
     "Uniswap.V4.Proof.WithdrawalPayoutKept",
     "Uniswap.V4.Proof.WithdrawalPayoutKeptAxioms",
+    "Uniswap.V4.Proof.WithdrawalAddrWarm",
+    "Uniswap.V4.Proof.WithdrawalAddrWarmAxioms",
     "Uniswap.V4.Proof.WithdrawalPayoutPositionKept",
     "Uniswap.V4.Proof.WithdrawalPayoutPositionKeptAxioms",
     "Uniswap.V4.Proof.WithdrawalRemovalCallback",
