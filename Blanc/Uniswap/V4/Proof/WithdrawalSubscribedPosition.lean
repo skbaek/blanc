@@ -1,5 +1,7 @@
 import Blanc.Uniswap.V4.Proof.WithdrawalSubscribedBooks
 import Blanc.Uniswap.V4.Proof.WithdrawalLiquidityKept
+import Blanc.Uniswap.V4.Proof.IntegrityPosmStep
+import Blanc.Lift.QuietCallStorage
 
 /-!
 # The position across a subscribed withdrawal's first leg
@@ -21,16 +23,17 @@ position the token names there is the one where the transaction's call started
   or a change of world.
 
 The one premise about the subscriber, `subscriberKept`, asks the position kept across each call
-the two contracts made in the transaction's call that sends the token's `notifyUnsubscribe` from
-the position manager. It holds of a call to outside code by integrity across outside calls, and of
-a notification sent to either contract by their code's behaviour on that selector (no store and no
-call: `notifyMade_quiet` and the fallback scans).
+to outside code (`¬ Lp.Ours`) among the two contracts' calls in the transaction's call: integrity
+across outside calls. A notification sent to either contract keeps every storage word, so the
+position (`Lp.notifyOurs_samePosition`): neither dispatches `notifyUnsubscribe`'s selector, so its
+frame runs no `SSTORE` and no message operation (the position manager's fallback spine, the
+manager's selector scan) and, finishing, no `SELFDESTRUCT`.
 -/
 
 namespace Blanc.V4
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.Lift.UniswapV4 Headline Proof
-open PositionManager.GasUnsubscribe (NotifyMade notify_packet world1 world2 world2_info)
+open PositionManager.GasUnsubscribe (NotifyMade notifyChild notify_packet world1 world2 world2_info)
 
 /-! ### Calls listed at a list's own level -/
 
@@ -214,6 +217,71 @@ theorem Lp.firstLeg_call_attempt {execution : TopLevel.Execution} {s st2 : Frame
     ite_eq_left (show Lp.Ours f1.message.context from unsubOurs)]
   exact List.mem_cons_of_mem _ (List.mem_append_left _ mem)
 
+/-! ### A notification sent to either contract keeps the position -/
+
+/-- **A notification sent to either contract keeps every storage word, so the position.** The
+notification `unsubscribe(t)` makes (`NotifyMade`), when its callee runs the position manager or the
+manager (`Lp.Ours`), is a value-free `CALL` whose frame, entered at pc `0` with
+`notifyUnsubscribe(t)`'s call data, runs no `SSTORE` and no message operation (the position
+manager's fallback spine, `PositionManager.FallbackDispatch.fallback_spine`; the manager's selector scan,
+`PoolManager.notifyUnsubscribe_quiet`) and, finishing, no `SELFDESTRUCT`
+(`posm_code_noSelfdestruct`, `PoolManager.managerCode_noDelegateOrDestruct`). So the world after it,
+as `tried_call_after` describes it, holds every storage word of the world it started in
+(`callItemOf_wordsKept`), and the position is the same there. -/
+theorem Lp.notifyOurs_samePosition {ctx : CallContext} {v : PositionManager.GasUnsubscribe.Vals}
+    {made : Call} {inside : List Item} {after : World} (t : U256) (n : NotifyMade ctx v made inside)
+    (ours : Lp.Ours made.message.context)
+    (ended : WordsKept made.start after ∨ ∃ out gas meter sub trail,
+      made.result = .ok (.success out gas meter after sub trail)) :
+    SamePosition t made.start after := by
+  obtain ⟨s, m1, grant, access, -, msg, item⟩ := n
+  -- The notification's frame: pc `0`, an empty stack, the notification's call data and the
+  -- callee's code.
+  have entered : ∀ {cr : Frame.Running}, enter (notifyChild ctx s v m1 grant access) = .run cr →
+      cr.pc = 0 ∧ cr.state.machine.stack = [] ∧ cr.context.code = made.message.context.code ∧
+        Bytes.toU256 (cr.context.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat =
+          Nat.toU256 0xaf45dd14 := by
+    intro cr he
+    obtain ⟨pc0, ctx0, mach⟩ := Frame.enterWith_run he
+    refine ⟨pc0, by rw [mach]; rfl, by rw [ctx0, msg], ?_⟩
+    have word := PoolManager.calldataWord_shr_of_selector (PositionManager.GasUnsubscribe.notify_selector v.t)
+      (by decide)
+    rw [← notify_packet m1 v] at word
+    rw [ctx0]
+    exact word
+  have quiet : ∀ {cr : Frame.Running} {raw : Except Fault Frame.Exit} (c : Frame.Run cr (.exit raw)),
+      enter (notifyChild ctx s v m1 grant access) = .run cr → ∀ x ∈ Frame.Run.spine c, QuietNode x := by
+    intro cr raw c he x hx
+    obtain ⟨pc0, hst, hcode, word⟩ := entered he
+    let F : Frame.Run.Node := ⟨cr, raw, c⟩
+    rcases ours with ⟨-, mgr⟩ | ⟨-, posm⟩
+    · have q := PoolManager.notifyUnsubscribe_quiet (F := F)
+        (hcode.trans (mgr.trans PoolManager.code_eq_managerCode.symm)) pc0 hst
+        (word.trans (by decide +kernel)) x hx
+      rw [← (spine_context_of_mem (y := F) hx ▸ hcode.trans
+        (mgr.trans PoolManager.code_eq_managerCode.symm) : x.start.context.code = PoolManager.code)] at q
+      unfold PoolManager.quietAt at q
+      refine ⟨fun op h => ?_, fun h => ?_⟩ <;> rw [h] at q <;> cases q
+    · have q := PositionManager.FallbackDispatch.fallback_spine (F := F) (sel := 0xaf45dd14) (by decide +kernel)
+        (by decide) (hcode.trans posm) pc0 hst word hx
+      unfold PositionManager.ViewSites.quiet at q
+      refine ⟨fun op h => ?_, fun h => ?_⟩ <;> rw [h] at q <;> cases q
+  have noDestruct : ∀ {cr : Frame.Running} {bytes : Bytes} {s' : Frame.State}
+      (c : Frame.Run cr (.exit (.ok (.finished bytes s')))),
+      enter (notifyChild ctx s v m1 grant access) = .run cr →
+      ∀ x ∈ Frame.Run.spine c, x.start.context.code.getOp x.start.pc ≠ some (.halt .selfdestruct) := by
+    intro cr bytes s' c he x hx
+    obtain ⟨pc0, -, hcode, -⟩ := entered he
+    rcases ours with ⟨-, mgr⟩ | ⟨-, posm⟩
+    · exact (PoolManager.managerCode_noDelegateOrDestruct (F := ⟨cr, _, c⟩) (hcode.trans mgr) pc0 rfl
+        trivial x hx).1
+    · exact frame_spine_not_selfdestruct PositionManager.CallSites.code_startClosed Proof.posm_code_noSelfdestruct
+        (F := ⟨cr, _, c⟩) (hcode.trans posm) pc0 x hx
+  have words := callItemOf_wordsKept item rfl rfl quiet noDestruct ended
+  have same : Proof.SameBooks made.start after :=
+    ⟨fun k => by unfold sload; rw [words], fun k => by unfold sload; rw [words]⟩
+  exact same.samePosition (samePosition_refl t made.start)
+
 /-! ### The position kept across the first leg -/
 
 /-- **The position kept across a subscribed bundle's first leg.** Where the bundle's frame reaches
@@ -242,9 +310,7 @@ theorem Lp.positionKept_firstLeg {hist : History} {freshAt posmFreshAt readAt : 
       ⟨0x1be1, execution.frame.message.context, st2⟩}
     (leg : Lp.FirstLeg execution.frame.message.context s v st2 P) (ht : v.t = held.t)
     (subscriberKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]),
-      c.call.message.context.caller = Posm.addr →
-      c.call.message.context.calldata = Lp.notifyUnsubscribeCalldata held.t →
-      SamePosition held.t c.call.start c.after) :
+      ¬ Lp.Ours c.call.message.context → SamePosition held.t c.call.start c.after) :
     Lp.position st2.world held.t = Lp.position execution.running.state.world held.t := by
   obtain ⟨st1, p1, f1, pend1, pc1, cr1, out1, rs1, spawn1, ent1, run1, hr1, p12, hP, -, -,
     -, -, -, rec1, code1, -, rsWorld, -, info1, st2rs, kept1⟩ := leg
@@ -262,14 +328,14 @@ theorem Lp.positionKept_firstLeg {hist : History} {freshAt posmFreshAt readAt : 
     exact toWorld2
   · obtain ⟨c, mem, hcall, hafter⟩ := Lp.firstLeg_call_attempt hrun (.inr posm) hP
       (.inr ⟨rec1, code1⟩) listed
-    obtain ⟨s', m1, grant, access, callerEq, msg, -⟩ := notify
-    have kept := subscriberKept c mem
-      (by rw [hcall, msg]; exact rec1)
-      (by
-        rw [hcall, msg, ← ht]
-        show Array.sliceD (PositionManager.GasUnsubscribe.tm8 m1 v).data _ _ 0 = _
-        rw [notify_packet]
-        rfl)
+    have kept : SamePosition held.t c.call.start c.after := by
+      by_cases ours : Lp.Ours c.call.message.context
+      · rw [hcall] at ours ⊢
+        rw [hafter]
+        obtain ⟨s', m1, grant, access, -, msg, -⟩ := id notify
+        exact Lp.notifyOurs_samePosition held.t notify ours
+          (tried_call_after run1 listed (by rw [msg]; rfl) (by rw [msg]; rfl))
+      · exact subscriberKept c mem ours
     rw [← hafter, kept.2.1, hcall, start]
     exact toWorld2
 
