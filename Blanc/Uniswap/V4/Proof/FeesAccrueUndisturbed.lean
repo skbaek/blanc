@@ -102,13 +102,27 @@ theorem accruedGrowthAfter_of_quiet (moments : List Moment) (i : Nat) (x : Pos) 
     · simp only [sel, ite_false]
       cases callCredits (positionsView moments i op.reads x.key) x.key side op.call op.inside <;> rfl
 
-/-- **The statement from a block's end follows from the statement from moment to moment.** -/
-theorem fees_accrue_undisturbed_of_fees_owed (owed : v4_fees_owed_headline) :
-    v4_fees_accrue_undisturbed := by
-  intro hist forks position side freshAt readAt inHist fresh le apart moments place read holds count
-  obtain ⟨liquidityIs, -, step⟩ := owed hist forks position side freshAt fresh apart
-  have start : moments[place]? = some (.blockEnd read) :=
-    momentsOnPool_blockEndPlace hist position.key freshAt readAt le inHist
+/-- **What an undisturbed position accrues, over any moments** for which clauses 1 and 3 of
+`v4_fees_owed_headline` hold (its liquidity is the replayed liquidity, and its accrued growth moves
+from each moment to the next as the moment says): from a block end `read` at `place` where it holds
+liquidity, to any later moment with no liquidity call on it in between. The induction of
+`fees_accrue_undisturbed_of_fees_owed`, for any list of moments (`feesOwed_of_momentChain` gives
+the clauses over any chain of moments). -/
+theorem accrue_undisturbed_of_clauses {moments : List Moment} {position : Pos} {side : Side}
+    {place : Nat} {read : World}
+    (liquidityIs : ∀ (i : Nat) (moment : Moment), moments[i]? = some moment →
+      (positionLiquidity moment.world position : Int) = replayedLiquidity moments position i)
+    (step : ∀ (i : Nat) (moment next : Moment), moments[i]? = some moment →
+      moments[i + 1]? = some next → 0 < positionLiquidity next.world position →
+      accruedGrowthAfter moments i position side moment (accruedGrowth moment.world position side) =
+        .ok (accruedGrowth next.world position side))
+    (start : moments[place]? = some (.blockEnd read)) (holds : 0 < positionLiquidity read position) :
+    ∀ (count : Nat) (later : Moment), moments[place + count]? = some later →
+      Undisturbed moments position place count →
+      positionLiquidity later.world position = positionLiquidity read position ∧
+        ∃ credited, creditedFrom moments position side place count = .ok credited ∧
+          accruedGrowth later.world position side = accruedGrowth read position side + credited := by
+  intro count
   induction count with
   | zero =>
     intro later isLater _
@@ -145,5 +159,13 @@ theorem fees_accrue_undisturbed_of_fees_owed (owed : v4_fees_owed_headline) :
           (Blanc.Lift.WordBits.U256.add_assoc _ _ _)
     | revert => rw [credit] at stepIs; cases stepIs
     | outOfFuel => rw [credit] at stepIs; cases stepIs
+
+/-- **The statement from a block's end follows from the statement from moment to moment.** -/
+theorem fees_accrue_undisturbed_of_fees_owed (owed : v4_fees_owed_headline) :
+    v4_fees_accrue_undisturbed := by
+  intro hist forks position side freshAt readAt inHist fresh le apart moments place read holds count
+  obtain ⟨liquidityIs, -, step⟩ := owed hist forks position side freshAt fresh apart
+  exact accrue_undisturbed_of_clauses liquidityIs step
+    (momentsOnPool_blockEndPlace hist position.key freshAt readAt le inHist) holds count
 
 end Blanc.V4.Headline

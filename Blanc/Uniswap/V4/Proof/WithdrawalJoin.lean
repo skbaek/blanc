@@ -63,7 +63,7 @@ theorem withdrawal_join {min0 min1 : Nat} {W : World} {root : CallMade} {books :
       Lp.RecordFlagKept removal.call.start held.t removal.after →
       (∃ G, Proof.RelOn seeds removal.after G) →
       Lp.WithdrawalEndpoints held ask removal w') :
-    WithdrawnIn books held ask root.call.result root.kept := by
+    WithdrawnIn books held ask root.call.result root.kept ∧ Lp.RemovalCallIs held ask W root.kept := by
   obtain ⟨removal, after, _, _, _, only, role, start, _, resumed, removed, paid,
       ⟨running, raw, run, who, rows, seen⟩, related⟩ :=
     withdrawalRequest_paidAsOwedAt posm token pool paid apart recorded opens pending member pays pending0 member0
@@ -74,7 +74,12 @@ theorem withdrawal_join {min0 min1 : Nat} {W : World} {root : CallMade} {books :
     exact prot
   obtain ⟨afresh, lower, unsubscribed⟩ := endpoints removal only start removed
     (Lp.withdrawalCallback_removalKeeps run held.t who rows seen role startProt) related
-  exact ⟨w', removal, returns, only, paid, afresh, lower, unsubscribed⟩
+  refine ⟨⟨w', removal, returns, only, paid, afresh, lower, unsubscribed⟩, fun r single => ?_⟩
+  obtain rfl : removal = r := List.singleton_inj.mp (only.symm.trans single)
+  obtain ⟨ran, ok, quiet, calldata, sender⟩ := withdrawalCallback_removal_call rows seen role
+  have state : removal.call.start.state = W.state := by rw [start, Lp.callbackWorld_state]
+  exact ⟨ran, ok, quiet, sender, ⟨W, calldata, pool⟩, Lp.position_of_state state,
+    Lp.liquidity_of_state state⟩
 
 /-- A cleared lock word of a frame running as the position manager is `Lp.NoRequest`. -/
 theorem Lp.noRequest_of_lockWord {ctx : CallContext} {W : World} (hrec : ctx.recipient = Posm.addr)
