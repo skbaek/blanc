@@ -15,3 +15,8 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.ActHyps.next [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.actDone [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.actHalt [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.burnRemovesIn_of_all [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.actChild_caller [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.actChild_notUnlock [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.actRan [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.actionMint [propext, Classical.choice, Quot.sound]

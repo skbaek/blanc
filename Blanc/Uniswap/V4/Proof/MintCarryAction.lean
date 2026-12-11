@@ -71,21 +71,37 @@ theorem posm_spawn_caller {F x : Frame.Run.Node} {s : Spawn}
 /-- **The burn's call removes all of `p`'s liquidity**, in the consumer form of an action frame
 `A`: every kept call `A` makes to the manager's `modifyLiquidity`, sent by the position manager and
 asking to remove exactly the liquidity of the position it names where it is made, leaves that
-position empty. `BurnRemovesAll` gives it for an action frame inside a kept request shell. -/
-def BurnRemovesIn (A : Frame.Run.Node) : Prop :=
+position empty, for a position with no slot collision. `BurnRemovesAll` gives it for an action
+frame inside a kept request shell (`burnRemovesIn_of_all`). -/
+def BurnRemovesIn (hist : History) (A : Frame.Run.Node) : Prop :=
   ∀ {i : Nat} (c : RanAt A i), succeeded c.made.result = true →
     c.f.message.context.recipient = manager → c.f.message.context.caller = Posm.addr →
     calldataSelector c.f.message.context.calldata = selModifyLiquidity →
+    NoSlotCollision hist (positionNamed c.made).readPre.toFinset →
     (∀ inside after, (PoolOp.mk c.made inside after).liquidityAsked =
       -(positionLiquidity (nodeWorldN c.node) (positionNamed c.made) : Int)) →
     positionLiquidity c.state.world (positionNamed c.made) = 0
+
+/-- **`BurnRemovesIn` from `BurnRemovesAll`**, for an action frame of the scope of a block after
+`start` whose calls are listed among what a kept request shell `R` did. -/
+theorem burnRemovesIn_of_all {hist : History} {start : Nat} (all : BurnRemovesAll hist start)
+    {blk : Block.Run hist.cfg} (member : blk ∈ hist.runs.drop (start + 1))
+    (runs : PosmCodeRunsIn (blockDid blk)) (callsBack : ManagerCallsBackToUnlocker (blockDid blk))
+    {R : Frame.Run.Node} (scopeR : ScopeFrame (blockDid blk) R)
+    (recipientR : R.start.context.recipient = Posm.addr) (entryR : entrySelector R ∈ shellSelectors)
+    (senderR : senderOf R ≠ 0) {A : Frame.Run.Node} (scope : ScopeFrame (blockDid blk) A)
+    (under : ∀ x ∈ everywhere (did A.run), x ∈ everywhere (did R.run)) : BurnRemovesIn hist A := by
+  intro i c kept recipient caller sel noCollision delta
+  exact all blk member runs callsBack scopeR recipientR entryR senderR c scope (under _ c.item_mem) kept
+    recipient caller sel (scope.facts.spineCode c.node_mem) noCollision delta
 
 /-- **At a call that ran code, the window either carries over the call or closes there**: a static
 call is not the window's call, so the window is open after it; the window's call removes all of
 `p`'s liquidity (`BurnRemovesIn`), so where it returns the invariant holds for want of
 liquidity. -/
 theorem InWindow.ran {hist : History} {A : Frame.Run.Node} {t : U256} {p : Pos} {i : Nat}
-    (h : InWindow A t p i) (frame : PosmFrame A) (c : RanAt A i) (removes : BurnRemovesIn A) :
+    (h : InWindow A t p i) (frame : PosmFrame A) (c : RanAt A i) (removes : BurnRemovesIn hist A)
+    (noCollision : NoSlotCollision hist p.readPre.toFinset) :
     InWindow A t p (i + 1) ∨ MintInv hist t p c.state.world := by
   obtain ⟨k, le, static, y, s, atK, spawn, atEntry, nonStatic, recipient, sel, salt, names, kept,
     delta⟩ := h
@@ -97,7 +113,7 @@ theorem InWindow.ran {hist : History} {A : Frame.Run.Node} {t : U256} {p : Pos} 
     obtain rfl := Option.some.inj (c.nodeSpawn.symm.trans spawn)
     have caller := posm_spawn_caller frame c.node_mem c.nodeSpawn recipient
     have named : positionNamed c.made = p := names c.made rfl
-    have empty := removes c kept recipient caller sel fun _ _ => by
+    have empty := removes c kept recipient caller sel (by rw [named]; exact noCollision) fun _ _ => by
       rw [named]
       exact delta
     rw [named] at empty
@@ -779,5 +795,124 @@ theorem actHalt {hist : History} {t : U256} {p : Pos} {L : List Item} {A : Frame
     cases finished
   · rw [out] at finished
     cases finished
+
+/-! ## The call step of route Y -/
+
+/-- **A call of an action frame is sent by the position manager**: an action frame is not entered
+with `multicall`, so it makes no `DELEGATECALL`. -/
+theorem actChild_caller {L : List Item} {A : Frame.Run.Node} (scope : ScopeFrame L A)
+    (recipient : A.start.context.recipient = Posm.addr)
+    (entry : entrySelector A = selModifyLiquiditiesWithoutUnlock ∨ entrySelector A = selCallbackEntry)
+    {i : Nat} (c : RanAt A i) : c.f.message.context.caller = Posm.addr := by
+  have member := c.node_mem
+  have ctxP : c.r.context = A.start.context := spine_context A.run c.node member
+  obtain ⟨op, hop, route⟩ := step_spawn_callerRoute c.stepped (by rw [ctxP]; exact scope.facts.noStateGas)
+  rw [ctxP] at route
+  rcases route with callerEq | ⟨hd, -, -⟩
+  · exact callerEq.trans recipient
+  · subst hd
+    have multi := (Blanc.Lift.UniswapV4.PositionManager.DelegateSite.delegatecall_entrySelector
+      (scope.posmFrame recipient).code scope.facts.entered.pc scope.facts.entered.stack member hop).2
+    have multi' : entrySelector A = selector "multicall(bytes[])" := multi
+    rcases entry with e | e <;> rw [e] at multi' <;> exact absurd multi' (by decide +kernel)
+
+/-- **An action frame sends no `unlock`** (`posmUnlockEntry`: only `modifyLiquidities` does). -/
+theorem actChild_notUnlock {L : List Item} {A : Frame.Run.Node} (scope : ScopeFrame L A)
+    (recipient : A.start.context.recipient = Posm.addr)
+    (entry : entrySelector A = selModifyLiquiditiesWithoutUnlock ∨ entrySelector A = selCallbackEntry)
+    {i : Nat} (c : RanAt A i) (toManager : c.f.message.context.recipient = manager) :
+    calldataSelector c.f.message.context.calldata ≠ selUnlockSent := by
+  intro sel
+  have e := posmUnlockEntry A (scope.posmFrame recipient) (allStaticProtectedKept A)
+    scope.facts.frameSized_core c.node _ c.node_mem c.nodeSpawn toManager sel
+  rcases entry with e' | e' <;> rw [e'] at e <;> exact absurd e (by decide +kernel)
+
+/-- **The call step of route Y** (C): outside the window, a call of the action frame carries the
+invariant. A call that does not commit keeps the words. A kept `modifyLiquidity` call to the
+manager crosses by `liqCross`. Any other kept call runs a frame the mint carry examines
+(`MintFrm`): it is sent by the position manager, so it is neither a callback the manager sends nor
+`multicall` the manager sends, and it is no `unlock` (`actChild_notUnlock`); it runs no request
+shell (`noShell`). In the window, `InWindow.ran`. -/
+theorem actRan {hist : History} {t : U256} {p : Pos} {L : List Item} {A : Frame.Run.Node}
+    (scope : ScopeFrame L A) (recipient : A.start.context.recipient = Posm.addr)
+    (entry : entrySelector A = selModifyLiquiditiesWithoutUnlock ∨ entrySelector A = selCallbackEntry)
+    (runs : PosmCodeRunsIn L)
+    (carry : SpineCarry (MintFrm L) MintJumped (MintInv hist t p) (MintSeen hist t p))
+    (removes : BurnRemovesIn hist A) (noCollision : NoSlotCollision hist p.readPre.toFinset)
+    (noShell : ∀ {i : Nat} (c : RanAt A i), succeeded c.made.result = true →
+      ¬ ShellCall c.f.message.context)
+    (liqCross : ∀ {i : Nat} (c : RanAt A i), ActUpTo hist t p A i → ¬ InWindow A t p i →
+      succeeded c.made.result = true → c.f.message.context.recipient = manager →
+      calldataSelector c.f.message.context.calldata = selModifyLiquidity →
+      MintInv hist t p c.state.world)
+    {i : Nat} (c : RanAt A i) (upTo : ActUpTo hist t p A i) :
+    MintInv hist t p c.state.world ∨ InWindow A t p (i + 1) := by
+  by_cases win : InWindow A t p i
+  · exact (win.ran (scope.posmFrame recipient) c removes noCollision).symm
+  have inv : MintInv hist t p c.r.state.world :=
+    (upTo i (Nat.le_refl i) c.node c.onSpine).resolve_right win
+  refine .inl ?_
+  cases kept : succeeded c.made.result
+  · exact c.rollback_of_words (mintInv_readsWords hist t p) kept inv
+  by_cases liq : c.f.message.context.recipient = manager ∧
+      calldataSelector c.f.message.context.calldata = selModifyLiquidity
+  · exact liqCross c upTo win kept liq.1 liq.2
+  have caller := actChild_caller scope recipient entry c
+  have ctxChild : c.cr.context = c.f.message.context := Frame.enter_run_context c.entered
+  have senderC : senderOf c.childNode = c.f.message.context.caller := by
+    change c.cr.context.caller = _
+    rw [ctxChild]
+  have recipientC : c.childNode.start.context.recipient = c.f.message.context.recipient := by
+    change c.cr.context.recipient = _
+    rw [ctxChild]
+  have selC : entrySelector c.childNode = calldataSelector c.f.message.context.calldata := by
+    change calldataSelector c.cr.context.calldata = _
+    rw [ctxChild]
+  have notMgr : senderOf c.childNode ≠ manager := by
+    rw [senderC, caller]
+    exact fun e => CarryFrm.manager_ne_posm e.symm
+  have frm : MintFrm L c.childNode :=
+    ⟨scope.child runs c kept,
+      Frame.finished_of_settlementCommits ((succeeded_bind_settle c.f c.raw).symm.trans kept),
+      by change ¬ ShellCall c.cr.context; rw [ctxChild]; exact noShell c kept,
+      fun _ s => absurd s notMgr, fun _ _ s => absurd s notMgr,
+      fun mgr _ => by
+        rw [recipientC] at mgr
+        rw [selC]
+        exact ⟨fun sel => liq ⟨mgr, sel⟩, actChild_notUnlock scope recipient entry c mgr⟩⟩
+  have start : MintInv hist t p c.cr.state.world :=
+    mintInv_respect hist t p _ _
+      ⟨(callRan_entry_words (n := c.node) rfl (scope.posmCoded c.node_mem)).1,
+        (callRan_entry_words (n := c.node) rfl (scope.managerCoded c.node_mem)).1⟩ inv
+  obtain ⟨-, exits, -⟩ := carry.frame c.childNode frm start
+  obtain ⟨e, rawEq, keptP⟩ := c.returned_kept (scope.posmCoded c.node_mem) kept
+  obtain ⟨e', rawEq', keptM⟩ := c.returned_kept (scope.managerCoded c.node_mem) kept
+  rw [rawEq] at rawEq'
+  cases rawEq'
+  have fin : Frame.rawFinished c.childNode.exit = true := frm.finished
+  exact mintInv_respect hist t p _ _ (.of_storage keptP.storage keptM.storage) (exits e rawEq fin)
+
+/-- **Route Y over one action frame** (the assembly of `actionCarry`): entered where the invariant
+holds, an action frame of the scope carries it to its finished exit. The store step is
+`ActHyps.next`, the calls `actDone` and `actRan`, the halt `actHalt`. The open input is `liqCross`,
+the crossing of a kept `modifyLiquidity` call outside the window. -/
+theorem actionMint {hist : History} {read : World} {t : U256} {p : Pos} {L : List Item}
+    {A : Frame.Run.Node} (h : ActHyps hist read t p A) (scope : ScopeFrame L A)
+    (recipient : A.start.context.recipient = Posm.addr)
+    (entry : entrySelector A = selModifyLiquiditiesWithoutUnlock ∨ entrySelector A = selCallbackEntry)
+    (runs : PosmCodeRunsIn L)
+    (carry : SpineCarry (MintFrm L) MintJumped (MintInv hist t p) (MintSeen hist t p))
+    (removes : BurnRemovesIn hist A) (noCollision : NoSlotCollision hist p.readPre.toFinset)
+    (noShell : ∀ {i : Nat} (c : RanAt A i), succeeded c.made.result = true →
+      ¬ ShellCall c.f.message.context)
+    (liqCross : ∀ {i : Nat} (c : RanAt A i), ActUpTo hist t p A i → ¬ InWindow A t p i →
+      succeeded c.made.result = true → c.f.message.context.recipient = manager →
+      calldataSelector c.f.message.context.calldata = selModifyLiquidity →
+      MintInv hist t p c.state.world)
+    (start : MintInv hist t p A.start.state.world) :
+    ∀ e, A.exit = .ok e → MintInv hist t p e.state.world := fun e exited =>
+  actionCarry start (fun c upTo => h.next c upTo) (fun c upTo => actDone scope c upTo)
+    (fun c upTo => actRan scope recipient entry runs carry removes noCollision noShell liqCross c upTo)
+    (fun c upTo => actHalt scope recipient c upTo) e exited h.finished
 
 end Blanc.V4.Proof
