@@ -246,21 +246,4 @@ theorem v4_conduct_gives_kept_throughout_proved : v4_conduct_gives_kept_througho
   obtain ⟨_, sends, isRun⟩ := Sends.isRunAs sends' isRun'
   exact keptThroughout_of_conduct forks readEnds atRead sends isRun quiet noZero apart
 
-/-- **The one conduct premise gives the withdrawal statement's conduct premise as it is written**
-(`KeptAsReadThroughout`, part 5 of `v4_withdraws_headline`): `v4_conduct_gives_kept_throughout`
-for the world at the reading, by `keptAsReadThroughout_of_keptThroughout`. -/
-theorem keptAsReadThroughout_of_conduct {gasFigure : Lp.GasFigure} {hist : History}
-    {freshAt posmFreshAt readAt : Nat} {held : Holding} {ask : Ask} {landing : BlockInProgress hist}
-    {tx : Jaune.Transaction} {execution : TopLevel.Execution} {read : World}
-    (forks : UnderManagerForks hist) (readEnds : ReadAtBlockEnds hist freshAt posmFreshAt readAt held)
-    (atRead : AtBlockEnd hist readAt read) (sends : Sends gasFigure landing tx held ask)
-    (isRun : IsRun landing tx execution)
-    (quiet : OwnersSideQuietThroughout hist readAt landing execution read held.t)
-    (noZero : NoCallFromZeroThroughout hist readAt landing execution)
-    (apart : SpanSlotsApart hist readAt landing execution held read) :
-    KeptAsReadThroughout hist readAt landing execution held :=
-  keptAsReadThroughout_of_keptThroughout atRead
-    (v4_conduct_gives_kept_throughout_proved gasFigure hist freshAt posmFreshAt readAt held ask landing tx
-      execution read forks readEnds atRead sends isRun quiet noZero apart)
-
 end Blanc.V4.Headline
