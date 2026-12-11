@@ -178,7 +178,7 @@ private theorem actualOpcode {F x : Frame.Run.Node} (hcode : F.start.context.cod
     (op : x.start.getOp = some (.next (.message m))) :
     decoder x.start.pc = some (.next (.message m)) := by
   change x.start.context.code.getOp x.start.pc = some (.next (.message m)) at op
-  rw [decoder_eq, spine_context_of_mem hx, hcode]
+  rw [decoder_eq]
   rwa [spine_context_of_mem hx, hcode] at op
 
 private theorem operand_of_node {x : Frame.Run.Node}
