@@ -22,9 +22,7 @@ books at `W1`:
 * `Lp.joinBooks_at_notified`: the books at `W1`, by `Lp.joinBooks_at_reached` at the second
   `DELEGATECALL`, with the position at `W1` as read given by `same` and `positionKept` (the
   position's key and range at `W1` are those where the call's code started). `positionKept` is
-  not yet derived: it needs the actual notification's start and end tied to `W1` (the
-  subscriber keeping the position across it) and `unsubscribe(t)`'s own two stores keeping the
-  key and range.
+  derived in `WithdrawalSubscribedPosition.lean` (`Lp.positionKept_firstLeg`).
 -/
 
 namespace Blanc.V4
@@ -182,7 +180,7 @@ theorem Lp.firstLeg_rulesOver_of (B : RuleBook)
       RulesOver B c.call.start [.call c.call c.inside c.after] c.after) :
     RulesOver B start (did P) st2.world := by
   obtain ⟨st1, p1, f1, pend1, pc1, cr1, out1, rs1, spawn1, ent1, run1, hr1, p12, hP, free1, free12,
-    crctx, kind1, -, rec1, code1, -, -, calls1⟩ := leg
+    crctx, kind1, -, rec1, code1, -, -, calls1, -, -, -⟩ := leg
   have prot : ProtOn B.readAccounts s.world := fun a m => Or.inr (coded a m)
   refine RulesOver.of_prefix B tokOut accOut P ours prot toStart fun c member => ?_
   by_cases cOurs : Lp.Ours c.call.message.context
