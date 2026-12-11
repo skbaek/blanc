@@ -1,28 +1,55 @@
--- DRAFT (not built green): append to MintCarryFiled.lean or a new module importing it.
-/-! ## The reduction -/
+import Blanc.Uniswap.V4.Proof.MintCarryFiled
+import Blanc.Uniswap.V4.Proof.MintPostState
+
+/-!
+# The mint's base case from the carried single-token invariant (route (B))
+
+Goal `blanc-uniswap-line-v1`, briefs `v4-mac-mintcarry5-20261212` and `v4-mac-mintcarry6-20261212`.
+`unmintedEmptyFrom_of_carried`: `UnmintedEmptyFrom` from `MintInvCarried`, restated for route (B).
+The second case of `MintInv` (`FiledOther`) is refuted at the minting request's start: a key filed
+for good under `P`'s id prefix there is still filed where the request returns (`filedAs_call`),
+where `T`'s record names `P` with `P`'s id bits.
+
+The slot arithmetic keeps the hashed preimage abstract (`hashSlot_zero_succ`): instantiating the
+successor-slot rewrite at the unfolded `mapPre (wordOf ...)` preimage made the module's elaboration
+peak above 12 GiB (retracted twice); with the preimage abstract it peaks under 2 GiB.
+-/
+
+namespace Blanc.V4.Proof
+
+open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
+
+/-! ## The filed spacing, read two ways -/
+
+/-- The word after a hashed slot, with the preimage held abstract (rewriting under `keccakN` of a
+concrete-length preimage lets the kernel try to evaluate the hash). -/
+theorem hashSlot_zero_succ (pre : Bytes) : (hashSlot pre 0 + 1) % 2 ^ 256 = hashSlot pre 1 := by
+  unfold hashSlot
+  rw [Nat.add_zero, Nat.mod_add_mod]
+
+/-- A tick spacing decoded from zero bits is zero. -/
+theorem tickSpacing_ofBits_zero {n : Nat} (h : n = 0) :
+    (TickIndex.ofInt (Blanc.CL.wrapI 24 (n : Int))).val = 0 := by
+  subst h
+  have z : Blanc.CL.InI 24 0 := ⟨by omega, by omega⟩
+  show Blanc.CL.wrapI 24 (Blanc.CL.wrapI 24 ((0 : Nat) : Int)) = 0
+  rw [Int.natCast_zero, Blanc.CL.wrapI_of_inI (by omega) z, Blanc.CL.wrapI_of_inI (by omega) z]
 
 /-- **The tick spacing the bytecode reads, from the filed key's decoded spacing.** -/
 theorem spacingBits_ne_of_filedUnder {w ref : World} {t : U256} {J : Nat}
     (ids : bits (Posm.info ref t) 56 200 = J) (sp : (filedUnder w J).tickSpacing.val ≠ 0) :
     spacingBits w ref t ≠ 0 := by
-  intro zero
+  intro h0
   apply sp
-  unfold spacingBits filedSlot Posm.poolKeyPre at zero
-  rw [ids] at zero
-  have e : (hashSlot (mapPre (wordOf (J * 2 ^ 56)) Posm.poolKeysBase) 0 + 1) % 2 ^ 256 =
-      hashSlot (mapPre (wordOf (J * 2 ^ 56)) Posm.poolKeysBase) 1 := by
-    unfold hashSlot
-    rw [Nat.add_zero, Nat.mod_add_mod]
-  have w0 : Blanc.CL.wrapI 24 0 = 0 :=
-    Blanc.CL.wrapI_of_inI (by norm_num only) (by unfold Blanc.CL.InI; norm_num only)
-  have spacing : (filedUnder w J).tickSpacing =
-      TickIndex.ofInt (Blanc.CL.wrapI 24
-        (bits (sload Posm.addr w (hashSlot (mapPre (wordOf (J * 2 ^ 56)) Posm.poolKeysBase) 1)) 184 24)) := by
-    unfold filedUnder
-    rw [e]
-  rw [spacing, zero]
-  change Blanc.CL.wrapI 24 (Blanc.CL.wrapI 24 ((0 : Nat) : Int)) = 0
-  rw [Int.natCast_zero, w0, w0]
+  rw [← ids]
+  have slot : (hashSlot (Posm.poolKeyPre ref t) 0 + 1) % 2 ^ 256 = filedSlot ref t 1 :=
+    hashSlot_zero_succ _
+  have h1 : bits (sload Posm.addr w ((hashSlot (Posm.poolKeyPre ref t) 0 + 1) % 2 ^ 256)) 184 24 = 0 := by
+    rw [slot]
+    exact h0
+  exact tickSpacing_ofBits_zero h1
+
+/-! ## The reduction -/
 
 /-- **The mint's base case, from the single-token invariant at the request's start** (route (B)).
 At the request's start `T` has no owner, and no key other than `P`'s is filed for good under `P`'s
@@ -70,8 +97,8 @@ theorem unmintedEmptyFrom_of_carried (carried : MintInvCarried) : UnmintedEmptyF
       unfold filedSlot Posm.poolKeyPre at e
       rwa [names] at e
     have keyAfter : filedUnder after (bits key.id 56 200) = key := by
-      have k := congrArg Pos.key record
-      simp only [Lp.position, Lp.poolKey] at k
+      have k : filedUnder after (bits (Posm.info after (nextPositionNumber made.start)) 56 200) = key :=
+        congrArg Pos.key record
       rwa [names] at k
     exact ne (same.symm.trans keyAfter)
   -- so the invariant makes the position empty there
@@ -121,3 +148,5 @@ theorem unmintedEmptyFrom_of_carried (carried : MintInvCarried) : UnmintedEmptyF
         rw [words 0 (by decide)]
     _ = 0 := atStart
 
+
+end Blanc.V4.Proof
