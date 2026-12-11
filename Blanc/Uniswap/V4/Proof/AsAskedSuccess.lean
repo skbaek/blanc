@@ -23,8 +23,8 @@ manager entered with the callback request:
   by the manager with no value, finished with `callbackRequest acts` (`lemma (i)`,
   `spawn_ranAt`, twice, with `manager_unlock_callback` and `ManagerForwardsTo`).
 
-`UnlockSucceeds` is the walk fact from `0x21bb` (a failed `unlock` reverts the request frame); its
-proof is the remaining part of lemma (ii).
+`UnlockSucceeds` is the walk fact from `0x21bb` (a failed `unlock` reverts the request frame); it is
+proved for a finished request frame by `modifyLiquidities_unlock_ok` (`Proof/AsAskedUnlockWalk.lean`).
 -/
 
 namespace Blanc.V4.Proof

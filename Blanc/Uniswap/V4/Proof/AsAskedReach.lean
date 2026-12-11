@@ -1,5 +1,5 @@
 import Blanc.Uniswap.V4.Proof.ConductGivesKept
-import Blanc.Uniswap.V4.Proof.AsAskedSuccess
+import Blanc.Uniswap.V4.Proof.AsAskedUnlockWalk
 import Blanc.Uniswap.V4.Headline.Conduct
 import Blanc.Lift.CreationCollision
 
@@ -23,7 +23,7 @@ Goal `blanc-uniswap-line-v1`, WP1 of the additions/removals proof plan (§2, H1,
 * **H2, request frame finished**: `ReachedFrame.finished`, from the call's success.
 * **H4, the unlocking entry** (`request_reached`): a call carrying the plain request
   `actionsRequest (.unlocking deadline) acts` ran a position-manager frame of the scope whose
-  `unlock` call (if it succeeded, `UnlockSucceeds`) is a call that ran a manager frame with
+  `unlock` call (it succeeded: `modifyLiquidities_unlock_ok`) is a call that ran a manager frame with
   `unlockRequest acts`, within which the `unlockCallback` call ran a finished position-manager
   frame with `callbackRequest acts` (`unlockHop`).
 -/
@@ -258,8 +258,8 @@ theorem call_reached {hist : History} {freshAt posmFreshAt readAt : Nat} (forks 
 
 /-- **H1, H2 and H4 for a call carrying a plain request** (`actionsRequest (.unlocking deadline)
 acts`): the call ran a finished frame `G` of the block's scope running the position manager
-(`ReachedFrame`, `PosmFrame`); and, if `G`'s `unlock` call succeeded, the unlocking hop of
-`unlockHop`: the manager frame entered with `unlockRequest acts` and, within it, the finished
+(`ReachedFrame`, `PosmFrame`); and, since `G` finished, its `unlock` call succeeded
+(`modifyLiquidities_unlock_ok`), so the unlocking hop of `unlockHop`: the manager frame entered with `unlockRequest acts` and, within it, the finished
 callback frame of the position manager entered with `callbackRequest acts`. -/
 theorem request_reached {hist : History} {freshAt posmFreshAt readAt : Nat}
     (forks : UnderManagerForks hist) (placed : ContractsInPlaceBy hist freshAt posmFreshAt readAt)
@@ -270,7 +270,6 @@ theorem request_reached {hist : History} {freshAt posmFreshAt readAt : Nat}
     {deadline : Nat} {acts : List PosmAction}
     (request : made.message.context.calldata = actionsRequest (.unlocking deadline) acts) :
     ∃ G, ReachedFrame (blockDid blk) made inside after G ∧ PosmFrame G ∧
-      (UnlockSucceeds G →
         ∃ (i : Nat) (u : RanAt G i), u.f.message.context.recipient = manager ∧
           u.f.message.context.caller = Posm.addr ∧ u.f.message.context.calldata = unlockRequest acts ∧
           succeeded u.made.result = true ∧ Frame.rawFinished u.childNode.exit = true ∧
@@ -279,12 +278,19 @@ theorem request_reached {hist : History} {freshAt posmFreshAt readAt : Nat}
             cb.f.message.context.caller = manager ∧ cb.f.message.context.value = 0 ∧
             cb.f.message.context.calldata = callbackRequest acts ∧ succeeded cb.made.result = true ∧
             Frame.rawFinished cb.childNode.exit = true ∧ ScopeFrame (blockDid blk) cb.childNode ∧
-            PosmFrame cb.childNode) := by
+            PosmFrame cb.childNode := by
   obtain ⟨runs, forwards, reach⟩ := call_reached forks placed member
   obtain ⟨G, reached⟩ := reach made inside after hm (.inr posm.1) kept
   have recipient : G.start.context.recipient = Posm.addr := by rw [← reached.context]; exact posm.1
-  refine ⟨G, reached, reached.scope.posmFrame recipient, fun unlockOk => ?_⟩
-  exact unlockHop reached.scope runs forwards recipient reached.finished
-    (by rw [← reached.context]; exact request) unlockOk
+  have frame := reached.scope.posmFrame recipient
+  have requestG : G.start.context.calldata = actionsRequest (.unlocking deadline) acts := by
+    rw [← reached.context]; exact request
+  have sel : entrySelector G = selModifyLiquidities := by
+    unfold entrySelector
+    rw [requestG, actionsRequest, List.append_assoc, List.append_assoc,
+      calldataSelector_append_four (by simp only [List.length_drop, wordOf, U256.length_toBytes])]
+    decide +kernel
+  exact ⟨G, reached, frame, unlockHop reached.scope runs forwards recipient reached.finished requestG
+    (modifyLiquidities_unlock_ok frame reached.scope.facts.frameSized_core sel reached.finished)⟩
 
 end Blanc.V4.Proof
