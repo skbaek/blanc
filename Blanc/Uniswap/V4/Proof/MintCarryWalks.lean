@@ -1,5 +1,7 @@
 import Blanc.Uniswap.V4.Proof.MintCarryHist
 import Blanc.Uniswap.V4.Proof.RequestOwnerKept
+import Blanc.Uniswap.V4.Proof.IntegrityRequestPosition
+import Blanc.Uniswap.V4.Proof.TransferOwnerNonzero
 
 /-!
 # The mint carry's walks, and obligation (e)
@@ -20,30 +22,51 @@ namespace Blanc.V4.Proof
 
 open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.V4 Blanc.V4.Headline
 
-/-- **W-T, in the form the mint carry consumes**: in a frame of the position manager entered with a
-transfer (row B2c), under the hash premise for the frame's own preimages and the words of `t` as
-`ref` names them, a store to token `t`'s owner word stores a nonzero address (solmate's
-`to != address(0)` check comes before it). `[antecedent]`: not proved here; the master is arranging
-its proof. -/
-def TransferOwnerNonzero : Prop :=
-  ∀ F : Frame.Run.Node, entrySelector F ∈ rowB2c → PosmFrame F → ∀ (ref : World) (t : U256) (a : Address),
-    PosmPreApart (ownHashes F ++ watchedPre ref t a) →
-    ∀ w, StoreTo F w (tokenSlot t Posm.ownerOfBase) → wordAddr (storedWord w) ≠ 0
+/-- **`RequestPositionCall` with the owner nonzero at the locker's check**: every manager liquidity
+call of an action frame has its same-round check; an approved call names the position filed at that
+check, where the token has an owner (solmate's `ownerOf`, `NOT_MINTED`); a mint has the
+`ALREADY_MINTED` check. The mint branch is `RequestPositionCall`'s. -/
+def RequestPositionCallOwned (F x : Frame.Run.Node) (s : Spawn) : Prop :=
+  ∀ t : U256, s.child.message.context.recipient = manager →
+    calldataSelector s.child.message.context.calldata = selModifyLiquidity →
+    calldataWord s.child.message.context.calldata 8 = t.toNat →
+    CheckedBefore F x (fun w => LockerPasses F t w ∧ Lp.owner w t ≠ 0 ∧
+        SpawnNamesPosition s (Lp.position w t)) ∨
+      CheckedBefore F x (Unminted t)
+
+/-- **G2, `guardOwnerNonzero`, in the form the mint carry consumes**: `requestPositionWalk`'s
+signature with the strengthened conclusion `RequestPositionCallOwned` (master decision 2026-12-12).
+`[antecedent]`: not proved here; WSL is proving it in its own file, and its theorem discharges this
+once it lands. -/
+def GuardOwnerNonzero : Prop :=
+  ∀ {F : Frame.Run.Node},
+    (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
+    PosmFrame F → AllStaticProtectedKept F → FrameSized F → BurnRequestPositionSpec F →
+    ∀ x ∈ Frame.Run.spine F.run, ∀ s, nodeSpawn x = some s → RequestPositionCallOwned F x s
 
 /-- **The walks the mint carry takes as named hypotheses.** -/
 structure MintCarryWalks : Prop where
-  /-- W-T: a transfer stores a nonzero owner. -/
-  transferOwner : TransferOwnerNonzero
+  /-- G2: the locker's check of an increase or decrease finds the token owned. -/
+  guardOwnerNonzero : GuardOwnerNonzero
+
+/-- `RequestPositionCallOwned` weakens to `RequestPositionCall`. -/
+theorem RequestPositionCallOwned.toCall {F x : Frame.Run.Node} {s : Spawn}
+    (h : RequestPositionCallOwned F x s) : RequestPositionCall F x s := by
+  intro t r sel w
+  rcases h t r sel w with ⟨y, up, quiet, pass, -, names⟩ | un
+  · exact .inl ⟨y, up, quiet, pass, names⟩
+  · exact .inr un
 
 /-- **Off the request rows, every store to a token's owner word stores a nonzero address**: rows
-B2a, B2b, B2d, B2h and B2g store nothing there, and the transfers store a nonzero owner (W-T). -/
-theorem posm_ownerStore_nonzero (walks : MintCarryWalks) {F : Frame.Run.Node} (frame : PosmFrame F)
+B2a, B2b, B2d, B2h and B2g store nothing there, and the transfers store a nonzero owner (W-T,
+`transferOwnerNonzero`). -/
+theorem posm_ownerStore_nonzero {F : Frame.Run.Node} (frame : PosmFrame F)
     (notRequest : entrySelector F ∉ rowB2ef) {ref : World} {t : U256} {a : Address}
     (apart : PosmPreApart (ownHashes F ++ watchedPre ref t a)) :
     ∀ w, StoreTo F w (tokenSlot t Posm.ownerOfBase) → wordAddr (storedWord w) ≠ 0 := by
   intro w st
   by_cases hc : entrySelector F ∈ rowB2c
-  · exact walks.transferOwner F hc frame ref t a apart w st
+  · exact transferOwnerNonzero F hc frame ref t a apart w st
   exfalso
   by_cases ha : entrySelector F ∈ rowB2a
   · exact approval_entries_sparesOwner F ha frame ref t a apart w st
@@ -70,7 +93,7 @@ theorem MintFrm.notRequest {L : List Item} {F : Frame.Run.Node} (frm : MintFrm L
 
 /-- **(e): a plain step of an examined frame of the position manager, entered by neither a shell
 nor the callback, keeps `MintInv' t p read`**, in a block after `max freshAt posmFreshAt`. -/
-theorem mint_posmNext (walks : MintCarryWalks) {hist : History} {freshAt posmFreshAt readAt : Nat}
+theorem mint_posmNext {hist : History} {freshAt posmFreshAt readAt : Nat}
     {read : World} {t : U256} {p : Pos} (ctx : MintCtx hist freshAt posmFreshAt readAt read t p)
     {blk : Block.Run hist.cfg} (member : blk ∈ hist.runs.drop (max freshAt posmFreshAt + 1))
     {F : Frame.Run.Node} {i : Nat} (c : NextAt F i) (frm : MintFrm (blockDid blk) F)
@@ -125,11 +148,12 @@ theorem mint_posmNext (walks : MintCarryWalks) {hist : History} {freshAt posmFre
     · rw [same]
       exact owner
     · rw [val]
-      exact posm_ownerStore_nonzero walks frame notRow apart _ st
+      exact posm_ownerStore_nonzero frame notRow apart _ st
   exact ⟨fun _ => ⟨ownerNe, posEq.trans position⟩, fun _ => infoEq.trans info⟩
 
-/-- **The obligations of the mint carry, from the walks and (a)**: (e) is `mint_posmNext`. -/
-theorem mintCarryObligations_of_walks (walks : MintCarryWalks)
+/-- **The obligations of the mint carry, from the walks and (a)**: (e) is `mint_posmNext`. The walks
+are not used yet: G2 enters with (a). -/
+theorem mintCarryObligations_of_walks (_walks : MintCarryWalks)
     (request : ∀ (hist : History) (freshAt posmFreshAt readAt : Nat) (read : World) (t : U256) (p : Pos),
       MintCtx hist freshAt posmFreshAt readAt read t p →
       ∀ blk ∈ hist.runs.drop (max freshAt posmFreshAt + 1), ∀ made inside after,
@@ -139,6 +163,6 @@ theorem mintCarryObligations_of_walks (walks : MintCarryWalks)
   request := request
   posmNext := by
     intro hist freshAt posmFreshAt readAt read t p ctx blk member F i c frm recipient callback upTo
-    exact mint_posmNext walks ctx member c frm recipient callback upTo
+    exact mint_posmNext ctx member c frm recipient callback upTo
 
 end Blanc.V4.Proof
