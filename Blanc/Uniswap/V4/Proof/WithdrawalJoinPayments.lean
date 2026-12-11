@@ -1138,18 +1138,18 @@ open Proof
 
 /-- **What each actual removal site owes the two takes, from the transaction**: the `payments`
 premise of `v4_withdrawn_of_sends`, from that theorem's own premises (`sends`, `run`, `behave`,
-`minimaMet`, `joined`, `read`, `same`, `unsubscribed`) and the history's forks
+`minimaMet`, `joined`, `read`, `same`, `unsubscribed`, `figure`) and the history's forks
 (`forks`). The request the call carries opens a removal in what the call tried, so the minima
 and the token limits are read off the headline's `MinimaMet` and `BelowLimit` there; the
 currencies' code at `W` comes from their conduct (`BookReadsApart`, `Lp.call_code_of_now`); for
 ether, the ether invariant where the call starts (`Lp.etherState_of_landing`) crosses the raising
 of the two locks; and the site's own facts are `Lp.removalPaymentSite_of_books`. -/
-theorem Lp.removalPaymentSite_of_execution {hist : History}
+theorem Lp.removalPaymentSite_of_execution (gasFigure : Lp.GasFigure) {hist : History}
     {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
+    (sends : SendsAs gasFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -1192,7 +1192,9 @@ theorem Lp.removalPaymentSite_of_execution {hist : History}
     (read : ReadAtBlockEnds hist freshAt posmFreshAt readAt held)
     (same : ∀ inHist : readAt < hist.runs.length,
       SamePosition held.t (stateWorld hist.runs[readAt].post.state) execution.running.state.world)
-    (unsubscribed : held.subscribed = false) :
+    (unsubscribed : held.subscribed = false)
+    (figure : Lp.withdrawGasFloor false (ask.gas.forSide .token0) (ask.gas.forSide .token1) 0 ≤
+      gasFigure landing.block.fork false ask.gas) :
     ∀ callback state site access after,
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
         execution.running.state.machine.gasLeft held.t ask.amount ask.min0.val ask.min1.val
@@ -1256,7 +1258,7 @@ theorem Lp.removalPaymentSite_of_execution {hist : History}
     rw [machine, gasLeft]
     unfold CoversGas at covers
     rw [unsubscribed] at covers
-    exact Lp.walkFigure_covers covers
+    exact figure.trans covers
   have callerOwner : execution.frame.message.context.caller = held.owner := by rw [caller, owner]
   have hfork : execution.frame.message.context.block.fork ∈ managerForks := by
     rw [block]

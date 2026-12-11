@@ -593,9 +593,7 @@ def asksB (held : Holding) (ask : Ask) (depth : Nat) (made : Call) : Bool :=
 /-- Where the check says yes, the call carries the request, for any gas figure the call's gas
 covers. -/
 theorem asks_of_check {gasFigure : Lp.GasFigure} {held : Holding} {ask : Ask} {depth : Nat}
-    {made : Call}
-    (hgas : gasFigure made.message.context.block.fork held.subscribed ask.gas made.start ≤
-      made.message.gas)
+    {made : Call} (hgas : gasFigure made.message.context.block.fork held.subscribed ask.gas ≤ made.message.gas)
     (h : asksB held ask depth made = true) : Asks gasFigure held ask depth made := by
   unfold asksB at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h

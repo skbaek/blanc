@@ -595,7 +595,7 @@ def HasControllerRole (w : World) (a : Address) : Prop :=
    the ask (`requestOf`).
 4. The ask's deadline has not passed (`NotPast`): the controller read names the block's own
    timestamp.
-5. It is given at least the gas figure, for the world where it starts.
+5. It is given at least the gas figure.
 6. It leaves each paying call at least `depth` call levels: the proxy uses one more than a call
    straight to the position manager.
 7. The ask fits the position as read. -/
@@ -604,8 +604,7 @@ def AsksAlmProxy (code : ByteArray) (gasFigure : Lp.GasFigure) (held : Holding) 
   IsPlainCallTo made almProxy ∧ made.message.context.code = code ∧
     made.message.context.calldata = doCallData Posm.addr (requestOf held ask) ∧
     NotPast ask.deadline made ∧
-    gasFigure made.message.context.block.fork held.subscribed ask.gas made.start ≤
-      made.message.gas ∧
+    gasFigure made.message.context.block.fork held.subscribed ask.gas ≤ made.message.gas ∧
     depth + 6 ≤ made.message.context.depthLeft ∧ AskFits held ask
 
 /-- **Uniswap v4: a withdrawal through `ALMProxy` succeeds.** A call of `ALMProxy.doCall` by an
