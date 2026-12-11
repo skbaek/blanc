@@ -99,7 +99,8 @@ That the transaction keeps the withdrawal. A caller that reverts after the call 
   starts. It now asks the transaction statement's conduct (`KeptAsReadThroughout`, built from
   `KeptBy` and `NoPermitAccepted`), read over what outside code does inside the call, for the world
   the call starts in. The premise of the owner's side about what it sends gives it by
-  `v4_conduct_gives_kept_inside` (`Headline/Conduct.lean`, stated, proof owed), the call-rooted
+  `v4_conduct_gives_kept_inside` (`Headline/Conduct.lean`; proved,
+  `v4_conduct_gives_kept_inside_proved`, `Proof/ConductGivesKeptInside.lean`), the call-rooted
   form of `v4_conduct_gives_kept_throughout` (goal rule 4.1.17). No call from the zero address
   stays a separate part, as the transaction statement keeps it in `CertainThroughout`.
 
@@ -320,7 +321,8 @@ break part 1.
 Which stated lemma gives it from what the owner's side sends (goal rule 4.1.17):
 `v4_conduct_gives_kept_inside` (`Headline/Conduct.lean`), the call-rooted form of
 `v4_conduct_gives_kept_throughout`: from `OwnersSideSendsNothing` over what outside code did inside
-the call, with this statement's other premises. Stated; its proof is owed. -/
+the call, with this statement's other premises. Proved: `v4_conduct_gives_kept_inside_proved`
+(`Proof/ConductGivesKeptInside.lean`). -/
 def KeptAsReadInside (hist : History) (read : World) (t : U256) (hashed : List Item) (run : Item) :
     Prop :=
   InsideOutsideCode run (KeptBy hist read t hashed) ∧
@@ -390,8 +392,8 @@ the position manager are deployed and the holder owns position `t` in a covered 
 `ALMProxy` does (it held 46.3% of the position manager's liquidity by the goal's estimate). The
 reasoner stands at the end of `B`; the call is made in a later transaction, so `landing`, `tx`,
 `admitted`, `execution` and `c` are free parameters for the unseen future. `Ts` = [this statement
-(owed), `v4_conduct_gives_kept_inside` (owed), the token theorem of each currency
-(`Headline/TokenTheorems.lean`)]. The derivation goes through at the end of every block after both
+(owed), `v4_conduct_gives_kept_inside` (proved, `v4_conduct_gives_kept_inside_proved`), the token
+theorem of each currency (`Headline/TokenTheorems.lean`)]. The derivation goes through at the end of every block after both
 deployments.
 
 **Lines, premise by premise** (`T` instantiated with `hist` a continuation of `H`, `freshAt`,
@@ -408,7 +410,8 @@ deployments.
    `H`: the reasoner cannot Read it. It stays an antecedent, for the caller's theorem to prove from
    a Read at `B` and the conduct after it.
 5. `KeptAsReadInside hist c.made.call.start held.t (callHashed landing c) c.made.attempt`. Conduct. With
-   `v4_conduct_gives_kept_inside` (Theorem, owed) and Detach it comes from
+   `v4_conduct_gives_kept_inside` (Theorem, proved: `v4_conduct_gives_kept_inside_proved`,
+   `Proof/ConductGivesKeptInside.lean`) and Detach it comes from
    `InsideOutsideCode c.made.attempt (OwnersSideSendsNothing c.made.call.start held.t)`, an
    antecedent about what the owner's side sends, and from parts 1 to 4 and 8.
 6. `CurrenciesBehave books …`. The token: Theorem on the token's member of `Ts`, whose own
