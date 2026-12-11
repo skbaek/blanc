@@ -301,6 +301,65 @@ theorem and32_lt' (v : U256) : (U256.and (Bytes.toU256 [0xff, 0xff, 0xff, 0xff])
   rw [U256.toNat_and, show (Bytes.toU256 [0xff, 0xff, 0xff, 0xff]).toNat = 2 ^ 32 - 1 from rfl]
   exact lt_of_le_of_lt Nat.and_le_left (by decide)
 
+/-! ### The hook data as the parameters' own `bytes` field
+
+Each decoder reads the parameters' last field, the hook data (a `bytes`), the ABI way: the word at
+`p + w` is the field's offset relative to `p`, masked to 32 bits (`hookRel`); the word there is the
+length, masked to 32 bits (`hookLen`); the bytes follow it (`hookOff`). The field's word `w` is
+`128` for the increase and the decrease, `96` for the burn and the increase from deltas, `352` for
+the mint and `320` for the mint from deltas. -/
+
+/-- The 32-bit mask the decoders apply. -/
+def mask32 : U256 := Bytes.toU256 [0xff, 0xff, 0xff, 0xff]
+
+/-- The hook data's offset relative to the slice `p`, from the parameters' word at `p + w`. -/
+def hookRel (cd : Bytes) (p w : U256) : U256 :=
+  U256.and (Bytes.toU256 (cd.sliceD (p + w).toNat 32 0)) mask32
+
+/-- Where the hook data's bytes begin in the call data: past its length word. -/
+def hookOff (cd : Bytes) (p w : U256) : U256 := p + hookRel cd p w + Bytes.toU256 [32]
+
+/-- The hook data's length, the word at its relative offset. -/
+def hookLen (cd : Bytes) (p w : U256) : U256 :=
+  U256.and (Bytes.toU256 (cd.sliceD (p + hookRel cd p w).toNat 32 0)) mask32
+
+/-- The hook data's length is below `2^64`. -/
+theorem hookLen_lt (cd : Bytes) (p w : U256) : (hookLen cd p w).toNat < 2 ^ 64 := and32_lt _
+
+/-- The increase's and the decrease's arguments for the slice at `p`, the hook data being the
+parameters' own `bytes` field (word `4`). -/
+def IncDecArgsH (cd : Bytes) (p : U256) (args : List U256) : Prop :=
+  args = incDecList cd p (hookOff cd p (Bytes.toU256 [128])) (hookLen cd p (Bytes.toU256 [128]))
+
+/-- The burn's and the increase-from-deltas' arguments, the hook data being the parameters' own
+`bytes` field (word `3`). -/
+def BurnArgsH (cd : Bytes) (p : U256) (args : List U256) : Prop :=
+  args = burnList cd p (hookOff cd p (Bytes.toU256 [96])) (hookLen cd p (Bytes.toU256 [96]))
+
+/-- The mint's arguments for some owner, the hook data being the parameters' own `bytes` field
+(word `11`). -/
+def MintArgsH (cd : Bytes) (p : U256) (args : List U256) : Prop :=
+  ∃ m, args = mintList cd p m (hookOff cd p (Bytes.toU256 [1, 96])) (hookLen cd p (Bytes.toU256 [1, 96]))
+
+/-- The mint-from-deltas' arguments for some owner, the hook data being the parameters' own `bytes`
+field (word `10`). -/
+def MintDeltasArgsH (cd : Bytes) (p : U256) (args : List U256) : Prop :=
+  ∃ m, args = mintDeltasList cd p m (hookOff cd p (Bytes.toU256 [1, 64]))
+    (hookLen cd p (Bytes.toU256 [1, 64]))
+
+theorem IncDecArgsH.weak {cd : Bytes} {p : U256} {args : List U256} (h : IncDecArgsH cd p args) :
+    IncDecArgs cd p args := ⟨_, _, hookLen_lt _ _ _, h⟩
+
+theorem BurnArgsH.weak {cd : Bytes} {p : U256} {args : List U256} (h : BurnArgsH cd p args) :
+    BurnArgs cd p args := ⟨_, _, hookLen_lt _ _ _, h⟩
+
+theorem MintArgsH.weak {cd : Bytes} {p : U256} {args : List U256} (h : MintArgsH cd p args) :
+    MintArgs cd p args := let ⟨m, e⟩ := h; ⟨m, _, _, hookLen_lt _ _ _, e⟩
+
+theorem MintDeltasArgsH.weak {cd : Bytes} {p : U256} {args : List U256}
+    (h : MintDeltasArgsH cd p args) : MintDeltasArgs cd p args :=
+  let ⟨m, e⟩ := h; ⟨m, _, _, hookLen_lt _ _ _, e⟩
+
 set_option hygiene false in
 /-- A walk step over a `CALLDATALOAD`, for the `Ahead` walks of this module. -/
 macro "cdl_step" : tactic => `(tactic| (
@@ -318,6 +377,34 @@ section
 variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
 
 /-- **The decoder `263`** (`0x4185`, for `burn` and `increaseFromDeltas`): five words from the
+parameter slice (the words at `p + 32 k`, as `incDecList` and its siblings list them), the hook data's offset and length
+as the parameters' own `bytes` field (`hookOff`, `hookLen`); no memory written, no store, no spawn. -/
+theorem decode263H {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
+    {W : World} {p q r : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_4185_c263 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = p :: q :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx →
+      mid.start.state.stack = hookLen ctx.calldata p (Bytes.toU256 [96]) ::
+        hookOff ctx.calldata p (Bytes.toU256 [96]) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [64]).toNat 32 0) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [32]).toNat 32 0) :: Bytes.toU256 (ctx.calldata.sliceD p.toNat 32 0) :: rest →
+      mid.start.state.memory.ByteEq M → Ahead F S C mid none) :
+    Ahead F S C nd ek := by
+  dsimp only [t_4185_c263] at hs
+  dec_walk
+  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    clear * - hs hc hst hm hw k
+    dsimp only [t_41be_c263] at hs
+    dec_walk
+    refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
+    intro mid same hc hst hm _
+    exact k mid same hc hst hm
+  · intro nx _ hs _ _ _ _
+    exact hs.ahead_of_closed quiet_checked closed_checked (by decide)
+
+/-- **The decoder `263`**, for some offset and length (`decode263H`) (`0x4185`, for `burn` and `increaseFromDeltas`): five words from the
 parameter slice (the words at `p + 32 k`, as `incDecList` and its siblings list them), the top one
 (the hook data's length) below `2^64`; no memory written, no store, no spawn. -/
 theorem decode263 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
@@ -330,22 +417,40 @@ theorem decode263 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
         Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [64]).toNat 32 0) ::
         Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [32]).toNat 32 0) :: Bytes.toU256 (ctx.calldata.sliceD p.toNat 32 0) :: rest →
       mid.start.state.memory.ByteEq M → len.toNat < 2 ^ 64 → Ahead F S C mid none) :
+    Ahead F S C nd ek :=
+  decode263H hs hc hst hm hw fun mid same hc hst hm => k mid _ _ same hc hst hm (hookLen_lt _ _ _)
+
+
+/-- **The decoder `261`** (`0x49cc`, for `increase` and `decrease`): six words from the
+parameter slice (the words at `p + 32 k`, as `incDecList` and its siblings list them), the hook data's offset and length
+as the parameters' own `bytes` field (`hookOff`, `hookLen`); no memory written, no store, no spawn. -/
+theorem decode261H {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
+    {W : World} {p q r : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_49cc_c261 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = p :: q :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx →
+      mid.start.state.stack = hookLen ctx.calldata p (Bytes.toU256 [128]) ::
+        hookOff ctx.calldata p (Bytes.toU256 [128]) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [96]).toNat 32 0) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [64]).toNat 32 0) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [32]).toNat 32 0) :: Bytes.toU256 (ctx.calldata.sliceD p.toNat 32 0) :: rest →
+      mid.start.state.memory.ByteEq M → Ahead F S C mid none) :
     Ahead F S C nd ek := by
-  dsimp only [t_4185_c263] at hs
+  dsimp only [t_49cc_c261] at hs
   dec_walk
   refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
   · intro nx _ hs hc hst hm hw
     clear * - hs hc hst hm hw k
-    dsimp only [t_41be_c263] at hs
+    dsimp only [t_4a0b_c261] at hs
     dec_walk
     refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
     intro mid same hc hst hm _
-    exact k mid _ _ same hc hst hm (and32_lt _)
+    exact k mid same hc hst hm
   · intro nx _ hs _ _ _ _
     exact hs.ahead_of_closed quiet_checked closed_checked (by decide)
 
-
-/-- **The decoder `261`** (`0x49cc`, for `increase` and `decrease`): six words from the
+/-- **The decoder `261`**, for some offset and length (`decode261H`) (`0x49cc`, for `increase` and `decrease`): six words from the
 parameter slice (the words at `p + 32 k`, as `incDecList` and its siblings list them), the top one
 (the hook data's length) below `2^64`; no memory written, no store, no spawn. -/
 theorem decode261 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
@@ -359,22 +464,43 @@ theorem decode261 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
         Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [64]).toNat 32 0) ::
         Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [32]).toNat 32 0) :: Bytes.toU256 (ctx.calldata.sliceD p.toNat 32 0) :: rest →
       mid.start.state.memory.ByteEq M → len.toNat < 2 ^ 64 → Ahead F S C mid none) :
+    Ahead F S C nd ek :=
+  decode261H hs hc hst hm hw fun mid same hc hst hm => k mid _ _ same hc hst hm (hookLen_lt _ _ _)
+
+
+/-- **The decoder `266`** (`0x45df`, for `mint`): nine words from the
+parameter slice (the words at `p + 32 k`, as `incDecList` and its siblings list them), the hook data's offset and length
+as the parameters' own `bytes` field (`hookOff`, `hookLen`); no memory written, no store, no spawn. -/
+theorem decode266H {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
+    {W : World} {p q r : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_45df_c266 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = p :: q :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx →
+      mid.start.state.stack = hookLen ctx.calldata p (Bytes.toU256 [1, 96]) ::
+        hookOff ctx.calldata p (Bytes.toU256 [1, 96]) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [1, 64]).toNat 32 0) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [1, 32]).toNat 32 0) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [1, 0]).toNat 32 0) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [224]).toNat 32 0) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [192]).toNat 32 0) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [160]).toNat 32 0) :: p :: rest →
+      mid.start.state.memory.ByteEq M → Ahead F S C mid none) :
     Ahead F S C nd ek := by
-  dsimp only [t_49cc_c261] at hs
+  dsimp only [t_45df_c266] at hs
   dec_walk
   refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
   · intro nx _ hs hc hst hm hw
     clear * - hs hc hst hm hw k
-    dsimp only [t_4a0b_c261] at hs
+    dsimp only [t_4633_c266] at hs
     dec_walk
     refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
     intro mid same hc hst hm _
-    exact k mid _ _ same hc hst hm (and32_lt _)
+    exact k mid same hc hst hm
   · intro nx _ hs _ _ _ _
     exact hs.ahead_of_closed quiet_checked closed_checked (by decide)
 
-
-/-- **The decoder `266`** (`0x45df`, for `mint`): nine words from the
+/-- **The decoder `266`**, for some offset and length (`decode266H`) (`0x45df`, for `mint`): nine words from the
 parameter slice (the words at `p + 32 k`, as `incDecList` and its siblings list them), the top one
 (the hook data's length) below `2^64`; no memory written, no store, no spawn. -/
 theorem decode266 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
@@ -391,22 +517,42 @@ theorem decode266 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
         Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [192]).toNat 32 0) ::
         Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [160]).toNat 32 0) :: p :: rest →
       mid.start.state.memory.ByteEq M → len.toNat < 2 ^ 64 → Ahead F S C mid none) :
+    Ahead F S C nd ek :=
+  decode266H hs hc hst hm hw fun mid same hc hst hm => k mid _ _ same hc hst hm (hookLen_lt _ _ _)
+
+
+/-- **The decoder `269`** (`0x4481`, for `mintFromDeltas`): eight words from the
+parameter slice (the words at `p + 32 k`, as `incDecList` and its siblings list them), the hook data's offset and length
+as the parameters' own `bytes` field (`hookOff`, `hookLen`); no memory written, no store, no spawn. -/
+theorem decode269H {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
+    {W : World} {p q r : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_4481_c269 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = p :: q :: r :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx →
+      mid.start.state.stack = hookLen ctx.calldata p (Bytes.toU256 [1, 64]) ::
+        hookOff ctx.calldata p (Bytes.toU256 [1, 64]) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [1, 32]).toNat 32 0) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [1, 0]).toNat 32 0) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [224]).toNat 32 0) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [192]).toNat 32 0) ::
+        Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [160]).toNat 32 0) :: p :: rest →
+      mid.start.state.memory.ByteEq M → Ahead F S C mid none) :
     Ahead F S C nd ek := by
-  dsimp only [t_45df_c266] at hs
+  dsimp only [t_4481_c269] at hs
   dec_walk
   refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
   · intro nx _ hs hc hst hm hw
     clear * - hs hc hst hm hw k
-    dsimp only [t_4633_c266] at hs
+    dsimp only [t_44cd_c269] at hs
     dec_walk
     refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
     intro mid same hc hst hm _
-    exact k mid _ _ same hc hst hm (and32_lt _)
+    exact k mid same hc hst hm
   · intro nx _ hs _ _ _ _
     exact hs.ahead_of_closed quiet_checked closed_checked (by decide)
 
-
-/-- **The decoder `269`** (`0x4481`, for `mintFromDeltas`): eight words from the
+/-- **The decoder `269`**, for some offset and length (`decode269H`) (`0x4481`, for `mintFromDeltas`): eight words from the
 parameter slice (the words at `p + 32 k`, as `incDecList` and its siblings list them), the top one
 (the hook data's length) below `2^64`; no memory written, no store, no spawn. -/
 theorem decode269 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory}
@@ -422,19 +568,8 @@ theorem decode269 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
         Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [192]).toNat 32 0) ::
         Bytes.toU256 (ctx.calldata.sliceD (p + Bytes.toU256 [160]).toNat 32 0) :: p :: rest →
       mid.start.state.memory.ByteEq M → len.toNat < 2 ^ 64 → Ahead F S C mid none) :
-    Ahead F S C nd ek := by
-  dsimp only [t_4481_c269] at hs
-  dec_walk
-  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
-  · intro nx _ hs hc hst hm hw
-    clear * - hs hc hst hm hw k
-    dsimp only [t_44cd_c269] at hs
-    dec_walk
-    refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
-    intro mid same hc hst hm _
-    exact k mid _ _ same hc hst hm (and32_lt _)
-  · intro nx _ hs _ _ _ _
-    exact hs.ahead_of_closed quiet_checked closed_checked (by decide)
+    Ahead F S C nd ek :=
+  decode269H hs hc hst hm hw fun mid same hc hst hm => k mid _ _ same hc hst hm (hookLen_lt _ _ _)
 
 end
 
@@ -461,8 +596,8 @@ theorem backToLoop {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
   exact k mid M same hc hst hm fmp
 
 /-- The burn's path (`0x38ff`): decode with `263`, run the handler `272` (`0x41c1`). -/
-theorem burnPath {p : U256}
-    (spec : BodySpec F S C t_41c1_c272 5 (BurnArgs F.start.context.calldata p)) {nd : Frame.Run.Node}
+theorem burnPathH {p : U256}
+    (spec : BodySpec F S C t_41c1_c272 5 (BurnArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_38ff_c239 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = p :: q :: act :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
@@ -474,24 +609,36 @@ theorem burnPath {p : U256}
   step_spine_all
   refine Ahead.enterCall (show cert.prog[263]? = some t_4185_c263 from rfl) hs hc hst hm hw ?_
   intro nx ek1 hs hc hst hm hw cont
-  refine decode263 hs hc hst hm hw ?_
-  intro mid off len same hc hst hm bound
+  refine decode263H hs hc hst hm hw ?_
+  intro mid same hc hst hm
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - spec fmp k hs hc hst hm hw bound
+  clear * - spec fmp k hs hc hst hm hw
   show Ahead F S C mid ek
   dsimp only [t_390e_c239] at hs
   step_spine_all
   simp only [List.set] at hst
   refine Ahead.enterCall (show cert.prog[272]? = some t_41c1_c272 from rfl) hs hc hst hm hw ?_
   intro nx ek2 hs hc hst hm _ cont
-  exact spec nx ek2 M (burnList _ p off len) _ _ rfl ⟨off, len, bound, rfl⟩ fmp hs hc hst hm
+  exact spec nx ek2 M (burnList _ p (hookOff _ p (Bytes.toU256 [96])) (hookLen _ p (Bytes.toU256 [96]))) _ _
+    rfl rfl fmp hs hc hst hm
     (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C mid ek))
+
+/-- The burn's path (`0x38ff`): decode with `263`, run the handler `272` (`0x41c1`). -/
+theorem burnPath {p : U256}
+    (spec : BodySpec F S C t_41c1_c272 5 (BurnArgs F.start.context.calldata p)) {nd : Frame.Run.Node}
+    {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_38ff_c239 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = p :: q :: act :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) : Ahead F S C nd ek :=
+  burnPathH (spec.mono fun _ h => h.weak) fmp hs hc hst hm k
 
 
 /-- The increase's path (`0x380e`): decode with `261`, run the handler `262` (`0x4b63`). -/
-theorem increasePath {p : U256}
-    (spec : BodySpec F S C t_4b63_c262 6 (IncDecArgs F.start.context.calldata p)) {nd : Frame.Run.Node}
+theorem increasePathH {p : U256}
+    (spec : BodySpec F S C t_4b63_c262 6 (IncDecArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_380e_c239 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
@@ -503,24 +650,36 @@ theorem increasePath {p : U256}
   step_spine_all
   refine Ahead.enterCall (show cert.prog[261]? = some t_49cc_c261 from rfl) hs hc hst hm hw ?_
   intro nx ek1 hs hc hst hm hw cont
-  refine decode261 hs hc hst hm hw ?_
-  intro mid off len same hc hst hm bound
+  refine decode261H hs hc hst hm hw ?_
+  intro mid same hc hst hm
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - spec fmp k hs hc hst hm hw bound
+  clear * - spec fmp k hs hc hst hm hw
   show Ahead F S C mid ek
   dsimp only [t_381b_c239] at hs
   step_spine_all
   simp only [List.set] at hst
   refine Ahead.enterCall (show cert.prog[262]? = some t_4b63_c262 from rfl) hs hc hst hm hw ?_
   intro nx ek2 hs hc hst hm _ cont
-  exact spec nx ek2 M (incDecList _ p off len) _ _ rfl ⟨off, len, bound, rfl⟩ fmp hs hc hst hm
+  exact spec nx ek2 M (incDecList _ p (hookOff _ p (Bytes.toU256 [128])) (hookLen _ p (Bytes.toU256 [128]))) _ _
+    rfl rfl fmp hs hc hst hm
     (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C mid ek))
+
+/-- The increase's path (`0x380e`): decode with `261`, run the handler `262` (`0x4b63`). -/
+theorem increasePath {p : U256}
+    (spec : BodySpec F S C t_4b63_c262 6 (IncDecArgs F.start.context.calldata p)) {nd : Frame.Run.Node}
+    {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_380e_c239 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) : Ahead F S C nd ek :=
+  increasePathH (spec.mono fun _ h => h.weak) fmp hs hc hst hm k
 
 
 /-- The increase-from-deltas path (`0x3830`): decode with `263`, run the handler `264` (`0x4a79`). -/
-theorem increaseDeltasPath {p : U256}
-    (spec : BodySpec F S C t_4a79_c264 5 (BurnArgs F.start.context.calldata p)) {nd : Frame.Run.Node}
+theorem increaseDeltasPathH {p : U256}
+    (spec : BodySpec F S C t_4a79_c264 5 (BurnArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_3830_c239 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
@@ -532,24 +691,36 @@ theorem increaseDeltasPath {p : U256}
   step_spine_all
   refine Ahead.enterCall (show cert.prog[263]? = some t_4185_c263 from rfl) hs hc hst hm hw ?_
   intro nx ek1 hs hc hst hm hw cont
-  refine decode263 hs hc hst hm hw ?_
-  intro mid off len same hc hst hm bound
+  refine decode263H hs hc hst hm hw ?_
+  intro mid same hc hst hm
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - spec fmp k hs hc hst hm hw bound
+  clear * - spec fmp k hs hc hst hm hw
   show Ahead F S C mid ek
   dsimp only [t_383d_c239] at hs
   step_spine_all
   simp only [List.set] at hst
   refine Ahead.enterCall (show cert.prog[264]? = some t_4a79_c264 from rfl) hs hc hst hm hw ?_
   intro nx ek2 hs hc hst hm _ cont
-  exact spec nx ek2 M (burnList _ p off len) _ _ rfl ⟨off, len, bound, rfl⟩ fmp hs hc hst hm
+  exact spec nx ek2 M (burnList _ p (hookOff _ p (Bytes.toU256 [96])) (hookLen _ p (Bytes.toU256 [96]))) _ _
+    rfl rfl fmp hs hc hst hm
     (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C mid ek))
+
+/-- The increase-from-deltas path (`0x3830`): decode with `263`, run the handler `264` (`0x4a79`). -/
+theorem increaseDeltasPath {p : U256}
+    (spec : BodySpec F S C t_4a79_c264 5 (BurnArgs F.start.context.calldata p)) {nd : Frame.Run.Node}
+    {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_3830_c239 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) : Ahead F S C nd ek :=
+  increaseDeltasPathH (spec.mono fun _ h => h.weak) fmp hs hc hst hm k
 
 
 /-- The decrease's path (`0x384f`): decode with `261`, run the handler `265` (`0x4a0e`). -/
-theorem decreasePath {p : U256}
-    (spec : BodySpec F S C t_4a0e_c265 6 (IncDecArgs F.start.context.calldata p)) {nd : Frame.Run.Node}
+theorem decreasePathH {p : U256}
+    (spec : BodySpec F S C t_4a0e_c265 6 (IncDecArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_384f_c239 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
@@ -561,24 +732,36 @@ theorem decreasePath {p : U256}
   step_spine_all
   refine Ahead.enterCall (show cert.prog[261]? = some t_49cc_c261 from rfl) hs hc hst hm hw ?_
   intro nx ek1 hs hc hst hm hw cont
-  refine decode261 hs hc hst hm hw ?_
-  intro mid off len same hc hst hm bound
+  refine decode261H hs hc hst hm hw ?_
+  intro mid same hc hst hm
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - spec fmp k hs hc hst hm hw bound
+  clear * - spec fmp k hs hc hst hm hw
   show Ahead F S C mid ek
   dsimp only [t_385c_c239] at hs
   step_spine_all
   simp only [List.set] at hst
   refine Ahead.enterCall (show cert.prog[265]? = some t_4a0e_c265 from rfl) hs hc hst hm hw ?_
   intro nx ek2 hs hc hst hm _ cont
-  exact spec nx ek2 M (incDecList _ p off len) _ _ rfl ⟨off, len, bound, rfl⟩ fmp hs hc hst hm
+  exact spec nx ek2 M (incDecList _ p (hookOff _ p (Bytes.toU256 [128])) (hookLen _ p (Bytes.toU256 [128]))) _ _
+    rfl rfl fmp hs hc hst hm
     (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C mid ek))
+
+/-- The decrease's path (`0x384f`): decode with `261`, run the handler `265` (`0x4a0e`). -/
+theorem decreasePath {p : U256}
+    (spec : BodySpec F S C t_4a0e_c265 6 (IncDecArgs F.start.context.calldata p)) {nd : Frame.Run.Node}
+    {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_384f_c239 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) : Ahead F S C nd ek :=
+  decreasePathH (spec.mono fun _ h => h.weak) fmp hs hc hst hm k
 
 
 /-- The mint's path (`0x3871`): decode with `266`, map the recipient (`267`), run the handler `268` (`0x478a`). -/
-theorem mintPath {p : U256}
-    (spec : BodySpec F S C t_478a_c268 9 (MintArgs F.start.context.calldata p)) {nd : Frame.Run.Node}
+theorem mintPathH {p : U256}
+    (spec : BodySpec F S C t_478a_c268 9 (MintArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_3871_c239 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
@@ -590,11 +773,11 @@ theorem mintPath {p : U256}
   step_spine_all
   refine Ahead.enterCall (show cert.prog[266]? = some t_45df_c266 from rfl) hs hc hst hm hw ?_
   intro nx ek1 hs hc hst hm hw cont
-  refine decode266 hs hc hst hm hw ?_
-  intro mid off len same hc hst hm bound
+  refine decode266H hs hc hst hm hw ?_
+  intro mid same hc hst hm
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - spec fmp k hs hc hst hm hw bound
+  clear * - spec fmp k hs hc hst hm hw
   show Ahead F S C mid ek
   dsimp only [t_3881_c239] at hs
   step_spine_all
@@ -608,18 +791,30 @@ theorem mintPath {p : U256}
   simp only [List.cons_append, List.nil_append, List.length_cons, List.length_nil, List.drop_succ_cons,
     List.drop_zero] at hst
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - spec fmp k hs hc hst hm hw bound
+  clear * - spec fmp k hs hc hst hm hw
   dsimp only [t_3891_c239] at hs
   step_spine_all
   simp only [List.set] at hst
   refine Ahead.enterCall (show cert.prog[268]? = some t_478a_c268 from rfl) hs hc hst hm hw ?_
   intro nx ek2 hs hc hst hm _ cont
-  exact spec nx ek2 M (mintList _ p m off len) _ _ rfl ⟨m, off, len, bound, rfl⟩ fmp hs hc hst hm
+  exact spec nx ek2 M (mintList _ p m (hookOff _ p (Bytes.toU256 [1, 96]))
+    (hookLen _ p (Bytes.toU256 [1, 96]))) _ _ rfl ⟨m, rfl⟩ fmp hs hc hst hm
     (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C mid ek))
 
+/-- The mint's path (`0x3871`): decode with `266`, map the recipient (`267`), run the handler `268` (`0x478a`). -/
+theorem mintPath {p : U256}
+    (spec : BodySpec F S C t_478a_c268 9 (MintArgs F.start.context.calldata p)) {nd : Frame.Run.Node}
+    {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_3871_c239 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) : Ahead F S C nd ek :=
+  mintPathH (spec.mono fun _ h => h.weak) fmp hs hc hst hm k
+
 /-- The mint-from-deltas path (`0x38a0`): decode with `269`, map the recipient (`267`), run the handler `270` (`0x4543`). -/
-theorem mintDeltasPath {p : U256}
-    (spec : BodySpec F S C t_4543_c270 8 (MintDeltasArgs F.start.context.calldata p)) {nd : Frame.Run.Node}
+theorem mintDeltasPathH {p : U256}
+    (spec : BodySpec F S C t_4543_c270 8 (MintDeltasArgsH F.start.context.calldata p)) {nd : Frame.Run.Node}
     {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_38a0_c239 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
@@ -631,11 +826,11 @@ theorem mintDeltasPath {p : U256}
   step_spine_all
   refine Ahead.enterCall (show cert.prog[269]? = some t_4481_c269 from rfl) hs hc hst hm hw ?_
   intro nx ek1 hs hc hst hm hw cont
-  refine decode269 hs hc hst hm hw ?_
-  intro mid off len same hc hst hm bound
+  refine decode269H hs hc hst hm hw ?_
+  intro mid same hc hst hm
   have hs := cont mid same
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - spec fmp k hs hc hst hm hw bound
+  clear * - spec fmp k hs hc hst hm hw
   show Ahead F S C mid ek
   dsimp only [t_38b0_c239] at hs
   step_spine_all
@@ -649,14 +844,26 @@ theorem mintDeltasPath {p : U256}
   simp only [List.cons_append, List.nil_append, List.length_cons, List.length_nil, List.drop_succ_cons,
     List.drop_zero] at hst
   obtain ⟨W, hw⟩ : ∃ W, mid.start.state.world = W := ⟨_, rfl⟩
-  clear * - spec fmp k hs hc hst hm hw bound
+  clear * - spec fmp k hs hc hst hm hw
   dsimp only [t_38bd_c239] at hs
   step_spine_all
   simp only [List.set] at hst
   refine Ahead.enterCall (show cert.prog[270]? = some t_4543_c270 from rfl) hs hc hst hm hw ?_
   intro nx ek2 hs hc hst hm _ cont
-  exact spec nx ek2 M (mintDeltasList _ p m off len) _ _ rfl ⟨m, off, len, bound, rfl⟩ fmp hs hc hst hm
+  exact spec nx ek2 M (mintDeltasList _ p m (hookOff _ p (Bytes.toU256 [1, 64]))
+    (hookLen _ p (Bytes.toU256 [1, 64]))) _ _ rfl ⟨m, rfl⟩ fmp hs hc hst hm
     (fun mid M' same hc hst hm f => (backToLoop f (cont mid same) hc hst hm k : Ahead F S C mid ek))
+
+/-- The mint-from-deltas path (`0x38a0`): decode with `269`, map the recipient (`267`), run the handler `270` (`0x4543`). -/
+theorem mintDeltasPath {p : U256}
+    (spec : BodySpec F S C t_4543_c270 8 (MintDeltasArgs F.start.context.calldata p)) {nd : Frame.Run.Node}
+    {ek : Option Frame.Run.Node} {M : Memory} {q act R2 : U256} {rest : List U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_38a0_c239 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = act :: q :: p :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) : Ahead F S C nd ek :=
+  mintDeltasPathH (spec.mono fun _ h => h.weak) fmp hs hc hst hm k
 end
 
 /-! ### The dispatcher -/
@@ -711,6 +918,51 @@ structure ActionSpecsAt (F : Frame.Run.Node) (S : Frame.Run.Node → Prop)
   wrap : ∀ p q, ActOk 0x15 p → BodySpec F S C t_3a28_c239 3 fun args => ∃ c, args = [c, q, p]
   unwrap : ∀ p q, ActOk 0x16 p → BodySpec F S C t_3a82_c239 3 fun args => ∃ c, args = [p, q, c]
 
+/-- **`ActionSpecsAt`, each handler walked for the arguments its decoder hands it**: the hook data
+the parameters' own `bytes` field (`IncDecArgsH`, `BurnArgsH`, `MintArgsH`, `MintDeltasArgsH`). -/
+structure ActionSpecsAtH (F : Frame.Run.Node) (S : Frame.Run.Node → Prop)
+    (C : Frame.Run.Node → Spawn → Prop) (ActOk : U256 → U256 → Prop) : Prop where
+  increase : ∀ p, ActOk 0x00 p →
+    BodySpec F S C t_4b63_c262 6 (IncDecArgsH F.start.context.calldata p)
+  decrease : ∀ p, ActOk 0x01 p →
+    BodySpec F S C t_4a0e_c265 6 (IncDecArgsH F.start.context.calldata p)
+  mint : ∀ p, ActOk 0x02 p → BodySpec F S C t_478a_c268 9 (MintArgsH F.start.context.calldata p)
+  burn : ∀ p, ActOk 0x03 p → BodySpec F S C t_41c1_c272 5 (BurnArgsH F.start.context.calldata p)
+  increaseDeltas : ∀ p, ActOk 0x04 p →
+    BodySpec F S C t_4a79_c264 5 (BurnArgsH F.start.context.calldata p)
+  mintDeltas : ∀ p, ActOk 0x05 p →
+    BodySpec F S C t_4543_c270 8 (MintDeltasArgsH F.start.context.calldata p)
+  settle : ∀ p q, ActOk 0x0b p → BodySpec F S C t_3964_c239 3 fun args => ∃ c, args = [c, q, p]
+  settlePair : ∀ p q, ActOk 0x0d p → BodySpec F S C t_3920_c239 3 fun args => ∃ c, args = [c, q, p]
+  take : ∀ p q, ActOk 0x0e p → BodySpec F S C t_3998_c239 3 fun args => ∃ c, args = [c, q, p]
+  takePair : ∀ p q, ActOk 0x11 p → BodySpec F S C t_393c_c239 3 fun args => ∃ c, args = [c, q, p]
+  closeCurrency : ∀ p q, ActOk 0x12 p →
+    BodySpec F S C t_39ca_c239 3 fun args => ∃ c, args = [c, q, p]
+  clearOrTake : ∀ p q, ActOk 0x13 p → BodySpec F S C t_39e5_c239 3 fun args => ∃ c, args = [c, q, p]
+  sweep : ∀ p q, ActOk 0x14 p → BodySpec F S C t_3a01_c239 3 fun args => ∃ c, args = [c, q, p]
+  wrap : ∀ p q, ActOk 0x15 p → BodySpec F S C t_3a28_c239 3 fun args => ∃ c, args = [c, q, p]
+  unwrap : ∀ p q, ActOk 0x16 p → BodySpec F S C t_3a82_c239 3 fun args => ∃ c, args = [p, q, c]
+
+/-- The walks of `ActionSpecsAt` are walks for the decoders' exact arguments. -/
+theorem ActionSpecsAt.toH {F : Frame.Run.Node} {S : Frame.Run.Node → Prop}
+    {C : Frame.Run.Node → Spawn → Prop} {ActOk : U256 → U256 → Prop}
+    (specs : ActionSpecsAt F S C ActOk) : ActionSpecsAtH F S C ActOk where
+  increase p h := (specs.increase p h).mono fun _ h => h.weak
+  decrease p h := (specs.decrease p h).mono fun _ h => h.weak
+  mint p h := (specs.mint p h).mono fun _ h => h.weak
+  burn p h := (specs.burn p h).mono fun _ h => h.weak
+  increaseDeltas p h := (specs.increaseDeltas p h).mono fun _ h => h.weak
+  mintDeltas p h := (specs.mintDeltas p h).mono fun _ h => h.weak
+  settle := specs.settle
+  settlePair := specs.settlePair
+  take := specs.take
+  takePair := specs.takePair
+  closeCurrency := specs.closeCurrency
+  clearOrTake := specs.clearOrTake
+  sweep := specs.sweep
+  wrap := specs.wrap
+  unwrap := specs.unwrap
+
 /-- The walks of `ActionSpecs` are walks for the arguments the decoders read. -/
 theorem ActionSpecs.toAt {F : Frame.Run.Node} {S : Frame.Run.Node → Prop}
     {C : Frame.Run.Node → Spawn → Prop} {ActOk : U256 → Prop} (specs : ActionSpecs F S C ActOk) :
@@ -748,7 +1000,7 @@ variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node 
 `(p, q)` and the loop's return address `R2`: if `ActOk act p`, the action's walk runs (the handler,
 after its decoder, or the action's path), or the dispatcher reverts (`UnsupportedAction`); it
 returns to `R2` with a valid free-memory pointer. -/
-theorem dispatchWalk {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C ActOk)
+theorem dispatchWalkH {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAtH F S C ActOk)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {act p q R2 : U256}
     {rest : List U256} (ok : ActOk act p) (fmp : FmpOk M) (hs : SFunc.RunPrefix cert nd t_37fc_c239 ek)
     (hc : nd.start.context = F.start.context)
@@ -765,32 +1017,32 @@ theorem dispatchWalk {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S
     step_spine_all
     refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
     · intro nx hz hs hc hst hm _
-      exact increasePath (specs.increase _ (by rw [← show act = 0 by code_of]; exact ok)) fmp hs hc hst hm k
+      exact increasePathH (specs.increase _ (by rw [← show act = 0 by code_of]; exact ok)) fmp hs hc hst hm k
     intro nx _ hs hc hst hm hw
     dsimp only [t_3827_c239] at hs
     step_spine_all
     refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
     · intro nx hz hs hc hst hm _
-      exact increaseDeltasPath (specs.increaseDeltas _ (by rw [← show act = 4 by code_of]; exact ok))
+      exact increaseDeltasPathH (specs.increaseDeltas _ (by rw [← show act = 4 by code_of]; exact ok))
         fmp hs hc hst hm k
     intro nx _ hs hc hst hm hw
     dsimp only [t_3846_c239] at hs
     step_spine_all
     refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
     · intro nx hz hs hc hst hm _
-      exact decreasePath (specs.decrease _ (by rw [← show act = 1 by code_of]; exact ok)) fmp hs hc hst hm k
+      exact decreasePathH (specs.decrease _ (by rw [← show act = 1 by code_of]; exact ok)) fmp hs hc hst hm k
     intro nx _ hs hc hst hm hw
     dsimp only [t_3868_c239] at hs
     step_spine_all
     refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
     · intro nx hz hs hc hst hm _
-      exact mintPath (specs.mint _ (by rw [← show act = 2 by code_of]; exact ok)) fmp hs hc hst hm k
+      exact mintPathH (specs.mint _ (by rw [← show act = 2 by code_of]; exact ok)) fmp hs hc hst hm k
     intro nx _ hs hc hst hm hw
     dsimp only [t_3897_c239] at hs
     step_spine_all
     refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
     · intro nx hz hs hc hst hm _
-      exact mintDeltasPath (specs.mintDeltas _ (by rw [← show act = 5 by code_of]; exact ok))
+      exact mintDeltasPathH (specs.mintDeltas _ (by rw [← show act = 5 by code_of]; exact ok))
         fmp hs hc hst hm k
     intro nx _ hs hc hst hm hw
     dsimp only [t_38c3_c239] at hs
@@ -799,7 +1051,7 @@ theorem dispatchWalk {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S
     · intro nx _ hs _ _ _ _
       exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
     · intro nx hz hs hc hst hm _
-      exact burnPath (specs.burn _ (by rw [← show act = 3 by code_of]; exact ok)) fmp hs hc hst hm k
+      exact burnPathH (specs.burn _ (by rw [← show act = 3 by code_of]; exact ok)) fmp hs hc hst hm k
   · intro nx _ hs hc hst hm hw
     dsimp only [t_3917_c239] at hs
     step_spine_all
@@ -865,6 +1117,21 @@ theorem dispatchWalk {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S
     · intro nx hz hs hc hst hm _
       exact specs.unwrap p q (by rw [← show act = 0x16 by code_of]; exact ok) nx ek M [p, q, act] R2
         rest rfl ⟨act, rfl⟩ fmp hs hc hst hm k
+
+
+/-- **The dispatcher `239`** (`0x37fc`), entered with the action code `act`, the parameter slice
+`(p, q)` and the loop's return address `R2`: if `ActOk act p`, the action's walk runs (the handler,
+after its decoder, or the action's path), or the dispatcher reverts (`UnsupportedAction`); it
+returns to `R2` with a valid free-memory pointer. -/
+theorem dispatchWalk {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C ActOk)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {act p q R2 : U256}
+    {rest : List U256} (ok : ActOk act p) (fmp : FmpOk M) (hs : SFunc.RunPrefix cert nd t_37fc_c239 ek)
+    (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = act :: p :: q :: R2 :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) : Ahead F S C nd ek :=
+  dispatchWalkH specs.toH ok fmp hs hc hst hm k
 
 end
 
@@ -960,7 +1227,7 @@ theorem head_eq : t_3778_c177 = t_3778_c240 := rfl
 
 /-- **The loop from its head** (`0x3778`, entry `240`), at index `i` with return address `RET`, the
 action bytes' offset `a0` and length `a1` and the parameters' offset `a2` and length `a3`. -/
-theorem loopHead {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C ActOk)
+theorem loopHeadH {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAtH F S C ActOk)
     {a0 a1 a2 a3 RET : U256} {rest : List U256}
     (ok : ∀ j : U256, j.toNat < a1.toNat →
       ActOk (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j)) :
@@ -1013,7 +1280,7 @@ theorem loopHead {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C A
       repeat lt_step
       refine AheadLt.enterCall (show cert.prog[239]? = some t_37fc_c239 from rfl) hs hc hst hm hw ?_
       intro nx ek' hs hc hst hm _ cont hlt
-      refine dispatchWalk specs (ok i lt) fmp hs hc hst hm ?_
+      refine dispatchWalkH specs (ok i lt) fmp hs hc hst hm ?_
       intro mid M' same hc hst hm f
       subst same
       have shorter := hs.end_shorter
@@ -1036,6 +1303,22 @@ theorem loopHead {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C A
       intro mid same hc hst hm _
       exact k mid M same hc hst hm fmp
 
+/-- **The loop from its head** (`0x3778`, entry `240`), at index `i` with return address `RET`, the
+action bytes' offset `a0` and length `a1` and the parameters' offset `a2` and length `a3`. -/
+theorem loopHead {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C ActOk)
+    {a0 a1 a2 a3 RET : U256} {rest : List U256}
+    (ok : ∀ j : U256, j.toNat < a1.toNat →
+      ActOk (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j)) :
+    ∀ (N : Nat) (nd : Frame.Run.Node) (ek : Option Frame.Run.Node) (M : Memory) (i : U256),
+      (Frame.Run.spine nd.run).length < N → FmpOk M → SFunc.RunPrefix cert nd t_3778_c240 ek →
+      nd.start.context = F.start.context →
+      nd.start.state.stack = i :: RET :: a0 :: a3 :: a1 :: a2 :: rest →
+      nd.start.state.memory.ByteEq M →
+      (∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+        mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+        Ahead F S C mid none) → Ahead F S C nd ek :=
+  loopHeadH specs.toH ok
+
 
 /-- **The action loop `177`** (`0x376b`), entered with the action bytes `(a0, a1)` and the
 parameters `(a2, a3)` (offsets and lengths) above its return address `RET`, a valid free-memory
@@ -1044,7 +1327,7 @@ runs the action whose code is the call data's byte at `a0 + i` (`actionCode`) on
 parameter slice. If `ActOk` admits every such code and `specs` gives the admitted actions' walks,
 every store and spawn ahead satisfies `S` and `C` (given that it holds from the return on), and the
 loop returns to `RET` with a valid free-memory pointer. -/
-theorem loopWalkAt {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C ActOk)
+theorem loopWalkAtH {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAtH F S C ActOk)
     {a0 a1 a2 a3 RET : U256} {rest : List U256}
     (ok : ∀ j : U256, j.toNat < a1.toNat →
       ActOk (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j))
@@ -1066,9 +1349,29 @@ theorem loopWalkAt {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C
     intro nx hs hc hst hm _
     rw [head_eq] at hs
     simp only [List.set] at hst
-    exact loopHead specs ok _ nx ek M _ (Nat.lt_succ_self _) fmp hs hc hst hm k
+    exact loopHeadH specs ok _ nx ek M _ (Nat.lt_succ_self _) fmp hs hc hst hm k
   · intro nx _ hs _ _ _ _
     exact hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel)
+
+/-- **The action loop `177`** (`0x376b`), entered with the action bytes `(a0, a1)` and the
+parameters `(a2, a3)` (offsets and lengths) above its return address `RET`, a valid free-memory
+pointer, in `F`'s context: if the two lengths differ it reverts; else, for each index `i < a1`, it
+runs the action whose code is the call data's byte at `a0 + i` (`actionCode`) on the `i`-th
+parameter slice. If `ActOk` admits every such code and `specs` gives the admitted actions' walks,
+every store and spawn ahead satisfies `S` and `C` (given that it holds from the return on), and the
+loop returns to `RET` with a valid free-memory pointer. -/
+theorem loopWalkAt {ActOk : U256 → U256 → Prop} (specs : ActionSpecsAt F S C ActOk)
+    {a0 a1 a2 a3 RET : U256} {rest : List U256}
+    (ok : ∀ j : U256, j.toNat < a1.toNat →
+      ActOk (actionCode F.start.context.calldata a0 j) (paramOff F.start.context.calldata a2 j))
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_376b_c177 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: RET :: rest)
+    (hm : nd.start.state.memory.ByteEq M)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) : Ahead F S C nd ek :=
+  loopWalkAtH specs.toH ok fmp hs hc hst hm k
 
 /-- **The action loop, for a predicate of the codes alone** (`loopWalkAt` with `ActionSpecs.toAt`). -/
 theorem loopWalk {ActOk : U256 → Prop} (specs : ActionSpecs F S C ActOk) {a0 a1 a2 a3 RET : U256}

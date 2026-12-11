@@ -162,4 +162,101 @@ theorem mintSpecArgs (rules : F.start.context.block.rules.stateGas = none) (hS :
     exact mintWalkAt rules hS (fun g T x s mintAt seen2 _ loc pre' sp sel liq word hk =>
       pre.1 g T x s mintAt seen2 loc pre' sp sel liq word hk) pre.2 fmp hs hc hst hm rfl k
 
+/-! ### The hook data as the parameters' own `bytes` field
+
+With the decoders' exact arguments (`HandlerEntry.IncDecArgsH` and its siblings), the hook data
+`off`/`len` the manager call carries is the action parameters' last field, read the ABI way
+(`HandlerEntry.hookOff`, `hookLen`): the call's word `10` is that field's length word and its bytes
+from `0x164` are the field's bytes. -/
+
+/-- The increase's and decrease's hook arguments are the parameters' `bytes` field (word `4`). -/
+theorem incDecArgsH_hook {cd : Bytes} {p : U256} {args : List U256} (h : IncDecArgsH cd p args) :
+    args.getD 4 0 = hookOff cd p (Bytes.toU256 [128]) ∧ args.getD 5 0 = hookLen cd p (Bytes.toU256 [128]) ∧
+      (args.getLastD 0).toNat < 2 ^ 64 := by
+  rw [h]
+  exact ⟨rfl, rfl, hookLen_lt _ _ _⟩
+
+/-- The burn's and increase-from-deltas' hook arguments are the parameters' `bytes` field (word `3`). -/
+theorem burnArgsH_hook {cd : Bytes} {p : U256} {args : List U256} (h : BurnArgsH cd p args) :
+    args.getD 3 0 = hookOff cd p (Bytes.toU256 [96]) ∧ args.getD 4 0 = hookLen cd p (Bytes.toU256 [96]) ∧
+      (args.getLastD 0).toNat < 2 ^ 64 := by
+  rw [h]
+  exact ⟨rfl, rfl, hookLen_lt _ _ _⟩
+
+/-- The mint's hook arguments are the parameters' `bytes` field (word `11`). -/
+theorem mintArgsH_hook {cd : Bytes} {p : U256} {args : List U256} (h : MintArgsH cd p args) :
+    args.getD 7 0 = hookOff cd p (Bytes.toU256 [1, 96]) ∧ args.getD 8 0 = hookLen cd p (Bytes.toU256 [1, 96]) ∧
+      (args.getLastD 0).toNat < 2 ^ 64 := by
+  obtain ⟨m, rfl⟩ := h
+  exact ⟨rfl, rfl, hookLen_lt _ _ _⟩
+
+/-- The mint-from-deltas' hook arguments are the parameters' `bytes` field (word `10`). -/
+theorem mintDeltasArgsH_hook {cd : Bytes} {p : U256} {args : List U256} (h : MintDeltasArgsH cd p args) :
+    args.getD 6 0 = hookOff cd p (Bytes.toU256 [1, 64]) ∧
+      args.getD 7 0 = hookLen cd p (Bytes.toU256 [1, 64]) ∧ (args.getLastD 0).toNat < 2 ^ 64 := by
+  obtain ⟨m, rfl⟩ := h
+  exact ⟨rfl, rfl, hookLen_lt _ _ _⟩
+
+/-- **Decrease's spec for the decoder's exact arguments**: the obligation at liquidity word
+`0 - x1`, salt `x0` and the parameters' own hook data field. -/
+theorem decreaseSpecField (rules : F.start.context.block.rules.stateGas = none)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s) {p : U256}
+    (obl : ∀ args, IncDecArgsH F.start.context.calldata p args →
+      LiqArgsAt F C (Bytes.toU256 [] - args.getD 1 0).toNat (args.headD 0)
+        (hookOff F.start.context.calldata p (Bytes.toU256 [128]))
+        (hookLen F.start.context.calldata p (Bytes.toU256 [128]))) :
+    BodySpec F S C t_4a0e_c265 6 (IncDecArgsH F.start.context.calldata p) :=
+  (decreaseSpecArgs rules hNotify).mono fun args h => by
+    obtain ⟨e4, e5, last⟩ := incDecArgsH_hook h
+    rw [e4, e5]
+    exact ⟨obl args h, last⟩
+
+/-- **Increase's spec for the decoder's exact arguments** (`decreaseSpecField`'s shape, liquidity
+word `x1`). -/
+theorem increaseSpecField (rules : F.start.context.block.rules.stateGas = none)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s) {p : U256}
+    (obl : ∀ args, IncDecArgsH F.start.context.calldata p args →
+      LiqArgsAt F C (args.getD 1 0).toNat (args.headD 0)
+        (hookOff F.start.context.calldata p (Bytes.toU256 [128]))
+        (hookLen F.start.context.calldata p (Bytes.toU256 [128]))) :
+    BodySpec F S C t_4b63_c262 6 (IncDecArgsH F.start.context.calldata p) :=
+  (increaseSpecArgs rules hNotify).mono fun args h => by
+    obtain ⟨e4, e5, last⟩ := incDecArgsH_hook h
+    rw [e4, e5]
+    exact ⟨obl args h, last⟩
+
+/-- **Increase-from-deltas' spec for the decoder's exact arguments**: the obligation at salt `x0`
+and the parameters' own hook data field. -/
+theorem deltasSpecField (rules : F.start.context.block.rules.stateGas = none) (safe : SendsSafe C)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s) {p : U256}
+    (obl : ∀ args, BurnArgsH F.start.context.calldata p args →
+      LiqHookAt F C (args.headD 0) (hookOff F.start.context.calldata p (Bytes.toU256 [96]))
+        (hookLen F.start.context.calldata p (Bytes.toU256 [96]))) :
+    BodySpec F S C t_4a79_c264 5 (BurnArgsH F.start.context.calldata p) :=
+  (deltasSpecArgs rules safe hNotify).mono fun args h => by
+    obtain ⟨e3, e4, last⟩ := burnArgsH_hook h
+    rw [e3, e4]
+    exact ⟨obl args h, last⟩
+
+/-- **The mint's spec for the decoder's exact arguments**: the obligation at liquidity word `a3`,
+the token, and the parameters' own hook data field. -/
+theorem mintSpecField (rules : F.start.context.block.rules.stateGas = none) (hS : ∀ x, MintStore F x → S x)
+    {p : U256}
+    (obl : ∀ args, MintArgsH F.start.context.calldata p args →
+      ∀ g (T : U256) x s, MintAt F g T → T.toBytes ++ (2 : U256).toBytes ∈ hashed F →
+        Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x → nodeSpawn x = some s →
+        calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+        calldataWord s.child.message.context.calldata 7 = (args.getD 3 0).toNat →
+        calldataWord s.child.message.context.calldata 8 = T.toNat →
+        HookAt F s.child.message.context.calldata (hookOff F.start.context.calldata p (Bytes.toU256 [1, 96]))
+          (hookLen F.start.context.calldata p (Bytes.toU256 [1, 96])) → C x s) :
+    BodySpec F S C t_478a_c268 9 (MintArgsH F.start.context.calldata p) :=
+  (mintSpecArgs rules hS).mono fun args h => by
+    obtain ⟨e7, e8, last⟩ := mintArgsH_hook h
+    rw [e7, e8]
+    exact ⟨obl args h, last⟩
+
 end Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt
