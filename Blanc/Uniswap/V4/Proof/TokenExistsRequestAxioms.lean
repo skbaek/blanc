@@ -19,3 +19,6 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.TokenExistsRequest.request_tokC [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.TokenExistsRequest.request_tokenExists [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.TokenExistsRequest.request_tokenExistsAt [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.TokenExistsRequest.increase_word0 [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.TokenExistsRequest.decrease_word0 [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.TokenExistsRequest.tokenExistsAtGuard [propext, Classical.choice, Quot.sound]
