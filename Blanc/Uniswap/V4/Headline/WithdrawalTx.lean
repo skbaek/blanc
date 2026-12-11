@@ -247,30 +247,33 @@ The statement, part by part, with how a reader standing at the end of a block se
    not on the list activates, and forks are announced months ahead.
 2. `ReadAtBlockEnds`: what is read: the two contracts fresh, each at a block no later than the
    reading, and the position at the end of block `readAt`. Read.
-3. `Lp.SendsWith`: what she picks and signs is in order for a block in progress `landing`: the
+3. `SubscriberSetAtBlockEnd`: if the position has a subscriber, its subscriber's address is
+   recorded at the end of block `readAt` (the deployed `unsubscribe` reverts when it is not).
+   Read.
+4. `Lp.SendsWith`: what she picks and signs is in order for a block in progress `landing`: the
    amount, the deadline, minima and recipient word she chose (the alias `1` pays herself), signed
    as the owner, with the owner's account able to pay for it there. Chosen, read and conduct. That
    the block admits it as its next transaction is a theorem (`Lp.withdrawalTx_admitted`); that it
    is placed there is conduct, of the provider and of whoever builds the block.
-4. Then there is an `execution` of the transaction's top-level call (`IsRun`): everything that
+5. Then there is an `execution` of the transaction's top-level call (`IsRun`): everything that
    call did, from start to finish. The five parts that follow are about what happens in it, read
    from what it tried (`attempt`), so they are asked also of a withdrawal that would fail.
-5. `KeptAsReadThroughout`: from the reading through the withdrawal, every call by an account that
+6. `KeptAsReadThroughout`: from the reading through the withdrawal, every call by an account that
    may act on the position leaves it exactly as read and lets nobody new act on it, and no permit
    for it is accepted. Conduct; an owner who does not touch the position between reading and
    withdrawing meets it (the provider's own conduct premise is designed to give it).
-6. `CurrenciesBehave`: each currency of the pool behaves, in the transaction's own call
+7. `CurrenciesBehave`: each currency of the pool behaves, in the transaction's own call
    (`ownCall`), at the call depth a transaction leaves a payment (`payDepth`). The token, for a
    token; for ether, virtually certain and, for a recipient that is a plain account as read at the
    block's end (`PlainRecipient`), read and conduct.
-7. `MinimaMet`: where the removal starts, the principal meets the request's minima. Chosen,
+8. `MinimaMet`: where the removal starts, the principal meets the request's minima. Chosen,
    against the market.
-8. `CertainThroughout`: no call reaches the position manager from the zero address
+9. `CertainThroughout`: no call reaches the position manager from the zero address
    (`NoCallFromZeroThroughout`), and the hash premise, for the position as read
    (`SlotsApartAsRead`). Virtually certain.
-9. `CallersApartThroughout`: the hash premise for whoever calls the position manager over the
+10. `CallersApartThroughout`: the hash premise for whoever calls the position manager over the
    span. Virtually certain.
-10. `Withdrawn`: the withdrawal is made.
+11. `Withdrawn`: the withdrawal is made.
 
 So it succeeds unless: a call reaches the position manager from the zero address; an account that
 may act on the position changes it or lets anybody new act on it, first or inside the withdrawal, or

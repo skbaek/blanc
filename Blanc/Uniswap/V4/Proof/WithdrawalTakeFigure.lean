@@ -362,7 +362,7 @@ take pair's need at the tariff read where the transaction lands (`Lp.pairNeed`),
 theorem Lp.pairFloor_le_tightRemoval (c0 : Address) (w : World) (held : Holding) (ask : Ask)
     (g0 g1 : Nat) :
     Lp.withdrawGasFloorAt Lp.modifyFigure (Lp.pairNeed c0 (Lp.etherTariffIn w held ask) g0 g1) ≤
-      4258 + Lp.passing (3690 + Lp.passing (23971 + Lp.modifyFigure +
+      4258 + Lp.passing (1190 + Lp.passing (21471 + Lp.modifyFigure +
         (841 + (650 + Lp.payPairFigureAt (decide (c0 = 0)) (Lp.etherTariffIn w held ask) g0 g1)))) := by
   have pair := Lp.takePairBodyGasAt_le_figure (decide (c0 = 0)) (Lp.etherTariffIn w held ask) 36600
     g0 g1 fun _ => le_trans (by decide) (Lp.etherTariffIn_ge w held ask)
@@ -372,7 +372,7 @@ theorem Lp.pairFloor_le_tightRemoval (c0 : Address) (w : World) (held : Holding)
 /-- **The walks' figure's removal term is within the uniform removal figure**
 (`Lp.payPairFigureAt_le`), whatever the tariff. -/
 theorem Lp.tightRemoval_le_removalFigure (ether0 : Bool) (tariff g0 g1 : Nat) :
-    4258 + Lp.passing (3690 + Lp.passing (23971 + Lp.modifyFigure +
+    4258 + Lp.passing (1190 + Lp.passing (21471 + Lp.modifyFigure +
         (841 + (650 + Lp.payPairFigureAt ether0 tariff g0 g1)))) ≤ Lp.removalFigure g0 g1 := by
   have pair := Lp.payPairFigureAt_le ether0 tariff g0 g1
   unfold Lp.removalFigure Lp.passing
@@ -386,7 +386,7 @@ walks' figure's removal term at `M`**: `Lp.pairFloor_le_tightRemoval` with the m
 theorem Lp.pairFloorAt_le_tightRemoval (M : Nat) (c0 : Address) (w : World) (held : Holding)
     (ask : Ask) (g0 g1 : Nat) :
     Lp.withdrawGasFloorAt M (Lp.pairNeed c0 (Lp.etherTariffIn w held ask) g0 g1) ≤
-      4258 + Lp.passing (3690 + Lp.passing (23971 + M +
+      4258 + Lp.passing (1190 + Lp.passing (21471 + M +
         (841 + (650 + Lp.payPairFigureAt (decide (c0 = 0)) (Lp.etherTariffIn w held ask) g0 g1)))) := by
   have pair := Lp.takePairBodyGasAt_le_figure (decide (c0 = 0)) (Lp.etherTariffIn w held ask) 36600
     g0 g1 fun _ => le_trans (by decide) (Lp.etherTariffIn_ge w held ask)

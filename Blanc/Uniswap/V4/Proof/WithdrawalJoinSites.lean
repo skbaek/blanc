@@ -90,9 +90,9 @@ theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword
     (minima : min0 ≤ Lp.principal W t x 0 ∧ min1 ≤ Lp.principal W t x 1)
     {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W a t x M)
     (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1) ≤ G) (hG : G + 351900 < 2 ^ 256)
-    (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ cbGas) (callbackLe : cbGas ≤ G)
+    (callbackFloor : except64th (except64th (G - 4258) - 1190) ≤ cbGas) (callbackLe : cbGas ≤ G)
     (siteLo : cbGas - 21371 ≤ site.state.machine.gasLeft)
-    (siteHi : site.state.machine.gasLeft ≤ cbGas) (accessBound : access ≤ 2600)
+    (siteHi : site.state.machine.gasLeft ≤ cbGas) (accessBound : access ≤ 100)
     (packet : site.context.calldata =
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword)
     (req : Req site.context (Lp.valsWith W a t x min0 min1))
@@ -120,7 +120,7 @@ theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
-    except64th (cbGas - 23971) ≤ child.message.gas →
+    except64th (cbGas - 21471) ≤ child.message.gas →
     Lp.NegativeModifyCore W a t x min0 min1 site access (fun _ _ _ _ => True) →
     (∀ after, (∃ delta fees charge, NegativeModifyCallbackReceipt site child delta fees after charge) →
       Lp.RemovalPaymentSiteAt T0 root W a t x min0 min1 r B0 B seeds site access after) →
@@ -136,7 +136,7 @@ theorem Lp.negativeRemoval_fundedAtKept {root : CallMade} {W : World} {a r rword
   obtain ⟨_, floorBound, _⟩ := within.floor_bounds hgas
   have prefixM := within.1
   have floorBound' :
-      23971 + M + (841 + (650 + Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1)) ≤ except64th (except64th (G - 4258) - 3690) := by
+      21471 + M + (841 + (650 + Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1)) ≤ except64th (except64th (G - 4258) - 1190) := by
     exact floorBound
   have enough : M ≤ child.message.gas := (Lp.removalGrant within hgas callbackFloor).trans childFloor
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, delta, fees, _, accrued, receipt,
@@ -180,9 +180,9 @@ theorem Lp.negativeRemoval_fundedAt {root : CallMade} {W : World} {a r rword : A
     (minima : min0 ≤ Lp.principal W t x 0 ∧ min1 ≤ Lp.principal W t x 1)
     {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W a t x M)
     (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1) ≤ G) (hG : G + 351900 < 2 ^ 256)
-    (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ cbGas) (callbackLe : cbGas ≤ G)
+    (callbackFloor : except64th (except64th (G - 4258) - 1190) ≤ cbGas) (callbackLe : cbGas ≤ G)
     (siteLo : cbGas - 21371 ≤ site.state.machine.gasLeft)
-    (siteHi : site.state.machine.gasLeft ≤ cbGas) (accessBound : access ≤ 2600)
+    (siteHi : site.state.machine.gasLeft ≤ cbGas) (accessBound : access ≤ 100)
     (packet : site.context.calldata =
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword)
     (req : Req site.context (Lp.valsWith W a t x min0 min1))
@@ -209,7 +209,7 @@ theorem Lp.negativeRemoval_fundedAt {root : CallMade} {W : World} {a r rword : A
     child.message.context.calldata = Lp.modifyCalldata W t x →
     child.checkpoint.world = Lp.callbackWorld W a →
     step site = .ok (.spawn child ⟨.call 0x240 64, false⟩ 0x5792) →
-    except64th (cbGas - 23971) ≤ child.message.gas →
+    except64th (cbGas - 21471) ≤ child.message.gas →
     Lp.NegativeModifyCore W a t x min0 min1 site access (fun _ _ _ _ => True) →
     (∀ after, (∃ delta fees charge, NegativeModifyCallbackReceipt site child delta fees after charge) →
       Lp.RemovalPaymentSiteAt T0 root W a t x min0 min1 r B0 B seeds site access after) →
@@ -274,7 +274,7 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (hx : 0 < x) (hpart : x ≤ Lp.liquidity W t)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (minima : min0 ≤ Lp.principal W t x 0 ∧ min1 ≤ Lp.principal W t x 1)
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
     {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
     (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1) ≤ G)
     (related : Proof.RelOn S W Gh) (positionListed : ∀ pre ∈ (Lp.position W t).readPre, pre ∈ S)
@@ -334,10 +334,10 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
   obtain ⟨outerMinimum, floorBound, _⟩ := within.floor_bounds hgas
   have prefixM := within.1
   have floorBound' :
-      23971 + M + (841 + (650 + Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1)) ≤
-        except64th (except64th (G - 4258) - 3690) := by
+      21471 + M + (841 + (650 + Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1)) ≤
+        except64th (except64th (G - 4258) - 1190) := by
     exact floorBound
-  have callbackMinimum : 23971 ≤ except64th (except64th (G - 4258) - 3690) := by omega
+  have callbackMinimum : 21471 ≤ except64th (except64th (G - 4258) - 1190) := by omega
   have keeps : ∃ out, RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out))
       (Lp.WithdrawalEnvelopeCalls ctx (fun items => ∃ wc, out.world.state = wc.state ∧
         Lp.WithdrawalFundedCallsKept carry (Lp.FirstOK (Lp.poolKey W t).currency0 B0 B (seeds ++ listed) U0 K0
@@ -347,17 +347,17 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
       out.machine.memory.size = 832 ∧ PositionManager.GasToCall.lockWord out.world ctx = 0 ∧
       Locked out.world := by
     refine Lp.withdrawalUntil_finishesWithCallbackKeepsTo W t x rword deadline
-      hcode hfork hcd hlive hdl hstatic (by omega) hrec hlock hlocked hmgr hposm hfresh outerMinimum
+      hcode hfork hcd hlive hdl hstatic (by omega) hrec hlock hlocked hmgr hposm hfresh hwarm outerMinimum
       (by omega) ?_
     intro callback state rec code' caller value static depth block packet saved callbackFloor
-      callbackLe width fresh actual
+      callbackLe width fresh mgrWarm actual
     have cbFork : callback.message.context.block.fork ∈ managerForks := by rwa [block]
-    have cbMin : 23971 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
+    have cbMin : 21471 ≤ callback.message.gas := callbackMinimum.trans callbackFloor
     obtain ⟨site, callbackWalk, atCall, context, siteLo, siteHi, child, pending', _, spawned,
         childFloor, _, _, childCaller, childRec, _, _, _, _, _, childPacket, childWorld, _, _, _, _,
         paid, access, accessBound, modeled, pendingEq⟩ :=
       Lp.callback_opens_modify (W := W) ctx.caller t x (Lp.currency W t 0) (Lp.currency W t 1) rword
-        code' cbFork packet value (by omega) rec caller hside hpart hmgr fresh cbMin width
+        code' cbFork packet value (by omega) rec caller hside hpart hmgr fresh mgrWarm cbMin width
     have model : child = modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
         (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access := by
       simpa only [context] using modeled
@@ -394,7 +394,7 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooksKept {ctx : CallContext} {
     omega
   refine ⟨out, run, size, cleared, locked, ?_, calls⟩
   refine Lp.withdrawalUntil_tried_opensThen _ W t x rword deadline hcode hfork hcd hlive hdl
-    hstatic (by omega) hrec hlock hlocked hmgr hposm hside hpart hfresh hg (by omega) ?_ run
+    hstatic (by omega) hrec hlock hlocked hmgr hposm hside hpart hfresh hwarm hg (by omega) ?_ run
   intro callback state site access cr raw C before child rec code' caller value static depth block
     packet saved callbackFloor callbackLe fresh walk atCall context siteLo siteHi accessBound spawned
     childFloor childCaller childRec childPacket childWorld entered c
@@ -439,7 +439,7 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooks {ctx : CallContext} {s : 
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (hx : 0 < x) (hpart : x ≤ Lp.liquidity W t)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (minima : min0 ≤ Lp.principal W t x 0 ∧ min1 ≤ Lp.principal W t x 1)
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
     {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
     (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1) ≤ G)
     (related : Proof.RelOn S W Gh) (positionListed : ∀ pre ∈ (Lp.position W t).readPre, pre ∈ S)
@@ -487,7 +487,7 @@ theorem Lp.withdrawalUntil_negative_fundedExactOfBooks {ctx : CallContext} {s : 
         rword) (CallView.calls (CallView.tried run)) := by
   obtain ⟨out, run, size, cleared, locked, opens, calls⟩ :=
     Lp.withdrawalUntil_negative_fundedExactOfBooksKept (carry := fun _ => True) t x recipient deadline
-      hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet minima hfresh hG
+      hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet minima hfresh hwarm hG
       within hgas related positionListed owedFits facts preApart tracked0 tracked1 lowerBitmap upperBitmap flag
       token seedsApart member0 tokenMember pending pending0 ours admitted tokenOutside firstPays
       tokenPays rules layout covered zero code firstAt payments (fun _ _ _ => trivial)
@@ -553,7 +553,7 @@ theorem withdrawal_join_of_frame_books {min0 min1 : Nat} {f : Frame} {root : Cal
     (hpart : ask.amount ≤ Lp.liquidity W held.t) (unsubscribed : Lp.hasSubscriber W held.t = false)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
     (minima : min0 ≤ Lp.principal W held.t ask.amount 0 ∧ min1 ≤ Lp.principal W held.t ask.amount 1)
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
     {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W f.message.context.caller held.t ask.amount M)
     (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W held.t).currency0 T0 g0 gas) ≤ G)
     (related : Proof.RelOn S W Gh)
@@ -615,7 +615,7 @@ theorem withdrawal_join_of_frame_books {min0 min1 : Nat} {f : Frame} {root : Cal
     Lp.withdrawalUntil_negative_fundedExactOfBooks (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
       (B0 := books.forCurrency0)
       held.t ask.amount ask.recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
-      hlocked hmgr hposm hside hx hpart quiet minima hfresh hG within hgas related positionListed owedFits facts
+      hlocked hmgr hposm hside hx hpart quiet minima hfresh hwarm hG within hgas related positionListed owedFits facts
       preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
       (by rw [pool]; exact token) seedsApart
       (by rw [pool]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)

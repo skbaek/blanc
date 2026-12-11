@@ -7,13 +7,14 @@ import Blanc.Uniswap.V4.Headline.WithdrawalCall
 # Uniswap v4: the one conduct premise of the provider's statements
 
 **Statements**, drafted on 2026-12-10 for the user's review, after the second review of that day
-(points 2, 3 and 8). Nothing here is approved. Of the four lemmas of section 4 three are
-proved (`v4_conduct_gives_kept_proved`, `Proof/ConductGivesKept.lean`,
-`v4_conduct_gives_kept_throughout_proved`, `Proof/ConductGivesKeptThroughout.lean`, and
-`v4_conduct_gives_kept_inside_proved`, `Proof/ConductGivesKeptInside.lean`) and the fourth,
-`v4_conduct_gives_undisturbed`, is a statement only; the step beside them from `KeptThroughout`
-to `KeptAsReadThroughout` is proved. The lemma of section 5 is proved: it is a step of logic from a conclusion to a premise, and
-no active statement uses it any more.
+(points 2, 3 and 8). Nothing here is approved, except that on 2026-12-11 the user approved
+finding 7: parts 1 and 2 of the one premise count only requests that succeeded. All four lemmas of
+section 4 are proved (`v4_conduct_gives_kept_proved`, `Proof/ConductGivesKept.lean`;
+`v4_conduct_gives_kept_throughout_proved`, `Proof/ConductGivesKeptThroughout.lean`;
+`v4_conduct_gives_kept_inside_proved`, `Proof/ConductGivesKeptInside.lean`; and
+`v4_conduct_gives_undisturbed_proved`, `Proof/ConductGivesUndisturbed.lean`), and so is the step
+beside them from `KeptThroughout` to `KeptAsReadThroughout`. The lemma of section 5 is proved: it
+is a step of logic from a conclusion to a premise, and no active statement uses it any more.
 
 ## Why this file
 
@@ -71,8 +72,11 @@ theorems are proved from.
   asking more conduct, never less.
 * **A bundle is not looked into.** `multicall` runs each call it bundles as a call of its own
   with the same sender, and each of those is asked the same.
-* **A request that fails is not counted**, except in what the withdrawal tried: the premise is
-  read where each statement reads its own.
+* **A request that fails is not counted** (finding 7, approved 2026-12-11): parts 1 and 2 ask
+  only of a request that succeeded, since nothing a failed request did is kept. Part 3 counts only
+  a permit the position manager accepted, which is a call that succeeded. The premise is read where
+  each statement reads its own: over what was kept, and, for the call statement, over what outside
+  code tried inside the withdrawal call, where a failed request is listed but still not counted.
 * **The signature part reads what the position manager accepted**, since a signature shows only
   when it is used. It counts a permit for this position and a permit-for-all for its owner, and no
   other signature. Integrity's own premise (`NoPermitAccepted`, `Headline/Integrity.lean`) was
@@ -179,9 +183,10 @@ in what code did. The owner's side is the accounts that may act on `t` in world 
 there, the address approved for it there, the operators of its owner there. Of every call to the
 position manager:
 
-1. if one of the owner's side sent it, its data does not name `t` (`NamesPosition`): no transfer,
-   no liquidity action, no change of subscriber, and no approval of `t`;
-2. if the owner sent it, it names no operator (`SetsOperator`);
+1. if one of the owner's side sent it and it succeeded, its data does not name `t`
+   (`NamesPosition`): no transfer, no liquidity action, no change of subscriber, and no approval
+   of `t`;
+2. if the owner sent it and it succeeded, it names no operator (`SetsOperator`);
 3. it is not a permit for `t`, or a permit-for-all for the owner, that the position manager
    accepted (`PermitAccepted`, `Headline/Integrity.lean`), whoever sent it. This part is
    integrity's own signature premise (`NoPermitAccepted`).
@@ -193,12 +198,14 @@ certain.) Whether a given account is one of the owner's side is read (`ownerOf`,
 `isApprovedForAll`).
 
 Requests about other positions, mintings, settling actions, and anything sent to other contracts
-are free. -/
+are free. A request that fails is not counted in parts 1 and 2: nothing it did is kept. -/
 def OwnersSideSendsNothing (read : World) (t : U256) (items : List Item) : Prop :=
   ∀ made inside after, Item.call made inside after ∈ everywhere items →
     Lp.RunsPosm made.message.context →
-    (Lp.ApprovedOrOwner read (sentBy made) t → ¬ NamesPosition t made.message.context.calldata) ∧
-      (sentBy made = Lp.owner read t → ¬ SetsOperator made.message.context.calldata) ∧
+    (succeeded made.result = true → Lp.ApprovedOrOwner read (sentBy made) t →
+        ¬ NamesPosition t made.message.context.calldata) ∧
+      (succeeded made.result = true → sentBy made = Lp.owner read t →
+        ¬ SetsOperator made.message.context.calldata) ∧
       ¬ PermitAccepted (Lp.owner read t) t made
 
 /-- **The signature part of the one premise is integrity's signature premise**, as it is written:
@@ -431,7 +438,8 @@ The statement, part by part:
 
 A reader who wants a moment in a given block takes the history up to that block.
 
-**Statement only.** -/
+**Proved** (2026-12-11): `v4_conduct_gives_undisturbed_proved`,
+`Proof/ConductGivesUndisturbed.lean`. -/
 def v4_conduct_gives_undisturbed : Prop :=
   ∀ -- The chain, with whatever blocks come after the reading.
     (hist : History)

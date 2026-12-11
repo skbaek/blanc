@@ -159,7 +159,8 @@ def scenarioConduct : IO Unit := do
   -- control: alice approves bob for position 1
   let ra ← IO.ofExcept ((ran? read alice Posm.addr 0 (approveData bob 1)).mapError IO.userError)
   let itemsA : List Item := [.call ra.made ra.inside ra.after]
-  check (approvedOrOwnerB read alice t && calldataSelector ra.made.message.context.calldata == selApprove &&
+  check (approvedOrOwnerB read alice t && succeeded ra.made.result &&
+      calldataSelector ra.made.message.context.calldata == selApprove &&
       calldataWord ra.made.message.context.calldata 1 == t.toNat)
     "control: the call is alice's approve of position 1 (not_ownersQuiet_of_approve's hypotheses)"
   check (!ownersQuietB read t [] itemsA) "control: OwnersSideSendsNothing for 1 is false (not_ownersQuiet_of_approve)"

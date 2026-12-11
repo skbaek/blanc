@@ -352,8 +352,8 @@ name `t`** (the conduct premise, part 1). -/
 theorem notNames (h : CarryHypsW hist run read t L) (frm : CarryFrmW hist run read t L F)
     (recipient : F.start.context.recipient = Posm.addr) (may : Lp.ApprovedOrOwner read (senderOf F) t) :
     ¬ NamesPosition t F.start.context.calldata := by
-  obtain ⟨made, inside, after, mem, ctx, -, runs, sender⟩ := frm.ownPosm recipient
-  have quiet := (h.conduct made inside after mem runs).1 (by rw [sender]; exact may)
+  obtain ⟨made, inside, after, mem, ctx, ok, runs, sender⟩ := frm.ownPosm recipient
+  have quiet := (h.conduct made inside after mem runs).1 ok (by rw [sender]; exact may)
   rw [ctx] at quiet
   exact quiet
 
@@ -362,8 +362,8 @@ part 2). -/
 theorem notSetsOperator (h : CarryHypsW hist run read t L) (frm : CarryFrmW hist run read t L F)
     (recipient : F.start.context.recipient = Posm.addr) (sent : senderOf F = Lp.owner read t) :
     ¬ SetsOperator F.start.context.calldata := by
-  obtain ⟨made, inside, after, mem, ctx, -, runs, sender⟩ := frm.ownPosm recipient
-  have quiet := (h.conduct made inside after mem runs).2.1 (by rw [sender]; exact sent)
+  obtain ⟨made, inside, after, mem, ctx, ok, runs, sender⟩ := frm.ownPosm recipient
+  have quiet := (h.conduct made inside after mem runs).2.1 ok (by rw [sender]; exact sent)
   rw [ctx] at quiet
   exact quiet
 
@@ -779,9 +779,9 @@ theorem outsideCarryW {hist : History} {run : List Item} {read : World} {t : U25
         · cases h
           exact absurd runs notPosm
         · have q := quiet m i a h runs
-          refine ⟨fun may => q.1 (wk.2.2.2 _ (callers m i a h runs) may), fun sent => ?_, ?_⟩
+          refine ⟨fun ok may => q.1 ok (wk.2.2.2 _ (callers m i a h runs) may), fun ok sent => ?_, ?_⟩
           · rw [wk.1] at sent
-            exact q.2.1 sent
+            exact q.2.1 ok sent
           · rw [wk.1]
             exact q.2.2
       noZero := by

@@ -48,7 +48,7 @@ theorem withdrawal_run_of_frame_books_any {min0 min1 : Nat} {ctx : CallContext} 
     (hpart : ask.amount ≤ Lp.liquidity W held.t) (unsubscribed : Lp.hasSubscriber W held.t = false)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
     (minima : min0 ≤ Lp.principal W held.t ask.amount 0 ∧ min1 ≤ Lp.principal W held.t ask.amount 1)
-    (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
+    (hfresh : Sh W s [] Memory.empty G 0) (hwarm : Posm.addr ∈ s.accessedAddresses) (hG : G + 351900 < 2 ^ 256)
     {M : Nat} (within : Lp.ModifyWithin W ctx.caller held.t ask.amount M)
     (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 gas) ≤ G)
     (related : Proof.RelOn S W Gh)
@@ -110,7 +110,7 @@ theorem withdrawal_run_of_frame_books_any {min0 min1 : Nat} {ctx : CallContext} 
       Lp.withdrawalUntil_zero_fundedExactOfBooks (g1 := gas) (T0 := 36600) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
         (B0 := books.forCurrency0)
         held.t recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
-        hlocked hmgr hposm hside holds quiet hfresh hG within (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) related positionListed
+        hlocked hmgr hposm hside holds quiet hfresh hwarm hG within (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) related positionListed
         (fun i => by rw [← Lp.owed_zero]; exact owedFits i) facts
         preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
         (by rw [pool]; exact token) seedsApart
@@ -123,7 +123,7 @@ theorem withdrawal_run_of_frame_books_any {min0 min1 : Nat} {ctx : CallContext} 
       Lp.withdrawalUntil_negative_fundedExactOfBooks (g1 := gas) (T0 := 36600) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
         (B0 := books.forCurrency0)
         held.t ask.amount ask.recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
-        hlocked hmgr hposm hside hx hpart quiet minima hfresh hG within (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) related positionListed owedFits facts
+        hlocked hmgr hposm hside hx hpart quiet minima hfresh hwarm hG within (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) related positionListed owedFits facts
         preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
         (by rw [pool]; exact token) seedsApart
         (by rw [pool]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
@@ -241,9 +241,12 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     (depth2 : c2.depthLeft = execution.frame.message.context.depthLeft - 1)
     (block2 : c2.block = execution.frame.message.context.block)
     (hgas : Lp.withdrawGasFloor false (ask.gas.forSide .token0) (ask.gas.forSide .token1) 0 ≤ G2)
-    (hG : G2 + 351900 < 2 ^ 256) (sh : Sh st2.world s2 [] Memory.empty G2 0) :
+    (hG : G2 + 351900 < 2 ^ 256) (sh : Sh st2.world s2 [] Memory.empty G2 0)
+    (warm2 : Posm.addr ∈ s2.accessedAddresses) :
     ∃ out2, ∃ run2 : Frame.Run ⟨0, c2, s2⟩ (.exit (.ok (.finished [] out2))),
       Lp.LegWithdrawn books held ask execution c2 out2.world (tried run2) := by
+  have hgasW := (Lp.withdrawGasFloorAt_le_false (ask.gas.forSide .token0)
+    (ask.gas.forSide .token1)).trans hgas
   -- The join's premises at `W1`.
   obtain ⟨⟨hmgr1, hposm1⟩, ⟨pool1, quiet1, side1, hpart1, holds1, words1, unsub1, noReq1⟩, token,
     apart, apart0, ordered, ⟨⟨Gh, related⟩, listed, lockFacts, preApart, locked1, owed1⟩,
@@ -362,7 +365,7 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
   have sub := Lp.leg_ownCalls_sub mem madeOurs outerOurs
   have opens := (Lp.withdrawalUntil_tried_opensThen (min0 := ask.min0.val) (min1 := ask.min1.val)
     (fun _ _ => True) st2.world held.t ask.amount ask.recipientWord ask.deadline code2 hfork2 hcd2 hlive2
-    hdl static2 (by omega) rec2 hlock1 locked1 hmgr1 hposm1 side2 hpart1 sh hg (by omega)
+    hdl static2 (by omega) rec2 hlock1 locked1 hmgr1 hposm1 side2 hpart1 sh warm2 hg (by omega)
     (by intros; trivial) c).opens
   obtain ⟨removal0, mem0, start0⟩ := Lp.removal_mem_liquidityCallsIn madeOurs opens
   have minima := minima_of_minimaMet (MinimaMet.of_sub sub minimaMet) mem0 start0
@@ -389,14 +392,14 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
       (fun i h => by rw [inside]; exact h)
       (fun pre h => Lp.landingSeeds_hashed landing ex st2.world held.t pre
         (hashedBy_sub (Lp.leg_everywhere_sub rmem rOurs) pre h))
-      hfork2 hmgr1 hposm1 quiet1 holds1 hpart1 minima (Lp.modifyWithin_max _ _ _ _) (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) related listed owedFits lockFacts locked1
+      hfork2 hmgr1 hposm1 quiet1 holds1 hpart1 minima (Lp.modifyWithin_max _ _ _ _) (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgasW) related listed owedFits lockFacts locked1
       preApart tracked0 tracked1 words1 paid currency0 currency1 (fun token0 => (side0 token0).1)
       seedsApart code1.1 code1.2 (fun token0 => (code0 token0).1) (fun token0 => (code0 token0).2)
       etherAt atSite actual receipt).1
   -- The run.
   obtain ⟨out2, ⟨run2⟩⟩ := withdrawal_run_of_frame_books_any (root := ⟨made, tried c, after⟩)
     ask.deadline madeOurs code2 hfork2 hcd2 hlive2 hdl static2 hdepth2 rec2 hlock1 locked1 hmgr1
-    hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG (Lp.modifyWithin_max _ _ _ _) hgas related listed owedFits lockFacts
+    hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh warm2 hG (Lp.modifyWithin_max _ _ _ _) hgasW related listed owedFits lockFacts
     preApart tracked0 tracked1 lower upper seedsApart layout covered zero code firstAt token pool1 paid
     apart (Lp.FirstPaysOut.of_sub sub firstPays) (pays.of_sub sub) (rules.of_sub sub)
     (paymentsFor ⟨made, tried c, after⟩ c rfl mem madeOurs)
@@ -414,16 +417,16 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     exact ⟨⟨⟨[], gas, meter, sub', trail, res⟩, locked', Lp.noRequest_of_lockWord rec2 cleared⟩, rfl⟩
   have payoutLeg := withdrawal_payout_samePosition_any (f := { f2 with message := removal.message })
     (root := ⟨removal, tried run2, after2⟩) ask.deadline rfl back code2 hfork2 hcd2 hlive2 hdl static2
-    hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG (Lp.modifyWithin_max _ _ _ _)
-      (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas)
+    hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh warm2 hG (Lp.modifyWithin_max _ _ _ _)
+      (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgasW)
     related listed owedFits lockFacts preApart tracked0 tracked1 lower upper seedsApart layout covered
     zero code firstAt token pool1 paid apart (Lp.FirstPaysOut.of_sub rsub firstPays) (pays.of_sub rsub)
     (rules.of_sub rsub) (fun a b c d e f g h => (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs a b c d e f g h).worst)
     fun c mem => subscriberKept c (rsub c mem)
   exact withdrawal_join_of_frame_books_any (f := { f2 with message := removal.message })
     (root := ⟨removal, tried run2, after2⟩) ask.deadline rfl back code2 hfork2 hcd2 hlive2 hdl static2
-    hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG (Lp.modifyWithin_max _ _ _ _)
-      (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas)
+    hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh warm2 hG (Lp.modifyWithin_max _ _ _ _)
+      (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgasW)
     related listed owedFits lockFacts preApart tracked0 tracked1 lower upper seedsApart layout covered
     zero code firstAt token pool1 paid apart (Lp.FirstPaysOut.of_sub rsub firstPays) (pays.of_sub rsub)
     (rules.of_sub rsub) (fun a b c d e f g h => (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs a b c d e f g h).worst)
@@ -560,6 +563,8 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
     Lp.entryWorld_of_prepares noGas fee carries managerInPlace posmInPlace prepares entry
   subst frameEq
   have callerOwner : execution.frame.message.context.caller = held.owner := by rw [caller, owner]
+  have posmWarm : Posm.addr ∈ execution.running.state.accessedAddresses :=
+    Lp.posm_warm_of_run posmInPlace sends ran
   have hfork : execution.frame.message.context.block.fork ∈ managerForks := by
     rw [block]
     exact landing.fork_mem
@@ -614,7 +619,9 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
       subst hW1
       exact Lp.leg_withdrawn forks sends ran behave minimaMet certain read same outsideKept
         subscriberLock managerInPlace hrun posm hfork hmgr hposm hlock callerOwner depth hlive hdl rfl
-        leg spawn2 ent2 caller2 rec2 code2 cd2 static2 depth2 block2 (floor.trans g64) (by omega) sh)
+        leg spawn2 ent2 caller2 rec2 code2 cd2 static2 depth2 block2 (floor.trans g64) (by omega) sh
+        (warm_at_child_entry (r := ⟨0, execution.frame.message.context, execution.running.state⟩)
+          P spawn2 ent2 posmWarm))
     hfresh big (by omega)
   -- The transaction's call returns where the bundle does.
   have outcome : execution.outcome = .ok (.finished bundleResults out) :=
