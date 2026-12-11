@@ -15,8 +15,9 @@ holds `implFor` of the block (V1, V2, V2.1, V2.2 in that order), and every frame
 runs the proxy, one of the four implementations, or v2.2's `SignatureChecker`.
 
 Obligations, as fields of `UsdcWindowPremises`:
-* reader premises (account proofs at block ends, in the `CodeAtBlockEnd` style): the codes, the
-  two proxy slots at each window's edges, the admin's nonces 0 at `S*` and 3 at `F`;
+* reader premises (account proofs at block ends, in the `CodeAtBlockEnd` style): the codes (each
+  next implementation's at the end of the block before its window opens), the two proxy slots at
+  each window's edges, the admin's nonces 0 at `S*` and 3 at `F`;
 * `adminSends` (from the nonces, by the argument of `UsdcAdminSilent`): the admin's only frames into
   USDC in range are its three `changeAdmin` calls, one per window, at the window's first block;
 * `upgraders`, `upgraderKeeps` (named, the upgrader lifts): an upgrader's calls into USDC from its
@@ -189,10 +190,13 @@ structure UsdcWindowPremises (hist : History) (n0 : Nat) (codeOf : Address → B
   covers : n0 ≤ proxyFrom ∧ proxyTo - n0 < hist.runs.length
   /-- The proxy's code at `S*`. -/
   proxyCode : CodeAtBlockEnd hist (proxyFrom - n0) usdc Blanc.Lift.Usdc.Proxy.code
-  /-- Each implementation's code (and the library's) at the end of the block before it is
-  installed, and at `S*` for v1. -/
-  implCode : ∀ a ∈ usdcRunsAs, ∃ n, n ≤ proxyTo ∧ (a = implFor n ∨ a = usdcSignatureChecker) ∧
-    CodeAtBlockEnd hist (n - n0) a (codeOf a)
+  /-- The implementations' codes: v1's at `S*`; each window's next implementation's at the end of
+  the block before the window opens (where the upgrader's code and slots are read), and, for the
+  window to v2.2, the library's there too. -/
+  implCode : CodeAtBlockEnd hist (proxyFrom - n0) usdcImplV1 (codeOf usdcImplV1) ∧
+    ∀ w ∈ usdcWindows, CodeAtBlockEnd hist (w.opens - 1 - n0) w.new (codeOf w.new) ∧
+      (w.new = usdcImpl →
+        CodeAtBlockEnd hist (w.opens - 1 - n0) usdcSignatureChecker (codeOf usdcSignatureChecker))
   /-- The proxy's slots at `S*`: admin `usdcAdmin`, implementation v1. -/
   start : SlotAtBlockEnd hist (proxyFrom - n0) usdc usdcAdminSlot usdcAdmin ∧
     SlotAtBlockEnd hist (proxyFrom - n0) usdc usdcImplSlot usdcImplV1
