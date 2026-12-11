@@ -36,7 +36,7 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift
 
 /-- A frame's last instruction keeps a protected account's storage, if the frame does not run as
 it or the instruction is no `SELFDESTRUCT`. -/
-theorem haltAt_storage_kept {F : Frame.Run.Node} {i : Nat} (c : HaltAt F i) {a : Address}
+theorem _root_.Blanc.Chain.CallView.HaltAt.storage_kept {F : Frame.Run.Node} {i : Nat} (c : HaltAt F i) {a : Address}
     (prot : c.r.state.world.state.Protected a)
     (safe : c.r.context.recipient ≠ a ∨ c.r.getOp ≠ some (.halt .selfdestruct)) :
     ∀ e, c.out = .ok e → Frame.rawFinished c.out = true →
@@ -56,7 +56,7 @@ theorem haltAt_storage_kept {F : Frame.Run.Node} {i : Nat} (c : HaltAt F i) {a :
 
 /-- A kept call returns its child's exit world to the caller, for every account holding code at
 the call site. -/
-theorem ranAt_returned_kept {F : Frame.Run.Node} {i : Nat} (c : RanAt F i) {a : Address}
+theorem _root_.Blanc.Chain.CallView.RanAt.returned_kept {F : Frame.Run.Node} {i : Nat} (c : RanAt F i) {a : Address}
     (coded : (c.r.state.world.state.get a).code.size ≠ 0) (kept : succeeded c.made.result = true) :
     ∃ e, c.raw = .ok e ∧ AccountKept a e.state.world c.state.world := by
   have commits : Frame.settlementCommits c.f c.raw = true :=
@@ -162,7 +162,7 @@ def StepSeen (a : Address) (Inv : (U256 → U256) → Prop) : Item → Prop
 
 variable {a : Address} {Inv : (U256 → U256) → Prop} {Frm : Frame.Run.Node → Prop} {C : ByteArray}
 
-private theorem words_eq_of_storage {w w' : World}
+theorem words_eq_of_storage {w w' : World}
     (h : (w'.state.get a).storage = (w.state.get a).storage) : wordsOf a w' = wordsOf a w := by
   funext k
   unfold wordsOf
@@ -224,7 +224,7 @@ theorem PlaceRules.spineCarry (rules : PlaceRules a Inv Frm) (hC : C.size ≠ 0)
       by_cases hrec : c.r.context.recipient = a
       · exact .inr (rules.noDestruct c adm.1 upTo hrec)
       · exact .inl hrec
-    rw [words_eq_of_storage (haltAt_storage_kept c (protected_of_code coded) safe e out finished)]
+    rw [words_eq_of_storage (c.storage_kept (protected_of_code coded) safe e out finished)]
     exact before
   callDone := by
     intro F i c adm upTo
@@ -265,7 +265,7 @@ theorem PlaceRules.spineCarry (rules : PlaceRules a Inv Frm) (hC : C.size ≠ 0)
     exact (spine_keep_code F.run hC adm.2).1 c.node c.node_mem
   returned := by
     intro F i c adm _ kept _ exits
-    obtain ⟨e, raw, acc⟩ := ranAt_returned_kept c (spine_coded hC adm c.node_mem) kept
+    obtain ⟨e, raw, acc⟩ := c.returned_kept (spine_coded hC adm c.node_mem) kept
     rw [words_eq_of_storage acc.storage]
     exact exits e raw
   callSeen := by

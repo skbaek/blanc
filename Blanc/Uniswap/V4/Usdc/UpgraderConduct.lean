@@ -2,7 +2,7 @@ import Blanc.Uniswap.V4.Usdc.ProxyWalk
 import Blanc.Uniswap.V4.Usdc.ProxyWindows
 import Blanc.Lift.Usdc.UpgraderV2_2.CheckTrie
 import Blanc.Lift.SpinePredTable
-import Blanc.Lift.CheckFast
+import Blanc.Lift.DecoderOps
 
 /-! # An upgrader's conduct toward USDC, and what it keeps of its own storage
 
@@ -138,17 +138,6 @@ def decT : Nat → Option Op := getOpT 14 codeTrie.bytes
 
 theorem decT_apply (pc : Nat) : decT pc = code.getOp pc := getOpT_eq codeTrie pc
 
-theorem op_next {pc : Nat} {n : NextOp} (h : nextAtD decT pc n = true) :
-    code.getOp pc = some (.next n) := by
-  rw [← decT_apply]
-  unfold nextAtD at h
-  split at h
-  · rename_i n' hop
-    simp only [decide_eq_true_eq] at h
-    subst h
-    exact hop
-  · cases h
-
 theorem code_noStack :
     startsAll (fun b _ => b != 0xE6 && b != 0xE7 && b != 0xE8) (starts code.data.toList 0)
       code.data.toList = true := by
@@ -237,7 +226,7 @@ theorem run_of {y x : Frame.Run.Node} (hyx : y.parentNext = some x)
     (hc : y.start.context.code = code) {p : Nat} (hp : y.start.pc = p) {n : NextOp}
     (hop : nextAtD decT p n = true) : NextOp.Run y.start.context y.start.state n x.start.state := by
   have hop' : y.start.context.code.getOp y.start.pc = some (.next n) := by
-    rw [hc, hp]; exact op_next hop
+    rw [hc, hp]; exact getOp_of_nextAtD decT_apply hop
   exact (parentNext_nextOp hop' hyx).1.toNextOpRun
 
 theorem zero_word : Bytes.toU256 [0x00] = (0 : Nat).toU256 := by decide +kernel
@@ -289,7 +278,7 @@ theorem sstore_key {F x : Frame.Run.Node} (hcode : F.start.context.code = code) 
     rw [h6] at hw6
     simp only [List.cons.injEq] at hw6
     rw [← hw6.2] at ha
-    exact absurd ha (by simp)
+    cases ha
   obtain ⟨h7, -⟩ := step_swap (y := a') h6 rfl r6
   stk_norm
   obtain ⟨h8, -⟩ := step_swap h7 rfl (run_of e7 c7 p7 (n := .plain (.swap 0)) (by decide +kernel))

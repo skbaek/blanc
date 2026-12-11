@@ -26,6 +26,14 @@ namespace Blanc.Lift
 
 open Jaune Blanc.Chain
 
+/-- A two-word pop exposes the branch condition and the remaining stack. -/
+theorem PopBurn.branchStack {s s' : Frame.State} {d w a b : U256} {rest : List U256}
+    (hs : s.stack = a :: b :: rest) (pb : PopBurn [d, w] s s') : b = w ∧ s'.stack = rest := by
+  have h : s.stack = [d, w] ++ s'.stack := pb.machine.stack
+  rw [hs] at h
+  simp only [List.cons_append, List.nil_append, List.cons.injEq] at h
+  exact ⟨h.2.1, h.2.2.symm⟩
+
 /-- Every node of `nd`'s spine satisfies `Φ`. -/
 def SpineAll (Φ : Frame.Run.Node → Prop) (nd : Frame.Run.Node) : Prop :=
   ∀ x ∈ Frame.Run.spine nd.run, Φ x
