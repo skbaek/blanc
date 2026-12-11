@@ -1,0 +1,30 @@
+import Blanc.Uniswap.V4.Proof.WithdrawalFigureTie
+import AxiomAudit
+
+/-! # Axiom audit for the words the tight gas figure reads, where the walks read them -/
+
+#expect_axioms Blanc.V4.Lp.transactionPrepare_state [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.prepared_frame_eq [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.entryWorld_eq_checkpoint [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.sameBooks_of_run [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.position_tie [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.tick_tie [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.tickInfo_tie [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.recipientAccount_tie [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.recipientCode_tie [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.OthersKept.refl [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.OthersKept.trans [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.OthersKept.of_state [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.othersKept_sstoreWorld [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.othersKept_tstoreWorld [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.othersKept_takePostedWorld [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.othersKept_callbackWorld [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.othersKept_flipTickWorld [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.othersKept_tickFlagsWorld [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.othersKept_positionCheckpointWorld [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.othersKept_clearTickWorld [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.othersKept_accountDeltaWorld [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.recipientAccount_tie_of_kept [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.sender_warm_at_entry [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.sender_warm_at_visits [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.recipient_warm_at_visits [propext, Classical.choice, Quot.sound]
