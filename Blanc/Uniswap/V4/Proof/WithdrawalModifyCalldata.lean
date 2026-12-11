@@ -1,5 +1,5 @@
 import Blanc.Uniswap.V4.Proof.WithdrawalCallbackGas
-import Blanc.Lift.UniswapV4.PoolManager.LayoutBridge
+import Blanc.Lift.UniswapV4.TickWord
 
 /-!
 # W12: the call data of the withdrawal's `modifyLiquidity`, read as fields
@@ -46,11 +46,6 @@ theorem and_mask160_and_mask160 (x : U256) :
     U256.and (U256.and addrMask (U256.and addrMask x)) addrMask = (wordAddr x.toNat).toU256 := by
   rw [mask160_and, mask160_and, toAddress_toU256, and_mask160_addr,
     PoolManager.wordAddr_eq_toAddress]
-
-/-- `SIGNEXTEND 2` of a word that is already an `int24`'s word. -/
-theorem signextend_two_idem (x : U256) :
-    U256.signextend 2 (U256.signextend 2 x) = U256.signextend 2 x := by
-  rw [← intW_tickOf x, ← intW_tickOf (intW (tickOf x).val), tickOf_intW]
 
 /-- The `int24` a word's bits `[lo, lo + 24)` hold, as the statement reads it
 (`TickIndex.ofInt (wrapI 24 (bits · lo 24))`), is the `int24` of the word shifted right. -/

@@ -22,4 +22,11 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.requestPosition_increaseSpec [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.requestPosition_decreaseSpec [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.requestPosition_deltasSpec [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerModifyCall.encode310
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerBurn.burnFrontAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerBurnNotify.burnWalkAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.requestPosition_burnSpec [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.requestPositionWalk [propext, Classical.choice, Quot.sound]

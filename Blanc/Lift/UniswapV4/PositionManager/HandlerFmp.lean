@@ -299,7 +299,8 @@ theorem decodeWordS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Ca
   · intro nx _ hs _ _ _ _
     exact SAhead.closed quiet_checked closed_checked hs (by decide +kernel)
 
-/-- **The liquidity read at `0x2e68`, from the check's node**: it keeps `FmpOk`; its one message is
+/-- **The liquidity read at `0x2e68`, from the check's node**: it keeps `FmpOk` and the
+previously allocated bytes, including any pool key below the pointer. Its one message is
 a static call of the manager's `extsload` (`0x1e2eaeaf`), whose data begins with `0x1e`. -/
 theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory}
     {W : World} {a1 a2 a3 a4 ret : U256} {rest : List U256}
@@ -310,7 +311,7 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
     (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
     (k : ∀ mid (v : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
       mid.start.state.stack = v :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
-      SAhead F g S C mid none) : SAhead F g S C nd ek := by
+      AllocatedMemoryKept M M' → SAhead F g S C mid none) : SAhead F g S C nd ek := by
   obtain ⟨lo, hi⟩ := fmp
   generalize hx : M.wordAt 0x40 = x at lo hi
   dsimp only [t_2e68_c161] at hs
@@ -321,15 +322,24 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
   step_spine_all
   clear * - rules safe k hs hc hst hm hw lo hi hx
   rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl, hx] at hst hm
-  obtain ⟨M1, hm, e1⟩ : ∃ M1, nx.start.state.memory.ByteEq M1 ∧ M1.wordAt 0x40 = x :=
-    ⟨_, hm, by fmp_simp; exact hx⟩
-  clear * - rules safe k hs hc hst hm hw lo hi e1
+  obtain ⟨M1, hm, e1, b1⟩ : ∃ M1, nx.start.state.memory.ByteEq M1 ∧ M1.wordAt 0x40 = x ∧
+      AllocatedMemoryKept M M1 := by
+    refine ⟨_, hm, by fmp_simp; exact hx, ?_⟩
+    constructor
+    · fmp_simp
+      exact Nat.le_refl _
+    · intro j _ high
+      rw [hx] at high
+      have off {c : U256} (small : c.toNat < 2 ^ 64) :
+          (x + c).toNat = x.toNat + c.toNat := (fmp_add_ge lo hi small).2
+      simp (disch := first | decide | omega) only [off, Memory.byteAt_write_of_lt]
+  clear * - rules safe k hs hc hst hm hw lo hi e1 b1
   refine SAhead.enterCall (show cert.prog[228]? = some t_4bbf_c228 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   dsimp only [t_4bbf_c228] at hs
   show SAhead F g S C nx ek'
   step_spine_all
-  clear * - rules safe k hs hc hst hm hw lo hi e1 cont
+  clear * - rules safe k hs hc hst hm hw lo hi e1 cont b1
   rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl, e1] at hst hm
   refine SAhead.enterCall (show cert.prog[118]? = some t_06ae_c118 from rfl) hs hc hst hm hw ?_
   intro nx ek'' _ _ hs hc hst hm hw cont'
@@ -344,10 +354,21 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
   intro mid same hc hst hm hw
   have hs := cont mid same
   clear cont same
-  obtain ⟨M2, hm, e2⟩ : ∃ M2, mid.start.state.memory.ByteEq M2 ∧ M2.wordAt 0x40 = n :=
-    ⟨_, hm, by fmp_simp⟩
+  obtain ⟨M2, hm, e2, b2⟩ : ∃ M2, mid.start.state.memory.ByteEq M2 ∧ M2.wordAt 0x40 = n ∧
+      AllocatedMemoryKept M M2 := by
+    refine ⟨_, hm, by fmp_simp, b1.trans ?_⟩
+    constructor
+    · rw [e1]
+      fmp_simp
+      exact above
+    · intro j low high
+      rw [e1] at high
+      rw [Memory.byteAt_write_of_ge (by rw [U256.length_toBytes]; omega),
+        (fmp_add_ge lo hi (show (Bytes.toU256 [32]).toNat < 2 ^ 64 by decide)).2,
+        (fmp_add_ge lo hi (show (Bytes.toU256 [64]).toNat < 2 ^ 64 by decide)).2]
+      simp (disch := omega) only [Memory.byteAt_write_of_lt]
   have lo2 : 0x80 ≤ n.toNat := by omega
-  clear * - rules safe k hs hc hst hm hw lo2 bound e2
+  clear * - rules safe k hs hc hst hm hw lo2 bound e2 b2
   show SAhead F g S C mid ek
   dsimp only [t_2ea3_c161] at hs
   step_spine_all
@@ -365,7 +386,7 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
     step_spine_all
     exact SAhead.drop (Ahead.last hs)
   intro nx _ hs hc hst hm hw
-  clear * - rules safe k hs hc hst hm hw lo2 bound e2
+  clear * - rules safe k hs hc hst hm hw lo2 bound e2 b2
   show SAhead F g S C nx ek
   dsimp only [t_2eaf_c161] at hs
   step_spine_all
@@ -387,10 +408,22 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
   rw [show (Bytes.toU256 [64]).toNat = 0x40 from rfl] at hst hm
   fmp_simp at hst
   have lo3 : 0x80 ≤ n3.toNat := by omega
-  obtain ⟨M3, hm, e3, h3⟩ : ∃ M3, nx.start.state.memory.ByteEq M3 ∧ M3.wordAt 0x40 = n3 ∧
-      SafeHead (M3.byteAt n3.toNat) :=
-    ⟨_, hm, by fmp_simp, by unfold SafeHead; fmp_simp; head_simp; decide +kernel⟩
-  clear * - rules safe k hs hc hst hm hw lo3 bound3 e3 h3
+  obtain ⟨M3, hm, e3, h3, b3⟩ : ∃ M3, nx.start.state.memory.ByteEq M3 ∧ M3.wordAt 0x40 = n3 ∧
+      SafeHead (M3.byteAt n3.toNat) ∧ AllocatedMemoryKept M M3 := by
+    refine ⟨_, hm, by fmp_simp, by unfold SafeHead; fmp_simp; head_simp; decide +kernel, b2.trans ?_⟩
+    constructor
+    · rw [e2]
+      fmp_simp
+      exact above3
+    · intro j low high
+      rw [e2] at high
+      rw [Memory.wordAt_write_self, U256.add_comm (xs := Bytes.toU256 [32]),
+        (fmp_add_ge lo2 bound (show (Bytes.toU256 [32]).toNat < 2 ^ 64 by decide)).2,
+        (fmp_add_ge lo2 bound (show (Bytes.toU256 [64]).toNat < 2 ^ 64 by decide)).2,
+        (fmp_add_ge lo3 bound3 (show (Bytes.toU256 [4]).toNat < 2 ^ 64 by decide)).2]
+      simp (disch := first | omega | (rw [U256.length_toBytes]; omega)) only
+        [Memory.byteAt_write_of_lt, Memory.byteAt_write_of_ge]
+  clear * - rules safe k hs hc hst hm hw lo3 bound3 e3 h3 b3
   refine cpsPre_jump (show cert.prog[260]? = some t_2f0f_c260 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_2f0f_c260] at hs
@@ -402,10 +435,17 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
   refine SAhead.staticcallSafe rules safe hs hc hst hm (Or.inr h3) ?_
   intro nx flag bytes hs hc hst _ hm
   have hw : nx.start.state.world = nx.start.state.world := rfl
-  obtain ⟨M4, hm, e4⟩ : ∃ M4, nx.start.state.memory.ByteEq M4 ∧ M4.wordAt 0x40 = n3 :=
-    ⟨_, hm, by fmp_simp; exact e3⟩
+  obtain ⟨M4, hm, e4, b4⟩ : ∃ M4, nx.start.state.memory.ByteEq M4 ∧ M4.wordAt 0x40 = n3 ∧
+      AllocatedMemoryKept M M4 := by
+    refine ⟨_, hm, by fmp_simp; exact e3, b3.trans ?_⟩
+    constructor
+    · fmp_simp
+      exact Nat.le_refl _
+    · intro j _ high
+      rw [e3] at high
+      exact Memory.byteAt_write_of_lt high
   have f4 : FmpOk M4 := by rw [FmpOk, e4]; exact ⟨lo3, bound3⟩
-  clear * - k hs hc hst hm hw f4 lo3
+  clear * - k hs hc hst hm hw f4 lo3 b4 e4
   show SAhead F g S C nx ek
   step_spine_all
   refine cpsPre_branch (R := SAhead F g S C) hs hc hst hm hw ?_ ?_
@@ -425,7 +465,7 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
     refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
     intro mid same hc hst hm _
     simp only [List.set] at hst
-    exact k mid _ _ same hc hst hm f4
+    exact k mid _ _ same hc hst hm f4 b4
   intro nx _ hs hc hst hm hw
   show SAhead F g S C nx ek
   dsimp only [t_2f60_c260] at hs
@@ -471,6 +511,7 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
     intro mid same hc hst hm _
     simp only [List.set] at hst
     exact k mid _ _ same hc hst hm (FmpOk.set (by omega) bound5)
+      (b4.trans (AllocatedMemoryKept.allocate (e4.symm ▸ above5)))
   · intro nx _ hs hc hst hm hw
     show SAhead F g S C nx ek
     dsimp only [t_2f70_c260] at hs
@@ -497,5 +538,6 @@ theorem liquidityS {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memor
     intro mid same hc hst hm _
     simp only [List.set] at hst
     exact k mid _ _ same hc hst hm (FmpOk.set (by omega) bound5)
+      (b4.trans (AllocatedMemoryKept.allocate (e4.symm ▸ above5)))
 
 end Blanc.Lift.UniswapV4.PositionManager.HandlerFmp
