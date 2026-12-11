@@ -28,23 +28,6 @@ decrease finds the token owned) is no longer one: `RequestPositionCall` carries 
 at the check (WSL c30fe9a7a), so `requestPositionWalk` gives it. -/
 structure MintCarryWalks : Prop
 
-/-- **No position of the position manager in a pool with tick spacing zero holds liquidity**,
-from the end of block `posmFreshAt` on: at the end of every such block, and where every kept call
-of a later block returns. (Between those points a position's liquidity changes only where a
-manager call returns.) The manager refuses to initialize a pool with tick spacing zero and to
-modify liquidity in an uninitialized pool, so this is proved from the manager's code (user decision
-2026-12-12; worker branch `claude/v4-zerospacing`, `Proof/ZeroSpacingNoLiquidity.lean`).
-
-The mint carry applies it only to the watched position `P` (salt `t`, owned by the position
-manager), inside a request, where another mint files a key under `P`'s id prefix: with `P`'s key's
-spacing nonzero the key filed there is never rewritten. -/
-def NoLiquidityAtZeroSpacing (hist : History) (posmFreshAt : Nat) : Prop :=
-  (∀ (k : Nat) (inHist : k < hist.runs.length), posmFreshAt ≤ k → ∀ p : Pos, p.owner = Posm.addr →
-      p.key.tickSpacing.val = 0 → positionLiquidity (stateWorld hist.runs[k].post.state) p = 0) ∧
-    ∀ blk ∈ hist.runs.drop (posmFreshAt + 1), ∀ made inside after,
-      Item.call made inside after ∈ everywhere (blockDid blk) → succeeded made.result = true →
-      ∀ p : Pos, p.owner = Posm.addr → p.key.tickSpacing.val = 0 → positionLiquidity after p = 0
-
 /-- **Off the request rows, every store to a token's owner word stores a nonzero address**: rows
 B2a, B2b, B2d, B2h and B2g store nothing there, and the transfers store a nonzero owner (W-T,
 `transferOwnerNonzero`). -/
