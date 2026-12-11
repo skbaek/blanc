@@ -65,7 +65,8 @@ theorem liquidity_zero_of_mintInv {t : U256} {p : Pos} {w : World} (inv : MintIn
 
 /-- **The single-token invariant where a kept request of the position manager starts**: for a
 history under the manager's forks with both contracts in place, the manager empty under the position
-manager at the end of block `posmFreshAt`, a token `t` under the headline's hash premise for the
+manager at the end of block `posmFreshAt`, no call reaching the position manager from the zero
+address in any block after `posmFreshAt`, a token `t` under the headline's hash premise for the
 position its record names in some world `read`, that position being `⟨key, Posm.addr, lo, hi, t⟩`,
 and a kept call of a block after the reading that runs the position manager's code with an action
 request (either entry) from a nonzero sender: the invariant for `t` and that position holds where
@@ -73,11 +74,14 @@ the call starts.
 
 `[antecedent]`: the history carry of `MintInv` (see the module doc). A request entered while the
 position manager is locked reverts, so no kept request starts inside a burn's manager call, where
-the invariant is broken between the burn's clearing stores and the manager's update. -/
+the invariant is broken between the burn's clearing stores and the manager's update. A request from
+the zero address leaves the lock clear (the locker stored is the sender), which is why the
+`NoCallFromZero` premise is taken (master decision 2026-12-12). -/
 def MintInvCarried : Prop :=
   ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
     ContractsInPlaceBy hist freshAt posmFreshAt readAt →
     ManagerEmptyForPosmAt hist posmFreshAt →
+    (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), NoCallFromZero (blockDid blk)) →
     ∀ (read : World) (t : U256), PositionSlotsApart hist read t (Lp.owner read t) →
     ∀ (key : PoolKey) (lo hi : TickIndex), Lp.position read t = ⟨key, Posm.addr, lo, hi, t⟩ →
     ∀ blk ∈ hist.runs.drop (readAt + 1), ∀ (made : Call) (inside : List Item) (after : World),
@@ -238,7 +242,7 @@ theorem request_posWords_before {hist : History} {freshAt posmFreshAt readAt : N
 
 /-- **The mint's base case, from the single-token invariant at the request's start.** -/
 theorem unmintedEmptyFrom_of_carried (carried : MintInvCarried) : UnmintedEmptyFrom := by
-  intro hist freshAt posmFreshAt readAt forks placed empty entry pay key lo hi owner ask settles short
+  intro hist freshAt posmFreshAt readAt forks placed empty noZero entry pay key lo hi owner ask settles short
     blk member made inside after hm posm request kept nonzero A i c scope frame fin toManager sel keptC
     liqEq named apart record
   have posEq : (Addition.mint key lo hi owner).pos made.start =
@@ -261,7 +265,7 @@ theorem unmintedEmptyFrom_of_carried (carried : MintInvCarried) : UnmintedEmptyF
     exact owned ((ownedAll owned g gIn).symm.trans gFree)
   -- so the invariant makes the position empty there
   have atStart : positionLiquidity made.start ⟨key, Posm.addr, lo, hi, nextPositionNumber made.start⟩ = 0 :=
-    liquidity_zero_of_mintInv (carried hist freshAt posmFreshAt readAt forks placed empty after _ apart key lo
+    liquidity_zero_of_mintInv (carried hist freshAt posmFreshAt readAt forks placed empty noZero after _ apart key lo
       hi record blk member made inside after hm posm entry _ request kept nonzero) unowned
   -- the position's words, from the request's start to where its liquidity call starts
   have apartM : ManagerApartIn (blockDid blk) ⟨key, Posm.addr, lo, hi, nextPositionNumber made.start⟩ := by

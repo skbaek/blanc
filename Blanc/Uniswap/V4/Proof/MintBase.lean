@@ -133,7 +133,10 @@ def MintWindowUndisturbed : Prop :=
 
 /-- **The position a mint asks for is empty where its liquidity call reads the pool, from the
 manager empty under the position manager at the end of block `posmFreshAt`**: `UnmintedEmpty` with
-`ManagerEmptyForPosmAt hist posmFreshAt` inserted after `ContractsInPlaceBy`, and, at the end, three
+`ManagerEmptyForPosmAt hist posmFreshAt` inserted after `ContractsInPlaceBy`, then no call reaching the
+position manager from the zero address in any block after `posmFreshAt` (`NoCallFromZero`, master
+decision 2026-12-12: a request from address zero passes the approval check and leaves the reentrancy
+lock clear, so it can start inside a burn's manager call), and, at the end, three
 facts the assembly holds where it uses `UnmintedEmpty`: the liquidity call names the position asked
 for (`positionNamed_addCalldata` of `MintCallNamed`'s bytes), the headline's hash premise for the
 new token `T` (`PositionSlotsApart`), and `T`'s record where the request returns is the position
@@ -142,6 +145,7 @@ def UnmintedEmptyFrom : Prop :=
   ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
     ContractsInPlaceBy hist freshAt posmFreshAt readAt →
     ManagerEmptyForPosmAt hist posmFreshAt →
+    (∀ blk ∈ hist.runs.drop (posmFreshAt + 1), NoCallFromZero (blockDid blk)) →
     ∀ (entry : Headline.Entry) (pay : Payment) (key : PoolKey) (lo hi : TickIndex) (owner : Address)
       (ask : AddAsk), pay.Settles →
     (actionsRequest entry (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after)).length <
@@ -169,7 +173,7 @@ mint's call (`v4_fees_owed_headline_native`, under the hash premise for the new 
 base is the user-approved premise (`replayed_base_zero`); the window is undisturbed
 (`replayed_zero_of_undisturbed`). -/
 theorem unmintedEmptyFrom_of (window : MintWindowUndisturbed) : UnmintedEmptyFrom := by
-  intro hist freshAt posmFreshAt readAt forks placed empty entry pay key lo hi owner ask settles short
+  intro hist freshAt posmFreshAt readAt forks placed empty _noZero entry pay key lo hi owner ask settles short
     blk member made inside after hm posm request kept nonzero A i c scope frame fin toManager sel keptC
     liqEq named apart record
   obtain ⟨count, atCall, quiet⟩ := window hist freshAt posmFreshAt readAt forks placed entry pay key lo hi
