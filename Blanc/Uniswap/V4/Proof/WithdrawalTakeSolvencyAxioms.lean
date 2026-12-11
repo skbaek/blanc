@@ -112,6 +112,12 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.pair_finishTakePair
   [propext, Classical.choice, Quot.sound]
 
+#expect_axioms Blanc.V4.Lp.takeSpawn_isManagerCall
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.EtherTokenPaymentSites.of_reached
+  [propext, Classical.choice, Quot.sound]
+
 #expect_axioms Blanc.V4.Headline.unsubscribe_keeps_tokenState
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.unsubscribe_stores_keep_tokenState

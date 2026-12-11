@@ -257,7 +257,7 @@ theorem firstPayment_keeps_secondToken {S₀ listed : List Bytes} {B : RuleBook}
   subst raw
   have finished := settle_success_rawFinished settled
   rw [keeping_never_tried t (fun _ eq => by cases eq; exact finished)] at rules
-  obtain ⟨facts, hashed⟩ := tracked.2 running exit t entered
+  obtain ⟨facts, hashed⟩ := tracked.2 running exit t entered ⟨_, _, _, _, _, _, settled⟩
   obtain ⟨ctx, caller, recipient, sender, plain⟩ := role.1
   have context : running.context = made.message.context := by
     rw [message, Frame.enter_run_context entered]

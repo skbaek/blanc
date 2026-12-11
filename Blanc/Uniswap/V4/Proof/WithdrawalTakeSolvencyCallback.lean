@@ -55,26 +55,31 @@ theorem Lp.FirstPaysOut.apart {c0 : Address} {B0 B : RuleBook} {r : Address} {g 
     fun same => outside { base with recipient := c0, code := Posm.code } rfl (.inr ⟨same, rfl⟩)⟩
 
 /-- The actual frames and payment records at the two positive-credit TAKE_PAIR sites: the first
-take's payment (`Lp.firstPayment`: ether, or token `B0`) and the second take's transfer of `B`. -/
+take's payment (`Lp.firstPayment`: ether, or token `B0`) and the second take's transfer of `B`.
+Each take is the call to the manager on the TAKE_PAIR's packet for its currency, the selected
+recipient and its credit (`TakeOfPair`). -/
 structure Lp.EtherTokenPaymentSites (root : CallMade) (site : Frame.Running) (p : Nat)
     (before : World) (seeds : List Bytes) (B0 B : RuleBook) (r : Address) : Prop where
   ether :
     let ctx := site.context
     let first := cw ctx 0x224
+    let selected := takePairRecipient ctx before (cw ctx 0x264)
     let posted := takePostedWorld before managerWord.toAddress (currencyDeltaKey ctx first)
     ∀ cut take, Nonempty (Frame.Run.Prefix site cut) → cut.pc = 0x3f51 →
       step cut = .ok (.spawn take ⟨.call (p + 32) 0, false⟩ 0x3f52) →
       take.checkpoint.stack[1]? = some 0x413e → take.checkpoint.world = before →
-      takePairCredit ctx before first ≠ 0 →
+      takePairCredit ctx before first ≠ 0 → TakeOfPair first selected (takePairCredit ctx before first) take →
       Lp.TakeNested take (first.and addrMask) posted (Lp.TransferTracked seeds) ∧
       Lp.TakeNested take (first.and addrMask) posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
         IsManagerCall (Lp.firstPayment first B0 r (takePairCredit ctx before first)) c.call)
   token :
     let ctx := site.context
     let other := cw ctx 0x244
+    let selected := takePairRecipient ctx before (cw ctx 0x264)
     ∀ cut take, Nonempty (Frame.Run.Prefix site cut) → cut.pc = 0x3f51 →
       step cut = .ok (.spawn take ⟨.call (p + 64) 0, false⟩ 0x3f52) →
       take.checkpoint.stack[1]? = some 0x2b5 → takePairCredit ctx take.checkpoint.world other ≠ 0 →
+      TakeOfPair other selected (takePairCredit ctx take.checkpoint.world other) take →
       let posted := takePostedWorld take.checkpoint.world managerWord.toAddress (currencyDeltaKey ctx other)
       Lp.TakeNested take (other.and addrMask) posted (Lp.TransferTracked seeds) ∧
       Lp.TakeNested take (other.and addrMask) posted (fun child => ∃ c, Lp.ReachedPayment root child c ∧
@@ -248,8 +253,8 @@ theorem Lp.pair_finishTakePairKept (query : QueryObservation) {root : CallMade}
     · rw [ite_eq_right empty] at openCount
       exact (congrArg U256.toNat openCount).le
   apply finish
-  · intro cut take path pc spawn stack world live
-    obtain ⟨track, payments⟩ := sites.ether cut take path pc spawn stack world live
+  · intro cut take path pc spawn stack world live pair
+    obtain ⟨track, payments⟩ := sites.ether cut take path pc spawn stack world live pair
     have stage := Lp.takePairStage_posted stage1 keys.symm notCount1 flag
     have stageCode : (posted0.state.get (other.and addrMask).toAddress).code.size ≠ 0 := by
       rw [takePostedWorld_state]
@@ -293,9 +298,9 @@ theorem Lp.pair_finishTakePairKept (query : QueryObservation) {root : CallMade}
       fun nested result checkpoint kept => ?_
     refine ⟨⟨⟨result.post.1, protectedAt result.post.2.1.installed⟩, fun start => ?_⟩, result.post.2⟩
     exact kept (by rw [checkpoint]; exact posted _ _ start) _ _ _ _ _ _ result.settled
-  · intro cut take path pc spawn stack credit openCount h
+  · intro cut take path pc spawn stack credit openCount h pair
     obtain ⟨⟨carried, carriedFrom⟩, live⟩ := h
-    obtain ⟨track, payments⟩ := sites.token cut take path pc spawn stack live
+    obtain ⟨track, payments⟩ := sites.token cut take path pc spawn stack live pair
     obtain ⟨prefixPath⟩ := path
     have siteFork := Frame.Run.prefix_induction (P := fun q => q.context.block.rules.stateGas = none)
       (fun _ h => h) (fun _ _ _ h => h) prefixPath req.fork.noStateGas
@@ -370,5 +375,110 @@ theorem Lp.pair_finishTakePair (query : QueryObservation) {root : CallMade}
     rules (fun _ _ _ => trivial) firstWord addr nonzeroToken code highRead lowRead count stage0 stage1 sites
     (Lp.EtherTokenKeepSites.trivial site p before)
   exact ⟨out, W1, run, state, delta, zero⟩
+
+/-! ### The payment roles at the two take sites -/
+
+/-- **A take's transfer is the manager's payment to the selected recipient.** A call `made`
+recorded for the frame `nested` a take spawned (`PoolManager.GasUnlock.TakeSpawn`: its message is
+the take's transfer for the take's own call data), from the take's context, where the take is the
+TAKE_PAIR's call to the manager for `cur`, `selected` and `amount` (`TakeOfPair`): `made` is the
+manager's payment of `amount` of ether to `selected` when the currency is zero, else its transfer
+of the token `cur` to `selected`. -/
+theorem Lp.takeSpawn_isManagerCall {take nested : Frame} {made : CallView.Call}
+    {cur selected amount : U256} (pair : TakeOfPair cur selected amount take)
+    (spawn : PoolManager.GasUnlock.TakeSpawn take (cur.and addrMask) nested.message)
+    (message : made.message = nested.message) (caller : made.caller = some take.message.context) :
+    IsManagerCall (if cur.and addrMask = 0 then .payEther selected.toAddress amount
+      else .transfer cur.toAddress selected.toAddress amount) made := by
+  obtain ⟨recipient, amt, packet, kind, target, static, sender, branch⟩ := spawn
+  obtain ⟨toManager, data⟩ := pair
+  obtain ⟨_, sameRecipient, sameAmount⟩ := PoolManager.GasUnlock.takePacket_inj (packet.symm.trans data)
+  subst sameRecipient sameAmount
+  have managerCtx : take.message.context.recipient = manager := toManager.trans managerWord_toAddress
+  have sent : SentByManagerCode made :=
+    ⟨take.message.context, caller, managerCtx, by rw [message, sender, managerCtx], by rw [message, kind]⟩
+  have goes (a : Address) (callee : nested.message.context.recipient = a) : GoesTo made a := by
+    rw [GoesTo, message, callee]
+    exact ⟨callee ▸ target, rfl⟩
+  by_cases ether : cur.and addrMask = 0
+  · rw [if_pos ether] at branch ⊢
+    obtain ⟨callee, value, data⟩ := branch
+    rw [toAddress_toU256] at callee
+    exact ⟨sent, goes _ callee, by rw [message, value], by rw [message, data]⟩
+  · rw [if_neg ether] at branch ⊢
+    obtain ⟨callee, value, data⟩ := branch
+    rw [and_mask160, toAddress_toU256] at callee
+    have nonzero : cur.toAddress ≠ 0 := fun zero => ether (by rw [and_mask160, zero]; rfl)
+    refine ⟨sent, goes _ callee, nonzero, by rw [message, static], by rw [message, value], ?_⟩
+    rw [message, data]
+    unfold PoolManager.GasUnlock.takeTransferPacket addrWord
+    rw [show (wordOf selTransfer).drop 28 = [0xa9, 0x05, 0x9c, 0xbb] by decide +kernel]
+
+/-- **The two take sites, as the withdrawal's trace reaches them**: at the same sites as
+`Lp.EtherTokenPaymentSites`, each take's nested call is tracked by the seeds and is reached as a
+call `c` recorded under `root`, made from the take's context. -/
+structure Lp.EtherTokenReachedSites (root : CallMade) (site : Frame.Running) (p : Nat)
+    (before : World) (seeds : List Bytes) : Prop where
+  ether :
+    let ctx := site.context
+    let first := cw ctx 0x224
+    let selected := takePairRecipient ctx before (cw ctx 0x264)
+    let posted := takePostedWorld before managerWord.toAddress (currencyDeltaKey ctx first)
+    ∀ cut take, Nonempty (Frame.Run.Prefix site cut) → cut.pc = 0x3f51 →
+      step cut = .ok (.spawn take ⟨.call (p + 32) 0, false⟩ 0x3f52) →
+      take.checkpoint.stack[1]? = some 0x413e → take.checkpoint.world = before →
+      takePairCredit ctx before first ≠ 0 → TakeOfPair first selected (takePairCredit ctx before first) take →
+      Lp.TakeNested take (first.and addrMask) posted (Lp.TransferTracked seeds) ∧
+      Lp.TakeNested take (first.and addrMask) posted (fun child =>
+        ∃ c, c.call.caller = some take.message.context ∧ Lp.ReachedPayment root child c)
+  token :
+    let ctx := site.context
+    let other := cw ctx 0x244
+    let selected := takePairRecipient ctx before (cw ctx 0x264)
+    ∀ cut take, Nonempty (Frame.Run.Prefix site cut) → cut.pc = 0x3f51 →
+      step cut = .ok (.spawn take ⟨.call (p + 64) 0, false⟩ 0x3f52) →
+      take.checkpoint.stack[1]? = some 0x2b5 → takePairCredit ctx take.checkpoint.world other ≠ 0 →
+      TakeOfPair other selected (takePairCredit ctx take.checkpoint.world other) take →
+      let posted := takePostedWorld take.checkpoint.world managerWord.toAddress (currencyDeltaKey ctx other)
+      Lp.TakeNested take (other.and addrMask) posted (Lp.TransferTracked seeds) ∧
+      Lp.TakeNested take (other.and addrMask) posted (fun child =>
+        ∃ c, c.call.caller = some take.message.context ∧ Lp.ReachedPayment root child c)
+
+/-- **The payment roles at the two take sites.** Where the trace reaches each take's nested call
+(`Lp.EtherTokenReachedSites`), the call is the manager's payment to `r` of the take's credit: ether
+or `B0`'s token for the first take, `B`'s token for the second, when the TAKE_PAIR's selected
+recipient is `r`, a token first currency is `B0`'s token, and the second currency is `B`'s. -/
+theorem Lp.EtherTokenPaymentSites.of_reached {root : CallMade} {site : Frame.Running} {p : Nat}
+    {before : World} {seeds : List Bytes} {B0 B : RuleBook} {r : Address}
+    (reached : Lp.EtherTokenReachedSites root site p before seeds)
+    (recipient : (takePairRecipient site.context before (cw site.context 0x264)).toAddress = r)
+    (token0 : (cw site.context 0x224).and addrMask ≠ 0 → (cw site.context 0x224).toAddress = B0.token.addr)
+    (token1 : (cw site.context 0x244).toAddress = B.token.addr) :
+    Lp.EtherTokenPaymentSites root site p before seeds B0 B r := by
+  refine ⟨?_, ?_⟩
+  · intro ctx first selected posted cut take path pc spawn stack world live pair
+    obtain ⟨tracked, seen⟩ := reached.ether cut take path pc spawn stack world live pair
+    refine ⟨tracked, fun running nestedSite nested entered nestedPath atCall spawned checkpoint transfer => ?_⟩
+    obtain ⟨c, caller, payment⟩ :=
+      seen running nestedSite nested entered nestedPath atCall spawned checkpoint transfer
+    refine ⟨c, payment, ?_⟩
+    have role := Lp.takeSpawn_isManagerCall pair transfer payment.message caller
+    rw [recipient] at role
+    unfold Lp.firstPayment
+    by_cases ether : first.and addrMask = 0
+    · rwa [if_pos ether] at role ⊢
+    · rw [if_neg ether, token0 ether] at role
+      rwa [if_neg ether]
+  · intro ctx other selected cut take path pc spawn stack live pair posted
+    obtain ⟨tracked, seen⟩ := reached.token cut take path pc spawn stack live pair
+    refine ⟨tracked, fun running nestedSite nested entered nestedPath atCall spawned checkpoint transfer => ?_⟩
+    obtain ⟨c, caller, payment⟩ :=
+      seen running nestedSite nested entered nestedPath atCall spawned checkpoint transfer
+    refine ⟨c, payment, ?_⟩
+    have role := Lp.takeSpawn_isManagerCall pair transfer payment.message caller
+    have tokenWord : other.and addrMask ≠ 0 := by
+      rw [and_mask160, token1]
+      exact fun h => B.token.addr_ne_zero (Address.toU256_inj h)
+    rwa [recipient, if_neg tokenWord, token1] at role
 
 end Blanc.V4

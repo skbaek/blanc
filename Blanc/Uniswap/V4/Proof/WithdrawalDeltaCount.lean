@@ -583,12 +583,14 @@ open Blanc.Lift.UniswapV4.PositionManager.GasCallback (TakePairTransferWithPoste
 /-! ## 6. A take's transfer -/
 
 /-- **What the frames give of a take's transfer, for the count**: the transfer is a plain call or
-its callee is not the manager; and when its code runs, the frame enters as
-`Headline.FrameEntryFacts` says and the seeds `S₀` hold what the manager hashed inside it. -/
+its callee is not the manager; and when its code runs and the frame settles successfully, the
+frame enters as `Headline.FrameEntryFacts` says and the seeds `S₀` hold what the manager hashed
+inside it. A run that does not settle successfully is asked nothing: its work is undone. -/
 def Lp.TransferTracked (S₀ : List Bytes) (nested : Frame) : Prop :=
   (nested.message.kind = .call ∨ nested.message.context.recipient ≠ manager) ∧
     ∀ (running : Frame.Running) (raw : Frame.Exit) (t : Frame.Run running (.exit (.ok raw))),
       enter nested = .run running →
+      (∃ output gas meter w sub trail, settle nested raw = .ok (.success output gas meter w sub trail)) →
         Headline.FrameEntryFacts ⟨running, .ok raw, t⟩ ∧ Headline.HashedAmong S₀ (CallView.did t)
 
 /-- **The world a take's transfer returns has the count of its checkpoint**, when every delta
@@ -606,7 +608,7 @@ theorem Lp.takeTransferReturn_count {S₀ listed : List Bytes}
       ∃ G', Proof.RelOn (S₀ ++ listed) result.world G' := by
   rcases result.settled with done | ⟨running, raw, entered, ⟨t⟩, settled⟩
   · exact Headline.callDone_count_kept prot tracked.1 done books
-  · obtain ⟨facts, hashed⟩ := tracked.2 running raw t entered
+  · obtain ⟨facts, hashed⟩ := tracked.2 running raw t entered ⟨_, _, _, _, _, _, settled⟩
     exact Headline.call_count_kept apart prot tracked.1 entered t facts hashed settled books deltas
 
 /-- The count word a frame of the manager reads is the count of open deltas. -/
