@@ -633,24 +633,21 @@ private theorem positionUpdate_addDelta {ctx : CallContext} {s : Frame.State} {W
     (by omega) ret.toNat (c + 60) rfl (by omega) k
 
 /-- Pack the principal and load the active-liquidity word before calling checked addDelta. -/
-private theorem principal_inside_open_active
+private theorem principal_inside_open_toRead
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {a0 a1 d : U256} {S : List U256} {P : Frame.Running → Prop}
     (R : Req ctx)
     (h : Sh W s (a1 :: a0 :: d :: S) m G c)
     (paid : m.size = 864) (sign : U256.signextend 0xf d = d)
-    (gas : c + 2171 ≤ G) (room : S.length + 6 < 1024) :
+    (gas : c + 57 ≤ G) (room : S.length + 6 < 1024) :
     let key := poolLiquiditySlot (m.wordAt 0x80)
     let principal := (a0 <<< (128 : Nat)).or (mask128W.and a1)
-    (∀ t G', G ≤ G' → G' ≤ G + 2000 →
-      Sh W t ((sget W ctx key).and mask128W :: d :: 0x197c :: mask128W ::
-        key :: principal :: S) m G' (c + 2171) →
-      Reach ⟨0x456e, ctx, t⟩ P) →
+    (∀ t, Sh W t (key :: mask128W :: d :: 0x197c :: mask128W :: key :: principal :: S) m G (c + 57) →
+      Reach ⟨0x1976, ctx, t⟩ P) →
     Reach ⟨0x193d, ctx, s⟩ P := by
   intro key principal k
   have hc := R.code
   let base := m.wordAt 0x80
-  let old := sget W ctx key
   let lo := mask128W.and a1
   let hi := a0 <<< U256.toNat 0x80
   have baseLoad : Bytes.toU256 (Array.sliceD m.data (U256.toNat 0x80) 32 0) = base := by
@@ -715,6 +712,26 @@ private theorem principal_inside_open_active
   refine h54.dup hc (pc := 0x1975) 4 (v := key) rfl
     (nextAt_trie (by decide +kernel)) (by omega) (by change S.length + 6 < 1024; omega)
     (c + 57) (by omega) fun _ h57 => ?_
+  exact k _ h57
+
+private theorem principal_inside_open_active
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {a0 a1 d : U256} {S : List U256} {P : Frame.Running → Prop}
+    (R : Req ctx)
+    (h : Sh W s (a1 :: a0 :: d :: S) m G c)
+    (paid : m.size = 864) (sign : U256.signextend 0xf d = d)
+    (gas : c + 2171 ≤ G) (room : S.length + 6 < 1024) :
+    let key := poolLiquiditySlot (m.wordAt 0x80)
+    let principal := (a0 <<< (128 : Nat)).or (mask128W.and a1)
+    (∀ t G', G ≤ G' → G' ≤ G + 2000 →
+      Sh W t ((sget W ctx key).and mask128W :: d :: 0x197c :: mask128W ::
+        key :: principal :: S) m G' (c + 2171) →
+      Reach ⟨0x456e, ctx, t⟩ P) →
+    Reach ⟨0x193d, ctx, s⟩ P := by
+  intro key principal k
+  have hc := R.code
+  let old := sget W ctx key
+  refine principal_inside_open_toRead R h paid sign (by omega) room fun _ h57 => ?_
   refine h57.sload hc (pc := 0x1976) (nextAt_trie (by decide +kernel)) R.fork (by omega) (by change S.length + 6 < 1024; omega)
     (c + 2157) (by omega) fun _ G1 lower1 upper1 h2157 => ?_
   refine h2157.bin hc (pc := 0x1977) (op := .and) rfl (nextAt_trie (by decide +kernel))
@@ -726,6 +743,41 @@ private theorem principal_inside_open_active
   exact h2163.jump hc (pc := 0x197b) (jumpAt_trie (by decide +kernel)) (by decide +kernel) (by omega) 0x456e
     (c + 2171) rfl (by omega) fun t ready =>
     k t G1 lower1 upper1 ready
+
+/-- `principal_inside_open_active`, handing on the warmth of the pool's active-liquidity slot
+read at `0x1976`. -/
+private theorem principal_inside_open_active_mark
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {a0 a1 d : U256} {S : List U256} {P : Frame.Running → Prop}
+    (R : Req ctx)
+    (h : Sh W s (a1 :: a0 :: d :: S) m G c)
+    (paid : m.size = 864) (sign : U256.signextend 0xf d = d)
+    (gas : c + 2171 ≤ G) (room : S.length + 6 < 1024) :
+    let key := poolLiquiditySlot (m.wordAt 0x80)
+    let principal := (a0 <<< (128 : Nat)).or (mask128W.and a1)
+    (∀ t G', G ≤ G' → G' ≤ G + 2000 →
+      Sh W t ((sget W ctx key).and mask128W :: d :: 0x197c :: mask128W ::
+        key :: principal :: S) m G' (c + 2171) →
+      (ctx.recipient, key) ∈ t.accessedStorageKeys →
+      Reach ⟨0x456e, ctx, t⟩ P) →
+    Reach ⟨0x193d, ctx, s⟩ P := by
+  intro key principal k
+  have hc := R.code
+  let old := sget W ctx key
+  refine principal_inside_open_toRead R h paid sign (by omega) room fun _ h57 => ?_
+  refine h57.sload_mark hc (pc := 0x1976) (nextAt_trie (by decide +kernel)) R.fork (by omega) (by change S.length + 6 < 1024; omega)
+    (c + 2157) (by omega) fun _ G1 lower1 upper1 h2157 hot => ?_
+  refine Sh.warm (pc' := 0x456e) (R := fun t => Sh W t (old.and mask128W :: d :: 0x197c :: mask128W ::
+      key :: principal :: S) m G1 (c + 2171)) hot ?_ fun t ready warm => k t G1 lower1 upper1 ready warm
+  intro P' kw
+  refine h2157.bin hc (pc := 0x1977) (op := .and) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by change S.length + 5 < 1024; omega) (old.and mask128W) rfl
+    (c + 2160) (by omega) fun _ h2160 => ?_
+  refine h2160.push hc (pc := 0x1978) [0x45, 0x6e] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change S.length + 6 < 1024; omega) 0x456e
+    (c + 2163) rfl (by omega) fun _ h2163 => ?_
+  exact h2163.jump hc (pc := 0x197b) (jumpAt_trie (by decide +kernel)) (by decide +kernel) (by omega) 0x456e
+    (c + 2171) rfl (by omega) kw
 
 /-- Read the same active-liquidity slot again, retain its high half, and store the new low half. -/
 private theorem principal_inside_store_active
@@ -777,61 +829,66 @@ private theorem principal_inside_store_active
     k t G2 (lower1.trans lower2) (by omega) ready
 
 /-- `principal_inside_store_active` with the active-liquidity word nonzero (an in-range removal
-fits under it): the re-read hands on the slot's warmth and the write costs at most `2900`, so
-`5030` gas in place of `24230`. -/
+fits under it) and its slot already read in the frame (at `0x1976`): the re-read costs `100` and
+the write at most `2900`, so `3030` gas in place of `24230`. -/
 private theorem principal_inside_store_active_priced
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {new key principal : U256} {S : List U256} {P : Frame.Running → Prop}
     (R : Req ctx)
     (h : Sh W s (new :: mask128W :: key :: principal :: S) m G c)
     (held : sget W ctx key ≠ 0)
-    (gas : c + 5030 ≤ G) (room : S.length + 4 < 1024)
-    (k : ∀ t G', G ≤ G' → G' ≤ G + 4900 →
+    (hot : (ctx.recipient, key) ∈ s.accessedStorageKeys)
+    (gas : c + 3030 ≤ G) (room : S.length + 4 < 1024)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 2900 →
       Sh (sstoreWorld W ctx.recipient key
           (positionLiquidityStoreWord (sget W ctx key) new))
-        t (principal :: S) m G' (c + 5030) →
+        t (principal :: S) m G' (c + 3030) →
       Reach ⟨0x18f6, ctx, t⟩ P) :
     Reach ⟨0x197c, ctx, s⟩ P := by
   have hc := R.code
   let old := sget W ctx key
   let stored := positionLiquidityStoreWord old new
-  refine h.jumpdest hc (pc := 0x197c) (jumpAt_trie (by decide +kernel)) (by omega)
-    (c + 1) (by omega) fun _ h1 => ?_
-  refine h1.bin hc (pc := 0x197d) (op := .and) rfl (nextAt_trie (by decide +kernel))
-    (by omega) (by change S.length + 2 < 1024; omega) (new.and mask128W) rfl
-    (c + 4) (by omega) fun _ h4 => ?_
-  refine h4.push hc (pc := 0x197e)
-    [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] (by decide)
-    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change S.length + 3 < 1024; omega) highMask128W
-    (c + 7) rfl (by omega) fun _ h7 => ?_
-  refine h7.dup hc (pc := 0x199f) 2 (v := key) rfl
-    (nextAt_trie (by decide +kernel)) (by omega) (by change S.length + 4 < 1024; omega)
-    (c + 10) (by omega) fun _ h10 => ?_
-  refine h10.sload_mark hc (pc := 0x19a0) (nextAt_trie (by decide +kernel)) R.fork (by omega) (by change S.length + 4 < 1024; omega)
-    (c + 2110) (by omega) fun _ G1 lower1 upper1 h2110 hot => ?_
-  refine Sh.warm (pc' := 0x19a4) (R := fun t => Sh W t (key :: stored :: principal :: S) m G1 (c + 2119))
+  refine Sh.warm (pc' := 0x19a4) (R := fun t => Sh W t (key :: stored :: principal :: S) m G (c + 119))
     hot ?_ ?_
   · intro P' kw
-    refine h2110.bin hc (pc := 0x19a1) (op := .and) rfl (nextAt_trie (by decide +kernel))
-      (by omega) (by change S.length + 3 < 1024; omega) (old.and highMask128W) rfl
-      (c + 2113) (by omega) fun _ h2113 => ?_
-    refine h2113.bin hc (pc := 0x19a2) (op := .or) rfl (nextAt_trie (by decide +kernel))
-      (by omega) (by change S.length + 2 < 1024; omega) stored rfl
-      (c + 2116) (by omega) fun _ h2116 => ?_
-    exact h2116.swap hc (pc := 0x19a3) 0 (S' := key :: stored :: principal :: S) rfl
-      (nextAt_trie (by decide +kernel)) (by omega)
-      (c + 2119) (by omega) kw
-  intro _ h2119 hot2119
-  refine h2119.sstore_warm_nz hc (pc := 0x19a4) (nextAt_trie (by decide +kernel)) R.fork R.notStatic
-    hot2119 (fun hz => held hz.1) (by omega)
-    (c + 5019) (by omega) fun _ G2 lower2 upper2 h24219 => ?_
-  refine h24219.push hc (pc := 0x19a5) [0x18, 0xf6] (by decide)
+    refine Sh.warm (pc' := 0x19a0) (R := fun t => Sh W t (key :: highMask128W :: new.and mask128W ::
+        key :: principal :: S) m G (c + 10)) hot ?_ ?_
+    · intro P'' kw'
+      refine h.jumpdest hc (pc := 0x197c) (jumpAt_trie (by decide +kernel)) (by omega)
+        (c + 1) (by omega) fun _ h1 => ?_
+      refine h1.bin hc (pc := 0x197d) (op := .and) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change S.length + 2 < 1024; omega) (new.and mask128W) rfl
+        (c + 4) (by omega) fun _ h4 => ?_
+      refine h4.push hc (pc := 0x197e)
+        [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] (by decide)
+        (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change S.length + 3 < 1024; omega) highMask128W
+        (c + 7) rfl (by omega) fun _ h7 => ?_
+      exact h7.dup hc (pc := 0x199f) 2 (v := key) rfl
+        (nextAt_trie (by decide +kernel)) (by omega) (by change S.length + 4 < 1024; omega)
+        (c + 10) (by omega) kw'
+    · intro _ h10 hot10
+      refine h10.sload_warm hc (pc := 0x19a0) (nextAt_trie (by decide +kernel)) R.fork hot10 (by omega)
+        (by change S.length + 4 < 1024; omega) (c + 110) (by omega) fun _ h110 => ?_
+      refine h110.bin hc (pc := 0x19a1) (op := .and) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change S.length + 3 < 1024; omega) (old.and highMask128W) rfl
+        (c + 113) (by omega) fun _ h113 => ?_
+      refine h113.bin hc (pc := 0x19a2) (op := .or) rfl (nextAt_trie (by decide +kernel))
+        (by omega) (by change S.length + 2 < 1024; omega) stored rfl
+        (c + 116) (by omega) fun _ h116 => ?_
+      exact h116.swap hc (pc := 0x19a3) 0 (S' := key :: stored :: principal :: S) rfl
+        (nextAt_trie (by decide +kernel)) (by omega)
+        (c + 119) (by omega) kw
+  intro _ h119 hot119
+  refine h119.sstore_warm_nz hc (pc := 0x19a4) (nextAt_trie (by decide +kernel)) R.fork R.notStatic
+    hot119 (fun hz => held hz.1) (by omega)
+    (c + 3019) (by omega) fun _ G2 lower2 upper2 h3019 => ?_
+  refine h3019.push hc (pc := 0x19a5) [0x18, 0xf6] (by decide)
     (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by change S.length + 1 < 1024; omega) 0x18f6
-    (c + 5022) rfl (by omega) fun _ h24222 => ?_
-  exact h24222.jump hc (pc := 0x19a8) (jumpAt_trie (by decide +kernel)) (by decide +kernel) (by omega) 0x18f6
-    (c + 5030) rfl (by omega) fun t ready =>
-    k t G2 (lower1.trans lower2) (by omega) ready
+    (c + 3022) rfl (by omega) fun _ h3022 => ?_
+  exact h3022.jump hc (pc := 0x19a8) (jumpAt_trie (by decide +kernel)) (by decide +kernel) (by omega) 0x18f6
+    (c + 3030) rfl (by omega) fun t ready =>
+    k t G2 lower2 (by omega) ready
 
 /-- Finish the in-range principal calculation at the common packing continuation. Both
 storage reads use the same active-liquidity key, and the checked low half is stored with
@@ -880,8 +937,9 @@ theorem principal_inside_active_store
 
 /-- **The in-range principal with the pool's active liquidity written, priced**:
 `principal_inside_active_store` for a removal (`d` negative), whose new liquidity fitting makes
-the stored word nonzero, so its re-read hands on warmth and its write costs at most `2900`:
-`7261` gas in place of `26461`. -/
+the stored word nonzero. The slot is read at `0x1976` and again at `0x19a0` before its write at
+`0x19a4`, with no call between: the re-read costs `100` and the write at most `2900`, so `5261`
+gas in place of `26461`. -/
 theorem principal_inside_active_store_priced
     {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
     {a0 a1 d : U256} {S : List U256} {P : Frame.Running → Prop}
@@ -889,15 +947,15 @@ theorem principal_inside_active_store_priced
     (h : Sh W s (a1 :: a0 :: d :: S) m G c)
     (paid : m.size = 864) (sign : U256.signextend 0xf d = d)
     (neg : U256.eqCheck (U256.sltCheck d 0) 0 = 0)
-    (gas : c + 7261 ≤ G) (room : S.length + 9 < 1024) :
+    (gas : c + 5261 ≤ G) (room : S.length + 9 < 1024) :
     let key := poolLiquiditySlot (m.wordAt 0x80)
     let old := sget W ctx key
     let new := positionLiquiditySum old d
     let principal := (a0 <<< (128 : Nat)).or (mask128W.and a1)
     new >>> (128 : Nat) = 0 →
-    (∀ t G', G ≤ G' → G' ≤ G + 6900 →
+    (∀ t G', G ≤ G' → G' ≤ G + 4900 →
       Sh (sstoreWorld W ctx.recipient key (positionLiquidityStoreWord old new))
-        t (principal :: S) m G' (c + 7261) → Reach ⟨0x18f6, ctx, t⟩ P) →
+        t (principal :: S) m G' (c + 5261) → Reach ⟨0x18f6, ctx, t⟩ P) →
     Reach ⟨0x193d, ctx, s⟩ P := by
   intro key old new principal fits k
   have cleanOld : (old.and mask128W).toNat < 2 ^ 128 := by
@@ -911,20 +969,22 @@ theorem principal_inside_active_store_priced
   have addFits : ((old.and mask128W).and mask128W + d) >>> (128 : Nat) = 0 := by
     rw [sumEq]
     exact fits
-  refine principal_inside_open_active R h paid sign (by omega) (by omega)
-    fun t G1 lower1 upper1 ready => ?_
+  refine principal_inside_open_active_mark R h paid sign (by omega) (by omega)
+    fun t G1 lower1 upper1 ready hot => ?_
   change Sh W t (old.and mask128W :: d :: 0x197c :: mask128W :: key :: principal :: S)
     m G1 (c + 2171) at ready
-  refine positionUpdate_addDelta (liquidity := old.and mask128W) (d := d) (ret := 0x197c)
-    R ready sign addFits (by decide +kernel) (by omega)
-    (by change S.length + 3 + 6 < 1024; omega) fun t added => ?_
+  refine Sh.warm (pc' := 0x197c) (R := fun t => Sh W t (((old.and mask128W).and mask128W + d) ::
+      mask128W :: key :: principal :: S) m G1 (c + 2171 + 60)) hot
+    (fun kw => positionUpdate_addDelta (liquidity := old.and mask128W) (d := d) (ret := 0x197c)
+      R ready sign addFits (by decide +kernel) (by omega)
+      (by change S.length + 3 + 6 < 1024; omega) kw) fun t added hot => ?_
   have storeReady : Sh W t (new :: mask128W :: key :: principal :: S) m G1 (c + 2231) :=
     (added.top_eq sumEq).regas (G' := G1) (c' := c + 2231) (by omega) (by omega)
   refine principal_inside_store_active_priced R storeReady
-    (word_ne_zero_of_neg_fits neg fits) (by omega) (by omega)
+    (word_ne_zero_of_neg_fits neg fits) hot (by omega) (by omega)
     fun t G2 lower2 upper2 packed => ?_
   exact k t G2 (lower1.trans lower2) (by omega)
-    (packed.regas (G' := G2) (c' := c + 7261) (by omega) (by omega))
+    (packed.regas (G' := G2) (c' := c + 5261) (by omega) (by omega))
 
 private theorem positionUpdate_store {ctx : CallContext} {s : Frame.State} {W : World}
     {m : Memory} {G c : Nat} {new slot up d pid tp off len in0 lo in1 : U256}

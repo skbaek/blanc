@@ -1,7 +1,7 @@
 import Blanc.Lift.UniswapV4.PoolManager.GasPricedTicks
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityClear
 import Blanc.Lift.UniswapV4.PoolManager.GasPricedCharges
-import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityFees
+import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityAmounts
 import AxiomAudit
 
 /-!
@@ -57,3 +57,17 @@ anywhere under a proof shows here as `sorryAx`. The rows cover the storage prici
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.position_fees_forward_priced
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.head_walk_mark
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.hb15_mark
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.flipTick_forward_priced
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.tickFlags_walk_priced
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.inside_to_first_branch_priced
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.principal_nonzero_route_priced
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.modifyCharge_branches
+  []
