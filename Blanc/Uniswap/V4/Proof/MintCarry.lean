@@ -51,14 +51,17 @@ def posmHashed (hist : History) : List Bytes :=
 /-- **The single-token invariant** (route (ii), master decision 2026-12-12): in world `w`, if the
 manager records liquidity for position `p`, then token `t` has an owner, its record names `p`, and
 the preimage of the pool-key slot its record files (`Posm.poolKeyPre w t`) is among what the position
-manager hashed in the history (`posmHashed`), so the hash premise keeps that filed key's words apart;
+manager hashed in the history (`posmHashed`), so the hash premise keeps that filed key's words apart,
+and `p`'s key has a nonzero tick spacing (the manager holds no liquidity under a key of spacing zero,
+`NestedZeroSpacing`; the in-request carry uses it to refute a filing over the record's filed key);
 or another key is filed for good under `p`'s id prefix (`FiledOther`). Used with `p` a position of
 the position manager at salt `t`. The second case is refuted where it is used: the request that
 mints `t` records `p`, with `p`'s id bits, by its return, which a key filed for good under them
 forbids. -/
 def MintInv (hist : History) (t : U256) (p : Pos) (w : World) : Prop :=
   positionLiquidity w p ≠ 0 →
-    (Lp.owner w t ≠ 0 ∧ Lp.position w t = p ∧ Posm.poolKeyPre w t ∈ posmHashed hist) ∨
+    (Lp.owner w t ≠ 0 ∧ Lp.position w t = p ∧ Posm.poolKeyPre w t ∈ posmHashed hist ∧
+      p.key.tickSpacing.val ≠ 0) ∨
       FiledOther p w
 
 /-- **The base**: at the end of block `posmFreshAt` the invariant holds for every position of the

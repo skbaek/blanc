@@ -31,29 +31,31 @@ theorem NestedZeroSpacing.mono {hist : History} {a b : Nat} (h : NestedZeroSpaci
   obtain ⟨j, hj, later, rfl⟩ := exists_getElem_of_mem_drop member
   exact h _ (getElem_mem_drop hj (by omega))
 
-/-- **The burn's manager call removes all of the burned record's liquidity before it returns** (W-B
-remainder, brief `v4-mac-mintcarry7-20261212`; named, WSL proves the burn): in every block from
-`start` on, inside every kept request shell of the position manager sent by a nonzero sender
-(which `MintCtx.noZero` gives the consumer; WSL's proof uses it to keep nested requests out while
-the shell holds the lock), every kept call the position
-manager sends to the manager selecting `modifyLiquidity` with salt word `t`, where `t` has no owner
-as the call starts, leaves the position it names (the record of `t` before the burn cleared it,
-`BurnRequestPositionSpec`) without liquidity where it returns. Only the burn sends such a call: a
-minting stores the owner before its call, and an increase or decrease finds the token owned at its
-check (`RequestPositionCall`). The consumer is the in-request carry of obligation (a): from the
-burn's clearing stores to this call's return the invariant is the burn window (owner zero, record
-cleared), and this fact closes the window. -/
+/-- **The burn's manager call removes all of the burned record's liquidity before it returns**
+(W-B remainder, manager-side form agreed with WSL 2026-12-12; WSL proves it as
+`Blanc.V4.Proof.burnRemovesAll` in `HistoricalBurnMoves`): in every block from `start` on, inside a
+kept request shell `R` of the position manager sent by a nonzero sender, every kept call `c` that
+the position manager sends to the manager selecting `modifyLiquidity`, with the manager's code
+installed where it is made, no slot collision on the position it names, and asking to remove
+exactly the liquidity that position holds where the call is made, leaves the position empty where
+it returns. The premises after `R` are those of `shell_untouched_liquidityCall`, which keeps hooks
+off the position. The consumer is route Y (`InWindow.ran`): the burn's call (`BurnCallAt`) carries
+the delta, so this fact closes the burn window. The former owner-zero premise (G1) is dropped: the
+delta replaces it. -/
 def BurnRemovesAll (hist : History) (start : Nat) : Prop :=
-  ∀ blk ∈ hist.runs.drop (start + 1), ∀ (made : Call) (inside : List Item) (after : World),
-    Item.call made inside after ∈ everywhere (blockDid blk) → ShellCall made.message.context →
-    sentBy made ≠ 0 → succeeded made.result = true →
-    ∀ (m : Call) (mInside : List Item) (mAfter : World), Item.call m mInside mAfter ∈ everywhere inside →
-    succeeded m.result = true → m.message.context.recipient = manager →
-    m.message.context.caller = Posm.addr →
-    calldataSelector m.message.context.calldata = selModifyLiquidity →
-    ∀ t : U256, calldataWord m.message.context.calldata 8 = t.toNat → Lp.owner m.start t = 0 →
-    NoSlotCollision hist (positionNamed m).readPre.toFinset →
-      positionLiquidity mAfter (positionNamed m) = 0
+  ∀ blk ∈ hist.runs.drop (start + 1),
+  PosmCodeRunsIn (blockDid blk) → ManagerCallsBackToUnlocker (blockDid blk) →
+  ∀ {R : Frame.Run.Node}, ScopeFrame (blockDid blk) R → R.start.context.recipient = Posm.addr →
+    entrySelector R ∈ shellSelectors → senderOf R ≠ 0 →
+  ∀ {F : Frame.Run.Node} {i : Nat} (c : RanAt F i), ScopeFrame (blockDid blk) F →
+    c.item ∈ everywhere (did R.run) → succeeded c.made.result = true →
+    c.f.message.context.recipient = manager → c.f.message.context.caller = Posm.addr →
+    calldataSelector c.f.message.context.calldata = selModifyLiquidity →
+    (nodeWorldN c.node).state.getCode manager = managerCode →
+    NoSlotCollision hist (positionNamed c.made).readPre.toFinset →
+    (∀ inside after, (PoolOp.mk c.made inside after).liquidityAsked =
+      -(positionLiquidity (nodeWorldN c.node) (positionNamed c.made) : Int)) →
+    positionLiquidity c.state.world (positionNamed c.made) = 0
 
 /-- A later start keeps the fact. -/
 theorem BurnRemovesAll.mono {hist : History} {a b : Nat} (h : BurnRemovesAll hist a)
@@ -62,29 +64,83 @@ theorem BurnRemovesAll.mono {hist : History} {a b : Nat} (h : BurnRemovesAll his
   obtain ⟨j, hj, later, rfl⟩ := exists_getElem_of_mem_drop member
   exact h _ (getElem_mem_drop hj (by omega))
 
-/-- **The order of an action frame's stores to a token's owner and record words** (master decision
-(b), brief `v4-mac-mintcarry10-20261212`; named, its prover is the burn walk's): every store of
-frame `F`'s own steps to token `t`'s owner word or record word is either the mint's, after its
-`ALREADY_MINTED` check (`Unminted t`) with no state-changing call between; or the burn's clear,
-after a check node `g` where `t` has an owner, with no state-changing call between, and then
-either the record's position held no liquidity at `g` (the burn makes no manager call when the
-liquidity it reads is zero), or the next state-changing call after the store is the burn's
-`modifyLiquidity` to the manager with salt `t`, naming the record's position at `g`, and kept. Stated for a frame that finishes
-(an interrupted burn can stop between the store and the call; a failed call is bubbled as a
-revert); the consumer, the kept carry, meets only finished frames. The consumer is the in-request carry's
-induction over an action frame (route Y): from the clear to that call's return the invariant is
-the burn window, and the call's return closes it by `BurnRemovesAll`. -/
-def BurnStoreOrder (F : Frame.Run.Node) (t : U256) : Prop :=
-  Frame.rawFinished F.exit = true →
-  ∀ x, (StoreTo F x (tokenSlot t Posm.ownerOfBase) ∨ StoreTo F x (tokenSlot t Posm.infoBase)) →
-    CheckedBefore F x (Unminted t) ∨
-      ∃ g, Upto F g x ∧ QuietUpto g x ∧ Lp.owner (nodeWorldN g) t ≠ 0 ∧
-        (Lp.liquidity (nodeWorldN g) t = 0 ∨
-          ∃ y s, y ∈ Frame.Run.spine x.run ∧ QuietUpto x y ∧ nodeSpawn y = some s ∧
-            s.child.message.context.recipient = manager ∧
-            calldataSelector s.child.message.context.calldata = selModifyLiquidity ∧
-            calldataWord s.child.message.context.calldata 8 = t.toNat ∧
-            SpawnNamesPosition s (Lp.position (nodeWorldN g) t) ∧ succeeded s.result = true)
+/-- **No call from index `i` up to `k`** of frame `A`'s spine: every node at an index in `[i, k)`
+spawns nothing. -/
+def NoSpawnFromTo (A : Frame.Run.Node) (i k : Nat) : Prop :=
+  ∀ m, i ≤ m → m < k → ∀ x, (Frame.Run.spine A.run)[m]? = some x → nodeSpawn x = none
+
+/-- **Only static calls from index `i` up to `k`** of frame `A`'s spine. -/
+def StaticFromTo (A : Frame.Run.Node) (i k : Nat) : Prop :=
+  ∀ m, i ≤ m → m < k → ∀ x s, (Frame.Run.spine A.run)[m]? = some x → nodeSpawn x = some s →
+    s.child.message.context.isStatic = true
+
+/-- **Stores only to the words `Slot` admits from index `i` up to `k`**, and no call. -/
+def OnlyStoresFromTo (A : Frame.Run.Node) (Slot : Frame.Run.Node → Prop) (i k : Nat) : Prop :=
+  NoSpawnFromTo A i k ∧ ∀ m, i ≤ m → m < k → ∀ x, (Frame.Run.spine A.run)[m]? = some x →
+    Blanc.Lift.IsSStoreNode x → Slot x
+
+/-- **A balance word store**: its key is the balance word of an account the frame hashed. -/
+def BalanceStore (A x : Frame.Run.Node) : Prop :=
+  ∃ k : U256, k.toBytes ++ (3 : U256).toBytes ∈ Blanc.Lift.UniswapV4.PositionManager.SubscribeWalk.hashed A ∧
+    Blanc.Lift.SStoreKey x = Blanc.Lift.keccakTwoWords k 3
+
+/-- **The burn's call at index `k`** of frame `A`'s spine, for token `t` and position `p`: a call
+(not static, and running the manager's code) to the manager's `modifyLiquidity` with salt `t`,
+naming `p`, kept, asking to remove exactly the liquidity `p` holds where it is made (the delta;
+WSL's `HistoricalBurnDelta.burnLiquidityAsked`; replaces the owner-zero clause G1, 2026-12-12). -/
+def BurnCallAt (A : Frame.Run.Node) (t : U256) (p : Pos) (k : Nat) : Prop :=
+  ∃ y s, (Frame.Run.spine A.run)[k]? = some y ∧ nodeSpawn y = some s ∧ s.atEntry = false ∧
+    s.child.message.context.isStatic = false ∧ s.child.message.context.recipient = manager ∧
+    calldataSelector s.child.message.context.calldata = selModifyLiquidity ∧
+    calldataWord s.child.message.context.calldata 8 = t.toNat ∧ SpawnNamesPosition s p ∧
+    succeeded s.result = true ∧
+    Blanc.CL.wrapI 256 (calldataWord s.child.message.context.calldata 7) =
+      -(positionLiquidity (nodeWorldN y) p : Int)
+
+/-- **The burn's record clear at index `i`** of frame `A`'s spine: a store to token `t`'s record
+word, where the record's position holds no liquidity, or after which the next state-changing call
+is the burn's call naming that position (`BurnCallAt`), with only static calls between. -/
+def RecordClearAt (A : Frame.Run.Node) (t : U256) (i : Nat) (x : Frame.Run.Node) : Prop :=
+  StoreTo A x (tokenSlot t Posm.infoBase) ∧
+    (Lp.liquidity (nodeWorldN x) t = 0 ∨
+      ∃ k, i < k ∧ StaticFromTo A i k ∧ BurnCallAt A t (Lp.position (nodeWorldN x) t) k)
+
+/-- **The order of an action frame's stores to a token's owner and record words** (master
+decisions (b), G1, G2; Mac-proved, `Proof/MintCarryBurnOrder.lean`), in a frame `A` that finishes,
+by index on its spine. A store at index `i` to token `t`'s owner or record word is one of:
+
+* **the mint's**: after a node at index `i' ≤ i` where `t` has no owner (`ALREADY_MINTED`), with
+  only stores to balance words and `t`'s owner word, and no call, between;
+* **the burn's record clear** (`RecordClearAt`);
+* **the burn's owner clear**: after the burn's record clear at an index `i₁ < i`, with only stores
+  to balance words, and no call, between.
+
+The consumer is route Y's induction over an action frame: the record clear opens the burn window
+(`BurnCallAt` is the window's end), the owner clear lies inside it, and the mint's stores keep
+the invariant's second case from its check. -/
+def BurnStoreOrder (A : Frame.Run.Node) (t : U256) : Prop :=
+  Frame.rawFinished A.exit = true →
+  ∀ i x, (Frame.Run.spine A.run)[i]? = some x →
+    (StoreTo A x (tokenSlot t Posm.ownerOfBase) ∨ StoreTo A x (tokenSlot t Posm.infoBase)) →
+    (∃ i' g, i' ≤ i ∧ (Frame.Run.spine A.run)[i']? = some g ∧ Unminted t (nodeWorldN g) ∧
+        OnlyStoresFromTo A (fun y => BalanceStore A y ∨ StoreTo A y (tokenSlot t Posm.ownerOfBase)) i' i) ∨
+      RecordClearAt A t i x ∨
+      (StoreTo A x (tokenSlot t Posm.ownerOfBase) ∧
+        ∃ i₁ x₁, i₁ < i ∧ (Frame.Run.spine A.run)[i₁]? = some x₁ ∧ RecordClearAt A t i₁ x₁ ∧
+          OnlyStoresFromTo A (BalanceStore A) (i₁ + 1) i)
+
+/-- **A pool-key filing is one unit** (master decision G3; Mac-proved,
+`Proof/MintCarryBurnOrder.lean`): in a frame `A` that finishes, under the hash premise for a
+reference world `ref`, a store at index `i` to one of the three words filed under `ref`'s record
+of `t` follows a node at index `i' ≤ i` where the filed tick spacing reads zero (`Unfiled`), with
+only stores to those three words, and no call, between. The consumer is route Y's store step: the
+filing is carried as a unit from its check. -/
+def FilingOrder (A : Frame.Run.Node) (t : U256) : Prop :=
+  Frame.rawFinished A.exit = true →
+  ∀ (ref : World) (a : Address), PosmPreApart (ownHashes A ++ watchedPre ref t a) →
+  ∀ i x j, (Frame.Run.spine A.run)[i]? = some x → j < 3 → StoreTo A x (filedSlot ref t j) →
+    ∃ i' g, i' ≤ i ∧ (Frame.Run.spine A.run)[i']? = some g ∧ Unfiled ref t (nodeWorldN g) ∧
+      OnlyStoresFromTo A (fun y => ∃ j' < 3, StoreTo A y (filedSlot ref t j')) i' i
 
 /-- **The walks the mint carry takes as named hypotheses.** G2 (the locker's check of an increase or
 decrease finds the token owned) is no longer one: `RequestPositionCall` carries `Lp.owner w t ≠ 0`
@@ -107,6 +163,11 @@ structure MintCarryWalks : Prop where
   burnStoreOrder : ∀ {F : Frame.Run.Node},
     (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
     PosmFrame F → AllStaticProtectedKept F → FrameSized F → ∀ t : U256, BurnStoreOrder F t
+  /-- Every action frame files a pool key as one unit (`FilingOrder`; named, master decision G3,
+  Mac-proved). -/
+  filingOrder : ∀ {F : Frame.Run.Node},
+    (entrySelector F = selModifyLiquiditiesWithoutUnlock ∨ entrySelector F = selCallbackEntry) →
+    PosmFrame F → AllStaticProtectedKept F → FrameSized F → ∀ t : U256, FilingOrder F t
 
 /-- **Off the request rows, every store to a token's owner word stores a nonzero address**: rows
 B2a, B2b, B2d, B2h and B2g store nothing there, and the transfers store a nonzero owner (W-T,
@@ -279,7 +340,7 @@ theorem mint_posmNext {hist : History} {freshAt posmFreshAt readAt : Nat}
     have e := filedEq j lt
     unfold filedSlot Posm.poolKeyPre at e
     rwa [ctx.idBits] at e
-  rcases inv nonzero with ⟨owner, position, hashedPre⟩ | other
+  rcases inv nonzero with ⟨owner, position, hashedPre, spacing⟩ | other
   · refine .inl ?_
     -- the reference world: the reading's owner, the record word where the step starts
     have apartRef := posmApart_of_block (List.mem_of_mem_drop member) F frm.scope.listed frame _
@@ -319,7 +380,7 @@ theorem mint_posmNext {hist : History} {freshAt posmFreshAt readAt : Nat}
         exact owner
       · rw [val]
         exact posm_ownerStore_nonzero frame notRow apart _ st
-    refine ⟨ownerNe, posEq.trans position, ?_⟩
+    refine ⟨ownerNe, posEq.trans position, ?_, spacing⟩
     rw [preEq]
     exact hashedPre
   · refine .inr ?_
