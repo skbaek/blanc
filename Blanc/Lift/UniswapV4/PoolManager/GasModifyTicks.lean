@@ -4,6 +4,7 @@ import Blanc.Lift.UniswapV4.PoolManager.GasModifyHead
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyTicksA
 import Blanc.Lift.UniswapV4.PoolManager.GasModifyTicksB
 import Blanc.Lift.UniswapV4.PoolManager.ModifyLiquidityInside
+import Blanc.Lift.UniswapV4.PoolManager.GasPricedTicks
 
 /-!
 # W12: the manager's `modifyLiquidity`, the two tick updates of a removal walked with their gas
@@ -1558,6 +1559,173 @@ theorem to_position_fees {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W 
     ((wordAt 0x80 (by decide) (by decide)).trans (mm27_w80 ctx)) (by omega)
     fun _ G2 low2 high2 loaded => ?_
   refine positionUpdate_walk (slot := slot) R loaded sign live fits (by omega)
+    fun t G3 low3 high3 fees => ?_
+  exact k t G3 (low1.trans (low2.trans low3)) (by omega) fees
+
+/-! ### The prefix of a removal, priced by what the walk knows
+
+The head, the two tick updates, the bitmap tests and flips, the fee growth inside the range and
+the position update, with the storage writes the walk can price below their worst case:
+both ticks' first words (`ticks_walk_priced`, `38400` less) and the position's liquidity word
+(`positionLoad_walk_priced`, `positionUpdate_walk_priced`, `21200` less). Every other stretch is
+the old walk's, run at a start figure raised by the saving so far (`Sh.raise`). -/
+
+/-- The charge through both nonzero-delta bitmap tests and any taken flips, with both ticks'
+first-word writes priced warm and nonzero (`ticks_walk_priced`): `tickFlagsCharge` less `38400`. -/
+def tickFlagsChargePriced (W : World) (ctx : CallContext) : Nat :=
+  15292 + (if U256.eqCheck (lowerSame W ctx) 0 = 0 then 10 else 24432) +
+    (if U256.eqCheck (upperSame W ctx) 0 = 0 then 29 else 24450)
+
+theorem tickFlagsChargePriced_add (W : World) (ctx : CallContext) :
+    tickFlagsChargePriced W ctx + 38400 = tickFlagsCharge W ctx := by
+  unfold tickFlagsChargePriced tickFlagsCharge
+  omega
+
+/-- **`to_inside` for a nonzero delta, priced** (`tickFlagsChargePriced` in place of
+`tickFlagsCharge`): from the frame's entry to the shared liquidity body. -/
+theorem to_inside_priced {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
+    (initial : Sh W s [] Memory.empty G 0)
+    (T : TickFacts W ctx)
+    (lowerAligned : U256.eqCheck (lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xa4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (upperAligned : U256.eqCheck (upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xc4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (budget : 64174 ≤ G)
+    (k : ∀ state G', G ≤ G' → G' ≤ G + 98400 →
+      (tickFlagsMemory W ctx).size = 768 → (tickFlagsMemory W ctx).wordAt 0x80 = poolSlot ctx →
+      Sh (tickFlagsWorld W ctx) state (tickFlagTail ctx) (tickFlagsMemory W ctx) G'
+        (tickFlagsChargePriced W ctx) →
+      Reach ⟨0x165a, ctx, state⟩ P) :
+    Reach ⟨0, ctx, s⟩ P := by
+  refine head_walk R F initial (by omega) fun state G1 headLower headUpper ready => ?_
+  refine ticks_walk_priced R T ready (by omega) fun state G2 ticksLower ticksUpper atFlags => ?_
+  refine tickFlags_walk R (atFlags.raise 38400) lowerAligned upperAligned (by omega)
+    fun state G3 flagsLower flagsUpper inside => ?_
+  have paid := tickFlagsMemory_paid W ctx
+  have inside' : Sh (tickFlagsWorld W ctx) state (tickFlagTail ctx) (tickFlagsMemory W ctx) G3
+      (15292 + 38400 + (if U256.eqCheck (lowerSame W ctx) 0 = 0 then 10 else 24432) +
+        (if U256.eqCheck (upperSame W ctx) 0 = 0 then 29 else 24450)) := inside
+  have charge := tickFlagsChargePriced_add W ctx
+  unfold tickFlagsChargePriced tickFlagsCharge at charge
+  refine k state (G3 - 38400) (by omega) (by omega) paid.1 paid.2 ?_
+  exact inside'.regas (by have := inside'.le; unfold tickFlagsChargePriced; omega)
+    (by unfold tickFlagsChargePriced; omega)
+
+/-- **`to_position` for a nonzero delta, priced**: `to_inside_priced`, then the fee growth inside
+the range, unchanged. -/
+theorem to_position_priced {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
+    (initial : Sh W s [] Memory.empty G 0)
+    (T : TickFacts W ctx)
+    (lowerAligned : U256.eqCheck (lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xa4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (upperAligned : U256.eqCheck (upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xc4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0)
+    (budget : 79215 ≤ G) :
+    let base := poolSlot ctx
+    let lo := U256.signextend 2 (cw ctx 0xa4)
+    let up := U256.signextend 2 (cw ctx 0xc4)
+    let W1 := tickFlagsWorld W ctx
+    (∀ state G', G ≤ G' → G' ≤ G + 112400 →
+      Sh W1 state [0x1c0, U256.signextend 0xf (cw ctx 0xe4), 0, 0x140, poolId ctx,
+        0x280, 0x164, 0, up, insideWord W1 ctx.recipient base lo up 1,
+        lo, 0xa0, insideWord W1 ctx.recipient base lo up 2, 0x5a6bcfda]
+        (insideScratch (insideScratch (tickFlagsMemory W ctx) base lo) base up) G'
+        (tickFlagsChargePriced W ctx + 2297 + insideBranchReserve (insideCurrentTick W1 ctx base) lo up) →
+      Reach ⟨0x16aa, ctx, state⟩ P) →
+    Reach ⟨0, ctx, s⟩ P := by
+  intro base lo up W1 k
+  have charges := tickFlagsCharge_le W ctx
+  have priced := tickFlagsChargePriced_add W ctx
+  have branchReserve := insideBranchReserve_le (insideCurrentTick W1 ctx base) lo up
+  refine to_inside_priced R F initial T lowerAligned upperAligned (by omega)
+    fun state G1 headLower headUpper paid baseWord ready => ?_
+  change Sh W1 state (tickFlagTail ctx) (tickFlagsMemory W ctx) G1 (tickFlagsChargePriced W ctx)
+    at ready
+  refine inside_to_first_branch R.code R.fork (base := base) ready paid baseWord (by omega)
+    fun state G2 firstLower firstUpper atBranch => ?_
+  let m := insideScratch (insideScratch (tickFlagsMemory W ctx) base lo) base up
+  have branchPaid : m.size = 768 := insideScratch_size (insideScratch_size paid base lo) base up
+  have branchBase : m.wordAt 0x80 = base :=
+    (insideScratch_wordAt _ _ _ 0x80 (by decide)).trans
+      ((insideScratch_wordAt _ _ _ 0x80 (by decide)).trans baseWord)
+  have branchReads := insideBranchReads_le (insideCurrentTick W1 ctx base) lo up
+  have branchGas : tickFlagsChargePriced W ctx + 2297 +
+      insideBranchReserve (insideCurrentTick W1 ctx base) lo up ≤ G2 := by
+    omega
+  refine inside_branch_to_position R.code R.fork (base := base) (lo := lo) (up := up)
+    atBranch branchPaid branchBase branchGas fun state G3 branchLower branchUpper atPosition => ?_
+  change G3 ≤ G2 + 2000 * insideBranchReads (insideCurrentTick W1 ctx base) lo up at branchUpper
+  exact k state G3 (headLower.trans (firstLower.trans branchLower)) (by omega) atPosition
+
+/-- **`to_position_fees` for a removal, priced**: from the frame's entry to the fee computation,
+`tickFlagsChargePriced + 2297 + insideBranchReserve + 2365 + 3187` (at most `84767`) in place of
+`tickFlagsCharge + 2297 + insideBranchReserve + 2365 + 24387` (at most `144367`). The position
+word's nonzero-ness, which prices its write, follows from the removal's own facts: the delta is
+negative (`TickFacts.deltaNegative`) and the new liquidity fits (`word_ne_zero_of_neg_fits`). -/
+theorem to_position_fees_priced {s : Frame.State} {G : Nat} (R : Req ctx) (F : Facts W ctx)
+    (initial : Sh W s [] Memory.empty G 0) :
+    let d := U256.signextend 0xf (cw ctx 0xe4)
+    let W1 := tickFlagsWorld W ctx
+    let base := poolSlot ctx
+    let lo := U256.signextend 2 (cw ctx 0xa4)
+    let up := U256.signextend 2 (cw ctx 0xc4)
+    let salt := cw ctx 0x104
+    let slot := positionSlot base ctx.caller lo up salt
+    let old := sget W1 ctx slot
+    let m := insideScratch (insideScratch (tickFlagsMemory W ctx) base lo) base up
+    d ≠ 0 →
+    TickFacts W ctx →
+    (U256.eqCheck (lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xa4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0) →
+    (U256.eqCheck (upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (tickFlagTick ctx 0xc4)).smod (U256.signextend 2 (tickFlagSpacing ctx)) = 0) →
+    positionLiquiditySum old d >>> (128 : Nat) = 0 →
+    84767 ≤ G →
+    (∀ t G', G ≤ G' → G' ≤ G + 114400 + 24100 →
+      Sh (sstoreWorld W1 ctx.recipient slot (positionLiquidityStoreWord old (positionLiquiditySum old d)))
+        t (positionFeeStack old slot up d (poolId ctx) 0x280 0x164 0
+        (insideWord W1 ctx.recipient base lo up 1) lo (insideWord W1 ctx.recipient base lo up 2))
+        (positionLoadMemory (positionKeyMemory m ctx.caller lo up salt) (positionKey ctx.caller lo up salt) base)
+        G' (tickFlagsChargePriced W ctx + 2297 + insideBranchReserve (insideCurrentTick W1 ctx base) lo up
+          + 2365 + 3187) →
+      Reach ⟨0x173e, ctx, t⟩ P) →
+    Reach ⟨0, ctx, s⟩ P := by
+  intro d W1 base lo up salt slot old m nonzero tickFacts lowerAligned upperAligned fits budget k
+  have sign : U256.signextend 0xf d = d := signextend_15_idem _
+  have sameDelta : U256.signextend 0xf d = d := sign
+  have neg : U256.eqCheck (U256.sltCheck d 0) 0 = 0 := by
+    have h := tickFacts.deltaNegative
+    change U256.eqCheck (U256.sltCheck (U256.signextend 0xf d) 0x0) 0 = 0x0 at h
+    rw [sameDelta] at h
+    exact h
+  have held : old ≠ 0 := word_ne_zero_of_neg_fits neg fits
+  have priced := tickFlagsChargePriced_add W ctx
+  have headBound := tickFlagsCharge_le W ctx
+  let cursor := tickFlagsChargePriced W ctx + 2297 +
+    insideBranchReserve (insideCurrentTick W1 ctx base) lo up
+  have branchBound := insideBranchReserve_le (insideCurrentTick W1 ctx base) lo up
+  have totalBudget : cursor + 2365 + 3187 ≤ G := by
+    dsimp only [cursor]
+    omega
+  have paid : m.size = 768 :=
+    insideScratch_size (insideScratch_size (tickFlagsMemory_paid W ctx).1 _ _) _ _
+  have wordAt (i : Nat) (outside : 64 ≤ i) (beforeFlags : i + 32 ≤ 0x280) :
+      m.wordAt i = (mm27 ctx).wordAt i := by
+    dsimp only [m]
+    rw [insideScratch_wordAt _ _ _ i outside, insideScratch_wordAt _ _ _ i outside]
+    exact tickFlagsMemory_wordAt W ctx i outside beforeFlags
+  refine to_position_priced R F initial tickFacts lowerAligned upperAligned (by omega)
+    fun t G1 low1 high1 ready => ?_
+  have ready' : Sh W1 t [0x1c0, d, 0, 0x140, poolId ctx, 0x280, 0x164, 0, up,
+      insideWord W1 ctx.recipient base lo up 1, lo, 0xa0,
+      insideWord W1 ctx.recipient base lo up 2, 0x5a6bcfda] m G1 cursor := ready
+  refine positionLoad_walk_priced (owner := ctx.caller) (base := base) (salt := salt) R ready' paid
+    ((wordAt 0x40 (by decide) (by decide)).trans (mm27_free ctx))
+    ((wordAt 0x1c0 (by decide) (by decide)).trans (mm27_owner ctx))
+    ((wordAt 0x260 (by decide) (by decide)).trans (mm27_salt ctx))
+    ((wordAt 0x80 (by decide) (by decide)).trans (mm27_w80 ctx)) (by omega)
+    fun _ G2 low2 high2 loaded hot => ?_
+  refine positionUpdate_walk_priced (slot := slot) R loaded hot sign nonzero held fits (by omega)
     fun t G3 low3 high3 fees => ?_
   exact k t G3 (low1.trans (low2.trans low3)) (by omega) fees
 
