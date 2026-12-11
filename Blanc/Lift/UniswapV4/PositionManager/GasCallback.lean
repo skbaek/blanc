@@ -3,6 +3,7 @@ import Blanc.Lift.UniswapV4.PositionManager.GasCallbackHeadB
 import Blanc.Lift.UniswapV4.PositionManager.GasCallbackBranch
 import Blanc.Lift.UniswapV4.PositionManager.GasCallbackTailA
 import Blanc.Lift.UniswapV4.PositionManager.GasCallbackTailB
+import Blanc.Lift.GasWalkPriced
 
 /-!
 # W12, continued: the position manager's `unlockCallback(bytes)` to its `modifyLiquidity` `CALL`
@@ -449,5 +450,97 @@ theorem modifyChild_gas_le {s : Frame.State} {L acc : Nat} :
   show except64th (L - acc) ≤ L
   unfold except64th
   omega
+
+/-! ### The `CALL` of the manager's `modifyLiquidity`, on a warm manager
+
+The manager is warm where the callback starts: the position manager's `CALL` of `unlock` warmed
+it, and the callback is the manager's own child. Then the access costs `100`: the grant is
+`except64th (L − 100)`, at least `except64th (G − 21471)`. -/
+
+/-- **The `CALL` step on a warm manager.** As `call_step`, with the manager warm in the frame
+state and `100 ≤ L`: the step opens `modifyChild` at the warm access price, `100`. -/
+theorem call_step_warm {s : Frame.State} {L : Nat} {m0 : Memory} (R : Req ctx v)
+    (h0 : m0.size = 96)
+    (hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
+    (hdepth : ctx.depthLeft ≠ 0) (hL : L < 2 ^ 256)
+    (h : Sh W s (L.toU256 :: managerWord :: 0x0 :: 0x240 :: 0x164 :: 0x240 :: 0x40 :: callRest v)
+      (tm34 m0 v) L 0)
+    (warm : managerWord.toAddress ∈ s.accessedAddresses) (hg : 100 ≤ L) :
+    step ⟨0x5791, ctx, s⟩ = .ok (.spawn (modifyChild ctx W s v L 100)
+      ⟨.call (U256.toNat 0x240) (U256.toNat 0x40), false⟩ 0x5792) := by
+  have hs := Sh.call_step_warm (pc := 0x5791) (c := 0) h R.code
+    (nextAt_trie (by decide +kernel)) R.fork hnd hdepth
+    (by rw [tm34_size m0 v h0]; decide +kernel) warm (by omega) hL
+  rw [callMem_calldata m0 v] at hs
+  exact hs
+
+/-- From the approval check's end to the `CALL`, with the walk's state there. -/
+private theorem from_check_sh {s : Frame.State} {G c : Nat} {m0 : Memory} (R : Req ctx v)
+    (Rd : Reads W ctx v) (F : Facts v) (h0 : m0.size = 96)
+    (hfp : m0.wordAt (U256.toNat 0x40) = 0x80)
+    (h : Sh W s [0x0, v.lockW, v.x, v.t, 0x204, v.m0, v.m1, 0x2b5, 0x0, 0x379e, 0x0, 0x1, 0x1957,
+      0xa4, 0x2, 0x2, 0xe4, 0x91dd7346]
+      m0 G c)
+    (hg : c + 10015 ≤ G) :
+    Reach ⟨0x4a44, ctx, s⟩ fun r => r.pc = 0x5791 ∧ r.context = ctx ∧
+      ∃ L, G ≤ L + c + 10015 ∧ L + c ≤ G ∧
+        Sh W r.state (L.toU256 :: managerWord :: 0x0 :: 0x240 :: 0x164 :: 0x240 :: 0x40 ::
+          callRest v) (tm34 m0 v) L 0 := by
+  refine tail_walk R Rd F h0 hfp (h.regas (Nat.zero_le _) (Nat.sub_zero _).symm) (by omega)
+    fun s' G' hG1 hG2 h' => ?_
+  have hL := h'.regas (G' := G' - 10015) (c' := 0) (Nat.zero_le _) (Nat.sub_zero _).symm
+  exact Reach.here ⟨rfl, rfl, G' - 10015, by omega, by omega, hL⟩
+
+/-- From pc `0` to the `CALL`, with the walk's state there (any of the three approval cases). -/
+private theorem to_call_sh {s : Frame.State} {G : Nat} (R : Req ctx v) (Rd : Reads W ctx v)
+    (F : Facts v) (hside : IsHolder v ∨ IsApproved v ∨ IsOperator v)
+    (h : Sh W s [] Memory.empty G 0) (hg : 21371 ≤ G) :
+    Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x5791 ∧ r.context = ctx ∧
+      ∃ L m0, m0.size = 96 ∧ G ≤ L + 21371 ∧ L ≤ G ∧
+        Sh W r.state (L.toU256 :: managerWord :: 0x0 :: 0x240 :: 0x164 :: 0x240 :: 0x40 ::
+          callRest v) (tm34 m0 v) L 0 := by
+  refine to_owner_test R Rd F h (by omega) fun s1 G1 hG1 hG1' h1 => ?_
+  rcases hside with B | B | B
+  · refine holder_walk R B h1 (by omega) fun s2 h2 => ?_
+    refine (from_check_sh R Rd F (hm3_size v) (hm3_w40 v) h2 (by omega)).mono ?_
+    rintro r ⟨hpc, hctx, L, hlo, hhi, hsh⟩
+    exact ⟨hpc, hctx, L, _, hm3_size v, by omega, by omega, hsh⟩
+  · refine approved_walk R Rd B h1 (by omega) fun s2 G2 hG2 hG2' h2 => ?_
+    refine (from_check_sh R Rd F (am5_size v) (am5_w40 v) h2 (by omega)).mono ?_
+    rintro r ⟨hpc, hctx, L, hlo, hhi, hsh⟩
+    exact ⟨hpc, hctx, L, _, am5_size v, by omega, by omega, hsh⟩
+  · refine operator_walk R Rd F B h1 (by omega) fun s2 G2 hG2 hG2' h2 => ?_
+    refine (from_check_sh R Rd F (om11_size v) (om11_w40 v) h2 (by omega)).mono ?_
+    rintro r ⟨hpc, hctx, L, hlo, hhi, hsh⟩
+    exact ⟨hpc, hctx, L, _, om11_size v, by omega, by omega, hsh⟩
+
+/-- **From pc `0` to the `CALL` of the manager's `modifyLiquidity`, on a warm manager: at most
+`21371` gas of own code, storage priced cold, and a grant of at least `except64th (G − 21471)`.**
+As `to_modify_call_paid`, with the manager warm where the frame starts and
+`21471 ≤ G < 2^256`: the frame reaches pc `0x5791` as there, and its next step opens
+`modifyChild` at the warm access price, `100`. The own steps make no call, so the manager is
+still warm at the `CALL`. -/
+theorem to_modify_call_paid_warm {s : Frame.State} {G : Nat} (R : Req ctx v)
+    (Rd : Reads W ctx v) (F : Facts v) (hside : IsHolder v ∨ IsApproved v ∨ IsOperator v)
+    (hnd : getDelegatedCodeAddress (W.state.get managerWord.toAddress).code = none)
+    (hdepth : ctx.depthLeft ≠ 0) (h : Sh W s [] Memory.empty G 0)
+    (warm : managerWord.toAddress ∈ s.accessedAddresses) (hg : 21471 ≤ G) (hG : G < 2 ^ 256) :
+    Reach ⟨0, ctx, s⟩ fun r => r.pc = 0x5791 ∧ r.context = ctx ∧ r.state.world = W ∧
+      r.state.machine.memory.size = 992 ∧ ∃ L, G ≤ L + 21371 ∧ L ≤ G ∧
+        r.state.machine.gasLeft = L ∧
+        step r = .ok (.spawn (modifyChild ctx W r.state v L 100)
+          ⟨.call (U256.toNat 0x240) (U256.toNat 0x40), false⟩ 0x5792) := by
+  refine (Reach.warmAddr (to_call_sh R Rd F hside h (by omega)) warm).mono ?_
+  rintro ⟨pc, c, st⟩ ⟨⟨hpc, hctx, L, m0, h0, hlo, hhi, hsh⟩, hot⟩
+  dsimp only at hpc hctx hsh hot
+  subst hpc hctx
+  exact ⟨rfl, rfl, hsh.world, (congrArg Memory.size hsh.memory).trans (tm34_size m0 v h0), L,
+    hlo, hhi, hsh.gas, call_step_warm R h0 hnd hdepth (by omega) hsh hot (by omega)⟩
+
+/-- **The grant on a warm manager**: at least `except64th (G − 21471)`: at most `21371` of own
+code to the `CALL` and `100` for the access. -/
+theorem modifyChild_gas_ge_warm {s : Frame.State} {G L : Nat} (hlo : G ≤ L + 21371) :
+    except64th (G - 21471) ≤ (modifyChild ctx W s v L 100).message.gas :=
+  except64th_mono (by omega)
 
 end Blanc.Lift.UniswapV4.PositionManager.GasCallback

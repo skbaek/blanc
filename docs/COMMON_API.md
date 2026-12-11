@@ -5738,6 +5738,18 @@ every shared module with its own summary and the branches that cite it.
   a hypothesis decides) and `Sh.world_eq`; and memory holding words that are variables (`size_mstore`, `wordAt_mstore`,
   `wordAt_mstore_ne`, `read_write_ne`, `read_prefix_of_wordAt`), in
   [`Blanc/Lift/GasWalk.lean`](../Blanc/Lift/GasWalk.lean).
+- Gas walk storage priced by what the site knows: Jaune's `SSTORE` charge under the walks' rules
+  (`sstoreRow_gasCost`, `sstoreRow_gasCost_le`: at most `5000` when the store does not set a clear
+  word, `2900` when moreover warm, `20000` when warm), the storage steps with their exact charge and
+  the key's warmth (`Forward.step_sstore_priced`, `Forward.step_sload_keys`,
+  `Forward.step_sload_warm`), accessed keys only growing along a stretch that goes on in the frame
+  (`step_next_accessedStorageKeys`, `Reach.keys`, `Sh.warm`), and the drop-in combinators `Sh.sstore_nz`,
+  `Sh.sstore_warm`, `Sh.sstore_warm_nz`, `Sh.sload_warm`, `Sh.sload_mark`, `Sh.sstore_mark`; the
+  address counterparts (EIP-2929: `CallFreePrefix.warmAddr`, `Reach.warmAddr`, `Sh.warmAddr`,
+  `accessCost_warm`, `callCheckpoint_warm`, `callCheckpoint_callee_warm`) and the warm-callee call
+  steps with an exact grant `except64th (G − c − 100)` (`Sh.call_step_warm`,
+  `Sh.staticcall_step_warm`), in
+  [`Blanc/Lift/GasWalkPriced.lean`](../Blanc/Lift/GasWalkPriced.lean).
 - Lifted run to execution (liveness, exact gas): `SFunc.RunExact`,
   `Cert.jumpsOk` and `lift_exact` in [`Blanc/Lift/Exact.lean`](../Blanc/Lift/Exact.lean);
   on a fork with state gas, for a certificate with no call-family node, `lift_exact_noExec` (no fork
