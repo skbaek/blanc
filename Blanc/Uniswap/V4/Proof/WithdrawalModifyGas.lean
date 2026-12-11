@@ -359,6 +359,25 @@ theorem Lp.withdrawGasFloor_bounds {hasSub : Bool} {g0 g1 gs G : Nat}
     exact hbase.trans (except64th_mono hsub)
   exact ⟨hG64, h2, h3⟩
 
+/-- **The walks' gas figure**: for a fork, whether the token has a subscriber, the gas each paying
+call is given, and the world the transaction lands on, the gas the transaction's call is given
+that the walks of the deployed bytes need. Without a subscriber it is the removal's floor
+`Lp.withdrawGasFloor false`; with one it is the bundle's (`237600` for the unsubscribe call and
+the multicall's own steps, then the removal's floor through one call, `Lp.withdrawGasFloorBundled`).
+
+It reads neither the fork nor the world: the walks price every account and storage access cold and
+every storage write at its worst case (`Sh.sload`, `Sh.sstore`, `Sh.call_step`), so no charge
+they count varies with the state. The world is where a state-dependent charge would be read. -/
+def Lp.walkFigure (_fork : Fork) (subscribed : Bool) (gas : Lp.PayGas) (_world : World) : Nat :=
+  let removal := Lp.withdrawGasFloor false (gas.forSide .token0) (gas.forSide .token1) 0
+  if subscribed then 237600 + inv64 removal else removal
+
+/-- **The walks' gas figure covers the removal's floor**: gas at least the figure for a token with
+no subscriber is at least `Lp.withdrawGasFloor false`, the floor the walks of the removal take. -/
+theorem Lp.walkFigure_covers {fork : Fork} {gas : Lp.PayGas} {world : World} {G : Nat}
+    (h : Lp.walkFigure fork false gas world ≤ G) :
+    Lp.withdrawGasFloor false (gas.forSide .token0) (gas.forSide .token1) 0 ≤ G := h
+
 private theorem Lp.modifyChild_gasBounds {ctx : CallContext} {before : World} {s : Frame.State}
     {v : PositionManager.GasCallback.Vals} {acc cbGas G : Nat}
     (hacc : acc ≤ 2600) (hlo : cbGas - 21371 ≤ s.machine.gasLeft)
