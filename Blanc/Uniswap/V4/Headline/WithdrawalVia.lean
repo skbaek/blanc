@@ -10,7 +10,9 @@ the holder's code.
 * `v4_withdraws_through_safe`, for a reader at a block's end: a Safe (version 1.4.1, no guard) owns
   the position, and a transaction to it carries `execTransaction` with the withdrawal request,
   signed or approved by as many owners as the Safe's threshold. Safes held at least 5.2% of the
-  position manager's liquidity by the goal's estimate.
+  position manager's liquidity by the goal's estimate. **Parked by the user on 2026-12-11**: no
+  longer an outcome of the Uniswap goal; it stays here as the starting point of the parked goal
+  `blanc-uniswap-v4-safe-holder-v1`, and the holder pass of that day left it unchanged.
 * `v4_withdraws_through_alm_proxy`, for a call: a call of `ALMProxy.doCall` by an account with the
   proxy's `CONTROLLER` role, forwarding the withdrawal request for a position the proxy owns.
   `ALMProxy` at `0x1601843c5e9bc251a3272907010afa41fa18347e` held 46.3% by the same estimate.
@@ -30,6 +32,24 @@ the holder's code.
   sit under a call that failed, so the draft's conclusion could name a withdrawal that was undone
   while the proxy's call still succeeded. It now reads the calls kept through the return of the
   proxy's call, as the Safe statement's conclusion does. The premises still read what was tried.
+
+## What changed on 2026-12-11
+
+* **The `ALMProxy` statement's conduct** is the call statement's `KeptAsReadInside`: the
+  transaction statement's conduct (`KeptBy`, `NoPermitAccepted`) read over what outside code does
+  inside the position manager's call. It asked `UntouchedInside` (`LeftAloneInside`). The Safe
+  statement is parked and keeps `UntouchedInside`.
+* **Its hash premises** add the callers' hash premise (`CallersApartInside`, the transaction
+  statement's `CallersApartThroughout` read over the call) to the position's, over the call's hash
+  list (`callHashed`).
+* **One kind per premise** (WSL's review of the holder pass). `BehavesInside`, which bundled four
+  kinds, is gone. Of each call `ALMProxy` makes to the position manager inside its call
+  (`ForEachRequest`), the statement asks the conduct (`KeptAsReadInside`), the currencies
+  (`CurrenciesBehave`), the minima (`MinimaMet`) and what is virtually certain (`CertainInside`) as
+  four premises. What is read of the chain is one part (`ReadForCall`), and the role with `ReadyAt`
+  another (`ProxyReadyAt`): nine parts, the conclusion included.
+* **The proxy's runtime is in the tree** (`almProxyCode`, its Keccak-256 hash checked by `#guard`),
+  and the statement's docstring says what the gas figure has to cover.
 
 ## Why one is for a transaction and the other for a call
 
@@ -529,25 +549,12 @@ def v4_withdraws_through_safe (code : SafeCode) (gasFigure : SafeGasFigure) : Pr
 
 /-! ## 3. Through `ALMProxy`, for a call -/
 
-/-- **What is asked of others inside the holder's call**, for each call to the position manager
-the holder `a` makes in it: the call statement's premises.
-
-1. Inside it nobody who may act on the position touches it, and no call comes from the zero
-   address. Conduct, and virtually certain.
-2. Each currency of the pool behaves. The token; for ether, virtually certain and the recipient.
-3. The hash premise. Virtually certain.
-4. Where the removal starts, the principal meets the request's minima (`MinimaMet`). Chosen,
-   against the market. -/
-def BehavesInside (books : RuleBooks) (hist : History) (freshAt : Nat)
-    (landing : BlockInProgress hist) (execution : TopLevel.Execution) (held : Holding) (ask : Ask)
-    (depth : Nat) (outer : CallTried) (a : Address) : Prop :=
-  ∀ inner, RequestBy outer a inner →
-    UntouchedInside held.t inner.made.attempt ∧
-    CurrenciesBehave books hist freshAt landing inner held ask depth
-      (PlainAt inner.made.call.start ask.recipient) ∧
-    WithdrawalSlotsApart hist inner.made.call.start held.t a
-      (didSoFar landing ++ [allTried execution]) ∧
-    MinimaMet held ask inner.made.attempt
+/-- **`P` holds of each call to the position manager that the holder `a` makes inside `outer`**
+(`RequestBy`). Each premise of the `ALMProxy` statement about what happens inside the proxy's call
+is one of the call statement's premises, asked of each such call in this form, one kind per
+premise. -/
+def ForEachRequest (outer : CallTried) (a : Address) (P : CallTried → Prop) : Prop :=
+  ∀ inner, RequestBy outer a inner → P inner
 
 /-- **The withdrawal is made through the holder's call.**
 
@@ -569,6 +576,66 @@ def WithdrawnThrough (books : RuleBooks) (held : Holding) (ask : Ask) (outer : C
 
 /-- `ALMProxy`'s address on mainnet. -/
 def almProxy : Address := 0x1601843c5e9bc251a3272907010afa41fa18347e
+
+/-- `ALMProxy`'s runtime, as `eth_getCode` returned it at a public node on 2026-12-11 (2,373
+bytes; the same Keccak-256 hash as Sourcify's copy, read on 2026-12-10). The statement is to be
+instantiated with `almProxyCode`. Its dispatcher has `doCall`, `doCallWithValue` and
+`doDelegateCall`, and the runtime has one `DELEGATECALL` (byte 1,281, `doDelegateCall`'s); the
+statement's call is `doCall`, which forwards by `CALL`. -/
+def almProxyRuntimeHex : String :=
+  "6080604052600436106100a05760003560e01c80638ce4a1f2116100645780638ce4a1f21461018e57806391d1485414\
+  6101ae578063a217fddf146101ce578063d547741f146101e3578063d71f93f814610203578063ee0fc1211461021657\
+  600080fd5b806301ffc9a7146100ac578063248a9ca3146100e15780632f2ff15d1461011f57806336568abe14610141\
+  5780633aada4d21461016157600080fd5b366100a757005b600080fd5b3480156100b857600080fd5b506100cc6100c7\
+  3660046106a9565b610238565b60405190151581526020015b60405180910390f35b3480156100ed57600080fd5b5061\
+  01116100fc3660046106d3565b60009081526020819052604090206001015490565b6040519081526020016100d8565b\
+  34801561012b57600080fd5b5061013f61013a366004610708565b61026f565b005b34801561014d57600080fd5b5061\
+  013f61015c366004610708565b61029a565b34801561016d57600080fd5b5061018161017c3660046107d7565b6102d2\
+  565b6040516100d89190610849565b34801561019a57600080fd5b506101816101a93660046107d7565b610307565b34\
+  80156101ba57600080fd5b506100cc6101c9366004610708565b610334565b3480156101da57600080fd5b5061011160\
+  0081565b3480156101ef57600080fd5b5061013f6101fe366004610708565b61035d565b61018161021136600461087c\
+  565b610382565b34801561022257600080fd5b506101116000805160206108f083398151915281565b60006001600160\
+  e01b03198216637965db0b60e01b148061026957506301ffc9a760e01b6001600160e01b03198316145b92915050565b\
+  60008281526020819052604090206001015461028a816103b9565b61029483836103c6565b50505050565b6001600160\
+  a01b03811633146102c35760405163334bd91960e11b815260040160405180910390fd5b6102cd8282610458565b5050\
+  50565b60606000805160206108f08339815191526102ec816103b9565b6102ff6001600160a01b038516846104c3565b\
+  949350505050565b60606000805160206108f0833981519152610321816103b9565b6102ff6001600160a01b03851684\
+  6104d8565b6000918252602082815260408084206001600160a01b0393909316845291905290205460ff1690565b6000\
+  82815260208190526040902060010154610378816103b9565b6102948383610458565b60606000805160206108f08339\
+  8151915261039c816103b9565b6103b06001600160a01b0386168585610545565b95945050505050565b6103c3813361\
+  05e7565b50565b60006103d28383610334565b610450576000838152602081815260408083206001600160a01b038616\
+  84529091529020805460ff191660011790556104083390565b6001600160a01b0316826001600160a01b0316847f2f87\
+  88117e7eff1d82e926ec794901d17c78024a50270940304540a733656f0d60405160405180910390a450600161026956\
+  5b506000610269565b60006104648383610334565b15610450576000838152602081815260408083206001600160a01b\
+  0386168085529252808320805460ff1916905551339286917ff6391f5c32d9c69d2a47ea670b442974b53935d1edc7fd\
+  64eb21e047a839171b9190a4506001610269565b60606104d183836000610545565b9392505050565b60606000808460\
+  01600160a01b0316846040516104f591906108d3565b600060405180830381855af49150503d80600081146105305760\
+  40519150601f19603f3d011682016040523d82523d6000602084013e610535565b606091505b50915091506103b08583\
+  83610624565b60608147101561056f5760405163cd78605960e01b81523060048201526024015b60405180910390fd5b\
+  600080856001600160a01b0316848660405161058b91906108d3565b60006040518083038185875af1925050503d8060\
+  0081146105c8576040519150601f19603f3d011682016040523d82523d6000602084013e6105cd565b606091505b5091\
+  5091506105dd868383610624565b9695505050505050565b6105f18282610334565b6106205760405163e2517d3f60e0\
+  1b81526001600160a01b038216600482015260248101839052604401610566565b5050565b6060826106395761063482\
+  610680565b6104d1565b815115801561065057506001600160a01b0384163b155b1561067957604051639996b31560e0\
+  1b81526001600160a01b0385166004820152602401610566565b50806104d1565b8051156106905780518082602001fd\
+  5b604051630a12f52160e11b815260040160405180910390fd5b6000602082840312156106bb57600080fd5b81356001\
+  600160e01b0319811681146104d157600080fd5b6000602082840312156106e557600080fd5b5035919050565b803560\
+  01600160a01b038116811461070357600080fd5b919050565b6000806040838503121561071b57600080fd5b82359150\
+  61072b602084016106ec565b90509250929050565b634e487b7160e01b600052604160045260246000fd5b600082601f\
+  83011261075b57600080fd5b813567ffffffffffffffff8082111561077657610776610734565b604051601f8301601f\
+  19908116603f0116810190828211818310171561079e5761079e610734565b8160405283815286602085880101111561\
+  07b757600080fd5b836020870160208301376000602085830101528094505050505092915050565b6000806040838503\
+  12156107ea57600080fd5b6107f3836106ec565b9150602083013567ffffffffffffffff81111561080f57600080fd5b\
+  61081b8582860161074a565b9150509250929050565b60005b8381101561084057818101518382015260200161082856\
+  5b50506000910152565b6020815260008251806020840152610868816040850160208701610825565b601f01601f1916\
+  9190910160400192915050565b60008060006060848603121561089157600080fd5b61089a846106ec565b9250602084\
+  013567ffffffffffffffff8111156108b657600080fd5b6108c28682870161074a565b92505060408401359050925092\
+  5092565b600082516108e5818460208701610825565b919091019291505056fe70546d1c92f8c2132ae23a23f5177aa8\
+  526356051c7510df99f50e012d221529a2646970667358221220dcfa510f5918daea7b7513079c8d8cb30d5352ba16fe\
+  fb194f3123c897cd9bda64736f6c63430008150033"
+
+/-- `ALMProxy`'s runtime, as bytes. -/
+def almProxyCode : ByteArray := ⟨((Hex.toBytes almProxyRuntimeHex).getD []).toArray⟩
 
 /-- `doCall(address,bytes)`. -/
 def selDoCall : Nat := selector "doCall(address,bytes)"
@@ -607,6 +674,56 @@ def AsksAlmProxy (code : ByteArray) (gasFigure : Lp.GasFigure) (held : Holding) 
     gasFigure made.message.context.block.fork made.start held ask ≤ made.message.gas ∧
     depth + 6 ≤ made.message.context.depthLeft ∧ AskFits held ask
 
+/-! ### The situated-reasoner derivation for `ALMProxy`
+
+By the rules of Plans `reports/situated-reasoner-test-20261206.md`, lines `H; Ts ⊢ P`.
+
+**Reasoner and situation.** The author of a theorem about the controller in place
+(`MainnetController`), or a reader who relies on what `ALMProxy` holds and asks whether a call the
+controller makes withdraws. `H` is mainnet through a block `B` at whose end `ALMProxy` owns
+position `t` (it held 46.3% of the position manager's liquidity by the goal's estimate) and the
+controller holds the `CONTROLLER` role (read on 2026-12-10, through block 26,595,515). The reasoner stands at the end of `B`; the controller's call comes in a later
+transaction, so `landing`, `tx`, `admitted`, `execution` and `c` are free parameters. `Ts` =
+[this statement (owed), the call statement (owed), the token theorem of each currency (owed)].
+`code` is instantiated with `almProxyCode`, the runtime Read at `almProxy` (2,373 bytes,
+Keccak-256 `0xb126…6331`, checked by `#guard`).
+
+**Lines, premise by premise:**
+
+1. `ReadForCall hist freshAt posmFreshAt`. Read for `H`; for the continuation an antecedent, as in
+   the call statement.
+2. `TriedInNext …`. Names the controller's call; the binder of the winning line.
+3. `AsksAlmProxy almProxyCode gasFigure held ask depth c.made.call`. Chosen, by the controller's
+   code (the target, the request, the block's timestamp as the deadline, the gas, the depth); its
+   part 2, that the proxy's runtime runs, is the code at `almProxy` where the call starts, an
+   antecedent for the controller's theorem (it holds while the code Read at `B` stays, and
+   `almProxyCode` is that code, by its hash).
+4. `ProxyReadyAt c held`. About the call's start: the caller's antecedent (the role Read at `B` for
+   the present holders and kept by the role admin's conduct; `ReadyAt` as in the call statement).
+5. `ForEachRequest c almProxy (KeptAsReadInside …)`. Conduct of the owner's side, here the proxy
+   and whoever it let in: an antecedent, in outcome form (the statement's part 5 says why).
+6. `ForEachRequest c almProxy (CurrenciesBehave …)`. The token's member of `Ts`; ether virtually
+   certain, with `PlainAt` the caller's antecedent.
+7. `ForEachRequest c almProxy (MinimaMet …)`. Chosen: an antecedent; minima of zero make it hold.
+8. `ForEachRequest c almProxy (CertainInside …)`. Virtually certain about the continuation,
+   labelled.
+
+**Winning line.** `H; Ts ⊢ ∀ landing tx admitted execution c, TriedInNext … → AsksAlmProxy … →
+ProxyReadyAt … → [parts 5 to 8] → WithdrawnThrough books held ask c almProxy`: for the
+controller's call, given what it asks and where it calls from, the conduct, the currencies, the
+minima and what is virtually certain, the call succeeds and keeps a withdrawal by the proxy that
+pays what the position is owed. `T` is essential, and `WithdrawnThrough` is news.
+
+**What it does not win alone.** Parts 3 and 4 are about the call's start and the controller's code;
+the line wins for the controller's theorem, which is not planned.
+-/
+
+/-- **What is read of the proxy's caller where its call starts, and of the position there**: the
+sender has the proxy's `CONTROLLER` role (`HasControllerRole`), and the call statement's `ReadyAt`
+holds with `ALMProxy` as the owner. The caller, by a theorem about the controller's code. -/
+def ProxyReadyAt (c : CallTried) (held : Holding) : Prop :=
+  HasControllerRole c.made.call.start (sentBy c.made.call) ∧ ReadyAt c held almProxy
+
 /-- **Uniswap v4: a withdrawal through `ALMProxy` succeeds.** A call of `ALMProxy.doCall` by an
 account with the `CONTROLLER` role, forwarding the withdrawal request for a position `ALMProxy`
 owns, made where no frame of the manager is in progress, succeeds, and the withdrawal is made in
@@ -616,23 +733,46 @@ It is a statement for a call, and an enabling one: the accounts that hold the ro
 so its premises about the world where the call starts (parts 5 and 6) are for a theorem about the
 controller's code, which is not read.
 
+It reads two worlds: the position where the proxy's call starts (`ProxyReadyAt`, part 4), and the
+conduct and the hash premises where each of the proxy's calls to the position manager starts
+(parts 5 and 8); between the two only the proxy's own code runs, its role check and the forward. That follows from the statement once `code` is the proxy's runtime: part 2 of
+`AsksAlmProxy` pins the code that runs in the call to `code`, which is a parameter, not to the
+bytes read at a block's end.
+
 The statement, part by part, with how each is settled:
 
-1. `UnderManagerForks`. Read.
-2. `ContractsInPlace`. Read.
-3. `TriedInNext`: `c` is a call tried in the next transaction of a block in progress.
-4. `AsksAlmProxy`: the call asks `ALMProxy` to forward the request for the ask, whose deadline has
+1. `ReadForCall`: the forks of the history, and both contracts in place. Read.
+2. `TriedInNext`: `c` is a call tried in the next transaction of a block in progress.
+3. `AsksAlmProxy`: the call asks `ALMProxy` to forward the request for the ask, whose deadline has
    not passed. Chosen, by the controller.
-5. `HasControllerRole`: where the call starts its sender has the role. The caller.
-6. `ReadyAt`: where the call starts the position is as read, `ALMProxy` owns it, both contracts
-   are at rest, and no frame of the manager is in progress. The caller.
-7. `BehavesInside`: what is asked of others inside the call, of each call to the position manager
-   that `ALMProxy` tried in it.
-8. `WithdrawnThrough`: the call succeeds, and among what it kept is a call by `ALMProxy` to the
+4. `ProxyReadyAt`: where the call starts its sender has the role, and the position is as read,
+   with its subscriber's address recorded if it has one (`SubscriberSetAt`, through `ReadyAt`),
+   `ALMProxy` owns it, both contracts are at rest, and no frame of the manager is in progress. The
+   caller.
+
+Parts 5 to 8 are asked of each call to the position manager that `ALMProxy` tried inside its call
+(`ForEachRequest`, over `RequestBy`), each the call statement's premise of one kind:
+
+5. `KeptAsReadInside`, read where that call starts. Conduct. It is asked in this outcome form: the
+   premise about what the owner's side sends (`OwnersSideSendsNothing`) would give it by
+   `v4_conduct_gives_kept_inside` (stated, proof owed) for a call whose `ReadyAt` holds, and here
+   the owner's side is `ALMProxy` and whoever its controllers had it let in, whose sends are made
+   through the proxy's own code; that the inner call's `ReadyAt` follows from part 4 is the walk of
+   that code, which is not done.
+6. `CurrenciesBehave`. The token; for ether, virtually certain and the recipient.
+7. `MinimaMet`. Chosen, against the market.
+8. `CertainInside`. Virtually certain.
+9. `WithdrawnThrough`: the call succeeds, and among what it kept is a call by `ALMProxy` to the
    position manager in which the withdrawal is made.
 
-**Statement only**: `code` (the proxy's runtime) and `gasFigure` are parameters until the walks
-deliver them. -/
+**The gas figure.** `gasFigure` has the call statement's type, but here it bounds the gas given to
+the proxy's call, so the figure that makes the statement true covers the proxy's own work (the role
+check, copying the request, the forward) and what the 63/64 rule holds back at the forward. The
+position manager's figure alone, `Lp.walkFigure`, does not: instantiated with it, the statement is
+false.
+
+**Statement only**: `code` is to be `almProxyCode`, and `gasFigure` the proxy's figure, which the
+walks deliver. -/
 def v4_withdraws_through_alm_proxy (code : ByteArray) (gasFigure : Lp.GasFigure) : Prop :=
   ∀ -- The chain so far, and the two blocks at whose ends the manager and the position manager
     -- are read fresh.
@@ -645,14 +785,29 @@ def v4_withdraws_through_alm_proxy (code : ByteArray) (gasFigure : Lp.GasFigure)
     (execution : TopLevel.Execution)
     -- The call to `ALMProxy`, with what the transaction had done before it.
     (c : CallTried),
-    UnderManagerForks hist → ContractsInPlace hist freshAt posmFreshAt →
+    -- The forks of the history, and both contracts in place. Read.
+    ReadForCall hist freshAt posmFreshAt →
+    -- `c` is a call tried in the next transaction of `landing`.
     TriedInNext landing tx admitted execution c →
+    -- It asks `ALMProxy` to forward the request for the ask. Chosen, by the controller.
     AsksAlmProxy code gasFigure held ask depth c.made.call →
-    HasControllerRole c.made.call.start (sentBy c.made.call) →
-    ReadyAt c held almProxy →
-    -- For any rule books for the pool's two currencies:
+    -- Where it starts, its sender has the role, and the position is as read and `ALMProxy`'s.
+    -- The caller.
+    ProxyReadyAt c held →
+    -- For any rule books for the pool's two currencies, of each call `ALMProxy` makes to the
+    -- position manager inside `c`:
     ∀ books : RuleBooks,
-      BehavesInside books hist freshAt landing execution held ask depth c almProxy →
+      -- the position is kept as read where it starts, and no permit for it is accepted. Conduct.
+      ForEachRequest c almProxy (fun inner =>
+        KeptAsReadInside inner.made.call.start held.t inner.made.attempt) →
+      -- each of the pool's currencies behaves in it. The token.
+      ForEachRequest c almProxy (fun inner =>
+        CurrenciesBehave books hist freshAt landing inner held ask depth
+          (PlainAt inner.made.call.start ask.recipient)) →
+      -- where its removal starts, the principal meets the minima. Chosen.
+      ForEachRequest c almProxy (fun inner => MinimaMet held ask inner.made.attempt) →
+      -- no call from the zero address, and the hash premises. Virtually certain.
+      ForEachRequest c almProxy (fun inner => CertainInside hist landing held inner) →
       WithdrawnThrough books held ask c almProxy
 
 end Blanc.V4.Headline
@@ -680,3 +835,13 @@ open Jaune in
 #assert_surface_clean Blanc.V4.Headline.v4_withdraws_through_safe
 #assurance_surface Blanc.V4.Headline.v4_withdraws_through_safe
 #assert_surface_clean Blanc.V4.Headline.v4_withdraws_through_alm_proxy
+
+/-! ## `ALMProxy`'s runtime, checked against its recorded hash -/
+
+open Jaune Blanc.Chain in
+#guard (Hex.toBytes Blanc.V4.Headline.almProxyRuntimeHex).isSome
+open Jaune Blanc.Chain in
+#guard Blanc.V4.Headline.almProxyCode.size = 2373
+open Jaune Blanc.Chain in
+#guard keccakN Blanc.V4.Headline.almProxyCode.toList =
+  0xb1265d0c701f7f2892e7cf370fadbdc3e48cd4585acf8b89a2f9fe69f38e6331

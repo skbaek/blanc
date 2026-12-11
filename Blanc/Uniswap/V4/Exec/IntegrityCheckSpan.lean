@@ -256,4 +256,78 @@ theorem overSpan_of_check (P : List Item → Prop) (attempt : Item)
       · exact absurd ((oursB_iff _).mp h) hnot
     simp only [hf', Bool.false_eq_true, ↓reduceIte]
 
+/-! ### The call statement's conduct: `KeptAsReadInside` -/
+
+/-- `KeptAsReadInside`, checked: over each inside the span reads from `run` (`spanInsidesC`),
+`KeptBy` for `read` (its two checks) and `NoPermitAccepted` for the owner in `read`. -/
+def keptAsReadInsideB (read : World) (t : U256) (run : Item) : Bool :=
+  (spanInsidesC run).all fun L =>
+    Blanc.V4.Witness.Integrity.keptByB read t L && Blanc.V4.Witness.Integrity.nestedClauseB read t L &&
+      Blanc.V4.Witness.Integrity.noPermitB (Lp.owner read t) t L
+
+theorem keptAsReadInside_of_check {read : World} {t : U256} {run : Item}
+    (h : keptAsReadInsideB read t run = true) : KeptAsReadInside read t run := by
+  have hall := List.all_eq_true.mp h
+  refine And.intro (overSpan_of_check _ run fun L hL => ?_) (overSpan_of_check _ run fun L hL => ?_)
+  · have hL' := hall L hL
+    rw [Bool.and_eq_true, Bool.and_eq_true] at hL'
+    exact Blanc.V4.Witness.Integrity.keptBy_of_check hL'.1.1 hL'.1.2
+  · have hL' := hall L hL
+    rw [Bool.and_eq_true] at hL'
+    exact Blanc.V4.Witness.Integrity.noPermit_of_check hL'.2
+
+/-! ### The call statement's hash premises, for the position manager
+
+`CertainInside`'s position-manager part (the second half of `WithdrawalSlotsApart`) and its callers'
+part (`CallersApartInside`) are decided here. The manager's half (`ManagerSlotsApart`) lists its
+words through a `Finset`, whose list is not computable, so it is not checked. -/
+
+/-- `SlotsApart` (`Headline/Solvency.lean`), decided. -/
+def slotsApartB (plain : Nat) (P : List Bytes) : Bool :=
+  P.all (fun x => P.all fun y =>
+      decide (x = y) || decide (8 < Blanc.V4.Headline.slotDistance (keccakN x) (keccakN y))) &&
+    P.all fun x => decide (plain + 1 ≤ keccakN x ∧ keccakN x + 8 ≤ 2 ^ 256)
+
+theorem slotsApart_of_check {plain : Nat} {P : List Bytes} (h : slotsApartB plain P = true) :
+    Blanc.V4.Headline.SlotsApart plain P := by
+  unfold slotsApartB at h
+  rw [Bool.and_eq_true, List.all_eq_true, List.all_eq_true] at h
+  refine ⟨fun x hx y hy hne => ?_, fun x hx => of_decide_eq_true (h.2 x hx)⟩
+  have hxy := List.all_eq_true.mp (h.1 x hx) y hy
+  rw [Bool.or_eq_true, decide_eq_true_eq, decide_eq_true_eq] at hxy
+  exact hxy.resolve_left hne
+
+/-- `PosmSlotsApart`, decided. -/
+def posmSlotsApartB (hist : History) (w : World) (t : U256) (a : Address) (run : List Item) : Bool :=
+  slotsApartB Posm.plainSlots
+    ((hist.runs.flatMap fun r => hashedBy Posm.addr (blockDid r)) ++ hashedBy Posm.addr run ++
+      (Posm.listedPre w t a ++ [asciiBytes "LockedBy"]))
+
+theorem posmSlotsApart_of_check {hist : History} {w : World} {t : U256} {a : Address}
+    {run : List Item} (h : posmSlotsApartB hist w t a run = true) : PosmSlotsApart hist w t a run :=
+  slotsApart_of_check h
+
+/-- `CallersSlotsApartIn`, decided over one list of items. -/
+def callersSlotsApartInB (hist : History) (read : World) (t : U256) (hashed items : List Item) :
+    Bool :=
+  (everywhere items).all fun
+    | .call made _ _ => !runsPosmB made.message.context || posmSlotsApartB hist read t (sentBy made) hashed
+    | .step _ => true
+
+/-- `CallersApartInside`, decided: `CallersSlotsApartIn` over each inside the span reads from
+`run`. -/
+def callersApartInsideB (hist : History) (read : World) (t : U256) (hashed : List Item)
+    (run : Item) : Bool :=
+  (spanInsidesC run).all (callersSlotsApartInB hist read t hashed)
+
+theorem callersApartInside_of_check {hist : History} {read : World} {t : U256}
+    {hashed : List Item} {run : Item} (h : callersApartInsideB hist read t hashed run = true) :
+    CallersApartInside hist read t hashed run := by
+  refine overSpan_of_check _ run fun L hL => ?_
+  intro made inside after hmem hposm
+  have hL' := List.all_eq_true.mp (List.all_eq_true.mp h L hL) _ hmem
+  simp only at hL'
+  rw [(runsPosmB_iff _).mpr hposm, Bool.not_true, Bool.false_or] at hL'
+  exact posmSlotsApart_of_check hL'
+
 end Blanc.V4.Witness.IntegritySpan

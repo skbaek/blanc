@@ -1,9 +1,10 @@
 import Blanc.Uniswap.V4.Exec.WitnessReview2Setup
+import Blanc.Uniswap.V4.Exec.IntegrityCheckSpan
 
 /-!
 # The withdrawal statements' definitions, run on the deployed position manager (execute before proving)
 
-Goal rule 4.1.14 for `v4_withdraws_headline` (`Headline/Withdrawal.lean`) and
+Goal rule 4.1.14 for `v4_withdraws_headline` (`Headline/WithdrawalTx.lean`) and
 `v4_withdraws_in_call_headline` (`Headline/WithdrawalCall.lean`). Jaune runs the deployed position
 manager (`Posm.code` at `Posm.addr`) against the deployed manager in a constructed world
 (`Exec/WitnessAdditions.lean`'s `withPosm`, the harness's token and router), and this module
@@ -16,12 +17,15 @@ signed by the owner (`testEOA`, the throwaway test key of `Exec/WitnessHistory.l
 the world reached so far (BPO2, chain 1; the pre-execution system calls run). The block admits it
 (`AdmittedNext`, by evaluation), `Transaction.run` runs it (`Ran`, by evaluation), and
 `isRun_of_ran` gives `IsRunAs` for the same execution, so the statement's execution is the one run.
-Evaluated on it: `SendsAs` but its gas part, `HeldAs` where the block starts, the parts of the
-conduct premises about the block so far and the inside of the call (`LeftAlone`,
-`LeftAloneInside`, `NoCallFromZero` on `attempt`), `BelowLimit`, and the outcome `WithdrawnIn` on
-`executionDid` (so, with `Ran`, `Withdrawn`), each of its six parts printed, and the call
-statement's reading of the same call (`ownCall`, `Asks` but its gas part, `ReadyAt`, `PlainAt`,
-`UntouchedInside`, `WithdrawnIn` on `CallMade.kept`). The recipient's balances, read from the
+Evaluated on it: `SendsAs` but its gas part, `HeldAs` where the block starts, the conduct premise
+`KeptAsReadThroughout` for the world where the block starts as the reading, over the two stretches
+of its span that exist here (the block so far, and inside the attempt: `KeptBy` and
+`NoPermitAccepted`, by `keptBy_of_check`, `noPermit_of_check` and `keptAsReadInside_of_check`),
+`NoCallFromZero` on the block so far and on `attempt`, `MinimaMet`, `BelowLimit`, and the outcome
+`WithdrawnIn` on `executionDid` (so, with `Ran`, `Withdrawn`), each of its six parts printed, and
+the call statement's reading of the same call (`ownCall`, `Asks` but its gas part, `ReadyAt`,
+`PlainAt`, `KeptAsReadInside` where the call starts by `keptAsReadInside_of_check`, `MinimaMet`,
+the zero-address part of `CallCertain`, `WithdrawnIn` on `CallMade.kept`). The recipient's balances, read from the
 world after the transaction, are compared with `Lp.owed` where the removal starts.
 
 The runs, in order, on one pool (ether and the harness token, fee 3000, no hook) whose price sits
@@ -41,18 +45,26 @@ inside tick 300:
   is found in `callsTried` of the transaction (`TriedInNext`), and the definitions are evaluated
   on it; its control, the deadline one second earlier, fails `NotPast` and the call reverts;
 * S: a stranger's `multicall[permit, transferFrom]` with a permit the owner signed: the stranger
-  takes the position. `LeftAlone` is false on that run, and only through the inner delegate-call
-  frame `transferFrom`, sent by the stranger while approved; the outer call and the `permit`
-  frame are by an account that may not act on the position where they start. The owner's
-  withdrawal after it fails, and `ReadyAt` and `WithdrawnIn` are false of it.
+  takes the position. The conduct premise is false on that run, by its signature part only:
+  `NoPermitAccepted` fails at the inner delegate-call frame `permit`, the one call that breaks it
+  (`not_noPermit_of_check`), while `KeptBy` holds, since the stranger may not act on the position
+  at the reading. The owner's withdrawal after it fails, and `ReadyAt` and `WithdrawnIn` are
+  false of it.
+
+Evaluated also, on every run and on C1: the position manager's half of `CertainInside`'s
+`WithdrawalSlotsApart` and its `CallersApartInside`, over the call's hash list (`posmSlotsApartB`,
+`callersApartInsideB`); the manager's half is not checked (its words are listed through a
+`Finset`).
 
 Controls, each run every build: on W2, `WithdrawnIn` with the amount one higher, with another
 recipient, and with another position is false (by `withdrawnInB_iff`), at the named parts; `SendsAs`
-and `Asks` refuse the request for the wrong amount; C1's late deadline; S.
+and `Asks` refuse the request for the wrong amount; C1's late deadline; S; and the conduct check of the call statement bites: with the stranger's run
+put inside a call to outside code, `keptAsReadInsideB` is false, and with that inside empty, true.
 
 Not evaluated: the statements' history premises (`UnderManagerForks`, `ReadAtBlockEnds`,
-`ContractsInPlace`, `PlainRecipient`, `SlotsApartAsRead`, `WithdrawalSlotsApart`), since the
-contracts are placed in a constructed world and the history is empty; the gas parts of `SendsAs`
+`ContractsInPlace`, `PlainRecipient`, `SlotsApartAsRead`, the manager's half of
+`WithdrawalSlotsApart`), since the contracts are placed in a constructed world and the history is
+empty (the position manager's halves above read that empty history); the gas parts of `SendsAs`
 and `Asks`, which read the gas figure the statements take as a parameter (the gas each
 transaction used is printed); `CurrenciesBehave` but `BelowLimit` (the token rules and
 `TokenPaysOut`/`EtherPaysOut`).
@@ -127,10 +139,27 @@ def evalTx (name : String) (σ : State) (held : Holding) (ask : Ask) (controls :
   check (asksB held ask payDepth c.made.call) "Asks (but its gas part), at payDepth"
   check (readyAtB c held (sentBy c.made.call)) "ReadyAt where the call starts (the sender owns the position)"
   check (plainAtB c.made.call.start ask.recipient) "PlainAt the recipient where the call starts"
-  check (leftAloneB held.t (didSoFar landing)) "LeftAloneBefore part 2 (the block so far)"
-  check (leftAloneInsideB held.t att) "LeftAloneInside on attempt"
-  check (noCallFromZeroB (didSoFar landing) && noCallFromZeroB [att]) "NoCallFromZeroThroughout (block so far, attempt)"
-  check (untouchedInsideB held.t att) "UntouchedInside on attempt (the call statement)"
+  -- the transaction statement's conduct, `KeptAsReadThroughout`, with `w` as the reading: the
+  -- stretches of its span that exist here (no block after the reading's; the block so far; inside
+  -- the attempt)
+  let soFar := didSoFar landing
+  check (Blanc.V4.Witness.Integrity.keptByB w held.t soFar &&
+      Blanc.V4.Witness.Integrity.nestedClauseB w held.t soFar &&
+      Blanc.V4.Witness.Integrity.noPermitB (Lp.owner w held.t) held.t soFar)
+    "KeptAsReadThroughout, the block so far: KeptBy and NoPermitAccepted (keptBy_of_check, noPermit_of_check)"
+  check (Blanc.V4.Witness.IntegritySpan.keptAsReadInsideB w held.t att)
+    "KeptAsReadThroughout, inside the attempt: KeptBy and NoPermitAccepted (keptAsReadInside_of_check)"
+  check (noCallFromZeroB soFar && noCallFromZeroB [att]) "NoCallFromZeroThroughout (block so far, attempt)"
+  check (minimaMetB held ask att) "MinimaMet on attempt"
+  -- the call statement's premises on the same call, read where the call starts
+  check (Blanc.V4.Witness.IntegritySpan.keptAsReadInsideB c.made.call.start held.t att)
+    "KeptAsReadInside where the call starts (the call statement; keptAsReadInside_of_check)"
+  check (noCallFromZeroB [att]) "CertainInside part 1, NoCallFromZero on attempt (the call statement)"
+  let hashed := soFar ++ c.before ++ [att]
+  check (Blanc.V4.Witness.IntegritySpan.posmSlotsApartB (histOf σ) c.made.call.start held.t (sentBy c.made.call) hashed)
+    "CertainInside part 2, the position manager's half, over the call's hash list (posmSlotsApart_of_check)"
+  check (Blanc.V4.Witness.IntegritySpan.callersApartInsideB (histOf σ) c.made.call.start held.t hashed att)
+    "CertainInside part 3, CallersApartInside (callersApartInside_of_check)"
   check (belowLimitB tokenBook att) "BelowLimit for the token"
   -- the subscriber is told of its removal, and its answer does not matter
   match subscriber with
@@ -182,6 +211,24 @@ def evalTx (name : String) (σ : State) (held : Holding) (ask : Ask) (controls :
     check ((failingParts { held with t := other.t } ask result kept).any (·.startsWith "5"))
       "control: another position fails part 5"
   pure r.post
+
+/-- **A failing `noPermitB` refutes `NoPermitAccepted`**: the check decides it. -/
+theorem not_noPermit_of_check {owner : Address} {t : U256} {items : List Item}
+    (h : Blanc.V4.Witness.Integrity.noPermitB owner t items = false) : ¬ NoPermitAccepted owner t items := by
+  intro hno
+  rw [← Bool.not_eq_true] at h
+  apply h
+  unfold Blanc.V4.Witness.Integrity.noPermitB
+  rw [List.all_eq_true]
+  intro x hx
+  cases x with
+  | step _ => rfl
+  | call made inside after =>
+    show (!Blanc.V4.Witness.Integrity.permitAcceptedB owner t made) = true
+    have hnot := hno made inside after hx
+    cases hb : Blanc.V4.Witness.Integrity.permitAcceptedB owner t made
+    · rfl
+    · exact absurd ((Blanc.V4.Witness.Integrity.permitAcceptedB_iff owner t made).mp hb) hnot
 
 /-! ### Setting up -/
 
@@ -284,7 +331,13 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
       check (sentBy c.made.call == relay && c.before.length > 0) "TriedInNext: sent by the relay, inside the transaction"
       check (readyAtB c h5 (sentBy c.made.call)) "ReadyAt where the call starts (the relay owns the position; no manager frame in progress)"
       check (plainAtB c.made.call.start a5.recipient) "PlainAt the recipient"
-      check (untouchedInsideB h5.t (attemptC c.made)) "UntouchedInside on attempt"
+      check (Blanc.V4.Witness.IntegritySpan.keptAsReadInsideB c.made.call.start h5.t (attemptC c.made) &&
+          noCallFromZeroB [attemptC c.made])
+        "KeptAsReadInside where the call starts, and CertainInside part 1 (NoCallFromZero), on attempt (keptAsReadInside_of_check)"
+      let hashed := didSoFar landing ++ c.before ++ [attemptC c.made]
+      check (Blanc.V4.Witness.IntegritySpan.posmSlotsApartB (histOf σc) c.made.call.start h5.t (sentBy c.made.call) hashed &&
+          Blanc.V4.Witness.IntegritySpan.callersApartInsideB (histOf σc) c.made.call.start h5.t hashed (attemptC c.made))
+        s!"CertainInside parts 2 (the position manager's half) and 3, over the call's hash list ({c.before.length} items before the call)"
       if late then
         check (!notPastB deadline c.made.call) "control: NotPast is false"
         check (!asksB h5 a5 1018 c.made.call) "control: Asks refused"
@@ -292,6 +345,7 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
         check (!withdrawnInB books h5 a5 c.made.call.result (keptC c.made)) "control: WithdrawnIn is false"
       else
         check (asksB h5 a5 1018 c.made.call) "Asks (but its gas part), deadline the block's timestamp, depth 1018"
+        check (minimaMetB h5 a5 (attemptC c.made)) "MinimaMet on attempt"
         IO.println s!"  parts {partsLine ((withdrawnParts books h5 a5 c.made.call.result (keptC c.made)).map (·.2) |>.getD [])}; payments: {describePayments (keptC c.made)}"
         check (withdrawnInB books h5 a5 c.made.call.result (keptC c.made)) "WithdrawnIn on CallMade.kept"
         let w0 := (removalStart (keptC c.made)).getD (stateWorld σc)
@@ -314,16 +368,31 @@ def transferFromData (src dst : Address) (t : Nat) : Bytes :=
   let item := Item.call s.made s.inside s.after
   check (Lp.owner s.after 7 == stranger) "the stranger now owns position 7"
   check (!approvedOrOwnerB s.made.start stranger 7) "where the stranger's call starts, it may not act on position 7"
-  check (!leftAloneB 7 [item]) "LeftAlone is false on the stranger's run (leftAloneB_iff)"
-  let touching := touchingCalls 7 [item]
-  check (touching.length == 1) s!"exactly one call breaks it ({touching.length})"
-  match touching with
+  -- the conduct premise (`KeptAsReadThroughout`'s two parts), with `w` as the reading
+  check (Blanc.V4.Witness.Integrity.keptByB w 7 [item] && Blanc.V4.Witness.Integrity.nestedClauseB w 7 [item])
+    "KeptBy holds on the stranger's run: the stranger may not act on position 7 at the reading (keptBy_of_check)"
+  check (!Blanc.V4.Witness.Integrity.noPermitB testEOA 7 [item])
+    "NoPermitAccepted is false on the stranger's run (not_noPermit_of_check): the conduct premise fails"
+  let accepting := (everywhere [item]).filterMap fun
+    | .call made _ _ => if Blanc.V4.Witness.Integrity.permitAcceptedB testEOA 7 made then some made else none
+    | .step _ => none
+  check (accepting.length == 1) s!"exactly one call breaks it ({accepting.length})"
+  match accepting with
   | [made] =>
-    check (sentBy made == stranger && calldataSelector made.message.context.calldata == selector "transferFrom(address,address,uint256)" &&
+    check (sentBy made == stranger && calldataSelector made.message.context.calldata == selector "permit(address,uint256,uint256,uint256,bytes)" &&
         made.message.target == some Posm.addr && made.caller.isSome && !made.message.transfersValue)
-      "it is the inner delegate-call frame transferFrom, sent by the stranger, who is approved where it starts"
-    check (Lp.approved made.start 7 == stranger) "the permit approved the stranger"
+      "it is the inner delegate-call frame permit, sent by the stranger"
+    check (Lp.approved made.start 7 != stranger) "where the permit frame starts, the stranger is not yet approved"
   | _ => pure ()
+  -- control: the call statement's conduct check bites. The stranger's run, put inside a call to
+  -- outside code (the relay) as what that code did, breaks `KeptAsReadInside` for the reading `w`;
+  -- with that inside empty it holds.
+  let outside : Call := { s.made with message := { s.made.message with
+    context := { s.made.message.context with recipient := relay, code := hookCode } } }
+  check (!Blanc.V4.Witness.IntegritySpan.keptAsReadInsideB w 7 (Item.call outside [item] s.after))
+    "control: KeptAsReadInside is false with the stranger's run inside outside code inside the call"
+  check (Blanc.V4.Witness.IntegritySpan.keptAsReadInsideB w 7 (Item.call outside [] s.after))
+    "control: and true with that inside empty"
   -- the owner's withdrawal after it fails
   let σ := s.after.state
   let a7 := ask (L / 2)
