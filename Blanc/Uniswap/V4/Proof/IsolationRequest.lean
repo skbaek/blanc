@@ -467,7 +467,8 @@ theorem Lp.position_of_posm {w w' : World} (h : ∀ k, sload Posm.addr w k = slo
 /-- **A fact of every request's action frame, liquidity call and token**: for a kept request with
 one increase or decrease as `RemovalRequestIsolated` takes it (carried to the position manager in a
 block after the reading, by a nonzero sender), every action frame `A` of it with its liquidity call
-`c` (`request_spine`'s conjuncts), and every token `t`, `Q made after A i c t`. -/
+`c` (`request_spine`'s conjuncts), and every token `t` under the headline's hash premise where the
+request returns (`PositionSlotsApart` at `t`'s owner there), `Q made after A i c t`. -/
 def RequestOwnerFact
     (Q : Call → World → (A : Frame.Run.Node) → (i : Nat) → RanAt A i → U256 → Prop) : Prop :=
   ∀ (hist : History) (freshAt posmFreshAt readAt : Nat), UnderManagerForks hist →
@@ -484,7 +485,7 @@ def RequestOwnerFact
     calldataSelector c.made.message.context.calldata = selModifyLiquidity →
     succeeded c.made.result = true →
     liquidityCallsIn (.call made inside after) = [⟨c.made, did c.child, c.state.world⟩] →
-    ∀ t : U256, Q made after A i c t
+    ∀ t : U256, PositionSlotsApart hist after t (Lp.owner after t) → Q made after A i c t
 
 /-- **The owner word of the request's tokens, at every node of its own action frame** (named
 hypothesis, item (c) of the isolation plan, the part clause 7 of the removals/additions headlines
@@ -601,7 +602,7 @@ theorem request_isolated (rounds : LiquidityRoundCalls) (ownersBefore : RequestK
     short blk member made inside after hm posm request kept nonzero t apartT
   have ownerAfter := ownersAfter hist freshAt posmFreshAt readAt forks placed entry pay a settles low
     short blk member made inside after hm posm request kept nonzero A i c scopeA frameA finA toManager
-    selC keptC liq t
+    selC keptC liq t apartT
   have posmEntry : ∀ k, sload Posm.addr (nodeWorldN c.node) k = sload Posm.addr c.made.start k := fun k =>
     ((callRan_entry_words (n := c.node) rfl (scopeA.posmCoded c.node_mem)).1 k).symm
   have mgrEntry : ∀ k, sload manager (nodeWorldN c.node) k = sload manager c.made.start k := fun k =>

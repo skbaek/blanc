@@ -142,6 +142,8 @@ def MintKeepsOwnerAfter : Prop :=
     made.message.context.calldata =
       actionsRequest entry (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after) →
     succeeded made.result = true → sentBy made ≠ 0 →
+    PositionSlotsApart hist after (nextPositionNumber made.start)
+      (Lp.owner after (nextPositionNumber made.start)) →
     ∀ (lc : Call) (ins : List Item) (w : World),
     liquidityCallsIn (.call made inside after) = [⟨lc, ins, w⟩] →
     Lp.owner after (nextPositionNumber made.start) = Lp.owner lc.start (nextPositionNumber made.start)
@@ -291,7 +293,7 @@ theorem mintRequestIsolated (ownerAfter : MintKeepsOwnerAfter)
     (RecordAsUnder.refl _ _ _).recordKept atAfter.1, read.1.recordKept atAfter.1, ?_, held, ownedAll,
     words⟩
   rw [ownerAfter hist freshAt posmFreshAt readAt forks placed entry pay key lo hi owner ask settles short
-    blk member made inside after hm posm request kept nonzero c.made (did c.child) c.state.world liq]
+    blk member made inside after hm posm request kept nonzero apart c.made (did c.child) c.state.world liq]
   unfold Lp.owner
   rw [posmEntry]
 
