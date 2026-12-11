@@ -4,7 +4,8 @@ import Blanc.Uniswap.V4.Headline.SolvencyByRules
 /-!
 # Uniswap v4 withdrawal by a liquidity provider (a draft for the user's review)
 
-`v4_withdraws_headline`, in section 11, is a **statement only**: it is not proved, and nothing here
+`v4_withdraws_headline`, in `Headline/WithdrawalTx.lean` (the transaction it speaks of is a function of
+the provider's choices, `Lp.withdrawalTx`), is a **statement only**: it is not proved, and nothing here
 is frozen. `Headline/README.md` says where it stands and what changed last.
 
 ## What it says
@@ -1000,107 +1001,4 @@ def Withdrawn (books : RuleBooks) (held : Holding) (ask : Ask) {hist : History}
     (tx : Jaune.Transaction) (execution : TopLevel.Execution) : Prop :=
   Ran landing tx execution ∧ WithdrawnIn books held ask execution.settled (executionDid execution)
 
-/-! ## 11. The statement -/
-
-/-- **Uniswap v4: a liquidity provider can withdraw.** The owner of a position reads it at the end
-of a block: its pool, its liquidity, and whether it has a subscriber. If nobody who may act on the
-position touches it from then on, then a transaction from the owner that carries the withdrawal
-request for the position, an amount up to that liquidity and a recipient, wherever it lands in a
-later block, runs; the recipient is paid exactly what the position is owed for that amount when
-the removal starts, in each currency in which something is owed; the position's liquidity is lower
-by exactly the amount; and the fees owed to it count afresh.
-
-For a position with a subscriber the request first removes the subscriber, in the same
-transaction. The subscriber is told and its code runs, with a fixed allowance of gas, but nothing
-is asked of that code: whatever it does, short of the conduct below, the withdrawal goes through.
-
-The statement, part by part, with how a reader standing at the end of a block settles each:
-
-1. `UnderManagerForks`: every block of the history ran under one of the forks the manager has
-   run under since it was deployed (Cancun, Prague, Osaka, BPO1, BPO2). Read, for the blocks so
-   far; for the blocks still to come it bounds when the withdrawal lands: before the next fork
-   not on the list activates, and forks are announced months ahead.
-2. `ReadAtBlockEnds`: what is read: the two contracts fresh, each at a block no later than the
-   reading, and the position at the end of block `readAt`. Read.
-3. `Sends`: the owner sends the withdrawal as the next transaction of a block in progress `landing`,
-   with the deadline, minima and recipient word she chose; the alias `1` pays herself. Chosen;
-   that it is included is conduct, of the provider and of whoever builds the block.
-4. Then there is an `execution` of the transaction's top-level call (`IsRun`): everything that
-   call did, from start to finish. The four parts that follow are about what happens in it, read
-   from what it tried (`attempt`), so they are asked also of a withdrawal that would fail.
-5. `LeftAloneThroughout`: nobody who may act on the position touches it. Conduct.
-6. `CurrenciesBehave`: each currency of the pool behaves, in the transaction's own call
-   (`ownCall`), at the call depth a transaction leaves a payment (`payDepth`). The token, for a
-   token; for ether, virtually certain and, for a recipient that is a plain account as read at the
-   block's end (`PlainRecipient`), read and conduct.
-7. `MinimaMet`: where the removal starts, the principal meets the request's minima. Chosen,
-   against the market.
-8. `CertainThroughout`: no call reaches the position manager from the zero address
-   (`NoCallFromZeroThroughout`), and the hash premise, for the position as read
-   (`SlotsApartAsRead`). Virtually certain.
-9. `Withdrawn`: the withdrawal is made.
-
-So it succeeds unless: a call reaches the position manager from the zero address; an account that
-may act on the position touches it first or inside the withdrawal; a token breaks the rules, does
-not pay out, or exists in such quantity that the manager holds `2^127` of it; the recipient of
-ether has code that refuses it, or delegates to code before the withdrawal lands; the transaction
-carries less gas than the figure `gasFigure`; the principal where the removal starts is below a
-minimum; two hashes land within 8 slots of each other; or the
-chain has moved to a fork not on the list.
-
-Left out from the start: pools whose hook can refuse a removal; senders who are approved for the
-position but do not own it.
-
-What is owed is computed at the pool's price when the removal starts. Trades that land before the
-withdrawal change how the payment is split; minima bound only the principal, which the position
-manager checks net of fees.
-
-**Statement only**: `gasFigure` is a parameter until the walk of the position manager delivers the
-gas figure. -/
-def v4_withdraws_headline (gasFigure : Lp.GasFigure) : Prop :=
-  ∀ -- The chain so far, with whatever blocks come before the one the withdrawal lands in.
-    (hist : History)
-    -- Three blocks of it: the two at whose ends the manager and the position manager are read
-    -- fresh, and the one at whose end the provider reads the position (the latest she has seen).
-    (freshAt posmFreshAt readAt : Nat)
-    -- What she read of the position there, and what she asks for.
-    (held : Holding) (ask : Ask)
-    -- The block the withdrawal lands in, as far as it has run when the withdrawal's turn comes.
-    (landing : BlockInProgress hist)
-    -- Her transaction.
-    (tx : Jaune.Transaction),
-    -- Every block so far ran under a fork the manager has run under since it was deployed
-    -- (Cancun through BPO2).
-    UnderManagerForks hist →
-    -- What she read at block ends: each contract fresh at the end of a block (`freshAt`,
-    -- `posmFreshAt`, neither later than `readAt`), and, at the end of block `readAt`, the position
-    -- as `held` says, holding liquidity, in a pool the statement covers.
-    ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
-    -- And, if the position has a subscriber, its subscriber's address as recorded there.
-    SubscriberSetAtBlockEnd hist readAt held →
-    -- Her transaction: from the owner, a fee-market transaction to the position manager carrying
-    -- the request for `ask` (its deadline not past in `landing`), admitted as the next transaction
-    -- of `landing`, with gas covering `gasFigure`.
-    Sends gasFigure landing tx held ask →
-    -- The execution of the transaction's call: everything it did, from start to finish.
-    ∃ execution, IsRun landing tx execution ∧
-      -- For any rule books for the pool's two currencies:
-      ∀ books : RuleBooks,
-        -- Nobody who may act on the position touches it, before the withdrawal or inside it.
-        LeftAloneThroughout hist readAt landing execution held.t →
-        -- Each of the pool's currencies behaves in the transaction's own call, by the books.
-        CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
-          (PlainRecipient hist readAt landing ask.recipient) →
-        -- Where the removal starts, the principal meets the request's minima.
-        MinimaMet held ask (attempt execution) →
-        -- No call from the zero address, and the hash premise for the position as read.
-        CertainThroughout hist readAt landing execution held →
-        -- Then the withdrawal is made: she is paid what she is owed, and the position is reduced.
-        Withdrawn books held ask landing tx execution
-
 end Blanc.V4.Headline
-
-/-! ## The machine check of the surface -/
-
-#assert_surface_clean Blanc.V4.Headline.v4_withdraws_headline
-#assurance_surface Blanc.V4.Headline.v4_withdraws_headline

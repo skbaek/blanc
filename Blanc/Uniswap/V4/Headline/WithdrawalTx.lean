@@ -16,8 +16,9 @@ the checks that hold for this transaction by construction are named in its docst
 That the block admits the transaction with the owner as sender, from `Lp.SignsFor` and
 `Lp.CanPay`, is a lemma proved separately.
 
-`v4_withdraws_headline_tx` is `v4_withdraws_headline` with the transaction so determined.
-**Statement only**, like it.
+`v4_withdraws_headline` is the withdrawal statement, over the transaction so determined. It moved
+here from `Headline/Withdrawal.lean`, where its `tx` was bound and constrained by `Sends`.
+**Statement only.**
 -/
 
 namespace Blanc.V4.Headline
@@ -161,12 +162,12 @@ def Lp.CanPay {hist : History} (landing : BlockInProgress hist) (held : Holding)
 
 /-! ## 5. The gas -/
 
-/-- **The withdrawal's gas, less its intrinsic cost, covers the gas figure**: the figure for a
-position with a subscriber, which includes the subscriber's allowance, or for one without. The
-intrinsic cost is Jaune's (`Lp.withdrawalIntrinsic`), the one the block's admission records. -/
+/-- **The withdrawal's gas, less its intrinsic cost, covers the gas figure** for the fork, the
+world the transaction lands in, the position as read and the ask (`Lp.GasFigure`). The intrinsic
+cost is Jaune's (`Lp.withdrawalIntrinsic`), the one the block's admission records. -/
 def Lp.CoversGasFor (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress hist)
     (held : Holding) (ask : Ask) (choice : Lp.TxChoice) : Prop :=
-  gasFigure landing.block.fork held.subscribed ask.gas ≤
+  gasFigure landing.block.fork landing.world held ask ≤
     (allocateEvmGas landing.block.rules choice.gasLimit
       (Lp.withdrawalIntrinsic landing held ask choice).1).executionGas
 
@@ -260,7 +261,7 @@ manager checks net of fees.
 
 **Statement only**: `gasFigure` is a parameter until the walk of the position manager delivers the
 gas figure. -/
-def v4_withdraws_headline_tx (gasFigure : Lp.GasFigure) : Prop :=
+def v4_withdraws_headline (gasFigure : Lp.GasFigure) : Prop :=
   ∀ -- The chain so far, with whatever blocks come before the one the withdrawal lands in.
     (hist : History)
     -- Three blocks of it: the two at whose ends the manager and the position manager are read
@@ -305,5 +306,5 @@ end Blanc.V4.Headline
 
 /-! ## The machine check of the surface -/
 
-#assert_surface_clean Blanc.V4.Headline.v4_withdraws_headline_tx
-#assurance_surface Blanc.V4.Headline.v4_withdraws_headline_tx
+#assert_surface_clean Blanc.V4.Headline.v4_withdraws_headline
+#assurance_surface Blanc.V4.Headline.v4_withdraws_headline
