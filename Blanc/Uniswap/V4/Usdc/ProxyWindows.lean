@@ -132,9 +132,11 @@ code `codeU` as `w.upgrader`, every call made from the frame's own spine into US
 the upgrader's storage at the call site: `upgradeTo` with the address in the upgrader's slot 2,
 `changeAdmin` with the address in its slot 3, or a selector the proxy does not treat as an admin
 operation. (The real upgraders call `upgradeTo`, `initializeV2_x`, `transfer`, `approve` and
-static reads.) -/
+static reads.) Only under forks without state gas, where a call's message is read off the stack as
+every historical fork does. -/
 def UpgraderConduct (w : UsdcWindow) (codeU : ByteArray) : Prop :=
-  ∀ F : Frame.Run.Node, F.start.Entered → F.start.context.recipient = w.upgrader →
+  ∀ F : Frame.Run.Node, F.start.Entered → F.start.context.block.rules.stateGas = none →
+    F.start.context.recipient = w.upgrader →
     F.start.context.code = codeU →
     ∀ c ∈ Frame.Run.calls F.run, c.site.node ∈ Frame.Run.spine F.run →
       c.child.message.context.recipient = usdc →
@@ -156,6 +158,25 @@ def UpgraderKeeps (codeU : ByteArray) : Prop :=
       (Blanc.Lift.IsSStoreNode x → Blanc.Lift.SStoreKey x = 0) ∧
         x.start.getOp ≠ some (.next (.message .delegatecall)) ∧
         x.start.getOp ≠ some (.next (.message .callcode))
+
+/-- **The upgrader self-destructs only after handing the admin back** (named: the upgrader lift).
+On the spine of every frame entered fresh that runs `codeU`, a `SELFDESTRUCT` comes after a call
+made from the same spine, earlier on it, into USDC with selector `changeAdmin` and the address in
+the upgrader's slot 3 as argument (`s` the upgrader's storage at the call site), and that call
+succeeded. -/
+def UpgraderDiesAfterHandback (codeU : ByteArray) : Prop :=
+  ∀ F : Frame.Run.Node, F.start.Entered → F.start.context.block.rules.stateGas = none →
+    F.start.context.code = codeU →
+    ∀ x ∈ Frame.Run.spine F.run, x.start.getOp = some (.halt .selfdestruct) →
+      ∃ c ∈ Frame.Run.calls F.run, c.site.node ∈ Frame.Run.spine F.run ∧
+        (∃ i j : Nat, (Frame.Run.spine F.run)[i]? = some c.site.node ∧
+          (Frame.Run.spine F.run)[j]? = some x ∧ i < j) ∧
+        c.child.message.context.recipient = usdc ∧
+        ProxyWalk.selW c.child.message.context = ProxyWalk.selChangeAdmin ∧
+        ProxyWalk.argW c.child.message.context =
+          (c.site.node.start.state.world.state.get F.start.context.recipient).storage.get
+            (3 : Nat).toU256 &&& ProxyWalk.mask160 ∧
+        Blanc.Chain.CallView.succeeded c.result = true
 
 /-! ## 4. The premises and the conclusion -/
 
@@ -196,6 +217,8 @@ structure UsdcWindowPremises (hist : History) (n0 : Nat) (codeOf : Address → B
   upgraders : ∀ w ∈ usdcWindows, UpgraderConduct w (upgraderCode w)
   /-- The upgraders' own storage and delegation (named: the upgrader lift). -/
   upgraderKeeps : ∀ w ∈ usdcWindows, UpgraderKeeps (upgraderCode w)
+  /-- The upgraders self-destruct only after handing the admin back (named: the upgrader lift). -/
+  upgraderDies : ∀ w ∈ usdcWindows, UpgraderDiesAfterHandback (upgraderCode w)
 
 /-- **Block `n` is inside window `w`**: strictly after its opening block and strictly before its
 closing block. -/
