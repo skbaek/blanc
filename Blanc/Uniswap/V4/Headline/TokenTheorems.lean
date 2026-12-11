@@ -446,13 +446,20 @@ def UsdcStorageReadAt (hist : History) (freshAt : Nat) (listed : List Bytes)
       ≤ sload usdc (stateWorld hist.runs[freshAt].post.state) 11
 
 /-- **The listed slots are kept apart from every balance word and from every allowance of the
-manager** (`SlotsApart`). How it is settled: virtually certain. Among the listed preimages it is
-checked outright, from the list. Against the `2^160` accounts and the `2^160` spenders, taking
-Keccak-256 as random, the chance that some account's or spender's word falls within 8 slots of a
-listed one is below `2^-60` for a list of up to `2^27` preimages. -/
+manager** (`SlotsApart`), each account and each spender taken on its own against the list. How it
+is settled: virtually certain. Among the listed preimages it is checked outright, from the list.
+Against the `2^160` accounts and the `2^160` spenders, taking Keccak-256 as random, the chance
+that some account's or spender's word falls within 8 slots of a listed one is below `2^-60` for a
+list of up to `2^27` preimages.
+
+The two are separate on purpose. Asking one account's balance word and one spender's allowance
+word apart from each other, for every account and every spender at once, would compare `2^320`
+pairs of hashes among `2^256` slots, and no hash function meets that (review of 2026-12-11). The
+statement never needs it: the allowance premise is used at the manager's own spenders and the
+balance premise at the holders, each against the listed words. -/
 def UsdcListedApart (listed : List Bytes) : Prop :=
-  ∀ a spender : Address,
-    SlotsApart usdcPlainSlots (listed ++ [mapPre (addrWord a) 9, usdcAllowancePre manager spender])
+  (∀ a : Address, SlotsApart usdcPlainSlots (listed ++ [mapPre (addrWord a) 9])) ∧
+    ∀ spender : Address, SlotsApart usdcPlainSlots (listed ++ [usdcAllowancePre manager spender])
 
 /-- **Proposed, statement only: the route is the user's to choose (2026-12-11).** USDC's books at
 the end of block `freshAt`, from one reading of its whole storage there. It concludes exactly

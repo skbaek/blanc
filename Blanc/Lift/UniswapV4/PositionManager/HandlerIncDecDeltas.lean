@@ -25,14 +25,17 @@ variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node 
 /-- **`increaseLiquidityFromDeltas`, from entry to return**: with a free-memory pointer in bounds
 and a hook-data length below `2 ^ 64`, every store and spawn of the handler's run meets the
 obligations: its manager reads are static, its `modifyLiquidity` call has salt the token the guard
-checked, and its subscriber call is a `notifyModifyLiquidity`; it returns with `FmpOk`. -/
-theorem deltasWalk (rules : F.start.context.block.rules.stateGas = none)
+checked and carries the hook data `x3`/`x4` (length word 10, bytes from `0x164`), and its subscriber call is a `notifyModifyLiquidity`; it returns with `FmpOk`. -/
+theorem deltasWalkL (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 ret : U256}
     (safe : SendsSafe C)
     (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
       calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
-      calldataWord s.child.message.context.calldata 8 = x0.toNat → C x s)
+      calldataWord s.child.message.context.calldata 8 = x0.toNat →
+      calldataWord s.child.message.context.calldata 10 = x4.toNat →
+      (s.child.message.context.calldata.drop 0x164).take x4.toNat =
+        F.start.context.calldata.sliceD x3.toNat x4.toNat 0 → C x s)
     (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
       C x s)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
@@ -171,14 +174,15 @@ theorem deltasWalk (rules : F.start.context.block.rules.stateGas = none)
   refine SAhead.enterCall (show cert.prog[294]? = some t_507e_c294 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   refine toInt294 hs hc hst hm hw ?_
-  intro mid v same hc hst hm hw
+  intro mid same hc hst hm hw
   have hs := cont mid same
   show SAhead F gN S C mid ek
   dsimp only [t_4a6d_c264] at hs
   step_spine_all
   refine SAhead.enterCall (show cert.prog[295]? = some t_56fc_c295 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
-  refine modify295 rules (fun x s loc pre sp sel word => hLiq gN x s guard loc pre sp sel word) hNotify
+  refine modify295L rules
+    (fun x s loc pre sp sel _ word hl hd => hLiq gN x s guard loc pre sp sel word hl hd) hNotify
     len f5 hs hc hst hm hw ?_
   intro mid v1 v2 M6 same hc hst hm f6
   have hs := cont mid same
@@ -206,5 +210,27 @@ theorem deltasWalk (rules : F.start.context.block.rules.stateGas = none)
   refine cpsPre_ret (R := EAhead F gN S C) hs hc hst hm hw ?_
   intro mid same hc hst hm _
   exact EAhead.drop (k mid _ same hc hst hm f6)
+
+/-- **`increaseLiquidityFromDeltas`** (`deltasWalkL` without the hook data). -/
+theorem deltasWalk (rules : F.start.context.block.rules.stateGas = none)
+    {x0 x1 x2 x3 x4 ret : U256}
+    (safe : SendsSafe C)
+    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+      StaticPrefix g x → nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 8 = x0.toNat → C x s)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
+    (fmp : FmpOk M) (len : x4.toNat < 2 ^ 64)
+    (hs : SFunc.RunPrefix cert nd t_4a79_c264 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      Ahead F S C mid none) :
+    Ahead F S C nd ek :=
+  deltasWalkL rules safe (fun g x s gd loc pre sp sel word _ _ => hLiq g x s gd loc pre sp sel word) hNotify fmp len
+    hs hc hst hm hw k
 
 end Blanc.Lift.UniswapV4.PositionManager.HandlerIncDecDeltas

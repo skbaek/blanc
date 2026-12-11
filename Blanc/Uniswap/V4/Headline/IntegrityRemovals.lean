@@ -214,16 +214,24 @@ The statement, part by part, with how a reader standing at the end of a block se
 2. `ContractsInPlaceBy`: the two contracts are in place by the end of block `readAt`. Read. Taking
    `readAt` at the position manager's own deployment covers every removal since.
 3. `Payment.Settles`: the settling actions named only settle. Chosen.
-4. A call among what a block after `readAt` did and kept.
-5. `CarriesRemoval`: it runs the position manager's code with the request as its input, and
+4. The request is shorter than `2^32` bytes. Chosen. The position manager reads every offset and
+   length in a request through a 32-bit mask, so in a longer one an offset past `2^32` would be
+   read as pointing somewhere else. No request that fits in a block comes near that length.
+5. A call among what a block after `readAt` did and kept.
+6. `CarriesRemoval`: it runs the position manager's code with the request as its input, and
    succeeded. The case the statement is about.
-6. `PositionSlotsApart`: the hash premise of the position, as it stands when the call returns.
+7. The call was not sent from the zero address. Virtually certain: nobody is known to hold its
+   key. The position manager's lock is the sender's address, with zero meaning "not locked", so a
+   request from the zero address would leave the position manager open to a second request from
+   the outside code the first one calls.
+8. `PositionSlotsApart`: the hash premise of the position, as it stands when the call returns.
    Virtually certain.
-7. Then the removal is made as asked (`RemovedAsAsked`).
+9. Then the removal is made as asked (`RemovedAsAsked`).
 
 So a successful removal, carried by these exact bytes, does anything but what it asks only if two
-hashes land within 8 slots of each other, or the chain has moved to a fork not on the list. The
-credit is the specification's amount only when the hook can take no share of a removal.
+hashes land within 8 slots of each other, the zero address sent it, or the chain has moved to a
+fork not on the list. The credit is the specification's amount only when the hook can take no share
+of a removal.
 
 What it does not say: that the removal succeeds; who is paid, which the settling actions decide;
 anything about a burn or about another encoding of the same decrease.
@@ -239,11 +247,12 @@ def v4_removes_as_asked_headline : Prop :=
     -- settling actions around it.
     (t : U256) (ask : RemoveAsk) (entry : Entry) (pay : Payment),
     UnderManagerForks hist → ContractsInPlaceBy hist freshAt posmFreshAt readAt → pay.Settles →
+    (removalRequest entry t ask pay).length < 2 ^ 32 →
     -- A later block, and a call among what it did and kept: what its callee's code did, and the
     -- world its caller resumed in.
     ∀ blk ∈ hist.runs.drop (readAt + 1), ∀ (made : Call) (inside : List Item) (after : World),
       Item.call made inside after ∈ everywhere (blockDid blk) →
-      CarriesRemoval entry t ask pay made →
+      CarriesRemoval entry t ask pay made → sentBy made ≠ 0 →
       PositionSlotsApart hist after t (Lp.owner after t) →
       RemovedAsAsked t ask made inside after
 

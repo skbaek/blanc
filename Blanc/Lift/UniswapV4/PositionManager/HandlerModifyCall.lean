@@ -1,4 +1,5 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerBurnNotify
+import Blanc.Lift.UniswapV4.PositionManager.ModifyCallHead
 
 /-! # The shared `_modifyLiquidity` helper of the increase and decrease handlers
 
@@ -35,7 +36,7 @@ theorem toInt294 {a ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_507e_c294 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = a :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
-    (k : ∀ mid (v : U256), ek = some mid → mid.start.context = ctx → mid.start.state.stack = v :: rest →
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = a :: rest →
       mid.start.state.memory.ByteEq M → mid.start.state.world = W → SAhead F g S C mid none) :
     SAhead F g S C nd ek := by
   dsimp only [t_507e_c294] at hs
@@ -48,14 +49,17 @@ theorem toInt294 {a ret : U256} {rest : List U256}
   dsimp only [t_5087_c294] at hs
   refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
-  exact k mid _ same hc hst hm hw
+  simp only [List.set] at hst
+  exact k mid same hc hst hm hw
 
-/-- The negation at `0x3e06`, from the check's node: it keeps memory. -/
+/-- The negation at `0x3e06`, from the check's node: it keeps memory and returns `0 - a` (two's
+complement), reverting on `-2^255`. -/
 theorem neg150 {a ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_3e06_c150 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = a :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
-    (k : ∀ mid (v : U256), ek = some mid → mid.start.context = ctx → mid.start.state.stack = v :: rest →
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx →
+      mid.start.state.stack = (Bytes.toU256 [] - a) :: rest →
       mid.start.state.memory.ByteEq M → mid.start.state.world = W → SAhead F g S C mid none) :
     SAhead F g S C nd ek := by
   dsimp only [t_3e06_c150] at hs
@@ -75,7 +79,8 @@ theorem neg150 {a ret : U256} {rest : List U256}
   step_spine_all
   refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
-  exact k mid _ same hc hst hm hw
+  simp only [List.set] at hst
+  exact k mid same hc hst hm hw
 
 end
 
@@ -234,17 +239,129 @@ section
 variable {F g : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
   {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World}
 
+/-- **The liquidity change in the parameter words**: the word at `p + 0x40`. -/
+structure LiqP (M : Memory) (p l : U256) : Prop where
+  eq : M.wordAt (p.toNat + 64) = l
+
+/-- A write at or above `p + 0x60` keeps `LiqP`. -/
+theorem LiqP.write {M : Memory} {p l : U256} {j : Nat} {bs : Bytes} (h : LiqP M p l)
+    (hj : p.toNat + 96 ≤ j) : LiqP (M.write j bs) p l :=
+  ⟨by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.eq]⟩
+
+/-- **The liquidity change in the call's data**: the call's eighth word (word `7`, at `q + 0xe4`). -/
+structure LiqQ (M : Memory) (q l : U256) : Prop where
+  eq : M.wordAt (q.toNat + 0xe4) = l
+
+/-- The liquidity change's copy to `q + 0xe4` gives `LiqQ`. -/
+theorem LiqQ.copy {M : Memory} {q l : U256} {j : Nat} (hj : j = q.toNat + 0xe4) :
+    LiqQ (M.write j l.toBytes) q l := by
+  subst hj
+  exact ⟨Memory.wordAt_write_self _ _ _⟩
+
+/-- A write at or above `q + 0x104` keeps `LiqQ`. -/
+theorem LiqQ.write {M : Memory} {q l : U256} {j : Nat} {bs : Bytes} (h : LiqQ M q l)
+    (hj : q.toNat + 0x104 ≤ j) : LiqQ (M.write j bs) q l :=
+  ⟨by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.eq]⟩
+
+/-- **What the call reads from `LiqQ`**: a read of at least `0x104` bytes at `q` carries `l` as its
+word `7`. -/
+theorem LiqQ.calldata {M : Memory} {q l : U256} {n : Nat} (h : LiqQ M q l) (hn : 0x104 ≤ n) :
+    calldataWord (M.read q.toNat n).1 7 = l.toNat := by
+  rw [calldataWord_of_read _ 7 (by omega), show q.toNat + (4 + 32 * 7) = q.toNat + 0xe4 from rfl, h.eq]
+
+/-- **The tick range in the parameter words**: the words at `p` and `p + 0x20`. -/
+structure TickP (M : Memory) (p t0 t1 : U256) : Prop where
+  lo : M.wordAt p.toNat = t0
+  hi : M.wordAt (p.toNat + 32) = t1
+
+/-- A write at or above `p + 0x40` keeps `TickP`. -/
+theorem TickP.write {M : Memory} {p t0 t1 : U256} {j : Nat} {bs : Bytes} (h : TickP M p t0 t1)
+    (hj : p.toNat + 64 ≤ j) : TickP (M.write j bs) p t0 t1 :=
+  ⟨by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.lo],
+    by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.hi]⟩
+
+/-- **The tick range in the call's data**: the call's words `5` and `6` (at `q + 0xa4`, `q + 0xc4`). -/
+structure TickQ (M : Memory) (q t0 t1 : U256) : Prop where
+  lo : M.wordAt (q.toNat + 0xa4) = t0
+  hi : M.wordAt (q.toNat + 0xc4) = t1
+
+/-- A write at or above `q + 0xe4` keeps `TickQ`. -/
+theorem TickQ.write {M : Memory} {q t0 t1 : U256} {j : Nat} {bs : Bytes} (h : TickQ M q t0 t1)
+    (hj : q.toNat + 0xe4 ≤ j) : TickQ (M.write j bs) q t0 t1 :=
+  ⟨by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.lo],
+    by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.hi]⟩
+
+/-- **What the call reads from `TickQ`**: a read of at least `0xe4` bytes at `q` carries `t0` and
+`t1` as its words `5` and `6`. -/
+theorem TickQ.calldata {M : Memory} {q t0 t1 : U256} {n : Nat} (h : TickQ M q t0 t1) (hn : 0xe4 ≤ n) :
+    calldataWord (M.read q.toNat n).1 5 = t0.toNat ∧ calldataWord (M.read q.toNat n).1 6 = t1.toNat := by
+  rw [calldataWord_of_read _ 5 (by omega), calldataWord_of_read _ 6 (by omega),
+    show q.toNat + (4 + 32 * 5) = q.toNat + 0xa4 from rfl, show q.toNat + (4 + 32 * 6) = q.toNat + 0xc4 from rfl,
+    h.lo, h.hi]
+  exact ⟨rfl, rfl⟩
+
+/-- **The hook data's length in the call's data**: the call's word `10` (at `q + 0x144`). -/
+structure LenQ (M : Memory) (q n : U256) : Prop where
+  eq : M.wordAt (q.toNat + 0x144) = n
+
+/-- The length's write to `q + 0x144` gives `LenQ`. -/
+theorem LenQ.copy {M : Memory} {q n : U256} {j : Nat} (hj : j = q.toNat + 0x144) :
+    LenQ (M.write j n.toBytes) q n := by
+  subst hj
+  exact ⟨Memory.wordAt_write_self _ _ _⟩
+
+/-- A write at or above `q + 0x164` keeps `LenQ`. -/
+theorem LenQ.write {M : Memory} {q n : U256} {j : Nat} {bs : Bytes} (h : LenQ M q n)
+    (hj : q.toNat + 0x164 ≤ j) : LenQ (M.write j bs) q n :=
+  ⟨by rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h.eq]⟩
+
+/-- **What the call reads from `LenQ`**: a read of at least `0x164` bytes at `q` carries `n` as its
+word `10`. -/
+theorem LenQ.calldata {M : Memory} {q n : U256} {m : Nat} (h : LenQ M q n) (hm : 0x164 ≤ m) :
+    calldataWord (M.read q.toNat m).1 10 = n.toNat := by
+  rw [calldataWord_of_read _ 10 (by omega), show q.toNat + (4 + 32 * 10) = q.toNat + 0x144 from rfl, h.eq]
+
+/-- **The hook data's bytes in the call's data**: the bytes `d` at `q + 0x164`. -/
+structure DataQ (M : Memory) (q : U256) (d : Bytes) : Prop where
+  eq : (M.read (q.toNat + 0x164) d.length).1 = d
+
+/-- The bytes' copy to `q + 0x164` gives `DataQ`. -/
+theorem DataQ.copy {M : Memory} {q : U256} {d : Bytes} {j : Nat} (hj : j = q.toNat + 0x164) :
+    DataQ (M.write j d) q d := by
+  subst hj
+  exact ⟨Memory.read_write_exact _ _ _⟩
+
+/-- A write at or above the bytes' end keeps `DataQ`. -/
+theorem DataQ.write {M : Memory} {q : U256} {d : Bytes} {j : Nat} {bs : Bytes} (h : DataQ M q d)
+    (hj : q.toNat + 0x164 + d.length ≤ j) : DataQ (M.write j bs) q d :=
+  ⟨by rw [Memory.read_write_above _ _ hj, h.eq]⟩
+
+/-- **What the call reads from `DataQ`**: a read at `q` reaching past the bytes carries them at its
+byte `0x164`. -/
+theorem DataQ.calldata {M : Memory} {q : U256} {d : Bytes} {m : Nat} (h : DataQ M q d)
+    (hm : 0x164 + d.length ≤ m) : ((M.read q.toNat m).1.drop 0x164).take d.length = d := by
+  have split : (M.read q.toNat m).1 = (M.read q.toNat 0x164).1 ++
+      ((M.read (q.toNat + 0x164) d.length).1 ++
+        (M.read (q.toNat + 0x164 + d.length) (m - (0x164 + d.length))).1) := by
+    rw [← Memory.read_append, ← Memory.read_append, show 0x164 + (d.length + (m - (0x164 + d.length))) = m
+      from by omega]
+  rw [split, List.drop_left' (Memory.read_length _ _ _), h.eq, List.take_left]
+
 /-- **`_modifyLiquidity` at `0x56fc`, from its entry to its return.** Its call to the manager
-(`0x5762`) carries the selector of `modifyLiquidity` and the token `tok` as word 8, from the check's
-node with only static calls between (`hCall`); its other call sends data whose first byte is `0xd8`
+(`0x5762`) carries the selector of `modifyLiquidity`, the liquidity change `neg` as word 7 and the
+token `tok` as word 8, from the check's node with only static calls between (`hCall`); its other call sends data whose first byte is `0xd8`
 (`hNotify`); it stores nothing. It returns two words with a valid free-memory pointer, after the
 check's node. Its inputs are a valid free-memory pointer at its entry (`fmp`) and the hook data's
 length bound (`len`). -/
-theorem modify295 (rules : F.start.context.block.rules.stateGas = none)
+theorem modify295L (rules : F.start.context.block.rules.stateGas = none)
     {info pk neg tok hoff hlen ret : U256} {rest : List U256}
     (hCall : ∀ x s, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
       nodeSpawn x = some s → calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
-      calldataWord s.child.message.context.calldata 8 = tok.toNat → C x s)
+      calldataWord s.child.message.context.calldata 7 = neg.toNat →
+      calldataWord s.child.message.context.calldata 8 = tok.toNat →
+      calldataWord s.child.message.context.calldata 10 = hlen.toNat →
+      (s.child.message.context.calldata.drop 0x164).take hlen.toNat =
+        F.start.context.calldata.sliceD hoff.toNat hlen.toNat 0 → C x s)
     (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
       C x s)
     (len : hlen.toNat < 2 ^ 64) (fmp : FmpOk M)
@@ -289,13 +406,17 @@ theorem modify295 (rules : F.start.context.block.rules.stateGas = none)
   fmp_simp at hm
   rw [e40] at hst hm
   have h96 : (P + Bytes.toU256 [96]).toNat = P.toNat + 96 := (fmp_add_ge lo hi (by decide)).2
-  obtain ⟨M4, hm, pk⟩ : ∃ M4, nx.start.state.memory.ByteEq M4 ∧ Packet M4 Q0 P tok := by
-    refine ⟨_, hm, selWord_read _ _, ?_, ?_⟩
+  have h64 : (P + Bytes.toU256 [64]).toNat = P.toNat + 64 := (fmp_add_ge lo hi (by decide)).2
+  obtain ⟨M4, hm, pk, lq⟩ : ∃ M4, nx.start.state.memory.ByteEq M4 ∧ Packet M4 Q0 P tok ∧ LiqP M4 P neg := by
+    refine ⟨_, hm, ⟨selWord_read _ _, ?_, ?_⟩, ?_⟩
     · rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h96, Memory.wordAt_write_self]
     · rw [wordAt40_write_base _ (by omega)]
       fmp_simp
       exact e40
-  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk
+    · constructor
+      rw [Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)),
+        Memory.wordAt_write_disjoint _ _ _ _ (Or.inr (by omega)), h64, Memory.wordAt_write_self]
+  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk lq
   have h4 : (Q0 + Bytes.toU256 [4]).toNat = Q0.toNat + 4 := toNat_add_small (by
     rw [show (Bytes.toU256 [4]).toNat = 4 from rfl]; omega)
   generalize Q0 + Bytes.toU256 [4] = Q at hst h4
@@ -303,19 +424,34 @@ theorem modify295 (rules : F.start.context.block.rules.stateGas = none)
   intro nx ek' _ _ hs hc hst hm hw cont
   dsimp only [t_43f9_c310] at hs
   step_spine_all
-  obtain ⟨M5, hm, pk⟩ : ∃ M5, nx.start.state.memory.ByteEq M5 ∧ Packet M5 Q0 P tok := ⟨_, hm, by
+  obtain ⟨M5, hm, pk, lq⟩ : ∃ M5, nx.start.state.memory.ByteEq M5 ∧ Packet M5 Q0 P tok ∧
+      LiqP M5 P neg := ⟨_, hm, by
     repeat (first | refine Packet.write ?_ hQ lo ?_ | exact pk)
+    all_goals first | omega | (rw [toNat_add_lt128 (by omega) (by decide)]; omega), by
+    repeat (first | refine LiqP.write ?_ ?_ | exact lq)
     all_goals first | omega | (rw [toNat_add_lt128 (by omega) (by decide)]; omega)⟩
   simp only [List.set] at hst
-  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk h4 cont
+  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk lq h4 cont
   refine SAhead.enterCall (show cert.prog[318]? = some t_444a_c318 from rfl) hs hc hst hm hw ?_
   intro nx ek'' _ _ hs hc hst hm hw cont'
   dsimp only [t_444a_c318] at hs
   iterate 26 step_spine
-  obtain ⟨M6, hm, pk⟩ : ∃ M6, nx.start.state.memory.ByteEq M6 ∧ Packet M6 Q0 P tok := ⟨_, hm, by
+  have liqv : ∀ a b, ((M5.write (Q + Bytes.toU256 [160]).toNat a).write (Q + Bytes.toU256 [192]).toNat
+      b).wordAt (P + Bytes.toU256 [64]).toNat = neg := by
+    intro a b
+    rw [toNat_add_lt128 (x := P) (by omega) (by decide)]
+    exact ((lq.write (by idx_arith)).write (by idx_arith)).eq
+  rw [liqv] at hst
+  clear liqv
+  obtain ⟨M6, hm, pk, lq⟩ : ∃ M6, nx.start.state.memory.ByteEq M6 ∧ Packet M6 Q0 P tok ∧
+      LiqP M6 P neg := ⟨_, hm, by
     repeat (first | refine Packet.write ?_ hQ lo ?_ | exact pk)
+    all_goals first | omega | (rw [toNat_add_lt128 (by omega) (by decide)]; omega), by
+    repeat (first | refine LiqP.write ?_ ?_ | exact lq)
     all_goals first | omega | (rw [toNat_add_lt128 (by omega) (by decide)]; omega)⟩
-  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk h4 cont cont'
+  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk lq h4 cont cont'
+  have : SpineStep (fun nx ek'' => SAhead F g S C nx ek'') := inferInstanceAs (SpineStep (SAhead F g S C))
+  have : SpineCut (fun nx ek'' => SAhead F g S C nx ek'') := inferInstanceAs (SpineCut (SAhead F g S C))
   step_spine_all
   have salt : ∀ bs, (M6.write (Q + Bytes.toU256 [224]).toNat bs).wordAt (P + Bytes.toU256 [96]).toNat = tok := by
     intro bs
@@ -323,11 +459,14 @@ theorem modify295 (rules : F.start.context.block.rules.stateGas = none)
     exact (pk.write (j := (Q + Bytes.toU256 [224]).toNat) (bs := bs) hQ lo
       (by rw [toNat_add_lt128 (by omega) (by decide)]; omega)).2.1
   rw [salt] at hm
-  obtain ⟨M7, hm, pk⟩ : ∃ M7, nx.start.state.memory.ByteEq M7 ∧ Packet2 M7 Q0 tok := ⟨_, hm, by
+  obtain ⟨M7, hm, pk, lq⟩ : ∃ M7, nx.start.state.memory.ByteEq M7 ∧ Packet2 M7 Q0 tok ∧
+      LiqQ M7 Q0 neg := ⟨_, hm, by
     refine Packet2.write (Packet.copy (pk.write hQ lo ?_) lo hQ ?_) (by omega) ?_
+    all_goals first | omega | idx_arith, by
+    refine LiqQ.write (LiqQ.write (LiqQ.copy ?_) ?_) ?_
     all_goals first | omega | idx_arith⟩
   simp only [List.set] at hst
-  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk h4 cont cont'
+  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk lq h4 cont cont'
   refine cpsPre_jump (show cert.prog[166]? = some t_23c0_c166 from rfl) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
   dsimp only [t_23c0_c166] at hs
@@ -337,39 +476,55 @@ theorem modify295 (rules : F.start.context.block.rules.stateGas = none)
     rw [toNat_add_lt128 (by omega) (by decide), c1_64]
     omega
   generalize Q + Bytes.toU256 [1, 64] = H at hst hm hH
-  obtain ⟨M8, hm, pk⟩ : ∃ M8, nx.start.state.memory.ByteEq M8 ∧ Packet2 M8 Q0 tok :=
-    ⟨_, hm, pk.write (by omega) (by omega)⟩
+  obtain ⟨M8, hm, pk, lq, ln⟩ : ∃ M8, nx.start.state.memory.ByteEq M8 ∧ Packet2 M8 Q0 tok ∧
+      LiqQ M8 Q0 neg ∧ LenQ M8 Q0 hlen :=
+    ⟨_, hm, pk.write (by omega) (by omega), lq.write (by omega), LenQ.copy hH⟩
   have hH32 : (H + Bytes.toU256 [32]).toNat = Q0.toNat + 0x164 := by
     rw [toNat_add_lt128 (by omega) (by decide), c32]
     omega
   refine cpsPre_calldatacopy (R := SAhead F g S C) hs hc hst hm hw ?_
   intro nx hs hc hst hm hw
-  obtain ⟨M9, hm, pk⟩ : ∃ M9, nx.start.state.memory.ByteEq M9 ∧ Packet2 M9 Q0 tok :=
-    ⟨_, hm, pk.write (by omega) (by omega)⟩
-  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk h4 cont cont' hH hH32
+  obtain ⟨M9, hm, pk, lq, ln, dq⟩ : ∃ M9, nx.start.state.memory.ByteEq M9 ∧ Packet2 M9 Q0 tok ∧
+      LiqQ M9 Q0 neg ∧ LenQ M9 Q0 hlen ∧
+      DataQ M9 Q0 (F.start.context.calldata.sliceD hoff.toNat hlen.toNat 0) :=
+    ⟨_, hm, pk.write (by omega) (by omega), lq.write (by omega), ln.write (by omega), DataQ.copy hH32⟩
+  clear * - rules hCall hNotify len hs hc hst hm hw k lo hi hQ bound pk lq ln dq h4 cont cont' hH hH32
   step_spine_all
   have hHx : (H + hlen).toNat = H.toNat + hlen.toNat := toNat_add_lt128 (by omega) (by omega)
-  obtain ⟨M10, hm, pk⟩ : ∃ M10, nx.start.state.memory.ByteEq M10 ∧ Packet2 M10 Q0 tok :=
-    ⟨_, hm, pk.write (by omega) (by rw [toNat_add_lt128 (by omega) (by decide), hHx, c32]; omega)⟩
+  obtain ⟨M10, hm, pk, lq, ln, dq⟩ : ∃ M10, nx.start.state.memory.ByteEq M10 ∧ Packet2 M10 Q0 tok ∧
+      LiqQ M10 Q0 neg ∧ LenQ M10 Q0 hlen ∧
+      DataQ M10 Q0 (F.start.context.calldata.sliceD hoff.toNat hlen.toNat 0) :=
+    ⟨_, hm, pk.write (by omega) (by rw [toNat_add_lt128 (by omega) (by decide), hHx, c32]; omega),
+      lq.write (by rw [toNat_add_lt128 (by omega) (by decide), hHx, c32]; omega),
+      ln.write (by rw [toNat_add_lt128 (by omega) (by decide), hHx, c32]; omega),
+      dq.write (by rw [sliceD_length, toNat_add_lt128 (by omega) (by decide), hHx, c32]; omega)⟩
   have hE : Q0.toNat + 0x124 ≤ ((hlen + Bytes.toU256 [31]).and (Bytes.toU256 [255, 255, 255, 255, 255, 255,
       255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
       255, 255, 255, 255, 224]) + H + Bytes.toU256 [32]).toNat ∧
       ((hlen + Bytes.toU256 [31]).and (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
       255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
-      224]) + H + Bytes.toU256 [32]).toNat < 2 ^ 128 := by
+      224]) + H + Bytes.toU256 [32]).toNat < 2 ^ 128 ∧
+      Q0.toNat + 0x164 + hlen.toNat ≤ ((hlen + Bytes.toU256 [31]).and (Bytes.toU256 [255, 255, 255, 255,
+      255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+      255, 255, 255, 255, 255, 255, 255, 224]) + H + Bytes.toU256 [32]).toNat := by
     have h31 : (hlen + Bytes.toU256 [31]).toNat = hlen.toNat + 31 := by
       rw [toNat_add_lt128 (by omega) (by decide), c31]
     have hr := and_toNat_le (hlen + Bytes.toU256 [31]) (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255,
       255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
       255, 255, 255, 255, 224])
+    have hrlo : ((hlen + Bytes.toU256 [31]).and (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255,
+        255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+        255, 255, 255, 255, 224])).toNat = 32 * ((hlen.toNat + 31) / 32) := by
+      rw [U256.toNat_and, h31]
+      exact ModifyCallHead.and_mask32 _ (by omega)
     rw [h31] at hr
-    generalize ((hlen + Bytes.toU256 [31]).and _) = r at hr ⊢
+    generalize ((hlen + Bytes.toU256 [31]).and _) = r at hr hrlo ⊢
     have h2 : (r + H).toNat = r.toNat + H.toNat := toNat_add_lt128 (by omega) (by omega)
     rw [toNat_add_lt128 (by omega) (by decide), h2, c32]
     omega
   generalize ((hlen + Bytes.toU256 [31]).and _) + H + Bytes.toU256 [32] = E at hst hE
   simp only [List.set] at hst
-  clear * - rules hCall hNotify hs hc hst hm hw k lo hi hQ bound pk cont cont' hE
+  clear * - rules hCall hNotify hs hc hst hm hw k lo hi hQ bound pk lq ln dq cont cont' hE
   refine cpsPre_ret (R := SAhead F g S C) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   have hs := cont' mid same
@@ -384,7 +539,7 @@ theorem modify295 (rules : F.start.context.block.rules.stateGas = none)
   show SAhead F g S C mid ek
   dsimp only [t_5762_c295] at hs
   step_spine_all
-  clear * - rules hCall hNotify hs hc hst hm hw k lo hi hQ bound pk hE
+  clear * - rules hCall hNotify hs hc hst hm hw k lo hi hQ bound pk lq ln dq hE
   apply cpsPre_gas hs hc hst hm hw
   intro nx _ hs hc hst hm hw
   show SAhead F g S C nx ek
@@ -392,8 +547,14 @@ theorem modify295 (rules : F.start.context.block.rules.stateGas = none)
   · intro loc pre s sp data
     have size : 0x124 ≤ (E - Q0).toNat := by rw [PoolManager.toNat_sub_of_le (by omega)]; omega
     obtain ⟨sel, word⟩ := pk.calldata size
-    rw [← data] at sel word
-    exact hCall nx s loc pre sp sel word
+    have liq := lq.calldata (le_trans (by decide) size)
+    have hl := ln.calldata (n := hlen) (m := (E - Q0).toNat) (by
+      rw [PoolManager.toNat_sub_of_le (by omega)]; omega)
+    have hd := dq.calldata (m := (E - Q0).toNat) (by
+      rw [sliceD_length, PoolManager.toNat_sub_of_le (by omega)]; omega)
+    rw [sliceD_length] at hd
+    rw [← data] at sel word liq hl hd
+    exact hCall nx s loc pre sp sel liq word hl hd
   intro nx flag bytes hs hc hst _ hm
   have hw : nx.start.state.world = nx.start.state.world := rfl
   have f1 : FmpOk (M10.write Q0.toNat bytes) := by
@@ -492,6 +653,26 @@ theorem modify295 (rules : F.start.context.block.rules.stateGas = none)
   intro nx hs hc hst hm hw
   simp only [List.set] at hst
   exact tail70 rules hNotify f2 hs hc hst hm hw k
+
+
+/-- **`_modifyLiquidity`** (`modify295L` without the liquidity word). -/
+theorem modify295 (rules : F.start.context.block.rules.stateGas = none)
+    {info pk neg tok hoff hlen ret : U256} {rest : List U256}
+    (hCall : ∀ x s, Frame.Run.spine g.run <:+ Frame.Run.spine F.run → StaticPrefix g x →
+      nodeSpawn x = some s → calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 8 = tok.toNat → C x s)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    (len : hlen.toNat < 2 ^ 64) (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_56fc_c295 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = info :: pk :: neg :: tok :: hoff :: hlen :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (v1 v2 : U256) (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = v1 :: v2 :: rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      EAhead F g S C mid none) :
+    SAhead F g S C nd ek :=
+  modify295L rules (fun x s loc pre sp sel _ word _ _ => hCall x s loc pre sp sel word) hNotify len fmp hs hc
+    hst hm hw k
 
 end
 
