@@ -1,4 +1,5 @@
 import Blanc.Lift.UniswapV4.PositionManager.HandlerBurn
+import Blanc.Lift.UniswapV4.PositionManager.TailKit
 import Blanc.Uniswap.V4.LiquidityCall
 import Blanc.Lift.UniswapV4.PoolManager.SwapBitmapWords
 
@@ -24,7 +25,7 @@ after the check's node (`EAhead`).
 namespace Blanc.Lift.UniswapV4.PositionManager.HandlerBurnCall
 
 open Jaune Blanc.Lift Blanc.Chain
-open ApprovalWalk SubscribeWalk HandlerKit HandlerFmp HandlerBurn
+open ApprovalWalk SubscribeWalk HandlerKit HandlerFmp HandlerBurn TailKit
 
 /-! ### The write chain, over memory -/
 
@@ -169,24 +170,25 @@ theorem range212 {a ret : U256} {rest : List U256}
     exact EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel))
 
 /-- The `uint128` range check at `0x593a`. -/
-theorem range213 {a ret : U256} {rest : List U256}
+theorem range213 {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [TailWalk R]
+    {a ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_593a_c213 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = a :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid (v : U256), ek = some mid → mid.start.context = ctx → mid.start.state.stack = v :: rest →
-      mid.start.state.memory.ByteEq M → mid.start.state.world = W → EAhead F g S C mid none) :
-    EAhead F g S C nd ek := by
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → R mid none) :
+    R nd ek := by
   dsimp only [t_593a_c213] at hs
   step_spine_all
-  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
   · intro nx _ hs hc hst hm hw
     dsimp only [t_5945_c213] at hs
     step_spine_all
-    refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+    refine cpsPre_ret (R := R) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
-    exact k mid _ same hc hst hm hw
+    exact TailWalk.irr (k mid _ same hc hst hm hw)
   · intro nx _ hs _ _ _ _
-    exact EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel))
+    exact TailWalk.closed hs ⟨⟨_, _, quiet_checked, closed_checked, by decide +kernel⟩, by decide +kernel⟩
 
 /-- A balance delta's first amount: its high half, arithmetically shifted down (`sar 128`). -/
 def amt0 (x : U256) : U256 := x.arithmeticShiftRight (Bytes.toU256 [128]).toNat
@@ -203,31 +205,33 @@ def packDelta (d0 d1 : U256) : U256 := (d0 <<< (Bytes.toU256 [128]).toNat).or (m
 
 /-- **The `int128` range check at `0x592c`, its value kept**: it returns `a` when `a` is its own
 `int128` sign extension, and reverts otherwise. -/
-theorem range212R {a ret : U256} {rest : List U256}
+theorem range212R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [TailWalk R]
+    {a ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_592c_c212 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = a :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = a :: rest →
       mid.start.state.memory.ByteEq M → mid.start.state.world = W →
-      (Bytes.toU256 [15]).signextend a = a → EAhead F g S C mid none) :
-    EAhead F g S C nd ek := by
+      (Bytes.toU256 [15]).signextend a = a → R mid none) :
+    R nd ek := by
   dsimp only [t_592c_c212] at hs
   step_spine_all
-  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
   · intro nx hz hs hc hst hm hw
     dsimp only [t_5939_c212] at hs
-    refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+    refine cpsPre_ret (R := R) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
     have hx := Blanc.Lift.WordBits.U256.sub_eq_zero_iff'.mp hz
     simp only [List.set] at hst
     rw [hx] at hst
-    exact k mid same hc hst hm hw hx
+    exact TailWalk.irr (k mid same hc hst hm hw hx)
   · intro nx _ hs _ _ _ _
-    exact EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel))
+    exact TailWalk.closed hs ⟨⟨_, _, quiet_checked, closed_checked, by decide +kernel⟩, by decide +kernel⟩
 
 /-- **The `uint128` range check at `0x593a`, its value kept**: it reverts when the `int128` sign
 extension of `a` is negative, and returns `a`'s low 128 bits otherwise. -/
-theorem range213R {a ret : U256} {rest : List U256}
+theorem range213R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [TailWalk R]
+    {a ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_593a_c213 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = a :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
@@ -235,19 +239,19 @@ theorem range213R {a ret : U256} {rest : List U256}
       mid.start.state.stack = U256.and (Bytes.toU256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
         255, 255, 255, 255, 255, 255]) a :: rest →
       mid.start.state.memory.ByteEq M → mid.start.state.world = W →
-      (U256.signextend (Bytes.toU256 [15]) a).sltCheck (Bytes.toU256 []) = 0 → EAhead F g S C mid none) :
-    EAhead F g S C nd ek := by
+      (U256.signextend (Bytes.toU256 [15]) a).sltCheck (Bytes.toU256 []) = 0 → R mid none) :
+    R nd ek := by
   dsimp only [t_593a_c213] at hs
   step_spine_all
-  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
   · intro nx hz hs hc hst hm hw
     dsimp only [t_5945_c213] at hs
     step_spine_all
-    refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+    refine cpsPre_ret (R := R) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
-    exact k mid same hc hst hm hw hz
+    exact TailWalk.irr (k mid same hc hst hm hw hz)
   · intro nx _ hs _ _ _ _
-    exact EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel))
+    exact TailWalk.closed hs ⟨⟨_, _, quiet_checked, closed_checked, by decide +kernel⟩, by decide +kernel⟩
 
 /-- The delta's difference at `0x50b0`. -/
 theorem delta145 {a b ret : U256} {rest : List U256}
@@ -282,7 +286,8 @@ theorem delta145 {a b ret : U256} {rest : List U256}
 /-- **The delta's difference at `0x50b0`, its value kept**: from `[a, b]` it takes the high
 (`sar 128`) and the low (`signextend 15`) `int128` halves, subtracts `b`'s from `a`'s in each, reverts
 unless both differences fit `int128`, and returns them packed. -/
-theorem delta145R {a b ret : U256} {rest : List U256}
+theorem delta145R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [TailWalk R]
+    {a b ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_50b0_c145 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = a :: b :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
@@ -290,43 +295,44 @@ theorem delta145R {a b ret : U256} {rest : List U256}
       mid.start.state.stack = packDelta (amt0 a - amt0 b) (amt1 a - amt1 b) :: rest →
       mid.start.state.memory.ByteEq M → mid.start.state.world = W →
       amt1 (amt0 a - amt0 b) = amt0 a - amt0 b → amt1 (amt1 a - amt1 b) = amt1 a - amt1 b →
-      EAhead F g S C mid none) :
-    EAhead F g S C nd ek := by
+      R mid none) :
+    R nd ek := by
   dsimp only [t_50b0_c145] at hs
   step_spine_all
-  refine EAhead.enterCall (show cert.prog[212]? = some t_592c_c212 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_enterCall (fun _ _ _ h => TailWalk.irr h) (show cert.prog[212]? = some t_592c_c212 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
   refine range212R hs hc hst hm hw ?_
   intro mid same hc hst hm hw x0
   have hs := cont mid same
-  show EAhead F g S C mid ek
+  refine TailWalk.irr (e := ek) ?_
   dsimp only [t_50c5_c145] at hs
   step_spine_all
-  refine EAhead.enterCall (show cert.prog[212]? = some t_592c_c212 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_enterCall (fun _ _ _ h => TailWalk.irr h) (show cert.prog[212]? = some t_592c_c212 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
   refine range212R hs hc hst hm hw ?_
   intro mid same hc hst hm hw x1
   have hs := cont mid same
-  show EAhead F g S C mid ek
+  refine TailWalk.irr (e := ek) ?_
   dsimp only [t_50d3_c145] at hs
   step_spine_all
-  refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := R) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
   simp only [List.set] at hst
-  exact k mid same hc hst hm hw x0 x1
+  exact TailWalk.irr (k mid same hc hst hm hw x0 x1)
 
 /-- A call of the `uint128` check whose continuation reverts. -/
-theorem range213_revert {d a ret : U256} {rest : List U256}
+theorem range213_revert {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [TailWalk R]
+    {d a ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd (.callNext 213 t_5169_c146) ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = d :: a :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
-    (hw : nd.start.state.world = W) : EAhead F g S C nd ek := by
-  refine EAhead.enterCall (show cert.prog[213]? = some t_593a_c213 from rfl) hs hc hst hm hw ?_
+    (hw : nd.start.state.world = W) : R nd ek := by
+  refine cpsPre_enterCall (fun _ _ _ h => TailWalk.irr h) (show cert.prog[213]? = some t_593a_c213 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
   refine range213 hs hc hst hm hw ?_
   intro mid v same hc hst hm hw
   have hs := cont mid same
-  show EAhead F g S C mid ek
-  exact EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel))
+  refine TailWalk.irr (e := ek) ?_
+  exact TailWalk.closed hs ⟨⟨_, _, quiet_checked, closed_checked, by decide +kernel⟩, by decide +kernel⟩
 
 /-- The minima check at `0x50ed`. -/
 theorem minima146 {a b c ret : U256} {rest : List U256}
@@ -379,7 +385,8 @@ theorem minima146 {a b c ret : U256} {rest : List U256}
 /-- **The minima check at `0x50ed`, its comparisons kept**: on the delta `a` and the minima `b`, `c`,
 it returns only when each amount's `int128` value is non-negative and its low 128 bits are at least
 the minimum's (unsigned); otherwise it reverts. -/
-theorem minima146R {a b c ret : U256} {rest : List U256}
+theorem minima146R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [TailWalk R]
+    {a b c ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_50ed_c146 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = a :: b :: c :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
@@ -388,19 +395,19 @@ theorem minima146R {a b c ret : U256} {rest : List U256}
       (amt1 (amt0 a)).sltCheck (Bytes.toU256 []) = 0 →
       ((mask128.and (amt0 a)).and mask128).ltCheck (b.and mask128) = 0 →
       (amt1 (amt1 a)).sltCheck (Bytes.toU256 []) = 0 →
-      ((mask128.and (amt1 a)).and mask128).ltCheck (c.and mask128) = 0 → EAhead F g S C mid none) :
-    EAhead F g S C nd ek := by
+      ((mask128.and (amt1 a)).and mask128).ltCheck (c.and mask128) = 0 → R mid none) :
+    R nd ek := by
   dsimp only [t_50ed_c146] at hs
   step_spine_all
-  refine EAhead.enterCall (show cert.prog[213]? = some t_593a_c213 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_enterCall (fun _ _ _ h => TailWalk.irr h) (show cert.prog[213]? = some t_593a_c213 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
   refine range213R hs hc hst hm hw ?_
   intro mid same hc hst hm hw r0
   have hs := cont mid same
-  show EAhead F g S C mid ek
+  refine TailWalk.irr (e := ek) ?_
   dsimp only [t_5111_c146] at hs
   step_spine_all
-  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs hc hst hm hw
     dsimp only [t_5199_c146] at hs
@@ -409,15 +416,15 @@ theorem minima146R {a b c ret : U256} {rest : List U256}
   intro nx m0 hs hc hst hm hw
   dsimp only [t_511d_c146] at hs
   step_spine_all
-  refine EAhead.enterCall (show cert.prog[213]? = some t_593a_c213 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_enterCall (fun _ _ _ h => TailWalk.irr h) (show cert.prog[213]? = some t_593a_c213 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
   refine range213R hs hc hst hm hw ?_
   intro mid same hc hst hm hw r1
   have hs := cont mid same
-  show EAhead F g S C mid ek
+  refine TailWalk.irr (e := ek) ?_
   dsimp only [t_513f_c146] at hs
   step_spine_all
-  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
   swap
   · intro nx _ hs hc hst hm hw
     dsimp only [t_514e_c146] at hs
@@ -426,59 +433,61 @@ theorem minima146R {a b c ret : U256} {rest : List U256}
   intro nx m1 hs hc hst hm hw
   dsimp only [t_514b_c146] at hs
   step_spine_all
-  refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := R) hs hc hst hm hw ?_
   intro mid same hc hst hm hw
-  exact k mid same hc hst hm hw r0 m0 r1 m1
+  exact TailWalk.irr (k mid same hc hst hm hw r0 m0 r1 m1)
 
 /-- The allocator at `0x06ae`, with calls allowed since the check's node. -/
-theorem allocE {x y ret : U256} {rest : List U256}
+theorem allocE {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [TailWalk R]
+    {x y ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_06ae_c118 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = x :: y :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid (n : U256), ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
       mid.start.state.memory.ByteEq (M.write 0x40 n.toBytes) → mid.start.state.world = W →
-      x.toNat ≤ n.toNat → n.toNat < 2 ^ 64 → EAhead F g S C mid none) : EAhead F g S C nd ek := by
+      x.toNat ≤ n.toNat → n.toNat < 2 ^ 64 → R mid none) : R nd ek := by
   dsimp only [t_06ae_c118] at hs
   step_spine_all
   simp only [List.set] at hst
-  refine cpsPre_branchTo (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branchTo (R := R) hs hc hst hm hw ?_ ?_
   · intro nx fits hs hc hst hm hw
     clear * - k fits hs hc hst hm hw
     obtain ⟨high, wraps⟩ := PoolManager.u256_or_eq_zero_iff.mp fits
     have bound := PoolManager.toNat_lt_64_of_gtCheck_max64_eq_zero high
     have above := PoolManager.toNat_le_of_ltCheck_eq_zero wraps
     dsimp only [t_06eb_c118] at hs
-    show EAhead F g S C nx ek
+    show R nx ek
     step_spine_all
-    refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+    refine cpsPre_ret (R := R) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
-    exact k mid _ same hc hst hm hw above bound
+    exact TailWalk.irr (k mid _ same hc hst hm hw above bound)
   · intro nx g _ found hs _ _ _ _
     cases Option.some.inj (found.symm.trans (show cert.prog[6]? = some t_06a9_c6 from rfl))
-    exact EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel))
+    exact TailWalk.closed hs ⟨⟨_, _, quiet_checked, closed_checked, by decide +kernel⟩, by decide +kernel⟩
 
 /-- **The two-word decoder `311`, its words read**: from `[a, b]` (the data's start and end) it
 reverts unless `b - a` is at least `64` (signed), and returns the words at `a + 32` and at `a`. -/
-theorem decode311R {a b ret : U256} {rest : List U256}
+theorem decode311R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [TailWalk R]
+    {a b ret : U256} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd t_43e3_c311 ek) (hc : nd.start.context = ctx)
     (hst : nd.start.state.stack = a :: b :: ret :: rest) (hm : nd.start.state.memory.ByteEq M)
     (hw : nd.start.state.world = W)
     (k : ∀ mid, ek = some mid → mid.start.context = ctx →
       mid.start.state.stack = M.wordAt (a + Bytes.toU256 [32]).toNat :: M.wordAt a.toNat :: rest →
       mid.start.state.memory.ByteEq M → mid.start.state.world = W →
-      (b - a).sltCheck (Bytes.toU256 [64]) = 0 → EAhead F g S C mid none) : EAhead F g S C nd ek := by
+      (b - a).sltCheck (Bytes.toU256 [64]) = 0 → R mid none) : R nd ek := by
   dsimp only [t_43e3_c311] at hs
   step_spine_all
-  refine cpsPre_branch (R := EAhead F g S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
   · intro nx hz hs hc hst hm hw
     dsimp only [t_43f0_c311] at hs
-    show EAhead F g S C nx ek
+    show R nx ek
     step_spine_all
-    refine cpsPre_ret (R := EAhead F g S C) hs hc hst hm hw ?_
+    refine cpsPre_ret (R := R) hs hc hst hm hw ?_
     intro mid same hc hst hm hw
-    exact k mid same hc hst hm hw hz
+    exact TailWalk.irr (k mid same hc hst hm hw hz)
   · intro nx _ hs _ _ _ _
-    exact EAhead.drop (hs.ahead_of_closed quiet_checked closed_checked (by decide +kernel))
+    exact TailWalk.closed hs ⟨⟨_, _, quiet_checked, closed_checked, by decide +kernel⟩, by decide +kernel⟩
 
 /-- The two-word reply decoder at `0x43e3`: it reads two words of memory or reverts. -/
 theorem decode311 {a b ret : U256} {rest : List U256}

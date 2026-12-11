@@ -184,4 +184,48 @@ theorem validate296R {a b c ret : U256} {rest : List U256}
 
 end
 
+/-! ### The checks, as facts about a frame
+
+What the decrease, the increase and the mint hand their return nodes: the manager's call and reply
+(`ModReply`) and the slippage comparison the code made on the reply. -/
+
+/-- **The principal delta**: the manager's reply words `v2` (the caller's delta) less `v1` (the fees
+accrued), amount by amount, packed (`delta145`). -/
+def principal (v1 v2 : U256) : U256 := packDelta (amt0 v2 - amt0 v1) (amt1 v2 - amt1 v1)
+
+/-- **Both amounts of `v2 - v1` fit `int128`** (`delta145`'s two range checks). -/
+def PrincipalFits (v1 v2 : U256) : Prop :=
+  amt1 (amt0 v2 - amt0 v1) = amt0 v2 - amt0 v1 ∧ amt1 (amt1 v2 - amt1 v1) = amt1 v2 - amt1 v1
+
+/-- **`validateMinOut(d, b, c)` passed** (`minima146`), in the words it compares: each amount of `d`
+is non-negative as an `int128`, and its low 128 bits are at least the minimum's (unsigned). -/
+def MinOut (d b c : U256) : Prop :=
+  (amt1 (amt0 d)).sltCheck (Bytes.toU256 []) = 0 ∧
+    ((mask128.and (amt0 d)).and mask128).ltCheck (b.and mask128) = 0 ∧
+    (amt1 (amt1 d)).sltCheck (Bytes.toU256 []) = 0 ∧
+    ((mask128.and (amt1 d)).and mask128).ltCheck (c.and mask128) = 0
+
+/-- **`validateMaxIn(d, b, c)` passed** (`validate296`), in the words it compares: each amount of `d`
+that is negative as an `int128` has a negation whose low 128 bits do not exceed the maximum's
+(unsigned). -/
+def MaxIn (d b c : U256) : Prop :=
+  ((amt1 (amt0 d)).sltCheck (Bytes.toU256 []) ≠ 0 →
+      (b.and mask128).ltCheck ((Bytes.toU256 [] - amt1 (amt0 d)).and mask128) = 0) ∧
+    ((amt1 d).sltCheck (Bytes.toU256 []) ≠ 0 →
+      (c.and mask128).ltCheck (((Bytes.toU256 [] - amt1 d).and mask128).and mask128) = 0)
+
+/-- **A decrease of token `x0` by liquidity `x1` with minima `x2`, `x3` and hook data `x4`/`x5`,
+checked**: after a check's node for `x0`, the manager's `modifyLiquidity` call (with `0 - x1`)
+succeeded with a reply whose principal delta fits and passes the minima. -/
+def DecreaseChecked (F : Frame.Run.Node) (x0 x1 x2 x3 x4 x5 : U256) : Prop :=
+  ∃ g, GuardAt F g x0 ∧ ∃ v1 v2, ModReply F g (Bytes.toU256 [] - x1) x0 x4 x5 v1 v2 ∧
+    PrincipalFits v1 v2 ∧ MinOut (principal v1 v2) x2 x3
+
+/-- **An increase of token `x0` by liquidity `x1` with maxima `x2`, `x3` and hook data `x4`/`x5`,
+checked**: after a check's node for `x0`, the manager's `modifyLiquidity` call (with `x1`)
+succeeded with a reply whose principal delta fits and passes the maxima. -/
+def IncreaseChecked (F : Frame.Run.Node) (x0 x1 x2 x3 x4 x5 : U256) : Prop :=
+  ∃ g, GuardAt F g x0 ∧ ∃ v1 v2, ModReply F g x1 x0 x4 x5 v1 v2 ∧
+    PrincipalFits v1 v2 ∧ MaxIn (principal v1 v2) x2 x3
+
 end Blanc.Lift.UniswapV4.PositionManager.HandlerSlippage
