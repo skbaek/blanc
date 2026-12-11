@@ -1,5 +1,4 @@
-import Blanc.Chain.AddrWords
-import Blanc.Lift.StepFacts
+import Blanc.Lift.WordStore
 import Blanc.Uniswap.V4.Proof.TokenBalanceCoverage
 import Blanc.Uniswap.V4.Usdc.FrameInterface
 
@@ -29,20 +28,8 @@ theorem V1BalanceStore.of_sstore {ctx : CallContext} {s s' : Frame.State}
     (stack : s.stack = key :: value :: rest)
     (step : NextOp.Run ctx s (.plain .sstore) s') :
     V1BalanceStore a value.toNat s.world s'.world := by
-  obtain ⟨_, _, _, writes, other, _, _⟩ := step_sstore_world stack step
-  have slotWord : (v1BalanceSlot a).toU256 = key := by rw [← slot, toU256_toNat]
-  rw [recipient] at writes other
-  constructor
-  · change ((s'.world.state.get usdc).storage.get (v1BalanceSlot a).toU256).toNat = _
-    rw [slotWord, writes]
-  · intro k bounded distinct
-    have wordDistinct : k.toU256 ≠ key := by
-      intro eq
-      apply distinct
-      have readBack := congrArg U256.toNat eq
-      rwa [U256.toNat_toU256_of_lt bounded, slot] at readBack
-    unfold sload
-    rw [other _ wordDistinct]
+  have stored := WordStore.of_sstore recipient slot stack step
+  exact ⟨stored.writes, stored.other⟩
 
 /-- The frame's own balance hash is separated from each watched holder and from total supply by
 the ledger interface's per-holder premise. -/
@@ -57,11 +44,7 @@ theorem v1BalanceSlot_apart {F : Frame.Run.Node} {source : Address}
       _ (List.mem_append_left _ hashed) eq
     have words := congrArg Prod.fst preimages
     change mapPre (addrWord a) 9 = mapPre (addrWord source) 9 at words
-    have holders := congrArg
-      (fun pre : Bytes => wordAddr (Bytes.toU256 ((pre.drop (32 * 0)).take 32)).toNat) words
-    change wordAddr (Bytes.toU256 (((addrWord a ++ wordOf 9).drop (32 * 0)).take 32)).toNat =
-      wordAddr (Bytes.toU256 (((addrWord source ++ wordOf 9).drop (32 * 0)).take 32)).toNat at holders
-    exact distinct (by rwa [wordAddr_word0, wordAddr_word0] at holders)
+    exact distinct (mapPre_addr_eq words)
   · exact Ne.symm ((apart source).2 _ (List.mem_append_left _ hashed) 11 (by decide))
 
 /-- The two checked stores preserve coverage. The arithmetic premises express subtraction and

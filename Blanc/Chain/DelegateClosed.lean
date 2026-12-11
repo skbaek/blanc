@@ -1,5 +1,4 @@
-import Blanc.Chain.ForkHistory
-import Blanc.Chain.CodeHistoryRoute
+import Blanc.Chain.DelegateRouted
 
 /-!
 # A delegation-closed set of accounts keeps its code, through a history
@@ -34,27 +33,11 @@ open Jaune
 
 variable {A : List Address} {codeOf : Address → ByteArray}
 
-/-- Every member of `A` holds its code in the state. -/
-def CodesHeld (A : List Address) (codeOf : Address → ByteArray) (s : State) : Prop :=
-  ∀ b ∈ A, s.getCode b = codeOf b
-
-/-- A frame context executes the code of some member of `A`. -/
-def RunsMemberCode (A : List Address) (codeOf : Address → ByteArray) (ctx : CallContext) : Prop :=
-  ∃ c ∈ A, ctx.code = codeOf c
-
 /-- **What a visit running as a member may do**: it is not at `SELFDESTRUCT`, and a
 `DELEGATECALL` or `CALLCODE` it spawns is sent to a code address in `A`. -/
 def DelegateSafe (A : List Address) (w : Frame.Run.Node) : Prop :=
   w.start.getOp ≠ some (.halt .selfdestruct) ∧
-    ∀ child p pc, step w.start = .ok (.spawn child p pc) →
-      (w.start.getOp = some (.next (.message .delegatecall)) ∨
-        w.start.getOp = some (.next (.message .callcode))) →
-      ∃ t ∈ A, child.message.codeAddress = some t
-
-/-- **The members' codes**: nonempty and no delegation designator. -/
-structure MemberCodes (A : List Address) (codeOf : Address → ByteArray) : Prop where
-  size_ne : ∀ b ∈ A, (codeOf b).size ≠ 0
-  not_designator : ∀ b ∈ A, ¬ isValidDelegation (codeOf b)
+    DelegateRouted A w
 
 /-- **The premise, at a list of visits**: every visit running as a member and executing a member's
 code is `DelegateSafe`. -/
@@ -72,29 +55,6 @@ def CodesAtRoot (A : List Address) (codeOf : Address → ByteArray) (root : TopL
 
 /-! ## 1. Inside a frame run -/
 
-private theorem held_size (hm : MemberCodes A codeOf) {s : State} (h : CodesHeld A codeOf s)
-    {b : Address} (hb : b ∈ A) : (s.get b).code.size ≠ 0 := by
-  change (s.getCode b).size ≠ 0
-  rw [h b hb]
-  exact hm.size_ne b hb
-
-/-- A child spawned into a member's storage context runs a member's code. -/
-theorem spawn_runs_member_code (hm : MemberCodes A codeOf) {r : Frame.Running} {f : Frame}
-    {p : Pending} {pc : Nat} (hs : step r = .ok (.spawn f p pc))
-    (hn : r.context.block.rules.stateGas = none) (hstore : CodesHeld A codeOf r.state.world.state)
-    (hdel : r.context.recipient ∈ A →
-      (r.getOp = some (.next (.message .delegatecall)) ∨
-        r.getOp = some (.next (.message .callcode))) →
-      ∃ t ∈ A, f.message.codeAddress = some t)
-    (ha : f.message.context.recipient ∈ A) : RunsMemberCode A codeOf f.message.context := by
-  by_cases hop : r.getOp = some (.next (.message .delegatecall)) ∨
-      r.getOp = some (.next (.message .callcode))
-  · obtain ⟨hrec, hcode⟩ := delegate_spawn_route hs hn hop
-    obtain ⟨t, ht, hct⟩ := hdel (hrec ▸ ha) hop
-    exact ⟨t, ht, (hcode t hct).trans (hstore t ht)⟩
-  · refine ⟨_, ha, spawn_code_at_recipient hs hn rfl (hm.size_ne _ ha) (hstore _ ha)
-      (hm.not_designator _ ha) (fun _ h => hop (.inr h)) (fun _ h => hop (.inl h))⟩
-
 /-- **Every visit of a frame run that runs as a member executes a member's code**, given that the
 frame does, that the members hold their codes where it starts, and that its guarded visits are
 `DelegateSafe`. Rolled-back visits included. -/
@@ -109,102 +69,8 @@ theorem frame_visit_member_code (hm : MemberCodes A codeOf) {r : Frame.Running}
     (hv : Frame.Run.Event.visit v ∈ Frame.Run.eventsFrom t path kept start enc counter)
     (hvr : v.node.start.context.recipient ∈ A) :
     RunsMemberCode A codeOf v.node.start.context := by
-  have gd : ∀ w, Frame.Run.Event.visit w ∈ Frame.Run.eventsFrom t path kept start enc counter →
-      w.node.start.context.recipient ∈ A → RunsMemberCode A codeOf w.node.start.context →
-      DelegateSafe A w.node :=
-    fun w hw => hg w (List.mem_filterMap.mpr ⟨_, hw, rfl⟩)
-  have hsz : ∀ {b : Address}, b ∈ A → (r.state.world.state.get b).code.size ≠ 0 :=
-    fun hb => held_size hm hstore hb
-  cases t with
-  | halt | callDoneEnd =>
-    simp only [Frame.Run.eventsFrom, List.mem_singleton, Frame.Run.Event.visit.injEq] at hv
-    subst v
-    exact hctx hvr
-  | next hs rest =>
-    rw [Frame.Run.eventsFrom] at hv
-    rcases List.mem_cons.mp hv with here | hv
-    · cases here
-      exact hctx hvr
-    · have hnext : CodesHeld A codeOf _ := fun b hb => (step_code (hsz hb) hs : _ = _).trans (hstore b hb)
-      exact frame_visit_member_code hm rest hn hnext hctx path kept false enc counter
-        (fun w hw => hg w (by
-          obtain ⟨e, he, hx⟩ := List.mem_filterMap.mp hw
-          refine List.mem_filterMap.mpr ⟨e, ?_, hx⟩
-          rw [Frame.Run.eventsFrom]
-          exact List.mem_cons_of_mem _ he)) hv hvr
-  | callDone hs he hres rest =>
-    rw [Frame.Run.eventsFrom] at hv
-    rcases List.mem_cons.mp hv with here | hv
-    · cases here
-      exact hctx hvr
-    · have hnext : CodesHeld A codeOf _ := fun b hb =>
-        spawn_resume_done_code (hm.size_ne b hb) (hstore b hb) hs he hres
-      exact frame_visit_member_code hm rest hn hnext hctx path kept false enc (counter + 1)
-        (fun w hw => hg w (by
-          obtain ⟨e, he, hx⟩ := List.mem_filterMap.mp hw
-          refine List.mem_filterMap.mpr ⟨e, ?_, hx⟩
-          rw [Frame.Run.eventsFrom]
-          exact List.mem_cons_of_mem _ he)) hv hvr
-  | @callRan _ f _ _ cr raw _ _ hs he child hres rest =>
-    have hhead := gd _ (by rw [Frame.Run.eventsFrom]; exact List.mem_cons_self)
-    rw [Frame.Run.eventsFrom] at hv
-    rcases List.mem_cons.mp hv with here | hv
-    · cases here
-      exact hctx hvr
-    · have hchild : CodesHeld A codeOf cr.state.world.state := fun b hb =>
-        ((enter_code hs (hsz hb)).1 _ he).trans (hstore b hb)
-      have hn' : cr.context.block.rules.stateGas = none := by
-        rw [(step_spawn_enter_context hs he).1]
-        exact hn
-      have hctx' : cr.context.recipient ∈ A → RunsMemberCode A codeOf cr.context := by
-        rw [Frame.enter_run_context he]
-        exact spawn_runs_member_code hm hs hn hstore
-          (fun hr hop => (hhead hr (hctx hr)).2 _ _ _ hs hop)
-      rcases List.mem_append.mp hv with hv | hv
-      · exact frame_visit_member_code hm child hn' hchild hctx' (path ++ [counter])
-          (kept && Frame.settlementCommits f raw) true (r.context :: enc) 0
-          (fun w hw => hg w (by
-            obtain ⟨e, he, hx⟩ := List.mem_filterMap.mp hw
-            refine List.mem_filterMap.mpr ⟨e, ?_, hx⟩
-            rw [Frame.Run.eventsFrom]
-            exact List.mem_cons_of_mem _ (List.mem_append_left _ he))) hv hvr
-      · rcases List.mem_cons.mp hv with here | hv
-        · cases here
-        · have hnext : CodesHeld A codeOf _ := fun b hb =>
-            spawn_resume_ran_code (hm.size_ne b hb) (hstore b hb) hs
-              (frame_events_keep_code child (hm.size_ne b hb) (hchild b hb) [] true true [] 0).1 hres
-          exact frame_visit_member_code hm rest hn hnext hctx path kept false enc (counter + 1)
-            (fun w hw => hg w (by
-              obtain ⟨e, he, hx⟩ := List.mem_filterMap.mp hw
-              refine List.mem_filterMap.mpr ⟨e, ?_, hx⟩
-              rw [Frame.Run.eventsFrom]
-              exact List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_cons_of_mem _ he))))
-            hv hvr
-  | @callRanEnd _ f _ _ cr raw _ hs he child hres =>
-    have hhead := gd _ (by rw [Frame.Run.eventsFrom]; exact List.mem_cons_self)
-    rw [Frame.Run.eventsFrom] at hv
-    rcases List.mem_cons.mp hv with here | hv
-    · cases here
-      exact hctx hvr
-    · rcases List.mem_append.mp hv with hv | hv
-      · have hchild : CodesHeld A codeOf cr.state.world.state := fun b hb =>
-          ((enter_code hs (hsz hb)).1 _ he).trans (hstore b hb)
-        have hn' : cr.context.block.rules.stateGas = none := by
-          rw [(step_spawn_enter_context hs he).1]
-          exact hn
-        have hctx' : cr.context.recipient ∈ A → RunsMemberCode A codeOf cr.context := by
-          rw [Frame.enter_run_context he]
-          exact spawn_runs_member_code hm hs hn hstore
-            (fun hr hop => (hhead hr (hctx hr)).2 _ _ _ hs hop)
-        exact frame_visit_member_code hm child hn' hchild hctx' (path ++ [counter]) false true
-          (r.context :: enc) 0
-          (fun w hw => hg w (by
-            obtain ⟨e, he, hx⟩ := List.mem_filterMap.mp hw
-            refine List.mem_filterMap.mpr ⟨e, ?_, hx⟩
-            rw [Frame.Run.eventsFrom]
-            exact List.mem_cons_of_mem _ (List.mem_append_left _ he))) hv hvr
-      · cases List.mem_singleton.mp hv
-termination_by sizeOf t
+  exact frame_visit_member_code_routed hm t hn hstore hctx path kept start enc counter
+    (fun w hw hr hc => (hg w hw hr hc).2) hv hvr
 
 /-! ## 2. A root, a body operation -/
 

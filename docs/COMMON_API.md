@@ -2900,9 +2900,12 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
 - [`Blanc/Chain/SpineMembership.lean`](../Blanc/Chain/SpineMembership.lean) gives membership
   of the first visit with any enclosing path (`head_visit_mem`) and an event witness for
   each frame spine node (`spine_event_exists`).
+- [`Blanc/Chain/DelegateRouted.lean`](../Blanc/Chain/DelegateRouted.lean) gives `frame_visit_member_code_routed` for every visit in one frame, including rolled-back visits. [`DelegateClosed.lean`](../Blanc/Chain/DelegateClosed.lean) adds exclusion of self-destruction for code persistence across transactions.
 - [`Blanc/Chain/PlaceCarry.lean`](../Blanc/Chain/PlaceCarry.lean) relates storage across
   halts and successful returns (`HaltAt.storage_kept`, `RanAt.returned_kept`) and gives
   the changed word and untouched words at a successful store (`sstore_post_world`).
+- [`Blanc/Lift/WordStore.lean`](../Blanc/Lift/WordStore.lean) reads the changed slot and all other words from one persistent store via `WordStore.of_sstore`. The lemma `mapPre_addr_eq` recovers an address from equality of mapping preimages.
+- [`Blanc/Lift/StorageQuiet.lean`](../Blanc/Lift/StorageQuiet.lean) checks a certified prefix for the absence of messages, persistent stores and self-destruction. Use `StorageQuiet.noStore` for any exit and `StorageQuiet.words` for preservation at a successful return.
 - [`Blanc/Lift/SpineAll.lean`](../Blanc/Lift/SpineAll.lean) provides `PopBurn.branchStack`
   to recover a branch condition and the stack after the two popped operands.
 - [`Blanc/Chain/EtherMoves.lean`](../Blanc/Chain/EtherMoves.lean): where any account's ether
