@@ -2951,6 +2951,9 @@ Use the generic frame lemmas in [`Blanc/LadderBase.lean`](../Blanc/LadderBase.le
 
 ## S — state and machine updates
 
+Use [`Blanc.Chain.hashSlot_add`](../Blanc/Chain/SlotOffset.lean) to read an
+offset from a hashed base without reducing a concrete Keccak preimage.
+
 ### S1. I need a projection through one update
 
 Use Jaune's update-first laws named `Devm.<update>_<projection>` before
