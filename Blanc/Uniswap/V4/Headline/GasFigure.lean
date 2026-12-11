@@ -13,10 +13,20 @@ shows the walks run within it.
 
 ## What it reads
 
-So far nothing of the fork or the world: the walks price every account and storage access cold and
-every storage write at its worst case, so no charge they count varies with the fork or the state.
-The figure reads the position's subscriber flag (a subscribed position's request is the bundle of
-`unsubscribe` and the removal) and the gas the ask gives each paying call.
+The world the transaction lands in, through about a dozen of its words: for a position without a
+subscriber, the branch the removal's `modifyLiquidity` takes (for a nonzero amount, which of the
+position's two ticks the removal may clear and where the pool's price lies against its range),
+whether currency 0 is ether, and what the ether send to the recipient is charged (whether the
+recipient is the sender, so warm; whether it is empty; whether its code is a delegation
+designator). Nothing of the fork. It reads also the position's subscriber flag (a subscribed
+position's request is the bundle of `unsubscribe` and the removal, priced at its costliest: the
+subscriber's code runs first and can change every word the figure would read) and the gas the ask
+gives each paying call.
+
+`Lp.uniformFigure` reads none of the world: every branch, currency and tariff at its worst. An
+owner who signs before knowing where the withdrawal lands can give it, since it is at least
+`Lp.walkFigure` wherever that is (`Lp.walkFigure_le_uniform` in
+`Proof/WithdrawalWalkFigure.lean`).
 -/
 
 namespace Blanc.V4
@@ -60,20 +70,19 @@ the subscriber included), then enough to give the second call, the removal, its 
 def Lp.bundledFigure (g0 g1 : Nat) : Nat :=
   237600 + Lp.passing (Lp.removalFigure g0 g1)
 
-/-- **The withdrawal's gas figure.** For a position with a subscriber, the bundle's
-(`Lp.bundledFigure`); for one without, the removal's (`Lp.removalFigure`); each with the gas the ask
-gives the paying calls. -/
-def Lp.walkFigure : Lp.GasFigure := fun _fork _w held ask =>
+/-- **The uniform figure**, the guarantee before signing: for a position with a subscriber, the
+bundle's (`Lp.bundledFigure`); for one without, the removal's (`Lp.removalFigure`); each with the gas
+the ask gives the paying calls, and every branch, currency and tariff at its worst. -/
+def Lp.uniformFigure : Lp.GasFigure := fun _fork _w held ask =>
   if held.subscribed then Lp.bundledFigure ask.gas.forCurrency0 ask.gas.forCurrency1
   else Lp.removalFigure ask.gas.forCurrency0 ask.gas.forCurrency1
 
-/-! ## The figure by the situation (the tight figure, not yet the statements')
+/-! ## The figure by the situation
 
-`Lp.tightFigure` prices the run that actually happens in the world it lands in, from about a dozen
+`Lp.walkFigure` prices the run that actually happens in the world it lands in, from about a dozen
 of that world's words; `Lp.walkFigureOf` is the same figure over those words as plain inputs, so it
-can be evaluated from archive reads. It is at most `Lp.walkFigure` (`Lp.tightFigure_le_walkFigure`
-in `Proof/WithdrawalWalkFigure.lean`). The statements fix `Lp.walkFigure` until the proofs show the
-walks run within this figure. -/
+can be evaluated from archive reads. It is at most `Lp.uniformFigure` (`Lp.walkFigure_le_uniform`
+in `Proof/WithdrawalWalkFigure.lean`). -/
 
 /-- **Where the pool's price lies against a position's range**: below its lower tick, inside it, or
 at or above its upper tick. -/
@@ -95,8 +104,9 @@ def Lp.MayClear (gross amount : Nat) : Bool := decide (gross ≤ amount)
 /-- **The manager's `modifyLiquidity` for a removal of a nonzero amount, by branch**: whether the
 lower and the upper tick may be cleared (`Lp.MayClear`) and where the price lies. Each read and
 write priced by what the walk knows of the slot: a slot read or written before in the call is warm
-(a read `100`, a write `2900` if it leaves a nonzero word nonzero, else `20000`); a write that
-leaves a word zero, or a nonzero word nonzero, is at most `5000`; any other write is `22100`.
+(a read `100`; a write at most `2900` if the word was nonzero where the transaction started, else at
+most `20000`); a write that leaves a word zero, or a nonzero word nonzero, is at most `5000`; any
+other write is `22100`.
 
 1. `15292`: the head, up to the tests of the two ticks' bitmap bits, with both ticks' first words
    written warm and nonzero.
@@ -153,7 +163,7 @@ def Lp.payPairFigureAt (ether0 : Bool) (tariff g0 g1 : Nat) : Nat :=
     (3943 + 162 + 390 + (if ether0 then 35628 - (36600 - tariff) else 4073) + g0 +
       (3928 + max (Lp.tokenArmFigure g1) 36871))
 
-/-- **The tight figure over plain inputs.**
+/-- **The withdrawal's gas figure over plain inputs.**
 
 For a position with a subscriber the figure is the bundle's at its costliest
 (`Lp.bundledFigure`, every branch, currency and tariff at its worst): the subscriber's
@@ -185,28 +195,13 @@ def Lp.etherTariffIn (w : World) (held : Holding) (ask : Ask) : Nat :=
     ((getDelegatedCodeAddress (w.state.get ask.recipient).code).isSome)
     (decide (w.state.get ask.recipient).isEmpty)
 
-/-- **The tight figure**: `Lp.walkFigureOf` with its inputs read off the world `w` the transaction
-lands in, the position as `w` has it (its pool, range and ticks) and the ask. -/
-def Lp.tightFigure : Lp.GasFigure := fun _fork w held ask =>
+/-- **The withdrawal's gas figure**: `Lp.walkFigureOf` with its inputs read off the world `w` the
+transaction lands in, the position as `w` has it (its pool, range and ticks) and the ask. -/
+def Lp.walkFigure : Lp.GasFigure := fun _fork w held ask =>
   let pos := Lp.position w held.t
   Lp.walkFigureOf held.subscribed ask.gas.forCurrency0 ask.gas.forCurrency1
     (decide (pos.key.currency0 = 0)) (Lp.etherTariffIn w held ask) ask.amount
     (tick w pos.key) pos.lo.val pos.hi.val
     (tickInfo w pos.key pos.lo.val).liquidityGross (tickInfo w pos.key pos.hi.val).liquidityGross
-
-/-- **The figure with the modification priced by its branch, the take of the pair uniform.** As
-`Lp.walkFigure`, but for a position without a subscriber removing a nonzero amount, the manager's
-`modifyLiquidity` is priced by the branch the world `w` decides (`Lp.modifyFigureAt` of which ticks
-may be cleared and where `w`'s price lies), in place of `Lp.modifyFigure`; the take of the pair
-stays `Lp.payPairFigure`. A step between `Lp.walkFigure` and `Lp.tightFigure`. -/
-def Lp.walkFigureMid : Lp.GasFigure := fun _fork w held ask =>
-  let pos := Lp.position w held.t
-  let modify := if ask.amount = 0 then Lp.modifyFigure
-    else Lp.modifyFigureAt (Lp.MayClear (tickInfo w pos.key pos.lo.val).liquidityGross ask.amount)
-      (Lp.MayClear (tickInfo w pos.key pos.hi.val).liquidityGross ask.amount)
-      (Lp.priceSide (tick w pos.key) pos.lo.val pos.hi.val)
-  if held.subscribed then Lp.bundledFigure ask.gas.forCurrency0 ask.gas.forCurrency1
-  else 4258 + Lp.passing (3690 + Lp.passing (23971 + modify +
-    (841 + (650 + Lp.payPairFigure ask.gas.forCurrency0 ask.gas.forCurrency1))))
 
 end Blanc.V4

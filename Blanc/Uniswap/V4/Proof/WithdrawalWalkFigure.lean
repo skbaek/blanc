@@ -5,10 +5,13 @@ import Blanc.Uniswap.V4.Headline.GasFigure
 /-!
 # The walks run within the gas figure
 
-`Lp.walkFigure` (`Headline/GasFigure.lean`) states its charges as plain numerals. Here they are the
-floors the walks of the deployed bytes take: the removal's figure is `Lp.withdrawGasFloor false`
-and the bundle's is `Lp.withdrawGasFloorBundled`, so gas covering the figure covers the floor the
-join theorems ask for.
+`Lp.walkFigure` and `Lp.uniformFigure` (`Headline/GasFigure.lean`) state their charges as plain
+numerals. Here they are the floors the walks of the deployed bytes take: the uniform removal figure
+is `Lp.withdrawGasFloor false` and the bundle's is `Lp.withdrawGasFloorBundled`, so gas covering the
+uniform figure covers the floor the join theorems ask for; `Lp.walkFigure` is at most the uniform
+figure (`Lp.walkFigure_le_uniform`), and the removal's walk runs within the branch figure it reads
+(`Lp.modifyWithin_figure`). That the joins' floor at the branch and tariff the landing world
+decides is within `Lp.walkFigure` is `Lp.tightFloor_le` (`WithdrawalTakeFigure.lean`).
 -/
 
 namespace Blanc.V4
@@ -25,31 +28,31 @@ theorem Lp.removalFigure_eq (g0 g1 : Nat) :
 theorem Lp.bundledFigure_eq (g0 g1 : Nat) :
     Lp.bundledFigure g0 g1 = Lp.withdrawGasFloorBundled g0 g1 := rfl
 
-/-- **The walks' gas figure covers the removal's floor** for a position with no subscriber. -/
-theorem Lp.walkFigure_covers {fork : Fork} {w : World} {held : Holding} {ask : Ask} {G : Nat}
-    (h : Lp.walkFigure fork w held ask ≤ G) (unsubscribed : held.subscribed = false) :
+/-- **The uniform gas figure covers the removal's floor** for a position with no subscriber. -/
+theorem Lp.uniformFigure_covers {fork : Fork} {w : World} {held : Holding} {ask : Ask} {G : Nat}
+    (h : Lp.uniformFigure fork w held ask ≤ G) (unsubscribed : held.subscribed = false) :
     Lp.withdrawGasFloor false (ask.gas.forSide .token0) (ask.gas.forSide .token1) 0 ≤ G := by
-  simp only [Lp.walkFigure, unsubscribed, Bool.false_eq_true, ↓reduceIte, Lp.removalFigure_eq] at h
+  simp only [Lp.uniformFigure, unsubscribed, Bool.false_eq_true, ↓reduceIte, Lp.removalFigure_eq] at h
   exact h
 
-/-- **The walks' gas figure covers the bundle's floor** for a position with a subscriber. -/
-theorem Lp.walkFigure_covers_bundled {fork : Fork} {w : World} {held : Holding} {ask : Ask}
-    {G : Nat} (h : Lp.walkFigure fork w held ask ≤ G) (subscribed : held.subscribed = true) :
+/-- **The uniform gas figure covers the bundle's floor** for a position with a subscriber. -/
+theorem Lp.uniformFigure_covers_bundled {fork : Fork} {w : World} {held : Holding} {ask : Ask}
+    {G : Nat} (h : Lp.uniformFigure fork w held ask ≤ G) (subscribed : held.subscribed = true) :
     Lp.withdrawGasFloorBundled (ask.gas.forSide .token0) (ask.gas.forSide .token1) ≤ G := by
-  simp only [Lp.walkFigure, subscribed, ↓reduceIte, Lp.bundledFigure_eq] at h
+  simp only [Lp.uniformFigure, subscribed, ↓reduceIte, Lp.bundledFigure_eq] at h
   exact h
 
-/-- **The walks' gas figure covers the removal's floor at the costliest modification and the take
+/-- **The uniform gas figure covers the removal's floor at the costliest modification and the take
 pair's need at any currency and tariff**, for a position with no subscriber. -/
-theorem Lp.walkFigure_floor {c0 : Address} (fork : Fork) (w : World) (held : Holding) (ask : Ask)
+theorem Lp.uniformFigure_floor {c0 : Address} (fork : Fork) (w : World) (held : Holding) (ask : Ask)
     (T0 : Nat) (unsubscribed : held.subscribed = false) :
     Lp.withdrawGasFloorAt 363165
         (Lp.pairNeed c0 T0 (ask.gas.forSide .token0) (ask.gas.forSide .token1)) ≤
-      Lp.walkFigure fork w held ask :=
+      Lp.uniformFigure fork w held ask :=
   (Lp.withdrawGasFloorAt_mono (Lp.pairNeed_le _ _ _ _)).trans
-    (Lp.walkFigure_covers (Nat.le_refl _) unsubscribed)
+    (Lp.uniformFigure_covers (Nat.le_refl _) unsubscribed)
 
-/-! ### The tight figure is at most the walks' figure -/
+/-! ### The walks' figure is at most the uniform figure -/
 
 theorem Lp.passing_mono {a b : Nat} (h : a ≤ b) : Lp.passing a ≤ Lp.passing b := by
   unfold Lp.passing
@@ -90,7 +93,7 @@ theorem Lp.payPairFigureAt_le (ether0 : Bool) (tariff g0 g1 : Nat) :
   unfold Lp.payPairFigureAt Lp.payPairFigure
   exact max_le_max (by omega) (by omega)
 
-/-- **The tight figure over plain inputs is at most the walks' figure**, whatever the inputs. -/
+/-- **The walks' figure over plain inputs is at most the uniform figure**, whatever the inputs. -/
 theorem Lp.walkFigureOf_le (subscribed : Bool) (g0 g1 : Nat) (ether0 : Bool) (tariff amount : Nat) (tick lo hi : Int) (grossLo grossHi : Nat) :
     Lp.walkFigureOf subscribed g0 g1 ether0 tariff amount tick lo hi grossLo grossHi ≤
       (if subscribed then Lp.bundledFigure g0 g1 else Lp.removalFigure g0 g1) := by
@@ -116,9 +119,9 @@ theorem Lp.walkFigureOf_le (subscribed : Bool) (g0 g1 : Nat) (ether0 : Bool) (ta
   · simpa only [Bool.false_eq_true, ↓reduceIte] using hrem
   · simp only [↓reduceIte, Nat.le_refl]
 
-/-- The tight figure is `Lp.walkFigureOf` at the words it reads off the world. -/
-theorem Lp.tightFigure_eq (fork : Fork) (w : World) (held : Holding) (ask : Ask) :
-    Lp.tightFigure fork w held ask =
+/-- The walks' figure is `Lp.walkFigureOf` at the words it reads off the world. -/
+theorem Lp.walkFigure_eq (fork : Fork) (w : World) (held : Holding) (ask : Ask) :
+    Lp.walkFigure fork w held ask =
       Lp.walkFigureOf held.subscribed ask.gas.forCurrency0 ask.gas.forCurrency1
         (decide ((Lp.position w held.t).key.currency0 = 0)) (Lp.etherTariffIn w held ask) ask.amount
         (tick w (Lp.position w held.t).key) (Lp.position w held.t).lo.val (Lp.position w held.t).hi.val
@@ -126,53 +129,14 @@ theorem Lp.tightFigure_eq (fork : Fork) (w : World) (held : Holding) (ask : Ask)
         (tickInfo w (Lp.position w held.t).key (Lp.position w held.t).hi.val).liquidityGross :=
   rfl
 
-/-- **The tight figure is at most the walks' figure**: an owner who signs before knowing the world
-the withdrawal lands in can give the walks' figure. -/
-theorem Lp.tightFigure_le_walkFigure (fork : Fork) (w : World) (held : Holding) (ask : Ask) :
-    Lp.tightFigure fork w held ask ≤ Lp.walkFigure fork w held ask := by
-  rw [Lp.tightFigure_eq]
+/-- **The walks' figure is at most the uniform figure**: an owner who signs before knowing the world
+the withdrawal lands in can give the uniform figure. -/
+theorem Lp.walkFigure_le_uniform (fork : Fork) (w : World) (held : Holding) (ask : Ask) :
+    Lp.walkFigure fork w held ask ≤ Lp.uniformFigure fork w held ask := by
+  rw [Lp.walkFigure_eq]
   refine (Lp.walkFigureOf_le _ _ _ _ _ _ _ _ _ _ _).trans ?_
-  unfold Lp.walkFigure
+  unfold Lp.uniformFigure
   exact Nat.le_refl _
-
-/-- **The figure priced by the modification's branch is at most the walks' figure.** -/
-theorem Lp.walkFigureMid_le_walkFigure (fork : Fork) (w : World) (held : Holding) (ask : Ask) :
-    Lp.walkFigureMid fork w held ask ≤ Lp.walkFigure fork w held ask := by
-  unfold Lp.walkFigureMid Lp.walkFigure Lp.removalFigure
-  cases held.subscribed
-  · have modify : (if ask.amount = 0 then Lp.modifyFigure
-        else Lp.modifyFigureAt
-          (Lp.MayClear (tickInfo w (Lp.position w held.t).key
-            (Lp.position w held.t).lo.val).liquidityGross ask.amount)
-          (Lp.MayClear (tickInfo w (Lp.position w held.t).key
-            (Lp.position w held.t).hi.val).liquidityGross ask.amount)
-          (Lp.priceSide (tick w (Lp.position w held.t).key) (Lp.position w held.t).lo.val
-            (Lp.position w held.t).hi.val)) ≤ Lp.modifyFigure := by
-      split
-      · exact Nat.le_refl _
-      · exact Lp.modifyFigureAt_le _ _ _
-    exact Nat.add_le_add_left (Lp.passing_mono (Nat.add_le_add_left (Lp.passing_mono
-      (Nat.add_le_add_right (Nat.add_le_add_left modify _) _)) _)) _
-  · exact Nat.le_refl _
-
-/-- **The figure priced by the modification's branch covers the removal's floor at that branch**,
-for a position with no subscriber removing a nonzero amount: `Lp.withdrawGasFloorAt` of the branch's
-figure in `w` and the uniform take of the pair. -/
-theorem Lp.walkFigureMid_covers {fork : Fork} {w : World} {held : Holding} {ask : Ask} {G : Nat}
-    (h : Lp.walkFigureMid fork w held ask ≤ G) (unsubscribed : held.subscribed = false)
-    (nonzero : ask.amount ≠ 0) :
-    Lp.withdrawGasFloorAt
-      (Lp.modifyFigureAt
-        (Lp.MayClear (tickInfo w (Lp.position w held.t).key
-          (Lp.position w held.t).lo.val).liquidityGross ask.amount)
-        (Lp.MayClear (tickInfo w (Lp.position w held.t).key
-          (Lp.position w held.t).hi.val).liquidityGross ask.amount)
-        (Lp.priceSide (tick w (Lp.position w held.t).key) (Lp.position w held.t).lo.val
-          (Lp.position w held.t).hi.val))
-      (Blanc.Lift.UniswapV4.PositionManager.GasCallback.takePairBodyGas
-        (ask.gas.forSide .token0) (ask.gas.forSide .token1)) ≤ G := by
-  simp only [Lp.walkFigureMid, unsubscribed, nonzero, Bool.false_eq_true, ↓reduceIte] at h
-  exact h
 
 /-! ### The manager's `modifyLiquidity` within its branch's figure
 
@@ -494,7 +458,7 @@ example : Lp.walkFigureOf false 0 30000 false 0 1 0 (-10) 10 2 2 = 180641 := by 
 example : Lp.walkFigureOf false 0 30000 false 0 1 (-20) (-10) 10 2 2 = 170346 := by decide
 /-- At or above the range, a token in currency 0. -/
 example : Lp.walkFigureOf false 0 30000 false 0 1 20 (-10) 10 2 2 = 170060 := by decide
-/-- The walks' figure at the same budgets. -/
+/-- The uniform figure at the same budgets. -/
 example : Lp.removalFigure 0 30000 = 526619 := by decide
 
 end Blanc.V4

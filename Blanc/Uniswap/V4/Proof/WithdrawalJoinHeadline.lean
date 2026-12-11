@@ -10,12 +10,12 @@ import Blanc.Uniswap.V4.Proof.WithdrawalTakeFigure
 the two takes (`payments`). Both now come from the headline's own pieces:
 `Lp.joinPremises_of_headline'` gives `joined` from `CertainThroughout`, and
 `Lp.removalPaymentSite_of_execution` gives `payments` from the transaction.
-`v4_withdrawn_of_headline_parts` is `Withdrawn` with both discharged, at the tight figure
-`Lp.tightFigure`, through `v4_withdrawn_of_sendsAt` at what the figure reads where the transaction
+`v4_withdrawn_of_headline_parts` is `Withdrawn` with both discharged, at the walks' figure
+`Lp.walkFigure`, through `v4_withdrawn_of_sendsAt` at what the figure reads where the transaction
 lands: the removal's modification (`Lp.modifyNeed landing.world held ask`, which the removal's
 need is within, `Lp.modifyWithin_need`) and the send's tariff (`Lp.etherTariffIn landing.world held
 ask`): `payments` with the pair's tariffs (`Lp.removalPaymentSiteAt_of_execution`), and the walks'
-floor at both within the tight figure (`Lp.tightFloor_le`).
+floor at both within the walks' figure (`Lp.tightFloor_le`).
 -/
 
 namespace Blanc.V4
@@ -112,7 +112,7 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift
 
 /-- **The withdrawal is withdrawn, from the headline's pieces.**
 
-Headline pieces: `forks`, `sends` (at the tight gas figure `Lp.tightFigure`), `run`, `behave`, `minimaMet`, `certain`, `read`, `same`.
+Headline pieces: `forks`, `sends` (at the walks' gas figure `Lp.walkFigure`), `run`, `behave`, `minimaMet`, `certain`, `read`, `same`.
 
 Two hypotheses remain beside them:
 * `unsubscribed`: the position has no subscriber; the subscribed case is being split off and
@@ -129,7 +129,7 @@ theorem v4_withdrawn_of_headline_parts {hist : History}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.tightFigure landing tx admitted held ask)
+    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))

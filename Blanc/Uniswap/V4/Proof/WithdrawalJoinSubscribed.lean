@@ -203,7 +203,7 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
+    (sends : SendsAs Lp.uniformFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -526,7 +526,7 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
+    (sends : SendsAs Lp.uniformFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -585,7 +585,7 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
   have covered : Lp.withdrawGasFloorBundled (ask.gas.forSide .token0) (ask.gas.forSide .token1) ≤
       execution.running.state.machine.gasLeft := by
     rw [machine, gasLeft]
-    exact Lp.walkFigure_covers_bundled covers subscribed
+    exact Lp.uniformFigure_covers_bundled covers subscribed
   have floor := Lp.withdrawGasFloor_of_bundled covered
   have big : 300000 ≤ execution.running.state.machine.gasLeft := by
     have h := covered
@@ -682,13 +682,13 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
 /-- **Uniswap v4: a liquidity provider can withdraw**, from the headline's pieces, for a position
 with or without a subscriber: `v4_withdrawn_of_headline_parts` without, `v4_withdrawn_subscribed`
 with. The subscriber's premises are guarded by the case; `outsideKept` serves both. At the tight
-figure `Lp.tightFigure`; for a subscribed position it is the walks' figure, the bundle's
-(`Lp.walkFigure_le_tightFigure_of_subscribed`). -/
+figure `Lp.walkFigure`; for a subscribed position it is the uniform figure, the bundle's
+(`Lp.uniformFigure_le_walkFigure_of_subscribed`). -/
 theorem v4_withdrawn_of_headline_parts' {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.tightFigure landing tx admitted held ask)
+    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -710,7 +710,7 @@ theorem v4_withdrawn_of_headline_parts' {hist : History} {freshAt posmFreshAt re
   · exact v4_withdrawn_of_headline_parts forks sends run behave minimaMet certain read same subscribed
       outsideKept
   · exact v4_withdrawn_subscribed forks
-      (Lp.sendsAs_of_le (Lp.walkFigure_le_tightFigure_of_subscribed _ _ _ _ subscribed) sends) run behave minimaMet certain read same subscribed
+      (Lp.sendsAs_of_le (Lp.uniformFigure_le_walkFigure_of_subscribed _ _ _ _ subscribed) sends) run behave minimaMet certain read same subscribed
       subscriberSet (subscriberReturns subscribed) outsideKept (subscriberLock subscribed)
 
 end Blanc.V4.Headline

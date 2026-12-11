@@ -1392,7 +1392,7 @@ theorem Lp.removalPaymentSite_of_execution {hist : History}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
+    (sends : SendsAs Lp.uniformFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -1451,7 +1451,7 @@ theorem Lp.removalPaymentSite_of_execution {hist : History}
         (Lp.landingSeeds landing execution execution.running.state.world held.t) site access after := by
   intro callback state site access after atSite actual receipt
   exact (Lp.removalPaymentSiteKept_of_execution forks sends run behave minimaMet joined read same
-    unsubscribed (Lp.modifyWithin_max _ _ _ _) (Lp.walkFigure_floor _ _ _ _ 36600 unsubscribed) callback state site access after atSite actual receipt).1
+    unsubscribed (Lp.modifyWithin_max _ _ _ _) (Lp.uniformFigure_floor _ _ _ _ 36600 unsubscribed) callback state site access after atSite actual receipt).1
 
 end
 

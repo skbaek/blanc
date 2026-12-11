@@ -45,5 +45,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.sendsAs_of_le
   [propext, Classical.choice, Quot.sound]
 
-#expect_axioms Blanc.V4.Lp.walkFigure_le_tightFigure_of_subscribed
+#expect_axioms Blanc.V4.Lp.uniformFigure_le_walkFigure_of_subscribed
   [propext, Classical.choice, Quot.sound]

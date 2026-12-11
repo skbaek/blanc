@@ -1,7 +1,7 @@
 import Blanc.Uniswap.V4.Proof.WithdrawalFigureTie
 import AxiomAudit
 
-/-! # Axiom audit for the words the tight gas figure reads, where the walks read them -/
+/-! # Axiom audit for the words the walks' gas figure reads, where the walks read them -/
 
 #expect_axioms Blanc.V4.Lp.transactionPrepare_state [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.prepared_frame_eq [propext, Classical.choice, Quot.sound]
@@ -39,7 +39,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.modifyFigureAt_ge []
 #expect_axioms Blanc.V4.Lp.modifyBudget_le_figure_of_booked [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.modifyWithin_figure [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Lp.walkFigureMid_le_walkFigure [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Lp.walkFigureMid_covers [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Lp.walkFigure_floor [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.uniformFigure_floor [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.payPairFigureAt_le [propext, Quot.sound]

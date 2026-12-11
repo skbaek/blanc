@@ -1,9 +1,9 @@
 import Blanc.Uniswap.V4.Proof.WithdrawalJoinExec
 
 /-!
-# The words the tight gas figure reads, where the walks read them
+# The words the walks' gas figure reads, where the walks read them
 
-`Lp.tightFigure` (`Headline/GasFigure.lean`) is read off the world the transaction lands in,
+`Lp.walkFigure` (`Headline/GasFigure.lean`) is read off the world the transaction lands in,
 `landing.world`. The walks branch on the same words at the frames that read them. This module
 ties the two, along the actual run of the withdrawal (`SendsAs`, `IsRunAs`), one lemma per group
 of words, each concluding that the read at the walk's frame world is the read at
@@ -43,7 +43,7 @@ of words, each concluding that the read at the walk's frame world is the read at
 * **A subscribed position.** Its request is the bundle; the `unsubscribe` runs first and notifies
   the subscriber, outside code, which can move the pool's price, change the ticks' liquidity and
   pay or create the recipient. The ties above then hold at the removal leg's own start world `W1`
-  (the world after `unsubscribe`), not at `landing.world`; `Lp.tightFigure` read at
+  (the world after `unsubscribe`), not at `landing.world`; `Lp.walkFigure` read at
   `landing.world` prices a run that may not be the one that happens.
 * **A recipient that is the sender.** Preparing raises the sender's nonce and takes its fee. The
   sender is not empty where the call starts (`Lp.sender_nonempty_at_entry`: admission bounds its
@@ -332,7 +332,7 @@ branch figure read where the transaction lands**: the two ticks' gross liquidity
 and the range, at any world with the accounts of the world the call starts in
 (`Lp.tickInfo_tie`, `Lp.tick_tie`, `Lp.position_tie`). With
 `Lp.modifyBudget_le_figure_of_booked` this bounds the walk's budget by the figure
-`Lp.tightFigure` charges for the removal (`Lp.walkFigureOf`'s `modify`). -/
+`Lp.walkFigure` charges for the removal (`Lp.walkFigureOf`'s `modify`). -/
 theorem Lp.modifyFigureAt_tie {gasFigure : Lp.GasFigure} {hist : History}
     {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
     {held : Holding} {ask : Ask} {execution : TopLevel.Execution} {w : World}

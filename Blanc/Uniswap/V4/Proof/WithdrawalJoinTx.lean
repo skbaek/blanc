@@ -437,8 +437,8 @@ subscriber, in any pool (currency 0 ether or a token), for every ask: the reques
 ask's deadline, minima and recipient word (`Ask.recipientWord`: the recipient, or `1`, the
 sender's alias, which `RecipientFits` ties to the owner, who sends it).
 
-The premises are the headline's (`forks`, `sends` at the walks' gas figure `Lp.walkFigure`, whose
-cover of the removal's floor is `Lp.walkFigure_covers`, `run`, `behave` with `PlainRecipient`,
+The premises are the headline's (`forks`, `sends` at the uniform gas figure `Lp.uniformFigure`, whose
+cover of the removal's floor is `Lp.uniformFigure_covers`, `run`, `behave` with `PlainRecipient`,
 `minimaMet`, `read`),
 integrity's `same`, and
 `joined`, stated exactly as `Lp.joinPremises_of_headline'` concludes it (the contracts' code, the
@@ -627,8 +627,8 @@ subscriber, in any pool (currency 0 ether or a token), for every ask: the reques
 ask's deadline, minima and recipient word (`Ask.recipientWord`: the recipient, or `1`, the
 sender's alias, which `RecipientFits` ties to the owner, who sends it).
 
-The premises are the headline's (`forks`, `sends` at the walks' gas figure `Lp.walkFigure`, whose
-cover of the removal's floor is `Lp.walkFigure_covers`, `run`, `behave` with `PlainRecipient`,
+The premises are the headline's (`forks`, `sends` at the uniform gas figure `Lp.uniformFigure`, whose
+cover of the removal's floor is `Lp.uniformFigure_covers`, `run`, `behave` with `PlainRecipient`,
 `minimaMet`, `read`),
 integrity's `same`, and
 `joined`, stated exactly as `Lp.joinPremises_of_headline'` concludes it (the contracts' code, the
@@ -654,7 +654,7 @@ theorem v4_withdrawn_of_sends {hist : History} {freshAt posmFreshAt readAt : Nat
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
+    (sends : SendsAs Lp.uniformFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -717,6 +717,6 @@ theorem v4_withdrawn_of_sends {hist : History} {freshAt posmFreshAt readAt : Nat
   v4_withdrawn_of_sendsAt forks sends run behave minimaMet joined read same unsubscribed
     (fun callback state site access after atSite actual receipt =>
       (payments callback state site access after atSite actual receipt).worst)
-    (Lp.modifyWithin_max _ _ _ _) (Lp.walkFigure_floor _ _ _ _ _ unsubscribed) outsideKept
+    (Lp.modifyWithin_max _ _ _ _) (Lp.uniformFigure_floor _ _ _ _ _ unsubscribed) outsideKept
 
 end Blanc.V4.Headline
