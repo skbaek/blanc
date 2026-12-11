@@ -115,3 +115,4 @@ import AxiomAudit
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt.increaseSpecArgsE [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt.mintWalkAtOfE [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt.mintSpecArgsOfE [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.HandlerMint.mintFrontAtOfN [propext, Classical.choice, Quot.sound]

@@ -369,7 +369,8 @@ theorem increaseSpecArgsE (rules : F.start.context.block.rules.stateGas = none)
 
 /-- **The mint from its entry `0x478a`, with its call data and its maxima**: as `mintWalkAtOf`,
 `hCall` also handed that at the frame's end the reply's first word passes the maxima `a4`, `a5`
-(`HandlerMintCall.mintCallE`). -/
+(`HandlerMintCall.mintCallE`), and the token number's slot (`HandlerMint.MintSlotAt`: `T` was
+`nextTokenId`'s word where the mint's first store set it to `T + 1`). -/
 theorem mintWalkAtOfE (rules : F.start.context.block.rules.stateGas = none)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World}
     {a0 a1 a2 a3 a4 a5 a6 a7 a8 ret : U256} {rest : List U256} (hS : ∀ x, MintStoreOf F a6 x → S x)
@@ -381,7 +382,8 @@ theorem mintWalkAtOfE (rules : F.start.context.block.rules.stateGas = none)
       calldataWord s.child.message.context.calldata 6 = ((Bytes.toU256 [2]).signextend a2).toNat →
       calldataWord s.child.message.context.calldata 7 = a3.toNat →
       calldataWord s.child.message.context.calldata 8 = T.toNat →
-      HookAt F s.child.message.context.calldata a7 a8 → AtEnd F s (fun _ v2 => MaxIn v2 a4 a5) → C x s)
+      HookAt F s.child.message.context.calldata a7 a8 → AtEnd F s (fun _ v2 => MaxIn v2 a4 a5) →
+      MintSlotAt F g T → C x s)
     (len : a8.toNat < 2 ^ 64) (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_478a_c268 ek) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: a8 :: ret :: rest)
@@ -390,15 +392,16 @@ theorem mintWalkAtOfE (rules : F.start.context.block.rules.stateGas = none)
       mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
       Ahead F S C mid none) :
     Ahead F S C nd ek :=
-  mintFrontAtOf hS hs hc hst hm hw fmp fun _ g T _ _ _ _ mintAt seen2 hs hc hst hm hw f low t8 t32 h8 hL =>
+  mintFrontAtOfN hS hs hc hst hm hw fmp fun _ g T _ _ _ _ mintAt seen2 hs hc hst hm hw f low t8 t32 h8 hL slot =>
     HandlerMintCall.mintCallE rules (fun x s loc pre sp sel w5 w6 liq word hl hd fin =>
       hCall g T x s mintAt seen2 h8 loc pre sp sel (by rw [w5, signextend_two_twice t8])
-        (by rw [w6, signextend_two_twice t32]) (by rw [← hL]; exact liq) word ⟨hl, hd⟩ fin) len low f hs hc
+        (by rw [w6, signextend_two_twice t32]) (by rw [← hL]; exact liq) word ⟨hl, hd⟩ fin slot) len low f hs hc
       hst hm hw k
 
 /-- **The mint's spec with its call data, its owner and its maxima**: as `mintSpecArgsOf`, the
 obligation also handed that at the frame's end the reply's first word passes the maxima (the
-arguments `a4`, `a5`, the parameter slice's words `8` and `9`). -/
+arguments `a4`, `a5`, the parameter slice's words `8` and `9`), and the token number slot
+(`MintSlotAt`: `T` was `nextTokenId`'s word, which the mint's first store set to `T + 1`). -/
 theorem mintSpecArgsOfE (rules : F.start.context.block.rules.stateGas = none) :
     BodySpec F S C t_478a_c268 9 fun args =>
       (∀ x, MintStoreOf F (args.getD 6 0) x → S x) ∧
@@ -410,12 +413,12 @@ theorem mintSpecArgsOfE (rules : F.start.context.block.rules.stateGas = none) :
         calldataWord s.child.message.context.calldata 7 = (args.getD 3 0).toNat →
         calldataWord s.child.message.context.calldata 8 = T.toNat →
         HookAt F s.child.message.context.calldata (args.getD 7 0) (args.getD 8 0) →
-        AtEnd F s (fun _ v2 => MaxIn v2 (args.getD 4 0) (args.getD 5 0)) → C x s) ∧
+        AtEnd F s (fun _ v2 => MaxIn v2 (args.getD 4 0) (args.getD 5 0)) → MintSlotAt F g T → C x s) ∧
       (args.getLastD 0).toNat < 2 ^ 64 := by
   intro nd ek M args ret rest hlen pre fmp hs hc hst hm k
   match args, hlen, pre, hst with
   | [a0, a1, a2, a3, a4, a5, a6, a7, a8], _, pre, hst =>
-    exact mintWalkAtOfE rules pre.1 (fun g T x s mintAt seen2 _ loc pre' sp sel w5 w6 liq word hk fin =>
-      pre.2.1 g T x s mintAt seen2 loc pre' sp sel w5 w6 liq word hk fin) pre.2.2 fmp hs hc hst hm rfl k
+    exact mintWalkAtOfE rules pre.1 (fun g T x s mintAt seen2 _ loc pre' sp sel w5 w6 liq word hk fin slot =>
+      pre.2.1 g T x s mintAt seen2 loc pre' sp sel w5 w6 liq word hk fin slot) pre.2.2 fmp hs hc hst hm rfl k
 
 end Blanc.Lift.UniswapV4.PositionManager.HandlerArgsAt
