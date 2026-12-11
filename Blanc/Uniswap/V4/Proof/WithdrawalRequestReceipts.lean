@@ -46,6 +46,44 @@ theorem withdrawalCallback_removal_after {min0 min1 : Nat} {r : Frame.Running} {
       | nil => exact rows.2.elim
       | cons next tail => exact first_success_world run shape success
 
+/-- **The first take's checkpoint holds where the removal resumes the callback**: the rows'
+`firstOK` is recorded at the world the removal returned in, which is where the callback's item
+for it resumed. -/
+theorem withdrawalCallback_firstOK_after {firstOK middleOK : World → Prop} {min0 min1 : Nat}
+    {r : Frame.Running} {e : Frame.Run.End} (run : Frame.Run r e)
+    {W : World} {a recipient : Address} {t : U256} {x : Nat} {removal : CallMade}
+    (posm : Lp.RunsPosm r.context)
+    (recorded : Lp.WithdrawalCallbackCallsWith firstOK middleOK W a t x min0 min1 recipient
+      (calls (tried run)))
+    (found : Item.call removal.call removal.inside removal.after ∈ calls (tried run))
+    (role : ByPosmToManager selModifyLiquidity removal.call) :
+    firstOK removal.after := by
+  have saved := recorded
+  obtain ⟨site, access, after, middle, delta, fees, firstChecked, _, _, rows⟩ := saved
+  generalize shape : calls (tried run) = items at rows
+  cases items with
+  | nil => exact rows.elim
+  | cons item tail =>
+    cases item with
+    | step => exact rows.elim
+    | call c inner resumed =>
+      have head : Item.call c inner resumed ∈ calls (tried run) := by rw [shape]; exact List.mem_cons_self
+      have atManager := rows.1.1.2.1
+      have headRole : ByPosmToManager selModifyLiquidity c := by
+        refine ⟨⟨r.context, caller_of_mem_calls_tried run head, posm⟩, ?_, ?_⟩
+        · rw [atManager]; exact managerWord_toAddress
+        · rw [atManager]
+          change calldataSelector (PositionManager.GasCallback.modifyCalldata _) = selModifyLiquidity
+          simp only [PositionManager.GasCallback.modifyCalldata, List.append_assoc,
+            calldataSelector_append_four (by rfl : ([0x5a, 0x6b, 0xcf, 0xda] : Bytes).length = 4)]
+          decide +kernel
+      have same : removal = ⟨c, inner, resumed⟩ :=
+        withdrawalCallback_removal_unique recorded.forget found head role headRole
+      obtain ⟨_, _, _, g, meter, sub, trail, result⟩ := rows.1
+      subst same
+      rw [withdrawalCallback_removal_after run posm recorded.forget found role result]
+      exact firstChecked
+
 /-- The callback's singleton committed removal returned a two-word reply in some world, and
 the callback's recorded call item for it resumed in exactly that world. -/
 theorem withdrawalCallback_committedRemoval_after {min0 min1 : Nat} {r : Frame.Running} {e : Frame.Run.End}
@@ -121,7 +159,13 @@ theorem withdrawalRequest_paidAsOwedAt {min0 min1 : Nat} {W : World} {root : Cal
       (∃ g meter sub trail, removal.call.result =
         .ok (.success (delta.toBytes ++ fees.toBytes) g meter after sub trail)) ∧
       removal.after = after ∧ Lp.RemovedExactly removal.call.start held.t ask.amount after ∧
-      PaidAsOwedAt books held ask removal.call.start root.kept := by
+      PaidAsOwedAt books held ask removal.call.start root.kept ∧
+      (∃ (running : Frame.Running) (raw : Except Fault Frame.Exit) (run : Frame.Run running (.exit raw)),
+        Lp.RunsPosm running.context ∧
+        Lp.WithdrawalCallbackCalls W root.call.message.context.caller held.t ask.amount min0 min1 rword
+          (calls (tried run)) ∧
+        Item.call removal.call removal.inside removal.after ∈ calls (tried run)) ∧
+      ∃ G, Proof.RelOn seeds removal.after G := by
   obtain ⟨callback, actual, running, raw, run, _, who, rows, enclosed, modifies, scope, found, role, start, exactRemoval⟩ :=
     withdrawalRequest_encloses_callbackWith posm recorded opens
   have unique (c : CallMade) (seen : Item.call c.call c.inside c.after ∈ calls (tried run))
@@ -148,6 +192,8 @@ theorem withdrawalRequest_paidAsOwedAt {min0 min1 : Nat} {W : World} {root : Cal
     (Lp.FirstPaysOut.apart firstPays root.call.message.context) books.forCurrency1.token.addr_ne_zero apart
     rows.forgetFloors.forget seen sel)
   exact ⟨removal, after, delta, fees, scope _ (mem_ownCalls_of_immediate rawMember), only, sel,
-    (congrArg (fun c : CallMade => c.call.start) (unique removal seen sel)).trans start, ⟨g, meter, sub, trail, result⟩, resumed, removed, owed⟩
+    (congrArg (fun c : CallMade => c.call.start) (unique removal seen sel)).trans start, ⟨g, meter, sub, trail, result⟩, resumed, removed, owed,
+    ⟨running, raw, run, who, rows.forgetFloors.forget, seen⟩,
+    (withdrawalCallback_firstOK_after run who rows.forgetFloors seen sel).2.2⟩
 
 end Blanc.V4.Headline

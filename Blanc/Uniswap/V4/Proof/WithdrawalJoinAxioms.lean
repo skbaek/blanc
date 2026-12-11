@@ -7,4 +7,3 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.Lp.noRequest_of_lockWord [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.withdrawal_returnsTo_of_run [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.Lp.returnsBack_of_item [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Headline.withdrawal_join_of_frame [propext, Classical.choice, Quot.sound]

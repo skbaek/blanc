@@ -6,9 +6,9 @@ import Blanc.Uniswap.V4.Proof.WithdrawalExactSlots
 /-!
 # The withdrawal join with the per-site premises discharged
 
-`Blanc.V4.Headline.withdrawal_join_of_frame` takes, at each actual modification site of the
-request's callback, the removal's accounting conditions (`core`) and the callback's funded finish
-(`funded`). Here both are produced at the site the walk reaches:
+The request walk (`Lp.withdrawalUntil_negative_fundedExact`) takes, at each actual modification
+site of the request's callback, the removal's accounting conditions (`core`) and the callback's
+funded finish (`funded`). Here both are produced at the site the walk reaches:
 
 * `core` by `Lp.negativeModifyCore_of_books`, from the books' facts at the world the request
   starts in (a ghost related to it over preimages `S` that list the position's, the lock facts,
@@ -491,8 +491,8 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift Blanc.Lift.UniswapV4
 open PositionManager.GasCallback (modifyChild NegativeModifyCallbackReceipt)
 
 /-- **The withdrawal join from the request's frame, with the per-site premises discharged** (a
-positive amount, no subscriber). As `withdrawal_join_of_frame`, with its per-site `core` and
-`funded` and its hash premise `Lp.WordsApart` produced by
+positive amount, no subscriber). The request walk's per-site `core` and `funded` and its hash
+premise `Lp.WordsApart` are produced by
 `Lp.withdrawalUntil_negative_fundedExactOfBooks`, the seed bookkeeping fixed (no outer pending
 amount; the position manager's two deltas listed after the seeds), and the subscriber flag read
 off `Lp.hasSubscriber`. Still taken:
@@ -573,6 +573,9 @@ theorem withdrawal_join_of_frame_books {min0 min1 : Nat} {f : Frame} {root : Cal
     (endpoints : ∀ (removal : CallMade) (w' : World), liquidityCallsIn root.kept = [removal] →
       removal.call.start = Lp.callbackWorld W root.call.message.context.caller →
       Lp.RemovedExactly removal.call.start held.t ask.amount removal.after →
+      Lp.RecordFlagKept removal.call.start held.t removal.after →
+      (∃ G, Proof.RelOn (seeds ++ [deltaPre Posm.addr held.pool.currency0,
+        deltaPre Posm.addr books.forCurrency1.token.addr]) removal.after G) →
       ReturnsTo root.call.result w' → Lp.WithdrawalEndpoints held ask removal w') :
     WithdrawnIn books held ask root.call.result root.kept := by
   have ctxEq : root.call.message.context = f.message.context := by rw [message]
@@ -605,7 +608,7 @@ theorem withdrawal_join_of_frame_books {min0 min1 : Nat} {f : Frame} {root : Cal
   exact withdrawal_join (by rw [ctxEq]; exact ⟨hrec, hcode⟩) token pool
     (paid.mono fun sender => ⟨sender.trans (by rw [ctxEq]), prot⟩) apart
     recorded opens (le_refl 0) tokenMember pays (le_refl 0) (List.mem_append_right _ (.head _)) (fun _ => firstPays)
-    returns fun removal only start removed =>
-      endpoints removal out.world only start removed returns
+    returns prot fun removal only start removed kept related =>
+      endpoints removal out.world only start removed kept related returns
 
 end Blanc.V4.Headline

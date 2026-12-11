@@ -496,6 +496,9 @@ theorem withdrawal_join_of_frame_books_zero {f : Frame} {root : CallMade} {s : F
     (endpoints : ∀ (removal : CallMade) (w' : World), liquidityCallsIn root.kept = [removal] →
       removal.call.start = Lp.callbackWorld W root.call.message.context.caller →
       Lp.RemovedExactly removal.call.start held.t ask.amount removal.after →
+      Lp.RecordFlagKept removal.call.start held.t removal.after →
+      (∃ G, Proof.RelOn (seeds ++ [deltaPre Posm.addr held.pool.currency0,
+        deltaPre Posm.addr books.forCurrency1.token.addr]) removal.after G) →
       ReturnsTo root.call.result w' → Lp.WithdrawalEndpoints held ask removal w') :
     WithdrawnIn books held ask root.call.result root.kept := by
   rcases ask with ⟨amount, recipient, payGas⟩
@@ -531,8 +534,8 @@ theorem withdrawal_join_of_frame_books_zero {f : Frame} {root : CallMade} {s : F
   exact withdrawal_join (by rw [ctxEq]; exact ⟨hrec, hcode⟩) token pool
     (paid.mono fun sender => ⟨sender.trans (by rw [ctxEq]), prot⟩) apart
     recorded opens (le_refl 0) tokenMember pays (le_refl 0) (List.mem_append_right _ (.head _)) (fun _ => firstPays)
-    returns fun removal only start removed =>
-      endpoints removal out.world only start removed returns
+    returns prot fun removal only start removed kept related =>
+      endpoints removal out.world only start removed kept related returns
 
 /-- **The minima where the request starts, from `MinimaMet`.** A removal among what was tried
 that starts in the callback's world for a request starting in `W` reads the ask's minima against
@@ -614,6 +617,9 @@ theorem withdrawal_join_of_frame_books_any {min0 min1 : Nat} {f : Frame} {root :
     (endpoints : ∀ (removal : CallMade) (w' : World), liquidityCallsIn root.kept = [removal] →
       removal.call.start = Lp.callbackWorld W root.call.message.context.caller →
       Lp.RemovedExactly removal.call.start held.t ask.amount removal.after →
+      Lp.RecordFlagKept removal.call.start held.t removal.after →
+      (∃ G, Proof.RelOn (seeds ++ [deltaPre Posm.addr held.pool.currency0,
+        deltaPre Posm.addr books.forCurrency1.token.addr]) removal.after G) →
       ReturnsTo root.call.result w' → Lp.WithdrawalEndpoints held ask removal w') :
     WithdrawnIn books held ask root.call.result root.kept := by
   rcases Nat.eq_zero_or_pos ask.amount with hzero | hx
