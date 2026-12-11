@@ -319,8 +319,9 @@ def Lp.PayGas.forSide (gas : Lp.PayGas) : Side → Nat
   | .token1 => gas.forCurrency1
 
 /-- The gas figure: one number per fork for the whole call, from whether the token has a
-subscriber and the gas each paying call is given. -/
-abbrev Lp.GasFigure : Type := Fork → Bool → Lp.PayGas → Nat
+subscriber, the gas each paying call is given, and the world the call's transaction lands on,
+where the charges that vary with the state are read. -/
+abbrev Lp.GasFigure : Type := Fork → Bool → Lp.PayGas → World → Nat
 
 /-! ### The run -/
 

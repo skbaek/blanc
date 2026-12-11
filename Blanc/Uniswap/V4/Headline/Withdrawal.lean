@@ -587,12 +587,14 @@ def AdmittedNext {hist : History} (landing : BlockInProgress hist) (tx : Jaune.T
   Transaction.admit landing.block landing.state landing.txs.final.toBlockOutput tx
     landing.earlier.length = .ok admitted
 
-/-- **The transaction's gas, less its intrinsic cost, covers the gas figure**: the figure for a
-position with a subscriber, which includes the subscriber's allowance, or for one without. -/
+/-- **The transaction's gas, less its intrinsic cost, covers the gas figure** for the world where
+it lands (`landing.world`, before its nonce and fee are taken, which change only the sender's
+nonce and balance): the figure for a position with a subscriber, which includes the subscriber's
+allowance, or for one without. -/
 def CoversGas (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress hist)
     (tx : Jaune.Transaction)
     (admitted : Transaction.Admitted) (subscribed : Bool) (gas : Lp.PayGas) : Prop :=
-  gasFigure landing.block.fork subscribed gas ≤
+  gasFigure landing.block.fork subscribed gas landing.world ≤
     (allocateEvmGas landing.block.rules tx.gasLimit admitted.intrinsicGas).executionGas
 
 /-- **The owner sends the withdrawal as the block's next transaction, which the block admits with record `admitted`.** How each part is settled:
@@ -611,8 +613,8 @@ chosen, except part 3.
 6. It is a fee-market (EIP-1559) transaction, what wallets send by default.
 7. It is sent to the position manager, with no value; its data is the withdrawal request for the
    ask (`requestOf`).
-8. Its gas covers the gas figure (the figure for the costliest listed fork covers whichever fork
-   the block is under). -/
+8. Its gas covers the gas figure for the world where it lands (the figure for the costliest
+   listed fork covers whichever fork the block is under). -/
 def SendsAs (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInProgress hist)
     (tx : Jaune.Transaction)
     (admitted : Transaction.Admitted) (held : Holding) (ask : Ask) : Prop :=
@@ -1027,9 +1029,9 @@ So it succeeds unless: a call reaches the position manager from the zero address
 may act on the position touches it first or inside the withdrawal; a token breaks the rules, does
 not pay out, or exists in such quantity that the manager holds `2^127` of it; the recipient of
 ether has code that refuses it, or delegates to code before the withdrawal lands; the transaction
-carries less gas than the figure `gasFigure`; the principal where the removal starts is below a
-minimum; two hashes land within 8 slots of each other; or the
-chain has moved to a fork not on the list.
+carries less gas than the figure `gasFigure` for the world it lands on; the principal where the
+removal starts is below a minimum; two hashes land within 8 slots of each other; or the chain has
+moved to a fork not on the list.
 
 Left out from the start: pools whose hook can refuse a removal; senders who are approved for the
 position but do not own it.
@@ -1061,7 +1063,7 @@ def v4_withdraws_headline (gasFigure : Lp.GasFigure) : Prop :=
     ReadAtBlockEnds hist freshAt posmFreshAt readAt held →
     -- Her transaction: from the owner, a fee-market transaction to the position manager carrying
     -- the request for `ask` (its deadline not past in `landing`), admitted as the next transaction
-    -- of `landing`, with gas covering `gasFigure`.
+    -- of `landing`, with gas covering `gasFigure` for the world where it lands.
     Sends gasFigure landing tx held ask →
     -- The execution of the transaction's call: everything it did, from start to finish.
     ∃ execution, IsRun landing tx execution ∧

@@ -164,7 +164,7 @@ def NotPast (deadline : Nat) (made : Call) : Prop :=
 3. Its data is the withdrawal request for the position and the ask (`requestOf`): the amount, the
    deadline, the minima and the recipient word.
 4. The ask's deadline has not passed.
-5. It is given at least the gas figure.
+5. It is given at least the gas figure, for the world where it starts.
 6. It leaves each paying call at least `depth` call levels: the position manager, the manager's
    `unlock`, the callback and the manager's `take` use four, and the bundle one more.
 7. The ask fits the position as read. -/
@@ -173,7 +173,8 @@ def Asks (gasFigure : Lp.GasFigure) (held : Holding) (ask : Ask) (depth : Nat)
   IsPlainCallTo made Posm.addr ∧ Lp.RunsPosm made.message.context ∧
     made.message.context.calldata = requestOf held ask ∧
     NotPast ask.deadline made ∧
-    gasFigure made.message.context.block.fork held.subscribed ask.gas ≤ made.message.gas ∧
+    gasFigure made.message.context.block.fork held.subscribed ask.gas made.start ≤
+      made.message.gas ∧
     depth + 5 ≤ made.message.context.depthLeft ∧ AskFits held ask
 
 /-! ## 3. Where the call starts -/
