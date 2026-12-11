@@ -18,6 +18,11 @@ holds at every read the frame makes.
   `isNotLocked` check (its `TLOAD` is not a handler read: `reads_noSub`), stores `CALLER` into the
   lock word with `TSTORE`, and enters the action loop (`177`), whose closure has no `TSTORE`
   (`loop_noTStore`).
+* `withoutUnlock_spawnHeld`: the same walk shows the holder is the frame's caller at every call
+  the frame makes (`SpawnHeld`), with the same proviso. Both are cases of `withoutUnlock_armBy`,
+  which walks the arm for any property that holds at nodes running neither a `TLOAD` nor a message
+  operation (`AwayBy`), at the `isNotLocked` check, and wherever the holder is the caller
+  (`held_regionBy`, the action loop).
 * `callback_fromManager`: for `unlockCallback`, the frame's caller is the pool manager at every
   read: the `onlyPoolManager` check (`0x18b5`) comes before any, and its failing side reverts.
 
@@ -62,6 +67,32 @@ theorem Away.tree {Φ : Frame.Run.Node → Prop} (away : Away Φ) {x : Frame.Run
     (hcode : x.start.context.code = code) : Φ x :=
   away.here hcode (by rw [hs.headOp_eq]; exact hf)
 
+/-- Admits every operation but a `TLOAD` and a message operation. -/
+def plainOp : Option Op → Bool
+  | some (.next (.message _)) => false
+  | o => notTLoad o
+
+theorem notTLoad_of_plainOp {o : Option Op} (h : plainOp o = true) : notTLoad o = true := by
+  rcases o with _ | op
+  · rfl
+  · cases op with
+    | next n => cases n <;> first | exact h | cases h
+    | _ => exact h
+
+/-- `Φ` holds at every node of the position manager's code whose operation is neither a `TLOAD`
+nor a message operation. A walk that crosses only such nodes before the action loop proves `Φ`
+there, whether `Φ` constrains the reads (`Away`) or the calls (`SpawnHeld`). -/
+def AwayBy (Φ : Frame.Run.Node → Prop) : Prop :=
+  ∀ x : Frame.Run.Node, x.start.context.code = code → plainOp (code.getOp x.start.pc) = true → Φ x
+
+theorem Away.by {Φ : Frame.Run.Node → Prop} (away : Away Φ) : AwayBy Φ :=
+  fun _ hcode hok => away.here hcode (by rw [hcode]; exact notTLoad_of_plainOp hok)
+
+theorem AwayBy.tree {Φ : Frame.Run.Node → Prop} (away : AwayBy Φ) {x : Frame.Run.Node} {f : SFunc}
+    {e : Option Frame.Run.Node} (hs : SFunc.RunPrefix cert x f e) (hf : plainOp f.headOp = true)
+    (hcode : x.start.context.code = code) : Φ x :=
+  away x hcode (by rw [← hcode, hs.headOp_eq]; exact hf)
+
 /-- A walk's invariant in an away region: the position manager's code, and `K` along the rest. -/
 def InCode (K : Frame.Run.Node → Prop) (x : Frame.Run.Node) : Prop :=
   x.start.context.code = code ∧ SpineAll K x
@@ -75,10 +106,21 @@ theorem Away.region {Φ K : Frame.Run.Node → Prop} (away : Away Φ) {mask : Li
   hs.spineAll_of_tree (inv := InCode K) hent (fun _ hx hok => away.here hx.1 hok)
     (fun _ _ hx _ hpn => ⟨by rw [(parentNext_context hpn).1]; exact hx.1, hx.2.tail hpn⟩) hf h0 hend
 
+/-- **A region with neither a `TLOAD` nor a message operation** satisfies `Φ` at every node. -/
+theorem AwayBy.region {Φ K : Frame.Run.Node → Prop} (away : AwayBy Φ) {mask : List Bool}
+    (hent : entriesOpsOk plainOp cert.prog mask = true) {nd : Frame.Run.Node} {f : SFunc}
+    {endN : Option Frame.Run.Node} (hs : SFunc.RunPrefix cert nd f endN)
+    (hf : f.opsOk plainOp mask = true) (h0 : InCode K nd)
+    (hend : ∀ mid, endN = some mid → InCode K mid → SpineAll Φ mid) : SpineAll Φ nd :=
+  hs.spineAll_of_tree (inv := InCode K) hent (fun x hx hok => away x hx.1 (hx.1 ▸ hok))
+    (fun _ _ hx _ hpn => ⟨by rw [(parentNext_context hpn).1]; exact hx.1, hx.2.tail hpn⟩) hf h0 hend
+
 /-- The two calldata decoders the shells call (`157`, `176`). -/
 def decoderMask : List Bool := (List.range cert.prog.length).map [157, 176].contains
 
 theorem decoders_noTLoad : entriesOpsOk notTLoad cert.prog decoderMask = true := by decide +kernel
+
+theorem decoders_plain : entriesOpsOk plainOp cert.prog decoderMask = true := by decide +kernel
 
 /-! ### The action loop -/
 
@@ -104,18 +146,43 @@ theorem holder_step {a : Address} {x y : Frame.Run.Node} (keeps : KeepsHolder a 
 
 theorem loop_noTStore : entriesOpsOk notTStore cert.prog loopMask = true := by decide +kernel
 
+/-- **The action loop keeps the holder at every node**: no `TSTORE` in its closure, its calls
+return it; so any `Φ` that the holder `v` gives holds throughout. -/
+theorem held_regionBy {Φ : Frame.Run.Node → Prop} {a v : Address} (loop : ∀ x, holder a x = v → Φ x)
+    {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
+    (hs : SFunc.RunPrefix cert nd f endN) (hf : f.opsOk notTStore loopMask = true)
+    (hk : SpineAll (KeepsHolder a) nd) (hv : holder a nd = v)
+    (hend : ∀ mid, endN = some mid → SpineAll (KeepsHolder a) mid ∧ holder a mid = v →
+      SpineAll Φ mid) : SpineAll Φ nd :=
+  hs.spineAll_of_tree (Φ := Φ) (inv := fun x => SpineAll (KeepsHolder a) x ∧ holder a x = v)
+    loop_noTStore
+    (fun x hx _ => loop x hx.2)
+    (fun _ _ hx hok hpn =>
+      ⟨hx.1.tail hpn, (holder_step hx.1.head (ne_tstore_of_notTStore hok) hpn).trans hx.2⟩)
+    hf ⟨hk, hv⟩ hend
+
 /-- **The action loop keeps the holder**: no `TSTORE` in its closure, its calls return it. -/
 theorem held_region {a v : Address} {nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     (hs : SFunc.RunPrefix cert nd f endN) (hf : f.opsOk notTStore loopMask = true)
     (hk : SpineAll (KeepsHolder a) nd) (hv : holder a nd = v)
     (hend : ∀ mid, endN = some mid → SpineAll (KeepsHolder a) mid ∧ holder a mid = v →
       SpineAll (Held a v) mid) : SpineAll (Held a v) nd :=
-  hs.spineAll_of_tree (Φ := Held a v) (inv := fun x => SpineAll (KeepsHolder a) x ∧ holder a x = v)
-    loop_noTStore
-    (fun _ hx _ _ => hx.2)
-    (fun _ _ hx hok hpn =>
-      ⟨hx.1.tail hpn, (holder_step hx.1.head (ne_tstore_of_notTStore hok) hpn).trans hx.2⟩)
-    hf ⟨hk, hv⟩ hend
+  held_regionBy (Φ := Held a v) (fun _ h _ => h) hs hf hk hv hend
+
+/-- At a call, the holder is `v`. -/
+def SpawnHeld (a v : Address) (x : Frame.Run.Node) : Prop :=
+  ∀ s, nodeSpawn x = some s → holder a x = v
+
+/-- A node whose operation is no message operation spawns nothing. -/
+theorem spawnHeld_of_op {a v : Address} {x : Frame.Run.Node} {o : Option Op}
+    (hop : x.start.context.code.getOp x.start.pc = o) (quiet : ∀ m, o ≠ some (.next (.message m))) :
+    SpawnHeld a v x := fun _ sp => by
+  obtain ⟨m, hm⟩ := nodeSpawn_getOp sp
+  exact (quiet m (hop.symm.trans hm)).elim
+
+/-- `SpawnHeld` holds away from the reads and the calls. -/
+theorem spawnHeld_away (a v : Address) : AwayBy (SpawnHeld a v) := fun x hcode hok =>
+  spawnHeld_of_op rfl fun m h => by rw [← hcode, h] at hok; cases hok
 
 /-! ### Walking -/
 
@@ -166,7 +233,7 @@ macro "a_branch" : tactic => `(tactic| (
 set_option hygiene false in
 /-- A leaf region with no `TLOAD` (a revert). -/
 macro "a_revert" : tactic => `(tactic|
-  exact away.region decoders_noTLoad hs rfl ⟨(congrArg CallContext.code hc).trans hctx, hk⟩
+  exact away.region decoders_plain hs rfl ⟨(congrArg CallContext.code hc).trans hctx, hk⟩
     fun _ h _ => nomatch h)
 
 set_option hygiene false in
@@ -174,10 +241,10 @@ set_option hygiene false in
 macro "a_call" : tactic => `(tactic| (
   refine SpineAll.callNext hs (away.tree hs rfl ((congrArg CallContext.code hc).trans hctx)) ?_ ?_
   · intro nx g _ hg hpn _ hs
-    exact away.region decoders_noTLoad hs (entry_opsOk decoders_noTLoad (by decide +kernel) hg)
+    exact away.region decoders_plain hs (entry_opsOk decoders_plain (by decide +kernel) hg)
       ⟨by rw [(parentNext_context hpn).1, hc]; exact hctx, hk.tail hpn⟩ fun _ h _ => nomatch h
   intro nx mid g _ hg hpn _ sub hcm hs
-  refine away.region decoders_noTLoad sub (entry_opsOk decoders_noTLoad (by decide +kernel) hg)
+  refine away.region decoders_plain sub (entry_opsOk decoders_plain (by decide +kernel) hg)
     ⟨by rw [(parentNext_context hpn).1, hc]; exact hctx, hk.tail hpn⟩ fun mid' h hmid => ?_
   cases Option.some.inj h
   replace hc := hcm.trans hc
@@ -185,7 +252,7 @@ macro "a_call" : tactic => `(tactic| (
   clear hmid sub hcm hpn hg))
 
 /-- **The selector ladder**: following the route enters its body with the context kept. -/
-theorem route_spineAll {Φ K : Frame.Run.Node → Prop} (away : Away Φ) {sel : U256} {tree target : SFunc}
+theorem route_spineAllBy {Φ K : Frame.Run.Node → Prop} (away : AwayBy Φ) {sel : U256} {tree target : SFunc}
     {idx : Nat} (route : SelectorRoute sel tree idx) (entry : cert.prog[idx]? = some target)
     {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {ctx : CallContext} {rest : List U256}
     (hs : SFunc.RunPrefix cert nd tree endN) (hc : nd.start.context = ctx) (hctx : ctx.code = code)
@@ -225,7 +292,7 @@ theorem route_spineAll {Φ K : Frame.Run.Node → Prop} (away : Away Φ) {sel : 
 /-- **From the frame's first instruction to a selector's wrapper**: the dispatcher's prologue
 (the call data is at least four bytes long, so the short-input side is not taken), its first
 compare, which the selector misses, and the ladder. -/
-theorem dispatch_spineAll {Φ K : Frame.Run.Node → Prop} (away : Away Φ) {sel : U256} {idx : Nat}
+theorem dispatch_spineAllBy {Φ K : Frame.Run.Node → Prop} (away : AwayBy Φ) {sel : U256} {idx : Nat}
     {target : SFunc} (route : SelectorRoute sel t_0032_c0 idx) (entry : cert.prog[idx]? = some target)
     (first : sel ≠ Bytes.toU256 [0x2a, 0x3e, 0x3a]) {F : Frame.Run.Node} {ctx : CallContext}
     (hs : SFunc.RunPrefix cert F t_0000_c0 none) (hc : F.start.context = ctx) (hctx : ctx.code = code)
@@ -277,21 +344,49 @@ theorem dispatch_spineAll {Φ K : Frame.Run.Node → Prop} (away : Away Φ) {sel
     a_next
     have hst := push_eq (step_push run).1 hst
     a_branch
-    · exact route_spineAll away route entry hs hc hctx hk (pop2 hst pb).2 arm
+    · exact route_spineAllBy away route entry hs hc hctx hk (pop2 hst pb).2 arm
     · rw [← (pop2 hst pb).1] at hw
       exact (first (U256.eqCheck_ne_zero_iff.mp hw).symm).elim
 
+/-- **The selector ladder**, for a property that holds away from the reads. -/
+theorem route_spineAll {Φ K : Frame.Run.Node → Prop} (away : Away Φ) {sel : U256} {tree target : SFunc}
+    {idx : Nat} (route : SelectorRoute sel tree idx) (entry : cert.prog[idx]? = some target)
+    {nd : Frame.Run.Node} {endN : Option Frame.Run.Node} {ctx : CallContext} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd tree endN) (hc : nd.start.context = ctx) (hctx : ctx.code = code)
+    (hk : SpineAll K nd) (hst : nd.start.state.stack = sel :: rest)
+    (k : ∀ nx, SFunc.RunPrefix cert nx target endN → nx.start.context = ctx → SpineAll K nx →
+      SpineAll Φ nx) : SpineAll Φ nd :=
+  route_spineAllBy away.by route entry hs hc hctx hk hst k
+
+/-- **From the frame's first instruction to a selector's wrapper**, for a property that holds away
+from the reads. -/
+theorem dispatch_spineAll {Φ K : Frame.Run.Node → Prop} (away : Away Φ) {sel : U256} {idx : Nat}
+    {target : SFunc} (route : SelectorRoute sel t_0032_c0 idx) (entry : cert.prog[idx]? = some target)
+    (first : sel ≠ Bytes.toU256 [0x2a, 0x3e, 0x3a]) {F : Frame.Run.Node} {ctx : CallContext}
+    (hs : SFunc.RunPrefix cert F t_0000_c0 none) (hc : F.start.context = ctx) (hctx : ctx.code = code)
+    (hk : SpineAll K F) (hst : F.start.state.stack = [])
+    (selector : Bytes.toU256 (ctx.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat = sel)
+    (long : 4 ≤ ctx.calldata.length) (sized : ctx.calldata.length < 2 ^ 128)
+    (arm : ∀ nd, SFunc.RunPrefix cert nd target none → nd.start.context = ctx → SpineAll K nd →
+      SpineAll Φ nd) : SpineAll Φ F :=
+  dispatch_spineAllBy away.by route entry first hs hc hctx hk hst selector long sized arm
+
 /-! ### The two arms -/
 
-/-- **The `modifyLiquiditiesWithoutUnlock` arm, from its wrapper**: at every read, the holder is
-the frame's caller. Before the action loop no read is reached (the decoders and reverts have no
-`TLOAD`, and the `isNotLocked` check's `TLOAD` follows a `SUB` that no read does); then `CALLER` is
-stored into the lock word, and the loop keeps it. -/
-theorem withoutUnlock_arm {nd : Frame.Run.Node} {ctx : CallContext}
+/-- **The `modifyLiquiditiesWithoutUnlock` arm, from its wrapper**, for any `Φ` that holds at the
+nodes before the action loop and that the holder `CALLER` gives. Before the loop the walk crosses
+only operations that are neither a `TLOAD` nor a message operation (`away`), and the `isNotLocked`
+check's `TLOAD`, which follows a `SUB` (`check`); then `CALLER` is stored into the lock word, and
+the loop keeps it (`loop`). -/
+theorem withoutUnlock_armBy {Φ : Frame.Run.Node → Prop} {nd : Frame.Run.Node} {ctx : CallContext}
+    (away : AwayBy Φ)
+    (check : ∀ x, x.start.context.code = code →
+      x.start.context.code.getOp x.start.pc = some (.next (.plain .tload)) →
+      isSub (code.getOp (x.start.pc - 34)) = true → Φ x)
+    (loop : ∀ x, holder ctx.recipient x = ctx.caller → Φ x)
     (hs : SFunc.RunPrefix cert nd t_0236_c349 none) (hc : nd.start.context = ctx)
     (hctx : ctx.code = code) (hk : SpineAll (KeepsHolder ctx.recipient) nd) :
-    SpineAll (Held ctx.recipient ctx.caller) nd := by
-  have away : Away (Held ctx.recipient ctx.caller) := fun _ _ hr h => absurd h hr
+    SpineAll Φ nd := by
   dsimp only [t_0236_c349] at hs
   a_dest
   a_next
@@ -339,8 +434,8 @@ theorem withoutUnlock_arm {nd : Frame.Run.Node} {ctx : CallContext}
           rw [hpcT, hpcP]
           simp only [NextOp.size, List.length_cons, List.length_nil]
           omega
-        refine SpineAll.next hs (fun hr => absurd (reads_noSub _ hr) (by rw [hT, hS]; decide))
-          fun nx hpn _ hc' _ hs => ?_
+        refine SpineAll.next hs (check t ((congrArg CallContext.code hc).trans hctx)
+          hs.headOp_eq (by rw [hT]; exact hS)) fun nx hpn _ hc' _ hs => ?_
         replace hc := hc'.trans hc
         replace hk := hk.tail hpn
         clear hc' hpn
@@ -379,18 +474,39 @@ theorem withoutUnlock_arm {nd : Frame.Run.Node} {ctx : CallContext}
           refine SpineAll.callNext hs (away.tree hs rfl ((congrArg CallContext.code hc).trans hctx))
             ?_ ?_
           · intro e _ _ hg hpn _ hs
-            exact held_region hs (entry_opsOk loop_noTStore (by decide +kernel) hg) (hk.tail hpn)
-              ((holder_step hk.head hM hpn).trans hlock) fun _ h _ => nomatch h
+            exact held_regionBy loop hs (entry_opsOk loop_noTStore (by decide +kernel) hg)
+              (hk.tail hpn) ((holder_step hk.head hM hpn).trans hlock) fun _ h _ => nomatch h
           · intro e mid _ _ hg hpn _ sub hcm hs
-            refine held_region sub (entry_opsOk loop_noTStore (by decide +kernel) hg) (hk.tail hpn)
-              ((holder_step hk.head hM hpn).trans hlock) fun mid' h hmid => ?_
+            refine held_regionBy loop sub (entry_opsOk loop_noTStore (by decide +kernel) hg)
+              (hk.tail hpn) ((holder_step hk.head hM hpn).trans hlock) fun mid' h hmid => ?_
             cases Option.some.inj h
-            exact away.region decoders_noTLoad hs rfl
+            exact away.region decoders_plain hs rfl
               ⟨by rw [hcm, hc]; exact hctx, hmid.1⟩ fun _ h _ => nomatch h
         · a_revert
       · a_revert
     · a_revert
   · a_revert
+
+/-- **The `modifyLiquiditiesWithoutUnlock` arm, from its wrapper**: at every read, the holder is
+the frame's caller. Before the action loop no read is reached (the decoders and reverts have no
+`TLOAD`, and the `isNotLocked` check's `TLOAD` follows a `SUB` that no read does); then `CALLER` is
+stored into the lock word, and the loop keeps it. -/
+theorem withoutUnlock_arm {nd : Frame.Run.Node} {ctx : CallContext}
+    (hs : SFunc.RunPrefix cert nd t_0236_c349 none) (hc : nd.start.context = ctx)
+    (hctx : ctx.code = code) (hk : SpineAll (KeepsHolder ctx.recipient) nd) :
+    SpineAll (Held ctx.recipient ctx.caller) nd :=
+  withoutUnlock_armBy (Away.by fun _ _ hr h => absurd h hr)
+    (fun _ _ _ hS hr => absurd (reads_noSub _ hr) (by rw [hS]; decide)) (fun _ h _ => h) hs hc hctx hk
+
+/-- **The `modifyLiquiditiesWithoutUnlock` arm, from its wrapper**: at every call, the holder is
+the frame's caller. Before the action loop the frame makes no call; then `CALLER` is stored into
+the lock word, and the loop keeps it. -/
+theorem withoutUnlock_armSpawns {nd : Frame.Run.Node} {ctx : CallContext}
+    (hs : SFunc.RunPrefix cert nd t_0236_c349 none) (hc : nd.start.context = ctx)
+    (hctx : ctx.code = code) (hk : SpineAll (KeepsHolder ctx.recipient) nd) :
+    SpineAll (SpawnHeld ctx.recipient ctx.caller) nd :=
+  withoutUnlock_armBy (spawnHeld_away _ _)
+    (fun _ _ hop _ => spawnHeld_of_op hop fun _ h => by cases h) (fun _ h _ _ => h) hs hc hctx hk
 
 /-- The pool manager, which `onlyPoolManager` admits. -/
 def poolManager : Address := 0x000000000004444c5dc75cB358380D2e3dE08A90
@@ -402,8 +518,8 @@ theorem callback_arm {nd : Frame.Run.Node} {ctx : CallContext}
     (hs : SFunc.RunPrefix cert nd t_0209_c358 none) (hc : nd.start.context = ctx)
     (hctx : ctx.code = code) :
     SpineAll (fun x => x.start.pc ∈ handlerReadPcs → ctx.caller = poolManager) nd := by
-  have away : Away (fun x => x.start.pc ∈ handlerReadPcs → ctx.caller = poolManager) :=
-    fun _ _ hr h => absurd h hr
+  have away : AwayBy (fun x => x.start.pc ∈ handlerReadPcs → ctx.caller = poolManager) :=
+    Away.by fun _ _ hr h => absurd h hr
   have hk : SpineAll (fun _ => True) nd := fun _ _ => trivial
   dsimp only [t_0209_c358] at hs
   a_dest
@@ -486,6 +602,22 @@ theorem withoutUnlock_held {F : Frame.Run.Node} {ctx : CallContext}
     (target := t_0236_c349) rfl
     (by decide) hs hc hctx hk hst selector long sized
     fun _ hs hc hk => withoutUnlock_arm hs hc hctx hk
+
+/-- **`modifyLiquiditiesWithoutUnlock`, from the frame's first instruction**: at every call the
+frame makes, the address part of its recipient's lock word is the frame's caller, provided the
+frame's calls return that address part as they found it. -/
+theorem withoutUnlock_spawnHeld {F : Frame.Run.Node} {ctx : CallContext}
+    (selector : Bytes.toU256 (ctx.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat =
+      Shell.selector .withoutUnlock)
+    (long : 4 ≤ ctx.calldata.length) (sized : ctx.calldata.length < 2 ^ 128)
+    (hs : SFunc.RunPrefix cert F t_0000_c0 none) (hc : F.start.context = ctx)
+    (hctx : ctx.code = code) (hst : F.start.state.stack = [])
+    (hk : SpineAll (KeepsHolder ctx.recipient) F) :
+    SpineAll (SpawnHeld ctx.recipient ctx.caller) F := by
+  obtain ⟨route⟩ := routeOf (sel := Shell.selector .withoutUnlock) (idx := 349) (by decide +kernel)
+  exact dispatch_spineAllBy (spawnHeld_away _ _) route (target := t_0236_c349) rfl
+    (by decide) hs hc hctx hk hst selector long sized
+    fun _ hs hc hk => withoutUnlock_armSpawns hs hc hctx hk
 
 /-- **`unlockCallback`, from the frame's first instruction**: if the frame reaches a handler read,
 its caller is the pool manager. -/
