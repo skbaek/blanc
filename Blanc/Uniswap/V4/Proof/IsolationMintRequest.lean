@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Proof.IsolationRequest
+import Blanc.Uniswap.V4.Proof.IsolationMintOwnerParts
 
 /-!
 # A mint request's action frame (WP5 twin for mints)
@@ -214,14 +215,6 @@ structure TailRecHyps (L : List Item) (s : Address) {A : Frame.Run.Node} {i : Na
     ∀ m, sload Posm.addr n.state.world m = sload Posm.addr n.r.state.world m
   child : ∀ {k : Nat} (d : RanAt A k), i < k → succeeded d.made.result = true → RecFrm L s d.childNode
 
-/-- A node of the spine of a node of the rest of `A`'s spine is a node of `A`'s spine. -/
-theorem _root_.Blanc.Chain.CallView.RanAt.resumed_spine_mem {A : Frame.Run.Node} {i : Nat}
-    (c : RanAt A i) {F n : Frame.Run.Node} (hF : F ∈ Frame.Run.spine c.resumed.run)
-    (hn : n ∈ Frame.Run.spine F.run) : n ∈ Frame.Run.spine A.run := by
-  obtain ⟨k, -, h⟩ := c.resumed_drop hF
-  rw [h] at hn
-  exact List.mem_of_mem_drop hn
-
 /-- **The record carry over the rest of a frame after a call**: the frames of `RecFrm` and the rest
 of `A` after `c` keep `t`'s record and the words at `extra` as in `ref`. -/
 theorem tailRecordCarry (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnlocker L)
@@ -229,69 +222,8 @@ theorem tailRecordCarry (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackT
     {extra : List Nat} (bounded : ∀ k ∈ extra, k < 2 ^ 256) (spared : QuietSpares L s extra)
     (ref : World) {A : Frame.Run.Node} {i : Nat} {c : RanAt A i} (tail : TailRecHyps L s c) :
     SpineCarry (fun F => RecFrm L s F ∨ F ∈ Frame.Run.spine c.resumed.run) (fun _ => False)
-      (RecordKeptIn key t extra ref) (fun _ => True) where
-  instruction _ _ _ := trivial
-  next := by
-    intro F j d frm upTo
-    rcases frm with frm | hF
-    · exact (recordCarry runs callsBack apart nonzero bounded spared ref).next d frm upTo
-    · obtain ⟨k, beyond, h⟩ := c.resumed_drop hF
-      let node : Frame.Run.Node := ⟨d.r, d.out, .next d.stepped d.rest⟩
-      have inv : RecordKeptIn key t extra ref d.r.state.world := upTo j (Nat.le_refl j) node d.onSpine
-      exact inv.of_posm (tail.own (d.liftTo h) (by omega))
-  halt := by
-    intro F j d frm upTo e out finished
-    rcases frm with frm | hF
-    · exact (recordCarry runs callsBack apart nonzero bounded spared ref).halt d frm upTo e out finished
-    · let node : Frame.Run.Node := ⟨d.r, d.out, .halt d.stepped⟩
-      have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? d.onSpine
-      have memA := c.resumed_spine_mem hF member
-      have inv : RecordKeptIn key t extra ref d.r.state.world := upTo j (Nat.le_refl j) node d.onSpine
-      have ctx : d.r.context = A.start.context := spine_context A.run node memA
-      have safe : d.r.context.recipient ≠ Posm.addr ∨ d.r.getOp ≠ some (.halt .selfdestruct) := by
-        by_cases recipient : A.start.context.recipient = Posm.addr
-        · exact .inr ((tail.scope.posmFrame recipient).not_selfdestruct memA)
-        · exact .inl (by rw [ctx]; exact recipient)
-      have storage := d.storage_kept (protected_of_code (tail.scope.posmCoded memA)) safe e out finished
-      exact inv.of_posm fun k => by unfold sload; rw [storage]
-  callDone := by
-    intro F j d frm upTo
-    rcases frm with frm | hF
-    · exact ⟨((recordCarry runs callsBack apart nonzero bounded spared ref).callDone d frm upTo).1, trivial⟩
-    · let node : Frame.Run.Node := ⟨d.r, d.out, .callDone d.stepped d.entered d.returned d.rest⟩
-      have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? d.onSpine
-      have inv : RecordKeptIn key t extra ref d.r.state.world := upTo j (Nat.le_refl j) node d.onSpine
-      have keptP := d.kept.2 Posm.addr (.inr (tail.scope.posmCoded (c.resumed_spine_mem hF member)))
-      exact ⟨inv.of_posm keptP.sload_eq, trivial⟩
-  enter := by
-    intro F j d frm upTo
-    rcases frm with frm | hF
-    · exact (recordCarry runs callsBack apart nonzero bounded spared ref).enter d frm upTo
-    · have inv : RecordKeptIn key t extra ref d.r.state.world := upTo j (Nat.le_refl j) d.node d.onSpine
-      exact inv.of_posm (callRan_entry_words (n := d.node) rfl
-        (tail.scope.posmCoded (c.resumed_spine_mem hF d.node_mem))).1
-  rollback := by
-    intro F j d frm upTo failed
-    have inv : RecordKeptIn key t extra ref d.r.state.world := upTo j (Nat.le_refl j) d.node d.onSpine
-    obtain ⟨-, accounts⟩ := d.rollback_words failed
-    exact inv.of_posm fun k => by unfold sload; rw [(accounts Posm.addr).1]
-  jumped _ _ jump := jump.elim
-  descend := by
-    intro F j d frm upTo entered kept notJumped
-    rcases frm with frm | hF
-    · exact .inl ((recordCarry runs callsBack apart nonzero bounded spared ref).descend d frm upTo entered
-        kept notJumped)
-    · obtain ⟨k, beyond, h⟩ := c.resumed_drop hF
-      exact .inl (tail.child (d.liftTo h) (by omega) kept)
-  returned := by
-    intro F j d frm upTo kept notJumped exits
-    rcases frm with frm | hF
-    · exact (recordCarry runs callsBack apart nonzero bounded spared ref).returned d frm upTo kept
-        notJumped exits
-    · obtain ⟨e, rawEq, keptA⟩ := d.returned_kept
-        (tail.scope.posmCoded (c.resumed_spine_mem hF d.node_mem)) kept
-      exact (exits e rawEq).of_posm keptA.sload_eq
-  callSeen _ _ _ _ _ := trivial
+      (RecordKeptIn key t extra ref) (fun _ => True) :=
+  tailCarryOn (recordCarry runs callsBack apart nonzero bounded spared ref) ⟨tail.scope, tail.own, tail.child⟩
 
 /-- **After a call, a frame's finished exit keeps the record as where it resumed**, given the
 rest of the frame's `TailRecHyps`. -/
@@ -420,7 +352,7 @@ request returns: the action frame `A` and its liquidity call `c` with `request_s
 (the action frame of the scope, finished, entered with the request or its callback data, its call to
 the manager's `modifyLiquidity` kept, the request's liquidity calls `c` alone, every
 `modifyLiquidity` spawn of `A` at `c`'s node), and `MintFrameFacts`. Both entries. -/
-theorem mintRequest_frame_own {hist : History} {freshAt posmFreshAt readAt : Nat}
+theorem mintRequest_frame_owner {hist : History} {freshAt posmFreshAt readAt : Nat}
     (forks : UnderManagerForks hist) (placed : ContractsInPlaceBy hist freshAt posmFreshAt readAt)
     (rounds : LiquidityRoundCalls) (quietAfter : MintAfterCallQuiet) {pay : Payment}
     (settles : pay.Settles) {key : PoolKey} {lo hi : TickIndex} {owner : Address} {ask : AddAsk}
@@ -448,7 +380,10 @@ theorem mintRequest_frame_own {hist : History} {freshAt posmFreshAt readAt : Nat
         liquidityCallsIn (.call made inside after) = [⟨c.made, did c.child, c.state.world⟩] ∧
         (∀ x ∈ Frame.Run.spine A.run, ∀ sx, nodeSpawn x = some sx →
           calldataSelector sx.child.message.context.calldata = selModifyLiquidity → x = c.node) ∧
-        MintFrameFacts made after t A c := by
+        MintFrameFacts made after t A c ∧
+        Lp.owner after t = Lp.owner c.made.start t ∧
+        (Lp.owner made.start t ≠ 0 →
+          ∀ g ∈ Frame.Run.spine A.run, Lp.owner (nodeWorldN g) t = Lp.owner made.start t) := by
   have low : (⟨0x02, mintParams key lo hi owner ask⟩ : PosmAction).code.toNat ≤ 0x02 := by
     show (0x02 : UInt8).toNat ≤ 0x02; decide
   have inHist : blk ∈ hist.runs := List.mem_of_mem_drop member
@@ -467,6 +402,11 @@ theorem mintRequest_frame_own {hist : History} {freshAt posmFreshAt readAt : Nat
   have apartRec : PosmRecordApartIn (blockDid blk) after t := fun F listed frame =>
     ⟨_, posmApart_of_block inHist F listed frame _ apartT.2⟩
   have apartM : ManagerApartIn (blockDid blk) (Lp.position after t) := managerApart_of_block inHist apartT.1
+  have apartC : ManagerConstApartIn (blockDid blk) := managerConstApart_of_block inHist apartT.1
+  have base : ∀ {s : Address} (_ : s ≠ 0) (ref : World), SpineCarry (OwnerFrm (blockDid blk) s)
+      (fun _ => False) (RecordKeptIn after t [tokenSlot t Posm.ownerOfBase] ref)
+      (RecordSeen after t [tokenSlot t Posm.ownerOfBase] ref) :=
+    fun nz ref => ownerCarry runs callsBack apartC apartRec nz ref
   have ownerP : (Lp.position after t).owner = Posm.addr := rfl
   have bounded : ∀ k ∈ ([] : List Nat), k < 2 ^ 256 := fun _ h => absurd h List.not_mem_nil
   have refl : RecordKeptIn after t [] made.start made.start :=
@@ -525,12 +465,33 @@ theorem mintRequest_frame_own {hist : History} {freshAt posmFreshAt readAt : Nat
     obtain ⟨e, exit, same⟩ := reached.returns
     have atAfter := (tail_record runs callsBack apartRec nonzeroG bounded spared tailG atC e exit
       reached.finished).of_posm same.1
+    -- the owner word, from `c`'s call to where the request returns, and across `G`
+    have unlA := entered_unlocked_of_modifyCall runs reached.scope reached.finished
+      (fun h => CarryFrm.manager_ne_posm (h.symm.trans recipient)) c toManager selC keptC
+    have tailO : TailHypsOn (blockDid blk) (OwnerFrm (blockDid blk) (senderOf G)) c :=
+      ⟨reached.scope, tailG.own, fun d _ keptD =>
+        OwnerFrm.of_unlocked runs apartC d reached.scope reached.finished unlA keptD (childQ d keptD)⟩
+    have ownerAfter := owner_of_recordKeptIn ((tail_recordOn (base nonzeroG c.made.start) tailO
+      (c.ownerRecord_of_unlocked runs callsBack apartC apartRec nonzeroG reached.scope reached.finished unlA
+        keptC (childQ c keptC)) e exit reached.finished).of_posm same.1)
+    have stores := request_mintStores frame reached.scope.facts.frameSized_core settles rfl (.inl requestG)
+      shortG
+    have ownedAll : Lp.owner made.start t ≠ 0 →
+        ∀ g ∈ Frame.Run.spine G.run, Lp.owner (nodeWorldN g) t = Lp.owner made.start t := by
+      intro owned g gm
+      have kept := owner_kept_of_mintStores runs callsBack apartC apartRec nonzeroG reached.scope
+        reached.finished unlA frame childQ stores
+        (posmApart_of_block inHist G reached.scope.listed frame _ apartT.2) (by rw [← reached.start]; exact owned)
+        g gm
+      rw [← reached.start] at kept
+      exact kept
     have words2 : PosWordsAs (Lp.position after t) c.state.world after := by
       have inR := withoutUnlock_posWords_after runs callsBack ownerP apartM reached.scope recipient sel
         nonzeroG c only e exit reached.finished
       exact fun m lt => (same.2 _).trans (inR m lt)
     refine ⟨G, reached.scope, frame, reached.finished, .inl requestG, shortG, i, c, toManager, selC, keptC,
-      liqG.trans own, only, fun pre y split none => ⟨?_, ?_⟩, held, read, atAfter, words2⟩
+      liqG.trans own, only, ⟨fun pre y split none => ⟨?_, ?_⟩, held, read, atAfter, words2⟩, ownerAfter,
+      ownedAll⟩
     · rw [reached.start]
       exact toNumber (prefix_nextId_of_quiet runs callsBack apartOwn nonzeroG reached.scope recipient
         (fun d keptD => childQ d keptD) pre split (not_storeTo_of_noSStore none _))
@@ -672,6 +633,50 @@ theorem mintRequest_frame_own {hist : History} {freshAt posmFreshAt readAt : Nat
     obtain ⟨e, exit, same⟩ := reached.returns
     have atAfter := (tail_record runs callsBack apartRec nonzeroG bounded spared tailR atU e exit
       reached.finished).of_posm same.1
+    -- the owner word, from `c`'s call to where the request returns
+    have unlA := entered_unlocked_of_modifyCall runs cbScope cbDone
+      (fun h => CarryFrm.manager_ne_posm (h.symm.trans recipientA)) c toManager selC keptC
+    have tailAO : TailHypsOn (blockDid blk) (OwnerFrm (blockDid blk) (senderOf G)) c :=
+      ⟨cbScope, tailA.own, fun d _ keptD =>
+        OwnerFrm.of_unlocked runs apartC d cbScope cbDone unlA keptD (childQ d keptD)⟩
+    have ownCb := (tail_recordOn (base nonzeroG c.made.start) tailAO
+      (c.ownerRecord_of_unlocked runs callsBack apartC apartRec nonzeroG cbScope cbDone unlA keptC
+        (childQ c keptC)) eF rawF cbDone).of_posm keptF.sload_eq
+    have tailMO : TailHypsOn (blockDid blk) (OwnerFrm (blockDid blk) (senderOf G)) cb :=
+      ⟨uScope, tailM.own, fun d beyond _ => absurd beyond
+          (cb.not_beyond_of_quietPrefix d (unlock_call_quietPrefix uScope mgrM entryM uDone d))⟩
+    have ownU := (tail_recordOn (base nonzeroG c.made.start) tailMO ownCb eM rawM uDone).of_posm
+      keptM.sload_eq
+    have tailRO : TailHypsOn (blockDid blk) (OwnerFrm (blockDid blk) (senderOf G)) u :=
+      ⟨reached.scope, tailR.own, fun d beyond _ => absurd beyond
+          (u.not_beyond_of_quietPrefix d (d.modifyFirstCall reached.scope recipient sel).1)⟩
+    have ownerAfter := owner_of_recordKeptIn ((tail_recordOn (base nonzeroG c.made.start) tailRO ownU e exit
+      reached.finished).of_posm same.1)
+    -- the owner word, from the request's start to the callback frame's start, and across it
+    have ownR := quietPrefix_carry (fun w => sload Posm.addr w (tokenSlot t Posm.ownerOfBase) =
+        sload Posm.addr made.start (tokenSlot t Posm.ownerOfBase))
+      (u.modifyFirstCall reached.scope recipient sel).1 (by rw [reached.start])
+      (fun c inv => (c.posm_words_of_noStore (reached.scope.posmCoded (List.mem_of_getElem? c.onSpine))
+        (Blanc.Lift.UniswapV4.PositionManager.ModifyStoreFree.modify_noSStore frameR.code
+          frameR.entered.pc frameR.entered.stack word _ (List.mem_of_getElem? c.onSpine)) _).trans inv)
+    have ownM := quietPrefix_carry (fun w => sload Posm.addr w (tokenSlot t Posm.ownerOfBase) =
+        sload Posm.addr made.start (tokenSlot t Posm.ownerOfBase))
+      (unlock_call_quietPrefix uScope mgrM entryM uDone cb)
+      (((callRan_entry_words (n := u.node) rfl (reached.scope.posmCoded u.node_mem)).1 _).trans ownR)
+      (fun c inv => (uScope.posm_next_other otherM c _).trans inv)
+    have ownA : sload Posm.addr cb.childNode.start.state.world (tokenSlot t Posm.ownerOfBase) =
+        sload Posm.addr made.start (tokenSlot t Posm.ownerOfBase) :=
+      ((callRan_entry_words (n := cb.node) rfl (uScope.posmCoded cb.node_mem)).1 _).trans ownM
+    have ownerStart : Lp.owner cb.childNode.start.state.world t = Lp.owner made.start t := by
+      unfold tokenSlot at ownA
+      unfold Lp.owner
+      rw [ownA]
+    have stores := request_mintStores cbFrame cbScope.facts.frameSized_core settles rfl (.inr dataA) shortA
+    have ownedAll : Lp.owner made.start t ≠ 0 →
+        ∀ g ∈ Frame.Run.spine cb.childNode.run, Lp.owner (nodeWorldN g) t = Lp.owner made.start t :=
+      fun owned g gm => (owner_kept_of_mintStores runs callsBack apartC apartRec nonzeroG cbScope cbDone unlA
+        cbFrame childQ stores (posmApart_of_block inHist _ cbScope.listed cbFrame _ apartT.2)
+        (by rw [ownerStart]; exact owned) g gm).trans ownerStart
     have words2 : PosWordsAs (Lp.position after t) c.state.world after := by
       have inG := request_posWords_after runs callsBack ownerP apartM reached.scope recipient sel nonzeroG
         u uKept cb cbKept cbRecipient
@@ -680,12 +685,48 @@ theorem mintRequest_frame_own {hist : History} {freshAt posmFreshAt readAt : Nat
             decide +kernel) c only e exit reached.finished
       exact fun m lt => (same.2 _).trans (inG m lt)
     refine ⟨cb.childNode, cbScope, cbFrame, cbDone, .inr dataA, shortA, k, c, toManager, selC, keptC,
-      liqG.trans (liq.trans own), only, fun pre y split none => ⟨?_, ?_⟩, held, read, atAfter, words2⟩
+      liqG.trans (liq.trans own), only, ⟨fun pre y split none => ⟨?_, ?_⟩, held, read, atAfter, words2⟩,
+      ownerAfter, ownedAll⟩
     · rw [reached.start]
       have inA := prefix_nextId_of_quiet runs callsBack apartOwn nonzeroG cbScope recipientA
         (fun d keptD => childQ d keptD) pre split (not_storeTo_of_noSStore none _)
       exact toNumber (inA.trans (enterF.trans (inM.trans (enterM.trans inR))))
     · exact prefix_record_of_quiet runs callsBack apartRec nonzeroG cbScope recipientA
         (fun d keptD => childQ d keptD) recA pre split none
+
+/-- **A mint request's own action frame** (`mintRequest_frame_owner` without its owner facts). -/
+theorem mintRequest_frame_own {hist : History} {freshAt posmFreshAt readAt : Nat}
+    (forks : UnderManagerForks hist) (placed : ContractsInPlaceBy hist freshAt posmFreshAt readAt)
+    (rounds : LiquidityRoundCalls) (quietAfter : MintAfterCallQuiet) {pay : Payment}
+    (settles : pay.Settles) {key : PoolKey} {lo hi : TickIndex} {owner : Address} {ask : AddAsk}
+    (entry : Entry)
+    (short : (actionsRequest entry (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after)).length <
+      2 ^ 32)
+    {blk : Block.Run hist.cfg} (member : blk ∈ hist.runs.drop (readAt + 1))
+    {made : Call} {inside : List Item} {after : World}
+    (hm : Item.call made inside after ∈ everywhere (blockDid blk))
+    (posm : Lp.RunsPosm made.message.context)
+    (request : made.message.context.calldata =
+      actionsRequest entry (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after))
+    (kept : succeeded made.result = true) (nonzero : sentBy made ≠ 0) {t : U256}
+    (apartT : PositionSlotsApart hist after t (Lp.owner after t)) :
+    ∃ A : Frame.Run.Node, ScopeFrame (blockDid blk) A ∧ PosmFrame A ∧
+      Frame.rawFinished A.exit = true ∧
+      (A.start.context.calldata =
+          actionsRequest .withoutUnlock (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after) ∨
+        A.start.context.calldata =
+          callbackRequest (pay.before ++ ⟨0x02, mintParams key lo hi owner ask⟩ :: pay.after)) ∧
+      A.start.context.calldata.length < 2 ^ 32 ∧
+      ∃ (i : Nat) (c : RanAt A i), c.childNode.start.context.recipient = manager ∧
+        calldataSelector c.made.message.context.calldata = selModifyLiquidity ∧
+        succeeded c.made.result = true ∧
+        liquidityCallsIn (.call made inside after) = [⟨c.made, did c.child, c.state.world⟩] ∧
+        (∀ x ∈ Frame.Run.spine A.run, ∀ sx, nodeSpawn x = some sx →
+          calldataSelector sx.child.message.context.calldata = selModifyLiquidity → x = c.node) ∧
+        MintFrameFacts made after t A c := by
+  obtain ⟨A, scope, frame, fin, data, shortA, i, c, toManager, sel, keptC, liq, only, facts, -, -⟩ :=
+    mintRequest_frame_owner forks placed rounds quietAfter settles entry short member hm posm request kept
+      nonzero apartT
+  exact ⟨A, scope, frame, fin, data, shortA, i, c, toManager, sel, keptC, liq, only, facts⟩
 
 end Blanc.V4.Proof
