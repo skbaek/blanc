@@ -46,16 +46,6 @@ at the reading. -/
 def FiledKept (read : World) (t : U256) (w : World) : Prop :=
   ∀ j < 3, sload Posm.addr w (filedSlot read t j) = sload Posm.addr read (filedSlot read t j)
 
-/-- **`KeptAt` with the hash premise over `run`**: as `KeptAt`, but the accounts whose operator
-word is kept apart are those apart from what the position manager hashed in the history *and in
-`run`* (`PosmSlotsApart hist read t account run`). `KeptAt` is its `[]` instance
-(`keptAt_iff_keptAtIn_nil`, by `Iff.rfl`). The span's carry takes it with `run` the block so far
-and what the transaction tried: a frame there hashes preimages that are in no history block. -/
-def KeptAtIn (hist : History) (run : List Item) (read : World) (t : U256) (w : World) : Prop :=
-  SamePosition t read w ∧ RecordKept read t w ∧
-    ∀ account, PosmSlotsApart hist read t account run →
-      Lp.ApprovedOrOwner w account t → Lp.ApprovedOrOwner read account t
-
 /-- `KeptAt` is `KeptAtIn` with nothing hashed beyond the history. -/
 theorem keptAt_iff_keptAtIn_nil (hist : History) (read : World) (t : U256) (w : World) :
     KeptAt hist read t w ↔ KeptAtIn hist [] read t w :=

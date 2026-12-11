@@ -414,7 +414,8 @@ theorem Lp.withdrawalUntil_negative_run {ctx : CallContext} {s : Frame.State}
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (flag : U256.and 0xff (Lp.vals W ctx.caller t x).info = 0)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
       let before := Lp.callbackWorld W ctx.caller
@@ -442,11 +443,9 @@ theorem Lp.withdrawalUntil_negative_run {ctx : CallContext} {s : Frame.State}
         (CallView.tried run) := by
   obtain ⟨out, ⟨run⟩, size, cleared, locked⟩ :=
     Lp.withdrawalUntil_negative_finishesCounted t x recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr
-      hposm hside hx hpart quiet flag hfresh hG hgas accounting
+      hposm hside hx hpart quiet flag hfresh hG within hgas accounting
   have hg : 32744 ≤ G := by
-    have floor := hgas
-    simp only [Lp.withdrawGasFloor, PositionManager.GasCallback.inv64, Bool.false_eq_true,
-      ↓reduceIte] at floor
+    have floor := (within.floor_bounds hgas).1
     omega
   refine ⟨out, run, size, cleared, locked, fun e ⟨other⟩ => Frame.Run.exit_unique other run, ?_⟩
   exact Lp.withdrawalUntil_tried_opens W t x recipient deadline hcode hfork hcd hlive hdl hstatic
@@ -486,7 +485,8 @@ theorem Lp.withdrawalUntil_negative_runReturns {ctx : CallContext} {s : Frame.St
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (flag : U256.and 0xff (Lp.vals W ctx.caller t x).info = 0)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
       let before := Lp.callbackWorld W ctx.caller
@@ -514,11 +514,9 @@ theorem Lp.withdrawalUntil_negative_runReturns {ctx : CallContext} {s : Frame.St
         (fun removal _ => Lp.RemovalReturns W ctx.caller t x removal) (CallView.tried run) := by
   obtain ⟨out, ⟨run⟩, size, cleared, locked⟩ :=
     Lp.withdrawalUntil_negative_finishesCounted t x recipient deadline hcode hfork hcd hlive hdl
-      hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet flag hfresh hG hgas accounting
+      hstatic hdepth hrec hlock hlocked hmgr hposm hside hx hpart quiet flag hfresh hG within hgas accounting
   have hg : 32744 ≤ G := by
-    have floor := hgas
-    simp only [Lp.withdrawGasFloor, PositionManager.GasCallback.inv64, Bool.false_eq_true,
-      ↓reduceIte] at floor
+    have floor := (within.floor_bounds hgas).1
     omega
   refine ⟨out, run, size, cleared, locked, fun e ⟨other⟩ => Frame.Run.exit_unique other run, ?_⟩
   refine Lp.withdrawalUntil_tried_opensThen _ W t x recipient deadline hcode hfork hcd hlive hdl
@@ -532,7 +530,7 @@ theorem Lp.withdrawalUntil_negative_runReturns {ctx : CallContext} {s : Frame.St
     rw [context]
     exact Lp.callback_req W ctx.caller t x _ _ recipient code (by rw [block]; exact hfork) packet
       value caller
-  refine ⟨site, access, (Lp.negativeModify_returns hx hmgr quiet hgas callbackFloor
+  refine ⟨site, access, (Lp.negativeModify_returns hx hmgr quiet within hgas callbackFloor
     (by rw [context]; exact static) (by rw [context]; exact packet) request childFloor childCaller
     childRec childPacket childWorld spawned core entered c).mono ?_⟩
   intro after low finalCharge h
@@ -554,7 +552,8 @@ theorem Lp.withdrawalUntil_zero_run {ctx : CallContext} {s : Frame.State}
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (flag : U256.and 0xff (Lp.vals W ctx.caller t 0).info = 0)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t 0 M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
       let before := Lp.callbackWorld W ctx.caller
@@ -582,11 +581,9 @@ theorem Lp.withdrawalUntil_zero_run {ctx : CallContext} {s : Frame.State}
         (CallView.tried run) := by
   obtain ⟨out, ⟨run⟩, size, cleared, locked⟩ :=
     Lp.withdrawalUntil_zero_finishesCounted t recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock hlocked hmgr
-      hposm hside quiet flag hfresh hG hgas accounting
+      hposm hside quiet flag hfresh hG within hgas accounting
   have hg : 32744 ≤ G := by
-    have floor := hgas
-    simp only [Lp.withdrawGasFloor, PositionManager.GasCallback.inv64, Bool.false_eq_true,
-      ↓reduceIte] at floor
+    have floor := (within.floor_bounds hgas).1
     omega
   refine ⟨out, run, size, cleared, locked, fun e ⟨other⟩ => Frame.Run.exit_unique other run, ?_⟩
   exact Lp.withdrawalUntil_tried_opens W t 0 recipient deadline hcode hfork hcd hlive hdl hstatic
@@ -620,7 +617,8 @@ theorem Lp.withdrawalUntil_zero_runReturns {ctx : CallContext} {s : Frame.State}
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     (flag : U256.and 0xff (Lp.vals W ctx.caller t 0).info = 0)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t 0 M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
     (accounting : ∀ (callback : Frame) (state : Frame.State) (site : Frame.Running) (access : Nat),
       let C := callback.message.context
       let before := Lp.callbackWorld W ctx.caller
@@ -648,11 +646,9 @@ theorem Lp.withdrawalUntil_zero_runReturns {ctx : CallContext} {s : Frame.State}
         (fun removal _ => Lp.ZeroRemovalReturns W ctx.caller t removal) (CallView.tried run) := by
   obtain ⟨out, ⟨run⟩, size, cleared, locked⟩ :=
     Lp.withdrawalUntil_zero_finishesCounted t recipient deadline hcode hfork hcd hlive hdl hstatic
-      hdepth hrec hlock hlocked hmgr hposm hside quiet flag hfresh hG hgas accounting
+      hdepth hrec hlock hlocked hmgr hposm hside quiet flag hfresh hG within hgas accounting
   have hg : 32744 ≤ G := by
-    have floor := hgas
-    simp only [Lp.withdrawGasFloor, PositionManager.GasCallback.inv64, Bool.false_eq_true,
-      ↓reduceIte] at floor
+    have floor := (within.floor_bounds hgas).1
     omega
   refine ⟨out, run, size, cleared, locked, fun e ⟨other⟩ => Frame.Run.exit_unique other run, ?_⟩
   refine Lp.withdrawalUntil_tried_opensThen _ W t 0 recipient deadline hcode hfork hcd hlive hdl
@@ -667,7 +663,7 @@ theorem Lp.withdrawalUntil_zero_runReturns {ctx : CallContext} {s : Frame.State}
     rw [context]
     exact Lp.callback_req W ctx.caller t 0 _ _ recipient code (by rw [block]; exact hfork) packet
       value caller
-  exact ⟨site, access, rfl, Lp.zeroModify_returns hmgr quiet hgas callbackFloor
+  exact ⟨site, access, rfl, Lp.zeroModify_returns hmgr quiet within hgas callbackFloor
     (by rw [context]; exact static) (by rw [context]; exact packet) request childFloor childCaller
     childRec childPacket childWorld inputs entered c⟩
 

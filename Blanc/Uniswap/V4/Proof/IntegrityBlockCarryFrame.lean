@@ -460,7 +460,7 @@ span). -/
 structure CarryHyps (hist : History) (run : List Item) (read : World) (t : U256) (L : List Item) : Prop
     extends FiledHyps hist run read t L where
   exists_ : Lp.owner read t ≠ 0
-  keptBy : KeptBy read t L
+  keptBy : KeptBy hist read t run L
   noPermit : NoPermitAccepted (Lp.owner read t) t L
   noZero : NoCallFromZero L
   callers : CallersSlotsApartIn hist read t run L
@@ -799,12 +799,12 @@ theorem integrityInv_jumped {hist : History} {run : List Item} {read : World} {t
   have filed := h.filedAfter made inside after mem
   obtain ⟨⟨position, ⟨record, -⟩, closed⟩, -⟩ := inv
   refine ⟨⟨⟨SamePosition.trans position same, ⟨same.2.2.2.2.2.2.trans record, filed⟩,
-    fun account apart may => closed account apart (closedAfter account may)⟩, filed⟩, ?_⟩
+    fun account apart may => closed account apart (closedAfter account apart may)⟩, filed⟩, ?_⟩
   intro x member
   rcases x with before | ⟨nestedCall, nestedInside, nestedAfter⟩
   · trivial
   · exact fun account apart may =>
-      closed account apart (nested nestedCall nestedInside nestedAfter member account may)
+      closed account apart (nested nestedCall nestedInside nestedAfter member account apart may)
 
 /-- **The integrity carry** (the frame-level lemma): the `SpineCarry` rules for the invariant
 `IntegrityInvIn` over `run` (`IntegrityInv` at `run := []`), over the frames `CarryFrm` admits,

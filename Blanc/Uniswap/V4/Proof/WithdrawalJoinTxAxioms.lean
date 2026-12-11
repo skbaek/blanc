@@ -15,3 +15,4 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Headline.withdrawal_join_of_execution_books [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.withdrawalEndpoints_of_samePosition [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Headline.v4_withdrawn_of_sends [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Headline.v4_withdrawn_of_sendsAt [propext, Classical.choice, Quot.sound]

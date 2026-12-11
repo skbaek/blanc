@@ -572,6 +572,283 @@ theorem clearTicks_walk {ctx : CallContext} {s : Frame.State} {W : World}
     (by omega) 0x1794 (c + lowerCost + upperCost + 15) rfl (by omega) fun t done =>
       k t G2 (lower1.trans lower2) (by omega) done
 
+/-! ### The tick clears, priced by what the walk knows
+
+Each of a cleared tick's three words is written zero (`clearTickWorld`), so no write sets a clear
+word and each costs at most `5000` (`Sh.sstore_nz`, the cold surcharge and the reset price) in
+place of `22100`: a tick's clear costs `15161` (lower) and `15155` (upper) in place of `66461` and
+`66455`. The lemmas below are the clear walk's, re-priced. -/
+
+private theorem clearTick_threeStoresFromZeroPriced {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G pc : Nat} {key ret : U256} {S : List U256} {P : Frame.Running → Prop}
+    (R : Req ctx) (site : pc = 0x1a3b ∨ pc = 0x1a0f)
+    (h : Sh W s (key :: 0 :: key :: 2 :: 0 :: ret :: S) m G 0)
+    (dest : jumpdestOk code ret.toNat = true) (gas : 15023 ≤ G) (room : S.length + 8 < 1024)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 15000 →
+      Sh (clearTickWorld W ctx.recipient key) t S m G' 15023 →
+      Reach ⟨ret.toNat, ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  have hc := R.code
+  refine h.sstore_nz hc (pc := pc) (nextAt_trie (by rcases site with rfl | rfl <;> decide +kernel))
+    R.fork R.notStatic (fun hz => hz.2 rfl) (by omega) 5000 (by omega)
+    fun _ G1 lower1 upper1 h22100 => ?_
+  refine h22100.dup hc (pc := pc + 1) 2 (v := 0) rfl
+    (nextAt_trie (by rcases site with rfl | rfl <;> decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 5003 (by omega) fun _ h22103 => ?_
+  refine h22103.push hc (pc := pc + 2) [0x01] (by decide)
+    (nextAt_trie (by rcases site with rfl | rfl <;> decide +kernel))
+    (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    1 5006 rfl (by omega) fun _ h22106 => ?_
+  refine h22106.dup hc (pc := pc + 4) 2 (v := key) rfl
+    (nextAt_trie (by rcases site with rfl | rfl <;> decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 5009 (by omega) fun _ h22109 => ?_
+  refine h22109.bin hc (pc := pc + 5) (op := .add) rfl
+    (nextAt_trie (by rcases site with rfl | rfl <;> decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (key + 1) rfl
+    5012 (by omega) fun _ h22112 => ?_
+  refine h22112.sstore_nz hc (pc := pc + 6)
+    (nextAt_trie (by rcases site with rfl | rfl <;> decide +kernel))
+    R.fork R.notStatic (fun hz => hz.2 rfl) (by omega) 10012 (by omega)
+    fun _ G2 lower2 upper2 h44212 => ?_
+  refine h44212.bin hc (pc := pc + 7) (op := .add) rfl
+    (nextAt_trie (by rcases site with rfl | rfl <;> decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (key + 2) rfl
+    10015 (by omega) fun _ h44215 => ?_
+  refine h44215.sstore_nz hc (pc := pc + 8)
+    (nextAt_trie (by rcases site with rfl | rfl <;> decide +kernel))
+    R.fork R.notStatic (fun hz => hz.2 rfl) (by omega) 15015 (by omega)
+    fun _ G3 lower3 upper3 h66315 => ?_
+  exact h66315.jump hc (pc := pc + 9)
+    (jumpAt_trie (by rcases site with rfl | rfl <;> decide +kernel)) dest
+    (by omega) ret.toNat 15023 rfl (by omega) fun t ready =>
+      k t G3 (lower1.trans (lower2.trans lower3)) (by omega) ready
+
+private theorem clearTick_threeStoresPriced {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c pc : Nat} {key ret : U256} {S : List U256} {P : Frame.Running → Prop}
+    (R : Req ctx) (site : pc = 0x1a3b ∨ pc = 0x1a0f)
+    (h : Sh W s (key :: 0 :: key :: 2 :: 0 :: ret :: S) m G c)
+    (dest : jumpdestOk code ret.toNat = true) (gas : c + 15023 ≤ G) (room : S.length + 8 < 1024)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 15000 →
+      Sh (clearTickWorld W ctx.recipient key) t S m G' (c + 15023) →
+      Reach ⟨ret.toNat, ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  have fresh := h.regas (G' := G - c) (c' := 0) (Nat.zero_le _) (Nat.sub_zero _).symm
+  refine clearTick_threeStoresFromZeroPriced R site fresh dest (by omega) room fun t G' lower upper stored => ?_
+  exact k t (G' + c) (by omega) (by omega)
+    (stored.regas (G' := G' + c) (c' := c + 15023) (by omega) (by omega))
+
+private theorem clearTick_hashAndStoreFromZeroPriced {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G pc : Nat} {base tick ret : U256} {S : List U256} {P : Frame.Running → Prop}
+    (R : Req ctx) (site : pc = 0x1a23 ∨ pc = 0x19f7)
+    (h : Sh W s (tick :: ret :: S) m G 0) (paid : m.size = 864) (baseWord : m.wordAt 0x80 = base)
+    (dest : jumpdestOk code ret.toNat = true) (gas : 15116 ≤ G) (room : S.length + 8 < 1024)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 15000 →
+      Sh (clearTickWorld W ctx.recipient (tickSlot base tick))
+        t S (insideScratch m base tick) G' 15116 →
+      Reach ⟨ret.toNat, ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  have storeSite : pc + 24 = 0x1a3b ∨ pc + 24 = 0x1a0f := by
+    rcases site with rfl | rfl
+    · exact .inl rfl
+    · exact .inr rfl
+  refine clearTick_hash R site h paid baseWord (by omega) room fun _ hashed => ?_
+  refine clearTick_threeStoresPriced R storeSite hashed dest (by omega) room fun t G' lower upper ready => ?_
+  exact k t G' lower upper ready
+
+private theorem clearTick_hashAndStorePriced {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c pc : Nat} {base tick ret : U256} {S : List U256} {P : Frame.Running → Prop}
+    (R : Req ctx) (site : pc = 0x1a23 ∨ pc = 0x19f7)
+    (h : Sh W s (tick :: ret :: S) m G c) (paid : m.size = 864) (baseWord : m.wordAt 0x80 = base)
+    (dest : jumpdestOk code ret.toNat = true) (gas : c + 15116 ≤ G) (room : S.length + 8 < 1024)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 15000 →
+      Sh (clearTickWorld W ctx.recipient (tickSlot base tick))
+        t S (insideScratch m base tick) G' (c + 15116) →
+      Reach ⟨ret.toNat, ctx, t⟩ P) :
+    Reach ⟨pc, ctx, s⟩ P := by
+  have fresh := h.regas (G' := G - c) (c' := 0) (Nat.zero_le _) (Nat.sub_zero _).symm
+  refine clearTick_hashAndStoreFromZeroPriced R site fresh paid baseWord dest (by omega) room
+    fun t G' lower upper stored => ?_
+  exact k t (G' + c) (by omega) (by omega)
+    (stored.regas (G' := G' + c) (c' := c + 15116) (by omega) (by omega))
+
+private theorem clearTicks_lowerPriced {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {base lo up d : U256} {S : List U256} {P : Frame.Running → Prop}
+    (R : Req ctx) (h : Sh W s (0x280 :: lo :: up :: d :: 0 :: S) m G c)
+    (paid : m.size = 864) (baseWord : m.wordAt 0x80 = base)
+    (widthWord : S[9]? = some (0x40 : U256)) (room : S.length + 16 < 1024)
+    (gas : c + (if m.wordAt 0x280 = 0 then 26 else 15161) ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 15000 →
+      Sh (if m.wordAt 0x280 = 0 then W else clearTickWorld W ctx.recipient (tickSlot base lo))
+        t (0x280 :: 0x40 :: lo :: up :: d :: 0 :: S)
+        (if m.wordAt 0x280 = 0 then m else insideScratch m base lo)
+        G' (c + (if m.wordAt 0x280 = 0 then 26 else 15161)) →
+      Reach ⟨0x19e5, ctx, t⟩ P) :
+    Reach ⟨0x19dc, ctx, s⟩ P := by
+  have hc := R.code
+  have inside : memorySizeAfterAccess m.size 0x280 32 = m.size := by rw [paid]; decide
+  have testGas : c + 26 ≤ G := by
+    by_cases clear : m.wordAt 0x280 = 0
+    · simp only [ite_eq_left clear] at gas
+      exact gas
+    · simp only [ite_eq_right clear] at gas
+      omega
+  refine h.jumpdest hc (pc := 0x19dc) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.dup hc (pc := 0x19dd) 0 (v := 0x280) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.dup hc (pc := 0x19de) 15 (v := 0x40) (by exact widthWord)
+    (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons]; omega)
+    (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.swap hc (pc := 0x19df) 1 (S' := 0x280 :: 0x280 :: 0x40 :: lo :: up :: d :: 0 :: S)
+    rfl (nextAt_trie (by decide +kernel)) (by omega) (c + 10) (by omega) fun _ h10 => ?_
+  refine h10.mload hc (pc := 0x19e0) (nextAt_trie (by decide +kernel)) inside (by omega)
+    (by simp only [List.length_cons]; omega) (m.wordAt 0x280) rfl
+    (c + 13) (by omega) fun _ h13 => ?_
+  refine h13.push hc (pc := 0x19e1) [0x1a, 0x1e] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x1a1e (c + 16) rfl (by omega) fun _ h16 => ?_
+  by_cases clear : m.wordAt 0x280 = 0
+  · simp only [ite_eq_left clear] at k
+    exact (h16.snd_eq clear).jumpi_fall hc (pc := 0x19e4) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 26) (by omega) fun t ready => k t G (Nat.le_refl _) (by omega) ready
+  · simp only [ite_eq_right clear] at gas k
+    refine h16.jumpi_taken hc (pc := 0x19e4) (jumpAt_trie (by decide +kernel)) clear
+      (by decide +kernel) (by omega) 0x1a1e (c + 26) rfl (by omega) fun _ h26 => ?_
+    refine h26.jumpdest hc (pc := 0x1a1e) (jumpAt_trie (by decide +kernel)) (by omega)
+      (c + 27) (by omega) fun _ h27 => ?_
+    refine h27.push hc (pc := 0x1a1f) [0x1a, 0x45] (by decide)
+      (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+      0x1a45 (c + 30) rfl (by omega) fun _ h30 => ?_
+    refine h30.dup hc (pc := 0x1a22) 3 (v := lo) rfl
+      (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons]; omega)
+      (c + 33) (by omega) fun _ h33 => ?_
+    refine clearTick_hashAndStorePriced (pc := 0x1a23) R (.inl rfl) h33 paid baseWord
+      (by decide +kernel) (by omega) (by simp only [List.length_cons]; omega)
+      fun _ G' lower upper returned => ?_
+    have h66449 := returned.regas (G' := G') (c' := c + 15149) (by omega) (by omega)
+    refine h66449.jumpdest hc (pc := 0x1a45) (jumpAt_trie (by decide +kernel)) (by omega)
+      (c + 15150) (by omega) fun _ h66450 => ?_
+    refine h66450.push hc (pc := 0x1a46) [0x19, 0xe5] (by decide)
+      (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+      0x19e5 (c + 15153) rfl (by omega) fun _ h66453 => ?_
+    exact h66453.jump hc (pc := 0x1a49) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+      (by omega) 0x19e5 (c + 15161) rfl (by omega) fun t ready => k t G' lower upper ready
+
+private theorem clearTicks_upperPriced {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {base lo up d flag : U256} {S : List U256} {P : Frame.Running → Prop}
+    (R : Req ctx) (h : Sh W s (0x280 :: 0x40 :: lo :: up :: d :: 0 :: S) m G c)
+    (paid : m.size = 864) (baseWord : m.wordAt 0x80 = base)
+    (flagWord : m.wordAt 0x2c0 = flag) (room : S.length + 16 < 1024)
+    (gas : c + (if flag = 0 then 20 else 15155) ≤ G)
+    (k : ∀ t G', G ≤ G' → G' ≤ G + 15000 →
+      Sh (if flag = 0 then W else clearTickWorld W ctx.recipient (tickSlot base up))
+        t (lo :: up :: d :: 0 :: S) (if flag = 0 then m else insideScratch m base up)
+        G' (c + (if flag = 0 then 20 else 15155)) →
+      Reach ⟨0x19ec, ctx, t⟩ P) :
+    Reach ⟨0x19e5, ctx, s⟩ P := by
+  have hc := R.code
+  have inside : memorySizeAfterAccess m.size 0x2c0 32 = m.size := by rw [paid]; decide
+  have testGas : c + 20 ≤ G := by
+    by_cases clear : flag = 0
+    · simp only [ite_eq_left clear] at gas
+      exact gas
+    · simp only [ite_eq_right clear] at gas
+      omega
+  refine h.jumpdest hc (pc := 0x19e5) (jumpAt_trie (by decide +kernel)) (by omega)
+    (c + 1) (by omega) fun _ h1 => ?_
+  refine h1.bin hc (pc := 0x19e6) (op := .add) rfl (nextAt_trie (by decide +kernel))
+    (by omega) (by simp only [List.length_cons]; omega) 0x2c0 (by decide +kernel)
+    (c + 4) (by omega) fun _ h4 => ?_
+  refine h4.mload hc (pc := 0x19e7) (nextAt_trie (by decide +kernel)) inside (by omega)
+    (by simp only [List.length_cons]; omega) flag flagWord (c + 7) (by omega) fun _ h7 => ?_
+  refine h7.push hc (pc := 0x19e8) [0x19, 0xf2] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x19f2 (c + 10) rfl (by omega) fun _ h10 => ?_
+  by_cases clear : flag = 0
+  · simp only [ite_eq_left clear] at k
+    exact (h10.snd_eq clear).jumpi_fall hc (pc := 0x19eb) (jumpAt_trie (by decide +kernel))
+      (by omega) (c + 20) (by omega) fun t ready => k t G (Nat.le_refl _) (by omega) ready
+  · simp only [ite_eq_right clear] at gas k
+    refine h10.jumpi_taken hc (pc := 0x19eb) (jumpAt_trie (by decide +kernel)) clear
+      (by decide +kernel) (by omega) 0x19f2 (c + 20) rfl (by omega) fun _ h20 => ?_
+    refine h20.jumpdest hc (pc := 0x19f2) (jumpAt_trie (by decide +kernel)) (by omega)
+      (c + 21) (by omega) fun _ h21 => ?_
+    refine h21.push hc (pc := 0x19f3) [0x1a, 0x19] (by decide)
+      (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+      0x1a19 (c + 24) rfl (by omega) fun _ h24 => ?_
+    refine h24.dup hc (pc := 0x19f6) 2 (v := up) rfl
+      (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons]; omega)
+      (c + 27) (by omega) fun _ h27 => ?_
+    refine clearTick_hashAndStorePriced (pc := 0x19f7) R (.inr rfl) h27 paid baseWord
+      (by decide +kernel) (by omega) (by simp only [List.length_cons]; omega)
+      fun _ G' lower upper returned => ?_
+    have h66443 := returned.regas (G' := G') (c' := c + 15143) (by omega) (by omega)
+    refine h66443.jumpdest hc (pc := 0x1a19) (jumpAt_trie (by decide +kernel)) (by omega)
+      (c + 15144) (by omega) fun _ h66444 => ?_
+    refine h66444.push hc (pc := 0x1a1a) [0x19, 0xec] (by decide)
+      (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+      0x19ec (c + 15147) rfl (by omega) fun _ h66447 => ?_
+    exact h66447.jump hc (pc := 0x1a1d) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+      (by omega) 0x19ec (c + 15155) rfl (by omega) fun t ready => k t G' lower upper ready
+
+/-- **The conditional tick clears, priced**: `clearTicks_walk` with each zeroing write priced
+`5000` (`Sh.sstore_nz`: the new word is zero), so `15161` for the lower tick and `15155` for the
+upper in place of `66461` and `66455`. -/
+theorem clearTicks_walkPriced {ctx : CallContext} {s : Frame.State} {W : World}
+    {m : Memory} {G c : Nat} {base lo up d : U256} {S : List U256} {P : Frame.Running → Prop}
+    (R : Req ctx) (h : Sh W s (0x280 :: lo :: up :: d :: 0 :: S) m G c)
+    (paid : m.size = 864) (baseWord : m.wordAt 0x80 = base)
+    (widthWord : S[9]? = some (0x40 : U256)) (selectorWord : S[10]? = some (0x5a6bcfda : U256))
+    (room : S.length + 16 < 1024)
+    (gas : c + (if m.wordAt 0x280 = 0 then 26 else 15161) +
+      (if m.wordAt 0x2c0 = 0 then 20 else 15155) + 15 ≤ G)
+    (k :
+      let lower := m.wordAt 0x280
+      let upper := m.wordAt 0x2c0
+      let W1 := if lower = 0 then W else clearTickWorld W ctx.recipient (tickSlot base lo)
+      let m1 := if lower = 0 then m else insideScratch m base lo
+      let W2 := if upper = 0 then W1 else clearTickWorld W1 ctx.recipient (tickSlot base up)
+      let m2 := if upper = 0 then m1 else insideScratch m1 base up
+      ∀ t G', G ≤ G' → G' ≤ G + 30000 →
+        Sh W2 t (0x5a6bcfda :: lo :: up :: d :: 0 :: S) m2 G'
+          (c + (if lower = 0 then 26 else 15161) + (if upper = 0 then 20 else 15155) + 15) →
+        Reach ⟨0x1794, ctx, t⟩ P) :
+    Reach ⟨0x19dc, ctx, s⟩ P := by
+  have hc := R.code
+  let m1 := if m.wordAt 0x280 = 0 then m else insideScratch m base lo
+  let lowerCost := if m.wordAt 0x280 = 0 then 26 else 15161
+  let upperCost := if m.wordAt 0x2c0 = 0 then 20 else 15155
+  change c + lowerCost + upperCost + 15 ≤ G at gas
+  have paid1 : m1.size = 864 := by
+    by_cases clear : m.wordAt 0x280 = 0
+    · simpa only [m1, ite_eq_left clear] using paid
+    · simpa only [m1, ite_eq_right clear] using clearTick_scratchSize paid base lo
+  have preserve (i : Nat) (outside : 64 ≤ i) : m1.wordAt i = m.wordAt i := by
+    by_cases clear : m.wordAt 0x280 = 0
+    · simp only [m1, ite_eq_left clear]
+    · simp only [m1, ite_eq_right clear]
+      exact insideScratch_wordAt m base lo i outside
+  have base1 : m1.wordAt 0x80 = base := (preserve 0x80 (by decide)).trans baseWord
+  have upper1 : m1.wordAt 0x2c0 = m.wordAt 0x2c0 := preserve 0x2c0 (by decide)
+  have lowerBudget : c + lowerCost ≤ G := by omega
+  refine clearTicks_lowerPriced R h paid baseWord widthWord room lowerBudget
+    fun _ G1 lower1 upper1Budget ready => ?_
+  have upperBudget : c + lowerCost + upperCost ≤ G1 := by omega
+  refine clearTicks_upperPriced R ready paid1 base1 upper1 room upperBudget
+    fun _ G2 lower2 upper2Budget upperReady => ?_
+  have h1Budget : c + lowerCost + upperCost + 1 ≤ G2 := by omega
+  refine upperReady.jumpdest hc (pc := 0x19ec) (jumpAt_trie (by decide +kernel)) h1Budget
+    (c + lowerCost + upperCost + 1) (by omega) fun _ h1 => ?_
+  refine h1.dup hc (pc := 0x19ed) 14 (v := 0x5a6bcfda) (by exact selectorWord)
+    (nextAt_trie (by decide +kernel)) (by omega) (by simp only [List.length_cons]; omega)
+    (c + lowerCost + upperCost + 4) (by omega) fun _ h4 => ?_
+  refine h4.push hc (pc := 0x19ee) [0x17, 0x94] (by decide)
+    (nextAt_trie (by decide +kernel)) (by decide) (by omega) (by simp only [List.length_cons]; omega)
+    0x1794 (c + lowerCost + upperCost + 7) rfl (by omega) fun _ h7 => ?_
+  exact h7.jump hc (pc := 0x19f1) (jumpAt_trie (by decide +kernel)) (by decide +kernel)
+    (by omega) 0x1794 (c + lowerCost + upperCost + 15) rfl (by omega) fun t done =>
+      k t G2 (lower1.trans lower2) (by omega) done
+
 /-- The two conditional tick clears retain the paid memory and every word outside
 their two-word hashing scratch space. -/
 theorem clearTicks_memory_keeps {m : Memory} (base lo up : U256) (paid : m.size = 864) :

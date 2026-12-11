@@ -49,7 +49,8 @@ theorem withdrawal_run_of_frame_books_any {min0 min1 : Nat} {ctx : CallContext} 
     (quiet : Lp.NoRemovalHook (Lp.poolKey W held.t))
     (minima : min0 ≤ Lp.principal W held.t ask.amount 0 ∧ min1 ≤ Lp.principal W held.t ask.amount 1)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 gas 0 ≤ G)
+    {M : Nat} (within : Lp.ModifyWithin W ctx.caller held.t ask.amount M)
+    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 gas) ≤ G)
     (related : Proof.RelOn S W Gh)
     (positionListed : ∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S)
     (owedFits : ∀ i : Fin 2, Lp.owed W held.t ask.amount i < 2 ^ 127)
@@ -106,27 +107,29 @@ theorem withdrawal_run_of_frame_books_any {min0 min1 : Nat} {ctx : CallContext} 
     dsimp only at hzero
     subst hzero
     obtain ⟨out, run, -⟩ :=
-      Lp.withdrawalUntil_zero_fundedExactOfBooks (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
+      Lp.withdrawalUntil_zero_fundedExactOfBooks (g1 := gas) (T0 := 36600) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
         (B0 := books.forCurrency0)
         held.t recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
-        hlocked hmgr hposm hside holds quiet hfresh hG hgas related positionListed
+        hlocked hmgr hposm hside holds quiet hfresh hG within (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) related positionListed
         (fun i => by rw [← Lp.owed_zero]; exact owedFits i) facts
         preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
         (by rw [pool]; exact token) seedsApart
         (by rw [pool]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
         ours paid.1 tokenOutside (by rw [pool]; exact firstPays) pays rules layout covered
-        zero code (by rw [pool]; exact firstAt) payments
+        zero code (by rw [pool]; exact firstAt)
+        (fun a b c d e f g h => Lp.RemovalPaymentSite.worst (by exact payments a b c d e f g h))
     exact ⟨out, ⟨run⟩⟩
   · obtain ⟨out, run, -⟩ :=
-      Lp.withdrawalUntil_negative_fundedExactOfBooks (g1 := gas) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
+      Lp.withdrawalUntil_negative_fundedExactOfBooks (g1 := gas) (T0 := 36600) (d1 := depth) (U := 0) (U0 := 0) (K0 := K0)
         (B0 := books.forCurrency0)
         held.t ask.amount ask.recipient deadline hcode hfork hcd hlive hdl hstatic hdepth hrec hlock
-        hlocked hmgr hposm hside hx hpart quiet minima hfresh hG hgas related positionListed owedFits facts
+        hlocked hmgr hposm hside hx hpart quiet minima hfresh hG within (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) related positionListed owedFits facts
         preApart tracked0 tracked1 lowerBitmap upperBitmap (Lp.flag_of_hasSubscriber unsubscribed)
         (by rw [pool]; exact token) seedsApart
         (by rw [pool]; exact List.mem_append_right _ (.head _)) tokenMember (le_refl 0) (le_refl 0)
         ours paid.1 tokenOutside (by rw [pool]; exact firstPays) pays rules layout covered
-        zero code (by rw [pool]; exact firstAt) payments
+        zero code (by rw [pool]; exact firstAt)
+        (fun a b c d e f g h => Lp.RemovalPaymentSite.worst (by exact payments a b c d e f g h))
     exact ⟨out, ⟨run⟩⟩
 
 /-! ### The leg, in the transaction's call -/
@@ -200,7 +203,7 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
+    (sends : SendsAs Lp.uniformFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -382,18 +385,18 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
         ask.recipient books.forCurrency0 books.forCurrency1
         (Lp.landingSeeds landing ex st2.world held.t) site access after := by
     intro root e r inside rmem rOurs callback state site access after atSite actual receipt
-    exact Lp.removalPaymentSite_of_books (Lp.spawn_facts facts P spawn2 ent2 r)
+    refine (Lp.removalPaymentSite_of_books (Lp.spawn_facts facts P spawn2 ent2 r)
       (fun i h => by rw [inside]; exact h)
       (fun pre h => Lp.landingSeeds_hashed landing ex st2.world held.t pre
         (hashedBy_sub (Lp.leg_everywhere_sub rmem rOurs) pre h))
-      hfork2 hmgr1 hposm1 quiet1 holds1 hpart1 minima hgas related listed owedFits lockFacts locked1
+      hfork2 hmgr1 hposm1 quiet1 holds1 hpart1 minima (Lp.modifyWithin_max _ _ _ _) (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) related listed owedFits lockFacts locked1
       preApart tracked0 tracked1 words1 paid currency0 currency1 (fun token0 => (side0 token0).1)
       seedsApart code1.1 code1.2 (fun token0 => (code0 token0).1) (fun token0 => (code0 token0).2)
-      etherAt atSite actual receipt
+      etherAt atSite actual receipt).1
   -- The run.
   obtain ⟨out2, ⟨run2⟩⟩ := withdrawal_run_of_frame_books_any (root := ⟨made, tried c, after⟩)
     ask.deadline madeOurs code2 hfork2 hcd2 hlive2 hdl static2 hdepth2 rec2 hlock1 locked1 hmgr1
-    hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG hgas related listed owedFits lockFacts
+    hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG (Lp.modifyWithin_max _ _ _ _) hgas related listed owedFits lockFacts
     preApart tracked0 tracked1 lower upper seedsApart layout covered zero code firstAt token pool1 paid
     apart (Lp.FirstPaysOut.of_sub sub firstPays) (pays.of_sub sub) (rules.of_sub sub)
     (paymentsFor ⟨made, tried c, after⟩ c rfl mem madeOurs)
@@ -411,17 +414,19 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
     exact ⟨⟨⟨[], gas, meter, sub', trail, res⟩, locked', Lp.noRequest_of_lockWord rec2 cleared⟩, rfl⟩
   have payoutLeg := withdrawal_payout_samePosition_any (f := { f2 with message := removal.message })
     (root := ⟨removal, tried run2, after2⟩) ask.deadline rfl back code2 hfork2 hcd2 hlive2 hdl static2
-    hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG hgas
+    hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG (Lp.modifyWithin_max _ _ _ _)
+      (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas)
     related listed owedFits lockFacts preApart tracked0 tracked1 lower upper seedsApart layout covered
     zero code firstAt token pool1 paid apart (Lp.FirstPaysOut.of_sub rsub firstPays) (pays.of_sub rsub)
-    (rules.of_sub rsub) (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs)
+    (rules.of_sub rsub) (fun a b c d e f g h => (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs a b c d e f g h).worst)
     fun c mem => subscriberKept c (rsub c mem)
   exact withdrawal_join_of_frame_books_any (f := { f2 with message := removal.message })
     (root := ⟨removal, tried run2, after2⟩) ask.deadline rfl back code2 hfork2 hcd2 hlive2 hdl static2
-    hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG hgas
+    hdepth2 rec2 hlock1 locked1 hmgr1 hposm1 side2 holds1 hpart1 unsub1 quiet1 minima sh hG (Lp.modifyWithin_max _ _ _ _)
+      (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas)
     related listed owedFits lockFacts preApart tracked0 tracked1 lower upper seedsApart layout covered
     zero code firstAt token pool1 paid apart (Lp.FirstPaysOut.of_sub rsub firstPays) (pays.of_sub rsub)
-    (rules.of_sub rsub) (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs)
+    (rules.of_sub rsub) (fun a b c d e f g h => (paymentsFor ⟨removal, tried run2, after2⟩ run2 rfl rmem rOurs a b c d e f g h).worst)
     fun removal' w' only start removed kept related' returns => by
       obtain ⟨_, related'⟩ := related'
       refine withdrawalEndpoints_of_samePosition removed
@@ -521,7 +526,7 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
+    (sends : SendsAs Lp.uniformFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -580,7 +585,7 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
   have covered : Lp.withdrawGasFloorBundled (ask.gas.forSide .token0) (ask.gas.forSide .token1) ≤
       execution.running.state.machine.gasLeft := by
     rw [machine, gasLeft]
-    exact Lp.walkFigure_covers_bundled covers subscribed
+    exact Lp.uniformFigure_covers_bundled covers subscribed
   have floor := Lp.withdrawGasFloor_of_bundled covered
   have big : 300000 ≤ execution.running.state.machine.gasLeft := by
     have h := covered
@@ -676,7 +681,9 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
 
 /-- **Uniswap v4: a liquidity provider can withdraw**, from the headline's pieces, for a position
 with or without a subscriber: `v4_withdrawn_of_headline_parts` without, `v4_withdrawn_subscribed`
-with. The subscriber's premises are guarded by the case; `outsideKept` serves both. -/
+with. The subscriber's premises are guarded by the case; `outsideKept` serves both. At the tight
+figure `Lp.walkFigure`; for a subscribed position it is the uniform figure, the bundle's
+(`Lp.uniformFigure_le_walkFigure_of_subscribed`). -/
 theorem v4_withdrawn_of_headline_parts' {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
@@ -702,7 +709,8 @@ theorem v4_withdrawn_of_headline_parts' {hist : History} {freshAt posmFreshAt re
   cases subscribed : held.subscribed
   · exact v4_withdrawn_of_headline_parts forks sends run behave minimaMet certain read same subscribed
       outsideKept
-  · exact v4_withdrawn_subscribed forks sends run behave minimaMet certain read same subscribed
+  · exact v4_withdrawn_subscribed forks
+      (Lp.sendsAs_of_le (Lp.uniformFigure_le_walkFigure_of_subscribed _ _ _ _ subscribed) sends) run behave minimaMet certain read same subscribed
       subscriberSet (subscriberReturns subscribed) outsideKept (subscriberLock subscribed)
 
 end Blanc.V4.Headline

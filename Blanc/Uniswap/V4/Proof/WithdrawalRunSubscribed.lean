@@ -568,7 +568,7 @@ theorem Lp.subscribedWithdrawal_negative_run {ctx : CallContext} {s : Frame.Stat
       recipient deadline code (by rw [block]; exact hfork) (cd.trans rd.request.symm)
       (by rw [block]; exact hlive) hdl static (by rw [depth]; omega) rec rd.noRequest rd.locked
       rd.mgr rd.posm (by rw [caller]; exact rd.side) hx rd.part rd.quiet
-      (by rw [caller]; exact rd.flag) fresh (by omega) floor2
+      (by rw [caller]; exact rd.flag) fresh (by omega) (Lp.modifyWithin_max _ _ _ _) floor2
       (by rw [caller, depth, block]; exact rd.accounting G2)
   rw [caller] at opens
   exact ⟨out2, run2, opens⟩
@@ -630,7 +630,7 @@ theorem Lp.subscribedWithdrawal_zero_run {ctx : CallContext} {s : Frame.State} {
       recipient deadline code (by rw [block]; exact hfork) (cd.trans rd.request.symm)
       (by rw [block]; exact hlive) hdl static (by rw [depth]; omega) rec rd.noRequest rd.locked
       rd.mgr rd.posm (by rw [caller]; exact rd.side) rd.quiet
-      (by rw [caller]; exact rd.flag) fresh (by omega) floor2
+      (by rw [caller]; exact rd.flag) fresh (by omega) (Lp.modifyWithin_max _ _ _ _) floor2
       (by rw [caller, depth, block]; exact rd.accounting G2)
   rw [caller] at opens
   exact ⟨out2, run2, opens⟩

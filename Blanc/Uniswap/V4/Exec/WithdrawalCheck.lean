@@ -16,7 +16,7 @@ checks of the statements' parts:
   its six parts, `withdrawnParts`), `HeldAs`, `Lp.ApprovedOrOwner`, `ReadyAt`, `Keeps`,
   `LeftAlone`, `NoCallFromZero`;
 * sound (`…_of_check`): `LeftAloneInside`, `UntouchedInside`, `BelowLimit`, `MinimaMet`,
-  `TriedAsAsked`, `PlainAt`, `RecipientFits`, `AskFits`, `NotPast`, `NotPastIn`, `IsPlainCallTo`,
+  `PlainAt`, `RecipientFits`, `AskFits`, `NotPast`, `NotPastIn`, `IsPlainCallTo`,
   and `Asks` and `SendsAs` given their gas part, which reads the gas figure the statements take as a
   parameter (and, for `SendsAs`, the block's admission and its deadline part, read from the block).
 
@@ -353,16 +353,26 @@ theorem noFrameInProgressB_iff (a : Address) (c : CallTried) :
       simpa only [Bool.not_eq_true'] using this
     | call => rfl
 
+/-- `SubscriberSetAt`, decided. -/
+def subscriberSetAtB (w : World) (held : Holding) : Bool :=
+  decide (held.subscribed = true → Lp.subscriber w held.t ≠ 0)
+
+theorem subscriberSetAtB_iff (w : World) (held : Holding) :
+    subscriberSetAtB w held = true ↔ SubscriberSetAt w held := by
+  unfold subscriberSetAtB SubscriberSetAt
+  exact decide_eq_true_iff
+
 /-- `ReadyAt`, decided. -/
 def readyAtB (c : CallTried) (held : Holding) (caller : Address) : Bool :=
-  heldAsB c.made.call.start held && decide (caller = held.owner) && lockedB c.made.call.start &&
+  heldAsB c.made.call.start held && subscriberSetAtB c.made.call.start held &&
+    decide (caller = held.owner) && lockedB c.made.call.start &&
     noRequestB c.made.call.start && noFrameInProgressB manager c
 
 theorem readyAtB_iff (c : CallTried) (held : Holding) (caller : Address) :
     readyAtB c held caller = true ↔ ReadyAt c held caller := by
   unfold readyAtB ReadyAt
-  simp only [Bool.and_eq_true, heldAsB_iff, decide_eq_true_eq, lockedB_iff, noRequestB_iff,
-    noFrameInProgressB_iff, and_assoc]
+  simp only [Bool.and_eq_true, heldAsB_iff, subscriberSetAtB_iff, decide_eq_true_eq, lockedB_iff,
+    noRequestB_iff, noFrameInProgressB_iff, and_assoc]
 
 /-- `PlainAt`, decided. -/
 def plainAtB (w : World) (r : Address) : Bool :=
@@ -504,15 +514,8 @@ theorem minimaMet_of_check {held : Holding} {ask : Ask} {run : Item} (h : minima
   rw [Bool.and_eq_true] at this
   exact ⟨of_decide_eq_true this.1, of_decide_eq_true this.2⟩
 
-/-- `TriedAsAsked`, decided. -/
-def triedAsAskedB (held : Holding) (ask : Ask) (run : Item) : Bool :=
-  untouchedInsideB held.t run && minimaMetB held ask run
-
-theorem triedAsAsked_of_check {held : Holding} {ask : Ask} {run : Item}
-    (h : triedAsAskedB held ask run = true) : TriedAsAsked held ask run := by
-  unfold triedAsAskedB at h
-  rw [Bool.and_eq_true] at h
-  exact ⟨untouchedInside_of_check h.1, minimaMet_of_check h.2⟩
+-- The call statement's conduct premise `KeptAsReadInside` (since 2026-12-11) is checked with
+-- `KeptBy`'s checks, in `Exec/IntegrityCheckSpan.lean` (`keptAsReadInside_of_check`).
 
 /-! ### The request -/
 
@@ -557,13 +560,13 @@ theorem askFits_of_check {held : Holding} {ask : Ask} (h : askFitsB held ask = t
 def isPlainCallToB (made : Call) (a : Address) : Bool :=
   decide (made.message.target = some a) && decide (made.message.context.recipient = a) &&
     made.message.transfersValue && decide (made.message.context.value = 0) &&
-    decide (made.message.context.isStatic = false)
+    decide (made.message.context.isStatic = false) && decide (made.message.kind = .call)
 
 theorem isPlainCallTo_of_check {made : Call} {a : Address} (h : isPlainCallToB made a = true) :
     IsPlainCallTo made a := by
   unfold isPlainCallToB at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨⟨h.1.1.1.1, h.1.1.1.2⟩, h.1.1.2, h.1.2, h.2⟩
+  exact ⟨⟨h.1.1.1.1.1, h.1.1.1.1.2⟩, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
 
 /-- `NotPast`, decided. -/
 def notPastB (deadline : Nat) (made : Call) : Bool :=

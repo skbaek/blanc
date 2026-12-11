@@ -57,7 +57,8 @@ theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.S
     (hside : Lp.ApprovedOrOwner W ctx.caller t) (hx : 0 < x) (hpart : x ≤ Lp.liquidity W t)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t)) (apart : Lp.WordsApart W t)
     (hfresh : Sh W s [] Memory.empty G 0) (hG : G + 351900 < 2 ^ 256)
-    (hgas : Lp.withdrawGasFloor false g0 g1 0 ≤ G)
+    {M : Nat} {T0 : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
+    (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1) ≤ G)
     (core : ∀ callback state site access,
       Lp.NegativeRemovalSite W ctx G t x min0 min1 recipient callback state site access →
       Lp.ActualCallback ⟨0, ctx, s⟩ callback state →
@@ -76,11 +77,12 @@ theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.S
         (fun removal _ => Lp.RemovalExact W t x removal) (CallView.tried run) ∧
       Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalFundedCalls F P g0 d0 g1 d1 W ctx.caller t x min0 min1 recipient)
         (CallView.calls (CallView.tried run)) := by
-  obtain ⟨outerMinimum, floorBound, _⟩ := Lp.withdrawGasFloor_bounds hgas
+  obtain ⟨outerMinimum, floorBound, _⟩ := within.floor_bounds hgas
+  have prefixM := within.1
   have floorBound' :
-      387136 + (841 + (650 + PositionManager.GasCallback.takePairBodyGas g0 g1)) ≤
+      23971 + M + (841 + (650 + Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1)) ≤
         except64th (except64th (G - 4258) - 3690) := by
-    simpa only [Bool.false_eq_true, ↓reduceIte] using floorBound
+    exact floorBound
   have callbackMinimum : 23971 ≤ except64th (except64th (G - 4258) - 3690) := by omega
   have keeps : ∃ out, RunKeeps ⟨0, ctx, s⟩ (.ok (.finished [] out))
       (Lp.WithdrawalEnvelopeCalls ctx (Lp.WithdrawalFundedCalls F P g0 d0 g1 d1 W ctx.caller t x min0 min1 recipient)) ∧
@@ -114,9 +116,7 @@ theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.S
     exact ⟨out, RunKeeps.prefix walk tail, by simpa only [managerWord_toAddress] using countZero⟩
   obtain ⟨out, ⟨run, calls⟩, size, cleared, locked⟩ := keeps
   have hg : 32744 ≤ G := by
-    have floor := hgas
-    simp only [Lp.withdrawGasFloor, PositionManager.GasCallback.inv64, Bool.false_eq_true,
-      ↓reduceIte] at floor
+    have floor := (within.floor_bounds hgas).1
     omega
   refine ⟨out, run, size, cleared, locked, ?_, calls⟩
   refine Lp.withdrawalUntil_tried_opensThenActual _ W t x recipient deadline hcode hfork hcd hlive hdl
@@ -135,9 +135,9 @@ theorem Lp.withdrawalUntil_negative_fundedExact {ctx : CallContext} {s : Frame.S
       Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) recipient := by
     rw [context]
     exact packet
-  have enough : 363165 ≤ child.message.gas := (Lp.removalGrant hgas callbackFloor).trans childFloor
-  have kept := Lp.callback_negativeModify_settleKeep hx hmgr quiet (by rw [context]; exact static)
-    sitePacket request childCaller childRec childPacket childWorld spawned enough
+  have enough : M ≤ child.message.gas := (Lp.removalGrant within hgas callbackFloor).trans childFloor
+  have kept := Lp.callback_negativeModify_settleKeepAt hx hmgr quiet (by rw [context]; exact static)
+    sitePacket request childCaller childRec childPacket childWorld spawned within.1 enough (within.budget childCaller childRec childPacket childWorld)
     (Lp.NegativeModifyCore.exact hx apart sitePacket childCaller childRec childPacket childWorld
       accounting)
   unfold Lp.NegativeModifyCore at kept

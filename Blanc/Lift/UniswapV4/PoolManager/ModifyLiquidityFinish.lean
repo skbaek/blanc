@@ -1141,6 +1141,355 @@ theorem principal_negative_clear_forward
   exact principal_negative_clear_forwardAt R h paid baseWord neg loValid upValid loPrice upPrice
     (show c + lowerCost + upperCost + 15 + negativeRouteReserve tick lo up ≤ G by omega)
 
+/-! ### The principal route and the clears, priced
+
+The negative route and the clears with the stretches priced by what the walk knows: the pool's
+first word, read by the head (`head_walk_mark`), is warm where the route reads it
+(`principal_nonzero_route_priced`); in range the active liquidity is re-read warm and written warm
+and nonzero (`principal_inside_active_store_priced`); a cleared tick's words are written zero
+(`clearTicks_walkPriced`). The warmth is carried across the clears with `Sh.warm`. -/
+
+/-- **The gas the priced negative principal route needs, by where the price lies**: `3439` below,
+`9134` inside, `3124` at or above; `negativeRouteReserve` less the `2000` of the warm read of the
+pool's first word, and in range less `21200` more for the active liquidity's warm re-read and
+write. -/
+def negativeRouteReservePriced (tick lo up : U256) : Nat :=
+  if tick.toInt < lo.toInt then 3439 else if tick.toInt < up.toInt then 9134 else 3124
+
+theorem negativeRouteReservePriced_le (tick lo up : U256) :
+    negativeRouteReservePriced tick lo up ≤ negativeRouteReserve tick lo up := by
+  unfold negativeRouteReservePriced negativeRouteReserve
+  split
+  · decide
+  · split <;> decide
+
+/-- The priced negative principal route's charge is at most its branch's priced reserve. -/
+theorem negativeRouteChargePriced_le (tick lo up pLo pUp sqrtP d : U256) :
+    (if tick.toInt < lo.toInt then
+        361 + amount0NegativeGas pLo pUp (U256.signextend 0xf d) + tickMathGas lo + tickMathGas up
+      else if tick.toInt < up.toInt then
+        6056 + tickMathGas up + tickMathGas lo + amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 730 + tickMathGas lo + tickMathGas up) ≤ negativeRouteReservePriced tick lo up := by
+  have loMax := tickMathGas_le lo
+  have upMax := tickMathGas_le up
+  have extMax := amount0NegativeGas_le pLo pUp (U256.signextend 0xf d)
+  have intMax := amount0NegativeGas_le sqrtP pUp (U256.signextend 0xf d)
+  unfold negativeRouteReservePriced
+  split
+  · omega
+  · split <;> omega
+
+/-- `principal_inside_active_forward`, priced: the active liquidity re-read warm and written warm
+and nonzero (`principal_inside_active_store_priced`), `5282` in place of `26482`. -/
+private theorem principal_inside_active_forward_priced
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {a0 a1 d pid fees off len : U256} {P : Frame.Running → Prop}
+    (R : GasModify.Req ctx)
+    (h : Sh W s (a1 :: a0 :: d :: amountsTail pid fees off len) m G c)
+    (paid : m.size = 864) (sign : U256.signextend 0xf d = d)
+    (negWord : U256.eqCheck (U256.sltCheck d 0) 0 = 0)
+    (gas : c + 5282 ≤ G) :
+    let key := poolLiquiditySlot (m.wordAt 0x80)
+    let old := sget W ctx.recipient key
+    let new := GasModify.positionLiquiditySum old d
+    let principal := feesDeltaWord a0 a1
+    new >>> (128 : Nat) = 0 →
+    (∀ t G', G ≤ G' → G' ≤ G + 4900 →
+      Sh (sstoreWorld W ctx.recipient key (GasModify.positionLiquidityStoreWord old new))
+        t (0x5a6bcfda :: 0x5a6bcfda :: 0x5a6bcfda :: principal :: amountsTail pid fees off len)
+        m G' (c + 5282) → Reach ⟨0x179e, ctx, t⟩ P) →
+    Reach ⟨0x193d, ctx, s⟩ P := by
+  intro key old new principal fits k
+  refine GasModify.principal_inside_active_store_priced R h paid sign negWord (by omega)
+    (by change 20 < 1024; decide) fits fun t G' lower upper packed => ?_
+  have ready : Sh (sstoreWorld W ctx.recipient key (GasModify.positionLiquidityStoreWord old new))
+      t (principal :: amountsTail pid fees off len) m G' (c + 5261) := packed
+  refine principal_amount_join R.code ready (by omega) fun u joined => ?_
+  have charge : c + 5261 + 21 = c + 5282 := by omega
+  exact k u G' lower upper (charge ▸ joined)
+
+/-- `principal_inside_negative_forward`, priced (`principal_inside_active_forward_priced`):
+`5823` in place of `27023` besides the two square-root amounts. -/
+theorem principal_inside_negative_forward_priced
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {up lo sqrtP d pid fees off len pLo pUp a0 a1 : U256} {P : Frame.Running → Prop}
+    (R : GasModify.Req ctx)
+    (h : Sh W s (up :: lo :: sqrtP :: d :: amountsTail pid fees off len) m G c)
+    (paid : m.size = 864) (sign : U256.signextend 0xf d = d)
+    (neg : d.toInt.bmod (2 ^ 128) < 0) (clean : sqrtP.toNat < 2 ^ 160)
+    (positive : 0 < min sqrtP.toNat pUp.toNat)
+    (loValid : U256.gtCheck (c164A lo) (Bytes.toU256 [13, 137, 232]) = 0)
+    (upValid : U256.gtCheck (c164A up) (Bytes.toU256 [13, 137, 232]) = 0)
+    (loPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (lo.toInt.bmod (2 ^ 24)) = some pLo.toNat)
+    (upPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (up.toInt.bmod (2 ^ 24)) = some pUp.toNat)
+    (amount0 : getAmount0DeltaSigned sqrtP.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) = some a0.toInt)
+    (amount1 : getAmount1DeltaSigned pLo.toNat sqrtP.toNat (d.toInt.bmod (2 ^ 128)) = some a1.toInt)
+    (cast0 : Blanc.CL.toInt128 a0.toInt = some a0.toInt)
+    (cast1 : Blanc.CL.toInt128 a1.toInt = some a1.toInt) (gas : c + 8901 ≤ G) :
+    let key := poolLiquiditySlot (m.wordAt 0x80)
+    let old := sget W ctx.recipient key
+    let new := GasModify.positionLiquiditySum old d
+    let principal := feesDeltaWord a0 a1
+    new >>> (128 : Nat) = 0 →
+    (∀ t G', G ≤ G' → G' ≤ G + 4900 →
+      Sh (sstoreWorld W ctx.recipient key (GasModify.positionLiquidityStoreWord old new))
+        t (0x5a6bcfda :: 0x5a6bcfda :: 0x5a6bcfda :: principal :: amountsTail pid fees off len)
+        m G' (c + (5823 + tickMathGas up + tickMathGas lo +
+          amount0NegativeGas sqrtP pUp (U256.signextend 0xf d))) →
+      Reach ⟨0x179e, ctx, t⟩ P) →
+    Reach ⟨0x190a, ctx, s⟩ P := by
+  intro key old new principal fits k
+  let dz := U256.signextend 0xf d
+  have dzNeg : dz.toInt.bmod (2 ^ 128) < 0 := by change (U256.signextend 0xf d).toInt.bmod (2 ^ 128) < 0; rw [sign]; exact neg
+  have amt0 : getAmount0DeltaSigned sqrtP.toNat pUp.toNat (dz.toInt.bmod (2 ^ 128)) = some a0.toInt := by
+    change getAmount0DeltaSigned sqrtP.toNat pUp.toNat ((U256.signextend 0xf d).toInt.bmod (2 ^ 128)) = _
+    rw [sign]
+    exact amount0
+  have amt1 : getAmount1DeltaSigned pLo.toNat sqrtP.toNat (dz.toInt.bmod (2 ^ 128)) = some a1.toInt := by
+    change getAmount1DeltaSigned pLo.toNat sqrtP.toNat ((U256.signextend 0xf d).toInt.bmod (2 ^ 128)) = _
+    rw [sign]
+    exact amount1
+  have cast0Fits : U256.signextend 0xf a0 = a0 := by
+    apply U256.toInt_inj
+    change (U256.signextend (Bytes.toU256 [15]) a0).toInt = a0.toInt
+    rw [toInt_sx15]
+    have width := (Blanc.CL.toInt128_some cast0).2
+    exact bmod_eq_self (k := 128) (by decide) width.1 width.2
+  have signedInt : d.toInt.bmod (2 ^ 128) = d.toInt :=
+    (toInt_sx15 d).symm.trans (congrArg U256.toInt sign)
+  have dNeg : d.toInt < (0 : U256).toInt := by
+    rw [show (0 : U256).toInt = 0 by decide, ← signedInt]
+    exact neg
+  have negWord : U256.eqCheck (U256.sltCheck d 0) 0 = 0 :=
+    U256.eqCheck_eq_zero_iff.mpr (U256.sltCheck_ne_zero_iff.mpr dNeg)
+  have upBound := tickMathGas_le up
+  have loBound := tickMathGas_le lo
+  have amountBound := amount0NegativeGas_le sqrtP pUp (U256.signextend 0xf d)
+  refine principal_inside_amount0_forward R.code R.fork h upValid upPrice clean positive dzNeg amt0
+    cast0Fits (by omega) fun _ afterAmount0 => ?_
+  refine principal_inside_amount1_forward R.code R.fork afterAmount0 loValid loPrice clean dzNeg amt1
+    cast1 (by omega) fun _ afterAmount1 => ?_
+  refine principal_inside_active_forward_priced R afterAmount1 paid sign negWord (by omega) fits
+    fun t G' lower upper joined => ?_
+  have exactCharge :
+      c + (118 + tickMathGas up + amount0NegativeGas sqrtP pUp dz) + (423 + tickMathGas lo) + 5282 =
+      c + (5823 + tickMathGas up + tickMathGas lo + amount0NegativeGas sqrtP pUp dz) := by omega
+  exact k t G' lower upper (exactCharge ▸ joined)
+
+/-- **The negative principal route, priced** (`principal_nonzero_route_priced`): as
+`principal_negative_route_forwardAt`, with the pool's first word warm in the frame, so the
+branch needs `negativeRouteReservePriced` of the tick the route reads. -/
+theorem principal_negative_route_forwardAtPriced
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {base head lo up d pid fees off len pLo pUp a0 a1 : U256} {P : Frame.Running → Prop}
+    (R : GasModify.Req ctx)
+    (h : Sh W s (head :: lo :: up :: d :: 0 :: amountsTail pid fees off len) m G c)
+    (paid : m.size = 864) (baseWord : m.wordAt 0x80 = base)
+    (hot : (ctx.recipient, base) ∈ s.accessedStorageKeys)
+    (neg : d.toInt.bmod (2 ^ 128) < 0)
+    (loValid : U256.gtCheck (c164A lo) (Bytes.toU256 [13, 137, 232]) = 0)
+    (upValid : U256.gtCheck (c164A up) (Bytes.toU256 [13, 137, 232]) = 0)
+    (loPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (lo.toInt.bmod (2 ^ 24)) = some pLo.toNat)
+    (upPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (up.toInt.bmod (2 ^ 24)) = some pUp.toNat)
+    (gas : c + negativeRouteReservePriced
+      (U256.signextend 2 (GasModify.sget W ctx base >>> (160 : Nat))) lo up ≤ G) :
+    let slot0 := GasModify.sget W ctx base
+    let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+    let sqrtP := slot0.and mask160W
+    let key := poolLiquiditySlot (m.wordAt 0x80)
+    let old := sget W ctx.recipient key
+    let new := GasModify.positionLiquiditySum old d
+    let principal := if tick.toInt < lo.toInt then a0 <<< (Bytes.toU256 [0x80]).toNat
+      else if tick.toInt < up.toInt then feesDeltaWord a0 a1 else mask128W.and a1
+    let finalWorld := if tick.toInt < lo.toInt then W
+      else if tick.toInt < up.toInt then
+        sstoreWorld W ctx.recipient key (GasModify.positionLiquidityStoreWord old new)
+      else W
+    let charge := if tick.toInt < lo.toInt then
+        361 + amount0NegativeGas pLo pUp (U256.signextend 0xf d) + tickMathGas lo + tickMathGas up
+      else if tick.toInt < up.toInt then
+        6056 + tickMathGas up + tickMathGas lo + amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 730 + tickMathGas lo + tickMathGas up
+    (tick.toInt < lo.toInt → 0 < min pLo.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧ Blanc.CL.toInt128 a0.toInt = some a0.toInt) →
+    (¬ tick.toInt < lo.toInt → tick.toInt < up.toInt →
+      U256.signextend 0xf d = d ∧ 0 < min sqrtP.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned sqrtP.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat sqrtP.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧ Blanc.CL.toInt128 a0.toInt = some a0.toInt ∧
+      Blanc.CL.toInt128 a1.toInt = some a1.toInt ∧ new >>> (128 : Nat) = 0) →
+    (¬ tick.toInt < lo.toInt → ¬ tick.toInt < up.toInt →
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧ Blanc.CL.toInt128 a1.toInt = some a1.toInt) →
+    (∀ t G', G ≤ G' → G' ≤ G + 4900 →
+      Sh finalWorld t
+        (0x5a6bcfda :: 0x5a6bcfda :: 0x5a6bcfda :: principal :: amountsTail pid fees off len)
+        m G' (c + charge) → Reach ⟨0x179e, ctx, t⟩ P) →
+    Reach ⟨0x1794, ctx, s⟩ P := by
+  intro slot0 tick sqrtP key old new principal finalWorld charge belowMath insideMath aboveMath k
+  have nonzero : U256.signextend 0xf d ≠ 0 := by
+    intro zero
+    have same := congrArg U256.toInt zero
+    change (U256.signextend (Bytes.toU256 [15]) d).toInt = (0 : U256).toInt at same
+    rw [toInt_sx15, show (0 : U256).toInt = 0 by decide] at same
+    omega
+  have least : 3124 ≤ negativeRouteReservePriced tick lo up := by
+    unfold negativeRouteReservePriced
+    split
+    · decide
+    · split <;> decide
+  have gas' : c + negativeRouteReservePriced tick lo up ≤ G := gas
+  refine GasModify.principal_nonzero_route_priced R h nonzero paid baseWord hot (by omega)
+    (by change 23 < 1024; decide) ?_ ?_ ?_
+  · dsimp only
+    intro t G' lower upper below ready
+    change tick.toInt < lo.toInt at below
+    obtain ⟨positive, amount, cast⟩ := belowMath below
+    have reserve : c + 3439 ≤ G := by
+      rw [show (3439 : Nat) = negativeRouteReservePriced tick lo up from (if_pos below).symm]
+      exact gas
+    refine principal_below_negative_forward R.code R.fork ready neg loValid upValid loPrice upPrice
+      positive amount cast (by omega) fun u joined => ?_
+    refine k u G' lower (by omega) ?_
+    simp only [principal, finalWorld, charge, ite_eq_left below]
+    have exactGas : c + 199 +
+        (162 + amount0NegativeGas pLo pUp (U256.signextend 0xf d) + tickMathGas lo + tickMathGas up) =
+        c + (361 + amount0NegativeGas pLo pUp (U256.signextend 0xf d) + tickMathGas lo + tickMathGas up) :=
+      by omega
+    exact exactGas ▸ joined
+  · dsimp only
+    intro t G' lower upper notBelow inside ready
+    change ¬ tick.toInt < lo.toInt at notBelow
+    change tick.toInt < up.toInt at inside
+    obtain ⟨sign, positive, amount0, amount1, cast0, cast1, fits⟩ := insideMath notBelow inside
+    have reserve : c + 9134 ≤ G := by
+      rw [show (9134 : Nat) = negativeRouteReservePriced tick lo up from
+        ((if_neg notBelow).trans (if_pos inside)).symm]
+      exact gas
+    have clean : sqrtP.toNat < 2 ^ 160 := by
+      change (slot0.and mask160W).toNat < 2 ^ 160
+      rw [toNat_and_mask160]
+      exact Nat.mod_lt _ (by decide)
+    refine principal_inside_negative_forward_priced R ready paid sign neg clean positive loValid
+      upValid loPrice upPrice amount0 amount1 cast0 cast1 (by omega) fits ?_
+    intro u G'' insideLower insideUpper joined
+    refine k u G'' (le_trans lower insideLower) (by omega) ?_
+    simp only [principal, finalWorld, charge, ite_eq_right notBelow, ite_eq_left inside]
+    have exactGas : c + 233 +
+        (5823 + tickMathGas up + tickMathGas lo + amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)) =
+        c + (6056 + tickMathGas up + tickMathGas lo + amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)) :=
+      by omega
+    exact exactGas ▸ joined
+  · dsimp only
+    intro t G' lower upper notBelow notInside ready
+    change ¬ tick.toInt < lo.toInt at notBelow
+    change ¬ tick.toInt < up.toInt at notInside
+    obtain ⟨amount, cast⟩ := aboveMath notBelow notInside
+    have reserve : c + 3124 ≤ G := by
+      rw [show (3124 : Nat) = negativeRouteReservePriced tick lo up from
+        ((if_neg notBelow).trans (if_neg notInside)).symm]
+      exact gas
+    refine principal_above_negative_forward R.code R.fork ready neg loValid upValid loPrice upPrice
+      amount cast (by omega) fun u joined => ?_
+    refine k u G' lower (by omega) ?_
+    simp only [principal, finalWorld, charge, ite_eq_right notBelow, ite_eq_right notInside]
+    have exactGas : c + 233 + (497 + tickMathGas lo + tickMathGas up) =
+        c + (730 + tickMathGas lo + tickMathGas up) := by omega
+    exact exactGas ▸ joined
+
+/-- **The clears and the principal route, priced**: as `principal_negative_clear_forwardAt`, with
+each cleared tick's words written zero (`clearTicks_walkPriced`) and the pool's first word, warm
+where the clears start, carried across them (`Sh.warm`) into the priced route. -/
+theorem principal_negative_clear_forwardAtPriced
+    {ctx : CallContext} {s : Frame.State} {W : World} {m : Memory} {G c : Nat}
+    {base lo up d pid fees off len pLo pUp a0 a1 : U256} {P : Frame.Running → Prop}
+    (R : GasModify.Req ctx)
+    (h : Sh W s (0x280 :: lo :: up :: d :: 0 :: amountsTail pid fees off len) m G c)
+    (paid : m.size = 864) (baseWord : m.wordAt 0x80 = base)
+    (hot : (ctx.recipient, base) ∈ s.accessedStorageKeys)
+    (neg : d.toInt.bmod (2 ^ 128) < 0)
+    (loValid : U256.gtCheck (c164A lo) (Bytes.toU256 [13, 137, 232]) = 0)
+    (upValid : U256.gtCheck (c164A up) (Bytes.toU256 [13, 137, 232]) = 0)
+    (loPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (lo.toInt.bmod (2 ^ 24)) = some pLo.toNat)
+    (upPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (up.toInt.bmod (2 ^ 24)) = some pUp.toNat) :
+    let lower := m.wordAt 0x280
+    let upper := m.wordAt 0x2c0
+    let W1 := if lower = 0 then W else GasModify.clearTickWorld W ctx.recipient (tickSlot base lo)
+    let m1 := if lower = 0 then m else GasModify.insideScratch m base lo
+    let W2 := if upper = 0 then W1 else GasModify.clearTickWorld W1 ctx.recipient (tickSlot base up)
+    let m2 := if upper = 0 then m1 else GasModify.insideScratch m1 base up
+    let lowerCost := if lower = 0 then 26 else 15161
+    let upperCost := if upper = 0 then 20 else 15155
+    let slot0 := GasModify.sget W2 ctx base
+    let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+    let sqrtP := slot0.and mask160W
+    let key := poolLiquiditySlot (m2.wordAt 0x80)
+    let old := sget W2 ctx.recipient key
+    let new := GasModify.positionLiquiditySum old d
+    let principal := if tick.toInt < lo.toInt then a0 <<< (Bytes.toU256 [0x80]).toNat
+      else if tick.toInt < up.toInt then feesDeltaWord a0 a1 else mask128W.and a1
+    let finalWorld := if tick.toInt < lo.toInt then W2
+      else if tick.toInt < up.toInt then
+        sstoreWorld W2 ctx.recipient key (GasModify.positionLiquidityStoreWord old new)
+      else W2
+    let routeCharge := if tick.toInt < lo.toInt then
+        361 + amount0NegativeGas pLo pUp (U256.signextend 0xf d) + tickMathGas lo + tickMathGas up
+      else if tick.toInt < up.toInt then
+        6056 + tickMathGas up + tickMathGas lo + amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 730 + tickMathGas lo + tickMathGas up
+    let charge := lowerCost + upperCost + 15 + routeCharge
+    c + lowerCost + upperCost + 15 + negativeRouteReservePriced tick lo up ≤ G →
+    (tick.toInt < lo.toInt → 0 < min pLo.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧ Blanc.CL.toInt128 a0.toInt = some a0.toInt) →
+    (¬ tick.toInt < lo.toInt → tick.toInt < up.toInt →
+      U256.signextend 0xf d = d ∧ 0 < min sqrtP.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned sqrtP.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat sqrtP.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧
+      Blanc.CL.toInt128 a0.toInt = some a0.toInt ∧
+      Blanc.CL.toInt128 a1.toInt = some a1.toInt ∧ new >>> (128 : Nat) = 0) →
+    (¬ tick.toInt < lo.toInt → ¬ tick.toInt < up.toInt →
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧ Blanc.CL.toInt128 a1.toInt = some a1.toInt) →
+    (∀ t G', G ≤ G' → G' ≤ G + 34900 →
+      Sh finalWorld t
+        (0x5a6bcfda :: 0x5a6bcfda :: 0x5a6bcfda :: principal :: amountsTail pid fees off len)
+        m2 G' (c + charge) → Reach ⟨0x179e, ctx, t⟩ P) →
+    Reach ⟨0x19dc, ctx, s⟩ P := by
+  intro lower upper W1 m1 W2 m2 lowerCost upperCost slot0 tick sqrtP key old new principal
+    finalWorld routeCharge charge budget belowMath insideMath aboveMath k
+  let clearSpent := c + lowerCost + upperCost + 15
+  have reserve : clearSpent + negativeRouteReservePriced tick lo up ≤ G := budget
+  have clearBudget : clearSpent ≤ G := by omega
+  obtain ⟨paid2, keeps⟩ := GasModify.clearTicks_memory_keeps (m := m) base lo up paid
+  change m2.size = 864 at paid2
+  change ∀ i : Nat, 64 ≤ i → m2.wordAt i = m.wordAt i at keeps
+  have baseWord2 : m2.wordAt 0x80 = base :=
+    (keeps 0x80 (by decide)).trans baseWord
+  refine Sh.warm (pc' := 0x1794) (R := fun t => ∃ G1, G ≤ G1 ∧ G1 ≤ G + 30000 ∧
+      Sh W2 t (0x5a6bcfda :: lo :: up :: d :: 0 :: amountsTail pid fees off len) m2 G1 clearSpent)
+    hot (fun kw => GasModify.clearTicks_walkPriced (S := amountsTail pid fees off len) R h paid
+      baseWord rfl rfl (by change 11 + 16 < 1024; decide) clearBudget
+      fun t G1 lower1 upper1 cleared => kw t ⟨G1, lower1, upper1, cleared⟩) ?_
+  rintro t ⟨G1, lower1, upper1, cleared⟩ hot1
+  have routeBudget : clearSpent + negativeRouteReservePriced tick lo up ≤ G1 := reserve.trans lower1
+  refine principal_negative_route_forwardAtPriced (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
+    R cleared paid2 baseWord2 hot1 neg loValid upValid loPrice upPrice routeBudget
+    belowMath insideMath aboveMath ?_
+  intro u G2 lower2 upper2 joined
+  change Sh finalWorld u
+    (0x5a6bcfda :: 0x5a6bcfda :: 0x5a6bcfda :: principal :: amountsTail pid fees off len)
+    m2 G2 (clearSpent + routeCharge) at joined
+  have exactCharge : clearSpent + routeCharge = c + charge := by
+    change c + lowerCost + upperCost + 15 + routeCharge =
+      c + (lowerCost + upperCost + 15 + routeCharge)
+    omega
+  exact k u G2 (lower1.trans lower2) (by omega) (exactCharge ▸ joined)
+
 end Blanc.Lift.UniswapV4.PoolManager
 
 namespace Blanc.Lift.UniswapV4.PoolManager.GasModify
@@ -2319,6 +2668,96 @@ theorem positionNegative_finish {s : Frame.State} {m : Memory} {G c : Nat}
       fits0 fits1 gas belowMath insideMath aboveMath highFits lowFits guard0 guard1
   exact ⟨out, G', run.nonempty, world, lower, upper, left⟩
 
+/-- As `positionNegative_finish`, with the gas its branch needs (`positionNegative_finishKeepsAt`). -/
+theorem positionNegative_finishAt {s : Frame.State} {m : Memory} {G c : Nat}
+    {base liq in0 in1 slot d pid off len up lo pLo pUp a0 a1 : U256} (R : Req ctx)
+    (h : Sh W s [liq, in1, slot, 0x1769, 0x176f, in0, up, d, 0, 0x140, pid, 0x280, off, len,
+      0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G c)
+    (paid : m.size = 864) (free : m.wordAt 0x40 = 0x300) (baseWord : m.wordAt 0x80 = base)
+    (other : ctx.caller.toU256 ≠ (m.wordAt 0x120).and mask160W)
+    (nonpositive : (m.wordAt 0x180).toInt ≤ 0)
+    (disabled : ((m.wordAt 0x120).and mask160W).and 0x100 = 0)
+    (neg : d.toInt.bmod (2 ^ 128) < 0) (valid : Blanc.CL.InI 128 d.toInt)
+    (loValid : U256.gtCheck (c164A lo) (Bytes.toU256 [13, 137, 232]) = 0)
+    (upValid : U256.gtCheck (c164A up) (Bytes.toU256 [13, 137, 232]) = 0)
+    (loPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (lo.toInt.bmod (2 ^ 24)) = some pLo.toNat)
+    (upPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (up.toInt.bmod (2 ^ 24)) = some pUp.toNat)
+    (fits0 : (in0 - sget W ctx (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127)
+    (fits1 : (in1 - sget W ctx (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127) :
+    let fees := feesDeltaWord (feeMulDivWord (in0 - sget W ctx (slot + 1)) liq)
+      (feeMulDivWord (in1 - sget W ctx (slot + 2)) liq)
+    let checkpoints := positionCheckpointWorld W ctx.recipient slot in0 in1
+    let lower := m.wordAt 0x280
+    let upper := m.wordAt 0x2c0
+    let W1 := if lower = 0 then checkpoints else clearTickWorld checkpoints ctx.recipient (tickSlot base lo)
+    let m1 := if lower = 0 then m else insideScratch m base lo
+    let W2 := if upper = 0 then W1 else clearTickWorld W1 ctx.recipient (tickSlot base up)
+    let m2 := if upper = 0 then m1 else insideScratch m1 base up
+    let lowerCost := if lower = 0 then 26 else 66461
+    let upperCost := if upper = 0 then 20 else 66455
+    let slot0 := sget W2 ctx base
+    let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+    let sqrtP := slot0.and mask160W
+    let key := poolLiquiditySlot (m2.wordAt 0x80)
+    let old := sget W2 ctx key
+    let new := positionLiquiditySum old d
+    let principal := if tick.toInt < lo.toInt then a0 <<< (Bytes.toU256 [0x80]).toNat
+      else if tick.toInt < up.toInt then feesDeltaWord a0 a1 else mask128W.and a1
+    let finalWorld := if tick.toInt < lo.toInt then W2
+      else if tick.toInt < up.toInt then
+        sstoreWorld W2 ctx.recipient key (positionLiquidityStoreWord old new)
+      else W2
+    let routeCharge := if tick.toInt < lo.toInt then
+        2361 + amount0NegativeGas pLo pUp (U256.signextend 0xf d) + tickMathGas lo + tickMathGas up
+      else if tick.toInt < up.toInt then
+        29256 + tickMathGas up + tickMathGas lo + amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 2730 + tickMathGas lo + tickMathGas up
+    let charge := lowerCost + upperCost + 15 + routeCharge
+    let delta := joinDeltaWord principal fees
+    let events := modifyEventMemory m2
+    let high := delta.arithmeticShiftRight 128
+    let low := U256.signextend 0xf delta
+    let key0 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xa0)
+    let key1 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xc0)
+    let w1 := accountDeltaWorld finalWorld ctx key0 high
+    let w2 := accountDeltaWorld w1 ctx key1 low
+    let old0 := tget finalWorld ctx key0
+    let old1 := tget w1 ctx key1
+    c + 48924 + (lowerCost + upperCost + 15 + negativeRouteReserve tick lo up) + 4609 ≤ G →
+    (tick.toInt < lo.toInt → 0 < min pLo.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧ Blanc.CL.toInt128 a0.toInt = some a0.toInt) →
+    (¬ tick.toInt < lo.toInt → tick.toInt < up.toInt →
+      0 < min sqrtP.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned sqrtP.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat sqrtP.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧
+      Blanc.CL.toInt128 a0.toInt = some a0.toInt ∧
+      Blanc.CL.toInt128 a1.toInt = some a1.toInt ∧ new >>> (128 : Nat) = 0) →
+    (¬ tick.toInt < lo.toInt → ¬ tick.toInt < up.toInt →
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧ Blanc.CL.toInt128 a1.toInt = some a1.toInt) →
+    U256.signextend 0xf (principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128) =
+      principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128 →
+    U256.signextend 0xf (U256.signextend 0xf principal + U256.signextend 0xf fees) =
+      U256.signextend 0xf principal + U256.signextend 0xf fees →
+    (high ≠ 0 → old0.sltCheck 0 = (old0 + high).sltCheck high) →
+    (low ≠ 0 → old1.sltCheck 0 = (old1 + low).sltCheck low) →
+    ∃ out G', Nonempty (Frame.Run ⟨0x173e, ctx, s⟩
+        (.exit (.ok (.finished (delta.toBytes ++ fees.toBytes) out)))) ∧
+      out.world = w2 ∧ G ≤ G' ∧ G' ≤ G + 208900 ∧
+      out.machine.gasLeft = G' -
+        (c + 48924 + charge + 3217 + accountDeltaGas old0 high + accountDeltaGas old1 low) := by
+  intro fees checkpoints lower upper W1 m1 W2 m2 lowerCost upperCost slot0 tick sqrtP key old new
+    principal finalWorld routeCharge charge delta events high low key0 key1 w1 w2 old0 old1
+    budget belowMath insideMath aboveMath highFits lowFits guard0 guard1
+  obtain ⟨out, G', run, world, lower, upper, left⟩ :=
+    positionNegative_finishKeepsAt (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
+      R h paid free baseWord other nonpositive disabled neg valid loValid upValid loPrice upPrice
+      fits0 fits1 budget belowMath insideMath aboveMath highFits lowFits guard0 guard1
+  exact ⟨out, G', run.nonempty, world, lower, upper, left⟩
+
 private theorem modifyPrefix_sstoreTransient (W : World) (recipient : Address) (key value : U256) :
     (sstoreWorld W recipient key value).transientStorage = W.transientStorage := rfl
 
@@ -2872,6 +3311,47 @@ private theorem modifyNegative_fresh_finishWith (Witness : Frame.Running → Exc
     R (fun h => retain (RunKeeps.prefix beforeFeesRun h)) ready start1 rebate1 paid free baseWord other nonpositive offFlag
     negativeWord sign
 
+/-- **The fresh negative modification, with the gas its branch needs**: as
+`modifyNegative_fresh_finish`, for a walk given the prefix's costliest `144367`; the budget its
+branch needs is the first premise of the result. -/
+theorem modifyNegative_fresh_finishAt {s : Frame.State} {G : Nat} {pLo pUp a0 a1 : U256}
+    (R : Req ctx) (F : Facts W ctx) (initial : Sh W s [] Memory.empty G 0)
+    (negative : (U256.signextend 0xf (cw ctx 0xe4)).toInt < 0)
+    (ticks : TickFacts W ctx)
+    (lowerAligned : U256.eqCheck (lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (U256.signextend 2 (cw ctx 0xa4))).smod
+        (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (cw ctx 0x64)))) = 0)
+    (upperAligned : U256.eqCheck (upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (U256.signextend 2 (cw ctx 0xc4))).smod
+        (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (cw ctx 0x64)))) = 0)
+    (disabled : ((cw ctx 0x84).and mask160W).and 0x100 = 0) (gas : 144367 ≤ G) :
+    let d := U256.signextend 0xf (cw ctx 0xe4)
+    let base := poolSlot ctx
+    let lo := U256.signextend 2 (cw ctx 0xa4)
+    let up := U256.signextend 2 (cw ctx 0xc4)
+    let salt := cw ctx 0x104
+    let slot := positionSlot base ctx.caller lo up salt
+    let tickWorld := tickFlagsWorld W ctx
+    let tickMemory := tickFlagsMemory W ctx
+    let old := sget tickWorld ctx slot
+    let in0 := insideWord tickWorld ctx.recipient base lo up 1
+    let in1 := insideWord tickWorld ctx.recipient base lo up 2
+    let m := positionFeeEntryMemory ctx tickMemory
+    let written := sstoreWorld tickWorld ctx.recipient slot
+      (positionLiquidityStoreWord old (positionLiquiditySum old d))
+    let spent := tickFlagsCharge W ctx + 2297 +
+      insideBranchReserve (insideCurrentTick tickWorld ctx base) lo up + 2365 + 24387
+    let _pid := poolId ctx
+    let _off : U256 := 0x164
+    let _len : U256 := 0
+    positionLiquiditySum old d >>> (128 : Nat) = 0 →
+    NegativeModifyRawAtWith (fun r e => Nonempty (Frame.Run r (.exit e))) written ctx m ⟨0, ctx, s⟩ G spent base (old.and mask128W)
+      in0 in1 slot d lo up pLo pUp a0 a1 := by
+  intro d base lo up salt slot tickWorld tickMemory old in0 in1 m written spent pid off len positionFits
+  exact modifyNegative_fresh_finishWith (fun r e => Nonempty (Frame.Run r (.exit e)))
+    (fun h => h.nonempty) (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
+    R F initial negative ticks lowerAligned upperAligned disabled gas positionFits
+
 theorem modifyNegative_fresh_finish {s : Frame.State} {G : Nat} {pLo pUp a0 a1 : U256}
     (R : Req ctx) (F : Facts W ctx) (initial : Sh W s [] Memory.empty G 0)
     (negative : (U256.signextend 0xf (cw ctx 0xe4)).toInt < 0)
@@ -3357,5 +3837,744 @@ theorem modifyNegative_successfulCall {f : Frame} {a : Address} {pLo pUp a0 a1 :
       positionFits loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath aboveMath
       highFits lowFits guard0 guard1
   exact ⟨length, running, out, allowance, meter, sub, trail, entered, run.nonempty, effects⟩
+
+/-- As `modifyNegative_successfulCall`, with the gas its branch needs
+(`modifyNegative_successfulCallKeepsAt`). -/
+theorem modifyNegative_successfulCallAt {f : Frame} {a : Address} {pLo pUp a0 a1 : U256}
+    {M : Nat}
+    (kind : f.message.kind = .call) (callee : f.message.codeAddress = some a)
+    (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
+    (R : Req f.message.context) (F : Facts f.checkpoint.world f.message.context)
+    (negative : (U256.signextend 0xf (cw f.message.context 0xe4)).toInt < 0)
+    (ticks : TickFacts f.checkpoint.world f.message.context)
+    (lowerAligned : U256.eqCheck (lowerSame f.checkpoint.world f.message.context) 0 ≠ 0 →
+      (U256.signextend 2 (U256.signextend 2 (cw f.message.context 0xa4))).smod
+        (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (cw f.message.context 0x64)))) = 0)
+    (upperAligned : U256.eqCheck (upperSame f.checkpoint.world f.message.context) 0 ≠ 0 →
+      (U256.signextend 2 (U256.signextend 2 (cw f.message.context 0xc4))).smod
+        (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (cw f.message.context 0x64)))) = 0)
+    (disabled : ((cw f.message.context 0x84).and mask160W).and 0x100 = 0)
+    (prefixGas : 144367 ≤ M) (gas : M ≤ f.message.gas) :
+    let ctx := f.message.context
+    let W := f.checkpoint.world
+    let d := U256.signextend 0xf (cw ctx 0xe4)
+    let base := poolSlot ctx
+    let lo := U256.signextend 2 (cw ctx 0xa4)
+    let up := U256.signextend 2 (cw ctx 0xc4)
+    let salt := cw ctx 0x104
+    let slot := positionSlot base ctx.caller lo up salt
+    let tickWorld := tickFlagsWorld W ctx
+    let tickMemory := tickFlagsMemory W ctx
+    let old := sget tickWorld ctx slot
+    let liq := old.and mask128W
+    let in0 := insideWord tickWorld ctx.recipient base lo up 1
+    let in1 := insideWord tickWorld ctx.recipient base lo up 2
+    let scratch := insideScratch (insideScratch tickMemory base lo) base up
+    let m := positionLoadMemory (positionKeyMemory scratch ctx.caller lo up salt)
+      (positionKey ctx.caller lo up salt) base
+    let written := sstoreWorld tickWorld ctx.recipient slot
+      (positionLiquidityStoreWord old (positionLiquiditySum old d))
+    let spent := tickFlagsCharge W ctx + 2297 +
+      insideBranchReserve (insideCurrentTick tickWorld ctx base) lo up + 2365 + 24387
+    let _pid := poolId ctx
+    let _off : U256 := 0x164
+    let _len : U256 := 0
+    let fees := feesDeltaWord (feeMulDivWord (in0 - sget written ctx (slot + 1)) liq)
+      (feeMulDivWord (in1 - sget written ctx (slot + 2)) liq)
+    let checkpoints := positionCheckpointWorld written ctx.recipient slot in0 in1
+    let lower := m.wordAt 0x280
+    let upper := m.wordAt 0x2c0
+    let W1 := if lower = 0 then checkpoints else clearTickWorld checkpoints ctx.recipient (tickSlot base lo)
+    let m1 := if lower = 0 then m else insideScratch m base lo
+    let W2 := if upper = 0 then W1 else clearTickWorld W1 ctx.recipient (tickSlot base up)
+    let m2 := if upper = 0 then m1 else insideScratch m1 base up
+    let lowerCost := if lower = 0 then 26 else 66461
+    let upperCost := if upper = 0 then 20 else 66455
+    let slot0 := sget W2 ctx base
+    let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+    let sqrtP := slot0.and mask160W
+    let key := poolLiquiditySlot (m2.wordAt 0x80)
+    let current := sget W2 ctx key
+    let new := positionLiquiditySum current d
+    let principal := if tick.toInt < lo.toInt then a0 <<< (Bytes.toU256 [0x80]).toNat
+      else if tick.toInt < up.toInt then feesDeltaWord a0 a1 else mask128W.and a1
+    let finalWorld := if tick.toInt < lo.toInt then W2
+      else if tick.toInt < up.toInt then
+        sstoreWorld W2 ctx.recipient key (positionLiquidityStoreWord current new)
+      else W2
+    let routeCharge := if tick.toInt < lo.toInt then
+        2361 + amount0NegativeGas pLo pUp (U256.signextend 0xf d) + tickMathGas lo + tickMathGas up
+      else if tick.toInt < up.toInt then
+        29256 + tickMathGas up + tickMathGas lo + amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 2730 + tickMathGas lo + tickMathGas up
+    let charge := lowerCost + upperCost + 15 + routeCharge
+    let delta := joinDeltaWord principal fees
+    let events := modifyEventMemory m2
+    let high := delta.arithmeticShiftRight 128
+    let low := U256.signextend 0xf delta
+    let key0 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xa0)
+    let key1 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xc0)
+    let w1 := accountDeltaWorld finalWorld ctx key0 high
+    let w2 : World := accountDeltaWorld w1 ctx key1 low
+    let old0 := tget finalWorld ctx key0
+    let old1 := tget w1 ctx key1
+    let finalCharge : Nat :=
+      spent + 48924 + charge + 3217 + accountDeltaGas old0 high + accountDeltaGas old1 low
+    let bytes : Bytes := delta.toBytes ++ fees.toBytes
+    spent + 48924 + (lowerCost + upperCost + 15 + negativeRouteReserve tick lo up) + 4609 ≤ M →
+    positionLiquiditySum old d >>> (128 : Nat) = 0 →
+    U256.gtCheck (c164A lo) (Bytes.toU256 [13, 137, 232]) = 0 →
+    U256.gtCheck (c164A up) (Bytes.toU256 [13, 137, 232]) = 0 →
+    Blanc.CL.TickMath.getSqrtPriceAtTick (lo.toInt.bmod (2 ^ 24)) = some pLo.toNat →
+    Blanc.CL.TickMath.getSqrtPriceAtTick (up.toInt.bmod (2 ^ 24)) = some pUp.toNat →
+    (in0 - sget written ctx (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+    (in1 - sget written ctx (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+    (tick.toInt < lo.toInt → 0 < min pLo.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧ Blanc.CL.toInt128 a0.toInt = some a0.toInt) →
+    (¬ tick.toInt < lo.toInt → tick.toInt < up.toInt →
+      0 < min sqrtP.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned sqrtP.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat sqrtP.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧
+      Blanc.CL.toInt128 a0.toInt = some a0.toInt ∧
+      Blanc.CL.toInt128 a1.toInt = some a1.toInt ∧ new >>> (128 : Nat) = 0) →
+    (¬ tick.toInt < lo.toInt → ¬ tick.toInt < up.toInt →
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧ Blanc.CL.toInt128 a1.toInt = some a1.toInt) →
+    U256.signextend 0xf (principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128) =
+      principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128 →
+    U256.signextend 0xf (U256.signextend 0xf principal + U256.signextend 0xf fees) =
+      U256.signextend 0xf principal + U256.signextend 0xf fees →
+    (high ≠ 0 → old0.sltCheck 0 = (old0 + high).sltCheck high) →
+    (low ≠ 0 → old1.sltCheck 0 = (old1 + low).sltCheck low) →
+    bytes.length = 64 ∧ ∃ running out G' meter sub trail, enter f = .run running ∧
+      Nonempty (Frame.Run running (.exit (.ok (.finished bytes out)))) ∧
+      out.world = w2 ∧ f.message.gas ≤ G' ∧ G' ≤ f.message.gas + 347400 ∧
+      out.machine.gasLeft = G' - finalCharge ∧ finalCharge ≤ M ∧
+      settle f (.finished bytes out) = .ok (.success bytes (G' - finalCharge) meter w2 sub trail) := by
+  intro ctx W d base lo up salt slot tickWorld tickMemory old liq in0 in1 scratch m written spent
+    pid off len fees checkpoints lower upper W1 m1 W2 m2 lowerCost upperCost slot0 tick sqrtP key
+    current new principal finalWorld routeCharge charge delta events high low key0 key1 w1 w2 old0 old1
+    finalCharge bytes budget positionFits loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath
+    aboveMath highFits lowFits guard0 guard1
+  obtain ⟨length, running, out, allowance, meter, sub, trail, entered, run, effects⟩ :=
+    modifyNegative_successfulCallKeepsAt (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
+      kind callee notPrecompile R F negative ticks lowerAligned upperAligned disabled prefixGas gas budget
+      positionFits loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath aboveMath
+      highFits lowFits guard0 guard1
+  exact ⟨length, running, out, allowance, meter, sub, trail, entered, run.nonempty, effects⟩
+
+
+/-! ### The removal, priced by what the walk knows
+
+The negative-delta chain composed from the priced stretches: the prefix (`to_position_fees_priced`)
+hands on the warmth of the pool's first word, which is carried across the fees owed
+(`position_fees_forward_priced`) and the clears (`clearTicks_walkPriced`) into the route's read of
+it (`principal_negative_clear_forwardAtPriced`). Its charge by branch is `modifyChargePriced`
+(`GasPricedCharges.lean`). -/
+
+/-- **The negative-delta position path, priced**: as `positionNegative_finishKeepsAt`, with the
+pool's first word warm where the fees start; the fees' `44724`, the clears' priced charges and
+`negativeRouteReservePriced` of the tick the route reads. -/
+theorem positionNegative_finishKeepsAtPriced {s : Frame.State} {m : Memory} {G c : Nat}
+    {base liq in0 in1 slot d pid off len up lo pLo pUp a0 a1 : U256} (R : Req ctx)
+    (h : Sh W s [liq, in1, slot, 0x1769, 0x176f, in0, up, d, 0, 0x140, pid, 0x280, off, len,
+      0x184e, 0x1860, lo, 0xa0, 0x40, 0x5a6bcfda] m G c)
+    (paid : m.size = 864) (free : m.wordAt 0x40 = 0x300) (baseWord : m.wordAt 0x80 = base)
+    (hot : (ctx.recipient, base) ∈ s.accessedStorageKeys)
+    (other : ctx.caller.toU256 ≠ (m.wordAt 0x120).and mask160W)
+    (nonpositive : (m.wordAt 0x180).toInt ≤ 0)
+    (disabled : ((m.wordAt 0x120).and mask160W).and 0x100 = 0)
+    (neg : d.toInt.bmod (2 ^ 128) < 0) (valid : Blanc.CL.InI 128 d.toInt)
+    (loValid : U256.gtCheck (c164A lo) (Bytes.toU256 [13, 137, 232]) = 0)
+    (upValid : U256.gtCheck (c164A up) (Bytes.toU256 [13, 137, 232]) = 0)
+    (loPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (lo.toInt.bmod (2 ^ 24)) = some pLo.toNat)
+    (upPrice : Blanc.CL.TickMath.getSqrtPriceAtTick (up.toInt.bmod (2 ^ 24)) = some pUp.toNat)
+    (fits0 : (in0 - sget W ctx (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127)
+    (fits1 : (in1 - sget W ctx (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127) :
+    let fees := feesDeltaWord (feeMulDivWord (in0 - sget W ctx (slot + 1)) liq)
+      (feeMulDivWord (in1 - sget W ctx (slot + 2)) liq)
+    let checkpoints := positionCheckpointWorld W ctx.recipient slot in0 in1
+    let lower := m.wordAt 0x280
+    let upper := m.wordAt 0x2c0
+    let W1 := if lower = 0 then checkpoints else clearTickWorld checkpoints ctx.recipient (tickSlot base lo)
+    let m1 := if lower = 0 then m else insideScratch m base lo
+    let W2 := if upper = 0 then W1 else clearTickWorld W1 ctx.recipient (tickSlot base up)
+    let m2 := if upper = 0 then m1 else insideScratch m1 base up
+    let lowerCost := if lower = 0 then 26 else 15161
+    let upperCost := if upper = 0 then 20 else 15155
+    let slot0 := sget W2 ctx base
+    let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+    let sqrtP := slot0.and mask160W
+    let key := poolLiquiditySlot (m2.wordAt 0x80)
+    let old := sget W2 ctx key
+    let new := positionLiquiditySum old d
+    let principal := if tick.toInt < lo.toInt then a0 <<< (Bytes.toU256 [0x80]).toNat
+      else if tick.toInt < up.toInt then feesDeltaWord a0 a1 else mask128W.and a1
+    let finalWorld := if tick.toInt < lo.toInt then W2
+      else if tick.toInt < up.toInt then
+        sstoreWorld W2 ctx.recipient key (positionLiquidityStoreWord old new)
+      else W2
+    let routeCharge := if tick.toInt < lo.toInt then
+        361 + amount0NegativeGas pLo pUp (U256.signextend 0xf d) + tickMathGas lo + tickMathGas up
+      else if tick.toInt < up.toInt then
+        6056 + tickMathGas up + tickMathGas lo + amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 730 + tickMathGas lo + tickMathGas up
+    let charge := lowerCost + upperCost + 15 + routeCharge
+    let delta := joinDeltaWord principal fees
+    let events := modifyEventMemory m2
+    let high := delta.arithmeticShiftRight 128
+    let low := U256.signextend 0xf delta
+    let key0 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xa0)
+    let key1 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xc0)
+    let w1 := accountDeltaWorld finalWorld ctx key0 high
+    let w2 := accountDeltaWorld w1 ctx key1 low
+    let old0 := tget finalWorld ctx key0
+    let old1 := tget w1 ctx key1
+    c + 44724 + (lowerCost + upperCost + 15 + negativeRouteReservePriced tick lo up) + 4609 ≤ G →
+    (tick.toInt < lo.toInt → 0 < min pLo.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧ Blanc.CL.toInt128 a0.toInt = some a0.toInt) →
+    (¬ tick.toInt < lo.toInt → tick.toInt < up.toInt →
+      0 < min sqrtP.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned sqrtP.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat sqrtP.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧
+      Blanc.CL.toInt128 a0.toInt = some a0.toInt ∧
+      Blanc.CL.toInt128 a1.toInt = some a1.toInt ∧ new >>> (128 : Nat) = 0) →
+    (¬ tick.toInt < lo.toInt → ¬ tick.toInt < up.toInt →
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧ Blanc.CL.toInt128 a1.toInt = some a1.toInt) →
+    U256.signextend 0xf (principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128) =
+      principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128 →
+    U256.signextend 0xf (U256.signextend 0xf principal + U256.signextend 0xf fees) =
+      U256.signextend 0xf principal + U256.signextend 0xf fees →
+    (high ≠ 0 → old0.sltCheck 0 = (old0 + high).sltCheck high) →
+    (low ≠ 0 → old1.sltCheck 0 = (old1 + low).sltCheck low) →
+    ∃ out G', RunKeeps ⟨0x173e, ctx, s⟩ (.ok (.finished (delta.toBytes ++ fees.toBytes) out))
+        (Blanc.Chain.CallView.CallsAre · []) ∧
+      out.world = w2 ∧ G ≤ G' ∧ G' ≤ G + 78900 ∧
+      out.machine.gasLeft = G' -
+        (c + 44724 + charge + 3217 + accountDeltaGas old0 high + accountDeltaGas old1 low) := by
+  intro fees checkpoints lower upper W1 m1 W2 m2 lowerCost upperCost slot0 tick sqrtP key old new
+    principal finalWorld routeCharge charge delta events high low key0 key1 w1 w2 old0 old1
+    budget belowMath insideMath aboveMath highFits lowFits guard0 guard1
+  have signed : d.toInt.bmod (2 ^ 128) = d.toInt := by
+    unfold Blanc.CL.InI at valid
+    exact bmod_eq_self (k := 128) (by decide) valid.1 valid.2
+  have signWord : U256.signextend 0xf d = d := clear_signextend valid.1 valid.2
+  have negative : d.toInt < 0 := Eq.mp (congrArg (fun x : Int => x < 0) signed) neg
+  have exitPc : positionFeeExitPc d = 0x19dc := by
+    simp only [positionFeeExitPc, ite_eq_left negative]
+  let Joined (t : Frame.Running) : Prop := t.pc = 0x179e ∧ t.context = ctx ∧
+    ∃ G', G ≤ G' ∧ G' ≤ G + 78900 ∧
+      Sh finalWorld t.state
+        (0x5a6bcfda :: 0x5a6bcfda :: 0x5a6bcfda :: principal :: amountsTail pid fees off len)
+        m2 G' (c + 44724 + charge)
+  have beforeJoin : Reach ⟨0x173e, ctx, s⟩ Joined := by
+    refine Sh.warm (pc' := positionFeeExitPc d) (R := fun t => ∃ G1 f0 f1, G ≤ G1 ∧ G1 ≤ G + 44000 ∧
+        FeesOwedAt ctx.recipient slot liq in0 in1 f0 f1 W checkpoints ∧
+        Sh checkpoints t
+          [0x280, lo, up, d, 0, 0x140, pid, feesDeltaWord f0 f1, off, len,
+            0x184e, 0x1860, feesDeltaWord f0 f1, 0xa0, 0x40, 0x5a6bcfda] m G1 (c + 44724)) hot
+      (fun kw => position_fees_forward_priced (ctx := ctx) (W := W) (s := s) (m := m)
+        (G := G) (c := c) (liq := liq) (in0 := in0) (in1 := in1) (slot := slot)
+        (d := d) (pid := pid) (off := off) (len := len) (up := up) (lo := lo) (tp := 0x280)
+        R.code R.fork R.notStatic h fits0 fits1 valid (by omega)
+        fun t G1 f0 f1 start1 rebate1 owed ready => kw t ⟨G1, f0, f1, start1, rebate1, owed, ready⟩) ?_
+    rintro atClear ⟨G1, f0, f1, start1, rebate1, owed, ready⟩ hot1
+    rw [exitPc]
+    have canonical := position_checkpoint_fees_owed W ctx slot liq in0 in1 fits0 fits1
+    let fee0 := feeMulDivWord (in0 - sget W ctx (slot + 1)) liq
+    let fee1 := feeMulDivWord (in1 - sget W ctx (slot + 2)) liq
+    have f0Eq : f0 = fee0 :=
+      U256.toNat_inj f0 fee0 (Option.some.inj (owed.1.symm.trans canonical.1))
+    have f1Eq : f1 = fee1 :=
+      U256.toNat_inj f1 fee1 (Option.some.inj (owed.2.1.symm.trans canonical.2.1))
+    have packedEq : feesDeltaWord f0 f1 = fees :=
+      (congrArg (fun word : U256 => feesDeltaWord word f1) f0Eq).trans
+        (congrArg (feesDeltaWord fee0) f1Eq)
+    have stackEq := congrArg (fun word : U256 =>
+      0x280 :: lo :: up :: d :: 0 :: amountsTail pid word off len) packedEq
+    have nextReady :
+        Sh checkpoints atClear (0x280 :: lo :: up :: d :: 0 :: amountsTail pid fees off len)
+          m G1 (c + 44724) := ready.stack_eq stackEq
+    refine principal_negative_clear_forwardAtPriced (ctx := ctx) (P := Joined) (W := checkpoints)
+      (s := atClear) (m := m) (G := G1) (c := c + 44724) (base := base) (lo := lo) (up := up)
+      (d := d) (pid := pid) (fees := fees) (off := off) (len := len)
+      (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1) R nextReady paid baseWord hot1 neg loValid
+      upValid loPrice upPrice
+      (show c + 44724 + lowerCost + upperCost + 15 + negativeRouteReservePriced tick lo up ≤ G1 by omega)
+      belowMath (fun notBelow inside => ⟨signWord, insideMath notBelow inside⟩) aboveMath ?_
+    intro t G2 start2 rebate2 joined
+    exact Reach.here ⟨rfl, rfl, G2, start1.trans start2, by omega, joined⟩
+  obtain ⟨⟨pc, actual, state⟩, ⟨beforeJoinRun⟩, atJoin, sameContext, G', start, rebate, ready⟩ := beforeJoin
+  change pc = 0x179e at atJoin
+  change actual = ctx at sameContext
+  subst pc
+  subst actual
+  obtain ⟨paid2, keeps⟩ := clearTicks_memory_keeps (m := m) base lo up paid
+  change m2.size = 864 at paid2
+  change ∀ i : Nat, 64 ≤ i → m2.wordAt i = m.wordAt i at keeps
+  have free2 := (keeps 0x40 (by decide)).trans free
+  have hook2 : m2.wordAt 0x120 = m.wordAt 0x120 := keeps 0x120 (by decide)
+  have other2 : ctx.caller.toU256 ≠ (m2.wordAt 0x120).and mask160W :=
+    Eq.mp (congrArg (fun h : U256 => ctx.caller.toU256 ≠ h.and mask160W) hook2.symm) other
+  have disabled2 : ((m2.wordAt 0x120).and mask160W).and 0x100 = 0 :=
+    Eq.mp (congrArg (fun h : U256 => (h.and mask160W).and 0x100 = 0) hook2.symm) disabled
+  have nonpositive2 : (m2.wordAt 0x180).toInt ≤ 0 :=
+    (congrArg U256.toInt (keeps 0x180 (by decide))).le.trans nonpositive
+  have routeBound : routeCharge ≤ negativeRouteReservePriced tick lo up :=
+    negativeRouteChargePriced_le tick lo up pLo pUp sqrtP d
+  have suffixGas : c + 44724 + charge + 4609 ≤ G' := by omega
+  obtain ⟨out, suffix, world, left⟩ :=
+    principalJoin_finishKeeps (ctx := ctx) (W := finalWorld) (s := state) (m := m2)
+      (G := G') (c := c + 44724 + charge) (pd := principal) (pid := pid) (fees := fees)
+      (off := off) (len := len) R ready paid2 free2 other2 nonpositive2 disabled2
+      suffixGas highFits lowFits guard0 guard1
+  exact ⟨out, G', RunKeeps.prefix beforeJoinRun suffix, world, start, rebate, left⟩
+
+/-- The priced negative modification result (`positionNegative_finishKeepsAtPriced`), with the
+fee-entry operands symbolic. -/
+private def NegativeModifyRawAtWithPriced (Witness : Frame.Running → Except Fault Frame.Exit → Prop)
+    (W : World) (ctx : CallContext) (m : Memory) (start : Frame.Running) (G c : Nat)
+    (base liq in0 in1 slot d lo up pLo pUp a0 a1 : U256) : Prop :=
+    let fees := feesDeltaWord (feeMulDivWord (in0 - sget W ctx (slot + 1)) liq)
+      (feeMulDivWord (in1 - sget W ctx (slot + 2)) liq)
+    let checkpoints := positionCheckpointWorld W ctx.recipient slot in0 in1
+    let lower := m.wordAt 0x280
+    let upper := m.wordAt 0x2c0
+    let W1 := if lower = 0 then checkpoints else clearTickWorld checkpoints ctx.recipient (tickSlot base lo)
+    let m1 := if lower = 0 then m else insideScratch m base lo
+    let W2 := if upper = 0 then W1 else clearTickWorld W1 ctx.recipient (tickSlot base up)
+    let m2 := if upper = 0 then m1 else insideScratch m1 base up
+    let lowerCost := if lower = 0 then 26 else 15161
+    let upperCost := if upper = 0 then 20 else 15155
+    let slot0 := sget W2 ctx base
+    let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+    let sqrtP := slot0.and mask160W
+    let key := poolLiquiditySlot (m2.wordAt 0x80)
+    let old := sget W2 ctx key
+    let new := positionLiquiditySum old d
+    let principal := if tick.toInt < lo.toInt then a0 <<< (Bytes.toU256 [0x80]).toNat
+      else if tick.toInt < up.toInt then feesDeltaWord a0 a1 else mask128W.and a1
+    let finalWorld := if tick.toInt < lo.toInt then W2
+      else if tick.toInt < up.toInt then
+        sstoreWorld W2 ctx.recipient key (positionLiquidityStoreWord old new)
+      else W2
+    let routeCharge := if tick.toInt < lo.toInt then
+        361 + amount0NegativeGas pLo pUp (U256.signextend 0xf d) + tickMathGas lo + tickMathGas up
+      else if tick.toInt < up.toInt then
+        6056 + tickMathGas up + tickMathGas lo + amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 730 + tickMathGas lo + tickMathGas up
+    let charge := lowerCost + upperCost + 15 + routeCharge
+    let delta := joinDeltaWord principal fees
+    let events := modifyEventMemory m2
+    let high := delta.arithmeticShiftRight 128
+    let low := U256.signextend 0xf delta
+    let key0 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xa0)
+    let key1 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xc0)
+    let w1 := accountDeltaWorld finalWorld ctx key0 high
+    let w2 := accountDeltaWorld w1 ctx key1 low
+    let old0 := tget finalWorld ctx key0
+    let old1 := tget w1 ctx key1
+    c + 44724 + (lowerCost + upperCost + 15 + negativeRouteReservePriced tick lo up) + 4609 ≤ G →
+    U256.gtCheck (c164A lo) (Bytes.toU256 [13, 137, 232]) = 0 →
+    U256.gtCheck (c164A up) (Bytes.toU256 [13, 137, 232]) = 0 →
+    Blanc.CL.TickMath.getSqrtPriceAtTick (lo.toInt.bmod (2 ^ 24)) = some pLo.toNat →
+    Blanc.CL.TickMath.getSqrtPriceAtTick (up.toInt.bmod (2 ^ 24)) = some pUp.toNat →
+    (in0 - sget W ctx (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+    (in1 - sget W ctx (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+    (tick.toInt < lo.toInt → 0 < min pLo.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧ Blanc.CL.toInt128 a0.toInt = some a0.toInt) →
+    (¬ tick.toInt < lo.toInt → tick.toInt < up.toInt →
+      0 < min sqrtP.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned sqrtP.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat sqrtP.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧
+      Blanc.CL.toInt128 a0.toInt = some a0.toInt ∧
+      Blanc.CL.toInt128 a1.toInt = some a1.toInt ∧ new >>> (128 : Nat) = 0) →
+    (¬ tick.toInt < lo.toInt → ¬ tick.toInt < up.toInt →
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧ Blanc.CL.toInt128 a1.toInt = some a1.toInt) →
+    U256.signextend 0xf (principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128) =
+      principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128 →
+    U256.signextend 0xf (U256.signextend 0xf principal + U256.signextend 0xf fees) =
+      U256.signextend 0xf principal + U256.signextend 0xf fees →
+    (high ≠ 0 → old0.sltCheck 0 = (old0 + high).sltCheck high) →
+    (low ≠ 0 → old1.sltCheck 0 = (old1 + low).sltCheck low) →
+    ∃ out G', Witness start (.ok (.finished (delta.toBytes ++ fees.toBytes) out)) ∧
+      out.world = w2 ∧ G ≤ G' ∧ G' ≤ G + 151600 ∧
+      out.machine.gasLeft = G' -
+        (c + 44724 + charge + 3217 + accountDeltaGas old0 high + accountDeltaGas old1 low)
+
+/-- Join an actual prefix to the negative local suffix with symbolic fee inputs. -/
+private theorem positionNegative_prependWithPriced (Witness : Frame.Running → Except Fault Frame.Exit → Prop)
+    {start : Frame.Running} {state : Frame.State} {m : Memory} {G G1 c : Nat}
+    {base old in0 in1 slot d pid off len up lo pLo pUp a0 a1 : U256} (R : Req ctx)
+    (prepend : ∀ {e}, RunKeeps ⟨0x173e, ctx, state⟩ e
+      (Blanc.Chain.CallView.CallsAre · []) → Witness start e)
+    (atFees : Sh W state (positionFeeStack old slot up d pid 0x280 off len in0 lo in1) m G1 c)
+    (lowerGas : G ≤ G1) (upperGas : G1 ≤ G + 72700)
+    (paid : m.size = 864) (free : m.wordAt 0x40 = 0x300) (baseWord : m.wordAt 0x80 = base)
+    (hot : (ctx.recipient, base) ∈ state.accessedStorageKeys)
+    (other : ctx.caller.toU256 ≠ (m.wordAt 0x120).and mask160W)
+    (nonpositive : (m.wordAt 0x180).toInt ≤ 0)
+    (disabled : ((m.wordAt 0x120).and mask160W).and 0x100 = 0)
+    (negative : d.toInt < 0) (signed : U256.signextend 0xf d = d) :
+    NegativeModifyRawAtWithPriced Witness W ctx m start G c base (old.and mask128W) in0 in1 slot d lo up pLo pUp a0 a1 := by
+  unfold NegativeModifyRawAtWithPriced
+  intro fees checkpoints lower upper W1 m1 W2 m2 lowerCost upperCost slot0 tick sqrtP key current
+    new principal finalWorld routeCharge charge delta events high low key0 key1 w1 w2 old0 old1
+    budget loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath aboveMath highFits lowFits guard0 guard1
+  have signedInt : d.toInt.bmod (2 ^ 128) = d.toInt :=
+    (toInt_sx15 d).symm.trans (congrArg U256.toInt signed)
+  have bmodWidth : Blanc.CL.InI 128 (d.toInt.bmod (2 ^ 128)) := by
+    change -2 ^ 127 ≤ d.toInt.bmod (2 ^ 128) ∧ d.toInt.bmod (2 ^ 128) < 2 ^ 127
+    have left : -(((2 ^ 128 : Nat) : Int) / 2) ≤ d.toInt.bmod (2 ^ 128) :=
+      Int.le_bmod (x := d.toInt) (m := 2 ^ 128) (by decide)
+    have boundary : -(((2 ^ 128 : Nat) : Int) / 2) = (-2 ^ 127 : Int) := by decide
+    exact ⟨Eq.mp (congrArg (fun n : Int => n ≤ d.toInt.bmod (2 ^ 128)) boundary) left,
+      (Int.bmod_lt (x := d.toInt) (m := 2 ^ 128) (by decide)).trans_eq (by decide)⟩
+  have valid : Blanc.CL.InI 128 d.toInt :=
+    Eq.mp (congrArg (Blanc.CL.InI 128) signedInt) bmodWidth
+  have neg : d.toInt.bmod (2 ^ 128) < 0 :=
+    Eq.mp (congrArg (fun n : Int => n < 0) signedInt.symm) negative
+  obtain ⟨out, G2, afterFees, world, lower2, upper2, left⟩ :=
+    positionNegative_finishKeepsAtPriced (ctx := ctx) (W := W) (s := state) (m := m) (G := G1)
+      (c := c) (base := base) (liq := old.and mask128W) (in0 := in0) (in1 := in1)
+      (slot := slot) (d := d) (pid := pid) (off := off) (len := len) (up := up) (lo := lo)
+      (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
+      R atFees paid free baseWord hot other nonpositive disabled neg valid loValid upValid
+      loPrice upPrice fits0 fits1 (budget.trans lowerGas) belowMath insideMath aboveMath highFits lowFits guard0 guard1
+  have rebate : G2 ≤ G + 151600 := calc
+    G2 ≤ G1 + 78900 := upper2
+    _ ≤ (G + 72700) + 78900 := Nat.add_le_add_right upperGas 78900
+    _ = G + 151600 := Nat.add_assoc G 72700 78900
+  exact ⟨out, G2, prepend afterFees, world, lowerGas.trans lower2, rebate, left⟩
+
+
+/-- A fresh negative modification, priced: as `modifyNegative_fresh_finishWith`, the prefix walked
+by `to_position_fees_priced`, whose warmth of the pool's first word the suffix uses. -/
+private theorem modifyNegative_fresh_finishWithPriced (Witness : Frame.Running → Except Fault Frame.Exit → Prop)
+    (retain : ∀ {r e}, RunKeeps r e (Blanc.Chain.CallView.CallsAre · []) → Witness r e) {s : Frame.State} {G : Nat} {pLo pUp a0 a1 : U256}
+    (R : Req ctx) (F : Facts W ctx) (initial : Sh W s [] Memory.empty G 0)
+    (negative : (U256.signextend 0xf (cw ctx 0xe4)).toInt < 0)
+    (ticks : TickFacts W ctx)
+    (lowerAligned : U256.eqCheck (lowerSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (U256.signextend 2 (cw ctx 0xa4))).smod
+        (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (cw ctx 0x64)))) = 0)
+    (upperAligned : U256.eqCheck (upperSame W ctx) 0 ≠ 0 →
+      (U256.signextend 2 (U256.signextend 2 (cw ctx 0xc4))).smod
+        (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (cw ctx 0x64)))) = 0)
+    (disabled : ((cw ctx 0x84).and mask160W).and 0x100 = 0) (gas : 78567 ≤ G) :
+    let d := U256.signextend 0xf (cw ctx 0xe4)
+    let base := poolSlot ctx
+    let lo := U256.signextend 2 (cw ctx 0xa4)
+    let up := U256.signextend 2 (cw ctx 0xc4)
+    let salt := cw ctx 0x104
+    let slot := positionSlot base ctx.caller lo up salt
+    let tickWorld := tickFlagsWorld W ctx
+    let tickMemory := tickFlagsMemory W ctx
+    let old := sget tickWorld ctx slot
+    let in0 := insideWord tickWorld ctx.recipient base lo up 1
+    let in1 := insideWord tickWorld ctx.recipient base lo up 2
+    let m := positionFeeEntryMemory ctx tickMemory
+    let written := sstoreWorld tickWorld ctx.recipient slot
+      (positionLiquidityStoreWord old (positionLiquiditySum old d))
+    let spent := tickFlagsChargePriced W ctx + 297 +
+      insideBranchReserve (insideCurrentTick tickWorld ctx base) lo up + 2365 + 3187
+    let _pid := poolId ctx
+    let _off : U256 := 0x164
+    let _len : U256 := 0
+    positionLiquiditySum old d >>> (128 : Nat) = 0 →
+    NegativeModifyRawAtWithPriced Witness written ctx m ⟨0, ctx, s⟩ G spent base (old.and mask128W)
+      in0 in1 slot d lo up pLo pUp a0 a1 := by
+  intro d base lo up salt slot tickWorld tickMemory old in0 in1 entryMemory written spent pid off len positionFits
+  let Cut (memory : Memory) (r : Frame.Running) : Prop := r.pc = 0x173e ∧ r.context = ctx ∧
+    ∃ G1, G ≤ G1 ∧ G1 ≤ G + 72700 ∧ (ctx.recipient, base) ∈ r.state.accessedStorageKeys ∧
+      Sh written r.state (positionFeeStack old slot up d pid 0x280 off len in0 lo in1) memory G1 spent
+  let WalksToFees (memory : Memory) : Prop := Reach ⟨0, ctx, s⟩ (Cut memory)
+  let MemoryReady (memory : Memory) : Prop :=
+    memory.size = 864 ∧ memory.wordAt 0x40 = 0x300 ∧ memory.wordAt 0x80 = base ∧
+      ctx.caller.toU256 ≠ (memory.wordAt 0x120).and mask160W ∧
+      (memory.wordAt 0x180).toInt ≤ 0 ∧ ((memory.wordAt 0x120).and mask160W).and 0x100 = 0
+  have cutMemory :
+      positionLoadMemory
+        (positionKeyMemory (insideScratch (insideScratch tickMemory base lo) base up)
+          ctx.caller lo up salt)
+        (positionKey ctx.caller lo up salt) base =
+        positionFeeEntryMemory ctx (tickFlagsMemory W ctx) := rfl
+  have concreteWalk : WalksToFees (positionFeeEntryMemory ctx (tickFlagsMemory W ctx)) := by
+    have nonzero : d ≠ 0 := by
+      change d.toInt < 0 at negative
+      intro h
+      rw [h, show (0 : U256).toInt = 0 by decide] at negative
+      exact (Int.lt_irrefl 0) negative
+    refine to_position_fees_priced (ctx := ctx) (W := W)
+      (P := Cut (positionFeeEntryMemory ctx (tickFlagsMemory W ctx))) (s := s) (G := G)
+      R F initial nonzero ticks lowerAligned upperAligned positionFits gas ?_
+    intro t G1 lower upper ready hot
+    exact Reach.here ⟨rfl, rfl, G1, lower, by omega, hot, ready.mem_eq cutMemory⟩
+  have concreteMemory : MemoryReady (positionFeeEntryMemory ctx (tickFlagsMemory W ctx)) :=
+    freshNegative_returnMemory F negative disabled
+  change NegativeModifyRawAtWithPriced Witness written ctx (positionFeeEntryMemory ctx (tickFlagsMemory W ctx))
+    ⟨0, ctx, s⟩ G spent base (old.and mask128W) in0 in1 slot d lo up pLo pUp a0 a1
+  generalize chosenMemory : positionFeeEntryMemory ctx (tickFlagsMemory W ctx) = m
+  have beforeFees : WalksToFees m := Eq.mp (congrArg WalksToFees chosenMemory) concreteWalk
+  have observed : MemoryReady m := Eq.mp (congrArg MemoryReady chosenMemory) concreteMemory
+  obtain ⟨⟨pc, actual, state⟩, ⟨beforeFeesRun⟩, atFees, sameContext, G1, start1, rebate1, hot, ready⟩ :=
+    beforeFees
+  change pc = 0x173e at atFees
+  change actual = ctx at sameContext
+  subst pc
+  subst actual
+  obtain ⟨paid, free, baseWord, other, nonpositive, offFlag⟩ := observed
+  have negativeWord : d.toInt < 0 := negative
+  have sign : U256.signextend 0xf d = d := signextend_15_idem (cw ctx 0xe4)
+  exact positionNegative_prependWithPriced Witness (ctx := ctx) (W := written) (start := ⟨0, ctx, s⟩)
+    (state := state) (m := m) (G := G) (G1 := G1) (c := spent)
+    (base := base) (old := old) (in0 := in0) (in1 := in1) (slot := slot) (d := d)
+    (pid := pid) (off := off) (len := len) (up := up) (lo := lo)
+    (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
+    R (fun h => retain (RunKeeps.prefix beforeFeesRun h)) ready start1 rebate1 paid free baseWord hot other nonpositive offFlag
+    negativeWord sign
+
+
+/-- **The negative modification as a call, priced by what the walk knows.** As
+`modifyNegative_successfulCallKeepsAt`, with every stretch of the walk priced
+(`modifyChargePriced`): for a call given at least `M` gas, where `M` covers the priced prefix's
+costliest `78567` and the branch's priced charges (the prefix's `spent`, the fees' `44724`, the
+clears' `15161` and `15155`, `negativeRouteReservePriced` of the tick the route reads, and the
+`4609` of the event and both postings), the call's whole charge is at most `M`. -/
+theorem modifyNegative_successfulCallKeepsAtPriced {f : Frame} {a : Address} {pLo pUp a0 a1 : U256}
+    {M : Nat}
+    (kind : f.message.kind = .call) (callee : f.message.codeAddress = some a)
+    (notPrecompile : ¬ f.message.context.block.rules.isPrecompile a)
+    (R : Req f.message.context) (F : Facts f.checkpoint.world f.message.context)
+    (negative : (U256.signextend 0xf (cw f.message.context 0xe4)).toInt < 0)
+    (ticks : TickFacts f.checkpoint.world f.message.context)
+    (lowerAligned : U256.eqCheck (lowerSame f.checkpoint.world f.message.context) 0 ≠ 0 →
+      (U256.signextend 2 (U256.signextend 2 (cw f.message.context 0xa4))).smod
+        (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (cw f.message.context 0x64)))) = 0)
+    (upperAligned : U256.eqCheck (upperSame f.checkpoint.world f.message.context) 0 ≠ 0 →
+      (U256.signextend 2 (U256.signextend 2 (cw f.message.context 0xc4))).smod
+        (U256.signextend 2 (U256.signextend 2 (U256.signextend 2 (cw f.message.context 0x64)))) = 0)
+    (disabled : ((cw f.message.context 0x84).and mask160W).and 0x100 = 0)
+    (prefixGas : 78567 ≤ M) (gas : M ≤ f.message.gas) :
+    let ctx := f.message.context
+    let W := f.checkpoint.world
+    let d := U256.signextend 0xf (cw ctx 0xe4)
+    let base := poolSlot ctx
+    let lo := U256.signextend 2 (cw ctx 0xa4)
+    let up := U256.signextend 2 (cw ctx 0xc4)
+    let salt := cw ctx 0x104
+    let slot := positionSlot base ctx.caller lo up salt
+    let tickWorld := tickFlagsWorld W ctx
+    let tickMemory := tickFlagsMemory W ctx
+    let old := sget tickWorld ctx slot
+    let liq := old.and mask128W
+    let in0 := insideWord tickWorld ctx.recipient base lo up 1
+    let in1 := insideWord tickWorld ctx.recipient base lo up 2
+    let scratch := insideScratch (insideScratch tickMemory base lo) base up
+    let m := positionLoadMemory (positionKeyMemory scratch ctx.caller lo up salt)
+      (positionKey ctx.caller lo up salt) base
+    let written := sstoreWorld tickWorld ctx.recipient slot
+      (positionLiquidityStoreWord old (positionLiquiditySum old d))
+    let spent := tickFlagsChargePriced W ctx + 297 +
+      insideBranchReserve (insideCurrentTick tickWorld ctx base) lo up + 2365 + 3187
+    let _pid := poolId ctx
+    let _off : U256 := 0x164
+    let _len : U256 := 0
+    let fees := feesDeltaWord (feeMulDivWord (in0 - sget written ctx (slot + 1)) liq)
+      (feeMulDivWord (in1 - sget written ctx (slot + 2)) liq)
+    let checkpoints := positionCheckpointWorld written ctx.recipient slot in0 in1
+    let lower := m.wordAt 0x280
+    let upper := m.wordAt 0x2c0
+    let W1 := if lower = 0 then checkpoints else clearTickWorld checkpoints ctx.recipient (tickSlot base lo)
+    let m1 := if lower = 0 then m else insideScratch m base lo
+    let W2 := if upper = 0 then W1 else clearTickWorld W1 ctx.recipient (tickSlot base up)
+    let m2 := if upper = 0 then m1 else insideScratch m1 base up
+    let lowerCost := if lower = 0 then 26 else 15161
+    let upperCost := if upper = 0 then 20 else 15155
+    let slot0 := sget W2 ctx base
+    let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+    let sqrtP := slot0.and mask160W
+    let key := poolLiquiditySlot (m2.wordAt 0x80)
+    let current := sget W2 ctx key
+    let new := positionLiquiditySum current d
+    let principal := if tick.toInt < lo.toInt then a0 <<< (Bytes.toU256 [0x80]).toNat
+      else if tick.toInt < up.toInt then feesDeltaWord a0 a1 else mask128W.and a1
+    let finalWorld := if tick.toInt < lo.toInt then W2
+      else if tick.toInt < up.toInt then
+        sstoreWorld W2 ctx.recipient key (positionLiquidityStoreWord current new)
+      else W2
+    let routeCharge := if tick.toInt < lo.toInt then
+        361 + amount0NegativeGas pLo pUp (U256.signextend 0xf d) + tickMathGas lo + tickMathGas up
+      else if tick.toInt < up.toInt then
+        6056 + tickMathGas up + tickMathGas lo + amount0NegativeGas sqrtP pUp (U256.signextend 0xf d)
+      else 730 + tickMathGas lo + tickMathGas up
+    let charge := lowerCost + upperCost + 15 + routeCharge
+    let delta := joinDeltaWord principal fees
+    let events := modifyEventMemory m2
+    let high := delta.arithmeticShiftRight 128
+    let low := U256.signextend 0xf delta
+    let key0 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xa0)
+    let key1 := deltaSlotU256 ctx.caller.toU256 (events.wordAt 0xc0)
+    let w1 := accountDeltaWorld finalWorld ctx key0 high
+    let w2 : World := accountDeltaWorld w1 ctx key1 low
+    let old0 := tget finalWorld ctx key0
+    let old1 := tget w1 ctx key1
+    let finalCharge : Nat :=
+      spent + 44724 + charge + 3217 + accountDeltaGas old0 high + accountDeltaGas old1 low
+    let bytes : Bytes := delta.toBytes ++ fees.toBytes
+    spent + 44724 + (lowerCost + upperCost + 15 + negativeRouteReservePriced tick lo up) + 4609 ≤ M →
+    positionLiquiditySum old d >>> (128 : Nat) = 0 →
+    U256.gtCheck (c164A lo) (Bytes.toU256 [13, 137, 232]) = 0 →
+    U256.gtCheck (c164A up) (Bytes.toU256 [13, 137, 232]) = 0 →
+    Blanc.CL.TickMath.getSqrtPriceAtTick (lo.toInt.bmod (2 ^ 24)) = some pLo.toNat →
+    Blanc.CL.TickMath.getSqrtPriceAtTick (up.toInt.bmod (2 ^ 24)) = some pUp.toNat →
+    (in0 - sget written ctx (slot + 1)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+    (in1 - sget written ctx (slot + 2)).toNat * liq.toNat / 2 ^ 128 < 2 ^ 127 →
+    (tick.toInt < lo.toInt → 0 < min pLo.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧ Blanc.CL.toInt128 a0.toInt = some a0.toInt) →
+    (¬ tick.toInt < lo.toInt → tick.toInt < up.toInt →
+      0 < min sqrtP.toNat pUp.toNat ∧
+      Blanc.CL.SqrtPriceMath.getAmount0DeltaSigned sqrtP.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a0.toInt ∧
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat sqrtP.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧
+      Blanc.CL.toInt128 a0.toInt = some a0.toInt ∧
+      Blanc.CL.toInt128 a1.toInt = some a1.toInt ∧ new >>> (128 : Nat) = 0) →
+    (¬ tick.toInt < lo.toInt → ¬ tick.toInt < up.toInt →
+      Blanc.CL.SqrtPriceMath.getAmount1DeltaSigned pLo.toNat pUp.toNat (d.toInt.bmod (2 ^ 128)) =
+        some a1.toInt ∧ Blanc.CL.toInt128 a1.toInt = some a1.toInt) →
+    U256.signextend 0xf (principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128) =
+      principal.arithmeticShiftRight 128 + fees.arithmeticShiftRight 128 →
+    U256.signextend 0xf (U256.signextend 0xf principal + U256.signextend 0xf fees) =
+      U256.signextend 0xf principal + U256.signextend 0xf fees →
+    (high ≠ 0 → old0.sltCheck 0 = (old0 + high).sltCheck high) →
+    (low ≠ 0 → old1.sltCheck 0 = (old1 + low).sltCheck low) →
+    bytes.length = 64 ∧ ∃ running out G' meter sub trail, enter f = .run running ∧
+      RunKeeps running (.ok (.finished bytes out)) (Blanc.Chain.CallView.CallsAre · []) ∧
+      out.world = w2 ∧ f.message.gas ≤ G' ∧ G' ≤ f.message.gas + 347400 ∧
+      out.machine.gasLeft = G' - finalCharge ∧ finalCharge ≤ M ∧
+      settle f (.finished bytes out) = .ok (.success bytes (G' - finalCharge) meter w2 sub trail) := by
+  intro ctx W d base lo up salt slot tickWorld tickMemory old liq in0 in1 scratch m written spent
+    pid off len fees checkpoints lower upper W1 m1 W2 m2 lowerCost upperCost slot0 tick sqrtP key
+    current new principal finalWorld routeCharge charge delta events high low key0 key1 w1 w2 old0 old1
+    finalCharge bytes budget positionFits loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath
+    aboveMath highFits lowFits guard0 guard1
+  obtain ⟨⟨pc, context, state⟩, entered, atEntry, sameContext, initial⟩ :=
+    enter_call_fresh kind R.noValue callee notPrecompile
+  change pc = 0 at atEntry
+  change context = ctx at sameContext
+  subst pc
+  subst context
+  let RawAt (memory : Memory) : Prop :=
+    NegativeModifyRawAtWithPriced (fun r e => RunKeeps r e (Blanc.Chain.CallView.CallsAre · [])) written ctx memory ⟨0, ctx, state⟩ f.message.gas spent
+      base liq in0 in1 slot d lo up pLo pUp a0 a1
+  have raw : RawAt (positionFeeEntryMemory ctx tickMemory) :=
+    modifyNegative_fresh_finishWithPriced (fun r e => RunKeeps r e (Blanc.Chain.CallView.CallsAre · [])) (fun h => h)
+      (ctx := ctx) (W := W) (s := state) (G := f.message.gas)
+      (pLo := pLo) (pUp := pUp) (a0 := a0) (a1 := a1)
+      R F initial negative ticks lowerAligned upperAligned disabled (prefixGas.trans gas) positionFits
+  have sameMemory : positionFeeEntryMemory ctx tickMemory = m := rfl
+  have rawHere : RawAt m := Eq.mp (congrArg RawAt sameMemory) raw
+  obtain ⟨out, G', run, world, lowerGas, upperGas, left⟩ :=
+    rawHere (budget.trans gas) loValid upValid loPrice upPrice fits0 fits1 belowMath insideMath aboveMath
+      highFits lowFits guard0 guard1
+  change RunKeeps ⟨0, ctx, state⟩ (.ok (.finished bytes out)) (Blanc.Chain.CallView.CallsAre · []) at run
+  change out.world = w2 at world
+  change out.machine.gasLeft = G' - finalCharge at left
+  have routeBound : routeCharge ≤ negativeRouteReservePriced tick lo up :=
+    negativeRouteChargePriced_le tick lo up pLo pUp sqrtP d
+  have firstMax := accountDeltaGas_le old0 high
+  have secondMax := accountDeltaGas_le old1 low
+  have bounded : finalCharge ≤ M := by
+    change spent + 44724 + (lowerCost + upperCost + 15 + routeCharge) + 3217 +
+      accountDeltaGas old0 high + accountDeltaGas old1 low ≤ M
+    omega
+  let touched := out.recordTouch ctx.block.rules true ctx.recipient
+  refine ⟨?_, ⟨0, ctx, state⟩, out, G', touched.machine.stateGas, touched.substate,
+    touched.trail, entered, run, world, lowerGas, by omega, left, bounded, ?_⟩
+  · change (delta.toBytes ++ fees.toBytes).length = 64
+    simp only [List.length_append, U256.length_toBytes]
+  · have settled := MessageExecution.settle_ok_call f bytes out kind
+    change settle f (.finished bytes out) =
+      .ok (.success bytes out.machine.gasLeft touched.machine.stateGas out.world
+        touched.substate touched.trail) at settled
+    calc
+      settle f (.finished bytes out) =
+          .ok (.success bytes out.machine.gasLeft touched.machine.stateGas out.world
+            touched.substate touched.trail) := settled
+      _ = .ok (.success bytes (G' - finalCharge) touched.machine.stateGas out.world
+            touched.substate touched.trail) :=
+        congrArg (fun gasLeft : Nat => (Except.ok (.success bytes gasLeft touched.machine.stateGas
+          out.world touched.substate touched.trail) : Except Fault Frame.Result)) left
+      _ = .ok (.success bytes (G' - finalCharge) touched.machine.stateGas w2
+            touched.substate touched.trail) :=
+        congrArg (fun after : World => (Except.ok (.success bytes (G' - finalCharge)
+          touched.machine.stateGas after touched.substate touched.trail) : Except Fault Frame.Result)) world
+
+/-- **The gas the removal's branch needs** of a frame entered with world `W` and context `ctx`: the
+budget `modifyNegative_successfulCallKeepsAtPriced` asks for (the priced prefix's `spent`, the fees'
+`44724`, the clears' priced charges, `negativeRouteReservePriced` of the tick the route reads, and
+the `4609` of the event and both postings), named. It is at most the budget the walk with every
+read cold and every write `22100` asks for (`modifyNegative_successfulCallKeepsAt`), and at most
+`363165` (`negativeModifyBudget_le`). -/
+def negativeModifyBudget (W : World) (ctx : CallContext) : Nat :=
+  let d := U256.signextend 0xf (cw ctx 0xe4)
+  let base := poolSlot ctx
+  let lo := U256.signextend 2 (cw ctx 0xa4)
+  let up := U256.signextend 2 (cw ctx 0xc4)
+  let salt := cw ctx 0x104
+  let slot := positionSlot base ctx.caller lo up salt
+  let tickWorld := tickFlagsWorld W ctx
+  let tickMemory := tickFlagsMemory W ctx
+  let old := sget tickWorld ctx slot
+  let in0 := insideWord tickWorld ctx.recipient base lo up 1
+  let in1 := insideWord tickWorld ctx.recipient base lo up 2
+  let scratch := insideScratch (insideScratch tickMemory base lo) base up
+  let m := positionLoadMemory (positionKeyMemory scratch ctx.caller lo up salt)
+    (positionKey ctx.caller lo up salt) base
+  let written := sstoreWorld tickWorld ctx.recipient slot
+    (positionLiquidityStoreWord old (positionLiquiditySum old d))
+  let spent := tickFlagsChargePriced W ctx + 297 +
+    insideBranchReserve (insideCurrentTick tickWorld ctx base) lo up + 2365 + 3187
+  let checkpoints := positionCheckpointWorld written ctx.recipient slot in0 in1
+  let lower := m.wordAt 0x280
+  let upper := m.wordAt 0x2c0
+  let W1 := if lower = 0 then checkpoints else clearTickWorld checkpoints ctx.recipient (tickSlot base lo)
+  let W2 := if upper = 0 then W1 else clearTickWorld W1 ctx.recipient (tickSlot base up)
+  let lowerCost := if lower = 0 then 26 else 15161
+  let upperCost := if upper = 0 then 20 else 15155
+  let slot0 := sget W2 ctx base
+  let tick := U256.signextend 2 (slot0 >>> (160 : Nat))
+  spent + 44724 + (lowerCost + upperCost + 15 + negativeRouteReservePriced tick lo up) + 4609
+
+private theorem negativeModifyBudget_le_of (W : World) (ctx : CallContext)
+    (ct tick lo up lower upper : U256) :
+    tickFlagsChargePriced W ctx + 297 + insideBranchReserve ct lo up + 2365 + 3187 + 44724 +
+        ((if lower = 0 then 26 else 15161) + (if upper = 0 then 20 else 15155) + 15 +
+          negativeRouteReservePriced tick lo up) + 4609 ≤ 363165 := by
+  have spentMax := negativePositionPrefixCharge_le W ctx ct lo up
+  have pricedHead := tickFlagsChargePriced_add W ctx
+  have pricedRoute := negativeRouteReservePriced_le tick lo up
+  have lowerMax : (if lower = 0 then 26 else 15161 : Nat) ≤ 66461 := by split <;> decide
+  have upperMax : (if upper = 0 then 20 else 15155 : Nat) ≤ 66455 := by split <;> decide
+  have routeMax := negativeRouteReserve_le tick lo up
+  omega
+
+/-- Every branch's need is at most the costliest branch's, `363165`. -/
+theorem negativeModifyBudget_le (W : World) (ctx : CallContext) :
+    negativeModifyBudget W ctx ≤ 363165 :=
+  negativeModifyBudget_le_of W ctx _ _ _ _ _ _
 
 end Blanc.Lift.UniswapV4.PoolManager.GasModify

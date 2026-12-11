@@ -84,8 +84,74 @@ frames, and both complete request traces (`WithdrawalRunCalls.lean`).
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.modifyNegative_successfulCallKeeps
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.principal_negative_route_forwardAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.principal_negative_clear_forwardAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.positionNegative_finishKeepsAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.positionNegative_finishAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.modifyNegative_fresh_finishAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.modifyNegative_successfulCallKeepsAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.modifyNegative_successfulCallAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.negativeRouteReservePriced_le
+  [propext]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.negativeRouteChargePriced_le
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.principal_inside_negative_forward_priced
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.principal_negative_route_forwardAtPriced
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.principal_negative_clear_forwardAtPriced
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.positionNegative_finishKeepsAtPriced
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.modifyNegative_successfulCallKeepsAtPriced
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.positionFeeEntryMemory_flags
+  [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_negativeModify_settlesWithCreditsKeeps
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PoolManager.GasModify.negativeModifyBudget_le
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.NegativeModifyCallbackReceiptAt.receipt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_negativeModify_settlesWithCreditsKeepsAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Lift.UniswapV4.PositionManager.GasCallback.callback_negativeModify_settlesWithCreditsAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.withdrawGasFloorAt_bounds
+  [propext, Quot.sound]
+#expect_axioms Blanc.V4.Lp.takePairBodyGas_ge
+  [propext, Quot.sound]
+#expect_axioms Blanc.V4.Lp.modifyWithin_max
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.pairNeed_ge
+  [propext, Quot.sound]
+#expect_axioms Blanc.V4.Lp.pairNeed_le
+  [propext, Quot.sound]
+#expect_axioms Blanc.V4.Lp.withdrawGasFloorAt_mono
+  [propext, Quot.sound]
+#expect_axioms Blanc.V4.Lp.withdrawGasFloorAt_pairNeed
+  [propext, Quot.sound]
+#expect_axioms Blanc.V4.Lp.ModifyWithin.floor_bounds
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.ModifyWithin.budget
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.callback_negativeModify_settleKeepFeesQuietAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.callback_negativeModify_settleKeepFeesQuietKept
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.callback_negativeModify_settleKeepFeesAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.callback_negativeModify_settleKeepAt
+  [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.withdrawGasFloor_false_eq
+  []
 #expect_axioms Blanc.Chain.CallView.callItem_at_site
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.TakeItem.callAt

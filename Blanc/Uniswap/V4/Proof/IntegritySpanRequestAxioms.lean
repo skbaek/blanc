@@ -10,3 +10,4 @@ import AxiomAudit
 #expect_axioms Blanc.Chain.CallView.did_call_mem_keeping [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.ReqFrm.posmHyps [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.GoodIn.call [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.PremIn.cons_call [propext, Classical.choice, Quot.sound]

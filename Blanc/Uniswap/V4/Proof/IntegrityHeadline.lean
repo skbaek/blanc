@@ -63,7 +63,7 @@ theorem v4_position_kept_of_pieces (delegates : PosmDelegatesToSelf) (rules : Po
     intro n inHist after before
     have member : hist.runs[n + 1] ∈ hist.runs.drop (readAt + 1) :=
       getElem_mem_drop inHist (Nat.succ_le_succ after)
-    exact carry rules hist freshAt posmFreshAt readAt t read n inHist forks placed existing runs
+    exact carry rules hist [] freshAt posmFreshAt readAt t read n inHist forks placed existing runs
       callsBack filed slots after (keptBy _ member) (noPermit _ member) (noZero _ member)
       (callers _ member) before
   have all : ∀ later : Nat, readAt ≤ later → ∀ inHist : later < hist.runs.length,
