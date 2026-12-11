@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Headline.TokenTheorems
+import Blanc.Lift.Store
 
 /-!
 # USDC's frame interface: what each implementation's frames give the history (statement only)
@@ -287,14 +288,16 @@ def UsdcDelegatesOnly (codes : UsdcCodes) (I : UsdcVersion) : Prop :=
 /-- **(D) The library never self-destructs and delegates nowhere.** For every frame running the
 library's code, entered fresh under a fork in scope, in any storage context (its own address's,
 or USDC's when v2.2 delegate-calls it), at every step of its own spine: it is not `SELFDESTRUCT`,
-and a message instruction is `CALL` or `STATICCALL`. That the account at the library's address
+a message instruction is `CALL` or `STATICCALL`, and it is not `SSTORE` (so it writes no storage,
+whichever account's it runs in). That the account at the library's address
 keeps its code is the history side's, from this (no frame running as that address
 self-destructs). -/
 def LibraryPersists (codes : UsdcCodes) : Prop :=
   ∀ fork (F : Frame.Run.Node), UsdcForkScope fork → F.start.context.block.fork = fork →
     F.start.context.code = codes.lib → F.start.Entered → ∀ x ∈ Frame.Run.spine F.run,
       x.start.getOp ≠ some (.halt .selfdestruct) ∧
-      ∀ m : MessageOp, x.start.getOp = some (.next (.message m)) → m = .call ∨ m = .staticcall
+      (∀ m : MessageOp, x.start.getOp = some (.next (.message m)) → m = .call ∨ m = .staticcall) ∧
+      ¬ Blanc.Lift.IsSStoreNode x
 
 /-- **(E) A frame keeps USDC well-formed and leaves the proxy's slots alone**, for implementation
 `I`. For every fork in scope and every committed frame running `I` in USDC's storage, well-formed
@@ -311,5 +314,36 @@ def UsdcFrameKeeps (codes : UsdcCodes) (I : UsdcVersion) : Prop :=
     ∀ w, exitWorld? F.exit = some w → UsdcFrameWellFormed w ∧
       sload usdc w usdcImplSlot = sload usdc F.start.state.world usdcImplSlot ∧
       sload usdc w usdcAdminSlot = sload usdc F.start.state.world usdcAdminSlot
+
+/-- **(E′) A frame's own steps never store to the proxy's two slots**, for implementation `I`.
+For every fork in scope and every frame running `I` in USDC's storage (`UsdcRuns`: committed or not,
+since a frame that later reverts can still be re-entered mid-run), well-formed where it starts,
+with the proxy's two named slots kept apart from the frame's own: no step of the frame's
+own spine is an `SSTORE` whose key is the implementation slot or the admin slot. Calls the frame
+makes are not covered here; the history side's point-level carry covers each nested frame by
+its own code. Agreed with WSL on 2026-12-11 (the proxy guard depends on the implementation word
+at every proxy frame start, including re-entrant ones, which the start-to-exit form (E) does not
+give). -/
+def UsdcSlotsUntouched (codes : UsdcCodes) (I : UsdcVersion) : Prop :=
+  ∀ fork F, UsdcForkScope fork → UsdcRuns codes I fork F →
+    UsdcFrameWellFormed F.start.state.world →
+    UsdcFrameApart F [(usdcImplSlotName, 0), (usdcAdminSlotName, 0)] →
+    ∀ x ∈ Frame.Run.spine F.run, Blanc.Lift.IsSStoreNode x →
+      Blanc.Lift.SStoreKey x ≠ usdcImplSlot.toU256 ∧ Blanc.Lift.SStoreKey x ≠ usdcAdminSlot.toU256
+
+/-- **(E″) Each of a frame's own stores keeps USDC well-formed**, for implementation `I`. For
+every fork in scope and every frame running `I` in USDC's storage (committed or not), well-formed
+where it starts, with the proxy's two named slots kept apart from the frame's own: a successful
+`SSTORE` on the frame's own spine, from a well-formed world, leaves a well-formed world. Agreed with
+WSL on 2026-12-11: well-formedness is needed at inner frame starts (re-entry while an
+implementation frame is mid-run), which the start-to-exit form (E) does not give; (E) follows from
+this and the history side's carry. -/
+def UsdcStoresKeepWellFormed (codes : UsdcCodes) (I : UsdcVersion) : Prop :=
+  ∀ fork F, UsdcForkScope fork → UsdcRuns codes I fork F →
+    UsdcFrameWellFormed F.start.state.world →
+    UsdcFrameApart F [(usdcImplSlotName, 0), (usdcAdminSlotName, 0)] →
+    ∀ x ∈ Frame.Run.spine F.run, Blanc.Lift.IsSStoreNode x →
+      UsdcFrameWellFormed x.start.state.world →
+      ∀ y, x.parentNext = some y → UsdcFrameWellFormed y.start.state.world
 
 end Blanc.V4.Usdc

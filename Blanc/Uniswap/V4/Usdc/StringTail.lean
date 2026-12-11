@@ -22,6 +22,20 @@ theorem stringTail_mem_frameRefs {F : Frame.Run.Node} {w : World} {p i : Nat}
     exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨w, by simp only [Option.toList_some,
       List.mem_singleton], tail⟩)
 
+private theorem stringTail_read_other {p i : Nat} {ctx : CallContext} {s s' : Frame.State}
+    {key value : U256} {rest : List U256}
+    (recipient : ctx.recipient = usdc) (keyRead : key.toNat = hashSlot (wordOf p) i)
+    (stack : s.stack = key :: value :: rest) (run : NextOp.Run ctx s (.plain .sstore) s')
+    (n : Nat) (bound : n < 2 ^ 256) (different : n ≠ hashSlot (wordOf p) i) :
+    sload usdc s'.world n = sload usdc s.world n := by
+  obtain ⟨_, _, _, _, other, _, _⟩ := step_sstore_world stack run
+  rw [recipient] at other
+  have distinct : n.toU256 ≠ key := by
+    intro eq
+    exact different (by simpa only [U256.toNat_toU256_of_lt bound, keyRead] using congrArg U256.toNat eq)
+  unfold sload
+  rw [other _ distinct]
+
 /-- An executed store in an old or new long-string tail preserves every plain field, and
 every watched hash with a preimage distinct from the string slot's encoding. -/
 theorem stringTail_store_preserves {F : Frame.Run.Node} {w : World} {p i : Nat}
@@ -36,15 +50,7 @@ theorem stringTail_store_preserves {F : Frame.Run.Node} {w : World} {p i : Nat}
       sload usdc s'.world (hashSlot ref.1 ref.2) = sload usdc s.world (hashSlot ref.1 ref.2)) := by
   have tail := stringTail_mem_frameRefs endpoint field index
   have listed := List.mem_append_left watched tail
-  obtain ⟨_, _, _, _, other, _, _⟩ := step_sstore_world stack run
-  rw [recipient] at other
-  have keep (n : Nat) (bound : n < 2 ^ 256) (different : n ≠ hashSlot (wordOf p) i) :
-      sload usdc s'.world n = sload usdc s.world n := by
-    have distinct : n.toU256 ≠ key := by
-      intro eq
-      exact different (by simpa only [U256.toNat_toU256_of_lt bound, keyRead] using congrArg U256.toNat eq)
-    unfold sload
-    rw [other _ distinct]
+  have keep := stringTail_read_other recipient keyRead stack run
   constructor
   · intro n hn
     exact keep n (lt_trans hn (by decide : usdcPlainSlots < 2 ^ 256))
@@ -72,12 +78,35 @@ theorem usdcWiringSlots :
     hashSlot usdcImplSlotName 0 = usdcImplSlot ∧ hashSlot usdcAdminSlotName 0 = usdcAdminSlot := by
   decide +kernel
 
-/-- The initializer's writes in either long-string tail preserve the interface's three
-well-formed strings, the initialized flag, and the proxy's two wiring slots. -/
-theorem stringTail_store_keeps_wiring {F : Frame.Run.Node} {w : World} {p i : Nat}
-    (apart : UsdcFrameApart F [(usdcImplSlotName, 0), (usdcAdminSlotName, 0)])
-    (endpoint : w = F.start.state.world ∨ exitWorld? F.exit = some w)
-    (field : p ∈ usdcStringSlots) (index : i < tailWords (sload usdc w p))
+/-- The three string bases leave a full tail's worth of space before wraparound and avoid
+the two proxy slots. This is an arithmetic property of the deployed layout. -/
+private theorem stringBases :
+    ∀ p ∈ usdcStringSlots,
+      let b := keccakN (wordOf p)
+      usdcPlainSlots ≤ b ∧ b + 2 ^ 250 ≤ 2 ^ 256 ∧
+      (b + 2 ^ 250 ≤ usdcImplSlot ∨ usdcImplSlot < b) ∧
+      (b + 2 ^ 250 ≤ usdcAdminSlot ∨ usdcAdminSlot < b) := by
+  decide +kernel
+
+/-- A 256-bit string header describes at most 2^250 words. Even in a frame that later
+reverts, none of these words can be a plain field or a proxy slot. -/
+theorem stringTail_slot_bounds {p i : Nat} (field : p ∈ usdcStringSlots)
+    {header : U256} (index : i < tailWords header.toNat) :
+    usdcPlainSlots ≤ hashSlot (wordOf p) i ∧
+      hashSlot (wordOf p) i ≠ usdcImplSlot ∧ hashSlot (wordOf p) i ≠ usdcAdminSlot := by
+  have small : i < 2 ^ 250 := by
+    have bound := U256.toNat_lt header
+    unfold tailWords at index
+    split at index <;> omega
+  obtain ⟨plain, wrap, impl, admin⟩ := stringBases p field
+  unfold hashSlot
+  rw [Nat.mod_eq_of_lt (by omega)]
+  exact ⟨by omega, by omega, by omega⟩
+
+/-- A store to a string tail leaves the initializer fields and both proxy slots unchanged.
+No terminal frame or storage separation hypothesis is needed for these six fixed words. -/
+theorem stringTail_store_keeps_wiring {p i : Nat} {header : U256}
+    (field : p ∈ usdcStringSlots) (index : i < tailWords header.toNat)
     {ctx : CallContext} {s s' : Frame.State} {key value : U256} {rest : List U256}
     (recipient : ctx.recipient = usdc) (keyRead : key.toNat = hashSlot (wordOf p) i)
     (stack : s.stack = key :: value :: rest) (run : NextOp.Run ctx s (.plain .sstore) s')
@@ -85,19 +114,13 @@ theorem stringTail_store_keeps_wiring {F : Frame.Run.Node} {w : World} {p i : Na
     UsdcFrameWellFormed s'.world ∧
       sload usdc s'.world usdcImplSlot = sload usdc s.world usdcImplSlot ∧
       sload usdc s'.world usdcAdminSlot = sload usdc s.world usdcAdminSlot := by
-  obtain ⟨plain, watched⟩ := stringTail_store_preserves apart endpoint field index recipient keyRead stack run
-  have wordSize : (wordOf p).length = 32 := U256.length_toBytes _
-  have apartName (name : Bytes) (size : name.length ≠ 32) : name ≠ wordOf p := by
-    intro eq
-    apply size
-    rw [eq, wordSize]
-  refine ⟨?_, ?_, ?_⟩
-  · unfold UsdcFrameWellFormed at formed ⊢
-    rwa [plain 8 (by decide), plain 4 (by decide), plain 5 (by decide), plain 7 (by decide)]
-  · rw [← usdcWiringSlots.1]
-    exact watched (usdcImplSlotName, 0) List.mem_cons_self (apartName _ (by decide +kernel))
-  · rw [← usdcWiringSlots.2]
-    exact watched (usdcAdminSlotName, 0) (List.Mem.tail _ (List.mem_singleton_self _))
-      (apartName _ (by decide +kernel))
+  obtain ⟨plain, impl, admin⟩ := stringTail_slot_bounds field index
+  have fixed (n : Nat) (h : n < usdcPlainSlots) :=
+    stringTail_read_other recipient keyRead stack run
+      n (lt_trans h (by decide : usdcPlainSlots < 2 ^ 256)) (Nat.ne_of_lt (lt_of_lt_of_le h plain))
+  refine ⟨?_, stringTail_read_other recipient keyRead stack run _ (by decide) impl.symm,
+    stringTail_read_other recipient keyRead stack run _ (by decide) admin.symm⟩
+  unfold UsdcFrameWellFormed at formed ⊢
+  rwa [fixed 8 (by decide), fixed 4 (by decide), fixed 5 (by decide), fixed 7 (by decide)]
 
 end Blanc.V4.Usdc

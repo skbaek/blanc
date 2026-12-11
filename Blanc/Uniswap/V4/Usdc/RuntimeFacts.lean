@@ -1,4 +1,5 @@
 import Blanc.Lift.Usdc.HistoricalSpine
+import Blanc.Lift.Usdc.Lib.Storage
 import Blanc.Uniswap.V4.Usdc.FrameInterface
 
 /-! # Mainnet USDC code parameters and the historical frame guards -/
@@ -39,6 +40,7 @@ theorem libraryPersists : LibraryPersists mainnetCodes := by
   have known : Lib.code = ImplV1.code ∨ Lib.code = ImplV2.code ∨
       Lib.code = ImplV2_1.code ∨ Lib.code = Lib.code := Or.inr (Or.inr (Or.inr rfl))
   exact ⟨(historicalFrame_noDelegateOrDestruct known code entered.pc x hx).1,
-    fun _ op => historicalFrame_message known code entered.pc hx op⟩
+    (fun _ op => historicalFrame_message known code entered.pc hx op),
+    library_noStore code entered.pc x hx⟩
 
 end Blanc.V4.Usdc
