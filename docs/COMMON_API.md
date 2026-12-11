@@ -6091,6 +6091,8 @@ every shared module with its own summary and the branches that cite it.
   bridges (`toNat_eq_toInt_of_nonneg`, `toNat_ge_of_toInt_neg`, `toNat_lt_of_toInt_nonneg`,
   `toInt_toNat_of_nonneg`), `bmod128_bounds`/`bmod256_add`, and the lowest set bit `x & (0 - x)`
   (`toNat_and_zero_sub`) and low-bit mask (`toNat_and_lowMask`).
+- [PackedAddress](../Blanc/Lift/PackedAddress.lean) gives
+  `WordBits.U256.packedAddress_high` for the 96 bits retained above a masked address update.
 - [`Blanc/Lift/FullMathWord.lean`](../Blanc/Lift/FullMathWord.lean): Solidity's 512-bit
   `FullMath.mulDiv` on words, for any contract whose bytecode inlines it. `mul512_hi` (the product's
   high word through `mulmod(a, b, maxU256)`), `sub512_rem`, `toNat_or_disjoint` (`OR` of
@@ -6346,10 +6348,18 @@ every shared module with its own summary and the branches that cite it.
   paths that halt inside a helper. Use `.next` at a store, `.quiet` across
   a checked store-free region, `.halt` at a halt and `.done` at the frame boundary.
   Use `.suffix` with `SFunc.storeSuffix` to skip straight-line instructions and
-  checked store-free branch alternatives. Use `.callNext` to check an internal helper and the suffix after its return separately.
+  checked store-free branch alternatives. Use `.callNext` to check an internal
+  helper and the suffix after its return separately. The variants `.suffixAt`
+  and `.callNextAt` retain the position in the root spine. `.suffixInv` carries
+  an invariant across non-store steps and `.callNextEdge` also supplies the
+  parent edge into the helper. `LocatedStores`
+  carries this position through the steps of a prefix walk.
+- [PrefixShuffle](../Blanc/Lift/PrefixShuffle.lean) gives `cpsPre_dupInput`
+  when a DUP source word becomes known only on success.
 - [LocalFrameStorage](../Blanc/Lift/LocalFrameStorage.lean) proves
   `storage_of_local_frame` for any key omitted by the frame's stores when
   `localStorageOp` holds along the spine. It excludes messages and self-destruction.
+  Use `storage_of_local_next` for the corresponding single edge.
 - [PrefixExponent](../Blanc/Lift/PrefixExponent.lean) provides `cpsPre_exp`
   for an EXP step in a prefix walk with `SpineStep` and `SpineCut`.
 - [`Blanc/Lift/SpineStoreWalk.lean`](../Blanc/Lift/SpineStoreWalk.lean):
