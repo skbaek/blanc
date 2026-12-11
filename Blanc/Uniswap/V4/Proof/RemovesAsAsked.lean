@@ -21,8 +21,9 @@ general fact its producer proves once:
 * `ManagerRemovalMoves`: the manager's liquidity accounting at the call (the position's liquidity
   is unchanged until the manager reads the pool, then moves by the change asked; a zero change
   needs a nonempty position; the reply is two words); owed by the manager side.
-* `RequestKeepsOwner` (`IsolationRequest`): across the request, the token's owner at every node of
-  the action frame and where the request returns is as where it starts; owed by request isolation.
+* `RequestKeepsOwnerBefore` and `RequestKeepsOwnerAfter` (`IsolationRequest`): the token's owner at
+  every node of the request's own action frame, and where the request returns, is as where it starts;
+  owed by request isolation.
   With it, `request_isolated` gives the record, the owner and the manager's words of the position
   (`removalRequestIsolated` repackages it as `RemovalRequestIsolated`).
 * `TokenExistsAtGuard`: at some node of the action frame the token has an owner (the handler's
@@ -146,7 +147,7 @@ than `2^32` bytes, that finished: at some node of its spine the token has an own
 (`_isApprovedOrOwner`, solmate's `ownerOf`, which reverts `NOT_MINTED` on owner zero) at its node of
 the spine (the guard walk, `guardWalk`'s owner read). Conjunct 7 of both assemblies: request
 isolation carries the owner from every node of the action frame back to where the request starts
-(`request_isolated`'s last conjunct, from `RequestKeepsOwner`). -/
+(`request_isolated`'s last conjunct, from `RequestKeepsOwnerBefore`). -/
 def TokenExistsAtGuard : Prop :=
   ∀ (F : Frame.Run.Node) (pay : Payment) (t : U256) (a : PosmAction),
     ((∃ ask : AddAsk, a = ⟨0x00, increaseParams t ask⟩) ∨
@@ -159,12 +160,13 @@ def TokenExistsAtGuard : Prop :=
     ∃ g ∈ Frame.Run.spine F.run, Lp.owner (nodeWorldN g) t ≠ 0
 
 /-- **`RemovalRequestIsolated`, from request isolation** (`request_isolated`, Mac `v4-iso`), under
-the liquidity round's walk and the owner's carry `RequestKeepsOwner`. -/
-theorem removalRequestIsolated (rounds : LiquidityRoundCalls) (owners : RequestKeepsOwner) :
+the liquidity round's walk and the owner's carry `RequestKeepsOwnerBefore`/`RequestKeepsOwnerAfter`. -/
+theorem removalRequestIsolated (rounds : LiquidityRoundCalls) (ownersBefore : RequestKeepsOwnerBefore)
+    (ownersAfter : RequestKeepsOwnerAfter) :
     RemovalRequestIsolated := by
   intro hist freshAt posmFreshAt readAt forks placed entry pay a settles low short blk member made inside
     after hm posm request kept nonzero A i c scopeA frameA finA toManager selC keptC liq _ t apart _
-  obtain ⟨h1, h2, h3, h4, h5, h6, -⟩ := request_isolated_keepsOwner rounds owners forks placed entry pay a settles low
+  obtain ⟨h1, h2, h3, h4, h5, h6, -⟩ := request_isolated rounds ownersBefore ownersAfter forks placed entry pay a settles low
     short blk member made inside after hm posm request kept nonzero A i c scopeA frameA finA toManager selC
     keptC liq t apart
   exact ⟨h1, h2, h3, h4, h5, h6⟩
@@ -400,11 +402,13 @@ theorem request_untouched {hist : History} {freshAt posmFreshAt readAt : Nat}
 /-- **Uniswap v4: a removal of liquidity does what it asks** (`v4_removes_as_asked_headline`), from
 the five named antecedents: the liquidity round's walk (`LiquidityRoundCalls`), the decrease's call
 data (`DecreaseCallNamed`), the manager's liquidity accounting (`ManagerRemovalMoves`, proved as
-`managerRemovalMoves`), the owner's carry across the request (`RequestKeepsOwner`) and the token's
+`managerRemovalMoves`), the owner's carry across the request (`RequestKeepsOwnerBefore`,
+`RequestKeepsOwnerAfter`) and the token's
 existence at the handler's check (`TokenExistsAtGuard`). A decrease of
 zero (fee collection) is covered: its liquidity is unchanged, and its position is nonempty. -/
 theorem v4_removes_as_asked_of (rounds : LiquidityRoundCalls) (callNamed : DecreaseCallNamed)
-    (moves : ManagerRemovalMoves) (owners : RequestKeepsOwner) (guarded : TokenExistsAtGuard) :
+    (moves : ManagerRemovalMoves) (ownersBefore : RequestKeepsOwnerBefore)
+    (ownersAfter : RequestKeepsOwnerAfter) (guarded : TokenExistsAtGuard) :
     v4_removes_as_asked_headline := by
   intro hist freshAt posmFreshAt readAt t ask entry pay forks placed settles short blk member made inside
     after hm carries nonzero apart
@@ -432,8 +436,9 @@ theorem v4_removes_as_asked_of (rounds : LiquidityRoundCalls) (callNamed : Decre
   have callerC : c.made.message.context.caller = Posm.addr := action_child_caller frame entryA c
   have namedC : positionNamed c.made = Lp.position (nodeWorldN c.node) t :=
     positionNamed_removeCalldata callEq callerC
-  obtain ⟨atC, atRead, atAfter, ownerAfter, liqAtC, words, ownerAll⟩ :=
-    request_isolated_keepsOwner rounds owners forks placed entry pay _ settles
+  obtain ⟨atC, atRead, atAfter, ownerAfter, liqAtC, words, A', scope', frame', fin', data', short', -, -, -,
+    -, -, -, -, ownerAll⟩ :=
+    request_isolated rounds ownersBefore ownersAfter forks placed entry pay _ settles
       (by show (0x01 : UInt8).toNat ≤ 0x01; decide) short blk member
       made inside after hm posm request kept nonzero A i c scope frame fin toManager sel keptC liqEq t apart
   have namedP : positionNamed c.made = Lp.position made.start t := namedC.trans atC
@@ -478,8 +483,8 @@ theorem v4_removes_as_asked_of (rounds : LiquidityRoundCalls) (callNamed : Decre
       words (1 + side.idx.val) (by have := side.idx.isLt; omega)
     rw [last]
     exact afresh (by rw [← startLiq]; exact_mod_cast guard) side
-  · obtain ⟨g, gIn, gOwned⟩ := guarded A pay t _ (.inr ⟨ask, rfl⟩) frame sized scope.posmCodedStart settles
-      data shortA fin
+  · obtain ⟨g, gIn, gOwned⟩ := guarded A' pay t _ (.inr ⟨ask, rfl⟩) frame' scope'.facts.frameSized_core
+      scope'.posmCodedStart settles data' short' fin'
     rwa [ownerAll g gIn] at gOwned
 
 end Blanc.V4.Proof

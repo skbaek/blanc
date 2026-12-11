@@ -476,6 +476,58 @@ theorem AtNode.staticcall {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.
       · exact k _ _ tail next stack
       · exact k _ _ tail next stack
 
+/-- **`STATICCALL`, keeping its reply**: as `AtNode.staticcall`, but the walk goes on with what
+the call left (`staticCallNode_effects`): the flag `0` and the world unchanged, or the flag `1`, the
+static child the node spawned with its call data and entered world, the reply window written with
+the return data, and the child's success with that return data as output and the world after. -/
+theorem AtNode.staticcallReply {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
+    {C : Frame.Run.Node → Spawn → Prop}
+    {f : SFunc} {endN : Option Frame.Run.Node} {ctx : CallContext} {mem : Memory}
+    {gas target ii size oi os : U256} {rest : List U256}
+    (run : SFunc.RunPrefix c nd (.next (.message .staticcall) f) endN)
+    (hc : nd.start.context = ctx) (rules : ctx.block.rules.stateGas = none)
+    (hst : nd.start.state.stack = gas :: target :: ii :: size :: oi :: os :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (ob : ∀ s, nodeSpawn nd = some s → s.child.message.context.isStatic = true →
+      s.child.message.context.recipient = target.toAddress →
+      s.child.message.context.calldata = (mem.read ii.toNat size.toNat).1 → C nd s)
+    (k : ∀ nx, SFunc.RunPrefix c nx f endN → nx.start.context = ctx → nd.parentNext = some nx →
+      ((nx.start.state.stack = 0 :: rest ∧ nx.start.state.world = nd.start.state.world) ∨
+        ∃ sp, nodeSpawn nd = some sp ∧ sp.child.message.context.isStatic = true ∧
+          sp.child.message.context.recipient = target.toAddress ∧
+          sp.child.message.context.calldata = (mem.read ii.toNat size.toNat).1 ∧
+          sp.child.enteredWorld = nd.start.state.world ∧ nx.start.state.stack = 1 :: rest ∧
+          nx.start.state.memory = (nd.start.state.memory.extends
+            [(ii.toNat, size.toNat), (oi.toNat, os.toNat)]).write oi.toNat
+            (nx.start.state.machine.returnData.take os.toNat) ∧
+          ∃ g meter sub trail, sp.result =
+            .ok (.success nx.start.state.machine.returnData g meter nx.start.state.world sub trail)) →
+      AtNode F g x S C nx endN) :
+    AtNode F g x S C nd endN := by
+  have ctxRules : nd.start.context.block.rules.stateGas = none := hc ▸ rules
+  have hop' : nd.start.context.code.getOp nd.start.pc = some (.next (.message .staticcall)) := by
+    cases run with
+    | cut hop _ => exact hop
+    | next hop _ _ _ _ => exact hop
+  have here : (IsSStoreNode nd → S nd) ∧ ∀ s, nodeSpawn nd = some s → C nd s := by
+    refine ⟨fun stored => ?_, fun s spawn => ?_⟩
+    · rw [stored.1] at hop'; cases hop'
+    · obtain ⟨pending, actual⟩ := message_spawn_of_nodeSpawn hop' spawn
+      obtain ⟨_, static, _, recipient, data, _⟩ :=
+        message_step_spawn_eq_of_staticcall hst ctxRules actual
+      exact ob s spawn static recipient (by rw [data]; exact Memory.read_eq_of_agreeOn (hm.agreeOn _ _))
+  cases run with
+  | cut _ hpn => exact AtNode.stop hpn (fun _ _ => here)
+  | next hop hrun hpn _ tail =>
+    have next := (parentNext_context hpn).1.trans hc
+    refine AtNode.cons hpn (fun _ _ => here) ?_
+    refine k _ tail next hpn ?_
+    rcases staticCallNode_effects hop hpn ctxRules hst with done | ⟨sp, spawn, -, static, -, recipient,
+      data, entered, stack, memory, result⟩
+    · exact .inl done
+    · exact .inr ⟨sp, spawn, static, recipient,
+        by rw [data]; exact Memory.read_eq_of_agreeOn (hm.agreeOn _ _), entered, stack, memory, result⟩
+
 /-- **`CALL`**: as `STATICCALL`, the child's call data is the memory the stack names. -/
 theorem AtNode.call {c : Cert} {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
     {C : Frame.Run.Node → Spawn → Prop}
@@ -706,6 +758,14 @@ theorem halts {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.N
     (halt : f.haltsVia haltMask = true) : Goal F g x nd endN :=
   AtNode.halts calm_checked halt_checked run calm halt
 
+/-- `halts` for any obligations: a calm subtree of this certificate that does not return stores
+nothing and sends nothing, so it owes nothing whatever `S` and `C` ask. -/
+theorem haltsAt {F g x nd : Frame.Run.Node} {S : Frame.Run.Node → Prop}
+    {C : Frame.Run.Node → Spawn → Prop} {f : SFunc} {endN : Option Frame.Run.Node}
+    (run : SFunc.RunPrefix cert nd f endN) (calm : f.calm calmMask = true)
+    (halt : f.haltsVia haltMask = true) : AtNode F g x S C nd endN :=
+  AtNode.halts calm_checked halt_checked run calm halt
+
 /-- Close a calm subtree whose return owes nothing more. -/
 theorem calmly {F g x nd : Frame.Run.Node} {f : SFunc} {endN : Option Frame.Run.Node}
     (run : SFunc.RunPrefix cert nd f endN) (calm : f.calm calmMask = true)
@@ -766,6 +826,33 @@ theorem dispatch (e : TransferEntry) {F g x nd : Frame.Run.Node} {ctx : CallCont
   apply cpsPre_branch hs hc hst hm hw
   · intro nx _ short _ _ _ _
     exact calmly short (by decide +kernel) (fun _ h => by cases h)
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_0022_c0] at hs
+    repeat step_spine_input
+    rw [show (Bytes.toU256 []).toNat = 0 from rfl, selector] at hst
+    apply cpsPre_branch hs hc hst hm hw
+    · intro nx _ hs hc stack hm hw
+      exact route.enterPrefix (wrapperChecked e) hs hc stack hm hw body
+    · intro _ nonzero _ _ _ _ _
+      exact (ne_first e (U256.eqCheck_ne_zero_iff.mp nonzero).symm).elim
+
+/-- `dispatch`, for any obligations. -/
+theorem dispatchAt (e : TransferEntry) {S : Frame.Run.Node → Prop}
+    {C : Frame.Run.Node → Spawn → Prop} {F g x nd : Frame.Run.Node} {ctx : CallContext}
+    {mem : Memory} {W : World} (selector : Bytes.toU256 (ctx.calldata.sliceD 0 32 0) >>>
+      (Bytes.toU256 [0xe0]).toNat = e.selector)
+    (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem) (hw : nd.start.state.world = W)
+    (body : ∀ nx, SFunc.RunPrefix cert nx (wrapperTree e) none → nx.start.context = ctx →
+      nx.start.state.stack = [e.selector] →
+      nx.start.state.memory.ByteEq (mem.write 64 (Bytes.toU256 [0x80]).toBytes) →
+      nx.start.state.world = W → AtNode F g x S C nx none) : AtNode F g x S C nd none := by
+  obtain ⟨route⟩ := routeExists e
+  dsimp only [t_0000_c0] at hs
+  repeat step_spine_input
+  apply cpsPre_branch hs hc hst hm hw
+  · intro nx _ short _ _ _ _
+    exact AtNode.calm calm_checked short (by decide +kernel) (fun _ h => by cases h)
   · intro nx _ hs hc hst hm hw
     dsimp only [t_0022_c0] at hs
     repeat step_spine_input

@@ -146,14 +146,31 @@ takes it for the extra words it keeps (the owner word of a token: see `QuietSpar
 def QuietSpares (L : List Item) (s : Address) (extra : List Nat) : Prop :=
   ∀ F, QuietFrm L s F → PosmFrame F → ∀ w, ∀ k ∈ extra, ¬ StoreTo F w k
 
-/-- **The record carry**: the frames of `RecFrm` keep `t`'s record as in `ref`, and the words at
-the slots `extra` that the walked frames spare, at every node, at every call's end, and at their
-finished exits. -/
-theorem recordCarry (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnlocker L)
-    {key : World} {t : U256} (apart : PosmRecordApartIn L key t) {s : Address} (nonzero : s ≠ 0)
-    {extra : List Nat} (bounded : ∀ k ∈ extra, k < 2 ^ 256) (spared : QuietSpares L s extra)
+/-- A kept call of a frame of the record carry runs a frame of the record carry. -/
+theorem RecFrm.descend (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnlocker L)
+    {s : Address} (nonzero : s ≠ 0) {F : Frame.Run.Node} {i : Nat} (c : RanAt F i)
+    (frm : RecFrm L s F) (kept : succeeded c.made.result = true) : RecFrm L s c.childNode := by
+  cases frm with
+  | quiet q =>
+    have trueUpTo : SpineUpTo (fun _ => True) F i := fun _ _ _ _ => trivial
+    exact .quiet ((untouchedCarry runs callsBack nonzero).descend c q trueUpTo trivial kept
+      (fun h => h))
+  | own _ _ children => exact children c kept
+
+/-- **The record carry, over any frames of `RecFrm` closed under kept calls**: such frames keep
+`t`'s record as in `ref`, and the words at the slots `extra` that the walked quiet frames among them
+spare, at every node, at every call's end, and at their finished exits. `recordCarry` is its
+instance for all of `RecFrm`; the owner-word carry restricts the frames to those the unlocked walk
+enters, which spare the owner word. -/
+theorem recordCarryOn {Frm : Frame.Run.Node → Prop} {s : Address}
+    (toRec : ∀ {F : Frame.Run.Node}, Frm F → RecFrm L s F)
+    (desc : ∀ {F : Frame.Run.Node} {i : Nat} (c : RanAt F i), Frm F → succeeded c.made.result = true →
+      Frm c.childNode)
+    {key : World} {t : U256} (apart : PosmRecordApartIn L key t)
+    {extra : List Nat} (bounded : ∀ k ∈ extra, k < 2 ^ 256)
+    (spared : ∀ F, Frm F → QuietFrm L s F → PosmFrame F → ∀ w, ∀ k ∈ extra, ¬ StoreTo F w k)
     (ref : World) :
-    SpineCarry (RecFrm L s) (fun _ => False) (RecordKeptIn key t extra ref)
+    SpineCarry Frm (fun _ => False) (RecordKeptIn key t extra ref)
       (RecordSeen key t extra ref) where
   instruction _ _ _ := fun _ _ _ h => by cases h
   next := by
@@ -162,10 +179,10 @@ theorem recordCarry (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnl
     have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
     have inv : RecordKeptIn key t extra ref c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
     have ctx : c.r.context = F.start.context := spine_context F.run node member
-    have scope := frm.scope
+    have scope := (toRec frm).scope
     by_cases recipient : F.start.context.recipient = Posm.addr
     · have frame := scope.posmFrame recipient
-      have SR := frm.sparesRecord apart recipient
+      have SR := (toRec frm).sparesRecord apart recipient
       refine ⟨⟨?_, fun j lt => ?_⟩, fun k hk => ?_⟩
       · show sload Posm.addr c.state.world (tokenSlot t Posm.infoBase) / 2 ^ 8 = _
         rcases PosmFrame.next_word frame scope.posmCodedStart c (k := tokenSlot t Posm.infoBase)
@@ -180,9 +197,9 @@ theorem recordCarry (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnl
             with same | ⟨st, -⟩
         · exact same.trans (inv.2 k hk)
         · exfalso
-          cases frm with
-          | quiet q => exact spared F q frame node k hk st
-          | own _ noStore _ => exact noStore recipient node st.1 st.2.1
+          rcases toRec frm with q | ⟨_, noStore, _⟩
+          · exact spared F frm q frame node k hk st
+          · exact noStore recipient node st.1 st.2.1
     · exact inv.of_posm (c.sload_other (scope.posmCoded member) (by rw [ctx]; exact recipient))
   halt := by
     intro F i c frm upTo e out finished
@@ -190,7 +207,7 @@ theorem recordCarry (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnl
     have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
     have inv : RecordKeptIn key t extra ref c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
     have ctx : c.r.context = F.start.context := spine_context F.run node member
-    have scope := frm.scope
+    have scope := (toRec frm).scope
     have safe : c.r.context.recipient ≠ Posm.addr ∨ c.r.getOp ≠ some (.halt .selfdestruct) := by
       by_cases recipient : F.start.context.recipient = Posm.addr
       · exact .inr ((scope.posmFrame recipient).not_selfdestruct member)
@@ -202,13 +219,13 @@ theorem recordCarry (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnl
     let node : Frame.Run.Node := ⟨c.r, c.out, .callDone c.stepped c.entered c.returned c.rest⟩
     have member : node ∈ Frame.Run.spine F.run := List.mem_of_getElem? c.onSpine
     have inv : RecordKeptIn key t extra ref c.r.state.world := upTo i (Nat.le_refl i) node c.onSpine
-    have keptP := c.kept.2 Posm.addr (.inr (frm.scope.posmCoded member))
+    have keptP := c.kept.2 Posm.addr (.inr ((toRec frm).scope.posmCoded member))
     have after : RecordKeptIn key t extra ref c.state.world := inv.of_posm keptP.sload_eq
     exact ⟨after, fun _ _ _ h => by cases h; exact after⟩
   enter := by
     intro F i c frm upTo
     have inv : RecordKeptIn key t extra ref c.r.state.world := upTo i (Nat.le_refl i) c.node c.onSpine
-    exact inv.of_posm (callRan_entry_words (n := c.node) rfl (frm.scope.posmCoded c.node_mem)).1
+    exact inv.of_posm (callRan_entry_words (n := c.node) rfl ((toRec frm).scope.posmCoded c.node_mem)).1
   rollback := by
     intro F i c frm upTo failed
     have inv : RecordKeptIn key t extra ref c.r.state.world := upTo i (Nat.le_refl i) c.node c.onSpine
@@ -217,17 +234,24 @@ theorem recordCarry (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnl
   jumped _ _ jump := jump.elim
   descend := by
     intro F i c frm _ _ kept _
-    cases frm with
-    | quiet q =>
-      have trueUpTo : SpineUpTo (fun _ => True) F i := fun _ _ _ _ => trivial
-      exact .quiet ((untouchedCarry runs callsBack nonzero).descend c q trueUpTo trivial kept
-        (fun h => h))
-    | own _ _ children => exact children c kept
+    exact desc c frm kept
   returned := by
     intro F i c frm upTo kept _ exits
-    obtain ⟨e, rawEq, keptA⟩ := c.returned_kept (frm.scope.posmCoded c.node_mem) kept
+    obtain ⟨e, rawEq, keptA⟩ := c.returned_kept ((toRec frm).scope.posmCoded c.node_mem) kept
     exact (exits e rawEq).of_posm keptA.sload_eq
   callSeen _ _ _ _ after := fun _ _ _ h => by cases h; exact after
+
+/-- **The record carry**: the frames of `RecFrm` keep `t`'s record as in `ref`, and the words at
+the slots `extra` that the walked frames spare, at every node, at every call's end, and at their
+finished exits. -/
+theorem recordCarry (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnlocker L)
+    {key : World} {t : U256} (apart : PosmRecordApartIn L key t) {s : Address} (nonzero : s ≠ 0)
+    {extra : List Nat} (bounded : ∀ k ∈ extra, k < 2 ^ 256) (spared : QuietSpares L s extra)
+    (ref : World) :
+    SpineCarry (RecFrm L s) (fun _ => False) (RecordKeptIn key t extra ref)
+      (RecordSeen key t extra ref) :=
+  recordCarryOn id (fun c frm kept => frm.descend runs callsBack nonzero c kept) apart bounded
+    (fun F _ q frame => spared F q frame) ref
 
 /-- **A kept call of a frame of the carry runs a frame of the carry, entered with the record kept.** -/
 theorem recordChild (runs : PosmCodeRunsIn L) (callsBack : ManagerCallsBackToUnlocker L)

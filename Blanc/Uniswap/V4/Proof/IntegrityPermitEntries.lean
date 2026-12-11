@@ -279,6 +279,29 @@ theorem permit_entries_sparesNextId : PosmSparesNextIdOn (· ∈ rowB2b) := by
     exact not_nextId_of_pair apart outer atKey store
 
 
+/-- **Row B2b spares every owner word**: every store is a permit's approval (base 4) or nonce, none
+of them `ownerOf` (base 2). -/
+theorem permit_entries_sparesOwner : PosmSparesOwnerOn (· ∈ rowB2b) := by
+  intro F member frame ref t a apart w store
+  obtain ⟨entry, eq⟩ := permitEntryOf member
+  have walk := permitFrameWalk entry (permitSelectorWord entry eq) frame
+  have evidence : ∀ w ∈ Frame.Run.spine F.run, IsSStoreNode w → PermitEvidence F w :=
+    fun w hw store => evidenceOf eq ((walk w hw).1 store)
+  have preEq : Posm.tokenPre t Posm.ownerOfBase = pairPre t Posm.ownerOfBase.toU256 :=
+    Posm.tokenPre_eq t _
+  have mem : Posm.tokenPre t Posm.ownerOfBase ∈ watchedPre ref t a := by
+    simp only [watchedPre, Posm.listedPre, List.mem_append, List.mem_cons, true_or]
+  rw [preEq] at mem
+  unfold tokenSlot at store
+  rw [preEq] at store
+  have width : Posm.plainSlots < 2 ^ 256 := by decide +kernel
+  have small : Posm.ownerOfBase < Posm.plainSlots := by decide
+  have less : Posm.ownerOfBase.toU256.toNat < Posm.plainSlots := by
+    rw [U256.toNat_toU256_of_lt (Nat.lt_trans small width)]
+    exact small
+  have h := plainPermitWrite apart (evidence w store.1 store.2.1) less zeroOffset mem store
+  exact ((by decide : Posm.ownerOfBase.toU256 ≠ 4) h.2.1).elim
+
 /-- **Row B2b spares every record**: no store reaches a token's record word or a filed key (every
 store is `permit`'s approval, an operator's or a nonce's). -/
 theorem permit_entries_sparesRecord : PosmSparesRecordOn (· ∈ rowB2b) := by
