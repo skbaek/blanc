@@ -102,6 +102,36 @@ theorem exponent {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     Returns F Q nd endN :=
   cpsPre_exp hs hc hst hm hw k
 
+theorem hashPairSeen {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
+    {f : SFunc} {ctx : CallContext} {pre : Bytes}
+    {rest : List U256} {mem : Memory}
+    (hs : SFunc.RunPrefix cert nd (.next (.plain .keccak256) f) endN)
+    (hc : nd.start.context = ctx) (asUsdc : ctx.recipient = usdc)
+    (hst : nd.start.state.stack = 0 :: 64 :: rest)
+    (hm : nd.start.state.memory.ByteEq mem)
+    (input : (mem.read 0 64).1 = pre)
+    (loc : (⟨some F⟩ : SpineOrigin).At nd) : (pre, 0) ∈ usdcFrameRefs F := by
+  have hop : nd.start.getOp = some (.next (.plain .keccak256)) := hs.headOp_eq
+  have inSpine := (loc F rfl).subset (spine_self_mem nd)
+  have stepSeen := mem_everywhere (spine_step_mem_did F.run nd inSpine)
+  have asHere : RunsAs usdc nd.start.context = true := by
+    rw [hc]
+    exact beq_iff_eq.mpr asUsdc
+  have readEq := (Memory.read_eq_of_agreeOn (hm.agreeOn 0 64)).trans input
+  have hashed : pre ∈ hashedBy usdc (did F.run) := by
+    refine List.mem_filterMap.mpr ⟨.step nd.start, stepSeen, ?_⟩
+    change (if RunsAs usdc nd.start.context = true then hashInput? nd.start else none) = _
+    rw [ite_eq_left asHere]
+    unfold hashInput?
+    change (match nd.start.getOp, nd.start.state.stack with
+      | some (.next (.plain .keccak256)), i :: sz :: _ =>
+        some (nd.start.state.memory.read i.toNat sz.toNat).1
+      | _, _ => none) = _
+    rw [show nd.start.getOp = some (.next (.plain .keccak256)) from hop, hst]
+    exact congrArg some readEq
+  unfold usdcFrameRefs
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem (f := (·, 0)) hashed))
+
 theorem hashPair {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
     {Q : Frame.Run.Node → Prop} {f : SFunc} {ctx : CallContext} {pre : Bytes}
     {rest : List U256} {mem : Memory} {w : World}
@@ -115,30 +145,12 @@ theorem hashPair {F nd : Frame.Run.Node} {endN : Option Frame.Run.Node}
       nx.start.state.world = w → (pre, 0) ∈ usdcFrameRefs F →
       Returns F Q nx endN) : Returns F Q nd endN := by
   intro loc
+  have refs := hashPairSeen hs hc asUsdc hst hm input loc
   cases hs with
   | cut hop last =>
     exact ⟨SpineCut.cut hop rfl (by intro h; cases h) last, fun _ eq => by cases eq⟩
   | next hop run next _ tail =>
-    have inSpine := (loc F rfl).subset (spine_self_mem nd)
-    have stepSeen := mem_everywhere (spine_step_mem_did F.run nd inSpine)
-    have asHere : RunsAs usdc nd.start.context = true := by
-      rw [hc]
-      exact beq_iff_eq.mpr asUsdc
     have readEq := (Memory.read_eq_of_agreeOn (hm.agreeOn 0 64)).trans input
-    have hashed : pre ∈ hashedBy usdc (did F.run) := by
-      refine List.mem_filterMap.mpr ⟨.step nd.start, stepSeen, ?_⟩
-      change (if RunsAs usdc nd.start.context = true then hashInput? nd.start else none) = _
-      rw [ite_eq_left asHere]
-      unfold hashInput?
-      change (match nd.start.getOp, nd.start.state.stack with
-        | some (.next (.plain .keccak256)), i :: sz :: _ =>
-          some (nd.start.state.memory.read i.toNat sz.toNat).1
-        | _, _ => none) = _
-      rw [show nd.start.getOp = some (.next (.plain .keccak256)) from hop, hst]
-      exact congrArg some readEq
-    have refs : (pre, 0) ∈ usdcFrameRefs F := by
-      unfold usdcFrameRefs
-      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem (f := (·, 0)) hashed))
     obtain ⟨hs', hm', hw'⟩ := step_keccak256 hst run
     change _ = (nd.start.state.memory.read 0 64).1.keccak :: rest at hs'
     rw [readEq] at hs'

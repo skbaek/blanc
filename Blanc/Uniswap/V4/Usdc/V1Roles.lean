@@ -1,8 +1,9 @@
+import Blanc.Lift.PackedAddress
 import Blanc.Lift.ShuffleInputs
 import Blanc.Uniswap.V4.Usdc.V1Admin
 import Blanc.Uniswap.V4.Usdc.V1WriteWalk
 
-/-! The pause flag and the three role addresses in V1's first three storage slots. -/
+/-! V1 role changes and the initialization byte above the master minter. -/
 
 namespace Blanc.V4.Usdc
 
@@ -10,10 +11,15 @@ open Jaune Blanc.Chain Blanc.Lift Blanc.Lift.Usdc.ImplV1 Blanc.V4.Headline V1Wal
 
 private abbrev roleStore (x : Frame.Run.Node) := (SStoreKey x).toNat < 3
 
-private theorem roleLast {x : Frame.Run.Node} {endN : Option Frame.Run.Node} {f : SFunc}
+private def minterStore (x : Frame.Run.Node) : Prop :=
+  (SStoreKey x).toNat = 8 ∧
+    (SStoreVal x).toNat / 2 ^ 160 =
+      sload x.start.context.recipient x.start.state.world 8 / 2 ^ 160
+
+private theorem roleLast {P : Frame.Run.Node → Prop} {x : Frame.Run.Node} {endN : Option Frame.Run.Node} {f : SFunc}
     (hs : SFunc.RunPrefix cert x (.next (.plain .sstore) f) endN)
-    (small : roleStore x) (free : f.noSStore noEntries = true) :
-    StoresToReturn roleStore x endN := by
+    (small : P x) (free : f.noSStore noEntries = true) :
+    StoresToReturn P x endN := by
   cases hs with
   | cut _ last => exact StoresToReturn.last last (fun _ => small)
   | next _ _ next _ tail =>
@@ -39,11 +45,12 @@ private theorem pauseBody {x : Frame.Run.Node} (endN : Option Frame.Run.Node) {f
     rw [hst, List.headD_cons]
     decide
 
-private theorem roleBody {x : Frame.Run.Node} (e : Option Frame.Run.Node) {f : SFunc}
+private theorem roleBody {P : Frame.Run.Node → Prop} {x : Frame.Run.Node} (e : Option Frame.Run.Node) {f : SFunc}
     (hs : SFunc.RunPrefix cert x f e)
-    (which : f = t_21cc_c22 ∨ f = t_29a7_c34 ∨ f = t_2e47_c47) :
-    StoresToReturn roleStore x e := by
-  rcases which with rfl | rfl | rfl
+    (which : (f = t_21cc_c22 ∧ P = roleStore) ∨ (f = t_29a7_c34 ∧ P = roleStore) ∨
+      (f = t_2e47_c47 ∧ P = roleStore) ∨ (f = t_282b_c32 ∧ P = minterStore)) :
+    StoresToReturn P x e := by
+  rcases which with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   all_goals
     cases hs with
     | cut hop last => exact SpineCut.cut hop rfl (by intro h; cases h) last
@@ -66,15 +73,20 @@ private theorem roleBody {x : Frame.Run.Node} (e : Option Frame.Run.Node) {f : S
           intro nx hs hc hst hm hw
           step_spine_all
           refine roleLast hs ?_ rfl
-          unfold roleStore SStoreKey
-          rw [hst, List.headD_cons]
-          decide
+          first
+          | unfold roleStore SStoreKey
+            rw [hst, List.headD_cons]
+            decide
+          | unfold minterStore SStoreKey SStoreVal sload
+            simp only [hst, List.set, List.headD_cons, List.tail_cons, hc, hw]
+            exact ⟨rfl, WordBits.U256.packedAddress_high _ value⟩
 
-private theorem roleUpdate {x : Frame.Run.Node} {e : Option Frame.Run.Node} {f : SFunc}
+private theorem roleUpdate {P : Frame.Run.Node → Prop} {x : Frame.Run.Node} {e : Option Frame.Run.Node} {f : SFunc}
     (hs : SFunc.RunPrefix cert x f e)
-    (which : f = t_214f_c22 ∨ f = t_292a_c34 ∨ f = t_2b9b_c39) :
-    StoresToReturn roleStore x e := by
-  rcases which with rfl | rfl | rfl
+    (which : (f = t_214f_c22 ∧ P = roleStore) ∨ (f = t_292a_c34 ∧ P = roleStore) ∨
+      (f = t_2b9b_c39 ∧ P = roleStore) ∨ (f = t_27ae_c32 ∧ P = minterStore)) :
+    StoresToReturn P x e := by
+  rcases which with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   all_goals
     refine StoresToReturn.suffix noEntries_checked 3 hs rfl ?_
     intro y sub
@@ -83,8 +95,8 @@ private theorem roleUpdate {x : Frame.Run.Node} {e : Option Frame.Run.Node} {f :
     intro z cont
     refine StoresToReturn.suffix noEntries_checked 24 cont rfl ?_
     intro w store
-  · exact roleBody _ store (.inl rfl)
-  · exact roleBody _ store (.inr (.inl rfl))
+  · exact roleBody _ store (.inl ⟨rfl, rfl⟩)
+  · exact roleBody _ store (.inr (.inl ⟨rfl, rfl⟩))
   · refine StoresToReturn.suffix noEntries_checked 4 store rfl ?_
     intro a sub
     refine StoresToReturn.callNext (show cert.prog[27]? = some t_23be_c27 from rfl) sub
@@ -93,10 +105,11 @@ private theorem roleUpdate {x : Frame.Run.Node} {e : Option Frame.Run.Node} {f :
     refine StoresToReturn.suffix noEntries_checked 37 cont rfl ?_
     intro c last
     exact StoresToReturn.callNext (show cert.prog[47]? = some t_2e47_c47 from rfl) last
-      (fun _ _ run => roleBody _ run (.inr (.inr rfl)))
+      (fun _ _ run => roleBody _ run (.inr (.inr (.inl ⟨rfl, rfl⟩))))
       (fun _ run => StoresToReturn.quiet noEntries_checked run rfl)
+  · exact roleBody _ store (.inr (.inr (.inr ⟨rfl, rfl⟩)))
 
-private theorem roleDispatch {F : Frame.Run.Node} {codes : UsdcCodes} {fork : Fork}
+private theorem roleDispatch {P : Frame.Run.Node → Prop} {F : Frame.Run.Node} {codes : UsdcCodes} {fork : Fork}
     {sel : U256} {idx sub n : Nat} {f g tail : SFunc}
     (frame : UsdcRuns codes .v1 fork F) (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code)
     (selector : v1SelectorWord F.start.context.calldata = sel)
@@ -105,8 +118,8 @@ private theorem roleDispatch {F : Frame.Run.Node} {codes : UsdcCodes} {fork : Fo
     (entry : cert.prog[sub]? = some g)
     (route : f.storeSuffix noEntries n = some (.callNext sub tail))
     (free : tail.noSStore noEntries = true)
-    (body : ∀ x e, SFunc.RunPrefix cert x g e → StoresToReturn roleStore x e) :
-    StoresToReturn roleStore F none := by
+    (body : ∀ x e, SFunc.RunPrefix cert x g e → StoresToReturn P x e) :
+    StoresToReturn P F none := by
   refine v1DispatchTo frame runtime selector lookup wrapper (fun _ h => StoresToReturn.halt h) ?_
   intro x hs _ _ _
   refine StoresToReturn.suffix noEntries_checked n hs route ?_
@@ -130,12 +143,36 @@ theorem v1Role_stores {F : Frame.Run.Node} {codes : UsdcCodes} {fork : Fork}
       (fun _ _ run => pauseBody _ run (.inr rfl))
   · exact roleDispatch (idx := 66) (sub := 22) (n := 32) (f := t_06eb_c66)
       (g := t_214f_c22) frame runtime sel (by decide +kernel) rfl rfl rfl rfl
-      (fun _ _ run => roleUpdate run (.inl rfl))
+      (fun _ _ run => roleUpdate run (.inl ⟨rfl, rfl⟩))
   · exact roleDispatch (idx := 77) (sub := 34) (n := 32) (f := t_0a63_c77)
       (g := t_292a_c34) frame runtime sel (by decide +kernel) rfl rfl rfl rfl
-      (fun _ _ run => roleUpdate run (.inr (.inl rfl)))
+      (fun _ _ run => roleUpdate run (.inr (.inl ⟨rfl, rfl⟩)))
   · exact roleDispatch (idx := 81) (sub := 39) (n := 32) (f := t_0c04_c81)
       (g := t_2b9b_c39) frame runtime sel (by decide +kernel) rfl rfl rfl rfl
-      (fun _ _ run => roleUpdate run (.inr (.inr rfl)))
+      (fun _ _ run => roleUpdate run (.inr (.inr (.inl ⟨rfl, rfl⟩))))
+
+/-- Setting the master minter writes only slot 8, keeping the initialized byte.
+The bound and the packed value hold at each store, before any return. -/
+theorem v1MasterMinter_stores {F : Frame.Run.Node} {codes : UsdcCodes} {fork : Fork}
+    (frame : UsdcRuns codes .v1 fork F) (runtime : codes.v1 = Blanc.Lift.Usdc.ImplV1.code)
+    (sel : v1SelectorWord F.start.context.calldata = 0xaa20e1e4) :
+    SpineSStoreP F (UsdcStoreKind F) ∧ V1AdminWrites F := by
+  have stores : SpineSStoreP F minterStore :=
+    (roleDispatch (P := minterStore) (idx := 75) (sub := 32) (n := 32) (f := t_09c5_c75)
+      (g := t_27ae_c32) frame runtime sel (by decide +kernel) rfl rfl rfl rfl
+      (fun _ _ run => roleUpdate run (.inr (.inr (.inr ⟨rfl, rfl⟩))))).done
+  constructor
+  · intro x mem st
+    obtain ⟨key, high⟩ := stores x mem st
+    have recipient : F.start.context.recipient = usdc := beq_iff_eq.mp frame.runsAs
+    rw [spine_context F.run x mem, recipient] at high
+    refine .plain (by rw [key]; decide) ?_ ?_
+    · intro _ formed
+      rw [high]
+      exact formed.1
+    · rw [key]
+      exact fun bad => (show 8 ∉ usdcStringSlots by decide) bad |>.elim
+  · intro x mem st
+    exact .plain (by rw [(stores x mem st).1]; decide)
 
 end Blanc.V4.Usdc
