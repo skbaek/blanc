@@ -1,6 +1,7 @@
 import Blanc.Uniswap.V4.Usdc.PlacePoints
 import Blanc.Uniswap.V4.Usdc.Seed
 import Blanc.Uniswap.V4.Usdc.ProxyCarry
+import Blanc.Chain.RootSender
 
 /-! # USDC's implementation track from `S*` to `F`: the window-indexed assembly
 
@@ -83,14 +84,24 @@ structure UsdcAssemblyInputs (hist : History) (n0 : Nat) (codeOf : Address → B
   slotsUntouched : ∀ I, UsdcSlotsUntouched codes I
   storesKeep : ∀ I, UsdcStoresKeepWellFormed codes I
 
+/-- **The upgrader holds its code wherever a root of blocks `k` to `e` is entered with it as the
+admin.** -/
+def UpgraderCodedAsAdmin (hist : History) (k e : Nat) (w : UsdcWindow) (code : ByteArray) : Prop :=
+  ∀ root, RootsIn hist k e root →
+    wordsOf usdc root.running.state.world usdcAdminSlot.toU256 = w.upgrader.toU256 →
+    root.running.state.world.state.getCode w.upgrader = code
+
 /-- **The upgraders' facts, per window**: inside its window, where it is the admin, the upgrader
-runs its code with slots 2 and 3 as read when it calls USDC (`UpgraderHeld`), and sends no root
-(`NoUpgraderRoots`). -/
+runs its code with slots 2 and 3 as read when it calls USDC (`UpgraderHeld`), and it holds its
+code, longer than a delegation designator, where a root is entered (`UpgraderCodedAsAdmin`), so
+Jaune's sender check rejects any transaction it would send (`noUpgraderRoots_of_coded`). -/
 structure UpgraderWindowFacts (hist : History) (n0 : Nat) (upgraderCode : UsdcWindow → ByteArray) :
     Prop where
   held : ∀ w ∈ usdcWindows,
     UpgraderHeld hist (w.opens - n0) (w.closes - n0) upgraderCode [usdcAdmin, w.upgrader]
-  roots : ∀ w ∈ usdcWindows, NoUpgraderRoots hist (w.opens - n0) (w.closes - n0) [usdcAdmin, w.upgrader]
+  coded : ∀ w ∈ usdcWindows, UpgraderCodedAsAdmin hist (w.opens - n0) (w.closes - n0) w (upgraderCode w)
+  /-- The upgraders' runtimes are longer than a designator (byte rows). -/
+  codeLong : ∀ w ∈ usdcWindows, 23 < (upgraderCode w).size
 
 /-! ## 2. Small facts -/
 
@@ -188,6 +199,23 @@ theorem runs_conv {codeOf : Address → ByteArray} {members : List Address}
   rcases List.mem_cons.mp hc with rfl | hc
   · exact .inl (hcode.trans (codeMap_usdc codeOf))
   · exact .inr ⟨c, hsub c hc, hcode.trans (codeMap_of (hsub c hc))⟩
+
+theorem system_ne_upgrader : ∀ w ∈ usdcWindows, systemAddress ≠ w.upgrader := by decide +kernel
+
+/-- **No upgrader sends a root while it is the admin**: where a root of the window is entered with
+the upgrader as the admin, the upgrader holds its code, longer than a designator, and Jaune admits
+no transaction from a sender holding such code (`Chain.root_caller_ne_of_code`). -/
+theorem noUpgraderRoots_of_coded {hist : History} (hcov : hist.ForksSatisfy HistoryFork) {k e : Nat}
+    {w : UsdcWindow} (hw : w ∈ usdcWindows) {code : ByteArray} (hsize : 23 < code.size)
+    (h : UpgraderCodedAsAdmin hist k e w code) : NoUpgraderRoots hist k e [usdcAdmin, w.upgrader] := by
+  intro root hroot w' hw' hwA hadm
+  have hu : w'.upgrader = w.upgrader := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hwA
+    exact hwA.resolve_left (upgrader_ne_admin w' hw')
+  rw [hu] at hadm ⊢
+  obtain ⟨j, r, hr, hk, hje, hrt⟩ := hroot
+  exact root_caller_ne_of_code r (hcov r (List.mem_of_getElem? hr)) hrt (system_ne_upgrader w hw)
+    (by rw [h root ⟨j, r, hr, hk, hje, hrt⟩ hadm]; exact hsize)
 
 /-! ## 3. One stretch -/
 
@@ -395,7 +423,7 @@ theorem usdcImplTrack_of_inputs (hist : History) (hcov : hist.ForksSatisfy Histo
   have W1 := stretch_of (members := mem2) (impls := [usdcImplV1, usdcImplV2])
     (admins := [usdcAdmin, win1.upgrader]) (a := 10743406) (b := 10743414) W I hcov (by decide)
     (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) (U.held win1 win1_mem) (U.roots win1 win1_mem) (fun r hr => by
+    (by decide +kernel) (by decide +kernel) (U.held win1 win1_mem) (noUpgraderRoots_of_coded hcov win1_mem (U.codeLong _ win1_mem) (U.coded _ win1_mem)) (fun r hr => by
       have hb := B0 10743405 (by decide) le_rfl r (sh _ _ (by omega) r hr)
       refine window_seed hb (fun b hb' => ?_) (by decide +kernel) _
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hb'
@@ -414,7 +442,7 @@ theorem usdcImplTrack_of_inputs (hist : History) (hcov : hist.ForksSatisfy Histo
   have W2 := stretch_of (members := mem3) (impls := [usdcImplV2, usdcImplV21])
     (admins := [usdcAdmin, win2.upgrader]) (a := 12317806) (b := 12317814) W I hcov (by decide)
     (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) (U.held win2 win2_mem) (U.roots win2 win2_mem) (fun r hr => by
+    (by decide +kernel) (by decide +kernel) (U.held win2 win2_mem) (noUpgraderRoots_of_coded hcov win2_mem (U.codeLong _ win2_mem) (U.coded _ win2_mem)) (fun r hr => by
       have hb := B1 12317805 (by decide) le_rfl r (sh _ _ (by omega) r hr)
       refine window_seed hb (fun b hb' => ?_) (by decide +kernel) _
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hb'
@@ -434,7 +462,7 @@ theorem usdcImplTrack_of_inputs (hist : History) (hcov : hist.ForksSatisfy Histo
   have W3 := stretch_of (members := usdcRunsAs) (impls := [usdcImplV21, usdcImpl])
     (admins := [usdcAdmin, win3.upgrader]) (a := 18963710) (b := 18963716) W I hcov (by decide)
     (by decide) (by decide) (fun _ h => h) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) (U.held win3 win3_mem) (U.roots win3 win3_mem) (fun r hr => by
+    (by decide +kernel) (by decide +kernel) (U.held win3 win3_mem) (noUpgraderRoots_of_coded hcov win3_mem (U.codeLong _ win3_mem) (U.coded _ win3_mem)) (fun r hr => by
       have hb := B2 18963709 (by decide) le_rfl r (sh _ _ (by omega) r hr)
       refine window_seed hb (fun b hb' => ?_) (fun _ h => h) _
       simp only [usdcRunsAs, List.mem_cons, List.not_mem_nil, or_false] at hb'
