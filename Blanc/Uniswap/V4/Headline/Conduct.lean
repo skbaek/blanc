@@ -7,11 +7,12 @@ import Blanc.Uniswap.V4.Headline.WithdrawalCall
 # Uniswap v4: the one conduct premise of the provider's statements
 
 **Statements**, drafted on 2026-12-10 for the user's review, after the second review of that day
-(points 2, 3 and 8). Nothing here is approved. Of the four lemmas of section 4 the first two are
-proved (`v4_conduct_gives_kept_proved`, `Proof/ConductGivesKept.lean`, and
-`v4_conduct_gives_kept_throughout_proved`, `Proof/ConductGivesKeptThroughout.lean`) and the other
-two are statements only; the step beside them from `KeptThroughout` to `KeptAsReadThroughout` is
-proved. The lemma of section 5 is proved: it is a step of logic from a conclusion to a premise, and
+(points 2, 3 and 8). Nothing here is approved. Of the four lemmas of section 4 three are
+proved (`v4_conduct_gives_kept_proved`, `Proof/ConductGivesKept.lean`,
+`v4_conduct_gives_kept_throughout_proved`, `Proof/ConductGivesKeptThroughout.lean`, and
+`v4_conduct_gives_kept_inside_proved`, `Proof/ConductGivesKeptInside.lean`) and the fourth,
+`v4_conduct_gives_undisturbed`, is a statement only; the step beside them from `KeptThroughout`
+to `KeptAsReadThroughout` is proved. The lemma of section 5 is proved: it is a step of logic from a conclusion to a premise, and
 no active statement uses it any more.
 
 ## Why this file
@@ -43,7 +44,7 @@ request leaves the other alone.
    `v4_conduct_gives_kept_throughout` (integrity's `KeptThroughout` over the withdrawal's span,
    which gives the withdrawal statement's `KeptAsReadThroughout` by
    `keptAsReadThroughout_of_keptThroughout`, proved), and `v4_conduct_gives_undisturbed`. A
-   fourth, `v4_conduct_gives_kept_inside` (stated 2026-12-11), gives the call statement's
+   fourth, `v4_conduct_gives_kept_inside` (stated and proved 2026-12-11), gives the call statement's
    `KeptAsReadInside` from the same premise over what outside code did inside a withdrawal call. On
    2026-12-11 the second replaced `v4_conduct_gives_left_alone`, which concluded
    `LeftAloneThroughout`, a premise the withdrawal statement no longer asks; and the zero-address
@@ -291,7 +292,7 @@ holds over that span (`KeptThroughout`): every call to the position manager by a
 act on the position at the reading leaves it exactly as read and lets nobody in, at its end and
 inside it (`KeptBy`), and the position manager accepts no permit for the position and no
 permit-for-all for its owner (`NoPermitAccepted`). For the world at the reading this is the
-withdrawal statement's conduct premise, `KeptAsReadThroughout` (part 5 of `v4_withdraws_headline`):
+withdrawal statement's conduct premise, `KeptAsReadThroughout` (part 6 of `v4_withdraws_headline`):
 `keptAsReadThroughout_of_keptThroughout`, below.
 
 The statement, part by part:
@@ -392,7 +393,8 @@ part of `Sends` and `IsRun` there: they fix the call, its request and the locks 
 so that inside a request of the owner's side the manager's call back runs only the request's
 actions.
 
-**Statement only.** -/
+**Proved** (2026-12-11): `v4_conduct_gives_kept_inside_proved`,
+`Proof/ConductGivesKeptInside.lean`. -/
 def v4_conduct_gives_kept_inside : Prop :=
   ∀ -- Any gas figure: `Asks` names one, and nothing here depends on which.
     (gasFigure : Lp.GasFigure)
