@@ -2,6 +2,7 @@ import Blanc.Uniswap.V4.Proof.WithdrawalJoinSites
 import Blanc.Uniswap.V4.Proof.WithdrawalReachedChild
 import Blanc.Chain.FrameInProgress
 import Blanc.Uniswap.V4.Proof.WithdrawalJoinBooks
+import Blanc.Uniswap.V4.Proof.IntegrityManagerSpan
 
 /-!
 # What the actual removal site owes the two takes, from the execution
@@ -325,6 +326,76 @@ theorem Lp.removalPaymentSite_of_scope {root : CallMade} {W : World} {ctx : Call
     Lp.EtherTokenPaymentSites.of_reached
       (Lp.etherTokenReachedSites_of_scope cbFacts cbScope hashed walk 0x280 after)
       recipient token0 token1⟩
+
+
+/-- **The transaction's call enters with the entry facts**: admitted as the block's next
+transaction and run as `execution`, with the manager's code in place where the transaction lands
+(`execution_rootEntry`, `transactionStart_rootCode`). -/
+theorem Lp.executionEntryFacts {hist : History} {landing : BlockInProgress hist}
+    {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {execution : TopLevel.Execution}
+    (admits : AdmittedNext landing tx admitted) (run : IsRunAs landing tx admitted execution)
+    (managerInPlace : landing.state.getCode manager = managerCode) :
+    FrameEntryFacts ⟨execution.running, execution.outcome, execution.run⟩ := by
+  have noGas : landing.block.rules.stateGas = none := (managerForks_rules landing.fork_mem).1
+  have root := Proof.execution_rootEntry admits run
+  obtain ⟨_, _, ⟨prepares, _, framed⟩, entry⟩ := run
+  exact root.facts (transactionStart_rootCode noGas managerInPlace prepares framed entry).1
+
+/-- **The currency words of the removal's callback**: the TAKE_PAIR's first currency word names
+the first book's token when it is not ether, and its second the second book's token. -/
+theorem Lp.removalCurrencyWords {C : CallContext} {W : World} {t : U256} {x min0 min1 : Nat}
+    {rword c0 : Address} {B0 B : RuleBook} (packet : C.calldata =
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword)
+    (currency0 : Lp.currency W t 0 = c0) (currency1 : Lp.currency W t 1 = B.token.addr)
+    (book0 : c0 ≠ 0 → B0.token.addr = c0) :
+    ((cw C 0x224).and addrMask ≠ 0 → (cw C 0x224).toAddress = B0.token.addr) ∧
+      (cw C 0x244).toAddress = B.token.addr := by
+  obtain ⟨word0, word1⟩ := withdrawalCallback_currencyWords packet currency0 currency1
+  refine ⟨fun token0 => ?_, by rw [word1, toAddress_toU256]⟩
+  rw [word0, and_mask160_addr] at token0
+  rw [word0, toAddress_toU256]
+  refine (book0 fun zero => token0 ?_).symm
+  rw [zero]
+  rfl
+
+/-- **The recipient the removal's callback pays**, read where the removal returns: the request's
+word resolves to `r`, the sender's alias through the position manager's lock word, which the
+removal (a call-free frame running as the manager) leaves as the callback found it. -/
+theorem Lp.removalRecipient {W after : World} {a rword r : Address} {t delta fees : U256}
+    {x min0 min1 access charge : Nat} {site : Frame.Running}
+    (hposm : W.state.getCode Posm.addr = Posm.code) (rec : site.context.recipient = Posm.addr)
+    (packet : site.context.calldata =
+      Lp.callbackCalldataWith t x min0 min1 (Lp.currency W t 0) (Lp.currency W t 1) rword)
+    (paid : Lp.RecipientResolves (· = a) rword r) :
+    let child := modifyChild site.context (Lp.callbackWorld W a) site.state
+      (Lp.valsWith W a t x min0 min1) site.state.machine.gasLeft access
+    child.message.context.recipient = manager → child.checkpoint.world = Lp.callbackWorld W a →
+    ChildKeeps child (CallView.CallsAre · []) →
+    NegativeModifyCallbackReceipt site child delta fees after charge →
+    (takePairRecipient site.context after (cw site.context 0x264)).toAddress = r := by
+  intro child childRec childWorld quiet receipt
+  obtain ⟨_, _, _, _, running, out, _, _, _, _, entered, ⟨c⟩, settled, _⟩ := receipt
+  have plain : child.message.kind = .call := rfl
+  have value : child.message.context.value = 0 := rfl
+  have unchanged : child.message.transfer child.checkpoint.world = .ok child.checkpoint.world := by
+    simp only [Message.transfer, value, ne_self_iff_false, and_false, ↓reduceIte]
+  have entry := Except.ok.inj (unchanged.symm.trans ((enter_call_world plain).1 running entered))
+  have notPosm : child.message.context.recipient ≠ Posm.addr := by rw [childRec]; decide +kernel
+  have prot : running.state.world.state.Protected Posm.addr := by
+    refine protected_of_code ?_
+    change (running.state.world.state.getCode Posm.addr).size ≠ 0
+    rw [← entry, childWorld, Lp.callbackWorld_state, hposm]
+    exact Posm.code_size_ne
+  have kept := callFree_frame_keeps_account entered c
+    (CallView.NoCallItems.of_callsAre_nil (quiet running entered _ c)) notPosm prot settled
+  have lockAt : (after.transientStorage.getD site.context.recipient .empty).get
+      PositionManager.GasToCall.lockKey = a.toU256 := by
+    have read := (Lp.callback_reads (ctx := site.context) W a t x (min0 := min0) (min1 := min1) rec).lock
+    rw [rec] at read ⊢
+    rw [kept.transient, ← entry, childWorld]
+    exact read
+  rw [withdrawalCallback_takeRecipient packet (paid.mono fun named => named ▸ lockAt),
+    toAddress_toU256]
 
 end
 

@@ -15,3 +15,6 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.etherTokenReachedSites_of_scope [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.landingSeeds_hashed [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.removalPaymentSite_of_scope [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.executionEntryFacts [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.removalCurrencyWords [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.removalRecipient [propext, Classical.choice, Quot.sound]
