@@ -9,3 +9,4 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.firstLeg_rulesOver_of [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.firstLeg_rulesOver_of_behaves [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.firstLeg_rulesOver [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.joinBooks_at_notified [propext, Classical.choice, Quot.sound]

@@ -20,8 +20,11 @@ books at `W1`:
   (`Lp.ownCalls_did_prefix`: what was kept along a prefix is among what was tried); the read
   accounts keep their code throughout (`code_tried_calls`).
 * `Lp.joinBooks_at_notified`: the books at `W1`, by `Lp.joinBooks_at_reached` at the second
-  `DELEGATECALL`, with the position at `W1` as read given by `same` and, across the notification,
-  the subscriber keeping the position (`subscriberKept`).
+  `DELEGATECALL`, with the position at `W1` as read given by `same` and `positionKept` (the
+  position's key and range at `W1` are those where the call's code started). `positionKept` is
+  not yet derived: it needs the actual notification's start and end tied to `W1` (the
+  subscriber keeping the position across it) and `unsubscribe(t)`'s own two stores keeping the
+  key and range.
 -/
 
 namespace Blanc.V4
@@ -366,5 +369,100 @@ theorem Lp.firstLeg_rulesOver {hist : History} {freshAt : Nat}
   have side := behave .token0
   simp only [currencyOf, token0, ↓reduceIte, RuleBooks.forSide] at side
   exact Lp.firstLeg_rulesOver_of_behaves _ side.2 run hrun ours hfork leg
+
+/-! ### The books at the second leg's start -/
+
+/-- **The books where a subscribed withdrawal's removal starts.** `Lp.joinBooks_at_reached` at the
+place the bundle's frame reaches its second `DELEGATECALL`, in the world `st2` the actual prefix
+`P` (`Lp.FirstLeg`) leaves: from the headline's `forks`, `read`, `sends`, `run`, `behave`,
+`certain` and integrity's `same`, with the transaction's call the bundle's frame of the position
+manager under one of the manager's forks, and `positionKept`: the position (its key and range) is
+at `st2` what it was where the call's code started.
+
+* the place is reached outside the manager (`reachedOutside_append`, the call's run being `P`
+  followed by the rest of the frame's run, runs to an exit being unique);
+* the steps that stood before it are steps the call tried (`keeping_never_tried`,
+  `step_mem_everywhere_keeping`);
+* the token, and currency 0 when it is a token, keep the rules along `P` (`Lp.firstLeg_rulesOver`);
+* the position at `st2` is as read: `same` to where the call's code started, then
+  `positionKept`. -/
+theorem Lp.joinBooks_at_notified {hist : History} {freshAt posmFreshAt readAt : Nat}
+    {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
+    {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
+    {gasFigure : Lp.GasFigure} {depth : Nat} {plain : Prop}
+    (forks : UnderManagerForks hist)
+    (read : ReadAtBlockEnds hist freshAt posmFreshAt readAt held)
+    (sends : SendsAs gasFigure landing tx admitted held ask)
+    (run : IsRunAs landing tx admitted execution)
+    (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask depth plain)
+    (certain : CertainThroughout hist readAt landing execution held)
+    (same : ∀ inHist : readAt < hist.runs.length,
+      SamePosition held.t (stateWorld hist.runs[readAt].post.state) execution.running.state.world)
+    {s st2 : Frame.State} {v : PositionManager.GasUnsubscribe.Vals}
+    (hrun : execution.running = ⟨0, execution.frame.message.context, s⟩)
+    (posm : Lp.RunsPosm execution.frame.message.context)
+    (hfork : execution.frame.message.context.block.fork ∈ managerForks)
+    {P : Frame.Run.Prefix ⟨0, execution.frame.message.context, s⟩
+      ⟨0x1be1, execution.frame.message.context, st2⟩}
+    (leg : Lp.FirstLeg execution.frame.message.context s v st2 P)
+    (positionKept : Lp.position st2.world held.t = Lp.position execution.running.state.world held.t) :
+    let W := st2.world
+    let S := Lp.landingSeeds landing execution W held.t
+    Lp.poolKey W held.t = held.pool ∧ (∃ Gh, RelOn S W Gh) ∧
+      (∀ pre ∈ (Lp.position W held.t).readPre, pre ∈ S) ∧ LockFactsOn S W ∧
+      PreApart (S ++ constantPres) ∧ Locked W ∧
+      (0 < Lp.liquidity W held.t → held.pool.currency0.toU256.toNat < held.pool.currency1.toU256.toNat) ∧
+      (books.forCurrency1.token.balance W manager < 2 ^ 127 →
+        (held.pool.currency0 ≠ 0 → books.forCurrency0.token.balance W manager < 2 ^ 127) →
+        0 < Lp.liquidity W held.t →
+        ∀ x ≤ Lp.liquidity W held.t, ∀ i : Fin 2, Lp.owed W held.t x i < 2 ^ 127) ∧
+      ∀ a, TokenState S books.forCurrency1.token 0 (Lp.callbackWorld W a) 0 ∧
+        (∀ s, books.forCurrency1.allowance (Lp.callbackWorld W a) manager s = 0) ∧
+        if held.pool.currency0 = 0 then totalEther (Lp.callbackWorld W a).state < 2 ^ 127
+        else TokenState S books.forCurrency0.token 0 (Lp.callbackWorld W a) 0 ∧
+          ∀ s, books.forCurrency0.allowance (Lp.callbackWorld W a) manager s = 0 := by
+  intro W S
+  have token : held.pool.currency1 = books.forCurrency1.token.addr := by
+    have side := behave .token1
+    by_cases ether : held.pool.currency1 = 0
+    · simp only [currencyOf, ether, ↓reduceIte] at side
+      have ordered := Lp.currencies_ordered_of_read forks read side.1.1 certain.2
+      rw [ether] at ordered
+      exact absurd ordered (Nat.not_lt_zero _)
+    · simp only [currencyOf, ether, ↓reduceIte, RuleBooks.forSide] at side
+      exact side.1.symm
+  have ours : Lp.Ours execution.frame.message.context := .inr posm
+  obtain ⟨rules1, rules0⟩ := Lp.firstLeg_rulesOver run behave token hrun ours hfork leg
+  have asRead : ∀ inHist : readAt < hist.runs.length,
+      Lp.position st2.world held.t = Lp.position (stateWorld hist.runs[readAt].post.state) held.t :=
+    fun inHist => positionKept.trans (same inHist).2.1
+  obtain ⟨⟨⟨fresh, -⟩, -, -⟩, heldAt, -, -⟩ := read
+  obtain ⟨-, -, admits, -⟩ := sends
+  have apart := certain.2
+  -- The place, reached outside the manager, and what stood before it.
+  obtain ⟨frame, running, ent⟩ := execution
+  dsimp only at hrun
+  subst hrun
+  let ex : TopLevel.Execution := ⟨frame, ⟨0, frame.message.context, s⟩, ent⟩
+  have hm : Frame.run ⟨0x1be1, frame.message.context, st2⟩ = ex.outcome :=
+    (Frame.Run.run_eq_of_prefix P).symm.trans ((Frame.run_iff _ _).mp ⟨ex.run⟩)
+  obtain ⟨u⟩ : Nonempty (Frame.Run ⟨0x1be1, frame.message.context, st2⟩ (.exit ex.outcome)) :=
+    (Frame.run_iff _ _).mpr hm
+  have split : ex.run = Frame.Run.append P u := Subsingleton.elim _ _
+  have reached := reachedOutside_append (a := manager)
+    (show frame.message.context.recipient ≠ manager by rw [posm.1]; decide +kernel) P u
+  rw [← split] at reached
+  have inAttempt : ∀ b, Item.step b ∈ everywhere (did P) → Item.step b ∈ everywhere [attempt ex] := by
+    intro b seen
+    rw [← keeping_never_tried P (fun out h => by cases h)] at seen
+    have kept := step_mem_everywhere_keeping Lp.Ours (tried P) seen
+    change Item.step b ∈ everywhere [Item.call (ownCall ex).made.call
+      (keeping Lp.Ours (tried ex.run)) (ownCall ex).made.after]
+    rw [split, CallView.tried_append, keeping_append, everywhere]
+    exact List.mem_cons_of_mem _ (List.mem_append_left _
+      (CallView.mem_everywhere_append.mpr (Or.inl kept)))
+  have done := Lp.joinBooks_at_reached forks fresh admits run heldAt token behave apart
+    (Lp.landing_rootsOK landing) reached inAttempt rules1 rules0 asRead
+  exact done
 
 end Blanc.V4
