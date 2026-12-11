@@ -188,8 +188,8 @@ private theorem isHistory_carry_range (hm : MemberCodes A codeOf) (hb : b ∈ A)
     (h0 : k = 0 → CodesHeld A codeOf start.state ∧ P (start.state.get b).storage)
     (hs : ∀ i r, runs[i]? = some r → i + 1 = k →
       CodesHeld A codeOf r.post.state ∧ P (r.post.state.get b).storage) :
-    (∀ i r, runs[i]? = some r → k ≤ i → i ≤ e → P (r.post.state.get b).storage ∧
-        ∀ root ∈ r.body.executions, RootSeen A codeOf b P root) ∧
+    (∀ i r, runs[i]? = some r → k ≤ i → i ≤ e → CodesHeld A codeOf r.post.state ∧
+        P (r.post.state.get b).storage ∧ ∀ root ∈ r.body.executions, RootSeen A codeOf b P root) ∧
       (k ≤ runs.length → runs.length ≤ e + 1 →
         CodesHeld A codeOf now.state ∧ P (now.state.get b).storage) := by
   induction h with
@@ -225,7 +225,7 @@ private theorem isHistory_carry_range (hm : MemberCodes A codeOf) (hb : b ∈ A)
         rcases Nat.eq_or_lt_of_le hge with heq | hgt
         · rw [← heq, Nat.sub_self] at hi
           cases hi
-          exact (hblock (by omega) (by omega)).2
+          exact hblock (by omega) (by omega)
         · rw [List.getElem?_eq_none (by rw [List.length_singleton]; omega)] at hi
           cases hi
     · rw [List.length_append, List.length_singleton] at hk hle
@@ -234,7 +234,8 @@ private theorem isHistory_carry_range (hm : MemberCodes A codeOf) (hb : b ∈ A)
 /-- **`Inv` of a member's words over blocks `k` to `e`, from per-point obligations.**
 `history_place_carry` with its root obligations asked only of the roots of blocks `k` to `e`: `Inv`
 holds at the end of each of those blocks, at each of their roots' checkpoints, and before every
-committed instruction of each root's view. -/
+committed instruction of each root's view; and the members hold their codes at the end of each of
+those blocks. -/
 theorem history_place_carry_range (hist : History) (hcov : hist.ForksSatisfy HistoryFork)
     (hm : MemberCodes A codeOf) (hb : b ∈ A) {Inv : (U256 → U256) → Prop} (k e : Nat)
     (Frm : TopLevel.Execution → Frame.Run.Node → Prop)
@@ -245,7 +246,8 @@ theorem history_place_carry_range (hist : History) (hcov : hist.ForksSatisfy His
     (h0 : k = 0 → CodesHeld A codeOf hist.start.state ∧ WordsHold Inv (hist.start.state.get b).storage)
     (hs : ∀ i r, hist.runs[i]? = some r → i + 1 = k →
       CodesHeld A codeOf r.post.state ∧ WordsHold Inv (r.post.state.get b).storage) :
-    ∀ i r, hist.runs[i]? = some r → k ≤ i → i ≤ e → WordsHold Inv (r.post.state.get b).storage ∧
+    ∀ i r, hist.runs[i]? = some r → k ≤ i → i ≤ e → CodesHeld A codeOf r.post.state ∧
+      WordsHold Inv (r.post.state.get b).storage ∧
       ∀ root ∈ r.body.executions, CodesAtRoot A codeOf root ∧
         Inv (wordsOf b root.frame.checkpoint.world) ∧
         ∀ x, Item.step x ∈ everywhere [executionDid root] → Inv (wordsOf b x.state.world) := by
@@ -263,8 +265,8 @@ theorem history_place_carry_range (hist : History) (hcov : hist.ForksSatisfy His
       ⟨(step i r hr hk he root hrt hca hp).1, (step i r hr hk he root hrt hca hp).2.1⟩)
     h0 hs
   intro i r hr hk he
-  refine ⟨(h1 i r hr hk he).1, fun root hrt => ?_⟩
-  obtain ⟨hca, hp⟩ := (h1 i r hr hk he).2 root hrt
+  refine ⟨(h1 i r hr hk he).1, (h1 i r hr hk he).2.1, fun root hrt => ?_⟩
+  obtain ⟨hca, hp⟩ := (h1 i r hr hk he).2.2 root hrt
   exact ⟨hca, hp, (step i r hr hk he root hrt hca hp).2.2⟩
 
 end Blanc.Chain.PlaceCarry
