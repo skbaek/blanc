@@ -65,6 +65,44 @@ theorem RAhead.enterCall {idx : Nat} {gf : SFunc} {ctx : CallContext} {mem : Mem
     RAhead F g S C out nd endN :=
   cpsPre_enterCall (R := RAhead F g S C out) (fun _ _ _ h => h) found run hc hst hm hw k
 
+/-- **What a `CALL` hands the next node**: the next node runs the call's continuation in the same
+context with the flag pushed and the output window written (`bytes`, at most `os` of them), and its
+return-data buffer is some `out`; on a nonzero flag, `bytes = out.take os` and this node spawned a
+child, with the data read from `mem`, whose result is `.success out …` with the resumed world. -/
+theorem call_next {ctx : CallContext} {mem : Memory} {gas target value ii size oi os : U256}
+    {rest : List U256} {nx : Frame.Run.Node} (hn : ctx.block.rules.stateGas = none)
+    (hop : nd.start.context.code.getOp nd.start.pc = some (.next (.message .call)))
+    (next : nd.parentNext = some nx)
+    (step : NextOp.Run nd.start.context nd.start.state (.message .call) nx.start.state)
+    (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = gas :: target :: value :: ii :: size :: oi :: os :: rest)
+    (hm : nd.start.state.memory.ByteEq mem) :
+    nx.start.context = ctx ∧ ∃ (flag : U256) (bytes out : Bytes),
+      nx.start.state.stack = flag :: rest ∧ bytes.length ≤ os.toNat ∧
+      nx.start.state.memory.ByteEq (mem.write oi.toNat bytes) ∧
+      nx.start.state.machine.returnData = out ∧
+      (flag ≠ 0 → bytes = out.take os.toNat ∧ ∃ s gasLeft meter sub trail, nodeSpawn nd = some s ∧
+        s.child.message.context.calldata = (mem.read ii.toNat size.toNat).1 ∧
+        s.result = .ok (.success out gasLeft meter nx.start.state.world sub trail)) := by
+  have ctxEq := (parentNext_context next).1.trans hc
+  have window : ∀ bs, nx.start.state.memory = (nd.start.state.memory.extends
+      [(ii.toNat, size.toNat), (oi.toNat, os.toNat)]).write oi.toNat bs →
+      nx.start.state.memory.ByteEq (mem.write oi.toNat bs) := fun bs memory =>
+    byteEq_of_eq memory (byteEq_write (fun j => (Memory.byteAt_extends _ _ j).trans (hm j)) _ _)
+  refine ⟨ctxEq, ?_⟩
+  rcases callNode_reply hop next (hc ▸ hn) hst with ⟨-, st, -⟩ |
+      ⟨sp, r, spawn, result, rd, memory, ⟨-, st, -⟩ | ⟨gl, meter, sub, trail, hr, st⟩⟩
+  · obtain ⟨-, bytes, len, memory⟩ := NextOp.call_run_effects hst step
+    exact ⟨0, bytes, _, st, len, window bytes memory, rfl, fun h => (h rfl).elim⟩
+  · exact ⟨0, r.output.take os.toNat, r.output, st, List.length_take_le _ _, window _ memory, rd,
+      fun h => (h rfl).elim⟩
+  · obtain ⟨pending, actual⟩ := message_spawn_of_nodeSpawn hop spawn
+    have data := (message_step_spawn_eq_of_call hst (hc ▸ hn) actual).2.2.2.2.2.1
+    refine ⟨1, r.output.take os.toNat, r.output, st, List.length_take_le _ _, window _ memory, rd,
+      fun _ => ⟨rfl, sp, gl, meter, sub, trail, spawn,
+        data.trans (Memory.read_eq_of_agreeOn (hm.agreeOn _ _)), ?_⟩⟩
+    rw [result, ← hr]
+
 /-- **Pass a `CALL` from the check's node, keeping its reply**: as `SAhead.callE`, and the
 continuation also gets the return-data buffer `out` it goes on with (`RAhead … out`) and, on a
 nonzero flag, that the bytes written to the output window are `out.take os` and that this node
@@ -96,25 +134,11 @@ theorem SAhead.callR {ctx : CallContext} {mem : Memory} {gas target value ii siz
     have data := (message_step_spawn_eq_of_call hst (hc ▸ hn) actual).2.2.2.2.2.1
     exact atNode loc pre s sp (data.trans (Memory.read_eq_of_agreeOn (hm.agreeOn _ _)))
   · intro nx next step tail
-    have ctxEq := (parentNext_context next).1.trans hc
-    have window : ∀ bs, nx.start.state.memory = (nd.start.state.memory.extends
-        [(ii.toNat, size.toNat), (oi.toNat, os.toNat)]).write oi.toNat bs →
-        nx.start.state.memory.ByteEq (mem.write oi.toNat bs) := fun bs memory =>
-      byteEq_of_eq memory (byteEq_write (fun j => (Memory.byteAt_extends _ _ j).trans (hm j)) _ _)
     have here := spine_mem_spine_trans pre.mem (mem_spine_of_parentNext next)
-    rcases callNode_reply hop next (hc ▸ hn) hst with ⟨-, st, -⟩ |
-        ⟨sp, r, spawn, result, rd, memory, ⟨-, st, -⟩ | ⟨gl, meter, sub, trail, hr, st⟩⟩
-    · obtain ⟨-, bytes, len, memory⟩ := NextOp.call_run_effects hst step
-      exact k nx 0 bytes _ tail ctxEq st len (window bytes memory) (fun h => (h rfl).elim) rfl loc here
-    · exact k nx 0 (r.output.take os.toNat) r.output tail ctxEq st (List.length_take_le _ _)
-        (window _ memory) (fun h => (h rfl).elim) rd loc here
-    · obtain ⟨pending, actual⟩ := message_spawn_of_nodeSpawn hop spawn
-      have data := (message_step_spawn_eq_of_call hst (hc ▸ hn) actual).2.2.2.2.2.1
-      refine k nx 1 (r.output.take os.toNat) r.output tail ctxEq st (List.length_take_le _ _)
-        (window _ memory) (fun _ => ⟨rfl, sp, gl, meter, sub, trail, spawn,
-          data.trans (Memory.read_eq_of_agreeOn (hm.agreeOn _ _)), pre, ?_⟩) rd loc here
-      rw [result, ← hr]
-
+    obtain ⟨ctxEq, flag, bytes, out, st, len, window, rd, facts⟩ := call_next hn hop next step hc hst hm
+    exact k nx flag bytes out tail ctxEq st len window
+      (fun h => (facts h).imp_right fun ⟨s, gl, meter, sub, trail, sp, data, res⟩ =>
+        ⟨s, gl, meter, sub, trail, sp, data, pre, res⟩) rd loc here
 end
 
 /-! ### A worked example -/

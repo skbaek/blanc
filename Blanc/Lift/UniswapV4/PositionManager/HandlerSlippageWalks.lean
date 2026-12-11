@@ -12,7 +12,7 @@ namespace Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks
 
 open Jaune Blanc.Lift Blanc.Chain
 open ApprovalWalk SubscribeWalk HandlerKit HandlerFmp HandlerBurn HandlerBurnCall HandlerBurnNotify
-  HandlerModifyCall HandlerSlippage HandlerIncDec
+  HandlerModifyCall HandlerSlippage HandlerIncDec TailKit
 open Blanc.Lift.UniswapV4.PositionManager.GasToCall (lockKey lockWord)
 open HandlerLockSites (tloadSites retAt tload_site)
 
@@ -20,32 +20,48 @@ section
 
 variable {F : Frame.Run.Node} {S : Frame.Run.Node → Prop} {C : Frame.Run.Node → Spawn → Prop}
 
-/-- **The principal delta**: the manager's reply words `v2` (the caller's delta) less `v1` (the fees
-accrued), amount by amount, packed (`delta145`). -/
-def principal (v1 v2 : U256) : U256 := packDelta (amt0 v2 - amt0 v1) (amt1 v2 - amt1 v1)
-
-/-- **Both amounts of `v2 - v1` fit `int128`** (`delta145`'s two range checks). -/
-def PrincipalFits (v1 v2 : U256) : Prop :=
-  amt1 (amt0 v2 - amt0 v1) = amt0 v2 - amt0 v1 ∧ amt1 (amt1 v2 - amt1 v1) = amt1 v2 - amt1 v1
-
-/-- **`validateMinOut(d, b, c)` passed** (`minima146`), in the words it compares: each amount of `d`
-is non-negative as an `int128`, and its low 128 bits are at least the minimum's (unsigned). -/
-def MinOut (d b c : U256) : Prop :=
-  (amt1 (amt0 d)).sltCheck (Bytes.toU256 []) = 0 ∧
-    ((mask128.and (amt0 d)).and mask128).ltCheck (b.and mask128) = 0 ∧
-    (amt1 (amt1 d)).sltCheck (Bytes.toU256 []) = 0 ∧
-    ((mask128.and (amt1 d)).and mask128).ltCheck (c.and mask128) = 0
-
-/-- **A decrease of token `x0` by liquidity `x1` with minima `x2`, `x3` and hook data `x4`/`x5`,
-checked**: after a check's node for `x0`, the manager's `modifyLiquidity` call (with `0 - x1`)
-succeeded with a reply whose principal delta fits and passes the minima. -/
-def DecreaseChecked (F : Frame.Run.Node) (x0 x1 x2 x3 x4 x5 : U256) : Prop :=
-  ∃ g, GuardAt F g x0 ∧ ∃ v1 v2, ModReply F g (Bytes.toU256 [] - x1) x0 x4 x5 v1 v2 ∧
-    PrincipalFits v1 v2 ∧ MinOut (principal v1 v2) x2 x3
+/-- **The decrease handler's tail at `0x4a73`, over any tail walk**: from the reply words `v1`, `v2`
+it computes the principal delta (`delta145R`, both amounts in `int128`), checks it against the
+minima `x2`, `x3` (`minima146R`) and returns. -/
+theorem decreaseTail {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [TailWalk R]
+    {v1 v2 r1 x2 x3 r2 r3 : U256} {rest : List U256} {nd : Frame.Run.Node}
+    {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory} {W : World}
+    (hs : SFunc.RunPrefix cert nd t_4a73_c265 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = v1 :: v2 :: r1 :: x2 :: x3 :: r2 :: r3 :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
+      mid.start.state.memory.ByteEq M → PrincipalFits v1 v2 → MinOut (principal v1 v2) x2 x3 →
+      R mid none) :
+    R nd ek := by
+  dsimp only [t_4a73_c265] at hs
+  step_spine_all
+  refine cpsPre_enterCall (fun _ _ _ h => TailWalk.irr h)
+    (show cert.prog[145]? = some t_50b0_c145 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine delta145R hs hc hst hm hw ?_
+  intro mid same hc hst hm hw fit0 fit1
+  have hs := cont mid same
+  refine TailWalk.irr (e := ek) ?_
+  dsimp only [t_435d_c265] at hs
+  step_spine_all
+  refine cpsPre_enterCall (fun _ _ _ h => TailWalk.irr h)
+    (show cert.prog[146]? = some t_50ed_c146 from rfl) hs hc hst hm hw ?_
+  intro nx ek' hs hc hst hm hw cont
+  refine minima146R hs hc hst hm hw ?_
+  intro mid same hc hst hm hw r0 m0 r1 m1
+  have hs := cont mid same
+  refine TailWalk.irr (e := ek) ?_
+  dsimp only [t_02b5_c265] at hs
+  step_spine_all
+  refine cpsPre_ret (R := R) hs hc hst hm hw ?_
+  intro mid same hc hst hm _
+  exact TailWalk.irr (k mid same hc hst hm ⟨fit0, fit1⟩ ⟨r0, m0, r1, m1⟩)
 
 /-- **The decrease handler, its slippage check kept**: as `decreaseWalkL`, and its return node also
-sees `DecreaseChecked` for its arguments. -/
-theorem decreaseWalkR (rules : F.start.context.block.rules.stateGas = none)
+sees `DecreaseChecked` for its arguments. At the manager's call `hLiq` is also handed that, if the
+frame finished, the manager's reply words fit and pass the minima (`decreaseTail` walked in
+`Ends`). -/
+theorem decreaseWalkE (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 x5 ret : U256}
     (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
@@ -54,7 +70,9 @@ theorem decreaseWalkR (rules : F.start.context.block.rules.stateGas = none)
       calldataWord s.child.message.context.calldata 8 = x0.toNat →
       calldataWord s.child.message.context.calldata 10 = x5.toNat →
       (s.child.message.context.calldata.drop 0x164).take x5.toNat =
-        F.start.context.calldata.sliceD x4.toNat x5.toNat 0 → C x s)
+        F.start.context.calldata.sliceD x4.toNat x5.toNat 0 →
+      (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 →
+        PrincipalFits v1 v2 ∧ MinOut (principal v1 v2) x2 x3) → C x s)
     (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
       C x s)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
@@ -143,8 +161,12 @@ theorem decreaseWalkR (rules : F.start.context.block.rules.stateGas = none)
   step_spine_all
   refine SAhead.enterCall (show cert.prog[295]? = some t_56fc_c295 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
-  refine modify295R rules
-    (fun x s loc pre sp sel liq word hl hd => hLiq gN x s guard loc pre sp sel liq word hl hd)
+  refine modify295E rules
+    (fun x s loc pre sp sel liq word hl hd T => hLiq gN x s guard loc pre sp sel liq word hl hd
+      fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (decreaseTail (cont mid same)
+        hc hst hm rfl fun _ _ _ _ _ fits mins => Ends.of_true fun _ _ rep' => by
+          obtain ⟨rfl, rfl⟩ := rep.unique rep'
+          exact ⟨fits, mins⟩))).apply pre.mem loc fin)
     hNotify
     len f2 hs hc hst hm hw ?_
   intro mid v1 v2 M3 same hc hst hm f3 reply
@@ -152,48 +174,78 @@ theorem decreaseWalkR (rules : F.start.context.block.rules.stateGas = none)
   have hw : mid.start.state.world = mid.start.state.world := rfl
   clear * - k hs hc hst hm hw f3 reply guard
   show EAhead F gN S C mid ek
-  dsimp only [t_4a73_c265] at hs
+  refine decreaseTail hs hc hst hm hw ?_
+  intro mid same hc hst hm fits mins
+  exact EAhead.drop (k mid _ same hc hst hm f3 ⟨_, guard, _, _, reply, fits, mins⟩)
+
+/-- **The decrease handler, its slippage check kept** (`decreaseWalkE` without the frame's end at
+the manager's call). -/
+theorem decreaseWalkR (rules : F.start.context.block.rules.stateGas = none)
+    {x0 x1 x2 x3 x4 x5 ret : U256}
+    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+      StaticPrefix g x → nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 7 = (Bytes.toU256 [] - x1).toNat →
+      calldataWord s.child.message.context.calldata 8 = x0.toNat →
+      calldataWord s.child.message.context.calldata 10 = x5.toNat →
+      (s.child.message.context.calldata.drop 0x164).take x5.toNat =
+        F.start.context.calldata.sliceD x4.toNat x5.toNat 0 → C x s)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
+    (fmp : FmpOk M) (len : x5.toNat < 2 ^ 64)
+    (hs : SFunc.RunPrefix cert nd t_4a0e_c265 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: x5 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      DecreaseChecked F x0 x1 x2 x3 x4 x5 → Ahead F S C mid none) :
+    Ahead F S C nd ek :=
+  decreaseWalkE rules (fun g x s guard loc pre sp sel liq word hl hd _ =>
+    hLiq g x s guard loc pre sp sel liq word hl hd) hNotify fmp len hs hc hst hm hw k
+
+/-- **The increase handler's tail at `0x4a73`, over any tail walk**: from the reply words `v1`,
+`v2` it computes the principal delta (`delta145R`), checks it against the maxima `x2`, `x3`
+(`validate296R`) and returns. -/
+theorem increaseTail {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [TailWalk R]
+    {v1 v2 r1 x2 x3 r2 r3 : U256} {rest : List U256} {nd : Frame.Run.Node}
+    {ek : Option Frame.Run.Node} {ctx : CallContext} {M : Memory} {W : World}
+    (hs : SFunc.RunPrefix cert nd t_4a73_c262 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = v1 :: v2 :: r1 :: x2 :: x3 :: r2 :: r3 :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx → mid.start.state.stack = rest →
+      mid.start.state.memory.ByteEq M → PrincipalFits v1 v2 → MaxIn (principal v1 v2) x2 x3 →
+      R mid none) :
+    R nd ek := by
+  dsimp only [t_4a73_c262] at hs
   step_spine_all
-  refine EAhead.enterCall (show cert.prog[145]? = some t_50b0_c145 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_enterCall (fun _ _ _ h => TailWalk.irr h)
+    (show cert.prog[145]? = some t_50b0_c145 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
   refine delta145R hs hc hst hm hw ?_
   intro mid same hc hst hm hw fit0 fit1
   have hs := cont mid same
-  show EAhead F gN S C mid ek
-  dsimp only [t_435d_c265] at hs
+  refine TailWalk.irr (e := ek) ?_
+  dsimp only [t_4b5e_c262] at hs
   step_spine_all
-  refine EAhead.enterCall (show cert.prog[146]? = some t_50ed_c146 from rfl) hs hc hst hm hw ?_
+  refine cpsPre_enterCall (fun _ _ _ h => TailWalk.irr h)
+    (show cert.prog[296]? = some t_57de_c296 from rfl) hs hc hst hm hw ?_
   intro nx ek' hs hc hst hm hw cont
-  refine minima146R hs hc hst hm hw ?_
-  intro mid same hc hst hm hw r0 m0 r1 m1
+  refine validate296R hs hc hst hm hw ?_
+  intro mid same hc hst hm hw p0 p1
   have hs := cont mid same
-  show EAhead F gN S C mid ek
-  dsimp only [t_02b5_c265] at hs
+  refine TailWalk.irr (e := ek) ?_
+  dsimp only [t_02b5_c262] at hs
   step_spine_all
-  refine cpsPre_ret (R := EAhead F gN S C) hs hc hst hm hw ?_
+  refine cpsPre_ret (R := R) hs hc hst hm hw ?_
   intro mid same hc hst hm _
-  exact EAhead.drop (k mid _ same hc hst hm f3
-    ⟨_, guard, _, _, reply, ⟨fit0, fit1⟩, r0, m0, r1, m1⟩)
-
-/-- **`validateMaxIn(d, b, c)` passed** (`validate296`), in the words it compares: each amount of `d`
-that is negative as an `int128` has a negation whose low 128 bits do not exceed the maximum's
-(unsigned). -/
-def MaxIn (d b c : U256) : Prop :=
-  ((amt1 (amt0 d)).sltCheck (Bytes.toU256 []) ≠ 0 →
-      (b.and mask128).ltCheck ((Bytes.toU256 [] - amt1 (amt0 d)).and mask128) = 0) ∧
-    ((amt1 d).sltCheck (Bytes.toU256 []) ≠ 0 →
-      (c.and mask128).ltCheck (((Bytes.toU256 [] - amt1 d).and mask128).and mask128) = 0)
-
-/-- **An increase of token `x0` by liquidity `x1` with maxima `x2`, `x3` and hook data `x4`/`x5`,
-checked**: after a check's node for `x0`, the manager's `modifyLiquidity` call (with `x1`)
-succeeded with a reply whose principal delta fits and passes the maxima. -/
-def IncreaseChecked (F : Frame.Run.Node) (x0 x1 x2 x3 x4 x5 : U256) : Prop :=
-  ∃ g, GuardAt F g x0 ∧ ∃ v1 v2, ModReply F g x1 x0 x4 x5 v1 v2 ∧
-    PrincipalFits v1 v2 ∧ MaxIn (principal v1 v2) x2 x3
+  exact TailWalk.irr (k mid same hc hst hm ⟨fit0, fit1⟩ ⟨p0, p1⟩)
 
 /-- **The increase handler, its slippage check kept**: as `increaseWalkL`, and its return node also
-sees `IncreaseChecked` for its arguments. -/
-theorem increaseWalkR (rules : F.start.context.block.rules.stateGas = none)
+sees `IncreaseChecked` for its arguments. At the manager's call `hLiq` is also handed that, if the
+frame finished, the manager's reply words fit and pass the maxima (`increaseTail` walked in
+`Ends`). -/
+theorem increaseWalkE (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 x5 ret : U256}
     (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
       StaticPrefix g x → nodeSpawn x = some s →
@@ -202,7 +254,9 @@ theorem increaseWalkR (rules : F.start.context.block.rules.stateGas = none)
       calldataWord s.child.message.context.calldata 8 = x0.toNat →
       calldataWord s.child.message.context.calldata 10 = x5.toNat →
       (s.child.message.context.calldata.drop 0x164).take x5.toNat =
-        F.start.context.calldata.sliceD x4.toNat x5.toNat 0 → C x s)
+        F.start.context.calldata.sliceD x4.toNat x5.toNat 0 →
+      (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 →
+        PrincipalFits v1 v2 ∧ MaxIn (principal v1 v2) x2 x3) → C x s)
     (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
       C x s)
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
@@ -283,8 +337,12 @@ theorem increaseWalkR (rules : F.start.context.block.rules.stateGas = none)
   step_spine_all
   refine SAhead.enterCall (show cert.prog[295]? = some t_56fc_c295 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
-  refine modify295R rules
-    (fun x s loc pre sp sel liq word hl hd => hLiq gN x s guard loc pre sp sel liq word hl hd)
+  refine modify295E rules
+    (fun x s loc pre sp sel liq word hl hd T => hLiq gN x s guard loc pre sp sel liq word hl hd
+      fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (increaseTail (cont mid same)
+        hc hst hm rfl fun _ _ _ _ _ fits maxs => Ends.of_true fun _ _ rep' => by
+          obtain ⟨rfl, rfl⟩ := rep.unique rep'
+          exact ⟨fits, maxs⟩))).apply pre.mem loc fin)
     hNotify
     len f2 hs hc hst hm hw ?_
   intro mid v1 v2 M3 same hc hst hm f3 reply
@@ -292,29 +350,36 @@ theorem increaseWalkR (rules : F.start.context.block.rules.stateGas = none)
   have hw : mid.start.state.world = mid.start.state.world := rfl
   clear * - k hs hc hst hm hw f3 reply guard
   show EAhead F gN S C mid ek
-  dsimp only [t_4a73_c262] at hs
-  step_spine_all
-  refine EAhead.enterCall (show cert.prog[145]? = some t_50b0_c145 from rfl) hs hc hst hm hw ?_
-  intro nx ek' hs hc hst hm hw cont
-  refine delta145R hs hc hst hm hw ?_
-  intro mid same hc hst hm hw fit0 fit1
-  have hs := cont mid same
-  show EAhead F gN S C mid ek
-  dsimp only [t_4b5e_c262] at hs
-  step_spine_all
-  refine EAhead.enterCall (show cert.prog[296]? = some t_57de_c296 from rfl) hs hc hst hm hw ?_
-  intro nx ek' hs hc hst hm hw cont
-  refine validate296R hs hc hst hm hw ?_
-  intro mid same hc hst hm hw p0 p1
-  have hs := cont mid same
-  show EAhead F gN S C mid ek
-  dsimp only [t_02b5_c262] at hs
-  step_spine_all
-  refine cpsPre_ret (R := EAhead F gN S C) hs hc hst hm hw ?_
-  intro mid same hc hst hm _
-  exact EAhead.drop (k mid _ same hc hst hm f3
-    ⟨_, guard, _, _, reply, ⟨fit0, fit1⟩, p0, p1⟩)
+  refine increaseTail hs hc hst hm hw ?_
+  intro mid same hc hst hm fits maxs
+  exact EAhead.drop (k mid _ same hc hst hm f3 ⟨_, guard, _, _, reply, fits, maxs⟩)
 
+
+/-- **The increase handler, its slippage check kept** (`increaseWalkE` without the frame's end at
+the manager's call). -/
+theorem increaseWalkR (rules : F.start.context.block.rules.stateGas = none)
+    {x0 x1 x2 x3 x4 x5 ret : U256}
+    (hLiq : ∀ g x s, GuardAt F g x0 → Frame.Run.spine g.run <:+ Frame.Run.spine F.run →
+      StaticPrefix g x → nodeSpawn x = some s →
+      calldataSelector s.child.message.context.calldata = V4.selModifyLiquidity →
+      calldataWord s.child.message.context.calldata 7 = x1.toNat →
+      calldataWord s.child.message.context.calldata 8 = x0.toNat →
+      calldataWord s.child.message.context.calldata 10 = x5.toNat →
+      (s.child.message.context.calldata.drop 0x164).take x5.toNat =
+        F.start.context.calldata.sliceD x4.toNat x5.toNat 0 → C x s)
+    (hNotify : ∀ x s, nodeSpawn x = some s → s.child.message.context.calldata.headD 0 = 0xd8 →
+      C x s)
+    {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
+    (fmp : FmpOk M) (len : x5.toNat < 2 ^ 64)
+    (hs : SFunc.RunPrefix cert nd t_4b63_c262 ek) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: x3 :: x4 :: x5 :: ret :: rest)
+    (hm : nd.start.state.memory.ByteEq M) (hw : nd.start.state.world = W)
+    (k : ∀ mid (M' : Memory), ek = some mid → mid.start.context = F.start.context →
+      mid.start.state.stack = rest → mid.start.state.memory.ByteEq M' → FmpOk M' →
+      IncreaseChecked F x0 x1 x2 x3 x4 x5 → Ahead F S C mid none) :
+    Ahead F S C nd ek :=
+  increaseWalkE rules (fun g x s guard loc pre sp sel liq word hl hd _ =>
+    hLiq g x s guard loc pre sp sel liq word hl hd) hNotify fmp len hs hc hst hm hw k
 end
 
 end Blanc.Lift.UniswapV4.PositionManager.HandlerSlippageWalks
