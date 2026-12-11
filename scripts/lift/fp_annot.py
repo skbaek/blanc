@@ -96,12 +96,12 @@ def rds_eff(fs, kind, r) -> Set[Tuple]:
 
 
 def rds_keep(kind, fs):
-    """FreePtr.rdsKeep: CALL leaves return data below 2^160; any other exec
-    instruction forgets the bound."""
+    """FreePtr.rdsKeep: CALL and STATICCALL leave return data below 2^160; any
+    other message (exec) instruction forgets the bound."""
     if kind[0] != 'exec':
         return fs
     rest = frozenset(f for f in fs if f[0] != 'rds')
-    return rest | {('rds', MEMCAP - 1)} if kind == ('exec', 'call') else rest
+    return rest | {('rds', MEMCAP - 1)} if kind in (('exec', 'call'), ('exec', 'staticcall')) else rest
 
 
 def touched(fs, a, length: int) -> Set[Tuple]:
