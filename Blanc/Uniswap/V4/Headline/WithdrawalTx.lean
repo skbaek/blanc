@@ -1,4 +1,5 @@
 import Blanc.Uniswap.V4.Headline.Withdrawal
+import Blanc.Uniswap.V4.Headline.Integrity
 
 /-!
 # The withdrawal transaction, determined by the provider's choices and the landing block
@@ -203,11 +204,29 @@ def Lp.SendsWith (gasFigure : Lp.GasFigure) {hist : History} (landing : BlockInP
     Lp.SignsFor landing held ask choice sig ∧ Lp.CanPay landing held ask choice ∧
     Lp.CoversGasFor gasFigure landing held ask choice
 
-/-! ## 7. The statement -/
+/-! ## 7. The conduct and hash premises over the span -/
+
+/-- **From the reading through the withdrawal, the position is kept as read** (`KeptThroughout`,
+for the world at the end of block `readAt`): every call by an account that may act on it leaves it
+exactly the same and lets nobody new act on it, and no permit for it is accepted. Conduct.
+(The user's decision of 2026-12-11: the headline asks this, not the weaker `LeftAloneThroughout`.) -/
+def KeptAsReadThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
+    (execution : TopLevel.Execution) (held : Holding) : Prop :=
+  ∀ read, AtBlockEnd hist readAt read → KeptThroughout hist readAt landing execution read held.t
+
+/-- **The hash premise for whoever calls the position manager over the span**: each caller's
+operator word for the owner is kept apart from what the position manager hashed (part 2 of
+`SpanSlotsApart`). Virtually certain. -/
+def CallersApartThroughout (hist : History) (readAt : Nat) (landing : BlockInProgress hist)
+    (execution : TopLevel.Execution) (held : Holding) : Prop :=
+  ∀ read, AtBlockEnd hist readAt read → OverWithdrawalSpan hist readAt landing execution
+    (CallersSlotsApartIn hist read held.t (didSoFar landing ++ [attempt execution]))
+
+/-! ## 8. The statement -/
 
 /-- **Uniswap v4: a liquidity provider can withdraw.** The owner of a position reads it at the end
 of a block: its pool, its liquidity, and whether it has a subscriber. If nobody who may act on the
-position touches it from then on, then the transaction from the owner that carries the withdrawal
+position changes it or lets anybody new act on it from then on, then the transaction from the owner that carries the withdrawal
 request for the position, an amount up to that liquidity and a recipient, wherever it lands in a
 later block, runs; the recipient is paid exactly what the position is owed for that amount when
 the removal starts, in each currency in which something is owed; the position's liquidity is lower
@@ -228,14 +247,18 @@ The statement, part by part, with how a reader standing at the end of a block se
    not on the list activates, and forks are announced months ahead.
 2. `ReadAtBlockEnds`: what is read: the two contracts fresh, each at a block no later than the
    reading, and the position at the end of block `readAt`. Read.
-3. `Lp.SendsWith`: the owner sends the withdrawal as the next transaction of a block in progress
-   `landing`, with the deadline, minima and recipient word she chose (the alias `1` pays
-   herself), signed by her and paid for from her account. Chosen, read and conduct; that it is
-   included is conduct, of the provider and of whoever builds the block.
+3. `Lp.SendsWith`: what she picks and signs is in order for a block in progress `landing`: the
+   amount, the deadline, minima and recipient word she chose (the alias `1` pays herself), signed
+   as the owner, with the owner's account able to pay for it there. Chosen, read and conduct. That
+   the block admits it as its next transaction is a theorem (`Lp.withdrawalTx_admitted`); that it
+   is placed there is conduct, of the provider and of whoever builds the block.
 4. Then there is an `execution` of the transaction's top-level call (`IsRun`): everything that
-   call did, from start to finish. The four parts that follow are about what happens in it, read
+   call did, from start to finish. The five parts that follow are about what happens in it, read
    from what it tried (`attempt`), so they are asked also of a withdrawal that would fail.
-5. `LeftAloneThroughout`: nobody who may act on the position touches it. Conduct.
+5. `KeptAsReadThroughout`: from the reading through the withdrawal, every call by an account that
+   may act on the position leaves it exactly as read and lets nobody new act on it, and no permit
+   for it is accepted. Conduct; an owner who does not touch the position between reading and
+   withdrawing meets it (the provider's own conduct premise is designed to give it).
 6. `CurrenciesBehave`: each currency of the pool behaves, in the transaction's own call
    (`ownCall`), at the call depth a transaction leaves a payment (`payDepth`). The token, for a
    token; for ether, virtually certain and, for a recipient that is a plain account as read at the
@@ -245,10 +268,13 @@ The statement, part by part, with how a reader standing at the end of a block se
 8. `CertainThroughout`: no call reaches the position manager from the zero address
    (`NoCallFromZeroThroughout`), and the hash premise, for the position as read
    (`SlotsApartAsRead`). Virtually certain.
-9. `Withdrawn`: the withdrawal is made.
+9. `CallersApartThroughout`: the hash premise for whoever calls the position manager over the
+   span. Virtually certain.
+10. `Withdrawn`: the withdrawal is made.
 
 So it succeeds unless: a call reaches the position manager from the zero address; an account that
-may act on the position touches it first or inside the withdrawal; a token breaks the rules, does
+may act on the position changes it or lets anybody new act on it, first or inside the withdrawal, or
+a permit for it is accepted; a token breaks the rules, does
 not pay out, or exists in such quantity that the manager holds `2^127` of it; the recipient of
 ether has code that refuses it, or delegates to code before the withdrawal lands; the transaction
 carries less gas than the figure `gasFigure`; the principal where the removal starts is below a
@@ -293,8 +319,9 @@ def v4_withdraws_headline (gasFigure : Lp.GasFigure) : Prop :=
     ∃ execution, IsRun landing (Lp.withdrawalTx landing held ask choice sig) execution ∧
       -- For any rule books for the pool's two currencies:
       ∀ books : RuleBooks,
-        -- Nobody who may act on the position touches it, before the withdrawal or inside it.
-        LeftAloneThroughout hist readAt landing execution held.t →
+        -- Whoever may act on the position keeps it as read and lets nobody new act on it, and no
+        -- permit for it is accepted, before the withdrawal or inside it.
+        KeptAsReadThroughout hist readAt landing execution held →
         -- Each of the pool's currencies behaves in the transaction's own call, by the books.
         CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
           (PlainRecipient hist readAt landing ask.recipient) →
@@ -302,6 +329,8 @@ def v4_withdraws_headline (gasFigure : Lp.GasFigure) : Prop :=
         MinimaMet held ask (attempt execution) →
         -- No call from the zero address, and the hash premise for the position as read.
         CertainThroughout hist readAt landing execution held →
+        -- And the hash premise for whoever calls the position manager over the span.
+        CallersApartThroughout hist readAt landing execution held →
         -- Then the withdrawal is made: she is paid what she is owed, and the position is reduced.
         Withdrawn books held ask landing (Lp.withdrawalTx landing held ask choice sig) execution
 
