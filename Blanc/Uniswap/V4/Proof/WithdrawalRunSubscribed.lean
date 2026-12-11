@@ -215,7 +215,10 @@ manager's frame in `ctx` from `⟨0, ctx, s⟩` to the second `DELEGATECALL` at 
 `unsubscribe(t)` (a plain call from `ctx`'s sender to the position manager's code as the position
 manager, not static, entered in `cr1`, whose run `run1` finished with no output in `out1`, and
 whose calls are `UnsubscribeCalls`), the frame resuming in `rs1`, in `out1`'s world; and a run `p12`
-that makes no call, to the second. -/
+that makes no call, to the second, in that world. The record word `positionInfo[v.t]` where the
+frame starts is `v.info`; `unsubscribe(t)` stops in `world2` (both subscriber words cleared, from
+where the frame starts) or in the world listed after the notification it made, which started in
+`world2`. -/
 def Lp.FirstLeg (ctx : CallContext) (s : Frame.State) (v : PositionManager.GasUnsubscribe.Vals)
     (st2 : Frame.State) (P : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st2⟩) : Prop :=
   ∃ (st1 : Frame.State) (p1 : Frame.Run.Prefix ⟨0, ctx, s⟩ ⟨0x1be1, ctx, st1⟩) (f1 : Frame)
@@ -229,7 +232,13 @@ def Lp.FirstLeg (ctx : CallContext) (s : Frame.State) (v : PositionManager.GasUn
     f1.message.context.caller = ctx.caller ∧ f1.message.context.recipient = Posm.addr ∧
     f1.message.context.code = Posm.code ∧ f1.message.context.isStatic = false ∧
     rs1.world = out1.world ∧
-    UnsubscribeCalls f1.message.context v (CallView.calls (CallView.tried run1))
+    UnsubscribeCalls f1.message.context v (CallView.calls (CallView.tried run1)) ∧
+    (Jaune.State.get s.world.state Posm.addr).storage.get (keccakTwoWords v.t 0x9) = v.info ∧
+    st2.world = rs1.world ∧
+    (out1.world = world2 s.world f1.message.context v ∨ ∃ made inside,
+      .call made inside out1.world ∈ CallView.calls (CallView.tried run1) ∧
+      PositionManager.GasUnsubscribe.NotifyMade f1.message.context v made inside ∧
+      made.start = world2 s.world f1.message.context v)
 
 /-- A finished frame of a plain call settles to a success with its output, gas and world. -/
 theorem settle_finished_call {f : Frame} {output : Bytes} {out : Frame.State}
@@ -328,7 +337,7 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
       w4 := by rw [cd1, Lp.unsubscribeCalldata_word, ht] }
   have grant1 : 230000 ≤ except64th (G - 1700 - acc1) := by unfold except64th; omega
   have grant1le : except64th (G - 1700 - acc1) ≤ G - 1700 - acc1 := by unfold except64th; omega
-  obtain ⟨out1, run1, calls1, spent1, after1⟩ := unsubscribe_runEnds (ctx := f1.message.context)
+  obtain ⟨out1, run1, calls1, spent1, after1, kept1⟩ := unsubscribe_runEnds (ctx := f1.message.context)
     (W := W) (v := v) R1 ⟨Rd.owner, Rd.approved, Rd.operator, Rd.sub, Rd.info⟩ F A ⟨Re.sub2⟩
     (by show (false || ctx.isStatic) = false; rw [hstatic]; rfl)
     (by rw [cd1, Lp.unsubscribeCalldata_length]) (by rw [cd1]; exact Lp.unsubscribeCalldata_selector t)
@@ -390,7 +399,9 @@ theorem Lp.subscribed_run {ctx : CallContext} {s : Frame.State} {G : Nat} {W : W
     ⟨st1, p1, f1, _, _, _, out1, rs1, spawn1, ent1, run1, hr1, p12, rfl, free1, free12, rfl, rfl,
       bundleChild_caller, by rw [bundleChild_recipient]; exact hrec,
       by show (W.state.get posmWord.toAddress).code = Posm.code; rw [posmAddr]; exact hposm,
-      by show (false || ctx.isStatic) = false; rw [hstatic]; rfl, hrs1.world, calls1⟩
+      by show (false || ctx.isStatic) = false; rw [hstatic]; rfl, hrs1.world, calls1,
+      by rw [hfresh.world, ← hrec]; exact Rd.info, h2.world.trans hrs1.world.symm,
+      by rw [hfresh.world]; exact kept1⟩
   have st2World : st2.world = out1.world := h2.world
   obtain ⟨Gr1, hGr1⟩ : ∃ g, G - 1700 - (except64th (G - 1700 - acc1) + acc1) +
       out1.machine.gasLeft = g := ⟨_, rfl⟩
