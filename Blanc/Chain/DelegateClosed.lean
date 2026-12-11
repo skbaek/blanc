@@ -62,6 +62,14 @@ def MemberGuarded (A : List Address) (codeOf : Address → ByteArray) (vs : List
   ∀ v ∈ vs, v.node.start.context.recipient ∈ A → RunsMemberCode A codeOf v.node.start.context →
     DelegateSafe A v.node
 
+/-- **The members hold their codes where a root is entered** (`RootCodeAt` for each member). The
+history theorems below ask the guard of a root only under this condition, so a guard read off an
+operand (the target of a `DELEGATECALL`, `DelegateSpine.memberGuarded_of_operands`) may use the
+members' codes. -/
+def CodesAtRoot (A : List Address) (codeOf : Address → ByteArray) (root : TopLevel.Execution) :
+    Prop :=
+  ∀ c ∈ A, RootCodeAt root c (codeOf c)
+
 /-! ## 1. Inside a frame run -/
 
 private theorem held_size (hm : MemberCodes A codeOf) {s : State} (h : CodesHeld A codeOf s)
@@ -226,13 +234,14 @@ theorem stepRun_member_codes (hm : MemberCodes A codeOf) {block : BlockContext}
     {q next : Jaune.Body.InterimResult} {op : BodyOperation} {rec : Body.OperationResult}
     (hn : block.rules.stateGas = none) (hc : CodesHeld A codeOf q.state)
     (h : Body.stepRecorded block q op = .ok (rec, next))
-    (hg : ∀ root, rec.execution? = some root → MemberGuarded A codeOf root.run.visits) :
+    (hg : ∀ root, rec.execution? = some root → CodesAtRoot A codeOf root →
+      MemberGuarded A codeOf root.run.visits) :
     CodesHeld A codeOf next.state ∧ ∀ b ∈ A, b ∉ operationDeletions rec := by
+  have hroot : ∀ root, rec.execution? = some root → CodesAtRoot A codeOf root :=
+    fun root hr c hc' => stepRun_root_code (hm.size_ne c hc') (hm.not_designator c hc') hn (hc c hc') h hr
   have each : ∀ b ∈ A, next.state.getCode b = codeOf b ∧ b ∉ operationDeletions rec :=
     fun b hb => stepRun_code_noDeletion (hm.size_ne b hb) (hm.not_designator b hb) hn (hc b hb) h
-      (fun root hr => root_noSelfdestruct hm
-        (fun c hc' => stepRun_root_code (hm.size_ne c hc') (hm.not_designator c hc') hn (hc c hc') h hr)
-        (hg root hr) hb)
+      (fun root hr => root_noSelfdestruct hm (hroot root hr) (hg root hr (hroot root hr)) hb)
   exact ⟨fun b hb => (each b hb).1, fun b hb => (each b hb).2⟩
 
 /-! ## 3. A body, a block, a history -/
@@ -242,7 +251,7 @@ theorem body_member_codes (hm : MemberCodes A codeOf) {block : BlockContext}
     (hn : block.rules.stateGas = none) (hc : CodesHeld A codeOf q.state)
     (h : Body.runRecorded block q ops = .ok res)
     (hg : ∀ root ∈ res.records.filterMap Body.OperationResult.execution?,
-      MemberGuarded A codeOf root.run.visits) :
+      CodesAtRoot A codeOf root → MemberGuarded A codeOf root.run.visits) :
     CodesHeld A codeOf res.final.state ∧ ∀ rec ∈ res.records, ∀ b ∈ A, b ∉ operationDeletions rec := by
   induction ops generalizing q res with
   | nil =>
@@ -266,7 +275,8 @@ theorem body_member_codes (hm : MemberCodes A codeOf) {block : BlockContext}
 
 theorem blockRun_member_codes (hm : MemberCodes A codeOf) {cfg : ChainConfig} (r : Block.Run cfg)
     (hf : HistoryFork r.fork) (hc : CodesHeld A codeOf r.parent.state)
-    (hg : ∀ root ∈ r.body.executions, MemberGuarded A codeOf root.run.visits) :
+    (hg : ∀ root ∈ r.body.executions, CodesAtRoot A codeOf root →
+      MemberGuarded A codeOf root.run.visits) :
     CodesHeld A codeOf r.post.state ∧
       ∀ rec ∈ r.body.operationResults, ∀ b ∈ A, b ∉ operationDeletions rec := by
   have hb := r.run_eq
@@ -276,7 +286,8 @@ theorem blockRun_member_codes (hm : MemberCodes A codeOf) {cfg : ChainConfig} (r
   have hr := (Except.ok.inj hb).symm
   have hn : (initBlockContext r.fork r.parent r.block.header).rules.stateGas = none := hf
   have hstate := r.post_state
-  have hg' : ∀ root ∈ r.body.executions, MemberGuarded A codeOf root.run.visits := hg
+  have hg' : ∀ root ∈ r.body.executions, CodesAtRoot A codeOf root →
+      MemberGuarded A codeOf root.run.visits := hg
   rw [hr] at hstate hg'
   rw [← hstate, hr]
   exact body_member_codes (res := ⟨records, final⟩) hm hn hc hbody hg'
@@ -284,7 +295,8 @@ theorem blockRun_member_codes (hm : MemberCodes A codeOf) {cfg : ChainConfig} (r
 theorem isHistory_member_codes (hm : MemberCodes A codeOf) {cfg : ChainConfig}
     {start now : BlockChain} {runs : List (Block.Run cfg)} (h : IsHistory cfg start runs now)
     (covered : ∀ r ∈ runs, HistoryFork r.fork)
-    (hg : ∀ r ∈ runs, ∀ root ∈ r.body.executions, MemberGuarded A codeOf root.run.visits)
+    (hg : ∀ r ∈ runs, ∀ root ∈ r.body.executions, CodesAtRoot A codeOf root →
+      MemberGuarded A codeOf root.run.visits)
     (hc : CodesHeld A codeOf start.state) :
     (∀ r ∈ runs, CodesHeld A codeOf r.parent.state ∧ CodesHeld A codeOf r.post.state ∧
       ∀ rec ∈ r.body.operationResults, ∀ b ∈ A, b ∉ operationDeletions rec) ∧
@@ -317,6 +329,19 @@ theorem history_member_codes (hist : History) (hcov : hist.ForksSatisfy HistoryF
       ∀ rec ∈ r.body.operationResults, ∀ b ∈ A, b ∉ operationDeletions rec) ∧
       CodesHeld A codeOf hist.now.state :=
   isHistory_member_codes hm hist.isHistory hcov
+    (fun r hr root hroot _ => hg root (List.mem_flatMap.mpr ⟨r, hr, hroot⟩)) hc
+
+/-- **`history_member_codes` with the guard asked only of roots entered with the members' codes**
+(`CodesAtRoot`), the form a guard read off operands needs (`DelegateSpine`). -/
+theorem history_member_codes_rooted (hist : History) (hcov : hist.ForksSatisfy HistoryFork)
+    (hm : MemberCodes A codeOf) (hc : CodesHeld A codeOf hist.start.state)
+    (hg : ∀ root ∈ hist.executions, CodesAtRoot A codeOf root →
+      MemberGuarded A codeOf root.run.visits) :
+    (∀ r ∈ hist.runs, CodesHeld A codeOf r.parent.state ∧ CodesHeld A codeOf r.post.state ∧
+      ∀ rec ∈ r.body.operationResults, ∀ b ∈ A, b ∉ operationDeletions rec) ∧
+      CodesHeld A codeOf hist.now.state :=
+  isHistory_member_codes hm hist.isHistory hcov
     (fun r hr root hroot => hg root (List.mem_flatMap.mpr ⟨r, hr, hroot⟩)) hc
+
 
 end Blanc.Chain

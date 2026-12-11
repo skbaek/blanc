@@ -1,6 +1,9 @@
 import Blanc.Chain.DelegateClosed
 import Blanc.Chain.SpineBridgeFacts
 import Blanc.Lift.SpineOps
+import Blanc.Chain.DelegateOperand
+import Blanc.Chain.CodeHistoryFrame
+import Jaune.FrameRun.Sized
 
 /-!
 # The guard of a delegation-closed set, from spine facts
@@ -187,5 +190,90 @@ theorem history_member_codes_of_spine (hist : History) (hcov : hist.ForksSatisfy
       ∀ rec ∈ r.body.operationResults, ∀ b ∈ A, b ∉ operationDeletions rec) ∧
       CodesHeld A codeOf hist.now.state :=
   history_member_codes hist hcov hm hc fun root _ => memberGuarded_of_spine hs (root_pc_zero root)
+
+/-! ## 3. The guard from operand facts -/
+
+/-- **What a lift certificate says of one node, operand-level**: it is not at `SELFDESTRUCT` nor
+`CALLCODE`, and at a `DELEGATECALL` the target operand (the second stack word) is a member's
+address. No state premise: the target is read off the stack alone. -/
+def OperandSafe (A : List Address) (x : Frame.Run.Node) : Prop :=
+  x.start.getOp ≠ some (.halt .selfdestruct) ∧
+    x.start.getOp ≠ some (.next (.message .callcode)) ∧
+    (x.start.getOp = some (.next (.message .delegatecall)) →
+      ∃ t ∈ A, ∃ gas rest, x.start.state.machine.stack = gas :: t.toU256 :: rest)
+
+/-- **An operand fact is a `DelegateSafe` fact where the members hold their codes**: the target
+operand of a `DELEGATECALL` is the child's code address, since a member's code is no designator. -/
+theorem delegateSafe_of_operand (hm : MemberCodes A codeOf) {x : Frame.Run.Node}
+    (hn : x.start.context.block.rules.stateGas = none)
+    (hc : CodesHeld A codeOf x.start.state.world.state) (h : OperandSafe A x) : DelegateSafe A x := by
+  refine ⟨h.1, fun child p pc hs hop => ?_⟩
+  rcases hop with hd | hcc
+  · obtain ⟨t, ht, gas, rest, hst⟩ := h.2.2 hd
+    obtain ⟨op, hop', ho⟩ := spawn_opcode hs
+    rw [hd] at hop'
+    cases hop'
+    exact ⟨t, ht, delegatecall_spawn_codeAddress hn hst (hc t ht) (hm.not_designator t ht) ho⟩
+  · exact absurd hcc h.2.1
+
+/-- **`MemberGuarded` of a root from operand facts about its frames**: if the members hold their
+codes where the root is entered (`CodesAtRoot`), the root is entered fresh, and every frame of the
+root entered fresh that runs a member's code in a member's storage context is `OperandSafe` along
+its spine, the root is guarded. -/
+theorem memberGuarded_of_operands (hm : MemberCodes A codeOf) {root : TopLevel.Execution}
+    (hroot : CodesAtRoot A codeOf root) (hent : root.running.Entered)
+    (hops : ∀ u ∈ root.run.visits, u.frameStart = true → u.node.start.Entered →
+      u.node.start.context.recipient ∈ A → RunsMemberCode A codeOf u.node.start.context →
+      ∀ x ∈ Frame.Run.spine u.node.run, OperandSafe A x) :
+    MemberGuarded A codeOf root.run.visits := by
+  intro v hv hrec hcode
+  obtain ⟨u, hu, hs, _, hsp, hctx⟩ := root_visit_on_spine hent.pc hv
+  have hop := hops u hu hs (Frame.Run.visits_entered root.run hent hu hs) (hctx ▸ hrec)
+    (hctx ▸ hcode) v.node hsp
+  obtain ⟨ev, hev, hvisit⟩ := List.mem_filterMap.mp hv
+  cases ev with
+  | exit => cases hvisit
+  | visit w =>
+    simp only [Frame.Run.Event.visit?, Option.some.injEq] at hvisit
+    subst w
+    have hcodes : CodesHeld A codeOf v.node.start.state.world.state := fun c hcA =>
+      (frame_events_keep_code root.run (hm.size_ne c hcA) (hroot c hcA).entry [] true true [] 0).2
+        (.visit v) hev 0 false []
+    have hn : v.node.start.context.block.rules.stateGas = none := by
+      rw [Frame.Run.visits_block root.run hv]
+      exact (hroot _ hrec).noStateGas
+    exact delegateSafe_of_operand hm hn hcodes hop
+
+/-- **The static operand fact for a delegation-closed set**: every frame entered fresh that runs a
+member's code in a member's storage context is `OperandSafe` along its spine. The shape of a lift
+certificate's operand-level opcode facts (for USDC, `UsdcDelegatesOnly` and `LibraryPersists`
+on the interface branch), which hold in any storage context. -/
+def MemberOperandSafe (A : List Address) (codeOf : Address → ByteArray) : Prop :=
+  ∀ F : Frame.Run.Node, F.start.Entered → F.start.context.recipient ∈ A →
+    RunsMemberCode A codeOf F.start.context → ∀ x ∈ Frame.Run.spine F.run, OperandSafe A x
+
+/-- **A delegation-closed set keeps its code through a history, from operand facts at its
+roots' frames.** `DelegateClosed.history_member_codes_rooted` with its guard discharged by
+`memberGuarded_of_operands`; roots of a history are entered fresh (Jaune's
+`History.executions_run_entered`). -/
+theorem history_member_codes_of_operands (hist : History) (hcov : hist.ForksSatisfy HistoryFork)
+    (hm : MemberCodes A codeOf) (hc : CodesHeld A codeOf hist.start.state)
+    (hops : ∀ root ∈ hist.executions, ∀ u ∈ root.run.visits, u.frameStart = true →
+      u.node.start.Entered → u.node.start.context.recipient ∈ A →
+      RunsMemberCode A codeOf u.node.start.context → ∀ x ∈ Frame.Run.spine u.node.run, OperandSafe A x) :
+    (∀ r ∈ hist.runs, CodesHeld A codeOf r.parent.state ∧ CodesHeld A codeOf r.post.state ∧
+      ∀ rec ∈ r.body.operationResults, ∀ b ∈ A, b ∉ operationDeletions rec) ∧
+      CodesHeld A codeOf hist.now.state :=
+  history_member_codes_rooted hist hcov hm hc fun root hr hroot =>
+    memberGuarded_of_operands hm hroot (hist.executions_run_entered root hr).2 (hops root hr)
+
+/-- The static form: `MemberOperandSafe` discharges every root's operand premise. -/
+theorem history_member_codes_of_operandSafe (hist : History) (hcov : hist.ForksSatisfy HistoryFork)
+    (hm : MemberCodes A codeOf) (hc : CodesHeld A codeOf hist.start.state)
+    (hs : MemberOperandSafe A codeOf) :
+    (∀ r ∈ hist.runs, CodesHeld A codeOf r.parent.state ∧ CodesHeld A codeOf r.post.state ∧
+      ∀ rec ∈ r.body.operationResults, ∀ b ∈ A, b ∉ operationDeletions rec) ∧
+      CodesHeld A codeOf hist.now.state :=
+  history_member_codes_of_operands hist hcov hm hc fun _ _ u _ _ he hrec hcode => hs u.node he hrec hcode
 
 end Blanc.Chain

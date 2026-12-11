@@ -19,3 +19,5 @@ import AxiomAudit
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.Chain.history_member_codes
   [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.Chain.history_member_codes_rooted
+  [propext, Classical.choice, Quot.sound]

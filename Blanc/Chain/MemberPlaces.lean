@@ -354,14 +354,15 @@ theorem opPoints_member (hm : MemberCodes A codeOf) (b : Nat) {block : BlockCont
     {q next : Jaune.Body.InterimResult} {op : BodyOperation} {rec : Body.OperationResult}
     (hn : block.rules.stateGas = none) (hc : CodesHeld A codeOf q.state)
     (h : Body.stepRecorded block q op = .ok (rec, next))
-    (hg : ∀ root, rec.execution? = some root → MemberGuarded A codeOf root.run.visits) :
+    (hg : ∀ root, rec.execution? = some root → CodesAtRoot A codeOf root →
+      MemberGuarded A codeOf root.run.visits) :
     ∀ pt ∈ opPoints b q.state rec, MemberPoint A codeOf pt := by
-  have hroot : ∀ root, rec.execution? = some root → ∀ c ∈ A, RootCodeAt root c (codeOf c) :=
+  have hroot : ∀ root, rec.execution? = some root → CodesAtRoot A codeOf root :=
     fun root hr c hcA => stepRun_root_code (hm.size_ne c hcA) (hm.not_designator c hcA) hn
       (hc c hcA) h hr
   intro pt hpt
   refine ⟨fun c hcA => opPoints_code b (hm.size_ne c hcA) (hm.not_designator c hcA) hn (hc c hcA) h
-    (fun root hr => root_noSelfdestruct hm (hroot root hr) (hg root hr) hcA) pt hpt, ?_⟩
+    (fun root hr => root_noSelfdestruct hm (hroot root hr) (hg root hr (hroot root hr)) hcA) pt hpt, ?_⟩
   intro v hv hvr
   obtain ⟨root, hr, hvis⟩ := opPoints_visit b q.state rec hpt hv
   obtain ⟨ev, hev, hvisit⟩ := List.mem_filterMap.mp hvis
@@ -373,14 +374,14 @@ theorem opPoints_member (hm : MemberCodes A codeOf) (b : Nat) {block : BlockCont
     have hra := hroot root hr
     exact frame_visit_member_code hm root.run (hra _ hvr).noStateGas
       (fun c hcA => (hra c hcA).entry)
-      (fun hr' => ⟨_, hr', (hra _ hr').executes rfl⟩) [] true true [] 0 (hg root hr) hev hvr
+      (fun hr' => ⟨_, hr', (hra _ hr').executes rfl⟩) [] true true [] 0 (hg root hr hra) hev hvr
 
 theorem body_member_points (hm : MemberCodes A codeOf) (b : Nat) {block : BlockContext}
     {q : Jaune.Body.InterimResult} {ops : List BodyOperation} {res : Body.RecordedResult}
     (hn : block.rules.stateGas = none) (hc : CodesHeld A codeOf q.state)
     (h : Body.runRecorded block q ops = .ok res)
     (hg : ∀ root ∈ res.records.filterMap Body.OperationResult.execution?,
-      MemberGuarded A codeOf root.run.visits) :
+      CodesAtRoot A codeOf root → MemberGuarded A codeOf root.run.visits) :
     ∀ pt ∈ opsPoints b q.state res.records, MemberPoint A codeOf pt := by
   induction ops generalizing q res with
   | nil =>
@@ -391,7 +392,8 @@ theorem body_member_points (hm : MemberCodes A codeOf) (b : Nat) {block : BlockC
     obtain ⟨⟨rec, next⟩, hstep, h⟩ := Except.bind_eq_ok h
     obtain ⟨⟨tail, endPrefix⟩, hbody, h⟩ := Except.bind_eq_ok h
     cases h
-    have hg1 : ∀ root, rec.execution? = some root → MemberGuarded A codeOf root.run.visits :=
+    have hg1 : ∀ root, rec.execution? = some root → CodesAtRoot A codeOf root →
+        MemberGuarded A codeOf root.run.visits :=
       fun root hr => hg root (List.mem_filterMap.mpr ⟨rec, List.mem_cons_self, hr⟩)
     have hhead := opPoints_member hm b hn hc hstep hg1
     have hnext := (stepRun_member_codes hm hn hc hstep hg1).1
@@ -408,7 +410,8 @@ theorem body_member_points (hm : MemberCodes A codeOf) (b : Nat) {block : BlockC
 
 theorem blockRun_member_points (hm : MemberCodes A codeOf) {cfg : ChainConfig} (r : Block.Run cfg)
     (b : Nat) (hf : HistoryFork r.fork) (hc : CodesHeld A codeOf r.parent.state)
-    (hg : ∀ root ∈ r.body.executions, MemberGuarded A codeOf root.run.visits) :
+    (hg : ∀ root ∈ r.body.executions, CodesAtRoot A codeOf root →
+      MemberGuarded A codeOf root.run.visits) :
     ∀ pt ∈ opsPoints b r.parent.state r.body.operationResults, MemberPoint A codeOf pt := by
   have hb := r.run_eq
   unfold Block.runBodyRecorded at hb
@@ -416,7 +419,8 @@ theorem blockRun_member_points (hm : MemberCodes A codeOf) {cfg : ChainConfig} (
   obtain ⟨⟨records, final⟩, hbody, hb⟩ := Except.bind_eq_ok hb
   have hr := (Except.ok.inj hb).symm
   have hn : (initBlockContext r.fork r.parent r.block.header).rules.stateGas = none := hf
-  have hg' : ∀ root ∈ r.body.executions, MemberGuarded A codeOf root.run.visits := hg
+  have hg' : ∀ root ∈ r.body.executions, CodesAtRoot A codeOf root →
+      MemberGuarded A codeOf root.run.visits := hg
   rw [hr] at hg'
   rw [hr]
   exact body_member_points (res := ⟨records, final⟩) hm b hn hc hbody hg'
@@ -434,7 +438,7 @@ private theorem isHistory_member_points (hm : MemberCodes A codeOf) {cfg : Chain
     {start now : BlockChain} {runs : List (Block.Run cfg)} (h : IsHistory cfg start runs now)
     (covered : ∀ r ∈ runs, HistoryFork r.fork) (k : Nat)
     (hg : ∀ i r, runs[i]? = some r → k ≤ i →
-      ∀ root ∈ r.body.executions, MemberGuarded A codeOf root.run.visits)
+      ∀ root ∈ r.body.executions, CodesAtRoot A codeOf root → MemberGuarded A codeOf root.run.visits)
     (h0 : k = 0 → CodesHeld A codeOf start.state)
     (hs : ∀ i r, runs[i]? = some r → i + 1 = k → CodesHeld A codeOf r.post.state) :
     (∀ pt ∈ runs.zipIdx.flatMap blockPts, k ≤ pt.block → MemberPoint A codeOf pt) ∧
@@ -486,7 +490,7 @@ code, and a visit running in a member's storage context executes a member's code
 theorem history_member_places (hist : History) (hcov : hist.ForksSatisfy HistoryFork)
     (hm : MemberCodes A codeOf) (k : Nat)
     (hg : ∀ i r, hist.runs[i]? = some r → k ≤ i →
-      ∀ root ∈ r.body.executions, MemberGuarded A codeOf root.run.visits)
+      ∀ root ∈ r.body.executions, CodesAtRoot A codeOf root → MemberGuarded A codeOf root.run.visits)
     (h0 : k = 0 → CodesHeld A codeOf hist.start.state)
     (hs : ∀ i r, hist.runs[i]? = some r → i + 1 = k → CodesHeld A codeOf r.post.state)
     (j : hist.Place) (hj : k ≤ (hist.pt j).block) : MemberPoint A codeOf (hist.pt j) := by
@@ -505,7 +509,7 @@ theorem history_member_places_after (hist : History) (hcov : hist.ForksSatisfy H
     (hm : MemberCodes A codeOf) {i : Nat} {r : Block.Run hist.cfg} (hr : hist.runs[i]? = some r)
     (hseed : CodesHeld A codeOf r.post.state)
     (hg : ∀ i' r', hist.runs[i']? = some r' → i < i' →
-      ∀ root ∈ r'.body.executions, MemberGuarded A codeOf root.run.visits)
+      ∀ root ∈ r'.body.executions, CodesAtRoot A codeOf root → MemberGuarded A codeOf root.run.visits)
     (j : hist.Place) (hj : i + 1 ≤ (hist.pt j).block) : MemberPoint A codeOf (hist.pt j) :=
   history_member_places hist hcov hm (i + 1) (fun i' r' h hle => hg i' r' h hle)
     (fun h => nomatch h) (fun i' r' h he => by
@@ -538,7 +542,7 @@ theorem history_member_places_from_tip (hist : History) (hcov : hist.ForksSatisf
     (hm : MemberCodes A codeOf) {i : Nat} {r : Block.Run hist.cfg} (hr : hist.runs[i]? = some r)
     (hseed : CodesHeld A codeOf r.post.state)
     (hg : ∀ i' r', hist.runs[i']? = some r' → i < i' →
-      ∀ root ∈ r'.body.executions, MemberGuarded A codeOf root.run.visits)
+      ∀ root ∈ r'.body.executions, CodesAtRoot A codeOf root → MemberGuarded A codeOf root.run.visits)
     {p : hist.Place} (hp : hist.pt p = tipPoint (i + 1) r.post.state)
     (j : hist.Place) (hj : p ≤ j) : MemberPoint A codeOf (hist.pt j) := by
   have hb := History.block_mono hist hj
