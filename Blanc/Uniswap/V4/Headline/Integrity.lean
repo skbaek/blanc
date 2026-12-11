@@ -64,9 +64,14 @@ over the span:
 * over the span, whoever may act on the position when their call to the position manager starts
   leaves it the same.
 
-The last is the form the withdrawal statement asks, with "the same" where the withdrawal asks
-less. So the withdrawal's two conduct premises follow from this conclusion alone
-(`v4_kept_gives_left_alone`, `Headline/Conduct.lean`, which is proved).
+The last is the form the withdrawal statement asked before 2026-12-11, with "the same" where it
+asked less: its two old conduct premises follow from this conclusion alone
+(`v4_kept_gives_left_alone`, `Headline/Conduct.lean`, which is proved). No active statement asks
+them now. Since 2026-12-11 the withdrawal statement asks `KeptAsReadThroughout`, which is this
+companion's conduct premise (`KeptThroughout`) for the world at the reading
+(`keptAsReadThroughout_of_keptThroughout`), and which the one conduct premise gives
+(`v4_conduct_gives_kept_throughout`, proved). Only the parked Safe statement
+(`Headline/WithdrawalVia.lean`) still asks the old premises.
 
 The block-end reading of section 5 is unchanged.
 
@@ -526,9 +531,12 @@ Parts 1 to 5, 7 and the first half of 8 are premises of the withdrawal statement
 and 8 are the premises of `v4_position_kept_headline` (`KeptAfter`, `PositionSlotsApart`,
 `CallersSlotsApart`), asked over the span and with what is hashed in the block in progress.
 
-So an owner who has the withdrawal statement's other premises needs only this statement's conduct
-premise in place of the withdrawal's: `v4_kept_gives_left_alone` (`Headline/Conduct.lean`, proved)
-turns the conclusion into `LeftAloneBefore` and `LeftAloneInside`.
+Its conduct premise, part 6, is for the world at the reading the withdrawal statement's own
+(`KeptAsReadThroughout`, by `keptAsReadThroughout_of_keptThroughout`, `Headline/Conduct.lean`), so
+the withdrawal statement does not need this conclusion. `v4_kept_gives_left_alone`
+(`Headline/Conduct.lean`, proved) turns the conclusion into `LeftAloneBefore` and
+`LeftAloneInside`, the withdrawal statement's conduct premises before 2026-12-11, which only the
+parked Safe statement still asks.
 
 What it does not say: anything about the position inside the withdrawal, beyond who may act on
 it; and anything about a transaction other than this withdrawal.
