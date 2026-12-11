@@ -457,31 +457,33 @@ end BranchFacts
 
 /-! ### The figures by branch (at `g0 = 0`, `g1 = 30000`, a token in currency 1)
 
+The manager's `modifyLiquidity` priced by what the walk knows (`Lp.modifyFigureAt`): in range
+without a clear `92452`, below `82476`, above `82199`, in range with both ticks cleared `167365`.
 With ether in currency 0 and the send at its costliest tariff (`36600`, a cold empty recipient): -/
 
 /-- In range, no tick cleared. -/
-example : Lp.walkFigureOf false 0 30000 true 36600 1 0 (-10) 10 2 2 = 305053 := by decide
+example : Lp.walkFigureOf false 0 30000 true 36600 1 0 (-10) 10 2 2 = 213206 := by decide
 /-- Below the range, no tick cleared. -/
-example : Lp.walkFigureOf false 0 30000 true 36600 1 (-20) (-10) 10 2 2 = 272880 := by decide
+example : Lp.walkFigureOf false 0 30000 true 36600 1 (-20) (-10) 10 2 2 = 202910 := by decide
 /-- At or above the range, no tick cleared. -/
-example : Lp.walkFigureOf false 0 30000 true 36600 1 20 (-10) 10 2 2 = 272594 := by decide
+example : Lp.walkFigureOf false 0 30000 true 36600 1 20 (-10) 10 2 2 = 202625 := by decide
 /-- In range, both ticks cleared. -/
-example : Lp.walkFigureOf false 0 30000 true 36600 1 0 (-10) 10 1 1 = 492582 := by decide
+example : Lp.walkFigureOf false 0 30000 true 36600 1 0 (-10) 10 1 1 = 290516 := by decide
 /-- In range, no tick cleared, paying the sender (warm, existing, no delegation: `9100`). -/
 example : Lp.walkFigureOf false 0 30000 true (Lp.etherTariff true false false) 1 0 (-10) 10 2 2 =
-    276674 := by decide
+    184826 := by decide
 /-- Below the range, paying the sender. -/
 example : Lp.walkFigureOf false 0 30000 true (Lp.etherTariff true false false) 1 (-20) (-10) 10 2 2 =
-    244500 := by decide
+    174531 := by decide
 /-- At or above the range, paying the sender. -/
 example : Lp.walkFigureOf false 0 30000 true (Lp.etherTariff true false false) 1 20 (-10) 10 2 2 =
-    244215 := by decide
+    174245 := by decide
 /-- In range, no tick cleared, a token in currency 0 (the tariff is not read). -/
-example : Lp.walkFigureOf false 0 30000 false 0 1 0 (-10) 10 2 2 = 272489 := by decide
+example : Lp.walkFigureOf false 0 30000 false 0 1 0 (-10) 10 2 2 = 180641 := by decide
 /-- Below the range, a token in currency 0. -/
-example : Lp.walkFigureOf false 0 30000 false 0 1 (-20) (-10) 10 2 2 = 240316 := by decide
+example : Lp.walkFigureOf false 0 30000 false 0 1 (-20) (-10) 10 2 2 = 170346 := by decide
 /-- At or above the range, a token in currency 0. -/
-example : Lp.walkFigureOf false 0 30000 false 0 1 20 (-10) 10 2 2 = 240029 := by decide
+example : Lp.walkFigureOf false 0 30000 false 0 1 20 (-10) 10 2 2 = 170060 := by decide
 /-- The walks' figure at the same budgets. -/
 example : Lp.removalFigure 0 30000 = 526619 := by decide
 
