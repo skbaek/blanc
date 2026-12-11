@@ -829,4 +829,20 @@ theorem Sh.sload_mark {pc : Nat} {s : Frame.State} {key : U256} {S : List U256} 
     omega
   · rw [hw, h.world]
 
+/-! ### Moving the start figure
+
+`Sh W s S m G c` fixes only the gas left, `G - c`. A walk that spends less at a priced step than
+the old walk can go on with the old walk's numerals by raising the start figure by the saving
+(`Sh.raise`), and state its own count at the end by lowering both again (`Sh.lower`). -/
+
+/-- The same state, with the start figure and the count both raised by `d`. -/
+theorem Sh.raise {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) (d : Nat) : Sh W s S m (G + d) (c + d) :=
+  ⟨h.stack, h.memory, by rw [h.gas]; omega, by have := h.le; omega, h.world⟩
+
+/-- The same state, with the start figure and the count both lowered by `d ≤ c`. -/
+theorem Sh.lower {s : Frame.State} {S : List U256} {m : Memory} {G c : Nat}
+    (h : Sh W s S m G c) {d : Nat} (hd : d ≤ c) : Sh W s S m (G - d) (c - d) :=
+  ⟨h.stack, h.memory, by rw [h.gas]; omega, by have := h.le; omega, h.world⟩
+
 end Blanc.Lift
