@@ -156,6 +156,41 @@ word read at `36` and the length word. -/
 def wuParams (cd : Bytes) : U256 :=
   Bytes.toU256 [4] + Bytes.toU256 (cd.sliceD (Bytes.toU256 [36]).toNat 32 0) + Bytes.toU256 [32]
 
+/-- `decode157` for any walk relation the loop carries (`LoopWalk`). -/
+theorem decode157R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoopWalk R] {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext}
+    {M : Memory} {W : World} {x0 x1 x2 : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_02b7_c157 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx →
+      mid.start.state.stack = Bytes.toU256 (ctx.calldata.sliceD x0.toNat 32 0) ::
+        (x0 + Bytes.toU256 [32]) :: rest →
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → R mid none) :
+    R nd ek := by
+  dsimp only [t_02b7_c157] at hs
+  repeat step_spine_input
+  refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
+  · intro nx _ hs hc hst hm hw
+    dsimp only [t_02c4_c157] at hs
+    repeat step_spine_input
+    refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
+    · intro nx _ hs hc hst hm hw
+      dsimp only [t_02d6_c157] at hs
+      repeat step_spine_input
+      refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
+      · intro nx _ hs hc hst hm hw
+        dsimp only [t_02e4_c157] at hs
+        refine cpsPre_ret (R := R) hs hc hst hm hw ?_
+        intro mid same hc hst hm hw
+        simp only [List.set] at hst
+        exact LoopWalk.irr (k mid same hc hst hm hw)
+      · intro nx _ hs _ _ _ _
+        exact LoopWalk.closed shellQuiet_checked shellClosed_checked hs (by decide +kernel)
+    · intro nx _ hs _ _ _ _
+      exact LoopWalk.closed shellQuiet_checked shellClosed_checked hs (by decide +kernel)
+  · intro nx _ hs _ _ _ _
+    exact LoopWalk.closed shellQuiet_checked shellClosed_checked hs (by decide +kernel)
+
 /-- **The action bytes' decoder `157`** (`0x02b7`, a calldata `bytes` argument), entered with the
 pointer `x0` to the argument's length word and the call data's end: it returns the length (the word
 at `x0`) and the offset `x0 + 32` of the bytes, or reverts. -/
@@ -168,30 +203,43 @@ theorem decode157 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
       mid.start.state.stack = Bytes.toU256 (ctx.calldata.sliceD x0.toNat 32 0) ::
         (x0 + Bytes.toU256 [32]) :: rest →
       mid.start.state.memory.ByteEq M → mid.start.state.world = W → Ahead F S C mid none) :
-    Ahead F S C nd ek := by
-  dsimp only [t_02b7_c157] at hs
+    Ahead F S C nd ek :=
+  decode157R hs hc hst hm hw k
+
+/-- `decode176` for any walk relation the loop carries (`LoopWalk`). -/
+theorem decode176R {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [LoopWalk R] {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : CallContext}
+    {M : Memory} {W : World} {x0 x1 x2 : U256} {rest : List U256}
+    (hs : SFunc.RunPrefix cert nd t_14a6_c176 ek) (hc : nd.start.context = ctx)
+    (hst : nd.start.state.stack = x0 :: x1 :: x2 :: rest) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W)
+    (k : ∀ mid, ek = some mid → mid.start.context = ctx →
+      mid.start.state.stack = Bytes.toU256 (ctx.calldata.sliceD x0.toNat 32 0) ::
+        (x0 + Bytes.toU256 [32]) :: rest →
+      mid.start.state.memory.ByteEq M → mid.start.state.world = W → R mid none) :
+    R nd ek := by
+  dsimp only [t_14a6_c176] at hs
   repeat step_spine_input
-  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+  refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
   · intro nx _ hs hc hst hm hw
-    dsimp only [t_02c4_c157] at hs
+    dsimp only [t_14b3_c176] at hs
     repeat step_spine_input
-    refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+    refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
     · intro nx _ hs hc hst hm hw
-      dsimp only [t_02d6_c157] at hs
+      dsimp only [t_14c5_c176] at hs
       repeat step_spine_input
-      refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
+      refine cpsPre_branch (R := R) hs hc hst hm hw ?_ ?_
       · intro nx _ hs hc hst hm hw
-        dsimp only [t_02e4_c157] at hs
-        refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
+        dsimp only [t_14d6_c176] at hs
+        refine cpsPre_ret (R := R) hs hc hst hm hw ?_
         intro mid same hc hst hm hw
         simp only [List.set] at hst
-        exact k mid same hc hst hm hw
+        exact LoopWalk.irr (k mid same hc hst hm hw)
       · intro nx _ hs _ _ _ _
-        exact hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel)
+        exact LoopWalk.closed shellQuiet_checked shellClosed_checked hs (by decide +kernel)
     · intro nx _ hs _ _ _ _
-      exact hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel)
+      exact LoopWalk.closed shellQuiet_checked shellClosed_checked hs (by decide +kernel)
   · intro nx _ hs _ _ _ _
-    exact hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel)
+    exact LoopWalk.closed shellQuiet_checked shellClosed_checked hs (by decide +kernel)
 
 /-- **The parameters' decoder `176`** (`0x14a6`, a calldata `bytes[]` argument), entered with the
 pointer `x0` to the argument's length word: it returns the length (the word at `x0`) and the
@@ -205,30 +253,79 @@ theorem decode176 {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {ctx : Call
       mid.start.state.stack = Bytes.toU256 (ctx.calldata.sliceD x0.toNat 32 0) ::
         (x0 + Bytes.toU256 [32]) :: rest →
       mid.start.state.memory.ByteEq M → mid.start.state.world = W → Ahead F S C mid none) :
-    Ahead F S C nd ek := by
-  dsimp only [t_14a6_c176] at hs
+    Ahead F S C nd ek :=
+  decode176R hs hc hst hm hw k
+
+/-- `withoutUnlockArmAtI` for any walk relation the loop carries (`LoopWalk`). -/
+theorem withoutUnlockArmR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalk (Rs r)] 
+    {ActOk : Nat → U256 → U256 → Prop} (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
+    (ok : ∀ j : U256, j.toNat < (wuCount F.start.context.calldata).toNat →
+      ActOk j.toNat (actionCode F.start.context.calldata (wuActions F.start.context.calldata) j)
+        (paramOff F.start.context.calldata (wuParams F.start.context.calldata) j))
+    {nd : Frame.Run.Node} {M : Memory} {W : World} {st : List U256} (fmp : FmpOk M)
+    (hs : SFunc.RunPrefix cert nd t_0236_c349 none) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = st) (hm : nd.start.state.memory.ByteEq M)
+    (hw : nd.start.state.world = W) : Rs 0 nd none := by
+  dsimp only [t_0236_c349] at hs
+  step_spine_all
+  refine cpsPre_jump (R := Rs 0) (show cert.prog[90]? = some t_14d7_c90 from rfl) hs hc hst hm hw ?_
+  intro nx hs hc hst hm hw
+  dsimp only [t_14d7_c90] at hs
   repeat step_spine_input
-  refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
-  · intro nx _ hs hc hst hm hw
-    dsimp only [t_14b3_c176] at hs
-    repeat step_spine_input
-    refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
-    · intro nx _ hs hc hst hm hw
-      dsimp only [t_14c5_c176] at hs
-      repeat step_spine_input
-      refine cpsPre_branch (R := Ahead F S C) hs hc hst hm hw ?_ ?_
-      · intro nx _ hs hc hst hm hw
-        dsimp only [t_14d6_c176] at hs
-        refine cpsPre_ret (R := Ahead F S C) hs hc hst hm hw ?_
-        intro mid same hc hst hm hw
-        simp only [List.set] at hst
-        exact k mid same hc hst hm hw
-      · intro nx _ hs _ _ _ _
-        exact hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel)
-    · intro nx _ hs _ _ _ _
-      exact hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel)
-  · intro nx _ hs _ _ _ _
-    exact hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel)
+  refine cpsPre_branch (R := Rs 0) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
+    LoopWalk.closed shellQuiet_checked shellClosed_checked hs (by decide +kernel))
+  intro nx _ hs hc hst hm hw
+  dsimp only [t_14e4_c90] at hs
+  repeat step_spine_input
+  refine cpsPre_branch (R := Rs 0) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
+    LoopWalk.closed shellQuiet_checked shellClosed_checked hs (by decide +kernel))
+  intro nx _ hs hc hst hm hw
+  clear * - instR specs ok fmp hs hc hst hm
+  dsimp only [t_14f6_c90] at hs
+  have hw : nx.start.state.world = nx.start.state.world := rfl
+  repeat step_spine_input
+  simp only [List.set] at hst
+  refine LoopWalk.enterCall (show cert.prog[157]? = some t_02b7_c157 from rfl) hs hc hst hm hw ?_
+  intro nx ek hs hc hst hm hw cont
+  refine decode157R hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := cont mid same
+  show Rs 0 mid none
+  clear * - instR specs ok fmp hs hc hst hm hw
+  dsimp only [t_1503_c90] at hs
+  repeat step_spine_input
+  refine cpsPre_branch (R := Rs 0) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
+    LoopWalk.closed shellQuiet_checked shellClosed_checked hs (by decide +kernel))
+  intro nx _ hs hc hst hm hw
+  clear * - instR specs ok fmp hs hc hst hm hw
+  dsimp only [t_1516_c90] at hs
+  repeat step_spine_input
+  simp only [List.set] at hst
+  refine LoopWalk.enterCall (show cert.prog[176]? = some t_14a6_c176 from rfl) hs hc hst hm hw ?_
+  intro nx ek hs hc hst hm hw cont
+  refine decode176R hs hc hst hm hw ?_
+  intro mid same hc hst hm hw
+  have hs := cont mid same
+  show Rs 0 mid none
+  clear * - instR specs ok fmp hs hc hst hm hw
+  dsimp only [t_1523_c90] at hs
+  repeat step_spine_input
+  refine cpsPre_branch (R := Rs 0) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
+    LoopWalk.closed shellQuiet_checked shellClosed_checked hs (by decide +kernel))
+  intro nx _ hs hc hst hm hw
+  clear * - instR specs ok fmp hs hc hst hm hw
+  dsimp only [t_1554_c90] at hs
+  repeat step_spine_input
+  refine cpsPre_tstore (R := Rs 0) hs hc hst hm ?_
+  intro nx hs hc hst hm _
+  have hw : nx.start.state.world = nx.start.state.world := rfl
+  repeat step_spine_input
+  refine LoopWalk.enterCall (show cert.prog[177]? = some t_376b_c177 from rfl) hs hc hst hm hw ?_
+  intro nx ek hs hc hst hm _ cont
+  simp only [List.set] at hst
+  refine loopWalkR specs ok fmp hs hc hst hm ?_
+  intro mid M' same _ _ _ _
+  exact LoopWalk.quiet shellQuiet_checked (cont mid same) (by decide +kernel) (fun _ h => by cases h)
 
 /-- **The `modifyLiquiditiesWithoutUnlock` arm, from its wrapper, one obligation per round of the
 action loop** (`HandlerEntry.loopWalkAtI`): the decoders, the `isNotLocked` check, the `TSTORE` of
@@ -241,67 +338,8 @@ theorem withoutUnlockArmAtI {Cs : Nat → Frame.Run.Node → Spawn → Prop}
     {nd : Frame.Run.Node} {M : Memory} {W : World} {st : List U256} (fmp : FmpOk M)
     (hs : SFunc.RunPrefix cert nd t_0236_c349 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = st) (hm : nd.start.state.memory.ByteEq M)
-    (hw : nd.start.state.world = W) : Ahead F S (Cs 0) nd none := by
-  dsimp only [t_0236_c349] at hs
-  step_spine_all
-  refine cpsPre_jump (R := Ahead F S (Cs 0)) (show cert.prog[90]? = some t_14d7_c90 from rfl) hs hc hst hm hw ?_
-  intro nx hs hc hst hm hw
-  dsimp only [t_14d7_c90] at hs
-  repeat step_spine_input
-  refine cpsPre_branch (R := Ahead F S (Cs 0)) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
-    hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel))
-  intro nx _ hs hc hst hm hw
-  dsimp only [t_14e4_c90] at hs
-  repeat step_spine_input
-  refine cpsPre_branch (R := Ahead F S (Cs 0)) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
-    hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel))
-  intro nx _ hs hc hst hm hw
-  clear * - specs ok fmp hs hc hst hm
-  dsimp only [t_14f6_c90] at hs
-  have hw : nx.start.state.world = nx.start.state.world := rfl
-  repeat step_spine_input
-  simp only [List.set] at hst
-  refine Ahead.enterCall (show cert.prog[157]? = some t_02b7_c157 from rfl) hs hc hst hm hw ?_
-  intro nx ek hs hc hst hm hw cont
-  refine decode157 hs hc hst hm hw ?_
-  intro mid same hc hst hm hw
-  have hs := cont mid same
-  show Ahead F S (Cs 0) mid none
-  clear * - specs ok fmp hs hc hst hm hw
-  dsimp only [t_1503_c90] at hs
-  repeat step_spine_input
-  refine cpsPre_branch (R := Ahead F S (Cs 0)) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
-    hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel))
-  intro nx _ hs hc hst hm hw
-  clear * - specs ok fmp hs hc hst hm hw
-  dsimp only [t_1516_c90] at hs
-  repeat step_spine_input
-  simp only [List.set] at hst
-  refine Ahead.enterCall (show cert.prog[176]? = some t_14a6_c176 from rfl) hs hc hst hm hw ?_
-  intro nx ek hs hc hst hm hw cont
-  refine decode176 hs hc hst hm hw ?_
-  intro mid same hc hst hm hw
-  have hs := cont mid same
-  show Ahead F S (Cs 0) mid none
-  clear * - specs ok fmp hs hc hst hm hw
-  dsimp only [t_1523_c90] at hs
-  repeat step_spine_input
-  refine cpsPre_branch (R := Ahead F S (Cs 0)) hs hc hst hm hw ?_ (fun nx _ hs _ _ _ _ =>
-    hs.ahead_of_closed shellQuiet_checked shellClosed_checked (by decide +kernel))
-  intro nx _ hs hc hst hm hw
-  clear * - specs ok fmp hs hc hst hm hw
-  dsimp only [t_1554_c90] at hs
-  repeat step_spine_input
-  refine cpsPre_tstore (R := Ahead F S (Cs 0)) hs hc hst hm ?_
-  intro nx hs hc hst hm _
-  have hw : nx.start.state.world = nx.start.state.world := rfl
-  repeat step_spine_input
-  refine Ahead.enterCall (show cert.prog[177]? = some t_376b_c177 from rfl) hs hc hst hm hw ?_
-  intro nx ek hs hc hst hm _ cont
-  simp only [List.set] at hst
-  refine loopWalkAtI specs ok fmp hs hc hst hm ?_
-  intro mid M' same _ _ _ _
-  exact (cont mid same).ahead_of_quiet shellQuiet_checked (by decide +kernel) (fun _ h => by cases h)
+    (hw : nd.start.state.world = W) : Ahead F S (Cs 0) nd none :=
+  withoutUnlockArmR (Rs := fun r => Ahead F S (Cs r)) (fun r => (specs r).toR) ok fmp hs hc hst hm hw
 
 /-- **The `modifyLiquiditiesWithoutUnlock` arm, from its wrapper**: the decoders, the
 `isNotLocked` check, the `TSTORE` of `CALLER`, the action loop, the release of the lock. -/
@@ -366,6 +404,22 @@ theorem fromStart {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [Spine
     · intro _ nonzero _ _ _ _ _
       exact (first (U256.eqCheck_ne_zero_iff.mp nonzero).symm).elim
 
+/-- `withoutUnlockFrameAtI` for any walk relation the loop carries (`LoopWalk`). -/
+theorem withoutUnlockFrameR {Rs : Nat → Frame.Run.Node → Option Frame.Run.Node → Prop} [instR : ∀ r, LoopWalk (Rs r)] 
+    {ActOk : Nat → U256 → U256 → Prop} (specs : ∀ r, ActionSpecsR F (Rs r) (Rs (r + 1)) (ActOk r))
+    (ok : ∀ j : U256, j.toNat < (wuCount F.start.context.calldata).toNat →
+      ActOk j.toNat (actionCode F.start.context.calldata (wuActions F.start.context.calldata) j)
+        (paramOff F.start.context.calldata (wuParams F.start.context.calldata) j))
+    (selector : Bytes.toU256 (F.start.context.calldata.sliceD 0 32 0) >>> (Bytes.toU256 [0xe0]).toNat =
+      ShellLock.Shell.selector .withoutUnlock)
+    (long : 4 ≤ F.start.context.calldata.length) (sized : F.start.context.calldata.length < 2 ^ 128)
+    {nd : Frame.Run.Node} {mem : Memory} {W : World}
+    (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = F.start.context)
+    (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
+    (hw : nd.start.state.world = W) : Rs 0 nd none :=
+  fromStart (idx := 349) (by decide +kernel) rfl (by decide) selector long sized hs hc hst hm hw
+    fun _ _ _ fmp hs hc hst hm hw => withoutUnlockArmR specs ok fmp hs hc hst hm hw
+
 /-- **`modifyLiquiditiesWithoutUnlock`, from the frame's first instruction, one obligation per
 round of the action loop**: every store and spawn of the frame satisfies `S` and `Cs 0`, given
 every round's walk (round `j.toNat` for the loop index `j`, `HandlerEntry.loopWalkAtI`). -/
@@ -381,8 +435,7 @@ theorem withoutUnlockFrameAtI {Cs : Nat → Frame.Run.Node → Spawn → Prop}
     (hs : SFunc.RunPrefix cert nd t_0000_c0 none) (hc : nd.start.context = F.start.context)
     (hst : nd.start.state.stack = []) (hm : nd.start.state.memory.ByteEq mem)
     (hw : nd.start.state.world = W) : Ahead F S (Cs 0) nd none :=
-  fromStart (idx := 349) (by decide +kernel) rfl (by decide) selector long sized hs hc hst hm hw
-    fun _ _ _ fmp hs hc hst hm hw => withoutUnlockArmAtI specs ok fmp hs hc hst hm hw
+  withoutUnlockFrameR (Rs := fun r => Ahead F S (Cs r)) (fun r => (specs r).toR) ok selector long sized hs hc hst hm hw
 
 /-- **`modifyLiquiditiesWithoutUnlock`, from the frame's first instruction**: every store and
 spawn of the frame satisfies `S` and `C`, given every action's walk. -/
