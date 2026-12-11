@@ -150,8 +150,8 @@ frames, and both complete request traces (`WithdrawalRunCalls.lean`).
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.callback_negativeModify_settleKeepAt
   [propext, Classical.choice, Quot.sound]
-#expect_axioms Blanc.V4.Lp.withdrawGasFloor_false_eq
-  []
+#expect_axioms Blanc.V4.Lp.withdrawGasFloorAt_le_false
+  [propext, Quot.sound]
 #expect_axioms Blanc.Chain.CallView.callItem_at_site
   [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.TakeItem.callAt

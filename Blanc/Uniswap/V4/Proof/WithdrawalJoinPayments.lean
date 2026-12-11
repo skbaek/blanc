@@ -731,7 +731,7 @@ theorem Lp.zeroSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a : Ad
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
     {M T0 : Nat} (within : Lp.ModifyWithin W a t 0 M)
     (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1) ≤ G)
-    (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ g)
+    (callbackFloor : except64th (except64th (G - 4258) - 1190) ≤ g)
     (siteStatic : site.context.isStatic = false)
     (siteRec : site.context.recipient = Posm.addr)
     (sitePacket : site.context.calldata =
@@ -739,7 +739,7 @@ theorem Lp.zeroSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a : Ad
     (request : Req site.context (Lp.vals W a t 0)) :
     let child := modifyChild site.context (Lp.callbackWorld W a) site.state
       (Lp.vals W a t 0) site.state.machine.gasLeft access
-    except64th (g - 23971) ≤ child.message.gas →
+    except64th (g - 21471) ≤ child.message.gas →
     child.message.context.caller = Posm.addr → child.message.context.recipient = manager →
     child.message.context.calldata = Lp.modifyCalldata W t 0 →
     child.checkpoint.world = Lp.callbackWorld W a →
@@ -1065,10 +1065,14 @@ theorem Lp.removalPaymentSite_of_books {root : CallMade} {W : World} {ctx : Call
   have childPacket : (modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
       (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access).message.context.calldata =
         Lp.modifyCalldata W t x := Lp.modifyCalldata_vals W ctx.caller t x
-  have childFloor : except64th (callback.message.gas - 23971) ≤
+  have childFloor : except64th (callback.message.gas - 21471) ≤
       (modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
-        (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access).message.gas :=
-    modifyChild_gas_ge (by omega) accessBound
+        (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access).message.gas := by
+    show except64th (callback.message.gas - 21471) ≤ except64th (site.state.machine.gasLeft - access)
+    refine except64th_mono ?_
+    calc callback.message.gas - 21471 = callback.message.gas - 21371 - 100 := by rw [Nat.sub_sub]
+      _ ≤ site.state.machine.gasLeft - 100 := Nat.sub_le_sub_right siteLo 100
+      _ ≤ site.state.machine.gasLeft - access := Nat.sub_le_sub_left accessBound _
   -- What the removal leaves the two takes.
   have common : ChildKeeps (modifyChild site.context (Lp.callbackWorld W ctx.caller) site.state
         (Lp.valsWith W ctx.caller t x min0 min1) site.state.machine.gasLeft access)
@@ -1241,6 +1245,7 @@ theorem Lp.removalPaymentSiteKept_of_execution {hist : History}
     ⟨tracked0, tracked1, _, _⟩, seedsApart, atCallback⟩ := joined
   have holds := (Lp.positionParts_of_same read sends.1 same).2.2.2.2
   have fresh : FreshAtBlockEnd hist freshAt := read.1.1.1
+  have posmWarm := Lp.posm_warm_of_run posmInPlace sends run
   obtain ⟨_, fits, admits, owner, ⟨live, hdl⟩, fee, carries, covers⟩ := sends
   have paid : Lp.RecipientResolves (· = held.owner) ask.recipientWord ask.recipient := by
     refine ⟨fits.1, ?_⟩
@@ -1361,7 +1366,7 @@ theorem Lp.removalPaymentSiteKept_of_execution {hist : History}
   have opens := (Lp.withdrawalUntil_tried_opensThen (min0 := ask.min0.val) (min1 := ask.min1.val)
     (fun _ _ => True) st.world held.t ask.amount ask.recipientWord ask.deadline hcode hfork
     (hcd.trans request) (by rw [block]; exact live) hdl hstatic (by rw [depth]; decide) hrec hlock hlocked
-    hmgr hposm (by rw [callerOwner]; exact hside) hpart hfresh hg (by omega) (by intros; trivial)
+    hmgr hposm (by rw [callerOwner]; exact hside) hpart hfresh posmWarm hg (by omega) (by intros; trivial)
     (Frame.Run.canonical _)).opens
   have ours : Lp.Ours (ownCall ⟨frame, ⟨0, frame.message.context, st⟩, ent⟩).made.call.message.context :=
     .inr ⟨hrec, hcode⟩
