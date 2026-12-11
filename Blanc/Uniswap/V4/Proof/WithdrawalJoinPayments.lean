@@ -729,8 +729,8 @@ theorem Lp.zeroSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a : Ad
     (tracked1 : deltaPre Posm.addr (Lp.poolKey W t).currency1 ∈ S)
     (apart : Lp.WordsApart W t) (hmgr : W.state.getCode manager = managerCode)
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t))
-    {M : Nat} (within : Lp.ModifyWithin W a t 0 M)
-    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
+    {M T0 : Nat} (within : Lp.ModifyWithin W a t 0 M)
+    (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1) ≤ G)
     (callbackFloor : except64th (except64th (G - 4258) - 3690) ≤ g)
     (siteStatic : site.context.isStatic = false)
     (siteRec : site.context.recipient = Posm.addr)
@@ -783,7 +783,7 @@ theorem Lp.zeroSiteFacts {S : List Bytes} {Gh : Proof.Ghost} {W : World} {a : Ad
   obtain ⟨_, read0, read1, _, running, out, _, _, _, _, entered, ⟨c⟩, settled, _⟩ := given
   obtain ⟨delta', fees', _, _, after', _, _, res, exactly, tie, _⟩ :=
     Lp.ZeroModifyBooks.exact apart sitePacket childCaller childRec childPacket childWorld books
-      (Lp.zeroModifyBooks_returns hmgr quiet within (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) callbackFloor siteStatic sitePacket request
+      (Lp.zeroModifyBooks_returns hmgr quiet within hgas callbackFloor siteStatic sitePacket request
         childFloor childCaller childRec childPacket childWorld books entered c)
   have res' : settle child (.finished (delta.toBytes ++ fees.toBytes) out) = _ := res
   rw [settled] at res'
@@ -1012,8 +1012,8 @@ theorem Lp.removalPaymentSite_of_books {root : CallMade} {W : World} {ctx : Call
     (quiet : Lp.NoRemovalHook (Lp.poolKey W t)) (holds : 0 < Lp.liquidity W t)
     (hpart : x ≤ Lp.liquidity W t)
     (minima : min0 ≤ Lp.principal W t x 0 ∧ min1 ≤ Lp.principal W t x 1)
-    {M : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
-    (hgas : Lp.withdrawGasFloorAt M (PositionManager.GasCallback.takePairBodyGas g0 g1) ≤ G)
+    {M T0 : Nat} (within : Lp.ModifyWithin W ctx.caller t x M)
+    (hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey W t).currency0 T0 g0 g1) ≤ G)
     (related : Proof.RelOn S W Gh) (positionListed : ∀ pre ∈ (Lp.position W t).readPre, pre ∈ S)
     (owedFits : ∀ i : Fin 2, Lp.owed W t x i < 2 ^ 127)
     (lockFacts : Headline.LockFactsOn S W) (hlocked : Locked W)
@@ -1169,11 +1169,11 @@ of the two locks; and the site's own facts are `Lp.removalPaymentSite_of_books`.
 account but the manager's is where the removal returns as where the callback calls it
 (`Lp.OthersKept`), the TAKE_PAIR pays the ask's recipient, and the walks' rules hold at the site. -/
 theorem Lp.removalPaymentSiteKept_of_execution {hist : History}
-    {freshAt posmFreshAt readAt : Nat}
+    {freshAt posmFreshAt readAt : Nat} {gasFigure : Lp.GasFigure} {M T0 : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
+    (sends : SendsAs gasFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -1216,7 +1216,10 @@ theorem Lp.removalPaymentSiteKept_of_execution {hist : History}
     (read : ReadAtBlockEnds hist freshAt posmFreshAt readAt held)
     (same : ∀ inHist : readAt < hist.runs.length,
       SamePosition held.t (stateWorld hist.runs[readAt].post.state) execution.running.state.world)
-    (unsubscribed : held.subscribed = false) :
+    (unsubscribed : held.subscribed = false)
+    (within : Lp.ModifyWithin execution.running.state.world held.owner held.t ask.amount M)
+    (need : Lp.withdrawGasFloorAt M (Lp.pairNeed held.pool.currency0 T0 (ask.gas.forSide .token0)
+      (ask.gas.forSide .token1)) ≤ gasFigure landing.block.fork landing.world held ask) :
     ∀ callback state site access after,
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
         execution.running.state.machine.gasLeft held.t ask.amount ask.min0.val ask.min1.val
@@ -1278,10 +1281,11 @@ theorem Lp.removalPaymentSiteKept_of_execution {hist : History}
   obtain ⟨hmgr, hposm, hlock, _⟩ :=
     Lp.entryWorld_of_prepares noGas fee carries managerInPlace posmInPlace prepares entry
   subst frameEq
-  have hgas : Lp.withdrawGasFloor false (ask.gas.forSide .token0) (ask.gas.forSide .token1) 0 ≤
+  have hgas : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey execution.running.state.world
+      held.t).currency0 T0 (ask.gas.forSide .token0) (ask.gas.forSide .token1)) ≤
       execution.running.state.machine.gasLeft := by
-    rw [machine, gasLeft]
-    exact Lp.walkFigure_covers covers unsubscribed
+    rw [pool, machine, gasLeft]
+    exact need.trans covers
   have callerOwner : execution.frame.message.context.caller = held.owner := by rw [caller, owner]
   have hfork : execution.frame.message.context.block.fork ∈ managerForks := by
     rw [block]
@@ -1353,12 +1357,7 @@ theorem Lp.removalPaymentSiteKept_of_execution {hist : History}
     have := entered.gasLeft_lt
     dsimp only at this
     omega
-  have hg : 32744 ≤ st.machine.gasLeft := by
-    have floor : Lp.withdrawGasFloor false (ask.gas.forSide .token0) (ask.gas.forSide .token1) 0 ≤
-        st.machine.gasLeft := hgas
-    simp only [Lp.withdrawGasFloor, PositionManager.GasCallback.inv64, Bool.false_eq_true,
-      ↓reduceIte] at floor
-    omega
+  have hg : 32744 ≤ st.machine.gasLeft := le_trans (by decide) (within.floor_bounds hgas).1
   have opens := (Lp.withdrawalUntil_tried_opensThen (min0 := ask.min0.val) (min1 := ask.min1.val)
     (fun _ _ => True) st.world held.t ask.amount ask.recipientWord ask.deadline hcode hfork
     (hcd.trans request) (by rw [block]; exact live) hdl hstatic (by rw [depth]; decide) hrec hlock hlocked
@@ -1371,10 +1370,11 @@ theorem Lp.removalPaymentSiteKept_of_execution {hist : History}
   have owedFits := owed (Lp.balance_lt_of_belowLimit ours opens below1)
     fun token0 => Lp.balance_lt_of_belowLimit ours opens (side0 token0).2.2
   -- The site.
+  rw [← callerOwner] at within
   rw [← callerOwner]
   intro callback state site access after atSite actual receipt
   exact Lp.removalPaymentSite_of_books facts (fun _ member => member) (Lp.landingSeeds_hashed landing _ _ _)
-    hfork hmgr hposm quiet holds hpart minima (Lp.modifyWithin_max _ _ _ _) hgas related positionListed owedFits lockFacts hlocked
+    hfork hmgr hposm quiet holds hpart minima within hgas related positionListed owedFits lockFacts hlocked
     preApart tracked0 tracked1 apart (paid.mono fun sender => sender.trans callerOwner.symm) currency0
     currency1 (fun token0 => (side0 token0).1) seedsApart token1At.1 token1At.2 (fun token0 => (token0At token0).1)
     (fun token0 => (token0At token0).2) (etherAt _) atSite actual receipt
@@ -1451,7 +1451,7 @@ theorem Lp.removalPaymentSite_of_execution {hist : History}
         (Lp.landingSeeds landing execution execution.running.state.world held.t) site access after := by
   intro callback state site access after atSite actual receipt
   exact (Lp.removalPaymentSiteKept_of_execution forks sends run behave minimaMet joined read same
-    unsubscribed callback state site access after atSite actual receipt).1
+    unsubscribed (Lp.modifyWithin_max _ _ _ _) (Lp.walkFigure_floor _ _ _ _ 36600 unsubscribed) callback state site access after atSite actual receipt).1
 
 end
 

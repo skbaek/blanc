@@ -425,10 +425,11 @@ theorem withdrawalEndpoints_of_samePosition {held : Holding} {ask : Ask} {remova
   · rw [payout.2.2.2.2.1, Lp.hasSubscriber_of_recordFlagKept removalKeeps]
     exact unsubscribed
 
-/-- **The withdrawal is made by the transaction, the first take's send charged at most `T0`**: as
-`v4_withdrawn_of_sends`, with `payments` owing the two takes at the tariff `T0`
-(`Lp.RemovalPaymentSiteAt`), and the walks' floor at that tariff within the removal's figure
-(`pairWithin`).
+/-- **The withdrawal is made by the transaction, the first take's send charged at most `T0`, for any
+gas figure that covers the walks' floor**: as `v4_withdrawn_of_sends`, with `payments` owing the two
+takes at the tariff `T0` (`Lp.RemovalPaymentSiteAt`), the removal's need within `M` (`within`), and
+the walks' floor at `M` and that tariff within the figure `gasFigure` where the transaction lands
+(`need`).
 
 The withdrawal is made by the transaction, on the books route, for every amount up to the
 position's liquidity (`0` collects the fees), the position holding liquidity, with no
@@ -459,11 +460,12 @@ position at the world `W` the call's code starts in, the books at `W` over the t
 
 That a successful call leaves a refund counter that is not negative is `Lp.refund_of_isRun`; that
 the recipient takes ether payments, when currency 0 is ether, is `etherPays_of_behave`. -/
-theorem v4_withdrawn_of_sendsAt {hist : History} {freshAt posmFreshAt readAt : Nat} {T0 : Nat}
+theorem v4_withdrawn_of_sendsAt {hist : History} {freshAt posmFreshAt readAt : Nat} {T0 M : Nat}
+    {gasFigure : Lp.GasFigure}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
+    (sends : SendsAs gasFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -520,9 +522,10 @@ theorem v4_withdrawn_of_sendsAt {hist : History} {freshAt posmFreshAt readAt : N
       Lp.RemovalPaymentSiteAt T0 (ownCall execution).made execution.running.state.world held.owner
         held.t ask.amount ask.min0.val ask.min1.val ask.recipient books.forCurrency0 books.forCurrency1
         (Lp.landingSeeds landing execution execution.running.state.world held.t) site access after)
-    (pairWithin : Lp.withdrawGasFloorAt Lp.modifyFigure
+    (within : Lp.ModifyWithin execution.running.state.world held.owner held.t ask.amount M)
+    (need : Lp.withdrawGasFloorAt M
         (Lp.pairNeed held.pool.currency0 T0 (ask.gas.forSide .token0) (ask.gas.forSide .token1)) ≤
-      Lp.removalFigure (ask.gas.forSide .token0) (ask.gas.forSide .token1))
+      gasFigure landing.block.fork landing.world held ask)
     (outsideKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
       SamePosition held.t c.call.start c.after) :
     Withdrawn books held ask landing tx execution := by
@@ -585,15 +588,11 @@ theorem v4_withdrawn_of_sendsAt {hist : History} {freshAt posmFreshAt readAt : N
   obtain ⟨hmgr, hposm, hlock, _⟩ :=
     Lp.entryWorld_of_prepares noGas fee carries managerInPlace posmInPlace prepares entry
   subst frameEq
-  have hgas : Lp.withdrawGasFloor false (ask.gas.forSide .token0) (ask.gas.forSide .token1) 0 ≤
-      execution.running.state.machine.gasLeft := by
-    rw [machine, gasLeft]
-    exact Lp.walkFigure_covers covers unsubscribed
-  have hgasAt : Lp.withdrawGasFloorAt 363165 (Lp.pairNeed (Lp.poolKey execution.running.state.world
+  have hgasAt : Lp.withdrawGasFloorAt M (Lp.pairNeed (Lp.poolKey execution.running.state.world
       held.t).currency0 T0 (ask.gas.forSide .token0) (ask.gas.forSide .token1)) ≤
       execution.running.state.machine.gasLeft := by
-    rw [pool]
-    exact le_trans pairWithin hgas
+    rw [pool, machine, gasLeft]
+    exact need.trans covers
   have callerOwner : execution.frame.message.context.caller = held.owner := by rw [caller, owner]
   have notSubscribed : Lp.hasSubscriber execution.running.state.world held.t = false :=
     subscriberAt.trans unsubscribed
@@ -602,7 +601,7 @@ theorem v4_withdrawn_of_sendsAt {hist : History} {freshAt posmFreshAt readAt : N
     (gas := ask.gas.forSide .token1) (depth := payDepth) ask.deadline entered context rfl rfl rfl kind
     hcode (by rw [block]; exact landing.fork_mem) (hcd.trans request) (by rw [block]; exact live) hdl
     hstatic (by rw [depth]; decide) hrec hlock hlocked hmgr hposm (by rw [callerOwner]; exact hside)
-    holds hpart notSubscribed quiet minimaMet (Lp.modifyWithin_max _ _ _ _)
+    holds hpart notSubscribed quiet minimaMet (by rw [callerOwner]; exact within)
     hgasAt related positionListed owed below1 below0 facts
     preApart tracked0 tracked1 lowerBitmap upperBitmap seedsApart (by rw [callerOwner]; exact layout)
     (by rw [callerOwner]; exact covered) (by rw [callerOwner]; exact zero)
@@ -718,6 +717,6 @@ theorem v4_withdrawn_of_sends {hist : History} {freshAt posmFreshAt readAt : Nat
   v4_withdrawn_of_sendsAt forks sends run behave minimaMet joined read same unsubscribed
     (fun callback state site access after atSite actual receipt =>
       (payments callback state site access after atSite actual receipt).worst)
-    (Lp.withdrawGasFloorAt_mono (Lp.pairNeed_le _ _ _ _)) outsideKept
+    (Lp.modifyWithin_max _ _ _ _) (Lp.walkFigure_floor _ _ _ _ _ unsubscribed) outsideKept
 
 end Blanc.V4.Headline

@@ -32,3 +32,18 @@ import AxiomAudit
 
 #expect_axioms Blanc.V4.Lp.etherTariffIn_ge
   [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.pairFloorAt_le_tightRemoval
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.tightFloor_le
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.modifyWithin_need
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.sendsAs_of_le
+  [propext, Classical.choice, Quot.sound]
+
+#expect_axioms Blanc.V4.Lp.walkFigure_le_tightFigure_of_subscribed
+  [propext, Classical.choice, Quot.sound]

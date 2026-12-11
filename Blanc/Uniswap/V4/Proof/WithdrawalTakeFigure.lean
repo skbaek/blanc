@@ -378,4 +378,90 @@ theorem Lp.tightRemoval_le_removalFigure (ether0 : Bool) (tariff g0 g1 : Nat) :
   unfold Lp.removalFigure Lp.passing
   omega
 
+/-! ### The joins' gas need within the tight figure -/
+
+/-- **The joins' floor at a modification budget `M` and the landing world's tariff is within the
+tight figure's removal term at `M`**: `Lp.pairFloor_le_tightRemoval` with the modification's figure
+`M` in place of `Lp.modifyFigure`. -/
+theorem Lp.pairFloorAt_le_tightRemoval (M : Nat) (c0 : Address) (w : World) (held : Holding)
+    (ask : Ask) (g0 g1 : Nat) :
+    Lp.withdrawGasFloorAt M (Lp.pairNeed c0 (Lp.etherTariffIn w held ask) g0 g1) ≤
+      4258 + Lp.passing (3690 + Lp.passing (23971 + M +
+        (841 + (650 + Lp.payPairFigureAt (decide (c0 = 0)) (Lp.etherTariffIn w held ask) g0 g1)))) := by
+  have pair := Lp.takePairBodyGasAt_le_figure (decide (c0 = 0)) (Lp.etherTariffIn w held ask) 36600
+    g0 g1 fun _ => le_trans (by decide) (Lp.etherTariffIn_ge w held ask)
+  unfold Lp.withdrawGasFloorAt Lp.pairNeed Lp.passing inv64 PositionManager.GasCallback.inv64
+  omega
+
+/-- **The removal's modification as the tight figure prices it, read at `w`**: for a zero amount
+the costliest branch (`Lp.modifyFigure`); otherwise the branch figure (`Lp.modifyFigureAt`) of
+which of the position's two ticks may be cleared and where `w`'s price lies against its range. -/
+def Lp.modifyNeed (w : World) (held : Holding) (ask : Ask) : Nat :=
+  if ask.amount = 0 then Lp.modifyFigure
+  else Lp.modifyFigureAt
+    (Lp.MayClear (tickInfo w (Lp.position w held.t).key (Lp.position w held.t).lo.val).liquidityGross
+      ask.amount)
+    (Lp.MayClear (tickInfo w (Lp.position w held.t).key (Lp.position w held.t).hi.val).liquidityGross
+      ask.amount)
+    (Lp.priceSide (tick w (Lp.position w held.t).key) (Lp.position w held.t).lo.val
+      (Lp.position w held.t).hi.val)
+
+/-- **The joins' floor is within the tight figure**, for a position with no subscriber: the floor
+at the modification the figure reads off `w` (`Lp.modifyNeed`) and the take pair's need at the
+tariff read off `w`, for currency 0 as `w` has the position's pool. -/
+theorem Lp.tightFloor_le (fork : Fork) (w : World) (held : Holding) (ask : Ask)
+    (unsubscribed : held.subscribed = false) :
+    Lp.withdrawGasFloorAt (Lp.modifyNeed w held ask)
+        (Lp.pairNeed (Lp.position w held.t).key.currency0 (Lp.etherTariffIn w held ask)
+          (ask.gas.forSide .token0) (ask.gas.forSide .token1)) ≤
+      Lp.tightFigure fork w held ask := by
+  refine (Lp.pairFloorAt_le_tightRemoval _ _ w held ask _ _).trans ?_
+  simp only [Lp.tightFigure, Lp.walkFigureOf, Lp.modifyNeed, unsubscribed, Bool.false_eq_true,
+    ↓reduceIte]
+  exact Nat.le_refl _
+
+/-- **The removal's need is within the modification the tight figure reads where the transaction
+lands** (`Lp.ModifyWithin` at `Lp.modifyNeed landing.world held ask`), for the world `W` the
+transaction's call starts in, the books holding the position there: for a zero amount the
+costliest branch (`Lp.modifyWithin_max`); otherwise the branch figure at `W`
+(`Lp.modifyWithin_figure`, the position booked by `positionBooked_of_relOn`), which is the branch
+figure read at `landing.world` (`Lp.modifyFigureAt_tie`). -/
+theorem Lp.modifyWithin_need {gasFigure : Lp.GasFigure} {hist : History}
+    {landing : BlockInProgress hist} {tx : Jaune.Transaction} {admitted : Transaction.Admitted}
+    {held : Holding} {ask : Ask} {execution : TopLevel.Execution} {S : List Bytes} {Gh : Proof.Ghost}
+    (code : landing.state.getCode manager = managerCode ∧ landing.state.getCode Posm.addr = Posm.code)
+    (sends : SendsAs gasFigure landing tx admitted held ask)
+    (run : IsRunAs landing tx admitted execution) (a : Address)
+    (related : Proof.RelOn S execution.running.state.world Gh)
+    (listed : ∀ pre ∈ (Lp.position execution.running.state.world held.t).readPre, pre ∈ S)
+    (holds : 0 < Lp.liquidity execution.running.state.world held.t)
+    (part : ask.amount ≤ Lp.liquidity execution.running.state.world held.t)
+    (apart : Lp.WordsApart execution.running.state.world held.t) :
+    Lp.ModifyWithin execution.running.state.world a held.t ask.amount
+      (Lp.modifyNeed landing.world held ask) := by
+  unfold Lp.modifyNeed
+  split
+  · exact Lp.modifyWithin_max _ _ _ _
+  · rename_i nonzero
+    rw [← Lp.modifyFigureAt_tie code sends run (w := execution.running.state.world) rfl held.t
+      ask.amount]
+    exact Lp.modifyWithin_figure (positionBooked_of_relOn related listed holds)
+      (Nat.pos_of_ne_zero nonzero) part apart
+
+/-- **A transaction sent covering a figure covers any figure below it** where it lands. -/
+theorem Lp.sendsAs_of_le {f g : Lp.GasFigure} {hist : History} {landing : BlockInProgress hist}
+    {tx : Jaune.Transaction} {admitted : Transaction.Admitted} {held : Holding} {ask : Ask}
+    (le : g landing.block.fork landing.world held ask ≤ f landing.block.fork landing.world held ask)
+    (sends : SendsAs f landing tx admitted held ask) : SendsAs g landing tx admitted held ask :=
+  ⟨sends.1, sends.2.1, sends.2.2.1, sends.2.2.2.1, sends.2.2.2.2.1, sends.2.2.2.2.2.1,
+    sends.2.2.2.2.2.2.1, le.trans sends.2.2.2.2.2.2.2⟩
+
+/-- **For a position with a subscriber the tight figure is the walks' figure**: both are the
+bundle's (`Lp.bundledFigure`). -/
+theorem Lp.walkFigure_le_tightFigure_of_subscribed (fork : Fork) (w : World) (held : Holding)
+    (ask : Ask) (subscribed : held.subscribed = true) :
+    Lp.walkFigure fork w held ask ≤ Lp.tightFigure fork w held ask := by
+  simp only [Lp.walkFigure, Lp.tightFigure, Lp.walkFigureOf, subscribed, ↓reduceIte]
+  exact Nat.le_refl _
+
 end Blanc.V4

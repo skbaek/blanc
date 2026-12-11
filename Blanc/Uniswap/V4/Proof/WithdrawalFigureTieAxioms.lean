@@ -41,4 +41,5 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Lp.modifyWithin_figure [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.walkFigureMid_le_walkFigure [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.walkFigureMid_covers [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Lp.walkFigure_floor [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Lp.payPairFigureAt_le [propext, Quot.sound]

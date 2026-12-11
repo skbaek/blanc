@@ -10,12 +10,12 @@ import Blanc.Uniswap.V4.Proof.WithdrawalTakeFigure
 the two takes (`payments`). Both now come from the headline's own pieces:
 `Lp.joinPremises_of_headline'` gives `joined` from `CertainThroughout`, and
 `Lp.removalPaymentSite_of_execution` gives `payments` from the transaction.
-`v4_withdrawn_of_headline_parts` is `Withdrawn` with both discharged, through
-`v4_withdrawn_of_sendsAt` at the tariff read where the transaction lands
-(`Lp.etherTariffIn landing.world held ask`): `payments` with the pair's tariffs
-(`Lp.removalPaymentSiteAt_of_execution`), and the walks' floor at that tariff within the tight
-figure's removal term with the uniform modification (`Lp.pairFloor_le_tightRemoval`), itself within
-`Lp.walkFigure`'s (`Lp.tightRemoval_le_removalFigure`).
+`v4_withdrawn_of_headline_parts` is `Withdrawn` with both discharged, at the tight figure
+`Lp.tightFigure`, through `v4_withdrawn_of_sendsAt` at what the figure reads where the transaction
+lands: the removal's modification (`Lp.modifyNeed landing.world held ask`, which the removal's
+need is within, `Lp.modifyWithin_need`) and the send's tariff (`Lp.etherTariffIn landing.world held
+ask`): `payments` with the pair's tariffs (`Lp.removalPaymentSiteAt_of_execution`), and the walks'
+floor at both within the tight figure (`Lp.tightFloor_le`).
 -/
 
 namespace Blanc.V4
@@ -32,11 +32,11 @@ keeps every account but the manager's, the recipient is not the manager (`Recipi
 sender, warm where the call starts (`Lp.sender_warm_at_entry`), is warm at the site
 (`Lp.warm_at_removalSite`). -/
 theorem Lp.removalPaymentSiteAt_of_execution {hist : History}
-    {freshAt posmFreshAt readAt : Nat}
+    {freshAt posmFreshAt readAt : Nat} {gasFigure : Lp.GasFigure} {M T0 : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
+    (sends : SendsAs gasFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -79,7 +79,10 @@ theorem Lp.removalPaymentSiteAt_of_execution {hist : History}
     (read : ReadAtBlockEnds hist freshAt posmFreshAt readAt held)
     (same : ∀ inHist : readAt < hist.runs.length,
       SamePosition held.t (stateWorld hist.runs[readAt].post.state) execution.running.state.world)
-    (unsubscribed : held.subscribed = false) :
+    (unsubscribed : held.subscribed = false)
+    (within : Lp.ModifyWithin execution.running.state.world held.owner held.t ask.amount M)
+    (need : Lp.withdrawGasFloorAt M (Lp.pairNeed held.pool.currency0 T0 (ask.gas.forSide .token0)
+      (ask.gas.forSide .token1)) ≤ gasFigure landing.block.fork landing.world held ask) :
     ∀ callback state site access after,
       Lp.NegativeRemovalSite execution.running.state.world execution.frame.message.context
         execution.running.state.machine.gasLeft held.t ask.amount ask.min0.val ask.min1.val
@@ -96,7 +99,7 @@ theorem Lp.removalPaymentSiteAt_of_execution {hist : History}
         (Lp.landingSeeds landing execution execution.running.state.world held.t) site access after := by
   intro callback state site access after atSite actual receipt
   obtain ⟨paying, kept, recipient, fork⟩ := Lp.removalPaymentSiteKept_of_execution forks sends run
-    behave minimaMet joined read same unsubscribed callback state site access after atSite actual receipt
+    behave minimaMet joined read same unsubscribed within need callback state site access after atSite actual receipt
   exact ⟨paying, Lp.pairTariffs_of_removal joined.1.2 sends run kept sends.2.1.1.1
     (Lp.warm_at_removalSite atSite actual (Lp.sender_warm_at_entry joined.1.2 sends run)) fork
     recipient⟩
@@ -109,7 +112,7 @@ open Jaune Blanc.Chain Blanc.Chain.CallView Blanc.Lift
 
 /-- **The withdrawal is withdrawn, from the headline's pieces.**
 
-Headline pieces: `forks`, `sends` (at the walks' gas figure `Lp.walkFigure`), `run`, `behave`, `minimaMet`, `certain`, `read`, `same`.
+Headline pieces: `forks`, `sends` (at the tight gas figure `Lp.tightFigure`), `run`, `behave`, `minimaMet`, `certain`, `read`, `same`.
 
 Two hypotheses remain beside them:
 * `unsubscribed`: the position has no subscriber; the subscribed case is being split off and
@@ -126,7 +129,7 @@ theorem v4_withdrawn_of_headline_parts {hist : History}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
+    (sends : SendsAs Lp.tightFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -138,13 +141,19 @@ theorem v4_withdrawn_of_headline_parts {hist : History}
     (unsubscribed : held.subscribed = false)
     (outsideKept : ∀ c ∈ callsAmong (ownCalls [attempt execution]), ¬ Lp.Ours c.call.message.context →
       SamePosition held.t c.call.start c.after) :
-    Withdrawn books held ask landing tx execution :=
+    Withdrawn books held ask landing tx execution := by
   have joined := Lp.joinPremises_of_headline' forks read sends run behave certain same
-  v4_withdrawn_of_sendsAt forks sends run behave minimaMet joined read same unsubscribed
+  obtain ⟨code, ⟨pool, -, -, part, apart⟩, -, -, -, ⟨⟨Gh, related⟩, listed, -⟩, -⟩ := id joined
+  have holds := (Lp.positionParts_of_same read sends.1 same).2.2.2.2
+  have within := Lp.modifyWithin_need code sends run held.owner related listed holds part apart
+  have key : (Lp.position landing.world held.t).key = held.pool := by
+    rw [← Lp.position_tie code sends run (w := execution.running.state.world) rfl held.t]
+    exact pool
+  have need := Lp.tightFloor_le landing.block.fork landing.world held ask unsubscribed
+  rw [key] at need
+  exact v4_withdrawn_of_sendsAt forks sends run behave minimaMet joined read same unsubscribed
     (Lp.removalPaymentSiteAt_of_execution forks sends run behave minimaMet joined read same
-      unsubscribed)
-    ((Lp.pairFloor_le_tightRemoval _ landing.world held ask _ _).trans
-      (Lp.tightRemoval_le_removalFigure _ _ _ _))
-    outsideKept
+      unsubscribed within need)
+    within need outsideKept
 
 end Blanc.V4.Headline

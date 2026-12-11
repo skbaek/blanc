@@ -39,6 +39,16 @@ theorem Lp.walkFigure_covers_bundled {fork : Fork} {w : World} {held : Holding} 
   simp only [Lp.walkFigure, subscribed, ↓reduceIte, Lp.bundledFigure_eq] at h
   exact h
 
+/-- **The walks' gas figure covers the removal's floor at the costliest modification and the take
+pair's need at any currency and tariff**, for a position with no subscriber. -/
+theorem Lp.walkFigure_floor {c0 : Address} (fork : Fork) (w : World) (held : Holding) (ask : Ask)
+    (T0 : Nat) (unsubscribed : held.subscribed = false) :
+    Lp.withdrawGasFloorAt 363165
+        (Lp.pairNeed c0 T0 (ask.gas.forSide .token0) (ask.gas.forSide .token1)) ≤
+      Lp.walkFigure fork w held ask :=
+  (Lp.withdrawGasFloorAt_mono (Lp.pairNeed_le _ _ _ _)).trans
+    (Lp.walkFigure_covers (Nat.le_refl _) unsubscribed)
+
 /-! ### The tight figure is at most the walks' figure -/
 
 theorem Lp.passing_mono {a b : Nat} (h : a ≤ b) : Lp.passing a ≤ Lp.passing b := by

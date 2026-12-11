@@ -389,7 +389,7 @@ theorem Lp.leg_withdrawn {hist : History} {freshAt posmFreshAt readAt : Nat}
       (fun i h => by rw [inside]; exact h)
       (fun pre h => Lp.landingSeeds_hashed landing ex st2.world held.t pre
         (hashedBy_sub (Lp.leg_everywhere_sub rmem rOurs) pre h))
-      hfork2 hmgr1 hposm1 quiet1 holds1 hpart1 minima (Lp.modifyWithin_max _ _ _ _) hgas related listed owedFits lockFacts locked1
+      hfork2 hmgr1 hposm1 quiet1 holds1 hpart1 minima (Lp.modifyWithin_max _ _ _ _) (Lp.withdrawGasFloorAt_pairNeed _ 36600 hgas) related listed owedFits lockFacts locked1
       preApart tracked0 tracked1 words1 paid currency0 currency1 (fun token0 => (side0 token0).1)
       seedsApart code1.1 code1.2 (fun token0 => (code0 token0).1) (fun token0 => (code0 token0).2)
       etherAt atSite actual receipt).1
@@ -681,12 +681,14 @@ theorem v4_withdrawn_subscribed {hist : History} {freshAt posmFreshAt readAt : N
 
 /-- **Uniswap v4: a liquidity provider can withdraw**, from the headline's pieces, for a position
 with or without a subscriber: `v4_withdrawn_of_headline_parts` without, `v4_withdrawn_subscribed`
-with. The subscriber's premises are guarded by the case; `outsideKept` serves both. -/
+with. The subscriber's premises are guarded by the case; `outsideKept` serves both. At the tight
+figure `Lp.tightFigure`; for a subscribed position it is the walks' figure, the bundle's
+(`Lp.walkFigure_le_tightFigure_of_subscribed`). -/
 theorem v4_withdrawn_of_headline_parts' {hist : History} {freshAt posmFreshAt readAt : Nat}
     {held : Holding} {ask : Ask} {landing : BlockInProgress hist} {tx : Jaune.Transaction}
     {admitted : Transaction.Admitted} {execution : TopLevel.Execution} {books : RuleBooks}
     (forks : UnderManagerForks hist)
-    (sends : SendsAs Lp.walkFigure landing tx admitted held ask)
+    (sends : SendsAs Lp.tightFigure landing tx admitted held ask)
     (run : IsRunAs landing tx admitted execution)
     (behave : CurrenciesBehave books hist freshAt landing (ownCall execution) held ask payDepth
       (PlainRecipient hist readAt landing ask.recipient))
@@ -707,7 +709,8 @@ theorem v4_withdrawn_of_headline_parts' {hist : History} {freshAt posmFreshAt re
   cases subscribed : held.subscribed
   · exact v4_withdrawn_of_headline_parts forks sends run behave minimaMet certain read same subscribed
       outsideKept
-  · exact v4_withdrawn_subscribed forks sends run behave minimaMet certain read same subscribed
+  · exact v4_withdrawn_subscribed forks
+      (Lp.sendsAs_of_le (Lp.walkFigure_le_tightFigure_of_subscribed _ _ _ _ subscribed) sends) run behave minimaMet certain read same subscribed
       subscriberSet (subscriberReturns subscribed) outsideKept (subscriberLock subscribed)
 
 end Blanc.V4.Headline
