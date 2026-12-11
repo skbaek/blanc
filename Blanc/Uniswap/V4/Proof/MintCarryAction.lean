@@ -532,6 +532,16 @@ theorem balance_not_filed (h : ActHyps hist read t p A) {z : Frame.Run.Node} (ba
   rw [preEq] at st
   exact absurd (alignWrite h.preRead offset seen key mem st).2 (by decide)
 
+theorem mem_approved : Posm.tokenPre t Posm.approvedBase ∈ bigPre hist read t :=
+  mem_listed (by simp only [Posm.listedPre, List.mem_cons, true_or, or_true])
+
+/-- **An approval word is not a filed word**: a store to `t`'s approval word is no store to a word
+filed under the reading's prefix. -/
+theorem approved_not_filed (h : ActHyps hist read t p A) {z : Frame.Run.Node}
+    (st : StoreTo A z (tokenSlot t Posm.approvedBase)) {j : Nat} (jl : j < 3) :
+    ¬ StoreTo A z (filedSlot read t j) :=
+  h.tok_not_filed mem_approved (by decide) mem_read jl st
+
 theorem owner_ne10 : (Posm.ownerOfBase).toU256 ≠ 10 := by decide
 theorem info_ne10 : (Posm.infoBase).toU256 ≠ 10 := by decide
 
@@ -602,7 +612,7 @@ theorem next (h : ActHyps hist read t p A) {i : Nat} (c : NextAt A i) (upTo : Ac
       rcases ownInfo with o | o
       · exact h.tok_not_filed mem_owner owner_ne10 mem_read jl o st
       · exact h.tok_not_filed mem_info info_ne10 mem_read jl o st
-    rcases h.order h.finished i x hx ownInfo with ⟨i', g, le', hg, unm, only⟩ | rc |
+    rcases h.order h.finished read (Lp.owner read t) h.preRead i x hx ownInfo with ⟨i', g, le', hg, unm, only⟩ | rc |
       ⟨-, i₁, x₁, lt₁, h₁, rc₁, only₁⟩
     · -- the mint's store: the second case, from the mint's check
       rcases upTo i' le' g hg with invG | winG
@@ -631,13 +641,15 @@ theorem next (h : ActHyps hist read t p A) {i : Nat} (c : NextAt A i) (upTo : Ac
       · exact .inl (otherY (oX.of_words h.idBits fun j jl => keep _ (hashSlot_lt' _ _) (notPK j jl)))
     · -- the burn's owner clear: inside the window its record clear opened
       have st₁ : Blanc.Lift.IsSStoreNode x₁ := rc₁.1.2.1
-      have only' : OnlyStoresFromTo A (fun z => BalanceStore A z ∨ StoreTo A z (tokenSlot t Posm.infoBase)) i₁ i :=
+      have only' : OnlyStoresFromTo A (fun z => (BalanceStore A z ∨ StoreTo A z (tokenSlot t Posm.approvedBase)) ∨
+          StoreTo A z (tokenSlot t Posm.infoBase)) i₁ i :=
         OnlyStoresFromTo.cons h₁ st₁ (.inr rc₁.1) (only₁.mono fun _ b => .inl b)
       rcases upTo i₁ (by omega) x₁ h₁ with inv₁ | win₁
       · obtain ⟨mgr, words⟩ := h.act.stretchTo h₁ (by omega) only' c (fun k => ∃ j < 3, k = filedSlot read t j)
           (by
-            rintro z k (bal | o) ⟨j, jl, rfl⟩
+            rintro z k ((bal | ap) | o) ⟨j, jl, rfl⟩
             · exact h.balance_not_filed bal jl
+            · exact h.approved_not_filed ap jl
             · exact h.tok_not_filed mem_info info_ne10 mem_read jl o)
           (by rintro k ⟨j, jl, rfl⟩; exact notPK j jl)
         have liq₁ := liqOf mgr

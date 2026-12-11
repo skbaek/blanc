@@ -113,13 +113,15 @@ by index on its spine. A store at index `i` to token `t`'s owner or record word 
   only stores to balance words and `t`'s owner word, and no call, between;
 * **the burn's record clear** (`RecordClearAt`);
 * **the burn's owner clear**: after the burn's record clear at an index `i₁ < i`, with only stores
-  to balance words, and no call, between.
+  to balance words and `t`'s approval word, and no call, between.
 
-The consumer is route Y's induction over an action frame: the record clear opens the burn window
-(`BurnCallAt` is the window's end), the owner clear lies inside it, and the mint's stores keep
-the invariant's second case from its check. -/
+Under the hash premise for any reference world `ref` and account `a` (as `FilingOrder`; master
+decision 2026-12-12, discharged from `ActHyps.preRead`). The consumer is route Y's induction over an
+action frame: the record clear opens the burn window (`BurnCallAt` is the window's end), the owner
+clear lies inside it, and the mint's stores keep the invariant's second case from its check. -/
 def BurnStoreOrder (A : Frame.Run.Node) (t : U256) : Prop :=
   Frame.rawFinished A.exit = true →
+  ∀ (ref : World) (a : Address), PosmPreApart (ownHashes A ++ watchedPre ref t a) →
   ∀ i x, (Frame.Run.spine A.run)[i]? = some x →
     (StoreTo A x (tokenSlot t Posm.ownerOfBase) ∨ StoreTo A x (tokenSlot t Posm.infoBase)) →
     (∃ i' g, i' ≤ i ∧ (Frame.Run.spine A.run)[i']? = some g ∧ Unminted t (nodeWorldN g) ∧
@@ -127,7 +129,8 @@ def BurnStoreOrder (A : Frame.Run.Node) (t : U256) : Prop :=
       RecordClearAt A t i x ∨
       (StoreTo A x (tokenSlot t Posm.ownerOfBase) ∧
         ∃ i₁ x₁, i₁ < i ∧ (Frame.Run.spine A.run)[i₁]? = some x₁ ∧ RecordClearAt A t i₁ x₁ ∧
-          OnlyStoresFromTo A (BalanceStore A) (i₁ + 1) i)
+          OnlyStoresFromTo A (fun y => BalanceStore A y ∨ StoreTo A y (tokenSlot t Posm.approvedBase))
+            (i₁ + 1) i)
 
 /-- **A pool-key filing is one unit** (master decision G3; Mac-proved,
 `Proof/MintCarryBurnOrder.lean`): in a frame `A` that finishes, under the hash premise for a
