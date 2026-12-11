@@ -58,8 +58,9 @@ theorem decreaseTail {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [Ta
   exact TailWalk.irr (k mid same hc hst hm ⟨fit0, fit1⟩ ⟨r0, m0, r1, m1⟩)
 
 /-- **The decrease handler with every byte of its call** (`decreaseWalkG`, by `modify295P`): `hLiq`
-also gets the call's data as `callBytes` over some key words and record word, the liquidity
-change and the token as salt, and the hook data. -/
+also gets the call's data as `posmCall` of the running account's storage at the node where the
+position read at `0x2669` starts for the token (`PosmKeyAt`): the key words and ticks filed under
+the token's record there, the liquidity change, the token as salt, and the hook data. -/
 theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 x5 ret : U256}
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
@@ -71,9 +72,9 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
       calldataWord s.child.message.context.calldata 10 = x5.toNat →
       (s.child.message.context.calldata.drop 0x164).take x5.toNat =
         F.start.context.calldata.sliceD x4.toNat x5.toNat 0 →
-      (∃ key I, s.child.message.context.calldata = callBytes key (tickWord I (Bytes.toU256 [8]).toNat)
-        (tickWord I (Bytes.toU256 [32]).toNat) (Bytes.toU256 [] - x1) x0
-        (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)) →
+      (∃ y, PosmKeyAt F y x0 ∧ s.child.message.context.calldata =
+        posmCall (word F.start.context y.start.state.world) x0 (Bytes.toU256 [] - x1)
+          (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)) →
       (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 →
         PrincipalFits v1 v2 ∧ MinOut (principal v1 v2) x2 x3) →
       (∀ (G : Frame.Run.Node → Spawn → Prop) (R : Frame.Run.Node → Option Frame.Run.Node → Prop)
@@ -142,11 +143,15 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   step_spine_all
   have f1 := fmpOk_carry hm (by fmp_simp) f1
   refine SAhead.enterCall (show cert.prog[160]? = some t_2669_c160 from rfl) hs hc hst hm hw ?_
-  intro nx ek' _ _ hs hc hst hm hw cont
-  refine positionS f1 hs hc hst hm hw ?_
-  intro mid i0 i1 M2 same hc hst hm f2
+  intro y ek' _ ypc hs hc hst hm hw cont
+  refine fun locG preY => ?_
+  have ykey : PosmKeyAt F y x0 := ⟨locG.subset preY.mem, ypc.trans (by decide +kernel), hc,
+    by rw [hst]; rfl⟩
+  have yw := hw
+  refine positionV f1 hs hc hst hm hw ?_ locG preY
+  intro mid i0 i1 M2 same hc hst hm f2 hI kb1 kb2 pkm
   have hs := cont mid same
-  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len
+  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len ykey yw hI kb1 kb2 pkm
   obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
   show SAhead F gN S C mid ek
   dsimp only [t_4a65_c265] at hs
@@ -170,8 +175,8 @@ theorem decreaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   refine SAhead.enterCall (show cert.prog[295]? = some t_56fc_c295 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   refine modify295P rules
-    (fun x s loc pre sp sel liq word hl hd _ _ ⟨key, full, _⟩ T TG => hLiq gN x s guard loc pre sp sel
-      liq word hl hd ⟨key, _, full⟩
+    (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG => hLiq gN x s guard loc pre sp sel
+      liq word hl hd ⟨y, ykey, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
       (fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (decreaseTail (cont mid same)
         hc hst hm rfl fun _ _ _ _ _ fits mins => Ends.of_true fun _ _ rep' => by
           obtain ⟨rfl, rfl⟩ := rep.unique rep'
@@ -318,8 +323,9 @@ theorem increaseTail {R : Frame.Run.Node → Option Frame.Run.Node → Prop} [Ta
   exact TailWalk.irr (k mid same hc hst hm ⟨fit0, fit1⟩ ⟨p0, p1⟩)
 
 /-- **The increase handler with every byte of its call** (`increaseWalkG`, by `modify295P`): `hLiq`
-also gets the call's data as `callBytes` over some key words and record word, the liquidity
-change and the token as salt, and the hook data. -/
+also gets the call's data as `posmCall` of the running account's storage at the node where the
+position read at `0x2669` starts for the token (`PosmKeyAt`): the key words and ticks filed under
+the token's record there, the liquidity change, the token as salt, and the hook data. -/
 theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
     {x0 x1 x2 x3 x4 x5 ret : U256}
     {nd : Frame.Run.Node} {ek : Option Frame.Run.Node} {M : Memory} {W : World} {rest : List U256}
@@ -331,9 +337,9 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
       calldataWord s.child.message.context.calldata 10 = x5.toNat →
       (s.child.message.context.calldata.drop 0x164).take x5.toNat =
         F.start.context.calldata.sliceD x4.toNat x5.toNat 0 →
-      (∃ key I, s.child.message.context.calldata = callBytes key (tickWord I (Bytes.toU256 [8]).toNat)
-        (tickWord I (Bytes.toU256 [32]).toNat) x1 x0
-        (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)) →
+      (∃ y, PosmKeyAt F y x0 ∧ s.child.message.context.calldata =
+        posmCall (word F.start.context y.start.state.world) x0 x1
+          (F.start.context.calldata.sliceD x4.toNat x5.toNat 0)) →
       (Frame.rawFinished F.exit = true → ∀ v1 v2, ReplyOf s v1 v2 →
         PrincipalFits v1 v2 ∧ MaxIn (principal v1 v2) x2 x3) →
       (∀ (G : Frame.Run.Node → Spawn → Prop) (R : Frame.Run.Node → Option Frame.Run.Node → Prop)
@@ -402,11 +408,15 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   step_spine_all
   have f1 := fmpOk_carry hm (by fmp_simp) f1
   refine SAhead.enterCall (show cert.prog[160]? = some t_2669_c160 from rfl) hs hc hst hm hw ?_
-  intro nx ek' _ _ hs hc hst hm hw cont
-  refine positionS f1 hs hc hst hm hw ?_
-  intro mid i0 i1 M2 same hc hst hm f2
+  intro y ek' _ ypc hs hc hst hm hw cont
+  refine fun locG preY => ?_
+  have ykey : PosmKeyAt F y x0 := ⟨locG.subset preY.mem, ypc.trans (by decide +kernel), hc,
+    by rw [hst]; rfl⟩
+  have yw := hw
+  refine positionV f1 hs hc hst hm hw ?_ locG preY
+  intro mid i0 i1 M2 same hc hst hm f2 hI kb1 kb2 pkm
   have hs := cont mid same
-  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len
+  clear * - rules hLiq hNotify k hs hc hst hm guard f2 len ykey yw hI kb1 kb2 pkm
   obtain ⟨W2, hw⟩ : ∃ W2, mid.start.state.world = W2 := ⟨_, rfl⟩
   show SAhead F gN S C mid ek
   dsimp only [t_4bb7_c262] at hs
@@ -422,8 +432,8 @@ theorem increaseWalkP (rules : F.start.context.block.rules.stateGas = none)
   refine SAhead.enterCall (show cert.prog[295]? = some t_56fc_c295 from rfl) hs hc hst hm hw ?_
   intro nx ek' _ _ hs hc hst hm hw cont
   refine modify295P rules
-    (fun x s loc pre sp sel liq word hl hd _ _ ⟨key, full, _⟩ T TG => hLiq gN x s guard loc pre sp sel
-      liq word hl hd ⟨key, _, full⟩
+    (fun x s loc pre sp sel liq word hl hd _ _ ⟨_, full, kq⟩ T TG => hLiq gN x s guard loc pre sp sel
+      liq word hl hd ⟨y, ykey, by rw [full, kq ⟨kb1, kb2⟩, keyAt_posKeyMem pkm, hI, yw]; rfl⟩
       (fun fin => (T _ (fun mid w1 w2 M' same hc hst hm _ rep => Ends.irr (increaseTail (cont mid same)
         hc hst hm rfl fun _ _ _ _ _ fits maxs => Ends.of_true fun _ _ rep' => by
           obtain ⟨rfl, rfl⟩ := rep.unique rep'
