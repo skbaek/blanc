@@ -1,6 +1,6 @@
 import Blanc.Chain.SpineInvariant
 import Blanc.Lift.SpineTransient
-import Blanc.Uniswap.V4.Proof.IntegrityInterface
+import Blanc.Uniswap.V4.Proof.IntegrityQuiet
 
 /-! # Integrity of position-manager frames without storage writes -/
 
