@@ -66,6 +66,14 @@ theorem transfer_noSStore_of_unlocked (runs : PosmCodeRunsIn L) (apartC : Manage
 
 end
 
+/-- **The manager's address is a precompile under no fork** (R5): every fork's precompiles lie at
+low addresses. So the transfer guard's `notPrecompile` premise holds in every block, whatever its
+fork. -/
+theorem manager_not_precompile (b : BlockContext) : ¬ b.rules.isPrecompile managerWord.toAddress := by
+  rw [managerWord_toAddress]
+  unfold BlockContext.rules
+  cases b.fork <;> decide +kernel
+
 /-- **Row B2h spares every owner word**: the wrapper stores nothing. -/
 theorem multicall_sparesOwner : PosmSparesOwnerOn (· ∈ rowB2h) := by
   intro F member frame _ t _ _
@@ -150,9 +158,7 @@ classifications, and row B2c (the transfers) because the manager is unlocked at 
 (`transfer_noSStore_of_unlocked`). -/
 theorem posm_sparesOwner_of_unlocked (runs : PosmCodeRunsIn L) (apartC : ManagerConstApartIn L)
     {F : Frame.Run.Node} (frm : UnlockFrm L F) (start : Unlocked F.start.state.world)
-    (frame : PosmFrame F)
-    (notPrecompile : ¬ F.start.context.block.rules.isPrecompile managerWord.toAddress)
-    (notRequest : entrySelector F ∉ rowB2ef) {ref : World} {t : U256} {a : Address}
+    (frame : PosmFrame F) (notRequest : entrySelector F ∉ rowB2ef) {ref : World} {t : U256} {a : Address}
     (apart : PosmPreApart (ownHashes F ++ watchedPre ref t a)) : SparesOwner F t := by
   by_cases ha : entrySelector F ∈ rowB2a
   · exact approval_entries_sparesOwner F ha frame ref t a apart
@@ -160,7 +166,8 @@ theorem posm_sparesOwner_of_unlocked (runs : PosmCodeRunsIn L) (apartC : Manager
   · exact permit_entries_sparesOwner F hb frame ref t a apart
   by_cases hc : entrySelector F ∈ rowB2c
   · obtain ⟨e, selector⟩ := transferEntry_of_rowB2c hc
-    have none := transfer_noSStore_of_unlocked runs apartC frm start frame notPrecompile e selector
+    have none := transfer_noSStore_of_unlocked runs apartC frm start frame
+      (manager_not_precompile _) e selector
     exact fun w st => none w st.1 st.2.1
   by_cases hd : entrySelector F ∈ rowB2d
   · exact subscribe_entries_sparesOwner F hd frame ref t a apart

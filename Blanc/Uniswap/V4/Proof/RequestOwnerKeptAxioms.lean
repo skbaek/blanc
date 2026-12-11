@@ -14,3 +14,4 @@ import AxiomAudit
 #expect_axioms Blanc.V4.Proof.other_entry_sparesOwner [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.transferEntry_of_rowB2c [propext, Classical.choice, Quot.sound]
 #expect_axioms Blanc.V4.Proof.posm_sparesOwner_of_unlocked [propext, Classical.choice, Quot.sound]
+#expect_axioms Blanc.V4.Proof.manager_not_precompile [propext]
